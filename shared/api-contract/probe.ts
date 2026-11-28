@@ -20,6 +20,7 @@ import { customToolsContract as K } from './custom-tools.ts'
 import { agentToolsContract as A } from './agent-tools.ts'
 import { toolGatewayContract as TG } from './tool-gateway.ts'
 import { mcpProxyContract as MP } from './mcp-proxy.ts'
+import { knowledgeContract as KN } from './knowledge.ts'
 
 /** 发一个请求、拿回解析好的 JSON（204 时是 undefined）；失败直接抛 */
 export type ProbeFetch = (method: string, url: string, body?: unknown) => Promise<unknown>
@@ -89,6 +90,8 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
     await hit(P.addLesson, { params: { id: p.id }, body: { title: '契约探查的教训' } })
     await hit(P.panelSource, { params: { id: p.id } })
     await hit(P.capabilityProbe, { body: { projectId: p.id, path: String(p.path ?? '') } })
+    // 知识页「去处」：只读分组（写技能、AGENTS.md 会改项目文件，不在探查里做）
+    await hit(KN.destinations, { params: { id: p.id } })
   }
   const lessons = await hit(P.globalLessons)
   await hit(P.saveGlobalLessons, { body: { lessons, confirmed: true } })

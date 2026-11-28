@@ -39,7 +39,7 @@ const temp = () => {
 
 /** 教训目录里所有教训文件的内容（按文件名），断言「写没写进去」用 */
 const dirText = (dir: string) => {
-  const d = path.join(dir, 'docs', 'lessons')
+  const d = path.join(dir, 'docs', 'agent-knowledge', 'lessons')
   if (!existsSync(d)) return ''
   return readdirSync(d)
     .filter((n) => n.endsWith('.md') && n !== 'README.md')
@@ -62,11 +62,11 @@ const docsAgent = (): Agent => ({
   updatedAt: '',
 })
 
-test('路径：Git 项目放 <项目>/docs/lessons/，没有目录时返回 undefined', async () => {
+test('路径：Git 项目放 <项目>/docs/agent-knowledge/lessons/，没有目录时返回 undefined', async () => {
   const dir = temp()
   try {
     const p = project(dir)
-    assert.equal(await projectLessonsDir(p, []), path.join(dir, 'docs', 'lessons'))
+    assert.equal(await projectLessonsDir(p, []), path.join(dir, 'docs', 'agent-knowledge', 'lessons'))
     // 没有路径的项目没有文件可写，返回 undefined 由调用方回退旧 JSON
     assert.equal(await projectLessonsDir(project(''), []), undefined)
   } finally {
@@ -80,10 +80,10 @@ test('没有教训、目录也还没有时不建目录：保存项目设置不�
     const p = project(dir)
     const r = await saveProjectLessons(p, [], [])
     assert.equal(r.ok, true)
-    assert.equal(existsSync(path.join(dir, 'docs', 'lessons')), false)
+    assert.equal(existsSync(path.join(dir, 'docs', 'agent-knowledge', 'lessons')), false)
     // 有教训照常写：一条一个文件
     await saveProjectLessons(p, [], [lesson('l1', '新的')])
-    assert.equal(existsSync(path.join(dir, 'docs', 'lessons', 'l1.md')), true)
+    assert.equal(existsSync(path.join(dir, 'docs', 'agent-knowledge', 'lessons', 'l1.md')), true)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -97,7 +97,10 @@ test('路径：P4 固定在各分支共用的文档根（第一次是上一级�
   try {
     const agent = docsAgent()
     const p = project(dir, { agentParams: { [agent.id]: { docRoot: DOC_PLACE_INSIDE } } })
-    assert.equal(await projectLessonsDir(p, [agent]), path.join(root, 'ProjectDoc', 'docs', 'lessons'))
+    assert.equal(
+      await projectLessonsDir(p, [agent]),
+      path.join(root, 'ProjectDoc', 'docs', 'agent-knowledge', 'lessons'),
+    )
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -109,9 +112,12 @@ test('路径：SVN 按文档根，默认项目外层，旧设置选了项目内�
   mkdirSync(path.join(dir, '.svn'), { recursive: true })
   try {
     const agent = docsAgent()
-    assert.equal(await projectLessonsDir(project(dir), [agent]), path.join(root, 'ProjectDoc', 'docs', 'lessons'))
+    assert.equal(
+      await projectLessonsDir(project(dir), [agent]),
+      path.join(root, 'ProjectDoc', 'docs', 'agent-knowledge', 'lessons'),
+    )
     const inside = project(dir, { agentParams: { [agent.id]: { docRoot: DOC_PLACE_INSIDE } } })
-    assert.equal(await projectLessonsDir(inside, [agent]), path.join(dir, 'docs', 'lessons'))
+    assert.equal(await projectLessonsDir(inside, [agent]), path.join(dir, 'docs', 'agent-knowledge', 'lessons'))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -145,11 +151,39 @@ test('Markdown 写出去再读回来，所有字段都不丢', () => {
   assert.deepEqual(parsed.lessons, list)
 })
 
+test('旧目录 docs/lessons/：面板格式的教训读进来、保存时搬到 agent-knowledge/lessons/；仓库自己手写的分片不读、不报错、不碰', async () => {
+  const dir = temp()
+  try {
+    const p = project(dir)
+    const old = path.join(dir, 'docs', 'lessons')
+    mkdirSync(old, { recursive: true })
+    // 仓库自己的教训分片（agent-panel 的 docs/lessons/*.md 就是这种）
+    const shard = '---\npaths: web/src/**\n---\n\n# 界面\n\n## 规则\n'
+    writeFileSync(path.join(old, 'ui.md'), shard)
+    writeFileSync(path.join(old, 'README.md'), '# 仓库自己的说明\n')
+    writeFileSync(path.join(old, 'o1.md'), renderProjectLesson(lesson('o1', '旧位置的一条')))
+    const loaded = await loadProjectLessons(p, [])
+    assert.deepEqual(
+      loaded.lessons.map((l) => l.id),
+      ['o1'],
+    )
+    assert.equal(loaded.error, undefined, '手写分片不算格式错误')
+    const saved = await saveProjectLessons(p, [], loaded.lessons)
+    assert.equal(saved.ok, true)
+    assert.equal(existsSync(path.join(dir, 'docs', 'agent-knowledge', 'lessons', 'o1.md')), true)
+    assert.equal(existsSync(path.join(old, 'o1.md')), false, '搬走后旧文件删掉')
+    assert.equal(readFileSync(path.join(old, 'ui.md'), 'utf8'), shard, '手写分片原样留着')
+    assert.equal(readFileSync(path.join(old, 'README.md'), 'utf8'), '# 仓库自己的说明\n')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('标记之外有手写内容时按解析失败处理：跳过这个文件，不覆盖、不删', async () => {
   const dir = temp()
   try {
     const p = project(dir)
-    const file = path.join(dir, 'docs', 'lessons', 'hand.md')
+    const file = path.join(dir, 'docs', 'agent-knowledge', 'lessons', 'hand.md')
     mkdirSync(path.dirname(file), { recursive: true })
     const hand = '# 我的教训\n\n手写的内容\n'
     writeFileSync(file, hand)
@@ -160,7 +194,7 @@ test('标记之外有手写内容时按解析失败处理：跳过这个文件�
     assert.equal(saved.ok, true)
     assert.match(saved.error ?? '', /格式不对/)
     assert.equal(readFileSync(file, 'utf8'), hand)
-    assert.equal(existsSync(path.join(dir, 'docs', 'lessons', 'l1.md')), true)
+    assert.equal(existsSync(path.join(dir, 'docs', 'agent-knowledge', 'lessons', 'l1.md')), true)
     // 面板自己生成的空文件（只有维护说明）能正常读成 0 条
     assert.deepEqual(parseProjectLessons(renderProjectLessons([])), { lessons: [] })
   } finally {
@@ -261,7 +295,10 @@ test('几个对话同时记：排队写文件，条目一条不丢，旧 JSON �
     )
     // 一条一个文件：三条各在自己的文件里，谁也没盖掉谁
     assert.deepEqual((await loadProjectLessons(p, [])).lessons.map((l) => l.title).sort(), ['一', '三', '二'].sort())
-    assert.equal(readdirSync(path.join(dir, 'docs', 'lessons')).filter((n) => n !== 'README.md').length, 3)
+    assert.equal(
+      readdirSync(path.join(dir, 'docs', 'agent-knowledge', 'lessons')).filter((n) => n !== 'README.md').length,
+      3,
+    )
     assert.deepEqual(p.lessons, [], '新写入不再存项目 JSON')
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -327,12 +364,16 @@ test('旧的整份 lessons.md：读的时候合进来，下一次保存拆成一
     )
     await saveProjectLessons(p, [], [...loaded.lessons, lesson('c', '新 C')])
     assert.equal(existsSync(legacy), false)
-    for (const id of ['a', 'b', 'c']) assert.equal(existsSync(path.join(dir, 'docs', 'lessons', `${id}.md`)), true)
-    assert.match(readFileSync(path.join(dir, 'docs', 'lessons', 'README.md'), 'utf8'), /一条教训一个文件/)
+    for (const id of ['a', 'b', 'c'])
+      assert.equal(existsSync(path.join(dir, 'docs', 'agent-knowledge', 'lessons', `${id}.md`)), true)
+    assert.match(
+      readFileSync(path.join(dir, 'docs', 'agent-knowledge', 'lessons', 'README.md'), 'utf8'),
+      /一条教训一个文件/,
+    )
     // 删掉一条：它的文件跟着删，别的不动
     await saveProjectLessons(p, [], [lesson('a', '旧 A'), lesson('c', '新 C')])
-    assert.equal(existsSync(path.join(dir, 'docs', 'lessons', 'b.md')), false)
-    assert.equal(existsSync(path.join(dir, 'docs', 'lessons', 'a.md')), true)
+    assert.equal(existsSync(path.join(dir, 'docs', 'agent-knowledge', 'lessons', 'b.md')), false)
+    assert.equal(existsSync(path.join(dir, 'docs', 'agent-knowledge', 'lessons', 'a.md')), true)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -342,7 +383,7 @@ test('同一条教训在两个文件里（合并分支时另存的）：取更�
   const dir = temp()
   try {
     const p = project(dir)
-    const d = path.join(dir, 'docs', 'lessons')
+    const d = path.join(dir, 'docs', 'agent-knowledge', 'lessons')
     mkdirSync(d, { recursive: true })
     writeFileSync(path.join(d, 'a.md'), renderProjectLesson(lesson('a', '老的', { updatedAt: '2026-11-01' })))
     writeFileSync(path.join(d, 'a.from-Dev.md'), renderProjectLesson(lesson('a', '新的', { updatedAt: '2026-11-04' })))
@@ -368,7 +409,10 @@ test('P4 各分支共用教训：Main 记的教训在 Dev 分支也读得到', a
   }
   try {
     await saveProjectLessons(project(main), [], [lesson('m1', 'Main 上记的')])
-    assert.equal(await projectLessonsDir(project(dev), []), path.join(root, 'Main', 'ProjectDoc', 'docs', 'lessons'))
+    assert.equal(
+      await projectLessonsDir(project(dev), []),
+      path.join(root, 'Main', 'ProjectDoc', 'docs', 'agent-knowledge', 'lessons'),
+    )
     assert.deepEqual(
       (await loadProjectLessons(project(dev), [])).lessons.map((l) => l.title),
       ['Main 上记的'],

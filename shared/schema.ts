@@ -799,6 +799,20 @@ export const LessonTriggers = z.object({
 })
 export type LessonTriggers = z.infer<typeof LessonTriggers>
 
+/**
+ * 教训沉淀到哪了（2026-11-28，知识页「去处」）：打包进项目技能、写进项目 AGENTS.md、转成钩子。
+ * 和 status 'promoted' 一起写：沉淀后不再单条推送，跟着技能推或常驻在 AGENTS.md 里。
+ * violated 是沉淀那一刻的「推了还犯」次数：之后命中记录里的次数比它多，就是沉淀后又犯了（界面提示恢复单条推送）
+ */
+export const LessonPromotion = z.object({
+  kind: z.enum(['skill', 'agents', 'hook']),
+  /** 技能名、AGENTS.md 的相对路径或钩子 id */
+  ref: z.string().max(200).default(''),
+  at: z.string().default(''),
+  violated: z.number().int().min(0).catch(0).default(0),
+})
+export type LessonPromotion = z.infer<typeof LessonPromotion>
+
 export const ProjectLesson = z.object({
   id: z.string().min(1),
   /** 一句话的规则：该怎么做，不是发生了什么 */
@@ -835,6 +849,8 @@ export const ProjectLesson = z.object({
    * stale 锚点核对不过，推送降权。停用仍用 enabled
    */
   status: z.enum(['active', 'pinned', 'promoted', 'stale']).catch('active').default('active'),
+  /** 沉淀到哪了（status 为 promoted 时才有意义）；旧数据没有 */
+  promotedTo: LessonPromotion.optional().catch(undefined),
 })
 export type ProjectLesson = z.infer<typeof ProjectLesson>
 /** 二期加的字段的默认值：手写的教训对象（界面新建、演示数据）展开它，不用逐个写 */

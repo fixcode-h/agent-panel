@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ErrorPrint } from '../schema.ts'
+import { ErrorPrint, type Project } from '../schema.ts'
 
 /**
  * 知识候选和「没配上的查询」（设计稿 4.5、4.6、三期）：存在面板数据目录 knowledge/<项目 id>.json（server/knowledge/store.ts），
@@ -86,12 +86,12 @@ export const CandidateAction = z.object({ action: z.enum(['accept', 'dismiss']) 
 
 /**
  * 四期「提炼」（shared/knowledge/distill.ts）：POST /projects/:id/knowledge/distill。
- * agents：挑够格的教训写成 AGENTS.md 补丁；docs：按模块合进模块文档；panel：面板自身该改进的地方；
- * misses：没配上的查询该补哪些经验——这四种返回一段发给项目对话的提示词，界面照「AI 评审」那样开一个项目对话，补丁走评审弹窗确认。
+ * panel：面板自身该改进的地方；misses：没配上的查询该补哪些经验——这两种返回一段发给项目对话的提示词，
+ * 界面照「AI 评审」那样开一个项目对话。沉淀成技能、写进项目 AGENTS.md 改走「去处」（shared/api-contract/knowledge.ts），面板自己写。
  * hook：把一条（拦截档的）教训转成项目的用户钩子（tool.before 拒绝对得上的命令），直接写入，返回钩子 id
  */
 export const DistillRequest = z.object({
-  target: z.enum(['agents', 'docs', 'panel', 'misses', 'hook']),
+  target: z.enum(['panel', 'misses', 'hook']),
   /** hook 时必填：哪条教训 */
   lessonId: z.string().optional(),
 })
@@ -101,11 +101,13 @@ export interface DistillResult {
   ok: boolean
   /** 失败原因或成功的一句话（已翻译） */
   info: string
-  /** agents / docs / panel / misses：开对话用的标题和提示词；挑不出可提炼的条目时为空，info 说明原因 */
+  /** panel / misses：开对话用的标题和提示词；挑不出可提炼的条目时为空，info 说明原因 */
   title?: string
   prompt?: string
   /** 这次挑中的教训 id */
   picked?: string[]
   /** hook：写入的钩子 id */
   hookId?: string
+  /** hook：来源教训标成「已沉淀 → 钩子」后的项目（界面换掉项目和草稿里的教训） */
+  project?: Project
 }

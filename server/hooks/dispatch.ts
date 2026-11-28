@@ -24,7 +24,8 @@ import { activePlan, planNowText, planProgress } from '../../shared/plan/index.t
 import { isChatMode } from '../../shared/conv-mode.ts'
 import { newPace, planPaceHint, type PaceState } from '../../shared/plan/pace.ts'
 import { DATA_DIR } from '../store.ts'
-import { knowledgePush } from './knowledge-push.ts'
+import { forgetKnowledgePushes, knowledgePush } from './knowledge-push.ts'
+import { forgetModulePushes } from './module-push.ts'
 import { situationalPush } from './situational.ts'
 import { skillHookCtx } from '../skills/hook-ctx.ts'
 import { ideMcpServersFor } from '../mcp-catalog/code-index.ts'
@@ -369,7 +370,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   const situAfter = !!situ?.after.length
   if (know || p4 || situAfter || on('loop-hint') || on('arg-table-hint') || pace || bigOut || mine('tool.after').length)
     events.push('tool.after')
-  if ((on('restore-plan') && !c.call.orch.helper) || on('skill-push') || mine('context.restored').length)
+  if ((on('restore-plan') && !c.call.orch.helper) || on('skill-push') || know || mine('context.restored').length)
     events.push('context.restored')
   for (const e of [...events]) if (off.has(e)) events.splice(events.indexOf(e), 1)
   // 各事件关心哪几类工具：内置的守卫、提醒只看改文件和跑命令（guards.ts、plan-pace 的 WORK、loopHint、教训），
@@ -625,6 +626,11 @@ export async function hookOptions(c: HookCallCtx): Promise<{
     if (event === 'context.restored') {
       // 压缩后读过的技能文件已经不在上下文里：重复读取的记录清掉
       if (facts.source === 'compact') reread.restored()
+      // 推过的教训、经验、模块入口也不在上下文里了：清掉「推过」的记录，下次对上时再推
+      if (facts.source === 'compact' && know) {
+        forgetKnowledgePushes(c.task.id)
+        forgetModulePushes(c.task.id)
+      }
       const ctx: string[] = []
       if (on('restore-plan') && !c.call.orch?.helper && facts.source === 'compact') {
         const text = restoreText(c.task)

@@ -1,12 +1,12 @@
 /**
- * 四期提炼：挑哪些教训写进 AGENTS.md / 模块文档 / 面板建议、没配上的查询、教训转钩子。运行：npm run test:unit
+ * 四期提炼：挑哪些教训写进面板建议、没配上的查询、教训转钩子（写进 AGENTS.md 改走去处，见 destination.test.ts）。运行：npm run test:unit
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { ProjectLesson } from '../schema.ts'
 import { HookDef } from '../hooks/defs.ts'
-import { distill, lessonHook, pickForAgents, pickForPanel, pickMisses } from './distill.ts'
+import { distill, lessonHook, pickForPanel, pickMisses } from './distill.ts'
 
 const lesson = (id: string, extra: Record<string, unknown> = {}) =>
   ProjectLesson.parse({ id, title: `规则 ${id}`, rule: `做法 ${id}`, createdAt: '', ...extra })
@@ -17,22 +17,6 @@ const hit = (count: number, helped = 0, violated = 0, missed = 0) => ({
   helped,
   violated,
   missed,
-})
-
-test('写进 AGENTS.md：置顶或用得多的才挑，推了还犯的排前面，已提炼和停用的不挑', () => {
-  const ls = [
-    lesson('a'),
-    lesson('b'),
-    lesson('c', { status: 'pinned' }),
-    lesson('d', { status: 'promoted' }),
-    lesson('e', { enabled: false }),
-    lesson('f'),
-  ]
-  const hits = { a: hit(3), b: hit(1), d: hit(9), e: hit(9), f: hit(4, 2, 3) }
-  assert.deepEqual(pickForAgents(ls, hits), ['f', 'a', 'c'])
-  const r = distill('agents', '项目', ls, hits, [])
-  assert.ok(r.ok && r.prompt?.includes('[f] 规则 f') && r.prompt.includes('已提炼'))
-  assert.equal(distill('agents', '项目', [lesson('x')], {}, []).ok, false, '挑不出时说明原因')
 })
 
 test('面板建议挑事前没推到、推了还犯的；没配上的查询只要出现两次以上的', () => {

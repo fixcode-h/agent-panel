@@ -36,6 +36,7 @@ import { demoIntegrations } from './demo-integrations'
 import { demoHooks } from './demo-hooks'
 import { demoIsolate, demoSharedDir } from './demo-shared-dir'
 import { demoExperience, demoKnowledge, demoKnowledgeHits, demoLearnNow, demoLearnedNote } from './demo-experience'
+import { DESTINATION_PATHS, demoDestinationLessons, demoDestinations, knowledgeWhat } from './demo-destination'
 import { learnResultText } from '@shared/experience'
 import { demoChatMemory } from './demo-chat-memory'
 import { demoCliPackages } from './demo-packages'
@@ -766,6 +767,8 @@ function seed(): Db {
               updatedAt: '',
               history: [],
             },
+            // 知识页「去处」的演示教训（demo-destination.ts）
+            ...demoDestinationLessons(),
           ],
         },
         '2026-09-02T09:00:00.000Z',
@@ -1879,6 +1882,16 @@ async function route(method: string, url: string, body: unknown): Promise<unknow
   if (res === 'local-programs') return demoLocalPrograms(method, id, sub)
   if (res === 'projects' && id && sub === 'experience') return demoExperience(id, method, seg, body)
   if (res === 'projects' && id && sub === 'knowledge-hits') return demoKnowledgeHits()
+  if (res === 'projects' && id && sub === 'knowledge' && DESTINATION_PATHS.has(knowledgeWhat(seg, body)))
+    return demoDestinations(
+      d.projects.find((p) => p.id === id),
+      knowledgeWhat(seg, body),
+      body,
+      (p) => {
+        d.projects = d.projects.map((x) => (x.id === p.id ? p : x))
+        return p
+      },
+    )
   if (res === 'projects' && id && sub === 'knowledge')
     return demoKnowledge(
       d.projects.find((p) => p.id === id),

@@ -94,7 +94,7 @@ export function LessonExtraFields({
             options={[
               { value: 'active', label: t('生效') },
               { value: 'pinned', label: t('置顶') },
-              { value: 'promoted', label: t('已提炼（不再推送）') },
+              { value: 'promoted', label: t('已沉淀（不再单条推送）') },
               { value: 'stale', label: t('过时（推送降权）') },
             ]}
           />
@@ -148,8 +148,8 @@ export function SuggestionAction({
     )
   if (suggestion.action === 'promote' && lesson.status !== 'promoted')
     return (
-      <span className="shrink-0 text-caption text-accent-text" title={`${suggestion.why}${t('（到「提炼」页处理）')}`}>
-        {t('可以提炼')}
+      <span className="shrink-0 text-caption text-accent-text" title={`${suggestion.why}${t('（到「去处」页处理）')}`}>
+        {t('可以沉淀')}
       </span>
     )
   return null
@@ -163,10 +163,13 @@ export function HookAction({
   projectId,
   lesson,
   saved,
+  onChange,
 }: {
   projectId?: string
   lesson: ProjectLesson
   saved: boolean
+  /** 转成钩子后服务端把这条标成「已沉淀 → 钩子」：同步进草稿，免得随后保存时又盖回生效 */
+  onChange?: (p: Partial<ProjectLesson>) => void
 }) {
   const [busy, setBusy] = useState(false)
   if (!projectId || !saved || lesson.severity !== 'block') return null
@@ -174,8 +177,11 @@ export function HookAction({
     setBusy(true)
     try {
       const r = await knowledgeApi.distill(projectId, { target: 'hook', lessonId: lesson.id })
-      if (r.ok) toast.success(r.info)
-      else toast.error(r.info)
+      if (r.ok) {
+        toast.success(r.info)
+        const fresh = r.project?.lessons.find((x) => x.id === lesson.id)
+        if (fresh) onChange?.({ status: fresh.status, promotedTo: fresh.promotedTo })
+      } else toast.error(r.info)
     } catch (e) {
       toast.error((e as Error).message)
     } finally {

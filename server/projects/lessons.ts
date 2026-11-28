@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { mkdir, open, readdir, readFile, rename, unlink } from 'node:fs/promises'
+import { mkdir, open, readdir, readFile, rename, rmdir, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { findCore } from '../../shared/builtin/core.ts'
 import { DOC_PLACE_SIBLING, joinPath, resolveDocRoot } from '../../shared/doc-root.ts'
@@ -10,12 +10,13 @@ import { ProjectLesson, type Agent, type Project } from '../../shared/schema.ts'
 import { sharedDocRoot } from '../docs/root.ts'
 import { log } from '../log.ts'
 import { detectVcs } from '../vcs/detect.ts'
-import { knowledgeBase, type KnowledgeProject } from './knowledge-place.ts'
+import { KNOWLEDGE_DIR, knowledgeBase, type KnowledgeProject } from './knowledge-place.ts'
 
 /**
- * 项目教训存进项目文档目录的 lessons/ 目录，一条一个文件（用户 2026-11-05 定的，见 ADR 0052；以前是整份 lessons.md）：
- * - Git / 没有版本管理：<项目目录>/docs/lessons/<id>.md
- * - P4：同一工程各分支共用的文档根（server/docs/group.ts）下的 lessons/，不受「文档根」下拉影响
+ * 项目教训随仓库时存进项目文档目录的 agent-knowledge/lessons/，一条一个文件（用户 2026-11-05 定一条一个文件，见 ADR 0052；
+ * 2026-11-28 从文档目录下直接的 lessons/ 挪进 agent-knowledge/，免得和仓库自己的 docs/lessons/ 撞名）：
+ * - Git / 没有版本管理：<项目目录>/docs/agent-knowledge/lessons/<id>.md
+ * - P4：同一工程各分支共用的文档根（server/docs/group.ts）下的 agent-knowledge/lessons/，不受「文档根」下拉影响
  * - SVN：按「文档」角色的文档根（在项目外时同样是共用文档根），和模块说明、ADR 放在一起
  *
  * 一条一个文件：几个分支、几个对话同时记教训时各写各的文件，不会都去改同一个文件。
@@ -69,10 +70,21 @@ export async function projectDocBase(
   return joinPath(dir, 'docs')
 }
 
-/** 这个项目的教训目录（默认在数据目录，随仓库时在项目文档目录，见 knowledge-place.ts）；项目没有目录时返回 undefined，仍用旧的项目 JSON */
+/** 这个项目的教训目录（随仓库时在项目文档目录的 agent-knowledge/lessons/，否则在数据目录，见 knowledge-place.ts）；项目没有目录时返回 undefined，仍用旧的项目 JSON */
 export async function projectLessonsDir(project: KnowledgeProject, agents: Agent[]): Promise<string | undefined> {
+  return (await lessonsDirs(project, agents))?.dir
+}
+
+/**
+ * 教训目录和随仓库时的旧目录（文档目录下直接的 lessons/，2026-11-28 以前的位置）。
+ * 旧目录里只认面板格式的文件（有 lesson 起止标记的）：读进来，下一次保存写到新目录后删掉；
+ * 仓库自己手写的文件（没有标记的）不读、不报错、不碰。这段兼容在所有用户都保存过一次后可以删（v0.31 以后）
+ */
+async function lessonsDirs(project: KnowledgeProject, agents: Agent[]) {
   const k = await knowledgeBase(project, agents, projectDocBase)
-  return k && (k.inRepo ? joinPath(k.base, LESSONS_DIR) : path.join(k.base, LESSONS_DIR))
+  if (!k) return undefined
+  if (!k.inRepo) return { dir: path.join(k.base, LESSONS_DIR) }
+  return { dir: joinPath(k.base, `${KNOWLEDGE_DIR}/${LESSONS_DIR}`), old: joinPath(k.base, LESSONS_DIR) }
 }
 
 /** 把一条教训写成人和面板都能读的 Markdown：字段在上面，正文用缩进两行的 | 块 */
@@ -101,6 +113,7 @@ function renderLesson(l: ProjectLesson): string {
     ...(l.severity !== 'warn' ? [`severity: ${l.severity}`] : []),
     ...(l.status !== 'active' ? [`status: ${l.status}`] : []),
     ...(hasTriggers(l) ? [`triggers: ${JSON.stringify(l.triggers)}`] : []),
+    ...(l.promotedTo ? [`promotedTo: ${JSON.stringify(l.promotedTo)}`] : []),
     LESSON_END,
   ].join('\n')
 }
@@ -231,6 +244,15 @@ function lessonFromFields(fields: Record<string, string>, line: number): { lesso
       return { error: t('第 {n} 行的 triggers 要写成 JSON 对象', { n: line }) }
     }
   }
+  let promotedTo: unknown
+  const promotedText = (fields.promotedTo ?? '').trim()
+  if (promotedText) {
+    try {
+      promotedTo = JSON.parse(promotedText)
+    } catch {
+      return { error: t('第 {n} 行的 promotedTo 要写成 JSON 对象', { n: line }) }
+    }
+  }
   const parsed = ProjectLesson.safeParse({
     // 手写的条目没写 id 时按内容算一个稳定的 id，下次读取还是同一个
     id: (fields.id ?? '').trim() || `l${hash53(`${title}\n${rule}`).slice(0, 12)}`,
@@ -249,6 +271,7 @@ function lessonFromFields(fields: Record<string, string>, line: number): { lesso
     triggers,
     severity: (fields.severity ?? '').trim() || undefined,
     status: (fields.status ?? '').trim() || undefined,
+    ...(promotedTo ? { promotedTo } : {}),
   })
   if (!parsed.success)
     return {
@@ -285,6 +308,32 @@ async function legacyFiles(dir: string) {
     .map((n) => path.join(up, n))
 }
 
+/** 旧目录里面板格式的教训文件：有 lesson 起止标记的才算，仓库自己手写的文件不碰 */
+async function panelFilesIn(old: string) {
+  const names = (await readdir(old).catch(() => [] as string[])).filter((n) => n.endsWith('.md') && n !== DIR_README)
+  const out: string[] = []
+  for (const n of names.sort()) {
+    const file = path.join(old, n)
+    if ((await readFile(file, 'utf8').catch(() => '')).includes(LESSON_START)) out.push(file)
+  }
+  return out
+}
+
+/** 旧目录里的教训都搬走后：面板写的 README 也删掉，目录空了就删目录（里面还有仓库自己的文件时都不动） */
+async function cleanOldDir(old: string) {
+  const names = await readdir(old).catch(() => null)
+  if (!names) return
+  const readme = path.join(old, DIR_README)
+  if (
+    names.length === 1 &&
+    names[0] === DIR_README &&
+    (await readFile(readme, 'utf8').catch(() => '')) === DIR_README_TEXT
+  ) {
+    await unlink(readme).catch(() => {})
+    await rmdir(old).catch(() => {})
+  } else if (!names.length) await rmdir(old).catch(() => {})
+}
+
 interface DirState {
   lessons: ProjectLesson[]
   /** 教训 id → 它所在的文件 */
@@ -298,8 +347,8 @@ interface DirState {
 /** 同一条教训出现在两个文件里（合并分支时另存的）：取更新的那份 */
 const newer = (a: ProjectLesson, b: ProjectLesson) => ((b.updatedAt || '') > (a.updatedAt || '') ? b : a)
 
-/** 读整个教训目录和旁边的旧文件 */
-async function readLessonsDir(dir: string): Promise<DirState> {
+/** 读整个教训目录和旁边的旧文件；old 是随仓库时的旧目录（只读里面面板格式的文件） */
+async function readLessonsDir(dir: string, old?: string): Promise<DirState> {
   const st: DirState = { lessons: [], files: new Map(), legacy: [], errors: [] }
   const byId = new Map<string, ProjectLesson>()
   const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => n.endsWith('.md') && n !== DIR_README)
@@ -321,7 +370,7 @@ async function readLessonsDir(dir: string): Promise<DirState> {
   // 一条一个文件没有先后：按记下的时间排（同一时间按 id），界面和提示词里的顺序每次都一样
   const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
   st.lessons = [...byId.values()].sort((a, b) => cmp(a.createdAt || '', b.createdAt || '') || cmp(a.id, b.id))
-  for (const file of await legacyFiles(dir)) {
+  for (const file of old ? [...(await legacyFiles(old)), ...(await panelFilesIn(old))] : await legacyFiles(dir)) {
     const r = await readProjectLessonsFile(file)
     if (r.error) {
       st.errors.push(`${path.basename(file)}：${r.error}`)
@@ -362,9 +411,10 @@ export async function loadProjectLessons(
   agents: Agent[],
 ): Promise<LessonSource> {
   const json = project.lessons ?? []
-  const dir = await projectLessonsDir(project, agents)
-  if (!dir) return { lessons: json }
-  const r = await readLessonsDir(dir)
+  const dirs = await lessonsDirs(project, agents)
+  if (!dirs) return { lessons: json }
+  const { dir } = dirs
+  const r = await readLessonsDir(dir, dirs.old)
   const error = r.errors.length ? r.errors.join('\n') : undefined
   if (error) log.warn('lessons', '有项目教训文件读不出来，先跳过它们', { dir, error })
   return { lessons: mergeProjectLessons(r.lessons, json), dir, ...(error && { error }) }
@@ -393,10 +443,11 @@ export async function saveProjectLessons(
   agents: Agent[],
   lessons: ProjectLesson[],
 ): Promise<SaveLessonsResult> {
-  const dir = await projectLessonsDir(project, agents)
-  if (!dir) return { ok: true, inFile: false, lessons }
+  const dirs = await lessonsDirs(project, agents)
+  if (!dirs) return { ok: true, inFile: false, lessons }
+  const { dir } = dirs
   return enqueueWrite(dir, async () => {
-    const current = await readLessonsDir(dir)
+    const current = await readLessonsDir(dir, dirs.old)
     // 没有教训、目录和旧文件也都没有：不建空目录。保存项目设置时也会走到这里，
     // 以前每次保存都在用户仓库里留下一个没人要的未跟踪文件（2026-11-03 真实 API 实测：父对话目录里冒出 docs/lessons.md）
     if (!lessons.length && !existsSync(dir) && !current.legacy.length) return { ok: true, inFile: true, lessons }
@@ -412,6 +463,7 @@ export async function saveProjectLessons(
       // 列表里没有了的教训、同一条另存的旧副本：删掉它们的文件（读不出来的文件不会被删）
       for (const file of await stale(dir, keep)) await unlink(file).catch(() => {})
       for (const file of current.legacy) await unlink(file).catch(() => {})
+      if (dirs.old && current.legacy.length) await cleanOldDir(dirs.old)
     } catch (e) {
       return {
         ok: false,

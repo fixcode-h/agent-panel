@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BookOpen, FileText, Loader2, SearchX, Wrench, type LucideIcon } from 'lucide-react'
+import { Loader2, SearchX, Wrench, type LucideIcon } from 'lucide-react'
 import { taskSummary } from '@shared/task'
 import type { Project } from '@shared/schema'
 import type { DistillRequest } from '@shared/knowledge/candidate'
@@ -18,18 +18,6 @@ type Target = Exclude<DistillRequest['target'], 'hook'>
 
 const ACTIONS: { target: Target; icon: LucideIcon; title: () => string; desc: () => string }[] = [
   {
-    target: 'agents',
-    icon: FileText,
-    title: () => t('写成 AGENTS.md 补丁'),
-    desc: () => t('挑出用上很多次、帮上过的教训，写成项目说明里的规则；改动在对话里给你过目，确认后才算数。'),
-  },
-  {
-    target: 'docs',
-    icon: BookOpen,
-    title: () => t('合进模块文档'),
-    desc: () => t('按模块把相关的教训和经验合进模块文档，已有的合并不覆盖。'),
-  },
-  {
     target: 'panel',
     icon: Wrench,
     title: () => t('面板改进建议'),
@@ -44,7 +32,8 @@ const ACTIONS: { target: Target; icon: LucideIcon; title: () => string; desc: ()
 ]
 
 /**
- * 项目设置 →「提炼」（设计稿四期）：把攒下的教训、经验提炼成更长效的东西。
+ * 项目设置 →「知识 → 提炼」（设计稿四期）：让 Agent 分析推送效果不好的教训、补没配上的查询。
+ * 写进 AGENTS.md、打包成技能改到「去处」页，面板自己写文件并标已沉淀（DestinationsPage.tsx）。
  * 点一个动作向面板要提示词（POST /projects/:id/knowledge/distill），再在这个项目里新开一个对话去做，
  * 在 AI 窗口里看进度；挑不出可提炼的条目时直接说明原因，不开对话
  */
@@ -52,10 +41,8 @@ export function DistillPage({ project }: { project: Project }) {
   const { upsertTask } = useData()
   const { state } = useKnowledgeState(project.id)
   const [busy, setBusy] = useState<Target | ''>('')
-  const counts: Partial<Record<Target, number>> = {
-    agents: state?.suggestions.filter((s) => s.action === 'promote').length,
-    misses: state?.misses.length,
-  }
+  // 只标算得准的：没配上的查询条数就是 misses 要处理的条数；面板建议按命中反馈在服务端挑，这里不另算一遍
+  const counts: Partial<Record<Target, number>> = { misses: state?.misses.length }
   const run = async (target: Target, label: string) => {
     setBusy(target)
     try {
@@ -73,7 +60,7 @@ export function DistillPage({ project }: { project: Project }) {
             projectId: project.id,
             mode: 'chat',
             workflowId: '',
-            // 提炼要改项目说明、模块文档：用项目默认的对话角色，不用只读的分析角色
+            // 补经验要写经验文件：用项目默认的对话角色，不用只读的分析角色
             agentId: project.defaultAgentId ?? '',
             cli: '',
             model: '',
@@ -100,7 +87,7 @@ export function DistillPage({ project }: { project: Project }) {
       <PageIntro
         title={t('提炼')}
         desc={t(
-          '教训和经验攒多了，常用的值得写进项目说明或模块文档，总是被违反的值得做成钩子或改进面板。每个动作会在这个项目里新开一个对话，改动照常给你过目。',
+          '让 Agent 分析推送效果不好的教训该怎么改进、没配上的查询该补哪些经验。每个动作会在这个项目里新开一个对话，只写建议和经验，不改代码。打包成技能、写进 AGENTS.md 在「去处」页。',
         )}
       />
       <ul className="grid gap-2 sm:grid-cols-2">

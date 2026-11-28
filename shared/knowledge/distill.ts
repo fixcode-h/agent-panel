@@ -7,7 +7,7 @@ import { lessonCommands } from './push.ts'
 
 /**
  * 四期「提炼」（设计稿 7 四期、ADR 0066）：从教训、命中反馈和没配上的查询里机械地挑出值得提炼的条目，
- * 拼成发给项目对话的提示词；真正改 AGENTS.md、模块文档的是那个对话里的 Agent，改动走评审弹窗由用户确认。
+ * 拼成发给项目对话的提示词（面板改进建议、补没配上的查询）。沉淀成技能、写进 AGENTS.md 见 ./destination.ts。
  * 挑选只看命中记录和反馈计数（shared/knowledge-hits.ts），不调模型、不看回复文字。
  * 「教训转钩子」直接生成一条项目用户钩子（tool.before 拒绝对得上的命令），不经过模型。
  * 提示词是发给 Agent 的，不翻译；挑不出条目时的说明给人看，用 t()
@@ -15,9 +15,6 @@ import { lessonCommands } from './push.ts'
 
 /** 一次最多提炼几条：多了 Agent 写出来的补丁用户看不过来 */
 export const DISTILL_MAX = 12
-/** 写进 AGENTS.md 的门槛：被推到的次数、帮上的次数 */
-const AGENTS_MIN_HITS = 3
-const AGENTS_MIN_HELPED = 2
 /** 没配上的查询至少出现几次才值得补经验 */
 const MISS_MIN = 2
 
@@ -40,65 +37,6 @@ function lessonBlock(l: ProjectLesson, h?: KnowledgeHit) {
   ]
     .filter(Boolean)
     .join('\n')
-}
-
-/**
- * 够格写进 AGENTS.md 的教训：置顶的，或推到 ≥3 次、帮上 ≥2 次的；推了还犯得多的排前面（最该升到每次都读的规则里）
- */
-export function pickForAgents(lessons: ProjectLesson[], hits: KnowledgeHits): string[] {
-  return live(lessons)
-    .filter((l) => {
-      const h = hitOf(hits, l.id)
-      return l.status === 'pinned' || h.count >= AGENTS_MIN_HITS || h.helped >= AGENTS_MIN_HELPED
-    })
-    .sort((a, b) => {
-      const x = hitOf(hits, a.id)
-      const y = hitOf(hits, b.id)
-      return y.violated - x.violated || y.count - x.count
-    })
-    .slice(0, DISTILL_MAX)
-    .map((l) => l.id)
-}
-
-export function agentsPrompt(projectName: string, lessons: ProjectLesson[], picked: string[], hits: KnowledgeHits) {
-  const ls = picked.map((id) => lessons.find((l) => l.id === id)).filter((l): l is ProjectLesson => !!l)
-  return `请把「${projectName}」的下面 ${ls.length} 条项目教训提炼进项目的约定文件（AGENTS.md；没有就看 CLAUDE.md，两个都没有就新建 AGENTS.md）。
-这些教训被反复用到，写进每次都读的约定文件后就不必再靠面板临时推送。要求：
-1. 先读现有的约定文件，已经写了的不重复，同类的合并成一条通用规则；写成「下次直接照做」的规则，不写这次的经过。
-2. 只改约定文件这一个文档，不改代码、不改教训文件。改动交给我评审确认。
-3. 最后列出每条教训的处理：已写进（写进了哪一节）、已有同类（哪一句）、不适合写进（为什么）。已写进和已有同类的 id 单独列一行「已提炼：id1, id2」，我确认后会把它们标成已提炼、不再推送。
-
-${ls.map((l) => lessonBlock(l, hits[l.id])).join('\n\n')}`
-}
-
-/** 管具体文件的教训：按 paths 的第一层目录粗分组，给 Agent 对照模块文档 */
-export function pickForDocs(lessons: ProjectLesson[]): string[] {
-  return live(lessons)
-    .filter((l) => l.paths.length)
-    .slice(0, DISTILL_MAX)
-    .map((l) => l.id)
-}
-
-/** glob 的第一层目录（没有就是「根目录」） */
-const topDir = (glob: string) => {
-  const seg = glob.replace(/\\/g, '/').replace(/^\.\//, '').split('/')[0] ?? ''
-  return !seg || /[*?[]/.test(seg) ? '(根目录)' : seg
-}
-
-export function docsPrompt(projectName: string, lessons: ProjectLesson[], picked: string[]) {
-  const ls = picked.map((id) => lessons.find((l) => l.id === id)).filter((l): l is ProjectLesson => !!l)
-  const groups = new Map<string, ProjectLesson[]>()
-  for (const l of ls) {
-    const k = topDir(l.paths[0])
-    groups.set(k, [...(groups.get(k) ?? []), l])
-  }
-  return `请把「${projectName}」下面这些管具体文件的项目教训合进对应的模块文档。
-1. 先读 docs/MODULE-MAP.md（有的话）和对应模块的 docs/modules/<模块>/README.md，按教训管的文件找到所属模块；下面按第一层目录粗分了组，只是参考。
-2. 合进模块文档里讲这块怎么工作、要注意什么的那一节，已经写了的不重复；模块还没有文档就只列出来，不新建。
-3. 只改文档，不改代码、不改教训文件。改动交给我评审确认。
-4. 最后列出每条的处理，合进去了的 id 单独列一行「已提炼：id1, id2」。
-
-${[...groups].map(([dir, list]) => `## ${dir}\n\n${list.map((l) => lessonBlock(l)).join('\n\n')}`).join('\n\n')}`
 }
 
 /**
@@ -200,9 +138,13 @@ export function lessonHook(l: ProjectLesson, projectId: string): HookDefInput | 
   }
 }
 
-/** 按请求挑条目、拼提示词；hook 不在这里（要写钩子存储，见 server/knowledge/distill-routes.ts） */
+/**
+ * 按请求挑条目、拼提示词；hook 不在这里（要写钩子存储，见 server/knowledge/distill-routes.ts）。
+ * 以前的「写成 AGENTS.md 补丁」「合进模块文档」交给 Agent 改、改完却没人把教训标成已提炼（推送照旧），
+ * 2026-11-28 换成知识页「去处」：面板自己写技能和项目 AGENTS.md 那一段，写完就标（shared/knowledge/destination.ts）
+ */
 export function distill(
-  target: 'agents' | 'docs' | 'panel' | 'misses',
+  target: 'panel' | 'misses',
   projectName: string,
   lessons: ProjectLesson[],
   hits: KnowledgeHits,
@@ -213,31 +155,13 @@ export function distill(
     if (!ms.length) return { ok: false, info: t('还没有反复出现、又没配上经验的查询') }
     return { ok: true, info: '', title: t('补经验：没配上的查询'), prompt: missesPrompt(projectName, ms), picked: [] }
   }
-  const picked =
-    target === 'agents'
-      ? pickForAgents(lessons, hits)
-      : target === 'docs'
-        ? pickForDocs(lessons)
-        : pickForPanel(lessons, hits)
-  if (!picked.length)
-    return {
-      ok: false,
-      info: {
-        agents: t('还没有够格写进 AGENTS.md 的教训：置顶，或推到 3 次以上、帮上 2 次以上的才算'),
-        docs: t('没有管具体文件的教训可以合进模块文档'),
-        panel: t('还没有推送效果不好的教训（事前没推到、推了还犯）'),
-      }[target],
-    }
-  const prompt =
-    target === 'agents'
-      ? agentsPrompt(projectName, lessons, picked, hits)
-      : target === 'docs'
-        ? docsPrompt(projectName, lessons, picked)
-        : panelPrompt(projectName, lessons, picked, hits)
-  const title = {
-    agents: t('提炼教训进 AGENTS.md'),
-    docs: t('教训合进模块文档'),
-    panel: t('面板改进建议'),
-  }[target]
-  return { ok: true, info: '', title, prompt, picked }
+  const picked = pickForPanel(lessons, hits)
+  if (!picked.length) return { ok: false, info: t('还没有推送效果不好的教训（事前没推到、推了还犯）') }
+  return {
+    ok: true,
+    info: '',
+    title: t('面板改进建议'),
+    prompt: panelPrompt(projectName, lessons, picked, hits),
+    picked,
+  }
 }

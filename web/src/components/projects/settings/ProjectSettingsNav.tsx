@@ -2,9 +2,6 @@ import {
   FileText,
   FlaskConical,
   GraduationCap,
-  Inbox,
-  Layers,
-  Lightbulb,
   Blocks,
   Settings2,
   Sparkles,
@@ -24,6 +21,7 @@ import { pluginIcon } from '@/plugins/icon'
 import type { CapabilityPluginRow } from '@shared/projects/capability-probe'
 import type { ProjectDocsState } from './use-project-docs'
 import { capsCount } from '../caps/use-caps-draft'
+import { isKnowledgeSection } from '../knowledge/knowledge-tabs'
 
 /**
  * 项目设置的左边菜单：常规、通用的项目说明、各个 CLI 读的说明文件（从 ProjectSettingsDialog.tsx 挪出）。
@@ -32,13 +30,13 @@ import { capsCount } from '../caps/use-caps-draft'
 export function ProjectSettingsNav({
   section,
   onSection,
-  project,
   draft,
   docs,
   capRows,
 }: {
   section: string
   onSection: (s: string) => void
+  /** 以前按它决定经验、候选、提炼几项出不出现；合成「知识」后页签自己判断（knowledge-tabs.tsx），这里不用了 */
   project?: Project
   draft: ProjectInput
   docs: Pick<ProjectDocsState, 'isChanged' | 'hasDoc' | 'docOf'>
@@ -91,32 +89,15 @@ export function ProjectSettingsNav({
         <FlaskConical className="h-4 w-4 shrink-0" strokeWidth={2.2} />
         {t('测试步骤')}
       </NavItem>
+      {/* 教训、经验、候选、去处、提炼合成「知识」一项，页内页签切（knowledge/knowledge-tabs.tsx） */}
       <NavItem
-        on={section === 'lessons'}
+        on={isKnowledgeSection(section)}
         onClick={() => setSection('lessons')}
-        hint={draft.lessons.length ? t('{n} 条', { n: draft.lessons.length }) : undefined}
+        hint={draft.lessons.length ? t('{n} 条教训', { n: draft.lessons.length }) : undefined}
       >
         <GraduationCap className="h-4 w-4 shrink-0" strokeWidth={2.2} />
-        {t('项目教训')}
+        {t('知识')}
       </NavItem>
-      {project?.path && (
-        <NavItem on={section === 'experience'} onClick={() => setSection('experience')}>
-          <Lightbulb className="h-4 w-4 shrink-0" strokeWidth={2.2} />
-          {t('项目经验')}
-        </NavItem>
-      )}
-      {project && (
-        <NavItem on={section === 'candidates'} onClick={() => setSection('candidates')}>
-          <Inbox className="h-4 w-4 shrink-0" strokeWidth={2.2} />
-          {t('候选')}
-        </NavItem>
-      )}
-      {project && (
-        <NavItem on={section === 'distill'} onClick={() => setSection('distill')}>
-          <Layers className="h-4 w-4 shrink-0" strokeWidth={2.2} />
-          {t('提炼')}
-        </NavItem>
-      )}
       {pluginSections.map((p) => {
         const Icon = p.icon ?? pluginIcon('puzzle')
         return (

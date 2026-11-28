@@ -8,6 +8,13 @@ import path from 'node:path'
 import type { Agent, Project } from '../../shared/schema.ts'
 import { DATA_DIR } from '../store.ts'
 
+/**
+ * 随仓库时教训、经验、技能都放在项目文档目录的这个子目录里（Git 项目是 docs/agent-knowledge/）。
+ * 教训以前直接放 docs/lessons/，和仓库自己手写的教训分片（如 agent-panel 的 docs/lessons/*.md，scripts/lessons.mjs 读）撞名：
+ * 面板把那些分片当教训解析、全报格式不对，面板写进去的一条又让仓库的 lint 失败（2026-11-28 改）
+ */
+export const KNOWLEDGE_DIR = 'agent-knowledge'
+
 export type KnowledgeProject = Pick<Project, 'id' | 'path' | 'agentParams' | 'knowledgeInRepo'>
 
 /** 数据目录里这个项目的知识目录 */

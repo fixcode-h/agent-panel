@@ -3,6 +3,8 @@ import type { KnowledgeHitsView } from '@shared/knowledge-hits'
 import type { DistillRequest, DistillResult, KnowledgeStateView } from '@shared/knowledge/candidate'
 import type { Project } from '@shared/schema'
 import { experienceContract } from '@shared/api-contract/experience'
+import { knowledgeContract as K } from '@shared/api-contract/knowledge'
+import type { KnowledgeSkillDraft } from '@shared/knowledge/skill-draft'
 import { json, request } from './api'
 import { call } from './api/call'
 
@@ -49,4 +51,12 @@ export const knowledgeApi = {
     ),
   distill: (id: string, req: DistillRequest) =>
     request<DistillResult>(`/projects/${id}/knowledge/distill`, json('POST', req)),
+  /** 「去处」（shared/api-contract/knowledge.ts）：分组、技能草稿、写技能、AGENTS.md 预览和写入、恢复单条推送 */
+  destinations: (id: string) => call(K.destinations, { params: { id } }),
+  skillDraft: (id: string, lessonIds: string[], label: string) =>
+    call(K.skillDraft, { params: { id }, body: { lessonIds, label } }),
+  writeSkill: (id: string, d: KnowledgeSkillDraft) => call(K.writeSkill, { params: { id }, body: d }),
+  agentsPreview: (id: string, lessonIds: string[]) => call(K.agentsPreview, { params: { id }, body: { lessonIds } }),
+  writeAgents: (id: string, lessonIds: string[]) => call(K.writeAgents, { params: { id }, body: { lessonIds } }),
+  restore: (id: string, lessonId: string) => call(K.restore, { params: { id }, body: { lessonId } }),
 }

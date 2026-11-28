@@ -696,11 +696,8 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     await applies.pressSequentially(', **/*.h')
     assert.equal(await applies.inputValue(), '**/*.cpp, **/*.h', '手敲第二条 glob 时逗号不能被吞掉')
     await check(p, '项目设置-适用改动-手敲两条')
-    // 项目教训：演示项目里有手动记的和角色记的，按文件生效的显示范围
-    await dlg
-      .getByRole('button', { name: /^项目教训/ })
-      .first()
-      .click()
+    // 知识 → 教训（教训、经验、候选、去处、提炼合成「知识」一项，页内页签）：演示项目里有手动记的和角色记的，按文件生效的显示范围
+    await dlg.getByRole('button', { name: /^知识/ }).first().click()
     // 默认选中「默认」：只放一个标签都没有的教训；再点一次也不取消，带标签的在各自的标签里
     // （标签选择是组件库的 ChipGroup，单选小块是 radio）
     await check(p, '项目设置-项目教训', ['购物车相关改动同时改 legacy-cart', '默认', '加一条'])
@@ -722,6 +719,16 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     await dlg.getByRole('radio', { name: '原顺序' }).click()
     await dlg.getByRole('radio', { name: /^支付/ }).click()
     await footSpace('项目教训')
+    // 知识 → 去处：按去处分组（钩子、停用、技能、AGENTS.md），已沉淀的标出沉淀后又犯了几次（ADR 0088）
+    await dlg.getByRole('tab', { name: '去处' }).click()
+    await check(p, '项目设置-知识-去处', [
+      '转成钩子',
+      '可以停用',
+      '打包成技能：#支付',
+      '写进项目 AGENTS.md',
+      '又犯 1 次',
+    ])
+    await dlg.getByRole('tab', { name: '教训' }).click()
     // 项目说明和各个 CLI 的说明文件共用同一个滚动区分支（section === 'doc' || cli:），单独确认一次
     await dlg.getByRole('button', { name: /^项目说明/ }).click()
     // 说明文件是异步读的，编辑框出来再量，否则量到的是「正在读取…」那一行
@@ -815,7 +822,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     await p.keyboard.press('Backspace')
     // 项目首页的项目教训：点一条打开项目设置的「教训」并展开它，改写过的带改写记录
     await p.getByText('项目教训 · ', { exact: false }).first().scrollIntoViewIfNeeded()
-    await check(p, '项目首页-项目教训', ['项目教训 · 5', '已改写', '后台命令报完成后先看用时'])
+    await check(p, '项目首页-项目教训', ['项目教训 · 9', '已改写', '后台命令报完成后先看用时'])
     await p
       .getByRole('button', { name: /新增支付方式写进/ })
       .first()
