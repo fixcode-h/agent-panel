@@ -286,6 +286,14 @@ export const COMP_SPEC = {
     show: bool(true, 'inline-flex', 'none'),
   },
   /**
+   * 沉淀去处小标（web/src/components/ui/destination-badge.tsx，2026-11-28）：教训列表、知识页「去处」上标「已沉淀 → 技能 xxx」
+   * 「已沉淀 → AGENTS.md」，沉淀后又犯了的在后面标「又犯 N 次」。关掉 show 只是不显示小标；regressed 关掉不标又犯次数
+   */
+  destBadge: {
+    show: bool(true, 'inline-flex', 'none'),
+    regressed: bool(true, 'inline', 'none'),
+  },
+  /**
    * 实时输出（web/src/components/ui/live-text.tsx）：思考过程、模型正在写的工具入参（交诊断报告、建子对话、派子任务）
    * 正在输出时那一块最多多高、左边竖线，以及要不要在「正在写」下面显示写到哪了（用户 2026-11-19）。
    * 最后一项不是 CSS，DraftRow 读设置里的值；落成变量只为走同一套登记

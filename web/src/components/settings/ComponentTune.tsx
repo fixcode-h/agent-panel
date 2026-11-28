@@ -58,6 +58,7 @@ export const compLabel = (c: CompName) =>
     routeBadge: t('路由小标'),
     grantBadge: t('放行小标'),
     genBadge: t('写参数小标'),
+    destBadge: t('沉淀去处小标'),
     liveText: t('实时输出'),
     styleRef: t('风格参考图'),
     toast: t('提示'),
@@ -107,6 +108,8 @@ const propLabel = (c: CompName, prop: string) => {
   if (c === 'sourceList' && prop === 'autoOpen') return t('只有来源时也自动打开右栏')
   if (c === 'routeBadge' && prop === 'show') return t('在工具卡片上显示实际走的路')
   if (c === 'genBadge' && prop === 'show') return t('在工具卡片上标出写参数用了多久')
+  if (c === 'destBadge')
+    return ({ show: t('在教训上标出沉淀到哪'), regressed: t('标出沉淀后又犯了几次') } as Record<string, string>)[prop]
   if (c === 'grantBadge')
     return (
       {

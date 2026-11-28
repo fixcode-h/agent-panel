@@ -21,6 +21,8 @@ import { taskMap } from '../runtime/task-state.ts'
 import { taskLog } from '../tasks/log.ts'
 import { knowledgeCapture, notePushedCommand, ranFailed } from './knowledge-capture.ts'
 import { modulePush } from './module-push.ts'
+import { agentsMembers, skillMembers, skillPush } from './knowledge-skill-push.ts'
+import { recordKnowledgeFeedback } from '../knowledge-hits.ts'
 
 /**
  * 内置钩子「推送项目教训和经验」（push-lessons）：设计稿「经验与教训重新设计」一期 ②③④⑦。
@@ -36,6 +38,14 @@ import { modulePush } from './module-push.ts'
 const pushed = taskMap<Set<string>>('hooks.knowledge-push 推过的条目') // 运行时（task-state 登记，对话删掉时跟着清）：「说过一次」的记录，重启后最多再推一次
 /** 推了、却还没在对话里找到对应那一行工具调用的标签：下一次钩子事件再找（工具行可能比钩子晚到一点） */
 const pending = taskMap<{ facts: HookFacts; hits: PushHit[]; at: number }[]>('hooks.knowledge-push 待标的工具行') // 运行时（task-state 登记，对话删掉时跟着清）：丢了只是少画一个标签
+
+/**
+ * 上下文压缩后：推过的教训、经验正文已经不在模型的上下文里，清掉「推过」的记录，下次对上时再推
+ * （技能是压缩后马上补推，见 server/skills/push.ts；教训条目多、多数不会再碰到，等对上时再推更省）
+ */
+export function forgetKnowledgePushes(taskId: string) {
+  pushed.delete(taskId)
+}
 
 /** 条目最多隔这么久重读一次：别的对话刚记下的、这一轮刚记下的，下一次工具调用就能推到 */
 const RELOAD_MS = 2000
@@ -67,6 +77,10 @@ export function knowledgePush(c: KnowledgePushCtx) {
   let loaded = 0
   let lessons: Awaited<ReturnType<typeof loadProjectLessons>>['lessons'] = []
   let exps: ProjectExperience[] = []
+  /** 沉淀进技能 / AGENTS.md 的教训（当成生效的匹配）：技能的整份推，AGENTS.md 的只判又犯（server/hooks/knowledge-skill-push.ts） */
+  let members: typeof lessons = []
+  let resident: typeof lessons = []
+  const skills = skillPush({ project: c.project, agents: c.agents })
   const root = c.task.parentTaskId || c.task.id
   const load = async () => {
     if (Date.now() - loaded < RELOAD_MS) return
@@ -79,33 +93,46 @@ export function knowledgePush(c: KnowledgePushCtx) {
         root,
       )
     ).filter((l) => l.enabled)
+    members = skillMembers(lessons)
+    resident = agentsMembers(lessons)
     exps = c.experience ? (await c.experience().catch(() => [])).filter((e) => e.enabled) : []
   }
 
   /** 去掉这个对话推过的，按预算挑，记命中、记触发、标到工具行上 */
-  const deliver = (facts: HookFacts, event: 'tool.before' | 'tool.after', all: PushHit[], why: PushHit['why']) => {
+  const deliver = async (
+    facts: HookFacts,
+    event: 'tool.before' | 'tool.after',
+    all: PushHit[],
+    why: PushHit['why'],
+  ) => {
     const seen = pushed.get(c.task.id) ?? new Set<string>()
     pushed.set(c.task.id, seen)
-    const hits = budgetHits(
-      all.filter((h) => !seen.has(h.id)),
-      c.maxItems,
+    const fresh = all.filter((h) => !seen.has(h.id))
+    const inSkill = new Set(members.map((l) => l.id))
+    const sk = await skills.deliver(
+      fresh.filter((h) => inSkill.has(h.id)),
+      members,
+      seen,
     )
-    if (!hits.length) return ''
+    const hits = budgetHits([...fresh.filter((h) => !inSkill.has(h.id)), ...sk.orphans], c.maxItems)
+    if (!hits.length && !sk.texts.length) return ''
     for (const h of hits) seen.add(h.id)
-    const ls = hits.filter((h) => h.kind === 'lesson').map((h) => h.id)
+    for (const id of sk.seenIds) seen.add(id)
+    const ls = [...hits.filter((h) => h.kind === 'lesson').map((h) => h.id), ...sk.hitIds]
     const es = hits.filter((h) => h.kind === 'experience').map((h) => h.id)
     if (ls.length) void recordKnowledgeHits(c.project.id, 'lessons', ls, root)
     if (es.length) void recordKnowledgeHits(c.project.id, 'experience', es, root)
     const subject = subjectOf(c.cwd, facts)
-    c.note(event, `${subject}：${hits.map((h) => h.title).join('、')}`)
-    taskLog(c.task.id, '推送项目知识', { why, ids: hits.map((h) => h.id) })
+    const tags = [...hits, ...sk.tags]
+    c.note(event, `${subject}：${tags.map((h) => h.title).join('、')}`)
+    taskLog(c.task.id, '推送项目知识', { why, ids: tags.map((h) => h.id) })
     // 跑命令前推的教训：等这条命令的结果判帮没帮上（server/hooks/knowledge-capture.ts）
     if (why === 'command' && facts.tool) notePushedCommand(c.task.id, String(facts.tool.input.command ?? ''), ls)
     const list = pending.get(c.task.id) ?? []
-    list.push({ facts, hits, at: Date.now() })
+    list.push({ facts, hits: tags, at: Date.now() })
     pending.set(c.task.id, list)
     flushTags()
-    return pushText(hits, why, subject)
+    return [pushText(hits, why, subject), ...sk.texts].filter(Boolean).join('\n\n')
   }
 
   /** 把待标的标签挂到对话里对应的工具行上；找不到的留着下次再找，超过 1 分钟的丢掉 */
@@ -122,7 +149,8 @@ export function knowledgePush(c: KnowledgePushCtx) {
     taskId: c.task.id,
     projectId: c.project.id,
     root,
-    lessons: () => lessons,
+    // 技能里的来源教训也参与反馈：帮上 / 推了还犯照样记，知识页按它算「沉淀后又犯」
+    lessons: () => [...lessons, ...members],
     pushedIds: () => pushed.get(c.task.id) ?? new Set<string>(),
   })
 
@@ -134,22 +162,23 @@ export function knowledgePush(c: KnowledgePushCtx) {
     const tool = facts.tool
     if (!tool) return ''
     await load()
-    const q = lessons.length || exps.length ? searchText(tool.kind, tool.input) : null
+    const live = [...lessons, ...members]
+    const q = live.length || exps.length ? searchText(tool.kind, tool.input) : null
     // 搜索：推经验（搜索命令本身不再按命令匹配教训，`rg xxx` 不会是教训要管的那种命令）
     if (q !== null) {
       if (!exps.length) return ''
       const where = typeof tool.input.path === 'string' ? rel(c.cwd, tool.input.path) : ''
       return deliver(facts, 'tool.before', searchExperience(exps, q, where), 'search')
     }
-    if (!lessons.length) return ''
+    if (!live.length) return ''
     if (tool.kind === 'shell')
-      return deliver(facts, 'tool.before', commandLessons(lessons, String(tool.input.command ?? '')), 'command')
+      return deliver(facts, 'tool.before', commandLessons(live, String(tool.input.command ?? '')), 'command')
     if (tool.kind === 'edit') {
       const files = (tool.paths.length ? tool.paths : [tool.path]).map((p) => rel(c.cwd, p)).filter(Boolean)
       return deliver(
         facts,
         'tool.before',
-        files.flatMap((f) => pathLessons(lessons, f)),
+        files.flatMap((f) => pathLessons(live, f)),
         'path',
       )
     }
@@ -185,12 +214,23 @@ export function knowledgePush(c: KnowledgePushCtx) {
       // 反馈和当场捕获（要在推本次报错的教训之前判：事前推没推过按推之前的算）
       const caught = await capture.after(facts)
       // 只认 CLI 报出来的失败（failed === true）和命令里自己 echo 的退出码，报不出失败的 CLI 不猜
+      const failed =
+        !!tool.result.output &&
+        (tool.kind === 'shell' ? ranFailed(String(tool.input.command ?? ''), tool.result) : !!tool.result.failed)
+      // 写进 AGENTS.md 的教训一直在上下文里：报错还对得上就是「沉淀后又犯」
+      // 一个对话只算一次（记在「推过」集合里，键带 again: 前缀）
+      const seen = pushed.get(c.task.id) ?? new Set<string>()
+      pushed.set(c.task.id, seen)
+      const again = failed
+        ? errorLessons(resident, tool.result.output)
+            .map((h) => h.id)
+            .filter((id) => !seen.has(`again:${id}`))
+        : []
+      again.forEach((id) => seen.add(`again:${id}`))
+      if (again.length) void recordKnowledgeFeedback(c.project.id, again, 'violated')
+      const live = [...lessons, ...members]
       const pushedText =
-        tool.result.output &&
-        lessons.length &&
-        (tool.kind === 'shell' ? ranFailed(String(tool.input.command ?? ''), tool.result) : tool.result.failed)
-          ? deliver(facts, 'tool.after', errorLessons(lessons, tool.result.output), 'error')
-          : ''
+        failed && live.length ? await deliver(facts, 'tool.after', errorLessons(live, tool.result.output), 'error') : ''
       return [pushedText, caught].filter(Boolean).join('\n\n')
     },
   }

@@ -7,6 +7,7 @@ import type { ToolRoute } from '@shared/capability-router/tool-route'
 import { t } from '@shared/i18n'
 import { RouteBadge, RouteSteps } from '@/components/ui/route-badge'
 import { GenBadge } from '@/components/ui/gen-badge'
+import { DestinationBadge } from '@/components/ui/destination-badge'
 import { RowShell } from '@/components/tasks/ToolRow'
 
 // 示例数据（路的名字、原因照真实的写，不翻译）
@@ -70,6 +71,14 @@ export function ToolRowTagSpecimens({
     <>
       <Specimen name="KnowledgeTags" tune={['row']}>
         <KnowledgeTagsSpecimen />
+      </Specimen>
+      {/* 沉淀去处小标：教训列表、知识页「去处」共用（和上面的教训标签一族）；后两个是沉淀后又犯了 */}
+      <Specimen name="DestinationBadge" tune={['destBadge']}>
+        <div className="flex flex-wrap items-center gap-2">
+          <DestinationBadge to={{ kind: 'skill', ref: 'web-ui-rules' }} />
+          <DestinationBadge to={{ kind: 'agents', ref: 'AGENTS.md' }} regressed={2} />
+          <DestinationBadge to={{ kind: 'hook', ref: '' }} regressed={1} />
+        </div>
       </Specimen>
       <Specimen name="RouteBadge · RouteSteps" tune={['routeBadge']}>
         <RouteBadgeSpecimen />

@@ -17,6 +17,11 @@ import { taskLog } from '../tasks/log.ts'
 /** 每个对话推过的：`m:<模块>`、`f:<函数名>` */
 const pushed = taskMap<Set<string>>('hooks.module-push 推过的模块和函数') // 运行时（task-state 登记，对话删掉时跟着清）：「说过一次」的记录，重启后最多再推一次
 
+/** 上下文压缩后：推过的模块入口不在上下文里了，清掉记录，再碰到这个模块时重新推 */
+export function forgetModulePushes(taskId: string) {
+  pushed.delete(taskId)
+}
+
 /** 模块文档最多隔这么久重读一次：一轮里会碰很多文件，不必每次都扫 modules/ 目录 */
 const RELOAD_MS = 60_000
 

@@ -13,7 +13,7 @@ import { hash53 } from '../../shared/hash.ts'
 import { t } from '../../shared/i18n.ts'
 import type { Agent } from '../../shared/schema.ts'
 import { enqueueWrite, projectDocBase, writeTextAtomic } from './lessons.ts'
-import { knowledgeBase, type KnowledgeProject } from './knowledge-place.ts'
+import { KNOWLEDGE_DIR, knowledgeBase, type KnowledgeProject } from './knowledge-place.ts'
 
 /**
  * 项目经验存进项目文档根的 agent-knowledge/experience/，一条一个文件（设计稿 docs/openspec/changes/project-knowledge/design.md）：
@@ -21,7 +21,7 @@ import { knowledgeBase, type KnowledgeProject } from './knowledge-place.ts'
  * 和教训一样一条一个文件：几个对话同时学到经验时各写各的，不会互相覆盖。
  */
 
-export const KNOWLEDGE_DIR = 'agent-knowledge'
+export { KNOWLEDGE_DIR }
 const EXP_DIR = 'experience'
 const START = '<!-- experience -->'
 const END = '<!-- /experience -->'
@@ -29,7 +29,7 @@ const README = 'README.md'
 const README_TEXT = `# 项目经验
 
 这个目录由 Agent 面板维护，一条经验一个文件：整个对话完成后面板自动学到的「做某类事最快的路」（在哪找、叫法对照、命令、验证方法），
-也可以在项目设置的「经验」里手动加。Agent 需要时用 project_experience 按关键词查，不会整份塞进提示词。
+也可以在项目设置的「经验」里手动加。Agent 需要时用 knowledge_lookup 按关键词查，不会整份塞进提示词。
 可以直接改；某个文件格式不对时面板跳过它、不覆盖。
 `
 

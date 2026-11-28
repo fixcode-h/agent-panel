@@ -37,9 +37,8 @@ import { GeneralPage } from './settings/GeneralPage'
 import { RolesPage } from './settings/RolesPage'
 import { WorkflowsPage } from './settings/WorkflowsPage'
 import { TestsPage } from './settings/TestsPage'
-import { ExperiencePage, LessonsPage } from './settings/RecordPages'
-import { CandidatesPage } from './knowledge/CandidatesPage'
-import { DistillPage } from './knowledge/DistillPage'
+import { KnowledgeSection } from './knowledge/KnowledgeSection'
+import { isKnowledgeSection } from './knowledge/knowledge-tabs'
 import { PluginSectionPage } from './settings/PluginSectionPage'
 import { DocsPane } from './settings/DocsPages'
 import { CapabilitiesPage } from './caps/CapabilitiesPage'
@@ -332,6 +331,7 @@ function Body({
             ) : (
               <FormPage
                 section={section}
+                onSection={setSection}
                 project={project}
                 item={item}
                 draft={draft}
@@ -375,6 +375,7 @@ function Body({
 /** 表单里的各页（「AI 初始化」除外）：每页只拿自己那几项草稿和要用的东西 */
 function FormPage({
   section,
+  onSection,
   project,
   item,
   draft,
@@ -386,6 +387,7 @@ function FormPage({
   general,
 }: {
   section: string
+  onSection: (s: string) => void
   project?: Project
   item?: string
   draft: ProjectInput
@@ -403,10 +405,19 @@ function FormPage({
     return <WorkflowsPage draft={draft} setDraft={setDraft} set={set} vcs={vcs} {...wf} onAssist={onAssist} />
   if (section.startsWith('plugin:'))
     return <PluginSectionPage section={section} project={project} draft={draft} set={set} dir={general.dir} />
-  if (section === 'lessons') return <LessonsPage project={project} draft={draft} set={set} item={item} />
-  if (section === 'experience' && project) return <ExperiencePage project={project} item={item} />
-  if (section === 'candidates' && project) return <CandidatesPage project={project} />
-  if (section === 'distill' && project) return <DistillPage project={project} />
+  // 知识：教训、经验、候选、去处、提炼合成一项，页内页签切（knowledge/knowledge-tabs.tsx）
+  if (isKnowledgeSection(section))
+    return (
+      <KnowledgeSection
+        section={section}
+        onSection={onSection}
+        project={project}
+        draft={draft}
+        setDraft={setDraft}
+        set={set}
+        item={item}
+      />
+    )
   if (section === 'tests') return <TestsPage draft={draft} set={set} gitRepo={vcs === 'git'} onAssist={onAssist} />
   return <GeneralPage project={project} draft={draft} set={set} vcs={vcs} item={item} {...general} />
 }

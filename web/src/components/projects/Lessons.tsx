@@ -34,6 +34,7 @@ import { AssistDialog } from '@/components/assist/LazyAssistDialog'
 import { AnalyzeDialog } from '@/components/tasks/Evolution'
 import { startLessonReview } from '@/lib/task-transfer'
 import { FeedbackMeta, HookAction, LessonExtraFields, SuggestionAction } from './knowledge/LessonExtraFields'
+import { DestinationBadge } from '@/components/ui/destination-badge'
 import { useKnowledgeState } from './knowledge/use-knowledge-state'
 
 /** 输入框里的范围：逗号、顿号、空白都能分隔 */
@@ -267,13 +268,19 @@ export function LessonsEditor({
                       {t('角色记录')}
                     </Badge>
                   )}
+                  {l.status === 'promoted' && l.promotedTo && (
+                    <DestinationBadge
+                      to={l.promotedTo}
+                      regressed={Math.max(0, (hits?.lessons[l.id]?.violated ?? 0) - l.promotedTo.violated)}
+                    />
+                  )}
                 </button>
                 <SuggestionAction
                   lesson={l}
                   suggestion={suggestions?.find((x) => x.id === l.id)}
                   onChange={(p) => patch(l.id, p)}
                 />
-                <HookAction projectId={project?.id} lesson={l} saved={!!project} />
+                <HookAction projectId={project?.id} lesson={l} saved={!!project} onChange={(p) => patch(l.id, p)} />
                 <Checkbox
                   checked={l.enabled}
                   onChange={(v) => patch(l.id, { enabled: v })}

@@ -387,6 +387,7 @@ export function upsertLesson(
       triggers: mergeTriggers(same.triggers, l.triggers),
       severity: opts.keepFlags === false ? l.severity : same.severity,
       status: opts.keepFlags === false ? l.status : same.status,
+      promotedTo: opts.keepFlags === false ? l.promotedTo : same.promotedTo,
       id: same.id,
       createdAt: same.createdAt,
       updatedAt: now,

@@ -151,7 +151,17 @@ export function demoKnowledgeHits(): KnowledgeHitsView {
       'e-demo-2': { count: 2, lastAt: ago(12), taskIds: [], helped: 0, violated: 0, missed: 0 },
     },
     // 推了还犯了两次：教训列表上出现「升级为拦截」
-    lessons: { 'demo-lesson-2': { count: 4, lastAt: ago(1), taskIds: [], helped: 1, violated: 2, missed: 0 } },
+    lessons: {
+      'demo-lesson-2': { count: 4, lastAt: ago(1), taskIds: [], helped: 1, violated: 2, missed: 0 },
+      // 知识页「去处」：全局适用、在 3 个对话里帮上过 → 写进 AGENTS.md；推了还犯 3 次、认得出命令 → 转钩子
+      'demo-lesson-1': { count: 6, lastAt: ago(0.5), taskIds: ['t1', 't2', 't3'], helped: 3, violated: 0, missed: 0 },
+      'demo-lesson-4': { count: 4, lastAt: ago(2), taskIds: ['t1', 't4', 't5'], helped: 2, violated: 0, missed: 0 },
+      'demo-lesson-6': { count: 1, lastAt: ago(3), taskIds: [], helped: 0, violated: 0, missed: 0 },
+      'demo-lesson-7': { count: 1, lastAt: ago(4), taskIds: [], helped: 0, violated: 0, missed: 0 },
+      'demo-lesson-8': { count: 5, lastAt: ago(1), taskIds: [], helped: 0, violated: 3, missed: 0 },
+      // 打包进技能后又犯了一次
+      'demo-lesson-9': { count: 3, lastAt: ago(1), taskIds: [], helped: 1, violated: 1, missed: 0 },
+    },
     stale: { experience: {}, lessons: { 'demo-lesson-3': ['mock/**'] } },
   }
 }

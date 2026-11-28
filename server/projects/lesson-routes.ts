@@ -1,15 +1,20 @@
 import type { Hono } from 'hono'
 import { t } from '../../shared/i18n.ts'
 import { LESSON_REVIEW_LANG, parseLessonReview, type LessonReviewItem } from '../../shared/lesson-review.ts'
-import type { Project } from '../../shared/schema.ts'
+import type { Project, ProjectLesson } from '../../shared/schema.ts'
 import type { LessonDraft } from '../lessons.ts'
 import { experienceRoutes } from '../experience/routes.ts'
 import { knowledgeRoutes } from '../knowledge/routes.ts'
 import { distillRoutes } from '../knowledge/distill-routes.ts'
+import { destinationRoutes } from '../knowledge/destination-routes.ts'
 
 export interface ProjectLessonApi {
   record(projectId: string, draft: LessonDraft): Promise<{ ok: boolean; info: string; project?: Project }>
   review(projectId: string, item: LessonReviewItem): Promise<{ ok: boolean; info: string; project?: Project }>
+  mutate(
+    projectId: string,
+    fn: (lessons: ProjectLesson[]) => ProjectLesson[] | string,
+  ): Promise<{ ok: boolean; info: string; project?: Project }>
 }
 
 /**
@@ -25,7 +30,9 @@ export function projectLessonRoutes(
   experienceRoutes(app, deps)
   // 知识页的候选、建议（server/knowledge/routes.ts）
   knowledgeRoutes(app, deps)
-  distillRoutes(app, deps)
+  distillRoutes(app, deps, lessons)
+  // 知识页「去处」：教训打包成技能、写进项目 AGENTS.md、恢复单条推送（server/knowledge/destination-routes.ts）
+  destinationRoutes(app, lessons, deps)
   // 对话里「记成项目教训」：单独的接口，不用把整个项目设置发回来，也不会盖掉 Agent 刚记的
   app.post('/projects/:id/lessons', async (c) => {
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null

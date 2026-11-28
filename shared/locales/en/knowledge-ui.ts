@@ -24,12 +24,6 @@ export const EN_KNOWLEDGE_UI: Record<string, string> = {
   收下为经验: 'Accept as experience',
   '{n} 次': '{n} times',
   // 提炼页
-  '写成 AGENTS.md 补丁': 'Write an AGENTS.md patch',
-  '挑出用上很多次、帮上过的教训，写成项目说明里的规则；改动在对话里给你过目，确认后才算数。':
-    'Picks lessons that were used often and helped, and writes them as rules in the project instructions; you review the change in the conversation before it counts.',
-  合进模块文档: 'Merge into module docs',
-  '按模块把相关的教训和经验合进模块文档，已有的合并不覆盖。':
-    'Merges related lessons and experience into each module’s docs, merging with what is there instead of overwriting.',
   面板改进建议: 'Panel improvement ideas',
   '从反复推送、反复被违反的条目里找出该由面板自己改进的地方，写成建议清单。':
     'Finds what the panel itself should improve from entries that keep getting pushed or violated, and writes them up as a list.',
@@ -39,8 +33,6 @@ export const EN_KNOWLEDGE_UI: Record<string, string> = {
   现在没有可提炼的条目: 'Nothing to distill right now',
   'AI 提炼': 'AI distill',
   提炼: 'Distill',
-  '教训和经验攒多了，常用的值得写进项目说明或模块文档，总是被违反的值得做成钩子或改进面板。每个动作会在这个项目里新开一个对话，改动照常给你过目。':
-    'As lessons and experience pile up, the frequently used ones belong in the project instructions or module docs, and the ones that keep getting violated belong in a hook or a panel fix. Each action opens a new conversation in this project, and you review the changes as usual.',
   '{n} 条可提炼': '{n} ready',
   开始: 'Start',
   // 教训的新字段
@@ -62,7 +54,6 @@ export const EN_KNOWLEDGE_UI: Record<string, string> = {
   拦截: 'Block',
   生效: 'Active',
   置顶: 'Pinned',
-  '已提炼（不再推送）': 'Distilled (no longer pushed)',
   '过时（推送降权）': 'Stale (pushed less)',
   '帮上 {n}': 'Helped {n}',
   '违反 {n}': 'Violated {n}',
@@ -71,8 +62,6 @@ export const EN_KNOWLEDGE_UI: Record<string, string> = {
     'Helped: the same command passed first time after the push. Violated: the recorded error still happened after the push. Missed: the error matched this lesson but it was not pushed beforehand',
   升级为拦截: 'Upgrade to block',
   标为过时: 'Mark stale',
-  可以提炼: 'Ready to distill',
-  '（到「提炼」页处理）': ' (handle it on the Distill page)',
   转成钩子: 'Turn into hook',
   '把这条教训的命令写成项目钩子，跑对得上的命令前拒绝':
     'Write this lesson’s commands as a project hook that refuses matching commands',
@@ -86,6 +75,85 @@ export const EN_KNOWLEDGE_UI: Record<string, string> = {
   这条候选已经不在了: 'This candidate no longer exists',
   '第 {n} 行的 triggers 要写成 JSON 对象': 'triggers on line {n} must be a JSON object',
   教训和经验随仓库存: 'Store lessons and experience with the repo',
-  '默认存进项目的文档目录（Git 项目是 docs/lessons），随代码提交、团队都能看到。关掉后存在面板的数据目录里（~/.agent-panel/knowledge/<项目 id>/），不往仓库里写文件。切换后保存时，现有的教训和经验会写到新位置，原来那份不删。':
-    "By default they are stored in the project's docs directory (docs/lessons for Git projects), committed with the code so the team can see them. Turn this off to keep them in the panel's data directory (~/.agent-panel/knowledge/<project id>/) without writing anything to your repo. When you switch and save, existing lessons and experience are written to the new place; the old copy is kept.",
+  '默认存进项目的文档目录（Git 项目是 docs/agent-knowledge/），随代码提交、团队都能看到。关掉后存在面板的数据目录里（~/.agent-panel/knowledge/<项目 id>/），不往仓库里写文件。切换后保存时，现有的教训和经验会写到新位置，原来那份不删。':
+    "By default they are stored in the project's docs directory (docs/agent-knowledge/ for Git projects), committed with the code so the team can see them. Turn this off to keep them in the panel's data directory (~/.agent-panel/knowledge/<project id>/) without writing anything to your repo. When you switch and save, existing lessons and experience are written to the new place; the old copy is kept.",
+  // 知识页「去处」（2026-11-28）
+  返回去处: 'Back to destinations',
+  '写进项目 AGENTS.md': 'Write into the project AGENTS.md',
+  '写哪几条（{n}/{m}）': 'Which ones to write ({n}/{m})',
+  拖动调整教训列表宽度: 'Drag to resize the lesson list',
+  '{n}/{max} 条': '{n}/{max} rules',
+  '{n}/{max} 字': '{n}/{max} chars',
+  '写进去会超过上限：AGENTS.md 每次对话都读，先把旧条目打包成技能或转成钩子，或者少勾几条':
+    'This would go over the limit: AGENTS.md is read in every conversation. Package older rules into a skill or turn them into hooks first, or pick fewer.',
+  'AGENTS.md 的改动': 'Changes to AGENTS.md',
+  '正在生成预览…': 'Building the preview…',
+  至少勾一条教训: 'Pick at least one lesson',
+  '只改项目根目录 AGENTS.md 里面板那一段；写好后这几条不再单条推':
+    "Only the panel's section of AGENTS.md in the project root changes; once written, these lessons are no longer pushed one by one",
+  '写入 AGENTS.md': 'Write AGENTS.md',
+  '打包成技能：{label}': 'Package as a skill: {label}',
+  看草稿: 'View draft',
+  预览改动: 'Preview changes',
+  可以停用: 'Can be retired',
+  去教训页处理: 'Handle on the Lessons tab',
+  去处: 'Destinations',
+  '教训攒多了，按用得怎么样沉淀到更合适的地方：同一块攒了好几条的打包成项目技能，改到那块时一次推全；所有改动都适用、常帮上的才写进项目根目录的 AGENTS.md（每次对话都读，最贵，所以有上限）；推了还犯、错的做法是一条命令的转成钩子，跑之前直接拦。写好后原来的教训不再单条推，沉淀后又犯了可以恢复。':
+    'As lessons pile up, settle them where they work best: several lessons about the same area become a project skill that is pushed in full when that area is touched; only rules that apply to every change and keep helping go into the AGENTS.md in the project root (read in every conversation, the most expensive place, so it has a limit); lessons that keep being broken where the wrong move is a command become hooks that stop it before it runs. Once settled, the original lessons are no longer pushed one by one; if they get broken again you can restore them.',
+  'AGENTS.md 里面板那一段：{n}/{max} 条、{c}/{cmax} 字':
+    'Panel section of AGENTS.md: {n}/{max} rules, {c}/{cmax} chars',
+  '项目技能 {n} 个': '{n} project skill(s)',
+  '现在没有要沉淀的教训：推得多、帮上过或推了还犯的教训会出现在这里':
+    'Nothing to settle yet: lessons that are pushed often, have helped, or keep being broken show up here',
+  已沉淀: 'Settled',
+  '不再算进技能 / AGENTS.md，回到单条推送': 'Take it out of the skill / AGENTS.md and push it on its own again',
+  恢复单条推送: 'Push on its own again',
+  项目技能: 'Project skills',
+  '{n} 条教训': '{n} lesson(s)',
+  '让 Agent 分析推送效果不好的教训该怎么改进、没配上的查询该补哪些经验。每个动作会在这个项目里新开一个对话，只写建议和经验，不改代码。打包成技能、写进 AGENTS.md 在「去处」页。':
+    'Have an agent work out how to improve lessons whose pushes are not working, and which experience to add for unmatched queries. Each action opens a new conversation in this project that only writes suggestions and experience, never code. Packaging skills and writing AGENTS.md live on the Destinations tab.',
+  '已沉淀（不再单条推送）': 'Settled (no longer pushed on its own)',
+  '（到「去处」页处理）': ' (handle it on the Destinations tab)',
+  可以沉淀: 'Can be settled',
+  '打包哪几条（{n}/{m}）': 'Which ones to package ({n}/{m})',
+  什么时候推: 'When it is pushed',
+  '改到：{list}': 'Editing: {list}',
+  '跑：{list}': 'Running: {list}',
+  '报错对上 {n} 种特征': 'Errors matching {n} fingerprint(s)',
+  '对上任何一条就把整份技能推给 Agent，一个对话只推一次':
+    'When any of these match, the whole skill is pushed to the agent, once per conversation',
+  技能名: 'Skill name',
+  '小写字母、数字和连字符；同名的会覆盖':
+    'Lowercase letters, digits and hyphens; a skill with the same name is overwritten',
+  '只能用小写字母、数字和连字符，2 到 48 个字': 'Use only lowercase letters, digits and hyphens, 2 to 48 characters',
+  '写给 Agent 看的一句话': 'One sentence for the agent',
+  '正在拼草稿…': 'Drafting…',
+  '写到项目知识目录的 skills/ 下；写好后这几条不再单条推':
+    "Written under skills/ in the project's knowledge folder; once written, these lessons are no longer pushed one by one",
+  写入技能: 'Write skill',
+  知识页签: 'Knowledge tabs',
+  知识: 'Knowledge',
+  沉淀去处小标: 'Destination badge',
+  在教训上标出沉淀到哪: 'Show where a lesson was settled',
+  标出沉淀后又犯了几次: 'Show how often it was broken after settling',
+  '已沉淀 → 技能 {name}': 'Settled → skill {name}',
+  '已沉淀 → 技能': 'Settled → skill',
+  '已沉淀 → AGENTS.md': 'Settled → AGENTS.md',
+  '已沉淀 → 钩子': 'Settled → hook',
+  '又犯 {n} 次': 'broken {n} time(s) since',
+  '有 {n} 条教训已经不在了，刷新后再试': '{n} lesson(s) no longer exist; refresh and try again',
+  '推了还犯 {n} 次以上，错的做法是一条命令，能在跑之前直接拦下':
+    'Broken {n}+ times after being pushed, and the wrong move is a command: it can be stopped before it runs',
+  '{n} 条管同一块（{label}），合计推过 {p} 次：打包成技能，用到时一次给全':
+    '{n} lessons about the same area ({label}), pushed {p} times in total: package them as a skill and push it in full when needed',
+  '所有改动都适用、在 {n} 个以上对话里帮上过，凑不成技能：写进项目 AGENTS.md 常驻':
+    'Applies to every change and has helped in {n}+ conversations, but does not fit a skill: keep it in the project AGENTS.md',
+  '技能的名字、说明或正文不对': "The skill's name, description or body is invalid",
+  '已写入技能 {name}（{file}）': 'Wrote skill {name} ({file})',
+  '这个项目没有目录，写不了 AGENTS.md': 'This project has no folder, so AGENTS.md cannot be written',
+  '写进去后面板那一段有 {n} 条、{c} 字，超过上限：先把旧条目打包成技能或转成钩子':
+    'The panel section would have {n} rules and {c} chars, over the limit: package older rules into a skill or turn them into hooks first',
+  '已写进项目根目录的 AGENTS.md（{n} 条）': 'Wrote into AGENTS.md in the project root ({n} rule(s))',
+  已恢复单条推送: 'It is pushed on its own again',
+  '第 {n} 行的 promotedTo 要写成 JSON 对象': 'promotedTo on line {n} must be a JSON object',
 }

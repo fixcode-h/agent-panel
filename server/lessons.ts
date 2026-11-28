@@ -164,7 +164,26 @@ export function projectLessons(projects: ProjectStore, deps?: ProjectLessonDeps)
     )
     return run
   }
-  return { record, review, replace }
+  /**
+   * 按函数改整份教训（知识页的沉淀、恢复单条推送）：和 record 同一个队列，不和 Agent 正在记的互相覆盖。
+   * fn 返回字符串表示不改并把它当原因交回去
+   */
+  const mutate = (projectId: string, fn: (lessons: ProjectLesson[]) => ProjectLesson[] | string) => {
+    const run = queue.then(async () => {
+      const p = await projects.get(projectId)
+      if (!p) return { ok: false, project: undefined, info: t('项目不存在') }
+      const agents = await agentList()
+      const next = fn((await loadProjectLessons(p, agents)).lessons)
+      if (typeof next === 'string') return { ok: false, project: undefined, info: next }
+      return { ...(await persist(projectId, p, agents, next)), info: '' }
+    })
+    queue = run.then(
+      () => {},
+      () => {},
+    )
+    return run
+  }
+  return { record, review, replace, mutate }
 }
 
 const GLOBAL_FILE = path.join(DATA_DIR, 'config', 'global-lessons.json')
