@@ -7,6 +7,7 @@ import { searchExcludeOf } from '../../shared/search-exclude.ts'
 import { stat } from 'node:fs/promises'
 import { aliasAgent } from '../../shared/schema.ts'
 import { getCli } from '../../shared/clis.ts'
+import { knownVersion } from '../detect.ts'
 import { agentRun, cliSettings, defaultCli } from '../../shared/settings.ts'
 import { withTaskModel } from '../../shared/tasks/run.ts'
 import { composeRole, nodeAgentRun, roleSkillNames } from '../../shared/agents/role.ts'
@@ -164,7 +165,9 @@ export async function prepareLaunch(
   // 记下这次启动的命令，任务页里可以复制出来自己跑一遍排查问题；角色设定很长，用占位代替
   const argv = [
     cs.command,
-    ...def.buildArgs(build).map((a) => (build.systemPrompt && a === build.systemPrompt ? t('<角色设定>') : a)),
+    ...def
+      .buildArgs({ ...build, options: build.options ?? cs.options, cliVersion: knownVersion(def.id) })
+      .map((a) => (build.systemPrompt && a === build.systemPrompt ? t('<角色设定>') : a)),
   ]
   const owner = step ? task.steps.find((s) => s.id === step) : undefined
   if (owner) owner.command = argv

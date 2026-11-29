@@ -10,6 +10,11 @@ export const ArgRule = z.object({
   if: z.union([z.string(), z.array(z.string())]).optional(),
   each: z.enum(['addDirs']).optional(),
   args: z.array(z.string()),
+  /**
+   * 本机 CLI 至少要这个版本才加（老版本不认的参数会让 CLI 启动即报错退出）；读不出本机版本时照加，
+   * 和钩子的 minVersion 一样
+   */
+  minVersion: z.string().optional(),
   /** 为什么这样传（JSON 里没法写注释，写在这里），面板不读 */
   why: z.string().optional(),
 })

@@ -17,6 +17,7 @@ import { GalleryOverlap, GallerySpec } from './cli/gallery.ts'
 import { ConfigSetting } from './cli/config-settings.ts'
 import { CommandsQuery, HandledReply } from './cli/commands-query.ts'
 import { ArgRule } from './arg-rule.ts'
+import { versionAtLeast } from './hooks/index.ts'
 import { ChangelogSpec } from './package-changelog.ts'
 import { BuiltinExtensions, LocalPackages, PackageResources } from './package-config.ts'
 
@@ -823,6 +824,7 @@ export function buildFromRules(rules: ArgRule[], o: BuildOptions): string[] {
   for (const r of rules) {
     const conds = r.if === undefined ? [] : Array.isArray(r.if) ? r.if : [r.if]
     if (!conds.every((c) => holds(o, c))) continue
+    if (r.minVersion && !versionAtLeast(o.cliVersion, r.minVersion)) continue
     if (r.each)
       for (const item of (value(o, r.each) as string[] | undefined) ?? [])
         out.push(...r.args.map((a) => fill(a, o, item)))

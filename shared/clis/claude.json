@@ -150,6 +150,12 @@
       "why": "关思考没有 --effort 的取值，靠 efforts 里 off 那一档的环境变量"
     },
     {
+      "if": ["opt.thinkingDisplay", "effort!=off"],
+      "args": ["--thinking-display", "{opt.thinkingDisplay}"],
+      "minVersion": "2.1.94",
+      "why": "-p 加 stream-json 时 Claude Code 不指定思考怎么显示，新模型接口默认 omitted：stream-json 里只有空的 thinking 块和签名，面板没有思考内容可显示（2.1.332 实测）。settings 里的 showThinkingSummaries 只管交互界面，-p 下不认，只能用这个参数（2.1.94 起才有）。关思考时不传：接口会报 thinking.disabled.display 不认"
+    },
+    {
       "if": "permission=bypassPermissions",
       "args": ["--dangerously-skip-permissions"]
     },
@@ -318,6 +324,17 @@
     }
   },
   "options": [
+    {
+      "id": "thinkingDisplay",
+      "label": "思考过程",
+      "desc": "思考过程在对话里怎么显示",
+      "hint": "Claude Code 在面板里运行时默认不返回思考内容，对话里看不到思考过程。选「显示摘要」时让接口返回思考摘要（--thinking-display summarized）；选「不显示」只是不返回文字，模型照样思考",
+      "default": "summarized",
+      "choices": [
+        { "id": "summarized", "label": "显示摘要" },
+        { "id": "omitted", "label": "不显示" }
+      ]
+    },
     {
       "id": "noAutoMemory",
       "label": "不用 Claude Code 自带的记忆",
@@ -638,6 +655,11 @@
   },
   "i18n": {
     "en": {
+      "思考过程": "Thinking",
+      "思考过程在对话里怎么显示": "How thinking shows in the conversation",
+      "Claude Code 在面板里运行时默认不返回思考内容，对话里看不到思考过程。选「显示摘要」时让接口返回思考摘要（--thinking-display summarized）；选「不显示」只是不返回文字，模型照样思考": "When run by the panel, Claude Code returns no thinking text by default, so the conversation shows no thinking. \"Show summary\" asks the API for thinking summaries (--thinking-display summarized); \"Hide\" only drops the text, and the model still thinks",
+      "显示摘要": "Show summary",
+      "不显示": "Hide",
       "项目里的对话不共用 Claude Code 的记忆": "Conversations in a project don't share Claude Code's memory",
       "关闭自带的后台命令": "Turn off built-in background commands",
       "Claude Code 自己的后台命令不受面板监管，进程被回收结果就没了；面板改用自己的后台命令（CLAUDE_CODE_DISABLE_BACKGROUND_TASKS，1 为关闭）": "Claude Code's own background commands aren't supervised by the panel and their results are lost when the process is reclaimed, so the panel uses its own background commands instead (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, 1 turns them off)",

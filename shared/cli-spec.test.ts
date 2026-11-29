@@ -129,6 +129,28 @@ test('Claude Code、Codex 的配置：权限映射、只留配置类额外参数
   assert.ok(!lite.includes('--bare') && !d.includes('--tools') && !d.includes('--system-prompt'))
 })
 
+test('Claude Code 思考过程：默认要摘要；关思考、选不显示、本机版本太老时都不传 --thinking-display', () => {
+  const claude = getCli('claude')!
+  const opt = (x: Partial<BuildOptions>, display = 'summarized'): BuildOptions => ({
+    model: '',
+    permission: '',
+    extraArgs: [],
+    options: { thinkingDisplay: display },
+    ...x,
+  })
+  const at = (a: string[]) => (a.includes('--thinking-display') ? a[a.indexOf('--thinking-display') + 1] : undefined)
+  // -p 加 stream-json 时不传就拿不到思考内容（只有空的 thinking 块）
+  assert.equal(at(claude.buildArgs(opt({ effort: 'high' }))), 'summarized')
+  assert.equal(at(claude.buildArgs(opt({}))), 'summarized')
+  assert.equal(at(claude.buildArgs(opt({ effort: 'high' }, 'omitted'))), 'omitted')
+  // 关思考时带 display 接口会报错
+  assert.equal(at(claude.buildArgs(opt({ effort: 'off' }))), undefined)
+  // 2.1.94 之前没有这个参数，传了启动即报 unknown option；读不出版本时照传
+  assert.equal(at(claude.buildArgs(opt({ effort: 'high', cliVersion: '2.1.93' }))), undefined)
+  assert.equal(at(claude.buildArgs(opt({ effort: 'high', cliVersion: '2.1.94' }))), 'summarized')
+  assert.equal(at(claude.buildArgs(opt({ effort: 'high', cliVersion: '' }))), 'summarized')
+})
+
 test('插件来源去掉版本号再比：装的是带版本的、带 ref 的，也认得是推荐里的那一个', () => {
   assert.equal(packageIdentity('npm:pi-web-access@0.46.0'), 'npm:pi-web-access')
   assert.equal(packageIdentity('npm:pi-web-access'), 'npm:pi-web-access')
