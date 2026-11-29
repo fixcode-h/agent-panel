@@ -31,6 +31,12 @@ export interface ParentMode {
   childReview: 'required' | 'onRequest'
   /** 这种模式下关掉的内置钩子（引导模型怎么做事的那些；安全类守卫不在这里关） */
   hooksOff: readonly string[]
+  /**
+   * 这种模式下不直接列出、收进 more_tools 的面板工具：工具说明每次调用都整份带着，
+   * 全能对话只在用户分配时才开子对话，管子对话的几个平时用不到（2026-11-29 实跑分析 4.1）。
+   * create_conversation、finish_child 留着：用户 /impl 时要直接能开，子对话做完推回的信点名要 finish_child
+   */
+  deferTools: readonly string[]
 }
 
 /** 全能对话关掉的内置钩子：都是「教模型怎么干活」的引导，Claude Code 自己做得到；推送、危险命令、凭据、临时文件这些安全守卫照常 */
@@ -60,6 +66,7 @@ export const PARENT_MODES: Record<ParentModeKey, ParentMode> = {
     childRole: 'worker',
     childReview: 'required',
     hooksOff: [],
+    deferTools: [],
   },
   solo: {
     key: 'solo',
@@ -72,6 +79,7 @@ export const PARENT_MODES: Record<ParentModeKey, ParentMode> = {
     childRole: 'implementer',
     childReview: 'onRequest',
     hooksOff: SOLO_HOOKS_OFF,
+    deferTools: ['list_conversations', 'send_to_conversation'],
   },
 }
 

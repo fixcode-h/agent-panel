@@ -9,6 +9,13 @@ import type { ToolKind } from '../hooks/defs.ts'
 import type { EffectiveSkill } from './catalog.ts'
 import { whenMatchesCall, whenMoment, type SkillCallFacts, type SkillWhen } from './when.ts'
 
+/**
+ * 这个对话自己的对话目录（截图、临时脚本、草稿，server/task-files.ts 的 <数据目录>/tasks/files/<对话 id>/）里的文件：
+ * 不是项目文件，不触发按文件推的技能——临时脚本放在它的 tests/ 下，以前会被当成「在改测试」推 project-testing（2026-11-29 实跑分析 3.3）
+ */
+export const inTaskDir = (file: string, taskId: string) =>
+  !!taskId && file.replace(/\\/g, '/').includes(`/tasks/files/${taskId}/`)
+
 /** 钩子事实换成条件判断用的事实 */
 export function callFacts(c: SituationCtx): SkillCallFacts | undefined {
   const t = c.facts.tool
@@ -16,7 +23,7 @@ export function callFacts(c: SituationCtx): SkillCallFacts | undefined {
   return {
     kind: t.kind,
     tool: t.panel || t.name.split('__').at(-1) || '',
-    paths: (t.paths.length ? t.paths : [t.path]).filter(Boolean),
+    paths: (t.paths.length ? t.paths : [t.path]).filter((p) => !!p && !inTaskDir(p, c.task.id ?? '')),
     command: typeof t.input.command === 'string' ? t.input.command : '',
     failed: t.result?.failed,
     edited: c.edited,

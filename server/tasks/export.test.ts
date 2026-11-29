@@ -1391,3 +1391,39 @@ test('统计：父对话交过来的消息不算用户消息，过程里写清�
   assert.match(md, /用户消息 2 条/)
   assert.match(md, /父对话（统筹）发来/)
 })
+
+test('导出时还在跑的轮次：按导出这一刻结算用量和工具输出字数，不留 0（2026-11-29 实跑分析）', () => {
+  const tk = Task.parse({
+    ...task,
+    status: 'running',
+    usage: { inputTokens: 1500, outputTokens: 50, cacheReadTokens: 1400 },
+    turns: [
+      {
+        id: 'u1',
+        title: '改配置',
+        agentId: coder.id,
+        status: 'running',
+        startedAt: at,
+        from: { inputTokens: 500, outputTokens: 10, cacheReadTokens: 400, waitMs: 0 },
+        sources: { rules: 1, user: 2, results: 0, tools: 0, setup: 3 },
+      },
+    ],
+    messages: [
+      {
+        id: 'm1',
+        role: 'agent',
+        agentId: coder.id,
+        step: '',
+        text: '',
+        tools: [{ kind: 'run', label: 'ls', detail: '', output: 'abcde' }],
+        at: '2026-10-19T00:00:01.000Z',
+      },
+    ],
+  })
+  const turn = exportTask(tk, [coder], '', new Date('2026-10-19T00:01:00.000Z')).task.turns[0]
+  assert.equal(turn.status, 'stopped')
+  assert.equal(turn.inputTokens, 1000)
+  assert.equal(turn.outputTokens, 40)
+  assert.equal(turn.cacheReadTokens, 1000)
+  assert.equal(turn.sources?.tools, 5)
+})

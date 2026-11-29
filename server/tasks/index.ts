@@ -153,6 +153,7 @@ export function tasksApi(deps: {
     dropUploads: () => dropUploads,
     dropWorktree: () => dropWorktree,
     endBackground: () => endBackground,
+    inlineJobs: () => inlineJobs,
     endInlineEdit: () => endInlineEdit,
     ensureChildWorktree: () => ensureChildWorktree,
     expandForWorkflow: () => expandForWorkflow,
@@ -548,7 +549,7 @@ export function tasksApi(deps: {
   const { beginEdit, ensureChildWorktree, mergeLock, recordWorktreeError, restoreWorktree } = createEditWorktree(scope)
   const { noteParent, notePlanInput, sendToChild, trackUserToChild } = createChildMessages(scope)
   const { releaseAfter, startAfterNow } = createAfterDeps(scope)
-  const { background, endBackground, settling } = createJobs(scope)
+  const { background, endBackground, settling, inlineJobs } = createJobs(scope)
   const { parentTestStepsOf, parentTesting, parentTests, startParentTests, recordSelfTestRun, recoverParentTests } =
     createTestRuns(scope)
   const {

@@ -93,8 +93,8 @@ export function compileHits(errors: string[]): CompileHit[] {
 }
 
 /**
- * 推回给 Agent 的提醒（没有命中返回空）。工具名写的是 UEToVS 的（UE 项目最常接的代码索引），
- * 没接它的项目照「没有就搜头文件」那半句做；UE 插件在新会话开头写了引擎源码在哪
+ * 推回给 Agent 的提醒（没有命中返回空）。查法写面板的 find（它按语言走 VS / IDEA，没接时按文本查引擎源码），
+ * 不写 UEToVS 的工具名：没接 UEToVS 的对话里那些工具根本不存在（2026-11-29 实跑分析 3.5）
  */
 export function compileHintText(errors: string[]): string {
   const hits = compileHits(errors)
@@ -102,6 +102,15 @@ export function compileHintText(errors: string[]): string {
   return [
     '这些报错是接口没对上，先查真实签名再改，不要换个名字或改参数再编一次碰运气：',
     ...hits.map((h) => `- \`${h.symbol}\`（${h.label}）：${h.todo}`),
-    '怎么查：接了 UEToVS 用 get_members type_name=<类型> include_inherited=true、search_symbols query=<名字> scope=all、go_to_definition symbol=<类::函数> kind=declaration、suggest_include type=<类型>；没有就用 rg 在引擎或依赖库的头文件里搜（UE 项目的引擎源码目录见开头的「UE C++ 引擎」）。查不到就停下来告诉用户缺什么。',
+    '怎么查：用面板的 find（lang=cpp，action=members 看成员、symbol 加 wide=true 连引擎一起找、include 查该 include 的头）；没有 find 就用 rg 在引擎或依赖库的头文件里搜（UE 项目的引擎源码目录见开头的「UE C++ 引擎」）。查不到就停下来告诉用户缺什么。',
   ].join('\n')
+}
+
+/** 链接时输出文件被占用（MSVC LNK1104、ld 的 Permission denied / Text file busy）：多半是编辑器或游戏进程开着 */
+const LOCKED = [/\berror LNK1104\b/, /\bText file busy\b/, /\bcannot open output file\b[^\n]*Permission denied/]
+
+/** 输出文件被占用时给的一句（没有命中返回空）：不是代码问题，改代码重编还是一样 */
+export function compileLockHint(errors: string[]): string {
+  if (!errors.some((l) => LOCKED.some((re) => re.test(l)))) return ''
+  return '链接失败是输出文件（DLL / 可执行文件）被占用：编辑器或游戏进程还开着，不是代码问题，改代码重编还是一样。确认进程都关了再编；关不了就请用户关掉编辑器，或在编辑器里用 Live Coding。'
 }

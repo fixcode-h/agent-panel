@@ -60,7 +60,7 @@ test('技能推送：改 Lua 文件前推 lua-code-style 正文，同一技能�
 test('技能推送：超过单个对话的上限只推一行路径，补推时也只给路径', async () => {
   const { s } = run('t2', 10)
   const text = await s.push('tool.before', edit('Script/a.lua'))
-  assert.match(text, /这个对话推送的技能正文已经到上限，先读 `.*lua-code-style\/SKILL\.md`/)
+  assert.match(text, /这个对话推送的技能正文已经到上限，要按它的做法做时先读 `.*lua-code-style\/SKILL\.md`/)
   assert.ok(!text.includes('<skill'))
   assert.ok(skillPushes('t2').every((p) => p.trigger.startsWith('path')))
   assert.match(await s.restored(), /先读 `.*SKILL\.md`/)

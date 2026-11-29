@@ -116,3 +116,19 @@ test('代理的外部工具收在 more_tools 后面：外部工具再多定义�
   })
   assert.equal(unwrapProxied(JSON.stringify({ name: 'idea/lua_code' })), undefined, '只查用法不算调用')
 })
+
+test('父对话模式额外收起来的工具也进 more_tools（全能对话的 list_conversations / send_to_conversation）', () => {
+  const tools = ['create_conversation', 'list_conversations', 'send_to_conversation', 'set_plan'].map((name) => ({
+    name,
+    description: name,
+  }))
+  const { listed, deferred } = splitDeferred(tools, [], ['list_conversations', 'send_to_conversation'])
+  assert.deepEqual(
+    deferred.map((t) => t.name),
+    ['list_conversations', 'send_to_conversation'],
+  )
+  assert.deepEqual(
+    listed.map((t) => t.name),
+    ['create_conversation', 'set_plan', 'more_tools'],
+  )
+})

@@ -126,11 +126,13 @@ export const builtinSkillSource: SkillSource = {
 }
 
 /**
- * 插件带的技能：说明取插件清单的 skillGuide（设计稿的 skillWhen 要等插件接口 22，第一期先只接说明）。
+ * 插件带的技能：说明取插件清单的 skillGuide，条件取 skillWhen（2026-11-29 起，不写的照旧）。
  * 默认条件：插件的 MCP 工具名按约定带插件 id 前缀（ue_、blender_），调它的工具时推；只带技能的插件没有工具，
  * 只能靠角色自带、用户「/名字」点名或在设置里加条件
  */
-export function pluginSkillSource(list: { name: string; plugin: string; pluginName: string; guide: string }[]) {
+export function pluginSkillSource(
+  list: { name: string; plugin: string; pluginName: string; guide: string; when?: SkillWhen[] }[],
+) {
   return {
     id: 'plugin',
     label: () => t('插件'),
@@ -141,7 +143,8 @@ export function pluginSkillSource(list: { name: string; plugin: string; pluginNa
         plugin: p.plugin,
         pluginName: p.pluginName,
         guide: p.guide,
-        when: [w('tool', `${p.plugin.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_*`)],
+        // 插件清单写了 skillWhen 就按它；没写按「调了这个插件的任何工具」
+        when: p.when?.length ? p.when : [w('tool', `${p.plugin.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_*`)],
         autoPush: true,
       })),
   } satisfies SkillSource

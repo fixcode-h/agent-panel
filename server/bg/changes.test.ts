@@ -28,3 +28,27 @@ test('后台命令跑的期间把共享文件写空：记下改了哪个文件�
   assert.deepEqual(same, { changed: false })
   assert.equal(jobChangesText(undefined), '')
 })
+
+test('编译：跑的期间只改了文档和资源，不算结果可能不准；改了源码才算（2026-11-29 实跑分析）', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'bg-changes-'))
+  await gitRun(root, ['init', '-q'])
+  await gitRun(root, ['config', 'user.email', 'a@b.c'])
+  await gitRun(root, ['config', 'user.name', 't'])
+  await writeFile(path.join(root, 'a.md'), 'doc\n')
+  await writeFile(path.join(root, 'A.cpp'), 'int a;\n')
+  await gitRun(root, ['add', '.'])
+  await gitRun(root, ['commit', '-qm', 'init'])
+  const before = await jobSnapshot(root)
+  await writeFile(path.join(root, 'a.md'), 'doc\nmore\n')
+  await writeFile(path.join(root, 'M_Fur.uasset'), 'bin')
+  assert.deepEqual(await jobChanges(root, before, true), { changed: false })
+  // 不是编译的命令照旧都算
+  assert.equal((await jobChanges(root, before)).changed, true)
+  await writeFile(path.join(root, 'A.cpp'), 'int a;\nint b;\n')
+  const r = await jobChanges(root, before, true)
+  assert.equal(r.changed, true)
+  assert.deepEqual(
+    r.changes?.map((c) => c.file),
+    ['A.cpp'],
+  )
+})

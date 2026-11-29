@@ -274,11 +274,13 @@ interface McpTool {
 export function splitDeferred<T extends McpTool>(
   all: T[],
   external: { server: string; tool: string }[] = [],
+  extra: readonly string[] = [],
 ): { listed: (T | McpTool)[]; deferred: T[] } {
-  const deferred = all.filter((t) => DEFERRED_TOOLS.includes(t.name))
+  const hidden = (n: string) => DEFERRED_TOOLS.includes(n) || extra.includes(n)
+  const deferred = all.filter((t) => hidden(t.name))
   if (deferred.length < 2 && !external.length) return { listed: all, deferred: [] }
   const hide = deferred.length >= 2
-  const listed: (T | McpTool)[] = hide ? all.filter((t) => !DEFERRED_TOOLS.includes(t.name)) : [...all]
+  const listed: (T | McpTool)[] = hide ? all.filter((t) => !hidden(t.name)) : [...all]
   const own = hide
     ? `下面这些面板工具不常用，没有直接列出：${deferred.map((t) => `${t.name}（${briefOf(t, PANEL_TOOL_GUIDE[t.name as PanelToolName])}）`).join('、')}。`
     : ''

@@ -10,7 +10,7 @@
 import { BUILTIN_HOOKS, builtinNumber, builtinOn } from '../../shared/hooks/builtins.ts'
 import type { HooksData } from '../../shared/hooks/defs.ts'
 import { estimateTokens } from '../../shared/mcp-catalog/cost.ts'
-import { pluginSkillGuide } from '../../shared/plugins/index.ts'
+import { pluginSkillGuide, pluginSkillWhen } from '../../shared/plugins/index.ts'
 import { frontField } from '../../shared/library.ts'
 import {
   builtinSkillSource,
@@ -42,6 +42,7 @@ export function catalogFor(data: Pick<HooksData, 'skills'>, plugins: PluginSkill
       frontField(p.entry.files.get('SKILL.md')?.toString('utf8') ?? '', 'description')
         .replace(/\s+/g, ' ')
         .slice(0, 160),
+    when: pluginSkillWhen(p.entry.name),
   }))
   return skillCatalog([builtinSkillSource, pluginSkillSource(list)], data.skills)
 }

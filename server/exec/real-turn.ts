@@ -212,6 +212,7 @@ export async function runRealTurn(ctx: RealContext) {
     beginEdit: ctx.beginEdit,
     inlineEdit: ctx.inlineEdit,
     runBackground: ctx.runBackground,
+    awaitJobs: ctx.awaitJobs,
     cliTodos: ctx.cliTodos,
     chatMemory: ctx.chatMemory,
     checkBackground: ctx.checkBackground,
