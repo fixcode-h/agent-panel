@@ -1,6 +1,7 @@
 import { t } from '../i18n.ts'
 import { BUILTIN_HOOKS } from '../hooks/builtins.ts'
 import { REVIEW_GATE } from '../hooks/override.ts'
+import { CHILD_ASSIGN_GATE } from '../parent-modes/index.ts'
 
 /**
  * 授权类型注册表（用户 2026-11-24：所有授权卡统一加「本对话不再询问」，按类型记，同一个对话里同一类放行过就不再问）。
@@ -114,6 +115,14 @@ function gateKinds(): GrantKind[] {
       name: () => t('评审门禁'),
       scope: () => t('子对话收尾时的评审要求'),
       remember: true,
+    },
+    {
+      // 全能对话（shared/parent-modes）里 Agent 想开子对话、用户没用分配命令时：默认每次都问，子对话只在用户点头时开
+      id: `gate:${CHILD_ASSIGN_GATE}`,
+      group: 'gate',
+      name: () => t('全能对话开子对话'),
+      scope: () => t('这个对话里 Agent 要开的子对话（用 /impl、/review、/sub 分配的不问）'),
+      remember: false,
     },
   ]
 }

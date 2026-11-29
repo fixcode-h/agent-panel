@@ -17,6 +17,7 @@ import type { ChildrenCtx } from './context.ts'
 import { advanceChildTo } from './complete.ts'
 import { reportChild } from './report.ts'
 import { deliverOwedNudge, mergeOwedNudge } from '../../../shared/prompt/letters/wrap.ts'
+import { childReviewOn } from './review-policy.ts'
 
 /**
  * 子对话一轮结束 / 整次执行结束时的收口：独立分支能收就收（advanceChildTo），没请收尾的提醒一次（nudgeMerge），
@@ -123,7 +124,11 @@ async function nudgeShared(sc: TasksScope, child: Task): Promise<boolean> {
   const r = await sc.sendToChild(
     child.parentTaskId!,
     child.id,
-    deliverOwedNudge(child.changes.length, !!plan?.steps.some((s) => s.wrapUp === 'p4' && s.status !== 'done')),
+    deliverOwedNudge(
+      child.changes.length,
+      !!plan?.steps.some((s) => s.wrapUp === 'p4' && s.status !== 'done'),
+      await childReviewOn(sc, child),
+    ),
     'build',
   )
   return r.ok

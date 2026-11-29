@@ -70,14 +70,14 @@ export const mergeOwedNudge = (st: { merged: true } | { merged: false; what: str
     : `【面板】你的独立分支里还有没合回父对话分支的改动（${st.what.join('、')}），也还没请父对话收尾。按「验证」在你的分支里跑通编译和测试后调用 submit_merge（tests 写上跑了什么、结果如何），父对话会合并、标完成并删除分支；没合回去之前不算做完。验证没过就修好再交，确实不该合并就说明原因。`
 
 /** 共用目录的子对话一轮结束了还没请父对话验收：changes 是改过的文件数，p4 是还有 P4 分 changelist 没做 */
-export const deliverOwedNudge = (changes: number, p4: boolean) =>
-  `【面板】${changes ? `你改了 ${changes} 个文件，` : '计划只剩收尾，'}还没请父对话验收。你和父对话共用目录（P4、没有版本管理或项目设成共用目录），没有分支要合，但收尾的必备步骤一样要做：改了代码先按「收尾前评审」派评审、逐条处置${p4 ? '，P4 按文件类型分好 changelist' : ''}，按「验证」跑通编译和测试，再调用 submit_merge（tests 写上跑了什么、结果如何，handoff 写交接要点）。没请父对话验收之前不算做完；确实不该交付就说明原因。`
+export const deliverOwedNudge = (changes: number, p4: boolean, review = true) =>
+  `【面板】${changes ? `你改了 ${changes} 个文件，` : '计划只剩收尾，'}还没请父对话验收。你和父对话共用目录（P4、没有版本管理或项目设成共用目录），没有分支要合，但收尾的必备步骤一样要做：${review ? '改了代码先按「收尾前评审」派评审、逐条处置' : '改了代码自己验证'}${p4 ? '，P4 按文件类型分好 changelist' : ''}，按「验证」跑通编译和测试，再调用 submit_merge（tests 写上跑了什么、结果如何，handoff 写交接要点）。没请父对话验收之前不算做完；确实不该交付就说明原因。`
 
 /** 子对话要结束这一轮却还没请收尾 / 验收：同一轮里拦住（isolated 是有独立分支） */
-export const mergeOwedBlock = (isolated: boolean) =>
+export const mergeOwedBlock = (isolated: boolean, review = true) =>
   isolated
     ? '【面板】你还没请父对话收尾：独立分支里的改动没合回之前不算做完。按「验证」跑通编译和测试，然后直接调用 submit_merge（tests 写上跑了什么、结果如何），父对话会合并、标完成并删除分支；不要自己 git merge。验证没过就修好再交，确实不该合并就调用 end_turn（outcome: blocked）说明原因。'
-    : '【面板】你还没请父对话验收：改了代码先按「收尾前评审」派评审、逐条处置，按「验证」跑通编译和测试，再直接调用 submit_merge（tests 写上跑了什么、结果如何，handoff 写交接要点）。确实不该交付就调用 end_turn（outcome: blocked）说明原因。'
+    : `【面板】你还没请父对话验收：${review ? '改了代码先按「收尾前评审」派评审、逐条处置，' : ''}按「验证」跑通编译和测试，再直接调用 submit_merge（tests 写上跑了什么、结果如何，handoff 写交接要点）。确实不该交付就调用 end_turn（outcome: blocked）说明原因。`
 
 /** 【父对话收尾】合回成功，告诉子对话 */
 export const parentMergedLetter = (info: string) =>

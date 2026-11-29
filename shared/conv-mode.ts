@@ -158,7 +158,14 @@ export function normalizeScope(a: AgentInput, all: Pick<Agent, 'id' | 'name' | '
   const byId = new Map(all.map((x) => [x.id, x]))
   a.includes = a.includes.filter((id) => !byId.has(id) || scopeOf(byId.get(id)) === scope)
   if (scope === 'chat') {
-    Object.assign(a, { common: false, canDelegate: false, canPlan: false, runIn: 'any', inlineEdit: 'off' })
+    Object.assign(a, {
+      common: false,
+      canDelegate: false,
+      canPlan: false,
+      runIn: 'any',
+      inlineEdit: 'off',
+      parentMode: 'coordinate',
+    })
     Object.assign(a, { mounts: [], mountsCustom: undefined, kind: 'advanced', when: '', independent: false })
     a.modes = ['inline', 'subtask']
     return ''

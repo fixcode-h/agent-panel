@@ -514,6 +514,8 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await p.keyboard.press('Escape')
   // 评审是必备角色：参数定义和角色设定由面板维护，「运行」页只改参数取值、「设定」页的角色设定只读
   await search.fill('评审')
+  // 「全能」一族的「落实」「评审对话」是高级角色、也搜得到「评审」，搜索时停在高级页：切到基本页再找必备的「评审」
+  await layers.getByRole('radio', { name: /^基本/ }).click()
   await p.getByText('评审', { exact: true }).first().click()
   // 页签按「设定 / 能力 / 运行 / 预览」分；以前的「概览」「参数」「Skill 与开场白」已经并进去了
   for (const name of ['设定', '能力', '运行', '预览'])

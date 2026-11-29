@@ -19,6 +19,7 @@ import { createBeforeEnd } from './before-end.ts'
 import { awaitedJob } from '../background.ts'
 import { freshTask, readTask } from './read.ts'
 import { wrapWaitingNudge } from '../../shared/prompt/letters/wrap.ts'
+import { nativeTurns } from './children/review-policy.ts'
 
 /**
  * 没列计划时，这一轮动手（跑命令、改文件）几次以上才做收尾自检（见 nudgeNoPlan）：三步以上的事才可能做了一半，
@@ -114,6 +115,8 @@ export function createDrive(
    * 推出去了（或者已经排好稍后推）返回 true
    */
   async function nudgePlan(conv: Task, turn?: TurnInfo): Promise<boolean> {
+    // 全能这类一轮做完就停的对话（shared/parent-modes）：不推计划、不问做完没有
+    if (await nativeTurns(sc, conv)) return false
     // 已经交代了结束（end_turn）或者空转了：不推（Chat 页一问一答不用 end_turn，照旧按计划推一次）
     if (!isChatMode(conv) && (await settledByEnd(conv, (data) => taskLog(conv.id, '计划推进', data)))) return false
     // 没有计划的对话：这一轮没交代结束，问一句做完没有（见 nudgeNoPlan）

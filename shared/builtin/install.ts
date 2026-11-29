@@ -22,6 +22,7 @@ import {
   upgradeParamDefaults,
   upgradeRunIn,
 } from './core.ts'
+import { SOLO_AGENTS } from './solo-agents.ts'
 import { MERGED_AGENTS, mergedParams, type MergedAgent } from './merged.ts'
 import {
   buildWorkflow,
@@ -413,7 +414,12 @@ export async function upgradeBuiltinWorkflows(state: BuiltinState, api: BuiltinO
  */
 export async function ensureProjectAgents(state: BuiltinState, api: BuiltinOps) {
   const ctx = context(state, api)
-  await ctx.createAgents([...builtinAgentKeys(GENERAL), ...CORE_AGENTS.map((c) => c.key)])
+  // 「全能」一族不是必备角色（可以删、可以停用），但要能直接选，启动时缺了就建（删掉的下次启动会再建，和通用项目的角色一样）
+  await ctx.createAgents([
+    ...builtinAgentKeys(GENERAL),
+    ...CORE_AGENTS.map((c) => c.key),
+    ...SOLO_AGENTS.map((b) => b.key),
+  ])
   const synced: Agent[] = []
   if (api.updateAgent) {
     const categoryId = await ctx.category(CORE_CATEGORY, 'agent')

@@ -16,6 +16,7 @@ import { linkRelapse } from './bug-relapse.ts'
 import type { TasksScope } from './scope.ts'
 import { freshTask, readTask } from './read.ts'
 import { fileClashLetter } from '../../shared/prompt/letters/notice.ts'
+import { parentModeOf } from '../../shared/parent-modes/index.ts'
 
 export function createSpawnChild(sc: TasksScope) {
   /** 每个子对话已经报给父对话的撞车（路径 + 对方 id），见 checkCollisions */
@@ -103,7 +104,11 @@ export function createSpawnChild(sc: TasksScope) {
       wait = afterDecision(waitIds, (id) => kids.find((k) => k.id === id))
     }
     const waiting = !!wait && !wait.start
-    const worker = agents.find((a) => a.origin === 'builtin:worker')
+    // 子对话不点名角色时用父对话模式定的默认角色（协调器是「执行」，全能是「落实」，shared/parent-modes）；本机没有就退回「执行」
+    const childKey = parentModeOf(agents.find((a) => a.id === parent.agentId)).childRole
+    const worker =
+      agents.find((a) => a.origin === `builtin:${childKey}` && a.enabled) ??
+      agents.find((a) => a.origin === 'builtin:worker')
     const subId = randomUUID()
     const at = new Date().toISOString()
     // 观察期里的偶发 Bug 又报了（分析稿 B13）：关联到原来那个，派单附上它的根因和修法

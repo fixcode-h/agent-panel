@@ -55,6 +55,8 @@ export interface BuildOptions {
   addDirs?: string[]
   /** 还没开独立分支、现在不能改文件：能按名字关掉工具的 CLI 把改文件的工具关掉 */
   noEdit?: boolean
+  /** CLI 自带的子代理开着（全能对话，shared/parent-modes 的 nativeAgents）：能按名字关工具的 CLI 不再关它们 */
+  nativeAgents?: boolean
   /**
    * 只要一段文字的一次性小活（例如起对话标题）：能关掉全部工具、换成极简系统提示的 CLI 就这样跑，
    * 省掉每次上万 token 的工具定义和 CLI 自带的长系统提示

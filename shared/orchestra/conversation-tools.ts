@@ -14,6 +14,7 @@ import type { Orchestra } from '../engine/host.ts'
 import type { OrchCtx } from './ctx.ts'
 import { FIX_HEAD } from '../prompt/letters/fix.ts'
 import { quotesOf, withQuotes } from './quote.ts'
+import { CHILD_ASSIGN_DENY, CHILD_ASSIGN_GATE, parentModeOf, userAssigned } from '../parent-modes/index.ts'
 
 /** 对话类工具：子对话的列表、创建、交代，给父对话传话，父对话之间协调，文件认领，共享状态 */
 export function conversationTools(oc: OrchCtx) {
@@ -41,6 +42,12 @@ export function conversationTools(oc: OrchCtx) {
       if (task.inlineEdit)
         return { ok: false, info: '就地改动还没结束：先改完、提交，调用 end_inline_edit 收尾，再派子对话' }
       if (!message.trim()) return { ok: false, info: 'message 不能为空' }
+      // 全能对话（shared/parent-modes）：子对话只认用户的分配——这一轮用户发的是分配命令，或者用户在放行卡上同意过
+      if (parentModeOf(selfAgent).delegate === 'explicit' && !userAssigned(host.prompt)) {
+        const deny =
+          host.gateDeny?.(CHILD_ASSIGN_GATE, '开子对话', title.trim(), CHILD_ASSIGN_DENY) ?? CHILD_ASSIGN_DENY
+        if (deny) return { ok: false, info: deny }
+      }
       // 标题由父对话的 Agent 分析需求后给出，不拿用户原话截断凑数
       if (!title.trim())
         return { ok: false, info: 'title 不能为空：先分析这条需求，起一个能区分任务的短标题，再调用一次' }

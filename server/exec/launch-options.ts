@@ -2,6 +2,7 @@
  * 启动 CLI 的参数和环境变量：模型、强度、权限、续接 / 分叉、系统提示词、放行的目录、自动压缩、上下文上限。
  * 从 runner.ts 拆出来（文件行数上限，见 docs/lessons/file-caps.md）；按 CLI 定义里的字段拼，不按 CLI 的名字分支
  */
+import { parentModeOf } from '../../shared/parent-modes/index.ts'
 import type { Agent } from '../../shared/schema.ts'
 import type { BuildOptions, getCli } from '../../shared/clis.ts'
 import type { AgentCall } from '../../shared/engine/host.ts'
@@ -76,6 +77,8 @@ export async function launchOptions(a: LaunchArgs) {
       taskDir.dir,
     ],
     noEdit: chat && !!ctx.beginEdit,
+    // 全能对话（shared/parent-modes）保留 CLI 自带的子代理做只读调研：原汁原味用 CLI；子对话、子任务、节点照旧关
+    nativeAgents: chat && !task.parentTaskId && !!task.projectId && parentModeOf(agent).nativeAgents,
     autoCompactTokens: pct && def.autoCompact === 'config' ? Math.floor((windowFor(model) * pct) / 100) : undefined,
     contextWindow: limits.context || undefined,
     maxOutput: limits.maxOutput || undefined,

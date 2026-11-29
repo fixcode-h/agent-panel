@@ -7,6 +7,7 @@ import { ProjectCliTrust } from './cli/trust.ts'
 import { EndTurnRecord } from './turn-end.ts'
 import { ConvBudget, TaskRuntimeFields } from './tasks/runtime-schema.ts'
 import { RolePlugins } from './role-plugins.ts'
+import { PARENT_MODE_KEYS } from './parent-modes/index.ts'
 import { ModelOverride } from './tasks/run.ts'
 import { NeedItem } from './run/need-item.ts'
 import { ContextParts, ContextSnapshot } from './context-breakdown.ts'
@@ -184,6 +185,11 @@ export const AgentInput = z.object({
    * 只对项目里的顶层对话生效（见 shared/inline-edit.ts）
    */
   inlineEdit: z.enum(['off', 'tiny']).catch('off').default('off'),
+  /**
+   * 当父对话时怎么做（shared/parent-modes/index.ts）：coordinate 协调器的只统筹、自己分派；solo「全能」什么都自己做，
+   * 子对话只在用户明确分配时开。旧数据没有这个字段，按 coordinate 读，不用迁移
+   */
+  parentMode: z.enum(PARENT_MODE_KEYS).catch('coordinate').default('coordinate'),
   /** 用户是否确认过能力开关：升级时为旧内置 Agent 补一次默认能力，之后不再覆盖用户的选择 */
   capsSet: z.boolean().default(false),
   /** 已经做过的一次性升级（见 shared/builtin/core.ts 的 DEFAULT_CHANGES）：做过的不再做，用户之后改回去的值不会被覆盖 */
@@ -194,12 +200,16 @@ export const AgentInput = z.object({
 export type AgentInput = z.infer<typeof AgentInput>
 
 /** 角色分层字段的默认值：新建角色、AI 起草角色、复制内置角色时补齐（kind 不写，按 roleKind 推导） */
-export const roleLayerDefaults = (): Pick<AgentInput, 'when' | 'modes' | 'independent' | 'mounts' | 'inlineEdit'> => ({
+export const roleLayerDefaults = (): Pick<
+  AgentInput,
+  'when' | 'modes' | 'independent' | 'mounts' | 'inlineEdit' | 'parentMode'
+> => ({
   when: '',
   modes: ['inline', 'subtask'],
   independent: false,
   mounts: [],
   inlineEdit: 'off',
+  parentMode: 'coordinate',
 })
 
 const Meta = z.object({ id: z.string(), createdAt: z.string(), updatedAt: z.string() })

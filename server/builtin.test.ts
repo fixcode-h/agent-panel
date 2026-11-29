@@ -81,7 +81,10 @@ test('内置 Agent：引用的 Skill 都是自带的，引入的 Agent 存在，
         assert.ok(p.options.includes(String(p.default)), `${b.agent.name} 的参数 ${p.key} 默认值不在选项里`)
   }
   // 除了「通用约束」自己，Agent 角色都引入了它；Chat 角色（ADR 0038）只引入 Chat 角色，能力全关
-  for (const a of agents.filter((x) => x.id !== 'rules' && x.scope !== 'chat'))
+  // 「全能」一族引入的是精简的「全能约束」（不含统筹、派单的规矩，shared/builtin/solo-agents.ts）
+  const soloFamily = (x: { id: string; includes: string[] }) =>
+    x.id === 'solo-rules' || x.includes.includes('solo-rules')
+  for (const a of agents.filter((x) => x.id !== 'rules' && x.scope !== 'chat' && !soloFamily(x)))
     assert.ok(a.includes.includes('rules'), a.name)
   for (const b of BUILTIN_AGENTS.filter((x) => x.agent.scope === 'chat')) {
     const { common, canDelegate, canPlan } = b.agent
@@ -288,7 +291,8 @@ test('首次启动装上全部内置工作流：Agent 只建一份并互相引�
   assert.equal(r.workflows.length, BUILTIN_WORKFLOWS.length)
   const built = r.agents.filter((a) => a.origin.startsWith('builtin:'))
   // 必备角色「子任务」「排查分析」「助手」（连同它引入的「聊天约束」）不在任何工作流里，由启动时的必备角色检查装上
-  const notInFlows = ['helper', 'analyzer', 'chat', 'chat-rules']
+  // 「全能」一族也不在工作流里，同样由必备角色检查装上
+  const notInFlows = ['helper', 'analyzer', 'chat', 'chat-rules', 'solo-rules', 'solo', 'implementer', 'solo-reviewer']
   assert.equal(
     built.length,
     BUILTIN_AGENTS.filter((b) => !notInFlows.includes(b.key)).length,

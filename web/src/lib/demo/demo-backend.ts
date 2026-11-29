@@ -175,6 +175,7 @@ import {
   syncCore,
 } from '@shared/builtin/core'
 import { BUILTIN_AGENTS, CORE_CATEGORY } from '@shared/builtin/agents'
+import { SOLO_AGENTS } from '@shared/builtin/solo-agents'
 import { builtinProjectCategories, projectCategoryDeleteError } from '@shared/builtin/project-categories'
 import { AssistInput, resolveProposal, type AssistContext } from '@shared/assist'
 import { demoAssistJob, demoDraft, startDemoAssist, stopDemoAssist } from './demo-assist'
@@ -880,6 +881,21 @@ function ensureDemoCore(d: Db) {
     d.agents.push({
       ...AgentInput.parse({ ...def.agent, origin: `builtin:${key}`, categoryId: key.endsWith('rules') ? '' : cat.id }),
       id: `demo-${key}`,
+      createdAt: at,
+      updatedAt: at,
+    })
+  }
+  // 「全能」一族和服务端 ensureProjectAgents 一样启动时缺了就建，能直接在项目对话里选（ADR 0089）
+  for (const def of SOLO_AGENTS) {
+    if (d.agents.some((a) => a.origin === `builtin:${def.key}`)) continue
+    let soloCat = d.categories.find((c) => c.scope === 'agent' && c.name === def.category)
+    if (!soloCat) {
+      soloCat = { id: `demo-cat-${def.key}`, name: def.category, scope: 'agent', createdAt: at, updatedAt: at }
+      d.categories.push(soloCat)
+    }
+    d.agents.push({
+      ...AgentInput.parse({ ...def.agent, origin: `builtin:${def.key}`, categoryId: soloCat.id }),
+      id: `demo-${def.key}`,
       createdAt: at,
       updatedAt: at,
     })

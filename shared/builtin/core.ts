@@ -214,6 +214,8 @@ export function syncCore(
     mountsCustom: cur.mountsCustom || undefined,
     // 就地微改动和启动位置一样是用户的选择（升级见 upgradeRunIn）
     inlineEdit: cur.inlineEdit ?? a.inlineEdit,
+    // 当父对话时的做法跟内置定义（全能 / 协调器是角色本身的定位，不是用户的选择）
+    parentMode: a.parentMode,
     name: a.name,
     description: a.description,
     icon: a.icon,
@@ -255,6 +257,7 @@ export function sameCore(a: AgentInput, b: AgentInput) {
       x.mounts,
       !!x.mountsCustom,
       x.inlineEdit,
+      x.parentMode,
       x.capsSet,
       x.upgrades,
       x.enabled,

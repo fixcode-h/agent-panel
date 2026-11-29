@@ -2,6 +2,7 @@ import type { AgentInput, AgentMount, AgentParam } from '../schema.ts'
 import { REVIEW_READ_BUDGET, REVIEW_SOFT_LIMIT_MIN } from '../review/limits.ts'
 import { DOC_PLACE_KEY, DOC_PLACE_SIBLING, DOC_PLACES } from '../doc-root.ts'
 import { CHAT_AGENTS } from './chat-agents.ts'
+import { SOLO_AGENTS } from './solo-agents.ts'
 import { BACKGROUND_WAIT_RULE, TURN_PROGRESS_RULES } from '../turn-rules.ts'
 import { ASK_FORMAT } from '../tasks/ask-layout.ts'
 import { BUG_ANALYSIS_TEXT, BUG_SIMPLE_TEXT } from './bug-method.ts'
@@ -170,6 +171,7 @@ export const base = (
     modes: ['inline', 'subtask'],
     independent: false,
     inlineEdit: 'off',
+    parentMode: 'coordinate',
     capsSet: true,
     ...agent,
   },
@@ -1546,6 +1548,8 @@ ${VCS_TEXT}
 
   // Chat 类（只在 Chat 页用）的「聊天约束」和必备的「助手」：正文在 ./chat-agents.ts（ADR 0038）
   ...CHAT_AGENTS,
+  // 「全能」主对话一族：正文在 ./solo-agents.ts（用户 2026-11-29 定）
+  ...SOLO_AGENTS,
 ]
 
 /** 通用 Agent 的 key：添加任何内置工作流时一起建出来，节点执行时可以直接派 */
