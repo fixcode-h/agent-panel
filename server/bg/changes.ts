@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto'
 import { gitRun } from '../exec/git.ts'
 import { changeDelta, changeStat, type ChangeStat } from '../vcs/change-stat.ts'
 import { changeSummary, type ChangeDelta } from '../../shared/vcs/change-summary.ts'
+import { isCompileInput } from '../../shared/compile/inputs.ts'
 
 async function fingerprint(dir: string) {
   // --no-optional-locks：status 默认会顺手刷新索引并加锁，这里禁止它写
@@ -30,14 +31,21 @@ export async function jobSnapshot(root: string): Promise<JobSnapshot> {
   return { fp, stat }
 }
 
-/** 跑完再记一次，算出 changed（结果可能不准）和这段时间里变了的文件 */
+/**
+ * 跑完再记一次，算出 changed（结果可能不准）和这段时间里变了的文件。
+ * compile：编译（只报状态的 UE 编译）只算会影响编译的文件（shared/compile/inputs.ts），有改动统计时不再看 git 指纹——
+ * 指纹连文档、资源一起比，别的对话改个材质也会报「结果可能不准」
+ */
 export async function jobChanges(
   root: string,
   before: JobSnapshot,
+  compile = false,
 ): Promise<{ changed: boolean; changes?: ChangeDelta[] }> {
   const after = await jobSnapshot(root)
-  const changes = before.stat && after.stat ? changeDelta(before.stat, after.stat) : []
-  const moved = !!before.fp && !!after.fp && before.fp !== after.fp
+  const all = before.stat && after.stat ? changeDelta(before.stat, after.stat) : []
+  const changes = compile ? all.filter((c) => isCompileInput(c.file)) : all
+  const stat = !!before.stat && !!after.stat
+  const moved = !(compile && stat) && !!before.fp && !!after.fp && before.fp !== after.fp
   return { changed: moved || changes.length > 0, ...(changes.length && { changes: changes.slice(0, 50) }) }
 }
 

@@ -137,7 +137,7 @@ test('推回的只是提炼后的日志：中间的报错行、结尾几十行�
   assert.match(full, /linking step 499/)
 })
 
-test('UE 编译（brief）：成功只报状态，失败只给日志路径和错误条数，不带日志摘录和命令（ADR 0067）', async () => {
+test('UE 编译（brief）：成功只报状态，失败带前几条错误和日志路径，不带输出结尾和命令（ADR 0067，2026-11-29 改）', async () => {
   const dir = repo()
   const logDir = path.join(dir, '.logs')
   const { bg, got, all } = collect(2, { logDir })
@@ -155,8 +155,9 @@ test('UE 编译（brief）：成功只报状态，失败只给日志路径和错
   assert.match(done.text, /跑完了：成功/)
   assert.doesNotMatch(done.text, /ok step|命令：|完整日志/)
   assert.ok(failed.job.logFile && failed.text.includes(failed.job.logFile), '失败写明日志路径')
-  assert.match(failed.text, /认出 1 条错误/)
-  assert.doesNotMatch(failed.text, /C2065|tail line|命令：/, '不带日志摘录和命令原文')
+  assert.match(failed.text, /错误（1 条）/)
+  assert.match(failed.text, /C2065/, '带上错误行：模型不用再去 rg 日志')
+  assert.doesNotMatch(failed.text, /tail line|命令：/, '不带输出结尾和命令原文')
 })
 
 test('UE 编译（brief）失败：接口没对上的报错点出符号，提醒先查签名（shared/compile/hints.ts）', async () => {
@@ -169,9 +170,8 @@ test('UE 编译（brief）失败：接口没对上的报错点出符号，提醒
   )
   bg.start({ taskId: 't-b3', name: 'UE 编译：失败', command: bad, cwd: '', root: dir, exclusive: false, brief: true })
   await all
-  assert.match(got[0].text, /认出 1 条错误/)
+  assert.match(got[0].text, /错误（1 条）/)
   assert.match(got[0].text, /`AHome::GetTop`（不是成员）/)
-  assert.doesNotMatch(got[0].text, /src\/a\.cpp\(12\)/, '只点出符号，不带日志摘录')
 })
 
 test('命令没能启动（跑命令之前就抛错）：照样置终态并把失败推回，不留一条永远「运行中」的记录', async () => {

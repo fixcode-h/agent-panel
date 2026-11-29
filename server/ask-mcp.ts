@@ -257,7 +257,8 @@ async function handle(s: NonNullable<ReturnType<typeof sessions.get>>, msg: any,
   ])
   // 不常用的工具不直接列出，收进 more_tools（见 shared/panel-tools.ts 的 DEFERRED_TOOLS）：
   // 工具说明每个会话都要整份带着，父对话一次二十多个、上万字，大多数一轮都用不到
-  const { listed: tools, deferred } = splitDeferred(all, s.proxy ? proxiedTools(s.proxy) : [])
+  // 父对话模式额外收起来的（全能对话平时用不到的管子对话工具，shared/parent-modes 的 deferTools）
+  const { listed: tools, deferred } = splitDeferred(all, s.proxy ? proxiedTools(s.proxy) : [], s.orch?.deferTools)
   const call = async (name: string, args: any): Promise<unknown> => {
     if (name === TOOL.name && s.ask) return callAsk(s, args)
     if (name === NOTES_TOOL.name && s.notes) return callNotes(s)

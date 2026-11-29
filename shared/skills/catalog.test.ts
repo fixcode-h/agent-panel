@@ -150,6 +150,45 @@ test('技能目录：插件技能默认在调这个插件的工具时推；同�
   assert.deepEqual(alwaysSkills({ skills: { b: { always: true }, a: { always: true }, c: { on: false } } }), ['a', 'b'])
 })
 
+test('插件清单写了 skillWhen 就按它：只读的 ue_status 不推任何 UE 技能（2026-11-29 实跑分析）', () => {
+  const plug = pluginSkillSource([
+    {
+      name: 'ue-gametest-authoring',
+      plugin: 'ue',
+      pluginName: 'UE',
+      guide: '写测试',
+      when: [{ kind: 'tool', value: 'ue_gametest' }],
+    },
+    {
+      name: 'ue-perf-analysis',
+      plugin: 'ue',
+      pluginName: 'UE',
+      guide: '性能',
+      when: [{ kind: 'tool', value: 'ue_perf|ue_capture' }],
+    },
+  ])
+  const rules = skillRules(skillCatalog([plug]))
+  const tool = (name: string): HookFacts => ({
+    tool: { kind: 'any', name: `mcp__ue__${name}`, input: {}, path: '', paths: [] },
+  })
+  assert.deepEqual(pickSituational(ctx(tool('ue_status')), new Map(), 0, rules), [])
+  assert.deepEqual(
+    pickSituational(ctx(tool('ue_capture')), new Map(), 0, rules).map((x) => x.skill),
+    ['ue-perf-analysis'],
+  )
+})
+
+test('对话目录里的文件（临时脚本放在它的 tests/ 下）不触发按文件推的技能', () => {
+  const rules = skillRules(skillCatalog([builtinSkillSource])).filter((r) => r.skill === 'project-testing')
+  const id = 'e83a0720-87f5-4379-aa37-22ecbe1045a0'
+  const mine = `C:\\Users\\u\\.agent-panel\\tasks\\files\\${id}\\tests\\rep.py`
+  assert.deepEqual(pickSituational(ctx(edit(mine), { task: { plans: [], id } }), new Map(), 0, rules), [])
+  assert.equal(
+    pickSituational(ctx(edit('E:/Game/tests/test_a.py'), { task: { plans: [], id } }), new Map(), 0, rules).length,
+    1,
+  )
+})
+
 test('用户改动：和默认一样的不记，全是默认时整条删掉，reset 全部恢复', () => {
   const defaults = { when: [{ kind: 'edit' as const, value: '**/*.lua' }], on: true }
   assert.deepEqual(patchOverride(undefined, { on: false }, defaults), { on: false })

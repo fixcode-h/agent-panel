@@ -10,8 +10,8 @@ import { settleJobRow } from '../shared/jobs/job-row.ts'
 import { fmtDuration } from '../shared/duration.ts'
 import { failLostWaits } from '../shared/plan/lost.ts'
 import type { Task, TaskJob, TaskJobView } from '../shared/schema.ts'
-import { compileHintText } from '../shared/compile/hints.ts'
-import { createDigest, digestText, type LogDigest } from '../shared/log-digest.ts'
+import { compileHintText, compileLockHint } from '../shared/compile/hints.ts'
+import { briefErrorsText, createDigest, digestText, type LogDigest } from '../shared/log-digest.ts'
 import { openJobLog } from './bg/log.ts'
 import { notRunReason } from './bg/sanity.ts'
 import { sniffUrl } from './bg/url.ts'
@@ -187,18 +187,20 @@ export function jobDigestText(j: BgJob) {
 }
 
 /**
- * 结果里状态之后的那段：brief 的（UE 编译）成功什么都不带，失败只带日志路径和错误条数；其余带提炼后的日志
+ * 结果里状态之后的那段：brief 的（UE 编译）成功什么都不带，失败带前几条错误、日志路径和提醒；其余带提炼后的日志
  */
 export function jobBody(j: BgJob) {
   if (!j.brief) return jobDigestText(j)
   if (j.state === 'done') return ''
-  const n = j.digest?.errorCount
-  // UE 编译只给日志路径，但「接口没对上」那几类报错仍然点出来（几行），不然模型常是搜到一条就换个名字再编一次
-  const hint = compileHintText(j.digest?.errors ?? [])
+  const errors = j.digest?.errors ?? []
+  // 前几条错误直接带上（用户 2026-11-29 定）：以前只给路径，模型再 rg 日志，在 Windows 上读到的中文常是乱码
+  const lines = j.digest ? briefErrorsText(j.digest) : ''
+  // 「接口没对上」那几类报错点出来（几行），不然模型常是搜到一条就换个名字再编一次；DLL 被占用说明不是代码问题
+  const hint = [compileHintText(errors), compileLockHint(errors)].filter(Boolean).join('\n')
   const log = j.logFile
-    ? `完整日志：${j.logFile}${n ? `（认出 ${n} 条错误）` : ''}。要细节用 rg 按 error 搜这个文件、只取需要的几行，不要整份读进来。`
+    ? `完整日志：${j.logFile}。上面不够时用 rg 按 error 搜这个文件、只取需要的几行，不要整份读进来。`
     : ''
-  return [log, hint].filter(Boolean).join('\n')
+  return [lines, log, hint].filter(Boolean).join('\n')
 }
 
 /**
@@ -486,7 +488,7 @@ export function createBackground(
     }
     file?.flush()
     j.digest = digest.digest()
-    Object.assign(j, await jobChanges(root, before))
+    Object.assign(j, await jobChanges(root, before, !!j.brief))
     if (r.spawnError) j.lines.push(r.spawnError)
     if (r.killed === 'timeout') j.lines.push(`（跑满 ${fmtDuration(j.timeoutMs)} 的限时还没结束，面板已停止它）`)
     let state: BgJob['state'] = r.killed === 'stopped' ? 'stopped' : r.code === 0 && !r.spawnError ? 'done' : 'failed'

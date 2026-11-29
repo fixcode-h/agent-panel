@@ -284,7 +284,7 @@ type TurnHost = Timed & {
 }
 
 /** 这一轮里工具输出的总字数：读文件、跑命令的输出都会进上下文，常常是一轮里最大的一块 */
-function toolChars(task: TurnHost, turn: TaskTurn) {
+export function toolChars(task: TurnHost, turn: TaskTurn) {
   const from = Date.parse(turn.startedAt)
   let n = 0
   for (const m of task.messages ?? [])

@@ -72,6 +72,8 @@ export async function buildCaps(c: TurnCapsCtx) {
             })
           }
         : undefined,
+    // 交出去的后台命令先在工具里等一会儿（shared/jobs/inline-wait.ts）
+    awaitJobs: (ids, ms) => sc.inlineJobs.wait(ids, ms),
     checkBackground: (id) => sc.background.check(task.id, id),
     stopBackground: (id) => sc.background.stopOne(task.id, id),
   } satisfies Partial<RealContext>

@@ -1209,6 +1209,7 @@ function makeOrchestra(host: EngineHost, ctx: OrchOpts, self: TaskStep): Orchest
     }),
     // 全能对话（shared/parent-modes 的 subtasks 关着）不派面板子任务：只读调研用 CLI 自带的子代理
     canSpawn: !helper && !chatMode && !(coordinator && !parentModeOf(selfAgent).subtasks),
+    deferTools: coordinator ? parentModeOf(selfAgent).deferTools : [],
     team: !chatMode,
     autoReturn: !!ctx.chat && !helper,
     // 对话（含它派出的子任务）用不到共享状态：对话里跑过工作流之后 task.runs 会残留上一次运行，

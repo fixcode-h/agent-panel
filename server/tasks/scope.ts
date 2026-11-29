@@ -87,6 +87,8 @@ export interface TasksScope {
   applyAskUser: (task: Task, on: boolean, working: boolean) => Promise<void>
   applyChildAskUser: (parent: Task, on: boolean) => Promise<void>
   attachOrchestra: (taskId: string, orch: import('../../shared/engine/host.ts').Orchestra | undefined) => void
+  /** 在工具里等后台命令的登记（server/tasks/job-inline.ts） */
+  inlineJobs: ReturnType<typeof import('./job-inline.ts').createInlineJobs>
   background: {
     start(input: {
       taskId: string

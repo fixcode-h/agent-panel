@@ -5,7 +5,7 @@
  * 成功时只给最后几行。认行只看格式（文件位置 + error / warning、错误码），不猜语义
  */
 
-import { compileHintText } from './compile/hints.ts'
+import { compileHintText, compileLockHint } from './compile/hints.ts'
 
 /** 错误行：MSVC / UBT（a.cpp(12): error C2065:）、gcc / clang（a.c:3:5: error:）、tsc（a.ts(1,2): error TS2322:）、
  * 链接（error LNK2019:）、rustc（error[E0308]:）、行首的 error: / ERROR、UE 日志（LogXxx: Error:）、测试框架的失败行 */
@@ -97,6 +97,29 @@ const TAIL_OK_CHARS = 600
 
 const fence = (s: string) => `\n\`\`\`\n${s}\n\`\`\``
 
+/** 只报状态的结果（UE 编译）失败时带的错误行：前几条、每条截短，总量有上限 */
+const BRIEF_ERRORS = 5
+const BRIEF_ERROR_CHARS = 300
+const BRIEF_TOTAL_CHARS = 1500
+
+/**
+ * 只报状态的编译结果失败时带上前几条错误（用户 2026-11-29 定，原来只给日志路径）：
+ * 面板读日志时已经按正确的编码解码过，模型自己 rg 日志在 Windows 上常读到乱码，还要多一次调用
+ */
+export function briefErrorsText(d: Pick<LogDigest, 'errors' | 'errorCount'>): string {
+  const out: string[] = []
+  let total = 0
+  for (const e of d.errors.slice(0, BRIEF_ERRORS)) {
+    const line = e.length > BRIEF_ERROR_CHARS ? `${e.slice(0, BRIEF_ERROR_CHARS)}…` : e
+    if (out.length && total + line.length > BRIEF_TOTAL_CHARS) break
+    out.push(line)
+    total += line.length
+  }
+  if (!out.length) return ''
+  const more = d.errorCount > out.length ? `，列前 ${out.length} 条` : ''
+  return `错误（${d.errorCount} 条${more}）：${fence(out.join('\n'))}`
+}
+
 /**
  * 推回给 Agent 的日志部分（不含开头「跑完了：成功 / 失败」那句）：
  * 成功 → 最后几行 + 警告条数；失败 → 错误行、警告行、结尾几十行。有完整日志文件时写明路径，要细节让它搜那个文件
@@ -121,6 +144,8 @@ export function digestText(lines: string[], d: LogDigest, ok: boolean, logFile =
   // 接口没对上的几类编译错误（不是成员、找不到、参数不对、链接找不到）：提醒先查真实签名（shared/compile/hints.ts）
   const hint = ok ? '' : compileHintText(d.errors)
   if (hint) parts.push(hint)
+  const lock = ok ? '' : compileLockHint(d.errors)
+  if (lock) parts.push(lock)
   if (tail.trim()) parts.push(`输出结尾：${fence(tail)}`)
   if (logFile) parts.push(`完整日志：${logFile}（要细节用 rg 搜这个文件，不要整份读进来）`)
   return parts.join('\n')

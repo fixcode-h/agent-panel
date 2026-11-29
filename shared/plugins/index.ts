@@ -83,6 +83,8 @@ export const workflowPlugin = (key: string) => installed.find((p) => p.workflows
 
 /** 装着的插件（不论开没开）的技能触发说明：已经装着的技能照样要说清什么时候用 */
 export const pluginSkillGuide = (name: string) => installed.find((p) => p.skillGuide[name])?.skillGuide[name]
+/** 插件清单里写的技能推送条件（没写返回 undefined，按默认「调了插件的工具」） */
+export const pluginSkillWhen = (name: string) => installed.find((p) => p.skillWhen?.[name])?.skillWhen[name]
 
 /** MCP 服务名属于哪个插件（对话里工具那一行按它显示名字） */
 export const mcpPlugin = (server: string) => installed.find((p) => p.mcpServers.includes(server))

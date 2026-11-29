@@ -14,6 +14,7 @@ import { fillSkills, fillSlots } from '../expose.ts'
 import { retiredWithoutSuccessor } from '../skill-guide.ts'
 import { runTree } from '../run/usage.ts'
 import { idleWaitDuration, stepMs, stepUsage, turnEndOf, waitDuration, withAttachments } from '../task.ts'
+import { exportedTurn } from './export-turns.ts'
 import { t } from '../i18n.ts'
 import { isHelperAgent } from '../builtin/core.ts'
 import { promptLangRules, promptLangWord } from '../prompt-lang.ts'
@@ -724,11 +725,8 @@ function exportedBody(task: Task, now: Date): ExportedTask {
     // 已经停下的记录里残留的 idleWaitAt 是「等待到此为止」的时间点，清掉跨度会前后不一致；
     // 还在跑的那份已经结算进 idleWaitMs，清掉才不会带着一个会继续长的开始时间
     idleWaitAt: rest.status === 'running' ? '' : (task.idleWaitAt ?? ''),
-    turns: rest.turns.map((x) =>
-      x.status === 'running'
-        ? { ...x, status: 'stopped' as const, endedAt: x.endedAt || at, end: 'panel' as const }
-        : x,
-    ),
+    // 还在跑的轮次按导出这一刻结算用量（export-turns.ts）
+    turns: rest.turns.map((x) => exportedTurn(task, x, now, at)),
     steps: rest.steps.map((s) => ({
       ...s,
       command: [],

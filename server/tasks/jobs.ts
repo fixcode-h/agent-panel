@@ -21,6 +21,7 @@ import { settleWait, waitNote } from '../../shared/plan/index.ts'
 import type { TasksScope } from './scope.ts'
 import { forwardBuildResult } from './build-results.ts'
 import { readTask } from './read.ts'
+import { createInlineJobs } from './job-inline.ts'
 
 /**
  * 后台命令：交出去的命令跑完把结果推回对话（推不进去时排队重试，见 docs/modules/server/bugs/background-result-never-back.md）、对话的后台命令列表、结束一个对话的全部后台命令。
@@ -63,6 +64,8 @@ export function createJobs(sc: TasksScope) {
    * 没在执行的对话是读出来改完再整份写回的，和推结果开的新一轮并发写会把新消息盖掉
    */
   const settling = new Map<string, Promise<void>>()
+  /** 在工具里等结果的（shared/jobs/inline-wait.ts）：跑完时交给它，不再推回 */
+  const inline = createInlineJobs()
   const background = createBackground(
     (job, result) => {
       void (async () => {
@@ -110,6 +113,8 @@ export function createJobs(sc: TasksScope) {
           log.warn('task', '编译结果推给子对话失败', { job: job.id, error: (e as Error).message })
           return ''
         })
+        // 发起它的工具还在等（30 秒内跑完）：结果直接进工具返回，不再推信叫醒
+        if (inline.claim(job.id, text)) return
         // 结果交给 CLI，但不是用户说的话：记成面板消息，对话里显示成 AI 回复里的一行
         try {
           await pushJobNote(tk, job, text)
@@ -239,5 +244,5 @@ export function createJobs(sc: TasksScope) {
       .catch((err) => log.warn('task', '没能记下被停掉的后台命令', { task: id, error: (err as Error).message }))
   }
 
-  return { background, endBackground, settling }
+  return { background, endBackground, settling, inlineJobs: inline }
 }

@@ -34,5 +34,5 @@ export function skillPushText(p: SkillPushPiece, again = false) {
 
 /** 超了推送上限：只给一行路径 */
 export function skillPathText(p: Pick<SkillPushPiece, 'name' | 'why' | 'dir'>) {
-  return `【面板】技能「${p.name}」这时用得上（${p.why}）：这个对话推送的技能正文已经到上限，先读 \`${p.dir}/SKILL.md\` 再接着做。`
+  return `【面板】技能「${p.name}」这时用得上（${p.why}）：这个对话推送的技能正文已经到上限，要按它的做法做时先读 \`${p.dir}/SKILL.md\`；和手上的事无关就不用读。`
 }

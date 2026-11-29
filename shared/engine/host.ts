@@ -29,6 +29,8 @@ import type { IdeMcpHost } from '../host/ide-mcp.ts'
 import type { OrchSubmit } from '../host/submit.ts'
 import type { OrchOverride, OverrideHost } from '../host/override.ts'
 import type { ParentModeHost } from '../host/parent-mode.ts'
+import type { OrchToolExposure } from '../host/tool-exposure.ts'
+import type { InlineJobsHost } from '../host/inline-jobs.ts'
 
 /** stopped：用户停止；halted：别的节点失败了没再继续（续跑时重来）；stalled：子任务卡住被 runner 停掉（runStalled 重试） */
 export type FailFlags = {
@@ -184,7 +186,8 @@ export interface Orchestra
     OrchToolRoute,
     OrchCustomTools,
     OrchVcsStatus,
-    OrchNeeds {
+    OrchNeeds,
+    OrchToolExposure {
   /** 调用者的节点 id */
   self: string
   /** 这条调用是不是常驻编排器自己的（只有它能起停运行） */
@@ -239,6 +242,7 @@ export interface EngineHost
     ConversationHost,
     VcsHost,
     BuildHost,
+    InlineJobsHost,
     KnowledgeHost,
     BugHost,
     SearchHost,

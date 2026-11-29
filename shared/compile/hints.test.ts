@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { compileHintText, compileHits } from './hints.ts'
+import { compileHintText, compileHits, compileLockHint } from './hints.ts'
 import { digestLines, digestText } from '../log-digest.ts'
 
 const sym = (lines: string[]) => compileHits(lines).map((h) => `${h.id} ${h.symbol}`)
@@ -61,8 +61,19 @@ test('别的错误不提醒；提醒里写清先查签名、怎么查', () => {
   )
   const s = compileHintText(["A.cpp(12): error C2039: 'Foo': is not a member of 'UBar'"])
   assert.match(s, /`UBar::Foo`（不是成员）/)
-  assert.match(s, /get_members type_name=/)
+  assert.match(s, /面板的 find（lang=cpp/)
+  // 没接 UEToVS 的对话里没有它的工具，不写它们的名字（2026-11-29 实跑分析）
+  assert.doesNotMatch(s, /get_members/)
   assert.match(s, /不要换个名字/)
+})
+
+test('链接时 DLL 被占用：点明是进程开着，不是代码问题', () => {
+  const s = compileLockHint([
+    'LINK : fatal error LNK1104: 无法打开文件“E:\\P\\Binaries\\Win64\\UnrealEditor-TkPhysAnim.dll”',
+  ])
+  assert.match(s, /被占用/)
+  assert.match(s, /Live Coding/)
+  assert.equal(compileLockHint(["A.cpp(1): error C2065: 'X': undeclared identifier"]), '')
 })
 
 test('编译失败的提炼里带上提醒，成功的不带', () => {

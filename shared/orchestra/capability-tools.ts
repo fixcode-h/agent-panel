@@ -6,12 +6,22 @@ import { findExperience } from '../experience.ts'
 import { diagnoseTask, loadedCaps } from '../engine/helpers.ts'
 import { bindWait, runningStepId } from '../plan/index.ts'
 import { recordRoute } from './route.ts'
+import { INLINE_JOB_WAIT_MS, inlineJobInfo, inlineWaitIds } from '../jobs/inline-wait.ts'
 import type { Orchestra } from '../engine/host.ts'
 import type { OrchCtx } from './ctx.ts'
 
 /** 能力类工具：加载能力、就地微改动、后台命令、开独立分支、请父对话收尾、申请编译、教训和经验 */
 export function capabilityTools(oc: OrchCtx) {
   const { host, ctx, self, task, helper, selfAgent, coordinator } = oc
+  /** 交出去的后台命令先在工具里等一会儿：期间跑完的结果直接放进返回（shared/jobs/inline-wait.ts） */
+  async function waitInline(info: string) {
+    const ids = inlineWaitIds(info)
+    if (!host.awaitJobs || !ids.length) return info
+    const done = await host.awaitJobs(ids, INLINE_JOB_WAIT_MS)
+    // 跑完时面板已经把计划里等它的步骤标好了：刷新一下界面
+    if (done.length) host.changed(true)
+    return inlineJobInfo(info, done)
+  }
   return {
     loadCapability(name, params) {
       if (helper || !selfAgent) return { ok: false, info: '这里没有挂载的能力' }
@@ -55,7 +65,8 @@ export function capabilityTools(oc: OrchCtx) {
           ? bindWait(task, owner, { kind: 'background', ref: r.id, label: job.name })
           : ''
       if (r.ok) host.changed(true)
-      return { ok: r.ok, info: [r.info, wait].filter(Boolean).join('\n') }
+      const info = [r.info, wait].filter(Boolean).join('\n')
+      return { ok: r.ok, info: r.ok && !job.service ? await waitInline(info) : info }
     },
     checkBackground(id) {
       return host.checkBackground ? host.checkBackground(id.trim()) : '这里没有后台命令'
@@ -81,7 +92,8 @@ export function capabilityTools(oc: OrchCtx) {
       const r = await host.ueBuild.request(note.trim(), children)
       const wait = r.ok && r.id && step ? bindWait(task, step, { kind: 'background', ref: r.id, label: '编译' }) : ''
       if (r.ok) host.changed(true)
-      return { ok: r.ok, info: [r.info, wait].filter(Boolean).join('\n') }
+      const info = [r.info, wait].filter(Boolean).join('\n')
+      return { ok: r.ok, info: r.ok ? await waitInline(info) : info }
     },
     lessons: host.lessons
       ? {

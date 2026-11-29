@@ -22,7 +22,7 @@ import type { HookFacts } from './index.ts'
 export interface SituationCtx {
   event: 'tool.before' | 'tool.after'
   facts: HookFacts
-  task: Pick<Task, 'plans'>
+  task: Pick<Task, 'plans'> & { id?: string }
   /** 这一轮按模型档位套用的扶持；没算出来（老调用方）时为空 */
   support?: ResolvedSupport
   /** 这个对话有计划工具（set_plan）：只给这样的对话推和计划有关的规则 */

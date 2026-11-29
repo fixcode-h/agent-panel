@@ -3,6 +3,7 @@ import type { BuiltinAgent } from '../builtin/agents.ts'
 import type { BuiltinWorkflow } from '../builtin/workflows.ts'
 import { PluginCommand, PluginHook, PluginTestStep } from './contrib-schema.ts'
 import { PluginRuntimeFields } from './runtime-schema.ts'
+import { SkillWhen } from '../skills/schema.ts'
 
 /**
  * 插件清单（ADR 0059）：插件包根目录的 plugin.json。插件是自包含的包，装在数据目录 plugins/<id>/，
@@ -86,6 +87,12 @@ export const PluginManifest = z.object({
   settings: z.array(PluginSetting).default([]),
   /** 带的技能（文件在包里 skills/<分类>/<名字>/）的触发说明：拼进提示词的「什么时候用」 */
   skillGuide: z.record(z.string(), z.string()).default({}),
+  /**
+   * 带的技能什么时候由面板推正文（ADR 0083 的条件，写法同设置「Agent 工具 → 技能」）：技能名 → 条件。
+   * 没写的技能按默认「调了这个插件的任何工具」推——一个插件带好几个技能时，调一次只读的 ue_status 就会把它们全推一遍
+   * （2026-11-29 实跑分析 3.2），所以带多个技能的插件要按工具写清楚。旧面板不认这个字段，照旧按默认
+   */
+  skillWhen: z.record(z.string(), z.array(SkillWhen).max(20)).default({}),
   /** 用到这些技能的角色视为这个插件的角色（对话挂插件的工具时参考） */
   agents: z.array(BuiltinAgentJson).default([]),
   workflows: z.array(BuiltinWorkflowJson).default([]),
