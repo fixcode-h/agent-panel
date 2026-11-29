@@ -334,9 +334,13 @@
       "defaultProvider": "agentpanel",
       "modelSource": "api",
       "modelPrefix": "",
-      "env": {},
+      "env": {
+        "ANTHROPIC_BASE_URL": "{baseUrl}",
+        "{keyEnv}": "{apiKey}"
+      },
       "args": [],
-      "edits": [
+      "edits": [],
+      "configEdits": [
         {
           "file": "${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json",
           "format": "json",
@@ -346,6 +350,15 @@
             "env.{keyEnv}": "{apiKey}"
           },
           "unset": []
+        }
+      ],
+      "configCleanup": [
+        {
+          "file": "${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json",
+          "format": "json",
+          "merge": false,
+          "set": {},
+          "unset": ["env.ANTHROPIC_BASE_URL", "env.ANTHROPIC_AUTH_TOKEN", "env.ANTHROPIC_API_KEY"]
         }
       ],
       "accountEdits": [

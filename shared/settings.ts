@@ -158,7 +158,7 @@ export function accountModelId(def: CliDefinition | undefined, api: ApiConfig | 
 export function cliSettings(
   settings: Settings,
   cliId: string,
-): CliSettings & { command: string; permission: string; api?: ApiConfig } {
+): CliSettings & { command: string; permission: string; api?: ApiConfig; apiArgs: string[] } {
   const def = getCli(cliId)
   const s = CliSettings.parse(settings.clis[cliId] ?? {})
   // 选的 API 换成这个 CLI 用的那种协议（地址也换成那种协议的）；协议对不上时为空
@@ -193,6 +193,8 @@ export function cliSettings(
       ...(inject?.env ?? []),
     ],
     extraArgs: inject ? [...s.extraArgs, ...inject.args] : s.extraArgs,
+    // 只有 API 的参数（不含用户追加的）：不带用户参数调用 CLI 的地方也要带上，否则 Codex 找不到 provider
+    apiArgs: inject?.args ?? [],
     command: s.command || def?.command || cliId,
     permission: s.permission || def?.defaultPermission || '',
     tiers: { high: tier('high'), medium: tier('medium'), low: tier('low') },

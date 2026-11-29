@@ -35,6 +35,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
+import { Switch } from '@/components/ui/switch'
 import { IconButton } from '@/components/ui/icon-button'
 import { Card } from '@/components/ui/card'
 import { Group, Row } from './parts'
@@ -49,10 +50,12 @@ export function CliAuthPanel({
   mode,
   apiId,
   apiProtocol,
+  writeConfig,
   apis,
   onMode,
   onApi,
   onProtocol,
+  onWriteConfig,
   onGoApis,
   onAddApi,
 }: {
@@ -61,10 +64,13 @@ export function CliAuthPanel({
   apiId: string
   /** 选的协议；空是没选过，按 cliApiProtocol 的默认 */
   apiProtocol: string
+  /** 密钥也写进 Agent 自己的配置文件（CliSettings.apiWriteConfig） */
+  writeConfig: boolean
   apis: ApiConfig[]
   onMode: (m: 'account' | 'api') => void
   onApi: (id: string) => void
   onProtocol: (p: ApiProtocol) => void
+  onWriteConfig: (v: boolean) => void
   onGoApis: () => void
   onAddApi: (a: ApiConfig) => void
 }) {
@@ -95,7 +101,9 @@ export function CliAuthPanel({
         title={t('使用')}
         desc={mode === 'account' ? t('浏览器登录的账号，可存几个随时切换') : t('用「API 配置」里的接口地址和密钥')}
         hint={
-          mode === 'api' ? t('支持写配置的 Agent 会立即保存到它自己的配置，模型下拉优先从 Agent 读取。') : undefined
+          mode === 'api'
+            ? t('密钥在面板启动 Agent 时用环境变量带过去，不写进 Agent 的配置文件；模型下拉优先从 Agent 读取。')
+            : undefined
         }
         stack
       >
@@ -146,7 +154,7 @@ export function CliAuthPanel({
                   variant="secondary"
                   size="sm"
                   disabled={updating}
-                  title={t('把这个 API 现在的地址、密钥和模型写进 {cli} 自己的配置文件', { cli: def.name })}
+                  title={t('按这个 API 现在的地址和模型更新 {cli} 的配置', { cli: def.name })}
                   onClick={() => void update()}
                 >
                   {updating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
@@ -185,6 +193,23 @@ export function CliAuthPanel({
         </Row>
       ) : (
         <AccountList def={def} />
+      )}
+      {/* 默认密钥只在启动时用环境变量带给 Agent；CLI 认配置里直接写的密钥时才给这个开关（定义里有 configEdits） */}
+      {mode === 'api' && !!def.auth?.api?.configEdits.length && (
+        <Row
+          title={t('也写进配置文件')}
+          desc={t('在终端里直接运行 {cli} 也能用这个 API', { cli: def.name })}
+          hint={t(
+            '关着时密钥只在面板启动 {cli} 时用环境变量带过去，{cli} 自己的配置文件里不留密钥，以前写进去的也会清掉。打开后会把地址和密钥写进 {cli} 的配置文件。',
+            { cli: def.name },
+          )}
+        >
+          <Switch
+            checked={writeConfig}
+            onCheckedChange={onWriteConfig}
+            aria-label={t('{cli} 的 API 也写进配置文件', { cli: def.name })}
+          />
+        </Row>
       )}
     </Group>
   )

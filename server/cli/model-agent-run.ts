@@ -49,7 +49,8 @@ export async function runCatalogAgent(job: CatalogAgentJob, prompt: string, minu
       effort: picked.effort,
       // 只读：AI 只需要联网查资料，不在用户目录里改东西
       permission: def.readOnly || cs.permission,
-      extraArgs: [],
+      // 不带用户追加的参数，但 API 的参数要带（Codex 的 provider 靠它）
+      extraArgs: cs.apiArgs,
       maxTurns: cs.maxTurns || 60,
     },
     cwd,

@@ -1574,8 +1574,13 @@ export const EN_SETTINGS: Record<string, string> = {
   // 设置页改版（2026-10-31）：精简后的名字、一行说明和问号里的详细说明
   '浏览器登录的账号，可存几个随时切换': 'Signed-in browser account; save several and switch anytime',
   '用「API 配置」里的接口地址和密钥': 'Uses the URL and key from API settings',
-  '支持写配置的 Agent 会立即保存到它自己的配置，模型下拉优先从 Agent 读取。':
-    'Agents that support it get the config written right away; model lists are read from the agent first.',
+  '密钥在面板启动 Agent 时用环境变量带过去，不写进 Agent 的配置文件；模型下拉优先从 Agent 读取。':
+    "The key is passed in an environment variable when the panel starts the agent, not written to the agent's config files; model lists are read from the agent first.",
+  也写进配置文件: 'Also write to config file',
+  '在终端里直接运行 {cli} 也能用这个 API': 'Lets {cli} use this API when you run it directly in a terminal',
+  '关着时密钥只在面板启动 {cli} 时用环境变量带过去，{cli} 自己的配置文件里不留密钥，以前写进去的也会清掉。打开后会把地址和密钥写进 {cli} 的配置文件。':
+    "When off, the key is only passed in an environment variable when the panel starts {cli}; no key is kept in {cli}'s own config files and keys written there before are removed. When on, the endpoint and key are written to {cli}'s config file.",
+  '{cli} 的 API 也写进配置文件': "Also write {cli}'s API to its config file",
   '高、中、低档对应的模型和思考强度': 'Model and reasoning effort for the high, medium and low tiers',
   '角色没指定模型时用，可以选一档': 'Used when a role sets no model; can be a tier',
   角色和档位都没指定时用: 'Used when neither role nor tier sets one',
@@ -1901,8 +1906,7 @@ export const EN_SETTINGS: Record<string, string> = {
   '已把 API 更新到 {cli} 的配置': "Updated the API in {cli}'s config",
   '{cli} 用的协议': 'Protocol used by {cli}',
   '这个 API 只有这一种协议是 {cli} 能用的': 'This is the only protocol of this API that {cli} supports',
-  '把这个 API 现在的地址、密钥和模型写进 {cli} 自己的配置文件':
-    "Write this API's current endpoint, key and models into {cli}'s own config file",
+  '按这个 API 现在的地址和模型更新 {cli} 的配置': "Update {cli}'s config with this API's current endpoint and models",
   '每个模型至少要留一种协议，不用的模型直接移除': "Each model needs at least one protocol; remove models you don't use",
   可用的协议: 'Available for',
   '{model} 在 {protocol} 下可用': '{model} available over {protocol}',
