@@ -3,7 +3,6 @@
  * 固定三行（见 ChildrenBar）：计划在上、子任务中间、子对话在下，每行各自不换行，三行都和输入框左对齐。
  * 从 TaskView.tsx 拆出来（重构文档第 13 条）
  */
-import { isChatMode } from '@shared/conv-mode'
 import type { TaskStep } from '@shared/schema'
 import type { TaskPage } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -82,8 +81,8 @@ export function ConversationDock(p: ConversationDockProps) {
           </div>
         </div>
       )}
-      {/* Chat 模式没有面板计划，用 CLI 自带的待办（ADR 0038）：同一个位置显示 */}
-      {isChatMode(task) && !task.plans?.length && task.todos?.length > 0 && (
+      {/* 没有面板计划时用 CLI 自带的待办（Chat 模式 ADR 0038；全能对话也用自带的待办）：同一个位置显示 */}
+      {!task.plans?.length && task.todos?.length > 0 && (
         <div className="shrink-0 px-3 md:px-6">
           <div className="mx-auto max-w-(--content-w)">
             <div data-status-row="todos" className={cn(plainRow, 'mb-1 w-fit max-w-full flex-nowrap')}>
@@ -94,7 +93,7 @@ export function ConversationDock(p: ConversationDockProps) {
         </div>
       )}
       {/* 放行规则（GrantRulesButton）：上面有计划、待办那一行时跟在它后面，没有时自己一行 */}
-      {!task.plans?.length && !(isChatMode(task) && task.todos?.length > 0) && hasGrants(task) && (
+      {!task.plans?.length && !(task.todos?.length > 0) && hasGrants(task) && (
         <div className="shrink-0 px-3 md:px-6">
           <div className="mx-auto max-w-(--content-w)">
             <div data-status-row="grants" className={cn(plainRow, 'mb-1 w-fit max-w-full flex-nowrap')}>

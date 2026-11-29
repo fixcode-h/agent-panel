@@ -788,6 +788,8 @@ function value(o: BuildOptions, key: string): unknown {
       return o.title
     case 'noEdit':
       return o.noEdit
+    case 'nativeAgents':
+      return o.nativeAgents
     case 'textOnly':
       return o.textOnly
     case 'trust':

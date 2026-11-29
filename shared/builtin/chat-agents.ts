@@ -42,6 +42,7 @@ const chat = (
     modes: ['inline', 'subtask'],
     independent: false,
     inlineEdit: 'off',
+    parentMode: 'coordinate',
     capsSet: true,
     ...agent,
   },

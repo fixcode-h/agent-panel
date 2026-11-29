@@ -29,6 +29,7 @@ import { ElementPickButton } from '@/components/chat/ElementPicker'
 import { SpeechButton } from '@/components/chat/SpeechButton'
 import { ParamsChip } from '@/components/agents/ParamFields'
 import { AgentPicker } from '@/components/agents/AgentPicker'
+import { ProjectRoleChip } from './ProjectRoleChip'
 import { pickableChatRole, scopeOf } from '@shared/conv-mode'
 import { t } from '@shared/i18n'
 import { agentRun, defaultSettings } from '@shared/settings'
@@ -81,7 +82,9 @@ export function TaskComposer({
   // 有自建的 Chat 角色时可以换成它们；只列 Chat 角色，项目里只用 Agent 角色（ADR 0038）
   const [chatRole, setChatRole] = useState('')
   const chatRoles = agents.filter(pickableChatRole)
-  const wanted = standalone ? (plugin ? '' : chatRole) : useAgent ? (project?.defaultAgentId ?? '') : ''
+  // 这一个对话换的主对话角色（ProjectRoleChip，ADR 0089）：空着用项目设置的
+  const [projectRole, setProjectRole] = useState('')
+  const wanted = standalone ? (plugin ? '' : chatRole) : useAgent ? projectRole || (project?.defaultAgentId ?? '') : ''
   const agent = agents.find((a) => a.id === wanted && a.enabled && scopeOf(a) === (standalone ? 'chat' : 'agent'))
   const agentId = agent ? wanted : ''
   const byCli = !agentId
@@ -374,6 +377,9 @@ export function TaskComposer({
               >
                 <Bot className="h-4 w-4 shrink-0" />
               </button>
+            )}
+            {!standalone && project && useAgent && (
+              <ProjectRoleChip agent={agent} onPick={(a) => setProjectRole(a.id)} className={chip} />
             )}
             {standalone && !plugin && chatRoles.length > 0 && (
               <AgentPicker

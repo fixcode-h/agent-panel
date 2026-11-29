@@ -346,6 +346,7 @@ export interface TasksScope {
       params: Record<string, string | number | boolean | string[]>
     }[]
     inlineEdit: 'off' | 'tiny'
+    parentMode: 'coordinate' | 'solo'
     capsSet: boolean
     origin: string
     id: string
@@ -551,6 +552,7 @@ export interface TasksScope {
         params: Record<string, string | number | boolean | string[]>
       }[]
       inlineEdit: 'off' | 'tiny'
+      parentMode: 'coordinate' | 'solo'
       capsSet: boolean
       origin: string
       id: string
@@ -721,6 +723,7 @@ export interface TasksScope {
         params: Record<string, string | number | boolean | string[]>
       }[]
       inlineEdit: 'off' | 'tiny'
+      parentMode: 'coordinate' | 'solo'
       capsSet: boolean
       origin: string
       id: string

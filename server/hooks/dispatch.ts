@@ -1,3 +1,4 @@
+import { parentModeOf } from '../../shared/parent-modes/index.ts'
 import { knownSlow } from '../command-times.ts'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
@@ -73,7 +74,7 @@ import { gatewayForCall } from '../tool-gateway/for-call.ts'
  */
 
 /** 只读的内置角色：调研、评审、排查分析（方案设计要写规范文件，不算只读） */
-const READ_ONLY_ORIGINS = new Set(['builtin:explorer', 'builtin:reviewer', 'builtin:analyzer']) // 模块状态：常量，加载后不改
+const READ_ONLY_ORIGINS = new Set(['builtin:explorer', 'builtin:reviewer', 'builtin:analyzer', 'builtin:solo-reviewer']) // 模块状态：常量，加载后不改
 /** 规划角色（方案设计）：在工作流节点里只出方案，不改代码 */
 const PLANNER_ORIGIN = 'builtin:analyst'
 /** 「文档」角色：派出去写模块文档时只写不提交（实跑 2026-11-22：小项目里它把文档直接提交到主分支，和同目录的 Bug 子对话撞了 HEAD） */
@@ -95,7 +96,7 @@ const WRITE_COMMANDS = [
 export interface HookCallCtx {
   task: Task
   project: Project
-  agent: Pick<Agent, 'id' | 'name' | 'origin'>
+  agent: Pick<Agent, 'id' | 'name' | 'origin'> & Partial<Pick<Agent, 'parentMode'>>
   agents: Agent[]
   cliId: string
   cwd: string
@@ -128,8 +129,9 @@ function identity(c: HookCallCtx): 'read-only' | 'coordinator' | 'planner' | 'do
   // 工作流里规划角色跑的节点：只出方案、写方案文档，代码归后面的实现节点（实跑 2026-11-22：方案节点确认后把实现全做了）
   if (c.agent.origin === PLANNER_ORIGIN && c.call.step && !c.call.orch?.helper) return 'planner'
   if (c.agent.origin === DOCS_ORIGIN && orch.helper) return 'docs'
+  // 「全能」这类父对话什么都自己做（shared/parent-modes），不算只统筹的身份
   if (orch.coordinator && !orch.helper && !c.call.step && !c.task.parentTaskId && !isChatMode(c.task))
-    return 'coordinator'
+    return parentModeOf(c.agent).editFiles === 'all' ? '' : 'coordinator'
   return ''
 }
 
@@ -264,7 +266,10 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   const gw = gatewayForCall(c, data)
   // 开关可以按项目单独设（覆盖全局，见 hook-builtins.ts）；弱模型的扶持只在落到全局档位时往严里推
   const sup = c.support
+  // 全能对话（shared/parent-modes）关掉引导模型怎么干活的钩子，只留安全类守卫；它派出的子任务、子对话照常
+  const soloOff = c.task.parentTaskId || c.call.orch.helper ? [] : parentModeOf(c.agent).hooksOff
   const on = (id: string) =>
+    !soloOff.includes(id) &&
     builtinOn(
       data,
       BUILTIN_HOOKS.find((h) => h.id === id)!,

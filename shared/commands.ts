@@ -22,6 +22,19 @@ export interface BuiltinCommand {
 
 const ONE_TURN = '在这一轮里做完，不要只给计划就结束。'
 
+/**
+ * 用户分配子对话的命令展开后的要求（全能对话只认这几条开子对话，见 shared/parent-modes 的 ASSIGN_COMMANDS）：
+ * 「用户分配」一节是给主对话看的派单要求，面板看的是用户打的命令本身，不看这段文字
+ */
+function assignPrompt(kind: string, how: string) {
+  return (
+    '## 用户分配\n' +
+    `用户把下面这件事分配给一个子对话去做，类型：${kind}。\n` +
+    `请用 create_conversation 开一个子对话：${how}。title 写这件事的短标题。开好就结束这一轮，子对话的结果会推回来，到时再告诉用户。\n\n` +
+    '## 用户的要求\n$ARGUMENTS'
+  )
+}
+
 /** 展开后的要求是发给 Agent 的提示词，不翻译；说明是界面文案 */
 export const builtinCommands = (): BuiltinCommand[] => [
   {
@@ -34,6 +47,29 @@ export const builtinCommands = (): BuiltinCommand[] => [
     description: t('审查还没提交的改动；后面跟分支名就审查相对这个分支的改动'),
     hint: t('[分支]'),
     action: 'review',
+    // 全能对话里不就地审查，按用户分配开一个只读的评审子对话（server/tasks/routes/actions/history.ts）
+    prompt: assignPrompt(
+      '评审（只读评审子对话，不改文件）',
+      'role 写「评审对话」，message 写清评审范围（没写就是还没提交的改动；写了分支名就是相对这个分支的改动）和要重点看的地方',
+    ),
+  },
+  {
+    name: 'impl',
+    description: t('分配一个子对话按设计文档落实代码（子对话用中档模型）'),
+    hint: t('<设计文档路径> [补充要求]'),
+    prompt: assignPrompt(
+      '落实（按设计文档写代码）',
+      'role 不写（用默认的「落实」），edits 写 true；先读一遍设计文档，message 写清文档路径、这次要做的部分、验收标准和不要碰的文件',
+    ),
+  },
+  {
+    name: 'sub',
+    description: t('分配一个子对话去做一件事（子对话用中档模型）'),
+    hint: t('<要做的事>'),
+    prompt: assignPrompt(
+      '通用（按用户写的要求做）',
+      '要改代码的 edits 写 true、role 不写；只读调研、回答问题的 role 写「评审对话」；message 写清目标、范围和验收标准',
+    ),
   },
   {
     name: 'init',
@@ -248,6 +284,7 @@ export const builtinCommands = (): BuiltinCommand[] => [
 
 /** 参数为空时 $ARGUMENTS 换成的默认说法：命令写成「给$ARGUMENTS补上测试」这样的句子 */
 const DEFAULT_SCOPE: Record<string, string> = {
+  review: '还没提交的改动',
   build: '这个项目',
   run: '最近的改动',
   deps: '有新版本的依赖（先列出来让用户挑，再升）',

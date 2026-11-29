@@ -99,6 +99,12 @@ export const EN_DESIGN: Record<string, string> = {
   '审查还没提交的改动；后面跟分支名就审查相对这个分支的改动':
     'Review uncommitted changes; add a branch name to review changes against that branch',
   '[分支]': '[branch]',
+  '分配一个子对话按设计文档落实代码（子对话用中档模型）':
+    'Assign a sub-conversation to implement a design doc (it uses the medium model)',
+  '<设计文档路径> [补充要求]': '<design doc path> [extra requirements]',
+  '分配一个子对话去做一件事（子对话用中档模型）':
+    'Assign a sub-conversation to do one thing (it uses the medium model)',
+  '<要做的事>': '<what to do>',
   '看一遍改动，按项目的提交约定写提交说明并提交（不推送）':
     "Review the changes, write a commit message following the project's conventions and commit (no push)",
   '[补充说明]': '[notes]',

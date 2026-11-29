@@ -9,6 +9,7 @@ import { cherryPickFor } from '../cherry-pick.ts'
 import { assetExtsOf } from '../../shared/projects/cherry-pick-assets.ts'
 import { currentBranch } from '../exec/worktree.ts'
 import { isGit, isolated, isP4 } from './helpers.ts'
+import { childReviewOn } from './children/review-policy.ts'
 
 import type { TurnCapsCtx } from './turn-caps-conv.ts'
 
@@ -51,6 +52,7 @@ export async function vcsCaps(c: TurnCapsCtx) {
             sc.submitMerge(task.id, note, tests, ueRole === 'child' && build !== false, handoff, triage, override)
         : undefined,
     isolated: !!task.parentTaskId && isolated(entry.task),
+    childReview: task.parentTaskId ? await childReviewOn(sc, task) : undefined,
     // 父对话（协调器）就地微改动：角色开了才有，护栏在 beginInlineEdit / endInlineEdit（shared/inline-edit.ts）
     inlineEdit:
       // 就地改动按 Git 的提交核对改了什么（server/tasks/merge/ 的 begin/endInlineEdit）：P4 / SVN 项目里不给，

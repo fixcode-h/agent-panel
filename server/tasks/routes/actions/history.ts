@@ -12,6 +12,7 @@ import { t } from '../../../../shared/i18n.ts'
 import type { TasksScope } from '../../scope.ts'
 import { forkedTask, rewoundTask, userMessageIndex } from '../../../../shared/restore/rewind.ts'
 import { readTask } from '../../read.ts'
+import { parentModeOf } from '../../../../shared/parent-modes/index.ts'
 
 /** 停着的对话任务（没在执行）：分叉、撤回、压缩、审查都要先停下 */
 async function idleTask(s: TasksScope, c: Context, chatOnly = true) {
@@ -154,6 +155,27 @@ export function historyRoutes(s: TasksScope): Hono {
     if (!got.fresh) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
     const entry = got.value
     const body = (await c.req.json().catch(() => ({}))) as { base?: string }
+    const agents = await s.deps.agents.list()
+    // 全能对话（shared/parent-modes）：审查是用户分配的一个评审子对话（中档模型、只读），不在主对话里就地审查。
+    // 按用户打的「/review」当普通消息发，展开成「用户分配」一节（shared/commands.ts），主对话据此开子对话
+    if (parentModeOf(agents.find((a) => a.id === entry.task.agentId)).delegate === 'explicit') {
+      const said = `/review${body.base ? ` ${body.base}` : ''}`
+      entry.task.messages.push({
+        id: randomUUID(),
+        role: 'user',
+        agentId: '',
+        step: '',
+        text: said,
+        tools: [],
+        at: new Date().toISOString(),
+      })
+      try {
+        return c.json(await s.start(entry, said, false, agents))
+      } catch (e) {
+        s.release(entry)
+        throw e
+      }
+    }
     const target = body.base ? { type: 'base' as const, branch: body.base } : { type: 'uncommitted' as const }
     if (!(await s.taskDir(task)) || (await gitNumstat(await s.taskDir(task), '').catch(() => null)) === null) {
       s.release(entry)
@@ -170,7 +192,7 @@ export function historyRoutes(s: TasksScope): Hono {
       at: new Date().toISOString(),
     })
     try {
-      return c.json(await s.start(entry, text, false, await s.deps.agents.list(), { kind: 'review', target }))
+      return c.json(await s.start(entry, text, false, agents, { kind: 'review', target }))
     } catch (e) {
       s.release(entry)
       throw e

@@ -93,6 +93,11 @@
       "hint": "可以直接读写文件；需要审批的命令会在任务页上请你确认"
     },
     {
+      "id": "auto",
+      "label": "自动模式",
+      "hint": "Claude Code 自己判断每个操作安不安全：一般的直接做，有风险的才请你确认（Claude Code 的 auto 权限模式，要较新的版本）"
+    },
+    {
       "id": "bypassPermissions",
       "label": "跳过所有确认",
       "hint": "可以执行任意命令，只在信任的项目里用",
@@ -191,6 +196,12 @@
       "why": "起标题这类一次性小活只要一行文字：--tools \"\" 关掉全部内置工具，--system-prompt 换掉自带的长系统提示。不这样时每次都带十几个工具定义和自带系统提示，用户实测每次约 10.6k 输入 token；Claude Code 2.1.316 上对比同一句提示，输入从约 27k 降到约 4.7k（剩下的是用户全局配置、插件带进来的内容）。不用 --bare：它不读 OAuth 和钥匙串，订阅账号会登录不上"
     },
     {
+      "if": "title",
+      "args": ["--name", "{title}"],
+      "minVersion": "2.1.332",
+      "why": "对话标题当会话名：在终端里 claude --resume 的列表里认得出是面板的哪个对话，可以接着在终端里用（2.1.332 实测 -p 下认这个参数；更早的版本没核对过，不传）"
+    },
+    {
       "if": "maxTurns",
       "args": ["--max-turns", "{maxTurns}"]
     },
@@ -199,19 +210,20 @@
       "args": ["--add-dir", "{item}"]
     },
     {
-      "if": "!noEdit",
+      "if": "!nativeAgents",
+      "args": ["--disallowedTools", "Task,Agent"],
+      "why": "关掉 Claude 自带的子 Agent：拆出去的活都走面板的 spawn_agents，进度、并发和结果才看得见。全能对话（shared/parent-modes 的 nativeAgents）保留它们做只读调研，和直接用 Claude Code 一样。--disallowedTools 写几次会合在一起（2.1.332 实测）"
+    },
+    {
       "args": [
         "--disallowedTools",
-        "Task,Agent,Monitor,DesignSync,Workflow,SendMessage,ListAgents,EnterWorktree,ExitWorktree,EnterPlanMode,ScheduleWakeup,CronCreate,CronList,CronDelete,PushNotification,ReportFindings"
+        "Monitor,DesignSync,Workflow,SendMessage,ListAgents,EnterWorktree,ExitWorktree,EnterPlanMode,ScheduleWakeup,CronCreate,CronList,CronDelete,PushNotification,ReportFindings"
       ],
-      "why": "关掉 Claude 自带的子 Agent 和 Monitor：拆出去的活都走面板的 spawn_agents，进度、并发和结果才看得见。其余几个和面板自己的机制重复、面板里用不上或显示不了，第三方接口下还会被一次全展开进每次请求（实测约 13k token）：Workflow / SendMessage / ListAgents 是 Claude 自己的多 Agent 编排；EnterWorktree / ExitWorktree 会把工作目录换到面板不知道的 worktree，和面板的独立分支冲突；EnterPlanMode 会让模型自己切进只读规划、后面的改动全被挡住，要等用户批准 ExitPlanMode 才放开，用户没想到要批准时这一轮就停在只读里（列计划用不着它：项目对话用面板的计划，Chat 页用 TodoWrite，面板都会显示；要只读规划由用户在权限里选「只读规划」，所以 ExitPlanMode 保留）；ScheduleWakeup / Cron* 的定时挂在 CLI 进程上，进程一停就没了、面板也看不到，后台和定时走面板；PushNotification 发到手机，提醒走面板；DesignSync 同步到 Claude 的设计稿，界面设计走面板的设计页；ReportFindings 只给能渲染它的宿主用，有它时评审结论不再输出成文字，面板里就看不到。NotebookEdit 编辑 ipynb 有用，保留"
+      "why": "关掉 Monitor（后台和提醒走面板）。其余几个和面板自己的机制重复、面板里用不上或显示不了，第三方接口下还会被一次全展开进每次请求（实测约 13k token）：Workflow / SendMessage / ListAgents 是 Claude 自己的多 Agent 编排；EnterWorktree / ExitWorktree 会把工作目录换到面板不知道的 worktree，和面板的独立分支冲突；EnterPlanMode 会让模型自己切进只读规划、后面的改动全被挡住，要等用户批准 ExitPlanMode 才放开，用户没想到要批准时这一轮就停在只读里（列计划用不着它：项目对话用面板的计划，Chat 页用 TodoWrite，面板都会显示；要只读规划由用户在权限里选「只读规划」，所以 ExitPlanMode 保留）；ScheduleWakeup / Cron* 的定时挂在 CLI 进程上，进程一停就没了、面板也看不到，后台和定时走面板；PushNotification 发到手机，提醒走面板；DesignSync 同步到 Claude 的设计稿，界面设计走面板的设计页；ReportFindings 只给能渲染它的宿主用，有它时评审结论不再输出成文字，面板里就看不到。NotebookEdit 编辑 ipynb 有用，保留"
     },
     {
       "if": "noEdit",
-      "args": [
-        "--disallowedTools",
-        "Task,Agent,Monitor,DesignSync,Workflow,SendMessage,ListAgents,EnterWorktree,ExitWorktree,EnterPlanMode,ScheduleWakeup,CronCreate,CronList,CronDelete,PushNotification,ReportFindings,Edit,Write,MultiEdit,NotebookEdit"
-      ],
+      "args": ["--disallowedTools", "Edit,Write,MultiEdit,NotebookEdit"],
       "why": "还没开独立分支的对话连改文件的工具一起关掉，免得直接改到原目录"
     }
   ],
@@ -681,6 +693,8 @@
       "可以执行任意命令，只在信任的项目里用": "Can run any command. Use only in trusted projects",
       "只读规划": "Read-only planning",
       "只分析和出方案，不改文件": "Only analyzes and proposes a plan; does not edit files",
+      "自动模式": "Auto mode",
+      "Claude Code 自己判断每个操作安不安全：一般的直接做，有风险的才请你确认（Claude Code 的 auto 权限模式，要较新的版本）": "Claude Code decides whether each action is safe: ordinary ones go ahead, risky ones ask you first (Claude Code's auto permission mode; needs a recent version)",
       "逐项确认": "Confirm each action",
       "改文件和需要审批的命令都会在任务页上请你确认": "File edits and commands that need approval are confirmed on the task page",
       "查找和搜索文件超时（秒）": "Find and search files timeout (s)",

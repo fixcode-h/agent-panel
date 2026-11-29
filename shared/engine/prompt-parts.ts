@@ -267,7 +267,7 @@ export function buildPart(host: EngineHost) {
   // UE 项目的子对话不编译：「在分支里编译测试」那一段换成申请编译
   if (host.ueBuild) return uePart(host.ueBuild.role, !!host.isolated, !!host.submitMerge)
   if (!host.submitMerge) return ''
-  if (!host.isolated) return sharedWrapPart()
+  if (!host.isolated) return sharedWrapPart(host.childReview !== false)
   return `## 在独立分支里验证，再请父对话收尾
 编译、测试都在你这个独立分支的目录里跑，不用交给别人：合并就是验收，合进去的代码就算验收通过，所以能在你这里做的测试都在合并之前、在这里做完。
 - 这个目录是新检出的，没有依赖和编译产物：第一次编译、测试前按项目的方式装好依赖（例如 npm ci），装出来的东西不要提交。

@@ -374,6 +374,9 @@ export const EN_AGENTS: Record<string, string> = {
   'Chat 角色 · {name}': 'Chat roles · {name}',
   '助手（默认）': 'Assistant (default)',
   '这个对话用的 Chat 角色，开始后不能再改': 'The Chat role for this conversation; it can’t be changed once started',
+  换主对话角色: 'Change the main conversation role',
+  '这个对话用的主对话角色，默认是项目设置的；开始后不能再改':
+    'The main conversation role for this conversation; defaults to the project setting and can’t be changed once started',
   助手: 'Assistant',
   待办已完成: 'Todos done',
   '待办 {done}/{total}': 'Todos {done}/{total}',

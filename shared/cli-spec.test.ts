@@ -101,12 +101,15 @@ test('Claude Code、Codex 的配置：权限映射、只留配置类额外参数
   assert.equal(b[b.indexOf('--append-system-prompt') + 1], '短说明')
   // 跳过确认时也要保留提问通道；还没开独立分支时连改文件的工具一起关掉
   assert.ok(b.includes('--dangerously-skip-permissions') && b.includes('--permission-prompt-tool'))
-  const noEdit = b[b.indexOf('--disallowedTools') + 1].split(',')
+  // 关掉的工具按条件分成几组 --disallowedTools（Claude Code 的可变参数选项重复写会合并）
+  const disallowed = (args: string[]) =>
+    args.flatMap((x, i) => (x === '--disallowedTools' ? args[i + 1].split(',') : []))
+  const noEdit = disallowed(b)
   for (const x of ['Task', 'Agent', 'Monitor', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
     assert.ok(noEdit.includes(x), x)
   // 和面板机制重复的内置工具不管哪种对话都关；编辑 ipynb、只读规划要退出时用的工具留着
   const d = claude.buildArgs(o({}))
-  const off = d[d.indexOf('--disallowedTools') + 1].split(',')
+  const off = disallowed(d)
   for (const x of [
     'Workflow',
     'SendMessage',
@@ -121,6 +124,14 @@ test('Claude Code、Codex 的配置：权限映射、只留配置类额外参数
     assert.ok(!off.includes(x), x)
   // 面板不自己做联网搜索：Claude Code 自带的搜索、打开网页不管哪种对话都得留着
   for (const x of ['WebSearch', 'WebFetch']) assert.ok(!off.includes(x) && !noEdit.includes(x), x)
+  // 全能对话（shared/parent-modes 的 nativeAgents）保留 Claude Code 自带的子代理，别的照常关
+  const native = disallowed(claude.buildArgs(o({ nativeAgents: true })))
+  assert.ok(!native.includes('Task') && !native.includes('Agent') && native.includes('Workflow'))
+  assert.ok(off.includes('Task') && off.includes('Agent'))
+  // 对话名同步给 Claude Code（--name，2.1.332 起才认）：老版本不带，读不到版本时照带
+  const named = (cliVersion?: string) => claude.buildArgs(o({ title: '修导出按钮', cliVersion }))
+  assert.equal(named('2.1.332')[named('2.1.332').indexOf('--name') + 1], '修导出按钮')
+  assert.ok(!named('2.1.100').includes('--name'))
   // 起标题这类只要文字的小活：关掉全部工具（空字符串不能被拼参数时丢掉）、换极简系统提示；
   // 不用 --bare（不读 OAuth，订阅账号登录不上）。平时不带
   const lite = claude.buildArgs(o({ textOnly: true }))

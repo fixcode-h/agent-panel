@@ -28,6 +28,7 @@ import type { OrchVcsStatus, VcsStatusHost } from '../host/vcs-status.ts'
 import type { IdeMcpHost } from '../host/ide-mcp.ts'
 import type { OrchSubmit } from '../host/submit.ts'
 import type { OrchOverride, OverrideHost } from '../host/override.ts'
+import type { ParentModeHost } from '../host/parent-mode.ts'
 
 /** stopped：用户停止；halted：别的节点失败了没再继续（续跑时重来）；stalled：子任务卡住被 runner 停掉（runStalled 重试） */
 export type FailFlags = {
@@ -243,6 +244,7 @@ export interface EngineHost
     SearchHost,
     IdeMcpHost,
     OverrideHost,
+    ParentModeHost,
     ReviewLimitHost,
     FileIndexHost,
     FindCodeHost,

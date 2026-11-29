@@ -1,3 +1,4 @@
+import { childReviewOn } from '../children/review-policy.ts'
 import { setChild } from '../../../shared/children/task-child.ts'
 import { bugOf } from '../../../shared/bug/task-bug.ts'
 import { readFile } from 'node:fs/promises'
@@ -127,7 +128,8 @@ export async function submitMerge(
   if (!known) return { ok: false, info: '没有请求收尾：读取角色列表失败，稍后再试一次。' }
   // 改过文件才要评审：独立分支是 begin_edit 要改文件时才开的，开了就算交付代码；
   // 共用目录看这个对话记下的改动（Git 按差异算，P4 和没有版本管理时按 CLI 报的写文件）。只读排查不用评审
-  const needReview = own || tk.changes.length > 0
+  // 全能对话的子对话（shared/parent-modes 的 childReview 是 onRequest）：评审只在用户要时才做，收尾不过评审门禁
+  const needReview = (own || tk.changes.length > 0) && (await childReviewOn(sc, tk))
   const reviewOf = (o?: ReviewOverride) =>
     needReview &&
     reviewGate(

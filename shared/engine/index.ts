@@ -76,6 +76,8 @@ import { LIVE, nextSent, type PromptSent, promptDelta, promptSources, rememberSe
 import { isHelperAgent } from '../builtin/core.ts'
 import { childAskPrompt } from '../children/ask.ts'
 import { topPush } from '../sub-policy.ts'
+import { childrenSection, soloParentParts } from './parent-parts.ts'
+import { parentModeOf } from '../parent-modes/index.ts'
 import { vcsOwnOnly, vcsReadCmds } from './vcs-text.ts'
 import { overBudget } from './budget.ts'
 import { carriedFeedback, runReviewLoop } from './review-loop.ts'
@@ -204,8 +206,6 @@ export function helperGate(
 }
 
 const MAX_DEPTH = 6
-/** 父对话每轮提示里列出的已完成子对话个数（最近完成的几个），更早的用 list_conversations 查 */
-const RECENT_DONE_CHILDREN = 8
 const MAX_OUTPUT = 4000
 const now = () => new Date().toISOString()
 
@@ -1207,7 +1207,8 @@ function makeOrchestra(host: EngineHost, ctx: OrchOpts, self: TaskStep): Orchest
       submitResult: (r: { state: 'done' | 'unfinished' | 'stuck'; summary: string; left: string }) =>
         submitOn(self, r, () => host.changed(true)),
     }),
-    canSpawn: !helper && !chatMode,
+    // 全能对话（shared/parent-modes 的 subtasks 关着）不派面板子任务：只读调研用 CLI 自带的子代理
+    canSpawn: !helper && !chatMode && !(coordinator && !parentModeOf(selfAgent).subtasks),
     team: !chatMode,
     autoReturn: !!ctx.chat && !helper,
     // 对话（含它派出的子任务）用不到共享状态：对话里跑过工作流之后 task.runs 会残留上一次运行，
@@ -2031,7 +2032,9 @@ ${wt.baseBranch ? `这个分支从「${wt.baseBranch}」开出。` : ''}`
     // 名下还没结束的工作流运行：每轮一行一个，父对话不用轮询就知道走到哪了
     planning && host.runs ? runsSection(await host.runs.list().catch(() => [])) : '',
   ]
-  if (coordinator) {
+  // 「全能」这类什么都自己做的父对话（shared/parent-modes）：只说定位和子对话怎么收，不给分诊、派单那一套
+  if (coordinator && parentModeOf(agent).editFiles === 'all') parts.push(...(await soloParentParts(host)))
+  else if (coordinator) {
     // 内置「协调器」的角色设定里已经有一整套更细的处理顺序、分诊表和派单写法（系统提示词里常驻），
     // 这两节再每轮发一遍只是重复；自建的统筹角色没有这些，照旧给
     const ownDispatch = agent?.origin === 'builtin:orchestrator'
@@ -2046,26 +2049,9 @@ ${wt.baseBranch ? `这个分支从「${wt.baseBranch}」开出。` : ''}`
 - 找出这件事涉及的大体模块和入口文件（目录、主要文件），相关的文档（设计说明、AGENTS.md 里的约定、docs 里的说明）。
 - 不去定位具体是哪一行、哪个函数出的错，不写修改方案的细节，不读完整个模块；这些交给子对话。
 - message 里写：用户的原话和验收标准、现象 / 复现步骤 / 报错原文（有的话）、你找到的模块和入口文件、相关文档的路径。`
-    const all = host.listConversations ? await host.listConversations() : []
-    // 已完成的子对话只列最近几个：子对话越开越多，每一轮都把几十个早就做完的整份列一遍，
-    // 父对话判断新消息交给谁时用不上那么早的；要找更早的用 list_conversations
-    const done = all.filter((c) => c.resolved).sort((a, b) => (b.at > a.at ? 1 : b.at < a.at ? -1 : 0))
-    const hidden = new Set(done.slice(RECENT_DONE_CHILDREN).map((c) => c.id))
-    const list = all.filter((c) => !hidden.has(c.id))
-    // 这一段按全文记指纹（shared/prompt/delta.ts），逐分钟变的「最后活动 N 分钟前」会让整段每轮重发，不放进来。
-    // 卡住了面板会自动询问、重启（ADR 0036），父对话要看多久没输出时用 list_conversations 查
     parts.push(
       host.policy?.modules ?? '',
-      `## 现有子对话\n${
-        list.length
-          ? list
-              .map(
-                (c) =>
-                  `- ${c.id}｜${c.title}｜${c.busy ? '执行中' : c.status}${c.waiting ? `｜${c.waiting}` : ''}：${clip(c.summary, 200) || '（还没有结果）'}`,
-              )
-              .join('\n')
-          : '（还没有子对话）'
-      }${hidden.size ? `\n（另有 ${hidden.size} 个更早完成的子对话没列出，需要时用 list_conversations 查）` : ''}`,
+      childrenSection(host.listConversations ? await host.listConversations() : []),
       `${
         inline
           ? `## 你的定位：父对话先分析再分派，只就地做微小改动
@@ -2166,7 +2152,8 @@ export async function runConversationTurn(host: EngineHost, who: string) {
   const agent = who ? turnRole(task, host.agents, who) : chatRoleFor(task, host.agents)
   // Chat 模式没有子对话（子对话要项目），create_conversation 一定失败：不按分派对话去提示
   const coordinator = kind === 'top' && !!agent?.canDelegate && !!task.projectId
-  const planning = coordinator && !!agent?.canPlan && !isChatMode(task) // 只有父对话能启动工作流（ADR 0044）
+  // 只有父对话能启动工作流（ADR 0044）；全能这类模式不开工作流（shared/parent-modes）
+  const planning = coordinator && !!agent?.canPlan && parentModeOf(agent).workflows && !isChatMode(task)
   const turn = host.prewarm ? undefined : beginTurn(task, host.newId(), host.prompt, who)
   if (turn) host.changed(true)
   try {

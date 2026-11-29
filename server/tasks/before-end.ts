@@ -23,6 +23,7 @@ import type { TasksScope } from './scope.ts'
 import { isolated } from './helpers.ts'
 import { freshTask, readTask } from './read.ts'
 import { mergeOwedBlock, wrapWaitingBlock } from '../../shared/prompt/letters/wrap.ts'
+import { childReviewOn } from './children/review-policy.ts'
 import { CHECK_REMINDER, planBlock } from '../../shared/prompt/letters/nudge.ts'
 import { pendingSteers, steerPendingBlock } from '../../shared/orchestra/steer-pending.ts'
 
@@ -133,7 +134,13 @@ export function createBeforeEnd(
     const merge = mergeOwedOf(tk, false)
     if (merge) {
       sc.mergeNudged.add(tk.id)
-      return block(tk, 'merge-owed', `merge:${inputOf(tk)}`, mergeOwedBlock(isolated(tk)), { merge })
+      return block(
+        tk,
+        'merge-owed',
+        `merge:${inputOf(tk)}`,
+        mergeOwedBlock(isolated(tk), await childReviewOn(sc, tk)),
+        { merge },
+      )
     }
 
     // 父对话执行中用户插了话、还没转给子对话也没交代是自己的事：交代了结束也问一次（分析稿 B1）。
