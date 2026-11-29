@@ -105,7 +105,8 @@ test('默认不写 CLI 目录：启动时带上全局说明；以前面板写的
         ['pi', 'removed', true],
       ],
     )
-    // 启动时带上（按保存的配置）：选了的 CLI 拿到正文，没选的、打开了开关的拿不到
+    // 启动时带上（按保存的配置）：选了的 CLI 拿到正文，没选的、打开了开关的拿不到；从没保存过部署设置的不带
+    assert.equal(await globalDocFor('pi'), '', '没保存过部署设置时不带内置模板')
     await writeJsonAtomic(dataPath('config/deploy.json'), { ...files, writeFiles: false })
     assert.equal(await globalDocFor('pi'), '# 规则')
     assert.equal(await globalDocFor('codex'), '')

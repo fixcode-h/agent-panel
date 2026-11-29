@@ -231,6 +231,8 @@ let cleaned: Promise<unknown> | undefined
  * 第一次调用时顺手清掉以前写进 CLI 目录的那份，免得同一份说明读两遍
  */
 export async function globalDocFor(cliId: string): Promise<string> {
+  // 没保存过「部署」设置的用户（从没部署过）不带：loadConfig 会按内置模板补一份，那只是页面上的默认值
+  if ((await readJson(FILE)) === undefined) return ''
   const config = await loadConfig()
   if (config.writeFiles || !config.clis.includes(cliId) || !docClis().some((d) => d.id === cliId)) return ''
   const content = await composedDoc(config)
