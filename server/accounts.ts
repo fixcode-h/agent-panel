@@ -784,7 +784,8 @@ async function pruneApiModels(def: CliDefinition, api: ApiConfig, provider: stri
 export async function prepareAuth(cliId: string, lastProvider?: string) {
   const def = getCli(cliId)
   const spec = def?.auth?.api
-  if (!def?.auth || !spec || (!spec.edits.length && !spec.accountEdits.length && !spec.dropEmptyBaseUrl)) return
+  const edits = spec && [spec.edits, spec.configEdits, spec.configCleanup, spec.accountEdits]
+  if (!def?.auth || !spec || (!edits?.some((e) => e.length) && !spec.dropEmptyBaseUrl)) return
   try {
     const settings = await getSettings()
     const cs = cliSettings(settings, cliId)
@@ -800,6 +801,8 @@ export async function prepareAuth(cliId: string, lastProvider?: string) {
         return
       }
       await applyEdits(injection.edits, env)
+      // 密钥默认只用环境变量带给 CLI；用户要在终端里直接用时才写进配置，关着时清掉以前写进去的
+      await applyEdits(cs.apiWriteConfig ? injection.configEdits : injection.configCleanup, env)
       await writeModelEfforts(def, cs.api, injection.provider, env, cs.command)
       await writeModelDefaultEfforts(def, cs.api, injection.provider, env)
       await writeModelLimits(def, cs.api, injection.provider, env)
@@ -834,7 +837,7 @@ export async function prepareAuth(cliId: string, lastProvider?: string) {
 function authSignature(settings: Settings, cliId: string) {
   const cs = cliSettings(settings, cliId)
   // 换了协议也要重写：地址、协议写法都跟着变
-  return JSON.stringify([cs.enabled, cs.authMode, cs.apiId, cs.apiProtocol])
+  return JSON.stringify([cs.enabled, cs.authMode, cs.apiId, cs.apiProtocol, cs.apiWriteConfig])
 }
 
 /**

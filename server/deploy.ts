@@ -1,9 +1,11 @@
 /**
- * 设置里的「部署」：全局说明写进各 CLI 的用户目录，选中的自带 Skill 放到 ~/.agents/skills/<分类>/<名字>/。
+ * 设置里的「部署」：全局说明默认在每次启动 CLI 时随系统提示词带上（globalDocFor），打开「也写进全局文件」才写进各 CLI 的用户目录；
+ * 选中的自带 Skill 放到 ~/.agents/skills/<分类>/<名字>/。
  * 配置存在 config/deploy.json；全局说明的 AI 生成 / 优化复用项目说明文件的那套任务（/doc-jobs 查进度）。
  */
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, readFile, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { copyFile, mkdir, readFile, rename, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { Hono, type Context } from 'hono'
@@ -43,6 +45,10 @@ import { cliSettings } from '../shared/settings.ts'
 import { isProjectSkill } from './skills/config.ts'
 
 const FILE = dataPath('config/deploy.json')
+/** 面板写进各 CLI 全局文件的内容哈希（按路径）：关掉「也写进全局文件」时只删面板写的，用户改过的留着 */
+const WRITTEN = dataPath('config/deploy-docs.json')
+const sha = (s: string) => createHash('sha1').update(s).digest('hex')
+const readWritten = async () => ((await readJson(WRITTEN)) ?? {}) as Record<string, string>
 const docClis = () => CLIS.filter((d) => d.globalDoc)
 const docPath = (d: CliDefinition) => expandHome(d.globalDoc!)
 const skillRoot = () => expandHome(SKILL_TARGET)
@@ -144,7 +150,9 @@ export async function deploy(run: DeployRun): Promise<DeployResult> {
   // 已经下线的自带技能：和当初部署的一模一样才删，改过的留给用户
   out.removed.push(...(await retireBundled(root)).map((x) => x.slice(x.lastIndexOf('/') + 1)))
   const content = composeAgentsMd(run.agentsMd, all.filter((e) => run.skills.includes(e.name)).map(describe))
-  if (content.trim())
+  // 默认不写 CLI 的目录：启动时带上，以前写进去的清掉
+  if (!run.writeFiles) out.docs.push(...(await cleanupDocs(content)))
+  else if (content.trim())
     for (const d of docClis().filter((x) => run.clis.includes(x.id))) {
       const file = docPath(d)
       const s = await fileStatus(file, content)
@@ -158,6 +166,7 @@ export async function deploy(run: DeployRun): Promise<DeployResult> {
       if (backup) await copyFile(file, backup)
       // 全局说明也按设置里的文件格式写：默认 UTF-8 无 BOM + LF
       await writeTextFile(file, content, (await getSettings()).fileFormat)
+      await noteWritten(file)
       out.docs.push({ cli: d.id, path: file, result: s === 'missing' ? 'created' : 'updated', backup })
     }
   log.info('deploy', '部署完成', {
@@ -168,6 +177,72 @@ export async function deploy(run: DeployRun): Promise<DeployResult> {
   return out
 }
 
+/** 记下面板写进去的内容（读回磁盘上的，写文件时可能按设置换了换行和 BOM） */
+async function noteWritten(file: string) {
+  const text = await readFile(file, 'utf8').catch(() => null)
+  if (text === null) return
+  await writeJsonAtomic(WRITTEN, { ...(await readWritten()), [file]: sha(text) })
+}
+
+/**
+ * 清掉面板以前写进 CLI 全局文件的全局说明：内容和面板写的一样（记过哈希的，或者和现在要带的一样）才删，
+ * 当初写的时候备份过用户原来的文件（.bak）就换回去；用户改过的留着，报 kept
+ */
+export async function cleanupDocs(...contents: string[]): Promise<DeployResult['docs']> {
+  const written = await readWritten()
+  const out: DeployResult['docs'] = []
+  let changed = false
+  for (const d of docClis()) {
+    const file = docPath(d)
+    const cur = await readFile(file, 'utf8').catch(() => null)
+    if (cur === null) continue
+    const ours = written[file] === sha(cur) || contents.some((c) => !!c.trim() && cur === c)
+    if (!ours) {
+      // 记过面板写的、后来用户自己改了：留着，提示一下；从没写过的是用户自己的文件，不提
+      if (written[file]) out.push({ cli: d.id, path: file, result: 'kept' })
+      continue
+    }
+    await rm(file, { force: true })
+    const backup = `${file}.bak`
+    const restored = existsSync(backup)
+    if (restored) await rename(backup, file)
+    out.push({ cli: d.id, path: file, result: 'removed', restored })
+    if (written[file]) {
+      delete written[file]
+      changed = true
+    }
+  }
+  if (changed) await writeJsonAtomic(WRITTEN, written)
+  if (out.length) log.info('deploy', '清掉了以前写进 CLI 全局文件的全局说明', { docs: out })
+  return out
+}
+
+/** 这次要带给 CLI 的全局说明正文（含技能清单） */
+async function composedDoc(config: DeployConfig) {
+  const all = await entries()
+  const picked = resolveSkills(config.skills).filter((n) => !isProjectSkill(n))
+  return composeAgentsMd(config.agentsMd, all.filter((e) => picked.includes(e.name)).map(describe))
+}
+
+// 模块状态：运行时，进程里第一次启动 CLI 时清一次旧的全局文件；重启后再清一次，清过的不会再动
+let cleaned: Promise<unknown> | undefined
+/**
+ * 启动 CLI 时带上的全局说明：选了这个 CLI、没打开「也写进全局文件」时返回正文，否则为空（CLI 自己读它的文件）。
+ * 第一次调用时顺手清掉以前写进 CLI 目录的那份，免得同一份说明读两遍
+ */
+export async function globalDocFor(cliId: string): Promise<string> {
+  // 没保存过「部署」设置的用户（从没部署过）不带：loadConfig 会按内置模板补一份，那只是页面上的默认值
+  if ((await readJson(FILE)) === undefined) return ''
+  const config = await loadConfig()
+  if (config.writeFiles || !config.clis.includes(cliId) || !docClis().some((d) => d.id === cliId)) return ''
+  const content = await composedDoc(config)
+  cleaned ??= cleanupDocs(content).catch((e) =>
+    log.warn('deploy', '清理 CLI 全局文件失败', { error: (e as Error).message }),
+  )
+  await cleaned
+  return content.trim()
+}
+
 export function deployApi(deps: {
   startDoc: (c: Context, input: GlobalDocOptimize & { path: string; prompt: string }, dir: string) => Promise<Response>
 }) {
@@ -175,7 +250,10 @@ export function deployApi(deps: {
   const save = async (raw: unknown) => {
     const p = DeployConfig.safeParse(raw)
     if (!p.success) throw new Error(z.prettifyError(p.error))
+    // 以前部署的那份是按改之前的正文写的：新旧两份都认，不然改了正文再保存就认不出来了
+    const before = await loadConfig()
     await writeJsonAtomic(FILE, p.data)
+    if (!p.data.writeFiles) await cleanupDocs(await composedDoc(p.data), await composedDoc(before))
     return p.data
   }
   return new Hono()

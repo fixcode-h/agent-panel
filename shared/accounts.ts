@@ -272,16 +272,18 @@ export const sameApi = (a: Pick<ApiConfig, 'baseUrl' | 'apiKey'>, b: typeof a) =
   apiBase(a.baseUrl) === apiBase(b.baseUrl) && a.apiKey === b.apiKey
 
 /**
- * 面板早期版本写进 CLI 配置里的密钥占位名（真正的密钥从环境变量 AGENT_PANEL_API_KEY 传给 CLI）。
- * 现在直接写密钥，配置里还是这个名字的 provider 是面板留下的旧配置：既不算用户自己配的 API，
- * 清理时也不要求密钥对得上——环境变量早就不传了，那个值已经不是能用的密钥。
+ * 面板启动 CLI 时放密钥的环境变量名：CLI 配置里只写对它的引用（$AGENT_PANEL_API_KEY、Codex 的 env_key），
+ * 密钥本身不落盘（CLI 定义的 api.env）。配置里引用这个名字的 provider 是面板写的：不算用户自己配的 API，
+ * 清理时也不要求密钥对得上（值只是引用，不是密钥）。早期版本也用过这个名字，判断方式相同。
  */
-export const LEGACY_PANEL_KEY = 'AGENT_PANEL_API_KEY'
+export const PANEL_KEY_ENV = 'AGENT_PANEL_API_KEY'
+export const LEGACY_PANEL_KEY = PANEL_KEY_ENV
 /** 配置里的值是 $NAME、${NAME} 或 NAME 时取出名字 */
 const KEY_REF = /^\$?\{?(\w+)\}?$/
+/** 配置里的密钥是不是面板的环境变量引用（见 PANEL_KEY_ENV） */
 export function isLegacyPanelKey(v: unknown) {
   if (typeof v !== 'string') return false
-  return KEY_REF.exec(v.trim())?.[1] === LEGACY_PANEL_KEY
+  return KEY_REF.exec(v.trim())?.[1] === PANEL_KEY_ENV
 }
 
 /**
@@ -530,12 +532,22 @@ export const CliAuth = z.object({
       modelSource: z.enum(['cli', 'api']).default('api'),
       /** 模型 ID 的前缀模板，例如 "{provider}/"；配置里写模型时会把同样的前缀去掉 */
       modelPrefix: z.string().default(''),
-      /** 加的环境变量；值为空的不加 */
+      /**
+       * 启动 CLI 时加的环境变量；值为空的不加。密钥只走这里（{apiKey}），不写进配置文件，
+       * 也不放进命令行参数（参数会出现在进程列表里，本机其他用户也看得到）
+       */
       env: z.record(z.string(), z.string()).default({}),
-      /** 加的命令行参数 */
+      /** 启动 CLI 时加的命令行参数：只放接口地址、provider 这类不算密钥的 */
       args: z.array(z.string()).default([]),
-      /** 改用 API 时要改的配置文件 */
+      /** 改用 API 时要改的配置文件：只写 CLI 只认配置文件的部分（地址、模型列表），密钥写成对 env 的引用 */
       edits: z.array(JsonEdit).default([]),
+      /**
+       * 用户打开「也写进 CLI 配置文件」（CliSettings.apiWriteConfig）时再写的配置，含密钥：
+       * 在终端里直接运行 CLI 也能用这个 API。CLI 不认配置里直接写的密钥时（Command Code）不写
+       */
+      configEdits: z.array(JsonEdit).default([]),
+      /** 开关关着时清掉以前写进配置文件的密钥（包括面板旧版本直接写进去的） */
+      configCleanup: z.array(JsonEdit).default([]),
       /** 改回账号时要还原的配置文件 */
       accountEdits: z.array(JsonEdit).default([]),
       /**
@@ -716,6 +728,7 @@ export function apiVars(
     protocol: api.protocol,
     wire: wire[api.protocol] ?? api.protocol,
     keyEnv: api.authHeader === 'bearer' ? 'ANTHROPIC_AUTH_TOKEN' : 'ANTHROPIC_API_KEY',
+    panelKeyEnv: PANEL_KEY_ENV,
   } as Record<string, string>
 }
 
@@ -811,6 +824,14 @@ export function apiInjection(auth: CliAuth, api: ApiConfig) {
   // 接口地址为空（用户没填、厂家也没有默认地址）时不写配置文件：Pi 的 models.json 一条空 baseUrl
   // 就会让整个文件被判为无效，所有模型都加载不到。调用方据此跳过写配置并给出提示
   const missingBaseUrl = spec.requireBaseUrl && !vars.baseUrl
+  const fill = (edits: JsonEdit[]) =>
+    edits.map((e) => ({
+      file: fillTemplate(e.file, vars),
+      format: e.format,
+      merge: e.merge,
+      set: fillValue(e.set, vars, api, prefix) as Record<string, unknown>,
+      unset: e.unset.map((u) => fillTemplate(u, vars)),
+    }))
   return {
     provider,
     modelPrefix: prefix,
@@ -819,14 +840,8 @@ export function apiInjection(auth: CliAuth, api: ApiConfig) {
       .map(([k, v]) => ({ key: fillTemplate(k, vars), value: fillTemplate(v, vars) }))
       .filter((e) => e.key && e.value),
     args: spec.args.map((a) => fillTemplate(a, vars)),
-    edits: missingBaseUrl
-      ? []
-      : spec.edits.map((e) => ({
-          file: fillTemplate(e.file, vars),
-          format: e.format,
-          merge: e.merge,
-          set: fillValue(e.set, vars, api, prefix) as Record<string, unknown>,
-          unset: e.unset.map((u) => fillTemplate(u, vars)),
-        })),
+    edits: missingBaseUrl ? [] : fill(spec.edits),
+    configEdits: missingBaseUrl ? [] : fill(spec.configEdits),
+    configCleanup: fill(spec.configCleanup),
   }
 }

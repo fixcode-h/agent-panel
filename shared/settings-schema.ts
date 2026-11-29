@@ -86,6 +86,11 @@ export const CliSettings = z.object({
   /** API 模式用哪个 API（apis 的 id），和用它的哪种协议（ApiConfig.endpoints；空是没选过，按 cliApiProtocol 取默认） */
   apiId: z.string().default(''),
   apiProtocol: z.enum(['', ...API_PROTOCOLS]).default(''),
+  /**
+   * API 模式下密钥也写进 CLI 自己的配置文件（终端里直接运行 CLI 也能用）。默认关：
+   * 只在面板启动 CLI 时用环境变量带过去，配置文件里不留密钥（CLI 定义的 auth.api.configEdits / configCleanup）
+   */
+  apiWriteConfig: z.boolean().default(false),
   /** 在任务页和设置里显示账号额度（5 小时、每周用了多少） */
   showLimits: z.boolean().default(false),
   /** 上下文占用达到这个百分比时自动压缩（默认 70%，见 AUTO_COMPACT_DEFAULT）；0 表示用 CLI 自己的规则 */

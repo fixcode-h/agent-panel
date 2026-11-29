@@ -758,8 +758,17 @@ export const EN_SETTINGS: Record<string, string> = {
   '部署好了：技能新装 {a} 个、移除 {b} 个，全局说明写入 {c} 个 Agent':
     'Deployed: {a} skills added, {b} removed, global instructions written to {c} agents',
   '{names} 在本机改过，没有覆盖': '{names} were changed locally and were not overwritten',
-  '全局说明会写进下面选中的 Agent 的用户目录，在所有项目里每次启动时读入。选中的技能放到 {dir}/<分类>/<名字>/，默认不加载：全局说明末尾会附上技能清单，任务用得上时再去读。':
-    "The global instructions are written to the user folder of the agents selected below and read at every start in every project. Selected skills go to {dir}/<category>/<name>/ and aren't loaded by default: a skill list is appended to the global instructions, and the agent reads a skill when a task needs it.",
+  '全局说明在面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。选中的技能放到 {dir}/<分类>/<名字>/，默认不加载：全局说明末尾会附上技能清单，任务用得上时再去读。':
+    "The global instructions are passed with the system prompt every time the panel starts the agents selected below. They apply to all projects and are not written into the agents' own folders. Selected skills go to {dir}/<category>/<name>/ and are not loaded by default: the global instructions end with a skill list, read when a task needs one.",
+  '交给哪些 Agent': 'Give to these agents',
+  '也写进 Agent 的全局文件': "Also write to the agents' global files",
+  '在终端里直接运行 Agent 也读得到': 'So the agents see them when you run them directly in a terminal',
+  '关着时只在面板启动 Agent 时带上，Agent 自己的全局文件不碰；以前部署进去、没改过的那份会清掉，当初备份的 .bak 换回去。打开后点「部署」写进下面的文件。':
+    "When off, they are only passed when the panel starts an agent and the agents' own global files are left alone; copies deployed earlier and not edited since are removed, and the .bak backups made back then are restored. When on, click Deploy to write the files below.",
+  启动时带上: 'Passed at start',
+  '已清掉 {n} 个 Agent 目录里以前部署的全局说明': 'Removed global instructions deployed earlier from {n} agent folders',
+  '{files} 是以前部署后又改过的，没有删，需要的话自己处理':
+    '{files} were edited after being deployed and were not removed; handle them yourself if needed',
   '全局说明（AGENTS.md）': 'Global instructions (AGENTS.md)',
   '已修改，保存或部署时写入': 'Changed; written on save or deploy',
   换回内置的通用约束: 'Restore the built-in common rules',
@@ -774,7 +783,6 @@ export const EN_SETTINGS: Record<string, string> = {
   全局说明: 'Global instructions',
   '# 全局约束\n\n写给编码助手看、所有项目都适用的约定：语言、编码、提问方式、安全边界…':
     '# Global rules\n\nRules for coding assistants that apply to every project: language, encoding, how to ask, safety limits…',
-  '写到哪些 Agent': 'Write to these agents',
   '要部署的技能（已选 {n} 个）': 'Skills to deploy ({n} selected)',
   全选: 'Select all',
   全不选: 'Select none',
@@ -1574,8 +1582,13 @@ export const EN_SETTINGS: Record<string, string> = {
   // 设置页改版（2026-10-31）：精简后的名字、一行说明和问号里的详细说明
   '浏览器登录的账号，可存几个随时切换': 'Signed-in browser account; save several and switch anytime',
   '用「API 配置」里的接口地址和密钥': 'Uses the URL and key from API settings',
-  '支持写配置的 Agent 会立即保存到它自己的配置，模型下拉优先从 Agent 读取。':
-    'Agents that support it get the config written right away; model lists are read from the agent first.',
+  '密钥在面板启动 Agent 时用环境变量带过去，不写进 Agent 的配置文件；模型下拉优先从 Agent 读取。':
+    "The key is passed in an environment variable when the panel starts the agent, not written to the agent's config files; model lists are read from the agent first.",
+  也写进配置文件: 'Also write to config file',
+  '在终端里直接运行 {cli} 也能用这个 API': 'Lets {cli} use this API when you run it directly in a terminal',
+  '关着时密钥只在面板启动 {cli} 时用环境变量带过去，{cli} 自己的配置文件里不留密钥，以前写进去的也会清掉。打开后会把地址和密钥写进 {cli} 的配置文件。':
+    "When off, the key is only passed in an environment variable when the panel starts {cli}; no key is kept in {cli}'s own config files and keys written there before are removed. When on, the endpoint and key are written to {cli}'s config file.",
+  '{cli} 的 API 也写进配置文件': "Also write {cli}'s API to its config file",
   '高、中、低档对应的模型和思考强度': 'Model and reasoning effort for the high, medium and low tiers',
   '角色没指定模型时用，可以选一档': 'Used when a role sets no model; can be a tier',
   角色和档位都没指定时用: 'Used when neither role nor tier sets one',
@@ -1901,8 +1914,7 @@ export const EN_SETTINGS: Record<string, string> = {
   '已把 API 更新到 {cli} 的配置': "Updated the API in {cli}'s config",
   '{cli} 用的协议': 'Protocol used by {cli}',
   '这个 API 只有这一种协议是 {cli} 能用的': 'This is the only protocol of this API that {cli} supports',
-  '把这个 API 现在的地址、密钥和模型写进 {cli} 自己的配置文件':
-    "Write this API's current endpoint, key and models into {cli}'s own config file",
+  '按这个 API 现在的地址和模型更新 {cli} 的配置': "Update {cli}'s config with this API's current endpoint and models",
   '每个模型至少要留一种协议，不用的模型直接移除': "Each model needs at least one protocol; remove models you don't use",
   可用的协议: 'Available for',
   '{model} 在 {protocol} 下可用': '{model} available over {protocol}',

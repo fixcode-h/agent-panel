@@ -261,21 +261,20 @@ await runShard('账号和 API', async (api) => {
     await waitDone(t2.id)
     const used = calls().slice(before)
     const codexCall = used.find((x) => x.kind === 'codex')
+    // 密钥只在启动时用环境变量带过去（AGENT_PANEL_API_KEY），config.toml 不写面板的 provider
     const codexConfig = readFileSync(path.join(homeDir, '.codex', 'config.toml'), 'utf8')
-    assert.ok(codexConfig.includes('model_provider = "relay-a"'), 'Codex 的 provider 写进 config.toml')
-    assert.ok(codexConfig.includes('[model_providers.relay-a]'))
-    assert.ok(codexConfig.includes('base_url = "https://relay.example/v1"'))
-    assert.ok(codexConfig.includes('wire_api = "responses"'))
-    assert.ok(codexConfig.includes('experimental_bearer_token = "sk-relay"'), '密钥也写进配置文件')
-    assert.ok(!codexCall.args.some((a) => a.includes('model_providers')), '不再用 -c 传接口')
-    assert.ok(!codexCall.args.includes('model_provider="relay-a"'))
-    assert.equal(codexCall.apiEnv.agentpanel, undefined, '不再把密钥放在环境变量里')
-    assert.ok(!codexCall.args.join(' ').includes('sk-relay'))
+    assert.ok(!codexConfig.includes('model_providers.relay-a'), 'Codex 的 provider 不写进 config.toml')
+    assert.ok(!codexConfig.includes('sk-relay'), '密钥不写进配置文件')
+    assert.ok(codexCall.args.includes('model_provider="relay-a"'), '用 -c 传 provider')
+    assert.ok(codexCall.args.includes('model_providers.relay-a.base_url="https://relay.example/v1"'))
+    assert.ok(codexCall.args.includes('model_providers.relay-a.wire_api="responses"'))
+    assert.ok(codexCall.args.includes('model_providers.relay-a.env_key="AGENT_PANEL_API_KEY"'))
+    assert.equal(codexCall.apiEnv.agentpanel, 'sk-relay', '密钥放在环境变量里')
+    assert.ok(!codexCall.args.join(' ').includes('sk-relay'), '密钥不进命令行参数')
     const claudeCall = used.find((x) => x.kind === 'claude')
     const claudeSettings = JSON.parse(readFileSync(path.join(homeDir, '.claude', 'settings.json'), 'utf8'))
-    assert.equal(claudeSettings.env?.ANTHROPIC_BASE_URL, 'https://claude.example')
-    assert.equal(claudeSettings.env?.ANTHROPIC_AUTH_TOKEN, 'sk-ant', 'Bearer 方式写进 settings.json')
-    assert.deepEqual(claudeCall.apiEnv.anthropic, [null, null, null], '不再走环境变量')
+    assert.equal(claudeSettings.env?.ANTHROPIC_AUTH_TOKEN, undefined, '密钥不写进 settings.json')
+    assert.deepEqual(claudeCall.apiEnv.anthropic, ['https://claude.example', null, 'sk-ant'], 'Bearer 方式走环境变量')
     // API 的并发上限：设成 1 时第二个对话排队（显示在等哪个 API），第一个结束才开始；排队时能停止
     await call(
       'PUT',
@@ -390,13 +389,13 @@ await runShard('账号和 API', async (api) => {
     assert.deepEqual(JSON.parse(readFileSync(ccProviders, 'utf8')).provider.cc, {
       name: 'CC 接口',
       baseURL: 'https://cc.example/v1',
-      apiKey: 'ck',
+      apiKey: '$AGENT_PANEL_API_KEY',
       api: 'openai-completions',
       models: { 'cc-1': {} },
     })
     assert.equal(JSON.parse(readFileSync(ccFile, 'utf8')).provider?.agentpanel, undefined, '不再写旧的 settings.json')
     const ccCall = calls().findLast((x) => x.kind === 'commandcode')
-    assert.equal(ccCall.apiEnv.agentpanel, undefined, '密钥不再走环境变量')
+    assert.equal(ccCall.apiEnv.agentpanel, 'ck', '密钥走环境变量，providers.json 里只写引用')
     // 两种方式的模型下拉各列各的：API 方式只列这个 API 的；账号方式（还没保存就先读）不列 BYOK 和 API 的模型
     assert.deepEqual(
       (await call('GET', '/clis/commandcode/models?refresh=1')).models.map((m) => m.id),
@@ -423,11 +422,11 @@ await runShard('账号和 API', async (api) => {
     assert.deepEqual(JSON.parse(readFileSync(piModels, 'utf8')).providers.cc, {
       baseUrl: 'https://cc.example/v1',
       api: 'openai-completions',
-      apiKey: 'ck',
+      apiKey: '$AGENT_PANEL_API_KEY',
       models: [{ id: 'cc-1' }],
     })
     const piCall = calls().findLast((x) => x.kind === 'pi')
-    assert.equal(piCall.apiEnv.agentpanel, undefined, '密钥不再走环境变量')
+    assert.equal(piCall.apiEnv.agentpanel, 'ck', '密钥走环境变量，models.json 里只写引用')
     assert.ok(!piCall.args.includes('--provider'), '不再额外传 provider，模型 ID 自带前缀')
     assert.equal(piCall.args[piCall.args.indexOf('--model') + 1], 'cc/cc-1')
     await call(
@@ -467,7 +466,7 @@ await runShard('账号和 API', async (api) => {
     assert.ok(!Object.keys(backup.files).some((f) => f.startsWith('accounts')), '账号凭据不在备份里')
     await call('PUT', '/settings', base0)
     step(
-      '账号和 API：登录、保存、切换、登出（Claude Code 的 .claude.json 只动账号信息；已登录再登录仍算成功且输出无 ANSI 残码，退 0 但没凭据报「没有找到登录凭据」）；API 模式把地址和密钥写进 CLI 自己的配置、执行只传模型、协议对不上不用',
+      '账号和 API：登录、保存、切换、登出（Claude Code 的 .claude.json 只动账号信息；已登录再登录仍算成功且输出无 ANSI 残码，退 0 但没凭据报「没有找到登录凭据」）；API 模式密钥只走环境变量、配置文件不留密钥、协议对不上不用',
     )
   }
 })

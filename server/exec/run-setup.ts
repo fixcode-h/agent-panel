@@ -37,6 +37,7 @@ import { prepareRunSkills, type RunSkills } from '../skills/run-skills.ts'
 import { projectMcpForRun } from '../mcp-library/run.ts'
 import { pluginMcpForRun } from '../plugins/declared-mcp.ts'
 import type { createFileEvents } from './file-events.ts'
+import { globalDocFor } from '../deploy.ts'
 
 /** 定下这次调用的角色、CLI、目录和模型；不能跑时给出写给用户的原因 */
 export async function resolveTarget(ctx: RealContext, call: AgentCall) {
@@ -113,6 +114,8 @@ export async function prepareLaunch(
   // 搜索规范跟角色设定一起在对话开始时交给 Agent（像 AGENTS.md 一样，用户 2026-11-27）：守卫按同一份规范退回不合规范的搜索
   const searchSpec = searchSpecPrompt({ excludes: searchExcludeOf(ctx.project), git: ctx.isGit })
   const instructions = [
+    // 设置 →「部署」的全局说明：默认不写进 CLI 的目录，每次启动随系统提示词带上（放最前，各角色共用的前缀能命中缓存）
+    await globalDocFor(cliId),
     role,
     promptUserNameRules(settings.userName),
     // 没有系统提示词参数的 CLI 不放进角色段：接在新会话任务描述的后面（compose-input.ts），角色段只放角色

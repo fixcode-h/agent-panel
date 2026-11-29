@@ -997,6 +997,9 @@
       "baseUrl": {
         "anthropic": "{root}"
       },
+      "env": {
+        "{panelKeyEnv}": "{apiKey}"
+      },
       "wire": {
         "anthropic": "anthropic-messages",
         "openai-responses": "openai-responses",
@@ -1010,9 +1013,18 @@
             "providers.{provider}": {
               "baseUrl": "{baseUrl}",
               "api": "{wire}",
-              "apiKey": "{apiKey}",
+              "apiKey": "${panelKeyEnv}",
               "models": "{modelList}"
             }
+          }
+        }
+      ],
+      "configEdits": [
+        {
+          "file": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/models.json",
+          "merge": true,
+          "set": {
+            "providers.{provider}.apiKey": "{apiKey}"
           }
         }
       ],

@@ -28,7 +28,7 @@ const skills = () =>
     })
     .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
 
-let config: DeployConfig = { agentsMd: deployTemplate(), skills: [], clis: ['claude', 'codex'] }
+let config: DeployConfig = { agentsMd: deployTemplate(), skills: [], clis: ['claude', 'codex'], writeFiles: false }
 const deployed = new Set<string>()
 const docs = new Map<string, string>()
 const home = (p: string) => p.replace(/\$\{\w+:-([^}]*)\}/g, '$1').replace(/^~/, '/Users/demo')
@@ -104,6 +104,13 @@ export function demoDeploy(method: string, sub: string | undefined, body: unknow
     const stale = readOutdated()
     for (const name of picked) stale.delete(name)
     writeOutdated(stale)
+    // 和正式后端一样：没打开「也写进全局文件」时不写 CLI 的目录，以前写的清掉
+    if (!run.writeFiles) {
+      for (const [id] of docs)
+        out.docs.push({ cli: id, path: home(CLIS.find((c) => c.id === id)!.globalDoc!), result: 'removed' })
+      docs.clear()
+      return { result: out, state: state(active) }
+    }
     for (const d of CLIS.filter((x) => x.globalDoc && run.clis.includes(x.id) && active.includes(x.id))) {
       const cur = docs.get(d.id)
       docs.set(d.id, content)

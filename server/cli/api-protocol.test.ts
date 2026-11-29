@@ -39,8 +39,9 @@ test('接口地址按各 CLI 自己拼版本路径的方式写', () => {
     'https://ark.cn-beijing.volces.com/api/v3',
   )
 
-  const claude = apiInjection(getCli('claude')!.auth!, api('anthropic', 'https://relay.example.com/v1')).edits[0]
-  assert.equal(claude.set['env.ANTHROPIC_BASE_URL'], 'https://relay.example.com')
+  // Claude Code 的地址走环境变量（密钥同样），不写 settings.json
+  const claude = apiInjection(getCli('claude')!.auth!, api('anthropic', 'https://relay.example.com/v1')).env
+  assert.equal(claude.find((e) => e.key === 'ANTHROPIC_BASE_URL')?.value, 'https://relay.example.com')
 })
 
 test('Pi 只在结束时给整段思考（有的 Responses 中转不推增量）也要显示', () => {

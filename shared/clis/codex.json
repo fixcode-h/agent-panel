@@ -220,9 +220,32 @@
       "defaultProvider": "agentpanel",
       "modelSource": "api",
       "modelPrefix": "",
-      "env": {},
-      "args": [],
-      "edits": [
+      "env": {
+        "{panelKeyEnv}": "{apiKey}"
+      },
+      "args": [
+        "-c",
+        "model_provider={provider|json}",
+        "-c",
+        "model_providers.{provider}.name={name|json}",
+        "-c",
+        "model_providers.{provider}.base_url={baseUrl|json}",
+        "-c",
+        "model_providers.{provider}.wire_api={wire|json}",
+        "-c",
+        "model_providers.{provider}.env_key={panelKeyEnv|json}"
+      ],
+      "edits": [],
+      "configCleanup": [
+        {
+          "file": "${CODEX_HOME:-~/.codex}/config.toml",
+          "format": "toml",
+          "merge": false,
+          "set": {},
+          "unset": ["model_provider", "model_providers.{provider}"]
+        }
+      ],
+      "configEdits": [
         {
           "file": "${CODEX_HOME:-~/.codex}/config.toml",
           "format": "toml",
