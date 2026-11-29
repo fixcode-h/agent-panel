@@ -15,3 +15,9 @@ test('工具在等：跑完的交给它、不再推回；等到上限还没跑�
   // 全部等到就马上返回，不等上限
   assert.deepEqual(await q, [{ id: 'c', text: 'C 好了' }])
 })
+
+test('上限设成 0（端到端测试）：不登记、马上返回，结果照常推回', async () => {
+  const jobs = createInlineJobs(0)
+  assert.deepEqual(await jobs.wait(['a'], 30_000), [])
+  assert.equal(jobs.claim('a', 'x'), false)
+})
