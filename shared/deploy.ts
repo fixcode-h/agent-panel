@@ -16,8 +16,13 @@ export const DeployConfig = z.object({
   agentsMd: z.string().max(DOC_MAX).default(''),
   /** 要部署的自带 Skill；默认一个都不选 */
   skills: z.array(z.string()).default([]),
-  /** 全局说明写进哪些 CLI；为空表示还没选过，按已安装的 CLI */
+  /** 全局说明交给哪些 CLI；为空表示还没选过，按已安装的 CLI */
   clis: z.array(z.string()).default([]),
+  /**
+   * 也写进 CLI 自己的全局文件（~/.claude/CLAUDE.md 这类），在终端里直接运行 CLI 也读得到。默认关：
+   * 面板每次启动 CLI 时随系统提示词带上（server/deploy.ts 的 globalDocFor），CLI 的目录不碰，以前写进去的清掉
+   */
+  writeFiles: z.boolean().default(false),
 })
 export type DeployConfig = z.infer<typeof DeployConfig>
 
@@ -71,7 +76,14 @@ export interface DeployResult {
   kept: string[]
   /** 取消勾选后移除的 Skill（只移除和自带的一样的） */
   removed: string[]
-  docs: { cli: string; path: string; result: 'created' | 'updated' | 'same'; backup?: string }[]
+  /** removed：开关关着时清掉了面板以前写的文件（restored 是把当初备份的用户文件换了回去）；kept：用户改过，没删 */
+  docs: {
+    cli: string
+    path: string
+    result: 'created' | 'updated' | 'same' | 'removed' | 'kept'
+    backup?: string
+    restored?: boolean
+  }[]
 }
 
 export const DeployRun = DeployConfig.extend({

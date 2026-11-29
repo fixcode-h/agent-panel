@@ -7,8 +7,9 @@ import { composeAgentsMd, DeployRun } from '../shared/deploy.ts'
 
 // 自带技能装在数据目录（ADR 0083）：store.ts 在模块顶层就算数据目录，import 之前换成临时的，不碰真正的 ~/.agent-panel
 process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'deploy-data-'))
-const { deploy, skillUpdates } = await import('./deploy.ts')
+const { deploy, skillUpdates, globalDocFor } = await import('./deploy.ts')
 const { bundledStore, installBundled } = await import('./bundled-skills.ts')
+const { dataPath, writeJsonAtomic } = await import('./store.ts')
 
 /**
  * 按键还原环境变量。不能写 process.env = old：换成普通对象后再设 HOME，os.homedir() 读不到，
@@ -30,7 +31,12 @@ test('部署：技能按分类放进 ~/.agents/skills，全局说明附上技能
     const piDoc = path.join(home, '.pi/agent/AGENTS.md')
     mkdirSync(path.dirname(piDoc), { recursive: true })
     writeFileSync(piDoc, '用户自己的')
-    const run = DeployRun.parse({ agentsMd: '# 规则\n', skills: ['grilling'], clis: ['claude', 'pi'] })
+    const run = DeployRun.parse({
+      agentsMd: '# 规则\n',
+      skills: ['grilling'],
+      clis: ['claude', 'pi'],
+      writeFiles: true,
+    })
     const r = await deploy(run)
     assert.deepEqual(r.skills, ['grilling'])
     const skill = path.join(home, '.agents/skills/workflow/grilling/SKILL.md')
@@ -62,6 +68,49 @@ test('部署：技能按分类放进 ~/.agents/skills，全局说明附上技能
     assert.deepEqual(removed.removed, ['grilling'])
     assert.ok(!existsSync(skill))
     assert.ok(!readFileSync(piDoc, 'utf8').includes('## 技能'))
+  } finally {
+    restoreEnv(old)
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('默认不写 CLI 目录：启动时带上全局说明；以前面板写的清掉并换回备份，用户改过的留着', async () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'deploy-inject-'))
+  const old = { ...process.env }
+  process.env.HOME = home
+  process.env.USERPROFILE = home
+  for (const k of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PI_CODING_AGENT_DIR']) delete process.env[k]
+  try {
+    const piDoc = path.join(home, '.pi/agent/AGENTS.md')
+    const claudeDoc = path.join(home, '.claude/CLAUDE.md')
+    const codexDoc = path.join(home, '.codex/AGENTS.md')
+    mkdirSync(path.dirname(piDoc), { recursive: true })
+    mkdirSync(path.dirname(codexDoc), { recursive: true })
+    writeFileSync(piDoc, '用户自己的')
+    writeFileSync(codexDoc, 'Codex 用户自己的，面板没写过')
+    const files = DeployRun.parse({ agentsMd: '# 规则\n', clis: ['claude', 'pi'], writeFiles: true })
+    await deploy(files)
+    assert.equal(readFileSync(piDoc, 'utf8'), '# 规则\n')
+    // 用户后来改了 Claude 那份：关掉开关时留着
+    writeFileSync(claudeDoc, '# 规则\n用户加的一行\n')
+    const r = await deploy({ ...files, writeFiles: false })
+    assert.equal(readFileSync(piDoc, 'utf8'), '用户自己的', '面板写的删掉，换回当初备份的用户文件')
+    assert.ok(!existsSync(`${piDoc}.bak`))
+    assert.equal(readFileSync(claudeDoc, 'utf8'), '# 规则\n用户加的一行\n', '用户改过的留着')
+    assert.equal(readFileSync(codexDoc, 'utf8'), 'Codex 用户自己的，面板没写过')
+    assert.deepEqual(
+      r.docs.map((d) => [d.cli, d.result, !!d.restored]),
+      [
+        ['claude', 'kept', false],
+        ['pi', 'removed', true],
+      ],
+    )
+    // 启动时带上（按保存的配置）：选了的 CLI 拿到正文，没选的、打开了开关的拿不到
+    await writeJsonAtomic(dataPath('config/deploy.json'), { ...files, writeFiles: false })
+    assert.equal(await globalDocFor('pi'), '# 规则')
+    assert.equal(await globalDocFor('codex'), '')
+    await writeJsonAtomic(dataPath('config/deploy.json'), files)
+    assert.equal(await globalDocFor('pi'), '', '写进了 CLI 的文件就不再重复带')
   } finally {
     restoreEnv(old)
     rmSync(home, { recursive: true, force: true })

@@ -17,7 +17,7 @@ import { Card } from '@/components/ui/card'
 import { Segmented } from '@/components/ui/segmented'
 import { Markdown } from '@/components/tasks/Markdown'
 import { Optimizer } from '@/components/projects/ProjectDocs'
-import { Group } from './parts'
+import { Group, Row } from './parts'
 
 const NO_TEAM = new Set<string>()
 
@@ -97,7 +97,8 @@ export function DeploySection() {
       apply(state)
       // 侧栏和「部署」上的更新提示点跟着刷新
       void refreshSkillUpdates()
-      const docs = r.docs.filter((d) => d.result !== 'same').length
+      const docs = r.docs.filter((d) => d.result === 'created' || d.result === 'updated').length
+      const cleared = r.docs.filter((d) => d.result === 'removed').length
       toast.success(
         r.skills.length || r.removed.length || docs
           ? t('部署好了：技能新装 {a} 个、移除 {b} 个，全局说明写入 {c} 个 Agent', {
@@ -107,6 +108,15 @@ export function DeploySection() {
             })
           : t('都已经是最新的了'),
       )
+      if (cleared) toast.info(t('已清掉 {n} 个 Agent 目录里以前部署的全局说明', { n: cleared }))
+      const keptDocs = r.docs.filter((d) => d.result === 'kept')
+      if (keptDocs.length)
+        toast.warning(
+          t('{files} 是以前部署后又改过的，没有删，需要的话自己处理', {
+            files: keptDocs.map((d) => d.path).join(t('、')),
+          }),
+          { duration: 8000 },
+        )
       if (r.kept.length)
         toast.warning(t('{names} 在本机改过，没有覆盖', { names: r.kept.join(t('、')) }), { duration: 8000 })
     } catch (e) {
@@ -120,7 +130,7 @@ export function DeploySection() {
     <div className="flex flex-col">
       <p className="text-body leading-relaxed text-subtle">
         {t(
-          '全局说明会写进下面选中的 Agent 的用户目录，在所有项目里每次启动时读入。选中的技能放到 {dir}/<分类>/<名字>/，默认不加载：全局说明末尾会附上技能清单，任务用得上时再去读。',
+          '全局说明在面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。选中的技能放到 {dir}/<分类>/<名字>/，默认不加载：全局说明末尾会附上技能清单，任务用得上时再去读。',
           { dir: SKILL_TARGET },
         )}
       </p>
@@ -199,40 +209,13 @@ export function DeploySection() {
         </div>
       </Group>
 
-      <Group title={t('写到哪些 Agent')}>
-        <Card as="ul" className="flex flex-col divide-y overflow-hidden">
-          {st.targets.map((d) => (
-            <li
-              key={d.cli}
-              title={active(d.cli) ? undefined : t('没有启用，先在这个 Agent 的设置里启用')}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5"
-            >
-              <Checkbox
-                checked={active(d.cli) && draft.clis.includes(d.cli)}
-                disabled={!active(d.cli)}
-                onChange={(v) => toggle('clis', d.cli, v)}
-                label={
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full" style={{ background: cliColor(d.cli) }} />
-                    {d.name}
-                  </span>
-                }
-              />
-              <span className="min-w-0 flex-1 truncate font-mono text-footnote text-subtle" title={d.path}>
-                {d.path}
-              </span>
-              <span
-                className={cn(
-                  'text-footnote',
-                  d.status === 'same' ? 'text-success' : d.status === 'changed' ? 'text-warning' : 'text-subtle',
-                )}
-              >
-                {active(d.cli) ? DOC_STATUS[d.status] : t('未启用')}
-              </span>
-            </li>
-          ))}
-        </Card>
-      </Group>
+      <TargetsGroup
+        targets={st.targets}
+        draft={draft}
+        active={active}
+        set={set}
+        onToggle={(id, v) => toggle('clis', id, v)}
+      />
 
       <Group title={t('要部署的技能（已选 {n} 个）', { n: draft.skills.length })}>
         {outdated.length > 0 && (
@@ -337,5 +320,74 @@ export function DeploySection() {
         </Button>
       </div>
     </div>
+  )
+}
+
+/** 「交给哪些 Agent」：全局说明默认在启动时带上；打开开关才写进各 Agent 的全局文件，列表显示那些文件的状态 */
+function TargetsGroup({
+  targets,
+  draft,
+  active,
+  set,
+  onToggle,
+}: {
+  targets: DeployState['targets']
+  draft: DeployConfig
+  active: (id: string) => boolean
+  set: (patch: Partial<DeployConfig>) => void
+  onToggle: (id: string, on: boolean) => void
+}) {
+  return (
+    <Group title={t('交给哪些 Agent')}>
+      <Row
+        title={t('也写进 Agent 的全局文件')}
+        desc={t('在终端里直接运行 Agent 也读得到')}
+        hint={t(
+          '关着时只在面板启动 Agent 时带上，Agent 自己的全局文件不碰；以前部署进去、没改过的那份会清掉，当初备份的 .bak 换回去。打开后点「部署」写进下面的文件。',
+        )}
+      >
+        <Switch
+          checked={draft.writeFiles}
+          onCheckedChange={(v) => set({ writeFiles: v })}
+          aria-label={t('也写进 Agent 的全局文件')}
+        />
+      </Row>
+      <Card as="ul" className="flex flex-col divide-y overflow-hidden">
+        {targets.map((d) => (
+          <li
+            key={d.cli}
+            title={active(d.cli) ? undefined : t('没有启用，先在这个 Agent 的设置里启用')}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5"
+          >
+            <Checkbox
+              checked={active(d.cli) && draft.clis.includes(d.cli)}
+              disabled={!active(d.cli)}
+              onChange={(v) => onToggle(d.cli, v)}
+              label={
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full" style={{ background: cliColor(d.cli) }} />
+                  {d.name}
+                </span>
+              }
+            />
+            <span className="min-w-0 flex-1 truncate font-mono text-footnote text-subtle" title={d.path}>
+              {d.path}
+            </span>
+            <span
+              className={cn(
+                'text-footnote',
+                !draft.writeFiles || d.status === 'same'
+                  ? 'text-success'
+                  : d.status === 'changed'
+                    ? 'text-warning'
+                    : 'text-subtle',
+              )}
+            >
+              {!active(d.cli) ? t('未启用') : draft.writeFiles ? DOC_STATUS[d.status] : t('启动时带上')}
+            </span>
+          </li>
+        ))}
+      </Card>
+    </Group>
   )
 }
