@@ -4,6 +4,22 @@
   "command": "claude",
   "npmPackage": "@anthropic-ai/claude-code",
   "brew": ["--cask", "claude-code"],
+  "native": {
+    "bin": "~/.local/bin/claude",
+    "data": "~/.local/share/claude",
+    "install": {
+      "unix": ["bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"],
+      "windows": [
+        "powershell",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        "irm https://claude.ai/install.ps1 | iex"
+      ]
+    },
+    "update": ["update"]
+  },
   "docsUrl": "https://code.claude.com/docs",
   "color": "#c96442",
   "todos": true,

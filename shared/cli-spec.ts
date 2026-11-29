@@ -432,6 +432,22 @@ export const CliSpec = z.object({
   /** 改了包名之后，以前用过的包名：安装新包前先卸掉旧的，否则两个包都提供同一个命令，npm 会报 EEXIST */
   npmRenameFrom: z.array(z.string()).default([]),
   brew: z.array(z.string()).default([]),
+  /**
+   * 官方原生安装（不经 npm 的独立可执行文件，例如 Claude Code 的 install.sh / install.ps1）：
+   * 本机还没装时「安装」按钮用它；装好的原生版优先于 PATH 里的同名命令（设置里没填可执行文件时）
+   */
+  native: z
+    .object({
+      /** 原生版的命令位置（~ 开头；Windows 上按 PATHEXT 补 .exe） */
+      bin: z.string().min(1),
+      /** 原生版的版本文件目录：识别安装来源、卸载时一起删（登录信息和配置不在这里） */
+      data: z.string().default(''),
+      /** 安装命令：第一个是程序，后面是参数 */
+      install: z.object({ unix: z.array(z.string()).min(1), windows: z.array(z.string()).min(1) }),
+      /** 已装原生版时的更新参数（交给原生命令本身） */
+      update: z.array(z.string()).default(['update']),
+    })
+    .optional(),
   installHint: z.string().default(''),
   docsUrl: z.string().default(''),
   /** 界面上的标识色 */
@@ -883,6 +899,7 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
     npmPackage: spec.npmPackage,
     npmRenameFrom: spec.npmRenameFrom,
     brew: spec.brew,
+    native: spec.native,
     docsUrl: spec.docsUrl,
     protocol: spec.protocol,
     rpc: spec.rpc,

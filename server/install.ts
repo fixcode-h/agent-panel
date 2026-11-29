@@ -7,7 +7,7 @@ import type { CliInstallJob, CliStatus, CliUpdate } from '../shared/schema.ts'
 import { detectClis, invalidateClis } from './detect.ts'
 import { invalidateModels } from './models.ts'
 import { capture, childEnv, runProcess } from './exec/process.ts'
-import { brewName, claudeNative, NPM, npmCommandPath, resolveCommand } from './cli/source.ts'
+import { brewName, forgetNativeCommand, nativeOf, NPM, npmCommandPath, resolveCommand } from './cli/source.ts'
 import { getSettings, saveSettings } from './settings.ts'
 import { cliSettings } from '../shared/settings.ts'
 import { rm } from 'node:fs/promises'
@@ -18,7 +18,7 @@ const TIMEOUT = 10 * 60_000
 const isWin = process.platform === 'win32'
 
 /**
- * 设置里的「安装 / 更新 / 卸载」：用 npm 全局安装或卸载 CLI 的官方包。
+ * 设置里的「安装 / 更新 / 卸载」：用 npm 全局安装或卸载 CLI 的官方包；有官方原生安装方式的 CLI 没装时用它装原生版。
  * 命令和包名都是固定的，不拼接用户输入。npm 的输出实时记下来给页面显示。
  */
 /** 版本号里取出 x.y.z，例如「2.1.301 (Claude Code)」「codex-cli 0.163.0」 */
@@ -33,6 +33,68 @@ export const newer = (a?: string, b?: string) => {
   if (!x || !y) return false
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
   return false
+}
+
+/**
+ * 按安装方式决定执行什么：没装时有官方原生安装方式的用它（Claude Code），其余用 npm 安装；
+ * 已经装了就用它原来的方式更新或卸载
+ */
+export function installPlan(
+  job: CliInstallJob,
+  pkg: string,
+  before?: CliStatus,
+):
+  | {
+      command: string
+      args: string[]
+      text: string
+      pre?: { command: string; args: string[]; text: string }[]
+      /** 要下载东西、按面板的代理设置走（npm 和原生安装脚本） */
+      proxy?: boolean
+    }
+  | 'native-remove' {
+  const npm = (args: string[]) => ({
+    command: NPM,
+    // npm 默认在下载完之前什么都不输出，http 级别的日志能让页面看到它在下载
+    // --foreground-scripts：npm 默认把包自己的安装脚本（postinstall）输出藏起来，脚本失败但退出码是 0 时
+    // （例如 Claude Code 没找到本平台的原生包、只留下占位的 claude.exe）页面上一点线索都没有
+    args: [...args, '--no-fund', '--no-audit', '--loglevel=http', '--foreground-scripts'],
+    text: `npm ${args.join(' ')}`,
+  })
+  const install = job.action === 'install'
+  // 包改过名（例如 Pi 从 @mariozechner 搬到 @earendil-works）：两个包提供同一个命令，
+  // 装新包前先卸掉旧的，否则 npm 会报 EEXIST
+  const pre = install
+    ? (getCli(job.cli)?.npmRenameFrom ?? []).filter((n) => n && n !== pkg).map((n) => npm(['uninstall', '-g', n]))
+    : []
+  const withPre = <T extends { command: string; args: string[]; text: string }>(step: T) =>
+    pre.length ? { ...step, pre } : step
+  // 有官方原生安装方式的（Claude Code）：没装时默认装原生版（用户 2026-11-29），不走 npm
+  const native = getCli(job.cli)?.native
+  if (!before?.installed && install && native) {
+    const [command, ...args] = isWin ? native.install.windows : native.install.unix
+    return {
+      command,
+      args,
+      text: [command, ...args.map((a) => (/\s/.test(a) ? `"${a}"` : a))].join(' '),
+      proxy: true,
+    }
+  }
+  if (!before?.installed) return withPre(npm(install ? ['install', '-g', `${pkg}@latest`] : ['uninstall', '-g', pkg]))
+  if (before.source === 'native' && before.path)
+    return install
+      ? {
+          command: before.path,
+          args: native?.update ?? ['update'],
+          text: `${before.command} ${(native?.update ?? ['update']).join(' ')}`,
+        }
+      : 'native-remove'
+  if (before.source === 'brew') {
+    const name = brewName(job.cli)
+    const args = [install ? 'upgrade' : 'uninstall', ...name]
+    return { command: 'brew', args, text: `brew ${args.join(' ')}` }
+  }
+  return withPre(npm(install ? ['install', '-g', `${pkg}@latest`] : ['uninstall', '-g', pkg]))
 }
 
 export function installApi() {
@@ -55,58 +117,23 @@ export function installApi() {
     return job.action === 'install' ? t('安装失败，详细信息见下面的输出。') : t('卸载失败，详细信息见下面的输出。')
   }
 
-  /** 按安装方式决定执行什么：没装时用 npm 安装；已经装了就用它原来的方式更新或卸载 */
-  function plan(
-    job: CliInstallJob,
-    pkg: string,
-    before?: CliStatus,
-  ):
-    | { command: string; args: string[]; text: string; pre?: { command: string; args: string[]; text: string }[] }
-    | 'native-remove' {
-    const npm = (args: string[]) => ({
-      command: NPM,
-      // npm 默认在下载完之前什么都不输出，http 级别的日志能让页面看到它在下载
-      // --foreground-scripts：npm 默认把包自己的安装脚本（postinstall）输出藏起来，脚本失败但退出码是 0 时
-      // （例如 Claude Code 没找到本平台的原生包、只留下占位的 claude.exe）页面上一点线索都没有
-      args: [...args, '--no-fund', '--no-audit', '--loglevel=http', '--foreground-scripts'],
-      text: `npm ${args.join(' ')}`,
-    })
-    const install = job.action === 'install'
-    // 包改过名（例如 Pi 从 @mariozechner 搬到 @earendil-works）：两个包提供同一个命令，
-    // 装新包前先卸掉旧的，否则 npm 会报 EEXIST
-    const pre = install
-      ? (getCli(job.cli)?.npmRenameFrom ?? []).filter((n) => n && n !== pkg).map((n) => npm(['uninstall', '-g', n]))
-      : []
-    const withPre = <T extends { command: string; args: string[]; text: string }>(step: T) =>
-      pre.length ? { ...step, pre } : step
-    if (!before?.installed) return withPre(npm(install ? ['install', '-g', `${pkg}@latest`] : ['uninstall', '-g', pkg]))
-    if (before.source === 'native' && before.path)
-      return install ? { command: before.path, args: ['update'], text: 'claude update' } : 'native-remove'
-    if (before.source === 'brew') {
-      const name = brewName(job.cli)
-      const args = [install ? 'upgrade' : 'uninstall', ...name]
-      return { command: 'brew', args, text: `brew ${args.join(' ')}` }
-    }
-    return withPre(npm(install ? ['install', '-g', `${pkg}@latest`] : ['uninstall', '-g', pkg]))
-  }
-
   async function run(job: CliInstallJob, pkg: string) {
     const append = (t: string) => {
       job.log = (job.log + t).slice(-12000)
     }
     const before = (await detectClis(true)).find((c) => c.id === job.cli)
     job.update = job.action === 'install' && !!before?.installed
-    const how = plan(job, pkg, before)
+    const how = installPlan(job, pkg, before)
     let r: { spawnError?: string; killed?: string | null; code: number | null }
     if (how === 'native-remove') {
-      // 官方安装脚本装的 Claude Code：删掉命令和版本文件（登录信息和 ~/.claude 里的配置不动）
-      const n = claudeNative()
+      // 官方安装脚本装的原生版：删掉命令和版本文件（登录信息和 ~/.claude 里的配置不动）
+      const n = nativeOf(getCli(job.cli))!
       job.command = isWin
         ? t('del "{bin}" 并删除 "{data}"', { bin: n.bin, data: n.data })
         : `rm -f ${n.bin} && rm -rf ${n.data}`
       try {
         await rm(n.bin, { force: true })
-        await rm(n.data, { recursive: true, force: true })
+        if (n.data) await rm(n.data, { recursive: true, force: true })
         append(t('已删除') + '\n')
         r = { code: 0 }
       } catch (e) {
@@ -116,7 +143,7 @@ export function installApi() {
     } else {
       job.command = how.text
       // npm 不认系统代理和面板设置里的代理，要显式交给它（见 server/npm-env.ts）；brew、claude update 不走这里
-      const usesNpm = how.command === NPM || (how.pre?.length ?? 0) > 0
+      const usesNpm = how.command === NPM || (how.pre?.length ?? 0) > 0 || !!how.proxy
       const net = usesNpm ? await npmEnv() : { env: childEnv([]) }
       if (net.note) append(`# ${net.note}\n`)
       // 先卸掉改名前的旧包；卸不掉也不拦着，npm 装新包时会再报具体原因
@@ -142,6 +169,7 @@ export function installApi() {
         onStderr: append,
       })
     }
+    forgetNativeCommand()
     invalidateClis()
     invalidateModels(job.cli)
     latest.delete(job.cli)
@@ -176,7 +204,9 @@ export function installApi() {
       job.error =
         how !== 'native-remove' && how.command === 'brew'
           ? t('没有找到 brew。')
-          : t('没有找到 npm。请先安装 Node.js（https://nodejs.org），它自带 npm。')
+          : how !== 'native-remove' && how.command !== NPM
+            ? t('没有找到 {command}，没法运行安装命令。可以把下面的命令复制到终端里运行。', { command: how.command })
+            : t('没有找到 npm。请先安装 Node.js（https://nodejs.org），它自带 npm。')
     } else if (r.killed === 'timeout') {
       job.status = 'failed'
       job.error = t('超过 10 分钟还没有完成，已停止。可以复制下面的命令到终端里运行。')
