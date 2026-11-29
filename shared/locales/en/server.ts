@@ -229,6 +229,8 @@ export const EN_SERVER: Record<string, string> = {
   'PATH 里先找到的是 {path}（{version}），已改用 npm 安装的 {npm}。':
     '{path} ({version}) comes first on PATH; switched to the npm-installed {npm}.',
   旧版本: 'older version',
+  '没有找到 {command}，没法运行安装命令。可以把下面的命令复制到终端里运行。':
+    "Couldn't find {command}, so the install command can't run. Copy the command below and run it in a terminal.",
   '没有找到 brew。': 'brew not found.',
   '没有找到 npm。请先安装 Node.js（https://nodejs.org），它自带 npm。':
     'npm not found. Install Node.js first (https://nodejs.org); it includes npm.',

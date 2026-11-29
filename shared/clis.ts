@@ -160,6 +160,8 @@ export interface CliDefinition {
   modelsRead?: boolean
   /** Homebrew 的包（brew install 的参数） */
   brew?: string[]
+  /** 官方原生安装方式（见 CliSpec.native） */
+  native?: { bin: string; data: string; install: { unix: string[]; windows: string[] }; update: string[] }
   /**
    * 怎么调用：stdin 是任务描述从 stdin 传入、stdout 一行一个 JSON 事件、进程一轮后退出；
    * rpc 是常驻的双向协议（Codex 的 app-server、Command Code 的 --rpc、Claude Code 的 stream-json、Pi 的 --mode rpc），

@@ -2,7 +2,8 @@ import { existsSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { capture, childEnv } from '../exec/process.ts'
-import { getCli } from '../../shared/clis.ts'
+import { getCli, type CliDefinition } from '../../shared/clis.ts'
+import { registerDefaultCommand } from '../../shared/settings.ts'
 
 const isWin = process.platform === 'win32'
 // 测试时换成假的 npm
@@ -56,11 +57,30 @@ const real = (p: string) => {
   }
 }
 
-/** Claude Code 原生版：命令在 ~/.local/bin，版本文件在 ~/.local/share/claude */
-export const claudeNative = () => ({
-  bin: path.join(homedir(), '.local', 'bin', isWin ? 'claude.exe' : 'claude'),
-  data: path.join(homedir(), '.local', 'share', 'claude'),
-})
+/** 定义里的原生版位置展开成完整路径（~ 换成用户目录）；没有原生安装方式的 CLI 返回 undefined */
+export function nativeOf(def: Pick<CliDefinition, 'native'> | undefined) {
+  if (!def?.native) return undefined
+  const home = (p: string) => (p === '~' || p.startsWith('~/') ? path.join(homedir(), p.slice(2)) : p)
+  const bin = home(def.native.bin)
+  return { bin: isWin && !path.extname(bin) ? `${bin}.exe` : bin, data: def.native.data ? home(def.native.data) : '' }
+}
+
+let nativeCache = new Map<string, { at: number; path?: string }>() // 模块状态：缓存，丢了重查
+/** 装好了的原生版命令（文件存在才算）；结果缓存几秒：cliSettings 每次调用都会问 */
+export function nativeCommand(cliId: string): string | undefined {
+  const hit = nativeCache.get(cliId)
+  if (hit && Date.now() - hit.at < 5000) return hit.path
+  const n = nativeOf(getCli(cliId))
+  const found = n && existsSync(n.bin) ? n.bin : undefined
+  nativeCache.set(cliId, { at: Date.now(), path: found })
+  return found
+}
+/** 装完、卸完后马上重查 */
+export const forgetNativeCommand = () => {
+  nativeCache = new Map()
+}
+// 设置里没填可执行文件时优先用原生版（用户 2026-11-29：默认安装和识别都认原生版）
+registerDefaultCommand(nativeCommand)
 
 export async function cliSource(cliId: string, file: string | undefined): Promise<CliSource> {
   if (!file) return 'other'
@@ -75,11 +95,8 @@ export async function cliSource(cliId: string, file: string | undefined): Promis
   if (pkgs.some((p) => normalized.includes(`/node_modules/${p}/`))) return 'npm'
   if (/[\\/](homebrew|Cellar|Caskroom|linuxbrew)[\\/]/i.test(target) || /[\\/](homebrew|linuxbrew)[\\/]/i.test(file))
     return 'brew'
-  // cli-id-ok: Claude Code 原生安装包的位置是它独有的，只在识别安装来源时用
-  if (cliId === 'claude') {
-    const n = claudeNative()
-    if (same(file, n.bin) || target.startsWith(n.data)) return 'native'
-  }
+  const n = nativeOf(def)
+  if (n && (same(file, n.bin) || (!!n.data && target.startsWith(n.data)))) return 'native'
   return 'other'
 }
 

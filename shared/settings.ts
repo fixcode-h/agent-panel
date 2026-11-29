@@ -154,6 +154,16 @@ export function accountModelId(def: CliDefinition | undefined, api: ApiConfig | 
   return suffix ? native.slice(0, -suffix.length) : native
 }
 
+/**
+ * 设置里没填可执行文件时用哪个命令：服务端注册（server/cli/source.ts 的 nativeCommand），
+ * 装了原生版的 CLI 返回原生版的完整路径，优先于 PATH 里的同名命令；网页和演示没有注册，用定义里的命令
+ */
+// 模块状态：运行时，服务端启动时注册一次；没注册时按定义里的命令
+let defaultCommand: ((cliId: string) => string | undefined) | undefined
+export function registerDefaultCommand(fn: (cliId: string) => string | undefined) {
+  defaultCommand = fn
+}
+
 /** 某个 CLI 的有效设置：没配置过的项用默认值补齐 */
 export function cliSettings(
   settings: Settings,
@@ -195,7 +205,7 @@ export function cliSettings(
     extraArgs: inject ? [...s.extraArgs, ...inject.args] : s.extraArgs,
     // 只有 API 的参数（不含用户追加的）：不带用户参数调用 CLI 的地方也要带上，否则 Codex 找不到 provider
     apiArgs: inject?.args ?? [],
-    command: s.command || def?.command || cliId,
+    command: s.command || defaultCommand?.(cliId) || def?.command || cliId,
     permission: s.permission || def?.defaultPermission || '',
     tiers: { high: tier('high'), medium: tier('medium'), low: tier('low') },
   }
