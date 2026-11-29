@@ -79,6 +79,8 @@ export interface BuildOptions {
   /** 设置里手动改过的上下文窗口和最大输出（token）；自动时为空，不传，让 CLI 用模型自己的 */
   contextWindow?: number
   maxOutput?: number
+  /** 本机装的 CLI 版本（读得到时）：参数规则按 minVersion 跳过老版本不认的参数 */
+  cliVersion?: string
 }
 
 /** 审查什么：未提交的改动、和某个分支的差异，或者按说明审查 */

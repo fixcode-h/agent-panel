@@ -452,7 +452,8 @@ async function invoke(
 ): Promise<ProcessResult> {
   // 按这个 CLI 现在用账号还是 API，先把它的配置文件改成对应的样子
   await prepareAuth(o.cliId)
-  const args = def.buildArgs(o.build)
+  // 带上本机版本：老版本不认的参数（规则里的 minVersion）不加，免得启动即报错
+  const args = def.buildArgs({ ...o.build, cliVersion: knownVersion(def.id) })
   const toJson = (line: string) => {
     const t = line.trim()
     if (!t.startsWith('{')) return undefined
