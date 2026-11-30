@@ -2,8 +2,7 @@ import { childReviewOn } from '../children/review-policy.ts'
 import { editedSince } from '../../../shared/review/edited-since.ts'
 import { setChild } from '../../../shared/children/task-child.ts'
 import { bugOf } from '../../../shared/bug/task-bug.ts'
-import { readFile } from 'node:fs/promises'
-import path from 'node:path'
+import { tempLeftovers } from './temp-leftovers.ts'
 import { coreDefinition } from '../../../shared/builtin/core.ts'
 import { bugRecordDraft, diagnosisGate } from '../../../shared/bug/diagnosis.ts'
 import { fixBriefMd, fixBriefMissing, fixBriefOf, fixBriefPrompt } from '../../../shared/bug/fix-brief.ts'
@@ -80,19 +79,17 @@ export async function submitMerge(
     owned.map((c) => c.path),
   )
   if (diag) return { ok: false, info: diag }
-  // 用户报的 Bug（ADR 0046）：[排查-…] 临时日志清掉才收尾（文档里提到这个前缀的不算）
-  if (tk.bug?.kind === 'report') {
-    const left: string[] = []
-    for (const c of owned.filter((x) => !x.path.endsWith('.md'))) {
-      const body = await readFile(path.join(dir, c.path), 'utf8').catch(() => '')
-      if (body.includes('[排查-')) left.push(c.path)
+  // [排查-…] 临时代码清掉才收尾（文档里提到这个前缀的不算）：以前只管用户报的 Bug（ADR 0046），
+  // 碰杯测试复盘 A7：普通对话里查问题加的调用栈日志一样进了改动列表，收尾没人提醒、合回去才发现
+  const tempLeft = await tempLeftovers(
+    dir,
+    owned.map((c) => c.path),
+  )
+  if (tempLeft.length)
+    return {
+      ok: false,
+      info: `没有请求收尾：还有 [排查-…] 临时代码没删：\n${tempLeft.join('\n')}\n删掉（确实要留的按项目的日志规范改写、去掉前缀）再收尾。`,
     }
-    if (left.length)
-      return {
-        ok: false,
-        info: `没有请求收尾：这些文件里还有 [排查-…] 临时日志：${left.join('、')}。删掉（确实要留的按项目的日志规范改写）再收尾。`,
-      }
-  }
   // 后台还在跑的命令多半就是测试：没跑完就不算跑通，合进去后回收分支还会把它掐掉
   const pending = sc.background.list(childId).filter(awaitedJob)
   if (pending.length)
