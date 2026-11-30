@@ -1209,6 +1209,10 @@ body,
   --c-flowPin-size: 11px;
   --c-flowPin-ring: 4px;
   --c-flowPin-tone: currentColor;
+  --c-flowEdge-flow: 6 4;
+  --c-flowEdge-speed: 0.9s;
+  --c-flowEdge-width: 2px;
+  --c-flowEdge-trail: none;
   --c-empty-radius: 10px;
   --c-empty-bg: transparent;
   --c-empty-border: dashed;
@@ -3167,12 +3171,18 @@ html[data-modal-resizing] * {
     stroke-dashoffset: -20;
   }
 }
+/* 设置 → 组件「流程图运行连线」可调：关掉流动、速度、线宽；.edge-trail 是走过的线（默认不动，开了 trail 才慢慢流） */
 .edge-active {
-  stroke-dasharray: 6 4;
-  animation: flow-dash 0.9s linear infinite;
+  stroke-dasharray: var(--c-flowEdge-flow, 6 4);
+  animation: flow-dash var(--c-flowEdge-speed, 0.9s) linear infinite;
+}
+.edge-trail {
+  stroke-dasharray: var(--c-flowEdge-trail, none);
+  animation: flow-dash calc(var(--c-flowEdge-speed, 0.9s) * 2) linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .edge-active {
+  .edge-active,
+  .edge-trail {
     animation: none;
   }
 }

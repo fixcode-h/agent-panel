@@ -67,6 +67,7 @@ export const compLabel = (c: CompName) =>
     countBadge: t('数字角标'),
     flowNode: t('流程图节点'),
     flowPin: t('流程图引脚'),
+    flowEdge: t('流程图运行连线'),
     sectionRail: t('分区导航'),
   })[c]
 
@@ -136,6 +137,15 @@ const propLabel = (c: CompName, prop: string) => {
   if (c === 'countBadge')
     return ({ size: t('大小'), bg: t('底色'), ring: t('外圈颜色') } as Record<string, string>)[prop]
   if (c === 'flowNode' || c === 'flowPin') return flowPropLabel(c, prop) ?? prop
+  if (c === 'flowEdge')
+    return (
+      {
+        flow: t('正在走的线流动'),
+        speed: t('流动速度'),
+        width: t('线宽'),
+        trail: t('走过的线也流动'),
+      } as Record<string, string>
+    )[prop]
   if (c === 'sectionRail')
     return (
       {
@@ -294,6 +304,8 @@ const optionLabel = (v: string) =>
     thin: t('细条'),
     wide: t('粗条'),
     normal: t('标准'),
+    slow: t('慢'),
+    fast: t('快'),
     tight: t('紧凑'),
     compact: t('紧凑'),
     loose: t('宽松'),

@@ -518,7 +518,11 @@ export function FlowCanvas({
       selected: selected === `edge:${e.id}`,
       data: { when: e.when ?? '' },
       className: tone === 'active' ? 'edge-active' : undefined,
-      style: tone === 'idle' ? undefined : { stroke: EDGE_COLOR[tone], strokeWidth: 2 },
+      // 正在走的线宽跟设置 → 组件「流程图运行连线」走
+      style:
+        tone === 'idle'
+          ? undefined
+          : { stroke: EDGE_COLOR[tone], strokeWidth: tone === 'active' ? 'var(--c-flowEdge-width, 2px)' : 2 },
       markerEnd: markerId(tone),
     }
   })
