@@ -13,7 +13,6 @@ import { SaveIndicator } from '@/components/layout/Detail'
 import { StylesSettings } from '@/components/settings/StylesSettings'
 import { ApiSection } from '@/components/settings/ApiSection'
 import { TagsSection } from '@/components/settings/TagsSection'
-import { GlobalLessonsSection } from '@/components/projects/Lessons'
 import { NetworkSection } from '@/components/settings/NetworkSection'
 import { FontSection } from '@/components/settings/FontSection'
 import { UiStateSection } from '@/components/settings/UiStateSection'
@@ -28,7 +27,7 @@ import { GeneralSection } from '@/components/settings/GeneralSection'
 import { DefaultAgentSection } from '@/components/settings/DefaultAgentSection'
 import { AssistSection } from '@/components/settings/AssistSection'
 import { AgentSubNav, SettingsMainNav } from '@/components/settings/SettingsNav'
-import { cliPage, sectionsFor, type Section } from '@/components/settings/settings-sections'
+import { cliPage, sectionOf, sectionsFor, type Section } from '@/components/settings/settings-sections'
 import {
   generalChecks,
   toGeneralDraft,
@@ -48,7 +47,7 @@ import {
   RemoteSection,
   SpeechSection,
   ReadAloudSection,
-  ExperienceSection,
+  KnowledgeSettingsSection,
   ChatMemorySection,
   NotifyChannelsSection,
   HooksSection,
@@ -79,6 +78,8 @@ interface SectionCtx {
   catalog: ReturnType<typeof useModelCatalog>
   demo: boolean
   onSection: (s: string) => void
+  /** 节的原始 id：合并过的页按它选页签（「知识」的 experience / knowledge） */
+  section: string
 }
 
 function SettingsBody({
@@ -127,7 +128,7 @@ function SettingsBody({
     setSettings(await api.saveSettings({ ...value, ...patch }))
   }
 
-  const cur = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0]
+  const cur = SECTIONS.find((s) => s.id === sectionOf(section)) ?? SECTIONS[0]
   const inCli = cliPage(cur)
   const inPlugin = pp.pluginParamsPage(cur.id)
   // 「部署」那份和这一版不同时，左栏的「Agent」和二级列表的「部署」都亮点（侧栏「设置」读同一份派生值）
@@ -145,6 +146,7 @@ function SettingsBody({
     catalog: catalogInfo,
     demo,
     onSection,
+    section,
   }
 
   return (
@@ -305,8 +307,15 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
       )}
       {cur.id === 'deploy' && <DeploySection />}
       {cur.id === 'tags' && <TagsSection />}
-      {cur.id === 'global-lessons' && <GlobalLessonsSection />}
-      {cur.id === 'experience' && <ExperienceSection clis={cli.ordered} drafts={cli.drafts} isReady={cli.isReady} />}
+      {cur.id === 'knowledge' && (
+        <KnowledgeSettingsSection
+          tab={ctx.section === 'experience' ? 'experience' : 'lessons'}
+          onTab={(x) => onSection(x === 'experience' ? 'experience' : 'knowledge')}
+          clis={cli.ordered}
+          drafts={cli.drafts}
+          isReady={cli.isReady}
+        />
+      )}
       {cur.id === 'update' && (
         <UpdateSection autoCheck={form.autoCheckUpdates} onAutoCheckChange={setPart('autoCheckUpdates')} />
       )}

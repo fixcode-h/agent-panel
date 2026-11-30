@@ -1,4 +1,4 @@
-import { Lightbulb, Sparkles } from 'lucide-react'
+import { GraduationCap, Sparkles } from 'lucide-react'
 import type { Project } from '@shared/schema'
 import { t } from '@shared/i18n'
 import { pluginOnFor } from '@shared/projects/capabilities'
@@ -27,7 +27,7 @@ export function useProjectPages(project: Project | undefined): OwnedPage[] {
 
 /**
  * 侧栏「项目工具」（方案 B，效果图 B 标 ③）：先列这个项目打开了的插件工具页（表格、UE……），
- * 再是「技能与 MCP」「经验与文档」；标题右边的齿轮打开项目设置。
+ * 再是「技能与 MCP」「知识」；标题右边的齿轮打开项目设置。
  * 打开工具页时会话侧栏不让开，选中的那一行亮着，地址带上项目
  */
 export function ProjectTools({ project }: { project: Project }) {
@@ -57,10 +57,10 @@ export function ProjectTools({ project }: { project: Project }) {
         on={route.page === 'projects' && route.id === project.id && route.sub === 'capabilities'}
         onClick={() => go({ page: 'projects', id: project.id, sub: 'capabilities' })}
       />
-      {/* 「经验与文档」（#/projects/<项目>/experience）：右边整页显示，内容和项目设置的「项目经验」一样 */}
+      {/* 「知识」（#/projects/<项目>/experience）：右边整页显示，和项目设置的「知识」同一个组件（教训、经验……页签） */}
       <ProjectToolRow
-        icon={Lightbulb}
-        label={t('经验与文档')}
+        icon={GraduationCap}
+        label={t('知识')}
         on={route.page === 'projects' && route.id === project.id && route.sub === 'experience'}
         onClick={() => go({ page: 'projects', id: project.id, sub: 'experience' })}
       />

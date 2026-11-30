@@ -19,7 +19,6 @@ import {
   ShieldQuestion,
   Webhook,
   GraduationCap,
-  Lightbulb,
   Gauge,
   Keyboard,
   Brain,
@@ -90,8 +89,14 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
     aliases: ['技能', '技能推送', '调用记录', '工具路由'],
   },
   { id: 'chat-memory', label: t('关于我'), icon: Brain, group: t('记忆与经验'), aliases: ['关于我与记忆', '记忆'] },
-  { id: 'experience', label: t('经验'), icon: Lightbulb, group: t('记忆与经验') },
-  { id: 'global-lessons', label: t('教训'), icon: GraduationCap, group: t('记忆与经验'), aliases: ['全局教训'] },
+  // 「知识」：教训、经验两个页签（KnowledgeSettingsSection），和项目设置的「知识」同一个页签条
+  {
+    id: 'knowledge',
+    label: t('知识'),
+    icon: GraduationCap,
+    group: t('记忆与经验'),
+    aliases: ['经验', '教训', '全局教训', '经验与教训'],
+  },
   { id: 'categories', label: t('项目分类'), icon: Layers, group: t('项目') },
   { id: 'tags', label: t('标签'), icon: TagIcon, group: t('项目') },
   { id: 'local-image', label: t('本机生图'), icon: ImageIcon, group: t('生图') },
@@ -109,6 +114,19 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   { id: 'usage', label: t('用量统计'), icon: Gauge, group: t('系统') },
   { id: 'update', label: t('版本更新'), icon: ArrowUpCircle, group: t('系统') },
 ]
+
+/**
+ * 合进「知识」的旧节 id（2026-11-30）：openSettings('experience') 这类旧入口照样能打开，并选中对应页签。
+ * 节的值就是页签：'knowledge' 是教训页签，'experience' 是经验页签
+ */
+export const KNOWLEDGE_SECTIONS: Record<string, string> = {
+  'global-lessons': 'knowledge',
+  experience: 'knowledge',
+}
+/** 设置搜索命中「知识」里的设置项时要打开的节：能搜到的设置项（开关、数值）都在经验页签里，全局教训的条目不进索引 */
+export const ROW_SECTION: Record<string, string> = { knowledge: 'experience' }
+/** 节 id 落到左栏哪一项 */
+export const sectionOf = (id: string) => KNOWLEDGE_SECTIONS[id] ?? id
 
 /** CLI 相关的几页（默认 Agent、部署、API 和各个 CLI）：左栏合成一项「Agent」，右边多一列二级列表 */
 export const cliPage = (s: Section) => s.id === 'models' || s.id === 'deploy' || s.id === 'apis' || !!s.cli

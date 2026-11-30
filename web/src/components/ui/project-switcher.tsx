@@ -152,7 +152,7 @@ export function ProjectToolsHeader({ onSettings, label }: { onSettings?: () => v
 }
 
 /**
- * 项目工具的一行（表格、UE、技能与 MCP、经验与文档）：和导航行一样高、一样的选中底，
+ * 项目工具的一行（表格、UE、技能与 MCP、知识）：和导航行一样高、一样的选中底，
  * 行尾是这项工具的状态小字（「312 张」「已连接」）或提示点
  */
 export function ProjectToolRow({

@@ -3,7 +3,7 @@ import type { Route } from '@/lib/data'
 /**
  * 从盖住侧栏的项目工具页（PluginPage.cover，例如 UE、表格）回到项目时去哪：
  * 回到这个项目里最近看的对话；没看过或最近看的是别的项目，就回到项目首页（新建对话）。
- * 「技能与 MCP」「经验与文档」这类项目页不算对话，不记
+ * 「技能与 MCP」「知识」这类项目页不算对话，不记
  */
 const NOT_CHAT = new Set(['capabilities', 'experience', 'settings'])
 let last: Route | undefined

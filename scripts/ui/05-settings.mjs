@@ -118,8 +118,16 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     if ((await box.inputValue()) !== '') errors.push('设置搜索：Esc 没有清空搜索框')
     if (!(await p.getByRole('dialog').count())) errors.push('设置搜索：搜索框里按 Esc 不该关掉设置弹窗')
   }
-  await p.getByRole('button', { name: '教训', exact: true }).click()
-  await check(p, '设置-全局教训', ['改了提示词或界面文案', '加一条'])
+  // 「知识」：教训、经验两个页签，和项目设置的「知识」同一个页签条；全局教训也能搜、按标签分页
+  await p.getByRole('button', { name: '知识', exact: true }).click()
+  await check(p, '设置-知识-全局教训', ['改了提示词或界面文案', '加一条', '默认', '测试'])
+  await p.getByPlaceholder('搜索规则、起因、文件或标签').fill('zzzz')
+  await check(p, '设置-知识-全局教训-搜不到', ['这个页签里没有匹配的教训'])
+  await p.getByPlaceholder('搜索规则、起因、文件或标签').fill('')
+  await p.getByRole('tab', { name: '经验' }).click()
+  await check(p, '设置-知识-经验', ['启用经验'])
+  await p.getByRole('tab', { name: '教训' }).click()
+  await check(p, '设置-知识-回到教训', ['改了提示词或界面文案'])
   // 语音朗读和语音输入分开：引擎、音色、语速、试听，下面列开源的 Kokoro 模型可以下载
   await p.getByRole('button', { name: '语音朗读', exact: true }).first().click()
   await check(p, '设置-语音朗读', ['朗读引擎', '语速', 'Kokoro v1.1 中文（int8）'])

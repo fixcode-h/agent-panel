@@ -251,6 +251,7 @@ const DEMO_GLOBAL_LESSONS: GlobalLesson[] = [
     rule: '提交前在测试目录里搜一下改动前的原句，断言了的一起改；改完跑一遍相关测试。',
     cause: '几次改了提示词，测试还在断言旧写法，提交后才发现。',
     paths: [],
+    tags: ['测试'],
     enabled: true,
     from: ['运营后台'],
     createdAt: '2026-09-15T10:00:00.000Z',
