@@ -264,6 +264,35 @@ export interface ToolCardProps {
   projectId?: string
 }
 
+/**
+ * 计划（左侧「计划」）里的一种内容（2026-11-30 加的，旧面板没有这一项时只能写普通对话）：
+ * 新建 / 编辑计划时「跑什么」多一个选项，选了就画插件的 Form，由它把配置写成到点交给 Agent 的 prompt
+ * （例如 UE 插件的「跑 GameTest 回归集」：选 tag → 到点开编辑器、跑这批、汇总结果）。
+ * 到点执行只用 prompt，面板不再调插件；config 只在再编辑时交回 Form
+ */
+export interface ScheduleContent {
+  /** 插件里唯一 */
+  id: string
+  /** 选项上的名字 */
+  label: string
+  /** 选项下面的一行说明 */
+  desc?: string
+  /** 这个项目能不能用（例如 UE 插件只给 UE 项目）；projectId 为空表示聊天（不属于项目） */
+  available?: (projectId: string) => boolean
+  Form: ComponentType<ScheduleContentFormProps>
+}
+
+export interface ScheduleContentFormProps {
+  projectId: string
+  /** 上次存的表单值；新选时是空对象 */
+  config: Record<string, unknown>
+  /**
+   * 表单变了就调：config 存进计划，prompt 是到点交给 Agent 的内容（空串表示还没填完，保存时面板会拦），
+   * name 给了且用户还没自己改过名称时填进名称
+   */
+  onChange: (next: { config: Record<string, unknown>; prompt: string; name?: string }) => void
+}
+
 export interface WebPlugin {
   pages?: PluginPage[]
   taskTabs?: TaskTab[]
@@ -278,6 +307,8 @@ export interface WebPlugin {
   reports?: AnalysisReport[]
   /** 对话里自己的 MCP 工具调用下面画的卡片（2026-11-26 加的） */
   toolCards?: ToolCard[]
+  /** 计划里的内容种类（2026-11-30 加的） */
+  scheduleContents?: ScheduleContent[]
   /** 插件页上参数表单下面的运行状态面板：status 是服务端 ServerPlugin.status 的结果 */
   Status?: ComponentType<{ status: Record<string, unknown> | undefined; config: PluginConfig; reload: () => void }>
 }

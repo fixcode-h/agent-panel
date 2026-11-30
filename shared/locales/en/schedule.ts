@@ -206,4 +206,6 @@ export const EN_SCHEDULE: Record<string, string> = {
     'Schedule {names} did not run when due (the panel was not running, or an upstream run did not succeed)',
   '{n} 个计划出了问题：{names}': '{n} schedules had problems: {names}',
   计划出了问题: 'A schedule had a problem',
+  '{name}（不可用）': '{name} (unavailable)',
+  '{label}（由上面的选项生成）': '{label} (generated from the options above)',
 }

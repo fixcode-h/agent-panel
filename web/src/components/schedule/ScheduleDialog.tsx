@@ -4,13 +4,14 @@ import { t } from '@shared/i18n'
 import { useData } from '@/lib/data'
 import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/segmented'
-import { Input, Select, Textarea } from '@/components/ui/input'
+import { Input, Select } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { ChipGroup } from '@/components/ui/chip-group'
 import { Card } from '@/components/ui/card'
 import { isEventSchedule, triggerKindOptions } from '@shared/schedule/trigger'
 import { EndChoice } from './EndChoice'
 import { TriggerFields } from './TriggerFields'
+import { ScheduleContentPick } from './ScheduleContentPick'
 import {
   durationOptions,
   REPEAT_OPTIONS,
@@ -52,6 +53,7 @@ export function ScheduleDialog({
   const {
     form,
     set,
+    patch,
     setProject,
     setRepeat,
     setAtLocal,
@@ -200,17 +202,7 @@ export function ScheduleDialog({
             onChange={(e) => set('name', e.target.value)}
           />
         </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-body font-medium">
-            {event ? t('条件成立后执行的对话内容') : t('到点后执行的对话内容')}
-          </span>
-          <Textarea
-            rows={5}
-            value={form.prompt}
-            placeholder={t('交给 Agent 的一句话目标，例如：总结今天做的工作')}
-            onChange={(e) => set('prompt', e.target.value)}
-          />
-        </label>
+        <ScheduleContentPick form={form} setForm={patch} event={event} />
       </Section>
 
       <Section title={t('在哪跑')}>

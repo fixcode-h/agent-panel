@@ -35,6 +35,17 @@ export const ScheduleBudget = z.object({
 })
 export type ScheduleBudget = z.infer<typeof ScheduleBudget>
 
+/**
+ * 计划内容是哪一种（2026-11-30，GameTest 全面审视 M1）：kind 为空是普通对话（自己写的 prompt）；
+ * 插件登记的内容（网页 SDK 的 scheduleContents）写 <插件 id>:<内容 id>，config 是插件表单的值，再编辑时交回给它。
+ * 到点执行只看 prompt（插件表单填好的），服务端不认 kind、不调插件：插件关掉了计划照样按原 prompt 跑
+ */
+export const ScheduleContentRef = z.object({
+  kind: z.string().max(120).default(''),
+  config: z.record(z.string(), z.unknown()).default({}),
+})
+export type ScheduleContentRef = z.infer<typeof ScheduleContentRef>
+
 export const ScheduleInput = z.object({
   name: z.string().trim().min(1, t('请填写计划名称')).max(60),
   /** 到点后作为对话的第一句交给 Agent */
@@ -77,6 +88,8 @@ export const ScheduleInput = z.object({
    * 见 shared/schedule/trigger.ts）。按事件的计划不看 at / repeat，按 trigger.everyMin 定期检查
    */
   trigger: ScheduleTrigger.prefault({}),
+  /** 计划内容（见 ScheduleContentRef）；旧数据没有，读盘时补成普通对话 */
+  content: ScheduleContentRef.prefault({}),
 })
 export type ScheduleInput = z.infer<typeof ScheduleInput>
 
