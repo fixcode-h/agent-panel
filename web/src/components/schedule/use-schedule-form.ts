@@ -14,6 +14,7 @@ import {
   workdayTemplate,
   type Schedule,
   type ScheduleInput,
+  ScheduleContentRef,
   type ScheduleRepeat,
 } from '@shared/schedule'
 import { t } from '@shared/i18n'
@@ -59,6 +60,8 @@ export interface ScheduleForm {
   durationMin: number
   /** 触发方式和条件：按时间时其余字段不用；按事件时时间、重复、结束都不看 */
   trigger: ScheduleTrigger
+  /** 计划内容：普通对话，或插件登记的一种（表单值在 config，prompt 由插件表单填） */
+  content: ScheduleContentRef
 }
 
 /** 在日历上右键 / 双击某一格新建：从那一格开始，默认占一小时 */
@@ -106,6 +109,7 @@ export const newScheduleForm = (blank: boolean, preset?: SchedulePreset): Schedu
     budgetMinutes: '',
     durationMin: preset?.durationMin ?? 60,
     trigger: ScheduleTrigger.parse({}),
+    content: ScheduleContentRef.parse({}),
   }
 }
 
@@ -125,6 +129,7 @@ export const scheduleFormOf = (s: Schedule): ScheduleForm => ({
   budgetMinutes: s.budget.minutes ? String(s.budget.minutes) : '',
   durationMin: s.durationMin,
   trigger: s.trigger,
+  content: s.content,
 })
 
 /** 已有计划原样转成保存用的输入：列表卡片上只切开关时用，其余字段不动 */
@@ -142,6 +147,7 @@ export const scheduleInputOf = (s: Schedule): ScheduleInput => ({
   endDate: s.endDate,
   durationMin: s.durationMin,
   trigger: s.trigger,
+  content: s.content,
 })
 
 /** 每周没勾星期时按执行时间那天：保存、预览、对齐都用这一口径 */
@@ -199,6 +205,8 @@ export function useScheduleForm({
   }, [schedule?.id, schedule?.updatedAt])
 
   const set = <K extends keyof ScheduleForm>(key: K, value: ScheduleForm[K]) => setForm((f) => ({ ...f, [key]: value }))
+  /** 一次改几项（插件的计划内容表单同时填内容、名称和配置） */
+  const patch = (next: Partial<ScheduleForm>) => setForm((f) => ({ ...f, ...next }))
   /** 换项目：角色的类别跟着变（项目里用 Agent 角色、聊天用 Chat 角色），选着的那个类别不对就清掉 */
   const setProject = (projectId: string, agents: Agent[]) =>
     setForm((f) => {
@@ -260,6 +268,8 @@ export function useScheduleForm({
       repeat: tpl.repeat,
       weekdays: [],
       atLocal: toLocalInput(tpl.at),
+      // 模板是普通对话：之前选的插件内容（例如跑 GameTest 回归集）一起换掉
+      content: ScheduleContentRef.parse({}),
     }))
   }
 
@@ -295,6 +305,7 @@ export function useScheduleForm({
       endDate: form.repeat === 'once' || event ? '' : form.endDate,
       durationMin: form.durationMin,
       trigger: form.trigger,
+      content: form.content,
     }
     // 下面两项服务端也会拦（同一个函数），先在本机拦一下，提示比等接口报错快
     const timing = scheduleTimingError(input) || triggerConfigError(input)
@@ -341,6 +352,7 @@ export function useScheduleForm({
   return {
     form,
     set,
+    patch,
     setProject,
     setRepeat,
     setAtLocal,

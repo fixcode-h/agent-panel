@@ -67,18 +67,15 @@ test('面板工具注册表：名字都登记过、定义的名字和条目一�
 })
 
 /**
- * MCP 工具规范（ADR 0067）：面板工具的数量和定义长度只许变少。每个工具的定义每轮都整份进上下文，
+ * MCP 工具规范（ADR 0067）：面板工具的数量只许变少。每个工具的定义每轮都整份进上下文，
  * 加一个工具前先过 ADR 0067 的准入；真要加，在同一个提交里改下面的数，并在提交说明里写清准入理由
  */
 // 含 knowledge_lookup / knowledge_record 取代的四个旧名字（保留一个版本，ADR 0066）：旧名字删掉时这几个数跟着减
 // vcs_status（2026-11-26 复盘 §5-5）给对话和节点各加 1：准入理由见 server/panel-tools/vcs-status.ts 开头
 const TOOL_COUNT_CAP: Record<string, number> = { parent: 44, child: 32, helper: 13, node: 24, chat: 4 }
-/** 一个工具的定义（名字 + 说明 + 参数 schema 的 JSON）最多多少字 */
-const DEF_CAP = 3000
-/** 规范之前就超了的：只许变短，变短了把数改小 */
-const DEF_OVER: Record<string, number> = { submit_diagnosis: 14966, update_bug_case: 14270, spawn_agents: 3362 }
+// 定义长度不再设上限（用户 2026-11-30：超了就超了，说明写全比压字数重要）
 
-test('MCP 工具规范：面板工具的名字、个数、定义长度不超规范（ADR 0067）', () => {
+test('MCP 工具规范：面板工具的名字、个数不超规范（ADR 0067）', () => {
   for (const [aud, o] of Object.entries(AUDIENCE_REPS)) {
     const defs = orchTools(o)
     assert.ok(
@@ -87,9 +84,6 @@ test('MCP 工具规范：面板工具的名字、个数、定义长度不超规�
     )
     for (const d of defs) {
       assert.match(d.name, /^[a-z][a-z0-9_]{2,29}$/, `${d.name}：工具名用小写下划线，不超过 30 个字符`)
-      const len = JSON.stringify(d).length
-      const cap = DEF_OVER[d.name] ?? DEF_CAP
-      assert.ok(len <= cap, `${d.name} 的定义 ${len} 字，超过 ${cap}：说明只写作用和时机，细节放进返回或用法查询`)
     }
   }
 })

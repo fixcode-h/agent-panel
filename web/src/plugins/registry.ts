@@ -17,6 +17,7 @@ import type {
   AnalysisReport,
   PluginPage,
   ProjectSection,
+  ScheduleContent,
   SheetClaim,
   SheetFile,
   Specimen,
@@ -182,6 +183,19 @@ export const usePluginProjectSections = (): OwnedSection[] =>
   [...usePlugins().web.entries()].flatMap(([plugin, p]) =>
     (p.projectSections ?? []).map((x) => ({ ...x, plugin, key: `plugin:${plugin}:${x.id}` })),
   )
+
+/** 开着的插件登记的计划内容：key 是 <插件 id>:<内容 id>，存在计划的 content.kind 上 */
+export type OwnedScheduleContent = ScheduleContent & { key: string }
+export const usePluginScheduleContents = (): OwnedScheduleContent[] => {
+  const web = usePlugins().web
+  return useMemo(
+    () =>
+      [...web.entries()].flatMap(([plugin, p]) =>
+        (p.scheduleContents ?? []).map((x) => ({ ...x, key: `${plugin}:${x.id}` })),
+      ),
+    [web],
+  )
+}
 
 /** 开着的插件在设置 →「组件」里加的示例 */
 export const usePluginSpecimens = (): (Specimen & { plugin: string })[] =>

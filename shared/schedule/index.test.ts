@@ -67,6 +67,7 @@ const schedule = (over: Partial<Schedule> = {}): Schedule => ({
   dependsOn: [],
   budget: { tokens: 0, minutes: 0 },
   endDate: '',
+  content: { kind: '', config: {} },
   durationMin: 60,
   trigger: { kind: 'time', path: '', remote: 'origin', branch: '', command: '', onlyFailure: false, everyMin: 5 },
   triggerState: { baseline: '', checkedAt: '', error: '', firedAt: '' },
