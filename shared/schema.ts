@@ -883,6 +883,8 @@ export const GlobalLesson = z.object({
   cause: z.string().trim().max(500).default(''),
   /** 一般不写：不同项目的目录不一样；写了就按相对项目根的 glob 匹配 */
   paths: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
+  /** 按主题归类（和项目教训同一套写法，最多 5 个）：设置里的全局教训按它分页筛选 */
+  tags: z.array(z.string().trim().min(1).max(20)).max(5).catch([]).default([]),
   enabled: z.boolean().default(true),
   /** 从哪些项目提取的（项目名，只用来显示） */
   from: z.array(z.string().max(60)).max(20).default([]),

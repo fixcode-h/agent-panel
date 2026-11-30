@@ -5,7 +5,7 @@ import type { SetDraft, SetField } from '../settings/project-draft'
 import { CandidatesPage } from './CandidatesPage'
 import { DestinationsPage } from './DestinationsPage'
 import { DistillPage } from './DistillPage'
-import { KnowledgeTabBar } from './knowledge-tabs'
+import { KnowledgeTabBar, projectKnowledgeTabs } from './knowledge-tabs'
 
 /**
  * 项目设置 →「知识」：顶上页签，下面是选中的那一页。
@@ -49,7 +49,7 @@ export function KnowledgeSection({
     )
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4">
-      <KnowledgeTabBar section={section} onSection={onSection} project={project} />
+      <KnowledgeTabBar tabs={projectKnowledgeTabs(project)} section={section} onSection={onSection} />
       {page}
     </div>
   )

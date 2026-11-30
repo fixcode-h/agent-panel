@@ -1,25 +1,13 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Modal, ModalHeader } from '@/components/ui/modal'
 import { Checkbox } from '@/components/ui/checkbox'
-import { ChipGroup } from '@/components/ui/chip-group'
 import { sortByIdle } from '@shared/knowledge-hits'
 import { HitMeta, KnowledgeSortChips, useKnowledgeHits, type KnowledgeSort } from './KnowledgeHits'
 import { Badge } from '@/components/ui/badge'
 import { toast } from '@/lib/toast'
-import { ChevronRight, GraduationCap, Loader2, Plus, RotateCcw, Search, Sparkles, Trash2 } from 'lucide-react'
+import { ChevronRight, GraduationCap, Loader2, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
 import { lessonExtras, type GlobalLesson, type Project, type ProjectLesson } from '@shared/schema'
-import {
-  DEFAULT_TAB,
-  applyGlobalChanges,
-  inTab,
-  lessonHaystack,
-  lessonTabs,
-  newGlobalLessonId,
-  newLessonId,
-  normTags,
-  queryMatcher,
-  tagCounts,
-} from '@shared/lessons'
+import { applyGlobalChanges, newGlobalLessonId, newLessonId, normTags, tagCounts } from '@shared/lessons'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { useData, useNav } from '@/lib/data'
@@ -35,7 +23,9 @@ import { AnalyzeDialog } from '@/components/tasks/Evolution'
 import { startLessonReview } from '@/lib/task-transfer'
 import { FeedbackMeta, HookAction, LessonExtraFields, SuggestionAction } from './knowledge/LessonExtraFields'
 import { DestinationBadge } from '@/components/ui/destination-badge'
+import { UnsavedBar } from '@/components/ui/unsaved-bar'
 import { useKnowledgeState } from './knowledge/use-knowledge-state'
+import { LessonMore, LessonSearchRow, LessonTabEmpty, LessonTagChips, useLessonList } from './knowledge/lesson-list'
 
 /** 输入框里的范围：逗号、顿号、空白都能分隔 */
 const splitPaths = (s: string) =>
@@ -60,9 +50,6 @@ const blankLesson = (): ProjectLesson => ({
   history: [],
 })
 
-/** 列表一次画多少条：上万条一次全画出来要好几秒，搜索框也会一个字卡一秒 */
-const PAGE = 100
-
 /**
  * 项目设置里的「教训」：增删改、启停，Agent 自己记的标出来方便复查。
  * 和别的设置一样改完点「确认」才保存
@@ -80,12 +67,6 @@ export function LessonsEditor({
   /** 打开时展开的那条（项目首页点进来的） */
   initialOpen?: string
 }) {
-  const [q, setQ] = useState('')
-  // 当前页签：DEFAULT_TAB 是「默认」，放一个标签都没有的教训；任何时候都有一个页签选中
-  const [tab, setTab] = useState(() => lessons.find((l) => l.id === initialOpen)?.tags[0] ?? DEFAULT_TAB)
-  const [limit, setLimit] = useState(PAGE)
-  // 新加的那条直接展开，其余默认收起：条目多了一屏也看得过来
-  const [open, setOpen] = useState<string>(initialOpen ?? '')
   const [extracting, setExtracting] = useState(false)
   const [reviewing, setReviewing] = useState(false)
   // 命中记录只有保存过的项目才有（按项目 id 存在面板数据目录）
@@ -95,39 +76,13 @@ export function LessonsEditor({
   const [sort, setSort] = useState<KnowledgeSort>('default')
   const patch = (id: string, p: Partial<ProjectLesson>) =>
     onChange(lessons.map((l) => (l.id === id ? { ...l, ...p } : l)))
-  // 搜索按延后的值算：输入框先跟手，过滤和重画排在后面
-  const query = useDeferredValue(q.trim())
-  // 小写的全文按条目缓存：改了哪条才重算哪条，搜索时不用每个字都把上万条重新拼一遍
-  const hay = useMemo(() => {
-    const m = new WeakMap<ProjectLesson, string>()
-    return (l: ProjectLesson) => {
-      let h = m.get(l)
-      if (h === undefined) m.set(l, (h = lessonHaystack(l)))
-      return h
-    }
-  }, [])
-  const tags = useMemo(() => tagCounts(lessons), [lessons])
-  // 先按搜索词筛，页签上的数字跟着变：在一个页签里搜不到时，看数字就知道该去哪个页签找
-  const matched = useMemo(() => {
-    const match = queryMatcher(query)
-    return query ? lessons.filter((l) => match(hay(l))) : lessons
-  }, [lessons, query, hay])
-  const tabs = useMemo(() => lessonTabs(matched, tags), [matched, tags])
-  // 选中的标签被删光了（改了标签、删了条目）就回到「默认」，保证总有一个页签选中
-  const current = tab === DEFAULT_TAB || tags.some(([x]) => x === tab) ? tab : DEFAULT_TAB
-  const filtered = useMemo(() => {
-    const inCur = matched.filter((l) => inTab(l, current))
-    // 清理时按「很久没用上」排：最久没命中的、从没命中的在前（shared/knowledge-hits.ts）
-    return sort === 'idle' && hits ? sortByIdle(inCur, hits.lessons) : inCur
-  }, [matched, current, sort, hits])
-  // 正在展开的那条（项目首页点进来的、刚加的、刚改了标签的）不在这一页或这个页签里也要画出来，免得改着改着不见了
-  const shown = useMemo(() => {
-    const page = filtered.slice(0, limit)
-    const extra = open && !page.some((l) => l.id === open) ? lessons.find((l) => l.id === open) : undefined
-    return extra ? [extra, ...page] : page
-  }, [filtered, limit, open, lessons])
-  // 换了搜索词或页签从头显示
-  useEffect(() => setLimit(PAGE), [query, current])
+  // 清理时按「很久没用上」排：最久没命中的、从没命中的在前（shared/knowledge-hits.ts）
+  const order = useMemo(
+    () => (sort === 'idle' && hits ? (ls: ProjectLesson[]) => sortByIdle(ls, hits.lessons) : undefined),
+    [sort, hits],
+  )
+  const list = useLessonList(lessons, { initialOpen, order })
+  const { open, setOpen, tags, filtered, shown } = list
   const fromAgent = lessons.filter((l) => l.source === 'agent').length
   const dirty = useMemo(
     () => !!project && JSON.stringify(project.lessons) !== JSON.stringify(lessons),
@@ -135,17 +90,7 @@ export function LessonsEditor({
   )
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[12rem] flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
-          <Input
-            className="h-8 pl-8 text-xs"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={t('搜索规则、起因、文件或标签')}
-            aria-label={t('搜索教训')}
-          />
-        </div>
+      <LessonSearchRow list={list}>
         {fromAgent > 0 && (
           <span className="text-xs text-subtle">{t('其中 {n} 条是角色自己记的', { n: fromAgent })}</span>
         )}
@@ -185,28 +130,17 @@ export function LessonsEditor({
           variant="secondary"
           onClick={() => {
             // 在某个标签的页签里加的，带上这个标签，加完还留在这个页签里
-            const l = { ...blankLesson(), tags: current === DEFAULT_TAB ? [] : [current] }
+            const l = { ...blankLesson(), tags: list.newTags() }
             onChange([l, ...lessons])
-            setOpen(l.id)
-            setQ('')
+            list.added(l)
           }}
         >
           <Plus className="h-3.5 w-3.5" />
           {t('加一条')}
         </Button>
-      </div>
+      </LessonSearchRow>
       {lessons.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* 单选：再点一次选中的那块不取消，总要有一个标签页选中 */}
-          <ChipGroup
-            label={t('按标签分页')}
-            size="sm"
-            value={current}
-            onChange={setTab}
-            options={tabs.map(([x, n]) => ({ id: x, label: x === DEFAULT_TAB ? t('默认') : x, trailing: n }))}
-          />
-          {hits && <KnowledgeSortChips value={sort} onChange={setSort} />}
-        </div>
+        <LessonTagChips list={list} trailing={hits && <KnowledgeSortChips value={sort} onChange={setSort} />} />
       )}
       {lessons.length === 0 && (
         <EmptyPanel size="sm" className="text-xs leading-relaxed">
@@ -215,15 +149,7 @@ export function LessonsEditor({
           )}
         </EmptyPanel>
       )}
-      {lessons.length > 0 && filtered.length === 0 && (
-        <p className="px-1 text-xs text-subtle">
-          {query
-            ? t('这个页签里没有匹配的教训')
-            : current === DEFAULT_TAB
-              ? t('没有不带标签的教训，带标签的在各自的页签里')
-              : t('这个页签里没有教训')}
-        </p>
-      )}
+      {lessons.length > 0 && filtered.length === 0 && <LessonTabEmpty list={list} />}
       <ul className="flex flex-col gap-2">
         {shown.map((l) => {
           const expanded = open === l.id || !l.title.trim()
@@ -305,14 +231,7 @@ export function LessonsEditor({
           )
         })}
       </ul>
-      {filtered.length > limit && (
-        <Button size="sm" variant="ghost" className="self-center" onClick={() => setLimit((n) => n + PAGE)}>
-          {t('再显示 {n} 条（还有 {left} 条）', {
-            n: Math.min(PAGE, filtered.length - limit),
-            left: filtered.length - limit,
-          })}
-        </Button>
-      )}
+      <LessonMore list={list} />
       {project && <ExtractGlobalLessons project={project} open={extracting} onOpenChange={setExtracting} />}
       {project && (
         <AnalyzeDialog
@@ -492,7 +411,7 @@ function LessonFields({
           placeholder="src/payment/**, docs/api.md"
         />
       </Field>
-      {!global && lesson.tags && (
+      {lesson.tags && (
         <Field
           label={t('标签')}
           hint={t('按主题归类，最多 5 个，逗号分隔；能按标签筛选，角色也能按标签查不对应具体文件的条目')}
@@ -704,6 +623,7 @@ const blankGlobal = (): GlobalLesson => ({
   rule: '',
   cause: '',
   paths: [],
+  tags: [],
   enabled: true,
   from: [],
   createdAt: new Date().toISOString(),
@@ -727,7 +647,8 @@ function globalDiff(saved: GlobalLesson[], draft: GlobalLesson[]) {
 export function GlobalLessonsSection() {
   const [saved, setSaved] = useState<GlobalLesson[] | null>(null)
   const [draft, setDraft] = useState<GlobalLesson[]>([])
-  const [open, setOpen] = useState('')
+  const list = useLessonList(draft)
+  const { open, setOpen } = list
   const [confirming, setConfirming] = useState(false)
   useEffect(() => {
     api
@@ -764,28 +685,30 @@ export function GlobalLessonsSection() {
           '全局教训会带进所有项目的对话，优先级低于项目教训和你当次的要求。角色改不了它：在项目设置的「教训」里用「提取全局教训」从项目教训里挑出通用的，或者在这里手动加；所有修改都要你确认后才保存。',
         )}
       </p>
-      <div className="flex items-center gap-2">
-        <span className="flex-1 text-xs text-subtle">{t('{n} 条', { n: draft.length })}</span>
+      <LessonSearchRow list={list}>
+        <span className="text-xs text-subtle">{t('{n} 条', { n: draft.length })}</span>
         <Button
           size="sm"
           variant="secondary"
           onClick={() => {
-            const l = blankGlobal()
+            const l = { ...blankGlobal(), tags: list.newTags() }
             setDraft((ls) => [l, ...ls])
-            setOpen(l.id)
+            list.added(l)
           }}
         >
           <Plus className="h-3.5 w-3.5" />
           {t('加一条')}
         </Button>
-      </div>
+      </LessonSearchRow>
+      {draft.length > 0 && <LessonTagChips list={list} />}
       {draft.length === 0 && (
         <EmptyPanel size="sm" className="text-xs leading-relaxed">
           {t('还没有全局教训。项目教训攒了一些以后，到项目设置的「教训」里点「提取全局教训」。')}
         </EmptyPanel>
       )}
+      {draft.length > 0 && list.filtered.length === 0 && <LessonTabEmpty list={list} />}
       <ul className="flex flex-col gap-2">
-        {draft.map((l) => {
+        {list.shown.map((l) => {
           const expanded = open === l.id || !l.title.trim()
           return (
             <li key={l.id} className={cn('rounded-xl bg-card shadow-card', !l.enabled && 'opacity-60')}>
@@ -802,8 +725,13 @@ export function GlobalLessonsSection() {
                   />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate text-body font-medium">{l.title || t('（还没写规则）')}</span>
-                    <span className="truncate text-caption text-subtle">
-                      {l.from.length ? t('来自 {names}', { names: l.from.join('、') }) : t('手动添加')}
+                    <span className="flex min-w-0 items-center gap-2 text-caption text-subtle">
+                      <span className="truncate">
+                        {l.from.length ? t('来自 {names}', { names: l.from.join('、') }) : t('手动添加')}
+                      </span>
+                      {l.tags.length > 0 && (
+                        <span className="shrink-0 truncate">{l.tags.map((x) => `#${x}`).join(' ')}</span>
+                      )}
                     </span>
                   </span>
                 </button>
@@ -822,23 +750,21 @@ export function GlobalLessonsSection() {
               </div>
               {expanded && (
                 <div className="flex flex-col gap-3 border-t px-3.5 py-3.5">
-                  <LessonFields global lesson={l} onChange={(p) => patch(l.id, p)} />
+                  <LessonFields global lesson={l} knownTags={list.tags} onChange={(p) => patch(l.id, p)} />
                 </div>
               )}
             </li>
           )
         })}
       </ul>
+      <LessonMore list={list} />
       {dirty && (
-        <div className="sticky bottom-0 flex items-center gap-2 rounded-xl bg-card px-4 py-2.5 shadow-pop">
-          <span className="flex-1 text-xs text-muted">{t('有未保存的修改，确认后才会生效')}</span>
-          <Button size="sm" variant="ghost" onClick={() => setDraft(saved)}>
-            {t('撤销')}
-          </Button>
-          <Button size="sm" disabled={invalid} onClick={() => setConfirming(true)}>
-            {t('保存…')}
-          </Button>
-        </div>
+        <UnsavedBar
+          onReset={() => setDraft(saved)}
+          onSave={() => setConfirming(true)}
+          saveText={t('保存…')}
+          disabled={invalid}
+        />
       )}
       <ConfirmDialog
         open={confirming}

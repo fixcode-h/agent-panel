@@ -37,10 +37,16 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
       .catch(() => errors.push('项目下拉：点了「运营后台」，切换器没换成它'))
     if (!/#\/projects\//.test(p.url())) errors.push('项目下拉：选了项目没有打开项目首页')
     // 图标栏只放通用入口，项目工具在侧栏里
-    for (const name of ['技能与 MCP', '经验与文档'])
+    for (const name of ['技能与 MCP', '知识'])
       if (!(await p.locator('[data-sidebar]').getByRole('button', { name }).count()))
         errors.push(`项目工具：侧栏没有「${name}」`)
     await check(p, '侧栏-切换项目后', ['运营后台', '项目工具'])
+    // 侧栏「知识」和项目设置 →「知识」是同一个组件：一样的页签、一样的教训列表（以前只有经验一页）
+    await p.locator('[data-sidebar]').getByRole('button', { name: '知识', exact: true }).click()
+    await p.locator('[data-project-knowledge]').waitFor({ timeout: 5000 })
+    await check(p, '侧栏-知识整页', ['知识 · 运营后台', '教训', '经验', '候选', '去处', '提炼', '项目教训'])
+    await p.locator('[data-project-knowledge]').getByRole('tab', { name: '经验' }).click()
+    await check(p, '侧栏-知识整页-经验', ['项目经验'])
   }
   await p.goto(base + '#/projects')
   await p.locator('[data-all-projects] [data-project-name]').first().waitFor({ timeout: 10000 })

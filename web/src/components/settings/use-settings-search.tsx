@@ -7,7 +7,7 @@ import * as pp from '@/plugins/PluginParamsNav'
 import { revealSetting } from '@/components/settings/section-nav'
 import type { SettingsHitGroup } from '@/components/settings/SettingsSearch'
 import { fillVars, searchSettings, searchTerms, type SettingsItem } from '@/lib/settings-search'
-import { cliPage, type Section } from '@/components/settings/settings-sections'
+import { ROW_SECTION, cliPage, type Section } from '@/components/settings/settings-sections'
 import settingsIndex from 'virtual:settings-index'
 
 /**
@@ -96,7 +96,7 @@ export function useSettingsSearch({
   useEffect(() => setHit(0), [query])
   const pick = (it: SettingsItem) => {
     setQuery('')
-    onSection(it.section)
+    onSection(it.isSection ? it.section : (ROW_SECTION[it.section] ?? it.section))
     if (it.isSection) return
     const css = (v: string) => CSS.escape(v)
     revealSetting(

@@ -36,8 +36,8 @@ export const GrantsSection = lazy(() =>
 export const ReadAloudSection = lazy(() =>
   import('@/components/settings/ReadAloudSection').then((m) => ({ default: m.ReadAloudSection })),
 )
-export const ExperienceSection = lazy(() =>
-  import('@/components/settings/ExperienceSection').then((m) => ({ default: m.ExperienceSection })),
+export const KnowledgeSettingsSection = lazy(() =>
+  import('@/components/settings/KnowledgeSettingsSection').then((m) => ({ default: m.KnowledgeSettingsSection })),
 )
 export const ChatMemorySection = lazy(() =>
   import('@/components/settings/ChatMemorySection').then((m) => ({ default: m.ChatMemorySection })),

@@ -1,4 +1,4 @@
-import { Gamepad2, Lightbulb, Sparkles, Table2 } from 'lucide-react'
+import { Gamepad2, GraduationCap, Sparkles, Table2 } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { cn } from '@/lib/utils'
 import { popoverPanel } from '@/components/ui/menu'
@@ -37,7 +37,7 @@ export function ProjectSidebarSpecimen() {
         <ProjectToolRow icon={Table2} label="表格" meta="312 张" on />
         <ProjectToolRow icon={Gamepad2} label="UE" dot="本次日志有错误" />
         <ProjectToolRow icon={Sparkles} label={t('技能与 MCP')} meta="4 + 9" />
-        <ProjectToolRow icon={Lightbulb} label={t('经验与文档')} />
+        <ProjectToolRow icon={GraduationCap} label={t('知识')} />
         {/* 当前项目的对话：进行中，再按今天 / 昨天 / 前天分组，更早的收起；行尾状态做轻，选中是 bg-sel */}
         <p className={cn('px-2.5 pt-2', SIDEBAR_GROUP_LABEL)}>{t('进行中')}</p>
         <div className={cn(sidebarTaskRowClass(true, false), 'px-2.5')}>

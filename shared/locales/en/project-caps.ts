@@ -65,10 +65,16 @@ export const EN_PROJECT_CAPS: Record<string, string> = {
   '派子对话、问你、等你操作、记教训等面板自带的工具':
     'Built-in panel tools: sub-conversations, asking you, waiting for you, recording lessons and more',
   探查项目能力的参数不对: 'Invalid parameters for probing project capabilities',
-  // 盖住侧栏的项目工具页（UE、表格）和「经验与文档」整页
+  // 盖住侧栏的项目工具页（UE、表格）和「知识」整页
   回到项目对话: 'Back to project chats',
   '回到项目对话：{name}': 'Back to project chats: {name}',
-  '经验与文档 · {name}': 'Experience & docs · {name}',
+  '知识 · {name}': 'Knowledge · {name}',
+  '教训管防错，经验管提速。和项目设置里的「知识」是同一个页面、同一份数据，改哪边都一样。':
+    'Lessons prevent mistakes, experience speeds things up. This is the same page and data as "Knowledge" in project settings; edits on either side are the same.',
+  在项目设置里打开: 'Open in project settings',
+  '教训有未保存的修改，点保存后才会生效': 'Lessons have unsaved changes; they take effect after you save',
+  '项目在别处被修改过，已刷新，请再点一次「保存」':
+    'The project was changed elsewhere and has been refreshed. Click "Save" again',
   // 「技能与 MCP」页只留一排筛选，项目自己的技能、MCP 的操作都在「项目自己的」行上
   '全部导入 MCP（{n}）': 'Import all MCP ({n})',
   '用 AI 排查项目的 MCP 配置': "Diagnose the project's MCP configs with AI",

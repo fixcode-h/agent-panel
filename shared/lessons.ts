@@ -455,6 +455,7 @@ export function applyGlobalChanges(list: GlobalLesson[], changes: GlobalLessonCh
       rule: c.rule,
       cause: c.cause,
       paths: c.paths,
+      tags: [],
       enabled: true,
       from: from ? [from] : [],
       createdAt: now,

@@ -28,19 +28,33 @@ export const isKnowledgeSection = (s: string) => KNOWLEDGE_TABS.some((x) => x.ke
 const shown = (tab: KnowledgeTab, project?: Project) =>
   tab.needs === 'any' || (tab.needs === 'project' ? !!project : !!project?.path)
 
-/** 「知识」页顶上的页签条 */
+/** 这个项目能看到的页签（新建项目只有教训，没设目录的没有经验） */
+export const projectKnowledgeTabs = (project?: Project) => KNOWLEDGE_TABS.filter((x) => shown(x, project))
+
+/** 设置 →「知识」（全局）的页签：全局只有教训和经验的开关，候选、去处、提炼都是按项目的 */
+export const GLOBAL_KNOWLEDGE_TABS: Pick<KnowledgeTab, 'key' | 'label' | 'icon'>[] = [
+  { key: 'lessons', label: () => t('教训'), icon: GraduationCap },
+  { key: 'experience', label: () => t('经验'), icon: Lightbulb },
+]
+
+/**
+ * 「知识」页顶上的页签条：项目设置、侧栏「知识」整页、设置里的全局「知识」共用，
+ * 三处页签的样子和切换一致，只是页签清单不同
+ */
 export function KnowledgeTabBar({
+  tabs,
   section,
   onSection,
-  project,
+  className = '-mt-1 mb-1',
 }: {
+  tabs: Pick<KnowledgeTab, 'key' | 'label' | 'icon'>[]
   section: string
   onSection: (s: string) => void
-  project?: Project
+  className?: string
 }) {
   return (
-    <TabBar variant="underline" label={t('知识页签')} className="-mt-1 mb-1">
-      {KNOWLEDGE_TABS.filter((x) => shown(x, project)).map((x) => {
+    <TabBar variant="underline" label={t('知识页签')} className={className}>
+      {tabs.map((x) => {
         const Icon = x.icon
         return (
           <TabItem

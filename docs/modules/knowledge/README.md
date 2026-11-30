@@ -23,22 +23,26 @@
 
 ## 入口
 
-| 文件                                                  | 做什么                                                                                          |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `shared/knowledge/push.ts`                            | 匹配规则：命令、路径、报错指纹；`pushable` 不推已沉淀的                                         |
-| `server/hooks/knowledge-push.ts`                      | push-lessons 钩子：工具前推教训和经验、报错后推、标到工具行；上下文压缩后清「推过」             |
-| `server/hooks/knowledge-skill-push.ts`                | 沉淀进技能的教训对上时推整份技能；写进 AGENTS.md 的报错对上记「又犯」                           |
-| `server/hooks/knowledge-capture.ts`                   | 当场捕获（失败后改对）和反馈（帮上 / 推了还犯 / 漏推）                                          |
-| `shared/knowledge/destination.ts`                     | 去处判定（钩子 → 停用 → 技能 → AGENTS.md）、标已沉淀、恢复、沉淀后又犯的计数                    |
-| `shared/knowledge/skill-draft.ts`、`agents-block.ts`  | 技能草稿和 SKILL.md 读写；AGENTS.md 里面板那一段的读写和上限                                    |
-| `shared/knowledge/destination-view.ts`                | 去处接口的共用逻辑：正式后端和演示后端都调                                                      |
-| `server/knowledge/destination-routes.ts`、`skills.ts` | 去处接口（契约 `shared/api-contract/knowledge.ts`）、技能文件读写                               |
-| `server/knowledge/distill-routes.ts`                  | 提炼：面板改进建议、补没配上的查询（开对话）；教训转钩子（并标已沉淀）                          |
-| `web/src/components/projects/knowledge/`              | 项目设置「知识」：页签注册表 `knowledge-tabs.tsx`、去处页、技能草稿、AGENTS.md 预览、候选、提炼 |
-| `web/src/components/ui/destination-badge.tsx`         | 沉淀去处小标（组件微调「沉淀去处小标」）                                                        |
+| 文件                                                           | 做什么                                                                                                  |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `shared/knowledge/push.ts`                                     | 匹配规则：命令、路径、报错指纹；`pushable` 不推已沉淀的                                                 |
+| `server/hooks/knowledge-push.ts`                               | push-lessons 钩子：工具前推教训和经验、报错后推、标到工具行；上下文压缩后清「推过」                     |
+| `server/hooks/knowledge-skill-push.ts`                         | 沉淀进技能的教训对上时推整份技能；写进 AGENTS.md 的报错对上记「又犯」                                   |
+| `server/hooks/knowledge-capture.ts`                            | 当场捕获（失败后改对）和反馈（帮上 / 推了还犯 / 漏推）                                                  |
+| `shared/knowledge/destination.ts`                              | 去处判定（钩子 → 停用 → 技能 → AGENTS.md）、标已沉淀、恢复、沉淀后又犯的计数                            |
+| `shared/knowledge/skill-draft.ts`、`agents-block.ts`           | 技能草稿和 SKILL.md 读写；AGENTS.md 里面板那一段的读写和上限                                            |
+| `shared/knowledge/destination-view.ts`                         | 去处接口的共用逻辑：正式后端和演示后端都调                                                              |
+| `server/knowledge/destination-routes.ts`、`skills.ts`          | 去处接口（契约 `shared/api-contract/knowledge.ts`）、技能文件读写                                       |
+| `server/knowledge/distill-routes.ts`                           | 提炼：面板改进建议、补没配上的查询（开对话）；教训转钩子（并标已沉淀）                                  |
+| `web/src/components/projects/knowledge/`                       | 项目设置「知识」：页签注册表 `knowledge-tabs.tsx`、去处页、技能草稿、AGENTS.md 预览、候选、提炼         |
+| `knowledge/ProjectKnowledgePage.tsx`、`use-knowledge-draft.ts` | 侧栏项目工具「知识」整页：和项目设置同一个 `KnowledgeSection`，自带草稿和保存条                         |
+| `knowledge/lesson-list.tsx`                                    | 教训列表共用的搜索、按标签分页、分批显示（项目教训和全局教训都用）                                      |
+| `web/src/components/settings/KnowledgeSettingsSection.tsx`     | 设置「知识」（全局）：教训、经验两个页签，同一个页签条；旧节 id `experience`、`global-lessons` 映射过来 |
+| `web/src/components/ui/destination-badge.tsx`                  | 沉淀去处小标（组件微调「沉淀去处小标」）                                                                |
 
 ## 要注意
 
 - 状态只看工具调用和命中计数，不看模型回复的文字（ADR 0041 / 0049）。写技能、写 AGENTS.md 都是面板自己写文件，写完当场标已沉淀。
 - 去处页直接改服务端的教训，写完要把返回的教训换进项目设置的草稿，不然随后「确认」会把已沉淀盖回去（`KnowledgeSection.tsx` 的 `onSaved`）。
+- 「知识」三个入口（项目设置、侧栏整页、设置里的全局）用同一套组件（用户 2026-11-30 指出侧栏「经验与文档」和项目设置不一样后统一）：加页签只改 `knowledge-tabs.tsx` 的注册表，别再给某个入口单写一页。
 - 只写项目根目录的 AGENTS.md（用户 2026-11-28 定），不写全局的、不写 CLAUDE.md。
