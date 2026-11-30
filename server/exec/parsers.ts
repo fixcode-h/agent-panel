@@ -236,6 +236,18 @@ export const oneLine = (s: string, n = 120) => {
   return t.length > n ? t.slice(0, n) + '…' : t
 }
 
+/**
+ * 读文件带了行范围（offset / limit）时写成「第 a–b 行」：同一个文件分两段读，卡片上原来看着像重复读了两次（用户 2026-11-30）。
+ * Claude Code、Pi 的 offset 从 1 数；没给范围（整份读）时不写
+ */
+function readRange(input: any) {
+  const from = Number(input?.offset ?? input?.start_line ?? 0)
+  const limit = Number(input?.limit ?? 0)
+  if (from > 0 && limit > 0) return t('第 {a}–{b} 行', { a: from, b: from + limit - 1 })
+  if (from > 0) return t('从第 {a} 行', { a: from })
+  return limit > 0 ? t('前 {n} 行', { n: limit }) : ''
+}
+
 function rel(cwd: string, p: unknown) {
   if (typeof p !== 'string' || !p) return ''
   const r = path.isAbsolute(p) ? path.relative(cwd, p) : p
@@ -253,7 +265,7 @@ function claudeTool(name: string, input: any, cwd: string): CliEvent {
   })
   switch (name) {
     case 'Read':
-      return tool({ kind: 'read', label: file })
+      return tool({ kind: 'read', label: file, detail: readRange(input) })
     case 'Write': {
       const add = lines(input?.content)
       return {
@@ -743,7 +755,8 @@ function genericTool(name: string, input: any, cwd: string): CliEvent {
       file: file ? { path: file, add, del } : undefined,
     }
   }
-  if (/read|view|cat|open/.test(n)) return { type: 'tool', tool: { kind: 'read', label: file || name, detail: '' } }
+  if (/read|view|cat|open/.test(n))
+    return { type: 'tool', tool: { kind: 'read', label: file || name, detail: readRange(input) } }
   if (/bash|shell|exec|command|terminal|run/.test(n))
     return {
       type: 'tool',
