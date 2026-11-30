@@ -52,3 +52,15 @@ test('列项目工具（不含全局的），起工具时按参数展开并交�
   await assert.rejects(spawnProjectTool('p1', 'lua-inc', {}, { source: 'test', title: 't' }), /缺参数 filelist/)
   await assert.rejects(spawnProjectTool('p1', 'only-here', {}, { source: 'test', title: 't' }), /没有 id 为 only-here/)
 })
+
+test('项目工具跑完通知订阅的插件，全局工具不通知，退订后不再收到', async () => {
+  const { onProjectToolRun, noteProjectToolRun } = await import('./host.ts')
+  const { noteRun } = await import('./store.ts')
+  const got: string[] = []
+  const off = onProjectToolRun((e) => got.push(`${e.projectId}:${e.id}:${e.ok}`))
+  noteProjectToolRun('p1', 'lua-inc', { ok: true, ms: 10 })
+  noteRun('global', 'only-here', undefined, { at: '', ok: true, ms: 1, summary: '' })
+  off()
+  noteProjectToolRun('p1', 'lua-inc', { ok: false, ms: 10 })
+  assert.deepEqual(got, ['p1:lua-inc:true'])
+})

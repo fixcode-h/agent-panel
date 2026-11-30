@@ -22,6 +22,23 @@ const lastRuns = new Map<string, NonNullable<ToolEntry['last']>>() // 模块状�
 const runKey = (scope: ToolScope, id: string, projectId?: string) =>
   `${scope}:${scope === 'project' ? projectId : ''}:${id}`
 
+/** 一个工具跑完了（noteRun 记下的那一次）：插件按它知道「Lua 编译完了」「导完表了」，不用各自包一层 */
+export interface ToolRunEvent {
+  scope: ToolScope
+  id: string
+  projectId?: string
+  ok: boolean
+  ms: number
+}
+
+const runListeners = new Set<(e: ToolRunEvent) => void>() // 模块状态：运行时订阅，插件启用时加、停用时退
+
+/** 订阅工具跑完的事件，返回退订函数 */
+export function onToolRun(fn: (e: ToolRunEvent) => void): () => void {
+  runListeners.add(fn)
+  return () => runListeners.delete(fn)
+}
+
 export function noteRun(
   scope: ToolScope,
   id: string,
@@ -29,6 +46,14 @@ export function noteRun(
   r: NonNullable<ToolEntry['last']>,
 ) {
   lastRuns.set(runKey(scope, id, projectId), r)
+  for (const fn of runListeners) {
+    try {
+      fn({ scope, id, ...(projectId ? { projectId } : {}), ok: r.ok, ms: r.ms })
+    } catch (e) {
+      // 订阅方（插件）出错不影响工具本身的结果，但要留痕
+      console.warn(`[custom-tools] 工具跑完的订阅出错：${(e as Error).message}`)
+    }
+  }
 }
 
 export async function projectToolsDir(projectId: string) {
