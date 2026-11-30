@@ -15,7 +15,7 @@ import { currentShell } from '../shells.ts'
 import { spawnTracked } from '../exec/tracked.ts'
 import { checkoutWrites } from './checkout.ts'
 import { prepare } from './run.ts'
-import { findTool, listTools, noteRun } from './store.ts'
+import { findTool, listTools, noteRun, onToolRun } from './store.ts'
 
 /** 给插件界面列的一项：选工具的下拉、按参数提示能不能用 */
 export interface ProjectToolBrief {
@@ -102,4 +102,14 @@ export async function spawnProjectTool(
 /** 插件跑完记一笔：「技能与 MCP → 工具」列表上的最近一次运行和 Agent 提示词的排序都用它 */
 export function noteProjectToolRun(projectId: string, id: string, r: { ok: boolean; ms: number; summary?: string }) {
   noteRun('project', id, projectId, { at: new Date().toISOString(), ok: r.ok, ms: r.ms, summary: r.summary ?? '' })
+}
+
+/**
+ * 项目工具跑完时通知插件（Agent 调用、插件按钮起的都算）：UE 插件据此在 Lua 编译、导表后告诉 GameTest 代码更新了，
+ * 下次测试自动重开 PIE。返回退订函数，插件停用时调
+ */
+export function onProjectToolRun(fn: (e: { projectId: string; id: string; ok: boolean; ms: number }) => void) {
+  return onToolRun((e) => {
+    if (e.scope === 'project' && e.projectId) fn({ projectId: e.projectId, id: e.id, ok: e.ok, ms: e.ms })
+  })
 }

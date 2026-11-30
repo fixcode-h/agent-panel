@@ -1,8 +1,8 @@
 import { childReviewOn } from '../children/review-policy.ts'
+import { editedSince } from '../../../shared/review/edited-since.ts'
 import { setChild } from '../../../shared/children/task-child.ts'
 import { bugOf } from '../../../shared/bug/task-bug.ts'
-import { readFile } from 'node:fs/promises'
-import path from 'node:path'
+import { tempLeftovers } from './temp-leftovers.ts'
 import { coreDefinition } from '../../../shared/builtin/core.ts'
 import { bugRecordDraft, diagnosisGate } from '../../../shared/bug/diagnosis.ts'
 import { fixBriefMd, fixBriefMissing, fixBriefOf, fixBriefPrompt } from '../../../shared/bug/fix-brief.ts'
@@ -79,19 +79,17 @@ export async function submitMerge(
     owned.map((c) => c.path),
   )
   if (diag) return { ok: false, info: diag }
-  // 用户报的 Bug（ADR 0046）：[排查-…] 临时日志清掉才收尾（文档里提到这个前缀的不算）
-  if (tk.bug?.kind === 'report') {
-    const left: string[] = []
-    for (const c of owned.filter((x) => !x.path.endsWith('.md'))) {
-      const body = await readFile(path.join(dir, c.path), 'utf8').catch(() => '')
-      if (body.includes('[排查-')) left.push(c.path)
+  // [排查-…] 临时代码清掉才收尾（文档里提到这个前缀的不算）：以前只管用户报的 Bug（ADR 0046），
+  // 碰杯测试复盘 A7：普通对话里查问题加的调用栈日志一样进了改动列表，收尾没人提醒、合回去才发现
+  const tempLeft = await tempLeftovers(
+    dir,
+    owned.map((c) => c.path),
+  )
+  if (tempLeft.length)
+    return {
+      ok: false,
+      info: `没有请求收尾：还有 [排查-…] 临时代码没删：\n${tempLeft.join('\n')}\n删掉（确实要留的按项目的日志规范改写、去掉前缀）再收尾。`,
     }
-    if (left.length)
-      return {
-        ok: false,
-        info: `没有请求收尾：这些文件里还有 [排查-…] 临时日志：${left.join('、')}。删掉（确实要留的按项目的日志规范改写）再收尾。`,
-      }
-  }
   // 后台还在跑的命令多半就是测试：没跑完就不算跑通，合进去后回收分支还会把它掐掉
   const pending = sc.background.list(childId).filter(awaitedJob)
   if (pending.length)
@@ -129,7 +127,9 @@ export async function submitMerge(
   // 改过文件才要评审：独立分支是 begin_edit 要改文件时才开的，开了就算交付代码；
   // 共用目录看这个对话记下的改动（Git 按差异算，P4 和没有版本管理时按 CLI 报的写文件）。只读排查不用评审
   // 全能对话的子对话（shared/parent-modes 的 childReview 是 onRequest）：评审只在用户要时才做，收尾不过评审门禁
-  const needReview = (own || tk.changes.length > 0) && (await childReviewOn(sc, tk))
+  // 合回过一次、之后没再改文件：上次的验收已经覆盖这些改动，不要求为没改代码的一轮再评审（A5）
+  const reviewedAlready = !!tk.mergedAt && !editedSince(tk.messages, tk.mergedAt)
+  const needReview = (own || tk.changes.length > 0) && !reviewedAlready && (await childReviewOn(sc, tk))
   const reviewOf = (o?: ReviewOverride) =>
     needReview &&
     reviewGate(
