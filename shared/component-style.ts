@@ -372,6 +372,16 @@ export const COMP_SPEC = {
     tone: bool(true, 'currentColor', 'var(--subtle)'),
   },
   /**
+   * 流程图运行时的连线（工作流图的 .edge-active、插件画布如 GameTest 共用）：正在走的那根线流动的虚线。
+   * 值是虚线的 dasharray（none 就是实线，动画照跑也看不出动）。flow 关掉只上色不流动；trail 开着时走过的线也慢慢流（默认只让正在走的那根动，一眼看出跑到哪）
+   */
+  flowEdge: {
+    flow: bool(true, '6 4', 'none'),
+    speed: pick('normal', { slow: '1.6s', normal: '0.9s', fast: '0.5s' }),
+    width: px(2, 1, 4),
+    trail: bool(false, '6 4', 'none'),
+  },
+  /**
    * 分区导航（web/src/components/ui/section-rail.tsx，UE 页这类插件页的图标轨 + 二级面板）：
    * count 关掉后角标只画圆点、不写数字（数字盖在圆点上，display:none 就露出圆点）；labels 是图标下面的小字
    */
