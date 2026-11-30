@@ -1032,3 +1032,21 @@ test('Claude Code：CLI 定义里登记了类别的工具名都按类别解析�
     }
   assert.ok(names.shell.includes('PowerShell'))
 })
+
+test('读文件带行范围时卡片写「第 a–b 行」：同一文件分段读不再像重复读了两次', () => {
+  const parse = claudeParser(CWD)
+  const read = (input: Record<string, unknown>, id: string) =>
+    summarize(
+      parse({
+        type: 'assistant',
+        message: {
+          id: `m-${id}`,
+          content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: `${CWD}/a.cpp`, ...input } }],
+        },
+      }),
+    ).tools[0]?.detail
+  assert.equal(read({ offset: 140, limit: 80 }, 'r1'), '第 140–219 行')
+  assert.equal(read({ offset: 17 }, 'r2'), '从第 17 行')
+  assert.equal(read({ limit: 120 }, 'r3'), '前 120 行')
+  assert.equal(read({}, 'r4'), '')
+})

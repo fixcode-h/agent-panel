@@ -88,6 +88,9 @@ export const EN_SERVER: Record<string, string> = {
   待办: 'Todos',
   更新待办清单: 'Update todo list',
   '{n} 项': '{n} items',
+  '第 {a}–{b} 行': 'lines {a}–{b}',
+  '从第 {a} 行': 'from line {a}',
+  '前 {n} 行': 'first {n} lines',
   命令: 'Command',
   '（还有 {n} 个字符没有显示）': '({n} more characters not shown)',
 
