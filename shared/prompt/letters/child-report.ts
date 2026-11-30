@@ -67,12 +67,20 @@ export interface ChildStatusLetter {
   summary: string
   /** 摘要截掉了全文时：fullSummaryAt 的结果 */
   fullAt?: string
+  /**
+   * 中断、失败时还没做完的计划步骤和它收到的最后一条要求（碰杯复盘 A6）：以前只报「已中断」，
+   * 父对话不知道哪些做了一半（E 类选项点不了、Z 改 0 只做了一半），换人接手时又从头问一遍
+   */
+  left?: string[]
+  lastAsk?: string
 }
 
 /** 【子对话状态】信的正文 */
 export function childStatusLetter(l: ChildStatusLetter): string {
   const direct = l.userDirect ? `\n用户在这个子对话里直接交代过：${l.userDirect}` : ''
-  return `【子对话状态】「${l.title}」（id ${l.id}）${l.why}${l.next}${direct}${l.summary ? `\n最近的结果：${l.summary}${l.fullAt ? `\n（这是摘要。${l.fullAt}面板会自动给用户显示它的总结卡片，不用转述细节）` : ''}` : ''}`
+  const left = l.left?.length ? `\n未完成：${l.left.join('；')}` : ''
+  const ask = l.lastAsk ? `\n它收到的最后一条要求：${l.lastAsk}` : ''
+  return `【子对话状态】「${l.title}」（id ${l.id}）${l.why}${l.next}${direct}${left}${ask}${l.summary ? `\n最近的结果：${l.summary}${l.fullAt ? `\n（这是摘要。${l.fullAt}面板会自动给用户显示它的总结卡片，不用转述细节）` : ''}` : ''}`
 }
 
 /** 「合并中」没人在合，收尾请求退回待处理：留在父对话收件箱里让它重新 finish_child（why 是开头的原因） */

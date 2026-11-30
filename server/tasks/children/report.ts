@@ -21,6 +21,9 @@ import { childCountsOf } from './count.ts'
 
 /** 子对话的状态上报给父对话（ADR 0005）：去重的键、那封【子对话状态】信、父计划里等它那一步的说明 */
 
+/** 中断时交回的最后一条要求最多带多少字：够父对话认出是哪件事，全文在子对话里 */
+const LAST_ASK_MAX = 300
+
 /**
  * 上报去重的键：同一个结论只报一次。「未完成」按计划进度算（每轮结束都报的话，一个子对话来回跑几轮
  * 父对话就收到一串「未完成」，用户报过 20 分钟 13 条）；其余按这一轮算（每次失败、中断都要知道）
@@ -146,8 +149,18 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
               ? { kind: 'retry', id: tk.id }
               : null,
   )
+  // 中断、失败：没做完的步骤和最后一条要求一起交回（A6），父对话接着派或换人时不用再问一遍
+  const broke = r.state === 'stopped' || r.state === 'failed'
+  const lastAsk = broke
+    ? [...tk.messages]
+        .reverse()
+        .find((m) => m.role === 'user' && !m.panel)
+        ?.text.trim()
+    : ''
   // 用户直接在子对话里交代过新要求：不再单独发消息，这封汇报里带上原话
   const text = childStatusLetter({
+    left: broke ? openWork(tk).map((x) => `${x.id}「${x.title}」`) : undefined,
+    lastAsk: lastAsk ? (lastAsk.length > LAST_ASK_MAX ? `${lastAsk.slice(0, LAST_ASK_MAX)}…` : lastAsk) : undefined,
     title: tk.title,
     id: tk.id,
     why: agentWhy,
