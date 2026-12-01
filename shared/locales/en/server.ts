@@ -246,7 +246,11 @@ export const EN_SERVER: Record<string, string> = {
   '下载 {url}（{size}）': 'Downloading {url} ({size})',
   大小未知: 'unknown size',
   '下载 {version}': 'Downloading {version}',
-  '已下载 {done} / {total}': 'Downloaded {done} / {total}',
+  '已下载 {size}，{speed}/s': 'Downloaded {size}, {speed}/s',
+  '已下载 {size}，{seconds} 秒没有收到数据（{limit} 秒没有数据会改用 npm 安装）':
+    'Downloaded {size}, no data for {seconds}s (switches to npm after {limit}s without data)',
+  '接着上次的下载：已有 {size}': 'Resuming the previous download: {size} already here',
+  '{seconds} 秒没有收到数据，下载卡住了': 'No data for {seconds}s, the download is stuck',
   '下载完成，校验 SHA256…': 'Download finished, verifying SHA256…',
   校验文件: 'Verifying file',
   '文件校验没通过（SHA256 对不上），已删除，请重试':

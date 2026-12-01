@@ -10,7 +10,7 @@ const script = '#!/bin/sh\necho "setup $@"\n'
 const sum = createHash('sha256').update(script).digest('hex')
 
 /** 假的下载站：latest、manifest、可执行文件；下载请求按次数记下来 */
-function site(o: { checksum?: string; down?: boolean } = {}) {
+function site(o: { checksum?: string; down?: boolean; hang?: boolean } = {}) {
   const hits: string[] = []
   const fetch = async (url: string, init?: { signal?: AbortSignal | null }) => {
     hits.push(url)
@@ -24,6 +24,17 @@ function site(o: { checksum?: string; down?: boolean } = {}) {
       for (const p of ['win32-x64', 'win32-arm64'])
         platforms[p] = { binary: 'claude.exe', checksum: o.checksum ?? sum, size: script.length }
       return new Response(JSON.stringify({ version: '9.9.9', platforms }))
+    }
+    if (o.hang) {
+      // 只给一点数据就再也不动（用户那边卡在「已下载 579 B」）：取消时才报错
+      const signal = init?.signal
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('#!'))
+          signal?.addEventListener('abort', () => c.error(new Error('aborted')))
+        },
+      })
+      return new Response(body, { headers: { 'content-length': String(script.length) } })
     }
     return new Response(script, { headers: { 'content-length': String(script.length) } })
   }
@@ -85,4 +96,15 @@ test('取消：原样抛出，不当成连不上（不会再去跑 npm）', asyn
   ac.abort()
   const { c } = ctx(site().fetch, ac.signal)
   await assert.rejects(installRelease({ base: BASE, setup: ['install'] }, c), (e) => !(e instanceof ReleaseUnreachable))
+})
+
+test('下载卡住：一段时间没收到数据就停掉，抛 ReleaseUnreachable 让调用方改用 npm', async () => {
+  const { c, lines } = ctx(site({ hang: true }).fetch)
+  const started = Date.now()
+  await assert.rejects(
+    installRelease({ base: BASE, setup: ['install'] }, { ...c, stallMs: 1500 }),
+    (e) => e instanceof ReleaseUnreachable && /没有收到数据|No data/.test(e.message),
+  )
+  assert.ok(Date.now() - started < 10_000, '应该按 stallMs 很快停下')
+  assert.ok(!lines.some((l) => l.includes('setup install')))
 })
