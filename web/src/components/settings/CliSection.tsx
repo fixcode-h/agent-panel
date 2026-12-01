@@ -1,11 +1,9 @@
 import { ModelPriceField } from './ModelPrice'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from '@/lib/toast'
 import {
   ArrowUpCircle,
   ChevronRight,
-  CircleAlert,
-  CircleCheck,
   Download,
   Loader2,
   RefreshCw,
@@ -14,7 +12,6 @@ import {
   SquareTerminal,
   Trash2,
   TriangleAlert,
-  X,
 } from 'lucide-react'
 import { CLIS, MODEL_TIERS, getCli, type CliDefinition, type ModelTier } from '@shared/clis'
 import {
@@ -53,7 +50,6 @@ import { Switch } from '@/components/ui/switch'
 import { Segmented } from '@/components/ui/segmented'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { CommandPreview } from '@/components/agents/CommandPreview'
-import { AiFixButton } from '@/components/ui/ai-fix'
 import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
 import { Card } from '@/components/ui/card'
@@ -67,6 +63,7 @@ import { CliSkills } from './CliSkills'
 import { CliPackages } from './CliPackages'
 import { CliVersionHint } from './CliVersionHint'
 import { CliConfigSettings } from './CliConfigSettings'
+import { InstallLog } from './CliInstallLog'
 
 export const envToText = (env: CliSettings['env']) => env.map((e) => `${e.key}=${e.value}`).join('\n')
 export const textToEnv = (text: string) =>
@@ -112,90 +109,6 @@ function useCliInstaller(def: CliDefinition) {
       ),
   )
   return { job, running, start, clear: () => clearInstallJob(def.id), busy }
-}
-
-function InstallLog({
-  job,
-  name,
-  onClose,
-  onDetect,
-}: {
-  job: CliInstallJob
-  name: string
-  onClose: () => void
-  onDetect: () => void
-}) {
-  const [open, setOpen] = useState(job.status === 'failed')
-  const pre = useRef<HTMLPreElement>(null)
-  useEffect(() => {
-    if (job.status === 'failed') setOpen(true)
-  }, [job.status])
-  useEffect(() => {
-    if (pre.current) pre.current.scrollTop = pre.current.scrollHeight
-  }, [job.log, open])
-  const kind = job.action === 'uninstall' ? 'uninstall' : job.update ? 'update' : 'install'
-  const statusText = {
-    running: { install: t('正在安装…'), update: t('正在更新…'), uninstall: t('正在卸载…') },
-    done: { install: t('安装完成'), update: t('更新完成'), uninstall: t('卸载完成') },
-    failed: { install: t('安装没有成功'), update: t('更新没有成功'), uninstall: t('卸载没有成功') },
-  }[job.status === 'running' ? 'running' : job.status === 'done' ? 'done' : 'failed'][kind]
-  return (
-    <div
-      className={cn(
-        'mt-3 overflow-hidden rounded-xl border',
-        job.status === 'failed' ? 'border-danger/40 bg-danger/5' : job.status === 'done' ? 'border-success/30' : '',
-      )}
-    >
-      <div className="flex items-center gap-2 px-3.5 py-2.5 text-body">
-        {job.status === 'running' ? (
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent-text" />
-        ) : job.status === 'done' ? (
-          <CircleCheck className="h-4 w-4 shrink-0 text-success" />
-        ) : (
-          <CircleAlert className="h-4 w-4 shrink-0 text-danger" />
-        )}
-        <span className="min-w-0 flex-1">{statusText}</span>
-        {job.status === 'failed' && (
-          <AiFixButton
-            variant="ghost"
-            className="h-7 px-2 text-xs"
-            issue={() => ({
-              title: `${name}：${statusText}`,
-              error: [job.error, job.note].filter(Boolean).join('\n'),
-              command: job.command,
-              output: job.log.slice(-12_000),
-              topic: `cli:${job.cli}`,
-              onDone: onDetect,
-            })}
-          />
-        )}
-        <button
-          onClick={() => setOpen((o) => !o)}
-          className="cursor-pointer rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-sel hover:text-fg"
-        >
-          {open ? t('收起输出') : t('查看输出')}
-        </button>
-        {job.status !== 'running' && <IconButton icon={X} label={t('关闭')} onClick={onClose} />}
-      </div>
-      {job.error && <p className="px-3.5 pb-2 text-body leading-relaxed text-danger">{job.error}</p>}
-      {job.note && <p className="px-3.5 pb-2 text-body leading-relaxed text-muted">{job.note}</p>}
-      {job.status === 'failed' && (
-        <p className="flex flex-wrap items-center gap-2 px-3.5 pb-2.5 text-xs text-muted">
-          {t('在终端里运行')} <CopyText text={job.command} />
-        </p>
-      )}
-      {open && (
-        <pre
-          ref={pre}
-          className="max-h-56 overflow-auto border-t bg-field/60 px-3.5 py-2.5 font-mono text-caption leading-relaxed whitespace-pre-wrap text-muted"
-        >
-          <span className="text-subtle">$ {job.command}</span>
-          {'\n'}
-          {job.log || (job.status === 'running' ? t('等待输出…') : t('没有输出'))}
-        </pre>
-      )}
-    </div>
-  )
 }
 
 /**

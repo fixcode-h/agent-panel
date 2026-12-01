@@ -235,6 +235,29 @@ export const EN_SERVER: Record<string, string> = {
   '没有找到 {command}，没法运行安装命令。可以把下面的命令复制到终端里运行。':
     "Couldn't find {command}, so the install command can't run. Copy the command below and run it in a terminal.",
   '没有找到 brew。': 'brew not found.',
+  '{url} 返回 {status}': '{url} returned {status}',
+  查询最新版本: 'Checking latest version',
+  '查询最新版本：{url}': 'Checking latest version: {url}',
+  '没有拿到版本号（返回的不是版本号，可能是这个地区访问不了官方下载地址）':
+    "Didn't get a version number (the response wasn't a version; the official download site may not be reachable from this region)",
+  '最新版本 {version}': 'Latest version {version}',
+  读取版本清单: 'Reading version manifest',
+  '版本清单里没有这个平台：{platform}': 'The version manifest has no build for this platform: {platform}',
+  '下载 {url}（{size}）': 'Downloading {url} ({size})',
+  大小未知: 'unknown size',
+  '下载 {version}': 'Downloading {version}',
+  '已下载 {done} / {total}': 'Downloaded {done} / {total}',
+  '下载完成，校验 SHA256…': 'Download finished, verifying SHA256…',
+  校验文件: 'Verifying file',
+  '文件校验没通过（SHA256 对不上），已删除，请重试':
+    'File verification failed (SHA256 mismatch). It was deleted; please try again',
+  运行安装: 'Running installer',
+  '官方下载地址连不上：{error}': "Can't reach the official download site: {error}",
+  '改用 npm 安装（npm 按面板的代理和 npm 镜像设置下载）':
+    "Installing with npm instead (npm uses the panel's proxy and npm mirror settings)",
+  '已取消。': 'Canceled.',
+  '下载好了，但运行安装没有成功（{reason}），详细信息见下面的输出。':
+    "Downloaded, but the installer didn't succeed ({reason}). See the output below for details.",
   '没有找到 npm。请先安装 Node.js（https://nodejs.org），它自带 npm。':
     'npm not found. Install Node.js first (https://nodejs.org); it includes npm.',
   '超过 10 分钟还没有完成，已停止。可以复制下面的命令到终端里运行。':

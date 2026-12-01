@@ -447,6 +447,19 @@ export const CliSpec = z.object({
       install: z.object({ unix: z.array(z.string()).min(1), windows: z.array(z.string()).min(1) }),
       /** 已装原生版时的更新参数（交给原生命令本身） */
       update: z.array(z.string()).default(['update']),
+      /**
+       * 面板自己下载原生版（不跑 install 命令）：官方脚本下几百 MB 时一点输出都没有、连不上也不报错。
+       * 有它时按 `{base}/latest` 取版本、`{base}/{版本}/manifest.json` 取各平台的文件名、大小和 SHA256，
+       * 经面板的代理和断点续传下载 `{base}/{版本}/{平台}/{文件名}`，校验后用它运行 setup 参数完成安装；
+       * 官方地址连不上时退回 npm 安装 npmPackage。没有它时照旧运行 install 命令
+       */
+      release: z
+        .object({
+          base: z.string().url(),
+          /** 下载下来的可执行文件自己完成安装的参数（Claude Code 是 `install`） */
+          setup: z.array(z.string()).default(['install']),
+        })
+        .optional(),
     })
     .optional(),
   installHint: z.string().default(''),
