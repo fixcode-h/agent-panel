@@ -199,6 +199,7 @@ import { demoProjectMcp } from './demo-project-mcp'
 import { demoBrowserExt, demoStyles } from './demo-styles'
 import { agentDeleteError, checkWorkflow, workflowDeleteError } from '@shared/validate'
 import { demoMs } from './demo-speed'
+import { cancelDemoInstall, simulateReleaseInstall } from './demo-cli-install'
 import { DEMO_CSV, DEMO_FILES, DEMO_PRODUCTS_TS, DEMO_README, DEMO_SHEETS } from './demo-project-files'
 // 拆出去的演示接口：报错和校验、在跑的一轮、本机生图、进程面板、任务里的样例
 import { fail, parse } from './demo-http'
@@ -1193,8 +1194,23 @@ function cliAction(id: string, action: CliInstallJob['action']) {
     status: 'running',
     command: action === 'install' ? `npm install -g ${def.npmPackage}@latest` : `npm uninstall -g ${def.npmPackage}`,
     log: '',
+    startedAt: Date.now(),
   }
   installJobs.set(job.id, job)
+  const finish = () => {
+    const d = load()
+    d.installed = { ...d.installed, [id]: action === 'install' }
+    if (action === 'install') VERSIONS[id] = VERSIONS[id].replace(/\d+\.\d+\.\d+/, LATEST[id])
+    persist()
+    job.cliStatus = clis().find((c) => c.id === id)
+    job.status = 'done'
+  }
+  // 有原生版下载方式、还没装的（Claude Code）：照正式版的步骤演示下载进度和取消
+  const release = def.native?.release
+  if (release && action === 'install' && !clis().find((c) => c.id === id)?.installed) {
+    simulateReleaseInstall(job, release.base, finish)
+    return job
+  }
   const lines =
     action === 'install'
       ? [
@@ -1219,12 +1235,7 @@ function cliAction(id: string, action: CliInstallJob['action']) {
             '已经执行了卸载，但还能找到 C:\\Users\\demo\\AppData\\Roaming\\npm\\pi.cmd。它不是 npm 、Homebrew 或官方安装脚本装的，请手动删除这个文件，或用安装它的方式卸载。'
           return
         }
-        const d = load()
-        d.installed = { ...d.installed, [id]: action === 'install' }
-        if (action === 'install') VERSIONS[id] = VERSIONS[id].replace(/\d+\.\d+\.\d+/, LATEST[id])
-        persist()
-        job.cliStatus = clis().find((c) => c.id === id)
-        job.status = 'done'
+        finish()
       },
       demoMs(500 * (i + 1)),
     ),
@@ -1924,6 +1935,11 @@ async function route(method: string, url: string, body: unknown): Promise<unknow
       const latest = new Map<string, CliInstallJob>()
       for (const j of installJobs.values()) latest.set(j.cli, j)
       return [...latest.values()]
+    }
+    if (id === 'jobs' && seg[3] === 'cancel' && method === 'POST') {
+      const job = installJobs.get(sub ?? '') ?? fail('没有这个操作')
+      cancelDemoInstall(job)
+      return { ok: true }
     }
     if (id === 'jobs') return installJobs.get(sub ?? '') ?? fail('没有这个操作')
     if (id && (sub === 'install' || sub === 'uninstall')) return cliAction(id, sub)

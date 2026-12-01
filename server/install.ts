@@ -6,13 +6,15 @@ import { getCli } from '../shared/clis.ts'
 import type { CliInstallJob, CliStatus, CliUpdate } from '../shared/schema.ts'
 import { detectClis, invalidateClis } from './detect.ts'
 import { invalidateModels } from './models.ts'
-import { capture, childEnv, runProcess } from './exec/process.ts'
+import { capture, childEnv, exitReason, runProcess, type ProcessResult } from './exec/process.ts'
 import { brewName, forgetNativeCommand, nativeOf, NPM, npmCommandPath, resolveCommand } from './cli/source.ts'
 import { getSettings, saveSettings } from './settings.ts'
 import { cliSettings } from '../shared/settings.ts'
 import { rm } from 'node:fs/promises'
 import { t } from '../shared/i18n.ts'
 import { npmEnv } from './npm-env.ts'
+import { cliInstallContract as C } from '../shared/api-contract/cli-install.ts'
+import { installRelease, ReleaseUnreachable, type ReleaseSpec } from './cli/native-release.ts'
 
 const TIMEOUT = 10 * 60_000
 const isWin = process.platform === 'win32'
@@ -35,32 +37,30 @@ export const newer = (a?: string, b?: string) => {
   return false
 }
 
+type Step = { command: string; args: string[]; text: string }
+export type InstallStep = Step & {
+  pre?: Step[]
+  /** 要下载东西、按面板的代理设置走（npm 和原生安装脚本） */
+  proxy?: boolean
+  /** 面板自己下载原生版（见 server/cli/native-release.ts）；command / text 是失败时让用户复制去终端跑的官方命令 */
+  release?: ReleaseSpec
+}
+
+const npmStep = (args: string[]): Step => ({
+  command: NPM,
+  // npm 默认在下载完之前什么都不输出，http 级别的日志能让页面看到它在下载
+  // --foreground-scripts：npm 默认把包自己的安装脚本（postinstall）输出藏起来，脚本失败但退出码是 0 时
+  // （例如 Claude Code 没找到本平台的原生包、只留下占位的 claude.exe）页面上一点线索都没有
+  args: [...args, '--no-fund', '--no-audit', '--loglevel=http', '--foreground-scripts'],
+  text: `npm ${args.join(' ')}`,
+})
+
 /**
  * 按安装方式决定执行什么：没装时有官方原生安装方式的用它（Claude Code），其余用 npm 安装；
  * 已经装了就用它原来的方式更新或卸载
  */
-export function installPlan(
-  job: CliInstallJob,
-  pkg: string,
-  before?: CliStatus,
-):
-  | {
-      command: string
-      args: string[]
-      text: string
-      pre?: { command: string; args: string[]; text: string }[]
-      /** 要下载东西、按面板的代理设置走（npm 和原生安装脚本） */
-      proxy?: boolean
-    }
-  | 'native-remove' {
-  const npm = (args: string[]) => ({
-    command: NPM,
-    // npm 默认在下载完之前什么都不输出，http 级别的日志能让页面看到它在下载
-    // --foreground-scripts：npm 默认把包自己的安装脚本（postinstall）输出藏起来，脚本失败但退出码是 0 时
-    // （例如 Claude Code 没找到本平台的原生包、只留下占位的 claude.exe）页面上一点线索都没有
-    args: [...args, '--no-fund', '--no-audit', '--loglevel=http', '--foreground-scripts'],
-    text: `npm ${args.join(' ')}`,
-  })
+export function installPlan(job: CliInstallJob, pkg: string, before?: CliStatus): InstallStep | 'native-remove' {
+  const npm = npmStep
   const install = job.action === 'install'
   // 包改过名（例如 Pi 从 @mariozechner 搬到 @earendil-works）：两个包提供同一个命令，
   // 装新包前先卸掉旧的，否则 npm 会报 EEXIST
@@ -78,6 +78,7 @@ export function installPlan(
       args,
       text: [command, ...args.map((a) => (/\s/.test(a) ? `"${a}"` : a))].join(' '),
       proxy: true,
+      ...(native.release ? { release: native.release } : {}),
     }
   }
   if (!before?.installed) return withPre(npm(install ? ['install', '-g', `${pkg}@latest`] : ['uninstall', '-g', pkg]))
@@ -97,8 +98,78 @@ export function installPlan(
   return withPre(npm(install ? ['install', '-g', `${pkg}@latest`] : ['uninstall', '-g', pkg]))
 }
 
+interface ExecCtx {
+  job: CliInstallJob
+  pkg: string
+  signal: AbortSignal
+  append: (text: string) => void
+}
+
+/**
+ * 执行一种安装方式，输出实时记进 job.log；有 release 的先由面板自己下载原生版，
+ * 官方地址连不上时在日志里说明原因、改用 npm 安装（返回实际用的那一步，失败时让用户复制它）
+ */
+async function execStep(first: InstallStep, ctx: ExecCtx): Promise<{ how: InstallStep; r: ProcessResult }> {
+  const { job, signal, append } = ctx
+  let how = first
+  job.command = how.text
+  // npm 不认系统代理和面板设置里的代理，要显式交给它（见 server/npm-env.ts）；brew、claude update 不走这里
+  const usesNpm = how.command === NPM || (how.pre?.length ?? 0) > 0 || !!how.proxy
+  const net = usesNpm ? await npmEnv() : { env: childEnv([]) }
+  if (net.note) append(`# ${net.note}\n`)
+  const line = (l: string) => append(l + '\n')
+  if (how.release) {
+    try {
+      const r = await installRelease(how.release, {
+        signal,
+        env: net.env,
+        log: line,
+        raw: append,
+        progress: (p) => (job.progress = p),
+        timeoutMs: TIMEOUT,
+      })
+      return { how, r }
+    } catch (e) {
+      if (!(e instanceof ReleaseUnreachable) || signal.aborted) throw e
+      line(t('官方下载地址连不上：{error}', { error: e.message }))
+      line(t('改用 npm 安装（npm 按面板的代理和 npm 镜像设置下载）'))
+      how = npmStep(['install', '-g', `${ctx.pkg}@latest`])
+      job.command = how.text
+    }
+  }
+  job.progress = { phase: how.text }
+  // 先卸掉改名前的旧包；卸不掉也不拦着，npm 装新包时会再报具体原因
+  for (const step of how.pre ?? []) {
+    line(`$ ${step.text}`)
+    await runProcess({
+      command: step.command,
+      args: step.args,
+      cwd: homedir(),
+      env: net.env,
+      signal,
+      timeoutMs: TIMEOUT,
+      onLine: line,
+      onStderr: append,
+    })
+  }
+  if (how !== first || how.pre?.length) line(`$ ${how.text}`)
+  const r = await runProcess({
+    command: how.command,
+    args: how.args,
+    cwd: homedir(),
+    env: net.env,
+    signal,
+    timeoutMs: TIMEOUT,
+    onLine: line,
+    onStderr: append,
+  })
+  return { how, r }
+}
+
 export function installApi() {
   const jobs = new Map<string, CliInstallJob>()
+  /** 进行中的操作的取消开关（运行时） */
+  const aborts = new Map<string, AbortController>()
   // npm 上的最新版本，缓存 30 分钟；装完、点「重新检测」时重新查
   const latest = new Map<string, { at: number; version?: string; error?: string }>()
   const routes = new Hono()
@@ -117,13 +188,13 @@ export function installApi() {
     return job.action === 'install' ? t('安装失败，详细信息见下面的输出。') : t('卸载失败，详细信息见下面的输出。')
   }
 
-  async function run(job: CliInstallJob, pkg: string) {
+  async function run(job: CliInstallJob, pkg: string, signal: AbortSignal) {
     const append = (t: string) => {
       job.log = (job.log + t).slice(-12000)
     }
     const before = (await detectClis(true)).find((c) => c.id === job.cli)
     job.update = job.action === 'install' && !!before?.installed
-    const how = installPlan(job, pkg, before)
+    let how = installPlan(job, pkg, before)
     let r: { spawnError?: string; killed?: string | null; code: number | null }
     if (how === 'native-remove') {
       // 官方安装脚本装的原生版：删掉命令和版本文件（登录信息和 ~/.claude 里的配置不动）
@@ -141,33 +212,9 @@ export function installApi() {
         r = { code: 1 }
       }
     } else {
-      job.command = how.text
-      // npm 不认系统代理和面板设置里的代理，要显式交给它（见 server/npm-env.ts）；brew、claude update 不走这里
-      const usesNpm = how.command === NPM || (how.pre?.length ?? 0) > 0 || !!how.proxy
-      const net = usesNpm ? await npmEnv() : { env: childEnv([]) }
-      if (net.note) append(`# ${net.note}\n`)
-      // 先卸掉改名前的旧包；卸不掉也不拦着，npm 装新包时会再报具体原因
-      for (const step of how.pre ?? []) {
-        append(`$ ${step.text}\n`)
-        await runProcess({
-          command: step.command,
-          args: step.args,
-          cwd: homedir(),
-          env: net.env,
-          timeoutMs: TIMEOUT,
-          onLine: (l) => append(l + '\n'),
-          onStderr: append,
-        })
-      }
-      r = await runProcess({
-        command: how.command,
-        args: how.args,
-        cwd: homedir(),
-        env: net.env,
-        timeoutMs: TIMEOUT,
-        onLine: (l) => append(l + '\n'),
-        onStderr: append,
-      })
+      const ran = await execStep(how, { job, pkg, signal, append })
+      how = ran.how
+      r = ran.r
     }
     forgetNativeCommand()
     invalidateClis()
@@ -199,7 +246,11 @@ export function installApi() {
       }
     }
     job.cliStatus = status
-    if (r.spawnError) {
+    if (signal.aborted || r.killed === 'stopped') {
+      job.status = 'failed'
+      job.canceled = true
+      job.error = t('已取消。')
+    } else if (r.spawnError) {
       job.status = 'failed'
       job.error =
         how !== 'native-remove' && how.command === 'brew'
@@ -210,6 +261,9 @@ export function installApi() {
     } else if (r.killed === 'timeout') {
       job.status = 'failed'
       job.error = t('超过 10 分钟还没有完成，已停止。可以复制下面的命令到终端里运行。')
+    } else if (r.code !== 0 && how !== 'native-remove' && how.release) {
+      job.status = 'failed'
+      job.error = t('下载好了，但运行安装没有成功（{reason}），详细信息见下面的输出。', { reason: exitReason(r) })
     } else if (r.code !== 0) {
       job.status = 'failed'
       job.error = hint(job, job.log)
@@ -267,25 +321,35 @@ export function installApi() {
       // 实际的命令在开始执行时按安装方式确定
       command: action === 'install' ? `npm install -g ${def.npmPackage}@latest` : `npm uninstall -g ${def.npmPackage}`,
       log: '',
+      startedAt: Date.now(),
     }
     // 页面只用每个 CLI 最近一次的记录，这个 CLI 以前结束的记录可以丢掉，免得一直攒在内存里
     for (const [id, j] of jobs) if (j.cli === def.id && j.status !== 'running') jobs.delete(id)
     jobs.set(job.id, job)
-    const work = run(job, def.npmPackage).catch((e) => {
-      job.status = 'failed'
-      job.error = (e as Error).message
-    })
+    const ac = new AbortController()
+    aborts.set(job.id, ac)
+    const work = run(job, def.npmPackage, ac.signal)
+      .catch((e) => {
+        job.status = 'failed'
+        job.canceled = ac.signal.aborted || undefined
+        job.error = ac.signal.aborted ? t('已取消。') : (e as Error).message
+      })
+      .finally(() => {
+        aborts.delete(job.id)
+        job.progress = undefined
+      })
     // 也登记进面板的后台任务列表（ADR 0075）：装 / 卸 CLI 时侧栏看得到；设置页照旧读这里的记录
     followJob(
       {
         source: 'panel',
         kind: `cli-${action}`,
         title: action === 'install' ? t('安装 {name}', { name: def.name }) : t('卸载 {name}', { name: def.name }),
+        cancel: () => ac.abort(),
       },
       work.then(() => {
         if (job.status === 'failed') throw new Error(job.error || t('失败'))
       }),
-      () => ({ phase: job.command }),
+      () => ({ phase: job.progress?.phase ?? job.command, done: job.progress?.done, total: job.progress?.total }),
     )
     return c.json(job, 202)
   })
@@ -318,6 +382,14 @@ export function installApi() {
     const latest = new Map<string, CliInstallJob>()
     for (const j of jobs.values()) latest.set(j.cli, j)
     return c.json([...latest.values()])
+  })
+
+  // 取消进行中的安装 / 卸载：停掉下载和正在跑的命令（npm、安装脚本）
+  routes.post(C.cancel.path.slice('/clis'.length), (c) => {
+    const job = jobs.get(c.req.param('jobId') ?? '')
+    if (!job) return c.json({ error: t('没有这个操作') }, 404)
+    aborts.get(job.id)?.abort()
+    return c.json({ ok: true })
   })
 
   routes.get('/jobs/:jobId', (c) => {

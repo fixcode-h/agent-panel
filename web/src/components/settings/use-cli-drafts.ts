@@ -102,7 +102,8 @@ export function useCliDrafts({
             uninstall: t('{name} 已卸载', { name }),
           }[kind],
         )
-      else
+      // 用户自己点的取消：卡片上已经写着「已取消」，不再弹失败提示
+      else if (!j.canceled)
         toast.error(
           {
             install: t('{name} 安装失败', { name }),

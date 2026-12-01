@@ -588,6 +588,12 @@ export interface CliInstallJob {
   update?: boolean
   /** 完成时的补充说明，例如「已改用 npm 安装的那个」 */
   note?: string
+  /** 开始时间：界面显示已用时间，没有输出时也看得出还在跑 */
+  startedAt?: number
+  /** 当前阶段和下载进度（字节）：没有 total 时界面显示不确定进度 */
+  progress?: { phase: string; done?: number; total?: number }
+  /** 用户点了取消 */
+  canceled?: boolean
 }
 
 /** 已安装版本和 npm 上的最新版本 */

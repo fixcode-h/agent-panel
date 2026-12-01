@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { CliInstallJob } from '@shared/schema'
 import { api } from './api'
+import { call } from './api/call'
+import { cliInstallContract } from '@shared/api-contract/cli-install'
 
 /**
  * 安装 / 更新 / 卸载的进度放在页面组件外面：切到别的 CLI、关掉设置再打开都还在，
@@ -66,6 +68,13 @@ export async function startInstall(cli: string, action: CliInstallJob['action'])
   emit()
   poll(j)
   return j
+}
+
+/** 取消进行中的安装 / 卸载：服务端停掉下载和命令，结果照常经轮询回来 */
+export async function cancelInstall(cli: string) {
+  const j = jobs.get(cli)
+  if (!j || j.status !== 'running') return
+  await call(cliInstallContract.cancel, { params: { jobId: j.id }, body: {} })
 }
 
 export function clearInstallJob(cli: string) {

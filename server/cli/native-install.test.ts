@@ -29,6 +29,8 @@ test('Claude Code 没装时默认用官方原生安装脚本，其他 CLI 仍用
   assert.ok(plan !== 'native-remove')
   assert.ok(plan.proxy, '安装脚本要下载，按面板的代理设置走')
   assert.match(plan.text, /claude\.ai\/install\.(sh|ps1)/)
+  // 面板自己下载原生版（进度、取消、连不上改用 npm），官方命令留给用户复制去终端跑
+  assert.ok(plan.release?.base.startsWith('https://'))
   const codex = installPlan(job('codex'), '@openai/codex')
   assert.ok(codex !== 'native-remove')
   assert.match(codex.text, /^npm install -g @openai\/codex@latest/)

@@ -491,4 +491,44 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     .catch(() => errors.push('浮条：点关闭后对话窗口没有关掉'))
   if (await p.getByText('停止 AI 排查？').count()) errors.push('浮条：点关闭还在弹确认框')
   await aiDock.waitFor({ state: 'detached', timeout: 5000 }).catch(() => errors.push('浮条：关掉窗口后浮条还在'))
+
+  // 原生版安装（Claude Code）：进度条和实时输出一起显示、能取消（用户 2026-12-01：装了很久只有「等待输出…」）。
+  // 演示里有对话正在用 Claude Code、卸载会被拦，所以开一页新的、把演示数据里的 Claude Code 改成没装
+  const q = await page({ width: 1440, height: 900 })
+  await q.goto(base)
+  await q.evaluate(() => {
+    const key = 'agent-panel-demo-v3'
+    const d = JSON.parse(localStorage.getItem(key) ?? '{}')
+    d.installed = { ...d.installed, claude: false }
+    localStorage.setItem(key, JSON.stringify(d))
+  })
+  await q.reload()
+  await q.getByRole('button', { name: '设置' }).first().click()
+  await q.getByRole('button', { name: 'Agent', exact: true }).first().click()
+  await q.getByRole('dialog').getByText('Claude Code', { exact: true }).first().click()
+  await q.getByRole('button', { name: '安装', exact: true }).first().click()
+  await q
+    .getByRole('progressbar', { name: '安装进度' })
+    .waitFor({ timeout: 5000 })
+    .catch(() => errors.push('设置-CLI-原生安装：没有进度条'))
+  await q
+    .getByText(/已下载 .* MB/)
+    .first()
+    .waitFor({ timeout: 5000 })
+    .catch(() => errors.push('设置-CLI-原生安装：输出里没有下载进度'))
+  await check(q, '设置-CLI-原生安装-进度', ['正在安装…', '下载 2.1.333', '终止', 'downloads.claude.ai'])
+  await q.getByRole('button', { name: '取消安装' }).click()
+  await q
+    .getByText('已取消安装')
+    .first()
+    .waitFor({ timeout: 5000 })
+    .catch(() => errors.push('设置-CLI-原生安装：点了取消没有停下'))
+  await check(q, '设置-CLI-原生安装-取消', ['已取消安装', '在终端里运行'])
+  await q.getByRole('button', { name: '安装', exact: true }).first().click()
+  await q
+    .getByText('安装完成')
+    .first()
+    .waitFor({ timeout: 20000 })
+    .catch(() => errors.push('设置-CLI-原生安装：重新安装没有装完'))
+  await check(q, '设置-CLI-原生安装-完成', ['安装完成', 'successfully installed'])
 })

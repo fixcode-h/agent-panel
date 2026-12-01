@@ -18,7 +18,11 @@
         "irm https://claude.ai/install.ps1 | iex"
       ]
     },
-    "update": ["update"]
+    "update": ["update"],
+    "release": {
+      "base": "https://downloads.claude.ai/claude-code-releases",
+      "setup": ["install"]
+    }
   },
   "docsUrl": "https://code.claude.com/docs",
   "color": "#c96442",
