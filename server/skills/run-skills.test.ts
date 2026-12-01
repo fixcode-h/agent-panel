@@ -12,7 +12,7 @@ process.env.USERPROFILE = home
 for (const k of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PI_CODING_AGENT_DIR']) delete process.env[k]
 
 const { setSkillActivation } = await import('./activation.ts')
-const { prepareRunSkills } = await import('./run-skills.ts')
+const { placeableSkillNames, prepareRunSkills } = await import('./run-skills.ts')
 const { isProjectSkill, projectSkillStore } = await import('./config.ts')
 const { installBundled, bundledStore } = await import('../bundled-skills.ts')
 const { readLibrary } = await import('../library.ts')
@@ -152,6 +152,17 @@ test('插件带的技能不再每轮带上：只进技能目录（由面板推�
   // 角色点名了插件技能（挂载能力的技能）：照样带上
   const m = await prepareRunSkills({ def: getCli('claude')!, projectId: 'p3', opened: [], roleSkills: ['archify'] })
   assert.ok(existsSync(path.join(m.args[1], '.claude/skills/archify/SKILL.md')))
+  // 用户点名的插件技能（角色没带）：认得出、带上，并在提示里说在哪（2026-12-01 实跑：猜路径读不到就去磁盘上翻）
+  assert.ok((await placeableSkillNames('claude')).includes('archify'))
+  const n = await prepareRunSkills({
+    def: getCli('claude')!,
+    projectId: 'p3',
+    opened: [],
+    roleSkills: [],
+    named: ['archify'],
+  })
+  assert.ok(n.names.includes('archify'))
+  assert.match(n.note, /用户点名的技能 `archify`/)
 
   // 「/」菜单里也有它，由面板展开
   const cmds = await pluginSkillCommands()

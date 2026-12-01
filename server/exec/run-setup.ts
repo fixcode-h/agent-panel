@@ -12,7 +12,7 @@ import { agentRun, cliSettings, defaultCli } from '../../shared/settings.ts'
 import { withTaskModel } from '../../shared/tasks/run.ts'
 import { composeRole, nodeAgentRun, roleSkillNames } from '../../shared/agents/role.ts'
 import { fillSkills } from '../../shared/expose.ts'
-import { withSkillDir } from '../../shared/skill-guide.ts'
+import { RETIRED_SKILLS, withSkillDir } from '../../shared/skill-guide.ts'
 import { turnRole } from '../../shared/conv-mode.ts'
 import { promptUserNameRules } from '../../shared/prompt-lang.ts'
 import type { AgentCall } from '../../shared/engine/host.ts'
@@ -34,7 +34,8 @@ import { launchOptions } from './launch-options.ts'
 import { pluginRunTools } from './plugin-run.ts'
 import { systemNote } from './recovery.ts'
 import { makeAlert } from '../../shared/alerts.ts'
-import { prepareRunSkills, type RunSkills } from '../skills/run-skills.ts'
+import { placeableSkillNames, prepareRunSkills, type RunSkills } from '../skills/run-skills.ts'
+import { skillsNamedIn } from '../../shared/skills/activation.ts'
 import { projectMcpForRun } from '../mcp-library/run.ts'
 import { pluginMcpForRun } from '../plugins/declared-mcp.ts'
 import type { createFileEvents } from './file-events.ts'
@@ -94,9 +95,13 @@ export async function prepareLaunch(
   // 其余的由面板按情境推正文
   const roleSkills = fillSkills(roleSkillNames(agent, ctx.agents), task.skillSlots)
   const always = alwaysSkills(await readHooks())
+  // 用户点名的技能也带上（对话目标、第一句要求、这一轮的话）：不然 Agent 照技能目录猜路径读不到，就去磁盘上翻（2026-12-01 实跑）。
+  // 第一句要求也算，后面几轮接着做时技能还在
+  const asked = [task.goal, task.messages.find((m) => m.role === 'user')?.text, call.prompt].join('\n')
+  const named = skillsNamedIn(asked, await placeableSkillNames(cliId)).filter((n) => !RETIRED_SKILLS.has(n))
   // 要带的自带技能先补进面板数据目录，再从那里复制进这一轮的目录
-  await ensureBundled([...roleSkills, ...always])
-  const skills = await launchSkills(ctx, def, roleSkills, always, step, call.agentId)
+  await ensureBundled([...roleSkills, ...always, ...named])
+  const skills = await launchSkills(ctx, def, { roleSkills, always, named }, step, call.agentId)
   // 会话栏「环境 → 技能」：这一轮带的（对话自己的会话；子任务的不记在角色那一条上）
   const skillUse = step ? undefined : agentUsage(task, call.agentId, model, windowFor(model))
   noteSkillUsage(skillUse, { carried: skills.names })
@@ -184,8 +189,7 @@ export async function prepareLaunch(
 async function launchSkills(
   ctx: RealContext,
   def: RunTarget['def'],
-  roleSkills: string[],
-  always: string[],
+  want: { roleSkills: string[]; always: string[]; named: string[] },
   step: string,
   agentId: string,
 ): Promise<RunSkills> {
@@ -194,8 +198,7 @@ async function launchSkills(
       def,
       projectId: ctx.project.id,
       opened: ctx.project.capabilities?.skills,
-      roleSkills,
-      always,
+      ...want,
     })
   } catch (err) {
     ctx.task.messages.push({

@@ -55,3 +55,29 @@ export function alwaysSkillsNote(dir: string, names: string[]) {
   if (!names.length) return ''
   return `用户要求每个对话都按这些技能做：${names.map((n) => `\`${n}\``).join('、')}，SKILL.md 在 \`${dir}/<名字>/SKILL.md\`，开始做之前先读。`
 }
+
+/**
+ * 用户在这一轮的话里点名的技能（2026-12-01：用户说「按新技能 ue-gametest-verify 重写」，角色没带它，
+ * Agent 照「<技能目录>/<名字>/SKILL.md」猜路径读不到，就拿 rg 在 ~/.agents/skills、~/.claude 里到处翻）。
+ * known 是面板找得到的技能名。带连字符的名字（ue-gametest-verify）够特别，单独出现就算；
+ * 不带连字符的（docs、grilling）在路径、普通句子里太常见，只认写在反引号、「」里或紧跟「技能」「skill」的。
+ * 名字前后挨着字母、数字、-、/、\、. 的不算（是路径或更长名字的一部分）
+ */
+export function skillsNamedIn(text: string, known: Iterable<string>): string[] {
+  if (!text) return []
+  const out: string[] = []
+  for (const name of known) {
+    if (!name || out.includes(name)) continue
+    const n = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const bare = new RegExp(`(?<![\\w\\-./\\\\])${n}(?![\\w\\-/\\\\]|\\.\\w)`, 'i')
+    const marked = new RegExp(`(?:\`${n}\`|「${n}」|(?:技能|skill)\\s*[:：]?\\s*${n}(?![\\w\\-]))`, 'i')
+    if ((name.includes('-') ? bare : marked).test(text)) out.push(name)
+  }
+  return out
+}
+
+/** 用户点名的技能已经放进这一轮的技能目录：告诉 Agent 在哪，不用自己找 */
+export function namedSkillsNote(dir: string, names: string[]) {
+  if (!names.length) return ''
+  return `用户点名的技能 ${names.map((n) => `\`${n}\``).join('、')} 已放进这一轮的技能目录，SKILL.md 在 \`${dir}/<名字>/SKILL.md\`，开始做之前先读；不要在磁盘上另找技能文件。`
+}

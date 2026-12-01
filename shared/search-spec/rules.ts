@@ -7,8 +7,11 @@ import { isPlan, renderRg, type Converted } from './to-rg.ts'
 import type { RgArgs } from './rg-args.ts'
 import type { Word } from './words.ts'
 
-/** 起点落在哪：ok 正常；project-root 项目根；too-wide 盘符根、用户目录、项目上层；tool-dir 程序目录、面板数据目录 */
-export type Scope = 'ok' | 'project-root' | 'too-wide' | 'tool-dir'
+/**
+ * 起点落在哪：ok 正常；project-root 项目根；too-wide 盘符根、用户目录、项目上层；tool-dir 程序目录、面板数据目录；
+ * skill-dir 技能目录和 CLI 自己的用户目录（~/.agents/skills、~/.claude……）
+ */
+export type Scope = 'ok' | 'project-root' | 'too-wide' | 'tool-dir' | 'skill-dir'
 
 /** 检查一段命令时拿得到的东西 */
 export interface SegCheck {
@@ -54,6 +57,10 @@ const NAMES: Record<string, string> = {
 /** 按名字找程序：可执行文件和常被拿来找的解释器、编译器 */
 const PROGRAM = /\.(?:exe|bat|cmd|com)$|^\*?(?:luac|lua|python|node|msbuild|devenv|cl)\*?(?:\.|$)/i
 
+/** 找技能该怎么做：和规范正文（guide.ts）共用一句 */
+export const SKILL_ADVICE =
+  '要用的技能读提示里写的这一轮技能目录（<技能目录>/<名字>/SKILL.md）：角色带的、用户点名的面板都已放进去；那里没有就是面板没装这个技能，告诉用户，不在磁盘上另找'
+
 const exList = (s: SegCheck) => (s.excludes.length ? `（${s.excludes.join('、')}）` : '')
 
 export const SEARCH_SPEC_RULES: SpecRule[] = [
@@ -88,6 +95,18 @@ export const SEARCH_SPEC_RULES: SpecRule[] = [
             noFix: true,
             advice:
               '要用的程序先看面板的自建工具，只查 PATH 用 where / Get-Command，找不到就问用户程序路径；面板自己的数据用面板工具查',
+          }
+        : undefined,
+  },
+  {
+    // 2026-12-01 实跑：用户点名的技能角色没带，Agent 在 ~/.agents/skills、~/.claude（连会话记录）、run-skills 里 rg 了 6 次
+    id: 'skill-dir',
+    check: (s) =>
+      s.scopes.includes('skill-dir')
+        ? {
+            why: '在技能目录或 CLI 的用户目录里翻找技能文件',
+            noFix: true,
+            advice: SKILL_ADVICE,
           }
         : undefined,
   },

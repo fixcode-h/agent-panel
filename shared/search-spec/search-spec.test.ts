@@ -19,7 +19,9 @@ const ctx: SpecCtx = {
         ? 'too-wide'
         : a.startsWith('/home/u/.vscode')
           ? 'tool-dir'
-          : 'ok',
+          : a.startsWith('/home/u/.agents') || a.startsWith('/home/u/.claude')
+            ? 'skill-dir'
+            : 'ok',
 }
 const check = (cmd: string) => checkSearchCommand(cmd, ctx)
 const fixed = (cmd: string) => check(cmd)[0]?.fixed
@@ -112,4 +114,14 @@ test('规范正文：每一类文件都有写法，排除目录要写成起点',
   assert.match(p, /排除目录里（Saved、Intermediate）时[^\n]*明确写成起点/)
   assert.match(p, /\.gitignore/)
   assert.match(p, /Lua[\s\S]*C\+\+[\s\S]*配置、数据/)
+})
+
+test('在技能目录、CLI 用户目录里翻找技能文件：退回并说技能在这一轮的技能目录（2026-12-01 实跑）', () => {
+  const v = check(
+    `rg --files "/home/u/.agents/skills" -g '*gametest*'; echo "---"; rg -l "ue-gametest-verify" /home/u/.claude`,
+  )
+  assert.equal(v.length, 2)
+  assert.ok(v.every((x) => x.whys.some((w) => w.includes('技能'))))
+  assert.ok(searchSpecDenyText(v).includes('这一轮技能目录'))
+  assert.ok(searchSpecPrompt({ excludes: [] }).includes('不在技能目录'))
 })
