@@ -2,7 +2,7 @@
  * 已知的代码查找类 MCP 工具：按用途分组，每个写一句「什么时候用」，拼进提示词「搜索（这个项目）」一节。
  *
  * 为什么不只靠 code-index.ts 的名字正则：正则要名字里同时有「搜 / 找」和「符号 / 代码」这类词，
- * UEToVS 的 get_members、suggest_include、get_reflection_info 和 IDE 里 EmmyLua 的 lua_code 都认不出来，
+ * UEToVS 的 get_members、suggest_include、get_reflection_info 和 EmmyLua 插件的 lua_code 都认不出来，
  * 写 UE C++ 时最该先用的「看成员签名」「该 include 哪个头」从没进过提示词，Agent 只能凭记忆写引擎 API、
  * 或者在自己文件里另写一个已有的函数（用户 2026-11-21 报：管家头衔那次没用现成的 GetDecorationActorTopLocation）。
  * 所以常见服务的工具在这里登记用途；这里没有的陌生服务才交给正则兜底。新认一个工具只加一行。
@@ -57,13 +57,22 @@ export const KNOWN_CODE_TOOLS: Record<string, KnownCodeTool> = {
   get_module_info: { use: 'deps', when: '文件属于哪个模块、模块依赖了谁' },
   search_config: { use: 'other', when: '搜 ini 配置、CVar、GameplayTag' },
   find_blueprint_usages: { use: 'other', when: '哪些蓝图继承或用到某个类、函数、属性' },
-  // IntelliJ-EmmyLua 挂在 IDE MCP 服务上的 Lua 查找
+  // IntelliJ-EmmyLua 插件自带的 MCP 服务（2026-12-01 起不再挂在 IDE 自带的 MCP 服务上，条目名 emmylua）
   lua_code: {
     use: 'find',
     when: 'Lua 代码：`action: search` 按名字找声明，`files` 找文件或 require 路径，`outline` 看文件大纲',
     also: {
       use: 'refs',
       when: 'Lua 代码：`action: references` 查谁在调用、谁在用。找调用点先用它，有结果就直接用，不要再全文 grep 核对一遍；只有它返回空，或者已经看到用字符串拼方法名、`self[name]()` 这类动态调用时，才用 rg 补，并说明原因',
+    },
+  },
+  // 看一处 Lua 代码：不是「找」，所以不在 lua_code 里（find 接管 lua_code 时它照样给 Agent）
+  lua_analyze: {
+    use: 'shape',
+    when: 'Lua 代码：`action: definition` 从某一行的调用跳到定义，`info` 看类型、签名和注释；调用 Lua 函数前先看参数，不凭记忆写',
+    also: {
+      use: 'other',
+      when: 'Lua 代码：改完 .lua 文件跑 `action: problems path=<文件>`，按它列的错误改完再说做完（语法错、未定义的名字、参数个数不对）',
     },
   },
   // JetBrains IDE 自带
