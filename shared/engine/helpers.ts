@@ -172,7 +172,9 @@ export async function reviewPart(host: EngineHost, step: TaskStep, spec: HelperS
     ? '上一轮评审之后的增量'
     : d.snapshot
       ? '这次的全部改动（和任务开始时比）'
-      : '这次改过的文件的改动（p4 diff，和工作区的 have 版本比）'
+      : d.stat.startsWith('# 版本管理外')
+        ? '这次改过的版本管理外的文件（和第一次改之前比）'
+        : '这次改过的文件的改动（p4 diff，和工作区的 have 版本比）'
   if (!d.stat) return [brief, `## 要评审的改动\n${what}：没有改动。`].filter(Boolean).join('\n\n')
   const body = d.diff
     ? `\`\`\`diff\n${d.diff}\n\`\`\``

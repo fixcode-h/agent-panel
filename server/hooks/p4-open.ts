@@ -6,6 +6,7 @@ import { p4Open, p4WritePlan } from '../vcs/p4-plan.ts'
 import { editTargets } from './guards-edit.ts'
 import { p4ConflictLines, shellWriteTargets } from './shell-write-targets.ts'
 import { taskMap } from '../runtime/task-state.ts'
+import { saveBaseline } from '../vcs/baseline.ts'
 
 /**
  * P4 项目里改文件前自动签出（内置钩子 p4-auto-open）：改已有文件前 p4 edit 进 default changelist，
@@ -25,7 +26,8 @@ export interface P4AutoOpen {
 // 运行时（task-state 登记，对话删掉时跟着清）：每个对话问过「要不要先更新」的资源，同一个文件只拦一次；重启后最多再问一次
 const asked = taskMap<Set<string>>('hooks.p4-open 问过要不要更新的资源')
 
-export function p4AutoOpen(cwd: string, run: P4Run, taskId = ''): P4AutoOpen {
+/** baseline：改不在库里的已有文件前先留底（内置钩子 baseline-outside-vcs 开着时，server/vcs/baseline.ts） */
+export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = false): P4AutoOpen {
   const win = process.platform === 'win32'
   const key = (p: string) => {
     const s = path.resolve(p).replace(/\\/g, '/')
@@ -65,6 +67,9 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = ''): P4AutoOpen {
       }
     for (const f of plan.opened) opened.add(key(f))
     for (const f of plan.add) toAdd.set(key(f), f)
+    // 不在库里但已经存在的文件（没进过 P4 的文档、配置）：没有 have 版本可比，改前留底给评审出差异
+    const loose = baseline ? plan.add.filter((f) => existsSync(f)) : []
+    if (loose.length) await saveBaseline(taskId, loose).catch(() => {})
     const mine = asked.get(taskId) ?? new Set<string>()
     // 代码文件不看远端、直接签出；没法合并的资源本地落后时先问一次（改完再更新只能二选一丢掉一边）
     const stale = plan.stale.filter((s) => !mine.has(key(s.file)))

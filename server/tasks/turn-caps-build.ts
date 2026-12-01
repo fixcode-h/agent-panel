@@ -2,6 +2,7 @@
 import type { RealContext } from '../exec/real-context.ts'
 import { currentTestSteps, isUeBuildCommand } from '../../shared/test-steps.ts'
 import { noPushEnv } from '../exec/no-push.ts'
+import { holdEnd } from '../bg/end-hooks.ts'
 import { parentRunRole } from './helpers.ts'
 
 import type { TurnCapsCtx } from './turn-caps-conv.ts'
@@ -61,15 +62,19 @@ export async function buildCaps(c: TurnCapsCtx) {
                 timeoutMinutes: input.timeoutMinutes,
               })
             }
-            return sc.background.start({
-              ...input,
+            const { onEnd, ...job } = input
+            const r = sc.background.start({
+              ...job,
               // 编译会抢文件锁：没写 exclusive 的 UE 编译也按目录排队
-              exclusive: input.exclusive || isUeBuildCommand(input.command),
+              exclusive: job.exclusive || isUeBuildCommand(job.command),
               // 交来的 service 原样带上（BgJob.service）：常驻服务不催、不算在等结果
               taskId: task.id,
               root: dir,
               env: noPushEnv(entry.task, project?.gitPolicy),
             })
+            // 结束回调（自建工具交给后台跑的）：按编号登记，命令置终态时 server/bg/end-hooks.ts 调
+            if (onEnd && r.ok && r.id) holdEnd(r.id, onEnd)
+            return r
           }
         : undefined,
     // 交出去的后台命令先在工具里等一会儿（shared/jobs/inline-wait.ts）

@@ -255,6 +255,16 @@ const DEFS: Omit<BuiltinHook, 'defaultOn'>[] = [
     tier: 'minimal',
   },
   {
+    id: 'baseline-outside-vcs',
+    event: 'tool.before',
+    name: () => t('版本管理外的文件改前留底'),
+    description: () =>
+      t(
+        'Agent 第一次改版本管理外的文件（项目外的文档、没进库的文件）前，面板先存一份原样；交给评审的差异带上这些文件和原样的对比。只用来看差异，不会拿它还原文件',
+      ),
+    tier: 'minimal',
+  },
+  {
     id: 'read-before-edit',
     event: 'tool.before',
     name: () => t('改之前先看过'),
