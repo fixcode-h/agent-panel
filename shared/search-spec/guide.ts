@@ -6,6 +6,7 @@
  * 加了新类别这里不补一段会编译不过。发给 Agent 的提示词，不翻译
  */
 import type { FindLang } from '../capability-router/find/types.ts'
+import { SKILL_ADVICE } from './rules.ts'
 
 /** 每一类文件按规范怎么搜：几行，每行一个场景 + 能照抄的 rg */
 export const SEARCH_BY_TYPE: Record<FindLang, { title: string; lines: string[] }> = {
@@ -78,7 +79,8 @@ export function searchSpecPrompt(i: SpecPromptInput): string {
     '1. 起点写到要找的东西所在的模块目录；没命中再往上一级扩大，不一上来就搜整个项目',
     "2. 从项目根搜必须带文件类型（`-g '*.lua'`、`-t cpp`）",
     '3. 不从盘符根、用户目录、项目的上层目录搜；不在 ~/.vscode、Program Files、面板数据目录里翻程序：要用的程序先看自建工具，只查 PATH 用 `where` / `Get-Command`，找不到就问用户路径',
-    `4. 要找的东西在排除目录里${ex ? `（${ex}）` : ''}时，按上面的类型判断它在哪个排除目录，把那个目录明确写成起点（例如 \`rg -n "词" Saved/Logs\`），rg 会照常搜它；不用 \`--no-ignore\`、\`-u\`、\`--hidden\`、\`--no-config\` 把整个项目放开`,
+    `4. 不在技能目录、CLI 的用户目录（~/.agents/skills、~/.claude 这类）里翻找技能：${SKILL_ADVICE}`,
+    `5. 要找的东西在排除目录里${ex ? `（${ex}）` : ''}时，按上面的类型判断它在哪个排除目录，把那个目录明确写成起点（例如 \`rg -n "词" Saved/Logs\`），rg 会照常搜它；不用 \`--no-ignore\`、\`-u\`、\`--hidden\`、\`--no-config\` 把整个项目放开`,
     '',
     '### 三、参数',
     '1. rg 默认递归，不写 `-r`（rg 的 -r 是把匹配换成别的文字，会改坏结果）',

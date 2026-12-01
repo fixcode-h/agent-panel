@@ -18,6 +18,9 @@ import { chatDeny } from '../../shared/bug/chat.ts'
 import { openProbe, probeFiles } from '../../shared/bug/probe.ts'
 import { ASK_PUSH } from '../../shared/push-auth.ts'
 import { DATA_DIR, TASK_FILES_DIR } from '../store.ts'
+import { CLIS } from '../../shared/clis.ts'
+import { SKILL_TARGET } from '../../shared/deploy.ts'
+import { expandHome } from '../cli/extras.ts'
 import { SECRET_RES } from './validate.ts'
 import { scratchPath } from '../exec/file-events.ts'
 
@@ -255,7 +258,11 @@ export function searchSpecDeny(c: GuardCtx, facts: HookFacts): string {
 
 /** 命令里的路径换成绝对路径：~ 是用户目录；Windows 上 Git Bash 的 /g/x 是 G:/x */
 export function resolveSearchPath(base: string, p: string): string {
-  let q = p.replace(/^~(?=[\\/]|$)/, homedir())
+  // $HOME、${HOME}、$env:USERPROFILE、%USERPROFILE% 也是用户目录：不换的话会被当成工作目录下的相对路径，
+  // 在 ~/.claude、~/.agents/skills 里翻找就查不出来（2026-12-01 实跑）
+  let q = p
+    .replace(/^(?:\$\{?HOME\}?|\$env:(?:USERPROFILE|HOME)|%USERPROFILE%)(?=[\\/]|$)/i, homedir())
+    .replace(/^~(?=[\\/]|$)/, homedir())
   if (process.platform === 'win32') q = q.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:')
   return path.resolve(base, q)
 }
@@ -272,6 +279,15 @@ function toolDirs(): string[] {
   ]
 }
 
+/**
+ * 技能和 CLI 自己的目录：~/.agents/skills、各 CLI 的用户目录（CLI 定义的 auth.home，~/.claude 这类，里面还有会话记录）、
+ * 面板每轮放技能的 run-skills。在这里翻找的多半是在找技能文件：用户点名的、角色带的技能面板已放进这一轮的技能目录
+ */
+function skillDirs(): string[] {
+  const homes = CLIS.map((d) => d.auth?.home ?? '').filter(Boolean)
+  return [expandHome(SKILL_TARGET), ...homes.map(expandHome), path.join(DATA_DIR, 'run-skills')]
+}
+
 /** 起点落在哪：盘符根、用户目录和它的上层、项目的上层算太大；项目根要带文件类型 */
 export function searchScope(abs: string, root: string): Scope {
   const p = path.resolve(abs)
@@ -280,6 +296,7 @@ export function searchScope(abs: string, root: string): Scope {
   if (inside(p, home) && !inside(path.resolve(root), p)) return 'too-wide'
   if (path.resolve(root) === p) return 'project-root'
   if (inside(p, path.resolve(root))) return 'too-wide'
+  if (skillDirs().some((d) => inside(d, p))) return 'skill-dir'
   if (toolDirs().some((d) => inside(d, p))) return 'tool-dir'
   return 'ok'
 }

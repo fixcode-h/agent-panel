@@ -10,11 +10,11 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { cp, mkdir, readFile, rename, rm } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import type { CliDefinition } from '../../shared/clis.ts'
 import { frontField } from '../../shared/library.ts'
-import { alwaysSkillsNote, runSkillNames, runSkillsNote } from '../../shared/skills/activation.ts'
+import { alwaysSkillsNote, namedSkillsNote, runSkillNames, runSkillsNote } from '../../shared/skills/activation.ts'
 import { bundledStore, entries, legacySharedRoot, writeSkill } from '../bundled-skills.ts'
 import { moveDir, retryBusy } from '../disk/busy-retry.ts'
 import { log } from '../log.ts'
@@ -75,6 +75,24 @@ async function place(name: string, cli: string, dir: string, bundled: Awaited<Re
  */
 const uniq = () => `${process.pid}-${Date.now()}-${randomUUID().slice(0, 8)}`
 
+/**
+ * 面板放得进这一轮技能目录的技能名（place 找的那几处）：用来认用户话里点名的技能。
+ * 下线了的不算（RETIRED 由调用方经 resolveSkills 换掉）
+ */
+export async function placeableSkillNames(cli: string): Promise<string[]> {
+  const dirs = async (root: string) =>
+    (await readdir(root, { withFileTypes: true }).catch(() => []))
+      .filter((d) => d.isDirectory() && existsSync(path.join(root, d.name, 'SKILL.md')))
+      .map((d) => d.name)
+  const all = [
+    ...(await entries()).map((e) => e.name),
+    ...(await dirs(projectSkillStore(cli))),
+    ...(await dirs(bundledStore())),
+    ...(await dirs(legacySharedRoot())),
+  ]
+  return [...new Set(all)]
+}
+
 async function swapIn(staging: string, root: string) {
   const old = `${root}.old-${uniq()}`
   let moved = false
@@ -102,9 +120,12 @@ export async function prepareRunSkills(a: {
   roleSkills: string[]
   /** 用户设成「每个对话都带」的技能（设置「Agent 工具 → 技能」）：当成所有角色的自带技能 */
   always?: string[]
+  /** 用户这一轮点名的技能（skillsNamedIn）：角色没带的也放进来 */
+  named?: string[]
 }): Promise<RunSkills> {
   const always = (a.always ?? []).filter((n) => !a.roleSkills.includes(n))
-  const want = runSkillNames(projectSkills(), a.opened, [...a.roleSkills, ...always])
+  const named = (a.named ?? []).filter((n) => !a.roleSkills.includes(n) && !always.includes(n))
+  const want = runSkillNames(projectSkills(), a.opened, [...a.roleSkills, ...always, ...named])
   if (!want.length) return EMPTY
   // 按要带的这组技能分目录：同一个项目里不同角色的对话同时在跑时各用各的，不会把别人正在用的那份换掉
   const key = createHash('sha1').update(want.join('\n')).digest('hex').slice(0, 10)
@@ -125,10 +146,18 @@ export async function prepareRunSkills(a: {
     if (!placed.length) return EMPTY
     const names = placed.map((x) => x.name)
     const slash = dir.replaceAll('\\', '/')
-    const alwaysNote = alwaysSkillsNote(
-      slash,
-      always.filter((n) => names.includes(n)),
-    )
+    const alwaysNote = [
+      alwaysSkillsNote(
+        slash,
+        always.filter((n) => names.includes(n)),
+      ),
+      namedSkillsNote(
+        slash,
+        named.filter((n) => names.includes(n)),
+      ),
+    ]
+      .filter(Boolean)
+      .join('\n')
     const spec = a.def.runSkills
     if (!spec)
       return {
