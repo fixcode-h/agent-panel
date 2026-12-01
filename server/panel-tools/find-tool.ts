@@ -50,7 +50,7 @@ export const FIND: PanelTool = {
     name: 'find',
     title: '查找',
     description:
-      '找文件、找代码都用它：面板按语言挑最好的路（C++ 用 VS 的符号索引、Lua 用 IDEA 的 emmylua，都用不了时面板按文本找），结果统一成「路径:行: 内容」。' +
+      '找文件、找代码都用它：面板按语言挑最好的路（C++ 用 VS 的符号索引、Lua 用 EmmyLua 插件的 lua_code，都用不了时面板按文本找），结果统一成「路径:行: 内容」。' +
       '找文件：action=file 按名字（query 里空格分隔的词都要命中文件名，带 / 按路径，带 * ? 按通配），action=list 列目录（dir，recursive 取整棵子树）；' +
       '索引不收排除目录（Saved、Intermediate 这类）。action=refresh 让索引按目录核对（dir 只核对那棵子树，full=true 整份重建），action=status 看状态。' +
       '找代码：action=symbol 找声明（函数、类、变量，query 可写 A::B、A.B、A:B），refs 找引用（同名多时带 file、line 指明哪一个），outline 列文件大纲（query 写文件），' +

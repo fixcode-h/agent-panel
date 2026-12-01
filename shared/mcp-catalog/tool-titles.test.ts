@@ -77,3 +77,13 @@ test('IDE 服务不转发 _meta 时，从说明最后一行「Title (zh): …」
   assert.equal(toolTitle('lua_debug_new', 'idea'), 'Lua 调试：会话与单步')
   setMcpToolTitles({})
 })
+
+test('EmmyLua 自带的服务（条目名 emmylua）没问过工具表时也用面板备好的中文名，旧的 IDE 服务名照认', () => {
+  setLang('zh')
+  setMcpToolTitles({})
+  assert.equal(toolTitle('lua_analyze', 'emmylua'), 'Lua 代码分析')
+  assert.equal(toolTitle('mcp__emmylua__lua_code'), 'Lua 代码查找')
+  assert.equal(toolTitle('lua_code', 'idea'), 'Lua 代码查找')
+  // EmmyLua 的服务不借 JetBrains 自带工具的名字
+  assert.equal(toolTitle('build_project', 'emmylua'), 'build_project')
+})

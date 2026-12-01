@@ -3,10 +3,20 @@ import type { McpToolTitle } from './tool-titles.ts'
 /**
  * 面板替几家常见的别家 MCP 服务备好的中文显示名：服务自己没在 tools/list 里报 `_meta.titles` 时用（见 tool-titles.ts 的 externalToolTitle）。
  * JetBrains IDE 自带的 MCP 服务（2025.x 条目名 `jetbrains`，2026.1 起按产品名，如 `idea`、`rider`）只报英文名；
- * 装在 IDE 里的插件（例如 EmmyLua 的 lua_debug_*）把工具注册进这个服务后 _meta 带不过来，插件改在说明最后一行写「Title (zh): …」，
+ * 以前装在 IDE 里的插件（例如 EmmyLua 的 lua_debug_*）把工具注册进这个服务后 _meta 带不过来，插件在说明最后一行写「Title (zh): …」，
  * 面板问过工具表就按它显示（tool-titles.ts）；还没问过、或旧版插件时用这里的兜底。
+ * EmmyLua 2026-12-01 起自带 MCP 服务（条目名 emmylua），会报 _meta.titles；这里的兜底同时认新旧两种服务名。
  * 写成数据（同 _meta.titles 的形状），不走 t()：英文界面直接用工具原名，和服务报的英文名一样好认。
  */
+/** EmmyLua 插件的工具（fixcode-h/IntelliJ-EmmyLua）：自带服务报 _meta.titles，这里留给还没问过工具表时用 */
+const EMMYLUA_TOOLS: Record<string, string> = {
+  lua_code: 'Lua 代码查找',
+  lua_analyze: 'Lua 代码分析',
+  lua_debug_session: 'Lua 调试：会话与单步',
+  lua_debug_breakpoints: 'Lua 断点',
+  lua_debug_inspect: 'Lua 调试：栈和变量',
+}
+
 const JETBRAINS: Record<string, string> = {
   // 代码分析
   analyze_calls: '查看调用层级',
@@ -81,12 +91,8 @@ const JETBRAINS: Record<string, string> = {
   get_repositories: '查看代码仓库',
   git_status: '查看 Git 状态',
   execute_tool: '调用 IDE 工具',
-  // EmmyLua 插件注册进 IDE 服务的工具（fixcode-h/IntelliJ-EmmyLua）：新版插件在说明最后一行写「Title (zh): …」，
-  // 面板问过工具表后按那一行显示（tool-titles.ts 的 titleOfTool）；这里留给还没问过工具表、或旧版插件时用
-  lua_code: 'Lua 代码查找',
-  lua_debug_session: 'Lua 调试：会话与单步',
-  lua_debug_breakpoints: 'Lua 断点',
-  lua_debug_inspect: 'Lua 调试：栈和变量',
+  // 旧版 EmmyLua 插件把工具注册进 IDE 的服务（见 EMMYLUA）
+  ...EMMYLUA_TOOLS,
 }
 
 /** JetBrains 系 IDE 的 MCP 服务名：IDE 自动配置写的条目名，也认用户手写的 intellij、idea-xxx 这类 */
@@ -100,7 +106,11 @@ export function isJetBrainsServer(server: string): boolean {
 
 /** 服务没报中文名时，面板备好的显示名；不认识的服务或工具返回 undefined */
 export function knownToolTitle(server: string, tool: string): McpToolTitle | undefined {
-  if (!isJetBrainsServer(server)) return undefined
-  const zh = JETBRAINS[tool]
+  const table = isJetBrainsServer(server)
+    ? JETBRAINS
+    : /^emmylua(?:[-_ ][\w-]*)?$/i.test(server.trim())
+      ? EMMYLUA_TOOLS
+      : undefined
+  const zh = table && Object.hasOwn(table, tool) ? table[tool] : undefined
   return zh ? { titles: { zh } } : undefined
 }
