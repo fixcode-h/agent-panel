@@ -1,5 +1,5 @@
 ---
-paths: server/exec/worktree.ts, server/exec/git.ts, server/turn/changes.test.ts, server/tasks/merge.test.ts
+paths: server/exec/worktree.ts, server/exec/git.ts, server/turn/changes.test.ts, server/tasks/merge.test.ts, server/open.ts
 ---
 
 # Windows 上的路径和换行
@@ -21,3 +21,9 @@ paths: server/exec/worktree.ts, server/exec/git.ts, server/turn/changes.test.ts,
 - 规则：合并、切分支、checkout 之后再读工作区文件做断言时，先 `.replace(/\r\n/g, '\n')` 再比（`server/tasks/merge.test.ts` 的 `readText`）；测试自己 `writeFileSync` 写、没经过 git 检出的文件不用。
 - 起因：860d4ae7 补的合并用例在 Windows CI 上挂了（`'b\r\n' !== 'b\n'`），Git 默认 `core.autocrlf=true`，检出的文件是 CRLF。
 - 防线：CI 不再跑 Windows 单测（2026-11-02 用户去掉了 `unit-windows`）；Linux 上用 `HOME` 指向写了 `core.autocrlf = true` 的 `.gitconfig` 跑能复现。
+
+## 起文件管理器这类窗口程序不设 windowsHide，/select 的路径先 resolve
+
+- 规则：`windowsHide` 只给命令行程序用（git、taskkill 这类，防黑框）。起 explorer、默认程序这类窗口程序时不设：它把 SW_HIDE 写进启动参数，explorer 交给已在运行的资源管理器时一起带过去，文件夹窗口建出来是隐藏的。`explorer /select,"路径"` 的路径先 `path.resolve` 成反斜杠的绝对路径。这类调用一律走 `server/open.ts` 的 `launch` / `revealItem`，不在别处另起。
+- 起因：2026-12-01 用户报表格页右键「在文件管理器中显示」点了没反应（面板里所有「在文件夹中显示」共用 `revealItem`）。
+- 防线：`server/open.test.ts`（`launch` 不带 windowsHide）。

@@ -24,3 +24,11 @@ test('直接打开按白名单：文档、图片、纯文本能开，会被系�
   for (const f of ['a.py', 'b.js', 'c.jsx', 'd.ps1', 'e.html', 'f.svg', 'g.docm', 'h.zip', 'i.xyz', 'noext'])
     assert.equal(safeToOpen(f), false, f)
 })
+
+test('launch 起的是窗口程序，不能带 windowsHide（explorer 会把隐藏状态带给新开的文件夹窗口）', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('./open.ts', import.meta.url), 'utf8')
+  const body = src.slice(src.indexOf('export function launch'), src.indexOf('async function shellOpen'))
+  assert.ok(body.includes('spawn(cmd'), '没找到 launch 的 spawn')
+  assert.ok(!/windowsHide/.test(body), 'launch 里不能设 windowsHide')
+})

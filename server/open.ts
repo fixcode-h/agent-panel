@@ -27,9 +27,12 @@ export function openBrowser(url: string) {
 }
 
 /**
- * 起一个系统程序，等进程真的创建出来才算成功。
+ * 起一个系统程序（文件管理器、默认程序这类有窗口的程序），等进程真的创建出来才算成功。
  * spawn 的 error 事件（找不到程序、没权限）以前被空回调吞掉，界面上就成了「点了没反应」，
  * 所以这里把它变成带原因的 reject。参数直接传给程序、不经过 shell，中文路径不用转编码。
+ * 不设 windowsHide：它会把 SW_HIDE 写进启动参数，explorer.exe 把这个显示方式一起交给已经跑着的资源管理器，
+ * 新开的文件夹窗口建出来却是隐藏的，用户看到的就是「在文件管理器中显示」点了没反应（表格页 2026-12-01 报）。
+ * 这里起的都是窗口程序，本来就不会弹控制台黑框，不需要隐藏。
  */
 export function launch(cmd: string, args: string[], verbatim = false): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -38,7 +41,6 @@ export function launch(cmd: string, args: string[], verbatim = false): Promise<v
       child = spawn(cmd, args, {
         stdio: 'ignore',
         detached: true,
-        windowsHide: true,
         windowsVerbatimArguments: verbatim,
       })
     } catch (e) {
@@ -108,7 +110,9 @@ export async function openWithSystem(file: string): Promise<boolean> {
  * 打开所在的目录并选中它：装扩展时用户把选中的文件夹直接拖到浏览器的扩展页面上就装好了，
  * 不用在「加载已解压的扩展程序」的窗口里找路径。Linux 的文件管理器没有统一的「选中」参数，只打开上一级
  */
-export async function revealItem(dir: string): Promise<void> {
+export async function revealItem(item: string): Promise<void> {
+  // 统一成本机写法的绝对路径：explorer 的 /select 只认反斜杠，混着正斜杠时会打开「文档」而不是选中这个文件
+  const dir = path.resolve(item)
   const [cmd, args] =
     process.platform === 'win32'
       ? // 路径带空格时 explorer 要的是 /select,"路径"，Node 默认会把整个参数加引号，所以原样传
