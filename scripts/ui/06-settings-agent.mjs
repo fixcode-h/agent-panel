@@ -496,6 +496,8 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   // 演示里有对话正在用 Claude Code、卸载会被拦，所以开一页新的、把演示数据里的 Claude Code 改成没装
   const q = await page({ width: 1440, height: 900 })
   await q.goto(base)
+  // 等演示数据先存进 localStorage 再改：没存好就读到 {}，只写回 installed 一项，刷新后演示数据缺字段、页面崩掉（CI 上偶发）
+  await q.waitForFunction(() => !!localStorage.getItem('agent-panel-demo-v3'), undefined, { timeout: 10000 })
   await q.evaluate(() => {
     const key = 'agent-panel-demo-v3'
     const d = JSON.parse(localStorage.getItem(key) ?? '{}')
