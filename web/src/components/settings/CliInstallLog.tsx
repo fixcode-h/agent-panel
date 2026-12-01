@@ -119,18 +119,24 @@ export function InstallLog({
 /** 安装进度：阶段、进度条（有总大小时按字节，否则不确定进度）、已下 / 总大小、速度和已用时间；每秒走一次时间 */
 function InstallProgress({ job }: { job: CliInstallJob }) {
   const now = useNow(true)
-  const last = useRef<{ at: number; done: number; speed?: number }>(undefined)
+  const last = useRef<{ phase: string; at: number; done: number; speed?: number; movedAt: number }>(undefined)
   const p = job.progress
   const done = p?.done ?? 0
-  // 速度按两次进度之间的差算：不用服务端再记一份
-  if (p?.total !== undefined || p?.done !== undefined) {
-    const prev = last.current
-    if (!prev || done < prev.done) last.current = { at: Date.now(), done }
-    else if (done > prev.done && Date.now() - prev.at >= 900)
-      last.current = { at: Date.now(), done, speed: ((done - prev.done) / (Date.now() - prev.at)) * 1000 }
+  // 速度按两次进度之间的差算，只在正在下载（有字节数、这一阶段还在动）时显示：
+  // 换了阶段（校验、运行安装、npm）就清掉，不再挂着上一阶段的速度（用户 2026-12-01）
+  const phase = p?.phase ?? ''
+  if (p?.done === undefined) last.current = undefined
+  else {
+    const prev = last.current?.phase === phase ? last.current : undefined
+    const at = Date.now()
+    if (!prev || done < prev.done) last.current = { phase, at, done, movedAt: at }
+    else if (done > prev.done && at - prev.at >= 900)
+      last.current = { phase, at, done, movedAt: at, speed: ((done - prev.done) / (at - prev.at)) * 1000 }
   }
-  const speed = last.current?.speed
-  const pct = p?.total ? Math.min(100, Math.floor((done / p.total) * 100)) : undefined
+  const moving = !!last.current && now - last.current.movedAt < 3000 && (!p?.total || done < p.total)
+  const speed = moving ? last.current?.speed : undefined
+  // 还没开始下载（查版本、读清单，done 为 0）时是空进度条；只有 npm、运行安装这类不知道进度的才显示不确定进度
+  const pct = p?.total ? Math.min(100, Math.floor((done / p.total) * 100)) : p?.done === 0 ? 0 : undefined
   const parts = [
     p?.total ? `${formatBytes(done)} / ${formatBytes(p.total)}` : p?.done ? formatBytes(done) : '',
     pct !== undefined ? `${pct}%` : '',

@@ -31,6 +31,8 @@ export interface ReleaseCtx {
   /** setup 进程的总时限 */
   timeoutMs: number
   fetch?: NetFetch
+  /** 测试用：多久没数据算卡住，默认 STALL_MS */
+  stallMs?: number
 }
 
 /** 官方地址连不上（取版本、清单、下载、校验失败）：调用方退回 npm 安装 */
@@ -72,10 +74,78 @@ async function sha256(file: string, signal: AbortSignal) {
   return hash.digest('hex')
 }
 
+/** 多久一点数据都没收到就放弃这条路、改用 npm（downloadFile 自己每片 45 秒算卡住后还会重试几次，整体可能拖几分钟） */
+export const STALL_MS = 60_000
+/** 下载中隔多久在日志里记一行进度和速度：没有输出时看不出是在下还是卡住了 */
+const REPORT_MS = 10_000
+
+/**
+ * 下载并盯着进度：每 10 秒记一行已下载、速度；连续 STALL_MS 没收到数据就停掉、报错（调用方改用 npm）。
+ * 断点续传时 downloadFile 会先把已有的部分报一次，进度条从已有的地方开始
+ */
+async function downloadWatched(url: string, file: string, total: number, phase: string, ctx: ReleaseCtx) {
+  const stallMs = ctx.stallMs ?? STALL_MS
+  const ac = new AbortController()
+  const onAbort = () => ac.abort()
+  ctx.signal.addEventListener('abort', onAbort, { once: true })
+  let done = 0
+  let first = true
+  let lastAt = Date.now()
+  let reported = { at: Date.now(), done: 0 }
+  let stalled = false
+  const size = (n: number) => (total ? `${formatBytes(n)} / ${formatBytes(total)}` : formatBytes(n))
+  const timer = setInterval(() => {
+    const now = Date.now()
+    if (now - lastAt >= stallMs) {
+      stalled = true
+      ac.abort()
+      return
+    }
+    if (now - reported.at < REPORT_MS) return
+    const speed = ((done - reported.done) / (now - reported.at)) * 1000
+    ctx.log(
+      speed > 0
+        ? t('已下载 {size}，{speed}/s', { size: size(done), speed: formatBytes(speed) })
+        : t('已下载 {size}，{seconds} 秒没有收到数据（{limit} 秒没有数据会改用 npm 安装）', {
+            size: size(done),
+            seconds: String(Math.round((now - lastAt) / 1000)),
+            limit: String(stallMs / 1000),
+          }),
+    )
+    reported = { at: now, done }
+  }, 1000)
+  try {
+    await downloadFile(url, file, {
+      signal: ac.signal,
+      fetch: ctx.fetch,
+      onTotal: (n) => {
+        if (!total) ctx.progress({ phase, done, total: n })
+      },
+      onBytes: (n) => {
+        done += n
+        if (n > 0) lastAt = Date.now()
+        // 第一次报的可能是上次没下完的部分（断点续传）
+        if (first && done > 1024 * 1024) ctx.log(t('接着上次的下载：已有 {size}', { size: formatBytes(done) }))
+        if (first) reported = { at: Date.now(), done }
+        first = false
+        ctx.progress({ phase, done, total: total || undefined })
+      },
+    })
+  } catch (e) {
+    if (stalled)
+      throw new Error(t('{seconds} 秒没有收到数据，下载卡住了', { seconds: String(stallMs / 1000) }), { cause: e })
+    throw e
+  } finally {
+    clearInterval(timer)
+    ctx.signal.removeEventListener('abort', onAbort)
+  }
+}
+
 /** 取版本、读清单、下载并校验；返回下载好的可执行文件 */
 async function fetchBinary(spec: ReleaseSpec, ctx: ReleaseCtx) {
   const base = spec.base.replace(/\/+$/, '')
-  ctx.progress({ phase: t('查询最新版本') })
+  // done: 0 而不是不带进度：开始下载前进度条是空的，不显示「不确定进度」那一截（用户 2026-12-01 反馈一打开就不是 0）
+  ctx.progress({ phase: t('查询最新版本'), done: 0 })
   ctx.log(t('查询最新版本：{url}', { url: `${base}/latest` }))
   const version = (await getText(`${base}/latest`, ctx)).trim()
   // 地区不支持时可能返回一个网页而不是版本号
@@ -83,7 +153,7 @@ async function fetchBinary(spec: ReleaseSpec, ctx: ReleaseCtx) {
     throw new Error(t('没有拿到版本号（返回的不是版本号，可能是这个地区访问不了官方下载地址）'))
   ctx.log(t('最新版本 {version}', { version }))
 
-  ctx.progress({ phase: t('读取版本清单') })
+  ctx.progress({ phase: t('读取版本清单'), done: 0 })
   const platform = hostPlatform()
   const manifest = JSON.parse(await getText(`${base}/${version}/manifest.json`, ctx)) as {
     platforms?: Record<string, { binary?: string; checksum?: string; size?: number }>
@@ -96,28 +166,9 @@ async function fetchBinary(spec: ReleaseSpec, ctx: ReleaseCtx) {
   const file = path.join(tmpdir(), 'agent-panel-cli', `${version}-${platform}-${entry.binary}`)
   const total = entry.size ?? 0
   ctx.log(t('下载 {url}（{size}）', { url, size: total ? formatBytes(total) : t('大小未知') }))
-  let done = 0
-  let shown = -1
   const phase = t('下载 {version}', { version })
   ctx.progress({ phase, done: 0, total })
-  await downloadFile(url, file, {
-    signal: ctx.signal,
-    fetch: ctx.fetch,
-    onTotal: (n) => {
-      if (!total) ctx.progress({ phase, done, total: n })
-    },
-    onBytes: (n) => {
-      done += n
-      const all = total || done
-      ctx.progress({ phase, done, total: total || undefined })
-      // 日志里每 10% 记一行：进度条之外，复制输出时也看得出下到哪里卡住
-      const step = Math.floor((done / all) * 10)
-      if (total && step !== shown && step < 10) {
-        shown = step
-        ctx.log(t('已下载 {done} / {total}', { done: formatBytes(done), total: formatBytes(total) }))
-      }
-    },
-  })
+  await downloadWatched(url, file, total, phase, ctx)
   ctx.log(t('下载完成，校验 SHA256…'))
   ctx.progress({ phase: t('校验文件'), done: total, total })
   const actual = await sha256(file, ctx.signal)
