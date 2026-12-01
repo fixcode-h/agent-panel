@@ -3,6 +3,12 @@
 // 新能力加进对应的小接口或新开一个，不再往大接口上加；成员数由 scripts/structure-check.mjs 盯着
 import type { TestStep } from '../schema.ts'
 
+/**
+ * 后台命令结束时回调发起方（成功、失败、被停止、超时都算）：只在面板进程内存里，不落盘。
+ * 自建工具交给后台跑时靠它记「跑完了」，插件（UE 插件 Lua 编译后通知 GameTest）才知道产物更新了
+ */
+export type BgEndHook = (r: { ok: boolean; ms: number; summary: string }) => void
+
 /** Orchestra 里编译和后台命令的那部分（重构文档第 5 条：按能力拆成小接口，Orchestra 只是它们的组合） */
 export interface OrchBuild {
   /** 对话（项目对话、子对话）：长命令交给面板在后台跑，跑完把结果推回这个对话 */
@@ -15,6 +21,7 @@ export interface OrchBuild {
     timeoutMinutes?: number
     service?: boolean
     step?: string
+    onEnd?: BgEndHook
   }): Promise<{
     ok: boolean
     info: string
@@ -80,6 +87,8 @@ export interface BuildHost {
     service?: boolean
     /** 发起它的子任务步骤：子任务调用时写它自己的步骤 id，结果推回时据此标注来源 */
     step?: string
+    /** 结束时回调发起方（见 BgEndHook） */
+    onEnd?: BgEndHook
   }) => Promise<{
     ok: boolean
     info: string

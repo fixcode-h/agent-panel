@@ -3,6 +3,7 @@
  * （server/custom-tools/agent.ts），引擎只转交调用、把清单那一行放进用法说明
  */
 import type { DirectToolDef } from '../custom-tools/direct.ts'
+import type { BgEndHook } from './build.ts'
 
 export interface CustomToolCall {
   action: 'list' | 'show' | 'run' | 'test' | 'save' | 'locate'
@@ -24,7 +25,14 @@ export interface CustomToolCallCtx {
   /** 命令过工具前守卫（和 CLI 跑命令同一套）：拒绝时返回原因 */
   guard?: (command: string) => Promise<string>
   /** 跑得久的交给后台命令，跑完推回对话 */
-  background?: (input: { command: string; name: string; cwd: string; timeoutMinutes: number }) => Promise<{
+  background?: (input: {
+    command: string
+    name: string
+    cwd: string
+    timeoutMinutes: number
+    /** 跑完回调（记工具的最近一次运行、通知订阅的插件） */
+    onEnd?: BgEndHook
+  }) => Promise<{
     ok: boolean
     info: string
   }>

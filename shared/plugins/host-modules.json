@@ -188,6 +188,7 @@
     "shared/prompt-lang",
     "shared/raster",
     "shared/restore/thresholds",
+    "shared/review/semantic",
     "shared/schema",
     "shared/settings",
     "shared/sheet-diff",

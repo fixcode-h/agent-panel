@@ -16,6 +16,7 @@ import {
 import { log } from '../log.ts'
 import { BG_LOG_DIR } from '../store.ts'
 import { createBgPersist } from '../bg/persist.ts'
+import { fireEnd } from '../bg/end-hooks.ts'
 import { t } from '../../shared/i18n.ts'
 import { settleWait, waitNote } from '../../shared/plan/index.ts'
 import type { TasksScope } from './scope.ts'
@@ -177,6 +178,8 @@ export function createJobs(sc: TasksScope) {
     },
     {
       onSettle: (job) => {
+        // 发起方登记的结束回调（自建工具交给后台跑的，server/bg/end-hooks.ts）
+        fireEnd(job)
         const p = settleJobTool(job)
           .catch((e) => {
             log.warn('background', '更新后台命令那一行失败', { task: job.taskId, error: (e as Error).message })

@@ -62,6 +62,7 @@ import * as sharedTextMatch from '../../shared/text-match/index.ts'
 import * as sharedPromptLang from '../../shared/prompt-lang.ts'
 import * as sharedRaster from '../../shared/raster.ts'
 import * as sharedRestoreThresholds from '../../shared/restore/thresholds.ts'
+import * as sharedReviewSemantic from '../../shared/review/semantic.ts'
 import * as sharedSchema from '../../shared/schema.ts'
 import * as sharedSettings from '../../shared/settings.ts'
 import * as sharedSheetDiff from '../../shared/sheet-diff.ts'
@@ -144,6 +145,7 @@ export const SERVER_HOST_MODULES: Record<string, object> = {
   'shared/prompt-lang': sharedPromptLang,
   'shared/raster': sharedRaster,
   'shared/restore/thresholds': sharedRestoreThresholds,
+  'shared/review/semantic': sharedReviewSemantic,
   'shared/schema': sharedSchema,
   'shared/settings': sharedSettings,
   'shared/sheet-diff': sharedSheetDiff,

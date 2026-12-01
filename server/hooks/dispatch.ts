@@ -62,6 +62,7 @@ import { CODE_FILE } from '../../shared/docs-first.ts'
 import { isP4 } from '../tasks/helpers.ts'
 import { p4Runner } from '../p4-split.ts'
 import { p4AutoOpen } from './p4-open.ts'
+import { baselineHook } from './baseline-hook.ts'
 import { customToolSigs } from '../../shared/custom-tools/match.ts'
 import { listPrograms } from '../custom-tools/programs.ts'
 import { listTools } from '../custom-tools/store.ts'
@@ -328,7 +329,12 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   // P4 改前自动签出（p4-open.ts）：只在 P4 项目里装；只读身份改不了文件，不用装
   const p4 =
     on('p4-auto-open') && who !== 'read-only' && c.project.path && (await isP4(c.project.path))
-      ? p4AutoOpen(c.cwd, p4Runner(c.cwd), c.task.id)
+      ? p4AutoOpen(c.cwd, p4Runner(c.cwd), c.task.id, on('baseline-outside-vcs'))
+      : undefined
+  // 版本管理外的文件改前留底（baseline-hook.ts）：只读身份改不了文件，不用装
+  const baseline =
+    on('baseline-outside-vcs') && who !== 'read-only'
+      ? await baselineHook({ taskId: c.task.id, cwd: c.cwd, projectPath: c.project.path })
       : undefined
   // 工具前的内置守卫，按这个顺序问，第一个拒绝的说了算（第四期的几个见 guards.ts）
   const guard = (id: string): GuardCtx => ({
@@ -367,7 +373,8 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   // 设置里按 CLI 关掉的事件（比如中转站上 Codex 的工具后）：内置的、自己的钩子都不装
   const off = new Set(data.cliOff[c.cliId] ?? [])
   const events: HookEventName[] = []
-  if (guards.length || know || p4 || situ?.before.length || mine('tool.before').length) events.push('tool.before')
+  if (guards.length || know || p4 || baseline || situ?.before.length || mine('tool.before').length)
+    events.push('tool.before')
   // 计划没跟上提醒：只给有执行计划的对话（项目里的对话，不含子任务、Chat 页）
   const pace = on('plan-pace') && !!c.call.orch.plans
   const bigOut = on('big-output-hint') && builtinNumber(data, 'big-output-hint', 'chars') > 0
@@ -383,7 +390,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   const userKinds = (event: HookEventName) => mine(event).map((h) => h.match.tool)
   const hookTools: HookToolScope = {
     'tool.before': [
-      ...(guards.length || know || p4 ? (['edit', 'shell'] as const) : []),
+      ...(guards.length || know || p4 || baseline ? (['edit', 'shell'] as const) : []),
       ...(situ?.before ?? []),
       // 读大文件守卫要看读文件工具；推送经验要看搜索（各家的搜索工具都归在读文件这一类）
       ...(guards.some(([id]) => id === 'big-read-guard' || id === 'panel-files-guard' || id === 'skill-reread-guard') ||
@@ -569,6 +576,8 @@ export async function hookOptions(c: HookCallCtx): Promise<{
         noteBuiltin('p4-auto-open', event, 'deny', p4r.deny)
         return { deny: true, reason: p4r.deny }
       }
+      // 版本管理外的文件改前留底：和签出一样只在放行之后
+      await baseline?.before(facts)
       const opened = p4r.context ?? ''
       if (opened) noteBuiltin('p4-auto-open', event, 'context', opened)
       const ctx = [opened, pushedText, situText, ...u.context].filter(Boolean)

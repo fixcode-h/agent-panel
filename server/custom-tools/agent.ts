@@ -125,6 +125,11 @@ async function runOne(
       name: `${tool.name}（自建工具）`,
       cwd: p.cwd,
       timeoutMinutes: Math.max(1, Math.ceil(tool.run.timeoutSec / 60)),
+      // 跑完也记一笔：「最近一次运行」和插件订阅的「项目工具跑完」（Lua 编译后通知 GameTest）以前漏掉交给后台的这几次
+      onEnd:
+        scope === 'draft'
+          ? undefined
+          : (e) => noteRun(scope, tool.id, where.projectId, { at: new Date().toISOString(), ...e }),
     })
     return r.ok ? { text: `${tool.name} 跑得久，已交给后台命令：${r.info}` } : fail(r.info)
   }

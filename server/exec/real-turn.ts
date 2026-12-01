@@ -39,6 +39,7 @@ import { fileIndexSettingsOf } from '../../shared/file-index/types.ts'
 import { turnExtra } from './turn-extra.ts'
 import { customToolsFor } from '../custom-tools/agent.ts'
 import { vcsStatusFor } from '../vcs/status.ts'
+import { withBaselineDiff } from '../vcs/baseline.ts'
 
 /**
  * 这次执行里能用的授权：项目设置的推送策略、这个对话里用户已经做过的选择、
@@ -295,35 +296,42 @@ export async function runRealTurn(ctx: RealContext) {
     moduleDocs: ctx.task.parentTaskId
       ? undefined
       : (modules) => lookupModuleDocs(ctx.project.path, ctx.agents, modules),
-    reviewDiff: ctx.isGit
-      ? async (since, files) => {
-          // 没点名文件时只取这个对话改过的（和「更改」面板一致）：对话开始前就没提交的改动不算它的，不交给评审
-          const own =
-            files ??
-            (since ? undefined : (await taskChanges(ctx.project.path, ctx.task).catch(() => null))?.map((c) => c.path))
-          const d = await reviewDiff(ctx.project.path, ctx.task.baseRef, since, own, placedFiles(ctx.task))
-          if (!d) return null
-          // 二进制文件（表格、插件认领的扩展名）换成语义差异；整理出错只少这一节，不拦评审
-          const semantic =
-            d.stat && d.snapshot
-              ? await gitSemantic(ctx.project.path, d.from, d.snapshot, own, ctx.project).catch(
-                  (e: unknown) => `## 二进制文件的语义差异\n整理出错：${(e as Error).message}`,
-                )
-              : ''
-          return keepLongDiff(ctx.task.id, d, semantic)
-        }
-      : vcs === 'p4'
-        ? async (_since, files) => {
-            const own = files ?? [...ownFiles(ctx.task, ctx.project.path)]
-            const d = await p4ReviewDiff(ctx.project.path, own)
-            const semantic = d.stat
-              ? await p4Semantic(ctx.project.path, own, ctx.project).catch(
-                  (e: unknown) => `## 二进制文件的语义差异\n整理出错：${(e as Error).message}`,
-                )
-              : ''
+    // 版本管理外的文件（改前留了底的）接在版本管理的差异后面（server/vcs/baseline.ts）
+    reviewDiff: withBaselineDiff(
+      ctx.task.id,
+      ctx.project.path,
+      ctx.isGit
+        ? async (since, files) => {
+            // 没点名文件时只取这个对话改过的（和「更改」面板一致）：对话开始前就没提交的改动不算它的，不交给评审
+            const own =
+              files ??
+              (since
+                ? undefined
+                : (await taskChanges(ctx.project.path, ctx.task).catch(() => null))?.map((c) => c.path))
+            const d = await reviewDiff(ctx.project.path, ctx.task.baseRef, since, own, placedFiles(ctx.task))
+            if (!d) return null
+            // 二进制文件（表格、插件认领的扩展名）换成语义差异；整理出错只少这一节，不拦评审
+            const semantic =
+              d.stat && d.snapshot
+                ? await gitSemantic(ctx.project.path, d.from, d.snapshot, own, ctx.project).catch(
+                    (e: unknown) => `## 二进制文件的语义差异\n整理出错：${(e as Error).message}`,
+                  )
+                : ''
             return keepLongDiff(ctx.task.id, d, semantic)
           }
-        : undefined,
+        : vcs === 'p4'
+          ? async (_since, files) => {
+              const own = files ?? [...ownFiles(ctx.task, ctx.project.path)]
+              const d = await p4ReviewDiff(ctx.project.path, own)
+              const semantic = d.stat
+                ? await p4Semantic(ctx.project.path, own, ctx.project).catch(
+                    (e: unknown) => `## 二进制文件的语义差异\n整理出错：${(e as Error).message}`,
+                  )
+                : ''
+              return keepLongDiff(ctx.task.id, d, semantic)
+            }
+          : undefined,
+    ),
     saveHandoff: (step, text) => saveHandoffFile(ctx.task.id, step, text),
   }).finally(() => dropOwnRequests(ctx.task, ownAsks))
   if (noticedInput && plan) {
