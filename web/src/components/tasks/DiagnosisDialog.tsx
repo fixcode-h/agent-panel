@@ -6,7 +6,7 @@ import type { Diagnosis } from '@shared/bug/diagnosis-schema'
 import { diagnosisMarkdown, diagnosisView } from '@shared/bug/diagnosis-md'
 import { causeInPlan, labelOf, phaseOf } from '@shared/bug/phase'
 import { autoOn } from '@shared/bug/auto'
-import { recheckVerdict } from '@shared/bug/recheck'
+import { mergesVerify, recheckVerdict } from '@shared/bug/recheck'
 import { Checkbox } from '@/components/ui/checkbox'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
@@ -255,12 +255,16 @@ function phaseTexts(d: Diagnosis, list: Diagnosis[]): PhaseCfg {
     }
   // 修复（用户 2026-11-10 定）：看改了哪些代码、为什么，确认了才验证；在代码上标疑问，它逐条判断，对的改、不对的用事实反驳
   // 面板复核过回归测试改前失败、改后通过（分析稿 B9）：确认修复就同时算验证通过，少一次确认（B2 第 ① 条）
-  if (phase === 'fix' && recheckVerdict(d.recheck) === 'pass')
+  // 脚本自证闭环（ADR 0092）：测试脚本改前失败、改后通过，影响面都验了，同样合进这一次确认
+  if (phase === 'fix' && mergesVerify(d, list))
     return {
       texts: {
         approve: t('确认修复，验证也算通过'),
         revise: t('有疑问，让它分析'),
-        hintApprove: t('面板自己跑过回归测试：改前失败、改后通过。确认后它跑完影响面验证就收尾，不再单独请你验证'),
+        hintApprove:
+          recheckVerdict(d.recheck) === 'pass'
+            ? t('面板自己跑过回归测试：改前失败、改后通过。确认后它跑完影响面验证就收尾，不再单独请你验证')
+            : t('它跑过测试脚本：改前失败、改后通过，影响面也都验了。确认后直接收尾，不再单独请你验证'),
         hintRevise: t('「有疑问」把标注交回：它逐条判断，你说得对就改代码，不对会用代码、测试结果说明理由，再交给你看'),
       },
     }

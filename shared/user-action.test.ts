@@ -42,6 +42,15 @@ test('登记：缺标题、步骤、退路时拒绝并说清缺哪项；Bug 对�
   const bug = requestAction({ bug: { kind: 'report' } }, input, 'a1', T0)
   assert.equal(bug.ok, false)
   assert.match(bug.info, /submit_diagnosis/)
+  // Bug 对话只放开准备环境（ADR 0092）：collect.kind: confirm 可以发，到了 Agent 自己验
+  const prep = requestAction(
+    { bug: { kind: 'report' } },
+    { ...input, collect: { ...(input.collect as object), kind: 'confirm' } },
+    'a2',
+    T0,
+  )
+  assert.ok(prep.ok, prep.info)
+  assert.equal(prep.action?.collect.kind, 'confirm')
 })
 
 test('结束：交回 / 完成 / 跳过各推回一句；做不了必须写原因；结束过的不能再结束', () => {

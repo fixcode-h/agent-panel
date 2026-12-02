@@ -212,7 +212,7 @@ export async function afterTurnRecheck(sc: Scope, taskId: string, newId: () => s
     let feedback = ''
     const at = new Date().toISOString()
     if (gate?.ok) {
-      const a = autoApprove(d, at)
+      const a = autoApprove(d, at, list)
       now.task.messages.push(bugLine(newId(), version, a.line, at))
       feedback = a.feedback
     } else if (gate && !gate.ok && gate.why)

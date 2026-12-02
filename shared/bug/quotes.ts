@@ -14,6 +14,7 @@ import { lineDiff, TEMP_LOG } from './cleanup.ts'
 import { phaseOf } from './phase.ts'
 import { fileLead, pastedLog } from './log-watch.ts'
 import { LOG_NEAR, shiftQuote } from './quote-shift.ts'
+import { resolveSelfChecks } from './self-check.ts'
 import type { TaskMessage } from '../schema.ts'
 
 /** 宿主给的读取能力：交报告时同步调用（工具调用本来就在等结果，读几个小文件不碍事） */
@@ -422,6 +423,9 @@ export function resolveSources(
   if (q) return { error: q, notes }
   const refs = refsProblem(c)
   if (refs) return { error: refs + carriedRefsHint(c, carried), notes }
+  // 自证（ADR 0092）：引用的原文上面已核对过，这里核关键值、取测试报告的结论和环境
+  const self = resolveSelfChecks(c, { list: ctx.list, messages: ctx.messages, carried: carried('selfChecks') }, notes)
+  if (self) return { error: self, notes }
   if (c.attribution) {
     c.attribution.diff = (src && attributionDiff(c, src)) || undefined
     verifyAuthor(c.attribution, src)

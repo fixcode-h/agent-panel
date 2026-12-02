@@ -134,6 +134,14 @@ export const UI_SHARD_COVERS = {
     'shared/bug/auto.ts',
     'shared/bug/diagnosis-card.ts',
   ],
+  // 诊断报告的「Agent 亲手验证」「还没验到」、脚本自证合进修复确认（ADR 0092）
+  '02m-bug-self-check': [
+    'web/src/components/tasks/DiagnosisDialog.tsx',
+    'shared/bug/self-check.ts',
+    'shared/bug/self-check-md.ts',
+    'shared/bug/diagnosis-md.ts',
+    'shared/bug/diagnosis-card.ts',
+  ],
   // 诊断报告「等你复现」的取证：放到工作区 / 还原、面板自己取日志、自动采集的环境
   '02g-bug-evidence': [
     'web/src/components/tasks/DiagnosisEvidence.tsx',

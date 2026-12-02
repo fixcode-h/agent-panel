@@ -50,7 +50,7 @@ import {
 import { t } from '../i18n.ts'
 import { settlePlan } from '../plan/index.ts'
 import { autoApprove, autoBlock, autoOn } from './auto.ts'
-import { ranInConversation, recheckCommands, recheckVerdict } from './recheck.ts'
+import { mergesVerify, ranInConversation, recheckCommands } from './recheck.ts'
 import { applyChat, chatOf, chatReplaces } from './chat.ts'
 import { reopenedAfterCancel, reopenInfo } from './reopen.ts'
 import { moveDiagnosis } from './transition.ts'
@@ -381,8 +381,8 @@ export function updateBugCase(
   const list = task.bug?.diagnoses ?? []
   const tail = planApproved(list)
     ? draft.result
-      ? '修复结果已记下：交 phase: verify 请用户验证（collect 写怎么复现、看到什么算修好了）。'
-      : '方案已确认：修完用 result 记下复现用例改前改后、影响面逐条的验证（area 对上报告里的影响面）、回归测试，再交 phase: verify。'
+      ? '修复结果已记下：还有只有用户能补的验证就交 phase: verify（collect 只写这些缺口怎么做、看到什么算修好了）。'
+      : '方案已确认：修完用 result 记下复现用例改前改后、影响面逐条的验证（area 对上报告里的影响面）、回归测试，现场亲手验的记进 selfChecks。'
     : draftLeft(draft, list)
   return {
     ok: true,
@@ -628,7 +628,7 @@ function submitOnce(
       )
     : undefined
   if (auto?.ok) {
-    const a = autoApprove(d, now)
+    const a = autoApprove(d, now, diags)
     task.messages.push(diagnosisMessage(newId(), version, a.line, now))
     return {
       ok: true,
@@ -750,7 +750,9 @@ function decisionLine(d: Diagnosis, n: string): string {
     cause: t('你同意了第 {n} 版的根因', { n }),
     plan: t('你确认了第 {n} 版的修复方案', { n }),
     fix: d.merged
-      ? t('你确认了第 {n} 版的修复，面板复核过回归测试，验证一起通过', { n })
+      ? d.recheck?.state === 'done'
+        ? t('你确认了第 {n} 版的修复，面板复核过回归测试，验证一起通过', { n })
+        : t('你确认了第 {n} 版的修复，测试脚本改前失败、改后通过，验证一起通过', { n })
       : t('你确认了第 {n} 版的修复', { n }),
     verify: t('你结束了第 {n} 版的验证', { n }),
   }[phaseOf(d)]
@@ -792,8 +794,9 @@ export function decideDiagnosis(
     if (!decision.approve) d.intent = decision.intent ?? (phase === 'verify' ? 'reject' : 'ask')
     if (decision.approve) {
       d.autoNext = !!decision.autoNext
-      // 面板复核过「改前失败、改后通过」：确认修复就同时算验证通过（分析稿 B2 第 ① 条）
-      if (phase === 'fix' && recheckVerdict(d.recheck) === 'pass') d.merged = true
+      // 面板复核过「改前失败、改后通过」，或测试脚本改前红、改后绿且影响面都验了（ADR 0092）：
+      // 确认修复就同时算验证通过（分析稿 B2 第 ① 条）
+      if (phase === 'fix' && mergesVerify(d, task.bug?.diagnoses ?? [d])) d.merged = true
     }
   }
   d.notes = notes

@@ -24,6 +24,7 @@ import { fixCardParts, fixSections } from './fix-md.ts'
 import { envMd, envOf } from './env.ts'
 import { fileLead } from './log-watch.ts'
 import { recheckMd, recheckTag } from './recheck.ts'
+import { selfChecksMd, selfGapsMd } from './self-check-md.ts'
 import { callTreeMd } from './call-tree-md.ts'
 import { hasViews, structureMd } from './views.ts'
 import {
@@ -368,6 +369,7 @@ export function diagnosisView(d: Diagnosis, prev?: Diagnosis, opts: DiagnosisVie
       sec(t('日志计划'), logPlan),
       sec(t('怎么复现'), stepsOf(d.collect)),
       sec(t('结果怎么判'), outcomesOf(d.collect, d)),
+      sec(t('Agent 亲手验证'), selfChecksMd(d)),
       sec(t('原文'), quotes),
       earlySec,
     ]
@@ -390,6 +392,7 @@ export function diagnosisView(d: Diagnosis, prev?: Diagnosis, opts: DiagnosisVie
       sec(t('怎么处理（不用改代码）'), noFixOf(d) ? `**${NOFIX_TEXT()[d.noFix!.kind]}**\n\n${px(d.noFix!.how)}` : ''),
       sec(t('期望和实际'), expectMd(d)),
       sec(t('证据链'), chainOf(d)),
+      sec(t('Agent 亲手验证'), selfChecksMd(d)),
       sec(t('原文'), quotes),
       sec(t('根因怎么解释每一条现象'), consistency),
       sec(t('引入点'), attribution),
@@ -430,11 +433,14 @@ export function diagnosisView(d: Diagnosis, prev?: Diagnosis, opts: DiagnosisVie
   } else if (phase === 'fix') {
     const fix = fixSections(d, opts.list ?? [d])
     // 面板复核放在长长的代码 diff 前面（fix.main 最后一节是改动的代码），不然要翻到底才看得到
-    main = [...head, ...fix.main.slice(0, -1), recheckMd(d), ...fix.main.slice(-1), earlySec]
+    // 自证和缺口（ADR 0092）也放在 diff 前面：用户确认修复时要知道哪些它亲手验过、哪些还没验到
+    main = [...head, ...fix.main.slice(0, -1), ...selfSecs(d, opts.list), recheckMd(d), ...fix.main.slice(-1), earlySec]
     back = [...fix.background, bg(t('原文'), quotes)]
   } else {
+    // 验证页只问缺口（ADR 0092）：还没验到的放最前，已经亲手验过的收进「依据和背景」
     main = [
       ...head,
+      sec(t('还没验到'), selfGapsMd(d, opts.list ?? [d])),
       sec(t('自测结果'), result),
       recheckMd(d),
       sec(t('出错点修前修后'), fixDiffsMd(d)),
@@ -455,6 +461,7 @@ export function diagnosisView(d: Diagnosis, prev?: Diagnosis, opts: DiagnosisVie
       earlySec,
     ]
     back = [bg(rootTitle, root), structSec(t('调用栈'), 3), bg(t('原文'), quotes), bg(t('引入点'), attribution)]
+    back.unshift(bg(t('Agent 亲手验证'), selfChecksMd(d)))
   }
   // 环境由面板采集（分析稿 B4），每一步的「依据和背景」最后都带：旧报告没有就不出这一节
   back.push(bg(t('环境（面板自动采集）'), envMd(envOf(d, opts.list), { author: opts.author })))
@@ -464,6 +471,12 @@ export function diagnosisView(d: Diagnosis, prev?: Diagnosis, opts: DiagnosisVie
     background: back.filter(Boolean).join('\n\n'),
   }
 }
+
+/** 修复页的「Agent 亲手验证」「还没验到」两节（ADR 0092） */
+const selfSecs = (d: Diagnosis, list?: Diagnosis[]) => [
+  sec(t('Agent 亲手验证'), selfChecksMd(d)),
+  sec(t('还没验到'), selfGapsMd(d, list ?? [d])),
+]
 
 /** 整份报告一段 Markdown（决策卡 + 这一步要审的 + 依据和背景） */
 export function diagnosisMarkdown(d: Diagnosis, prev?: Diagnosis, opts: DiagnosisViewOpts = {}): string {

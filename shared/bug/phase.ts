@@ -7,6 +7,7 @@
 import type { BugCase, BugPhase, Diagnosis, DiagnosisNote } from './diagnosis-schema.ts'
 import { t } from '../i18n.ts'
 import { pastedLog } from './log-watch.ts'
+import { gapsText, selfVerified } from './self-check.ts'
 
 export const normPath = (p: string) => p.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '')
 
@@ -344,19 +345,23 @@ answers 按编号逐条回应每一条标注（补充信息写 stance: used，�
 - 先写改前失败的测试（没法自动化的写成可重复的手工步骤），再按方案改。
 - 只改方案里的文件：${d.files.map((f) => `\`${f}\``).join('、') || '（见方案）'}（补测试、回写文档、翻译不算）。要改别的文件，先重新交 phase: plan 写明为什么（换掉确认过的方案，面板记成第 ${v + 1} 版），等用户确认。
 - 修完交 phase: fix 请用户看代码：changes 一个文件一项（含测试），what 写改了什么、why 写为什么这么改（这处改动怎么解决根因、为什么这样写），面板会取实际 diff 和它对上给用户看。用户确认修复之后才做验证。
+- 能在现场自己验证的（编辑器、PIE 里观察或跑测试脚本、单测），自己验，每一条用 update_bug_case 的 selfChecks 记下（method 写真实流程 flow / 构造故障 inject / 直接调接口 direct / 测试脚本 script，refs 引用 quotes 里那次输出的原文）。有测试脚本的：改代码之前先跑一次（期望失败，verdict: red），修完再跑（verdict: green）；子对话跑不了测试脚本，写清「请主对话跑：…」交回去。改前红、改后绿的脚本自证加上影响面都有验证记录，用户确认修复就同时算验证通过。
 - 复现用例能自动跑的：交 fix 之前先用 update_bug_case 的 result 记下 commands（能在项目根直接跑的命令原文，你在这个对话里跑过、改后通过的那几条）、reproBefore / reproAfter、regressionTests。面板在这一轮结束后把 commands 在改前的代码和现在的代码上各跑一次；改前失败、改后通过的，用户确认修复就同时算验证通过，不用再单独交验证。
 - 改完自测不过：不要在这次修法上接着改，把修法和失败证据写进「已排除」，回到论证重新交报告。${notes}${overall}`
   if (phase === 'fix' && d.merged)
-    return `用户确认了第 ${v} 版的修复。面板在改前的代码和现在的代码上各跑了一次你写的回归测试命令：改前失败、改后通过，验证合在这一次确认里，不再交 phase: verify：
+    return `用户确认了第 ${v} 版的修复。${selfVerified(d) ? '你记的测试脚本自证改前失败、改后通过（面板从测试报告核对过），影响面也都有验证记录' : '面板在改前的代码和现在的代码上各跑了一次你写的回归测试命令：改前失败、改后通过'}，验证合在这一次确认里，不再交 phase: verify：
 - 跑方案里影响面逐条的验证，用 update_bug_case 的 result 记下（impactChecks 的 area 照报告里的影响面写，附命令和本轮输出）。
 - 验证时发现还要改代码：改好后重新交 phase: fix 请用户再看一次；修法本身不对：把修法和失败证据写进「已排除」，回到论证或重新出方案（面板记成第 ${v + 1} 版）。
 - ${CLEANUP}然后请父对话收尾（submit_merge）。${notes}${overall}`
-  if (phase === 'fix')
+  if (phase === 'fix') {
+    const gaps = gapsText(d)
     return `用户确认了第 ${v} 版的修复，现在验证：
-- 跑回归测试（确认改前失败、改后通过）和方案里影响面逐条的验证，用 update_bug_case 的 result 记下（regressionTests、impactChecks、reproBefore / reproAfter；能直接跑的回归测试命令写进 commands，面板会复核）。
-- 然后交 phase: verify：collect 写用户怎么复现验证、日志在哪、看到什么算修好了，等用户给结果。
+- 先补齐你自己能补的：跑回归测试（确认改前失败、改后通过）和方案里影响面逐条的验证，用 update_bug_case 的 result 记下（regressionTests、impactChecks、reproBefore / reproAfter；能直接跑的回归测试命令写进 commands，面板会复核）；能在现场亲手验的（编辑器、PIE、测试脚本）记进 selfChecks。${gaps ? `面板算出的还没验到：${gaps}。` : ''}
+- 剩下只有用户能补的缺口再交 phase: verify：collect 只写缺口要用户做的（怎么到那里、做哪几步、看到什么算修好了），已经验过的不要再请用户复现；要用户先把环境准备好（进到玩法点、开 PIE）可以用 request_user_action（collect.kind: confirm）请他，到了再自己验。
 - 验证时发现还要改代码：改好后重新交 phase: fix 请用户再看一次，不直接交验证；验证不过、修法本身不对：把修法和失败证据写进「已排除」，回到论证或重新出方案（面板记成第 ${v + 1} 版）。${notes}${overall}`
-  return `用户在第 ${v} 版点了结束，跳过验证。${CLEANUP}然后请父对话收尾（submit_merge）。${notes}${overall}`
+  }
+  const gaps = gapsText(d)
+  return `用户在第 ${v} 版点了结束，跳过验证。${gaps ? `这些没在真实流程验证过：${gaps}；收尾总结和交给父对话的结论里照实写「用户跳过补验，以下没验到：…」，不要写成验证通过。` : ''}${CLEANUP}然后请父对话收尾（submit_merge）。${notes}${overall}`
 }
 
 /** 不改方案也能顺带改的：测试、文档、翻译（修 Bug 本来就要补回归测试、回写文档） */
