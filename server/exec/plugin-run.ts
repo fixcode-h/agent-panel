@@ -10,7 +10,8 @@ import { includedAgents } from '../../shared/agents/role.ts'
 import { taskPlugin } from '../../shared/task.ts'
 import { convKind } from '../../shared/conv-mode.ts'
 import { pluginToolsForRun } from '../plugins/index.ts'
-import type { PluginConfirm } from '../plugins/sdk.ts'
+import type { ParentAsk, PluginConfirm } from '../plugins/sdk.ts'
+import { addRunAsk } from '../../shared/bug/run-asks.ts'
 import type { PluginRunHooks } from '../plugins/mcp.ts'
 import { dropOwnRequests } from './panel-requests.ts'
 import { pluginConfirm } from './plugin-confirm.ts'
@@ -95,4 +96,28 @@ export async function pluginRunTools(
       dropOwnRequests(task, own)
     },
   }
+}
+
+/**
+ * 插件的 ctx.askParent（插件接口 22，ADR 0093）：子对话把只能主对话做的事（跑测试脚本）交上去，主对话的 AI 马上处理。
+ * 用户报的 Bug 子对话带了脚本时记一条请求，主对话跑完这份脚本面板自动交回结论（server/tasks/run-asks.ts）
+ */
+export async function askParentRun(ctx: RealContext, req: ParentAsk): Promise<{ ok: boolean; info: string }> {
+  const text = String(req?.text ?? '').trim()
+  if (!ctx.messageParent) return { ok: false, info: '这个对话没有父对话：自己做' }
+  if (!text) return { ok: false, info: 'askParent 没写 text：写清要主对话做什么、怎么做' }
+  const scenario = typeof req.scenario === 'string' ? req.scenario.trim() : ''
+  if (scenario && ctx.task.bug?.kind === 'report') {
+    addRunAsk(
+      ctx.task.bug,
+      {
+        scenario,
+        ...(req.expect === 'red' || req.expect === 'green' ? { expect: req.expect } : {}),
+        why: String(req.why ?? '').slice(0, 500),
+      },
+      ctx.newId(),
+    )
+    ctx.changed(true)
+  }
+  return ctx.messageParent(text, false, undefined, 'question', 'run')
 }

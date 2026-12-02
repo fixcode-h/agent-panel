@@ -169,8 +169,10 @@ export type PluginManifest = Omit<z.infer<typeof PluginManifest>, 'agents' | 'wo
  *    标 inPlace 直接在父对话目录里跑（不开独立分支）。设计稿：UE 写完代码自动测试
  * 21：ServerPlugin.findSources：插件登记别家 MCP 工具（VS 的 UEToVS、IDEA 的 lua_code）当查找的路，
  *    面板的 find 工具按语言挑路、自己去调，Agent 不再直接用这些工具。ADR 0081 能力路由
+ * 22：ServerPlugin.arrival（request_user_action 的 until 交给插件判断到了没有、录一段）、McpCallContext.askParent
+ *    （子对话把跑测试脚本这类事交给主对话）、verified.scenario / run。ADR 0093
  */
-export const PLUGIN_API = 21
+export const PLUGIN_API = 22
 
 /** 插件从哪来 */
 export const PluginSource = z.object({

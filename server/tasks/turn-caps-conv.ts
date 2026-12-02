@@ -2,6 +2,7 @@
 import type { Agent, Project, Settings, Task } from '../../shared/schema.ts'
 import type { Live } from './types.ts'
 import type { TasksScope } from './scope.ts'
+import type { RunVerdict } from '../../shared/bug/run-asks.ts'
 import type { RealContext } from '../exec/real-context.ts'
 import { randomUUID } from 'node:crypto'
 import { waitingAfter } from '../../shared/children/after.ts'
@@ -9,6 +10,8 @@ import { afterTurnCleanup } from './bug-cleanup.ts'
 import { afterTurnProbe } from './bug-probe.ts'
 import { afterTurnCancel } from './diagnosis-decide.ts'
 import { recheckAfterTurn } from './bug-recheck.ts'
+import { armArrival } from './user-arrival.ts'
+import { deliverRunVerdict } from './run-asks.ts'
 import {
   childActivity,
   childActivityText,
@@ -67,6 +70,10 @@ export async function conversationCaps(c: TurnCapsCtx) {
     onTurnEnd: task.parentTaskId
       ? (turn) => {
           sc.settleChildTurn(entry.task, turn)
+          // 等你操作带了到达条件：这一轮结束后请插件盯着（ADR 0093）
+          void armArrival(sc, task.id).catch((e) =>
+            log.warn('task', '开始判断到达条件失败', { task: task.id, error: (e as Error).message }),
+          )
           void sc.checkBudget(entry.task)
           // 用户取消修复后叫它删临时日志：这一轮结束就核对，通过了关闭诊断报告（shared/bug/cleanup.ts）
           // 它回复时用户点的取消排在核对之后执行：先执行的话会把刚开始的删日志当成这一轮没删干净
@@ -80,6 +87,9 @@ export async function conversationCaps(c: TurnCapsCtx) {
           recheckAfterTurn(sc, task.id, randomUUID)
         }
       : (turn) => {
+          void armArrival(sc, task.id).catch((e) =>
+            log.warn('task', '开始判断到达条件失败', { task: task.id, error: (e as Error).message }),
+          )
           // 普通对话里就地查的 Bug 也能补排查（shared/bug/in-place.ts）：窗口开着就核对
           if (entry.task.bug?.probes?.length)
             void afterTurnProbe(sc, entry).catch((e) =>
@@ -107,6 +117,10 @@ export async function conversationCaps(c: TurnCapsCtx) {
           entry.task.inbox = []
           return got.map((m) => inboxWithFile(task.id, m))
         },
+    // 主对话跑完测试脚本：名下子对话请它代跑的，按脚本把结论交回去（ADR 0093）
+    runVerdict: task.parentTaskId
+      ? undefined
+      : (v: RunVerdict) => deliverRunVerdict(sc, task.id, v).then(() => undefined),
     messageParent: task.parentTaskId
       ? (text, question, options, kind, fix) => sc.messageParent(entry.task, text, question, options, kind, fix)
       : undefined,

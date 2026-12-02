@@ -1,6 +1,8 @@
 /** 给对话发消息、交回「等你操作」。从 api.ts 拆出（api.ts 到了行数上限），api 里展开引入 */
 import type { Attachment, Task } from '@shared/schema'
 import { json, request } from './api'
+import { call } from './api/call'
+import { userActionContract } from '@shared/api-contract/user-action'
 
 export const messagesApi = {
   /**
@@ -38,4 +40,7 @@ export const messagesApi = {
   /** 等你操作：完成了（没有要交回的）/ 做不了（写原因）/ 跳过；交回内容走 sendMessage */
   settleUserAction: (id: string, actionId: string, how: 'done' | 'cannot' | 'skipped', reason = '') =>
     request<Task>(`/tasks/${id}/user-action/${actionId}`, json('POST', { how, reason })),
+  /** 等你操作带到达条件时「录一段给它」：请插件开始录用户接下来的操作，返回给人看的说明 */
+  recordUserAction: (id: string, actionId: string) =>
+    call(userActionContract.record, { params: { id, aid: actionId }, body: {} }),
 }

@@ -64,6 +64,7 @@ import { EN_BUG_PROBE } from './en/bug-probe.ts'
 import { EN_BUG_INPLACE } from './en/bug-inplace.ts'
 import { EN_BUG_AUTO } from './en/bug-auto.ts'
 import { EN_BUG_SELF_CHECK } from './en/bug-self-check.ts'
+import { EN_BUG_ARRIVAL } from './en/bug-arrival.ts'
 import { EN_BUG_ASK } from './en/bug-ask.ts'
 import { EN_BUG_CHAT } from './en/bug-chat.ts'
 import { EN_USER_ACTION } from './en/user-action.ts'
@@ -132,6 +133,7 @@ export const EN: Record<string, string> = {
   ...EN_BUG_INPLACE,
   ...EN_BUG_AUTO,
   ...EN_BUG_SELF_CHECK,
+  ...EN_BUG_ARRIVAL,
   ...EN_BUG_ASK,
   ...EN_BUG_CHAT,
   ...EN_USER_ACTION,

@@ -145,7 +145,7 @@ export interface ConversationHost {
     options?: string[],
     kind?: AskKind,
     /** 请父对话安排修复的报错（message_parent 带 wait_fix）：按这个字段判，不从正文开头反推（ADR 0041 第 16 节） */
-    fix?: boolean,
+    fix?: boolean | 'run',
   ) => Promise<{ ok: boolean; info: string }>
   /**
    * 子对话点名「只在父对话执行」的角色（runIn: 'parent'）时，把它转交父对话创建子任务（见 ADR 0019）。

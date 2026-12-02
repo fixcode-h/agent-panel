@@ -92,3 +92,23 @@ test('状态：挂着等你操作算「等你处理」，并算进 userWaiting�
   assert.equal(userWaiting(tk), true)
   assert.equal(convState({ status: 'done', working: false, action: true }), 'needs')
 })
+
+test('到达条件（ADR 0093）：只配 confirm、要写 by 和条件；完成时写明是面板判断的还是手动点的', () => {
+  const confirm = { ...input, collect: { steps: ['进家园', '打开家装预览'], kind: 'confirm' } }
+  const until = { by: 'ue', label: '到家装预览', pie: true, all: [{ exists: { class: 'WBP_Home' } }] }
+  assert.match(requestAction({}, { ...input, until }, 'a1', T0).info, /collect\.kind 写 confirm/)
+  assert.match(requestAction({}, { ...confirm, until: { all: [{}] } }, 'a1', T0).info, /until\.by 没写/)
+  assert.match(requestAction({}, { ...confirm, until: { by: 'ue' } }, 'a1', T0).info, /没写条件/)
+  const many = { by: 'ue', all: Array.from({ length: 13 }, () => ({})) }
+  assert.match(requestAction({}, { ...confirm, until: many }, 'a1', T0).info, /最多 12 条/)
+  const tk: { userActions?: UserAction[] } = {}
+  const r = requestAction(tk, { ...confirm, until }, 'a1', T0)
+  assert.equal(r.ok, true)
+  assert.match(r.info, /自动替用户点「完成了」/)
+  const a = pendingAction(tk)!
+  assert.equal(a.until?.by, 'ue')
+  a.arrival = { items: [{ label: '界面打开', ok: false, actual: '没打开' }], arrived: false, error: '', at: T0 }
+  assert.match(actionPrompt({ ...a, status: 'done' }), /手动点的，这几条当时还没成立：界面打开（没打开）/)
+  a.arrival.arrived = true
+  assert.match(actionPrompt({ ...a, status: 'done' }), /面板判断条件全部成立/)
+})
