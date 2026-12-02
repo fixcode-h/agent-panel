@@ -478,6 +478,9 @@ test('cherry-pick 多个目标（Git）：没写 targets 搬到全部，写了�
   const dir = mkdtempSync(path.join(tmpdir(), 'ap-pick-multi-'))
   try {
     sh(dir, 'init', '-q', '-b', 'main')
+    // 面板跑 git cherry-pick 时用仓库自己的身份：CI 上没有全局身份
+    sh(dir, 'config', 'user.name', 't')
+    sh(dir, 'config', 'user.email', 't@t')
     commit(dir, 'a.txt', 'a\n', 'base')
     sh(dir, 'branch', 'release')
     sh(dir, 'branch', 'hotfix')
