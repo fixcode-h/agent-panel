@@ -264,7 +264,8 @@ const DEMO_GLOBAL_LESSONS: GlobalLesson[] = [
 // ---- 模拟的本机目录 ----
 const HOME = '/home/demo'
 // init：目录里已有 AI 初始化写好的 AGENTS.md 和文档框架（还没建项目），新建项目时不用再初始化
-const TREE: Record<string, { git?: string; branches?: string[]; init?: boolean }> = {
+// p4：按 P4 工作区算（演示 P4 项目的设置，如多个 cherry-pick 目标路径）
+const TREE: Record<string, { git?: string; branches?: string[]; init?: boolean; p4?: boolean }> = {
   '/home/demo': {},
   '/home/demo/code': {},
   '/home/demo/code/web-shop': { git: 'main', branches: ['main', 'feat/checkout', 'fix/cart-total'] },
@@ -279,6 +280,10 @@ const TREE: Record<string, { git?: string; branches?: string[]; init?: boolean }
   '/home/demo/code/game-client/data': {},
   '/home/demo/code/notes': {},
   '/home/demo/code/lua-helper': { git: 'main', init: true },
+  '/home/demo/p4': {},
+  '/home/demo/p4/game_main': { p4: true },
+  '/home/demo/p4/game_release': { p4: true },
+  '/home/demo/p4/game_hotfix': { p4: true },
   '/home/demo/Documents': {},
   '/home/demo/Downloads': {},
 }
@@ -2124,8 +2129,8 @@ async function route(method: string, url: string, body: unknown): Promise<unknow
   if (res === 'fs' && id === 'vcs') {
     const path = normalize(query.get('path') ?? '')
     const node = TREE[path]
-    // 演示里的目录树只标了有没有 git 分支：有就按 Git 项目算，其余按没有版本控制
-    return { vcs: node?.git ? 'git' : 'none', root: path }
+    // 演示里的目录树标了 git 分支的按 Git 项目算，标了 p4 的按 P4 工作区算，其余按没有版本控制
+    return { vcs: node?.git ? 'git' : node?.p4 ? 'p4' : 'none', root: path }
   }
   if (res === 'fs' && id === 'branches') {
     const path = normalize(query.get('path') ?? '')

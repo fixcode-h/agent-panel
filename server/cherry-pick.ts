@@ -20,6 +20,7 @@ import {
   type PickLog,
   type PickStop,
 } from './exec/cherry-pick-conflicts.ts'
+import { chooseTargets, pickEach, type PickResult } from './exec/cherry-pick-targets.ts'
 
 /**
  * cherry-pick 到项目设置的目标（Git 分支 / P4 目标项目路径），由面板执行（用户 2026-10-31 定的强制要求）：
@@ -42,9 +43,12 @@ export interface CherryPickArgs {
   resume?: boolean
   /** P4：要搬的 changelist（pending 或已经 submit 的） */
   changelist?: string
+  /** 搬到项目设置里的哪几个目标；不写就按顺序搬到全部（见 exec/cherry-pick-targets.ts） */
+  targets?: string[]
 }
 
-type Result = { ok: boolean; info: string }
+/** stopped：Git 停在代码冲突上等 Agent 解（多个目标时后面的先不搬） */
+type Result = PickResult
 
 const git = (cwd: string, ...args: string[]) => gitRun(cwd, args, { timeoutMs: 60_000 })
 
@@ -196,6 +200,12 @@ async function resumeGit(root: string, target: string, exts: readonly string[]):
   return finishGit(root, target, dir, own, stop, log, `已接着把剩下的提交 cherry-pick 到「${target}」`)
 }
 
+/** 这个目标有没有停在冲突上、等着 resume 的 cherry-pick（resume 没写 targets 时只接着搬这些） */
+async function gitPickPending(root: string, target: string) {
+  const dir = (await holderOf(root, target)) ?? pickDir(root, target)
+  return existsSync(dir) && (await picking(dir).catch(() => false))
+}
+
 /** 搬运停下后的收尾和说明：搬完就删掉面板开的工作目录；停在文本冲突上时留着，告诉 Agent 去哪解、解完怎么接着搬 */
 async function finishGit(
   root: string,
@@ -214,6 +224,7 @@ async function finishGit(
   if (stop.kind === 'text')
     return {
       ok: true,
+      stopped: true,
       info: [
         `cherry-pick 到「${target}」停在 ${stop.at.slice(0, 9) || '冲突的提交'} 上，有代码冲突要解决：`,
         `- 目录：${dir}`,
@@ -560,42 +571,59 @@ const ASK_WINDOW = 3
  * 2026-11-03 定的：不要求用户按固定说法回复）：提到 cherry-pick / cp，或者「合 / 搬 / 同步 / 挑 / 移植 / 弄 / 带」过去、到某处，「提 / 拿」过去（「提到」「拿到」是别的意思，不算），
  * 或者点了目标的名字。只看用户自己发的消息：面板推的、父子对话之间传的都不算
  */
-export function userAsked(task: Pick<Task, 'messages'>, target: string): boolean {
+export function userAsked(task: Pick<Task, 'messages'>, target: string | string[]): boolean {
   const said = task.messages
     .filter((m) => m.role === 'user' && !m.panel && !m.peer && !m.child)
     .slice(-ASK_WINDOW)
     .map((m) => (m.text ?? '').toLowerCase())
-  const name = target.split(/[\\/]/).filter(Boolean).at(-1)?.toLowerCase() ?? ''
+  const names = (Array.isArray(target) ? target : [target])
+    .map((x) => x.split(/[\\/]/).filter(Boolean).at(-1)?.toLowerCase() ?? '')
+    .filter(Boolean)
   return said.some(
     (text) =>
       /cherry[\s-]?pick|\bcp\b|(合并|合|搬|同步|挑|移植|弄|带|放)(到|过去|进)|(提|拿)过去/.test(text) ||
-      (!!name && text.includes(name)),
+      names.some((name) => text.includes(name)),
   )
 }
 
 /**
  * 给这一轮的对话接上 cherry_pick：按项目目录的版本管理选 Git / P4，两种都不是时不给工具。
- * dir 是对话的工作目录（独立分支时是 worktree，提交和改过的文件都按它算）；task 取现值，工具调用时读最新的消息
+ * dir 是对话的工作目录（独立分支时是 worktree，提交和改过的文件都按它算）；task 取现值，工具调用时读最新的消息。
+ * 目标列表和资源文件清单都在调用时现读项目设置：改了设置下一次搬就按新的
  */
 export async function cherryPickFor(
   dir: string,
   projectPath: string,
-  target: string,
+  targetsNow: () => Promise<string[]>,
   task: () => Task,
   exts: () => Promise<readonly string[]> = async () => DEFAULT_ASSET_EXTS,
 ) {
   const vcs = (await detectVcs(projectPath).catch(() => null))?.vcs
   if (vcs !== 'git' && vcs !== 'p4') return undefined
   return async (input: CherryPickArgs): Promise<Result> => {
-    if (!userAsked(task(), target))
+    const all = await targetsNow()
+    if (!all.length) return { ok: false, info: '这个项目没有设置 cherry-pick 目标，请用户到项目设置里设。' }
+    if (!userAsked(task(), all))
       return {
         ok: false,
         info: '用户最近没有要求 cherry-pick：这个工具只在用户要求把改动搬到目标时才能用，不能自己发起。需要的话问用户要不要搬过去（不用让用户按固定说法回复，用户说要搬就行）。',
       }
-    // 资源文件清单在调用时现读项目设置：改了设置下一次搬就按新的
+    const chosen = chooseTargets(all, input.targets)
+    if ('info' in chosen) return { ok: false, info: chosen.info }
+    let targets = chosen.targets
+    // 接着搬没写 targets：只接着搬停在冲突上的那几个，别的目标没有要 resume 的
+    if (vcs === 'git' && input.resume && !input.targets?.length && targets.length > 1) {
+      const pending = []
+      for (const t of targets) if (await gitPickPending(dir, t)) pending.push(t)
+      if (!pending.length)
+        return { ok: false, info: '没有停在冲突上的 cherry-pick，不用 resume：要搬新的提交就写 commits 再调用。' }
+      targets = pending
+    }
     const list = await exts()
-    return vcs === 'git'
-      ? cherryPickGit(dir, target, task(), input.commits ?? [], { exts: list, resume: input.resume })
-      : cherryPickP4(dir, target, task(), input.changelist ?? '', p4Runner, list)
+    return pickEach(targets, (target) =>
+      vcs === 'git'
+        ? cherryPickGit(dir, target, task(), input.commits ?? [], { exts: list, resume: input.resume })
+        : cherryPickP4(dir, target, task(), input.changelist ?? '', p4Runner, list),
+    )
   }
 }
