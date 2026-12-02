@@ -22,6 +22,7 @@ export function OutputsCard({
   cards,
   children,
   more,
+  earlier,
 }: {
   /** 标题后面的数量说明 */
   note: string
@@ -35,9 +36,14 @@ export function OutputsCard({
   children?: ReactNode
   /** 超过 4 个时的「查看全部 / 收起」 */
   more?: { all: boolean; onToggle: () => void }
+  /** 上一轮的卡片（留在那一轮下面，ADR 0090）：界面检查按它区分这一轮和上一轮 */
+  earlier?: boolean
 }) {
   return (
-    <div className="turn-outputs my-1 overflow-hidden rounded-xl border bg-card text-body" data-turn-outputs>
+    <div
+      className="turn-outputs my-1 overflow-hidden rounded-xl border bg-card text-body"
+      data-turn-outputs={earlier ? 'earlier' : 'latest'}
+    >
       <div className="flex h-9 items-center gap-2 border-b px-3.5">
         <Package className="h-4 w-4 shrink-0 text-subtle" />
         <span className="shrink-0 font-medium text-fg">{t('本轮产出')}</span>

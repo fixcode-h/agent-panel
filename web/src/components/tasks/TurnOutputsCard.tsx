@@ -72,6 +72,7 @@ export function TurnOutputsCard({ task, round }: { task: Pick<Task, 'id' | 'mess
   const preview = (path: string) => (refs ? void refs.open({ path }) : openFile?.(path))
   return (
     <OutputsCard
+      earlier={!!round}
       note={note}
       aside={round ? undefined : t('上一轮的在它那一轮下面')}
       urls={urls.length > 0 && <UrlRows taskId={task.id} urls={urls} />}
