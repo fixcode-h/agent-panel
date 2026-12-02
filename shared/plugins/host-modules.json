@@ -161,6 +161,7 @@
     "server/projects-analyze",
     "server/settings",
     "server/shells",
+    "server/skills/cli-install",
     "server/slash",
     "server/store",
     "server/styles",

@@ -886,13 +886,44 @@ async function pluginTry(list) {
       const data = text.split('\n').filter((l) => l.startsWith('data:'))
       return JSON.parse(data.length ? data[data.length - 1].slice(5).trim() : text)
     })
+  // 服务名 → 地址：Claude Code 的工具名是 mcp__<服务名>__<工具名>，对话里的工具行和插件的工具卡片按它认
+  const named = args
+    .filter((a) => a.startsWith('{"mcpServers"'))
+    .flatMap((a) => Object.entries(JSON.parse(a).mcpServers))
+    .filter(([, s]) => s.url)
   for (const [i, c] of list.entries()) {
     let res = { error: `没有服务列出 ${c.tool}` }
     for (const url of urls) {
       await rpc(url, 1, 'initialize', {})
       const tools = (await rpc(url, 2, 'tools/list', {})).result?.tools ?? []
       if (!tools.some((x) => x.name === c.tool)) continue
+      // 像真的 Claude Code 那样把这次调用写进输出：先出工具行（跑着时界面显示进度），结果回来再补 tool_result
+      const server = named.find(([, s]) => s.url === url)?.[0] ?? 'plugin'
+      const id = `ptry${i}`
+      if (kind === 'claude')
+        out({
+          type: 'assistant',
+          message: {
+            id: `mp${i}`,
+            content: [{ type: 'tool_use', id, name: `mcp__${server}__${c.tool}`, input: c.args }],
+          },
+        })
       res = (await rpc(url, 3, 'tools/call', { name: c.tool, arguments: c.args })).result
+      if (kind === 'claude')
+        out({
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: id,
+                content: res?.content?.[0]?.text ?? '',
+                is_error: !!res?.isError,
+              },
+            ],
+          },
+        })
       break
     }
     if (process.env.FAKE_CLI_LOG)
