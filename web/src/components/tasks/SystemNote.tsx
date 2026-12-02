@@ -12,6 +12,7 @@ import { AnswerMessage } from '@/components/chat/ChatMessage'
 import { AlertRow } from './AlertRow'
 import { BugReportLine } from './DiagnosisDialog'
 import { LearnedCard } from './LearnedCard'
+import { FlowAskCard } from './FlowAskCard'
 import { grantNotes } from '@shared/grants/notes'
 import { DecisionLine, GrantRunRow } from '@/components/ui/grant-badge'
 
@@ -112,6 +113,11 @@ export function NoteMessage({
   if (m.grant) {
     const node = grantNode(m, msgs ?? [], task)
     if (node !== undefined) return node && (indent ? <div className="reply-indent min-w-0">{node}</div> : node)
+  }
+  // 工作流提问关着时的「待你决定」：能回答的卡片（shared/flow/ask.ts）
+  if (m.flowAsk) {
+    const card = <FlowAskCard m={m} task={task} />
+    return indent ? <div className="reply-indent min-w-0">{card}</div> : card
   }
   // 学到经验：按条展示的卡片（旧消息没有 learned，照旧是下面那一行字）
   if (m.learned) {

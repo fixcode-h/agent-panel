@@ -18,3 +18,9 @@ paths: shared/alerts.ts, shared/locales/en/alerts.ts, server/exec/runner.ts, ser
 - 规则：执行和面板自己出的错都写进对话，系统消息带 `alert`（分类和说明在 `shared/alerts.ts`），界面画成可点开的警告行；只写 `log.warn` 不算处理过。交给 CLI 一句话、工具结果或开始一次模型请求后 `NO_RESPONSE_MS` 内没有真正的输出，写 `no_response` 警告并登记卡住；之后来的消息不再插话进那一轮，`HARD_STOP` 直接结束进程、接回会话重开，带上没被处理的那条。新加一类报错时 `AlertKind`、`alerts.ts`、`shared/locales/en/alerts.ts` 各加一项。
 - 起因：2026-10-24 后台命令「等待 PR 42 检查」的结果交给保活的 Command Code 后它一个字都没输出，用户的新消息又插话进卡住的那一轮，界面上没有任何错误。
 - 防线：`scripts/e2e/03-chat.mjs` 的「CLI 收下消息后没有输出」；`shared/alerts.test.ts`。
+
+## 等用户拿主意的不是报错，别挂 alert
+
+- 规则：`alert` 只给真正的报错和警告用，界面一律画成报错卡片（标题、「继续执行」「AI 处理」）。要用户回答、拍板的事（提问、待你决定）做成带结构化字段的消息和能直接回答的卡片：工作流提问关着时的「待你决定」用 `flowAsk`（`shared/flow/ask.ts`，`FlowAskCard`），回答带 `flowAsk` 交给那个节点。
+- 起因：3908242 把「待你决定」挂成 `panel` 警告，用户 2026-12-02 截图：两个取舍问题显示成「面板出错」，只能点继续执行，没法回答。
+- 防线：`server/exec/flow-ask.test.ts`（不挂 alert）、`shared/flow/ask.test.ts`；旧数据由迁移 0014 转换。

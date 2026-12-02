@@ -1,4 +1,5 @@
 import { setChild } from '@shared/children/task-child'
+import { markFlowAsk } from '@shared/flow/ask'
 import { directToChildNote } from '@shared/children/direct-note'
 import { migrateProjectShape, migrateTaskShape, migrateWorkflowShape } from '@shared/migrations/legacy-shapes'
 import { splitAgentMode } from '@shared/migrations/agent-mode'
@@ -2572,6 +2573,8 @@ function createTask(d: Db, input: NewTaskInput, fast = false) {
 /** POST /tasks/:id/messages：执行中记进对话、这一轮结束后接着处理，空闲时开新的一轮（从 tasksRoute 拆出来） */
 function postMessage(d: Db, task: Task, body: unknown) {
   const f = parse(FollowUpInput, body)
+  // 回答工作流里的「待你决定」：和正式后端一样先标成已回答（shared/flow/ask.ts）
+  if (f.flowAsk) markFlowAsk(task, f.flowAsk, f.text, new Date().toISOString())
   // 流程图里选中节点直接发给它（demo-flow-run.ts，判定和正式后端同一份）
   if (f.node) {
     const r = demoNodeMessage(

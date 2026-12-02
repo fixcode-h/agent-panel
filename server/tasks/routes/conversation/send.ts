@@ -12,6 +12,7 @@ import { RULE_CMD, TaskBusyError } from '../../helpers.ts'
 import { BUG_CMD } from '../../../../shared/builtin/bug-method.ts'
 import { bugInPlace, inPlaceBugClosed } from '../../../../shared/bug/in-place.ts'
 import { currentTask } from '../../read.ts'
+import { markFlowAsk } from '../../../../shared/flow/ask.ts'
 
 /**
  * POST /tasks/:id/messages：给对话发消息。执行中先试实时送到 CLI（等下一句、插话、read_user_notes），
@@ -24,7 +25,7 @@ export function sendRoute(s: TasksScope): Hono {
     // 入参按前后端共用的契约校验（shared/api-contract/tasks.ts）
     const p = tasksContract.send.body.safeParse(await c.req.json())
     if (!p.success) return s.bad(c, z.prettifyError(p.error))
-    const { text, attachments, interrupt, messageId, from, userAction, via, node } = p.data
+    const { text, attachments, interrupt, messageId, from, userAction, via, node, flowAsk } = p.data
     const cur = await currentTask(s, id)
     // 别的对话替它发的：按「同项目的其他对话」记来源；发件对话找不到（被删了）就当用户消息，不丢这条
     const sender = from && from !== id ? await currentTask(s, from) : undefined
@@ -51,6 +52,8 @@ export function sendRoute(s: TasksScope): Hono {
     // 进了回收站的对话和 GET /tasks/:id 一样当不存在：不能再往它里面发消息（否则会被重新拉起来跑一轮）
     if (cur?.deletedAt) return s.bad(c, t('任务不存在'), 404)
     if (cur?.imported) return s.bad(c, s.READONLY, 409)
+    // 回答工作流里的「待你决定」：先把那条标成已回答（卡片收起），回答本身照常按节点或整个运行交出去
+    if (flowAsk && !from) await markFlowAskAnswered(s, id, flowAsk, text)
     // 流程图里选中节点直接发给它：按节点状态插话、答确认、留给它开始时、或带意见退回重跑（flow-node-message.ts）
     if (node && !from) {
       const r = await s.flowRuns.toNode(id, { node, text, attachments, messageId })
@@ -155,4 +158,14 @@ export function sendRoute(s: TasksScope): Hono {
     }
   })
   return app
+}
+
+/** 「待你决定」标成已回答：在跑的改内存里那份（之后随这一轮落盘），不在跑的直接落盘 */
+async function markFlowAskAnswered(s: TasksScope, id: string, mid: string, text: string) {
+  const live = s.live.get(id)
+  const task = live?.task ?? (await s.store.get(id))
+  if (!task || !markFlowAsk(task, mid, text, new Date().toISOString())) return
+  taskLog(id, '回答待你决定', { message: mid })
+  if (live) live.rev++
+  await s.store.update(id, task)
 }

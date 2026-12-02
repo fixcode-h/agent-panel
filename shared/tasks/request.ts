@@ -84,3 +84,15 @@ export const TaskRequest = z.object({
   at: z.string(),
 })
 export type TaskRequest = z.infer<typeof TaskRequest>
+
+/**
+ * 工作流节点在「提问」关着时提的问题（server/exec/flow-ask.ts）：流程不停下等，问题记在对话里画成「待你决定」卡片，
+ * 用户随时可以回答，回答交给那个节点（shared/flow/ask.ts）。以前挂成 panel 警告，界面上是「面板出错」、只能点继续执行
+ */
+export const FlowAsk = z.object({
+  questions: z.array(AskQuestion).default([]),
+  /** 用户的回答（每个问题一行合起来的那段）：有了就画成已回答 */
+  answer: z.string().optional(),
+  answeredAt: z.string().optional(),
+})
+export type FlowAsk = z.infer<typeof FlowAsk>

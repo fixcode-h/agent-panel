@@ -1,4 +1,5 @@
 import { tracedEvents } from './cli-trace.ts'
+import type { AskLike } from '../../shared/flow/ask.ts'
 import { withLangNextTurns, withLangReminder, withLangSystemPrompt } from './prompt-lang-inject.ts'
 import { effortEnv, getCli, isOffEffort, type BuildOptions, type CliDefinition } from '../../shared/clis.ts'
 import { apiModelIdFor } from '../../shared/accounts.ts'
@@ -84,11 +85,7 @@ function selfAnswer(
 }
 
 /** 提问的内容：「提问」关着时调用方可以把它记下来给用户看（工作流节点的「待你决定」） */
-export interface AskBrief {
-  title: string
-  detail: string
-  questions?: { question: string }[]
-}
+export type AskBrief = AskLike
 
 /** 能就地回答的提问就地回答，返回答没答 */
 function answerHere(o: Parameters<typeof selfAnswer>[0], ev: AskBrief & { reply: (r: AskReply) => void }) {
