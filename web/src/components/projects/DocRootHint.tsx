@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { resolveParams } from '@shared/agents/role'
-import { DOC_PLACE_SIBLING, resolveDocRoot, type DocGroupView } from '@shared/doc-root'
+import { DOC_PLACE_SIBLING, norm, resolveDocRoot, type DocGroupView } from '@shared/doc-root'
 import { t } from '@shared/i18n'
 import type { Agent, ParamValues } from '@shared/schema'
 import { api } from '@/lib/api'
+import { call } from '@/lib/api/call'
+import { projectsContract } from '@shared/api-contract/projects'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -30,6 +32,7 @@ export function DocRootHint({
   const shared = !!d && d.place === DOC_PLACE_SIBLING && !!projectId
   const [group, setGroup] = useState<DocGroupView | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
+  const [naming, setNaming] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     if (!shared) return setGroup(null)
@@ -64,7 +67,28 @@ export function DocRootHint({
       setSaving(false)
     }
   }
-  const others = group.branches.filter((b) => b.name !== group.branch).map((b) => b.name)
+  const saveBranch = async (name: string) => {
+    setSaving(true)
+    try {
+      setGroup(await call(projectsContract.setDocGroupBranch, { params: { id: projectId }, body: { name } }))
+      setNaming(null)
+      toast.success(name.trim() ? t('已改这个项目的分支名') : t('已改回自动认分支'))
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+  // 其他分支按项目目录排除自己：手填或版本管理认出的名字和目录名不同时，按名字比会把自己列进去
+  const others = group.branches.filter((b) => norm(b.path) !== norm(path) && b.name !== group.branch).map((b) => b.name)
+  const source =
+    group.branchSource === 'manual'
+      ? t('（项目设置里填的{probed}）', {
+          probed: group.probed ? t('，版本管理认出的是 {name}', { name: group.probed }) : '',
+        })
+      : group.branchSource === 'vcs'
+        ? t('（按 P4 Stream / SVN 分支认出）')
+        : t('（版本管理认不出，按项目目录上一级的名字）')
   return (
     <div className="mt-2 flex flex-col gap-1 text-xs text-subtle">
       <p>
@@ -78,9 +102,31 @@ export function DocRootHint({
       </p>
       <p>
         {t('当前分支：{name}', { name: group.branch })}
-        {others.length > 0 && t('；共用的其他分支：{list}', { list: others.join(t('、')) })}
-        {t('。分支按项目文件夹区分：同名项目文件夹、分支目录在同一上级下的项目共用文档。')}
+        {source}
+        {naming === null && (
+          <Button variant="link" className="ml-1 text-xs" onClick={() => setNaming(group.branch)}>
+            {t('修改')}
+          </Button>
+        )}
+        {others.length > 0 && t('；按目录认出的其他分支：{list}', { list: others.join(t('、')) })}
+        {t('。模块文档记下哪些分支有这个模块，只有本分支独有的才会被清理；在共用文档根里删模块文档前会先请你确认。')}
       </p>
+      {naming !== null && (
+        <div className="mt-1 flex items-center gap-2">
+          <Input
+            value={naming}
+            onChange={(e) => setNaming(e.target.value)}
+            placeholder={t('分支名，留空按版本管理自动认')}
+            className="flex-1"
+          />
+          <Button size="sm" onClick={() => saveBranch(naming)} disabled={saving}>
+            {t('保存')}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setNaming(null)} disabled={saving}>
+            {t('取消')}
+          </Button>
+        </div>
+      )}
       {group.conflicts.length > 0 && (
         <p className="text-warning">
           {t('合并各分支的旧文档时有 {n} 个文件内容不同，已另存成 .from-<分支>，项目对话会派「文档」合并。', {

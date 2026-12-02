@@ -17,8 +17,11 @@ const { resetDocGroups, resolveDocGroup, setDocGroupRoot } = await import('./gro
 const { goneModulesNote, lookupModuleDocs, moduleIndexText } = await import('../module-map.ts')
 const { projectDocRoot } = await import('./root.ts')
 const { setLang } = await import('../../shared/i18n.ts')
+const { setBranchProbe } = await import('./branch-probe.ts')
 
 setLang('zh')
+// 测试机上没有 p4：默认按目录认分支；要测版本管理认分支的用例自己换
+setBranchProbe(async () => undefined)
 
 const readme = (name: string, src: string, body = '') =>
   `# ${name}：模块\n\n- 状态：documented\n- 职责：${name} 的职责\n- 源码：\`${src}\`\n- 更新：2026-11-01\n\n## 做什么\n${body}\n`
@@ -123,7 +126,8 @@ test('提示词：给出共用文档根、本分支目录和模块文档的分�
     assert.match(text, new RegExp(`文档根是 \`${mainDocs.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\``))
     assert.match(text, /当前分支是「Dev」/)
     assert.match(text, /p4change 台账、worklog）写在 `.*branches[\\/]Dev`/)
-    assert.match(text, /「- 分支：」写成「Dev」/)
+    assert.match(text, /把「Dev」加进列表，别的分支保留不删/)
+    assert.match(text, /只把「Dev」从列表里去掉/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -158,5 +162,75 @@ test('不同上级下的同名项目文件夹不算同一个工程', async () =>
   } finally {
     rmSync(a, { recursive: true, force: true })
     rmSync(b, { recursive: true, force: true })
+  }
+})
+
+test('分支是列表：别的分支也记着的只摘掉本分支，没写分支的不清理，只有本分支独有的才派清理', async () => {
+  resetDocGroups()
+  const { root, main, mainDocs } = layout()
+  try {
+    await resolveDocGroup(main, 'p4')
+    // combat：Main 和 Dev 都记着；ui：只记 Main；net：没写分支的老文档；三个的源码在 Main 上都没有
+    rmSync(path.join(main, 'Source'), { recursive: true, force: true })
+    const mod = (name: string) => path.join(mainDocs, 'modules', name, 'README.md')
+    write(mod('combat'), readme('combat', 'Source/Combat/').replace('- 更新', '- 分支：Main、Dev\n- 更新'))
+    write(mod('net'), readme('net', 'Source/Net/'))
+    const note = await goneModulesNote(main, [])
+    assert.match(note, /「ui」（源码 Source\/UI\/）的源码已经不在了/)
+    assert.match(
+      note,
+      /「combat」（分支 Main、Dev）在本分支「Main」找不到源码.*不删目录，只把「Main」从「- 分支：」里去掉/,
+    )
+    assert.doesNotMatch(note, /「net」/)
+    assert.match(note, /删模块文档目录时面板会拦下/)
+    const index = await moduleIndexText(main, [])
+    assert.match(index, /net｜.*（没写分支，本分支没有这些源码：可能是别的分支的模块，不清理）/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('同一个工作区切 stream：按版本管理认出的分支名走，项目设置里填的优先', async () => {
+  resetDocGroups()
+  const { root, main } = layout()
+  const { setDocGroupBranch } = await import('./group.ts')
+  try {
+    setBranchProbe(async () => 'Feature-X')
+    let g = await resolveDocGroup(main, 'p4')
+    assert.equal(g.branch, 'Feature-X')
+    assert.equal(g.branchSource, 'vcs')
+    g = await setDocGroupBranch(main, 'p4', 'Release')
+    assert.equal(g.branch, 'Release')
+    assert.equal(g.branchSource, 'manual')
+    assert.equal(g.probed, 'Feature-X')
+    assert.equal((await projectDocRoot(main, [], 'p4'))?.branch, 'Release')
+    g = await setDocGroupBranch(main, 'p4', '')
+    assert.equal(g.branch, 'Feature-X')
+    setBranchProbe(async () => undefined)
+    g = await resolveDocGroup(main, 'p4')
+    assert.equal(g.branch, 'Main')
+    assert.equal(g.branchSource, 'folder')
+  } finally {
+    setBranchProbe(async () => undefined)
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('合并旧文档：两个分支的模块 README 只差「分支」时合成一份，分支都记上', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'panel-docmerge-'))
+  try {
+    const { mergeDocRoot } = await import('./group.ts')
+    const from = path.join(root, 'from')
+    const to = path.join(root, 'to')
+    write(
+      path.join(to, 'modules', 'a', 'README.md'),
+      readme('a', 'Source/A/').replace('- 更新', '- 分支：Main\n- 更新'),
+    )
+    write(path.join(from, 'modules', 'a', 'README.md'), readme('a', 'Source/A/'))
+    const r = await mergeDocRoot(from, to, 'Dev')
+    assert.deepEqual(r.conflicts, [])
+    assert.match(readFileSync(path.join(to, 'modules', 'a', 'README.md'), 'utf8'), /- 分支：Main、Dev\n/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })

@@ -13,7 +13,7 @@ const doc = (name: string, sources: string[], entry: string[] = []): ModuleDoc =
   keywords: [],
   deps: [],
   updated: '',
-  branch: '',
+  branches: [],
 })
 
 test('模块入口：文件按源码项取最长匹配的模块，带说明的整句和对不上的不算', () => {

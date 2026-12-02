@@ -176,6 +176,9 @@ export const EN_HOOKS: Record<string, string> = {
   另外算长命令的命令前缀: 'Extra long-command prefixes',
   '一行一个，例如 npm run build、cargo test': 'One per line, e.g. npm run build, cargo test',
   'UE 自动化测试守卫': 'UE automation test guard',
+  共用文档删除守卫: 'Shared docs delete guard',
+  'P4 / SVN 各分支共用文档根时，Agent 要删里面的模块文档先拦下：别的分支也有的只从「分支」列表里去掉本分支，确实要删时弹卡请你确认':
+    'When P4 / SVN branches share a docs root, stop the Agent before it deletes module docs there: if other branches also have the module it only removes this branch from the "branch" list; a real delete asks you on a card first',
   'UE 项目不跑引擎的 Automation RunTests、Gauntlet 自动化测试：Agent 跑时拒绝，让它验证到编译为止，要看功能是否正常改写 GameTest 脚本跑（UE 插件第一次跑时弹授权卡）；用户要求跑时 Agent 会弹卡请用户放行一次':
     'UE projects do not run the engine Automation RunTests or Gauntlet tests: denies them so the agent verifies by compiling, and checks behavior with a GameTest script instead (the UE plugin shows an authorization card the first time); when the user asks for them, the agent asks the user to allow it once',
   测试步骤归属守卫: 'Test step ownership guard',

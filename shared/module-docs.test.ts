@@ -82,12 +82,17 @@ test('迁移旧格式的头：英文字段换成中文、职责从旧地图补�
   assert.equal(migrateModuleHead(NEW, 'x'), NEW)
 })
 
-test('模块文档的「分支」：读得出来；补分支时插在「更新」前面，已经有的不动', () => {
-  assert.equal(parseModuleDoc('web', NEW)!.branch, '')
+test('模块文档的「分支」是列表：读得出来；补分支时插在「更新」前面，别的分支追加在后面、不覆盖', () => {
+  assert.deepEqual(parseModuleDoc('web', NEW)!.branches, [])
   const tagged = withModuleBranch(NEW, 'Dev')
   assert.match(tagged, /- 关键词：页面、侧栏\n- 分支：Dev\n- 更新：/)
-  assert.equal(parseModuleDoc('web', tagged)!.branch, 'Dev')
-  assert.equal(withModuleBranch(tagged, 'Main'), tagged)
+  assert.deepEqual(parseModuleDoc('web', tagged)!.branches, ['Dev'])
+  assert.equal(withModuleBranch(tagged, 'Dev'), tagged)
+  // 另一个分支也有这个模块：加进列表，原来的 Dev 留着（以前直接不动，Main 判过时会把 Dev 的文档删掉）
+  const both = withModuleBranch(tagged, 'Main')
+  assert.match(both, /- 分支：Dev、Main\n/)
+  assert.deepEqual(parseModuleDoc('web', both)!.branches, ['Dev', 'Main'])
+  assert.deepEqual(parseModuleDoc('web', both.replace('Dev、Main', 'Dev, Main, Dev'))!.branches, ['Dev', 'Main'])
   // 正文里的同名字段不算，不是模块文档的不改
   assert.equal(withModuleBranch('没有标题', 'Dev'), '没有标题')
   assert.equal(withModuleBranch('# x：y\n\n## 正文\n- 分支：Main\n', 'Dev'), '# x：y\n\n## 正文\n- 分支：Main\n')
