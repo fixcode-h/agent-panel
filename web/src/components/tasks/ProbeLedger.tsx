@@ -218,7 +218,8 @@ export function ProbeRecords({ task }: { task: LedgerTask }) {
                 {states[p.state]}
               </span>
             </span>
-            <span className="line-clamp-2 text-body text-fg">{p.ask}</span>
+            {/* 要你做的事整句显示，不截成两行（ADR 0090：要人看的不折） */}
+            <span className="text-body break-words whitespace-pre-wrap text-fg">{p.ask}</span>
           </button>
         ))}
       {repros

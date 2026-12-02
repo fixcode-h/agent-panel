@@ -254,6 +254,20 @@ export const COMP_SPEC = {
     hint: bool(true, 'inline', 'none'),
   },
   /**
+   * 折叠规则（shared/display-rules，ADR 0090）：一段回复收尾后什么收进折叠行。必显的（报告、最后一段话、提问、报错、
+   * 对话间消息、没办完的派单）不在这里，改不了；这里只调「什么算报告」的门槛（只能往更多算报告的方向调）和可调的几类。
+   * 不是 CSS，FoldedRun 读设置里的值；落成变量只为走同一套登记
+   */
+  foldRules: {
+    reportChars: pick('200', { '100': '100', '150': '150', '200': '200', '300': '300', '500': '500' }),
+    reportList: pick('3', { '2': '2', '3': '3', '5': '5' }),
+    reportCode: bool(true, '1', '0'),
+    note: pick('closed', { closed: 'closed', open: 'open' }),
+    process: pick('closed', { closed: 'closed', open: 'open' }),
+    failed: pick('tally', { tally: 'tally', line: 'line' }),
+    cards: pick('open', { closed: 'closed', open: 'open' }),
+  },
+  /**
    * 来源列表（Chat 页右栏「来源」页签，web/src/components/ui/source-link.tsx）：联网搜索一次能带出几十条来源，
    * 默认不因为只有来源就把右栏打开占一大块（用户 2026-11-23），点标题栏的右栏开关再看；打开这项恢复自动打开。
    * 不是 CSS，ChatRail 读设置里的值；落成变量只为走同一套登记

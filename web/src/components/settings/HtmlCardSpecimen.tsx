@@ -60,7 +60,7 @@ export function HtmlCardSpecimen() {
       />
       <OutputsCard
         note={t('这一轮新建了 {n} 个能直接看的文件', { n: 4 })}
-        aside={t('上一轮的在「本对话改动」里')}
+        aside={t('上一轮的在它那一轮下面')}
         urls={
           <UrlRow
             url="http://localhost:5173/"

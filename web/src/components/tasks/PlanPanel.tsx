@@ -500,8 +500,12 @@ function PlanStepRow({
           {/* itemLine 已经带上备注：这里再接一次 note，同一句话会显示两遍 */}
           {meta && (
             <span
+              data-plan-meta
               className={cn(
-                'line-clamp-2 text-xs',
+                // 要你处理、在等什么的说明整句显示（ADR 0090：要人看的不折），其余备注截两行
+                (needsFix(step) || step.status === 'waiting') && !settled
+                  ? 'break-words text-xs'
+                  : 'line-clamp-2 text-xs',
                 needsFix(step) && !settled
                   ? 'text-danger'
                   : step.status === 'waiting' && !settled

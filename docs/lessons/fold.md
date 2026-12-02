@@ -1,14 +1,14 @@
 ---
-paths: web/src/lib/fold.ts, web/src/lib/fold-roles.ts, web/src/lib/fold-dispatch.ts, web/src/lib/fold-state.ts, web/src/components/tasks/FoldedRun.tsx, web/src/components/tasks/DispatchRow.tsx, web/src/components/tasks/route-context.tsx, shared/panel-tools.ts
+paths: web/src/lib/fold.ts, shared/display-rules/registry.ts, shared/display-rules/text-form.ts, web/src/lib/fold-roles.ts, web/src/lib/fold-dispatch.ts, web/src/lib/fold-state.ts, web/src/components/tasks/FoldedRun.tsx, web/src/components/tasks/DispatchRow.tsx, web/src/components/tasks/route-context.tsx, shared/panel-tools.ts
 ---
 
 # 回复的折叠和派单行
 
-## 回复的总结一律留在折叠外面
+## 重要的话按种类和形式定必显，不按位置挑「总结」
 
-- 规则：一轮回复收尾折叠时，总结整段留在外面，父对话、子对话都一样。总结按工具种类认，不按位置凑：「最后一次干活（读、搜、改、跑命令这类 `work` 调用）之后的第一段话」就是总结；之后的派单、收尾、提问都不能把它挤进折叠，总结和结尾之间的话收进协调小行。面板工具的种类写在 `shared/panel-tools.ts` 的 `PANEL_TOOL_ROLE`（work / dispatch / wrap / ask），新加面板工具必须在那里归类（类型会拦）。还没办完的派单（子对话、子任务、就地微改动）留在原位，不进任何折叠。
-- 起因：用户 2026-10-30 要求「对话的总结不要折叠，父对话、子对话都要记住」；之前按 `WRAP_TOOLS` 白名单往前找，总结后接着派子任务、建子对话时总结又被折了进去（用户 2026-11-09 报，设计稿「回复折叠与派单行重设计」）。
-- 防线：`web/src/lib/fold.test.ts`（总结后派单、只有收尾动作、没有总结、wait_agents 算干活）和 `fold-dispatch.test.ts`；`scripts/ui/02b-subagent.mjs` 的派单行断言。
+- 规则：回复收尾时只折过程、不折话（ADR 0090）。每块按 `shared/display-rules/registry.ts` 的规则定档：报告（够长、带标题 / 表格 / 代码块 / 几项列表，`text-form.ts` 只看形式）、每段最后一段话、提问、对话间消息、报错和授权、没办完的派单都是必显，在哪儿出现就在哪儿显示；相邻的过程合成一行折叠条。不要再加「第几段算总结」这种按位置的挑法，也不要让收尾、切段、用户发下一条改变摆法。新的「要人看」的东西加一条规则，不在 FoldedRun 里另写判断。面板工具的种类仍写在 `shared/panel-tools.ts` 的 `PANEL_TOOL_ROLE`（折叠行归总用）。
+- 起因：cf842fd 起按「最后一次干活之后的第一段话」挑总结；用户 2026-12-02 报 3000 多字的对比报告前面多了一句预告、后面多了一次 `end_turn`，报告被算成「说明」折进了协调小行；同一对话里夹在派单和验收中间的汇报也被折了。更早一次（2026-11-09）是总结后接着派单被挤进折叠。
+- 防线：`web/src/lib/fold.test.ts` 的不变量用例（任何设置下报告和最后一段话不在折叠里）和用户报的那次对话回放；`fold-dispatch.test.ts`；`scripts/ui/02b-subagent.mjs` 的派单行断言。
 
 ## 子对话、子任务的派单行做完了也不折
 

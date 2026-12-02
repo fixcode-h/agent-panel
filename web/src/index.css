@@ -1169,6 +1169,13 @@ body,
   --c-foldBar-border: 0px;
   --c-foldBar-hint: inline;
   --c-sourceList-autoOpen: 0;
+  --c-foldRules-reportChars: 200;
+  --c-foldRules-reportList: 3;
+  --c-foldRules-reportCode: 1;
+  --c-foldRules-note: closed;
+  --c-foldRules-process: closed;
+  --c-foldRules-failed: tally;
+  --c-foldRules-cards: open;
   --c-routeBadge-show: inline-flex;
   --c-grantBadge-show: inline-flex;
   --c-grantBadge-text: inline;

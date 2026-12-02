@@ -283,7 +283,8 @@ await runShard(import.meta.filename, async (api) => {
 
     // 本轮产出（设计稿 6.7）：完成依据上面，HTML 两列卡片 + 其余文件一行一个，只列这一轮的
     {
-      const out = p.locator('[data-turn-outputs]')
+      // 这一轮的只有一张；上一轮的留在那一轮下面（ADR 0090），标 earlier
+      const out = p.locator('[data-turn-outputs="latest"]')
       if ((await out.count()) !== 1) errors.push(`本轮产出：应该正好一张，实际 ${await out.count()} 张`)
       else {
         const text = (await out.textContent()) ?? ''
@@ -298,7 +299,7 @@ await runShard(import.meta.filename, async (api) => {
           errors.push('本轮产出：两个 HTML 文件应该画成两张卡片')
         if (text.includes('CartBadge.tsx')) errors.push('本轮产出：源代码不该算产出')
         const below = await p.evaluate(() => {
-          const a = document.querySelector('[data-turn-outputs]')
+          const a = document.querySelector('[data-turn-outputs="latest"]')
           const b = document.querySelector('[data-done-evidence]')
           return !!a && !!b && !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
         })
@@ -453,7 +454,7 @@ await runShard(import.meta.filename, async (api) => {
         const titleSpan = (title) => [...dlg.querySelectorAll('span')].find((s) => norm(s.textContent) === title)
         const timeOf = (title) => norm(titleSpan(title)?.parentElement?.querySelector('[data-plan-time]')?.textContent)
         const metaOf = (title) =>
-          norm(titleSpan(title)?.parentElement?.parentElement?.querySelector('span.line-clamp-2')?.textContent)
+          norm(titleSpan(title)?.parentElement?.parentElement?.querySelector('[data-plan-meta]')?.textContent)
         const total = dlg.querySelector('[data-plan-total]')
         const cur = document.querySelector('[data-plan-current-time]')
         const bar = dlg.querySelector('[data-plan-bar]')
