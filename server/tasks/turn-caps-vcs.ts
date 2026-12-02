@@ -34,11 +34,13 @@ export async function vcsCaps(c: TurnCapsCtx) {
         : undefined,
     // 项目设了 cherry-pick 目标的顶层对话：由面板核对后搬，只收这个对话自己的提交 / 改动（用户 2026-10-31 定的强制要求）
     cherryPick:
-      !task.parentTaskId && dir && project?.path && project.cherryPick?.trim()
+      !task.parentTaskId && dir && project?.path && project.cherryPickTargets?.length
         ? await cherryPickFor(
             dir,
             project.path,
-            project.cherryPick.trim(),
+            // 目标列表在搬的那一刻现读项目设置，读不到项目时用这一轮开始时的
+            async () =>
+              ((task.projectId && (await sc.deps.projects.get(task.projectId))) || project).cherryPickTargets ?? [],
             () => entry.task,
             async () =>
               // 资源文件清单在搬的那一刻现读项目设置，读不到项目时用这一轮开始时的

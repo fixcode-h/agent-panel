@@ -983,10 +983,11 @@ const ProjectFields = z.object({
    */
   isolateByDefault: z.boolean().default(false),
   /**
-   * cherry-pick 的目标：Git 项目是本地分支名，P4 项目是目标工作区里的项目路径（另一条分支映射到本机的目录）。
-   * 用户让 Agent 把改动 cherry-pick 过去时按它做；没设时为空（可选：旧数据和直接拼 Project 字面量的地方不用补）
+   * cherry-pick 的目标（可以设多个，用户 2026-12-02 要求）：Git 项目是本地分支名，P4 项目是目标工作区里的项目路径
+   * （另一条分支映射到本机的目录）。用户让 Agent 把改动 cherry-pick 过去时按它做：用户点了哪几个就搬哪几个，没点就按顺序搬到全部。
+   * 没设时为空（可选：旧数据和直接拼 Project 字面量的地方不用补）；旧的单个字段 cherryPick 由迁移 0015 换成这里的一项
    */
-  cherryPick: z.string().trim().max(500).optional(),
+  cherryPickTargets: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
   /**
    * cherry-pick 时按资源文件处理的扩展名（「.uasset」这样）：冲突时直接用搬过去的那一版覆盖目标，不解冲突。
    * 没设时用默认清单（shared/projects/cherry-pick-assets.ts），设成空数组表示只按内容是不是二进制判断

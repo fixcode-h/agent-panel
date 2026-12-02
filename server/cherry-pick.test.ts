@@ -472,3 +472,48 @@ test('cherry-pick（P4）：.uasset 这类二进制不按行合：目标没动�
     rmSync(target, { recursive: true, force: true })
   }
 })
+
+test('cherry-pick 多个目标（Git）：没写 targets 搬到全部，写了只搬那几个；目标列表调用时现读', async () => {
+  const { cherryPickFor } = await import('./cherry-pick.ts')
+  const dir = mkdtempSync(path.join(tmpdir(), 'ap-pick-multi-'))
+  try {
+    sh(dir, 'init', '-q', '-b', 'main')
+    commit(dir, 'a.txt', 'a\n', 'base')
+    sh(dir, 'branch', 'release')
+    sh(dir, 'branch', 'hotfix')
+    const mine = commit(dir, 'a.txt', 'a\nmine\n', 'my fix')
+    const task = {
+      ...taskOf(['a.txt']),
+      messages: [
+        { role: 'user', text: '把这个 cherry-pick 过去' },
+        { role: 'agent', tools: [{ kind: 'edit', label: 'a.txt' }] },
+      ],
+    } as unknown as Task
+    let targets = ['release', 'hotfix']
+    const pick = (await cherryPickFor(
+      dir,
+      dir,
+      async () => targets,
+      () => task,
+    ))!
+    const both = await pick({ commits: [mine] })
+    assert.equal(both.ok, true, both.info)
+    assert.match(both.info, /2 个目标[\s\S]*【release】[\s\S]*【hotfix】/)
+    for (const b of ['release', 'hotfix']) assert.equal(sh(dir, 'log', '--format=%s', '-1', b), 'my fix')
+
+    const next = commit(dir, 'a.txt', 'a\nmine\nmore\n', 'more')
+    const only = await pick({ commits: [next], targets: ['hotfix'] })
+    assert.equal(only.ok, true, only.info)
+    assert.equal(sh(dir, 'log', '--format=%s', '-1', 'hotfix'), 'more')
+    assert.equal(sh(dir, 'log', '--format=%s', '-1', 'release'), 'my fix', '没点到的目标不动')
+
+    const outside = await pick({ commits: [next], targets: ['dev'] })
+    assert.equal(outside.ok, false)
+    assert.match(outside.info, /不是项目设置的 cherry-pick 目标/)
+
+    targets = []
+    assert.match((await pick({ commits: [next] })).info, /没有设置 cherry-pick 目标/, '设置里删光了下一次就不搬')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

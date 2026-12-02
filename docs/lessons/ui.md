@@ -45,3 +45,9 @@ paths: web/src/**, shared/i18n.ts, shared/locales/**, shared/task.ts
 - 规则：`Field` 渲染成 `<label>`，浏览器会把 label 里空白处、说明文字上的点击转给里面第一个可交互元素。一个 Field 里放好几个控件（带删除按钮的 chip + 下拉）时，第一个往往是删除按钮。共用 `Field` 已经拦住（`web/src/components/ui/input.tsx` 的 `guardLabelClick`：只有点标题才转，多控件时只聚焦），自己写 `<label>` 包多个控件时也要照这样拦，或者外层改用 `div`。
 - 起因：用户 2026-11-24 报 GM「参数关联表格」弹窗里点「加一列」右边的空白，刚加的辅助描述列被删掉。
 - 防线：人工。
+
+## 弹窗里的表单要拦住 submit 冒泡
+
+- 规则：React 的合成事件按组件树冒泡，传送门（Radix 弹窗）里的 `<form>` 提交也会冒到外面组件里的 `<form onSubmit>`。会在别的表单里打开的弹窗（目录浏览、选择器），自己的 `onSubmit` 除了 `preventDefault` 还要 `stopPropagation`。
+- 起因：2026-12-02 做 cherry-pick 多个目标时实测发现，项目设置里点「浏览」、在路径框里回车跳目录，会连带提交项目设置（保存并关掉设置弹窗）；修在 `DirBrowser`。
+- 防线：人工。

@@ -113,6 +113,8 @@ export function DirBrowser({
         className="flex gap-2 border-b px-5 py-3"
         onSubmit={(e) => {
           e.preventDefault()
+          // 弹窗是传送门，但 React 的 submit 事件仍按组件树冒泡：不拦的话在路径框里回车会连带提交外面的项目设置表单（保存并关掉设置）
+          e.stopPropagation()
           go(jump)
         }}
       >
@@ -302,20 +304,25 @@ export function DirPicker({
   info,
   hint,
   label = t('本地目录'),
+  showLabel = true,
+  action,
 }: {
   value: string
   onChange: (p: string) => void
   info: DirInfo | null | undefined
   /** 没填路径时的说明 */
   hint?: string
-  /** 输入框上面的标题（项目设置里 P4 的 cherry-pick 目标路径也用这个选择器） */
+  /** 输入框上面的标题（项目设置里 P4 的 cherry-pick 目标路径也用这个选择器）；showLabel 关掉时只当无障碍名字 */
   label?: string
+  showLabel?: boolean
+  /** 放在「浏览」后面的按钮（一列目录里每行的删除） */
+  action?: React.ReactNode
 }) {
   const [browsing, setBrowsing] = useState(false)
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-xs text-muted">{label}</span>
-      <div className="flex gap-2">
+      {showLabel && <span className="text-xs text-muted">{label}</span>}
+      <div className="flex items-center gap-2">
         <Input
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -327,6 +334,7 @@ export function DirPicker({
           <FolderOpen className="h-4 w-4" />
           {t('浏览')}
         </Button>
+        {action}
       </div>
       {value.trim() && info === undefined && (
         <span className="flex items-center gap-1.5 text-xs text-subtle">
