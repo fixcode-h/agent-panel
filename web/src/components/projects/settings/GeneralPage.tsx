@@ -113,8 +113,8 @@ export function GeneralPage({
         <CherryPickTarget
           vcs={vcs}
           path={draft.path.trim()}
-          value={draft.cherryPick ?? ''}
-          onChange={(v) => set('cherryPick', v)}
+          value={draft.cherryPickTargets ?? []}
+          onChange={(v) => set('cherryPickTargets', v)}
         />
         {(vcs === 'git' || vcs === 'p4') && (
           <CherryPickAssets value={draft.cherryPickAssets} onChange={(v) => set('cherryPickAssets', v)} />

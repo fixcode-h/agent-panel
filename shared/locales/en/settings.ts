@@ -1273,9 +1273,20 @@ export const EN_SETTINGS: Record<string, string> = {
   '已改共用文档根，原来的文档已合并过去': 'Shared docs root changed; the existing docs were merged into it',
   '各分支共用的文档根：{dir}': 'Docs root shared by all branches: {dir}',
   '当前分支：{name}': 'Current branch: {name}',
-  '；共用的其他分支：{list}': '; also shared by: {list}',
-  '。分支按项目文件夹区分：同名项目文件夹、分支目录在同一上级下的项目共用文档。':
-    '. Branches are told apart by project folder: projects with the same folder name whose branch folders sit under the same parent share docs.',
+  '；按目录认出的其他分支：{list}': '; other branches found by folder: {list}',
+  '。模块文档记下哪些分支有这个模块，只有本分支独有的才会被清理；在共用文档根里删模块文档前会先请你确认。':
+    '. Module docs record which branches have the module; only docs unique to this branch get cleaned up, and deleting module docs in the shared docs root asks you first.',
+  '（项目设置里填的{probed}）': ' (set in project settings{probed})',
+  '，版本管理认出的是 {name}': '; version control reports {name}',
+  '（按 P4 Stream / SVN 分支认出）': ' (from the P4 stream / SVN branch)',
+  '（版本管理认不出，按项目目录上一级的名字）':
+    " (version control couldn't tell; using the project's parent folder name)",
+  '分支名，留空按版本管理自动认': 'Branch name; leave empty to detect from version control',
+  已改这个项目的分支名: "Changed this project's branch name",
+  已改回自动认分支: 'Branch is detected automatically again',
+  分支名太长: 'Branch name is too long',
+  '只有文档放在项目外的 P4 / SVN 项目能改分支名':
+    'Only P4 / SVN projects with docs outside the project can set a branch name',
   '合并各分支的旧文档时有 {n} 个文件内容不同，已另存成 .from-<分支>，项目对话会派「文档」合并。':
     '{n} files differed when the branches’ old docs were merged; they were saved as .from-<branch> and the project chat will have Docs reconcile them.',
   '合并旧文档出错：{error}': 'Merging old docs failed: {error}',

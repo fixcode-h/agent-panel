@@ -6,6 +6,7 @@ import type { LessonReviewItem } from '../lesson-review.ts'
 import type { ProjectProposal } from '../projects/init.ts'
 import { GlobalLesson, GlobalLessons, Project, ProjectInput, type ProjectLesson } from '../schema.ts'
 import { CapabilityProbe, CapabilityProbeInput } from '../projects/capability-probe.ts'
+import { DocGroupBranchBody, type DocGroupView } from '../doc-root.ts'
 import { endpoint, shaped } from './define.ts'
 
 export const projectsContract = {
@@ -52,6 +53,13 @@ export const projectsContract = {
     path: '/project-capabilities/probe',
     body: CapabilityProbeInput,
     res: CapabilityProbe,
+  }),
+  /** 手填项目所在的分支名（各分支共用文档根时用，ADR 0091）；空串回到按版本管理自动认 */
+  setDocGroupBranch: endpoint({
+    method: 'PUT',
+    path: '/project-docs/:id/doc-group/branch',
+    body: DocGroupBranchBody,
+    res: shaped<DocGroupView>(z.looseObject({ root: z.string(), branch: z.string() })),
   }),
   globalLessons: endpoint({ method: 'GET', path: '/global-lessons', res: z.array(GlobalLesson) }),
   /** 全局教训只在用户确认后整份保存，confirmed 由确认按钮带上 */

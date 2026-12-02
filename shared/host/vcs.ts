@@ -83,6 +83,8 @@ export interface VcsHost {
     commits?: string[]
     changelist?: string
     resume?: boolean
+    /** 搬到项目设置里的哪几个目标；不写就搬到全部 */
+    targets?: string[]
   }) => Promise<{ ok: boolean; info: string }>
   /** 弹推送授权卡等用户点（回答由宿主记进 task.remotePush，不受「提问」开关影响）；停止时 null */
   askPush?: (info: { branch?: string; summary?: string }) => Promise<{ allow: boolean; message?: string } | null>

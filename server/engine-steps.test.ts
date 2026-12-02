@@ -516,7 +516,7 @@ test('推送由父对话决定：子对话的提示词不问用户要不要推�
   // cherry-pick 目标：只搬这个对话自己的提交 / 改动，不按两条分支的差异同步（用户 2026-10-31 定的）
   const pick = await promptsOf(
     {},
-    { policy: { push: 'ask', tools: [], cherryPick: { vcs: 'git', target: 'release/1.2' } } },
+    { policy: { push: 'ask', tools: [], cherryPick: { vcs: 'git', targets: ['release/1.2'] } } },
   )
   assert.match(
     pick[0],
@@ -525,9 +525,14 @@ test('推送由父对话决定：子对话的提示词不问用户要不要推�
   assert.match(pick[0], /不要自己跑 git cherry-pick \/ merge \/ rebase/)
   const pickP4 = await promptsOf(
     {},
-    { policy: { push: 'ask', tools: [], cherryPick: { vcs: 'p4', target: 'D:/p4/rel' } } },
+    { policy: { push: 'ask', tools: [], cherryPick: { vcs: 'p4', targets: ['D:/p4/rel', 'D:/p4/main'] } } },
   )
-  assert.match(pickP4[0], /「D:\/p4\/rel」[\s\S]*建一个对应的 pending。不要 p4 submit，除非用户明确要求/)
+  assert.match(
+    pickP4[0],
+    /「D:\/p4\/rel」、「D:\/p4\/main」[\s\S]*建一个对应的 pending。不要 p4 submit，除非用户明确要求/,
+  )
+  assert.match(pickP4[0], /设了多个目标[\s\S]*targets/, '多个目标时说清怎么选')
+  assert.doesNotMatch(pick[0], /设了多个目标/, '只有一个目标时不提选目标')
   assert.doesNotMatch(deny[0], /## Cherry-pick/, '没设目标时不提')
 
   // 不变量：用真实内置角色拼出各调用者的完整提示（角色设定按 runner 的取参方式 + engine 提示），推送授权只给

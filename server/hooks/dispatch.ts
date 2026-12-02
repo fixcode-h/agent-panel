@@ -53,6 +53,8 @@ import { skillRereadGuard } from './skill-reread.ts'
 import { panelFilesDeny } from './guards-panel.ts'
 import { snapshotBeforeEdit } from '../tasks/bug-probe.ts'
 import { checkConfigDeny, readBeforeEditDeny } from './guards-edit.ts'
+import { sharedDocDeleteDeny } from './guards-docs.ts'
+import { projectDocRoot } from '../docs/root.ts'
 import { taskMap } from '../runtime/task-state.ts'
 import { argHint, ideProjectHint, loopHint, type ArgHintDeps } from './tool-after-hints.ts'
 import { externalToolsOf, knownExternalServers } from '../mcp-catalog/external-titles.ts'
@@ -347,6 +349,12 @@ export async function hookOptions(c: HookCallCtx): Promise<{
     slowKnown: (seg) => knownSlow(c.task.projectId ?? '', seg),
   })
   const reread = skillRereadGuard()
+  // 各分支共用的文档根（P4 / SVN 文档放项目外时才有分支）：删里面的模块文档要用户确认（guards-docs.ts）
+  const doc =
+    on('shared-doc-guard') && c.project.path
+      ? await projectDocRoot(c.project.path, c.agents).catch(() => undefined)
+      : undefined
+  const sharedDocs = doc?.branch ? { root: doc.root, branch: doc.branch } : undefined
   const GUARDS: [string, (g: GuardCtx, f: HookFacts) => string][] = [
     ['read-only-guard', (g, f) => (who ? readOnlyDeny(c, who, f, g.list('extra')) : '')],
     ['worktree-guard', worktreeDeny],
@@ -362,6 +370,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
     ['big-read-guard', (_g, f) => bigReadDeny(c.cwd, c.task.id, builtinNumber(data, 'big-read-guard', 'kb'), f)],
     // 同一会话里技能文件整份重读（按内容认，同一份技能的两处副本也算）：记录跟着这次调用走（./skill-reread.ts）
     ['skill-reread-guard', (_g, f) => reread.before(c.cwd, f)],
+    ['shared-doc-guard', (_g, f) => sharedDocDeleteDeny(sharedDocs, c.cwd, f)],
     ['secret-guard', secretDeny],
     ['panel-files-guard', (_g, f) => panelFilesDeny({ cwd: c.cwd, projectPath: c.project.path }, f)],
     ['temp-file-guard', (g, f) => tempFileDeny(c, f, g.list('allow'))],

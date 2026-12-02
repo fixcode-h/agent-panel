@@ -49,7 +49,7 @@ import { withBaselineDiff } from '../vcs/baseline.ts'
 async function taskPolicy(ctx: RealContext): Promise<EngineHost['policy']> {
   const views = await listIntegrations().catch(() => [])
   // cherry-pick 目标只对 Git / P4 项目有意义：按项目目录现在的版本管理说清怎么搬（目录换了类型就不提）
-  const target = ctx.project.cherryPick?.trim()
+  const targets = ctx.project.cherryPickTargets ?? []
   const vcs = ctx.project.path ? (await detectVcs(ctx.project.path).catch(() => null))?.vcs : undefined
   // Git 仓库没配远端：没有地方可推。不探的话「问一次」的项目会在每次合回后弹推送授权卡（2026-11-03 真实 API 实测）
   const noRemote = vcs === 'git' && !(await gitHasRemote(ctx.project.path).catch(() => true))
@@ -61,7 +61,7 @@ async function taskPolicy(ctx: RealContext): Promise<EngineHost['policy']> {
       return ctx.task.remotePush
     },
     tools: views.filter((v) => v.installed && v.authed).map((v) => v.name),
-    ...(target && (vcs === 'git' || vcs === 'p4') ? { cherryPick: { vcs, target } } : {}),
+    ...(targets.length && (vcs === 'git' || vcs === 'p4') ? { cherryPick: { vcs, targets } } : {}),
     ...(vcs && { vcs }),
     docs: await projectDocRoot(ctx.project.path, ctx.agents, vcs ?? 'none'),
     // P4 / SVN 以外的项目文档根也由面板给，和查模块文档同一个算法（不然「文档」会按 P4 用的参数写到项目外）

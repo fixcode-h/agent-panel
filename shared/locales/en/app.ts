@@ -156,18 +156,26 @@ export const EN_APP: Record<string, string> = {
     'This project was changed elsewhere. It has been refreshed — click "Confirm" again to save.',
   '项目在别处被修改过，请刷新页面后再保存': 'This project was changed elsewhere. Refresh the page, then save again.',
   '项目设置 · {name}': 'Project settings · {name}',
-  'Cherry-pick 目标': 'Cherry-pick target',
-  目标项目路径: 'Target project path',
-  'P4 项目：填要 cherry-pick 过去的那条分支在本机的项目目录（目标工作区里的同一个项目）。':
-    'P4 project: the local folder of the same project in the target branch’s workspace, where changes get cherry-picked to.',
+  'Cherry-pick 目标': 'Cherry-pick targets',
+  目标项目路径: 'Target project paths',
+  'P4 项目：填要 cherry-pick 过去的分支在本机的项目目录（目标工作区里的同一个项目），可以加多个。让 Agent 搬时说搬到哪几个，没说就按顺序搬到全部。':
+    'P4 project: the local folder of the same project in each target branch’s workspace. You can add several. When you ask the agent to cherry-pick, say which ones; if you don’t, it goes to all of them in order.',
   '项目目录不是 Git 仓库或 P4 工作区，不能设置。':
     'The project folder is not a Git repository or P4 workspace, so this can’t be set.',
   '先选好本地目录。': 'Pick a local folder first.',
-  不设置: 'Not set',
   '{name}（本地没有这个分支）': '{name} (no such local branch)',
-  目标分支: 'Target branch',
-  'Git 项目：让 Agent cherry-pick 时提交到这个本地分支（当前所在的分支不列出）。':
-    'Git project: when asked to cherry-pick, the agent commits to this local branch (the current branch isn’t listed).',
+  目标分支: 'Target branches',
+  'Git 项目：让 Agent cherry-pick 时提交到这些本地分支（当前所在的分支不列出），可以加多个。让 Agent 搬时说搬到哪几个，没说就按顺序搬到全部。':
+    'Git project: when asked to cherry-pick, the agent commits to these local branches (the current branch isn’t listed). You can add several. Say which ones when you ask; if you don’t, it goes to all of them in order.',
+  添加目标路径: 'Add target path',
+  添加目标分支: 'Add target branch',
+  选择分支: 'Choose a branch',
+  '目标分支 {n}': 'Target branch {n}',
+  '目标项目路径 {n}': 'Target project path {n}',
+  '填目标工作区里的项目目录，或者点「浏览」选。':
+    'Enter the project folder in the target workspace, or click "Browse".',
+  删除这一项: 'Remove this item',
+  添加目标: 'Add target',
   资源文件类型: 'Asset file types',
   '这些扩展名的文件 cherry-pick 冲突时不解冲突，直接用搬过去的版本覆盖目标；不在清单里的二进制文件也一样。代码等文本文件冲突时由 Agent 解。用空格或逗号分隔。':
     'On a cherry-pick conflict, files with these extensions aren’t merged: the incoming version overwrites the target. Binary files not in the list are handled the same way. Conflicts in code and other text files are resolved by the agent. Separate with spaces or commas.',

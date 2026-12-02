@@ -282,8 +282,8 @@ export interface EngineHost
     answered?: 'allowed' | 'denied'
     /** 已安装并登录的外部工具 */
     tools: string[]
-    /** 项目设置的 cherry-pick 目标（见 Project.cherryPick）：vcs 是项目目录的版本管理，按它说清怎么搬 */
-    cherryPick?: { vcs: 'git' | 'p4'; target: string }
+    /** 项目设置的 cherry-pick 目标（见 Project.cherryPickTargets，可以有多个）：vcs 是项目目录的版本管理，按它说清怎么搬 */
+    cherryPick?: { vcs: 'git' | 'p4'; targets: string[] }
     /** 项目目录现在用的版本管理：提示词里的命令按它写（P4 项目里不教 git add，见 shared/engine/vcs-text.ts） */
     vcs?: 'git' | 'p4' | 'svn' | 'none'
     docs?: DocRootInfo

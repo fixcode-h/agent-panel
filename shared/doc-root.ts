@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { AgentParam } from './schema.ts'
 
 /**
@@ -20,7 +21,12 @@ export interface DocGroupView {
   key: string
   root: string
   manual: boolean
+  /** 当前分支 */
   branch: string
+  /** 分支怎么认出来的：项目设置里填的、版本管理（P4 stream、SVN 分支）、项目目录上一级的名字 */
+  branchSource: 'manual' | 'vcs' | 'folder'
+  /** 版本管理认出来的分支名（认不出时没有）：项目设置里填了别的名字时也显示，方便对照 */
+  probed?: string
   branchDir: string
   /** 组里的分支：名字和项目目录 */
   branches: { name: string; path: string }[]
@@ -29,6 +35,9 @@ export interface DocGroupView {
   /** 合并旧文档根时出的错 */
   errors: string[]
 }
+
+/** 项目设置里手填分支名（PUT /project-docs/:id/doc-group/branch）：空串回到自动认 */
+export const DocGroupBranchBody = z.object({ name: z.string().trim().max(120) })
 
 /** 文档根只对这几种版本管理按「文档位置」走 */
 export type DocVcs = 'p4' | 'svn'
@@ -44,7 +53,7 @@ export interface DocRootInfo {
   place: string
   /**
    * 这个项目所在的分支（项目外的文档根由同一工程的各分支共用时才有，见 server/docs/group.ts）：
-   * 按项目文件夹区分，取项目目录上一级的目录名
+   * 项目设置里填的、版本管理认出来的（P4 stream、SVN 分支），都没有时取项目目录上一级的目录名
    */
   branch?: string
   /** 只属于这个分支的记录（p4change 台账、worklog）放的目录：<文档根>/branches/<分支> */
@@ -197,8 +206,9 @@ function branchText(d: DocRootInfo) {
 同一工程的各个分支共用这个文档根，当前分支是「${d.branch}」。
 - 模块说明、ADR、技术文档、Bug 记录、openspec、项目教训各分支共用，直接写在文档根下。
 - 只属于这个分支的记录（p4change 台账、worklog）写在 \`${d.branchDir}\` 下，不写到文档根的同名目录里。
-- 写或改模块文档时，元数据头里的「- 分支：」写成「${d.branch}」（没有这一行就补在「更新」前面）。
-- 读到「分支」不是「${d.branch}」的模块文档，说明它是别的分支写的：照常引用，用到的部分先拿本分支的代码核对，只改和本分支不一致的地方；两个分支在这个模块上确实不同时，在 README 里加一节「## 分支差异」写清楚，不各写一份。`
+- 模块文档元数据头的「- 分支：」是列表，记哪些分支有这个模块（如「- 分支：Main、Dev」）。写或改模块文档、按本分支代码核对过时，把「${d.branch}」加进列表，别的分支保留不删（没有这一行就补在「更新」前面）。
+- 「分支」里没有「${d.branch}」的模块文档是别的分支写的：照常引用，用到的部分先拿本分支的代码核对，只改和本分支不一致的地方；两个分支在这个模块上确实不同时，在 README 里加一节「## 分支差异」写清楚，不各写一份。
+- 本分支找不到某个模块的源码，不等于模块删了（可能只在别的分支上有）：列表里还有别的分支的，不删目录，只把「${d.branch}」从列表里去掉，并在「## 分支差异」写一句本分支没有它；没写「分支」的（来源不明）不删；只列了「${d.branch}」的才算真删了。删模块文档目录时面板会拦下、请用户在卡片上确认。`
 }
 
 /**

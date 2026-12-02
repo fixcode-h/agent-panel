@@ -548,3 +548,31 @@ test('0014 工作流「待你决定」：挂 panel 警告的旧消息换成能�
   await runMigrations({ dataDir: d, log: quiet })
   assert.equal(readFileSync(path.join(dir, 'w.messages.jsonl'), 'utf8'), after, '幂等')
 })
+
+test('0015 cherry-pick 目标改成列表：旧的单个值变成一项，空的去掉，已有列表合并不重复，重跑不变', async () => {
+  const { DATA_FILES } = await import('../store.ts')
+  const d = freshDir()
+  write(path.join(d, 'data-version.json'), { version: 14, history: [] })
+  const file = path.join(d, DATA_FILES['projects.json'])
+  write(file, [
+    { id: 'p4', path: '/w/a', cherryPick: 'G:\\Project\\main' },
+    { id: 'empty', path: '/w/b', cherryPick: '  ' },
+    { id: 'both', path: '/w/c', cherryPick: 'release', cherryPickTargets: ['release', 'hotfix'] },
+    { id: 'none', path: '/w/d' },
+  ])
+  await runMigrations({ dataDir: d, log: quiet })
+  const read = () =>
+    Object.fromEntries((json(file) as { id: string }[]).map((p) => [p.id, p])) as Record<
+      string,
+      Record<string, unknown>
+    >
+  const by = read()
+  assert.deepEqual(by.p4.cherryPickTargets, ['G:\\Project\\main'])
+  assert.ok(!('cherryPick' in by.p4))
+  assert.ok(!('cherryPickTargets' in by.empty) && !('cherryPick' in by.empty))
+  assert.deepEqual(by.both.cherryPickTargets, ['release', 'hotfix'])
+  assert.deepEqual(by.none, { id: 'none', path: '/w/d' })
+  write(path.join(d, 'data-version.json'), { version: 14, history: [] })
+  await runMigrations({ dataDir: d, log: quiet })
+  assert.deepEqual(read(), by)
+})

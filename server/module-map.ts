@@ -35,8 +35,21 @@ export async function docInfoOf(
   return { root: path.join(projectPath, have ?? 'docs') }
 }
 
-/** 模块文档是别的分支写的：没写分支的老文档按当前分支写的算 */
-const otherBranch = (d: ModuleDoc, branch: string | undefined) => !!branch && !!d.branch && d.branch !== branch
+/**
+ * 共用文档根里一份模块文档和当前分支的关系（用户 2026-12-02：A 分支写的文档到了 B 分支被判过时清理掉）：
+ * - mine：只记了当前分支，本分支没有源码就是真的删了，可以清理；
+ * - shared：当前分支和别的分支都记了，本分支没有源码只说明本分支删了，从列表里摘掉本分支，不删目录；
+ * - other：没记当前分支，是别的分支的模块，本分支没有源码很正常；
+ * - unknown：没写分支的老文档，来源不明，不按任何分支判过时（以前按当前分支算，正是误删的来源）。
+ * 不是共用文档根（Git、项目内 docs）时一律按 mine
+ */
+type BranchOwn = 'mine' | 'shared' | 'other' | 'unknown'
+export function branchOwn(d: Pick<ModuleDoc, 'branches'>, branch: string | undefined): BranchOwn {
+  if (!branch) return 'mine'
+  if (!d.branches.length) return 'unknown'
+  if (!d.branches.includes(branch)) return 'other'
+  return d.branches.length > 1 ? 'shared' : 'mine'
+}
 
 /** 文档根下所有模块文档（按目录名），读不出元数据的跳过 */
 export async function readModuleDocs(docRoot: string): Promise<ModuleDoc[]> {
@@ -114,30 +127,40 @@ const ABS_LIST_MAX = 12
 /**
  * 子对话合回后查一遍：模块文档里写的「源码」路径是不是全都不在了（模块被删、移走或并进别的模块），
  * 以及有没有写成绝对路径的（P4 共用文档时别人的工作区根不同，会被误判成路径不对）。
- * 面板只负责发现，删目录还是改路径由「文档」判断（task=清理）；返回给父对话的一段说明，没有就是空串
+ * 面板只负责发现，删目录还是改路径由「文档」判断（task=清理）；返回给父对话的一段说明，没有就是空串。
+ * 各分支共用文档根时只清理本分支独有的（见 branchOwn）：别的分支也记着的只摘掉本分支，别的分支的、来源不明的不碰
  */
 export async function goneModulesNote(projectPath: string, agents: Agent[]) {
   const { root, branch } = await docInfoOf(projectPath, agents)
   const docs = await readModuleDocs(root)
-  // 别的分支写的模块文档：本分支没有这些源码不代表模块删了（可能只在那个分支上有），不让「文档」去删（ADR 0052）
-  const gone = docs.filter((d) => !otherBranch(d, branch) && allGone(projectPath, d))
+  const missing = docs.filter((d) => allGone(projectPath, d))
+  const gone = missing.filter((d) => branchOwn(d, branch) === 'mine')
+  const unlist = missing.filter((d) => branchOwn(d, branch) === 'shared')
   const abs = docs.flatMap((d) =>
     checkSources(projectPath, d.sources)
       .filter((c) => c.absolute)
       .map((c) => `「${d.name}」\`${c.raw}\` → ${c.rel ? `\`${c.rel}\`` : '（本机对不上，按代码核对）'}`),
   )
-  if (!gone.length && !abs.length) return ''
+  if (!gone.length && !unlist.length && !abs.length) return ''
   const parts: string[] = []
   if (gone.length)
     parts.push(
       `模块文档对不上了：${gone.map((d) => `「${d.name}」（源码 ${d.sources.join('、')}）`).join('、')}的源码已经不在了。`,
+    )
+  if (unlist.length)
+    parts.push(
+      `${unlist.map((d) => `「${d.name}」（分支 ${d.branches.join('、')}）`).join('、')}在本分支「${branch}」找不到源码，但别的分支也记着这个模块：不删目录，只把「${branch}」从「- 分支：」里去掉，并在「## 分支差异」写一句本分支没有它。`,
     )
   if (abs.length)
     parts.push(
       `模块文档的「源码」写了绝对路径（共用文档时各人的工作区根不同，换台机器就找不到），要改成相对项目根的路径、去掉「:行号」：${abs.slice(0, ABS_LIST_MAX).join('；')}${abs.length > ABS_LIST_MAX ? `；另有 ${abs.length - ABS_LIST_MAX} 条` : ''}。`,
     )
   parts.push(
-    '用 spawn_agents 派「文档」，params 写 {"task": "清理"}，instructions 写这几个模块和这次合回的改动：真删了就删模块文档目录，移走、改名的改路径，绝对路径改成相对项目根的写法。',
+    `用 spawn_agents 派「文档」，params 写 {"task": "清理"}，instructions 写这几个模块和这次合回的改动：真删了就删模块文档目录，移走、改名的改路径，绝对路径改成相对项目根的写法。${
+      branch
+        ? '各分支共用文档根，删模块文档目录时面板会拦下、要用户在卡片上确认：子任务里请不了确认，「文档」把要删的列进结果交回；你来删，被拦下后按拦截说明调 request_override 请用户确认。'
+        : ''
+    }`,
   )
   return parts.join('')
 }
@@ -157,9 +180,13 @@ export async function moduleIndexText(projectPath: string, agents: Agent[]) {
   const shown = docs.slice(0, 80)
   // 别的分支写的：标出来源分支，本分支没有它的源码时也说一声，协调器照常引用、不重新分析
   const from = (d: ModuleDoc) => {
-    if (!otherBranch(d, branch)) return ''
-    const missing = allGone(projectPath, d)
-    return `（来自 ${d.branch} 分支${missing ? '，本分支没有这些源码' : ''}）`
+    const own = branchOwn(d, branch)
+    if (own === 'other')
+      return `（来自 ${d.branches.join('、')} 分支${allGone(projectPath, d) ? '，本分支没有这些源码' : ''}）`
+    // 没写分支的老文档：可能是别的分支的模块，本分支没有源码也不派清理
+    if (own === 'unknown' && allGone(projectPath, d))
+      return '（没写分支，本分支没有这些源码：可能是别的分支的模块，不清理）'
+    return ''
   }
   return `## 已有模块文档（模块名｜职责｜源码｜关键词）\n按关键词、职责对上模块后读 \`${rel(root)}/modules/<模块>/README.md\`；这里没有的模块还没写文档。${
     branch

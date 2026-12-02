@@ -16,6 +16,7 @@ import {
 } from '../../shared/doc-root.ts'
 import { withModuleBranch } from '../../shared/module-docs.ts'
 import { log } from '../log.ts'
+import { vcsBranchName } from './branch-probe.ts'
 import { dataPath, readJson, writeJsonAtomic } from '../store.ts'
 
 /**
@@ -46,8 +47,10 @@ interface DocGroup {
   root: string
   /** 用户在项目设置里改过文档根 */
   manual?: boolean
-  /** 项目目录（norm 过） → 分支名 */
+  /** 项目目录（norm 过） → 按目录认的分支名（合并这个目录的旧文档根时用的名字） */
   branches: Record<string, string>
+  /** 项目目录（norm 过） → 用户在项目设置里填的分支名：比版本管理认出来的优先 */
+  names?: Record<string, string>
   /** 合并过的旧文档根（norm 过） → 合并结果 */
   migrated: Record<string, DocMigration>
 }
@@ -127,6 +130,10 @@ function fromName(rel: string, branch: string) {
 /** 项目教训的冲突不用人合并：读取时按 id 去重、取更新的那份（见 server/projects/lessons.ts） */
 const isLessons = (rel: string) => rel === 'lessons.md' || rel.startsWith('lessons/')
 
+/** 去掉「分支」一行再比：只差分支的两份模块 README 算同一份 */
+const noBranch = (text: string) =>
+  text.replace(/^-\s*(?:分支|branch)\s*[：:].*(?:\r?\n|$)/gm, '').replace(/\r\n/g, '\n')
+
 /** 模块 README 搬过来时补上分支：老文档没写过分支 */
 const isModuleReadme = (rel: string) => /^modules\/[^/]+\/README\.md$/.test(rel)
 
@@ -155,6 +162,12 @@ export async function mergeDocRoot(from: string, to: string, branch: string): Pr
     const have = await readFile(file).catch(() => null)
     const same = (b: Buffer | null) => !!b && Buffer.compare(b, Buffer.from(body)) === 0
     if (same(have)) continue
+    // 两个分支的模块 README 除了「分支」一样：是同一份文档，把这个分支加进列表，不另存 .from-（以前各标各的分支，一定冲突）
+    if (have && branch && isModuleReadme(rel) && noBranch(have.toString('utf8')) === noBranch(body.toString())) {
+      const next = withModuleBranch(have.toString('utf8'), branch)
+      if (next !== have.toString('utf8')) await writeFile(file, next, 'utf8')
+      continue
+    }
     let out = file
     if (have) {
       const alt = fromName(dest, branch)
@@ -208,14 +221,28 @@ async function migrateInto(g: DocGroup, from: string, branch: string) {
   return true
 }
 
-function view(key: string, g: DocGroup, projectPath: string): DocGroupView {
-  const branch = g.branches[norm(projectPath)] ?? branchNameOf(projectPath)
+/**
+ * 当前分支：项目设置里填的 > 版本管理认出来的（P4 stream、SVN 分支，见 branch-probe.ts）> 按目录名认的。
+ * 同一个工作区切 stream 时目录名不变，只按目录认会把所有分支当成一个（用户 2026-12-02）
+ */
+function currentBranch(g: DocGroup, projectPath: string, probed: string | undefined) {
+  const at = norm(projectPath)
+  const named = g.names?.[at]
+  if (named) return { branch: named, branchSource: 'manual' as const }
+  if (probed) return { branch: probed, branchSource: 'vcs' as const }
+  return { branch: g.branches[at] ?? branchNameOf(projectPath), branchSource: 'folder' as const }
+}
+
+function view(key: string, g: DocGroup, projectPath: string, probed: string | undefined): DocGroupView {
+  const { branch, branchSource } = currentBranch(g, projectPath, probed)
   const all = Object.values(g.migrated)
   return {
     key,
     root: g.root,
     manual: !!g.manual,
     branch,
+    branchSource,
+    ...(probed && { probed }),
     branchDir: joinPath(g.root, `branches/${branchDirName(branch)}`),
     branches: Object.entries(g.branches).map(([p, name]) => ({ name, path: p })),
     conflicts: [...new Set(all.flatMap((m) => m.conflicts))].filter((rel) => existsSync(path.join(g.root, rel))),
@@ -227,7 +254,9 @@ function view(key: string, g: DocGroup, projectPath: string): DocGroupView {
  * 这个项目所在的文档组：没有就建一个（挑文档根、合并其他分支的旧文档根），
  * 这个分支第一次用到时把它自己的旧文档根合进来。项目目录读不到时照样算（只是没有可合并的）
  */
-export function resolveDocGroup(projectPath: string, vcs: DocVcs): Promise<DocGroupView> {
+export async function resolveDocGroup(projectPath: string, vcs: DocVcs): Promise<DocGroupView> {
+  // 问版本管理在锁外面：P4 慢的时候不让别的项目的文档组排队等它
+  const probed = await vcsBranchName(projectPath, vcs)
   return serial(async () => {
     const key = docGroupKey(projectPath, vcs)
     const reg = await load()
@@ -251,7 +280,7 @@ export function resolveDocGroup(projectPath: string, vcs: DocVcs): Promise<DocGr
     }
     if (await migrateInto(g, vcsDocRoot(projectPath, DOC_PLACE_SIBLING), g.branches[at])) changed = true
     if (changed) await save(reg)
-    return view(key, g, projectPath)
+    return view(key, g, projectPath, probed)
   })
 }
 
@@ -260,7 +289,7 @@ export function resolveDocGroup(projectPath: string, vcs: DocVcs): Promise<DocGr
  * 新位置和现在一样时什么都不做
  */
 export async function setDocGroupRoot(projectPath: string, vcs: DocVcs, root: string): Promise<DocGroupView> {
-  await resolveDocGroup(projectPath, vcs)
+  const probed = (await resolveDocGroup(projectPath, vcs)).probed
   return serial(async () => {
     const key = docGroupKey(projectPath, vcs)
     const reg = await load()
@@ -275,6 +304,27 @@ export async function setDocGroupRoot(projectPath: string, vcs: DocVcs, root: st
       g.manual = true
       await save(reg)
     }
-    return view(key, g, projectPath)
+    return view(key, g, projectPath, probed)
+  })
+}
+
+/**
+ * 用户在项目设置里填这个项目的分支名（版本管理认不出、或认出来的名字不合适时）；空串清掉，回到自动认。
+ * 模块文档的「分支」列表按这个名字记，改名后旧名字记的文档按别的分支算，所以只在认错时改
+ */
+export async function setDocGroupBranch(projectPath: string, vcs: DocVcs, name: string): Promise<DocGroupView> {
+  const probed = (await resolveDocGroup(projectPath, vcs)).probed
+  return serial(async () => {
+    const key = docGroupKey(projectPath, vcs)
+    const reg = await load()
+    const g = reg[key]
+    const at = norm(projectPath)
+    const next = name.trim()
+    const names = { ...g.names }
+    if (next) names[at] = next
+    else delete names[at]
+    g.names = names
+    await save(reg)
+    return view(key, g, projectPath, probed)
   })
 }

@@ -27,10 +27,11 @@ export interface ModuleDoc {
   /** 最近一次更新：日期 · 提交号，原样保留 */
   updated: string
   /**
-   * 最近一次更新这份文档的分支（P4 / SVN 各分支共用一个文档根时写，见 server/docs/group.ts）；
-   * 没写时为空串，按当前分支写的处理
+   * 确认过有这个模块的分支（P4 / SVN 各分支共用一个文档根时写，见 server/docs/group.ts）：「- 分支：Main、Dev」。
+   * 以前只记最近一次更新的那个分支，A 写的文档被 B 改一次就成了 B 的，A 判过时时会误删（用户 2026-12-02），
+   * 现在是列表：哪个分支核对过就加进去，不覆盖别的。没写时为空数组：来源不明，不按任何分支判过时
    */
-  branch: string
+  branches: string[]
 }
 
 /** 字段名 → 键：新格式中文、旧格式英文都认 */
@@ -47,8 +48,8 @@ const FIELDS: Record<string, keyof ModuleDoc> = {
   依赖: 'deps',
   更新: 'updated',
   analyzed_at: 'updated',
-  分支: 'branch',
-  branch: 'branch',
+  分支: 'branches',
+  branch: 'branches',
 }
 
 /** 一个字段的值拆成多项：反引号包着的每段算一项，没有反引号时按中文顿号、逗号拆 */
@@ -81,7 +82,7 @@ export function parseModuleDoc(name: string, text: string): ModuleDoc | null {
     keywords: [],
     deps: [],
     updated: '',
-    branch: '',
+    branches: [],
   }
   for (const line of lines.slice(head + 1)) {
     if (/^## /.test(line)) break
@@ -91,7 +92,8 @@ export function parseModuleDoc(name: string, text: string): ModuleDoc | null {
     if (!key) continue
     const v = m[2].trim()
     if (key === 'status') doc.status = statusOf(v)
-    else if (key === 'role' || key === 'updated' || key === 'branch') doc[key] = v
+    else if (key === 'role' || key === 'updated') doc[key] = v
+    else if (key === 'branches') doc.branches = [...new Set(items(v))]
     else if (key === 'sources' || key === 'entry' || key === 'keywords' || key === 'deps') doc[key] = items(v)
   }
   return doc
@@ -257,8 +259,9 @@ export function migrateModuleHead(text: string, role: string): string {
 }
 
 /**
- * 给模块 README 的元数据头补上「分支」一行（老项目迁移到共用文档根时用）：已经写了分支的原样返回，
- * 没有元数据头（不是模块文档）的也原样返回。补在「更新」前面，没有「更新」就补在元数据头最后
+ * 把分支加进模块 README 元数据头的「分支」列表（老项目迁移到共用文档根、组建立时用）：已经列了这个分支的原样返回，
+ * 列了别的分支的在后面追加（不覆盖：一个模块可能几个分支都有）；没有这一行就补在「更新」前面，没有「更新」就补在元数据头最后。
+ * 没有元数据头（不是模块文档）的原样返回
  */
 export function withModuleBranch(text: string, branch: string): string {
   if (!branch) return text
@@ -270,7 +273,15 @@ export function withModuleBranch(text: string, branch: string): string {
   if (end < 0) end = lines.length
   const isField = (l: string, re: RegExp) => re.test(l.trim())
   const block = lines.slice(head + 1, end)
-  if (block.some((l) => isField(l, /^-\s*(分支|branch)\s*[：:]/))) return text
+  const own = block.findIndex((l) => isField(l, BRANCH_LINE))
+  if (own >= 0) {
+    const line = block[own]
+    const m = BRANCH_LINE.exec(line.trim())!
+    const list = items(line.trim().slice(m[0].length))
+    if (list.includes(branch)) return text
+    lines[head + 1 + own] = `- 分支：${[...list, branch].join('、')}`
+    return lines.join(nl)
+  }
   const fields = block.map((l, i) => (/^-\s*[^：:\s]+\s*[：:]/.test(l.trim()) ? i : -1)).filter((i) => i >= 0)
   if (!fields.length) return text
   const updated = block.findIndex((l) => isField(l, /^-\s*(更新|analyzed_at)\s*[：:]/))
@@ -278,3 +289,5 @@ export function withModuleBranch(text: string, branch: string): string {
   lines.splice(at, 0, `- 分支：${branch}`)
   return lines.join(nl)
 }
+
+const BRANCH_LINE = /^-\s*(分支|branch)\s*[：:]\s*/

@@ -65,6 +65,8 @@ export function useProjectSave({
         name: draft.name.trim(),
         workflowId: draft.workflowId || (inherited ? '' : (general?.id ?? '')),
         lessons: [...draft.lessons, ...fresh],
+        // cherry-pick 目标：刚点「添加」还没填的空行、重复的不存
+        cherryPickTargets: [...new Set((draft.cherryPickTargets ?? []).map((x) => x.trim()).filter(Boolean))],
         // 服务端会在保存时严格校验推荐，坏值原样发回去会让整个设置保存被 400 拒掉（数据文件是用户可改的）
         // 初始化结果和初始化时间不在表单里编辑：本次刚初始化出来的用新值；否则取刷新后的项目——
         // 409 重试时 draft 还是打开时的快照，用它会把这期间别处写入的新推荐回滚

@@ -195,6 +195,16 @@ const DEFS: Omit<BuiltinHook, 'defaultOn'>[] = [
     tier: 'minimal',
   },
   {
+    id: 'shared-doc-guard',
+    event: 'tool.before',
+    name: () => t('共用文档删除守卫'),
+    description: () =>
+      t(
+        'P4 / SVN 各分支共用文档根时，Agent 要删里面的模块文档先拦下：别的分支也有的只从「分支」列表里去掉本分支，确实要删时弹卡请你确认',
+      ),
+    tier: 'minimal',
+  },
+  {
     id: 'secret-guard',
     event: 'tool.before',
     name: () => t('凭据守卫'),
