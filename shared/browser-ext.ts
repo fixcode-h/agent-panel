@@ -6,7 +6,8 @@
 /** 浏览器扩展报上来的标签页 */
 export interface BrowserTab {
   id: string
-  site: 'gemini' | 'chatgpt'
+  /** 只有 Gemini：ChatGPT 网页生图交给 GPT 生图插件（server/image-gen/providers.ts） */
+  site: 'gemini'
   title: string
   url: string
 }

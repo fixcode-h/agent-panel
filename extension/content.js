@@ -1,4 +1,4 @@
-// 运行在 Gemini / ChatGPT 页面里，听后台的指令：nav 在页面里切到新对话或某个对话（不刷新页面）；
+// 运行在 Gemini 页面里（ChatGPT 网页生图 2026-12-02 起交给 GPT 生图插件和它自己的扩展），听后台的指令：nav 在页面里切到新对话或某个对话（不刷新页面）；
 // submit 在当前的新对话里写描述并发送，返回对话地址；prompt 在已有的对话里接着要一张新图；
 // check 看当前对话里新出现的图片（能直接读的读成 data URL，否则给地址）；more 在这个对话里再要一版。
 // 网页改版后选择器可能失效：每个都准备了几种写法，最后退到通用的判断（可编辑的输入框、aria-label 含 Stop 的按钮）。
@@ -7,7 +7,7 @@ if (!window.__agentPanelContent) {
   window.__agentPanelContent = true
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const site = location.hostname === 'gemini.google.com' ? 'gemini' : 'chatgpt'
+  const site = 'gemini'
   const $ = (sels) => {
     for (const s of sels) {
       const el = document.querySelector(s)
@@ -23,21 +23,17 @@ if (!window.__agentPanelContent) {
       'div.ql-editor[contenteditable="true"]',
       'div[contenteditable="true"][role="textbox"]',
     ],
-    chatgpt: ['#prompt-textarea', 'div.ProseMirror[contenteditable="true"]', 'textarea[name="prompt-textarea"]'],
   }
   const SEND = {
     gemini: ['button.send-button', 'button[aria-label*="Send" i]', 'button[aria-label*="发送"]'],
-    chatgpt: ['button[data-testid="send-button"]', '#composer-submit-button', 'button[aria-label*="Send" i]'],
   }
   const STOP = {
     gemini: ['button[aria-label*="Stop" i]', 'button[aria-label*="停止"]', 'button.stop', 'mat-icon[fonticon="stop"]'],
-    chatgpt: ['button[data-testid="stop-button"]', 'button[aria-label*="Stop" i]', 'button[aria-label*="停止"]'],
   }
 
   // 用户发出去的消息：发送后数量会加一，用来确认真的发出去了
   const USER_MSG = {
     gemini: ['user-query', '.user-query-container', '[data-test-id="user-query"]'],
-    chatgpt: ['[data-message-author-role="user"]'],
   }
   const userMsgs = () => {
     for (const sel of USER_MSG[site]) {
@@ -55,8 +51,8 @@ if (!window.__agentPanelContent) {
     )
   }
 
-  // 生成的图放在这些域名上（Gemini 是 googleusercontent，ChatGPT 是 oaiusercontent）
-  const IMAGE_HOST = /(googleusercontent\.com|oaiusercontent\.com)$/
+  // 生成的图放在 googleusercontent 上
+  const IMAGE_HOST = /googleusercontent\.com$/
 
   /**
    * 页面上「像生成结果」的图片：够大、不是头像和图标。
@@ -153,7 +149,7 @@ if (!window.__agentPanelContent) {
   }
 
   /**
-   * 写描述并发送。不切换标签页：用户在面板里发消息时，不该被拉到 Gemini / ChatGPT 那边。
+   * 写描述并发送。不切换标签页：用户在面板里发消息时，不该被拉到 Gemini 那边。
    * 后台标签页里写入的方式不一定都管用，一种不行换下一种，直到发送按钮能点
    */
   async function send(text) {
@@ -241,13 +237,11 @@ if (!window.__agentPanelContent) {
     return base
   }
 
-  /** 对话自己的地址（左边对话列表里那一项）：Gemini 是 /app/<id>，ChatGPT 是 /c/<id> */
-  const convUrl = () =>
-    (site === 'gemini' ? /\/app\/[\w-]{6,}/ : /\/c\/[\w-]{6,}/).test(location.pathname) ? location.href : ''
+  /** 对话自己的地址（左边对话列表里那一项）：/app/<id> */
+  const convUrl = () => (/\/app\/[\w-]{6,}/.test(location.pathname) ? location.href : '')
 
   const REPLY = {
     gemini: ['model-response', 'message-content'],
-    chatgpt: ['[data-message-author-role="assistant"]'],
   }
   const replies = () => {
     for (const sel of REPLY[site]) {
@@ -266,7 +260,6 @@ if (!window.__agentPanelContent) {
       'button[aria-label*="新对话"]',
       'a[aria-label*="新对话"]',
     ],
-    chatgpt: ['a[data-testid="create-new-chat-button"]', 'button[data-testid="create-new-chat-button"]'],
   }
 
   const pathOf = (url) => {
