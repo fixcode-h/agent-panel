@@ -69,4 +69,8 @@ export const EN_PROJECT_SKILLS: Record<string, string> = {
   '这一轮要带的技能没能带上，Agent 暂时用不了它们。':
     "This turn's skills could not be added, so the agent cannot use them for now.",
   '没有这个技能：{name}': 'No such skill: {name}',
+  '不认识的 CLI：{cli}': 'Unknown CLI: {cli}',
+  '{cli} 没有用户级的技能目录': '{cli} has no user-level skills folder',
+  '技能名不对：{name}': 'Invalid skill name: {name}',
+  '技能目录里没有 SKILL.md：{dir}': 'No SKILL.md in the skill folder: {dir}',
 }

@@ -15,7 +15,7 @@ declare const __EXTENSION_FILES__: Record<string, string> | undefined
 const EMBEDDED = typeof __EXTENSION_FILES__ === 'object' ? __EXTENSION_FILES__ : undefined
 
 /**
- * 浏览器扩展（extension/ 目录）和面板之间的桥：用户在自己日常用的浏览器里登录好 Gemini 或 ChatGPT，
+ * 浏览器扩展（extension/ 目录）和面板之间的桥：用户在自己日常用的浏览器里登录好 Gemini，
  * 装上扩展后，扩展把这两个网站的标签页报上来，面板把「生成图片」的指令交给它，扩展在那个标签页里输入描述、
  * 等图出来、把图片取回来发给面板。
  *
@@ -62,12 +62,11 @@ const queue: Pending[] = []
 const pending = new Map<string, Pending>() // 模块状态：会话，跟着进程或连接一起没
 const waiters = new Set<(p: Pending | null) => void>()
 
-/** 只认这两个网站，其他标签页扩展不会报，这里再挡一次 */
+/** 只认 Gemini（ChatGPT 网页生图 2026-12-02 起交给 GPT 生图插件，见 server/image-gen/providers.ts），其他标签页扩展不会报，这里再挡一次 */
 export const siteOf = (url: string): BrowserTab['site'] | undefined => {
   try {
     const h = new URL(url).hostname
     if (h === 'gemini.google.com') return 'gemini'
-    if (h === 'chatgpt.com' || h === 'chat.openai.com') return 'chatgpt'
   } catch {}
   return undefined
 }
@@ -268,8 +267,7 @@ export function browserGenerate(
 ): Promise<Buffer[]> {
   if (Date.now() - lastSeen > ONLINE_MS)
     return Promise.reject(new Error(t('浏览器扩展没有连上：请确认浏览器开着，并装好了 Agent 面板扩展')))
-  if (!tabs.has(o.tabId))
-    return Promise.reject(new Error(t('选的标签页已经关掉了，请重新选一个 Gemini 或 ChatGPT 标签页')))
+  if (!tabs.has(o.tabId)) return Promise.reject(new Error(t('选的标签页已经关掉了，请重新选一个 Gemini 标签页')))
   return new Promise((resolve, reject) => {
     const cmd: Command = {
       id: randomUUID(),

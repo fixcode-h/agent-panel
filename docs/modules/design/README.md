@@ -2,10 +2,10 @@
 
 - 状态：documented
 - 职责：本机生图（ComfyUI）服务和工作流链、风格库、浏览器扩展、旧的 UI 设计 / ComfyUI 工作流地址跳转；UI 设计和 ComfyUI 工作流页本身在插件里（UI 设计是项目工具，ComfyUI 是图标栏里的插件整页）
-- 源码：`web/src/components/comfy/`, `server/comfy.ts`, `server/styles.ts`, `server/browser-ext-routes.ts`, `shared/local-image.ts`, `shared/comfy-chain.ts`, `shared/moss.ts`, `shared/style-types.ts`
+- 源码：`web/src/components/comfy/`, `server/comfy.ts`, `server/styles.ts`, `server/browser-ext-routes.ts`, `server/image-gen/providers.ts`, `shared/local-image.ts`, `shared/comfy-chain.ts`, `shared/moss.ts`, `shared/style-types.ts`
 - 入口：`server/comfy.ts`
-- 关键词：UI 设计插件、ComfyUI、工作流链、风格库、MOSS、浏览器扩展
-- 更新：2026-11-15
+- 关键词：UI 设计插件、ComfyUI、工作流链、风格库、MOSS、浏览器扩展、网页生图提供方
+- 更新：2026-12-02
 
 ## 职责
 
@@ -13,7 +13,8 @@
 - 旧地址：`#/design/<设计稿>/<子页>`（面板自带 UI 设计时）和 `#/pdesign/ui/<设计稿>/<子页>`（设计模式时）在 `App.tsx` 的 `parseHash` 里换成 `#/plugin/ui-design/ui/<设计稿>/<子页>`，地址栏同时改成新地址；对话里旧的 `design` 服务的工具名归 UI 设计插件显示（`shared/tool-names.ts`）。
 - ComfyUI 工作流页（2026-11-15 起是 fixcode-h/agent-plugins 的 `comfy` 插件，复查报告 C3）：内置和自己的工作流、节点图、AI 优化、试生成、模板商店、工作流链，页面代码在插件的 `comfy/web/`；面板留着生图服务（`/api/local-image`）、设置「本机生图」和插件要用的 `ComfyGraphView`、`ComfyQueuePanel`、`ComfyWeb`（开放模块），UI 设计、视频截帧插件不依赖 Comfy 插件。旧地址 `#/comfy/<分类>/<工作流>` 在 `App.tsx` 的 `parseHash` 里转到 `#/plugin/comfy/comfy/<分类>/<工作流>`。下面「前端」「ComfyUI 工作流页」两段说的界面现在都在插件里，文件名按插件里的路径读。
 - 风格库：`/api/styles`（`server/styles.ts`，数据 `styles.json`，旧版的 `designs/_styles.json` 读得到就接着用），设置里管理，对话出图和 UI 设计插件都用。
-- 浏览器扩展：`/api/designs/browser`（`server/browser-ext-routes.ts`，地址沿用以前挂在设计接口下的，扩展和旧版本认它），借网页版图片模型出图。
+- 浏览器扩展：`/api/designs/browser`（`server/browser-ext-routes.ts`，地址沿用以前挂在设计接口下的，扩展和旧版本认它），借网页版图片模型出图（1.7.0 起只有 Gemini）。
+- 网页生图提供方注册表（2026-12-02，`server/image-gen/providers.ts`，开放给插件）：能在外部网页上出图的插件登记一个提供方（`registerImageProvider`，现在只有 GPT 生图插件的 ChatGPT 网页），要出图的插件（UI 设计）按 id 取来调（`imageProvider`、`imageProviders`），不互相 import、也不各自再接一遍浏览器扩展。请求是「整段提示词 + 张数 + 要不要抠绿底 + 参考图」，提供方负责排队、并发和对话归属。
 - 插件要用的面板模块按「开放模块」清单给（`shared/plugins/host-modules.json`）：风格库类型、本机出图提示词、浏览器扩展状态、MOSS、ComfyUI 网页弹窗等。
 
 ## UI 设计在哪

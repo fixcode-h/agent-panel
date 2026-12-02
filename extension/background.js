@@ -1,10 +1,10 @@
 // Agent 面板 · 网页生图扩展的后台。
-// 把 Gemini / ChatGPT 的标签页报给本机的 Agent 面板（http://127.0.0.1:<端口>/api/bridge），
+// 把 Gemini 的标签页报给本机的 Agent 面板（http://127.0.0.1:<端口>/api/bridge），
 // 从面板取「生成图片」的指令，交给对应标签页里的 content.js 去输入描述、等图出来，
 // 再把图片取回来（需要时抠掉纯绿底）、转成 PNG 交给面板。只认这两个网站，别的标签页不碰。
 
 const DEFAULT_PORT = 8787
-const SITES = ['https://gemini.google.com/*', 'https://chatgpt.com/*', 'https://chat.openai.com/*']
+const SITES = ['https://gemini.google.com/*']
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 let state = { connected: false, error: '', tabs: 0 }
@@ -95,7 +95,7 @@ async function selfUpdate(latest) {
 }
 
 // 长轮询取指令。浏览器会让空闲的后台休眠，这里每几秒调一次扩展接口（报标签页）让它保持运行；
-// 没有 Gemini / ChatGPT 标签页时就不保持了，靠定时器每半分钟醒一次
+// 没有 Gemini 标签页时就不保持了，靠定时器每半分钟醒一次
 async function loop() {
   if (polling) return
   polling = true

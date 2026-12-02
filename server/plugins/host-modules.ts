@@ -2,6 +2,8 @@ import * as serverAsks from '../asks.ts'
 import * as serverAttachments from '../attachments.ts'
 import * as serverAuth from '../auth.ts'
 import * as serverBridge from '../bridge.ts'
+import * as serverImageGenProviders from '../image-gen/providers.ts'
+import * as serverSkillsCliInstall from '../skills/cli-install.ts'
 import * as serverComfy from '../comfy.ts'
 import * as serverCustomToolsHost from '../custom-tools/host.ts'
 import * as serverDocsRootCache from '../docs/root-cache.ts'
@@ -98,6 +100,7 @@ export const SERVER_HOST_MODULES: Record<string, object> = {
   'server/exec/vcs-history': serverExecVcsHistory,
   'server/exec/vcs-run': serverExecVcsRun,
   'server/file-index/indexed': serverFileIndexIndexed,
+  'server/image-gen/providers': serverImageGenProviders,
   'server/fs': serverFs,
   'server/jobs/registry': serverJobsRegistry,
   'server/image': serverImage,
@@ -111,6 +114,7 @@ export const SERVER_HOST_MODULES: Record<string, object> = {
   'server/projects-analyze': serverProjectsAnalyze,
   'server/settings': serverSettings,
   'server/shells': serverShells,
+  'server/skills/cli-install': serverSkillsCliInstall,
   'server/slash': serverSlash,
   'server/store': serverStore,
   'server/styles': serverStyles,

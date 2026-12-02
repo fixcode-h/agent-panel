@@ -5,7 +5,7 @@
 - 源码：`skills/`
 - 入口：`skills/README.md`
 - 关键词：Skill、技能、SKILL.md、内置技能、技能推送、技能目录、SkillWhen、Agent 工具
-- 更新：2026-11-26
+- 更新：2026-12-02
 
 ## 职责
 
@@ -42,6 +42,12 @@
 
 - 2026-11-18 起开着的插件带的技能每轮全放进技能目录、提示里另列一节；ADR 0083 起不再这样：插件技能进技能目录（来源「插件 · 名字」，默认条件是调这个插件的工具 `<插件 id>_*`），用得上时由面板推正文，角色点名的照旧开跑就带（`server/skills/plugin-skills.ts` 只负责算这个项目能用哪些）。
 - 「/」菜单列出开着的插件带的技能和面板自带的技能，由面板把 SKILL.md 展开成要求（`server/plugins/contrib.ts` 的 `pluginSkillCommands`、`server/skills/slash-skills.ts`），对所有 CLI 都一样。
+
+## 装进 CLI 的用户级技能目录（2026-12-02）
+
+面板里的对话按需推送技能，不用装；用户要在面板外直接开 CLI（例如 Claude Code）也用某个插件带的技能时，插件页上可以放一个「安装到 Claude Code」按钮。
+装到哪、比没比对走共用模块 `server/skills/cli-install.ts`（开放给插件）：`cliSkillState(cli, 名字, 技能目录)` 返回 missing / same / changed，
+`installSkillToCli(cli, 名字, 技能目录)` 整个换掉目标目录。目标是 CLI 定义里 `skills.user` 的第一个（Claude Code 是 `~/.claude/skills`），插件不自己猜目录。第一个用它的是 GPT 生图插件。
 
 ## 入口
 

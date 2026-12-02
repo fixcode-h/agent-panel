@@ -30,8 +30,7 @@ export const EN_DESIGN: Record<string, string> = {
   // 服务端
   '浏览器扩展没有连上：请确认浏览器开着，并装好了 Agent 面板扩展':
     'The browser extension isn’t connected: make sure the browser is open and the Agent Panel extension is installed',
-  '选的标签页已经关掉了，请重新选一个 Gemini 或 ChatGPT 标签页':
-    'The selected tab was closed. Pick another Gemini or ChatGPT tab',
+  '选的标签页已经关掉了，请重新选一个 Gemini 标签页': 'The selected tab was closed. Pick another Gemini tab',
   '浏览器里等了太久还没生成完，已放弃': 'Gave up: the browser took too long to generate',
   浏览器里生成失败: 'Generation failed in the browser',
   浏览器里没有取到图片: 'No images were found in the browser',
@@ -62,8 +61,8 @@ export const EN_DESIGN: Record<string, string> = {
   '{n} 个（默认）': '{n} (default)',
   '{n} 个': '{n}',
   写入: 'Writing',
-  'Agent 是每张图各开一个进程，最多同时开这么多个；浏览器是在选中的 Gemini / ChatGPT 标签页里只开这么多个对话（网页左边的对话列表里能看到），之后的图排队，哪个对话空了就接着用哪个。':
-    "With an agent, each image runs in its own process, at most this many at once. In the browser, only this many conversations are opened in the selected Gemini / ChatGPT tab (shown in the site's chat list on the left); further images queue up and reuse whichever conversation is free.",
+  'Agent 是每张图各开一个进程，最多同时开这么多个；浏览器是在选中的 Gemini 标签页里只开这么多个对话（网页左边的对话列表里能看到），之后的图排队，哪个对话空了就接着用哪个。':
+    "With an agent, each image runs in its own process, at most this many at once. In the browser, only this many conversations are opened in the selected Gemini tab (shown in the site's chat list on the left); further images queue up and reuse whichever conversation is free.",
   'AI 有问题时问我': 'Ask me when the AI has a question',
   'AI 有问题时会问你，等你回答再继续（点一下改成让 AI 自己选）':
     'The AI asks you and waits for your answer (click to let the AI decide on its own)',
