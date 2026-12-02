@@ -7,7 +7,7 @@ export const EN_TURN_OUTPUTS: Record<string, string> = {
   '这一轮新建了 {n} 个能直接看的文件': 'This turn created {n} viewable files',
   '这一轮改了 {n} 个能直接看的文件': 'This turn changed {n} viewable files',
   '这一轮新建了 {a} 个、改了 {m} 个能直接看的文件': 'This turn created {a} and changed {m} viewable files',
-  '上一轮的在「本对话改动」里': 'Earlier turns are under "Changes in this chat"',
+  上一轮的在它那一轮下面: 'Earlier turns keep theirs under each turn',
   右栏正在显示: 'Open in side panel',
   在新窗口打开: 'Open in new window',
   更多: 'More',

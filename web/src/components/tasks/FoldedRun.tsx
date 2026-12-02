@@ -3,7 +3,7 @@
  * ChatReply 把一轮切成几段，FoldedRun 按 web/src/lib/fold.ts 的 foldLayout 把一段摆出来。
  * 从 Messages.tsx 拆出来：那边只留单条消息、过程行和运行区
  */
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Task, TaskMessage } from '@shared/schema'
 import { t } from '@shared/i18n'
 import { FoldBar } from '@/components/ui/fold-bar'
@@ -12,17 +12,19 @@ import { useAiLook } from '@/lib/ai-look'
 import { useAgentView } from '@/lib/agent-view'
 import {
   addFoldCut,
+  displayPrefs,
   foldCuts,
   foldLayout,
-  keptOut,
   replyText,
   segOpenOf,
   splitFolds,
   toggleSegOpen,
   unfoldedText,
-  type FoldPart,
 } from '@/lib/fold'
-import { dispatchKey, staysOut } from '@/lib/fold-dispatch'
+import { componentsSnapshot, subscribeComponents } from '@/lib/appearance'
+import { staysOut } from '@/lib/fold-dispatch'
+import { usePlugins } from '@/plugins/registry'
+import { pickToolCard } from '@/plugins/tool-cards'
 import { dedupePeerReports } from '@/lib/peer-dedupe'
 import { ReplyFrame } from '@/components/chat/ChatMessage'
 import { AgentMessage, inlineEntry, lastIndex, Msgs, RunningFooter, StickyAuthor, type Author } from './Messages'
@@ -46,14 +48,14 @@ function FoldLine({
   stopped,
   sub,
 }: {
-  part: Pick<FoldPart, 'parts' | 'failed'>
+  part: { parts: string[]; failed: number }
   open: boolean
   onToggle: () => void
   /** 这一块的消息 id：搜索跳转要知道「目标在哪一段」（见 message-anchor） */
   ids?: string
   /** 对话停在这一段、又没说完：行尾弱化写「已停止」 */
   stopped?: boolean
-  /** 总结后面的协调小行：比主折叠行再淡一点 */
+  /** 不是第一行折叠条：比名字下面那行再淡一点 */
   sub?: boolean
 }) {
   return (
@@ -73,9 +75,10 @@ function FoldLine({
 }
 
 /**
- * 一段完成的输出（一个节点、一轮对话）：干活的过程收进一行折叠，总结和结尾留在外面，和 Claude Code 一样；
- * 总结后面的派单、收尾动作和中间几句话另折一小行。要人看的（报错、提问、对话间消息）和还没办完的派单
- * 留在原位不折。执行中的那段照常流式显示，回复一完成就自动收起。摆法全在 foldLayout 里，这里只按结果画
+ * 一段完成的输出（一个节点、一轮对话）：按展示规则（ADR 0090「只折过程，不折话」）摆——
+ * 报告、最后一段话、要人看的（报错、提问、对话间消息）、还没办完的派单留在原位，相邻的过程合成一行行折叠条，
+ * 第一行折叠条在名字下面，后面的淡一档。执行中的那段照常流式显示，回复一完成过程就收起，话不动。
+ * 摆法全在 foldLayout 里，这里只按结果画
  */
 export function FoldedRun({
   msgs,
@@ -103,102 +106,117 @@ export function FoldedRun({
   stickyAuthor?: boolean
   /** 还在运行的工具、后台命令和子对话：放在这一段最后，不收进折叠 */
   running?: React.ReactNode
-  /** 这一段在一轮里的标识（`轮 key#第几段`）：展开 / 收起的状态按它记，重新挂载、来新内容都不会被打回收起 */
+  /** 这一段在一轮里的标识（`轮 key#第几段`）：每行折叠条展开 / 收起的状态按它记，重新挂载、来新内容都不会被打回收起 */
   foldId?: string
-  /** 对话停在这一段：没有总结时折叠行尾写「已停止」 */
+  /** 对话停在这一段：最后一行折叠条尾写「已停止」 */
   stopped?: boolean
 }) {
   // AI 分析窗口里过程默认展开（设计稿把读取、搜索、运行一行行列出来，看得到它查了什么）；用户点过的照记下的来
   const ai = useAiLook()
-  const [open, setOpen] = useState(() => (foldId ? segOpenOf(foldId, ai) : ai))
-  const [midOpen, setMidOpen] = useState(false)
-  const [tailOpen, setTailOpen] = useState(false)
-  // 折叠段的 id 列表：长对话里每 200ms 拼一次上千个 id 会拖慢渲染（实测），按内容签名缓存，
-  // 流式输出时末尾消息还是同一条，签名不变就沿用上次的字符串
-  const foldIds = useRef({ key: '', value: '' })
+  // 没有 foldId 的地方（工作流节点、设计页）展开状态只记在组件里
+  const [local, setLocal] = useState<Record<number, boolean>>({})
+  const prefs = useDisplayPrefs()
+  const plugins = usePlugins().web
   const orphan = useRouteAnchors()
   const isOpen = useDispatchOpen()
   const { agents } = useData()
   const { modelOf } = useAgentView()
   const effortOf = useEffortOf()
   const same = { task, teamNames, author, command }
-  const all = <Msgs msgs={msgs} {...same} live={live} hideAuthor={hideAuthor} stickyAuthor={stickyAuthor} />
   // 子对话、子任务做完了也不折（staysOut）；没有派单上下文的地方（工作流节点、设计页）照旧都折
-  const layout = live ? undefined : foldLayout(msgs, isOpen && ((d) => staysOut(d, isOpen)))
+  const layout = live
+    ? undefined
+    : foldLayout(msgs, isOpen && ((d) => staysOut(d, isOpen)), prefs, (x) => !!pickToolCard(plugins, x))
+  const folds = layout?.items.filter((x) => x.kind === 'fold' && x.show) ?? []
   // 没有可折的过程：整段照常显示，还在运行的东西接在后面
-  if (!layout || layout.flat || (!layout.main.parts.length && !layout.mid.show && !layout.tail.show))
+  if (!layout || layout.flat || !folds.length)
     return (
       <>
-        {all}
+        <Msgs msgs={msgs} {...same} live={live} hideAuthor={hideAuthor} stickyAuthor={stickyAuthor} />
         {running}
       </>
     )
-  const { summary, ending, main, mid, tail } = layout
-  const idsKey = `${msgs.length}|${msgs[0]?.id ?? ''}|${msgs[msgs.length - 1]?.id ?? ''}`
-  if (foldIds.current.key !== idsKey) foldIds.current = { key: idsKey, value: msgs.map((m) => m.id).join(' ') }
-  const ids = foldIds.current.value
-  const toggle = () => setOpen(foldId ? toggleSegOpen(foldId, ai) : !open)
-  const mainLine = main.parts.length ? (
-    <FoldLine part={main} open={open} onToggle={toggle} ids={ids} stopped={stopped && summary < 0} />
-  ) : undefined
-  // 折叠开关每次都是新画的元素：给内容算个签名，内容没变时整段回复不重画
-  const toggleKey = `${main.parts.join('·')}|${main.failed}|${open ? 1 : 0}|${stopped ? 1 : 0}`
-  if (open)
-    return (
-      // 展开后开关仍然放在第一条回复的名字下面，不跑到名字上方；
-      // 回复是从子任务、面板结果开始的，开关放在最前面，不夹在过程中间
-      <Msgs
-        msgs={msgs}
-        {...same}
-        slot={msgs[0].role === 'agent' ? mainLine : undefined}
-        slotKey={toggleKey}
-        lead={msgs[0].role === 'agent' ? undefined : mainLine}
-        tail={running}
-        hideAuthor={hideAuthor}
-        stickyAuthor={stickyAuthor}
-      />
-    )
-  // 留在外面的：要人看的消息、对不上派单的旧分诊、还没办完的派单（按原来的顺序）
-  const kept = (list: TaskMessage[]) =>
-    list.map((m) => {
-      const own =
-        m.role === 'agent' ? m.tools.flatMap((x, k) => (layout.open.has(dispatchKey(m.id, k)) ? [k] : [])) : []
-      const spawned = layout.open.has(dispatchKey(m.id, -1))
-      if (!keptOut(m) && !orphan.has(m.id) && !own.length && !spawned) return null
+  const rowId = (k: number) => (foldId ? `${foldId}~${k}` : '')
+  const isRowOpen = (k: number) => local[k] ?? (foldId ? segOpenOf(rowId(k), ai) : ai)
+  const flip = (k: number) => setLocal((s) => ({ ...s, [k]: foldId ? toggleSegOpen(rowId(k), ai) : !(s[k] ?? ai) }))
+  // 名字行：这一段第一条 Agent 消息的 Agent；要吸顶时放在整段外面（理由见 Msgs）
+  const head = msgs.find((m) => m.role === 'agent')
+  const sticky = !author && stickyAuthor && head && agents.find((x) => x.id === head.agentId)
+  const noName = hideAuthor || !!sticky
+  const lastFold = folds[folds.length - 1]
+  const shownRoutes = new Set<string>()
+  // 分诊对不上派单时挂在消息后面（旧数据）：每条消息只挂一次，挂在它最后出现的地方
+  const routesOf = (ids: string[]) =>
+    ids
+      .filter((id) => orphan.has(id) && !shownRoutes.has(id) && shownRoutes.add(id))
+      .map((id) => <InlineRoutes key={`r-${id}`} msgId={id} />)
+  let named = false
+  let foldNo = 0
+  const nodes = layout.items.map((it, n) => {
+    if (it.kind === 'fold') {
+      if (!it.show) return null
+      const k = foldNo++
+      const open = isRowOpen(k)
+      const line = (
+        <FoldLine
+          part={it}
+          open={open}
+          onToggle={() => flip(k)}
+          ids={it.msgs.map((m) => m.id).join(' ')}
+          stopped={stopped && it === lastFold && n === layout.items.length - 1}
+          sub={k > 0}
+        />
+      )
+      // 第一行折叠条放在名字下面：没有名字时自己画一个只带名字的头
+      const top =
+        !named && head ? (
+          <AgentMessage
+            m={{ ...head, text: '', thinking: '', tools: [], modelMs: undefined }}
+            {...same}
+            hideProcess
+            hideAuthor={noName}
+            slot={line}
+            slotKey={`${it.parts.join('·')}|${it.failed}|${open ? 1 : 0}|${stopped ? 1 : 0}`}
+          />
+        ) : (
+          line
+        )
+      named = named || !!head
       return (
-        <Fragment key={m.id}>
-          {keptOut(m) &&
-            (inlineEntry(m, task, teamNames) ?? (m.role === 'system' && <NoteMessage m={m} msgs={msgs} task={task} />))}
-          {(own.length > 0 || spawned) && (
-            <div className="proc-list flex flex-col">
-              {spawned && <DispatchSlot msgId={m.id} tool={-1} />}
-              {own.map((k) => (
-                <DispatchSlot key={k} msgId={m.id} tool={k} fallback={<ToolRow tool={m.tools[k]} task={task} />} />
-              ))}
-            </div>
-          )}
-          <InlineRoutes msgId={m.id} />
+        <div key={`f${n}`} className="flex min-w-0 flex-col gap-2">
+          {top}
+          {open && <Msgs msgs={it.msgs} {...same} hideAuthor compactFirst />}
+          {routesOf(it.msgs.map((m) => m.id))}
+        </div>
+      )
+    }
+    if (it.kind === 'agent') {
+      const node = (
+        <Fragment key={`a${n}`}>
+          <AgentMessage m={it.msg} {...same} hideAuthor={noName} compact={named} />
+          {routesOf([it.msg.id])}
         </Fragment>
       )
-    })
-  // 协调小行：点开就地列出那几条（结尾那条只列它的工具，文字在外面已经有了）
-  const coord = (part: FoldPart, isOpenNow: boolean, flip: () => void, cut: number) =>
-    part.show && (
-      <div className="flex min-w-0 flex-col gap-2">
-        <FoldLine part={part} open={isOpenNow} onToggle={flip} sub />
-        {isOpenNow && (
-          <Msgs
-            msgs={part.msgs.map((m, i) => (i === cut ? { ...m, text: '' } : m))}
-            {...same}
-            hideAuthor
-            compactFirst
-          />
+      named = true
+      return node
+    }
+    const m = it.msg
+    return (
+      <Fragment key={`k${n}`}>
+        {it.note &&
+          (inlineEntry(m, task, teamNames) ?? (m.role === 'system' && <NoteMessage m={m} msgs={msgs} task={task} />))}
+        {(it.tools.length > 0 || it.spawned) && (
+          <div className="proc-list flex flex-col">
+            {it.spawned && <DispatchSlot msgId={m.id} tool={-1} />}
+            {it.tools.map((k) => (
+              <DispatchSlot key={k} msgId={m.id} tool={k} fallback={<ToolRow tool={m.tools[k]} task={task} />} />
+            ))}
+          </div>
         )}
-      </div>
+        {routesOf([m.id])}
+      </Fragment>
     )
-  // 名字行要吸顶时和展开时一样放在整段外面（理由见 Msgs）
-  const head = summary >= 0 ? msgs[summary] : msgs.find((m) => m.role === 'agent')
-  const sticky = !author && stickyAuthor && head && agents.find((x) => x.id === head.agentId)
+  })
   return (
     <>
       {sticky && (
@@ -213,26 +231,16 @@ export function FoldedRun({
           }}
         />
       )}
-      {kept(main.msgs)}
-      {head && (
-        <AgentMessage
-          // 没有总结（干完活一句话都没说）：只画名字和折叠行
-          m={summary >= 0 ? head : { ...head, text: '', thinking: '', tools: [] }}
-          {...same}
-          hideProcess
-          hideAuthor={hideAuthor || !!sticky}
-          slot={mainLine}
-          slotKey={toggleKey}
-        />
-      )}
-      {kept(mid.msgs)}
-      {coord(mid, midOpen, () => setMidOpen(!midOpen), mid.msgs.length - 1)}
-      {ending >= 0 && <AgentMessage m={msgs[ending]} {...same} hideProcess compact />}
-      {kept(tail.msgs)}
-      {coord(tail, tailOpen, () => setTailOpen(!tailOpen), -1)}
+      {nodes}
       {running}
     </>
   )
+}
+
+/** 设置 → 组件 →「折叠规则」：改了马上按新规则重摆 */
+function useDisplayPrefs() {
+  const style = useSyncExternalStore(subscribeComponents, componentsSnapshot)
+  return useMemo(() => displayPrefs(style), [style])
 }
 
 /**
@@ -286,6 +294,7 @@ export function ChatReply({
   const { agents } = useData()
   const { modelOf } = useAgentView()
   const effortOf = useEffortOf()
+  const prefs = useDisplayPrefs()
   // 旧数据里同一个子对话的同一份汇报被写了两遍：这一轮显示前先收成一条（见 peer-dedupe）
   const list = dedupePeerReports(msgs)
   // 这一轮收尾时折到第几条消息：之后子对话的回报、后台命令结果又进来、CLI 被重新拉起来时，
@@ -359,6 +368,8 @@ export function ChatReply({
         // 整个对话改了哪些文件：只在对话停下来以后、挂在最后一轮的最后一段下面（用户要的是整个对话的，
         // 不是每一轮总结下面各一张）；对话还在跑时不出，跑完才出
         const convCard = task && !isLive && last && isTail && !task.working
+        // 更早的一轮：本轮产出留在它自己下面，用户发了下一条也不消失（ADR 0090）
+        const oldOutputs = task && !live && !last && isTail && !latest
         return (
           <FoldedRun
             key={i}
@@ -375,6 +386,11 @@ export function ChatReply({
                   <TurnOutputsCard task={task!} />
                   <DoneEvidenceCard task={task!} />
                   <ConvChangesCard task={task!} />
+                  {footer}
+                </>
+              ) : oldOutputs ? (
+                <>
+                  <TurnOutputsCard task={task!} round={list} />
                   {footer}
                 </>
               ) : (
@@ -398,8 +414,13 @@ export function ChatReply({
     )
   const replies = list.map(replyText).filter((x, i) => list[i].role === 'agent' && x.trim())
   const text = replies.map((x) => x.trim()).join('\n\n')
-  // 朗读只念没折叠的部分：每一段收尾后留在外面的总结；不折叠的对话整轮都在外面，念全部
-  const spoken = fold ? parts.map(unfoldedText).filter(Boolean).join('\n\n') : text
+  // 朗读只念没折叠的部分：每一段收尾后留在外面的话；不折叠的对话整轮都在外面，念全部
+  const spoken = fold
+    ? parts
+        .map((p) => unfoldedText(p, prefs))
+        .filter(Boolean)
+        .join('\n\n')
+    : text
   return (
     <>
       {hoistedAuthor && <StickyAuthor author={hoistedAuthor} />}

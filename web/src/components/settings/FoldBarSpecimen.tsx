@@ -4,7 +4,7 @@ import { FoldBar } from '@/components/ui/fold-bar'
 
 /**
  * 设置 → 组件里的折叠条样张：回复收尾后过程收起来的那一行，点整行展开收起；
- * 下面一条是总结后面的协调小行，带一处失败
+ * 下面一条是后面淡一档的折叠条（报告之后的收尾动作），带一处失败
  */
 export function FoldBarSpecimen() {
   const [open, setOpen] = useState(false)

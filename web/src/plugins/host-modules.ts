@@ -15,6 +15,7 @@ export const WEB_HOST_MODULES: Record<string, () => Promise<object>> = {
   'shared/composer': () => import('@shared/composer'),
   'shared/csv': () => import('@shared/csv'),
   'shared/datetime': () => import('@shared/datetime'),
+  'shared/display-rules/registry': () => import('@shared/display-rules/registry'),
   'shared/doc-root': () => import('@shared/doc-root'),
   'shared/duration': () => import('@shared/duration'),
   'shared/files': () => import('@shared/files'),

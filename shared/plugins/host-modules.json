@@ -9,6 +9,7 @@
     "shared/composer",
     "shared/csv",
     "shared/datetime",
+    "shared/display-rules/registry",
     "shared/doc-root",
     "shared/duration",
     "shared/files",

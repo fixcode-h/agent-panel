@@ -1,13 +1,23 @@
 /**
- * 一段回复收尾后怎么折叠：哪些收进折叠行、哪些留在外面（总结、结尾、要人看的、还没办完的派单），折叠行上写什么。
+ * 一段回复收尾后怎么摆（ADR 0090「只折过程，不折话」）：把这一段拆成块（话、思考和工具、单次工具调用、面板消息），
+ * 每块按展示规则注册表（shared/display-rules）定档：必显 / 显示的留在原位，相邻的过程合成一行折叠条。
+ * 不再按位置挑「总结」「结尾」：报告在哪儿出现就在哪儿显示，回复收尾、切段、用户发了下一条消息都不改变摆法。
  * 界面（FoldedRun / ChatReply）直接用这里的结果，规则都能单独测。
- * 设计稿：项目共享目录 designs/回复折叠与派单行重设计-设计稿.md
+ * 设计稿：项目共享目录 designs/防止重要信息被折叠-设计稿.md
  */
 import type { TaskMessage, ToolUse } from '@shared/schema'
 import { t } from '@shared/i18n'
 import { stripToolMarkup } from '@shared/task'
+import { compValue, type ComponentStyle } from '@shared/component-style'
+import {
+  DEFAULT_DISPLAY_PREFS,
+  levelOf,
+  type DisplayCtx,
+  type DisplayPiece,
+  type DisplayPrefs,
+} from '@shared/display-rules/registry'
 import { panelCallName, toolView } from './tasks'
-import { didWork, toolRole } from './fold-roles'
+import { toolRole } from './fold-roles'
 import { dispatchKey, dispatchesOf, type Dispatch } from './fold-dispatch'
 
 export { addFoldCut, foldCuts, markFold, segOpenOf, splitFolds, toggleSegOpen } from './fold-state'
@@ -16,17 +26,11 @@ export { addFoldCut, foldCuts, markFold, segOpenOf, splitFolds, toggleSegOpen } 
 export const replyText = (m: TaskMessage) => (m.role === 'agent' ? stripToolMarkup(m.text) : m.text)
 
 /**
- * 留在折叠外面的：报错（要让人看到）、子对话的提问（要人回答）、对话之间收发的消息
- * （父对话交代的、子对话上报的都摆在台面上，不收进「做了什么」的折叠里）
+ * 整条留在外面、照原样画的消息：报错、子对话的提问、对话之间收发的消息。
+ * 和注册表里 ask / peer / error 三条必显规则同一口径（Agent 自己发的对话间消息也整条画）
  */
 export const keptOut = (m: TaskMessage) =>
   m.panel === 'ask' || !!m.peer || (m.role === 'system' && !m.panel && !m.spawned?.length)
-
-/** 最后一个满足条件的下标（目标库没有 findLastIndex） */
-function lastIndex<T>(list: T[], ok: (x: T) => boolean) {
-  for (let i = list.length - 1; i >= 0; i--) if (ok(list[i])) return i
-  return -1
-}
 
 /** 文件路径只留文件名：折叠行里放得下两三个 */
 const baseName = (p: string) => p.trim().split(/[\\/]/).filter(Boolean).pop() ?? p.trim()
@@ -34,7 +38,7 @@ const baseName = (p: string) => p.trim().split(/[\\/]/).filter(Boolean).pop() ??
 /**
  * 折叠起来的那部分做了什么，和 Claude Code 一样按动作归总成一句：读了几个文件、改了哪些文件、跑了几条命令。
  * 改的文件不多时直接写文件名，一眼看出这段回复动了哪里；失败的调用单独标出来。
- * skip 里的工具（还没办完、留在外面的派单）不算：它们在外面自己有一行
+ * skip 里的工具（留在外面的派单、单独一行的失败调用）不算：它们在外面自己有一行
  */
 function processBrief(process: TaskMessage[], helpers: number, notes: number, skip: Set<string>) {
   const tools = process.flatMap((m) =>
@@ -86,100 +90,174 @@ function processBrief(process: TaskMessage[], helpers: number, notes: number, sk
   return { parts, failed: tools.filter((x) => x.tool.failed).length }
 }
 
-/** 折叠起来的一块：里面的消息、折叠行写什么、有几次失败；show 为 false 时不出这一行 */
-export interface FoldPart {
-  msgs: TaskMessage[]
-  parts: string[]
-  failed: number
-  show: boolean
-}
-
 /**
- * 一段回复收尾后怎么摆（设计稿 §3）：
- * - summary：最后一次干活之后说的第一段话（同一条消息里工具在前、文字在后，那条消息自己的文字也算），
- *   带名字和主折叠开关；干完活之后一句话都没说（被插话打断、被停止）就没有总结，整段只剩折叠行
- * - ending：这一段最后一段话，和总结不是同一条时单独显示
- * - main：总结之前的过程（含总结那条消息自己的工具），折成一行
- * - mid：总结和结尾之间的派单、收尾动作、中间几句话（含结尾那条消息自己的工具），折成「协调小行」
- * - tail：结尾之后又跟着的调用（没有文字）
- *   mid、tail 里只有收尾动作（交建议、合回、结束计划）时 show 为 false，不出这一行
- * - open：还没办完的派单（key），和 keptOut 的消息一样留在原位，不收进任何折叠
- * 还没有带正文的回复时 flat 为 true，整段照常显示。判断只看工具种类和位置，不看文字（ADR 0041 / 0049）
+ * 摆出来的一项，按时间顺序：
+ * - agent：Agent 一条消息里留在外面的部分（只有话，或思考和工具都显示时整条），msg 已经裁好
+ * - kept：留在外面的面板消息（整条画），或者某条消息里单独留在外面的工具调用（还没办完的派单、单独一行的失败）
+ * - fold：一行折叠条，msgs 是折进去的部分（裁好的消息，点开时就地画），parts 是行上写的归总
  */
+export type FoldItem =
+  | { kind: 'agent'; msg: TaskMessage }
+  | { kind: 'kept'; msg: TaskMessage; note: boolean; spawned: boolean; tools: number[] }
+  | { kind: 'fold'; msgs: TaskMessage[]; parts: string[]; failed: number; show: boolean }
+
 export interface FoldLayout {
+  /** 还没有带正文的回复：整段照常显示 */
   flat: boolean
-  summary: number
-  ending: number
-  main: FoldPart
-  mid: FoldPart
-  tail: FoldPart
+  items: FoldItem[]
+  /** 还没办完的派单（key） */
   open: Set<string>
 }
 
-const none = (): FoldPart => ({ msgs: [], parts: [], failed: 0, show: false })
+/** 设置 → 组件 →「折叠规则」里存的值（没改过的用默认） */
+export function displayPrefs(style?: ComponentStyle): DisplayPrefs {
+  if (!style) return DEFAULT_DISPLAY_PREFS
+  const v = (prop: string) => compValue(style, 'foldRules', prop)
+  return {
+    report: {
+      chars: Number(v('reportChars')) || 200,
+      listItems: Number(v('reportList')) || 3,
+      code: !!v('reportCode'),
+    },
+    note: v('note') === 'open' ? 'open' : 'closed',
+    process: v('process') === 'open' ? 'open' : 'closed',
+    failed: v('failed') === 'line' ? 'line' : 'tally',
+    cards: v('cards') === 'closed' ? 'closed' : 'open',
+  }
+}
 
-export function foldLayout(msgs: TaskMessage[], isOpen: (d: Dispatch) => boolean = () => false): FoldLayout {
-  const texts = msgs.flatMap((m, i) => (m.role === 'agent' && replyText(m).trim() ? [i] : []))
+/** 一条消息裁成只剩某几样：留在外面的部分、折进去的部分各画各的 */
+function slice(m: TaskMessage, keep: { text: boolean; proc: boolean }): TaskMessage {
+  if (keep.text && keep.proc) return m
+  return keep.proc ? { ...m, text: '' } : { ...m, thinking: '', thinkingMs: undefined, modelMs: undefined, tools: [] }
+}
+
+const hasProc = (m: TaskMessage) => !!m.thinking?.trim() || m.tools.length > 0 || !!m.modelMs
+
+interface Pending {
+  msgs: TaskMessage[]
+  notes: number
+  skip: Set<string>
+}
+
+/**
+ * 一段消息怎么摆（ADR 0090）。判断只看消息种类、工具和文字形式，不看文字意思（ADR 0041 / 0049）。
+ * isOpen：这次派单还没办完（没有派单上下文的地方都当办完了）；prefs：设置里的折叠规则；
+ * card：这次调用有没有插件登记的工具卡片（有的话按设置单独一行带卡片）
+ */
+export function foldLayout(
+  msgs: TaskMessage[],
+  isOpen: (d: Dispatch) => boolean = () => false,
+  prefs: DisplayPrefs = DEFAULT_DISPLAY_PREFS,
+  card?: DisplayCtx['card'],
+): FoldLayout {
   const open = new Set(
     dispatchesOf(msgs)
       .filter(isOpen)
       .map((d) => d.key),
   )
-  if (!texts.length) return { flat: true, summary: -1, ending: -1, main: none(), mid: none(), tail: none(), open }
-  const work = lastIndex(msgs, didWork)
-  const summary = texts.find((i) => i >= work) ?? -1
+  const texts = msgs.flatMap((m, i) => (m.role === 'agent' && replyText(m).trim() ? [i] : []))
+  if (!texts.length) return { flat: true, items: [], open }
   const lastText = texts[texts.length - 1]
-  const ending = summary >= 0 && lastText > summary ? lastText : -1
-  // 一块里有什么：工具（不含留在外面的派单）、派出几个子任务、面板推回几条结果、几段说明
-  const part = (from: number, to: number, notes: number): FoldPart => {
-    const list = msgs.slice(from, to + 1)
-    const folded = list.filter((m) => !keptOut(m) && m.role !== 'agent' && m.panel !== 'child' && m.panel !== 'wrapup')
-    const helpers = folded
-      .filter((m) => !open.has(dispatchKey(m.id, -1)))
-      .reduce((n, m) => n + (m.spawned?.length ?? 0), 0)
-    const brief = processBrief(
-      list.filter((m) => m.role === 'agent'),
-      helpers,
-      notes,
-      open,
-    )
-    // 面板推回的结果（后台命令、合并编译、子任务交回）也收在里面，按条数写
-    const results = folded.filter((m) => m.panel).length
-    if (results) brief.parts.push(t('{n} 条面板结果', { n: results }))
-    // 只有收尾动作的一块不出折叠行：有中间的话、失败、派单、面板结果、非收尾的调用才出
-    const busy =
-      notes > 0 ||
-      brief.failed > 0 ||
-      list.some((m) =>
-        m.role === 'agent'
-          ? m.tools.some((x, k) => toolRole(x) !== 'wrap' && !open.has(dispatchKey(m.id, k)))
-          : !keptOut(m) && !open.has(dispatchKey(m.id, -1)),
-      )
-    return { msgs: list, ...brief, show: brief.parts.length > 0 && busy }
+  const ctx: DisplayCtx = { open, card }
+  const visible = (p: DisplayPiece) => levelOf(p, prefs, ctx) !== 'process'
+  const items: FoldItem[] = []
+  let pending: Pending = { msgs: [], notes: 0, skip: new Set() }
+  const flush = () => {
+    if (pending.msgs.length) items.push({ kind: 'fold', ...brief(pending), show: true })
+    pending = { msgs: [], notes: 0, skip: new Set() }
   }
-  if (summary < 0) {
-    // 没有总结：整段一行，之前说过的话都是过程里的说明
-    const main = part(0, msgs.length - 1, texts.length)
-    return { flat: false, summary, ending, main: { ...main, show: true }, mid: none(), tail: none(), open }
+  msgs.forEach((m, i) => {
+    if (m.role !== 'agent' || keptOut(m)) {
+      const p: DisplayPiece = { kind: 'note', msg: m }
+      if (!visible(p)) return void pending.msgs.push(m)
+      flush()
+      items.push({
+        kind: 'kept',
+        msg: m,
+        note: keptOut(m),
+        spawned: !!m.spawned?.length && open.has(dispatchKey(m.id, -1)),
+        tools: [],
+      })
+      return
+    }
+    const text = replyText(m).trim()
+    const textShown = !!text && visible({ kind: 'text', msg: m, text, last: i === lastText })
+    const procShown = hasProc(m) && visible({ kind: 'proc', msg: m })
+    // 过程折起来时，单独要留在外面的调用（没办完的派单、单独一行的失败、插件登记的卡片）另起一项
+    const loose = procShown
+      ? []
+      : m.tools.flatMap((x, k) => (visible({ kind: 'tool', msg: m, tool: x, index: k }) ? [k] : []))
+    const procFold = hasProc(m) && !procShown
+    const textFold = !!text && !textShown
+    if (procFold) {
+      pending.msgs.push(slice(m, { text: textFold, proc: true }))
+      for (const k of loose) pending.skip.add(dispatchKey(m.id, k))
+      if (textFold) pending.notes++
+    }
+    if (loose.length) {
+      flush()
+      items.push({ kind: 'kept', msg: m, note: false, spawned: false, tools: loose })
+    }
+    if (procShown || textShown) {
+      flush()
+      items.push({ kind: 'agent', msg: slice(m, { text: textShown, proc: procShown }) })
+    }
+    // 过程显示、这段话是短说明时：话在过程后面，收进下一行折叠条
+    if (textFold && !procFold) {
+      pending.msgs.push(slice(m, { text: true, proc: false }))
+      pending.notes++
+    }
+  })
+  flush()
+  // 只有收尾动作（交建议、合回、记计划）的一行不出：第一行折叠条（名字下面那行）总是出
+  let first = true
+  for (const it of items) {
+    if (it.kind !== 'fold') continue
+    it.show = it.parts.length > 0 && (first || busy(it.msgs))
+    first = false
   }
-  // 总结之前说过的几段话是过程里的说明；总结那条消息本身（工具在文字前面）也算进主折叠
-  const main = part(0, summary, texts.filter((i) => i < summary).length)
-  const mid = ending >= 0 ? part(summary + 1, ending, texts.filter((i) => i > summary && i < ending).length) : none()
-  const from = Math.max(summary, ending) + 1
-  const tail = from < msgs.length ? part(from, msgs.length - 1, 0) : none()
-  return { flat: false, summary, ending, main: { ...main, show: true }, mid, tail, open }
+  return { flat: false, items, open }
 }
 
+/** 一行折叠条上写什么：工具（不含留在外面的）、派出几个子任务、面板推回几条结果、几段说明 */
+function brief(p: Pending) {
+  const others = p.msgs.filter((m) => m.role !== 'agent' && m.panel !== 'child' && m.panel !== 'wrapup')
+  const helpers = others.reduce((n, m) => n + (m.spawned?.length ?? 0), 0)
+  const b = processBrief(
+    p.msgs.filter((m) => m.role === 'agent'),
+    helpers,
+    p.notes,
+    p.skip,
+  )
+  // 面板推回的结果（后台命令、合并编译、子任务交回、提醒）也收在里面，按条数写
+  const results = others.filter((m) => m.panel).length
+  if (results) b.parts.push(t('{n} 条面板结果', { n: results }))
+  return { msgs: p.msgs, ...b }
+}
+
+/** 这一行里有没有收尾动作以外的东西：说明、失败、面板消息、非收尾的调用 */
+const busy = (list: TaskMessage[]) =>
+  list.some((m) =>
+    m.role === 'agent' ? !!m.text.trim() || m.tools.some((x) => toolRole(x) !== 'wrap' || !!x.failed) : true,
+  )
+
 /**
- * 这一段收尾后留在折叠外面的回复文字（总结和结尾），朗读只念这些：
- * 折叠起来的思考、工具调用和中间的说明不念。还没有带正文的回复、没有总结时是空串
+ * 这一段收尾后留在折叠外面的回复文字，朗读只念这些：折叠起来的思考、工具调用和短说明不念。
+ * 还没有带正文的回复时是空串
  */
-export function unfoldedText(msgs: TaskMessage[]) {
-  const { flat, summary, ending } = foldLayout(msgs)
-  if (flat || summary < 0) return ''
-  return [summary, ending]
-    .filter((i) => i >= 0)
-    .map((i) => replyText(msgs[i]).trim())
+export function unfoldedText(msgs: TaskMessage[], prefs?: DisplayPrefs) {
+  const { flat, items } = foldLayout(msgs, undefined, prefs)
+  if (flat) return ''
+  return items
+    .flatMap((x) => (x.kind === 'agent' ? [replyText(x.msg).trim()] : []))
     .filter(Boolean)
     .join('\n\n')
+}
+
+/** 不变量（ADR 0090）：必显的话一定不在折叠里。测试和开发版都查，返回违反的消息 id */
+export function pinnedInFolds(items: FoldItem[], isPinnedText: (m: TaskMessage) => boolean) {
+  return items
+    .flatMap((x) => (x.kind === 'fold' ? x.msgs.filter((m) => m.text.trim() && isPinnedText(m)) : []))
+    .map((m) => m.id)
 }
