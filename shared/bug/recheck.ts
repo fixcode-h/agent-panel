@@ -8,6 +8,7 @@
 import type { Diagnosis, Recheck, RecheckRun } from './diagnosis-schema.ts'
 import { alert, sec, table } from './md.ts'
 import { phaseOf } from './phase.ts'
+import { selfVerified } from './self-check.ts'
 import { t } from '../i18n.ts'
 import type { TaskMessage } from '../schema.ts'
 
@@ -155,3 +156,9 @@ export function recheckMd(d: Diagnosis): string {
       .join('\n\n'),
   )
 }
+
+/**
+ * 用户确认修复时验证合不合进来（ADR 0092）：面板复核过回归测试命令（改前失败、改后通过），或测试脚本自证闭环
+ */
+export const mergesVerify = (d: Diagnosis, list: Diagnosis[] = [d]) =>
+  recheckVerdict(d.recheck) === 'pass' || selfVerified(d, list)

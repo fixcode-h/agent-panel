@@ -332,6 +332,61 @@ const CASE_PROPS = {
       required: ['id', 'kind'],
     },
   },
+  selfChecks: {
+    type: 'array',
+    description:
+      'Agent 亲手验证（自证）：你自己在现场（编辑器、PIE、单测、测试脚本）观察、构造复现或验证修复的，一条一项，报告上单列「Agent 亲手验证」，面板据此算「还没验到」。原文先原样放进 quotes（kind: run / log），这里用 refs 引用编号；actual 写的关键值（键=值、数字、引号里的字）要在被引用的那次工具输出里找得到，对不上拒收。method: script 的通过没有由面板从测试报告（succeeded）取。测试脚本改前 red、改后 green，影响面也都有验证记录时，用户确认修复就同时算验证通过',
+    items: {
+      type: 'object',
+      properties: {
+        id: text('编号：V1、V2…'),
+        proves: text('证明什么，一句话（例如「换色失败时旧材质被留在组件上」）'),
+        env: {
+          type: 'object',
+          description: '在哪验的；工具输出里带世界 / 地图时面板按它改',
+          properties: {
+            kind: {
+              type: 'string',
+              enum: ['editor', 'pie', 'game', 'server', 'device', 'unit', 'other'],
+              description:
+                'editor 编辑器世界、pie 编辑器里跑游戏、game 独立游戏、server 服务端、device 真机日志、unit 单测',
+            },
+            map: text('地图 / 场景名'),
+          },
+        },
+        method: {
+          type: 'string',
+          enum: ['flow', 'inject', 'direct', 'script'],
+          description:
+            'flow 按玩家操作走真实流程、inject 构造出错条件（只说明「这样会错」，真实环境怎么出现的还要另验）、direct 直接调接口、script 跑测试脚本',
+        },
+        when: { type: 'string', enum: ['before', 'after', 'both'], description: 'before 改前、after 改后、both 都有' },
+        expect: text('期望'),
+        actual: text('实际看到的关键值，照输出原样写（例如 AppliedSlotCount=0）'),
+        refs: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '引用的原文编号（quotes 里 kind: run / log 的 Q1…）',
+        },
+        hops: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '覆盖了调用栈的哪几跳（S3）：direct / inject 按它算；flow / script 不用写',
+        },
+        areas: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '验了方案影响面的哪几条（照报告里的 area 写）',
+        },
+        verdict: {
+          type: 'string',
+          enum: ['red', 'green', 'fail', 'observe'],
+          description: 'red 改前如期失败、green 改后通过、fail 没过、observe 只是观察',
+        },
+      },
+      required: ['id', 'proves', 'method', 'refs', 'verdict'],
+    },
+  },
   expectVsActual: {
     type: 'array',
     description: '期望和实际：一个值一项（根因、验证用）',
@@ -460,7 +515,7 @@ const BUG_CASE_TOOL = {
   name: 'update_bug_case',
   title: '记 Bug 档案',
   description:
-    '用户报的 Bug：查的过程中把查到的记进档案草稿（现象、调用栈、时间线、归因、假设、影响面、候选方案……），传哪个字段就换掉哪个字段，数组整组传。草稿跨轮次保留，交诊断报告时自动带上；返回现在在哪个阶段、交报告前还缺什么。方案确认、修完后用 result 记下结果（回归测试、复现用例改前改后、影响面逐条的验证），收尾时面板按它核对。',
+    '用户报的 Bug：查的过程中把查到的记进档案草稿（现象、调用栈、时间线、归因、假设、影响面、候选方案……），传哪个字段就换掉哪个字段，数组整组传。草稿跨轮次保留，交诊断报告时自动带上；返回现在在哪个阶段、交报告前还缺什么。自己在现场验过的（编辑器、PIE、单测、测试脚本）记进 selfChecks；方案确认、修完后用 result 记下结果（回归测试、复现用例改前改后、影响面逐条的验证），收尾时面板按它核对。',
   inputSchema: {
     type: 'object',
     properties: {
@@ -507,7 +562,7 @@ const DIAGNOSIS_TOOL = {
   name: 'submit_diagnosis',
   title: '交诊断报告',
   description:
-    '用户报的 Bug：每到一个关口交一份报告，用户在弹窗里同意、标疑问或贴日志，结果作为新消息交给你。按阶段走：evidence 论证（根因还没证实：写 logPlan 要加的日志、collect 怎么复现和每种结果说明什么，用户同意后加日志、复现，拿到日志再分析，可以多轮）→ cause 根因（证据链齐了、confirmed: true，用户同意才往下）→ plan 修复方案（候选修法比较、files，用户确认才改代码）→ fix 修复（修完交，changes 每个改了的文件写 what 改了什么、why 为什么这么改，面板取实际 diff 给用户看；用户对代码标了疑问就逐条判断：对的改代码、stance: adopted，不对的用事实反驳、stance: disagree，再交 fix；用户确认修复才验证）→ verify 验证（用 update_bug_case 记下 result 后交，collect 写用户怎么验证、看到什么算修好了）。update_bug_case 记过的档案草稿会自动带上，这里只写还没记的；按阶段和级别检查缺什么，缺了会退回说清。交完结束这一轮，用户回复之前不要改任何文件。用户提了意见后改好再交，answers 按编号逐条回答。用户没点报告、在对话里直接和你聊着定了新的做法，就带 fromChat 交新的一版，让报告跟上对话（用户在对话里确认过的写 confirm: true，面板记为确认后接着往下走），不要让报告停在旧的一版。版本号由面板定：按意见修改、阶段往下走还是同一版，回到更早的阶段或换掉确认过的方案才升一版；跟用户说第几版照返回里的写。',
+    '用户报的 Bug：每到一个关口交一份报告，用户在弹窗里同意、标疑问或贴日志，结果作为新消息交给你。按阶段走：evidence 论证（根因还没证实：写 logPlan 要加的日志、collect 怎么复现和每种结果说明什么，用户同意后加日志、复现，拿到日志再分析，可以多轮）→ cause 根因（证据链齐了、confirmed: true，用户同意才往下）→ plan 修复方案（候选修法比较、files，用户确认才改代码）→ fix 修复（修完交，changes 每个改了的文件写 what 改了什么、why 为什么这么改，面板取实际 diff 给用户看；用户对代码标了疑问就逐条判断：对的改代码、stance: adopted，不对的用事实反驳、stance: disagree，再交 fix；用户确认修复才验证）→ verify 验证（用 update_bug_case 记下 result 后交，collect 只写还要用户补的验证、看到什么算修好了；测试脚本改前红、改后绿、影响面都验了的，确认修复时就合进去、不用交）。update_bug_case 记过的档案草稿会自动带上，这里只写还没记的；按阶段和级别检查缺什么，缺了会退回说清。交完结束这一轮，用户回复之前不要改任何文件。用户提了意见后改好再交，answers 按编号逐条回答。用户没点报告、在对话里直接和你聊着定了新的做法，就带 fromChat 交新的一版，让报告跟上对话（用户在对话里确认过的写 confirm: true，面板记为确认后接着往下走），不要让报告停在旧的一版。版本号由面板定：按意见修改、阶段往下走还是同一版，回到更早的阶段或换掉确认过的方案才升一版；跟用户说第几版照返回里的写。',
   inputSchema: {
     type: 'object',
     properties: {

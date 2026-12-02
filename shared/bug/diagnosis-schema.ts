@@ -314,6 +314,48 @@ export const BugQuote = z.object({
 })
 export type BugQuote = z.infer<typeof BugQuote>
 
+/**
+ * Agent 亲手验证的一条（自证，ADR 0092）：Agent 自己在现场（编辑器、PIE、单测、脚本）观察或构造复现、验证修复，
+ * 证据记成一条，和 quotes 一样按原文核对。refs 引用 quotes 里的 run / log 编号（原文已经逐字核对过），
+ * actual 里的关键值（键=值、数字、引号里的字）要在被引用的工具输出里找得到。
+ * tools、scenario 由面板从被引用的工具调用里取，不由 Agent 填
+ */
+export const BugSelfCheck = z.object({
+  id: str(20),
+  /** 证明什么，一句话 */
+  proves: str(500),
+  /** 在哪验的：editor 编辑器世界 / pie 编辑器里跑游戏 / game 独立游戏 / server 服务端 / device 真机日志 / unit 单测 */
+  env: z
+    .object({
+      kind: z.enum(['editor', 'pie', 'game', 'server', 'device', 'unit', 'other']).catch('other').default('other'),
+      map: str(300),
+    })
+    .optional()
+    .catch(undefined),
+  /** flow 按玩家操作走真实流程 / inject 构造出错条件 / direct 直接调接口 / script 跑测试脚本 */
+  method: z.enum(['flow', 'inject', 'direct', 'script']).catch('direct').default('direct'),
+  /** before 改前 / after 改后 / both 改前改后各一次 */
+  when: z.enum(['before', 'after', 'both']).catch('after').default('after'),
+  expect: str(1000),
+  /** 实际看到的关键值：要在被引用的原文所在的工具输出里找得到 */
+  actual: str(1000),
+  refs: z.array(z.string().max(20)).max(10).catch([]).default([]),
+  /** 覆盖了调用栈的哪几跳（S3）：direct / inject 按它算覆盖；flow / script 走的是整条链 */
+  hops: z.array(z.string().max(20)).max(20).catch([]).default([]),
+  /** 验了影响面的哪几条（照报告里的 area 写） */
+  areas: z.array(z.string().max(300)).max(10).catch([]).default([]),
+  /** red 改前如期失败 / green 改后通过 / fail 没过 / observe 只是观察 */
+  verdict: z.enum(['red', 'green', 'fail', 'observe']).catch('observe').default('observe'),
+  /** 面板填：被引用原文来自哪几个工具调用 */
+  tools: z.array(z.string().max(200)).max(10).catch([]).default([]),
+  /** 面板填：method: script 时从测试报告取的结论 */
+  scenario: z
+    .object({ name: str(300), succeeded: z.boolean().catch(false), outcome: str(50), run: str(100) })
+    .optional()
+    .catch(undefined),
+})
+export type BugSelfCheck = z.infer<typeof BugSelfCheck>
+
 /** 档案里结构化的几块（ADR 0046）：诊断报告的每一版都带着，草稿也是这几块 */
 export const BugCaseFields = {
   level: BugLevel.catch('standard').default('standard'),
@@ -395,6 +437,8 @@ export const BugCaseFields = {
   codeRefs: z.array(CodeRef).catch([]).default([]),
   /** 日志、命令输出的原文引用：面板按来源取原文或逐字核对，对不上拒收 */
   quotes: z.array(BugQuote).max(30).catch([]).default([]),
+  /** Agent 亲手验证（ADR 0092）：编号 V1、V2…，面板按引用的原文核对，报告上单列一节 */
+  selfChecks: z.array(BugSelfCheck).max(20).catch([]).default([]),
   /** 期望和实际：一行一个值，actual 引用原文编号 */
   expectVsActual: z
     .array(z.object({ what: str(300), expected: str(500), actual: str(500), ref: str(100) }))

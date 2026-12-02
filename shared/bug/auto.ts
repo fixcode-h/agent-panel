@@ -12,7 +12,7 @@
 import type { Diagnosis } from './diagnosis-schema.ts'
 import { diagnosisView } from './diagnosis-md.ts'
 import { noFixOf, phaseFeedback, phaseOf, revOf } from './phase.ts'
-import { recheckCommands, recheckVerdict } from './recheck.ts'
+import { mergesVerify, recheckCommands, recheckVerdict } from './recheck.ts'
 import { t } from '../i18n.ts'
 import { moveDiagnosis } from './transition.ts'
 
@@ -65,14 +65,14 @@ function autoLine(d: Diagnosis): string {
 
 /**
  * 面板替用户同意这一版：记成 approved + auto，返回对话里那一行和交给 Agent 的话（和用户点同意时同一段）。
- * 修复这一版复核通过时验证合在一起（merged）
+ * 修复这一版复核通过、或脚本自证闭环时验证合在一起（merged，ADR 0092）
  */
-export function autoApprove(d: Diagnosis, now: string): { line: string; feedback: string } {
+export function autoApprove(d: Diagnosis, now: string, list: Diagnosis[] = [d]): { line: string; feedback: string } {
   moveDiagnosis(d, 'approved')
   d.auto = true
   // 自动通过的这一版也带着「之后接着自动」：用户没亲手改过设置之前一直开着
   d.autoNext = true
-  if (phaseOf(d) === 'fix' && recheckVerdict(d.recheck) === 'pass') d.merged = true
+  if (phaseOf(d) === 'fix' && mergesVerify(d, list)) d.merged = true
   d.notes = []
   d.overall = ''
   d.decidedAt = now

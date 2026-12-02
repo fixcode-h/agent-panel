@@ -8,6 +8,7 @@ import type { BugBlame, Diagnosis } from './diagnosis-schema.ts'
 import { causeInPlan, logFilesOf, NOFIX_TEXT, noFixOf, normPath, outOfPlan, phaseOf } from './phase.ts'
 import { codeTerms } from './terms.ts'
 import { recheckTag, recheckVerdict } from './recheck.ts'
+import { selfVerified } from './self-check.ts'
 import { stackTag } from './call-tree-md.ts'
 import { t } from '../i18n.ts'
 
@@ -102,7 +103,11 @@ export function nextStep(d: Diagnosis, withCause = false): string {
       evidence: t('你同意了，它在加日志'),
       cause: noFixOf(d) ? t('你同意了：不用改代码，它在告诉你怎么处理并收尾') : t('你同意了根因，它在设计修复方案'),
       plan: withCause ? t('你同意了根因和方案，它在修') : t('你确认了方案，它在修'),
-      fix: d.merged ? t('面板复核过回归测试，验证和修复一起通过了，它在收尾') : t('你确认了修复，它在验证'),
+      fix: d.merged
+        ? recheckVerdict(d.recheck) === 'pass'
+          ? t('面板复核过回归测试，验证和修复一起通过了，它在收尾')
+          : t('测试脚本改前失败、改后通过，验证和修复一起通过了，它在收尾')
+        : t('你确认了修复，它在验证'),
       verify: t('你结束了验证，它在收尾'),
     }[phase]
   if (d.awaiting) return t('按下面的步骤复现一次，把日志贴在右边，点「交日志，继续分析」')
@@ -112,8 +117,11 @@ export function nextStep(d: Diagnosis, withCause = false): string {
       ? t('它查下来不用改代码：同意这个结论，它告诉你怎么处理后收尾；不同意就选中文字标出疑问，点「否决」')
       : t('同意根因，它开始设计修复方案；不同意就选中文字标出疑问，点「否决」'),
     plan: withCause ? t('根因和修复方案一起确认，确认了它才开始改代码') : t('确认方案，它才开始改代码'),
-    fix:
-      recheckVerdict(d.recheck) === 'pass'
+    fix: selfVerified(d)
+      ? t(
+          '它自己跑过测试脚本（改前失败、改后通过），影响面也都验了：看下面改了哪些代码、为什么这么改，没问题就确认，验证一起算通过；对哪几行有疑问就选中标注',
+        )
+      : recheckVerdict(d.recheck) === 'pass'
         ? t(
             '面板复核过回归测试（改前失败、改后通过）：看下面改了哪些代码、为什么这么改，没问题就确认，验证一起算通过；对哪几行有疑问就选中标注',
           )

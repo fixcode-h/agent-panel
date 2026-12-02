@@ -67,7 +67,7 @@ const strs = (v: unknown, max: number) =>
 
 /**
  * request_user_action 的参数整理和校验：返回给 Agent 的话不翻译。
- * bug：用户报的 Bug 对话，复现贴日志、交验证结果都在诊断报告弹窗里，不另开一套
+ * bug：用户报的 Bug 对话只许准备环境（collect.kind: confirm），复现贴日志、交验证结果都在诊断报告弹窗里
  */
 export function requestAction(
   tk: WithActions & { bug?: Pick<TaskBug, 'kind'> },
@@ -76,10 +76,13 @@ export function requestAction(
   now = new Date().toISOString(),
 ): { ok: boolean; info: string; action?: UserAction } {
   const a = input ?? {}
-  if (tk.bug?.kind === 'report')
+  // 用户报的 Bug（ADR 0092）：只放开「准备环境」（进到玩法点、开 PIE、打开某个界面），到了 Agent 自己验；
+  // 复现贴日志、交验证结果照旧在诊断报告弹窗里交，不另开一套
+  const ck = (a.collect ?? {}) as Record<string, unknown>
+  if (tk.bug?.kind === 'report' && ck.kind !== 'confirm')
     return {
       ok: false,
-      info: '这是用户报的 Bug：要用户复现贴日志、交验证结果，按流程用 submit_diagnosis / request_logs，在诊断报告弹窗里交，不用 request_user_action。',
+      info: '这是用户报的 Bug：要用户复现贴日志、交验证结果，按流程用 submit_diagnosis / request_logs，在诊断报告弹窗里交。request_user_action 在 Bug 对话里只用来请用户把环境准备好（进到玩法点、开 PIE、打开某个界面），collect.kind 写 confirm，到了你自己验。',
     }
   if (pendingAction(tk))
     return {
