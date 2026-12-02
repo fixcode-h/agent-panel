@@ -34,6 +34,26 @@ export const UserAction = z.object({
     .catch(undefined),
   /** 用户点「跳过」时它怎么继续：必填，用户才敢跳过 */
   fallback: z.string().max(1000).default(''),
+  /**
+   * 到了的判断条件（ADR 0093）：Agent 原样写的 {by, label, all: [条件…], …}，by 对得上的插件来判断（ServerPlugin.arrival）。
+   * 只给准备环境（collect.kind: confirm）用
+   */
+  until: z.record(z.string(), z.unknown()).optional().catch(undefined),
+  /** 插件报的此刻状态：卡片上逐条打勾；arrived 时面板替用户点「完成了」 */
+  arrival: z
+    .object({
+      items: z
+        .array(z.object({ label: z.string().max(200), ok: z.boolean(), actual: z.string().max(300).optional() }))
+        .max(12)
+        .default([]),
+      arrived: z.boolean().default(false),
+      error: z.string().max(500).default(''),
+      at: z.string().default(''),
+    })
+    .optional()
+    .catch(undefined),
+  /** 用户在卡片上点了「录一段给它」：插件回的说明 */
+  recording: z.string().max(500).optional().catch(undefined),
   status: UserActionStatus.default('waiting'),
   /** 交回的文字（输入框里发的原文，截断）和附带的文件路径；做不了时 text 是原因 */
   reply: z
@@ -99,6 +119,10 @@ export function requestAction(
       ok: false,
       info: `${miss.join('、')} 没写：title 一句话写要用户做什么，collect.steps 写 1~${MAX_STEPS} 步具体动作，fallback 写用户跳过时你怎么继续。`,
     }
+  const until = untilOf(a.until)
+  if (typeof until === 'string') return { ok: false, info: until }
+  if (until && c.kind !== 'confirm')
+    return { ok: false, info: 'until 只给准备环境用：collect.kind 写 confirm（到了你自己验，不用用户交回东西）。' }
   const alt = (a.alternative ?? undefined) as Record<string, unknown> | undefined
   const altTitle = str(alt?.title, 200)
   const action = UserAction.parse({
@@ -114,14 +138,33 @@ export function requestAction(
     },
     alternative: altTitle ? { title: altTitle, steps: strs(alt?.steps, 500) } : undefined,
     fallback,
+    until,
     at: now,
   })
   tk.userActions = [...(tk.userActions ?? []), action].slice(-USER_ACTION_KEEP)
   return {
     ok: true,
-    info: '已登记，等用户操作。不依赖结果的事可以先做完；做完就结束这一轮，不用调用 end_turn。用户交回、做完、做不了或跳过时，面板会作为新消息推给你。',
+    info: `已登记，等用户操作。${until ? '带了 until：面板请插件盯着条件，全部成立时自动替用户点「完成了」并把那一刻的现场交给你（判断不了时用户手动点）。' : ''}不依赖结果的事可以先做完；做完就结束这一轮，不用调用 end_turn。用户交回、做完、做不了或跳过时，面板会作为新消息推给你。`,
     action,
   }
+}
+
+/** until 的上限：条件太多就该拆成几步 */
+const MAX_UNTIL = 12
+
+/** 整理 Agent 写的 until：返回 undefined（没写）、整理好的对象，或给 Agent 的错误 */
+function untilOf(v: unknown): Record<string, unknown> | undefined | string {
+  if (v === undefined || v === null || v === '') return undefined
+  if (typeof v !== 'object' || Array.isArray(v)) return 'until 要是对象：{by, label, all: [条件…]}。'
+  const u = v as Record<string, unknown>
+  const by = typeof u.by === 'string' ? u.by.trim() : ''
+  if (!by) return 'until.by 没写：哪个插件判断这些条件（UE 写 ue）。'
+  const all = Array.isArray(u.all) ? u.all : []
+  if (!all.length && !u.map && u.pie === undefined)
+    return 'until 没写条件：all 写 1~12 条判断（写法照 GameTest 统一条件），或写 map / pie。'
+  if (all.length > MAX_UNTIL) return `until.all 最多 ${MAX_UNTIL} 条：只写「到了」必须成立的几条。`
+  if (JSON.stringify(u).length > 4000) return 'until 太长了（超过 4000 字）：只写「到了」必须成立的几条。'
+  return { ...u, by }
 }
 
 /** 用户怎么结束等待：returned 是在输入框里发送了交回的内容 */
@@ -149,13 +192,15 @@ export function settleAction(
 }
 
 /** 推给 Agent 的话：交回的内容本身是用户消息的原文，这里只写前面那一句 */
-export function actionPrompt(a: Pick<UserAction, 'title' | 'status' | 'fallback' | 'reply'>): string {
+export function actionPrompt(
+  a: Pick<UserAction, 'title' | 'status' | 'fallback' | 'reply'> & Partial<Pick<UserAction, 'arrival' | 'until'>>,
+): string {
   const head = `【面板】`
   switch (a.status) {
     case 'returned':
       return `${head}用户完成了你请求的操作「${a.title}」，下面是交回的内容（附件按路径给出）。按你发起时写的 why 接着做。`
     case 'done':
-      return `${head}用户完成了你请求的操作「${a.title}」，没有要交回的内容。接着做。`
+      return `${head}用户完成了你请求的操作「${a.title}」，没有要交回的内容。${arrivalNote(a)}接着做。`
     case 'cannot':
       return `${head}用户做不了「${a.title}」：${a.reply?.text ?? ''}。换个办法，或者按你写的退路继续：${a.fallback}`
     case 'skipped':
@@ -163,6 +208,16 @@ export function actionPrompt(a: Pick<UserAction, 'title' | 'status' | 'fallback'
     default:
       return ''
   }
+}
+
+/** 完成时带上到达条件的情况：面板判断的到了、还是用户手动点的（有几条没成立） */
+function arrivalNote(a: Partial<Pick<UserAction, 'arrival' | 'until'>>): string {
+  if (!a.until) return ''
+  const r = a.arrival
+  if (r?.arrived) return '面板判断条件全部成立（见下面的现场）。'
+  const miss = (r?.items ?? []).filter((x) => !x.ok).map((x) => `${x.label}${x.actual ? `（${x.actual}）` : ''}`)
+  if (r?.error) return `面板没能判断条件（${r.error}），是用户手动点的：先自己确认到了再验。`
+  return miss.length ? `是用户手动点的，这几条当时还没成立：${miss.join('、')}；先自己确认到了再验。` : ''
 }
 
 /** 对话停止、发起新的一件时撤掉还在等的：返回撤掉的那件 */

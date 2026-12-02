@@ -11,7 +11,14 @@ import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
 import type { TasksScope } from './scope.ts'
 import { freshTask, readTask } from './read.ts'
-import { FIX_HEAD_LINE, FIX_TAIL, fixAskWake, fixWaitingWake } from '../../shared/prompt/letters/fix.ts'
+import {
+  FIX_HEAD_LINE,
+  FIX_TAIL,
+  fixAskWake,
+  fixWaitingWake,
+  RUN_TAIL,
+  runAskWake,
+} from '../../shared/prompt/letters/fix.ts'
 
 /**
  * 写盘失败时抛出说得清的错：调用方是面板工具，ask-mcp 会把它作为工具错误交回 Agent。
@@ -45,8 +52,11 @@ export function createPeer(s: TasksScope) {
     question: boolean,
     options: string[] = [],
     kind: AskKind = 'question',
-    /** 请父对话安排修复（message_parent 带 wait_fix）：只认这个字段，不看正文开头写了什么 */
-    fix = false,
+    /**
+     * 请父对话安排修复（message_parent 带 wait_fix）：只认这个字段，不看正文开头写了什么。
+     * run：请父对话跑测试脚本（插件的 ctx.askParent，ADR 0093），和安排修复一样交给父对话的 AI 马上处理，结果由面板自动交回
+     */
+    fix: boolean | 'run' = false,
   ) {
     const parent = await readTask(s, child.parentTaskId)
     if (!parent) {
@@ -81,6 +91,7 @@ export function createPeer(s: TasksScope) {
     // 请父对话安排修复（toParent 带 wait_fix）：交给父对话的 AI 马上分派，不是问用户的问题。
     // 子对话那一步挂着等父对话，自己的一轮结束也不会再上报（计划在等别人），只记收件箱就成了父子互等
     if (fix) question = false
+    const run = fix === 'run'
     // 阶段汇报不单独发（ADR 0034：一轮只交一封）：记在子对话上，这一轮结束面板上报状态时并进去当「结果」。
     // 要父对话动手的（提问、收尾建议、请它安排修复）照旧马上发
     if (!question && !fix) {
@@ -121,9 +132,11 @@ export function createPeer(s: TasksScope) {
       ? suggestion
         ? `子对话「${child.title}」的收尾建议`
         : `子对话「${child.title}」提问`
-      : fix
-        ? `子对话「${child.title}」请你安排修复`
-        : `子对话「${child.title}」汇报`
+      : run
+        ? `子对话「${child.title}」请你跑测试脚本`
+        : fix
+          ? `子对话「${child.title}」请你安排修复`
+          : `子对话「${child.title}」汇报`
     const opts = question ? askOptions(options, kind) : []
     const body = opts.length ? `${text}\n\n可选的做法：\n${opts.map((x, i) => `${i + 1}. ${x}`).join('\n')}` : text
     // 自动交给父对话时把「谁来答」写进正文：父对话的 AI 之后从对话历史和收件箱读到的就是这句
@@ -135,7 +148,7 @@ export function createPeer(s: TasksScope) {
       role: 'system',
       agentId: '',
       step: '',
-      text: `${head}：\n${body}${question ? `\n\n（决定后用 send_to_conversation 交给这个子对话，id: ${child.id}）` : fix ? `\n\n${FIX_TAIL(child.id)}` : ''}${why}`,
+      text: `${head}：\n${body}${question ? `\n\n（决定后用 send_to_conversation 交给这个子对话，id: ${child.id}）` : run ? `\n\n${RUN_TAIL(child.id)}` : fix ? `\n\n${FIX_TAIL(child.id)}` : ''}${why}`,
       tools: [],
       panel: question && !auto ? 'ask' : 'child',
       ...(!(question && !auto) && { peer }),
@@ -173,7 +186,13 @@ export function createPeer(s: TasksScope) {
       target.inbox.push({
         from: child.id,
         title: child.title,
-        text: question ? `（提问）${body}` : fix ? `${text}\n（修好后通知它重跑验证，id: ${child.id}）` : text,
+        text: question
+          ? `（提问）${body}`
+          : run
+            ? `${text}\n${RUN_TAIL(child.id)}`
+            : fix
+              ? `${text}\n（修好后通知它重跑验证，id: ${child.id}）`
+              : text,
         at: msg.at,
       })
     } else if (!target.messages.some((x) => x.id === msg.id)) {
@@ -196,9 +215,11 @@ export function createPeer(s: TasksScope) {
         void s
           .wakeConv(
             parent.id,
-            fix
-              ? fixAskWake(child, text)
-              : `子对话「${child.title}」${suggestion ? '的收尾建议' : '在等你决定'}（在收件箱里，「提问」关着，用户不会回答）。按已有信息选最合理的做法，把「你替它决定了什么、依据、不对怎么改」写清楚，再用 send_to_conversation 交给它（id: ${child.id}）。`,
+            run
+              ? runAskWake(child, text)
+              : fix
+                ? fixAskWake(child, text)
+                : `子对话「${child.title}」${suggestion ? '的收尾建议' : '在等你决定'}（在收件箱里，「提问」关着，用户不会回答）。按已有信息选最合理的做法，把「你替它决定了什么、依据、不对怎么改」写清楚，再用 send_to_conversation 交给它（id: ${child.id}）。`,
             { panel: 'child', peer },
           )
           .catch((e) => {
@@ -208,12 +229,21 @@ export function createPeer(s: TasksScope) {
             s.alertOn(
               parent.id,
               'delivery',
-              fix
-                ? t('子对话请你安排修复，但没能开一轮来处理，报错在收件箱里')
-                : t('子对话等你决定，但没能开一轮来处理，问题在收件箱里'),
+              run
+                ? t('子对话请你跑测试脚本，但没能开一轮来处理，请求在收件箱里')
+                : fix
+                  ? t('子对话请你安排修复，但没能开一轮来处理，报错在收件箱里')
+                  : t('子对话等你决定，但没能开一轮来处理，问题在收件箱里'),
             )(e)
           })
     }
+    if (run)
+      return {
+        ok: true,
+        info: held
+          ? `${HELD_WHY[held]}：请求记在父对话的收件箱里，用户让它继续时会跑。先做计划里不依赖结果的步骤。`
+          : '已交给父对话跑。它跑完这份脚本后，面板把结论（succeeded、运行编号）作为一条工具结果记进你的对话并叫醒你，引用它写自证。先做不依赖结果的事，没有就结束这一轮。',
+      }
     if (fix && !how)
       return {
         ok: true,

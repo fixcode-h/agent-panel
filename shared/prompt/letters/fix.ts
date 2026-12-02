@@ -25,3 +25,9 @@ export const fixAskWake = (child: Conv, text: string) =>
 /** 子对话还在等父对话安排修复：body 是当时报错的正文（找不到时为空） */
 export const fixWaitingWake = (child: Conv, body: string) =>
   `【面板】子对话「${child.title}」（id: ${child.id}）还在等你安排修复：它报的错还没人回它，它那一步一直挂着等你的通知。${body ? `\n${clip(body.trim(), FIX_WAKE_CHARS)}\n` : ''}\n按出错的文件找出改出它的子对话，用 send_to_conversation 交给它修；没有对应的子对话、或是你自己改出来的，就自己修或新建子对话修。修好后用 send_to_conversation 通知「${child.title}」重跑验证；确实不用修了也用 send_to_conversation 告诉它，别让它一直等。`
+
+/** 子对话请父对话跑测试脚本（插件的 ctx.askParent，ADR 0093）：结果由面板按脚本对上交回，不用父对话转述 */
+export const RUN_TAIL = (id: string) => `（跑完面板会按脚本把结论自动交给这个子对话，不用你转述；子对话 id: ${id}）`
+
+export const runAskWake = (child: Conv, text: string) =>
+  `子对话「${child.title}」（id: ${child.id}）不能跑测试脚本，请你在主对话里跑：\n${clip(text.trim(), FIX_WAKE_CHARS)}\n\n照它写的跑（ue_gametest action=run …），跑完面板会把结论自动交给它，不用你转述；跑不了就用 send_to_conversation 告诉它原因。`

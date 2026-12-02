@@ -14,6 +14,7 @@ import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/status-pill'
+import { ArrivalChecks, arrivalProgress } from './UserActionArrival'
 
 // 用户点掉了「交回给」标签的那几件、收起了面板的那几件：只是这个页面里的显示偏好，不存服务端
 const detached = new Set<string>()
@@ -166,6 +167,9 @@ function Collapsed(p: Props) {
         <Spinner className="h-3 w-3 text-warning" />
         <span className="shrink-0 font-semibold text-warning">{t('等你操作')}</span>
         <span className="min-w-0 flex-1 truncate">{p.a.title}</span>
+        {arrivalProgress(p.a) && (
+          <span className="shrink-0 text-caption text-subtle tabular-nums">{arrivalProgress(p.a)}</span>
+        )}
         <span className="shrink-0 text-caption text-subtle tabular-nums">{waitedText(p.a)}</span>
         <Button
           size="sm"
@@ -241,6 +245,7 @@ function Expanded(p: Props) {
           )}
         </dl>
       )}
+      <ArrivalChecks a={a} task={p.task} onChanged={p.onChanged} />
       {a.alternative && (
         <details className="px-0.5 text-footnote">
           <summary className="cursor-pointer text-muted hover:text-fg">

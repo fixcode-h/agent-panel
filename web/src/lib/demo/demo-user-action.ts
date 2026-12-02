@@ -31,6 +31,14 @@ export const demoUserAction = (): UserAction =>
     at: new Date(Date.now() - 12 * 60_000).toISOString(),
   })
 
+/** 演示的「录一段给它」（ADR 0093，界面检查 02n 自己放一件带到达条件的）：记下说明，和正式后端一样卡片上换成这句 */
+export function demoRecordAction(task: Task, actionId: string) {
+  const a = task.userActions?.find((x) => x.id === actionId && x.status === 'waiting')
+  if (!a) throw new Error('现在没有在判断条件，不能录')
+  a.recording = '正在录你的操作（GameTest 录制分组「到玩法点」），完成时交给它'
+  return { info: a.recording }
+}
+
 /** 用户点了完成了 / 做不了 / 跳过：和正式后端一样记下结果，对话里多一行面板推回去的话 */
 export function demoSettleAction(task: Task, actionId: string, body: unknown) {
   const b = (body ?? {}) as { how?: ActionSettle; reason?: string }

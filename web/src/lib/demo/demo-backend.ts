@@ -30,7 +30,7 @@ import { bugBriefs } from '@shared/bug/overview'
 import { agentFlowBriefs } from '@shared/agents/flow-briefs'
 import { demoAccounts } from './demo-accounts'
 import { demoChatTodos, demoChildCards, demoChildSummary } from './demo-child-summary'
-import { demoSettleAction, demoUserAction } from './demo-user-action'
+import { demoRecordAction, demoSettleAction, demoUserAction } from './demo-user-action'
 import { settleAction } from '@shared/user-action'
 import { DEMO_DIFFS } from './demo-diffs'
 import { demoIntegrations } from './demo-integrations'
@@ -2980,6 +2980,11 @@ function tasksRoute(
     return task
   }
   // 诊断报告的确认（ADR 0045）：和正式后端一样只记决定、返回交给子对话的话，页面再作为消息发过去
+  if (sub === 'user-action-record' && rid && method === 'POST') {
+    const r = demoRecordAction(task, rid)
+    persist()
+    return { ...r, task }
+  }
   if (sub === 'user-action' && rid && method === 'POST') {
     demoSettleAction(task, rid, body)
     persist()

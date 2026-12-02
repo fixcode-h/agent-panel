@@ -33,7 +33,17 @@ export interface McpResult {
    * 验证类工具（effect: 'verify'）的结论（插件接口 3）：name 是验证的名字（例如「蓝图编译」），files 是验证覆盖的文件，
    * 不写时算覆盖这一轮插件改过的全部文件。isError 为真时按没通过算。不交给 Agent
    */
-  verified?: { passed: boolean; name?: string; files?: string[] }
+  verified?: {
+    passed: boolean
+    name?: string
+    files?: string[]
+    /**
+     * 跑的是哪份测试脚本、哪一次（插件接口 22，ADR 0093）：子对话请主对话跑的脚本（McpCallContext.askParent），
+     * 主对话跑完时面板按 scenario 对上请求，把结论自动记进子对话的自证
+     */
+    scenario?: string
+    run?: string
+  }
   /**
    * 结构化结果（MCP 的 structuredContent）：返回的是一个 JSON 对象时带上，脚本式调用（Pi 的 codemode、Claude Code 的代码模式）
    * 可以直接拿字段用，不用解析文字。content 里放同一份对象的紧凑 JSON（一个 text 块），两边必须一致：
@@ -136,6 +146,25 @@ export interface McpCallContext {
    * cwd 相对对话的目录；命令按用户设置里的命令行环境跑。对话不能用后台命令时（工作流节点）没有这个函数，插件照旧自己跑
    */
   background?: (job: BackgroundJob) => Promise<{ ok: boolean; info: string }>
+  /**
+   * 子对话把一件只能主对话做的事交给主对话（插件接口 22，ADR 0093）：例如子对话不能跑测试脚本，
+   * 就把「请主对话跑哪份、期望改前失败还是改后通过、为什么」交上去，主对话收到一条要它处理的消息。
+   * 带 scenario 时面板记下这条请求，主对话跑了这份脚本（结果里 verified.scenario 对得上）后把结论记成子对话的一条自证、叫醒子对话。
+   * 只有子对话有这个函数；把返回的 info 原样放进工具结果
+   */
+  askParent?: (req: ParentAsk) => Promise<{ ok: boolean; info: string }>
+}
+
+/** 子对话交给主对话的一件事（McpCallContext.askParent） */
+export interface ParentAsk {
+  /** 交给主对话的话：要做什么、怎么做（例如「ue_gametest action=run scenario=…」） */
+  text: string
+  /** 要跑的测试脚本（相对场景根的路径，和 verified.scenario 同一种写法）；不是跑脚本的事不写 */
+  scenario?: string
+  /** 期望：red 改前应当失败、green 改后应当通过 */
+  expect?: 'red' | 'green'
+  /** 这次跑是为了证明什么（记进自证的 proves） */
+  why?: string
 }
 
 /** 插件交给面板跑的一条后台命令（McpCallContext.background） */
@@ -514,8 +543,57 @@ export interface ServerPlugin {
    * Agent 看不到这些工具。只描述怎么调、怎么读结果，不要起进程；只对打开了这个插件的项目问
    */
   findSources?: (project: { id: string; path: string }) => ExternalFindSource[] | Promise<ExternalFindSource[]>
+  /**
+   * 判断「到了没有」（插件接口 22，ADR 0093）：Agent 用 request_user_action 请用户把环境准备好（进到玩法点）时可以带
+   * until（{by, label, all: [条件…], …}），by 和这里的 by 对得上的插件来判断。watch 开始盯着，状态变了就 emit，
+   * 全部成立时 emit arrived: true 并带上那一刻的快照，面板据此在卡片上打勾、到了自动叫醒 Agent；
+   * 用户点了完成、跳过或对话停了时面板调 stop。判断不了（编辑器没开、版本太旧）时 emit error，用户仍可以手动点「完成了」
+   */
+  arrival?: ArrivalWatcher
   /** 关掉、删除、重启前：停后台进程、清定时器 */
   stop?: () => void | Promise<void>
+}
+
+/** 一条到达条件此刻成不成立（卡片上一行） */
+export interface ArrivalItem {
+  label: string
+  ok: boolean
+  /** 此刻的值、差在哪（给人看） */
+  actual?: string
+}
+
+/** 到达条件此刻的状态 */
+export interface ArrivalState {
+  items: ArrivalItem[]
+  arrived: boolean
+  /** 判断不了的原因（编辑器没开、版本太旧）：卡片照实写，用户仍可以手动点完成 */
+  error?: string
+  /** 到了那一刻的现场（世界、地图、命中的对象……）：原样交给 Agent，省得它再查一圈 */
+  snapshot?: Record<string, unknown>
+}
+
+export interface ArrivalRequest {
+  taskId: string
+  project: { id: string; path: string }
+  /** Agent 写的 until 原样（by、label、all 和插件自己认的字段） */
+  until: Record<string, unknown>
+}
+
+export interface ArrivalWatcher {
+  /** 认哪一种 until.by（例如 ue） */
+  by: string
+  watch(
+    req: ArrivalRequest,
+    emit: (state: ArrivalState) => void,
+  ): Promise<{
+    stop(): void | Promise<void>
+    /**
+     * 卡片上「录一段给它」：开始录用户接下来的操作（插件自己决定录在哪），返回一句给人看的说明；不支持就不写这个函数。
+     * stop 时插件停止录制，录下的文件写进 recorded 交给 Agent
+     */
+    record?(): Promise<string>
+    recorded?(): Promise<string | undefined>
+  }>
 }
 
 export type ActivateServer = (ctx: PluginServerContext) => ServerPlugin | Promise<ServerPlugin>

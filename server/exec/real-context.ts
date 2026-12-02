@@ -50,6 +50,8 @@ export interface RealContext {
   goal?: EngineHost['goal']
   takeInbox?: EngineHost['takeInbox']
   messageParent?: EngineHost['messageParent']
+  /** 主对话：插件验证结果带着测试脚本时，交回请它代跑的子对话（ADR 0093，server/tasks/run-asks.ts） */
+  runVerdict?: (v: import('../../shared/bug/run-asks.ts').RunVerdict) => Promise<void>
   claimFiles?: EngineHost['claimFiles']
   releaseFiles?: EngineHost['releaseFiles']
   /** 子对话点名「禁止子对话执行」的角色时转交父对话（见 ADR 0019） */

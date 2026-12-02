@@ -142,6 +142,13 @@ export const UI_SHARD_COVERS = {
     'shared/bug/diagnosis-md.ts',
     'shared/bug/diagnosis-card.ts',
   ],
+  // 等你操作带到达条件：逐条打勾、录一段给它、收起带进度、手动完成写明没成立的（ADR 0093）
+  '02n-user-action-arrival': [
+    'web/src/components/tasks/UserActionPanel.tsx',
+    'web/src/components/tasks/UserActionArrival.tsx',
+    'web/src/lib/demo/demo-user-action.ts',
+    'shared/user-action.ts',
+  ],
   // 诊断报告「等你复现」的取证：放到工作区 / 还原、面板自己取日志、自动采集的环境
   '02g-bug-evidence': [
     'web/src/components/tasks/DiagnosisEvidence.tsx',

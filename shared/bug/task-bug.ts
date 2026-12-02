@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { BugCase, Diagnosis, FixBrief } from './diagnosis-schema.ts'
 import { BugProbe, BugRepro } from './probe-schema.ts'
+import { BugRunAsk } from './run-asks.ts'
 
 /**
  * 对话上和用户报的 Bug 有关的数据（重构文档第 15 条）：原来平铺在 Task 顶层（bug、bugFix、diagnoses、bugCase、
@@ -29,6 +30,8 @@ export const TaskBug = z.object({
   probes: z.array(BugProbe).optional(),
   /** 复现记录：每次「开始复现 → 取日志」一条（设计稿 N3） */
   repros: z.array(BugRepro).optional(),
+  /** 请主对话代跑的测试脚本（ADR 0093），见 shared/bug/run-asks.ts */
+  runAsks: z.array(BugRunAsk).optional(),
 })
 export type TaskBug = z.infer<typeof TaskBug>
 

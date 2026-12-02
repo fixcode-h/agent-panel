@@ -6,16 +6,11 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { t } from '../../shared/i18n.ts'
 import { settleWait } from '../../shared/plan/index.ts'
-import type { Task } from '../../shared/schema.ts'
 import { subtreeTaskIds } from '../../shared/run/usage.ts'
-import {
-  CANCEL_STOPPED,
-  cancelAction,
-  pendingAction,
-  settleAction,
-  type ActionSettle,
-} from '../../shared/user-action.ts'
+import { CANCEL_STOPPED, cancelAction, pendingAction } from '../../shared/user-action.ts'
 import { taskLog } from './log.ts'
+import { settleUserAction } from './user-action-settle.ts'
+import { recordArrival, stopArrival, withScene } from './user-arrival.ts'
 import type { TasksScope } from './scope.ts'
 import { currentTask } from './read.ts'
 
@@ -24,24 +19,6 @@ const Settle = z.object({
   /** 做不了的原因（必填，Agent 才知道换什么办法） */
   reason: z.string().max(4000).default(''),
 })
-
-/**
- * 记下用户怎么结束等待，计划里等它的那一步跟着收口；返回推给 Agent 的那一句（不翻译）。
- * 做不了算等的结果没成功：那一步退回进行中、写明缺什么，由 Agent 换办法
- */
-export function settleUserAction(
-  tk: Task,
-  actionId: string,
-  how: ActionSettle,
-  reply: { text?: string; files?: string[] } = {},
-) {
-  const r = settleAction(tk, actionId, how, reply)
-  if (!r.ok) return r
-  settleWait(tk, 'user', actionId, how !== 'cannot')
-  tk.updatedAt = new Date().toISOString()
-  taskLog(tk.id, '等你操作结束', { action: actionId, how })
-  return r
-}
 
 export function userActionRoutes(s: TasksScope): Hono {
   const app = new Hono()
@@ -56,13 +33,21 @@ export function userActionRoutes(s: TasksScope): Hono {
     if (!task || task.deletedAt) return s.bad(c, t('任务不存在'), 404)
     const r = settleUserAction(task, c.req.param('aid'), body.data.how, { text: body.data.reason })
     if (!r.ok) return s.bad(c, r.error, 409)
+    // 在判断到达条件的停掉；用户录了操作就一起交给它
+    const recorded = await stopArrival(id)
     if (entry) entry.rev++
     await s.store.update(task.id, task)
     // 交付可能要等这一轮收尾（排到下一轮），不让按钮一直转：后台交，交不出去在对话里留警告
     void s
-      .wakeConv(id, r.prompt, { panel: 'action' })
+      .wakeConv(id, withScene(r.prompt, undefined, recorded), { panel: 'action' })
       .catch(s.alertOn(id, 'delivery', t('没能把你的操作结果交给它，发一条消息或点「继续执行」会接着处理')))
     return c.json(await currentTask(s, id))
+  })
+  // 卡片上「录一段给它」：请判断条件的插件开始录用户接下来的操作，完成时录下的文件交给 Agent
+  app.post('/:id/user-action-record/:aid', async (c) => {
+    const r = await recordArrival(s, c.req.param('id'), c.req.param('aid'))
+    if (!r.ok) return s.bad(c, r.info, 409)
+    return c.json({ info: r.info, task: await currentTask(s, c.req.param('id')) })
   })
   return app
 }
@@ -80,6 +65,7 @@ export async function cancelUserActions(s: TasksScope, id: string) {
     const tk = e?.task ?? (await s.store.get(tid))
     const a = tk && cancelAction(tk, CANCEL_STOPPED())
     if (!tk || !a) continue
+    await stopArrival(tid)
     settleWait(tk, 'user', a.id, false)
     tk.updatedAt = new Date().toISOString()
     if (e) e.rev++
@@ -106,5 +92,7 @@ export async function returnUserAction(
   if (!r.ok) return ''
   if (e) e.rev++
   await s.store.update(tk.id, tk)
-  return r.prompt
+  return withScene(r.prompt, undefined, await stopArrival(id))
 }
+
+export { settleUserAction }
