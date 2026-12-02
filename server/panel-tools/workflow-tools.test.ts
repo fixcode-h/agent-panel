@@ -77,6 +77,22 @@ test('start_workflow：认出工作流再起运行；认不出、input 空、老
   assert.equal(step, '2')
 })
 
+test('start_workflow：先问用户，用户没同意不起，原因原样交回', async () => {
+  const { o, calls } = orch()
+  const asked: unknown[] = []
+  const deny = {
+    ...o,
+    grantWorkflow: async (info: unknown) => (asked.push(info), { ok: false, info: '用户没有同意启动工作流' }),
+  } as Orchestra
+  const r = await callOrchTool(deny, 'start_workflow', { workflow: 'g', input: '做登录', title: '登录' })
+  assert.match(text(r), /没有同意/)
+  assert.equal(calls.length, 0, '没同意不起运行')
+  assert.deepEqual(asked[0], { workflowId: 'g', workflow: '通用项目', title: '登录', input: '做登录' })
+  const allow = { ...o, grantWorkflow: async () => ({ ok: true, info: '' }) } as Orchestra
+  assert.match(text(await callOrchTool(allow, 'start_workflow', { workflow: 'g', input: '做登录' })), /（id: r1）/)
+  assert.equal(calls.length, 1)
+})
+
 test('其余工作流工具：参数照原样交给运行；decision、action 写错直接拒绝', async () => {
   const { o, calls } = orch()
   assert.match(text(await callOrchTool(o, 'list_workflows', {})), /id r1/)

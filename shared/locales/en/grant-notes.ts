@@ -34,4 +34,11 @@ export const EN_GRANT_NOTES: Record<string, string> = {
   '权限是「{mode}」，自动允许': 'Permission is "{mode}", auto-allowed',
   你允许的: 'Allowed by you',
   你在授权卡上允许了: 'You allowed it on the approval card',
+  '整个对话：这个对话里之后 Agent 启动的工作流（你自己点名的工作流不问）':
+    'The whole conversation: workflows the Agent starts later in it (workflows you name yourself are never asked)',
+  'Agent 要启动工作流「{name}」': 'The Agent wants to start the workflow "{name}"',
+  '运行标题：{title}': 'Run title: {title}',
+  '要做的事：\n{input}': 'What it will do:\n{input}',
+  '工作流会按流程图一个节点一个节点地跑，改代码的在自己的分支上做，跑完等合回。':
+    'The workflow runs node by node along its flow chart; code changes happen on its own branch and wait to be merged back when done.',
 }

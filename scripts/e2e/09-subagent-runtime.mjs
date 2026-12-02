@@ -936,6 +936,14 @@ await runShard('子对话运行与监管', async (api) => {
       /## 可用工作流[\s\S]*｜小流程：一个节点的流程[\s\S]*适用：测试用/,
       '父对话看得到可用工作流',
     )
+    // Agent 自己要启动工作流：先弹授权卡（server/grants/workflow.ts），没点之前不起运行；选「本对话不再询问」记进对话
+    const grant = await waitFor(
+      async () => (await call('GET', `/tasks/${rp.id}`)).requests?.find((r) => r.rule === 'workflow:start'),
+      { label: '启动工作流前弹授权卡', timeout: 20000 },
+    )
+    assert.equal((await call('GET', `/tasks?owner=${rp.id}`)).length, 0, '用户没同意前不起运行')
+    await call('POST', `/tasks/${rp.id}/requests/${grant.id}`, { allow: true, always: true })
+    assert.ok((await call('GET', `/tasks/${rp.id}`)).allowRules?.includes('workflow:start'), '本对话不再询问记进对话')
     const waitOf = async () =>
       (await call('GET', `/tasks/${rp.id}`)).plans?.at(-1)?.steps?.[0]?.waits?.find((w) => w.kind === 'workflow')
     await waitFor(

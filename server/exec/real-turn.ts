@@ -9,6 +9,7 @@ import type { RealContext } from './real-context.ts'
 import { activePlan, inputUnhandled, planNotice } from '../../shared/plan/index.ts'
 import { askPushRequest, dropOwnRequests, panelRequest } from './panel-requests.ts'
 import { gateDeny, overrideRequest } from '../hooks/overrides.ts'
+import { workflowGrant } from '../grants/workflow.ts'
 import { clip } from '../../shared/text.ts'
 import { noteConfirm, nodeTitle } from '../../shared/flow/run.ts'
 
@@ -268,6 +269,7 @@ export async function runRealTurn(ctx: RealContext) {
     askPush: (info) => askPushRequest(ctx, info, ownAsks),
     requestOverride: (input) => overrideRequest(ctx, input, ownAsks),
     gateDeny: (gate, name, target, reason) => gateDeny(ctx.task, gate, name, target, reason),
+    grantWorkflow: (info) => workflowGrant(ctx, info, ownAsks),
     // 节点验收到上限还没通过（shared/engine/review-loop.ts）：用户的指令优先，问用户放行还是再改一轮
     reviewLimit: async (step, info) => {
       const r = await panelRequest(
