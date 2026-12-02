@@ -28,6 +28,7 @@ import type { OrchVcsStatus, VcsStatusHost } from '../host/vcs-status.ts'
 import type { IdeMcpHost } from '../host/ide-mcp.ts'
 import type { OrchSubmit } from '../host/submit.ts'
 import type { OrchOverride, OverrideHost } from '../host/override.ts'
+import type { OrchWorkflowGrant, WorkflowGrantHost } from '../host/workflow-grant.ts'
 import type { ParentModeHost } from '../host/parent-mode.ts'
 import type { OrchToolExposure } from '../host/tool-exposure.ts'
 import type { InlineJobsHost } from '../host/inline-jobs.ts'
@@ -181,6 +182,7 @@ export interface Orchestra
     OrchBug,
     OrchSubmit,
     OrchOverride,
+    OrchWorkflowGrant,
     OrchFileIndex,
     OrchFindCode,
     OrchToolRoute,
@@ -248,6 +250,7 @@ export interface EngineHost
     SearchHost,
     IdeMcpHost,
     OverrideHost,
+    WorkflowGrantHost,
     ParentModeHost,
     ReviewLimitHost,
     FileIndexHost,

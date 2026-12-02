@@ -1240,6 +1240,8 @@ function makeOrchestra(host: EngineHost, ctx: OrchOpts, self: TaskStep): Orchest
     askPush: orchAskPush(host, !!ctx.chat, helper),
     // 请用户放行（ADR 0070）：只给用户能直接对话的对话本身，子任务、工作流节点被拦就照门禁说的做
     requestOverride: !helper && !!ctx.chat ? host.requestOverride : undefined,
+    // 启动工作流先问用户（shared/host/workflow-grant.ts）：只有对话本身能启动工作流，子任务拿不到
+    grantWorkflow: !helper ? host.grantWorkflow : undefined,
     remember: !helper && isChatMode(task) ? host.chatMemory?.remember : undefined,
     status: () => statusTree(host, self.id),
     // 按派发 / 计划 / 对话 / 能力分组的工具（shared/orchestra/*.ts、本文件的 dispatchTools）
