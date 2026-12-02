@@ -8,6 +8,7 @@ import { agentPermission, agentRun, cliSettings, defaultCli, defaultSettings } f
 import { runEngineTurn, system } from './engine/index.ts'
 import type { AgentCall, AgentResult } from './engine/host.ts'
 import { mergeChanges, stepUsage } from './task.ts'
+import { withFlowAsk } from './flow/ask.ts'
 import { withTaskModel } from './tasks/run.ts'
 import { composeRole, nodeAgentRun } from './agents/role.ts'
 import { isDefaultWorkflow } from './builtin/default.ts'
@@ -436,6 +437,9 @@ async function fakeAgent(ctx: RunContext, call: AgentCall): Promise<AgentResult>
     // 关掉提问就是暂停：请求被停止接口收掉了，这一轮到此为止
     if (ctx.stopped()) return { ok: false, stopped: true, error: '已停止' }
   }
+  // 演示工作流里提问关着时的「待你决定」（shared/flow/ask.ts）：节点的要求里说「问我」时记一条，流程照常往下走
+  if (call.step && !call.reviewing && !task.askUser && /问我|ask me/i.test(ctx.prompt))
+    demoFlowAsk(task, call.step.id, call.agentId, ctx.newId())
   if (!call.step && ctx.first)
     task.todos = [
       { text: '搜索相关代码', status: 'done', agentId: call.agentId },
@@ -691,4 +695,32 @@ export async function runTurn(ctx: RunContext) {
     // 和真实 CLI 一样，完成一轮才记完成时间
     if (ctx.task.status === 'done' && !ctx.stopped()) ctx.task.turnDoneAt = new Date().toISOString()
   }
+}
+
+/** 演示的「待你决定」：一个节点只记一次，两个问题带选项 */
+function demoFlowAsk(task: Task, step: string, agentId: string, id: string) {
+  if (task.messages.some((m) => m.flowAsk && m.step === step)) return
+  const at = new Date().toISOString()
+  task.messages.push(
+    withFlowAsk(
+      { id, role: 'system', agentId, step, text: '', tools: [], at },
+      {
+        title: '',
+        detail: '',
+        questions: [
+          {
+            question: '碰杯 NPC 的 Actor 体系采用哪种取舍？',
+            options: [
+              { label: '继承现有 NPC 基类（推荐）', description: '改动小，沿用已有的交互和存档' },
+              { label: '新建独立 Actor', description: '结构更干净，但要补 3C 侧接口' },
+            ],
+          },
+          {
+            question: '3C 侧需要补的接口，本次按哪个范围定？',
+            options: [{ label: '只补这次用到的' }, { label: '按完整交互补齐' }],
+          },
+        ],
+      },
+    ),
+  )
 }

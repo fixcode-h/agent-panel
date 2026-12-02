@@ -17,20 +17,35 @@ import {
   segOpenOf,
   splitFolds,
   toggleSegOpen,
+  pinnedInFolds,
   unfoldedText,
+  type FoldLayout,
 } from './fold.ts'
+import {
+  DEFAULT_DISPLAY_PREFS,
+  isReportText,
+  listDisplayRules,
+  registerDisplayRule,
+  type DisplayPrefs,
+} from '@shared/display-rules/registry'
+import { textForm } from '@shared/display-rules/text-form'
 import type { Dispatch } from './fold-dispatch.ts'
 
-/** 以前 foldStats 的口径：总结是第几条、主折叠行写什么 */
+/** 第一行折叠条（名字下面那行）写什么、几次失败，留在外面的话是哪几条 */
 const foldStats = (msgs: TaskMessage[], open?: (d: Dispatch) => boolean) => {
   const l = foldLayout(msgs, open)
+  const first = l.items.find((x) => x.kind === 'fold')
   return {
-    last: l.flat ? -1 : Math.max(l.summary, l.ending),
-    first: l.summary,
-    parts: l.main.parts,
-    failed: l.main.failed,
+    shown: shownIds(l),
+    parts: first?.kind === 'fold' ? first.parts : [],
+    failed: first?.kind === 'fold' ? first.failed : 0,
   }
 }
+/** 留在外面的 Agent 话（消息 id） */
+const shownIds = (l: FoldLayout) => l.items.flatMap((x) => (x.kind === 'agent' && x.msg.text ? [x.msg.id] : []))
+/** 整段摆法写成一串：fold(行上写的) / agent:id / kept:id */
+const shape = (l: FoldLayout) =>
+  l.items.map((x) => (x.kind === 'fold' ? `fold${x.show ? '' : '(隐)'}:${x.parts.join('·')}` : `${x.kind}:${x.msg.id}`))
 
 // 断言里是中文，不管本机是什么语言
 setLang('zh')
@@ -66,7 +81,7 @@ test('foldStats：折叠行只统计这一段里的操作，改的文件不多�
     agent('m2', '第一段回复'),
   ]
   const stats = foldStats(msgs)
-  assert.equal(stats.last, 1)
+  assert.deepEqual(stats.shown, ['m2'])
   // 同一个文件读两次只算一个
   assert.deepEqual(stats.parts, [t('查看 {n} 个文件', { n: 1 }), t('思考 {n} 次', { n: 1 })])
   assert.equal(stats.failed, 0)
@@ -129,11 +144,11 @@ test('splitFolds：一段收尾后来了两条面板结果，再收尾时按发�
 
   // 各段只统计自己那段：历史段没有面板结果，新段没有读文件
   const oldStats = foldStats(parts[0])
-  assert.equal(oldStats.last, 1)
+  assert.deepEqual(oldStats.shown, ['m2'])
   assert.deepEqual(oldStats.parts, [t('查看 {n} 个文件', { n: 1 }), t('思考 {n} 次', { n: 1 })])
 
   const newStats = foldStats(parts[1])
-  assert.equal(newStats.last, 3)
+  assert.deepEqual(newStats.shown, ['m6'])
   assert.deepEqual(newStats.parts, [
     t('运行 {n} 条命令', { n: 1 }),
     t('思考 {n} 次', { n: 1 }),
@@ -200,75 +215,111 @@ test('replyText：模型当成文字说出来的工具调用写法从正文里�
   assert.equal(replyText({ ...agent('u1', markup), role: 'user' }), markup)
 })
 
-test('summaryStart：总结后面只跟着收尾动作和一句补充时，整段总结都留在折叠外面', () => {
-  const suggest = tool('other', 'panel · suggest_next_step', { name: 'mcp__panel-1__suggest_next_step' })
-  const msgs = [
-    agent('w1', '', { tools: [tool('edit', 'web/src/a.ts')] }),
-    agent('w2', '## 总结\n改好了 a.ts，测试通过', { tools: [tool('run', 'npm test')] }),
-    agent('w3', '已提交建议，等你选', { tools: [suggest] }),
-  ]
-  const stats = foldStats(msgs)
-  assert.equal(stats.last, 2)
-  // 真正的总结（w2）不被当成「中间的说明」收进折叠
-  assert.equal(stats.first, 1)
-  assert.ok(!stats.parts.some((p) => p.includes('说明')))
-
-  // 隔着干活的工具（读、改、跑命令）就不算：前面那段是过程里的说明
-  const work = [agent('n1', '我先看看代码'), agent('n2', '改好了', { tools: [tool('read', 'a.ts')] })]
-  assert.equal(foldLayout(work).summary, 1)
-  assert.deepEqual(foldStats(work).parts, [t('查看 {n} 个文件', { n: 1 }), t('{n} 段说明', { n: 1 })])
-})
-
-test('unfoldedText：朗读只念收尾后留在外面的总结，中间的说明和思考不念', () => {
-  const msgs = [
-    agent('m1', '我先看看登录页', { thinking: '想想' }),
-    agent('m2', '改好了，三个文件', { tools: [tool('edit', 'a.ts')] }),
-    agent('m3', '总结：登录页的报错改清楚了'),
-  ]
-  // 口径和界面一致（summaryStart）：m3 前面紧挨着的 m2 文字在工具后面，也算总结；
-  // m1 隔着 m2 的改文件工具，是中间的说明，收在折叠里不念
-  assert.equal(unfoldedText(msgs), '改好了，三个文件\n\n总结：登录页的报错改清楚了')
-  // 还没有带正文的回复（只有思考）时没东西可念
-  assert.equal(unfoldedText([agent('m1', '', { thinking: '想' })]), '')
-})
-
 /** 面板工具的一次调用：CLI 报上来的名字带服务名前缀 */
 const ptool = (name: string, input: Record<string, unknown> = {}, extra: Partial<ToolUse> = {}): ToolUse =>
   tool('other', `panel · ${name}`, { name: `mcp__panel-1__${name}`, input: JSON.stringify(input), ...extra })
 
-test('foldLayout：总结后面接着建子对话、派子任务，总结仍然留在外面（用户 2026-11-09 报的）', () => {
+/** 一份长报告：带标题和表格（3C 接口对比那次的形状，内容是编的） */
+const REPORT = [
+  '对比结论如下，这次只做只读分析，没有动代码。',
+  '',
+  '## 一、对方提供的接口（共 11 个）',
+  '',
+  '| 类别 | 接口 |',
+  '| --- | --- |',
+  '| 初始化 | `InitA`、`InitB` |',
+  '',
+  '## 二、当前接入了多少',
+  '',
+  '**0 个。** 只有注释。',
+].join('\n')
+
+/**
+ * 2026-12-02 用户报的那次（脱敏）：读文件 → 一句预告 → 记计划 → 长报告 → 面板提醒 → end_turn 被拒 → 一句交代。
+ * 以前按位置挑「总结」挑中了预告，报告被折进协调小行
+ */
+const reportedCase = () => [
+  agent('r1', '我先看这张接口清单', { tools: [tool('read', 'a.lua')] }),
+  agent('r2', '', { tools: [tool('search', 'PlotGameplay'), tool('read', 'b.lua')] }),
+  agent('r3', '对比已经查清，我把这一步记进计划并标完成，然后给你逐项对比结论。'),
+  agent('r4', '', { tools: [ptool('set_plan', { partial: true })] }),
+  agent('r5', REPORT),
+  panel('r6', 'hook', '【用户插话还没有着落】……'),
+  agent('r7', '', { tools: [ptool('end_turn', { outcome: 'done' }, { failed: true, output: '【没有结束】' })] }),
+  agent('r8', '这一轮到此结束，等子对话推回结果再继续。'),
+]
+
+test('foldLayout：报告在两次收尾动作中间也留在外面（用户 2026-12-02 报的）', () => {
+  const l = foldLayout(reportedCase())
+  assert.deepEqual(shownIds(l), ['r5', 'r8'])
+  assert.deepEqual(shape(l), [
+    `fold:${[t('查看 {n} 个文件', { n: 2 }), t('搜索 {n} 次', { n: 1 }), t('其他操作 {n} 次', { n: 1 }), t('{n} 段说明', { n: 2 })].join('·')}`,
+    'agent:r5',
+    `fold:${[t('其他操作 {n} 次', { n: 1 }), t('{n} 条面板结果', { n: 1 })].join('·')}`,
+    'agent:r8',
+  ])
+  // 第二行折叠条带着那次失败
+  const second = l.items[2]
+  assert.equal(second.kind === 'fold' && second.failed, 1)
+  // 朗读念报告和最后那句
+  assert.equal(unfoldedText(reportedCase()), `${REPORT}\n\n这一轮到此结束，等子对话推回结果再继续。`)
+})
+
+test('foldLayout：夹在派单和验收中间的汇报（列表 3 项）不收进折叠', () => {
   const msgs = [
-    agent('w1', '我先看日志', { tools: [tool('read', 'a.log'), tool('search', 'AirWall')] }),
-    agent('w2', '', { tools: [tool('run', 'grep -n x a.log')] }),
-    agent('s1', '## 结论\n日志已经看完，结论比较明确'),
-    agent('c1', '', {
-      tools: [ptool('create_conversation', { title: '模块文档' }, { failed: true, output: '模块没有文档' })],
+    agent('a1', '', { tools: [tool('read', 'a.lua')] }),
+    agent('a2', '已交回子对话，这次追加的几点：\n\n- 菜单只留两项\n- 底层接口保留\n- 状态改成屏幕显示', {
+      tools: [ptool('send_to_conversation', { id: 'c1' })],
     }),
-    agent('n1', '需要先给 AirWall 模块建模块文档'),
-    spawned('sp', ['h1']),
-    agent('e1', '已把 AirWall 模块的文档分析派出去了'),
+    agent('a3', '', { tools: [tool('read', 'b.lua'), tool('run', 'luac -p b.lua')] }),
+    agent('a4', '验收通过'),
   ]
+  assert.deepEqual(shownIds(foldLayout(msgs)), ['a2', 'a4'])
+})
+
+test('foldLayout：短说明是过程，收进折叠行；最后一段话总在外面', () => {
+  const msgs = [agent('n1', '我先看看代码'), agent('n2', '改好了', { tools: [tool('read', 'a.ts')] })]
   const l = foldLayout(msgs)
-  // 真正的结论是总结，最后那句交代是结尾，都在外面
-  assert.equal(msgs[l.summary].id, 's1')
-  assert.equal(msgs[l.ending].id, 'e1')
-  // 主折叠只写干活的过程：结论之前那句「我先看日志」是说明
-  assert.deepEqual(l.main.parts, [
-    t('查看 {n} 个文件', { n: 1 }),
-    t('运行 {n} 条命令', { n: 1 }),
-    t('搜索 {n} 次', { n: 1 }),
-    t('{n} 段说明', { n: 1 }),
-  ])
-  // 结论后面的派单和那句话折成协调小行
-  assert.equal(l.mid.show, true)
-  assert.deepEqual(l.mid.parts, [
-    t('新开 {n} 个子对话', { n: 1 }),
-    t('派出 {n} 个子任务', { n: 1 }),
-    t('{n} 段说明', { n: 1 }),
-  ])
-  assert.equal(l.mid.failed, 1)
-  // 朗读念总结和结尾，中间那句不念
-  assert.equal(unfoldedText(msgs), '## 结论\n日志已经看完，结论比较明确\n\n已把 AirWall 模块的文档分析派出去了')
+  assert.deepEqual(shownIds(l), ['n2'])
+  assert.deepEqual(foldStats(msgs).parts, [t('查看 {n} 个文件', { n: 1 }), t('{n} 段说明', { n: 1 })])
+})
+
+test('foldLayout：用户发了下一条、又分了段，上一段的摆法不变（用户 2026-12-02）', () => {
+  const before = shape(foldLayout(reportedCase()))
+  // 分段后前一段是同一串消息：摆法只由消息决定，和收尾了几次、后面来了什么无关
+  const [first] = splitFolds([...reportedCase(), panel('r9', 'background', '后台命令跑完了')], [8])
+  assert.deepEqual(shape(foldLayout(first)), before)
+})
+
+test('foldLayout：设置里调的几类——短说明显示、失败单独一行、过程全显示', () => {
+  const prefs = { ...DEFAULT_DISPLAY_PREFS }
+  const note = foldLayout(reportedCase(), undefined, { ...prefs, note: 'open' })
+  assert.deepEqual(shownIds(note), ['r1', 'r3', 'r5', 'r8'])
+  const line = foldLayout(reportedCase(), undefined, { ...prefs, failed: 'line' })
+  assert.ok(line.items.some((x) => x.kind === 'kept' && x.msg.id === 'r7' && x.tools[0] === 0))
+  const all = foldLayout(reportedCase(), undefined, { ...prefs, process: 'open', note: 'open' })
+  assert.ok(!all.items.some((x) => x.kind === 'fold'))
+})
+
+test('不变量：不管设置怎么调，报告和最后一段话都不在折叠里（ADR 0090）', () => {
+  const variants: DisplayPrefs[] = [
+    DEFAULT_DISPLAY_PREFS,
+    { ...DEFAULT_DISPLAY_PREFS, report: { chars: 99999, listItems: 99, code: false } },
+    { ...DEFAULT_DISPLAY_PREFS, note: 'closed', process: 'closed', failed: 'tally' },
+  ]
+  for (const prefs of variants) {
+    const l = foldLayout(reportedCase(), undefined, prefs)
+    assert.deepEqual(
+      pinnedInFolds(l.items, (m) => isReportText(m.text, prefs) || m.id === 'r8'),
+      [],
+    )
+    assert.ok(shownIds(l).includes('r5'))
+  }
+  // 门槛调到范围外会被夹回来：500 字以上的话一定算报告
+  assert.equal(
+    isReportText('字'.repeat(600), { ...DEFAULT_DISPLAY_PREFS, report: { chars: 99999, listItems: 99, code: false } }),
+    true,
+  )
 })
 
 test('foldLayout：还没办完的派单留在外面，不算进折叠行；办完后才收进去', () => {
@@ -280,42 +331,75 @@ test('foldLayout：还没办完的派单留在外面，不算进折叠行；办�
   ]
   const running = foldLayout(msgs, (d) => d.key === 'sp#-1')
   assert.deepEqual([...running.open], ['sp#-1'])
-  assert.ok(!running.main.parts.includes(t('派出 {n} 个子任务', { n: 1 })))
+  assert.ok(running.items.some((x) => x.kind === 'kept' && x.spawned))
+  assert.ok(!foldStats(msgs, (d) => d.key === 'sp#-1').parts.includes(t('派出 {n} 个子任务', { n: 1 })))
   const done = foldLayout(msgs)
   assert.deepEqual([...done.open], [])
-  assert.ok(done.main.parts.includes(t('派出 {n} 个子任务', { n: 1 })))
+  assert.ok(foldStats(msgs).parts.includes(t('派出 {n} 个子任务', { n: 1 })))
 })
 
-test('foldLayout：干完活一句话都没说（被插话打断、被停止）就没有总结，整段只剩折叠行', () => {
+test('foldLayout：干完活一句话都没说（被插话打断、被停止）时最后那句说明留在外面', () => {
   const msgs = [
     agent('m1', '有 160 条相关记录，我看具体内容', { tools: [tool('search', 'x')] }),
     agent('m2', '', { tools: [tool('read', 'a.ts'), tool('search', 'y')] }),
   ]
   const l = foldLayout(msgs)
-  assert.equal(l.summary, -1)
-  assert.equal(l.main.show, true)
-  assert.ok(l.main.parts.includes(t('{n} 段说明', { n: 1 })))
-  assert.equal(unfoldedText(msgs), '')
+  assert.deepEqual(shownIds(l), ['m1'])
+  // m1 自己的搜索在它前面一行，m2 的过程在它后面一行
+  assert.deepEqual(
+    l.items.map((x) => x.kind),
+    ['fold', 'agent', 'fold'],
+  )
 })
 
-test('foldLayout：总结后面只有收尾动作（交建议、查工具定义）时不出协调小行', () => {
+test('foldLayout：后面只有收尾动作（交建议、查工具定义）的那行折叠条不出', () => {
   const lookup = tool('other', 'select:mcp__panel__suggest_next_step', { name: 'ToolSearch' })
   const msgs = [
     agent('m1', '', { tools: [tool('edit', 'a.ts')] }),
-    agent('m2', '改好了，测试通过'),
+    agent('m2', '## 结论\n改好了，测试通过'),
     agent('m3', '已提交建议', { tools: [lookup, ptool('suggest_next_step', { text: '下一步' })] }),
   ]
   const l = foldLayout(msgs)
-  assert.equal(msgs[l.summary].id, 'm2')
-  assert.equal(msgs[l.ending].id, 'm3')
-  assert.equal(l.mid.show, false)
+  assert.deepEqual(shownIds(l), ['m2', 'm3'])
+  assert.deepEqual(
+    l.items.filter((x) => x.kind === 'fold').map((x) => x.kind === 'fold' && x.show),
+    [true, false],
+  )
 })
 
-test('foldLayout：等子任务算干活，等回来之后写的那段才是总结', () => {
-  const msgs = [
-    spawned('sp', ['h1']),
-    agent('m1', '两个子任务派出去了，我等它们'),
-    agent('m2', '都交回了：结论如下', { tools: [ptool('wait_agents', {}, { output: '做完 2 个' })] }),
-  ]
-  assert.equal(msgs[foldLayout(msgs).summary].id, 'm2')
+test('registerDisplayRule：插件登记的规则能把卡片留在外面，但改不了必显', () => {
+  const card = tool('other', 'ue · gametest', { name: 'mcp__ue__ue_gametest' })
+  const msgs = [agent('g1', '', { tools: [tool('read', 'a'), card] }), agent('g2', '跑完了')]
+  const off = registerDisplayRule({
+    id: 'test.card',
+    title: '测试卡片',
+    desc: '',
+    group: 'tunable',
+    source: 'test',
+    match: (p) => p.kind === 'tool' && p.tool.name === 'mcp__ue__ue_gametest',
+    level: () => 'shown',
+  })
+  try {
+    const l = foldLayout(msgs)
+    assert.ok(l.items.some((x) => x.kind === 'kept' && x.msg.id === 'g1' && x.tools.join() === '1'))
+    assert.ok(listDisplayRules().some((r) => r.id === 'test.card'))
+  } finally {
+    off()
+  }
+  assert.ok(!listDisplayRules().some((r) => r.id === 'test.card'))
+})
+
+test('textForm：只数字数和结构，代码块里的列表不算', () => {
+  const f = textForm('## 标题\n- a\n- b\n```\n- c\n- d\n```\n| a | b |\n| --- | --- |')
+  assert.deepEqual(f, { chars: f.chars, headings: 1, tables: 1, codeBlocks: 1, listItems: 2 })
+})
+
+test('foldLayout：插件登记了卡片的调用（GameTest 跑测试）默认单独一行留在外面，设置里能收回折叠', () => {
+  const run = tool('other', 'ue · ue_gametest', { name: 'mcp__ue__ue_gametest' })
+  const msgs = [agent('g1', '', { tools: [tool('read', 'a'), run] }), agent('g2', '跑完了')]
+  const card = (x: ToolUse) => x.name === 'mcp__ue__ue_gametest'
+  const l = foldLayout(msgs, undefined, DEFAULT_DISPLAY_PREFS, card)
+  assert.ok(l.items.some((x) => x.kind === 'kept' && x.msg.id === 'g1' && x.tools.join() === '1'))
+  const off = foldLayout(msgs, undefined, { ...DEFAULT_DISPLAY_PREFS, cards: 'closed' }, card)
+  assert.ok(!off.items.some((x) => x.kind === 'kept'))
 })

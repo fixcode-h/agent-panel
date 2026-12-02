@@ -12,7 +12,7 @@ import { ModelOverride } from './tasks/run.ts'
 import { NeedItem } from './run/need-item.ts'
 import { ContextParts, ContextSnapshot } from './context-breakdown.ts'
 import type { ProjectProposal } from './projects/init.ts'
-import { AskQuestion, TaskRequest } from './tasks/request.ts'
+import { AskQuestion, FlowAsk, TaskRequest } from './tasks/request.ts'
 import { UserAction } from './user-action.ts'
 import { FlowRun, WorkflowKind } from './tasks/flow-schema.ts'
 import { StopReason } from './stop-reason.ts'
@@ -1230,6 +1230,8 @@ export const FollowUpInput = z.object({
   via: z.string().max(100).optional(),
   /** 工作流运行里，用户在流程图上选中节点直接发给它：节点的步骤 id（shared/flow/node-message.ts 按节点状态决定怎么交） */
   node: z.string().max(200).optional(),
+  /** 这条是在回答工作流里的「待你决定」（shared/flow/ask.ts）：那条系统消息的 id，服务端把它标成已回答 */
+  flowAsk: z.string().max(200).optional(),
 })
 /** 父对话发布的一条全局规则 */
 export const TaskRule = z.object({ id: z.string(), text: z.string().max(2000), at: z.string() })
@@ -1532,6 +1534,7 @@ export const TaskMessage = z.object({
   bugReport: z.number().int().optional(), // Bug 诊断报告第几版（ADR 0045）：对话里画成可点开报告的一行
   learned: LearnedNote.optional(), // 学到经验的那条系统消息：对话里画成按条展示的卡片（旧消息没有，照旧一行字）
   grant: NoteGrant.optional(), // 放行 / 允许 / 拒绝的那条系统消息：挂到工具卡片上或合并成一行（旧消息没有，照旧一行字）
+  flowAsk: FlowAsk.optional(), // 工作流节点提问关着时记下的问题：画成能回答的「待你决定」卡片（shared/flow/ask.ts）
   /** 派出子角色的那条系统消息：派出的子角色（步骤 id），对话里在这里放可以展开的「子任务」卡片 */
   spawned: z.array(z.string()).optional(),
   /** panel 为 helpers 时：这次交回结果的是哪几个子任务（步骤 id）。旧数据没有，按正文的「### 」标题数 */
@@ -1849,7 +1852,7 @@ export type TaskTestRun = z.infer<typeof TaskTestRun>
 export { PlanStatus, PlanWait, PlanItem, PlanStep, TaskPlan }
 
 // 请求和问题的结构拆到 task-request.ts（这个文件到了行数上限），从这里引用的地方不用改
-export { AskQuestion, TaskRequest }
+export { AskQuestion, FlowAsk, TaskRequest }
 
 /** 运行级共享状态的一个键：并发节点都能读写，后写的覆盖先写的，版本号用来判断谁更新 */
 export const RunStateEntry = z.object({

@@ -16,4 +16,11 @@ test('只有工作流节点里的调用改答；问题记进对话、不停下�
   assert.equal(task.messages.length, 1)
   assert.match(String(task.messages[0].text), /待你决定.*SubModuleList_BigWorld\.lua/)
   assert.equal(saved, 1)
+  // 画成能回答的「待你决定」卡片，不再挂 panel 警告（以前显示成「面板出错」）
+  assert.equal(task.messages[0].alert, undefined)
+  assert.equal(task.messages[0].step, 'wrapup')
+  assert.deepEqual(
+    task.messages[0].flowAsk?.questions.map((q) => q.question),
+    ['要不要改 SubModuleList_BigWorld.lua？'],
+  )
 })

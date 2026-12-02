@@ -510,3 +510,41 @@ test('0013 教训默认随仓库：数据目录里已经有的照旧存数据目
   assert.equal(by.empty.knowledgeInRepo, true)
   assert.equal(by.repo.knowledgeInRepo, true)
 })
+
+test('0014 工作流「待你决定」：挂 panel 警告的旧消息换成能回答的 flowAsk，别的报错不动', async () => {
+  const d = freshDir()
+  write(path.join(d, 'data-version.json'), { version: 13, history: [] })
+  const dir = path.join(d, 'tasks', 'projects', 'p')
+  write(path.join(dir, 'w.json'), task('w', { projectId: 'p', mode: 'workflow' }))
+  const ask = {
+    id: 'a1',
+    role: 'system',
+    step: 'impl',
+    text: '待你决定：Agent 想问「Q1；Q2」。提问关着没有弹给你……',
+    tools: [],
+    at: '',
+    alert: { kind: 'panel', level: 'warn', detail: 'Q1；Q2' },
+  }
+  const real = {
+    ...ask,
+    id: 'e1',
+    text: '面板处理消息时出错',
+    alert: { kind: 'panel', level: 'error', detail: 'boom' },
+  }
+  const conv = [message('u1', 'user', 'hi'), ask, real].map((m) => JSON.stringify(m)).join('\n') + '\n'
+  write(path.join(dir, 'w.messages.jsonl'), conv)
+  await runMigrations({ dataDir: d, log: quiet })
+  const msgs = parseMessagesJsonl(readFileSync(path.join(dir, 'w.messages.jsonl'), 'utf8')).messages
+  const a = msgs.find((m) => m.id === 'a1')!
+  assert.equal(a.alert, undefined)
+  assert.deepEqual(
+    a.flowAsk?.questions.map((q) => q.question),
+    ['Q1', 'Q2'],
+  )
+  assert.equal(msgs.find((m) => m.id === 'e1')?.alert?.kind, 'panel', '真正的面板报错不动')
+  assert.equal(msgs.length, 3)
+  const after = readFileSync(path.join(dir, 'w.messages.jsonl'), 'utf8')
+  write(path.join(d, 'data-version.json'), { version: 13, history: [] })
+  await runMigrations({ dataDir: d, log: quiet })
+  assert.equal(readFileSync(path.join(dir, 'w.messages.jsonl'), 'utf8'), after, '幂等')
+})

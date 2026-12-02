@@ -6,6 +6,7 @@ import { ChangesCard, ChangesCardNote, type ChangesScope } from '@/components/ui
 import { Group } from './parts'
 import { HtmlCardSpecimen } from './HtmlCardSpecimen'
 import { FoldBarSpecimen } from './FoldBarSpecimen'
+import { FoldRulesSpecimen } from './FoldRulesSpecimen'
 import { LiveTextSpecimen } from './LiveTextSpecimen'
 
 /** 样张数据（不翻译）：这一轮 3 个、整个对话 9 个 */
@@ -91,6 +92,10 @@ export function TurnCardSpecimens({
       {/* 折叠条：回复收尾后过程收起来的那一行，改动卡片折起来的那一行也是它 */}
       <Specimen name="FoldBar" tune={['foldBar']}>
         <FoldBarSpecimen />
+      </Specimen>
+      {/* 折叠规则：回复收尾后什么收进折叠条、什么必须留在外面（ADR 0090） */}
+      <Specimen name="FoldRules" tune={['foldRules']}>
+        <FoldRulesSpecimen />
       </Specimen>
       <Specimen name="ChangesCard" tune={['changesCard', 'segmented', 'badge']}>
         <ChangesCardSpecimen />

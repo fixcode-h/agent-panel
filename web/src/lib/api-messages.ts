@@ -19,6 +19,8 @@ export const messagesApi = {
     via = '',
     /** 工作流运行的流程图里选中节点直接发给它：节点的步骤 id（shared/flow/node-message.ts） */
     node = '',
+    /** 回答工作流里的「待你决定」：那条系统消息的 id，服务端标成已回答（shared/flow/ask.ts） */
+    flowAsk = '',
   ) =>
     request<Task>(
       `/tasks/${id}/messages`,
@@ -30,6 +32,7 @@ export const messagesApi = {
         ...(userAction ? { userAction } : {}),
         ...(via ? { via } : {}),
         ...(node ? { node } : {}),
+        ...(flowAsk ? { flowAsk } : {}),
       }),
     ),
   /** 等你操作：完成了（没有要交回的）/ 做不了（写原因）/ 跳过；交回内容走 sendMessage */

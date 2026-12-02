@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Task } from '@shared/schema'
+import type { Task, TaskMessage } from '@shared/schema'
 import { currentRound, splitOutputs, turnOutputCandidates, type TurnOutput } from '@shared/turn-outputs/pick'
 import { roundUrls, urlLabel } from '@shared/turn-outputs/local-url'
 import { t } from '@shared/i18n'
@@ -17,18 +17,19 @@ import { TaskHtmlCard } from './TaskHtmlCard'
 const FIRST = 4
 
 /**
- * 本轮产出（设计稿 6.7，效果图 8）：对话停下后接在这一轮总结后面、完成依据上面，列出这一轮做出来的能直接看的文件。
- * 只看这一轮（用户最后一次发话以后，见 currentRound）：新的一轮结束后整张换成新一轮的，上一轮的去右栏「本对话改动」找。
- * 候选按 shared/turn-outputs/pick.ts 从这一轮的改动记录里挑，新建还是修改、大小由服务端查；没有就不显示
+ * 本轮产出（设计稿 6.7，效果图 8）：对话停下后接在这一轮回复后面、完成依据上面，列出这一轮做出来的能直接看的文件。
+ * 不传 round 时看最新一轮（用户最后一次发话以后，见 currentRound），带可浏览地址；
+ * 传了 round 的是更早的一轮：用户发了下一条以后，上一轮的产出留在它自己那轮下面，不从对话里消失（ADR 0090），
+ * 只列文件（地址只跟最新一轮）。候选按 shared/turn-outputs/pick.ts 从这一轮的改动记录里挑，新建还是修改、大小由服务端查；没有就不显示
  */
-export function TurnOutputsCard({ task }: { task: Pick<Task, 'id' | 'messages'> }) {
+export function TurnOutputsCard({ task, round }: { task: Pick<Task, 'id' | 'messages'>; round?: TaskMessage[] }) {
   const plugins = usePlugins()
   // 开着的插件文件查看器认得的扩展名也算（UE 插件的 .uasset 这类）
   const exts = useMemo(
     () => [...plugins.web.values()].flatMap((p) => (p.fileViewers ?? []).flatMap((v) => v.exts)),
     [plugins],
   )
-  const cand = turnOutputCandidates(currentRound(task.messages), exts)
+  const cand = turnOutputCandidates(round ?? currentRound(task.messages), exts)
   const key = `${cand.msgs.join(',')}|${cand.paths.join('\n')}`
   const [got, setGot] = useState<{ key: string; files: TurnOutput[] } | null>(null)
   const [all, setAll] = useState(false)
@@ -51,7 +52,8 @@ export function TurnOutputsCard({ task }: { task: Pick<Task, 'id' | 'messages'> 
   }, [task.id, key])
 
   const files = got?.key === key ? got.files : []
-  const urls = useRoundUrls(task)
+  const latestUrls = useRoundUrls(task)
+  const urls = round ? [] : latestUrls
   if (!urls.length && (!cand.paths.length || !files.length)) return null
   const { html, rest } = splitOutputs(files)
   const shownHtml = all ? html : html.slice(0, FIRST)
@@ -70,8 +72,9 @@ export function TurnOutputsCard({ task }: { task: Pick<Task, 'id' | 'messages'> 
   const preview = (path: string) => (refs ? void refs.open({ path }) : openFile?.(path))
   return (
     <OutputsCard
+      earlier={!!round}
       note={note}
-      aside={t('上一轮的在「本对话改动」里')}
+      aside={round ? undefined : t('上一轮的在它那一轮下面')}
       urls={urls.length > 0 && <UrlRows taskId={task.id} urls={urls} />}
       cards={
         shownHtml.length > 0 && shownHtml.map((f) => <TaskHtmlCard key={f.path} path={f.path} size={f.size} compact />)

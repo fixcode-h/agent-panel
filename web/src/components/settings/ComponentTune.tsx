@@ -55,6 +55,7 @@ export const compLabel = (c: CompName) =>
     versionDiff: t('版本差异'),
     foldBar: t('折叠条'),
     sourceList: t('来源列表'),
+    foldRules: t('折叠规则'),
     routeBadge: t('路由小标'),
     grantBadge: t('放行小标'),
     genBadge: t('写参数小标'),
@@ -107,6 +108,18 @@ const propLabel = (c: CompName, prop: string) => {
     )[prop]
   if (c === 'foldBar' && prop === 'hint') return t('右边写「展开 / 收起」')
   if (c === 'sourceList' && prop === 'autoOpen') return t('只有来源时也自动打开右栏')
+  if (c === 'foldRules')
+    return (
+      {
+        reportChars: t('多少字算报告'),
+        reportList: t('列表几项算报告'),
+        reportCode: t('带代码块算报告'),
+        note: t('短说明'),
+        process: t('思考、工具调用和面板结果'),
+        failed: t('失败的工具调用'),
+        cards: t('插件的工具卡片'),
+      } as Record<string, string>
+    )[prop]
   if (c === 'routeBadge' && prop === 'show') return t('在工具卡片上显示实际走的路')
   if (c === 'genBadge' && prop === 'show') return t('在工具卡片上标出写参数用了多久')
   if (c === 'destBadge')
@@ -334,6 +347,8 @@ const optionLabel = (v: string) =>
     round: t('这一轮'),
     conv: t('整个对话'),
     closed: t('折成一行'),
+    tally: t('折叠行上计数'),
+    line: t('单独一行'),
     open: t('展开'),
   })[v] ?? v
 
@@ -375,7 +390,11 @@ function Field({ c, prop }: { c: CompName; prop: string }) {
           label={label}
           value={v as string}
           onChange={(o) => set(c, prop, o)}
-          options={Object.keys(f.options).map((o) => ({ id: o, label: optionLabel(o) }))}
+          // 数字档（折叠规则的字数、项数）直接显示数字：optionLabel 里 '500' 是字重「中等」
+          options={Object.keys(f.options).map((o) => ({
+            id: o,
+            label: /^\d+$/.test(o) && c === 'foldRules' ? o : optionLabel(o),
+          }))}
         />
       </div>
     )
