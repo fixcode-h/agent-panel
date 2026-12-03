@@ -81,6 +81,7 @@ export function TaskMeta({
   onOpenChild,
   hideContext,
   inRail,
+  compact,
 }: {
   task: Task
   projectName?: string
@@ -97,6 +98,11 @@ export function TaskMeta({
   hideContext?: boolean
   /** 会话栏正显示着：Token 用量、工具调用和环境都在会话栏里，这一条里不再重复 */
   inRail?: boolean
+  /**
+   * 窄栏（插件整页里的对话栏）：上下文挪到这一行（输入框里不放圆环）；Token 明细、环境（模式、工具）不单列，
+   * 这类对话角色和模式都是插件定的，只留一行上下文
+   */
+  compact?: boolean
 }) {
   const { agents } = useData()
   const byId = new Map(agents.map((a) => [a.id, a]))
@@ -111,8 +117,8 @@ export function TaskMeta({
     <div className="mx-auto mt-2 flex max-w-(--content-w) flex-wrap items-center gap-x-1 gap-y-1 px-1">
       {!hideContext && !sessionChip && lines.length > 0 && <ContextChip lines={lines} />}
       {sessionChip && <SessionContextChip task={task} onTask={onTask} />}
-      {!inRail && <TokenChip task={task} scope={scope} />}
-      {!inRail && (
+      {!inRail && !compact && <TokenChip task={task} scope={scope} />}
+      {!inRail && !compact && (
         <EnvChip
           task={task}
           projectName={projectName}

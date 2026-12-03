@@ -23,6 +23,7 @@ import { dropLive, useLiveOf } from './live/store'
 import { useServerEvents } from './live/events'
 import { liveActive } from '@shared/live/task-live'
 import { loadInitialData, part } from './data-load/initial'
+import { usePluginContentSync } from './data-load/plugin-content'
 
 /** 换语言：记在浏览器里（页面加载时就要用），重新加载让所有文案换掉 */
 export function switchLang(setting: string) {
@@ -239,6 +240,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       (msg) => toast.error(t('加载失败：{msg}（会自动重试）', { msg })),
     )
   }, [])
+
+  // 插件装上、升级、开关后，服务端会补上或清掉插件带的角色和工作流：这里跟着重取，不然要刷新页面才认得新角色
+  usePluginContentSync(setAgents, setWorkflows)
 
   const refreshClis = useCallback(async (force = true) => {
     setClis(await api.clis(force))

@@ -304,6 +304,8 @@ export interface ConversationKit {
   Toolbar?: ComponentType<ConversationKitProps>
   /** 输入框里文字上方（和附件同一块）：要随这条消息一起发的东西（标注、引用的控件），可以删 */
   Above?: ComponentType<ConversationKitProps>
+  /** 输入框外面、紧贴着它的上方：这一轮插件自己在跑的活（例如 UI 设计出拆解图的进度卡） */
+  Over?: ComponentType<ConversationKitProps>
   /**
    * 发出去之前（插件的东西要先交给插件的服务端）：返回 handled 表示插件自己处理了这条（例如直接出原画），
    * 面板不再发、清空输入框；返回 text 换掉要发的内容（例如拼上本轮的说明）。抛错就不发，原文留在输入框里并提示错误

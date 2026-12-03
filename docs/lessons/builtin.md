@@ -1,5 +1,5 @@
 ---
-paths: shared/builtin/**, skills/**, server/builtin*.ts, server/bundled-skills.ts, server/agent-params*.ts, docs/agent-catalog.md
+paths: shared/builtin/**, web/src/lib/data-load/**, server/plugins/task-modes.ts, skills/**, server/builtin*.ts, server/bundled-skills.ts, server/agent-params*.ts, docs/agent-catalog.md
 ---
 
 # 内置角色、工作流和 Skill
@@ -58,3 +58,9 @@ paths: shared/builtin/**, skills/**, server/builtin*.ts, server/bundled-skills.t
 - 规则：面板往数据目录 `bundled-skills/` 装自带技能时记下那份的指纹（`server/skills/installed-record.ts`）；副本和记录对得上（没人改过）的，自带技能更新后在 `ensureBundled` 里自动换成新版，对不上的（用户改过）不动。新加写入用户技能目录的入口时同样记一笔。
 - 起因：2026-11-26 lua-code-style 改了日志标签规则，用户本机还是旧版，要到「自带 Skill」页手动点更新。
 - 防线：`server/skills/bundled-store.test.ts`「面板装进去后没人改过的副本自动跟上新版」。
+
+## 服务端会补角色、工作流的操作，网页也要跟着重取
+
+- 规则：插件装上、升级、开关时服务端按清单补上或清掉角色和工作流（`server/plugins/manager.ts` 的 `turnOn`）；网页的角色表是启动时取的，要跟着插件表变化重取（`web/src/lib/data-load/plugin-content.ts`）。以后再有「服务端自己建角色」的入口，也要让网页知道，不能只靠刷新页面。
+- 起因：7872e1a 让 UI 设计的对话固定用插件带的角色，升级插件后不刷新页面，对话运行条显示「无角色」、输入框没有模型标签（用户 2026-12-03 截图）。
+- 防线：人工。

@@ -77,14 +77,8 @@ const TaskFlow = lazy(() => import('./TaskFlow').then((m) => ({ default: m.TaskF
 /** 一个任务的对话页：上方是执行输出，下方继续输入要求，右侧是进度、上下文和更改 */
 /** project 为空时是 Chat 模式的聊天，不属于任何项目 */
 
-export function TaskView({
-  taskId,
-  project,
-  embed,
-  pane,
-  onClose,
-  jumpSummary,
-}: {
+/** 对话页的参数 */
+export interface TaskViewProps {
   taskId: string
   project?: Project
   /** 放在弹窗里（例如「AI 处理」）：标题栏右边加上弹窗自己的按钮；要跳到别的页面时先收起弹窗 */
@@ -102,7 +96,14 @@ export function TaskView({
   onClose?: () => void
   /** 子对话面板：父对话里点了它的结果卡片（时间戳），打开后滚到最后一份总结 */
   jumpSummary?: number
-}) {
+  /**
+   * 和 pane 一起用：外面（插件整页的栏标题行，例如 UI 设计的对话栏）给一个位置放对话的状态和操作按钮，
+   * 不再画自己那一行标题栏，和右栏子对话挂到页签条上是同一个做法
+   */
+  toolbarSlot?: HTMLElement | null
+}
+
+export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, toolbarSlot: slotProp }: TaskViewProps) {
   const { agents: localAgents, workflows, settings, upsertTask, removeTask, projects: allProjects } = useData()
   const { tasks } = useTasks()
   const nav = useNav()
@@ -145,7 +146,8 @@ export function TaskView({
   const outerChildren = useContext(ChildListCtx)
   const outerNav = useContext(PaneNavCtx)
   // 右栏页签条右端的工具区（ADR 0047）：给了就不画子对话自己的标题栏，按钮挂到那里
-  const toolbarSlot = useContext(PaneToolbarCtx)
+  const ctxSlot = useContext(PaneToolbarCtx)
+  const toolbarSlot = slotProp ?? ctxSlot
   const inToolbar = pane && !!toolbarSlot
   // 父对话和名下子对话之间的信（task-view-children.ts）
   const peerMail = usePeerLetters(task?.messages, task?.inbox)

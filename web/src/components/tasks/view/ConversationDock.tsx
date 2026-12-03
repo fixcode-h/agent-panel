@@ -3,6 +3,7 @@
  * 固定三行（见 ChildrenBar）：计划在上、子任务中间、子对话在下，每行各自不换行，三行都和输入框左对齐。
  * 从 TaskView.tsx 拆出来（重构文档第 13 条）
  */
+import { useConversationKit } from '@/plugins/registry'
 import type { TaskStep } from '@shared/schema'
 import type { TaskPage } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -61,6 +62,8 @@ export interface ConversationDockProps {
 
 export function ConversationDock(p: ConversationDockProps) {
   const { task, apply, composer } = p
+  // 插件对话类型（插件接口 23）的输入框带插件控件，都嵌在插件整页的窄栏里
+  const kit = useConversationKit(task.plugin)
   // 子对话入口只在父对话里显示（右栏和子对话自己的页面不列子对话）；
   // 子任务入口哪里都显示：它派在哪个对话里，就在哪里看
   const showChildren = !p.pane && !task.parentTaskId && p.kids.length > 0
@@ -151,7 +154,9 @@ export function ConversationDock(p: ConversationDockProps) {
           workflowName={p.workflowName}
           node={p.node}
           // 有输入框时上下文圆环在输入框工具条里（设计稿），这里不重复
-          hideContext={!!composer}
+          // 插件整页里嵌的对话（UI 设计的对话栏）很窄：上下文圆环不放输入框里（发送键才能和开关排在一行），挪到这一行
+          hideContext={!!composer && !kit}
+          compact={!!kit}
           inRail={p.inRail}
           onTask={apply}
           // 子对话自己的面板里不再套一层右栏

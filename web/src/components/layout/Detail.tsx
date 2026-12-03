@@ -160,7 +160,18 @@ export function IssueBar({
   )
 }
 
-export function SaveIndicator({ status, error, invalid }: { status: SaveStatus; error: string; invalid?: string }) {
+/** compact：窄的标题行里（例如 UI 设计的对话栏）「保存中」「已自动保存」只留图标，文字放悬停提示；出错照旧写全 */
+export function SaveIndicator({
+  status,
+  error,
+  invalid,
+  compact,
+}: {
+  status: SaveStatus
+  error: string
+  invalid?: string
+  compact?: boolean
+}) {
   if (invalid)
     return (
       <span className="flex items-center gap-1.5 text-xs text-warning">
@@ -175,17 +186,12 @@ export function SaveIndicator({ status, error, invalid }: { status: SaveStatus; 
         {t('保存失败：{error}', { error })}
       </span>
     )
-  if (status === 'pending' || status === 'saving')
-    return (
-      <span className="flex items-center gap-1.5 text-xs text-subtle">
-        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        {t('保存中')}
-      </span>
-    )
+  const saving = status === 'pending' || status === 'saving'
+  const label = saving ? t('保存中') : t('已自动保存')
   return (
-    <span className="flex items-center gap-1.5 text-xs text-subtle">
-      <Check className="h-3.5 w-3.5" />
-      {t('已自动保存')}
+    <span className="flex shrink-0 items-center gap-1.5 text-xs text-subtle" title={compact ? label : undefined}>
+      {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+      {compact ? <span className="sr-only">{label}</span> : label}
     </span>
   )
 }
