@@ -1023,6 +1023,7 @@ await runShard('子对话运行与监管', async (api) => {
         { id: 'S2', parent: 'S1', role: 'fault', file: 'src/badge.ts', fn: '读旧快照' },
       ],
       evidence: '日志「[badge] stale 3」← badge.ts:14 读的是旧快照',
+      gist: '数量按渲染前的旧值算，所以少加了一次',
       rootCause: 'setCount 读的是渲染前的快照',
       confirmed: true,
       excluded: '接口返回慢：日志里 50ms 就回来了',
