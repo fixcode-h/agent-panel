@@ -309,49 +309,52 @@ export function ChatComposer({
         {tools}
         <span className="flex-1" />
         {hint && <BlockedHint text={hint} />}
-        {leading}
-        {actions ??
-          (running ? (
-            <>
-              {typed && onQueue && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    // 排队也算发出去了：不能还挂着上一次被拦下时的「为什么没发出去」
-                    clearHint()
-                    onQueue()
-                  }}
-                  disabled={sending}
-                  title={t('等这一轮结束再发')}
-                  className={cn(
-                    'inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 text-footnote text-muted transition-colors hover:bg-sel hover:text-fg disabled:opacity-40',
-                    sm ? 'h-7' : 'h-8',
-                  )}
-                >
-                  <ListPlus className="h-3.5 w-3.5" />
-                  {t('排队')}
-                </button>
-              )}
-              {typed && (
-                <SendButton
-                  onClick={submit}
-                  disabled={!ready || !!disabled}
-                  sending={sending}
-                  size={size}
-                  title={!ready || disabled ? blocker : t('交给正在进行的这一轮（Enter）')}
-                />
-              )}
-              {onStop && <StopButton onClick={onStop} size={size} />}
-            </>
-          ) : (
-            <SendButton
-              onClick={submit}
-              disabled={!ready || !!disabled}
-              sending={sending}
-              size={size}
-              title={!ready || disabled ? blocker : undefined}
-            />
-          ))}
+        {/* 右下角的上下文圆环和发送 / 停止键是一组：换行时一起换到下一行的右边，不让发送键单独落一行 */}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {leading}
+          {actions ??
+            (running ? (
+              <>
+                {typed && onQueue && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // 排队也算发出去了：不能还挂着上一次被拦下时的「为什么没发出去」
+                      clearHint()
+                      onQueue()
+                    }}
+                    disabled={sending}
+                    title={t('等这一轮结束再发')}
+                    className={cn(
+                      'inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 text-footnote text-muted transition-colors hover:bg-sel hover:text-fg disabled:opacity-40',
+                      sm ? 'h-7' : 'h-8',
+                    )}
+                  >
+                    <ListPlus className="h-3.5 w-3.5" />
+                    {t('排队')}
+                  </button>
+                )}
+                {typed && (
+                  <SendButton
+                    onClick={submit}
+                    disabled={!ready || !!disabled}
+                    sending={sending}
+                    size={size}
+                    title={!ready || disabled ? blocker : t('交给正在进行的这一轮（Enter）')}
+                  />
+                )}
+                {onStop && <StopButton onClick={onStop} size={size} />}
+              </>
+            ) : (
+              <SendButton
+                onClick={submit}
+                disabled={!ready || !!disabled}
+                sending={sending}
+                size={size}
+                title={!ready || disabled ? blocker : undefined}
+              />
+            ))}
+        </div>
       </div>
     </div>
   )
