@@ -88,9 +88,13 @@ export function labelOf(d: Diagnosis, list: Diagnosis[]): { ver: string; round: 
 const lastCore = (list: Diagnosis[]) =>
   [...list].reverse().find((d) => phaseOf(d) === 'evidence' || phaseOf(d) === 'cause')
 
+/** 不用改代码时用户怎么处理：步骤（用户 2026-12-03 定）和说明合成一段文字 */
+export const noFixText = (n: NonNullable<Diagnosis['noFix']>) =>
+  [...(n.steps ?? []).map((x, i) => `${i + 1}. ${x}`), n.how.trim()].filter(Boolean).join('\n')
+
 /** 这一版结论是「不用改代码」（分析稿 B5）：只看根因那一版带没带 noFix */
 export const noFixOf = (d: Pick<Diagnosis, 'noFix' | 'phase' | 'confirmed'> | undefined) =>
-  d && phaseOf(d) === 'cause' && d.noFix?.how.trim() ? d.noFix : undefined
+  d && phaseOf(d) === 'cause' && (d.noFix?.how.trim() || d.noFix?.steps?.length) ? d.noFix : undefined
 
 /** 不用改代码的几类在界面上的说法 */
 export const NOFIX_TEXT = (): Record<NonNullable<Diagnosis['noFix']>['kind'], string> => ({
@@ -334,7 +338,7 @@ answers 按编号逐条回应每一条标注（补充信息写 stance: used，�
 - 加完能自己复现（跑测试、跑命令）就自己跑，分析后再交报告（还没定论交 phase: evidence，证实了交 phase: cause）。
 - 自己复现不了：调用 request_logs 写清复现步骤、日志在哪、过滤条件，然后结束这一轮，等用户贴日志。${notes}${overall}`
   if (phase === 'cause' && noFixOf(d))
-    return `用户同意了第 ${v} 版的结论：不用改代码（${noFixOf(d)!.how.trim().slice(0, 300)}）。
+    return `用户同意了第 ${v} 版的结论：不用改代码（${noFixText(noFixOf(d)!).slice(0, 300)}）。
 - 不要改任何代码；在回复里按这个结论一步步告诉用户怎么处理（改哪项配置、怎么处理数据、正确的用法）。
 - ${CLEANUP}
 - 然后请父对话收尾（submit_merge），tests 写「不用改代码，没有要跑的测试」。${notes}${overall}`

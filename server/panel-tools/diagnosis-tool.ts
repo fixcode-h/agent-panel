@@ -128,7 +128,13 @@ const CASE_PROPS = {
         enum: ['config', 'data', 'design', 'usage', 'external'],
         description: 'config 改配置、data 处理数据、design 本来就是这么设计的、usage 用法不对、external 外部依赖的问题',
       },
-      how: text('用户怎么处理：改哪项配置、怎么处理数据、正确的用法是什么，一步一行'),
+      how: text('补充说明：为什么这样处理就好了（步骤写在 steps）'),
+      steps: {
+        type: 'array',
+        items: { type: 'string' },
+        description:
+          '用户要做的操作，一步一项、按顺序（最多 8 步）：改哪项配置、怎么处理数据、正确的用法；最后一步写怎样算处理好（例如「用新包在移动端换色，颜色能变就好了」），做完还不行时怎么办也单独写一步',
+      },
     },
   },
   rating: {
@@ -245,12 +251,16 @@ const CASE_PROPS = {
   chain: {
     type: 'array',
     description:
-      '证据链三环，按顺序各一项：trigger 触发（什么操作、什么输入）→ fault 出错点（哪段代码在什么条件下做错了什么）→ symptom 现象（用户看到什么）；每环 proof 写证据（日志原文、测试输出、path:line）',
+      '因果链：按发生顺序一步一项，3–6 步。trigger 触发（什么操作、什么条件）→ 需要时加 link 中间环节（数据缺了什么、返回值怎么往上传）→ fault 出错点（哪段代码在什么条件下做错了什么）→ 需要时再加 link（连锁反应）→ symptom 现象（用户看到什么）。报告卡片上画成分步链条，所以 text 每步只写一件事、一句话（30 字左右），资源名、文件名放 sub；每步 proof 写证据（日志原文、测试输出、path:line）',
     items: {
       type: 'object',
       properties: {
-        step: { type: 'string', enum: ['trigger', 'fault', 'symptom'] },
-        text: text('这一环：一句话'),
+        step: { type: 'string', enum: ['trigger', 'link', 'fault', 'symptom'] },
+        label: text(
+          '卡片上这一步的短名，6 个字以内（数据缺口、连锁）；不写按 step 显示（触发 / 中间 / 出错点 / 现象）',
+        ),
+        text: text('这一步：一句话，只写一件事'),
+        sub: text('这一步涉及的资源名、文件名、槽位名（卡片上放在下面一行小字）'),
         proof: text('证据的一句说明（原文不要抄在这里，写进 quotes / codeRefs，用 refs 引用编号）'),
         refs: {
           type: 'array',
@@ -494,7 +504,12 @@ const TEXT_PROPS = {
   repro: text('复现：命令 / 测试 / 操作和本轮的真实输出、复现率'),
   location: text('模块和层；调用栈也可以写在 stack 里'),
   evidence: text('证据链：现象 ← 日志原文或测试输出 ← 代码 path:line 的条件或赋值'),
-  rootCause: text('根因：一两句；还没证实就写成「假设：……，用 X 确认」'),
+  gist: text(
+    '一句白话结论（根因、方案阶段必填，60 字以内）：不写代码名、资源名、标志位，读完就知道哪坏了、为什么坏、用户看到什么。例：「旧客户端包里壁炉缺了 4 个色槽的材质，换色整批失败，所以颜色不变、按钮也选不上。」报告卡片的第一句就是它',
+  ),
+  rootCause: text(
+    '根因的技术结论，一句话：在〈什么条件下〉，`文件:行` 的 `代码`〈做错了什么〉，所以〈现象〉；还没证实就写成「假设：……，用 X 确认」。因果的每一步写进 chain，排除别的方向的依据写进 hypotheses（status: excluded），都不要塞进这里',
+  ),
   confirmed: {
     type: 'boolean',
     description: '根因已经用日志或测试证实；只是假设时写 false',

@@ -92,6 +92,7 @@ import { applyLocalAppearance } from '@/lib/appearance'
 import { PluginSpecimens } from './PluginSpecimens'
 import { ReportCompareSpecimen } from './ReportCompareSpecimen'
 import { ChatQuotesSpecimen } from './ChatQuotesSpecimen'
+import { CauseChainSpecimen } from './CauseChainSpecimen'
 import { WebFrameSpecimen } from './WebFrameSpecimen'
 import { ToastSpecimen } from './ToastSpecimen'
 import { ScrollbarSpecimen } from './ScrollbarSpecimen'
@@ -529,6 +530,9 @@ export function ComponentsSection({ value, onChange }: { value: Appearance; onCh
         </Specimen>
         <Specimen name="ChatQuotes" tune={['statusPill']}>
           <ChatQuotesSpecimen />
+        </Specimen>
+        <Specimen name="CauseChain" tune={['causeChain']}>
+          <CauseChainSpecimen />
         </Specimen>
         <Specimen name="WebFrame">
           <WebFrameSpecimen />

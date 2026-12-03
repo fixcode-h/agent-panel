@@ -52,6 +52,7 @@ import { EN_MCP_PROXY } from './en/mcp-proxy.ts'
 import { EN_TURN_OUTPUTS } from './en/turn-outputs.ts'
 import { EN_TURN_SCOPE } from './en/turn-scope.ts'
 import { EN_FOLD_BAR } from './en/fold-bar.ts'
+import { EN_CAUSE_CHAIN } from './en/cause-chain.ts'
 import { EN_FOLD_RULES } from './en/fold-rules.ts'
 import { EN_RUN_STEPS } from './en/run-steps.ts'
 import { EN_STOP_BUTTON } from './en/stop-button.ts'
@@ -122,6 +123,7 @@ export const EN: Record<string, string> = {
   ...EN_TURN_OUTPUTS,
   ...EN_TURN_SCOPE,
   ...EN_FOLD_BAR,
+  ...EN_CAUSE_CHAIN,
   ...EN_FOLD_RULES,
   ...EN_RUN_STEPS,
   ...EN_STOP_BUTTON,

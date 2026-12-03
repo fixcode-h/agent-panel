@@ -56,6 +56,7 @@ const base = (over: Partial<DiagnosisInput> = {}): DiagnosisInput => ({
   ],
   evidence: '见 V1',
   rootCause: '部分槽位失败时没有回滚',
+  gist: '重试间隔算错了单位，等的时间越来越长',
   confirmed: true,
   fix: '失败时整体回滚',
   files: ['Applier.cpp'],

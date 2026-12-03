@@ -16,7 +16,7 @@ import {
   fillDiagnosis,
   type DiagnosisCard,
 } from './diagnosis-card.ts'
-import { causeInPlan, KIND_TEXT, logFilesOf, NOFIX_TEXT, noFixOf, phaseOf } from './phase.ts'
+import { causeInPlan, KIND_TEXT, logFilesOf, noFixOf, phaseOf } from './phase.ts'
 import { codeTerms } from './terms.ts'
 import { t } from '../i18n.ts'
 import { alert, at, px, sec, table } from './md.ts'
@@ -36,7 +36,6 @@ import {
   logBlockMd,
   outcomesMd,
   quotesMd,
-  refsMd,
   reproKindMd,
 } from './quotes-md.ts'
 
@@ -120,18 +119,45 @@ function optionsTable(d: Diagnosis): string {
   )
 }
 
-/** 证据链：三环一环一条，证据跟在下面；只有一段文字的旧档案照原样显示 */
-function chainOf(d: Diagnosis): string {
-  if (!d.chain.length) return px(d.evidence)
-  const name = { trigger: t('触发'), fault: t('出错点'), symptom: t('现象') }
-  const lack = (['trigger', 'fault', 'symptom'] as const).filter((s) => !d.chain.some((x) => x.step === s))
+/** 为什么不是别的（用户 2026-12-03 定）：已排除的假设和 excluded 单列一节，不混在根因里 */
+function ruledOutMd(d: Diagnosis): string {
   return [
-    d.chain
-      .map(
-        (x) =>
-          `- **${name[x.step]}**：${codeTerms(x.text)}${x.proof.trim() ? `\n  - ${t('证据')}：${codeTerms(x.proof)}` : ''}${x.refs.length ? `\n  - ${refsMd(x.refs)}` : ''}`,
-      )
-      .join('\n'),
+    table(
+      [t('怀疑过'), t('依据')],
+      d.hypotheses.filter((h) => h.status === 'excluded').map((h) => [h.id ? `${h.id} ${h.text}` : h.text, h.basis]),
+    ),
+    px(d.excluded),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+/**
+ * 证据链：一步一行的表（步骤、证据、原文编号），和卡片上的因果链按编号对上；只有一段文字的旧档案照原样显示。
+ * brief 时不重复每一步的说法（卡片上已经画了，用户 2026-12-03 报两处一字不差）
+ */
+function chainOf(d: Diagnosis, brief = false): string {
+  if (!d.chain.length) return px(d.evidence)
+  const name = { trigger: t('触发'), link: t('中间'), fault: t('出错点'), symptom: t('现象') }
+  const lack = (['trigger', 'fault', 'symptom'] as const).filter((s) => !d.chain.some((x) => x.step === s))
+  const step = (x: Diagnosis['chain'][number], i: number) => `${i + 1} ${(x.label ?? '').trim() || name[x.step]}`
+  const refs = (x: Diagnosis['chain'][number]) => x.refs.map((r) => `**${r}**`).join('、')
+  return [
+    brief
+      ? // 一条都没引原文编号时不留一列「—」
+        d.chain.some((x) => x.refs.length)
+        ? table(
+            [t('步骤'), t('证据'), t('原文')],
+            d.chain.map((x, i) => [step(x, i), x.proof, refs(x)]),
+          )
+        : table(
+            [t('步骤'), t('证据')],
+            d.chain.map((x, i) => [step(x, i), x.proof]),
+          )
+      : table(
+          [t('步骤'), t('这一步'), t('证据'), t('原文')],
+          d.chain.map((x, i) => [step(x, i), x.text, x.proof, refs(x)]),
+        ),
     lack.length && alert('caution', t('证据链缺了：{steps}', { steps: lack.map((s) => name[s]).join('、') })),
   ]
     .filter(Boolean)
@@ -386,16 +412,13 @@ export function diagnosisView(d: Diagnosis, prev?: Diagnosis, opts: DiagnosisVie
   } else if (phase === 'cause' || withCause) {
     main = [
       ...head,
+      // 用户 2026-12-03 定：卡片上是白话结论、因果链和「你要做什么」（不用改代码时），这里只放技术结论、
+      // 每一步的证据和「为什么不是别的」，不再重说一遍；其余的依据收进「依据和背景」
       sec(rootTitle, root),
+      sec(t('每一步的证据'), chainOf(d, true)),
+      sec(t('为什么不是别的'), ruledOutMd(d)),
       structSec(t('调用栈')),
-      // 不用改代码（分析稿 B5）：怎么处理放在根因下面，用户同意的就是这一段
-      sec(t('怎么处理（不用改代码）'), noFixOf(d) ? `**${NOFIX_TEXT()[d.noFix!.kind]}**\n\n${px(d.noFix!.how)}` : ''),
-      sec(t('期望和实际'), expectMd(d)),
-      sec(t('证据链'), chainOf(d)),
       sec(t('Agent 亲手验证'), selfChecksMd(d)),
-      sec(t('原文'), quotes),
-      sec(t('根因怎么解释每一条现象'), consistency),
-      sec(t('引入点'), attribution),
       ...(withCause
         ? [
             sec(t('候选方案'), d.options.length > 1 ? optionsTable(d) : ''),
@@ -411,12 +434,15 @@ export function diagnosisView(d: Diagnosis, prev?: Diagnosis, opts: DiagnosisVie
       earlySec,
     ]
     back = [
+      bg(t('期望和实际'), expectMd(d)),
+      bg(t('原文'), quotes),
+      bg(t('根因怎么解释每一条现象'), consistency),
+      bg(t('引入点'), attribution),
       bg(t('现象'), px(d.symptom)),
       bg(t('复现'), repro),
       bg(t('时间线'), timeline),
       bg(t('位置'), location),
       bg(t('假设'), hypotheses),
-      bg(t('已排除'), px(d.excluded)),
     ]
   } else if (phase === 'plan') {
     main = [

@@ -925,6 +925,7 @@ test('父对话派来的 Bug（ADR 0045）：子对话有 submit_diagnosis，交
       ],
       evidence: '日志 ← login.ts:44',
       rootCause: '单位不对',
+      gist: '重试间隔算错了单位，等的时间越来越长',
       confirmed: true,
       excluded: '',
       fix: '换成次数上限',

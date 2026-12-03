@@ -407,6 +407,15 @@ export const COMP_SPEC = {
     bg: color('panel'),
     panelBg: color('panel'),
   },
+  /**
+   * 因果链（web/src/components/ui/cause-chain.tsx，诊断报告根因卡片上「怎么一步步出错的」，用户 2026-12-03 定）：
+   * dir 竖排一步一行 / 横排用箭头连起来（组件读设置里的值）；sub 每步下面那行资源名、文件名的小字；fault 出错点圆点的颜色
+   */
+  causeChain: {
+    dir: pick('column', { column: 'column', row: 'row' }),
+    sub: bool(true, 'block', 'none'),
+    fault: hue('red'),
+  },
   empty: {
     radius: px(10, 0, 24),
     bg: color('none'),

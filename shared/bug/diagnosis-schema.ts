@@ -358,6 +358,11 @@ export type BugSelfCheck = z.infer<typeof BugSelfCheck>
 
 /** 档案里结构化的几块（ADR 0046）：诊断报告的每一版都带着，草稿也是这几块 */
 export const BugCaseFields = {
+  /**
+   * 一句白话结论（用户 2026-12-03 定）：不带代码名、资源名，读完就知道哪坏了、为什么坏，报告卡片的第一句。
+   * rootCause 留作技术结论（文件:行 + 代码），因果每一步写进 chain
+   */
+  gist: str(300),
   level: BugLevel.catch('standard').default('standard'),
   levelNote: str(1000),
   stack: z.array(BugHop).catch([]).default([]),
@@ -376,7 +381,12 @@ export const BugCaseFields = {
    * 根因那一版带上它，用户同意后不再出修复方案，按 how 告诉用户怎么处理后直接收尾
    */
   noFix: z
-    .object({ kind: z.enum(['config', 'data', 'design', 'usage', 'external']).catch('config'), how: str(2000) })
+    .object({
+      kind: z.enum(['config', 'data', 'design', 'usage', 'external']).catch('config'),
+      how: str(2000),
+      /** 用户要做的操作，一步一项、写到怎样算处理好（用户 2026-12-03 定）；卡片上画成编号步骤，没写时显示 how */
+      steps: z.array(z.string().max(500)).max(8).optional().catch(undefined),
+    })
     .optional()
     .catch(undefined),
   consistency: z
@@ -410,12 +420,18 @@ export const BugCaseFields = {
     .catch(undefined),
   /** 根因还没找到时：下一步要加的日志、要用户提供什么 */
   next: str(3000),
-  /** 证据链三环：trigger 触发 → fault 出错点 → symptom 现象，每环一句话加证据（日志原文、测试输出、path:line） */
+  /**
+   * 因果链：trigger 触发 → fault 出错点 → symptom 现象，每步一句话加证据（日志原文、测试输出、path:line）。
+   * 用户 2026-12-03 定：中间的连锁反应（数据缺口、返回值往上传）单独成步（link），按发生顺序排，3–6 步；
+   * label 是卡片上这一步的短名（数据缺口、连锁），不写按 step 显示；sub 是这一步涉及的资源名、文件名，卡片上放小字
+   */
   chain: z
     .array(
       z.object({
-        step: z.enum(['trigger', 'fault', 'symptom']).catch('fault').default('fault'),
+        step: z.enum(['trigger', 'link', 'fault', 'symptom']).catch('fault').default('fault'),
+        label: str(12),
         text: str(1500),
+        sub: str(500),
         proof: str(2000),
         /** 这一环引用的原文编号（quotes 的 Q1、codeRefs 的 C1）：面板核对编号存在，报告上带原文 */
         refs: z.array(z.string().max(20)).max(10).catch([]).default([]),

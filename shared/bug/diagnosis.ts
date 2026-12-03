@@ -77,7 +77,7 @@ const mergeCase = (task: Pick<Task, 'bug'>, input: DiagnosisInput) => {
   // 只写了「具体改动」没写 files：要改的文件按它补，收尾核对照样有依据
   if (!c.files.length && c.changes.length) c.files = c.changes.map((x) => x.file).filter(Boolean)
   // noFix 传 {}（how 是空的）就是去掉：之前判成不用改代码、后来发现要改
-  if (c.noFix && !c.noFix.how.trim()) c.noFix = undefined
+  if (c.noFix && !c.noFix.how.trim() && !c.noFix.steps?.length) c.noFix = undefined
   return c
 }
 
@@ -175,6 +175,21 @@ function evidenceProblem(c: BugCase, input: DiagnosisInput, list: Diagnosis[]): 
     : ''
 }
 
+/**
+ * 一句白话结论（用户 2026-12-03 定：报告第一句要让人一读就懂）：根因那一版必填，不带代码名、不写长句。
+ * 只查写法，不评内容
+ */
+export function gistProblem(c: Pick<BugCase, 'gist'>): string {
+  const g = c.gist.trim()
+  if (!g)
+    return 'gist 要写一句白话结论（60 字以内）：不写代码名、资源名、标志位，读完就知道哪坏了、为什么坏、用户看到什么。例：「旧客户端包里壁炉缺了 4 个色槽的材质，换色整批失败，所以颜色不变、按钮也选不上。」技术细节留在 rootCause 和 chain。'
+  if (g.includes('`'))
+    return 'gist 是给人一读就懂的白话结论，不放反引号里的代码名、资源名：把它们换成说法（「壁炉的 4 个色槽」「换色函数」），具体名字写进 rootCause 和 chain 的 sub。'
+  if ([...g].length > 80)
+    return `gist 写了 ${[...g].length} 个字，太长了：只留一句（60 字以内），哪坏了、为什么坏、用户看到什么；细节写进 rootCause 和 chain。`
+  return ''
+}
+
 /** 根因：证据链三环、引入点；标准以上要变更时间线和一致性，深入要两个假设 */
 function causeProblem(c: BugCase): string {
   const need: [string, boolean][] = [
@@ -187,6 +202,8 @@ function causeProblem(c: BugCase): string {
   if (empty.length) return `根因这一版缺这些小节：${empty.join('、')}。`
   if (!c.confirmed)
     return '根因还没证实（confirmed 是 false）：交 phase: evidence，写这一轮要加的日志，用户复现贴日志后再分析。'
+  const gist = gistProblem(c)
+  if (gist) return gist
   const a = c.attribution
   if (!a || (a.category === 'unknown' && !a.note.trim())) return ATTRIBUTION_NEED
   // 是代码改动引入的就要说清是谁提交的（用户 2026-11-10 定）；Git 里写了提交号面板会自己取，这里只拦两样都没有的

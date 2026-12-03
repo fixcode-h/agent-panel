@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setLang } from '../i18n.ts'
 import { Diagnosis } from './diagnosis-schema.ts'
-import { diagnosisCard } from './diagnosis-card.ts'
+import { diagnosisCard, gistOf } from './diagnosis-card.ts'
+import { gistProblem } from './diagnosis.ts'
 import { diagnosisMarkdown, diagnosisView } from './diagnosis-md.ts'
 
 /** 诊断报告按步骤排（用户 2026-11-07 确认的设计稿「诊断报告各步骤内容」）：决策卡、这一步要审的、收起的依据和背景 */
@@ -70,7 +71,18 @@ test('根因页：证据链三环、关键代码按真实行号、缺环标出�
     list: [d],
     snippet: 'const left = items.size\nif (left === 0) return\nemit()',
   })
-  assert.match(v.main, /- \*\*触发\*\*：删最后一件\n {2}- 证据：复现第 2 步/)
+  // 每一步的证据是一张表，和卡片上的因果链按编号对上；每一步的说法只在卡片上（用户 2026-12-03 报两处重复）
+  assert.match(v.main, /## 每一步的证据\n\| 步骤 \| 证据 \|\n/)
+  assert.match(v.main, /\| 1 触发 \| 复现第 2 步 \|/)
+  assert.doesNotMatch(v.main, /删最后一件 \|/)
+  const card = diagnosisCard(d, { list: [d] })
+  assert.deepEqual(
+    card.steps.map((s) => [s.label, s.text, s.tone]),
+    [
+      ['触发', '删最后一件', 'neutral'],
+      ['出错点', '`left=0` 时提前 return', 'danger'],
+    ],
+  )
   assert.match(v.main, /\[!CAUTION\]\n> 证据链缺了：现象/)
   assert.match(v.main, /出错位置：`web\/src\/cart\/store\.ts:49`\n\n```ts start=48 mark=49\nconst left/)
   assert.match(v.main, /已经想好修法，同意根因后单独交一版方案给你确认/)
@@ -161,4 +173,13 @@ test('决策卡：根因等级、把握百分比和提交人（用户 2026-11-10
   const ce = diagnosisCard(e, { list: [e] })
   assert.equal(ce.rating, undefined)
   assert.equal(ce.origin, undefined)
+})
+
+test('白话结论（用户 2026-12-03 定）：有 gist 用 gist；旧报告取根因第一句，不把整段搬上卡片；写法不对退回', () => {
+  assert.equal(gistOf({ gist: '角标没归零', rootCause: '很长的一段' }), '角标没归零')
+  assert.equal(gistOf({ gist: '', rootCause: '移动端只画 LOD3。旧包缺材质；所以换色失败' }), '移动端只画 LOD3。')
+  assert.match(gistProblem({ gist: '' }), /gist 要写一句白话结论/)
+  assert.match(gistProblem({ gist: '`GetOrCreateDynamicMaterial` 返回 null' }), /不放反引号/)
+  assert.match(gistProblem({ gist: '长'.repeat(81) }), /太长了/)
+  assert.equal(gistProblem({ gist: '旧包里壁炉缺了 4 个色槽的材质，换色整批失败' }), '')
 })

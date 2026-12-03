@@ -45,6 +45,7 @@ const input = (over: Partial<DiagnosisInput> = {}): DiagnosisInput => ({
   ],
   evidence: '日志「[login] retry 3」← login.ts:44 retries < max 永远为真',
   rootCause: 'max 用的是秒，retries 按次数累加',
+  gist: '重试间隔算错了单位，等的时间越来越长',
   confirmed: true,
   excluded: '后端超时：日志里请求 200ms 就回来了',
   fix: 'login.ts:44 把 max 换成次数上限常量',
@@ -739,7 +740,7 @@ test('快速级别：根因和修复方案合成一版交，用户确认一次�
   const md = diagnosisMarkdown(tk.bug!.diagnoses![0], undefined, { list: tk.bug?.diagnoses })
   assert.match(md, /根因和修复方案一起确认/)
   assert.match(md, /## 根因（已证实）\nmax 用的是秒/)
-  assert.match(md, /## 证据链/)
+  assert.match(md, /## 每一步的证据/)
   ok(decideDiagnosis(tk, 1, yes, id))
   assert.deepEqual(editScope(tk.bug!.diagnoses!), { files: ['web/src/lib/login.ts'] })
   assert.match(diagnosisMarkdown(tk.bug!.diagnoses![0], undefined, { list: tk.bug?.diagnoses }), /你同意了根因和方案/)
@@ -916,8 +917,8 @@ test('不用改代码（分析稿 B5）：根因带 noFix，同意后不交方�
   assert.equal(diagnosisGate(tk, []), '')
   assert.match(diagnosisGate(tk, ['web/src/lib/login.ts']), /不用改代码.*login\.ts/)
   const md = diagnosisMarkdown(d, undefined, { list: tk.bug?.diagnoses })
-  assert.match(md, /不用改代码：改配置/)
-  assert.match(md, /怎么处理（不用改代码）[\s\S]*retry\.max 改成 3/)
+  assert.match(md, /你要做什么\*\*（不用改代码 · 改配置）/)
+  assert.match(md, /你要做什么[\s\S]*retry\.max 改成 3/)
   // 传 {} 去掉：之后照常要交修复方案
   const tk2 = bugTask()
   ok(updateBugCase(tk2, { noFix: { kind: 'config', how: 'x' } } as unknown as DiagnosisInput))

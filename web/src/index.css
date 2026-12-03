@@ -1204,6 +1204,9 @@ body,
   --c-sectionRail-labels: block;
   --c-sectionRail-bg: var(--panel);
   --c-sectionRail-panelBg: var(--panel);
+  --c-causeChain-dir: column;
+  --c-causeChain-sub: block;
+  --c-causeChain-fault: var(--danger);
   --c-countBadge-size: 18px;
   --c-countBadge-bg: var(--danger);
   --c-countBadge-ring: var(--card);
