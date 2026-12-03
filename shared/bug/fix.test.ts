@@ -49,6 +49,7 @@ const input = (over: Partial<DiagnosisInput> = {}): DiagnosisInput => ({
   ],
   evidence: '日志 retry 3',
   rootCause: 'max 用的是秒，retries 按次数累加',
+  gist: '重试间隔算错了单位，等的时间越来越长',
   confirmed: true,
   fix: 'login.ts 把 max 换成次数上限常量',
   files: ['web/src/lib/login.ts'],

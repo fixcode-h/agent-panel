@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { BadgeCheck, ChevronRight, CircleAlert, TriangleAlert, UserRound } from 'lucide-react'
 import type { DiagnosisCard as Card } from '@shared/bug/diagnosis-card'
 import { t } from '@shared/i18n'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Collapse } from '@/components/ui/collapse'
+import { CauseChain } from '@/components/ui/cause-chain'
 import { Markdown } from './Markdown'
 
 /** 卡片里的一行 Markdown（行内代码、文件标记照常）：去掉段落的上下边距，跟着外层的字号 */
@@ -15,6 +16,7 @@ const INLINE = '[&_p]:my-0 [&_p]:text-[length:inherit] [&_p]:leading-[inherit]'
  * 内容由 shared/bug/diagnosis-card.ts 算，这里只管样式：和请求卡一样的卡片底，左边一道主题色竖线
  */
 export function DiagnosisCard({ card, teamNames }: { card: Card; teamNames: Set<string> }) {
+  const inline = (s: string) => <Markdown text={s} teamNames={teamNames} className={cn(INLINE, 'min-w-0')} />
   return (
     <section
       aria-label={t('结论')}
@@ -40,11 +42,21 @@ export function DiagnosisCard({ card, teamNames }: { card: Card; teamNames: Set<
         teamNames={teamNames}
         className={cn(INLINE, 'mt-2 text-heading font-semibold text-fg [&_p+p]:mt-1')}
       />
+      {card.steps.length > 0 && (
+        <div className="mt-3" data-diagnosis-steps>
+          <div className="mb-1.5 text-footnote text-subtle">{t('怎么一步步出错的')}</div>
+          <CauseChain steps={card.steps} render={inline} />
+        </div>
+      )}
+      {card.fix ? (
+        <FixBox card={card} render={inline} />
+      ) : (
+        <p className="mt-1.5 text-body text-muted">
+          <span className="font-medium text-fg">{t('要你做的：')}</span>
+          {card.todo}
+        </p>
+      )}
       <CauseStrip card={card} teamNames={teamNames} />
-      <p className="mt-1.5 text-body text-muted">
-        <span className="font-medium text-fg">{t('要你做的：')}</span>
-        {card.todo}
-      </p>
       {card.attention.length > 0 && (
         <ul
           aria-label={t('要注意')}
@@ -71,6 +83,31 @@ export function DiagnosisCard({ card, teamNames }: { card: Card; teamNames: Set<
         </div>
       )}
     </section>
+  )
+}
+
+/**
+ * 不用改代码时「你要做什么」（用户 2026-12-03 定）：编号的操作步骤、补充说明，最下面一行是同意 / 不同意各会怎样。
+ * 旧报告只有 how 时把 how 当成一段说明
+ */
+function FixBox({ card, render }: { card: Card; render: (s: string) => ReactNode }) {
+  const fix = card.fix!
+  return (
+    <div data-diagnosis-fix className="mt-3.5 rounded-lg border border-accent/35 bg-accent/6 px-3.5 py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-body font-semibold text-fg">{t('你要做什么')}</span>
+        <Badge tone="accent">{`${t('不用改代码')} · ${fix.kind}`}</Badge>
+      </div>
+      {fix.steps.length > 0 && (
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-body text-fg marker:text-subtle">
+          {fix.steps.map((s, i) => (
+            <li key={i}>{render(s)}</li>
+          ))}
+        </ol>
+      )}
+      {fix.how && <div className="mt-1.5 text-body text-muted">{render(fix.how)}</div>}
+      <p className="mt-2 text-footnote text-subtle">{card.todo}</p>
+    </div>
   )
 }
 
@@ -120,13 +157,7 @@ function CauseStrip({ card, teamNames }: { card: Card; teamNames: Set<string> })
               <span className="text-footnote font-medium text-muted">%</span>
             </span>
           </div>
-          {rating.why && (
-            <Markdown
-              text={rating.why}
-              teamNames={teamNames}
-              className={cn(INLINE, 'mt-1.5 text-footnote text-muted')}
-            />
-          )}
+          {rating.why && <RatingWhy why={rating.why} percent={rating.percent} teamNames={teamNames} />}
         </div>
       )}
       {origin && (
@@ -154,6 +185,27 @@ function CauseStrip({ card, teamNames }: { card: Card; teamNames: Set<string> })
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/** 把握的依据（用户 2026-12-03 定）：一大段理由挤在卡片里，默认收成一行「为什么是 N%」，点开再看 */
+function RatingWhy({ why, percent, teamNames }: { why: string; percent: number; teamNames: Set<string> }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mt-1.5">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex cursor-pointer items-center gap-0.5 text-footnote text-subtle hover:text-fg"
+      >
+        <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-90')} />
+        {t('为什么是 {n}%', { n: percent })}
+      </button>
+      <Collapse open={open}>
+        <Markdown text={why} teamNames={teamNames} className={cn(INLINE, 'mt-1 text-footnote text-muted')} />
+      </Collapse>
     </div>
   )
 }

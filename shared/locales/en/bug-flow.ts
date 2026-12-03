@@ -228,8 +228,6 @@ export const EN_BUG_FLOW: Record<string, string> = {
   用法不对: 'used the wrong way',
   外部依赖的问题: 'external dependency',
   不用改代码: 'No code change',
-  '不用改代码：{kind}': 'No code change: {kind}',
-  '怎么处理（不用改代码）': 'What to do (no code change)',
   '你同意了：不用改代码，它在告诉你怎么处理并收尾':
     'You agreed no code change is needed; it is explaining what to do and wrapping up',
   '它查下来不用改代码：同意这个结论，它告诉你怎么处理后收尾；不同意就选中文字标出疑问，点「否决」':

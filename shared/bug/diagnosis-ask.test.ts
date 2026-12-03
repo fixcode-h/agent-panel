@@ -31,6 +31,7 @@ const input = (over: Partial<DiagnosisInput> = {}): DiagnosisInput => ({
   ],
   evidence: '日志「[login] retry 3」← login.ts:44 retries < max 永远为真',
   rootCause: 'max 用的是秒，retries 按次数累加',
+  gist: '重试间隔算错了单位，等的时间越来越长',
   confirmed: true,
   excluded: '后端超时：日志里请求 200ms 就回来了',
   fix: 'login.ts:44 把 max 换成次数上限常量',

@@ -284,6 +284,26 @@ function refsProblem(c: BugCase): string {
   return ''
 }
 
+/** 卡片要一眼看懂（用户 2026-12-03 定）：根因一句、因果分步、排除依据进假设表。只提醒，不拒收 */
+function causeShape(c: BugCase): string[] {
+  const out: string[] = []
+  const n = [...c.rootCause.trim()].length
+  if (n > 200)
+    out.push(`rootCause 写了 ${n} 个字：只留一句技术结论（条件、文件:行、做错了什么、现象），因果的每一步拆进 chain。`)
+  if (/说明(问题)?不是|而不是|排除了?/.test(c.rootCause))
+    out.push(
+      'rootCause 里有排除别的方向的话：写进 hypotheses（status: excluded，basis 写依据），报告上单列「为什么不是别的」。',
+    )
+  if (c.chain.length && c.chain.length < 3)
+    out.push(
+      'chain 只有 {n} 步：按发生顺序拆成 3–6 步（触发 → 中间环节 → 出错点 → 连锁 → 现象），每步一句话。'.replace(
+        '{n}',
+        String(c.chain.length),
+      ),
+    )
+  return out
+}
+
 /** 提醒（不拒收，写进回执）：已证实的结论用了猜测的词、出错点没有代码和日志原文 */
 function reminders(c: BugCase, phase: string): string[] {
   const out: string[] = []
@@ -295,6 +315,7 @@ function reminders(c: BugCase, phase: string): string[] {
         `根因和证据链里有「${words.join('、')}」：已证实的结论不用猜测的词；没证实的写成「假设：……，用 X 确认」。`,
       )
   }
+  if (phase === 'cause' || phase === 'plan') out.push(...causeShape(c))
   if (phase === 'cause') {
     const fault = c.chain.find((x) => x.step === 'fault')
     const kinds = new Map<string, string>([

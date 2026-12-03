@@ -14,6 +14,14 @@ import { t } from '../i18n.ts'
 
 export type CardTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
+/** 因果链的一步（Markdown 行内）：label 短名、text 一句话、sub 下面一行小字 */
+export interface CardStep {
+  label: string
+  text: string
+  sub: string
+  tone: 'neutral' | 'warning' | 'danger' | 'accent'
+}
+
 export interface DiagnosisCard {
   /** 状态胶囊：等你确认 / 等你复现 / 你同意了…… */
   status: { text: string; tone: CardTone }
@@ -29,6 +37,13 @@ export interface DiagnosisCard {
    */
   rating?: { tier: 'low' | 'mid' | 'high'; label: string; hint: string; percent: number; why: string }
   origin?: { change: string; title: string; author: string; date: string; category: string; verified: boolean }
+  /**
+   * 因果链（用户 2026-12-03 定）：根因那一版在一句话结论下面画成分步链条，一步一项；别的阶段是空的。
+   * tone 决定编号圆点的颜色：出错点红、现象主题色、中间环节琥珀
+   */
+  steps: CardStep[]
+  /** 不用改代码时用户要做的：类别、编号步骤和补充说明（卡片上画成「你要做什么」） */
+  fix?: { kind: string; steps: string[]; how: string }
   /** 要你做的 */
   todo: string
   /** 要注意：最多三条 */
@@ -68,6 +83,33 @@ export function fillDiagnosis(d: Diagnosis): Diagnosis {
 }
 
 const first = (s: string) => s.trim().split('\n')[0]?.trim() ?? ''
+
+/**
+ * 一句话结论：有 gist（白话结论）用 gist；旧报告没有时取根因的第一句（到第一个句号、分号），
+ * 不再把写成一整行的整段根因搬上来（用户 2026-12-03 报：卡片和「根因」一字不差地重复）
+ */
+export function gistOf(d: Pick<Diagnosis, 'gist' | 'rootCause'>): string {
+  const g = (d.gist ?? '').trim()
+  if (g) return g
+  const line = first(d.rootCause)
+  const m = /^(.+?[。；;])(?=.)/.exec(line)
+  return m ? m[1] : line
+}
+
+const STEP_LABEL = () => ({ trigger: t('触发'), link: t('中间'), fault: t('出错点'), symptom: t('现象') })
+const STEP_TONE = { trigger: 'neutral', link: 'warning', fault: 'danger', symptom: 'accent' } as const
+
+/** 因果链：根因那一版（和方案合成一版时也算）才画，旧报告只有三环也照画 */
+export function causeSteps(d: Diagnosis): CardStep[] {
+  return d.chain
+    .filter((x) => x.text.trim())
+    .map((x) => ({
+      label: (x.label ?? '').trim() || STEP_LABEL()[x.step],
+      text: codeTerms(x.text.trim()),
+      sub: codeTerms((x.sub ?? '').trim()),
+      tone: STEP_TONE[x.step],
+    }))
+}
 
 /** 交报告前就动过、又不在用户已同意范围（加日志的文件、确认过的方案）里的文件；面板的临时目录不算 */
 export function earlyFiles(d: Diagnosis, list: Diagnosis[] | undefined): string[] {
@@ -168,15 +210,14 @@ function headlineOf(d: Diagnosis, withCause: boolean): string {
       return open.length > 1
         ? t('根因还没证实：先加 {n} 处临时日志，复现一次来区分 {ids}', { n: d.logPlan.length, ids: open.join('、') })
         : t('根因还没证实：先加 {n} 处临时日志，复现一次来确认', { n: d.logPlan.length })
-    return codeTerms(first(d.rootCause)) || t('根因还没证实')
+    return codeTerms(gistOf(d)) || t('根因还没证实')
   }
-  const root = codeTerms(first(d.rootCause))
+  const root = codeTerms(gistOf(d))
   const opt = d.options.find((o) => o.id && o.id === d.chosen?.id)
   const plan = opt
     ? t('选方案 {id}：{title}', { id: opt.id, title: codeTerms(opt.title) })
     : codeTerms(first(d.fix)) || t('修复方案')
-  const nf = noFixOf(d)
-  if (phase === 'cause' && nf) return `${root}\n\n${t('不用改代码：{kind}', { kind: NOFIX_TEXT()[nf.kind] })}`
+  // 不用改代码：卡片下面单独画「你要做什么」，标题只留结论
   if (phase === 'cause') return root
   if (phase === 'plan') return withCause ? `${root}\n\n${plan}` : plan
   const r = d.result
@@ -281,6 +322,16 @@ function originOf(d: Diagnosis, author: boolean): DiagnosisCard['origin'] {
   }
 }
 
+function fixOf(d: Diagnosis): DiagnosisCard['fix'] {
+  const nf = noFixOf(d)
+  if (!nf) return undefined
+  return {
+    kind: NOFIX_TEXT()[nf.kind],
+    steps: (nf.steps ?? []).map((x) => codeTerms(x.trim())).filter(Boolean),
+    how: codeTerms(nf.how.trim()),
+  }
+}
+
 export function diagnosisCard(
   d: Diagnosis,
   opts: { list?: Diagnosis[]; changed?: string[]; author?: boolean } = {},
@@ -293,9 +344,10 @@ export function diagnosisCard(
   return {
     status: statusOf(d),
     tags: tagsOf(d, files),
-    quote:
-      (phase === 'plan' && !withCause) || phase === 'fix' || phase === 'verify' ? codeTerms(first(d.rootCause)) : '',
+    quote: (phase === 'plan' && !withCause) || phase === 'fix' || phase === 'verify' ? codeTerms(gistOf(d)) : '',
     headline: headlineOf(d, withCause),
+    steps: phase === 'cause' || withCause ? causeSteps(d) : [],
+    fix: fixOf(d),
     rating: ratingOf(d),
     origin: originOf(d, opts.author !== false),
     todo: nextStep(d, withCause),
@@ -310,6 +362,16 @@ export function cardMarkdown(c: DiagnosisCard, phaseLabel: string): string {
     `**${phaseLabel}** · ${c.status.text} · ${c.tags.map((x) => x.text).join(' · ')}`,
     c.quote && `${t('根因')}：${c.quote}`,
     `**${c.headline.replace(/\n\n/g, '**\n\n**')}**`,
+    c.steps.length &&
+      c.steps.map((s, i) => `${i + 1}. **${s.label}**：${s.text}${s.sub ? `（${s.sub}）` : ''}`).join('\n'),
+    c.fix &&
+      [
+        `**${t('你要做什么')}**（${t('不用改代码')} · ${c.fix.kind}）`,
+        ...c.fix.steps.map((x, i) => `${i + 1}. ${x}`),
+        c.fix.how,
+      ]
+        .filter(Boolean)
+        .join('\n'),
     c.rating &&
       t('根因等级：**{label}**（{hint}）· 把握 **{n}%**', {
         label: c.rating.label,

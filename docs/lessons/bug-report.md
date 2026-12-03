@@ -30,3 +30,9 @@ paths: shared/bug/diagnosis.ts, shared/bug/phase.ts, shared/bug/diagnosis-md.ts,
 - 规则：用户取消修复时，面板只读地查出 `[排查-` 日志列给用户看，确认后交给 Agent 删（连加日志时带进来的空行），这一轮结束后按「加日志之前的快照」核对，通过才关闭报告、收口计划；没过列出还剩什么，由用户选再删一次或自己处理，不悄悄重试。面板不做一键删除，也不拿快照还原文件；删日志期间拦住 `git checkout -- / git restore / p4 revert / svn revert` 整文件还原（共用目录会冲掉文件里别的改动）。
 - 起因：用户 2026-11-10 定的做法；实跑时 Agent 用 `git checkout --` 还原了两个文件（F1），父对话收到的是「交付完了」（F4）。
 - 防线：`shared/bug/cleanup.test.ts`、`shared/bug/diagnosis.test.ts`「取消时代码里有临时日志」、`server/hooks/guards.test.ts`「取消后删临时日志」。
+
+## 报告第一屏先给白话结论和分步因果，同一段话不出现两遍
+
+- 规则：给用户确认的结论卡片，第一句是不带代码名的白话结论（`gist`），下面是编号的因果链（`chain` 3–6 步，一步一句，名字放 `sub`），不用改代码时写编号的「你要做什么」（`noFix.steps`）。正文只放技术结论一句、每一步的证据表和「为什么不是别的」（已排除的假设），不重复卡片上的话；卡片的结论不要从长字段里截第一行（Agent 常把整段写成一行，截出来就是整段）。排除依据进 `hypotheses`，不写进 `rootCause`。
+- 起因：用户 2026-12-03 报壁炉换色的根因报告「有点混乱」：卡片和「根因（已证实）」一字不差各一遍，一句话塞满资源名和标志位，五步因果埋在长句里，「不用改代码」不知道具体怎么做。
+- 防线：`shared/bug/diagnosis-card.test.ts`「白话结论」「根因页」，交报告时 `gistProblem` 退回、`causeShape` 提醒。
