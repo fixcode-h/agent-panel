@@ -18,7 +18,7 @@ test('登记后能按 id 取到，列表带上此刻的状态', () => {
   assert.equal(imageProvider('a')?.name, 'A')
   assert.deepEqual(
     imageProviders().find((p) => p.id === 'a'),
-    { id: 'a', name: 'A', plugin: 'a', parallel: false, ready: false, detail: '扩展没连上' },
+    { id: 'a', name: 'A', plugin: 'a', parallel: false, caps: { edit: false }, ready: false, detail: '扩展没连上' },
   )
   off()
   assert.equal(imageProvider('a'), undefined)
@@ -46,6 +46,16 @@ test('状态函数抛错时按不能用列出，不影响别的提供方', () =>
   assert.equal(list.find((p) => p.id === 'c')?.ready, false)
   assert.equal(list.find((p) => p.id === 'c')?.detail, '坏了')
   assert.equal(list.find((p) => p.id === 'd')?.ready, true)
+  off1()
+  off2()
+})
+
+test('caps.edit 只有真的挂了 edit 才算，别的能力照提供方报的', () => {
+  const off1 = registerImageProvider({ ...fake('e'), caps: { references: true, conversation: true, edit: true } })
+  const off2 = registerImageProvider({ ...fake('f'), caps: { edit: true }, edit: async () => [] })
+  const list = imageProviders()
+  assert.deepEqual(list.find((p) => p.id === 'e')?.caps, { references: true, conversation: true, edit: false })
+  assert.equal(list.find((p) => p.id === 'f')?.caps?.edit, true)
   off1()
   off2()
 })

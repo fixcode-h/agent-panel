@@ -19,11 +19,48 @@ export interface ImageGenRequest {
   references?: string[]
   /** 谁在用（例如 ui-design:<设计 id>）：提供方按它区分对话归属、在自己的界面上显示 */
   owner?: string
+  /**
+   * 接着在提供方的某个对话里出图（caps.conversation 的提供方才认），例如 UI 设计让拆解图和原画留在同一个 ChatGPT 对话里，
+   * 画风连贯；不给就开新对话。值是之前 onConversation 交回来的那个
+   */
+  conversation?: string
+  /** 这次用的对话（新开的或接着的）：调用方存下来，下次改图、补图时传回 conversation */
+  onConversation?: (id: string) => void
   /** 一行进度说明 */
   onProgress?: (text: string) => void
   /** 每取到一张就先交一张（PNG）；全部交过的，返回值里可以不再带 */
   onImage?: (png: Buffer) => void
   signal?: AbortSignal
+}
+
+/** 在一张已有的图上改（局部意见、整体要求），出一张新图；原图不动 */
+export interface ImageEditRequest {
+  /** 要改的图的本机绝对路径 */
+  image: string
+  /** 整体修改要求 */
+  instruction?: string
+  /** 局部意见：x、y 是图上的相对坐标（0–1，左上角 0,0） */
+  regions?: { x: number; y: number; note: string }[]
+  /** 额外的参考图（本机绝对路径） */
+  references?: string[]
+  /** 原图所在的对话（见 ImageGenRequest.conversation）；不给就开新对话 */
+  conversation?: string
+  onConversation?: (id: string) => void
+  chroma?: boolean
+  owner?: string
+  onProgress?: (text: string) => void
+  onImage?: (png: Buffer) => void
+  signal?: AbortSignal
+}
+
+/** 提供方支持哪些可选能力：调用方按它决定走哪条路，没有的不调 */
+export interface ImageGenCaps {
+  /** 收参考图（ImageGenRequest.references） */
+  references?: boolean
+  /** 能接着某个对话出图（ImageGenRequest.conversation / onConversation） */
+  conversation?: boolean
+  /** 有 edit：在原图上局部改 */
+  edit?: boolean
 }
 
 /** 提供方此刻能不能用 */
@@ -43,8 +80,12 @@ export interface ImageGenProvider {
   state: () => ImageGenProviderState
   /** 能不能同时出好几张（不同请求并发）；不能的调用方一张张来 */
   parallel?: boolean
+  /** 可选能力；旧的提供方没有这一项，按都不支持处理（参考图例外：以前就在接口里，提供方自己忽略） */
+  caps?: ImageGenCaps
   /** 返回还没经 onImage 交过的图（PNG） */
   generate: (req: ImageGenRequest) => Promise<Buffer[]>
+  /** 在原图上改（caps.edit 为真时才有）；返回还没经 onImage 交过的图 */
+  edit?: (req: ImageEditRequest) => Promise<Buffer[]>
 }
 
 const providers = new Map<string, ImageGenProvider>() // 模块状态：会话，跟着进程或插件一起没
@@ -68,5 +109,12 @@ export const imageProviders = () =>
     } catch (e) {
       st = { ready: false, detail: (e as Error).message }
     }
-    return { id: p.id, name: p.name, plugin: p.plugin, parallel: !!p.parallel, ...st }
+    return {
+      id: p.id,
+      name: p.name,
+      plugin: p.plugin,
+      parallel: !!p.parallel,
+      caps: { ...p.caps, edit: !!p.caps?.edit && !!p.edit },
+      ...st,
+    }
   })
