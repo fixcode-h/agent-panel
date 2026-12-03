@@ -376,9 +376,15 @@ export interface PluginTaskJob {
 export interface PluginTasks {
   /**
    * 建一个对话，不开始执行（用户在对话里发第一句才开始）。plugin 写清单 taskModes 里登记的 id；
-   * 角色按 taskModes 定，用户换不了。messages 是要搬进来的旧对话（只有文字），不给就是空对话
+   * 角色按 taskModes 定，用户换不了。messages 是要搬进来的旧对话（只有文字），不给就是空对话。
+   * askUser 是面板自带的提问工具开不开（默认开）：插件有自己的提问工具时关掉，免得 Agent 两个都用
    */
-  create: (input: { plugin: string; title: string; messages?: PluginTaskMessage[] }) => Promise<{ id: string }>
+  create: (input: {
+    plugin: string
+    title: string
+    messages?: PluginTaskMessage[]
+    askUser?: boolean
+  }) => Promise<{ id: string }>
   /** 对话还在（没删、没进回收站、归这个插件） */
   exists: (taskId: string) => Promise<boolean>
   /** 往对话里写一行说明（不交给 Agent、不开始执行）：插件自己的活做完了、出错了，用户在对话里看得到 */

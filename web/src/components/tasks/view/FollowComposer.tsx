@@ -77,6 +77,7 @@ export function FollowComposer(p: FollowComposerProps) {
   // 插件对话类型（插件接口 23）：输入框带上插件的控件
   const kit = useConversationKit(task.plugin)
   const kitWorking = working || liveActive(p.live)
+  const styleAttach = kit?.styleAttach?.(task)
   return (
     <ChatComposer
       // 设计稿的追问框：深一档的细线、圆角 12；附件、模型、提问开关这些照旧留在下面一行
@@ -117,6 +118,7 @@ export function FollowComposer(p: FollowComposerProps) {
         canMention: p.canMention,
         self: task.id,
         workflows: p.canPickFlow,
+        ...(styleAttach ? { onStyle: styleAttach.pick, styleKind: styleAttach.kind } : {}),
       }}
       tools={
         <>

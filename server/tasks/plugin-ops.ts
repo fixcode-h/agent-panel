@@ -15,7 +15,7 @@ import { currentTask } from './read.ts'
 export function pluginTaskOps(sc: TasksScope) {
   return {
     /** 建对话、不开始执行：插件的对话不属于项目（和 Blender 模型设计一样在 Chat 模式下），角色按清单 taskModes 填 */
-    async create(input: { plugin: string; title: string; messages: PluginTaskMessage[] }) {
+    async create(input: { plugin: string; title: string; messages: PluginTaskMessage[]; askUser: boolean }) {
       const role = pluginModeRole(input.plugin, await sc.deps.agents.list())
       if (role && 'error' in role) throw new Error(role.error)
       const now = new Date().toISOString()
@@ -31,7 +31,7 @@ export function pluginTaskOps(sc: TasksScope) {
           prompt: input.title || t('新对话'),
           attachments: [],
           params: {},
-          askUser: true,
+          askUser: input.askUser,
           plugin: input.plugin,
         },
         undefined,

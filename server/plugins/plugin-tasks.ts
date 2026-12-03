@@ -12,7 +12,12 @@ import type { PluginTaskJob, PluginTaskMessage, PluginTasks } from './sdk.ts'
  * 这里不反过来 import 对话模块，免得 plugins → tasks → plugins 绕成环
  */
 export interface PluginTaskWiring {
-  create: (input: { plugin: string; title: string; messages: PluginTaskMessage[] }) => Promise<{ id: string }>
+  create: (input: {
+    plugin: string
+    title: string
+    messages: PluginTaskMessage[]
+    askUser: boolean
+  }) => Promise<{ id: string }>
   /** 对话还在：没删、没进回收站；返回 task.plugin，不在了返回 undefined */
   pluginOf: (taskId: string) => Promise<string | undefined>
   note: (taskId: string, text: string, error: boolean) => Promise<void>
@@ -97,6 +102,7 @@ export function pluginTasksApi(pluginId: string): PluginTasks {
         plugin: input.plugin,
         title: String(input.title ?? '').slice(0, 200),
         messages: input.messages ?? [],
+        askUser: input.askUser ?? true,
       })
     },
     async exists(taskId) {

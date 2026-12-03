@@ -311,6 +311,21 @@ export interface ConversationKit {
   beforeSend?: (req: ConversationSend) => Promise<{ handled?: boolean; text?: string } | void>
   /** 输入框里的灰字（没写就用面板的） */
   placeholder?: (task: Task, working: boolean) => string | undefined
+  /**
+   * 「+」里加「引入风格」（风格库里的风格）：返回只列哪一类和选好后交给谁；不给或返回 undefined 就没有这一项。
+   * 选好的风格由插件自己记着、随下一句话一起交（例如 UI 设计显示成输入框上方的风格条）
+   */
+  styleAttach?: (task: Task) => { kind?: 'game' | 'web'; pick: (s: ConversationStyle) => void } | undefined
+}
+
+/** 风格库里的一个风格（面板 shared/style-types.ts 的 SavedStyle 的一部分） */
+export interface ConversationStyle {
+  id: string
+  name: string
+  kind: string
+  summary: string
+  /** 英文的风格描述（出图用） */
+  en: string
 }
 
 export interface ConversationKitProps {
