@@ -3,7 +3,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { t } from '../../shared/i18n.ts'
 import type { PluginConfig } from '../../shared/plugins/types.ts'
-import type { ActivateServer, McpCallContext, PluginAction, PluginRun, ServerPlugin } from './sdk.ts'
+import type { ActivateServer, McpCallContext, PluginAction, PluginRun, PluginRunTools, ServerPlugin } from './sdk.ts'
 import { log } from '../log.ts'
 import { withPluginLimit } from './limit.ts'
 import { closePluginMcp, openPluginMcp, type PluginRunHooks } from './mcp.ts'
@@ -14,6 +14,7 @@ import { pluginGate, pluginProjectsApi } from './project-gate.ts'
 import { pluginFilesApi } from '../file-index/plugin-files.ts'
 import { getSecret, setSecret } from '../secrets/store.ts'
 import { credentialStore } from '../secrets/integration-credentials.ts'
+import { pluginTasksApi } from './plugin-tasks.ts'
 
 /**
  * 插件的服务端部分在面板进程里跑（ADR 0059）：插件打开时 import 包里的 server 入口、调 activate，
@@ -77,6 +78,7 @@ async function start(p: Installed, config: () => PluginConfig) {
         get: async (iid, refresh) => (await import('../integrations.ts')).integrationState(iid, refresh),
         credentials: credentialStore,
       },
+      tasks: pluginTasksApi(id),
     }),
   ).catch((e) => {
     pages.dispose()
@@ -195,10 +197,14 @@ export async function pluginToolsForRun(run: PluginRun, confirm?: McpCallContext
   const hints: string[] = []
   const turnNotes: string[] = []
   const closers: (() => void)[] = []
+  // 归插件的对话（插件接口 23）：这一轮结束时回调插件收口
+  const enders: { id: string; fn: NonNullable<PluginRunTools['onEnd']> }[] = []
   const errors: PluginToolError[] = []
   const notices: { name: string; text: string }[] = []
-  // 按项目生效的插件（插件接口 9）：这个项目没打开的不问，连 tools(run) 都不调
-  const gates = await Promise.all([...active].map(async ([id]) => (await pluginGate(id, run.projectId)).on))
+  // 按项目生效的插件（插件接口 9）：这个项目没打开的不问，连 tools(run) 都不调。
+  // 归插件自己的对话（task.plugin 以「<插件 id>.」开头，插件接口 23）不属于项目，它自己的插件照样问
+  const own = (id: string) => !!run.pluginTask?.startsWith(`${id}.`)
+  const gates = await Promise.all([...active].map(async ([id]) => own(id) || (await pluginGate(id, run.projectId)).on))
   const asked = [...active].filter(([, a], i) => a.plugin.tools && gates[i])
   const answers = await Promise.allSettled(asked.map(([, a]) => withPluginLimit('tools', () => a.plugin.tools!(run))))
   for (const [i, [id, a]] of asked.entries()) {
@@ -222,6 +228,7 @@ export async function pluginToolsForRun(run: PluginRun, confirm?: McpCallContext
       }
       if (r.hint) hints.push(r.hint)
       if (r.turnNote) turnNotes.push(r.turnNote)
+      if (r.onEnd) enders.push({ id, fn: r.onEnd })
       for (const text of r.notices ?? []) if (String(text).trim()) notices.push({ name: a.name, text: String(text) })
     } catch (e) {
       errors.push({ id, name: a.name, error: (e as Error).message })
@@ -234,6 +241,12 @@ export async function pluginToolsForRun(run: PluginRun, confirm?: McpCallContext
     turnNote: turnNotes.join('\n\n'),
     errors,
     notices,
-    close: () => closers.forEach((c) => c()),
+    close: (aborted = false) => {
+      closers.forEach((c) => c())
+      for (const e of enders)
+        void Promise.resolve()
+          .then(() => e.fn({ aborted }))
+          .catch((err) => log.warn('plugin', `插件收口这一轮时出错：${e.id}`, { error: (err as Error).message }))
+    },
   }
 }

@@ -25,6 +25,9 @@ export function configureProjectGate(w: GateWiring) {
   wiring = w
 }
 
+/** 插件的清单（已装的，开没开都算）：插件对话类型（taskModes）这类只读查询用 */
+export const pluginManifest = (id: string) => wiring?.manifest(id)
+
 async function projectOf(projectId: string | undefined): Promise<Project | undefined> {
   if (!projectId) return undefined
   return (await wiring?.projects())?.find((p) => p.id === projectId)

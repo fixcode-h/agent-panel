@@ -15,6 +15,7 @@ import { declaredWebPages } from './web-pages'
 import type {
   ActivateWeb,
   AnalysisReport,
+  ConversationKit,
   PluginPage,
   ProjectSection,
   ScheduleContent,
@@ -220,3 +221,14 @@ export const fileViewerFor = (path: string, s: State = state) => pickFileViewer(
 export const intakeFor = (name: string, mime?: string, s: State = state) => pickIntake(s.web.entries(), name, mime)
 /** 按附件条目上记的 key 找回认领它的插件（卡片状态、打开 Dialog 用） */
 export const intakeOf = (key: string, s: State = state) => intakeByKey(s.web.entries(), key)
+
+/** 插件对话类型的输入框控件（插件接口 23）：按 task.plugin 找开着的插件登记的那一套；普通对话、插件关着时为 undefined */
+export const conversationKitFor = (plugin: string | undefined, s: State = state): ConversationKit | undefined => {
+  if (!plugin) return undefined
+  for (const p of s.web.values()) {
+    const hit = p.conversationKits?.find((k) => k.taskPlugin === plugin)
+    if (hit) return hit
+  }
+  return undefined
+}
+export const useConversationKit = (plugin: string | undefined) => conversationKitFor(plugin, usePlugins())

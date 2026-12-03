@@ -23,6 +23,7 @@ import type { TasksScope } from './scope.ts'
 import { forwardBuildResult } from './build-results.ts'
 import { readTask } from './read.ts'
 import { createInlineJobs } from './job-inline.ts'
+import { stopPluginJobs } from '../plugins/plugin-tasks.ts'
 
 /**
  * 后台命令：交出去的命令跑完把结果推回对话（推不进去时排队重试，见 docs/modules/server/bugs/background-result-never-back.md）、对话的后台命令列表、结束一个对话的全部后台命令。
@@ -224,6 +225,8 @@ export function createJobs(sc: TasksScope) {
     // 结果不会再回来。先把正在跑的那批按未通过退回子对话（分支保留、可以重新 submit_merge），
     // 不然它会永远停在「等父对话测试」，只能重启面板
     await sc.parentTests.abortByParent(id, t('父对话被停止或归档，这批测试没有跑完，结论按未通过处理。'))
+    // 插件在这个对话上跑的活（出图、切图）也一起停（插件接口 23）
+    stopPluginJobs(id)
     await Promise.all([background.stop(id), ...kids.map((k) => endBackground(k.id))])
   }
 

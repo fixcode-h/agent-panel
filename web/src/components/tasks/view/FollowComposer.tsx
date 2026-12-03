@@ -25,6 +25,7 @@ import { DesignBar } from '../DesignConfirm'
 import type { ChildSummary } from '../child-line'
 import { SendTargetPicker } from './SendTarget'
 import { NodeTargetPicker, useNodeTargetHint } from './NodeTarget'
+import { useConversationKit } from '@/plugins/registry'
 
 export interface FollowComposerProps {
   task: TaskPage
@@ -73,6 +74,9 @@ export function FollowComposer(p: FollowComposerProps) {
   const { task, working, waitText, files, mention, slash, apply } = p
   // 流程图里选中了节点、这句话要直接发给它：提示写清会怎么交（插话 / 修改 / 开始时带上 / 退回重跑）
   const nodeHint = useNodeTargetHint(task, p.node)
+  // 插件对话类型（插件接口 23）：输入框带上插件的控件
+  const kit = useConversationKit(task.plugin)
+  const kitWorking = working || liveActive(p.live)
   return (
     <ChatComposer
       // 设计稿的追问框：深一档的细线、圆角 12；附件、模型、提问开关这些照旧留在下面一行
@@ -92,6 +96,7 @@ export function FollowComposer(p: FollowComposerProps) {
           <BugActionBar task={task} />
           <DesignBar task={task} />
           <HandBackTag task={task} />
+          {kit?.Above && <kit.Above task={task} working={kitWorking} />}
         </>
       }
       menus={
@@ -144,6 +149,7 @@ export function FollowComposer(p: FollowComposerProps) {
           {!task.parentTaskId && working && <SendTargetPicker taskId={task.id} kids={p.kids} />}
           {/* 工作流运行的流程图里选中了节点：可以直接发给这个节点（NodeTarget.tsx） */}
           <NodeTargetPicker task={task} node={p.node} />
+          {kit?.Toolbar && <kit.Toolbar task={task} working={kitWorking} />}
           {p.flowHint !== undefined && <span className="min-w-0 truncate pl-1 text-xs text-subtle">{p.flowHint}</span>}
         </>
       }
@@ -178,6 +184,7 @@ export function FollowComposer(p: FollowComposerProps) {
       label={t('继续输入要求')}
       placeholder={
         nodeHint ||
+        kit?.placeholder?.(task, kitWorking) ||
         (p.aiLook && !working && !waitText
           ? t('追问，或让它换个方向查…')
           : !working

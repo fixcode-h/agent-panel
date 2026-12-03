@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os'
 import type { TasksScope } from './scope.ts'
 import { currentTask } from './read.ts'
 import { jobsContract } from '../../shared/api-contract/jobs.ts'
+import { stopPluginJob } from '../plugins/plugin-tasks.ts'
 
 /**
  * 停子任务和后台命令、看后台命令输出、对话名下的进程（列出、结束、清理残留、AI 建议）和内存曲线。
@@ -124,6 +125,8 @@ export function registerProcessRoutes(sc: TasksScope) {
     if (!(await currentTask(sc, id))) return sc.bad(c, t('任务不存在'), 404)
     const body = jobsContract.stop.body.safeParse(await c.req.json().catch(() => ({})))
     const byUser = body.success && !!body.data.tellAgent
+    // 插件的活（插件接口 23）不是后台命令：交给插件停
+    if (stopPluginJob(id, c.req.param('jobId'))) return c.json({ ok: true, info: t('已停止') })
     const r = sc.background.stopOne(id, c.req.param('jobId'), { byUser })
     if (r.ok && byUser) log.info('background', '用户在页面上终止了后台命令', { task: id, job: c.req.param('jobId') })
     return c.json({ ok: r.ok, info: r.ok ? t('已停止') : r.info })

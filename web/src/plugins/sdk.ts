@@ -293,6 +293,39 @@ export interface ScheduleContentFormProps {
   onChange: (next: { config: Record<string, unknown>; prompt: string; name?: string }) => void
 }
 
+/**
+ * 插件对话类型的输入框（插件接口 23，ADR 0096）：task.plugin 等于 taskPlugin 的对话（清单 taskModes 登记的），
+ * 对话页（TaskView）的输入框带上插件的控件。都可选，没给的地方和普通对话一样
+ */
+export interface ConversationKit {
+  /** 哪类对话（task.plugin 的值，例如 ui-design.design） */
+  taskPlugin: string
+  /** 输入框下面一行的工具区（提问开关后面）：本轮的开关、选择（例如 UI 设计的「原画」「出图方式」） */
+  Toolbar?: ComponentType<ConversationKitProps>
+  /** 输入框里文字上方（和附件同一块）：要随这条消息一起发的东西（标注、引用的控件），可以删 */
+  Above?: ComponentType<ConversationKitProps>
+  /**
+   * 发出去之前（插件的东西要先交给插件的服务端）：返回 handled 表示插件自己处理了这条（例如直接出原画），
+   * 面板不再发、清空输入框；返回 text 换掉要发的内容（例如拼上本轮的说明）。抛错就不发，原文留在输入框里并提示错误
+   */
+  beforeSend?: (req: ConversationSend) => Promise<{ handled?: boolean; text?: string } | void>
+  /** 输入框里的灰字（没写就用面板的） */
+  placeholder?: (task: Task, working: boolean) => string | undefined
+}
+
+export interface ConversationKitProps {
+  task: Task
+  /** 这一轮在跑（AI 在回复） */
+  working: boolean
+}
+
+export interface ConversationSend {
+  task: Task
+  text: string
+  attachments: Attachment[]
+  working: boolean
+}
+
 export interface WebPlugin {
   pages?: PluginPage[]
   taskTabs?: TaskTab[]
@@ -309,6 +342,8 @@ export interface WebPlugin {
   toolCards?: ToolCard[]
   /** 计划里的内容种类（2026-11-30 加的） */
   scheduleContents?: ScheduleContent[]
+  /** 插件对话类型的输入框控件（插件接口 23） */
+  conversationKits?: ConversationKit[]
   /** 插件页上参数表单下面的运行状态面板：status 是服务端 ServerPlugin.status 的结果 */
   Status?: ComponentType<{ status: Record<string, unknown> | undefined; config: PluginConfig; reload: () => void }>
 }

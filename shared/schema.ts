@@ -1914,6 +1914,10 @@ export const TaskJob = z.object({
   startedAt: z.string().default(''),
   /** 常驻服务（开发服务器、监听）：运行区照样列出、能停掉，但对话不算在等它的结果（server/background.ts 的 awaitedJob） */
   service: z.boolean().optional(),
+  /** 插件在这个对话上跑的活（插件接口 23，server/plugins/plugin-tasks.ts）：插件 id；不是命令，没有命令行窗口 */
+  plugin: z.string().optional(),
+  /** 插件给的进度（「2/3」） */
+  progress: z.string().optional(),
 })
 export type TaskJob = z.infer<typeof TaskJob>
 

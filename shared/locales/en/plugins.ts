@@ -167,4 +167,10 @@ export const EN_PLUGINS: Record<string, string> = {
     'Injected each turn; agents without per-turn injection fall back to their global config',
   网页页面: 'Web pages',
   托管进程: 'Managed processes',
+  // 插件对话类型（插件接口 23，ADR 0096）
+  '这类对话固定用插件自带的角色，不能换': "This kind of chat always uses the plugin's own role and can't be switched",
+  '「{name}」的对话要用它自带的角色，这个角色被删掉或停用了：到设置 →「插件」里关掉再打开「{name}」装回来':
+    'Chats from \u201c{name}\u201d use its own role, which was deleted or disabled: turn \u201c{name}\u201d off and on again in Settings → Plugins to reinstall it',
+  '没发出去：{error}': 'Not sent: {error}',
+  新对话: 'New chat',
 }

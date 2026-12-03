@@ -12,6 +12,7 @@ import { t } from '../../../../shared/i18n.ts'
 import type { TasksScope } from '../../scope.ts'
 import { forgetClaims } from '../../../claims.ts'
 import { scopeError } from '../../../../shared/conv-mode.ts'
+import { pluginRoleLocked } from '../../../plugins/task-modes.ts'
 import { readTask } from '../../read.ts'
 
 /** 导入的任务上也能改的字段：只是标记，不碰执行 */
@@ -68,6 +69,8 @@ export function patchRoute(s: TasksScope): Hono {
       p.data.modelOverride !== undefined ||
       agentChanged
     if (touchesRun && cur.mode === 'workflow') return s.bad(c, t('只有对话任务可以这样做'))
+    // 插件对话类型的角色是插件定的（清单 taskModes，插件接口 23）：不能换
+    if (agentChanged && pluginRoleLocked(cur.plugin)) return s.bad(c, t('这类对话固定用插件自带的角色，不能换'))
     const settings = touchesRun ? await getSettings() : undefined
     const agents = touchesRun ? await s.deps.agents.list() : undefined
     if (agentChanged && p.data.agentId && !agents?.some((a) => a.id === p.data.agentId))

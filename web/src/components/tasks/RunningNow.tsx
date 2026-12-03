@@ -32,6 +32,7 @@ import { ChildConfirmButton } from './ChildConfirm'
 import { DesignConfirmButton } from './DesignConfirm'
 import { StopJobsButton } from './StopJobsButton'
 import { Button } from '@/components/ui/button'
+import { usePlugins } from '@/plugins/registry'
 import { chatHelperIds, helperBrief, HelperWindow, StopHelper } from './HelperCards'
 import { t } from '@shared/i18n'
 import { isHelperAgent } from '@shared/builtin/core'
@@ -189,6 +190,26 @@ function JobRow({ job, now, taskId }: { job: TaskJob; now: number; taskId?: stri
         {job.command}
       </pre>
     </RowShell>
+  )
+}
+
+/**
+ * 插件不经 AI 的活（出图、切图，插件接口 23）：行首是插件的名字，后面是插件报的进度；
+ * 没有命令原文和命令行窗口，只留终止按钮（停掉插件这件活）
+ */
+function PluginJobRow({ job, now, taskId }: { job: TaskJob; now: number; taskId?: string }) {
+  const name = usePlugins().rows.find((r) => r.manifest.id === job.plugin)?.manifest.name ?? job.plugin
+  const started = job.startedAt ? Date.parse(job.startedAt) : 0
+  return (
+    <RowShell
+      glyph={spin}
+      verb={name}
+      title={job.name}
+      detail={job.progress ? <span className="min-w-0 truncate font-sans text-subtle">{job.progress}</span> : undefined}
+      ms={started ? now - started : undefined}
+      open={false}
+      action={taskId ? <StopJobsButton taskId={taskId} jobs={[job]} compact /> : undefined}
+    />
   )
 }
 
@@ -398,9 +419,13 @@ export function RunningNow({
       {restJobs.map(({ step, jobs }) => (
         <StepJobsRow key={step.id} title={step.title || t('未命名')} jobs={jobs} now={now} taskId={task?.id} />
       ))}
-      {ownJobs.map((j) => (
-        <JobRow key={j.id} job={j} now={now} taskId={task?.id} />
-      ))}
+      {ownJobs.map((j) =>
+        j.plugin ? (
+          <PluginJobRow key={j.id} job={j} now={now} taskId={task?.id} />
+        ) : (
+          <JobRow key={j.id} job={j} now={now} taskId={task?.id} />
+        ),
+      )}
       {rows.map((k) => (
         <ChildLiveRow key={k.id} k={k} now={now} openChild={openChild} />
       ))}
