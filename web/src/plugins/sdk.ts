@@ -307,6 +307,11 @@ export interface ConversationKit {
   /** 输入框外面、紧贴着它的上方：这一轮插件自己在跑的活（例如 UI 设计出拆解图的进度卡） */
   Over?: ComponentType<ConversationKitProps>
   /**
+   * 对话还没有消息时显示在消息区（插件接口 24）：预设的示例、上手说明。点了用 fill 把一句话填进输入框
+   * 让用户改了再发（不直接发送）；旧面板没有这个槽，不显示也不报错
+   */
+  Empty?: ComponentType<ConversationEmptyProps>
+  /**
    * 发出去之前（插件的东西要先交给插件的服务端）：返回 handled 表示插件自己处理了这条（例如直接出原画），
    * 面板不再发、清空输入框；返回 text 换掉要发的内容（例如拼上本轮的说明）。抛错就不发，原文留在输入框里并提示错误
    */
@@ -338,6 +343,12 @@ export interface ConversationKitProps {
   working: boolean
 }
 
+/** 空对话里插件组件的入参（插件接口 24） */
+export interface ConversationEmptyProps extends ConversationKitProps {
+  /** 把这段文字填进输入框（换掉原来的草稿）、光标放到末尾并聚焦；不发送 */
+  fill: (text: string) => void
+}
+
 export interface ConversationSend {
   task: Task
   text: string
@@ -361,7 +372,7 @@ export interface WebPlugin {
   toolCards?: ToolCard[]
   /** 计划里的内容种类（2026-11-30 加的） */
   scheduleContents?: ScheduleContent[]
-  /** 插件对话类型的输入框控件（插件接口 23） */
+  /** 插件对话类型的输入框控件（插件接口 23；空对话的 Empty 接口 24 起） */
   conversationKits?: ConversationKit[]
   /** 插件页上参数表单下面的运行状态面板：status 是服务端 ServerPlugin.status 的结果 */
   Status?: ComponentType<{ status: Record<string, unknown> | undefined; config: PluginConfig; reload: () => void }>

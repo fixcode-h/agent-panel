@@ -66,6 +66,7 @@ import { ReplyStatus } from './view/ReplyStatus'
 import { FollowComposer, flowHint } from './view/FollowComposer'
 import { flowNodeOf, withPending } from './view/NodeTarget'
 import { ConversationDock } from './view/ConversationDock'
+import { ConversationEmpty } from './view/ConversationEmpty'
 import { TaskSideRail } from './view/TaskSideRail'
 import { WebHostCtx, useWebTabFocus, useWebTabs } from '@/lib/web-view/tabs'
 import { TaskDialogs } from './view/TaskDialogs'
@@ -700,6 +701,7 @@ export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, t
                           }}
                         />
                       </RouteProvider>
+                      <ConversationEmpty task={task} empty={!blocks.length} working={working} editor={followTa} />
                       <ReplyStatus
                         task={task}
                         running={running}
