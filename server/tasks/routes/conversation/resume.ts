@@ -6,7 +6,7 @@ import { taskSnapshot } from '../../../../shared/builtin/default.ts'
 import { exposeSlots } from '../../../../shared/expose.ts'
 import { settleWait } from '../../../../shared/plan/index.ts'
 import { kidsSkipNote, rearmKidWait, resumeNote, sortStoppedKids } from '../../../../shared/resume-kids.ts'
-import { closeFlow, diagnosisPending, dropEndNotes, taskDeleted, withAttachments } from '../../../../shared/task.ts'
+import { closeFlow, reportPending, dropEndNotes, taskDeleted, withAttachments } from '../../../../shared/task.ts'
 import { withTaskModel, retryModelPatch } from '../../../../shared/tasks/run.ts'
 import { rewaitDiagnosis } from '../../../../shared/tasks/settle.ts'
 import { agentRun } from '../../../../shared/settings.ts'
@@ -58,7 +58,7 @@ export function resumeRoutes(s: TasksScope): Hono {
       }
       // 诊断报告还在等用户确认（ADR 0045）：继续就是回到等确认这一步，不拉起 CLI 让它自己往下跑；
       // 用户确认或提意见后，审阅弹窗发的消息才拉起它（用户 2026-11-04 要求）
-      if (task.mode !== 'workflow' && diagnosisPending(task)) {
+      if (task.mode !== 'workflow' && reportPending(task)) {
         const saved = await s.store.update(id, rewaitDiagnosis(entry.task))
         s.release(entry)
         if (task.parentTaskId) await rearmInParent(s, task.parentTaskId, id)
@@ -213,7 +213,7 @@ async function resumeKids(
   )
   // 诊断报告在等用户确认的子对话（ADR 0045）：回到等确认，不拉起 CLI；用户亲手停的也一样，它等的本来就是用户
   const notes: string[] = []
-  for (const meta of stopped.filter((k) => diagnosisPending(k))) {
+  for (const meta of stopped.filter((k) => reportPending(k))) {
     const kid = await s.store.get(meta.id)
     if (!kid || s.live.has(kid.id)) continue
     await s.store.update(kid.id, rewaitDiagnosis(kid))
@@ -224,7 +224,7 @@ async function resumeKids(
   }
   const sorted = sortStoppedKids(
     parent,
-    stopped.filter((k) => !diagnosisPending(k)),
+    stopped.filter((k) => !reportPending(k)),
   )
   const kids = sorted.resume
   notes.push(...kidsSkipNote(sorted.userStopped, sorted.skipped))

@@ -38,6 +38,7 @@ import { activePluginHooks, isPluginHook, runPluginHook } from '../plugins/contr
 import { taskLog } from '../tasks/log.ts'
 import {
   bugDeny,
+  designDeny,
   dangerDeny,
   longDeny,
   searchSpecDeny,
@@ -359,6 +360,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
     ['read-only-guard', (g, f) => (who ? readOnlyDeny(c, who, f, g.list('extra')) : '')],
     ['worktree-guard', worktreeDeny],
     ['bug-diagnosis-guard', bugDeny],
+    ['design-guard', designDeny],
     ['push-guard', pushDeny],
     ['danger-guard', dangerDeny],
     ['test-scope-guard', testScopeDeny],

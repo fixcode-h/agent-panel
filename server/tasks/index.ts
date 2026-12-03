@@ -72,6 +72,7 @@ import { registerChildrenRoutes } from './children-routes.ts'
 import { registerProcessRoutes } from './process-routes.ts'
 import { lifecycleRoutes } from './lifecycle-routes.ts'
 import { diagnosisRoutes } from './diagnosis-routes.ts'
+import { designRoutes } from './design/routes.ts'
 import { evidenceRoutes } from './evidence-routes.ts'
 import { userActionRoutes } from './user-actions.ts'
 import { registerListRoutes } from './list-routes.ts'
@@ -684,6 +685,7 @@ export function tasksApi(deps: {
   registerProcessRoutes(scope)
   routes.route('/', lifecycleRoutes(scope))
   routes.route('/', diagnosisRoutes(scope))
+  routes.route('/', designRoutes(scope))
   routes.route('/', evidenceRoutes(scope))
   routes.route('/', learnRoutes(learnNow))
   routes.route('/', userActionRoutes(scope))

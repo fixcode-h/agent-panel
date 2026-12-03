@@ -2,6 +2,7 @@
  * 新建子对话（父对话的 create_conversation、面板替卡住的子对话找人接手）和子对话改了兄弟名下文件时的撞车提醒。
  * 从 run.ts 拆出来（那边顶到了行数上限），只依赖 TasksScope
  */
+import { TaskDesign } from '../../shared/design-child/schema.ts'
 import { randomUUID } from 'node:crypto'
 import { withProjectParams } from '../../shared/builtin/core.ts'
 import { BugCase, type BugLevel } from '../../shared/bug/diagnosis-schema.ts'
@@ -74,6 +75,7 @@ export function createSpawnChild(sc: TasksScope) {
       agentId,
       bug,
       fix,
+      design,
       edits,
       level,
       after,
@@ -85,6 +87,8 @@ export function createSpawnChild(sc: TasksScope) {
       bug?: boolean
       /** 直接修的用户 Bug（kind: "fix"）：收尾时留简版报告 */
       fix?: boolean
+      /** 方案子对话（kind: "design"，ADR 0095）：先交方案、再交文档定稿，都确认了才写文档 */
+      design?: boolean
       /** Bug 的级别初判：档案从它开始，子对话查下来不符可以改 */
       level?: BugLevel
       /** 一定要改代码：第一次执行前就开好独立分支（只在独立分支模式下有用） */
@@ -105,7 +109,8 @@ export function createSpawnChild(sc: TasksScope) {
     }
     const waiting = !!wait && !wait.start
     // 子对话不点名角色时用父对话模式定的默认角色（协调器是「执行」，全能是「落实」，shared/parent-modes）；本机没有就退回「执行」
-    const childKey = parentModeOf(agents.find((a) => a.id === parent.agentId)).childRole
+    // 方案子对话用「执行」（高档）：方案要高档模型出，全能对话默认的「落实」是中档（ADR 0095）
+    const childKey = design ? 'worker' : parentModeOf(agents.find((a) => a.id === parent.agentId)).childRole
     const worker =
       agents.find((a) => a.origin === `builtin:${childKey}` && a.enabled) ??
       agents.find((a) => a.origin === 'builtin:worker')
@@ -142,6 +147,7 @@ export function createSpawnChild(sc: TasksScope) {
         },
       }),
       ...(fix && !bug && { bug: { kind: 'fix' as const } }),
+      ...(design && !bug && !fix && { child: { design: TaskDesign.parse({}) } }),
       ...(edits && project.childIsolation === 'worktree' && { editFirst: true }),
       ...(waiting && { status: 'stopped' as const, stopReason: 'after' as const, waitAfter: waitIds }),
     }

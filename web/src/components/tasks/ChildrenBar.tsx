@@ -27,6 +27,7 @@ import {
   type ChildSummary,
 } from './child-line'
 import { ChildConfirmButton } from './ChildConfirm'
+import { DesignConfirmButton } from './DesignConfirm'
 
 /**
  * 输入框上方的状态栏（计划、子任务、子对话各一行）：不套框，当作轻量信息。
@@ -335,7 +336,14 @@ export function ChildrenBar({
                           </button>
                         </div>
                         {exp && <ChildLetters letters={letters} />}
-                        {c.diagnosis && (
+                        {c.design && (
+                          // 方案子对话交了方案 / 文档定稿（ADR 0095）：直接给「查看方案」
+                          <div className="flex min-w-0 items-center gap-1.5 pr-1 pb-1 pl-9">
+                            <span className="min-w-0 truncate text-caption text-warning">{t('方案等你确认')}</span>
+                            <DesignConfirmButton childId={c.id} className="ml-auto h-6 shrink-0 px-2 text-xs" />
+                          </div>
+                        )}
+                        {c.diagnosis && !c.design && (
                           // 在等你确认诊断报告：这里直接给「查看报告」，不用先进子对话找交报告那一行
                           <div className="flex min-w-0 items-center gap-1.5 pr-1 pb-1 pl-9">
                             <span className="min-w-0 truncate text-caption text-warning">{t('诊断报告等你确认')}</span>

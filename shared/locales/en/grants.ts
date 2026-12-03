@@ -30,8 +30,8 @@ export const EN_GRANTS: Record<string, string> = {
   同一个钩子拦下的所有操作: 'Everything the same hook blocks',
   子对话收尾时的评审要求: 'The review requirement when a sub-conversation wraps up',
   全能对话开子对话: 'All-in-one conversation opening a sub-conversation',
-  '这个对话里 Agent 要开的子对话（用 /impl、/review、/sub 分配的不问）':
-    'Sub-conversations the agent wants to open in this conversation (ones you assign with /impl, /review or /sub are not asked)',
+  '这个对话里 Agent 要开的子对话（用 /impl、/review、/sub、/design 分配的不问）':
+    'Sub-conversations the agent wants to open in this conversation (ones you assign with /impl, /review, /sub or /design are not asked)',
   '「允许一次」只放行这一次；「本对话不再询问」之后这个对话里这个门禁都不再拦。':
     "Allow once lets it through this one time; Don't ask again stops this gate from blocking for the rest of this conversation.",
   '「{name}」拦下的操作': 'operations blocked by "{name}"',

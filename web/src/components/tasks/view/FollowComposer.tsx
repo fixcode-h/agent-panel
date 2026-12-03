@@ -21,6 +21,7 @@ import { RetryModelMenu } from '../RetryModelMenu'
 import { TaskContextRing } from '../TaskMeta'
 import { HandBackTag } from '../UserActionPanel'
 import { BugActionBar } from '../BugActionBar'
+import { DesignBar } from '../DesignConfirm'
 import type { ChildSummary } from '../child-line'
 import { SendTargetPicker } from './SendTarget'
 import { NodeTargetPicker, useNodeTargetHint } from './NodeTarget'
@@ -89,6 +90,7 @@ export function FollowComposer(p: FollowComposerProps) {
       above={
         <>
           <BugActionBar task={task} />
+          <DesignBar task={task} />
           <HandBackTag task={task} />
         </>
       }

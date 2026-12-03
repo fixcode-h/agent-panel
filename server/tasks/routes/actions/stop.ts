@@ -1,6 +1,6 @@
 import { setChild } from '../../../../shared/children/task-child.ts'
 import { Hono } from 'hono'
-import { diagnosisPending, trackWait } from '../../../../shared/task.ts'
+import { reportPending, trackWait } from '../../../../shared/task.ts'
 import { settleStopped } from '../../../../shared/tasks/settle.ts'
 import { subtreeTaskIds } from '../../../../shared/run/usage.ts'
 import { dropRequests } from '../../../exec/requests.ts'
@@ -23,7 +23,7 @@ async function parkDiagnoses(s: TasksScope, id: string) {
   const all = await s.store.list()
   for (const tid of subtreeTaskIds(all, id)) {
     const first = s.live.get(tid)?.task ?? all.find((x) => x.id === tid)
-    if (!first || !diagnosisPending(first)) continue
+    if (!first || !reportPending(first)) continue
     // 还在收尾的先等它收完，不和引擎抢着写盘
     await settleBefore(s.live.get(tid))
     const e = s.live.get(tid)

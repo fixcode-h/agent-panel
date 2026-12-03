@@ -1,4 +1,5 @@
 import { childReviewOn } from '../children/review-policy.ts'
+import { designGate } from '../../../shared/design-child/index.ts'
 import { editedSince } from '../../../shared/review/edited-since.ts'
 import { setChild } from '../../../shared/children/task-child.ts'
 import { bugOf } from '../../../shared/bug/task-bug.ts'
@@ -79,6 +80,12 @@ export async function submitMerge(
     owned.map((c) => c.path),
   )
   if (diag) return { ok: false, info: diag }
+  // 方案子对话（ADR 0095）：文档定稿确认了才收，写的文件不超出定稿
+  const design = designGate(
+    tk,
+    owned.map((c) => c.path),
+  )
+  if (design) return { ok: false, info: design }
   // [排查-…] 临时代码清掉才收尾（文档里提到这个前缀的不算）：以前只管用户报的 Bug（ADR 0046），
   // 碰杯测试复盘 A7：普通对话里查问题加的调用栈日志一样进了改动列表，收尾没人提醒、合回去才发现
   const tempLeft = await tempLeftovers(
@@ -129,7 +136,9 @@ export async function submitMerge(
   // 全能对话的子对话（shared/parent-modes 的 childReview 是 onRequest）：评审只在用户要时才做，收尾不过评审门禁
   // 合回过一次、之后没再改文件：上次的验收已经覆盖这些改动，不要求为没改代码的一轮再评审（A5）
   const reviewedAlready = !!tk.mergedAt && !editedSince(tk.messages, tk.mergedAt)
-  const needReview = (own || tk.changes.length > 0) && !reviewedAlready && (await childReviewOn(sc, tk))
+  // 方案子对话只写用户逐字确认过的文档定稿：定稿本身就是用户审过的，不再要评审步骤（ADR 0095）
+  const needReview =
+    (own || tk.changes.length > 0) && !reviewedAlready && !tk.child?.design && (await childReviewOn(sc, tk))
   const reviewOf = (o?: ReviewOverride) =>
     needReview &&
     reviewGate(

@@ -29,6 +29,7 @@ import { convMode } from './conv-mode.ts'
 import { type ChildWait } from './children/activity.ts'
 import { lastFailureKind, transientKind } from './tasks/failure.ts'
 import type { AnalysisKind } from './tasks/task-analysis.ts'
+import { designPending } from './design-child/index.ts'
 
 /** 子对话完成的流转、子对话在做什么 / 等什么、按天分组拆在下面三个文件：从这里原样转出，调用方不用改 */
 export * from './children/flow.ts'
@@ -541,13 +542,20 @@ export interface ConvFacts {
 export const diagnosisPending = (t: { bug?: Task['bug'] }) => t.bug?.diagnoses?.at(-1)?.status === 'pending'
 
 /**
+ * 有一份报告在等用户确认：Bug 诊断报告（ADR 0045）或方案子对话的方案 / 定稿（ADR 0095）。
+ * 状态、等待原因、重启后拉不拉起都按它；打开哪个弹窗才分开看 diagnosisPending / designPending
+ */
+export const reportPending = (t: { bug?: Task['bug']; child?: Task['child'] }) =>
+  diagnosisPending(t) || designPending(t)
+
+/**
  * 这个对话停在等用户：待确认的请求、子对话请用户回答的提问、等确认的诊断报告、等用户去做的事。
  * 面板的提醒（计划推进、收尾提醒、结束前钩子）碰到它都不推：这时停下是对的，用户处理完会推回来
  */
 export const userWaiting = (
   tk: Pick<Task, 'requests'> & Partial<Pick<Task, 'child' | 'bug' | 'userActions'>>,
   asks = true,
-) => !!(tk.requests.length || (asks && tk.child?.parentAsks?.length) || diagnosisPending(tk) || pendingAction(tk))
+) => !!(tk.requests.length || (asks && tk.child?.parentAsks?.length) || reportPending(tk) || pendingAction(tk))
 
 /** 回收站保留期：删除只做标记，这么多天后才由启动后的清理任务物理删除（见 server/tasks/index.ts 的 cleanupTrash） */
 export const TRASH_RETENTION_DAYS = 7
@@ -652,7 +660,7 @@ export function childFacts(
   return {
     status: task.status,
     working: task.working,
-    diagnosis: diagnosisPending(task),
+    diagnosis: reportPending(task),
     action: !!pendingAction(task),
     resolved: task.resolved === true,
     requests: task.requests.length,
@@ -999,8 +1007,10 @@ export interface ChildEntry {
   autoAsk?: { at: string; count: number; held?: boolean }
   /** 这会儿在等什么（见 childWait）：不是在跑也不是卡住 */
   waiting?: ChildWait
-  /** 交了 Bug 诊断报告、等用户确认（ADR 0045）：算执行中，行上写「等你查看诊断报告」 */
+  /** 交了 Bug 诊断报告、或方案子对话交了方案 / 定稿，等用户确认（ADR 0045、0095）：算执行中 */
   diagnosis?: boolean
+  /** 等确认的是方案子对话的方案 / 定稿（不是诊断报告）：行尾「查看方案」打开方案审阅弹窗 */
+  design?: boolean
   /** 挂着等你操作（request_user_action）：算「等你处理」，行上给「去操作」 */
   action?: boolean
   /** 用户报的 Bug（ADR 0046）：查到哪个阶段了（见 bug-diagnosis.ts 的 bugStage），行上写「Bug · 阶段」 */
@@ -1331,7 +1341,7 @@ export function restartUnfinished(
   // 已经收口（resolved）的绝不回名单：它做完了、分支也合了，重启后再拉起就是白跑一轮（也会留下没人要的进程）
   if (task.resolved === true) return false
   // 诊断报告在等用户确认：重启后仍停在等确认，不拉起 CLI（ADR 0045，见 task-settle.ts 的 diagnosisWaiting）
-  if (diagnosisPending(task)) return false
+  if (reportPending(task)) return false
   // 在等用户去做一件事：结果由用户交回时推回来，重启后不用把它拉起来
   if (pendingAction(task)) return false
   // 用户按的暂停不回名单：弹窗默认全勾选，列出来等于推翻用户上一步的决定
@@ -1556,7 +1566,7 @@ export function taskFacts(x: TaskFactsInput): ConvFacts {
   return {
     status: x.status,
     working: x.working,
-    diagnosis: diagnosisPending(x),
+    diagnosis: reportPending(x),
     action: !!pendingAction(x),
     resolved: x.resolved === true,
     requests: x.requests?.length ?? 0,

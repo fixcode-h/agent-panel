@@ -109,6 +109,13 @@ const DEFS: Omit<BuiltinHook, 'defaultOn'>[] = [
     tier: 'minimal',
   },
   {
+    id: 'design-guard',
+    event: 'tool.before',
+    name: () => t('方案先确认守卫'),
+    description: () => t('方案子对话：文档定稿还没被用户确认就改文件、或者写了定稿以外的文件时拒绝'),
+    tier: 'minimal',
+  },
+  {
     id: 'danger-guard',
     event: 'tool.before',
     name: () => t('危险命令守卫'),

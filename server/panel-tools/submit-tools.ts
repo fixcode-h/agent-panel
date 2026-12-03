@@ -83,6 +83,11 @@ const SUBMIT_REPORT = {
         },
       },
       details: { type: 'string', description: '方案详情（Markdown）：依据、方案正文、风险。过程中的自言自语不要写' },
+      files: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '只有方案子对话的文档定稿要写：要写的每份文件路径（相对项目根），确认后只许写这些文件',
+      },
       next: {
         type: 'string',
         description:
@@ -133,9 +138,12 @@ export const SUBMIT_TOOLS: PanelTool[] = [
     when: (o) => !!o.submitReport,
     def: () => SUBMIT_REPORT,
     call: (o, a) => {
-      if (!o.submitReport) return text('这一步不用交阶段报告：只有勾了「完成后等我确认」的节点要交', true)
       const r = parseStageReport(a)
-      return r.ok ? reply(o.submitReport(r.report)) : text(r.error, true)
+      if (!r.ok) return text(r.error, true)
+      if (!o.submitReport) return text('这一步不用交阶段报告：只有勾了「完成后等我确认」的节点要交', true)
+      // files 只有方案子对话的文档定稿用（ADR 0095），节点报告忽略它
+      const files = Array.isArray(a?.files) ? a.files.map(String) : undefined
+      return reply(o.submitReport(r.report, files))
     },
   },
   { name: 'dispatch', when: () => false, call: (o, a) => callSubmitTool(o, 'dispatch', a) },

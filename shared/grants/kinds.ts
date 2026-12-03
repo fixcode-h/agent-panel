@@ -132,7 +132,7 @@ function gateKinds(): GrantKind[] {
       id: `gate:${CHILD_ASSIGN_GATE}`,
       group: 'gate',
       name: () => t('全能对话开子对话'),
-      scope: () => t('这个对话里 Agent 要开的子对话（用 /impl、/review、/sub 分配的不问）'),
+      scope: () => t('这个对话里 Agent 要开的子对话（用 /impl、/review、/sub、/design 分配的不问）'),
       remember: false,
     },
   ]

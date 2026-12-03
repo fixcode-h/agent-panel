@@ -63,6 +63,7 @@ import type { SearchHit } from '@shared/tasks/search'
 import type { Schedule, ScheduleInput } from '@shared/schedule'
 import type { RunUsage } from '@shared/run/usage'
 import type { DiagnosisDecision } from '@shared/bug/diagnosis'
+import type { DesignDecision } from '@shared/design-child/schema'
 import type { PatchResult, PatchStatus } from '@shared/bug/patch'
 import { bugProbeContract } from '@shared/api-contract/bug-probe'
 import type { BodyOf } from '@shared/api-contract/define'
@@ -899,6 +900,8 @@ export const api = {
     body: DiagnosisDecision,
   ) =>
     request<{ task: Task; message: string; queued?: boolean }>(`/tasks/${id}/diagnosis/${version}`, json('POST', body)),
+  /** 方案子对话（ADR 0095）：确认方案 / 文档定稿或带着标注退回；返回交给子对话的话，页面再作为消息发给它 */
+  decideDesign: (id: string, body: DesignDecision) => call(tasksContract.decideDesign, { params: { id }, body }),
   /** 「让它按对话更新报告」：报告之后你在对话里说过话，返回交给子对话的话（页面再作为消息发给它） */
   syncDiagnosis: (id: string) =>
     request<{ task: Task; message: string }>(`/tasks/${id}/diagnosis-sync`, json('POST', {})),

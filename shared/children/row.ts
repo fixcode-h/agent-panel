@@ -9,6 +9,7 @@ import { childBugStep, lastToolCall } from './doing.ts'
 import { descendantNeeds, ownNeeds, pendingRequest } from './needs.ts'
 import { openPlan } from '../plan/index.ts'
 import type { Task } from '../schema.ts'
+import { designPending } from '../design-child/index.ts'
 import {
   childActivity,
   childFacts,
@@ -17,7 +18,7 @@ import {
   childWait,
   convActive,
   convState,
-  diagnosisPending,
+  reportPending,
   runRunning,
   taskGone,
 } from '../task.ts'
@@ -76,7 +77,9 @@ export function childRow(x: Task, env: ChildRowEnv) {
     // 工作流运行还没跑完：流程图跑着时这一轮的 CLI 可能早就结束了
     workflow: runRunning(x),
     // 等用户确认诊断报告（ADR 0045）、挂着等你操作：算执行中 / 等你处理
-    diagnosis: diagnosisPending(x),
+    // 方案子对话的方案 / 定稿等确认（ADR 0095）同样算：状态按它，弹窗看 design 开哪一个
+    diagnosis: reportPending(x),
+    design: designPending(x) || undefined,
     action: !!pendingAction(x),
     // 用户报的 Bug（ADR 0046）：查到哪个阶段、五步里的第几步
     bug: bugStage(x) || undefined,

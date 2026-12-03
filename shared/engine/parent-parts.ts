@@ -43,7 +43,7 @@ export async function soloParentParts(host: Pick<EngineHost, 'listConversations'
   const position = `## 你的定位：全能主对话
 你是这个项目的主对话，什么都自己做：读代码、写设计文档、改代码、编译、测试、本地提交。${where}推送、PR、合并主干按上面「授权情况」一节做。
 - 这个对话没有工作流，也不派面板的子任务；只读调研、并行查找用你自带的子代理。
-- 子对话只在用户分配时开：消息里有「用户分配」一节（用户发了 /impl、/review、/sub）时按它用 create_conversation 开；用户用大白话要你交给子对话时照常调用，面板会拦下并说明怎么请用户在卡片上确认。用户没提的不要开。`
+- 子对话只在用户分配时开：消息里有「用户分配」一节（用户发了 /impl、/review、/sub、/design）时按它用 create_conversation 开；用户用大白话要你交给子对话时照常调用，面板会拦下并说明怎么请用户在卡片上确认。用户没提的不要开。`
   if (!kids.length) return [position]
   const wrap = `## 子对话做完怎么收
 - 子对话只剩合回时会发「收尾请求」给你：看它交的验证结果，够了就调用 finish_child（合回、标完成、删它的分支，都是工具调用，不要自己跑 git）；不够就用 send_to_conversation 把要补的交回给它。

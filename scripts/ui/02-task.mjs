@@ -271,10 +271,11 @@ await runShard(import.meta.filename, async (api) => {
         const act = [...document.querySelectorAll('[aria-label="运行中"] button[aria-label="去操作"]')].length > 0
         return { runs, align, act }
       })
-      // 另两行在等你处理：「排查路牌偏移」等你操作（request_user_action，行尾给「去操作」）、「购物车缓存方案」在提问，
+      // 另几行在等你处理：「排查路牌偏移」等你操作（request_user_action，行尾给「去操作」）、「购物车缓存方案」在提问，
       // 也要列（用户 2026-11-07 报：子对话等用户操作时父对话的子对话列表里没有它，见 child-line.ts 的 childNeedsYou）
-      if (boxes.runs.length !== 7)
-        errors.push(`运行区：应该列出 7 个子对话（5 个在跑、2 个等你处理），实际 ${boxes.runs.length} 个`)
+      // 还有一行「导出接口方案」是方案子对话在等你确认方案（ADR 0095），算等你处理
+      if (boxes.runs.length !== 8)
+        errors.push(`运行区：应该列出 8 个子对话（5 个在跑、3 个等你处理），实际 ${boxes.runs.length} 个`)
       if (!boxes.runs.some((x) => x.includes('排查路牌偏移') && /等.{1,6}操作/.test(x)))
         errors.push('运行区：等你操作的子对话没有列出来，或者行上没有「等…操作」状态')
       if (!boxes.act) errors.push('运行区：等你操作的子对话行尾没有「去操作」按钮')

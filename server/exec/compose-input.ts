@@ -19,6 +19,7 @@ import type { taskFiles } from '../task-files.ts'
 import { notes } from './steering.ts'
 import { SUMMARY_PROMPT, reviewPrompt } from './op-prompts.ts'
 import { bugMethodPrompt, bugSlash } from './bug-prompt.ts'
+import { designMethodPrompt } from '../../shared/design-child/method.ts'
 import { launchSkillPush } from '../skills/launch-push.ts'
 import type { RealContext } from './real-context.ts'
 
@@ -82,6 +83,9 @@ export async function composeInput(a: ComposeInputArgs) {
   // 用户报的 Bug：新会话第一轮带上完整查找流程（ADR 0046）
   const bugMethod = !op && bugMethodPrompt(task, ctx.prompt, !resume)
   if (bugMethod) input = `${input}\n\n${bugMethod}`
+  // 方案子对话：新会话第一轮带上三段做法（ADR 0095）
+  const designMethod = !op && designMethodPrompt(task, !resume)
+  if (designMethod) input = `${input}\n\n${designMethod}`
   // 开跑时就对得上的技能（项目特征、消息里的文件、节点参数、Bug 模式）：正文接在后面，同一技能一个对话只推一次（ADR 0083）
   const skillText = op
     ? ''

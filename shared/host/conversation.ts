@@ -28,6 +28,8 @@ export interface OrchConversation {
       bug?: boolean
       /** 直接修的用户 Bug（kind: "fix"）：收尾时留简版报告（task.bug.kind 为 fix） */
       fix?: boolean
+      /** 方案子对话（kind: "design"，ADR 0095）：先交方案、再交文档定稿，都确认了才写文档 */
+      design?: boolean
       /** 一定要改代码：第一次执行前就开好独立分支（Task.editFirst） */
       edits?: boolean
       /** 父对话确认子对话不需要它目录里没提交的改动（独立分支看不到它们） */
@@ -110,6 +112,8 @@ export interface ConversationHost {
     bug?: boolean
     /** 直接修的用户 Bug（kind: "fix"）：收尾时留简版报告（task.bug.kind 为 fix） */
     fix?: boolean
+    /** 方案子对话（kind: "design"，ADR 0095）：task.child.design 从方案阶段开始 */
+    design?: boolean
     /** 一定要改代码：第一次执行前就开好独立分支（Task.editFirst） */
     edits?: boolean
     /** 不拦父对话目录里没提交的改动（server/tasks/dirty-parent.ts） */

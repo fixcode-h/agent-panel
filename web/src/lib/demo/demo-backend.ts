@@ -21,6 +21,8 @@ import { seedChatRail } from './demo-chat-rail'
 import { demoFindRows, demoSkillUsage } from './demo-tool-route'
 import { demoNodeMessage, demoOwnedRun, demoFlowRun } from './demo-flow-run'
 import { decideDiagnosis, diagnosisMessage } from '@shared/bug/diagnosis'
+import { DesignDecision, decideDesign } from '@shared/design-child'
+import { demoDesign } from './demo-stage-report'
 import { retractChat, syncChat } from '@shared/bug/chat'
 import { demoEvidence } from './demo-evidence'
 import { demoProbe, demoProbeFound } from './demo-probe'
@@ -3024,6 +3026,13 @@ function tasksRoute(
     persist()
     return { task, message: r.ok ? r.message : '' }
   }
+  // 方案子对话的确认（ADR 0095）：和正式后端同一份逻辑（shared/design）
+  if (sub === 'design' && method === 'POST') {
+    const r = decideDesign(task, DesignDecision.parse(body))
+    if (!r.ok) fail('这一版已经处理过了')
+    persist()
+    return { task, message: r.ok ? r.message : '' }
+  }
   // 回答 Agent 的请求：去掉请求，记一条说明；模拟执行那边在等它消失
   if (sub === 'requests' && rid) {
     const req = (task.requests ??= []).find((r) => r.id === rid) ?? fail('这个请求已经结束了')
@@ -3768,6 +3777,9 @@ async function demoChildren(d: Db, parent: Task, agent: { id: string; name?: str
   await make('内存面板增加 AI 分析', { working: true, alive: true, plan: plan(1, 2) })
   // 等你操作：子对话要用户跑一次 PIE 抓日志，父对话的子对话行上有「去操作」（demo-user-action.ts）
   ;(await make('排查路牌偏移')).userActions = [demoUserAction()]
+  // 方案子对话（ADR 0095）：第 2 版方案在等确认，子对话行上有「查看方案」，弹窗里能切版本、确认或退回
+  const design = await make('导出接口方案')
+  design.child = { ...design.child, design: demoDesign() }
   await make('子任务卡片移到子对话那一栏', { working: true, alive: true, plan: plan(1, 2) })
   // 在等后台命令：这一轮没在跑，但命令还在跑，运行区和弹层都要列出来；命令挂在子任务名下。
   // 这条故意不带 alive：等后台命令期间 CLI 早退了（cliAlive=false），行上也不能写「已关闭」——
