@@ -125,11 +125,14 @@ test('pickFlow：按 id 或名字找，空是默认的；找不到列出能用�
   assert.ok(!pickFlow([], '').ok)
 })
 
-test('可用工作流目录：带适用、不用、只读和判定规则；没有工作流时说交给子对话', () => {
+test('可用工作流目录：带适用、不用、只读和判定规则（只在点名时起）；没有工作流时说交给子对话', () => {
   const text = workflowCatalogText(LIST)
   assert.match(text, /- id: g｜通用项目（默认）：默认（节点：方案 → 实现）\n {2}适用：正式功能；不用：小改动/)
   assert.match(text, /- id: r｜代码评审：只读评审\n {2}适用：用户要求评审；只读/)
-  assert.match(text, /问答和分析、排查和 Bug 定位、一两个文件的小改动/)
+  // ADR 0094：只在点名（或分诊表写明的方案设计）时起，适用场景不再驱动自动启动
+  assert.match(text, /用户在原话里点名了某个工作流/)
+  assert.match(text, /其余一律不自己起/)
+  assert.doesNotMatch(text, /需求命中下面某个工作流的「适用」：用它/)
   assert.match(text, /拿不准就交给子对话/)
   assert.match(workflowCatalogText([]), /项目还没有配置工作流/)
 })
