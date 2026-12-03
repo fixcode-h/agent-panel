@@ -12,7 +12,13 @@ export const FileIndexList = z.object({
   dirs: z.array(z.string()),
 })
 
-export const FileIndexRefresh = z.object({ checked: z.number(), added: z.number(), removed: z.number() })
+export const FileIndexRefresh = z.object({
+  checked: z.number(),
+  added: z.number(),
+  removed: z.number(),
+  /** 有几个根在盯系统通知、增删已随通知同步，这次没有逐个目录核对 */
+  watched: z.number().optional(),
+})
 
 export const fileIndexContract = {
   /** 数据页：所有落盘的索引（含无主的）和总大小 */

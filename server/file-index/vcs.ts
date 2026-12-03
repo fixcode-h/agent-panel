@@ -62,9 +62,3 @@ export async function trackedFiles(root: string, vcs: string): Promise<string[] 
   }
   return undefined
 }
-
-/** P4 这个工作区最近 sync 到的 changelist（只问一个数，毫秒级）：变了说明有人 sync 过，要整体核对一遍 */
-export async function p4HaveChange(root: string): Promise<string | undefined> {
-  const r = await p4Runner(root)(['-F', '%change%', 'changes', '-m1', '...#have'])
-  return r.ok ? r.out.trim() || undefined : undefined
-}

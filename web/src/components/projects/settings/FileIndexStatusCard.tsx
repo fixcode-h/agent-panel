@@ -37,7 +37,11 @@ export function FileIndexStatusCard({ projectId }: { projectId: string }) {
     setBusy('refresh')
     try {
       const r = await call(C.refresh, { params: { id: projectId }, body: {} })
-      toast.success(t('核对了 {n} 个目录：新增 {a} 个、删除 {r} 个文件', { n: r.checked, a: r.added, r: r.removed }))
+      toast.success(
+        r.watched && !r.checked
+          ? t('系统文件通知一直在同步增删和改名，索引已是最新')
+          : t('核对了 {n} 个目录：新增 {a} 个、删除 {r} 个文件', { n: r.checked, a: r.added, r: r.removed }),
+      )
       setS(await call(C.status, { params: { id: projectId } }))
     } catch (e) {
       toast.error((e as Error).message)
@@ -129,7 +133,7 @@ export function FileIndexStatusCard({ projectId }: { projectId: string }) {
       <span className="flex items-center gap-1.5 text-xs text-subtle">
         <Eye className="h-3.5 w-3.5" />
         {main?.watching === 'system'
-          ? t('盯着改动：系统文件通知，另外每 10 分钟按目录核对一次')
+          ? t('盯着改动：系统文件通知（只同步增删和改名），通知漏了或面板重启后按目录核对一次')
           : t('盯着改动：不用系统通知，查询时超过 1 分钟没核对就先按目录核对')}
       </span>
       <div className="flex flex-wrap items-center gap-2">

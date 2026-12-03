@@ -30,8 +30,10 @@ export interface RegistryDeps {
 }
 
 const IDLE_MS = 30 * 60_000
-/** 一个根多久没核对就在查询时后台核对：有系统通知时 10 分钟，没有时 60 秒（设计稿 5.4） */
-const STALE_WATCHED_MS = 10 * 60_000
+/**
+ * 没有系统通知的根多久没核对就在查询时后台核对（设计稿 5.4）。有系统通知的不定时核对：增删改名随通知同步，
+ * 只在通知漏了、监听断了、面板刚启动时按目录核对（用户 2026-12-03：以前每 10 分钟把 28 万个目录全核对一遍）
+ */
 const STALE_UNWATCHED_MS = 60_000
 /** 两次定时核对之间至少隔上次核对耗时的这么多倍 */
 const VERIFY_GAP_TIMES = 20
@@ -328,10 +330,9 @@ export class ProjectIndex {
   /** 查询前看看是不是太久没核对了：是就后台核对（这次照常用现在的回答） */
   private freshen() {
     for (const u of this.units) {
-      if (u.state !== 'ready') continue
+      if (u.state !== 'ready' || u.status().watching === 'system') continue
       // 核对一次要几十秒的大根（引擎目录几十万个目录）按耗时拉开间隔：不然没装监听时一分钟一次，几乎一直在核对
-      const base = u.status().watching === 'system' ? STALE_WATCHED_MS : STALE_UNWATCHED_MS
-      const limit = Math.max(base, (u.verifyMs ?? 0) * VERIFY_GAP_TIMES)
+      const limit = Math.max(STALE_UNWATCHED_MS, (u.verifyMs ?? 0) * VERIFY_GAP_TIMES)
       if (Date.now() - (u.verifiedAt ?? 0) > limit) void u.verify({ by: 'verify' })
     }
   }
@@ -404,21 +405,22 @@ export class ProjectIndex {
     return at ? at.unit.has(at.rel) : undefined
   }
 
-  /** 核对（Agent 的 refresh、「增量更新」按钮）：dir 给了只核对那棵子树 */
+  /** 跟上磁盘（Agent 的 refresh、「增量更新」按钮）：dir 给了只核对那棵子树；不给时在盯的根只等通知落定（见 catchUp） */
   async refresh(dir?: string) {
     if (dir) {
       const at = this.locate(dir)
       if (!at) return { checked: 0, added: 0, removed: 0 }
       return at.unit.verify({ under: at.rel, by: 'agent' })
     }
-    const rs = await Promise.all(this.units.map((u) => u.verify({ by: 'agent' })))
+    const rs = await Promise.all(this.units.map((u) => u.catchUp('agent')))
     return rs.reduce(
-      (a, r) => ({ checked: a.checked + r.checked, added: a.added + r.added, removed: a.removed + r.removed }),
-      {
-        checked: 0,
-        added: 0,
-        removed: 0,
-      },
+      (a, r) => ({
+        checked: a.checked + r.checked,
+        added: a.added + r.added,
+        removed: a.removed + r.removed,
+        watched: a.watched + (r.watched ? 1 : 0),
+      }),
+      { checked: 0, added: 0, removed: 0, watched: 0 },
     )
   }
 

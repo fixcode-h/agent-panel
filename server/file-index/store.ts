@@ -29,8 +29,6 @@ export interface IndexHead {
   verifiedAt?: number
   files: number
   dirs: number
-  /** P4：上次核对时工作区 sync 到的 changelist */
-  p4Change?: string
 }
 
 /** 一个根目录 + 一套规则 = 一份索引 */

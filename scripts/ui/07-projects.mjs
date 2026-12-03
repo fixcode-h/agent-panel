@@ -611,7 +611,32 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     // 文件索引那一块的分工说明（ADR 0081）：Agent 只调面板的 find，说明里不再列各家工具名
     await dlg.getByText('找文件、找代码的分工').scrollIntoViewIfNeeded()
     await check(p, '项目设置-常规-查找分工', ['找文件、找代码的分工', '都调面板的 find'])
-    // 文件索引「增量更新」：核对中状态卡和侧栏都画进度（用户 2026-11-27：一直「正在核对」又看不出进度）
+    // 文件索引「增量更新」：盯着系统通知时增删已随通知同步，不逐个目录核对、马上回答（用户 2026-12-03 卡在「核对中」）
+    await dlg.getByRole('button', { name: '增量更新' }).click()
+    if (
+      !(await p
+        .getByText('索引已是最新')
+        .first()
+        .waitFor({ timeout: 3000 })
+        .then(
+          () => true,
+          () => false,
+        ))
+    )
+      errors.push('文件索引增量更新：盯着系统通知时没有马上提示「索引已是最新」')
+    if (await dlg.getByText(/已核对 [\d,]+ \/ [\d,]+ 个目录/).count())
+      errors.push('文件索引增量更新：盯着系统通知时还在逐个目录核对')
+    // 不盯时才按目录核对：核对中状态卡和侧栏都画进度（用户 2026-11-27：一直「正在核对」又看不出进度）
+    // 设置要「确认」存下才生效：存完弹窗关了，重新打开再点
+    const setWatch = async (label) => {
+      await dlg.getByRole('combobox', { name: '盯着改动' }).click()
+      await p.getByRole('option', { name: label, exact: true }).click()
+      await dlg.getByRole('button', { name: '确认', exact: true }).click()
+      await dlg.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
+      await settingsButton.first().click()
+      await dlg.getByRole('button', { name: '增量更新' }).waitFor({ timeout: 5000 })
+    }
+    await setWatch('不盯，按目录核对')
     await dlg.getByRole('button', { name: '增量更新' }).click()
     const checkLine = dlg.getByText(/已核对 [\d,]+ \/ [\d,]+ 个目录/)
     if (
@@ -649,6 +674,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
       ))
     )
       errors.push('文件索引核对：核对完侧栏还在「正在核对」')
+    await setWatch('自动')
     // 能力（设计稿：Agent侧栏与项目管理重设计 6.3）：按项目生效的插件卡片（演示给表格、UE 两个示例）、
     // MCP 和技能列表、右栏「交给 Agent 的」；项目目录里的技能和 MCP 配置挪到了项目工具的「技能与 MCP」页（下面单独测）
     await dlg.getByRole('button', { name: /^能力/ }).click()
