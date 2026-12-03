@@ -17,7 +17,8 @@ import type { RunState } from './run-state.ts'
 import { addWaiter, removeWaiter, userWaitSlot, type Waiter } from './waiters.ts'
 import { flushHeld } from './steering.ts'
 import { apiSlots, slotKey, takeApiSlot } from './api-gate.ts'
-import { isNetError } from './retry-policy.ts'
+import { canKeepAlive, isNetError } from './retry-policy.ts'
+import { pluginTurnScoped } from '../plugins/task-modes.ts'
 import { bugSlash } from './bug-prompt.ts'
 import type { composeInput } from './compose-input.ts'
 
@@ -34,8 +35,6 @@ export interface WaitDeps {
   orch: Awaited<ReturnType<typeof composeInput>>['orch']
   /** 能用面板 MCP 工具等下一句（模型自己调 wait_user_message） */
   canTake: boolean
-  /** 回复完能把进程留着等下一句（面板保活） */
-  canWait: boolean
   mine: TaskMessage[]
   touched: Set<string>
   pendingNotes: Set<TaskMessage>
@@ -49,7 +48,16 @@ export interface WaitDeps {
 
 /** 建好两条等待的入口：交给 invokeCli 的 waitUser 和 keepAlive（这个 CLI / 这次调用用不上的是 undefined） */
 export function createWaiting(d: WaitDeps) {
-  const { ctx, call, task, st, def, step, chat, op, orch, canTake, canWait } = d
+  const { ctx, call, task, st, def, step, chat, op, orch, canTake } = d
+  // 对话的进程能不能留着等下一句（保活）：看 CLI 定义的 keepAlive 字段，不再借用 notes。
+  // notes 只管「没有插话协议时怎么取补充」，两者混用会让 Pi 这种常驻协议的白白每轮重启；
+  // 插件对话类型的对话一轮一个进程（pluginTurnScoped）
+  const canWait = canKeepAlive({
+    chat,
+    op: !!op,
+    cliKeepAlive: def.keepAlive,
+    pluginTurns: pluginTurnScoped(task.plugin),
+  })
   const { mine, touched, pendingNotes, arm, emptyTurn, endTurn, openChanges, stillCurrent, tellNoEffort } = d
   // 这次调用里的「等下一句」：用户的下一句直接交回这个进程，不用 --resume；新挂上的换下还挂着的旧的
   const userWait = userWaitSlot(task.id)

@@ -6,7 +6,7 @@ import { liveWaitText } from '@shared/live/task-live'
 import { useLive, useLiveOf } from '@/lib/live/store'
 import { useData, useNav, useTasks } from '@/lib/data'
 import { cn } from '@/lib/utils'
-import { useOwnedByPlugin } from '@/plugins/registry'
+import { useInPageOnly, useOwnedByPlugin } from '@/plugins/registry'
 import { StatusPill } from '@/components/ui/status-pill'
 import { useAway } from '@/components/overview/AwayCard'
 
@@ -50,12 +50,13 @@ export function HomeGlance({ onExample, projectId }: { onExample: (prompt: strin
   const [away] = useAway()
   const liveOf = useLiveOf()
   const owned = useOwnedByPlugin()
+  const inPageOnly = useInPageOnly()
   if (!tasksLoaded) return null
 
   // 项目页：插件管的对话（设计模式、插件整页）和工作流里的子执行在各自的地方看，和侧栏的项目分组同口径
   const inScope = (tk: (typeof tasks)[number]) =>
-    !projectId || (tk.projectId === projectId && !tk.flowRun?.owner && !owned(tk))
-  const scoped = projectId ? tasks.filter((tk) => !tk.parentTaskId && inScope(tk)) : tasks
+    projectId ? tk.projectId === projectId && !tk.flowRun?.owner && !owned(tk) : !inPageOnly(tk)
+  const scoped = tasks.filter((tk) => (!projectId || !tk.parentTaskId) && inScope(tk))
   if (!scoped.length)
     return (
       <section aria-label={t('试试这些')} className="flex flex-col gap-2" data-home-examples>

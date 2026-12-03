@@ -32,6 +32,7 @@ import { BugOverview } from '@/components/overview/BugOverview'
 import { FlowOverview } from '@/components/overview/FlowOverview'
 import { AwayCard } from '@/components/overview/AwayCard'
 import { PageFrame } from '@/components/library/parts'
+import { useInPageOnly } from '@/plugins/registry'
 
 type Tab = 'all' | OverviewGroup
 
@@ -130,7 +131,12 @@ export function OverviewPage() {
   const bugsWaiting = useMemo(() => bugRows(bugs ?? []).filter((r) => r.group === 'you').length, [bugs])
 
   const liveOf = useLiveOf()
-  const rows = useMemo(() => overviewRows(tasks, liveOf), [tasks, liveOf])
+  // 只能在插件页里看的对话（UI 设计的设计对话）不列：点了打不开，它的状态在插件页里看
+  const inPageOnly = useInPageOnly()
+  const rows = useMemo(
+    () => overviewRows(tasks, liveOf).filter((r) => !inPageOnly(r.task)),
+    [tasks, liveOf, inPageOnly],
+  )
   const count = (g: OverviewGroup) => rows.filter((r) => r.group === g).length
   const q = query.trim().toLowerCase()
   const shown = rows.filter(

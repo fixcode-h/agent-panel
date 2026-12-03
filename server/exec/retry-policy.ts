@@ -83,8 +83,9 @@ export function forgetPromptSent(task: Task, sessionKey: string) {
   }
 }
 
-export function canKeepAlive(o: { chat: boolean; op: boolean; cliKeepAlive: boolean }) {
-  return o.chat && !o.op && o.cliKeepAlive
+export function canKeepAlive(o: { chat: boolean; op: boolean; cliKeepAlive: boolean; pluginTurns?: boolean }) {
+  // 插件对话类型的对话一轮一个进程（见 server/plugins/task-modes.ts 的 pluginTurnScoped）
+  return o.chat && !o.op && o.cliKeepAlive && !o.pluginTurns
 }
 
 /**

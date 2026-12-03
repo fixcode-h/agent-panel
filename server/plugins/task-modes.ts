@@ -30,6 +30,15 @@ export function pluginModeRole(
   return { agentId: a.id }
 }
 
+/**
+ * 插件登记了对话类型的对话（清单 taskModes）：每一轮都要重新问插件拿这一轮的说明（turnNote）、轮末回调插件收口（onEnd），
+ * 所以 CLI 进程不留着等下一句（保活的进程下一句直接进同一个进程，插件既拿不到新一轮也收不了口，设计一直停在「改设计中」）
+ */
+export function pluginTurnScoped(plugin: string | undefined) {
+  if (!plugin) return false
+  return !!pluginManifest(plugin.split('.')[0] ?? '')?.taskModes.some((x) => x.id === plugin)
+}
+
 /** 这类对话的角色是插件定的：换角色时拦住（只看清单有没有登记角色，不看角色还在不在） */
 export function pluginRoleLocked(plugin: string | undefined) {
   if (!plugin) return false

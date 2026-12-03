@@ -311,6 +311,8 @@ export interface ConversationKit {
   beforeSend?: (req: ConversationSend) => Promise<{ handled?: boolean; text?: string } | void>
   /** 输入框里的灰字（没写就用面板的） */
   placeholder?: (task: Task, working: boolean) => string | undefined
+  /** 插件里的状态变了、placeholder 要跟着变时通知面板（例如 UI 设计切了「原画」开关）：返回取消订阅 */
+  subscribe?: (onChange: () => void) => () => void
   /**
    * 「+」里加「引入风格」（风格库里的风格）：返回只列哪一类和选好后交给谁；不给或返回 undefined 就没有这一项。
    * 选好的风格由插件自己记着、随下一句话一起交（例如 UI 设计显示成输入框上方的风格条）

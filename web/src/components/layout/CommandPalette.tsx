@@ -22,6 +22,7 @@ import type { Task } from '@shared/schema'
 import { Modal } from '@/components/ui/modal'
 import { Kbd } from '@/components/ui/kbd'
 import { useTaskSearch } from '@/lib/use-task-search'
+import { useInPageOnly } from '@/plugins/registry'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 /** 快捷键的显示：Mac 上是 ⌘，其他系统是 Ctrl */
@@ -49,6 +50,7 @@ type Item = {
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { projects, agents, workflows } = useData()
   const { tasks } = useTasks()
+  const inPageOnly = useInPageOnly()
   const { go, openSettings } = useNav()
   const [query, setQuery] = useState('')
   // 对话正文的命中：标题里的字由下面的 items 按名称过滤，正文命中按标题匹配不到它们
@@ -64,7 +66,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 
   const items = useMemo<Item[]>(() => {
     const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? ''
-    const recent = [...tasks].filter((x) => !x.archived).sort(byAskedAt)
+    const recent = [...tasks].filter((x) => !x.archived && !inPageOnly(x)).sort(byAskedAt)
     return [
       {
         id: 'new-task',
@@ -125,7 +127,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         run: () => go({ page: 'workflows', id: w.id }),
       })),
     ]
-  }, [projects, tasks, agents, workflows, go, openSettings])
+  }, [projects, tasks, agents, workflows, go, openSettings, inPageOnly])
 
   // 没输入时每组只露几条，免得列表太长；输入后按名称和副标题匹配（正文命中排在标题命中后面）
   const q = query.trim().toLowerCase()
@@ -282,6 +284,7 @@ function siblingTasks(tasks: Task[], route: Route) {
 export function useShortcuts(openPalette: () => void, openHelp?: () => void) {
   const { go, route } = useNav()
   const { tasks } = useTasks()
+  const inPageOnly = useInPageOnly()
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // 页面里已经处理过的键（表格里打 ? 是往格子里填字）不再当全局快捷键
@@ -294,7 +297,7 @@ export function useShortcuts(openPalette: () => void, openHelp?: () => void) {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         const cur = route.page === 'projects' ? route.sub : route.page === 'chat' ? route.id : undefined
         if (!cur || (route.page !== 'projects' && route.page !== 'chat')) return
-        const list = siblingTasks(tasks, route)
+        const list = siblingTasks(tasks, route).filter((x) => !inPageOnly(x))
         const i = list.findIndex((x) => x.id === cur)
         const next = list[i + (e.key === 'ArrowDown' ? 1 : -1)]
         if (i < 0 || !next) return
@@ -320,5 +323,5 @@ export function useShortcuts(openPalette: () => void, openHelp?: () => void) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [go, openPalette, openHelp, route, tasks])
+  }, [go, openPalette, openHelp, route, tasks, inPageOnly])
 }
