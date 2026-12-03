@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ClipboardCheck, Loader2 } from 'lucide-react'
 import type { Task, TaskRequest } from '@shared/schema'
-import { designPending, designReview, designStageText } from '@shared/design/index'
+import { designPending, designReview, designStageText } from '@shared/design-child/index'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { useData } from '@/lib/data'

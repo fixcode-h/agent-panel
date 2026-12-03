@@ -5,7 +5,7 @@ import { Hono } from 'hono'
  */
 import { z } from 'zod'
 import { t } from '../../../shared/i18n.ts'
-import { DesignDecision, decideDesign } from '../../../shared/design/index.ts'
+import { DesignDecision, decideDesign } from '../../../shared/design-child/index.ts'
 import type { TasksScope } from '../scope.ts'
 import { readTask } from '../read.ts'
 

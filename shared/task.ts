@@ -29,7 +29,7 @@ import { convMode } from './conv-mode.ts'
 import { type ChildWait } from './children/activity.ts'
 import { lastFailureKind, transientKind } from './tasks/failure.ts'
 import type { AnalysisKind } from './tasks/task-analysis.ts'
-import { designPending } from './design/index.ts'
+import { designPending } from './design-child/index.ts'
 
 /** 子对话完成的流转、子对话在做什么 / 等什么、按天分组拆在下面三个文件：从这里原样转出，调用方不用改 */
 export * from './children/flow.ts'

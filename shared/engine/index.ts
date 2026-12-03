@@ -67,7 +67,7 @@ import { promptLangRules, promptLangWord, VERDICT_LINE } from '../prompt-lang.ts
 import { summaryCardRules, summaryDetailRules } from '../summary/card.ts'
 import { ensureVerdict, submitOn, verdictOf, type Blocker } from '../submitted.ts'
 import { autoSettle, reportPicked, settleReport, type StageReport } from '../flow/stage-report.ts'
-import { submitDesign } from '../design/index.ts'
+import { submitDesign } from '../design-child/index.ts'
 
 import { beginTurn, endTurn, pauseStep, stopReasonText } from '../task.ts'
 import { chatRoleFor, findRole, isChatMode, modeScope, scopeOf, turnRole } from '../conv-mode.ts'
@@ -1204,7 +1204,7 @@ function makeOrchestra(host: EngineHost, ctx: OrchOpts, self: TaskStep): Orchest
             host.changed(true),
           ),
       }),
-    // 方案子对话（ADR 0095）：对话本身交方案 / 定稿，阶段和版本记在 task.child.design（shared/design/）
+    // 方案子对话（ADR 0095）：对话本身交方案 / 定稿，阶段和版本记在 task.child.design（shared/design-child/）
     ...(!helper &&
       !!ctx.chat &&
       task.child?.design && {

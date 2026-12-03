@@ -9,7 +9,7 @@ import { childBugStep, lastToolCall } from './doing.ts'
 import { descendantNeeds, ownNeeds, pendingRequest } from './needs.ts'
 import { openPlan } from '../plan/index.ts'
 import type { Task } from '../schema.ts'
-import { designPending } from '../design/index.ts'
+import { designPending } from '../design-child/index.ts'
 import {
   childActivity,
   childFacts,

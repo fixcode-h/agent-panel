@@ -1,5 +1,5 @@
 import { childReviewOn } from '../children/review-policy.ts'
-import { designGate } from '../../../shared/design/index.ts'
+import { designGate } from '../../../shared/design-child/index.ts'
 import { editedSince } from '../../../shared/review/edited-since.ts'
 import { setChild } from '../../../shared/children/task-child.ts'
 import { bugOf } from '../../../shared/bug/task-bug.ts'

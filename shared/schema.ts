@@ -17,7 +17,7 @@ import { UserAction } from './user-action.ts'
 import { FlowRun, WorkflowKind } from './tasks/flow-schema.ts'
 import { StopReason } from './stop-reason.ts'
 import { TaskBug } from './bug/task-bug.ts'
-import { TaskDesign } from './design/schema.ts'
+import { TaskDesign } from './design-child/schema.ts'
 import { AnalysisKind, TaskAnalysis } from './tasks/task-analysis.ts'
 import { MAX_TASK_BUDGET_MINUTES, MAX_TASK_BUDGET_TOKENS, TaskBudget } from './tasks/task-budget.ts'
 import { WrapRequest } from './wrap-request-schema.ts'
@@ -1948,7 +1948,7 @@ export type TaskJobView = z.infer<typeof TaskJobView>
  * 父对话那一侧的（inbox、childRun、childAskUser：存在父对话上、管名下子对话的）不在这里
  */
 export const TaskChild = z.object({
-  /** 方案子对话（kind: "design"，ADR 0095）：阶段、各版方案和定稿、定稿要写的文件，见 shared/design/；别的子对话没有 */
+  /** 方案子对话（kind: "design"，ADR 0095）：阶段、各版方案和定稿、定稿要写的文件，见 shared/design-child/；别的子对话没有 */
   design: TaskDesign.optional(),
   /** 子对话请父对话收尾的记录（ADR 0005，见 wrap-request-schema.ts） */
   wrapRequest: WrapRequest.optional(),

@@ -1,5 +1,5 @@
 import { fmtDuration } from '../../shared/duration.ts'
-import { designEditDeny } from '../../shared/design/index.ts'
+import { designEditDeny } from '../../shared/design-child/index.ts'
 import path from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import type { Project, Task } from '../../shared/schema.ts'

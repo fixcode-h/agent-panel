@@ -1,5 +1,5 @@
 import type { StageReportVersion } from '@shared/flow/stage-report'
-import { TaskDesign } from '@shared/design/schema'
+import { TaskDesign } from '@shared/design-child/schema'
 
 /**
  * 演示里「方案」节点交的两版阶段报告（submit_report）：第 1 版你把 Q2 改成了「先不补」，Agent 按你的选择重出了第 2 版，

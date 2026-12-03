@@ -19,7 +19,7 @@ import type { taskFiles } from '../task-files.ts'
 import { notes } from './steering.ts'
 import { SUMMARY_PROMPT, reviewPrompt } from './op-prompts.ts'
 import { bugMethodPrompt, bugSlash } from './bug-prompt.ts'
-import { designMethodPrompt } from '../../shared/design/method.ts'
+import { designMethodPrompt } from '../../shared/design-child/method.ts'
 import { launchSkillPush } from '../skills/launch-push.ts'
 import type { RealContext } from './real-context.ts'
 

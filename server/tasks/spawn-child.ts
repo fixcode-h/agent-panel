@@ -2,7 +2,7 @@
  * 新建子对话（父对话的 create_conversation、面板替卡住的子对话找人接手）和子对话改了兄弟名下文件时的撞车提醒。
  * 从 run.ts 拆出来（那边顶到了行数上限），只依赖 TasksScope
  */
-import { TaskDesign } from '../../shared/design/schema.ts'
+import { TaskDesign } from '../../shared/design-child/schema.ts'
 import { randomUUID } from 'node:crypto'
 import { withProjectParams } from '../../shared/builtin/core.ts'
 import { BugCase, type BugLevel } from '../../shared/bug/diagnosis-schema.ts'

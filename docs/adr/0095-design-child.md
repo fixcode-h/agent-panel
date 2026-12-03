@@ -10,7 +10,7 @@
 
 ## 决策
 
-`create_conversation` 加 `kind: "design"`，开一个方案子对话（`task.child.design`，`shared/design/`）：
+`create_conversation` 加 `kind: "design"`，开一个方案子对话（`task.child.design`，`shared/design-child/`）：
 
 1. **三个阶段**：`plan`（方案）→ `draft`（文档定稿，完整正文）→ `write`（按定稿写文件）。前两段用 `submit_report` 交，交完结束这一轮等用户确认；文档定稿要带 `files` 列出要写的文件。
 2. **确认**：复用节点确认的审阅弹窗（决策勾选、标注退回、切版本、对比上一版）。用户的决定走 `POST /tasks/:id/design` 记下，返回交给子对话的话，页面再作为消息发过去——和诊断报告一样，不依赖 CLI 进程活着。改了决策或写了意见就退回重出一版；`next` 接着问的一版没有新问题时面板直接记通过（`autoSettle`）。
