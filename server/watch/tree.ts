@@ -41,13 +41,20 @@ export interface TreeWatch {
 
 const defaultSkip = (name: string) => TREE_SKIP.has(name) || name.startsWith('.')
 
-/** rel：相对根的路径（/ 分隔）；系统没给文件名时是 null */
-export function watchTree(root: string, on: (rel: string | null) => void, o: TreeOpts = {}): TreeWatch | undefined {
+/** rel：相对根的路径（/ 分隔）；系统没给文件名时是 null。event 见 DirListener */
+export function watchTree(
+  root: string,
+  on: (rel: string | null, event: 'rename' | 'change') => void,
+  o: TreeOpts = {},
+): TreeWatch | undefined {
   const platform = o.platform ?? process.platform
   const skip = o.skipDir ?? defaultSkip
   const slash = (p: string) => p.replace(/\\/g, '/')
   if (platform === 'win32' || platform === 'darwin') {
-    const w = watchDir(root, (name) => on(name === null ? null : slash(name)), { recursive: true, onLost: o.onLost })
+    const w = watchDir(root, (name, ev) => on(name === null ? null : slash(name), ev), {
+      recursive: true,
+      onLost: o.onLost,
+    })
     return w
   }
   if (o.recursiveOnly) return undefined
@@ -56,11 +63,11 @@ export function watchTree(root: string, on: (rel: string | null) => void, o: Tre
   let closed = false
   const add = (dir: string) => {
     if (closed || dirs.has(dir) || dirs.size >= max) return
-    const w = watchDir(dir, (name) => {
+    const w = watchDir(dir, (name, ev) => {
       const rel = slash(path.relative(root, name ? path.join(dir, name) : dir))
       // 新建 / 改名进来的子目录也要盯上
       if (name && !skip(path.basename(name))) void walk(path.join(dir, name))
-      on(name ? rel : null)
+      on(name ? rel : null, ev)
     })
     if (w) dirs.set(dir, w)
   }

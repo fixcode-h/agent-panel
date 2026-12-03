@@ -38,7 +38,9 @@ export function watchTree(
   // 系统监听和别的订阅者（表格枚举扫描、Lua GM 扫描）共用一个（server/watch/，ADR 0074）
   const w = sharedTree(
     root,
-    (rel) => {
+    (rel, event) => {
+      // 索引只记文件名和位置：只改内容不影响它，不重读（用户 2026-12-03：只有增删和改名才同步）
+      if (event === 'change' && rel !== null) return
       if (rel === null) {
         // 没给文件名（溢出时会这样）：整体核对
         onLost('监听没给出文件名', false)

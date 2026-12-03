@@ -90,6 +90,8 @@ export function fileIndexRun(opts: {
       if (!(await idx.ready(WAIT_MS)))
         return { text: `${buildingNote(idx, Date.now() - t0)}第一次建立还没完成，建好后就是最新的，不用 refresh。` }
       const r = await idx.refresh(a.dir)
+      if ('watched' in r && r.watched && !r.checked)
+        return { text: '系统文件通知一直在盯，增删和改名已经同步进索引，不用核对：直接 action=file / list 查。' }
       return { text: `核对了 ${r.checked} 个目录：新增 ${r.added} 个文件，删掉 ${r.removed} 个。` }
     }
 
@@ -152,7 +154,8 @@ export function fileIndexRun(opts: {
       stop.abort()
       if (r) {
         hits = search()
-        verified = `（已按目录核对一遍：${r.checked} 个目录，新增 ${r.added}、删掉 ${r.removed} 个文件）\n`
+        if (r.checked)
+          verified = `（已按目录核对一遍：${r.checked} 个目录，新增 ${r.added}、删掉 ${r.removed} 个文件）\n`
       }
     }
     const partial = buildingNote(idx, Date.now() - t0) + verified

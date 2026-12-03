@@ -183,6 +183,8 @@ export function demoProjectFileIndex(
     return r ?? fail('索引里没有这个目录（不存在，或在排除目录里）', 404)
   }
   if (action === 'refresh' && method === 'POST') {
+    // 和正式版一样：在盯系统通知时增删已随通知同步，不逐个目录核对
+    if (fileIndexSettingsOf(p).watch !== 'off') return { checked: 0, added: 0, removed: 0, watched: 1 }
     // 和正式版一样：核对期间推「核对中」，核对完推「就绪」再回结果
     const emit = emitOf(p)
     x.verifying = true

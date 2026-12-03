@@ -10,8 +10,11 @@
 import { watch, type FSWatcher } from 'node:fs'
 import path from 'node:path'
 
-/** name：变化的文件名（相对这个目录；有的系统不给，是 null）。recursive 的监听给的是相对根的路径 */
-export type DirListener = (name: string | null) => void
+/**
+ * name：变化的文件名（相对这个目录；有的系统不给，是 null）。recursive 的监听给的是相对根的路径。
+ * event：rename 是新建、删除、改名，change 是只改了内容（只关心有哪些文件的订阅者，比如文件索引，可以跳过 change）
+ */
+export type DirListener = (name: string | null, event: 'rename' | 'change') => void
 
 interface Shared {
   w: FSWatcher
@@ -46,9 +49,10 @@ export function watchDir(
     const listeners = new Set<DirListener>()
     const lost = new Set<(why: string) => void>()
     try {
-      w = watch(dir, { persistent: false, recursive: !!o.recursive }, (_e, name) => {
+      w = watch(dir, { persistent: false, recursive: !!o.recursive }, (e, name) => {
         const n = name ? String(name) : null
-        for (const l of [...listeners]) l(n)
+        const ev = e === 'change' ? 'change' : 'rename'
+        for (const l of [...listeners]) l(n, ev)
       })
     } catch {
       return undefined

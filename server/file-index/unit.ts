@@ -10,7 +10,7 @@ import type { FileIndexRootStatus, FileIndexState, FileIndexWatch } from '../../
 import { detectVcs } from '../vcs/detect.ts'
 import { log } from '../log.ts'
 import { dropIndex, indexKey, loadIndex, saveIndex, type IndexHead } from './store.ts'
-import { gitCheckIgnore, gitIgnored, p4HaveChange, trackedFiles } from './vcs.ts'
+import { gitCheckIgnore, gitIgnored, trackedFiles } from './vcs.ts'
 import { joinRel, readLevel, readTree, verifyTree, type ExtraSkip } from './walk.ts'
 import { watchOn, watchTree, type TreeWatch } from './watch.ts'
 
@@ -25,8 +25,6 @@ export interface UnitSpec {
 
 /** 有增删后多久写一次盘 */
 const SAVE_DELAY_MS = 30_000
-/** P4 多久问一次「sync 到哪了」 */
-const P4_PROBE_MS = 5 * 60_000
 /**
  * 系统通知溢出（编译、sync、编辑器开着时 Intermediate / Saved 一直在写，Windows 的通知缓冲很快就满）后
  * 等这么久没有新的溢出再整体核对；两次整体核对之间至少隔上次耗时的这么多倍。
@@ -61,13 +59,13 @@ export class IndexUnit {
   lastBy?: string
   progress?: { dirs: number; files: number; expect?: number }
   private ignored?: Set<string>
-  private p4Change?: string
-  private p4At = 0
   private watcher?: TreeWatch
   /** 通知溢出后排着的那次整体核对 */
   private lostTimer?: ReturnType<typeof setTimeout>
   private first: Promise<void>
   private running?: Promise<unknown>
+  /** 系统通知交来的、还在重读的那批目录 */
+  private pending: Promise<void> = Promise.resolve()
   /** 正在跑的整体核对（同时再要核对就等这一次） */
   private whole?: Promise<{ checked: number; added: number; removed: number }>
   /** 上次整体核对用了多久：定时核对按它拉开间隔，大目录不会一次接一次地核对 */
@@ -160,7 +158,6 @@ export class IndexUnit {
     this.buildMs = h.buildMs
     this.changedAt = h.changedAt
     this.verifiedAt = h.verifiedAt
-    this.p4Change = h.p4Change
   }
 
   private fail(why: string) {
@@ -205,7 +202,6 @@ export class IndexUnit {
       this.table = fresh
       this.builtAt = this.verifiedAt = this.changedAt = Date.now()
       this.buildMs = Date.now() - t0
-      if (this.vcs === 'p4') this.p4Change = await p4HaveChange(this.root).catch(() => undefined)
       this.state = 'ready'
       this.error = undefined
       this.progress = undefined
@@ -257,7 +253,11 @@ export class IndexUnit {
     if (this.watcher || !watchOn(this.spec.watch)) return
     this.watcher = watchTree(
       this.root,
-      (dirs) => void this.refreshDirs([...dirs], 'watch'),
+      (dirs) => {
+        // 记下正在同步的这批：「增量更新」等它落定再回答
+        const p = this.pending.then(() => this.refreshDirs([...dirs], 'watch')).catch(() => {})
+        this.pending = p
+      },
       (why, dead) => {
         // 监听断了（目录被删、句柄出错）：核对完重新盯上，不然之后的改动一直收不到、状态还写着在盯
         if (dead) {
@@ -342,6 +342,25 @@ export class IndexUnit {
     if (rels.length) await this.refreshDirs(rels, by)
   }
 
+  /**
+   * 「增量更新」/ Agent 的 refresh（不带目录）：系统通知在盯、也没漏通知时，增删改名已经随通知同步进来了，
+   * 不再把几十万个目录挨个核对一遍（用户 2026-12-03：增量更新只同步增删）；没在盯或通知漏了才按目录核对
+   */
+  async catchUp(by: string): Promise<{ checked: number; added: number; removed: number; watched?: boolean }> {
+    if (this.watcher && !this.lostTimer && this.state === 'ready') {
+      await this.pending
+      return { checked: 0, added: 0, removed: 0, watched: true }
+    }
+    if (this.lostTimer) {
+      clearTimeout(this.lostTimer)
+      this.lostTimer = undefined
+      const r = await this.verify({ by })
+      this.startWatch()
+      return r
+    }
+    return this.verify({ by })
+  }
+
   /** 目录核对（设计稿 5.4）；under 给了只核对这棵子树（按文件夹取时现场核对用） */
   verify(opts: {
     under?: string
@@ -365,19 +384,13 @@ export class IndexUnit {
         this.onStatus()
       }
       try {
-        // P4：sync 过就强制整体重读（系统通知溢出时漏的也补上）
-        let force = false
-        if (whole && this.vcs === 'p4' && Date.now() - this.p4At > P4_PROBE_MS) {
-          this.p4At = Date.now()
-          const now = await p4HaveChange(this.root).catch(() => undefined)
-          if (now && this.p4Change && now !== this.p4Change) force = true
-          if (now) this.p4Change = now
-        }
+        // 以前 P4 项目每次整体核对前先跑 p4 changes ...#have 看有没有 sync 过、sync 过就把全部目录重读一遍：
+        // 两百万文件的工作区这条命令要等到超时（还和别的 p4 排队），进度一直停在 0；sync 增删文件本来就会改目录的
+        // 修改时间，按目录核对就能补上，不用版本管理再问一遍（用户 2026-12-03）
         let last = 0
         const r = await verifyTree(this.table, this.root, this.rule, {
           under: opts.under,
           extra: this.extraSkip(),
-          force,
           limit: opts.limit,
           // 整体核对报进度：大目录核对要几十秒，侧栏和状态卡画百分比，不再只转圈
           onProgress: whole
@@ -468,7 +481,6 @@ export class IndexUnit {
         ...(this.buildMs !== undefined ? { buildMs: this.buildMs } : {}),
         ...(this.changedAt ? { changedAt: this.changedAt } : {}),
         ...(this.verifiedAt ? { verifiedAt: this.verifiedAt } : {}),
-        ...(this.p4Change ? { p4Change: this.p4Change } : {}),
         files: size.files,
         dirs: size.dirs,
       },

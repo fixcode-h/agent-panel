@@ -68,16 +68,18 @@ export async function readTree(
     noDelta?: boolean
   } = {},
 ): Promise<TableDelta> {
+  // 取队头用下标不用 shift()：几十万项的数组每次 shift 都整段搬移，核对整个大项目时是平方级（用户 2026-12-03 卡在 0）
   const queue = [...(opts.start ?? [''])]
+  let head = 0
   const delta: TableDelta = { added: [], removed: [] }
   let active = 0
   let dirs = 0
   let files = 0
   await new Promise<void>((resolve) => {
     const pump = () => {
-      if (opts.signal?.aborted) queue.length = 0
-      while (active < WALK_CONCURRENCY && queue.length) {
-        const rel = queue.shift()!
+      if (opts.signal?.aborted) head = queue.length
+      while (active < WALK_CONCURRENCY && head < queue.length) {
+        const rel = queue[head++]
         active++
         void readLevel(root, rel, rule, opts.extra)
           .then((lv) => {
@@ -98,11 +100,11 @@ export async function readTree(
           .catch(() => {})
           .finally(() => {
             active--
-            if (!queue.length && !active) resolve()
+            if (head >= queue.length && !active) resolve()
             else pump()
           })
       }
-      if (!queue.length && !active) resolve()
+      if (head >= queue.length && !active) resolve()
     }
     pump()
   })
@@ -121,23 +123,15 @@ export async function verifyTree(
   opts: {
     under?: string
     extra?: ExtraSkip
-    force?: boolean
     limit?: number
     /** 进度：已做的步数 / 总步数（stat 每个目录算一步，要重读的目录再各算一步）；整体核对时状态条按它画 */
     onProgress?: (done: number, total: number) => void
   } = {},
 ): Promise<TableDelta & { checked: number; changedDirs: number }> {
   const under = opts.under?.replace(/^\/+|\/+$/g, '') ?? ''
-  // 只收要核对的那些：不先把全部目录摊成数组（引擎几十万个目录，每次核对一棵小子树都摊一遍很费内存）
-  let list: { rel: string; mtime: number }[] = []
-  for (const d of table.allDirs()) if (!under || d.rel === under || d.rel.startsWith(`${under}/`)) list.push(d)
-  // 只核对前几个时先核对浅的（按文件夹取只核对它自己这一层）
-  if (opts.limit !== undefined && list.length > opts.limit)
-    list = list.sort((a, b) => a.rel.length - b.rel.length).slice(0, opts.limit)
+  const list = dirsToCheck(table, under, opts.limit)
   const stale: string[] = []
-  // 强制重读时不用 stat，直接全部重读
-  if (opts.force) for (const d of list) stale.push(d.rel)
-  else {
+  {
     // 固定几个并发一直拉活（以前一批 16 个等最慢的那个，几十万个目录的引擎根核对一遍要好几分钟）；
     // 并发数理由同 WALK_CONCURRENCY：别把 Node 的文件线程池长时间占满
     let next = 0
@@ -153,7 +147,7 @@ export async function verifyTree(
   }
   // 核对的起点自己还没进表（新建的子目录）：也读一遍
   if (under && !table.dir(under)) stale.push(under)
-  const base = opts.force ? 0 : list.length
+  const base = list.length
   const total = base + stale.length
   opts.onProgress?.(base, total)
   const delta = stale.length
@@ -164,4 +158,33 @@ export async function verifyTree(
       })
     : { added: [], removed: [] }
   return { ...delta, checked: list.length, changedDirs: stale.length }
+}
+
+/**
+ * 要核对的目录：给了 under 时从这棵子树往下按层取（浅的在前），取够 limit 个就停。
+ * 以前每次都把全部目录过一遍再挑：按文件夹取一层（limit 1）在 28 万个目录的项目上也要扫 28 万项、再排序
+ */
+function dirsToCheck(table: NameTable, under: string, limit?: number): { rel: string; mtime: number }[] {
+  const max = limit ?? Infinity
+  if (!under) {
+    const all: { rel: string; mtime: number }[] = []
+    for (const d of table.allDirs()) {
+      if (all.length >= max) break
+      all.push(d)
+    }
+    return all
+  }
+  const out: { rel: string; mtime: number }[] = []
+  const first = table.dir(under)
+  if (!first) return out
+  const queue = [first]
+  for (let i = 0; i < queue.length && out.length < max; i++) {
+    const d = queue[i]
+    out.push(d)
+    for (const s of d.subdirs) {
+      const c = table.dir(joinRel(d.rel, s))
+      if (c) queue.push(c)
+    }
+  }
+  return out
 }

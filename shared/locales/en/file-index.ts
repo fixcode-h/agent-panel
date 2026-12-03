@@ -41,8 +41,10 @@ export const EN_FILE_INDEX: Record<string, string> = {
   '（{by}）': ' ({by})',
   '上次全量 {ago}': 'Last full build {ago}',
   '，用时 {d}': ', took {d}',
-  '盯着改动：系统文件通知，另外每 10 分钟按目录核对一次':
-    'Watching: system file notifications, plus a folder check every 10 minutes',
+  '盯着改动：系统文件通知（只同步增删和改名），通知漏了或面板重启后按目录核对一次':
+    'Watching: system file notifications (adds, deletes and renames only); folders are rechecked after missed notifications or a restart',
+  '系统文件通知一直在同步增删和改名，索引已是最新':
+    'File notifications keep adds, deletes and renames in sync; the index is up to date',
   '盯着改动：不用系统通知，查询时超过 1 分钟没核对就先按目录核对':
     'Watching: no system notifications; a query first checks folders if they were not checked in the last minute',
   增量更新: 'Incremental update',
