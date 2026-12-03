@@ -39,6 +39,7 @@ import { memorySampler } from './memory.ts'
 import { tasksApi } from './tasks/index.ts'
 import { schedulesApi } from './schedules.ts'
 import { cleanupDisabledPlugins, initPlugins } from './plugins/index.ts'
+import { configurePluginTasks } from './plugins/plugin-tasks.ts'
 import { bridgePaired, bundledExtensionVersion, PAIRING_HEADER } from './bridge.ts'
 import { docsApi } from './docs/index.ts'
 import { docRootOf } from './module-map.ts'
@@ -1031,6 +1032,11 @@ const updater = updateApi({
 setActionHost({
   api: (method, path, body) => callApi((req) => app.fetch(req), method, path, body),
   ui: (action, args) => signalPages({ type: 'ui', action, args }),
+})
+// 插件自己的对话（插件接口 23）：建对话、写说明用对话模块，替用户发话走同一个进程内接口
+configurePluginTasks({
+  ...tasks.pluginOps,
+  api: (method, path, body) => callApi((req) => app.fetch(req), method, path, body),
 })
 // 全部接口按清单挂上（约定见 server/routes/module.ts）：本文件里写的几组和 server/routes/modules.ts 的三段交错，
 // 顺序就是以前一行行 app.route / app.get 的顺序，Hono 按登记顺序匹配，不能调换

@@ -264,6 +264,12 @@ export interface PluginRunTools {
    */
   turnNote?: string
   /**
+   * 这一轮结束时调一次（插件接口 23）：CLI 进程结束（做完、出错、被停）后面板调它，aborted 为真表示用户停了。
+   * 归插件的对话（task.plugin）用它收口这一轮：例如 UI 设计把这一轮工具改的控件树存下、接着出图。
+   * 抛错只记日志，不影响对话
+   */
+  onEnd?: (r: { aborted: boolean }) => void | Promise<void>
+  /**
    * 新会话开始时在对话里显示给用户的提示（插件框架改进 C1），每条一行：例如「项目里的 UE 桥接可以更新到 1.9.0」。
    * 只给用户看，不交给 Agent；续接的会话不再显示，免得每一轮都重复
    */
@@ -339,6 +345,61 @@ export interface PluginServerContext {
    * 旧面板没有它：插件按 undefined 退回自己原来的做法或提示升级面板
    */
   integrations?: PluginIntegrations
+  /**
+   * 归这个插件的对话（插件接口 23，ADR 0096）：清单 taskModes 登记的对话类型（task.plugin，例如 ui-design.design）。
+   * 插件能建、写说明、替用户发话，并把自己不经 AI 的活登记成对话的作业。旧面板没有它
+   */
+  tasks?: PluginTasks
+}
+
+/** 插件写进对话的一条历史（PluginTasks.create 的 messages：把插件以前自己存的对话搬进面板） */
+export interface PluginTaskMessage {
+  role: 'user' | 'agent' | 'system'
+  text: string
+  /** ISO 时间；不写用现在 */
+  at?: string
+  /** 系统消息是不是错误 */
+  error?: boolean
+}
+
+/** 插件在对话上跑的一件活（PluginTasks.busy） */
+export interface PluginTaskJob {
+  /** 插件里唯一（同一个 id 再调 busy 是更新进度） */
+  id: string
+  /** 运行区显示的名字，例如「出原画」 */
+  label: string
+  /** 进度（给人看的一小段，例如「2/3」「第 2 张」） */
+  progress?: string
+}
+
+/** 插件用的对话接口（PluginServerContext.tasks）：只能碰 task.plugin 以「<插件 id>.」开头的对话 */
+export interface PluginTasks {
+  /**
+   * 建一个对话，不开始执行（用户在对话里发第一句才开始）。plugin 写清单 taskModes 里登记的 id；
+   * 角色按 taskModes 定，用户换不了。messages 是要搬进来的旧对话（只有文字），不给就是空对话。
+   * askUser 是面板自带的提问工具开不开（默认开）：插件有自己的提问工具时关掉，免得 Agent 两个都用
+   */
+  create: (input: {
+    plugin: string
+    title: string
+    messages?: PluginTaskMessage[]
+    askUser?: boolean
+  }) => Promise<{ id: string }>
+  /** 对话还在（没删、没进回收站、归这个插件） */
+  exists: (taskId: string) => Promise<boolean>
+  /** 往对话里写一行说明（不交给 Agent、不开始执行）：插件自己的活做完了、出错了，用户在对话里看得到 */
+  note: (taskId: string, n: { text: string; error?: boolean }) => Promise<void>
+  /**
+   * 替用户把一句话发进对话（和用户在输入框里发的一样：在跑就插话或排到下一轮，没在跑就开始新一轮）。
+   * 只发用户自己说过、点过的东西（例如出完拆解图后接着交出用户刚才那句话），不要编话
+   */
+  send: (taskId: string, text: string) => Promise<{ ok: boolean; info: string }>
+  /**
+   * 登记 / 更新一件在跑的活：对话算「等结果」，运行区列出来、带进度和终止按钮；用户点终止或停止整个对话时调 onStop。
+   * 做完、出错都要调 done，不然一直转圈。job 为 null 清掉这个插件在这个对话上的全部活
+   */
+  busy: (taskId: string, job: PluginTaskJob | null, onStop?: () => void) => void
+  done: (taskId: string, jobId: string) => void
 }
 
 /** 账号授权里一个工具的状态（PluginIntegrations.get） */

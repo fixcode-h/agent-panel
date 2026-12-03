@@ -1,6 +1,7 @@
 import type { Task } from '../../shared/schema.ts'
 import { taskLiveOf, type TaskLive } from '../../shared/live/task-live.ts'
 import { reapLostJobs, uiJobs } from '../background.ts'
+import { pluginTaskJobs } from '../plugins/plugin-tasks.ts'
 import { liveUrls } from '../bg/url.ts'
 import { taskCliAlive } from '../exec/process.ts'
 import { log } from '../log.ts'
@@ -42,7 +43,8 @@ export function createLive(sc: TasksScope, childCounts: ChildCounts) {
     const urls = liveUrls(bg)
     return taskLiveOf(task, {
       cliAlive: taskCliAlive(task.id),
-      jobs: uiJobs(bg),
+      // 插件在这个对话上跑的活（出图、切图）和后台命令一起列、一起算「等结果」（插件接口 23）
+      jobs: [...uiJobs(bg), ...pluginTaskJobs(task.id)],
       ...(urls.length ? { urls } : {}),
       childrenWorking: top ? kids.working : 0,
       childrenCli: top ? kids.cli : 0,

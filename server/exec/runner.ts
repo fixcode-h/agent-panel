@@ -33,7 +33,7 @@ import { ApiSlot } from '../cli/api-slots.ts'
 import { beginTurnChanges, endTurnChanges, settleTurnChanges, summaryMessage } from '../turn/changes.ts'
 import { noteEdit } from '../turn/owners.ts'
 import { touchFiles } from '../file-index/registry.ts'
-import { canKeepAlive, envStallTimeout, forgetPromptSent, silentTurn } from './retry-policy.ts'
+import { envStallTimeout, forgetPromptSent, silentTurn } from './retry-policy.ts'
 import { anySignal, apiSlots, callApi, inToolWait, slotKey, takeApiSlot } from './api-gate.ts'
 import { speedMeter } from './speed-meter.ts'
 import type { RealContext } from './real-context.ts'
@@ -420,9 +420,6 @@ async function runAgent(
   const idleMinutes = settings.idleTimeoutMinutes
   // 测试用：环境变量把「一分钟」缩短成几百毫秒，免得端到端测试真的等上几分钟
   const idleMs = idleMinutes * (Number(process.env.AGENT_PANEL_MINUTE_MS) || 60_000)
-  // 对话的进程能不能留着等下一句（保活）：看 CLI 定义的 keepAlive 字段，不再借用 notes。
-  // notes 只管「没有插话协议时怎么取补充」，两者混用会让 Pi 这种常驻协议的白白每轮重启
-  const canWait = canKeepAlive({ chat, op: !!op, cliKeepAlive: def.keepAlive })
   const { waitUser, keepAlive } = createWaiting({
     ctx,
     call,
@@ -434,7 +431,6 @@ async function runAgent(
     op,
     orch,
     canTake,
-    canWait,
     mine,
     touched,
     pendingNotes,

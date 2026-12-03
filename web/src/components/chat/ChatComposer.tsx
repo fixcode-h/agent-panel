@@ -287,7 +287,8 @@ export function ChatComposer({
           sm ? 'max-h-[200px] min-h-[60px] text-body' : 'max-h-48 min-h-[62px] text-prose',
         )}
       />
-      <div className={cn('flex min-w-0 items-center gap-1', sm ? 'px-2 pb-2' : 'px-2.5 pb-2.5')}>
+      {/* 窄的地方（插件页里的对话栏）按钮放不下就换行，不挤在一起互相盖住、把发送按钮挤出框外 */}
+      <div className={cn('flex min-w-0 flex-wrap items-center gap-1', sm ? 'px-2 pb-2' : 'px-2.5 pb-2.5')}>
         {attach !== false && (
           <AttachMenu
             onFiles={addFiles}
@@ -307,11 +308,7 @@ export function ChatComposer({
         <SpeechButton onText={(v) => editor.current?.insert(v)} />
         {tools}
         <span className="flex-1" />
-        {hint && (
-          <span role="status" aria-live="polite" className="min-w-0 truncate text-footnote text-warning">
-            {hint}
-          </span>
-        )}
+        {hint && <BlockedHint text={hint} />}
         {leading}
         {actions ??
           (running ? (
@@ -406,5 +403,14 @@ export function SendButton({
     >
       {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-4 w-4" strokeWidth={2.4} />}
     </button>
+  )
+}
+
+/** 发送被拦下时右下角那一句「为什么没发出去」 */
+function BlockedHint({ text }: { text: string }) {
+  return (
+    <span role="status" aria-live="polite" className="min-w-0 truncate text-footnote text-warning">
+      {text}
+    </span>
   )
 }

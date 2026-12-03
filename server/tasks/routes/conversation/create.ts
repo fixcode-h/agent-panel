@@ -17,6 +17,7 @@ import { scopeError } from '../../../../shared/conv-mode.ts'
 import { BUG_CMD } from '../../../../shared/builtin/bug-method.ts'
 import { bugInPlace } from '../../../../shared/bug/in-place.ts'
 import { currentTask } from '../../read.ts'
+import { pluginModeRole } from '../../../plugins/task-modes.ts'
 
 /**
  * 建一个顶层对话并开始执行。界面上的 POST /tasks 和面板自己发起的（定时计划）共用这一条链路：
@@ -66,6 +67,10 @@ export async function createTask(
     )
     if (wrongScope) return { error: wrongScope, status: 400 }
   }
+  // 插件对话类型固定的角色（清单 taskModes，插件接口 23）：页面传什么都按插件定的来
+  const fixed = input.mode === 'workflow' ? undefined : pluginModeRole(input.plugin, agents)
+  if (fixed && 'error' in fixed) return { error: fixed.error, status: 400 }
+  if (fixed) input.agentId = fixed.agentId
   const lack = chatMissingParams(input, agents)
   if (lack) return { error: lack, status: 400 }
   const params = workflow ? s.paramsOf(project, workflow.id) : {}

@@ -15,6 +15,7 @@ import { declaredWebPages } from './web-pages'
 import type {
   ActivateWeb,
   AnalysisReport,
+  ConversationKit,
   PluginPage,
   ProjectSection,
   ScheduleContent,
@@ -159,6 +160,19 @@ export const useOwnedByPlugin = () => {
   return (task: Pick<Task, 'plugin'>) => !!ownedPage(task, pages)
 }
 
+/**
+ * 只能在插件页里看的对话（归按项目生效的整页，例如 UI 设计页的设计对话）：这种页要先选项目、再选页里的条目才打开得了，
+ * 不能按对话 id 直接跳过去，所以首页「最近」、总览、命令面板、Alt+↑/↓ 都不列，免得点了打不开
+ */
+export const useInPageOnly = () => {
+  const s = usePlugins()
+  // 插件表没变就是同一个函数：总览页拿它当 useMemo 的依赖
+  return useMemo(() => {
+    const pages = pluginPages(s)
+    return (task: Pick<Task, 'plugin'>) => ownedPage(task, pages)?.scope === 'project'
+  }, [s])
+}
+
 /** 这个对话右栏多出来的页签 */
 export const useTaskTabs = (task: Task | undefined): TaskTab[] => {
   const s = usePlugins()
@@ -220,3 +234,14 @@ export const fileViewerFor = (path: string, s: State = state) => pickFileViewer(
 export const intakeFor = (name: string, mime?: string, s: State = state) => pickIntake(s.web.entries(), name, mime)
 /** 按附件条目上记的 key 找回认领它的插件（卡片状态、打开 Dialog 用） */
 export const intakeOf = (key: string, s: State = state) => intakeByKey(s.web.entries(), key)
+
+/** 插件对话类型的输入框控件（插件接口 23）：按 task.plugin 找开着的插件登记的那一套；普通对话、插件关着时为 undefined */
+export const conversationKitFor = (plugin: string | undefined, s: State = state): ConversationKit | undefined => {
+  if (!plugin) return undefined
+  for (const p of s.web.values()) {
+    const hit = p.conversationKits?.find((k) => k.taskPlugin === plugin)
+    if (hit) return hit
+  }
+  return undefined
+}
+export const useConversationKit = (plugin: string | undefined) => conversationKitFor(plugin, usePlugins())

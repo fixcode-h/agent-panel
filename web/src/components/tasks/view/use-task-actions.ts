@@ -22,6 +22,7 @@ import type { ChatRun } from '../ChatModelPicker'
 import type { ChildSummary } from '../child-line'
 import { handBackFor } from '../UserActionPanel'
 import { clearSendTarget, sendTargetFor } from './SendTarget'
+import { kitBeforeSend } from '@/plugins/conversation-kit-send'
 import { afterNodeSend, nodeTargetFor } from './NodeTarget'
 
 export interface TaskActionsCtx {
@@ -91,8 +92,19 @@ export function useTaskActions(c: TaskActionsCtx) {
     if (framed === null) return
     // 引入了工作流（行内的工作流卡片）：这条要求点名它，父对话照用户点名的起工作流子对话（ADR 0044）
     const said = withWorkflow(expandQuotes(framed, files.attachments), c.workflows)
-    const content = forSend(said, files.attachments.length ? ATTACHMENT_PROMPT : '')
+    let content = forSend(said, files.attachments.length ? ATTACHMENT_PROMPT : '')
     if (!files.items.length && c.slash.intercept(content)) return
+    // 插件对话类型（插件接口 23）：先交给插件，插件自己处理了就不再发；也可能换掉要发的内容
+    const kit = await kitBeforeSend(
+      task,
+      content,
+      files.attachments,
+      working,
+      setSending,
+      () => (taRef.current?.setText(''), files.clear()),
+    )
+    if (kit === null) return
+    content = kit
     // 执行中点名了「发给…」某个子对话：直接发过去（交回「等你操作」的不改道）
     const kid = handBackFor(task) ? undefined : sendTargetFor(task.id, working, c.children)
     if (kid) return sendToKid(kid, content, text)
@@ -104,20 +116,7 @@ export function useTaskActions(c: TaskActionsCtx) {
     // 以前就是在这里 await 完才清空，于是出现「气泡已经标了已交给 Agent、输入框还满着」
     const attachments = files.attachments
     const messageId = crypto.randomUUID()
-    const pending: TaskMessage = {
-      id: messageId,
-      role: 'user',
-      agentId: '',
-      // 发给节点的记在节点上：流程图下面的节点详情里马上看得到
-      step: node,
-      text: content,
-      tools: [],
-      ...(attachments.length ? { attachments } : {}),
-      // 面板还没接收、Agent 还没认领；服务端记下这条后换成「已交给 Agent，这一轮接着处理」
-      delivery: { how: 'pending', at: new Date().toISOString() },
-      at: new Date().toISOString(),
-    }
-    setPendingMsgs((xs) => [...xs, pending])
+    setPendingMsgs((xs) => [...xs, pendingMessage(messageId, node, content, attachments)])
     taRef.current?.setText('')
     files.clear()
     // 这次发的已经清掉了：失败时只把这几个放回去，用户在这几秒里新加的不用跟着猜
@@ -367,4 +366,22 @@ async function landedMessage(lastTask: React.RefObject<Task | null>, id: string,
     .task(id)
     .then((t) => t.messages.find((m) => m.id === messageId))
     .catch(() => undefined)
+}
+
+/** 点发送后先本地插进对话的那一条（待认领），服务端记下后由同 id 的那份替掉 */
+function pendingMessage(id: string, node: string, text: string, attachments: Attachment[]): TaskMessage {
+  const at = new Date().toISOString()
+  return {
+    id,
+    role: 'user',
+    agentId: '',
+    // 发给节点的记在节点上：流程图下面的节点详情里马上看得到
+    step: node,
+    text,
+    tools: [],
+    ...(attachments.length ? { attachments } : {}),
+    // 面板还没接收、Agent 还没认领；服务端记下这条后换成「已交给 Agent，这一轮接着处理」
+    delivery: { how: 'pending', at },
+    at,
+  }
 }

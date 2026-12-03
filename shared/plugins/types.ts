@@ -96,6 +96,16 @@ export const PluginManifest = z.object({
   /** 用到这些技能的角色视为这个插件的角色（对话挂插件的工具时参考） */
   agents: z.array(BuiltinAgentJson).default([]),
   workflows: z.array(BuiltinWorkflowJson).default([]),
+  /**
+   * 归这个插件的对话类型（插件接口 23，ADR 0096）：id 是 task.plugin 的值（「<插件 id>.<名字>」，例如 ui-design.design），
+   * agent 是 agents 里一个角色的 key：这类对话固定用这个角色（新建时面板填上，之后不能换），不写就照旧没有角色
+   */
+  taskModes: z
+    .array(
+      z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,39}\.[a-z][a-z0-9-]{0,39}$/), agent: z.string().optional() }),
+    )
+    .max(10)
+    .default([]),
   /** 给 Agent 的 MCP 服务名（对话里那一行按它认出是这个插件的工具）和工具的显示名 */
   mcpServers: z.array(z.string()).default([]),
   toolNames: z.record(z.string(), z.string()).default({}),
@@ -171,8 +181,10 @@ export type PluginManifest = Omit<z.infer<typeof PluginManifest>, 'agents' | 'wo
  *    面板的 find 工具按语言挑路、自己去调，Agent 不再直接用这些工具。ADR 0081 能力路由
  * 22：ServerPlugin.arrival（request_user_action 的 until 交给插件判断到了没有、录一段）、McpCallContext.askParent
  *    （子对话把跑测试脚本这类事交给主对话）、verified.scenario / run。ADR 0093
+ * 23：插件自己的对话（清单 taskModes 固定角色、PluginServerContext.tasks 建对话 / 写说明 / 替用户发话 / 登记作业、
+ *    PluginRunTools.onEnd 这一轮结束回调、网页 WebPlugin.conversationKits 给这类对话的输入框加控件）。ADR 0096
  */
-export const PLUGIN_API = 22
+export const PLUGIN_API = 23
 
 /** 插件从哪来 */
 export const PluginSource = z.object({

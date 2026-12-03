@@ -55,6 +55,11 @@ test('保活判定：Claude Code、Codex 的对话能留进程，工作流、操
   assert.equal(canKeepAlive({ chat: false, op: false, cliKeepAlive: true }), false, '工作流节点不保活')
   assert.equal(canKeepAlive({ chat: true, op: true, cliKeepAlive: true }), false, '压缩、审查这类操作不保活')
   assert.equal(canKeepAlive({ chat: true, op: false, cliKeepAlive: false }), false, '没开 keepAlive 的 CLI 不保活')
+  assert.equal(
+    canKeepAlive({ chat: true, op: false, cliKeepAlive: true, pluginTurns: true }),
+    false,
+    '插件对话类型的对话一轮一个进程：插件每轮要给说明、轮末收口',
+  )
 })
 
 test('保活的下一轮：Claude Code、Codex 在同一个进程里按各自的协议开下一轮', async () => {

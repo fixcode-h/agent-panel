@@ -91,8 +91,9 @@ export async function pluginRunTools(
   }
   return {
     ...r,
-    close: () => {
-      r.close()
+    /** aborted：这一轮是被停掉的（插件的 onEnd 据此决定收不收口） */
+    close: (aborted = false) => {
+      r.close(aborted)
       dropOwnRequests(task, own)
     },
   }

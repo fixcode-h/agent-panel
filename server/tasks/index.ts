@@ -94,6 +94,7 @@ import { createInlineEdit } from './inline-edit.ts'
 import { createAfterDeps } from './after-deps.ts'
 import { createTestRuns } from './test-runs.ts'
 import { createJobs } from './jobs.ts'
+import { pluginTaskOps } from './plugin-ops.ts'
 import { createEditWorktree } from './edit-worktree.ts'
 import { createChildMessages } from './child-messages.ts'
 import { createFlowRuns, flowRunRoutes } from './flow-runs.ts'
@@ -710,6 +711,8 @@ export function tasksApi(deps: {
     routes,
     /** 全局事件流：列表变化和顶层对话的 live，挂在页面事件流 /api/app/events 上（见 server/tasks/page-feed.ts） */
     pageFeed: createTaskFeed(scope),
+    /** 插件自己的对话要用的建对话、写说明（插件接口 23，server/plugins/plugin-tasks.ts） */
+    pluginOps: pluginTaskOps(scope),
     /**
      * 面板自己新建一个顶层对话（定时计划用）：和 POST /tasks 完全同一条链路，
      * 失败时抛出原因，由调用方记到计划里。

@@ -36,7 +36,7 @@ export interface CleanupDeps {
   watch: ReturnType<typeof createStallWatch>
   meter: ReturnType<typeof speedMeter>
   compaction: CompactTracker
-  plugins: { close: () => void } | undefined
+  plugins: { close: (aborted?: boolean) => void } | undefined
   taker: NoteTaker | undefined
   toolStart: Map<ToolUse, number>
   pendingNotes: Set<TaskMessage>
@@ -53,7 +53,7 @@ export function afterProcess(d: CleanupDeps) {
   st.finished = true
   drafting.clear()
   if (chat) taskLog(task.id, '对话的 CLI 进程结束', { cli: def.name, aborted: ctx.signal.aborted || undefined })
-  plugins?.close()
+  plugins?.close(ctx.signal.aborted)
   watch.stop()
   clearTimeout(st.redirectTimer)
   for (const x of [...toolStart.keys()]) endTool(x)
