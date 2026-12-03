@@ -15,17 +15,11 @@ const copy = (key: string, id: string): Workflow => {
   } as Workflow
 }
 
-test('方案设计工作流每个项目都能启动：项目没勾也在可用工作流里，勾了不重复（用户 2026-11-24）', () => {
+test('可用工作流：项目默认 + 勾了的，没勾的不列（「方案设计」ADR 0095 下线后不再每个项目都能起）', () => {
   const general = copy('project-general', 'g')
-  const design = copy('architecture', 'd')
   const review = copy('review', 'r')
-  const all = [general, design, review]
+  const all = [general, review]
   const names = (ids: string[]) => workflowCatalog({ workflowIds: ids }, all, general).map((w) => w.name)
-  assert.deepEqual(names([]), ['通用项目', '方案设计'])
-  assert.deepEqual(names(['d', 'r']), ['通用项目', '方案设计', '代码评审'])
-  // 用户删掉了它的副本就没有，不凭空造
-  assert.deepEqual(
-    workflowCatalog({ workflowIds: [] }, [general, review], general).map((w) => w.name),
-    ['通用项目'],
-  )
+  assert.deepEqual(names([]), ['通用项目'])
+  assert.deepEqual(names(['r']), ['通用项目', '代码评审'])
 })

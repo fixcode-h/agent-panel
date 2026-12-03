@@ -77,8 +77,7 @@ export interface BuiltinWorkflow {
   /** 对外暴露给项目的配置项 */
   expose?: WorkflowExpose[]
   /**
-   * 每个项目的父对话都能启动，不用在项目设置里加进可选工作流：用户点名「方案设计」时项目没勾它也起得来
-   *（协调器自己出方案改开方案子对话，ADR 0095）
+   * 每个项目的父对话都能启动，不用在项目设置里加进可选工作流（原来给「方案设计」用，它 ADR 0095 下线后暂时没有工作流标它）
    */
   everyProject?: boolean
   /** 父对话挑工作流看的（ADR 0044）：什么时候用、什么时候不用、改不改代码。旧定义（legacy-*.ts）没有 */
@@ -543,77 +542,6 @@ ${CHILD_RULES}`,
     ],
   },
   {
-    // key 沿用 architecture：已装的副本按 origin 认，改 key 会多出一份。原来只管架构级，扩成所有「出方案」的事（用户 2026-11-24：方案设计不用文档子任务，走工作流）
-    key: 'architecture',
-    name: '方案设计',
-    description:
-      '识别现场并出方案 → 压测并等你确认 → 文档定稿等你确认 → 写进文档（影响架构时给候选方案和架构契约，写 ADR）',
-    category: '规划',
-    when: '要出方案、设计稿、定口径（数据模型、跨模块契约），或要做架构取舍、写 ADR，先不写代码',
-    notFor: '已经定了方案的实现；只是查一个事实或对比两个方向（派调研子任务）',
-    kind: 'change',
-    everyProject: true,
-    main: 'analyst',
-    members: [
-      ['analyst', '识别现场，读已有的文档，出方案；影响架构时给候选方案和架构契约，再压测方案'],
-      ['docsync', '先出正式文档的定稿给你审、按意见改，确认后原样写进文档；长期决策写 ADR'],
-    ],
-    document: `## 适用
-出方案、设计稿、定口径，或者新模块的架构、现有架构的评审和调整。只出设计和文档，不写实现代码。
-
-## 规则
-- 方案由「方案设计」角色出，用户在「压测并确认」节点确认决策；「文档」在「文档定稿」节点先把要写的正式文档整份交给用户审，用户可以逐段标注、写修改意见退回重出，确认了成文才落盘。「文档」不自己出方案。
-- 边界清楚的方案给简短设计；影响架构（新模块、跨模块契约、长期决策）时给 2–4 个候选方案和推荐方案的架构契约。`,
-    flows: [
-      {
-        id: 'main',
-        name: '主流程',
-        nodes: [
-          {
-            id: 'arch',
-            title: '识别现场与方案',
-            agent: 'analyst',
-            tier: 'high',
-            params: { scene: true, scale: 'bounded' },
-            instructions:
-              '先识别现场，读已有的架构文档、ADR 和相关模块的 README，定位到模块和代码。再出方案：边界清楚的给简短设计（做法、改动的文件、验证方式、验收标准）；影响架构（新模块、跨模块契约、长期决策）时给 2–4 个候选方案，每个写清结构、依赖方向、失败处理、代价，推荐一个写成架构契约（模块边界、对外接口、不变量和每条约束怎么验证）。关键步骤画类图和时序图（mermaid），按方案摘要里的要求画。',
-          },
-          {
-            id: 'grill',
-            title: '压测并确认',
-            agent: 'analyst',
-            tier: 'high',
-            params: { scale: 'bounded', grill: true },
-            confirm: true,
-            instructions: '用 grilling 压测上一步的推荐方案，把决策点整理好，请用户确认最终方案。',
-          },
-          {
-            // 压测确认的是决策，这里确认的是成文（用户 2026-11-24）：复用节点确认的审阅弹窗，标注、意见退回、重出一版的循环都是现成的
-            id: 'draft',
-            title: '文档定稿',
-            agent: 'docsync',
-            tier: 'high',
-            confirm: true,
-            params: { adr: '自动' },
-            instructions:
-              '这一步只出稿、不写文件。按项目的文档规则定好要写哪几份文件，把每份的完整正文写出来：就是落盘后的样子，不写提纲或摘要；方案里的类图和时序图原样带上（交之前核对时序图都带激活条，缺的补上），影响架构时 ADR 也写全文。用 submit_report 交：summary 写要写哪几份文件和路径，details 按文件分节，每节标题写文件路径、下面直接写完整正文（就是 Markdown 本身，不要再包进 ```markdown 代码块，弹窗才能把表格和图画出来）；文档放哪、写不写 ADR 这类拿不准的列进 decisions。用户提了标注或修改意见就按意见改好整份再交一版。',
-          },
-          {
-            id: 'docs',
-            title: '写文档',
-            agent: 'docsync',
-            tier: 'medium',
-            // 只有改了长期决策（影响架构的方案）才写 ADR，日常方案只写进模块文档或设计文档
-            params: { adr: '自动' },
-            instructions:
-              '把「文档定稿」里用户确认的最后一版按文件原样写进去，不改写、不增删内容；写了 ADR 的登记索引，新术语更新 CONTEXT.md。',
-          },
-        ],
-        edges: chain(START, 'arch', 'grill', 'draft', 'docs', END),
-      },
-    ],
-  },
-  {
     key: 'review',
     name: '代码评审',
     description: '只读：先把评审范围整理成交接单，再只评改动的行，给出分级评审意见',
@@ -786,6 +714,7 @@ ${CHILD_RULES}`,
  * - UE 功能开发：和「UE 项目」的主流程是同一件事。
  * - 项目初始化：项目设置里的「AI 初始化项目」已经覆盖（写 AGENTS.md 和文档框架、推荐测试步骤和工作流）。
  * - Bug 修复（ADR 0044 下线）：Bug 交子对话在对话里按逐层定位做，固定节点会丢掉中间的线索。
+ * - 方案设计（ADR 0095 下线）：改成方案子对话，阶段和确认由 shared/design-child/ 管。
  */
 export const RETIRED_WORKFLOWS: Record<string, string> = {
   'daily-dev': GENERAL_KEY,
@@ -793,6 +722,8 @@ export const RETIRED_WORKFLOWS: Record<string, string> = {
   bootstrap: GENERAL_KEY,
   // ADR 0044：Bug 不走固定剧本（下一步查哪里要看上一步查到了什么），交子对话按逐层定位做
   bugfix: GENERAL_KEY,
+  // ADR 0095：出方案改开方案子对话（kind: "design"），「方案设计」工作流从内置里下掉（用户 2026-12-03）
+  architecture: GENERAL_KEY,
 }
 
 /** 内置工作流里用到的所有 Agent（key） */
