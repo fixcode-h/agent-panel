@@ -183,8 +183,9 @@ export type PluginManifest = Omit<z.infer<typeof PluginManifest>, 'agents' | 'wo
  *    （子对话把跑测试脚本这类事交给主对话）、verified.scenario / run。ADR 0093
  * 23：插件自己的对话（清单 taskModes 固定角色、PluginServerContext.tasks 建对话 / 写说明 / 替用户发话 / 登记作业、
  *    PluginRunTools.onEnd 这一轮结束回调、网页 WebPlugin.conversationKits 给这类对话的输入框加控件）。ADR 0096
+ * 24：ConversationKit.Empty：插件对话还没有消息时在消息区放自己的组件（预设示例），fill 把一句话填进输入框不发送。ADR 0096
  */
-export const PLUGIN_API = 23
+export const PLUGIN_API = 24
 
 /** 插件从哪来 */
 export const PluginSource = z.object({

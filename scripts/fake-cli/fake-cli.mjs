@@ -1678,6 +1678,28 @@ if (input.startsWith('你在帮用户整理游戏 UI 生图用的提示词') && 
 // Codex 的 image_gen：每张图一个 imageGeneration 条目，第一张写到 savedPath，其余只给 base64；
 // 描述里有 IMGFAIL 时报生成失败
 if (input.startsWith('请用内置的 image_gen') && kind === 'codex') {
+  // 按每行带过滤字节的 RGB 原始数据拼一张 PNG（base64）
+  const pngOf = (W, H, raw) => {
+    const chunk = (type, body) => {
+      const head = Buffer.alloc(8)
+      head.writeUInt32BE(body.length, 0)
+      head.write(type, 4, 'ascii')
+      const crc = Buffer.alloc(4)
+      crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), body])), 0)
+      return Buffer.concat([head, body, crc])
+    }
+    const ihdr = Buffer.alloc(13)
+    ihdr.writeUInt32BE(W, 0)
+    ihdr.writeUInt32BE(H, 4)
+    ihdr[8] = 8
+    ihdr[9] = 2
+    return Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk('IHDR', ihdr),
+      chunk('IDAT', deflateSync(raw)),
+      chunk('IEND', Buffer.alloc(0)),
+    ]).toString('base64')
+  }
   let png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
   // 图标表：纯绿底，每个图标一个 20×20 的色块放在各自的格子正中；描述里有 MISS3 时第 3 个图标「漏画」
   const grid = input.match(
@@ -1695,25 +1717,24 @@ if (input.startsWith('请用内置的 image_gen') && kind === 'codex') {
         const on = inside && i < n && !(input.includes('MISS3') && i === 2)
         raw.set(on ? [200, 40 + i * 30, 40] : [0, 255, 0], y * (W * 3 + 1) + 1 + x * 3)
       }
-    const chunk = (type, body) => {
-      const head = Buffer.alloc(8)
-      head.writeUInt32BE(body.length, 0)
-      head.write(type, 4, 'ascii')
-      const crc = Buffer.alloc(4)
-      crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), body])), 0)
-      return Buffer.concat([head, body, crc])
-    }
-    const ihdr = Buffer.alloc(13)
-    ihdr.writeUInt32BE(W, 0)
-    ihdr.writeUInt32BE(H, 4)
-    ihdr[8] = 8
-    ihdr[9] = 2
-    png = Buffer.concat([
-      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-      chunk('IHDR', ihdr),
-      chunk('IDAT', deflateSync(raw)),
-      chunk('IEND', Buffer.alloc(0)),
-    ]).toString('base64')
+    png = pngOf(W, H, raw)
+  }
+  // UI 设计的零部件图（需求单里有 UI PARTS SHEETS）：纯绿底上三块分开的色块（一个大框、两个小块），面板按连通块切出 3 块
+  if (/UI PARTS SHEETS/.test(input)) {
+    const W = 300
+    const H = 160
+    const boxes = [
+      [20, 20, 140, 110, [180, 140, 60]],
+      [190, 20, 80, 50, [120, 90, 170]],
+      [190, 100, 80, 40, [200, 80, 60]],
+    ]
+    const raw = Buffer.alloc((W * 3 + 1) * H)
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const b = boxes.find(([bx, by, bw, bh]) => x >= bx && x < bx + bw && y >= by && y < by + bh)
+        raw.set(b ? b[4] : [0, 255, 0], y * (W * 3 + 1) + 1 + x * 3)
+      }
+    png = pngOf(W, H, raw)
   }
   const n = Number(input.match(/生成 (\d+) 张图片/)?.[1] ?? 1)
   for (let i = 0; i < n; i++) {
