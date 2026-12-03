@@ -244,7 +244,7 @@ export async function attachPlugins(
         for (const f of files)
           fileEvents.track({ kind: 'edit', label: f, detail: '' }, { path: f, add: 0, del: 0 }, false)
       },
-      // 子对话不能做的（跑测试脚本）交给主对话；带脚本的记下来，主对话跑完面板自动交回（ADR 0093）
+      // 子对话交给主对话的事；带脚本的记下来，主对话跑完面板自动交回（ADR 0093；UE 插件 0.86.0 起测试在子对话跑，留着兼容旧插件）
       ...(ctx.messageParent && { askParent: (req: ParentAsk) => askParentRun(ctx, req) }),
       ...(ctx.runVerdict && {
         verifiedScenario: (v: RunVerdict) =>
