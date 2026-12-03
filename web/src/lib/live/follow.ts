@@ -4,7 +4,7 @@
  */
 import type { Task } from '@shared/schema'
 import type { TaskLive } from '@shared/live/task-live'
-import { diagnosisPending } from '@shared/task'
+import { reportPending } from '@shared/task'
 
 export function liveFollow(task: Task | null | undefined, live: TaskLive | undefined) {
   // 打开对话页不启动 CLI：只有真正发消息时才按当前选择启动，免得只是看一眼就起一堆进程
@@ -13,6 +13,6 @@ export function liveFollow(task: Task | null | undefined, live: TaskLive | undef
   // 不刷新的话界面上那一行会一直挂着「执行中」。正式版靠 SSE 推送，这里主要是演示版的轮询口径
   const jobRunning = (live?.jobs ?? []).some((j) => j.state === 'queued' || j.state === 'running')
   // 等确认诊断报告时也要跟：在弹窗里点「取消修复」不发消息，演示版靠轮询看到报告已取消、计划已完成
-  const follow = running || jobRunning || (!!task && diagnosisPending(task))
+  const follow = running || jobRunning || (!!task && reportPending(task))
   return { running, jobRunning, follow }
 }

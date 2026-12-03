@@ -63,6 +63,15 @@ export const builtinCommands = (): BuiltinCommand[] => [
     ),
   },
   {
+    name: 'design',
+    description: t('分配一个方案子对话：出方案、写设计文档，每一步等你确认'),
+    hint: t('<要出方案的事>'),
+    prompt: assignPrompt(
+      '方案（先出方案、再出文档定稿，都等用户确认，不写实现代码）',
+      'kind 写 "design"，role 不写；message 写清要定的事、范围和已知的约束',
+    ),
+  },
+  {
     name: 'sub',
     description: t('分配一个子对话去做一件事（子对话用中档模型）'),
     hint: t('<要做的事>'),

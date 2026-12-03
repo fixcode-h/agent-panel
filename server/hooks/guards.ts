@@ -1,4 +1,5 @@
 import { fmtDuration } from '../../shared/duration.ts'
+import { designEditDeny } from '../../shared/design/index.ts'
 import path from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import type { Project, Task } from '../../shared/schema.ts'
@@ -31,7 +32,7 @@ import { scratchPath } from '../exec/file-events.ts'
  */
 export interface GuardCtx {
   task: Pick<Task, 'id' | 'parentTaskId' | 'projectId' | 'bug' | 'remotePush' | 'worktree' | 'testSteps'> &
-    Partial<Pick<Task, 'messages'>>
+    Partial<Pick<Task, 'messages' | 'child'>>
   project:
     | (Pick<Project, 'path' | 'gitPolicy' | 'testSteps'> & Partial<Pick<Project, 'pluginStepsOff' | 'searchExclude'>>)
     | null
@@ -115,6 +116,19 @@ export function bugDeny(c: GuardCtx, facts: HookFacts): string {
     return `【面板】${extra.join('、')} 不在用户同意的范围（第 ${d ? revOf(d) : ''} 版）里：确实要改，先重新交报告写明为什么，等用户确认。`
   }
   return ''
+}
+
+/**
+ * 方案子对话（ADR 0095）：文档定稿确认之前不改项目文件，写文档时只写定稿列出的文件。
+ * 面板临时目录、数据目录里的文件不算项目文件（和 bugDeny 一样先排除）
+ */
+export function designDeny(c: GuardCtx, facts: HookFacts): string {
+  if (!c.task.child?.design || c.helper) return ''
+  const files = editPaths(facts)
+    .filter((p) => !scratchPath(path.resolve(c.cwd, p), c.cwd))
+    .map((p) => rel(c.cwd, p) || p)
+  const why = designEditDeny(c.task, files)
+  return why ? `【面板】${why}` : ''
 }
 
 /** 整文件还原的命令：git checkout -- 文件、git restore 文件、p4 revert、svn revert */

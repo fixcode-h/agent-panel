@@ -29,6 +29,7 @@ import {
 } from './child-line'
 import { BugStepDots } from './BugStepDots'
 import { ChildConfirmButton } from './ChildConfirm'
+import { DesignConfirmButton } from './DesignConfirm'
 import { StopJobsButton } from './StopJobsButton'
 import { Button } from '@/components/ui/button'
 import { chatHelperIds, helperBrief, HelperWindow, StopHelper } from './HelperCards'
@@ -404,7 +405,7 @@ export function RunningNow({
         <ChildLiveRow key={k.id} k={k} now={now} openChild={openChild} />
       ))}
       {/* 报告交上来时自动弹一次审阅弹窗（每一版只弹一次） */}
-      <DiagnosisAutoOpen ids={rows.filter((k) => k.diagnosis).map((k) => k.id)} />
+      <DiagnosisAutoOpen ids={rows.filter((k) => k.diagnosis && !k.design).map((k) => k.id)} />
       {task && win && <HelperWindow task={task} id={win} teamNames={teamNames} onClose={() => setWin('')} />}
     </div>
   )
@@ -505,7 +506,14 @@ function ChildLiveRow({
       // 在等你确认诊断报告：行尾直接给「查看报告」，不用先进子对话找交报告那一行
       // 等你确认工作流阶段的结果：行尾「查看结果」在这里直接打开审阅弹窗
       action={
-        k.diagnosis ? (
+        k.design ? (
+          // 行窄时只留图标、再窄就不放（整行能点开子对话，输入框上方也有「查看方案」），宽度先让给状态标签
+          <DesignConfirmButton
+            childId={k.id}
+            className="h-6 shrink-0 px-1.5 text-xs @max-[360px]:hidden @min-[480px]:px-2"
+            labelClass="hidden @min-[480px]:inline"
+          />
+        ) : k.diagnosis ? (
           <ChildReportButton childId={k.id} />
         ) : stage ? (
           <ChildConfirmButton childId={k.id} />

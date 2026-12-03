@@ -1,4 +1,5 @@
 import type { StageReportVersion } from '@shared/flow/stage-report'
+import { TaskDesign } from '@shared/design/schema'
 
 /**
  * 演示里「方案」节点交的两版阶段报告（submit_report）：第 1 版你把 Q2 改成了「先不补」，Agent 按你的选择重出了第 2 版，
@@ -93,3 +94,6 @@ export const DEMO_STAGE_REPORTS: StageReportVersion[] = [
     at: '2026-11-15T09:20:00.000Z',
   },
 ]
+
+/** 演示里方案子对话的数据：方案阶段，第 1 版改了决策退回、第 2 版在等确认（复用上面这两版报告） */
+export const demoDesign = () => TaskDesign.parse({ stage: 'plan', plan: structuredClone(DEMO_STAGE_REPORTS) })

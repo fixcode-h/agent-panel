@@ -177,7 +177,8 @@ export function childLabels(c: ChildSummary): ChildLabel[] {
   // 交了 Bug 诊断报告、等你确认（ADR 0045）：还在转圈（没做完），但状态写成「报告待确认」并用提醒色，
   // 一眼和别的「执行中」分开，知道是这一个在等你看报告
   // 等报告时又提了问（图标是 waiting，前面已经写了「等你选择 / 确认」）：仍写出报告在等确认，这一行留在运行区
-  if ((icon === 'running' || icon === 'waiting') && c.diagnosis) out.push({ text: t('报告待确认'), tone: 'warning' })
+  if ((icon === 'running' || icon === 'waiting') && c.diagnosis)
+    out.push({ text: c.design ? t('方案待确认') : t('报告待确认'), tone: 'warning' })
   else if (icon === 'running') out.push({ text: convStateText(state), tone: state === 'wrapup' ? 'success' : 'accent' })
   if (parked) out.push({ text: convStateText(state), tone: 'subtle' })
   // 停下也说清是谁结束的：只有用户按的暂停才是「已暂停」（见 stopReasonText）。

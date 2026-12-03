@@ -101,6 +101,7 @@ export function conversationTools(oc: OrchCtx) {
         ...(role && { agentId: role.id }),
         ...(extra?.bug && { bug: true }),
         ...(extra?.fix && !extra.bug && { fix: true }),
+        ...(extra?.design && !extra.bug && !extra.fix && { design: true }),
         ...(extra?.edits && { edits: true }),
         ...(extra?.ignoreDirty && { ignoreDirty: true }),
         ...(extra?.bug && extra.level && { level: extra.level }),

@@ -95,7 +95,7 @@ export const childReviewRequired = (parentAgent: { parentMode?: string } | undef
 export const CHILD_ASSIGN_GATE = 'child-assign'
 
 /** 用户分配子对话的命令（shared/commands.ts 里展开成「用户分配」一节）：全能对话里只有这几条能直接开子对话 */
-export const ASSIGN_COMMANDS = ['impl', 'review', 'sub'] as const
+export const ASSIGN_COMMANDS = ['impl', 'review', 'sub', 'design'] as const
 
 /** 这一轮用户的原话是不是一条分配命令（看用户自己打的字，不看模型的回复） */
 export function userAssigned(prompt: string) {
@@ -105,4 +105,4 @@ export function userAssigned(prompt: string) {
 
 /** 全能对话里模型自己要开子对话时的拦截原因（放行提示由 gateDeny 接在后面） */
 export const CHILD_ASSIGN_DENY =
-  '【面板】这个对话是「全能」主对话：子对话只在用户分配时开（用户发 /impl、/review、/sub）。用户没要求就自己做，不要开子对话。'
+  '【面板】这个对话是「全能」主对话：子对话只在用户分配时开（用户发 /impl、/review、/sub、/design）。用户没要求就自己做，不要开子对话。'

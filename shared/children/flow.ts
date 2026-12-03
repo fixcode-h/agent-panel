@@ -8,7 +8,7 @@ import { t } from '../i18n.ts'
 import { openPlan } from '../plan/index.ts'
 import { pendingAction } from '../user-action.ts'
 import { helpersWorking } from '../tasks/helpers.ts'
-import { childHolds, diagnosisPending, runRunning, type ChildHold } from '../task.ts'
+import { childHolds, reportPending, runRunning, type ChildHold } from '../task.ts'
 
 /**
  * 子对话完成是一条单向的状态流转，必须按这个先后走，谁都不能跳步（见 advanceChild）：
@@ -59,7 +59,7 @@ export function childFlowOf(
     plan: openPlan(task),
     asking: task.child?.parentAsks?.length ?? 0,
     // 诊断报告等确认（ADR 0045）和等确认的请求一样拦着完成
-    requests: task.requests.length + (diagnosisPending(task) ? 1 : 0) + (pendingAction(task) ? 1 : 0),
+    requests: task.requests.length + (reportPending(task) ? 1 : 0) + (pendingAction(task) ? 1 : 0),
     unmerged: x.merged === false,
     parentTest: x.parentTest,
     completed: task.resolved === true,

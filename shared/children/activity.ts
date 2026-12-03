@@ -9,6 +9,7 @@ import { confirmWait, confirmWaitText } from './needs.ts'
 import { pendingAction } from '../user-action.ts'
 import { helperRunning } from '../tasks/helpers.ts'
 import { diagnosisPending, runRunning } from '../task.ts'
+import { designReview, designStageText } from '../design/index.ts'
 import { verOf } from '../bug/phase.ts'
 
 /** 子对话这会儿在做什么：父对话的子对话栏接在名字后面显示（前五项只有一项有值） */
@@ -40,6 +41,8 @@ export type ChildWait =
   | { kind: 'workflow' }
   /** rev 是给用户看的第几版，带小版本（1.1，见 shared/bug/phase.ts 的 verOf） */
   | { kind: 'diagnosis'; version: number; rev: string }
+  /** 方案子对话交了方案 / 文档定稿在等确认（ADR 0095）：stage 是阶段名，n 是这一阶段的第几版 */
+  | { kind: 'design'; stage: string; n: number }
   | { kind: 'action'; title: string }
   | { kind: 'next' }
 
@@ -59,6 +62,8 @@ export function childWaitText(w: ChildWait | undefined): string {
       return t('等工作流跑完')
     case 'diagnosis':
       return t('等你查看诊断报告第 {n} 版', { n: w.rev })
+    case 'design':
+      return t('等你确认{stage}第 {n} 版', { stage: w.stage, n: w.n })
     case 'action':
       return t('等你操作：{title}', { title: w.title })
     case 'next':
@@ -90,6 +95,8 @@ export function childWait(
     const d = list.at(-1)!
     return { kind: 'diagnosis', version: d.version, rev: verOf(d, list) }
   }
+  const design = designReview(tk)
+  if (design?.pending) return { kind: 'design', stage: designStageText(design.stage), n: design.reports.length }
   const act = pendingAction(tk)
   if (act) return { kind: 'action', title: act.title }
   if (x.childNeeds) return { kind: 'children', n: x.childNeeds }
