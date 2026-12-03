@@ -345,7 +345,7 @@ answers 按编号逐条回应每一条标注（补充信息写 stance: used，�
 - 先写改前失败的测试（没法自动化的写成可重复的手工步骤），再按方案改。
 - 只改方案里的文件：${d.files.map((f) => `\`${f}\``).join('、') || '（见方案）'}（补测试、回写文档、翻译不算）。要改别的文件，先重新交 phase: plan 写明为什么（换掉确认过的方案，面板记成第 ${v + 1} 版），等用户确认。
 - 修完交 phase: fix 请用户看代码：changes 一个文件一项（含测试），what 写改了什么、why 写为什么这么改（这处改动怎么解决根因、为什么这样写），面板会取实际 diff 和它对上给用户看。用户确认修复之后才做验证。
-- 能在现场自己验证的（编辑器、PIE 里观察或跑测试脚本、单测），自己验，每一条用 update_bug_case 的 selfChecks 记下（method 写真实流程 flow / 构造故障 inject / 直接调接口 direct / 测试脚本 script，refs 引用 quotes 里那次输出的原文）。有测试脚本的：改代码之前先跑一次（期望失败，verdict: red），修完再跑（verdict: green）；子对话跑不了测试脚本：调 GameTest 工具时它会把请求交给主对话，主对话跑完面板把结论记进你的对话，引用它写自证。改前红、改后绿的脚本自证加上影响面都有验证记录，用户确认修复就同时算验证通过。
+- 能在现场自己验证的（编辑器、PIE 里观察或跑测试脚本、单测），自己验，每一条用 update_bug_case 的 selfChecks 记下（method 写真实流程 flow / 构造故障 inject / 直接调接口 direct / 测试脚本 script，refs 引用 quotes 里那次输出的原文）。有测试脚本的：改代码之前先跑一次（期望失败，verdict: red），修完再跑（verdict: green）。改前红、改后绿的脚本自证加上影响面都有验证记录，用户确认修复就同时算验证通过。
 - 复现用例能自动跑的：交 fix 之前先用 update_bug_case 的 result 记下 commands（能在项目根直接跑的命令原文，你在这个对话里跑过、改后通过的那几条）、reproBefore / reproAfter、regressionTests。面板在这一轮结束后把 commands 在改前的代码和现在的代码上各跑一次；改前失败、改后通过的，用户确认修复就同时算验证通过，不用再单独交验证。
 - 改完自测不过：不要在这次修法上接着改，把修法和失败证据写进「已排除」，回到论证重新交报告。${notes}${overall}`
   if (phase === 'fix' && d.merged)
