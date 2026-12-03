@@ -480,8 +480,8 @@ export const PANEL_TOOL_GUIDE: Record<PanelToolName, PanelGuide> = {
   start_workflow: {
     title: '启动工作流',
     summary: '按工作流的流程图起一次运行，把一件事做完。',
-    useWhen: '步骤和门禁事先定好、符合提示里「可用工作流」判定规则的事',
-    avoidWhen: '问答、排查、Bug 定位、小改动不要起工作流',
+    useWhen: '用户在原话里点名了某个工作流，或分诊表写明要起的「方案设计」',
+    avoidWhen: '用户没点名时不按适用场景自己起，交给子对话；问答、排查、Bug 定位、小改动不要起工作流',
     group: G.flow,
     effects: ['dispatch'],
   },
