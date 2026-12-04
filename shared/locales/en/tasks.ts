@@ -13,6 +13,7 @@ export const EN_TASKS: Record<string, string> = {
   // 不写 steps：n=1 时「1 steps」是错的，和「{n} waiting」一样回避单复数
   '{n} 步没做完（已保留）': '{n} unfinished (kept)',
   '计划 {done}/{total}': 'Plan {done}/{total}',
+  很久没更新: 'Not updated for a while',
   '计划进度 {done}/{total}': 'Plan progress {done}/{total}',
   '{ago}更新': 'updated {ago}',
   '计划最后更新时间：{ago}': 'Plan last updated: {ago}',

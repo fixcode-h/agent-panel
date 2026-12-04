@@ -154,11 +154,12 @@ export function HelperBar({ task, ids, teamNames }: { task: Task; ids: string[];
         type="button"
         aria-expanded={open}
         aria-label={t('子任务')}
+        title={t('子任务')}
         onClick={() => setOpen((v) => !v)}
         className="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-body text-muted transition-colors hover:bg-sel hover:text-fg"
       >
         <ListTree className="h-3.5 w-3.5 shrink-0 text-subtle" />
-        <span className="shrink-0 font-medium">{t('子任务')}</span>
+        <span className="shrink-0 font-medium @max-3xl/dock:hidden">{t('子任务')}</span>
         {/* 和子对话那一栏同一个写法：在跑时「运行中/总数」，没在跑时只写总数，字号、间距、颜色都对齐 */}
         {running.length > 0 ? (
           <span className="flex shrink-0 items-center gap-1 pr-1 text-xs text-accent-text tabular-nums">

@@ -19,8 +19,8 @@ export function StatusDock({ ctx, className }: { ctx: StatusDockCtx; className?:
       <div
         data-status-row={x.id}
         className={cn(
-          'flex items-center', // 能压的项也留够写「计划 1/4」和进度条的宽度，压掉的只是后面的说明
-          x.shrink ? 'min-w-36 shrink' : 'shrink-0',
+          'flex items-center', // 能压的项（子任务、子对话）窄时已收成图标 + 个数，留够这点宽度，压掉的只是后面的说明
+          x.shrink ? 'min-w-16 shrink' : 'shrink-0',
         )}
       >
         {x.render(ctx)}
@@ -29,7 +29,8 @@ export function StatusDock({ ctx, className }: { ctx: StatusDockCtx; className?:
   )
   return (
     <div className={cn('shrink-0 px-3 md:px-6', className)}>
-      <div className="relative mx-auto max-w-(--content-w)">
+      {/* @container/dock：状态条窄时各项把文字标签收成图标 + 个数（@max-3xl/dock:），整条保持一行（用户 2026-12-04） */}
+      <div className="@container/dock relative mx-auto max-w-(--content-w)">
         <div
           data-status-dock
           // 左内边距 1 加上各项按钮自己的 px-1.5，正好和输入框文字左对齐

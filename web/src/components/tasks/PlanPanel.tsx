@@ -257,11 +257,12 @@ export function PlanButton({ task, kids }: { task: Task; kids?: WaitChild[] }) {
   const currentTime = currentMs === undefined ? '' : fmtDuration(currentMs)
   // 当前这一步进行中、又超过阈值没更新：折叠头和窗口里都用警示色
   const stale = !finished && !!p.current && itemStale(p.current.child ?? p.current.step, now) !== undefined
-  // 旧计划没有 updatedAt：退回创建时间（planUpdatedAt 是一处判定）
-  const updatedMs = planUpdatedAt(plan)
-  const updatedAt = updatedMs === undefined ? undefined : new Date(updatedMs).toISOString()
-  // 标题里已经带着同样的用时就不重复写一遍
-  const withTime = currentTime !== '' && !current?.includes(currentTime)
+  // 正在做的那一步和用时不占状态条，放进悬停提示（标题里已经带着同样的用时就不重复写一遍）
+  const hint = current
+    ? currentTime && !current.includes(currentTime)
+      ? `${current} · ${currentTime}`
+      : current
+    : undefined
   return (
     // 不设 relative：弹层以输入框上方整条状态条为基准往上弹（status-dock），左边和输入框对齐，也不被状态条的裁切挡住
     <div ref={ref} className="flex min-w-0 shrink items-center">
@@ -269,9 +270,9 @@ export function PlanButton({ task, kids }: { task: Task; kids?: WaitChild[] }) {
         type="button"
         aria-expanded={open}
         aria-label={t('执行计划')}
+        title={finished ? undefined : hint}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          // overflow-hidden：在状态条那一行里放不下时，后面的「当前步骤 · n 个在等待 · 多久前更新」被裁掉，不压到右边的项上
           'flex min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-lg px-1.5 py-1 text-body text-muted transition-colors hover:bg-sel hover:text-fg',
           open && 'bg-sel text-fg',
         )}
@@ -296,31 +297,27 @@ export function PlanButton({ task, kids }: { task: Task; kids?: WaitChild[] }) {
             {t('{n} 步没做完（已保留）', { n: left })}
           </span>
         )}
-        {!finished && <PlanBar done={p.done} total={p.total} className="w-10 shrink-0 sm:w-14" />}
-        {!finished && current && (
-          <span className="flex min-w-0 items-center gap-1 overflow-hidden text-xs text-subtle">
-            <span>·</span>
-            <span className="min-w-0 truncate">{current}</span>
-            {withTime && (
-              <span
-                data-plan-current-time=""
-                title={t('用时 {time}', { time: currentTime })}
-                aria-label={t('用时 {time}', { time: currentTime })}
-                className="shrink-0 font-mono tabular-nums"
-              >
-                {currentTime}
-              </span>
-            )}
-          </span>
-        )}
+        {!finished && <PlanBar done={p.done} total={p.total} className="w-10 shrink-0 @3xl/dock:w-14" />}
+        {/* 折叠头只留「计划 n/m + 进度条 + 等待数」（用户 2026-12-04：整条状态栏一行就够，进度条后面的步骤名、用时、
+            多久前更新都放进点开的计划窗口）；等待只写个数，说明放悬停提示 */}
         {!finished && p.waiting > 0 && (
-          <span className="flex shrink-0 items-center gap-1 text-xs text-warning">
+          <span
+            data-plan-waiting=""
+            title={t('{n} 个在等待', { n: p.waiting })}
+            className="flex shrink-0 items-center gap-1 text-xs text-warning tabular-nums"
+          >
             <WaitRing className="h-3 w-3" />
-            {t('{n} 个在等待', { n: p.waiting })}
+            {p.waiting}
           </span>
         )}
-        {/* 空间够时再显示「多久前更新」：窄窗口里前面的进度已经说明了状态 */}
-        {!finished && <UpdatedAt at={updatedAt} stale={stale} className="hidden text-xs sm:inline" />}
+        {/* 当前这一步很久没更新：折叠头上只留一个警示点，几分钟前更新在窗口头里写 */}
+        {stale && (
+          <span
+            aria-label={t('很久没更新')}
+            title={t('很久没更新')}
+            className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
+          />
+        )}
       </button>
       {open && <PlanWindow task={task} plan={plan} kids={kids} />}
     </div>
