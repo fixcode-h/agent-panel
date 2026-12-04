@@ -20,6 +20,11 @@ export interface ImageGenRequest {
   /** 谁在用（例如 ui-design:<设计 id>）：提供方按它区分对话归属、在自己的界面上显示 */
   owner?: string
   /**
+   * 这张图的用途：concept（整屏原画）、parts（部件图 / 拆解图），其他不填。提供方可以按它分流，
+   * 例如 GPT 生图按插件设置把原画、部件图交给 ChatGPT 的 Dot 出（用户 2026-12-04）；不认识的提供方忽略
+   */
+  purpose?: string
+  /**
    * 接着在提供方的某个对话里出图（caps.conversation 的提供方才认），例如 UI 设计让拆解图和原画留在同一个 ChatGPT 对话里，
    * 画风连贯；不给就开新对话。值是之前 onConversation 交回来的那个
    */
@@ -48,6 +53,8 @@ export interface ImageEditRequest {
   onConversation?: (id: string) => void
   chroma?: boolean
   owner?: string
+  /** 见 ImageGenRequest.purpose */
+  purpose?: string
   onProgress?: (text: string) => void
   onImage?: (png: Buffer) => void
   signal?: AbortSignal
