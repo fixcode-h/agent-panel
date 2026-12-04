@@ -1,5 +1,6 @@
 import type { HTMLAttributes } from 'react'
 import { cn } from '@/lib/utils'
+import { NumberRoll } from './motion/number-roll'
 
 /** 默认最多显示到 999，再多写「999+」：四位数的角标会把圆撑成长条，盖住卡片标题 */
 export const COUNT_BADGE_MAX = 999
@@ -35,7 +36,8 @@ export function CountBadge({
       )}
       {...rest}
     >
-      {text}
+      {/* 个数变了滚到新值（ADR 0097 的 number，「丰富」档才开） */}
+      <NumberRoll value={text} />
     </span>
   )
 }

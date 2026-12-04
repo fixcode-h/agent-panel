@@ -505,6 +505,7 @@ export function Sidebar({ dark, onToggleTheme }: { dark: boolean; onToggleTheme:
           ) : (
             current && (
               <ProjectTasks
+                key={current.id}
                 projectId={current.id}
                 tasks={recent.filter((x) => x.projectId === current.id)}
                 liveOf={liveOf}
@@ -583,7 +584,8 @@ export function Sidebar({ dark, onToggleTheme }: { dark: boolean; onToggleTheme:
           aria-label={t('侧栏')}
           data-sidebar
           style={{ width: pane.width }}
-          className="relative hidden shrink-0 flex-col bg-rail md:flex"
+          // 展开侧栏时淡入滑出（ADR 0097 的 collapse）；收起是直接让开
+          className="side-enter relative hidden shrink-0 flex-col bg-rail md:flex"
         >
           {body()}
           <ResizeHandle pane={pane} side="right" label={t('拖动调整侧栏的宽度')} />

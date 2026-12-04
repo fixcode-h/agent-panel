@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Skeleton } from '@/components/ui/motion'
 import { toast } from '@/lib/toast'
 import { Box, ChevronRight, Copy, Gamepad2, Globe, ImagePlus, Loader2, Trash2, X } from 'lucide-react'
 import { PROMPT_CATEGORY_LABEL, type SavedStyle, type SavedStyleInput, type StyleKind } from '@shared/style-types'
@@ -69,13 +70,8 @@ export function StylesSettings() {
     }
   }
 
-  if (!list)
-    return (
-      <div className="flex items-center gap-2 py-6 text-body text-subtle">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        {t('加载中…')}
-      </div>
-    )
+  // 还没取回来时画几行占位（ADR 0097 的 skeleton），回来时高度不跳
+  if (!list) return <Skeleton rows={3} rowHeight={52} label={t('加载中…')} className="py-2" />
 
   const copy = async (s: SavedStyle) => {
     try {

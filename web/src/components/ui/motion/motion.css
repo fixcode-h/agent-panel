@@ -15,7 +15,8 @@
   }
 }
 .page-enter {
-  animation: page-enter calc(var(--dur-snap) + 40ms * var(--motion-speed, 1)) var(--ease-snap) both;
+  /* backwards 不是 both：放完不留 transform，否则页面里 position: fixed 的东西会以这一层为基准定位 */
+  animation: page-enter calc(var(--dur-snap) + 40ms * var(--motion-speed, 1)) var(--ease-snap) backwards;
 }
 
 /* 列表删除 / 归档的一行（ListPresence）：先淡出左移，再收起高度；高度收起靠 grid 的 0fr，内容不挤变形 */
@@ -131,6 +132,28 @@
   animation-delay: calc(min(var(--i, 0), 8) * 20ms * var(--motion-speed, 1));
 }
 
+/* 侧栏展开：从左边淡入滑出（收起时直接让开，不做退场，免得点了收起还要等） */
+@keyframes side-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+.side-enter {
+  animation: side-enter var(--dur-base) var(--ease-snap) backwards;
+}
+
+/* 进度条走到 100%：已完成段闪一下成功色（Progress 只在「刚走满」时加，一开始就满的不闪） */
+@keyframes progress-done {
+  40% {
+    background-color: var(--success);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--success) 25%, transparent);
+  }
+}
+.progress-done {
+  animation: progress-done calc(var(--dur-sheet) * 2) var(--ease-snap);
+}
+
 /* ---------- 动效开关 ---------- */
 
 /* 关闭档：全部瞬间完成；加载转圈保留（停住的转圈会被当成卡死） */
@@ -158,10 +181,18 @@
 :root[data-motion-off~='collapse'] :is(.collapse-grid, .collapse-grid > div) {
   transition: none !important;
 }
+:root[data-motion-off~='collapse'] .side-enter {
+  animation: none !important;
+}
 
 /* 页签滑块：滑块由 JS 起（useSlideIndicator 先问 motionOn），这里只兜底文字色过渡 */
 :root[data-motion-off~='tabs'] :is([role='tab'], .group\/tab, .group\/seg > button) {
   transition: none !important;
+}
+
+/* 状态变化：进度条走满时的闪一下 */
+:root[data-motion-off~='state'] .progress-done {
+  animation: none !important;
 }
 
 /* 切换页面 */

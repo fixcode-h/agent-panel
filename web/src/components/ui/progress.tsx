@@ -1,4 +1,4 @@
-import type { HTMLAttributes } from 'react'
+import { useEffect, useRef, useState, type HTMLAttributes } from 'react'
 import { cn } from '@/lib/utils'
 
 const tones = {
@@ -38,6 +38,7 @@ export function Progress({
   className?: string
 }) {
   const pct = max > 0 && Number.isFinite(value) ? Math.min(100, Math.max(0, (value / max) * 100)) : 0
+  const done = useDoneFlash(indeterminate ? 0 : pct)
   return (
     <div
       role="progressbar"
@@ -57,11 +58,30 @@ export function Progress({
           'h-full rounded-(--c-progress-radius) transition-[width] duration-(--dur-sheet)',
           tones[tone],
           indeterminate && 'w-1/3 animate-pulse',
+          done && 'progress-done',
         )}
         style={indeterminate ? undefined : { width: `${pct}%` }}
       />
     </div>
   )
+}
+
+/**
+ * 刚从没满走到 100% 的那一下（ADR 0097 的 state）：给已完成段加 progress-done 闪一下成功色，放完拿掉；
+ * 一开始就是 100% 的（列表里已完成的项）不闪
+ */
+function useDoneFlash(pct: number) {
+  const last = useRef(pct)
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    const from = last.current
+    last.current = pct
+    if (pct < 100 || from >= 100) return
+    setOn(true)
+    const id = window.setTimeout(() => setOn(false), 800)
+    return () => window.clearTimeout(id)
+  }, [pct])
+  return on
 }
 
 export const PROGRESS_TONES = Object.keys(tones) as (keyof typeof tones)[]

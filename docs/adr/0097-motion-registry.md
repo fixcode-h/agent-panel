@@ -26,3 +26,10 @@
 
 - **输入框上方状态条**（用户 2026-12-04 选方案 A「一行摘要」）：计划、待办、放行规则、子任务、子对话、独立分支注册进 `web/src/components/tasks/status-dock/registry.ts`，`StatusDock` 排成一行；最左边「N 件等你」按要紧程度打开子对话。插件要在这里加状态也是注册一项，不在 `ConversationDock` 里另加一行。各项的弹层以整条状态条为基准往上弹。
 - 侧栏选中（`nav.selBg` / `selBar`）、运行区子对话合成一块（`row.grouped`）、页签条选中条（`tabBar.indicator` / `barH`）都是「控件样式」里的部件变量，可以改回原来的样子。
+
+## 落地位置（三期）
+
+- 换功能页：`App.tsx` 用 `PageEnter`（按页面种类重放，同一页里换对话不重挂）；淡入用 `backwards` 填充，放完不留 transform，免得页面里 `position: fixed` 的东西错位。
+- 侧栏项目对话列表用 `ListPresence`（换项目时整块重挂，不放退场）；侧栏展开 `side-enter`。
+- `StatTile`、`CountBadge` 的数字用 `NumberRoll`；`TreeList` 展开后新冒出的行 `stagger-in`（一次超过 40 行不放）；`Progress` 刚走满时 `progress-done` 闪一下成功色；风格库设置页加载时用 `Skeleton`。
+- 动效共用件、`web/src/lib/motion`、`shared/motion/registry` 进了插件开放模块清单。

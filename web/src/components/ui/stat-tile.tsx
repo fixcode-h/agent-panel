@@ -2,6 +2,7 @@ import type { HTMLAttributes } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Card } from '@/components/ui/card'
+import { NumberRoll } from './motion/number-roll'
 
 /**
  * 只读的统计卡片：图标块 + 名字 + 大号数字 + 一行小字说明，悬停看全文。
@@ -39,7 +40,8 @@ export function StatTile({
       <span className="flex min-w-0 flex-col">
         <span className="truncate text-xs text-muted">{label}</span>
         <span className={cn('text-xl leading-tight font-semibold tabular-nums', dim ? 'text-subtle' : 'text-fg')}>
-          {value}
+          {/* 数字变了滚到新值（ADR 0097 的 number，「丰富」档才开） */}
+          <NumberRoll value={value} />
         </span>
         <span className="truncate text-caption text-subtle">{short ?? note}</span>
       </span>
