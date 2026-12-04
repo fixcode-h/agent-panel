@@ -475,7 +475,7 @@ function Editor({ w, onChange, main, team, checks, save, prepare }: EditorProps)
                 role="menu"
                 aria-label={t('新建节点')}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="absolute flex max-h-[320px] w-[240px] flex-col overflow-y-auto rounded-xl bg-card p-1 shadow-pop animate-[fade-in_120ms_ease-out]"
+                className="absolute flex max-h-[320px] w-[240px] flex-col overflow-y-auto rounded-xl bg-card p-1 shadow-pop animate-[fade-in_var(--dur-snap)_var(--ease-snap)]"
                 style={{ left: Math.max(8, drop.x), top: Math.max(8, drop.y) }}
               >
                 <span className="px-2.5 pt-1.5 pb-1 text-caption text-subtle">

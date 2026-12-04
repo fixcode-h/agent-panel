@@ -129,7 +129,7 @@ export function SpeechButton({ onText, className }: { onText: (text: string) => 
           {/* 音量圈：说话时跟着变大，让人知道麦克风确实收到了声音 */}
           <span className="relative grid h-4 w-4 place-items-center">
             <span
-              className="absolute inset-0 rounded-full bg-danger/25 transition-transform duration-100"
+              className="absolute inset-0 rounded-full bg-danger/25 transition-transform duration-(--dur-snap)"
               style={{ transform: `scale(${1 + Math.min(1, level * 3) * 0.6})` }}
             />
             <Mic className="relative h-3.5 w-3.5" />

@@ -15,6 +15,7 @@ import { ApiSection } from '@/components/settings/ApiSection'
 import { TagsSection } from '@/components/settings/TagsSection'
 import { NetworkSection } from '@/components/settings/NetworkSection'
 import { FontSection } from '@/components/settings/FontSection'
+import { MotionSection } from '@/components/settings/motion/MotionSection'
 import { UiStateSection } from '@/components/settings/UiStateSection'
 import { ShortcutsSection } from '@/components/settings/ShortcutsSection'
 import { ProjectCategoryList } from '@/components/projects/ProjectCategoryList'
@@ -225,6 +226,7 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
       {cur.id === 'fonts' && <FontSection value={appearance} onChange={setPart('appearance')} />}
       {cur.id === 'markdown' && <MarkdownSection value={appearance} onChange={setPart('appearance')} />}
       {cur.id === 'components' && <ComponentsSection value={appearance} onChange={setPart('appearance')} />}
+      {cur.id === 'motion' && <MotionSection value={appearance} onChange={setPart('appearance')} />}
       {cur.id === 'ui-state' && <UiStateSection />}
       {cur.id === 'shortcuts' && <ShortcutsSection value={form.elementPicker} onChange={setPart('elementPicker')} />}
       {cur.id === 'remote' && <RemoteSection value={form.remoteAccess} onChange={setPart('remoteAccess')} />}

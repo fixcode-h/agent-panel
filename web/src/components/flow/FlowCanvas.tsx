@@ -126,7 +126,7 @@ const CardNode = memo(function CardNode({ data, selected }: NodeProps<Node<CardD
   return (
     <div
       className={cn(
-        'group/node flex w-[264px] flex-col gap-1.5 overflow-hidden rounded-xl bg-card p-2.5 text-left shadow-card ring-1 ring-line-strong transition-[box-shadow,transform] duration-150',
+        'group/node flex w-[264px] flex-col gap-1.5 overflow-hidden rounded-xl bg-card p-2.5 text-left shadow-card ring-1 ring-line-strong transition-[box-shadow,transform] duration-(--dur-snap)',
         'hover:shadow-pop',
         st?.card,
         v.loose && 'opacity-80 outline-1 -outline-offset-1 outline-line-strong outline-dashed',

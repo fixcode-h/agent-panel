@@ -67,7 +67,7 @@ export function ChildRequestBar({
       aria-label={t('子对话等你确认')}
       // 浮在消息上面：底色不透明，边框和投影跟自己的授权卡（RequestCard）一致
       className={cn(
-        'mx-auto mb-2 flex w-full max-w-(--content-w) flex-col gap-1 rounded-xl border border-warning/50 bg-card p-1 shadow-pop animate-[pop-in_160ms_ease-out]',
+        'mx-auto mb-2 flex w-full max-w-(--content-w) flex-col gap-1 rounded-xl border border-warning/50 bg-card p-1 shadow-pop animate-[pop-in_var(--dur-base)_var(--ease-snap)]',
         className,
       )}
     >

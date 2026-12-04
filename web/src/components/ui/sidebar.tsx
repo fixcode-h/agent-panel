@@ -63,7 +63,7 @@ export function SidebarModeTabs({
           title={m.label ?? m.name}
           onClick={() => !m.on && onPick(m.id)}
           className={cn(
-            'grid h-7 w-9 cursor-pointer place-items-center rounded-(--c-nav-radius) transition-[background-color,color,transform] duration-150 active:scale-[0.94]',
+            'grid h-7 w-9 cursor-pointer place-items-center rounded-(--c-nav-radius) transition-[background-color,color,transform] duration-(--dur-snap) active:scale-[0.94]',
             m.on ? 'seg-thumb-strong' : 'text-muted hover:bg-fg/[0.06] hover:text-fg',
           )}
         >

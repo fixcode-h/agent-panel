@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './components/ui/motion/motion.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -99,10 +100,13 @@
    * fast 给悬停和所有退场，snap 给菜单、提示的进场，base 给开关、输入框，sheet 给弹窗、抽屉。
    * snap 曲线前快后慢、尾巴很长；overshoot 到位时略微过冲；spring 是按钮松手的回弹（不支持 linear() 时用 overshoot）
    */
-  --dur-fast: 60ms;
-  --dur-snap: 120ms;
-  --dur-base: 200ms;
-  --dur-sheet: 300ms;
+  /* 设置 →「外观 → 动效」的速度（--motion-speed，web/src/lib/motion）一起缩放所有时长 */
+  --dur-fast: calc(60ms * var(--motion-speed, 1));
+  --dur-snap: calc(120ms * var(--motion-speed, 1));
+  --dur-base: calc(200ms * var(--motion-speed, 1));
+  --dur-sheet: calc(300ms * var(--motion-speed, 1));
+  /* 循环动画（骨架流光）的一轮 */
+  --dur-loop: calc(1600ms * var(--motion-speed, 1));
   --ease-snap: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-overshoot: cubic-bezier(0.34, 1.3, 0.64, 1);
   --ease-spring: var(--ease-overshoot);
@@ -496,9 +500,9 @@
     );
   }
 }
-/* 系统设了「减少动态效果」：所有用动效令牌的进出场、按压都变成瞬间完成 */
+/* 系统设了「减少动态效果」：所有用动效令牌的进出场、按压都变成瞬间完成（设置里关了「跟随系统」时不管） */
 @media (prefers-reduced-motion: reduce) {
-  :root {
+  :root:not([data-motion-ignore-system]) {
     --dur-fast: 1ms;
     --dur-snap: 1ms;
     --dur-base: 1ms;
@@ -2294,7 +2298,7 @@ body,
 .chat-md .md-mermaid-svg {
   @apply flex justify-center overflow-visible p-5;
   transform: translate(var(--mx, 0px), var(--my, 0px)) scale(var(--mz, 1));
-  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform var(--dur-sheet) cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .chat-md .md-mmd-canvas[data-drag] .md-mermaid-svg {
   transition: none;
@@ -2328,7 +2332,7 @@ body,
 }
 .chat-md .md-mermaid summary::before {
   content: '›';
-  @apply inline-block text-heading leading-none transition-[rotate] duration-200;
+  @apply inline-block text-heading leading-none transition-[rotate] duration-(--dur-base);
 }
 .chat-md .md-mermaid details[open] summary::before {
   rotate: 90deg;
@@ -2337,7 +2341,7 @@ body,
   @apply border-t;
 }
 .chat-md .md-mermaid details[open] pre {
-  animation: md-slide 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: md-slide var(--dur-base) cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 @keyframes md-slide {
   from {
@@ -2356,7 +2360,7 @@ body,
   @apply border-b px-3.5 py-1.5 font-sans text-footnote;
   color: var(--md-coral);
   background: color-mix(in srgb, var(--md-coral) 8%, transparent);
-  animation: md-slide 0.3s both;
+  animation: md-slide var(--dur-sheet) both;
 }
 /* 图里的元素：圆角、细描边，字号跟面板 */
 .md-mermaid svg .node rect.basic,
@@ -3025,11 +3029,11 @@ body,
 /* 从父对话的结果卡片跳到子对话的总结时，总结标题闪一下（TaskView 的 jumpSummary） */
 .chat-md [data-summary-flash] {
   border-radius: 4px;
-  animation: setting-flash 1.8s ease-out;
+  animation: setting-flash calc(1800ms * var(--motion-speed, 1)) ease-out;
 }
 [data-setting-flash] {
   border-radius: 6px;
-  animation: setting-flash 1.8s ease-out;
+  animation: setting-flash calc(1800ms * var(--motion-speed, 1)) ease-out;
 }
 @keyframes setting-flash {
   0%,
@@ -3166,7 +3170,7 @@ html[data-modal-resizing] * {
 }
 .trace-line {
   /* both：延迟期间也按起始帧（透明）等，后面的行才会依次出来 */
-  animation: trace-line-in 160ms ease-out both;
+  animation: trace-line-in var(--dur-base) var(--ease-snap) both;
 }
 @media (prefers-reduced-motion: reduce) {
   /* 关动效时直接出现：日志本身还在，只是不做位移 */
@@ -3612,7 +3616,7 @@ html [data-sonner-toast][data-styled='true'] [data-close-button]:focus-visible {
 /* 进出动画：sonner 自己的位移过渡是 .4s，但退出的提示 200ms 就被卸载（TIME_BEFORE_UNMOUNT），
    动画播不完就被掐掉、看起来是「闪一下没了」。压到和卸载时间一样快，退出才完整。 */
 html [data-sonner-toast][data-styled='true'] {
-  transition-duration: 0.2s;
+  transition-duration: var(--dur-base);
 }
 /* 关掉动效时不动：sonner 自己的 `@media (prefers-reduced-motion)` 会把这些过渡全禁掉，
    这里不要用 !important 把它的兜底盖回来。 */
@@ -3652,7 +3656,7 @@ html [data-sonner-toast][data-styled='true'] {
   -webkit-backdrop-filter: blur(16px) saturate(1.6);
   backdrop-filter: blur(16px) saturate(1.6);
   border-bottom: 1px solid transparent;
-  transition: border-color 0.15s;
+  transition: border-color var(--dur-snap);
 }
 @container scroll-state(stuck: top) {
   .frost-bar-bg {
@@ -3691,7 +3695,7 @@ html [data-sonner-toast][data-styled='true'] {
 /* 自绘导航图标（rail-icons.tsx）的主体层：平时透明，选中时填一层浅色 */
 .rail-fill {
   opacity: 0;
-  transition: opacity 150ms;
+  transition: opacity var(--dur-snap);
 }
 [aria-current='page'] .rail-fill {
   opacity: 0.26;
@@ -3723,15 +3727,15 @@ html [data-sonner-toast][data-styled='true'] {
  * 这里统一压成一次、几乎瞬间；加载转圈保留（停住的转圈会被当成卡死）
  */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  :root:not([data-motion-ignore-system]) *,
+  :root:not([data-motion-ignore-system]) *::before,
+  :root:not([data-motion-ignore-system]) *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-  .animate-spin {
+  :root:not([data-motion-ignore-system]) .animate-spin {
     animation-duration: 1s !important;
     animation-iteration-count: infinite !important;
   }

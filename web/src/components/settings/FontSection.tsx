@@ -66,7 +66,7 @@ function PaletteCard({ id, on, onPick }: { id: Palette; on: boolean; onPick: () 
  * 滑块和数值读自己的状态，跟手；往上交给设置页每帧最多一次，拖一下不会每一格都重渲染整个设置页。
  * 「恢复默认」一直占着位置（在默认值时隐藏）：按钮出现、消失时滑块不会被挤着左右跳（用户反馈调的时候闪一下）
  */
-function Slider({
+export function Slider({
   label,
   value,
   min,

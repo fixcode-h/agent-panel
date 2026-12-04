@@ -40,7 +40,10 @@ export function ContextRing({
           fill="none"
           strokeWidth={stroke}
           strokeDasharray={`${(c * p) / 100} ${c}`}
-          className={cn('transition-[stroke-dasharray] duration-300', p >= 80 ? 'stroke-warning' : 'stroke-fg')}
+          className={cn(
+            'transition-[stroke-dasharray] duration-(--dur-sheet)',
+            p >= 80 ? 'stroke-warning' : 'stroke-fg',
+          )}
         />
       </svg>
       {/* 百分比跟着外面的字色：放在无底按钮里时悬停一起变成前景色 */}

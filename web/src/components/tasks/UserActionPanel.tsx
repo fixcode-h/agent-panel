@@ -116,7 +116,7 @@ type Props = { a: UserAction; task: Task; onChanged: (t: Task) => void }
 
 // 浮在消息上面：深色主题的提问底色是半透明的，下面垫一层不透明的卡片底，消息的字才不会透上来
 const box =
-  'relative mx-auto mb-2 flex w-full max-w-(--content-w) flex-col rounded-xl bg-card bg-[linear-gradient(var(--ask-bg),var(--ask-bg))] shadow-[0_0_0_1px_var(--ask-line),var(--shadow-pop)] animate-[pop-in_160ms_ease-out]'
+  'relative mx-auto mb-2 flex w-full max-w-(--content-w) flex-col rounded-xl bg-card bg-[linear-gradient(var(--ask-bg),var(--ask-bg))] shadow-[0_0_0_1px_var(--ask-line),var(--shadow-pop)] animate-[pop-in_var(--dur-base)_var(--ease-snap)]'
 
 function useSettle({ a, task, onChanged }: Props) {
   const [busy, setBusy] = useState<'' | 'done' | 'cannot' | 'skipped'>('')

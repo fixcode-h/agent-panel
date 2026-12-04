@@ -54,7 +54,7 @@ export function Progress({
     >
       <div
         className={cn(
-          'h-full rounded-(--c-progress-radius) transition-[width] duration-300',
+          'h-full rounded-(--c-progress-radius) transition-[width] duration-(--dur-sheet)',
           tones[tone],
           indeterminate && 'w-1/3 animate-pulse',
         )}

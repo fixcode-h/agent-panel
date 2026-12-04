@@ -148,7 +148,7 @@ export function QuestionPanel({
       // 组件库「提问 · AskCard」（设计稿）：停靠在输入框上方，浅琥珀底 + 一圈淡琥珀边、下面一点投影；
       // 选项不描边，悬停和选中是一层更深的琥珀底，选中的圆点是实心
       className={cn(
-        'relative mx-auto flex max-w-(--content-w) flex-col gap-2 rounded-xl bg-ask px-3 py-2.5 shadow-[0_0_0_1px_var(--ask-line),0_6px_18px_-12px_rgb(0_0_0/0.25)] outline-none animate-[pop-in_160ms_ease-out]',
+        'relative mx-auto flex max-w-(--content-w) flex-col gap-2 rounded-xl bg-ask px-3 py-2.5 shadow-[0_0_0_1px_var(--ask-line),0_6px_18px_-12px_rgb(0_0_0/0.25)] outline-none animate-[pop-in_var(--dur-base)_var(--ease-snap)]',
         className,
       )}
     >

@@ -58,7 +58,7 @@ function OfferCard({
       aria-label={t('本机没装 {name}', { name: o.name })}
       data-program-offer={o.id}
       className={cn(
-        'mx-auto mb-2 w-full max-w-(--content-w) overflow-hidden rounded-2xl border border-accent/40 bg-card shadow-card animate-[pop-in_160ms_ease-out]',
+        'mx-auto mb-2 w-full max-w-(--content-w) overflow-hidden rounded-2xl border border-accent/40 bg-card shadow-card animate-[pop-in_var(--dur-base)_var(--ease-snap)]',
         className,
       )}
     >

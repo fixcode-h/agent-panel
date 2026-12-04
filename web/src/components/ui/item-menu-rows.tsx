@@ -114,7 +114,7 @@ export function MenuRows({ items, act, open = -1, onHover, onPick, onSub }: Rows
         onPointerEnter={() => onHover(i)}
         onClick={() => (sub ? onSub?.(i) : action && onPick(action))}
         className={cn(
-          'flex w-full shrink-0 items-center gap-2 rounded-(--c-menu-itemRadius) px-2 py-1 text-left transition-colors duration-100 disabled:opacity-40',
+          'flex w-full shrink-0 items-center gap-2 rounded-(--c-menu-itemRadius) px-2 py-1 text-left transition-colors duration-(--dur-snap) disabled:opacity-40',
           (act === i || open === i) && !disabled && 'bg-hover',
           action?.danger ? 'text-danger' : 'text-fg',
         )}

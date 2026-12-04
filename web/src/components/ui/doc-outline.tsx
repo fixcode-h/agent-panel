@@ -187,7 +187,7 @@ export function DocOutline({
       aria-hidden
       style={{ width: DASH[level] }}
       className={cn(
-        'h-0.5 shrink-0 rounded-full transition-colors duration-150',
+        'h-0.5 shrink-0 rounded-full transition-colors duration-(--dur-snap)',
         on ? 'bg-accent-text' : lit ? 'bg-subtle/70' : 'bg-line-strong',
       )}
     />
@@ -243,7 +243,7 @@ export function DocOutline({
               hide(true)
             }
           }}
-          className="pointer-events-auto absolute top-0 right-0 flex max-h-full w-[min(300px,calc(100vw-4rem))] flex-col rounded-xl border border-line-strong bg-card py-1.5 shadow-pop animate-[turn-peek-in_140ms_ease-out]"
+          className="pointer-events-auto absolute top-0 right-0 flex max-h-full w-[min(300px,calc(100vw-4rem))] flex-col rounded-xl border border-line-strong bg-card py-1.5 shadow-pop animate-[turn-peek-in_var(--dur-snap)_var(--ease-snap)]"
         >
           <div ref={listRef} className="relative min-h-0 overflow-y-auto px-1.5">
             {heads.map((h, i) => {

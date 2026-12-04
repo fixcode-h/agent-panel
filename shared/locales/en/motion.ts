@@ -1,0 +1,47 @@
+/** 英文词典的一部分，键是中文原文：设置 →「外观 → 动效」（ADR 0097） */
+export const EN_MOTION: Record<string, string> = {
+  动效: 'Motion',
+  整体: 'Overall',
+  逐项: 'Per effect',
+  动效档位: 'Motion level',
+  '精简只留弹出和展开；丰富再加数字滚动、子项依次浮现':
+    'Minimal keeps only popups and expanding; Rich adds rolling numbers and staggered items',
+  '关闭：所有动画瞬间完成，加载转圈照常转。下面逐项的开关在档位允许的范围里再关。':
+    'Off: every animation finishes instantly; loading spinners keep spinning. The per-effect switches below turn things off within what the level allows.',
+  速度: 'Speed',
+  '所有动效的时长一起缩放，数字越大越慢': 'Scales every animation duration; higher is slower',
+  动效速度: 'Motion speed',
+  '跟随系统「减少动态效果」': 'Follow the system "Reduce motion"',
+  '系统打开时动画几乎全停，加载转圈照常转':
+    'When the system setting is on, animations almost all stop; spinners keep spinning',
+  '当前档位不包含这一项，调到「{level}」才会开': 'Not part of the current level; switch to "{level}" to turn it on',
+  '弹窗、菜单、抽屉': 'Dialogs, menus, drawers',
+  展开和折叠: 'Expand and collapse',
+  页签滑块: 'Tab indicator',
+  切换页面: 'Page change',
+  列表增删: 'List add and remove',
+  加载骨架: 'Loading placeholders',
+  状态变化: 'Status changes',
+  按压和悬停: 'Press and hover',
+  子项依次浮现: 'Staggered items',
+  数字滚动: 'Rolling numbers',
+  等待中的循环动画: 'Looping wait animations',
+  '从点开的位置缩放出来，关闭时更快收回': 'Scale out from where you clicked and close faster',
+  '高度过渡，内容晚一点淡入': 'Height animates, content fades in slightly later',
+  '页签、分段切换的选中条滑到新位置': 'The selected bar of tabs and segmented controls slides to its new place',
+  '换页、换对话时内容轻微上浮淡入，不拖慢切换':
+    'Content rises and fades in when you switch page or conversation, without slowing it down',
+  '新的一行浮入并亮一下；删除、归档的一行先收起再消失':
+    'New rows slide in and flash; deleted or archived rows collapse before they disappear',
+  '数据还没回来时显示占位行，代替空白': 'Show placeholder rows instead of a blank area while data loads',
+  '状态标签换色时淡入，外圈亮一下': 'Status labels fade in with a brief glow when they change',
+  '按钮按下回弹、开关弹簧': 'Buttons spring back when pressed; switches bounce',
+  展开树和分组时子项一个接一个出现: 'Children appear one after another when a tree or group opens',
+  '计数、统计数字从旧值滚到新值': 'Counts and stats roll from the old value to the new one',
+  '思考流光、等待点、运行中呼吸、流程连线': 'Thinking shimmer, waiting dots, running pulse, flowing edges',
+  丰富: 'Rich',
+  整理能力对照表: 'Capability comparison',
+  周报写作助手: 'Weekly report helper',
+  排查侧栏时间: 'Sidebar time bug',
+  按住试试: 'Press and hold',
+}
