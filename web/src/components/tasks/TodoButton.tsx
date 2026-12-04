@@ -31,7 +31,8 @@ export function TodoButton({ task }: { task: Task }) {
   const current = todos.find((x) => x.status === 'running')?.text
   const finished = done === todos.length
   return (
-    <div ref={ref} className="relative flex min-w-0 shrink items-center">
+    // 不设 relative：弹层以输入框上方整条状态条为基准往上弹（status-dock），左边和输入框对齐，也不被状态条的裁切挡住
+    <div ref={ref} className="flex min-w-0 shrink items-center">
       <button
         type="button"
         aria-expanded={open}

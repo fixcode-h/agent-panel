@@ -38,6 +38,7 @@ export const compLabel = (c: CompName) =>
     checkbox: t('勾选框'),
     switch: t('开关'),
     segmented: t('分段切换'),
+    tabBar: t('页签条'),
     chip: t('引用标签'),
     row: t('过程行'),
     nav: t('侧栏行'),
@@ -174,6 +175,16 @@ const propLabel = (c: CompName, prop: string) => {
     return ({ dir: t('排法'), sub: t('每步下面写资源名、文件名'), fault: t('出错点的颜色') } as Record<string, string>)[
       prop
     ]
+  if (c === 'tabBar')
+    return ({ indicator: t('选中指示条颜色'), barH: t('选中指示条粗细') } as Record<string, string>)[prop]
+  if (c === 'row' && prop === 'grouped') return t('连着的子对话合成一块')
+  if (c === 'nav' && prop !== 'radius')
+    return (
+      { selBg: t('选中底色'), selBar: t('选中竖条宽度'), projBg: t('项目卡底色'), projLine: t('项目卡描边') } as Record<
+        string,
+        string
+      >
+    )[prop]
   if (c === 'modal' && prop === 'resizeEdge') return t('拖边缩放时的边线颜色')
   if (c === 'modal' && prop === 'resizeLine') return t('拖边缩放时的边线粗细')
   if (c === 'scrollbar')

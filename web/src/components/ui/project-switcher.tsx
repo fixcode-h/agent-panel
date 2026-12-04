@@ -28,7 +28,8 @@ export const ProjectSwitcherButton = forwardRef<
       ref={ref}
       type="button"
       className={cn(
-        'press flex h-12 w-full cursor-pointer items-center gap-2.5 rounded-(--c-nav-radius) bg-sel pr-2 pl-2.5 text-left transition-colors hover:bg-hover',
+        // 项目卡默认只描边不铺底（设置 → 控件样式 →「侧栏行」的项目卡底色 / 描边），和选中的对话、「新建任务」区分开
+        'press flex h-12 w-full cursor-pointer items-center gap-2.5 rounded-(--c-nav-radius) bg-(--c-nav-projBg) pr-2 pl-2.5 text-left shadow-[inset_0_0_0_1px_var(--c-nav-projLine)] transition-colors hover:bg-hover',
         'outline-none focus-visible:ring-2 focus-visible:ring-focus-soft',
         className,
       )}

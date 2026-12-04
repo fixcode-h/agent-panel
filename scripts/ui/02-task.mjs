@@ -889,7 +889,7 @@ await runShard(import.meta.filename, async (api) => {
       await row.click()
     }
   }
-  // 输入框上方的状态栏照原来的三行（用户要求恢复）：计划在上、子任务中间、子对话在下
+  // 输入框上方的状态条（方案 A 一行摘要，用户 2026-12-04）：计划、子任务、子对话都在这一行里
   {
     const openTask = () => backToTask()
     const missing = await p.evaluate(() =>

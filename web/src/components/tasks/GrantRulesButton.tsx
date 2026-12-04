@@ -49,7 +49,8 @@ export function GrantRulesButton({ task }: { task: Task }) {
   const count = (rule: string) => notes.filter((m) => m.grant?.rule === rule).length
   const others = notes.filter((m) => !m.grant?.rule || !rules.includes(m.grant.rule))
   return (
-    <div ref={ref} className="relative flex min-w-0 shrink items-center">
+    // 不设 relative：弹层以输入框上方整条状态条为基准往上弹（status-dock），左边和输入框对齐，也不被状态条的裁切挡住
+    <div ref={ref} className="flex min-w-0 shrink items-center">
       <button
         type="button"
         aria-expanded={open}

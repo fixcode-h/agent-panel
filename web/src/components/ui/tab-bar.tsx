@@ -8,7 +8,8 @@ import { revealTab, useTabScroll } from './use-tab-scroll'
 import { afterBox, useSlideIndicator } from './motion/use-slide-indicator'
 
 /**
- * 页签条（照 Proma 的 TabBar）：直角、等宽，选中的页签不加底色，只在底部画一条 3px 指示条；
+ * 页签条（照 Proma 的 TabBar）：直角、等宽，选中的页签不加底色，只在底部画一条指示条（默认 2px 强调色圆头，
+ * 和页内页签统一，设置 → 组件 →「页签条」可改回黑条）；
  * 没选中的是灰字，悬停有浅底；关闭按钮悬停才出现，选中的页签半透明常驻。
  * 页签要平分整条宽度时给 TabItem 传 fill；对话右栏「项目文件 / 本对话改动」用户要求固定宽度，不传。
  * variant="underline"：详情页、设置小节那种页内切换——没有条底色、页签按文字宽度排，选中是 2px 圆头强调色下划线
@@ -200,7 +201,7 @@ export function TabItem({
                 fill ? 'flex-1 basis-0' : 'max-w-60 shrink-0 basis-[8.25rem]',
                 // 选中只画底部指示条：左右各缩进 6px，盖住页签条的底线
                 active
-                  ? 'font-medium text-fg after:absolute after:inset-x-1.5 after:-bottom-px after:h-[3px] after:bg-primary'
+                  ? 'font-medium text-fg after:absolute after:inset-x-1.5 after:-bottom-px after:h-(--c-tabBar-barH) after:rounded-full after:bg-(--c-tabBar-indicator)'
                   : 'text-subtle hover:bg-hover hover:text-fg',
               ),
         className,

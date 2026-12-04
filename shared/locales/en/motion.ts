@@ -44,4 +44,16 @@ export const EN_MOTION: Record<string, string> = {
   周报写作助手: 'Weekly report helper',
   排查侧栏时间: 'Sidebar time bug',
   按住试试: 'Press and hold',
+  // 控件样式 · 侧栏（二期）
+  选中竖条宽度: 'Selected bar width',
+  项目卡底色: 'Project card background',
+  项目卡描边: 'Project card outline',
+  页签条: 'Tab bar',
+  选中指示条颜色: 'Selected indicator color',
+  选中指示条粗细: 'Selected indicator thickness',
+  连着的子对话合成一块: 'Group adjacent subagent rows',
+  // 输入框上方状态条（二期，方案 A）
+  件等你: 'waiting on you',
+  项目目录: 'Project folder',
+  合并: 'Merge',
 }

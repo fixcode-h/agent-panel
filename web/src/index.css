@@ -1079,6 +1079,30 @@ body,
 [data-proc] + [data-proc] {
   margin-top: -4px;
 }
+/*
+ * 连着的子对话行合成一块（设置 → 组件 → 过程行「连着的子对话合成一块」）：行之间不留间距、画一条细线，
+ * 只有这一组的头尾两行带圆角，看着是一整块；以前 8 行各一个灰条叠成一摞，很碎（ADR 0097 二期）。
+ * 不另包一层：界面检查和别处都按「运行中」的直接子元素数行
+ */
+.proc-list > .row-grouped {
+  border-radius: 0;
+}
+.proc-list > .row-grouped > :first-child {
+  border-radius: inherit;
+}
+.proc-list > .row-grouped + .row-grouped {
+  margin-top: 0;
+  box-shadow: inset 0 1px 0 var(--line);
+}
+.proc-list > .row-grouped:first-child,
+.proc-list > :not(.row-grouped) + .row-grouped {
+  border-top-left-radius: var(--c-row-radius);
+  border-top-right-radius: var(--c-row-radius);
+}
+.proc-list > .row-grouped:not(:has(+ .row-grouped)) {
+  border-bottom-left-radius: var(--c-row-radius);
+  border-bottom-right-radius: var(--c-row-radius);
+}
 
 /*
  * 通用部件的微调（设置 → 组件）：每个部件可调的圆角、底色、边框……都是 --c-<部件>-<项> 变量，
@@ -1121,7 +1145,14 @@ body,
   --c-chip-ring: 1px;
   --c-row-radius: 7px;
   --c-row-bg: color-mix(in oklab, var(--fg) 3.5%, transparent);
+  --c-row-grouped: 1;
+  --c-tabBar-indicator: var(--accent);
+  --c-tabBar-barH: 2px;
   --c-nav-radius: 7px;
+  --c-nav-selBg: var(--accent-soft);
+  --c-nav-selBar: 3px;
+  --c-nav-projBg: transparent;
+  --c-nav-projLine: var(--line-strong);
   --c-menu-radius: 10px;
   --c-menu-itemRadius: 7px;
   --c-menu-bg: var(--pop);

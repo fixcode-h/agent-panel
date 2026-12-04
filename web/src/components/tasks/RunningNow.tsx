@@ -370,6 +370,8 @@ export function RunningNow({
 }) {
   const children = useChildList()
   const openChild = useChildOpen()
+  const comp = useSyncExternalStore(subscribeComponents, componentsSnapshot)
+  const grouped = compValue(comp, 'row', 'grouped') !== false
   const taskJobs = useLiveById(task?.id)?.jobs ?? []
   // 列什么只算一次：RunningNow 自己列的行和外面画不画分隔线读的是同一个函数
   const {
@@ -426,8 +428,16 @@ export function RunningNow({
           <JobRow key={j.id} job={j} now={now} taskId={task?.id} />
         ),
       )}
+      {/* 连着的子对话行合成一块（index.css 的 row-grouped）：只靠样式拼，不另包一层，行还是运行区的直接子元素 */}
       {rows.map((k) => (
-        <ChildLiveRow key={k.id} k={k} now={now} openChild={openChild} />
+        <ChildLiveRow
+          key={k.id}
+          k={k}
+          now={now}
+          openChild={openChild}
+          grouped={grouped && rows.length > 1}
+          className={grouped && rows.length > 1 ? 'row-grouped' : undefined}
+        />
       ))}
       {/* 报告交上来时自动弹一次审阅弹窗（每一版只弹一次） */}
       <DiagnosisAutoOpen ids={rows.filter((k) => k.diagnosis && !k.design).map((k) => k.id)} />
@@ -445,11 +455,14 @@ function ChildLiveRow({
   now,
   openChild,
   className,
+  grouped,
 }: {
   k: ChildSummary
   now: number
   openChild: ((id: string) => void) | null
   className?: string
+  /** 在合成一块的子对话组里（row-group）：状态标签去掉实底只留文字色，免得一块里五六种色块挤在一起 */
+  grouped?: boolean
 }) {
   // 行上的状态标签、当前活动、多久没新输出都和悬浮层那一行读同一份（见 ./child-line）：
   // 标题、状态、计划进度、正在做什么两处显示一致。
@@ -489,7 +502,8 @@ function ChildLiveRow({
       }
       // 窄屏不写动作名：把宽度留给标题、状态标签和耗时，否则「计划 1/2」后面的「执行中」会被裁掉。
       // 用 sr-only 不用 hidden：不占宽度，读屏仍能读到这行是子对话
-      verb={<span className="sr-only md:not-sr-only">{t('子对话')}</span>}
+      // 「子对话」每行都一样，降成次要色、常规字重，让标题当主角（ADR 0097 二期）
+      verb={<span className="sr-only font-normal text-subtle md:not-sr-only">{t('子对话')}</span>}
       title={k.title || t('未命名')}
       titleClass={NAME_TITLE}
       open={false}
@@ -507,7 +521,11 @@ function ChildLiveRow({
             // 按这一行自己的宽度也收：右栏占宽时视口再宽，行也可能只剩两三百像素
             <span
               key={l.text}
-              className={cn(childLabelClass[l.tone], i > 0 && 'max-[359px]:hidden @max-[300px]:hidden')}
+              className={cn(
+                childLabelClass[l.tone],
+                grouped && 'bg-transparent px-0',
+                i > 0 && 'max-[359px]:hidden @max-[300px]:hidden',
+              )}
             >
               {l.text}
               {l.dots !== undefined && <BugStepDots step={l.dots} className="ml-1" />}

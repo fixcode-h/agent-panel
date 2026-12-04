@@ -2,7 +2,6 @@
 export const EN_STATE_WORD: Record<string, string> = {
   等你回答: 'Waiting for your answer',
   '{word}：{doing}': '{word}: {doing}',
-  '{n} 个子对话等你回答': '{n} sub-chats waiting for your answer',
   '「{title}」{word}': '"{title}": {word}',
   去回答: 'Answer',
   去确认: 'Review',
