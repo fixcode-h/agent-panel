@@ -463,10 +463,12 @@ export function ReviewDialog({
               <button
                 type="button"
                 // 按下时不让选区丢掉，松开再加标注
+                // 只淡入、不缩放：一滚动这个按钮就收起，缩放期间它的框还在变，点击（和界面检查）要等它停稳，
+                // 等的时候滚了一下按钮就没了（2026-12-04 出包的界面检查 02f 因此失败）
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={addNote}
                 style={{ top: pick.top, left: pick.left }}
-                className="absolute z-30 flex -translate-x-1/2 cursor-pointer items-center gap-1 rounded-lg border border-line-strong bg-card px-2.5 py-1 text-xs font-medium shadow-pop hover:bg-sel animate-[pop-in_var(--dur-snap)_var(--ease-snap)]"
+                className="absolute z-30 flex -translate-x-1/2 cursor-pointer items-center gap-1 rounded-lg border border-line-strong bg-card px-2.5 py-1 text-xs font-medium shadow-pop hover:bg-sel animate-[fade-in_var(--dur-snap)_ease-out]"
               >
                 <Highlighter className="h-3.5 w-3.5 text-warning" />
                 {t('标注')}
