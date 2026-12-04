@@ -32,4 +32,4 @@
 - 换功能页：`App.tsx` 用 `PageEnter`（按页面种类重放，同一页里换对话不重挂）；淡入用 `backwards` 填充，放完不留 transform，免得页面里 `position: fixed` 的东西错位。
 - 侧栏项目对话列表用 `ListPresence`（换项目时整块重挂，不放退场）；侧栏展开 `side-enter`。
 - `StatTile`、`CountBadge` 的数字用 `NumberRoll`；`TreeList` 展开后新冒出的行 `stagger-in`（一次超过 40 行不放）；`Progress` 刚走满时 `progress-done` 闪一下成功色；风格库设置页加载时用 `Skeleton`。
-- 动效共用件、`web/src/lib/motion`、`shared/motion/registry` 进了插件开放模块清单。
+- 动效共用件、`web/src/lib/motion`、`shared/motion/registry.ts` 进了插件开放模块清单。
