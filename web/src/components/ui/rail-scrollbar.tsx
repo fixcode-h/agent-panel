@@ -97,7 +97,7 @@ export function RailScrollbar({
     >
       <div
         className={cn(
-          'absolute right-0 rounded-full bg-clip-padding transition-[background-color] duration-150',
+          'absolute right-0 rounded-full bg-clip-padding transition-[background-color] duration-(--dur-snap)',
           visible ? 'pointer-events-auto bg-(--c-scrollbar-thumb) hover:bg-(--c-scrollbar-hover)' : 'bg-transparent',
           dragging && 'bg-(--c-scrollbar-hover)',
         )}

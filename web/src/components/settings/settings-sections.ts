@@ -31,6 +31,7 @@ import {
   Plug,
   RotateCcw,
   Wrench,
+  Zap,
 } from 'lucide-react'
 import type { CliDefinition } from '@shared/clis'
 import { t } from '@shared/i18n'
@@ -59,6 +60,8 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   { id: 'fonts', label: t('主题与字体'), icon: Type, group: t('外观'), aliases: ['外观', '配色'] },
   { id: 'markdown', label: t('正文排版'), icon: Heading, group: t('外观'), aliases: ['Markdown 样式', 'Markdown'] },
   { id: 'components', label: t('控件样式'), icon: Component, group: t('外观'), aliases: ['组件'] },
+  // 动效档位、速度、逐项开关（ADR 0097）
+  { id: 'motion', label: t('动效'), icon: Zap, group: t('外观'), aliases: ['动画', '减少动态效果', '过渡'] },
   // 本机记住的界面状态（lib/prefs 登记的族）：按项重置
   { id: 'ui-state', label: t('界面状态'), icon: RotateCcw, group: t('外观'), aliases: ['记住的界面状态', '重置布局'] },
   { id: 'models', label: t('默认 Agent'), icon: Cpu, group: t('Agent 与 AI') },

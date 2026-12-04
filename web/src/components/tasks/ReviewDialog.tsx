@@ -466,7 +466,7 @@ export function ReviewDialog({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={addNote}
                 style={{ top: pick.top, left: pick.left }}
-                className="absolute z-30 flex -translate-x-1/2 cursor-pointer items-center gap-1 rounded-lg border border-line-strong bg-card px-2.5 py-1 text-xs font-medium shadow-pop hover:bg-sel animate-[pop-in_120ms_ease-out]"
+                className="absolute z-30 flex -translate-x-1/2 cursor-pointer items-center gap-1 rounded-lg border border-line-strong bg-card px-2.5 py-1 text-xs font-medium shadow-pop hover:bg-sel animate-[pop-in_var(--dur-snap)_var(--ease-snap)]"
               >
                 <Highlighter className="h-3.5 w-3.5 text-warning" />
                 {t('标注')}

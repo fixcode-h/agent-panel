@@ -1,13 +1,15 @@
-import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { cn } from '@/lib/utils'
 import { IconButton } from './icon-button'
 import { Spinner } from './status-pill'
 import { revealTab, useTabScroll } from './use-tab-scroll'
+import { afterBox, useSlideIndicator } from './motion/use-slide-indicator'
 
 /**
- * 页签条（照 Proma 的 TabBar）：直角、等宽，选中的页签不加底色，只在底部画一条 3px 指示条；
+ * 页签条（照 Proma 的 TabBar）：直角、等宽，选中的页签不加底色，只在底部画一条指示条（默认 2px 强调色圆头，
+ * 和页内页签统一，设置 → 组件 →「页签条」可改回黑条）；
  * 没选中的是灰字，悬停有浅底；关闭按钮悬停才出现，选中的页签半透明常驻。
  * 页签要平分整条宽度时给 TabItem 传 fill；对话右栏「项目文件 / 本对话改动」用户要求固定宽度，不传。
  * variant="underline"：详情页、设置小节那种页内切换——没有条底色、页签按文字宽度排，选中是 2px 圆头强调色下划线
@@ -49,6 +51,23 @@ export function TabBar({
   const underline = variant === 'underline'
   const fit = variant === 'fit'
   const scroll = useTabScroll()
+  // 选中页签换了时，下划线从旧页签滑到新页签（ADR 0097）：滑块照选中页签的 ::after 取位置和颜色
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const slideRef = useRef<HTMLSpanElement>(null)
+  const scrollRef = scroll.ref
+  const setList = useCallback(
+    (n: HTMLDivElement | null) => {
+      listRef.current = n
+      scrollRef(n)
+    },
+    [scrollRef],
+  )
+  useSlideIndicator({
+    group: () => listRef.current,
+    slider: slideRef,
+    current: () => listRef.current?.querySelector<HTMLElement>(':scope > [data-tab-active]') ?? null,
+    box: afterBox,
+  })
   // 放不下时两端各一个箭头；滚到头的那一端变灰不可点，不隐藏，免得页签区宽度跟着来回跳
   const arrow = (dir: -1 | 1) =>
     scroll.overflow && (
@@ -76,17 +95,22 @@ export function TabBar({
         {leading && <div className={cn('flex shrink-0 items-center px-1.5', !underline && 'border-r')}>{leading}</div>}
         {arrow(-1)}
         <div
-          ref={scroll.ref}
+          ref={setList}
           role="tablist"
           aria-label={label}
           data-fade-start={scroll.start || undefined}
           data-fade-end={scroll.end || undefined}
           className={cn(
-            'tab-scroll relative flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+            'group/tabbar tab-scroll relative flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
             underline && 'gap-1',
             fit && 'gap-5 px-4',
           )}
         >
+          <span
+            ref={slideRef}
+            aria-hidden
+            className="pointer-events-none absolute top-0 left-0 z-[1] hidden transition-[transform,width] duration-(--dur-base) ease-(--ease-snap) group-data-[sliding]/tabbar:block"
+          />
           {children}
         </div>
         {arrow(1)}
@@ -151,8 +175,10 @@ export function TabItem({
   return (
     <div
       ref={ref}
+      data-tab-active={active || undefined}
       className={cn(
-        'group/tab relative flex min-w-0 items-center transition-colors',
+        // 滑动的那一段时间里下划线由页签条的滑块代画（useSlideIndicator），自己的先藏起来
+        'group/tab relative flex min-w-0 items-center transition-colors group-data-[sliding]/tabbar:after:invisible',
         fit
           ? // 按内容宽度：不留左右内边距，指示条和内容同宽；没选中灰字、悬停变深，不出底色
             cn(
@@ -175,7 +201,7 @@ export function TabItem({
                 fill ? 'flex-1 basis-0' : 'max-w-60 shrink-0 basis-[8.25rem]',
                 // 选中只画底部指示条：左右各缩进 6px，盖住页签条的底线
                 active
-                  ? 'font-medium text-fg after:absolute after:inset-x-1.5 after:-bottom-px after:h-[3px] after:bg-primary'
+                  ? 'font-medium text-fg after:absolute after:inset-x-1.5 after:-bottom-px after:h-(--c-tabBar-barH) after:rounded-full after:bg-(--c-tabBar-indicator)'
                   : 'text-subtle hover:bg-hover hover:text-fg',
               ),
         className,

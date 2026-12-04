@@ -84,6 +84,8 @@ const pending = (x: WorktreeItem) => x.ahead > 0 || x.dirty > 0
 export const needsMerge = (x: WorktreeItem) => x.state === 'active' && !x.merged && pending(x)
 
 /** 还没合回原分支、还能处理的 */
+/** 独立分支这会儿能不能直接合并 / 删除：还开着、这一轮没在动手（状态条的分支项按它出按钮） */
+export const worktreeIdle = (x: WorktreeItem) => x.state === 'active' && !x.working
 export const unmergedOf = (items: WorktreeItem[] | undefined) => (items ?? []).filter(needsMerge)
 
 /** 绿色的勾：改动都在原分支里了；感叹号：还有没合并的 */
@@ -254,7 +256,7 @@ export function WorktreeRow({
   onRemove: () => void
 }) {
   const active = item.state === 'active'
-  const idle = active && !item.working
+  const idle = worktreeIdle(item)
   const mergeable = mergeState(item, busy)
   const removable = removeState(item, busy)
   const body = (

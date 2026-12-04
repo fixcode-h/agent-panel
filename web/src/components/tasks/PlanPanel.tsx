@@ -263,14 +263,16 @@ export function PlanButton({ task, kids }: { task: Task; kids?: WaitChild[] }) {
   // 标题里已经带着同样的用时就不重复写一遍
   const withTime = currentTime !== '' && !current?.includes(currentTime)
   return (
-    <div ref={ref} className="relative flex min-w-0 shrink items-center">
+    // 不设 relative：弹层以输入框上方整条状态条为基准往上弹（status-dock），左边和输入框对齐，也不被状态条的裁切挡住
+    <div ref={ref} className="flex min-w-0 shrink items-center">
       <button
         type="button"
         aria-expanded={open}
         aria-label={t('执行计划')}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          'flex min-w-0 cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-body text-muted transition-colors hover:bg-sel hover:text-fg',
+          // overflow-hidden：在状态条那一行里放不下时，后面的「当前步骤 · n 个在等待 · 多久前更新」被裁掉，不压到右边的项上
+          'flex min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-lg px-1.5 py-1 text-body text-muted transition-colors hover:bg-sel hover:text-fg',
           open && 'bg-sel text-fg',
         )}
       >
@@ -296,7 +298,7 @@ export function PlanButton({ task, kids }: { task: Task; kids?: WaitChild[] }) {
         )}
         {!finished && <PlanBar done={p.done} total={p.total} className="w-10 shrink-0 sm:w-14" />}
         {!finished && current && (
-          <span className="flex min-w-0 items-center gap-1 text-xs text-subtle">
+          <span className="flex min-w-0 items-center gap-1 overflow-hidden text-xs text-subtle">
             <span>·</span>
             <span className="min-w-0 truncate">{current}</span>
             {withTime && (

@@ -149,7 +149,7 @@ export function TurnRail({
             >
               <span
                 className={cn(
-                  'h-0.5 rounded-full transition-all duration-150 ease-out',
+                  'h-0.5 rounded-full transition-all duration-(--dur-snap) ease-out',
                   lit ? 'w-5 bg-fg' : on ? 'w-4 bg-accent-text' : 'w-3 bg-line-strong group-hover/dash:bg-muted',
                 )}
               />
@@ -161,13 +161,13 @@ export function TurnRail({
         // 卡片只在打开时挂上、播一次弹出动画；之后在横杠间滑动只平移外层（transition top），不重复弹
         <div
           role="tooltip"
-          className="absolute right-full mr-2 w-[min(320px,calc(100vw-5rem))] transition-[top] duration-150 ease-out"
+          className="absolute right-full mr-2 w-[min(320px,calc(100vw-5rem))] transition-[top] duration-(--dur-snap) ease-out"
           style={{ top: hover.top }}
         >
           <button
             type="button"
             onClick={() => onJump(shown.id)}
-            className="block w-full cursor-pointer rounded-xl border border-line-strong bg-card p-3 text-left shadow-pop animate-[turn-peek-in_160ms_ease-out]"
+            className="block w-full cursor-pointer rounded-xl border border-line-strong bg-card p-3 text-left shadow-pop animate-[turn-peek-in_var(--dur-snap)_var(--ease-snap)]"
           >
             <div className="mb-1 flex items-center gap-2 text-caption text-subtle">
               <span className="font-medium">{t('第 {n} 轮', { n: hover.i + 1 })}</span>

@@ -101,9 +101,22 @@ export const COMP_SPEC = {
   checkbox: { radius: px(5, 0, 9) },
   switch: { on: pick('primary', { primary: 'var(--primary)', accent: 'var(--accent)', success: 'var(--success)' }) },
   segmented: { radius: px(7, 0, 16), itemRadius: px(5, 0, 14) },
+  // 页签条（ui/tab-bar.tsx 的 bar 样式）选中指示条：和页内页签统一成强调色 2px 圆头（ADR 0097 二期），primary = 原来的黑条
+  tabBar: { indicator: pick('accent', { accent: 'var(--accent)', primary: 'var(--primary)' }), barH: px(2, 1, 4) },
   chip: { radius: px(5, 0, 12), ring: bool(true, '1px', '0px') },
-  row: { radius: px(7, 0, 16), bg: color('default', { default: tint(3.5), ...BG }) },
-  nav: { radius: px(7, 0, 16) },
+  // grouped：运行区里连着的子对话行合成一块，行间细线分隔（ADR 0097 二期）；关掉回到一行一个浅底块
+  row: { radius: px(7, 0, 16), bg: color('default', { default: tint(3.5), ...BG }), grouped: bool(true, '1', '0') },
+  /**
+   * 侧栏行：selBg / selBar 是选中行的底色和左侧竖条（用户 2026-12-04 定浅蓝底 + 竖条，和项目卡、「新建任务」的灰底分开），
+   * projBg / projLine 是侧栏顶上项目卡的底色和描边
+   */
+  nav: {
+    radius: px(7, 0, 16),
+    selBg: color('accent'),
+    selBar: px(3, 0, 4),
+    projBg: color('none'),
+    projLine: bool(true, 'var(--line-strong)', 'transparent'),
+  },
   /**
    * 下拉菜单：search 是下拉框（ui/input 的 Select）几项起打开时顶上带搜索框，值是项数，0 是不显示；
    * Select 打开时读这个变量决定用哪种列表（web/src/components/ui/select-search.tsx）

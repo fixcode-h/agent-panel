@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ListPresence } from '@/components/ui/motion'
 import { ChevronDown, MessageSquarePlus } from 'lucide-react'
 import type { Task } from '@shared/schema'
 import type { TaskLive } from '@shared/live/task-live'
@@ -74,19 +75,24 @@ export function ProjectTasks({
         {t('这个项目还没有对话，点这里新建一个。')}
       </button>
     )
+  // 归档、删除、挪去别的分组的对话先放完退场再拿掉（ADR 0097 的 list）；换项目时整块重挂（Sidebar 按项目给 key），不放退场
   return (
     <div data-project-tasks className="flex flex-col gap-px">
       {live.length > 0 && (
         <>
           <GroupLabel>{t('进行中')}</GroupLabel>
-          {live.map((tk) => row(tk))}
+          <ListPresence items={live} itemKey={(tk) => tk.id}>
+            {(tk) => row(tk)}
+          </ListPresence>
         </>
       )}
       {days.map((d) =>
         d.recent ? (
           <div key={d.key} data-project-day={d.key} className="flex flex-col gap-px">
             <GroupLabel>{d.label}</GroupLabel>
-            {d.items.map((tk) => row(tk, true))}
+            <ListPresence items={d.items} itemKey={(tk) => tk.id}>
+              {(tk) => row(tk, true)}
+            </ListPresence>
           </div>
         ) : (
           <div key={d.key} data-project-day={d.key} className="flex flex-col gap-px">
@@ -104,7 +110,9 @@ export function ProjectTasks({
               <ChevronDown className={cn('h-3 w-3 shrink-0 transition-transform', !olderOpen && '-rotate-90')} />
             </button>
             {/* 收起时也要露出正在看的那个对话，不然点开一个旧对话后侧栏里找不到它 */}
-            {(olderOpen ? d.items : d.items.filter(active)).map((tk) => row(tk))}
+            <ListPresence items={olderOpen ? d.items : d.items.filter(active)} itemKey={(tk) => tk.id}>
+              {(tk) => row(tk)}
+            </ListPresence>
           </div>
         ),
       )}

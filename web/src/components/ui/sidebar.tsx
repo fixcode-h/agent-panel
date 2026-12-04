@@ -12,14 +12,20 @@ import { UnreadDot } from './badge'
  * 侧栏一行的选中 / 悬停外观：导航、项目行、任务行和设计行都引用这里，选中态只定义一次。
  * 用的时候基础类里要带 `border`（透明边只占位，拖拽插入提示等场景切换时行高不跳）
  */
-export const SIDEBAR_ROW_ON = 'border-transparent bg-sel text-fg'
+/**
+ * 选中行：浅强调色底 + 左侧一道竖条（设置 → 控件样式 →「侧栏行」可改回灰底、去掉竖条），
+ * 和项目卡、「新建任务」的灰底分开，一眼看出选中的是哪个（用户 2026-12-04）
+ */
+const SEL_BAR =
+  'relative before:absolute before:top-[7px] before:bottom-[7px] before:left-0 before:w-(--c-nav-selBar) before:rounded-full before:bg-accent'
+export const SIDEBAR_ROW_ON = cn('border-transparent bg-(--c-nav-selBg) text-fg', SEL_BAR)
 export const SIDEBAR_ROW_OFF = 'border-transparent text-muted hover:bg-hover hover:text-fg'
 
 /**
  * 项目下的对话行（照设计稿 Workspace 侧栏）：平时无底、次要色，悬停浅底；
- * 选中是一张白卡片（深色比 card 再亮一档，见 --conv-sel）+ 极淡投影，不描边
+ * 选中和别处的侧栏行一样是浅强调色底 + 左侧竖条（原来的白卡片和侧栏底太接近，用户 2026-12-04 换掉）
  */
-export const SIDEBAR_BLOCK_ROW_ON = 'border-transparent bg-conv font-semibold text-fg shadow-conv'
+export const SIDEBAR_BLOCK_ROW_ON = cn('border-transparent bg-(--c-nav-selBg) font-semibold text-fg', SEL_BAR)
 /**
  * Chat 列表的选中行：和项目下的对话行同一套「对话选中」底（--conv-sel / --conv-shadow，随配色定），字重 500。
  * 不能直接用 bg-card：「Claude Code」配色里卡片底和侧栏底是同一个颜色（深色都是 #1f1f1f），选中了也看不出来
@@ -63,7 +69,7 @@ export function SidebarModeTabs({
           title={m.label ?? m.name}
           onClick={() => !m.on && onPick(m.id)}
           className={cn(
-            'grid h-7 w-9 cursor-pointer place-items-center rounded-(--c-nav-radius) transition-[background-color,color,transform] duration-150 active:scale-[0.94]',
+            'grid h-7 w-9 cursor-pointer place-items-center rounded-(--c-nav-radius) transition-[background-color,color,transform] duration-(--dur-snap) active:scale-[0.94]',
             m.on ? 'seg-thumb-strong' : 'text-muted hover:bg-fg/[0.06] hover:text-fg',
           )}
         >

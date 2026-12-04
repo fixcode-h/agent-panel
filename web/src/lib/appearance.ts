@@ -1,6 +1,7 @@
 import { Appearance, type Palette } from '@shared/schema'
 import type { ComponentStyle } from '@shared/component-style'
 import { applyMarkdownStyle } from './markdown-style'
+import { applyMotion } from './motion'
 
 const CJK = {
   noto: ["'Noto Sans SC'", "'PingFang SC'", "'Microsoft YaHei UI'", "'Microsoft YaHei'"],
@@ -95,7 +96,7 @@ export function primeCjkFont() {
 }
 
 /** 上一次真正写到页面上的各部分：没变的部分不重写（拖滑块时每一格都会调用，重写 Markdown 样式表很贵） */
-let applied = { vars: '', palette: '', md: '', all: '' }
+let applied = { vars: '', palette: '', md: '', motion: '', all: '' }
 /** 设置页里最近一次本地改外观的时间：拖动期间自动保存回来的旧值不能把页面拉回去 */
 let localAt = 0
 
@@ -129,6 +130,11 @@ export function applyAppearance(a: Appearance | undefined) {
     applied.vars = varsKey
     const root = document.documentElement.style
     for (const [k, v] of Object.entries(vars)) root.setProperty(k, v)
+  }
+  const motionKey = JSON.stringify(parsed.motion)
+  if (motionKey !== applied.motion) {
+    applied.motion = motionKey
+    applyMotion(parsed.motion)
   }
   if (parsed.palette !== applied.palette) {
     applied.palette = parsed.palette

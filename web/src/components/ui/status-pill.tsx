@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { useStateSwap } from './motion/use-state-swap'
 
 /** 状态色只有这几种：运行中（青）、完成（绿）、等你（琥珀）、失败（红）、没开始（灰） */
 export const STATUS_TONES = ['run', 'ok', 'wait', 'err', 'idle'] as const
@@ -45,10 +46,14 @@ export function StatusPill({
   className?: string
   children: ReactNode
 }) {
+  // 状态换色时新状态淡入、外圈亮一下（设置 → 动效 →「状态和数字变化」）
+  const { swapClass, swapKey } = useStateSwap(tone)
   return (
     <span
+      key={swapKey}
       title={title}
       className={cn(
+        swapClass,
         'chip-lift inline-flex h-[1.375rem] shrink-0 items-center gap-1.5 rounded-(--c-statusPill-radius) px-2 text-footnote font-(weight:--c-statusPill-weight) whitespace-nowrap',
         tones[tone],
         className,

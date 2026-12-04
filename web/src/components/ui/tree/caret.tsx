@@ -7,7 +7,7 @@ export function Caret({ open, className }: { open: boolean; className?: string }
       viewBox="0 0 10 10"
       aria-hidden
       className={cn(
-        'h-2.5 w-2.5 shrink-0 fill-current transition-transform duration-150',
+        'h-2.5 w-2.5 shrink-0 fill-current transition-transform duration-(--dur-snap)',
         open && 'rotate-90',
         className,
       )}

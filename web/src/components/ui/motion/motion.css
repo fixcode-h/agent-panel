@@ -1,0 +1,252 @@
+/*
+ * 动效：共用件的样式和「动效开关」（ADR 0097）。
+ * 开关看 html 上的 data-motion（实际档位）和 data-motion-off（关掉的动效 id，见 shared/motion/registry.ts），
+ * 由 web/src/lib/motion 按设置 →「外观 → 动效」写上去。新加一类动效：注册表登记 id，样式写在这里，关掉的规则也写在这里。
+ * 时长一律用 --dur-*（已经乘了速度），不写死。
+ */
+
+/* ---------- 共用动效 ---------- */
+
+/* 切换页面 / 对话：主区内容从下方 6px 淡入（PageEnter），不做退场 */
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.page-enter {
+  /* backwards 不是 both：放完不留 transform，否则页面里 position: fixed 的东西会以这一层为基准定位 */
+  animation: page-enter calc(var(--dur-snap) + 40ms * var(--motion-speed, 1)) var(--ease-snap) backwards;
+}
+
+/* 列表删除 / 归档的一行（ListPresence）：先淡出左移，再收起高度；高度收起靠 grid 的 0fr，内容不挤变形 */
+@keyframes row-exit-fade {
+  to {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+@keyframes row-exit-collapse {
+  to {
+    grid-template-rows: 0fr;
+  }
+}
+.row-exit {
+  display: grid;
+  grid-template-rows: 1fr;
+  overflow: hidden;
+  pointer-events: none;
+  animation: row-exit-collapse var(--dur-base) var(--ease-snap) var(--dur-snap) forwards;
+}
+.row-exit > * {
+  min-height: 0;
+  animation: row-exit-fade var(--dur-snap) var(--ease-snap) forwards;
+}
+
+/* 加载骨架（Skeleton）：占位块一道光带扫过去 */
+@keyframes skeleton-shine {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+.skeleton-block {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-fg) 7%, transparent) 30%,
+    color-mix(in srgb, var(--color-fg) 13%, transparent) 50%,
+    color-mix(in srgb, var(--color-fg) 7%, transparent) 70%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shine var(--dur-loop) linear infinite;
+}
+/* 数据到了：占位和真实内容交叉淡入（Loadable） */
+@keyframes fade-up-in {
+  from {
+    opacity: 0;
+  }
+}
+.load-in {
+  animation: fade-up-in calc(var(--dur-snap) + 40ms * var(--motion-speed, 1)) var(--ease-snap) both;
+}
+
+/* 状态换了（StatusPill 换色）：新状态淡入，外圈亮一下再褪 */
+@keyframes state-swap {
+  from {
+    opacity: 0.2;
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 35%, transparent);
+  }
+  40% {
+    opacity: 1;
+    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 25%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 4px transparent;
+  }
+}
+.state-swap {
+  animation: state-swap calc(600ms * var(--motion-speed, 1)) var(--ease-snap);
+}
+
+/* 数字滚动（NumberRoll）：旧数往上走、新数从下面上来 */
+@keyframes num-out {
+  to {
+    opacity: 0;
+    transform: translateY(-70%);
+  }
+}
+@keyframes num-in {
+  from {
+    opacity: 0;
+    transform: translateY(70%);
+  }
+}
+.num-roll {
+  display: inline-grid;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+.num-roll > * {
+  grid-area: 1 / 1;
+}
+.num-roll > [data-old] {
+  animation: num-out var(--dur-base) var(--ease-snap) forwards;
+}
+.num-roll > [data-new] {
+  animation: num-in var(--dur-base) var(--ease-snap) both;
+}
+
+/* 展开时子项依次淡入（树、分组）：每项晚 20ms，--i 由组件给，最多 8 项，之后的一起出 */
+@keyframes stagger-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.stagger-in {
+  animation: stagger-in var(--dur-base) var(--ease-snap) both;
+  animation-delay: calc(min(var(--i, 0), 8) * 20ms * var(--motion-speed, 1));
+}
+
+/* 侧栏展开：从左边淡入滑出（收起时直接让开，不做退场，免得点了收起还要等） */
+@keyframes side-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+.side-enter {
+  animation: side-enter var(--dur-base) var(--ease-snap) backwards;
+}
+
+/* 进度条走到 100%：已完成段闪一下成功色（Progress 只在「刚走满」时加，一开始就满的不闪） */
+@keyframes progress-done {
+  40% {
+    background-color: var(--success);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--success) 25%, transparent);
+  }
+}
+.progress-done {
+  animation: progress-done calc(var(--dur-sheet) * 2) var(--ease-snap);
+}
+
+/* ---------- 动效开关 ---------- */
+
+/* 关闭档：全部瞬间完成；加载转圈保留（停住的转圈会被当成卡死） */
+:root[data-motion='off'] *,
+:root[data-motion='off'] *::before,
+:root[data-motion='off'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  animation-delay: 0s !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
+}
+:root[data-motion='off'] .animate-spin {
+  animation-duration: 1s !important;
+  animation-iteration-count: infinite !important;
+}
+
+/* 弹窗、菜单、抽屉 */
+:root[data-motion-off~='popup']
+  :is(.anim-pop, .anim-scrim, .anim-dialog, [role='dialog'], [data-radix-popper-content-wrapper] > *) {
+  animation: none !important;
+}
+
+/* 展开和折叠 */
+:root[data-motion-off~='collapse'] :is(.collapse-grid, .collapse-grid > div) {
+  transition: none !important;
+}
+:root[data-motion-off~='collapse'] .side-enter {
+  animation: none !important;
+}
+
+/* 页签滑块：滑块由 JS 起（useSlideIndicator 先问 motionOn），这里只兜底文字色过渡 */
+:root[data-motion-off~='tabs'] :is([role='tab'], .group\/tab, .group\/seg > button) {
+  transition: none !important;
+}
+
+/* 状态变化：进度条走满时的闪一下 */
+:root[data-motion-off~='state'] .progress-done {
+  animation: none !important;
+}
+
+/* 切换页面 */
+:root[data-motion-off~='page'] .page-enter {
+  animation: none !important;
+}
+
+/* 列表增删：新行浮入、删除收起 */
+:root[data-motion-off~='list'] :is(.row-enter, .row-exit, .row-exit > *) {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* 加载骨架：留占位，不扫光；数据到了直接换 */
+:root[data-motion-off~='skeleton'] .skeleton-block,
+:root[data-motion-off~='skeleton'] .load-in {
+  animation: none !important;
+}
+
+/* 状态变化 */
+:root[data-motion-off~='state'] .state-swap {
+  animation: none !important;
+}
+
+/* 数字滚动：直接显示新数 */
+:root[data-motion-off~='number'] .num-roll > * {
+  animation: none !important;
+}
+:root[data-motion-off~='number'] .num-roll > [data-old] {
+  display: none;
+}
+
+/* 子项依次浮现 */
+:root[data-motion-off~='stagger'] .stagger-in {
+  animation: none !important;
+}
+
+/* 按压回弹、开关弹簧 */
+:root[data-motion-off~='press'] .press:active:not(:disabled) {
+  transform: none !important;
+}
+
+/* 等待中的循环动画：流光、等待点、运行中呼吸、流程连线、图表绘制中 */
+:root[data-motion-off~='loops']
+  :is(
+    .thinking-shimmer,
+    .cli-alive-title,
+    .wait-dots > span,
+    .node-running,
+    .edge-active,
+    .edge-trail,
+    .plan-wait-ring,
+    .skeleton-block
+  ),
+:root[data-motion-off~='loops'] .chat-md .md-mermaid:not([data-done])::after {
+  animation: none !important;
+}

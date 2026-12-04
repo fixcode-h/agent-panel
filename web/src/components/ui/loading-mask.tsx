@@ -45,7 +45,7 @@ export function LoadingMask({ show, label, children }: { show: boolean; label?: 
         <div
           aria-busy={phase === 'on'}
           className={cn(
-            'absolute inset-0 z-20 flex items-center justify-center bg-card/60 backdrop-blur-[1px] transition-opacity duration-150',
+            'absolute inset-0 z-20 flex items-center justify-center bg-card/60 backdrop-blur-[1px] transition-opacity duration-(--dur-snap)',
             phase === 'fade' && 'pointer-events-none opacity-0',
           )}
         >

@@ -60,7 +60,7 @@ const ICON: Record<TraceStatus, { text: string; cls: string; spin?: boolean }> =
  * 这不是假等待——这几步是真的跑过了，只是快到看不见；对话内容此时已经在下面渲染好了。
  */
 const MIN_VISIBLE_MS = 450
-/** 淡出时长，和卡片上的 duration-200 一致；淡完再交给调用方卸载 */
+/** 淡出时长，和卡片上的 duration-(--dur-base) 一致；淡完再交给调用方卸载 */
 const FADE_MS = 200
 /** 各行出现时的错开间隔：自上而下依次淡入，像终端逐行打出来 */
 const ROW_FADE_STEP_MS = 40
@@ -139,7 +139,7 @@ export function LoadTrace({
           'w-full max-w-[520px] rounded-xl border border-line/70 bg-panel/85 px-4 py-3 font-mono text-footnote leading-5 shadow-card transition-opacity',
           // 失败时卡片上有「关闭」按钮，这一块要能点；其他时候不拦鼠标
           overlay && failed && 'pointer-events-auto',
-          shown ? 'opacity-100 duration-150' : 'opacity-0 duration-200',
+          shown ? 'opacity-100 duration-(--dur-snap)' : 'opacity-0 duration-(--dur-base)',
         )}
       >
         <div className="mb-1.5 flex items-center justify-between gap-2">

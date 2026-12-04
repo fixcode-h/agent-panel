@@ -1,19 +1,7 @@
 import { memo, useState } from 'react'
 import { t } from '@shared/i18n'
 import { toast } from '@/lib/toast'
-import {
-  ArrowRight,
-  ChevronRight,
-  GitBranch,
-  GitMerge,
-  Loader2,
-  MessageSquareText,
-  RotateCw,
-  Trash2,
-  X,
-  Workflow as WorkflowIcon,
-  Square,
-} from 'lucide-react'
+import { ChevronRight, Loader2, MessageSquareText, RotateCw, X, Workflow as WorkflowIcon, Square } from 'lucide-react'
 import { WaitDots } from './CliAlive'
 import { type Task, type TaskMessage, type TaskStep } from '@shared/schema'
 import { useChatRun, useRunAuthor, type ChatRun } from './ChatModelPicker'
@@ -25,24 +13,15 @@ import { useNow } from '@/lib/useNow'
 import { apiQueueWait, fmtDuration, tpsNow } from '@/lib/tasks'
 import { useData } from '@/lib/data'
 import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/icon-button'
 import { PendingAuthor } from './Messages'
 import { ChatReply } from './FoldedRun'
 import { useAgentView } from '@/lib/agent-view'
 import { LiveStats } from './LiveStats'
-import {
-  WorktreeMark,
-  needsMerge,
-  useWorktreeActions,
-  useWorktrees,
-  useWorktreeKey,
-  worktreeSummary,
-} from './Worktrees'
 import { StepIcon, TaskStatusIcon } from './TaskStatusIcon'
 
-// TaskView 里的几个独立小部件：运行清单、流程条、独立分支条、一轮回复、等待行、运行阶段。
+// TaskView 里的几个独立小部件：运行清单、流程条、一轮回复、等待行、运行阶段。
 // 拆出来是为了让 TaskView 主文件只留布局和数据装配（文件行数上限见 scripts/file-caps.json）
 
 /**
@@ -198,83 +177,6 @@ export function FlowBar({
             })
         }
       />
-    </div>
-  )
-}
-
-/**
- * 输入框上面的独立分支条：从哪个分支开出 → 独立分支，合没合回去（绿勾 / 感叹号），
- * 这一轮没在动手时可以直接合并或删除
- */
-export function WorktreeBar({ task }: { task: Task }) {
-  const wt = task.worktree
-  const items = useWorktrees(task.id, useWorktreeKey(task), !!wt)
-  const actions = useWorktreeActions(task.id)
-  // 要改文件时才开：还没开时说明现在在哪个目录，免得以为已经在分支里了
-  if (!wt && task.wantsWorktree)
-    return (
-      <div className="mx-auto mb-2 flex max-w-(--content-w) items-center gap-2 rounded-xl border border-line bg-card/60 px-3 py-2 text-body">
-        <GitBranch className="h-3.5 w-3.5 shrink-0 text-subtle" />
-        <span className="min-w-0 flex-1 text-muted">{t('还在项目目录里查看，要改文件时才开独立分支')}</span>
-      </div>
-    )
-  if (!wt) return null
-  const item = items?.find((x) => x.taskId === task.id)
-  const active = wt.state === 'active'
-  const busy = actions.busy === task.id
-  return (
-    <div className="mx-auto mb-2 flex max-w-(--content-w) flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl border border-line bg-card/60 px-3 py-1.5 text-body">
-      {busy ? (
-        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent-text" />
-      ) : item ? (
-        <WorktreeMark item={item} />
-      ) : (
-        <GitBranch className={cn('h-3.5 w-3.5 shrink-0', active ? 'text-accent-text' : 'text-subtle')} />
-      )}
-      <span className="flex min-w-0 items-center gap-1 font-mono text-footnote">
-        <span className="shrink-0 text-subtle">{wt.baseBranch || 'HEAD'}</span>
-        <ArrowRight className="h-3 w-3 shrink-0 text-subtle" />
-        <span className={cn('min-w-0 truncate', active ? 'text-fg' : 'text-subtle line-through')} title={wt.path}>
-          {wt.branch}
-        </span>
-      </span>
-      <span className="min-w-0 flex-1 truncate text-xs text-subtle">
-        {item
-          ? worktreeSummary(item)
-          : !active
-            ? wt.state === 'merged'
-              ? t('已合并到「{branch}」，分支已删除', { branch: wt.note || wt.baseBranch })
-              : t('已删除，改动没有合并')
-            : t('在独立分支上执行，不改动项目目录')}
-      </span>
-      {item && item.state === 'active' && !item.working && (
-        <span className="flex shrink-0 items-center gap-1">
-          {needsMerge(item) && (
-            <Button
-              size="sm"
-              variant="secondary"
-              className="h-7"
-              disabled={busy}
-              onClick={() => void actions.merge(item)}
-            >
-              <GitMerge className="h-3.5 w-3.5" />
-              {t('合并到「{branch}」', { branch: item.baseBranch || t('原分支') })}
-            </Button>
-          )}
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            disabled={busy}
-            title={t('删除独立分支')}
-            aria-label={t('删除独立分支')}
-            className="hover:bg-danger/10 hover:text-danger"
-            onClick={() => actions.askRemove(item)}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-        </span>
-      )}
-      {actions.confirm}
     </div>
   )
 }

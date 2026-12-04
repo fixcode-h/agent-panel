@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { Caret } from './caret'
 import { t } from '@shared/i18n'
 import { cn } from '@/lib/utils'
@@ -71,6 +71,19 @@ export function TreeList({
     if (top < el.scrollTop || top + ROW > el.scrollTop + el.clientHeight)
       el.scrollTop = Math.max(0, top - el.clientHeight / 2 + ROW / 2)
   }, [reveal, lines])
+  // 展开后新冒出来的子项依次淡入（ADR 0097 的 stagger，「丰富」档才开）：和上一次的行比，新出现的按顺序编号；
+  // 第一次渲染、一次冒出很多行（搜索、全部展开）不放，免得整棵树一起闪
+  const seen = useRef<Set<string> | null>(null)
+  const fresh = useMemo(() => {
+    const prev = seen.current
+    const m = new Map<string, number>()
+    if (!prev) return m
+    for (const l of lines) if (!prev.has(l.key)) m.set(l.key, m.size)
+    return m.size > 40 ? new Map<string, number>() : m
+  }, [lines])
+  useEffect(() => {
+    seen.current = new Set(lines.map((l) => l.key))
+  }, [lines])
   const start = Math.max(0, Math.floor(scroll.top / ROW) - 20)
   const end = Math.min(lines.length, Math.ceil((scroll.top + scroll.height) / ROW) + 20)
   return (
@@ -108,11 +121,19 @@ export function TreeList({
                 else if (e.key === 'ArrowLeft' && l.expandable && l.open) l.onToggle?.()
                 else if (e.key === 'ArrowRight' && l.expandable && !l.open) l.onToggle?.()
               }}
-              style={{ top: (start + i) * ROW, height: ROW, paddingLeft: 6 + l.depth * 16 }}
+              style={
+                {
+                  top: (start + i) * ROW,
+                  height: ROW,
+                  paddingLeft: 6 + l.depth * 16,
+                  '--i': fresh.get(l.key),
+                } as CSSProperties
+              }
               className={cn(
                 'group absolute inset-x-0 flex cursor-pointer items-center gap-1.5 pr-2 text-footnote select-none outline-none transition-colors focus-visible:bg-hover',
                 l.selected ? 'bg-sel text-fg' : 'text-fg hover:bg-hover',
                 l.from && 'bg-hover shadow-[inset_2px_0_0_var(--accent)]',
+                fresh.has(l.key) && 'stagger-in',
               )}
             >
               {l.expandable ? (

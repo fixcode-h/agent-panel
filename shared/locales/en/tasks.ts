@@ -240,7 +240,6 @@ export const EN_TASKS: Record<string, string> = {
   切换子对话: 'Switch sub-conversation',
   切换工作流运行: 'Switch workflow run',
   '子对话 {n}': 'Sub-conversations ({n})',
-  '还有 {n} 个子对话': '{n} more sub-conversations',
   运行中: 'Running',
   运行区: 'Running items',
   已关闭: 'Closed',

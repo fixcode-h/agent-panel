@@ -9,6 +9,7 @@ import { RestoreThresholds } from './restore/thresholds.ts'
 import { DARK_TEXT_LEVEL_DEFAULT, LINE_HEIGHT_DEFAULT } from './appearance-defaults.ts'
 import { MarkdownStyle } from './markdown-style.ts'
 import { ComponentStyle } from './component-style.ts'
+import { MotionSettings } from './motion/settings.ts'
 import { API_PROTOCOLS, ApiConfig } from './accounts.ts'
 import { RemoteAccess } from './remote-schema.ts'
 import { NotifyChannels, ScheduleWebhook } from './notify-channels.ts'
@@ -155,6 +156,8 @@ export const Appearance = z.object({
   markdown: MarkdownStyle,
   /** 设置 → 组件里各部件的微调（圆角、底色、边框……），只存改过的项（定义和默认值见 shared/component-style.ts） */
   components: ComponentStyle,
+  /** 设置 →「外观 → 动效」：档位、速度、跟随系统、逐项开关（shared/motion，ADR 0097） */
+  motion: MotionSettings,
 })
 export type Appearance = z.infer<typeof Appearance>
 

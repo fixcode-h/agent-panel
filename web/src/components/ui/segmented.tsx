@@ -1,9 +1,7 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useRef } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
-
-/** 选中块滑动的时长：和 index.css 的 --dur-base 一致，动画结束后把选中底交还给按钮本身 */
-const SLIDE_MS = 200
+import { useSlideIndicator } from './motion/use-slide-indicator'
 
 /** 分段单选：选项少、想一眼看全时用，比下拉框直观 */
 export function Segmented<T extends string>({
@@ -37,32 +35,12 @@ export function Segmented<T extends string>({
   const canvas = tone === 'canvas'
   const groupRef = useRef<HTMLDivElement>(null)
   const slideRef = useRef<HTMLSpanElement>(null)
-  const prev = useRef(value)
-  // 切换时选中块从旧位置滑到新位置（照 Claude Code 的分段切换）。平时选中底画在按钮自己身上（界面检查按它量对比度），
-  // 只在滑动的 200ms 里藏起按钮的底、由一块独立的滑块代画，结束后交还；关了动效就直接跳
-  useLayoutEffect(() => {
-    const from = prev.current
-    prev.current = value
-    const g = groupRef.current
-    const el = slideRef.current
-    if (from === value || !g || !el || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-    const a = g.querySelector<HTMLElement>(`[data-seg-id="${CSS.escape(from)}"]`)
-    const b = g.querySelector<HTMLElement>(`[data-seg-id="${CSS.escape(value)}"]`)
-    if (!a || !b) return
-    const box = (n: HTMLElement) => `translate(${n.offsetLeft}px, ${n.offsetTop}px)`
-    el.style.transition = 'none'
-    el.style.width = `${a.offsetWidth}px`
-    el.style.height = `${a.offsetHeight}px`
-    el.style.transform = box(a)
-    g.dataset.sliding = ''
-    void el.offsetWidth
-    el.style.transition = ''
-    el.style.width = `${b.offsetWidth}px`
-    el.style.height = `${b.offsetHeight}px`
-    el.style.transform = box(b)
-    const done = window.setTimeout(() => delete g.dataset.sliding, SLIDE_MS)
-    return () => window.clearTimeout(done)
-  }, [value])
+  // 切换时选中块从旧位置滑到新位置（照 Claude Code 的分段切换），滑动交给共用的 useSlideIndicator
+  useSlideIndicator({
+    group: () => groupRef.current,
+    slider: slideRef,
+    current: () => groupRef.current?.querySelector<HTMLElement>(`[data-seg-id="${CSS.escape(value)}"]`) ?? null,
+  })
   return (
     <div
       ref={groupRef}

@@ -38,7 +38,7 @@ export function CustomToolSaveEntry({
         role="alertdialog"
         aria-label={t('Agent 请求确认')}
         className={cn(
-          'mx-auto mb-2 flex max-w-(--content-w) items-center gap-2.5 rounded-2xl border border-warning/50 bg-card px-4 py-2.5 shadow-card animate-[pop-in_160ms_ease-out]',
+          'mx-auto mb-2 flex max-w-(--content-w) items-center gap-2.5 rounded-2xl border border-warning/50 bg-card px-4 py-2.5 shadow-card animate-[pop-in_var(--dur-base)_var(--ease-snap)]',
           className,
         )}
       >

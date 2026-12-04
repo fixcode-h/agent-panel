@@ -1,3 +1,4 @@
+import { PageEnter } from '@/components/ui/motion'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { usePageSignals } from '@/lib/page-signal'
 import { AppToaster } from '@/components/ui/toaster'
@@ -308,7 +309,13 @@ export function App() {
                 {/* 页面出错时只影响这一块，侧栏照常可用；切到别的页面自动恢复 */}
                 {!keptShown && (
                   <ErrorBoundary resetKey={toHash(route)}>
-                    <Suspense fallback={null}>{PAGES[route.page]()}</Suspense>
+                    {/* 换功能页时内容从下方淡入（ADR 0097 的 page）：只按页面种类重放，同一页里换对话、换小节不重挂 */}
+                    <PageEnter
+                      enterKey={route.page}
+                      className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row md:overflow-hidden"
+                    >
+                      <Suspense fallback={null}>{PAGES[route.page]()}</Suspense>
+                    </PageEnter>
                   </ErrorBoundary>
                 )}
                 {/* 打开过一次就一直挂着、切走时只藏起来的插件整页：打开的内容、没保存的改动、滚动位置都留着 */}
