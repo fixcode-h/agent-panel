@@ -37,6 +37,8 @@ export function TodoButton({ task }: { task: Task }) {
         type="button"
         aria-expanded={open}
         aria-label={t('待办')}
+        // 正在做的那一条不占状态条（用户 2026-12-04：整条一行就够），放悬停提示
+        title={finished ? undefined : current}
         onClick={() => setOpen((v) => !v)}
         className={cn(
           'flex min-w-0 cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-body text-muted transition-colors hover:bg-sel hover:text-fg',
@@ -55,12 +57,6 @@ export function TodoButton({ task }: { task: Task }) {
             label={t('待办进度 {done}/{total}', { done, total: todos.length })}
             className="w-10 shrink-0 sm:w-14"
           />
-        )}
-        {!finished && current && (
-          <span className="flex min-w-0 items-center gap-1 text-xs text-subtle">
-            <span>·</span>
-            <span className="min-w-0 truncate">{current}</span>
-          </span>
         )}
       </button>
       {open && (

@@ -26,7 +26,7 @@ export interface StatusDockItem {
   /** 从小到大从左往右排；end 的那一批靠右，同样按 order 排 */
   order: number
   side?: 'start' | 'end'
-  /** 一行放不下时先压它（计划这种后面带说明文字、能截断的）；不给的项保持原宽 */
+  /** 一行放不下时先压它（子任务、子对话这种后面带说明文字、能截断的）；不给的项保持原宽 */
   shrink?: boolean
   /** 这一项有没有东西要显示：只看数据，不调 hook（状态条要先知道是不是整条都空） */
   show: (ctx: StatusDockCtx) => boolean

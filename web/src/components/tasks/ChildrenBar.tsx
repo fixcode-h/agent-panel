@@ -88,7 +88,7 @@ export function ChildrenBar({
             <GitFork className="h-3.5 w-3.5 shrink-0 text-subtle" />
             {/* 有子对话的 CLI 还活着：「子对话」三个字流光，和标题、侧栏一致 */}
             <span
-              className={cn('shrink-0 font-medium', cliKids > 0 && 'cli-alive-title')}
+              className={cn('shrink-0 font-medium @max-3xl/dock:hidden', cliKids > 0 && 'cli-alive-title')}
               style={cliKids > 0 ? ({ '--cli-base': 'var(--muted)' } as React.CSSProperties) : undefined}
             >
               {t('子对话')}

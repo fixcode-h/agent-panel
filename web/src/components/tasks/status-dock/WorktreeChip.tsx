@@ -55,9 +55,10 @@ export function WorktreeChip({ task }: { task: Task }) {
           <GitBranch className={cn('h-3.5 w-3.5 shrink-0', active ? 'text-accent-text' : 'text-subtle')} />
         )}
         <span className="flex min-w-0 items-center gap-1 font-mono text-footnote">
+          {/* 分支名只给 8rem：整条状态栏一行（用户 2026-12-04），完整路径和名字在悬停提示里 */}
           <span className="shrink-0 text-subtle max-2xl:hidden">{wt.baseBranch || 'HEAD'}</span>
           <ArrowRight className="h-3 w-3 shrink-0 text-subtle max-2xl:hidden" />
-          <span className={cn('max-w-56 min-w-0 truncate', active ? 'text-fg' : 'text-subtle line-through')}>
+          <span className={cn('max-w-32 min-w-0 truncate', active ? 'text-fg' : 'text-subtle line-through')}>
             {wt.branch}
           </span>
         </span>

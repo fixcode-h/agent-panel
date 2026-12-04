@@ -479,6 +479,7 @@ await runShard(import.meta.filename, async (api) => {
             label: e.getAttribute('aria-label') || '',
           })),
           current: { text: norm(cur?.textContent), label: cur?.getAttribute('aria-label') || '' },
+          headTitle: document.querySelector('button[aria-label="执行计划"]')?.getAttribute('title') || '',
           done: timeOf('角标订阅购物车变化'),
           running: timeOf('覆盖删除商品后角标归零'),
           waitingMeta: metaOf('跑端到端测试'),
@@ -499,8 +500,11 @@ await runShard(import.meta.filename, async (api) => {
         if (!duration(x.text)) errors.push(`执行计划：耗时「${x.text}」不是时长格式`)
         if (!x.label.startsWith('用时 ')) errors.push(`执行计划：耗时缺少「用时」说明（aria-label「${x.label}」）`)
       }
-      if (!a.current.text || !a.current.label.startsWith('用时 '))
-        errors.push(`执行计划：计划按钮上正在做的那一步没有带耗时（「${a.current.text}」/「${a.current.label}」）`)
+      // 折叠头只留「计划 n/m + 进度条 + 等待数」（用户 2026-12-04：整条一行），正在做的那一步和用时在悬停提示里
+      if (a.current.text)
+        errors.push(`执行计划：折叠头上又显示了当前步骤的用时（「${a.current.text}」），应该只放悬停提示`)
+      if (!/ · /.test(a.headTitle))
+        errors.push(`执行计划：折叠头的悬停提示没写正在做的那一步和用时（「${a.headTitle}」）`)
       if (!duration(a.done) || !duration(a.running))
         errors.push(`执行计划：完成/进行中的步骤没有耗时（完成「${a.done}」、进行中「${a.running}」）`)
       if (a.waitingMeta !== '等：端到端测试')
@@ -612,11 +616,13 @@ await runShard(import.meta.filename, async (api) => {
         if (!LEGAL_SIZES.includes(icon.size))
           errors.push(`执行计划：「${name}」的图标尺寸是 ${icon.size}，只允许 ${LEGAL_SIZES.join(' / ')}`)
       if (icons.waiting.svg) errors.push(`执行计划：等待中的图标里还嵌着 ${icons.waiting.svg} 个 SVG（沙漏应已删掉）`)
-      // 折叠头「n 个在等待」前面的小环和计划项里的等待环是同一套样式。
+      // 折叠头等待数前面的小环和计划项里的等待环是同一套样式。
       // 注意：不能从 [data-plan-total] 往上找 button —— 它渲染在对话框 header 的 span 里，祖先链上没有 button，
       // 那样取会永远是空、这条断言静默空转。改成按文字找那个折叠按钮，找不到也算失败
       const headRing = await p.evaluate(() => {
-        const btn = [...document.querySelectorAll('button')].find((b) => /个在等待/.test(b.textContent || ''))
+        const btn = [...document.querySelectorAll('button[aria-label="执行计划"]')].find((b) =>
+          b.querySelector('[data-plan-waiting]'),
+        )
         const ring = btn?.querySelector('.plan-wait-ring')
         return ring ? getComputedStyle(ring).borderStyle : ''
       })

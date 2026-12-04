@@ -21,7 +21,7 @@ registerStatusItem({
 registerStatusItem({
   id: 'plan',
   order: 10,
-  shrink: true,
+  // 折叠头只剩「计划 n/m + 进度条 + 等待数」，不再压它（用户 2026-12-04：整条一行），把位置让给后面的项
   show: (c) => c.task.plans?.length > 0,
   render: (c) => <PlanButton task={c.task} kids={c.kids} />,
 })
@@ -30,7 +30,6 @@ registerStatusItem({
 registerStatusItem({
   id: 'todos',
   order: 11,
-  shrink: true,
   show: (c) => !c.task.plans?.length && c.task.todos?.length > 0,
   render: (c) => <TodoButton task={c.task} />,
 })
@@ -45,6 +44,8 @@ registerStatusItem({
 registerStatusItem({
   id: 'helpers',
   order: 20,
+  // 计划不再压之后，放不下时先压子任务、子对话这两行后面的说明
+  shrink: true,
   show: (c) => !!c.helpers,
   render: (c) => c.helpers && <HelperBar task={c.helpers.task} ids={c.helpers.ids} teamNames={c.helpers.teamNames} />,
 })
@@ -52,6 +53,7 @@ registerStatusItem({
 registerStatusItem({
   id: 'children',
   order: 30,
+  shrink: true,
   show: (c) => c.kids.length > 0,
   render: (c) => (
     <ChildrenBar
