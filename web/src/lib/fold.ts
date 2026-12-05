@@ -16,6 +16,7 @@ import {
   type DisplayPiece,
   type DisplayPrefs,
 } from '@shared/display-rules/registry'
+import { grantNotes } from '@shared/grants/notes'
 import { panelCallName, toolView } from './tasks'
 import { toolRole } from './fold-roles'
 import { dispatchKey, dispatchesOf, type Dispatch } from './fold-dispatch'
@@ -64,11 +65,13 @@ function processBrief(process: TaskMessage[], helpers: number, notes: number, sk
   // 启动失败的（例如工作流名字不对）没有起出运行，只算进末尾的「n 次失败」
   const runs = tools.filter((x) => x.call === 'start_workflow' && !x.failed).length
   const resend = calls('send_to_conversation')
-  const other =
-    tools.filter((x) => !['read', 'edit', 'run', 'search', 'web'].includes(x.tool.kind)).length -
-    newChild -
-    calls('start_workflow') -
-    resend
+  // 别的工具（插件和别家 MCP、面板的协调工具）按显示名归总：只写「其他操作」看不出做了什么（用户 2026-12-05 截图）
+  const others = tools.filter(
+    (x) =>
+      !['read', 'edit', 'run', 'search', 'web'].includes(x.tool.kind) &&
+      !['create_conversation', 'start_workflow', 'send_to_conversation'].includes(x.call),
+  )
+  const named = otherNames(others.map((x) => x.tool.name?.trim() ?? ''))
   const thoughts = process.filter((m) => m.thinking?.trim()).length
   const parts = [
     read && t('查看 {n} 个文件', { n: read }),
@@ -83,11 +86,31 @@ function processBrief(process: TaskMessage[], helpers: number, notes: number, sk
     runs && t('启动 {n} 个工作流', { n: runs }),
     resend && t('交回子对话 {n} 次', { n: resend }),
     helpers && t('派出 {n} 个子任务', { n: helpers }),
-    other > 0 && t('其他操作 {n} 次', { n: other }),
+    ...named,
     thoughts && t('思考 {n} 次', { n: thoughts }),
     notes && t('{n} 段说明', { n: notes }),
   ].filter((x): x is string => !!x)
   return { parts, failed: tools.filter((x) => x.tool.failed).length }
+}
+
+/** 折叠行上最多写几种工具的名字，再多的合成「其他操作」 */
+const MAX_NAMED = 3
+
+/** 别的工具按名字数次数：种类不多时都写名字（「执行 Lua 5 次」），多了只写最常用的几种，剩下的算「其他操作」 */
+function otherNames(names: string[]) {
+  const count = new Map<string, number>()
+  let anon = 0
+  for (const n of names) {
+    if (n) count.set(n, (count.get(n) ?? 0) + 1)
+    else anon++
+  }
+  const sorted = [...count].sort((a, b) => b[1] - a[1])
+  const shown = sorted.length > MAX_NAMED ? sorted.slice(0, MAX_NAMED - 1) : sorted
+  const rest = anon + sorted.slice(shown.length).reduce((n, [, c]) => n + c, 0)
+  return [
+    ...shown.map(([name, n]) => t('{name} {n} 次', { name, n })),
+    ...(rest ? [t('其他操作 {n} 次', { n: rest })] : []),
+  ]
 }
 
 /**
@@ -167,7 +190,11 @@ export function foldLayout(
     if (pending.msgs.length) items.push({ kind: 'fold', ...brief(pending), show: true })
     pending = { msgs: [], notes: 0, skip: new Set() }
   }
+  const grants = grantNotes(msgs)
   msgs.forEach((m, i) => {
+    // 合并进前面那一行、或挂到工具卡片上的自动放行记录不单独显示，也不该把相邻的过程切成一行一行
+    // （用户 2026-12-05 截图：每次自动允许执行 Lua 都切出一行「其他操作 1 次 · 思考 1 次」）
+    if (m.role === 'system' && m.grant && grants.hidden.has(m.id)) return
     if (m.role !== 'agent' || keptOut(m)) {
       const p: DisplayPiece = { kind: 'note', msg: m }
       if (!visible(p)) return void pending.msgs.push(m)

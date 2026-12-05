@@ -15,7 +15,7 @@ export interface GrantMatch {
   needle?: string
   /** 工具行标题要对上（面板工具 custom_tool、插件工具的服务名） */
   label?: RegExp
-  /** 只认还在执行的（MCP 工具请确认时那次调用一定还没结束） */
+  /** 只认还在执行的（MCP 工具请确认时那次调用一定还没结束）：标着 running 或还没记耗时的 */
   running?: boolean
 }
 
@@ -33,7 +33,8 @@ function rowOf(task: Pick<Task, 'messages'>, step: string, match: GrantMatch): T
     for (let j = m.tools.length - 1; j >= 0; j--) {
       const t = m.tools[j]
       if (t.grant || !match.kinds.includes(t.kind)) continue
-      if (match.running && !t.running) continue
+      // 还没拿到结果的调用也算在执行：多数 CLI 的调用事件不带 running 标记，只有边跑边出输出的才标（tool-rows.ts）
+      if (match.running && !t.running && t.ms !== undefined) continue
       if (match.label && !match.label.test(t.label)) continue
       if (match.needle) {
         const hay = squash(`${t.input ?? ''}\n${t.label}`)

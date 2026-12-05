@@ -171,6 +171,7 @@ export const EN_TASKS: Record<string, string> = {
   '查阅网页 {n} 次': 'Browsed the web {n} times',
   '派出 {n} 个子任务': 'Dispatched {n} subtasks',
   '其他操作 {n} 次': 'Other actions ×{n}',
+  '{name} {n} 次': '{name} ×{n}',
   '{n} 条面板结果': 'Panel results ×{n}',
   '{n} 次失败': '{n} failed',
 

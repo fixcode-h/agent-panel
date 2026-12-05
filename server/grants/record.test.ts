@@ -55,3 +55,22 @@ test('只认还在执行的同名面板工具、同一节点，已经挂过的�
   assert.equal(done.tools[0].grant, undefined)
   assert.equal(other.tools[0].grant, undefined)
 })
+
+test('调用事件不带 running 标记时，还没记耗时的插件工具也算在执行（用户 2026-12-05：自动放行一条都没挂上）', () => {
+  const done = agent([{ kind: 'other', label: 'ue · ue_lua', ms: 12 }])
+  const live = agent([{ kind: 'other', label: 'ue · ue_lua' }])
+  const c = ctx([done, live])
+  const n = recordGrant(
+    c,
+    {
+      agentId: 'a',
+      step: '',
+      text: '按这个对话的放行规则自动允许（在 UE 里执行 Lua 代码）',
+      grant: { via: 'rule', rule: 'plugin:ue:lua-exec', label: '在 UE 里执行 Lua 代码', title: 'x' },
+      match: { kinds: ['other'], running: true },
+    },
+    10_000,
+  )
+  assert.equal(live.tools[0].grant?.note, n.id)
+  assert.equal(done.tools[0].grant, undefined)
+})
