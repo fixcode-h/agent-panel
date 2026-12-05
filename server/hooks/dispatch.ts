@@ -22,6 +22,7 @@ import {
 } from '../../shared/hooks/defs.ts'
 import { BUILTIN_HOOKS, builtinList, builtinNumber, builtinOn } from '../../shared/hooks/builtins.ts'
 import { activePlan, planNowText, planProgress } from '../../shared/plan/index.ts'
+import { childReviewStatus } from '../../shared/review/status.ts'
 import { isChatMode } from '../../shared/conv-mode.ts'
 import { newPace, planPaceHint, type PaceState } from '../../shared/plan/pace.ts'
 import { DATA_DIR } from '../store.ts'
@@ -109,6 +110,8 @@ export interface HookCallCtx {
   mark: (reason: string) => void
   /** 对话改了（推送项目知识时给工具行挂了标签），推给页面 */
   changed?: () => void
+  /** 子对话收尾要不要评审（server/tasks/children/review-policy.ts）：算 HookInput.review 用，不给按要评审算 */
+  childReview?: boolean
   /** 按这一轮模型档位套用的扶持（shared/models/support.ts）；不给时和以前一样 */
   support?: ResolvedSupport
   /** 工具前钩子到了（工具真的开始跑了）：按调用 id 把工具行的计时起点挪到现在，改了返回 true（server/exec/tool-rows.ts 的 started） */
@@ -426,9 +429,11 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   const runUser = async (event: HookEventName, facts: HookFacts) => {
     const plan = activePlan(c.task)
     const p = plan ? planProgress(c.task, plan) : undefined
+    const review = childReviewStatus(c.task, c.agents, c.childReview !== false)
     const input: HookInput = {
       ...base,
       event,
+      ...(review ? { review } : {}),
       ...(facts.tool
         ? {
             tool: {

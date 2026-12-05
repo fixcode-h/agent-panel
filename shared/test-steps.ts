@@ -457,9 +457,11 @@ export const FLAKY_TEST_RULE = `单测里计时类用例偶发失败（\`pi-rpc\
 /**
  * UE 项目验证到编译为止（用户 2026-11-23：Agent 老自己跑 Automation RunTests，跑一次几分钟、测不出东西，
  * UE 项目不许再跑；命令层面由 ue-automation-guard 拦）。要看功能对不对，有覆盖改动的回归脚本就跑它（碰杯 SHIPPING 宏对话复盘 2026-12-01：
- * 有完整脚本 Agent 仍用 ue_lua 手搓），没有再写 GameTest 脚本跑
+ * 有完整脚本 Agent 仍用 ue_lua 手搓），没有再写 GameTest 脚本跑。
+ * GameTest 脚本不默认跑（用户 2026-12-05：只有用户明确要求才跑；子对话改完代码、评审做完且意见修完才问要不要跑），
+ * 问用户靠 UE 插件的授权卡，时机由插件钩子按 HookInput.review（shared/review/status.ts）把住
  */
-export const UE_VERIFY_RULE = `UE 项目的验证：编译通过就算完成。不跑引擎的 Automation RunTests、Gauntlet 自动化测试（面板会拦下），也不为验证新写 Automation 测试用例、不自己搭替身代码去编译运行。编译通过后，这次改的东西能在游戏里用到（玩法、界面、背包这类游戏数据），或者用户让你验证功能是否正常，并且有 ue_gametest 工具时：**有覆盖这次改动的回归脚本就必须跑它**——先 \`ue_gametest action=look what=covers changed=[改过的文件]\` 找，照原样 run → job → report，\`report.succeeded\` 为 true 才算通过（ue-gametest-verify 技能），不用 ue_lua 调业务接口、看返回值代替；没有覆盖的脚本时，可以按 ue-gametest-authoring 技能写 GameTest 脚本（准备状态先用 GM，再用对象调用）、validate、用 ue_gametest 跑。第一次跑测试、执行 GM 或开 PIE 时工具会弹授权卡请用户确认，不用自己先问；用户不同意就到编译为止，不要换别的工具绕过去。要完整地测一遍（定测试点、写脚本、跑、修、进回归）时，可选工作流里有在游戏里测试的（看它的「适用」），由父对话起它。`
+export const UE_VERIFY_RULE = `UE 项目的验证：编译通过就算完成。不跑引擎的 Automation RunTests、Gauntlet 自动化测试（面板会拦下），也不为验证新写 Automation 测试用例、不自己搭替身代码去编译运行。GameTest 测试脚本**只在用户明确要求或同意时跑**，不默认跑：用户让你在游戏里验证功能，或者面板提醒你「有回归脚本覆盖、问一次用户」时，并且有 ue_gametest 工具：先 \`ue_gametest action=look what=covers changed=[改过的文件]\` 找覆盖这次改动的回归脚本，照原样 run → job → report，\`report.succeeded\` 为 true 才算通过（ue-gametest-verify 技能），不用 ue_lua 调业务接口、看返回值代替；没有覆盖的脚本、用户又要验证时，可以按 ue-gametest-authoring 技能写 GameTest 脚本（准备状态先用 GM，再用对象调用）、validate、用 ue_gametest 跑。run 第一次调用会弹授权卡问用户要不要跑，这张卡就是那一问，不用自己再问；用户不同意就到编译为止，不要换别的工具绕过去。子对话改了代码时，要等评审做完、评审意见修完（计划里评审那一步标完成）之后才去调 run 问用户，评审没修完调 run 会被拦下。要完整地测一遍（定测试点、写脚本、跑、修、进回归）时，可选工作流里有在游戏里测试的（看它的「适用」），由父对话起它。`
 
 /**
  * 子对话只跑增量测试：always + 命中改动的 changed；全量（parent）由父对话合并后跑。

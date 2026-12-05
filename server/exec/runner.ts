@@ -493,6 +493,7 @@ async function runAgent(
     project,
     agent,
     agents: ctx.agents,
+    childReview: ctx.childReview,
     cliId,
     cwd,
     call,
