@@ -18,6 +18,7 @@
 - **其余技能按条件推正文**：技能目录 `shared/skills/catalog.ts`（来源注册表：自带、插件；用户改动套在上面），条件 `shared/skills/when.ts`（命令类别在 `commands.ts`），工具调用时的条件生成情境规则（`shared/skills/rules.ts`，由 `server/hooks/situational.ts` 推），开跑时的在 `server/skills/launch-push.ts`。正文读 `server/skills/skill-body.ts`（缓存 60 秒），推送规矩（一次、补推、上限、base）在 `server/skills/push.ts`，推送记录在 `server/skills/push-ledger.ts`（`recordSkillPush` / `skillPushes` 签名固定）。推送文字在 `shared/skills/push-text.ts`。
 - **设置**：「Agent 工具 → 技能」（`web/src/components/settings/agent-tools/`，接口 `shared/api-contract/agent-tools.ts`，服务端 `server/skills/api.ts`，演示 `web/src/lib/demo/demo-agent-tools.ts`）。开关、条件、每个对话都带存在 `config/hooks.json` 的 `skills`；上限是内置钩子 `skill-push` 的 `tokens` 参数。
 - **会话栏**：「环境 → 技能」读会话用量的 `skills`（`shared/skills/usage.ts`）。
+- **改完的风格检查**（2026-12-05）：风格技能只推一次，长对话会忘，所以机器认得出的规则另有内置钩子 `code-style-check` 在改文件前对着新增的行提醒（检查表 `shared/code/style-checks.ts`，Lua 的在 `shared/code/lua-style.ts`，钩子 `server/hooks/style-check.ts`）。技能里加了机器认得出的规则就在检查表里加一条，只提醒不拦。
 - 入口要短：面板整份推，入口不超过 8000 字，细节放子文件并写明什么时候读（`shared/skills/catalog.test.ts` 核对瘦身过的两个）。入口大改过的技能把发布过的旧版指纹登记在 `server/skills/installed-record.ts` 的 `RELEASED_HASHES`，没改过的旧副本照样自动换新。
 
 技能只写「这件事怎么做好」的规则；什么时候用哪个技能、按什么顺序走、哪一步要人确认，由工作流和 Agent 决定。

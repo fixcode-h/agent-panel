@@ -23,7 +23,7 @@
 |                  | `project-testing`                | 测试先行（红-绿-重构）、怎么写好测试、按改动选测试、找项目自己的验证命令、写验收证据                                                                                     |
 | 版本控制 `vcs/`  | `project-vcs`                    | 版本控制与交付的唯一入口：识别 Git / P4 / SVN，保护既有改动；Git 的分支、worktree 与合并方向、P4 的 pending 分桶、SVN 的本地纳管分在技能内的 `git.md`、`p4.md`、`svn.md` |
 | UE `ue/`         | `cpp-code-style`                 | C++ / UE C++ 换行与格式、日志、模块导出                                                                                                                                  |
-|                  | `lua-code-style`                 | Lua 换行、写法、日志                                                                                                                                                     |
+|                  | `lua-code-style`                 | Lua 类定义（`---@field` 声明成员）、注释、模块与生命周期、换行、写法、日志                                                                                               |
 
 ## 新增技能
 

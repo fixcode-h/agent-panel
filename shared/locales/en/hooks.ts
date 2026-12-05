@@ -243,4 +243,7 @@ export const EN_HOOKS: Record<string, string> = {
   面板工具: 'Panel tools',
   工具名: 'Tool name',
   '面板工具的名字，例如 submit_merge': 'Name of the panel tool, e.g. submit_merge',
+  改代码时检查代码风格: 'Check code style on edits',
+  '改代码文件之前，按代码风格技能查这次新增的行（Lua：self 成员没在 ---@field 里声明、函数注释超过两行、步骤编号和改动记录注释、注释过多、入口日志、布尔成员太多、Tick 里新建 table、续行、全局变量），查到了提醒模型改掉。同一条在一个对话里只提醒一次，只提醒不拦截':
+    'Before a code file is edited, check the lines being added against the code style skill (Lua: self members not declared with ---@field, function comments longer than two lines, step-number and change-log comments, too many comments, entry logs, too many boolean members, tables created in Tick, wrapped lines, globals) and remind the model to fix them. Each reminder is given once per conversation; it only reminds and never blocks',
 }

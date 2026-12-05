@@ -53,6 +53,12 @@ paths: shared/builtin/**, web/src/lib/data-load/**, server/plugins/task-modes.ts
 - 起因：2026-11-26 子对话（「执行」角色，没点名 lua-code-style）整轮改 Lua 一次也没读这个技能，日志调用被拆成三行。
 - 防线：`shared/skills/catalog.test.ts`（每个自带技能都有一行、Windows 路径也认）、`server/skills/push.test.ts`（推一次、压缩后补推、上限）。
 
+## 代码风格规则要配改完的机器检查
+
+- 规则：代码风格技能的正文只在第一次改这类文件时推一次，长对话后半段模型照样会忘。机器认得出的写法（声明、注释形状、日志位置、续行……）登记进 `shared/code/style-checks.ts` 的检查表，由内置钩子 `code-style-check` 在改文件前对着新增的行提醒，只提醒不拦；技能里加了这类规则就同时加一条检查。入口大改过的自带技能把上一版指纹登记进 `server/skills/installed-record.ts` 的 `RELEASED_HASHES`。
+- 起因：2026-12-05 用户给的 Agent 写的碰杯系统 Lua：50 个 self 成员一个 `---@field` 都没有、注释占四分之一、15 条函数入口日志、16 个布尔标记拼状态，技能里写着的「只在必要路径打日志」也没守。
+- 防线：`shared/code/style-checks.test.ts`、`server/hooks/style-check.test.ts`。
+
 ## 自带技能装过就不自动更新，要记下装进去的那份
 
 - 规则：面板往数据目录 `bundled-skills/` 装自带技能时记下那份的指纹（`server/skills/installed-record.ts`）；副本和记录对得上（没人改过）的，自带技能更新后在 `ensureBundled` 里自动换成新版，对不上的（用户改过）不动。新加写入用户技能目录的入口时同样记一笔。

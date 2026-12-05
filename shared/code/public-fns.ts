@@ -75,15 +75,15 @@ export interface AddedPublicFn {
 }
 
 /**
- * 从 unified diff（git diff 的输出）里认出新增的公开函数。
- * 只看「+」行；同一个文件里删掉又加回同名的（改了签名）也算新增，交给调用方按需过滤
+ * unified diff（git diff 的输出）里每个文件新增的行（「+」行），按出现顺序。
+ * 公开函数识别和改完的风格检查（./style-checks.ts）共用
  */
-export function publicFnsInDiff(diff: string): AddedPublicFn[] {
-  const out: AddedPublicFn[] = []
+export function addedByFileInDiff(diff: string): { path: string; added: string[] }[] {
+  const out: { path: string; added: string[] }[] = []
   let path = ''
   let added: string[] = []
   const flush = () => {
-    if (path) for (const name of publicFnsAdded(path, added)) out.push({ path, name })
+    if (path) out.push({ path, added })
     added = []
   }
   for (const line of diff.split('\n')) {
@@ -102,4 +102,14 @@ export function publicFnsInDiff(diff: string): AddedPublicFn[] {
   }
   flush()
   return out
+}
+
+/**
+ * 从 unified diff 里认出新增的公开函数。
+ * 只看「+」行；同一个文件里删掉又加回同名的（改了签名）也算新增，交给调用方按需过滤
+ */
+export function publicFnsInDiff(diff: string): AddedPublicFn[] {
+  return addedByFileInDiff(diff).flatMap(({ path, added }) =>
+    publicFnsAdded(path, added).map((name) => ({ path, name })),
+  )
 }

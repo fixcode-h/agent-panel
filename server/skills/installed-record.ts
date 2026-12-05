@@ -53,6 +53,11 @@ const RELEASED_HASHES: Record<string, string[]> = {
     'e22535a5bf1dff912aad7994252ce4cdfc950b489d472ae75d76e43e0533f81e',
     '267ab85fbd6fb52fed00f8b167d794b543a514f4c55051a3a369e902cb078abd',
   ],
+  // 2026-12-05 加了类定义、注释、模块与生命周期几节，换行和防御的示例压短
+  'lua-code-style': [
+    '61a515fad9b726c0f9f39ebdc8cf6714040894e3de5f51843d3a1310f0a94dba',
+    '4aa06cca76715d51ae55de7a43cba9aa66784fc7a850ee331a01f57306593135',
+  ],
   'project-documentation': [
     '7d5923395fd728228d11d5a8e946ea137348b6d7ef2405d153b65c008fe8745d',
     '48db9a05281fe47afccb50f0a5500034c921d9b00647cd77c84194a4c237cbc1',
