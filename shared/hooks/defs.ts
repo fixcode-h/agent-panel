@@ -146,6 +146,11 @@ export interface HookInput {
     result?: { output: string; failed?: boolean }
   }
   plan?: { done: number; total: number; current: string }
+  /**
+   * 子对话的评审走到哪了（shared/review/status.ts）：none 不用等评审、pending 评审没做完或意见没处理完、
+   * settled 评审步骤已完成且评审交了结论。只有子对话有；插件按它决定「改完之后」的事挪到评审修完再做（例如 UE 插件问要不要跑 GameTest）
+   */
+  review?: 'none' | 'pending' | 'settled'
   /** 只通知的对话事件（task.* / plan.stepDone）：对话现在的状态，做完的那一步（plan.stepDone）或收尾说明（task.wrapRequested） */
   notice?: { status: string; step: string }
   /**
