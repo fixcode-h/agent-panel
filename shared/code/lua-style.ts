@@ -138,26 +138,6 @@ function entryLogs({ added }: StyleCheckInput): StyleFinding[] {
   )
 }
 
-/** 布尔成员太多：互斥的阶段该用一个状态字段 */
-const MAX_BOOLS = 5
-
-function boolFlags({ added, before }: StyleCheckInput): StyleFinding[] {
-  const names = (text: string) => new Set([...text.matchAll(/\bself\.(b[A-Z]\w*)\s*=(?!=)/g)].map((m) => m[1]!))
-  const old = names(before)
-  const fresh = [...names(added.filter(isCode).join('\n'))].filter((n) => !old.has(n))
-  const total = old.size + fresh.length
-  if (!fresh.length || total <= MAX_BOOLS) return []
-  return one(
-    'bools',
-    `文件里已有 ${total} 个 \`bXxx\` 布尔成员（这次加了 ${fresh
-      .slice(0, 5)
-      .map((n) => `\`${n}\``)
-      .join(
-        '、',
-      )}${fresh.length > 5 ? ' 等' : ''}）：互斥的阶段改成一个状态字段（\`---@enum\` 定义取值），不用几个布尔量拼。`,
-  )
-}
-
 /** Tick / 每帧回调里新建 table 或闭包 */
 const TICK_FN = /(?:Tick|OnFrame|Update)$/
 const ALLOC = /(?:=|\(|,|return)\s*\{|\bfunction\s*\(/
@@ -217,7 +197,6 @@ export const LUA_STYLE_CHECKS: StyleCheck[] = [
   { id: 'lua-noise', skill: SKILL, file: LUA, run: noiseComments },
   { id: 'lua-ratio', skill: SKILL, file: LUA, run: commentRatio },
   { id: 'lua-entry-log', skill: SKILL, file: LUA, run: entryLogs },
-  { id: 'lua-bools', skill: SKILL, file: LUA, run: boolFlags },
   { id: 'lua-tick', skill: SKILL, file: LUA, run: tickAlloc },
   { id: 'lua-wrap', skill: SKILL, file: LUA, run: wrapped },
   { id: 'lua-module', skill: SKILL, file: LUA, run: moduleShape },

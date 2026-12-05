@@ -98,5 +98,11 @@ test('开跑时推：参数 lang=lua、项目里有 .uproject（先带它扩展�
   const recs = skillPushes('t4')
   assert.equal(recs.find((p) => p.skill === 'project-vcs')?.trigger, 'slash')
   assert.equal(recs.find((p) => p.skill === 'project-structure')?.trigger, 'base:ue-project-structure')
-  assert.deepEqual(pushed.sort(), ['lua-code-style', 'project-structure', 'project-vcs', 'ue-project-structure'])
+  assert.deepEqual(pushed.sort(), [
+    'lua-architecture',
+    'lua-code-style',
+    'project-structure',
+    'project-vcs',
+    'ue-project-structure',
+  ])
 })

@@ -19,6 +19,7 @@
 - **设置**：「Agent 工具 → 技能」（`web/src/components/settings/agent-tools/`，接口 `shared/api-contract/agent-tools.ts`，服务端 `server/skills/api.ts`，演示 `web/src/lib/demo/demo-agent-tools.ts`）。开关、条件、每个对话都带存在 `config/hooks.json` 的 `skills`；上限是内置钩子 `skill-push` 的 `tokens` 参数。
 - **会话栏**：「环境 → 技能」读会话用量的 `skills`（`shared/skills/usage.ts`）。
 - **改完的风格检查**（2026-12-05）：风格技能只推一次，长对话会忘，所以机器认得出的规则另有内置钩子 `code-style-check` 在改文件前对着新增的行提醒（检查表 `shared/code/style-checks.ts`，Lua 的在 `shared/code/lua-style.ts`，钩子 `server/hooks/style-check.ts`）。技能里加了机器认得出的规则就在检查表里加一条，只提醒不拦。
+- **结构提醒**（2026-12-05）：同一张检查表里的 `struct-*`（`shared/code/structure-checks.ts`，函数和状态标记怎么认在 `shared/code/structure.ts`，按语言登记）在往已有文件里一次加好几个函数、又加一个状态标记时提醒先想新代码放哪，是建议（`advice`），由 Agent 判断；不按行数报警。配套技能 lua-architecture、ue-cpp-architecture、ts-architecture 按改的文件类型推送；评审提示词附「这次改动的结构」（`shared/review/structure.ts`）。
 - 入口要短：面板整份推，入口不超过 8000 字，细节放子文件并写明什么时候读（`shared/skills/catalog.test.ts` 核对瘦身过的两个）。入口大改过的技能把发布过的旧版指纹登记在 `server/skills/installed-record.ts` 的 `RELEASED_HASHES`，没改过的旧副本照样自动换新。
 
 技能只写「这件事怎么做好」的规则；什么时候用哪个技能、按什么顺序走、哪一步要人确认，由工作流和 Agent 决定。

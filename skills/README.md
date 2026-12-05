@@ -14,7 +14,8 @@
 |                  | `grilling`                       | 按设计树逐个追问（一问配几个选项），压测计划和决策                                                                                                                       |
 |                  | `openspec`                       | OpenSpec 各阶段的产物、门禁、回流和归档规则                                                                                                                              |
 |                  | `task-records`                   | 按任务规模维护 tasks / design / acceptance / handoff 记录                                                                                                                |
-| 编码 `coding/`   | `coding-standards`               | 通用编码规范：跟随已有写法、数值配置化与单一事实源、设计模式的判断与落地、扩展点与框架设计、交付前自查                                                                   |
+| 编码 `coding/`   | `coding-standards`               | 通用编码规范：跟随已有写法、代码放哪与状态组织、数值配置化与单一事实源、设计模式的判断与落地、扩展点与框架设计、交付前自查                                               |
+|                  | `ts-architecture`                | TypeScript / React / Node 的目录、类型约束、注册表、状态和组件结构                                                                                                       |
 |                  | `systematic-debugging`           | 先查历史 Bug，从模块逐层定位，找到根因再修、修完就停                                                                                                                     |
 |                  | `verification-before-completion` | 没有新鲜验证证据不声称完成                                                                                                                                               |
 | 文档 `docs/`     | `project-documentation`          | DOC_ROOT、AGENTS.md 分工、模块地图与文档骨架、更新规则                                                                                                                   |
@@ -24,6 +25,8 @@
 | 版本控制 `vcs/`  | `project-vcs`                    | 版本控制与交付的唯一入口：识别 Git / P4 / SVN，保护既有改动；Git 的分支、worktree 与合并方向、P4 的 pending 分桶、SVN 的本地纳管分在技能内的 `git.md`、`p4.md`、`svn.md` |
 | UE `ue/`         | `cpp-code-style`                 | C++ / UE C++ 换行与格式、日志、模块导出                                                                                                                                  |
 |                  | `lua-code-style`                 | Lua 类定义（`---@field` 声明成员）、注释、模块与生命周期、换行、写法、日志                                                                                               |
+|                  | `ue-cpp-architecture`            | UE C++ 的结构：子系统 / 组件 / 函数库怎么选、文件划分、GC 与生命周期、Tick、状态和注册表                                                                                 |
+|                  | `lua-architecture`               | Lua 的结构：门面 + 职责文件、会话对象、状态枚举 + 转移表、共用的定时器和日志                                                                                             |
 
 ## 新增技能
 

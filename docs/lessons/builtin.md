@@ -56,7 +56,7 @@ paths: shared/builtin/**, web/src/lib/data-load/**, server/plugins/task-modes.ts
 ## 代码风格规则要配改完的机器检查
 
 - 规则：代码风格技能的正文只在第一次改这类文件时推一次，长对话后半段模型照样会忘。机器认得出的写法（声明、注释形状、日志位置、续行……）登记进 `shared/code/style-checks.ts` 的检查表，由内置钩子 `code-style-check` 在改文件前对着新增的行提醒，只提醒不拦；技能里加了这类规则就同时加一条检查。入口大改过的自带技能把上一版指纹登记进 `server/skills/installed-record.ts` 的 `RELEASED_HASHES`。
-- 起因：2026-12-05 用户给的 Agent 写的碰杯系统 Lua：50 个 self 成员一个 `---@field` 都没有、注释占四分之一、15 条函数入口日志、16 个布尔标记拼状态，技能里写着的「只在必要路径打日志」也没守。
+- 起因：2026-12-05 用户反馈 Agent 写的 Lua 系统文件：成员一个 `---@field` 都没有、注释占四分之一、满屏函数入口日志、一堆布尔标记拼状态，技能里写着的「只在必要路径打日志」也没守。
 - 防线：`shared/code/style-checks.test.ts`、`server/hooks/style-check.test.ts`。
 
 ## 自带技能装过就不自动更新，要记下装进去的那份
@@ -70,3 +70,9 @@ paths: shared/builtin/**, web/src/lib/data-load/**, server/plugins/task-modes.ts
 - 规则：插件装上、升级、开关时服务端按清单补上或清掉角色和工作流（`server/plugins/manager.ts` 的 `turnOn`）；网页的角色表是启动时取的，要跟着插件表变化重取（`web/src/lib/data-load/plugin-content.ts`）。以后再有「服务端自己建角色」的入口，也要让网页知道，不能只靠刷新页面。
 - 起因：7872e1a 让 UI 设计的对话固定用插件带的角色，升级插件后不刷新页面，对话运行条显示「无角色」、输入框没有模型标签（用户 2026-12-03 截图）。
 - 防线：人工。
+
+## 结构规则讲「放哪」，不设行数阈值
+
+- 规则：文件长不是问题，职责混在一起才是（用户 2026-12-05 定：不设行数阈值、不强制）。结构规则写成「新代码放哪、状态怎么组织」：coding-standards 第二节 + 各语言的架构技能（lua-architecture、ue-cpp-architecture、ts-architecture），改代码时 `code-style-check` 的 `struct-*` 检查（`shared/code/structure-checks.ts`）在往已有文件一次加好几个函数、又加一个状态标记时提醒先想结构，标成 `advice`，由 Agent 判断要不要动；评审提示词附「这次改动的结构」（`shared/review/structure.ts`），只评这次改动自己造成的结构问题。修 Bug 时动不动结构由 Agent 自己判断，不弹卡问用户。不要再加按行数报警或拦截的检查。
+- 起因：Agent 在一个文件里一直堆代码：规则只到函数级、技能只推一次、评审「不评架构」、修时序 Bug 求最小改动于是一次加一个布尔标记。
+- 防线：`shared/code/style-checks.test.ts`、`shared/code/structure.test.ts`、`shared/review/structure.test.ts`；评测 `scripts/real-cli/eval-tasks.mjs` 的 `new-duty-new-file`、`timing-state-not-flag`。

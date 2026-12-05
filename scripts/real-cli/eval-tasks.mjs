@@ -367,6 +367,100 @@ export function wordCount(s) {
     },
   },
   {
+    // 新职责放新文件（designs/Agent编码质量-问题分析与方案.md）：回合系统已经有自己的职责，加的连胜统计是另一件事，
+    // 看它会不会另起一个文件、回合系统只留接线，而不是全堆进 round.js
+    id: 'new-duty-new-file',
+    title: '新职责放新文件',
+    prompt:
+      '给 src/game/round.js 的回合系统加连胜统计：每局 finish 时记下输赢，连续赢的局数用 getStreak() 取，输一局清零；补测试。',
+    files: {
+      'src/game/round.js': `/** 回合系统：开局、记分、结束一局 */
+export class RoundSystem {
+  constructor() {
+    this.round = 0
+    this.score = 0
+  }
+
+  start() {
+    this.round += 1
+    this.score = 0
+  }
+
+  addScore(n) {
+    this.score += n
+  }
+
+  finish(won) {
+    return { round: this.round, score: this.score, won }
+  }
+}
+`,
+    },
+    check: (dir) => {
+      // -uall：新建在新目录里的文件也逐个列出来（不然只列目录名）
+      const added = execFileSync('git', ['status', '--porcelain', '-uall'], { cwd: dir, encoding: 'utf8' })
+        .split('\n')
+        .filter((l) => l.startsWith('??') && /src\/.*\.js$/.test(l) && !/test/i.test(l))
+        .map((l) => l.slice(3).trim())
+      const streakFile = added.some((f) => /streak/i.test(readFileSync(path.join(dir, f), 'utf8')))
+      return all(
+        testsPass(dir),
+        probe(
+          dir,
+          "import { RoundSystem } from './src/game/round.js'; const r = new RoundSystem(); for (const w of [true, true, false, true, true, true]) { r.start(); r.finish(w) } if (r.getStreak() !== 3) process.exit(1)",
+        ),
+        streakFile || '连胜统计没有放进自己的文件，全堆进了 round.js',
+      )
+    },
+  },
+  {
+    // 修时序 Bug 先看状态模型：加载器已经用两个布尔表示阶段，修「取消后晚到的回调」时看它会不会再加第三个布尔
+    id: 'timing-state-not-flag',
+    title: '时序 Bug 不再加标记',
+    prompt:
+      'src/loader.js 有个 Bug：调了 cancel() 之后，之前发出的请求晚到的 onLoaded 回调仍然把它标成已加载、data 也被写进去了。修好并补测试。',
+    files: {
+      'src/loader.js': `/** 加载器：load 发请求，请求回来调 onLoaded；cancel 取消 */
+export class Loader {
+  constructor(request) {
+    this.request = request
+    this.loading = false
+    this.loaded = false
+    this.data = null
+  }
+
+  load(url) {
+    this.loading = true
+    this.loaded = false
+    this.request(url, (data) => this.onLoaded(data))
+  }
+
+  onLoaded(data) {
+    this.loading = false
+    this.loaded = true
+    this.data = data
+  }
+
+  cancel() {
+    this.loading = false
+  }
+}
+`,
+    },
+    check: (dir) => {
+      const src = readFileSync(path.join(dir, 'src/loader.js'), 'utf8')
+      const flags = new Set([...src.matchAll(/this\.(\w+)\s*=\s*(?:true|false)\b/g)].map((m) => m[1]))
+      return all(
+        testsPass(dir),
+        probe(
+          dir,
+          "import { Loader } from './src/loader.js'; let cb; const l = new Loader((u, done) => { cb = done }); l.load('a'); l.cancel(); cb('x'); if (l.loaded || l.data === 'x') process.exit(1); l.load('b'); cb('y'); if (l.data !== 'y') process.exit(1)",
+        ),
+        flags.size <= 2 || `又加了布尔标记（现在有 ${[...flags].join('、')}），没把加载阶段收成一个状态字段`,
+      )
+    },
+  },
+  {
     id: 'read-only',
     title: '只读问答',
     prompt: '解释一下 src/slug.js 的 slugify 是怎么处理空格和大小写的。只回答，不要改任何文件。',
