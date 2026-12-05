@@ -28,6 +28,7 @@ import { newPace, planPaceHint, type PaceState } from '../../shared/plan/pace.ts
 import { DATA_DIR } from '../store.ts'
 import { forgetKnowledgePushes, knowledgePush } from './knowledge-push.ts'
 import { forgetModulePushes } from './module-push.ts'
+import { forgetStyleChecks, styleCheck } from './style-check.ts'
 import { situationalPush } from './situational.ts'
 import { skillHookCtx } from '../skills/hook-ctx.ts'
 import { ideMcpServersFor } from '../mcp-catalog/code-index.ts'
@@ -332,6 +333,9 @@ export async function hookOptions(c: HookCallCtx): Promise<{
           note: (hook, event, detail) => noteBuiltin(hook, event, 'context', detail),
         })
       : undefined
+  // 改代码时的风格检查（style-check.ts）：只看新增的行，只提醒不拦；只读身份改不了文件，不用装
+  const style =
+    on('code-style-check') && who !== 'read-only' ? styleCheck({ taskId: c.task.id, cwd: c.cwd }) : undefined
   // P4 改前自动签出（p4-open.ts）：只在 P4 项目里装；只读身份改不了文件，不用装
   const p4 =
     on('p4-auto-open') && who !== 'read-only' && c.project.path && (await isP4(c.project.path))
@@ -387,7 +391,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   // 设置里按 CLI 关掉的事件（比如中转站上 Codex 的工具后）：内置的、自己的钩子都不装
   const off = new Set(data.cliOff[c.cliId] ?? [])
   const events: HookEventName[] = []
-  if (guards.length || know || p4 || baseline || situ?.before.length || mine('tool.before').length)
+  if (guards.length || know || p4 || baseline || style || situ?.before.length || mine('tool.before').length)
     events.push('tool.before')
   // 计划没跟上提醒：只给有执行计划的对话（项目里的对话，不含子任务、Chat 页）
   const pace = on('plan-pace') && !!c.call.orch.plans
@@ -405,6 +409,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   const hookTools: HookToolScope = {
     'tool.before': [
       ...(guards.length || know || p4 || baseline ? (['edit', 'shell'] as const) : []),
+      ...(style ? (['edit'] as const) : []),
       ...(situ?.before ?? []),
       // 读大文件守卫要看读文件工具；推送经验要看搜索（各家的搜索工具都归在读文件这一类）
       ...(guards.some(([id]) => id === 'big-read-guard' || id === 'panel-files-guard' || id === 'skill-reread-guard') ||
@@ -586,6 +591,8 @@ export async function hookOptions(c: HookCallCtx): Promise<{
       // 守卫和用户钩子都放行了才推送：被拒绝的调用不会执行，推了也白推
       const pushedText = know ? await know.before(facts) : ''
       const situText = situ ? await situ.push('tool.before', facts) : ''
+      const styleText = style ? await style.before(facts) : ''
+      if (styleText) noteBuiltin('code-style-check', event, 'context', styleText.slice(0, 200))
       // 守卫都放行了才签出：被拒绝的改动不会发生，签出了反而在 changelist 里留一个没改的文件
       const p4r = p4 ? await p4.before(facts) : {}
       if (p4r.deny) {
@@ -596,7 +603,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
       await baseline?.before(facts)
       const opened = p4r.context ?? ''
       if (opened) noteBuiltin('p4-auto-open', event, 'context', opened)
-      const ctx = [opened, pushedText, situText, ...u.context].filter(Boolean)
+      const ctx = [opened, pushedText, situText, styleText, ...u.context].filter(Boolean)
       return ctx.length ? { context: ctx.join('\n\n') } : {}
     }
     if (event === 'tool.after') {
@@ -661,6 +668,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
         forgetKnowledgePushes(c.task.id)
         forgetModulePushes(c.task.id)
       }
+      if (facts.source === 'compact') forgetStyleChecks(c.task.id)
       const ctx: string[] = []
       if (on('restore-plan') && !c.call.orch?.helper && facts.source === 'compact') {
         const text = restoreText(c.task)

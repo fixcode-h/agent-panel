@@ -405,6 +405,17 @@ const DEFS: Omit<BuiltinHook, 'defaultOn'>[] = [
     tier: 'minimal',
   },
   {
+    // 风格技能正文只推一次，长对话后半段照样忘：改完由面板对着新增的行查几种机器认得出的写法（shared/code/style-checks.ts）
+    id: 'code-style-check',
+    event: 'tool.before',
+    name: () => t('改代码时检查代码风格'),
+    description: () =>
+      t(
+        '改代码文件之前，按代码风格技能查这次新增的行（Lua：self 成员没在 ---@field 里声明、函数注释超过两行、步骤编号和改动记录注释、注释过多、入口日志、布尔成员太多、Tick 里新建 table、续行、全局变量），查到了提醒模型改掉。同一条在一个对话里只提醒一次，只提醒不拦截',
+      ),
+    tier: 'minimal',
+  },
+  {
     id: 'situational-rules',
     event: 'tool.before',
     name: () => t('情境规则'),

@@ -8,7 +8,7 @@
  * 全是纯函数：服务端钩子（server/hooks/module-push.ts）调它。交给 Agent 的话是提示词，不翻译
  */
 import type { ModuleDoc } from '../module-docs.ts'
-import { publicFnsAdded, publicFnsInDiff } from '../code/public-fns.ts'
+import { addedByFileInDiff, publicFnsAdded } from '../code/public-fns.ts'
 
 /** 一段推送最多多少字：和教训推送（PUSH_RULES.maxChars）同一个量级，多了成噪音 */
 export const MODULE_PUSH_MAX_CHARS = 600
@@ -98,12 +98,18 @@ export function addedLines(input: Record<string, unknown>): string[] {
   return out
 }
 
-/** 这次改文件调用要新增的公开函数名：普通改文件按文件规则认，参数里是补丁的按 diff 认 */
-export function newPublicFns(input: Record<string, unknown>, file: string): string[] {
+/**
+ * 这次改文件调用每个文件要新增的行：参数里是补丁（apply_patch、diff）的按文件拆，普通改文件的算在 file 头上。
+ * 公开函数识别和改完的风格检查（shared/code/style-checks.ts）共用
+ */
+export function editAddedByFile(input: Record<string, unknown>, file: string): { path: string; added: string[] }[] {
   const patch = str(input.patch ?? input.input)
   if (patch.includes('\n+') && /^(?:\*\*\* |diff --git |--- )/m.test(patch))
-    return [
-      ...new Set(publicFnsInDiff(patch.replace(/^\*\*\* (?:Add|Update) File: (.+)$/gm, '+++ b/$1')).map((f) => f.name)),
-    ]
-  return file ? publicFnsAdded(file, addedLines(input)) : []
+    return addedByFileInDiff(patch.replace(/^\*\*\* (?:Add|Update) File: (.+)$/gm, '+++ b/$1'))
+  return file ? [{ path: file, added: addedLines(input) }] : []
+}
+
+/** 这次改文件调用要新增的公开函数名：普通改文件按文件规则认，参数里是补丁的按 diff 认 */
+export function newPublicFns(input: Record<string, unknown>, file: string): string[] {
+  return [...new Set(editAddedByFile(input, file).flatMap(({ path, added }) => publicFnsAdded(path, added)))]
 }

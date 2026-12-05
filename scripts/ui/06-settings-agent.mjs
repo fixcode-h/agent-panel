@@ -246,11 +246,26 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     '危险命令守卫',
     '内置钩子的开关',
     '原地打转提醒',
+    '改代码时检查代码风格',
     '各 CLI 的事件',
     '我的钩子',
     '锁文件不要手改',
     '最近触发',
   ])
+  // 改代码时的风格检查：精简档也开，能单独关掉再打开
+  {
+    const style = p.getByRole('switch', { name: '改代码时检查代码风格' })
+    await style.scrollIntoViewIfNeeded()
+    await check(p, '设置-钩子-风格检查', ['改代码时检查代码风格', '---@field'])
+    if ((await style.getAttribute('aria-checked')) !== 'true') errors.push('设置-钩子-风格检查：默认应开着')
+    // 开关要等设置存下去才变：按状态等，不立刻读
+    const turned = (checked) =>
+      p.getByRole('switch', { name: '改代码时检查代码风格', checked }).waitFor({ timeout: 5000 })
+    await style.click()
+    await turned(false).catch(() => errors.push('设置-钩子-风格检查：点了没关上'))
+    await style.click()
+    await turned(true).catch(() => errors.push('设置-钩子-风格检查：再点没打开'))
+  }
   // 档位（借鉴 ECC）：选「严格」后两个新守卫跟着打开，回到「标准」又关上，不留逐个改过的开关
   {
     const tiers = p.getByRole('radiogroup', { name: '档位' })
