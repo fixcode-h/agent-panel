@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   blocksSend,
+  inlineBytes,
+  sendModeOf,
+  textLike,
   chipTextOf,
   formatSize,
   itemPath,
@@ -23,9 +26,12 @@ const item = (x: Partial<ItemLike> = {}): ItemLike => ({
 })
 
 test('阈值分流、发送取哪份、拦发送和卡片显示', () => {
-  assert.equal(routeOf(10, 10), 'copy')
-  assert.equal(routeOf(11, 10), 'ref')
-  assert.equal(routeOf(0, 10), 'copy')
+  // 只有图片拷一份，其它文件一律引用原路径；超过上传上限的图片也只引用
+  assert.equal(routeOf({ name: 'a.png', mime: 'image/png', size: 10 }), 'copy')
+  assert.equal(routeOf({ name: 'shot.jpg', mime: '', size: 10 }), 'copy')
+  assert.equal(routeOf({ name: 'a.png', mime: 'image/png', size: 60 * 1024 * 1024 }), 'ref')
+  assert.equal(routeOf({ name: '需求.md', mime: '', size: 10 }), 'ref')
+  assert.equal(routeOf({ name: 'a.zip', mime: '', size: 0 }), 'ref')
   const source = '/home/me/需求.pdf'
   const copying = item({ source, state: 'copying' })
   assert.deepEqual(sendAttachmentOf(copying), {
@@ -95,4 +101,40 @@ test('插件认领的卡片（视频）：发送时换成插件里选好的附�
   const prompt = withAttachments(text, sendAttachments([picked]))
   assert.equal(prompt, '看看 /data/video-frames/k/a.png /data/video-frames/k/b.png 哪里不对')
   assert.ok(!prompt.includes('v.mp4'))
+})
+
+test('发全文还是只发路径：按设置的大小，只对文本文件', () => {
+  const kb = 1024
+  assert.equal(inlineBytes({ inlineFileKB: 64 }), 64 * kb)
+  assert.equal(inlineBytes(null), 64 * kb, '没有设置时按默认 64 KB')
+  assert.equal(sendModeOf({ name: '大世界NPC玩法存储系统.md', mime: '', size: 9112 }, 64 * kb), 'content')
+  assert.equal(sendModeOf({ name: 'a.lua', mime: '', size: 64 * kb }, 64 * kb), 'content', '正好等于上限也发全文')
+  assert.equal(sendModeOf({ name: 'a.lua', mime: '', size: 64 * kb + 1 }, 64 * kb), 'path')
+  assert.equal(sendModeOf({ name: 'a.txt', mime: 'text/plain', size: 10 }, 0), 'path', '0 表示一律只发路径')
+  assert.equal(sendModeOf({ name: 'a.pdf', mime: '', size: 10 }, 64 * kb), 'path', '二进制只发路径')
+  assert.equal(sendModeOf({ name: 'a.png', mime: 'image/png', size: 10 }, 64 * kb), 'path', '图片走图片的路')
+  assert.equal(sendModeOf({ name: 'x.md', mime: 'text/markdown', size: 10, quote: '原文' }, 64 * kb), 'path')
+  assert.equal(textLike({ name: 'Map.umap', mime: '' }), false)
+  assert.equal(textLike({ name: 'no-ext', mime: '' }), true)
+  assert.equal(textLike({ name: 'a.bin', mime: 'application/octet-stream' }), false)
+  // 卡片上写明
+  const ref = { name: 'a.md', mime: '', size: 10, state: 'ref' as const, source: '/x/a.md' }
+  assert.equal(chipTextOf(ref, undefined, 64 * kb)?.status, '发全文')
+  assert.equal(chipTextOf({ ...ref, size: 100 * kb }, undefined, 64 * kb)?.status, '只发路径')
+  assert.equal(chipTextOf({ ...ref, state: 'locating' }, undefined, 64 * kb)?.status, '查找中')
+})
+
+test('附件全文跟在要求后面，围栏不会被内容里的反引号提前关掉', () => {
+  const out = withAttachments('看 [文件:a.md]', [
+    { name: 'a.md', path: '/p/a.md', size: 5, mime: '', ref: true, content: '# 标题\n```lua\nx=1\n```\n' },
+    { name: 'b.pdf', path: '/p/b.pdf', size: 5, mime: '', ref: true },
+  ])
+  assert.ok(out.startsWith('看 /p/a.md'))
+  assert.ok(out.includes('- b.pdf：/p/b.pdf（本机绝对路径）'))
+  assert.ok(out.includes('## 附件全文'))
+  assert.ok(out.includes('### /p/a.md\n````md\n# 标题\n```lua\nx=1\n```\n````'))
+  // 没引用到的带全文的文件：列表里标「全文附在下面」
+  const rest = withAttachments('看看', [{ name: 'c.txt', path: '/p/c.txt', size: 2, mime: '', content: 'hi' }])
+  assert.ok(rest.includes('- c.txt：/p/c.txt（全文附在下面，不用再读）'))
+  assert.ok(rest.endsWith('### /p/c.txt\n```txt\nhi\n```'))
 })

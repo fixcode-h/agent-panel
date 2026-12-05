@@ -239,8 +239,12 @@ export const Settings = z.object({
    * 默认 64：一般机器同时跑几十条测试、编译顶得住，只有实在忙不过来时才需要调小
    */
   backgroundLimit: z.number().int().min(1).max(64).catch(64).default(64),
-  /** 超过这么大（MB）的文件放进输入框时不上传、不拷进对话目录，直接引用它在本机的路径 */
-  largeFileMB: z.number().int().min(1).max(50).catch(10).default(10),
+  /**
+   * 拖进、粘贴、选进输入框的文件（图片除外）一律引用原路径、不拷贝；不超过这么大（KB）的文本文件发送时把全文一起交给 Agent，
+   * 更大的只给路径让 Agent 自己读（用户 2026-12-05 定）。0 表示一律只给路径。
+   * 默认 64 KB：和「读大文件前拦一下」守卫的默认大小一致，再大整份塞进上下文就不划算了
+   */
+  inlineFileKB: z.number().int().min(0).max(1024).catch(64).default(64),
   /**
    * 设置 →「数据」里内存曲线多久采一次（秒）。采样只放在内存里，保留最近两小时，
    * 间隔越小曲线越细，但每次都要读一遍子进程的内存（Windows 上用 PowerShell），别调得太小

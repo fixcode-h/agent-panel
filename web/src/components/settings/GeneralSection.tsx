@@ -204,17 +204,19 @@ function GeneralInputGroup({ value, checks, onChange }: GeneralProps) {
         />
       </Row>
       <Row
-        title={t('大文件只传路径')}
-        desc={t('超过这个大小不上传，直接引用原文件')}
-        hint={t('粘贴、拖进输入框的文件超过这么大时不上传、不拷进对话目录，面板在本机找到原文件后直接引用它的路径。')}
+        title={t('附件整份发送')}
+        desc={t('不超过这个大小的文本文件把全文发给 Agent')}
+        hint={t(
+          '拖进、粘贴、选进输入框的文件（图片除外）都直接引用原路径，不拷贝。不超过这么大的文本文件发送时把全文一起交给 Agent，更大的或不是文本的只发路径，让 Agent 自己读。填 0 一律只发路径。',
+        )}
       >
         <NumberField
-          value={value.largeMB}
-          onChange={(v) => onChange({ largeMB: v })}
-          unit="MB"
-          invalid={!checks.large.ok}
-          error={t('填 1 到 50 之间的整数')}
-          label={t('大文件只引用路径（MB）')}
+          value={value.inlineKB}
+          onChange={(v) => onChange({ inlineKB: v })}
+          unit="KB"
+          invalid={!checks.inline.ok}
+          error={t('填 0 到 1024 之间的整数')}
+          label={t('附件整份发送的大小（KB）')}
         />
       </Row>
       <Row

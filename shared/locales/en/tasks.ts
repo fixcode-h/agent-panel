@@ -1151,6 +1151,8 @@ export const EN_TASKS: Record<string, string> = {
   拷贝中: 'Copying',
   已拷贝: 'Copied',
   引用路径: 'Path reference',
+  发全文: 'Full text',
+  只发路径: 'Path only',
   上传中: 'Uploading',
   '上一条还在发送，稍等一下': 'The previous message is still sending, one moment',
   先写点要求再发送: 'Write something before sending',

@@ -38,7 +38,8 @@ import { migrateOnStart } from './startup.ts'
 import { createStateSweep, STATE_SWEEP_MS } from './state-sweep.ts'
 import { lazyScope, type Lister, type Live } from './types.ts'
 import type { TasksScope } from './scope.ts'
-import { placeAttachments, relativeAttachName } from '../attachments.ts'
+import { inlineContents, placeAttachments, relativeAttachName } from '../attachments.ts'
+import { inlineBytes } from '../../shared/attachment-view.ts'
 import { CHATS_DIR } from '../store.ts'
 import { taskAttachDir } from '../task-files.ts'
 import { createTaskStore } from './store.ts'
@@ -440,18 +441,21 @@ export function tasksApi(deps: {
    * 图片附件拷进这个对话的对话目录（`tasks/files/<id>/attachments/`），交给 Agent 的是那里的绝对路径；
    * 已经在任务工作目录里的文件仍给相对路径。Chat 的执行目录要先建出来（它本来只在第一次执行时才建）。
    * 拷进来的路径记在任务上（placedAttachments）：再次执行时复用同一份。
+   * 小文本文件同时读好全文（SentAttachment.content），只用在这次交给 CLI 的提示词里。
    */
   async function placeInTask(
     tk: Pick<Task, 'worktree' | 'projectId' | 'id' | 'placedAttachments'>,
     attachments: Attachment[],
   ) {
     if (!attachments.length) return attachments
+    const limit = inlineBytes(await getSettings())
     const dir = await taskDir(tk)
-    if (!dir) return attachments
+    if (!dir) return inlineContents(attachments, attachments, limit)
     if (!tk.projectId && !isolated(tk)) await mkdir(dir, { recursive: true })
     const r = await placeAttachments(taskAttachDir(tk.id), attachments, tk.placedAttachments, dir)
     Object.assign(tk.placedAttachments, r.placed)
-    return r.attachments
+    // 小文本文件的全文这时读好，跟着这次要求交给 Agent（见 inlineContents）
+    return inlineContents(r.attachments, attachments, limit, dir)
   }
 
   const rd = { live, store }

@@ -20,7 +20,7 @@ export const VISIBLE_SETTINGS = [
   'childDoneKeepMinutes',
   'autoArchiveDays',
   'backgroundLimit',
-  'largeFileMB',
+  'inlineFileKB',
   'memorySampleSeconds',
   'longPasteChars',
   'defaultCli',

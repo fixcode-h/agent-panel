@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { MAX_ATTACHMENT_BYTES, type Attachment } from '../shared/schema.ts'
 
-const { ATTACH_DIR, attachmentAddDirs, placedFiles, placeAttachments, relativeAttachName } =
+const { ATTACH_DIR, attachmentAddDirs, decodeText, inlineContents, placedFiles, placeAttachments, relativeAttachName } =
   await import('./attachments.ts')
 
 const dir = (name: string) => mkdtempSync(path.join(tmpdir(), `agent-panel-attach-${name}-`))
@@ -235,4 +235,38 @@ test('旧消息里的 attachments/名字：只认上传目录那一份，并进 
     ['新.png', `${ATTACH_DIR}/旧.png`],
     '只留可能落在工作目录里的；对话目录的绝对路径不补、重复只留一份',
   )
+})
+
+test('小文本文件发送时读好全文，超过上限、二进制、图片只给路径；GBK 文本也能读', async () => {
+  const src = dir('inline')
+  const md = path.join(src, '大世界NPC玩法存储系统.md')
+  writeFileSync(md, '\uFEFF# 存储\n内容')
+  const big = path.join(src, 'big.lua')
+  writeFileSync(big, 'x'.repeat(200))
+  const bin = path.join(src, 'data.txt')
+  writeFileSync(bin, Buffer.from([0x61, 0, 0x62]))
+  const gbk = path.join(src, 'gbk.txt')
+  // 「中文」的 GBK 编码
+  writeFileSync(gbk, Buffer.from([0xd6, 0xd0, 0xce, 0xc4]))
+  const list: Attachment[] = [
+    { name: '大世界NPC玩法存储系统.md', path: md, size: 20, mime: '', ref: true },
+    { name: 'big.lua', path: big, size: 200, mime: '', ref: true },
+    { name: 'data.txt', path: bin, size: 3, mime: 'text/plain', ref: true },
+    { name: 'gbk.txt', path: gbk, size: 4, mime: '', ref: true },
+    { name: 'gone.md', path: path.join(src, 'gone.md'), size: 4, mime: '', ref: true },
+  ]
+  const out = await inlineContents(list, list, 100)
+  assert.equal(out[0]?.content, '# 存储\n内容', '去掉 BOM')
+  assert.equal(out[1]?.content, undefined, '超过上限只给路径')
+  assert.equal(out[2]?.content, undefined, '有 NUL 的当二进制')
+  assert.equal(out[3]?.content, '中文', 'GBK 文本按 GB18030 解')
+  assert.equal(out[4]?.content, undefined, '文件没了只给路径')
+  // 上限 0：一律只给路径
+  assert.equal((await inlineContents(list, list, 0))[0]?.content, undefined)
+  // 放置后路径换成了相对路径：按原路径读
+  const placed = list.map((a) => ({ ...a, path: path.basename(a.path) }))
+  const r = await inlineContents(placed, list, 100)
+  assert.equal(r[0]?.path, '大世界NPC玩法存储系统.md')
+  assert.equal(r[0]?.content, '# 存储\n内容')
+  assert.equal(decodeText(Buffer.from('abc')), 'abc')
 })

@@ -17,10 +17,12 @@
  * 要放行的目录由 attachmentAddDirs 按附件实际位置算出来（见 `--add-dir` / `--include-directories`）。
  */
 import { constants, existsSync } from 'node:fs'
-import { copyFile, mkdir, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { sendModeOf } from '../shared/attachment-view.ts'
 import { attachChip, isAbsolutePath } from '../shared/composer.ts'
 import { MAX_ATTACHMENT_BYTES, type Attachment, type Task } from '../shared/schema.ts'
+import type { SentAttachment } from '../shared/task.ts'
 import { log } from './log.ts'
 
 /** 图片副本放在对话目录下的这个子目录；旧消息里也存成 `attachments/名字`（以前拷在任务目录里，读取时按它找回来） */
@@ -222,4 +224,47 @@ export function attachmentAddDirs(
     dirs.add(path.dirname(full))
   }
   return [...(needUploads ? [uploads] : []), ...dirs]
+}
+
+/**
+ * 文件内容按文字解出来：先按 UTF-8（去掉 BOM），不是合法 UTF-8 时按 GB18030（Windows 上中文的文本文件常是 GBK）。
+ * 有 NUL 字节的当二进制，返回 undefined
+ */
+export function decodeText(buf: Buffer): string | undefined {
+  if (buf.includes(0)) return undefined
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(buf)
+  } catch {}
+  try {
+    return new TextDecoder('gb18030', { fatal: true }).decode(buf)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 发给 Agent 前把小文本文件的全文读好（用户 2026-12-05 定）：文本文件不超过设置里「整份发送」的大小（limit 字节）时，
+ * 全文跟着要求一起交给 Agent，它不用再去读；更大的、二进制的、读不了的只给路径。
+ * placed 是放置后交给 Agent 的那份（路径可能已换成相对路径），sources 是放置前的原附件，两者一一对应：按原路径读。
+ * 全文只挂在这次交给 CLI 的附件上（SentAttachment.content），不存进对话
+ */
+export async function inlineContents(
+  placed: readonly Attachment[],
+  sources: readonly Attachment[],
+  limit: number,
+  cwd = '',
+): Promise<SentAttachment[]> {
+  return Promise.all(
+    placed.map(async (a, i) => {
+      const src = sources[i] ?? a
+      if (sendModeOf(src, limit) !== 'content') return a
+      const full = isAbsolutePath(src.path) ? src.path : cwd ? path.resolve(cwd, src.path) : ''
+      if (!full) return a
+      const s = await stat(full).catch(() => null)
+      // 发送时文件已经变大（附上之后又改过）：照样只给路径
+      if (!s?.isFile() || s.size > limit) return a
+      const text = decodeText(await readFile(full).catch(() => Buffer.alloc(0)))
+      return text === undefined || (!text && s.size > 0) ? a : { ...a, content: text }
+    }),
+  )
 }

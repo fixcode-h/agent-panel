@@ -111,7 +111,7 @@ export function buildSettings({
     resumeAfterRestart: g.resumeRestart,
     quotaResume: live?.quotaResume ?? initial.quotaResume, // QuotaResumeGroup 自己保存：带上最新的，别把旧值写回去
     backgroundLimit: c.bg.ok ? c.bg.n : initial.backgroundLimit,
-    largeFileMB: c.large.ok ? c.large.n : initial.largeFileMB,
+    inlineFileKB: c.inline.ok ? c.inline.n : initial.inlineFileKB,
     // 内存采样间隔在设置 →「数据」里改，这里沿用原来的值
     memorySampleSeconds: initial.memorySampleSeconds,
     experience: initial.experience, // 在设置 →「经验」里改（ExperienceSection 自己保存）

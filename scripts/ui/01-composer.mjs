@@ -393,83 +393,76 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     await p.close()
   }
 
-  // 附件加进来就显示路径 + 大小 + 状态；拷贝中也能发送；拷不了降级成引用路径
+  // 附件加进来就显示路径 + 大小 + 状态：图片以外的文件只引用原路径（不拷贝），
+  // 卡片上写明发全文（不超过设置里「附件整份发送」的文本文件）还是只发路径（更大的、二进制的）
   {
     const q = await page({ width: 1440, height: 900 })
     await q.goto(base + '#/chat')
     await q.locator('#task-prompt').waitFor({ timeout: 10000 })
     await settle(q)
-    // 等 CLI 列表读到（输入框里出现 CLI 选择）再开始：读到之前发送按钮是灰的，后面「拷贝中也能发送」的回车会被吞掉。
-    // 这里不能像别处那样发送前等按钮变可用，那样会一直等到拷贝完，「拷贝中也能发」就测不出来了
     await q
       .locator('.composer-shell:has(#task-prompt) [title="对话用的 Agent"]')
       .waitFor({ timeout: 20000 })
-      .catch(() => errors.push('后台拷贝：输入框一直没读到可用的 CLI'))
-    // 小文件：服务端按名字找回原路径后在后台拷贝，卡片上先显示路径、大小和「拷贝中」
+      .catch(() => errors.push('引用原路径：输入框一直没读到可用的 CLI'))
+    /** 等某张卡片从「查找中」变成路径 + 给定状态 */
+    const chipSettled = (box, name, status) =>
+      q
+        .waitForFunction(
+          ({ box, name, status }) => {
+            const chip = document.querySelector(`${box} [data-chip="file"][data-name="${name}"]`)
+            const text = (chip?.textContent ?? '').replace(name, '')
+            return /[\\/]/.test(text) && text.includes(status)
+          },
+          { box, name, status },
+          { timeout: 8000 },
+        )
+        .then(() => true)
+        .catch(() => false)
+    // 小文本文件：引用原路径，卡片写「发全文」
     await q
       .locator('input[type=file]')
       .first()
-      .setInputFiles({ name: '拷贝中.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') })
-    const copying = q.locator('#task-prompt [data-chip="file"][data-name="拷贝中.pdf"]')
-    await copying.waitFor({ timeout: 10000 }).catch(() => errors.push('后台拷贝：附上文件后输入框里没有卡片'))
-    // 等卡片自己从「查找中」变成路径 + 「拷贝中」：文件名本身就叫「拷贝中.pdf」，
-    // 只看输入框文字里有没有「拷贝中」的话，卡片还在查找原路径时就算等到了，接着读到的是「…查找中」
-    await q
-      .waitForFunction(
-        () => {
-          const chip = document.querySelector('#task-prompt [data-chip="file"][data-name="拷贝中.pdf"]')
-          const text = (chip?.textContent ?? '').replace('拷贝中.pdf', '')
-          return /[\\/]/.test(text) && text.includes('拷贝中')
-        },
-        undefined,
-        { timeout: 5000 },
-      )
-      .catch(() => errors.push('后台拷贝：卡片没有显示「拷贝中」状态'))
-    const shown = await copying.textContent().catch(() => '')
-    if (!isPathChip(shown)) errors.push(`后台拷贝：卡片没有显示路径（${shown}）`)
-    if (!/\d+(\.\d+)? (B|KB|MB)/.test(shown ?? '')) errors.push(`后台拷贝：卡片没有显示文件大小（${shown}）`)
-    // 留一张截图：卡片上是路径 + 大小 + 拷贝中
-    if (!(await shotOf(q, q.locator('#task-prompt'), '附件-拷贝中也能发送')))
-      errors.push('后台拷贝：没有截到拷贝中的输入框')
-    // 拷贝还没完成时也能发送：这条按原路径发给 Agent
-    // send-ready-ok: 开头已等到 CLI 列表；这里等发送按钮会一直等到拷贝完，测不出「拷贝中也能发」
+      .setInputFiles({ name: '需求说明.md', mimeType: 'text/markdown', buffer: Buffer.from('# 需求\n内容') })
+    const md = q.locator('#task-prompt [data-chip="file"][data-name="需求说明.md"]')
+    await md.waitFor({ timeout: 10000 }).catch(() => errors.push('引用原路径：附上文件后输入框里没有卡片'))
+    if (!(await chipSettled('#task-prompt', '需求说明.md', '发全文')))
+      errors.push('引用原路径：小文本文件的卡片没有显示「发全文」')
+    const shown = await md.textContent().catch(() => '')
+    if (!isPathChip(shown)) errors.push(`引用原路径：卡片没有显示路径（${shown}）`)
+    if (!/\d+(\.\d+)? (B|KB|MB)/.test(shown ?? '')) errors.push(`引用原路径：卡片没有显示文件大小（${shown}）`)
+    if ((shown ?? '').includes('拷贝')) errors.push(`引用原路径：图片以外的文件不该再拷贝（${shown}）`)
+    if (!(await shotOf(q, q.locator('#task-prompt'), '附件-发全文'))) errors.push('引用原路径：没有截到输入框')
+    // send-ready-ok: 开头已等到 CLI 列表，引用原路径的卡片不拦发送
     await q.locator('#task-prompt').press('Enter')
     await q
       .locator('#task-prompt')
       .waitFor({ state: 'detached', timeout: 20000 })
-      .catch(() => errors.push('后台拷贝：拷贝中按回车没有发出去'))
+      .catch(() => errors.push('引用原路径：按回车没有发出去'))
     await q
-      .locator('[data-chip="file"][data-name="拷贝中.pdf"]')
+      .locator('[data-chip="file"][data-name="需求说明.md"]')
       .waitFor({ timeout: 20000 })
-      .catch(() => errors.push('后台拷贝：发出去以后消息里没有附件卡片'))
-    await check(q, '附件-拷贝中也能发送')
+      .catch(() => errors.push('引用原路径：发出去以后消息里没有附件卡片'))
+    await check(q, '附件-发全文')
 
-    // 拷不了（演示里名字以「占用」开头的文件模拟被占用）：降级成引用原路径，不弹错、不拦发送
+    // 二进制文件（PDF）：只发路径，照样能发送
     await q
       .locator('input[type=file]')
       .first()
-      .setInputFiles({ name: '占用.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') })
-    const refChip = q.locator('#follow-up [data-chip="file"][data-name="占用.pdf"]')
-    await refChip.waitFor({ timeout: 10000 }).catch(() => errors.push('拷贝失败：附上文件后输入框里没有卡片'))
-    await q
-      .waitForFunction(
-        () => (document.querySelector('#follow-up')?.textContent ?? '').includes('引用路径'),
-        undefined,
-        { timeout: 10000 },
-      )
-      .catch(() => errors.push('拷贝失败：卡片没有降级成「引用路径」'))
-    const refShown = await refChip.textContent().catch(() => '')
-    if (!isPathChip(refShown)) errors.push(`拷贝失败：卡片没有显示路径（${refShown}）`)
-    // 留一张截图：卡片上是路径 + 大小 + 引用路径
-    if (!(await shotOf(q, q.locator('#follow-up'), '附件-拷贝失败改引用')))
-      errors.push('拷贝失败：没有截到引用路径的输入框')
+      .setInputFiles({ name: '设计.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') })
+    const pdf = q.locator('#follow-up [data-chip="file"][data-name="设计.pdf"]')
+    await pdf.waitFor({ timeout: 10000 }).catch(() => errors.push('只发路径：附上文件后输入框里没有卡片'))
+    if (!(await chipSettled('#follow-up', '设计.pdf', '只发路径')))
+      errors.push('只发路径：PDF 的卡片没有显示「只发路径」')
+    const pdfShown = await pdf.textContent().catch(() => '')
+    if (!isPathChip(pdfShown)) errors.push(`只发路径：卡片没有显示路径（${pdfShown}）`)
+    if (!(await shotOf(q, q.locator('#follow-up'), '附件-只发路径'))) errors.push('只发路径：没有截到输入框')
     await q.locator('#follow-up').press('Enter')
     await q
-      .locator('[data-chip="file"][data-name="占用.pdf"]')
+      .locator('[data-chip="file"][data-name="设计.pdf"]')
       .last()
       .waitFor({ timeout: 20000 })
-      .catch(() => errors.push('拷贝失败：降级成引用路径后发不出去'))
-    await check(q, '附件-拷贝失败改引用')
+      .catch(() => errors.push('只发路径：发不出去'))
+    await check(q, '附件-只发路径')
     await q.close()
   }
 
