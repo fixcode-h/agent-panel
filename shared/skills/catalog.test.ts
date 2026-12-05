@@ -36,7 +36,7 @@ test('技能目录：skills/ 下每个自带技能都有一行，不自动推的
 
 test('技能条件：改文件按通配认路径，Windows 绝对路径、反斜杠也认；读文件不算改', () => {
   const lua = { kind: 'edit' as const, value: '**/*.lua' }
-  const win = 'G:\\Project\\Content\\Script\\Module\\s_BW_CG_ClinkGlassesSystem.lua'
+  const win = 'G:\\Project\\Content\\Script\\Module\\s_RewardSystem.lua'
   assert.ok(whenMatchesCall(lua, call({ kind: 'edit', paths: [win] }), 'tool.before'))
   assert.ok(whenMatchesCall(lua, call({ kind: 'edit', paths: ['Script/a.lua'] }), 'tool.before'))
   assert.equal(whenMatchesCall(lua, call({ kind: 'read', paths: ['Script/a.lua'] }), 'tool.before'), false)
@@ -127,7 +127,7 @@ test('技能规则：从目录生成情境规则，强模型也推、不占情�
   const hit = pickSituational(c, new Map(), 0, rules)
   assert.deepEqual(
     hit.map((x) => x.skill),
-    ['lua-code-style', 'coding-standards'],
+    ['lua-code-style', 'lua-architecture', 'coding-standards'],
   )
   const off = skillCatalog([builtinSkillSource], { 'lua-code-style': { on: false } })
   assert.ok(!skillRules(off).some((r) => r.skill === 'lua-code-style'))

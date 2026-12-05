@@ -90,21 +90,52 @@ test('Lua：函数一进来就打普通日志算入口日志，LogWarn / LogErro
       'a.lua',
       `
 function M:NotifyReadyFinished()
-    _SP.Logger.Log(string.format("[ClinkGlasses] M=>NotifyReadyFinished  进入 state=%s", self.State))
+    _SP.Logger.Log(string.format("[RewardSystem] M=>NotifyReadyFinished  进入 state=%s", self.State))
 end
 function M:Check(id)
-    _SP.Logger.LogWarn("[ClinkGlasses] M=>Check  找不到配置 id=" .. tostring(id))
+    _SP.Logger.LogWarn("[RewardSystem] M=>Check  找不到配置 id=" .. tostring(id))
 end`,
     ),
     ['lua-entry-log:entry-log:M:NotifyReadyFinished'],
   )
 })
 
-test('Lua：布尔成员超过 5 个且这次又加了才提醒', () => {
-  const before = ['bA', 'bB', 'bC', 'bD', 'bE'].map((n) => `    self.${n} = false`).join('\n')
-  const bools = (added: string) => keys('a.lua', added, before).filter((k) => k.startsWith('lua-bools'))
-  assert.deepEqual(bools('    self.bF = false'), ['lua-bools:bools'])
-  assert.deepEqual(bools('    self.bA = true'), [])
+test('结构：布尔状态成员加上这次的到 3 个才提醒，已有的再赋值不算；所有认得的语言都查', () => {
+  const before = '    self.bA = false\n    self.bB = false'
+  const flags = (file: string, added: string, b = before) =>
+    keys(file, added, b).filter((k) => k.startsWith('struct-flags'))
+  assert.deepEqual(flags('a.lua', '    self.bC = false'), ['struct-flags:flags'])
+  assert.deepEqual(flags('a.lua', '    self.bA = true'), [])
+  assert.deepEqual(flags('a.lua', '    self.bC = false', '    self.bA = false'), [])
+  assert.deepEqual(flags('web/a.ts', '    this.sent = true', '    this.loading = false\n    this.loaded = true'), [
+    'struct-flags:flags',
+  ])
+  assert.deepEqual(flags('Source/A/Public/A.h', '\tbool bSent;', '\tbool bA;\n\tuint8 bB : 1;'), ['struct-flags:flags'])
+})
+
+test('结构：往已有文件一次新加两个以上函数、或者文件里函数已经很多时提醒；新文件和只加一个的不提醒', () => {
+  const grow = (file: string, added: string, before: string) =>
+    keys(file, added, before).filter((k) => k.startsWith('struct-grow'))
+  const before = 'function M:Start()\nend'
+  assert.deepEqual(grow('a.lua', 'function M:PlayCamera()\nend\nfunction M:StopCamera()\nend', before), [
+    'struct-grow:grow',
+  ])
+  assert.deepEqual(grow('a.lua', 'function M:PlayCamera()\nend', before), [])
+  assert.deepEqual(grow('a.lua', 'function M:PlayCamera()\nend\nfunction M:StopCamera()\nend', ''), [])
+  const busy = Array.from({ length: 15 }, (_, i) => `function M:F${i}()\nend`).join('\n')
+  assert.deepEqual(grow('a.lua', 'function M:PlayCamera()\nend', busy), ['struct-grow:grow'])
+  assert.deepEqual(grow('README.md', 'function M:A()\nfunction M:B()', before), [])
+})
+
+test('结构提醒和风格问题分开写：结构的是建议，由 Agent 判断', () => {
+  const f = runStyleChecks('a.lua', {
+    added: lines('function M:PlayCamera()\n    self.bC = false\nend\nfunction M:StopCamera()\nend'),
+    before: 'function M:Start()\n    self.bA = false\n    self.bB = true\nend',
+  })
+  const text = styleCheckText('a.lua', f)
+  assert.match(text, /先对一下结构（按 lua-architecture，由你判断要不要动）/)
+  assert.match(text, /新加状态标记 `bC`（文件里已有 `bA`、`bB`）/)
+  assert.match(text, /文件长不是问题/)
 })
 
 test('Lua：Tick 里新建 table / 闭包、拆成续行、函数里 require、全局变量', () => {

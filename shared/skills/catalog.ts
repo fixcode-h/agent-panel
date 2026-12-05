@@ -63,9 +63,27 @@ export const BUILTIN_SKILLS: SkillEntry[] = [
     guide: '写或改 C++ / UE C++ 代码时',
     when: [w('edit', '**/*.{h,hpp,cpp,cc,inl}'), w('message', '**/*.{h,hpp,cpp,cc,inl}'), w('params', 'lang=cpp')],
   }),
+  // 结构技能（designs/Agent编码质量-问题分析与方案.md）：代码放哪、状态怎么组织，和格式技能分开写、一起推
+  core({
+    name: 'lua-architecture',
+    guide: '写或改 Lua 代码时：系统拆成门面 + 职责文件、会话对象、状态枚举 + 转移表、用项目共用的定时器和日志',
+    when: [w('edit', '**/*.lua'), w('params', 'lang=lua')],
+  }),
+  core({
+    name: 'ue-cpp-architecture',
+    guide: '写或改 UE C++ 时：东西放进子系统 / 组件 / 函数库哪种类、文件划分、GC 与生命周期、Tick、状态和注册表',
+    when: [w('edit', '**/Source/**/*.{h,hpp,cpp,inl}|**/Plugins/**/*.{h,hpp,cpp,inl}')],
+  }),
+  core({
+    name: 'ts-architecture',
+    guide:
+      '写或改 TypeScript / JavaScript 时：按功能分目录、外部数据入口解析、注册表代替分支、联合类型表达状态、React 组件结构',
+    when: [w('edit', '**/*.{ts,tsx,mts,cts}')],
+  }),
   core({
     name: 'coding-standards',
-    guide: '写或改代码、搭新模块时：跟随已有写法、数值和配置不写死、按真实变化留扩展点、交付前自查差异',
+    guide:
+      '写或改代码、搭新模块时：跟随已有写法、按职责决定代码放哪（新职责新文件）、流程状态用状态字段 + 转移表、数值和配置不写死、按真实变化留扩展点、交付前自查差异',
     when: [w('edit', CODE_GLOB)],
   }),
   core({
