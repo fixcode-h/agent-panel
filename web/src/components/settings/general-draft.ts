@@ -15,7 +15,7 @@ export interface GeneralDraft {
   reclaim: boolean
   resumeRestart: boolean
   bgLimit: string
-  largeMB: string
+  inlineKB: string
   longPaste: string
   openBrowser: boolean
   requireToken: boolean
@@ -40,7 +40,7 @@ export const toGeneralDraft = (initial: Settings): GeneralDraft => ({
   reclaim: initial.reclaimIdleCli,
   resumeRestart: initial.resumeAfterRestart,
   bgLimit: String(initial.backgroundLimit),
-  largeMB: String(initial.largeFileMB),
+  inlineKB: String(initial.inlineFileKB),
   longPaste: String(initial.longPasteChars),
   openBrowser: initial.openBrowser,
   requireToken: initial.requireToken,
@@ -71,7 +71,7 @@ export function generalChecks(g: GeneralDraft) {
     childKeep: intIn(g.childKeep, 0, 1440),
     archive: intIn(g.archiveDays, 0, 3650),
     bg: intIn(g.bgLimit, 1, 64),
-    large: intIn(g.largeMB, 1, 50),
+    inline: intIn(g.inlineKB, 0, 1024),
     paste: intIn(g.longPaste, 0, 1_000_000),
   }
 }

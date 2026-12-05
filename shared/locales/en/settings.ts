@@ -399,8 +399,8 @@ export const EN_SETTINGS: Record<string, string> = {
   // 在线演示提示条
   关闭提示: 'Dismiss',
   恢复: 'Restore',
-  '大文件只引用路径（MB）': 'Reference large files by path (MB)',
-  '填 1 到 50 之间的整数': 'Enter a whole number from 1 to 50',
+  '附件整份发送的大小（KB）': 'Send attachment content up to (KB)',
+  '填 0 到 1024 之间的整数': 'Enter a whole number from 0 to 1024',
   '长文字存成文件（字）': 'Save long text as a file (characters)',
   '填 0 到 1000000 之间的整数，0 表示不转': 'Enter a whole number from 0 to 1000000; 0 turns it off',
   '没有输出时提醒（分钟）': 'Warn when there is no output (minutes)',
@@ -1798,10 +1798,10 @@ export const EN_SETTINGS: Record<string, string> = {
   '新会话的「提问」按钮默认打开': 'The “Ask” button starts on in new sessions',
   'AI 有问题时弹出卡片问你，等你回答再继续；关着时 AI 自己选最合适的做法。已有的会话保持各自的选择。':
     'When AI has a question it shows a card and waits for your answer; when off, AI picks the best option itself. Existing sessions keep their own setting.',
-  大文件只传路径: 'Large files as paths',
-  '超过这个大小不上传，直接引用原文件': 'Above this size, link the original file instead of uploading',
-  '粘贴、拖进输入框的文件超过这么大时不上传、不拷进对话目录，面板在本机找到原文件后直接引用它的路径。':
-    'Files pasted or dropped into the input above this size are not uploaded or copied into the conversation folder; the panel finds the original on this computer and references its path.',
+  附件整份发送: 'Send attachment content',
+  '不超过这个大小的文本文件把全文发给 Agent': 'Text files up to this size are sent to the Agent in full',
+  '拖进、粘贴、选进输入框的文件（图片除外）都直接引用原路径，不拷贝。不超过这么大的文本文件发送时把全文一起交给 Agent，更大的或不是文本的只发路径，让 Agent 自己读。填 0 一律只发路径。':
+    'Files dropped, pasted or picked into the input (except images) reference their original path and are not copied. Text files up to this size are sent to the Agent in full; larger or non-text files are sent as a path for the Agent to read itself. 0 always sends just the path.',
   长文本转文件: 'Long text as file',
   粘贴超过这么多字时存成附件: 'Pasted text over this length is saved as an attachment',
   '输入框里只放这个文件的卡片，消息不会被一大段文字撑满。':

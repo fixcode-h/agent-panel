@@ -16,7 +16,7 @@ import {
   type ChipKind,
 } from '@shared/composer'
 import type { Attachment } from '@shared/schema'
-import { chipTextOf, itemPath } from '@shared/attachment-view'
+import { chipTextOf, inlineBytes, itemPath } from '@shared/attachment-view'
 import { api } from '@/lib/api'
 import { attachmentUrl } from './Attachments'
 import { copyImage, imageCopyBlocked } from '@/lib/clipboard-image'
@@ -48,6 +48,7 @@ export function useComposerChips({
   dropScope?: HTMLElement | null
 }) {
   const { settings } = useData()
+  const inlineLimit = inlineBytes(settings)
   const shown = useRef(text)
   shown.current = text
   const insert = useCallback(
@@ -102,9 +103,10 @@ export function useComposerChips({
       // 只换附件卡片：技能 / 命令卡片可能和附件重名（输入框里的 /blender 和叫 blender 的文件），不能改成 @路径
       if (!isAttachChip(chip.kind)) return undefined
       const item = files.items.find((x) => x.name === chip.name)
-      return item ? chipTextOf(item, intakeStatus(item)) : undefined
+      // 引用原路径的文件写明发全文还是只发路径（设置里「附件整份发送」的大小）
+      return item ? chipTextOf(item, intakeStatus(item), inlineLimit) : undefined
     },
-    [files.items, intakeStatus],
+    [files.items, intakeStatus, inlineLimit],
   )
   const [view, setView] = useState<ViewTarget | null>(null)
   // 右键卡片弹出的菜单：位置是鼠标坐标；关闭时把焦点交回输入框

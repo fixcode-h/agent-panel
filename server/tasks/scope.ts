@@ -450,16 +450,7 @@ export interface TasksScope {
   placeInTask: (
     tk: Pick<Task, 'worktree' | 'projectId' | 'id' | 'placedAttachments'>,
     attachments: Attachment[],
-  ) => Promise<
-    {
-      name: string
-      path: string
-      size: number
-      mime: string
-      ref?: boolean | undefined
-      quote?: string | undefined
-    }[]
-  >
+  ) => Promise<import('../../shared/task.ts').SentAttachment[]>
   planKids: (parentId: string) => Promise<import('../../shared/plan/index.ts').PlanKid[]>
   planNudged: Map<string, string>
   planWorkflow: (

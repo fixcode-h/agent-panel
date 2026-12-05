@@ -101,7 +101,7 @@ export function useTaskActions(c: TaskActionsCtx) {
       files.attachments,
       working,
       setSending,
-      () => (taRef.current?.setText(''), files.clear()),
+      () => (files.clear(), taRef.current?.setText('')),
     )
     if (kit === null) return
     content = kit
@@ -117,8 +117,9 @@ export function useTaskActions(c: TaskActionsCtx) {
     const attachments = files.attachments
     const messageId = crypto.randomUUID()
     setPendingMsgs((xs) => [...xs, pendingMessage(messageId, node, content, attachments)])
-    taRef.current?.setText('')
+    // 先清附件再清文字：清文字会把卡片「删掉」，附件还在列表里时会连拷出来的副本一起删（见 useAttachments 的 clear）
     files.clear()
+    taRef.current?.setText('')
     // 这次发的已经清掉了：失败时只把这几个放回去，用户在这几秒里新加的不用跟着猜
     attachmentsNow.current = []
     c.stickToBottom()
@@ -163,8 +164,8 @@ export function useTaskActions(c: TaskActionsCtx) {
   async function sendToKid(kid: ChildSummary, content: string, text: string) {
     if (!task) return
     const attachments = files.attachments
-    taRef.current?.setText('')
     files.clear()
+    taRef.current?.setText('')
     attachmentsNow.current = []
     setSending(true)
     try {

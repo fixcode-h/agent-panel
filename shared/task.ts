@@ -63,21 +63,42 @@ export function attachmentRef(a: Pick<Attachment, 'name' | 'mime' | 'quote'>) {
  * 工作目录里本来就有的文件（旧任务当年拷进去的、粘贴进来的项目内文件）仍是相对路径。
  * 按路径形态判，不能只看附件类型：项目内文件会被换成相对路径，但它不是图片。
  */
-function attachReadNote(a: Pick<Attachment, 'name' | 'mime' | 'quote' | 'path'>) {
+function attachReadNote(a: Pick<SentAttachment, 'name' | 'mime' | 'quote' | 'path' | 'content'>) {
+  if (a.content !== undefined) return '全文附在下面，不用再读'
   const image = attachChip(a) === 'image'
   if (!isAbsolutePath(a.path)) return image ? '工作目录里的图片，相对路径' : '工作目录里的文件，相对路径'
   return image ? '图片，本机绝对路径' : '本机绝对路径'
 }
 
 /**
+ * 交给 Agent 的附件：content 是服务端发送前读好的全文（文本文件不超过设置里「整份发送」的大小时，
+ * 见 server/attachments.ts 的 inlineContents）。只在交给 CLI 的这一次带上，不存进对话
+ */
+export type SentAttachment = Attachment & { content?: string }
+
+/** 包住全文的代码块围栏：比内容里最长的一串反引号多一个，内容里的 ``` 不会把块提前关掉 */
+function fenceFor(text: string) {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((x) => x.length))
+  return '`'.repeat(Math.max(3, longest + 1))
+}
+
+/** 附件全文的代码块：标题是路径，语言按扩展名 */
+function contentBlock(a: SentAttachment) {
+  const body = (a.content ?? '').replace(/\n+$/, '')
+  const fence = fenceFor(body)
+  const ext = /\.([A-Za-z0-9]+)$/.exec(a.name)?.[1]?.toLowerCase() ?? ''
+  return `### ${a.path}\n${fence}${ext}\n${body}\n${fence}`
+}
+
+/**
  * 交给 Agent 的要求：文字里引用到的附件在原来的位置换成路径，引用卡片换成引用块；
- * 没引用到的引用放在最前面，文件仍然列在后面。
+ * 没引用到的引用放在最前面，文件仍然列在后面。带了全文的文件（content）在最后附上全文，Agent 不用再去读。
  * CLI 用自己的读文件工具去读（Claude Code、Codex 都能直接看图片）
  */
-export function withAttachments(prompt: string, attachments: Attachment[] | undefined) {
+export function withAttachments(prompt: string, attachments: readonly SentAttachment[] | undefined) {
   if (!attachments?.length) return prompt
   let text = prompt
-  const used = new Set<Attachment>()
+  const used = new Set<SentAttachment>()
   // 名字长的先换：一个名字是另一个的前缀时不会换错
   for (const a of [...attachments].sort((x, y) => y.name.length - x.name.length)) {
     const ref = attachmentRef(a)
@@ -90,9 +111,13 @@ export function withAttachments(prompt: string, attachments: Attachment[] | unde
   if (quotes.length) text = quotes.map((a) => quoteBlock(a.quote ?? '')).join('') + text
   text = text.replace(/^\n+/, '')
   const rest = attachments.filter((a) => !used.has(a) && a.quote === undefined)
-  if (!rest.length) return text
-  const list = rest.map((a) => `- ${a.name}：${a.path}（${attachReadNote(a)}）`).join('\n')
-  return `${text}\n\n## 附件\n用户附上了这些文件，按标注的方式读取：\n${list}`
+  if (rest.length) {
+    const list = rest.map((a) => `- ${a.name}：${a.path}（${attachReadNote(a)}）`).join('\n')
+    text = `${text}\n\n## 附件\n用户附上了这些文件，按标注的方式读取：\n${list}`
+  }
+  const full = attachments.filter((a) => a.content !== undefined && a.quote === undefined)
+  if (!full.length) return text
+  return `${text}\n\n## 附件全文\n下面是用户附上的文件的完整内容（发送时读的），不用再去读这些文件：\n\n${full.map(contentBlock).join('\n\n')}`
 }
 
 /** 新建任务的初始数据 */

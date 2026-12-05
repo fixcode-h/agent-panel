@@ -82,9 +82,6 @@ export const itemKind = (x: Pick<ItemLike, 'name' | 'mime' | 'quote' | 'done'>):
 /** 只发了附件、没写要求时交给 Agent 的一句话：输入框里不留附件文字，发送时补上 */
 export const ATTACHMENT_PROMPT = t('请查看附件')
 
-/** 超过多大的文件只引用原路径、不上传（设置 → 常规里改） */
-export const largeBytes = (s: { largeFileMB?: number } | null | undefined) => (s?.largeFileMB ?? 10) * 1024 * 1024
-
 /** 同名附件加序号，文件名才分得清 */
 function uniqueName(name: string, taken: Set<string>) {
   if (!taken.has(name)) return name
@@ -184,9 +181,6 @@ export function useAttachments(draftKey?: string) {
   const cancelled = useRef(new Set<string>())
   /** 已经认领的原路径：同一文件重复添加时去重，items 还没重新渲染时也认得出 */
   const claimed = useRef(new Set<string>())
-  const { settings } = useData()
-  const settingsRef = useRef(settings)
-  settingsRef.current = settings
   const names = useRef(new Set<string>())
   names.current = new Set(items.map((x) => x.name))
   /**
@@ -322,7 +316,7 @@ export function useAttachments(draftKey?: string) {
   )
 
   /**
-   * 在本机弹选择框选文件，拿到的是原始路径：小于「大文件」阈值的后台拷一份，更大的直接引用。
+   * 在本机弹选择框选文件，拿到的是原始路径：图片后台拷一份，其它文件直接引用原路径（见 routeOf）。
    * added：文件名定下来的那一刻回调（输入框照着在光标处放卡片）
    */
   const pickLarge = useCallback(
@@ -330,7 +324,6 @@ export function useAttachments(draftKey?: string) {
       try {
         const { files } = await api.pickFiles()
         if (!files.length) return
-        const limit = largeBytes(settingsRef.current)
         const taken = new Set(names.current)
         const fresh: Item[] = []
         for (const a of files) {
@@ -341,7 +334,7 @@ export function useAttachments(draftKey?: string) {
           taken.add(name)
           // 插件认领的（视频）只引用原路径：不拷、不上传，发送时换成插件里选好的附件
           const intake = claimOf(a.name, a.mime)
-          const ref = !!intake || routeOf(a.size, limit) === 'ref'
+          const ref = !!intake || routeOf(a) === 'ref'
           fresh.push({
             key: crypto.randomUUID(),
             name,
@@ -458,8 +451,9 @@ export function useAttachments(draftKey?: string) {
 
   /**
    * 加附件（选文件、粘贴、拖进来）。卡片马上放进输入框，路径查找、拷贝 / 上传都在后台：
-   * 先在本机按名字、大小、修改时间找回原路径（浏览器给不出路径），小于设置里「大文件」的拷一份到数据目录，
-   * 更大的或者拷不了的直接引用原路径。只有找不回路径的（剪贴板截图）才走浏览器上传。
+   * 先在本机按名字、大小、修改时间找回原路径（浏览器给不出路径）：图片拷一份到数据目录，其它文件直接引用原路径
+   * （用户 2026-12-05 定，发全文还是只发路径由设置里「附件整份发送」的大小定，见 shared/attachment-view.ts 的 sendModeOf）。
+   * 只有找不回路径的（剪贴板截图）才走浏览器上传。
    *
    * added：文件名定下来的那一刻回调（输入框照着在光标处放卡片）；failed：这张卡片不加了
    */
@@ -513,7 +507,6 @@ export function useAttachments(draftKey?: string) {
         )
         .then((r) => new Map(r.files.map((f) => [f.index, f])))
         .catch(() => new Map<number, Attachment & { index: number }>())
-      const limit = largeBytes(settingsRef.current)
       for (const [index, x] of want.entries()) {
         if (cancelled.current.has(x.key)) continue
         const hit = found.get(index)
@@ -538,7 +531,7 @@ export function useAttachments(draftKey?: string) {
           continue
         }
         claimed.current.add(hit.path)
-        const ref = !!x.intake || routeOf(hit.size, limit) === 'ref'
+        const ref = !!x.intake || routeOf({ name: x.name, mime: hit.mime || x.mime, size: hit.size }) === 'ref'
         setItems((xs) =>
           xs.map((i) =>
             i.key === x.key
@@ -638,6 +631,9 @@ export function useAttachments(draftKey?: string) {
     // 还在跑的：这条已经发出去了或者没人要了，完成时把拷出来的副本删掉
     for (const x of itemsRef.current) if (inFlight(x)) cancelled.current.add(x.key)
     claimed.current.clear()
+    // 马上清掉 itemsRef：发送后清空输入框文字会触发 removeNames，它按 itemsRef 删副本——
+    // 以前先清文字再 clear，刚发出去的附件副本被当成「卡片删掉了」一起删了，Agent 读到时文件已经没了
+    itemsRef.current = []
     setItems([])
     if (!draftKey) return
     try {
