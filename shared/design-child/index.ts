@@ -10,6 +10,7 @@ import {
   settleReport,
   type Picks,
   type StageReport,
+  type StageReportVersion,
 } from '../flow/stage-report.ts'
 import { normPath } from '../bug/phase.ts'
 import type { TaskDesign } from './schema.ts'
@@ -58,11 +59,23 @@ const writeAsk = (files: string[]) =>
   `用户确认了文档定稿。按定稿的最后一版把下面这些文件原样写进去，不改写、不增删内容：\n${files.map((f) => `- ${f}`).join('\n')}\n` +
   '写了 ADR 的登记索引（它要在上面的清单里，不在就先告诉用户）。写完用 submit_merge 收尾，tests 写「只改了文档」。'
 
+/**
+ * 确认后交给 Agent 的方案：结论和最终定下的决策，不带 details。
+ * details 是 Agent 自己交的（它在 submit_report 里写过），再原样贴回去只会撑大消息：
+ * 方案详情常有两万字，加上前后的话超过消息上限（FollowUpInput.text 20000），用户点确认后决定记下了、话却发不出去，
+ * 子对话停在原地（2026-12-05 用户报「确认报告后报错」）。这里只说是第几版，让它照自己那版的 details 往下做
+ */
+function confirmedPlan(list: StageReportVersion[], v: StageReportVersion, picks?: Picks) {
+  const brief = reportOutput({ ...v.report, details: '' }, picks)
+  const n = list.indexOf(v) + 1
+  return `${brief}\n\n## 方案详情\n就是你交的第 ${n} 版 submit_report 的 details，按上面最终定下的决策为准（用户改选的地方跟着改）。`
+}
+
 /** 一版报告确认通过后往下走：方案 → 文档定稿 → 写文件；返回交给 Agent 的话 */
-function advance(d: TaskDesign, output: string): string {
+function advance(d: TaskDesign, plan: string): string {
   if (d.stage === 'plan') {
     d.stage = 'draft'
-    return `用户确认了方案，最终定下的是：\n\n${output}\n\n${DRAFT_ASK}`
+    return `用户确认了方案，最终定下的是：\n\n${plan}\n\n${DRAFT_ASK}`
   }
   d.stage = 'write'
   return writeAsk(d.files)
@@ -92,8 +105,8 @@ export function submitDesign(
     return { ok: false, info: '文档定稿要写 files：列出要写的每份文件路径（相对项目根），确认后只能写这些文件。' }
   list.push({ report, at })
   if (d.stage === 'draft') d.files = paths
-  const auto = autoSettle(list)
-  if (auto) return { ok: true, info: `这一版没有新问题，面板按通过记下。${advance(d, auto)}` }
+  if (autoSettle(list))
+    return { ok: true, info: `这一版没有新问题，面板按通过记下。${advance(d, confirmedPlan(list, list.at(-1)!))}` }
   return {
     ok: true,
     info: `已交给用户确认（${STAGE_TEXT[d.stage]}）：结束这一轮，等用户回复。用户的决定会作为下一条消息交给你。`,
@@ -112,6 +125,7 @@ export function decideDesign(
   const list = d && listOf(d)
   if (!d || !list || !pendingReport(list)) return { ok: false, error: '这一版已经处理过了' }
   const stage = STAGE_TEXT[d.stage]
+  const v = pendingReport(list)!
   const r = settleReport(list, { allow: c.allow, picks: c.picks })
   if (!c.allow) {
     const why = c.answer?.trim() || '（没写意见）'
@@ -122,7 +136,7 @@ export function decideDesign(
   }
   const note = c.answer?.trim() ? `\n\n用户另外说：${c.answer.trim()}` : ''
   if (r.follow) return { ok: true, message: `${r.follow}${note}` }
-  return { ok: true, message: `${advance(d, r.output ?? reportOutput(list.at(-1)!.report, c.picks))}${note}` }
+  return { ok: true, message: `${advance(d, confirmedPlan(list, v, c.picks))}${note}` }
 }
 
 /**

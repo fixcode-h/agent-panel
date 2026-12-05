@@ -22,10 +22,13 @@ export const TaskDesign = z.object({
 })
 export type TaskDesign = z.infer<typeof TaskDesign>
 
-/** 用户在方案审阅弹窗上的决定（POST /tasks/:id/design）：确认（可能改了决策）或带着标注、意见退回 */
+/**
+ * 用户在方案审阅弹窗上的决定（POST /tasks/:id/design）：确认（可能改了决策）或带着标注、意见退回。
+ * 意见会包进交给子对话的话再作为消息发过去（消息上限 20000），所以这里留出前后那几句的余量
+ */
 export const DesignDecision = z.object({
   allow: z.boolean(),
-  answer: z.string().max(20000).default(''),
+  answer: z.string().max(18000).default(''),
   picks: z.record(z.string(), z.string()).optional(),
 })
 export type DesignDecision = z.infer<typeof DesignDecision>

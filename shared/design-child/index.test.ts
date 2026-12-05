@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setLang } from '../i18n.ts'
 import { StageReport } from '../flow/stage-report.ts'
+import { FollowUpInput } from '../schema.ts'
 import {
+  DesignDecision,
   TaskDesign,
   decideDesign,
   designEditDeny,
@@ -106,4 +108,27 @@ test('不是方案子对话：不拦', () => {
   assert.equal(designEditDeny({}, ['a.ts']), '')
   assert.equal(designGate({}, ['a.ts']), '')
   assert.equal(submitDesign({}, report(), undefined, 'x').ok, false)
+})
+
+test('方案详情很长时确认、退回交给子对话的话也发得出去（2026-12-05 确认报告后报错）', () => {
+  const long = '方案正文'.repeat(6000) // 2.4 万字，超过消息上限
+  const task = fresh()
+  submitDesign(task, report({ details: long }), undefined, 'x')
+  const back = decideDesign(task, DesignDecision.parse({ allow: false, answer: '意'.repeat(18000) }))
+  assert.equal(back.ok, true)
+  assert.equal(FollowUpInput.safeParse({ text: back.ok ? back.message : '' }).success, true)
+
+  submitDesign(task, report({ details: long }), undefined, 'y')
+  const ok = decideDesign(task, { allow: true, picks: {}, answer: '' })
+  assert.equal(ok.ok, true)
+  const msg = ok.ok ? ok.message : ''
+  assert.equal(FollowUpInput.safeParse({ text: msg }).success, true)
+  // 不把 details 原样贴回去，只说是第几版；结论和决策照样带上
+  assert.doesNotMatch(msg, /方案正文/)
+  assert.match(msg, /第 2 版 submit_report 的 details/)
+  assert.match(msg, /用注册表接新类型/)
+  assert.match(msg, /Q1 放哪：shared/)
+  assert.equal(task.child.design.stage, 'draft')
+  // 意见超过上限时在决定这一步就拒，不会记下了却发不出去
+  assert.equal(DesignDecision.safeParse({ allow: false, answer: '意'.repeat(18001) }).success, false)
 })
