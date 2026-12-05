@@ -253,9 +253,9 @@ test('foldLayout：报告在两次收尾动作中间也留在外面（用户 202
   const l = foldLayout(reportedCase())
   assert.deepEqual(shownIds(l), ['r5', 'r8'])
   assert.deepEqual(shape(l), [
-    `fold:${[t('查看 {n} 个文件', { n: 2 }), t('搜索 {n} 次', { n: 1 }), t('其他操作 {n} 次', { n: 1 }), t('{n} 段说明', { n: 2 })].join('·')}`,
+    `fold:${[t('查看 {n} 个文件', { n: 2 }), t('搜索 {n} 次', { n: 1 }), t('{name} {n} 次', { name: t('更新计划'), n: 1 }), t('{n} 段说明', { n: 2 })].join('·')}`,
     'agent:r5',
-    `fold:${[t('其他操作 {n} 次', { n: 1 }), t('{n} 条面板结果', { n: 1 })].join('·')}`,
+    `fold:${[t('{name} {n} 次', { name: t('结束这一轮'), n: 1 }), t('{n} 条面板结果', { n: 1 })].join('·')}`,
     'agent:r8',
   ])
   // 第二行折叠条带着那次失败
@@ -402,4 +402,52 @@ test('foldLayout：插件登记了卡片的调用（GameTest 跑测试）默认�
   assert.ok(l.items.some((x) => x.kind === 'kept' && x.msg.id === 'g1' && x.tools.join() === '1'))
   const off = foldLayout(msgs, undefined, { ...DEFAULT_DISPLAY_PREFS, cards: 'closed' }, card)
   assert.ok(!off.items.some((x) => x.kind === 'kept'))
+})
+
+/** 2026-12-05 用户报的那次（脱敏）：DeepSeek 连着在 UE 里执行 Lua，每次自动放行都记一条没挂上卡片的系统消息 */
+const grantNote = (id: string): TaskMessage => ({
+  ...agent(id, '按这个对话的放行规则自动允许（在 UE 里执行 Lua 代码）'),
+  role: 'system',
+  grant: { via: 'rule', rule: 'plugin:ue:lua-exec', label: '在 UE 里执行 Lua 代码', title: 'x' },
+})
+const lua = () => tool('other', 'ue · ue_lua', { name: 'MCP', input: '{"action":"exec","code":"return 1"}' })
+
+test('foldLayout：连续的自动放行记录合成一行，不把相邻的过程切成一行一行（用户 2026-12-05）', () => {
+  const msgs = [
+    agent('g1', '', { thinking: '想', tools: [lua()] }),
+    grantNote('n1'),
+    agent('g2', '', { thinking: '想', tools: [lua()] }),
+    grantNote('n2'),
+    agent('g3', '', { thinking: '想', tools: [lua(), tool('run', 'ls')] }),
+    grantNote('n3'),
+    agent('g4', '查清了。'),
+  ]
+  const l = foldLayout(msgs)
+  // 第一条放行记录是合并行（「自动允许 3 次」），后两条合进它，不再出现、也不切断折叠
+  assert.deepEqual(
+    l.items.map((x) => (x.kind === 'fold' ? 'fold' : `${x.kind}:${x.msg.id}`)),
+    ['fold', 'kept:n1', 'fold', 'agent:g4'],
+  )
+  const second = l.items[2]
+  assert.ok(second.kind === 'fold')
+  assert.deepEqual(second.parts, [
+    t('运行 {n} 条命令', { n: 1 }),
+    t('{name} {n} 次', { name: 'ue_lua', n: 2 }),
+    t('思考 {n} 次', { n: 2 }),
+  ])
+})
+
+test('foldStats：别的工具按名字归总，种类多了只写最常用的两种，剩下的算其他操作', () => {
+  const mcp = (name: string) => tool('other', `srv · ${name}`, { name: 'MCP' })
+  const few = foldStats([agent('m1', '', { tools: [mcp('a'), mcp('a'), mcp('b')] }), agent('m2', '好了')])
+  assert.deepEqual(few.parts, [t('{name} {n} 次', { name: 'a', n: 2 }), t('{name} {n} 次', { name: 'b', n: 1 })])
+  const many = foldStats([
+    agent('m1', '', { tools: [mcp('a'), mcp('a'), mcp('a'), mcp('b'), mcp('b'), mcp('c'), mcp('d')] }),
+    agent('m2', '好了'),
+  ])
+  assert.deepEqual(many.parts, [
+    t('{name} {n} 次', { name: 'a', n: 3 }),
+    t('{name} {n} 次', { name: 'b', n: 2 }),
+    t('其他操作 {n} 次', { n: 2 }),
+  ])
 })
