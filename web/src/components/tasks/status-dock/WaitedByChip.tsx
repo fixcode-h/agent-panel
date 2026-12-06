@@ -1,5 +1,4 @@
 import { Hourglass } from 'lucide-react'
-import { waitTitle } from '@shared/conv-watch/text'
 import { t } from '@shared/i18n'
 import type { StatusDockCtx } from './registry'
 
@@ -20,7 +19,7 @@ export function WaitedByChip({
       type="button"
       data-status-waited-by
       onClick={() => onOpen(list[0].id)}
-      title={list.map((x) => `${x.title} · ${waitTitle(x.wait)}`).join('\n')}
+      title={list.map((x) => x.title).join('\n')}
       className="flex h-7 max-w-56 min-w-0 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs text-subtle transition-colors hover:bg-sel hover:text-fg"
     >
       <Hourglass className="h-3.5 w-3.5 shrink-0" />

@@ -35,6 +35,8 @@ export interface ConversationDockProps {
   teamNames: Set<string>
   openChild: string
   onOpenChild: (id: string) => void
+  /** 在等这个对话的别的对话（live.waitedBy，ADR 0098） */
+  waitedBy?: { id: string; title: string }[]
   onResumeChild: (id: string) => void
   onAnswerChild: (childId: string, rid: string, allow: boolean, always?: boolean) => Promise<void>
   onFloatHeight: (h: number) => void
@@ -86,6 +88,7 @@ export function ConversationDock(p: ConversationDockProps) {
           onOpenChild: p.onOpenChild,
           onCloseChild: () => p.onOpenChild(''),
           onResumeChild: p.onResumeChild,
+          waitedBy: p.waitedBy,
         }}
       />
       <div className="relative shrink-0 px-3 pt-1 pb-3 md:px-6 md:pb-5">

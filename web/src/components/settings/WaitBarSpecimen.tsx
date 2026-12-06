@@ -46,8 +46,8 @@ export function WaitBarSpecimen({
         <WaitBar task={task} onChanged={() => {}} compact className="rounded-lg bg-sel/40 px-2 py-1" />
         <WaitedByChip
           list={[
-            { id: 'x', title: t('调用方改造'), wait: w },
-            { id: 'y', title: t('文档更新'), wait: w },
+            { id: 'x', title: t('调用方改造') },
+            { id: 'y', title: t('文档更新') },
           ]}
           onOpen={() => {}}
         />

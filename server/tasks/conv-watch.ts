@@ -7,6 +7,7 @@
 import {
   activeWait,
   endWait,
+  waitsOn,
   openWaits,
   wakeLetter,
   type ConvWait,
@@ -23,7 +24,7 @@ import { taskDeleted } from '../../shared/task.ts'
 import { log } from '../log.ts'
 import { getSettings } from '../settings.ts'
 import { cancelOwn, cancelStopped, register, userNote, watchRoutes } from './conv-watch-api.ts'
-import { currentTask, readTask } from './read.ts'
+import { currentTask, metaTask, readTask } from './read.ts'
 import type { TasksScope } from './scope.ts'
 import { onTaskChange } from './store.ts'
 
@@ -240,6 +241,16 @@ export function createConvWatch(
     cancelOwn: (waiterId: string, id = '') => cancelOwn(cx, waiterId, id),
     cancelStopped: (waiterId: string) => cancelStopped(cx, waiterId),
     userNote,
+    /** 在等这个对话的（叫醒类，按索引）：live.waitedBy */
+    waitersOf: async (id: string) => {
+      const out: { id: string; title: string }[] = []
+      for (const w of cx.byTarget.get(id) ?? []) {
+        const tk = await metaTask(sc, w)
+        if (tk && !taskDeleted(tk) && openWaits(tk).some((x) => x.then === 'wake' && waitsOn(x, id)))
+          out.push({ id: tk.id, title: tk.title })
+      }
+      return out
+    },
     evaluate: (waiterId: string) => evaluate(cx, waiterId),
     sweep,
     routes: () => watchRoutes(cx),

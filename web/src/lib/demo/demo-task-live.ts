@@ -2,6 +2,7 @@ import { demoJobs, demoUrls } from './demo-jobs'
 import type { Task } from '@shared/schema'
 import { childCountsScan, type ChildCounts } from '@shared/children/row'
 import { taskLiveOf, type TaskLive } from '@shared/live/task-live'
+import { waitersOf } from '@shared/conv-watch'
 import { demoChildActive, demoCliAlive } from './demo-processes'
 
 /** 名下子对话的三项计数：和正式版同一份扫法（shared/children/row.ts），回收站里的不算 */
@@ -24,6 +25,9 @@ export function demoLive(
   const c = counts(t.id)
   // 和正式版一样：在跑的子对话数、CLI 数只给顶层对话，子对话页只冒泡后代在等你的个数
   const top = !t.parentTaskId
+  const waiters = waitersOf(tasks, t.id)
+    .filter((x) => x.wait.then === 'wake')
+    .map((x) => ({ id: x.id, title: x.title }))
   return taskLiveOf(t, {
     cliAlive: demoCliAlive(t),
     jobs: demoJobs(t),
@@ -33,6 +37,8 @@ export function demoLive(
     childrenNeeds: c.childrenNeeds,
     ...(c.runsWorking ? { runsWorking: c.runsWorking } : {}),
     ...(c.runsNeeds ? { runsNeeds: c.runsNeeds } : {}),
+    // 在等它的对话（ADR 0098）：演示里对话少，直接扫一遍
+    ...(waiters.length ? { waitedBy: waiters } : {}),
   })
 }
 

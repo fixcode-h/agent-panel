@@ -1,6 +1,5 @@
-import { Fragment, useMemo } from 'react'
-import { waitersOf } from '@shared/conv-watch'
-import { useNav, useTasks } from '@/lib/data'
+import { Fragment } from 'react'
+import { useNav } from '@/lib/data'
 import { cn } from '@/lib/utils'
 import './builtin'
 import { shownStatusItems, type StatusDockCtx, type StatusDockItem } from './registry'
@@ -12,14 +11,10 @@ import { shownStatusItems, type StatusDockCtx, type StatusDockItem } from './reg
  * 项目由注册表（./registry）决定，这里只负责排版：左边一批按顺序排、项之间一道细竖线，右边一批靠右
  */
 export function StatusDock({ ctx: base, className }: { ctx: StatusDockCtx; className?: string }) {
-  // 在等这个对话的别的对话（ADR 0098）：列表摘要带着还在等的记录。在这里订阅任务列表，不让整个输入区跟着重渲染
-  const { tasks } = useTasks()
+  // 「在等它」点开在等的那个对话（ADR 0098）
   const { go } = useNav()
-  const id = base.task.id
-  const waitedBy = useMemo(() => waitersOf(tasks, id), [tasks, id])
   const ctx: StatusDockCtx = {
     ...base,
-    waitedBy: base.waitedBy ?? waitedBy,
     onOpenTask: base.onOpenTask ?? ((tid) => go({ page: 'projects', id: base.task.projectId, sub: tid })),
   }
   const { start, end } = shownStatusItems(ctx)
