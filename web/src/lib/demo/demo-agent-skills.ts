@@ -8,7 +8,8 @@ import type { AgentDirFinding, AgentInstallState, AgentTarget } from '@shared/sk
 import type { PortabilityInfo } from '@shared/skills/portability'
 
 const HOME = '/home/demo'
-const expand = (dir: string) => dir.replace(/^~/, HOME)
+/** 和正式后端 expandHome 一样认 ${变量:-默认}（Pi 的目录这么写）；演示里没有环境变量，取默认 */
+const expand = (dir: string) => dir.replace(/\$\{\w+:-([^}]*)\}/g, '$1').replace(/^~/, HOME)
 
 /** 技能 → Agent → 状态；预置一条「你改过」和一条「旧版」，演示版里能看到更新、改过的标记 */
 const installs = new Map<string, Map<string, AgentInstallState>>([

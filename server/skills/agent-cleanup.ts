@@ -7,6 +7,7 @@
  * 面板认不出来的（用户自己的技能）一概不列、不动。账上的（用户经「安装到 Agent」装的）也不列
  */
 import { existsSync } from 'node:fs'
+import { readdir, rmdir } from 'node:fs/promises'
 import path from 'node:path'
 import { CLIS } from '../../shared/clis.ts'
 import { readDirsOf, skillDirReaders } from '../../shared/skills/agent-dirs.ts'
@@ -56,6 +57,13 @@ export async function scanAgentDirs(): Promise<AgentDirFinding[]> {
 }
 
 /** 移走用户选的（只认这次扫出来的 clean / changed），mine 组全部转成记账 */
+/** 部署时的分类目录（~/.agents/skills/<分类>/）移空了就一起删掉，免得留一堆空文件夹；有别的东西就不动 */
+async function dropEmptyCategory(dir: string) {
+  if (path.resolve(dir) === path.resolve(legacySharedRoot())) return
+  if (path.dirname(path.resolve(dir)) !== path.resolve(legacySharedRoot())) return
+  if (!(await readdir(dir).catch(() => ['?'])).length) await rmdir(dir).catch(() => {})
+}
+
 export async function runAgentCleanup(remove: string[]) {
   const found = await scanAgentDirs()
   const want = new Set(remove.map(slash))
@@ -68,6 +76,7 @@ export async function runAgentCleanup(remove: string[]) {
     if (!want.has(f.path)) continue
     await moveToTrash(f.path, 'agent-skills')
     removed.push(f.path)
+    await dropEmptyCategory(path.dirname(f.path))
   }
   const unknown = [...want].filter((p) => !found.some((f) => f.path === p))
   if (unknown.length) log.warn('skills', `这些目录不是面板放的，没动：${unknown.join('、')}`)

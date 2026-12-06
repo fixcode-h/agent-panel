@@ -5,12 +5,13 @@
 - 源码：`skills/`
 - 入口：`skills/README.md`
 - 关键词：Skill、技能、SKILL.md、内置技能、技能推送、技能目录、SkillWhen、Agent 工具
-- 更新：2026-12-02
+- 更新：2026-12-06
 
 ## 职责
 
 随 Agent 面板一起发布的技能，装在面板数据目录的 `bundled-skills/<技能名>/`（ADR 0083；以前装在 `~/.agents/skills`，第一次用到时由 `server/skills/store-move.ts` 一次性搬过来，用户改过的那份原样留着）。
-运行用到某个技能的 Agent 时，面板也会自动安装缺的技能。安装时按 `<技能名>/SKILL.md` 平铺，分类文件夹只用于整理。
+2026-12-06 起（ADR 0100）自带和开着的插件带的技能**自动装、始终是最新版**（`server/bundled-skills.ts` 的 `syncBundled`，由 `server/skills/sync.ts` 在启动和插件变动后排队跑，每轮执行前也会补），改过的那份先挪进回收站再换。安装时按 `<技能名>/SKILL.md` 平铺，分类文件夹只用于整理。
+**面板不往 Agent 自己的目录写技能**，只有用户在技能详情里点「安装到 Agent…」才装一份出去（见下面「装到 Agent」）。
 
 ## 技能由面板推送（2026-11-26，ADR 0083）
 
@@ -28,7 +29,7 @@
 
 内置技能（`skills/` 下）和用户目录里的技能，都能在「Skills」页看：左边列表按**装在哪几个 Agent** 分组浏览（同一个技能装了几个就出现在几组里），右边详情页能看和改 `SKILL.md`、看这个技能的文件结构（多文件的技能能看到 `references/` 这类子目录，可新建 / 重命名 / 删除附加文件），也能对当前技能做「AI 优化」（建议先看再应用，不直接写文件）。前端的组件划分、路由口径和文件树的排序约定见 [modules/web](../web/README.md) 的「Skills页」一条。
 
-「自带 Skill」分页能看到每个自带技能带哪些文件：列表点开后右侧详情显示名称、分类、说明、装没装、文件树（后端 `server/bundled-skills.ts` 的 `treeOf` 按内置文件算出 `BundledSkill.tree`，和用户技能同一个 `LibraryTree` 形状），点文件能读内容（只读接口 `/library/bundled/entry`，内容来自仓库 `skills/` 那份、不读用户目录）。**自带技能的内容随面板版本提供，界面上不能编辑**：改了既会被下次更新覆盖，也不影响真正生效的数据目录 `bundled-skills/` 那份；要改就复制一份到自己的技能目录。安装 / 更新在详情页头部和左栏底部（批量）都能做。
+「自带 Skill」分页能看到每个自带技能带哪些文件：列表点开后右侧详情显示名称、分类、说明、关联度、装到了哪些 Agent、文件树（后端 `server/bundled-skills.ts` 的 `treeOf` 按内置文件算出 `BundledSkill.tree`，和用户技能同一个 `LibraryTree` 形状），点文件能读内容（只读接口 `/library/bundled/entry`，内容来自仓库 `skills/` 那份、不读用户目录）。**自带技能的内容随面板版本提供，界面上不能编辑**：改了既会被下次更新覆盖，也不影响真正生效的数据目录 `bundled-skills/` 那份；要改就复制一份到自己的技能目录。左栏行尾的颜色点是装到了哪些 Agent，「仅面板」标出离开面板用不了的；左栏底部是「整理 Agent 目录」。
 
 注意两者的区别：这里说的是**浏览和编辑**，安装规则没变（见上：安装时按 `<技能名>/SKILL.md` 平铺，分类文件夹只用于整理）。
 
@@ -38,18 +39,21 @@
 
 - 按项目的**不放在共用目录**：自带技能从数据目录 `bundled-skills/`（和「部署」的分类目录）撤掉，只撤和自带一模一样的；自己的技能从 CLI 用户目录挪进数据目录 `project-skills/<CLI>/<名字>/`，技能库照样能看、能改。安装、部署、执行前补齐都跳过它们。
 - 每轮只给项目「能力」里打开了它（`project.capabilities.skills`）的项目带上，角色点名要用的也带：放进数据目录 `run-skills/<项目>/<CLI>-<指纹>/`，按 CLI 定义的 `runSkills` 交给 CLI（Claude Code `--add-dir`、Codex app-server 的 extraRoots 请求、Pi 和 Command Code `--skill`）；没写 `runSkills` 的 CLI 在提示里列出技能路径。代码在 `server/skills/`。
-- 改回全局时挪回原来的 CLI 用户目录；自带技能不自动装回去（在「自带 Skill」页装，或角色用到时补上）。
+- 改回全局时挪回原来的 CLI 用户目录；自带技能马上重新装回数据目录（`setSkillActivation` 清掉同步记录再同步一次）。
 
 ## 插件带的技能
 
 - 2026-11-18 起开着的插件带的技能每轮全放进技能目录、提示里另列一节；ADR 0083 起不再这样：插件技能进技能目录（来源「插件 · 名字」，默认条件是调这个插件的工具 `<插件 id>_*`），用得上时由面板推正文，角色点名的照旧开跑就带（`server/skills/plugin-skills.ts` 只负责算这个项目能用哪些）。
 - 「/」菜单列出开着的插件带的技能和面板自带的技能，由面板把 SKILL.md 展开成要求（`server/plugins/contrib.ts` 的 `pluginSkillCommands`、`server/skills/slash-skills.ts`），对所有 CLI 都一样。
 
-## 装进 CLI 的用户级技能目录（2026-12-02）
+## 关联度和装到 Agent（2026-12-06，ADR 0100）
 
-面板里的对话按需推送技能，不用装；用户要在面板外直接开 CLI（例如 Claude Code）也用某个插件带的技能时，插件页上可以放一个「安装到 Claude Code」按钮。
-装到哪、比没比对走共用模块 `server/skills/cli-install.ts`（开放给插件）：`cliSkillState(cli, 名字, 技能目录)` 返回 missing / same / changed，
-`installSkillToCli(cli, 名字, 技能目录)` 整个换掉目标目录。目标是 CLI 定义里 `skills.user` 的第一个（Claude Code 是 `~/.claude/skills`），插件不自己猜目录。第一个用它的是 GPT 生图插件。
+- **关联度**：每个技能的 SKILL.md frontmatter 写 `compatibility`（一句话）和 `metadata.agent-panel`（`standalone` 离开面板也能用 / `enhanced` 面板增强 / `panel-only` 只能在面板用）、`metadata.agent-panel-tools`（用到的面板工具）。读和推断在 `shared/skills/portability.ts`；`shared/skills/portability.test.ts` 核对每个自带技能都写了且不低于正文实际用到的工具。新加技能必须写。`systematic-debugging` 由 `shared/builtin/bug-method.ts` 生成，声明写在生成器里。
+- **装到 Agent**：详情页「安装到 Agent…」弹窗（`web/src/components/library/agent-install/`，开放给插件），接口契约 `shared/api-contract/agent-skills.ts`，服务端 `server/skills/agent-install.ts`。目录走 CLI 定义的 `skills.install`，没有就 `skills.user[0]`（`shared/skills/agent-dirs.ts`）。装出去的记在 `config/agent-installs.json`，没改过的自动更新，覆盖和卸载前挪进 `trash/agent-skills/`。panel-only 要用户勾确认；enhanced 的副本开头加「不在面板里时」的说明。
+- **整理 Agent 目录**：`server/skills/agent-cleanup.ts` 扫各 CLI 的读取目录和 `~/.agents/skills`（含部署时的分类子目录），分「面板放的没改过 / 改过 / 你自己装的」，移走进回收站、你装的转成记账。
+- **回收站**：`server/skills/trash.ts`，`trash/<种类>/<日期>/<名字>`，保留 30 天。
+- **旧接口**：`server/skills/cli-install.ts`（`installSkillToCli`）还开放给插件，目录走同一个注册表、装完记账；新插件直接用共用弹窗。
+- 「设置 → 部署」不再部署技能，迁移 0017 把以前勾的改成「每个对话都带」。
 
 ## 入口
 

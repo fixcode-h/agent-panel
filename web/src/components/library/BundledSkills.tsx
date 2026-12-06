@@ -94,7 +94,7 @@ export function BundledSkills({
 export function BundledFooter({ onChanged }: { onChanged: () => void }) {
   const scan = useAgentDirScan()
   const [open, setOpen] = useState(false)
-  const left = scan.findings.filter((f) => f.group !== 'changed').length
+  const left = scan.findings.filter((f) => f.group === 'clean').length
   return (
     <div className="flex flex-col gap-2">
       {left > 0 && (
