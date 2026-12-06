@@ -27,6 +27,10 @@ import * as serverNet from '../net.ts'
 import * as serverOpen from '../open.ts'
 import * as serverP4Split from '../p4-split.ts'
 import * as serverPluginsMcp from './mcp.ts'
+import * as serverPluginsMcpRpc from './mcp-endpoint/rpc.ts'
+import * as serverPluginsMcpHttp from './mcp-endpoint/http.ts'
+import * as serverMcpCliEntry from '../mcp-library/cli-entry.ts'
+import * as sharedMcpPluginEntry from '../../shared/mcp-library/plugin-entry.ts'
 import * as serverProjectsAnalyze from '../projects-analyze.ts'
 import * as serverSettings from '../settings.ts'
 import * as serverShells from '../shells.ts'
@@ -110,6 +114,9 @@ export const SERVER_HOST_MODULES: Record<string, object> = {
   'server/open': serverOpen,
   'server/p4-split': serverP4Split,
   'server/plugins/mcp': serverPluginsMcp,
+  'server/plugins/mcp-endpoint/rpc': serverPluginsMcpRpc,
+  'server/plugins/mcp-endpoint/http': serverPluginsMcpHttp,
+  'server/mcp-library/cli-entry': serverMcpCliEntry,
   'server/project-data/index': serverProjectData,
   'server/projects-analyze': serverProjectsAnalyze,
   'server/settings': serverSettings,
@@ -143,6 +150,7 @@ export const SERVER_HOST_MODULES: Record<string, object> = {
   'shared/local-prompts': sharedLocalPrompts,
   'shared/mirrors/registry': sharedMirrors,
   'shared/mcp-catalog/describe': sharedMcpDescribe,
+  'shared/mcp-library/plugin-entry': sharedMcpPluginEntry,
   'shared/moss': sharedMoss,
   'shared/pinyin': sharedPinyin,
   'shared/text-match/index': sharedTextMatch,

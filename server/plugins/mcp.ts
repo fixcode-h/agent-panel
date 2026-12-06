@@ -4,8 +4,7 @@ import type { McpCallContext, McpResult, McpTool } from './sdk.ts'
 import { log } from '../log.ts'
 import { notePluginEffect } from './effects.ts'
 import { clipPluginResult, saveToHandoff } from './mcp-clip.ts'
-import { describeTool } from '../../shared/mcp-catalog/describe.ts'
-import { withIntent } from '../../shared/mcp-catalog/intent.ts'
+import { mcpDispatch, mcpText } from './mcp-endpoint/rpc.ts'
 import { noteMounted } from '../mcp-catalog/last-run.ts'
 
 /**
@@ -16,10 +15,7 @@ import { noteMounted } from '../mcp-catalog/last-run.ts'
 
 export type { McpCallContext, McpContent, McpResult, McpTool } from './sdk.ts'
 
-export const mcpText = (text: string, isError = false): McpResult => ({
-  content: [{ type: 'text', text }],
-  ...(isError ? { isError } : {}),
-})
+export { mcpText }
 
 /**
  * 这一轮对话交给插件会话的钩子（插件接口 3，见 sdk.ts 的 McpToolEffect）：runner 装上
@@ -159,67 +155,39 @@ async function callTool(s: Session, tool: McpTool, args: Record<string, unknown>
   }
 }
 
-/** 一条 JSON-RPC 请求；通知（没有 id）返回 undefined */
-async function handle(s: Session, msg: any) {
-  const reply = (result: unknown) => ({ jsonrpc: '2.0', id: msg.id, result })
-  // CLI 取消某次调用（MCP 的 notifications/cancelled，用户在 CLI 里打断时会发）：那次调用的 signal 触发
-  if (msg?.method === 'notifications/cancelled') {
-    s.running.get(String(msg.params?.requestId))?.abort(new Error(String(msg.params?.reason ?? '调用被取消')))
-    return undefined
-  }
-  if (msg?.id === undefined || msg?.id === null) return undefined
-  switch (msg.method) {
-    case 'initialize':
-      return reply({
-        protocolVersion: msg.params?.protocolVersion ?? '2025-03-26',
-        capabilities: { tools: {} },
-        serverInfo: { name: `agent-panel-${s.server}`, version: '1.0.0' },
-        ...(s.instructions && { instructions: s.instructions }),
-      })
-    case 'ping':
-      return reply({})
-    case 'tools/list': {
-      const tools = await s.tools()
-      // 设置 →「MCP」的总览里显示上一次真实对话挂上了几个
-      noteMounted(s.taskId, s.server, tools.length)
-      return reply({
-        tools: tools.map(({ name, description, inputSchema, effect, guide, intent }) => ({
-          name,
-          // 声明了使用时机的补在说明后面（插件接口 8），和设置页显示的同一份
-          description: describeTool(description, guide),
-          // 执行代码类工具补上 intent 参数（shared/mcp-catalog/intent.ts）
-          inputSchema: withIntent(inputSchema, intent),
-          // 声明了作用的按 MCP 的工具注解告诉 CLI：只读的不改环境，改文件的会改
-          ...(effect && { annotations: { readOnlyHint: effect !== 'edit' } }),
-        })),
-      })
-    }
-    case 'tools/call': {
-      const name = String(msg.params?.name ?? '')
-      const tool = (await s.tools()).find((x) => x.name === name)
-      if (!tool) return reply(mcpText(`没有这个工具：${name}`, true))
-      const args = msg.params?.arguments && typeof msg.params.arguments === 'object' ? msg.params.arguments : {}
+/** 一条 JSON-RPC 请求；通知（没有 id）返回 undefined。协议分发和面板外的入口共用（mcp-endpoint/rpc.ts），这里只管这一轮的会话 */
+function handle(s: Session, msg: any) {
+  return mcpDispatch(msg, {
+    serverInfo: { name: `agent-panel-${s.server}`, version: '1.0.0' },
+    instructions: s.instructions,
+    list: s.tools,
+    // CLI 取消某次调用（MCP 的 notifications/cancelled，用户在 CLI 里打断时会发）：那次调用的 signal 触发
+    cancel: (id, reason) => s.running.get(id)?.abort(new Error(reason)),
+    call: async (tool, args, callId) => {
+      const name = tool.name
       try {
         // 改文件类工具先过工具前守卫（只读身份、Bug 先诊断、独立分支越界、凭据……），和 CLI 自己的改文件工具同一套
         if (tool.effect === 'edit' && s.hooks?.guardEdit) {
           const deny = await s.hooks.guardEdit(`${s.server} · ${name}`, safeTargets(tool, args), args)
-          if (deny) return reply(mcpText(deny, true))
+          if (deny) return mcpText(deny, true)
         }
-        const r = await callTool(s, tool, args, String(msg.id))
+        const r = await callTool(s, tool, args, callId)
         settle(s, tool, r)
         const { changed: _c, verified: _v, ...res } = r
         // 结果太长的存文件、只回头尾和路径（mcp-clip.ts）：插件结果进了会话就一直占着上下文
-        return reply(await clipPluginResult(res, `plugin-${s.server}-${name}-${Date.now()}`, saveToHandoff(s.taskId)))
+        return await clipPluginResult(res, `plugin-${s.server}-${name}-${Date.now()}`, saveToHandoff(s.taskId))
       } catch (e) {
         // 插件工具出错原样交给 Agent（不悄悄重试），日志里也记一笔方便排查；验证类工具出错按没通过记
         log.warn('plugin', `插件工具出错：${s.pluginId}/${name}`, { error: (e as Error).message })
         settle(s, tool, { isError: true })
-        return reply(mcpText((e as Error).message, true))
+        return mcpText((e as Error).message, true)
       }
-    }
-    default:
-      return { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `不支持 ${msg.method}` } }
-  }
+    },
+  }).then((out) => {
+    // 设置 →「MCP」的总览里显示上一次真实对话挂上了几个
+    if (msg?.method === 'tools/list') noteMounted(s.taskId, s.server, ((out?.result as any)?.tools ?? []).length)
+    return out
+  })
 }
 
 /** 挂在 /api/plugins/mcp 下 */

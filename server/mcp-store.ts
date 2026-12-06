@@ -536,3 +536,12 @@ export function mcpApi() {
       )
   )
 }
+
+/** 逐个 CLI 读写全局配置里的条目：给 mcp-library/cli-entry.ts（插件把自己的入口装进面板外的 CLI）用 */
+export {
+  managed as mcpManagedClis,
+  readServers as readCliServers,
+  putServer as putCliServer,
+  dropServer as dropCliServer,
+  fileOf as cliMcpFile,
+}

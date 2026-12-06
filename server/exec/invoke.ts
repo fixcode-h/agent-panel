@@ -1,3 +1,4 @@
+import { PANEL_RUN_ENV } from '../../shared/mcp-library/plugin-entry.ts'
 import { tracedEvents } from './cli-trace.ts'
 import type { AskLike } from '../../shared/flow/ask.ts'
 import { withLangNextTurns, withLangReminder, withLangSystemPrompt } from './prompt-lang-inject.ts'
@@ -222,7 +223,8 @@ export async function invokeCli(o: {
   // 设置里的开关（参数规则按 opt.<id> 判断）：调用方没给时用这个 CLI 现在的设置。
   // 回复语言规则在这里统一放进系统提示词，所有调用方都一样（见 prompt-lang-inject.ts）
   const withLang = await withLangSystemPrompt(def, picked.options ? picked : { ...picked, options: cs.options }, o.env)
-  const env = effortEnv(def, effort, withLang.env)
+  // 带上「面板起的」标记：插件给面板外用的 MCP 条目被 CLI 自己读到时据此不再给工具（shared/mcp-library/plugin-entry.ts）
+  const env: NodeJS.ProcessEnv = { ...effortEnv(def, effort, withLang.env), [PANEL_RUN_ENV]: '1' }
   let build = withLang.build
   // 角色说明（多行）不走参数：能传文件的 CLI 写进这一轮的临时目录，参数里只放路径。
   // Windows 上参数里的换行会把 cmd.exe 转发的整条命令行截断，后面的参数（Pi 的 -e 桥接扩展）就全丢了
