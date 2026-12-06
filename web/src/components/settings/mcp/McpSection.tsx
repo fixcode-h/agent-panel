@@ -1,7 +1,6 @@
 import { Plug } from 'lucide-react'
 import { t } from '@shared/i18n'
-import { useNav } from '@/lib/data'
-import { Button } from '@/components/ui/button'
+import { McpTools } from '@/components/library/mcp/McpTools'
 import { EmptyPanel } from '@/components/ui/empty-panel'
 import { CapabilityServerHeader } from '@/components/ui/capability-server-header'
 import { MCP, MINE, mcpPageId } from './McpNav'
@@ -19,30 +18,24 @@ export function McpSection({ section, onSection }: { section: string; onSection:
   return <McpSourcePage s={src} />
 }
 
-/** 你自己装的 MCP 在图标栏的「MCP 工具」页管，这里只说明并给入口 */
+/** 你自己装的 MCP：直接在这里列出来、能开关和增删改（用户 2026-12-06），和图标栏的「MCP 工具」页是同一份 */
 function MinePage({ n }: { n?: number }) {
-  const { go, closeSettings } = useNav()
   return (
-    <div className="flex max-w-[880px] flex-col gap-4 pt-1">
-      <CapabilityServerHeader
-        icon={Plug}
-        name={t('你装的 MCP')}
-        meta={n === undefined ? undefined : t('{n} 个', { n })}
-        summary={t(
-          '你自己写进各 CLI 配置的 MCP 服务（claude mcp add 这类加的也算）。它们由 CLI 自己连接，说明由服务自己提供，面板不改写。',
-        )}
-      />
-      <Button
-        variant="secondary"
-        className="w-fit gap-1.5"
-        onClick={() => {
-          closeSettings()
-          go({ page: 'mcp' })
-        }}
-      >
-        <Plug className="h-4 w-4" />
-        {t('打开「MCP 工具」页')}
-      </Button>
-    </div>
+    <McpTools
+      frame={(add, body) => (
+        <div className="flex max-w-[960px] flex-col gap-4 pt-1">
+          <CapabilityServerHeader
+            icon={Plug}
+            name={t('你装的 MCP')}
+            meta={n === undefined ? undefined : t('{n} 个', { n })}
+            summary={t(
+              '你自己写进各 CLI 配置的 MCP 服务（claude mcp add 这类加的也算）。它们由 CLI 自己连接，说明由服务自己提供，面板不改写。',
+            )}
+          />
+          <div className="flex justify-end">{add}</div>
+          {body}
+        </div>
+      )}
+    />
   )
 }

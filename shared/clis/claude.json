@@ -661,6 +661,7 @@
     "urlKey": "url",
     "remoteType": "http",
     "stdioType": true,
+    "manual": { "stdio": "{bin} mcp add --scope user {env} {name} -- {cmd}", "env": "-e {kv}" },
     "projectTable": "projects",
     "headersKey": "headers",
     "inject": {

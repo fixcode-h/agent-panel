@@ -10,6 +10,7 @@ import { CapabilityServerHeader } from '@/components/ui/capability-server-header
 import { pluginIcon } from '@/plugins/icon'
 import { sourceIcon } from './source-icon'
 import { sourceScope } from './source-scope'
+import { ExternalMcpSection } from './external/ExternalMcpSection'
 
 type GroupBy = 'use' | 'effect' | 'who'
 
@@ -22,7 +23,7 @@ export function McpSourcePage({ s }: { s: CatalogSource }) {
   return (
     <div className="flex max-w-[960px] flex-col gap-6 pt-1">
       {s.error && <p className="text-body text-danger">{s.error}</p>}
-      {s.servers.map((srv) => (
+      {s.servers.map((srv, i) => (
         <div key={srv.name} className="flex flex-col gap-5">
           <CapabilityServerHeader
             icon={Icon}
@@ -46,6 +47,8 @@ export function McpSourcePage({ s }: { s: CatalogSource }) {
             hint={srv.hint}
           />
           {srv.error && <p className="text-body text-danger">{srv.error}</p>}
+          {/* 插件的 MCP 也能给面板外的 Agent 用：插件登记了才显示（ADR 0098） */}
+          {i === 0 && s.kind === 'plugin' && <ExternalMcpSection source={s.id} />}
           {srv.tools.length > 0 && (
             <>
               <Segmented

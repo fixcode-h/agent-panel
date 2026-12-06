@@ -359,6 +359,10 @@ Pi 1.3 自己也支持 MCP（`~/.pi/agent/mcp.json`，项目里的 `.pi/mcp.json
 出现在「MCP 工具」页、写进 Pi 自己的 `mcp.json`。面板的工具仍然走扩展：Pi 的 MCP 工具默认是 `codemode` 暴露（不直接声明给模型），
 而项目里的配置受「项目信任」管控，print / json / rpc 模式不会弹信任提示；`-e` 显式加载的扩展不受这两点影响。
 
+### 手动安装命令 `mcpStore.manual`、类型字段 `mcpStore.typeKey`
+
+设置 →「MCP」插件页的「手动安装」（ADR 0098）按 `mcpStore.manual` 拼一行安装命令：`stdio` 是模板，`{bin}` 换成 CLI 命令、`{name}` 条目名、`{cmd}` 启动命令和参数、`{env}` 每个环境变量按 `env` 模板（`{kv}` = `键=值`）拼好的一串；参数带空格时只用双引号包（cmd、PowerShell、bash 都认）。没有加 MCP 命令的 CLI（Pi）不写，只给配置片段。`typeKey` 是 `stdioType` / `remoteType` 写进条目的字段名，默认 `type`，Command Code 是 `transport`。
+
 ### 按项目的 MCP 工具 `mcpStore.inject`
 
 「MCP 工具」页的条目可以选「全局」或「按项目生效」（设计稿 Agent侧栏与项目管理重设计 6.2）。全局的照旧写进 `mcpStore.file`，所有项目都加载；

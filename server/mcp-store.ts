@@ -10,6 +10,7 @@ import { splitZhTitleLine, titleOfTool } from '../shared/mcp-catalog/tool-titles
 import { paramsOf } from '../shared/mcp-catalog/describe.ts'
 import { mcpServerObject, sameServer, type McpActivation } from '../shared/mcp-library/inject.ts'
 import { loadProjectMcp, saveProjectMcp } from './mcp-library/file.ts'
+import { tomlBlock } from '../shared/mcp-library/manual.ts'
 import { expandHome } from './cli/extras.ts'
 import { openMcp, type McpSession } from './mcp-client/session.ts'
 import { writeCliConfigJson, writeCliConfigText } from './cli/config-write.ts'
@@ -179,31 +180,6 @@ export function readToml(text: string, s: McpStore): Record<string, McpServer> {
   const out: Record<string, McpServer> = {}
   for (const [name, o] of byName) out[name] = fromObject(name, o, s)
   return out
-}
-
-const q = (v: string) => JSON.stringify(v)
-const tomlKey = (k: string) => (/^[\w-]+$/.test(k) ? k : q(k))
-
-function tomlBlock(sv: McpServer, s: McpStore) {
-  const head = `[${s.key}.${tomlKey(sv.name)}]`
-  const lines = [head]
-  const table = (name: string, rec: Record<string, string>) =>
-    Object.keys(rec).length
-      ? [
-          '',
-          `[${s.key}.${tomlKey(sv.name)}.${name}]`,
-          ...Object.entries(rec).map(([k, v]) => `${tomlKey(k)} = ${q(v)}`),
-        ]
-      : []
-  if (sv.transport === 'stdio') {
-    lines.push(`command = ${q(sv.command)}`)
-    if (sv.args.length) lines.push(`args = [${sv.args.map(q).join(', ')}]`)
-    lines.push(...table('env', sv.env))
-  } else {
-    lines.push(`${s.urlKey} = ${q(sv.url)}`)
-    lines.push(...table(s.headersKey, sv.headers))
-  }
-  return lines.join('\n')
 }
 
 export function writeToml(text: string, s: McpStore, sv: McpServer | null, name: string) {

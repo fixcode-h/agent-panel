@@ -346,6 +346,7 @@
     "urlKey": "url",
     "remoteType": "",
     "stdioType": false,
+    "manual": { "stdio": "{bin} mcp add {name} {env} -- {cmd}", "env": "--env {kv}" },
     "headersKey": "http_headers",
     "inject": {
       "format": "toml",
