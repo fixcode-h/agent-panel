@@ -415,6 +415,7 @@ export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, t
     <ConversationDock
       task={task}
       pane={pane}
+      waitedBy={live?.waitedBy}
       traceSteps={load.traceHidden ? trace.steps : undefined}
       kids={children}
       helperIds={helperIds}

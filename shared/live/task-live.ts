@@ -31,7 +31,7 @@ export const TaskLive = z.object({
   /** 等你处理的是哪一类（state 为 needs 时） */
   need: z.enum(['answer', 'confirm', 'stage', 'action', 'workflow', 'children']).optional(),
   /** 等结果时在等什么（state 为 waiting 时） */
-  wait: z.enum(['children', 'helpers', 'background', 'workflow']).optional(),
+  wait: z.enum(['children', 'helpers', 'background', 'workflow', 'watch']).optional(),
   /** 交了 Bug 诊断报告等你确认（ADR 0045）：状态仍是执行中，短词写「报告待确认」 */
   report: z.boolean().optional(),
   /**
@@ -64,13 +64,26 @@ export const TaskLive = z.object({
   runsWorking: z.number().int().min(0).optional(),
   /** 名下停在等用户确认的工作流运行数（交给父对话代答的不算）：有它时父对话是「等你处理」。没有时不带 */
   runsNeeds: z.number().int().min(0).optional(),
+  /**
+   * 在等这个对话的别的对话（message_parent 的 wait，ADR 0099）：状态条右边「N 个对话在等它」。
+   * 记录只在等的一方，服务端按等待服务的索引给（server/tasks/conv-watch.ts），没有时不带
+   */
+  waitedBy: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
 })
 export type TaskLive = z.infer<typeof TaskLive>
 
 /** 服务端才知道的那几项：进程登记、后台命令、名下子对话的计数 */
 export type LiveRuntime = Pick<
   TaskLive,
-  'cliAlive' | 'jobs' | 'urls' | 'childrenWorking' | 'childrenCli' | 'childrenNeeds' | 'runsWorking' | 'runsNeeds'
+  | 'cliAlive'
+  | 'jobs'
+  | 'urls'
+  | 'childrenWorking'
+  | 'childrenCli'
+  | 'childrenNeeds'
+  | 'runsWorking'
+  | 'runsNeeds'
+  | 'waitedBy'
 >
 
 /** 判定状态要看的任务事实：和 taskFacts 同一份，再加第一条请求的种类（分辨「等你回答」和「等你确认」） */

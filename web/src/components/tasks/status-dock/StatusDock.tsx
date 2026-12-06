@@ -1,4 +1,5 @@
 import { Fragment } from 'react'
+import { useNav } from '@/lib/data'
 import { cn } from '@/lib/utils'
 import './builtin'
 import { shownStatusItems, type StatusDockCtx, type StatusDockItem } from './registry'
@@ -9,7 +10,13 @@ import { shownStatusItems, type StatusDockCtx, type StatusDockItem } from './reg
  * 每项是一个可点的小入口，点开在上方弹详情（弹层以整条为基准往上弹，左边和输入框对齐）。
  * 项目由注册表（./registry）决定，这里只负责排版：左边一批按顺序排、项之间一道细竖线，右边一批靠右
  */
-export function StatusDock({ ctx, className }: { ctx: StatusDockCtx; className?: string }) {
+export function StatusDock({ ctx: base, className }: { ctx: StatusDockCtx; className?: string }) {
+  // 「在等它」点开在等的那个对话（ADR 0099）
+  const { go } = useNav()
+  const ctx: StatusDockCtx = {
+    ...base,
+    onOpenTask: base.onOpenTask ?? ((tid) => go({ page: 'projects', id: base.task.projectId, sub: tid })),
+  }
   const { start, end } = shownStatusItems(ctx)
   if (!start.length && !end.length) return null
   const cell = (x: StatusDockItem, i: number) => (

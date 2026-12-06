@@ -180,6 +180,19 @@ export const ElementPicker = z.object({
 })
 export type ElementPicker = z.infer<typeof ElementPicker>
 
+/** 对话之间的等待（ADR 0099，shared/conv-watch/）：默认值见 WAIT_DEFAULTS，设置 → 通用「对话等待」 */
+export const ConvWaitSetting = z.object({
+  /** message_parent 登记等待后在工具里先等多少秒再返回（ADR 0067 第 5 节），0 是马上返回 */
+  inlineSec: z.number().int().min(0).max(60).catch(30).default(30),
+  /** 对方失败停着多久还没恢复才算等不到（分钟） */
+  failGraceMin: z.number().int().min(0).max(1440).catch(10).default(10),
+  /** Agent 没写 timeout_min 时的超时（分钟），0 是一直等 */
+  timeoutMin: z.number().int().min(0).max(10080).catch(0).default(0),
+  /** 一个对话同时最多挂几件 */
+  maxPerConv: z.number().int().min(1).max(5).catch(1).default(1),
+})
+export type ConvWaitSetting = z.infer<typeof ConvWaitSetting>
+
 /** 从外网访问面板：默认关闭。打开后另起一个带密码登录的外网专用端口，主端口仍然只给本机用。
  * 外网的请求一律要求登录会话，和本机访问不同。
  */
@@ -338,6 +351,7 @@ export const Settings = z.object({
   developerMode: z.boolean().catch(false).default(false),
   /** 抓取元素时用的快捷键和鼠标按键（设置 →「快捷键」里改） */
   elementPicker: ElementPicker.prefault({}),
+  convWait: ConvWaitSetting.prefault({}),
   /**
    * 全局的文本文件格式：项目没单独设置时用它，默认 UTF-8 无 BOM + LF。
    * 面板自己写的文件（说明文件、部署的全局说明）和交给 Agent 的约定都按它来

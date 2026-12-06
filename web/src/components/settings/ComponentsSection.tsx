@@ -66,6 +66,7 @@ import { TabBar, TabItem } from '@/components/ui/tab-bar'
 import { SourceLink } from '@/components/ui/source-link'
 import { NavRow, SidebarModeTabs } from '@/components/ui/sidebar'
 import { BackgroundStatusSpecimen } from './BackgroundStatusSpecimen'
+import { WaitBarSpecimen } from './WaitBarSpecimen'
 import { RowShell } from '@/components/tasks/ToolRow'
 import { Group } from '@/components/settings/parts'
 import { SheetGroupSpecimens } from '@/components/settings/VersionDiffSpecimen'
@@ -594,6 +595,7 @@ export function ComponentsSection({ value, onChange }: { value: Appearance; onCh
             <SourceLink url="https://github.com/facebook/react" host="github.com" path="/facebook/react" />
           </div>
         </Specimen>
+        <WaitBarSpecimen Specimen={Specimen} />
       </Group>
       <Group title={t('侧栏')}>
         <Specimen name="ModeTabs · NavRow" tune={['nav']}>

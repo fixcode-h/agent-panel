@@ -5,7 +5,8 @@
  */
 import { randomUUID } from 'node:crypto'
 import { withProjectParams } from '../../shared/builtin/core.ts'
-import { afterDecision, waitingAfter } from '../../shared/children/after.ts'
+import { afterDecision, afterIds, waitingAfter } from '../../shared/children/after.ts'
+import { clearStartWait } from '../../shared/conv-watch/index.ts'
 import { t } from '../../shared/i18n.ts'
 import type { Task } from '../../shared/schema.ts'
 import { taskDeleted } from '../../shared/task.ts'
@@ -32,7 +33,7 @@ export function createAfterDeps(sc: TasksScope) {
       if (!project) return { ok: false, info: '找不到子对话所在的项目' }
       const agents = withProjectParams(await sc.deps.agents.list(), project)
       const first = k.messages.find((m) => m.role === 'user')?.text ?? ''
-      k.waitAfter = undefined
+      clearStartWait(k)
       k.stopReason = undefined
       k.status = 'running'
       if (extra)
@@ -62,7 +63,7 @@ export function createAfterDeps(sc: TasksScope) {
     const kids = (await sc.store.childrenOf(parentId)).map((k) => freshTask(sc, k))
     for (const k of kids) {
       if (!waitingAfter(k) || taskDeleted(k) || k.archived || sc.live.has(k.id)) continue
-      const d = afterDecision(k.waitAfter!, (id) => kids.find((x) => x.id === id))
+      const d = afterDecision(afterIds(k), (id) => kids.find((x) => x.id === id))
       if (d.start) {
         await launch(k).catch((e) => {
           log.error('task', '启动排在后面的子对话失败', { task: k.id, error: (e as Error).message })

@@ -77,6 +77,8 @@ export function stopRoutes(s: TasksScope): Hono {
     await settleBefore(s.live.get(id))
     await parkDiagnoses(s, id)
     await cancelUserActions(s, id)
+    // 停止就是先别干了：它挂着的「等别的对话」一起撤掉，到了也不叫醒它（ADR 0099）
+    await s.convWatch.cancelStopped(id)
     // 强制停止：连 CLI 进程一起结束。平时停止只收这一轮，等下一句的进程留着（下一句直接交给它）；
     // 进程不该再留着时（卡住、换机器前的清理）用这个
     if (c.req.query('force')) {

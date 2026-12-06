@@ -7,6 +7,8 @@ import { t, uiLocale } from '../i18n.ts'
 import { activePlan, planProgress } from '../plan/index.ts'
 import { confirmWait, confirmWaitText } from './needs.ts'
 import { pendingAction } from '../user-action.ts'
+import { activeWait } from '../conv-watch/index.ts'
+import { waitTitle } from '../conv-watch/text.ts'
 import { helperRunning } from '../tasks/helpers.ts'
 import { diagnosisPending, runRunning } from '../task.ts'
 import { designReview, designStageText } from '../design-child/index.ts'
@@ -44,6 +46,8 @@ export type ChildWait =
   /** 方案子对话交了方案 / 文档定稿在等确认（ADR 0095）：stage 是阶段名，n 是这一阶段的第几版 */
   | { kind: 'design'; stage: string; n: number }
   | { kind: 'action'; title: string }
+  /** 在等别的对话到某个状态（ADR 0099）：title 是「等「A」合回」 */
+  | { kind: 'watch'; title: string }
   | { kind: 'next' }
 
 /** 等待原因的一句话：子对话栏、list_conversations、计划面板都用它 */
@@ -66,6 +70,8 @@ export function childWaitText(w: ChildWait | undefined): string {
       return t('等你确认{stage}第 {n} 版', { stage: w.stage, n: w.n })
     case 'action':
       return t('等你操作：{title}', { title: w.title })
+    case 'watch':
+      return w.title
     case 'next':
       return t('等下一句')
     default:
@@ -83,6 +89,7 @@ export function childWait(
     runs?: Task['runs']
     bug?: Task['bug']
     userActions?: Task['userActions']
+    watch?: Task['watch']
   },
   x: { background?: number; cliAlive?: boolean; childNeeds?: number } = {},
 ): ChildWait | undefined {
@@ -104,6 +111,8 @@ export function childWait(
   const helpers = tk.steps.filter(helperRunning).map((s) => s.title)
   if (helpers.length) return { kind: 'helpers', list: helpers }
   if (runRunning(tk)) return { kind: 'workflow' }
+  const watch = activeWait(tk)
+  if (watch) return { kind: 'watch', title: waitTitle(watch) }
   if (!tk.working && x.cliAlive) return { kind: 'next' }
   return undefined
 }
