@@ -1,4 +1,4 @@
-// 对话之间的等待（ADR 0098）：子对话登记「等别的对话到某个状态」、撤掉。从 conversation.ts 分出来（小接口满了按能力再拆一个）
+// 对话之间的等待（ADR 0099）：子对话登记「等别的对话到某个状态」、撤掉。从 conversation.ts 分出来（小接口满了按能力再拆一个）
 import type { ConvWaitRequest } from '../conv-watch/index.ts'
 
 type Result = Promise<{ ok: boolean; info: string }>

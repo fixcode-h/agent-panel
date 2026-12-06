@@ -44,7 +44,7 @@ export const messagesApi = {
   /** 等你操作带到达条件时「录一段给它」：请插件开始录用户接下来的操作，返回给人看的说明 */
   recordUserAction: (id: string, actionId: string) =>
     call(userActionContract.record, { params: { id, aid: actionId }, body: {} }),
-  /** 对话等待条：已经好了继续（force）/ 不等了继续（skip）/ 撤掉不叫醒（cancel），ADR 0098 */
+  /** 对话等待条：已经好了继续（force）/ 不等了继续（skip）/ 撤掉不叫醒（cancel），ADR 0099 */
   settleWait: (id: string, waitId: string, how: 'force' | 'skip' | 'cancel') =>
     call(convWaitContract.settle, { params: { id, wid: waitId }, body: { do: how } }),
 }

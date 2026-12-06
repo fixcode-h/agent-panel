@@ -562,7 +562,7 @@ export interface ConvFacts {
   diagnosis?: boolean
   /** 有一件在等用户去做（request_user_action，见 shared/user-action.ts）：和提问一样是「等你处理」 */
   action?: boolean
-  /** 在等别的对话到某个状态（对话之间的等待，ADR 0098）：和等后台命令一样是「等结果」 */
+  /** 在等别的对话到某个状态（对话之间的等待，ADR 0099）：和等后台命令一样是「等结果」 */
   watching?: boolean
 }
 
@@ -1375,7 +1375,7 @@ export function restartUnfinished(
   if (reportPending(task)) return false
   // 在等用户去做一件事：结果由用户交回时推回来，重启后不用把它拉起来
   if (pendingAction(task)) return false
-  // 在等别的对话（ADR 0098）：到了由面板叫醒，重启后不用拉起来
+  // 在等别的对话（ADR 0099）：到了由面板叫醒，重启后不用拉起来
   if (activeWait(task)) return false
   // 用户按的暂停不回名单：弹窗默认全勾选，列出来等于推翻用户上一步的决定
   if (task.stopReason === 'user') return false
@@ -1831,7 +1831,7 @@ export function taskSummary<T extends Task>(t: T): T {
     todos: [],
     // 等你操作只留还在等的那件：侧栏「等你操作」和 convState 要它，做完的记录在完整对话里看
     userActions: (t.userActions ?? []).filter((a) => a.status === 'waiting'),
-    // 对话之间的等待只留还在等的：convState 的「等结果」、侧栏和「N 个对话在等它」要它（ADR 0098）
+    // 对话之间的等待只留还在等的：convState 的「等结果」、侧栏和「N 个对话在等它」要它（ADR 0099）
     ...(t.watch ? { watch: { waits: openWaits(t) } } : {}),
     // 只留没做完的那份计划、去掉备注和等待项：侧栏的「未完成 x/y」和 convState 的 unfinished 要它（见 taskFacts）
     plans: plan ? [{ ...plan, steps: plan.steps.map((x) => ({ ...x, note: '', waits: [], children: [] })) }] : [],

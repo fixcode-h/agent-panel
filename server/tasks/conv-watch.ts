@@ -1,5 +1,5 @@
 /**
- * 对话之间的等待（ADR 0098）：盯被等对话的变化、到了 / 等不到 / 超时叫醒等的一方、面板重启时恢复。
+ * 对话之间的等待（ADR 0099）：盯被等对话的变化、到了 / 等不到 / 超时叫醒等的一方、面板重启时恢复。
  * 判定在 shared/conv-watch/，这里只管读写、计时和叫醒；登记、撤掉、等待条按钮在 ./conv-watch-api.ts。
  * 面板按对话状态判断，不叫醒父对话 AI（设计稿 designs/子对话等待其他对话-设计稿.md 第 9 节第 1 条）。
  * 只管叫醒类（then: wake）；启动类（create_conversation 的 after）照旧由 server/tasks/after-deps.ts 处理

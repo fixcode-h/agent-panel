@@ -1,5 +1,5 @@
 /**
- * 对话之间的等待的入口（ADR 0098）：message_parent 的 wait / wait_cancel、停止时撤掉、用户插话的提醒、等待条按钮的路由。
+ * 对话之间的等待的入口（ADR 0099）：message_parent 的 wait / wait_cancel、停止时撤掉、用户插话的提醒、等待条按钮的路由。
  * 盯变化和叫醒在 ./conv-watch.ts
  */
 import { randomUUID } from 'node:crypto'

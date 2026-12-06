@@ -7,7 +7,7 @@ import { ConvWait, startWait } from '../conv-watch/index.ts'
  * 子对话之间的先后依赖（create_conversation 的 after）：B 排在 A 之后时，面板先建好 B 但不启动，
  * A 合回父对话的分支（或只读的 A 已经完成）后自动启动 B，B 要开独立分支时从合回后的提交开；
  * A 失败、没了时不启动 B，告诉父对话。以前父对话只能等 A 收尾把自己叫醒再派 B，每次接力都是父对话带着全部上下文的一整轮。
- * 2026-12-06 起这是对话之间的等待（ADR 0098）的一种：记在 B 的 Task.watch 上（then: start，条件 done），
+ * 2026-12-06 起这是对话之间的等待（ADR 0099）的一种：记在 B 的 Task.watch 上（then: start，条件 done），
  * 判定和对话自己登记的等待共用 shared/conv-watch/conditions.ts；状态的读写和启动在 server/tasks/after-deps.ts
  */
 

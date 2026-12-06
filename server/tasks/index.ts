@@ -642,7 +642,7 @@ export function tasksApi(deps: {
   const { answerChildAsk, applyAskUser, applyChildAskUser, runningConv, settleAskFromChild, settleAsks, wakeConv } =
     createAsks(scope)
   createAwaySweep(scope)
-  // 对话之间的等待：盯被等对话的变化、到了叫醒（ADR 0098）
+  // 对话之间的等待：盯被等对话的变化、到了叫醒（ADR 0099）
   const convWatch = createConvWatch(scope)
   const { deliver, expandForWorkflow, followUp, spawnChildOf, start } = createRun(scope)
   // 工作流运行（不是子对话）：父对话的 start_workflow 等工具落到这里

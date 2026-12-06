@@ -1,5 +1,5 @@
 /**
- * 对话之间的等待的接口契约（ADR 0098，写法见 ./define.ts）：等待条上的「已经好了，继续」「不等了」「取消」
+ * 对话之间的等待的接口契约（ADR 0099，写法见 ./define.ts）：等待条上的「已经好了，继续」「不等了」「取消」
  */
 import { z } from 'zod'
 import { Task } from '../schema.ts'

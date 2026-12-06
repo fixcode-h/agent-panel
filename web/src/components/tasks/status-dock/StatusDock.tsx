@@ -11,7 +11,7 @@ import { shownStatusItems, type StatusDockCtx, type StatusDockItem } from './reg
  * 项目由注册表（./registry）决定，这里只负责排版：左边一批按顺序排、项之间一道细竖线，右边一批靠右
  */
 export function StatusDock({ ctx: base, className }: { ctx: StatusDockCtx; className?: string }) {
-  // 「在等它」点开在等的那个对话（ADR 0098）
+  // 「在等它」点开在等的那个对话（ADR 0099）
   const { go } = useNav()
   const ctx: StatusDockCtx = {
     ...base,

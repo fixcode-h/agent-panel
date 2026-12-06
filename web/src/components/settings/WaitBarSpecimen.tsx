@@ -31,7 +31,7 @@ function sample(): ConvWait {
   }
 }
 
-/** 对话等待条（ADR 0098）：输入框上方那一条（展开前后）、子对话栏里的一行、状态条的「N 个对话在等它」 */
+/** 对话等待条（ADR 0099）：输入框上方那一条（展开前后）、子对话栏里的一行、状态条的「N 个对话在等它」 */
 export function WaitBarSpecimen({
   Specimen,
 }: {

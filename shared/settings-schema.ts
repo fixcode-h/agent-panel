@@ -180,7 +180,7 @@ export const ElementPicker = z.object({
 })
 export type ElementPicker = z.infer<typeof ElementPicker>
 
-/** 对话之间的等待（ADR 0098，shared/conv-watch/）：默认值见 WAIT_DEFAULTS，设置 → 通用「对话等待」 */
+/** 对话之间的等待（ADR 0099，shared/conv-watch/）：默认值见 WAIT_DEFAULTS，设置 → 通用「对话等待」 */
 export const ConvWaitSetting = z.object({
   /** message_parent 登记等待后在工具里先等多少秒再返回（ADR 0067 第 5 节），0 是马上返回 */
   inlineSec: z.number().int().min(0).max(60).catch(30).default(30),

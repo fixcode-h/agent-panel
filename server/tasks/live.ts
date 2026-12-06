@@ -57,7 +57,7 @@ export function createLive(sc: TasksScope, childCounts: ChildCounts) {
       // 名下的工作流运行（不是子对话）：在跑的算「工作流执行中」，等你确认的算「等你处理」；没有时不带
       ...(kids.runs ? { runsWorking: kids.runs } : {}),
       ...(kids.runNeeds ? { runsNeeds: kids.runNeeds } : {}),
-      // 在等它的对话（ADR 0098）：等待服务按被等对象建了索引，查一下不扫全部对话
+      // 在等它的对话（ADR 0099）：等待服务按被等对象建了索引，查一下不扫全部对话
       ...(await waitedBy(task.id)),
     })
   }

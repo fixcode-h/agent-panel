@@ -46,7 +46,7 @@ export type ChildWait =
   /** 方案子对话交了方案 / 文档定稿在等确认（ADR 0095）：stage 是阶段名，n 是这一阶段的第几版 */
   | { kind: 'design'; stage: string; n: number }
   | { kind: 'action'; title: string }
-  /** 在等别的对话到某个状态（ADR 0098）：title 是「等「A」合回」 */
+  /** 在等别的对话到某个状态（ADR 0099）：title 是「等「A」合回」 */
   | { kind: 'watch'; title: string }
   | { kind: 'next' }
 

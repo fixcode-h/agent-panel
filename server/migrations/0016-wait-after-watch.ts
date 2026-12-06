@@ -2,7 +2,7 @@ import { liftTaskFiles } from './lift-tasks.ts'
 import type { Migration } from './index.ts'
 
 /**
- * 子对话的先后依赖并进对话之间的等待（ADR 0098）：旧的 `waitAfter`（排在哪些兄弟子对话之后）换成
+ * 子对话的先后依赖并进对话之间的等待（ADR 0099）：旧的 `waitAfter`（排在哪些兄弟子对话之后）换成
  * `watch.waits` 里一条 then: start、条件 done 的等待。标题从同一份数据里的对话记录取（取不到就空着，界面退回写 id）。
  * 改完旧字段删掉，重复跑时没有旧字段的不动
  */

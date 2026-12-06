@@ -124,7 +124,7 @@ export async function conversationCaps(c: TurnCapsCtx) {
     messageParent: task.parentTaskId
       ? (text, question, options, kind, fix) => sc.messageParent(entry.task, text, question, options, kind, fix)
       : undefined,
-    // 等别的对话到某个状态（ADR 0098）：面板盯着，到了叫醒它
+    // 等别的对话到某个状态（ADR 0099）：面板盯着，到了叫醒它
     convWait: task.parentTaskId
       ? (req, signal) =>
           'cancel' in req

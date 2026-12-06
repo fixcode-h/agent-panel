@@ -104,7 +104,7 @@ export function sendRoute(s: TasksScope): Hono {
       })
     // 交回「等你操作」：先收口那件事，交给 CLI 的内容前面加一句说明，对话里显示的还是用户的原文
     const handBack = userAction && !peer ? await returnUserAction(s, id, userAction, text, attachments) : ''
-    // 在等别的对话时用户发消息：等待不撤，交给 CLI 的内容前面提醒一句（ADR 0098）
+    // 在等别的对话时用户发消息：等待不撤，交给 CLI 的内容前面提醒一句（ADR 0099）
     const lead = [handBack, cur && !peer ? s.convWatch.userNote(cur) : ''].filter(Boolean).join('\n\n')
     let prev = s.runningConv(id)
     if (prev?.task.status === 'running') {

@@ -35,7 +35,7 @@ export interface ConversationDockProps {
   teamNames: Set<string>
   openChild: string
   onOpenChild: (id: string) => void
-  /** 在等这个对话的别的对话（live.waitedBy，ADR 0098） */
+  /** 在等这个对话的别的对话（live.waitedBy，ADR 0099） */
   waitedBy?: { id: string; title: string }[]
   onResumeChild: (id: string) => void
   onAnswerChild: (childId: string, rid: string, allow: boolean, always?: boolean) => Promise<void>
@@ -103,7 +103,7 @@ export function ConversationDock(p: ConversationDockProps) {
             <FlowBar task={task} blocked={p.blocked} resuming={p.resuming} onResume={p.onResume} onChange={apply} />
           )}
           {composer && <UserActionPanel task={task} onChanged={apply} />}
-          {/* 在等别的对话（message_parent 的 wait，ADR 0098）：到了面板叫醒它，用户也能直接让它继续 */}
+          {/* 在等别的对话（message_parent 的 wait，ADR 0099）：到了面板叫醒它，用户也能直接让它继续 */}
           {composer && <WaitBar task={task} onChanged={apply} />}
           {showChildren && <ChildRequestBar kids={p.kids} onOpen={p.onOpenChild} onAnswer={p.onAnswerChild} />}
           {!asksQuestion(task.requests) && (

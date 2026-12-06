@@ -267,7 +267,7 @@ function sendOf(name: string, tool: ToolUse): ToolView['send'] {
   // 节点之间、给子任务传话：收件方在工具结果里（「已交给正在执行的「测试」」），没有就用参数里的 to
   if (name === 'send_message')
     return { kind: 'chat', to: quoted || firstLine(a.to) || t('其他节点'), body: str(a.text) }
-  // 带 wait / wait_cancel 的是登记等待，不交给父对话（ADR 0098）：不画成一封信
+  // 带 wait / wait_cancel 的是登记等待，不交给父对话（ADR 0099）：不画成一封信
   if (name === 'message_parent' && (a.wait || a.wait_cancel)) return undefined
   if (name === 'message_parent') {
     const opts = Array.isArray(a.options) ? a.options.map((x, i) => `${i + 1}. ${String(x)}`).join('\n') : ''
@@ -493,7 +493,7 @@ export function panelTool(tool: ToolUse): ToolUse | null | undefined {
     case 'stop_background':
       return as(title, firstLine(a.id))
     case 'message_parent': {
-      // 登记 / 撤掉「等别的对话」（ADR 0098）：标题说在等谁，展开看原因和面板回的话
+      // 登记 / 撤掉「等别的对话」（ADR 0099）：标题说在等谁，展开看原因和面板回的话
       if (a.wait_cancel) return as(t('不等了'), firstLine(a.text), 'other', text(tool.output) || undefined)
       if (a.wait && typeof a.wait === 'object') {
         const w = a.wait as Record<string, unknown>

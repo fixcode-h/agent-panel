@@ -1,4 +1,4 @@
-/** 英文词典的一部分：对话之间的等待（ADR 0098）——等待条、条件说法、设置「对话等待」、组件样张 */
+/** 英文词典的一部分：对话之间的等待（ADR 0099）——等待条、条件说法、设置「对话等待」、组件样张 */
 export const EN_CONV_WATCH: Record<string, string> = {
   '填 {a} 到 {b} 之间的整数': 'Enter a whole number from {a} to {b}',
   对话等待: 'Conversation waits',

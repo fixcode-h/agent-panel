@@ -1,5 +1,5 @@
 /**
- * 对话之间的等待（ADR 0098）：任务上的读写和交给 Agent 的那几句话。
+ * 对话之间的等待（ADR 0099）：任务上的读写和交给 Agent 的那几句话。
  * 结构在 ./schema.ts，条件在 ./conditions.ts，查环在 ./graph.ts，界面说法在 ./text.ts；
  * 服务端的登记、盯变化、叫醒在 server/tasks/conv-watch.ts
  */

@@ -1,5 +1,5 @@
 /**
- * 等待的条件注册表（ADR 0098）：每种条件一条，按被等对话的「样子」（TargetView）判成立没有、等不等得到。
+ * 等待的条件注册表（ADR 0099）：每种条件一条，按被等对话的「样子」（TargetView）判成立没有、等不等得到。
  * 状态只认 convState（ADR 0005）：这里不另拼「做完了没」，TargetView.state 由调用方按 taskFacts / liveOf 算好传进来。
  * 加一种条件：在 CONDITIONS 里加一条，说法写进 ./text.ts 的 condLabel；不用改等待服务
  */

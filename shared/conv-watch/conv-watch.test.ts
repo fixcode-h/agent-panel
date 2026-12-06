@@ -1,5 +1,5 @@
 /**
- * 对话之间的等待（ADR 0098）：条件判定、查环、等祖先的死锁、登记前的核对、收口和交给 Agent 的话。
+ * 对话之间的等待（ADR 0099）：条件判定、查环、等祖先的死锁、登记前的核对、收口和交给 Agent 的话。
  * 运行：npm run test:unit
  */
 import assert from 'node:assert/strict'

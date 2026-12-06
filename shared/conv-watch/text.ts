@@ -1,5 +1,5 @@
 /**
- * 对话之间的等待的说法（ADR 0098）：界面用 t()，给 Agent 的话固定中文（提示词不翻译，用 inLang('zh') 取）
+ * 对话之间的等待的说法（ADR 0099）：界面用 t()，给 Agent 的话固定中文（提示词不翻译，用 inLang('zh') 取）
  */
 import { t } from '../i18n.ts'
 import type { ConvWait, WaitState } from './schema.ts'

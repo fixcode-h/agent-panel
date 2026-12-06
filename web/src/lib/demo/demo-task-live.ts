@@ -37,7 +37,7 @@ export function demoLive(
     childrenNeeds: c.childrenNeeds,
     ...(c.runsWorking ? { runsWorking: c.runsWorking } : {}),
     ...(c.runsNeeds ? { runsNeeds: c.runsNeeds } : {}),
-    // 在等它的对话（ADR 0098）：演示里对话少，直接扫一遍
+    // 在等它的对话（ADR 0099）：演示里对话少，直接扫一遍
     ...(waiters.length ? { waitedBy: waiters } : {}),
   })
 }

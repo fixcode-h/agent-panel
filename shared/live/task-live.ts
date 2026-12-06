@@ -65,7 +65,7 @@ export const TaskLive = z.object({
   /** 名下停在等用户确认的工作流运行数（交给父对话代答的不算）：有它时父对话是「等你处理」。没有时不带 */
   runsNeeds: z.number().int().min(0).optional(),
   /**
-   * 在等这个对话的别的对话（message_parent 的 wait，ADR 0098）：状态条右边「N 个对话在等它」。
+   * 在等这个对话的别的对话（message_parent 的 wait，ADR 0099）：状态条右边「N 个对话在等它」。
    * 记录只在等的一方，服务端按等待服务的索引给（server/tasks/conv-watch.ts），没有时不带
    */
   waitedBy: z.array(z.object({ id: z.string(), title: z.string() })).optional(),

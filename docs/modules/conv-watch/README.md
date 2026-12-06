@@ -7,7 +7,7 @@
 - 关键词：等待、wait、watch、等别的对话、after、条件、叫醒、WaitBar、在等它
 - 更新：2026-12-06
 
-为什么这么定见 [ADR 0098](../../adr/0098-conv-watch.md)。
+为什么这么定见 [ADR 0099](../../adr/0099-conv-watch.md)。
 
 ## 怎么用
 

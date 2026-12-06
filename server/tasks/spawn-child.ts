@@ -150,7 +150,7 @@ export function createSpawnChild(sc: TasksScope) {
       ...(fix && !bug && { bug: { kind: 'fix' as const } }),
       ...(design && !bug && !fix && { child: { design: TaskDesign.parse({}) } }),
       ...(edits && project.childIsolation === 'worktree' && { editFirst: true }),
-      // 排在别的子对话之后：记成一条对话之间的等待（then: start，ADR 0098），前置都合回后由面板启动
+      // 排在别的子对话之后：记成一条对话之间的等待（then: start，ADR 0099），前置都合回后由面板启动
       ...(waiting && {
         status: 'stopped' as const,
         stopReason: 'after' as const,

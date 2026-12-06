@@ -18,7 +18,7 @@ export interface StatusDockCtx {
   onOpenChild: (id: string) => void
   onCloseChild: () => void
   onResumeChild: (id: string) => void
-  /** 在等这个对话的别的对话（live.waitedBy，ADR 0098）；不给就不显示 */
+  /** 在等这个对话的别的对话（live.waitedBy，ADR 0099）；不给就不显示 */
   waitedBy?: { id: string; title: string }[]
   /** 打开在等它的那个对话 */
   onOpenTask?: (id: string) => void

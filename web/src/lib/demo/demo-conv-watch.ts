@@ -1,5 +1,5 @@
 /**
- * 演示后端的对话等待（ADR 0098）：等待条上的「已经好了」「不等了」「取消等待」。
+ * 演示后端的对话等待（ADR 0099）：等待条上的「已经好了」「不等了」「取消等待」。
  * 和正式后端（server/tasks/conv-watch.ts 的 settle）同一份收口逻辑：结束这条、放开计划里卡住的那一步、叫醒（演示里写进对话）
  */
 import { endWait, wakeLetter, type WaitState } from '@shared/conv-watch'

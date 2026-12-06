@@ -16,7 +16,7 @@ const RANGE: Record<Key, [number, number]> = {
 }
 
 /**
- * 设置 →「常规」里的「对话等待」一组（ADR 0098，子对话用 message_parent 的 wait 等别的对话）。
+ * 设置 →「常规」里的「对话等待」一组（ADR 0099，子对话用 message_parent 的 wait 等别的对话）。
  * 自己保存 settings.convWait：填的数合法就存，设置页的自动保存带上最新值（settings-value.ts）
  */
 export function ConvWaitGroup() {

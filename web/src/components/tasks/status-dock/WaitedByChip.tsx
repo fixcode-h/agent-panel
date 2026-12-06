@@ -3,7 +3,7 @@ import { t } from '@shared/i18n'
 import type { StatusDockCtx } from './registry'
 
 /**
- * 状态条右边的「N 个对话在等它」（ADR 0098）：别的对话用 message_parent 的 wait、或排在它后面（after）在等这个对话。
+ * 状态条右边的「N 个对话在等它」（ADR 0099）：别的对话用 message_parent 的 wait、或排在它后面（after）在等这个对话。
  * 只是告诉你它被等着，不要你处理；点一下打开第一个在等的
  */
 export function WaitedByChip({
