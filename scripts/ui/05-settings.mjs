@@ -189,23 +189,9 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await mdTable.locator('[data-table="full"]').click()
   await check(p, '设置-Markdown样式-表格全屏', ['3 行 · 3 列', 'Markdown.tsx'])
   await p.keyboard.press('Escape')
-  // 长表限高：限到 2 行时表格在自己里面滚，表头钉在顶上
-  await p.getByRole('slider', { name: '长表限高行数' }).fill('2')
-  await p
-    .waitForFunction(() => document.getElementById('md-style')?.textContent?.includes('--md-table-rows'), null, {
-      timeout: 5000,
-    })
-    .catch(() => errors.push('设置-Markdown样式：改了长表限高后 #md-style 里应该有 --md-table-rows'))
-  await mdTable.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  await mdTable.locator('table').evaluate((el) => (el.scrollTop = 40))
-  await check(p, '设置-Markdown样式-长表限高')
-  const stuck = await mdTable.evaluate((el) => {
-    const t = el.querySelector('table').getBoundingClientRect().top
-    return Math.abs(el.querySelector('th').getBoundingClientRect().top - t) < 3
-  })
-  if (!stuck) errors.push('设置-Markdown样式：长表限高后往下滚，表头应该钉在表格顶上')
-  const limited = await mdTable.locator('table').evaluate((el) => el.scrollHeight > el.clientHeight + 10)
-  if (!limited) errors.push('设置-Markdown样式：长表限高 2 行后表格应该限高、在表格里滚动')
+  // 表格不限高：整张展开，不在表格里滚动（用户 2026-12-06 去掉了「长表限高」）
+  const limited = await mdTable.locator('table').evaluate((el) => el.scrollHeight > el.clientHeight + 2)
+  if (limited) errors.push('设置-Markdown样式：表格应该整张展开，不在表格里滚动')
   await p.getByRole('button', { name: '全部恢复默认' }).click()
   await p.getByRole('dialog').getByRole('button', { name: '恢复默认', exact: true }).click()
   if (await p.evaluate(() => document.getElementById('md-style')?.textContent))
