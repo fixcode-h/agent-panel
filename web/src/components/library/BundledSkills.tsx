@@ -1,17 +1,20 @@
-import { useMemo } from 'react'
-import { Check, Download, Loader2, Package, RefreshCw } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { BrushCleaning, Package, TriangleAlert } from 'lucide-react'
+import { getCli } from '@shared/clis'
 import { BUNDLED_CATEGORIES, type BundledSkill } from '@shared/library'
 import { t } from '@shared/i18n'
 import { Button } from '@/components/ui/button'
 import { GroupHeader, ListEmpty, ListGroup, ListItem } from '@/components/layout/ListPane'
-import { BUNDLED_INSTALL_ALL, BUNDLED_STATUS_LABEL, BUNDLED_UPDATE_ALL } from '@/lib/use-bundled-skills'
+import { cliColor } from '@/lib/cli-style'
+import { AgentDirCleanupDialog, useAgentDirScan } from '@/components/library/agent-install/AgentDirCleanup'
 
 /** 分类的显示名：没在 BUNDLED_CATEGORIES 里的分类直接用目录名 */
 export const categoryLabel = (id: string) => BUNDLED_CATEGORIES.find((c) => c.id === id)?.label ?? id
 
 /**
  * 面板自带的 Skill 列表（左栏）：按分类分组，点一项右边看详情。
- * 这些技能统一装在面板数据目录的 bundled-skills/，所有 Agent 共用（ADR 0083）；源是仓库 skills/ 下随版本发布的那一份。
+ * 这些技能统一装在面板数据目录的 bundled-skills/，自动更新、所有 Agent 共用（ADR 0083、0094）；
+ * 行尾的颜色点是另外装到了哪些 Agent 自己的目录，「仅面板」标出离开面板用不了的
  */
 export function BundledSkills({
   query,
@@ -56,13 +59,23 @@ export function BundledSkills({
               title={i.name}
               subtitle={i.description || t('没有说明')}
               monoSubtitle={false}
-              // 只标装了的和改过的：没装是大多数，每行都写「未安装」只是噪音
+              // 装到了哪些 Agent（颜色点）；只能在面板用的再标一下，免得以为能装出去直接用
               trailing={
-                i.status.shared === 'changed' ? (
-                  <span className="shrink-0 text-caption text-warning">{BUNDLED_STATUS_LABEL.changed}</span>
-                ) : i.status.shared === 'same' ? (
-                  <span role="img" aria-label={BUNDLED_STATUS_LABEL.same} title={BUNDLED_STATUS_LABEL.same}>
-                    <Check className="h-3.5 w-3.5 shrink-0 text-success" />
+                i.agents?.length || i.portability?.level === 'panel-only' ? (
+                  <span
+                    className="flex shrink-0 items-center gap-1"
+                    title={
+                      i.agents?.length
+                        ? t('装到了 {cli}', { cli: i.agents.map((a) => getCli(a)?.name ?? a).join(t('、')) })
+                        : undefined
+                    }
+                  >
+                    {i.portability?.level === 'panel-only' && (
+                      <span className="mr-0.5 text-caption text-subtle">{t('仅面板')}</span>
+                    )}
+                    {i.agents?.map((a) => (
+                      <span key={a} className="h-1.5 w-1.5 rounded-full" style={{ background: cliColor(a) }} />
+                    ))}
                   </span>
                 ) : undefined
               }
@@ -75,75 +88,38 @@ export function BundledSkills({
 }
 
 /**
- * 左栏底部：装到哪、两个批量操作。
- * 详情页里也有单项的安装 / 更新，这里只管「一次处理全部」。
+ * 左栏底部：技能放在哪、自动更新；「整理 Agent 目录」把以前面板放进 Agent 目录的副本收回来（ADR 0100）。
+ * 扫到还有没整理的就在上面挂一条警告，整理完就消失
  */
-export function BundledBulkBar({
-  items,
-  busy,
-  onInstall,
-}: {
-  items: BundledSkill[] | null
-  busy: string
-  /** 批量安装：key 是 BUNDLED_INSTALL_ALL 或 BUNDLED_UPDATE_ALL */
-  onInstall: (names: string[], key: string, overwrite: boolean) => void
-}) {
-  const outdated = (items ?? []).filter((i) => i.status.shared === 'changed')
-  const missing = (items ?? []).some((i) => i.status.shared === 'missing')
-  // 一次只跑一个批量操作（都在写数据目录的 bundled-skills/）：另一个按钮变灰时说明为什么点不了
-  // 只在「别的操作在跑」时提示——自己正在跑的时候按钮是转圈的，不需要再解释
-  const waitTitle = (key: string) => (busy && busy !== key ? t('等当前操作完成') : undefined)
+export function BundledFooter({ onChanged }: { onChanged: () => void }) {
+  const scan = useAgentDirScan()
+  const [open, setOpen] = useState(false)
+  const left = scan.findings.filter((f) => f.group !== 'changed').length
   return (
     <div className="flex flex-col gap-2">
-      <p className="flex flex-wrap items-center gap-x-1.5 text-caption text-subtle">
-        {t('装到')}
-        <span className="font-mono">bundled-skills/</span>
-        {t('（面板数据目录），所有 Agent 共用；每轮只带角色用到的，其余由面板按情境推')}
+      {left > 0 && (
+        <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 px-2.5 py-1.5 text-caption leading-relaxed text-muted">
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
+          {t('Agent 自己的目录里还有 {n} 个面板以前放的技能，在终端里用 CLI 时会读到。', { n: left })}
+        </p>
+      )}
+      <p className="text-caption leading-relaxed text-subtle">
+        {t('放在 ~/.agent-panel/bundled-skills，自动更新到最新；面板按情境交给 Agent，不写进 Agent 自己的目录。')}
       </p>
-      <div className="flex items-center gap-1.5">
-        <Button
-          size="sm"
-          className="flex-1"
-          disabled={!!busy || !missing}
-          onClick={() =>
-            onInstall(
-              (items ?? []).map((i) => i.name),
-              BUNDLED_INSTALL_ALL,
-              false,
-            )
-          }
-          title={waitTitle(BUNDLED_INSTALL_ALL) ?? t('只装没有的，已经装了的不动')}
-        >
-          {busy === BUNDLED_INSTALL_ALL ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Download className="h-3.5 w-3.5" />
-          )}
-          {t('安装全部未装的')}
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          className="flex-1"
-          disabled={!!busy || !outdated.length}
-          // 只传改过的那些，按 overwrite 换回自带版本；已经一样的不动
-          onClick={() =>
-            onInstall(
-              outdated.map((i) => i.name),
-              BUNDLED_UPDATE_ALL,
-              true,
-            )
-          }
-          title={waitTitle(BUNDLED_UPDATE_ALL) ?? t('把和自带不一样的全部换回自带版本（你改过的内容会丢掉）')}
-        >
-          {busy === BUNDLED_UPDATE_ALL ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <RefreshCw className="h-3.5 w-3.5" />
-          )}
-          {t('更新全部')}
-        </Button>
-      </div>
+      <Button size="sm" variant={left ? 'primary' : 'secondary'} onClick={() => setOpen(true)}>
+        <BrushCleaning className="h-3.5 w-3.5" />
+        {t('整理 Agent 目录')}
+      </Button>
+      {open && (
+        <AgentDirCleanupDialog
+          findings={scan.findings}
+          onClose={() => setOpen(false)}
+          onDone={() => {
+            void scan.reload()
+            onChanged()
+          }}
+        />
+      )}
     </div>
   )
 }

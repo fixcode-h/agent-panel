@@ -10,6 +10,7 @@ import { EN_MCP } from './en/mcp.ts'
 import { EN_MCP_CATALOG } from './en/mcp-catalog.ts'
 import { EN_AGENT_TOOLS } from './en/agent-tools.ts'
 import { EN_PROJECT_SKILLS } from './en/project-skills.ts'
+import { EN_AGENT_SKILLS } from './en/agent-skills.ts'
 import { EN_PROJECT_SIDEBAR } from './en/project-sidebar.ts'
 import { EN_PROJECT_CAPS } from './en/project-caps.ts'
 import { EN_SCHEDULE } from './en/schedule.ts'
@@ -156,6 +157,7 @@ export const EN: Record<string, string> = {
   ...EN_MCP_CATALOG,
   ...EN_AGENT_TOOLS,
   ...EN_PROJECT_SKILLS,
+  ...EN_AGENT_SKILLS,
   ...EN_PROJECT_SIDEBAR,
   ...EN_PROJECT_CAPS,
   ...EN_SCHEDULE,

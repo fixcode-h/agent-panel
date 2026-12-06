@@ -2,6 +2,9 @@
 name: ue-cpp-architecture
 description: 写或改 Unreal Engine C++ 时的结构规则：全局服务用子系统（GameInstance / World / Editor / LocalPlayer Subsystem）不用单例，跟着 Actor 的行为做成组件、组合优于继承，无状态工具放函数库，一个类一对 .h/.cpp、头文件只放接口、前向声明代替 include；UObject 指针用 UPROPERTY / TObjectPtr / TWeakObjectPtr 守住 GC，委托和定时器成对解绑，异步回调先判有效；默认关 Tick、用事件和定时器；配置放 UDeveloperSettings、策划数据放 DataAsset / DataTable，注册表在模块启动时注册；版本差异只写在 Compat 头；流程状态用 UENUM + 转移表。格式见 cpp-code-style，查引擎 API 见 ue-cpp-engine-api。
 user-invocable: true
+compatibility: 离开 Agent 面板也能用
+metadata:
+  agent-panel: standalone
 ---
 
 # UE C++ 结构

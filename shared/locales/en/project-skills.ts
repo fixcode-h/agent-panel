@@ -50,8 +50,6 @@ export const EN_PROJECT_SKILLS: Record<string, string> = {
   先在项目设置里填好项目目录: 'Fill in the project folder in the project settings first',
   'SKILL.md 不能为空': 'SKILL.md cannot be empty',
   // 全局技能的生效方式（全局 / 按项目，工作包 W4）
-  '按项目生效的技能不装进用户目录，每轮只给打开了它的项目带上':
-    'Per-project skills are not installed in your home folder; each turn they are given only to projects that turned them on',
   '已改成按项目。下面这些被改过或目标已有同名的，留在原处没动，仍对所有项目生效：{list}':
     'Switched to per project. These were edited or already exist at the destination, so they stayed where they were and still apply to every project: {list}',
   '已改回全局。下面这些目标已有同名的，没挪回去：{list}':

@@ -2,6 +2,10 @@
 name: openspec
 description: OpenSpec 规范驱动开发的规则：前置检查（CLI 必须在 DOC_ROOT 下运行、.openspec.yaml 判定）、各阶段产物（grilling.md、proposal/specs/design/tasks、acceptance.md）与出口门禁、设计假设被证伪时的回流、延期验证与归档前证据门禁、CLI / 斜杠指令 / 直接改文件的分工和 ADR 门槛。执行 OpenSpec 流程的任一阶段、续接未归档的 change 或验收归档时使用。
 user-invocable: true
+compatibility: 为 Agent 面板写；离开面板时 set_plan 不可用，其余照常
+metadata:
+  agent-panel: enhanced
+  agent-panel-tools: set_plan
 ---
 
 # OpenSpec 开发流程

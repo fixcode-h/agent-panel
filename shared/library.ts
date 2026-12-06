@@ -1,3 +1,4 @@
+import type { PortabilityInfo } from './skills/portability.ts'
 import { z } from 'zod'
 import { t } from './i18n.ts'
 import type { ConfigFinding, ScanSummary } from './config-scan/index.ts'
@@ -217,6 +218,10 @@ export interface BundledSkill {
   plugin?: string
   /** 生效方式（见 shared/skills/activation.ts）：project 的不装进用户目录，只给打开了它的项目带上；缺省当 global */
   activation?: PluginActivation
+  /** 和面板的关联度（shared/skills/portability.ts）：决定能不能单独装到 Agent */
+  portability?: PortabilityInfo
+  /** 用户装到了哪些 Agent（CLI id，ADR 0100） */
+  agents?: string[]
 }
 
 export const BUNDLED_CATEGORIES: { id: string; label: string }[] = [

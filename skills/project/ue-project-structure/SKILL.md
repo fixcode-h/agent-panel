@@ -2,6 +2,10 @@
 name: ue-project-structure
 description: project-structure 的 UE 特化扩展，只补引擎特有的部分：.uproject / .uplugin 与模块划分、Build.cs / Target.cs 依赖、Public / Private 与导出宏、UHT 反射、PIE 与 AutomationTest / FunctionalTest、Cook 与打包、资产命名和引用规则、C++ / Blueprint / Lua 分工。在 UE 项目里确定模块边界、加依赖、碰反射和序列化、跑测试、准备 Cook 或排查构建问题、设计 Gameplay 框架时使用。通用的了解项目、找代码、判断改动位置的做法在 project-structure，两份一起用。
 user-invocable: true
+compatibility: 为 Agent 面板写；离开面板时 find、ue_gametest 不可用，其余照常
+metadata:
+  agent-panel: enhanced
+  agent-panel-tools: find, ue_gametest
 ---
 
 # UE 项目结构

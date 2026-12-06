@@ -2,6 +2,10 @@
 name: project-documentation
 description: 管理项目文档：确定 PROJECT_ROOT 与 DOC_ROOT、AGENTS.md 与文档入口的分工、模块地图与模块 README 的状态、bugs.md、按变化选择要更新的文档。项目任务开始时使用；需要初始化文档结构、阅读项目、写模块摘要、更新 CONTEXT 或架构说明、ADR、技术契约、runbook、发布说明时也使用。任何技术栈、任何版本控制系统通用的规则；版本控制的专项命令见 project-vcs。
 user-invocable: true
+compatibility: 为 Agent 面板写；离开面板时 find 不可用，其余照常
+metadata:
+  agent-panel: enhanced
+  agent-panel-tools: find
 ---
 
 # 项目文档管理

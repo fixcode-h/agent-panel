@@ -63,6 +63,8 @@ export const WEB_HOST_MODULES: Record<string, () => Promise<object>> = {
   'web/src/components/layout/ShortcutsHelp': () => import('@/components/layout/ShortcutsHelp'),
   'web/src/components/layout/SidebarTasks': () => import('@/components/layout/SidebarTasks'),
   'web/src/components/layout/rail-icons': () => import('@/components/layout/rail-icons'),
+  'web/src/components/library/agent-install/InstallToAgentDialog': () =>
+    import('@/components/library/agent-install/InstallToAgentDialog'),
   'web/src/components/projects/DirList': () => import('@/components/projects/DirList'),
   'web/src/components/projects/DirPicker': () => import('@/components/projects/DirPicker'),
   'web/src/components/settings/LocalImageSection': () => import('@/components/settings/LocalImageSection'),

@@ -2,6 +2,10 @@
 name: project-structure
 description: 弄清一个陌生或新接触的项目怎么组织、怎么构建、怎么测试、怎么运行：目录与模块划分、依赖清单、构建与测试命令、环境配置、入口与数据流、常见坑。第一次在这个项目里干活、需要确定 PROJECT_ROOT 或验证命令、或者要判断改动该放哪个模块时使用。所有项目都用这份；UE 项目在此基础上再加 ue-project-structure 的引擎特有规则。
 user-invocable: true
+compatibility: 为 Agent 面板写；离开面板时 find 不可用，其余照常
+metadata:
+  agent-panel: enhanced
+  agent-panel-tools: find
 ---
 
 # 项目结构

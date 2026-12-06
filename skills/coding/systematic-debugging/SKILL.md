@@ -2,6 +2,10 @@
 name: systematic-debugging
 description: 系统化调试：用户报的 Bug 走完整流程（立案、定位、时间线、归因含版本归因、修复设计比较候选方案、交诊断报告、修复验证、防复发），自己发现的问题走简易版；先查模块 bugs.md 历史，证据链齐了才修，修根因不修症状。遇到任何 Bug、测试失败或意外行为，在提出修复方案之前使用。
 user-invocable: true
+compatibility: 为 Agent 面板写；离开面板时 submit_diagnosis 不可用，其余照常
+metadata:
+  agent-panel: enhanced
+  agent-panel-tools: submit_diagnosis
 ---
 
 <!-- 由 shared/builtin/bug-method.ts 生成（node scripts/gen-debug-skill.mjs），不要手改：改方法只改那个文件，再重新生成 -->

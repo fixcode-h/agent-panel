@@ -727,15 +727,8 @@ export const EN_SETTINGS: Record<string, string> = {
   'AI 创建 Skill': 'Create Skill with AI',
   '还没有，点右上角的 ＋ 新建。': 'Nothing yet — click ＋ at the top right.',
   '还没有自带 Skill。': 'No bundled skills yet.',
-  '（面板数据目录），所有 Agent 共用；每轮只带角色用到的，其余由面板按情境推':
-    ' (panel data folder), shared by all agents; each turn carries only what the role uses, the panel pushes the rest when needed',
-  '（所有 Agent 共用）': ' (shared by all agents)',
-  '这个技能还有一份部署在「设置 → Agent → 说明与技能」，那份要覆盖部署一次才会更新。':
-    'This skill is also deployed from Settings → Agent → Instructions & skills; redeploy there to update that copy.',
   '二进制文件（{size}），不显示内容。': 'Binary file ({size}) — contents are not shown.',
   查看方式: 'View as',
-  '在左边选一个技能，看它带哪些文件、装没装。':
-    'Pick a skill on the left to see which files it ships and whether it is installed.',
   '本机 Agent 写出 SKILL.md，在右侧预览，确认再应用':
     'The local agent writes SKILL.md; preview it on the right and apply when happy',
   '描述你想要的 Skill，越具体越好。可以从下面的例子开始：':
@@ -764,11 +757,6 @@ export const EN_SETTINGS: Record<string, string> = {
   未部署: 'Not deployed',
   已是最新: 'Up to date',
   '内容不同，部署时旧文件备份为 .bak': 'Differs; the old file is backed up as .bak on deploy',
-  '部署好了：技能新装 {a} 个、移除 {b} 个，全局说明写入 {c} 个 Agent':
-    'Deployed: {a} skills added, {b} removed, global instructions written to {c} agents',
-  '{names} 在本机改过，没有覆盖': '{names} were changed locally and were not overwritten',
-  '全局说明在面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。选中的技能放到 {dir}/<分类>/<名字>/，默认不加载：全局说明末尾会附上技能清单，任务用得上时再去读。':
-    "The global instructions are passed with the system prompt every time the panel starts the agents selected below. They apply to all projects and are not written into the agents' own folders. Selected skills go to {dir}/<category>/<name>/ and are not loaded by default: the global instructions end with a skill list, read when a task needs one.",
   '交给哪些 Agent': 'Give to these agents',
   '也写进 Agent 的全局文件': "Also write to the agents' global files",
   '在终端里直接运行 Agent 也读得到': 'So the agents see them when you run them directly in a terminal',
@@ -792,13 +780,8 @@ export const EN_SETTINGS: Record<string, string> = {
   全局说明: 'Global instructions',
   '# 全局约束\n\n写给编码助手看、所有项目都适用的约定：语言、编码、提问方式、安全边界…':
     '# Global rules\n\nRules for coding assistants that apply to every project: language, encoding, how to ask, safety limits…',
-  '要部署的技能（已选 {n} 个）': 'Skills to deploy ({n} selected)',
   全选: 'Select all',
   全不选: 'Select none',
-  已部署: 'Deployed',
-  覆盖本机改过的技能: 'Overwrite locally changed skills',
-  '默认换成这一版自带的；不勾时保留本机改过的版本':
-    'Replaced with the bundled version by default; uncheck to keep your locally changed versions',
   部署: 'Deploy',
   // 设置左栏 2026-11-15 重新分组后的新名称
   主题与字体: 'Theme & fonts',
@@ -1310,13 +1293,6 @@ export const EN_SETTINGS: Record<string, string> = {
     'These project settings no longer match the analysis report. Apply them one by one, then click Confirm to save.',
   '{n} 个自带技能可以更新': '{n} bundled skills can be updated',
   '{n} 项部署内容有更新，需要重新部署': '{n} deployed items have updates; redeploy to sync',
-  去部署: 'Go to Deploy',
-  '{n} 个技能和这一版自带的不同：{names}。勾上下面的「覆盖本机改过的技能」再点「部署」即可更新。':
-    '{n} skills differ from this version: {names}. Check "Overwrite locally changed skills" below, then click Deploy to update.',
-  勾选覆盖: 'Check overwrite',
-  '{n} 个技能和这一版自带的不同：{names}。点「部署」即可更新。':
-    '{n} skills differ from this version: {names}. Click Deploy to update.',
-  '和自带的不同，可更新': 'Differs from bundled, update available',
   '全部推荐都已和当前设置一致，点「确认」保存': 'All recommendations match the current settings; click Confirm to save',
   没有需要调整的设置: 'No settings need changing',
   全部应用: 'Apply all',
@@ -1895,8 +1871,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '还没有参数，先在「运行」页里添加': 'No parameters yet. Add some on the “Run” tab',
   '角色设定里引用了没有的参数：{list}。执行时会原样留在提示词里，去「运行」页的参数里添加，或者改成已有的参数名。':
     'The instructions reference parameters that don’t exist: {list}. They’ll be left as-is in the prompt. Add them under Parameters on the “Run” tab, or use an existing parameter name.',
-  '插件开着时每轮自动交给 Agent，不用安装；输入框打「/{name}」可以点名用它':
-    'Handed to the agent every turn while the plugin is on, no install needed; type “/{name}” in the input to call it by name',
   '随面板版本提供，只读；要改请复制一份到自己的技能目录':
     'Ships with the panel and is read-only; copy it into your own skills folder to change it',
   '先保存修改再装到别的 Agent': 'Save your changes before installing to another agent',

@@ -2,6 +2,9 @@
 name: ts-architecture
 description: 写或改 TypeScript / JavaScript（含 React、Node 服务端）时的结构规则：按功能分目录、一个文件一个职责、index 只做导出，前后端共用的类型和校验放共享目录（zod 等 schema 一份推导类型），外部数据在入口解析一次；同类情况写成注册表 Record 加遍历而不是 switch；流程状态用联合类型 + 转移表，穷尽检查；React 组件只管展示、数据和副作用进 hooks、派生值用计算不用 effect 同步；I/O 和纯逻辑分开。格式和 lint 跟项目配置。
 user-invocable: true
+compatibility: 离开 Agent 面板也能用
+metadata:
+  agent-panel: standalone
 ---
 
 # TypeScript 结构

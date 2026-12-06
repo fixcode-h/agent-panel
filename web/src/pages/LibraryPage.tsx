@@ -18,7 +18,7 @@ import { ContextMenuItem } from '@/components/ui/menu'
 import { ListEmpty, ListItem, ListPane } from '@/components/layout/ListPane'
 import { DetailEmpty } from '@/components/layout/Detail'
 import { LibraryDetail } from '@/components/library/LibraryDetail'
-import { BundledBulkBar, BundledSkills } from '@/components/library/BundledSkills'
+import { BundledFooter, BundledSkills } from '@/components/library/BundledSkills'
 import { BundledDetail, BundledEmpty } from '@/components/library/BundledDetail'
 import { AssistDialog } from '@/components/assist/LazyAssistDialog'
 import { ScanBadge } from '@/components/ui/scan-findings'
@@ -65,7 +65,7 @@ export function LibraryPage() {
   // 自带技能有新内容：「自带 Skill」分页亮点，进去能看到在哪里更新
   const upd = useSkillUpdates()
   const updHint = sharedUpdateHint(upd)
-  // 自带技能：列表和安装动作两边都用（左栏列表、右详情、底部的批量按钮）
+  // 自带技能的列表：左栏、右详情共用一份，装到 Agent 后重读（行尾的颜色点跟着变）
   const bundled = useBundledSkills()
   // 地址里只有名字（自带技能不分 Agent）。这里用未过滤的全量找：搜索只过滤左栏，
   // 搜到别的名字时右边开着的那份不能跟着消失（和 Skill 分页同一个口径）
@@ -172,7 +172,7 @@ export function LibraryPage() {
         }
         footer={
           tab === 'bundled' ? (
-            <BundledBulkBar items={bundled.items} busy={bundled.busy} onInstall={bundled.install} />
+            <BundledFooter onChanged={() => void bundled.load()} />
           ) : (
             <p className="text-footnote leading-relaxed text-subtle">{t('放在各个 Agent 的用户目录里。')}</p>
           )
@@ -233,13 +233,7 @@ export function LibraryPage() {
 
       {tab === 'bundled' ? (
         bundledPicked ? (
-          <BundledDetail
-            key={bundledPicked.name}
-            item={bundledPicked}
-            busy={bundled.busy}
-            onInstall={bundled.install}
-            onChanged={() => void bundled.load()}
-          />
+          <BundledDetail key={bundledPicked.name} item={bundledPicked} onChanged={() => void bundled.load()} />
         ) : (
           <BundledEmpty />
         )

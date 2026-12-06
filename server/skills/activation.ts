@@ -12,7 +12,7 @@ import { CLIS } from '../../shared/clis.ts'
 import { t } from '../../shared/i18n.ts'
 import { libraryName } from '../../shared/library.ts'
 import type { SkillActivationInput, SkillActivationResult } from '../../shared/skills/activation.ts'
-import { allPluginEntries, entries, removeCopies } from '../bundled-skills.ts'
+import { allPluginEntries, entries, removeCopies, resetBundledSync, syncBundled } from '../bundled-skills.ts'
 import { log } from '../log.ts'
 import { isProjectSkill, projectSkillStore, setProjectSkill, userSkillDir } from './config.ts'
 
@@ -58,6 +58,11 @@ export async function setSkillActivation(input: SkillActivationInput): Promise<S
     const r = await removeCopies(bundled.slice(0, 1))
     out.removed.push(...r.removed)
     out.kept.push(...r.kept)
+  }
+  // 改回全局：自带技能要重新装进数据目录（同步按「这组技能」记过一次，名字没变就不会再比，所以先清掉记录）
+  if (!toProject && bundled.length) {
+    resetBundledSync()
+    await syncBundled()
   }
   log.info('skills', `技能「${name}」改成${toProject ? '按项目' : '全局'}`, {
     moved: out.moved.length,

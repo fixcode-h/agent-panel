@@ -24,25 +24,12 @@ import {
   type DeployStatus,
   type SkillUpdates,
 } from '../shared/deploy.ts'
-import { frontField } from '../shared/library.ts'
-import { resolveSkills } from '../shared/skill-guide.ts'
-import {
-  deployedRoot,
-  entries,
-  refreshCopy,
-  retireBundled,
-  bundledStore,
-  statusIn,
-  writeSkill,
-  type Entry,
-} from './bundled-skills.ts'
 import { expandHome } from './cli/extras.ts'
 import { log } from './log.ts'
 import { dataPath, readJson, writeJsonAtomic } from './store.ts'
 import { getSettings } from './settings.ts'
 import { writeTextFile } from './file-format.ts'
 import { cliSettings } from '../shared/settings.ts'
-import { isProjectSkill } from './skills/config.ts'
 
 const FILE = dataPath('config/deploy.json')
 /** 面板写进各 CLI 全局文件的内容哈希（按路径）：关掉「也写进全局文件」时只删面板写的，用户改过的留着 */
@@ -68,12 +55,6 @@ async function loadConfig(): Promise<DeployConfig> {
   return cfg
 }
 
-const describe = (e: Entry) => ({
-  name: e.name,
-  category: e.category,
-  description: frontField(e.files.get('SKILL.md')!.toString('utf8'), 'description'),
-})
-
 async function fileStatus(file: string, content: string): Promise<DeployStatus> {
   const cur = await readFile(file, 'utf8').catch(() => null)
   return cur === null ? 'missing' : cur === content ? 'same' : 'changed'
@@ -81,18 +62,9 @@ async function fileStatus(file: string, content: string): Promise<DeployStatus> 
 
 async function state(): Promise<DeployState> {
   const config = await loadConfig()
-  const all = await entries()
   const settings = await getSettings()
-  const root = skillRoot()
-  const skills = await Promise.all(
-    all.map(async (e) => ({
-      ...describe(e),
-      files: e.files.size - 1,
-      status: await statusIn(e, path.join(root, e.category)),
-    })),
-  )
-  skills.sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
-  const content = composeAgentsMd(config.agentsMd, all.filter((e) => config.skills.includes(e.name)).map(describe))
+  // 部署不再放技能（ADR 0100）：每个对话都要带的技能在「Agent 工具 → 技能」设，以前勾的迁移时并过去了
+  const content = composeAgentsMd(config.agentsMd, [])
   // 停用的 CLI 不在部署目标里出现
   const targets = await Promise.all(
     docClis()
@@ -104,52 +76,21 @@ async function state(): Promise<DeployState> {
         status: await fileStatus(docPath(d), content),
       })),
   )
-  return { config, template: deployTemplate(), skillRoot: root, skills, targets }
+  return { config, template: deployTemplate(), skillRoot: skillRoot(), skills: [], targets }
 }
 
-/** 两处装过的自带技能里和这一版自带的不同的：没装的不算要更新 */
-export async function skillUpdates(picked?: string[]): Promise<SkillUpdates> {
-  const all = await entries()
-  const changed = async (dir: (e: Entry) => string) =>
-    (await Promise.all(all.map(async (e) => ((await statusIn(e, dir(e))) === 'changed' ? e.name : '')))).filter(Boolean)
-  const root = skillRoot()
-  // 部署只更新勾选的技能；没勾选、改过的留给用户，算进来提示点就永远消不掉
-  const on = new Set(picked ?? (await loadConfig()).skills)
-  const deployed = (await changed((e) => path.join(root, e.category))).filter((n) => on.has(n))
-  return { shared: await changed(() => bundledStore()), deployed }
+/**
+ * 自带技能要不要手动更新：不用了——数据目录里的自动装、总是最新，部署也不再放技能（用户定 2026-12-06，ADR 0100）。
+ * 接口留着给旧页面，永远是空的
+ */
+export async function skillUpdates(_picked?: string[]): Promise<SkillUpdates> {
+  return { shared: [], deployed: [] }
 }
 
 export async function deploy(run: DeployRun): Promise<DeployResult> {
-  const all = await entries()
-  const root = skillRoot()
+  // 只管全局说明；技能不再往 ~/.agents/skills 放（ADR 0100），以前放的由「整理 Agent 目录」处理
   const out: DeployResult = { skills: [], kept: [], removed: [], docs: [] }
-  // 选了特化技能（例如 ue-project-structure）就连它扩展的通用技能一起部署，单独一份读不全
-  // 按项目的技能不部署到用户目录（每轮只给打开了它的项目带上），勾着也跳过，全局说明末尾的清单里也不列
-  run = { ...run, skills: resolveSkills(run.skills).filter((n) => !isProjectSkill(n)) }
-  for (const e of all) {
-    if (isProjectSkill(e.name)) continue
-    const dir = deployedRoot(e)
-    const s = await statusIn(e, dir)
-    if (run.skills.includes(e.name)) {
-      // 勾了覆盖：「自带 Skill」页装的那份装过又旧了的一起换掉，不然那边的提示点还亮着
-      if (run.overwrite && (await refreshCopy(e, bundledStore()))) out.skills.push(e.name)
-      if (s === 'same') continue
-      if (s === 'changed' && !run.overwrite) {
-        out.kept.push(e.name)
-        continue
-      }
-      await rm(path.join(dir, e.name), { recursive: true, force: true })
-      await writeSkill(e, dir)
-      if (!out.skills.includes(e.name)) out.skills.push(e.name)
-    } else if (s === 'same') {
-      // 取消勾选就是不要了；只移除和自带的完全一样的，改过的留给用户自己处理
-      await rm(path.join(dir, e.name), { recursive: true, force: true })
-      out.removed.push(e.name)
-    } else if (s === 'changed') out.kept.push(e.name)
-  }
-  // 已经下线的自带技能：和当初部署的一模一样才删，改过的留给用户
-  out.removed.push(...(await retireBundled(root)).map((x) => x.slice(x.lastIndexOf('/') + 1)))
-  const content = composeAgentsMd(run.agentsMd, all.filter((e) => run.skills.includes(e.name)).map(describe))
+  const content = composeAgentsMd(run.agentsMd, [])
   // 默认不写 CLI 的目录：启动时带上，以前写进去的清掉
   if (!run.writeFiles) out.docs.push(...(await cleanupDocs(content)))
   else if (content.trim())
@@ -219,9 +160,7 @@ export async function cleanupDocs(...contents: string[]): Promise<DeployResult['
 
 /** 这次要带给 CLI 的全局说明正文（含技能清单） */
 async function composedDoc(config: DeployConfig) {
-  const all = await entries()
-  const picked = resolveSkills(config.skills).filter((n) => !isProjectSkill(n))
-  return composeAgentsMd(config.agentsMd, all.filter((e) => picked.includes(e.name)).map(describe))
+  return composeAgentsMd(config.agentsMd, [])
 }
 
 // 模块状态：运行时，进程里第一次启动 CLI 时清一次旧的全局文件；重启后再清一次，清过的不会再动

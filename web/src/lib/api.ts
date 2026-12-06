@@ -456,8 +456,6 @@ export const api = {
     request<LibraryEntryContent>(`/library/bundled/entry?${new URLSearchParams({ name, path })}`),
   /** 技能改成全局 / 按项目：自带的和各 CLI 目录里同名的一起切（shared/skills/activation.ts） */
   setSkillActivation: (b: SkillActivationInput) => call(skillsContract.setActivation, { body: b }),
-  installBundled: (b: { names: string[]; clis: string[]; overwrite: boolean }) =>
-    request<{ done: string[]; skipped: string[] }>('/library/bundled/install', json('POST', b)),
   libraryFile: (cli: string, kind: 'skill' | 'command', name: string) =>
     request<LibraryFile>(`/library/file?cli=${cli}&kind=${kind}&name=${encodeURIComponent(name)}`),
   saveLibraryFile: (b: { cli: string; kind: 'skill' | 'command'; name: string; content: string; create?: boolean }) =>

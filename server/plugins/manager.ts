@@ -19,6 +19,7 @@ import {
 } from '../../shared/plugins/index.ts'
 import { splitByRequires } from '../../shared/plugins/requires.ts'
 import { removePluginSkills, setPluginSkillSources } from '../bundled-skills.ts'
+import { syncSkillsEverywhere } from '../skills/sync.ts'
 import { clearSlashCache } from '../slash.ts'
 import { log } from '../log.ts'
 import { getSettings, saveSettings } from '../settings.ts'
@@ -70,6 +71,8 @@ export async function reloadPlugins() {
   setPluginSkillSources(installed.map((p) => ({ id: p.manifest.id, dir: p.dir, stamp: p.installedAt })))
   const s = await getSettings()
   setEnabledPlugins(s.plugins)
+  // 插件带的技能跟着装删换：数据目录里换成最新、装到 Agent 的跟上（ADR 0100），后台跑
+  void syncSkillsEverywhere()
   // 插件带的「/」命令跟着装删换：菜单别用缓存里的旧列表
   clearSlashCache()
   await syncRuntime(
@@ -118,6 +121,8 @@ async function turnOff(p: Installed, why: string) {
   await stopPlugin(p.manifest.id)
   const content = await removeContent(pluginKeys(p.manifest), why)
   const skills = await removePluginSkills(p.manifest.id)
+  // 装到 Agent 的这个插件的「只能在面板用」的技能，没改过的一起卸掉（ADR 0100）
+  void syncSkillsEverywhere()
   return { kept: content.kept, skillsKept: skills.kept }
 }
 

@@ -17,10 +17,13 @@ export function SkillActivation({
   name,
   value,
   onChanged,
+  bundled,
 }: {
   name: string
   value: PluginActivation | undefined
   onChanged: () => void
+  /** 面板的技能（自带、插件带的）：全局时放面板数据目录、每轮交给 Agent，不在 Agent 自己的目录里（ADR 0100） */
+  bundled?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const cur = value ?? 'global'
@@ -64,7 +67,9 @@ export function SkillActivation({
       <span className="min-w-0 text-footnote text-subtle">
         {cur === 'project'
           ? t('只在项目「能力」里打开了它的项目里交给 Agent，每轮带上，不放在用户目录')
-          : t('放在用户目录，所有项目、所有对话都读得到')}
+          : bundled
+            ? t('所有项目的对话都能用，面板按情境带上；不写进 Agent 自己的目录')
+            : t('放在用户目录，所有项目、所有对话都读得到')}
         {cur === 'project' &&
           listed.length > 0 &&
           t('；{clis} 不能按会话加载技能，改成在提示里列出它的路径', { clis: listed.join(t('、')) })}

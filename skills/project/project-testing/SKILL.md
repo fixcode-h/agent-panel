@@ -2,6 +2,10 @@
 name: project-testing
 description: 项目测试的完整做法：测试先行（红-绿-重构，先写会失败的测试再实现）、怎么写好测试和避开 mock 反模式、按改动范围选单元 / 集成 / 回归、找项目自己的验证命令、区分能自动跑的和必须延期的验证、写验收证据。写新功能、修 Bug、补测试、验收改动、写验收结论时使用。
 user-invocable: true
+compatibility: 为 Agent 面板写；离开面板时 submit_verdict 不可用，其余照常
+metadata:
+  agent-panel: enhanced
+  agent-panel-tools: submit_verdict
 ---
 
 # 项目测试与验证

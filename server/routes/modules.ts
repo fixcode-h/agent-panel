@@ -3,6 +3,7 @@
  * 分成三段，是因为中间夹着 server/index.ts 自己写的几组接口（设置、角色 / 工作流 / 项目、本地目录），
  * 三段和那几组在 server/index.ts 的一张清单里按原顺序交错挂载：Hono 按登记顺序匹配，同前缀的几组（/clis、/tasks、/app）不能换位置
  */
+import { agentSkillsApi } from '../skills/agent-skills-api.ts'
 import type {
   Agent,
   AgentInput,
@@ -116,6 +117,8 @@ export function toolModules({ projects, agents }: Pick<ModuleDeps, 'projects' | 
     { prefix: '/mcp-proxy', app: mcpProxyApi({ projects }) },
     { prefix: '/config-scan', app: configScanApi() },
     { prefix: '/library', app: libraryApi() },
+    // 安装到 Agent、整理 Agent 目录（ADR 0100）
+    { prefix: '/library', app: agentSkillsApi() },
     { prefix: '/mcp-tools', app: mcpApi() },
     // 项目设置里的 MCP：项目目录里识别到的配置，项目目录按 projectId 现取
     { prefix: '/project-mcp', app: projectMcpApi({ projectPath, enableMcp }) },

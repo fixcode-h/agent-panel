@@ -57,6 +57,7 @@
     "web/src/components/layout/ShortcutsHelp",
     "web/src/components/layout/SidebarTasks",
     "web/src/components/layout/rail-icons",
+    "web/src/components/library/agent-install/InstallToAgentDialog",
     "web/src/components/projects/DirList",
     "web/src/components/projects/DirPicker",
     "web/src/components/settings/LocalImageSection",
