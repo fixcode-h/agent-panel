@@ -4,13 +4,14 @@
  * 从 UserActionPanel 拆出，那边只留调用
  */
 import { useState } from 'react'
-import { Check, Circle, CircleDot, Loader2, TriangleAlert } from 'lucide-react'
+import { CircleDot, Loader2, TriangleAlert } from 'lucide-react'
 import type { Task } from '@shared/schema'
 import { t } from '@shared/i18n'
 import type { UserAction } from '@shared/user-action'
 import { api } from '@/lib/api'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
+import { ConditionChecklist } from '@/components/ui/condition-checklist'
 
 /** 收起时一行里写的进度：「到家装预览界面 2/3」 */
 export function arrivalProgress(a: UserAction): string {
@@ -47,21 +48,7 @@ export function ArrivalChecks({ a, task, onChanged }: { a: UserAction; task: Tas
           {r?.error ? t('判断不了') : items.length ? t('自动判断中') : t('等插件开始判断…')}
         </span>
       </div>
-      {items.length > 0 && (
-        <ul className="flex flex-col gap-0.5 pl-0.5">
-          {items.map((x, i) => (
-            <li key={i} className="flex min-w-0 items-start gap-2 text-footnote">
-              {x.ok ? (
-                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" aria-label={t('已成立')} />
-              ) : (
-                <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-subtle" aria-label={t('还没成立')} />
-              )}
-              <span className="min-w-0 break-words">{x.label}</span>
-              {x.actual && <span className="ml-auto shrink-0 text-caption text-subtle">{x.actual}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ConditionChecklist items={items} />
       {r?.error && (
         <p className="flex items-start gap-1.5 text-caption text-warning">
           <TriangleAlert className="mt-px h-3 w-3 shrink-0" />

@@ -126,6 +126,7 @@ import {
 import type { AgentResult, Fail, AgentCall, HelperSpec, HelperBatch, Orchestra, EngineHost } from './host.ts'
 
 import { bindWait, finishStepNow, WRAP_UP } from '../plan/index.ts'
+import { clearStartWait } from '../conv-watch/index.ts'
 import {
   REVIEW_WRAP_NOTE,
   helperPrompt,
@@ -2393,7 +2394,7 @@ export async function runEngineTurn(host: EngineHost) {
   // 又开了一轮：上一轮停下的原因不再成立（不然图标一直挂在暂停 / 中断上）
   task.stopReason = undefined
   // 不管是前置合回后面板启动的、还是用户手动继续的，开始了就不再排在别人后面（shared/children/after.ts）
-  task.waitAfter = undefined
+  clearStartWait(task)
   // 预算按每次执行算：从这一轮开始时的用量起算（时长也从这里开始）
   task.budget = {
     ...task.budget,

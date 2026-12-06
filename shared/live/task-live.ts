@@ -31,7 +31,7 @@ export const TaskLive = z.object({
   /** 等你处理的是哪一类（state 为 needs 时） */
   need: z.enum(['answer', 'confirm', 'stage', 'action', 'workflow', 'children']).optional(),
   /** 等结果时在等什么（state 为 waiting 时） */
-  wait: z.enum(['children', 'helpers', 'background', 'workflow']).optional(),
+  wait: z.enum(['children', 'helpers', 'background', 'workflow', 'watch']).optional(),
   /** 交了 Bug 诊断报告等你确认（ADR 0045）：状态仍是执行中，短词写「报告待确认」 */
   report: z.boolean().optional(),
   /**

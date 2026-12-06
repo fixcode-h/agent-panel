@@ -104,13 +104,15 @@ export function sendRoute(s: TasksScope): Hono {
       })
     // 交回「等你操作」：先收口那件事，交给 CLI 的内容前面加一句说明，对话里显示的还是用户的原文
     const handBack = userAction && !peer ? await returnUserAction(s, id, userAction, text, attachments) : ''
+    // 在等别的对话时用户发消息：等待不撤，交给 CLI 的内容前面提醒一句（ADR 0098）
+    const lead = [handBack, cur && !peer ? s.convWatch.userNote(cur) : ''].filter(Boolean).join('\n\n')
     let prev = s.runningConv(id)
     if (prev?.task.status === 'running') {
       // 执行中：先试能实时送到 CLI 的办法（等下一句、插话、read_user_notes），
       // 都收不下就把消息记进对话，这一轮结束后马上开始新一轮接着处理
       if (!interrupt) {
         const wf = await s.expandForWorkflow(prev.task, text)
-        const expanded = handBack ? `${handBack}\n\n${wf || text}` : wf
+        const expanded = lead ? `${lead}\n\n${wf || text}` : wf
         // 附件先拷进任务的执行目录，交给 CLI 的是那一份
         const placed = await s.placeInTask(prev.task, attachments)
         const msg: TaskMessage = {
@@ -146,7 +148,7 @@ export function sendRoute(s: TasksScope): Hono {
       return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
     }
     try {
-      const prompt = handBack ? { prompt: `${handBack}\n\n${text}` } : {}
+      const prompt = lead ? { prompt: `${lead}\n\n${text}` } : {}
       return c.json(
         replied('new-turn', await s.followUp(id, { text, attachments, messageId, ...prompt, ...(peer && { peer }) })),
       )

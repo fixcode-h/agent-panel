@@ -5,7 +5,7 @@ import type { TasksScope } from './scope.ts'
 import type { RunVerdict } from '../../shared/bug/run-asks.ts'
 import type { RealContext } from '../exec/real-context.ts'
 import { randomUUID } from 'node:crypto'
-import { waitingAfter } from '../../shared/children/after.ts'
+import { afterIds, waitingAfter } from '../../shared/children/after.ts'
 import { afterTurnCleanup } from './bug-cleanup.ts'
 import { afterTurnProbe } from './bug-probe.ts'
 import { afterTurnCancel } from './diagnosis-decide.ts'
@@ -124,6 +124,13 @@ export async function conversationCaps(c: TurnCapsCtx) {
     messageParent: task.parentTaskId
       ? (text, question, options, kind, fix) => sc.messageParent(entry.task, text, question, options, kind, fix)
       : undefined,
+    // 等别的对话到某个状态（ADR 0098）：面板盯着，到了叫醒它
+    convWait: task.parentTaskId
+      ? (req, signal) =>
+          'cancel' in req
+            ? sc.convWatch.cancelOwn(task.id, req.cancel)
+            : sc.convWatch.register(task.id, req.input, signal)
+      : undefined,
     // 子对话点名「禁止子对话执行」的角色时，把它转交父对话创建（见 ADR 0019）
     forwardSpawn: task.parentTaskId ? (spec) => sc.forwardSpawn(entry.task, spec) : undefined,
     // 父对话排着的转交请求：每轮建 Orchestra 时直接派，不依赖 AI 自己想起来调 spawn_agents
@@ -183,7 +190,9 @@ export async function conversationCaps(c: TurnCapsCtx) {
           at: cur.updatedAt,
           doing: childActivityText(doing),
           waiting: waitingAfter(cur)
-            ? `排在 ${cur.waitAfter!.map((id) => `「${kids.find((x) => x.id === id)?.title ?? id}」`).join('、')} 之后，它们合回后面板自动启动`
+            ? `排在 ${afterIds(cur)
+                .map((id) => `「${kids.find((x) => x.id === id)?.title ?? id}」`)
+                .join('、')} 之后，它们合回后面板自动启动`
             : childWaitText(childWait(cur, { background: sc.pendingJobs(cur.id), cliAlive: taskCliAlive(cur.id) })),
           lastActivityAt: childLastActivity(cur),
           // 面板自动问过状态、还没回复：父对话不用再问一遍，也不用猜它有没有被叫过

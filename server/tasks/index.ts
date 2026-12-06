@@ -76,6 +76,7 @@ import { diagnosisRoutes } from './diagnosis-routes.ts'
 import { designRoutes } from './design/routes.ts'
 import { evidenceRoutes } from './evidence-routes.ts'
 import { userActionRoutes } from './user-actions.ts'
+import { createConvWatch } from './conv-watch.ts'
 import { registerListRoutes } from './list-routes.ts'
 import { createTaskFeed } from './page-feed.ts'
 import { sharedDirRoutes } from './shared-dir-routes.ts'
@@ -240,6 +241,7 @@ export function tasksApi(deps: {
     testOpts: () => testOpts,
     trackUserToChild: () => trackUserToChild,
     wakeConv: () => wakeConv,
+    convWatch: () => convWatch,
     wakeTask: () => wakeTask,
     liveOf: () => liveOf,
     withLive: () => withLive,
@@ -640,6 +642,8 @@ export function tasksApi(deps: {
   const { answerChildAsk, applyAskUser, applyChildAskUser, runningConv, settleAskFromChild, settleAsks, wakeConv } =
     createAsks(scope)
   createAwaySweep(scope)
+  // 对话之间的等待：盯被等对话的变化、到了叫醒（ADR 0098）
+  const convWatch = createConvWatch(scope)
   const { deliver, expandForWorkflow, followUp, spawnChildOf, start } = createRun(scope)
   // 工作流运行（不是子对话）：父对话的 start_workflow 等工具落到这里
   const flowRuns = createFlowRuns(scope)
@@ -694,6 +698,7 @@ export function tasksApi(deps: {
   routes.route('/', evidenceRoutes(scope))
   routes.route('/', learnRoutes(learnNow))
   routes.route('/', userActionRoutes(scope))
+  routes.route('/', convWatch.routes())
   registerReadRoutes(scope)
   routes.route('/', conversationRoutes(scope))
   const prewarmChat = (task: Task, force?: boolean): Promise<Task> => prewarmChatIn(scope, task, force)
@@ -800,6 +805,7 @@ export function tasksApi(deps: {
       disarmIdleAsk()
       disarmQuota()
       clearInterval(sweepTimer)
+      convWatch.stop()
       stopMemoryGuard()
       for (const id of live.keys()) stopTask(id, 'restart')
       // 后台命令的记录只在内存里：退出前停掉，并把发起它们的那一行收口成「被停止」，

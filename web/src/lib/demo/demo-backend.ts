@@ -34,6 +34,7 @@ import { demoAccounts } from './demo-accounts'
 import { demoChatTodos, demoChildCards, demoChildSummary } from './demo-child-summary'
 import { demoRecordAction, demoSettleAction, demoUserAction } from './demo-user-action'
 import { settleAction } from '@shared/user-action'
+import { demoSettleWait } from './demo-conv-watch'
 import { DEMO_DIFFS } from './demo-diffs'
 import { demoIntegrations } from './demo-integrations'
 import { demoHooks } from './demo-hooks'
@@ -2986,6 +2987,12 @@ function tasksRoute(
     const r = demoRecordAction(task, rid)
     persist()
     return { ...r, task }
+  }
+  // 对话等待条的三个按钮（ADR 0098）
+  if (sub === 'watch' && rid && method === 'POST') {
+    demoSettleWait(task, rid, body)
+    persist()
+    return task
   }
   if (sub === 'user-action' && rid && method === 'POST') {
     demoSettleAction(task, rid, body)

@@ -14,6 +14,7 @@ export const VISIBLE_SETTINGS = [
   'stepTimeoutMinutes',
   'idleTimeoutMinutes',
   'childIdleAskMinutes',
+  'convWait',
   'presenceGraceMinutes',
   'reclaimIdleCli',
   'lowMemoryReleasePercent',

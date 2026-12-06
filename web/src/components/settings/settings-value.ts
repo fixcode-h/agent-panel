@@ -109,6 +109,7 @@ export function buildSettings({
     // 在设置 →「数据」的保活列表里改，这里沿用原来的值
     lowMemoryReleasePercent: initial.lowMemoryReleasePercent,
     resumeAfterRestart: g.resumeRestart,
+    convWait: live?.convWait ?? initial.convWait, // ConvWaitGroup 自己保存，同上
     quotaResume: live?.quotaResume ?? initial.quotaResume, // QuotaResumeGroup 自己保存：带上最新的，别把旧值写回去
     backgroundLimit: c.bg.ok ? c.bg.n : initial.backgroundLimit,
     inlineFileKB: c.inline.ok ? c.inline.n : initial.inlineFileKB,

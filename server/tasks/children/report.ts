@@ -185,11 +185,13 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   // 并进去的阶段汇报、用户的原话已经交出去了，下一封不再重复带。
   // 随父对话（或用量上限）停下的那次 noteParent 只改计划、不发（见 noteParent 的 cascaded），留到继续后的那一封
   const sent = !(r.state === 'stopped' && (tk.stopReason === 'parent' || tk.stopReason === 'budget'))
-  if (sent && (tk.child?.pendingReport || tk.child?.userDirect)) {
+  if (sent) {
     const ce = sc.live.get(tk.id)
     const cur = ce?.task ?? tk
     setChild(cur, { pendingReport: undefined })
     setChild(cur, { userDirect: undefined })
+    // 交出去了：等它「交下一封汇报」的对话按这个时间判（shared/conv-watch/conditions.ts 的 report）
+    setChild(cur, { reportAt: new Date().toISOString() })
     if (ce) ce.rev++
     else
       await sc.store

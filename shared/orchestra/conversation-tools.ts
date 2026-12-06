@@ -174,6 +174,12 @@ export function conversationTools(oc: OrchCtx) {
         info: `${r.info}\n${wait}父对话安排好修复会发消息给你，那时这一步退回进行中，你再重跑它的编译 / 测试。`,
       }
     },
+    async waitFor(req, signal) {
+      if (!host.convWait) return { ok: false, info: '这个对话没有父对话，不能登记等待' }
+      const r = await host.convWait(req, signal)
+      host.changed(true)
+      return r
+    },
     async finishChild(id) {
       if (helper || !ctx.chat || !host.finishChild) return { ok: false, info: '这个对话没有子对话可以收尾' }
       // 就地改动期间不合回子对话：合并和就地改动搅在同一个工作区里，改动算不清、也可能互相覆盖

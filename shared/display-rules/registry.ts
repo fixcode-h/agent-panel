@@ -105,6 +105,14 @@ const BUILTIN: DisplayRule[] = [
     level: pinned,
   },
   {
+    id: 'watch',
+    title: '等别的对话的结果',
+    desc: '等的对话到了、等不到、超时，或你让它继续：决定它接下来做什么',
+    group: 'pinned',
+    match: (p) => isNote(p) && p.msg.panel === 'watch',
+    level: pinned,
+  },
+  {
     id: 'peer',
     title: '对话之间的消息',
     desc: '父对话交代的、子对话上报的',

@@ -10,6 +10,7 @@ import type { TasksScope } from './scope.ts'
 
 const { Task } = await import('../../shared/schema.ts')
 const { createAfterDeps } = await import('./after-deps.ts')
+const { waitingAfter } = await import('../../shared/children/after.ts')
 
 const at = '2026-11-11T00:00:00.000Z'
 const task = (over: Record<string, unknown>) =>
@@ -54,7 +55,11 @@ const kidB = () =>
     title: '改页面',
     status: 'stopped',
     stopReason: 'after',
-    waitAfter: ['A'],
+    watch: {
+      waits: [
+        { id: 'w1', targets: [{ id: 'A', title: '改接口' }], until: ['done'], since: at, then: 'start', by: 'parent' },
+      ],
+    },
     messages: [{ id: 'u1', role: 'user', text: '页面接新接口', at }],
   })
 
@@ -66,7 +71,7 @@ test('前置还没合回时不启动；合回后启动，清掉等待，派单�
   await x.a.releaseAfter('P')
   assert.deepEqual(x.started, [{ id: 'B', message: '页面接新接口' }])
   const b = x.map.get('B')!
-  assert.equal(b.waitAfter, undefined)
+  assert.equal(waitingAfter(b), false)
   assert.equal(b.stopReason, undefined)
   assert.equal(b.status, 'running')
   // 写回的是完整记录，不是列表里截掉消息的那份
@@ -95,7 +100,7 @@ test('父对话给在等的子对话交消息：马上开始，补充的话跟�
   const r = await x.a.startAfterNow(parent(), x.map.get('B')!, '接口还没好，先用假数据')
   assert.equal(r.ok, true, r.info)
   assert.deepEqual(x.started, [{ id: 'B', message: '页面接新接口\n\n父对话补充：接口还没好，先用假数据' }])
-  assert.equal(x.map.get('B')!.waitAfter, undefined)
+  assert.equal(waitingAfter(x.map.get('B')!), false)
   // 之后前置合回也不会再启动一次
   x.map.set('A', kidA({ mergedAt: at, status: 'done' }))
   await x.a.releaseAfter('P')

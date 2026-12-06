@@ -14,6 +14,7 @@ import { ContextParts, ContextSnapshot } from './context-breakdown.ts'
 import type { ProjectProposal } from './projects/init.ts'
 import { AskQuestion, FlowAsk, TaskRequest } from './tasks/request.ts'
 import { UserAction } from './user-action.ts'
+import { TaskWatch } from './conv-watch/schema.ts'
 import { FlowRun, WorkflowKind } from './tasks/flow-schema.ts'
 import { StopReason } from './stop-reason.ts'
 import { TaskBug } from './bug/task-bug.ts'
@@ -1969,6 +1970,8 @@ export const TaskChild = z.object({
   pendingReport: z.string().optional(),
   /** 子对话：用户直接在子对话里交代的要求（最近一条）。不再给父对话单独发消息，下一封汇报里带上，交出后清空 */
   userDirect: z.string().optional(),
+  /** 子对话：最近一封状态汇报交给父对话的时间（对话之间的等待的「交下一封汇报」条件读它，ADR 0098） */
+  reportAt: z.string().optional(),
   /**
    * 子对话：请用户决定、还没人回答的提问（父对话里也有一张对应的卡片，id 是那条消息的 id）。
    * 有它时子对话的输入框换成选择弹窗；回答、交给父对话决定或父对话转达了决定后清掉
@@ -2139,10 +2142,10 @@ export const TaskData = z.object({
   /** 父对话派单时说了要改代码（create_conversation 的 edits）：第一次执行前就开好独立分支，不中途换目录重开 */
   editFirst: z.boolean().optional(),
   /**
-   * 排在哪些兄弟子对话之后（create_conversation 的 after，见 shared/children/after.ts）：建好后停在 stopReason 'after'，
-   * 这些子对话都合回或完成后面板自动启动它，启动时清掉
+   * 对话之间的等待（ADR 0098，shared/conv-watch/）：自己用 message_parent 的 wait 登记的「等别的对话到某个状态」，
+   * 以及父对话派单时排在别的子对话之后（create_conversation 的 after，then: start；以前是 waitAfter，迁移 0016）
    */
-  waitAfter: z.array(z.string()).optional(),
+  watch: TaskWatch.optional(),
   /** 改动合回父对话所在的分支（共用目录是父对话验收）的时间：排在它后面的子对话按它判断能不能开始 */
   mergedAt: z.string().optional(),
   /**

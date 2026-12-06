@@ -6,6 +6,10 @@ import { askOptions } from '../../shared/task.ts'
 import { HANDOFF_FIELDS, handoffInput } from '../../shared/handoff.ts'
 import { overrideInput, triageInput } from '../../shared/review/gate.ts'
 import { reply, str, text, type PanelTool } from './types.ts'
+import { condIds } from '../../shared/conv-watch/conditions.ts'
+
+/** until 能写的条件：和条件注册表同一份 */
+const WAIT_UNTIL = condIds()
 
 export const MESSAGE_PARENT: PanelTool = {
   name: 'message_parent',
@@ -14,7 +18,7 @@ export const MESSAGE_PARENT: PanelTool = {
     name: 'message_parent',
     title: '回报父对话',
     description:
-      '给父对话发消息。需要父对话决定或动手（协调、拍板）时 question 设为 true，马上交给它；只是汇报阶段进展时不设，面板记下来，这一轮结束时和你的状态合成一封交给父对话（一轮只交一封，不叫醒它）。你不能直接联系其他子对话，需要配合都经过父对话。',
+      '给父对话发消息。需要父对话决定或动手（协调、拍板）时 question 设为 true，马上交给它；只是汇报阶段进展时不设，面板记下来，这一轮结束时和你的状态合成一封交给父对话（一轮只交一封，不叫醒它）。你不能直接联系其他子对话，需要配合都经过父对话。\n要等别的对话（兄弟子对话、自己的子对话、上级）到某个状态才能接着做时，带上 wait 登记：面板盯着它的状态，到了、等不到或超时都会叫醒你，不叫醒父对话；text 写为什么等。登记后计划里别的步骤不依赖它就接着做，都依赖它就结束这一轮，不要自己反复查状态或干等。用户让你不用等了时用 wait_cancel 撤掉。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -30,6 +34,46 @@ export const MESSAGE_PARENT: PanelTool = {
           description:
             'question 为 true 时可选的几种做法（2–4 个），用户可以直接点选。每项第一行是动词开头的短做法，推荐的放第一个并在末尾标「（推荐）」；换行写选了会怎样，再换行写和已定要求的对照（✓ 符合 / ✕ 冲突，每条一行）',
         },
+        wait: {
+          type: 'object',
+          description: '登记「等别的对话到某个状态再叫醒我」。带它时这条消息不交给父对话，text 只当等待的原因',
+          properties: {
+            targets: {
+              type: 'array',
+              items: { type: 'string' },
+              description: '要等的对话 id 或标题（可以写标题的一部分），最多 6 个；认不准时返回候选列表',
+            },
+            until: {
+              type: 'array',
+              items: { type: 'string', enum: [...WAIT_UNTIL] },
+              description:
+                '等到什么：done 完成（子对话是合回或置完成）/ merged 合回 / wrapup 请求收尾 / turn_end 说完这一轮（不论结果）/ idle 停下来（不在执行也不在等结果）/ needs 等用户处理 / failed 失败 / step 计划里某一步完成（写 step）/ report 交下一封汇报。不写是 done',
+            },
+            mode: {
+              type: 'string',
+              enum: ['all', 'any'],
+              description: '几个对象或几个条件时：all（默认）全部到了才叫醒，any 一个到了就叫醒',
+            },
+            step: { type: 'string', description: 'until 有 step 时：对方计划里那一步的标题或 id' },
+            ...(o.plans
+              ? {
+                  plan_step: {
+                    type: 'string',
+                    description: '被它卡住的自己计划里的步骤 id：先挂成等待中，到了退回进行中',
+                  },
+                }
+              : {}),
+            timeout_min: {
+              type: 'number',
+              description: '最多等几分钟，到点也叫醒你（带上对方此刻的状态）；不写用设置里的默认值（一般是一直等）',
+            },
+          },
+          required: ['targets'],
+        },
+        wait_cancel: {
+          type: 'string',
+          description: '撤掉自己登记的等待：写等待 id，写 all 撤掉全部。只撤不发消息时 text 写一句为什么撤',
+        },
         ...(o.plans
           ? {
               wait_fix: {
@@ -43,9 +87,39 @@ export const MESSAGE_PARENT: PanelTool = {
       required: ['text'],
     },
   }),
-  hint: (_o, at) => (at === 'child' ? 'message_parent 向父对话汇报或提问；' : ''),
-  call: async (o, a) => {
+  hint: (_o, at) =>
+    at === 'child' ? 'message_parent 向父对话汇报或提问，要等别的对话到某个状态才能接着做时带 wait 登记；' : '',
+  // wait 登记后在工具里先等一会（设置 convWait.inlineSec），要走心跳，不能让 CLI 当成卡死
+  waits: true,
+  call: async (o, a, signal) => {
     const body = str(a?.text).trim()
+    const cancel = str(a?.wait_cancel).trim()
+    if (!o.waitFor) return text('这个对话不能登记等待', true)
+    if (cancel) return reply(await o.waitFor({ cancel: cancel === 'all' ? '' : cancel }))
+    if (a?.wait && typeof a.wait === 'object') {
+      const w = a.wait as Record<string, unknown>
+      const list = (v: unknown) =>
+        (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(/[,，、]/) : [])
+          .map((x) => x.trim())
+          .filter(Boolean)
+      const tm = Number(w.timeout_min)
+      return reply(
+        await o.waitFor(
+          {
+            input: {
+              targets: list(w.targets),
+              until: list(w.until),
+              mode: w.mode === 'any' ? 'any' : 'all',
+              step: str(w.step).trim(),
+              planStep: str(w.plan_step).trim(),
+              ...(w.timeout_min !== undefined && Number.isFinite(tm) && tm >= 0 ? { timeoutMin: Math.round(tm) } : {}),
+              reason: body,
+            },
+          },
+          signal,
+        ),
+      )
+    }
     if (!body) return text('text 是空的', true)
     const options = Array.isArray(a?.options) ? a.options.map(String).filter((x: string) => x.trim()) : undefined
     return reply(await o.toParent(body, a?.question === true, options, undefined, str(a?.wait_fix).trim() || undefined))

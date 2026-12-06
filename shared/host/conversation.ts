@@ -120,7 +120,7 @@ export interface ConversationHost {
     ignoreDirty?: boolean
     /** Bug 的级别初判（task.bug.case.level 的初值） */
     level?: BugLevel
-    /** 排在哪些子对话之后（Task.waitAfter）：它们都合回后才启动 */
+    /** 排在哪些子对话之后（记成 Task.watch 里 then: start 的等待）：它们都合回后才启动 */
     after?: string[]
   }) => Promise<{ ok: boolean; id?: string; title?: string; info: string }>
   /** 给已有子对话追加消息并异步执行 */

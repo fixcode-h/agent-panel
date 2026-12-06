@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { withProjectParams } from '../../shared/builtin/core.ts'
 import { BugCase, type BugLevel } from '../../shared/bug/diagnosis-schema.ts'
 import { childAskInitial } from '../../shared/children/ask.ts'
-import { afterDecision, checkAfter } from '../../shared/children/after.ts'
+import { afterDecision, afterWait, checkAfter } from '../../shared/children/after.ts'
 import { t } from '../../shared/i18n.ts'
 import { NewTaskInput, type Agent, type Project, type Task } from '../../shared/schema.ts'
 import { newTask, taskDeleted } from '../../shared/task.ts'
@@ -100,8 +100,9 @@ export function createSpawnChild(sc: TasksScope) {
     // 先后依赖：前置都已经合回的照常马上开始；还没的先建好、停在 after，由 after-deps.ts 在前置合回时启动
     let wait: ReturnType<typeof afterDecision> | undefined
     let waitIds: string[] = []
+    let kids: Task[] = []
     if (after?.length) {
-      const kids = (await sc.store.childrenOf(parent.id)).map((k) => freshTask(sc, k))
+      kids = (await sc.store.childrenOf(parent.id)).map((k) => freshTask(sc, k))
       const ok = checkAfter(after, kids, parent.id)
       if (!ok.ok) return { ok: false, info: ok.info }
       waitIds = ok.ids
@@ -149,7 +150,14 @@ export function createSpawnChild(sc: TasksScope) {
       ...(fix && !bug && { bug: { kind: 'fix' as const } }),
       ...(design && !bug && !fix && { child: { design: TaskDesign.parse({}) } }),
       ...(edits && project.childIsolation === 'worktree' && { editFirst: true }),
-      ...(waiting && { status: 'stopped' as const, stopReason: 'after' as const, waitAfter: waitIds }),
+      // 排在别的子对话之后：记成一条对话之间的等待（then: start，ADR 0098），前置都合回后由面板启动
+      ...(waiting && {
+        status: 'stopped' as const,
+        stopReason: 'after' as const,
+        watch: {
+          waits: [afterWait(waitIds.map((id) => ({ id, title: kids.find((k) => k.id === id)?.title ?? '' })))],
+        },
+      }),
     }
     // 标题只在创建时由父对话的 Agent 分析后给一次，后续追加消息不再改标题；
     // 只有直接调接口没给时才退回用户消息开头

@@ -745,6 +745,8 @@ export interface TasksScope {
     wslDistro: string
   }
   trackUserToChild: (child: Task, text: string, fromParent?: boolean) => Promise<void>
+  /** 对话之间的等待（server/tasks/conv-watch.ts，ADR 0098）：message_parent 的 wait、等待条按钮、停止时撤掉 */
+  convWatch: import('./conv-watch.ts').ConvWatch
   wakeConv: (
     id: string,
     text: string,

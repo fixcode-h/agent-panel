@@ -10,6 +10,7 @@ import { TodoButton } from '../TodoButton'
 import { registerStatusItem } from './registry'
 import { WaitingChip, waitingChildren } from './WaitingChip'
 import { WorktreeChip } from './WorktreeChip'
+import { WaitedByChip } from './WaitedByChip'
 
 registerStatusItem({
   id: 'waiting',
@@ -64,6 +65,14 @@ registerStatusItem({
       onResume={c.onResumeChild}
     />
   ),
+})
+
+registerStatusItem({
+  id: 'waited-by',
+  order: 90,
+  side: 'end',
+  show: (c) => !!c.waitedBy?.length,
+  render: (c) => <WaitedByChip list={c.waitedBy ?? []} onOpen={(id) => c.onOpenTask?.(id)} />,
 })
 
 registerStatusItem({

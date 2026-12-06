@@ -18,12 +18,13 @@ export const PlanStatus = z.preprocess(
 export type PlanStatus = z.infer<typeof PlanStatus>
 
 /**
- * 步骤在等的东西：后台命令（编号）、子对话（id）、子任务（spawn_agents 派出的步骤 id）、等你操作（user，request_user_action 的 id）；
+ * 步骤在等的东西：后台命令（编号）、子对话（id）、子任务（spawn_agents 派出的步骤 id）、等你操作（user，request_user_action 的 id）、
+ * 等别的对话到某个状态（conv，对话之间的等待的 id，ADR 0098）；
  * 结果回来时按 kind + ref 找到挂在计划里的那一步
  */
 export const PlanWait = z.object({
   /** parent：子对话把不是自己改出来的报错交给父对话，等父对话通知修好（ref 固定 fix） */
-  kind: z.enum(['background', 'child', 'helper', 'parent', 'workflow', 'user']),
+  kind: z.enum(['background', 'child', 'helper', 'parent', 'workflow', 'user', 'conv']),
   ref: z.string(),
   label: z.string().default(''),
   state: z.enum(['waiting', 'ok', 'failed']).default('waiting'),

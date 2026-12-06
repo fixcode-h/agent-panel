@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { afterDecision, checkAfter, predState, waitingAfter, type AfterPred } from './after.ts'
+import { afterDecision, afterWait, checkAfter, predState, waitingAfter, type AfterPred } from './after.ts'
 
 const pred = (id: string, x: Partial<AfterPred> = {}): AfterPred => ({
   id,
@@ -66,7 +66,17 @@ test('after 只能写同一个父对话名下的子对话，去重去空', () =>
 })
 
 test('只有停在 after、名单不空的才算在等前置：手动继续过的（stopReason 清掉了）不再由面板启动', () => {
-  assert.equal(waitingAfter({ status: 'stopped', stopReason: 'after', waitAfter: ['A'] }), true)
-  assert.equal(waitingAfter({ status: 'running', stopReason: undefined, waitAfter: ['A'] }), false)
-  assert.equal(waitingAfter({ status: 'stopped', stopReason: 'after', waitAfter: [] }), false)
+  assert.equal(
+    waitingAfter({ status: 'stopped', stopReason: 'after', watch: { waits: [afterWait([{ id: 'A', title: 'A' }])] } }),
+    true,
+  )
+  assert.equal(
+    waitingAfter({
+      status: 'running',
+      stopReason: undefined,
+      watch: { waits: [afterWait([{ id: 'A', title: 'A' }])] },
+    }),
+    false,
+  )
+  assert.equal(waitingAfter({ status: 'stopped', stopReason: 'after', watch: { waits: [] } }), false)
 })

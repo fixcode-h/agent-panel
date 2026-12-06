@@ -1,4 +1,4 @@
-import { Bell, Bot, GitMerge, Hand, Info, RotateCw, Terminal, Waypoints, Workflow } from 'lucide-react'
+import { Bell, Bot, GitMerge, Hand, Hourglass, Info, RotateCw, Terminal, Waypoints, Workflow } from 'lucide-react'
 import { t } from '@shared/i18n'
 
 // 从 Messages.tsx 拆出来：那个文件到了行数上限。面板行（PanelRow）按 panel 字段取图标和动词
@@ -22,6 +22,8 @@ export const PANEL_KIND = {
   hook: { icon: RotateCw, verb: () => t('面板让它接着做') },
   // 等你操作结束（完成了 / 做不了 / 跳过）推回去的那一句：手的图标和「等你操作」面板一致
   action: { icon: Hand, verb: () => t('你的操作') },
+  // 对话之间的等待结束（到了 / 等不到 / 超时 / 你让它继续，ADR 0098）：沙漏和等待条一致
+  watch: { icon: Hourglass, verb: () => t('对话等待') },
 } as const
 
 /** 正文开头的【面板】【子对话状态】这类标签是说给 AI 的，界面上第一行不重复它 */

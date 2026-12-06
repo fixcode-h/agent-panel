@@ -22,6 +22,7 @@ import { SharedDirNotice } from '../SharedDirNotice'
 import { TaskMeta } from '../TaskMeta'
 import { FlowBar } from '../TaskViewParts'
 import { UserActionPanel } from '../UserActionPanel'
+import { WaitBar } from '../WaitBar'
 import { StatusDock } from '../status-dock/StatusDock'
 
 export interface ConversationDockProps {
@@ -99,6 +100,8 @@ export function ConversationDock(p: ConversationDockProps) {
             <FlowBar task={task} blocked={p.blocked} resuming={p.resuming} onResume={p.onResume} onChange={apply} />
           )}
           {composer && <UserActionPanel task={task} onChanged={apply} />}
+          {/* 在等别的对话（message_parent 的 wait，ADR 0098）：到了面板叫醒它，用户也能直接让它继续 */}
+          {composer && <WaitBar task={task} onChanged={apply} />}
           {showChildren && <ChildRequestBar kids={p.kids} onOpen={p.onOpenChild} onAnswer={p.onAnswerChild} />}
           {!asksQuestion(task.requests) && (
             <TaskRequestCard task={floatRequests(task, p.node)} onAnswered={apply} className="w-full shadow-pop" />

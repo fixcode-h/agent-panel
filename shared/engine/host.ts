@@ -15,6 +15,7 @@ import type { BugHost, OrchBug } from '../host/bug.ts'
 import type { ReviewLimitHost } from '../host/review-limit.ts'
 import type { BuildHost, OrchBuild } from '../host/build.ts'
 import type { ConversationHost, OrchConversation } from '../host/conversation.ts'
+import type { ConvWatchHost, OrchConvWatch } from '../host/conv-watch.ts'
 import type { KnowledgeHost, OrchKnowledge } from '../host/knowledge.ts'
 import type { OrchPlan, PlanHost } from '../host/plan.ts'
 import type { OrchNeeds } from '../host/needs.ts'
@@ -189,6 +190,7 @@ export interface Orchestra
     OrchCustomTools,
     OrchVcsStatus,
     OrchNeeds,
+    OrchConvWatch,
     OrchToolExposure {
   /** 调用者的节点 id */
   self: string
@@ -257,6 +259,7 @@ export interface EngineHost
     FindCodeHost,
     ToolRouteHost,
     CustomToolsHost,
+    ConvWatchHost,
     VcsStatusHost {
   task: Task
   agents: Agent[]

@@ -18,6 +18,10 @@ export interface StatusDockCtx {
   onOpenChild: (id: string) => void
   onCloseChild: () => void
   onResumeChild: (id: string) => void
+  /** 在等这个对话的别的对话（shared/conv-watch 的 waitersOf，ADR 0098）；不给就不显示 */
+  waitedBy?: { id: string; title: string; wait: import('@shared/conv-watch').ConvWait }[]
+  /** 打开在等它的那个对话 */
+  onOpenTask?: (id: string) => void
 }
 
 export interface StatusDockItem {
