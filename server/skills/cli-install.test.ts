@@ -3,7 +3,10 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { cliSkillState, installSkillToCli } from './cli-install.ts'
+
+// 装完会记账（数据目录 config/agent-installs.json）：数据目录换成临时的，store.ts 在模块顶层就算好，要在 import 之前设
+process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(os.tmpdir(), 'cli-skill-data-'))
+const { cliSkillState, installSkillToCli } = await import('./cli-install.ts')
 
 test('技能装进 CLI 的用户级技能目录：没装、一样、改过', async () => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'cli-skill-'))

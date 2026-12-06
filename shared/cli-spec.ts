@@ -657,7 +657,8 @@ export const CliSpec = z.object({
   /** 会话栏「上下文」细分里 CLI 自己那部分的估计值（见 shared/context-breakdown.ts） */
   context: CliContextBase.optional(),
   /** Skill 目录（每个子目录一个 SKILL.md）：user 是相对用户目录（~ 开头），repo 是相对项目目录 */
-  skills: Dirs.default({ user: [], repo: [] }),
+  // install：「安装到 Agent」装到哪（shared/skills/agent-dirs.ts），不写用 user[0]
+  skills: Dirs.extend({ install: z.string().optional() }).default({ user: [], repo: [] }),
   /** 自定义命令：目录下每个文件一个命令；md 是 Markdown（$ARGUMENTS 换成参数），toml 是 prompt 字段（{{args}} 换成参数） */
   commands: Dirs.extend({ format: z.enum(['md', 'toml']).default('md'), prefix: z.string().default('') }).default({
     user: [],

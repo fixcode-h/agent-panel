@@ -10,6 +10,8 @@ import type {
   McpServer,
 } from '@shared/library'
 import { frontField, treeFromPaths } from '@shared/library'
+import { portabilityOf } from '@shared/skills/portability'
+import { demoAgentSkills, demoInstalledAgents } from './demo-agent-skills'
 import { ALL_AGENTS } from '@shared/commands'
 import type { SlashCommand } from '@shared/schema'
 import { scanFiles, sortFindings, summarize } from '@shared/config-scan'
@@ -221,11 +223,11 @@ const bundledOf = (name: string) => {
     if (file.startsWith(prefix)) files.set(file.slice(prefix.length), text)
   return { category: hit[0].split('/skills/')[1].split('/')[0], files }
 }
-const installedBundled = new Map<string, BundledSkill['status'][string]>([
-  // 预置两条和自带不一样的，演示版里才看得到「更新全部」的效果
-  ['brainstorming', 'changed'],
-  ['systematic-debugging', 'changed'],
-])
+/**
+ * 自带技能的安装状态：用户定 2026-12-06 起自带技能始终自动装最新版（ADR 0100），所以都是 same；
+ * 按项目的技能不装进数据目录，记成 missing
+ */
+const installedBundled = new Map<string, BundledSkill['status'][string]>()
 /** 标成按项目的技能名（演示版记在内存里，真后端在 config/skill-activation.json） */
 const projectSkills = new Set<string>(['ue-project-structure'])
 const activationOf = (name: string) => (projectSkills.has(name) ? ('project' as const) : ('global' as const))
@@ -234,7 +236,9 @@ function bundledList(): BundledSkill[] {
   return Object.entries(BUNDLED)
     .map(([file, text]) => {
       const [category, name] = file.split('/skills/')[1].split('/')
-      const status: BundledSkill['status'] = { shared: installedBundled.get(name) ?? 'missing' }
+      const status: BundledSkill['status'] = {
+        shared: installedBundled.get(name) ?? (activationOf(name) === 'project' ? 'missing' : 'same'),
+      }
       // 文件树和真接口同一份算法（shared 的 treeFromPaths），详情页不用为演示版分叉
       const all = [...(bundledOf(name)?.files ?? new Map<string, string>())]
         .filter(([rel]) => rel !== 'SKILL.md')
@@ -249,6 +253,8 @@ function bundledList(): BundledSkill[] {
         dir: `/home/demo/.agent-panel/bundled-skills/${name}`,
         status,
         activation: activationOf(name),
+        portability: portabilityOf(text),
+        agents: demoInstalledAgents(name),
       }
     })
     .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
@@ -297,10 +303,16 @@ export function demoLibrary(
     if (!moved.length && !isBundled) throw new Error(`没有这个技能：${name}`)
     if (activation === 'project') projectSkills.add(name)
     else projectSkills.delete(name)
-    const removed = activation === 'project' && isBundled && installedBundled.get(name) === 'same' ? [name] : []
-    for (const n of removed) installedBundled.delete(n)
+    // 自带技能始终装着（见 installedBundled），改成按项目时那份就从数据目录撤掉
+    const removed = activation === 'project' && isBundled ? [name] : []
     return { name, activation, moved, removed, kept: [] }
   }
+  // 安装到 Agent、整理 Agent 目录（ADR 0100）
+  if (id === 'agent-skills' || id === 'agent-dirs')
+    return demoAgentSkills(method, seg, body, active, (name) => {
+      const hit = bundledOf(name)?.files.get('SKILL.md')
+      return hit === undefined ? null : portabilityOf(hit)
+    })
   // 自带 Skill：内容取仓库 skills/ 下的 SKILL.md，装没装记在内存里
   if (id === 'bundled') {
     // 自带 Skill 的文件内容（只读）：path 空表示 SKILL.md

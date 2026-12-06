@@ -2,6 +2,9 @@
 name: task-records
 description: 为开发任务维护低打断、可恢复、证据驱动的任务记录：按任务规模（Micro / Standard / Complex）决定记录多少，使用 tasks.md、design.md、acceptance.md、handoff.md 四个模板，勾选必须有验收证据。任务需要计划、检查点、跨会话恢复、验收证据或交付收口时使用。
 user-invocable: true
+compatibility: 离开 Agent 面板也能用
+metadata:
+  agent-panel: standalone
 ---
 
 # 任务记录

@@ -823,9 +823,76 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     errors.push(`自带Skill-详情：SKILL.md 没读出来（「${mainBundled?.slice(0, 30)}」）`)
   await check(p, '自带Skill-详情-文件内容')
 
-  // 详情页里也有单项的安装 / 更新按钮
-  if (!(await p.getByRole('button', { name: /已安装|安装|更新/ }).count()))
-    errors.push('自带Skill-详情：详情页里没有安装 / 更新按钮')
+  // 面板里的那份自动更新，详情页不再有「安装 / 更新」；主按钮是「安装到 Agent…」（ADR 0100）
+  await check(p, '自带Skill-详情-关联度', ['离开面板也能用', '自动更新，总是最新版', '装到 Agent', '安装到 Agent…'])
+  if (await p.getByRole('button', { name: /^(已安装|安装|更新)$/ }).count())
+    errors.push('自带Skill-详情：不该再有「安装 / 更新」按钮')
+  // 演示预置 coding-standards 装在 Claude Code：「装到 Agent」一行有它，带「最新」和「卸载」
+  const agentRow = p.locator('main').getByText('装到 Agent', { exact: true }).locator('..')
+  if (!(await agentRow.getByText('Claude Code').count())) errors.push('装到Agent：详情页没列出已经装到的 Claude Code')
+  // 安装弹窗：选 Agent（单选）、看路径和状态；Pi 目录里有一份不是面板装的同名技能，要提示先挪进回收站
+  await p.getByRole('button', { name: '安装到 Agent…' }).click()
+  const dlg = p.getByRole('dialog')
+  await check(p, '装到Agent-弹窗', [
+    '把 coding-standards 安装到 Agent',
+    '装到哪个 Agent',
+    '已装 · 最新',
+    '离开面板也能用',
+  ])
+  const radios = dlg.getByRole('radiogroup', { name: '装到哪个 Agent' })
+  // 默认选中第一个还没装成最新的（Claude Code 已是最新，不该默认选它）
+  if ((await radios.getByRole('radio', { checked: true }).textContent())?.includes('Claude Code'))
+    errors.push('装到Agent-弹窗：默认选中了已经是最新的 Claude Code')
+  await radios.getByRole('radio', { name: /^Pi/ }).click()
+  await check(p, '装到Agent-弹窗-同名', ['有同名技能，不是面板装的', '30 天内可以恢复'])
+  // 选已装最新的 Claude Code：安装按钮不能点
+  await radios.getByRole('radio', { name: /^Claude Code/ }).click()
+  if (!(await dlg.getByRole('button', { name: /安装到 Claude Code/ }).isDisabled()))
+    errors.push('装到Agent-弹窗：已经是最新的还能点安装')
+  // 装到 Codex：弹窗关掉、提示装到哪、详情页那一行多出 Codex
+  await radios.getByRole('radio', { name: /^Codex/ }).click()
+  await dlg.getByRole('button', { name: '安装到 Codex' }).click()
+  await dlg.waitFor({ state: 'detached', timeout: 5000 }).catch(() => errors.push('装到Agent：装完弹窗没关'))
+  await p
+    .getByText('已装到 Codex', { exact: false })
+    .first()
+    .waitFor({ timeout: 5000 })
+    .catch(() => errors.push('装到Agent：装完没有提示装到了哪里'))
+  await agentRow
+    .getByText('Codex')
+    .waitFor({ timeout: 5000 })
+    .catch(() => errors.push('装到Agent：装完详情页没出现 Codex'))
+  // 左栏这一行尾巴上的颜色点跟着多一个
+  const csRow = p.locator('section[aria-label="Skills列表"]').getByRole('button', { name: /coding-standards/ })
+  if (!(await csRow.getAttribute('title').catch(() => null)) && !(await csRow.locator('[title*="Codex"]').count()))
+    errors.push('装到Agent：左栏没标出装到了 Codex')
+  await check(p, '装到Agent-装好了', ['Codex'])
+  // 卸载：从 Codex 卸掉，那一项消失
+  await agentRow.getByRole('button', { name: '卸载' }).last().click()
+  await p
+    .getByText('已从 Codex 卸载', { exact: false })
+    .first()
+    .waitFor({ timeout: 5000 })
+    .catch(() => errors.push('装到Agent-卸载：没有提示'))
+  await agentRow
+    .getByText('Codex')
+    .waitFor({ state: 'detached', timeout: 5000 })
+    .catch(() => errors.push('装到Agent-卸载：卸完 Codex 还在'))
+  await check(p, '装到Agent-卸载后')
+  // 面板增强的技能：详情页有说明条，写出用到的面板工具；旧版装出去的那份能「更新」
+  await p
+    .getByRole('button', { name: /brainstorming/ })
+    .first()
+    .click()
+  await check(p, '自带Skill-面板增强', ['面板增强', 'set_plan', '旧版'])
+  await agentRow.getByRole('button', { name: '更新' }).click()
+  await p
+    .getByText('已更新 Codex 里的 brainstorming', { exact: false })
+    .first()
+    .waitFor({ timeout: 5000 })
+    .catch(() => errors.push('装到Agent-更新：没有提示'))
+  if (await agentRow.getByText('旧版').count()) errors.push('装到Agent-更新：更新后还标着旧版')
+  await check(p, '自带Skill-面板增强-更新后')
 
   // 文件树的目录能折叠：task-records 带 templates/，点一下收起里面的文件、再点展开
   await p
@@ -869,23 +936,42 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     .catch(() => errors.push('自带Skill-刷新：刷新后右侧不是原来那个技能的详情'))
   await check(p, '自带Skill-刷新后选中项还在')
 
-  // 一键更新：演示版预置了两条「和自带的不同」，点一下全部换回自带版本
+  // 整理 Agent 目录：演示预置了以前面板放进 Agent 目录的副本，左栏底部有警告和按钮
   await p
     .getByRole('radiogroup', { name: '种类' })
     .getByRole('radio', { name: /^自带 Skill/ })
     .click()
-  if (!(await p.getByText('和自带的不同').count())) errors.push('自带Skill：没有可更新的项，「更新全部」没法验证')
-  await p.getByRole('button', { name: '更新全部' }).click()
+  await check(p, '自带Skill-左栏底部', ['自动更新到最新', '整理 Agent 目录', '面板以前放的技能'])
+  await p.getByRole('button', { name: '整理 Agent 目录' }).click()
+  const clean = p.getByRole('dialog')
+  await check(p, '整理Agent目录-弹窗', ['面板放的，没改过', '面板放的，你改过', '你自己装到 Agent 的', 'gpt-image'])
+  // 没改过的默认勾上：取消一个，按钮上的数跟着变
+  await clean.getByRole('checkbox', { name: 'brainstorming' }).click()
+  await clean
+    .getByRole('button', { name: '移走 1 个' })
+    .waitFor({ timeout: 3000 })
+    .catch(() => errors.push('整理Agent目录：取消勾选后按钮上的数没变'))
+  // 改过的默认保留，选「移走」才算进去
+  await clean.getByRole('radiogroup', { name: 'project-testing' }).getByRole('radio', { name: '移走' }).click()
+  await clean.getByRole('button', { name: '移走 2 个' }).click()
+  await clean.waitFor({ state: 'detached', timeout: 5000 }).catch(() => errors.push('整理Agent目录：执行后弹窗没关'))
   await p
-    .getByText('和自带的不同')
+    .getByText('移走了 2 个', { exact: false })
     .first()
+    .waitFor({ timeout: 5000 })
+    .catch(() => errors.push('整理Agent目录：没有提示移走了几个'))
+  await check(p, '整理Agent目录-完成')
+  // 刚才没勾的 brainstorming 还在，警告留着；再打开只剩它
+  await p.getByRole('button', { name: '整理 Agent 目录' }).click()
+  if (await clean.getByText('gpt-image').count()) errors.push('整理Agent目录：你装的那份转成记账后不该再列出来')
+  await clean.getByRole('button', { name: '移走 1 个' }).click()
+  await clean.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
+  await p
+    .getByText('面板以前放的技能', { exact: false })
     .waitFor({ state: 'detached', timeout: 5000 })
-    .catch(() => {})
-  if (await p.getByText('和自带的不同').count()) errors.push('自带Skill-一键更新：更新后还留着「和自带的不同」')
-  // 列表里装好的只画一个对勾（读屏名「已安装」），不再每行写字
-  if (!(await p.locator('section[aria-label="Skills列表"]').getByRole('img', { name: '已安装' }).count()))
-    errors.push('自带Skill-一键更新：更新后列表里没有标成已安装')
-  await check(p, '自带Skill-一键更新')
+    .catch(() => errors.push('整理Agent目录：都整理完了警告还在'))
+  await check(p, '整理Agent目录-整理完')
+  // 你自己装的 gpt-image 转成了记账：演示里它不在自带技能里，不检查详情页
   await p.goto(base + '#/mcp')
   await check(p, 'MCP工具', ['github', 'filesystem', '按项目生效'])
   await p.getByLabel('编辑').first().click()

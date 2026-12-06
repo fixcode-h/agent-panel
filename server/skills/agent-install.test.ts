@@ -1,0 +1,131 @@
+/**
+ * 技能不写 Agent 目录（ADR 0100）：数据目录里自动装、总是最新（改过的进回收站），「安装到 Agent」记账、更新、卸载，
+ * 「整理 Agent 目录」分组。数据目录和用户目录都换成临时的：store.ts 在模块顶层就算数据目录，要在 import 之前设好
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+const home = mkdtempSync(path.join(tmpdir(), 'agent-install-'))
+process.env.AGENT_PANEL_DATA = path.join(home, 'data')
+process.env.HOME = home
+process.env.USERPROFILE = home
+// 新数据目录里 CLI 都没启用（等检测）：能装的 Agent 只列启用的，先把 Claude Code、Codex 打开
+mkdirSync(path.join(home, 'data'), { recursive: true })
+writeFileSync(
+  path.join(home, 'data', 'settings.json'),
+  JSON.stringify({ clis: { claude: { enabled: true }, codex: { enabled: true } } }),
+)
+
+const { bundledStore, entries, syncBundled, takeEditedNotice } = await import('../bundled-skills.ts')
+const { agentSkillRows, installToAgent, installedAgents, refreshAgentInstalls, uninstallFromAgent } =
+  await import('./agent-install.ts')
+const { runAgentCleanup, scanAgentDirs } = await import('./agent-cleanup.ts')
+const { recordInstalled, treeHash } = await import('./installed-record.ts')
+const { trashRoot } = await import('./trash.ts')
+
+const claudeDir = path.join(home, '.claude', 'skills')
+const shared = path.join(home, '.agents', 'skills')
+const put = async (dir: string, name: string, edit?: string) => {
+  const e = (await entries()).find((x) => x.name === name)!
+  for (const [rel, buf] of e.files) {
+    mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
+    writeFileSync(path.join(dir, rel), rel === 'SKILL.md' && edit ? edit : buf)
+  }
+}
+const trashed = (kind: string) =>
+  existsSync(path.join(trashRoot(), kind))
+    ? readdirSync(path.join(trashRoot(), kind), { recursive: true }).map(String)
+    : []
+
+test('数据目录：没有的装上、旧版换掉、改过的先进回收站再换，并提示一次', async () => {
+  // 改过的一份（不是面板装的样子）、面板装过的旧版一份（记过指纹）
+  await put(path.join(bundledStore(), 'grilling'), 'grilling', '用户改过的')
+  await put(path.join(bundledStore(), 'openspec'), 'openspec', '面板装的旧版')
+  await recordInstalled('openspec', treeHash([['SKILL.md', Buffer.from('面板装的旧版')]]))
+  // 旧版只有 SKILL.md 一个文件时指纹才对得上：openspec 有别的文件就换个说法判断
+  await syncBundled()
+  const all = await entries()
+  for (const e of all)
+    assert.equal(
+      readFileSync(path.join(bundledStore(), e.name, 'SKILL.md'), 'utf8'),
+      e.files.get('SKILL.md')!.toString('utf8'),
+      `${e.name} 是最新版`,
+    )
+  assert.ok(
+    trashed('bundled-skills').some((p) => p.endsWith('grilling')),
+    '改过的进了回收站',
+  )
+  assert.ok((await takeEditedNotice()).includes('grilling'))
+  assert.deepEqual(await takeEditedNotice(), [], '提示只给一次')
+})
+
+test('安装到 Agent：记账、面板增强的加说明、同名别人的进回收站、卸载也进回收站', async () => {
+  // 离开面板也能用的：原样装
+  const r = await installToAgent({ skill: 'coding-standards', agent: 'claude' })
+  assert.equal(r.dir, path.join(claudeDir, 'coding-standards').replaceAll('\\', '/'))
+  const e = (await entries()).find((x) => x.name === 'coding-standards')!
+  assert.equal(
+    readFileSync(path.join(claudeDir, 'coding-standards/SKILL.md'), 'utf8'),
+    e.files.get('SKILL.md')!.toString(),
+  )
+  assert.deepEqual((await installedAgents())['coding-standards'], ['claude'])
+  const rows = await agentSkillRows('coding-standards')
+  assert.equal(rows.find((x) => x.agent === 'claude')?.state, 'same')
+  // 面板增强的：副本开头多一段「不在面板里时」
+  await installToAgent({ skill: 'brainstorming', agent: 'claude' })
+  assert.match(
+    readFileSync(path.join(claudeDir, 'brainstorming/SKILL.md'), 'utf8'),
+    /不在 Agent 面板里运行时.*set_plan/,
+  )
+  // 目录里有同名别人的：先挪进回收站
+  mkdirSync(path.join(claudeDir, 'task-records'), { recursive: true })
+  writeFileSync(path.join(claudeDir, 'task-records/SKILL.md'), '用户自己的')
+  assert.equal((await agentSkillRows('task-records')).find((x) => x.agent === 'claude')?.state, 'foreign')
+  await installToAgent({ skill: 'task-records', agent: 'claude' })
+  assert.ok(trashed('agent-skills').some((p) => p.endsWith('task-records')))
+  // 改过的：标出来，自动更新不动它
+  writeFileSync(path.join(claudeDir, 'coding-standards/SKILL.md'), '我改的')
+  assert.equal((await agentSkillRows('coding-standards')).find((x) => x.agent === 'claude')?.state, 'changed')
+  await refreshAgentInstalls()
+  assert.equal(readFileSync(path.join(claudeDir, 'coding-standards/SKILL.md'), 'utf8'), '我改的')
+  // 卸载：进回收站，账上没了；不是面板装的不让卸
+  await uninstallFromAgent({ skill: 'coding-standards', agent: 'claude' })
+  assert.ok(!existsSync(path.join(claudeDir, 'coding-standards')))
+  assert.equal((await installedAgents())['coding-standards'], undefined)
+  await assert.rejects(uninstallFromAgent({ skill: 'openspec', agent: 'claude' }))
+})
+
+test('整理 Agent 目录：面板放的没改过 / 改过 / 你装的，只移走选中的，你装的转成记账', async () => {
+  await put(path.join(shared, 'workflow', 'openspec'), 'openspec') // 「部署」放的
+  await put(path.join(shared, 'grilling'), 'grilling', '我改过') // 旧版自带 Skill 页放的，改过
+  await put(path.join(claudeDir, 'project-vcs'), 'project-vcs') // 以前插件页按钮装的
+  const found = await scanAgentDirs()
+  const by = (p: string) => found.find((f) => f.path.endsWith(p))
+  assert.equal(by('workflow/openspec')?.group, 'clean')
+  assert.ok(by('workflow/openspec')?.readers.includes('codex'))
+  assert.equal(by('.agents/skills/grilling')?.group, 'changed')
+  assert.equal(by('.claude/skills/project-vcs')?.group, 'mine')
+  assert.equal(by('.claude/skills/brainstorming'), undefined, '账上的不列')
+  const r = await runAgentCleanup([by('workflow/openspec')!.path, '/etc/passwd'])
+  assert.deepEqual(r.removed, [by('workflow/openspec')!.path])
+  assert.ok(!existsSync(path.join(shared, 'workflow', 'openspec')))
+  assert.ok(existsSync(path.join(shared, 'grilling/SKILL.md')), '没选的不动')
+  assert.ok((await installedAgents())['project-vcs']?.includes('claude'), '你装的转成记账')
+  assert.equal(
+    (await scanAgentDirs()).some((f) => f.path.endsWith('project-vcs')),
+    false,
+  )
+})
+
+test('迁移 0017：部署里勾的技能改成「每个对话都带」，部署配置清空', async () => {
+  const { liftDeploySkills } = await import('../migrations/0017-deploy-skills-always.ts')
+  const deploy: Record<string, unknown> = { agentsMd: 'x', skills: ['grilling', 'openspec'] }
+  const hooks: Record<string, unknown> = { skills: { grilling: { on: false } } }
+  assert.deepEqual(liftDeploySkills(deploy, hooks), ['grilling', 'openspec'])
+  assert.deepEqual(hooks.skills, { grilling: { on: false, always: true }, openspec: { always: true } })
+  assert.deepEqual(deploy.skills, [])
+  assert.deepEqual(liftDeploySkills(deploy, hooks), [], '再跑一遍不动')
+})

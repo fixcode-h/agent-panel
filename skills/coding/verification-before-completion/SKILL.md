@@ -2,6 +2,9 @@
 name: verification-before-completion
 description: 完成前验证：声称工作完成、已修复或测试通过之前，必须先运行验证命令并确认输出，用新鲜证据说话。准备宣布完成、提交或创建 PR 之前使用。
 user-invocable: true
+compatibility: 离开 Agent 面板也能用
+metadata:
+  agent-panel: standalone
 ---
 
 # 完成前验证

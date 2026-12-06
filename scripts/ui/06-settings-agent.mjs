@@ -344,20 +344,18 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await p.getByRole('textbox', { name: '筛选模型' }).fill('astra')
   await check(p, '设置-模型目录', ['全部模型', '检查新模型', 'GPT-6.2 Astra', '在线演示不能联网检查'])
   await p.getByRole('textbox', { name: '筛选模型' }).fill('')
-  // 部署：全局说明默认在启动时带给 CLI、不写进 CLI 的目录；技能默认不选，选了再部署
+  // 部署：全局说明默认在启动时带给 CLI、不写进 CLI 的目录；技能不再在这里部署（ADR 0100），页面上写明去哪装
   await p.getByRole('button', { name: '说明与技能', exact: true }).first().click()
-  await check(p, '设置-部署', ['全局说明（AGENTS.md）', '交给哪些 Agent', '启动时带上', '要部署的技能', 'grilling'])
-  await p.getByRole('switch', { name: 'grilling' }).click()
+  await check(p, '设置-部署', ['全局说明（AGENTS.md）', '交给哪些 Agent', '启动时带上', '技能不在这里部署'])
+  if (await p.getByText('要部署的技能', { exact: false }).count()) errors.push('部署：不该再有「要部署的技能」')
+  // 打开「也写进 Agent 的全局文件」再部署：写进 CLI 的目录
+  await p.getByRole('switch', { name: '也写进 Agent 的全局文件' }).click()
   await p.getByRole('button', { name: '部署', exact: true }).last().click()
   await p
     .getByText('部署好了')
     .first()
     .waitFor({ timeout: 5000 })
     .catch(() => errors.push('部署：没有提示部署结果'))
-  await check(p, '设置-部署-完成', ['已部署', '启动时带上'])
-  // 打开「也写进 Agent 的全局文件」再部署：写进 CLI 的目录
-  await p.getByRole('switch', { name: '也写进 Agent 的全局文件' }).click()
-  await p.getByRole('button', { name: '部署', exact: true }).last().click()
   await check(p, '设置-部署-写文件', ['已是最新'])
   // 本机生图：一键安装 ComfyUI、下载推荐的模型（演示里是模拟的进度）
   await p.getByRole('button', { name: '本机生图', exact: true }).click()

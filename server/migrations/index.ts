@@ -18,6 +18,7 @@ import { knowledgeInRepoDefault } from './0013-knowledge-in-repo-default.ts'
 import { flowAsk } from './0014-flow-ask.ts'
 import { cherryPickTargets } from './0015-cherry-pick-targets.ts'
 import { waitAfterWatch } from './0016-wait-after-watch.ts'
+import { deploySkillsAlways } from './0017-deploy-skills-always.ts'
 
 /**
  * 数据目录的一次性迁移（重构文档第 6 条，ADR 见 docs/adr）。
@@ -66,6 +67,7 @@ export const MIGRATIONS: Migration[] = [
   flowAsk,
   cherryPickTargets,
   waitAfterWatch,
+  deploySkillsAlways,
 ]
 /** 当前代码认识的数据版本 */
 export const DATA_VERSION = MIGRATIONS.at(-1)!.version

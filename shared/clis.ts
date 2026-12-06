@@ -245,8 +245,12 @@ export interface CliDefinition {
   globalDoc?: string
   /** 会话栏「上下文」细分里 CLI 自己那部分的估计值和读说明文件的方式（见 shared/context-breakdown.ts） */
   context?: Partial<import('./context-breakdown.ts').CliContextBase>
-  /** Skill 目录：user 相对用户目录（~ 开头，可以用 ${ENV:-默认值}），repo 相对项目目录 */
-  skills: { user: string[]; repo: string[] }
+  /**
+   * Skill 目录：user 相对用户目录（~ 开头，可以用 ${ENV:-默认值}），repo 相对项目目录。
+   * install：「安装到 Agent」把技能装到哪（用户点了才写，面板自己从不往这里放），不写就用 user[0]；
+   * 一个目录被哪些 Agent 读由各定义的 user 和 install 反查（shared/skills/agent-dirs.ts）
+   */
+  skills: { user: string[]; repo: string[]; install?: string }
   /** 自定义命令的目录和格式 */
   commands: { user: string[]; repo: string[]; format: 'md' | 'toml'; prefix: string }
   /** 界面上的标识色 */

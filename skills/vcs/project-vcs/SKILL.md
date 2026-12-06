@@ -2,6 +2,9 @@
 name: project-vcs
 description: 项目版本控制与交付的入口规则：项目任务开始时识别 Git、Perforce、SVN 或其他版本控制，保护已有改动；修改文件后做收尾核对、合并审查与工作区清理。覆盖项目状态、变更范围、合并前读懂双方意图、验收和安全边界；涉及分支、worktree、未提交改动、合并冲突与重叠文件、工作区基线、提交前核对或项目交付时使用。本技能不绑定具体工具：识别到 Git 看本技能目录下的 git.md、Perforce 看 p4.md、SVN 看 svn.md，其他工具按项目自己的约定。
 user-invocable: true
+compatibility: 离开 Agent 面板也能用
+metadata:
+  agent-panel: standalone
 ---
 
 # 项目版本控制与交付

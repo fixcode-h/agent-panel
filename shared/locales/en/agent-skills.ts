@@ -1,0 +1,95 @@
+/** 英文词典的一部分，键是中文原文：技能装到 Agent、整理 Agent 目录、技能和面板的关联度（ADR 0100） */
+export const EN_AGENT_SKILLS: Record<string, string> = {
+  // 关联度
+  离开面板也能用: 'Works outside the panel',
+  面板增强: 'Panel-enhanced',
+  只能在面板用: 'Panel only',
+  仅面板: 'Panel only',
+  '只写规范和做法，不调用面板的工具，装到 Agent 后在终端里直接用也一样。':
+    'Only rules and practices, no panel tools; works the same when used directly in a terminal after installing to an agent.',
+  '主体离开面板也能用；其中用到面板工具的步骤离开面板时改成直接写在回复里。装到 Agent 时会在副本开头自动加一段「不在面板里时」的说明。':
+    'Mostly works outside the panel; steps that use panel tools are written straight into the reply instead. Installing to an agent adds a "when not in the panel" note at the top of the copy.',
+  '核心步骤靠面板或插件提供的工具，在终端里直接用 CLI 时这些工具不存在，Agent 照着技能去调就会失败。':
+    'Its core steps rely on tools from the panel or a plugin. Those tools do not exist when you use the CLI directly in a terminal, so the agent will fail when it follows the skill.',
+  '技能没写声明，按正文推断': 'Not declared by the skill; inferred from its text',
+  '用到的工具：': 'Tools used: ',
+  // 安装弹窗
+  '把 {name} 安装到 Agent': 'Install {name} to an agent',
+  '安装到 Agent…': 'Install to agent…',
+  安装到: 'Install to',
+  '装到哪个 Agent': 'Which agent',
+  '已装 · 最新': 'Installed · latest',
+  '已装 · 旧版': 'Installed · older version',
+  '已装 · 你改过': 'Installed · edited by you',
+  '有同名技能，不是面板装的': 'A skill with this name exists, not installed by the panel',
+  '已装到 {cli}：{dir}': 'Installed to {cli}: {dir}',
+  '勾上「仍要安装」才能安装': 'Tick "install anyway" to install',
+  '这个 Agent 里已经是最新版': 'This agent already has the latest version',
+  '面板里的对话已经能用它，不用安装。': 'Conversations in the panel can already use it; no need to install.',
+  '装的话先把目录里那份挪进 ~/.agent-panel/trash/，30 天内可以恢复。':
+    'Installing first moves the existing copy to ~/.agent-panel/trash/, recoverable for 30 days.',
+  '{names} 也会读这个目录': '{names} also read this folder',
+  '没有能装的 Agent：先在「设置 → Agent」里启用一个有用户级技能目录的 CLI。':
+    'No agent to install to: enable a CLI with a user skill folder in Settings → Agent first.',
+  '我知道离开面板用不了，仍要安装': 'I know it will not work outside the panel; install anyway',
+  '例如这个 CLI 自己也挂着面板的 MCP，或者只是想留一份看':
+    'For example, this CLI also has the panel MCP attached, or you just want a copy to read',
+  '装进去的是一份副本，给你在面板外直接用这个 CLI 时读。面板里的对话不受影响，照样用 ~/.agent-panel 里自动更新的那份；装出去的副本面板会记账，没改过的跟着自动更新，在技能详情里随时能卸载。':
+    'This installs a copy for when you use this CLI directly outside the panel. Panel conversations are unaffected and keep using the auto-updated copy in ~/.agent-panel. The panel tracks installed copies: untouched ones update automatically, and you can uninstall them any time from the skill details.',
+  '「{name}」只能在面板里用，确认仍要安装再装':
+    '"{name}" only works in the panel; confirm you want to install it anyway',
+  '「{name}」不是面板装到这个 Agent 的，面板不动它':
+    '"{name}" was not installed to this agent by the panel, so the panel leaves it alone',
+  // 详情页
+  '装到 Agent': 'Installed to',
+  旧版: 'older version',
+  你改过: 'edited by you',
+  '没有装到任何 Agent，只在面板里用': 'Not installed to any agent; used only in the panel',
+  '换成最新版，你改过的那份挪进回收站（30 天内可恢复）':
+    'Replace with the latest version; your edited copy goes to the trash (recoverable for 30 days)',
+  '已更新 {cli} 里的 {name}': 'Updated {name} in {cli}',
+  '从 {cli} 的技能目录移走，放进回收站（30 天内可恢复）':
+    'Move out of the {cli} skill folder into the trash (recoverable for 30 days)',
+  '已从 {cli} 卸载 {name}': 'Uninstalled {name} from {cli}',
+  面板里: 'In the panel',
+  '自动更新，总是最新版': 'Auto-updated, always the latest version',
+  '所有项目的对话都能用，面板按情境带上；不写进 Agent 自己的目录':
+    "Usable in every project's conversations, brought in by the panel when relevant; never written to the agent's own folder",
+  '在左边选一个技能，看它带哪些文件、能不能装到 Agent。':
+    'Pick a skill on the left to see its files and whether it can be installed to an agent.',
+  '装到了 {cli}': 'Installed to {cli}',
+  // 列表底部、整理 Agent 目录
+  '放在 ~/.agent-panel/bundled-skills，自动更新到最新；面板按情境交给 Agent，不写进 Agent 自己的目录。':
+    "Kept in ~/.agent-panel/bundled-skills and auto-updated; the panel hands them to agents when relevant and never writes them to the agent's own folder.",
+  'Agent 自己的目录里还有 {n} 个面板以前放的技能，在终端里用 CLI 时会读到。':
+    "{n} skill(s) the panel placed earlier are still in agents' own folders and get read when you use the CLI in a terminal.",
+  '整理 Agent 目录': 'Clean up agent folders',
+  '你改过的自带技能 {names} 已换成最新版，改过的那份放进了 ~/.agent-panel/trash/bundled-skills/，30 天内可以找回。':
+    'Built-in skills you edited ({names}) were replaced with the latest version; your edited copies are in ~/.agent-panel/trash/bundled-skills/ for 30 days.',
+  '会读到它的 Agent：{names}': 'Read by: {names}',
+  '只能在面板用，留在 Agent 目录里会让 Agent 调不存在的工具':
+    'Panel only; leaving it in the agent folder makes the agent call tools that do not exist',
+  '移走了 {n} 个，{m} 个你装的转成了面板记账': 'Moved out {n}; {m} you installed are now tracked by the panel',
+  '移走了 {n} 个': 'Moved out {n}',
+  '移走的放进 ~/.agent-panel/trash/agent-skills/，30 天内可以恢复':
+    'Moved items go to ~/.agent-panel/trash/agent-skills/, recoverable for 30 days',
+  '移走 {n} 个': 'Move out {n}',
+  'Agent 目录里没有面板以前放的技能，不用整理。':
+    'No skills placed by the panel in agent folders; nothing to clean up.',
+  '以前的面板把下面这些技能放进了 Agent 自己的目录，你在终端里直接用 CLI 时会读到它们。面板里的对话已经改成从 ~/.agent-panel 带技能，不需要这些副本。圆点是会读到它的 Agent。':
+    "Earlier versions of the panel put these skills in agents' own folders, so they get read when you use the CLI directly in a terminal. Panel conversations now bring skills from ~/.agent-panel and do not need these copies. The dots show which agents read each one.",
+  '面板放的，没改过': 'Placed by the panel, untouched',
+  '和面板某一版一模一样，默认移走。': 'Identical to a panel version; moved out by default.',
+  '面板放的，你改过': 'Placed by the panel, edited by you',
+  '和面板的每一版都不同，默认保留在原处；不要了就选「移走」。':
+    'Differs from every panel version; kept in place by default. Choose "Move out" if you no longer need it.',
+  保留: 'Keep',
+  移走: 'Move out',
+  '你自己装到 Agent 的': 'Installed to agents by you',
+  '从插件页「安装到 Claude Code」这类入口装的，算你装的：转成面板记账、留在原处，以后在技能详情里更新或卸载。':
+    'Installed from places like a plugin\'s "Install to Claude Code" button. These count as yours: the panel starts tracking them in place, and you can update or uninstall them from the skill details.',
+  // 设置 → 部署
+  '部署好了：全局说明写入 {n} 个 Agent': 'Deployed: global instructions written to {n} agent(s)',
+  '全局说明在面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。技能不在这里部署：面板的技能自动装在 ~/.agent-panel 里交给 Agent，要在面板外用就到「Skills → 自带 Skill」里把单个技能安装到 Agent。':
+    "Global instructions go into the system prompt every time the panel starts one of the agents below. They apply to all projects and are not written to the agent's own folder. Skills are not deployed here: the panel keeps them in ~/.agent-panel and hands them to agents. To use one outside the panel, install it to an agent from Skills → Bundled skills.",
+}

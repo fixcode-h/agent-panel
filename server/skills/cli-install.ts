@@ -1,5 +1,8 @@
 /**
- * 把一份技能（一个带 SKILL.md 的目录）装进某个 CLI 的用户级技能目录（定义里 skills.user 的第一个，例如 Claude Code 的 ~/.claude/skills）。
+ * 旧接口（插件接口里开放过，gpt-image 1.x 在用）：把一份技能目录装进某个 CLI 的技能目录。
+ * 新代码用 server/skills/agent-install.ts（按面板的技能装、带关联度提示、记账、能卸载，ADR 0100）；
+ * 这里保留同样的签名，目录改按注册表的安装目录（shared/skills/agent-dirs.ts），装完照样记账。
+ * 原说明：把一份技能（一个带 SKILL.md 的目录）装进某个 CLI 的用户级技能目录（例如 Claude Code 的 ~/.claude/skills）。
  * 面板自己对话里的插件技能按需推送，不用装（ADR 0083）；这里是给用户在面板外直接用 CLI 时也能用（用户 2026-12-02
  * 「插件设置里增加一个按钮将技能安装到 Claude 中」）。做成共用的：任何插件都按「CLI id + 技能目录」调，不各自去猜目录。
  */
@@ -9,17 +12,14 @@ import path from 'node:path'
 import { getCli } from '../../shared/clis.ts'
 import { t } from '../../shared/i18n.ts'
 import { readTree } from '../bundled-skills.ts'
-import { userSkillDir } from './config.ts'
+import { agentSkillRoot, recordManualInstall } from './agent-install.ts'
 
 export type CliSkillState = 'missing' | 'same' | 'changed'
 
 /** 这个 CLI 的用户级技能目录；CLI 不认识或没有用户级技能目录时抛错 */
 export function cliSkillRoot(cli: string) {
-  const def = getCli(cli)
-  if (!def) throw new Error(t('不认识的 CLI：{cli}', { cli }))
-  const root = userSkillDir(def)
-  if (!root) throw new Error(t('{cli} 没有用户级的技能目录', { cli: def.name }))
-  return root
+  if (!getCli(cli)) throw new Error(t('不认识的 CLI：{cli}', { cli }))
+  return agentSkillRoot(cli)
 }
 
 const checkName = (name: string) => {
@@ -46,5 +46,6 @@ export async function installSkillToCli(cli: string, name: string, srcDir: strin
   await rm(dir, { recursive: true, force: true })
   await mkdir(path.dirname(dir), { recursive: true })
   await cp(srcDir, dir, { recursive: true })
+  await recordManualInstall(name, cli, dir)
   return dir
 }

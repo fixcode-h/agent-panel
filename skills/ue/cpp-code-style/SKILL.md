@@ -2,6 +2,9 @@
 name: cpp-code-style
 description: 编写或修改 C++ / Unreal Engine C++ 代码时使用；规定换行（非必要不换行、不按字数或列宽换行，只在代码块、初始化列表、多行初始化、lambda 体、多行字符串处换行，日志调用写一行）、声明与实现顺序、Tab 缩进与列对齐、初始化列表、if/switch 格式、命名与常用写法、校验与防御（什么时候判空、校验，避免过度防御）、避开静态分析告警的写法（循环里的 lambda 谓词、判空后解引用）、注释、日志（格式 `[模块英文名] 类名=>函数名  具体日志内容`，标签用模块英文名、不用中文，日志内容全英文，避免高频日志），以及 UE 反射宏和模块导出宏的用法。只约束新写的代码；不用于 Lua 或 Build.cs。
 user-invocable: true
+compatibility: 离开 Agent 面板也能用
+metadata:
+  agent-panel: standalone
 ---
 
 # C++ 代码格式（含 Unreal Engine）

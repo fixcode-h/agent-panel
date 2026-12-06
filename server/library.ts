@@ -27,6 +27,7 @@ import { expandHome } from './cli/extras.ts'
 import { clearSlashCache, panelCommandDir, readCommand, scanCommands } from './slash.ts'
 import { ALL_AGENTS } from '../shared/commands.ts'
 import { installBundled, listBundled, readBundledEntry } from './bundled-skills.ts'
+import { installedAgents } from './skills/agent-install.ts'
 import { getSettings } from './settings.ts'
 import { cliSettings } from '../shared/settings.ts'
 import { isProjectSkill, projectSkillStore, userSkillDir } from './skills/config.ts'
@@ -596,7 +597,11 @@ export function libraryApi() {
       )
       .get(
         '/bundled',
-        guard(async (c) => c.json({ items: await listBundled() })),
+        guard(async (c) => {
+          // 装到了哪些 Agent 从账上取（server/skills/agent-install.ts），列表行尾画颜色点
+          const agents = await installedAgents()
+          return c.json({ items: (await listBundled()).map((i) => ({ ...i, agents: agents[i.name] ?? [] })) })
+        }),
       )
       // 自带 Skill 的文件内容（只读）：详情页看 SKILL.md 和附件都走这里，path 为空表示主文件
       .get(

@@ -2,6 +2,10 @@
 name: lua-code-style
 description: 编写或修改 Lua 代码时使用；规定类定义（`---@class` 下用 `---@field` 声明全部 self 成员、文件结构顺序、状态用枚举不用一堆布尔量、一局的数据收进子表一处重置）、注释（函数注释一到两行，函数内只写必要的「为什么」）、模块与生命周期（require 放顶部、不污染全局、注册的事件和定时器成对解绑、热重载友好）、换行（非必要不换行、日志调用写一行）、常用写法、校验与防御（避免过度防御）、性能热路径和日志（格式 `[模块英文名] 类名/模块名=>函数名  具体日志内容`，描述中文、标识英文，不打入口日志）。触发：写或改 Lua 代码、Lua 排版、Lua 注释、Lua 日志。不用于 C++/UE 或 C#。
 user-invocable: true
+compatibility: 为 Agent 面板写；离开面板时 find 不可用，其余照常
+metadata:
+  agent-panel: enhanced
+  agent-panel-tools: find
 ---
 
 # Lua 代码风格

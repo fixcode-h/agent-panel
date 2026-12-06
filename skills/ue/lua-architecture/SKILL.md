@@ -2,6 +2,9 @@
 name: lua-architecture
 description: 写或改 Lua 代码（含 UnLua、游戏项目自有的 Lua 框架）时的结构和状态规则：一个系统拆成门面 + 职责文件（流程、表现、排程各自一个文件，构造时 New(self) 接进来），一次会话 / 一局的数据收成会话对象一处新建一处丢弃，流程用状态枚举 + 转移表代替一串布尔标记，定时器、日志前缀这类通用设施用项目共用的，修时序 Bug 先看状态模型。排版、注释、类成员声明、日志格式见 lua-code-style。
 user-invocable: true
+compatibility: 离开 Agent 面板也能用
+metadata:
+  agent-panel: standalone
 ---
 
 # Lua 结构与状态

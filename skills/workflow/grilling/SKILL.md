@@ -2,6 +2,10 @@
 name: grilling
 description: 按设计树逐个追问用户，压测计划、决策或想法：每次问一个问题、给 2–4 个选项并标出推荐，事实自己查，决策交给用户，最后把共识整理出来请用户确认。需要压测设计、在动手前对齐理解，或用户说「拷问」「grill」时使用。
 user-invocable: true
+compatibility: 为 Agent 面板写；离开面板时 submit_report 不可用，其余照常
+metadata:
+  agent-panel: enhanced
+  agent-panel-tools: submit_report
 ---
 
 # 拷问（grilling）

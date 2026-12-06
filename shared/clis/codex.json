@@ -195,7 +195,8 @@
   "runSkills": { "rpc": { "method": "skills/extraRoots/set", "params": { "extraRoots": ["{dir}"] } } },
   "skills": {
     "user": [],
-    "repo": []
+    "repo": [],
+    "install": "~/.agents/skills"
   },
   "commands": {
     "user": ["${CODEX_HOME:-~/.codex}/prompts"],

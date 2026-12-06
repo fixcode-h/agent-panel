@@ -1,5 +1,5 @@
 /**
- * 部署：把全局说明（AGENTS.md）写进各个 CLI 的用户目录，把选中的自带 Skill 放到 ~/.agents/skills/<分类>/<名字>/。
+ * 部署：把全局说明（AGENTS.md）随系统提示词带上，开关打开时也写进各个 CLI 的用户目录。技能不再部署进 ~/.agents/skills（ADR 0100），skills 字段只为旧数据迁移保留。
  * 和 fixcode-h/Agent 原来的 deploy 脚本一样：Skill 按分类放一层子目录，CLI 启动时不会自动加载，
  * 全局说明末尾附上技能清单（名字、什么时候用、SKILL.md 的位置），任务需要时再去读。
  */

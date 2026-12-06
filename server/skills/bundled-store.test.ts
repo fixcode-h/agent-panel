@@ -13,7 +13,7 @@ process.env.AGENT_PANEL_DATA = path.join(home, 'data')
 process.env.HOME = home
 process.env.USERPROFILE = home
 
-const { bundledStore, ensureBundled, entries, installBundled, legacySharedRoot, listBundled } =
+const { bundledStore, ensureBundled, entries, installBundled, legacySharedRoot, listBundled, resetBundledSync } =
   await import('../bundled-skills.ts')
 const { recordInstalled, resetInstalledRecordCache, treeHash } = await import('./installed-record.ts')
 const { moveFromLegacyRoot } = await import('./store-move.ts')
@@ -54,7 +54,7 @@ test('从 ~/.agents/skills 搬到数据目录：没改过的搬走、改过的�
   assert.ok(existsSync(path.join(legacy, 'grilling/SKILL.md')))
 })
 
-test('自带 Skill：统一装到数据目录，已有的不覆盖，执行前自动补齐缺的', async () => {
+test('自带 Skill：统一装到数据目录，执行前同步成最新', async () => {
   const list = await listBundled()
   assert.equal(list.length, skillDirs.length)
   const one = list.find((s) => s.name === 'task-records')!
@@ -84,14 +84,15 @@ test('自带 Skill：统一装到数据目录，已有的不覆盖，执行前�
   await installBundled(['task-records'], [], true)
   assert.notEqual(readFileSync(path.join(dir, 'SKILL.md'), 'utf8'), '改过')
 
-  // 执行前补齐：只装缺的、只装自带的，用户改过的不动
+  // 执行前同步（用户定 2026-12-06）：全部自动装上、总是最新，改过的先进回收站
   writeFileSync(path.join(dir, 'SKILL.md'), '用户的')
-  const added = await ensureBundled(['task-records', 'project-vcs', '不存在的'])
-  assert.deepEqual(added, ['project-vcs'])
-  assert.equal(readFileSync(path.join(dir, 'SKILL.md'), 'utf8'), '用户的')
+  resetBundledSync()
+  await ensureBundled(['task-records'])
+  assert.notEqual(readFileSync(path.join(dir, 'SKILL.md'), 'utf8'), '用户的')
+  assert.ok(existsSync(path.join(bundledStore(), 'project-vcs/SKILL.md')), '没点名的也装上')
 })
 
-test('自带 Skill：面板装进去后没人改过的副本自动跟上新版（含登记过的发布版），用户改过的不动', async () => {
+test('自带 Skill：总是最新，没人改过的直接换、改过的进回收站再换', async () => {
   resetInstalledRecordCache()
   await installBundled(['project-testing', 'coding-standards'], [], false)
   const root = bundledStore()
@@ -102,7 +103,8 @@ test('自带 Skill：面板装进去后没人改过的副本自动跟上新版�
   await recordInstalled('project-testing', treeHash(tree(path.join(root, 'project-testing'))))
   const cs = path.join(root, 'coding-standards', 'SKILL.md')
   writeFileSync(cs, '用户改的')
+  resetBundledSync()
   await ensureBundled([])
   assert.equal(readFileSync(g, 'utf8'), fresh, '没人改过的旧版换成新版')
-  assert.equal(readFileSync(cs, 'utf8'), '用户改的', '用户改过的不动')
+  assert.notEqual(readFileSync(cs, 'utf8'), '用户改的', '改过的也换成最新（原来那份进回收站）')
 })
