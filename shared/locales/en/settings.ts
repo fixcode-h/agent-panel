@@ -697,7 +697,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '还没有装 MCP 工具，点右上角「添加」。': 'No MCP tools yet — click “Add” at the top right.',
   '在 {cli} 里启用': 'Enable in {cli}',
   '配置文件：': 'Config files: ',
-  '。Command Code 的 MCP 配置面板暂不管理。': ". Command Code's MCP config isn't managed by the panel yet.",
   '会从所有 Agent 的配置文件里移除这个工具。': "The tool is removed from every agent's config file.",
   '编辑 MCP 工具': 'Edit MCP tool',
   '添加 MCP 工具': 'Add MCP tool',

@@ -28,6 +28,7 @@ import { mcpProxyApi } from '../mcp-proxy/api.ts'
 import { configScanApi } from '../config-scan.ts'
 import { libraryApi } from '../library.ts'
 import { mcpApi } from '../mcp-store.ts'
+import { externalMcpApi } from '../mcp-library/external.ts'
 import { projectMcpApi } from '../projects/mcp.ts'
 import { toggleCapability } from '../../shared/projects/capabilities.ts'
 import { trustApi } from '../cli/trust-api.ts'
@@ -120,6 +121,8 @@ export function toolModules({ projects, agents }: Pick<ModuleDeps, 'projects' | 
     // 安装到 Agent、整理 Agent 目录（ADR 0100）
     { prefix: '/library', app: agentSkillsApi() },
     { prefix: '/mcp-tools', app: mcpApi() },
+    // 面板外的 Agent 用插件的 MCP：一键装进 CLI、手动安装、撤销（ADR 0098）
+    { prefix: '/mcp-external', app: externalMcpApi() },
     // 项目设置里的 MCP：项目目录里识别到的配置，项目目录按 projectId 现取
     { prefix: '/project-mcp', app: projectMcpApi({ projectPath, enableMcp }) },
     { prefix: '/project-trust', app: trustApi({ projectPath }) },

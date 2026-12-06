@@ -267,6 +267,17 @@
       "failed": ["is_error"]
     }
   },
+  "mcpStore": {
+    "file": "~/.commandcode/mcp.json",
+    "format": "json",
+    "key": "mcpServers",
+    "urlKey": "url",
+    "remoteType": "http",
+    "stdioType": true,
+    "typeKey": "transport",
+    "headersKey": "headers",
+    "manual": { "stdio": "{bin} mcp add --scope user {env} {name} -- {cmd}", "env": "--env {kv}" }
+  },
   "auth": {
     "login": ["login"],
     "loginAlreadyLoggedIn": true,

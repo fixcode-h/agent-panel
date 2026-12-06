@@ -15,14 +15,15 @@ export type McpActivation = 'global' | 'project'
  */
 export function mcpServerObject(sv: McpServer, s: McpStore, old: Record<string, any> = {}) {
   const o = { ...old }
-  for (const k of ['type', 'command', 'args', 'env', 'url', 'httpUrl', 'headers', 'http_headers']) delete o[k]
+  for (const k of [s.typeKey, 'type', 'command', 'args', 'env', 'url', 'httpUrl', 'headers', 'http_headers'])
+    delete o[k]
   if (sv.transport === 'stdio') {
-    if (s.stdioType) o.type = 'stdio'
+    if (s.stdioType) o[s.typeKey] = 'stdio'
     o.command = sv.command
     if (sv.args.length) o.args = sv.args
     if (Object.keys(sv.env).length) o.env = sv.env
   } else {
-    if (s.remoteType) o.type = s.remoteType
+    if (s.remoteType) o[s.typeKey] = s.remoteType
     o[s.urlKey] = sv.url
     if (Object.keys(sv.headers).length) o[s.headersKey] = sv.headers
   }

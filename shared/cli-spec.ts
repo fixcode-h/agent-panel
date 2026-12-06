@@ -97,6 +97,14 @@ export const McpStore = z.object({
   /** 远程工具要不要写 type；stdio 的要不要写 type: "stdio" */
   remoteType: z.string().default(''),
   stdioType: z.boolean().default(false),
+  /** 上面那个 type 写在哪个字段（Command Code 的文件里叫 transport） */
+  typeKey: z.string().default('type'),
+  /**
+   * 手动安装用的命令（用户 2026-12-06「MCP 页提供手动安装」）：面板外装一个 stdio 工具时给用户复制的一行。
+   * {bin} 是 CLI 的命令，{name} 是条目名，{env} 是每个环境变量按 env 模板拼好的一串，{cmd} 是启动命令和参数。
+   * 不写表示这个 CLI 没有加 MCP 的命令，只给配置文件片段
+   */
+  manual: z.object({ stdio: z.string(), env: z.string() }).optional(),
   /** 请求头写在哪个字段 */
   headersKey: z.string().default('headers'),
   /**

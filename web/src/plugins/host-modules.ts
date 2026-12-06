@@ -86,6 +86,8 @@ export const WEB_HOST_MODULES: Record<string, () => Promise<object>> = {
   'web/src/components/ui/code-field': () => import('@/components/ui/code-field'),
   'web/src/components/ui/collapse': () => import('@/components/ui/collapse'),
   'web/src/components/ui/dialog': () => import('@/components/ui/dialog'),
+  'web/src/components/settings/mcp/external/ExternalMcpSection': () =>
+    import('@/components/settings/mcp/external/ExternalMcpSection'),
   'web/src/components/ui/dialog-nav': () => import('@/components/ui/dialog-nav'),
   'web/src/components/ui/empty-panel': () => import('@/components/ui/empty-panel'),
   'web/src/components/ui/fold-bar': () => import('@/components/ui/fold-bar'),

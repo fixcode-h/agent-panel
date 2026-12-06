@@ -16,6 +16,7 @@
 3. **装进面板外的 CLI**：`server/mcp-library/cli-entry.ts` 按 CLI 定义的 `mcpStore` 把条目写进 / 移出点名的 CLI 全局配置。插件不自己拼各 CLI 的配置格式。
 4. **不重复**：这类条目在 env 里带 `AGENT_PANEL_PLUGIN_ENTRY=<插件 id>`。面板代理外部服务时跳过它；面板起的每个 CLI 带 `AGENT_PANEL_RUN=1`，条目的程序看到就不给工具（面板对话已经直接挂着同一套工具）。
 5. 四个模块都开放给插件（`shared/plugins/host-modules.json`）。
+6. **统一的管理入口**（用户 2026-12-06「MCP 页提供手动安装」）：插件把「发凭据、撤销、列接入方」登记进 `server/mcp-library/external.ts`（`registerExternalMcp`），面板在设置 →「MCP」该插件的页上给出「在面板外使用」一节（`ExternalMcpSection`，插件自己的设置页也用它）：每个能管 MCP 配置的 CLI 一键接入 / 撤销，以及手动安装——一行安装命令（CLI 定义的 `mcpStore.manual` 模板）和配置文件片段（和面板写全局配置同一个写法），另给「其他 Agent」的通用 mcpServers 片段。Command Code 补上 `mcpStore`（`~/.commandcode/mcp.json`，类型字段叫 `transport`，见 `mcpStore.typeKey`）。
 
 ## 放弃的做法
 

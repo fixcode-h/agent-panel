@@ -30,6 +30,7 @@ import * as serverPluginsMcp from './mcp.ts'
 import * as serverPluginsMcpRpc from './mcp-endpoint/rpc.ts'
 import * as serverPluginsMcpHttp from './mcp-endpoint/http.ts'
 import * as serverMcpCliEntry from '../mcp-library/cli-entry.ts'
+import * as serverMcpExternal from '../mcp-library/external.ts'
 import * as sharedMcpPluginEntry from '../../shared/mcp-library/plugin-entry.ts'
 import * as serverProjectsAnalyze from '../projects-analyze.ts'
 import * as serverSettings from '../settings.ts'
@@ -117,6 +118,7 @@ export const SERVER_HOST_MODULES: Record<string, object> = {
   'server/plugins/mcp-endpoint/rpc': serverPluginsMcpRpc,
   'server/plugins/mcp-endpoint/http': serverPluginsMcpHttp,
   'server/mcp-library/cli-entry': serverMcpCliEntry,
+  'server/mcp-library/external': serverMcpExternal,
   'server/project-data/index': serverProjectData,
   'server/projects-analyze': serverProjectsAnalyze,
   'server/settings': serverSettings,

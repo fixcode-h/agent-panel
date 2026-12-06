@@ -38,7 +38,6 @@ export const EN_MCP_CATALOG: Record<string, string> = {
   对话类型: 'Conversation type',
   总是挂: 'Always attached',
   总览与自检: 'Overview & check',
-  '打开「MCP 工具」页': 'Open the MCP Tools page',
   按会不会改东西: 'By side effects',
   按对话类型: 'By conversation type',
   按用途: 'By purpose',

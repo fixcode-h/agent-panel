@@ -7,6 +7,7 @@ import { EN_EXTEND } from './en/extend.ts'
 import { EN_FLOW } from './en/flow.ts'
 import { EN_LOCAL_IMAGE } from './en/local-image.ts'
 import { EN_MCP } from './en/mcp.ts'
+import { EN_MCP_EXTERNAL } from './en/mcp-external.ts'
 import { EN_MCP_CATALOG } from './en/mcp-catalog.ts'
 import { EN_AGENT_TOOLS } from './en/agent-tools.ts'
 import { EN_PROJECT_SKILLS } from './en/project-skills.ts'
@@ -155,6 +156,7 @@ export const EN: Record<string, string> = {
   ...EN_EXTEND,
   ...EN_LOCAL_IMAGE,
   ...EN_MCP,
+  ...EN_MCP_EXTERNAL,
   ...EN_MCP_CATALOG,
   ...EN_AGENT_TOOLS,
   ...EN_PROJECT_SKILLS,

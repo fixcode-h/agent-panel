@@ -14,6 +14,7 @@ const store = {
   urlKey: 'url',
   remoteType: '',
   stdioType: false,
+  typeKey: 'type',
   headersKey: 'http_headers',
 } as const
 
