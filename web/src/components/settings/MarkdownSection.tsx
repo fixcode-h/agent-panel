@@ -193,11 +193,7 @@ function F({ el, prop, label }: { el: MdElement; prop: string; label: string }) 
           ? `${round(n * basePx, 1)}px`
           : el === 'body' && prop === 'size'
             ? `${round(n * basePx, 1)}px`
-            : el === 'table' && prop === 'rows'
-              ? n
-                ? t('{n} 行', { n })
-                : t('不限')
-              : `×${round(n)}`
+            : `×${round(n)}`
     control = (
       <div className="flex flex-1 items-center gap-3">
         <input
@@ -742,12 +738,6 @@ export function MarkdownSection({ value, onChange }: { value: Appearance; onChan
           desc={t('编号、状态这类每格都只有几个字的列不换行，表格挤窄时也不会把 Q10 折成两行。')}
         >
           <F el="table" prop="nowrap" label={t('短列不折行')} />
-        </Row>
-        <Row
-          title={t('长表限高')}
-          desc={t('超过约这么多行时表格限高、在表格里滚动，表头钉在顶上。默认 0：不限高，表格全部展开。')}
-        >
-          <F el="table" prop="rows" label={t('长表限高行数')} />
         </Row>
       </Group>
 
