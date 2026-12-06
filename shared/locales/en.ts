@@ -95,6 +95,7 @@ import { EN_GRANTS } from './en/grants.ts'
 import { EN_GRANT_NOTES } from './en/grant-notes.ts'
 import { EN_CUSTOM_TOOLS } from './en/custom-tools.ts'
 import { EN_VERIFY_APPLY } from './en/verify-apply.ts'
+import { EN_CONV_WATCH } from './en/conv-watch.ts'
 
 /** 英文词典：键是中文原文（含 {变量} 占位），值是英文。按界面区域分文件，scripts/i18n-check.mjs 检查有没有漏翻 */
 export const EN: Record<string, string> = {
@@ -196,4 +197,5 @@ export const EN: Record<string, string> = {
   ...EN_GRANT_NOTES,
   ...EN_CUSTOM_TOOLS,
   ...EN_VERIFY_APPLY,
+  ...EN_CONV_WATCH,
 }

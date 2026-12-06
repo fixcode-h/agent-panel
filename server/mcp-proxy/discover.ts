@@ -9,6 +9,7 @@
 import type { CliDefinition } from '../../shared/clis.ts'
 import { McpServer } from '../../shared/library.ts'
 import { isOwnMcpServer } from '../../shared/tool-names.ts'
+import { isPluginEntry } from '../../shared/mcp-library/plugin-entry.ts'
 import type { LibraryEntry } from '../mcp-library/file.ts'
 import { agentProjectServers, mcpOverview } from '../mcp-store.ts'
 import { scanProjectMcp } from '../projects/mcp.ts'
@@ -32,7 +33,8 @@ export async function proxyCandidates(
 ): Promise<ProxyCandidate[]> {
   const by = new Map<string, ProxyCandidate>()
   const put = (c: ProxyCandidate) => {
-    if (isOwnMcpServer(c.name) || taken.includes(c.name)) return
+    // 插件给面板外用的入口：面板对话已经直接挂着这个插件的工具，不再代理一份
+    if (isOwnMcpServer(c.name) || taken.includes(c.name) || isPluginEntry(c.server)) return
     by.set(c.name, c)
   }
   const overview = await mcpOverview().catch(() => ({ servers: [] }))

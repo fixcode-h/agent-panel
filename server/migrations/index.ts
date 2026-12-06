@@ -17,6 +17,7 @@ import { agentMode } from './0012-agent-mode.ts'
 import { knowledgeInRepoDefault } from './0013-knowledge-in-repo-default.ts'
 import { flowAsk } from './0014-flow-ask.ts'
 import { cherryPickTargets } from './0015-cherry-pick-targets.ts'
+import { waitAfterWatch } from './0016-wait-after-watch.ts'
 import { deploySkillsAlways } from './0017-deploy-skills-always.ts'
 
 /**
@@ -65,6 +66,7 @@ export const MIGRATIONS: Migration[] = [
   knowledgeInRepoDefault,
   flowAsk,
   cherryPickTargets,
+  waitAfterWatch,
   deploySkillsAlways,
 ]
 /** 当前代码认识的数据版本 */

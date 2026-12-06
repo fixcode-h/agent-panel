@@ -220,6 +220,7 @@ export async function runRealTurn(ctx: RealContext) {
     checkBackground: ctx.checkBackground,
     stopBackground: ctx.stopBackground,
     forwardSpawn: ctx.forwardSpawn,
+    convWait: ctx.convWait,
     onOrchestra: ctx.onOrchestra,
     beforeEnd: ctx.beforeEnd,
     lessons: ctx.lessons,

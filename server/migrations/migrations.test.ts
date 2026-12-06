@@ -576,3 +576,31 @@ test('0015 cherry-pick 目标改成列表：旧的单个值变成一项，空的
   await runMigrations({ dataDir: d, log: quiet })
   assert.deepEqual(read(), by)
 })
+
+test('0016 waitAfter 换成对话之间的等待：带上前置的标题，空的去掉，重跑不变', async () => {
+  const d = freshDir()
+  write(path.join(d, 'data-version.json'), { version: 15, history: [] })
+  const dir = path.join(d, 'tasks', 'projects', 'p')
+  write(path.join(dir, 'A.json'), task('A', { projectId: 'p', parentTaskId: 'P', title: '改接口' }))
+  write(
+    path.join(dir, 'B.json'),
+    task('B', { projectId: 'p', parentTaskId: 'P', title: '改页面', stopReason: 'after', waitAfter: ['A'] }),
+  )
+  write(path.join(dir, 'C.json'), task('C', { projectId: 'p', parentTaskId: 'P', waitAfter: [] }))
+  await runMigrations({ dataDir: d, log: quiet })
+  const b = json(path.join(dir, 'B.json')) as Record<string, any>
+  assert.ok(!('waitAfter' in b))
+  assert.equal(b.watch.waits.length, 1)
+  assert.deepEqual(b.watch.waits[0].targets, [{ id: 'A', title: '改接口' }])
+  assert.equal(b.watch.waits[0].then, 'start')
+  const c = json(path.join(dir, 'C.json')) as Record<string, unknown>
+  assert.ok(!('waitAfter' in c) && !('watch' in c))
+  const before = readFileSync(path.join(dir, 'B.json'), 'utf8')
+  write(path.join(d, 'data-version.json'), { version: 15, history: [] })
+  await runMigrations({ dataDir: d, log: quiet })
+  assert.equal(readFileSync(path.join(dir, 'B.json'), 'utf8'), before, '幂等')
+  const { Task } = await import('../../shared/schema.ts')
+  const parsed = Task.parse(b)
+  const { waitingAfter } = await import('../../shared/children/after.ts')
+  assert.equal(waitingAfter({ ...parsed, status: 'stopped' }), true)
+})

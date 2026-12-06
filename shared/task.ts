@@ -23,6 +23,7 @@ import { activePlan, openPlan, openWork, planProgress } from './plan/index.ts'
 import { attachChip, chipMarker, isAbsolutePath, quoteBlock } from './composer.ts'
 import { needsReason } from './children/needs.ts'
 import { pendingAction } from './user-action.ts'
+import { activeWait, openWaits } from './conv-watch/index.ts'
 import { byStartedDesc, helpersWorking } from './tasks/helpers.ts'
 import { childFlowOf } from './children/flow.ts'
 import { convMode } from './conv-mode.ts'
@@ -561,6 +562,8 @@ export interface ConvFacts {
   diagnosis?: boolean
   /** 有一件在等用户去做（request_user_action，见 shared/user-action.ts）：和提问一样是「等你处理」 */
   action?: boolean
+  /** 在等别的对话到某个状态（对话之间的等待，ADR 0099）：和等后台命令一样是「等结果」 */
+  watching?: boolean
 }
 
 /** 最新一版 Bug 诊断报告还在等用户确认（ADR 0045）：状态、等待原因、完成判定都读它 */
@@ -619,7 +622,7 @@ export const taskGone = (t: {
  */
 export function convState(x: ConvFacts): ConvState {
   // 还有会推回来的结果（子对话、子任务、后台命令、工作流）
-  const pending = !!(x.background || x.workflow || x.helpers || x.children)
+  const pending = !!(x.background || x.workflow || x.helpers || x.children || x.watching)
   // 诊断报告等确认算在运行，但停下的不算：报告留着随时能确认，只是对话不再一直转圈、停止按钮点了也没变化（用户报过）
   const diag = !!x.diagnosis && x.status !== 'stopped'
   // 已收起（归档 / 删了独立分支）且真的没在动：收敛成已完成，不再显示「等你处理 / 已暂停 / 待收尾 / 未完成」。
@@ -679,6 +682,7 @@ export function childFacts(
     worktree?: Task['worktree']
     bug?: Task['bug']
     userActions?: Task['userActions']
+    watch?: Task['watch']
   },
   x: { background?: number; unmerged?: boolean; childNeeds?: number } = {},
 ): ConvFacts {
@@ -687,6 +691,7 @@ export function childFacts(
     working: task.working,
     diagnosis: reportPending(task),
     action: !!pendingAction(task),
+    watching: !!activeWait(task),
     resolved: task.resolved === true,
     requests: task.requests.length,
     asking: task.child?.parentAsks?.length ?? 0,
@@ -1361,6 +1366,7 @@ export function restartUnfinished(
     runs?: Task['runs']
     bug?: Task['bug']
     userActions?: Task['userActions']
+    watch?: Task['watch']
   },
 ): boolean {
   // 已经收口（resolved）的绝不回名单：它做完了、分支也合了，重启后再拉起就是白跑一轮（也会留下没人要的进程）
@@ -1369,6 +1375,8 @@ export function restartUnfinished(
   if (reportPending(task)) return false
   // 在等用户去做一件事：结果由用户交回时推回来，重启后不用把它拉起来
   if (pendingAction(task)) return false
+  // 在等别的对话（ADR 0099）：到了由面板叫醒，重启后不用拉起来
+  if (activeWait(task)) return false
   // 用户按的暂停不回名单：弹窗默认全勾选，列出来等于推翻用户上一步的决定
   if (task.stopReason === 'user') return false
   // 还没开始、在等前置子对话合回：由面板在前置合回时启动，重启不拉
@@ -1581,6 +1589,7 @@ export type TaskFactsInput = Pick<Task, 'status' | 'steps' | 'working'> &
     worktree?: Task['worktree']
     bug?: Task['bug']
     userActions?: Task['userActions']
+    watch?: Task['watch']
   }
 
 /**
@@ -1593,6 +1602,7 @@ export function taskFacts(x: TaskFactsInput): ConvFacts {
     working: x.working,
     diagnosis: reportPending(x),
     action: !!pendingAction(x),
+    watching: !!activeWait(x),
     resolved: x.resolved === true,
     requests: x.requests?.length ?? 0,
     asking: x.child?.parentAsks?.length ?? 0,
@@ -1821,6 +1831,8 @@ export function taskSummary<T extends Task>(t: T): T {
     todos: [],
     // 等你操作只留还在等的那件：侧栏「等你操作」和 convState 要它，做完的记录在完整对话里看
     userActions: (t.userActions ?? []).filter((a) => a.status === 'waiting'),
+    // 对话之间的等待只留还在等的：convState 的「等结果」、侧栏和「N 个对话在等它」要它（ADR 0099）
+    ...(t.watch ? { watch: { waits: openWaits(t) } } : {}),
     // 只留没做完的那份计划、去掉备注和等待项：侧栏的「未完成 x/y」和 convState 的 unfinished 要它（见 taskFacts）
     plans: plan ? [{ ...plan, steps: plan.steps.map((x) => ({ ...x, note: '', waits: [], children: [] })) }] : [],
     baseline: {},

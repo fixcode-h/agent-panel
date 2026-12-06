@@ -23,7 +23,7 @@ import {
 /** 等你处理的是哪一类：提问、权限确认、工作流阶段确认、等你去做的事、名下工作流运行在等你确认、名下子对话在等 */
 export type NeedKind = 'answer' | 'confirm' | 'stage' | 'action' | 'workflow' | 'children'
 /** 等结果时在等什么：名下子对话、派出的子任务、后台命令、工作流运行 */
-export type WaitKind = 'children' | 'helpers' | 'background' | 'workflow'
+export type WaitKind = 'children' | 'helpers' | 'background' | 'workflow' | 'watch'
 
 export interface StateWord {
   state: ConvState
@@ -66,6 +66,7 @@ export function stateKind(f: WordFacts): StateKind {
     if (f.helpers) return { state, wait: 'helpers' }
     if (f.background) return { state, wait: 'background' }
     if (f.workflow) return { state, wait: 'workflow' }
+    if (f.watching) return { state, wait: 'watch' }
   }
   return { state }
 }
@@ -96,6 +97,8 @@ export function kindWord(k: StateKind): string {
       return t('后台命令执行中')
     case 'workflow':
       return t('工作流执行中')
+    case 'watch':
+      return t('等别的对话')
   }
   return convStateText(k.state)
 }

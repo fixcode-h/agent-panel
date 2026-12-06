@@ -170,8 +170,6 @@ export const MD_SPEC = {
     sort: bool(true),
     /** 短列（编号、状态这类每格都只有几个字的列）不折行：表格挤窄时别把 Q10 折成 Q1 / 0 */
     nowrap: bool(true),
-    /** 超过约这么多行时表格限高、表内滚动、表头钉在顶上；0 表示不限高。默认全量展示（用户 2026-11-26：表格不要内部滚动） */
-    rows: num(0, 0, 60, 1),
   },
   hr: {
     style: pick('fade', ['fade', 'solid', 'dashed', 'dotted'] as const),
@@ -436,12 +434,6 @@ function derived(el: MdElement, prop: string, f: MdField, v: MdValue, dark: bool
       [name, v ? 'pointer' : 'auto'],
       [`${name}-mark`, v ? 'inline-block' : 'none'],
     ]
-  }
-  // 长表限高：变量里只放「几行高」（表头那行也算上），高度在 index.css 里按一行的字高和内边距算——
-  // 写在 :root 的变量里引用不到 .chat-md 上才有的 --md-base。0 不限高：给一个够大的行数
-  if (el === 'table' && prop === 'rows') {
-    const n = Number(v)
-    return [[name, String(n > 0 ? n + 1 : 100000)]]
   }
   if (el === 'link' && prop === 'underline') {
     return [

@@ -22,6 +22,7 @@ import { SharedDirNotice } from '../SharedDirNotice'
 import { TaskMeta } from '../TaskMeta'
 import { FlowBar } from '../TaskViewParts'
 import { UserActionPanel } from '../UserActionPanel'
+import { WaitBar } from '../WaitBar'
 import { StatusDock } from '../status-dock/StatusDock'
 
 export interface ConversationDockProps {
@@ -34,6 +35,8 @@ export interface ConversationDockProps {
   teamNames: Set<string>
   openChild: string
   onOpenChild: (id: string) => void
+  /** 在等这个对话的别的对话（live.waitedBy，ADR 0099） */
+  waitedBy?: { id: string; title: string }[]
   onResumeChild: (id: string) => void
   onAnswerChild: (childId: string, rid: string, allow: boolean, always?: boolean) => Promise<void>
   onFloatHeight: (h: number) => void
@@ -85,6 +88,7 @@ export function ConversationDock(p: ConversationDockProps) {
           onOpenChild: p.onOpenChild,
           onCloseChild: () => p.onOpenChild(''),
           onResumeChild: p.onResumeChild,
+          waitedBy: p.waitedBy,
         }}
       />
       <div className="relative shrink-0 px-3 pt-1 pb-3 md:px-6 md:pb-5">
@@ -99,6 +103,8 @@ export function ConversationDock(p: ConversationDockProps) {
             <FlowBar task={task} blocked={p.blocked} resuming={p.resuming} onResume={p.onResume} onChange={apply} />
           )}
           {composer && <UserActionPanel task={task} onChanged={apply} />}
+          {/* 在等别的对话（message_parent 的 wait，ADR 0099）：到了面板叫醒它，用户也能直接让它继续 */}
+          {composer && <WaitBar task={task} onChanged={apply} />}
           {showChildren && <ChildRequestBar kids={p.kids} onOpen={p.onOpenChild} onAnswer={p.onAnswerChild} />}
           {!asksQuestion(task.requests) && (
             <TaskRequestCard task={floatRequests(task, p.node)} onAnswered={apply} className="w-full shadow-pop" />

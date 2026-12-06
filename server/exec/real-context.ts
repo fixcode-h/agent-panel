@@ -56,6 +56,7 @@ export interface RealContext {
   releaseFiles?: EngineHost['releaseFiles']
   /** 子对话点名「禁止子对话执行」的角色时转交父对话（见 ADR 0019） */
   forwardSpawn?: EngineHost['forwardSpawn']
+  convWait?: EngineHost['convWait']
   /** 对话级的 Orchestra：宿主拿它在父对话正在跑时派转交来的子任务 */
   onOrchestra?: EngineHost['onOrchestra']
   /** 对话的结束前判断（ADR 0049，见 server/tasks/before-end.ts） */
