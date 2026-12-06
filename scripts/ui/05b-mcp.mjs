@@ -31,12 +31,12 @@ await runShard(import.meta.filename, async ({ base, page, check, errors }) => {
   }
   await p.getByRole('radio', { name: '按对话类型' }).click()
   await check(p, '设置-MCP-面板工具-按对话类型', ['父对话', '工作流节点'])
-  // 你装的 MCP：只给入口
+  // 你装的 MCP：直接列出来（用户 2026-12-06），能添加
   await p
     .getByRole('button', { name: /你装的 MCP/ })
     .first()
     .click()
-  await check(p, '设置-MCP-你装的', ['打开「MCP 工具」页'])
+  await check(p, '设置-MCP-你装的', ['添加', '配置文件'])
 
   // 共用组件能在设置 →「组件」里看到和微调
   await p.getByRole('dialog').getByRole('button', { name: '控件样式', exact: true }).first().click({ force: true })
