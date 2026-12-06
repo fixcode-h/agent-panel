@@ -8,7 +8,7 @@ paths: shared/markdown-style.ts, web/src/index.css, web/src/components/settings/
 
 - 规则：没注册的 CSS 变量里的 `var()` 在声明它的元素上就替换掉。写在 `:root` 的 `--md-*`（`shared/markdown-style.ts` 生成的、`index.css` 的默认值）里引用 `.chat-md` 上才有的 `--md-base`、`--md-k`，到 `:root` 就是无效值，往下继承的也是无效值，用到它的属性回到初始值（`max-height` 变成 `none`），也不报错。这类变量只放纯值（行数、开关），要按字号算的 `calc()` 写在用它的规则里。
 - 起因：对话表格「长表限高」第一版把整段 `calc(… var(--md-base) …)` 放进 `--md-table-rows`，设置里怎么调表格都不限高。
-- 防线：`scripts/ui/05-settings.mjs` 的「设置-Markdown样式-长表限高」。
+- 防线：无（「长表限高」2026-12-06 已删，规则照样适用于别的按行数、按字号算的变量）。
 
 ## 挂在 body 上的浮层要防着 Radix 弹窗
 
@@ -22,8 +22,8 @@ paths: shared/markdown-style.ts, web/src/index.css, web/src/components/settings/
 - 起因：用户 2026-11-25 截图，拖动时序图时整片文字被选成蓝底（拖动平移在 5f4bff7 前后加进 `web/src/lib/mermaid-fx.ts`）。
 - 防线：`scripts/ui/02k-bug-structure.mjs` 的「全屏看图」前后，从文字上、文字旁空白拖动，断言没有选区且画布挪了。
 
-## 对话里的表格默认全量展示，不在表格里滚动
+## 对话里的表格全量展示，不在表格里滚动
 
-- 规则：回复里的 Markdown 表格默认整张展开（`table.rows` 默认 0），限高只做成设置里的可选项；表格单元格不跟正文的 `overflow-wrap: anywhere`，单词保持完整、放不下就整张横滚，编号、状态这类短列标 `data-nw` 不折行（`narrowColumns`）。改表格排版时别为了「长表别太占地方」默认收起内容。
+- 规则：回复里的 Markdown 表格整张展开、不限高，也不提供限高设置（用户 2026-12-06 要求去掉「长表限高」：之前设过行数的用户一直被限高）；表格单元格不跟正文的 `overflow-wrap: anywhere`，单词保持完整、放不下就整张横滚，编号、状态这类短列标 `data-nw` 不折行（`narrowColumns`）。改表格排版时别为了「长表别太占地方」默认收起内容。
 - 起因：用户 2026-11-26 截图问「这个表格为什么改成可滚动的，全量展示不就好了」：表格交互那批改动默认限 15 行、表内滚动，编号列 Q10 还被折成两行。
-- 防线：`web/src/lib/markdown/table.test.ts` 的「短列不折行」；`scripts/ui/05-settings.mjs` 的「长表限高」仍测设了行数时的限高。
+- 防线：`web/src/lib/markdown/table.test.ts` 的「短列不折行」；`scripts/ui/05-settings.mjs` 断言设置预览里的表格不在表格里滚动。
