@@ -6,6 +6,7 @@
  * 面板只核对 id 确实是用户在父对话里亲口发的消息，不读文字（ADR 0041、0049）。交给 Agent 的话是提示词，不翻译
  */
 import type { PeerFrom, TaskMessage } from '../schema.ts'
+import { isOwnWords } from '../tasks/own-words.ts'
 
 export type UserQuote = NonNullable<PeerFrom['said']>[number]
 
@@ -13,15 +14,12 @@ export type UserQuote = NonNullable<PeerFrom['said']>[number]
 const MAX_QUOTES = 8
 const MAX_TEXT = 2000
 
-/** 用户在这个对话里亲口发的（不是别的对话转来的、不是面板推的） */
-const ownWords = (m: TaskMessage) => m.role === 'user' && !m.peer && !m.panel && !!m.text.trim()
-
 /**
  * 按 id 取用户亲口说的话；"last" 表示用户在这个对话里最近的一条（新开一轮时模型看不到消息 id）。
  * 有对不上的返回 error（交给 Agent 的话）
  */
 export function quotesOf(messages: TaskMessage[], ids: string[]): { said: UserQuote[] } | { error: string } {
-  const last = [...messages].reverse().find(ownWords)?.id ?? ''
+  const last = [...messages].reverse().find(isOwnWords)?.id ?? ''
   const want = [...new Set(ids.map((x) => (x.trim() === 'last' ? last : x.trim())).filter(Boolean))]
   if (!want.length && ids.length) return { error: 'quote 写了 "last"，但这个对话里还没有用户发的消息。' }
   if (want.length > MAX_QUOTES) return { error: `quote 最多写 ${MAX_QUOTES} 条用户消息 id，只挑和这件事有关的那几条。` }
@@ -29,7 +27,7 @@ export function quotesOf(messages: TaskMessage[], ids: string[]): { said: UserQu
   const bad: string[] = []
   for (const id of want) {
     const m = messages.find((x) => x.id === id)
-    if (!m || !ownWords(m)) bad.push(id)
+    if (!m || !isOwnWords(m)) bad.push(id)
     else said.push({ id: m.id, at: m.at, text: m.text.trim().slice(0, MAX_TEXT) })
   }
   if (bad.length)

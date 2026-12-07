@@ -6,7 +6,8 @@
  * 面板按消息记录取原话交给评审，评审对照「用户点名的做法有没有采用、没采用有没有写理由」，不新加门禁，走现有的处置流程。
  * 只取消息记录里的事实，不读、不判断回复文字（ADR 0041、0049）。交给 Agent 的话是提示词，不翻译
  */
-import type { Task, TaskMessage } from '../schema.ts'
+import type { Task } from '../schema.ts'
+import { isOwnWords } from '../tasks/own-words.ts'
 
 /** 附给评审的上限：太长评审读不完，留最近的（最近的话最能代表用户现在要什么） */
 const MAX_CHARS = 1500
@@ -21,15 +22,12 @@ export interface UserWord {
   quoted?: boolean
 }
 
-/** 用户亲口说的（不是别的对话转来的、不是面板推的） */
-const ownWords = (m: TaskMessage) => m.role === 'user' && !m.peer && !m.panel && !!m.text.trim()
-
 /** 这个对话里用户说过的话（含转过来的原话），按时间排，同一条只算一次 */
 export function userWordsOf(task: Pick<Task, 'messages'>): UserWord[] {
   const seen = new Set<string>()
   const out: UserWord[] = []
   for (const m of task.messages) {
-    if (ownWords(m) && !seen.has(m.id)) {
+    if (isOwnWords(m) && !seen.has(m.id)) {
       seen.add(m.id)
       out.push({ id: m.id, at: m.at, text: m.text.trim() })
     }

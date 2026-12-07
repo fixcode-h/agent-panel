@@ -1443,6 +1443,29 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
       await card
         .waitFor({ state: 'detached', timeout: 3000 })
         .catch(() => errors.push('轮次导航：鼠标移开后预览没收起'))
+      // 只有用户亲口发的消息才有横杠：面板推回的编译结果（role 也是 user）不算一轮
+      const before = await dashes.count()
+      await patchDemoOnce(p, 'turn-rail-panel', (db) => {
+        for (const tk of db.tasks ?? [])
+          if (!tk.parentTaskId && JSON.stringify(tk.messages ?? []).includes('再检查一下窄屏下会不会挤到标题'))
+            tk.messages.push({
+              id: 'ui-panel-build',
+              role: 'user',
+              agentId: '',
+              step: '',
+              text: '合并编译结果：通过',
+              panel: 'build',
+              tools: [],
+              at: new Date().toISOString(),
+            })
+      })
+      await p.reload()
+      await dashes
+        .nth(before - 1)
+        .waitFor({ timeout: 8000 })
+        .catch(() => {})
+      const n = await dashes.count()
+      if (n !== before) errors.push(`轮次导航：面板推回的消息不该有横杠（应 ${before} 根，实际 ${n} 根）`)
     }
   }
 
