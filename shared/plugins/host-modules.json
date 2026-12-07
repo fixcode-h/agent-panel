@@ -178,6 +178,7 @@
     "server/uploads",
     "server/vcs/detect",
     "server/vcs/p4-plan",
+    "server/vcs/pending",
     "server/vcs/run",
     "server/watch/dir",
     "server/watch/files",
