@@ -8,6 +8,7 @@
  */
 import type { Task } from '../schema.ts'
 import type { Diagnosis } from './diagnosis-schema.ts'
+import { isOwnWords } from '../tasks/own-words.ts'
 import { cleaning } from './phase.ts'
 
 type Reopenable = Pick<Task, 'bug'> & Partial<Pick<Task, 'messages'>>
@@ -20,7 +21,7 @@ export function reopenedAfterCancel(task: Reopenable): boolean {
   const d = task.bug?.diagnoses?.at(-1)
   if (d?.status !== 'cancelled' || cleaning(d)) return false
   const since = sinceOf(d)
-  return (task.messages ?? []).some((m) => m.role === 'user' && !m.peer && !m.panel && !!m.text.trim() && m.at > since)
+  return (task.messages ?? []).some((m) => isOwnWords(m) && m.at > since)
 }
 
 /** 重新打开后、新报告交上来之前给 Agent 的话（改文件、收尾被拦时）。发给 Agent 的提示词，不翻译 */

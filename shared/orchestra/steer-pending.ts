@@ -12,15 +12,13 @@
  */
 import type { Task, TaskMessage } from '../schema.ts'
 import { isReminder } from '../end-turn.ts'
+import { isOwnWords } from '../tasks/own-words.ts'
 
 /** 提醒里带的固定记号：面板按它认出「这条插话已经问过一次」，不读别的文字 */
 export const STEER_PENDING_MARK = '【用户插话还没有着落】'
 
 /** 执行中交进这一轮的方式：插话、登记给 read_user_notes 取。排到下一轮的（held / next）会作为新一轮的输入，不在这里管 */
 const IN_TURN: readonly string[] = ['steer', 'notes']
-
-/** 用户在这个对话里亲口发的（不是别的对话转来的、不是面板推的），同 quote.ts 的 ownWords */
-const ownWords = (m: TaskMessage) => m.role === 'user' && !m.peer && !m.panel && !!m.text.trim()
 
 /** 名下派过子对话的顶层对话：用户的话可能是说给某个子对话的（和 steer-note.ts 的 coordinator 同一个判断） */
 export function steerCoordinator(tk: Pick<Task, 'mode' | 'parentTaskId' | 'routes'>) {
@@ -52,7 +50,7 @@ export function pendingSteers(
   const own = new Set((tk.turnEnds ?? []).flatMap((e) => e.own ?? []))
   const out: TaskMessage[] = []
   msgs.forEach((m, i) => {
-    if (i <= from || !ownWords(m) || !IN_TURN.includes(m.delivery?.how ?? '')) return
+    if (i <= from || !isOwnWords(m) || !IN_TURN.includes(m.delivery?.how ?? '')) return
     if (quoted.has(m.id) || own.has(m.id)) return
     const asked = msgs.slice(i + 1).some((x) => isReminder(x) && x.text.includes(STEER_PENDING_MARK))
     if (!asked) out.push(m)
@@ -76,7 +74,7 @@ ${rows}
 
 /** end_turn 的 own：按 id 认用户亲口说的话，"last" 是最近一条；认不出的丢掉（只是收口记号，不用报错） */
 export function ownSteerIds(messages: TaskMessage[], ids: string[]): string[] {
-  const last = [...messages].reverse().find(ownWords)?.id ?? ''
-  const mine = new Set(messages.filter(ownWords).map((m) => m.id))
+  const last = [...messages].reverse().find(isOwnWords)?.id ?? ''
+  const mine = new Set(messages.filter(isOwnWords).map((m) => m.id))
   return [...new Set(ids.map((x) => (x.trim() === 'last' ? last : x.trim())))].filter((x) => mine.has(x)).slice(0, 20)
 }

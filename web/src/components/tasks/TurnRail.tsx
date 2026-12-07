@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TaskMessage } from '@shared/schema'
 import { t } from '@shared/i18n'
+import { isOwnWords } from '@shared/tasks/own-words'
 import { cn } from '@/lib/utils'
 
 /** 少于这么多轮时不显示：只有一轮没什么可跳的 */
@@ -21,13 +22,16 @@ const clip = (text: string, n: number) => {
 
 type Turn = { id: string; ask: string; reply: string; at: string }
 
-/** 按用户发的每条要求分轮；回复取它后面第一条有正文的 Agent 消息（对话本身的，不算工作流节点） */
+/**
+ * 按用户亲口发的每条要求分轮（用户要求：只有用户发的消息才有横杠）：面板推回的后台结果、编译结果、催促，
+ * 别的对话转来的消息 role 也是 user，但不是用户说的话，不算一轮。
+ * 回复取它后面第一条有正文的 Agent 消息（对话本身的，不算工作流节点）
+ */
 function toTurns(msgs: TaskMessage[]): Turn[] {
   const turns: Turn[] = []
   for (const m of msgs) {
     if (m.step) continue
-    if (m.role === 'user' && !m.peer && m.text.trim())
-      turns.push({ id: m.id, ask: clip(m.text, 600), reply: '', at: m.at })
+    if (isOwnWords(m)) turns.push({ id: m.id, ask: clip(m.text, 600), reply: '', at: m.at })
     else if (m.role === 'agent' && m.text.trim()) {
       const last = turns.at(-1)
       if (last && !last.reply) last.reply = clip(m.text, 400)
