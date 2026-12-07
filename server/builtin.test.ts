@@ -121,7 +121,11 @@ test('「每日工作总结」：只出报告不改代码，需求 / 问题分�
   assert.match(role, /像自己写给组长的日报/)
   assert.match(role, /有几项的内容就分几点写/)
   assert.match(role, /还没解决就不写修复/)
-  assert.match(role, /关键代码（code）：只给已经解决的问题/)
+  assert.match(role, /问题的关键代码（code）：只给已经解决的问题/)
+  // ADR 0101：需求写整体思路、跨天写进展，需求也带关键代码
+  assert.match(role, /需求的思路（approach）/)
+  assert.match(role, /进展（progress）/)
+  assert.match(role, /需求的关键代码（code）/)
   assert.match(role, /不改写、不补全、不编/)
   assert.match(role, /「实现了」「优化了」/, '列出不许用的 AI 说法')
   // 版本管理操作不写（用户嫌报告里全是提交、合并这些）；跑了哪些检查这类流水账也不写，验证只写一句结论（ADR 0065）
@@ -144,8 +148,10 @@ test('「每日工作总结」：只出报告不改代码，需求 / 问题分�
   assert.match(role, /git diff <from> <to>/)
   assert.match(role, /只在节和节之间空一行/)
   assert.match(role, / {3}- 原因：/)
-  assert.match(role, /## 明天计划/)
-  assert.match(role, /## 附：关键代码/)
+  // 关键代码跟在条目里、空的明天计划不写（ADR 0101 取代 0065 的附录和计划标题）
+  assert.match(role, /- 关键代码：/)
+  assert.doesNotMatch(role, /## 明天计划/)
+  assert.doesNotMatch(role, /## 附：关键代码/)
   assert.match(role, /只输出报告本身/)
   // 工作总结页调用时选「面板提供」：材料由面板给，不再去读数据目录
   const panel = composeRole(

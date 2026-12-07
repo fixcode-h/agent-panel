@@ -25,6 +25,8 @@ import {
   tasksContext,
   type SummaryEntry,
 } from './index.ts'
+import { renderEntries, stripCode } from './render.ts'
+import { SummaryLayout } from './layout.ts'
 
 /** 本机时区的时间：用例里写「今天 09:00」比写 UTC 好读 */
 const local = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min)
@@ -218,55 +220,66 @@ const entry = (over: Partial<SummaryEntry>): SummaryEntry => ({
   impact: '',
   remaining: '',
   help: '',
+  topic: '',
+  approach: '',
+  progress: [],
+  mergedFrom: [],
   ...over,
 })
 
 const record = (over: Partial<SummaryRecord>) =>
   SummaryRecord.parse({ id: 'r', createdAt: today(9), updatedAt: today(9), day: '2026-10-23', ...over })
 
-test('renderReport：只在节之间空行，条目下缩进写状态、现象、原因、修复、验证、影响；代码挪到附录，明天计划只留标题（ADR 0065）', () => {
-  const md = renderReport({
-    grain: 'day',
-    from: '2026-10-23',
-    to: '2026-10-23',
-    items: [
-      entry({
-        title: '工作总结能按周生成',
-        content: '日期那里加了按天和按周的切换\n按周时取周一到周日',
-        link: 'https://x.test/REQ-1',
-        verify: '选上周生成了一份周报',
-        impact: '按天生成不受影响',
-      }),
-      // 进行中的需求排在做完的后面
-      entry({
-        title: '加了删除报告的接口。',
-        status: 'doing',
-        content: '接口写好了',
-        remaining: '页面按钮还没接',
-        help: '删除要不要二次确认需要产品定',
-      }),
-      // 没解决的：就算带了修复代码和验证也不写，排在修好的后面
-      entry({
-        kind: 'bug',
-        title: '日志偶尔不贴到最新。',
-        cause: '刷新时滚动位置被重置了，还在查',
-        verify: '试了一次',
-        code: [{ file: 'a.ts', lang: 'ts', text: 'x()' }],
-      }),
-      entry({
-        kind: 'bug',
-        title: '点暂停后子任务显示**已停止**',
-        symptom: '点暂停后一直显示已停止',
-        cause: '子任务进程已经退出——状态没跟着改\n界面就一直显示已停止',
-        fix: '进程退出时同步状态',
-        verify: '暂停再继续试了三次',
-        code: [{ file: 'server/run.ts', lang: 'ts', text: '// 退出时同步状态\nsync(task)' }],
-        link: 'BUG-7',
-      }),
-      // 一个标签下超过三点：换成下一级编号
-      entry({ kind: 'bug', title: '多点原因', cause: 'a\nb\nc\nd', fix: '改好了' }),
+const REPORT_ITEMS = (): SummaryEntry[] => [
+  entry({
+    title: '工作总结能按周生成',
+    content: '日期那里加了按天和按周的切换\n按周时取周一到周日',
+    link: 'https://x.test/REQ-1',
+    verify: '选上周生成了一份周报',
+    impact: '按天生成不受影响',
+  }),
+  // 进行中的需求排在做完的后面
+  entry({
+    title: '加了删除报告的接口。',
+    status: 'doing',
+    content: '接口写好了',
+    remaining: '页面按钮还没接',
+    help: '删除要不要二次确认需要产品定',
+  }),
+  // 没解决的：就算带了修复代码和验证也不写，排在修好的后面
+  entry({
+    kind: 'bug',
+    title: '日志偶尔不贴到最新。',
+    cause: '刷新时滚动位置被重置了，还在查',
+    verify: '试了一次',
+    code: [{ file: 'a.ts', lang: 'ts', text: 'x()' }],
+  }),
+  entry({
+    kind: 'bug',
+    title: '点暂停后子任务显示**已停止**',
+    symptom: '点暂停后一直显示已停止',
+    cause: '子任务进程已经退出——状态没跟着改\n界面就一直显示已停止',
+    fix: '进程退出时同步状态',
+    verify: '暂停再继续试了三次',
+    code: [{ file: 'server/run.ts', lang: 'ts', text: '// 退出时同步状态\nsync(task)' }],
+    link: 'BUG-7',
+  }),
+  // 一个标签下超过三点：换成下一级编号
+  entry({ kind: 'bug', title: '多点原因', cause: 'a\nb\nc\nd', fix: '改好了' }),
+]
+
+test('renderReport：只在节之间空行；需求写思路、做法、进展，关键代码跟在条目里；空的计划节不写，遗留不重复没修好的问题（ADR 0101）', () => {
+  const items = REPORT_ITEMS()
+  items[0] = {
+    ...items[0],
+    approach: '周和天共用一套窗口计算',
+    progress: [
+      { day: '2026-10-22', text: '加了切换' },
+      { day: '2026-10-23', text: '标题跟着改。' },
     ],
-  })
+    code: [{ file: 'web/a.ts', lang: 'ts', text: '// 按周取周一\nweekStart(d)' }],
+  }
+  const md = renderReport({ grain: 'day', from: '2026-10-23', to: '2026-10-23', items })
   assert.equal(
     md,
     [
@@ -276,19 +289,30 @@ test('renderReport：只在节之间空行，条目下缩进写状态、现象�
       '',
       '## 需求',
       '1. 工作总结能按周生成（已完成 · https://x.test/REQ-1）',
-      '   - 日期那里加了按天和按周的切换。',
-      '   - 按周时取周一到周日。',
+      '   - 思路：周和天共用一套窗口计算。',
+      '   - 做法：日期那里加了按天和按周的切换。按周时取周一到周日。',
+      '   - 进展：10/22 加了切换；10/23 标题跟着改。',
       '   - 验证：选上周生成了一份周报。',
       '   - 影响：按天生成不受影响。',
+      '   - 关键代码：`web/a.ts`',
+      '     ```ts',
+      '     // 按周取周一',
+      '     weekStart(d)',
+      '     ```',
       '2. 加了删除报告的接口（进行中）',
-      '   - 接口写好了。',
+      '   - 做法：接口写好了。',
       '',
       '## 问题',
       '1. 点暂停后子任务显示已停止（已修复 · BUG-7）',
       '   - 现象：点暂停后一直显示已停止。',
       '   - 原因：子任务进程已经退出，状态没跟着改。界面就一直显示已停止。',
-      '   - 修复（代码见附 1）：进程退出时同步状态。',
+      '   - 修复：进程退出时同步状态。',
       '   - 验证：暂停再继续试了三次。',
+      '   - 关键代码：`server/run.ts`',
+      '     ```ts',
+      '     // 退出时同步状态',
+      '     sync(task)',
+      '     ```',
       '2. 多点原因（已修复）',
       '   - 原因：',
       '     1. a。',
@@ -301,29 +325,50 @@ test('renderReport：只在节之间空行，条目下缩进写状态、现象�
       '',
       '## 遗留与风险',
       '- 加了删除报告的接口：页面按钮还没接。',
-      '- 问题「日志偶尔不贴到最新」还没解决。',
-      '',
-      '## 明天计划',
       '',
       '## 需要协助',
       '- 加了删除报告的接口：删除要不要二次确认需要产品定。',
       '',
-      '## 附：关键代码',
-      '附 1 · 点暂停后子任务显示已停止',
-      '`server/run.ts`',
-      '```ts',
-      '// 退出时同步状态',
-      'sync(task)',
-      '```',
-      '',
     ].join('\n'),
   )
-  // 没有条目的节整节不写，计划节总在；周报标题带周号和起止日期，计划叫下周计划
+  assert.doesNotMatch(md, /\n\n\n/, '不出现连续空行')
+  // 没有条目的节整节不写，计划节也不写；周报标题带周号和起止日期
   const week = renderReport({ grain: 'week', from: '2026-10-19', to: '2026-10-25', items: [entry({})] })
   assert.match(week, /^# 第43周工作周报（10月19日-10月25日）\n\n本周完成需求 1 项。/)
-  assert.match(week, /## 下周计划/)
-  assert.doesNotMatch(week, /## 问题|## 遗留|## 需要协助|## 附|暂无/)
+  assert.doesNotMatch(week, /## 下周计划|## 问题|## 遗留|## 需要协助|## 附|暂无/)
   assert.match(renderReport({ grain: 'day', from: '2026-10-23', to: '2026-10-23', items: [] }), /没有可写的内容/)
+})
+
+test('renderReport：设置改回老样子时代码挪到附录、需求不带代码、计划节留标题（ADR 0065）', () => {
+  const items = REPORT_ITEMS()
+  items[0] = { ...items[0], approach: '思路', code: [{ file: 'web/a.ts', lang: 'ts', text: 'weekStart(d)' }] }
+  const layout = SummaryLayout.parse({ codePlace: 'appendix', needCode: false, approach: false, keepPlan: true })
+  const md = renderReport({ grain: 'day', from: '2026-10-23', to: '2026-10-23', items, layout })
+  assert.doesNotMatch(md, /思路|web\/a\.ts|weekStart/)
+  assert.match(md, /- 修复（代码见附 1）：进程退出时同步状态。/)
+  assert.match(md, /## 明天计划\n\n## 需要协助/)
+  assert.match(
+    md,
+    /## 附：关键代码\n附 1 · 点暂停后子任务显示已停止\n`server\/run\.ts`\n```ts\n\/\/ 退出时同步状态\nsync\(task\)\n```\n$/,
+  )
+})
+
+test('renderEntries：只拼一类，条目和报告里一样', () => {
+  const items = REPORT_ITEMS()
+  const bugs = renderEntries({ items, kind: 'bug' })
+  assert.match(bugs, /^## 问题\n1\. 点暂停后子任务显示已停止/)
+  assert.doesNotMatch(bugs, /## 需求/)
+  assert.match(renderEntries({ items: [items[0]] }), /^## 需求\n1\. 工作总结能按周生成/)
+  // 复制时关掉「带关键代码」：拼条目不写代码，按原文去代码也一样（手改过的原文照样能去）
+  assert.doesNotMatch(renderEntries({ items, kind: 'bug', code: false }), /关键代码|sync\(task\)/)
+  const full = renderReport({ grain: 'day', from: '2026-10-23', to: '2026-10-23', items })
+  assert.match(full, /sync\(task\)/)
+  const bare = stripCode(full)
+  assert.doesNotMatch(bare, /关键代码|```|sync\(task\)/)
+  assert.match(bare, /- 修复：进程退出时同步状态。\n/)
+  const layout = SummaryLayout.parse({ codePlace: 'appendix' })
+  const apx = stripCode(renderReport({ grain: 'day', from: '2026-10-23', to: '2026-10-23', items, layout }))
+  assert.doesNotMatch(apx, /附|```/)
 })
 
 test('reportPlainText：去掉 Markdown 记号，二级标题换成一、二、，代码去围栏缩进', () => {
@@ -381,7 +426,20 @@ test('parseExtract：分点按行存，去掉 CLI 自带的序号；关键代码
   ].join('\n')
   const answer = JSON.stringify({
     items: [
-      { kind: 'need', title: '按周', content: ['1. 加了切换', '- 按周取周一到周日', ''] },
+      {
+        kind: 'need',
+        title: '按周',
+        topic: '按周生成',
+        approach: ['周和天共用窗口'],
+        content: ['1. 加了切换', '- 按周取周一到周日', ''],
+        progress: [
+          { day: '2026-10-22', text: '加了切换' },
+          { day: '22号', text: '日期不对也收这句' },
+          { day: '2026-10-23' },
+        ],
+        // 需求也收代码（ADR 0101），照样只收材料里真有的
+        code: [{ file: 'a.ts', lang: 'ts', text: 'return scrollable && view.scrollTop >= max' }],
+      },
       {
         kind: 'bug',
         title: '高亮错位',
@@ -417,6 +475,13 @@ test('parseExtract：分点按行存，去掉 CLI 自带的序号；关键代码
   })
   const r = parseExtract(answer, [], () => 'id', material)
   assert.equal(r.items[0].content, '加了切换\n按周取周一到周日')
+  assert.equal(r.items[0].topic, '按周生成')
+  assert.equal(r.items[0].approach, '周和天共用窗口')
+  assert.deepEqual(r.items[0].progress, [
+    { day: '2026-10-22', text: '加了切换' },
+    { day: '', text: '日期不对也收这句' },
+  ])
+  assert.equal(r.items[0].code.length, 1)
   assert.equal(r.items[1].cause, '内容不满一屏\n被当成滚到底')
   assert.deepEqual(
     r.items[1].code.map((c) => [c.file, c.lang]),

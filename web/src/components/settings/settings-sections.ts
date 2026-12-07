@@ -32,6 +32,7 @@ import {
   RotateCcw,
   Wrench,
   Zap,
+  NotebookPen,
 } from 'lucide-react'
 import type { CliDefinition } from '@shared/clis'
 import { t } from '@shared/i18n'
@@ -57,6 +58,8 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   { id: 'shortcuts', label: t('快捷键'), icon: Keyboard, group: t('通用') },
   { id: 'speech', label: t('语音输入'), icon: Mic, group: t('通用') },
   { id: 'read-aloud', label: t('语音朗读'), icon: Volume2, group: t('通用') },
+  // 工作总结（日报 / 周报）的写法和操作偏好，存 settings.summary（ADR 0101）
+  { id: 'summary', label: t('工作总结'), icon: NotebookPen, group: t('通用'), aliases: ['日报', '周报', '报告'] },
   { id: 'fonts', label: t('主题与字体'), icon: Type, group: t('外观'), aliases: ['外观', '配色'] },
   { id: 'markdown', label: t('正文排版'), icon: Heading, group: t('外观'), aliases: ['Markdown 样式', 'Markdown'] },
   { id: 'components', label: t('控件样式'), icon: Component, group: t('外观'), aliases: ['组件'] },

@@ -20,6 +20,7 @@ import { clip as clipText } from '../text.ts'
 import { summariesOf } from './card.ts'
 import { SUMMARY_CODE_MAX, SummaryCode, codeFromMaterial, joinPoints, materialLines } from './code.ts'
 import { plainText, renderReportBody, reportPlainText } from './render.ts'
+import { DEFAULT_SUMMARY_LAYOUT, type SummaryLayout } from './layout.ts'
 
 export { plainText, reportPlainText }
 
@@ -98,11 +99,21 @@ export const SUMMARY_STATUSES = ['done', 'doing'] as const
 
 const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
+/** 合并后的条目最多记几天的进展：一周七天，多给一点余量 */
+export const SUMMARY_PROGRESS_MAX = 14
+
+/** 一天的进展：本地日期 + 一句话 */
+export const SummaryProgress = z.object({
+  day: z.string().trim().max(10).default(''),
+  text: z.string().trim().max(300),
+})
+export type SummaryProgress = z.infer<typeof SummaryProgress>
+
 /**
  * 一条分项；字数上限比提示词里的宽一些：CLI 稍微写长了也收下，不因为几个字整份作废。
  * content / cause / fix 每行是一点（报告里按序号一项项写）；老报告的分项是一段话，按一点处理
  */
-export const SummaryEntry = z.object({
+const SummaryEntryBase = z.object({
   id: z.string().min(1).max(64),
   kind: z.enum(SUMMARY_KINDS),
   /** 项目名（报告里按它分组）；记录里分不出项目时为空，归到「其他」 */
@@ -130,8 +141,22 @@ export const SummaryEntry = z.object({
   remaining: z.string().trim().max(600).default(''),
   /** 要谁做什么：汇总进「需要协助」 */
   help: z.string().trim().max(600).default(''),
+  // 下面几项把同一需求整合到一起（用户 2026-12-07，ADR 0101）；老报告没有，按默认值处理
+  /** 同一个需求 / 问题的稳定名字：CLI 按「同一件事给同一个 topic」写，面板合并时以它为主键 */
+  topic: z.string().trim().max(60).default(''),
+  /** 需求的整体思路：为什么这么做、核心取舍，每行一点 */
+  approach: z.string().trim().max(600).default(''),
+  /** 跨天的条目每天做到哪（按日期从早到晚） */
+  progress: z.array(SummaryProgress).max(SUMMARY_PROGRESS_MAX).default([]),
+})
+
+export const SummaryEntry = SummaryEntryBase.extend({
+  /** 合并进来的原条目：界面上能拆开还原（mergeEntries 写，splitEntry 读）。只嵌一层，原条目自己不再带 mergedFrom */
+  mergedFrom: z.array(SummaryEntryBase).max(SUMMARY_ITEMS_MAX).default([]),
 })
 export type SummaryEntry = z.infer<typeof SummaryEntry>
+/** 合并进来的一条原条目 */
+export type SummaryEntryPart = z.infer<typeof SummaryEntryBase>
 
 /** 开始提炼：来源、粒度、范围里的任意一天（按天就是那天，按周取它所在的那一周）、对话来源要的项目 */
 export const SummaryExtractRequest = z.object({
@@ -540,7 +565,8 @@ export function tasksContext(projects: DayProject[]) {
         `## 项目：${p.projectName}`,
         ...p.tasks.map((task) => {
           const lines = [
-            `- 对话「${task.title || '未命名'}」（${task.status}）`,
+            // 带上最后活动的日期：同一需求跨了几天时，CLI 按它写每天的进展（ADR 0101）
+            `- 对话「${task.title || '未命名'}」（${task.status} · ${dayKey(new Date(task.at))}）`,
             // 只是关键词线索，不是结论：用户原文里说「点保存没反应」这种没命中关键词的也是问题，交给 CLI 判
             `  关键词命中问题词：${task.userBug ? '是' : '否'}`,
           ]
@@ -553,7 +579,7 @@ export function tasksContext(projects: DayProject[]) {
           if (task.reply) lines.push(`  最后的回复：${task.reply}`)
           if (task.steps.length) lines.push(`  节点：${task.steps.map((s) => `${s.title}（${s.status}）`).join('、')}`)
           if (task.files.length) lines.push(`  改动的文件：${task.files.join('、')}`)
-          // 代码改动只给可能在修 Bug 的对话：报告里只有 Bug 条目贴关键代码，CLI 从这里挑，不凭印象写
+          // 代码改动：报告里的关键代码只能从这里挑，CLI 不凭印象写（server/summary/diff.ts 先给修 Bug 的对话）
           if (task.code) lines.push('  代码改动（统一差异格式，测试和文档没放进来）：', '```diff', task.code, '```')
           return lines.join('\n')
         }),
@@ -628,19 +654,25 @@ export function extractPrompt(input: {
     '- 输出：只输出一个 ```json 代码块，不要别的文字。格式：',
     '```json',
     '{"items":[',
-    '  {"kind":"need","project":"<项目名>","title":"<做成了什么>","status":"<done 做完了 / doing 还在做>","content":["<怎么做的，一点一句>"],',
-    '   "verify":["<怎么验证的、结果如何>"],"impact":["<会波及的其他功能、已知风险>"],"remaining":["<没做完的、已知限制>"],"help":["<要谁做什么>"]},',
-    '  {"kind":"bug","project":"<项目名>","title":"<用户看到的问题>","symptom":["<用户看到的现象>"],"cause":["<什么导致的，按因果顺序一点一句>"],"fix":["<怎么改的，一点一句；没解决就是空数组>"],',
-    '   "verify":[],"impact":[],"remaining":[],"help":[],',
+    '  {"kind":"need","project":"<项目名>","topic":"<这个需求的短名字，同一需求每次都写一样的>","title":"<做成了什么>","status":"<done 做完了 / doing 还在做>",',
+    '   "approach":["<整体思路：为什么这么做、核心取舍，一到三句>"],"content":["<具体怎么做的，一点一句>"],',
+    '   "progress":[{"day":"<YYYY-MM-DD>","text":"<这一天做到哪，一句>"}],',
+    '   "verify":["<怎么验证的、结果如何>"],"impact":["<会波及的其他功能、已知风险>"],"remaining":["<没做完的、已知限制>"],"help":["<要谁做什么>"],',
+    '   "code":[{"file":"<文件相对路径>","lang":"<代码块语言，如 ts>","text":"<带中文注释的关键代码>"}]},',
+    '  {"kind":"bug","project":"<项目名>","topic":"<这个问题的短名字>","title":"<用户看到的问题>","symptom":["<用户看到的现象>"],"cause":["<什么导致的，按因果顺序一点一句>"],"fix":["<怎么改的，一点一句；没解决就是空数组>"],',
+    '   "progress":[],"verify":[],"impact":[],"remaining":[],"help":[],',
     '   "code":[{"file":"<文件相对路径>","lang":"<代码块语言，如 ts>","text":"<带中文注释的关键代码>"}]}',
     ']}',
     '```',
     '- 标题和内容里不要写项目名称，报告不按项目区分。',
     '- 提交、推送、合并、合回、cherry-pick、开分支、打包发版这类版本管理操作不算条目，也不要写进任何条目。',
     '- 材料里的「总结卡」是 Agent 当时写的现象、原因、修复，优先照它写清因果；材料里有的原因和修法要写进去，不要压成一句「修复了 xx 问题」。',
-    '- content、symptom、cause、fix、verify、impact、remaining、help 都是数组，每个元素是一点、一句话，不要在一个元素里塞几件事，也不要带序号（面板会加）。',
+    '- approach、content、symptom、cause、fix、verify、impact、remaining、help 都是数组，每个元素是一点、一句话，不要在一个元素里塞几件事，也不要带序号（面板会加）。',
     '- verify 只写一句结论（怎么验证的、结果如何），没验证就写「没验证」和原因；impact、remaining、help 材料里没有就给空数组，不要写「无」。需求还没做完时 status 写 doing，content 里写清做到哪一步。',
-    '- code 只给已经解决的问题：从材料的「代码改动」里挑修复的关键几行，抄修改后的代码（要对比前后时 lang 写 diff，保留 +/- 号），在改动的那几行上方加中文注释说明改了什么、为什么。关键的修复有几处就给几段，测试、格式调整、日志不给。',
+    '- 同一个需求或问题在材料里出现几次（几天、几条对话、几份报告）都只给一条，写最后的结果；topic 写同一个短名字，每天做到哪写进 progress（只有跨天时才写，一天的不写）。',
+    '- 需求的 approach 写整体思路，不重复 content 里的具体做法。',
+    '- 需求的 code 挑最能说明思路的关键几行（材料里有代码改动时才给），测试、样式、文案不给。',
+    '- 问题的 code 只给已经解决的：从材料的「代码改动」里挑修复的关键几行，抄修改后的代码（要对比前后时 lang 写 diff，保留 +/- 号），在改动的那几行上方加中文注释说明改了什么、为什么。关键的修复有几处就给几段，测试、格式调整、日志不给。',
     '- code 里除注释外的每一行都必须在材料的代码改动里原样出现，不能改写、补全或编造；材料里没有代码改动就给空数组。',
     `- 最多 ${SUMMARY_ITEMS_MAX} 条；没有可写的内容就输出 {"items":[]}，不要凑数。`,
     '',
@@ -686,7 +718,25 @@ const RawEntry = z.object({
   impact: z.unknown().optional(),
   remaining: z.unknown().optional(),
   help: z.unknown().optional(),
+  topic: z.unknown().optional(),
+  approach: z.unknown().optional(),
+  progress: z.unknown().optional(),
 })
+
+/** CLI 给的进展：[{day, text}]，日期不是 YYYY-MM-DD 的留空（照样显示那句话） */
+function parseProgress(v: unknown): SummaryEntry['progress'] {
+  if (!Array.isArray(v)) return []
+  return v
+    .flatMap((x) => {
+      if (!x || typeof x !== 'object') return []
+      const r = x as Record<string, unknown>
+      const said = typeof r.text === 'string' ? clip(plainText(r.text), 300) : ''
+      if (!said) return []
+      const day = typeof r.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.day.trim()) ? r.day.trim() : ''
+      return [{ day, text: said }]
+    })
+    .slice(0, SUMMARY_PROGRESS_MAX)
+}
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? clip(plainText(v), max) : '')
 
@@ -728,8 +778,8 @@ export function parseExtract(
       content: kind === 'need' ? points(r.data.content) : '',
       cause: kind === 'bug' ? points(r.data.cause) : '',
       fix,
-      // 没解决的问题没有「修复」，也就没有修复代码
-      code: fix ? codeFromMaterial(r.data.code, codeLines) : [],
+      // 没解决的问题没有「修复」，也就没有修复代码；需求的代码说明思路（ADR 0101），拼报告时按设置决定写不写
+      code: fix || kind === 'need' ? codeFromMaterial(r.data.code, codeLines) : [],
       link: '',
       // 只认 doing，别的写法都按做完了：CLI 偶尔写成「进行中」「in progress」时宁可当做完，不让条目丢掉
       status: kind === 'need' && /^doing$/i.test(String(r.data.status ?? '').trim()) ? 'doing' : 'done',
@@ -739,6 +789,10 @@ export function parseExtract(
       impact: short(r.data.impact),
       remaining: short(r.data.remaining),
       help: short(r.data.help),
+      topic: text(r.data.topic, 60),
+      approach: kind === 'need' ? short(r.data.approach) : '',
+      progress: parseProgress(r.data.progress),
+      mergedFrom: [],
     })
     if (items.length >= SUMMARY_ITEMS_MAX) break
   }
@@ -762,11 +816,19 @@ export function reportHeading(grain: SummaryGrain, from: string, to: string) {
 /**
  * 用采纳的分项拼报告（模板见 shared/summary/render.ts，ADR 0065）：标题按范围算好，正文交给 renderReportBody
  */
-export function renderReport(input: { grain: SummaryGrain; from: string; to: string; items: SummaryEntry[] }) {
+export function renderReport(input: {
+  grain: SummaryGrain
+  from: string
+  to: string
+  items: SummaryEntry[]
+  /** 设置里的写法（代码放哪、写不写思路和进展……）；不传按默认 */
+  layout?: SummaryLayout
+}) {
   return renderReportBody({
     heading: reportHeading(input.grain, input.from, input.to),
     week: input.grain === 'week' && input.from !== input.to,
     items: input.items,
+    layout: input.layout ?? DEFAULT_SUMMARY_LAYOUT,
   })
 }
 

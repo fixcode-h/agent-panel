@@ -10,6 +10,7 @@
  */
 import { askSession } from '../asks.ts'
 import { attachCode } from './diff.ts'
+import { mergeEntries } from '../../shared/summary/merge.ts'
 import { Hono, type Context } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -109,8 +110,12 @@ export function summaryApi(deps: {
     )
     const full = (await Promise.all(candidates.map((x) => deps.tasks.get(x.id)))).filter((x): x is Task => !!x)
     const dayProjects = collectRangeProjects(full, chosen, win)
-    // 可能在修 Bug 的对话带上真实的代码改动：报告里的关键代码只能从这里挑（ADR 0056）
-    await attachCode(dayProjects, (id) => projects.find((x) => x.id === id)?.path ?? '')
+    // 带上真实的代码改动：报告里的关键代码只能从这里挑（ADR 0056、0101）
+    await attachCode(
+      dayProjects,
+      (id) => projects.find((x) => x.id === id)?.path ?? '',
+      (await getSettings()).summary.needCode,
+    )
     const skipped = skippedProjects(chosen, dayProjects)
     if (skipped.length) job.skipped = skipped
     job.taskCount = dayProjects.reduce((n, p) => n + p.tasks.length, 0)
@@ -229,7 +234,8 @@ export function summaryApi(deps: {
         if (parsed.error)
           return failed(t('{cli} 的回答解析不了（已重试一次）：{error}', { cli: def.name, error: parsed.error }))
       }
-      job.items = parsed.items
+      // 同一需求在几天、几份报告里出现时合成一条（ADR 0101）；设置里关掉就原样给
+      job.items = settings.summary.autoMerge ? mergeEntries(parsed.items) : parsed.items
       job.durationMs = Date.now() - job.startedAt
       job.status = 'done'
     } finally {
@@ -355,11 +361,14 @@ export function summaryApi(deps: {
     .post('/', async (c) => {
       const p = S.create.body.safeParse(await c.req.json())
       if (!p.success) return bad(c, z.prettifyError(p.error))
-      const { items, ...meta } = p.data
+      const { items: picked, ...meta } = p.data
+      const layout = (await getSettings()).summary
+      // 确认时再合一次：用户手动加的、再次生成带回来的条目也可能和已有的是同一件事
+      const items = layout.autoMerge ? mergeEntries(picked) : picked
       const record = await save({
         ...meta,
         day: meta.to,
-        md: renderReport({ grain: meta.grain, from: meta.from, to: meta.to, items }),
+        md: renderReport({ grain: meta.grain, from: meta.from, to: meta.to, items, layout }),
         items,
       })
       return c.json(record, 201)

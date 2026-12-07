@@ -1770,6 +1770,11 @@ body,
 .chat-md li > :is(ul, ol) {
   margin-block: calc(var(--md-ul-gap) * var(--md-base) * var(--md-k));
 }
+/* 工作总结报告：列表项之间、嵌套列表前后都不留空，和复制出去的正文一个样子（ADR 0101 去掉多余空行） */
+.chat-md-report :is(ul, ol) > li,
+.chat-md-report li > :is(ul, ol, pre) {
+  margin-block: 0;
+}
 /* 任务列表：勾选框用强调色，勾掉的项可以变淡 */
 .chat-md input[type='checkbox'] {
   @apply mr-1.5 align-[-2px];

@@ -1,5 +1,5 @@
 /**
- * 界面检查分片：统一的悬停提示、计划面板、工作总结（报告树、提炼、采纳）、对话总览（含 Bug 视图）、对话右上角的轮次导航。
+ * 界面检查分片：统一的悬停提示、计划面板、工作总结（报告树、提炼、勾选 / 合并 / 编辑、报告卡片、复制菜单）、对话总览（含 Bug 视图）、对话右上角的轮次导航。
  *
  * 这四块各自只有 8~13 步（8 + 9 + 10 + 13 = 40），固定开销（起静态服务 + 开浏览器）就占掉一半：
  * 以前是四个分片、四个浏览器，现在合成一片按顺序跑，断言一条不少。
@@ -799,7 +799,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
   }
 
   // ---- 工作总结 ----
-  // 左边是按日期归档的报告树，右边是提炼面板：来源（报告 / 对话）→ 按天 / 按周 → 项目 → 提炼 → 逐项采纳 → 确认生成
+  // 左边是按日期归档的报告树，右边是提炼面板：来源（报告 / 对话）→ 按天 / 按周 → 项目 → 提炼（默认全选）→ 合并 / 拆开 / 编辑 → 保存报告
   {
     const p = await page({ width: 1440, height: 900 })
     await p.goto(base + '#/summary')
@@ -860,49 +860,72 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
       .waitFor({ timeout: 5000 })
       .catch(() => errors.push('工作总结：切页面回来后加过的项目没了'))
 
-    // 提炼：出来的是一条条分项，需求和 Bug 分组，每条有「采纳」
+    // 提炼：出来的是一条条条目，需求和问题分组，提炼完默认全选（ADR 0101），右边实时预览
     await p.getByRole('button', { name: '开始提炼' }).click()
-    const adopt = p.getByRole('button', { name: /^采纳「/ })
-    await adopt
-      .first()
+    const needs = p.getByRole('region', { name: '需求', exact: true })
+    const bugs = p.getByRole('region', { name: '问题', exact: true })
+    await p
+      .locator('[data-summary-confirm]')
+      .getByText(/将写入 需求 \d+ · 问题 \d+/)
       .waitFor({ timeout: 15000 })
-      .catch(() => errors.push('工作总结：提炼完没有出现可以采纳的分项'))
-    for (const g of ['需求', 'Bug'])
-      if (!(await p.getByRole('region', { name: g, exact: true }).count()))
-        errors.push(`工作总结：分项里没有「${g}」这一组`)
-    const confirm = p.getByRole('button', { name: '确认生成报告' })
-    if (!(await confirm.isDisabled())) errors.push('工作总结：一条都没采纳时「确认生成报告」可以点')
+      .catch(() => errors.push('工作总结：提炼完没有默认全选（确认栏不是「将写入 需求 n · 问题 m」）'))
+    for (const [g, r] of [
+      ['需求', needs],
+      ['问题', bugs],
+    ])
+      if (!(await r.count())) errors.push(`工作总结：条目里没有「${g}」这一组`)
+    const preview = p.locator('[data-summary-preview]')
+    if (!(await preview.count())) errors.push('工作总结：宽屏提炼页右边没有实时预览')
+    // 需求也带关键代码、有整体思路（ADR 0101）
+    if (!(await needs.locator('[data-summary-code]').count())) errors.push('工作总结：需求卡上没有关键代码')
+    if (!(await needs.locator('[data-summary-approach]').count())) errors.push('工作总结：需求卡上没有整体思路')
+    if (!(await bugs.locator('[data-summary-code]').count())) errors.push('工作总结：修好的问题卡上没有关键代码')
     await check(p, '工作总结-分项')
 
-    // 采纳一条需求、一条 Bug，确认后报告里只有这两条
-    const needTitle = await p
-      .getByRole('region', { name: '需求', exact: true })
-      .locator('[data-summary-entry] p')
-      .first()
-      .textContent()
-    const skipped = await p
-      .getByRole('region', { name: '需求', exact: true })
-      .locator('[data-summary-entry] p')
-      .nth(2)
-      .textContent()
-      .catch(() => '')
-    await p
-      .getByRole('region', { name: '需求', exact: true })
-      .getByRole('button', { name: /^采纳「/ })
-      .first()
-      .click()
-    await p
-      .getByRole('region', { name: 'Bug', exact: true })
-      .getByRole('button', { name: /^采纳「/ })
-      .first()
-      .click()
-    await p
-      .getByText('已采纳 2 项', { exact: false })
-      .first()
-      .waitFor({ timeout: 3000 })
-      .catch(() => errors.push('工作总结：采纳两条后确认栏没有显示「已采纳 2 项」'))
-    // 待确认时给 Bug 附一个单子（ADR 0043）：填完显示在条目下，生成后写进报告
-    const bugCard = p.getByRole('region', { name: 'Bug', exact: true }).locator('[data-summary-entry]').first()
+    const titleOf = (card) => card.locator('p').first().textContent()
+    const needCards = needs.locator('[data-summary-entry]')
+    const needCount = await needCards.count()
+    // 取消勾选一条（挑标题只出现一次的，两个项目可能有同名的事）：预览里没有它，生成的报告里也没有
+    const titles = await needCards.evaluateAll((cards) => cards.map((c) => c.querySelector('p')?.textContent ?? ''))
+    const skipAt = titles.findIndex((x, i) => i >= 2 && titles.indexOf(x) === titles.lastIndexOf(x))
+    const skipped = skipAt >= 0 ? titles[skipAt] : ''
+    if (skipped) {
+      await needCards
+        .nth(skipAt)
+        .getByRole('checkbox', { name: /^不写进报告：/ })
+        .click()
+      await p.waitForTimeout(200)
+      if (await preview.getByText(skipped, { exact: false }).count()) errors.push('工作总结：取消勾选的条目还在预览里')
+    }
+    // 手动合并：第二条合并到第一条，条数少一条、出现「合并 2 条」；拆开还原
+    if (needCount > 1) {
+      const target = await titleOf(needCards.first())
+      await needCards.nth(1).hover()
+      await needCards.nth(1).getByRole('button', { name: '合并到…' }).click()
+      await p.getByRole('menuitem', { name: target, exact: true }).click()
+      if ((await needCards.count()) !== needCount - 1) errors.push('工作总结：合并后条数没少一条')
+      const merged = needCards.first().locator('[data-summary-merged]')
+      if (!(await merged.count())) errors.push('工作总结：合并后的卡片没有标「合并 n 条」')
+      await check(p, '工作总结-合并')
+      await needCards.first().hover()
+      await needCards
+        .first()
+        .getByRole('button', { name: /^拆开/ })
+        .click()
+        .catch(() => errors.push('工作总结：合并过的卡片上没有「拆开」'))
+      if ((await needCards.count()) !== needCount) errors.push('工作总结：拆开后没有还原成原来的条数')
+    }
+    // 就地改标题：卡片和预览都跟着变
+    await needCards.first().hover()
+    await needCards.first().getByRole('button', { name: '编辑', exact: true }).click()
+    await needCards.first().locator('[data-summary-editor] input').fill('改过的需求标题')
+    await needCards.first().getByRole('button', { name: '保存', exact: true }).click()
+    const needTitle = '改过的需求标题'
+    if (!(await needCards.first().getByText(needTitle).count())) errors.push('工作总结：改过的标题没有显示在卡片上')
+    if (!(await preview.getByText(needTitle, { exact: false }).count()))
+      errors.push('工作总结：改过的标题没有进实时预览')
+    // 待确认时给问题附一个单子（ADR 0043）：填完显示在条目下，生成后写进报告
+    const bugCard = bugs.locator('[data-summary-entry]').first()
     await bugCard.getByRole('button', { name: '附加单子' }).click()
     await bugCard.getByLabel('单子链接').fill('BUG-123')
     await bugCard.getByLabel('单子链接').press('Enter')
@@ -911,29 +934,64 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
       .getByText('BUG-123')
       .waitFor({ timeout: 3000 })
       .catch(() => errors.push('工作总结：附加的单子没有显示在条目下'))
-    // 修好的 Bug 在待确认列表里就能看到关键代码（ADR 0056）
-    if (!(await p.getByRole('region', { name: 'Bug', exact: true }).locator('[data-summary-code]').count()))
-      errors.push('工作总结：修好的 Bug 下面没有显示关键代码')
     await check(p, '工作总结-采纳')
-    await confirm.click()
+    // 切到别的页面再回来，改过的条目还在（存在本机页面状态里；演示版的提炼只在内存，不能整页刷新）
+    await p.evaluate(() => (location.hash = '#/overview'))
+    await p.waitForTimeout(300)
+    await p.evaluate(() => (location.hash = '#/summary'))
+    await needs
+      .getByText(needTitle)
+      .first()
+      .waitFor({ timeout: 8000 })
+      .catch(() => errors.push('工作总结：切页面回来后改过的条目没了'))
+    await p.getByRole('button', { name: '保存报告' }).click()
     const view = p.getByRole('main', { name: '报告' })
-    await view.waitFor({ timeout: 8000 }).catch(() => errors.push('工作总结：确认后没有打开生成的报告'))
-    for (const heading of ['需求', '问题'])
-      if (!(await view.getByText(heading, { exact: false }).count())) errors.push(`工作总结：报告里没有「${heading}」`)
-    if (needTitle && !(await view.getByText(needTitle, { exact: false }).count()))
-      errors.push('工作总结：采纳的需求没有写进报告')
-    if (skipped && skipped !== needTitle && (await view.getByText(skipped, { exact: true }).count()))
-      errors.push('工作总结：没采纳的分项也写进了报告')
+    await view.waitFor({ timeout: 8000 }).catch(() => errors.push('工作总结：保存后没有打开生成的报告'))
+    // 报告页默认卡片：全部 / 需求 / 问题页签，需求卡带思路和代码
+    const cards = view.locator('[data-summary-cards] [data-summary-entry]')
+    await cards
+      .first()
+      .waitFor({ timeout: 5000 })
+      .catch(() => errors.push('工作总结：报告页没有按条目画成卡片'))
+    if (!(await view.getByText(needTitle, { exact: false }).count())) errors.push('工作总结：改过的需求没有写进报告')
+    if (skipped && (await view.getByText(skipped, { exact: true }).count()))
+      errors.push('工作总结：没勾的条目也写进了报告')
     if (!(await tree.getByRole('group', { name: /^今天 · / }).count()))
       errors.push('工作总结：新报告没有出现在「今天」这一组')
     await check(p, '工作总结-报告')
+    const all = await cards.count()
+    await view.getByRole('radio', { name: /^问题 \d+$/ }).click()
+    if ((await cards.count()) >= all || (await view.locator('[data-summary-cards] [data-kind="need"]').count()))
+      errors.push('工作总结：「问题」页签里还有需求卡')
+    if (!/复制问题/.test((await view.locator('[data-summary-copy]').textContent()) ?? ''))
+      errors.push('工作总结：切到「问题」页签后复制按钮没跟着变成「复制问题」')
+    await check(p, '工作总结-问题页签')
+    await view.getByRole('radio', { name: /^全部 \d+$/ }).click()
     // 宽屏整页不滚，只有报告区自己滚：滚动区里的绝对定位元素（sr-only）逃出来会把文档撑高，
     // 拖选到报告底部时浏览器接着滚整页，顶栏和标题被推出视口
     const docOver = await p.evaluate(() => document.documentElement.scrollHeight - innerHeight)
     if (docOver > 1) errors.push(`工作总结：报告页把整页撑高了 ${docOver}px，拖选到底部时整页会跟着滚`)
 
-    // 编辑：Markdown 正文（ADR 0065）：开头一句概要，节标题紧跟条目，条目下缩进写「- 原因：」「- 修复：」，单子跟在标题括号里，明天计划只留标题
-    await view.getByRole('radio', { name: '编辑' }).click()
+    // 复制菜单：可以只复制一类、关掉代码；复制后弹成功提示
+    await view.locator('[data-summary-copy-menu]').click()
+    await check(p, '工作总结-复制菜单', [
+      '复制全部（纯文本）',
+      '只复制需求',
+      '只复制问题',
+      '复制 Markdown',
+      '带关键代码',
+    ])
+    await p.getByRole('menuitem', { name: '只复制问题' }).click()
+    await p
+      .getByText('已复制报告')
+      .first()
+      .waitFor({ timeout: 3000 })
+      .catch(() => errors.push('工作总结：复制后没有成功提示'))
+
+    // 编辑原文（更多菜单）：Markdown 正文（ADR 0065 + 0101）：开头一句概要，节标题紧跟条目，
+    // 条目下缩进写「- 原因：」，关键代码跟在条目里，空的明天计划不写，没有连续空行
+    await view.locator('[data-summary-more]').click()
+    await p.getByRole('menuitem', { name: '编辑原文' }).click()
     const text = await view
       .getByLabel('报告正文')
       .inputValue()
@@ -942,10 +1000,13 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
       errors.push(`工作总结：报告开头不是日报标题加概要（${text.slice(0, 30)}）`)
     if (!/^## 需求\n1\. /m.test(text)) errors.push('工作总结：需求节标题后不是紧跟「1. 标题」')
     if (!/^ {3}- 原因：/m.test(text)) errors.push('工作总结：问题条目下没有「- 原因：」')
+    if (!/^ {3}- 思路：/m.test(text)) errors.push('工作总结：需求条目下没有「- 思路：」')
+    if (!/^ {3}- 关键代码：`[^`]+`\n {5}```/m.test(text)) errors.push('工作总结：关键代码没有跟在条目里')
+    if (/附：关键代码/.test(text)) errors.push('工作总结：默认设置下关键代码还在附录里')
     if (/^###|\*\*原因\*\*/m.test(text)) errors.push('工作总结：报告里还有三级标题或加粗小标题（旧模板）')
     if (/\n\n\n/.test(text)) errors.push('工作总结：报告里有连续空行')
     if (!/（已修复 · BUG-123）|（未解决 · BUG-123）/.test(text)) errors.push('工作总结：待确认时附的单子没有写进报告')
-    if (!/^## 明天计划$/m.test(text)) errors.push('工作总结：报告里没有「明天计划」标题')
+    if (/^## 明天计划$/m.test(text)) errors.push('工作总结：空的「明天计划」默认不该写')
     // 拖选往下拉：输入框只能跟着往下滚。全站的「光标滚进视野」兜底量的是选区起点，
     // 拖选时也跟着滚的话会和浏览器的自动滚动来回抢，输入框抽搐、选不下去。压矮输入框让它有滚动条，不改正文
     const body = view.getByLabel('报告正文')
@@ -979,19 +1040,21 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
       errors.push('工作总结：在编辑框里往下拖选时输入框来回抽搐（滚动位置往回跳）')
     else if (Math.max(...tops) < 1) errors.push('工作总结：在编辑框里往下拖选到底边时输入框没有跟着滚')
     await body.evaluate((el) => el.removeAttribute('style'))
-    await view.getByRole('radio', { name: '预览' }).click()
+    await view.getByRole('button', { name: '看卡片' }).click()
 
-    // 再次生成：条目连同单子回到待确认，确认后是一份新报告，原报告还在
+    // 再次生成（更多菜单）：条目连同单子和改过的标题回到待确认，保存后是一份新报告，原报告还在
     const firstId = await p.evaluate(() => location.hash)
-    await view.getByRole('button', { name: '再次生成' }).click()
+    await view.locator('[data-summary-more]').click()
+    await p.getByRole('menuitem', { name: '再次生成' }).click()
     await p
-      .getByText('已采纳 2 项', { exact: false })
-      .first()
+      .locator('[data-summary-confirm]')
+      .getByText(/将写入 需求 \d+ · 问题 \d+/)
       .waitFor({ timeout: 5000 })
-      .catch(() => errors.push('工作总结：再次生成后条目没有回到待确认（应全部预先采纳）'))
+      .catch(() => errors.push('工作总结：再次生成后条目没有回到待确认（应全部预先勾上）'))
     if (!(await p.locator('[data-summary-link]').getByText('BUG-123').count()))
       errors.push('工作总结：再次生成时单子没有带回来')
-    await p.getByRole('button', { name: '确认生成报告' }).click()
+    if (!(await needs.getByText(needTitle).count())) errors.push('工作总结：再次生成时改过的标题没有带回来')
+    await p.getByRole('button', { name: '保存报告' }).click()
     await p
       .locator('[data-summary-based-on]')
       .waitFor({ timeout: 8000 })
@@ -1004,14 +1067,6 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     if ((await p.evaluate(() => location.hash)) !== firstId || (await p.locator('[data-summary-based-on]').count()))
       errors.push('工作总结：再次生成后原报告打不开了')
     await check(p, '工作总结-再次生成')
-
-    // 复制：写到剪贴板，并弹出成功提示
-    await view.getByRole('button', { name: '复制', exact: true }).click()
-    await p
-      .getByText('已复制报告')
-      .first()
-      .waitFor({ timeout: 3000 })
-      .catch(() => errors.push('工作总结：复制后没有成功提示'))
 
     // 报告来源 + 按周：列出这一周可以汇总的报告
     await p.getByRole('button', { name: '新建' }).first().click()
@@ -1026,14 +1081,15 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     // 删除：确认后从树里消失，回到提炼面板
     const before = await tree
       .getByRole('button')
-      .filter({ hasText: /需求 \d+ · Bug \d+/ })
+      .filter({ hasText: /需求 \d+ · 问题 \d+/ })
       .count()
     await tree
       .getByRole('group', { name: /^今天 · / })
       .getByRole('button')
       .nth(1)
       .click()
-    await p.getByRole('button', { name: '删除这份报告' }).click()
+    await p.locator('[data-summary-more]').click()
+    await p.getByRole('menuitem', { name: '删除这份报告' }).click()
     await p.getByRole('dialog').getByRole('button', { name: '删除' }).click()
     await p
       .getByRole('heading', { name: '提炼工作总结' })
@@ -1041,7 +1097,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
       .catch(() => errors.push('工作总结：删除后没有回到提炼面板'))
     const after = await tree
       .getByRole('button')
-      .filter({ hasText: /需求 \d+ · Bug \d+/ })
+      .filter({ hasText: /需求 \d+ · 问题 \d+/ })
       .count()
     if (after !== before - 1) errors.push(`工作总结：删除后报告数没少一份（${before} → ${after}）`)
 

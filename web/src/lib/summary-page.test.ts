@@ -23,6 +23,7 @@ const sample = (): SummaryPageState => ({
   jobId: 'j1',
   adopted: ['a', 'b'],
   links: { a: 'BUG-1' },
+  items: null,
   mode: 'edit',
 })
 
@@ -56,6 +57,9 @@ test('坏数据按默认值处理，页面照常打开', () => {
     }),
     now,
   )
+  assert.equal(odd.items, null)
+  // 改过的条目整份校验：一条不对就当没改过，回到提炼结果
+  assert.equal(parseSummaryPage(JSON.stringify({ ...sample(), items: [{ id: 'x' }] }), now).items, null)
   assert.equal(odd.source, 'tasks')
   assert.equal(odd.grain, 'day')
   assert.equal(odd.day, '')

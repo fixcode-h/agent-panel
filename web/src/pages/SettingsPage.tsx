@@ -27,6 +27,7 @@ import { CliSection } from '@/components/settings/CliSection'
 import { GeneralSection } from '@/components/settings/GeneralSection'
 import { DefaultAgentSection } from '@/components/settings/DefaultAgentSection'
 import { AssistSection } from '@/components/settings/AssistSection'
+import { SummarySettingsSection } from '@/components/settings/SummarySettingsSection'
 import { AgentSubNav, SettingsMainNav } from '@/components/settings/SettingsNav'
 import { cliPage, sectionOf, sectionsFor, type Section } from '@/components/settings/settings-sections'
 import {
@@ -253,6 +254,7 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
       {cur.id === 'agent-tools' && <AgentToolsSection />}
       {cur.id === 'grants' && <GrantsSection value={form.grantRemember} onChange={setPart('grantRemember')} />}
       {cur.id === 'chat-memory' && <ChatMemorySection />}
+      {cur.id === 'summary' && <SummarySettingsSection />}
       {cur.id === 'general' && (
         <GeneralSection
           value={ctx.general}
