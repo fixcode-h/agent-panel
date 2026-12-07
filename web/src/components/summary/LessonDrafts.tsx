@@ -17,10 +17,11 @@ import { Card } from '@/components/ui/card'
  * 头部一直显示已提炼几条，需要时点开。
  * 不会自动写进 docs/lessons/：落到哪个分片、怎么改成通用规则由用户决定，指引在底部。
  */
-export function LessonDrafts({ reportId, day }: { reportId: string; day: string }) {
+export function LessonDrafts({ reportId, day, defaultOpen }: { reportId: string; day: string; defaultOpen?: boolean }) {
   const [drafts, setDrafts] = useState<LessonDraftRecord[]>([])
   const [busy, setBusy] = useState(false)
-  const [open, setOpen] = useState(false)
+  // 报告页「更多 → 从这份报告提炼教训」在抽屉里打开时直接展开（ADR 0101）
+  const [open, setOpen] = useState(!!defaultOpen)
   useEffect(() => {
     void api
       .lessonDrafts()

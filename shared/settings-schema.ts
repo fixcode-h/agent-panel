@@ -3,6 +3,7 @@
  * 从 schema.ts 拆出来，schema.ts 原样转出，引用处不用改。
  * 不引用 schema.ts 的值：schema.ts 用 export * 转出这里，反过来引用会成环，模块初始化时取到未定义的值
  */
+import { SummaryLayout } from './summary/layout.ts'
 import { z } from 'zod'
 import { ExperienceSettings } from './experience.ts'
 import { RestoreThresholds } from './restore/thresholds.ts'
@@ -315,6 +316,8 @@ export const Settings = z.object({
    * 只记和注册表默认不一样的；没记的按默认，以后新加的类型不用迁移
    */
   grantRemember: z.record(z.string(), z.boolean()).catch({}).default({}),
+  /** 工作总结的写法和界面选项（shared/summary/layout.ts）：报告怎么拼、提炼完怎么挑、复制成什么 */
+  summary: SummaryLayout.prefault({}),
   /**
    * 语音朗读（见 shared/tts.ts），和语音输入分开设置：回复下面的朗读按钮念没折叠的总结。
    * 默认用浏览器自带的语音，开箱就能念；在设置里下载开源的 Kokoro 模型后自动换成本机模型

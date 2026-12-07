@@ -2099,7 +2099,7 @@ async function route(method: string, url: string, body: unknown): Promise<unknow
   if (res === 'program-paths') return demoProgramPaths(method, seg, body)
   if (res === 'agent-tools') return demoAgentTools(method, seg, body, d.agents)
   if (res === 'tools') return demoTools(method, seg, body, d.settings?.githubSources ?? [])
-  if (res === 'summary') return demoSummary(method, id, sub, seg[3], body, d.projects)
+  if (res === 'summary') return demoSummary(method, id, sub, seg[3], body, d.projects, d.settings?.summary)
   if (res === 'lesson-drafts') return demoLessonDrafts(method, id, body)
   if (res === 'ai-fix') return demoFixStart(body)
   if (res === 'doc-jobs')

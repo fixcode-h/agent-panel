@@ -300,7 +300,6 @@ export const EN_APP: Record<string, string> = {
   '已写 {n} 字': '{n} chars written',
   问题与修复: 'Problems and fixes',
   新增: 'Added',
-  报告视图: 'Report view',
   报告内容: 'Report content',
   已复制报告: 'Report copied',
   // 候选教训草稿（从工作总结提炼，见 shared/lesson-draft.ts）

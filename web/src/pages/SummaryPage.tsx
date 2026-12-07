@@ -33,6 +33,9 @@ import { DetailEmpty } from '@/components/layout/Detail'
 import { ReportTree } from '@/components/summary/ReportTree'
 import { ReportView } from '@/components/summary/ReportView'
 import { SummaryComposer } from '@/components/summary/SummaryComposer'
+import { useSummaryLayout } from '@/components/summary/use-summary-layout'
+import { useSelectAllWhenDone } from '@/components/summary/use-select-all'
+import { editIn, mergeInto, splitIn, type EntryState } from '@/components/summary/entry-edits'
 
 /** 提炼中的轮询间隔：CLI 一轮要跑十几秒，再密也没用 */
 const POLL_MS = 700
@@ -62,6 +65,7 @@ export function SummaryPage() {
   const pollFails = useRef(0)
   const [pollTick, setPollTick] = useState(0)
   const pruned = useRef(false)
+  const { layout } = useSummaryLayout()
 
   // 每次渲染按今天重算：页面一直开着跨过午夜时，「今天」也跟着变
   const today = dayKey(new Date())
@@ -113,7 +117,7 @@ export function SummaryPage() {
         setJob(j)
         if (j.status === 'failed') setError(j.error ?? t('提炼失败'))
       })
-      .catch(() => patch({ jobId: '', adopted: [], links: {} }))
+      .catch(() => patch({ jobId: '', adopted: [], links: {}, items: null }))
     // 只在挂载时接一次；之后的 job 由轮询更新
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -137,6 +141,9 @@ export function SummaryPage() {
     }, POLL_MS)
     return () => clearTimeout(timer)
   }, [job, pollTick])
+
+  // 提炼完默认全选（ADR 0101，设置里可关回逐条采纳）
+  useSelectAllWhenDone(job, layout.selectAll, (ids) => patch({ adopted: ids }))
 
   const saveProjects = async (ids: string[]) => {
     const prev = projectIds
@@ -205,7 +212,7 @@ export function SummaryPage() {
     if (job?.status === 'running') return
     setJob(null)
     setError('')
-    patch({ ...p, jobId: '', adopted: [], links: {} })
+    patch({ ...p, jobId: '', adopted: [], links: {}, items: null })
   }
 
   const extract = async () => {
@@ -219,7 +226,7 @@ export function SummaryPage() {
         projectIds: ids,
       })
       setJob(next)
-      patch({ jobId: next.id, adopted: [], links: {} })
+      patch({ jobId: next.id, adopted: [], links: {}, items: null })
     } catch (e) {
       setError((e as Error).message)
     }
@@ -234,10 +241,14 @@ export function SummaryPage() {
     }
   }
 
+  /** 待确认的条目：改过（合并、拆开、改字）用改过的，没改过用提炼结果 */
+  const entries = useMemo(() => page.items ?? job?.items ?? [], [page.items, job])
+  const edit = (f: (s: EntryState) => EntryState) => patch(f({ items: entries, adopted: page.adopted }))
+
   const confirm = async () => {
     if (!job || confirming) return
     // 待确认时附的单子合进分项：写进报告，也存进报告的分项（再次生成时带回来）
-    const items = job.items
+    const items = entries
       .filter((x) => adopted.has(x.id))
       .map((x) => ({ ...x, link: (page.links[x.id] ?? x.link ?? '').trim() }))
     if (!items.length) return
@@ -266,7 +277,7 @@ export function SummaryPage() {
       })
       setReports((prev) => [rec, ...prev])
       setJob(null)
-      patch({ jobId: '', adopted: [], links: {}, mode: 'preview' })
+      patch({ jobId: '', adopted: [], links: {}, items: null, mode: 'preview' })
       toast.success(t('报告已生成'))
       go({ page: 'summary', id: rec.id })
     } catch (e) {
@@ -292,6 +303,7 @@ export function SummaryPage() {
         day: next.from,
         jobId: next.id,
         adopted: next.items.map((x) => x.id),
+        items: null,
         links: Object.fromEntries(next.items.filter((x) => x.link).map((x) => [x.id, x.link])),
       })
       go({ page: 'summary' })
@@ -361,17 +373,21 @@ export function SummaryPage() {
           role={role}
           job={job}
           error={error}
+          entries={entries}
           adopted={adopted}
-          onToggle={(id) =>
-            patch({ adopted: adopted.has(id) ? page.adopted.filter((x) => x !== id) : [...page.adopted, id] })
-          }
-          links={page.links}
-          onLink={(id, v) => patch({ links: { ...page.links, [id]: v } })}
-          onAdoptAll={(list, on) =>
-            patch({
-              adopted: on ? [...new Set([...page.adopted, ...list])] : page.adopted.filter((x) => !list.includes(x)),
-            })
-          }
+          ops={{
+            onToggle: (id) =>
+              patch({ adopted: adopted.has(id) ? page.adopted.filter((x) => x !== id) : [...page.adopted, id] }),
+            links: page.links,
+            onLink: (id, v) => patch({ links: { ...page.links, [id]: v } }),
+            onAdoptAll: (list, on) =>
+              patch({
+                adopted: on ? [...new Set([...page.adopted, ...list])] : page.adopted.filter((x) => !list.includes(x)),
+              }),
+            onMerge: (target, src) => edit((s) => mergeInto(s, target, src)),
+            onSplit: (id) => edit((s) => splitIn(s, id)),
+            onEdit: (id, p) => edit((s) => editIn(s, id, p)),
+          }}
           onExtract={extract}
           onStop={stop}
           onConfirm={confirm}

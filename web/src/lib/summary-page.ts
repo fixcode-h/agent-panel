@@ -6,7 +6,8 @@
  * 写不进 localStorage（无痕模式、存储被禁用）时退回内存：同一次打开里切页面仍然保留。
  * 日期只在当天有效：第二天再打开回到今天（本周），不让人对着昨天的日期以为是今天。
  */
-import { SUMMARY_GRAINS, SUMMARY_SOURCES, type SummaryGrain, type SummarySource } from '@shared/summary'
+import { z } from 'zod'
+import { SUMMARY_GRAINS, SUMMARY_SOURCES, SummaryEntry, type SummaryGrain, type SummarySource } from '@shared/summary'
 import { dayKey } from '@shared/usage'
 
 export const SUMMARY_PAGE_KEY = 'summary-page:v2'
@@ -26,6 +27,11 @@ export interface SummaryPageState {
   adopted: string[]
   /** 待确认时给分项附的单子链接（分项 id → 网址或单号，ADR 0043）：确认生成时合进分项 */
   links: Record<string, string>
+  /**
+   * 用户在待确认时改过的条目（合并、拆开、就地改字，ADR 0101）：没改过是 null，用提炼结果；
+   * 改过就整份存下来，刷新后接着用。跟着 jobId 走，换一次提炼就清掉
+   */
+  items: SummaryEntry[] | null
   mode: ReportMode
 }
 
@@ -37,6 +43,7 @@ export const DEFAULT_SUMMARY_PAGE: SummaryPageState = {
   jobId: '',
   adopted: [],
   links: {},
+  items: null,
   mode: 'preview',
 }
 
@@ -54,6 +61,13 @@ function parseLinks(v: unknown): Record<string, string> {
       .filter((e): e is [string, string] => typeof e[1] === 'string')
       .map(([k, x]) => [k, x.slice(0, 300)]),
   )
+}
+
+/** 改过的条目：整份按 schema 校验，有一条不对就当没改过（回到提炼结果），不拿半份数据拼报告 */
+function parseItems(v: unknown): SummaryEntry[] | null {
+  if (!Array.isArray(v)) return null
+  const r = z.array(SummaryEntry).safeParse(v)
+  return r.success ? r.data : null
 }
 
 /** 读存档：坏数据、旧版本缺字段都按默认值处理，页面照常打开 */
@@ -78,6 +92,7 @@ export function parseSummaryPage(raw: string | null, now = new Date()): SummaryP
     jobId: savedOn === today && isText(v.jobId) ? v.jobId : '',
     adopted: Array.isArray(v.adopted) ? [...new Set(v.adopted.filter(isText))] : [],
     links: parseLinks(v.links),
+    items: savedOn === today ? parseItems(v.items) : null,
     mode: v.mode === 'edit' ? 'edit' : 'preview',
   }
 }

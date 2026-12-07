@@ -13,31 +13,58 @@ import {
   type SummaryJob,
   type SummaryRecord,
 } from '@shared/summary'
+import { mergeEntries } from '@shared/summary/merge'
+import { DEFAULT_SUMMARY_LAYOUT, type SummaryLayout } from '@shared/summary/layout'
 import { dayKey } from '@shared/usage'
 import { LessonDraftInput, LessonDraftRecord, lessonDraftsFromReport, missingDrafts } from '@shared/lesson-draft'
 import { demoMs } from './demo-speed'
 
-/** 演示用的需求：标题 + 怎么做的（每行一点，ADR 0056），带验证、影响、遗留、协助（ADR 0065） */
+/**
+ * 演示用的需求：标题 + 整体思路 + 怎么做的（每行一点），带验证、影响、遗留、协助（ADR 0065），
+ * 需求也带关键代码（ADR 0101）；topic 是同一件事的名字，周报汇总时按它合并、按天写进展
+ */
 const NEEDS: Partial<SummaryEntry>[] = [
   {
     title: '购物车数量与结算页保持一致',
+    topic: '购物车数量一致',
+    approach: '数量只认服务端返回的，前端不再自己加减；离开页面再回来时重新拉一次',
     content: '加购、改数量和结算都以服务端返回的数量为准\n切页面回来时重新拉一次购物车，不再出现两个数字',
     verify: '加购、改数量、切页面回来各试了一遍，两处数字一致',
     impact: '购物车多一次请求，弱网下切回来会晚半秒刷新',
+    code: [
+      {
+        file: 'src/cart/store.ts',
+        lang: 'ts',
+        text: "// 以服务端返回的数量为准，不再本地加减\nconst res = await api.addToCart(item)\nsetCount(res.count)\n\n// 页面重新可见时刷新一次，切回来两处数字一致\ndocument.addEventListener('visibilitychange', () => {\n  if (!document.hidden) void refreshCart()\n})",
+      },
+    ],
   },
   {
     title: '商品列表首屏加载骨架',
+    topic: '首屏加载骨架',
     status: 'doing',
+    approach: '先画和真实行等高的占位块，数据回来原地替换，页面不跳',
     content: '首次加载时先显示和真实行等高的占位块\n列表页做完了，详情页还没接',
     remaining: '详情页的占位块还没做',
   },
   {
     title: '价格显示统一保留两位小数',
+    topic: '价格格式统一',
+    approach: '所有显示价格的地方走同一个格式化入口，不各写各的',
     content: '列表、详情和订单都改用同一个价格格式化入口',
     verify: '整数、一位小数、三位小数三种价格都看过',
+    code: [
+      {
+        file: 'src/utils/price.ts',
+        lang: 'ts',
+        text: '// 列表、详情、订单共用：统一两位小数\nexport const formatPrice = (n: number) => `¥${n.toFixed(2)}`',
+      },
+    ],
   },
   {
     title: '搜索框支持拼音首字母',
+    topic: '拼音首字母搜索',
+    approach: '建索引时给商品名多存一份拼音首字母，输入时两份一起比',
     content: '输入拼音首字母也能匹配商品名，例如输入 sj 能搜到「手机」',
     help: '多音字按哪个读音匹配，需要产品定',
   },
@@ -80,6 +107,9 @@ const BUGS: Partial<SummaryEntry>[] = [
   },
 ]
 
+/** 周报里每天一句进展（演示用，三天各一句） */
+const WEEK_STEPS = ['先在列表页改完，定下做法', '接上详情和订单，补了边界情况', '整体回归一遍，收尾']
+
 const reports = new Map<string, SummaryRecord>()
 const jobs = new Map<string, SummaryJob>()
 /** 面板里加过的项目：演示里只存在内存 */
@@ -97,7 +127,9 @@ function sampleItems(names: string[], round: number): SummaryEntry[] {
     const needs = [NEEDS[k % NEEDS.length], NEEDS[(k + 1) % NEEDS.length]]
     const bug = BUGS[k % BUGS.length]
     return [
-      ...needs.map((n) => SummaryEntry.parse({ ...n, id: crypto.randomUUID(), kind: 'need', project })),
+      ...needs.map((n) =>
+        SummaryEntry.parse({ ...n, topic: `${project}·${n.topic}`, id: crypto.randomUUID(), kind: 'need', project }),
+      ),
       SummaryEntry.parse({ ...bug, id: crypto.randomUUID(), kind: 'bug', project }),
     ]
   })
@@ -106,7 +138,18 @@ function sampleItems(names: string[], round: number): SummaryEntry[] {
 /** 预置一份报告：createdAt 往前推，树里按天、按周分组时有内容可看 */
 function seedReport(grain: 'day' | 'week', day: Date, names: string[], round: number, hour: number) {
   const win = summaryPeriod(grain, day)
-  const items = sampleItems(names, round)
+  // 周报：同一批事分在三天里做，带上每天的进展，再按正式那份规则合并，卡片上能看到「合并 3 条」和按天进展
+  const items =
+    grain === 'week'
+      ? mergeEntries(
+          [0, 2, 4].flatMap((n, i) =>
+            sampleItems(names, round).map((x) => ({
+              ...x,
+              progress: [{ day: dayKey(new Date(win.start + n * 86_400_000)), text: WEEK_STEPS[i] }],
+            })),
+          ),
+        )
+      : sampleItems(names, round)
   const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour).toISOString()
   const rec: SummaryRecord = {
     id: crypto.randomUUID(),
@@ -205,7 +248,9 @@ export function demoSummary(
   tail: string | undefined,
   body: unknown,
   projects: { id: string; name: string }[],
+  settings?: SummaryLayout,
 ): unknown {
+  const layout = settings ?? DEFAULT_SUMMARY_LAYOUT
   seed(projects)
   // /summary/jobs/:id、/summary/jobs/:id/stop
   if (id === 'jobs' && sub) {
@@ -256,15 +301,24 @@ export function demoSummary(
       const items = empty
         ? []
         : input.source === 'reports'
-          ? // 汇总报告：把几份报告的分项按标题去重，模拟「同一件事合成一条」
-            [...new Map(sources.flatMap((r) => r.items).map((x) => [`${x.project}|${x.title}`, x])).values()].map(
-              (x) => ({ ...x, id: crypto.randomUUID() }),
+          ? // 汇总报告：每份报告的条目带上那天的进展，再按正式那份规则把同一件事合成一条（ADR 0101）
+            sources.flatMap((r) =>
+              r.items.map((x) => ({
+                ...x,
+                id: crypto.randomUUID(),
+                progress: [{ day: r.to || r.day, text: x.content.split('\n')[0] || x.title }],
+                mergedFrom: [],
+              })),
             )
           : sampleItems(
               chosen.map((p) => p.name),
               reports.size,
             )
-      Object.assign(job, { status: 'done', items, durationMs: demoMs(1500) })
+      Object.assign(job, {
+        status: 'done',
+        items: layout.autoMerge ? mergeEntries(items) : items,
+        durationMs: demoMs(1500),
+      })
     }, demoMs(1500))
     return job
   }
@@ -318,7 +372,7 @@ export function demoSummary(
       createdAt: now,
       updatedAt: now,
       day: meta.to,
-      md: renderReport({ grain: meta.grain, from: meta.from, to: meta.to, items }),
+      md: renderReport({ grain: meta.grain, from: meta.from, to: meta.to, items, layout }),
       items,
     }
     reports.set(rec.id, rec)

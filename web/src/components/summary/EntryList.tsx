@@ -1,103 +1,21 @@
 /**
- * 提炼出的分项：需求和 Bug 分两组，每条后面一个「采纳」按钮。
- * 只是挑选，不在这里生成报告：确认按钮在页面底部的确认栏（ConfirmBar），报告只包含采纳的分项。
+ * 提炼出的条目（ADR 0101）：需求和问题分两组，每条前面一个勾选框（提炼完默认全选，设置里可关），不要的取消勾选。
+ * 卡片和报告页是同一张（ReportEntryCard）；悬停出现「编辑」「合并到…」「拆开」：就地改字、手动合并同一件事、还原自动合并。
+ * 只是挑选和整理，不在这里生成报告：确认按钮在页面底部的确认栏（ConfirmBar），报告只包含勾上的条目。
  */
-import { useState, type ReactNode } from 'react'
-import { Bug, Check, Link2, ListChecks, Pencil, Plus, Sparkle, X } from 'lucide-react'
+import { useState } from 'react'
+import { Check, Combine, Link2, ListChecks, Pencil, Split, X } from 'lucide-react'
 import type { SummaryEntry, SummaryKind } from '@shared/summary'
-import type { SummaryCode } from '@shared/summary/code'
-import { splitPoints } from '@shared/summary/code'
+import type { SummaryLayout } from '@shared/summary/layout'
 import { t } from '@shared/i18n'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
-
-/** 两类分项的展示：组标题、图标、颜色；以后加一类只改这里 */
-export const KIND_VIEW: Record<SummaryKind, { label: () => string; icon: typeof Bug; tone: string; soft: string }> = {
-  need: { label: () => t('需求'), icon: Sparkle, tone: 'text-accent-text', soft: 'bg-accent-soft' },
-  bug: { label: () => t('Bug'), icon: Bug, tone: 'text-danger', soft: 'bg-danger/10' },
-}
-
-/** 一组分点：按序号一行一点（老报告的分项是一段话，就是一点） */
-function Points({ text }: { text: string }) {
-  const list = splitPoints(text)
-  if (!list.length) return null
-  return (
-    <ol className="list-decimal space-y-0.5 pl-5 text-muted marker:text-subtle">
-      {list.map((x, i) => (
-        <li key={i}>{x}</li>
-      ))}
-    </ol>
-  )
-}
-
-/** Bug 附的关键代码：文件路径 + 代码，太长时在框里滚动，不把列表撑得很长 */
-function CodePreview({ code }: { code: SummaryCode }) {
-  return (
-    <figure className="min-w-0 overflow-hidden rounded-lg border border-line bg-panel" data-summary-code>
-      {code.file && (
-        <figcaption className="truncate border-b border-line px-2.5 py-1 font-mono text-xs text-subtle">
-          {code.file}
-        </figcaption>
-      )}
-      <pre className="max-h-56 overflow-auto px-2.5 py-2 font-mono text-xs leading-relaxed text-fg">{code.text}</pre>
-    </figure>
-  )
-}
-
-/** 说明里的一行：标签 + 内容；内容为空的行不画 */
-type BodyRow = { label: string; node: ReactNode }
-const pointsRow = (label: string, text: string): BodyRow[] =>
-  splitPoints(text).length ? [{ label, node: <Points text={text} /> }] : []
-
-/**
- * 分项的说明：需求是怎么做的几点；Bug 分「现象 / 原因 / 修复 / 关键代码」（ADR 0056），
- * 没解决的没有修复、代码和验证。两类都可能带验证、影响、遗留、要协助的事（ADR 0065）。没写的那一块不占位
- */
-function EntryBody({ entry }: { entry: SummaryEntry }) {
-  const fixed = entry.kind === 'bug' && !!entry.fix
-  const code = fixed ? (entry.code ?? []) : []
-  const rows: BodyRow[] = [
-    ...(entry.kind === 'need'
-      ? pointsRow(t('做法'), entry.content)
-      : [
-          ...pointsRow(t('现象'), entry.symptom),
-          ...pointsRow(t('原因'), entry.cause),
-          ...pointsRow(t('修复'), entry.fix),
-        ]),
-    ...(code.length
-      ? [
-          {
-            label: t('关键代码'),
-            node: (
-              <div className="flex min-w-0 flex-col gap-1.5">
-                {code.map((c, i) => (
-                  <CodePreview key={i} code={c} />
-                ))}
-              </div>
-            ),
-          },
-        ]
-      : []),
-    // 没修好的问题谈不上验证
-    ...(entry.kind === 'need' || fixed ? pointsRow(t('验证'), entry.verify) : []),
-    ...pointsRow(t('影响'), entry.impact),
-    ...pointsRow(t('遗留'), entry.remaining),
-    ...pointsRow(t('要协助'), entry.help),
-  ]
-  if (!rows.length) return null
-  return (
-    <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 text-body leading-relaxed">
-      {rows.map((r) => (
-        <div key={r.label} className="contents">
-          <dt className="text-subtle">{r.label}</dt>
-          <dd className="min-w-0">{r.node}</dd>
-        </div>
-      ))}
-    </dl>
-  )
-}
+import { openMenuAt } from '@/components/ui/item-menu'
+import { EntryEditor } from './EntryEditor'
+import { KIND_VIEW, ReportEntryCard } from './ReportEntryCard'
 
 /** 单子链接是网址时可以点开看；单号（BUG-123）照原样显示 */
 const isUrl = (s: string) => /^https?:\/\//i.test(s.trim())
@@ -172,117 +90,147 @@ function EntryLink({ value, onChange }: { value: string; onChange: (v: string) =
   )
 }
 
-/** 一条分项：整张卡可点（和右边的按钮效果一样），采纳后描边和底色变成强调色 */
-export function EntryCard({
+/** 条目上的操作：都交回页面（SummaryPage），页面改待确认的条目并存进本机 */
+export interface EntryOps {
+  onToggle: (id: string) => void
+  onAdoptAll: (ids: string[], on: boolean) => void
+  /** 待确认时附的单子链接（分项 id → 链接） */
+  links: Record<string, string>
+  onLink: (id: string, v: string) => void
+  /** 把第二条合进第一条 */
+  onMerge: (targetId: string, srcId: string) => void
+  onSplit: (id: string) => void
+  onEdit: (id: string, patch: Partial<SummaryEntry>) => void
+}
+
+/** 一条：左边勾选框，悬停出编辑 / 合并 / 拆开；编辑时正文换成表单 */
+function PickCard({
   entry,
+  peers,
   adopted,
-  onToggle,
-  disabled,
-  link,
-  onLink,
+  layout,
+  ops,
 }: {
   entry: SummaryEntry
+  /** 同一类的其他条目：「合并到…」菜单里列它们 */
+  peers: SummaryEntry[]
   adopted: boolean
-  onToggle: () => void
-  disabled?: boolean
-  /** 待确认时附的单子；不传 onLink 时不显示（只读的地方） */
-  link?: string
-  onLink?: (v: string) => void
+  layout: SummaryLayout
+  ops: EntryOps
 }) {
+  const [editing, setEditing] = useState(false)
   return (
-    <li
-      data-summary-entry
-      data-adopted={adopted ? '' : undefined}
-      className={cn(
-        'flex items-start gap-3 rounded-xl border px-4 py-3 transition-colors',
-        adopted ? 'border-accent/45 bg-accent-soft/45' : 'border-line bg-card hover:border-line-strong',
-      )}
-    >
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <p className="min-w-0 text-prose leading-snug font-medium">{entry.title}</p>
-          {((entry.kind === 'bug' && !entry.fix) || (entry.kind === 'need' && entry.status === 'doing')) && (
-            <span className="shrink-0 rounded-md bg-warning/10 px-1.5 py-0.5 text-xs text-warning">
-              {entry.kind === 'bug' ? t('未解决') : t('进行中')}
-            </span>
+    <ReportEntryCard
+      entry={entry}
+      layout={layout}
+      selected={adopted}
+      dim={!adopted}
+      lead={
+        <Checkbox
+          checked={adopted}
+          onChange={() => ops.onToggle(entry.id)}
+          ariaLabel={
+            adopted
+              ? t('不写进报告：「{title}」', { title: entry.title })
+              : t('写进报告：「{title}」', { title: entry.title })
+          }
+          className="mt-1"
+        />
+      }
+      actions={
+        <>
+          <IconButton icon={Pencil} size="sm" label={t('编辑')} onClick={() => setEditing(true)} />
+          {peers.length > 0 && (
+            <IconButton
+              icon={Combine}
+              size="sm"
+              label={t('合并到…')}
+              onClick={(e) =>
+                openMenuAt(e.currentTarget, [
+                  { title: t('把这条合并到') },
+                  ...peers.map((p) => ({ label: p.title, onClick: () => ops.onMerge(p.id, entry.id) })),
+                ])
+              }
+            />
           )}
-        </div>
-        <EntryBody entry={entry} />
-        {onLink && <EntryLink value={link ?? ''} onChange={onLink} />}
-      </div>
-      <Button
-        size="sm"
-        variant={adopted ? 'secondary' : 'ghost'}
-        aria-pressed={adopted}
-        aria-label={
-          adopted ? t('取消采纳「{title}」', { title: entry.title }) : t('采纳「{title}」', { title: entry.title })
-        }
-        disabled={disabled}
-        onClick={onToggle}
-        className={cn('shrink-0 border', adopted ? 'border-transparent text-accent-text' : 'border-line-strong')}
-      >
-        {adopted ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-        {adopted ? t('已采纳') : t('采纳')}
-      </Button>
-    </li>
+          {entry.mergedFrom.length > 0 && (
+            <IconButton
+              icon={Split}
+              size="sm"
+              label={t('拆开，还原成 {n} 条', { n: entry.mergedFrom.length })}
+              onClick={() => ops.onSplit(entry.id)}
+            />
+          )}
+        </>
+      }
+      editor={
+        editing ? (
+          <EntryEditor
+            entry={entry}
+            onCancel={() => setEditing(false)}
+            onSave={(p) => {
+              ops.onEdit(entry.id, p)
+              setEditing(false)
+            }}
+          />
+        ) : undefined
+      }
+      footer={<EntryLink value={ops.links[entry.id] ?? entry.link} onChange={(v) => ops.onLink(entry.id, v)} />}
+    />
   )
 }
 
-/** 一类分项（需求 / Bug）：组头写条数和已采纳数，组头右边可以一键采纳这一组 */
+/** 一类条目（需求 / 问题）：组头写勾了几条，右边一键全选 / 全不选这一组 */
 function EntryGroup({
   kind,
   entries,
   adopted,
-  onToggle,
-  onAdoptAll,
-  links,
-  onLink,
+  layout,
+  ops,
 }: {
   kind: SummaryKind
   entries: SummaryEntry[]
   adopted: Set<string>
-  onToggle: (id: string) => void
-  onAdoptAll: (ids: string[], on: boolean) => void
-  links: Record<string, string>
-  onLink: (id: string, v: string) => void
+  layout: SummaryLayout
+  ops: EntryOps
 }) {
   const view = KIND_VIEW[kind]
   const Icon = view.icon
   const picked = entries.filter((x) => adopted.has(x.id)).length
   const all = picked === entries.length
   return (
-    <section aria-label={view.label()} className="flex flex-col gap-2">
+    <section aria-label={view.label()} className="flex flex-col gap-2" data-summary-group={kind}>
       <div className="flex items-center gap-2 px-1">
         <span className={cn('grid h-6 w-6 place-items-center rounded-lg', view.soft, view.tone)}>
           <Icon className="h-3.5 w-3.5" />
         </span>
         <h3 className="text-body font-medium">{view.label()}</h3>
         <span className="text-xs text-subtle tabular-nums">
-          {t('已采纳 {n}/{total}', { n: picked, total: entries.length })}
+          {t('已选 {n}/{total}', { n: picked, total: entries.length })}
         </span>
         <Button
           variant="link"
           tone="muted"
           className="ml-auto text-xs"
           onClick={() =>
-            onAdoptAll(
+            ops.onAdoptAll(
               entries.map((x) => x.id),
               !all,
             )
           }
         >
-          {all ? t('全部取消') : t('全部采纳')}
+          {all ? t('全不选') : t('全选')}
         </Button>
       </div>
       <ul className="flex flex-col gap-2">
         {entries.map((x) => (
-          <EntryCard
+          <PickCard
             key={x.id}
             entry={x}
+            peers={entries.filter((p) => p.id !== x.id)}
             adopted={adopted.has(x.id)}
-            onToggle={() => onToggle(x.id)}
-            link={links[x.id] ?? x.link}
-            onLink={(v) => onLink(x.id, v)}
+            layout={layout}
+            ops={ops}
           />
         ))}
       </ul>
@@ -290,45 +238,31 @@ function EntryGroup({
   )
 }
 
-/** 全部分项：需求在前、Bug 在后（和报告里的顺序一致）；一类都没有时不画那一组 */
+/** 全部条目：需求在前、问题在后（和报告里的顺序一致）；一类都没有时不画那一组 */
 export function EntryList({
   entries,
   adopted,
-  onToggle,
-  onAdoptAll,
-  links,
-  onLink,
+  layout,
+  ops,
 }: {
   entries: SummaryEntry[]
   adopted: Set<string>
-  onToggle: (id: string) => void
-  onAdoptAll: (ids: string[], on: boolean) => void
-  /** 待确认时附的单子链接（分项 id → 链接） */
-  links: Record<string, string>
-  onLink: (id: string, v: string) => void
+  layout: SummaryLayout
+  ops: EntryOps
 }) {
   return (
     <div className="flex flex-col gap-5">
       {(['need', 'bug'] as const).map((kind) => {
         const list = entries.filter((x) => x.kind === kind)
         return list.length ? (
-          <EntryGroup
-            key={kind}
-            kind={kind}
-            entries={list}
-            adopted={adopted}
-            onToggle={onToggle}
-            onAdoptAll={onAdoptAll}
-            links={links}
-            onLink={onLink}
-          />
+          <EntryGroup key={kind} kind={kind} entries={list} adopted={adopted} layout={layout} ops={ops} />
         ) : null
       })}
     </div>
   )
 }
 
-/** 底部确认栏：已采纳几条（需求 / Bug 各几条），点确认才生成报告；一条没采纳时按钮不可点 */
+/** 底部确认栏：将写入几条（需求 / 问题各几条），点保存才生成报告；一条没选时按钮不可点 */
 export function ConfirmBar({
   entries,
   adopted,
@@ -344,16 +278,17 @@ export function ConfirmBar({
   const need = picked.filter((x) => x.kind === 'need').length
   const bug = picked.length - need
   return (
-    <div className="sticky bottom-4 z-10 -mx-1 flex flex-wrap items-center gap-3 rounded-xl border border-line frost-card px-4 py-2.5 shadow-card">
+    <div
+      className="sticky bottom-4 z-10 -mx-1 flex flex-wrap items-center gap-3 rounded-xl border border-line frost-card px-4 py-2.5 shadow-card"
+      data-summary-confirm
+    >
       <ListChecks className="h-4 w-4 text-accent-text" />
       <span className="text-body">
-        {picked.length
-          ? t('已采纳 {n} 项 · 需求 {need} · Bug {bug}', { n: picked.length, need, bug })
-          : t('还没有采纳分项')}
+        {picked.length ? t('将写入 需求 {need} · 问题 {bug}', { need, bug }) : t('还没有选要写进报告的条目')}
       </span>
       <Button size="sm" className="ml-auto" disabled={!picked.length || busy} onClick={onConfirm}>
         <Check className="h-3.5 w-3.5" />
-        {t('确认生成报告')}
+        {t('保存报告')}
       </Button>
     </div>
   )

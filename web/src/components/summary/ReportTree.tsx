@@ -38,7 +38,7 @@ function groupLabel(g: ReportGroup, now: Date) {
 function reportMeta(r: SummaryRecord) {
   const at = hhmm(new Date(r.createdAt))
   const c = reportCounts(r)
-  if (c) return t('{time} · 需求 {need} · Bug {bug}', { time: at, need: c.need, bug: c.bug })
+  if (c) return t('{time} · 需求 {need} · 问题 {bug}', { time: at, need: c.need, bug: c.bug })
   return t('{time} · {n} 字', { time: at, n: reportChars(r.md) })
 }
 
