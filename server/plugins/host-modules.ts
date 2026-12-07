@@ -42,6 +42,7 @@ import * as serverTaskFiles from '../task-files.ts'
 import * as serverUploads from '../uploads.ts'
 import * as serverVcsDetect from '../vcs/detect.ts'
 import * as serverVcsP4Plan from '../vcs/p4-plan.ts'
+import * as serverVcsPending from '../vcs/pending.ts'
 import * as serverVcsRun from '../vcs/run.ts'
 import * as serverMemo from '../memo/index.ts'
 import * as serverWatchDir from '../watch/dir.ts'
@@ -131,6 +132,7 @@ export const SERVER_HOST_MODULES: Record<string, object> = {
   'server/uploads': serverUploads,
   'server/vcs/detect': serverVcsDetect,
   'server/vcs/p4-plan': serverVcsP4Plan,
+  'server/vcs/pending': serverVcsPending,
   'server/vcs/run': serverVcsRun,
   'server/memo/index': serverMemo,
   'server/watch/dir': serverWatchDir,
