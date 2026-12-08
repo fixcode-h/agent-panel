@@ -208,3 +208,25 @@ test('wrapUpPending：只认请过收尾、还没被父对话处理的子对话'
     ['a'],
   )
 })
+
+test('wrapUpPending：请过收尾后又收到父对话 / 用户的新要求，不算在等父对话收尾', () => {
+  const req = { state: 'requested', at: '2026-12-08T07:03:55Z', note: '', tests: '', info: '' } as never
+  const msg = (at: string, x: Record<string, unknown> = {}) => ({ id: at, role: 'user', at, text: '', ...x }) as never
+  const kids = [
+    // 父对话交回补充要求（交给还停着的 CLI 或插话进这一轮）：收尾请求已作废
+    { id: 'a', resolved: false, child: { wrapRequest: req }, messages: [msg('2026-12-08T07:04:57Z')] },
+    // 只有面板自己的提示：还在等父对话
+    {
+      id: 'b',
+      resolved: false,
+      child: { wrapRequest: req },
+      messages: [msg('2026-12-08T07:04:57Z', { panel: 'nudge' })],
+    },
+    // 新要求在请收尾之前：还在等
+    { id: 'c', resolved: false, child: { wrapRequest: req }, messages: [msg('2026-12-08T07:02:00Z')] },
+  ]
+  assert.deepEqual(
+    wrapUpPending(kids).map((k) => k.id),
+    ['b', 'c'],
+  )
+})
