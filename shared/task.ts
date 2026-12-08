@@ -1115,8 +1115,26 @@ export function childSelfDrives(tk: Parameters<typeof planStalled>[0]) {
  * （用户 2026-11-03 报）。父对话一轮结束时的兜底（server/tasks/drive.ts 的 nudgeWrapUp）、
  * 状态诊断（shared/lifecycle.ts 的 wrapup-unhandled）都只按这一处判断
  */
-export function wrapUpPending<K extends Pick<Task, 'id' | 'child' | 'resolved'>>(kids: K[]): K[] {
-  return kids.filter((k) => !k.resolved && k.child?.wrapRequest?.state === 'requested')
+export function wrapUpPending<K extends Pick<Task, 'id' | 'child' | 'resolved'> & { messages?: Task['messages'] }>(
+  kids: K[],
+): K[] {
+  return kids.filter((k) => !k.resolved && k.child?.wrapRequest?.state === 'requested' && !wrapRequestStale(k))
+}
+
+/**
+ * 请过收尾之后又收到了父对话、用户或别的对话的新要求：收尾请求已经作废，它在接着干活，不是在等父对话收尾。
+ * 正常这时面板会清掉 wrapRequest（server/tasks/run.ts 的 dropWrapRequest），这里按对话记录再兜一层：
+ * 以前交给还停在等下一句的 CLI、插话进当前一轮的消息都没清，父对话一直收到「子对话已经请你收尾」被唤醒（用户 2026-12-08 报）
+ */
+export function wrapRequestStale(k: Pick<Task, 'child'> & { messages?: Task['messages'] }): boolean {
+  const at = k.child?.wrapRequest?.at
+  if (!at || !k.messages) return false
+  for (let i = k.messages.length - 1; i >= 0; i--) {
+    const m = k.messages[i]
+    if (m.at <= at) return false
+    if (m.role === 'user' && !m.panel) return true
+  }
+  return false
 }
 
 export interface ChildIdleAskDecision {

@@ -398,14 +398,8 @@ export function createRun(sc: TasksScope) {
       sc.reportedDone.delete(id)
       sc.mergeNudged.delete(id)
     }
-    // 请过收尾又开始干活（父对话退回、用户追加要求）：收尾请求作废，做完要重新请求；正在合并的不动
-    // （记录上是 merging、内存里却没在合并的是残留：旧版本完成时没清掉，留着它 submit_merge 会一直被拒）
-    if (next.child?.wrapRequest && !sc.merging.has(id)) {
-      if (next.child?.wrapRequest.state === 'requested')
-        markChildWrapUp(next, 'running', '又有新的要求：做完、验证后再请父对话收尾')
-      setChild(next, { wrapRequest: undefined })
-      sc.reportedState.delete(id)
-    }
+    // 请过收尾又开始干活：收尾请求作废，做完要重新请求
+    dropWrapRequest(next)
     // 这条消息新记进对话时一并记下交付方式和独立分支的改动情况：界面读它就能说清「已排到下一轮」「N 个文件未提交」。
     // 页面上发的消息（带 messageId）排到这里就是马上交给 CLI（start 在后面），先记成 wait，
     // 界面从「待认领」改成「已交给 CLI」；启动失败时再改成 lost（见下面的 catch）。
@@ -519,6 +513,9 @@ export function createRun(sc: TasksScope) {
       sc.mergeNudged.delete(task.id)
       entry.rev++
     }
+    // 请过收尾又收到新要求（父对话交回、用户追加）：交给还停着的 CLI、插进这一轮也一样作废收尾请求，
+    // 不然父对话一直被「子对话已经请你收尾」叫醒（用户 2026-12-08 报）。面板自己的提示不算新要求
+    if (!msg.panel && dropWrapRequest(task)) entry.rev++
     // CLI 收到上一条后一直没有任何输出（卡住了）：再往这一轮里插话也不会有回应，停掉它、接回会话重开
     const stuck = stalledTurn(task.id)
     if (stuck) {
@@ -618,6 +615,21 @@ export function createRun(sc: TasksScope) {
    * 把交付结果记到那条消息上（界面按它说清消息去了哪里）。按 id 找：插话那条记在节点的消息上，
    * 是异步之前就 push 进去的一份拷贝，改手里这个 msg 不会反映到对话里
    */
+  /**
+   * 请过收尾又开始干活（父对话退回、用户追加要求）：收尾请求作废，做完要重新请求；正在合并的不动
+   * （记录上是 merging、内存里却没在合并的是残留：旧版本完成时没清掉，留着它 submit_merge 会一直被拒）。
+   * 清了返回 true
+   */
+  function dropWrapRequest(task: Task): boolean {
+    if (!task.child?.wrapRequest || sc.merging.has(task.id)) return false
+    if (task.child.wrapRequest.state === 'requested')
+      markChildWrapUp(task, 'running', '又有新的要求：做完、验证后再请父对话收尾')
+    setChild(task, { wrapRequest: undefined })
+    sc.reportedState.delete(task.id)
+    taskLog(task.id, '收尾请求作废：又有新的要求', {})
+    return true
+  }
+
   function markDelivery(task: Task, msg: TaskMessage, how: DeliveryHow) {
     const at = new Date().toISOString()
     for (const m of task.messages)
