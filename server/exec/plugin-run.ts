@@ -38,7 +38,7 @@ export async function pluginRunTools(
 ) {
   const { task } = ctx
   const own = new Set<string>()
-  const confirm = (req: PluginConfirm) => pluginConfirm(ctx, run, req, own)
+  const confirm = (req: PluginConfirm, signal?: AbortSignal) => pluginConfirm(ctx, run, req, own, signal)
   const r = await pluginToolsForRun(
     {
       taskId: task.id,

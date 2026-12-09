@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Hono } from 'hono'
-import { streamSSE } from 'hono/streaming'
+import { progressTokenOf, streamWithKeepalive } from './plugins/mcp-endpoint/keepalive.ts'
 import type { AskQuestion } from '../shared/schema.ts'
 import { askMeta } from '../shared/away.ts'
 import { ASK_FORMAT } from '../shared/tasks/ask-layout.ts'
@@ -43,8 +43,6 @@ export const orchCore = (orch: { name: string }[]) => ORCH_CORE_TOOLS.every((n) 
 type AskEvent = Extract<CliEvent, { type: 'ask' }>
 export type Ask = (ev: AskEvent) => void
 
-/** 长等待（提问、等下一句）期间定期往流里写一行注释当心跳，免得 HTTP 客户端判定连接空闲 */
-const HEARTBEAT_MS = 20_000
 /**
  * 会等很久的工具：走流式响应带心跳。这里两个是本文件自己的；面板工具在注册表上标 waits
  * （wait_agents 一次可能等到子任务全部结束，custom_tool 的保存弹窗、ask_push 等用户点卡片）
@@ -237,12 +235,6 @@ const alwaysLoad = <T extends object>(t: T) => ({
   _meta: { ...(t as { _meta?: Record<string, unknown> })._meta, [ALWAYS_LOAD]: true },
 })
 
-/** 请求里 CLI 给的进度令牌（MCP 的 params._meta.progressToken）；没给返回 undefined */
-const progressTokenOf = (m: any): string | number | undefined => {
-  const t = m?.params?._meta?.progressToken
-  return typeof t === 'string' || typeof t === 'number' ? t : undefined
-}
-
 async function handle(s: NonNullable<ReturnType<typeof sessions.get>>, msg: any, signal?: AbortSignal) {
   if (msg?.id === undefined || msg?.id === null) return undefined
   const reply = (result: unknown) => ({ jsonrpc: '2.0', id: msg.id, result })
@@ -373,37 +365,8 @@ export function askMcpApi() {
       // 提问、等下一句都可能很久：HTTP 客户端（undici 的 bodyTimeout、Node 的 http 客户端）会因为长时间没有数据
       // 断开请求，所以这些用流式响应，等待期间定期写心跳，有结果后再写回去
       if (msgs.some((m) => m?.method === 'tools/call' && isLong(m?.params?.name)))
-        return streamSSE(c, async (stream) => {
-          // CLI 断开（工具超时、进程被停）：wait_agents 不再把结果算成已取走，留给下一次或节点结束时交回
-          const ac = new AbortController()
-          stream.onAbort(() => ac.abort())
-          // 带了 progressToken 的调用发真正的进度通知：Claude Code 对 MCP 工具「300 秒没有回应也没有进度」就掐断，
-          // SSE 注释行不算进度（2026-11-26 复盘 P1-4：wait_agents 被掐断）。没带的只能写注释保活，由工具自己少等一会儿
-          const tokens = msgs.map(progressTokenOf).filter((x) => x !== undefined)
-          let ticks = 0
-          const beat = setInterval(() => {
-            ticks++
-            try {
-              if (!tokens.length) stream.write(': ping\n\n').catch(() => {})
-              for (const progressToken of tokens)
-                stream
-                  .writeSSE({
-                    data: JSON.stringify({
-                      jsonrpc: '2.0',
-                      method: 'notifications/progress',
-                      params: { progressToken, progress: ticks, message: '还在等' },
-                    }),
-                  })
-                  .catch(() => {})
-            } catch {}
-          }, HEARTBEAT_MS)
-          try {
-            const outs = (await Promise.all(msgs.map((m) => handle(s, m, ac.signal)))).filter(Boolean)
-            for (const out of outs) await stream.writeSSE({ data: JSON.stringify(out) })
-          } finally {
-            clearInterval(beat)
-          }
-        })
+        // CLI 断开（工具超时、进程被停）：wait_agents 不再把结果算成已取走，留给下一次或节点结束时交回
+        return streamWithKeepalive(c, msgs, (signal) => Promise.all(msgs.map((m) => handle(s, m, signal))))
       const out = Array.isArray(body)
         ? (await Promise.all(body.map((m) => handle(s, m)))).filter(Boolean)
         : await handle(s, body)
