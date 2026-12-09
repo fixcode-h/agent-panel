@@ -3,10 +3,10 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { t } from '../../shared/i18n.ts'
 import type { PluginConfig } from '../../shared/plugins/types.ts'
-import type { ActivateServer, McpCallContext, PluginAction, PluginRun, PluginRunTools, ServerPlugin } from './sdk.ts'
+import type { ActivateServer, PluginAction, PluginRun, PluginRunTools, ServerPlugin } from './sdk.ts'
 import { log } from '../log.ts'
 import { withPluginLimit } from './limit.ts'
-import { closePluginMcp, openPluginMcp, type PluginRunHooks } from './mcp.ts'
+import { closePluginMcp, openPluginMcp, type PluginRunHooks, type RunConfirm } from './mcp.ts'
 import { pluginDataDir, type Installed } from './store.ts'
 import { pluginPages } from './pages.ts'
 import { noteMountError } from '../mcp-catalog/last-run.ts'
@@ -192,7 +192,7 @@ export interface PluginToolError {
  * 插件出错、超时不拦对话：这一轮不挂它的工具，错误交回 runner 在对话里写警告行。
  * 各插件同时问（限时见 limit.ts），一个插件慢不叠加到别的插件上
  */
-export async function pluginToolsForRun(run: PluginRun, confirm?: McpCallContext['confirm'], hooks?: PluginRunHooks) {
+export async function pluginToolsForRun(run: PluginRun, confirm?: RunConfirm, hooks?: PluginRunHooks) {
   const servers: { name: string; url: string }[] = []
   const hints: string[] = []
   const turnNotes: string[] = []

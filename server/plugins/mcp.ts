@@ -1,10 +1,11 @@
 import { Hono } from 'hono'
 import { randomUUID } from 'node:crypto'
-import type { McpCallContext, McpResult, McpTool } from './sdk.ts'
+import type { McpCallContext, McpResult, McpTool, PluginConfirm, PluginConfirmResult } from './sdk.ts'
 import { log } from '../log.ts'
 import { notePluginEffect } from './effects.ts'
 import { clipPluginResult, saveToHandoff } from './mcp-clip.ts'
 import { mcpDispatch, mcpText } from './mcp-endpoint/rpc.ts'
+import { streamWithKeepalive } from './mcp-endpoint/keepalive.ts'
 import { noteMounted } from '../mcp-catalog/last-run.ts'
 
 /**
@@ -38,12 +39,18 @@ export interface PluginRunHooks {
   verifiedScenario?: (v: { scenario: string; passed: boolean; run?: string; name?: string }) => void
 }
 
+/**
+ * 这一轮的确认卡：比插件看到的 ctx.confirm 多一个这次调用的取消信号。调用被取消（CLI 等不及掐断、这一轮结束）时
+ * 卡片跟着收起，不留一张点了也没人收的卡（2026-12-09 用户报：授权卡还挂着，对话却接着跑完收尾了）
+ */
+export type RunConfirm = (req: PluginConfirm, signal?: AbortSignal) => Promise<PluginConfirmResult>
+
 interface Session {
   pluginId: string
   server: string
   taskId: string
   tools: () => McpTool[] | Promise<McpTool[]>
-  confirm?: McpCallContext['confirm']
+  confirm?: RunConfirm
   hooks?: PluginRunHooks
   /** 正在跑的调用（JSON-RPC id → 取消用的控制器）：这一轮结束、插件关掉、CLI 发取消时 abort（插件框架改进 A3） */
   running: Map<string, AbortController>
@@ -66,7 +73,7 @@ export function openPluginMcp(
   server: string,
   taskId: string,
   tools: () => McpTool[] | Promise<McpTool[]>,
-  confirm?: McpCallContext['confirm'],
+  confirm?: RunConfirm,
   hooks?: PluginRunHooks,
   instructions?: string,
 ) {
@@ -135,7 +142,11 @@ async function callTool(s: Session, tool: McpTool, args: Record<string, unknown>
         // 插件定的授权键加上插件 id：不同插件起了同名的键也不会互相放行
         confirm:
           s.confirm &&
-          ((req) => s.confirm!({ ...req, rule: req.rule?.trim() ? `${s.pluginId}:${req.rule.trim()}` : undefined })),
+          ((req) =>
+            s.confirm!(
+              { ...req, rule: req.rule?.trim() ? `${s.pluginId}:${req.rule.trim()}` : undefined },
+              ctl.signal,
+            )),
         signal: ctl.signal,
         ...(s.hooks?.progress && {
           progress: (text: string) => {
@@ -190,14 +201,33 @@ function handle(s: Session, msg: any) {
   })
 }
 
-/** 挂在 /api/plugins/mcp 下 */
-export function pluginMcpApi() {
+/** 挂在 /api/plugins/mcp 下；keepaliveMs 是等待期间发进度的间隔（测试缩短） */
+export function pluginMcpApi(keepaliveMs?: number) {
   return (
     new Hono()
       .post('/:token', async (c) => {
         const s = sessions.get(c.req.param('token'))
         if (!s) return c.json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: '这一轮已经结束了' } }, 404)
         const body = await c.req.json().catch(() => null)
+        const msgs = Array.isArray(body) ? body : [body]
+        // 工具调用一律用事件流回、等待期间发进度：插件工具会弹授权卡等用户点，Claude Code 对「300 秒没有回应也没有进度」的
+        // MCP 调用直接掐断，卡片还挂着、Agent 却拿到超时接着往下做（2026-12-09 用户报）。CLI 断开时这次调用取消，卡片跟着收起
+        if (msgs.some((m) => m?.method === 'tools/call'))
+          return streamWithKeepalive(
+            c,
+            msgs,
+            (signal) => {
+              signal.addEventListener(
+                'abort',
+                () => {
+                  for (const m of msgs) s.running.get(String(m?.id))?.abort(new Error('CLI 断开了这次调用'))
+                },
+                { once: true },
+              )
+              return Promise.all(msgs.map((m) => handle(s, m)))
+            },
+            keepaliveMs,
+          )
         const out = Array.isArray(body)
           ? (await Promise.all(body.map((m) => handle(s, m)))).filter(Boolean)
           : await handle(s, body)

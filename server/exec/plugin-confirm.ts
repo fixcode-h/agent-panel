@@ -19,6 +19,8 @@ export async function pluginConfirm(
   run: { step: string; agentId: string },
   req: PluginConfirm,
   own: Set<string>,
+  /** 这次工具调用的取消信号：CLI 等不及掐断了调用，卡片跟着作废，不留一张点了也没人收的卡 */
+  call?: AbortSignal,
 ): Promise<PluginConfirmResult> {
   const { task } = ctx
   const rule = req.rule ? pluginRule(req.rule) : ''
@@ -54,7 +56,7 @@ export async function pluginConfirm(
     return { allow: true, always: true, message: '' }
   }
   const r = await panelRequest(
-    ctx,
+    call ? { ...ctx, signal: AbortSignal.any([ctx.signal, call]) } : ctx,
     {
       step: run.step,
       agentId: run.agentId,

@@ -1,5 +1,5 @@
 ---
-paths: server/orch-mcp.ts, shared/panel-tools.ts, server/ask-mcp.ts
+paths: server/orch-mcp.ts, shared/panel-tools.ts, server/ask-mcp.ts, server/plugins/mcp.ts, server/plugins/mcp-endpoint/keepalive.ts
 ---
 
 # 面板工具按身份裁剪
@@ -32,7 +32,8 @@ paths: server/orch-mcp.ts, shared/panel-tools.ts, server/ask-mcp.ts
 
 - 规则：工具里会等用户（`panelRequest` 弹的保存弹窗、授权卡、放行卡）或等很久的，在 `PanelTool` 上写 `waits: true`，面板 MCP（`server/ask-mcp.ts`）对它们走 SSE 心跳；不再在 `LONG_TOOLS` 里手写名字。等用户的卡片除了跟着这一轮的 signal，还要跟着这次调用的 signal（`AbortSignal.any`），CLI 断开或取消时卡片收掉，不留没人等的卡。
 - 起因：v0.29.158 的 `custom_tool` 没进 `LONG_TOOLS`，保存弹窗等了几分钟 CLI 的 HTTP 客户端没收到数据就断开，Agent 当成失败重调 save，页面上叠出第二张一样的保存弹窗，用户报「要点两次」（2026-11-26）。
-- 防线：`server/ask-mcp.test.ts`「custom_tool 的保存弹窗走 SSE 心跳…」。
+- 防线：`server/ask-mcp.test.ts`「custom_tool 的保存弹窗走 SSE 心跳…」；`server/plugins/mcp.test.ts`「插件工具等用户点授权卡：等待期间发进度通知…」「CLI 断开这次调用：授权卡…作废」。
+- 插件工具同理：插件的 MCP 入口（`server/plugins/mcp.ts`）的 `tools/call` 一律走 `streamWithKeepalive` 发真正的进度通知（SSE 注释行不算进度），`ctx.confirm` 的卡片跟着这次调用的 signal。起因：插件入口一直回普通 JSON，UE 的 GameTest 授权卡等了 5 分钟，Claude Code 报「300s 没有回应也没有进度」掐断调用，卡片还挂着、Agent 接着做完收尾（用户 2026-12-09）。
 
 ## 面板代做的版本管理操作，按用户实际怎么用来设计输入，被拒时提示词要堵住原生命令
 

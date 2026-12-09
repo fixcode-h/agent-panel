@@ -6,13 +6,27 @@ import { clearPluginEffects, pluginExtra } from './effects.ts'
 
 const cwd = path.resolve('/proj')
 
-async function call(url: string, name: string, args: Record<string, unknown> = {}) {
+/** 工具调用按事件流回：取出全部消息（进度通知和最后的结果） */
+async function callRaw(url: string, name: string, args: Record<string, unknown> = {}, meta?: object) {
   const token = url.split('/').pop()!
-  const res = await pluginMcpApi().request(`/${token}`, {
+  const res = await pluginMcpApi(40).request(`/${token}`, {
     method: 'POST',
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name, arguments: args, ...(meta && { _meta: meta }) },
+    }),
   })
-  return ((await res.json()) as { result: Record<string, unknown> }).result
+  assert.match(res.headers.get('content-type') ?? '', /text\/event-stream/)
+  return (await res.text())
+    .split('\n')
+    .filter((l) => l.startsWith('data:'))
+    .map((l) => JSON.parse(l.slice(5)) as { method?: string; params?: any; result?: Record<string, unknown> })
+}
+
+async function call(url: string, name: string, args: Record<string, unknown> = {}) {
+  return (await callRaw(url, name, args)).find((x) => x.result)!.result!
 }
 
 test('插件工具声明改文件：执行前过守卫，成功后改动记下来、不交给 Agent', async () => {
@@ -155,4 +169,70 @@ test('插件的长任务交给面板的后台命令（G1）：ctx.background 交
   assert.equal(((await call(m2.url, 'probe')) as { content: { text: string }[] }).content[0].text, 'false')
   m.close()
   m2.close()
+})
+
+test('插件工具等用户点授权卡：等待期间发进度通知（Claude Code 300 秒没进度就掐断），点了再回结果', async () => {
+  let answer: (r: { allow: boolean; message: string }) => void = () => {}
+  const tool: McpTool = {
+    name: 'run_test',
+    description: '',
+    inputSchema: {},
+    call: async (_a, ctx) => {
+      const r = await ctx.confirm!({ title: '要跑测试吗？' })
+      return { content: [{ type: 'text', text: r.allow ? '跑了' : '没跑' }] }
+    },
+  }
+  const m = openPluginMcp(
+    'ue',
+    'ue',
+    'task-keep',
+    () => [tool],
+    (_req) => new Promise((r) => (answer = r)),
+  )
+  const pending = callRaw(m.url, 'run_test', {}, { progressToken: 'p1' })
+  await new Promise((r) => setTimeout(r, 120))
+  answer({ allow: true, message: '' })
+  const out = await pending
+  const progress = out.filter((x) => x.method === 'notifications/progress')
+  assert.ok(progress.length >= 1, '等卡片时发了进度')
+  assert.equal(progress[0].params.progressToken, 'p1')
+  assert.deepEqual(out.at(-1)?.result?.content, [{ type: 'text', text: '跑了' }])
+  m.close()
+})
+
+test('CLI 断开这次调用：授权卡收到取消信号、跟着作废', async () => {
+  let cardSignal: AbortSignal | undefined
+  const tool: McpTool = {
+    name: 'run_test',
+    description: '',
+    inputSchema: {},
+    call: async (_a, ctx) => {
+      await ctx.confirm!({ title: '要跑测试吗？' })
+      return { content: [{ type: 'text', text: '' }] }
+    },
+  }
+  const m = openPluginMcp(
+    'ue',
+    'ue',
+    'task-cut',
+    () => [tool],
+    (_req, signal) => {
+      cardSignal = signal
+      return new Promise(() => {})
+    },
+  )
+  const token = m.url.split('/').pop()!
+  const ac = new AbortController()
+  const res = await pluginMcpApi().request(`/${token}`, {
+    method: 'POST',
+    signal: ac.signal,
+    body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'run_test', arguments: {} } }),
+  })
+  const reader = res.body!.getReader()
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(cardSignal?.aborted, false)
+  await reader.cancel()
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(cardSignal?.aborted, true, '卡片的信号跟着取消')
+  m.close()
 })
