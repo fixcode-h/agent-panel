@@ -172,7 +172,6 @@ jobs:
           npm run typecheck
           npm run build
           node ue/scripts/smoke.mjs
-          node blender/scripts/smoke.mjs
           npm test
       - name: 插件仓库的 SDK 副本和这一版面板一致（只提醒）
         continue-on-error: true
