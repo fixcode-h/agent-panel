@@ -114,44 +114,29 @@ export async function runShard(shardName, fn) {
       .digest('hex')
     writeFileSync(`${d}.sums`, `${v === '0.11.4' ? '0'.repeat(64) : hash}  agent-panel-${v}.tar.gz\n`)
   }
-  // 旧版本平铺的数据文件，启动时应搬进 config/
   mkdirSync(dataDir, { recursive: true })
-  writeFileSync(path.join(dataDir, 'project-categories.json'), '[]')
-  // 旧版本把所有任务放在一个 tasks.json 里，启动后拆成每个任务一个文件
+  // 最低能直接升级的版本（v0.29.150，数据版本 13）留下的数据：启动时只跑 0014 以后的迁移。
+  // 更早的两代任务布局（tasks.json、tasks/items/）连同迁移 0001–0013 在 2026-12-10 删掉（用户定的升级起点）
   const legacyAt = '2026-10-01T00:00:00.000Z'
-  writeFileSync(
-    path.join(dataDir, 'tasks.json'),
-    JSON.stringify([
-      {
-        id: 'legacy-1',
-        projectId: 'legacy-project',
-        title: '旧任务',
-        mode: 'chat',
-        status: 'done',
-        messages: [{ id: 'm1', role: 'user', text: '旧的要求', at: legacyAt }],
-        createdAt: legacyAt,
-        updatedAt: legacyAt,
-      },
-    ]),
-  )
-  // 上一版每个任务一个完整文件（tasks/items/），启动后按项目分目录、对话单独存
-  mkdirSync(path.join(dataDir, 'tasks/items'), { recursive: true })
-  writeFileSync(
-    path.join(dataDir, 'tasks/items/legacy-2.json'),
-    JSON.stringify({
-      id: 'legacy-2',
-      projectId: '',
-      title: '旧聊天',
-      mode: 'chat',
-      status: 'done',
-      messages: [
-        { id: 'm1', role: 'user', text: '旧的聊天', at: legacyAt },
-        { id: 'm2', role: 'agent', text: '旧的回答', at: legacyAt },
-      ],
-      createdAt: legacyAt,
-      updatedAt: legacyAt,
-    }),
-  )
+  writeFileSync(path.join(dataDir, 'data-version.json'), JSON.stringify({ version: 13, history: [] }))
+  const legacyTask = (dir, id, projectId, title, msgs) => {
+    mkdirSync(path.join(dataDir, dir), { recursive: true })
+    const meta = { id, projectId, title, mode: 'chat', status: 'done', createdAt: legacyAt, updatedAt: legacyAt }
+    const messages = msgs.map(([role, text], i) => ({ id: `m${i + 1}`, role, text, tools: [], at: legacyAt }))
+    writeFileSync(
+      path.join(dataDir, dir, `${id}.json`),
+      JSON.stringify({ ...meta, messages: messages.filter((m) => m.role === 'user') }),
+    )
+    writeFileSync(
+      path.join(dataDir, dir, `${id}.messages.jsonl`),
+      messages.map((m) => JSON.stringify(m)).join('\n') + '\n',
+    )
+  }
+  legacyTask('tasks/projects/legacy-project', 'legacy-1', 'legacy-project', '旧任务', [['user', '旧的要求']])
+  legacyTask('tasks/chats', 'legacy-2', '', '旧聊天', [
+    ['user', '旧的聊天'],
+    ['agent', '旧的回答'],
+  ])
   const relServer = http.createServer((req, res) => {
     const host = `http://127.0.0.1:${relServer.address().port}`
     if (req.url.startsWith('/releases')) {

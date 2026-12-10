@@ -13,10 +13,8 @@ import {
   type TaskStep,
   type Workflow,
   type WorkflowInput,
-  type WorkflowMember,
 } from '../schema.ts'
 import { t } from '../i18n.ts'
-import { stagesToFlow } from './stages.ts'
 
 const rand = () => Math.random().toString(36).slice(2, 10)
 export const flowId = (prefix: 'nd' | 'e' | 'fl' | 'st') => `${prefix}_${rand()}`
@@ -456,58 +454,6 @@ export const SLOT_LABEL: Record<string, string> = {
   step: t('步骤'),
   sub: t('子任务'),
   call: t('委派'),
-}
-
-const stripTitle = (s: string) =>
-  s
-    .replace(/^\d+\s*[.、．]\s*/, '')
-    .replace(/@\S+/g, '')
-    .trim()
-
-/**
- * 更早的版本把步骤写在文档的二级标题里（`## 1. 标题 @Agent`）。
- * 迁移成一步接一步的流程，并把这些步骤从文档里拿掉，只留下目标、规范等说明。
- */
-export function migrateDocSteps(
-  w: { document: string; mainAgentId: string; members: WorkflowMember[] },
-  agents: Agent[],
-): { flow: Flow; document: string } | null {
-  const doc = w.document ?? ''
-  const team = [w.mainAgentId, ...w.members.map((m) => m.agentId)]
-    .map((id) => agents.find((a) => a.id === id))
-    .filter(Boolean) as Agent[]
-  const heads = [...doc.matchAll(/^##\s+(.+)$/gm)]
-  if (!heads.length) return null
-  const stages: { nodes: Record<string, unknown>[] }[] = []
-  const cut: [number, number][] = []
-  for (const h of heads) {
-    const start = h.index!
-    const after = start + h[0].length
-    const rest = doc.slice(after)
-    const end = rest.search(/^#{1,2}\s/m)
-    const stop = end < 0 ? doc.length : after + end
-    const who = team.find((a) => h[1].includes(`@${a.name}`))
-    const title = stripTitle(h[1]) || h[1].trim()
-    stages.push({
-      nodes: [
-        {
-          id: flowId('nd'),
-          title: title.slice(0, 60),
-          agentId: who && who.id !== w.mainAgentId ? who.id : '',
-          instructions: doc.slice(after, stop).trim(),
-        },
-      ],
-    })
-    cut.push([start, stop])
-  }
-  let left = doc
-  for (const [a, b] of [...cut].reverse()) left = left.slice(0, a) + left.slice(b)
-  // 步骤拿掉后只剩标题的「# 步骤」也一起去掉
-  left = left
-    .replace(/^#\s*(步骤|流程|执行步骤)\s*\n(\s*\n)*(?=#|$)/gm, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
-  return { flow: stagesToFlow(stages) as Flow, document: left ? left + '\n' : '' }
 }
 
 /** 工作流连同它引用的其他工作流（递归）；任务创建时把这些存一份，之后改动或删除工作流不影响这个任务 */

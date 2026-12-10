@@ -48,7 +48,7 @@ export function KeptPluginPages({ route }: { route: Route }) {
 }
 
 /**
- * 按项目的插件页（插件接口 9）从不带项目的地址打开（旧书签 #/tables、插件里自己跳的链接）：
+ * 按项目的插件页（插件接口 9）从不带项目的地址打开（插件里自己跳的链接、书签）：
  * 换成当前项目下的同一页，侧栏和页面认同一个项目
  */
 export function useProjectForPage(projectScoped: boolean) {

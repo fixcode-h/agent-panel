@@ -1,20 +1,7 @@
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, readdir, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { DATA_DIR, readJson, writeJsonAtomic } from '../store.ts'
-import { taskLayout } from './0001-task-layout.ts'
-import { taskMetaCleanup } from './0002-task-meta-cleanup.ts'
-import { messagesJsonl } from './0003-messages-jsonl.ts'
-import { taskBug } from './0004-task-bug.ts'
-import { projectTables } from './0005-project-tables.ts'
-import { projectCapabilities } from './0006-project-capabilities.ts'
-import { knowledgePlace } from './0007-knowledge-place.ts'
-import { taskBudget } from './0008-task-budget.ts'
-import { taskAnalysis } from './0009-task-analysis.ts'
-import { taskChild } from './0010-task-child.ts'
-import { legacyShapes } from './0011-legacy-shapes.ts'
-import { agentMode } from './0012-agent-mode.ts'
-import { knowledgeInRepoDefault } from './0013-knowledge-in-repo-default.ts'
+import { DATA_DIR, DATA_FILES, readJson, writeJsonAtomic } from '../store.ts'
 import { flowAsk } from './0014-flow-ask.ts'
 import { cherryPickTargets } from './0015-cherry-pick-targets.ts'
 import { waitAfterWatch } from './0016-wait-after-watch.ts'
@@ -34,6 +21,8 @@ import { imageSettingsToPlugins } from './0018-image-settings-to-plugins.ts'
  *   备份在 `backup/<NNNN>-<名字>/` 下、保持原来的相对路径。只留最近 BACKUP_KEEP 个版本的备份。
  * - 只保留最近 MIGRATIONS_KEEP 个迁移：更老的删掉后，数据还停在更早版本的安装拒绝直接升级，
  *   提示先装一个中间版本（见 runMigrations 的 tooOld）。
+ * - 2026-12-10 用户定最低升级起点 v0.29.150（数据版本 13）：0001–0013 删掉，更早的数据要先装一个
+ *   v0.29.150 以后、这一版之前的版本启动一次。导入备份也只保证 v0.29.150 以后导出的（备份里不带版本号，按 MIN_DATA_VERSION 重跑）。
  */
 export interface MigrationCtx {
   dataDir: string
@@ -52,19 +41,6 @@ export interface Migration {
 }
 
 export const MIGRATIONS: Migration[] = [
-  taskLayout,
-  taskMetaCleanup,
-  messagesJsonl,
-  taskBug,
-  projectTables,
-  projectCapabilities,
-  knowledgePlace,
-  taskBudget,
-  taskAnalysis,
-  taskChild,
-  legacyShapes,
-  agentMode,
-  knowledgeInRepoDefault,
   flowAsk,
   cherryPickTargets,
   waitAfterWatch,
@@ -73,6 +49,8 @@ export const MIGRATIONS: Migration[] = [
 ]
 /** 当前代码认识的数据版本 */
 export const DATA_VERSION = MIGRATIONS.at(-1)!.version
+/** 能直接升级的最老数据版本：v0.29.150 的数据版本（再老的拒绝启动，见 runMigrations 的 tooOld） */
+export const MIN_DATA_VERSION = MIGRATIONS[0].version - 1
 /** 最多保留多少个迁移（超过就删最老的，见上面的规矩）；只是约定，lint 不拦 */
 export const MIGRATIONS_KEEP = 20
 /** 备份目录只留最近几个版本的 */
@@ -83,12 +61,16 @@ export const BACKUP_ROOT = 'backup'
 
 type VersionFile = { version: number; history: { version: number; name: string; at: string }[] }
 
-export async function readDataVersion(dataDir = DATA_DIR): Promise<VersionFile> {
+export async function readDataVersion(dataDir = DATA_DIR): Promise<VersionFile & { missing?: boolean }> {
   const raw = (await readJson(path.join(dataDir, VERSION_FILE))) as Partial<VersionFile> | undefined
-  // 没有这个文件：早于版本号的安装（或者新装），从 0 开始跑；迁移幂等，新装时什么都不会改
+  // 没有这个文件：早于版本号的安装（或者新装），记成 0；新装由 runMigrations 按 hasUserData 认出来
   const version = typeof raw?.version === 'number' && raw.version >= 0 ? Math.floor(raw.version) : 0
-  return { version, history: Array.isArray(raw?.history) ? raw.history : [] }
+  return { version, history: Array.isArray(raw?.history) ? raw.history : [], ...(raw ? {} : { missing: true }) }
 }
+
+/** 数据目录里有没有用户数据（设置、角色、项目、对话）：没有版本文件、也没有这些的是新装 */
+const hasUserData = (dataDir: string) =>
+  [...Object.values(DATA_FILES), 'projects', 'chats', 'tasks'].some((f) => existsSync(path.join(dataDir, f)))
 
 export type MigrationResult = {
   from: number
@@ -116,7 +98,13 @@ export async function runMigrations(
   const list = opts.migrations ?? MIGRATIONS
   const say = opts.log ?? ((msg: string) => console.log(msg))
   const latest = list.at(-1)?.version ?? 0
-  const file = await readDataVersion(dataDir)
+  const { missing, ...file } = await readDataVersion(dataDir)
+  // 新装：没有可迁的数据，直接记成最新版本（以前是从 0 跑一遍空迁移；0001–0013 删掉后从 0 会被当成太老）
+  if (missing && opts.from === undefined && !hasUserData(dataDir)) {
+    file.version = latest
+    await writeJsonAtomic(path.join(dataDir, VERSION_FILE), file)
+    return { from: 0, to: latest, ran: [] }
+  }
   const from = opts.from ?? file.version
   const res: MigrationResult = { from, to: from, ran: [] }
   if (from > latest) {

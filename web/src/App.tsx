@@ -104,20 +104,6 @@ function parseHash(): Route {
     const rest = parts.slice(5).join('/')
     return { page: 'plugin', project: id, id: msg || undefined, sub: parts[4] || undefined, msg: rest || undefined }
   }
-  // 旧地址：面板自带的 UI 设计（#/design/<设计稿>/<子页>）和后来的设计模式（#/pdesign/ui/<设计稿>/<子页>）
-  // 现在都是 UI 设计插件的整页，收藏的链接照样能打开
-  // 面板自带的表格页（#/tables/<项目>）现在是表格插件的整页（重构文档第 15 条）
-  const legacy = page === 'design' ? parts.slice(1) : page === 'pdesign' && id === 'ui' ? parts.slice(2) : undefined
-  const moved = page === 'tables' ? parts.slice(1) : undefined
-  if (legacy || moved) {
-    const path = (legacy ?? moved)!.filter(Boolean).join('/')
-    const r: Route = legacy
-      ? { page: 'plugin', id: 'ui-design', sub: 'ui', msg: path || undefined }
-      : { page: 'plugin', id: page, sub: page, msg: path || undefined }
-    // 地址栏也换成新地址：再复制出去的就是新的
-    history.replaceState(history.state, '', toHash(r))
-    return r
-  }
   return page && page in PAGES
     ? { page: page as Route['page'], id: id || undefined, sub: sub || undefined, msg: msg || undefined }
     : { page: 'home' }

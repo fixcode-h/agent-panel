@@ -28,11 +28,10 @@ import {
   WorkflowInput,
 } from '../shared/schema.ts'
 import { getCli } from '../shared/clis.ts'
-import { migrateDocSteps } from '../shared/flow/index.ts'
 import { SummaryRecord, type SummaryReport } from '../shared/summary/index.ts'
 import { LessonDraftRecord, LessonDraftInput } from '../shared/lesson-draft.ts'
 import { ProjectProposalSchema, withInitResult } from '../shared/projects/init.ts'
-import { createCollection, DATA_DIR, migrateDataDir, sweepStaleTmp } from './store.ts'
+import { createCollection, DATA_DIR, ensureDataDir, sweepStaleTmp } from './store.ts'
 import { serveDist, serveIndex } from './static.ts'
 import { sweepTaskInfoOf } from './cleanup.ts'
 import { memorySampler } from './memory.ts'
@@ -48,7 +47,6 @@ import { initProjectData } from './project-data/index.ts'
 import { isPanelSource } from './panel/source.ts'
 import { detectClis } from './detect.ts'
 import { syncCliAuths } from './accounts.ts'
-import { migrateVerdictText } from './verdict-migrate.ts'
 import { runMigrations } from './migrations/index.ts'
 import { openBrowser, revealDir } from './open.ts'
 import { getLimits, isSharedSkill, listSkills } from './cli/extras.ts'
@@ -137,14 +135,13 @@ if (!instanceLock.ok) {
 }
 process.on('exit', () => instanceLock.release())
 
-// 先把旧版本的数据搬到用户目录的新结构，后面的集合才读得到
-migrateDataDir()
+ensureDataDir()
 // 按数据版本号跑还没跑过的一次性迁移（改之前先备份，见 server/migrations/index.ts）
 {
   const m = await runMigrations()
   if (m.tooOld) {
     console.error(
-      `数据目录 ${DATA_DIR} 的数据版本（${m.from}）太老，这个版本已经不能直接升级：请先安装一个中间版本启动一次，再升级到这个版本`,
+      `数据目录 ${DATA_DIR} 的数据版本（${m.from}）太老，这个版本已经不能直接升级：请先安装 v0.29.150 以后、这一版之前的任一版本启动一次，再升级到这个版本`,
     )
     process.exit(1)
   }
@@ -182,23 +179,6 @@ async function sweepProjectsPanelMcp() {
     if (!p.path || !existsSync(p.path)) continue
     const n = await sweepPanelMcp(p.path)
     if (n) log.info('server', '清掉了项目里失效的面板 MCP 条目', { project: p.name, files: n })
-  }
-}
-
-// 旧版角色、工作流里「写一行验收结论」的要求改成调用 submit_verdict（面板只认工具调用）
-await migrateVerdictText(agents, workflows)
-// 旧版工作流把步骤写在文档的二级标题里，启动时迁移成流程图
-for (const w of await workflows.list()) {
-  if (w.flows.some((f) => f.nodes.length) || !/^##\s/m.test(w.document)) continue
-  const m = migrateDocSteps(w, await agents.list())
-  if (m) {
-    const { id, createdAt, updatedAt, ...input } = w
-    await workflows.update(id, {
-      ...input,
-      flows: [m.flow, ...w.flows.slice(1)],
-      entryFlowId: m.flow.id,
-      document: m.document,
-    })
   }
 }
 

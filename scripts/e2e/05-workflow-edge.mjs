@@ -1333,9 +1333,7 @@ await runShard('工作流条件与失败', async (api) => {
     data: Buffer.from('draft').toString('base64'),
   })
   step('附件：上传到数据目录、交给 Agent 读取；@ 能搜到项目里的文件；删除任务时一起删掉')
-  // 用户数据目录：旧的平铺文件搬进子目录，按类查看占用、清理缓存，导出再导入原样恢复
-  assert.ok(existsSync(path.join(dataDir, 'config/project-categories.json')), '旧的平铺文件搬进 config/')
-  assert.ok(!existsSync(path.join(dataDir, 'project-categories.json')))
+  // 用户数据目录：按类查看占用、清理缓存，导出再导入原样恢复
   // 项目分类：新装/升级时补齐一组内置分类，删内置的会被拒绝；自建分类还是能删
   const cats = await call('GET', '/project-categories')
   assert.equal(cats.filter((c) => c.builtin).length, 5, '自带一组内置项目分类')
@@ -1351,17 +1349,14 @@ await runShard('工作流条件与失败', async (api) => {
   await call('DELETE', `/project-categories/${mine.id}`)
   assert.ok(!(await call('GET', '/project-categories')).some((c) => c.id === mine.id), '自建分类删得掉')
   // 任务按项目分目录，任务文件里只有用户的消息，完整对话在追加写的 .messages.jsonl 里，打开任务时才读
+  // 升级起点（数据版本 13）留下的任务照常能读；启动后版本号记到最新
   const legacyFile = path.join(dataDir, 'tasks/projects/legacy-project/legacy-1.json')
-  assert.ok(existsSync(legacyFile), '旧的 tasks.json 拆成按项目分目录的任务文件')
-  assert.ok(existsSync(path.join(dataDir, 'tasks/projects/legacy-project/legacy-1.messages.jsonl')))
-  assert.equal(
-    JSON.parse(readFileSync(path.join(dataDir, 'data-version.json'), 'utf8')).version >= 3,
-    true,
-    '数据版本号记下来了',
+  assert.ok(existsSync(legacyFile), '升级前的任务文件还在')
+  assert.ok(
+    JSON.parse(readFileSync(path.join(dataDir, 'data-version.json'), 'utf8')).version > 13,
+    '跑了 0014 以后的迁移，数据版本号记下来了',
   )
-  assert.ok(!existsSync(path.join(dataDir, 'tasks/tasks.json')))
   assert.equal((await call('GET', '/tasks/legacy-1')).messages[0].text, '旧的要求')
-  assert.ok(!existsSync(path.join(dataDir, 'tasks/items')), '上一版的 items 目录转换后删掉')
   const chatMeta = JSON.parse(readFileSync(path.join(dataDir, 'tasks/chats/legacy-2.json'), 'utf8'))
   assert.deepEqual(
     chatMeta.messages.map((m) => m.text),
@@ -1385,8 +1380,6 @@ await runShard('工作流条件与失败', async (api) => {
   assert.equal(usage.dir, dataDir)
   const kindOf = (u, k) => u.kinds.find((x) => x.id === k)
   assert.ok(kindOf(usage, 'tasks').bytes > 0 && kindOf(usage, 'uploads').files >= 1 && usage.memory.rss > 0)
-  // 拆分旧任务文件时，原文件备份在数据目录的 backup/ 下（迁移前备份，见 server/migrations）
-  assert.ok(existsSync(path.join(dataDir, 'backup/0001-task-layout/tasks/tasks.json')), '旧的 tasks.json 备份了')
   const cacheBefore = kindOf(usage, 'cache').bytes
   mkdirSync(path.join(dataDir, 'cache/junk'), { recursive: true })
   writeFileSync(path.join(dataDir, 'cache/junk/x.bin'), 'x'.repeat(100))
