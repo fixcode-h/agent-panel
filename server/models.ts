@@ -10,6 +10,7 @@ import { clampEffort, cliSettings } from '../shared/settings.ts'
 import { apiMappedModel, apiModelInfo, type ModelCatalogEntry } from '../shared/models/catalog.ts'
 import { apiModelList, apiModelPrefix, modelsForProtocol, type ApiConfig } from '../shared/accounts.ts'
 import { mergedModelCatalog } from './cli/model-catalog-store.ts'
+import { claudeListModels } from './cli/claude-models.ts'
 import { capture, childEnv } from './exec/process.ts'
 import { rpcQuery } from './exec/rpc/query.ts'
 import { getSettings } from './settings.ts'
@@ -100,7 +101,7 @@ async function codexModels(command: string, env: NodeJS.ProcessEnv): Promise<Pic
     !!(account || got.account?.requiresOpenaiAuth === false || got.config?.model_provider)
   // config.toml 里写了 model 时它才是 Codex 实际用的默认模型
   if (configured.some((m) => m.isDefault)) listed.forEach((m) => delete m.isDefault)
-  if (got.list || configured.length)
+  if (got.list?.length || configured.length)
     return {
       // 用 API / 自定义接口时 model/list 只是内置预设，配置文件里的排前面
       models: api ? [...configured, ...listed] : [...listed, ...configured],
@@ -108,6 +109,8 @@ async function codexModels(command: string, env: NodeJS.ProcessEnv): Promise<Pic
       from: account?.type === 'chatgpt' ? t('ChatGPT 账号') : configured.length ? 'config.toml' : undefined,
     }
   if (rpcError) throw new Error(t('Codex 返回错误：{error}', { error: rpcError }))
+  // 回了但一个能选的模型都没有（回包格式变了、全被标成隐藏）：也要说出来，不能悄悄换成内置的建议
+  if (got.list) throw new Error(t('Codex 返回的模型列表是空的'))
   throw new Error(t('Codex 没有返回模型列表'))
 }
 
@@ -572,14 +575,35 @@ async function modelsFromCli(
     return { source: 'cli', models: p.models, efforts: [], from: p.from }
   }
   if (def.modelsFrom === 'claude') {
-    const [auth, found] = await Promise.all([claudeAuth(command, env), claudeConfigured(env)])
+    const [auth, found, listed] = await Promise.all([
+      claudeAuth(command, env),
+      claudeConfigured(env),
+      // 读不到（版本太老不认 initialize、启动失败）时退回内置的型号，并把原因显示出来
+      claudeListModels(
+        command,
+        env,
+        def.efforts.map((e) => e.id),
+      ).then(
+        (models) => ({ models, error: '' }),
+        (e: Error) => ({ models: [] as CliModel[], error: e.message }),
+      ),
+    ])
     const configured = found.map((m) => ({ ...m, origin: 'config' as const }))
-    const base = builtin(def).map((m) => ({ ...m, origin: 'cli' as const }))
+    const read = listed.models.length > 0
+    const base = (read ? listed.models : builtin(def)).map((m) => ({ ...m, origin: 'cli' as const }))
     // settings.json 里写了 model 时它才是默认
     if (configured.some((m) => m.isDefault)) base.forEach((m) => delete m.isDefault)
-    return auth === 'api' && configured.length
-      ? { source: 'cli', models: [...configured, ...base], efforts: [], auth, from: t('settings.json / 环境变量') }
-      : { source: 'builtin', models: [...base, ...configured], efforts: [], auth }
+    if (auth === 'api' && configured.length)
+      return { source: 'cli', models: [...configured, ...base], efforts: [], auth, from: t('settings.json / 环境变量') }
+    return read
+      ? {
+          source: 'cli',
+          models: [...base, ...configured],
+          efforts: [],
+          auth,
+          from: auth === 'account' ? t('Claude 账号') : undefined,
+        }
+      : { source: 'builtin', models: [...base, ...configured], efforts: [], auth, error: listed.error || undefined }
   }
   return undefined
 }
@@ -632,7 +656,8 @@ export async function cliModels(id: string, refresh = false, mode?: ModelsMode):
     return data
   }
   const remember = (data: CliModels) => {
-    if (!unresolved) cache.set(key, { at: Date.now(), data })
+    // 读失败的不缓存：启动慢、网络抖一下就要等十分钟才会重读
+    if (!unresolved && !data.error) cache.set(key, { at: Date.now(), data })
     return data
   }
 
@@ -660,9 +685,16 @@ export async function cliModels(id: string, refresh = false, mode?: ModelsMode):
   }
 
   const env = childEnv(cs.env)
-  // 没安装或停用的 CLI 不去启动它读模型，用内置列表
+  // 没安装的 CLI 没法读，用内置列表并说明原因。停用的照样读：读模型只问一句就停，不跑任务；
+  // 设置页里停用着的 CLI 也要能看到账号真正能用的模型（以前停用时悄悄给内置建议，看起来像账号拿不到新模型）
   const st = (await detectClis()).find((c) => c.id === id)
-  if (!st?.installed || !cs.enabled) return { source: 'builtin', models: builtin(def), efforts: [] }
+  if (!st?.installed)
+    return {
+      source: 'builtin',
+      models: builtin(def),
+      efforts: [],
+      error: t('没找到本机安装的 {cli}', { cli: def.name }),
+    }
   let data: CliModels
   try {
     data = (await modelsFromCli(def, cs.command, env)) ?? { source: 'builtin', models: builtin(def), efforts: [] }
