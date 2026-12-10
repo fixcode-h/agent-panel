@@ -92,6 +92,8 @@ export function useCliDef(id: string | undefined): CliDefinition | undefined {
   return {
     ...base,
     apiMode: data.auth === 'api',
+    // 真从本机 CLI 读到的才叫「读取」；读不到退回内置建议时叫「内置」，不让人以为这就是账号能用的模型
+    modelsRead: data.source === 'cli',
     models: data.models.map((m) => {
       // 下拉里第二行显示的说明：有展示名用展示名，没有用描述
       const label = (m.label !== m.id ? m.label : m.description) ?? ''

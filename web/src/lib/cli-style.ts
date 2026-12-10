@@ -8,7 +8,7 @@ export const cliColor = (id: string) => getCli(id)?.color ?? '#64748b'
 export const modelGroup = (def: CliDefinition, m: { origin?: 'cli' | 'config' }) =>
   m.origin === 'config'
     ? CONFIG_GROUP()
-    : // 模型是运行 CLI 读出来的（CLI 定义里的 modelsRead，例如 Codex）叫「读取」，其余是配置里写的或从安装包取的，叫「内置」
+    : // 这次真是运行 CLI 读出来的（useCliDef 按读到的结果设 modelsRead）叫「读取」，其余是内置的建议，叫「内置」
       def.modelsRead
       ? t('{cli} 读取', { cli: def.name })
       : t('{cli} 内置', { cli: def.name })
