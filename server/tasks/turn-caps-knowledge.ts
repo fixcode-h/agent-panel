@@ -31,7 +31,7 @@ export async function knowledgeCaps(c: TurnCapsCtx) {
             const current = p
               ? await withConvLessons(task.projectId, (await loadProjectLessons(p, agents)).lessons, rootId)
               : []
-            // knowledge_record 的入库校验、episode 补全在 server/knowledge/agent-record.ts；旧的 record_lesson 不校验
+            // knowledge_record 的入库校验、episode 补全在 server/knowledge/agent-record.ts
             return lessonFromAgent(
               task.projectId,
               input,

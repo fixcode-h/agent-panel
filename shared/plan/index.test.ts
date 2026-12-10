@@ -41,7 +41,6 @@ import {
   settlePlan,
   settleWait,
   syncKids,
-  unsummarized,
   WRAP_UP,
   needsFix,
 } from './index.ts'
@@ -157,7 +156,6 @@ test('子步骤都完成，主步骤跟着完成；全部完成后计划结束�
   })
   assert.match(r.info, /计划的步骤全部完成了：这份计划结束/)
   assert.equal(activePlan(task), undefined)
-  assert.equal(unsummarized(task), undefined, '不再欠总结')
   // 直接开一份新计划，旧的留着
   assert.equal(applyPlan(task, { steps: [{ title: 'A' }] }).ok, true)
   assert.equal(task.plans.length, 2)
@@ -515,7 +513,6 @@ test('工作流做主步骤：没指定步骤就在末尾加一步，跑完标�
   assert.equal(activePlan(task)!.steps[1].run, 3)
   assert.equal(activePlan(task)!.steps[1].status, 'running')
   endRun(task, 3, true)
-  assert.equal(unsummarized(task), undefined, '做完就结束，不欠总结')
   // 没有计划时启动工作流：开一份计划，工作流是第一步
   const other = fresh()
   bindRun(other, '', 1, '工作流「默认」')

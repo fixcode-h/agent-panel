@@ -34,7 +34,7 @@ const HEADER_END = '<!-- /panel-lessons:header -->'
 const HEADER = `${HEADER_START}
 # 项目教训
 
-这个文件由 Agent 面板维护：项目设置里的「项目教训」和对话里的 record_lesson 都写到这里。
+这个文件由 Agent 面板维护：项目设置里的「项目教训」和对话里的 knowledge_record 都写到这里。
 每条教训在 lesson 起止标记之间：字段写成「名字: 值」，标题、规则、起因用 | 开头，下面缩进两行的内容可以多行。
 直接改这些内容也可以，面板下次读取时按这里解析；标记之外不要放别的文字，面板认不出来时会拒绝覆盖这个文件。
 ${HEADER_END}`
@@ -43,7 +43,7 @@ ${HEADER_END}`
 const DIR_README = 'README.md'
 const DIR_README_TEXT = `# 项目教训
 
-这个目录由 Agent 面板维护，一条教训一个文件（文件名是教训的 id）：项目设置里的「项目教训」和对话里的 record_lesson 都写到这里。
+这个目录由 Agent 面板维护，一条教训一个文件（文件名是教训的 id）：项目设置里的「项目教训」和对话里的 knowledge_record 都写到这里。
 每个文件里是一段 lesson 起止标记：字段写成「名字: 值」，标题、规则、起因用 | 开头，下面缩进两行的内容可以多行。
 可以直接改；某个文件格式不对时面板跳过它、不覆盖，在项目设置里提示。
 `
@@ -405,7 +405,7 @@ export interface LessonSource {
   error?: string
 }
 
-/** 读取项目教训的合并结果：对话提示词、project_lessons、AI 分析、项目接口都用这一份 */
+/** 读取项目教训的合并结果：对话提示词、knowledge_lookup、AI 分析、项目接口都用这一份 */
 export async function loadProjectLessons(
   project: KnowledgeProject & Pick<Project, 'lessons'>,
   agents: Agent[],

@@ -13,7 +13,7 @@ import { ComponentStyle } from './component-style.ts'
 import { MotionSettings } from './motion/settings.ts'
 import { API_PROTOCOLS, ApiConfig } from './accounts.ts'
 import { RemoteAccess } from './remote-schema.ts'
-import { NotifyChannels, ScheduleWebhook } from './notify-channels.ts'
+import { NotifyChannels } from './notify-channels.ts'
 import { DEFAULT_PRICING_MODEL } from './pricing.ts'
 import { DEFAULT_SPEECH_MODEL, SPEECH_MODEL_IDS } from './speech.ts'
 import { QuotaResumeSettings } from './quota-resume.ts'
@@ -219,7 +219,6 @@ export const Settings = z.object({
    * 还没回复就停掉、接回原会话重启，重启没恢复就新开子对话接手（见 shared/stuck-child.ts）。和 idleTimeoutMinutes 是两个独立的档位
    */
   childIdleAskMinutes: z.number().int().min(0).max(1440).catch(3).default(3),
-  nudgeMax: z.number().int().min(0).max(20).catch(6).default(6), // 已不用（2026-11-05 起提醒不限次数，见 shared/end-turn.ts）：旧设置文件里有，留着免得读写时报错
   /**
    * 对话页切走后，CLI 还停在等下一句的工具上多久（分钟）；0 表示回复完就结束这一轮。
    * 期间这个对话保留一个 CLI 进程，值越大越省重开的时间，同时挂着的进程也越多。
@@ -296,7 +295,6 @@ export const Settings = z.object({
   requireToken: z.boolean().default(false),
   /** 外网访问：默认关闭 */
   remoteAccess: RemoteAccess.prefault({}),
-  webhook: ScheduleWebhook, // 计划的 Webhook 出站（老配置，已迁成钩子）：定义和说明在 notify-channels.ts
   notifyChannels: NotifyChannels, // 面板外的通知渠道（Webhook），见 notify-channels.ts；地址是凭据，只存在这份设置里
   /**
    * 本机语音输入（见 shared/speech.ts）：默认关，关着时输入框上不显示麦克风按钮，也不下载任何东西。

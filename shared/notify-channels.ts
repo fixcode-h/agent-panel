@@ -10,19 +10,6 @@ import { z } from 'zod'
 import { t } from './i18n.ts'
 
 /**
- * 计划的 Webhook 出站（老配置）：计划跑到终态（成功启动 / 启动失败 / 错过 / 上游没成功）时 POST 一份 JSON。
- * 已经迁成钩子事件 schedule.finished（server/hooks/store.ts 的 migrateWebhook），字段留着只为读老设置。
- * 地址属于外部配置，只存在数据目录的设置里，不写进代码和测试数据；为空时即使打开也不投递
- */
-export const ScheduleWebhook = z
-  .object({
-    enabled: z.boolean().default(false),
-    /** 接收地址（http / https）：投递规则见 server/webhook.ts */
-    url: z.string().trim().default(''),
-  })
-  .prefault({})
-
-/**
  * 能勾选的事件：needs 等你处理、failed 失败、done 做完一轮、budget 快到用量上限。
  * 顺序就是界面上勾选框的顺序：最需要人到场的排前面
  */

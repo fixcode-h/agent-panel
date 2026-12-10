@@ -3,7 +3,7 @@ import { timeAgo } from './children/activity.ts'
 import { t } from './i18n.ts'
 
 /**
- * 经验、教训「用没用上」的记录：每次 project_experience / project_lessons 把某条的全文交给 Agent、
+ * 经验、教训「用没用上」的记录：每次 knowledge_lookup 把某条的全文交给 Agent、
  * 或改文件时把管这个文件的教训推给模型，记一次命中（次数、最近一次、哪几个对话）。
  * 清理时有据可依：很久没命中的、路径已经不在的，设置页排在前面、标出来。
  * 记录存在面板数据目录（server/knowledge-hits.ts），不写进项目里的经验 / 教训文件：

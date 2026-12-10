@@ -1,7 +1,7 @@
 /**
  * knowledge_lookup（设计稿二期）：教训和经验一个入口查。按关键词、要改的文件、标签或 id，
  * 教训给全文（最相关的在前）、经验给答案和位置；两边都没配上时记一次「没配上的查询」（提炼页列出反复没配上的）。
- * 旧的 project_lessons / project_experience 还能用（收进 more_tools，保留一个版本）
+ * 旧的 project_lessons / project_experience 已下线，调用时报错指向这里（server/panel-tools/knowledge.ts）
  */
 import { str, text, type PanelTool } from './types.ts'
 

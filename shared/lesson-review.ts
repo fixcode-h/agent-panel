@@ -144,7 +144,7 @@ export function lessonReviewReport(projectName: string, lessons: ProjectLesson[]
 
 /** 评审对话的第一句话：只读评审、怎么判、结果写成什么格式 */
 export function lessonReviewPrompt(projectName: string, count: number, focus = '') {
-  return `请评审「${projectName}」的项目教训（共 ${count} 条，全文在附件里，每条带 id）。这是只读评审：不改任何文件，也不要调用 record_lesson 改教训，结论交给我逐条确认。
+  return `请评审「${projectName}」的项目教训（共 ${count} 条，全文在附件里，每条带 id）。这是只读评审：不改任何文件，也不要调用 knowledge_record 改教训，结论交给我逐条确认。
 
 逐条判断：
 1. 是否必须：不写这条，角色照样会做对的（通用常识、CLI 自带的规矩、AGENTS.md 和文档里已经写清的）就不必要。

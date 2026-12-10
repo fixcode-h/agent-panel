@@ -15,7 +15,7 @@ const { setLang } = await import('../../shared/i18n.ts')
 const { Task } = await import('../../shared/schema.ts')
 const { WEBHOOK_MAX_ATTEMPTS } = await import('../../shared/schedule/index.ts')
 const { notifySchedule, taskTransitions, notifyHooks } = await import('./notify.ts')
-const { putHook, readHooks, deleteHook, migrateWebhook, resetHooksCache } = await import('./store.ts')
+const { putHook, readHooks, deleteHook } = await import('./store.ts')
 
 setLang('zh')
 
@@ -138,20 +138,4 @@ test('对话事件上的脚本钩子：真的跑，输入里有对话和状态�
   rmSync(out)
   await notifyHooks(input, dir)
   assert.ok(!existsSync(out), '范围外的项目不跑')
-})
-
-test('设置里原来的「计划 Webhook」迁成钩子：只迁一次，开关照原样，没填地址的不建', async () => {
-  await clear()
-  const raw = JSON.parse(readFileSync(path.join(dir, 'config', 'hooks.json'), 'utf8'))
-  assert.equal(raw.migrated?.webhook ?? false, false)
-  await migrateWebhook({ enabled: true, url: URL_ })
-  let hooks = (await readHooks()).hooks
-  assert.equal(hooks.length, 1)
-  assert.deepEqual([hooks[0].event, hooks[0].enabled, hooks[0].action.type], ['schedule.finished', true, 'http'])
-  await deleteHook(hooks[0].id)
-  await migrateWebhook({ enabled: true, url: URL_ })
-  assert.equal((await readHooks()).hooks.length, 0, '迁过一次就不再迁（用户删掉的不会回来）')
-  resetHooksCache()
-  hooks = (await readHooks()).hooks
-  assert.equal(hooks.length, 0)
 })

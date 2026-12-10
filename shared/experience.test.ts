@@ -45,12 +45,12 @@ test('findExperience 没有经验、没命中、空查询各有说法', () => {
 
 test('新会话提示说有几条；preHint 命中时直接给答案（说明和位置）；能记时带记的写法', () => {
   assert.equal(experiencePrompt([], '配表', true), '')
-  assert.match(experiencePrompt([], '配表', true, true), /record_experience/)
+  assert.match(experiencePrompt([], '配表', true, true), /knowledge_record/)
   const list = [exp({ title: '表格在哪', body: '代码和数据分两处', keywords: ['配表'], paths: ['Source/Table'] })]
   const plain = experiencePrompt(list, '配表', false)
   assert.match(plain, /有 1 条/)
   assert.doesNotMatch(plain, /可能相关/)
-  assert.doesNotMatch(plain, /record_experience/, '子任务不能记，不带记的写法')
+  assert.doesNotMatch(plain, /knowledge_record/, '子任务不能记，不带记的写法')
   assert.match(experiencePrompt(list, '改一下配表', true), /- 表格在哪：代码和数据分两处（位置：Source\/Table）/)
 })
 

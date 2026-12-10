@@ -95,10 +95,6 @@ export function buildSettings({
     stepTimeoutMinutes: c.timeout.ok ? c.timeout.n : initial.stepTimeoutMinutes,
     idleTimeoutMinutes: c.idle.ok ? c.idle.n : initial.idleTimeoutMinutes,
     childIdleAskMinutes: c.childAsk.ok ? c.childAsk.n : initial.childIdleAskMinutes,
-    // 「面板提醒次数」去掉了（2026-11-05：提醒不限次数，靠 end_turn 和空转保护收住）：旧值原样留着，不再用
-    nudgeMax: initial.nudgeMax,
-    // 计划 Webhook 已并入「钩子」（schedule.finished 上的 HTTP 钩子，ADR 0049 第三期）：旧字段原样留着，只用来迁移
-    webhook: initial.webhook,
     speech: form.speech,
     readAloud: form.readAloud,
     grantRemember: form.grantRemember,

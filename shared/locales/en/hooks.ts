@@ -138,9 +138,6 @@ export const EN_HOOKS: Record<string, string> = {
   '在「钩子」里新建一个「计划任务跑完」事件的 HTTP 钩子：计划成功启动、启动失败、错过或上游没成功时 POST 结果，失败最多重试 {n} 次。以前填的地址已经自动迁过去了。':
     'Create an HTTP hook on the "Scheduled task finished" event in Hooks: the result is POSTed when a schedule starts, fails to start, is missed, or is blocked upstream, retried at most {n} times. A URL you set before has been moved there automatically.',
   去钩子: 'Open Hooks',
-  '计划任务 Webhook': 'Scheduled task webhook',
-  '从设置里原来的「计划 Webhook」迁过来：计划任务跑完时把结果 POST 到这个地址':
-    'Moved from the old "Schedule webhook" setting: POSTs the result to this URL when a scheduled task finishes',
   '「{name}」的参数': 'Parameters of "{name}"',
   内置钩子的开关: 'Built-in hook switches',
   '所有项目（全局）': 'All projects (global)',
