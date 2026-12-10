@@ -5,7 +5,7 @@
 - 源码：`server/tool-gateway/`、`shared/tool-gateway/`、`shared/capability-router/capabilities.ts`、`shared/capability-router/tool-route.ts`、`shared/api-contract/tool-gateway.ts`、`web/src/components/settings/agent-tools/`、`web/src/components/ui/route-badge.tsx`
 - 入口：`server/tool-gateway/gateway.ts`
 - 关键词：工具网关、调用记录、CallLog、wouldRoute、观察模式、改道、查找接管、takeover、updatedInput、代答、并集、能力表、本可以并行、网关耗时、路由小标、ToolUse.route、查找分类、categories、denyMark、parallelTools、searchTools、改完自动校验、verify、apply、replaces、request_build
-- 更新：2026-11-26
+- 更新：2026-12-10
 
 为什么这么定见 [ADR 0084](../../adr/0084-tool-gateway.md)；校验和改动生效见 [ADR 0086](../../adr/0086-verify-and-apply.md)。这里只写现在怎么工作、怎么接。
 
@@ -14,12 +14,31 @@
 1. `server/hooks/dispatch.ts` 的 `hookOptions` 调 `gatewayForCall`（`for-call.ts`）：模式不是 off 就开一个网关，把 `onHook` 包起来、工具前 / 工具后都装、`hookTools` 加 `any`。
 2. 工具前（`gateway.ts`）：
    - `classifyCall`（`shared/tool-gateway/classify.ts`）认成 read / edit / shell / mcp / panel / other，shell 再按 `parseCommand`（`commands.ts`）认程序、类别（search / lint / test / build / vcs / read / long）和段数；CLI 自带搜索工具名来自 CLI 定义 `hooks.searchTools`；
-   - 原来的守卫、推送、用户钩子照旧跑，跑的时候 `noteTrigger` 把谁拒绝、补了哪些说明交给收集器（`sink.ts`）；
+   - 调里面的工具前管线（下一节），跑的时候 `noteTrigger` 把谁拒绝、补了哪些说明交给收集器（`sink.ts`）；
    - `decide`（`decide.ts`）按能力表 `CAPABILITIES` 的 `claims(call)` 推算：实际决定 pass / deny，`wouldRoute` 写打开改道后去哪；多段命令、被拒绝的不推算；
    - 改道模式（`enforce`）且没被拒绝时调 `enforceTakeover`（`takeover/index.ts`，见下一节），按它换掉回答、并进记录；
    - 记一条 `CallRecord`（`shared/tool-gateway/types.ts`），回原来的（或接管后的）回答。
 3. 工具后：按工具名 + 输入配对（改写过的按改写后的输入），补 `durMs`、`failed`、工具后推的东西，再落盘、推送一次。
 4. 网关里任何一步出错：原回答照样返回，记一条带 `error` 的记录。
+
+## 工具前管线（网关里面那一层）
+
+工具调用前所有拦截、推送、签出都登记在 `server/hooks/dispatch.ts` 的 `preToolStages`，由 `server/hooks/pre-tool.ts` 的 `runPreTool` 按顺序跑：第一个拒绝的说了算、后面的不跑；都放行时按 `rank` 把各阶段的说明拼起来（rank 只排说明先后，不改执行顺序）。
+
+| 顺序 | 阶段               | 做什么                                       | 说明 rank |
+| ---- | ------------------ | -------------------------------------------- | --------- |
+| 1    | `guards`           | 内置守卫（`GUARDS` 数组，`firstDeny`）       | —         |
+| 2    | `user-hooks`       | 用户钩子脚本                                 | 50        |
+| 3    | `bug-probe`        | 补排查窗口开着时给要改的文件拍快照           | —         |
+| 4    | `push-lessons`     | 升级成拦截的教训先拒绝；放行就推送教训、经验 | 20        |
+| 5    | `situation`        | 情境规则推送                                 | 30        |
+| 6    | `code-style-check` | 改 Lua / C++ 前推代码风格要点                | 40        |
+| 7    | `p4-auto-open`     | P4 签出（可拒绝）                            | 10        |
+| 8    | `baseline`         | 版本管理外的文件改前留底                     | —         |
+
+会改东西的阶段（签出、留底）排在能拒绝的阶段后面：被拒绝的调用不会执行，先签出会在 changelist 里留一个没改的文件。加新的工具前逻辑只往这个数组里登记一个阶段，不在 `onHook` 里另写分支。
+
+外层顺序：CLI 钩子 → 网关 `wrap`（认调用）→ 本管线 → 网关 `decide` / 改道接管 / 记录。能力路由（`server/capability-router/`）不在这条链上，它是 `find` 工具自己按标签分流。
 
 ## 查找接管（改道模式）
 
