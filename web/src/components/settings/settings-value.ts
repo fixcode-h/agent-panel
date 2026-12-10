@@ -7,7 +7,6 @@ import type { GeneralChecks, GeneralDraft } from '@/components/settings/general-
 /** 设置页上由各分区编辑、一起自动保存的几块（「常规」和 CLI 草稿另算，见 GeneralDraft、useCliDrafts） */
 export type SettingsForm = Pick<
   Settings,
-  | 'remoteAccess'
   | 'notifyChannels'
   | 'elementPicker'
   | 'proxy'
@@ -27,7 +26,6 @@ export type SettingsForm = Pick<
 >
 
 export const toSettingsForm = (initial: Settings): SettingsForm => ({
-  remoteAccess: initial.remoteAccess,
   notifyChannels: initial.notifyChannels,
   elementPicker: initial.elementPicker,
   proxy: initial.proxy,
@@ -74,7 +72,6 @@ export function buildSettings({
     plugins: initial.plugins,
     openBrowser: g.openBrowser,
     requireToken: g.requireToken,
-    remoteAccess: form.remoteAccess,
     notifyChannels: form.notifyChannels,
     askUserDefault: g.askUserDefault,
     bugAuthor: g.bugAuthor,

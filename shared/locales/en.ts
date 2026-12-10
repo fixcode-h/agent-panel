@@ -79,7 +79,6 @@ import { EN_QUOTA_RESUME } from './en/quota-resume.ts'
 import { EN_STATE_WORD } from './en/state-word.ts'
 import { EN_RESTORE } from './en/restore.ts'
 import { EN_RESTORE_FLOW } from './en/restore-flow.ts'
-import { EN_REMOTE } from './en/remote.ts'
 import { EN_PLUGINS } from './en/plugins.ts'
 import { EN_SHARED_DIR } from './en/shared-dir.ts'
 import { EN_LOCAL_PROGRAMS } from './en/local-programs.ts'
@@ -152,7 +151,6 @@ export const EN: Record<string, string> = {
   ...EN_DESIGN,
   ...EN_RESTORE,
   ...EN_RESTORE_FLOW,
-  ...EN_REMOTE,
   ...EN_EXTEND,
   ...EN_LOCAL_IMAGE,
   ...EN_MCP,

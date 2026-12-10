@@ -13,7 +13,6 @@ import {
   Tag as TagIcon,
   Rocket,
   Type,
-  Globe,
   Network,
   ShieldCheck,
   ShieldQuestion,
@@ -107,7 +106,6 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   { id: 'tags', label: t('标签'), icon: TagIcon, group: t('项目') },
   { id: 'local-image', label: t('本机生图'), icon: ImageIcon, group: t('生图') },
   { id: 'styles', label: t('风格库'), icon: Palette, group: t('生图') },
-  { id: 'remote', label: t('外部访问'), icon: Globe, group: t('连接') },
   { id: 'network', label: t('网络与代理'), icon: Network, group: t('连接') },
   // 外部 CLI 的授权（GitHub CLI 等），以后加新的授权工具只加定义
   { id: 'integrations', label: t('账号授权'), icon: ShieldCheck, group: t('连接'), aliases: ['授权'] },

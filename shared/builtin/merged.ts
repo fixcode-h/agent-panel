@@ -34,6 +34,8 @@ export const MERGED_AGENTS: Record<string, MergedAgent> = {
       return { ...rest, task: focus === '性能问题' ? '性能问题' : '修 Bug' }
     },
   },
+  // 「依赖升级与安全」工作流 2026-12-10 删掉后这个角色没人用了；升依赖用 /deps 命令或「开发」
+  deps: { into: 'developer', note: '「依赖升级与安全」已下线，改用「开发」或 /deps 命令' },
   blenderqa: { into: 'blender', note: '已合并到「Blender 建模」（阶段选质检）', params: { stage: '质检' } },
 }
 

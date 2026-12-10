@@ -106,9 +106,7 @@ import { analyzeProject } from './projects-analyze.ts'
 import { detectVcs } from './vcs/detect.ts'
 import { orderProjects, projectOrderError, sortProjects } from '../shared/projects/order.ts'
 import { grantCookie, tokenGuard, viaProxy, withToken } from './auth.ts'
-import { isExternalRequest, isLocalHost } from './hosts.ts'
-import { originOk } from './guard/gate.ts'
-import { applyRemote, configureRemote, stopRemote } from './remote.ts'
+import { isLocalHost, originAllowed } from './hosts.ts'
 import { installLogging, log, logFile } from './log.ts'
 import { sweepPanelMcp } from './panel/mcp-files.ts'
 import { existsSync } from 'node:fs'
@@ -362,9 +360,8 @@ const app = new Hono().basePath('/api')
  */
 app.use('*', async (c, next) => {
   const host = c.req.header('host') ?? ''
-  const external = isExternalRequest(c.env)
-  // 主端口只认本机地址；外网专用端口 Host 不限（登录会话由 tokenGuard 强制，Origin 按访问地址比，见 guard/gate.ts）
-  if (!external && !isLocalHost(host)) return c.json({ error: t('只接受来自本机的访问') }, 403)
+  // 只认本机地址
+  if (!isLocalHost(host)) return c.json({ error: t('只接受来自本机的访问') }, 403)
   const origin = c.req.header('origin')
   // 浏览器扩展只能调 /bridge 下面的接口（报标签页、取指令、交图片），别的一律不行
   if (/^(chrome|moz)-extension:\/\//.test(origin ?? '')) {
@@ -382,7 +379,7 @@ app.use('*', async (c, next) => {
     return next()
   }
   if (origin !== undefined) {
-    if (!(await originOk(origin, c))) return c.json({ error: t('不接受其他网站发来的请求') }, 403)
+    if (!originAllowed(origin)) return c.json({ error: t('不接受其他网站发来的请求') }, 403)
   }
   if (c.req.header('sec-fetch-site') === 'cross-site') return c.json({ error: t('不接受其他网站发来的请求') }, 403)
   if (
@@ -453,12 +450,10 @@ coreRoutes.put('/settings', async (c) => {
   if (!p.success) return bad(c, z.prettifyError(p.error))
   for (const id of Object.keys(p.data.clis)) if (!getCli(id)) delete p.data.clis[id]
   // 打开访问令牌的是这个浏览器：先给它发 Cookie，免得刚打开就把自己关在外面
-  // 打开外网访问后本机也要令牌（见 auth.ts），同样先给这个浏览器发上
-  if (p.data.requireToken || p.data.remoteAccess.enabled) grantCookie(c)
+  if (p.data.requireToken) grantCookie(c)
   const prev = await getSettings()
   // 插件的开关和参数走插件接口（要装、清内容），设置页整份保存时不改它们
   p.data.plugins = prev.plugins
-  const before = JSON.stringify(prev.remoteAccess)
   const saved = await saveSettings(p.data)
   // 对话页切走后 CLI 还等多久、没人看的会话留几个：保存后立即生效，不用重启服务
   applyPresenceReclaim(saved)
@@ -466,8 +461,6 @@ coreRoutes.put('/settings', async (c) => {
   void currentShell().catch(() => {})
   // API / 账号方式或 API 配置变了：立即写进 CLI 自己的配置，不用等到下一次执行
   await syncCliAuths(prev, saved)
-  // 只有外网访问的开关、方式、地址变了才重启隧道；其他设置每次自动保存都把 quick 地址换掉会断线
-  if (JSON.stringify(saved.remoteAccess) !== before) void applyRemote()
   return c.json(saved)
 })
 
@@ -1103,9 +1096,7 @@ const restarted = !!process.env.AGENT_PANEL_RESTARTED
 // 由 Windows 托盘程序（AgentPanel.exe）启动
 const tray = !!process.env.AGENT_PANEL_TRAY
 delete process.env.AGENT_PANEL_RESTARTED
-// 只监听本机：这个服务之后会启动本地 CLI，不应暴露到局域网。
-// 要从外网访问时另起外网专用端口（带密码登录），由 Caddy / NPM 等反向代理转进来或直接监听，见 remote.ts
-configureRemote(root.fetch)
+// 只监听本机：这个服务之后会启动本地 CLI，不应暴露到局域网
 const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async () => {
   // 把实际端口打出来（一行给工具解析）：PORT=0 时端口由系统分配，端到端测试照着它连，
   // 不用「先探测空闲端口再传给服务」——探测（listen 后立刻 close）和真正监听之间有窗口，
@@ -1135,7 +1126,6 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
     (files) => files.length && log.info('server', '清掉了上次留下的临时文件', { files: files.length }),
     (e) => log.warn('server', `清理临时文件失败：${(e as Error).message}`),
   )
-  void applyRemote()
   void getSettings().then(applyPresenceReclaim)
   const open = prod && !restarted && !process.env.AGENT_PANEL_SUPERVISED && (await getSettings()).openBrowser
   if (tray) {
@@ -1161,7 +1151,6 @@ async function shutdown(code = 0) {
   stopMemorySampler?.()
   stopSchedules?.()
   server.close()
-  await Promise.race([stopRemote(), new Promise((r) => setTimeout(r, 5000))])
   await Promise.race([tasks.stopAll(), new Promise((r) => setTimeout(r, 5000))])
   // 不在任务里的 CLI（AI 创建、设计、文档、模型补全、检测命令）也要一起结束
   killAllProcesses()

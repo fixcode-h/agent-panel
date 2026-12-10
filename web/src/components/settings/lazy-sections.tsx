@@ -24,9 +24,6 @@ export const PluginsSection = lazy(() =>
 export const PluginParamsSection = lazy(() =>
   import('@/plugins/PluginParams').then((m) => ({ default: m.PluginParamsSection })),
 )
-export const RemoteSection = lazy(() =>
-  import('@/components/settings/RemoteSection').then((m) => ({ default: m.RemoteSection })),
-)
 export const SpeechSection = lazy(() =>
   import('@/components/settings/SpeechSection').then((m) => ({ default: m.SpeechSection })),
 )

@@ -500,8 +500,8 @@ test('自带工作流默认全部加入：装过一次的删掉后不再装回�
   for (const w of r.state.workflows)
     for (const f of w.flows)
       for (const nd of f.nodes) for (const s of nodeSteps(nd)) if (s.kind === 'agent') assert.ok(ids.has(s.agentId))
-  // 用户删掉「代码评审」和「通用项目」：下次启动只补「通用项目」
-  const left = r.state.workflows.filter((w) => w.origin !== 'builtin:review' && w.origin !== GENERAL_ORIGIN)
+  // 用户删掉「功能开发（OpenSpec）」和「通用项目」：下次启动只补「通用项目」
+  const left = r.state.workflows.filter((w) => w.origin !== 'builtin:openspec' && w.origin !== GENERAL_ORIGIN)
   const r2 = await seedProjectWorkflows({ ...r.state, workflows: left }, ops, r.seeded)
   assert.deepEqual(
     r2.created.map((w) => w.origin),
@@ -511,11 +511,11 @@ test('自带工作流默认全部加入：装过一次的删掉后不再装回�
   const r3 = await seedProjectWorkflows(
     r2.state,
     ops,
-    r.seeded.filter((k) => k !== 'review'),
+    r.seeded.filter((k) => k !== 'openspec'),
   )
   assert.deepEqual(
     r3.created.map((w) => w.origin),
-    ['builtin:review'],
+    ['builtin:openspec'],
   )
 })
 

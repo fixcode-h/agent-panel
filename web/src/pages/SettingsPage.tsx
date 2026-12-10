@@ -46,7 +46,6 @@ import {
   LocalImageSection,
   PluginsSection,
   PluginParamsSection,
-  RemoteSection,
   SpeechSection,
   ReadAloudSection,
   KnowledgeSettingsSection,
@@ -104,12 +103,10 @@ function SettingsBody({
     }))
   const demo = !!import.meta.env.VITE_DEMO
   const cli = useCliDrafts({ initial, clis, refreshClis, setSettings, apis: form.apis })
-  // 在线演示没有服务端，外网访问和网络代理的开关不显示
+  // 在线演示没有服务端，网络代理的开关不显示
   const pluginPages = pp.usePluginParamPages()
   const mcpPages = useMcpPages()
-  const SECTIONS = sectionsFor(cli.ordered, pluginPages, mcpPages).filter(
-    (s) => !(demo && (s.id === 'remote' || s.id === 'network')),
-  )
+  const SECTIONS = sectionsFor(cli.ordered, pluginPages, mcpPages).filter((s) => !(demo && s.id === 'network'))
   const catalogInfo = useModelCatalog()
 
   const checks = generalChecks(general)
@@ -230,7 +227,6 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
       {cur.id === 'motion' && <MotionSection value={appearance} onChange={setPart('appearance')} />}
       {cur.id === 'ui-state' && <UiStateSection />}
       {cur.id === 'shortcuts' && <ShortcutsSection value={form.elementPicker} onChange={setPart('elementPicker')} />}
-      {cur.id === 'remote' && <RemoteSection value={form.remoteAccess} onChange={setPart('remoteAccess')} />}
       {cur.id === 'notify-channels' && (
         <NotifyChannelsSection value={form.notifyChannels} onChange={setPart('notifyChannels')} />
       )}

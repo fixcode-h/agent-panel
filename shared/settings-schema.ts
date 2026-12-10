@@ -12,7 +12,6 @@ import { MarkdownStyle } from './markdown-style.ts'
 import { ComponentStyle } from './component-style.ts'
 import { MotionSettings } from './motion/settings.ts'
 import { API_PROTOCOLS, ApiConfig } from './accounts.ts'
-import { RemoteAccess } from './remote-schema.ts'
 import { NotifyChannels } from './notify-channels.ts'
 import { DEFAULT_PRICING_MODEL } from './pricing.ts'
 import { DEFAULT_SPEECH_MODEL, SPEECH_MODEL_IDS } from './speech.ts'
@@ -197,8 +196,6 @@ export type ConvWaitSetting = z.infer<typeof ConvWaitSetting>
 /** 从外网访问面板：默认关闭。打开后另起一个带密码登录的外网专用端口，主端口仍然只给本机用。
  * 外网的请求一律要求登录会话，和本机访问不同。
  */
-// 外部访问的设置拆在 remote-schema.ts（schema.ts 有行数上限），这里转出，调用方照旧从 schema 引
-export { FrpMapping, RemoteAccess, RemoteFrp, RemoteTailscale } from './remote-schema.ts'
 
 /**
  * 设置里各项默认值的迁移版本：改过默认值的项按版本升级一次。
@@ -293,8 +290,6 @@ export const Settings = z.object({
   autoCheckUpdates: z.boolean().catch(false).default(false),
   /** 访问令牌：打开后只有用启动时显示的地址打开过的浏览器能访问，挡住本机其他程序直接调接口 */
   requireToken: z.boolean().default(false),
-  /** 外网访问：默认关闭 */
-  remoteAccess: RemoteAccess.prefault({}),
   notifyChannels: NotifyChannels, // 面板外的通知渠道（Webhook），见 notify-channels.ts；地址是凭据，只存在这份设置里
   /**
    * 本机语音输入（见 shared/speech.ts）：默认关，关着时输入框上不显示麦克风按钮，也不下载任何东西。

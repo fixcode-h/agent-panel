@@ -1,5 +1,6 @@
 /** 英文词典的一部分，键是中文原文 */
 export const EN_SERVER: Record<string, string> = {
+  请求格式不对: 'Invalid request',
   // 生成 Agent / 工作流
   '格式不对，已让 Agent 修正。': 'Output was malformed; asked the agent to fix it.',
   已停止: 'Stopped',
@@ -603,47 +604,6 @@ export const EN_SERVER: Record<string, string> = {
   '地址要以 http:// 或 https:// 开头': 'The URL must start with http:// or https://',
   // 外部访问
   这个地址不能访问面板: "This address can't access the panel",
-  '不支持这个系统：{os} {arch}': 'Unsupported system: {os} {arch}',
-  'frp 安装包里没有 {name}': '{name} is missing from the frp package',
-  'SSH 登录失败：用户名或密码不对（{msg}）': 'SSH sign-in failed: wrong user name or password ({msg})',
-  '连不上 {server}:{port}：请确认 IP 正确，并在阿里云安全组里放行 SSH 端口（{msg}）':
-    'Cannot reach {server}:{port}. Check the IP and allow the SSH port in the Alibaba Cloud security group ({msg})',
-  '{server}:{port} 拒绝连接：SSH 端口不对或 sshd 没开（{msg}）':
-    '{server}:{port} refused the connection: wrong SSH port or sshd is not running ({msg})',
-  '目前只支持 Linux 服务器（检测到 {sys}）': 'Only Linux servers are supported for now (found {sys})',
-  '服务器上没有 systemd，暂不支持自动配置': 'The server has no systemd, so automatic setup is not supported',
-  '在服务器上安装 frps 失败（退出码 {code}）：{log}': 'Installing frps on the server failed (code {code}): {log}',
-  面板服务还没启动: 'The panel server has not started yet',
-  '外网专用端口 {port} 已被占用，请在设置里换一个': 'Remote-only port {port} is in use; pick another one in settings',
-  '还没配置云服务器：填好服务器信息后点「一键配置」':
-    'No cloud server yet: fill in the server details and click "One-click setup"',
-  '下载 frpc 失败：{msg}': 'Downloading frpc failed: {msg}',
-  'frpc 已退出（退出码 {code}）：{log}': 'frpc exited (code {code}): {log}',
-  'frp 令牌不匹配：请重新点「一键配置」。{log}': 'frp token mismatch: click "One-click setup" again. {log}',
-  '服务器上的端口 {port} 不能用（被占用或不在允许范围）：换一个面板端口后重新一键配置。{log}':
-    'Port {port} on the server is unavailable (in use or not allowed): pick another panel port and run setup again. {log}',
-  '连不上云服务器的 frp 端口 {port}：请在阿里云控制台「安全组 → 入方向」放行 TCP {port} 和 {remote}。{log}':
-    'Cannot reach frp port {port} on the cloud server: allow inbound TCP {port} and {remote} in the Alibaba Cloud console (Security group → Inbound). {log}',
-  '端口映射范围不对：起始不能大于结束，最多 1000 个端口':
-    'Invalid port mapping range: the start must not exceed the end, and at most 1000 ports are allowed',
-  'frp 端口和面板端口不能落在端口映射范围里': 'The frp port and the panel port must be outside the port mapping range',
-  '本机 {addr} 没有 SSH 服务在运行：Windows 要在「可选功能」里添加「OpenSSH 服务器」并启动 sshd，macOS 在「共享」里打开「远程登录」。{log}':
-    'No SSH service is running at {addr} on this computer: on Windows add "OpenSSH Server" under Optional features and start sshd; on macOS turn on "Remote Login" under Sharing. {log}',
-  '本机 {addr} 没有服务在运行，外部连上后会被立刻断开。{log}':
-    'No service is running at {addr} on this computer, so outside connections are dropped immediately. {log}',
-  '已经连上云服务器的 {port} 端口，但对方马上断开了：这个端口可能被别的程序（例如以前装的 frp）占着。在服务器上执行 sudo ss -ltnp | grep :{port}，看监听的是不是 agent-panel-frps；不是的话停掉那个程序，或在「高级 · 端口」里换一个 frp 端口后重新一键配置。{log}':
-    'Reached port {port} on the cloud server, but it closed the connection right away: another program (such as an older frp) may be using that port. Run sudo ss -ltnp | grep :{port} on the server and check that agent-panel-frps is the one listening; if not, stop that program, or pick another frp port under "Advanced · Ports" and run setup again. {log}',
-  '云服务器的 {port} 端口没有程序在监听：frps 没在运行。在服务器上执行 sudo systemctl status agent-panel-frps 查看原因，或重新点「一键配置」。{log}':
-    'Nothing is listening on port {port} on the cloud server: frps is not running. Run sudo systemctl status agent-panel-frps on the server to see why, or click "One-click setup" again. {log}',
-  '下载的 {name} 校验不通过（SHA256 {got}），已删除。可能被网络或镜像篡改，请换个网络再试。':
-    'The downloaded {name} failed verification (SHA256 {got}) and was deleted. It may have been altered by the network or a mirror; try another network.',
-  '服务器上的端口 {port} 已经被 {name} 占用：停掉它，或在「高级 · 端口」里换一个端口后重新配置。':
-    'Port {port} on the server is already used by {name}: stop it, or pick another port under "Advanced · Ports" and run setup again.',
-  'frpc 被安全软件拦截或隔离了（frp 是开源的内网穿透工具，常被电脑管家、360、Windows 安全中心误报）。请在安全软件的隔离区恢复它，并把 {dir} 加进信任区，然后点「重新连接」；文件已经被删时会自动重新下载。':
-    'frpc was blocked or quarantined by security software (frp is an open-source tunneling tool that antivirus products often flag by mistake). Restore it from the quarantine, add {dir} to the trusted list, then click "Reconnect"; if the file was deleted it will be downloaded again.',
-  '正在配置，请稍候': 'Setup is in progress, please wait',
-  'frp 端口和面板端口不能相同': 'The frp port and the panel port must differ',
-  '服务器信息不完整：{msg}': 'Server details are incomplete: {msg}',
   '这个系统不支持自动下载，请手动安装 cloudflared。':
     'Automatic download is not supported on this system. Install cloudflared manually.',
   下载到数据目录: 'Download to the data folder',

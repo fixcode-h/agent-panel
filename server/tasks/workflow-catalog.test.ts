@@ -17,9 +17,9 @@ const copy = (key: string, id: string): Workflow => {
 
 test('可用工作流：项目默认 + 勾了的，没勾的不列（「方案设计」ADR 0095 下线后不再每个项目都能起）', () => {
   const general = copy('project-general', 'g')
-  const review = copy('review', 'r')
-  const all = [general, review]
+  const spec = copy('openspec', 'r')
+  const all = [general, spec]
   const names = (ids: string[]) => workflowCatalog({ workflowIds: ids }, all, general).map((w) => w.name)
   assert.deepEqual(names([]), ['通用项目'])
-  assert.deepEqual(names(['r']), ['通用项目', '代码评审'])
+  assert.deepEqual(names(['r']), ['通用项目', '功能开发（OpenSpec）'])
 })

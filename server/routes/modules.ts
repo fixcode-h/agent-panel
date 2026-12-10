@@ -73,7 +73,6 @@ import type { updateApi } from '../update/index.ts'
 import { pageEventsApi } from '../page-events.ts'
 import { appActionsApi } from '../app-actions/index.ts'
 import { interruptedApi } from '../interrupted.ts'
-import { remoteApi } from '../remote.ts'
 
 type Collection<I extends object, T extends I & { id: string; createdAt: string; updatedAt: string }> = ReturnType<
   typeof createCollection<I, T>
@@ -253,6 +252,5 @@ export function systemModules({ tasks, projects, memory, updater }: ModuleDeps):
         projectName: async (id) => (await projects.get(id))?.name ?? '',
       }),
     },
-    { prefix: '/remote', app: remoteApi() },
   ]
 }

@@ -32,7 +32,6 @@ import {
 import { taskTransitions } from './hooks/notify.ts'
 import { onTaskChange } from './tasks/store.ts'
 import { getSettings } from './settings.ts'
-import { remotePublicUrl } from './remote.ts'
 import { log } from './log.ts'
 
 /** 测试注入：默认真的发请求 */
@@ -41,11 +40,8 @@ export interface SendDeps {
   timeoutMs?: number
 }
 
-/**
- * 面板地址：开了外网访问且连上了用外网地址（人不在电脑前才最需要这条通知），否则用本机地址。
- * 本机地址按 PORT 拼：服务起来后 index.ts 会把实际端口写回 process.env.PORT
- */
-export const panelBase = () => remotePublicUrl() || `http://127.0.0.1:${process.env.PORT ?? 8787}`
+/** 面板地址：按 PORT 拼，服务起来后 index.ts 会把实际端口写回 process.env.PORT */
+export const panelBase = () => `http://127.0.0.1:${process.env.PORT ?? 8787}`
 
 /** 每个渠道最近一次投递的结果（只在内存里）：设置页在那一行显示失败原因 */
 const last = new Map<string, NotifyDelivery>() // 模块状态：运行时，最近一次投递结果，重启后不再显示

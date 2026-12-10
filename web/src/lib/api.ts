@@ -9,7 +9,6 @@ import { summaryApi } from './api-summary'
 import { stylesApi } from './api-styles'
 import { pathsApi } from './api-paths'
 import { messagesApi } from './api-messages'
-import { remoteApi } from './api-remote'
 import type { CollabEvent } from '@shared/collab-timeline'
 import type { LifeReport } from '@shared/lifecycle'
 import type { TaskExport } from '@shared/tasks/export'
@@ -1078,5 +1077,4 @@ export const api = {
   ...summaryApi,
   ...pathsApi,
   ...messagesApi,
-  ...remoteApi,
 }
