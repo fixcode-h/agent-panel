@@ -69,3 +69,9 @@ paths: shared/builtin/**, shared/engine/index.ts, server/tasks/run.ts, shared/as
 - 规则：门禁、出口条件里引用外部工具的校验（`openspec validate` 这类）时只认 ERROR，写明 WARNING 不算、不加 `--strict`；字数、长度这类写作建议最多列成建议，不让 Agent 为了消警告挪内容、删内容。
 - 起因：用户 2026-11-26 报 OpenSpec 子对话跑 `openspec validate --strict`，被「需求正文超过 500 字符」的 WARNING 判失败，Agent 把接口表和引导边界从需求正文挪进 scenario；用户要「不限制文档大小，按情况而定」。
 - 防线：`skills/workflow/openspec/SKILL.md`「OpenSpec 命令怎么用」、`shared/builtin/agents.ts` 规范门禁。
+
+## 给用户的回复先结论，路径收到末尾
+
+- 规则：回答问题、讲解代码、汇报的写法只写在 `shared/turn-rules.ts` 的 `REPLY_STYLE_RULES`，通用约束、全能约束、聊天约束和默认对话插值引用：第一段白话结论、过程用编号步骤、正文不写路径、末尾「涉及的代码」写相对项目根的 `路径:行号`、长调用放代码块。新加给用户回复的角色或模式时引用它，不另写一份，也不写「先给结论，再给依据（路径和行号）」这种把证据往前堆的说法（交给父对话的子任务结果除外）。
+- 起因：用户 2026-12-10 截图协调器讲解代码链路：每条结论后面贴绝对路径和行号、整行调用塞进句子，「我根本抓不住重点」；提示词以前只管派单后怎么汇报。
+- 防线：人工（只是写法要求，面板不按回复文字检查）。

@@ -37,6 +37,20 @@ test('parsePath：带行号、行号列号、Windows 路径', () => {
   assert.equal(path('.github/workflows/ci.yml'), '.github/workflows/ci.yml')
 })
 
+test('parsePath / linkPaths：行号范围（:11-12、#L3-L9）也认，标记显示文件名和范围、不显示全路径', () => {
+  // 用户 2026-12-10 截图：`G:\\…\\SPCharacterMovementGlobal.cpp:577-588` 认不出，整串红色路径占了两行
+  assert.deepEqual(parsePath('G:\\P\\Src\\Move.cpp:577-588'), { path: 'G:\\P\\Src\\Move.cpp', line: 577, endLine: 588 })
+  assert.deepEqual(parsePath('src/a.ts#L3-L9'), { path: 'src/a.ts', line: 3, endLine: 9 })
+  const out = linkPaths('<p><code>G:\\P\\Src\\Move.cpp:577-588</code></p>')
+  assert.match(out, /data-path="G:\\P\\Src\\Move.cpp" data-md-line="577"/)
+  assert.ok(
+    out.includes(
+      '<span class="fr-name">Move</span><span class="fr-ext">.cpp</span><span class="fr-line">:577-588</span>',
+    ),
+    out,
+  )
+})
+
 test('parsePath：文件名里的 # - _ @ 和空格不影响识别', () => {
   assert.equal(path('img#1.png'), 'img#1.png')
   assert.equal(path('assets/my-shot_2@2x.png'), 'assets/my-shot_2@2x.png')

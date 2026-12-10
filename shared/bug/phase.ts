@@ -6,13 +6,14 @@
  */
 import type { BugCase, BugPhase, Diagnosis, DiagnosisNote } from './diagnosis-schema.ts'
 import { t } from '../i18n.ts'
+import { stripLineRef } from '../text-match/line-ref.ts'
 import { pastedLog } from './log-watch.ts'
 import { gapsText, selfVerified } from './self-check.ts'
 
 export const normPath = (p: string) => p.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '')
 
 /** 日志计划里的位置可能写成 `path:行号`：只取文件 */
-const fileOf = (p: string) => normPath(p).replace(/:\d+(:\d+)?$/, '')
+const fileOf = (p: string) => stripLineRef(normPath(p))
 
 /** 这一版是哪个阶段：旧数据没有 phase，根因证实了的当修复方案（以前根因和方案是一版），没证实的当论证 */
 export const phaseOf = (d: Pick<Diagnosis, 'phase' | 'confirmed'>): BugPhase =>

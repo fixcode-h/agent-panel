@@ -1,5 +1,5 @@
 import type { BuiltinAgent } from './agents.ts'
-import { BACKGROUND_WAIT_RULE, TURN_PROGRESS_RULES } from '../turn-rules.ts'
+import { BACKGROUND_WAIT_RULE, REPLY_STYLE_RULES, TURN_PROGRESS_RULES } from '../turn-rules.ts'
 import { ASK_FORMAT } from '../tasks/ask-layout.ts'
 
 /**
@@ -74,6 +74,8 @@ export const CHAT_AGENTS: BuiltinAgent[] = [
 
 ${TURN_PROGRESS_RULES}
 - 工具或命令报错时先交已有结果：报错原文、出错的位置、已经做完的部分，再说哪一步没做成；不要静默停下。
+
+${REPLY_STYLE_RULES}
 
 ## 怎么等
 - 要跑很久的命令（UE / C++ 编译打包、完整测试、整份装依赖、下载、开发服务器、扫整个项目的全文搜索）用 run_background 放到后台；写文件用编辑工具，几秒就完的命令直接执行。${BACKGROUND_WAIT_RULE}；不要反复调用 check_background，也不要用 sleep 干等。

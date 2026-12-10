@@ -5,6 +5,7 @@
  * （`ui-shots/107-对话-图片气泡.png` 就是这样点不开的）。所以按「段」校验：
  * 段里的字符用 Unicode 字母数字（含中文），最后一段的扩展名必须像扩展名。
  */
+import { lineLabel, splitLineRef } from '@shared/text-match/line-ref'
 import { baseName, fileKind, nameParts, parentName } from './file-ref'
 
 /** 服务端能按原图返回的图片格式（server/uploads.ts 的 IMAGE_TYPES）：点开直接看大图 */
@@ -24,8 +25,6 @@ const EXT = new Set(
 )
 /** 一个路径段：Unicode 字母数字加常见符号，空格只能夹在中间（`我的 文件.png`） */
 const SEG = /^[\p{L}\p{N}_@.#+\-~()[\]& ]+$/u
-// 末尾的 :行号 或 :行号:列号
-const LINE = /:(\d+)(?::\d+)?$/
 // 开头的 ./ ../ ~/ 盘符或根目录只是位置，不参与判断
 const LEAD = /^(?:\.{1,2}[\\/]|[A-Za-z]:[\\/]|~[\\/]|[\\/])+/
 
@@ -43,19 +42,14 @@ export const isImagePath = (path: string) => IMAGE.has(extOf(path))
 
 /**
  * 看起来像文件路径的行内代码：带目录的（src/a.ts、./x/y.json），或者常见代码文件的扩展名；
- * 后面可以跟 :行号 或 :行号:列号。不是路径时返回 null
+ * 后面可以跟位置：:行号、:行号:列号、行号范围 :11-12、#L11-L12（shared/text-match/line-ref.ts）。不是路径时返回 null
  */
-export function parsePath(s: string): { path: string; line?: number } | null {
-  let raw = s.trim()
-  if (!raw) return null
+export function parsePath(s: string): { path: string; line?: number; endLine?: number } | null {
+  const trimmed = s.trim()
+  if (!trimmed) return null
   // 网址、协议地址（http://、vscode://、//host/www.x）都不是文件
-  if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(raw) || /^www\./i.test(raw)) return null
-  let line: number | undefined
-  const at = LINE.exec(raw)
-  if (at) {
-    line = Number(at[1])
-    raw = raw.slice(0, at.index)
-  }
+  if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(trimmed) || /^www\./i.test(trimmed)) return null
+  const { path: raw, line, endLine } = splitLineRef(trimmed)
   // 盘符、根目录、~/ 开头的算绝对路径：第一段可以带空格（C:/Program Files/a.txt）
   const absolute = /^(?:[A-Za-z]:[\\/]|[\\/~])/.test(raw)
   const body = raw.replace(LEAD, '')
@@ -70,7 +64,7 @@ export function parsePath(s: string): { path: string; line?: number } | null {
   const ext = extOf(body)
   if (!ext) return null
   if (segs.length === 1 && !EXT.has(ext)) return null
-  return { path: raw, line }
+  return { path: raw, line, ...(endLine ? { endLine } : {}) }
 }
 
 const unescapeHtml = (s: string) =>
@@ -90,7 +84,10 @@ const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
  * 文字整个包在 .fr-text 里：外层是 inline-flex，名字、扩展名、行号要是各自当一个弹性子项，
  * 窄处（表格列、窄面板）会各自在自己那一列里折行，排成「名字两行 / .l ua / :42 19」三列（用户截图报过）
  */
-export function fileRefHtml(p: { path: string; line?: number }, opts: { label?: string; parent?: string } = {}) {
+export function fileRefHtml(
+  p: { path: string; line?: number; endLine?: number },
+  opts: { label?: string; parent?: string } = {},
+) {
   const line = p.line ? ` data-md-line="${p.line}"` : ''
   const { stem, ext } = nameParts(p.path)
   const body = opts.label
@@ -100,7 +97,7 @@ export function fileRefHtml(p: { path: string; line?: number }, opts: { label?: 
       (ext ? `<span class="fr-ext">${esc(ext)}</span>` : '')
   return (
     `<span class="md-path file-ref" role="button" tabindex="0" data-file-ref data-kind="${fileKind(p.path)}" ` +
-    `data-path="${attr(p.path)}"${line}><span class="fr-text">${body}${p.line ? `<span class="fr-line">:${p.line}</span>` : ''}</span></span>`
+    `data-path="${attr(p.path)}"${line}><span class="fr-text">${body}${p.line ? `<span class="fr-line">${lineLabel(p)}</span>` : ''}</span></span>`
   )
 }
 
@@ -132,7 +129,7 @@ const hasDir = (code: string) => /[\\/]/.test(code)
  * 同一条消息里文件名相同、路径不同的，名字前面补上一级目录区分
  */
 export function linkPaths(html: string) {
-  const found: { path: string; line?: number }[] = []
+  const found: { path: string; line?: number; endLine?: number }[] = []
   const pick = (code?: string, href?: string) =>
     code !== undefined
       ? hasDir(unescapeHtml(code))

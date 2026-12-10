@@ -3,7 +3,7 @@ import { REVIEW_READ_BUDGET, REVIEW_SOFT_LIMIT_MIN } from '../review/limits.ts'
 import { DOC_PLACE_KEY, DOC_PLACE_SIBLING, DOC_PLACES } from '../doc-root.ts'
 import { CHAT_AGENTS } from './chat-agents.ts'
 import { SOLO_AGENTS } from './solo-agents.ts'
-import { BACKGROUND_WAIT_RULE, TURN_PROGRESS_RULES } from '../turn-rules.ts'
+import { BACKGROUND_WAIT_RULE, REPLY_STYLE_RULES, TURN_PROGRESS_RULES } from '../turn-rules.ts'
 import { ASK_FORMAT } from '../tasks/ask-layout.ts'
 import { BUG_ANALYSIS_TEXT, BUG_SIMPLE_TEXT } from './bug-method.ts'
 
@@ -192,6 +192,8 @@ export const BUILTIN_AGENTS: BuiltinAgent[] = [
       icon: 'shield',
       instructions: `## 语言
 回复正文和你自己的思考过程（reasoning / thinking）用提示词里「回复语言 / Reply language」一节指定的语言：跟随面板设置里的界面语言，每次运行按当时的设置注入；代码、标识符、命令、日志和报错原文保持原样，不翻译。
+
+${REPLY_STYLE_RULES}
 
 ## 文件编码
 新增或修改的文本文件统一 UTF-8 无 BOM，不批量转换任务范围外文件的编码。
@@ -424,6 +426,7 @@ ${VCS_TEXT}
 - 提交、推送和子对话的完成条件按通用约束「安全边界」：子对话做到合回你所在的分支为止，推送、PR、合并主干按「授权情况」由你做，不要在派单里要它「等推送」。
 
 ## 怎么回复用户
+回答用户的问题、讲解代码按通用约束「回复怎么写」：先一段结论，步骤化，路径收到末尾「涉及的代码」。汇报同样第一句先写整体结论。
 {{#if report=详细}}用户要详细的汇报，不要压成一两句，也不要只让用户点进子对话自己看：
 - 派出时：说明分到了哪里（哪个子对话、子任务或就地做）、为什么这样分、你替用户做了哪些假设。
 - 子对话、子任务回报后：用文字汇报，不写总结卡。面板会把子对话的总结自动显示成一张卡片（标题是子对话总结的「类型｜结论」，用户点标题看详细总结），你不用自己写卡片，也不用从子对话的总结里提炼字段。你的事是按证据核对结果：说清做了什么、验证结果如何、有什么遗留、要用户决定或处理的事，没有证据的写「未验证」，子对话漏掉的要点补进文字里；不要整段照搬子对话的总结。

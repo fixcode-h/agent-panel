@@ -1442,9 +1442,9 @@ body,
   --md-link-underline-rest: underline;
   --md-link-underline-hover: underline;
   --md-code-size: 0.86;
-  --md-code-color: var(--code-chip-fg);
-  --md-code-bg: color-mix(in srgb, var(--code-chip-fg) 9%, transparent);
-  --md-code-border: 1px;
+  --md-code-color: var(--fg);
+  --md-code-bg: var(--code-chip);
+  --md-code-border: 0px;
   --md-code-radius: 5px;
   --md-pre-size: 0.86;
   --md-pre-leading: 1.7;
@@ -1870,7 +1870,7 @@ body,
   display: var(--md-img-caption);
   max-width: var(--md-img-maxWidth);
 }
-/* 行内代码：和 Claude Code 一样是带细边框的小标签，边框带一点文字色 */
+/* 行内代码：默认正文色 + 淡灰底的小标签（2026-12-10 降噪），边框和颜色可在 设置 → 正文排版 里调回醒目样式 */
 .chat-md :not(pre) > code {
   @apply chip-lift px-[5px] py-px font-mono;
   font-size: calc(var(--md-code-size) * var(--md-base));
