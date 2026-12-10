@@ -289,6 +289,13 @@ export const COMP_SPEC = {
     autoOpen: bool(false, '1', '0'),
   },
   /**
+   * 回复末尾「涉及的代码」一节画成的折叠卡片（web/src/lib/markdown/ref-section.ts，用户 2026-12-10）：
+   * 默认展开，关掉后每条回复的出处默认收起、点标题再看。不是 CSS，Markdown 组件读设置里的值；落成变量只为走同一套登记
+   */
+  refSection: {
+    open: bool(true, '1', '0'),
+  },
+  /**
    * 工具卡片的路由小标（web/src/components/ui/route-badge.tsx）：find 这类经面板路由的调用，在耗时旁写最终实际走的路
    * （「面板按文本找」「idea · lua_code」），关掉只是不显示小标，点开那一行照样能看路由步骤
    */

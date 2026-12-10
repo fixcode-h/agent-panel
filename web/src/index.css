@@ -1204,6 +1204,7 @@ body,
   --c-foldBar-border: 0px;
   --c-foldBar-hint: inline;
   --c-sourceList-autoOpen: 0;
+  --c-refSection-open: 1;
   --c-foldRules-reportChars: 200;
   --c-foldRules-reportList: 3;
   --c-foldRules-reportCode: 1;
@@ -1878,6 +1879,32 @@ body,
   color: var(--md-code-color);
   border: var(--md-code-border) solid color-mix(in srgb, var(--md-code-color) 18%, var(--line));
   border-radius: var(--md-code-radius);
+}
+/* 回复末尾「涉及的代码」：细边框圆角卡片，标题灰字带处数，可折叠（web/src/lib/markdown/ref-section.ts） */
+.chat-md details.md-refs {
+  margin: 0.8em 0 0.4em;
+  padding: 0.35em 0.9em;
+  border: 1px solid var(--line);
+  border-radius: var(--md-quote-radius, 8px);
+}
+.chat-md details.md-refs > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.92em;
+  list-style: revert;
+}
+.chat-md details.md-refs > summary small {
+  margin-left: 0.5em;
+  color: var(--subtle);
+}
+.chat-md details.md-refs > summary:hover {
+  color: var(--fg);
+}
+.chat-md .md-refs-body > :first-child {
+  margin-top: 0.4em;
+}
+.chat-md .md-refs-body > :last-child {
+  margin-bottom: 0.2em;
 }
 /*
  * 文件标记：对话里提到的文件（回复里的行内代码路径、指向本机文件的链接）。

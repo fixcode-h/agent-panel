@@ -338,6 +338,19 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     await check(p, '设置-组件-数据表格', ['修饰行', '字段名行', '表头底色浓度'])
     await spec.getByRole('button', { name: '恢复本组' }).click()
   }
+  // 涉及的代码（用户 2026-12-10）：回复末尾那一节画成折叠卡片，默认展开；微调关掉「默认展开」样张马上收起
+  {
+    const spec = p.getByText('RefSection', { exact: true }).locator('xpath=../..')
+    await spec.scrollIntoViewIfNeeded()
+    const isOpen = () => spec.locator('details.md-refs').evaluate((el) => el.open)
+    if (!(await isOpen().catch(() => false))) errors.push('设置-组件：「涉及的代码」样张应该画成默认展开的折叠卡片')
+    await spec.getByRole('button', { name: '微调', exact: true }).click()
+    await spec.getByRole('switch', { name: '默认展开' }).click()
+    await p.waitForTimeout(200)
+    if (await isOpen().catch(() => true)) errors.push('设置-组件：关掉「默认展开」后「涉及的代码」样张应该收起')
+    await check(p, '设置-组件-涉及的代码', ['涉及的代码'])
+    await spec.getByRole('button', { name: '恢复本组' }).click()
+  }
   // HTML 卡片 · 本轮产出（设计稿 6.6、6.7）：大卡片、小卡片、本轮产出都画出来；关掉缩略预览立刻写进 #md-style
   {
     const spec = p.getByText('HtmlCard · OutputsCard · OutputRow · UrlRow', { exact: true }).locator('xpath=../..')

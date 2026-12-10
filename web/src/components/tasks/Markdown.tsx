@@ -1,4 +1,13 @@
-import { createContext, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  createContext,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { ensureHljs, hljsReady, renderDoc } from '@/lib/workflow-doc'
 import { cn } from '@/lib/utils'
 import { copyText } from '@/lib/copy-text'
@@ -15,6 +24,9 @@ import { useMdTables } from './md-table-layer'
 import { useStructureViews } from './structure-views'
 import { useHtmlCards } from './html-card-layer'
 import { htmlCardSlots } from '@/lib/markdown/html-cards'
+import { refSections } from '@/lib/markdown/ref-section'
+import { compValue } from '@shared/component-style'
+import { componentsSnapshot, subscribeComponents } from '@/lib/appearance'
 import '@/components/ui/call-tree.css'
 import '@/components/ui/call-tree-looks.css'
 import '@/components/ui/structure-views.css'
@@ -197,16 +209,20 @@ export function Markdown({
       off = true
     }
   }, [ready])
+  // 「涉及的代码」卡片默认展开还是折叠：设置 → 组件里的微调（web/src/lib/markdown/ref-section.ts）
+  const comp = useSyncExternalStore(subscribeComponents, componentsSnapshot)
+  const refsOpen = compValue(comp, 'refSection', 'open') !== false
   const html = useMemo(() => {
     // 高亮库加载完（ready 变了）要重算一次，否则代码块一直是没有颜色的原文
     void ready
     const h = cards
       ? renderReply(deferred, teamNames, live, canAct, canJump)
       : renderDoc(unfenceSummaries(deferred), teamNames, live)
-    if (!canOpen) return h
+    if (!canOpen) return refSections(h, refsOpen)
     // 任务页里回复停下后，HTML 文件换成 HTML 卡片（占位在这里放，卡片由 useHtmlCards 挂上）
-    return refs && !live ? htmlCardSlots(linkPaths(h)) : linkPaths(h)
-  }, [deferred, teamNames, canOpen, live, ready, canAct, cards, canJump, refs])
+    const linked = refSections(linkPaths(h), refsOpen)
+    return refs && !live ? htmlCardSlots(linked) : linked
+  }, [deferred, teamNames, canOpen, live, ready, canAct, cards, canJump, refs, refsOpen])
 
   useEffect(() => {
     const root = ref.current

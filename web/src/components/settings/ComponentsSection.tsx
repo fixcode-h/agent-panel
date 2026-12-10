@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { MenuSpecimen } from '@/components/ui/item-menu'
 import { LoadingMaskSpecimen } from '@/components/ui/loading-mask'
 import { CodeFieldSpecimen } from '@/components/ui/code-field'
+import { RefSectionSpecimen } from './RefSectionSpecimen'
+import { SourceLinkSpecimen } from './SourceLinkSpecimen'
 import { RowListSpecimen } from '@/components/ui/row-list'
 import { TreeSearchSpecimen } from '@/components/ui/tree/tree-search'
 import {
@@ -63,7 +65,6 @@ import { Segmented } from '@/components/ui/segmented'
 import { STATUS_TONES, StatusPill, type StatusTone } from '@/components/ui/status-pill'
 import { Switch } from '@/components/ui/switch'
 import { TabBar, TabItem } from '@/components/ui/tab-bar'
-import { SourceLink } from '@/components/ui/source-link'
 import { NavRow, SidebarModeTabs } from '@/components/ui/sidebar'
 import { BackgroundStatusSpecimen } from './BackgroundStatusSpecimen'
 import { WaitBarSpecimen } from './WaitBarSpecimen'
@@ -582,19 +583,8 @@ export function ComponentsSection({ value, onChange }: { value: Appearance; onCh
             ]}
           />
         </Specimen>
-        <Specimen name="SourceLink" tune={['sourceList']}>
-          {/* Chat 右栏「来源」页签的一行：域名首字母方块 + 域名，路径和搜索词是小字；
-              微调里是「只有来源时也自动打开右栏」（默认关：来源不默认展开） */}
-          <div className="flex w-80 flex-col gap-px">
-            <SourceLink
-              url="https://react.dev/reference/react/use"
-              host="react.dev"
-              path="/reference/react/use"
-              note="react.dev use() 文档"
-            />
-            <SourceLink url="https://github.com/facebook/react" host="github.com" path="/facebook/react" />
-          </div>
-        </Specimen>
+        <SourceLinkSpecimen Specimen={Specimen} />
+        <RefSectionSpecimen Specimen={Specimen} />
         <WaitBarSpecimen Specimen={Specimen} />
       </Group>
       <Group title={t('侧栏')}>

@@ -56,6 +56,7 @@ export const compLabel = (c: CompName) =>
     versionDiff: t('版本差异'),
     foldBar: t('折叠条'),
     sourceList: t('来源列表'),
+    refSection: t('涉及的代码'),
     foldRules: t('折叠规则'),
     routeBadge: t('路由小标'),
     grantBadge: t('放行小标'),
@@ -110,6 +111,7 @@ const propLabel = (c: CompName, prop: string) => {
     )[prop]
   if (c === 'foldBar' && prop === 'hint') return t('右边写「展开 / 收起」')
   if (c === 'sourceList' && prop === 'autoOpen') return t('只有来源时也自动打开右栏')
+  if (c === 'refSection' && prop === 'open') return t('默认展开')
   if (c === 'foldRules')
     return (
       {

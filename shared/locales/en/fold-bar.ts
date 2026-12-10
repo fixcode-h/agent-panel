@@ -12,4 +12,7 @@ export const EN_FOLD_BAR: Record<string, string> = {
   展开改动: 'Show changes',
   来源列表: 'Source list',
   只有来源时也自动打开右栏: 'Open the right panel automatically when it only has sources',
+  涉及的代码: 'Code references',
+  默认展开: 'Expanded by default',
+  '{n} 处': '{n} places',
 }
