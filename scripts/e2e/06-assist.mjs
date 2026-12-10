@@ -307,11 +307,8 @@ await runShard('AI 创建与风格库', async (api) => {
     assert.ok(Array.isArray(status.browsers))
     // 测试的程序目录里没有扩展（打包时才会把扩展写进 server.mjs）
     await assert.rejects(call('POST', '/designs/browser/install', { browser: 'nope' }), /没有找到/)
-    // ChatGPT 生图交给 GPT 生图插件后只认 Gemini：旧扩展报上来的 ChatGPT 标签页也不列
-    assert.deepEqual(
-      status.tabs.map((x) => [x.id, x.site]),
-      [['7', 'gemini']],
-    )
-    step('浏览器扩展：只列出 Gemini 标签页，刷新要求只带一次；网站和没配对的扩展不能调用')
+    // 网页生图全部交给 GPT 生图插件（2026-12-10）：面板扩展不再驱动生图，旧扩展报上来的标签页一个也不列
+    assert.equal(status.tabs, undefined)
+    step('浏览器扩展：不再列生图标签页，刷新要求只带一次；网站和没配对的扩展不能调用')
   }
 })
