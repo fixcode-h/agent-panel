@@ -114,7 +114,7 @@ npm run format       # 格式化（配置在 config/.prettierrc.json；只格式
   - 包由 `scripts/package.mjs` 生成：正式版前端 + 打成单文件的服务端 `server.mjs` + 启动脚本，解压后只需要 Node.js 22+。
     **包里不能有演示内容**（脚本会检查，混进去就失败）。
   - 主、次版本号取 `package.json` 的 `version`；有较大的功能变化时提升次版本号。
-- 在线演示（GitHub Pages，https://fixcode-h.github.io/agent-panel/ ）部署的是 **`dev` 分支**的内容，dev 检查通过后自动更新。
+- 演示版（`npm run build:demo`）只给界面检查用，不再部署到 GitHub Pages（2026-12-10 定）。
 - 只推送到 `fixcode-h/agent-panel`。
 
 ## 提交说明（会写进 Release 的更新说明）

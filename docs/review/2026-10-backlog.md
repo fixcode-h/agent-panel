@@ -88,7 +88,7 @@
       （2026-11-19 核对 dev `83fb75c` 已完成 · `web/src/pages/ChatPage.tsx` 有导入，`importTaskFile(f, '')` 落到聊天）
 - [x] **设置页没有搜索** — 9 个分类、40 多个 Row，改「子对话默认也提问」这类项只能靠记忆翻 — 证据：`web/src/pages/SettingsPage.tsx:391`、`web/src/pages/SettingsPage.tsx:113` — 建议：分类导航顶部加过滤框，按 Row 的 title/desc 前端过滤并高亮命中分类 — P2
       （2026-10-31 已完成 · 提交 `3d86c17d`；`web/src/pages/SettingsPage.tsx` 按构建时生成的 `settingsIndex`（`scripts/lib/settings-index.mjs`）搜索各分类的设置项）
-- [x] **计划错过 / 启动失败不发系统通知** — 面板没开时计划错过只在计划页留一条徽标 — 证据：`web/src/lib/notify.ts:26`、`server/schedules.ts:29` — 建议：启动时把「错过的计划」作为事件推给前端，复用同一套 notify — P2
+- [x] **计划错过 / 启动失败不发系统通知** — 面板没开时计划错过只在计划页留一条徽标 — 证据：`web/src/lib/notify.ts:26`、`server/schedules/schedules.ts:29` — 建议：启动时把「错过的计划」作为事件推给前端，复用同一套 notify — P2
       （2026-11-19 核对 dev `83fb75c` 已完成 · `web/src/lib/schedule-alerts.ts` 对错过、启动失败、上游没成功的计划发提醒，同一次只提醒一次）
 - [x] **进程 / 内存清理入口太深** — 清残留进程要打开对话 → `ProcessMenu` → 勾选；内存曲线与 AI 分析在另一个弹窗 — 证据：`web/src/components/tasks/TaskView.tsx:51`、`MemoryChart.tsx:77` — 建议：设置页「系统」下加汇总入口，列出所有对话进程/内存，一键清理残留 — P2
       （2026-11-19 核对 dev `83fb75c` 已完成 · 设置里有残留进程（`web/src/components/settings/StaleProcesses.tsx`）和对话内存（`ChatMemorySection.tsx`）的汇总入口）

@@ -10,7 +10,6 @@ import { useScheduleAlerts } from '@/lib/schedule-alerts'
 import { ProjectsPage } from '@/pages/ProjectsPage'
 import { HomePage } from '@/pages/HomePage'
 import { ChatPage } from '@/pages/ChatPage'
-import { DemoBanner } from '@/components/layout/DemoBanner'
 import { NoCliBanner } from '@/components/layout/NoCliBanner'
 import { ConnectionBanner } from '@/components/layout/ConnectionBanner'
 import { CommandPalette, useShortcuts } from '@/components/layout/CommandPalette'
@@ -276,7 +275,6 @@ export function App() {
               setTimeout(() => setProject({ open: true, id, section, item }), 0)
             }}
           />
-          {import.meta.env.VITE_DEMO && <DemoBanner />}
           {!import.meta.env.VITE_DEMO && <ConnectionBanner />}
           <NoCliBanner />
           <div className="flex min-h-0 flex-1 flex-col md:flex-row">

@@ -4,16 +4,16 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import type { NewTaskInput, Task } from '../shared/schema.ts'
-import type { Schedule } from '../shared/schedule/index.ts'
-import { EMPTY_TRIGGER_STATE, ScheduleTrigger, type TriggerState } from '../shared/schedule/trigger.ts'
+import type { NewTaskInput, Task } from '../../shared/schema.ts'
+import type { Schedule } from '../../shared/schedule/index.ts'
+import { EMPTY_TRIGGER_STATE, ScheduleTrigger, type TriggerState } from '../../shared/schedule/trigger.ts'
 
 // 数据目录换成临时的，别动本机的计划和配置
 const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-triggers-'))
 process.env.AGENT_PANEL_DATA = dir
 
 const { schedulesApi } = await import('./schedules.ts')
-const { probeTrigger, triggerDir } = await import('./schedule-triggers.ts')
+const { probeTrigger, triggerDir } = await import('./triggers.ts')
 
 const MINUTE = 60_000
 const trig = (over: Partial<ScheduleTrigger>) => ScheduleTrigger.parse(over)

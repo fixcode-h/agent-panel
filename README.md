@@ -6,9 +6,6 @@
 由主 Agent 和子 Agent 按工作流的流程图执行：连线决定先后，没有先后关系的节点同时执行，节点里的每一步可以挂载验收流程，不通过就退回修改。
 界面参考 Claude Code。
 
-**在线预览**在仓库主页 About 里的网址（GitHub Pages：https://fixcode-h.github.io/agent-panel/ ），内容是 dev 分支的最新版；
-预览版在浏览器里模拟执行，不调用 CLI。
-
 **下载：[Releases](https://github.com/fixcode-h/agent-panel/releases)** 。包只从 main 发布；解压后只需要 Node.js 22+，Windows 双击 `AgentPanel.exe`（不弹命令行窗口，图标在任务栏通知区，启动后自动打开浏览器，右键图标退出），macOS / Linux 运行 `./start.sh`，想开机自动在后台运行就执行一次 `./install-service.sh`。Windows 第一次运行如果提示「Windows 已保护你的电脑」，是因为托盘程序没有代码签名，点「更多信息」→「仍要运行」即可。
 
 - **Agent**：每个 Agent 是「CLI + 模型 + 角色设定」的组合，按分类管理；自动检测本机 CLI，预览实际执行的命令。
@@ -140,9 +137,7 @@ node scripts/ui-check.mjs   # 界面检查：先 npm run build:demo（产物和�
 续接会话、对话任务、停止、失败、系统默认 CLI 和模型档位、AI 创建（格式校验、自动修正、优化、工作流引用解析）、找不到命令、CLI 停用、读取模型列表、安装 / 卸载 CLI。
 
 GitHub Actions：`.github/workflows/ci.yml` 在推送到 dev 和 PR 时跑类型检查、代码检查和格式、单元测试、端到端测试、构建，并做界面检查；
-`.github/workflows/release.yml` 只在推送到 main 时运行，先跑同样的检查再出包发布；
-`.github/workflows/pages.yml` 在 dev 检查通过后构建在线演示版并发布到 GitHub Pages
-（首次需要在仓库 Settings → Pages 把 Source 设为 GitHub Actions）。
+`.github/workflows/release.yml` 只在推送到 main 时运行，先跑同样的检查再出包发布。
 
 ## 技术栈
 

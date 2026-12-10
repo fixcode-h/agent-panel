@@ -32,10 +32,10 @@ import {
   ScheduleInput,
   type RunTaskState,
   type ScheduleRun,
-} from '../shared/schedule/index.ts'
-import { NewTaskInput, type Agent, type Task } from '../shared/schema.ts'
-import { scopeError } from '../shared/conv-mode.ts'
-import type { ScheduleDelivery, ScheduleEvent } from '../shared/schedule/index.ts'
+} from '../../shared/schedule/index.ts'
+import { NewTaskInput, type Agent, type Task } from '../../shared/schema.ts'
+import { scopeError } from '../../shared/conv-mode.ts'
+import type { ScheduleDelivery, ScheduleEvent } from '../../shared/schedule/index.ts'
 import {
   EMPTY_TRIGGER_STATE,
   isEventSchedule,
@@ -44,13 +44,13 @@ import {
   triggerConfigError,
   triggerFires,
   triggerPrompt,
-} from '../shared/schedule/trigger.ts'
-import { probeTrigger, type TriggerProbe } from './schedule-triggers.ts'
-import { t } from '../shared/i18n.ts'
-import { createCollection } from './store.ts'
-import { webhookPayload } from './webhook.ts'
-import { notifySchedule } from './hooks/notify.ts'
-import { log } from './log.ts'
+} from '../../shared/schedule/trigger.ts'
+import { probeTrigger, type TriggerProbe } from './triggers.ts'
+import { t } from '../../shared/i18n.ts'
+import { createCollection } from '../store.ts'
+import { webhookPayload } from '../webhook.ts'
+import { notifySchedule } from '../hooks/notify.ts'
+import { log } from '../log.ts'
 
 const bad = (c: Context, error: string, status: 400 | 404 = 400) => c.json({ error }, status)
 
@@ -105,7 +105,7 @@ export function schedulesApi(deps: {
   agents?: () => Promise<Agent[]>
   /** 项目目录：按事件的计划在这里看文件、问远端、跑命令；不传时只认绝对路径 */
   projectPath?: (id: string) => Promise<string>
-  /** 检查触发条件：默认真的去读目录、问远端、跑命令（server/schedule-triggers.ts），单测注入假的 */
+  /** 检查触发条件：默认真的去读目录、问远端、跑命令（server/schedules/triggers.ts），单测注入假的 */
   probe?: typeof probeTrigger
 }) {
   const store = createCollection('schedules.json', Schedule)

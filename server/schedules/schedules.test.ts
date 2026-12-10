@@ -3,15 +3,15 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import type { Agent, NewTaskInput, Task } from '../shared/schema.ts'
-import { t } from '../shared/i18n.ts'
+import type { Agent, NewTaskInput, Task } from '../../shared/schema.ts'
+import { t } from '../../shared/i18n.ts'
 import {
   afterBlocked,
   scheduleCycleLabel,
   type Schedule,
   type ScheduleDelivery,
   type ScheduleEvent,
-} from '../shared/schedule/index.ts'
+} from '../../shared/schedule/index.ts'
 
 // 数据目录换成临时的，别动本机的计划和配置
 const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-schedules-'))

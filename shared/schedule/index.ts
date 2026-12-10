@@ -483,7 +483,7 @@ export function pickDue(list: Schedule[], now: number): ScheduleDue {
   for (const s of list) {
     // 过了结束日期的不再触发，也不记错过：是用户定好的到此为止
     if (!s.enabled || s.status !== 'pending' || scheduleEnded(s)) continue
-    // 按事件的计划不按 at 到点，由 triggerCheckDue 定期检查（server/schedules.ts）
+    // 按事件的计划不按 at 到点，由 triggerCheckDue 定期检查（server/schedules/schedules.ts）
     if (isEventSchedule(s)) continue
     const at = Date.parse(s.at)
     if (!Number.isFinite(at) || at > now) continue

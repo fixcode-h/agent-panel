@@ -6,7 +6,7 @@
  * speech/sherpa-onnx-<版本>/node_modules/ 下，再用 createRequire 从那里加载。两个包是兄弟目录，
  * 它的 addon.js 就是按 ../sherpa-onnx-<平台>/ 找原生库的。
  */
-import { followJob } from './jobs/registry.ts'
+import { followJob } from '../jobs/registry.ts'
 import { Hono } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -14,7 +14,7 @@ import { mkdir, rename, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { arch, availableParallelism, platform } from 'node:os'
 import path from 'node:path'
-import { t } from '../shared/i18n.ts'
+import { t } from '../../shared/i18n.ts'
 import {
   SHERPA_VERSION,
   SPEECH_MAX_BYTES,
@@ -30,14 +30,14 @@ import {
   type SpeechJob,
   type SpeechModel,
   type SpeechStatus,
-} from '../shared/speech.ts'
-import { DATA_DIR } from './store.ts'
-import { downloadFile, removeDownload } from './download.ts'
-import { capture } from './exec/process.ts'
-import { getSettings } from './settings.ts'
-import { log } from './log.ts'
+} from '../../shared/speech.ts'
+import { DATA_DIR } from '../store.ts'
+import { downloadFile, removeDownload } from '../download.ts'
+import { capture } from '../exec/process.ts'
+import { getSettings } from '../settings.ts'
+import { log } from '../log.ts'
 
-// 识别库（sherpa-onnx）语音输入和语音朗读共用一份，朗读那边（server/tts.ts）用下面导出的几个函数
+// 识别库（sherpa-onnx）语音输入和语音朗读共用一份，朗读那边（server/speech/tts.ts）用下面导出的几个函数
 export const speechDir = () => path.join(DATA_DIR, 'speech')
 const runtimeDir = () => path.join(speechDir(), `sherpa-onnx-${SHERPA_VERSION}`)
 const modelDir = (id: string) => path.join(speechDir(), 'models', id)

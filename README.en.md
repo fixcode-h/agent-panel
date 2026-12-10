@@ -7,9 +7,6 @@ A web console that runs on your own machine. It organizes work by project and dr
 edges decide the order, nodes without a dependency run at the same time, and every step in a node can have a review
 flow attached that sends the work back for changes when it does not pass. The UI follows the style of Claude Code.
 
-**Live preview**: <https://fixcode-h.github.io/agent-panel/> (the latest `dev` branch; it simulates execution in the
-browser and never calls a real CLI).
-
 The Chinese [README.md](README.md) is the full reference; this page is a short summary.
 
 ## What it does

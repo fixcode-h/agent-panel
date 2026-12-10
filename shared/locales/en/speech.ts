@@ -40,7 +40,7 @@ export const EN_SPEECH: Record<string, string> = {
   'Whisper 里准确率最高的一档之一，多语言效果好；体积大，没有显卡时一句话要几秒':
     'One of the most accurate Whisper models, strong across languages; large, and takes a few seconds per sentence without a GPU',
 
-  // 服务端（server/speech.ts）
+  // 服务端（server/speech/speech.ts）
   '下载识别库 {name}': 'Downloading recognition library {name}',
   '解压识别库失败：{error}': 'Failed to extract the recognition library: {error}',
   没有这个语音模型: 'No such speech model',

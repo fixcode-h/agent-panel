@@ -413,7 +413,6 @@ export const EN_SETTINGS: Record<string, string> = {
     "The new version is installed, but the server didn't restart automatically. Please restart the panel manually.",
 
   // 在线演示提示条
-  关闭提示: 'Dismiss',
   恢复: 'Restore',
   '附件整份发送的大小（KB）': 'Send attachment content up to (KB)',
   '填 0 到 1024 之间的整数': 'Enter a whole number from 0 to 1024',

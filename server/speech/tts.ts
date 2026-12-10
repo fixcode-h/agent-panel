@@ -1,17 +1,17 @@
 /**
  * 本机语音朗读：下载开源的 Kokoro 模型、把文字念成 WAV（见 shared/tts.ts）。
  *
- * 识别库和语音输入共用（server/speech.ts 的 installRuntime / sherpaLib）。模型是 sherpa-onnx 发布的
+ * 识别库和语音输入共用（server/speech/speech.ts 的 installRuntime / sherpaLib）。模型是 sherpa-onnx 发布的
  * tar.bz2（里面有词典、espeak 数据等一百多个文件），整包下载后用系统的 tar 解开，解完才算装好。
  */
-import { followJob } from './jobs/registry.ts'
+import { followJob } from '../jobs/registry.ts'
 import { Hono } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { arch, availableParallelism, platform } from 'node:os'
 import path from 'node:path'
-import { t } from '../shared/i18n.ts'
+import { t } from '../../shared/i18n.ts'
 import {
   TTS_MAX_CHARS,
   TTS_MODELS,
@@ -24,11 +24,11 @@ import {
   ttsModelFiles,
   type TtsModel,
   type TtsStatus,
-} from '../shared/tts.ts'
-import { downloadFile } from './download.ts'
-import { capture } from './exec/process.ts'
-import { log } from './log.ts'
-import { getSettings } from './settings.ts'
+} from '../../shared/tts.ts'
+import { downloadFile } from '../download.ts'
+import { capture } from '../exec/process.ts'
+import { log } from '../log.ts'
+import { getSettings } from '../settings.ts'
 import { installRuntime, platformPackage, runtimeReady, sherpaLib, speechDir } from './speech.ts'
 
 const ttsDir = () => path.join(speechDir(), 'tts')

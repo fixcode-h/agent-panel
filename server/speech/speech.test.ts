@@ -9,9 +9,9 @@ const data = mkdtempSync(path.join(tmpdir(), 'agent-panel-speech-'))
 process.env.AGENT_PANEL_DATA = data
 
 const { speechApi, speechStatus } = await import('./speech.ts')
-const { getSettings, saveSettings } = await import('./settings.ts')
-const { t } = await import('../shared/i18n.ts')
-const { SHERPA_VERSION, encodePcm16, sherpaPlatformPackage, speechModel } = await import('../shared/speech.ts')
+const { getSettings, saveSettings } = await import('../settings.ts')
+const { t } = await import('../../shared/i18n.ts')
+const { SHERPA_VERSION, encodePcm16, sherpaPlatformPackage, speechModel } = await import('../../shared/speech.ts')
 
 /**
  * 语音输入的接口：默认什么都没下载、关着时不识别；识别库用一个假的 sherpa-onnx-node 代替
