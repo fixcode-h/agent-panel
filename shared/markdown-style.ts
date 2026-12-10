@@ -115,11 +115,13 @@ export const MD_SPEC = {
   em: { color: color('sand') },
   del: { color: color('subtle') },
   link: { color: color('blue'), underline: pick('always', ['always', 'hover', 'none'] as const) },
+  // 行内代码默认「正文色 + 淡灰底、无边框」（用户 2026-12-10：一句话里三四个红框，代码名比正文还抢眼，抓不住重点）；
+  // 想要原来的醒目样式，设置 → 正文排版 → 行内代码把颜色改回「代码」、底色「暖」、边框打开
   code: {
     size: em(0.86, 0.7, 1.2),
-    color: color('code'),
-    bg: bg('warm'),
-    border: bool(true),
+    color: color('fg'),
+    bg: bg('chip'),
+    border: bool(false),
     radius: px(5, 0, 12),
   },
   pre: {

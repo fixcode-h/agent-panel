@@ -11,7 +11,7 @@ import { t } from '../i18n.ts'
 import { tierOf } from '../settings.ts'
 import { fillSkills } from '../expose.ts'
 import { skillLine } from '../skill-guide.ts'
-import { TURN_PROGRESS_RULES } from '../turn-rules.ts'
+import { REPLY_STYLE_RULES, TURN_PROGRESS_RULES } from '../turn-rules.ts'
 
 /**
  * Agent 的角色设定：引入其他 Agent、参数和条件分支、要用的 Skill，最后拼成交给 CLI 的一段说明。
@@ -499,10 +499,10 @@ export function loadCapability(
 }
 
 /**
- * 默认对话没有 Agent 角色设定：补「回合怎么推进」（内置角色从通用约束 / 聊天约束里拿到同一段，文本在 shared/turn-rules.ts）。
+ * 默认对话没有 Agent 角色设定：补「回合怎么推进」和「回复怎么写」（内置角色从通用约束 / 聊天约束里拿到同一段，文本在 shared/turn-rules.ts）。
  * 以前这里还要求「完成一组工具后先报告阶段结果再继续」，模型就单独发一条报告、这一轮随之结束（用户报过说了要做却停下），已删
  */
-export const DEFAULT_CHAT_PROGRESS = TURN_PROGRESS_RULES
+export const DEFAULT_CHAT_PROGRESS = `${TURN_PROGRESS_RULES}\n\n${REPLY_STYLE_RULES}`
 
 /** hasRole：这一轮有角色（选了角色，或 Chat 模式空 id 按内置「助手」跑，规则由聊天约束给）；只有项目里的「无角色」对话补这两条 */
 export function defaultChatPrompt(input: string, hasRole: boolean, chat: boolean, operation: boolean) {

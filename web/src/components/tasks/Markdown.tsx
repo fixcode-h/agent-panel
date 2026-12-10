@@ -6,6 +6,7 @@ import { t } from '@shared/i18n'
 import { openWebTab, useWebHost } from '@/lib/web-view/tabs'
 import { splitSummaryCards, unfenceSummaries, type SummaryCard } from '@shared/summary/card'
 import { isBareFileName, linkPaths } from '@/lib/file-path'
+import { stripLineRef } from '@shared/text-match/line-ref'
 import { useFileOpen } from './FileDialog'
 import { targetOf, useFileRef } from '@/components/files/FileRefLayer'
 import { useChildSummaryOpen } from './child-open'
@@ -288,7 +289,7 @@ export function Markdown({
     const el = (e.target as HTMLElement).closest<HTMLElement>('code')
     if (!el || el.closest('pre')) return null
     const text = (el.textContent ?? '').trim()
-    return isBareFileName(text) ? { el, text: text.replace(/:\d+(?::\d+)?$/, '') } : null
+    return isBareFileName(text) ? { el, text: stripLineRef(text) } : null
   }
   const refAt = (e: React.SyntheticEvent) =>
     canOpen ? (e.target as HTMLElement).closest<HTMLElement>('[data-file-ref]') : null

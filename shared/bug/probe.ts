@@ -7,6 +7,7 @@
  * 这里只放纯函数（编号、标记解析、核对、给 Agent 的话）；读写文件、快照在 server/tasks/bug-probe.ts
  */
 import { t } from '../i18n.ts'
+import { stripLineRef } from '../text-match/line-ref.ts'
 import { lineDiff, linesOf } from './cleanup.ts'
 import type { BugProbe, BugRepro, ProbeKind, ProbeProblem, ProbeSpot, ProbeState } from './probe-schema.ts'
 
@@ -292,7 +293,7 @@ export function ledgerRows(bug: LedgerBug): LedgerRow[] {
         id,
         from: 'evidence',
         kind: 'log',
-        file: l.file.replace(/:\d+(:\d+)?$/, ''),
+        file: stripLineRef(l.file),
         line: l.line,
         text: l.print || l.fn,
         rev: d.rev ?? d.version,

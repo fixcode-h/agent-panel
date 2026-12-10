@@ -511,6 +511,8 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
           '',
           '改的是 `src/App.tsx:7`，入口见 [应用入口](src/App.tsx)。',
           '',
+          '行号范围：`G:\\Work\\Proj\\Source\\Move\\SPCharacterMovementGlobal.cpp:577-588`',
+          '',
           '配置表：`Project/Designer/Excel/C_FunctionalNPCInfo.xlsx`',
           '',
           '不是路径的：`console.log`、`1.2.3`、`https://example.com/a.png`',
@@ -546,6 +548,13 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
       errors.push(`路径可点：中文图片路径没有变成文件标记（${paths.join('、')}）`)
     if (!links.some((l) => l.path === 'src/App.tsx' && l.text === 'App.tsx:7'))
       errors.push('路径可点：带行号的文件路径没有显示成「文件名:行号」')
+    // 行号范围（:577-588）以前认不出，整串绝对路径按行内代码铺两行（用户 2026-12-10 截图）
+    if (
+      !links.some(
+        (l) => l.path.endsWith('SPCharacterMovementGlobal.cpp') && l.text === 'SPCharacterMovementGlobal.cpp:577-588',
+      )
+    )
+      errors.push('路径可点：带行号范围的绝对路径没有显示成「文件名:起-止」的文件标记')
     if (!links.some((l) => l.path === 'src/App.tsx' && l.text === '应用入口'))
       errors.push('路径可点：指向本机文件的 Markdown 链接没有换成文件标记')
     if (links.find((l) => l.path === 'ui-shots/107-对话-图片气泡.png')?.kind !== 'image')

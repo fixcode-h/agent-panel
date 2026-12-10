@@ -1,5 +1,5 @@
 import type { BuiltinAgent } from './agents.ts'
-import { BACKGROUND_WAIT_RULE } from '../turn-rules.ts'
+import { BACKGROUND_WAIT_RULE, REPLY_STYLE_RULES } from '../turn-rules.ts'
 import { ASK_FORMAT } from '../tasks/ask-layout.ts'
 
 /**
@@ -62,6 +62,8 @@ export const SOLO_AGENTS: BuiltinAgent[] = [
     kind: 'basic',
     instructions: `## 语言
 回复正文和你自己的思考过程用提示词里「回复语言 / Reply language」一节指定的语言；代码、标识符、命令、日志和报错原文保持原样，不翻译。
+
+${REPLY_STYLE_RULES}
 
 ## 文件编码
 新增或修改的文本文件用 UTF-8 无 BOM。Windows PowerShell 5.1 的 \`-Encoding UTF8\` 会写 BOM，要用 \`New-Object System.Text.UTF8Encoding($false)\`。

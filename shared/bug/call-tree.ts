@@ -17,6 +17,7 @@
  * `#fix:A`（选定的方案 A 改这里）、`#alt:B`（没选的方案 B 改这里）、`#nomatch`（位置没对上代码）、`#frame`（对上了报错堆栈的一帧）
  */
 import type { BugHop } from './diagnosis-schema.ts'
+import { splitLineRef } from '../text-match/line-ref.ts'
 
 export type CallRole = BugHop['role']
 export type CallRef = { id: string; hit?: boolean; wait?: boolean }
@@ -45,8 +46,8 @@ export type CallItem = { kind: 'node'; node: CallNode } | { kind: 'cut'; text: s
 const MARK: Record<string, CallRole> = { '>': 'entry', '!': 'fault', '~': 'missed', '?': 'symptom', '-': 'side' }
 const MARK_OF: Partial<Record<CallRole, string>> = { entry: '>', fault: '!', missed: '~', symptom: '?', side: '-' }
 
-/** 位置：带扩展名或目录的路径，可选 :行号（:列号丢掉） */
-const LOC = /^([^\s()]*?(?:\/|\\|\.[A-Za-z0-9]{1,8})[^\s()]*?)(?::(\d+))?(?::\d+)?$/
+/** 位置：带扩展名或目录的路径；结尾的 :行号、:行号:列号、行号范围由 splitLineRef 拆（范围只留起始行） */
+const LOC = /^[^\s()]*(?:\/|\\|\.[A-Za-z0-9]{1,8})[^\s()]*$/
 
 const indentOf = (s: string) => s.length - s.trimStart().length
 
@@ -105,11 +106,11 @@ function parseNodeLine(body: string, role: CallRole): CallNode {
     rest = rest.slice(0, dash.index)
   }
   const parts = rest.trim().split(/\s{2,}/)
-  const last = parts.length > 1 ? LOC.exec(parts.at(-1)!) : null
-  if (last) {
+  const last = parts.length > 1 ? splitLineRef(parts.at(-1)!) : null
+  if (last && LOC.test(last.path)) {
     parts.pop()
-    node.file = last[1]
-    node.line = last[2] ? Number(last[2]) : undefined
+    node.file = last.path
+    node.line = last.line
   }
   node.fn = parts.join('  ').trim()
   return node
