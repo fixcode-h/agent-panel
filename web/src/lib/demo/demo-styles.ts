@@ -55,5 +55,5 @@ export function demoStyles(method: string, sid: string | undefined, body: any, s
  */
 export function demoBrowserExt(sub: string | undefined): BrowserStatus {
   if (sub) fail('演示里不能安装或刷新浏览器扩展')
-  return { connected: false, version: '', latestVersion: '1.5.0', tabs: [], extensionDir: '', browsers: [] }
+  return { connected: false, version: '', latestVersion: '2.0.0', extensionDir: '', browsers: [] }
 }

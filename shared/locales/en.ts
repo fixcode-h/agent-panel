@@ -5,7 +5,6 @@ import { EN_CHANGES } from './en/changes.ts'
 import { EN_DESIGN } from './en/design.ts'
 import { EN_EXTEND } from './en/extend.ts'
 import { EN_FLOW } from './en/flow.ts'
-import { EN_LOCAL_IMAGE } from './en/local-image.ts'
 import { EN_MCP } from './en/mcp.ts'
 import { EN_MCP_EXTERNAL } from './en/mcp-external.ts'
 import { EN_MCP_CATALOG } from './en/mcp-catalog.ts'
@@ -152,7 +151,6 @@ export const EN: Record<string, string> = {
   ...EN_RESTORE,
   ...EN_RESTORE_FLOW,
   ...EN_EXTEND,
-  ...EN_LOCAL_IMAGE,
   ...EN_MCP,
   ...EN_MCP_EXTERNAL,
   ...EN_MCP_CATALOG,

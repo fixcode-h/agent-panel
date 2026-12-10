@@ -36,7 +36,6 @@ export const browserExtContract = {
         connected: z.boolean(),
         version: z.string(),
         latestVersion: z.string(),
-        tabs: z.array(z.unknown()),
         extensionDir: z.string(),
         browsers: z.array(z.object({ id: z.string(), name: z.string() })),
       }),

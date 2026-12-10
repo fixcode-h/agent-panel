@@ -1,16 +1,8 @@
 /**
- * 面板自带的浏览器扩展（extension/）的连接状态（从 shared/design.ts 拆出）：扩展是面板的，借网页版图片模型出图、抓页面；
- * UI 设计拆成插件后它留在面板这边。
+ * 面板自带的浏览器扩展（extension/）的连接状态（从 shared/design.ts 拆出）：扩展是面板的，现在只做「允许嵌入」；
+ * 网页生图 2026-12-10 起在 GPT 生图插件里。
  */
 
-/** 浏览器扩展报上来的标签页 */
-export interface BrowserTab {
-  id: string
-  /** 只有 Gemini：ChatGPT 网页生图交给 GPT 生图插件（server/image-gen/providers.ts） */
-  site: 'gemini'
-  title: string
-  url: string
-}
 /** 浏览器扩展的连接状态 */
 export interface BrowserStatus {
   connected: boolean
@@ -18,7 +10,6 @@ export interface BrowserStatus {
   version: string
   /** 面板自带的扩展版本 */
   latestVersion: string
-  tabs: BrowserTab[]
   extensionDir: string
   /** 本机装了的浏览器，用来打开扩展页面 */
   browsers: { id: string; name: string }[]

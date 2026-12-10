@@ -2,7 +2,6 @@ import {
   ArrowUpCircle,
   SlidersHorizontal,
   Cpu,
-  ImageIcon,
   Settings2,
   Palette,
   Sparkles,
@@ -104,7 +103,6 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   },
   { id: 'categories', label: t('项目分类'), icon: Layers, group: t('项目') },
   { id: 'tags', label: t('标签'), icon: TagIcon, group: t('项目') },
-  { id: 'local-image', label: t('本机生图'), icon: ImageIcon, group: t('生图') },
   { id: 'styles', label: t('风格库'), icon: Palette, group: t('生图') },
   { id: 'network', label: t('网络与代理'), icon: Network, group: t('连接') },
   // 外部 CLI 的授权（GitHub CLI 等），以后加新的授权工具只加定义

@@ -43,7 +43,6 @@ import {
   UpdateSection,
   DataSection,
   UsageSection,
-  LocalImageSection,
   PluginsSection,
   PluginParamsSection,
   SpeechSection,
@@ -217,7 +216,7 @@ function SettingsBody({
  */
 function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boolean; ctx: SectionCtx }) {
   const { form, setPart, cli, demo, onSection } = ctx
-  const { appearance, imageGen } = form
+  const { appearance } = form
   return (
     <Suspense fallback={null}>
       {cur.id === 'styles' && <StylesSettings />}
@@ -270,10 +269,6 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
           modelCatalog={form.modelCatalog}
           onModelCatalog={setPart('modelCatalog')}
           catalog={ctx.catalog}
-          imageGen={imageGen}
-          onImageGen={setPart('imageGen')}
-          designRestore={form.designRestore}
-          onDesignRestore={setPart('designRestore')}
           demo={demo}
           onSection={onSection}
         />
@@ -295,9 +290,6 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
         />
       )}
 
-      {cur.id === 'local-image' && (
-        <LocalImageSection value={imageGen.local} onChange={(local) => setPart('imageGen')({ ...imageGen, local })} />
-      )}
       {cur.id === 'plugins' && <PluginsSection />}
       {inPlugin && <PluginParamsSection section={cur.id} />}
       {mcpPage(cur.id) && <McpSection section={cur.id} onSection={onSection} />}

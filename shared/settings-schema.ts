@@ -6,7 +6,6 @@
 import { SummaryLayout } from './summary/layout.ts'
 import { z } from 'zod'
 import { ExperienceSettings } from './experience.ts'
-import { RestoreThresholds } from './restore/thresholds.ts'
 import { DARK_TEXT_LEVEL_DEFAULT, LINE_HEIGHT_DEFAULT } from './appearance-defaults.ts'
 import { MarkdownStyle } from './markdown-style.ts'
 import { ComponentStyle } from './component-style.ts'
@@ -372,34 +371,6 @@ export const Settings = z.object({
       wslDistro: z.string().trim().max(60).default(''),
     })
     .prefault({}),
-  /** UI 设计里生成图片用的 CLI 和模型（目前只有 Codex 内置了生图工具）；模型为空用这个 CLI 的高档 */
-  imageGen: z
-    .object({
-      cli: z.string().default('codex'),
-      model: z.string().trim().default(''),
-      effort: z.string().default(''),
-      /** 同时生成几张图：每张图单独开一个会话（CLI 进程或浏览器里的新对话），最多 10 个 */
-      concurrency: z.number().int().min(1).max(10).catch(3).default(3),
-      /** 本机生图（ComfyUI）：装在软件目录的 comfyui/ 下 */
-      local: z
-        .object({
-          /** 下载模型用 hf-mirror.com、装依赖用清华 PyPI 镜像 */
-          mirror: z.boolean().default(false),
-          port: z.number().int().min(1024).max(65535).catch(8188).default(8188),
-          /** 已经有 ComfyUI 时填它的地址（例如 http://127.0.0.1:8188），不用再装 */
-          url: z.string().trim().default(''),
-        })
-        .default({ mirror: false, port: 8188, url: '' }),
-    })
-    .default({
-      cli: 'codex',
-      model: '',
-      effort: '',
-      concurrency: 3,
-      local: { mirror: false, port: 8188, url: '' },
-    }),
-  /** UI 设计照原画还原的门槛：位置差几像素算对上、对上的要占多少、切图相似度至少多少 */
-  designRestore: RestoreThresholds.prefault({}),
   /**
    * 插件（ADR 0059）：插件 id → 开没开、参数。没有记录 = 关。参数按插件清单里的声明取默认值和校验（shared/plugins）。
    * 老设置里的 blender.path 在解析前搬进 plugins.blender.config.blenderPath（shared/settings.ts）

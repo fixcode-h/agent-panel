@@ -1,8 +1,7 @@
 /**
- * 自成一组的子路由：本机生图（ComfyUI）、语音输入、语音朗读、Chat 的「关于我」和记忆、面板外的通知渠道、「我不在」、小工具。
+ * 自成一组的子路由：语音输入、语音朗读、Chat 的「关于我」和记忆、面板外的通知渠道、「我不在」、小工具。
  * 从 server/index.ts 拆出（index.ts 到了行数上限），挂载的路径和以前一样；按 ApiModule 清单交给 server/routes/modules.ts
  */
-import { comfyApi } from '../comfy.ts'
 import { speechApi } from '../speech.ts'
 import { ttsApi } from '../tts.ts'
 import { chatMemoryApi } from '../chat-memory.ts'
@@ -23,7 +22,6 @@ export function extraModules(deps: {
   }
 }): ApiModule[] {
   const list: ApiModule[] = [
-    { prefix: '/local-image', app: comfyApi() },
     { prefix: '/speech', app: speechApi() },
     { prefix: '/tts', app: ttsApi() },
     { prefix: '/chat-memory', app: chatMemoryApi() },

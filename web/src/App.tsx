@@ -106,10 +106,9 @@ function parseHash(): Route {
   }
   // 旧地址：面板自带的 UI 设计（#/design/<设计稿>/<子页>）和后来的设计模式（#/pdesign/ui/<设计稿>/<子页>）
   // 现在都是 UI 设计插件的整页，收藏的链接照样能打开
-  // 面板自带的表格页（#/tables/<项目>）现在是表格插件的整页（重构文档第 15 条），
-  // 自带的 ComfyUI 工作流页（#/comfy/<分类>/<工作流>）现在是 Comfy 插件的整页（复查报告 C3）
+  // 面板自带的表格页（#/tables/<项目>）现在是表格插件的整页（重构文档第 15 条）
   const legacy = page === 'design' ? parts.slice(1) : page === 'pdesign' && id === 'ui' ? parts.slice(2) : undefined
-  const moved = page === 'tables' || page === 'comfy' ? parts.slice(1) : undefined
+  const moved = page === 'tables' ? parts.slice(1) : undefined
   if (legacy || moved) {
     const path = (legacy ?? moved)!.filter(Boolean).join('/')
     const r: Route = legacy

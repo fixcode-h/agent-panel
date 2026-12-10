@@ -4,7 +4,6 @@ import * as serverAuth from '../auth.ts'
 import * as serverBridge from '../bridge.ts'
 import * as serverImageGenProviders from '../image-gen/providers.ts'
 import * as serverSkillsCliInstall from '../skills/cli-install.ts'
-import * as serverComfy from '../comfy.ts'
 import * as serverCustomToolsHost from '../custom-tools/host.ts'
 import * as serverDocsRootCache from '../docs/root-cache.ts'
 import * as serverDownload from '../download.ts'
@@ -60,16 +59,12 @@ import * as sharedDuration from '../../shared/duration.ts'
 import * as sharedFiles from '../../shared/files.ts'
 import * as sharedFix from '../../shared/fix.ts'
 import * as sharedI18n from '../../shared/i18n.ts'
-import * as sharedLocalImage from '../../shared/local-image.ts'
-import * as sharedLocalPrompts from '../../shared/local-prompts.ts'
 import * as sharedMirrors from '../../shared/mirrors/registry.ts'
 import * as sharedMcpDescribe from '../../shared/mcp-catalog/describe.ts'
-import * as sharedMoss from '../../shared/moss.ts'
 import * as sharedPinyin from '../../shared/pinyin.ts'
 import * as sharedTextMatch from '../../shared/text-match/index.ts'
 import * as sharedPromptLang from '../../shared/prompt-lang.ts'
 import * as sharedRaster from '../../shared/raster.ts'
-import * as sharedRestoreThresholds from '../../shared/restore/thresholds.ts'
 import * as sharedReviewSemantic from '../../shared/review/semantic.ts'
 import * as sharedSchema from '../../shared/schema.ts'
 import * as sharedSettings from '../../shared/settings.ts'
@@ -93,7 +88,6 @@ export const SERVER_HOST_MODULES: Record<string, object> = {
   'server/attachments': serverAttachments,
   'server/auth': serverAuth,
   'server/bridge': serverBridge,
-  'server/comfy': serverComfy,
   'server/custom-tools/host': serverCustomToolsHost,
   'server/docs/root-cache': serverDocsRootCache,
   'server/download': serverDownload,
@@ -150,17 +144,13 @@ export const SERVER_HOST_MODULES: Record<string, object> = {
   'shared/files': sharedFiles,
   'shared/fix': sharedFix,
   'shared/i18n': sharedI18n,
-  'shared/local-image': sharedLocalImage,
-  'shared/local-prompts': sharedLocalPrompts,
   'shared/mirrors/registry': sharedMirrors,
   'shared/mcp-catalog/describe': sharedMcpDescribe,
   'shared/mcp-library/plugin-entry': sharedMcpPluginEntry,
-  'shared/moss': sharedMoss,
   'shared/pinyin': sharedPinyin,
   'shared/text-match/index': sharedTextMatch,
   'shared/prompt-lang': sharedPromptLang,
   'shared/raster': sharedRaster,
-  'shared/restore/thresholds': sharedRestoreThresholds,
   'shared/review/semantic': sharedReviewSemantic,
   'shared/schema': sharedSchema,
   'shared/settings': sharedSettings,

@@ -15,9 +15,6 @@ export const DataSection = lazy(() =>
 export const UsageSection = lazy(() =>
   import('@/components/usage/UsageSection').then((m) => ({ default: m.UsageSection })),
 )
-export const LocalImageSection = lazy(() =>
-  import('@/components/settings/LocalImageSection').then((m) => ({ default: m.LocalImageSection })),
-)
 export const PluginsSection = lazy(() =>
   import('@/plugins/PluginsSection').then((m) => ({ default: m.PluginsSection })),
 )

@@ -604,3 +604,27 @@ test('0016 waitAfter 换成对话之间的等待：带上前置的标题，空�
   const { waitingAfter } = await import('../../shared/children/after.ts')
   assert.equal(waitingAfter({ ...parsed, status: 'stopped' }), true)
 })
+
+test('0018 生图设置：imageGen 删掉，改过的原画还原门槛搬进 UI 设计插件设置，默认值不搬，插件里已有的不覆盖，重跑不变', async () => {
+  const d = freshDir()
+  write(path.join(d, 'data-version.json'), { version: 17, history: [] })
+  const file = path.join(d, 'settings.json')
+  write(file, {
+    theme: 'dark',
+    imageGen: { cli: 'codex', concurrency: 5, local: { port: 8188 } },
+    designRestore: { posPx: 4, posRatio: 0.95, assetSim: 0.8, parts: false },
+    plugins: { 'ui-design': { enabled: true, config: { partImageMode: 'auto', assetSim: 0.9 } } },
+  })
+  await runMigrations({ dataDir: d, log: quiet })
+  const s = json(file) as Record<string, any>
+  assert.ok(!('imageGen' in s) && !('designRestore' in s))
+  assert.equal(s.theme, 'dark')
+  assert.deepEqual(s.plugins['ui-design'], {
+    enabled: true,
+    config: { partImageMode: 'auto', assetSim: 0.9, posPx: 4, parts: false },
+  })
+  const before = readFileSync(file, 'utf8')
+  write(path.join(d, 'data-version.json'), { version: 17, history: [] })
+  await runMigrations({ dataDir: d, log: quiet })
+  assert.equal(readFileSync(file, 'utf8'), before, '幂等')
+})

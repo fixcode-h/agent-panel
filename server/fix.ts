@@ -1,7 +1,7 @@
 /**
  * 「AI 处理」：把页面上的报错整理成发给 AI 的第一句话（带上这一块的环境、目录等情况），
  * 页面拿去在聊天里新建一个对话，用设置里「AI 创建」的 CLI 排查和解决。对话留在聊天列表里，以后能接着看、接着问。
- * 某一块（topic）可以登记更多情况，例如本机生图（server/comfy.ts）
+ * 某一块（topic）可以登记更多情况
  */
 import { Hono } from 'hono'
 import { arch, homedir, platform, release } from 'node:os'

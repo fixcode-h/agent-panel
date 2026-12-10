@@ -208,7 +208,6 @@ import { DEMO_CSV, DEMO_FILES, DEMO_PRODUCTS_TS, DEMO_README, DEMO_SHEETS } from
 // 拆出去的演示接口：报错和校验、在跑的一轮、本机生图、进程面板、任务里的样例
 import { fail, parse } from './demo-http'
 import { live } from './demo-live'
-import { demoLocal } from './demo-comfy'
 import {
   demoClean,
   demoCliAlive,
@@ -1896,7 +1895,6 @@ async function route(method: string, url: string, body: unknown): Promise<unknow
   if (res === 'model-catalog') return demoModelCatalog(method, id, d.settings)
   if (res === 'tool-gateway') return demoToolGateway(method, seg, query, body)
   if (res === 'mcp-proxy') return demoMcpProxy(method, seg, query, body)
-  if (res === 'local-image') return demoLocal(method, seg, body)
   if (res === 'speech') return demoSpeech(method, seg)
   if (res === 'tts') return demoTts(method, seg)
   if (res === 'plugins') return demoPlugins(method, id)

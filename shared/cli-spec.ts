@@ -474,8 +474,6 @@ export const CliSpec = z.object({
   docsUrl: z.string().default(''),
   /** 界面上的标识色 */
   color: z.string().default('#64748b'),
-  /** 内置了生成图片的工具（UI 设计里用，例如 Codex） */
-  images: z.boolean().default(false),
   /**
    * CLI 自带的待办 / 计划会被面板解析显示（Claude Code 的 TodoWrite、Codex 的 turn/plan/updated → task.todos）。
    * Chat 模式的提示词按它决定说不说「面板会显示你的待办」：没解析的 CLI（Pi 没有待办工具、Command Code 的不解析）不这么说
@@ -958,7 +956,6 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
     modelsFrom: spec.modelsFrom,
     readOnly: spec.readOnlyPermission,
     color: spec.color,
-    images: spec.images || undefined,
     todos: spec.todos || undefined,
     modelsRead: spec.modelsRead || undefined,
     envExample: spec.envExample,
