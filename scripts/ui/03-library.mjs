@@ -10,10 +10,10 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   const p = await page({ width: 1440, height: 900 })
   await p.goto(base + '#/workflows')
   await check(p, '工作流', ['流程图', '主流程'])
-  // 内置工作流列表：整理后的十个工作流都要能正常显示，不重复、不溢出
+  // 内置工作流列表：2026-12-10 删掉四个后剩通用项目、UE 项目、功能开发（OpenSpec），都要能正常显示
   await p.getByRole('button', { name: '添加内置或导入的工作流' }).first().click()
   await p.getByText('从内置工作流添加').first().click()
-  await check(p, '工作流-内置列表', ['通用项目', '依赖升级与安全', '发布与回滚', '代码评审'])
+  await check(p, '工作流-内置列表', ['通用项目', 'UE 项目', '功能开发（OpenSpec）'])
   await p.keyboard.press('Escape')
   // 弹窗有 120ms 退场动画，放完才卸载；卸载前 Radix 还把页面其余部分标成 aria-hidden，按角色找不到工具条
   await p.getByRole('dialog').waitFor({ state: 'detached', timeout: 3000 })
@@ -988,6 +988,9 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   if (!(await p.locator('input[value="mcp-server-time"]').count())) errors.push('MCP-JSON填入：分析后参数没填进去')
   await check(p, 'MCP-JSON填入', ['已填入下面的表单'])
   await p.keyboard.press('Escape')
+  // MCP 页现在开在设置弹窗里：再按一次关掉设置，不然下面换页后弹窗还挡着
+  await p.keyboard.press('Escape')
+  await p.getByRole('dialog').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
   // 工作流「重新运行」放在最后：它会在演示项目里新建一个对话，放前面会挡住上面按标题找的那条工作流任务。
   // 「Web 功能开发」在演示项目「商城前台」里跑过：运行进度列出节点，重新运行建一个新对话并打开，
   // 回到工作流时工具条上有「运行中」，点它打开的就是这次执行
