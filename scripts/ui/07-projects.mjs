@@ -66,7 +66,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
       .getByText('对话总览', { exact: true })
       .waitFor({ timeout: 3000 })
       .catch(() => {})
-    for (const name of ['对话总览', '工作流', '设置'])
+    for (const name of ['对话总览', '计划', '设置'])
       if (
         !(await bar
           .getByText(name, { exact: true })

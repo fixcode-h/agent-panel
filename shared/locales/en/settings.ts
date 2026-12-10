@@ -105,7 +105,6 @@ export const EN_SETTINGS: Record<string, string> = {
   设置分类: 'Settings sections',
   关闭设置: 'Close settings',
   常规: 'General',
-  项目分类: 'Project categories',
   '默认 Agent': 'Default agent',
   'AI 创建': 'Create with AI',
   数据: 'Data',
@@ -694,8 +693,6 @@ export const EN_SETTINGS: Record<string, string> = {
   内容: 'Content',
   '只删 {cli} 里的这一份，文件会从磁盘上删掉，不能撤销。':
     "Only the copy in {cli} is deleted. The file is removed from disk and can't be restored.",
-  'MCP 工具让 Agent 能连上外部的服务和数据（文档、数据库、浏览器…）。「全局」的直接写进各个 Agent 自己的配置文件，所有项目都加载；「按项目生效」的只在项目设置「能力」里打开了它的项目里，每轮对话交给 Agent。装在哪个 Agent 里由右边的开关决定；用 Agent 自己的命令装的也会列出来。':
-    "MCP tools let an agent reach outside services and data (docs, databases, browsers…). Global tools are written to each agent's own config file and load in every project; per-project tools are handed to the agent each turn, only in projects that turn them on under Capabilities in project settings. The switches on the right decide which agent has the tool. Tools installed with an agent's own commands are listed too.",
   按项目生效: 'Per project',
   '只在项目设置「能力」里打开了它的项目里交给 Agent':
     'Handed to agents only in projects that turn it on under Capabilities in project settings',

@@ -370,7 +370,8 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     .filter({ visible: true })
     .first()
     .click()
-  await p.getByRole('button', { name: '角色', exact: true }).first().click()
+  // 角色页 2026-12-10 从图标栏收进设置：直接按地址打开
+  await p.goto(base + '#/agents')
   // 「评审」要随内置工作流添加，这个分片里没有；用演示自带的角色。
   // 角色页分「高级 / 基本 / Chat」三页（分段只写短名），代码审查在基本角色里，先切过去
   await p.getByRole('radiogroup', { name: '角色层' }).getByRole('radio', { name: /^基本/ }).click()

@@ -6,6 +6,7 @@
 
 ## 职责与实现
 
+- **图标栏只留日常页（2026-12-10，用户定）**：`Sidebar.tsx` 的 `NAV` 只有对话总览、工作总结、计划；角色、工作流、Skills、小工具收进设置左栏（`settings-sections.ts` 里带 `page` 的项，点了关掉设置、打开整页，行尾一个外链箭头），整页照旧会话侧栏让开（`CONFIG_PAGES` 算进 `isToolPage`）。「MCP 工具」页和设置 →「MCP」→「你装的 MCP」是同一个组件，只留设置那一处，旧地址 `#/mcp` 跳过去（`pages/McpPage.tsx`）。自带 Skill 的更新提示点从图标栏的 Skills 挪到「设置」入口和设置里的 Skills 行。
 - **方案 B 侧栏（2026-11-15，设计稿「Agent侧栏与项目管理重设计」）**：Agent 模式的侧栏从上到下是模式切换、当前项目切换器（`layout/sidebar/ProjectPicker.tsx`，点开或 Ctrl/⌘ P 是下拉：搜索、「新建项目」固定在搜索框下面第一行、按分类分组的项目和状态、底部「全部项目」「管理项目分类」；右键切换器是项目操作菜单）、新建任务（当前项目的项目首页）、项目工具（`layout/sidebar/ProjectTools.tsx`：先列 `PluginPage.scope = 'project'` 且在这个项目生效的插件页，再是「技能与 MCP」`#/projects/<id>/capabilities`、「经验与文档」；标题上的齿轮是项目设置）、当前项目的对话（`layout/sidebar/ProjectTasks.tsx`，「进行中」「最近」两组）。搜索仍跨所有项目。
   - 「当前项目」只在 `web/src/lib/projects/current.ts` 判定：地址里的项目（项目页、项目工具页）优先，否则 localStorage `current-project` 记的上一个，再否则排第一的项目。
   - 项目工具页的地址是 `#/projects/<项目>/plugin/<插件>/<页面>/<path>`（`Route.project`），`isToolPage(route)` 不把它算功能页，会话侧栏不让开；图标栏、手机抽屉的插件入口只放 `scope !== 'project'` 的页。按项目的页从不带项目的旧地址打开时，`kept-pages.tsx` 的 `useProjectForPage` 补上当前项目。

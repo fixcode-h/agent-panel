@@ -128,8 +128,8 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await check(p, '设置-知识-经验', ['启用经验'])
   await p.getByRole('tab', { name: '教训' }).click()
   await check(p, '设置-知识-回到教训', ['改了提示词或界面文案'])
-  // 语音朗读和语音输入分开：引擎、音色、语速、试听，下面列开源的 Kokoro 模型可以下载
-  await p.getByRole('button', { name: '语音朗读', exact: true }).first().click()
+  // 语音输入和朗读合成「语音」一页（2026-12-10）：朗读的引擎、音色、语速、试听在下半页，下面列开源的 Kokoro 模型可以下载
+  await p.getByRole('button', { name: '语音', exact: true }).first().click()
   await check(p, '设置-语音朗读', ['朗读引擎', '语速', 'Kokoro v1.1 中文（int8）'])
   await p
     .getByRole('radio', { name: '本机模型' })
