@@ -990,7 +990,10 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await p.keyboard.press('Escape')
   // MCP 页现在开在设置弹窗里：再按一次关掉设置，不然下面换页后弹窗还挡着
   await p.keyboard.press('Escape')
-  await p.getByRole('dialog').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
+  await p
+    .getByRole('dialog')
+    .waitFor({ state: 'detached', timeout: 5000 })
+    .catch(() => {})
   // 工作流「重新运行」放在最后：它会在演示项目里新建一个对话，放前面会挡住上面按标题找的那条工作流任务。
   // 「Web 功能开发」在演示项目「商城前台」里跑过：运行进度列出节点，重新运行建一个新对话并打开，
   // 回到工作流时工具条上有「运行中」，点它打开的就是这次执行
