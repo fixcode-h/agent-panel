@@ -5,7 +5,7 @@ import { t } from './i18n.ts'
  * 项目经验（设计稿 docs/openspec/changes/project-knowledge/design.md）：「做某类事最快的路」——
  * 在哪个目录找、用户的说法在代码里叫什么、用什么命令、怎么验证。和教训分开：教训防错（被纠正、返工过才记），
  * 经验提速（这次绕了路、下次不用再绕）。经验由面板在整个对话完成后自动学（server/experience/learn.ts），
- * 不预加载进提示词，Agent 需要时用 project_experience 按关键词查。
+ * 不预加载进提示词，Agent 需要时用 knowledge_lookup 按关键词查。
  * 默认存在面板数据目录的 knowledge/<项目>/experience/，项目选了随仓库时存项目文档根的 agent-knowledge/experience/，一条一个文件（server/projects/experience.ts、knowledge-place.ts）。
  */
 
@@ -118,7 +118,7 @@ export const EXPERIENCE_SCOPE = `### 经验记什么、不记什么
 - 拿不准对不对的推测。
 写法：标题一句话（不超过 ${EXP_TITLE_MAX} 字），说明一两句（不超过 ${EXP_BODY_MAX} 字），关键词同时写用户的说法和代码里的叫法，路径最多 ${EXP_PATHS_MAX} 个、写到目录或 glob。`
 
-/** 搜索用的全文（小写）：界面搜索框和 project_experience 用同一套 */
+/** 搜索用的全文（小写）：界面搜索框和 knowledge_lookup 用同一套 */
 export const experienceHaystack = (e: ProjectExperience) =>
   [e.id, e.title, e.body, ...e.keywords, ...e.paths].join('\n').toLowerCase()
 
@@ -194,12 +194,12 @@ export function experienceText(e: ProjectExperience) {
     .join('\n')
 }
 
-/** project_experience 一次最多给几条全文：经验是指路，给多了反而要 Agent 再挑 */
+/** knowledge_lookup 一次最多给几条全文：经验是指路，给多了反而要 Agent 再挑 */
 const FIND_MAX = 3
 const FIND_BUDGET = 1500
 
 /**
- * project_experience 的结果：最相关的几条全文，其余列标题；什么都没给时列出全部标题。
+ * knowledge_lookup 的结果：最相关的几条全文，其余列标题；什么都没给时列出全部标题。
  * onHit：交出全文的那几条算命中（只列标题的不算，Agent 没看到内容），给面板记「用没用上」（shared/knowledge-hits.ts）
  */
 export function findExperience(
@@ -249,7 +249,7 @@ export function experiencePrompt(list: ProjectExperience[], request: string, pre
   const on = list.filter((e) => e.enabled)
   const record = canRecord ? EXP_RECORD_HINT : ''
   if (!on.length) return record ? `## 项目经验\n${record}` : ''
-  const hint = `## 项目经验\n这个项目有 ${on.length} 条以前对话学到的经验（找位置、叫法对照、命令、验证方法）。要在全项目搜索之前，先用 project_experience 按关键词查一下；你搜索时面板也会把关键词对得上的经验直接补给你。`
+  const hint = `## 项目经验\n这个项目有 ${on.length} 条以前对话学到的经验（找位置、叫法对照、命令、验证方法）。要在全项目搜索之前，先用 knowledge_lookup 按关键词查一下；你搜索时面板也会把关键词对得上的经验直接补给你。`
   const hit = preHint && request.trim() ? rankExperience(on, request.slice(0, 2000)).slice(0, PRE_MAX) : []
   const lines: string[] = []
   let used = 0
@@ -268,8 +268,8 @@ export function experiencePrompt(list: ProjectExperience[], request: string, pre
     .join('\n')
 }
 
-/** 记经验的写法：参数直接写出来，record_experience 收在 more_tools 里时也不用先查用法。发给 Agent 的，不翻译 */
-const EXP_RECORD_HINT = `绕了很多步才找到、以后还会有人找的位置、叫法、命令，可以当场记成经验：调 record_experience（不在工具列表里时经 more_tools 调，name 写 record_experience，arguments 照写，不用先查用法），参数如 {"kind":"locate","title":"要找的东西在哪 / 用什么","body":"一两句补充","keywords":["用户的说法","代码里的叫法"],"paths":["目录或 glob"]}（kind：locate、vocab、command、verify、flow）。没记的，对话完成后面板也会自动学。`
+/** 记经验的写法：参数直接写出来，knowledge_record 收在 more_tools 里时也不用先查用法。发给 Agent 的，不翻译 */
+const EXP_RECORD_HINT = `绕了很多步才找到、以后还会有人找的位置、叫法、命令，可以当场记成经验：调 knowledge_record（不在工具列表里时经 more_tools 调，name 写 knowledge_record，arguments 照写，不用先查用法），参数如 {"kind":"experience","type":"locate","title":"要找的东西在哪 / 用什么","body":"一两句补充","keywords":["用户的说法","代码里的叫法"],"paths":["目录或 glob"]}（type：locate、vocab、command、verify、flow）。没记的，对话完成后面板也会自动学。`
 
 export const newExperienceId = () => `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
@@ -339,7 +339,7 @@ export interface ExperienceReviewView {
   total?: number
 }
 
-/** Agent 用 record_experience 记的一条（/learn 命令）：id 填了表示更新那一条 */
+/** Agent 用 knowledge_record 记的一条（/learn 命令）：id 填了表示更新那一条 */
 export interface ExperienceInput {
   id?: string
   kind: string

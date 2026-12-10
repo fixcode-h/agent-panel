@@ -174,7 +174,7 @@ export const GENERAL: BuiltinWorkflow = {
     ['worklog', '把指定日期各项目做完的事汇总成一份简短的 Markdown 报告'],
   ],
   document: `## 适用
-正式的功能开发：跨模块、要先确认方案再动手。小改动、Bug 和问答不走工作流；需要完整规范链路的大功能用「功能开发（OpenSpec）」，改数据结构用「数据与配置迁移」。
+正式的功能开发：跨模块、要先确认方案再动手。小改动、Bug 和问答不走工作流；需要完整规范链路的大功能用「功能开发（OpenSpec）」。
 
 ## 约定
 - 版本控制和文档根在第一个节点识别，后面的节点按它的结论操作。
@@ -472,239 +472,6 @@ ${CHILD_RULES}`,
       },
     ],
   },
-  {
-    key: 'migration',
-    name: '数据与配置迁移',
-    description: '改 schema、数据格式或配置结构：先定兼容策略，迁移和回滚成对写，用旧数据验证，最后才切默认值',
-    category: '开发',
-    when: '改 schema、数据格式、配置结构，要兼容旧数据',
-    notFor: '只加一个可选字段这类不影响旧数据的改动',
-    kind: 'change',
-    main: 'developer',
-    members: [
-      ['analyst', '确认迁移范围、读写方和兼容策略（一次性 / 双写 / 懒迁移）'],
-      ['developer', '写迁移脚本、回滚和兼容读取'],
-      ['tester', '用旧数据样本验证迁移与回滚'],
-      ['docsync', '写迁移方案、兼容策略和回滚步骤'],
-    ],
-    document: `## 适用
-表结构、本地数据文件、配置格式、存档格式这类「旧数据还在用」的改动。普通功能开发用「通用项目」，不要为了改字段走这个流程。
-
-## 约定
-- 先定兼容策略再写代码：一次性迁移 / 双读写 / 懒迁移，三选一并写理由；不可逆的步骤要单独标出来。
-- 迁移和回滚必须成对写，并且都能重跑（幂等）；没有回滚方案的迁移不算完成。
-- 用真实的旧数据样本验证，不能只验证新格式；样本从哪来、怎么脱敏要写清楚。
-- 切默认值（删旧字段、删旧读取路径）放到最后一步，确认线上 / 用户数据都迁完再做。
-${CHILD_RULES}`,
-    flows: [
-      {
-        id: 'main',
-        name: '主流程',
-        nodes: [
-          {
-            id: 'plan',
-            title: '范围与兼容策略',
-            agent: 'analyst',
-            tier: 'high',
-            params: { scene: true, scale: 'architectural' },
-            confirm: true,
-            instructions:
-              '识别现场后确认：要迁哪些数据结构、所有读写这些数据的路径（含外部调用方和已有数据文件）、能不能停服、选哪种兼容策略（一次性 / 双写 / 懒迁移）。给出迁移和回滚的步骤，等用户确认。' +
-              NEEDS_SPLIT,
-          },
-          {
-            id: 'impl',
-            title: '实现迁移与回滚',
-            agent: 'developer',
-            tier: 'high',
-            params: { tdd: true },
-            retries: 1,
-            instructions:
-              '先写迁移失败的测试（用旧数据样本），再写迁移、回滚和兼容读取。迁移脚本必须幂等、能重跑；每一步在大数据量下的耗时和失败处理写清楚。改完跑快速检查。',
-          },
-          {
-            id: 'verify',
-            title: '旧数据验证',
-            agent: 'tester',
-            tier: 'medium',
-            params: { scope: '本次改动', env: '自动', regress: false, onFail: '只报告', write: true },
-            confirm: true,
-            instructions:
-              '只验证迁移本身（整套测试评审后由执行角色跑）：在旧数据样本上跑迁移 → 校验 → 回滚 → 再迁移，确认数据没有丢失或重复。跑完把结果和剩下的风险列清楚，请用户决定是否可以切默认值。',
-          },
-          {
-            ...DOCS_NODE,
-            instructions: '把迁移方案、兼容策略和回滚步骤写进相关模块文档；定下了以后不好改的格式或策略时写 ADR。',
-          },
-        ],
-        edges: chain(START, 'plan', 'impl', 'verify', 'docs', END),
-      },
-    ],
-  },
-  {
-    key: 'review',
-    name: '代码评审',
-    description: '只读：先把评审范围整理成交接单，再只评改动的行，给出分级评审意见',
-    category: '质量',
-    when: '用户要求评审一段改动（分支、提交区间或 changelist）',
-    notFor: '子对话收尾前的评审（执行角色自己派）',
-    kind: 'readonly',
-    main: 'reviewer',
-    members: [
-      ['explorer', '调研：列出评审范围内的改动，整理评审交接单'],
-      ['reviewer', '只评差异里改动的行，给出分级评审意见'],
-    ],
-    document: `## 适用
-评审一个分支、一组提交或一个 P4 changelist。全程只读，不改文件、不提交。
-在任务描述里写清评审范围（分支、提交区间或 changelist 号）。子对话收尾前的评审不用这个工作流，执行角色直接派「评审」。
-
-## 约定
-- 评审只评差异里以 + / - 开头的行，没改的代码不评；唯一例外是改动让没改的代码出错（改了签名、返回值、默认值、数据格式而调用方没跟），报在改动那一行。
-- 评审要用的背景由前一个节点整理成交接单交给它，评审自己不读模块地图、模块文档和 bugs.md，不全局搜索，也不跑测试。
-- 意见分四级：🔴 高级、🟠 中级、🟡 低级、💡 建议；评审结论交给用户逐条判断，不自动采纳。`,
-    flows: [
-      {
-        id: 'main',
-        name: '主流程',
-        nodes: [
-          {
-            id: 'brief',
-            title: '整理评审交接单',
-            agent: 'explorer',
-            tier: 'low',
-            params: { target: '影响面', tests: false },
-            instructions:
-              '按任务里写的评审范围列出改动的文件（git diff --stat / p4 describe -s），整理成评审交接单：goal（这批改动要做什么、验收标准，从提交说明和关联需求里摘）、changes（按文件或模块写改了什么）、context（差异里看不到、判断又要用的事实：调用方怎么用、上游保证了什么、相关接口签名）、focus（最值得重点看的地方）。只整理事实，不评对错。',
-          },
-          {
-            id: 'review',
-            title: '评审意见',
-            agent: 'reviewer',
-            tier: 'high',
-            instructions:
-              '用上面的交接单当背景，按评审范围取差异（git diff <范围> / p4 describe -du），只评以 + / - 开头的行，给出分级评审意见。改动涉及的模块很多时，可以用 spawn_agents 按模块派子任务并行看，最后由你去重、定级、汇总。',
-          },
-        ],
-        edges: chain(START, 'brief', 'review', END),
-      },
-    ],
-  },
-  {
-    key: 'deps',
-    name: '依赖升级与安全',
-    description: '查过期依赖、已知漏洞和许可问题，按风险分批升级，每批都有验证',
-    category: '质量',
-    when: '升级依赖、查漏洞和许可',
-    notFor: '只升一个包的补丁版本',
-    kind: 'change',
-    main: 'deps',
-    members: [
-      ['deps', '查过期 / 漏洞 / 许可，按可回滚的批次升级，每批跑项目测试步骤'],
-      ['docsync', '同步依赖策略和升级记录'],
-    ],
-    document: `## 适用
-依赖过期、收到安全告警、要升大版本，或者定期做一次依赖体检。
-
-## 约定
-- 先体检再动手：体检节点只出清单和风险，不改 lock 文件。
-- 升级按可回滚的批次：一次一组相关依赖，装完跑项目测试步骤，通过再进下一批；一批不过就回退这一批，写明原因。
-- 漏洞按可利用性排序，不夸大：没有被利用路径的要说明为什么。
-- 不擅自改包管理器、不混用锁文件；不动用户已有的未提交改动。
-${CHILD_RULES}`,
-    flows: [
-      {
-        id: 'main',
-        name: '主流程',
-        nodes: [
-          {
-            id: 'audit',
-            title: '依赖体检',
-            agent: 'deps',
-            tier: 'medium',
-            params: { mode: '只体检', audit: true, license: true },
-            confirm: true,
-            instructions:
-              '查这个项目的依赖现状：过期清单、安全漏洞（按严重程度）、许可证冲突、大版本升级的破坏性变更。每条都带命令输出或文件路径。最后给出建议的升级批次和每批的风险，请用户确认升级范围。',
-          },
-          {
-            id: 'upgrade',
-            title: '分批升级',
-            agent: 'deps',
-            tier: 'high',
-            params: { mode: '升级补丁版', audit: true },
-            retries: 1,
-            instructions:
-              '按用户确认的批次升级。每批升级后装依赖、跑项目测试步骤，通过才进下一批；失败就按 systematic-debugging 找根因，修不好就回退这一批并说明。',
-          },
-          {
-            ...DOCS_NODE,
-            instructions: '有依赖策略或升级记录相关的文档时同步它们（有长期决策时写 ADR）；没有要更新的写明原因。',
-          },
-        ],
-        edges: chain(START, 'audit', 'upgrade', 'docs', END),
-      },
-    ],
-  },
-  {
-    key: 'release',
-    name: '发布与回滚',
-    description: '确认发布范围 → 构建并验证产物 → 写发布说明和回滚方案；打 tag、推送和发布由父对话做',
-    category: '交付',
-    when: '准备发版：定范围、验产物、写发布说明和回滚方案',
-    notFor: '打 tag、推送、发布（父对话做）',
-    kind: 'change',
-    main: 'vcs',
-    members: [
-      ['vcs', '汇总改动、确认发布范围和版本号'],
-      ['tester', '按项目测试步骤跑发布前验证，检查构建产物'],
-      ['docsync', '写发布说明和回滚方案'],
-    ],
-    document: `## 适用
-要把一次改动真正发出去：出包、发版本、上线前的准备，以及需要回滚预案的场景。
-
-## 约定
-- 工作流只做到「可以发布」：打 tag、推送、触发发布流程、部署都是对外操作，由父对话决定并执行；子对话不执行、不询问、也不建议，结果里写清父对话下一步要做什么。
-- 发布前验证必须用本轮的新鲜产物：构建一次、在产物上跑验证，不能拿开发环境的结果代替。
-- 回滚方案先写再发：怎么回、回哪个版本、回滚后怎么验证，写在发布说明里。
-- 版本号和变更说明按项目自己的规则（AGENTS.md / CONTRIBUTING / 已有的 tag 风格）。`,
-    flows: [
-      {
-        id: 'main',
-        name: '主流程',
-        nodes: [
-          {
-            id: 'prepare',
-            title: '发布范围',
-            agent: 'vcs',
-            tier: 'medium',
-            params: { vcs: '自动', commit: '只检查' },
-            instructions:
-              '确认发布范围（哪些提交 / pending 会进这次发布）、目标版本号、项目自己的发布规则。列出还没进这次发布但相关的改动，指出阻塞项。',
-          },
-          {
-            id: 'build',
-            title: '构建与产物验证',
-            agent: 'tester',
-            tier: 'high',
-            params: { scope: '整体', env: '自动', regress: true, onFail: '只报告', serial: true },
-            instructions:
-              '按工作流说明里的「## 项目测试步骤」跑一遍发布前验证，重点检查构建产物本身（产物在不在、版本号对不对、包内容有没有多带文件）。每条都写命令和结果；跑不了的登记为延期验证。最后调用 submit_verdict 交结论，不通过时 blockers 写失败项。',
-          },
-          {
-            id: 'notes',
-            title: '发布说明与回滚',
-            agent: 'docsync',
-            tier: 'low',
-            params: { adr: '不写' },
-            confirm: true,
-            instructions:
-              '按项目自己的格式写发布说明（新功能 / 改进 / 修复 / 依赖，写给用户看），并写回滚方案：回滚触发条件、回滚步骤、回滚后怎么验证。最后写清父对话要执行的发布步骤（打 tag、推送、触发发布），请用户确认。',
-          },
-        ],
-        edges: chain(START, 'prepare', 'build', 'notes', END),
-      },
-    ],
-  },
 ]
 
 /**
@@ -715,6 +482,8 @@ ${CHILD_RULES}`,
  * - 项目初始化：项目设置里的「AI 初始化项目」已经覆盖（写 AGENTS.md 和文档框架、推荐测试步骤和工作流）。
  * - Bug 修复（ADR 0044 下线）：Bug 交子对话在对话里按逐层定位做，固定节点会丢掉中间的线索。
  * - 方案设计（ADR 0095 下线）：改成方案子对话，阶段和确认由 shared/design-child/ 管。
+ * - 数据与配置迁移、代码评审、依赖升级与安全、发布与回滚（用户 2026-12-10 定下线）：协调器只在点名时起工作流（ADR 0094），
+ *   这几个一直没人点；评审由执行角色收尾前派「评审」，其余按普通子对话做。
  */
 export const RETIRED_WORKFLOWS: Record<string, string> = {
   'daily-dev': GENERAL_KEY,
@@ -724,6 +493,11 @@ export const RETIRED_WORKFLOWS: Record<string, string> = {
   bugfix: GENERAL_KEY,
   // ADR 0095：出方案改开方案子对话（kind: "design"），「方案设计」工作流从内置里下掉（用户 2026-12-03）
   architecture: GENERAL_KEY,
+  // 用户 2026-12-10 定：协调器不再自己起之后一直没人点名用的四个
+  migration: GENERAL_KEY,
+  review: GENERAL_KEY,
+  deps: GENERAL_KEY,
+  release: GENERAL_KEY,
 }
 
 /** 内置工作流里用到的所有 Agent（key） */

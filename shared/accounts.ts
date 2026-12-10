@@ -569,11 +569,6 @@ export const CliAuth = z.object({
        */
       thinkArgs: z.array(z.string()).default([]),
       /**
-       * API 方式下 CLI 不提供内置的生图工具（Codex 的 image_gen 只在 ChatGPT 账号登录时才交给模型）：
-       * 生图前直接说明原因，不白跑一轮再报「没有生成图片」
-       */
-      noImages: z.boolean().default(false),
-      /**
        * CLI 只认配置里模型条目自己声明的思考强度时（例如 Command Code 的 providers.json），
        * 把模型目录里的强度写回这个位置；不写表示不处理。
        */

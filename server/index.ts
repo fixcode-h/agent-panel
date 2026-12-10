@@ -28,16 +28,15 @@ import {
   WorkflowInput,
 } from '../shared/schema.ts'
 import { getCli } from '../shared/clis.ts'
-import { migrateDocSteps } from '../shared/flow/index.ts'
 import { SummaryRecord, type SummaryReport } from '../shared/summary/index.ts'
 import { LessonDraftRecord, LessonDraftInput } from '../shared/lesson-draft.ts'
 import { ProjectProposalSchema, withInitResult } from '../shared/projects/init.ts'
-import { createCollection, DATA_DIR, migrateDataDir, sweepStaleTmp } from './store.ts'
+import { createCollection, DATA_DIR, ensureDataDir, sweepStaleTmp } from './store.ts'
 import { serveDist, serveIndex } from './static.ts'
 import { sweepTaskInfoOf } from './cleanup.ts'
 import { memorySampler } from './memory.ts'
 import { tasksApi } from './tasks/index.ts'
-import { schedulesApi } from './schedules.ts'
+import { schedulesApi } from './schedules/schedules.ts'
 import { cleanupDisabledPlugins, initPlugins } from './plugins/index.ts'
 import { configurePluginTasks } from './plugins/plugin-tasks.ts'
 import { bridgePaired, bundledExtensionVersion, PAIRING_HEADER } from './bridge.ts'
@@ -48,7 +47,6 @@ import { initProjectData } from './project-data/index.ts'
 import { isPanelSource } from './panel/source.ts'
 import { detectClis } from './detect.ts'
 import { syncCliAuths } from './accounts.ts'
-import { migrateVerdictText } from './verdict-migrate.ts'
 import { runMigrations } from './migrations/index.ts'
 import { openBrowser, revealDir } from './open.ts'
 import { getLimits, isSharedSkill, listSkills } from './cli/extras.ts'
@@ -106,9 +104,7 @@ import { analyzeProject } from './projects-analyze.ts'
 import { detectVcs } from './vcs/detect.ts'
 import { orderProjects, projectOrderError, sortProjects } from '../shared/projects/order.ts'
 import { grantCookie, tokenGuard, viaProxy, withToken } from './auth.ts'
-import { isExternalRequest, isLocalHost } from './hosts.ts'
-import { originOk } from './guard/gate.ts'
-import { applyRemote, configureRemote, stopRemote } from './remote.ts'
+import { isLocalHost, originAllowed } from './hosts.ts'
 import { installLogging, log, logFile } from './log.ts'
 import { sweepPanelMcp } from './panel/mcp-files.ts'
 import { existsSync } from 'node:fs'
@@ -139,14 +135,13 @@ if (!instanceLock.ok) {
 }
 process.on('exit', () => instanceLock.release())
 
-// 先把旧版本的数据搬到用户目录的新结构，后面的集合才读得到
-migrateDataDir()
+ensureDataDir()
 // 按数据版本号跑还没跑过的一次性迁移（改之前先备份，见 server/migrations/index.ts）
 {
   const m = await runMigrations()
   if (m.tooOld) {
     console.error(
-      `数据目录 ${DATA_DIR} 的数据版本（${m.from}）太老，这个版本已经不能直接升级：请先安装一个中间版本启动一次，再升级到这个版本`,
+      `数据目录 ${DATA_DIR} 的数据版本（${m.from}）太老，这个版本已经不能直接升级：请先安装 v0.29.150 以后、这一版之前的任一版本启动一次，再升级到这个版本`,
     )
     process.exit(1)
   }
@@ -184,23 +179,6 @@ async function sweepProjectsPanelMcp() {
     if (!p.path || !existsSync(p.path)) continue
     const n = await sweepPanelMcp(p.path)
     if (n) log.info('server', '清掉了项目里失效的面板 MCP 条目', { project: p.name, files: n })
-  }
-}
-
-// 旧版角色、工作流里「写一行验收结论」的要求改成调用 submit_verdict（面板只认工具调用）
-await migrateVerdictText(agents, workflows)
-// 旧版工作流把步骤写在文档的二级标题里，启动时迁移成流程图
-for (const w of await workflows.list()) {
-  if (w.flows.some((f) => f.nodes.length) || !/^##\s/m.test(w.document)) continue
-  const m = migrateDocSteps(w, await agents.list())
-  if (m) {
-    const { id, createdAt, updatedAt, ...input } = w
-    await workflows.update(id, {
-      ...input,
-      flows: [m.flow, ...w.flows.slice(1)],
-      entryFlowId: m.flow.id,
-      document: m.document,
-    })
   }
 }
 
@@ -362,9 +340,8 @@ const app = new Hono().basePath('/api')
  */
 app.use('*', async (c, next) => {
   const host = c.req.header('host') ?? ''
-  const external = isExternalRequest(c.env)
-  // 主端口只认本机地址；外网专用端口 Host 不限（登录会话由 tokenGuard 强制，Origin 按访问地址比，见 guard/gate.ts）
-  if (!external && !isLocalHost(host)) return c.json({ error: t('只接受来自本机的访问') }, 403)
+  // 只认本机地址
+  if (!isLocalHost(host)) return c.json({ error: t('只接受来自本机的访问') }, 403)
   const origin = c.req.header('origin')
   // 浏览器扩展只能调 /bridge 下面的接口（报标签页、取指令、交图片），别的一律不行
   if (/^(chrome|moz)-extension:\/\//.test(origin ?? '')) {
@@ -382,7 +359,7 @@ app.use('*', async (c, next) => {
     return next()
   }
   if (origin !== undefined) {
-    if (!(await originOk(origin, c))) return c.json({ error: t('不接受其他网站发来的请求') }, 403)
+    if (!originAllowed(origin)) return c.json({ error: t('不接受其他网站发来的请求') }, 403)
   }
   if (c.req.header('sec-fetch-site') === 'cross-site') return c.json({ error: t('不接受其他网站发来的请求') }, 403)
   if (
@@ -453,12 +430,10 @@ coreRoutes.put('/settings', async (c) => {
   if (!p.success) return bad(c, z.prettifyError(p.error))
   for (const id of Object.keys(p.data.clis)) if (!getCli(id)) delete p.data.clis[id]
   // 打开访问令牌的是这个浏览器：先给它发 Cookie，免得刚打开就把自己关在外面
-  // 打开外网访问后本机也要令牌（见 auth.ts），同样先给这个浏览器发上
-  if (p.data.requireToken || p.data.remoteAccess.enabled) grantCookie(c)
+  if (p.data.requireToken) grantCookie(c)
   const prev = await getSettings()
   // 插件的开关和参数走插件接口（要装、清内容），设置页整份保存时不改它们
   p.data.plugins = prev.plugins
-  const before = JSON.stringify(prev.remoteAccess)
   const saved = await saveSettings(p.data)
   // 对话页切走后 CLI 还等多久、没人看的会话留几个：保存后立即生效，不用重启服务
   applyPresenceReclaim(saved)
@@ -466,8 +441,6 @@ coreRoutes.put('/settings', async (c) => {
   void currentShell().catch(() => {})
   // API / 账号方式或 API 配置变了：立即写进 CLI 自己的配置，不用等到下一次执行
   await syncCliAuths(prev, saved)
-  // 只有外网访问的开关、方式、地址变了才重启隧道；其他设置每次自动保存都把 quick 地址换掉会断线
-  if (JSON.stringify(saved.remoteAccess) !== before) void applyRemote()
   return c.json(saved)
 })
 
@@ -1103,9 +1076,7 @@ const restarted = !!process.env.AGENT_PANEL_RESTARTED
 // 由 Windows 托盘程序（AgentPanel.exe）启动
 const tray = !!process.env.AGENT_PANEL_TRAY
 delete process.env.AGENT_PANEL_RESTARTED
-// 只监听本机：这个服务之后会启动本地 CLI，不应暴露到局域网。
-// 要从外网访问时另起外网专用端口（带密码登录），由 Caddy / NPM 等反向代理转进来或直接监听，见 remote.ts
-configureRemote(root.fetch)
+// 只监听本机：这个服务之后会启动本地 CLI，不应暴露到局域网
 const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async () => {
   // 把实际端口打出来（一行给工具解析）：PORT=0 时端口由系统分配，端到端测试照着它连，
   // 不用「先探测空闲端口再传给服务」——探测（listen 后立刻 close）和真正监听之间有窗口，
@@ -1135,7 +1106,6 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
     (files) => files.length && log.info('server', '清掉了上次留下的临时文件', { files: files.length }),
     (e) => log.warn('server', `清理临时文件失败：${(e as Error).message}`),
   )
-  void applyRemote()
   void getSettings().then(applyPresenceReclaim)
   const open = prod && !restarted && !process.env.AGENT_PANEL_SUPERVISED && (await getSettings()).openBrowser
   if (tray) {
@@ -1161,7 +1131,6 @@ async function shutdown(code = 0) {
   stopMemorySampler?.()
   stopSchedules?.()
   server.close()
-  await Promise.race([stopRemote(), new Promise((r) => setTimeout(r, 5000))])
   await Promise.race([tasks.stopAll(), new Promise((r) => setTimeout(r, 5000))])
   // 不在任务里的 CLI（AI 创建、设计、文档、模型补全、检测命令）也要一起结束
   killAllProcesses()

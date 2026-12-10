@@ -26,7 +26,6 @@ export const EN_APP: Record<string, string> = {
   '加载失败：{msg}（会自动重试）': 'Failed to load: {msg} (retrying automatically)',
 
   // 在线演示提示条
-  关闭提示: 'Dismiss',
   恢复: 'Restore',
 
   // 侧栏
@@ -220,6 +219,11 @@ export const EN_APP: Record<string, string> = {
   操作: 'Actions',
   '收起 / 展开侧栏': 'Collapse / expand sidebar',
   打开设置: 'Open settings',
+  打开角色: 'Open roles',
+  打开工作流: 'Open workflows',
+  '打开 Skills': 'Open Skills',
+  '打开 MCP 设置': 'Open MCP settings',
+  打开小工具: 'Open tools',
   任务: 'Tasks',
   命令面板: 'Command palette',
   '搜索项目、任务、角色、工作流，或者输入操作': 'Search projects, tasks, roles, workflows or actions',

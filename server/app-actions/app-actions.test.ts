@@ -132,11 +132,9 @@ test('设置是白名单：新加的字段、密钥、可执行路径、网络�
   const cur = Settings.parse({})
   fakeHost({ 'GET /settings': cur, 'PUT /settings': cur })
   const seen = (await runAppAction('settings.get', {}, child)) as { ok: true; result: Record<string, unknown> }
-  for (const k of ['plugins', 'shell', 'proxy', 'webhook', 'imageGen', 'apis', 'clis', 'remoteAccess'])
-    assert.ok(!(k in seen.result), `${k} 不该给 AI 看`)
+  for (const k of ['plugins', 'shell', 'proxy', 'apis', 'clis']) assert.ok(!(k in seen.result), `${k} 不该给 AI 看`)
   for (const patch of [
     { plugins: { blender: { enabled: true, config: { blenderPath: '/tmp/x' } } } },
-    { imageGen: { key: 'k' } },
     { proxy: 'http://evil' },
   ]) {
     const r = await runAppAction('settings.set', { patch }, child)

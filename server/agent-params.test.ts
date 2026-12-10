@@ -399,21 +399,14 @@ test('能力块不重复：通用 Agent 里只有一个负责跑测试，已合�
   assert.equal(new Set(BUILTIN_AGENTS.map((b) => b.key)).size, BUILTIN_AGENTS.length)
 })
 
-test('内置工作流不引用不存在的 Agent；合并掉的不再出现，补环节的三个都在', () => {
+test('内置工作流不引用不存在的 Agent；合并掉的不再出现', () => {
   const keys = new Set(BUILTIN_AGENTS.map((b) => b.key))
   for (const w of BUILTIN_WORKFLOWS)
     for (const k of builtinAgentKeys(w)) assert.ok(keys.has(k), `${w.name} 引用了不存在的 Agent「${k}」`)
   const names = BUILTIN_WORKFLOWS.map((w) => w.name)
   assert.equal(new Set(names).size, names.length, '工作流重名')
-  for (const k of ['deps', 'migration', 'release'])
-    assert.ok(
-      BUILTIN_WORKFLOWS.some((w) => w.key === k),
-      `缺少工作流 ${k}`,
-    )
   // 合并掉的 key 不能再出现，否则启动时又会装一份出来
   for (const k of Object.keys(RETIRED_WORKFLOWS)) assert.ok(!BUILTIN_WORKFLOWS.some((w) => w.key === k), k)
-  // 依赖与安全有自己的 Agent，不是评价流程顺手做的
-  assert.ok(BUILTIN_AGENTS.some((b) => b.key === 'deps'))
 })
 
 test('旧副本引用了已合并的 Agent：重定向到合并目标，说明和参数保留，重复跑不再改', async () => {

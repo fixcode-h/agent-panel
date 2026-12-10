@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, cpSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { mkdir, open, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -66,33 +66,11 @@ export const DATA_FILES: Record<string, string> = {
 export const dataPath = (name: string) => path.join(DATA_DIR, DATA_FILES[name] ?? name)
 
 /**
- * 旧版本把数据平铺在程序目录的 data/ 下。启动时搬到新结构：
- * 数据目录里的平铺文件直接移到子目录；用户目录还没有数据时，从程序目录的 data/ 复制过来（原来的不删，可以手动回退）。
+ * 建好数据目录。以前还会把更早版本平铺在程序目录 data/ 或数据目录根上的文件搬进子目录，
+ * 随最低升级起点 v0.29.150（2026-12-10）删掉：那以后的安装早就搬完了
  */
-export function migrateDataDir() {
+export function ensureDataDir() {
   mkdirSync(DATA_DIR, { recursive: true })
-  const empty = !Object.values(DATA_FILES).some((f) => existsSync(path.join(DATA_DIR, f)))
-  // 用 AGENT_PANEL_DATA 指定了目录的（测试、便携使用），数据本来就在那里，不从程序目录复制
-  const legacy = [path.resolve('data'), path.join(path.dirname(process.argv[1] ?? '.'), 'data')].find(
-    (d) => existsSync(d) && path.resolve(d) !== path.resolve(DATA_DIR),
-  )
-  if (empty && !process.env.AGENT_PANEL_DATA && legacy) {
-    const names = readdirSync(legacy)
-    if (names.some((n) => n in DATA_FILES)) {
-      for (const n of names) {
-        if (n in DATA_FILES) cpSync(path.join(legacy, n), dataPath(n))
-        else if (n === 'uploads') cpSync(path.join(legacy, n), path.join(DATA_DIR, 'uploads'), { recursive: true })
-      }
-      console.log(`已把 ${legacy} 里的数据复制到 ${DATA_DIR}`)
-    }
-  }
-  for (const [old, now] of Object.entries(DATA_FILES)) {
-    const from = path.join(DATA_DIR, old)
-    const to = path.join(DATA_DIR, now)
-    if (old === now || !existsSync(from) || existsSync(to)) continue
-    mkdirSync(path.dirname(to), { recursive: true })
-    renameSync(from, to)
-  }
 }
 
 /** 导入数据后让所有集合重新从文件读 */

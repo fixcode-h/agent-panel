@@ -76,7 +76,7 @@ function Item({
 }
 
 /**
- * 最左边的图标栏（照 Proma）：工作总结、计划、角色、工作流、Skills、MCP、ComfyUI 这些功能页一格一个，
+ * 最左边的图标栏（照 Proma）：工作总结、计划、角色、工作流、Skills、MCP 这些功能页一格一个，
  * 底下是主题和设置。
  * 最上面一格看在哪：会话页（任务、项目、聊天、设计）是收起 / 展开会话侧栏；
  * 功能页上会话侧栏让开了，这一格换成「回到主页」，回到最近看的那个会话页。
@@ -123,14 +123,7 @@ export function ActivityBar({ dark, onToggleTheme }: { dark: boolean; onToggleTh
       )}
       <span aria-hidden className={sep} />
       {NAV.map((n) => (
-        <Item
-          key={n.id}
-          icon={n.icon}
-          label={n.label}
-          on={route.page === n.id}
-          dot={n.id === 'library' ? sharedUpdateHint(skillUpd) : undefined}
-          onClick={() => go({ page: n.id })}
-        />
+        <Item key={n.id} icon={n.icon} label={n.label} on={route.page === n.id} onClick={() => go({ page: n.id })} />
       ))}
       {/* 插件的整页（插件接口 2）：和通用功能页隔开另起一组，插件关掉或删掉后这一组就没了 */}
       {pages.length > 0 && <span aria-hidden className={sep} />}
@@ -147,7 +140,7 @@ export function ActivityBar({ dark, onToggleTheme }: { dark: boolean; onToggleTh
       <Item
         icon={Settings}
         label={t('设置')}
-        dot={update ? t('有新版本') : deployedUpdateHint(skillUpd)}
+        dot={update ? t('有新版本') : (deployedUpdateHint(skillUpd) ?? sharedUpdateHint(skillUpd))}
         onClick={() => openSettings(update ? 'update' : undefined)}
       />
     </nav>

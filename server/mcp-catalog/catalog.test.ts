@@ -12,7 +12,7 @@ test('能力目录·面板服务：每个工具有声明、说明是补过时机
   assert.ok(tools.length > 30)
   for (const x of tools) {
     assert.ok(x.guide, `${x.name} 没有声明`)
-    // 原文已经写过这句的不重复补（record_experience 原文就写了 /learn）
+    // 原文已经写过这句的不重复补（原文已写了时机的）
     assert.ok(
       x.description.replace(/\s+/g, '').includes(x.guide!.useWhen.replace(/\s+/g, '')),
       `${x.name} 的说明没补时机`,
@@ -22,7 +22,7 @@ test('能力目录·面板服务：每个工具有声明、说明是补过时机
   const bg = tools.find((x) => x.name === 'run_background')!
   assert.deepEqual([...bg.audience!].sort(), ['chat', 'child', 'helper', 'node', 'parent'])
   assert.deepEqual(tools.find((x) => x.name === 'create_conversation')!.audience, ['parent'])
-  assert.equal(tools.find((x) => x.name === 'record_lesson')!.deferred, true)
+  assert.equal(tools.find((x) => x.name === 'knowledge_record')!.deferred, true)
   // 同名的两份（request_build 父对话、子对话）合成一行
   assert.equal(tools.filter((x) => x.name === 'request_build').length, 1)
   // 和交给 CLI 的同一份：ask-mcp 走的 withPanelGuides 拼出来的一样

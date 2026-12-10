@@ -11,6 +11,7 @@ import {
   type PluginManifest as Manifest,
 } from '../../shared/plugins/types.ts'
 import { hostModulesError, missingHostModules } from '../../shared/plugins/host-modules-check.ts'
+import { retiredPluginNote } from '../../shared/plugins/retired.ts'
 import { usesApi11 } from '../../shared/plugins/runtime-schema.ts'
 import { DATA_DIR } from '../store.ts'
 import { safeRel, type ZipEntry } from './zip.ts'
@@ -74,6 +75,8 @@ export function parseManifest(raw: unknown): Manifest {
     throw new Error(`plugin.json 格式不对：${p.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('；')}`)
   const m = p.data as unknown as Manifest
   if (RESERVED.includes(m.id)) throw new Error(`插件 id 不能用 ${m.id}`)
+  const retired = retiredPluginNote(m.id)
+  if (retired) throw new Error(retired)
   if (m.api > PLUGIN_API) throw new Error(`插件要求更新的面板（插件接口 ${m.api}，当前 ${PLUGIN_API}），请先升级面板`)
   const missing = hostModulesError(missingHostModules(m))
   if (missing) throw new Error(missing)

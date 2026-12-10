@@ -366,7 +366,7 @@ export function createExperienceLearner(deps: LearnDeps) {
 }
 
 /**
- * Agent 用 record_experience 记一条（用户发 /learn 让它学一件事）：和自动学到的走同一套整理（字数、路径必须存在），
+ * Agent 用 knowledge_record 记一条（用户发 /learn 让它学一件事）：和自动学到的走同一套整理（字数、路径必须存在），
  * 带 id 时更新那一条，否则同一件事合进已有的、不是就新加。用户点名要学的，标成「手动」
  */
 export async function recordExperience(
@@ -401,6 +401,6 @@ export async function recordExperience(
   })
   if (!saved.ok) return { ok: false, info: saved.error }
   if (!saved.result)
-    return { ok: false, info: `没有 id 为 ${input.id} 的经验：先用 project_experience 查到它的 id，新记一条就不带 id` }
+    return { ok: false, info: `没有 id 为 ${input.id} 的经验：先用 knowledge_lookup 查到它的 id，新记一条就不带 id` }
   return { ok: true, info: `已记下经验（id: ${saved.result}）：${item.title}` }
 }

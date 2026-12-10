@@ -492,7 +492,7 @@ export function RecordLessonDialog({
     setSaving('agent')
     try {
       await onAskAgent(
-        `把我下面这条纠正整理成一条项目教训，用 record_lesson 记下来：写成以后换个场景也能照做的通用规则，具体事件写进起因，paths 填它管的文件或目录；同类的已经有了就更新那一条。\n\n> ${text.trim().split('\n').join('\n> ')}`,
+        `把我下面这条纠正整理成一条项目教训，用 knowledge_record（kind 写 lesson）记下来：写成以后换个场景也能照做的通用规则，具体事件写进起因，paths 填它管的文件或目录；同类的已经有了就更新那一条。\n\n> ${text.trim().split('\n').join('\n> ')}`,
       )
       onClose()
     } catch (e) {

@@ -6,7 +6,7 @@ import { mirrorUrl } from './mirrors/registry.ts'
  *
  * 默认什么都不下载：设置 →「语音输入」里打开开关、自己挑一个模型下载后，输入框上才出现麦克风按钮。
  * 识别库 sherpa-onnx-node 是原生扩展，不能打进单文件的 server.mjs，所以和模型一样按需下载到数据目录
- * （npm 包的 tgz，跟着第一次下载模型一起下），服务端用 createRequire 从那里加载，见 server/speech.ts。
+ * （npm 包的 tgz，跟着第一次下载模型一起下），服务端用 createRequire 从那里加载，见 server/speech/speech.ts。
  */
 
 /** 识别库的版本：固定版本，下载地址和加载目录都按它拼，升级时改这里 */

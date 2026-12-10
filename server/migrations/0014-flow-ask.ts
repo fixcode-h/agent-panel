@@ -2,7 +2,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { liftFlowAsk } from '../../shared/migrations/flow-ask.ts'
 import { MSG_JSONL, appendMessageLines } from '../tasks/messages-file.ts'
-import { taskDirsIn } from './0001-task-layout.ts'
+import { taskDirsIn } from './lift-tasks.ts'
 import type { Migration } from './index.ts'
 
 /**

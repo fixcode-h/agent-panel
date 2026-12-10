@@ -25,7 +25,7 @@
    - 判断只看结构化状态：计划、提问、子对话、后台命令、收尾请求、`submit_result` / `submit_verdict` / `submit_merge` 交没交、工具调用记录。
    - 钩子输入里即使带了 `last_assistant_message` / `lastAssistantText`，转发层直接丢掉，不交给面板的处理链。
    - 这条写进 `AGENTS.md` 硬规则，`scripts/rules-check.mjs` 加一条检查（§10.1）。
-   - 现存的唯一例外是旧工作流节点读「结论：通过」（`shared/verdict.ts`），列入清理。
+   - 现存的唯一例外是旧工作流节点读「结论：通过」（shared/verdict.ts（已删）），列入清理。
 4. **结束前的判断覆盖所有身份**：顶层对话（计划 / 收尾自检 / 子对话请求收尾）、子对话（计划 / 没交 `submit_merge`）、子任务（没交 `submit_result`）、评审类子任务和节点（没交 `submit_verdict`）。现在分散在 5 处的事后补救统一成一份判断（§5）。
 5. **设置里新增「钩子」页**：
    - 内置钩子可以开关、看说明。
@@ -71,7 +71,7 @@
 
 ### 2.2 残留的按文字判断
 
-- **需要清理**：`shared/verdict.ts` 的 `parseVerdict` / `leadVerdict`，从输出里找「结论：通过 / 不通过」「Verdict: pass / fail」。只给旧版工作流节点（当时 legacy 快照里要求「最后一行写验收结论」的节点）和条件连线用；新节点已经用 `submit_verdict`。列入 P3，把旧节点迁到 `submit_verdict` 后删掉。
+- **需要清理**：shared/verdict.ts（已删） 的 `parseVerdict` / `leadVerdict`，从输出里找「结论：通过 / 不通过」「Verdict: pass / fail」。只给旧版工作流节点（当时 legacy 快照里要求「最后一行写验收结论」的节点）和条件连线用；新节点已经用 `submit_verdict`。列入 P3，把旧节点迁到 `submit_verdict` 后删掉。
 - **不算违规**（读的是面板自己写的固定前缀，不是模型回复）：`shared/peer-message.ts` 的 `【编译申请】`、`shared/task.ts` 的 `PLAN_NUDGE_HEAD`、`shared/collab-timeline.ts` 的 `PANEL_HEAD`。
 - **不算违规**（读模型按约定输出的结构化代码块，块类型是固定标识，不是自然语言关键字）：`dispatch.ts`、`diagnosis.ts`、`lesson-review.ts` 等读 ` ```<固定语言名> ` 代码块。规则检查要把这类和「按关键字猜状态」区分开（§10.1）。
 
@@ -320,7 +320,7 @@ const HookDef = z.object({
 - **硬规则**：`AGENTS.md` 加「不根据模型回复的文字判断状态：做没做完、通没通过、卡没卡住，都只看工具调用和面板状态」。
 - **规则检查**：`scripts/rules-check.mjs` 加一条，在 `server/tasks/`、server 下新的 hooks 目录、`shared/drive*.ts`、`shared/task.ts` 等判断状态的文件里，禁止对消息的 `text` 用正则或 `includes` 匹配中文 / 英文关键字。
   - 放行：面板自己的固定前缀常量、` ```<固定语言名> ` 结构化代码块。
-  - 豁免：`shared/verdict.ts` 加 `rules-ok` 标注并写明「P3 删除」。
+  - 豁免：shared/verdict.ts（已删） 加 `rules-ok` 标注并写明「P3 删除」。
 - **ADR**：
   - 新写一份「钩子模块与同轮续跑」；修订 ADR 0041 第 1、3 节，把事后提醒降为兜底。
   - `docs/cli-config.md` 接入清单加「钩子」一项。

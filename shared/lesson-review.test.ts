@@ -95,10 +95,10 @@ test('应用建议：删除、停用、改写留记录、合并删掉其余几�
   assert.equal(reviewItemState(afterDel, { ...rw, id: 'a' }), 'missing')
 })
 
-test('评审提示：只读、不调 record_lesson、只查教训点名的东西，带重点', () => {
+test('评审提示：只读、不调 knowledge_record、只查教训点名的东西，带重点', () => {
   const p = lessonReviewPrompt('商城', 3, '测试相关')
   assert.match(p, /只读评审/)
-  assert.match(p, /不要调用 record_lesson/)
+  assert.match(p, /不要调用 knowledge_record/)
   assert.match(p, /不通读整个项目/)
   assert.match(p, new RegExp('```' + LESSON_REVIEW_LANG))
   assert.match(p, /这次重点看：测试相关/)

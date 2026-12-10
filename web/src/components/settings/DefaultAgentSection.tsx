@@ -8,9 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Group, ReadValue, Row } from '@/components/settings/parts'
-import { RestoreSettings } from '@/components/settings/RestoreSettings'
 import { CustomClis } from '@/components/settings/CustomClis'
-import { AssistModel, TierTable, defaultEffortText, defaultModelText } from '@/components/settings/CliSection'
+import { TierTable, defaultEffortText, defaultModelText } from '@/components/settings/CliSection'
 import { ModelCatalogBrowser, ModelDiscover } from '@/components/settings/ModelCatalogList'
 import type { CliDrafts } from '@/components/settings/use-cli-drafts'
 
@@ -24,10 +23,6 @@ export function DefaultAgentSection({
   modelCatalog,
   onModelCatalog,
   catalog,
-  imageGen,
-  onImageGen,
-  designRestore,
-  onDesignRestore,
   demo,
   onSection,
 }: {
@@ -37,10 +32,6 @@ export function DefaultAgentSection({
   onModelCatalog: (v: Settings['modelCatalog']) => void
   /** 模型目录在打开设置时就开始读（设置页里调 useModelCatalog），这里只显示 */
   catalog: ReturnType<typeof useModelCatalog>
-  imageGen: Settings['imageGen']
-  onImageGen: (v: Settings['imageGen']) => void
-  designRestore: Settings['designRestore']
-  onDesignRestore: (v: Settings['designRestore']) => void
   demo: boolean
   onSection: (s: string) => void
 }) {
@@ -80,15 +71,7 @@ export function DefaultAgentSection({
               })
               .map((c) => {
                 const st = statusOf(c.id)
-                const note = !st
-                  ? ''
-                  : !st.installed
-                    ? ` · ${t('未安装')}`
-                    : !st.enabled
-                      ? ` · ${t('已停用')}`
-                      : drafts[c.id]?.authMode === 'api' && c.auth?.api?.noImages
-                        ? ` · ${t('API 方式不能生图')}`
-                        : ''
+                const note = !st ? '' : !st.installed ? ` · ${t('未安装')}` : !st.enabled ? ` · ${t('已停用')}` : ''
                 return { value: c.id, label: c.name + note }
               })}
           />
@@ -171,69 +154,6 @@ export function DefaultAgentSection({
           <ReadValue mono>{catalog?.file || '~/.agent-panel/config/models.json'}</ReadValue>
         </Row>
       </Group>
-      <Group title={t('图片生成')}>
-        <Row
-          title={t('生图 Agent')}
-          desc={t('UI 设计生成图片时用')}
-          hint={t('UI 设计里生成图片时使用。目前只有 Codex 内置了生图工具，用 ChatGPT 账号登录即可，不需要 API Key。')}
-        >
-          <Select
-            aria-label={t('图片生成 Agent')}
-            value={imageGen.cli}
-            onChange={(e) => onImageGen({ ...imageGen, cli: e.target.value, model: '' })}
-            className="w-[240px]"
-            options={ordered
-              .filter((c) => {
-                const st = statusOf(c.id)
-                return c.images && (!st || (st.installed && st.enabled) || c.id === imageGen.cli)
-              })
-              .map((c) => {
-                const st = statusOf(c.id)
-                const note = !st
-                  ? ''
-                  : !st.installed
-                    ? ` · ${t('未安装')}`
-                    : !st.enabled
-                      ? ` · ${t('已停用')}`
-                      : drafts[c.id]?.authMode === 'api' && c.auth?.api?.noImages
-                        ? ` · ${t('API 方式不能生图')}`
-                        : ''
-                return { value: c.id, label: c.name + note }
-              })}
-          />
-        </Row>
-        <Row title={t('生图模型')} desc={t('不选时用这个 Agent 的高档模型')}>
-          <div>
-            <AssistModel
-              cli={imageGen.cli}
-              draft={drafts[imageGen.cli]}
-              value={imageGen.model}
-              onChange={(model) => onImageGen({ ...imageGen, model })}
-              label={t('图片生成模型')}
-              fallback="@high"
-            />
-          </div>
-        </Row>
-        <Row
-          title={t('同时生成')}
-          desc={t('最多并行生成几张图')}
-          hint={t(
-            'Agent 是每张图各开一个进程，最多同时开这么多个；浏览器是在选中的 Gemini 标签页里只开这么多个对话（网页左边的对话列表里能看到），之后的图排队，哪个对话空了就接着用哪个。',
-          )}
-        >
-          <Select
-            aria-label={t('同时生成几张')}
-            value={String(imageGen.concurrency)}
-            onChange={(e) => onImageGen({ ...imageGen, concurrency: Number(e.target.value) })}
-            className="w-[240px]"
-            options={Array.from({ length: 10 }, (_, i) => ({
-              value: String(i + 1),
-              label: i + 1 === 3 ? t('{n} 个（默认）', { n: i + 1 }) : t('{n} 个', { n: i + 1 }),
-            }))}
-          />
-        </Row>
-      </Group>
-      <RestoreSettings value={designRestore} onChange={onDesignRestore} />
       <CustomClis demo={demo} />
     </>
   )

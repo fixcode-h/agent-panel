@@ -1,9 +1,18 @@
+import { existsSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { readJson, writeJsonAtomic } from '../store.ts'
 import { MSG_LEGACY } from '../tasks/messages-file.ts'
-import { taskDirsIn } from './0001-task-layout.ts'
 import type { MigrationCtx } from './index.ts'
+
+/** 数据目录里所有放任务文件的目录（chats 和每个项目一个；以前在 0001 里，0001 删掉后挪到这里） */
+export async function taskDirsIn(root: string) {
+  const dirs = [path.join(root, 'chats')]
+  const projects = path.join(root, 'projects')
+  for (const d of await readdir(projects, { withFileTypes: true }).catch(() => []))
+    if (d.isDirectory()) dirs.push(path.join(projects, d.name))
+  return dirs.filter((d) => existsSync(d))
+}
 
 /**
  * 「把任务记录上平铺的一组字段收进子对象」这类迁移共用的遍历（0004 起的写法）：逐个读任务记录，

@@ -6,7 +6,7 @@ import { globRe } from './text-match/index.ts'
 /**
  * 项目教训怎么交给 Agent：条目会越积越多，全文塞进每次的提示太费 token。
  * 所以提示里只放「所有改动都适用」的全文和其余条目的标题，Agent 想好要改哪些文件后
- * 用面板工具 project_lessons 按文件取命中的全文；没有面板工具的 CLI 按预算给全文，超出的只给标题。
+ * 用面板工具 knowledge_lookup 按文件取命中的全文；没有面板工具的 CLI 按预算给全文，超出的只给标题。
  */
 
 /** 一次最多存多少条：再多就该合并同类项了 */
@@ -17,7 +17,7 @@ const FULL_BUDGET_NO_TOOL = 6000
 const GLOBAL_BUDGET = 2000
 /** 标题最多列多少条，再多只报个数 */
 const MAX_TITLES = 60
-/** project_lessons 一次返回的全文预算：命中再多也只给最相关的这些，其余列标题，免得一次吐出几十万字 */
+/** knowledge_lookup 一次返回的全文预算：命中再多也只给最相关的这些，其余列标题，免得一次吐出几十万字 */
 const FIND_BUDGET = 8000
 const FIND_GLOBAL_BUDGET = 3000
 /** 每条最多几个标签、每个多长 */
@@ -82,7 +82,7 @@ export function lessonTabs(list: { tags: string[] }[], tags: [string, number][])
   return [DEFAULT_TAB, ...tags.map(([x]) => x)].map((x) => [x, list.filter((l) => inTab(l, x)).length])
 }
 
-/** 搜索用的全文（小写）：界面搜索框和 project_lessons 的 query 用同一套 */
+/** 搜索用的全文（小写）：界面搜索框和 knowledge_lookup 的 query 用同一套 */
 export const lessonHaystack = (l: ProjectLesson | GlobalLesson) =>
   [l.id, l.title, l.rule, l.cause, ...l.paths, ...('tags' in l ? l.tags : [])].join('\n').toLowerCase()
 
@@ -92,7 +92,7 @@ export function queryMatcher(q: string) {
   return (hay: string) => words.every((w) => hay.includes(w))
 }
 
-/** withId：带上 id，Agent 要改写这一条时用（record_lesson 的 id） */
+/** withId：带上 id，Agent 要改写这一条时用（knowledge_record 的 id） */
 export function lessonText(l: ProjectLesson | GlobalLesson, withId = false) {
   return [
     `### ${l.title}${withId ? `（id: ${l.id}）` : ''}`,
@@ -113,7 +113,7 @@ export interface LessonQuery {
 }
 
 /**
- * project_lessons 的结果：按文件 / 关键词 / 标签命中的条目，最相关的在前，给到预算为止的全文，其余列标题（项目的在前，全局的在后）；
+ * knowledge_lookup 的结果：按文件 / 关键词 / 标签命中的条目，最相关的在前，给到预算为止的全文，其余列标题（项目的在前，全局的在后）；
  * 什么条件都没给时列出全部标题
  */
 export function findLessons(
@@ -187,7 +187,7 @@ const titles = (ls: (ProjectLesson | GlobalLesson)[], withId = false) =>
   [
     ...ls.slice(0, MAX_TITLES).map((l) => titleLine(l, withId)),
     ls.length > MAX_TITLES
-      ? `- 另有 ${ls.length - MAX_TITLES} 条${withId ? '（用 project_lessons 的 query 或 tags 查）' : ''}`
+      ? `- 另有 ${ls.length - MAX_TITLES} 条${withId ? '（用 knowledge_lookup 的 query 或 tags 查）' : ''}`
       : '',
   ]
     .filter(Boolean)
@@ -207,7 +207,7 @@ function pick<T extends ProjectLesson | GlobalLesson>(pool: T[], budget: number,
   return full
 }
 
-/** 有面板工具时开头这一段的总字数上限：其余的按文件、命令、报错在执行中推送（shared/knowledge/push.ts），或用 project_lessons 查 */
+/** 有面板工具时开头这一段的总字数上限：其余的按文件、命令、报错在执行中推送（shared/knowledge/push.ts），或用 knowledge_lookup 查 */
 export const PROMPT_CAP = 1500
 /** 有面板工具时「所有改动都适用」的条目给全文的预算，每条全文最多多少字 */
 const CAP_FULL = 650
@@ -345,7 +345,7 @@ function untooledPrompt(on: ProjectLesson[], gs: GlobalLesson[]) {
 }
 
 /**
- * 记教训的说明：把要填的参数直接写出来（设计稿一期 ⑥），record_lesson 收在 more_tools 里时也不用先查一次用法。
+ * 记教训的说明：把要填的参数直接写出来（设计稿一期 ⑥），knowledge_record 收在 more_tools 里时也不用先查一次用法。
  * 发给 Agent 的，不翻译
  */
 const RECORD_HINT = `### 记教训（knowledge_record）

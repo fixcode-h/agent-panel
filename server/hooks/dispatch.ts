@@ -1,4 +1,5 @@
 import { parentModeOf } from '../../shared/parent-modes/index.ts'
+import { runPreTool, type PreToolStage } from './pre-tool.ts'
 import { knownSlow } from '../command-times.ts'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
@@ -572,39 +573,62 @@ export async function hookOptions(c: HookCallCtx): Promise<{
         }
       : undefined
 
+  // 工具调用前的管线（pre-tool.ts）：执行顺序就是数组顺序，第一个拒绝的说了算；rank 只排补给模型的说明
+  const preToolStages: PreToolStage[] = [
+    { id: 'guards', run: (f) => ({ deny: firstDeny(f, '工具前钩子：拒绝') }) },
+    {
+      id: 'user-hooks',
+      run: async (f) => {
+        const u = await runUser('tool.before', f)
+        return u.deny ? { deny: u.deny } : { context: u.context.join('\n\n'), rank: 50 }
+      },
+    },
+    {
+      // 补排查窗口开着：放行的改文件先给文件拍「加之前」的快照，这一轮结束按它核对（server/tasks/bug-probe.ts）
+      id: 'bug-probe',
+      run: async (f) => {
+        if (f.tool?.kind === 'edit' && c.task.bug?.probes?.length)
+          await snapshotBeforeEdit(c.task, c.cwd, f.tool.paths.length ? f.tool.paths : [f.tool.path])
+      },
+    },
+    {
+      // 用户升级成拦截的教训（ADR 0066）：对得上的命令直接拒绝，给出对的做法
+      id: 'push-lessons',
+      run: async (f) => {
+        const blocked = know ? gated('push-lessons', f, await know.blocked(f)) : ''
+        if (blocked) noteBuiltin('push-lessons', 'tool.before', 'deny', blocked)
+        // 守卫和用户钩子都放行了才推送：被拒绝的调用不会执行，推了也白推
+        return blocked ? { deny: blocked } : { context: know ? await know.before(f) : '', rank: 20 }
+      },
+    },
+    { id: 'situation', run: async (f) => ({ context: situ ? await situ.push('tool.before', f) : '', rank: 30 }) },
+    {
+      id: 'code-style-check',
+      run: async (f) => {
+        const text = style ? await style.before(f) : ''
+        if (text) noteBuiltin('code-style-check', 'tool.before', 'context', text.slice(0, 200))
+        return { context: text, rank: 40 }
+      },
+    },
+    {
+      // 守卫都放行了才签出：被拒绝的改动不会发生，签出了反而在 changelist 里留一个没改的文件
+      id: 'p4-auto-open',
+      run: async (f) => {
+        const r = p4 ? await p4.before(f) : {}
+        if (r.deny) noteBuiltin('p4-auto-open', 'tool.before', 'deny', r.deny)
+        else if (r.context) noteBuiltin('p4-auto-open', 'tool.before', 'context', r.context)
+        return { deny: r.deny, context: r.context, rank: 10 }
+      },
+    },
+    // 版本管理外的文件改前留底：和签出一样只在放行之后
+    { id: 'baseline', run: async (f) => void (await baseline?.before(f)) },
+  ]
+
   let bigHints = 0
   const onHook = async (event: HookEventName, facts: HookFacts): Promise<HookAnswer> => {
     if (event === 'tool.before') {
-      const deny = firstDeny(facts, '工具前钩子：拒绝')
-      if (deny) return { deny: true, reason: deny }
-      const u = await runUser(event, facts)
-      if (u.deny) return { deny: true, reason: u.deny }
-      // 补排查窗口开着：放行的改文件先给文件拍「加之前」的快照，这一轮结束按它核对（server/tasks/bug-probe.ts）
-      if (facts.tool?.kind === 'edit' && c.task.bug?.probes?.length)
-        await snapshotBeforeEdit(c.task, c.cwd, facts.tool.paths.length ? facts.tool.paths : [facts.tool.path])
-      // 用户升级成拦截的教训（ADR 0066）：对得上的命令直接拒绝，给出对的做法
-      const blocked = know ? gated('push-lessons', facts, await know.blocked(facts)) : ''
-      if (blocked) {
-        noteBuiltin('push-lessons', event, 'deny', blocked)
-        return { deny: true, reason: blocked }
-      }
-      // 守卫和用户钩子都放行了才推送：被拒绝的调用不会执行，推了也白推
-      const pushedText = know ? await know.before(facts) : ''
-      const situText = situ ? await situ.push('tool.before', facts) : ''
-      const styleText = style ? await style.before(facts) : ''
-      if (styleText) noteBuiltin('code-style-check', event, 'context', styleText.slice(0, 200))
-      // 守卫都放行了才签出：被拒绝的改动不会发生，签出了反而在 changelist 里留一个没改的文件
-      const p4r = p4 ? await p4.before(facts) : {}
-      if (p4r.deny) {
-        noteBuiltin('p4-auto-open', event, 'deny', p4r.deny)
-        return { deny: true, reason: p4r.deny }
-      }
-      // 版本管理外的文件改前留底：和签出一样只在放行之后
-      await baseline?.before(facts)
-      const opened = p4r.context ?? ''
-      if (opened) noteBuiltin('p4-auto-open', event, 'context', opened)
-      const ctx = [opened, pushedText, situText, styleText, ...u.context].filter(Boolean)
-      return ctx.length ? { context: ctx.join('\n\n') } : {}
+      const { by: _by, ...answer } = await runPreTool(preToolStages, facts)
+      return answer
     }
     if (event === 'tool.after') {
       const ctx: string[] = []

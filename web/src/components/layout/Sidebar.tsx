@@ -39,17 +39,7 @@ import {
   matchTask,
   type TaskFilter,
 } from './SidebarTasks'
-import {
-  McpIcon,
-  ToolsIcon,
-  OverviewIcon,
-  RoleIcon,
-  ScheduleIcon,
-  SkillIcon,
-  SummaryIcon,
-  WorkflowIcon,
-  type NavIcon,
-} from './rail-icons'
+import { OverviewIcon, ScheduleIcon, SummaryIcon, type NavIcon } from './rail-icons'
 import { isTaskUnread, useUnreadTasks } from '@/lib/task-unread'
 import { byAskedAt } from '@shared/task'
 import { useLiveOf } from '@/lib/live/store'
@@ -104,12 +94,13 @@ export const NAV: { id: PageId; label: string; icon: NavIcon }[] = [
   { id: 'overview', label: t('对话总览'), icon: OverviewIcon },
   { id: 'summary', label: t('工作总结'), icon: SummaryIcon },
   { id: 'schedules', label: t('计划'), icon: ScheduleIcon },
-  { id: 'agents', label: t('角色'), icon: RoleIcon },
-  { id: 'workflows', label: t('工作流'), icon: WorkflowIcon },
-  { id: 'library', label: t('Skills'), icon: SkillIcon },
-  { id: 'mcp', label: t('MCP 工具'), icon: McpIcon },
-  { id: 'tools', label: t('小工具'), icon: ToolsIcon },
 ]
+
+/**
+ * 以前在图标栏、2026-12-10 收进设置的配置页（用户定）：入口在设置左栏（settings-sections.ts 的 page），
+ * 打开时照旧整页、会话侧栏让开。MCP 页并进了设置 →「MCP」，地址 #/mcp 只做跳转
+ */
+const CONFIG_PAGES: PageId[] = ['agents', 'workflows', 'library', 'tools', 'mcp']
 
 /** 新建任务的快捷键（见 CommandPalette：浏览器不让网页占 Ctrl+N），行尾悬停时提示 */
 const NEW_TASK_KEY = isMac ? '⌘⇧O' : 'Ctrl+Shift+O'
@@ -268,7 +259,9 @@ export const homeRoute = () => lastWorkRoute
  * 它属于当前项目，侧栏照常开着、那一行亮着
  */
 export const isToolPage = (route: Route) =>
-  NAV.some((n) => n.id === route.page) || (route.page === 'plugin' && !route.project)
+  NAV.some((n) => n.id === route.page) ||
+  CONFIG_PAGES.includes(route.page) ||
+  (route.page === 'plugin' && !route.project)
 
 /**
  * 顶部的模式切换，参考 Claude 应用：Agent 是按项目执行任务，Chat 是不属于项目的聊天。
@@ -348,11 +341,10 @@ export function Sidebar({ dark, onToggleTheme }: { dark: boolean; onToggleTheme:
   // 有可以安装的新版本时在「设置」上提示（在线演示不提示）
   const appUpdate = useAppUpdate().data
   const update = !import.meta.env.VITE_DEMO && appUpdate?.packaged ? appUpdate.update : undefined
-  // 「自带 Skill」那份有新内容时在「Skills」上亮点；部署的那份归「设置 → 部署」，不在这里算
+  // 自带 Skill 有新内容、或「设置 → 部署」那份和这一版不同时，「设置」入口带点：
+  // Skills 页 2026-12-10 收进设置后入口在设置里，用户在任务页看不到设置内部
   const skillUpd = useSkillUpdates()
-  const skillDot = sharedUpdateHint(skillUpd)
-  // 「设置 → 部署」那份和这一版不同时，「设置」入口本身也要带点：用户在任务页看不到设置内部
-  const deployDot = deployedUpdateHint(skillUpd)
+  const deployDot = deployedUpdateHint(skillUpd) ?? sharedUpdateHint(skillUpd)
   const collapsed = useCollapsed()
   // 侧栏可以拖宽，但中间要留出内容宽度（输入框的宽度），右边有任务面板时也要算进去；除此之外不设上限
   const pane = usePaneWidth('sidebar', 264, 200, () => {
@@ -440,7 +432,6 @@ export function Sidebar({ dark, onToggleTheme }: { dark: boolean; onToggleTheme:
                   label={n.label}
                   on={route.page === n.id}
                   onClick={() => go({ page: n.id })}
-                  dot={n.id === 'library' ? skillDot : undefined}
                 />
               ))}
             {mobile && <PluginNavRows />}

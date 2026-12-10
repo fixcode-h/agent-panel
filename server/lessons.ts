@@ -35,7 +35,7 @@ export type LessonDraft = Partial<Omit<ProjectLesson, 'title'>> & {
 }
 
 /**
- * 往项目里记教训：对话里的 Agent（record_lesson）和界面上的「记成教训」都走这里。
+ * 往项目里记教训：对话里的 Agent（knowledge_record）和界面上的「记成教训」都走这里。
  * 读改写整个项目，几个对话同时记时排队，免得后写的盖掉先写的
  */
 export function projectLessons(projects: ProjectStore, deps?: ProjectLessonDeps) {
@@ -65,7 +65,7 @@ export function projectLessons(projects: ProjectStore, deps?: ProjectLessonDeps)
           project: undefined,
           info: replaces.startsWith('g')
             ? '全局教训只有用户能改。和它冲突时以项目教训为准：不带 id 记一条项目教训，写明这个项目的例外。'
-            : `没有 id 为 ${replaces} 的项目教训：先用 project_lessons 查到它的 id；要新记一条就不带 id。`,
+            : `没有 id 为 ${replaces} 的项目教训：先用 knowledge_lookup 查到它的 id；要新记一条就不带 id。`,
         }
       const parsed = ProjectLesson.safeParse({
         ...rest,

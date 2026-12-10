@@ -106,14 +106,6 @@ export function activePlan(task: Pick<Task, 'plans'>): TaskPlan | undefined {
   return last && !last.doneAt ? last : undefined
 }
 
-/**
- * 过渡桩：以前是「做完了还没写总结的计划」。现在计划做完就算结束，不再欠总结，这里固定返回 undefined。
- * engine.ts 里那条追要总结的提示线还在引用它，先留着让那段自然失效；engine.ts 清掉引用后连同导出一起删。
- */
-export function unsummarized(_task: Pick<Task, 'plans'>): TaskPlan | undefined {
-  return undefined
-}
-
 /** 弹窗和按钮显示的那份：没做完的，或者最近做完的一份 */
 export const shownPlan = (task: Pick<Task, 'plans'>) => task.plans?.at(-1)
 

@@ -1,5 +1,5 @@
 ---
-paths: shared/engine/review-loop.ts, shared/review/gate.ts, server/review-gate.test.ts, shared/builtin/agents.ts, shared/verdict.ts, server/orch-mcp.ts, server/exec/git.ts
+paths: shared/engine/review-loop.ts, shared/review/gate.ts, server/review-gate.test.ts, shared/builtin/agents.ts, server/orch-mcp.ts, server/exec/git.ts
 ---
 
 # 收尾评审

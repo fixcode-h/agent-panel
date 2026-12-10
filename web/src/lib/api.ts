@@ -9,15 +9,11 @@ import { summaryApi } from './api-summary'
 import { stylesApi } from './api-styles'
 import { pathsApi } from './api-paths'
 import { messagesApi } from './api-messages'
-import { remoteApi } from './api-remote'
 import type { CollabEvent } from '@shared/collab-timeline'
 import type { LifeReport } from '@shared/lifecycle'
 import type { TaskExport } from '@shared/tasks/export'
-import type { ComfyQueueState, ComfyWorkflow, LocalJob, LocalStatus } from '@shared/local-image'
-import type { ComfyChain } from '@shared/comfy-chain'
 import type { SpeechStatus } from '@shared/speech'
 import type { TtsStatus } from '@shared/tts'
-import type { ComfyTemplateDetail, ComfyTemplateMeta, TemplateAsset } from '@shared/comfy-templates'
 import type { InstalledPackage } from '@shared/cli-spec'
 import type { ProjectSuggestion } from '@shared/projects/scan'
 import type {
@@ -268,15 +264,6 @@ export const api = {
   integrationInstallStatus: (id: string) => request<IntegrationInstallJob | null>(`/integrations/${id}/install`),
   integrationLogout: (id: string) => request<IntegrationView>(`/integrations/${id}/logout`, json('POST', {})),
 
-  localImage: () => request<LocalStatus>('/local-image/status'),
-  localImageQueue: () => request<ComfyQueueState>('/local-image/queue'),
-  localImageAction: (action: 'install' | 'cancel' | 'start' | 'stop' | 'detect') =>
-    request<LocalStatus>(`/local-image/${action}`, { method: 'POST' }),
-  localModel: (id: string, action: 'download' | 'remove') =>
-    request<LocalStatus>(`/local-image/models/${id}${action === 'download' ? '/download' : ''}`, {
-      method: action === 'download' ? 'POST' : 'DELETE',
-    }),
-
   /** 本机语音输入：识别库和模型的下载状态（shared/speech.ts） */
   speech: () => request<SpeechStatus>('/speech/status'),
   speechCancel: () => request<SpeechStatus>('/speech/cancel', { method: 'POST' }),
@@ -309,59 +296,6 @@ export const api = {
     if (!res.ok) await failure(res)
     return res.blob()
   },
-
-  comfyWorkflows: () => request<{ list: ComfyWorkflow[]; ready: string[] }>('/local-image/workflows'),
-  /** 工作流链：存下来的链 + 可用的工作流（面板里选段要用） */
-  comfyChains: () =>
-    request<{ list: ComfyChain[]; workflows: ComfyWorkflow[]; ready: string[] }>('/local-image/chains'),
-  saveComfyChain: (chain: ComfyChain) =>
-    request<{ chain: ComfyChain; list: ComfyChain[] }>(
-      `/local-image/chains/${encodeURIComponent(chain.id)}`,
-      json('PUT', chain),
-    ),
-  deleteComfyChain: (id: string) =>
-    request<{ list: ComfyChain[] }>(`/local-image/chains/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  /** 试跑：传链和一张原图（data URL），返回输出图（data URL） */
-  runComfyChain: (
-    chain: ComfyChain,
-    image?: string,
-    prompt?: string,
-    /** 出图尺寸和张数（ComfyUI 页的试生成用）；不传是 1024² 一张 */
-    out?: { width: number; height: number; count: number },
-  ) =>
-    request<{ images: string[] }>(
-      `/local-image/chains/${encodeURIComponent(chain.id)}/run`,
-      json('POST', { chain, image, prompt, ...out }),
-    ),
-  comfyTemplates: () =>
-    request<{ templates: ComfyTemplateMeta[]; updatedAt: string; cached: boolean }>('/local-image/templates'),
-  refreshComfyTemplates: () =>
-    request<{ templates: ComfyTemplateMeta[]; updatedAt: string; cached: boolean }>('/local-image/templates/refresh', {
-      method: 'POST',
-    }),
-  comfyTemplate: (name: string) =>
-    request<ComfyTemplateDetail & { preview?: ComfyWorkflow['graph'] }>(
-      `/local-image/templates/${encodeURIComponent(name)}`,
-    ),
-  addComfyTemplate: (name: string, kind: 'game' | 'web') =>
-    request<ComfyWorkflow>(`/local-image/templates/${encodeURIComponent(name)}/add`, json('POST', { kind })),
-  downloadComfyTemplate: (name: string) =>
-    request<{ job: LocalJob; files: TemplateAsset[]; skipped: number }>(
-      `/local-image/templates/${encodeURIComponent(name)}/download`,
-      json('POST', {}),
-    ),
-  saveComfyWorkflow: (w: ComfyWorkflow) =>
-    request<ComfyWorkflow>(`/local-image/workflows/${encodeURIComponent(w.id)}`, json('PUT', w)),
-  deleteComfyWorkflow: (id: string) =>
-    request<{ ok: boolean }>(`/local-image/workflows/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  assistComfyWorkflow: (body: { kind: 'game' | 'web'; instruction: string; base?: ComfyWorkflow }) =>
-    request<{ workflow: ComfyWorkflow; note: string }>('/local-image/workflows/assist', json('POST', body)),
-  /** 面板 → ComfyUI：写进它的 userdata/workflows，在 ComfyUI 网页的工作流侧栏里打开 */
-  importComfyWorkflow: (id: string) =>
-    request<{ name: string; filename: string; url: string }>(
-      `/local-image/workflows/${encodeURIComponent(id)}/import`,
-      { method: 'POST' },
-    ),
 
   clis: (refresh = false) => request<CliStatus[]>(`/clis${refresh ? '?refresh=1' : ''}`),
   cliAction: (id: string, action: 'install' | 'uninstall') =>
@@ -1078,5 +1012,4 @@ export const api = {
   ...summaryApi,
   ...pathsApi,
   ...messagesApi,
-  ...remoteApi,
 }

@@ -10,8 +10,8 @@ export const EN_NOTIFY_CHANNELS: Record<string, string> = {
   添加渠道: 'Add a channel',
   '对话等你处理、失败时发到群机器人或你自己的服务':
     'Send a message to a group bot or your own service when a conversation needs you or fails',
-  '浏览器通知只在页面开着时有用。这里填的 Webhook 由面板服务端来发：消息里有项目名、对话标题、发生了什么和直达这个对话的链接（开了外部访问用外网地址，否则是本机地址）。同一个对话同一种事件 60 秒内只发一次；对方 5 秒没回应算失败，原因显示在那一行，不会自动重发。地址只存在本机的设置文件里。':
-    'Browser notifications only work while the page is open. The webhooks here are sent by the panel server: each message has the project name, the conversation title, what happened and a link straight to the conversation (the external address when external access is on, otherwise the local one). The same event on the same conversation is sent at most once in 60 seconds. No response within 5 seconds counts as a failure; the reason shows on that row and nothing is resent automatically. The URLs are stored only in the settings file on this machine.',
+  '浏览器通知只在页面开着时有用。这里填的 Webhook 由面板服务端来发：消息里有项目名、对话标题、发生了什么和直达这个对话的本机链接。同一个对话同一种事件 60 秒内只发一次；对方 5 秒没回应算失败，原因显示在那一行，不会自动重发。地址只存在本机的设置文件里。':
+    'Browser notifications only work while the page is open. The webhooks here are sent by the panel server: each message has the project name, the conversation title, what happened and a local link straight to the conversation. The same event on the same conversation is sent at most once in 60 seconds. No response within 5 seconds counts as a failure; the reason shows on that row and nothing is resent automatically. The URLs are stored only in the settings file on this machine.',
   未命名渠道: 'Untitled channel',
   '最近一次没发出去：{error}': 'Last message was not sent: {error}',
   最近一次已发出: 'Last message was sent',

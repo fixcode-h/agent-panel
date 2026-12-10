@@ -62,7 +62,7 @@ export function useDraftStash({
 }
 
 /**
- * 页面上的项目列表是启动时读的：对话里的角色后来用 record_lesson 记的教训不在里面。
+ * 页面上的项目列表是启动时读的：对话里的角色后来用 knowledge_record 记的教训不在里面。
  * 打开时重新读一次，把新记的教训补进草稿，教训页才看得到，保存时也不会把它们盖掉
  */
 export function useFreshLessons(

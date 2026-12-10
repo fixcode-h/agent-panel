@@ -161,36 +161,20 @@ test('几个对话同时记，排队写入不丢条目', async () => {
   assert.deepEqual(p.lessons.at(-1)?.tags, ['UI', '界面'])
 })
 
-test('面板工具：只有项目里的调用有 project_lessons / record_lesson，参数缺了会报错', async () => {
+test('面板工具：旧的 project_lessons / record_lesson 不再列出，直接调时说清楚改用哪个', async () => {
   const { orchTools, callOrchTool } = await import('./orch-mcp.ts')
-  const base = { self: 'n1', common: [] } as unknown as Parameters<typeof orchTools>[0]
-  assert.ok(!orchTools(base).some((x) => x.name === 'record_lesson'))
-  const got: unknown[] = []
   const o = {
-    ...base,
-    lessons: {
-      find: async (files: string[]) => `查了 ${files.join(',')}`,
-      record: async (input: unknown) => {
-        got.push(input)
-        return { ok: true, info: '已记下' }
-      },
-    },
+    self: 'n1',
+    common: [],
+    lessons: { find: async () => '', record: async () => ({ ok: true, info: '' }) },
   } as unknown as Parameters<typeof orchTools>[0]
   const names = orchTools(o).map((x) => x.name)
-  assert.ok(names.includes('project_lessons') && names.includes('record_lesson'))
-  const found = await callOrchTool(o, 'project_lessons', { files: ['a.ts'] })
-  assert.equal(found.content[0].text, '查了 a.ts')
-  const empty = await callOrchTool(o, 'record_lesson', { title: ' ' })
-  assert.equal(empty.isError, true)
-  await callOrchTool(o, 'record_lesson', { title: '写进配置', rule: '说明', paths: ['src/**', ' '], tags: ['配置'] })
-  assert.deepEqual(got, [{ title: '写进配置', rule: '说明', cause: '', paths: ['src/**'], tags: ['配置'] }])
-  // 子任务（lessons 没有 record）：只列 project_lessons；凭名字直接调 record_lesson 报错并说明交回结果
-  const helper = { ...o, lessons: { find: o.lessons!.find } } as typeof o
-  assert.ok(!orchTools(helper).some((x) => x.name === 'record_lesson'))
-  const refused = await callOrchTool(helper, 'record_lesson', { title: '写进配置', rule: '说明' })
-  assert.equal(refused.isError, true)
-  assert.match(refused.content[0].text, /交回的结果/)
-  assert.equal(got.length, 1)
+  assert.ok(!names.includes('project_lessons') && !names.includes('record_lesson'))
+  const old = await callOrchTool(o, 'record_lesson', { title: '写进配置', rule: '说明' })
+  assert.equal(old.isError, true)
+  assert.match(old.content[0].text, /knowledge_record/)
+  const look = await callOrchTool(o, 'project_lessons', { files: ['a.ts'] })
+  assert.match(look.content[0].text, /knowledge_lookup/)
 })
 
 test('冲突改写：带 replaces 改写那一条，旧版本留进 history，没给的字段沿用', () => {
@@ -224,7 +208,7 @@ test('record：改写不存在的或全局的教训会报错并说明怎么做',
   assert.equal(g.ok, false)
   assert.match(g.info, /全局教训只有用户能改/)
   const miss = await record('p1', { title: '改', replaces: 'nope', why: '冲突' })
-  assert.match(miss.info, /project_lessons/)
+  assert.match(miss.info, /knowledge_lookup/)
   const ok = await record('p1', { title: '新规则', replaces: '旧规则', why: '两全' })
   assert.ok(ok.ok)
   assert.match(ok.info, /已改写/)
@@ -270,7 +254,7 @@ test('提取全局教训：update 要指向现有的那条，确认后按改动�
   assert.deepEqual(out[1].from, ['乙'])
 })
 
-test('面板工具：record_lesson 带 id 改写时必须写 change', async () => {
+test('面板工具：knowledge_record 改写教训时必须写 change', async () => {
   const { callOrchTool } = await import('./orch-mcp.ts')
   const got: unknown[] = []
   const o = {
@@ -284,8 +268,10 @@ test('面板工具：record_lesson 带 id 改写时必须写 change', async () =
       },
     },
   } as unknown as Parameters<typeof callOrchTool>[0]
-  const noWhy = await callOrchTool(o, 'record_lesson', { title: '新规则', id: 'l1' })
+  const noWhy = await callOrchTool(o, 'knowledge_record', { kind: 'lesson', title: '新规则', id: 'l1' })
   assert.equal(noWhy.isError, true)
-  await callOrchTool(o, 'record_lesson', { title: '新规则', id: 'l1', change: '两全' })
-  assert.deepEqual(got, [{ title: '新规则', rule: '', cause: '', paths: [], tags: [], replaces: 'l1', why: '两全' }])
+  await callOrchTool(o, 'knowledge_record', { kind: 'lesson', title: '新规则', id: 'l1', change: '两全' })
+  assert.equal(got.length, 1)
+  assert.deepEqual((got[0] as { replaces?: string; why?: string }).replaces, 'l1')
+  assert.deepEqual((got[0] as { replaces?: string; why?: string }).why, '两全')
 })

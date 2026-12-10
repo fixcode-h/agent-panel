@@ -29,7 +29,7 @@
 - [ ] **三个目录平铺，测试与源码混放** — `server/` 顶层 185 个 ts 里 105 个是 `*.test.ts`；`shared/` 122 个；`web/src/lib` 128 个 — 证据：`ls server/*.test.ts` 计 105 个 — 建议：按领域建子目录，测试就近或集中到 `__tests__` — P2
       （2026-11-19 核对 dev `83fb75c`：已按模块分了一批子目录，顶层不许再加文件（结构检查）；`server/` 顶层仍有 198 个 ts（其中 100 个测试））
 - [x] **schema.ts 把数据定义和历史迁移绑在一起** — 2378 行里还有 5 处数据迁移（`dropLegacyAgent:155`、`moveSessions:180`、`migrateWorkflow:377`、`migrateProject:738`、`migrateTask:1891`），全通过 `z.preprocess` 挂进 schema — 证据：`shared/schema.ts:155`、`shared/schema.ts:454`、`shared/schema.ts:1891` — 建议：迁移拆 `migrations/`（放 shared 下），schema 只留当前结构 — P2
-      （2026-11-19 核对 dev `83fb75c` 已完成 · 四个 `z.preprocess` 读时迁移（工作流阶段、项目单层参数、测试步骤 runInParent、任务节点下标和 queue）搬进数据迁移 0011（`server/migrations/0011-legacy-shapes.ts`，转换在 `shared/migrations/legacy-shapes.ts`，导出文件第 6 版、旧分享包、演示版共用）；删掉角色的引用改写不是格式迁移，改成字段上的 `AgentRef` 每次读都换）
+      （2026-11-19 核对 dev `83fb75c` 已完成 · 四个 `z.preprocess` 读时迁移（工作流阶段、项目单层参数、测试步骤 runInParent、任务节点下标和 queue）搬进数据迁移 0011（server/migrations/0011-legacy-shapes.ts（已删），转换在 `shared/migrations/legacy-shapes.ts`，导出文件第 6 版、旧分享包、演示版共用）；删掉角色的引用改写不是格式迁移，改成字段上的 `AgentRef` 每次读都换）
 - [x] **ProjectSettingsDialog 2000 行装下所有设置页签** — 测试步骤、搜索排除、git 策略、角色/参数等页签实现全在一个文件 — 证据：`web/src/components/projects/ProjectSettingsDialog.tsx` — 建议：按页签拆到 `components/projects/settings/` — P2
       （2026-11-19 核对 dev `83fb75c` 已完成 · 页签拆到 `web/src/components/projects/settings/`，主文件剩约 400 行）
 
@@ -88,7 +88,7 @@
       （2026-11-19 核对 dev `83fb75c` 已完成 · `web/src/pages/ChatPage.tsx` 有导入，`importTaskFile(f, '')` 落到聊天）
 - [x] **设置页没有搜索** — 9 个分类、40 多个 Row，改「子对话默认也提问」这类项只能靠记忆翻 — 证据：`web/src/pages/SettingsPage.tsx:391`、`web/src/pages/SettingsPage.tsx:113` — 建议：分类导航顶部加过滤框，按 Row 的 title/desc 前端过滤并高亮命中分类 — P2
       （2026-10-31 已完成 · 提交 `3d86c17d`；`web/src/pages/SettingsPage.tsx` 按构建时生成的 `settingsIndex`（`scripts/lib/settings-index.mjs`）搜索各分类的设置项）
-- [x] **计划错过 / 启动失败不发系统通知** — 面板没开时计划错过只在计划页留一条徽标 — 证据：`web/src/lib/notify.ts:26`、`server/schedules.ts:29` — 建议：启动时把「错过的计划」作为事件推给前端，复用同一套 notify — P2
+- [x] **计划错过 / 启动失败不发系统通知** — 面板没开时计划错过只在计划页留一条徽标 — 证据：`web/src/lib/notify.ts:26`、`server/schedules/schedules.ts:29` — 建议：启动时把「错过的计划」作为事件推给前端，复用同一套 notify — P2
       （2026-11-19 核对 dev `83fb75c` 已完成 · `web/src/lib/schedule-alerts.ts` 对错过、启动失败、上游没成功的计划发提醒，同一次只提醒一次）
 - [x] **进程 / 内存清理入口太深** — 清残留进程要打开对话 → `ProcessMenu` → 勾选；内存曲线与 AI 分析在另一个弹窗 — 证据：`web/src/components/tasks/TaskView.tsx:51`、`MemoryChart.tsx:77` — 建议：设置页「系统」下加汇总入口，列出所有对话进程/内存，一键清理残留 — P2
       （2026-11-19 核对 dev `83fb75c` 已完成 · 设置里有残留进程（`web/src/components/settings/StaleProcesses.tsx`）和对话内存（`ChatMemorySection.tsx`）的汇总入口）

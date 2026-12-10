@@ -84,7 +84,6 @@ Chat 类角色只按 Chat 模式的需要增删（回答、读写文件、跑命
 | `developer`    | 开发             | 写代码                                              |      | general、ue、openspec、bugfix、migration                             | `task`（实现 / 修 Bug / 性能问题 / 重构）`scene` `lang` `vcs` `tdd` `records`                    |
 | `uiqa`         | 界面走查         | 打开真实页面看界面                                  | ✓    | —（执行默认挂成派出：改了界面时评审之后派）                          | `pages` `theme` `width` `states`                                                                 |
 | `i18n`         | 本地化           | 界面文案翻译与漏翻                                  |      | —（执行默认挂成自动判断）                                            | `mode`（补翻译 / 查漏翻 / 整体校对）`langs`                                                      |
-| `deps`         | 依赖与安全       | 依赖体检与升级                                      |      | deps                                                                 | `vcs` `mode` `audit` `license`                                                                   |
 | `vcs`          | 版本控制（必备） | 版本控制与交付收尾                                  | ✓    | release（发布范围）；子对话没有 submit_merge 时由执行角色派          | `vcs` `branch` `merge` `mergeReview` `commit`                                                    |
 | `worklog`      | 每日工作总结     | 按天 / 按周提炼需求和 Bug（只读），工作总结页也用它 |      | general                                                              | `material` `day` `projects`                                                                      |
 
@@ -202,41 +201,30 @@ Chat 类角色只按 Chat 模式的需要增删（回答、读写文件、跑命
 判定规则只写在 `shared/flow/run.ts` 的 `WORKFLOW_PICK_RULES`：用户点名 → 命中适用场景 → 问答 / 排查 / Bug / 小改动一律不起 → 拿不准交子对话。
 新增内置工作流必须写这三项，写不出「什么时候用」的说明它不是固定剧本，不该做成工作流。
 
-| key               | 名称                 | 适用场景                               | 默认执行角色   | 节点                                                                                                                       |
-| ----------------- | -------------------- | -------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `project-general` | 通用项目             | 项目默认、边界清楚的功能和改动         | `orchestrator` | analyst（识别现场与方案，确认）→ developer → docsync                                                                       |
-| `project-ue`      | UE 项目              | UE 的 C++ / Lua 改动                   | `orchestrator` | explorer（ue 侦察）→ analyst（确认）→ developer（不编译）→ docsync                                                         |
-| `openspec`        | 功能开发（OpenSpec） | 需要完整规范的复杂功能                 | `developer`    | spec → analyst → spec（门禁）→ developer → tester（延期验证项）→ spec（归档）→ docsync                                     |
-| `migration`       | 数据与配置迁移       | 改 schema / 数据格式 / 配置结构        | `developer`    | analyst（含读写方）→ developer → tester（旧数据验证）→ docsync                                                             |
-| `architecture`    | 方案设计             | 出方案、设计稿、定口径，或架构取舍     | `analyst`      | analyst（出方案，影响架构时给候选和契约）→ analyst（压测，确认）→ docsync（文档定稿，确认）→ docsync（原样落盘，ADR 自动） |
-| `review`          | 代码评审             | 评审分支 / 提交 / changelist，全程只读 | `reviewer`     | explorer（整理评审交接单）→ reviewer（只评改动的行）                                                                       |
-| `deps`            | 依赖升级与安全       | 过期、漏洞、大版本升级                 | `deps`         | deps 体检（确认）→ deps 分批升级 → docsync                                                                                 |
-| `release`         | 发布与回滚           | 出包前的范围、产物验证和回滚预案       | `vcs`          | vcs（发布范围）→ tester（产物验证）→ docsync（发布说明 + 回滚）；发布由父对话做                                            |
+| key               | 名称                 | 适用场景                       | 默认执行角色   | 节点                                                                                   |
+| ----------------- | -------------------- | ------------------------------ | -------------- | -------------------------------------------------------------------------------------- |
+| `project-general` | 通用项目             | 项目默认、边界清楚的功能和改动 | `orchestrator` | analyst（识别现场与方案，确认）→ developer → docsync                                   |
+| `project-ue`      | UE 项目              | UE 的 C++ / Lua 改动           | `orchestrator` | explorer（ue 侦察）→ analyst（确认）→ developer（不编译）→ docsync                     |
+| `openspec`        | 功能开发（OpenSpec） | 需要完整规范的复杂功能         | `developer`    | spec → analyst → spec（门禁）→ developer → tester（延期验证项）→ spec（归档）→ docsync |
 
 ### 已合并的工作流
 
 启动时按 `RETIRED_WORKFLOWS`（`shared/builtin/workflows.ts`）处理本机副本：记过指纹且内容还是那一版的删掉，
 项目和项目分类里指向它的（默认工作流、可选列表、暴露项取值）改指到接替的那个；用户改过的、没记过指纹的老副本保留。
 
-| 旧 key      | 合并到            | 原因                                                                           |
-| ----------- | ----------------- | ------------------------------------------------------------------------------ |
-| `daily-dev` | `project-general` | 和「通用项目」的主流程是同一件事                                               |
-| `ue-dev`    | `project-ue`      | 和「UE 项目」的主流程是同一件事                                                |
-| `bootstrap` | `project-general` | 项目设置里的「AI 初始化项目」已经写 AGENTS.md 和文档框架、推荐测试步骤和工作流 |
-| `bugfix`    | `project-general` | ADR 0044 下线：Bug 交子对话在对话里按逐层定位做，固定节点会丢掉中间线索        |
+| 旧 key                                      | 合并到            | 原因                                                                           |
+| ------------------------------------------- | ----------------- | ------------------------------------------------------------------------------ |
+| `daily-dev`                                 | `project-general` | 和「通用项目」的主流程是同一件事                                               |
+| `ue-dev`                                    | `project-ue`      | 和「UE 项目」的主流程是同一件事                                                |
+| `bootstrap`                                 | `project-general` | 项目设置里的「AI 初始化项目」已经写 AGENTS.md 和文档框架、推荐测试步骤和工作流 |
+| `bugfix`                                    | `project-general` | ADR 0044 下线：Bug 交子对话在对话里按逐层定位做，固定节点会丢掉中间线索        |
+| `architecture`                              | `project-general` | ADR 0095：方案设计改成子对话类型                                               |
+| `migration` / `review` / `deps` / `release` | `project-general` | 2026-12-10 用户定删掉：日常走子对话，用得少；角色 `deps` 一起并进 `developer`  |
 
 改工作流定义不用登记旧版本：副本指纹和新定义对不上时启动自动覆盖成新版（ADR 0061）。
 
-### 为什么留着这三个补环节的
-
-| 工作流                     | 缺口                                     | 为什么现有 Agent 做不了                                                |
-| -------------------------- | ---------------------------------------- | ---------------------------------------------------------------------- |
-| `deps` 依赖升级与安全      | 没有任何一步会看依赖的漏洞和过期         | `tester` 只跑配置好的步骤；升级依赖需要「体检 → 分批 → 验证」的闭环    |
-| `migration` 数据与配置迁移 | 迁移需要「迁移脚本 + 回滚 + 旧数据验证」 | 普通功能开发没有回滚和旧数据样本验证这个环节                           |
-| `release` 发布与回滚       | 现有流程只做到合回父对话分支             | 发布范围、产物验证和回滚预案需要有顺序保证；对外的发布动作仍由父对话做 |
-
 **没新增的**：性能排查（用 `developer.task` 扩充）、跨环境适配（由 `testSteps` + Agent 参数派生覆盖）、
-安全审计之外的安全加固（`deps.audit` + `reviewer` 覆盖）、文档工程（`docsync.adr` 覆盖）、
+安全加固（`reviewer` 覆盖）、文档工程（`docsync.adr` 覆盖）、
 Git / Perforce / SVN 分开建角色（版本控制本来就是同一个能力块，按 `vcs` 参数和 project-vcs 技能里的细则区分）。
 
 ## Bug 怎么分工

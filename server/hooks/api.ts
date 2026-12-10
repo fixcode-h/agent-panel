@@ -9,7 +9,6 @@ import { hookEventsFor } from '../../shared/hooks/index.ts'
 import { t } from '../../shared/i18n.ts'
 import {
   deleteHook,
-  migrateWebhook,
   orderHooks,
   putHook,
   readHooks,
@@ -23,8 +22,6 @@ import {
 import { supportView } from '../../shared/models/support.ts'
 import { watchTaskEvents } from './notify.ts'
 import { onTaskChange } from '../tasks/store.ts'
-import { getSettings } from '../settings.ts'
-import { log } from '../log.ts'
 import { recentTriggers, runHook } from './run.ts'
 import { checkHook, sampleInput } from './validate.ts'
 import { activePluginHooks } from '../plugins/contrib.ts'
@@ -46,9 +43,6 @@ export function hooksApi(deps?: {
         agentName: async (id) => (await deps.agents.list()).find((a) => a.id === id)?.name ?? '',
       }),
     )
-    void getSettings()
-      .then((s) => migrateWebhook(s.webhook))
-      .catch((e: Error) => log.warn('hooks', '计划 Webhook 没能迁成钩子', { error: e.message }))
   }
   return new Hono()
     .get('/', async (c) => {

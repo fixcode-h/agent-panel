@@ -4,7 +4,7 @@
 - 症状：项目里的 Agent 对话、Bug 子对话说「当前对话没有挂载 ue_* 工具」，只能退回 sed、python 读文件核对蓝图资产；设置 →「MCP」的自检却显示父对话、子对话都挂得上
 - 入口：`shared/schema.ts` 的 `TaskMode`、`server/exec/plugin-run.ts` 交给插件的 `PluginRun.mode`；UE 插件 `ue/server/index.ts` 的 `tools(run)`
 - 根因类型：字段含义没对上（插件接口说 mode 是 agent / chat / workflow，面板却原样交出存盘的 `task.mode`，项目对话和子对话存的都是 chat）
-- 模块：`plugins`（`server/exec/plugin-run.ts`、`shared/conv-mode.ts`、`server/migrations/0012-agent-mode.ts`）
+- 模块：`plugins`（`server/exec/plugin-run.ts`、`shared/conv-mode.ts`、server/migrations/0012-agent-mode.ts（已删））
 - 关键词：UE、ue_*、MCP、子对话、项目对话、没有挂载、mode、chat、agent、自检对不上
 
 ## 现象

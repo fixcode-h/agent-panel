@@ -6,14 +6,12 @@
 import { SummaryLayout } from './summary/layout.ts'
 import { z } from 'zod'
 import { ExperienceSettings } from './experience.ts'
-import { RestoreThresholds } from './restore/thresholds.ts'
 import { DARK_TEXT_LEVEL_DEFAULT, LINE_HEIGHT_DEFAULT } from './appearance-defaults.ts'
 import { MarkdownStyle } from './markdown-style.ts'
 import { ComponentStyle } from './component-style.ts'
 import { MotionSettings } from './motion/settings.ts'
 import { API_PROTOCOLS, ApiConfig } from './accounts.ts'
-import { RemoteAccess } from './remote-schema.ts'
-import { NotifyChannels, ScheduleWebhook } from './notify-channels.ts'
+import { NotifyChannels } from './notify-channels.ts'
 import { DEFAULT_PRICING_MODEL } from './pricing.ts'
 import { DEFAULT_SPEECH_MODEL, SPEECH_MODEL_IDS } from './speech.ts'
 import { QuotaResumeSettings } from './quota-resume.ts'
@@ -197,8 +195,6 @@ export type ConvWaitSetting = z.infer<typeof ConvWaitSetting>
 /** 从外网访问面板：默认关闭。打开后另起一个带密码登录的外网专用端口，主端口仍然只给本机用。
  * 外网的请求一律要求登录会话，和本机访问不同。
  */
-// 外部访问的设置拆在 remote-schema.ts（schema.ts 有行数上限），这里转出，调用方照旧从 schema 引
-export { FrpMapping, RemoteAccess, RemoteFrp, RemoteTailscale } from './remote-schema.ts'
 
 /**
  * 设置里各项默认值的迁移版本：改过默认值的项按版本升级一次。
@@ -219,7 +215,6 @@ export const Settings = z.object({
    * 还没回复就停掉、接回原会话重启，重启没恢复就新开子对话接手（见 shared/stuck-child.ts）。和 idleTimeoutMinutes 是两个独立的档位
    */
   childIdleAskMinutes: z.number().int().min(0).max(1440).catch(3).default(3),
-  nudgeMax: z.number().int().min(0).max(20).catch(6).default(6), // 已不用（2026-11-05 起提醒不限次数，见 shared/end-turn.ts）：旧设置文件里有，留着免得读写时报错
   /**
    * 对话页切走后，CLI 还停在等下一句的工具上多久（分钟）；0 表示回复完就结束这一轮。
    * 期间这个对话保留一个 CLI 进程，值越大越省重开的时间，同时挂着的进程也越多。
@@ -294,9 +289,6 @@ export const Settings = z.object({
   autoCheckUpdates: z.boolean().catch(false).default(false),
   /** 访问令牌：打开后只有用启动时显示的地址打开过的浏览器能访问，挡住本机其他程序直接调接口 */
   requireToken: z.boolean().default(false),
-  /** 外网访问：默认关闭 */
-  remoteAccess: RemoteAccess.prefault({}),
-  webhook: ScheduleWebhook, // 计划的 Webhook 出站（老配置，已迁成钩子）：定义和说明在 notify-channels.ts
   notifyChannels: NotifyChannels, // 面板外的通知渠道（Webhook），见 notify-channels.ts；地址是凭据，只存在这份设置里
   /**
    * 本机语音输入（见 shared/speech.ts）：默认关，关着时输入框上不显示麦克风按钮，也不下载任何东西。
@@ -379,34 +371,6 @@ export const Settings = z.object({
       wslDistro: z.string().trim().max(60).default(''),
     })
     .prefault({}),
-  /** UI 设计里生成图片用的 CLI 和模型（目前只有 Codex 内置了生图工具）；模型为空用这个 CLI 的高档 */
-  imageGen: z
-    .object({
-      cli: z.string().default('codex'),
-      model: z.string().trim().default(''),
-      effort: z.string().default(''),
-      /** 同时生成几张图：每张图单独开一个会话（CLI 进程或浏览器里的新对话），最多 10 个 */
-      concurrency: z.number().int().min(1).max(10).catch(3).default(3),
-      /** 本机生图（ComfyUI）：装在软件目录的 comfyui/ 下 */
-      local: z
-        .object({
-          /** 下载模型用 hf-mirror.com、装依赖用清华 PyPI 镜像 */
-          mirror: z.boolean().default(false),
-          port: z.number().int().min(1024).max(65535).catch(8188).default(8188),
-          /** 已经有 ComfyUI 时填它的地址（例如 http://127.0.0.1:8188），不用再装 */
-          url: z.string().trim().default(''),
-        })
-        .default({ mirror: false, port: 8188, url: '' }),
-    })
-    .default({
-      cli: 'codex',
-      model: '',
-      effort: '',
-      concurrency: 3,
-      local: { mirror: false, port: 8188, url: '' },
-    }),
-  /** UI 设计照原画还原的门槛：位置差几像素算对上、对上的要占多少、切图相似度至少多少 */
-  designRestore: RestoreThresholds.prefault({}),
   /**
    * 插件（ADR 0059）：插件 id → 开没开、参数。没有记录 = 关。参数按插件清单里的声明取默认值和校验（shared/plugins）。
    * 老设置里的 blender.path 在解析前搬进 plugins.blender.config.blenderPath（shared/settings.ts）

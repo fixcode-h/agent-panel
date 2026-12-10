@@ -6,7 +6,6 @@
   "brew": ["codex"],
   "docsUrl": "https://github.com/openai/codex",
   "color": "#0e8a6b",
-  "images": true,
   "todos": true,
   "modelsRead": true,
   "models": [
@@ -288,8 +287,7 @@
         "openai-responses": "responses"
       },
       "baseUrl": {},
-      "thinkArgs": ["-c", "model_reasoning_summary=auto"],
-      "noImages": true
+      "thinkArgs": ["-c", "model_reasoning_summary=auto"]
     },
     "apiSources": [
       {

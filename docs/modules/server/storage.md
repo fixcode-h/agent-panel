@@ -38,9 +38,9 @@
 
 ## 数据版本号与一次性迁移（ADR 0060）
 
-- 数据目录的 `data-version.json` 记着数据是第几版；`server/index.ts` 在 `migrateDataDir()` 之后调 `runMigrations()`（`server/migrations/index.ts`），依次跑版本号更大的迁移，每跑完一个写回。数据导入（`server/data.ts` 的 `/import`）写完文件后从 0 重跑一遍。
+- 数据目录的 `data-version.json` 记着数据是第几版；`server/index.ts` 在 `ensureDataDir()` 之后调 `runMigrations()`（`server/migrations/index.ts`），依次跑版本号更大的迁移，每跑完一个写回。数据导入（`server/data.ts` 的 `/import`）写完文件后从最低升级起点（`MIN_DATA_VERSION`）重跑一遍。新装（没有版本文件、也没有设置 / 项目 / 对话）直接记成最新版本。
 - 新迁移：建 `server/migrations/<四位版本号>-<名字>.ts`，导出 `{ version, name, run(ctx) }` 并登记进 `MIGRATIONS`。必须幂等；改文件前 `ctx.backup(file)`，旧文件不要了用 `ctx.moveToBackup(file)`，都落在 `backup/<NNNN>-<名字>/<相对路径>`，只留最近 3 个版本的目录。一个迁移失败：版本号停在它前面，面板照常启动，下次再试。
-- 现有：`0001-task-layout`（`tasks.json`、`items/` 两代旧布局拆文件）、`0002-task-meta-cleanup`（补 `turnSeenAt`、删 `RUNTIME_FIELDS` 里的旧运行时字段）、`0003-messages-jsonl`（对话文件换格式）。
+- 最低升级起点 v0.29.150（数据版本 13，用户 2026-12-10 定）：0001–0013 已删，`runMigrations` 对更老的数据（含没有版本文件但有数据的）返回 `tooOld`，启动时提示先装一个 v0.29.150 以后的中间版本。现有迁移从 `0014-flow-ask` 起；遍历任务目录的 `taskDirsIn` 在 `lift-tasks.ts`。
 - 回归：`server/migrations/migrations.test.ts`。
 
 ## 对话文件：追加写的 JSONL（ADR 0060）

@@ -247,7 +247,7 @@ const agent = (ctx: RunContext, id: string) => {
       system: 2400,
       tools: DEMO_PANEL_TOOLS.map(([name, chars]) => ({ name, chars })),
       deferred: [
-        { name: 'record_lesson', chars: 900 },
+        { name: 'knowledge_record', chars: 900 },
         { name: 'list_peers', chars: 420 },
         { name: 'app_do', chars: 1300 },
       ],

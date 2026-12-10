@@ -21,27 +21,12 @@ export const EN_DESIGN: Record<string, string> = {
   没有找到这个浏览器: 'Browser not found',
 
   // 设置
-  图片生成: 'Image generation',
-  '图片生成 Agent': 'Image generation agent',
-  'UI 设计里生成图片时使用。目前只有 Codex 内置了生图工具，用 ChatGPT 账号登录即可，不需要 API Key。':
-    'Used to generate images in UI Design. Only Codex has a built-in image tool for now; signing in with a ChatGPT account is enough, no API key needed.',
-  图片生成模型: 'Image generation model',
 
   // 服务端
-  '浏览器扩展没有连上：请确认浏览器开着，并装好了 Agent 面板扩展':
-    'The browser extension isn’t connected: make sure the browser is open and the Agent Panel extension is installed',
-  '选的标签页已经关掉了，请重新选一个 Gemini 标签页': 'The selected tab was closed. Pick another Gemini tab',
-  '浏览器里等了太久还没生成完，已放弃': 'Gave up: the browser took too long to generate',
-  浏览器里生成失败: 'Generation failed in the browser',
-  浏览器里没有取到图片: 'No images were found in the browser',
-  '{error}。请确认已安装 {cli}': '{error}. Make sure {cli} is installed',
   生成失败: 'Generation failed',
   生成图片: 'Generate image',
   没有找到扩展目录: 'Extension folder not found',
   新增: 'Add',
-  '正在准备局部重绘…': 'Preparing the inpaint…',
-  '这个工作流不支持局部重绘，请换成内置工作流或整张重画':
-    'This workflow cannot inpaint; use a built-in workflow or redraw the whole screen',
   删除标注: 'Delete annotation',
   添加: 'Add',
   拖动调整宽度: 'Drag to resize',
@@ -57,12 +42,8 @@ export const EN_DESIGN: Record<string, string> = {
   光影: 'Lighting',
   构图: 'Composition',
   避免: 'Avoid',
-  同时生成几张: 'Images at once',
-  '{n} 个（默认）': '{n} (default)',
   '{n} 个': '{n}',
   写入: 'Writing',
-  'Agent 是每张图各开一个进程，最多同时开这么多个；浏览器是在选中的 Gemini 标签页里只开这么多个对话（网页左边的对话列表里能看到），之后的图排队，哪个对话空了就接着用哪个。':
-    "With an agent, each image runs in its own process, at most this many at once. In the browser, only this many conversations are opened in the selected Gemini tab (shown in the site's chat list on the left); further images queue up and reuse whichever conversation is free.",
   'AI 有问题时问我': 'Ask me when the AI has a question',
   'AI 有问题时会问你，等你回答再继续（点一下改成让 AI 自己选）':
     'The AI asks you and waits for your answer (click to let the AI decide on its own)',

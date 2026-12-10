@@ -19,7 +19,7 @@ import { PEER_TOOLS, REQUEST_BUILD_CHILD, REQUEST_BUILD_PARENT } from './build.t
 import { CLAIM_TOOLS, MESSAGE_PARENT, SUBMIT_MERGE, SUGGEST_NEXT_STEP } from './child.ts'
 import { CONVERSATION_TOOLS, FINISH_CHILD } from './conversations.ts'
 import { BEGIN_EDIT, INLINE_EDIT, USE_CAPABILITY } from './edit.ts'
-import { EXPERIENCE_TOOLS, LESSON_TOOLS } from './knowledge.ts'
+import { RETIRED_KNOWLEDGE_TOOLS } from './knowledge.ts'
 import { KNOWLEDGE_LOOKUP } from './knowledge-lookup.ts'
 import { KNOWLEDGE_RECORD } from './knowledge-record.ts'
 import { FIND } from './find-tool.ts'
@@ -71,15 +71,13 @@ export const PANEL_TOOLS: readonly PanelTool[] = [
   KNOWLEDGE_RECORD,
   FIND,
   CUSTOM_TOOL,
-  // 旧的四个名字：收进 more_tools，保留一个版本（ADR 0066）
-  ...LESSON_TOOLS,
-  ...EXPERIENCE_TOOLS,
   ...SHARED_STATE,
   ...SPAWN_TOOLS,
   ...MESSAGES,
   ...SUBMIT_TOOLS,
   // 只认调用、不再列出的旧工具
   START_PLAN,
+  ...RETIRED_KNOWLEDGE_TOOLS,
 ]
 
 /** 按这一轮的数据生成的工具（见 DynamicTools）：排在固定的面板工具后面 */

@@ -2,7 +2,7 @@ import { t } from './i18n.ts'
 
 /**
  * 语音朗读（和语音输入分开设置）：本机用开源的 Kokoro 模型（sherpa-onnx 转好的 onnx）把文字念出来，不联网。
- * 识别库和语音输入共用同一份 sherpa-onnx（见 server/speech.ts），已经下过就不再下。
+ * 识别库和语音输入共用同一份 sherpa-onnx（见 server/speech/speech.ts），已经下过就不再下。
  * 没下载模型、或者在线演示里，用浏览器自带的语音（speechSynthesis）。
  */
 

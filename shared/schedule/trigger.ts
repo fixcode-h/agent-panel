@@ -3,8 +3,8 @@
  * git 远端分支有新提交、一条命令的退出码变了（CI 红了、导表失败）。
  *
  * - 面板按 everyMin 定期检查一次，第一次只记下现状（baseline），之后和上一次不一样才新建对话
- * - 新建对话走和定时计划同一条链路：执行上限、上游依赖、跑完的通知都复用（server/schedules.ts）
- * - 这里只放前后端共用的结构、判定和文案；真正去读目录、问远端、跑命令在 server/schedule-triggers.ts
+ * - 新建对话走和定时计划同一条链路：执行上限、上游依赖、跑完的通知都复用（server/schedules/schedules.ts）
+ * - 这里只放前后端共用的结构、判定和文案；真正去读目录、问远端、跑命令在 server/schedules/triggers.ts
  *
  * 不 import shared/schedule/index.ts：那边的 ScheduleInput 要引用这里的结构，反过来引用会成环
  */

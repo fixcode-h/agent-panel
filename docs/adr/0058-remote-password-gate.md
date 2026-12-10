@@ -1,6 +1,6 @@
 # ADR 0058：外部访问改成密码登录门，去掉 Cloudflare 隧道，加 Tailscale 和反向代理配置
 
-状态：已接受（2026-11-07 用户定的，已实施） · 2026-11-07
+状态：已作废（2026-12-10 用户定删掉整个外部访问） · 2026-11-07
 
 ## 背景
 
@@ -16,12 +16,12 @@
 
 ## 决策
 
-- **外网一律走密码登录门**（`server/guard/`）：从外网专用端口进来的请求，没有会话就跳 `/login`（接口回 401 并带 `login`，页面据此跳转）。密码 scrypt 哈希，会话令牌服务端只存 SHA-256、滑动过期、落盘，按来源 IP 连续输错锁定，另有全局上限（经过 frp 时来源都是 127.0.0.1）。外网不再认访问令牌；本机主端口不变，仍按「访问令牌」开关走。
+- **外网一律走密码登录门**（server/guard/）：从外网专用端口进来的请求，没有会话就跳 `/login`（接口回 401 并带 `login`，页面据此跳转）。密码 scrypt 哈希，会话令牌服务端只存 SHA-256、滑动过期、落盘，按来源 IP 连续输错锁定，另有全局上限（经过 frp 时来源都是 127.0.0.1）。外网不再认访问令牌；本机主端口不变，仍按「访问令牌」开关走。
 - **门在进程内，不再转发一次**：dsh-web-guard 要改写 Host / Origin 骗过 DSH 的回环检查；我们的外网端口和主端口是同一个 Hono 应用，请求带 `EXTERNAL_ENV` 标记，中间件直接拦，效果一样。
 - **初始密码**：第一次打开外部访问时自动生成，明文存在数据目录的 `guard.json`（0600，和 `access-token` 同级），只在本机打开设置页时显示，改过密码后清空。托盘用户看不到终端，所以不能像 dsh-web-guard 那样只打一行日志。
 - **方式只留三种**：frp（一键配置云服务器）、Tailscale（`tailscale serve`，可选 `funnel` 开到公网）、自建反向代理（可监听 `0.0.0.0` 直连，可填证书自己做 HTTPS）。老设置的 `quick` / `token` 读进来按 frp，`tunnelToken`、`command` 丢掉。cloudflared 的下载留给「授权外部工具」用（`server/cloudflared.ts`）。
-- **反向代理给配置**：设置页按访问地址拼好 Caddy、Nginx Proxy Manager、nginx 的配置（`shared/remote.ts` 的 `proxySnippet`）：Host 原样转发、带 X-Forwarded-*、关缓冲（SSE）、放大上传上限。frp 方式下给的是装在云服务器上的配置（转到 frps 开的面板端口）。
-- **frp 连接测试**：按「配置 → 本机外网端口 → 云服务器 frp 端口 → frpc → 经云服务器打开面板」逐段试，断在哪一段停在哪，按错误原因给提示（`server/frp-test.ts`）。最后一段请求面板自己的 `/api/remote/guard/session`，回的不是面板就说明端口被别的程序占着。
+- **反向代理给配置**：设置页按访问地址拼好 Caddy、Nginx Proxy Manager、nginx 的配置（shared/remote.ts 的 `proxySnippet`）：Host 原样转发、带 X-Forwarded-*、关缓冲（SSE）、放大上传上限。frp 方式下给的是装在云服务器上的配置（转到 frps 开的面板端口）。
+- **frp 连接测试**：按「配置 → 本机外网端口 → 云服务器 frp 端口 → frpc → 经云服务器打开面板」逐段试，断在哪一段停在哪，按错误原因给提示（server/frp-test.ts）。最后一段请求面板自己的 `/api/remote/guard/session`，回的不是面板就说明端口被别的程序占着。
 - 主端口只认本机 Host：以前 custom / token 方式允许用访问地址直接打到主端口，现在外网只能走外网专用端口。
 
 ## 不做

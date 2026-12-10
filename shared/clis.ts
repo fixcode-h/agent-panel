@@ -156,8 +156,6 @@ export interface CliDefinition {
   /** 以前用过的 npm 包名：安装新包前先卸掉，否则两个包提供同一个命令时 npm 会报 EEXIST */
   npmRenameFrom?: string[]
   docsUrl: string
-  /** 内置了生成图片的工具（UI 设计里用） */
-  images?: boolean
   /** 自带的待办 / 计划会被面板解析显示（见 CliSpec.todos） */
   todos?: boolean
   /** 模型列表是运行 CLI 读出来的（界面上叫「{cli} 读取」）；否则叫「{cli} 内置」 */

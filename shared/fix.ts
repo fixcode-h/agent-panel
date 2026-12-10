@@ -24,7 +24,7 @@ export const FixInput = z.object({
   cwd: z.string().max(1000).default(''),
   /**
    * 报错属于哪一块：服务端据此补上更多情况、选工作目录、处理完后刷新，
-   * 例如 cli:<CLI id>（安装、登录）、local-image（本机生图环境）、memory（内存体检）
+   * 例如 cli:<CLI id>（安装、登录）、memory（内存体检）
    */
   topic: z.string().max(100).default(''),
   /**

@@ -59,7 +59,7 @@ export interface KnowledgeHost {
   moduleDocs?: ModuleDocsLookup // 查模块文档（先建文档再开子对话，shared/docs-first.ts）
 }
 
-/** Agent 用 record_lesson 记的一条教训 */
+/** Agent 用 knowledge_record 记的一条教训 */
 export interface LessonInput {
   title: string
   rule: string
@@ -75,7 +75,7 @@ export interface LessonInput {
   wrong?: string
   /** 命令触发键：跑这些命令前推送 */
   commands?: string[]
-  /** knowledge_record 记的：先过入库校验（shared/knowledge/admission.ts）；旧的 record_lesson 不校验 */
+  /** knowledge_record 记的：先过入库校验（shared/knowledge/admission.ts） */
   strict?: boolean
   /** 所有改动都适用（没有触发键也收） */
   global?: boolean

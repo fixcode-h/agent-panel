@@ -239,11 +239,6 @@ export const MORE_TOOLS = 'more_tools'
  */
 export const DEFERRED_TOOLS: readonly string[] = [
   'knowledge_record',
-  // 旧名字（ADR 0066）：knowledge_lookup / knowledge_record 取代，保留一个版本
-  'project_lessons',
-  'project_experience',
-  'record_lesson',
-  'record_experience',
   'begin_inline_edit',
   'end_inline_edit',
   'list_peers',

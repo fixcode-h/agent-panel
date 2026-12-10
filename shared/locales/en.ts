@@ -5,7 +5,6 @@ import { EN_CHANGES } from './en/changes.ts'
 import { EN_DESIGN } from './en/design.ts'
 import { EN_EXTEND } from './en/extend.ts'
 import { EN_FLOW } from './en/flow.ts'
-import { EN_LOCAL_IMAGE } from './en/local-image.ts'
 import { EN_MCP } from './en/mcp.ts'
 import { EN_MCP_EXTERNAL } from './en/mcp-external.ts'
 import { EN_MCP_CATALOG } from './en/mcp-catalog.ts'
@@ -79,7 +78,6 @@ import { EN_QUOTA_RESUME } from './en/quota-resume.ts'
 import { EN_STATE_WORD } from './en/state-word.ts'
 import { EN_RESTORE } from './en/restore.ts'
 import { EN_RESTORE_FLOW } from './en/restore-flow.ts'
-import { EN_REMOTE } from './en/remote.ts'
 import { EN_PLUGINS } from './en/plugins.ts'
 import { EN_SHARED_DIR } from './en/shared-dir.ts'
 import { EN_LOCAL_PROGRAMS } from './en/local-programs.ts'
@@ -152,9 +150,7 @@ export const EN: Record<string, string> = {
   ...EN_DESIGN,
   ...EN_RESTORE,
   ...EN_RESTORE_FLOW,
-  ...EN_REMOTE,
   ...EN_EXTEND,
-  ...EN_LOCAL_IMAGE,
   ...EN_MCP,
   ...EN_MCP_EXTERNAL,
   ...EN_MCP_CATALOG,

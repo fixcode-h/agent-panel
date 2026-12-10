@@ -7,7 +7,6 @@ import type { GeneralChecks, GeneralDraft } from '@/components/settings/general-
 /** 设置页上由各分区编辑、一起自动保存的几块（「常规」和 CLI 草稿另算，见 GeneralDraft、useCliDrafts） */
 export type SettingsForm = Pick<
   Settings,
-  | 'remoteAccess'
   | 'notifyChannels'
   | 'elementPicker'
   | 'proxy'
@@ -20,14 +19,11 @@ export type SettingsForm = Pick<
   | 'appearance'
   | 'apis'
   | 'assist'
-  | 'imageGen'
-  | 'designRestore'
   | 'modelCatalog'
   | 'usagePricingModel'
 >
 
 export const toSettingsForm = (initial: Settings): SettingsForm => ({
-  remoteAccess: initial.remoteAccess,
   notifyChannels: initial.notifyChannels,
   elementPicker: initial.elementPicker,
   proxy: initial.proxy,
@@ -40,8 +36,6 @@ export const toSettingsForm = (initial: Settings): SettingsForm => ({
   appearance: initial.appearance,
   apis: initial.apis,
   assist: initial.assist,
-  imageGen: initial.imageGen,
-  designRestore: initial.designRestore,
   modelCatalog: initial.modelCatalog,
   // 用量统计的计价模型（存在设置里，跟着自动保存）
   usagePricingModel: initial.usagePricingModel,
@@ -74,7 +68,6 @@ export function buildSettings({
     plugins: initial.plugins,
     openBrowser: g.openBrowser,
     requireToken: g.requireToken,
-    remoteAccess: form.remoteAccess,
     notifyChannels: form.notifyChannels,
     askUserDefault: g.askUserDefault,
     bugAuthor: g.bugAuthor,
@@ -95,10 +88,6 @@ export function buildSettings({
     stepTimeoutMinutes: c.timeout.ok ? c.timeout.n : initial.stepTimeoutMinutes,
     idleTimeoutMinutes: c.idle.ok ? c.idle.n : initial.idleTimeoutMinutes,
     childIdleAskMinutes: c.childAsk.ok ? c.childAsk.n : initial.childIdleAskMinutes,
-    // 「面板提醒次数」去掉了（2026-11-05：提醒不限次数，靠 end_turn 和空转保护收住）：旧值原样留着，不再用
-    nudgeMax: initial.nudgeMax,
-    // 计划 Webhook 已并入「钩子」（schedule.finished 上的 HTTP 钩子，ADR 0049 第三期）：旧字段原样留着，只用来迁移
-    webhook: initial.webhook,
     speech: form.speech,
     readAloud: form.readAloud,
     grantRemember: form.grantRemember,
@@ -145,8 +134,6 @@ export function buildSettings({
     ),
     apis: form.apis,
     assist: { ...form.assist, model: form.assist.model.trim() },
-    imageGen: { ...form.imageGen, model: form.imageGen.model.trim() },
-    designRestore: form.designRestore,
     modelCatalog: form.modelCatalog,
     usagePricingModel: form.usagePricingModel,
   }

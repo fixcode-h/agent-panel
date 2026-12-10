@@ -7,7 +7,7 @@ import { Settings } from '../shared/schema.ts'
 import { migrateRemovedClis } from '../shared/settings.ts'
 import { CACHE_DIR, DATA_DIR, resetCaches } from './store.ts'
 import { getSettings } from './settings.ts'
-import { runMigrations } from './migrations/index.ts'
+import { MIN_DATA_VERSION, runMigrations } from './migrations/index.ts'
 import type { MemorySampler } from './memory.ts'
 import { revealDir } from './open.ts'
 import { logDir, logFile } from './log.ts'
@@ -64,7 +64,7 @@ export async function readBackupFiles(rels: string[], read: (full: string) => Pr
 }
 
 /**
- * 导出时去掉密钥：frp 令牌和映射的密钥 / 密码、API 的 key、搜索源的 key、CLI 的环境变量值。
+ * 导出时去掉密钥：API 的 key、搜索源的 key、CLI 的环境变量值。
  * 备份文件常被拿去分享或换机器，密钥跟着出去就等于泄露；导入时由 withLocalSecrets 沿用本机的值。
  * 解析不了时整份不导出设置（返回 null），不能因为解析失败就把原文连密钥一起带出去
  */
@@ -74,11 +74,6 @@ export function withoutSecrets(b64: string): string | null {
     // 旧设置里的 Gemini 协议先清掉，否则解析失败
     migrateRemovedClis(raw)
     const s = Settings.parse(raw)
-    s.remoteAccess.frp.token = ''
-    for (const m of s.remoteAccess.frp.mappings) {
-      m.secretKey = ''
-      m.httpPassword = ''
-    }
     for (const a of s.apis) a.apiKey = ''
     for (const cli of Object.values(s.clis)) for (const e of cli.env) e.value = ''
     return Buffer.from(JSON.stringify(s)).toString('base64')
@@ -89,15 +84,6 @@ export function withoutSecrets(b64: string): string | null {
 
 /** 导入备份时，备份里被清空的密钥沿用本机现有的值（按 API id、CLI id + 变量名对上） */
 export function withLocalSecrets(backup: Settings, current: Settings): Settings {
-  // frp 令牌只对同一台服务器有用：服务器一样才沿用本机的
-  if (!backup.remoteAccess.frp.token && backup.remoteAccess.frp.server === current.remoteAccess.frp.server)
-    backup.remoteAccess.frp.token = current.remoteAccess.frp.token
-  // 映射的 P2P 密钥、文件共享密码按映射 id 沿用本机的
-  for (const m of backup.remoteAccess.frp.mappings) {
-    const cur = current.remoteAccess.frp.mappings.find((x) => x.id === m.id)
-    if (!m.secretKey) m.secretKey = cur?.secretKey ?? ''
-    if (!m.httpPassword) m.httpPassword = cur?.httpPassword ?? ''
-  }
   for (const a of backup.apis) {
     if (a.apiKey) continue
     a.apiKey = current.apis.find((x) => x.id === a.id)?.apiKey ?? '' // secret-check-ok：从本机设置取值，不是写死的密钥
@@ -265,8 +251,9 @@ export function dataApi(deps: { running: () => number; memory: MemorySampler }) 
       // 设置里有密钥：和平时一样只给本人读写（0600），导入不能把权限放宽
       await writeFile(full, Buffer.from(b64, 'base64'), rel === 'settings.json' ? { mode: 0o600 } : undefined)
     }
-    // 备份可能是任何旧版本导出的：所有迁移从头再跑一遍（迁移都是幂等的），再让集合重新读
-    await runMigrations({ from: 0 })
+    // 备份可能是旧版本导出的（备份里不带数据版本）：从最低升级起点（v0.29.150）起把迁移再跑一遍（迁移都是幂等的），
+    // 再让集合重新读。更早导出的备份要先导进一个中间版本的面板
+    await runMigrations({ from: MIN_DATA_VERSION })
     resetCaches()
     return c.json({ ok: true, kinds, files: Object.keys(fs).length })
   })

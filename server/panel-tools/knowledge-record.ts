@@ -3,7 +3,7 @@
  * 教训先过入库校验（shared/knowledge/admission.ts），不合格的把原因交回去改了再记；带 episode 的（面板当场捕获的
  * 「失败后改对」）由面板补上命令和报错指纹。新记的教训只在这个对话（和它的子对话）里立即生效，别的对话
  * 等用户在知识候选里收下（第 8 条，server/knowledge/agent-record.ts）。子任务记的进知识候选，等用户收下。
- * 旧的 record_lesson / record_experience 照旧能用，不校验（保留一个版本）
+ * 旧的 record_lesson / record_experience 已下线，调用时报错指向这里（server/panel-tools/knowledge.ts）
  */
 import { EXPERIENCE_KINDS, EXPERIENCE_SCOPE } from '../../shared/experience.ts'
 import { reply, str, text, type PanelTool } from './types.ts'

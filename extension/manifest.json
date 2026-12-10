@@ -1,24 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Agent 面板 · 网页生图",
-  "version": "1.7.0",
-  "description": "让本机的 Agent 面板用你已登录的 Gemini 网页生成图片（只读取这个网站的标签页；ChatGPT 网页生图由 GPT 生图插件负责）；可以按站点允许面板的网页页签嵌入不让嵌入的网页（默认关）。",
-  "permissions": ["tabs", "scripting", "storage", "alarms", "declarativeNetRequestWithHostAccess"],
-  "host_permissions": [
-    "http://127.0.0.1/*",
-    "http://localhost/*",
-    "https://gemini.google.com/*",
-    "https://*.googleusercontent.com/*"
-  ],
+  "name": "Agent 面板",
+  "version": "2.0.0",
+  "description": "让 Agent 面板的网页页签能嵌入不让嵌入的网页：按站点允许（默认一个都没有）。网页生图请装 GPT 生图插件。",
+  "permissions": ["storage", "alarms", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
   "background": {
     "service_worker": "background.js"
   },
   "content_scripts": [
-    {
-      "matches": ["https://gemini.google.com/*"],
-      "js": ["content.js"],
-      "run_at": "document_idle"
-    },
     {
       "matches": ["http://127.0.0.1/*", "http://localhost/*"],
       "js": ["embed.js"],
