@@ -1,4 +1,4 @@
-import { Copy, FileDown, Play, RotateCw, Square } from 'lucide-react'
+import { Copy, Download, FileDown, Play, RotateCw, Square } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { toolsContract as C } from '@shared/api-contract/tools'
 import { configError, rdpFile, rdpMapping } from '@shared/tools/frp/config'
@@ -29,8 +29,10 @@ export function FrpStatusCard({ page }: { page: FrpPage }) {
   const addr = cfg.host && rdp ? `${cfg.host}:${rdp.remotePort}` : ''
   const st = STATE[data.frpc.state]
   const deployed = !!cfg.deployed.version
-  const blocker = configError(cfg) || (!deployed ? t('还没部署到云服务器：先在下面填好服务器，点「部署」') : '')
+  const blocker = configError(cfg) || (!deployed ? t('还没部署到云服务器：先在下面填好服务器，点「部署到服务器」') : '')
   const on = data.frpc.state === 'running' || data.frpc.state === 'starting'
+  // 本机还没有 frpc 时按钮叫「部署客户端」：先下载、核对 frpc 再启动；服务器的「部署」不碰本机（用户 2026-12-11）
+  const clientReady = !!data.packages.find((p) => p.name === 'frpc')?.ready
 
   return (
     <Card padding="lg" className="flex flex-col gap-4" data-frp-status>
@@ -65,11 +67,12 @@ export function FrpStatusCard({ page }: { page: FrpPage }) {
             <Button
               size="sm"
               disabled={!!blocker || !!busy}
-              title={blocker || undefined}
+              title={blocker || (clientReady ? undefined : t('下载本机的 frpc 并连上服务器'))}
+              data-frp-client={clientReady ? 'ready' : 'missing'}
               onClick={() => void run('start', () => call(C.frpStart, { body: {} }).then(page.setData))}
             >
-              <Play className="h-3.5 w-3.5" />
-              {t('启动')}
+              {clientReady ? <Play className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+              {clientReady ? t('启动') : t('部署客户端')}
             </Button>
           )}
         </div>
@@ -108,7 +111,8 @@ export function FrpStatusCard({ page }: { page: FrpPage }) {
         </div>
       )}
 
-      <label className="flex items-center gap-3 border-t pt-4">
+      {/* 整行不用 label：label 里点行里任何空白都会切换开关，容易误点 */}
+      <div className="flex items-center gap-3 border-t pt-4">
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="text-body">{t('面板打开时自动连接')}</span>
           <span className="text-caption text-subtle">{t('不做开机自启：frpc 跟着面板走，面板退出就停')}</span>
@@ -118,7 +122,7 @@ export function FrpStatusCard({ page }: { page: FrpPage }) {
           aria-label={t('面板打开时自动连接')}
           onCheckedChange={(v) => patch((c) => ({ ...c, autoConnect: v }))}
         />
-      </label>
+      </div>
     </Card>
   )
 }

@@ -262,3 +262,21 @@ test('0019 角色对话换过的模型并进对话自己选的 CLI / 模型：�
   await runMigrations({ dataDir: d, log: quiet })
   assert.equal(readFileSync(path.join(dir, 'A.json'), 'utf8'), before, '幂等')
 })
+
+test('0021 远程桌面「面板打开时自动连接」默认改关：开着的关掉一次，别的字段不动，没有配置文件的不建，之后自己打开的保留', async () => {
+  const d = usedDir(MIN_DATA_VERSION)
+  write(path.join(d, 'data-version.json'), { version: 20, history: [] })
+  const file = path.join(d, 'frp', 'config.json')
+  write(file, { host: '203.0.113.24', autoConnect: true, deployed: { version: '0.72.0' } })
+  await runMigrations({ dataDir: d, log: quiet })
+  assert.deepEqual(json(file), { host: '203.0.113.24', autoConnect: false, deployed: { version: '0.72.0' } })
+  // 迁移之后用户自己打开的保留：版本号已经过了 21，不再跑
+  write(file, { host: '203.0.113.24', autoConnect: true })
+  await runMigrations({ dataDir: d, log: quiet })
+  assert.equal(json(file).autoConnect, true)
+  // 没用过远程桌面的不建配置文件
+  const e = usedDir(MIN_DATA_VERSION)
+  write(path.join(e, 'data-version.json'), { version: 20, history: [] })
+  await runMigrations({ dataDir: e, log: quiet })
+  assert.equal(existsSync(path.join(e, 'frp', 'config.json')), false)
+})

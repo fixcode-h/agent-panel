@@ -47,8 +47,8 @@ export const FrpConfig = z.object({
   portEnd: Port.catch(33899).default(33899),
   /** frpc ↔ frps 强制 TLS */
   tls: z.boolean().default(true),
-  /** 面板打开时自动连；面板退出 frpc 一律停（用户定：不做开机自启） */
-  autoConnect: z.boolean().default(true),
+  /** 面板打开时自动连，默认关（用户 2026-12-11：不要默认启动 frpc）；面板退出 frpc 一律停（不做开机自启） */
+  autoConnect: z.boolean().default(false),
   /** 安全组给映射端口段写的授权对象（访问方的 IP），默认不限 */
   sourceCidr: z.string().trim().max(64).default('0.0.0.0/0'),
   mappings: z.array(FrpMapping).max(20).catch([]).default([]),

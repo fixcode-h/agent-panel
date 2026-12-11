@@ -96,7 +96,8 @@ export const EN_FRP: Record<string, string> = {
   没有运行: 'Not running',
   正在连接: 'Connecting',
   出错了: 'Error',
-  '还没部署到云服务器：先在下面填好服务器，点「部署」': 'Not deployed yet: fill in the server below and click "Deploy"',
+  '还没部署到云服务器：先在下面填好服务器，点「部署到服务器」':
+    'Not deployed yet: fill in the server below and click "Deploy to server"',
   远程桌面: 'Remote Desktop',
   重连: 'Reconnect',
   启动: 'Start',
@@ -188,7 +189,11 @@ export const EN_FRP: Record<string, string> = {
   '装成系统服务、写配置、放行系统防火墙': 'Install the system service, write the config, open the system firewall',
   装面板密钥: 'Install panel key',
   阿里云安全组放行: 'Allow in Alibaba Cloud security group',
-  '启动本机 frpc': 'Start frpc on this computer',
+  '按新参数重连本机 frpc': 'Reconnect frpc on this computer with the new settings',
+  '本机 frpc 没在运行，点「远程桌面」里的按钮再启动':
+    'frpc is not running on this computer; start it with the button under Remote Desktop',
+  部署客户端: 'Deploy client',
+  '下载本机的 frpc 并连上服务器': 'Download frpc for this computer and connect to the server',
   '目前只支持 Linux 服务器（检测到 {sys}）': 'Only Linux servers are supported for now (found {sys})',
   '服务器上没有 systemd，暂不支持自动部署': "The server has no systemd; automatic deploy isn't supported yet",
   '服务器上已经是 {version}': 'The server already has {version}',

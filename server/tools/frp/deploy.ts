@@ -18,7 +18,7 @@ import type { FrpConfig, FrpLoginResult, FrpsDiff } from '../../../shared/tools/
 import { log } from '../../log.ts'
 import { applyAliyunRules } from './aliyun.ts'
 import { integrationState } from '../../integrations.ts'
-import { restartFrpc } from './frpc.ts'
+import { frpcRunning, restartFrpc } from './frpc.ts'
 import { ensureBinary } from './packages.ts'
 import { connectSsh, installPanelKey, resolveAuth, run, runAsRoot, upload, type SshConn } from './ssh.ts'
 import { beginJob, endJob, step } from './state.ts'
@@ -146,14 +146,18 @@ export async function syncPreview(password?: string): Promise<FrpsDiff> {
   }
 }
 
-const STEPS = () => [
+/**
+ * 部署只管服务器（用户 2026-12-11：「部署只是部署服务器，客户端需要单独按钮」）；本机 frpc 由「远程桌面」卡片的按钮起。
+ * 同步参数改了令牌、端口，本机 frpc 正在跑时要按新参数重连，没在跑的不替用户启动
+ */
+const STEPS = (kind: 'deploy' | 'sync') => [
   { id: 'connect', title: t('SSH 登录服务器') },
   { id: 'download', title: t('本机准备 frps {version}', { version: FRP_VERSION }) },
   { id: 'upload', title: t('上传到服务器') },
   { id: 'install', title: t('装成系统服务、写配置、放行系统防火墙') },
   { id: 'key', title: t('装面板密钥') },
   { id: 'aliyun', title: t('阿里云安全组放行') },
-  { id: 'frpc', title: t('启动本机 frpc') },
+  ...(kind === 'sync' ? [{ id: 'frpc', title: t('按新参数重连本机 frpc') }] : []),
 ]
 
 /**
@@ -161,7 +165,7 @@ const STEPS = () => [
  * 密码只在这次连接里用：记住密码方式下登录成功后才存进加密区
  */
 export function deployOrSync(kind: 'deploy' | 'sync', password?: string) {
-  beginJob(kind, STEPS())
+  beginJob(kind, STEPS(kind))
   void doDeploy(kind, password).then(
     () => endJob(),
     (e: Error) => {
@@ -254,8 +258,12 @@ async function doDeploy(kind: 'deploy' | 'sync', password?: string) {
       detail: fresh.provider === 'aliyun' ? t('没填 AccessKey、也没在账号授权里登录阿里云：请在控制台手动放行') : '',
     })
 
-  step('frpc', { state: 'run' })
-  await restartFrpc()
-  step('frpc', { state: 'ok' })
+  if (kind === 'sync') {
+    if (frpcRunning()) {
+      step('frpc', { state: 'run' })
+      await restartFrpc()
+      step('frpc', { state: 'ok' })
+    } else step('frpc', { state: 'skip', detail: t('本机 frpc 没在运行，点「远程桌面」里的按钮再启动') })
+  }
   log.info('frp', kind === 'deploy' ? 'frps 已部署' : 'frps 参数已同步', { version: FRP_VERSION })
 }
