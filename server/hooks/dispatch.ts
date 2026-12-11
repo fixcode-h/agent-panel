@@ -1,6 +1,6 @@
 import { parentModeOf } from '../../shared/parent-modes/index.ts'
 import { runPreTool, type PreToolStage } from './pre-tool.ts'
-import { knownSlow } from '../command-times.ts'
+import { commandVerdict } from '../command-rules/store.ts'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
 import type { Agent, Project, Task } from '../../shared/schema.ts'
@@ -355,7 +355,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
     helper: !!c.call.orch?.helper,
     canBackground: !!c.call.orch?.canBackground,
     list: (key) => builtinList(data, id, key),
-    slowKnown: (seg) => knownSlow(c.task.projectId ?? '', seg),
+    commandRule: (seg) => commandVerdict(c.task.projectId ?? '', seg),
   })
   const reread = skillRereadGuard()
   // 各分支共用的文档根（P4 / SVN 文档放项目外时才有分支）：删里面的模块文档要用户确认（guards-docs.ts）

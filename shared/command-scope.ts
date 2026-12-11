@@ -9,6 +9,7 @@
  * - 每段只看开头的程序名（跳过环境变量赋值、sudo、env、time 这类前缀）；
  * - 几秒就完的「快命令」（读写文件、查找、git 的本地操作）单独列出来：长命令守卫不管它们，后台命令拒收它们。
  */
+import type { CommandVerdict } from './command-rules/index.ts'
 import { commandSegments } from './hooks/defs.ts'
 import { unwrapShell } from './shell-command.ts'
 
@@ -337,7 +338,7 @@ const SHELL_WORDS = new Set([
 /**
  * 按实测用时归档用的命令「名字」：程序名加前两个不是选项的参数（`npm run build`、`cargo build`、`node scripts/x.mjs`），
  * 选项、重定向和更后面的参数不算，路径的反斜杠统一成 /。同一个名字下次再跑，按上次的用时判断该不该放后台
- * （server/command-times.ts）。快命令（读写文件、查找、git 本地操作）没有名字，不记
+ * （server/command-rules/store.ts）。快命令（读写文件、查找、git 本地操作）没有名字，不记
  */
 export function commandKey(seg: string): string {
   // 子 shell 的括号拆段后留在头尾：`( cd web && make dist )` 记成 make dist
@@ -365,20 +366,22 @@ export function commandKey(seg: string): string {
  * - service：不会自己结束（开发服务器、监听），后台按常驻服务跑
  * - heavy：一定要跑几分钟的编译、打包、整份装依赖
  * - suite：完整测试（不带筛选的 npm test、dotnet test、pytest 这类）、e2e、界面检查，或用户在守卫设置里补的前缀
- * - slow：这个项目里实测跑过一分钟以上（server/command-times.ts）
+ * - slow：这个项目的规则说交给面板跑：用户在项目设置里定的，或面板学到的（多数时候超过一分钟、输出过长，shared/command-rules/）
  * - other：时长看项目，先前台跑，跑慢了下次自动归进 slow
  */
 export type SegmentKind = 'quick' | 'service' | 'heavy' | 'suite' | 'slow' | 'other'
 
 export function classifySegment(
   seg: string,
-  o: { extra?: string[]; suite?: RegExp; slowMs?: (seg: string) => number | undefined } = {},
-): { kind: SegmentKind; ms?: number } {
+  o: { extra?: string[]; suite?: RegExp; rule?: (seg: string) => CommandVerdict | undefined } = {},
+): { kind: SegmentKind; ms?: number; rule?: CommandVerdict } {
   if (quickSegment(seg)) return { kind: 'quick' }
   if (endlessSegment(seg)) return { kind: 'service' }
+  // 这个项目的规则（shared/command-rules/）：用户定了「总是前台」的排在固定分类表前面，编译、整套测试也不拦
+  const rule = o.rule?.(seg)
+  if (rule?.where === 'fg' && rule.by === 'pin') return { kind: 'other', rule }
   if (heavySegment(seg)) return { kind: 'heavy' }
-  const ms = o.slowMs?.(seg)
-  if (ms) return { kind: 'slow', ms }
+  if (rule?.where === 'panel') return { kind: 'slow', ms: rule.ms, rule }
   if (o.suite?.test(seg) || wholeSuiteSegment(seg) || (o.extra ?? []).some((x) => seg.startsWith(x)))
     return { kind: 'suite' }
   return { kind: 'other' }

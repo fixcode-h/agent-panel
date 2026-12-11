@@ -77,7 +77,6 @@
       "claims.ts",
       "cleanup.ts",
       "cloudflared.ts",
-      "command-times.ts",
       "config-scan.ts",
       "data.ts",
       "deploy.ts",

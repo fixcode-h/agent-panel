@@ -8,6 +8,7 @@ import type { HookFacts } from '../../shared/hooks/index.ts'
 import { globMatch } from '../../shared/hooks/defs.ts'
 import { pluginTestSteps } from '../../shared/plugins/contrib.ts'
 import { classifySegment, runSegments } from '../../shared/command-scope.ts'
+import type { CommandVerdict } from '../../shared/command-rules/index.ts'
 import { isUeAutomationCommand, isUeBuildCommand } from '../../shared/test-steps.ts'
 import { checkSearchCommand, searchSpecDenyText, type Scope } from '../../shared/search-spec/index.ts'
 import { searchExcludeOf } from '../../shared/search-exclude.ts'
@@ -43,8 +44,8 @@ export interface GuardCtx {
   canBackground: boolean
   /** 这个守卫在设置里配的参数（列表一行一项） */
   list: (key: string) => string[]
-  /** 这一段命令在这个项目里上次在前台跑了多久（超过一分钟才有，server/command-times.ts） */
-  slowKnown?: (seg: string) => number | undefined
+  /** 这一段命令在这个项目里按规则在哪跑：用户定的或面板学到的（server/command-rules/store.ts） */
+  commandRule?: (seg: string) => CommandVerdict | undefined
 }
 
 const inside = (dir: string, p: string) => {
@@ -220,7 +221,7 @@ export function longDeny(c: GuardCtx, facts: HookFacts): string {
     return `【面板】${slow.command.slice(0, 80)} 是项目测试步骤「${slow.name}」（要编译、跑得久），放在前台会撞上命令的超时、整段输出也会进上下文：用面板工具 run_background 交给面板跑（带上计划步骤），工具等到跑完再返回，只给错误、警告和结尾，完整日志存文件。`
   for (const s of segs(facts)) {
     // 只看真正在跑的程序：cat、grep、git commit 这类快命令的参数里出现 e2e、--watch 不算；判定统一在 command-scope.ts 的 classifySegment
-    const k = classifySegment(s, { extra, suite: FULL_SUITE_COMMAND, slowMs: c.slowKnown })
+    const k = classifySegment(s, { extra, suite: FULL_SUITE_COMMAND, rule: c.commandRule })
     const head = `【面板】${s.slice(0, 80)}`
     const hand = '用面板工具 run_background 交给面板跑（带上计划步骤）：工具等到跑完再返回，只给错误、警告和结尾。'
     if (k.kind === 'service')
@@ -230,8 +231,11 @@ export function longDeny(c: GuardCtx, facts: HookFacts): string {
       return `${head} 是 UE 编译，放在前台会撞上命令的超时被杀掉、整份日志也会进上下文：${hand}面板会按编译目录占位排队（子对话交来的会转成向父对话的编译申请），不用另找别的路。`
     if (k.kind === 'heavy')
       return `${head} 是要跑几分钟的编译、打包或装依赖，放在前台会撞上命令的超时被杀掉、也挡着对话：${hand}`
+    if (k.kind === 'slow' && k.rule?.by === 'pin') return `${head} 在项目设置里定了交给面板跑：${hand}`
+    if (k.kind === 'slow' && k.rule?.why === 'noisy')
+      return `${head} 在这个项目里输出很长，放在前台整段输出都会进上下文：${hand}`
     if (k.kind === 'slow')
-      return `${head} 在这个项目里上次跑了 ${fmtDuration(k.ms ?? 0)}，放在前台会挡着对话、还可能撞上命令的超时被杀掉：${hand}`
+      return `${head} 在这个项目里跑过 ${fmtDuration(k.ms ?? 0)}，放在前台会挡着对话、还可能撞上命令的超时被杀掉：${hand}`
     if (k.kind === 'suite') return `${head} 是要跑很久的完整检查：${hand}`
   }
   return ''

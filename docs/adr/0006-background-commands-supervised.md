@@ -127,7 +127,7 @@
 - **退出码 0 不等于跑了**：只有 cmd 横幅、或 UE 编译几秒就完没有 UnrealBuildTool 日志的，按失败推回（`server/bg/sanity.ts`）。
 - **长命令只有一个入口 `run_background`**：UE 项目里交来的编译不拒收，父对话的按编译目录占位排队（`parentRequestBuild` 的 `custom`，和 `request_build` 同一套占位、知会），子对话的转成向父对话的申请（`childRequestBuild`，独立分支的照旧让它 `submit_merge`）。`request_build` 保留为「按项目编译步骤编译」的快捷口。
 - **判定只留一处**：`shared/command-scope.ts` 的 `classifySegment` 分 quick / service / heavy / suite / slow / other，前台长命令守卫按它出提示；UE 编译的提示和后台那边说同一件事。
-- **按实测用时自动归档**：前台命令工具跑完按项目记用时（`server/command-times.ts`，数据目录的 `command-times.json`），同名命令跑过 60 秒以上的，下次放前台时守卫让它交给后台。CLI 前台命令默认两分钟超时，60 秒留一半余量；守卫设置里「另外算长命令的命令前缀」保留作手动补充。
+- **按实测用时自动归档**：前台命令工具跑完按项目记用时（`server/command-rules/store.ts`，数据目录的 `command-rules.json`；ADR 0103 三期起记最近几次、看多数，并可在项目设置里固定），同名命令跑过 60 秒以上的，下次放前台时守卫让它交给后台。CLI 前台命令默认两分钟超时，60 秒留一半余量；守卫设置里「另外算长命令的命令前缀」保留作手动补充。
 
 没选：保持拒收、只把提示改一致。编译口一坏 Agent 又会无路可走；让面板分流，Agent 只需记住「长命令交 run_background」。
 

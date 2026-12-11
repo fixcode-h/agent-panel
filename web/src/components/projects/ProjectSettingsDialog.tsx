@@ -418,6 +418,7 @@ function FormPage({
         item={item}
       />
     )
-  if (section === 'tests') return <TestsPage draft={draft} set={set} gitRepo={vcs === 'git'} onAssist={onAssist} />
+  if (section === 'tests')
+    return <TestsPage projectId={project?.id} draft={draft} set={set} gitRepo={vcs === 'git'} onAssist={onAssist} />
   return <GeneralPage project={project} draft={draft} set={set} vcs={vcs} item={item} {...general} />
 }

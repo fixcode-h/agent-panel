@@ -2,7 +2,7 @@
 
 状态：已接受（2026-12-11 用户看过设计稿后定「按推荐的来」，分期实施） · 2026-12-11
 
-- 影响范围：`shared/jobs/inline-wait.ts`、`shared/host/inline-jobs.ts`、`server/pending/`（`waits.ts`、`registry.ts`）、`server/panel-tools/wait-results.ts`、`shared/pending/text.ts`、`server/exec/wait-interrupt.ts`、`server/panel-tools/background-tools.ts`（`run_background`、`check_background`）、`server/panel-tools/build.ts`（`request_build`）、`shared/orchestra/capability-tools.ts`、`shared/command-scope.ts`（整套测试的写法）、`shared/turn-rules.ts`
+- 影响范围：`shared/jobs/inline-wait.ts`、`shared/host/inline-jobs.ts`、`server/pending/`（`waits.ts`、`registry.ts`）、`server/panel-tools/wait-results.ts`、`shared/pending/text.ts`、`server/exec/wait-interrupt.ts`、`server/panel-tools/background-tools.ts`（`run_background`、`check_background`）、`server/panel-tools/build.ts`（`request_build`）、`shared/orchestra/capability-tools.ts`、`shared/command-scope.ts`（整套测试的写法）、`shared/command-rules/`、`server/command-rules/`、`web/src/components/projects/settings/CommandRulesCard.tsx`、`shared/turn-rules.ts`
 - 关系：改写 ADR 0067 第 5 节「一分钟内能等到的在工具里等到再返回」——不再限一分钟；后台命令的用途和分流沿用「后台命令重新设计」（2026-11-12）
 - 设计稿：项目文件 `designs/长命令和等结果-设计稿.md`
 
@@ -38,7 +38,11 @@ token 基本等于「请求模型的次数 × 上下文大小」。以前的后�
   - `read_messages`：第一次查没有新消息照旧马上返回；两分钟内又来查、又有在等的结果时转成等待，等到结果或新消息一起交回。只在连着查时才转，免得节点边干活边看消息时被拦住。
   - `end_turn`：没做完的步骤都在等结果时不再回「没有结束」，回「在等结果、这一轮直接结束」，不记成做完。
   - 没接进来的：子对话给父对话的上报（一轮结束、请收尾）和「等你操作」。子对话一做常常是几十分钟到几小时，中间还要用户参与，父对话停在工具里等不合适，照旧结束这一轮、由面板叫醒；要等某个子对话到某状态用「等别的对话」。
-- 三期：面板学到的命令规则理清（只学正常跑完超过一分钟或输出过长的，看最近几次的多数，卡住、失败、被停的不学），项目设置里可查、可删、可固定。
+- 三期（已做，2026-12-11）：「命令在哪跑」三层，前面的优先。
+  - 用户定的：项目设置 →「测试步骤」页的「命令在哪跑」列表，可以把一条命令固定成「面板跑」或「前台」，或删掉让它重新学。固定成前台的排在固定分类表前面（编译、整套测试也不拦），常驻服务除外。改了马上生效，不跟项目设置的「保存」走：这是面板记的运行数据，不是项目配置。
+  - 固定分类表：`shared/command-scope.ts`，同一期。
+  - 面板学到的：`shared/command-rules/`（判定）、`server/command-rules/store.ts`（存盘，数据目录的 `command-rules.json`）。每条命令留最近 5 次前台运行的用时和输出字数，过半超过一分钟或过半输出超过 4000 字才交给面板跑；后来变快了自己翻回去。只学正常跑完的：没等到结果（被停、这一轮断了）和失败的不学；撞上 CLI 命令超时被杀的例外，那正是「比前台上限久」。
+  - 旧的 `command-times.json`（只记上一次用时）由迁移 0020 转过来，学到的结论不丢。
 - 四期：用真实模型实跑核对请求次数。
 
 ## 不做

@@ -72,6 +72,7 @@ import { EN_BUG_SELF_CHECK } from './en/bug-self-check.ts'
 import { EN_DESIGN_CHILD } from './en/design-child.ts'
 import { EN_BUG_ARRIVAL } from './en/bug-arrival.ts'
 import { EN_BUG_ASK } from './en/bug-ask.ts'
+import { EN_COMMAND_RULES } from './en/command-rules.ts'
 import { EN_BUG_CHAT } from './en/bug-chat.ts'
 import { EN_USER_ACTION } from './en/user-action.ts'
 import { EN_STAGE_REPORT } from './en/stage-report.ts'
@@ -145,6 +146,7 @@ export const EN: Record<string, string> = {
   ...EN_DESIGN_CHILD,
   ...EN_BUG_ARRIVAL,
   ...EN_BUG_ASK,
+  ...EN_COMMAND_RULES,
   ...EN_BUG_CHAT,
   ...EN_USER_ACTION,
   ...EN_STAGE_REPORT,
