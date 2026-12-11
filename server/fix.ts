@@ -15,9 +15,8 @@ import { detectClis } from './detect.ts'
 import { log } from './log.ts'
 import { getSettings } from './settings.ts'
 
-/** 用哪个 CLI 处理：「AI 辅助」里设置的，没设置或不可用时用默认 CLI */
-export const fixCli = (settings: Settings) =>
-  settings.assist.cli && getCli(settings.assist.cli) ? settings.assist.cli : defaultCli(settings)
+/** 用哪个 CLI 处理：默认 CLI（「AI 辅助」设置页 2026-12-11 去掉，面板自己的 AI 功能都跟默认 Agent 走） */
+export const fixCli = (settings: Settings) => defaultCli(settings)
 
 /** 某一块报错的补充：更多情况、相关的目录 */
 export interface FixTopic {
@@ -55,7 +54,7 @@ export async function fixStart(input: FixInput): Promise<FixStart> {
   return {
     title: input.title,
     cli,
-    model: settings.assist.model,
+    model: '',
     prompt: fixPrompt(input, { os: `${platform()} ${release()} ${arch()}`, cwd: dir, extra }),
   }
 }

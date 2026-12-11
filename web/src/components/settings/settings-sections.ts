@@ -4,7 +4,6 @@ import {
   Cpu,
   Settings2,
   Palette,
-  Sparkles,
   type LucideIcon,
   Layers,
   HardDrive,
@@ -20,10 +19,6 @@ import {
   Keyboard,
   Brain,
   Mic,
-  UserRound,
-  Workflow,
-  BookOpen,
-  Hammer,
   Component,
   Puzzle,
   Heading,
@@ -35,7 +30,6 @@ import {
   NotebookPen,
 } from 'lucide-react'
 import type { CliDefinition } from '@shared/clis'
-import type { PageId } from '@/lib/data'
 import { t } from '@shared/i18n'
 import * as pp from '@/plugins/PluginParamsNav'
 
@@ -49,11 +43,6 @@ export interface Section {
   group?: string
   /** 旧名或常用叫法（中文原文）：设置搜索按它也能命中这一页，改名后搜旧名不落空 */
   aliases?: string[]
-  /**
-   * 列在设置左栏、点开是整页编辑器的配置页（角色、工作流、Skills、小工具）：关掉设置、打开这一页。
-   * 2026-12-10 用户定把这几页从图标栏收进设置；它们要整屏的列表 + 编辑区（工作流还有流程图画布），放不进设置弹窗
-   */
-  page?: PageId
 }
 
 // 左栏按分组列出，组内顺序就是这里的顺序。
@@ -74,23 +63,10 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   // 本机记住的界面状态（lib/prefs 登记的族）：按项重置
   { id: 'ui-state', label: t('界面状态'), icon: RotateCcw, group: t('外观'), aliases: ['记住的界面状态', '重置布局'] },
   { id: 'models', label: t('默认 Agent'), icon: Cpu, group: t('Agent 与 AI') },
-  // 以前在图标栏的配置页（2026-12-10 收进设置）：点开关掉设置、打开整页
-  { id: 'agents', label: t('角色'), icon: UserRound, group: t('Agent 与 AI'), page: 'agents' },
-  { id: 'workflows', label: t('工作流'), icon: Workflow, group: t('Agent 与 AI'), page: 'workflows' },
-  {
-    id: 'library',
-    label: 'Skills',
-    icon: BookOpen,
-    group: t('Agent 与 AI'),
-    page: 'library',
-    aliases: ['技能', '技能库'],
-  },
   // 部署和 API 也是 CLI 的事（写全局说明、放技能；各 CLI 用哪个 API），放在 CLI 二级列表里默认 CLI 下面
   { id: 'deploy', label: t('说明与技能'), icon: Rocket, aliases: ['部署', '全局说明'] },
   { id: 'apis', label: t('API 配置'), icon: KeyRound },
   ...clis.map((c) => ({ id: `cli:${c.id}`, label: c.name, cli: c })),
-  // 面板自己的 AI 功能（AI 创建角色 / 工作流、AI 补全模型、AI 处理装环境等）用哪个 Agent
-  { id: 'assist', label: t('AI 辅助'), icon: Sparkles, group: t('Agent 与 AI'), aliases: ['AI 创建'] },
   { id: 'hooks', label: t('钩子'), icon: Webhook, group: t('Agent 与 AI') },
   // 所有授权卡按类型给不给「本对话不再询问」（shared/grants/kinds.ts）
   {
@@ -127,7 +103,6 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   // 外部 CLI 的授权（GitHub CLI 等），以后加新的授权工具只加定义
   { id: 'integrations', label: t('账号授权'), icon: ShieldCheck, group: t('连接'), aliases: ['授权'] },
   { id: 'notify-channels', label: t('通知渠道'), icon: BellRing, group: t('连接') },
-  { id: 'tools', label: t('小工具'), icon: Hammer, group: t('连接'), page: 'tools', aliases: ['GitHub 加速下载'] },
   { id: 'plugins', label: t('插件'), icon: Puzzle, group: t('扩展') },
   // 开着的插件各占一页，和 Agent 一样左栏一项、二级列表分开展示（PluginParamsNav.tsx）
   { id: pp.PLUGIN_PARAMS, label: t('插件参数'), icon: SlidersHorizontal, group: t('扩展') },

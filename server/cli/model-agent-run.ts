@@ -1,6 +1,6 @@
 /**
  * 模型目录的两种联网查询（AI 补全单个模型、联网检查新模型）共用的一次 Agent 调用：
- * 按「AI 辅助」里设置的 CLI 和模型跑，只给只读权限，不执行用户的额外参数；
+ * 按默认 CLI 和它的默认模型跑，只给只读权限，不执行用户的额外参数；
  * 输出边跑边写进 job.text 给界面显示，失败时返回给用户看的原因。
  */
 import { mkdir } from 'node:fs/promises'
@@ -15,7 +15,7 @@ import { AUTO_ANSWER } from '../asks.ts'
 import { t } from '../../shared/i18n.ts'
 
 export interface CatalogAgentJob {
-  /** 指定用哪个 CLI；空的用「AI 辅助」里设置的 */
+  /** 指定用哪个 CLI；空的用默认 CLI */
   cli: string
   text: string
   abort: AbortController
@@ -23,7 +23,6 @@ export interface CatalogAgentJob {
 
 const lookupCli = (settings: Awaited<ReturnType<typeof getSettings>>, own?: string) => {
   if (own && getCli(own)) return own
-  if (settings.assist.cli && getCli(settings.assist.cli)) return settings.assist.cli
   return defaultCli(settings)
 }
 
@@ -35,7 +34,7 @@ export async function runCatalogAgent(job: CatalogAgentJob, prompt: string, minu
   if (!def) return t('没有可用的 Agent，请先在设置里安装并启用')
   const cs = cliSettings(settings, cli)
   if (!cs.enabled) return t('{cli} 在设置里被停用了', { cli: def.name })
-  const picked = agentRun({ cli, model: settings.assist.model, effort: '' }, settings)
+  const picked = agentRun({ cli, model: '', effort: '' }, settings)
   // 查询只需要读网页，用一个固定的临时工作目录，不留下每次查询的目录
   const cwd = path.join(tmpdir(), 'agent-panel-model-lookup')
   await mkdir(cwd, { recursive: true })
