@@ -138,7 +138,8 @@ export function ChatModelPicker({
           onChange={(m) => onChange({ ...value, cli: pinCli, model: m, effort: '' })}
           changed={!!role && modelValue !== ''}
           reset={reset(fromRole && modelValue !== '', modelName(defModel, def?.id))}
-          className="max-w-[220px]"
+          face={shortModel}
+          className="max-w-[200px]"
         />
       )}
       {efforts.length > 1 && (
@@ -174,6 +175,9 @@ function EffortIcon({ off }: { off: boolean }) {
     <Brain aria-hidden className={cn('h-3.5 w-3.5 shrink-0', off ? 'text-subtle' : 'text-accent')} strokeWidth={2.2} />
   )
 }
+
+/** 按钮上的模型名只留最后一个「/」后面那段（deepseek/deepseek-v4-flash → deepseek-v4-flash），完整的在悬停和列表里 */
+const shortModel = (name: string) => name.slice(name.lastIndexOf('/') + 1) || name
 
 /** 强度在按钮上的写法：用英文档位 id（low / medium / high…），比中文档位名短，各 CLI 的叫法也一致 */
 const effortShort = (id: string) => id
