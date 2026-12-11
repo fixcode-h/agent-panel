@@ -4,6 +4,7 @@
  */
 import { FRP_VERSION } from '../../../shared/tools/frp/config.ts'
 import type { FrpJob, FrpOverview, FrpStep, FrpcState } from '../../../shared/tools/frp/schema.ts'
+import { integrationState } from '../../integrations.ts'
 import { signalPages } from '../../page-events.ts'
 import { BIN_DIR, packageList } from './packages.ts'
 import { loadConfig, secretFlags } from './store.ts'
@@ -24,6 +25,21 @@ let job: FrpJob | null = null
 
 export const currentJob = () => job
 
+const CLI_TTL = 60_000
+// 模块状态：缓存，丢了重查；推送很频繁（进度每 400 毫秒），不能每次都起 aliyun 进程查登录
+let aliyunCli: { at: number; v: FrpOverview['aliyunCli'] } | undefined
+async function aliyunCliState(): Promise<FrpOverview['aliyunCli']> {
+  if (aliyunCli && Date.now() - aliyunCli.at < CLI_TTL) return aliyunCli.v
+  const s = await integrationState('aliyun').catch(() => undefined)
+  const v = { installed: !!s?.installed, authed: !!s?.authed, account: s?.account ?? '' }
+  aliyunCli = { at: Date.now(), v }
+  return v
+}
+/** 页面打开时重查一次（刚在账号授权里登录完回来） */
+export const refreshAliyunCli = () => {
+  aliyunCli = undefined
+}
+
 export async function overview(): Promise<FrpOverview> {
   const config = await loadConfig()
   return {
@@ -36,6 +52,7 @@ export async function overview(): Promise<FrpOverview> {
     mappingStates: frpc.mappings,
     job,
     windows: process.platform === 'win32',
+    aliyunCli: await aliyunCliState(),
   }
 }
 

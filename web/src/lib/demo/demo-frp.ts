@@ -12,8 +12,16 @@ import {
   rdpMapping,
   securityRules,
 } from '@shared/tools/frp/config'
-import { FrpConfig, FrpConfigSave, type FrpJob, type FrpOverview, type FrpStep } from '@shared/tools/frp/schema'
+import {
+  FrpConfig,
+  FrpConfigSave,
+  type AliyunServer,
+  type FrpJob,
+  type FrpOverview,
+  type FrpStep,
+} from '@shared/tools/frp/schema'
 import { fail } from './demo-http'
+import { demoIntegrationAuthed } from './demo-integrations'
 
 const HOST = '203.0.113.24'
 const TOKEN = 'demo-token-7f3a'
@@ -38,7 +46,7 @@ const st = {
   server: null as FrpConfig | null,
   password: true,
   panelKey: false,
-  aliyunTail: 'x9Qe',
+  aliyunTail: '',
   token: TOKEN,
   frpc: 'running' as FrpOverview['frpc']['state'],
   since: Date.now() - 1_800_000,
@@ -89,8 +97,35 @@ function overview(): FrpOverview {
       : {},
     job: st.job,
     windows: true,
+    aliyunCli: {
+      installed: true,
+      authed: demoIntegrationAuthed('aliyun'),
+      account: demoIntegrationAuthed('aliyun') ? '1234567890123456:user/demo' : '',
+    },
   }
 }
+
+/** 演示账号下的服务器：地址都在文档专用网段 */
+const SERVERS: AliyunServer[] = [
+  { kind: 'ecs', id: 'i-bp1demo0instance', name: '开发机', ip: HOST, regionId: 'cn-hangzhou', status: 'Running' },
+  {
+    kind: 'ecs',
+    id: 'i-uf6demo1instance',
+    name: '测试服',
+    ip: '203.0.113.57',
+    regionId: 'cn-shanghai',
+    status: 'Stopped',
+  },
+  {
+    kind: 'swas',
+    id: 'demo2swas0instance',
+    name: '轻量-家里',
+    ip: '198.51.100.8',
+    regionId: 'cn-shenzhen',
+    status: 'Running',
+  },
+]
+const demoReady = () => demoIntegrationAuthed('aliyun') || (!!st.aliyunTail && !!st.config.aliyun.accessKeyId)
 
 const ok = (id: string, title: string, detail = ''): FrpStep => ({ id, title, state: 'ok', detail })
 
@@ -114,9 +149,14 @@ const sshSteps = (kind: 'deploy' | 'sync') => [
   st.config.auth === 'panelKey'
     ? ok('key', '装面板密钥')
     : { id: 'key', title: '装面板密钥', state: 'skip' as const, detail: '没选面板密钥' },
-  st.config.provider === 'aliyun'
+  st.config.provider === 'aliyun' && demoReady()
     ? ok('aliyun', '阿里云安全组放行', '规则已经都在')
-    : { id: 'aliyun', title: '阿里云安全组放行', state: 'skip' as const, detail: '' },
+    : {
+        id: 'aliyun',
+        title: '阿里云安全组放行',
+        state: 'skip' as const,
+        detail: st.config.provider === 'aliyun' ? '没填 AccessKey、也没在账号授权里登录阿里云：请在控制台手动放行' : '',
+      },
   ok('frpc', '启动本机 frpc', '已连上'),
 ]
 
@@ -156,8 +196,14 @@ export function demoFrp(method: string, rest: string[], body: unknown) {
     if (p.data.clearAliyunSecret) st.aliyunTail = ''
     else if (p.data.aliyunSecret?.trim()) st.aliyunTail = p.data.aliyunSecret.trim().slice(-4)
     const moved = c.host !== st.config.host || c.sshPort !== st.config.sshPort
+    const picked = c.aliyun.instanceId !== st.config.aliyun.instanceId
     st.config = moved
-      ? { ...c, hostKey: '', deployed: {}, aliyun: { ...c.aliyun, regionId: '', instanceId: '', securityGroupId: '' } }
+      ? {
+          ...c,
+          hostKey: '',
+          deployed: {},
+          aliyun: picked ? c.aliyun : { ...c.aliyun, regionId: '', instanceId: '', securityGroupId: '', kind: '' },
+        }
       : { ...c, hostKey: st.config.hostKey, deployed: st.config.deployed }
     if (moved) st.frpc = 'off'
     return overview()
@@ -226,25 +272,39 @@ export function demoFrp(method: string, rest: string[], body: unknown) {
       st.config = { ...st.config, auth: 'askEveryTime' }
       return overview()
     case 'aliyun': {
-      if (!st.config.aliyun.accessKeyId || !st.aliyunTail) return fail('还没填阿里云 AccessKey ID 和 Secret')
+      if (!demoReady()) return fail('阿里云 CLI 没有登录：去「设置 · 账号授权」登录阿里云，或在小工具里填 AccessKey')
+      const hit = SERVERS.find((x) => x.ip === st.config.host)
+      if (!hit) return fail(`这个阿里云账号下找不到公网 IP 是 ${st.config.host} 的云服务器或轻量服务器`)
       const n = securityRules(st.config).length
+      const sg = hit.kind === 'ecs' ? 'sg-bp1demo0group' : ''
       st.config = {
         ...st.config,
         aliyun: {
           ...st.config.aliyun,
-          regionId: 'cn-hangzhou',
-          instanceId: 'i-bp1demo0instance',
-          securityGroupId: 'sg-bp1demo0group',
+          regionId: hit.regionId,
+          instanceId: hit.id,
+          securityGroupId: sg,
+          kind: hit.kind,
         },
       }
       return {
-        regionId: 'cn-hangzhou',
-        instanceId: 'i-bp1demo0instance',
-        securityGroupId: 'sg-bp1demo0group',
-        added: 0,
-        existed: n,
+        kind: hit.kind,
+        regionId: hit.regionId,
+        instanceId: hit.id,
+        securityGroupId: sg,
+        added: [],
+        existed: Array.from({ length: n }, (_, i) => `规则 ${i + 1}`),
       }
     }
+    case 'aliyun/servers':
+      if (!demoReady()) return fail('阿里云 CLI 没有登录：去「设置 · 账号授权」登录阿里云，或在小工具里填 AccessKey')
+      return {
+        items: SERVERS,
+        via: st.aliyunTail && st.config.aliyun.accessKeyId ? 'accessKey' : 'cli',
+        notes: [
+          '轻量应用服务器的接口每分钟只能调 10 次，只查了 cn-hangzhou、cn-shanghai、cn-beijing、cn-shenzhen、cn-hongkong、cn-qingdao、cn-zhangjiakou、cn-chengdu；在别的地域的请直接填 IP',
+        ],
+      }
     case 'download':
       st.job = {
         kind: 'download',

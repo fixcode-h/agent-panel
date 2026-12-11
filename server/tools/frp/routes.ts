@@ -8,13 +8,14 @@ import { toolsContract as C } from '../../../shared/api-contract/tools.ts'
 import type { FrpSshBody } from '../../../shared/tools/frp/schema.ts'
 import { log } from '../../log.ts'
 import { applyAliyunRules } from './aliyun.ts'
+import { clearAliyunServers, listAliyunServers } from './aliyun-servers.ts'
 import { connTest } from './conn-test.ts'
 import { deployOrSync, syncPreview, testLogin } from './deploy.ts'
 import { restartFrpc, stopFrpc } from './frpc.ts'
 import { ensureBinary } from './packages.ts'
 import { rdpCheck } from './rdp-check.ts'
 import { connectSsh, resolveAuth, revokePanelKey } from './ssh.ts'
-import { beginJob, clearJob, currentJob, endJob, overview, push, step } from './state.ts'
+import { beginJob, clearJob, currentJob, endJob, overview, push, refreshAliyunCli, step } from './state.ts'
 import { applySave, loadConfig, newToken, patchConfig } from './store.ts'
 
 const fail = (c: Context, e: unknown) => {
@@ -52,12 +53,17 @@ function downloadPackages() {
 
 export function frpApi() {
   const app = new Hono()
-  app.get(C.frp.path, async (c) => c.json(await overview()))
+  app.get(C.frp.path, async (c) => {
+    refreshAliyunCli()
+    return c.json(await overview())
+  })
   app.put(C.frpSave.path, async (c) => {
     const body = C.frpSave.body.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: t('配置格式不对') }, 400)
     try {
       await applySave(body.data)
+      // 换了 AccessKey：服务器列表按新账号重查
+      if (body.data.aliyunSecret || body.data.clearAliyunSecret) clearAliyunServers()
       push()
       return c.json(await overview())
     } catch (e) {
@@ -140,6 +146,14 @@ export function frpApi() {
       const r = await applyAliyunRules()
       push()
       return c.json(r)
+    } catch (e) {
+      return fail(c, e)
+    }
+  })
+  app.post(C.frpAliyunServers.path, async (c) => {
+    try {
+      const body = C.frpAliyunServers.body.safeParse(await c.req.json().catch(() => ({})))
+      return c.json(await listAliyunServers(!!(body.success && body.data.refresh)))
     } catch (e) {
       return fail(c, e)
     }

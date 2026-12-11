@@ -19,6 +19,7 @@ import { findCommand } from './exec/find-command.ts'
 import { integrationCredentialsContract as credentialsContract } from '../shared/api-contract/integration-credentials.ts'
 import { credentialHints, saveCredentials } from './secrets/integration-credentials.ts'
 import { capture, childEnv, runProcess } from './exec/process.ts'
+import { promptAnswerer } from './exec/prompt-answer.ts'
 import { log } from './log.ts'
 import { DATA_DIR } from './store.ts'
 import { installCloudflared } from './cloudflared.ts'
@@ -128,6 +129,7 @@ async function detect(def: Integration): Promise<IntegrationView> {
     account: '',
     browserAuth: def.auth.login.length > 0,
     tokenAuth: !!def.auth.token,
+    tokenFields: def.auth.tokenFields ?? [],
     canLogout: !!def.auth.logout?.length || !!def.auth.logoutFile,
     hint: def.auth.hint ?? '',
     detail: '',
@@ -163,6 +165,7 @@ function fallback(def: Integration, error: string): IntegrationView {
     account: '',
     browserAuth: def.auth.login.length > 0,
     tokenAuth: !!def.auth.token,
+    tokenFields: def.auth.tokenFields ?? [],
     canLogout: !!def.auth.logout?.length || !!def.auth.logoutFile,
     hint: def.auth.hint ?? '',
     detail: error,
@@ -256,8 +259,10 @@ async function startLogin(id: string): Promise<IntegrationLoginJob> {
     // 有的 CLI 停在「按回车打开浏览器」上，输出在 stderr 且不一定按行，这里主动敲一下
     if (!pressed && (def.auth.ready?.test(job.output) || /Press Enter/i.test(text))) press()
   }
-  // 没有 ready 规则的工具也敲一下回车：多数授权命令不读它，多写一个换行不影响
-  const readyTimer = setTimeout(press, 1_500)
+  // 没有 ready 规则的工具也敲一下回车：多数授权命令不读它，多写一个换行不影响。
+  // 按提示作答的工具（aliyun configure）不敲：多出来的回车会被下一个问题读走
+  const readyTimer = setTimeout(() => !def.auth.prompts && press(), 1_500)
+  const answer = def.auth.prompts && promptAnswerer(def.auth.prompts, (line) => job.write?.(line))
 
   poll = setInterval(async () => {
     const s = await readAuth(def).catch(() => null)
@@ -278,6 +283,7 @@ async function startLogin(id: string): Promise<IntegrationLoginJob> {
         job.write = io.write
       },
       onLine: take,
+      ...(answer && { onStdout: answer }),
       onStderr: (s) => take(s.trimEnd()),
     })
 
@@ -344,18 +350,32 @@ async function loginWithToken(id: string, token: string): Promise<IntegrationVie
   const def = getIntegration(id)
   if (!def) throw new Error(t('没有这个授权工具'))
   if (!def.auth.token) throw new Error(t('{name} 不支持用 Token 授权', { name: def.name }))
-  const clean = token.trim()
-  if (!clean || clean.length > 500 || /\s/.test(clean)) throw new Error(t('Token 不对'))
+  // 要填几项的（AccessKey ID + Secret）按换行分开传来，一项一行
+  const parts = def.auth.tokenFields?.length ? token.split('\n').map((x) => x.trim()) : [token.trim()]
+  const clean = parts.join('\n')
+  if (
+    parts.length !== Math.max(1, def.auth.tokenFields?.length ?? 0) ||
+    parts.some((x) => !x || x.length > 500 || /\s/.test(x))
+  )
+    throw new Error(t('Token 不对'))
   const bin = commandPath(def)
   if (!bin) throw new Error(t('没有检测到 {name}，先安装再授权', { name: def.name }))
+  const prompts = def.auth.prompts
+  let write: (s: string) => void = () => {}
   const r = await runProcess({
     command: bin,
     args: def.auth.token,
     cwd: homedir(),
     env: quietEnv(def),
-    // token 只从这个进程的 stdin 进去，不进参数、不写日志
-    stdin: `${clean}\n`,
     timeoutMs: 60_000,
+    // token 只从这个进程的 stdin 进去，不进参数、不写日志；一问一读的 CLI 按提示逐项作答
+    ...(prompts
+      ? {
+          keepStdinOpen: true,
+          onSpawn: (io: { write: (s: string) => void }) => (write = io.write),
+          onStdout: promptAnswerer(prompts, (line) => write(line), parts),
+        }
+      : { stdin: `${clean}\n` }),
   })
   const now = await detect(def).catch(() => null)
   if (r.code !== 0 || !now?.authed)
@@ -566,6 +586,17 @@ export async function integrationState(id: string, refresh = false) {
     version: v.version,
     path: v.installed ? (commandPath(def) ?? '') : '',
   }
+}
+
+/**
+ * 面板自己用一个已授权的 CLI 跑一条命令（例如远程桌面小工具用 aliyun 列服务器）：没装或没登录时返回 undefined。
+ * 环境变量按定义里的 env + quietEnv（关掉交互提示），工作目录是用户目录
+ */
+export async function runIntegration(id: string, args: string[], timeoutMs = 30_000) {
+  const def = getIntegration(id)
+  const state = await integrationState(id)
+  if (!def || !state?.authed || !state.path) return undefined
+  return capture(state.path, args, homedir(), quietEnv(def), timeoutMs)
 }
 
 /** 令牌缓存：每次请求都起一个 gh 进程太慢；拿不到时短一点再试（用户可能刚授权） */

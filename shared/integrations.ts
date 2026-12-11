@@ -44,6 +44,16 @@ export interface Integration {
     login: string[]
     /** 用粘贴的 token 授权，token 从 stdin 传入 */
     token?: string[]
+    /**
+     * token 授权要填几项（例如阿里云的 AccessKey ID + Secret）：界面按这里给几个输入框，
+     * 各项按顺序换进 prompts 回答里的 {1}、{2}；不给时就是一个 token 输入框、整串从 stdin 进
+     */
+    tokenFields?: IntegrationTokenField[]
+    /**
+     * 交互式提问的回答（登录和 token 授权都用）：输出里出现 match 时写一行 reply（server/exec/prompt-answer.ts）。
+     * 给了它就不再「1.5 秒后敲一下回车」：一问一读的 CLI 多敲一个回车会被下一个问题读走
+     */
+    prompts?: { match: RegExp; reply: string }[]
     /** 退出登录 */
     logout?: string[]
     /** 退出登录就是删掉这个文件（相对用户目录），没有退出命令时用它 */
@@ -90,6 +100,14 @@ export interface IntegrationCredential {
   options?: { value: string; label: string }[]
 }
 
+/** token 授权里的一个输入框 */
+export interface IntegrationTokenField {
+  label: string
+  placeholder?: string
+  /** 密钥类：输入框打成圆点 */
+  secret: boolean
+}
+
 /** 设置页和接口里的授权状态 */
 export interface IntegrationView {
   id: string
@@ -111,6 +129,8 @@ export interface IntegrationView {
   browserAuth: boolean
   /** 支持用粘贴的 Token 授权 */
   tokenAuth: boolean
+  /** token 授权要填的几项；空数组 = 一个 Token 输入框 */
+  tokenFields: IntegrationTokenField[]
   /** 支持退出登录 */
   canLogout: boolean
   /** 没登录时给用户看的一句话（工具输出多半是英文） */
@@ -388,8 +408,75 @@ const feishu: Integration = {
   ],
 }
 
+/**
+ * 阿里云 CLI（aliyun，官方 github.com/aliyun/aliyun-cli）：授权后 Agent 可以直接用 aliyun 查和管云服务器、安全组等，
+ * 小工具「远程桌面（frp）」也用它列出 ECS 和轻量应用服务器选 IP（用户 2026-12-11 要在账号授权里加阿里云）。
+ * 命令行为按 aliyun-cli 主干源码核对（config/configure.go、hello.go），没在真实账号上跑过：
+ * - configure 一问一读（每问新建一个读取缓冲），所以按提示逐个作答（prompts），不能一次把答案全写进 stdin
+ * - 浏览器授权是 OAuth 模式（3.0.299 起）：打开登录页、回调到本机 127.0.0.1:12345–12349；只有 RAM 管理员分配过的身份能登
+ * - 没有查状态的子命令，用 sts GetCallerIdentity：已登录时退出 0、输出带 AccountId / Arn
+ * - 没有退出登录的子命令：要删就在终端里 aliyun configure delete --profile <名字>
+ */
+const aliyun: Integration = {
+  id: 'aliyun',
+  name: t('阿里云 CLI（aliyun）'),
+  description: t(
+    '授权后 Agent 可以直接用 aliyun 命令查看和管理阿里云资源（云服务器、轻量应用服务器、安全组等）；「远程桌面（frp）」也用它列出你的服务器。',
+  ),
+  command: 'aliyun',
+  versionArgs: ['version'],
+  docsUrl: 'https://help.aliyun.com/zh/cli/',
+  install: {
+    win32: 'winget install --id Alibaba.AlibabaCloudCLI',
+    darwin: 'brew install aliyun-cli',
+    linux: '/bin/bash -c "$(curl -fsSL https://aliyuncli.alicdn.com/install.sh)"',
+  },
+  setup: {
+    win32: [
+      [
+        'winget',
+        'install',
+        '--id',
+        'Alibaba.AlibabaCloudCLI',
+        '-e',
+        '--silent',
+        '--accept-source-agreements',
+        '--accept-package-agreements',
+      ],
+    ],
+    darwin: [['brew', 'install', 'aliyun-cli']],
+    linux: [['brew', 'install', 'aliyun-cli']],
+  },
+  winDirs: ['%ProgramFiles%\\Alibaba Cloud CLI', '%LOCALAPPDATA%\\Microsoft\\WinGet\\Links'],
+  auth: {
+    status: ['sts', 'GetCallerIdentity'],
+    authed: /"AccountId"/,
+    login: ['configure', '--mode', 'OAuth'],
+    token: ['configure', '--mode', 'AK'],
+    tokenFields: [
+      { label: 'AccessKey ID', placeholder: 'LTAI…', secret: false },
+      { label: 'AccessKey Secret', secret: true },
+    ],
+    prompts: [
+      // 站点默认中国站
+      { match: /OAuth Site Type[^\n]*:\s*$/, reply: '' },
+      { match: /Access Key Id \[[^\]]*\]:\s*$/, reply: '{1}' },
+      { match: /Access Key Secret \[[^\]]*\]:\s*$/, reply: '{2}' },
+      // 还没有默认地域时填杭州（之后的命令都要有地域）；已有的保留
+      { match: /Default Region Id \[\]:\s*$/, reply: 'cn-hangzhou' },
+      { match: /Default Region Id \[[^\]]+\]:\s*$/, reply: '' },
+      { match: /Default Language \[zh\|en\][^\n]*:\s*$/, reply: '' },
+    ],
+    // Arn 形如 acs:ram::<账号 ID>:user/<名字>，账号 ID 和身份一起显示
+    account: /"Arn"\s*:\s*"acs:ram::([^"]+)"/,
+    hint: t(
+      '还没有登录阿里云。点「浏览器授权」（OAuth，要 RAM 管理员先把你的身份分配给阿里云 CLI 应用），或用 AccessKey 授权（建议用只给了所需权限的 RAM 子账号）。',
+    ),
+  },
+}
+
 /** 内置的授权工具；以后加 GitLab 之类只管往这里加一份定义 */
-export const INTEGRATIONS: Integration[] = [github, cloudflared, vercel, feishu]
+export const INTEGRATIONS: Integration[] = [github, cloudflared, vercel, feishu, aliyun]
 
 export const getIntegration = (id: string) => INTEGRATIONS.find((x) => x.id === id)
 

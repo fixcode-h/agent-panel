@@ -23,3 +23,14 @@
 
 - 开机自启、frp 私密访问（stcp / visitor）、自动升级检查：二期再看。
 - 改 Windows 系统设置（开远程桌面、设账户锁定）：要管理员权限，只检查和给办法。
+
+## 补充（2026-12-11）：阿里云走「账号授权」
+
+用户要「把阿里云 CLI 加到账号授权里，frp 选阿里云时直接从账号里下拉选云服务器 / 轻量服务器的 IP」，并且「账号授权的要能给 Agent 用」。
+
+- 「账号授权」注册表（`shared/integrations.ts`）加 `aliyun`：浏览器授权跑 `aliyun configure --mode OAuth`，备用的 AccessKey 授权跑 `configure --mode AK`。aliyun 的交互提示每问一次新建一个读取器，答案不能一次性塞进 stdin，所以定义里写 `auth.prompts`（看到哪句提示答什么），`server/exec/prompt-answer.ts` 照输出逐个作答；要填几项的 token 用 `auth.tokenFields`，设置页按它出几个输入框。凭据只交给 aliyun 自己存（`~/.aliyun/config.json`），面板不保存。授权后和 gh 一样列进 Agent 的「已经授权可用的工具」。
+- frp 调阿里云接口：填了 AccessKey 用 AccessKey（原来的签名直连），否则用账号授权里登录的 CLI（`runIntegration`）。两条路同一个 `AliyunCall` 接口（`server/tools/frp/aliyun-api.ts`）。
+- 服务器下拉（`POST /tools/frp/aliyun/servers`）：ECS 全地域 `DescribeInstances`；轻量应用服务器 `swas-open ListInstances` 每个账号每分钟只能调 10 次，只查优先的 8 个地域并在下拉下面说明。结果缓存 5 分钟，可手动刷新。选中后填 IP 并记下实例、地域、类型。
+- 轻量应用服务器没有安全组，放行写进它的防火墙（`ListFirewallRules` / `CreateFirewallRule`），配置里 `aliyun.kind` 区分 `ecs` / `swas`。
+- 登录状态变化在网页里发一个窗口事件（`web/src/lib/integrations/changed.ts`），frp 页听到就重取状态，不轮询。
+- 没在真实阿里云账号上跑过：OAuth 登录要 RAM 管理员先把身份分配给阿里云 CLI 应用；CLI 的输出和轻量服务器接口按文档和源码写的。

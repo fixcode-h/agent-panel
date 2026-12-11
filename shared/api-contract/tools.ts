@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { GhDownloadJob, GhDownloadOverview, GhDownloadStart } from '../tools/gh-download.ts'
 import {
   AliyunApplyResult,
+  AliyunServerList,
   FrpConfigSave,
   FrpLoginResult,
   FrpOverview,
@@ -60,6 +61,13 @@ export const toolsContract = {
   /** 从服务器删掉面板密钥，以后改用密码 */
   frpRevokeKey: endpoint({ method: 'POST', path: '/tools/frp/revoke-key', body: FrpSshBody, res: FrpOverview }),
   frpAliyunApply: endpoint({ method: 'POST', path: '/tools/frp/aliyun', body: Empty, res: AliyunApplyResult }),
+  /** 阿里云账号下的 ECS 和轻量服务器（公网 IP 下拉）：填了 AccessKey 用它，否则用「账号授权」里的阿里云 CLI */
+  frpAliyunServers: endpoint({
+    method: 'POST',
+    path: '/tools/frp/aliyun/servers',
+    body: z.object({ refresh: z.boolean().optional() }),
+    res: AliyunServerList,
+  }),
   /** 只下载本机要用的程序包（frpc，以及按服务器架构的 frps） */
   frpDownload: endpoint({ method: 'POST', path: '/tools/frp/download', body: Empty, res: FrpOverview }),
   frpClearJob: endpoint({ method: 'POST', path: '/tools/frp/job/clear', body: Empty, res: FrpOverview }),

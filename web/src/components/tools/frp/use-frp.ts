@@ -3,6 +3,7 @@ import { t } from '@shared/i18n'
 import { toolsContract as C } from '@shared/api-contract/tools'
 import type { FrpConfig, FrpOverview } from '@shared/tools/frp/schema'
 import { call } from '@/lib/api/call'
+import { onIntegrationsChanged } from '@/lib/integrations/changed'
 import { openPageStream } from '@/lib/live/page-stream'
 import { toast } from '@/lib/toast'
 
@@ -28,6 +29,18 @@ export function useFrp() {
       return o
     })
   }
+
+  // 在「账号授权」里登录或退出阿里云后重新取一次：阿里云下拉和安全组卡片跟着变
+  useEffect(
+    () =>
+      onIntegrationsChanged((ids) => {
+        if (ids.includes('aliyun'))
+          call(C.frp)
+            .then(take)
+            .catch(() => {})
+      }),
+    [],
+  )
 
   useEffect(() => {
     call(C.frp)
