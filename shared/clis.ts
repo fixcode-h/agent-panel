@@ -235,6 +235,8 @@ export interface CliDefinition {
   cost: boolean
   /** 一条回复里的几个工具调用能不能照收（见 cli-spec 的 features.parallelTools）；不是 no 的提示词里提一句并行发 */
   parallelTools?: 'yes' | 'no' | 'unknown'
+  /** 最终答复在这一轮所有工具调用（含 end_turn）之后（见 cli-spec 的 features.finalAfterTools） */
+  finalAfterTools?: boolean
   /** 项目里每次启动会读的说明文件；第一个是还没有文件时新建的那个 */
   docs: string[]
   /** 项目设置里说明文件那一页的说明 */
