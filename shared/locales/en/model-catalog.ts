@@ -40,8 +40,8 @@ export const EN_MODEL_CATALOG: Record<string, string> = {
     'The built-in catalog ships with the panel and is checked against each vendor\'s official docs. Entries marked "Added" came from AI fill-in or an online check; they live in the supplementary catalog and override built-in entries with the same name. Context, max output and thinking effort for the three model tiers are filled in from here.',
   检查新模型: 'Check for new models',
   联网查各厂商有没有新模型: 'Look up new models from each vendor online',
-  '点了才联网：用「AI 辅助」里设置的 Agent 查各厂商的官方文档，列出目录里还没有的模型，勾选后写进补充目录。不会自动检查，也不会自动加入。':
-    'Only goes online when you click: the Agent set under "AI assist" reads each vendor\'s official docs and lists models missing from the catalog. Ticked ones are written to the supplementary catalog. Nothing is checked or added automatically.',
+  '点了才联网：用默认 Agent 查各厂商的官方文档，列出目录里还没有的模型，勾选后写进补充目录。不会自动检查，也不会自动加入。':
+    "Only goes online when you click: the default Agent reads each vendor's official docs and lists models missing from the catalog. Ticked ones are written to the supplementary catalog. Nothing is checked or added automatically.",
   '补充了 {n} 个模型': '{n} models added',
   'AI 补全和联网检查加入的模型信息写在这个文件里，和内置目录合并使用。':
     'Model info added by AI fill-in and online checks is written to this file and merged with the built-in catalog.',

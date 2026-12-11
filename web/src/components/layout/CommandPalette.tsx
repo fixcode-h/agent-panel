@@ -92,24 +92,6 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         run: toggleSidebar,
       },
       { id: 'settings', group: t('操作'), label: t('打开设置'), icon: Settings, run: () => openSettings() },
-      // 图标栏收进设置的配置页（2026-12-10）：命令面板里也能直接打开
-      { id: 'go:agents', group: t('操作'), label: t('打开角色'), icon: Bot, run: () => go({ page: 'agents' }) },
-      {
-        id: 'go:workflows',
-        group: t('操作'),
-        label: t('打开工作流'),
-        icon: WorkflowIcon,
-        run: () => go({ page: 'workflows' }),
-      },
-      {
-        id: 'go:library',
-        group: t('操作'),
-        label: t('打开 Skills'),
-        icon: Settings,
-        run: () => go({ page: 'library' }),
-      },
-      { id: 'go:mcp', group: t('操作'), label: t('打开 MCP 设置'), icon: Settings, run: () => openSettings('mcp') },
-      { id: 'go:tools', group: t('操作'), label: t('打开小工具'), icon: Settings, run: () => go({ page: 'tools' }) },
       ...projects.map((p) => ({
         id: `p:${p.id}`,
         group: t('项目'),

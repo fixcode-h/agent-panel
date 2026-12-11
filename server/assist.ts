@@ -304,12 +304,6 @@ export function assistApi(deps: {
       agents,
       categories: (await deps.categories.list()).filter((c) => c.scope !== 'workflow'),
       workflows,
-      rules:
-        input.kind === 'agent'
-          ? settings.assist.agentRules
-          : input.kind === 'workflow'
-            ? settings.assist.workflowRules
-            : '',
       subject: input.subject,
       target: target ?? undefined,
       defaultCli: defaultCli(settings),

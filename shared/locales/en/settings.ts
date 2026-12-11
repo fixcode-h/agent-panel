@@ -1,5 +1,7 @@
 /** 英文词典的一部分，键是中文原文 */
 export const EN_SETTINGS: Record<string, string> = {
+  'MCP 工具让 Agent 能连上外部的服务和数据（文档、数据库、浏览器…）。「全局」的直接写进各个 Agent 自己的配置文件，所有项目都加载；「按项目生效」的只在项目设置「能力」里打开了它的项目里，每轮对话交给 Agent。装在哪个 Agent 里由右边的开关决定；用 Agent 自己的命令装的也会列出来。':
+    "MCP tools let an agent reach outside services and data (docs, databases, browsers…). Global tools are written to each agent's own config file and load in every project; per-project tools are handed to the agent each turn, only in projects that turn them on under Capabilities in project settings. The switches on the right decide which agent has the tool. Tools installed with an agent's own commands are listed too.",
   '还有没保存的修改，确定放弃？': 'Discard unsaved changes?',
   最新: 'Newest',
   排序: 'Sort',
@@ -266,13 +268,7 @@ export const EN_SETTINGS: Record<string, string> = {
   '{name} 卸载失败': '{name} uninstall failed',
 
   // AI 创建
-  '使用的 Agent': 'Agent',
-  'AI 创建使用的 Agent': 'Agent for AI assist',
   'AI 创建使用的模型': 'Model for AI assist',
-  '例如：\n- 角色设定统一包含「职责 / 工作方式 / 交付标准」三节\n- 前端相关的角色默认用 Claude Code':
-    'For example:\n- Every role definition has three sections: Responsibilities / Way of working / Deliverables\n- Frontend roles use Claude Code by default',
-  '例如：\n- 写代码的节点都要配一个代码审查的验收流程\n- 验收最多 2 轮':
-    'For example:\n- Every coding node gets a code review step\n- At most 2 review rounds',
 
   // 数据
   '面板的配置、项目、任务记录都保存在用户目录下，和 ~/.codex、~/.claude 一样，升级或换安装位置都不受影响。':
@@ -803,7 +799,6 @@ export const EN_SETTINGS: Record<string, string> = {
   正文排版: 'Text formatting',
   控件样式: 'Controls',
   说明与技能: 'Instructions & skills',
-  'AI 辅助': 'AI helper',
   记忆与经验: 'Memory & experience',
   账号授权: 'Account sign-ins',
   // AI 处理报错
@@ -846,8 +841,8 @@ export const EN_SETTINGS: Record<string, string> = {
   // 模型目录
   模型目录: 'Model catalog',
   '未知模型用 AI 补全': 'Use AI to fill in unknown models',
-  '模型目录里没有的模型，可以在三档模型旁边点「AI 补全」，用「AI 辅助」里设置的 Agent 联网查上下文窗口、最大输出、默认和可选的思考强度。':
-    'For models missing from the catalog, click “AI fill in” next to the tiers. It uses the agent set under “AI helper” to look up the context window, max output, and default/available reasoning efforts online.',
+  '模型目录里没有的模型，可以在三档模型旁边点「AI 补全」，用默认 Agent 联网查上下文窗口、最大输出、默认和可选的思考强度。':
+    'For models missing from the catalog, click “AI fill in” next to the tiers. It uses the default agent to look up the context window, max output, and default/available reasoning efforts online.',
   补充目录: 'Supplement file',
   '上下文低于 {min}：Agent 模式光系统提示词和工具定义就约 44K，一次读几个大文件就可能刚压缩完又满（压缩抖动），这一轮会失败。':
     'Context is below {min}: in Agent mode the system prompt and tool definitions alone take about 44K, so reading a few large files at once can refill the context right after compaction (autocompact thrashing) and fail the turn.',
@@ -1753,16 +1748,7 @@ export const EN_SETTINGS: Record<string, string> = {
   角色没指定模型时用: 'Used when a role sets no model',
   'AI 补全模型信息': 'Fill in model info with AI',
   目录里没有的模型联网查: 'Looks up models missing from the catalog online',
-  '在角色和工作流页面用 Agent 对话生成或优化配置。':
-    'Generate or refine configs by chatting with an agent on the Roles and Workflows pages.',
-  '默认用默认 Agent': 'Uses the default agent',
-  'Agent 按固定格式输出，面板校验通过后才能应用。':
-    'The agent replies in a fixed format; it can only be applied after the panel validates it.',
   '默认用这个 Agent 的默认模型': "Uses this agent's default model",
-  角色规则: 'Role rules',
-  加进创建角色的提示词: 'Added to the prompt when creating roles',
-  工作流规则: 'Workflow rules',
-  加进创建工作流的提示词: 'Added to the prompt when creating workflows',
   '读取 web/src/cart.ts 第 1 到 48 行': 'Read web/src/cart.ts lines 1–48',
   深色文字亮度: 'Dark text brightness',
   深色主题下主文字有多白: 'How bright primary text is in dark theme',

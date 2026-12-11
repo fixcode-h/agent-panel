@@ -208,7 +208,7 @@ export function Optimizer({
       ),
     [clis, settings],
   )
-  const pref = settings?.assist.cli || (settings ? defaultCli(settings) : '')
+  const pref = settings ? defaultCli(settings) : ''
   const [cli, setCli] = useState(() => usable.find((c) => c.id === pref)?.id ?? usable[0]?.id ?? '')
   const [request, setRequest] = useState('')
   const [job, setJob] = useState<DocJob | null>(null)

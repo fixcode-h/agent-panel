@@ -56,12 +56,11 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     await check(e, '首页-示例-手机宽度', ['试试这些'])
     await e.close()
   }
-  // 总览、计划这些功能页在最左边的图标栏里（只有图标，名字在读屏名和悬停提示）；
-  // 角色、工作流、Skills、MCP、小工具 2026-12-10 收进了设置，图标栏里不该再有
+  // 总览、计划、角色、工作流这些功能页在最左边的图标栏里（只有图标，名字在读屏名和悬停提示）；
+  // 2026-12-10 曾把后五个收进设置，2026-12-11 用户要求放回图标栏
   const bar = p.locator('nav[aria-label="功能栏"]')
-  if (!(await bar.getByRole('button', { name: '计划', exact: true }).count())) errors.push('首页：图标栏里没有「计划」')
-  for (const name of ['角色', '工作流', 'Skills', 'MCP 工具', '小工具'])
-    if (await bar.getByRole('button', { name, exact: true }).count()) errors.push(`首页：图标栏里还有「${name}」`)
+  for (const name of ['计划', '角色', '工作流', 'Skills', 'MCP 工具', '小工具'])
+    if (!(await bar.getByRole('button', { name, exact: true }).count())) errors.push(`首页：图标栏里没有「${name}」`)
   // 左侧栏不再有独立的「文件」入口：文件的入口只在项目页右侧的文件面板里
   if (
     await p

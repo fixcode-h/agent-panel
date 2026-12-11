@@ -403,17 +403,6 @@ export const Settings = z.object({
    * 存模型 id；找不到时界面显示「未配置单价」，不拿 0 冒充
    */
   usagePricingModel: z.string().default(DEFAULT_PRICING_MODEL),
-  /** AI 创建 / 优化 Agent 和工作流 */
-  assist: z
-    .object({
-      /** 默认用哪个 CLI；为空时用第一个已安装的 */
-      cli: z.string().default(''),
-      model: z.string().trim().default(''),
-      /** 用户补充的创建规则，会加进提示词 */
-      agentRules: z.string().max(8000).default(''),
-      workflowRules: z.string().max(8000).default(''),
-    })
-    .default({ cli: '', model: '', agentRules: '', workflowRules: '' }),
   experience: ExperienceSettings, // 项目经验：总开关、自动学习、提炼用的模型（shared/experience.ts）
 })
 export type Settings = z.infer<typeof Settings>

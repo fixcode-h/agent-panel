@@ -2,7 +2,7 @@ import { Suspense, useEffect, useState, type SetStateAction } from 'react'
 import type { Settings } from '@shared/schema'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
-import { useData, useNav } from '@/lib/data'
+import { useData } from '@/lib/data'
 import { useModelCatalog } from '@/lib/model-catalog'
 import { useAutosave } from '@/lib/useAutosave'
 import { onSettingsReloaded } from '@/lib/ui-actions'
@@ -26,7 +26,6 @@ import { SettingsSearchResults } from '@/components/settings/SettingsSearch'
 import { CliSection } from '@/components/settings/CliSection'
 import { GeneralSection } from '@/components/settings/GeneralSection'
 import { DefaultAgentSection } from '@/components/settings/DefaultAgentSection'
-import { AssistSection } from '@/components/settings/AssistSection'
 import { SummarySettingsSection } from '@/components/settings/SummarySettingsSection'
 import { AgentSubNav, SettingsMainNav } from '@/components/settings/SettingsNav'
 import { cliPage, sectionOf, sectionsFor, type Section } from '@/components/settings/settings-sections'
@@ -85,14 +84,13 @@ interface SectionCtx {
 function SettingsBody({
   initial,
   section,
-  onSection: pickSection,
+  onSection,
 }: {
   initial: Settings
   section: string
   onSection: (s: string) => void
 }) {
   const { settings: liveSettings, setSettings, clis, refreshClis } = useData()
-  const { go, closeSettings } = useNav()
   const [general, setGeneral] = useState(() => toGeneralDraft(initial))
   const patchGeneral = (p: Partial<GeneralDraft>) => setGeneral((g) => ({ ...g, ...p }))
   const [form, setForm] = useState(() => toSettingsForm(initial))
@@ -107,19 +105,6 @@ function SettingsBody({
   const pluginPages = pp.usePluginParamPages()
   const mcpPages = useMcpPages()
   const SECTIONS = sectionsFor(cli.ordered, pluginPages, mcpPages).filter((s) => !(demo && s.id === 'network'))
-  // 整页的配置页（角色、工作流……）：关掉设置、打开那一页，设置里不切过去
-  const onSection = (id: string) => {
-    const page = SECTIONS.find((s) => s.id === id)?.page
-    if (!page) return pickSection(id)
-    closeSettings()
-    go({ page })
-  }
-  // 外面用 openSettings('agents') 打开时也转过去
-  useEffect(() => {
-    if (SECTIONS.some((s) => s.id === section && s.page)) onSection(section)
-    // 只按要打开的那一页转一次；onSection、SECTIONS 每次渲染都是新的
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [section])
   const catalogInfo = useModelCatalog()
 
   const checks = generalChecks(general)
@@ -140,8 +125,7 @@ function SettingsBody({
     setSettings(await api.saveSettings({ ...value, ...patch }))
   }
 
-  // 整页的配置页不在设置里显示（openSettings('agents') 这类入口由上面的 onSection 转走），落回第一页
-  const cur = SECTIONS.find((s) => s.id === sectionOf(section) && !s.page) ?? SECTIONS[0]
+  const cur = SECTIONS.find((s) => s.id === sectionOf(section)) ?? SECTIONS[0]
   const inCli = cliPage(cur)
   const inPlugin = pp.pluginParamsPage(cur.id)
   // 「部署」那份和这一版不同时，左栏的「Agent」和二级列表的「部署」都亮点（侧栏「设置」读同一份派生值）
@@ -328,8 +312,6 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
 
       {cur.id === 'categories' && <ProjectCategoryList />}
       {cur.id === 'categories' && <TagsSection />}
-
-      {cur.id === 'assist' && <AssistSection cli={cli} assist={form.assist} onAssist={setPart('assist')} />}
     </Suspense>
   )
 }

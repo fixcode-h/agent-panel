@@ -123,7 +123,14 @@ export function ActivityBar({ dark, onToggleTheme }: { dark: boolean; onToggleTh
       )}
       <span aria-hidden className={sep} />
       {NAV.map((n) => (
-        <Item key={n.id} icon={n.icon} label={n.label} on={route.page === n.id} onClick={() => go({ page: n.id })} />
+        <Item
+          key={n.id}
+          icon={n.icon}
+          label={n.label}
+          on={route.page === n.id}
+          dot={n.id === 'library' ? sharedUpdateHint(skillUpd) : undefined}
+          onClick={() => go({ page: n.id })}
+        />
       ))}
       {/* 插件的整页（插件接口 2）：和通用功能页隔开另起一组，插件关掉或删掉后这一组就没了 */}
       {pages.length > 0 && <span aria-hidden className={sep} />}
@@ -140,7 +147,7 @@ export function ActivityBar({ dark, onToggleTheme }: { dark: boolean; onToggleTh
       <Item
         icon={Settings}
         label={t('设置')}
-        dot={update ? t('有新版本') : (deployedUpdateHint(skillUpd) ?? sharedUpdateHint(skillUpd))}
+        dot={update ? t('有新版本') : deployedUpdateHint(skillUpd)}
         onClick={() => openSettings(update ? 'update' : undefined)}
       />
     </nav>

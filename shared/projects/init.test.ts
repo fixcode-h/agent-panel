@@ -31,7 +31,6 @@ const ctx: AssistContext = {
   agents: [],
   categories: [],
   workflows: [general, bugfix, review],
-  rules: '',
   projectPath: '/code/shop',
   defaultWorkflowIds: ['w-general'],
   platform: 'linux',
