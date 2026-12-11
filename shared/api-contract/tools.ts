@@ -6,6 +6,8 @@ import { GhDownloadJob, GhDownloadOverview, GhDownloadStart } from '../tools/gh-
 import {
   AliyunApplyResult,
   AliyunServerList,
+  FrpsAction,
+  FrpsStatus,
   FrpConfigSave,
   FrpLoginResult,
   FrpOverview,
@@ -70,5 +72,14 @@ export const toolsContract = {
   }),
   /** 只下载本机要用的程序包（frpc，以及按服务器架构的 frps） */
   frpDownload: endpoint({ method: 'POST', path: '/tools/frp/download', body: Empty, res: FrpOverview }),
+  /** 登录服务器查 frps 的情况（装没装、版本、运行、端口、日志） */
+  frpsStatus: endpoint({ method: 'POST', path: '/tools/frp/frps/status', body: FrpSshBody, res: FrpsStatus }),
+  /** 重启 / 停止 / 启动服务器上的 frps */
+  frpsAction: endpoint({
+    method: 'POST',
+    path: '/tools/frp/frps/action',
+    body: FrpSshBody.extend({ action: FrpsAction }),
+    res: FrpsStatus,
+  }),
   frpClearJob: endpoint({ method: 'POST', path: '/tools/frp/job/clear', body: Empty, res: FrpOverview }),
 }

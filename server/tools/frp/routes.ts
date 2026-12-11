@@ -12,10 +12,21 @@ import { clearAliyunServers, listAliyunServers } from './aliyun-servers.ts'
 import { connTest } from './conn-test.ts'
 import { deployOrSync, syncPreview, testLogin } from './deploy.ts'
 import { restartFrpc, stopFrpc } from './frpc.ts'
+import { checkFrps, frpsAction } from './frps-status.ts'
 import { ensureBinary } from './packages.ts'
 import { rdpCheck } from './rdp-check.ts'
 import { connectSsh, resolveAuth, revokePanelKey } from './ssh.ts'
-import { beginJob, clearJob, currentJob, endJob, overview, push, refreshAliyunCli, step } from './state.ts'
+import {
+  beginJob,
+  clearJob,
+  currentJob,
+  endJob,
+  overview,
+  push,
+  refreshAliyunCli,
+  setFrpsStatus,
+  step,
+} from './state.ts'
 import { applySave, loadConfig, newToken, patchConfig } from './store.ts'
 
 const fail = (c: Context, e: unknown) => {
@@ -61,7 +72,9 @@ export function frpApi() {
     const body = C.frpSave.body.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: t('配置格式不对') }, 400)
     try {
-      await applySave(body.data)
+      const saved = await applySave(body.data)
+      // 换了服务器（部署结果被清掉）：上一台的 frps 状态不再作数
+      if (!saved.deployed.version) setFrpsStatus(null)
       // 换了 AccessKey：服务器列表按新账号重查
       if (body.data.aliyunSecret || body.data.clearAliyunSecret) clearAliyunServers()
       push()
@@ -105,6 +118,22 @@ export function frpApi() {
   app.post(C.frpStop.path, async (c) => {
     await stopFrpc()
     return c.json(await overview())
+  })
+  app.post(C.frpsStatus.path, async (c) => {
+    try {
+      return c.json(await checkFrps((await sshBody(c)).password))
+    } catch (e) {
+      return fail(c, e)
+    }
+  })
+  app.post(C.frpsAction.path, async (c) => {
+    const body = C.frpsAction.body.safeParse(await c.req.json().catch(() => ({})))
+    if (!body.success) return c.json({ error: t('参数不对') }, 400)
+    try {
+      return c.json(await frpsAction(body.data.action, body.data.password))
+    } catch (e) {
+      return fail(c, e)
+    }
   })
   app.post(C.frpConnTest.path, async (c) => {
     try {

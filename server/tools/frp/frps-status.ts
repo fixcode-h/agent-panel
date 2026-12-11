@@ -1,0 +1,144 @@
+/**
+ * 服务器上 frps 的情况和操作（用户 2026-12-11：「能看到 frps 的状态、可以刷新，支持重启、更新等操作」）。
+ * 每次都是登录服务器现查：systemd 的状态、版本记录、连接端口有没有在听、最近的服务日志。
+ * 查到装着面板的 frps 而配置里没记部署（换过地址、在别的电脑上部署过），顺手记上，页面就显示「重新部署」而不是「部署到服务器」。
+ */
+import { t } from '../../../shared/i18n.ts'
+import { REMOTE_BIN, REMOTE_DIR, REMOTE_SERVICE, configError } from '../../../shared/tools/frp/config.ts'
+import type { FrpConfig, FrpsAction, FrpsStatus } from '../../../shared/tools/frp/schema.ts'
+import { log } from '../../log.ts'
+import { connectSsh, resolveAuth, runAsRoot, type SshConn } from './ssh.ts'
+import { setFrpsStatus } from './state.ts'
+import { loadConfig, patchConfig, putSecret } from './store.ts'
+
+const LOG_MARK = 'AGENT_PANEL_LOG'
+
+/** 服务器上跑的查询脚本：一行一个 键=值，最后是日志 */
+export function statusScript(bindPort: number) {
+  return [
+    `test -x ${REMOTE_BIN} && echo BIN=1 || echo BIN=0`,
+    `echo "VER=$(cat ${REMOTE_DIR}/version 2>/dev/null)"`,
+    `echo "ACTIVE=$(systemctl is-active ${REMOTE_SERVICE} 2>/dev/null)"`,
+    `echo "ENABLED=$(systemctl is-enabled ${REMOTE_SERVICE} 2>/dev/null)"`,
+    `echo "SINCE=$(systemctl show ${REMOTE_SERVICE} -p ActiveEnterTimestamp --value 2>/dev/null)"`,
+    `echo "MEM=$(systemctl show ${REMOTE_SERVICE} -p MemoryCurrent --value 2>/dev/null)"`,
+    `(ss -ltnH "sport = :${bindPort}" 2>/dev/null | grep -q .) && echo LISTEN=1 || echo LISTEN=0`,
+    'echo "UNAME=$(uname -m)"',
+    'echo "OS=$( (. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME") || uname -s)"',
+    `echo ${LOG_MARK}`,
+    `journalctl -u ${REMOTE_SERVICE} -n 40 --no-pager -o short-iso 2>/dev/null || true`,
+  ].join('\n')
+}
+
+/** 解析查询脚本的输出 */
+export function parseStatus(out: string, now = Date.now()): FrpsStatus {
+  const i = out.indexOf(LOG_MARK)
+  const head = i >= 0 ? out.slice(0, i) : out
+  const kv = new Map<string, string>()
+  for (const line of head.split('\n')) {
+    const m = /^([A-Z]+)=(.*)$/.exec(line.trim())
+    if (m) kv.set(m[1], m[2].trim())
+  }
+  const version = kv.get('VER') ?? ''
+  const installed = kv.get('BIN') === '1' && !!version
+  const mem = Number(kv.get('MEM'))
+  const active = installed ? kv.get('ACTIVE') || 'unknown' : ''
+  return {
+    checkedAt: now,
+    error: '',
+    installed,
+    version: installed ? version : '',
+    active,
+    enabled: kv.get('ENABLED') === 'enabled',
+    since: active === 'active' && kv.get('SINCE') && kv.get('SINCE') !== 'n/a' ? kv.get('SINCE')! : '',
+    // MemoryCurrent 没开内存统计时是一个特别大的数（UINT64_MAX）
+    memory: Number.isFinite(mem) && mem > 0 && mem < 2 ** 50 ? mem : 0,
+    listening: kv.get('LISTEN') === '1',
+    os: kv.get('OS') ?? '',
+    arch: kv.get('UNAME') ?? '',
+    log:
+      i >= 0
+        ? out
+            .slice(i + LOG_MARK.length)
+            .split('\n')
+            .map((l) => l.trimEnd())
+            .filter((l) => l && !/^-- (No entries|Logs begin)/.test(l))
+            .slice(-40)
+        : [],
+  }
+}
+
+/** 查到的和配置里记的部署对不上时改配置：装着就记上版本，没装（服务器重装过）就清掉 */
+async function syncDeployed(c: FrpConfig, s: FrpsStatus) {
+  if (s.installed && (c.deployed.version !== s.version || !c.deployed.arch)) {
+    await patchConfig((x) => {
+      x.deployed = { version: s.version, arch: s.arch, os: s.os, at: x.deployed.at ?? Date.now() }
+    })
+    log.info('frp', '服务器上已经装着 frps，记为已部署', { version: s.version })
+  } else if (!s.installed && c.deployed.version) {
+    await patchConfig((x) => {
+      x.deployed = {}
+    })
+    log.info('frp', '服务器上没有面板装的 frps，清掉部署记录')
+  }
+}
+
+async function withConn<T>(password: string | undefined, fn: (conn: SshConn, c: FrpConfig) => Promise<T>) {
+  const c = await loadConfig()
+  const err = configError(c)
+  if (err) throw new Error(err)
+  const conn = await connectSsh(c, await resolveAuth(c, password))
+  try {
+    if (password && c.auth === 'savedPassword') await putSecret('sshPassword', password)
+    return await fn(conn, c)
+  } finally {
+    conn.client.end()
+  }
+}
+
+async function readStatus(conn: SshConn, c: FrpConfig) {
+  const r = await runAsRoot(conn, statusScript(c.bindPort))
+  const s = parseStatus(r.out)
+  await syncDeployed(c, s)
+  setFrpsStatus(s)
+  return s
+}
+
+/** 登录服务器查 frps；登录不上时把原因记在状态上（页面显示），也抛给调用方 */
+export async function checkFrps(password?: string): Promise<FrpsStatus> {
+  try {
+    return await withConn(password, readStatus)
+  } catch (e) {
+    const msg = (e as Error).message
+    setFrpsStatus({
+      checkedAt: Date.now(),
+      error: msg,
+      installed: false,
+      version: '',
+      active: '',
+      enabled: false,
+      since: '',
+      memory: 0,
+      listening: false,
+      os: '',
+      arch: '',
+      log: [],
+    })
+    throw e
+  }
+}
+
+/** 重启 / 停止 / 启动服务器上的 frps，做完再查一遍 */
+export async function frpsAction(action: FrpsAction, password?: string): Promise<FrpsStatus> {
+  return withConn(password, async (conn, c) => {
+    const r = await runAsRoot(conn, `systemctl ${action} ${REMOTE_SERVICE} 2>&1; sleep 1`)
+    log.info('frp', `frps ${action}`, { code: r.code })
+    if (r.code !== 0)
+      throw new Error(t('服务器上 {action} frps 失败：{log}', { action, log: r.out.trim().slice(-400) }))
+    return readStatus(conn, c)
+  })
+}
+
+/** 部署、同步后顺手查一遍（同一个密码；失败只记日志，作业结果不受影响） */
+export const refreshAfterJob = (password?: string) =>
+  checkFrps(password).catch((e) => log.warn('frp', '部署后查 frps 状态失败', { error: (e as Error).message }))

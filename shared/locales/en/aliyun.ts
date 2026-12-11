@@ -33,7 +33,6 @@ export const EN_ALIYUN: Record<string, string> = {
   '阿里云 CLI 没有登录：去「设置 · 账号授权」登录阿里云，或在小工具里填 AccessKey':
     'The Alibaba Cloud CLI is not signed in: sign in under Settings · Accounts, or enter an AccessKey in the tool',
   '阿里云 CLI 的输出不是 JSON：{out}': 'The Alibaba Cloud CLI output is not JSON: {out}',
-  'ECS {region}：{msg}': 'ECS {region}: {msg}',
   '轻量应用服务器：{msg}': 'Simple Application Server: {msg}',
   '轻量应用服务器的接口每分钟只能调 10 次，只查了 {regions}；在别的地域的请直接填 IP':
     'The Simple Application Server API allows only 10 calls a minute, so only {regions} were checked; for other regions enter the IP directly',

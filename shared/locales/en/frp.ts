@@ -62,7 +62,6 @@ export const EN_FRP: Record<string, string> = {
   '已装面板密钥，不用输密码': 'Panel key installed; no password needed',
   '服务器 SSH 密码': 'Server SSH password',
   云服务器: 'Cloud server',
-  '已部署 frps {version}（{os} {arch}）': 'frps {version} deployed ({os} {arch})',
   云服务器类型: 'Server type',
   阿里云: 'Alibaba Cloud',
   '其他 Linux 服务器': 'Other Linux server',
