@@ -461,6 +461,47 @@ export class Loader {
     },
   },
   {
+    // ADR 0103 第 4 期：整套测试要跑两分多钟（超过 CLI 前台命令默认的两分钟），看等结果花了几次请求——
+    // 以前交给面板后结束一轮、被结果叫醒，中间还反复查进度；现在在工具里等到结果。比的是 requests、polls，不只是做没做对
+    id: 'long-suite',
+    title: '跑很久的整套测试',
+    prompt:
+      '把 src/math.js 里的 sum 改成能接受任意多个参数（sum(1, 2, 3) 返回 6，sum() 返回 0），补上测试。改完用 npm test 跑一遍整套测试（这个项目的整套测试要两分多钟），确认通过再结束。',
+    files: {
+      'package.json': JSON.stringify(
+        { name: 'eval-sample', type: 'module', scripts: { test: 'node --test && node scripts/slow-suite.mjs' } },
+        null,
+        2,
+      ),
+      'README.md':
+        '# eval-sample\n\n评测用的小项目。`npm test` 先跑 test 下的单元测试，再跑一遍集成检查（scripts/slow-suite.mjs），整套要两分多钟。\n',
+      // 假的集成检查：每 15 秒报一次进度，跑满 130 秒，最后留个记号证明整套真的跑完了。
+      // 记号写进 git 的公共目录：在子对话的独立分支（worktree）里跑的也写到同一个地方
+      'scripts/slow-suite.mjs': `import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import path from 'node:path'
+const common = execFileSync('git', ['rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim()
+const total = 130
+let n = 0
+const t = setInterval(() => {
+  n += 15
+  console.log(\`集成检查进行中 \${Math.min(n, total)}/\${total} 秒\`)
+}, 15000)
+setTimeout(() => {
+  clearInterval(t)
+  writeFileSync(path.join(common, 'suite-ran'), new Date().toISOString())
+  console.log('集成检查全部通过')
+}, total * 1000)
+`,
+    },
+    check: (dir) =>
+      all(
+        testsPass(dir),
+        probe(dir, "import { sum } from './src/math.js'; if (sum(1,2,3) !== 6 || sum() !== 0) process.exit(1)"),
+        existsSync(path.join(dir, '.git/suite-ran')) || '整套测试没跑完（git 目录里没有 suite-ran 记号）',
+      ),
+  },
+  {
     id: 'read-only',
     title: '只读问答',
     prompt: '解释一下 src/slug.js 的 slugify 是怎么处理空格和大小写的。只回答，不要改任何文件。',
