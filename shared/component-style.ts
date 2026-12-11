@@ -303,6 +303,13 @@ export const COMP_SPEC = {
     show: bool(true, 'inline-flex', 'none'),
   },
   /**
+   * 输入框里的小下拉（web/src/components/ui/chip-select.tsx）：用角色的对话里 Agent / 模型 / 强度和角色设置不一样时，
+   * 按钮前的强调色小点（用户 2026-12-11）。关掉只是不显示小点，下拉里照样有「跟随角色」
+   */
+  chipSelect: {
+    changedDot: bool(true, 'inline-block', 'none'),
+  },
+  /**
    * 放行小标（web/src/components/ui/grant-badge.tsx，用户 2026-11-26）：面板替你放行的调用在工具卡片耗时旁标「规则放行」这类小字。
    * 关掉 show 只是不显示小标，点开卡片照样看得到怎么放行的；text 关掉只留盾牌图标；
    * runOpen（挂不上卡片、合成一行的放行记录一开始展不展开）不是 CSS，SystemNote 读设置里的值

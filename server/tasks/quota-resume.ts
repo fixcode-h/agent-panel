@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { t } from '../../shared/i18n.ts'
 import { defaultAgent, type Task } from '../../shared/schema.ts'
 import { agentRun, cliSettings } from '../../shared/settings.ts'
-import { canPickRun, withTaskModel } from '../../shared/tasks/run.ts'
+import { withTaskModel } from '../../shared/tasks/run.ts'
 import { taskDeleted } from '../../shared/task.ts'
 import {
   QuotaResumeSettings,
@@ -93,17 +93,12 @@ export function createQuotaResume(s: TasksScope) {
     await resume(id)
   }
 
-  /** 把对话换到备用的那个 CLI / 模型上：不用角色的直接改对话的选择，用角色的记成 modelOverride（同「换个模型重试」） */
+  /** 把对话换到备用的那个 CLI / 模型上：改的是对话自己选的（同「换个模型重试」），用角色的对话角色本身不动 */
   function applySwitch(task: Task, to: QuotaFallback, current: { cli: string }) {
-    if (canPickRun(task.agentId)) {
-      task.cli = to.cli
-      task.model = to.model
-      // 换了 CLI 原来的思考强度不一定认，回到新模型的默认；同一个 CLI 留着（不认时 runner 会去掉强度重跑并写一行）
-      if (to.cli !== current.cli) task.effort = ''
-    } else {
-      if (to.cli !== current.cli) task.cli = to.cli
-      task.modelOverride = to.model ? { cli: to.cli, model: to.model } : undefined
-    }
+    task.cli = to.cli
+    task.model = to.model
+    // 换了 CLI 原来的思考强度不一定认，回到新模型的默认；同一个 CLI 留着（不认时 runner 会去掉强度重跑并写一行）
+    if (to.cli !== current.cli) task.effort = ''
   }
 
   /** 对话这一轮失败收尾后调用：不是额度 / 限流、设置没开，什么都不做 */
@@ -130,11 +125,8 @@ export function createQuotaResume(s: TasksScope) {
       state: task.quotaResume,
       limits: await getLimits(current.cli).catch(() => null),
       now,
-      // 停用的 CLI 不换；角色固定了 CLI 时只能换这个 CLI 的模型（换 CLI 就不是这个角色了）
-      usable: (f) =>
-        !!getCli(f.cli) &&
-        cliSettings(all, f.cli).enabled &&
-        (canPickRun(task.agentId) || !agent.cli || f.cli === agent.cli),
+      // 停用的 CLI 不换；用角色的对话也能换 CLI（只改这个对话，角色本身不动）
+      usable: (f) => !!getCli(f.cli) && cliSettings(all, f.cli).enabled,
     })
     const what = fail.kind === 'quota' ? t('额度用完') : t('被限流')
     if (plan.type === 'none') {

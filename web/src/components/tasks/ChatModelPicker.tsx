@@ -1,4 +1,4 @@
-import { Brain, Sparkles } from 'lucide-react'
+import { Brain } from 'lucide-react'
 import { agentRun, cliSettings, defaultSettings } from '@shared/settings'
 import { getCli, isOffEffort, type CliDefinition } from '@shared/clis'
 import { apiModelIdFor } from '@shared/accounts'
@@ -13,20 +13,28 @@ import { t } from '@shared/i18n'
 
 export type ChatRun = { cli: string; model: string; effort: string }
 
+/** 对话用的角色里决定 CLI、模型和强度的那几项（角色本身或它的副本） */
+export type RunRole = { cli: string; model: string; effort: string; name: string }
+
 /**
  * 对话用的 CLI、模型和思考强度，空值换成实际会用的默认值：
- * CLI 默认是设置里的默认 CLI；模型、思考强度先取这个 CLI 设置里的默认，
- * 没设置时取 CLI 自己标的默认模型和这个模型的默认强度，下拉里总是显示真实的值。
+ * 用角色时默认是角色的设置（和服务端 withTaskModel 同一个规则：换到角色以外的 CLI，模型、强度回到那个 CLI 的默认；
+ * 跟随默认 CLI 的角色对哪个 CLI 都按角色的档位算）。不用角色时 CLI 默认是设置里的默认 CLI，
+ * 模型、思考强度先取这个 CLI 设置里的默认，没设置时取 CLI 自己标的默认模型和这个模型的默认强度，下拉里总是显示真实的值。
+ * fromRole：现在的 CLI 下默认值是角色给的（下拉里标「（角色）」）
  */
-export function useChatRun(pick: ChatRun) {
+export function useChatRun(pick: ChatRun, role?: RunRole) {
   const { settings, clis } = useData()
   const s = settings ?? defaultSettings()
   // 只列能用的：装好了而且没在设置里停用
   const usable = clis.filter((c) => c.installed && c.enabled)
-  const defCli = (usable.find((c) => c.isDefault) ?? usable[0])?.id ?? ''
+  const fallbackCli = (usable.find((c) => c.isDefault) ?? usable[0])?.id ?? ''
+  const roleCli = role ? agentRun(role, s).cli : ''
+  const defCli = usable.some((c) => c.id === roleCli) ? roleCli : fallbackCli
   const cli = usable.some((c) => c.id === pick.cli) ? pick.cli : defCli
   const def = useCliDef(cli || undefined)
-  const base = agentRun({ cli, model: '', effort: '' }, s)
+  const fromRole = !!role && (!role.cli || role.cli === cli)
+  const base = agentRun(fromRole ? { ...role!, cli } : { cli, model: '', effort: '' }, s)
   const cs = cliSettings(s, cli)
   const picked = apiModelIdFor(pick.model, getCli(cli)?.auth, cs.api)
   const defModel = base.model || def?.models.find((m) => m.isDefault)?.id || def?.models[0]?.id || ''
@@ -36,7 +44,7 @@ export function useChatRun(pick: ChatRun) {
   const defEffort = def ? effortDefault(def, model, model === defModel ? base.effort : '') : ''
   // 换成别的模型后旧强度可能不适用（CLI 会直接报错退出），回到这个模型的默认
   const effort = efforts.some((e) => e.id === pick.effort) ? pick.effort : defEffort
-  return { usable, defCli, cli, def, defModel, defEffort, run: { cli, model, effort } }
+  return { usable, defCli, cli, def, defModel, defEffort, fromRole, run: { cli, model, effort } }
 }
 
 /** 模型的默认思考强度：CLI 设置里的、模型自己标的，都没有时取中间那档（只看这个模型支持的） */
@@ -65,7 +73,9 @@ export function useRunAuthor(run: ChatRun | undefined) {
 }
 
 /**
- * 对话时选 CLI、模型和思考强度；模型默认的那项标「（默认）」，强度只显示 CLI 的英文取值。
+ * 对话时选 CLI、模型和思考强度；默认的那项标「（默认）」，用角色时角色的那项标「（角色）」，强度只显示 CLI 的英文取值。
+ * 传了 role（用角色的对话）：空值 = 跟随角色；改过的按钮前有个强调色小点，下拉第一行「跟随角色」一点回去
+ * （用户 2026-12-11：角色只在开始时选，Agent、模型、强度随时能换）。新建对话、对话页、Chat 页共用这一份。
  * className 换掉外面那层的排法：新建对话的输入框传 contents，三个选择器直接排进工具条那一行，
  * 手机宽度下放不下就整个换到下一行，不被挤成「Claude C…」「med…」（分析稿 U9）
  */
@@ -73,52 +83,74 @@ export function ChatModelPicker({
   value,
   onChange,
   className,
+  role,
 }: {
   value: ChatRun
   onChange: (v: ChatRun) => void
   className?: string
+  /** 对话用的角色：传了就按角色的设置当默认，见 useChatRun */
+  role?: RunRole
 }) {
-  const { usable, defCli, cli, def, defModel, defEffort, run } = useChatRun(value)
+  const { usable, defCli, cli, def, defModel, defEffort, fromRole, run } = useChatRun(value, role)
   const modelName = useModelName()
   if (!usable.length) return <span className="px-2 text-footnote text-subtle">{t('没有可用的 Agent')}</span>
+  // 默认项的后缀：角色给的写「（角色）」，按钮上会去掉
+  const mark = (name: string, isRole: boolean) =>
+    isRole ? t('{name}（角色）', { name }) : t('{name}（默认）', { name })
+  // 用角色时角色的 CLI 那一项存空值（跟随角色）；不用角色时照旧存 CLI id，对话定下 CLI 后不再跟着默认 CLI 变
   const clisOpts = usable.map((c) => ({
-    value: c.id,
-    label: c.id === defCli ? t('{name}（默认）', { name: c.name }) : c.name,
+    value: role && c.id === defCli ? '' : c.id,
+    label: c.id === defCli ? mark(c.name, !!role) : c.name,
   }))
+  const pinCli = role ? value.cli : cli
   const models = def
-    ? modelOptions(def, { defaultValue: defModel, extra: [run.model], name: (m) => modelName(m, def.id) })
+    ? modelOptions(def, { defaultValue: defModel, extra: [run.model], name: (m) => modelName(m, def.id) }).map((o) =>
+        o.value === '' && fromRole ? { ...o, label: mark(modelName(defModel, def.id), true) } : o,
+      )
     : []
   // 只列这个模型支持的强度；一个都不支持（模型不能思考）时不显示这一项
   const efforts = def ? defaultEffortOptions(def, defEffort, modelEfforts(def, run.model)) : []
+  const modelValue = run.model === defModel ? '' : run.model
+  const effortVal = def ? effortValue(def, defEffort, modelEfforts(def, run.model), run.effort) : ''
+  // 「跟随角色」那一行：只在用角色、而且这一项改过时出现
+  const reset = (changed: boolean, shown: string) =>
+    role && changed ? { label: t('跟随角色「{name}」', { name: role.name }), hint: shown } : undefined
   return (
     <div className={className ?? 'flex min-w-0 items-center'}>
       <ChipSelect
-        title={t('对话用的 Agent')}
-        value={cli}
+        title={role ? t('对话用的 Agent（默认跟随角色，随时能换）') : t('对话用的 Agent')}
+        aria={t('对话用的 Agent')}
+        value={role && cli === defCli ? '' : cli}
         options={clisOpts}
-        // 换了 CLI，模型和思考强度回到那个 CLI 的默认
+        // 换了 CLI，模型和思考强度回到那个 CLI 的默认（是角色的 CLI 就回到角色的）
         onChange={(c) => onChange({ cli: c, model: '', effort: '' })}
-        dot={cliColor}
-        className="max-w-[160px]"
+        dot={(v) => cliColor(v || defCli)}
+        changed={!!role && cli !== defCli}
+        reset={reset(cli !== defCli, getCli(defCli)?.name ?? defCli)}
+        className="max-w-[180px]"
       />
       {models.length > 0 && (
         <ChipSelect
           title={t('模型')}
-          value={run.model === defModel ? '' : run.model}
+          value={modelValue}
           options={models}
           // 换了模型，思考强度回到这个模型的默认
-          onChange={(m) => onChange({ ...value, cli, model: m, effort: '' })}
-          className="max-w-[200px]"
+          onChange={(m) => onChange({ ...value, cli: pinCli, model: m, effort: '' })}
+          changed={!!role && modelValue !== ''}
+          reset={reset(fromRole && modelValue !== '', modelName(defModel, def?.id))}
+          className="max-w-[220px]"
         />
       )}
       {efforts.length > 1 && (
         <ChipSelect
           title={t('思考强度')}
-          value={effortValue(def!, defEffort, modelEfforts(def!, run.model), run.effort)}
+          value={effortVal}
           options={efforts}
-          onChange={(e) => onChange({ ...value, cli, effort: e })}
+          onChange={(e) => onChange({ ...value, cli: pinCli, effort: e })}
           icon={(e) => <EffortIcon off={isOffEffort(def, e)} />}
-          className="max-w-[160px]"
+          changed={!!role && effortVal !== ''}
+          reset={reset(fromRole && effortVal !== '', defEffort)}
+          className="max-w-[180px]"
         />
       )}
     </div>
@@ -143,64 +175,5 @@ function EffortIcon({ off }: { off: boolean }) {
   )
 }
 
-/** 模型按钮上的那一串：星芒图标 + 加粗模型名 + 大脑图标 + 强度字（输入框工具条、只读的角色模型共用） */
-function ModelFace({ model, effort, off }: { model: string; effort: string; off: boolean }) {
-  return (
-    <>
-      <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2.2} />
-      <span className="min-w-0 truncate font-semibold text-fg">{model}</span>
-      {effort && (
-        <>
-          <EffortIcon off={off} />
-          <span className="shrink-0 text-subtle">{effortShort(effort)}</span>
-        </>
-      )}
-    </>
-  )
-}
-
-const FACE =
-  'inline-flex h-[1.875rem] max-w-[220px] min-w-0 shrink items-center gap-[7px] rounded-lg pr-1.5 pl-2 text-body'
-
-/**
- * 输入框和角色徽标上显示的模型名：CLI 走 API 且这个模型在 API 设置里配了映射时显示映射到的模型
- * （用户想看实际在用的是哪个模型），名字只留最后一个「/」后面那段（provider 前缀太长、挤掉强度）
- */
-function useShownModel() {
-  const modelName = useModelName()
-  return (cli: string, model: string, fallback: string) => {
-    const mapped = model ? modelName(model, cli) : ''
-    const name = mapped && mapped !== model ? mapped : fallback
-    return name.slice(name.lastIndexOf('/') + 1) || name
-  }
-}
-
 /** 强度在按钮上的写法：用英文档位 id（low / medium / high…），比中文档位名短，各 CLI 的叫法也一致 */
 const effortShort = (id: string) => id
-
-/** 模型的显示名：CLI 列表里有就用它的名字，没有用模型 id */
-function modelName(def: CliDefinition | undefined, id: string) {
-  return def?.models.find((m) => m.id === id)?.label || id || t('默认模型')
-}
-
-/**
- * 用角色的对话：模型和思考强度跟着角色设置，输入框里只读显示（和可选的那个同一个样子，没有下拉箭头）
- */
-export function RoleModelBadge({ agent }: { agent: { cli: string; model: string; effort?: string } }) {
-  const { settings } = useData()
-  const r = agentRun(agent, settings ?? defaultSettings())
-  const def = useCliDef(r.cli || undefined)
-  const shownModel = useShownModel()
-  if (!r.cli) return null
-  const name = shownModel(r.cli, r.model, modelName(def, r.model))
-  // 角色和 CLI 设置都没指定强度时 CLI 用模型自己的默认档：照样显示出来，不留空
-  const effort = r.effort || def?.models.find((m) => m.id === r.model)?.defaultEffort || ''
-  return (
-    <span
-      className={FACE}
-      title={t('模型和思考强度跟着角色设置：{model}', { model: [r.model, effort].filter(Boolean).join(' · ') })}
-    >
-      <ModelFace model={name} effort={effort} off={isOffEffort(def, effort)} />
-    </span>
-  )
-}

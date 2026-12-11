@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { Ban, Check } from 'lucide-react'
 import { type Agent } from '@shared/schema'
 import { useData } from '@/lib/data'
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger, menuItem } from '@/components/ui/menu'
@@ -16,6 +17,10 @@ export function AgentPicker({
   onPick,
   onNone,
   noneLabel,
+  noneHint,
+  selected,
+  tag,
+  footer,
   children,
   align,
 }: {
@@ -26,6 +31,14 @@ export function AgentPicker({
   /** 选「无」：不用 Agent 角色，直接用 CLI */
   onNone?: () => void
   noneLabel?: string
+  /** 「无」那一项下面的小字 */
+  noneHint?: string
+  /** 现在选中的角色 id（空字符串是「无」）：那一项打勾 */
+  selected?: string
+  /** 角色名后的小标（例如「项目默认」） */
+  tag?: (a: Agent) => string | undefined
+  /** 列表下面的一句说明 */
+  footer?: ReactNode
   children: React.ReactNode
   align?: 'start' | 'end'
 }) {
@@ -51,9 +64,13 @@ export function AgentPicker({
           {onNone && (
             <PopoverClose className={menuItem} onClick={onNone}>
               <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-field text-xs text-subtle">
-                —
+                {noneHint ? <Ban className="h-3.5 w-3.5" /> : '—'}
               </span>
-              <span className="truncate">{noneLabel || t('无角色，直接用 Agent')}</span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate">{noneLabel || t('无角色，直接用 Agent')}</span>
+                {noneHint && <span className="truncate text-caption text-subtle">{noneHint}</span>}
+              </span>
+              {selected === '' && <Check className="h-4 w-4 shrink-0 text-accent-text" />}
             </PopoverClose>
           )}
           {groups.map((g) => (
@@ -62,10 +79,18 @@ export function AgentPicker({
               {g.items.map((a) => (
                 <PopoverClose key={a.id} className={menuItem} onClick={() => onPick(a)}>
                   <AgentAvatar icon={a.icon} cli={a.cli} size="sm" dim={!a.enabled} />
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate">{a.name}</span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate">{a.name}</span>
+                      {tag?.(a) && (
+                        <span className="shrink-0 rounded-md bg-accent-soft px-1.5 text-caption text-accent-text">
+                          {tag(a)}
+                        </span>
+                      )}
+                    </span>
                     <span className="truncate font-mono text-caption text-subtle">{modelOf(a)}</span>
                   </span>
+                  {selected === a.id && <Check className="h-4 w-4 shrink-0 text-accent-text" />}
                 </PopoverClose>
               ))}
             </div>
@@ -74,6 +99,11 @@ export function AgentPicker({
             <p className="px-2.5 py-3 text-xs text-subtle">{t('没有可选的角色，先去角色页面创建')}</p>
           )}
         </div>
+        {footer && (
+          <p className="mt-1 border-t border-line px-2.5 pt-2 pb-1 text-caption leading-relaxed text-subtle">
+            {footer}
+          </p>
+        )}
       </PopoverContent>
     </Popover>
   )

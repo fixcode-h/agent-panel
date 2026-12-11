@@ -14,32 +14,41 @@ test('能选的模型：去掉正在用的那个，顺序照模型列表；空 i
   assert.deepEqual(retryModelChoices([{ id: 'only' }], 'only'), [])
 })
 
-test('不用角色的对话：直接改 model；原来的强度新模型支持就留着，不支持（或不知道）时清掉回到默认', () => {
-  const chat = { agentId: '', effort: 'high' }
+test('换个模型重试：记成对话自己选的 CLI 和模型；原来的强度新模型支持就留着，不支持时清掉回到默认', () => {
+  const chat = { effort: 'high' }
   assert.deepEqual(retryModelPatch(chat, { cli: 'codex', model: 'm2', efforts: ['low', 'high'] }), {
+    cli: 'codex',
     model: 'm2',
     effort: 'high',
   })
-  assert.deepEqual(retryModelPatch(chat, { cli: 'codex', model: 'm2', efforts: ['low'] }), { model: 'm2', effort: '' })
-  assert.deepEqual(retryModelPatch(chat, { cli: 'codex', model: 'm2' }), { model: 'm2', effort: 'high' })
-  assert.deepEqual(retryModelPatch({ agentId: '', effort: '' }, { cli: 'codex', model: 'm2', efforts: [] }), {
-    model: 'm2',
-    effort: '',
-  })
+  assert.deepEqual(retryModelPatch(chat, { cli: 'codex', model: 'm2', efforts: ['low'] }).effort, '')
+  assert.deepEqual(retryModelPatch(chat, { cli: 'codex', model: 'm2' }).effort, 'high')
+  assert.deepEqual(retryModelPatch({ effort: '' }, { cli: 'codex', model: 'm2', efforts: [] }).effort, '')
 })
 
-test('用角色的对话：记成 modelOverride，只对这个对话生效；CLI 对不上（角色后来换了 CLI）就不用', () => {
-  const patch = retryModelPatch({ agentId: 'r', effort: '' }, { cli: 'claude', model: 'sonnet' })
-  assert.deepEqual(patch, { modelOverride: { cli: 'claude', model: 'sonnet' } })
+test('用角色的对话：没选过时用角色的；选过的盖过角色，只对这个对话生效', () => {
   const role = { id: 'r', cli: 'claude', model: 'opus', effort: 'high' }
-  const chat = { mode: 'chat', agentId: 'r', modelOverride: { cli: 'claude', model: 'sonnet' } }
-  assert.deepEqual(withTaskModel(role, chat), { ...role, model: 'sonnet' })
-  assert.equal(withTaskModel({ ...role, cli: 'codex' }, chat).model, 'opus', '角色换了 CLI：别家的模型名不传给新 CLI')
-  // 跟随默认 CLI 的角色：对话定下的 CLI 和换模型时的一致才用
-  const follow = { ...role, cli: '' }
-  assert.equal(withTaskModel(follow, { ...chat, sessionCli: 'claude' }).model, 'sonnet')
-  assert.equal(withTaskModel(follow, { ...chat, sessionCli: 'codex' }).model, 'opus')
+  const chat = { mode: 'chat', agentId: 'r', cli: '', model: '', effort: '' }
+  assert.deepEqual(withTaskModel(role, chat), role)
+  assert.deepEqual(withTaskModel(role, { ...chat, model: 'sonnet' }), { ...role, model: 'sonnet' })
+  assert.deepEqual(withTaskModel(role, { ...chat, effort: 'low' }), { ...role, effort: 'low' })
+  // 换到角色以外的 CLI：角色的模型、强度是另一家的，回到新 CLI 的默认
+  assert.deepEqual(withTaskModel(role, { ...chat, cli: 'codex' }), { ...role, cli: 'codex', model: '', effort: '' })
+  assert.deepEqual(withTaskModel(role, { ...chat, cli: 'codex', model: 'gpt' }).model, 'gpt')
+  // 选了和角色一样的 CLI：照样用角色的模型
+  assert.equal(withTaskModel(role, { ...chat, cli: 'claude' }).model, 'opus')
+  // 跟随默认 CLI 的角色：CLI 用会话所在的，模型（多半是档位）照样用角色的
+  const follow = { ...role, cli: '', model: '@high' }
+  assert.deepEqual(withTaskModel(follow, { ...chat, sessionCli: 'codex' }), { ...follow, cli: 'codex' })
+  assert.equal(withTaskModel(follow, { ...chat, cli: 'codex' }).model, '@high')
   // 别的对话、工作流不受影响
   assert.equal(withTaskModel(role, { ...chat, agentId: 'other' }), role)
   assert.equal(withTaskModel(role, { ...chat, mode: 'workflow' }), role)
+})
+
+test('不用角色的对话：CLI 选过用选的，没选用会话所在的；模型强度只看对话自己选的', () => {
+  const none = { id: '', cli: '', model: '', effort: '' }
+  const chat = { mode: 'chat', agentId: '', cli: '', model: 'm', effort: 'low', sessionCli: 'claude' }
+  assert.deepEqual(withTaskModel(none, chat), { ...none, cli: 'claude', model: 'm', effort: 'low' })
+  assert.equal(withTaskModel(none, { ...chat, cli: 'codex' }).cli, 'codex')
 })

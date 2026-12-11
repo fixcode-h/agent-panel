@@ -224,15 +224,19 @@ export const EN_TASKS: Record<string, string> = {
   '松开鼠标，插入引用': 'Release to insert the reference',
   '无角色，直接用 Agent': 'No role, use the agent directly',
   无角色: 'No role',
-  使用项目设置的角色: 'Use the project role',
-  '直接和 Agent 对话，不带角色的角色设定（点一下改回用项目设置的角色）':
-    'Chat with the agent directly, without the role’s instructions (click to use the project role again)',
-  '这个对话用「{name}」的角色设定和参数，开始后不能再改（点一下改成不用角色）':
-    'This chat uses “{name}” with its instructions and parameters and cannot be changed once started (click to use no role)',
-  '项目设置的角色已删除或停用，这个对话直接和 Agent 对话（点一下改成不用角色）':
-    'The project role was deleted or disabled, so this chat goes straight to the agent (click to use no role)',
-  '项目设置里选了「无角色」，这个对话直接和 Agent 对话；在项目设置里选一个角色才会用角色（点一下改成不用角色）':
-    'The project is set to “No role”, so this chat goes straight to the agent; pick a role in the project settings to use a role (click to use no role)',
+  '直接和 Agent 对话，不带角色设定': 'Chat with the agent directly, without role instructions',
+  项目默认: 'Project default',
+  '角色只能在开始前选，对话开始后不能再换。换角色时 Agent、模型、思考强度回到这个角色的设置。':
+    'The role can only be picked before the chat starts. Switching roles resets the agent, model and thinking effort to that role’s settings.',
+  '角色在对话开始时选定，不能再换；Agent、模型、思考强度在后面随时能换':
+    'The role was fixed when the chat started; the agent, model and thinking effort next to it can be changed any time',
+  '{name}（角色）': '{name} (role)',
+  '跟随角色「{name}」': 'Follow role “{name}”',
+  '对话用的 Agent（默认跟随角色，随时能换）':
+    'Agent for this chat (follows the role by default, can be changed any time)',
+  '模型换成 {to}（原来 {from}）': 'Model changed to {to} (was {from})',
+  '思考强度换成 {to}（原来 {from}）': 'Thinking effort changed to {to} (was {from})',
+  '{what}，从下一轮回复开始生效。': '{what}; takes effect from the next reply.',
   子对话: 'Sub-conversation',
   '子对话，{n} 个进行中，共 {total} 个': 'Sub-conversations, {n} in progress of {total}',
   关闭子对话: 'Close sub-conversation',
@@ -1378,7 +1382,6 @@ export const EN_TASKS: Record<string, string> = {
   不针对具体文件: 'Not tied to a file',
   // 输入框工具条的模型按钮
   查看流程图: 'View flow',
-  '模型和思考强度跟着角色设置：{model}': 'Model and thinking effort follow the role settings: {model}',
 
   // 会话栏（照 Claude Code）
   系统工具: 'System tools',

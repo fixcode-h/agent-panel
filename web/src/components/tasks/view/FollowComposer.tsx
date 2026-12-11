@@ -7,7 +7,6 @@ import { Loader2, RotateCw } from 'lucide-react'
 import { t } from '@shared/i18n'
 import type { Agent, TaskStep } from '@shared/schema'
 import { liveActive, type TaskLive } from '@shared/live/task-live'
-import { withTaskModel } from '@shared/tasks/run'
 import { api, type TaskPage } from '@/lib/api'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
@@ -16,7 +15,8 @@ import type { useAttachments, useFileMention } from '@/components/chat/Attachmen
 import { ChatComposer } from '@/components/chat/ChatComposer'
 import type { RichInputHandle } from '@/components/chat/RichInput'
 import type { useSlashMenu } from '@/components/chat/SlashMenu'
-import { ChatModelPicker, RoleModelBadge, type ChatRun } from '../ChatModelPicker'
+import { ChatModelPicker, type ChatRun } from '../ChatModelPicker'
+import { RoleLockChip } from '../ProjectRoleChip'
 import { continueHint } from '../composer-hint'
 import { RetryModelMenu } from '../RetryModelMenu'
 import { TaskContextRing } from '../TaskMeta'
@@ -147,13 +147,14 @@ export function FollowComposer(p: FollowComposerProps) {
             />
             {/* 插件的开关（例如 UI 设计的原画、出图方式）排在模型前面：窄栏里换行时它们和附件在一行，模型和发送键在下一行 */}
             {kit?.Toolbar && <kit.Toolbar task={task} working={kitWorking} />}
-            {/* Agent、模型、思考强度和新建对话的输入框一样放在左下角（不挪到标题栏）。不用角色的对话能换；
-              用角色的对话跟着角色设置，只读显示 */}
-            {p.byCli ? (
-              <ChatModelPicker value={p.chatRun} onChange={p.changeRun} />
-            ) : (
-              // 插件整页的窄栏里不放：角色是插件定的，模型和强度在每条回复的署名上看得到，省出位置让发送键和开关在一行
-              !kit && p.chatAgent && <RoleModelBadge agent={withTaskModel(p.chatAgent, task)} />
+            {/* Agent、模型、思考强度和新建对话的输入框一样放在左下角（不挪到标题栏），对话中随时能换（用户 2026-12-11）。
+              用角色的对话前面是锁住的角色（只在开始时选），后面三个默认跟随角色、改过的带小点。
+              插件整页的窄栏里不放角色：角色是插件定的，省出位置让发送键和开关在一行。工作流的节点跟着节点角色走，不在这里换 */}
+            {task.mode !== 'workflow' && (
+              <>
+                {!p.byCli && !kit && p.chatAgent && <RoleLockChip name={p.chatAgent.name} />}
+                <ChatModelPicker value={p.chatRun} onChange={p.changeRun} role={p.byCli ? undefined : p.chatAgent} />
+              </>
             )}
             {/* 父对话执行中点名直接发给某个子对话（分析稿 B1）：不在跑时就是普通的追问，不显示 */}
             {!task.parentTaskId && working && <SendTargetPicker taskId={task.id} kids={p.kids} />}

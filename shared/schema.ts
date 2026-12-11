@@ -8,7 +8,6 @@ import { EndTurnRecord } from './turn-end.ts'
 import { ConvBudget, TaskRuntimeFields } from './tasks/runtime-schema.ts'
 import { RolePlugins } from './role-plugins.ts'
 import { PARENT_MODE_KEYS } from './parent-modes/index.ts'
-import { ModelOverride } from './tasks/run.ts'
 import { NeedItem } from './run/need-item.ts'
 import { ContextParts, ContextSnapshot } from './context-breakdown.ts'
 import type { ProjectProposal } from './projects/init.ts'
@@ -1253,7 +1252,6 @@ export const TaskPatch = z
     cli: z.string().trim().max(40),
     model: z.string().trim().max(200),
     effort: z.string().trim().max(40),
-    modelOverride: ModelOverride, // 用角色的对话换模型（失败后「换个模型重试」），见 task-run.ts
     // 「提问」开关：Agent 有问题时交给你回答，还是让它自己选
     askUser: z.boolean(),
     // 父对话的「子对话也提问」：之后新建的子对话默认是否开启提问
@@ -2067,7 +2065,6 @@ export const TaskData = z.object({
   cli: z.string().default(''),
   model: z.string().default(''),
   effort: z.string().default(''),
-  modelOverride: ModelOverride.optional(), // 用角色的对话里用户换的模型，盖过角色的；见 task-run.ts 的 withTaskModel
   /** 「提问」开关：打开时 Agent 的提问交给用户回答，关着时让它自己选最合适的做法 */
   askUser: z.boolean().default(false),
   /**

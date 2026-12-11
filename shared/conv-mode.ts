@@ -83,7 +83,7 @@ export const pickableChatRole = (a: { enabled: boolean; origin?: string; scope?:
 
 /**
  * Chat 模式里没选角色（agentId 为空）的对话按内置「助手」跑：取它的设定、引入、参数、Skill；
- * 运行配置（CLI、模型、强度）仍按对话自己选的，所以 id 保持空字符串（canPickRun 照旧为真，Chat 页随时换模型）。
+ * 运行配置（CLI、模型、强度）仍按对话自己选的，所以 id 保持空字符串（Chat 页随时换模型）。
  * 旧对话不迁移，下一轮起就是助手；本机没有助手（演示数据、同步失败）时返回 undefined，退回无角色
  */
 export function chatRoleFor(task: ModeOf & Pick<Task, 'agentId'>, agents: Agent[]): Agent | undefined {
