@@ -52,7 +52,7 @@ interface OrchState {
   delivered: Set<string>
   /** 对话 / 节点 id → 正在等的这一批子任务 */
   batches: Map<string, Promise<HelperBatch>>
-  /** 节点 id → 叫醒它的 wait_agents（有人给它传话时提前返回，不让话晚十几分钟才到） */
+  /** 节点 id → 叫醒它的 wait_results（有人给它传话时提前返回，不让话晚十几分钟才到） */
   wakers: Map<string, () => void>
 }
 const orchStates = new WeakMap<EngineHost, OrchState>() // 模块状态：运行时，按引擎宿主记，宿主重建后从头来
@@ -197,7 +197,7 @@ export function helperOver(host: EngineHost, k: TaskStep) {
 
 /**
  * 子任务都结束了：把计划里等它们的那一步收口（kind: 'helper'）。成功标完成、失败或终止退回进行中并写清原因。
- * 按「计划里还挂着的 helper 等待」遍历，不只看这一批：老会话里 wait_agents 取走过的，这一批轮不到，那一步会永远等着
+ * 按「计划里还挂着的 helper 等待」遍历，不只看这一批：老会话里 wait_results 取走过的，这一批轮不到，那一步会永远等着
  */
 export function settleHelperWaits(host: EngineHost) {
   const { task } = host

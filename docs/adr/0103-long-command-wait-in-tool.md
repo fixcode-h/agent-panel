@@ -2,7 +2,7 @@
 
 状态：已接受（2026-12-11 用户看过设计稿后定「按推荐的来」，分期实施） · 2026-12-11
 
-- 影响范围：`shared/jobs/inline-wait.ts`、`shared/host/inline-jobs.ts`、`server/tasks/job-inline.ts`、`server/exec/wait-interrupt.ts`、`server/panel-tools/background-tools.ts`（`run_background`、`check_background`）、`server/panel-tools/build.ts`（`request_build`）、`shared/orchestra/capability-tools.ts`、`shared/command-scope.ts`（整套测试的写法）、`shared/turn-rules.ts`
+- 影响范围：`shared/jobs/inline-wait.ts`、`shared/host/inline-jobs.ts`、`server/pending/`（`waits.ts`、`registry.ts`）、`server/panel-tools/wait-results.ts`、`shared/pending/text.ts`、`server/exec/wait-interrupt.ts`、`server/panel-tools/background-tools.ts`（`run_background`、`check_background`）、`server/panel-tools/build.ts`（`request_build`）、`shared/orchestra/capability-tools.ts`、`shared/command-scope.ts`（整套测试的写法）、`shared/turn-rules.ts`
 - 关系：改写 ADR 0067 第 5 节「一分钟内能等到的在工具里等到再返回」——不再限一分钟；后台命令的用途和分流沿用「后台命令重新设计」（2026-11-12）
 - 设计稿：项目文件 `designs/长命令和等结果-设计稿.md`
 
@@ -18,7 +18,7 @@ token 基本等于「请求模型的次数 × 上下文大小」。以前的后�
 ## 决策
 
 1. **久的、吵的命令交给面板跑，默认在工具里等到结果**。`run_background` 加 `wait`：`result`（默认）等到命令结束才返回，返回的就是提炼后的结果；`detach` 马上返回、结果推回，只在有不依赖它的事要并行时用；常驻服务固定不等。`request_build` 同样等到编完（排队时间也在里面）。
-2. **等待的规矩只有一套**（`server/tasks/job-inline.ts`）：
+2. **等待的规矩只有一套**（`server/pending/waits.ts`）：
    - 保活：这些工具标 `waits`，走流式响应带进度通知；等待期间让出 API 名额、不算空闲卡住（`host.yieldSlot`，和 `wait_agents` 一样）。
    - 上限：一次最多等 25 分钟（短于 CLI 的工具超时）；CLI 没带进度令牌时 240 秒。到上限返回「还没跑完，调 check_background 接着等」，不用结束这一轮。
    - 打断：消息进正在跑的对话只有 `steerTask` 一个入口（用户插话、父子对话、队友传话），它交出消息时调 `interruptWaits`，等待提前返回，命令接着跑。
@@ -31,7 +31,13 @@ token 基本等于「请求模型的次数 × 上下文大小」。以前的后�
 
 ## 后续分期
 
-- 二期：所有异步项（后台命令、子任务、子对话、等别的对话、用户操作）进一个登记表，`wait_results` 一个入口；`wait_agents` 变别名；`end_turn`、`read_messages` 跟上。
+- 二期（已做，2026-12-11）：
+  - 等待登记挪到 `server/pending/waits.ts`（原来在 server/tasks 下、只管后台命令的那份），不只管后台命令：每一项按自己的 id 挂着，结果出来时来源先 `claim`，有工具在等就当工具结果交回、不再推信。加了「出一个回一个」（第一个结果出来后攒 2 秒）、调用方收回（`cancel`）、只挂着等打断（`hold`）、每项自带交回办法（CLI 断开时用）。
+  - 登记表 `server/pending/registry.ts`：每种来源登记「这个对话名下还有哪些没出结果」。现在两种：后台命令和编译（`background`）、等别的对话到某状态（`conv`，ADR 0099 的叫醒类等待）。新加的异步能力只登记来源，不再各做一个等待工具。
+  - `wait_results`（`server/panel-tools/wait-results.ts`）：子任务（引擎里的）和登记表里的项两路一起等，哪路先出结果都带着另一路已等到的返回；对话和工作流节点都给。`wait_agents` 是它的别名（不再列出，老会话调用照常能用）。
+  - `read_messages`：第一次查没有新消息照旧马上返回；两分钟内又来查、又有在等的结果时转成等待，等到结果或新消息一起交回。只在连着查时才转，免得节点边干活边看消息时被拦住。
+  - `end_turn`：没做完的步骤都在等结果时不再回「没有结束」，回「在等结果、这一轮直接结束」，不记成做完。
+  - 没接进来的：子对话给父对话的上报（一轮结束、请收尾）和「等你操作」。子对话一做常常是几十分钟到几小时，中间还要用户参与，父对话停在工具里等不合适，照旧结束这一轮、由面板叫醒；要等某个子对话到某状态用「等别的对话」。
 - 三期：面板学到的命令规则理清（只学正常跑完超过一分钟或输出过长的，看最近几次的多数，卡住、失败、被停的不学），项目设置里可查、可删、可固定。
 - 四期：用真实模型实跑核对请求次数。
 

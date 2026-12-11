@@ -259,7 +259,7 @@ const agent = (ctx: RunContext, id: string) => {
 const DEMO_PANEL_TOOLS: [string, number][] = [
   ['ask_user', 1900],
   ['spawn_agents', 3600],
-  ['wait_agents', 900],
+  ['wait_results', 900],
   ['run_background', 1400],
   ['set_plan', 1700],
   ['get_status', 500],

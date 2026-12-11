@@ -87,8 +87,10 @@ export interface TasksScope {
   applyAskUser: (task: Task, on: boolean, working: boolean) => Promise<void>
   applyChildAskUser: (parent: Task, on: boolean) => Promise<void>
   attachOrchestra: (taskId: string, orch: import('../../shared/engine/host.ts').Orchestra | undefined) => void
-  /** 在工具里等后台命令的登记（server/tasks/job-inline.ts） */
-  inlineJobs: ReturnType<typeof import('./job-inline.ts').createInlineJobs>
+  /** 在工具里等结果的登记（server/pending/waits.ts）：后台命令、等别的对话……结果出来时先问它有没有工具在等 */
+  inlineJobs: import('../pending/waits.ts').PendingWaits
+  /** 没出结果的异步项登记表（server/pending/registry.ts）：wait_results 按它列出要等的项 */
+  pending: import('../pending/registry.ts').PendingRegistry
   background: {
     start(input: {
       taskId: string

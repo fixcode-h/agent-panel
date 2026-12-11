@@ -133,6 +133,12 @@ export async function settle(cx: WatchCtx, waiterId: string, wid: string, state:
     back({ state, letter })
     return true
   }
+  const wake = () =>
+    void sc
+      .wakeConv(waiterId, letter, { panel: 'watch' })
+      .catch(sc.alertOn(waiterId, 'delivery', t('等的对话到了，但没能叫醒它：发一条消息或点「继续执行」会接着做')))
+  // 等的一方正停在 wait_results 里：直接当工具结果交回，不另外叫醒（CLI 断开没人收时照常叫醒）
+  if (sc.inlineJobs.claim(wid, letter, wake)) return true
   void sc
     .wakeConv(waiterId, letter, { panel: 'watch' })
     .catch(sc.alertOn(waiterId, 'delivery', t('等的对话到了，但没能叫醒它：发一条消息或点「继续执行」会接着做')))
@@ -227,6 +233,16 @@ export function createConvWatch(
   const sweep = async () => {
     for (const id of new Set([...cx.byTarget.values()].flatMap((s) => [...s]))) await evaluate(cx, id).catch(() => {})
   }
+  // 登记表里的「等别的对话」一项：这个对话还挂着的叫醒类等待（wait_results 能接着在工具里等）
+  sc.pending.register({
+    kind: 'conv',
+    open: async (taskId) => {
+      const tk = await readTask(sc, taskId)
+      return tk
+        ? openWaits(tk).flatMap((w) => (w.then === 'wake' ? [{ id: w.id, kind: 'conv', title: waitTitle(w) }] : []))
+        : []
+    },
+  })
   const off = onTaskChange((_old, next) => poke(cx, next.id))
   let timer: ReturnType<typeof setInterval> | undefined
   void sc.ready.then(async () => {

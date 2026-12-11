@@ -320,7 +320,7 @@ test('编排工具挂在面板的 MCP 上：列出工具、调用、结束后失
     'write_state',
     'spawn_agents',
     'stop_subtask',
-    'wait_agents',
+    'wait_results',
     'send_message',
     'read_messages',
     'submit_verdict',
@@ -893,7 +893,7 @@ const TOP = { ...CONV, parentOf: true }
 const CHILD = { ...CONV, child: true, canSubmit: true }
 const BG = ['run_background', 'check_background', 'stop_background']
 const LESSON_TOOLS = ['knowledge_lookup', 'knowledge_record']
-const TAIL = ['spawn_agents', 'stop_subtask', 'send_message', 'read_messages']
+const TAIL = ['spawn_agents', 'stop_subtask', 'wait_results', 'send_message', 'read_messages']
 const COORD = ['list_conversations', 'create_conversation', 'send_to_conversation']
 // 能启动工作流的父对话（planning）：起运行和操作运行的一组（server/panel-tools/workflow-tools.ts）
 const WF = [
@@ -1117,7 +1117,7 @@ const IDENTITIES: [string, object, string[]][] = [
       'write_state',
       'spawn_agents',
       'stop_subtask',
-      'wait_agents',
+      'wait_results',
       'send_message',
       'read_messages',
       'submit_verdict',
@@ -1147,7 +1147,7 @@ const IDENTITIES: [string, object, string[]][] = [
       'write_state',
       'spawn_agents',
       'stop_subtask',
-      'wait_agents',
+      'wait_results',
       'send_message',
       'read_messages',
     ],
@@ -1428,7 +1428,7 @@ test('wait_agents：一直等到做完；有人传话时提前返回且只列 id
       return { ok: true, text: 'ok' }
     },
   } as any)
-  assert.match(log[1], /做完 1 个[\s\S]*快的结论[\s\S]*还在执行：a\/sub\/\S+\n/)
+  assert.match(log[1], /做完 1 个[\s\S]*快的结论[\s\S]*还没出结果：a\/sub\/\S+。/)
   assert.doesNotMatch(log[1], /慢的结论/)
   assert.match(log[2], /做完 1 个[\s\S]*慢的结论/)
   assert.doesNotMatch(log[2], /快的结论/, '取过的不再交')
@@ -1520,9 +1520,65 @@ test('wait_agents：CLI 没带进度令牌时一次最多等 240 秒，带了照
       waits.push(ms)
       return { done: [], running: [{ id: 'h1' }], taken: 0 }
     },
+    waitPending: async () => ({ done: [], waited: [], left: [] }),
   } as never
   const r = await callOrchTool(o, 'wait_agents', {}, undefined, { progress: false })
-  assert.match(r.content[0].text, /还在执行：h1/)
-  await callOrchTool(o, 'wait_agents', {}, undefined, { progress: true })
-  assert.deepEqual(waits, [240_000, 1_500_000])
+  assert.match(r.content[0].text, /还没出结果：h1/)
+  await callOrchTool(o, 'wait_results', {}, undefined, { progress: true })
+  // 每次先不等地收一遍已经做完的（0），再按上限等
+  assert.deepEqual(waits, [0, 240_000, 0, 1_500_000])
+})
+
+test('wait_results：子任务和登记表里的项一起等，哪路先出结果都带着另一路已等到的返回；read_messages 连着查转成等待', async () => {
+  const mail: string[] = []
+  let helperWaits = 0
+  // 子任务 h1 一直在跑；后台命令 abc12345 过一会儿出结果
+  const o = {
+    canSpawn: true,
+    team: true,
+    autoReturn: false,
+    inbox: () => mail.splice(0),
+    wait: async (_ids: string[], ms: number, signal?: AbortSignal) => {
+      helperWaits++
+      if (ms > 0) await new Promise<void>((r) => signal?.addEventListener('abort', () => r()))
+      return { done: [], running: [{ id: 'h1' }], taken: 0 }
+    },
+    waitPending: async (_ids: string[], w: { ms: number; hold?: boolean }) => {
+      assert.equal(w.hold, true, '同时在等子任务：登记表这一路挂着等打断')
+      await nap(30)
+      return {
+        done: [{ id: 'abc12345', text: '成功，用时 3s' }],
+        waited: [{ id: 'abc12345', kind: 'background', title: '编译' }],
+        left: [{ id: 'w-1', kind: 'conv', title: '等「改接口」做完' }],
+      }
+    },
+  } as unknown as Orchestra
+  const got = text(await callOrchTool(o, 'wait_results', {}))
+  assert.match(got, /【后台命令 abc12345[^】]*】成功，用时 3s/)
+  assert.match(got, /还没出结果：h1、w-1（等「改接口」做完）。.*调用 wait_results 接着等/)
+  assert.equal(helperWaits, 3, '先收一遍、等、被带停后再收一遍')
+  // 第一次查没有新消息马上返回；马上又查：转成等待，等到的结果和期间来的消息一起交回
+  assert.equal(text(await callOrchTool(o, 'read_messages', {})), '没有新消息')
+  setTimeout(() => mail.push('来自「测试」的消息：接口改名了'), 10)
+  const again = text(await callOrchTool(o, 'read_messages', {}))
+  assert.match(again, /^- 来自「测试」的消息：接口改名了\n\n【后台命令 abc12345/)
+})
+
+test('end_turn：没做完的步骤都在等结果时不算被拒，告诉它这一轮直接结束', async () => {
+  const { endTurnCheck, endTurnDone, END_WAITING } = await import('../shared/end-turn.ts')
+  const step = (id: string, waiting: boolean) => ({
+    id,
+    title: id,
+    status: 'running',
+    note: '',
+    children: [],
+    waits: waiting ? [{ kind: 'background', ref: 'abc12345', label: '编译', state: 'waiting' }] : [],
+  })
+  const tk = (steps: unknown[]) => ({ plans: [{ id: 'p', steps }], steps: [], changes: [] }) as never
+  const r = endTurnCheck(tk([step('编译', true)]), 'done', '')
+  assert.equal(r.ok, true)
+  assert.ok(r.info.startsWith(END_WAITING) && !r.end, '不记成做完')
+  assert.equal(endTurnDone({ name: 'end_turn', label: '', input: '{"outcome":"done"}', output: r.info }), false)
+  // 还有不在等的步骤：照旧拒绝
+  assert.match(endTurnCheck(tk([step('编译', true), step('写代码', false)]), 'done', '').info, /没有结束/)
 })

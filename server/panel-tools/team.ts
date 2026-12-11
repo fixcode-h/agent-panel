@@ -1,7 +1,14 @@
 /**
  * 查状态、传话、共享状态：有并行的节点或子任务时才有（Orchestra.team），共享状态只在工作流运行里有
  */
+import type { Orchestra } from '../../shared/engine/host.ts'
 import { noArgs, reply, str, text, type PanelTool } from './types.ts'
+import { waitForResults } from './wait-results.ts'
+
+/** read_messages 上次查到「没有新消息」的时间（按这一轮的 Orchestra 记）：这么久内又来查就是在轮询 */
+// 模块状态：缓存，丢了没事
+const emptyReads = new WeakMap<Orchestra, number>()
+const REPEAT_MS = 120_000
 
 export const GET_STATUS: PanelTool = {
   name: 'get_status',
@@ -117,15 +124,25 @@ export const MESSAGES: PanelTool[] = [
   {
     name: 'read_messages',
     when: (o) => o.team,
+    waits: true,
     def: () => ({
       name: 'read_messages',
       title: '查看消息',
-      description: '看别的 Agent 发给你的消息（看过就清掉）。做比较久的事时中途看一下。',
+      description:
+        '看别的 Agent 发给你的消息（看过就清掉）。做比较久的事时中途看一下。没有新消息、你又在等结果（子任务、后台命令）时，连着再查会在工具里等到有结果或新消息才返回，不用隔一会儿查一次。',
       inputSchema: noArgs(),
     }),
-    call: (o) => {
+    call: async (o, _a, signal, ctx) => {
+      const list = (got: string[]) => got.map((m) => `- ${m}`).join('\n')
       const got = o.inbox()
-      return text(got.length ? got.map((m) => `- ${m}`).join('\n') : '没有新消息')
+      if (got.length) return text(list(got))
+      // 刚查过没有、马上又来查：是在等结果时轮询（每查一次都带着整份上下文请求一次）。转成等待，等到结果或新消息一起交回
+      const last = emptyReads.get(o) ?? 0
+      emptyReads.set(o, Date.now())
+      if (Date.now() - last > REPEAT_MS) return text('没有新消息')
+      const waited = (await waitForResults(o, [], signal, ctx)).text
+      const late = o.inbox()
+      return text([late.length ? list(late) : '没有新消息', waited].filter(Boolean).join('\n\n'))
     },
   },
 ]

@@ -16,7 +16,7 @@ export function capabilityTools(oc: OrchCtx) {
   const { host, ctx, self, task, helper, selfAgent, coordinator } = oc
   /** 交出去的后台命令先在工具里等一会儿：期间跑完的结果直接放进返回（shared/jobs/inline-wait.ts） */
   /**
-   * 长等待（调用方说了等多久的）期间让出 API 名额、不算空闲卡住（host.yieldSlot，和 wait_agents 一样）：
+   * 长等待（调用方说了等多久的）期间让出 API 名额、不算空闲卡住（host.yieldSlot，和 wait_results 一样）：
    * 一次可能等二十几分钟，CLI 这段时间本来就没有输出
    */
   const awaitLong = (ids: string[], ms: number, wait?: JobWait, liveOnly?: boolean) => {
@@ -107,6 +107,14 @@ export function capabilityTools(oc: OrchCtx) {
       // 这里不能等（等待上限是 0）：返回空，调用方照旧给当前状态
       if (!r.done.length && !r.stop) return ''
       return waitedJobsText(ids, r, Date.now() - t0)
+    },
+    async waitPending(ids, o) {
+      if (!host.awaitPending) return { done: [], waited: [], left: [] }
+      const go = () => host.awaitPending!(ids, o)
+      const r = await (o.ms > 0 && host.yieldSlot ? host.yieldSlot(self.id, go) : go())
+      // 出结果时面板已经把计划里等它的步骤标好了：刷新一下界面
+      if (r.done.length) host.changed(true)
+      return r
     },
     async requestBuild(note, step, children, jobWait) {
       if (helper || !ctx.chat || !host.ueBuild) return { ok: false, info: '这里不用申请编译' }

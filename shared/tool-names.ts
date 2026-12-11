@@ -16,6 +16,7 @@ const PANEL_TOOLS = (): Record<string, string> => ({
   stop_workflow: t('终止工作流'),
   spawn_agents: t('派出子任务'),
   wait_agents: t('等待子任务'),
+  wait_results: t('等结果'),
   stop_subtask: t('终止子任务'),
   run_background: t('后台命令'),
   check_background: t('查看后台命令'),

@@ -93,6 +93,24 @@ export async function buildCaps(c: TurnCapsCtx) {
       const all = !ids.length ? live() : liveOnly ? ids.filter((id) => live().includes(id)) : ids
       return { ...(await sc.inlineJobs.wait(all, ms, { taskId: task.id, signal })), ids: all }
     },
+    // wait_results：等这个对话名下登记着的没出结果的项（server/pending/），出一个回一个
+    awaitPending: async (ids, o) => {
+      const open = await sc.pending.open(task.id)
+      const waited = ids.length ? open.filter((x) => ids.includes(x.id)) : open
+      const r = await sc.inlineJobs.wait(
+        waited.map((x) => x.id),
+        o.ms,
+        {
+          taskId: task.id,
+          signal: o.signal,
+          cancel: o.cancel,
+          hold: o.hold,
+          any: true,
+        },
+      )
+      const got = new Set(r.done.map((d) => d.id))
+      return { ...r, waited, left: (await sc.pending.open(task.id)).filter((x) => !got.has(x.id)) }
+    },
     checkBackground: (id) => sc.background.check(task.id, id),
     stopBackground: (id) => sc.background.stopOne(task.id, id),
   } satisfies Partial<RealContext>

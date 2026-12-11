@@ -14,6 +14,7 @@ export const PANEL_TOOL_NAMES = [
   'stop_workflow',
   'spawn_agents',
   'wait_agents',
+  'wait_results',
   'stop_subtask',
   'run_background',
   'check_background',
@@ -109,6 +110,7 @@ export const PANEL_TOOL_ROLE: Record<PanelToolName, ToolRole> = {
   spawn_agents: 'dispatch',
   // 等子任务算干活：等回来之后写的那段才是总结，等之前那句「派出去了」只是进度说明
   wait_agents: 'work',
+  wait_results: 'work',
   stop_subtask: 'wrap',
   run_background: 'dispatch',
   check_background: 'work',

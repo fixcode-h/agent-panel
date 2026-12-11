@@ -59,8 +59,8 @@ function identityHint(o: Orchestra) {
           .map((n) => h(n, 'child'))
           .join('')
       : '')
-  // 对话里派完子任务结束这一轮就行，结果自动交回；工作流节点要自己用 wait_agents 取
-  const collect = o.autoReturn ? '派完结束这一轮，结果会自动交回' : '再用 wait_agents 取结果'
+  // 对话里派完子任务结束这一轮就行，结果自动交回；工作流节点要自己用 wait_results 等
+  const collect = o.autoReturn ? '派完结束这一轮，结果会自动交回' : '再用 wait_results 等结果'
   if (o.planning)
     return `（你有面板工具 panel：${h('finish_child', 'planning')}${h('list_conversations', 'planning')}${h('request_build', 'planning')}${h('list_peers', 'planning')}${child}get_status 查看节点状态；${state}send_message 给并行节点传话、read_messages 看别人发给你的；需要并行收集、核实或出计划时用 spawn_agents 派子任务，派完结束这一轮，结果会自动交回${common}。不要用 CLI 自带的子 Agent（Task / agent 这类工具）：要拆出去并行就用 spawn_agents，面板才能显示进度、管住并发。）`
   if (hasTool(o, 'list_conversations'))

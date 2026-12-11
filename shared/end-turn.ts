@@ -1,7 +1,7 @@
 import type { Task, TaskMessage, ToolUse } from './schema.ts'
 import type { EndTurnRecord } from './turn-end.ts'
 import { PANEL_TOOL_RE, panelToolIn, panelToolName } from './panel-tools.ts'
-import { activePlan, openWork } from './plan/index.ts'
+import { activePlan, openWork, waitingDeep } from './plan/index.ts'
 import { panelWrap } from './wrap-up.ts'
 import { stepApplies } from './test-steps.ts'
 import { doneEvidence, gateFiles, verifyGateError, type GateStep, type TurnExtra } from './done-evidence.ts'
@@ -25,6 +25,8 @@ export const SPIN_MAX = 3
 /** end_turn 的返回文字开头：界面按它分辨这次调用被拒了还是记成了卡住（面板自己写的固定标记，不是模型的文字） */
 export const END_REJECTED = '【没有结束】'
 export const END_BLOCKED = '【已记下卡点】'
+/** 只差等结果的步骤：不算做完也不算被拒，这一轮结束等结果推回 */
+export const END_WAITING = '【在等结果】'
 
 /**
  * 这条工具调用是不是面板自己的工具（end_turn、set_plan、get_status……）：各家 CLI 报上来的写法不同
@@ -71,7 +73,7 @@ export function isEndTurnTool(x: Pick<ToolUse, 'name' | 'label'>) {
 export function endTurnDone(x: Pick<ToolUse, 'name' | 'label' | 'input' | 'output' | 'failed'>) {
   if (!isEndTurnTool(x) || x.failed) return false
   const out = x.output ?? ''
-  if (out.startsWith(END_REJECTED) || out.startsWith(END_BLOCKED)) return false
+  if (out.startsWith(END_REJECTED) || out.startsWith(END_BLOCKED) || out.startsWith(END_WAITING)) return false
   return !/"outcome"\s*:\s*"blocked"/.test(x.input ?? '')
 }
 
@@ -160,6 +162,13 @@ export function endTurnCheck(
   const inline = openInlineEdit(tk)
   if (inline) return { ok: false, info: inline }
   const left = openWork(tk)
+  // 没做完的步骤都在等结果（后台命令、子对话、子任务）：不算拒绝，告诉它这一轮就这样结束、结果出来面板会推回。
+  // 以前这里按「计划没做完」拒绝，模型看到「没有结束」会再去查一遍进度（2026-12-11 实跑导出）
+  if (left.length && left.every(waitingDeep))
+    return {
+      ok: true,
+      info: `${END_WAITING}计划里没做完的 ${left.length} 步都在等结果，这一轮直接结束，不用再调用工具；结果出来面板会推回给你，到时接着做。这次不算做完。`,
+    }
   if (left.length)
     return {
       ok: false,

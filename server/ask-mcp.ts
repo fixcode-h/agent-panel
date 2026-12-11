@@ -45,7 +45,7 @@ export type Ask = (ev: AskEvent) => void
 
 /**
  * 会等很久的工具：走流式响应带心跳。这里两个是本文件自己的；面板工具在注册表上标 waits
- * （wait_agents 一次可能等到子任务全部结束，custom_tool 的保存弹窗、ask_push 等用户点卡片）
+ * （wait_results 一次可能等到子任务全部结束，custom_tool 的保存弹窗、ask_push 等用户点卡片）
  */
 const LONG_TOOLS = ['ask_user', 'wait_user_message']
 const isLong = (name: unknown) => typeof name === 'string' && (LONG_TOOLS.includes(name) || waitsLong(name))
@@ -365,7 +365,7 @@ export function askMcpApi() {
       // 提问、等下一句都可能很久：HTTP 客户端（undici 的 bodyTimeout、Node 的 http 客户端）会因为长时间没有数据
       // 断开请求，所以这些用流式响应，等待期间定期写心跳，有结果后再写回去
       if (msgs.some((m) => m?.method === 'tools/call' && isLong(m?.params?.name)))
-        // CLI 断开（工具超时、进程被停）：wait_agents 不再把结果算成已取走，留给下一次或节点结束时交回
+        // CLI 断开（工具超时、进程被停）：wait_results 不再把结果算成已取走，留给下一次或节点结束时交回
         return streamWithKeepalive(c, msgs, (signal) => Promise.all(msgs.map((m) => handle(s, m, signal))))
       const out = Array.isArray(body)
         ? (await Promise.all(body.map((m) => handle(s, m)))).filter(Boolean)

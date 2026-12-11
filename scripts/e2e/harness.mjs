@@ -195,7 +195,7 @@ export async function runShard(shardName, fn) {
     AGENT_PANEL_NO_RESPONSE_MS: '2000',
     // 对话页切走后的宽限也缩短，测试不用等一分钟
     AGENT_PANEL_PRESENCE_GRACE_MS: '1200',
-    // 编译 / 后台命令不在工具里先等（server/tasks/job-inline.ts）：用例要的是「马上返回、跑完推回」这条路
+    // 编译 / 后台命令不在工具里先等（server/pending/waits.ts）：用例要的是「马上返回、跑完推回」这条路
     AGENT_PANEL_INLINE_JOB_WAIT_MS: '0',
   }
   // 开发机的 shell 里可能恰好有 PORT（很常见的变量名）：端口由 spawn-server 决定（PORT=0 让系统分配），
