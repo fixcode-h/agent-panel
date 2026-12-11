@@ -10,6 +10,7 @@ import { IntegrationTokenBox } from './IntegrationTokenBox'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Progress } from '@/components/ui/progress'
 import { CopyText } from './parts'
 import { IntegrationCredentials } from './IntegrationCredentials'
 import { emitIntegrationsChanged } from '@/lib/integrations/changed'
@@ -356,7 +357,20 @@ function InstallBox({ job }: { job: IntegrationInstallJob }) {
           {job.status === 'done' ? t('安装完成') : job.error || t('安装没有完成')}
         </p>
       )}
-      {job.status === 'running' && (
+      {job.status === 'running' && job.percent !== undefined && (
+        <div className="flex items-center gap-2" data-install-progress>
+          <Progress
+            className="flex-1"
+            value={Math.max(0, job.percent)}
+            indeterminate={job.percent < 0}
+            label={t('下载进度')}
+          />
+          {job.percent >= 0 && (
+            <span className="w-10 text-right text-caption text-subtle tabular-nums">{job.percent}%</span>
+          )}
+        </div>
+      )}
+      {job.status === 'running' && job.percent === undefined && (
         <p className="text-caption text-subtle">{t('Windows 上可能会弹出系统的权限确认，点「是」继续。')}</p>
       )}
       {job.output && job.status !== 'done' && (
