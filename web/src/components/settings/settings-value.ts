@@ -7,14 +7,11 @@ import type { GeneralChecks, GeneralDraft } from '@/components/settings/general-
 /** 设置页上由各分区编辑、一起自动保存的几块（「常规」和 CLI 草稿另算，见 GeneralDraft、useCliDrafts） */
 export type SettingsForm = Pick<
   Settings,
-  | 'notifyChannels'
   | 'elementPicker'
   | 'proxy'
   | 'networkProxyEnabled'
   | 'githubSources'
   | 'autoCheckUpdates'
-  | 'speech'
-  | 'readAloud'
   | 'grantRemember'
   | 'appearance'
   | 'apis'
@@ -23,14 +20,11 @@ export type SettingsForm = Pick<
 >
 
 export const toSettingsForm = (initial: Settings): SettingsForm => ({
-  notifyChannels: initial.notifyChannels,
   elementPicker: initial.elementPicker,
   proxy: initial.proxy,
   networkProxyEnabled: initial.networkProxyEnabled,
   githubSources: initial.githubSources,
   autoCheckUpdates: initial.autoCheckUpdates,
-  speech: initial.speech,
-  readAloud: initial.readAloud,
   grantRemember: initial.grantRemember,
   appearance: initial.appearance,
   apis: initial.apis,
@@ -66,7 +60,6 @@ export function buildSettings({
     plugins: initial.plugins,
     openBrowser: g.openBrowser,
     requireToken: g.requireToken,
-    notifyChannels: form.notifyChannels,
     askUserDefault: g.askUserDefault,
     bugAuthor: g.bugAuthor,
     bugBar: g.bugBar,
@@ -86,8 +79,6 @@ export function buildSettings({
     stepTimeoutMinutes: c.timeout.ok ? c.timeout.n : initial.stepTimeoutMinutes,
     idleTimeoutMinutes: c.idle.ok ? c.idle.n : initial.idleTimeoutMinutes,
     childIdleAskMinutes: c.childAsk.ok ? c.childAsk.n : initial.childIdleAskMinutes,
-    speech: form.speech,
-    readAloud: form.readAloud,
     grantRemember: form.grantRemember,
     presenceGraceMinutes: c.presence.ok ? c.presence.n : initial.presenceGraceMinutes,
     childDoneKeepMinutes: c.childKeep.ok ? c.childKeep.n : initial.childDoneKeepMinutes,

@@ -12,8 +12,6 @@ import { messagesApi } from './api-messages'
 import type { CollabEvent } from '@shared/collab-timeline'
 import type { LifeReport } from '@shared/lifecycle'
 import type { TaskExport } from '@shared/tasks/export'
-import type { SpeechStatus } from '@shared/speech'
-import type { TtsStatus } from '@shared/tts'
 import type { InstalledPackage } from '@shared/cli-spec'
 import type { ProjectSuggestion } from '@shared/projects/scan'
 import type {
@@ -263,39 +261,6 @@ export const api = {
   integrationInstall: (id: string) => request<IntegrationInstallJob>(`/integrations/${id}/install`, json('POST', {})),
   integrationInstallStatus: (id: string) => request<IntegrationInstallJob | null>(`/integrations/${id}/install`),
   integrationLogout: (id: string) => request<IntegrationView>(`/integrations/${id}/logout`, json('POST', {})),
-
-  /** 本机语音输入：识别库和模型的下载状态（shared/speech.ts） */
-  speech: () => request<SpeechStatus>('/speech/status'),
-  speechCancel: () => request<SpeechStatus>('/speech/cancel', { method: 'POST' }),
-  speechModel: (id: string, action: 'download' | 'remove') =>
-    request<SpeechStatus>(`/speech/models/${id}${action === 'download' ? '/download' : ''}`, {
-      method: action === 'download' ? 'POST' : 'DELETE',
-    }),
-  /** 一段 16kHz 单声道 16 位 PCM（base64）转成文字 */
-  transcribe: (audio: string) => request<{ text: string }>('/speech/transcribe', json('POST', { audio })),
-
-  /** 本机语音朗读：开源 Kokoro 模型的下载状态（shared/tts.ts），和语音输入分开 */
-  tts: () => request<TtsStatus>('/tts/status'),
-  ttsCancel: () => request<TtsStatus>('/tts/cancel', { method: 'POST' }),
-  ttsModel: (id: string, action: 'download' | 'remove') =>
-    request<TtsStatus>(`/tts/models/${id}${action === 'download' ? '/download' : ''}`, {
-      method: action === 'download' ? 'POST' : 'DELETE',
-    }),
-  /** 把一段文字念成 WAV；音色、语速不传用设置里的（试听传还没保存的值）。演示版没有本机模型 */
-  ttsSpeak: async (
-    body: { text: string; voice?: number; speed?: number; model?: string },
-    signal?: AbortSignal,
-  ): Promise<Blob> => {
-    if (import.meta.env.VITE_DEMO) throw new Error(t('在线演示没有本机朗读模型，请在设置 → 语音朗读里改用浏览器语音'))
-    const res = await fetch('/api/tts/speak', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal,
-    })
-    if (!res.ok) await failure(res)
-    return res.blob()
-  },
 
   clis: (refresh = false) => request<CliStatus[]>(`/clis${refresh ? '?refresh=1' : ''}`),
   cliAction: (id: string, action: 'install' | 'uninstall') =>

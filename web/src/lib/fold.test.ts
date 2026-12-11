@@ -18,7 +18,6 @@ import {
   splitFolds,
   toggleSegOpen,
   pinnedInFolds,
-  unfoldedText,
   type FoldLayout,
 } from './fold.ts'
 import {
@@ -261,8 +260,6 @@ test('foldLayout：报告在两次收尾动作中间也留在外面（用户 202
   // 第二行折叠条带着那次失败
   const second = l.items[2]
   assert.equal(second.kind === 'fold' && second.failed, 1)
-  // 朗读念报告和最后那句
-  assert.equal(unfoldedText(reportedCase()), `${REPORT}\n\n这一轮到此结束，等子对话推回结果再继续。`)
 })
 
 test('foldLayout：夹在派单和验收中间的汇报（列表 3 项）不收进折叠', () => {

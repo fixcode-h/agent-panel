@@ -6,45 +6,9 @@ import { z } from 'zod'
  */
 export const DESIGN_KINDS = ['game', 'web'] as const
 export type DesignKind = (typeof DESIGN_KINDS)[number]
-/**
- * 风格库里风格的类别：UI 设计的两类之外加「3D 模型」（Blender 建模用）。
- * 设计本身的类别还是 DESIGN_KINDS，模型风格不会出现在设计的风格选项里
- */
-export const STYLE_KINDS = [...DESIGN_KINDS, 'model'] as const
-export type StyleKind = (typeof STYLE_KINDS)[number]
-
-/**
- * 3D 模型风格的约束组：不同风格约束的方面不一样（卡通看描边、机械看结构），每个风格只写和它有关的组。
- * 每组若干条中文要点，按这个顺序拼成给 Agent 的说明（shared/style/rules-text.ts）
- */
-export const RULE_GROUPS = [
-  'shape',
-  'proportion',
-  'topology',
-  'detail',
-  'structure',
-  'material',
-  'outline',
-  'check',
-  'avoid',
-] as const
-export type RuleGroup = (typeof RULE_GROUPS)[number]
-export const RULE_GROUP_LABEL: Record<RuleGroup, string> = {
-  shape: '造型',
-  proportion: '比例',
-  topology: '拓扑',
-  detail: '细节',
-  structure: '结构',
-  material: '材质与着色',
-  outline: '描边',
-  check: '验收',
-  avoid: '避免',
-}
-export const StyleRule = z.object({
-  group: z.enum(RULE_GROUPS).catch('detail'),
-  text: z.string().trim().min(1).max(400),
-})
-export type StyleRule = z.infer<typeof StyleRule>
+/** 风格库里风格的类别：和设计类别一样（2026-12-11 去掉了 Blender 用的「3D 模型」一类） */
+export const STYLE_KINDS = DESIGN_KINDS
+export type StyleKind = DesignKind
 
 /**
  * 项目提示词的分类：界面上显示中文，发给生图 AI 时用英文。
@@ -75,8 +39,6 @@ export const SavedStyleInput = z.object({
   summary: z.string().trim().max(500).default(''),
   en: z.string().trim().max(4000).default(''),
   prompts: z.array(StylePrompt).max(30).default([]),
-  /** 3D 模型风格的约束要点（按约束组），UI 风格不用 */
-  rules: z.array(StyleRule).max(80).default([]),
   /**
    * 参考图：内置风格是程序自带的图（按 id 找，这里留空）；自己的风格是上传后存在数据目录 styles/ 下的文件名，
    * 经 /api/styles/<id>/image 取。只用来给人看，不发给 AI

@@ -11,15 +11,10 @@ export const EN_SETTINGS: Record<string, string> = {
   '{name}（副本）': '{name} (copy)',
   一键安装: 'Install',
   已下载: 'Downloaded',
-  '下载约 {size}': 'About {size} to download',
-  删除模型文件: 'Delete model files',
-  '删除 {name} 的模型文件？': 'Delete the model files of {name}?',
   来源: 'Source',
   '下载 {name}': 'Download {name}',
   '删除工作流「{name}」？': 'Delete workflow "{name}"?',
   '下载失败（{status}）：{url}': 'Download failed ({status}): {url}',
-  '下载 {file}': 'Downloading {file}',
-  '{name} 下载完成': '{name} downloaded',
   // 项目设置：测试步骤和 Agent 参数
   测试步骤: 'Test steps',
   停用: 'Disabled',
@@ -1565,7 +1560,6 @@ export const EN_SETTINGS: Record<string, string> = {
   向右滚动: 'Scroll right',
   读到的模型: 'Models found',
   编辑或预览: 'Edit or preview',
-  进度: 'Progress',
   更新进度: 'Update progress',
   // 设置搜索
   搜索设置: 'Search settings',
@@ -1616,7 +1610,6 @@ export const EN_SETTINGS: Record<string, string> = {
     'Monospace spaces are wide, so they are narrowed by default; spaces in code are left alone.',
   对话回复和文档正文的行距: 'Line spacing of replies and documents',
   国内镜像: 'China mirror',
-  '打不开 Hugging Face 时打开': 'Turn on when Hugging Face is unreachable',
   '相对「主题与字体 → 字号」的倍数': 'Multiple of Theme & fonts → Font size',
   '其他元素按正文等比缩放。行高在「主题与字体」里调。':
     'Other elements scale with the body text. Line height is set in Theme & fonts.',
@@ -1663,14 +1656,6 @@ export const EN_SETTINGS: Record<string, string> = {
     'The other two buttons keep working while picking: left still clicks buttons, right still opens menus.',
   抓到一个元素后也会自动退出: 'Also stops after an element is picked',
   '「{key}」+ 中键': '“{key}” + middle button',
-  '在本机把说的话转成文字，录音不上传。': 'Turns speech into text on this computer; recordings are never uploaded.',
-  输入框上多一个麦克风按钮: 'Adds a microphone button to the input box',
-  '点一下开始说话，再点一下转成文字插到光标处，录音中按 Esc 放弃。要先在下面下载一个模型。':
-    'Click to start talking, click again to insert the text at the cursor; Esc cancels while recording. Download a model below first.',
-  当前模型: 'Current model',
-  '还没下载，在下面的列表里下载': 'Not downloaded yet; download one from the list below',
-  '模型从 hf-mirror.com 下载，识别库从 npmmirror 下载。':
-    'Models download from hf-mirror.com, the recognizer from npmmirror.',
   高级: 'Advanced',
   切换后页面会重新加载: 'The page reloads after switching',
   对话和任务列表的最大宽度: 'Max width of chats and task lists',

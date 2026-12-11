@@ -207,7 +207,7 @@ function OtherSources({ onPreview }: { onPreview: (p: InstallPreview) => void })
           <Input
             aria-label={t('插件目录')}
             value={dir}
-            placeholder="/path/to/agent-plugins/blender/dist"
+            placeholder="/path/to/agent-plugins/tables/dist"
             onChange={(e) => setDir(e.target.value)}
             className="font-mono"
           />

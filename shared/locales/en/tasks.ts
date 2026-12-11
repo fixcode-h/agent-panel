@@ -1,5 +1,13 @@
 /** 英文词典的一部分，键是中文原文 */
 export const EN_TASKS: Record<string, string> = {
+  '把这个对话换成别的模型，重新执行最后一条要求':
+    'Switch this conversation to another model and run the last request again',
+  '这个 Agent 下没有别的模型可换': 'This agent has no other model to switch to',
+  换个模型重试: 'Retry with another model',
+  '{cli} 的其他模型（现在是 {model}）': 'Other {cli} models (currently {model})',
+  只有对话可以换模型重试: 'Only conversations can be retried with another model',
+  '风格库分两类：游戏 UI、网页 UI，给 UI 设计用。程序内置了一批常用风格（只读，可以复制成自己的再改），每个都有参考图，点缩略图看大图；自己的风格可以换参考图。':
+    'The style library has two kinds: game UI and web UI, used by UI design. A set of common styles ships built in (read-only; copy one to make your own). Each has a reference image; click the thumbnail to enlarge it. Your own styles can have their reference image replaced.',
   // 执行计划
   待做: 'To do',
   进行中: 'In progress',

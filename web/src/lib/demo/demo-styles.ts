@@ -21,7 +21,6 @@ const demoStyleList: SavedStyle[] = [
       { category: 'material', zh: '石刻底框、暗金描边', en: 'carved stone frames, aged gold trim' },
       { category: 'light', zh: '幽蓝符文微光', en: 'faint glowing blue runes' },
     ],
-    rules: [],
     image: '',
     createdAt: '2026-10-17T08:00:00.000Z',
     updatedAt: '2026-10-17T08:00:00.000Z',

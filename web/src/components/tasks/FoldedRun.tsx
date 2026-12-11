@@ -19,7 +19,6 @@ import {
   segOpenOf,
   splitFolds,
   toggleSegOpen,
-  unfoldedText,
 } from '@/lib/fold'
 import { componentsSnapshot, subscribeComponents } from '@/lib/appearance'
 import { staysOut } from '@/lib/fold-dispatch'
@@ -294,7 +293,6 @@ export function ChatReply({
   const { agents } = useData()
   const { modelOf } = useAgentView()
   const effortOf = useEffortOf()
-  const prefs = useDisplayPrefs()
   // 旧数据里同一个子对话的同一份汇报被写了两遍：这一轮显示前先收成一条（见 peer-dedupe）
   const list = dedupePeerReports(msgs)
   // 这一轮收尾时折到第几条消息：之后子对话的回报、后台命令结果又进来、CLI 被重新拉起来时，
@@ -414,17 +412,10 @@ export function ChatReply({
     )
   const replies = list.map(replyText).filter((x, i) => list[i].role === 'agent' && x.trim())
   const text = replies.map((x) => x.trim()).join('\n\n')
-  // 朗读只念没折叠的部分：每一段收尾后留在外面的话；不折叠的对话整轮都在外面，念全部
-  const spoken = fold
-    ? parts
-        .map((p) => unfoldedText(p, prefs))
-        .filter(Boolean)
-        .join('\n\n')
-    : text
   return (
     <>
       {hoistedAuthor && <StickyAuthor author={hoistedAuthor} />}
-      <ReplyFrame text={text} at={list.at(-1)?.at} actions={actions} always={last} speak={{ id: key, text: spoken }}>
+      <ReplyFrame text={text} at={list.at(-1)?.at} actions={actions} always={last}>
         <div className="reply-body flex flex-col gap-2">{body}</div>
       </ReplyFrame>
     </>

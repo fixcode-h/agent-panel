@@ -1,5 +1,4 @@
 import type { PromptCategory, SavedStyle } from './style-types.ts'
-import { MODEL_STYLES } from './style/model-styles.ts'
 
 /**
  * 内置风格库：游戏 UI 和网页 UI 各一批市面上常见、好用的整体美术风格，随程序一起打包。
@@ -29,7 +28,6 @@ const make = (kind: 'game' | 'web', defs: Def[]): SavedStyle[] =>
     summary: d.summary,
     en: d.en,
     prompts: d.prompts,
-    rules: [],
     image: '',
     builtin: true,
     createdAt: AT,
@@ -455,7 +453,7 @@ const WEB = make('web', [
   },
 ])
 
-/** 内置风格（游戏、网页、3D 模型）；id 都以 builtin- 开头 */
-export const BUILTIN_STYLES: SavedStyle[] = [...GAME, ...WEB, ...MODEL_STYLES]
+/** 内置风格（游戏、网页）；id 都以 builtin- 开头 */
+export const BUILTIN_STYLES: SavedStyle[] = [...GAME, ...WEB]
 
 export const isBuiltinStyle = (id: string) => id.startsWith('builtin-')

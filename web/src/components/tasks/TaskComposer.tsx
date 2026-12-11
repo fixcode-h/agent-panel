@@ -26,7 +26,6 @@ import { RichInput, type RichInputHandle } from '@/components/chat/RichInput'
 import { useDraft } from '@/components/chat/ChatComposer'
 import { AskToggle, useNewAskUser } from '@/components/chat/AskToggle'
 import { ElementPickButton } from '@/components/chat/ElementPicker'
-import { SpeechButton } from '@/components/chat/SpeechButton'
 import { ParamsChip } from '@/components/agents/ParamFields'
 import { AgentPicker } from '@/components/agents/AgentPicker'
 import { ProjectRoleChip } from './ProjectRoleChip'
@@ -360,7 +359,6 @@ export function TaskComposer({
               />
               <AskToggle value={askUser} onChange={setAskUser} className="h-8 w-8 rounded-lg" />
               <ElementPickButton onPick={chips.addQuote} rootRef={chips.dropRef} className="h-8 w-8 rounded-lg" />
-              <SpeechButton onText={(v) => editor.current?.insert(v)} className="h-8 w-8 rounded-lg" />
               {/* 角色只在新建时选（「无角色」在下拉第一项）；后面的 Agent、模型、强度随时能换 */}
               {!standalone && project && (
                 <ProjectRoleChip
