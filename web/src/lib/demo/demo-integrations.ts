@@ -13,6 +13,7 @@ const VERSION: Record<string, string> = {
   cloudflared: 'cloudflared version 2026.1.0（演示）',
   vercel: 'Vercel CLI 65.2.0（演示）',
   feishu: 'lark-cli version 1.0.100（演示）',
+  aliyun: '3.6.1（演示）',
 }
 
 /** 演示里授权后显示的账号：和真实后端的 account 一样，认不出时留空 */
@@ -20,7 +21,11 @@ const ACCOUNT: Record<string, string> = {
   github: 'demo-user',
   vercel: 'demo-vercel',
   feishu: '演示用户',
+  aliyun: '1234567890123456:user/demo',
 }
+
+/** 演示里这个工具授权了没有：别的演示后端（远程桌面列阿里云服务器）按它决定 */
+export const demoIntegrationAuthed = (id: string) => authed.has(id)
 
 /** 演示里的备用登录信息：只在内存里，和真实后端一样只回末 4 位 */
 const creds = new Map<string, Record<string, string>>()
@@ -52,6 +57,7 @@ const view = (id: string): IntegrationView => {
     account: on ? (ACCOUNT[def.id] ?? '') : '',
     browserAuth: def.auth.login.length > 0,
     tokenAuth: !!def.auth.token,
+    tokenFields: def.auth.tokenFields ?? [],
     canLogout: !!def.auth.logout?.length || !!def.auth.logoutFile,
     hint: on ? '' : (def.auth.hint ?? ''),
     detail: on ? '' : '演示：还没有授权',
@@ -73,25 +79,31 @@ function start(id: string): IntegrationLoginJob {
   const vercel = def.id === 'vercel'
   // lark-cli auth login：不在终端里时把授权网址打到 stderr，没有单独的授权码
   const feishu = def.id === 'feishu'
+  // aliyun configure --mode OAuth：打开阿里云登录页，回调到本机
+  const ali = def.id === 'aliyun'
   const job: IntegrationLoginJob = {
     id: `demo-${crypto.randomUUID()}`,
     integration: def.id,
     status: 'running',
-    url: feishu
-      ? 'https://accounts.feishu.cn/oauth/v1/device/verify?user_code=DEMO-CODE'
-      : cloudflare
-        ? 'https://dash.cloudflare.com/argotunnel'
-        : vercel
-          ? 'https://vercel.com/oauth/device?user_code=ABCD-1234'
-          : 'https://github.com/login/device',
-    code: cloudflare || feishu ? '' : 'ABCD-1234',
-    output: feishu
-      ? 'Open the following URL in your browser to authorize:\n  https://accounts.feishu.cn/oauth/v1/device/verify?user_code=DEMO-CODE'
-      : cloudflare
-        ? 'A browser window should have opened at the following URL. If it failed to open, visit it manually.'
-        : vercel
-          ? 'Visit https://vercel.com/oauth/device?user_code=ABCD-1234'
-          : '! First copy your one-time code: ABCD-1234\nPress Enter to open github.com in your browser…',
+    url: ali
+      ? 'https://signin.aliyun.com/oauth2/v1/auth?client_id=demo'
+      : feishu
+        ? 'https://accounts.feishu.cn/oauth/v1/device/verify?user_code=DEMO-CODE'
+        : cloudflare
+          ? 'https://dash.cloudflare.com/argotunnel'
+          : vercel
+            ? 'https://vercel.com/oauth/device?user_code=ABCD-1234'
+            : 'https://github.com/login/device',
+    code: cloudflare || feishu || ali ? '' : 'ABCD-1234',
+    output: ali
+      ? '现在您可以在浏览器中使用OAuth配置登录您的账户。\nhttps://signin.aliyun.com/oauth2/v1/auth?client_id=demo'
+      : feishu
+        ? 'Open the following URL in your browser to authorize:\n  https://accounts.feishu.cn/oauth/v1/device/verify?user_code=DEMO-CODE'
+        : cloudflare
+          ? 'A browser window should have opened at the following URL. If it failed to open, visit it manually.'
+          : vercel
+            ? 'Visit https://vercel.com/oauth/device?user_code=ABCD-1234'
+            : '! First copy your one-time code: ABCD-1234\nPress Enter to open github.com in your browser…',
     startedAt: Date.now(),
   }
   jobs.set(id, job)

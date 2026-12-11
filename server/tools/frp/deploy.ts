@@ -17,6 +17,7 @@ import {
 import type { FrpConfig, FrpLoginResult, FrpsDiff } from '../../../shared/tools/frp/schema.ts'
 import { log } from '../../log.ts'
 import { applyAliyunRules } from './aliyun.ts'
+import { integrationState } from '../../integrations.ts'
 import { restartFrpc } from './frpc.ts'
 import { ensureBinary } from './packages.ts'
 import { connectSsh, installPanelKey, resolveAuth, run, runAsRoot, upload, type SshConn } from './ssh.ts'
@@ -237,7 +238,10 @@ async function doDeploy(kind: 'deploy' | 'sync', password?: string) {
   }
 
   const fresh = await loadConfig()
-  if (fresh.provider === 'aliyun' && fresh.aliyun.accessKeyId) {
+  // 填了 AccessKey，或「账号授权」里登录了阿里云 CLI，就自动放行
+  const aliyunReady =
+    fresh.provider === 'aliyun' && (!!fresh.aliyun.accessKeyId || !!(await integrationState('aliyun'))?.authed)
+  if (aliyunReady) {
     step('aliyun', { state: 'run' })
     const a = await applyAliyunRules()
     step('aliyun', {
@@ -247,7 +251,7 @@ async function doDeploy(kind: 'deploy' | 'sync', password?: string) {
   } else
     step('aliyun', {
       state: 'skip',
-      detail: fresh.provider === 'aliyun' ? t('没填 AccessKey：请在控制台手动放行') : '',
+      detail: fresh.provider === 'aliyun' ? t('没填 AccessKey、也没在账号授权里登录阿里云：请在控制台手动放行') : '',
     })
 
   step('frpc', { state: 'run' })

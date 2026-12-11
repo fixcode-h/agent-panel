@@ -12,8 +12,9 @@ import { Field, Input } from '@/components/ui/input'
 import type { FrpPage } from './use-frp'
 
 /**
- * 阿里云安全组：填了 AccessKey 就在部署 / 同步时自动放行（用户 2026-12-11 定进一期）；
- * 不填也行，下面的规则照着去控制台点。Secret 加密存本机，网页只看到末 4 位
+ * 阿里云安全组（轻量应用服务器是防火墙）：在「账号授权」里登录了阿里云 CLI，或填了 AccessKey，
+ * 部署 / 同步时就自动放行（用户 2026-12-11）；都没有也行，下面的规则照着去控制台点。
+ * Secret 加密存本机，网页只看到末 4 位
  */
 export function FrpAliyunCard({ page }: { page: FrpPage }) {
   const { data, draft, patch, busy, run, aliyunSecret, setAliyunSecret } = page
@@ -22,14 +23,22 @@ export function FrpAliyunCard({ page }: { page: FrpPage }) {
   const rules = securityRules(draft)
   const ali = data.config.aliyun
   const hasSecret = !!data.secrets.aliyunSecretTail
-  const ready = !!draft.aliyun.accessKeyId && (hasSecret || !!aliyunSecret.trim()) && !!draft.host
+  const cli = data.aliyunCli.authed
+  const ready = (cli || (!!draft.aliyun.accessKeyId && (hasSecret || !!aliyunSecret.trim()))) && !!draft.host
+  const swas = draft.aliyun.kind === 'swas'
 
   return (
     <Card padding="lg" className="flex flex-col gap-5" data-frp-aliyun>
       <div className="flex flex-col gap-1">
-        <h3 className="text-heading font-semibold">{t('阿里云安全组')}</h3>
+        <h3 className="text-heading font-semibold">{swas ? t('阿里云防火墙') : t('阿里云安全组')}</h3>
         <span className="text-caption text-subtle">
-          {t('填了 AccessKey，部署和同步时自动按公网 IP 找到实例并放行下面的端口；不填就照着规则去控制台手动加')}
+          {cli
+            ? t('已在「账号授权」里登录阿里云（{account}）：部署和同步时自动放行下面的端口，AccessKey 不用填', {
+                account: data.aliyunCli.account || t('已登录'),
+              })
+            : t(
+                '在「账号授权」里登录阿里云，或填 AccessKey，部署和同步时自动按公网 IP 找到实例并放行下面的端口；都不配就照着规则去控制台手动加',
+              )}
         </span>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -83,7 +92,11 @@ export function FrpAliyunCard({ page }: { page: FrpPage }) {
         {ali.instanceId && (
           <div className="flex flex-col justify-center gap-0.5 text-caption text-subtle">
             <span>{t('实例 {id}（{region}）', { id: ali.instanceId, region: ali.regionId })}</span>
-            <span>{t('安全组 {id}', { id: ali.securityGroupId })}</span>
+            <span>
+              {ali.kind === 'swas'
+                ? t('轻量应用服务器，放行写进它的防火墙')
+                : t('安全组 {id}', { id: ali.securityGroupId })}
+            </span>
           </div>
         )}
       </div>
@@ -113,8 +126,8 @@ export function FrpAliyunCard({ page }: { page: FrpPage }) {
         {result && (
           <p className="text-caption text-success" data-frp-aliyun-result>
             {t('已放行：新加 {added} 条，原来就有 {existed} 条', {
-              added: String(result.added),
-              existed: String(result.existed),
+              added: String(result.added.length),
+              existed: String(result.existed.length),
             })}
           </p>
         )}
@@ -131,7 +144,7 @@ export function FrpAliyunCard({ page }: { page: FrpPage }) {
             variant="secondary"
             size="sm"
             disabled={!ready || !!busy}
-            title={ready ? undefined : t('先填 AccessKey ID、Secret 和服务器公网 IP')}
+            title={ready ? undefined : t('先在账号授权里登录阿里云（或填 AccessKey），再填服务器公网 IP')}
             onClick={() =>
               void run('aliyun', () => call(C.frpAliyunApply, { body: {} })).then((r) => {
                 if (r) setResult(r)

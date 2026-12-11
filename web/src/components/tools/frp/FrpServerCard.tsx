@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Field, Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
+import { FrpAliyunPicker } from './FrpAliyunPicker'
 import { FrpSteps } from './FrpSteps'
 import { FrpSyncDiff } from './FrpSyncDiff'
 import type { FrpPage } from './use-frp'
@@ -105,6 +106,8 @@ export function FrpServerCard({ page }: { page: FrpPage }) {
           />
         </Field>
       </div>
+
+      {draft.provider === 'aliyun' && <FrpAliyunPicker page={page} />}
 
       <div className="flex flex-col gap-2">
         <span className="text-xs text-muted">{t('以后怎么登录')}</span>
