@@ -55,6 +55,9 @@ const METRICS = [
   ['reviewRejects', '评审退回'],
   ['mergeFails', '合回失败'],
   ['waitMs', '等你'],
+  ['requests', '请求'],
+  ['polls', '查进度'],
+  ['letters', '推信'],
   ['tokens', 'Token'],
   ['costUsd', '费用'],
   ['ms', '耗时'],
@@ -222,6 +225,30 @@ const ACTIVE = new Set(['running', 'waiting', 'needs'])
 const busy = (tk) =>
   tk.status === 'running' || tk.working || (tk.requests ?? []).length > 0 || ACTIVE.has(tk.live?.state ?? '')
 
+/** 查进度、等结果的工具（ADR 0103 第 4 期看它们被调了几次） */
+const POLL_TOOLS = /\b(check_background|wait_results|wait_agents|read_messages)\b/
+/** 停一会儿再查的命令（sleep 30、timeout 30、Start-Sleep）：没有等待工具时模型自己轮询的样子 */
+const SLEEP_CMD = /^\s*(sleep|timeout|start-sleep)\b/i
+
+/**
+ * 等结果花了几次请求（ADR 0103 第 4 期）：requests 是 Agent 回复的条数（一次模型请求一条），
+ * polls 是查进度、等结果的工具调用和 sleep 轮询，letters 是面板把后台命令结果推回对话开的新一轮
+ */
+function waitStats(full) {
+  let requests = 0
+  let polls = 0
+  let letters = 0
+  for (const tk of full)
+    for (const m of tk.messages ?? []) {
+      if (m.role === 'agent') requests++
+      if (m.panel === 'background') letters++
+      for (const x of m.tools ?? [])
+        if (POLL_TOOLS.test(`${x.name ?? ''} ${x.label ?? ''}`) || (x.kind === 'run' && SLEEP_CMD.test(x.input ?? '')))
+          polls++
+    }
+  return { requests, polls, letters }
+}
+
 /** 跑一个任务：建样例仓库和项目、发起对话、替用户应答，等整棵对话树连续几次都停下来 */
 async function runTask(task) {
   const dir = path.join(tmp, 'repos', task.id)
@@ -292,8 +319,8 @@ async function runTask(task) {
   const err = (end.messages ?? []).findLast((m) => m.error)?.text?.split('\n')[0]
   const failed = end.status === 'failed' ? `对话失败：${err || '看面板里的报错'}` : ''
   // 有的任务还要看面板记下的状态（计划、子对话），check 的第二个参数是这一组对话的完整记录
-  const full = task.needsTasks ? await Promise.all(briefs.map((b) => call('GET', `/tasks/${b.id}`))) : []
-  const ok = task.check(dir, { tasks: full })
+  const full = await Promise.all(briefs.map((b) => call('GET', `/tasks/${b.id}`)))
+  const ok = task.check(dir, { tasks: task.needsTasks ? full : [] })
   return {
     id: task.id,
     title: task.title,
@@ -307,6 +334,7 @@ async function runTask(task) {
     reviewRejects: s.reviewRejects,
     mergeFails: s.mergeFails,
     waitMs: s.waitMs,
+    ...waitStats(full),
     tokens: s.tokens,
     costUsd: s.costUsd,
     ms: Date.now() - started,

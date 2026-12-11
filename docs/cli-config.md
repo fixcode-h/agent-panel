@@ -402,7 +402,7 @@ CLI 在自己的全局配置里按项目目录另存的 MCP 写在 `mcpStore.pro
 | `fork` | 分叉、撤回对话：`before` 能从任意一轮分叉（每轮记下自己的 id，见 `rpc.turnId`；续接原会话后按 `rpc.fork` 里带 `if: forkBefore` 的动作分叉到那一轮之前，Pi 是 `fork` 命令的 `entryId`）；`turn` 能截到某一轮（Codex，内置适配器用轮次 id）；`end` 能截到某条回复（Claude Code，参数里用 `{forkEnd}`）；`latest` 只能从最后分叉（配合 `fork` 条件的参数）；`none`（默认）带上对话记录开新会话 |
 | `autoCompact` | 自动压缩：`config` 把 token 数写进参数（规则里用 `{autoCompactTokens}`，Codex）；`env` 用环境变量 `autoCompactEnv` 告诉 CLI 百分比；`panel`（默认）面板在一轮结束后压缩 |
 | `review` | 审查改动：`native` 走 CLI 自己的审查模式（Codex，内置适配器）；`prompt`（默认）按审查要求跑一轮 |
-| `limits` | 账号额度：`query` 能主动查（配合 `rpc.limitsQuery`，Codex）；`push` 执行时 CLI 才报告（Claude Code）；`none`（默认）没有 |
+| `limits` | 账号额度：`query` 能经 RPC 主动查（配合 `rpc.limitsQuery`，Codex）；`control` 能经 stream-json 控制协议的 `get_usage` 主动查、执行中也推送（Claude Code，`server/cli/claude-usage.ts`）；`push` 执行时 CLI 才报告；`none`（默认）没有。账号登录时显示在对话 Token 用量卡片底部 |
 | `cost` | CLI 自己报每轮费用（Claude Code、Pi 为 `true`）。`false`（默认，Codex、Command Code）按模型目录里填的单价折算，没填单价就算不了费用：新建对话设费用上限时界面写明「这个模型算不了费用，只有 token 上限生效」 |
 | `limitArgs` | 设置里手动改的上限哪几项写成了参数（`context`、`maxOutput`，规则里用 `{contextWindow}`、`{maxOutput}`），例如 Codex 的 `model_context_window` |
 | `slash` | 会话里认识「/命令」「/Skill」，原样发过去；默认面板把命令文件、Skill 展开成普通要求 |

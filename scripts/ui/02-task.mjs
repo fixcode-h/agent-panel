@@ -128,6 +128,21 @@ await runShard(import.meta.filename, async (api) => {
     }
     for (const name of ['状态', '环境', '上下文', 'Token 用量', '工具调用'])
       if (!(await rail.getByRole('region', { name, exact: true }).count())) errors.push(`会话栏：没有「${name}」这一块`)
+    // 账号登录的 CLI：Token 用量卡片底部列账号额度（5 小时、每周），一个窗口一行，带百分比和多久后重置
+    {
+      const quota = rail.getByRole('region', { name: 'Token 用量', exact: true }).locator('[data-account-quota]')
+      await quota
+        .first()
+        .waitFor({ timeout: 5000 })
+        .catch(() => {})
+      if (!(await quota.count())) errors.push('Token 用量：账号登录时底部没有账号额度')
+      else {
+        const text = await quota.first().innerText()
+        for (const want of ['账号额度', '5 小时', '每周', '42%', '小时后'])
+          if (!text.includes(want)) errors.push(`Token 用量：账号额度里没有「${want}」（实际「${text}」）`)
+        if (!(await shotOf(p, quota.first(), '任务-Token用量-账号额度'))) errors.push('Token 用量：账号额度截图失败')
+      }
+    }
     // 「状态」说清现在是什么情况（见 shared/tasks/diagnosis.ts）：标题行要有一句话
     if (
       !(

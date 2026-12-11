@@ -590,8 +590,11 @@ export const CliSpec = z.object({
       autoCompact: z.enum(['config', 'env', 'panel']).default('panel'),
       /** 审查改动：native 走 CLI 自己的审查模式（内置适配器），prompt 按审查要求跑一轮 */
       review: z.enum(['native', 'prompt']).default('prompt'),
-      /** 账号额度：query 能主动查（rpc.limitsQuery），push 执行时才报告，none 没有 */
-      limits: z.enum(['query', 'push', 'none']).default('none'),
+      /**
+       * 账号额度：query 能经 RPC 主动查（rpc.limitsQuery），control 能经 stream-json 控制协议的 get_usage 主动查
+       * （Claude Code，执行中也推送），push 执行时才报告，none 没有
+       */
+      limits: z.enum(['query', 'control', 'push', 'none']).default('none'),
       /**
        * CLI 自己报这一轮花了多少钱（Claude Code 的 total_cost_usd、Pi 的 usage.cost）。不报的按模型目录里填的单价折算，
        * 没填单价就算不了费用：新建对话设费用上限时界面据此写明「只有 token 上限生效」（分析稿 A6）

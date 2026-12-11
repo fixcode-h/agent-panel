@@ -1968,13 +1968,13 @@ async function route(method: string, url: string, body: unknown): Promise<unknow
       return {
         windows: [
           {
-            id: id === 'codex' ? 'primary' : 'five_hour',
+            id: 'five_hour',
             usedPercent: 42,
             resetsAt: Date.now() + 2.4 * h,
             minutes: 300,
           },
           {
-            id: id === 'codex' ? 'secondary' : 'seven_day',
+            id: 'seven_day',
             usedPercent: 18,
             resetsAt: Date.now() + 96 * h,
             minutes: 10080,

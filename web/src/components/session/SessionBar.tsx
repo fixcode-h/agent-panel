@@ -37,7 +37,7 @@ export function SessionBar({
   projectName?: string
   /** 打开对话设置；子对话、工作流任务没有 */
   onSettings?: () => void
-  /** 「环境」标题行右端的入口：切分支、独立分支、CLI 额度（输入框下面原来那块收到这里） */
+  /** 「环境」标题行右端的入口：切分支、独立分支（输入框下面原来那块收到这里；账号额度在 Token 用量卡片里） */
   env?: ReactNode
   /** Chat 模式的聊天不属于项目：环境（目录、仓库、分支）和项目有关，整块不显示 */
   noProject?: boolean

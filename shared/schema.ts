@@ -516,7 +516,8 @@ export type Workflow = z.infer<typeof WorkflowFields> & z.infer<typeof Meta>
 
 /** 账号额度：每个时间窗口用了多少（百分比）和什么时候重置 */
 export interface CliLimits {
-  windows: { id: string; usedPercent: number; resetsAt?: number; minutes?: number }[]
+  /** label：服务端给的窗口名（Claude Code 按模型的每周额度），没有时界面按 id / minutes 起名 */
+  windows: { id: string; usedPercent: number; resetsAt?: number; minutes?: number; label?: string }[]
   /** 套餐或计费方式，例如 plus、pro */
   plan?: string
   /** 已经用完：正在被限流 */

@@ -327,6 +327,16 @@ export const COMP_SPEC = {
     show: bool(true, 'inline-flex', 'none'),
   },
   /**
+   * 账号额度（web/src/components/session/AccountQuota.tsx，用户 2026-12-11）：Token 用量卡片底部账号登录的 CLI 的
+   * 5 小时 / 每周额度，一个窗口一行。bar 关掉只留百分比，reset 关掉不写多久后重置（悬停仍有），
+   * models 关掉不列按模型分的每周额度（Opus、Sonnet 这类）
+   */
+  quotaMeter: {
+    bar: bool(true, 'block', 'none'),
+    reset: bool(true, 'block', 'none'),
+    models: bool(true, 'grid', 'none'),
+  },
+  /**
    * 沉淀去处小标（web/src/components/ui/destination-badge.tsx，2026-11-28）：教训列表、知识页「去处」上标「已沉淀 → 技能 xxx」
    * 「已沉淀 → AGENTS.md」，沉淀后又犯了的在后面标「又犯 N 次」。关掉 show 只是不显示小标；regressed 关掉不标又犯次数
    */

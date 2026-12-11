@@ -91,8 +91,8 @@ export const CliSettings = z.object({
    * 只在面板启动 CLI 时用环境变量带过去，配置文件里不留密钥（CLI 定义的 auth.api.configEdits / configCleanup）
    */
   apiWriteConfig: z.boolean().default(false),
-  /** 在任务页和设置里显示账号额度（5 小时、每周用了多少） */
-  showLimits: z.boolean().default(false),
+  /** 在 Token 用量和设置里显示账号额度（5 小时、每周用了多少）；只对账号登录生效，API 方式没有这类额度 */
+  showLimits: z.boolean().default(true),
   /** 上下文占用达到这个百分比时自动压缩（默认 70%，见 AUTO_COMPACT_DEFAULT）；0 表示用 CLI 自己的规则 */
   autoCompact: z.number().int().min(0).max(100).default(AUTO_COMPACT_DEFAULT),
   /** 一轮任务最多执行多少回合（模型请求次数）；0 表示用 CLI 自己的默认值（Command Code 是 1000） */
@@ -201,7 +201,7 @@ export type ConvWaitSetting = z.infer<typeof ConvWaitSetting>
  * 不用「值正好等于旧默认值」判断，是因为有的项旧默认值本身就是界面上的一个选项（例如自动压缩的 0），
  * 用户显式选回它之后不能再被反复改掉。用户保存过一次设置就视为已迁移（见 server/settings.ts 的 saveSettings）
  */
-export const SETTINGS_DEFAULTS_VERSION = 4
+export const SETTINGS_DEFAULTS_VERSION = 5
 
 export const Settings = z.object({
   /** 见 SETTINGS_DEFAULTS_VERSION */

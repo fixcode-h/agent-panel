@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Settings } from './schema.ts'
+import { SETTINGS_DEFAULTS_VERSION } from './settings-schema.ts'
 import { migrateSettingsDefaults } from './settings.ts'
 
 // 默认配色从「Claude」换成「Claude Code」、界面英文字体从 Inter 换成系统字体（defaultsVersion 2），再换成 Maple Mono NL（3）：
@@ -25,7 +26,7 @@ test('版本 1 的老设置：Claude 配色和 Inter 升级成新默认，别的
   // 版本 2 把 Inter 换成系统字体，版本 3 再把系统字体换成 Maple Mono NL
   assert.equal(s.appearance.uiFont, 'maple')
   assert.equal(s.clis.claude.autoCompact, 0, '版本 1 之后用户选的 0 不再迁移')
-  assert.equal(s.defaultsVersion, 4)
+  assert.equal(s.defaultsVersion, SETTINGS_DEFAULTS_VERSION)
 
   const other = Settings.parse({ defaultsVersion: 1, appearance: { palette: 'ocean', uiFont: 'maple' } })
   migrateSettingsDefaults(other)
@@ -34,7 +35,10 @@ test('版本 1 的老设置：Claude 配色和 Inter 升级成新默认，别的
 })
 
 test('升过版本之后再选回 Claude 配色和 Inter，不会被改掉', () => {
-  const s = Settings.parse({ defaultsVersion: 4, appearance: { palette: 'claude', uiFont: 'inter' } })
+  const s = Settings.parse({
+    defaultsVersion: SETTINGS_DEFAULTS_VERSION,
+    appearance: { palette: 'claude', uiFont: 'inter' },
+  })
   assert.equal(migrateSettingsDefaults(s), false)
   assert.equal(s.appearance.palette, 'claude')
   assert.equal(s.appearance.uiFont, 'inter')
@@ -51,7 +55,7 @@ test('版本 2 的老设置：系统字体升级成 Maple Mono NL 和思源黑�
   assert.equal(s.appearance.cjkFont, 'noto')
   assert.equal(s.appearance.letterSpacing, -0.02)
   assert.equal(s.appearance.wordSpacing, -0.2)
-  assert.equal(s.defaultsVersion, 4)
+  assert.equal(s.defaultsVersion, SETTINGS_DEFAULTS_VERSION)
 })
 
 test('版本 2 里显式选的其他字体和调过的字距不动', () => {
@@ -72,7 +76,10 @@ test('版本 2 里显式选的其他字体和调过的字距不动', () => {
 })
 
 test('升过版本 3 之后再选回系统字体，不会被改掉', () => {
-  const s = Settings.parse({ defaultsVersion: 4, appearance: { uiFont: 'system', cjkFont: 'system' } })
+  const s = Settings.parse({
+    defaultsVersion: SETTINGS_DEFAULTS_VERSION,
+    appearance: { uiFont: 'system', cjkFont: 'system' },
+  })
   assert.equal(migrateSettingsDefaults(s), false)
   assert.equal(s.appearance.uiFont, 'system')
   assert.equal(s.appearance.cjkFont, 'system')
@@ -83,7 +90,7 @@ test('版本 3 的老设置：行高还是旧默认 1.75 的升到 1.65，调过
   const s = Settings.parse({ defaultsVersion: 3, appearance: { lineHeight: 1.75 } })
   assert.equal(migrateSettingsDefaults(s), true)
   assert.equal(s.appearance.lineHeight, 1.65)
-  assert.equal(s.defaultsVersion, 4)
+  assert.equal(s.defaultsVersion, SETTINGS_DEFAULTS_VERSION)
 
   const custom = Settings.parse({ defaultsVersion: 3, appearance: { lineHeight: 1.9 } })
   migrateSettingsDefaults(custom)
@@ -93,7 +100,17 @@ test('版本 3 的老设置：行高还是旧默认 1.75 的升到 1.65，调过
 })
 
 test('升过版本 4 之后再调回 1.75，不会被改掉', () => {
-  const s = Settings.parse({ defaultsVersion: 4, appearance: { lineHeight: 1.75 } })
+  const s = Settings.parse({ defaultsVersion: SETTINGS_DEFAULTS_VERSION, appearance: { lineHeight: 1.75 } })
   assert.equal(migrateSettingsDefaults(s), false)
   assert.equal(s.appearance.lineHeight, 1.75)
+})
+
+// 「显示额度」默认打开（defaultsVersion 5）：以前存着 false 的打开一次，之后再关掉不会被改掉
+test('显示额度：旧设置打开一次，升过版本后关掉的保持关', () => {
+  const s = Settings.parse({ defaultsVersion: 4, clis: { claude: { showLimits: false } } })
+  assert.equal(migrateSettingsDefaults(s), true)
+  assert.equal(s.clis.claude?.showLimits, true)
+  const off = Settings.parse({ defaultsVersion: SETTINGS_DEFAULTS_VERSION, clis: { claude: { showLimits: false } } })
+  assert.equal(migrateSettingsDefaults(off), false)
+  assert.equal(off.clis.claude?.showLimits, false)
 })

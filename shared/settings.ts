@@ -122,6 +122,9 @@ export function migrateSettingsDefaults(s: Settings): boolean {
   }
   // 版本 4：正文行高默认值 1.75 → 1.65。还是旧默认值的升级一次，之后再调回 1.75 不会被改掉
   if (s.defaultsVersion < 4 && s.appearance.lineHeight === 1.75) s.appearance.lineHeight = LINE_HEIGHT_DEFAULT
+  // 版本 5：「显示额度」默认打开（用户 2026-12-11：账号登录时在 Token 用量里看 5 小时和每周额度）。
+  // 以前默认关、存着 false 的打开一次；之后用户再关掉不会被改掉
+  if (s.defaultsVersion < 5) for (const c of Object.values(s.clis)) c.showLimits = true
   if (s.defaultsVersion < SETTINGS_DEFAULTS_VERSION) {
     s.defaultsVersion = SETTINGS_DEFAULTS_VERSION
     dirty = true

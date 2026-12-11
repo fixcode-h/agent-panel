@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { getCli } from '@shared/clis'
-import { agentRun, cliSettings, defaultCli, defaultSettings } from '@shared/settings'
+import { defaultCli, defaultSettings } from '@shared/settings'
 import type { StepUsage, Task, TaskStep } from '@shared/schema'
 import { topSteps } from '@shared/flow'
 import {
@@ -31,7 +31,7 @@ import { useData } from '@/lib/data'
 import { useAgentView } from '@/lib/agent-view'
 import { useDirInfo, refreshDirInfo } from '@/components/projects/DirPicker'
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger, menuItem } from '@/components/ui/menu'
-import { LimitBars, hasLimits, useCliLimits } from '@/components/settings/CliLimits'
+import { AccountQuota } from '@/components/session/AccountQuota'
 import { AgentAvatar } from '@/components/agents/AgentAvatar'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -355,7 +355,14 @@ function useTokenUsage(task: Task, scope?: TaskStep[]) {
 /** Token 用量明细：总数、输入、输出、缓存命中和费用，有子对话时再按本对话 / 子任务分组。会话栏和输入框下的浮层共用 */
 export function TokenUsage({ task, scope }: { task: Task; scope?: TaskStep[] }) {
   const { u, tps, groups, total } = useTokenUsage(task, scope)
-  if (!total) return <p className="text-xs text-subtle">{t('Agent 回复后显示 Token 用量')}</p>
+  // 账号额度跟着对话的 CLI，不看这一轮用没用过：还没回复时也照样显示
+  if (!total)
+    return (
+      <div className="flex flex-col gap-2" data-token-usage>
+        <p className="text-xs text-subtle">{t('Agent 回复后显示 Token 用量')}</p>
+        {!scope && <AccountQuota task={task} />}
+      </div>
+    )
   const rate = cacheHitRate(u)
   const rows: [string, string][] = [
     [t('输入'), fmtTokens(u.inputTokens)],
@@ -414,6 +421,8 @@ export function TokenUsage({ task, scope }: { task: Task; scope?: TaskStep[] }) 
           ))}
         </dl>
       )}
+      {/* 账号登录的 CLI 的 5 小时 / 每周额度：选了节点（只看那几步）时不显示，额度是整个账号的 */}
+      {!scope && <AccountQuota task={task} />}
     </div>
   )
 }
@@ -468,7 +477,7 @@ function TokenChip({ task, scope }: { task: Task; scope?: TaskStep[] }) {
 }
 
 /**
- * 环境：目录、分支（可以切）、工作流或对话用的 Agent，独立分支，还有打开了「显示额度」的 CLI。
+ * 环境：目录、分支（可以切）、工作流或对话用的 Agent，独立分支（账号额度在 Token 用量里）。
  * 会话栏显示着时入口在会话栏的「环境」块里（compact），不在时放在输入框下面
  */
 export function EnvChip({
@@ -504,13 +513,6 @@ export function EnvChip({
       : byCli
         ? getCli(task.cli || task.sessionCli || defaultCli(s))?.name
         : (found?.name ?? t('已删除的角色'))
-  // 用到的 CLI 里打开了「显示额度」的，每个显示一组
-  const ids = new Set<string>()
-  for (const id of [task.agentId, ...Object.keys(task.usage.agents)]) {
-    const a = agents.find((x) => x.id === id)
-    if (a) ids.add(agentRun(withTaskModel(a, task), s).cli)
-  }
-  const limited = [...ids].filter((c) => hasLimits(c) && cliSettings(s, c).showLimits)
   // 在独立分支里：分支那块写「开出的分支 → 独立分支」，后面标合没合回去
   const wt = task.worktree?.state === 'active' ? task.worktree : null
   const own = useWorktrees(task.id, useWorktreeKey(task), !!wt)?.find((x) => x.taskId === task.id)
@@ -522,7 +524,7 @@ export function EnvChip({
             ? 'flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-subtle transition-colors hover:bg-sel hover:text-fg data-[state=open]:bg-sel data-[state=open]:text-fg'
             : cn(META_CHIP, 'min-w-0 max-w-[min(480px,70vw)]'),
         )}
-        title={compact ? t('分支、独立分支和额度') : projectPath || t('环境')}
+        title={compact ? t('分支和独立分支') : projectPath || t('环境')}
         aria-label={t('环境')}
       >
         {compact ? (
@@ -594,32 +596,9 @@ export function EnvChip({
               </>
             )}
           </div>
-          {limited.map((c) => (
-            <LimitRow key={c} cli={c} named={limited.length > 1} />
-          ))}
         </div>
       </PopoverContent>
     </Popover>
-  )
-}
-
-function LimitRow({ cli, named }: { cli: string; named: boolean }) {
-  const { data, error } = useCliLimits(cli, true)
-  return (
-    <div className="flex flex-col gap-1.5 border-t pt-2">
-      {named && <p className="text-footnote font-medium text-fg">{getCli(cli)?.name}</p>}
-      {data?.windows.length ? (
-        <LimitBars data={data} compact />
-      ) : (
-        <p className="text-subtle">
-          {error
-            ? t('读取失败：{error}', { error })
-            : getCli(cli)?.limits === 'push'
-              ? t('执行后会显示')
-              : t('读取中…')}
-        </p>
-      )}
-    </div>
   )
 }
 

@@ -256,7 +256,7 @@
     "longContext": { "suffix": "[1m]", "min": 1000000, "models": "claude|^(opus|sonnet|haiku)(\\[|$)" },
     "slash": true,
     "nativeCommands": ["init", "security-review"],
-    "limits": "push"
+    "limits": "control"
   },
   "docs": ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"],
   "globalDoc": "${CLAUDE_CONFIG_DIR:-~/.claude}/CLAUDE.md",

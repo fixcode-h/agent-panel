@@ -8,8 +8,7 @@ import { cn } from '@/lib/utils'
 import { t } from '@shared/i18n'
 import { Progress } from '@/components/ui/progress'
 
-/** 能显示额度的 CLI：Codex 可以主动查，Claude Code 执行时会推送；Command Code 不提供 */
-/** 有账号额度可看的 CLI（定义里 limits 不是 none） */
+/** 有账号额度可看的 CLI（定义里 limits 不是 none）：Codex、Claude Code 能主动查，Command Code 不提供 */
 export const hasLimits = (cli: string) => (getCli(cli)?.limits ?? 'none') !== 'none'
 
 /**
@@ -64,17 +63,20 @@ export function useCliLimits(cli: string, enabled: boolean) {
   return { data, error, loading, reload: load }
 }
 
-const windowName = (id: string, minutes?: number) =>
-  ({
+/** 窗口名：服务端给了名字（按模型的每周额度）就用它 */
+export const windowName = (id: string, minutes?: number, label?: string) =>
+  (label ? t('每周 · {name}', { name: label }) : undefined) ??
+  {
     five_hour: t('5 小时'),
     seven_day: t('每周'),
     seven_day_opus: t('每周 · Opus'),
     seven_day_sonnet: t('每周 · Sonnet'),
     seven_day_overage_included: t('每周（含超额）'),
-  })[id] ?? (minutes ? t('{n} 分钟', { n: minutes }) : id)
+  }[id] ??
+  (minutes ? t('{n} 分钟', { n: minutes }) : id)
 
 /** 重置时间：一天内写「x 小时后」，再远写日期 */
-function resetText(at?: number) {
+export function resetText(at?: number) {
   if (!at) return ''
   const ms = at - Date.now()
   if (ms <= 0) return t('已重置')
@@ -97,11 +99,11 @@ export function LimitBars({ data, compact }: { data: CliLimits; compact?: boolea
         return (
           <div key={w.id} className="flex flex-col gap-1">
             <div className="flex items-baseline gap-2 text-footnote">
-              <span className="text-fg">{windowName(w.id, w.minutes)}</span>
+              <span className="text-fg">{windowName(w.id, w.minutes, w.label)}</span>
               <span className="font-mono text-muted">{t('已用 {n}%', { n: Math.round(pct) })}</span>
               <span className="ml-auto text-subtle">{resetText(w.resetsAt)}</span>
             </div>
-            <Progress value={pct} tone={tone} label={windowName(w.id, w.minutes)} />
+            <Progress value={pct} tone={tone} label={windowName(w.id, w.minutes, w.label)} />
           </div>
         )
       })}
@@ -124,7 +126,7 @@ export function CliLimitsPanel({ cli }: { cli: string }) {
             : loading
               ? t('读取中…')
               : getCli(cli)?.limits === 'push'
-                ? t('Claude Code 在执行时才报告额度，跑过一次任务后这里会显示')
+                ? t('{cli} 在执行时才报告额度，跑过一次任务后这里会显示', { cli: getCli(cli)?.name ?? cli })
                 : t('没有读到额度（用 API Key 登录时没有额度限制）')}
         </p>
       )}
