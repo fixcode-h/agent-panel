@@ -105,6 +105,25 @@ let input = ''
 const isReviewRole = () => [input, ...args, systemText].join('\n').includes('你负责独立评审')
 let appThread = ''
 let appResume = ''
+// 换了目录续接的会话（Codex resumeAnyDir）：真的 Codex 会话里还留着之前的话，假的把那个会话第一轮的原话补在前面，
+// 让 COMMIT、BEGIN_EDIT 这些场景标记照样认得出（以前换目录是开新会话带上之前的对话，标记在 input 里）
+let appMoved = ''
+let appCwd = ''
+const codexThreadsFile = () => `${process.env.FAKE_CLI_LOG ?? path.join(tmpdir(), 'fake-codex')}.codex-threads.json`
+const codexThreads = () => (existsSync(codexThreadsFile()) ? JSON.parse(readFileSync(codexThreadsFile(), 'utf8')) : {})
+/** 续接的会话换了目录时返回它第一轮的原话，没换（或是新会话）返回空 */
+function codexThreadMoved(thread, cwd) {
+  const t = thread && codexThreads()[thread]
+  return t && cwd && t.cwd !== cwd ? t.first : ''
+}
+/** 记下这个会话的目录和第一轮原话，换了目录续接时把原话补在本轮前面 */
+function codexTurnInput(text) {
+  const all = codexThreads()
+  const prev = all[appThread]
+  all[appThread] = { cwd: appCwd || process.cwd(), first: prev?.first ?? text }
+  writeFileSync(codexThreadsFile(), JSON.stringify(all))
+  return appMoved ? `${appMoved}\n\n${text}` : text
+}
 let developer = ''
 let policy = {}
 // 插话收到的内容；Codex 的 turn/steer、Claude Code 执行中写进来的 user 消息
@@ -354,6 +373,8 @@ if (args[0] === 'app-server') {
     if (req.method === 'thread/start' || req.method === 'thread/resume' || req.method === 'thread/fork') {
       appResume = req.params.threadId ?? ''
       appThread = req.method === 'thread/fork' ? `fork-${randomUUID()}` : appResume || randomUUID()
+      appCwd = req.params.cwd ?? process.cwd()
+      appMoved = codexThreadMoved(appResume, appCwd)
       if (req.method === 'thread/fork') appFork = { from: appResume, lastTurnId: req.params.lastTurnId ?? null }
       developer = req.params.developerInstructions ?? ''
       policy = { approval: req.params.approvalPolicy, sandbox: req.params.sandbox }
@@ -419,7 +440,7 @@ if (args[0] === 'app-server') {
     }
     if (req.method === 'turn/start') {
       console.log(JSON.stringify({ id: req.id, result: { turn: { id: 't1', status: 'inProgress' } } }))
-      startTurn(req.params.input.map((x) => x.text).join(''))
+      startTurn(codexTurnInput(req.params.input.map((x) => x.text).join('')))
       // 执行中继续读：插话、中断
       ;(async () => {
         for (;;) {
@@ -999,7 +1020,8 @@ if (findArgs) await panelCall('find', JSON.parse(findArgs))
 const diagnosis = /SUBMIT_DIAGNOSIS:(\{.*\})/.exec(input)?.[1]
 if (diagnosis) await panelCall('submit_diagnosis', JSON.parse(diagnosis))
 let beganEdit = false
-if (input.includes('BEGIN_EDIT') && input.includes('begin_edit')) {
+// 换了目录续接的会话（appMoved）补在前面的是之前的原话：分支已经开过，不再调一次
+if (input.includes('BEGIN_EDIT') && input.includes('begin_edit') && !appMoved) {
   const got = await panelCall('begin_edit', {})
   beganEdit = !got.isError
   if (process.env.FAKE_CLI_LOG)

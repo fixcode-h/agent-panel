@@ -155,6 +155,16 @@
     {
       "if": "permission!=danger-full-access",
       "args": ["-c", "approval_policy=\"on-request\""]
+    },
+    {
+      "if": "opt.noMemories",
+      "args": ["--disable", "memories"],
+      "why": "关掉 Codex 的记忆：面板在同一台机器上开的所有对话会共用它（2026-12-11 实跑导出里 Codex 读到了两个月前的旧快照）"
+    },
+    {
+      "if": "opt.noBuiltinAgents",
+      "args": ["--disable", "multi_agent"],
+      "why": "关掉 Codex 自带的多 Agent：它派出的子 Agent 面板看不到，统一用面板的子任务（0.177 里 multi_agent 默认开）"
     }
   ],
   "extraArgsKeep": ["-c", "--config", "--enable", "--disable"],
@@ -193,7 +203,9 @@
     "limitArgs": ["context"],
     "slash": false,
     "limits": "query",
-    "finalAfterTools": true
+    "finalAfterTools": true,
+    "resumeAnyDir": true,
+    "parallelTools": "yes"
   },
   "docs": ["AGENTS.md", "AGENTS.override.md"],
   "globalDoc": "${CODEX_HOME:-~/.codex}/AGENTS.md",
@@ -398,6 +410,20 @@
         { "id": "10000", "label": "10000 token" },
         { "id": "20000", "label": "20000 token" }
       ]
+    },
+    {
+      "id": "noMemories",
+      "label": "不用 Codex 自带的记忆",
+      "desc": "对话不读写 Codex 的记忆",
+      "hint": "Codex 的记忆（~/.codex/memories）所有项目、所有对话共用，旧的记忆会被当成现状带进新对话。打开时关掉它（--disable memories），要长期记住的写进面板的项目教训",
+      "default": true
+    },
+    {
+      "id": "noBuiltinAgents",
+      "label": "不用 Codex 自带的子 Agent",
+      "desc": "派子任务统一走面板",
+      "hint": "Codex 自带的多 Agent（spawn_agent）派出的子 Agent 面板看不到它在做什么，也不算进对话的用量和改动。打开时关掉它（--disable multi_agent），派子任务用面板的子任务和子对话",
+      "default": true
     }
   ],
   "i18n": {
@@ -427,9 +453,9 @@
     }
   },
   "takeover": {
-    "rewrite": false,
+    "rewrite": true,
     "serve": true,
-    "why": "钩子能 deny 并带原因（serve）；PreToolUse 改写输入、关自带工具、只用面板的 MCP 还没实测"
+    "why": "rewrite：PreToolUse 钩子回 permissionDecision=allow + updatedInput（要带字符串 command，0.177 二进制里的校验原文「hook returned updatedInput without string field `command`」）换掉搜索命令，前面插面板查到的结果（命令开头 node \"脚本\"; 原命令，bash 和 PowerShell 都认）；不认 updatedInput 的旧版本照原命令跑。serve：钩子 deny 带原因交给模型。关自带工具、只用面板的 MCP 还没做。2026-12-11 接上，真机还没跑过"
   },
   "hooks": {
     "trust": "rpc",
@@ -462,6 +488,14 @@
         "context": {
           "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
+            "additionalContext": "{text}"
+          }
+        },
+        "rewrite": {
+          "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "allow",
+            "updatedInput": "{input}",
             "additionalContext": "{text}"
           }
         },

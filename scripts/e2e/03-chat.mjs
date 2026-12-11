@@ -1127,7 +1127,7 @@ ${prompt}
     )
 
     // 项目设置打开默认独立分支（isolateByDefault）时，分叉出来的对话自己开一个分支，不和原对话改同一个目录；
-    // 换了目录 Codex 的会话接不上，就开新会话把留下的对话带过去
+    // Codex 能跨目录续接（resumeAnyDir，0.177 实测）：换了目录也接着原来的会话，不把留下的对话重发一遍
     await call('PUT', `/projects/${project.id}`, { ...projectBody, isolateByDefault: true })
     const iso = await call('POST', `/tasks/${g.id}/fork`, { messageId: gu.id })
     assert.equal(iso.worktree?.state, 'active', '分叉出来的顶层对话开了自己的独立分支')
@@ -1136,8 +1136,9 @@ ${prompt}
     await waitDone(iso.id)
     c = calls().at(-1)
     assert.equal(c.cwd, iso.worktree.path, '在分叉出来的分支目录里执行')
-    assert.ok(c.input.includes('问 codex'), '换了目录接不上原会话：把留下的对话带过去')
-    step('分叉的对话默认开自己的独立分支，换了目录时把之前的对话带过去')
+    assert.ok(c.resume || c.fork?.from, '换了目录也接着原来的会话')
+    assert.ok(!c.input.includes('之前的对话'), '接上了会话就不再带之前的对话')
+    step('分叉的对话默认开自己的独立分支，换了目录也接着原来的会话')
 
     // 撤回连同文件一起撤（设计报告 Agent P0-2）：独立分支里的新对话第一轮写了 claude-output.txt，
     // 撤回第一条（以前不让撤）并撤销文件：对话清空、文件没了，下一轮从头开会话

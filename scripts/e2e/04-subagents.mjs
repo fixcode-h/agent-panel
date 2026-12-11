@@ -354,23 +354,23 @@ await runShard('子对话与计划', async (api) => {
       ).id,
       20000,
     )
-    // 第一轮在原目录里查看，调用 begin_edit 后才开分支，面板马上在分支目录里开新会话接着做
+    // 第一轮在原目录里查看，调用 begin_edit 后才开分支，面板马上在分支目录里接着做；
+    // Codex 能跨目录续接（resumeAnyDir），接着原来的会话，不带之前的对话重开
     const editLog = readLog(log + '.edit')
     assert.ok(editLog.length && !editLog.at(-1).got.isError, '子对话调用 begin_edit 开了分支')
     assert.equal(editLog.at(-1).cwd, project.path, '开分支前在原目录里')
     // 分支目录里做完一轮没调用 submit_merge：面板催它一次合回去（这一句也是在分支目录里的一轮）
     const nudges = (x) => x.messages.filter((m) => m.panel === 'build' && m.text.includes('没合回父对话分支'))
     wtKid = await waitTask(wtKid.id, (x) => nudges(x).length > 0 && !x.working)
-    const wtCall = calls().find((c) => c.cwd !== project.path && (c.input ?? '').includes('之前的对话'))
-    assert.ok(wtCall, '开分支后在分支目录里开了新会话')
+    const wtCall = calls().find((c) => c.cwd === wtKid.worktree?.path && c.resume)
+    assert.ok(wtCall, '开分支后在分支目录里接着原来的会话')
+    assert.ok(!(wtCall.input ?? '').includes('之前的对话'), '接上了会话就不再带之前的对话')
     assert.equal(wtKid.worktree?.state, 'active', '子对话要改文件时开了独立分支')
     assert.ok(
       !wtKid.messages.some((m) => m.role === 'system' && m.text.includes('已开独立分支')),
       '开分支不另记居中提示，begin_edit 这次调用本身就是对话里的一行',
     )
     assert.equal(wtCall.cwd, wtKid.worktree.path, '开分支后的一轮在分支目录里执行')
-    assert.match(wtCall.input, /之前的对话[\s\S]*BEGIN_EDIT/, '新会话带上了之前的对话')
-    assert.ok(!wtCall.args.includes('--resume'), '换了目录不续接旧会话')
     assert.ok(
       !gitIn(project.path, 'log', '--oneline').toString().includes('子对话在自己的分支'),
       '提交在子对话的分支上，项目目录不受影响',

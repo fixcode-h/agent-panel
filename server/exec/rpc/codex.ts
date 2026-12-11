@@ -7,6 +7,8 @@ import { clipDetail, codexLimits, codexUsage, oneLine, toolText, type AskReply, 
 import { createRpcSession, type RpcSession } from './session.ts'
 import type { RpcAdapter, RpcContext } from './types.ts'
 import { unwrapShell } from '../../../shared/shell-command.ts'
+import { codexAsk } from './codex-ask.ts'
+import { collabAgentEvents, phaseOf, wholeMessageEvents } from './codex-items.ts'
 
 const START_TIMEOUT_MS = 60_000
 
@@ -269,6 +271,9 @@ export function codexAdapter(
       })
       return
     }
+    // 模型自己的 request_user_input、MCP 服务的 elicitation：换成面板的提问卡（codex-ask.ts）
+    const q = codexAsk(m.method, p)
+    if (q) return ctx.emit({ type: 'ask', ...q.ask, reply: (r) => answer(q.answer(r)) })
     ctx.send({ id: m.id, error: { code: -32601, message: `面板不支持 ${m.method}` } })
   }
 
@@ -293,7 +298,7 @@ export function codexAdapter(
       case 'agentMessage':
         // 审查时审查员的原始输出不显示，结果在 exitedReviewMode 里
         if (review) return []
-        return !streamed.has(item.id) && item.text ? [{ type: 'text', text: item.text }] : []
+        return streamed.has(item.id) ? [] : wholeMessageEvents(item)
       case 'exitedReviewMode':
         return item.review ? [{ type: 'text', text: String(item.review) }] : []
       case 'contextCompaction':
@@ -413,6 +418,8 @@ export function codexAdapter(
       }
       case 'imageView':
         return [{ type: 'tool', tool: { kind: 'read', name: t('查看图片'), label: rel(o.cwd, item.path), detail: '' } }]
+      case 'collabAgentToolCall':
+        return collabAgentEvents(item)
       default:
         return []
     }
@@ -452,6 +459,9 @@ export function codexAdapter(
         // 新的一段回复开始，之前的段落要和它分开；同一条回复重复的 item/started 不算新段落
         if (p.item?.type === 'agentMessage' && !startedMsgs.has(p.item.id)) {
           if (p.item.id) startedMsgs.add(p.item.id)
+          // 过程说明还是最终答复（0.17x 的 agentMessage.phase）：先报，后面的文字记到对应的消息上
+          const ph = phaseOf(p.item)
+          if (ph && !review) ctx.emit({ type: 'phase', phase: ph })
           if (textSeen && !review) ctx.emit({ type: 'text_delta', text: '\n\n' })
         }
         if (p.item?.type === 'commandExecution' && p.item.id) {

@@ -57,6 +57,8 @@ export interface RunState {
   waitingHelpers: boolean
   /** 最近一次等到的是送进来的消息（用户 / 面板消息），不是子任务交回的结果 */
   fromUser: boolean
+  /** CLI 报的接下来这段文字的性质（见 CliEvent 的 phase）：写进收到文字的那条消息 */
+  phase: 'commentary' | 'final' | undefined
 }
 
 export function newRunState(prewarm: boolean, prompt: string): RunState {
@@ -82,5 +84,6 @@ export function newRunState(prewarm: boolean, prompt: string): RunState {
     toolWaited: false,
     waitingHelpers: false,
     fromUser: false,
+    phase: undefined,
   }
 }

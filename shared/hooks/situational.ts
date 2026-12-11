@@ -83,6 +83,14 @@ function ideServerOf(c: SituationCtx): IdeMcpServer | undefined {
   return c.ideMcp?.find((s) => norm(s.server) === norm(server))
 }
 
+/** 命令在把图片转成 base64 文字（PowerShell 的 ToBase64String、base64 命令、Python 的 b64encode）：只认同时提到图片的 */
+function imageToBase64(cmd: string): boolean {
+  return (
+    /ToBase64String|\bbase64\b|b64encode/i.test(cmd) &&
+    /\.(png|jpe?g|gif|bmp|webp)\b|System\.Drawing|Image\b|PIL\b/i.test(cmd)
+  )
+}
+
 export const SITUATIONAL_RULES: SituationalRule[] = [
   {
     // 弱模型常常不列计划就直接开改，改到一半验收标准被默默放宽（C1：弱档「先列实现计划」= 每次都要）
@@ -137,6 +145,16 @@ export const SITUATIONAL_RULES: SituationalRule[] = [
       return `【面板】${hit.name} 的位置已经登记过：${hit.path}。直接用这个路径，不用再找；这个位置不对了就找到新位置后用 custom_tool action=locate program=${hit.name} path=<完整路径> 改掉。`
     },
     times: 2,
+  },
+  {
+    // 拿命令把图片转成 base64 打到输出里「看图」（2026-12-11 Codex 实跑导出：PowerShell 裁剪截图后 ToBase64String，
+    // 8KB 无用文字进上下文，模型也看不懂）：到它要这么做的那一刻提醒改用 CLI 自带的看图工具。命令照常执行，只提醒不拦
+    id: 'image-no-base64',
+    name: () => t('看图不转 base64'),
+    when: { event: 'tool.before', kinds: ['shell'] },
+    need: (c) => imageToBase64(String(c.facts.tool?.input.command ?? '')),
+    text: () =>
+      '【面板】看图片请直接用你自带的看图工具（例如 Codex 的 view_image、Claude Code 的 Read 读图片文件），需要裁剪就把裁好的图存成文件再看；不要把图片转成 base64 文字打到输出里——那只是一大段占上下文的乱码，看不到图的内容。',
   },
 ]
 

@@ -111,3 +111,17 @@ test('情境规则：又在全盘找已登记位置的程序时直接给路径',
   assert.equal(situationMatches(r, ctx({ facts: sh('find / -name texconv'), programs })), false)
   assert.match(r.text(ctx({ facts: sh('where luac'), programs })), /D:\/Proj\/Tools\/luac\.exe/)
 })
+
+test('情境规则：拿命令把图片转成 base64 看图时提醒改用看图工具', () => {
+  const r = SITUATIONAL_RULES.find((x) => x.id === 'image-no-base64')!
+  const sh = (command: string): HookFacts => ({
+    tool: { kind: 'shell', name: 'Bash', input: { command }, path: '', paths: [] },
+  })
+  assert.ok(
+    situationMatches(r, ctx({ facts: sh('$b=[IO.File]::ReadAllBytes("shot.png"); [Convert]::ToBase64String($b)') })),
+  )
+  assert.ok(situationMatches(r, ctx({ facts: sh('base64 -w0 out/crop.jpg') })))
+  // 和图片无关的 base64、只是看图片文件，都不推
+  assert.equal(situationMatches(r, ctx({ facts: sh('echo hi | base64') })), false)
+  assert.equal(situationMatches(r, ctx({ facts: sh('ls shots/*.png') })), false)
+})

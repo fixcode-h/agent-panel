@@ -23,6 +23,11 @@ export type CliEvent =
   | { type: 'text_delta'; text: string }
   /** 一整段文字（没有流式增量时使用） */
   | { type: 'text'; text: string }
+  /**
+   * 接下来这段回复文字是过程中的说明（commentary）还是给用户的最终答复（final）：CLI 报得出才发（Codex 的 agentMessage.phase）。
+   * 记在消息上，end_turn 之后的那段按它决定藏不藏（shared/end-turn.ts 的 visibleMessages）
+   */
+  | { type: 'phase'; phase: 'commentary' | 'final' }
   /** 思考过程：Claude 是增量，Codex 是一段段的推理摘要 */
   /** ms：CLI 报得出这段思考用了多久时给（Codex 的推理条目），否则面板按收到的时刻算 */
   | { type: 'thinking'; text: string; delta?: boolean; ms?: number }
