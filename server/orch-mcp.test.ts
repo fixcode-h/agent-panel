@@ -527,6 +527,27 @@ test('后台命令没给名字时取命令第一行：推回结果的标题不�
   assert.equal(names[1], '装依赖')
 })
 
+test('后台命令默认等到结果：run_background 带长等待，detach 不等；check_background 转成等待，peek 才马上看', async () => {
+  const waits: (number | undefined)[] = []
+  const o = {
+    runBackground: async (_input: unknown, wait?: { ms: number }) => {
+      waits.push(wait?.ms)
+      return { ok: true, info: '已放到后台（编号 abc12345）。' }
+    },
+    waitJobs: async (id: string) => (id === 'abc12345' ? '【后台命令 abc12345 已结束】成功' : ''),
+    checkBackground: (id: string) => `- ${id || '全部'}：运行中`,
+  } as unknown as Orchestra
+  await callOrchTool(o, 'run_background', { command: 'npm ci' })
+  await callOrchTool(o, 'run_background', { command: 'npm ci', wait: 'detach' })
+  // CLI 没带进度令牌：只能等到它掐断之前
+  await callOrchTool(o, 'run_background', { command: 'npm ci' }, undefined, { progress: false })
+  assert.deepEqual(waits, [25 * 60_000, 0, 240_000])
+  assert.match(text(await callOrchTool(o, 'check_background', { id: 'abc12345' })), /已结束】成功/)
+  assert.match(text(await callOrchTool(o, 'check_background', { id: 'abc12345', peek: true })), /运行中/)
+  // 没有可等的（都结束了、只有常驻服务）：照旧给当前状态
+  assert.match(text(await callOrchTool(o, 'check_background', {})), /全部：运行中/)
+})
+
 test('后台命令只收长命令：写文件、快命令拒收；命令先过守卫；开发服务器按常驻服务跑', async () => {
   const got: { command: string; service?: boolean }[] = []
   const guarded: string[] = []

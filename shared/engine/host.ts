@@ -32,7 +32,7 @@ import type { OrchOverride, OverrideHost } from '../host/override.ts'
 import type { OrchWorkflowGrant, WorkflowGrantHost } from '../host/workflow-grant.ts'
 import type { ParentModeHost } from '../host/parent-mode.ts'
 import type { OrchToolExposure } from '../host/tool-exposure.ts'
-import type { InlineJobsHost } from '../host/inline-jobs.ts'
+import type { InlineJobsHost, OrchJobWait } from '../host/inline-jobs.ts'
 
 /** stopped：用户停止；halted：别的节点失败了没再继续（续跑时重来）；stalled：子任务卡住被 runner 停掉（runStalled 重试） */
 export type FailFlags = {
@@ -182,6 +182,7 @@ export interface Orchestra
     OrchKnowledge,
     OrchBug,
     OrchFixBug,
+    OrchJobWait,
     OrchSubmit,
     OrchOverride,
     OrchWorkflowGrant,

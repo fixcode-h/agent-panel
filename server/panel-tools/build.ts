@@ -4,22 +4,24 @@
  * 在清单里各占原来的位置（父对话的排在前面，子对话的跟在 submit_merge 后面）
  */
 import { stepField } from '../orch-fields.ts'
+import { jobWait } from './background-tools.ts'
 import { reply, str, text, type PanelTool } from './types.ts'
 
-const callRequestBuild: PanelTool['call'] = async (o, a) => {
+const callRequestBuild: PanelTool['call'] = async (o, a, signal, ctx) => {
   // 也认旧提示里写错的 child（单个 id）：漏了的话面板还会按「谁申请过」补上（shared/build-ask.ts）
   const kids = [...(Array.isArray(a?.children) ? a.children.map(String) : []), ...(a?.child ? [String(a.child)] : [])]
-  return reply(await o.requestBuild(str(a?.note), str(a?.step) || undefined, kids))
+  return reply(await o.requestBuild(str(a?.note), str(a?.step) || undefined, kids, jobWait(signal, ctx)))
 }
 
 export const REQUEST_BUILD_PARENT: PanelTool = {
   name: 'request_build',
   when: (o) => o.ueBuild === 'parent',
+  waits: true,
   def: (o) => ({
     name: 'request_build',
     title: '申请编译',
     description:
-      'UE 项目：收到子对话的编译申请或用户要求时，向面板申请编译（跑项目测试步骤里的编译）。编译是占位的资源：同一编译目录同一时间只编译一次，别的父对话占着时排在后面，面板会告诉你是谁、也告诉对方你在等。工具先等 30 秒，编完了直接返回结果，没编完就返回编号、编完推回给你，也推给 children 里的子对话：成功只报状态，失败带前几条错误和完整日志的路径。',
+      'UE 项目：收到子对话的编译申请或用户要求时，向面板申请编译（跑项目测试步骤里的编译）。编译是占位的资源：同一编译目录同一时间只编译一次，别的父对话占着时排在后面，面板会告诉你是谁、也告诉对方你在等。工具一直等到编完才返回结果（排队的时间也在里面），调一次就够、不用轮询；结果同时推给 children 里的子对话：成功只报状态，失败带前几条错误和完整日志的路径。等了很久、可能卡住或来了新消息时提前返回并写清下一步。',
     inputSchema: {
       type: 'object',
       properties: {

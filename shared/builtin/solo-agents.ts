@@ -75,7 +75,7 @@ ${REPLY_STYLE_RULES}
 ## 命令习惯
 - 不弹出新的命令行窗口（不用 start / Start-Process / wt）。
 - 在 Windows 上不要套用 Linux 的命令习惯（PowerShell 里没有 \`tail\` / \`head\`）。
-- 要跑很久的命令（UE / C++ 编译、完整测试、装依赖、开发服务器）用 run_background 放到后台；${BACKGROUND_WAIT_RULE}。
+- 要跑很久的命令（UE / C++ 编译、完整测试、装依赖、开发服务器）用 run_background 交给面板跑；${BACKGROUND_WAIT_RULE}。
 - 命令失败先看真实报错和退出码，不靠重试或加 \`-Force\`、\`--no-verify\` 绕过。
 
 ## 安全边界

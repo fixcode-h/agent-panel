@@ -6,7 +6,8 @@ import { findExperience } from '../experience.ts'
 import { diagnoseTask, loadedCaps } from '../engine/helpers.ts'
 import { bindWait, runningStepId } from '../plan/index.ts'
 import { recordRoute } from './route.ts'
-import { INLINE_JOB_WAIT_MS, inlineJobInfo, inlineWaitIds } from '../jobs/inline-wait.ts'
+import { INLINE_JOB_WAIT_MS, inlineJobInfo, inlineWaitIds, waitedJobsText } from '../jobs/inline-wait.ts'
+import type { JobWait } from '../host/inline-jobs.ts'
 import type { Orchestra } from '../engine/host.ts'
 import type { OrchCtx } from './ctx.ts'
 
@@ -14,13 +15,24 @@ import type { OrchCtx } from './ctx.ts'
 export function capabilityTools(oc: OrchCtx) {
   const { host, ctx, self, task, helper, selfAgent, coordinator } = oc
   /** 交出去的后台命令先在工具里等一会儿：期间跑完的结果直接放进返回（shared/jobs/inline-wait.ts） */
-  async function waitInline(info: string) {
+  /**
+   * 长等待（调用方说了等多久的）期间让出 API 名额、不算空闲卡住（host.yieldSlot，和 wait_agents 一样）：
+   * 一次可能等二十几分钟，CLI 这段时间本来就没有输出
+   */
+  const awaitLong = (ids: string[], ms: number, wait?: JobWait, liveOnly?: boolean) => {
+    const go = () => host.awaitJobs!(ids, ms, wait?.signal, liveOnly)
+    return wait && host.yieldSlot ? host.yieldSlot(self.id, go) : go()
+  }
+  async function waitInline(info: string, wait?: JobWait) {
     const ids = inlineWaitIds(info)
-    if (!host.awaitJobs || !ids.length) return info
-    const done = await host.awaitJobs(ids, INLINE_JOB_WAIT_MS)
+    const ms = wait?.ms ?? INLINE_JOB_WAIT_MS
+    if (!host.awaitJobs || !ids.length || !(ms > 0)) return info
+    const t0 = Date.now()
+    const r = await awaitLong(ids, ms, wait)
     // 跑完时面板已经把计划里等它的步骤标好了：刷新一下界面
-    if (done.length) host.changed(true)
-    return inlineJobInfo(info, done)
+    if (r.done.length) host.changed(true)
+    // 只有调用方说了等多久的（run_background 这类长等待）才写「没等到怎么办」；短等的没等到照旧原样返回
+    return inlineJobInfo(info, wait ? r : { done: r.done }, Date.now() - t0)
   }
   return {
     loadCapability(name, params) {
@@ -50,7 +62,7 @@ export function capabilityTools(oc: OrchCtx) {
       host.changed(true)
       return r
     },
-    async runBackground(input) {
+    async runBackground(input, jobWait) {
       if (!host.runBackground) return { ok: false, info: '这里不能用后台命令，直接执行' }
       if (!input.command.trim()) return { ok: false, info: 'command 是空的' }
       const { step, ...job } = input
@@ -66,7 +78,7 @@ export function capabilityTools(oc: OrchCtx) {
           : ''
       if (r.ok) host.changed(true)
       const info = [r.info, wait].filter(Boolean).join('\n')
-      return { ok: r.ok, info: r.ok && !job.service ? await waitInline(info) : info }
+      return { ok: r.ok, info: r.ok && !job.service ? await waitInline(info, jobWait) : info }
     },
     checkBackground(id) {
       return host.checkBackground ? host.checkBackground(id.trim()) : '这里没有后台命令'
@@ -86,14 +98,24 @@ export function capabilityTools(oc: OrchCtx) {
       if (r.ok) host.changed(true)
       return r
     },
-    async requestBuild(note, step, children) {
+    async waitJobs(id, wait) {
+      if (!host.awaitJobs || !(wait.ms > 0)) return ''
+      const t0 = Date.now()
+      const r = await awaitLong(id ? [id] : [], wait.ms, wait, true)
+      const ids = r.ids ?? (id ? [id] : [])
+      if (r.done.length) host.changed(true)
+      // 这里不能等（等待上限是 0）：返回空，调用方照旧给当前状态
+      if (!r.done.length && !r.stop) return ''
+      return waitedJobsText(ids, r, Date.now() - t0)
+    },
+    async requestBuild(note, step, children, jobWait) {
       if (helper || !ctx.chat || !host.ueBuild) return { ok: false, info: '这里不用申请编译' }
       if (!note.trim()) return { ok: false, info: '写清为什么要编译：哪些改动、哪些子对话申请的' }
       const r = await host.ueBuild.request(note.trim(), children)
       const wait = r.ok && r.id && step ? bindWait(task, step, { kind: 'background', ref: r.id, label: '编译' }) : ''
       if (r.ok) host.changed(true)
       const info = [r.info, wait].filter(Boolean).join('\n')
-      return { ok: r.ok, info: r.ok ? await waitInline(info) : info }
+      return { ok: r.ok, info: r.ok ? await waitInline(info, jobWait) : info }
     },
     lessons: host.lessons
       ? {

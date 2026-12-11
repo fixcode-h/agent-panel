@@ -269,6 +269,39 @@ export function heavySegment(seg: string): boolean {
   return !!args && args.test(segArgs(s))
 }
 
+/**
+ * 不带筛选跑整套测试的写法（ADR 0103）：跑多久看项目，但默认交给面板跑——面板跑也是等到结果才返回，
+ * 快的只是换个地方跑，慢的不会撞上命令工具的超时，输出还是提炼过的。点名跑某个文件、某条用例的不算
+ */
+const NO_ARGS = /^(?:-\S+\s*)*$/
+const WHOLE_SUITE: Record<string, RegExp> = {
+  npm: /^(?:t|test|run\s+test)(?:\s+-\S+)*\s*$/,
+  pnpm: /^(?:t|test|run\s+test)(?:\s+-\S+)*\s*$/,
+  yarn: /^(?:run\s+)?test(?:\s+-\S+)*\s*$/,
+  bun: /^(?:test|run\s+test)(?:\s+-\S+)*\s*$/,
+  dotnet: /^test\b/,
+  cargo: /^test(?:\s+-\S+)*\s*$/,
+  go: /^test\s+(?:.*\s)?\.\/\.\.\./,
+  pytest: NO_ARGS,
+  python: /^-m\s+(?:pytest|unittest)(?:\s+-\S+)*\s*$/,
+  python3: /^-m\s+(?:pytest|unittest)(?:\s+-\S+)*\s*$/,
+  gradle: /(?:^|\s)(?:test|check)\b/,
+  gradlew: /(?:^|\s)(?:test|check)\b/,
+  mvn: /(?:^|\s)test\b/,
+  mvnw: /(?:^|\s)test\b/,
+  ctest: /^/,
+}
+
+/** 这一段是不带筛选跑整套测试 */
+export function wholeSuiteSegment(seg: string): boolean {
+  const s = seg.trim().replace(/^&\s*/, '')
+  const head = segHead(s)
+    .replace(/["']+$/, '')
+    .replace(/\.(?:exe|cmd|bat|ps1|sh)$/, '')
+  const args = WHOLE_SUITE[head]
+  return !!args && args.test(segArgs(s))
+}
+
 /** 不会自己结束的命令（开发服务器、监听）：放在前台会一直挡着对话，交给后台时按常驻服务（service）跑 */
 const ENDLESS = [
   /^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start|serve|watch)\b/,
@@ -331,7 +364,7 @@ export function commandKey(seg: string): string {
  * - quick：几秒就完，前台跑；交给后台拒收
  * - service：不会自己结束（开发服务器、监听），后台按常驻服务跑
  * - heavy：一定要跑几分钟的编译、打包、整份装依赖
- * - suite：完整测试、e2e、界面检查，或用户在守卫设置里补的前缀
+ * - suite：完整测试（不带筛选的 npm test、dotnet test、pytest 这类）、e2e、界面检查，或用户在守卫设置里补的前缀
  * - slow：这个项目里实测跑过一分钟以上（server/command-times.ts）
  * - other：时长看项目，先前台跑，跑慢了下次自动归进 slow
  */
@@ -346,6 +379,7 @@ export function classifySegment(
   if (heavySegment(seg)) return { kind: 'heavy' }
   const ms = o.slowMs?.(seg)
   if (ms) return { kind: 'slow', ms }
-  if (o.suite?.test(seg) || (o.extra ?? []).some((x) => seg.startsWith(x))) return { kind: 'suite' }
+  if (o.suite?.test(seg) || wholeSuiteSegment(seg) || (o.extra ?? []).some((x) => seg.startsWith(x)))
+    return { kind: 'suite' }
   return { kind: 'other' }
 }

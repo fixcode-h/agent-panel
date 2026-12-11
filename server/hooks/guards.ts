@@ -217,13 +217,12 @@ export function longDeny(c: GuardCtx, facts: HookFacts): string {
   const extra = c.list('extra').filter(Boolean)
   const slow = slowStep(c, facts)
   if (slow)
-    return `【面板】${slow.command.slice(0, 80)} 是项目测试步骤「${slow.name}」（要编译、跑得久），放在前台会撞上命令的超时、整段输出也会进上下文：用面板工具 run_background 交给后台跑（带上计划步骤），跑完只推回错误、警告和结尾，完整日志存文件；交出去后做不依赖它的事，没有别的事就结束这一轮等结果。`
+    return `【面板】${slow.command.slice(0, 80)} 是项目测试步骤「${slow.name}」（要编译、跑得久），放在前台会撞上命令的超时、整段输出也会进上下文：用面板工具 run_background 交给面板跑（带上计划步骤），工具等到跑完再返回，只给错误、警告和结尾，完整日志存文件。`
   for (const s of segs(facts)) {
     // 只看真正在跑的程序：cat、grep、git commit 这类快命令的参数里出现 e2e、--watch 不算；判定统一在 command-scope.ts 的 classifySegment
     const k = classifySegment(s, { extra, suite: FULL_SUITE_COMMAND, slowMs: c.slowKnown })
     const head = `【面板】${s.slice(0, 80)}`
-    const hand =
-      '用面板工具 run_background 交给后台跑（带上计划步骤），跑完只推回错误、警告和结尾；交出去后做不依赖它的事，没有别的事就结束这一轮等结果。'
+    const hand = '用面板工具 run_background 交给面板跑（带上计划步骤）：工具等到跑完再返回，只给错误、警告和结尾。'
     if (k.kind === 'service')
       return `${head} 不会自己结束，放在前台会一直挡着对话：用面板工具 run_background 在后台跑（service 设为 true），用 check_background 看它的输出确认起来了。`
     // UE 编译交给 run_background 时面板按编译目录占位排队（子对话的转成向父对话的申请），说法要和后台那边一致
