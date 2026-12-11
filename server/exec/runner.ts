@@ -1,6 +1,9 @@
 import path from 'node:path'
-import { noteCommandTime } from '../command-times.ts'
+import { noteCommandRun } from '../command-rules/store.ts'
 import { turnInfo } from './turn-info.ts'
+
+/** 命令撞上 CLI 自己的超时被杀时输出里的话（各家写法都带 timed out / timeout） */
+const TIMED_OUT = /\btimed? ?out\b|超时/i
 
 import { type Task, type TaskMessage, type ToolUse } from '../../shared/schema.ts'
 import { hookOptions } from '../hooks/dispatch.ts'
@@ -267,8 +270,11 @@ async function runAgent(
     toolStart.delete(x)
     x.ms = Date.now() - t0
     delete x.startedAt
-    // 前台命令跑了多久按项目记下：跑过一分钟以上的，下次在前台跑时长命令守卫让它交给后台（command-times.ts）
-    if (x.kind === 'run' && task.projectId) noteCommandTime(task.projectId, x.input ?? x.label, x.ms)
+    // 前台命令跑了多久、输出多长按项目记下：多数时候超过一分钟或输出过长的，下次在前台跑时长命令守卫让它交给面板跑
+    // （server/command-rules/store.ts）。只学正常跑完的：没等到结果（被停、这一轮断了）和失败的不学——卡住、报错的用时说明不了它平时多久；
+    // 撞上 CLI 命令超时被杀的例外，那正是「比前台上限久」
+    if (x.kind === 'run' && task.projectId && x.output !== undefined && (!x.failed || TIMED_OUT.test(x.output)))
+      noteCommandRun(task.projectId, x.input ?? x.label, { ms: x.ms, chars: x.output.length })
   }
   // 按调用 id 找工具行，补晚到的结果和边跑边来的输出（tool-rows.ts）
   const toolRows = createToolRows(endTool, def.takeover?.denyMark, toolStart)

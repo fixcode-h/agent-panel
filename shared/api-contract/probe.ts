@@ -21,6 +21,7 @@ import { agentToolsContract as A } from './agent-tools.ts'
 import { toolGatewayContract as TG } from './tool-gateway.ts'
 import { mcpProxyContract as MP } from './mcp-proxy.ts'
 import { knowledgeContract as KN } from './knowledge.ts'
+import { commandRulesContract as CR } from './command-rules.ts'
 
 /** 发一个请求、拿回解析好的 JSON（204 时是 undefined）；失败直接抛 */
 export type ProbeFetch = (method: string, url: string, body?: unknown) => Promise<unknown>
@@ -127,6 +128,13 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   // 设置 →「钩子」：列表（全局、按项目）、最近触发、只查形状的校验
   await hit(H.list)
   if (projects[0]) await hit(H.list, { query: { projectId: projects[0].id } })
+  // 命令在哪跑的规则：读列表、固定一条、删掉
+  if (projects[0]) {
+    const params = { id: projects[0].id }
+    await hit(CR.list, { params })
+    await hit(CR.pin, { params, body: { key: 'make contract-probe', pin: 'panel' } })
+    await hit(CR.forget, { params, body: { key: 'make contract-probe' } })
+  }
   await hit(H.triggers)
   // 工具网关：列记录、统计、能力表（不带项目，不去问本机的外部服务），模式原样存回去
   await hit(TG.calls, { query: { limit: 5 } })

@@ -192,6 +192,7 @@ import { demoTools } from './demo-tools'
 import { demoCustomTools } from './demo-custom-tools'
 import { demoProgramPaths } from './demo-program-paths'
 import { demoAgentTools } from './demo-agent-tools'
+import { demoCommandRules } from './demo-command-rules'
 import { demoFileIndex, demoFileIndexOverview, demoFileIndexUsage } from './demo-file-index'
 import { demoMemo } from './demo-memo'
 import { demoLocalPrograms } from './demo-local-programs'
@@ -1912,6 +1913,7 @@ async function route(method: string, url: string, body: unknown): Promise<unknow
   // 配置安全扫描的「这条没问题」：演示里不记，界面上那一条照样拿掉
   if (res === 'config-scan') return { ok: true }
   if (res === 'file-index' || sub === 'file-index') return demoFileIndex(method, seg, query, d.projects)
+  if (res === 'projects' && id && sub === 'command-rules') return demoCommandRules(method, seg, body)
   if (res === 'memo') return demoMemo(method, id, body)
   if (res === 'bg-jobs') return demoBgJobs(method, id, sub, query)
   if (res === 'local-programs') return demoLocalPrograms(method, id, sub)

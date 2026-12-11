@@ -310,13 +310,24 @@ test('取消后删临时日志：不许整文件还原，一处一处删', () =>
 })
 
 test('长命令转后台：这个项目里实测跑过一分钟以上的命令，下次放前台时拒绝（后台命令重新设计 2026-11-12）', () => {
-  const slow = (seg: string) => (seg.startsWith('npm run build') ? 95_000 : undefined)
+  const slow = (seg: string) =>
+    seg.startsWith('npm run build')
+      ? ({ where: 'panel', by: 'learned', why: 'slow', ms: 95_000 } as const)
+      : seg.startsWith('npm test')
+        ? ({ where: 'fg', by: 'pin' } as const)
+        : seg.startsWith('make docs')
+          ? ({ where: 'panel', by: 'pin' } as const)
+          : undefined
   assert.match(
-    longDeny({ ...ctx(), slowKnown: slow }, sh('cd web && npm run build')),
-    /上次跑了 1m 35s[\s\S]*run_background/,
+    longDeny({ ...ctx(), commandRule: slow }, sh('cd web && npm run build')),
+    /跑过 1m 35s[\s\S]*run_background/,
   )
-  assert.equal(longDeny({ ...ctx(), slowKnown: slow }, sh('npm run lint')), '')
-  assert.equal(longDeny({ ...ctx(), slowKnown: slow }, sh('cat package.json')), '', '快命令不看用时')
+  assert.equal(longDeny({ ...ctx(), commandRule: slow }, sh('npm run lint')), '')
+  assert.equal(longDeny({ ...ctx(), commandRule: slow }, sh('cat package.json')), '', '快命令不看规则')
+  // 用户在项目设置里定的优先：定了前台的整套测试不拦，定了面板跑的没跑过也拦
+  assert.match(longDeny(ctx(), sh('npm test')), /run_background/)
+  assert.equal(longDeny({ ...ctx(), commandRule: slow }, sh('npm test')), '')
+  assert.match(longDeny({ ...ctx(), commandRule: slow }, sh('make docs')), /项目设置里定了交给面板跑/)
 })
 
 test('UE 自动化测试守卫：Automation RunTests / Gauntlet 一律拦，项目测试步骤里配了也拦；编译和别的编辑器命令放行', () => {

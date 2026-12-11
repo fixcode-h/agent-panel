@@ -2,20 +2,24 @@ import type { ProjectInput } from '@shared/schema'
 import { t } from '@shared/i18n'
 import { Checkbox } from '@/components/ui/checkbox'
 import { PluginTestSteps } from '@/plugins/PluginTestSteps'
+import { CommandRulesCard } from './CommandRulesCard'
 import { TestStepsEditor } from './TestStepsEditor'
 import { PageIntro } from './parts'
 import type { AiSession, SetField } from './project-draft'
 
 /**
- * 项目设置 →「测试步骤」：验证范围的两个开关、步骤编辑器和插件自带的步骤。
+ * 项目设置 →「测试步骤」：验证范围的两个开关、步骤编辑器、插件自带的步骤和「命令在哪跑」。
  * 从 ProjectSettingsDialog.tsx 挪出；只读写草稿里的 testSteps、wslDistro、scaledVerify、requireVerify、pluginStepsOff。
  */
 export function TestsPage({
+  projectId,
   draft,
   set,
   gitRepo,
   onAssist,
 }: {
+  /** 还没建好的项目没有 id：不显示「命令在哪跑」 */
+  projectId?: string
   draft: ProjectInput
   set: SetField
   /** 项目是 Git 仓库：「禁止子对话执行」才生效（ADR 0018） */
@@ -62,6 +66,7 @@ export function TestsPage({
         }
       />
       <PluginTestSteps off={draft.pluginStepsOff ?? []} onChange={(v) => set('pluginStepsOff', v)} />
+      {projectId && <CommandRulesCard projectId={projectId} />}
     </div>
   )
 }

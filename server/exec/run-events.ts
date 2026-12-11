@@ -330,7 +330,7 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
 
 /**
  * 授权请求答完才算命令开始跑：等用户点允许的时间不算进耗时。
- * 不然等了十几分钟才批准的命令会被记成「跑了十几分钟」，下次长命令守卫就逼它挪到后台（command-times.ts）
+ * 不然等了十几分钟才批准的命令会被记成「跑了十几分钟」，下次长命令守卫就逼它挪到后台（server/command-rules/store.ts）
  */
 export function afterApproval<R>(reply: (r: R) => void, toolStart: Map<ToolUse, number>) {
   return (r: R) => {

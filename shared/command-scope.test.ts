@@ -120,12 +120,18 @@ test('命令按实测用时归档的名字：程序名加前两个非选项参�
 })
 
 test('一段命令该在哪跑只判定一处：快命令、常驻服务、一定很久、完整检查、实测慢、看项目', () => {
-  const o = { suite: /\be2e\b/, extra: ['make all'], slowMs: (s: string) => (s === 'tsc -b' ? 70_000 : undefined) }
+  const o = {
+    suite: /\be2e\b/,
+    extra: ['make all'],
+    rule: (s: string) =>
+      s === 'tsc -b' ? ({ where: 'panel', by: 'learned', why: 'slow', ms: 70_000 } as const) : undefined,
+  }
   assert.equal(classifySegment('cat a', o).kind, 'quick')
   assert.equal(classifySegment('npm run dev', o).kind, 'service')
   assert.equal(classifySegment('npm ci', o).kind, 'heavy')
   assert.equal(classifySegment('npm run e2e', o).kind, 'suite')
   assert.equal(classifySegment('make all', o).kind, 'suite')
-  assert.deepEqual(classifySegment('tsc -b', o), { kind: 'slow', ms: 70_000 })
+  assert.equal(classifySegment('tsc -b', o).kind, 'slow')
+  assert.equal(classifySegment('tsc -b', o).ms, 70_000)
   assert.equal(classifySegment('npm run build', o).kind, 'other')
 })
