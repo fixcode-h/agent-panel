@@ -1,0 +1,263 @@
+/**
+ * 演示：小工具「远程桌面（frp）」。演示版没有本机进程、SSH 和出网：配置校验、frps 对比、安全组规则照样用
+ * shared/tools/frp 里的同一份逻辑；部署、同步、测试马上给出「做完了」的结果，看得到每一步长什么样。
+ * 服务器地址用文档专用网段 203.0.113.0/24，不指向真实机器。
+ */
+import {
+  FRP_VERSION,
+  defaultMappings,
+  frpAsset,
+  frpsConfig,
+  frpsDiff,
+  rdpMapping,
+  securityRules,
+} from '@shared/tools/frp/config'
+import { FrpConfig, FrpConfigSave, type FrpJob, type FrpOverview, type FrpStep } from '@shared/tools/frp/schema'
+import { fail } from './demo-http'
+
+const HOST = '203.0.113.24'
+const TOKEN = 'demo-token-7f3a'
+/** 演示用的主机指纹：占位，不是任何真实服务器的 */
+const DEMO_FP = 'SHA256:xxxx-demo-host-fingerprint-xxxx'
+
+// 演示的状态只在这一页里
+const st = {
+  config: FrpConfig.parse({
+    host: HOST,
+    hostKey: DEMO_FP,
+    mappings: defaultMappings(33890),
+    aliyun: {
+      accessKeyId: 'LTAI5tDemoKeyId',
+      regionId: 'cn-hangzhou',
+      instanceId: 'i-bp1demo0instance',
+      securityGroupId: 'sg-bp1demo0group',
+    },
+    deployed: { version: FRP_VERSION, arch: 'x86_64', os: 'Ubuntu 22.04', at: Date.now() - 3_600_000 },
+  }),
+  /** 服务器上「现在」的配置：同步前对比用 */
+  server: null as FrpConfig | null,
+  password: true,
+  panelKey: false,
+  aliyunTail: 'x9Qe',
+  token: TOKEN,
+  frpc: 'running' as FrpOverview['frpc']['state'],
+  since: Date.now() - 1_800_000,
+  job: null as FrpJob | null,
+}
+st.server = st.config
+
+const log = () => [
+  `[I] [client/service.go:295] login to server success, get run id [a1b2c3d4]`,
+  ...st.config.mappings
+    .filter((m) => m.enabled)
+    .map((m) => `[I] [proxy/proxy_manager.go:173] [agent-panel-m-${m.id}] start proxy success`),
+]
+
+function overview(): FrpOverview {
+  const c = frpAsset('windows', 'x64')!
+  const s = frpAsset('linux', st.config.deployed.arch || 'x86_64')!
+  const on = st.frpc === 'running'
+  return {
+    config: st.config,
+    secrets: {
+      password: st.password,
+      panelKey: st.panelKey,
+      tokenTail: st.token.slice(-4),
+      aliyunSecretTail: st.aliyunTail,
+    },
+    version: FRP_VERSION,
+    packages: [
+      {
+        name: 'frpc',
+        platform: c.platform,
+        version: FRP_VERSION,
+        ready: true,
+        path: `C:\\Users\\demo\\.agent-panel\\frp\\bin\\${FRP_VERSION}\\frpc.exe`,
+      },
+      {
+        name: 'frps',
+        platform: s.platform,
+        version: FRP_VERSION,
+        ready: true,
+        path: `C:\\Users\\demo\\.agent-panel\\frp\\bin\\${FRP_VERSION}\\${s.platform}\\frps`,
+      },
+    ],
+    binDir: `C:\\Users\\demo\\.agent-panel\\frp\\bin\\${FRP_VERSION}`,
+    frpc: { state: st.frpc, error: '', since: on ? st.since : undefined, log: on ? log() : [] },
+    mappingStates: on
+      ? Object.fromEntries(st.config.mappings.filter((m) => m.enabled).map((m) => [m.id, { ok: true, error: '' }]))
+      : {},
+    job: st.job,
+    windows: true,
+  }
+}
+
+const ok = (id: string, title: string, detail = ''): FrpStep => ({ id, title, state: 'ok', detail })
+
+function finishJob(kind: FrpJob['kind'], steps: FrpStep[]) {
+  st.job = { kind, steps, running: false, error: '', startedAt: Date.now() - 4000, endedAt: Date.now() }
+  st.server = st.config
+  st.config = { ...st.config, deployed: { version: FRP_VERSION, arch: 'x86_64', os: 'Ubuntu 22.04', at: Date.now() } }
+  st.frpc = 'running'
+  st.since = Date.now()
+}
+
+const sshSteps = (kind: 'deploy' | 'sync') => [
+  ok('connect', '登录服务器', `${st.config.sshUser}@${st.config.host}`),
+  ok('download', `本机准备 frps ${FRP_VERSION}`, '已下载'),
+  ok(
+    'upload',
+    '上传到服务器',
+    kind === 'sync' && st.server?.deployed.version === FRP_VERSION ? `服务器上已经是 ${FRP_VERSION}` : '',
+  ),
+  ok('install', '装成系统服务、写配置、放行系统防火墙'),
+  st.config.auth === 'panelKey'
+    ? ok('key', '装面板密钥')
+    : { id: 'key', title: '装面板密钥', state: 'skip' as const, detail: '没选面板密钥' },
+  st.config.provider === 'aliyun'
+    ? ok('aliyun', '阿里云安全组放行', '规则已经都在')
+    : { id: 'aliyun', title: '阿里云安全组放行', state: 'skip' as const, detail: '' },
+  ok('frpc', '启动本机 frpc', '已连上'),
+]
+
+export function demoFrp(method: string, rest: string[], body: unknown) {
+  const path = rest.join('/')
+  if (method === 'GET' && !path) return overview()
+  if (method === 'GET' && path === 'rdp')
+    return {
+      supported: true,
+      port: 3389,
+      items: [
+        { id: 'edition', ok: true, title: 'Windows 11 专业版', detail: '支持被远程桌面连接' },
+        { id: 'enabled', ok: true, title: '远程桌面已开启', detail: '端口 3389' },
+        { id: 'listen', ok: true, title: '本机 3389 端口在听', detail: '' },
+        { id: 'nla', ok: true, title: '网络级身份验证（NLA）已开', detail: '没登录前不给出桌面画面' },
+        {
+          id: 'lockout',
+          ok: false,
+          warn: true,
+          title: '没开「账户锁定」：公网端口会被扫描、反复试密码',
+          detail: '建议：安全组只放行常用的访问 IP；或用管理员运行 net accounts /lockoutthreshold:10',
+        },
+        {
+          id: 'password',
+          ok: null,
+          title: '登录账号要设密码',
+          detail: '空密码的账号 Windows 默认不许远程登录；用这台电脑的 Windows 账号和密码连',
+        },
+      ],
+    }
+  if (method === 'PUT' && path === 'config') {
+    const p = FrpConfigSave.safeParse(body)
+    if (!p.success) return fail('配置格式不对')
+    const c = p.data.config
+    if (p.data.clearPassword || c.auth !== 'savedPassword') st.password = false
+    else if (p.data.password) st.password = true
+    if (p.data.clearAliyunSecret) st.aliyunTail = ''
+    else if (p.data.aliyunSecret?.trim()) st.aliyunTail = p.data.aliyunSecret.trim().slice(-4)
+    const moved = c.host !== st.config.host || c.sshPort !== st.config.sshPort
+    st.config = moved
+      ? { ...c, hostKey: '', deployed: {}, aliyun: { ...c.aliyun, regionId: '', instanceId: '', securityGroupId: '' } }
+      : { ...c, hostKey: st.config.hostKey, deployed: st.config.deployed }
+    if (moved) st.frpc = 'off'
+    return overview()
+  }
+  if (method !== 'POST') return fail('演示里没有这个操作', 404)
+  switch (path) {
+    case 'test-login':
+      if (!st.config.hostKey) st.config = { ...st.config, hostKey: DEMO_FP }
+      return {
+        os: 'Ubuntu 22.04',
+        arch: 'x86_64',
+        systemd: true,
+        root: st.config.sshUser === 'root',
+        frps: st.config.deployed.version ?? '',
+        fingerprint: st.config.hostKey,
+        newHostKey: false,
+      }
+    case 'deploy':
+      if (st.config.auth === 'panelKey') st.panelKey = true
+      finishJob('deploy', sshSteps('deploy'))
+      return overview()
+    case 'sync':
+      finishJob('sync', sshSteps('sync'))
+      return overview()
+    case 'sync/preview': {
+      const s = st.server ?? st.config
+      return frpsDiff(st.config, st.token, { text: frpsConfig(s, TOKEN), version: s.deployed.version ?? '' })
+    }
+    case 'start':
+      st.frpc = 'running'
+      st.since = Date.now()
+      return overview()
+    case 'stop':
+      st.frpc = 'off'
+      return overview()
+    case 'conn-test': {
+      const rdp = rdpMapping(st.config)
+      return {
+        steps: [
+          ok('config', '配置'),
+          ok('local', '本机远程桌面在听', '127.0.0.1:3389'),
+          ok('ssh', 'SSH 登录服务器，frps 在运行', 'frps 在运行'),
+          ok('bind', `从本机连服务器 frpc 端口 ${st.config.bindPort}`, '38 毫秒'),
+          st.frpc === 'running'
+            ? ok('frpc', '本机 frpc 登录 frps', '已连上')
+            : { id: 'frpc', title: '本机 frpc 登录 frps', state: 'fail' as const, detail: 'frpc 没在运行：点「启动」' },
+          st.frpc === 'running'
+            ? ok('public', `经公网端口 ${rdp?.remotePort ?? ''} 打到本机远程桌面`, '41 毫秒，远程桌面有回应')
+            : {
+                id: 'public',
+                title: `经公网端口 ${rdp?.remotePort ?? ''} 打到本机远程桌面`,
+                state: 'skip' as const,
+                detail: '',
+              },
+        ],
+      }
+    }
+    case 'token':
+      st.token = `demo-token-${Math.random().toString(16).slice(2, 6)}`
+      return overview()
+    case 'forget-host-key':
+      st.config = { ...st.config, hostKey: '' }
+      return overview()
+    case 'revoke-key':
+      st.panelKey = false
+      st.config = { ...st.config, auth: 'askEveryTime' }
+      return overview()
+    case 'aliyun': {
+      if (!st.config.aliyun.accessKeyId || !st.aliyunTail) return fail('还没填阿里云 AccessKey ID 和 Secret')
+      const n = securityRules(st.config).length
+      st.config = {
+        ...st.config,
+        aliyun: {
+          ...st.config.aliyun,
+          regionId: 'cn-hangzhou',
+          instanceId: 'i-bp1demo0instance',
+          securityGroupId: 'sg-bp1demo0group',
+        },
+      }
+      return {
+        regionId: 'cn-hangzhou',
+        instanceId: 'i-bp1demo0instance',
+        securityGroupId: 'sg-bp1demo0group',
+        added: 0,
+        existed: n,
+      }
+    }
+    case 'download':
+      st.job = {
+        kind: 'download',
+        steps: [ok('frpc', 'frpc（本机）', '已下载'), ok('frps', 'frps（服务器）', '已下载')],
+        running: false,
+        error: '',
+        startedAt: Date.now(),
+        endedAt: Date.now(),
+      }
+      return overview()
+    case 'job/clear':
+      st.job = null
+      return overview()
+  }
+  return fail('演示里没有这个操作', 404)
+}

@@ -1,0 +1,48 @@
+import { Check, Circle, Minus, X } from 'lucide-react'
+import { t } from '@shared/i18n'
+import type { FrpStep } from '@shared/tools/frp/schema'
+import { Progress } from '@/components/ui/progress'
+import { Spinner } from '@/components/ui/status-pill'
+
+/** 部署、同步、下载、连通测试共用的步骤清单：每步一行，跑着的带进度，失败的带处理办法 */
+export function FrpSteps({ steps }: { steps: FrpStep[] }) {
+  return (
+    <ol className="flex flex-col gap-2" data-frp-steps>
+      {steps.map((s) => (
+        <li key={s.id} className="flex min-w-0 items-start gap-2.5" data-step={s.id} data-state={s.state}>
+          <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
+            {s.state === 'ok' ? (
+              <Check className="h-4 w-4 text-success" aria-label={t('完成')} />
+            ) : s.state === 'fail' ? (
+              <X className="h-4 w-4 text-danger" aria-label={t('失败')} />
+            ) : s.state === 'run' ? (
+              <Spinner className="h-3 w-3 text-run" />
+            ) : s.state === 'skip' ? (
+              <Minus className="h-4 w-4 text-subtle" aria-label={t('跳过')} />
+            ) : (
+              <Circle className="h-3.5 w-3.5 text-subtle" aria-label={t('等待')} />
+            )}
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex min-w-0 items-baseline gap-2">
+              <span className={s.state === 'wait' || s.state === 'skip' ? 'text-body text-muted' : 'text-body'}>
+                {s.title}
+              </span>
+              {s.detail && <span className="min-w-0 truncate text-caption text-subtle">{s.detail}</span>}
+            </div>
+            {s.state === 'run' && s.percent !== undefined && (
+              <Progress
+                value={s.percent < 0 ? 0 : s.percent}
+                indeterminate={s.percent < 0}
+                tone="run"
+                size="xs"
+                label={s.title}
+              />
+            )}
+            {s.hint && <p className="text-caption whitespace-pre-line text-warning">{s.hint}</p>}
+          </div>
+        </li>
+      ))}
+    </ol>
+  )
+}

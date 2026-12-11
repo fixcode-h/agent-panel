@@ -1,0 +1,117 @@
+import { useEffect, useState } from 'react'
+import { t } from '@shared/i18n'
+import { toolsContract as C } from '@shared/api-contract/tools'
+import type { FrpConfig, FrpOverview } from '@shared/tools/frp/schema'
+import { call } from '@/lib/api/call'
+import { openPageStream } from '@/lib/live/page-stream'
+import { toast } from '@/lib/toast'
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * 小工具「远程桌面（frp）」页面的状态：服务端整份状态 + 本页改着还没存的配置草稿。
+ * 服务端推的新状态在没改动时直接替换草稿；改着的时候只换服务端那份，草稿不被冲掉。
+ * 密码、阿里云 Secret 只在这里过一下：保存或登录时交给服务端，不回到网页。
+ */
+export function useFrp() {
+  const [data, setData] = useState<FrpOverview | null>(null)
+  const [error, setError] = useState('')
+  const [draft, setDraft] = useState<FrpConfig | null>(null)
+  /** 这次输入的 SSH 密码：记住密码方式下保存时存进加密区，其他方式只随这次登录发 */
+  const [password, setPassword] = useState('')
+  const [aliyunSecret, setAliyunSecret] = useState('')
+  const [busy, setBusy] = useState('')
+
+  const take = (o: FrpOverview) => {
+    setData((prev) => {
+      setDraft((d) => (!d || !prev || same(d, prev.config) ? o.config : d))
+      return o
+    })
+  }
+
+  useEffect(() => {
+    call(C.frp)
+      .then(take)
+      .catch((e) => setError((e as Error).message))
+    // 在线演示没有服务端推送：演示后端每个动作直接回整份状态
+    if (import.meta.env.VITE_DEMO) return
+    // 部署进度、frpc 状态由服务端推（server/tools/frp/state.ts），不轮询
+    const stream = openPageStream()
+    stream.on('frp', (e) => {
+      try {
+        take((JSON.parse(e.data) as { overview: FrpOverview }).overview)
+      } catch {
+        // 坏的一条推送不影响下一条
+      }
+    })
+    return () => stream.close()
+  }, [])
+
+  const savedPw = draft?.auth === 'savedPassword' && !!password
+  const dirty = !!draft && !!data && (!same(draft, data.config) || savedPw || !!aliyunSecret.trim())
+
+  const save = async (extra: { clearPassword?: boolean; clearAliyunSecret?: boolean } = {}) => {
+    if (!draft) return
+    const o = await call(C.frpSave, {
+      body: {
+        config: draft,
+        password: draft.auth === 'savedPassword' ? password || undefined : undefined,
+        aliyunSecret: aliyunSecret.trim() || undefined,
+        ...extra,
+      },
+    })
+    setData(o)
+    setDraft(o.config)
+    if (draft.auth === 'savedPassword') setPassword('')
+    setAliyunSecret('')
+    return o
+  }
+
+  /** 跑一个动作：有没存的改动先存（服务端按存下的配置做事），出错弹提示 */
+  const run = async <T>(name: string, fn: (pw: { password?: string }) => Promise<T>, saveFirst = true) => {
+    setBusy(name)
+    try {
+      if (saveFirst && dirty) await save()
+      const r = await fn({ password: password || undefined })
+      return r
+    } catch (e) {
+      toast.error((e as Error).message)
+      return undefined
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const reset = () => {
+    if (data) setDraft(data.config)
+    setPassword('')
+    setAliyunSecret('')
+  }
+
+  const patch = (fn: (c: FrpConfig) => FrpConfig) => setDraft((d) => (d ? fn(d) : d))
+
+  const saveNow = () =>
+    run('save', () => save(), false).then((o) => {
+      if (o) toast.success(t('已保存'))
+    })
+
+  return {
+    data,
+    setData,
+    error,
+    draft,
+    patch,
+    dirty,
+    password,
+    setPassword,
+    aliyunSecret,
+    setAliyunSecret,
+    busy,
+    run,
+    reset,
+    save,
+    saveNow,
+  }
+}
+
+export type FrpPage = ReturnType<typeof useFrp>

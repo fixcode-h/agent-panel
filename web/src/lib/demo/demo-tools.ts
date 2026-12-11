@@ -11,12 +11,14 @@ import {
 } from '@shared/tools/gh-download'
 import type { GithubSourceSetting } from '@shared/github-sources/registry'
 import { fail } from './demo-http'
+import { demoFrp } from './demo-frp'
 
 const DIR = '/home/demo/Downloads'
 const jobs: GhDownloadJob[] = [] // 演示的下载记录只在这一页里
 
 export function demoTools(method: string, seg: string[], body: unknown, sources: GithubSourceSetting[]) {
   const [, tool, id, action] = seg
+  if (tool === 'frp') return demoFrp(method, seg.slice(2), body)
   if (tool !== 'gh-download') return fail('没有这个小工具', 404)
   if (method === 'GET') return { jobs, defaultDir: DIR, sources }
   if (method === 'POST' && !id) {

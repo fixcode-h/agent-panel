@@ -45,6 +45,7 @@ import { EN_CALL_TREE } from './en/call-tree.ts'
 import { EN_STRUCTURE_VIEWS } from './en/structure-views.ts'
 import { EN_WEB_VIEW } from './en/web-view.ts'
 import { EN_GITHUB_SOURCES } from './en/github-sources.ts'
+import { EN_FRP } from './en/frp.ts'
 import { EN_PREFS } from './en/prefs.ts'
 import { EN_FILE_INDEX } from './en/file-index.ts'
 import { EN_TOOLS } from './en/tools.ts'
@@ -118,6 +119,7 @@ export const EN: Record<string, string> = {
   ...EN_STRUCTURE_VIEWS,
   ...EN_WEB_VIEW,
   ...EN_GITHUB_SOURCES,
+  ...EN_FRP,
   ...EN_PREFS,
   ...EN_FILE_INDEX,
   ...EN_TOOLS,

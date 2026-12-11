@@ -3,6 +3,7 @@ import { streamSSE } from 'hono/streaming'
 import { randomUUID } from 'node:crypto'
 import type { McpToolTitles } from '../shared/mcp-catalog/tool-titles.ts'
 import type { GhDownloadJob } from '../shared/tools/gh-download.ts'
+import type { FrpOverview } from '../shared/tools/frp/schema.ts'
 import type { FileIndexStatus } from '../shared/file-index/types.ts'
 import type { BgJob } from '../shared/jobs/types.ts'
 import type { CallRecord } from '../shared/tool-gateway/types.ts'
@@ -22,6 +23,8 @@ export type PageSignal =
   | { type: 'mcp-titles'; titles: McpToolTitles }
   /** 小工具「GitHub 加速下载」的下载记录有变化（server/tools/gh-download.ts），整份推给页面 */
   | { type: 'gh-download'; jobs: GhDownloadJob[] }
+  /** 小工具「远程桌面（frp）」的状态变了（frpc 连上 / 断开、部署进度，server/tools/frp/state.ts），整份推给页面 */
+  | { type: 'frp'; overview: FrpOverview }
   /** 项目文件索引的状态变了（建立进度、建好、出错，server/file-index/registry.ts），项目设置的状态卡跟着变 */
   | { type: 'file-index'; projectId: string; status: FileIndexStatus }
   /** 后台作业有变化（server/jobs/registry.ts），整份推给页面，侧栏底部的作业列表跟着变 */

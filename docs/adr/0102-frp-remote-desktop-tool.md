@@ -1,0 +1,25 @@
+# ADR 0102：小工具「远程桌面（frp）」：经自己的云服务器转发本机远程桌面
+
+状态：已接受（2026-12-11 用户看过设计稿和效果图后定，已实施） · 2026-12-11
+
+- 影响范围：`shared/tools/frp/`（数据结构、frps / frpc 配置、安全组规则、日志归类）、`server/tools/frp/`（配置与加密存放、程序包下载校验、SSH 部署与同步、frpc 进程、阿里云安全组、连通测试、远程桌面检查、接口）、`shared/api-contract/tools.ts`（`frp*`）、`server/page-events.ts`（推送 `frp`）、`server/index.ts`（启动时按设置自动连）、`web/src/components/tools/frp/`、`web/src/components/tools/registry.tsx`、`web/src/lib/demo/demo-frp.ts`
+- 关系：ADR 0058（外部访问，2026-12-10 随整个功能删除）作废后，这个工具**不恢复面板的外网访问**，只把用户配的本机端口（默认 Windows 远程桌面 3389）转到云服务器；旧 frp 代码从 1435cfe^ 搬回复用了下载、日志归类、连接测试的部分
+- 设计稿：项目文件 `designs/frp远程桌面小工具-设计稿.md`，效果图 `designs/frp远程桌面小工具-效果图/`，实测截图 `designs/frp远程桌面小工具-实测截图/`
+
+## 背景
+
+用户 2026-12-11 要在「小工具」里加 frp 客户端：在面板里启动 frpc、配参数；填云服务器（目前期望阿里云）的 IP 和账号密码，把本机下好的 frps 部署上去并同步参数；默认接通 Windows 远程桌面，别的电脑用远程桌面连云服务器就能进这台电脑。
+
+## 决策
+
+1. **用户定的 5 条**：SSH 密码默认「记住」（加密存，可换成面板密钥或每次输）；远程桌面默认走公网端口（不做 frp 私密访问）；不做开机自启，frpc 由面板管理，面板退出远程也断；阿里云 AccessKey 自动放行安全组进一期；端口默认 frpc 连接 7000、映射段 33890–33899，都可配置。
+2. **凭据**：SSH 密码、面板私钥、frp 令牌、阿里云 AccessKey Secret 只进 `server/secrets`（命名空间 `tool:frp`，AES-256-GCM，不进备份），网页只拿到「设没设」和末 4 位；`frpc.toml` 用 `{{ .Envs.AGENT_PANEL_FRP_TOKEN }}` 模板，令牌经环境变量交给 frpc，不落明文；服务器上 `frps.toml` 权限 600。
+3. **服务器侧**：frps 装成 systemd 服务 `agent-panel-frps`（`/usr/local/bin/agent-panel-frps`、`/etc/agent-panel-frp/`），`allowPorts` 只放映射端口段，强制 TLS；写配置前 `frps verify`，端口被占用直接报；非 root 用 `sudo -S`。第一次连上记主机指纹（TOFU），对不上拒绝连接，用户点「信任新指纹」才换。
+4. **程序包**：frp 版本和各平台 SHA256 写死在 `shared/tools/frp/config.ts`（当前 0.72.0），经面板的 GitHub 多来源下载（`fetchPackage`），校验不过删掉报错。
+5. **阿里云**：签名 v1 调 ECS OpenAPI，按公网 IP 找实例和安全组，只加缺的入方向规则（描述 `agent-panel-frp`），结果缓存；没填 AccessKey 时给出规则文字照着去控制台加。
+6. **界面**：小工具注册表加一项 `frp`，一页五张卡（状态与地址 / 云服务器与部署 / 阿里云安全组 / 参数与映射 / 检查）；改动先进草稿，底部未保存条；要登录服务器的动作先存草稿再做；同步前先对比服务器上的配置；进度由服务端推送，不轮询。
+
+## 不做
+
+- 开机自启、frp 私密访问（stcp / visitor）、自动升级检查：二期再看。
+- 改 Windows 系统设置（开远程桌面、设账户锁定）：要管理员权限，只检查和给办法。

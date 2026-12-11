@@ -1,0 +1,203 @@
+/**
+ * 小工具「远程桌面（frp）」的数据结构（设计稿 designs/frp远程桌面小工具-设计稿.md，ADR 0102）。
+ *
+ * 配置存数据目录 frp/config.json；密码、私钥、frp 令牌、阿里云 AccessKey Secret 不在这里，
+ * 加密存 server/secrets（命名空间 tool:frp），网页只拿到「设没设」和末 4 位。
+ */
+import { z } from 'zod'
+
+const Port = z.number().int().min(1).max(65535)
+
+/** 一条端口映射：云服务器的 remotePort → 本机（或局域网）localIP:localPort */
+export const FrpMapping = z.object({
+  id: z.string().regex(/^[a-z0-9]{1,16}$/),
+  name: z.string().trim().max(40).default(''),
+  type: z.enum(['tcp', 'udp']).catch('tcp').default('tcp'),
+  localIP: z.string().trim().max(255).default('127.0.0.1'),
+  localPort: Port.catch(3389).default(3389),
+  remotePort: Port,
+  enabled: z.boolean().default(true),
+})
+export type FrpMapping = z.infer<typeof FrpMapping>
+
+/** 以后怎么登录云服务器：记住密码（默认，用户 2026-12-11 定）/ 换成面板密钥 / 每次都输 */
+export const FrpAuth = z.enum(['savedPassword', 'panelKey', 'askEveryTime'])
+export type FrpAuth = z.infer<typeof FrpAuth>
+
+export const FrpProvider = z.enum(['aliyun', 'linux'])
+export type FrpProvider = z.infer<typeof FrpProvider>
+
+export const FrpConfig = z.object({
+  provider: FrpProvider.catch('aliyun').default('aliyun'),
+  /** 云服务器公网 IP 或域名 */
+  host: z.string().trim().max(255).default(''),
+  sshPort: Port.catch(22).default(22),
+  sshUser: z.string().trim().max(64).default('root'),
+  auth: FrpAuth.catch('savedPassword').default('savedPassword'),
+  /** 第一次连上时记下的主机公钥指纹（SHA256:…），之后对不上就拒绝连接 */
+  hostKey: z.string().max(200).default(''),
+  /** frpc 连 frps 的端口 */
+  bindPort: Port.catch(7000).default(7000),
+  /** frps 的 allowPorts：映射只能用这一段 */
+  portStart: Port.catch(33890).default(33890),
+  portEnd: Port.catch(33899).default(33899),
+  /** frpc ↔ frps 强制 TLS */
+  tls: z.boolean().default(true),
+  /** 面板打开时自动连；面板退出 frpc 一律停（用户定：不做开机自启） */
+  autoConnect: z.boolean().default(true),
+  /** 安全组给映射端口段写的授权对象（访问方的 IP），默认不限 */
+  sourceCidr: z.string().trim().max(64).default('0.0.0.0/0'),
+  mappings: z.array(FrpMapping).max(20).catch([]).default([]),
+  aliyun: z
+    .object({
+      accessKeyId: z.string().trim().max(128).default(''),
+      /** 按公网 IP 找到后缓存：下次不用把各地域再翻一遍 */
+      regionId: z.string().trim().max(64).default(''),
+      instanceId: z.string().trim().max(64).default(''),
+      securityGroupId: z.string().trim().max(64).default(''),
+    })
+    .prefault({}),
+  /** 最近一次部署 / 同步的结果：服务器上的 frps 版本、系统 */
+  deployed: z.object({ version: z.string(), arch: z.string(), os: z.string(), at: z.number() }).partial().prefault({}),
+})
+export type FrpConfig = z.infer<typeof FrpConfig>
+
+/** 网页保存配置：结构同 FrpConfig，另外可以带密码和阿里云 Secret（只收不回） */
+export const FrpConfigSave = z.object({
+  config: FrpConfig,
+  /** 空串 = 不改；记住密码方式下存进加密区 */
+  password: z.string().max(500).optional(),
+  aliyunSecret: z.string().max(200).optional(),
+  /** 清掉已保存的密码 */
+  clearPassword: z.boolean().optional(),
+  clearAliyunSecret: z.boolean().optional(),
+})
+export type FrpConfigSave = z.infer<typeof FrpConfigSave>
+
+/** 一次要登录服务器的操作：不记密码的方式下密码跟着请求来，用完即丢 */
+export const FrpSshBody = z.object({ password: z.string().max(500).optional() })
+export type FrpSshBody = z.infer<typeof FrpSshBody>
+
+export const FrpStepState = z.enum(['wait', 'run', 'ok', 'fail', 'skip'])
+export type FrpStepState = z.infer<typeof FrpStepState>
+
+export const FrpStep = z.object({
+  id: z.string(),
+  title: z.string(),
+  state: FrpStepState,
+  detail: z.string().default(''),
+  /** 进度百分比，-1 = 不确定 */
+  percent: z.number().optional(),
+  /** 失败时给的处理办法（阿里云安全组、令牌…） */
+  hint: z.string().optional(),
+})
+export type FrpStep = z.infer<typeof FrpStep>
+
+/** 部署、同步、下载这类要一阵子的事：一次只跑一个，进度推给页面 */
+export const FrpJob = z.object({
+  kind: z.enum(['deploy', 'sync', 'download']),
+  steps: z.array(FrpStep),
+  running: z.boolean(),
+  error: z.string().default(''),
+  startedAt: z.number(),
+  endedAt: z.number().optional(),
+})
+export type FrpJob = z.infer<typeof FrpJob>
+
+export const FrpcState = z.enum(['off', 'starting', 'running', 'error'])
+export type FrpcState = z.infer<typeof FrpcState>
+
+/** 本机程序包：frpc（本机平台）、frps（服务器平台，部署时上传） */
+export const FrpPackage = z.object({
+  name: z.enum(['frpc', 'frps']),
+  platform: z.string(),
+  version: z.string(),
+  ready: z.boolean(),
+  path: z.string().default(''),
+})
+export type FrpPackage = z.infer<typeof FrpPackage>
+
+export const FrpOverview = z.object({
+  config: FrpConfig,
+  secrets: z.object({
+    password: z.boolean(),
+    panelKey: z.boolean(),
+    /** frp 令牌末 4 位；空 = 还没生成 */
+    tokenTail: z.string(),
+    aliyunSecretTail: z.string(),
+  }),
+  version: z.string(),
+  packages: z.array(FrpPackage),
+  binDir: z.string(),
+  frpc: z.object({
+    state: FrpcState,
+    error: z.string(),
+    since: z.number().optional(),
+    log: z.array(z.string()),
+  }),
+  /** 各映射在 frpc 里的状态（按 id） */
+  mappingStates: z.record(z.string(), z.object({ ok: z.boolean(), error: z.string() })),
+  job: FrpJob.nullable(),
+  /** 当前系统能不能做远程桌面检查（只有 Windows） */
+  windows: z.boolean(),
+})
+export type FrpOverview = z.infer<typeof FrpOverview>
+
+export const FrpLoginResult = z.object({
+  os: z.string(),
+  arch: z.string(),
+  systemd: z.boolean(),
+  root: z.boolean(),
+  /** 服务器上已经装的 frps 版本；空 = 没装 */
+  frps: z.string(),
+  fingerprint: z.string(),
+  /** 这次是第一次见到这个指纹（刚记下） */
+  newHostKey: z.boolean(),
+})
+export type FrpLoginResult = z.infer<typeof FrpLoginResult>
+
+/** 同步前的对比：服务器上的 frps.toml / 版本 和本机的 */
+export const FrpsDiffRow = z.object({
+  key: z.string(),
+  label: z.string(),
+  server: z.string(),
+  local: z.string(),
+  changed: z.boolean(),
+})
+export const FrpsDiff = z.object({
+  rows: z.array(FrpsDiffRow),
+  /** 服务器上还没装（读不到配置） */
+  missing: z.boolean(),
+  uploadBinary: z.boolean(),
+  changed: z.boolean(),
+  /** 这次要新放行的安全组规则（文字，给没填 AccessKey 的人照着点） */
+  newRules: z.array(z.string()),
+})
+export type FrpsDiff = z.infer<typeof FrpsDiff>
+
+export const RdpCheckItem = z.object({
+  id: z.string(),
+  ok: z.boolean().nullable(),
+  /** 只是建议，不算失败 */
+  warn: z.boolean().optional(),
+  title: z.string(),
+  detail: z.string().default(''),
+})
+export const RdpReport = z.object({
+  supported: z.boolean(),
+  port: z.number(),
+  items: z.array(RdpCheckItem),
+})
+export type RdpReport = z.infer<typeof RdpReport>
+
+export const FrpTestResult = z.object({ steps: z.array(FrpStep) })
+export type FrpTestResult = z.infer<typeof FrpTestResult>
+
+export const AliyunApplyResult = z.object({
+  regionId: z.string(),
+  instanceId: z.string(),
+  securityGroupId: z.string(),
+  added: z.array(z.string()),
+  existed: z.array(z.string()),
+})
+export type AliyunApplyResult = z.infer<typeof AliyunApplyResult>

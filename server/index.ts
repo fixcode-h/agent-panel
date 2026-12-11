@@ -106,6 +106,7 @@ import { orderProjects, projectOrderError, sortProjects } from '../shared/projec
 import { grantCookie, tokenGuard, viaProxy, withToken } from './auth.ts'
 import { isLocalHost, originAllowed } from './hosts.ts'
 import { installLogging, log, logFile } from './log.ts'
+import { autoStartFrpc } from './tools/frp/frpc.ts'
 import { sweepPanelMcp } from './panel/mcp-files.ts'
 import { existsSync } from 'node:fs'
 import { currentShell } from './shells.ts'
@@ -1101,6 +1102,8 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
   setInterval(runCleanup, 60 * 60_000).unref()
   // 上次关掉、崩溃时没来得及删的面板 MCP 条目（项目 .mcp.json 里的 agent-panel、panel-xxxx）：启动时清一遍
   void sweepProjectsPanelMcp()
+  // 小工具「远程桌面（frp）」开着「面板打开时自动连」时连上（面板退出时 frpc 跟着停）
+  void autoStartFrpc()
   // 上次崩溃时写到一半的 JSON 临时文件：不清的话数据目录里会越积越多
   void sweepStaleTmp().then(
     (files) => files.length && log.info('server', '清掉了上次留下的临时文件', { files: files.length }),
