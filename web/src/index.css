@@ -1342,7 +1342,10 @@ body,
   --text-optical-drop: 0.13em;
   --md-body-size: 1;
   --md-body-gap: 0.75;
-  --md-body-color: var(--fg);
+  --md-body-color: color-mix(in srgb, var(--fg) 72%, transparent);
+  --md-lead-size: 1.04;
+  --md-lead-color: var(--fg);
+  --md-lead-strong: var(--accent-text);
   --md-h1-size: 1.5;
   --md-h1-weight: 700;
   --md-h1-color: var(--md-gold);
@@ -1439,7 +1442,7 @@ body,
   --md-h6-deco-rul: 0;
   --md-h6-rulerLen: 3.2;
   --md-h6-rulerH: 3px;
-  --md-strong-weight: 600;
+  --md-strong-weight: 700;
   --md-strong-color: var(--md-bright);
   --md-em-color: var(--md-sand);
   --md-del-color: var(--subtle);
@@ -1447,8 +1450,8 @@ body,
   --md-link-underline-rest: underline;
   --md-link-underline-hover: underline;
   --md-code-size: 0.86;
-  --md-code-color: var(--fg);
-  --md-code-bg: var(--code-chip);
+  --md-code-color: var(--md-blue);
+  --md-code-bg: color-mix(in srgb, var(--md-blue) 11%, transparent);
   --md-code-border: 0px;
   --md-code-radius: 5px;
   --md-pre-size: 0.86;
@@ -1471,10 +1474,10 @@ body,
   --md-ul-markerColor: var(--md-blue);
   --md-ul-indent: 1.5;
   --md-ul-gap: 0.28;
-  --md-ol-markerColor: var(--md-gold);
+  --md-ol-markerColor: var(--accent-text);
   --md-ol-markerWeight: 700;
   --md-ol-indent: 1.5;
-  --md-ol-gap: 0.28;
+  --md-ol-gap: 0.5;
   --md-task-color: var(--md-teal);
   --md-task-doneFade: 0.55;
   --md-table-size: 0.93;
@@ -1883,6 +1886,14 @@ body,
   color: var(--md-code-color);
   border: var(--md-code-border) solid color-mix(in srgb, var(--md-code-color) 18%, var(--line));
   border-radius: var(--md-code-radius);
+}
+/* 对话里 Agent 回复的第一段（一般是结论）：正文色、略大，粗体用强调色，和后面降了一档的正文分开（设置 → 正文排版 → 正文） */
+.chat-md-reply > p:first-child {
+  font-size: calc(var(--md-lead-size) * var(--md-base));
+  color: var(--md-lead-color);
+}
+.chat-md-reply > p:first-child :is(strong, b) {
+  color: var(--md-lead-strong);
 }
 /* 回复末尾「涉及的代码」：细边框圆角卡片，标题灰字带处数，可折叠（web/src/lib/markdown/ref-section.ts） */
 .chat-md details.md-refs {
