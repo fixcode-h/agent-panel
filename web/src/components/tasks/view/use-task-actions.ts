@@ -105,8 +105,8 @@ export function useTaskActions(c: TaskActionsCtx) {
     )
     if (kit === null) return
     content = kit
-    // 执行中点名了「发给…」某个子对话：直接发过去（交回「等你操作」的不改道）
-    const kid = handBackFor(task) ? undefined : sendTargetFor(task.id, working, c.children)
+    // 点名了「发给…」某个子对话：直接发过去（交回「等你操作」的不改道）
+    const kid = handBackFor(task) ? undefined : sendTargetFor(task.id, c.children)
     if (kid) return sendToKid(kid, content, text)
     // 流程图里选中了节点、选了直接发给它：消息记在节点上，回执按节点此刻的状态说（插话 / 修改 / 带上 / 重跑）
     const target = handBackFor(task) ? undefined : nodeTargetFor(task, c.flowNode)
