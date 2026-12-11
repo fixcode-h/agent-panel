@@ -33,6 +33,7 @@ import { ProjectRoleChip } from './ProjectRoleChip'
 import { pickableChatRole, scopeOf } from '@shared/conv-mode'
 import { t } from '@shared/i18n'
 import { ConvBudgetChip } from './ConvBudgetChip'
+import { useTabScroll } from '@/components/ui/use-tab-scroll'
 
 export const chip =
   'inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-body text-muted transition-colors hover:bg-sel hover:text-fg data-[state=open]:bg-sel'
@@ -120,6 +121,8 @@ export function TaskComposer({
     setIsolate(isolateDefault)
   }
   const [askUser, setAskUser] = useNewAskUser()
+  // 工具条放不下时横向滚：滚轮转横向、两端渐隐提示后面还有（和页签条同一套）
+  const barScroll = useTabScroll()
   // 这个对话单独设的用量上限（A6 ①）：换了项目清掉，上限是按项目里的这件事设的
   const [convBudget, setConvBudget] = useState({ tokens: 0, costUsd: 0 })
   const [budgetFor, setBudgetFor] = useState(project?.id)
@@ -341,7 +344,13 @@ export function TaskComposer({
         ) : (
           // 发送键单独在右边，左边的选项放不下时在自己那一栏里折行：发送键不会被挤到第二行、底下不留一大块空白
           <div className="flex items-end gap-1 px-2.5 pt-1 pb-2.5">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+            {/* 工具条只排一行、不折行（用户 2026-12-11）：外层输入框已加宽到放得下；手机这类太窄的屏横向滑动 */}
+            <div
+              ref={barScroll.ref}
+              data-fade-start={barScroll.start || undefined}
+              data-fade-end={barScroll.end || undefined}
+              className="tab-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] *:shrink-0 [&::-webkit-scrollbar]:hidden [&>.contents>*]:shrink-0"
+            >
               <AttachMenu
                 onFiles={addFiles}
                 onMention={mention.start}
@@ -378,8 +387,7 @@ export function TaskComposer({
                   </button>
                 </AgentPicker>
               )}
-              {/* 拆进工具条这一行一起折行：手机宽度下整个选择器换到下一行，不截断（分析稿 U9）。
-              用角色时默认跟随角色，改过的带小点 */}
+              {/* 三个选择器直接排进工具条这一行；用角色时默认跟随角色，改过的带小点 */}
               <ChatModelPicker value={chat} onChange={setChat} role={agent} className="contents" />
               {isolateSwitch}
               {!standalone && project && (
