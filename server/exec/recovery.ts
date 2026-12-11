@@ -67,6 +67,21 @@ export const cliSwitchedText = (from: string, to: string) =>
     to: getCli(to)?.name ?? to,
   })
 
+/**
+ * 对话里用户换了模型或思考强度那一行（同一个 CLI；换 CLI 的是 cliSwitchedText）：从下一轮回复开始用新的。
+ * 都没变、或者换了 CLI 时返回空字符串
+ */
+export function runSwitchedText(from: { cli: string; model: string; effort: string }, to: typeof from): string {
+  if (from.cli !== to.cli) return ''
+  const parts = [
+    from.model !== to.model &&
+      t('模型换成 {to}（原来 {from}）', { to: to.model || t('默认模型'), from: from.model || t('默认模型') }),
+    from.effort !== to.effort &&
+      t('思考强度换成 {to}（原来 {from}）', { to: to.effort || t('默认'), from: from.effort || t('默认') }),
+  ].filter(Boolean)
+  return parts.length ? t('{what}，从下一轮回复开始生效。', { what: parts.join(t('，')) }) : ''
+}
+
 /** 面板写进对话的一行说明（不设 transient：继续执行时不能当状态说明弹掉） */
 export const systemNote = (id: string, agentId: string, step: string, text: string): TaskMessage => ({
   id,

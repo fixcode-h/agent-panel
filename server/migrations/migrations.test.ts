@@ -233,3 +233,32 @@ test('0018 生图设置：imageGen 删掉，改过的原画还原门槛搬进 UI
   await runMigrations({ dataDir: d, log: quiet })
   assert.equal(readFileSync(file, 'utf8'), before, '幂等')
 })
+
+test('0019 角色对话换过的模型并进对话自己选的 CLI / 模型：已选的不覆盖，工作流只去掉旧字段，重跑不变', async () => {
+  const d = usedDir(MIN_DATA_VERSION)
+  write(path.join(d, 'data-version.json'), { version: 18, history: [] })
+  const dir = path.join(d, 'tasks', 'chats')
+  write(
+    path.join(dir, 'A.json'),
+    task('A', { agentId: 'r', cli: '', model: '', modelOverride: { cli: 'claude', model: 'sonnet' } }),
+  )
+  write(
+    path.join(dir, 'B.json'),
+    task('B', { agentId: 'r', cli: 'codex', model: 'gpt', modelOverride: { cli: 'claude', model: 'sonnet' } }),
+  )
+  write(path.join(dir, 'C.json'), task('C', { mode: 'workflow', modelOverride: { cli: 'claude', model: 'sonnet' } }))
+  write(path.join(dir, 'D.json'), task('D', { agentId: 'r', cli: '', model: '' }))
+  await runMigrations({ dataDir: d, log: quiet })
+  const a = json(path.join(dir, 'A.json'))
+  assert.ok(!('modelOverride' in a))
+  assert.equal(a.cli, 'claude')
+  assert.equal(a.model, 'sonnet')
+  const b = json(path.join(dir, 'B.json'))
+  assert.deepEqual([b.cli, b.model, 'modelOverride' in b], ['codex', 'gpt', false])
+  const c = json(path.join(dir, 'C.json'))
+  assert.ok(!('modelOverride' in c) && !c.model)
+  const before = readFileSync(path.join(dir, 'A.json'), 'utf8')
+  write(path.join(d, 'data-version.json'), { version: 18, history: [] })
+  await runMigrations({ dataDir: d, log: quiet })
+  assert.equal(readFileSync(path.join(dir, 'A.json'), 'utf8'), before, '幂等')
+})

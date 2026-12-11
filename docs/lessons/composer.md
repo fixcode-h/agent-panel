@@ -13,7 +13,7 @@ paths: web/src/components/chat/**, web/src/components/tasks/TaskComposer.tsx, we
 
 ## 对话页的 Agent、模型、强度留在输入框左下角
 
-- 规则：对话页的输入框和新建对话时一样：Agent · 模型 · 强度用 `ChatModelPicker` 放在输入框工具条左边；用角色的对话在同位置只读显示 `RoleModelBadge`，不挪到标题栏。
+- 规则：对话页的输入框和新建对话时一样：Agent · 模型 · 强度用 `ChatModelPicker` 放在输入框工具条左边，不挪到标题栏。用角色的对话前面是锁住的角色（`RoleLockChip`，角色只在开始时选），后面三个照样能换、默认跟随角色（用户 2026-12-11，取代以前只读的 `RoleModelBadge`）。
 - 起因：dc23450 照设计稿把 Chat 页的「Agent · 模型」移到标题栏右侧、输入框只留强度，项目对话收成右侧的模型按钮；用户 2026-10-29 要求对话页保持新建时的输入框。
 - 防线：`scripts/ui/01-composer.mjs` 的 Chat 页用例（标题栏里不能有「对话用的 Agent」）。
 

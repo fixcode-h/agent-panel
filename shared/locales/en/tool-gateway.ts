@@ -1,6 +1,8 @@
 /** 英文词典的一部分，键是中文原文：工具网关（设置「Agent 工具」的调用记录、工具路由）和工具卡片的路由小标（ADR 0084） */
 export const EN_TOOL_GATEWAY: Record<string, string> = {
   路由小标: 'Route badge',
+  输入框小下拉: 'Composer dropdowns',
+  和角色设置不同时标小点: 'Dot when different from the role settings',
   在工具卡片上显示实际走的路: 'Show the route actually taken on tool cards',
   // 写参数小标（ui/gen-badge.tsx）和「正在写」实时显示的字段名（shared/live/draft-tools.ts）
   写参数小标: 'Argument-writing badge',

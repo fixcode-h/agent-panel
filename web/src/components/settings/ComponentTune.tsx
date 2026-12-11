@@ -59,6 +59,7 @@ export const compLabel = (c: CompName) =>
     refSection: t('涉及的代码'),
     foldRules: t('折叠规则'),
     routeBadge: t('路由小标'),
+    chipSelect: t('输入框小下拉'),
     grantBadge: t('放行小标'),
     genBadge: t('写参数小标'),
     destBadge: t('沉淀去处小标'),
@@ -125,6 +126,7 @@ const propLabel = (c: CompName, prop: string) => {
       } as Record<string, string>
     )[prop]
   if (c === 'routeBadge' && prop === 'show') return t('在工具卡片上显示实际走的路')
+  if (c === 'chipSelect' && prop === 'changedDot') return t('和角色设置不同时标小点')
   if (c === 'genBadge' && prop === 'show') return t('在工具卡片上标出写参数用了多久')
   if (c === 'destBadge')
     return ({ show: t('在教训上标出沉淀到哪'), regressed: t('标出沉淀后又犯了几次') } as Record<string, string>)[prop]

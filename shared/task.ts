@@ -149,10 +149,10 @@ export function newTask(
     inbox: [],
     workflowId: input.mode === 'workflow' ? (workflow?.id ?? '') : '',
     agentId: input.mode !== 'workflow' ? input.agentId : '',
-    // 不用角色的对话（agentId 为空）能选 CLI 和模型；用角色的只记 CLI：跟随默认 CLI 的角色按它跑（见 withTaskModel）
-    cli: input.mode !== 'workflow' ? (input.cli ?? '') : '',
-    model: input.mode !== 'workflow' && canPickRun(input.agentId) ? (input.model ?? '') : '',
-    effort: input.mode !== 'workflow' && canPickRun(input.agentId) ? (input.effort ?? '') : '',
+    // 对话自己选的 CLI、模型和强度（空 = 跟随角色 / 默认，见 withTaskModel）；工作流节点跟着节点的角色走
+    cli: canPickRun(input.mode) ? (input.cli ?? '') : '',
+    model: canPickRun(input.mode) ? (input.model ?? '') : '',
+    effort: canPickRun(input.mode) ? (input.effort ?? '') : '',
     askUser: input.askUser ?? false,
     // 父对话的「子对话也提问」：之后新建的子对话默认问不问（设置里的全局默认由创建时填进来）
     childAskUser: input.childAskUser ?? true,

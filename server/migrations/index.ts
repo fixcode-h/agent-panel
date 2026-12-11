@@ -7,6 +7,7 @@ import { cherryPickTargets } from './0015-cherry-pick-targets.ts'
 import { waitAfterWatch } from './0016-wait-after-watch.ts'
 import { deploySkillsAlways } from './0017-deploy-skills-always.ts'
 import { imageSettingsToPlugins } from './0018-image-settings-to-plugins.ts'
+import { modelOverrideToRun } from './0019-model-override-to-run.ts'
 
 /**
  * 数据目录的一次性迁移（重构文档第 6 条，ADR 见 docs/adr）。
@@ -46,6 +47,7 @@ export const MIGRATIONS: Migration[] = [
   waitAfterWatch,
   deploySkillsAlways,
   imageSettingsToPlugins,
+  modelOverrideToRun,
 ]
 /** 当前代码认识的数据版本 */
 export const DATA_VERSION = MIGRATIONS.at(-1)!.version

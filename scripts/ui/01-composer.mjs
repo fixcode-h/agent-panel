@@ -1211,8 +1211,9 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     // Agent 和模型留在输入框里（和新建对话的输入框一样），不挪到标题栏
     if (await c.locator('header').getByTitle('对话用的 Agent').count())
       errors.push('Chat 标题栏：Agent 选择跑到了标题栏，应该留在输入框左下角')
-    // 演示里的聊天都用了角色：输入框里只读显示角色的模型
-    if (!(await c.getByTitle(/^模型和思考强度跟着角色设置/).count())) errors.push('Chat 输入框：没有显示角色用的模型')
+    // 演示里的聊天都用了角色：输入框里角色锁住，后面的 Agent / 模型照样能换（用户 2026-12-11）
+    if (!(await c.locator('[data-role-lock]').count())) errors.push('Chat 输入框：没有显示锁住的角色')
+    if (!(await c.getByLabel('对话用的 Agent').count())) errors.push('Chat 输入框：用角色的聊天里换不了 Agent')
     await check(c, 'Chat-右栏-代码', ['ProfileOld'])
     await tabs.getByRole('tab', { name: /^来源/ }).click()
     if (!(await rail.locator('a[href="https://react.dev/reference/react/use"]').count()))
