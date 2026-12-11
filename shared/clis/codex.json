@@ -192,7 +192,8 @@
     "autoCompact": "config",
     "limitArgs": ["context"],
     "slash": false,
-    "limits": "query"
+    "limits": "query",
+    "finalAfterTools": true
   },
   "docs": ["AGENTS.md", "AGENTS.override.md"],
   "globalDoc": "${CODEX_HOME:-~/.codex}/AGENTS.md",

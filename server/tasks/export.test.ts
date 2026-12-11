@@ -1010,6 +1010,41 @@ test('导出执行中的任务再导入：跨度不会被拉到导入那一刻',
   assert.equal(s.turnEnds.running, 0, '导入后没有「还在执行」的轮次')
 })
 
+test('导出：保活的对话答完了停在等下一句，按做完导出，不记成「面板停止」', () => {
+  // 2026-12-11 Codex 实跑导出：两轮都 end_turn(done) 了，导出时进程留着等下一句，报告却写「没有正常结束：面板停止」
+  const from = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, waitMs: 0 }
+  const base = {
+    ...task,
+    id: 'idle1',
+    mode: 'chat',
+    workflowId: '',
+    workflows: [],
+    status: 'running',
+    createdAt: '2026-10-19T09:00:00.000Z',
+    runMs: 5 * 60_000,
+    steps: [],
+    messages: [{ id: 'idle1-u1', role: 'user', text: '查一下', at: '2026-10-19T09:00:00.000Z' }],
+    turns: [{ id: 'r1', title: '查一下', status: 'running', startedAt: '2026-10-19T09:00:00.000Z', endedAt: '', from }],
+  }
+  const idle = Task.parse({ ...base, awaitingUser: true, working: false, turnDoneAt: '2026-10-19T09:05:00.000Z' })
+  const b = exportTask(idle, [coder], '', new Date('2026-10-19T10:00:00.000Z'))
+  assert.equal(b.task.status, 'done')
+  assert.equal(b.task.exportedWhileRunning, false)
+  assert.equal(b.task.turns[0].status, 'done')
+  assert.equal(b.task.turns[0].end, 'done')
+  // 用户又发了一句、还没答完：照旧按导出这一刻停下
+  const asked = Task.parse({
+    ...base,
+    awaitingUser: true,
+    working: false,
+    turnDoneAt: '2026-10-19T09:05:00.000Z',
+    messages: [...base.messages, { id: 'idle1-u2', role: 'user', text: '再看看', at: '2026-10-19T09:30:00.000Z' }],
+  })
+  const b2 = exportTask(asked, [coder], '', new Date('2026-10-19T10:00:00.000Z'))
+  assert.equal(b2.task.status, 'stopped')
+  assert.equal(b2.task.turns[0].end, 'panel')
+})
+
 test('统计：等你处理与执行重叠时，报告写成执行的一部分，不引导读者做四项加法', () => {
   const from = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, waitMs: 0 }
   // 等确认/提问期间 runMs 不清空：同一段时间既在执行里也在等待里（基线口径，不是这次引入的）

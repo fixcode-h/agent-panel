@@ -26,9 +26,12 @@ test('新建对话：不用 Agent 角色（空 agentId）时也记住选的 CLI�
     assert.equal(t.agentId, '')
     assert.deepEqual({ cli: t.cli, model: t.model, effort: t.effort }, { cli: 'codex', model: 'gpt-5', effort: 'high' })
   }
-  // 用角色的对话：模型、强度用角色的；接口传的 CLI 记下来，跟随默认 CLI 的角色按它跑（见下面 withTaskModel）
+  // 用角色的对话：新建时手选的 CLI、模型、强度也记下来，盖过角色的（空 = 跟随角色，见下面 withTaskModel）
   const own = newTask(input('mine'), undefined, new Date(0).toISOString(), 'm')
-  assert.deepEqual({ cli: own.cli, model: own.model, effort: own.effort }, { cli: 'codex', model: '', effort: '' })
+  assert.deepEqual(
+    { cli: own.cli, model: own.model, effort: own.effort },
+    { cli: 'codex', model: 'gpt-5', effort: 'high' },
+  )
 })
 
 test('对话的 CLI 定下来后不跟着默认 CLI 换（实测报告问题 7）', () => {
@@ -40,9 +43,10 @@ test('对话的 CLI 定下来后不跟着默认 CLI 换（实测报告问题 7�
   assert.deepEqual(withTaskModel(follow, { ...chat, sessionCli: 'claude' }), { ...follow, cli: 'claude' })
   // 新建时接口传了 CLI：跟随默认的角色按它跑
   assert.deepEqual(withTaskModel(follow, { ...chat, cli: 'codex', sessionCli: 'claude' }), { ...follow, cli: 'codex' })
-  // 角色自己指定了 CLI：按角色的（改角色是用户主动换）
+  // 角色自己指定了 CLI：对话没选过时按角色的，不看会话所在的；对话里选了别的 CLI 才换（模型回到那个 CLI 的默认）
   const fixed = { ...follow, cli: 'pi' }
-  assert.equal(withTaskModel(fixed, { ...chat, cli: 'codex', sessionCli: 'claude' }), fixed)
+  assert.equal(withTaskModel(fixed, { ...chat, sessionCli: 'claude' }), fixed)
+  assert.deepEqual(withTaskModel(fixed, { ...chat, cli: 'codex' }), { ...fixed, cli: 'codex', model: '' })
   // 不用角色的对话：没选过 CLI 时也按会话所在的 CLI
   const none = { id: '', cli: '', model: '', effort: '' }
   assert.equal(withTaskModel(none, { ...chat, agentId: '', sessionCli: 'codex' }).cli, 'codex')
@@ -60,8 +64,14 @@ test('对话的执行配置：不用 Agent 角色时按任务里选的 CLI 和�
     model: 'gpt-5',
     effort: 'high',
   })
-  // 有自己配置的 Agent 不受影响
-  assert.equal(withTaskModel(def, { ...task, agentId: 'mine' }), def)
+  // 用角色的对话：没选过的跟随角色，选过的盖过角色（用户 2026-12-11）
+  assert.equal(withTaskModel(def, { ...task, agentId: 'mine', cli: '', model: '', effort: '' }), def)
+  assert.deepEqual(withTaskModel(def, { ...task, agentId: 'mine' }), {
+    ...def,
+    cli: 'codex',
+    model: 'gpt-5',
+    effort: 'high',
+  })
 })
 
 test('旧对话里记着默认 Agent：读出来改成不用角色，CLI 会话跟着搬过去', () => {

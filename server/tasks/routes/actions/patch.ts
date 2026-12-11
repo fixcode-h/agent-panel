@@ -14,6 +14,8 @@ import { forgetClaims } from '../../../claims.ts'
 import { scopeError } from '../../../../shared/conv-mode.ts'
 import { pluginRoleLocked } from '../../../plugins/task-modes.ts'
 import { readTask } from '../../read.ts'
+import { systemNote, runSwitchedText } from '../../../exec/recovery.ts'
+import { randomUUID } from 'node:crypto'
 
 /** 导入的任务上也能改的字段：只是标记，不碰执行 */
 // 模块状态：常量，导入的任务上也能改的字段
@@ -63,11 +65,7 @@ export function patchRoute(s: TasksScope): Hono {
     const beforeAgentId = cur.agentId
     const agentChanged = p.data.agentId !== undefined && p.data.agentId !== beforeAgentId
     const touchesRun =
-      p.data.cli !== undefined ||
-      p.data.model !== undefined ||
-      p.data.effort !== undefined ||
-      p.data.modelOverride !== undefined ||
-      agentChanged
+      p.data.cli !== undefined || p.data.model !== undefined || p.data.effort !== undefined || agentChanged
     if (touchesRun && cur.mode === 'workflow') return s.bad(c, t('只有对话任务可以这样做'))
     // 插件对话类型的角色是插件定的（清单 taskModes，插件接口 23）：不能换
     if (agentChanged && pluginRoleLocked(cur.plugin)) return s.bad(c, t('这类对话固定用插件自带的角色，不能换'))
@@ -138,6 +136,10 @@ export function patchRoute(s: TasksScope): Hono {
     const afterRun = touchesRun ? runOf(task) : undefined
     // 换了 CLI：旧 CLI 列的待办不会再有人更新，清掉，不然一直显示上一个 CLI 的进度
     if (beforeRun && afterRun && beforeRun.cli !== afterRun.cli) task.todos = []
+    // 同一个 CLI 里换了模型或强度：对话里记一行（换 CLI 那一行由下一轮开新会话时写，见 recovery.ts 的 cliSwitchedText），
+    // 不然回头看对话分不清哪几轮是哪个模型答的
+    const switched = beforeRun && afterRun && !agentChanged ? runSwitchedText(beforeRun, afterRun) : ''
+    if (switched) task.messages.push(systemNote(randomUUID(), '', '', switched))
     await s.store.update(id, task, onlyPin ? { keepUpdatedAt: true } : undefined)
     if (!touchesRun) return c.json(task)
     const runChanged =

@@ -43,7 +43,7 @@ function runOf(step: string) {
 export function toBlocks(task: Task): Block[] {
   const blocks: Block[] = []
   // 面板提醒、end_turn 和它之后的那句收尾不画进对话，只在「状态」里看（shared/end-turn.ts）
-  const msgs = visibleMessages(task.messages).msgs
+  const msgs = visibleMessages(task.messages, task.cli).msgs
   // 有工作流运行的对话：一次运行一张卡片，没有单独的节点段。节点输出不铺在对话里，
   // 按「第一次出现这次运行」的位置放卡片，后面的节点消息都跳过
   const byRun = task.mode === 'workflow' || (task.runs?.length ?? 0) > 0

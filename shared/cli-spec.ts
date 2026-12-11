@@ -602,6 +602,12 @@ export const CliSpec = z.object({
        * 不是 no 的，面板在编排说明里加一句「互不依赖的调用放在同一条回复里一起发」（server/orch-hint.ts，设计稿 15.3 方案 A）
        */
       parallelTools: z.enum(['yes', 'no', 'unknown']).default('unknown'),
+      /**
+       * 模型把给用户的最终答复放在这一轮所有工具调用之后单独发（Codex 的 GPT 模型：过程中的话是 commentary，
+       * 最终答复在最后，连 end_turn 也在它前面）。开了的话 end_turn 之后的那段文字照常显示，不当「收尾那句」藏起来，
+       * 否则整段答复都看不到、对话像是说到一半就停了（2026-12-11 Codex 实跑导出）
+       */
+      finalAfterTools: z.boolean().default(false),
       /** 参数规则里会写成参数的手动上限（{contextWindow}、{maxOutput}），面板据此知道这两项能交给 CLI */
       limitArgs: z.array(z.enum(['context', 'maxOutput'])).default([]),
       autoCompactEnv: z.string().default(''),
@@ -651,6 +657,7 @@ export const CliSpec = z.object({
       review: 'prompt',
       cost: false,
       parallelTools: 'unknown',
+      finalAfterTools: false,
       limits: 'none',
       limitArgs: [],
     }),
@@ -945,6 +952,7 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
     modelSwitch: f.modelSwitch,
     resumeAnyDir: f.resumeAnyDir,
     parallelTools: f.parallelTools,
+    finalAfterTools: f.finalAfterTools || undefined,
     limits: f.limits,
     cost: f.cost,
     docs: spec.docs,

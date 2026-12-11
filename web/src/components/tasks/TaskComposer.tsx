@@ -32,7 +32,6 @@ import { AgentPicker } from '@/components/agents/AgentPicker'
 import { ProjectRoleChip } from './ProjectRoleChip'
 import { pickableChatRole, scopeOf } from '@shared/conv-mode'
 import { t } from '@shared/i18n'
-import { agentRun, defaultSettings } from '@shared/settings'
 import { ConvBudgetChip } from './ConvBudgetChip'
 
 export const chip =
@@ -65,7 +64,7 @@ export function TaskComposer({
   /** 从外面填进输入框的话（首页的示例任务）：n 每次点都变，同一句点两次也重新填 */
   fill?: { text: string; n: number }
 }) {
-  const { workflows, agents, projects, loading, settings } = useData()
+  const { workflows, agents, projects, loading } = useData()
   const { tasks } = useTasks()
   const [projectId, setProjectId] = useState(() => {
     try {
@@ -75,41 +74,31 @@ export function TaskComposer({
     }
   })
   const project = standalone ? undefined : (fixed ?? projects.find((p) => p.id === projectId) ?? projects[0])
-  // 项目里新建的对话默认用项目设置的 Agent。勾选「用项目 Agent」时按项目设置解析：
-  // 没有设置、或那个 Agent 已删除/停用时不用角色，直接跟随 CLI；不勾选时一律不用 Agent 角色
-  const [useAgent, setUseAgent] = useState(true)
   // Chat 页的聊天不属于任何项目：默认是内置「助手」（存空 id，运行时按它跑，CLI 和模型照旧在这里选），
   // 有自建的 Chat 角色时可以换成它们；只列 Chat 角色，项目里只用 Agent 角色（ADR 0038）
   const [chatRole, setChatRole] = useState('')
   const chatRoles = agents.filter(pickableChatRole)
-  // 这一个对话换的主对话角色（ProjectRoleChip，ADR 0089）：空着用项目设置的
-  const [projectRole, setProjectRole] = useState('')
-  const wanted = standalone ? (plugin ? '' : chatRole) : useAgent ? projectRole || (project?.defaultAgentId ?? '') : ''
+  // 这一个对话选的主对话角色（ProjectRoleChip，ADR 0089）：undefined 用项目设置的，空字符串是「无角色」。
+  // 项目设置的角色已删除或停用时也是不用角色，直接和 Agent 对话
+  const [projectRole, setProjectRole] = useState<string | undefined>(undefined)
+  const wanted = standalone ? (plugin ? '' : chatRole) : (projectRole ?? project?.defaultAgentId ?? '')
   const agent = agents.find((a) => a.id === wanted && a.enabled && scopeOf(a) === (standalone ? 'chat' : 'agent'))
   const agentId = agent ? wanted : ''
   const byCli = !agentId
-  // Agent 的参数在新建时选好，对话开始后不能再改。换 Agent 时把上一个 Agent 的值清掉
+  // Agent 的参数在新建时选好，对话开始后不能再改；Agent、模型、强度随时能换，默认跟随角色（用户 2026-12-11）。
+  // 换角色时把上一个角色的参数和手选的 Agent / 模型 / 强度清掉，回到新角色的设置
   const [params, setParams] = useState<ParamValues>({})
+  const [chat, setChat] = useState<ChatRun>({ cli: '', model: '', effort: '' })
   const [paramsFor, setParamsFor] = useState(agentId)
   if (paramsFor !== agentId) {
     setParamsFor(agentId)
     setParams({})
+    if (paramsFor || agentId) setChat({ cli: '', model: '', effort: '' })
   }
   const agentParams = agent?.params ?? []
   const missing = byCli || !agent ? [] : resolveParams(agentParams, params).missing
-  // 开关只放图标，用来说明的话：项目没设置 Agent 时勾着也等于不用角色，要说清楚
-  const agentTitle = !useAgent
-    ? t('直接和 Agent 对话，不带角色的角色设定（点一下改回用项目设置的角色）')
-    : agent
-      ? t('这个对话用「{name}」的角色设定和参数，开始后不能再改（点一下改成不用角色）', { name: agent.name })
-      : wanted && !agent
-        ? t('项目设置的角色已删除或停用，这个对话直接和 Agent 对话（点一下改成不用角色）')
-        : t(
-            '项目设置里选了「无角色」，这个对话直接和 Agent 对话；在项目设置里选一个角色才会用角色（点一下改成不用角色）',
-          )
-  // 对话直接选 CLI 和模型（用默认 Agent 执行）；空值表示默认，实际的值由 useChatRun 算出
-  const [chat, setChat] = useState<ChatRun>({ cli: '', model: '', effort: '' })
-  const chatRun = useChatRun(chat).run
+  // 对话用的 CLI 和模型：用角色时空值跟随角色，实际的值由 useChatRun 算出
+  const chatRun = useChatRun(chat, agent).run
   // 没发出去的内容按模式各自记住：切到别的模式再回来还在
   const draftKey = plugin
     ? `new:plugin:${plugin}`
@@ -138,8 +127,8 @@ export function TaskComposer({
     setBudgetFor(project?.id)
     setConvBudget({ tokens: 0, costUsd: 0 })
   }
-  // 费用算不算得出来看这一轮实际用的 CLI 和模型：用角色时按角色的
-  const costRun = byCli ? chatRun : agent ? agentRun(agent, settings ?? defaultSettings()) : chatRun
+  // 费用算不算得出来看这一轮实际用的 CLI 和模型（用角色时没手选的跟随角色，useChatRun 已经算好）
+  const costRun = chatRun
   const editor = useRef<RichInputHandle>(null)
   const files = useAttachments(draftKey)
   // 首页点了示例：换掉输入框里的内容并把光标放进去，用户改两句就能发
@@ -172,7 +161,7 @@ export function TaskComposer({
     (standalone || !!project) &&
     // 只放了还没选帧的视频也能点发送：发送时打开截帧弹窗选帧
     (!!prompt.trim() || files.attachments.length > 0 || !!files.needPicks) &&
-    (byCli ? !!chatRun.cli : !!agent) &&
+    !!chatRun.cli &&
     // 要问用户的参数没选好时不能开始：服务端也会拒绝，这里先挡住并让「参数」按钮显示警告
     !missing.length &&
     !busy &&
@@ -231,9 +220,10 @@ export function TaskComposer({
           mode: 'chat',
           workflowId: '',
           agentId,
-          cli: byCli ? chatRun.cli : '',
-          model: byCli ? chatRun.model : '',
-          effort: byCli ? chatRun.effort : '',
+          // 不用角色时记下实际的选择（对话定下 CLI 后不再跟着默认 CLI 变）；用角色时只记手选的，空的跟随角色
+          cli: byCli ? chatRun.cli : chat.cli,
+          model: byCli ? chatRun.model : chat.model,
+          effort: byCli ? chatRun.effort : chat.effort,
           // 参数跟着 Agent 走：没有 Agent 角色（直接对话）时没有参数可选
           params: byCli ? {} : params,
           prompt: forSend(said, files.attachments.length ? ATTACHMENT_PROMPT : ''),
@@ -360,26 +350,15 @@ export function TaskComposer({
             <AskToggle value={askUser} onChange={setAskUser} className="h-8 w-8 rounded-lg" />
             <ElementPickButton onPick={chips.addQuote} rootRef={chips.dropRef} className="h-8 w-8 rounded-lg" />
             <SpeechButton onText={(v) => editor.current?.insert(v)} className="h-8 w-8 rounded-lg" />
-            {/* 用不用项目设置的 Agent 在新建时决定，对话开始后就不能再改 */}
+            {/* 角色只在新建时选（「无角色」在下拉第一项）；后面的 Agent、模型、强度随时能换 */}
             {!standalone && project && (
-              <button
-                type="button"
-                role="switch"
-                aria-checked={useAgent}
-                aria-label={t('使用项目设置的角色')}
-                title={agentTitle}
-                onClick={() => setUseAgent((v) => !v)}
-                className={cn(
-                  chip,
-                  'w-8 justify-center px-0',
-                  useAgent ? 'text-accent-text hover:opacity-80' : 'text-subtle',
-                )}
-              >
-                <Bot className="h-4 w-4 shrink-0" />
-              </button>
-            )}
-            {!standalone && project && useAgent && (
-              <ProjectRoleChip agent={agent} onPick={(a) => setProjectRole(a.id)} className={chip} />
+              <ProjectRoleChip
+                agent={agent}
+                projectDefault={project.defaultAgentId}
+                onPick={(a) => setProjectRole(a.id)}
+                onNone={() => setProjectRole('')}
+                className={chip}
+              />
             )}
             {standalone && !plugin && chatRoles.length > 0 && (
               <AgentPicker
@@ -397,6 +376,9 @@ export function TaskComposer({
                 </button>
               </AgentPicker>
             )}
+            {/* 拆进工具条这一行一起折行：手机宽度下整个选择器换到下一行，不截断（分析稿 U9）。
+              用角色时默认跟随角色，改过的带小点 */}
+            <ChatModelPicker value={chat} onChange={setChat} role={agent} className="contents" />
             {isolateSwitch}
             {!standalone && project && (
               <ConvBudgetChip
@@ -408,12 +390,7 @@ export function TaskComposer({
                 chip={chip}
               />
             )}
-            {byCli ? (
-              // 拆进工具条这一行一起折行：手机宽度下整个选择器换到下一行，不截断（分析稿 U9）
-              <ChatModelPicker value={chat} onChange={setChat} className="contents" />
-            ) : (
-              agentParams.length > 0 && <ParamsChip params={agentParams} values={params} onChange={setParams} />
-            )}
+            {agentParams.length > 0 && <ParamsChip params={agentParams} values={params} onChange={setParams} />}
 
             <button
               onClick={start}

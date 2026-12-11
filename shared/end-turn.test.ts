@@ -34,6 +34,34 @@ const user = (s: number, text = '查一下') => msg('user', s, { text })
 const agent = (s: number, text: string, tools: ToolUse[] = []) => msg('agent', s, { text, tools })
 const hook = (s: number) => msg('system', s, { panel: 'hook', text: '【面板】（收尾自检）这次的事做完了吗？' })
 
+test('最终答复在工具调用之后的 CLI（Codex）：end_turn 之后那段就是答复，照常显示，end_turn 这一行仍不画', () => {
+  // 2026-12-11 Codex 实跑导出：过程里说「我会看截图」，看完图、调了 end_turn 才写最终答复，被当成收尾那句藏掉
+  const codex = { run: { cli: 'codex', model: '', effort: '' } }
+  const msgs = [
+    user(0),
+    msg('agent', 1, { text: '我会看截图里的帧率读数。', ...codex }),
+    msg('agent', 2, { text: '截图显示 89 FPS。', tools: [tool('Read'), end()], ...codex }),
+  ]
+  const v = visibleMessages(msgs)
+  assert.deepEqual(
+    v.msgs.map((m) => m.text),
+    ['查一下', '我会看截图里的帧率读数。', '截图显示 89 FPS。'],
+  )
+  assert.deepEqual(
+    v.msgs.at(-1)!.tools.map((x) => x.name),
+    ['Read'],
+  )
+  assert.equal(v.hidden.length, 0)
+  // 旧消息没记 run：按对话的 CLI 算；end_turn 那条没字、答复单独成一条的也一样
+  const split = visibleMessages([user(0), agent(1, '', [end()]), agent(2, '## 结论\n完整答复')], 'codex')
+  assert.deepEqual(
+    split.msgs.map((m) => m.text),
+    ['查一下', '## 结论\n完整答复'],
+  )
+  // 别的 CLI 照旧藏收尾那句
+  assert.equal(visibleMessages([user(0), agent(1, '好的', [end()])], 'claude').hidden.length, 1)
+})
+
 test('end_turn(done)：总结照常显示，end_turn 这一行和之后的那句收尾隐藏，原文留给状态面板', () => {
   const msgs = [
     user(0),

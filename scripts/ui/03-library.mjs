@@ -139,26 +139,29 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   // 要建好几个 Agent，演示里每个请求都有模拟的延迟，等弹窗关掉
   await p.getByRole('dialog').waitFor({ state: 'hidden', timeout: 20000 })
   await check(p, '内置工作流-添加后', ['识别现场与方案', '文档同步'])
-  // 项目里新建对话：输入框上可以选择用不用项目设置的 Agent，对话页不能再换 Agent 和参数
+  // 项目里新建对话：角色只在开始时选，机器人开关去掉了，「无角色」在角色下拉的第一项；
+  // Agent / 模型 / 强度一直在（用户 2026-12-11）
   await p.goto(base)
-  const agentSwitch = p.getByRole('switch', { name: '使用项目设置的角色' })
-  await agentSwitch.waitFor({ timeout: 10000 }).catch(() => errors.push('新建任务：没有「使用项目设置的角色」开关'))
-  if (await agentSwitch.count()) {
-    if ((await agentSwitch.getAttribute('aria-checked')) !== 'true') errors.push('新建任务：开关默认没有勾选')
-    // 开关只显示图标，Agent 名字放在 title 里
-    if ((await agentSwitch.textContent())?.trim()) errors.push('新建任务：Agent 开关还显示文字')
-    if (!(await agentSwitch.getAttribute('title'))) errors.push('新建任务：Agent 开关没有说明')
-    await check(p, '新建任务-Agent开关')
-    // 不勾选后换成 CLI / 模型的选择
-    await agentSwitch.click()
+  const roleChip = p.getByRole('button', { name: '换主对话角色' })
+  await roleChip.waitFor({ timeout: 10000 }).catch(() => errors.push('新建任务：没有选角色的按钮'))
+  if (await p.getByRole('switch', { name: '使用项目设置的角色' }).count())
+    errors.push('新建任务：还有「使用项目设置的角色」开关')
+  await p
+    .getByLabel('对话用的 Agent')
+    .waitFor({ timeout: 5000 })
+    .catch(() => errors.push('新建任务：没有 Agent 选择'))
+  if (await roleChip.count()) {
+    await roleChip.click()
+    const none = p.getByRole('dialog').getByText('无角色', { exact: true })
+    await none.waitFor({ timeout: 3000 }).catch(() => errors.push('新建任务：角色下拉里没有「无角色」'))
+    await check(p, '新建任务-角色下拉', ['无角色', '角色只能在开始前选'])
+    if (await none.count()) await none.click()
     await p
-      .getByRole('switch', { name: '使用项目设置的角色', checked: false })
-      .waitFor({ timeout: 3000 })
+      .getByRole('dialog')
+      .waitFor({ state: 'hidden', timeout: 3000 })
       .catch(() => {})
-    if ((await agentSwitch.getAttribute('aria-checked')) !== 'false') errors.push('新建任务：开关点一下没有关掉')
-    if (!(await p.getByTitle('对话用的 Agent').count())) errors.push('新建任务：关掉 Agent 后没有显示 CLI 选择')
-    await check(p, '新建任务-不用Agent')
-    await agentSwitch.click()
+    if (!(await roleChip.textContent())?.includes('无角色')) errors.push('新建任务：选了「无角色」按钮上没变')
+    await check(p, '新建任务-无角色')
   }
   await p.locator('#task-prompt').fill('分析一下这个项目的结构')
   await sendNew(p, '新建任务')
@@ -166,8 +169,10 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     .locator('#follow-up')
     .waitFor({ timeout: 20000 })
     .catch(() => errors.push('对话页：没有打开输入框'))
-  // 对话页输入框里只剩「提问」开关和 CLI / 模型，没有换 Agent 和改参数的地方
+  // 对话页输入框里只剩「提问」开关和 CLI / 模型，没有换角色和改参数的地方
   if (!(await p.getByRole('button', { name: 'AI 有问题时问我' }).count())) errors.push('对话页：没有「提问」开关')
+  if (await p.getByRole('button', { name: '换主对话角色' }).count()) errors.push('对话页：还能换角色')
+  if (!(await p.getByLabel('对话用的 Agent').count())) errors.push('对话页：没有 Agent 选择')
   for (const name of ['参数', '无角色，直接用 Agent']) {
     if (await p.getByText(name, { exact: false }).count()) errors.push(`对话页：还能看到「${name}」`)
   }

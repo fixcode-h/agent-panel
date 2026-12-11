@@ -6,6 +6,7 @@ import { panelWrap } from './wrap-up.ts'
 import { stepApplies } from './test-steps.ts'
 import { doneEvidence, gateFiles, verifyGateError, type GateStep, type TurnExtra } from './done-evidence.ts'
 import { phaseOf, revOf } from './bug/phase.ts'
+import { getCli } from './clis.ts'
 
 /**
  * 一轮怎么结束（设计稿 docs/openspec/changes/end-check-signal/design-v2.md）：
@@ -245,12 +246,21 @@ export interface HiddenText {
 }
 
 /**
+ * 这条回复的 CLI 是不是把最终答复放在所有工具调用之后（CLI 定义的 features.finalAfterTools，例如 Codex）。
+ * 旧消息没记 run 时按对话的 CLI 算
+ */
+const finalAfterTools = (m: Pick<TaskMessage, 'run'>, cli?: string) =>
+  !!getCli(m.run?.cli || cli || '')?.finalAfterTools
+
+/**
  * 对话里显示的消息：面板提醒不画、end_turn 这一行不画，end_turn(done) 之后的那一次输出也不画
  * （用户 2026-11-05：允许它说一句收尾，但默认隐藏，免得总结后面再跟一句「我已经完成了」）；
  * 提醒之后只有思考、还没动手的那条也先不画。
- * 只按位置判断（在 end_turn 之后、下一条输入之前的第一段文字），不看写了什么
+ * 只按位置判断（在 end_turn 之后、下一条输入之前的第一段文字），不看写了什么。
+ * 最终答复本来就在工具调用之后的 CLI（features.finalAfterTools，Codex）例外：end_turn 之后那段就是给用户的答复，照常显示，
+ * 藏掉的话整段答复都看不到，对话像是说到一半就停了（2026-12-11 Codex 实跑导出）。cli 是对话的 CLI，旧消息没记 run 时用
  */
-export function visibleMessages(msgs: TaskMessage[]): { msgs: TaskMessage[]; hidden: HiddenText[] } {
+export function visibleMessages(msgs: TaskMessage[], cli?: string): { msgs: TaskMessage[]; hidden: HiddenText[] } {
   const out: TaskMessage[] = []
   const hidden: HiddenText[] = []
   let after = false
@@ -278,7 +288,7 @@ export function visibleMessages(msgs: TaskMessage[]): { msgs: TaskMessage[]; hid
     // 这条没有文字时，下一条只有文字的消息才是。中间又动了手的，之后照常显示
     const done = ends.some(endTurnDone)
     const others = m.tools.filter((x) => !isEndTurnTool(x))
-    const hide: boolean = done || (after && !others.length)
+    const hide: boolean = (done || (after && !others.length)) && !finalAfterTools(m, cli)
     if (hide && m.text.trim()) hidden.push({ id: m.id, at: m.at, text: m.text })
     after = hide && !m.text.trim()
     const next = { ...m, tools: others, ...(hide ? { text: '' } : {}) }
@@ -302,7 +312,10 @@ export interface TrailItem {
 }
 
 /** 按时间列出面板提醒和 Agent 的结束交代（最近的在最后），「状态」弹窗用 */
-export function panelTrail(tk: Pick<Task, 'messages' | 'turnEnds'>, limit = 30): TrailItem[] {
+export function panelTrail(
+  tk: Pick<Task, 'messages' | 'turnEnds'> & Partial<Pick<Task, 'cli'>>,
+  limit = 30,
+): TrailItem[] {
   const items: TrailItem[] = []
   let cur: TrailItem | undefined
   for (const m of tk.messages) {
@@ -313,7 +326,7 @@ export function panelTrail(tk: Pick<Task, 'messages' | 'turnEnds'>, limit = 30):
       if (cur) cur.tools! += m.tools.filter((x) => !isEndTurnTool(x)).length
     } else if (m.role === 'user' || (m.panel && m.panel !== 'note')) cur = undefined
   }
-  const { hidden } = visibleMessages(tk.messages)
+  const { hidden } = visibleMessages(tk.messages, tk.cli)
   const ends = tk.turnEnds ?? []
   ends.forEach((e, i) => {
     // 隐藏的那段在这次结束和下一次结束之间（消息的时间是开始写的时候，可能比 end_turn 早几秒，所以从上一次结束算起）

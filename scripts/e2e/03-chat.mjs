@@ -765,7 +765,7 @@ ${prompt}
     model: 'x',
     prompt: '别的',
   })
-  assert.equal(other.model, '', '其他 Agent 不接受临时模型')
+  assert.equal(other.model, 'x', '用角色的对话也记下手选的模型（空 = 跟随角色，用户 2026-12-11）')
   await waitDone(other.id)
   // Chat 的「关于我」和记忆（设计报告 Chat P1-4）：Chat 页的对话带上，项目里的对话不带
   await call('PUT', '/chat-memory/about', { about: '叫我小王，回复先给结论' })

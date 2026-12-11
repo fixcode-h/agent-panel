@@ -34,7 +34,7 @@ const chat = { mode: 'chat' as const, projectId: '', parentTaskId: '', agentId: 
 
 test('Chat 页没选角色的对话按内置「助手」跑：取设定和引入，运行配置和 id 留空；项目里和子对话不受影响', () => {
   const role = chatRoleFor(chat, [worker, helper])
-  // 旧对话（agentId 为空）不迁移，运行时按助手跑；CLI、模型仍按对话自己选的（canPickRun 照旧）
+  // 旧对话（agentId 为空）不迁移，运行时按助手跑；CLI、模型仍按对话自己选的
   assert.deepEqual(
     [role?.id, role?.instructions, role?.includes, role?.cli, role?.model, role?.scope],
     ['', '你是助手', ['rules-c'], '', '', 'chat'],

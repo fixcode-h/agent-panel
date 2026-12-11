@@ -99,6 +99,7 @@ import { WebFrameSpecimen } from './WebFrameSpecimen'
 import { ToastSpecimen } from './ToastSpecimen'
 import { ScrollbarSpecimen } from './ScrollbarSpecimen'
 import { ToolRowTagSpecimens } from './RouteBadgeSpecimen'
+import { RunPickerSpecimen } from './RunPickerSpecimen'
 import { DownloadRowSpecimen } from './DownloadRowSpecimen'
 
 /** 总结卡样例：「未完成」那一类，带「要你处理」一行，能调的项都看得到 */
@@ -527,6 +528,10 @@ export function ComponentsSection({ value, onChange }: { value: Appearance; onCh
           </div>
         </Specimen>
         <ToolRowTagSpecimens Specimen={Specimen} />
+        {/* 输入框里的角色和 Agent / 模型 / 强度：角色只在开始时选，后面的随时能换，改过的带小点 */}
+        <Specimen name="RoleLockChip · ChipSelect" tune={['chipSelect']}>
+          <RunPickerSpecimen />
+        </Specimen>
         <Specimen name="ReportCompare" tune={['statusPill']}>
           <ReportCompareSpecimen />
         </Specimen>

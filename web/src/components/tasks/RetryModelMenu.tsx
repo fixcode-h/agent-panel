@@ -26,7 +26,7 @@ export function RetryModelMenu({
   disabled,
   onDone,
 }: {
-  task: Pick<Task, 'id' | 'mode' | 'agentId' | 'cli' | 'model' | 'effort' | 'sessionCli' | 'modelOverride'>
+  task: Pick<Task, 'id' | 'mode' | 'agentId' | 'cli' | 'model' | 'effort' | 'sessionCli'>
   /** 对话的角色；不用角色的对话不传 */
   agent?: { id: string; cli: string; model: string; effort: string }
   disabled?: boolean
