@@ -149,6 +149,16 @@ export const EN_MARKDOWN_STYLE: Record<string, string> = {
   灰色: 'Gray',
   亮白: 'Bright',
   沙色: 'Sand',
+  柔和正文色: 'Soft text',
+  回复首段: 'Reply opening',
+  首段字号: 'Opening size',
+  首段颜色: 'Opening color',
+  首段粗体颜色: 'Opening bold color',
+  '相对正文的倍数，只对对话里 Agent 的回复生效': 'Relative to body text; only applies to agent replies in chats',
+  '一般是结论那句，默认强调色；改成「亮白」就和其他粗体一样。':
+    'Usually the conclusion. Accent color by default; pick Bright to match other bold text.',
+  '默认「柔和正文色」，比粗体暗一档；改成「正文色」就是整段同一个颜色。':
+    'Defaults to Soft text, one step dimmer than bold. Pick Text color to make the whole reply one color.',
   蓝色浅底: 'Light blue',
   暖色浅底: 'Light warm',
   表头浅底: 'Header tint',

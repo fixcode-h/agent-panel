@@ -49,7 +49,8 @@ const LOG_QUOTE = quoteMd({
   highlight: ['ZOverlap=64.00'],
 })
 const PREVIEW: Record<string, string> = {
-  body: '正文段落：Agent 的回复、工作流说明、项目文档都按这里的字号、颜色和段距排版。\n\n第二段：段落之间的距离就是「段落间距」。',
+  body: '正文段落：Agent 的回复、工作流说明、项目文档都按这里的字号、颜色和段距排版。\n\n第二段：段落之间的距离就是「段落间距」，**粗体**和 `行内代码` 和正文分开显示。',
+  lead: '**不需要修改。** 对话里 Agent 回复的第一段一般是结论，按这里的字号和颜色显示。\n\n1. **第一条理由**：后面的正文按「正文」的颜色。\n2. **第二条理由**：编号用有序列表的序号颜色。',
   strong: '正文里有 **粗体**、*斜体* 和 ~~删除线~~ 三种强调。',
   link: '详细说明见 [ADR 0034](https://example.com)，链接在正文里这样显示。',
   code: '改完运行 `npm run lint`，配置在 `config/.prettierrc.json`。',
@@ -132,6 +133,7 @@ const colorLabel = (v: string) =>
   ({
     inherit: t('跟随上下文'),
     fg: t('正文色'),
+    soft: t('柔和正文色'),
     muted: t('次要色'),
     subtle: t('弱化色'),
     accent: t('强调色'),
@@ -302,7 +304,8 @@ function ColorPick({
 }
 
 /** 一组设置自己的预览：真的 Markdown 组件，样式改了立刻跟着变；里面的链接、按钮不真的执行 */
-function Preview({ md, remount }: { md: string; remount?: string }) {
+/** reply：按对话里 Agent 回复的样子显示（第一段按「回复首段」排） */
+function Preview({ md, remount, reply }: { md: string; remount?: string; reply?: boolean }) {
   const { compact } = useStyle()
   return (
     <div
@@ -311,7 +314,13 @@ function Preview({ md, remount }: { md: string; remount?: string }) {
       }}
       className="mb-2 rounded-xl bg-panel px-5 py-4 ring-1 ring-line"
     >
-      <Markdown key={remount} text={md} teamNames={SAMPLE_TEAM} compact={compact} />
+      <Markdown
+        key={remount}
+        text={md}
+        teamNames={SAMPLE_TEAM}
+        compact={compact}
+        className={reply ? 'chat-md-reply' : undefined}
+      />
     </div>
   )
 }
@@ -537,8 +546,22 @@ export function MarkdownSection({ value, onChange }: { value: Appearance; onChan
         <Row title={t('段落间距')}>
           <F el="body" prop="gap" label={t('段落间距')} />
         </Row>
-        <Row title={t('颜色')}>
+        <Row title={t('颜色')} hint={t('默认「柔和正文色」，比粗体暗一档；改成「正文色」就是整段同一个颜色。')}>
           <F el="body" prop="color" label={t('正文颜色')} />
+        </Row>
+      </Group>
+
+      <Group title={t('回复首段')}>
+        <GroupReset els={['lead']} />
+        <Preview md={PREVIEW.lead} reply />
+        <Row title={t('首段字号')} desc={t('相对正文的倍数，只对对话里 Agent 的回复生效')}>
+          <F el="lead" prop="size" label={t('首段字号')} />
+        </Row>
+        <Row title={t('首段颜色')}>
+          <F el="lead" prop="color" label={t('首段颜色')} />
+        </Row>
+        <Row title={t('首段粗体颜色')} hint={t('一般是结论那句，默认强调色；改成「亮白」就和其他粗体一样。')}>
+          <F el="lead" prop="strong" label={t('首段粗体颜色')} />
         </Row>
       </Group>
 

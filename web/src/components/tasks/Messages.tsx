@@ -359,6 +359,8 @@ const MessageBody = memo(
             )}
             teamNames={teamNames}
             live={live}
+            // 回复的第一段按「结论」排（略大、粗体强调色），见 index.css 的 .chat-md-reply
+            className="chat-md-reply"
           />
         )}
       </div>

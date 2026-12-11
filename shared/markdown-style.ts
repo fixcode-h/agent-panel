@@ -13,6 +13,8 @@ import { z } from 'zod'
 export const MD_COLORS = [
   'inherit',
   'fg',
+  // 正文用的柔和色：前景色 72% 不透明（用户 2026-12-11：回复全一个颜色，正文降一档、粗体最亮才分得出层次）
+  'soft',
   'muted',
   'subtle',
   'accent',
@@ -104,23 +106,27 @@ const heading = (
  * 链接和 @提及用蓝色，行内代码暖橙，代码块带行号，表格圆角外框、隔行底色，分隔线两头渐隐
  */
 export const MD_SPEC = {
-  body: { size: num(1, 0.85, 1.3, 0.01), gap: em(0.75, 0, 1.5), color: color('fg') },
+  // 正文默认「柔和色」、粗体最亮、行内代码淡蓝、序号强调色：三层分开（用户 2026-12-11 选的方案 A「层次分明」，
+  // 设计稿 Agent回复配色-设计稿.md）；想回到原来整段同色，把正文颜色改回「正文色」
+  body: { size: num(1, 0.85, 1.3, 0.01), gap: em(0.75, 0, 1.5), color: color('soft') },
+  /** Agent 回复的第一段（一般是结论）：正文色、略大一点，里面的粗体用强调色。只对对话里的回复生效（.chat-md-reply） */
+  lead: { size: em(1.04, 0.9, 1.3), color: color('fg'), strong: color('accent') },
   h1: heading(1.5, 1.6, 0.7, 'gold', '700', 'ruler'),
   h2: heading(1.28, 1.5, 0.6, 'blue', '600', 'bar'),
   h3: heading(1.12, 1.3, 0.5, 'violet', '600', 'diamond'),
   h4: heading(1, 1.1, 0.4, 'teal', '600', 'dash'),
   h5: heading(0.95, 1, 0.35, 'coral', '600', 'none'),
   h6: heading(0.82, 1, 0.3, 'gray', '600', 'none'),
-  strong: { weight: pick('600', WEIGHTS), color: color('bright') },
+  strong: { weight: pick('700', WEIGHTS), color: color('bright') },
   em: { color: color('sand') },
   del: { color: color('subtle') },
   link: { color: color('blue'), underline: pick('always', ['always', 'hover', 'none'] as const) },
-  // 行内代码默认「正文色 + 淡灰底、无边框」（用户 2026-12-10：一句话里三四个红框，代码名比正文还抢眼，抓不住重点）；
-  // 想要原来的醒目样式，设置 → 正文排版 → 行内代码把颜色改回「代码」、底色「暖」、边框打开
+  // 行内代码无边框（用户 2026-12-10：一句话里三四个红框，代码名比正文还抢眼）；2026-12-11 改成淡蓝字淡蓝底，
+  // 和降了一档的正文分开，又不像原来的红框那么抢。想要原来的醒目样式，颜色改回「代码」、底色「暖」、边框打开
   code: {
     size: em(0.86, 0.7, 1.2),
-    color: color('fg'),
-    bg: bg('chip'),
+    color: color('blue'),
+    bg: bg('blue'),
     border: bool(false),
     radius: px(5, 0, 12),
   },
@@ -151,10 +157,11 @@ export const MD_SPEC = {
     gap: em(0.28, 0, 1),
   },
   ol: {
-    markerColor: color('gold'),
+    markerColor: color('accent'),
     markerWeight: pick('700', WEIGHTS),
     indent: em(1.5, 0.8, 3),
-    gap: em(0.28, 0, 1),
+    // 编号的一条往往是一段理由，条目之间多留一点，一眼分得开
+    gap: em(0.5, 0, 1),
   },
   task: { color: color('teal'), doneFade: bool(true) },
   table: {
@@ -290,6 +297,7 @@ export function setMdValue(style: MarkdownStyle, el: MdElement, prop: string, v:
 const COLOR_VAR: Record<MdColorRole, string> = {
   inherit: 'currentColor',
   fg: 'var(--fg)',
+  soft: 'color-mix(in srgb, var(--fg) 72%, transparent)',
   muted: 'var(--muted)',
   subtle: 'var(--subtle)',
   accent: 'var(--accent-text)',
