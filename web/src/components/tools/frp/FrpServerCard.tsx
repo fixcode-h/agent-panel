@@ -29,6 +29,13 @@ const num = (s: string, fallback: number) => {
 export function FrpServerCard({ page }: { page: FrpPage }) {
   const { data, draft, patch, busy, run, password, setPassword } = page
   const [login, setLogin] = useState<FrpLoginResult | null>(null)
+  // 测试登录的结果是当时的样子：部署完（部署时间变了）就收起，不再显示「还没装 frps」这种旧结论
+  const deployedAt = data?.config.deployed.at
+  const [loginAt, setLoginAt] = useState(deployedAt)
+  if (loginAt !== deployedAt) {
+    setLoginAt(deployedAt)
+    setLogin(null)
+  }
   const [preview, setPreview] = useState(false)
   if (!data || !draft) return null
   const cfg = data.config

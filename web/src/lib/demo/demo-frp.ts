@@ -133,8 +133,7 @@ function finishJob(kind: FrpJob['kind'], steps: FrpStep[]) {
   st.job = { kind, steps, running: false, error: '', startedAt: Date.now() - 4000, endedAt: Date.now() }
   st.server = st.config
   st.config = { ...st.config, deployed: { version: FRP_VERSION, arch: 'x86_64', os: 'Ubuntu 22.04', at: Date.now() } }
-  st.frpc = 'running'
-  st.since = Date.now()
+  // 部署只管服务器，本机 frpc 不替用户启动；同步时在跑的按新参数重连
 }
 
 const sshSteps = (kind: 'deploy' | 'sync') => [
@@ -157,7 +156,18 @@ const sshSteps = (kind: 'deploy' | 'sync') => [
         state: 'skip' as const,
         detail: st.config.provider === 'aliyun' ? '没填 AccessKey、也没在账号授权里登录阿里云：请在控制台手动放行' : '',
       },
-  ok('frpc', '启动本机 frpc', '已连上'),
+  ...(kind === 'sync'
+    ? [
+        st.frpc === 'running'
+          ? ok('frpc', '按新参数重连本机 frpc', '已连上')
+          : {
+              id: 'frpc',
+              title: '按新参数重连本机 frpc',
+              state: 'skip' as const,
+              detail: '本机 frpc 没在运行，点「远程桌面」里的按钮再启动',
+            },
+      ]
+    : []),
 ]
 
 export function demoFrp(method: string, rest: string[], body: unknown) {
