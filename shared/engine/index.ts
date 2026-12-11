@@ -1242,6 +1242,7 @@ function makeOrchestra(host: EngineHost, ctx: OrchOpts, self: TaskStep): Orchest
     canBackground: !!host.runBackground,
     canSubmit: !helper && !!host.submitMerge,
     isolated: !!host.isolated,
+    fixBug: !helper && task.bug?.kind === 'fix',
     // 只有对话自己能开：派出去的子角色、计划里的节点中途换目录，会和对话本身对不上
     canBeginEdit: !!host.beginEdit && !!ctx.chat && !self.parentId,
     ueBuild: !helper && ctx.chat && host.ueBuild ? host.ueBuild.role : '',
@@ -1418,7 +1419,12 @@ function spawn(oc: OrchCtx, ...[tasks, step, opts]: Parameters<Orchestra['spawn'
   const { host, ctx, self, st, task, helper, selfAgent, coordinator, where } = oc
   if (helper) return { ids: [], error: '子任务里不能再派子任务，请自己完成' }
   const list = tasks.filter((x) => x && (x.title?.trim() || x.instructions?.trim()))
-  if (!list.length) return { ids: [], error: 'tasks 是空的：每个子任务要写 title 和 instructions' }
+  if (!list.length)
+    return {
+      ids: [],
+      error:
+        'tasks 是空的：每个子任务写成 tasks 里的一项（title + instructions）；只派一个评审时也可以只在顶层写 agent 和 review',
+    }
   const mine = task.steps.filter((s) => s.parentId === self.id && s.slot === 'sub')
   const have = mine.length
   if (host.halted) return { ids: [], error: '任务已经停止或有节点失败，不再派新的子 Agent' }

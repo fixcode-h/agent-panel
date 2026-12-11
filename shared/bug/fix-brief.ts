@@ -27,12 +27,20 @@ export function fixBriefOf(handoff: HandoffInput, note: string, tests: string, f
   }
 }
 
-/** 子对话里那一行（第一行是标题，展开看全文）：界面文案 */
+/** 标题里根因最多放这么多字：子对话里只有这一行常显，太长的点开看全文 */
+const TITLE_MAX = 60
+
+/**
+ * 子对话里那一行（第一行是标题，展开看全文）：界面文案。
+ * 根因只有一行又放得进标题时，正文不再写一遍「根因」（2026-12-11 用户给的导出里标题和根因一字不差）
+ */
 export function fixBriefMd(b: FixBrief): string {
   const files = b.files.length ? b.files.map((f) => `- \`${f}\``).join('\n') : ''
+  const first = b.cause.split('\n')[0].trim()
+  const whole = !b.cause.trim().includes('\n') && first.length <= TITLE_MAX
   return [
-    t('修复简报：{cause}', { cause: b.cause.split('\n')[0] }),
-    `**${t('根因')}**\n\n${b.cause}`,
+    t('修复简报：{cause}', { cause: first.length > TITLE_MAX ? `${first.slice(0, TITLE_MAX)}…` : first }),
+    !whole && `**${t('根因')}**\n\n${b.cause}`,
     b.change && `**${t('改了什么')}**\n\n${b.change}`,
     files && `**${t('改了的文件')}**\n\n${files}`,
     b.verify && `**${t('怎么验证的')}**\n\n${b.verify}`,

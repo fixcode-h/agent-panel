@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import type { AgentCall, AgentResult, EngineHost } from './engine/host.ts'
 import type { Task, TaskStep } from './schema.ts'
 import { resultLine, resultOf, runWithSummary } from './helper-summary.ts'
+import { conclusionOnly } from './helper-batch.ts'
 import { RESULT_ASK, stallRetryAsk } from './prompt/letters/helper.ts'
 import { CHILD_RESTART_MAX } from './stuck-child.ts'
 
@@ -110,4 +111,13 @@ test('子任务卡住被 runner 停掉：接回会话重试并写一行说明；
     aborted.system,
   )
   assert.equal(aborted.prompts.length, 1)
+})
+
+test('交回子任务结果时去掉结论前的过程话', () => {
+  const narrated = '我先核对一下改动。\n\n再确认一点。\n\n## 评审结论\n\n没问题'
+  assert.equal(conclusionOnly(narrated), '## 评审结论\n\n没问题')
+  // 没有二级标题、开头就是标题、前面已有别的标题的都原样交
+  assert.equal(conclusionOnly('只有一段话'), '只有一段话')
+  assert.equal(conclusionOnly('## 总结\n\n好'), '## 总结\n\n好')
+  assert.equal(conclusionOnly('# 标题\n\n说明\n\n## 一节'), '# 标题\n\n说明\n\n## 一节')
 })

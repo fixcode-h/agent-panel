@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DIGEST_ERRORS, digestLines, digestText } from './log-digest.ts'
+import { createDigest, DIGEST_ERRORS, digestLines, digestText, repairSignExtended } from './log-digest.ts'
 
 test('认得各家编译器的错误和警告行，普通输出里出现 error 字样的不算', () => {
   const d = digestLines([
@@ -43,6 +43,30 @@ test('成功只给最后几行和警告条数，失败给错误、警告和结�
   assert.match(ok, /另有 3 条警告/)
   assert.match(ok, /\/data\/x\.log/)
   const bad = digestText(lines, d, false)
-  assert.match(bad, /错误（1 条）[\s\S]*警告（3 条，列前 1 条）[\s\S]*line 60[\s\S]*line 99/)
+  // 认出了错误时结尾只留几行汇总，错误行已经列在前面
+  assert.match(bad, /错误（1 条）[\s\S]*警告（3 条，列前 1 条）[\s\S]*line 92[\s\S]*line 99/)
+  assert.doesNotMatch(bad, /line 91\b/)
   assert.doesNotMatch(bad, /完整日志/)
+})
+
+test('知道这次改了哪些文件时，警告只列改到的文件里的', () => {
+  const d = createDigest(['Source/Game/Private/Foo.cpp'])
+  d.add('D:\\P\\Source\\Game\\Private\\Foo.cpp(12): warning C4996: old api')
+  d.add('D:\\Engine\\Bar.h(3): warning C4996: engine noise')
+  const text = digestText(['done'], d.digest(), true)
+  assert.match(text, /Foo\.cpp\(12\)/)
+  assert.doesNotMatch(text, /engine noise/)
+  const none = createDigest(['a.cpp'])
+  none.add('D:\\Engine\\Bar.h(3): warning C4996: engine noise')
+  assert.match(digestText(['done'], none.digest(), true), /都不在这次改到的文件里/)
+})
+
+test('UBT 把 UTF-8 字节按单字节扩成 U+FFxx 的乱码修回中文，修不回的原样留', () => {
+  const garbled = [...new TextEncoder().encode('无法打开文件')].map((b) => String.fromCharCode(0xff00 | b)).join('')
+  assert.equal(
+    repairSignExtended(`LINK : fatal error LNK1104: ${garbled}“a.dll”`),
+    'LINK : fatal error LNK1104: 无法打开文件“a.dll”',
+  )
+  assert.equal(repairSignExtended('普通的中文'), '普通的中文')
+  assert.equal(repairSignExtended('\uFFFF\uFFFF'), '\uFFFF\uFFFF')
 })

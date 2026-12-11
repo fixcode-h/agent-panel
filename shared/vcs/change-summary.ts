@@ -16,12 +16,18 @@ const BIG_DELETE = 500
 /** 删了很多、几乎没加回来的文件：整份被清空、被截断的典型样子 */
 export const bigDeletes = (d: ChangeDelta[]) => d.filter((c) => c.del >= BIG_DELETE && c.del > c.add * 5)
 
+/**
+ * 一个文件的加减行数。加减都是 0 的是改动比之前少了（之前的改动被撤回、改小了一部分）：
+ * 行数是相对基线算的，按差值截到 0 以后写「+0 −0」像是什么都没改（2026-12-11 实跑导出），改成直说
+ */
+const deltaText = (c: ChangeDelta) => (c.add || c.del ? `+${c.add} −${c.del}` : '撤回了之前的部分改动')
+
 /** 交给 Agent 的一段：改了几个文件、前几个各加减多少；有大量删除时写明先核对 */
 export function changeSummary(d: ChangeDelta[], max = 8, lead = '这次运行改了'): string {
   if (!d.length) return ''
   const list = d
     .slice(0, max)
-    .map((c) => `${c.file}（+${c.add} −${c.del}）`)
+    .map((c) => `${c.file}（${deltaText(c)}）`)
     .join('、')
   const more = d.length > max ? ` 等 ${d.length} 个文件` : ''
   const big = bigDeletes(d)

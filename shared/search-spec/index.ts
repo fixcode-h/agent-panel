@@ -69,7 +69,8 @@ function searchHead(seg: string, words: Word[], piped: boolean): { head: string;
     head = 'git-grep'
     args = args.slice(1)
   }
-  if (head === 'rg') return { head, args }
+  // 管道后面没给路径的 rg 读的是前一段的输出（rg … log | rg -i error），不是在目录里搜（2026-12-11 实跑导出被当成从项目根搜拦下）
+  if (head === 'rg') return piped && !parseRg(args).paths.length ? undefined : { head, args }
   if (!(head in CONVERTERS)) return undefined
   if (['ls', 'dir', 'get-childitem', 'gci'].includes(head) && !recursiveList(head, args)) return undefined
   if (FILTERS.has(head) && piped) {

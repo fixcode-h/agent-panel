@@ -1,3 +1,4 @@
+import { editorOpenNote } from '../../bg/editor-open.ts'
 import { setChild } from '../../../shared/children/task-child.ts'
 import { type Project, type Task } from '../../../shared/schema.ts'
 import { buildSkipText, buildSteps, buildStepsFor, currentTestSteps } from '../../../shared/test-steps.ts'
@@ -146,6 +147,8 @@ export async function parentRequestBuild(
           timeoutMinutes: undefined as number | undefined,
         })),
       )
+  // 编辑器开着时编辑器目标会在链接时失败：交出去时就说，不等几分钟后 LNK1104（server/bg/editor-open.ts）
+  const editorNote = await editorOpenNote(runs.map((x) => x.command)).catch(() => '')
   for (const x of runs) {
     const r = sc.background.start({
       taskId: parent.id,
@@ -192,6 +195,7 @@ export async function parentRequestBuild(
     id: ids.at(-1),
     info: [
       `已申请编译（${runs.map((x) => x.name).join('、')}），编号 ${ids.join('、')}。`,
+      editorNote,
       added.length
         ? `children 没写，面板按申请补上了：${all
             .filter((x) => added.includes(x.id))

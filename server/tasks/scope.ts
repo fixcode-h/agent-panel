@@ -113,6 +113,8 @@ export interface TasksScope {
       brief?: boolean
       /** 结果不推回对话（页面上点「重新运行」起的，BgJob.quiet） */
       quiet?: boolean
+      /** 这次对话改到的文件（BgJob.focus） */
+      focus?: string[]
     }):
       | {
           ok: boolean

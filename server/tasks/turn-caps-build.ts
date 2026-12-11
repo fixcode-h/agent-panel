@@ -3,6 +3,7 @@ import type { RealContext } from '../exec/real-context.ts'
 import { currentTestSteps, isUeBuildCommand } from '../../shared/test-steps.ts'
 import { noPushEnv } from '../exec/no-push.ts'
 import { holdEnd } from '../bg/end-hooks.ts'
+import { editorOpenNote } from '../bg/editor-open.ts'
 import { parentRunRole } from './helpers.ts'
 
 import type { TurnCapsCtx } from './turn-caps-conv.ts'
@@ -71,10 +72,14 @@ export async function buildCaps(c: TurnCapsCtx) {
               taskId: task.id,
               root: dir,
               env: noPushEnv(entry.task, project?.gitPolicy),
+              // 结果里只列这次改到的文件里的警告（BgJob.focus）
+              focus: entry.task.changes.map((c) => c.path),
             })
             // 结束回调（自建工具交给后台跑的）：按编号登记，命令置终态时 server/bg/end-hooks.ts 调
             if (onEnd && r.ok && r.id) holdEnd(r.id, onEnd)
-            return r
+            // 编辑器开着时编辑器目标会在链接时失败：交出去时就说（server/bg/editor-open.ts）
+            const editorNote = r.ok ? await editorOpenNote([job.command]).catch(() => '') : ''
+            return editorNote ? { ...r, info: `${r.info}\n${editorNote}` } : r
           }
         : undefined,
     // 交出去的后台命令先在工具里等一会儿（shared/jobs/inline-wait.ts）

@@ -71,6 +71,11 @@ export const SPAWN_TOOLS: PanelTool[] = [
           true,
         )
       const tasks: any[] = (Array.isArray(a?.tasks) ? a.tasks : []).filter((x: unknown) => x && typeof x === 'object')
+      // 只写顶层 agent + review、没写 tasks：模型派评审时常这样写（2026-12-11 实跑导出），交接单已经说清要评审什么，
+      // 照它补一个评审任务，不退回让它白费一轮
+      const lone = briefOf(a?.review)
+      if (!tasks.length && lone?.goal)
+        tasks.push({ title: `评审：${lone.goal.split('\n')[0].slice(0, 40)}`, instructions: '按交接单评审这次改动。' })
       // 写了但不是字符串（数字、数组、对象）不能当成「没写」：会被顶层默认值顶掉，
       // 调用方以为写了 agent / tier / resume，实际一个都没生效
       const notString = (v: unknown) => v !== undefined && v !== null && typeof v !== 'string'

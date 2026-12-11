@@ -218,7 +218,8 @@ export const SUBMIT_MERGE: PanelTool = {
           properties: Object.fromEntries(
             HANDOFF_FIELDS.map((f) => [f.key, { type: 'string', description: f.description }]),
           ),
-          required: HANDOFF_FIELDS.filter((f) => f.required).map((f) => f.key),
+          // 直接修的 Bug 收尾要出简版报告，根因必填：2026-12-11 实跑导出里第一次没写 cause 被退回，白费一轮
+          required: HANDOFF_FIELDS.filter((f) => f.required || (o.fixBug && f.key === 'cause')).map((f) => f.key),
         },
         review_triage: {
           type: 'array',
