@@ -14,7 +14,7 @@ import { fillSkills, fillSlots } from '../expose.ts'
 import { retiredWithoutSuccessor } from '../skill-guide.ts'
 import { runTree } from '../run/usage.ts'
 import { idleWaitDuration, stepMs, stepUsage, turnEndOf, waitDuration, withAttachments } from '../task.ts'
-import { exportedTurn } from './export-turns.ts'
+import { answeredIdle, exportedTurn } from './export-turns.ts'
 import { t } from '../i18n.ts'
 import { isHelperAgent } from '../builtin/core.ts'
 import { promptLangRules, promptLangWord } from '../prompt-lang.ts'
@@ -714,8 +714,9 @@ function exportedBody(task: Task, now: Date): ExportedTask {
     budget: task.budget && Object.keys(budget).length ? budget : undefined,
     // 还在执行的任务导出的是当时的样子：状态和还在跑的轮次、节点都按导出这一刻收尾。
     // 不收尾的话，导入后再算统计（recordSpan 会拿「现在」当还在跑的结束时间）跨度会一直涨
-    status: rest.status === 'running' ? 'stopped' : rest.status,
-    exportedWhileRunning: rest.status === 'running',
+    // 答完了停在等下一句的保活对话按做完导出（见 answeredIdle），不说成被停下
+    status: rest.status === 'running' ? (answeredIdle(task) ? 'done' : 'stopped') : rest.status,
+    exportedWhileRunning: rest.status === 'running' && !answeredIdle(task),
     // live 的执行 / 等待先结算进累计值再清开始时间：只清不结算，导入后执行时长会凭空少一截
     runMs: (task.runMs ?? 0) + (task.runStartedAt ? Math.max(0, now.getTime() - Date.parse(task.runStartedAt)) : 0),
     runStartedAt: '',
