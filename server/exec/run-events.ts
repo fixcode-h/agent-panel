@@ -145,14 +145,19 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         if (!st.cur && !ev.text.trim()) break
         const m = st.cur ?? newMsg()
         m.text += ev.text
+        if (ev.text.trim()) markPhase(m, st.phase)
         streamed(ev.text)
         break
       }
       case 'text': {
         const m = st.cur ?? newMsg()
         m.text = m.text ? `${m.text.trimEnd()}\n\n${ev.text}` : ev.text
+        markPhase(m, st.phase)
         break
       }
+      case 'phase':
+        st.phase = ev.phase
+        break
       case 'tool': {
         // 等下一句是面板内部的保活机制，不占一行工具调用
         if (ev.tool.label.includes('wait_user_message')) break
@@ -337,4 +342,10 @@ export function afterApproval<R>(reply: (r: R) => void, toolStart: Map<ToolUse, 
     }
     reply(r)
   }
+}
+
+/** 消息上记这段文字的性质：一条消息里先说明后答复的记 final，记过 final 的不再改回 commentary */
+function markPhase(m: TaskMessage, phase: 'commentary' | 'final' | undefined) {
+  if (!phase || m.phase === 'final') return
+  m.phase = phase
 }

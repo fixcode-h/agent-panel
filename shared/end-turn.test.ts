@@ -58,6 +58,21 @@ test('最终答复在工具调用之后的 CLI（Codex）：end_turn 之后那�
     split.msgs.map((m) => m.text),
     ['查一下', '## 结论\n完整答复'],
   )
+  // 报了性质（phase）的按它：end_turn 之后的过程说明照旧藏，最终答复显示
+  const phased = visibleMessages(
+    [
+      user(0),
+      msg('agent', 1, { text: '', tools: [end()], ...codex }),
+      msg('agent', 2, { text: '我已经完成了。', phase: 'commentary', ...codex }),
+    ],
+    'codex',
+  )
+  assert.deepEqual(
+    phased.hidden.map((h) => h.text),
+    ['我已经完成了。'],
+  )
+  const final = visibleMessages([user(0), msg('agent', 1, { text: '答复', tools: [end()], phase: 'final' })], 'claude')
+  assert.equal(final.hidden.length, 0)
   // 别的 CLI 照旧藏收尾那句
   assert.equal(visibleMessages([user(0), agent(1, '好的', [end()])], 'claude').hidden.length, 1)
 })

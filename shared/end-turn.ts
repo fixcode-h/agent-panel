@@ -253,6 +253,13 @@ const finalAfterTools = (m: Pick<TaskMessage, 'run'>, cli?: string) =>
   !!getCli(m.run?.cli || cli || '')?.finalAfterTools
 
 /**
+ * end_turn 之后的这段文字要不要照常显示：CLI 报了性质（phase）就按它，最终答复显示、过程说明照旧藏；
+ * 没报的（旧消息、旧版本）按 CLI 定义的 finalAfterTools
+ */
+const keepAfterEnd = (m: Pick<TaskMessage, 'run' | 'phase'>, cli?: string) =>
+  m.phase ? m.phase === 'final' : finalAfterTools(m, cli)
+
+/**
  * 对话里显示的消息：面板提醒不画、end_turn 这一行不画，end_turn(done) 之后的那一次输出也不画
  * （用户 2026-11-05：允许它说一句收尾，但默认隐藏，免得总结后面再跟一句「我已经完成了」）；
  * 提醒之后只有思考、还没动手的那条也先不画。
@@ -288,9 +295,11 @@ export function visibleMessages(msgs: TaskMessage[], cli?: string): { msgs: Task
     // 这条没有文字时，下一条只有文字的消息才是。中间又动了手的，之后照常显示
     const done = ends.some(endTurnDone)
     const others = m.tools.filter((x) => !isEndTurnTool(x))
-    const hide: boolean = (done || (after && !others.length)) && !finalAfterTools(m, cli)
+    // 位置上算「之后的那次输出」；最终答复（见 keepAfterEnd）照常显示。end_turn 那条没字时下一条接着按位置判断
+    const afterEnd: boolean = done || (after && !others.length)
+    const hide: boolean = afterEnd && !keepAfterEnd(m, cli)
     if (hide && m.text.trim()) hidden.push({ id: m.id, at: m.at, text: m.text })
-    after = hide && !m.text.trim()
+    after = afterEnd && !m.text.trim()
     const next = { ...m, tools: others, ...(hide ? { text: '' } : {}) }
     if (next.tools.length || next.text.trim() || (!hide && next.thinking?.trim())) out.push(next)
   }

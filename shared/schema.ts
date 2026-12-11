@@ -1514,6 +1514,11 @@ export const TaskMessage = z.object({
   thinking: z.string().optional(),
   /** 思考用了多久（毫秒） */
   thinkingMs: z.number().optional(),
+  /**
+   * 这段文字是过程中的说明（commentary）还是给用户的最终答复（final）：CLI 报得出才有（Codex）。
+   * 一条消息里先说明后答复时记 final。end_turn 之后的 final 照常显示，commentary 照旧藏（shared/end-turn.ts）
+   */
+  phase: z.enum(['commentary', 'final']).optional(),
   /** 这一轮模型请求用了多久（毫秒）：CLI 报得出起止时才有，用来说明两步之间等的是模型 */
   modelMs: z.number().optional(),
   /** 用户消息附上的文件和图片 */

@@ -46,9 +46,11 @@ test('sessionMoved：能跨目录续接的 CLI 换了目录也接着续接，开
   assert.equal(sessionMoved(task, 'agent-1', worktree, true, false), true)
 })
 
-test('resumeAnyDir：只有实测过能跨目录续接的 Claude Code 开，其余 CLI 换了目录照旧开新会话', () => {
+test('resumeAnyDir：只有实测过能跨目录续接的 Claude Code、Codex 开，其余 CLI 换了目录照旧开新会话', () => {
   // Claude Code 2.1.316 实测：在 a 目录开的会话，到 b 目录 --resume 照样接上、工作目录是 b
   assert.equal(getCli('claude')?.resumeAnyDir, true)
-  // Pi 换了目录会停下来问要不要分叉（bugs/sub-session-other-project.md）；Codex、Command Code 没实测过
-  for (const id of ['pi', 'codex', 'commandcode']) assert.ok(!getCli(id)?.resumeAnyDir, id)
+  // Codex 0.177 实测：thread/resume 带新的 cwd 照样接上（2026-12-11）
+  assert.equal(getCli('codex')?.resumeAnyDir, true)
+  // Pi 换了目录会停下来问要不要分叉（bugs/sub-session-other-project.md）；Command Code 没实测过
+  for (const id of ['pi', 'commandcode']) assert.ok(!getCli(id)?.resumeAnyDir, id)
 })

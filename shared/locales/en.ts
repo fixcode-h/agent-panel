@@ -58,6 +58,7 @@ import { EN_CAUSE_CHAIN } from './en/cause-chain.ts'
 import { EN_FOLD_RULES } from './en/fold-rules.ts'
 import { EN_RUN_STEPS } from './en/run-steps.ts'
 import { EN_STOP_BUTTON } from './en/stop-button.ts'
+import { EN_CODEX_ASK } from './en/codex-ask.ts'
 import { EN_VERSION_DIFF } from './en/version-diff.ts'
 import { EN_LIVE_TEXT } from './en/live-text.ts'
 import { EN_BUG_OVERVIEW } from './en/bug-overview.ts'
@@ -196,4 +197,5 @@ export const EN: Record<string, string> = {
   ...EN_CUSTOM_TOOLS,
   ...EN_VERIFY_APPLY,
   ...EN_CONV_WATCH,
+  ...EN_CODEX_ASK,
 }
