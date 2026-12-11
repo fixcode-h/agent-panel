@@ -6,6 +6,7 @@ import type { CliLimits, CliSkill } from '../../shared/schema.ts'
 import { cliSettings } from '../../shared/settings.ts'
 import { getSettings } from '../settings.ts'
 import { codexLimits } from '../exec/parsers.ts'
+import { claudeUsageLimits } from './claude-usage.ts'
 import { childEnv } from '../exec/process.ts'
 import { rpcQuery } from '../exec/rpc/query.ts'
 import { getCli } from '../../shared/clis.ts'
@@ -15,9 +16,16 @@ import { t } from '../../shared/i18n.ts'
 /**
  * CLI 的附加信息：账号额度、加载的 Skill。
  * 额度在执行中由 CLI 推送（Codex 的 account/rateLimits/updated、Claude Code 的 rate_limit_event），
- * 记在内存里；Codex 还能主动查（account/rateLimits/read），Claude Code 只有跑过一次才知道。
+ * 记在内存里；Codex 还能主动查（account/rateLimits/read），Claude Code 也能主动查（控制协议的 get_usage），
+ * 查不到（老版本不认 get_usage、没联网）时给执行中收到的那份。
  */
 const limits = new Map<string, CliLimits>() // 模块状态：缓存，丢了重算
+/**
+ * Claude Code 查一次要起一个进程（两三秒）：几处界面同时要、每分钟刷新时不重复起，
+ * 正在查的共用一次，查完一段时间内直接给缓存（额度按分钟变，不用更勤）
+ */
+const CONTROL_TTL_MS = 50_000
+const controlQueries = new Map<string, { at: number; p: Promise<void> }>() // 模块状态：查询去重，丢了重查
 
 export function setLimits(cli: string, l: CliLimits) {
   // 推送可能只带一部分窗口：和上次的合并，没带的窗口保留
@@ -44,8 +52,23 @@ export async function getLimits(cli: string): Promise<CliLimits | null> {
     })
     const l = codexLimits(r[0]?.result?.rateLimits)
     if (l) setLimits(cli, l)
-  }
+  } else if (def?.limits === 'control') await controlLimits(cli)
   return limits.get(cli) ?? null
+}
+
+/** 控制协议查额度：查到就记下；查不到时清掉旧的（API Key 登录没有额度），出错时留着执行中收到的那份 */
+function controlLimits(cli: string) {
+  const prev = controlQueries.get(cli)
+  if (prev && Date.now() - prev.at < CONTROL_TTL_MS) return prev.p
+  const p = (async () => {
+    const s = cliSettings(await getSettings(), cli)
+    const l = await claudeUsageLimits(s.command, childEnv(s.env)).catch(() => 'error' as const)
+    if (l === 'error') return
+    if (l) limits.set(cli, l)
+    else limits.delete(cli)
+  })()
+  controlQueries.set(cli, { at: Date.now(), p })
+  return p
 }
 
 /** 配置里的目录：~ 是用户目录，${ENV:-默认值} 先取环境变量 */

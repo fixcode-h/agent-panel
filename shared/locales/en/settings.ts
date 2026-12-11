@@ -470,8 +470,11 @@ export const EN_SETTINGS: Record<string, string> = {
   '额度已经用完，等重置后才能继续用': 'Limit reached. You can continue after it resets',
   '读取失败：{error}': 'Failed to load: {error}',
   '读取中…': 'Loading…',
-  'Claude Code 在执行时才报告额度，跑过一次任务后这里会显示':
-    'Claude Code reports usage limits only while running. They will show here after a task has run',
+  '{cli} 在执行时才报告额度，跑过一次任务后这里会显示':
+    '{cli} reports usage limits only while running. They will show here after a task has run',
+  '每周 · {name}': 'Weekly · {name}',
+  写出多久后重置: 'Show time until reset',
+  列出按模型分的每周额度: 'List weekly limits per model',
   '没有读到额度（用 API Key 登录时没有额度限制）':
     'No usage limits found (there are none when signed in with an API key)',
   '套餐：{plan}': 'Plan: {plan}',
@@ -1599,7 +1602,8 @@ export const EN_SETTINGS: Record<string, string> = {
   每次调用都追加: 'Appended to every call',
   '角色自己的参数排在后面。': "The role's own arguments come after these.",
   '5 小时和每周额度用了多少': '5-hour and weekly quota used',
-  '显示在这里和任务页右栏。': "Shown here and in the task page's right panel.",
+  '显示在这里和对话的 Token 用量里；用 API 方式时没有这类额度，不显示。':
+    'Shown here and in the conversation’s token usage. API sign-in has no such limits, so nothing is shown.',
   '只换颜色，布局不变；深浅色跟随侧栏的主题开关。':
     'Only colors change, the layout stays; light/dark follows the theme switch in the sidebar.',
   '主区和右栏的圆角，0 是直角': 'Corner radius of the main area and right panel; 0 is square',

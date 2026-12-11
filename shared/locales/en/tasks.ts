@@ -378,7 +378,8 @@ export const EN_TASKS: Record<string, string> = {
   'Agent 回复后显示 Token 用量': 'Token usage appears after the agent replies',
   还没有工具调用: 'No tool calls yet',
   次调用: 'calls',
-  '分支、独立分支和额度': 'Branches, worktrees and limits',
+  分支和独立分支: 'Branches and worktrees',
+  账号额度: 'Account limits',
   '累计 token': 'Total tokens',
   整个运行: 'Whole run',
   本对话: 'This chat',
@@ -574,7 +575,6 @@ export const EN_TASKS: Record<string, string> = {
   '已强制停止，Agent 进程已结束': 'Force stopped; the agent process has ended',
   查看文件: 'View file',
   查看图片: 'View image',
-  执行后会显示: 'Shown after it runs',
   '让 Agent 把之前的对话压缩成摘要，腾出上下文':
     'Have the agent compress the conversation so far into a summary to free up context',
   压缩上下文: 'Compact context',

@@ -1218,6 +1218,9 @@ body,
   --c-grantBadge-text: inline;
   --c-grantBadge-runOpen: 0;
   --c-genBadge-show: inline-flex;
+  --c-quotaMeter-bar: block;
+  --c-quotaMeter-reset: block;
+  --c-quotaMeter-models: grid;
   --c-destBadge-show: inline-flex;
   --c-destBadge-regressed: inline;
   --c-liveText-maxH: 160px;

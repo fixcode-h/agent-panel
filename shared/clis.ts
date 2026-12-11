@@ -229,8 +229,8 @@ export interface CliDefinition {
   limitArgs?: ('context' | 'maxOutput')[]
   /** 手动设的上下文窗口、最大输出写进 CLI 配置文件的哪里（这一轮里临时加上），见 cli-spec.ts 的 features.limitFile */
   limitFile?: { file: string; at: string; context?: string; maxOutput?: string }
-  /** 账号额度：query 能主动查，push 执行时才报告，none 没有 */
-  limits: 'query' | 'push' | 'none'
+  /** 账号额度：query、control 能主动查（RPC / 控制协议），push 执行时才报告，none 没有 */
+  limits: 'query' | 'control' | 'push' | 'none'
   /** CLI 自己报费用；不报的要在模型目录里填单价才算得出费用（见 cli-spec 的 features.cost） */
   cost: boolean
   /** 一条回复里的几个工具调用能不能照收（见 cli-spec 的 features.parallelTools）；不是 no 的提示词里提一句并行发 */

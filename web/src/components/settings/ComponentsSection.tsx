@@ -99,8 +99,19 @@ import { WebFrameSpecimen } from './WebFrameSpecimen'
 import { ToastSpecimen } from './ToastSpecimen'
 import { ScrollbarSpecimen } from './ScrollbarSpecimen'
 import { ToolRowTagSpecimens } from './RouteBadgeSpecimen'
+import { QuotaRows } from '@/components/session/AccountQuota'
 import { RunPickerSpecimen } from './RunPickerSpecimen'
 import { DownloadRowSpecimen } from './DownloadRowSpecimen'
+
+/** 账号额度样例：5 小时、每周、按模型的每周（重置时间按打开设置页的时刻往后推） */
+const QUOTA_SAMPLE = {
+  windows: [
+    { id: 'five_hour', usedPercent: 42, resetsAt: Date.now() + 2.4 * 3_600_000, minutes: 300 },
+    { id: 'seven_day', usedPercent: 76, resetsAt: Date.now() + 96 * 3_600_000, minutes: 10080 },
+    { id: 'seven_day_opus', usedPercent: 93, resetsAt: Date.now() + 96 * 3_600_000, minutes: 10080 },
+  ],
+  at: '',
+}
 
 /** 总结卡样例：「未完成」那一类，带「要你处理」一行，能调的项都看得到 */
 const SUMMARY_SAMPLE = `### 未完成｜前置检查不通过，两项环境问题挡住后续节点
@@ -303,6 +314,12 @@ export function ComponentsSection({ value, onChange }: { value: Appearance; onCh
             {PROGRESS_TONES.map((tone, i) => (
               <Progress key={tone} tone={tone} value={22 + i * 18} size={i % 2 ? 'xs' : 'sm'} label={t('示例进度')} />
             ))}
+          </div>
+        </Specimen>
+        {/* 账号额度：对话 Token 用量卡片底部，账号登录的 CLI 的 5 小时 / 每周额度 */}
+        <Specimen name="QuotaRows" tune={['quotaMeter', 'progress']}>
+          <div className="w-full max-w-xs">
+            <QuotaRows data={QUOTA_SAMPLE} />
           </div>
         </Specimen>
         <Specimen name="DownloadRow" tune={['progress', 'statusPill']}>

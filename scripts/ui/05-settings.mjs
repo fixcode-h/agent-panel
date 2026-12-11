@@ -338,6 +338,29 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     await check(p, '设置-组件-数据表格', ['修饰行', '字段名行', '表头底色浓度'])
     await spec.getByRole('button', { name: '恢复本组' }).click()
   }
+  // 账号额度（用户 2026-12-11）：Token 用量里的 5 小时 / 每周额度样张；微调关掉进度条、按模型的每周额度马上生效
+  {
+    const spec = p.getByText('QuotaRows', { exact: true }).locator('xpath=../..')
+    await spec.scrollIntoViewIfNeeded()
+    const shown = (sel) =>
+      spec
+        .locator(sel)
+        .first()
+        .evaluate((el) => getComputedStyle(el).display !== 'none')
+    if ((await spec.locator('[data-quota-window]').count()) !== 3) errors.push('设置-组件：账号额度样张应该有 3 行')
+    if (!(await shown('[data-quota-window="seven_day_opus"]').catch(() => false)))
+      errors.push('设置-组件：账号额度样张默认应该列出按模型的每周额度')
+    await spec.getByRole('button', { name: '微调', exact: true }).click()
+    await spec.getByRole('switch', { name: '进度条' }).click()
+    await spec.getByRole('switch', { name: '列出按模型分的每周额度' }).click()
+    await p.waitForTimeout(200)
+    if (await shown('[role="progressbar"]').catch(() => true))
+      errors.push('设置-组件：关掉「进度条」后账号额度样张不应该再画进度条')
+    if (await shown('[data-quota-window="seven_day_opus"]').catch(() => true))
+      errors.push('设置-组件：关掉「列出按模型分的每周额度」后不应该再有 Opus 那一行')
+    await check(p, '设置-组件-账号额度', ['5 小时', '每周', '写出多久后重置'])
+    await spec.getByRole('button', { name: '恢复本组' }).click()
+  }
   // 涉及的代码（用户 2026-12-10）：回复末尾那一节画成折叠卡片，默认展开；微调关掉「默认展开」样张马上收起
   {
     const spec = p.getByText('RefSection', { exact: true }).locator('xpath=../..')

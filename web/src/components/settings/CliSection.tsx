@@ -941,7 +941,11 @@ export function CliSection({
 
       {hasLimits(def.id) && (
         <Group title={t('额度')}>
-          <Row title={t('显示额度')} desc={t('5 小时和每周额度用了多少')} hint={t('显示在这里和任务页右栏。')}>
+          <Row
+            title={t('显示额度')}
+            desc={t('5 小时和每周额度用了多少')}
+            hint={t('显示在这里和对话的 Token 用量里；用 API 方式时没有这类额度，不显示。')}
+          >
             <Switch
               checked={draft.showLimits}
               onCheckedChange={(v) => set('showLimits', v)}

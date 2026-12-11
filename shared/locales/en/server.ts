@@ -40,6 +40,7 @@ export const EN_SERVER: Record<string, string> = {
   'Codex 没有返回模型列表': 'Codex didn’t return a model list',
   'Codex 返回的模型列表是空的': 'Codex returned an empty model list',
   'Claude Code 没有返回模型列表': 'Claude Code didn’t return a model list',
+  'Claude Code 没有返回账号额度': 'Claude Code didn’t return account limits',
   'Claude Code 返回错误：{error}': 'Claude Code returned an error: {error}',
   'Claude 账号': 'Claude account',
   '没找到本机安装的 {cli}': '{cli} isn’t installed on this machine',
