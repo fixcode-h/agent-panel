@@ -2,6 +2,7 @@
  * 执行中的补充（插话）和等下一句的交付：正在跑的调用登记成 Steerer，用户补充按 CLI 的能力插话、
  * 登记给 read_user_notes 或留给下一个节点；停在等下一句的进程由 deliverWait 交消息。从 runner.ts 拆出
  */
+import { interruptWaits } from './wait-interrupt.ts'
 import type { Attachment, Task, TaskMessage } from '../../shared/schema.ts'
 import { type Waiter, addWaiter, firstWaiter, removeWaiter, waitersOf } from './waiters.ts'
 import { hasHeld, heldMessage, markHeld, noteTakersOf, returnHeld, takeHeld } from './delivery.ts'
@@ -142,6 +143,8 @@ export async function steerTask(
     const at = took[0]
     task.messages.push({ ...msg, step: at.step, agentId: at.step ? at.agentId : msg.agentId })
     for (const s of took) s.accepted(msg)
+    // 它可能正在工具里等后台命令：让等待提前返回，先处理这条消息（wait-interrupt.ts）
+    interruptWaits(task.id)
     return 'steer'
   }
   // 点名的节点收不下（CLI 没有插话协议）：不改交给别的节点，调用方记成给它的说明
@@ -152,6 +155,7 @@ export async function steerTask(
     // 这一轮结束还没取走的，由 runner 交给下一轮接着处理
     task.messages.push(msg)
     for (const k of takers) k.add(msg)
+    interruptWaits(task.id)
     return 'notes'
   }
   // 主 Agent 在调度（评估、整理结果）时也算工作流在跑：补充留给下一个开始的调用

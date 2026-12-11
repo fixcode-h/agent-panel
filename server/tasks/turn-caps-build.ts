@@ -83,7 +83,16 @@ export async function buildCaps(c: TurnCapsCtx) {
           }
         : undefined,
     // 交出去的后台命令先在工具里等一会儿（shared/jobs/inline-wait.ts）
-    awaitJobs: (ids, ms) => sc.inlineJobs.wait(ids, ms),
+    awaitJobs: async (ids, ms, signal, liveOnly) => {
+      // 没点名编号：等这个对话正在跑、在排队的全部（常驻服务不会自己结束，不等）
+      const live = () =>
+        sc.background
+          .list(task.id)
+          .filter((j) => !j.service && (j.state === 'queued' || j.state === 'running'))
+          .map((j) => j.id)
+      const all = !ids.length ? live() : liveOnly ? ids.filter((id) => live().includes(id)) : ids
+      return { ...(await sc.inlineJobs.wait(all, ms, { taskId: task.id, signal })), ids: all }
+    },
     checkBackground: (id) => sc.background.check(task.id, id),
     stopBackground: (id) => sc.background.stopOne(task.id, id),
   } satisfies Partial<RealContext>

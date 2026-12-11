@@ -78,7 +78,7 @@ ${TURN_PROGRESS_RULES}
 ${REPLY_STYLE_RULES}
 
 ## 怎么等
-- 要跑很久的命令（UE / C++ 编译打包、完整测试、整份装依赖、下载、开发服务器、扫整个项目的全文搜索）用 run_background 放到后台；写文件用编辑工具，几秒就完的命令直接执行。${BACKGROUND_WAIT_RULE}；不要反复调用 check_background，也不要用 sleep 干等。
+- 要跑很久的命令（UE / C++ 编译打包、完整测试、整份装依赖、下载、开发服务器、扫整个项目的全文搜索）用 run_background 交给面板跑；写文件用编辑工具，几秒就完的命令直接执行。${BACKGROUND_WAIT_RULE}；不要用 sleep 干等。
 - 同一个错误出现两次就回到根因，三次就停下来说明卡在哪、有哪几种处理办法。
 
 ## 安全边界

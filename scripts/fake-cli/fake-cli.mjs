@@ -2191,12 +2191,16 @@ if (kind === 'claude') {
     if (process.env.FAKE_CLI_LOG)
       appendFileSync(process.env.FAKE_CLI_LOG + '.ask', JSON.stringify([a1, a2].filter(Boolean)) + '\n')
   }
+  // 带文件名：不带筛选的 npm test 算整套测试，会先被长命令守卫拦下改走 run_background（ADR 0103），这里要的是一条普通命令
   out({
     type: 'assistant',
-    message: { id: 'm1', content: [{ type: 'tool_use', id: 't3', name: 'Bash', input: { command: 'npm test' } }] },
+    message: {
+      id: 'm1',
+      content: [{ type: 'tool_use', id: 't3', name: 'Bash', input: { command: 'npm test -- a.test.ts' } }],
+    },
   })
   // HOOK_MODE：调用 npm test 前照真的 Claude Code 跑工具前钩子（用户钩子、只读守卫在这里拦）
-  if (hookMode) claudePreTool('t3', 'Bash', { command: 'npm test' })
+  if (hookMode) claudePreTool('t3', 'Bash', { command: 'npm test -- a.test.ts' })
   // NOPLAN_ACTS：动了手（改文件加两条命令，三处动作）却没列计划就收尾（用户 2026-11-02 报的：删完本地分支说「现在删除远端」就停了）
   if (input.includes('NOPLAN_ACTS') && !input.includes('（收尾自检）'))
     out({

@@ -195,8 +195,8 @@ function checkLine(j: BgJob, t: number, checkedAt: Map<string, number>) {
       : `，排队 ${fmtDuration(t - Date.parse(j.createdAt))}`
   const wait = busy
     ? again
-      ? '\n刚查过、还在正常跑：结果会自动推回给你。没有别的事就现在结束这一轮等它，不要再查。'
-      : '\n还在正常跑，结果会自动推回给你：有别的事先做，没有就结束这一轮等它。'
+      ? '\n刚看过、还在正常跑：要等结果就调 check_background 不带 peek，它会等到跑完再返回，不要再用 peek 查。'
+      : '\n还在正常跑：要等结果就调 check_background 不带 peek，它会等到跑完再返回。'
     : ''
   return `- ${j.id}「${j.name}」：${STATE_TEXT[j.state]}${j.code !== null ? `（退出码 ${j.code}）` : ''}${when}${tail ? `\n${tail}` : ''}${wait}`
 }
@@ -284,7 +284,8 @@ export function createBackground(
      */
     onSettle?: (job: BgJob) => void
     /** 跑着的命令要对话看一眼：太久没有输出（见 STALL_MS）、跑了很久（见 CHECK_FIRST_MS） */
-    onNotice?: (job: BgJob, text: string) => void
+    /** kind：stall 是很久没输出（可能卡住），slow 是跑了很久还没结束的例行提醒 */
+    onNotice?: (job: BgJob, text: string, kind: 'stall' | 'slow') => void
     stallMs?: number
     checkFirstMs?: number
     /** 测试用：现在的时间（配合假时钟） */
@@ -412,10 +413,10 @@ export function createBackground(
       if (quiet >= stallMs && !j.stalled) {
         j.stalled = true
         j.nextCheckMs = Math.max(j.nextCheckMs ?? 0, ran + checkFirstMs)
-        deps.onNotice?.(j, bgStallNotice(notice))
+        deps.onNotice?.(j, bgStallNotice(notice), 'stall')
       } else if (j.nextCheckMs !== undefined && ran >= j.nextCheckMs) {
         j.nextCheckMs = ran * 2
-        deps.onNotice?.(j, bgSlowNotice(notice, fmtDuration(j.nextCheckMs)))
+        deps.onNotice?.(j, bgSlowNotice(notice, fmtDuration(j.nextCheckMs)), 'slow')
       }
       stallTimers.set(j.id, timers.setTimeout(tick, every))
     }
@@ -662,7 +663,7 @@ export function createBackground(
       return {
         ok: true,
         id: j.id,
-        info: `已放到后台（编号 ${j.id}）${ahead ? `，前面还有 ${ahead} 条独占命令在排队` : ''}${full ? `，面板同时最多跑 ${maxRunning} 条后台命令，它可能要等前面的跑完` : ''}。面板盯着它直到真正结束，结果（成功、失败、被停止、长时间没输出）都会推回给你：先去做不依赖它的事，没有别的事就结束这一轮等结果，不要用 sleep 轮询。`,
+        info: `已放到后台（编号 ${j.id}）${ahead ? `，前面还有 ${ahead} 条独占命令在排队` : ''}${full ? `，面板同时最多跑 ${maxRunning} 条后台命令，它可能要等前面的跑完` : ''}。面板盯着它直到真正结束，结果（成功、失败、被停止、长时间没输出）都会推回给你：先去做不依赖它的事，没有别的事就调 check_background 等结果，不要用 sleep 轮询。`,
       }
     },
     /**

@@ -2,6 +2,7 @@
 // 从 shared/engine/host.ts 的 EngineHost / Orchestra 两个大接口里按能力拆出来（重构文档第 5 条），
 // 新能力加进对应的小接口或新开一个，不再往大接口上加；成员数由 scripts/structure-check.mjs 盯着
 import type { TestStep } from '../schema.ts'
+import type { JobWait } from './inline-jobs.ts'
 
 /**
  * 后台命令结束时回调发起方（成功、失败、被停止、超时都算）：只在面板进程内存里，不落盘。
@@ -13,16 +14,19 @@ export type BgEndHook = (r: { ok: boolean; ms: number; summary: string }) => voi
 export interface OrchBuild {
   /** 对话（项目对话、子对话）：长命令交给面板在后台跑，跑完把结果推回这个对话 */
   canBackground: boolean
-  runBackground(input: {
-    command: string
-    name: string
-    cwd: string
-    exclusive: boolean
-    timeoutMinutes?: number
-    service?: boolean
-    step?: string
-    onEnd?: BgEndHook
-  }): Promise<{
+  runBackground(
+    input: {
+      command: string
+      name: string
+      cwd: string
+      exclusive: boolean
+      timeoutMinutes?: number
+      service?: boolean
+      step?: string
+      onEnd?: BgEndHook
+    },
+    wait?: JobWait,
+  ): Promise<{
     ok: boolean
     info: string
   }>
@@ -38,7 +42,7 @@ export interface OrchBuild {
   /** UE 项目：子对话向父对话申请编译、父对话向面板占位编译；不是 UE 项目时为空 */
   ueBuild: '' | 'child' | 'parent'
   /** children：父对话替哪些子对话申请（结果也推给它们） */
-  requestBuild(note: string, step?: string, children?: string[]): Promise<{ ok: boolean; info: string }>
+  requestBuild(note: string, step?: string, children?: string[], wait?: JobWait): Promise<{ ok: boolean; info: string }>
 }
 
 /** EngineHost 里编译和后台命令的那部分 */

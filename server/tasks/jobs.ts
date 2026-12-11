@@ -1,3 +1,4 @@
+import { onWaitInterrupt } from '../exec/wait-interrupt.ts'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Task, type TaskMessage } from '../../shared/schema.ts'
@@ -33,7 +34,7 @@ export function createJobs(sc: TasksScope) {
    * 面板替后台命令说的话推回发起的对话：子对话按父对话投递的路子走（正在跑就实时送达，空闲就直接开新一轮），
    * 顶层对话正在跑就实时送达，空闲就直接开新的一轮接着干。送不到要留下记录，不能悄悄丢
    */
-  async function pushJobNote(tk: Task, job: BgJob, text: string) {
+  async function pushJobNote(tk: Task, job: Pick<BgJob, 'id'>, text: string) {
     if (tk.parentTaskId) {
       const r = await sc.sendToChild(tk.parentTaskId, tk.id, text, 'background')
       if (!r.ok) throw new Error(r.info)
@@ -67,7 +68,14 @@ export function createJobs(sc: TasksScope) {
    */
   const settling = new Map<string, Promise<void>>()
   /** 在工具里等结果的（shared/jobs/inline-wait.ts）：跑完时交给它，不再推回 */
-  const inline = createInlineJobs()
+  const inline = createInlineJobs(undefined, (taskId, id, text) => {
+    // CLI 断开时已经交给等待的结果：照常推回对话
+    void (async () => {
+      const tk = await readTask(sc, taskId)
+      if (tk && !tk.archived) await pushJobNote(tk, { id }, text)
+    })().catch((e) => sc.alertOn(taskId, 'delivery', t('后台命令的结果没能推回这个对话'), 'error')(e))
+  })
+  onWaitInterrupt((taskId) => inline.interrupt(taskId))
   const background = createBackground(
     (job, result) => {
       void (async () => {
@@ -115,7 +123,7 @@ export function createJobs(sc: TasksScope) {
           log.warn('task', '编译结果推给子对话失败', { job: job.id, error: (e as Error).message })
           return ''
         })
-        // 发起它的工具还在等（30 秒内跑完）：结果直接进工具返回，不再推信叫醒
+        // 发起它的工具还在等：结果直接进工具返回，不再推信叫醒
         if (inline.claim(job.id, text)) return
         // 结果交给 CLI，但不是用户说的话：记成面板消息，对话里显示成 AI 回复里的一行
         try {
@@ -189,8 +197,13 @@ export function createJobs(sc: TasksScope) {
           .finally(() => settling.get(job.id) === p && settling.delete(job.id))
         settling.set(job.id, p)
       },
-      onNotice: (job, text) =>
+      onNotice: (job, text, kind) =>
         void (async () => {
+          // 发起它的工具还在等（ADR 0103）：可能卡住的让等待带着提醒提前返回；例行的「跑了很久」不打扰，它本来就在等
+          if (inline.waiting(job.id)) {
+            if (kind === 'stall') inline.nudge(job.id, text)
+            return
+          }
           const tk = await readTask(sc, job.taskId)
           if (tk && !tk.archived) await pushJobNote(tk, job, text)
         })().catch((e) => {
