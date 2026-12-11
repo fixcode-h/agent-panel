@@ -1,7 +1,7 @@
 /**
  * 界面检查分片：手机宽度（分析稿 U9）。外网访问时在手机上处理「等你处理」是真实用法，
  * 这一片按手机宽度把「首页 → 总览 → 点进去 → 看报告 → 确认」这条路走一遍：
- * 首页的三个选择器不截断，总览的 Bug 行点得进去，报告弹窗的主按钮在屏幕里，确认后子对话铺满整屏。
+ * 首页的三个选择器不截断（工具条不折行，太窄时横向滑动），总览的 Bug 行点得进去，报告弹窗的主按钮在屏幕里，确认后子对话铺满整屏。
  *
  * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
  */
@@ -14,7 +14,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
   const p = await page(PHONE)
   await p.goto(base)
   await p.locator('#task-prompt').waitFor({ timeout: 15000 })
-  // 首页：Agent、模型、强度三个选择器整个换行，不被挤成「Claude C…」「med…」
+  // 首页：Agent、模型、强度三个选择器不被挤成「Claude C…」「med…」（工具条一行，窄屏横向滑动）
   {
     const picks = p.getByRole('button', { name: /^(对话用的 Agent|模型|思考强度)$/ })
     await picks

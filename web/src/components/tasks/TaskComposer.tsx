@@ -33,6 +33,7 @@ import { ProjectRoleChip } from './ProjectRoleChip'
 import { pickableChatRole, scopeOf } from '@shared/conv-mode'
 import { t } from '@shared/i18n'
 import { ConvBudgetChip } from './ConvBudgetChip'
+import { useTabScroll } from '@/components/ui/use-tab-scroll'
 
 export const chip =
   'inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-body text-muted transition-colors hover:bg-sel hover:text-fg data-[state=open]:bg-sel'
@@ -120,6 +121,8 @@ export function TaskComposer({
     setIsolate(isolateDefault)
   }
   const [askUser, setAskUser] = useNewAskUser()
+  // 工具条放不下时横向滚：滚轮转横向、两端渐隐提示后面还有（和页签条同一套）
+  const barScroll = useTabScroll()
   // 这个对话单独设的用量上限（A6 ①）：换了项目清掉，上限是按项目里的这件事设的
   const [convBudget, setConvBudget] = useState({ tokens: 0, costUsd: 0 })
   const [budgetFor, setBudgetFor] = useState(project?.id)
@@ -339,65 +342,72 @@ export function TaskComposer({
             <span className="ml-auto h-8 w-8 rounded-lg bg-accent/40" />
           </div>
         ) : (
-          <div className="flex flex-wrap items-center gap-1 px-2.5 pt-1 pb-2.5">
-            <AttachMenu
-              onFiles={addFiles}
-              onMention={mention.start}
-              canMention={!!project?.path || (!!standalone && projects.some((p) => p.path))}
-              onSession={addReady}
-              onWorkflow={canFlow ? (w) => editor.current?.insertChip({ kind: 'workflow', name: w.name }) : undefined}
-            />
-            <AskToggle value={askUser} onChange={setAskUser} className="h-8 w-8 rounded-lg" />
-            <ElementPickButton onPick={chips.addQuote} rootRef={chips.dropRef} className="h-8 w-8 rounded-lg" />
-            <SpeechButton onText={(v) => editor.current?.insert(v)} className="h-8 w-8 rounded-lg" />
-            {/* 角色只在新建时选（「无角色」在下拉第一项）；后面的 Agent、模型、强度随时能换 */}
-            {!standalone && project && (
-              <ProjectRoleChip
-                agent={agent}
-                projectDefault={project.defaultAgentId}
-                onPick={(a) => setProjectRole(a.id)}
-                onNone={() => setProjectRole('')}
-                className={chip}
+          // 发送键单独在右边，左边的选项放不下时在自己那一栏里折行：发送键不会被挤到第二行、底下不留一大块空白
+          <div className="flex items-end gap-1 px-2.5 pt-1 pb-2.5">
+            {/* 工具条只排一行、不折行（用户 2026-12-11）：外层输入框已加宽到放得下；手机这类太窄的屏横向滑动 */}
+            <div
+              ref={barScroll.ref}
+              data-fade-start={barScroll.start || undefined}
+              data-fade-end={barScroll.end || undefined}
+              className="tab-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] *:shrink-0 [&::-webkit-scrollbar]:hidden [&>.contents>*]:shrink-0"
+            >
+              <AttachMenu
+                onFiles={addFiles}
+                onMention={mention.start}
+                canMention={!!project?.path || (!!standalone && projects.some((p) => p.path))}
+                onSession={addReady}
+                onWorkflow={canFlow ? (w) => editor.current?.insertChip({ kind: 'workflow', name: w.name }) : undefined}
               />
-            )}
-            {standalone && !plugin && chatRoles.length > 0 && (
-              <AgentPicker
-                scope="chat"
-                // 默认的「助手」在「无」那一项、只供引入的「聊天约束」不能当角色：都不列
-                exclude={agents.filter((a) => scopeOf(a) === 'chat' && !pickableChatRole(a)).map((a) => a.id)}
-                onPick={(a) => setChatRole(a.id)}
-                onNone={() => setChatRole('')}
-                noneLabel={t('助手（默认）')}
-              >
-                <button type="button" className={chip} title={t('这个对话用的 Chat 角色，开始后不能再改')}>
-                  <Bot className="h-4 w-4 shrink-0" />
-                  <span className="max-w-32 truncate">{agent?.name ?? t('助手')}</span>
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
-                </button>
-              </AgentPicker>
-            )}
-            {/* 拆进工具条这一行一起折行：手机宽度下整个选择器换到下一行，不截断（分析稿 U9）。
-              用角色时默认跟随角色，改过的带小点 */}
-            <ChatModelPicker value={chat} onChange={setChat} role={agent} className="contents" />
-            {isolateSwitch}
-            {!standalone && project && (
-              <ConvBudgetChip
-                value={convBudget}
-                onChange={setConvBudget}
-                cli={costRun.cli}
-                model={costRun.model}
-                projectBudget={project.budget}
-                chip={chip}
-              />
-            )}
-            {agentParams.length > 0 && <ParamsChip params={agentParams} values={params} onChange={setParams} />}
-
+              <AskToggle value={askUser} onChange={setAskUser} className="h-8 w-8 rounded-lg" />
+              <ElementPickButton onPick={chips.addQuote} rootRef={chips.dropRef} className="h-8 w-8 rounded-lg" />
+              <SpeechButton onText={(v) => editor.current?.insert(v)} className="h-8 w-8 rounded-lg" />
+              {/* 角色只在新建时选（「无角色」在下拉第一项）；后面的 Agent、模型、强度随时能换 */}
+              {!standalone && project && (
+                <ProjectRoleChip
+                  agent={agent}
+                  projectDefault={project.defaultAgentId}
+                  onPick={(a) => setProjectRole(a.id)}
+                  onNone={() => setProjectRole('')}
+                  className={chip}
+                />
+              )}
+              {standalone && !plugin && chatRoles.length > 0 && (
+                <AgentPicker
+                  scope="chat"
+                  // 默认的「助手」在「无」那一项、只供引入的「聊天约束」不能当角色：都不列
+                  exclude={agents.filter((a) => scopeOf(a) === 'chat' && !pickableChatRole(a)).map((a) => a.id)}
+                  onPick={(a) => setChatRole(a.id)}
+                  onNone={() => setChatRole('')}
+                  noneLabel={t('助手（默认）')}
+                >
+                  <button type="button" className={chip} title={t('这个对话用的 Chat 角色，开始后不能再改')}>
+                    <Bot className="h-4 w-4 shrink-0" />
+                    <span className="max-w-32 truncate">{agent?.name ?? t('助手')}</span>
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                  </button>
+                </AgentPicker>
+              )}
+              {/* 三个选择器直接排进工具条这一行；用角色时默认跟随角色，改过的带小点 */}
+              <ChatModelPicker value={chat} onChange={setChat} role={agent} className="contents" />
+              {isolateSwitch}
+              {!standalone && project && (
+                <ConvBudgetChip
+                  value={convBudget}
+                  onChange={setConvBudget}
+                  cli={costRun.cli}
+                  model={costRun.model}
+                  projectBudget={project.budget}
+                  chip={chip}
+                />
+              )}
+              {agentParams.length > 0 && <ParamsChip params={agentParams} values={params} onChange={setParams} />}
+            </div>
             <button
               onClick={start}
               disabled={!canStart}
               aria-label={t('开始执行')}
               title={t('开始执行（Enter）')}
-              className="ml-auto grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg bg-accent text-on-accent transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg bg-accent text-on-accent transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ArrowUp className="h-4 w-4" strokeWidth={2.4} />
             </button>

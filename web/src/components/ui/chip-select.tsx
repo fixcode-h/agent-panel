@@ -21,6 +21,7 @@ export function ChipSelect({
   changed,
   reset,
   aria,
+  face,
 }: {
   value: string
   options: ChipOpt[]
@@ -41,14 +42,17 @@ export function ChipSelect({
   reset?: { label: string; hint?: string }
   /** 读屏名；不传用 title */
   aria?: string
+  /** 按钮上的写法（列表里照旧写全）：模型名去掉「provider/」前缀，输入框一行放得下 */
+  face?: (label: string) => string
 }) {
   const cur = options.find((o) => o.value === value) ?? options[0]
   // 按钮上不要「（默认）」后缀，太长；列表里还标着
-  const text = (cur?.label ?? '').replace(/（默认）$| \(default\)$|（角色）$| \(role\)$/, '')
+  const full = (cur?.label ?? '').replace(/（默认）$| \(default\)$|（角色）$| \(role\)$/, '')
+  const text = face ? face(full) : full
   return (
     <Popover>
       <PopoverTrigger
-        title={title}
+        title={text !== full ? `${title}：${full}` : title}
         aria-label={aria ?? title}
         className={cn(
           'inline-flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-footnote text-subtle transition-colors hover:bg-sel hover:text-fg data-[state=open]:bg-sel',

@@ -92,7 +92,7 @@ function ProjectHome({ project }: { project: Project }) {
           </header>
           {/* 和首页同样的限宽、上下居中（HomePage）；上面多了 56px 的标题栏，底部多留同样高度，内容中心和首页对齐 */}
           <div
-            className="mx-auto flex w-full max-w-[min(var(--content-w),808px)] flex-1 flex-col justify-center gap-7 px-4 pt-6 pb-12 md:px-6 md:pb-[calc(3rem+56px)]"
+            className="mx-auto flex w-full max-w-[min(var(--content-w),960px)] flex-1 flex-col justify-center gap-7 px-4 pt-6 pb-12 md:px-6 md:pb-[calc(3rem+56px)]"
             data-project-home
           >
             <h1 className="flex min-w-0 items-center justify-center gap-3 text-center font-serif text-display font-semibold tracking-tight text-fg md:text-hero">
