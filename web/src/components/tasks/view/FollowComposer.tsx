@@ -156,8 +156,8 @@ export function FollowComposer(p: FollowComposerProps) {
                 <ChatModelPicker value={p.chatRun} onChange={p.changeRun} role={p.byCli ? undefined : p.chatAgent} />
               </>
             )}
-            {/* 父对话执行中点名直接发给某个子对话（分析稿 B1）：不在跑时就是普通的追问，不显示 */}
-            {!task.parentTaskId && working && <SendTargetPicker taskId={task.id} kids={p.kids} />}
+            {/* 父对话点名直接发给某个子对话（分析稿 B1）：名下有没收尾的子对话就显示，父对话停下等子对话时也要能点 */}
+            {!task.parentTaskId && <SendTargetPicker taskId={task.id} kids={p.kids} />}
             {/* 工作流运行的流程图里选中了节点：可以直接发给这个节点（NodeTarget.tsx） */}
             <NodeTargetPicker task={task} node={p.node} />
             {p.flowHint !== undefined && (

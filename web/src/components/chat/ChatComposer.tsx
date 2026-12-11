@@ -10,6 +10,7 @@ import { AttachMenu, DropHint, FileRefHint, type useAttachments } from './Attach
 import { RichInput, type RichInputHandle } from './RichInput'
 import { useComposerChips } from './composer-chips'
 import { ElementPickButton } from './ElementPicker'
+import { useTabScroll } from '@/components/ui/use-tab-scroll'
 
 const DRAFT = 'chat-draft:'
 
@@ -286,28 +287,29 @@ export function ChatComposer({
           sm ? 'max-h-[200px] min-h-[60px] text-body' : 'max-h-48 min-h-[62px] text-prose',
         )}
       />
-      {/* 窄的地方（插件页里的对话栏）按钮放不下就换行，不挤在一起互相盖住、把发送按钮挤出框外 */}
-      <div className={cn('flex min-w-0 flex-wrap items-center gap-1', sm ? 'px-2 pb-2' : 'px-2.5 pb-2.5')}>
-        {attach !== false && (
-          <AttachMenu
-            onFiles={addFiles}
-            onMention={attach?.onMention}
-            canMention={!!attach?.canMention}
-            onSession={addReady}
-            self={attach?.self}
-            onStyle={attach?.onStyle}
-            styleKind={attach?.styleKind}
-            onWorkflow={
-              attach?.workflows ? (w) => editor.current?.insertChip({ kind: 'workflow', name: w.name }) : undefined
-            }
-            className={sm ? 'h-7 w-7' : undefined}
-          />
-        )}
-        <ElementPickButton onPick={chips.addQuote} rootRef={chips.dropRef} />
-        {tools}
-        <span className="flex-1" />
+      {/* 工具条只排一行（用户 2026-12-11）：选项放不下时横向滑，圆环和发送 / 停止键固定在行尾，不被挤到第二行 */}
+      <div className={cn('flex min-w-0 items-center gap-1', sm ? 'px-2 pb-2' : 'px-2.5 pb-2.5')}>
+        <ToolStrip>
+          {attach !== false && (
+            <AttachMenu
+              onFiles={addFiles}
+              onMention={attach?.onMention}
+              canMention={!!attach?.canMention}
+              onSession={addReady}
+              self={attach?.self}
+              onStyle={attach?.onStyle}
+              styleKind={attach?.styleKind}
+              onWorkflow={
+                attach?.workflows ? (w) => editor.current?.insertChip({ kind: 'workflow', name: w.name }) : undefined
+              }
+              className={sm ? 'h-7 w-7' : undefined}
+            />
+          )}
+          <ElementPickButton onPick={chips.addQuote} rootRef={chips.dropRef} />
+          {tools}
+        </ToolStrip>
         {hint && <BlockedHint text={hint} />}
-        {/* 右下角的上下文圆环和发送 / 停止键是一组：换行时一起换到下一行的右边，不让发送键单独落一行 */}
+        {/* 右下角的上下文圆环和发送 / 停止键是一组，固定在行尾 */}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {leading}
           {actions ??
@@ -407,10 +409,25 @@ export function SendButton({
   )
 }
 
+/** 左下角的选项一栏：只排一行，放不下时横向滚（滚轮转横向、两端渐隐提示后面还有），和新建对话的输入框、页签条同一套 */
+function ToolStrip({ children }: { children: React.ReactNode }) {
+  const bar = useTabScroll()
+  return (
+    <div
+      ref={bar.ref}
+      data-fade-start={bar.start || undefined}
+      data-fade-end={bar.end || undefined}
+      className="tab-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] *:shrink-0 [&::-webkit-scrollbar]:hidden [&>.contents>*]:shrink-0"
+    >
+      {children}
+    </div>
+  )
+}
+
 /** 发送被拦下时右下角那一句「为什么没发出去」 */
 function BlockedHint({ text }: { text: string }) {
   return (
-    <span role="status" aria-live="polite" className="min-w-0 truncate text-footnote text-warning">
+    <span role="status" aria-live="polite" className="max-w-[45%] min-w-0 shrink truncate text-footnote text-warning">
       {text}
     </span>
   )
