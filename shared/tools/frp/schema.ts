@@ -123,6 +123,33 @@ export const FrpPackage = z.object({
 })
 export type FrpPackage = z.infer<typeof FrpPackage>
 
+/** 服务器上 frps 的情况：登录服务器查一次，页面上显示最近一次的结果（不轮询，点「刷新」再查） */
+export const FrpsStatus = z.object({
+  checkedAt: z.number(),
+  /** 查的时候出错了（登录不上之类）：别的字段是空的 */
+  error: z.string().default(''),
+  /** 面板装的 frps 在不在（程序文件和版本记录都在） */
+  installed: z.boolean(),
+  version: z.string(),
+  /** systemd 里的状态：active / inactive / failed / activating…；没装是空 */
+  active: z.string(),
+  /** 开机自启（systemctl is-enabled） */
+  enabled: z.boolean(),
+  /** 这次启动的时间（服务器本地时间的文字） */
+  since: z.string(),
+  /** 占用的内存，字节；拿不到是 0 */
+  memory: z.number(),
+  /** frpc 连接端口有没有在监听 */
+  listening: z.boolean(),
+  os: z.string(),
+  arch: z.string(),
+  /** 最近的服务日志（journalctl），最多 40 行 */
+  log: z.array(z.string()),
+})
+export type FrpsStatus = z.infer<typeof FrpsStatus>
+export const FrpsAction = z.enum(['restart', 'stop', 'start'])
+export type FrpsAction = z.infer<typeof FrpsAction>
+
 export const FrpOverview = z.object({
   config: FrpConfig,
   secrets: z.object({
@@ -148,6 +175,8 @@ export const FrpOverview = z.object({
   windows: z.boolean(),
   /** 「账号授权」里的阿里云 CLI：登录了就不用在这里填 AccessKey，也能列服务器 */
   aliyunCli: z.object({ installed: z.boolean(), authed: z.boolean(), account: z.string() }),
+  /** 最近一次查到的服务器 frps 情况；这次打开面板还没查过是 null */
+  frps: FrpsStatus.nullable(),
 })
 export type FrpOverview = z.infer<typeof FrpOverview>
 

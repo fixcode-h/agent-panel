@@ -3,7 +3,7 @@
  * 以及拼给页面的整份概览。状态一变就整份推给页面（PageSignal frp），页面不轮询。
  */
 import { FRP_VERSION } from '../../../shared/tools/frp/config.ts'
-import type { FrpJob, FrpOverview, FrpStep, FrpcState } from '../../../shared/tools/frp/schema.ts'
+import type { FrpJob, FrpOverview, FrpStep, FrpcState, FrpsStatus } from '../../../shared/tools/frp/schema.ts'
 import { integrationState } from '../../integrations.ts'
 import { signalPages } from '../../page-events.ts'
 import { BIN_DIR, packageList } from './packages.ts'
@@ -24,6 +24,13 @@ export const frpc: FrpcRuntime = { state: 'off', error: '', log: [], mappings: {
 let job: FrpJob | null = null
 
 export const currentJob = () => job
+
+// 模块状态：会话，最近一次查到的服务器 frps 情况；重启面板后要再查（打开页面时自动查一次）
+let frpsLast: FrpsStatus | null = null
+export const setFrpsStatus = (v: FrpsStatus | null) => {
+  frpsLast = v
+  push()
+}
 
 const CLI_TTL = 60_000
 // 模块状态：缓存，丢了重查；推送很频繁（进度每 400 毫秒），不能每次都起 aliyun 进程查登录
@@ -53,6 +60,7 @@ export async function overview(): Promise<FrpOverview> {
     job,
     windows: process.platform === 'win32',
     aliyunCli: await aliyunCliState(),
+    frps: frpsLast,
   }
 }
 

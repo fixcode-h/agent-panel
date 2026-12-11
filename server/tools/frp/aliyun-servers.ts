@@ -93,20 +93,47 @@ export function swasServers(list: SwasInstance[], region: string): AliyunServer[
   )
 }
 
+/** 报错只留一句：CLI 的报错里有整段请求地址和本机端口，给人看前面一截就够 */
+export const shortMsg = (msg: string) => {
+  const one = msg.replace(/\s+/g, ' ').trim()
+  return one.length > 140 ? `${one.slice(0, 140)}…` : one
+}
+
 async function ecsAll(call: AliyunCall, notes: string[]) {
   const regions = (await call<{ Regions: { Region: { RegionId: string }[] } }>('ecs', '', 'DescribeRegions')).Regions
     .Region
+  const one = async (region: string) => {
+    const out = await call<{ Instances: { Instance: EcsInstance[] } }>('ecs', region, 'DescribeInstances', {
+      PageSize: '100',
+    })
+    return ecsServers(out.Instances.Instance)
+  }
+  const failed: { region: string; msg: string }[] = []
   const per = await pool(regions, 6, async (r) => {
     try {
-      const out = await call<{ Instances: { Instance: EcsInstance[] } }>('ecs', r.RegionId, 'DescribeInstances', {
-        PageSize: '100',
-      })
-      return ecsServers(out.Instances.Instance)
+      return await one(r.RegionId)
     } catch (e) {
-      notes.push(t('ECS {region}：{msg}', { region: r.RegionId, msg: (e as Error).message }))
+      failed.push({ region: r.RegionId, msg: (e as Error).message })
       return []
     }
   })
+  // 远的地域（圣保罗、弗吉尼亚……）偶尔连接被重置：失败的再试一次，还不行合成一句提示，不一条条刷屏
+  const still: typeof failed = []
+  for (const f of failed) {
+    try {
+      per.push(await one(f.region))
+    } catch (e) {
+      still.push({ region: f.region, msg: (e as Error).message })
+    }
+  }
+  if (still.length)
+    notes.push(
+      t('有 {n} 个地域的 ECS 没查到（{regions}）：{msg}。点刷新再试', {
+        n: String(still.length),
+        regions: still.map((f) => f.region).join('、'),
+        msg: shortMsg(still[0].msg),
+      }),
+    )
   return per.flat()
 }
 

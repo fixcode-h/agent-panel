@@ -108,9 +108,22 @@ export function useFrp() {
       if (o) toast.success(t('已保存'))
     })
 
+  // 要登录服务器的动作（测试登录、部署、查 frps）能不能点：服务器卡片和 frps 卡片共用一份判断
+  const needPw =
+    !!draft &&
+    !!data &&
+    (draft.auth === 'askEveryTime' ||
+      (draft.auth === 'savedPassword' && !data.secrets.password) ||
+      (draft.auth === 'panelKey' && !data.secrets.panelKey))
+  const pwReady = !needPw || !!password
+  const canSsh = !!draft?.host && pwReady && !data?.job?.running && !busy
+
   return {
     data,
     setData,
+    needPw,
+    pwReady,
+    canSsh,
     error,
     draft,
     patch,

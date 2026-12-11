@@ -45,3 +45,36 @@ test('部署脚本：令牌写进 600 的配置文件、先校验配置、端口
     deployScript({ bindPort: 7000, portStart: 33890, portEnd: 33899, tls: true }, 'tok', '').includes('test -x'),
   )
 })
+
+test('frps 状态：解析查询脚本的输出（装着、跑着、在听），没开内存统计的大数当 0，日志去掉 journalctl 的提示行', async () => {
+  const { parseStatus, statusScript } = await import('./frps-status.ts')
+  assert.match(statusScript(7000), /sport = :7000/)
+  const out = [
+    'BIN=1',
+    'VER=0.72.0',
+    'ACTIVE=active',
+    'ENABLED=enabled',
+    'SINCE=Fri 2026-12-11 09:12:40 CST',
+    'MEM=18350080',
+    'LISTEN=1',
+    'UNAME=x86_64',
+    'OS=Alibaba Cloud Linux 3.2104 U13.4 (OpenAnolis Edition)',
+    'AGENT_PANEL_LOG',
+    '-- Logs begin at Thu 2026-12-10 --',
+    '2026-12-11T09:12:40+0800 host systemd[1]: Started Agent Panel frps.',
+  ].join('\n')
+  const s = parseStatus(out, 1)
+  assert.deepEqual(
+    [s.installed, s.version, s.active, s.enabled, s.listening, s.memory, s.arch],
+    [true, '0.72.0', 'active', true, true, 18350080, 'x86_64'],
+  )
+  assert.equal(s.since, 'Fri 2026-12-11 09:12:40 CST')
+  assert.deepEqual(s.log, ['2026-12-11T09:12:40+0800 host systemd[1]: Started Agent Panel frps.'])
+  const stopped = parseStatus(
+    out.replace('ACTIVE=active', 'ACTIVE=inactive').replace('MEM=18350080', 'MEM=18446744073709551615'),
+  )
+  assert.deepEqual([stopped.active, stopped.since, stopped.memory], ['inactive', '', 0])
+  // 程序文件不在、或者没有版本记录：当成没装
+  const none = parseStatus('BIN=0\nVER=\nACTIVE=inactive\nAGENT_PANEL_LOG\n-- No entries --')
+  assert.deepEqual([none.installed, none.version, none.active, none.log], [false, '', '', []])
+})

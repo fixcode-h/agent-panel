@@ -6,6 +6,7 @@
  * 填了 AccessKey 先用它；没填就用已授权的 CLI；都没有时报错说清楚去哪里配。
  */
 import { createHmac, randomUUID } from 'node:crypto'
+import { stripAnsi } from '../../../shared/ansi.ts'
 import { t } from '../../../shared/i18n.ts'
 import { netFetch } from '../../net.ts'
 import { runIntegration } from '../../integrations.ts'
@@ -107,7 +108,8 @@ const viaCli: AliyunCall = async <T>(
       throw new Error(t('阿里云 CLI 的输出不是 JSON：{out}', { out: r.stdout.slice(0, 200) }))
     }
   }
-  const out = `${r.stdout}\n${r.stderr}`
+  // CLI 的报错带颜色控制符（\x1b[1;31m），去掉再给人看
+  const out = stripAnsi(`${r.stdout}\n${r.stderr}`)
   throw apiError(
     action,
     cliErrorCode(out) || t('退出码 {code}', { code: String(r.code) }),

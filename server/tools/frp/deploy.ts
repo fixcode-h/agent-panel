@@ -19,6 +19,7 @@ import { log } from '../../log.ts'
 import { applyAliyunRules } from './aliyun.ts'
 import { integrationState } from '../../integrations.ts'
 import { frpcRunning, restartFrpc } from './frpc.ts'
+import { refreshAfterJob } from './frps-status.ts'
 import { ensureBinary } from './packages.ts'
 import { connectSsh, installPanelKey, resolveAuth, run, runAsRoot, upload, type SshConn } from './ssh.ts'
 import { beginJob, endJob, step } from './state.ts'
@@ -108,6 +109,11 @@ export async function testLogin(password?: string): Promise<FrpLoginResult> {
   const conn = await connectSsh(c, await resolveAuth(c, password))
   try {
     const p = await probe(conn)
+    // 服务器上装着面板的 frps 而配置里没记（换过地址、在别的电脑上部署过）：记上，按钮显示「重新部署」
+    if (p.frps && c.deployed.version !== p.frps)
+      await patchConfig((x) => {
+        x.deployed = { version: p.frps, arch: p.arch, os: p.os, at: x.deployed.at ?? Date.now() }
+      })
     // 记住密码方式：登录成功的密码顺手存下，后面同步参数不用再输
     if (password && c.auth === 'savedPassword') await putSecret('sshPassword', password)
     return {
@@ -167,7 +173,11 @@ const STEPS = (kind: 'deploy' | 'sync') => [
 export function deployOrSync(kind: 'deploy' | 'sync', password?: string) {
   beginJob(kind, STEPS(kind))
   void doDeploy(kind, password).then(
-    () => endJob(),
+    () => {
+      endJob()
+      // 部署、同步完顺手查一遍服务器上 frps 的情况，状态卡片跟着更新
+      void refreshAfterJob(password)
+    },
     (e: Error) => {
       log.warn('frp', kind === 'deploy' ? '部署 frps 失败' : '同步 frps 参数失败', { error: e.message })
       endJob(e.message)

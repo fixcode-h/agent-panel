@@ -19,6 +19,7 @@ import {
   type FrpJob,
   type FrpOverview,
   type FrpStep,
+  type FrpsStatus,
 } from '@shared/tools/frp/schema'
 import { fail } from './demo-http'
 import { demoIntegrationAuthed, demoIntegrationInstalled } from './demo-integrations'
@@ -51,8 +52,40 @@ const st = {
   frpc: 'running' as FrpOverview['frpc']['state'],
   since: Date.now() - 1_800_000,
   job: null as FrpJob | null,
+  /** 服务器上 frps 的运行状态（演示）：查过之前页面上没有 */
+  frpsActive: 'active',
+  frps: null as FrpsStatus | null,
 }
 st.server = st.config
+
+/** 演示里查服务器上的 frps：装着、跑着、连接端口在听，日志是 frps 的样子 */
+function frpsNow(): FrpsStatus {
+  const on = st.frpsActive === 'active'
+  const v: FrpsStatus = {
+    checkedAt: Date.now(),
+    error: '',
+    installed: true,
+    version: st.config.deployed.version || FRP_VERSION,
+    active: st.frpsActive,
+    enabled: true,
+    since: on ? 'Fri 2026-12-11 09:12:40 CST' : '',
+    memory: on ? 18_350_080 : 0,
+    listening: on,
+    os: st.config.deployed.os || 'Ubuntu 22.04',
+    arch: st.config.deployed.arch || 'x86_64',
+    log: on
+      ? [
+          '2026-12-11T09:12:40+0800 demo systemd[1]: Started Agent Panel frps.',
+          `2026-12-11T09:12:40+0800 demo agent-panel-frps[812]: [I] [frps/root.go:105] frps uses config file: /etc/agent-panel-frp/frps.toml`,
+          `2026-12-11T09:12:40+0800 demo agent-panel-frps[812]: [I] [server/service.go:237] frps tcp listen on 0.0.0.0:${st.config.bindPort}`,
+          '2026-12-11T09:13:02+0800 demo agent-panel-frps[812]: [I] [server/control.go:399] [a1b2c3d4] client login info: ip [198.51.100.20:51234] version [0.72.0]',
+          `2026-12-11T09:13:02+0800 demo agent-panel-frps[812]: [I] [proxy/tcp.go:82] [a1b2c3d4] [agent-panel-m-rdp] tcp proxy listen port [${st.config.portStart}]`,
+        ]
+      : ['2026-12-11T09:20:11+0800 demo systemd[1]: Stopped Agent Panel frps.'],
+  }
+  st.frps = v
+  return v
+}
 
 const log = () => [
   `[I] [client/service.go:295] login to server success, get run id [a1b2c3d4]`,
@@ -97,6 +130,7 @@ function overview(): FrpOverview {
       : {},
     job: st.job,
     windows: true,
+    frps: st.frps,
     aliyunCli: {
       installed: demoIntegrationInstalled('aliyun'),
       authed: demoIntegrationAuthed('aliyun'),
@@ -215,7 +249,10 @@ export function demoFrp(method: string, rest: string[], body: unknown) {
           aliyun: picked ? c.aliyun : { ...c.aliyun, regionId: '', instanceId: '', securityGroupId: '', kind: '' },
         }
       : { ...c, hostKey: st.config.hostKey, deployed: st.config.deployed }
-    if (moved) st.frpc = 'off'
+    if (moved) {
+      st.frpc = 'off'
+      st.frps = null
+    }
     return overview()
   }
   if (method !== 'POST') return fail('演示里没有这个操作', 404)
@@ -234,7 +271,20 @@ export function demoFrp(method: string, rest: string[], body: unknown) {
     case 'deploy':
       if (st.config.auth === 'panelKey') st.panelKey = true
       finishJob('deploy', sshSteps('deploy'))
+      st.frpsActive = 'active'
+      frpsNow()
       return overview()
+    case 'frps/status':
+      if (!st.config.deployed.version) {
+        st.frps = { ...frpsNow(), installed: false, version: '', active: '', listening: false, log: [] }
+        return st.frps
+      }
+      return frpsNow()
+    case 'frps/action': {
+      const a = (body as { action?: string } | null)?.action
+      st.frpsActive = a === 'stop' ? 'inactive' : 'active'
+      return frpsNow()
+    }
     case 'sync':
       finishJob('sync', sshSteps('sync'))
       return overview()
