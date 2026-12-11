@@ -268,7 +268,7 @@ test('语言 mod：生成的源码可执行，按环境变量取规则（Command
 })
 
 test('配置助手和说明文件优化的提示词：语言规则不抢占第一句（fake-cli 按开头识别流程）', async () => {
-  const ctx = { agents: [], categories: [], workflows: [], rules: '' }
+  const ctx = { agents: [], categories: [], workflows: [] }
   const messages = [{ role: 'user' as const, text: '要一个审查员' }]
   await withLang('en', async () => {
     const assist = buildAssistPrompt('agent', ctx, messages, [])

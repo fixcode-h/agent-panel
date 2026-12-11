@@ -77,7 +77,9 @@ export async function applySave(body: FrpConfigSave) {
   const prev = await loadConfig()
   if (prev.host !== c.host || prev.sshPort !== c.sshPort) {
     c.hostKey = ''
-    c.aliyun = { ...c.aliyun, regionId: '', instanceId: '', securityGroupId: '' }
+    // 从阿里云下拉里选的服务器带着新的实例，留着；手填的新地址才清掉旧实例
+    if (c.aliyun.instanceId === prev.aliyun.instanceId)
+      c.aliyun = { ...c.aliyun, regionId: '', instanceId: '', securityGroupId: '', kind: '' }
     c.deployed = {}
   } else {
     // 指纹和部署结果只由服务端写，网页带回来的不算

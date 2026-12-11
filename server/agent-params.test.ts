@@ -506,7 +506,7 @@ test('AI 配参数的提示词带上每个开关管什么和节点预设，让 C
   })
   const prompt = buildAssistPrompt(
     'params',
-    { agents: [coder], categories: [], workflows: [w], rules: '', target: w, paramSpec: derivedParams(w, [coder]) },
+    { agents: [coder], categories: [], workflows: [w], target: w, paramSpec: derivedParams(w, [coder]) },
     [{ role: 'user', text: '按项目情况填' }],
     [],
   )

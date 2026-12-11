@@ -27,6 +27,10 @@ export type FrpAuth = z.infer<typeof FrpAuth>
 export const FrpProvider = z.enum(['aliyun', 'linux'])
 export type FrpProvider = z.infer<typeof FrpProvider>
 
+/** 阿里云服务器的种类：ECS 云服务器、轻量应用服务器 */
+export const AliyunServerKind = z.enum(['ecs', 'swas'])
+export type AliyunServerKind = z.infer<typeof AliyunServerKind>
+
 export const FrpConfig = z.object({
   provider: FrpProvider.catch('aliyun').default('aliyun'),
   /** 云服务器公网 IP 或域名 */
@@ -55,6 +59,8 @@ export const FrpConfig = z.object({
       regionId: z.string().trim().max(64).default(''),
       instanceId: z.string().trim().max(64).default(''),
       securityGroupId: z.string().trim().max(64).default(''),
+      /** 是哪种服务器：ECS 云服务器放行走安全组，轻量应用服务器走它自己的防火墙；空 = 还不知道（按 ECS 找） */
+      kind: AliyunServerKind.or(z.literal('')).catch('').default(''),
     })
     .prefault({}),
   /** 最近一次部署 / 同步的结果：服务器上的 frps 版本、系统 */
@@ -140,6 +146,8 @@ export const FrpOverview = z.object({
   job: FrpJob.nullable(),
   /** 当前系统能不能做远程桌面检查（只有 Windows） */
   windows: z.boolean(),
+  /** 「账号授权」里的阿里云 CLI：登录了就不用在这里填 AccessKey，也能列服务器 */
+  aliyunCli: z.object({ installed: z.boolean(), authed: z.boolean(), account: z.string() }),
 })
 export type FrpOverview = z.infer<typeof FrpOverview>
 
@@ -194,6 +202,7 @@ export const FrpTestResult = z.object({ steps: z.array(FrpStep) })
 export type FrpTestResult = z.infer<typeof FrpTestResult>
 
 export const AliyunApplyResult = z.object({
+  kind: AliyunServerKind,
   regionId: z.string(),
   instanceId: z.string(),
   securityGroupId: z.string(),
@@ -201,3 +210,24 @@ export const AliyunApplyResult = z.object({
   existed: z.array(z.string()),
 })
 export type AliyunApplyResult = z.infer<typeof AliyunApplyResult>
+
+/** 账号下的一台服务器（「公网 IP」下拉里的一项） */
+export const AliyunServer = z.object({
+  kind: AliyunServerKind,
+  id: z.string(),
+  name: z.string(),
+  ip: z.string(),
+  regionId: z.string(),
+  /** Running / Stopped …，原样显示 */
+  status: z.string(),
+})
+export type AliyunServer = z.infer<typeof AliyunServer>
+
+export const AliyunServerList = z.object({
+  items: z.array(AliyunServer),
+  /** 用的哪条路：小工具里填的 AccessKey，还是「账号授权」里的阿里云 CLI */
+  via: z.enum(['accessKey', 'cli']),
+  /** 没查全的说明（限流、某个地域出错），列表照样给 */
+  notes: z.array(z.string()),
+})
+export type AliyunServerList = z.infer<typeof AliyunServerList>

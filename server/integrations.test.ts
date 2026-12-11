@@ -103,3 +103,37 @@ test('飞书：auth status 退出 0 也要 identity 是 user 才算登录，没�
     '备用 token 要按保密项存',
   )
 })
+
+test('阿里云：GetCallerIdentity 认账号，configure 按提示逐个作答（区域没有就填杭州，已有的保留）', async () => {
+  const { promptAnswerer } = await import('./exec/prompt-answer.ts')
+  const def = getIntegration('aliyun')!
+  const ok =
+    '{\n\t"AccountId": "1234567890123456",\n\t"Arn": "acs:ram::1234567890123456:user/dev",\n\t"IdentityType": "RAMUser"\n}'
+  assert.deepEqual(authState(def, 0, ok), { authed: true, account: '1234567890123456:user/dev' })
+  assert.equal(authState(def, 1, "ERROR: region can't be empty").authed, false)
+
+  // AccessKey：两项按顺序答，区域没有时填 cn-hangzhou，语言回车用默认
+  const wrote: string[] = []
+  const feed = promptAnswerer(def.auth.prompts!, (l) => wrote.push(l), ['LTAIxxxx', 'your-secret'])
+  for (const chunk of [
+    "Configuring profile 'default' in 'AK' authenticate mode...\nAccess Key Id []: ",
+    'Access Key Secret []: ',
+    'Default Region Id []: ',
+    'Default Output Format [json]: json (Only support json)\nDefault Language [zh|en] en: ',
+    'Saving profile[default] ...Done.\n',
+  ])
+    feed(chunk)
+  assert.deepEqual(wrote, ['LTAIxxxx\n', 'your-secret\n', 'cn-hangzhou\n', '\n'])
+
+  // OAuth：站点回车（中国站），已有区域保留
+  const oauth: string[] = []
+  const f2 = promptAnswerer(def.auth.prompts!, (l) => oauth.push(l))
+  for (const chunk of [
+    'OAuth Site Type (CN: 0 or INTL: 1, default: CN): \n',
+    'OAuth configuration completed. The temporary Access Key Id and Access Key Secret have been set in the profile.\n\nDefault Region Id [cn-shanghai]: ',
+    'Default Output Format [json]: json (Only support json)\n',
+    'Default Language [zh|en] zh: ',
+  ])
+    f2(chunk)
+  assert.deepEqual(oauth, ['\n', '\n', '\n'])
+})

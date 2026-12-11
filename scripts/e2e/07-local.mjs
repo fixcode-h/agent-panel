@@ -350,7 +350,7 @@ await runShard('本机请求与设置', async (api) => {
   // ---- AI 处理报错：整理成第一句话（带上相关的安装情况），在聊天里新建一个对话去排查 ----
   {
     const base = await call('GET', '/settings')
-    await call('PUT', '/settings', { ...base, assist: { ...base.assist, cli: 'commandcode' } })
+    await call('PUT', '/settings', { ...base, defaultCli: 'commandcode' })
     await assert.rejects(call('POST', '/ai-fix', { title: '' }), /400/)
     const s = await call('POST', '/ai-fix', {
       title: 'Pi：卸载没有成功',
@@ -363,6 +363,8 @@ await runShard('本机请求与设置', async (api) => {
       topic: 'cli:pi',
     })
     assert.equal(s.cli, 'commandcode')
+    // 默认 CLI 只为这一步改，后面的步骤还按原来的默认 CLI 跑
+    await call('PUT', '/settings', base)
     for (const part of [
       '出了什么问题：Pi：卸载没有成功',
       '还能找到 pi.cmd',

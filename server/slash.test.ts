@@ -67,7 +67,7 @@ test('不认识的命令原样发出', async () => {
 })
 
 test('AI 创建命令：校验 front matter、命令名不和内置的重名', () => {
-  const ctx = { agents: [], categories: [], workflows: [], rules: '', subject: { taken: 'changelog' } }
+  const ctx = { agents: [], categories: [], workflows: [], subject: { taken: 'changelog' } }
   const ok = resolveProposal(
     'command',
     { name: 'fix-issue', content: '---\ndescription: 修 issue\n---\n修复 issue $1' },

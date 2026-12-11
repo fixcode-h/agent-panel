@@ -18,7 +18,6 @@ export type SettingsForm = Pick<
   | 'grantRemember'
   | 'appearance'
   | 'apis'
-  | 'assist'
   | 'modelCatalog'
   | 'usagePricingModel'
 >
@@ -35,7 +34,6 @@ export const toSettingsForm = (initial: Settings): SettingsForm => ({
   grantRemember: initial.grantRemember,
   appearance: initial.appearance,
   apis: initial.apis,
-  assist: initial.assist,
   modelCatalog: initial.modelCatalog,
   // 用量统计的计价模型（存在设置里，跟着自动保存）
   usagePricingModel: initial.usagePricingModel,
@@ -133,7 +131,6 @@ export function buildSettings({
       ]),
     ),
     apis: form.apis,
-    assist: { ...form.assist, model: form.assist.model.trim() },
     modelCatalog: form.modelCatalog,
     usagePricingModel: form.usagePricingModel,
   }

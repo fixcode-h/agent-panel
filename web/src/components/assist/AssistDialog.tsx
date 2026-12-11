@@ -637,7 +637,7 @@ export function AssistDialog({
   const author: Author = { name: CLIS.find((c) => c.id === cli)?.name ?? cli, cli, icon: 'sparkles' }
   const pickCli = (id: string) => {
     setCli(id)
-    setModel(id === settings?.assist.cli ? (settings?.assist.model ?? '') : '')
+    setModel('')
     setEffort('')
   }
   const [turns, setTurns] = useState<Turn[]>([])
@@ -743,7 +743,7 @@ export function AssistDialog({
     // 每次打开都是新对话：「提问」开关回到设置里的默认值
     setAskUser(askUserDefault())
     // 没单独指定时用设置里的默认 CLI
-    const pref = settings?.assist.cli || (settings ? defaultCli(settings) : '')
+    const pref = settings ? defaultCli(settings) : ''
     pickCli(usable.find((c) => c.id === pref)?.id ?? usable[0]?.id ?? pref ?? CLIS[0].id)
     // 打开时按当时的设置选一次 CLI，之后用户自己选的不被覆盖
     // oxlint-disable-next-line react-hooks/exhaustive-deps

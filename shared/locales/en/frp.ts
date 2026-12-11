@@ -1,8 +1,6 @@
 /** 英文词典的一部分，键是中文原文：小工具「远程桌面（frp）」 */
 export const EN_FRP: Record<string, string> = {
   阿里云安全组: 'Alibaba Cloud security group',
-  '填了 AccessKey，部署和同步时自动按公网 IP 找到实例并放行下面的端口；不填就照着规则去控制台手动加':
-    'With an AccessKey, deploy and sync find the instance by its public IP and open the ports below. Without one, add the rules in the console yourself.',
   'AccessKey ID': 'AccessKey ID',
   'AccessKey Secret': 'AccessKey Secret',
   '建议用只有 ECS 安全组权限的 RAM 子账号。Secret 加密存在本机，不进备份、不回到网页':
@@ -17,7 +15,6 @@ export const EN_FRP: Record<string, string> = {
   授权对象: 'Source',
   '已放行：新加 {added} 条，原来就有 {existed} 条': 'Allowed: {added} rules added, {existed} already there',
   复制规则: 'Copy rules',
-  '先填 AccessKey ID、Secret 和服务器公网 IP': "Fill in the AccessKey ID, secret and the server's public IP first",
   现在放行: 'Allow now',
   检查本机远程桌面: 'Check Remote Desktop on this computer',
   连通测试: 'Connection test',
@@ -152,11 +149,8 @@ export const EN_FRP: Record<string, string> = {
   '阿里云子账号没有 {action} 权限（{code}）：按页面上给的策略给它授权':
     'The Alibaba Cloud RAM user lacks permission for {action} ({code}): grant it the policy shown on the page',
   '阿里云接口 {action} 出错：{code} {msg}': 'Alibaba Cloud API {action} failed: {code} {msg}',
-  '还没填阿里云 AccessKey ID 和 Secret': 'The Alibaba Cloud AccessKey ID and secret are not filled in',
   '自动放行要用服务器的公网 IP 找实例：「公网 IP 或域名」请填 IP':
     'Automatic rules find the instance by public IP: enter an IP in "Public IP or domain"',
-  '这个 AccessKey 名下找不到公网 IP 是 {ip} 的 ECS 实例':
-    'No ECS instance with public IP {ip} was found under this AccessKey',
   '实例 {id} 没有安全组': 'Instance {id} has no security group',
   本机远程桌面在听: 'Remote Desktop is listening on this computer',
   'SSH 登录服务器，frps 在运行': 'Log in over SSH; frps is running',
@@ -205,7 +199,6 @@ export const EN_FRP: Record<string, string> = {
   没选面板密钥: 'Panel key not selected',
   '新加 {n} 条规则': '{n} rules added',
   规则已经都在: 'All rules are already there',
-  '没填 AccessKey：请在控制台手动放行': 'No AccessKey: add the rules in the console yourself',
   'frpc 被安全软件拦截或隔离了（frp 是开源的内网穿透工具，常被电脑管家、360、Windows 安全中心误报）。请在隔离区恢复它，并把 {dir} 加进信任区，然后点「启动」；文件已经被删时会自动重新下载。':
     'frpc was blocked or quarantined by security software (frp is an open-source tunneling tool that antivirus programs often flag by mistake). Restore it from quarantine, add {dir} to the trusted list, then click "Start"; if the file was deleted it will be downloaded again.',
   '还没部署 frps 到服务器：先在「云服务器」里点「部署」':

@@ -1,9 +1,8 @@
 import { useId, useState } from 'react'
-import { ArrowUpRight, GripVertical, SquareTerminal } from 'lucide-react'
+import { GripVertical, SquareTerminal } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { cliColor } from '@/lib/cli-style'
 import { useAppUpdate } from '@/lib/app-update'
-import { sharedUpdateHint, useSkillUpdates } from '@/lib/skill-updates'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { NavRow } from '@/components/ui/sidebar'
@@ -39,8 +38,6 @@ export function SettingsMainNav({
 }) {
   const { query, setQuery, onSearchKey, searchRef, searching, navHits } = search
   const update = useAppUpdate().data?.update
-  // 自带 Skill 有新内容时 Skills 这一项亮点（以前亮在图标栏的 Skills 上）
-  const skillDot = sharedUpdateHint(useSkillUpdates())
   // 提示挂在 aria-describedby 上：放进按钮里会被算进可访问名称，按名字找这一项就找不到了
   const agentHintId = useId()
   return (
@@ -111,13 +108,6 @@ export function SettingsMainNav({
                       {/* 搜索时每页右边写命中几项，没命中的页淡下去 */}
                       {searching && navHits(s) > 0 && (
                         <span className="shrink-0 text-footnote text-subtle tabular-nums">{navHits(s)}</span>
-                      )}
-                      {/* 整页的配置页：点开会离开设置，行尾标一个外链箭头 */}
-                      {s.id === 'library' && skillDot && (
-                        <span title={skillDot} className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
-                      )}
-                      {s.page && !searching && (
-                        <ArrowUpRight aria-hidden className="h-3.5 w-3.5 shrink-0 text-subtle" />
                       )}
                       {s.id === 'update' && update && (
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title={t('有新版本')} />

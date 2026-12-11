@@ -253,6 +253,8 @@ export function runProcess(o: {
   /** 空闲检测：ms 没有任何输出先提醒（onWarn），再过 ms 还没有就停掉；busy() 为真时（例如在等用户确认）不算空闲 */
   idle?: { ms: number; onWarn?: () => void; busy?: () => boolean }
   onLine?: (line: string) => void
+  /** stdout 按块回调（不等换行）：交互式命令停在「请输入…: 」这种没换行的提示上时，按它答（exec/prompt-answer.ts） */
+  onStdout?: (text: string) => void
   /** stderr 按块回调（npm 的进度、警告都写在 stderr） */
   onStderr?: (text: string) => void
   /** 写完 stdin 后不关闭：codex app-server 这类服务一读到 EOF 就退出，要等拿到回复再停掉它 */
@@ -376,6 +378,7 @@ export function runProcess(o: {
       touch()
       o.onStderr?.(d)
     })
+    if (o.onStdout) child.stdout!.on('data', (d: Buffer) => o.onStdout?.(d.toString('utf8')))
     const rl = createInterface({ input: child.stdout! })
     rl.on('line', (line) => {
       active()

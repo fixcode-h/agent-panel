@@ -6,12 +6,13 @@ import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { IntegrationTokenBox } from './IntegrationTokenBox'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { CopyText } from './parts'
 import { IntegrationCredentials } from './IntegrationCredentials'
+import { emitIntegrationsChanged } from '@/lib/integrations/changed'
 
 /**
  * 设置里的「授权」：列出需要授权的外部 CLI，检测安装和登录状态，
@@ -26,7 +27,6 @@ export function IntegrationsSection() {
   const [refreshing, setRefreshing] = useState(false)
   // 正在输入 token 的那个工具
   const [tokenFor, setTokenFor] = useState('')
-  const [token, setToken] = useState('')
   // 确认退出登录的那个工具
   const [removing, setRemoving] = useState('')
   const [installs, setInstalls] = useState<Record<string, IntegrationInstallJob | null>>({})
@@ -61,6 +61,25 @@ export function IntegrationsSection() {
       alive = false
     }
   }, [list])
+
+  // 登录状态变了告诉本页其他用得到的地方（远程桌面的阿里云下拉），第一次读到时不算
+  const authedKey = list?.map((v) => `${v.id}:${v.authed ? 1 : 0}`).join(',') ?? ''
+  const [lastAuthed, setLastAuthed] = useState('')
+  useEffect(() => {
+    if (!authedKey) return
+    if (lastAuthed) {
+      const before = new Map(lastAuthed.split(',').map((x) => x.split(':') as [string, string]))
+      const changed = authedKey
+        .split(',')
+        .map((x) => x.split(':'))
+        .filter(([id, on]) => before.get(id) !== on)
+        .map(([id]) => id)
+      if (changed.length) emitIntegrationsChanged(changed)
+    }
+    setLastAuthed(authedKey)
+    // 只跟着登录状态的摘要变化
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [authedKey])
 
   // 有授权任务在跑时轮询；结束后重新读一次状态
   const running = list?.filter((v) => jobs[v.id]?.status === 'running').map((v) => v.id) ?? []
@@ -136,13 +155,12 @@ export function IntegrationsSection() {
     }
   }
 
-  const submitToken = async (id: string) => {
+  const submitToken = async (id: string, token: string) => {
     if (!token.trim() || busy) return
     setBusy(id)
     try {
       const v = await api.integrationToken(id, token)
       setList((prev) => prev?.map((x) => (x.id === v.id ? v : x)) ?? prev)
-      setToken('')
       setTokenFor('')
       toast.success(t('授权完成'))
     } catch (e) {
@@ -278,12 +296,13 @@ export function IntegrationsSection() {
                       variant="secondary"
                       onClick={() => {
                         setTokenFor(tokenFor === v.id ? '' : v.id)
-                        setToken('')
                       }}
                       disabled={!!busy || inProgress}
                     >
                       <KeyRound className="h-3.5 w-3.5" />
-                      {t('用 Token 授权')}
+                      {v.tokenFields.length
+                        ? t('用 {what} 授权', { what: v.tokenFields[0].label.split(' ')[0] })
+                        : t('用 Token 授权')}
                     </Button>
                   )}
                   <Button size="sm" variant="ghost" onClick={check} disabled={refreshing || inProgress}>
@@ -292,39 +311,12 @@ export function IntegrationsSection() {
                   </Button>
                 </div>
                 {tokenFor === v.id && (
-                  <div className="flex flex-col gap-2 rounded-lg bg-sel/40 p-3">
-                    <p className="text-footnote leading-relaxed text-muted">
-                      {t('粘贴 Token，只传给本机的 {command}，面板不保存。', { command: v.command })}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Input
-                        type="password"
-                        autoFocus
-                        value={token}
-                        onChange={(e) => setToken(e.target.value)}
-                        placeholder="ghp_…"
-                        aria-label={t('Token')}
-                        className="min-w-[180px] flex-1 font-mono text-body"
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault()
-                            void submitToken(v.id)
-                          }
-                        }}
-                      />
-                      <Button
-                        size="sm"
-                        onClick={() => void submitToken(v.id)}
-                        disabled={!token.trim() || busy === v.id}
-                      >
-                        {busy === v.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                        {t('授权')}
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => setTokenFor('')}>
-                        {t('取消')}
-                      </Button>
-                    </div>
-                  </div>
+                  <IntegrationTokenBox
+                    v={v}
+                    busy={busy === v.id}
+                    onSubmit={(token) => void submitToken(v.id, token)}
+                    onCancel={() => setTokenFor('')}
+                  />
                 )}
               </div>
             )}

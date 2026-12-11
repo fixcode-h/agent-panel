@@ -260,8 +260,6 @@ export interface AssistContext {
   agents: Agent[]
   categories: Category[]
   workflows: Workflow[]
-  /** 设置里用户补充的规则 */
-  rules: string
   /** 优化时的当前内容 */
   target?: Agent | Workflow
   /** 设置里的系统默认 CLI */
@@ -480,7 +478,6 @@ function buildAssistBody(kind: AssistKind, ctx: AssistContext, messages: AssistM
     kind === 'agent' && (ctx.subject?.scope === 'chat' || (ctx.target as Agent | undefined)?.scope === 'chat')
       ? '## 这是 Chat 角色\n它只在 Chat 页（不属于项目的聊天）里用：没有子对话、子任务、工作流和挂载能力，计划用 CLI 自带的待办。角色设定里不要写分派、派子任务、按工作流执行、推送收尾这类规则；canDelegate、canPlan、common 一律写 false。'
       : '',
-    ctx.rules.trim() ? `## 用户补充的规则（优先遵守）\n${ctx.rules.trim()}` : '',
     `## 输出格式
 先用两三句${promptLangWord()}说明你的设计${improving ? '和改了哪些地方' : ''}；信息不够时可以说明你做的假设，但仍然要给出完整结果。
 然后输出且只输出一个 \`\`\`json 代码块，内容是完整的${what}，严格符合下面的结构（字段名不能改，不要加注释）：
@@ -560,7 +557,6 @@ function buildLibraryPrompt(kind: 'skill' | 'mcp' | 'command', ctx: AssistContex
         ? `## 当前的命令文件（命令名 ${sub.name}，在它的基础上按用户要求修改）\n${fence('markdown', sub.content)}`
         : '',
       `## 创建规则\n${COMMAND_RULES}`,
-      ctx.rules.trim() ? `## 用户补充的规则（优先遵守）\n${ctx.rules.trim()}` : '',
       `## 输出格式
 先用两三句${promptLangWord()}说明你的设计${improving ? '和改了哪些地方' : ''}；信息不够时可以说明你做的假设，但仍然要给出完整结果。
 然后输出且只输出一个 \`\`\`json 代码块，content 是完整的命令文件（含 front matter），严格符合下面的结构（字段名不能改，不要加注释）：
@@ -582,7 +578,6 @@ ${fence('json', COMMAND_SHAPE)}`,
         ? `## 当前的 SKILL.md（文件夹名 ${sub.name}，在它的基础上按用户要求修改）\n${fence('markdown', sub.content)}`
         : '',
       `## 创建规则\n${SKILL_RULES}`,
-      ctx.rules.trim() ? `## 用户补充的规则（优先遵守）\n${ctx.rules.trim()}` : '',
       `## 输出格式
 先用两三句${promptLangWord()}说明你的设计${improving ? '和改了哪些地方' : ''}；信息不够时可以说明你做的假设，但仍然要给出完整结果。
 然后输出且只输出一个 \`\`\`json 代码块，content 是完整的 SKILL.md 文本（含 front matter），严格符合下面的结构（字段名不能改，不要加注释）：
@@ -669,7 +664,6 @@ function buildParamsPrompt(ctx: AssistContext, messages: AssistMessage[]) {
 - 依据按这个顺序找：项目里的事实（文件、脚本、约定文档里写的规则）→ 参数「取不同值时」的差别 → 默认值。默认值和节点预设是工作流作者针对一般项目选好的，没有看到需要改的依据就保持不变，这本身就是一个确定的结论。
 - 只有两种情况才请用户补充：参数必须填、没有默认值，而且项目里查不到（例如外部服务地址、账号）；或者用户在对话里提的要求和项目事实冲突。这时也先给出你推荐的值。
 - 事实自己查，查不到就按上面的顺序落到默认值，不要因为「没有明确依据」而停下来提问。`,
-    ctx.rules.trim() ? `## 用户补充的规则（优先遵守）\n${ctx.rules.trim()}` : '',
     `## 输出格式
 先逐个参数用一行${promptLangWord()}写结论和依据，例如「TDD：打开（package.json 有 test:unit，server/ 下有 *.test.ts）」「任务记录：保持默认（项目没有 worklog 目录，也没有跨会话的大任务约定）」。
 然后输出且只输出一个 \`\`\`json 代码块，形如：
@@ -782,7 +776,6 @@ function buildTestStepsPrompt(ctx: AssistContext, messages: AssistMessage[]) {
   测试类步骤同样按时它真正覆盖的源码来填。
 - 全量命令（\`npm run test:unit\`、界面检查、e2e 这类一跑几分钟、子对话每个都要跑一遍的）标 scope: parent；
   几十秒的快速检查标 always；其余按改动才能确定要不要跑的标 changed。`,
-    ctx.rules.trim() ? `## 用户补充的规则（优先遵守）\n${ctx.rules.trim()}` : '',
     `## 输出格式
 先用两三句${promptLangWord()}说明你看到了什么、为什么这样排${ctx.projectPath ? '' : '，以及哪些命令要用户按项目实际情况改'}。
 然后输出且只输出一个 \`\`\`json 代码块：
@@ -806,7 +799,6 @@ function buildProjectPrompt(ctx: AssistContext, messages: AssistMessage[]) {
     path: ctx.projectPath ?? '',
     platform: ctx.platform ?? '',
     scan: ctx.subject?.scan ?? '',
-    rules: ctx.rules,
     convo,
     workflows: ctx.workflows,
     defaultChoices: ctx.defaultWorkflowIds ?? [],
