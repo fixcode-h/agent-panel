@@ -339,65 +339,67 @@ export function TaskComposer({
             <span className="ml-auto h-8 w-8 rounded-lg bg-accent/40" />
           </div>
         ) : (
-          <div className="flex flex-wrap items-center gap-1 px-2.5 pt-1 pb-2.5">
-            <AttachMenu
-              onFiles={addFiles}
-              onMention={mention.start}
-              canMention={!!project?.path || (!!standalone && projects.some((p) => p.path))}
-              onSession={addReady}
-              onWorkflow={canFlow ? (w) => editor.current?.insertChip({ kind: 'workflow', name: w.name }) : undefined}
-            />
-            <AskToggle value={askUser} onChange={setAskUser} className="h-8 w-8 rounded-lg" />
-            <ElementPickButton onPick={chips.addQuote} rootRef={chips.dropRef} className="h-8 w-8 rounded-lg" />
-            <SpeechButton onText={(v) => editor.current?.insert(v)} className="h-8 w-8 rounded-lg" />
-            {/* 角色只在新建时选（「无角色」在下拉第一项）；后面的 Agent、模型、强度随时能换 */}
-            {!standalone && project && (
-              <ProjectRoleChip
-                agent={agent}
-                projectDefault={project.defaultAgentId}
-                onPick={(a) => setProjectRole(a.id)}
-                onNone={() => setProjectRole('')}
-                className={chip}
+          // 发送键单独在右边，左边的选项放不下时在自己那一栏里折行：发送键不会被挤到第二行、底下不留一大块空白
+          <div className="flex items-end gap-1 px-2.5 pt-1 pb-2.5">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+              <AttachMenu
+                onFiles={addFiles}
+                onMention={mention.start}
+                canMention={!!project?.path || (!!standalone && projects.some((p) => p.path))}
+                onSession={addReady}
+                onWorkflow={canFlow ? (w) => editor.current?.insertChip({ kind: 'workflow', name: w.name }) : undefined}
               />
-            )}
-            {standalone && !plugin && chatRoles.length > 0 && (
-              <AgentPicker
-                scope="chat"
-                // 默认的「助手」在「无」那一项、只供引入的「聊天约束」不能当角色：都不列
-                exclude={agents.filter((a) => scopeOf(a) === 'chat' && !pickableChatRole(a)).map((a) => a.id)}
-                onPick={(a) => setChatRole(a.id)}
-                onNone={() => setChatRole('')}
-                noneLabel={t('助手（默认）')}
-              >
-                <button type="button" className={chip} title={t('这个对话用的 Chat 角色，开始后不能再改')}>
-                  <Bot className="h-4 w-4 shrink-0" />
-                  <span className="max-w-32 truncate">{agent?.name ?? t('助手')}</span>
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
-                </button>
-              </AgentPicker>
-            )}
-            {/* 拆进工具条这一行一起折行：手机宽度下整个选择器换到下一行，不截断（分析稿 U9）。
+              <AskToggle value={askUser} onChange={setAskUser} className="h-8 w-8 rounded-lg" />
+              <ElementPickButton onPick={chips.addQuote} rootRef={chips.dropRef} className="h-8 w-8 rounded-lg" />
+              <SpeechButton onText={(v) => editor.current?.insert(v)} className="h-8 w-8 rounded-lg" />
+              {/* 角色只在新建时选（「无角色」在下拉第一项）；后面的 Agent、模型、强度随时能换 */}
+              {!standalone && project && (
+                <ProjectRoleChip
+                  agent={agent}
+                  projectDefault={project.defaultAgentId}
+                  onPick={(a) => setProjectRole(a.id)}
+                  onNone={() => setProjectRole('')}
+                  className={chip}
+                />
+              )}
+              {standalone && !plugin && chatRoles.length > 0 && (
+                <AgentPicker
+                  scope="chat"
+                  // 默认的「助手」在「无」那一项、只供引入的「聊天约束」不能当角色：都不列
+                  exclude={agents.filter((a) => scopeOf(a) === 'chat' && !pickableChatRole(a)).map((a) => a.id)}
+                  onPick={(a) => setChatRole(a.id)}
+                  onNone={() => setChatRole('')}
+                  noneLabel={t('助手（默认）')}
+                >
+                  <button type="button" className={chip} title={t('这个对话用的 Chat 角色，开始后不能再改')}>
+                    <Bot className="h-4 w-4 shrink-0" />
+                    <span className="max-w-32 truncate">{agent?.name ?? t('助手')}</span>
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                  </button>
+                </AgentPicker>
+              )}
+              {/* 拆进工具条这一行一起折行：手机宽度下整个选择器换到下一行，不截断（分析稿 U9）。
               用角色时默认跟随角色，改过的带小点 */}
-            <ChatModelPicker value={chat} onChange={setChat} role={agent} className="contents" />
-            {isolateSwitch}
-            {!standalone && project && (
-              <ConvBudgetChip
-                value={convBudget}
-                onChange={setConvBudget}
-                cli={costRun.cli}
-                model={costRun.model}
-                projectBudget={project.budget}
-                chip={chip}
-              />
-            )}
-            {agentParams.length > 0 && <ParamsChip params={agentParams} values={params} onChange={setParams} />}
-
+              <ChatModelPicker value={chat} onChange={setChat} role={agent} className="contents" />
+              {isolateSwitch}
+              {!standalone && project && (
+                <ConvBudgetChip
+                  value={convBudget}
+                  onChange={setConvBudget}
+                  cli={costRun.cli}
+                  model={costRun.model}
+                  projectBudget={project.budget}
+                  chip={chip}
+                />
+              )}
+              {agentParams.length > 0 && <ParamsChip params={agentParams} values={params} onChange={setParams} />}
+            </div>
             <button
               onClick={start}
               disabled={!canStart}
               aria-label={t('开始执行')}
               title={t('开始执行（Enter）')}
-              className="ml-auto grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg bg-accent text-on-accent transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg bg-accent text-on-accent transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ArrowUp className="h-4 w-4" strokeWidth={2.4} />
             </button>
