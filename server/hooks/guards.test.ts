@@ -21,6 +21,7 @@ const {
   ueAutomationDeny,
   worktreeDeny,
 } = await import('./guards.ts')
+const { BG_LOG_DIR } = await import('../store.ts')
 type Ctx = import('./guards.ts').GuardCtx
 
 const proj = path.join(tmpdir(), 'proj-x')
@@ -230,6 +231,9 @@ test('搜索规范：不合规范的搜索整条退回并给出 rg 写法，rg �
     assert.equal(searchSpecDeny(ctx(), sh(cmd)), '', cmd)
   // 长命令守卫不再管搜索
   assert.equal(longDeny(ctx(), sh('grep -rn foo .')), '')
+  // 面板交给 Agent 搜的后台日志不按面板数据目录拦，接在管道后面的 rg 读的是前一段的输出，不算从项目根搜
+  const log = path.join(BG_LOG_DIR, 't1', 'a.log')
+  assert.equal(searchSpecDeny(ctx(), sh(`rg -n "Foo\\.cpp" "${log}" | rg -i "warning|error" | head -20`)), '')
 })
 
 test('测试步骤归属：独立分支里的子对话跑「合回后由父对话跑」的步骤时拒绝，共用目录照常', () => {

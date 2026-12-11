@@ -77,6 +77,12 @@ test('直接修的 Bug（kind: "fix"）收尾要写根因一句，面板出只�
   const b = fixBriefOf({ cause: 'max 用的是秒\n细节' }, '换成次数上限', 'npm test 通过', ['src/a.ts'], 'x')
   const md = fixBriefMd(b)
   assert.match(md.split('\n')[0], /^修复简报：max 用的是秒$/)
+  // 根因有多行：正文写全；只有一行又放得进标题时正文不再重复一遍
+  assert.match(md, /\*\*根因\*\*\n\nmax 用的是秒\n细节/)
+  assert.doesNotMatch(fixBriefMd({ ...b, cause: 'max 用的是秒' }), /\*\*根因\*\*/)
+  const long = fixBriefMd({ ...b, cause: '甲'.repeat(80) })
+  assert.match(long.split('\n')[0], /^修复简报：甲{60}…$/)
+  assert.match(long, /\*\*根因\*\*\n\n甲{80}/)
   assert.match(md, /\*\*改了什么\*\*\n\n换成次数上限/)
   assert.match(md, /`src\/a\.ts`/)
   assert.match(md, /\*\*怎么验证的\*\*\n\nnpm test 通过/)

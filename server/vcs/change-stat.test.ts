@@ -37,4 +37,7 @@ test('只算这次新增的改动；整份被清空的文件告警', () => {
   assert.match(text, /【注意】.*DBConfigIntermediate\.lua 一次删掉了大量内容.*还原它并告诉用户/)
   assert.equal(changeSummary([]), '')
   assert.doesNotMatch(changeSummary([{ file: 'a.lua', add: 600, del: 700 }]), /注意/)
+  // 改动变少（之前改的被撤回一部分）不写成「+0 −0」
+  const shrunk = changeDelta(new Map([['a.cpp', { add: 5, del: 2 }]]), new Map([['a.cpp', { add: 3, del: 1 }]]))
+  assert.equal(changeSummary(shrunk), '这次运行改了：a.cpp（撤回了之前的部分改动）')
 })

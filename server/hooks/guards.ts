@@ -18,7 +18,7 @@ import { reopenedAfterCancel, reopenInfo } from '../../shared/bug/reopen.ts'
 import { chatDeny } from '../../shared/bug/chat.ts'
 import { openProbe, probeFiles } from '../../shared/bug/probe.ts'
 import { ASK_PUSH } from '../../shared/push-auth.ts'
-import { DATA_DIR, TASK_FILES_DIR } from '../store.ts'
+import { BG_LOG_DIR, DATA_DIR, HANDOFF_DIR, TASK_FILES_DIR } from '../store.ts'
 import { CLIS } from '../../shared/clis.ts'
 import { SKILL_TARGET } from '../../shared/deploy.ts'
 import { expandHome } from '../cli/extras.ts'
@@ -310,6 +310,9 @@ export function searchScope(abs: string, root: string): Scope {
   if (inside(p, home) && !inside(path.resolve(root), p)) return 'too-wide'
   if (path.resolve(root) === p) return 'project-root'
   if (inside(p, path.resolve(root))) return 'too-wide'
+  // 面板交给 Agent 的文件（后台命令的完整日志、交回结果的全文）：结果里写着「要细节用 rg 搜这个文件」，
+  // 再按面板数据目录拦下就自相矛盾（2026-12-11 实跑导出：rg 编译日志被拦两次）
+  if ([BG_LOG_DIR, HANDOFF_DIR].some((d) => inside(d, p))) return 'ok'
   if (skillDirs().some((d) => inside(d, p))) return 'skill-dir'
   if (toolDirs().some((d) => inside(d, p))) return 'tool-dir'
   return 'ok'

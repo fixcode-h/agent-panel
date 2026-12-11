@@ -251,7 +251,7 @@ export function clearTrackedClis() {
 }
 
 /** 当前所有进程的 pid → 命令行；拿不到时返回空（宁可这次不清理，也不误杀） */
-async function listProcesses(): Promise<Map<number, string>> {
+export async function listProcesses(): Promise<Map<number, string>> {
   const out = new Map<number, string>()
   try {
     if (process.platform === 'win32') {

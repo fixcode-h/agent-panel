@@ -12,6 +12,12 @@ export interface OrchBug {
   requestLogs?: (input: DiagnosisInput) => { ok: boolean; info: string } // request_logs：加好日志请用户复现
 }
 
+/** Orchestra 里直接修 Bug 的那部分 */
+export interface OrchFixBug {
+  /** 直接修的用户 Bug（kind: "fix"）：收尾时 handoff.cause 必填，submit_merge 定义里就标成必填，不靠退回一次才知道 */
+  fixBug: boolean
+}
+
 /** EngineHost 里 Bug 诊断的那部分 */
 export interface BugHost {
   /** Bug 诊断报告交上来时取原文：读项目文件、取引入改动的 diff（shared/bug/quotes.ts）；没有就不取快照 */

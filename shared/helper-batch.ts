@@ -33,6 +33,20 @@ export async function clipToFile(
  */
 export const WHOLE_OUTPUT = 20000
 
+/**
+ * 交回时去掉结论前面的过程话：子任务（尤其评审）边查边说「我先核对…」「再确认一点…」，这些整段跟着结论交回去，
+ * 派它的对话要多读几千字（2026-12-11 实跑导出：两次评审 6.7k + 4.1k 字，一半是过程话）。
+ * 有二级标题（总结、评审结论的「## …」）时从第一个二级标题开始交，前面没有标题的那些段落算过程话；
+ * 没有二级标题的照旧整段交，过程原文用户在子任务里点开还能看到
+ */
+export function conclusionOnly(text: string): string {
+  const m = /^## \S/m.exec(text)
+  if (!m || m.index === 0) return text
+  const before = text.slice(0, m.index)
+  if (/^#{1,6} /m.test(before)) return text
+  return text.slice(m.index)
+}
+
 /** 一批子任务交回结果的总字数，和每个至少留多少 */
 const HELPER_BATCH_CHARS = 12000
 const HELPER_SHARE_MIN = 1500
@@ -51,12 +65,16 @@ async function layeredOutput(save: SaveHandoff, step: TaskStep, output: string, 
 /**
  * 一批交回的结果按总量分：一批十几个子任务时每个都交 4000 字，一次就是好几万字压进派它的对话。
  * 子任务被要求把结论写在开头，超出份额的只带开头 + 全文文件的位置；whole 为真的（评审代码的意见要逐条处置）照旧整段交。
- * 返回 id → 分过份额的输出；没有输出、整段交的不在里面
+ * 返回 id → 去掉过程话、分过份额的输出（整段交的只去过程话）；没有输出的不在里面
  */
 export async function layeredBatch(save: SaveHandoff, kids: TaskStep[], whole: (k: TaskStep) => boolean) {
   const share = Math.max(HELPER_SHARE_MIN, Math.floor(HELPER_BATCH_CHARS / Math.max(1, kids.length)))
   const outputs = new Map<string, string>()
   for (const k of kids)
-    if (k.status === 'done' && k.output && !whole(k)) outputs.set(k.id, await layeredOutput(save, k, k.output, share))
+    if (k.status === 'done' && k.output)
+      outputs.set(
+        k.id,
+        whole(k) ? conclusionOnly(k.output) : await layeredOutput(save, k, conclusionOnly(k.output), share),
+      )
   return outputs
 }

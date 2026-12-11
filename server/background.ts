@@ -11,7 +11,7 @@ import { fmtDuration } from '../shared/duration.ts'
 import { failLostWaits } from '../shared/plan/lost.ts'
 import type { Task, TaskJob, TaskJobView } from '../shared/schema.ts'
 import { compileHintText, compileLockHint } from '../shared/compile/hints.ts'
-import { briefErrorsText, createDigest, digestText, type LogDigest } from '../shared/log-digest.ts'
+import { briefErrorsText, createDigest, digestText, repairSignExtended, type LogDigest } from '../shared/log-digest.ts'
 import { openJobLog } from './bg/log.ts'
 import { notRunReason } from './bg/sanity.ts'
 import { sniffUrl } from './bg/url.ts'
@@ -98,6 +98,10 @@ export interface BgJob {
    * 用户 2026-11-15 要求成功只回状态、失败只回日志路径，要细节由 Agent 自己按路径去搜（ADR 0067）
    */
   brief?: boolean
+  /**
+   * 这次对话改到的文件（交命令时的 task.changes）：编译结果里只列落在这些文件里的警告（shared/log-digest.ts 的 focusWarnings）
+   */
+  focus?: string[]
   /** 输出里认出、探活通过的本机地址（server/bg/url.ts）：本轮产出最上面「可浏览的地址」一行 */
   url?: string
   /** 认出来、正在探活的地址 */
@@ -161,6 +165,10 @@ const STALL_MS = 10 * 60_000
  * 一直在刷输出的死循环、重试不停的下载不会被「没输出」认出来，靠这个让对话主动检查；翻倍是为了正常的长编译不被反复打扰
  */
 const CHECK_FIRST_MS = 15 * 60_000
+/** check_background：多久没输出才带上输出尾巴（看它是不是卡住了）；正常跑着的只报状态 */
+const CHECK_QUIET_MS = 60_000
+/** 同一条命令这么短时间内又查：回一句让它结束这一轮 */
+const CHECK_AGAIN_MS = 60_000
 
 const STATE_TEXT: Record<BgJob['state'], string> = {
   queued: '排队中',
@@ -168,6 +176,29 @@ const STATE_TEXT: Record<BgJob['state'], string> = {
   done: '成功',
   failed: '失败',
   stopped: '已停止',
+}
+
+/** check_background 里一条命令的那一行（拆出 createBackground：它已经很长） */
+function checkLine(j: BgJob, t: number, checkedAt: Map<string, number>) {
+  const quiet = t - Date.parse(j.lastOutputAt || j.startedAt || j.createdAt)
+  // 正常跑着的（不是常驻服务、最近有输出）不带输出尾巴：编译的进度行、Horde 配置行没有用，
+  // 还一直留在上下文里（2026-12-11 实跑导出：一次编译查 2 次，每次带十几行进度）
+  const busy = !j.endedAt && !j.service && quiet < CHECK_QUIET_MS
+  const tail = busy ? '' : j.lines.slice(-15).join('\n')
+  const again = busy && checkedAt.get(j.id) !== undefined && t - checkedAt.get(j.id)! < CHECK_AGAIN_MS
+  if (!j.endedAt) checkedAt.set(j.id, t)
+  // 用时和「多久没输出」一起给：只看状态分不清是在正常跑还是卡住了
+  const when = j.endedAt
+    ? `，用时 ${fmtDuration(Date.parse(j.endedAt) - Date.parse(j.startedAt || j.createdAt))}`
+    : j.startedAt
+      ? `，已经跑了 ${fmtDuration(t - Date.parse(j.startedAt))}，最近一次输出在 ${fmtDuration(t - Date.parse(j.lastOutputAt || j.startedAt))} 前`
+      : `，排队 ${fmtDuration(t - Date.parse(j.createdAt))}`
+  const wait = busy
+    ? again
+      ? '\n刚查过、还在正常跑：结果会自动推回给你。没有别的事就现在结束这一轮等它，不要再查。'
+      : '\n还在正常跑，结果会自动推回给你：有别的事先做，没有就结束这一轮等它。'
+    : ''
+  return `- ${j.id}「${j.name}」：${STATE_TEXT[j.state]}${j.code !== null ? `（退出码 ${j.code}）` : ''}${when}${tail ? `\n${tail}` : ''}${wait}`
 }
 
 /** 真正的用时：从开始跑到结束；没跑起来（排队时被停）就从交给面板算 */
@@ -290,6 +321,8 @@ export function createBackground(
     free?.()
   }
   const jobs = new Map<string, BgJob>()
+  /** check_background 上次查每条命令的时间：短时间内反复查时让它结束这一轮（见 check） */
+  const checkedAt = new Map<string, number>()
   /** 上次运行留下、还没收口的记录（异常退出前在排队或在跑）：对话里那一行收口时按它写说明，收完就删 */
   const prior = new Map((deps.persist?.load() ?? []).map((x) => [x.id, x]))
   const toRec = (j: BgJob): PersistedJob => ({
@@ -452,7 +485,7 @@ export function createBackground(
       settle(j, 'stopped')
       return
     }
-    const digest = createDigest()
+    const digest = createDigest(j.focus)
     const file = deps.logDir ? openJobLog(deps.logDir, j.taskId, j.id, j.command) : null
     if (file) j.logFile = file.file
     persist()
@@ -461,7 +494,8 @@ export function createBackground(
       timeoutMs: j.timeoutMs,
       signal: ac.signal,
       env: j.env,
-      onLine: (l) => {
+      onLine: (raw) => {
+        const l = repairSignExtended(raw)
         heard(j)
         digest.add(l)
         file?.write(l)
@@ -479,7 +513,7 @@ export function createBackground(
     aborts.delete(j.id)
     if (r.stderr.trim()) {
       // 错误常写在 stderr：完整的进日志和提炼，内存里照旧只留最后 40 行
-      const err = r.stderr.trim().split('\n')
+      const err = r.stderr.trim().split('\n').map(repairSignExtended)
       for (const l of err) {
         digest.add(l)
         file?.write(l)
@@ -549,6 +583,8 @@ export function createBackground(
       brief?: boolean
       /** 结果不推回对话（见 BgJob.quiet） */
       quiet?: boolean
+      /** 这次对话改到的文件（见 BgJob.focus） */
+      focus?: string[]
     }) {
       const cwd = path.resolve(input.root, input.cwd || '.')
       if (path.relative(input.root, cwd).startsWith('..')) return { ok: false, info: 'cwd 不能跳出当前目录' }
@@ -580,6 +616,7 @@ export function createBackground(
         ...(input.notifyOnStop ? { notifyOnStop: true } : {}),
         ...(input.brief ? { brief: true } : {}),
         ...(input.quiet ? { quiet: true } : {}),
+        ...(input.focus?.length ? { focus: input.focus.slice(0, 200) } : {}),
         state: 'queued',
         code: null,
         createdAt: iso(),
@@ -654,18 +691,7 @@ export function createBackground(
       const list = [...jobs.values()].filter((j) => j.taskId === taskId && (!id || j.id === id))
       if (!list.length) return id ? `没有编号 ${id} 的后台命令` : '这个对话没有后台命令'
       const t = now()
-      return list
-        .map((j) => {
-          const tail = j.lines.slice(-15).join('\n')
-          // 用时和「多久没输出」一起给：只看状态分不清是在正常跑还是卡住了
-          const when = j.endedAt
-            ? `，用时 ${fmtDuration(Date.parse(j.endedAt) - Date.parse(j.startedAt || j.createdAt))}`
-            : j.startedAt
-              ? `，已经跑了 ${fmtDuration(t - Date.parse(j.startedAt))}，最近一次输出在 ${fmtDuration(t - Date.parse(j.lastOutputAt || j.startedAt))} 前`
-              : `，排队 ${fmtDuration(t - Date.parse(j.createdAt))}`
-          return `- ${j.id}「${j.name}」：${STATE_TEXT[j.state]}${j.code !== null ? `（退出码 ${j.code}）` : ''}${when}${tail ? `\n${tail}` : ''}`
-        })
-        .join('\n')
+      return list.map((j) => checkLine(j, t, checkedAt)).join('\n')
     },
     /**
      * 停掉这个对话的一条后台命令。对话自己停（stop_background）的不推回结果；

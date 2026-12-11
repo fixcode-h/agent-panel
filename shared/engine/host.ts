@@ -11,7 +11,7 @@ import type { BeforeEndDecision, BeforeEndInput } from '../hooks/index.ts'
 import type { Agent, AlertKind, NodeTier, ParamValues, StopReason, Task, TaskStep, Workflow } from '../schema.ts'
 import type { Picks } from '../flow/stage-report.ts'
 import type { ReuseCheck } from '../review/reuse.ts'
-import type { BugHost, OrchBug } from '../host/bug.ts'
+import type { BugHost, OrchBug, OrchFixBug } from '../host/bug.ts'
 import type { ReviewLimitHost } from '../host/review-limit.ts'
 import type { BuildHost, OrchBuild } from '../host/build.ts'
 import type { ConversationHost, OrchConversation } from '../host/conversation.ts'
@@ -181,6 +181,7 @@ export interface Orchestra
     OrchBuild,
     OrchKnowledge,
     OrchBug,
+    OrchFixBug,
     OrchSubmit,
     OrchOverride,
     OrchWorkflowGrant,
