@@ -23,7 +23,8 @@ import { settleWait, waitNote } from '../../shared/plan/index.ts'
 import type { TasksScope } from './scope.ts'
 import { forwardBuildResult } from './build-results.ts'
 import { readTask } from './read.ts'
-import { createInlineJobs } from './job-inline.ts'
+import { createPendingRegistry } from '../pending/registry.ts'
+import { createPendingWaits } from '../pending/waits.ts'
 import { stopPluginJobs } from '../plugins/plugin-tasks.ts'
 
 /**
@@ -68,7 +69,7 @@ export function createJobs(sc: TasksScope) {
    */
   const settling = new Map<string, Promise<void>>()
   /** 在工具里等结果的（shared/jobs/inline-wait.ts）：跑完时交给它，不再推回 */
-  const inline = createInlineJobs(undefined, (taskId, id, text) => {
+  const inline = createPendingWaits(undefined, (taskId, id, text) => {
     // CLI 断开时已经交给等待的结果：照常推回对话
     void (async () => {
       const tk = await readTask(sc, taskId)
@@ -263,5 +264,15 @@ export function createJobs(sc: TasksScope) {
       .catch((err) => log.warn('task', '没能记下被停掉的后台命令', { task: id, error: (err as Error).message }))
   }
 
-  return { background, endBackground, settling, inlineJobs: inline }
+  // 登记表里的「后台命令」一项：这个对话正在跑、在排队的（常驻服务不会自己结束，不算）
+  const pending = createPendingRegistry()
+  pending.register({
+    kind: 'background',
+    open: (taskId) =>
+      background
+        .list(taskId)
+        .filter((j) => !j.service && (j.state === 'queued' || j.state === 'running'))
+        .map((j) => ({ id: j.id, kind: 'background', title: j.name })),
+  })
+  return { background, endBackground, settling, inlineJobs: inline, pending }
 }

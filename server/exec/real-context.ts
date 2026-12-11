@@ -81,6 +81,7 @@ export interface RealContext {
   inlineEdit?: EngineHost['inlineEdit']
   runBackground?: EngineHost['runBackground']
   awaitJobs?: EngineHost['awaitJobs']
+  awaitPending?: EngineHost['awaitPending']
   cliTodos?: EngineHost['cliTodos']
   chatMemory?: EngineHost['chatMemory']
   checkBackground?: EngineHost['checkBackground']

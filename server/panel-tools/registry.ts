@@ -27,6 +27,7 @@ import { CUSTOM_TOOL } from './custom-tool.ts'
 import { CUSTOM_TOOL_DIRECT } from './custom-tool-direct.ts'
 import { PLAN_TOOLS, START_PLAN } from './plan.ts'
 import { SPAWN_TOOLS } from './spawn.ts'
+import { WAIT_RESULTS } from './wait-results.ts'
 import { GET_STATUS, MESSAGES, SHARED_STATE } from './team.ts'
 import {
   text,
@@ -73,6 +74,7 @@ export const PANEL_TOOLS: readonly PanelTool[] = [
   CUSTOM_TOOL,
   ...SHARED_STATE,
   ...SPAWN_TOOLS,
+  WAIT_RESULTS,
   ...MESSAGES,
   ...SUBMIT_TOOLS,
   // 只认调用、不再列出的旧工具

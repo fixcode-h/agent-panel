@@ -478,6 +478,7 @@ export function panelTool(tool: ToolUse): ToolUse | null | undefined {
       return tool.failed ? as(title, '', 'agent') : null
     // 等子任务是在等面板派出的那几个，不是 CLI 自己的子 Agent：标题写清楚等了几个、做完几个
     case 'wait_agents':
+    case 'wait_results':
       return as(title, waitSummary(tool, a), 'agent')
     // 终止自己派出的子任务：标题写终止的原因，展开看终止了哪几个
     case 'stop_subtask':

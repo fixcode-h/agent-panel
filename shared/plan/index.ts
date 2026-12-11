@@ -1028,7 +1028,7 @@ function waitingOn(item: PlanItem) {
  * 这一项（含它下面的子步骤）还没做完、还挂着等结果：由面板收口，Agent 不该自己标完成、也不用交上来。
  * left、held、waitingBefore 三处必须同口径——主步骤被标完成会级联把子步骤标完成
  */
-function waitingDeep(item: PlanItem) {
+export function waitingDeep(item: PlanItem) {
   if (isSettled(item.status)) return false
   const kids = 'children' in item ? (item as PlanStep).children : []
   return waitingOn(item).length > 0 || kids.some(waitingDeep)

@@ -27,7 +27,7 @@ export function anySignal(a: AbortSignal, b: AbortSignal) {
  */
 export const apiSlots = new Map<string, ApiSlot>() // 模块状态：会话，跟着进程或连接一起没
 export const slotKey = (taskId: string, step: string) => `${taskId}\n${step}`
-/** 正停在 wait_agents / ask_main 里等别人的调用（slotKey）：见 yieldApiSlot */
+/** 正停在 wait_results / ask_main 里等别人的调用（slotKey）：见 yieldApiSlot */
 export const inToolWait = new Set<string>() // 模块状态：会话，跟着进程或连接一起没
 
 /** 这次调用要用的 API：CLI 的登录方式是 API 时才有；账号登录不受并发上限管 */
@@ -69,7 +69,7 @@ export async function takeApiSlot(
 }
 
 /**
- * 调用停下来等别人（wait_agents 等子任务、ask_main 等主 Agent 回答）时让出名额，等完再拿回：
+ * 调用停下来等别人（wait_results 等子任务、ask_main 等主 Agent 回答）时让出名额，等完再拿回：
  * 占着名额等子任务，子任务又在排队等名额，就互相等死了
  */
 export async function yieldApiSlot<T>(ctx: RealContext, stepId: string, wait: () => Promise<T>): Promise<T> {
@@ -77,7 +77,7 @@ export async function yieldApiSlot<T>(ctx: RealContext, stepId: string, wait: ()
   if (!ctx.task.steps.some((s) => s.id === stepId)) stepId = ''
   const key = slotKey(ctx.task.id, stepId)
   const slot = apiSlots.get(key)
-  // 停在工具里等的这段 CLI 本来就没有输出（wait_agents 一次能等二十几分钟）：空闲检测不算它卡住
+  // 停在工具里等的这段 CLI 本来就没有输出（wait_results 一次能等二十几分钟）：空闲检测不算它卡住
   inToolWait.add(key)
   if (!slot?.holding) return wait().finally(() => inToolWait.delete(key))
   slot.drop()

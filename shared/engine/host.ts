@@ -33,6 +33,7 @@ import type { OrchWorkflowGrant, WorkflowGrantHost } from '../host/workflow-gran
 import type { ParentModeHost } from '../host/parent-mode.ts'
 import type { OrchToolExposure } from '../host/tool-exposure.ts'
 import type { InlineJobsHost, OrchJobWait } from '../host/inline-jobs.ts'
+import type { OrchPending, PendingHost } from '../host/pending.ts'
 
 /** stopped：用户停止；halted：别的节点失败了没再继续（续跑时重来）；stalled：子任务卡住被 runner 停掉（runStalled 重试） */
 export type FailFlags = {
@@ -155,7 +156,7 @@ export interface ReviewBrief {
   reuse?: ReuseCheck[]
 }
 
-/** 子 Agent 的状态（wait_agents 的结果） */
+/** 子 Agent 的状态（wait_results 的结果） */
 export interface HelperReport {
   id: string
   title: string
@@ -183,6 +184,7 @@ export interface Orchestra
     OrchBug,
     OrchFixBug,
     OrchJobWait,
+    OrchPending,
     OrchSubmit,
     OrchOverride,
     OrchWorkflowGrant,
@@ -202,7 +204,7 @@ export interface Orchestra
   common: { name: string; description: string }[]
   /** 调用者自己就是子任务：不能再派子任务、不能启动工作流、不能开子对话 */
   helper: boolean
-  /** 能派子任务（spawn_agents / stop_subtask / wait_agents）：子任务和 Chat 模式没有（ADR 0038） */
+  /** 能派子任务（spawn_agents / stop_subtask / wait_results）：子任务和 Chat 模式没有（ADR 0038） */
   canSpawn: boolean
   /** 有并行的节点、子任务可查可传话（get_status / send_message / read_messages）：Chat 模式没有 */
   team: boolean
@@ -249,6 +251,7 @@ export interface EngineHost
     VcsHost,
     BuildHost,
     InlineJobsHost,
+    PendingHost,
     KnowledgeHost,
     BugHost,
     SearchHost,
@@ -304,7 +307,7 @@ export interface EngineHost
   newId: () => string
   runAgent: (call: AgentCall) => Promise<AgentResult>
   /**
-   * 调用停在工具里等别人（wait_agents 等子任务、ask_main 等主 Agent）：宿主让出这次调用的 API 并发名额，
+   * 调用停在工具里等别人（wait_results 等子任务、ask_main 等主 Agent）：宿主让出这次调用的 API 并发名额，
    * 等完再拿回（满了要排队）。不让出的话，占着名额等子任务、子任务又排队等名额，会互相等死。
    * stepId 是在等的那次调用（对话是 @chat）；没有时直接等
    */

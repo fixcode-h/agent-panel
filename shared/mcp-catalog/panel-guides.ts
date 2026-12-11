@@ -121,10 +121,18 @@ export const PANEL_TOOL_GUIDE: Record<PanelToolName, PanelGuide> = {
     group: G.dispatch,
     effects: ['dispatch'],
   },
+  // 旧名字（现在是 wait_results 的别名）：老对话的记录里还有，留着认名字
   wait_agents: {
     title: '等待子任务',
-    summary: '等派出的子任务做完并取回结果，一次等到底。',
-    useWhen: '派出子任务后、要用它们的结果时',
+    summary: 'wait_results 的旧名字。',
+    useWhen: '不用它：改用 wait_results',
+    group: G.dispatch,
+    effects: ['read'],
+  },
+  wait_results: {
+    title: '等结果',
+    summary: '等名下没出结果的事（子任务、后台命令、编译、等别的对话），一次等到有结果。',
+    useWhen: '派出子任务、交出后台命令后要用它们的结果时；想看看好了没有时也用它，不要隔一会儿查一次',
     avoidWhen: '不要轮询，也不要自己重复它们的工作',
     group: G.dispatch,
     effects: ['read'],

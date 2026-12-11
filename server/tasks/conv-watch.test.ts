@@ -12,6 +12,8 @@ import type { TasksScope } from './scope.ts'
 const { Task } = await import('../../shared/schema.ts')
 const { createConvWatch } = await import('./conv-watch.ts')
 const { activeWait } = await import('../../shared/conv-watch/index.ts')
+const { createPendingRegistry } = await import('../pending/registry.ts')
+const { createPendingWaits } = await import('../pending/waits.ts')
 
 const at = '2026-12-06T00:00:00.000Z'
 const task = (over: Record<string, unknown>) =>
@@ -30,6 +32,8 @@ function rig(tasks: TaskT[], inlineSec = 0) {
   let ready!: () => void
   const s = {
     live: new Map(),
+    pending: createPendingRegistry(),
+    inlineJobs: createPendingWaits(),
     shuttingDown: false,
     ready: new Promise<void>((r) => (ready = r)),
     store: {
@@ -53,7 +57,7 @@ function rig(tasks: TaskT[], inlineSec = 0) {
     settings: async () => ({ inlineSec, failGraceMin: 10, timeoutMin: 0, maxPerConv: 1 }),
   })
   const app = new Hono().route('/', w.routes())
-  return { w, map, woke, ready: () => ready(), app }
+  return { w, map, woke, ready: () => ready(), app, s }
 }
 
 const P = () => task({ id: 'P', title: '父对话' })
@@ -94,6 +98,17 @@ test('工具里还在等时到了：结果直接当工具返回，不另外叫�
   assert.match(r.info, /已经到了/)
   assert.equal(x.woke.length, 0)
   x.w.stop()
+  // 登记完没等到、之后停在 wait_results 里：登记表里列得出这条等待，到了当工具结果交回，同样不另外叫醒
+  const y = rig([P(), A(), B()])
+  await y.w.register('B', { ...input, planStep: '' })
+  const open = await y.s.pending.open('B')
+  assert.equal(open[0]?.kind, 'conv')
+  const waiting = y.s.inlineJobs.wait([open[0].id], 5000, { taskId: 'B' })
+  y.map.set('A', A({ mergedAt: '2026-12-06T01:00:00.000Z' }))
+  await y.w.evaluate('B')
+  assert.match((await waiting).done[0].text, /已经到了/)
+  assert.equal(y.woke.length, 0)
+  y.w.stop()
 })
 
 test('登记时已经到了：不挂，直接说到了', async () => {

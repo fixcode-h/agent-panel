@@ -21,7 +21,7 @@ export const TURN_PROGRESS_RULES = `## 回合怎么推进
  * 默认工具自己等到结果，省掉「结束这一轮再被叫醒」和中间查进度的请求
  */
 export const BACKGROUND_WAIT_RULE =
-  'run_background 默认等到命令结束才返回结果，调一次就够；提前返回时照返回里写的做，接着等用 check_background。写了 wait: "detach" 的结果才推回：先做不依赖它的事，没有就结束这一轮并写明在等什么'
+  'run_background 默认等到命令结束才返回结果，调一次就够；提前返回时照返回里写的做，接着等用 check_background。写了 wait: "detach" 的结果才推回：先做不依赖它的事，没有就结束这一轮并写明在等什么。想知道在等的结果（子任务、后台命令、别的对话）出来没有，调用 wait_results 等到它出来，不要隔一会儿查一次'
 
 /**
  * 给用户的回复怎么写：通用约束、全能约束、聊天约束和不用角色的默认对话都引用这里，只改这一份。
