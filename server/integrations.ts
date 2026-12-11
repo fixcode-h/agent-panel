@@ -7,6 +7,7 @@ import { Hono } from 'hono'
 import {
   INTEGRATIONS,
   authState,
+  binaryAsset,
   getIntegration,
   type Integration,
   type IntegrationInstallJob,
@@ -23,6 +24,7 @@ import { promptAnswerer } from './exec/prompt-answer.ts'
 import { log } from './log.ts'
 import { DATA_DIR } from './store.ts'
 import { installCloudflared } from './cloudflared.ts'
+import { fetchBinary } from './update/fetch-binary.ts'
 import { expandWinVars, refreshWinPath } from './win-path.ts'
 
 /**
@@ -78,6 +80,17 @@ function commandPath(def: Integration) {
     foundElsewhere.get(def.id) ??
     (dataBin(def) && existsSync(dataBin(def)) ? dataBin(def) : undefined)
   )
+}
+
+/**
+ * 把找到工具的目录补进面板进程的 PATH（放最后，不改变已经能找到的命令用哪一个）：
+ * Agent 的子进程继承这份环境，授权后提示词里说「aliyun 直接用」，不在 PATH 里的话 Agent 会找不到命令
+ */
+function addToPath(dir: string) {
+  const cur = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)
+  const norm = (d: string) => (process.platform === 'win32' ? d.replace(/[\\/]+$/, '').toLowerCase() : d)
+  if (cur.some((d) => norm(d) === norm(dir))) return
+  process.env.PATH = [...cur, dir].join(path.delimiter)
 }
 
 /** commandPath 找不到时再按 findCommand 找一遍（npm 全局目录、常见安装目录），找到的记下来 */
@@ -138,6 +151,7 @@ async function detect(def: Integration): Promise<IntegrationView> {
   }
   const bin = await locate(def)
   if (!bin) return view
+  if (!resolveCommand(def.command)) addToPath(path.dirname(bin))
   const v = await capture(bin, def.versionArgs, homedir(), baseEnv(def), 8_000)
   view.installed = !v.spawnError
   view.version = (v.stdout || v.stderr).split('\n')[0]?.trim().slice(0, 160) ?? ''
@@ -435,7 +449,36 @@ const stepText = (step: string[] | 'download') => (step === 'download' ? t('下�
 
 /** 这一步能不能在本机跑：包管理器找得到才算；下载只要求定义里允许 */
 const runnable = (def: Integration, step: string[] | 'download') =>
-  step === 'download' ? !!def.dataBin : !!resolveCommand(step[0]) && (step[0] !== 'sudo' || !!resolveCommand(step[2]))
+  step === 'download'
+    ? !!def.dataBin && (!def.download || !!binaryAsset(def, process.platform, process.arch))
+    : !!resolveCommand(step[0]) && (step[0] !== 'sudo' || !!resolveCommand(step[2]))
+
+/**
+ * 没有包管理器时面板自己下：按定义里的官方地址和 SHA256 下到数据目录的 bin/（server/update/fetch-binary.ts），
+ * 进度写进安装任务给设置页显示；返回错误信息，成功时为空
+ */
+async function downloadToDataBin(def: Integration, job: IntegrationInstallJob, take: (s: string) => void) {
+  const asset = binaryAsset(def, process.platform, process.arch)
+  if (!asset) return t('这个系统没有可以直接下载的 {name}', { name: def.name })
+  job.method = t('下载 {command} {version}（核对 SHA256）', {
+    command: def.command,
+    version: def.download?.version ?? '',
+  })
+  job.percent = -1
+  try {
+    await fetchBinary(asset, dataBin(def), {
+      onPercent: (n) => (job.percent = n),
+      onSource: (label) => take(t('从 {source} 下载', { source: label })),
+      signal: AbortSignal.timeout(INSTALL_TIMEOUT),
+    })
+    addToPath(path.dirname(dataBin(def)))
+    log.info('integrations', '已下载到数据目录', { tool: def.id, path: dataBin(def) })
+    return ''
+  } catch (e) {
+    log.error('integrations', '下载失败', e)
+    return (e as Error).message
+  }
+}
 
 async function startInstall(id: string): Promise<IntegrationInstallJob> {
   const def = getIntegration(id)
@@ -475,8 +518,9 @@ async function startInstall(id: string): Promise<IntegrationInstallJob> {
       take(`> ${job.method}`)
       log.info('integrations', '开始安装', { tool: id, method: job.method })
       if (step === 'download') {
-        const error = await installCloudflared()
+        const error = def.download ? await downloadToDataBin(def, job, take) : await installCloudflared()
         if (error) errors.push(error)
+        job.percent = undefined
       } else {
         const r = await runProcess({
           command: resolveCommand(step[0]) ?? step[0],

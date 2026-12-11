@@ -11,20 +11,9 @@ import { MarkdownStyle } from './markdown-style.ts'
 import { ComponentStyle } from './component-style.ts'
 import { MotionSettings } from './motion/settings.ts'
 import { API_PROTOCOLS, ApiConfig } from './accounts.ts'
-import { NotifyChannels } from './notify-channels.ts'
 import { DEFAULT_PRICING_MODEL } from './pricing.ts'
-import { DEFAULT_SPEECH_MODEL, SPEECH_MODEL_IDS } from './speech.ts'
 import { QuotaResumeSettings } from './quota-resume.ts'
 import { GithubSourceSetting } from './github-sources/registry.ts'
-import {
-  DEFAULT_TTS_MODEL,
-  DEFAULT_TTS_VOICE,
-  TTS_ENGINES,
-  TTS_MODEL_IDS,
-  TTS_SPEED_MAX,
-  TTS_SPEED_MIN,
-  TTS_VOICE_COUNT,
-} from './tts.ts'
 
 /**
  * 文本文件的写法：编码（带不带 BOM）和换行符。
@@ -289,20 +278,6 @@ export const Settings = z.object({
   autoCheckUpdates: z.boolean().catch(false).default(false),
   /** 访问令牌：打开后只有用启动时显示的地址打开过的浏览器能访问，挡住本机其他程序直接调接口 */
   requireToken: z.boolean().default(false),
-  notifyChannels: NotifyChannels, // 面板外的通知渠道（Webhook），见 notify-channels.ts；地址是凭据，只存在这份设置里
-  /**
-   * 本机语音输入（见 shared/speech.ts）：默认关，关着时输入框上不显示麦克风按钮，也不下载任何东西。
-   * 模型和识别库要用户在设置里自己挑了才下载
-   */
-  speech: z
-    .object({
-      enabled: z.boolean().catch(false).default(false),
-      /** 识别用哪个模型；设置文件里写成不认识的值时回退到默认模型 */
-      model: z.enum(SPEECH_MODEL_IDS).catch(DEFAULT_SPEECH_MODEL).default(DEFAULT_SPEECH_MODEL),
-      /** 模型从 hf-mirror.com、识别库从 npmmirror 下载 */
-      mirror: z.boolean().catch(false).default(false),
-    })
-    .prefault({}),
   /**
    * 授权卡上给不给「本对话不再询问」，按授权类型记（shared/grants/kinds.ts 的 id → 开关）。
    * 只记和注册表默认不一样的；没记的按默认，以后新加的类型不用迁移
@@ -310,28 +285,6 @@ export const Settings = z.object({
   grantRemember: z.record(z.string(), z.boolean()).catch({}).default({}),
   /** 工作总结的写法和界面选项（shared/summary/layout.ts）：报告怎么拼、提炼完怎么挑、复制成什么 */
   summary: SummaryLayout.prefault({}),
-  /**
-   * 语音朗读（见 shared/tts.ts），和语音输入分开设置：回复下面的朗读按钮念没折叠的总结。
-   * 默认用浏览器自带的语音，开箱就能念；在设置里下载开源的 Kokoro 模型后自动换成本机模型
-   */
-  readAloud: z
-    .object({
-      engine: z.enum(TTS_ENGINES).catch('browser').default('browser'),
-      model: z.enum(TTS_MODEL_IDS).catch(DEFAULT_TTS_MODEL).default(DEFAULT_TTS_MODEL),
-      /** 本机模型的音色（模型里的 speaker id） */
-      voice: z
-        .number()
-        .int()
-        .min(0)
-        .max(TTS_VOICE_COUNT - 1)
-        .catch(DEFAULT_TTS_VOICE)
-        .default(DEFAULT_TTS_VOICE),
-      /** 语速，1 是正常 */
-      speed: z.number().min(TTS_SPEED_MIN).max(TTS_SPEED_MAX).catch(1).default(1),
-      /** 浏览器语音的名字；空串是自动挑（优先系统的「自然」语音） */
-      browserVoice: z.string().max(200).catch('').default(''),
-    })
-    .prefault({}),
   /** 项目首页的输入框和任务列表、任务页的对话和节点内容的宽度（像素） */
   /** 最宽 1280：再宽两边的任务进度、右栏会被挤得太窄；以前存的更大的值收到上限 */
   contentWidth: z
@@ -373,7 +326,6 @@ export const Settings = z.object({
     .prefault({}),
   /**
    * 插件（ADR 0059）：插件 id → 开没开、参数。没有记录 = 关。参数按插件清单里的声明取默认值和校验（shared/plugins）。
-   * 老设置里的 blender.path 在解析前搬进 plugins.blender.config.blenderPath（shared/settings.ts）
    */
   plugins: z
     .record(

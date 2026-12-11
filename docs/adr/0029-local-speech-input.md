@@ -1,6 +1,6 @@
 # ADR 0029：本机语音输入用 sherpa-onnx，识别库和模型都按需下载到数据目录
 
-状态：已接受 · 2026-10-29
+状态：已废弃（2026-12-11 用户决定删掉语音输入和朗读，文中的文件都已删除） · 2026-10-29
 
 ## 背景
 
@@ -21,9 +21,9 @@
 
 1. **引擎用 sherpa-onnx**：一套接口同时跑 SenseVoice、Paraformer、Whisper，有官方 Node 原生扩展，不用 Python（项目约定全部 TypeScript）。
    - 放弃：whisper.cpp（只能跑 Whisper，中文和中英混说不如 SenseVoice，还要为每个平台另备可执行文件）；浏览器里跑 transformers.js（每个浏览器各下一份几百 MB 的模型，CPU 上慢）；FunASR（要 Python）。
-2. **识别库按需下载，不打进包里**：原生扩展打不进单文件的 `server.mjs`。第一次下载模型时，从 npm 取 `sherpa-onnx-node` 和本机平台的 tgz，用系统 `tar` 解到 `<数据目录>/speech/sherpa-onnx-<版本>/node_modules/`，用 `createRequire` 加载。版本固定在 `shared/speech.ts` 的 `SHERPA_VERSION`。
+2. **识别库按需下载，不打进包里**：原生扩展打不进单文件的 `server.mjs`。第一次下载模型时，从 npm 取 `sherpa-onnx-node` 和本机平台的 tgz，用系统 `tar` 解到 `<数据目录>/speech/sherpa-onnx-<版本>/node_modules/`，用 `createRequire` 加载。版本固定在 shared/speech.ts 的 `SHERPA_VERSION`。
    - 放弃：把各平台的原生库都放进发布包。包会大几十到上百 MB，而大多数人不用语音输入。
-3. **模型由用户挑**：`shared/speech.ts` 的 `SPEECH_MODELS` 列出可选模型（SenseVoice int8 / 完整精度、Paraformer 中文 Small、Whisper Small / Turbo），每个都能单独下载、删除，`Settings.speech.model` 记用哪个。默认一个都不下载。
+3. **模型由用户挑**：shared/speech.ts 的 `SPEECH_MODELS` 列出可选模型（SenseVoice int8 / 完整精度、Paraformer 中文 Small、Whisper Small / Turbo），每个都能单独下载、删除，`Settings.speech.model` 记用哪个。默认一个都不下载。
 4. **录音在浏览器转成 16kHz 16 位 PCM、base64 放进 JSON 上传**：AudioWorklet 收原始采样，停下时重采样、编码。不用 MediaRecorder（只出 webm / ogg，服务端还得解码）；不发二进制体（全局中间件只放行 JSON 写请求）。
 
 ## 操作清单 / 契约
@@ -38,8 +38,8 @@
 
 ## 与现有实现的关系
 
-- 服务端 `server/speech/speech.ts`（路由挂在 `server/index.ts`），下载复用 `server/download.ts`，解压和在线更新同一办法。
-- 前端：`web/src/lib/speech-recorder.ts` 录音，`web/src/components/chat/SpeechButton.tsx` 挂在 `ChatComposer` 的工具条上（所有对话输入框共用），设置页 `web/src/components/settings/SpeechSection.tsx`。
+- 服务端 server/speech/speech.ts（路由挂在 `server/index.ts`），下载复用 `server/download.ts`，解压和在线更新同一办法。
+- 前端：web/src/lib/speech-recorder.ts 录音，web/src/components/chat/SpeechButton.tsx 挂在 `ChatComposer` 的工具条上（所有对话输入框共用），设置页 web/src/components/settings/SpeechSection.tsx。
 - 演示版在 `web/src/lib/demo/demo-backend.ts` 的 `demoSpeech` 回固定文字。
 
 ## 运行时

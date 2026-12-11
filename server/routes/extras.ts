@@ -2,10 +2,7 @@
  * 自成一组的子路由：语音输入、语音朗读、Chat 的「关于我」和记忆、面板外的通知渠道、「我不在」、小工具。
  * 从 server/index.ts 拆出（index.ts 到了行数上限），挂载的路径和以前一样；按 ApiModule 清单交给 server/routes/modules.ts
  */
-import { speechApi } from '../speech/speech.ts'
-import { ttsApi } from '../speech/tts.ts'
 import { chatMemoryApi } from '../chat-memory.ts'
-import { notifyChannelsApi } from '../notify-channels.ts'
 import { awayApi, loadAway } from '../away.ts'
 import { ghDownloadApi } from '../tools/gh-download.ts'
 import { frpApi } from '../tools/frp/routes.ts'
@@ -24,11 +21,7 @@ export function extraModules(deps: {
   }
 }): ApiModule[] {
   const list: ApiModule[] = [
-    { prefix: '/speech', app: speechApi() },
-    { prefix: '/tts', app: ttsApi() },
     { prefix: '/chat-memory', app: chatMemoryApi() },
-    // 通知里要写项目名：项目按 id 现取，不缓存（改了名下一条通知就是新名字）
-    { prefix: '/notify-channels', app: notifyChannelsApi(deps) },
     { prefix: '/away', app: awayApi() },
     // 「小工具」页：契约里的路径已经带着 /tools/<工具>
     { prefix: '/', app: ghDownloadApi() },

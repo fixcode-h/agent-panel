@@ -25,6 +25,11 @@ export interface Integration {
   winDirs?: string[]
   /** 面板会把它下载到数据目录的 bin 下（例如 cloudflared），不在 PATH 里也能找到 */
   dataBin?: boolean
+  /**
+   * 一键安装里 'download' 这一步下哪个包：按「平台-架构」给官方地址和 SHA256（server/update/fetch-binary.ts 下载、核对、解压）。
+   * 没写时 'download' 走工具自己的下载（cloudflared）。升级版本要连校验值一起换
+   */
+  download?: { version: string; assets: Partial<Record<string, BinaryAsset>> }
   auth: {
     /** 检测是否已登录：退出码 0 表示已登录；凭据是文件时不用这个 */
     status?: string[]
@@ -86,6 +91,18 @@ export interface Integration {
 }
 
 export type Platform = 'win32' | 'darwin' | 'linux'
+
+/** 面板自己下载的程序包：官方直链和 GitHub Release 地址（按下载来源设置走镜像）、官方 SHA256、包里可执行文件的路径 */
+export interface BinaryAsset {
+  urls: string[]
+  github?: string
+  sha256: string
+  entry: string
+}
+
+/** 这台机器用哪个包：先找「平台-架构」，没有时找「平台-*」（例如 Windows arm64 用 x64 的，系统自带转译） */
+export const binaryAsset = (def: Integration, platform: string, arch: string) =>
+  def.download?.assets[`${platform}-${arch}`] ?? def.download?.assets[`${platform}-*`]
 
 /** 备用登录信息里的一项 */
 export interface IntegrationCredential {
@@ -166,6 +183,8 @@ export interface IntegrationInstallJob {
   method: string
   /** 安装命令的输出（最后一部分） */
   output: string
+  /** 面板自己下载时的进度：0–100，-1 表示还不知道总大小；跑包管理器时没有 */
+  percent?: number
   error?: string
   startedAt: number
 }
@@ -417,6 +436,9 @@ const feishu: Integration = {
  * - 没有查状态的子命令，用 sts GetCallerIdentity：已登录时退出 0、输出带 AccountId / Arn
  * - 没有退出登录的子命令：要删就在终端里 aliyun configure delete --profile <名字>
  */
+/** 面板自己下载的阿里云 CLI 版本：换版本时把下面四个包的 SHA256 一起换掉 */
+const ALIYUN_CLI = '3.6.3'
+
 const aliyun: Integration = {
   id: 'aliyun',
   name: t('阿里云 CLI（aliyun）'),
@@ -443,9 +465,41 @@ const aliyun: Integration = {
         '--accept-source-agreements',
         '--accept-package-agreements',
       ],
+      'download',
     ],
-    darwin: [['brew', 'install', 'aliyun-cli']],
-    linux: [['brew', 'install', 'aliyun-cli']],
+    darwin: [['brew', 'install', 'aliyun-cli'], 'download'],
+    linux: [['brew', 'install', 'aliyun-cli'], 'download'],
+  },
+  // 没有 winget / brew 时面板自己下：阿里云 CDN 在前（国内快），GitHub Release 和镜像在后；两边是同一个文件，校验值取自官方包
+  dataBin: true,
+  download: {
+    version: ALIYUN_CLI,
+    assets: {
+      'win32-*': {
+        urls: [`https://aliyuncli.alicdn.com/aliyun-cli-windows-${ALIYUN_CLI}-amd64.zip`],
+        github: `https://github.com/aliyun/aliyun-cli/releases/download/v${ALIYUN_CLI}/aliyun-cli-windows-${ALIYUN_CLI}-amd64.zip`,
+        sha256: '0a91868520eda3dd03259d072e447b120f12c4c5301ce59e0039a8932a5f4270',
+        entry: 'aliyun.exe',
+      },
+      'darwin-*': {
+        urls: [`https://aliyuncli.alicdn.com/aliyun-cli-macosx-${ALIYUN_CLI}-universal.tgz`],
+        github: `https://github.com/aliyun/aliyun-cli/releases/download/v${ALIYUN_CLI}/aliyun-cli-macosx-${ALIYUN_CLI}-universal.tgz`,
+        sha256: 'e2adc5b9cb21e3d5f1f7cbb81801189b4b1217aaf04bfd94faf8791a8c0cf5e9',
+        entry: 'aliyun',
+      },
+      'linux-x64': {
+        urls: [`https://aliyuncli.alicdn.com/aliyun-cli-linux-${ALIYUN_CLI}-amd64.tgz`],
+        github: `https://github.com/aliyun/aliyun-cli/releases/download/v${ALIYUN_CLI}/aliyun-cli-linux-${ALIYUN_CLI}-amd64.tgz`,
+        sha256: '636006f251584d9b94634f6b81410440835589679e4fecc630f7d35200be19a2',
+        entry: 'aliyun',
+      },
+      'linux-arm64': {
+        urls: [`https://aliyuncli.alicdn.com/aliyun-cli-linux-${ALIYUN_CLI}-arm64.tgz`],
+        github: `https://github.com/aliyun/aliyun-cli/releases/download/v${ALIYUN_CLI}/aliyun-cli-linux-${ALIYUN_CLI}-arm64.tgz`,
+        sha256: '7622f4a4c40fa4943974aba49edebff409bfb964ec7df6de6770a9aef775d4ed',
+        entry: 'aliyun',
+      },
+    },
   },
   winDirs: ['%ProgramFiles%\\Alibaba Cloud CLI', '%LOCALAPPDATA%\\Microsoft\\WinGet\\Links'],
   auth: {

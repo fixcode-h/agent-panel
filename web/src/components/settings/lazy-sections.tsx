@@ -21,23 +21,14 @@ export const PluginsSection = lazy(() =>
 export const PluginParamsSection = lazy(() =>
   import('@/plugins/PluginParams').then((m) => ({ default: m.PluginParamsSection })),
 )
-export const SpeechSection = lazy(() =>
-  import('@/components/settings/SpeechSection').then((m) => ({ default: m.SpeechSection })),
-)
 export const GrantsSection = lazy(() =>
   import('@/components/settings/GrantsSection').then((m) => ({ default: m.GrantsSection })),
-)
-export const ReadAloudSection = lazy(() =>
-  import('@/components/settings/ReadAloudSection').then((m) => ({ default: m.ReadAloudSection })),
 )
 export const KnowledgeSettingsSection = lazy(() =>
   import('@/components/settings/KnowledgeSettingsSection').then((m) => ({ default: m.KnowledgeSettingsSection })),
 )
 export const ChatMemorySection = lazy(() =>
   import('@/components/settings/ChatMemorySection').then((m) => ({ default: m.ChatMemorySection })),
-)
-export const NotifyChannelsSection = lazy(() =>
-  import('@/components/settings/NotifyChannelsSection').then((m) => ({ default: m.NotifyChannelsSection })),
 )
 export const HooksSection = lazy(() =>
   import('@/components/settings/HooksSection').then((m) => ({ default: m.HooksSection })),

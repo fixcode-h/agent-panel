@@ -44,11 +44,8 @@ import {
   UsageSection,
   PluginsSection,
   PluginParamsSection,
-  SpeechSection,
-  ReadAloudSection,
   KnowledgeSettingsSection,
   ChatMemorySection,
-  NotifyChannelsSection,
   HooksSection,
   GrantsSection,
   AgentToolsSection,
@@ -225,9 +222,6 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
       {cur.id === 'motion' && <MotionSection value={appearance} onChange={setPart('appearance')} />}
       {cur.id === 'ui-state' && <UiStateSection />}
       {cur.id === 'shortcuts' && <ShortcutsSection value={form.elementPicker} onChange={setPart('elementPicker')} />}
-      {cur.id === 'notify-channels' && (
-        <NotifyChannelsSection value={form.notifyChannels} onChange={setPart('notifyChannels')} />
-      )}
       {cur.id === 'network' && (
         <NetworkSection
           enabled={form.networkProxyEnabled}
@@ -241,8 +235,6 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
         />
       )}
       {cur.id === 'apis' && <ApiSection apis={form.apis} onChange={setPart('apis')} />}
-      {cur.id === 'speech' && <SpeechSection value={form.speech} onChange={setPart('speech')} />}
-      {cur.id === 'speech' && <ReadAloudSection value={form.readAloud} onChange={setPart('readAloud')} />}
       {cur.id === 'integrations' && <IntegrationsSection />}
       {cur.id === 'hooks' && <HooksSection />}
       {cur.id === 'agent-tools' && <AgentToolsSection />}

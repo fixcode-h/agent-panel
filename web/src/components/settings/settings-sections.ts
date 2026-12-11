@@ -18,11 +18,9 @@ import {
   Gauge,
   Keyboard,
   Brain,
-  Mic,
   Component,
   Puzzle,
   Heading,
-  BellRing,
   Plug,
   RotateCcw,
   Wrench,
@@ -51,8 +49,6 @@ export interface Section {
 export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Section[] = []): Section[] => [
   { id: 'general', label: t('常规'), icon: Settings2, group: t('通用') },
   { id: 'shortcuts', label: t('快捷键'), icon: Keyboard, group: t('通用') },
-  // 语音输入和朗读共用识别库，合成一页（2026-12-10）；旧 id read-aloud 由 MERGED_SECTIONS 落到这里
-  { id: 'speech', label: t('语音'), icon: Mic, group: t('通用'), aliases: ['语音输入', '语音朗读', '朗读'] },
   // 工作总结（日报 / 周报）的写法和操作偏好，存 settings.summary（ADR 0101）
   { id: 'summary', label: t('工作总结'), icon: NotebookPen, group: t('通用'), aliases: ['日报', '周报', '报告'] },
   { id: 'fonts', label: t('主题与字体'), icon: Type, group: t('外观'), aliases: ['外观', '配色'] },
@@ -102,7 +98,6 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   { id: 'network', label: t('网络与代理'), icon: Network, group: t('连接') },
   // 外部 CLI 的授权（GitHub CLI 等），以后加新的授权工具只加定义
   { id: 'integrations', label: t('账号授权'), icon: ShieldCheck, group: t('连接'), aliases: ['授权'] },
-  { id: 'notify-channels', label: t('通知渠道'), icon: BellRing, group: t('连接') },
   { id: 'plugins', label: t('插件'), icon: Puzzle, group: t('扩展') },
   // 开着的插件各占一页，和 Agent 一样左栏一项、二级列表分开展示（PluginParamsNav.tsx）
   { id: pp.PLUGIN_PARAMS, label: t('插件参数'), icon: SlidersHorizontal, group: t('扩展') },
@@ -122,8 +117,8 @@ export const KNOWLEDGE_SECTIONS: Record<string, string> = {
 }
 /** 设置搜索命中「知识」里的设置项时要打开的节：能搜到的设置项（开关、数值）都在经验页签里，全局教训的条目不进索引 */
 export const ROW_SECTION: Record<string, string> = { knowledge: 'experience' }
-/** 合进别的页的旧节 id（2026-12-10）：openSettings('read-aloud') 这类旧入口打开合并后的那一页 */
-export const MERGED_SECTIONS: Record<string, string> = { 'read-aloud': 'speech', tags: 'categories' }
+/** 合进别的页的旧节 id（2026-12-10）：openSettings('tags') 这类旧入口打开合并后的那一页 */
+export const MERGED_SECTIONS: Record<string, string> = { tags: 'categories' }
 /** 节 id 落到左栏哪一项 */
 export const sectionOf = (id: string) => KNOWLEDGE_SECTIONS[id] ?? MERGED_SECTIONS[id] ?? id
 

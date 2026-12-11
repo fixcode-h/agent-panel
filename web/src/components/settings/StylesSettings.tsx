@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Skeleton } from '@/components/ui/motion'
 import { toast } from '@/lib/toast'
-import { Box, ChevronRight, Copy, Gamepad2, Globe, ImagePlus, Loader2, Trash2, X } from 'lucide-react'
+import { ChevronRight, Copy, Gamepad2, Globe, ImagePlus, Loader2, Trash2, X } from 'lucide-react'
 import { PROMPT_CATEGORY_LABEL, type SavedStyle, type SavedStyleInput, type StyleKind } from '@shared/style-types'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -13,7 +13,6 @@ import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
 import { t } from '@shared/i18n'
 import { StyleThumb, styleImageSrc } from '@/components/ui/style-thumb'
-import { StyleRulesEditor } from './StyleRulesEditor'
 
 /** 风格分类的名字：静态写出来，文案检查才认得 */
 const catLabel = (c: keyof typeof PROMPT_CATEGORY_LABEL) =>
@@ -27,10 +26,9 @@ const catLabel = (c: keyof typeof PROMPT_CATEGORY_LABEL) =>
   })[c]
 
 /** 风格类别的名字和图标 */
-const KINDS: { kind: StyleKind; title: () => string; icon: typeof Box }[] = [
+const KINDS: { kind: StyleKind; title: () => string; icon: typeof Gamepad2 }[] = [
   { kind: 'game', title: () => t('游戏 UI'), icon: Gamepad2 },
   { kind: 'web', title: () => t('网页 UI'), icon: Globe },
-  { kind: 'model', title: () => t('3D 模型'), icon: Box },
 ]
 const kindOf = (k: StyleKind) => KINDS.find((x) => x.kind === k) ?? KINDS[0]!
 
@@ -44,7 +42,7 @@ const toDataUrl = (b: Blob) =>
   })
 
 /**
- * 设置里的风格库：UI 设计存下来的整体风格和 3D 模型（Blender 建模）的风格，可以改名、改说明、换参考图、删掉。
+ * 设置里的风格库：UI 设计存下来的整体风格，可以改名、改说明、换参考图、删掉。
  * 新的设计还没定风格时，AI 会把同类的风格作为选项；设计里也能直接套用；模型设计对话新建时选一个模型风格
  */
 export function StylesSettings() {
@@ -81,7 +79,6 @@ export function StylesSettings() {
         summary: s.summary,
         en: s.en,
         prompts: s.prompts,
-        rules: s.rules,
       })
       // 内置风格的参考图随程序打包：转存一份到自己的风格上，复制出来的也有图
       const src = styleImageSrc(s)
@@ -102,7 +99,7 @@ export function StylesSettings() {
     <div className="flex flex-col gap-6 pt-2">
       <p className="text-body leading-relaxed text-muted">
         {t(
-          '风格库分三类：游戏 UI、网页 UI 给 UI 设计用，3D 模型给 Blender 建模用（约定造型、拓扑、材质这些，建模前选一个）。程序内置了一批常用风格（只读，可以复制成自己的再改），每个都有参考图，点缩略图看大图；自己的风格可以换参考图。',
+          '风格库分两类：游戏 UI、网页 UI，给 UI 设计用。程序内置了一批常用风格（只读，可以复制成自己的再改），每个都有参考图，点缩略图看大图；自己的风格可以换参考图。',
         )}
       </p>
       {/* 三类风格分开：每类里自己存的在前，内置的在后 */}
@@ -132,9 +129,7 @@ export function StylesSettings() {
               ))
             ) : (
               <EmptyPanel size="sm" className="text-footnote leading-relaxed">
-                {kind === 'model'
-                  ? t('还没有自己的模型风格：复制一个内置的来改。')
-                  : t('还没有自己的风格：在 UI 设计的风格设置里点「存到风格库」，或复制一个内置的来改。')}
+                {t('还没有自己的风格：在 UI 设计的风格设置里点「存到风格库」，或复制一个内置的来改。')}
               </EmptyPanel>
             )}
             <h4 className="pt-2 text-footnote font-medium text-subtle">{t('内置风格')}</h4>
@@ -183,7 +178,6 @@ function StyleCard({
 }) {
   const [open, setOpen] = useState(false)
   const { icon: Icon, title } = kindOf(s.kind)
-  const model = s.kind === 'model'
   return (
     <Card>
       <div className="flex items-start gap-3 px-4 pt-3.5">
@@ -253,14 +247,9 @@ function StyleCard({
         className="flex w-full cursor-pointer items-center gap-1 px-4 pt-1 pb-3 pl-[124px] text-left text-footnote text-subtle hover:text-fg"
       >
         <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-90')} />
-        {model ? t('约束要点（{n} 条，交给 Agent 的建模和材质要求）', { n: s.rules.length }) : t('发给 AI 的英文描述')}
+        {t('发给 AI 的英文描述')}
       </button>
-      {open && model && (
-        <div className="px-4 pb-4 pl-[124px]">
-          <StyleRulesEditor rules={s.rules} readOnly={readOnly} onChange={(rules) => onPatch?.({ rules })} />
-        </div>
-      )}
-      {open && !model && (
+      {open && (
         <div className="px-4 pb-4 pl-[124px]">
           <Textarea
             defaultValue={s.en}

@@ -34,3 +34,4 @@
 - 轻量应用服务器没有安全组，放行写进它的防火墙（`ListFirewallRules` / `CreateFirewallRule`），配置里 `aliyun.kind` 区分 `ecs` / `swas`。
 - 登录状态变化在网页里发一个窗口事件（`web/src/lib/integrations/changed.ts`），frp 页听到就重取状态，不轮询。
 - 没在真实阿里云账号上跑过：OAuth 登录要 RAM 管理员先把身份分配给阿里云 CLI 应用；CLI 的输出和轻量服务器接口按文档和源码写的。
+- 一键安装没有 winget / brew 时（用户 2026-12-11 在 Windows 上遇到），面板自己下载：定义里 `download` 按「平台-架构」写官方地址（阿里云 CDN 在前，GitHub Release 按下载来源设置走镜像在后）和 SHA256，`server/update/fetch-binary.ts` 下载、核对、解压到数据目录 `bin/`，安装任务带进度。找到的工具不在 PATH 里时把目录补进面板进程的 PATH，Agent 的子进程继承后能直接用。阿里云 CLI 钉在 3.6.3，升级要连四个包的校验值一起换。

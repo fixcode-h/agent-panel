@@ -1,4 +1,10 @@
-import { INTEGRATIONS, getIntegration, type IntegrationLoginJob, type IntegrationView } from '@shared/integrations'
+import {
+  INTEGRATIONS,
+  getIntegration,
+  type IntegrationInstallJob,
+  type IntegrationLoginJob,
+  type IntegrationView,
+} from '@shared/integrations'
 
 /**
  * 在线演示里的授权：不碰本机的 gh、cloudflared，模拟一次浏览器授权过程。
@@ -7,13 +13,41 @@ import { INTEGRATIONS, getIntegration, type IntegrationLoginJob, type Integratio
 const authed = new Set<string>()
 const jobs = new Map<string, IntegrationLoginJob>()
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
+/** 演示一开始没装的工具：阿里云 CLI 用来演示「没有 winget 时面板自己下载」的一键安装 */
+const missing = new Set(['aliyun'])
+const installs = new Map<string, IntegrationInstallJob>()
+
+/** 一键安装：没有 winget，面板自己下载（进度一点点涨），装完算已安装 */
+function startInstall(id: string): IntegrationInstallJob {
+  const def = getIntegration(id)
+  const job: IntegrationInstallJob = {
+    integration: id,
+    status: 'running',
+    method: `下载 ${def?.command ?? id} ${def?.download?.version ?? ''}（核对 SHA256）`,
+    output: '> 下载到数据目录\n从 aliyuncli.alicdn.com 下载\n',
+    percent: -1,
+    startedAt: Date.now(),
+  }
+  installs.set(id, job)
+  let n = 0
+  const timer = setInterval(() => {
+    n += 20
+    job.percent = Math.min(100, n)
+    if (n < 120) return
+    clearInterval(timer)
+    job.status = 'done'
+    job.percent = undefined
+    missing.delete(id)
+  }, 500)
+  return { ...job }
+}
 
 const VERSION: Record<string, string> = {
   github: 'gh version 2.97.0（演示）',
   cloudflared: 'cloudflared version 2026.1.0（演示）',
   vercel: 'Vercel CLI 65.2.0（演示）',
   feishu: 'lark-cli version 1.0.100（演示）',
-  aliyun: '3.6.1（演示）',
+  aliyun: '3.6.3（演示）',
 }
 
 /** 演示里授权后显示的账号：和真实后端的 account 一样，认不出时留空 */
@@ -26,6 +60,8 @@ const ACCOUNT: Record<string, string> = {
 
 /** 演示里这个工具授权了没有：别的演示后端（远程桌面列阿里云服务器）按它决定 */
 export const demoIntegrationAuthed = (id: string) => authed.has(id)
+/** 演示里这个工具装了没有 */
+export const demoIntegrationInstalled = (id: string) => !missing.has(id)
 
 /** 演示里的备用登录信息：只在内存里，和真实后端一样只回末 4 位 */
 const creds = new Map<string, Record<string, string>>()
@@ -51,8 +87,8 @@ const view = (id: string): IntegrationView => {
     docsUrl: def.docsUrl ?? '',
     installHint: Object.values(def.install)[0] ?? '',
     canInstall: !!def.setup,
-    installed: true,
-    version: VERSION[def.id] ?? '演示',
+    installed: !missing.has(def.id),
+    version: missing.has(def.id) ? '' : (VERSION[def.id] ?? '演示'),
     authed: on,
     account: on ? (ACCOUNT[def.id] ?? '') : '',
     browserAuth: def.auth.login.length > 0,
@@ -153,8 +189,11 @@ export function demoIntegrations(method: string, seg: string[], body: any): unkn
     }
     return credHints(id)
   }
-  // 演示里都当已安装，不会走到一键安装
-  if (action === 'install') return null
+  if (action === 'install') {
+    if (method === 'POST') return startInstall(id)
+    const job = installs.get(id)
+    return job ? { ...job } : null
+  }
   if (action === 'logout' && method === 'POST') {
     authed.delete(id)
     jobs.delete(id)

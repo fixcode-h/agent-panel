@@ -21,7 +21,7 @@ import {
   type FrpStep,
 } from '@shared/tools/frp/schema'
 import { fail } from './demo-http'
-import { demoIntegrationAuthed } from './demo-integrations'
+import { demoIntegrationAuthed, demoIntegrationInstalled } from './demo-integrations'
 
 const HOST = '203.0.113.24'
 const TOKEN = 'demo-token-7f3a'
@@ -98,7 +98,7 @@ function overview(): FrpOverview {
     job: st.job,
     windows: true,
     aliyunCli: {
-      installed: true,
+      installed: demoIntegrationInstalled('aliyun'),
       authed: demoIntegrationAuthed('aliyun'),
       account: demoIntegrationAuthed('aliyun') ? '1234567890123456:user/demo' : '',
     },

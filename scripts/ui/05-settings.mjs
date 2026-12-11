@@ -128,14 +128,9 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await check(p, '设置-知识-经验', ['启用经验'])
   await p.getByRole('tab', { name: '教训' }).click()
   await check(p, '设置-知识-回到教训', ['改了提示词或界面文案'])
-  // 语音输入和朗读合成「语音」一页（2026-12-10）：朗读的引擎、音色、语速、试听在下半页，下面列开源的 Kokoro 模型可以下载
-  await p.getByRole('button', { name: '语音', exact: true }).first().click()
-  await check(p, '设置-语音朗读', ['朗读引擎', '语速', 'Kokoro v1.1 中文（int8）'])
-  await p
-    .getByRole('radio', { name: '本机模型' })
-    .click()
-    .catch(() => {})
-  await check(p, '设置-语音朗读-本机模型', ['音色', '还没下载模型'])
+  // 语音输入和朗读 2026-12-11 删掉了：设置左栏不该再有「语音」
+  if (await p.getByRole('dialog').getByRole('button', { name: '语音', exact: true }).count())
+    errors.push('设置：左栏还有「语音」')
   await p.getByRole('button', { name: '主题与字体', exact: true }).click()
   await check(p, '设置-外观', ['配色', 'Claude Code（默认）', 'Claude', '中性', 'Maple Mono NL', '字间距', '空格宽度'])
   // 换配色：html 上挂 data-palette，主按钮颜色跟着变；默认的「Claude Code」挂 code，只有「Claude」配色不挂属性

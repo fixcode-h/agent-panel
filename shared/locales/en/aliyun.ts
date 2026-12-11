@@ -42,4 +42,11 @@ export const EN_ALIYUN: Record<string, string> = {
     'No ECS instance or Simple Application Server with public IP {ip} in this Alibaba Cloud account',
   '没填 AccessKey、也没在账号授权里登录阿里云：请在控制台手动放行':
     'No AccessKey and not signed in to Alibaba Cloud under Accounts: open the ports in the console by hand',
+  // 一键安装没有包管理器时面板自己下载（server/update/fetch-binary.ts，阿里云 CLI 先用上）
+  '这个系统没有可以直接下载的 {name}': 'No direct download of {name} for this system',
+  '下载 {command} {version}（核对 SHA256）': 'Downloading {command} {version} (checking SHA256)',
+  '从 {source} 下载': 'Downloading from {source}',
+  '下载 {name} 失败，试过的来源都不行：{list}。可以在「设置 · 网络与代理 · GitHub 下载来源」里加镜像。':
+    'Downloading {name} failed; every source was tried: {list}. You can add a mirror under Settings · Network & proxy · GitHub download sources.',
+  '{name} 里没有 {entry}': '{entry} is not in {name}',
 }

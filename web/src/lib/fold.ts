@@ -269,19 +269,6 @@ const busy = (list: TaskMessage[]) =>
     m.role === 'agent' ? !!m.text.trim() || m.tools.some((x) => toolRole(x) !== 'wrap' || !!x.failed) : true,
   )
 
-/**
- * 这一段收尾后留在折叠外面的回复文字，朗读只念这些：折叠起来的思考、工具调用和短说明不念。
- * 还没有带正文的回复时是空串
- */
-export function unfoldedText(msgs: TaskMessage[], prefs?: DisplayPrefs) {
-  const { flat, items } = foldLayout(msgs, undefined, prefs)
-  if (flat) return ''
-  return items
-    .flatMap((x) => (x.kind === 'agent' ? [replyText(x.msg).trim()] : []))
-    .filter(Boolean)
-    .join('\n\n')
-}
-
 /** 不变量（ADR 0090）：必显的话一定不在折叠里。测试和开发版都查，返回违反的消息 id */
 export function pinnedInFolds(items: FoldItem[], isPinnedText: (m: TaskMessage) => boolean) {
   return items

@@ -26,7 +26,6 @@ import { demoDesign } from './demo-stage-report'
 import { retractChat, syncChat } from '@shared/bug/chat'
 import { demoEvidence } from './demo-evidence'
 import { demoProbe, demoProbeFound } from './demo-probe'
-import { demoSpeech, demoTts } from './demo-speech'
 import { demoRestart } from './demo-restart'
 import { bugBriefs } from '@shared/bug/overview'
 import { agentFlowBriefs } from '@shared/agents/flow-briefs'
@@ -1896,8 +1895,6 @@ async function route(method: string, url: string, body: unknown): Promise<unknow
   if (res === 'model-catalog') return demoModelCatalog(method, id, d.settings)
   if (res === 'tool-gateway') return demoToolGateway(method, seg, query, body)
   if (res === 'mcp-proxy') return demoMcpProxy(method, seg, query, body)
-  if (res === 'speech') return demoSpeech(method, seg)
-  if (res === 'tts') return demoTts(method, seg)
   if (res === 'plugins') return demoPlugins(method, id)
   if (res === 'mcp-catalog') return demoMcpCatalog(method, id, body)
   if (res === 'project-capabilities' && id === 'probe') return demoCapabilities(body)

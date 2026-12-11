@@ -29,7 +29,6 @@ export const WEB_HOST_MODULES: Record<string, () => Promise<object>> = {
   'shared/sheet-diff': () => import('@shared/sheet-diff'),
   'shared/sheet-header': () => import('@shared/sheet-header'),
   'shared/style-types': () => import('@shared/style-types'),
-  'shared/style/rules-text': () => import('@shared/style/rules-text'),
   'shared/styles': () => import('@shared/styles'),
   'shared/task': () => import('@shared/task'),
   'shared/text': () => import('@shared/text'),
