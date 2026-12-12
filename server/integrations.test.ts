@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { INTEGRATIONS, authState, getIntegration, type Platform } from '../shared/integrations.ts'
+import { INTEGRATIONS, authState, getIntegration, logoutArgs, type Platform } from '../shared/integrations.ts'
 
 const PLATFORMS: Platform[] = ['win32', 'darwin', 'linux']
 
@@ -136,4 +136,18 @@ test('阿里云：GetCallerIdentity 认账号，configure 按提示逐个作答�
   ])
     f2(chunk)
   assert.deepEqual(oauth, ['\n', '\n', '\n'])
+
+  // 退出：删掉当前配置（读 ~/.aliyun/config.json 的 current），读不到时用 default
+  assert.deepEqual(logoutArgs(def, '1234567890123456:user/dev', { profile: 'work' }), [
+    'configure',
+    'delete',
+    '--profile',
+    'work',
+  ])
+  assert.deepEqual(def.auth.logoutVars?.profile, { file: '.aliyun/config.json', key: 'current', fallback: 'default' })
+
+  // {account} 没有账号时去掉，有就换上
+  const gh = getIntegration('github')!
+  assert.deepEqual(logoutArgs(gh, ''), ['auth', 'logout', '--hostname', 'github.com', '--user'])
+  assert.deepEqual(logoutArgs(gh, 'me').at(-1), 'me')
 })

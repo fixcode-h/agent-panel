@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { Hono } from 'hono'
@@ -9,6 +9,7 @@ import {
   authState,
   binaryAsset,
   getIntegration,
+  logoutArgs,
   type Integration,
   type IntegrationInstallJob,
   type IntegrationLoginJob,
@@ -405,6 +406,19 @@ async function loginWithToken(id: string, token: string): Promise<IntegrationVie
   return now
 }
 
+/** 退出命令要的值：按 logoutVars 从 CLI 自己的 JSON 配置里读，读不到用 fallback */
+async function readLogoutVars(def: Integration): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  for (const [name, v] of Object.entries(def.auth.logoutVars ?? {})) {
+    const json = await readFile(path.join(homedir(), v.file), 'utf8')
+      .then((s) => JSON.parse(s) as Record<string, unknown>)
+      .catch(() => ({}) as Record<string, unknown>)
+    const val = json[v.key]
+    out[name] = typeof val === 'string' && val ? val : v.fallback
+  }
+  return out
+}
+
 async function logout(id: string): Promise<IntegrationView> {
   // 换了账号或退出：面板自己带的令牌也要重新取
   clearIntegrationToken()
@@ -416,8 +430,7 @@ async function logout(id: string): Promise<IntegrationView> {
   if (def.auth.logoutFile) {
     await rm(credentialFile(def), { force: true })
   } else {
-    // 有的工具在多个账号时要指定退出哪一个；没有账号信息时去掉这个参数
-    const args = (def.auth.logout ?? []).flatMap((a) => (a === '{account}' ? (now.account ? [now.account] : []) : [a]))
+    const args = logoutArgs(def, now.account, await readLogoutVars(def))
     const r = await runProcess({
       command: commandPath(def) ?? def.command,
       args,
