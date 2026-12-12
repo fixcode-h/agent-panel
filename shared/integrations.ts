@@ -59,8 +59,13 @@ export interface Integration {
      * 给了它就不再「1.5 秒后敲一下回车」：一问一读的 CLI 多敲一个回车会被下一个问题读走
      */
     prompts?: { match: RegExp; reply: string }[]
-    /** 退出登录 */
+    /** 退出登录；{account} 换成当前账号（没有时去掉这一项），{名字} 换成 logoutVars 里读出的值 */
     logout?: string[]
+    /**
+     * 退出命令要的、从 CLI 配置文件里读的值（例如阿里云要 --profile <当前配置名>）：
+     * file 相对用户目录、是 JSON，key 是顶层字段名；文件没有或读不出时用 fallback
+     */
+    logoutVars?: Record<string, { file: string; key: string; fallback: string }>
     /** 退出登录就是删掉这个文件（相对用户目录），没有退出命令时用它 */
     logoutFile?: string
     /** 从检测输出里认出账号：第一个捕获组是账号名 */
@@ -434,7 +439,8 @@ const feishu: Integration = {
  * - configure 一问一读（每问新建一个读取缓冲），所以按提示逐个作答（prompts），不能一次把答案全写进 stdin
  * - 浏览器授权是 OAuth 模式（3.0.299 起）：打开登录页、回调到本机 127.0.0.1:12345–12349；只有 RAM 管理员分配过的身份能登
  * - 没有查状态的子命令，用 sts GetCallerIdentity：已登录时退出 0、输出带 AccountId / Arn
- * - 没有退出登录的子命令：要删就在终端里 aliyun configure delete --profile <名字>
+ * - 没有退出登录的子命令：退出就是 configure delete 删掉当前配置（~/.aliyun/config.json 的 current，
+ *   登录时没指定 --profile 写的就是它）；还有别的配置时 aliyun 会切到下一个，仍登录着就如实报出来
  */
 /** 面板自己下载的阿里云 CLI 版本：换版本时把下面四个包的 SHA256 一起换掉 */
 const ALIYUN_CLI = '3.6.3'
@@ -521,6 +527,8 @@ const aliyun: Integration = {
       { match: /Default Region Id \[[^\]]+\]:\s*$/, reply: '' },
       { match: /Default Language \[zh\|en\][^\n]*:\s*$/, reply: '' },
     ],
+    logout: ['configure', 'delete', '--profile', '{profile}'],
+    logoutVars: { profile: { file: '.aliyun/config.json', key: 'current', fallback: 'default' } },
     // Arn 形如 acs:ram::<账号 ID>:user/<名字>，账号 ID 和身份一起显示
     account: /"Arn"\s*:\s*"acs:ram::([^"]+)"/,
     hint: t(
@@ -533,6 +541,18 @@ const aliyun: Integration = {
 export const INTEGRATIONS: Integration[] = [github, cloudflared, vercel, feishu, aliyun]
 
 export const getIntegration = (id: string) => INTEGRATIONS.find((x) => x.id === id)
+
+/**
+ * 退出命令的参数：{account} 换成当前账号（没有就去掉这一项，有的工具只在多账号时要指定），
+ * 其他 {名字} 换成 vars 里的值（服务端按 logoutVars 从配置文件读）。纯函数，单测直接验。
+ */
+export function logoutArgs(def: Integration, account: string, vars: Record<string, string> = {}): string[] {
+  return (def.auth.logout ?? []).flatMap((a) => {
+    if (a === '{account}') return account ? [account] : []
+    const m = /^\{(\w+)\}$/.exec(a)
+    return m && m[1] in vars ? [vars[m[1]]] : [a]
+  })
+}
 
 /**
  * 检测输出 → 是否已登录、登录着哪个账号。
