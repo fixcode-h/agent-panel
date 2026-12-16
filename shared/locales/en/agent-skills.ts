@@ -95,4 +95,5 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   不带: 'Not passed',
   '密钥只在面板启动 {cli} 时用环境变量带过去，{cli} 自己的配置文件里不留密钥，以前写进去的会清掉。在终端里直接运行 {cli} 时用它自己的登录。':
     "The key is passed in an environment variable only when the panel starts {cli}. {cli}'s own config file keeps no key, and one written there earlier is removed. {cli} run in a terminal uses its own sign-in.",
+  'Codex 没有认面板带过去的信任': 'Codex did not accept the trust the panel passed',
 }

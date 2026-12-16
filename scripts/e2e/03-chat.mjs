@@ -246,8 +246,8 @@ await runShard('对话与续接', async (api) => {
   )
   await call('DELETE', `/tasks/${hk.id}`)
 
-  // Codex（ADR 0049 第三期）：钩子用 -c 传，开始前面板只把自己的转发脚本记成信任，信任过的钩子才会跑
-  step('Codex 的结束前钩子：先信任面板自己的钩子，同一轮里拦住自检一次，不另发提醒')
+  // Codex（ADR 0049 第三期）：钩子用 -c 传，面板把自己那几条的信任也用 -c 带过去，信任过的钩子才会跑
+  step('Codex 的结束前钩子：信任随参数带过去，同一轮里拦住自检一次，不另发提醒')
   rmSync(`${log}.hook`, { force: true })
   rmSync(`${log}.trust`, { force: true })
   // 钩子按 CLI 定义里的 minVersion 装（Codex 实测过的是 0.166）：假 CLI 默认报 0.0.1，这里报一个够的版本再重新检测
@@ -263,17 +263,8 @@ await runShard('对话与续接', async (api) => {
   await waitDone(cx.id)
   await sleep(3000)
   const cxNow = await call('GET', `/tasks/${cx.id}`)
-  const trust = existsSync(`${log}.trust`)
-    ? readFileSync(`${log}.trust`, 'utf8')
-        .trim()
-        .split('\n')
-        .filter(Boolean)
-        .map((l) => JSON.parse(l))
-    : []
-  assert.ok(
-    trust.some((x) => x.keyPath === 'hooks.state."/<session-flags>/config.toml:stop:0:0".trusted_hash'),
-    `信任了面板的 Stop 钩子：${JSON.stringify(trust)}`,
-  )
+  // 信任随启动参数带过去（ADR 0104）：面板不再往 Codex 的配置里写信任
+  assert.ok(!existsSync(`${log}.trust`), '没有用 config/batchWrite 写 Codex 的配置')
   assert.equal(cxNow.messages.filter((m) => m.panel === 'hook').length, 1, '拦了一次')
   assert.equal(cxNow.messages.filter((m) => m.panel === 'nudge').length, 0, '钩子拦过的不再另发提醒')
   assert.match(cxNow.messages.filter((m) => m.role === 'agent').at(-1).text, /SELF_CHECK_GOT/, '同一轮里接着答了自检')

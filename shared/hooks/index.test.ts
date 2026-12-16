@@ -108,7 +108,7 @@ test('Pi、Command Code 写在面板每轮装的扩展里，CLI 定义只声明�
 
 test('Codex：钩子写成 -c 参数，命令引用转发脚本的环境变量（每轮相同，信任一次就够），只装有人用的事件', () => {
   const spec = getCli('codex')!.hooks!
-  assert.equal(spec.trust, 'rpc')
+  assert.ok(spec.trustArgs?.args.some((a) => a.includes('{entries}')))
   const { args, files, env } = hookInstall(spec, 'C:\\tmp\\run1', ['turn.beforeEnd', 'context.restored'])
   assert.equal(args.length, 4)
   assert.match(args[1], /^hooks\.Stop=/)

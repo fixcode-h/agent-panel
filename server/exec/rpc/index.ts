@@ -1,7 +1,7 @@
 import type { BuildOptions, CliDefinition } from '../../../shared/clis.ts'
 import { RpcSpec } from '../../../shared/cli-spec.ts'
 import { t } from '../../../shared/i18n.ts'
-import { HOOK_SCRIPT_ENV, HOOK_URL_ENV } from '../../../shared/hooks/index.ts'
+import { hasPanelHooks } from './hook-trust.ts'
 import { parserFor, type CliEvent } from '../parsers.ts'
 import { claudeAdapter } from './claude.ts'
 import { codexAdapter } from './codex.ts'
@@ -37,10 +37,8 @@ export function rpcSessionFor(def: CliDefinition, o: RpcRunOptions): RpcSession 
           cwd: o.cwd,
           input: o.input,
           images: o.images,
-          // 这一轮装了面板的钩子（参数里引用了转发脚本的环境变量）、定义说要按协议信任时，开始前先信任
-          trustHooks:
-            def.hooks?.trust === 'rpc' &&
-            (o.build.extraArgs ?? []).some((x) => x.includes(HOOK_SCRIPT_ENV) || x.includes(HOOK_URL_ENV)),
+          // 这一轮装了面板的钩子、定义说钩子要先信任时，开始前查一遍信任带进去了没有
+          trustHooks: !!def.hooks?.trustArgs && hasPanelHooks(o.build.extraArgs ?? []),
         })
       : rpc.kind === 'claude'
         ? claudeAdapter({ cwd: o.cwd, input: o.input, images: o.images, parse: parser })
