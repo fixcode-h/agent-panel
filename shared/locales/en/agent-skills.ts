@@ -129,6 +129,7 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   只清理: 'Cleanup only',
   // 升级后的清理提示（ADR 0104）
   钩子信任: 'Hook trust',
+  '自定义 API 的提供方': 'Custom API provider',
   自带技能的旧副本: 'Old copy of a bundled skill',
   '删掉了面板写的 {n} 条': 'Removed {n} entries the panel wrote',
   '已删掉，换回了你原来的文件': 'Removed, and your original file was put back',

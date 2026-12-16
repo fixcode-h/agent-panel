@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-// 数据目录和 Pi 的配置目录都换成临时的：prepareAuth 会真的读写 models.json，不能碰本机配置
+// 数据目录和 Pi 的配置目录都换成临时的：prepareAuth 会真的读写 models.json，不能碰本机配置。
+// 面板里选的 API 写在面板自己目录的 cli-config/pi/models.json（由扩展登记给 Pi，ADR 0104 四期），不写 Pi 的目录
 const dataDir = mkdtempSync(path.join(tmpdir(), 'agent-panel-pi-config-'))
 const piDir = mkdtempSync(path.join(tmpdir(), 'agent-panel-pi-agent-'))
 process.env.AGENT_PANEL_DATA = dataDir
@@ -18,7 +19,8 @@ const { getSettings, saveSettings } = await import('./settings.ts')
 
 type Provider = { baseUrl?: string; models?: Array<{ baseUrl?: string }> }
 type Providers = Record<string, Provider>
-const modelsFile = path.join(piDir, 'models.json')
+const modelsFile = path.join(dataDir, 'cli-config', 'pi', 'models.json')
+mkdirSync(path.dirname(modelsFile), { recursive: true })
 const readModels = () => JSON.parse(readFileSync(modelsFile, 'utf8')) as { providers: Providers }
 /** Pi 的 schema：baseUrl 只在出现时要求至少 1 个字符，provider 和 models 条目都可以不带 */
 const urlsValid = (providers: Providers) =>
@@ -73,6 +75,12 @@ test('写 Pi 配置前只删空的 baseUrl 键，再写入合法 provider', asyn
   // 写进去的 provider 带非空地址，整份文件里每个 baseUrl 都合法
   assert.equal(providers.opendesign.baseUrl, 'https://amr-link.open-design.ai/v1')
   assert.ok(urlsValid(providers))
+  // Pi 自己的目录一个文件都没多；带这份模型表的扩展放在旁边，启动参数里用 -e 带上
+  assert.deepEqual(readdirSync(piDir), [])
+  const ext = path.join(path.dirname(modelsFile), 'agent-panel-api.ts')
+  assert.match(readFileSync(ext, 'utf8'), /registerProvider/)
+  const { cliSettings } = await import('../shared/settings.ts')
+  assert.deepEqual(cliSettings(await getSettings(), 'pi').apiArgs, ['-e', ext])
 })
 
 test('API 没有接口地址时不写 provider，并清掉面板以前写过的旧地址', async () => {

@@ -4,6 +4,7 @@
  * 定义里有对应字段才有这一条，改了定义这里跟着变。服务端的外写入口（server/cli/outside.ts）只放行这里算出来的种类，
  * 设置页照这份清单告诉用户「面板会动这个 Agent 的哪些地方」。
  */
+import { inPanelDir } from '../accounts.ts'
 import type { CliDefinition } from '../clis.ts'
 import { t } from '../i18n.ts'
 
@@ -41,8 +42,12 @@ export function outsideWrites(def: CliDefinition): OutsideWrite[] {
     // 自定义 API：CLI 只认配置文件的那部分（地址、模型列表），密钥不写；没有 edits 的 CLI 全走参数和环境变量
     add(
       'api-config',
-      api.edits.length ? 'api' : 'cleanup',
-      [...api.edits, ...api.configCleanup, ...api.accountEdits].map((e) => e.file),
+      api.edits.some((e) => !inPanelDir(e.file)) ? 'api' : 'cleanup',
+      // 写在面板自己目录里的（{panelDir}）不算外写；旧版本留在 CLI 配置里的那份（legacy）升级时清一次
+      [...api.edits, ...api.configCleanup, ...api.accountEdits]
+        .map((e) => e.file)
+        .concat(api.legacy ? [api.legacy.file, api.legacy.effortFile] : [])
+        .filter((f) => f && !inPanelDir(f)),
     )
   }
   const auth = def.auth

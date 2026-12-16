@@ -8,6 +8,11 @@ import { BROKEN_DIR, dataPath, onReset, readJson, writeJsonAtomic } from './stor
 import { applyServerLang } from './lang.ts'
 import { setApiLimits } from './cli/api-slots.ts'
 import { setEnabledPlugins } from '../shared/plugins/index.ts'
+import { setPanelCliDir } from '../shared/accounts.ts'
+
+// CLI 定义里写 {panelDir} 的配置文件（Pi 的模型表和扩展，ADR 0104 四期）落在面板自己的数据目录，不进 CLI 的目录。
+// 放在这里：所有算 CLI 启动参数的地方都先读设置
+setPanelCliDir(dataPath('cli-config'))
 
 const FILE = dataPath('settings.json')
 let cache: Settings | null = null // 模块状态：缓存，丢了重算

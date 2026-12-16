@@ -49,7 +49,7 @@ import { getSettings, saveSettings } from './settings.ts'
 import { detectApis } from './cli/api-detect.ts'
 import { mergedModelCatalog } from './cli/model-catalog-store.ts'
 import { parseToml } from './mcp-store.ts'
-import { dataPath, writeJsonAtomic, readJson } from './store.ts'
+import { dataPath, inDataDir, writeJsonAtomic, readJson } from './store.ts'
 import { writeCliConfigJson, writeCliConfigText } from './cli/config-write.ts'
 import { outsideScope } from './cli/outside.ts'
 import { applyEnvEdit } from './cli/env-edit.ts'
@@ -529,6 +529,20 @@ async function applyTomlEdit(e: JsonEdit, env: NodeJS.ProcessEnv) {
   await writeCliConfigText(file, next)
 }
 
+/** 随 API 配置放进面板目录的文本文件（Pi 的扩展）：内容没变不重写；不在面板目录里的不写（定义写错了） */
+async function writePanelFiles(files: { path: string; content: string }[]) {
+  for (const f of files) {
+    const file = path.resolve(f.path)
+    if (!inDataDir(file)) {
+      log.warn('accounts', 'API 配置的附带文件不在面板目录里，没有写', { file })
+      continue
+    }
+    if ((await readFile(file, 'utf8').catch(() => undefined)) === f.content) continue
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, f.content, 'utf8')
+  }
+}
+
 async function applyEdits(edits: JsonEdit[], env: NodeJS.ProcessEnv) {
   for (const e of edits) {
     if (e.format === 'toml') await applyTomlEdit(e, env)
@@ -601,46 +615,6 @@ async function writeModelEfforts(
     await mkdir(path.dirname(file), { recursive: true })
     await writeCliConfigJson(file, data)
   }
-}
-
-/**
- * 把每个模型的默认思考强度写进 CLI 启动时读的表（Pi settings.json 的 modelThinkingLevels）。
- * Pi 只在表里有这个模型时才按模型取，否则一律用 defaultThinkingLevel；面板每轮都传 --thinking，
- * 但在终端里直接用 Pi 时就和设置里配的对不上。API 设置里配过的优先，其次是模型目录的默认值；
- * 都没有、或这个强度模型不支持的不写。这个 provider 下已经不在 API 里的模型从表里删掉。
- */
-async function writeModelDefaultEfforts(def: CliDefinition, api: ApiConfig, provider: string, env: NodeJS.ProcessEnv) {
-  const spec = def.auth?.api?.modelDefaultEffort
-  if (!spec) return
-  const vars = apiVars(api, def.auth?.api?.wire, provider, def.auth?.api?.baseUrl)
-  const file = expand(fillTemplate(spec.file, vars), env)
-  // 文件在但读不出来（例如手写坏了）时不动，免得把用户别的设置覆盖掉
-  const data = (await readJsonFile(file)) ?? (existsSync(file) ? undefined : {})
-  if (!isObj(data)) return
-  const entries = await mergedModelCatalog().catch(() => [])
-  const prefix = apiModelPrefix(def.auth, api)
-  const keyOf = (model: string) => fillTemplate(spec.key, { ...vars, model })
-  const want: Record<string, string> = {}
-  for (const m of modelsForProtocol(api.models, api.protocol)) {
-    const info = apiModelInfo(m, api, entries)
-    const effort = api.modelEfforts?.[m] || (info.matched ? info.defaultEffort : '')
-    // 目录认识这个模型时只写它支持的强度；不认识时信用户自己配的
-    if (!effort || (info.matched && !info.entry?.efforts.includes(effort))) continue
-    want[keyOf(nativeModelId(m, prefix))] = effort
-  }
-  // 找到表所在的对象，没有就建
-  let table: Record<string, unknown> = data
-  for (const part of spec.at.split('.')) {
-    if (!isObj(table[part])) table[part] = {}
-    table = table[part] as Record<string, unknown>
-  }
-  const before = JSON.stringify(table)
-  const own = keyOf('')
-  for (const k of Object.keys(table)) if (own && k.startsWith(own) && !(k in want)) delete table[k]
-  Object.assign(table, want)
-  if (JSON.stringify(table) === before) return
-  await mkdir(path.dirname(file), { recursive: true })
-  await writeCliConfigJson(file, data)
 }
 
 /**
@@ -774,6 +748,8 @@ export async function prepareAuth(cliId: string, lastProvider?: string) {
         const injection = apiInjection(auth, cs.api)
         // 先删历史留下的空 baseUrl 键（Pi 的 models.json 一条空地址就让整份失效），再写本次配置
         await dropEmptyApiBaseUrls(def, injection.provider, cs.api, env)
+        // 启动参数里固定带着这个文件（Pi 的 -e 指向不存在的文件会直接退出）：地址没填时也要有
+        await writePanelFiles(injection.files)
         if (injection.missingBaseUrl) {
           // 地址为空：不写 API 配置，并把面板之前写进去的 provider 清掉，免得 Pi 继续用旧端点和密钥
           log.warn('accounts', 'API 没有接口地址，不写 CLI 配置并清掉旧 provider', { cli: cliId, api: cs.api.name })
@@ -784,7 +760,6 @@ export async function prepareAuth(cliId: string, lastProvider?: string) {
         // 密钥只用环境变量带给 CLI；以前写进配置文件的清掉
         await applyEdits(injection.configCleanup, env)
         await writeModelEfforts(def, cs.api, injection.provider, env, cs.command)
-        await writeModelDefaultEfforts(def, cs.api, injection.provider, env)
         await writeModelLimits(def, cs.api, injection.provider, env)
         await writeModelInput(def, cs.api, injection.provider, env)
         await pruneApiProviders(def, cs.api, injection.provider, env)

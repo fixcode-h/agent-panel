@@ -26,7 +26,7 @@ export function PluginContributions({
       icon: Plug,
       label: t('MCP 服务'),
       names: (manifest.mcp ?? []).map((m) => m.name),
-      // 每轮注入；CLI 定义里没有每轮注入的 Agent（例如 Pi）只能写进它的全局配置，所有项目都会加载
+      // 每轮注入；CLI 定义里没有每轮注入的 Agent（例如 Command Code）只能写进它的全局配置，所有项目都会加载
       note: t('每轮对话注入；不支持每轮注入的 Agent 退回全局写入'),
     },
     { icon: Server, label: t('托管进程'), names: (manifest.services ?? []).map((s) => s.id) },

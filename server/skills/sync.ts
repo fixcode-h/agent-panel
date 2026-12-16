@@ -8,6 +8,7 @@ import { log } from '../log.ts'
 import { reconcileAgentInstalls } from './agent-install.ts'
 import { cleanupOldStore } from './old-store.ts'
 import { runOutsideCleanup } from '../cli/outside-cleanup.ts'
+import { cleanFallbackMcpCopies, cleanLegacyApiProviders } from '../cli/legacy-cleanup.ts'
 import { cleanupOldGlobalDocs } from '../deploy.ts'
 import { moveFromLegacyRoot } from './store-move.ts'
 import { purgeTrash } from './trash.ts'
@@ -20,7 +21,11 @@ export function syncSkillsEverywhere() {
       const all = await entries()
       await moveFromLegacyRoot(all)
       await cleanupOldStore(all)
-      await runOutsideCleanup({ 'global-doc-1': cleanupOldGlobalDocs })
+      await runOutsideCleanup({
+        'global-doc-1': cleanupOldGlobalDocs,
+        'api-provider-1': cleanLegacyApiProviders,
+        'mcp-copy-1': cleanFallbackMcpCopies,
+      })
       await reconcileAgentInstalls()
       await purgeTrash()
     } catch (err) {

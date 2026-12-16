@@ -11,10 +11,13 @@ const KIND: Record<CleanupItem['kind'], () => string> = {
   'global-doc': () => t('全局说明'),
   'hook-trust': () => t('钩子信任'),
   'skill-copy': () => t('自带技能的旧副本'),
+  'api-provider': () => t('自定义 API 的提供方'),
+  'mcp-copy': () => t('MCP 工具'),
 }
 
 function resultText(i: CleanupItem) {
-  if (i.kind === 'hook-trust') return t('删掉了面板写的 {n} 条', { n: i.count ?? 1 })
+  if (i.kind === 'hook-trust' || i.kind === 'api-provider' || i.kind === 'mcp-copy')
+    return t('删掉了面板写的 {n} 条', { n: i.count ?? 1 })
   if (i.result === 'restored') return t('已删掉，换回了你原来的文件')
   if (i.result === 'trashed') return t('你改过，放进了回收站，30 天内可以找回')
   if (i.result === 'kept') return t('你改过，没有动，需要的话自己处理')

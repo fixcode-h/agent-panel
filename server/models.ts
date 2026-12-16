@@ -320,8 +320,10 @@ async function piThinkingLevels(def: CliDefinition, command: string, env: NodeJS
   const known = new Map<string, { reasoning?: boolean; thinkingLevelMap?: Record<string, unknown> }>()
   for (const [k, m] of await piBuiltinModels(def, command, env))
     known.set(k, { reasoning: m.reasoning, thinkingLevelMap: m.thinkingLevelMap })
-  const file = def.auth?.api?.modelReasoning?.file
-  if (file) {
+  // CLI 自己的模型表（用户自己配的提供方）和面板目录里的那份（面板里选的 API，由扩展登记）都要读
+  const api = def.auth?.api
+  for (const file of [api?.legacy?.file, api?.modelReasoning?.file]) {
+    if (!file) continue
     try {
       const j = JSON.parse(await readFile(expandHome(file), 'utf8'))
       for (const [provider, p] of Object.entries<any>(j?.providers ?? {})) {
@@ -349,10 +351,16 @@ async function piThinkingLevels(def: CliDefinition, command: string, env: NodeJS
   }
 }
 
-async function piModels(def: CliDefinition, command: string, env: NodeJS.ProcessEnv): Promise<Picked> {
+async function piModels(
+  def: CliDefinition,
+  command: string,
+  env: NodeJS.ProcessEnv,
+  apiArgs: string[],
+): Promise<Picked> {
   // --offline：只读本机的模型表，不去联网检查更新
   const [r, levels] = await Promise.all([
-    capture(command, ['--list-models', '--offline'], homedir(), env, 30_000),
+    // API 的参数要带上（Pi 的 -e 扩展）：面板里选的 API 不在 Pi 自己的配置里，不带就列不出来
+    capture(command, [...apiArgs, '--list-models', '--offline'], homedir(), env, 30_000),
     piThinkingLevels(def, command, env),
   ])
   // Pi 的模型表写在 stderr（stdout 是空的），错误信息和提示也在 stderr，合起来解析
@@ -565,13 +573,14 @@ async function modelsFromCli(
   def: CliDefinition,
   command: string,
   env: NodeJS.ProcessEnv,
+  apiArgs: string[] = [],
 ): Promise<CliModels | undefined> {
   if (def.modelsFrom === 'codex' || def.modelsFrom === 'commandcode') {
     const p = def.modelsFrom === 'codex' ? await codexModels(command, env) : await commandCodeModels(command, env)
     return { source: 'cli', models: p.models, efforts: [], auth: p.auth, from: p.from }
   }
   if (def.modelsFrom === 'pi') {
-    const p = await piModels(def, command, env)
+    const p = await piModels(def, command, env, apiArgs)
     return { source: 'cli', models: p.models, efforts: [], from: p.from }
   }
   if (def.modelsFrom === 'claude') {
@@ -670,7 +679,7 @@ export async function cliModels(id: string, refresh = false, mode?: ModelsMode):
     const st = (await detectClis()).find((c) => c.id === id)
     if (!st?.installed || !cs.enabled) return remember(applyCatalog(fallback))
     try {
-      const listed = await modelsFromCli(def, cs.command, childEnv(cs.env))
+      const listed = await modelsFromCli(def, cs.command, childEnv(cs.env), cs.apiArgs)
       if (!listed) return remember(applyCatalog(fallback))
       const byId = new Map(listed.models.map((m) => [m.id, m]))
       const models = fallback.models.map((m) => {

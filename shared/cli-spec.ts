@@ -122,10 +122,20 @@ export const McpStore = z.object({
     .object({
       /**
        * json：所有条目合成一段 { [key]: { 名字: 条目 } }，填进 args 的 {json}，整段参数只加一次；
-       * toml：每个条目的每个字段单独一组 args，{key} 是 key.名字.字段，{value} 是 TOML 写法的值
+       * toml：每个条目的每个字段单独一组 args，{key} 是 key.名字.字段，{value} 是 TOML 写法的值；
+       * file：CLI 只能从文件读（Pi 的扩展）时，把 content 写成这一轮临时目录里的 file，args 的 {file} 是它的路径；
+       *   content 里的 {servers} 换成 { 名字: 条目 } 的 JSON
        */
-      format: z.enum(['json', 'toml']),
+      format: z.enum(['json', 'toml', 'file']),
       args: z.array(z.string()).min(1),
+      /** format = file 时的文件名和内容模板 */
+      file: z.string().default(''),
+      content: z.string().default(''),
+      /**
+       * 这个 CLI 以前不能在启动时带、面板把库里的条目退回写进了它自己的配置：升级后把和库里同名且内容一样的那份清一次
+       * （server/cli/legacy-cleanup.ts）
+       */
+      fallbackCleanup: z.boolean().default(false),
       /** 为什么这样带（依据），只给人看 */
       why: z.string().default(''),
     })

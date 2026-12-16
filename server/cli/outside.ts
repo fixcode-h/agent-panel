@@ -10,7 +10,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { getCli } from '../../shared/clis.ts'
 import { allowsOutside } from '../../shared/cli/outside.ts'
-import { dataPath, readJson, writeJsonAtomic } from '../store.ts'
+import { dataPath, inDataDir, readJson, writeJsonAtomic } from '../store.ts'
 import { log } from '../log.ts'
 
 export interface OutsideEntry {
@@ -40,6 +40,8 @@ export const readOutsideLedger = async () => ((await readJson(LEDGER())) ?? {}) 
 
 /** 底层写函数在落盘前调：没有在 outsideScope 里就拒绝；记账失败不挡这次写 */
 export async function noteOutside(file: string): Promise<void> {
+  // 面板自己数据目录里的不是外写（CLI 定义里 {panelDir} 开头的配置文件），不记账也不要求说明种类
+  if (inDataDir(file)) return
   const s = scope.getStore()
   if (!s) throw new Error(`往面板外写文件要先说明是哪一种外写（outsideScope）：${file}`)
   const key = `${s.what}\n${file}`

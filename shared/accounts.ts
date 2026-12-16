@@ -539,8 +539,31 @@ export const CliAuth = z.object({
       env: z.record(z.string(), z.string()).default({}),
       /** 启动 CLI 时加的命令行参数：只放接口地址、provider 这类不算密钥的 */
       args: z.array(z.string()).default([]),
-      /** 改用 API 时要改的配置文件：只写 CLI 只认配置文件的部分（地址、模型列表），密钥写成对 env 的引用 */
+      /**
+       * 改用 API 时要改的配置文件：只写 CLI 只认配置文件的部分（地址、模型列表），密钥写成对 env 的引用。
+       * 路径以 {panelDir} 开头的在面板自己的数据目录里（ADR 0104 四期）：CLI 能在启动时从别处读配置的
+       * （Pi 的扩展）就放这里，不动 CLI 自己的目录，也不算外写
+       */
       edits: z.array(JsonEdit).default([]),
+      /**
+       * 和 edits 一起放进面板目录的文本文件：路径（以 {panelDir} 开头）→ 内容，都填模板。
+       * Pi 靠它放一个扩展，由 args 里的 -e 带上：扩展把面板目录里那份模型表登记成 Pi 的提供方
+       */
+      files: z.record(z.string(), z.string()).default({}),
+      /**
+       * 旧版本把提供方写在 CLI 自己的配置里的，升级后清一次（server/cli/outside-cleanup.ts）：
+       * file 里 at 这张表中 apiKey 字段是面板密钥变量引用（${panelKeyEnv}）的条目是面板写的，删掉；
+       * effortFile 的 effortAt 表里以「提供方/」开头的键跟着删
+       */
+      legacy: z
+        .object({
+          file: z.string(),
+          at: z.string(),
+          apiKey: z.string(),
+          effortFile: z.string().default(''),
+          effortAt: z.string().default(''),
+        })
+        .optional(),
       /** 清掉面板旧版本写进配置文件的密钥：密钥只走环境变量，配置文件里不留（ADR 0104，以前的「也写进配置文件」开关去掉了） */
       configCleanup: z.array(JsonEdit).default([]),
       /** 改回账号时要还原的配置文件 */
@@ -634,20 +657,6 @@ export const CliAuth = z.object({
         })
         .optional(),
       /**
-       * CLI 启动时按模型取默认思考强度的表（例如 Pi settings.json 的 modelThinkingLevels）：
-       * 把 API 设置里按模型配的默认强度（没配时用模型目录的默认值）写进去，直接在终端里用 CLI 也是这个强度。
-       * 不写表示不处理。
-       */
-      modelDefaultEffort: z
-        .object({
-          file: z.string(),
-          /** 表所在的位置，例如 modelThinkingLevels */
-          at: z.string(),
-          /** 表里的键，例如 {provider}/{model} */
-          key: z.string().default('{model}'),
-        })
-        .optional(),
-      /**
        * API 方式只保留一份接口配置：地址（忽略 /v1）和密钥都一样的旧 provider 删掉，
        * 保留正在用的。不写表示不处理。
        */
@@ -694,6 +703,18 @@ export const CliAuth = z.object({
 export type CliAuth = z.infer<typeof CliAuth>
 
 /**
+ * 面板自己放 CLI 配置的目录（<数据目录>/cli-config）：服务端启动时设。定义里写 {panelDir} 的文件落在这里，
+ * 浏览器和演示版不写文件，留空
+ */
+// 模块状态：运行时，服务端读设置的模块加载时设一次（server/settings.ts），重启后重新设
+let panelCliDir = ''
+export const setPanelCliDir = (dir: string) => {
+  panelCliDir = dir
+}
+/** 定义里的路径是不是面板自己目录里的（不算外写） */
+export const inPanelDir = (file: string) => file.startsWith('{panelDir}')
+
+/**
  * 填占位：{baseUrl}、{apiKey}、{name}、{id}、{protocol}、{wire}、{keyEnv}（Anthropic 协议按 authHeader 选 ANTHROPIC_API_KEY 或
  * ANTHROPIC_AUTH_TOKEN）；{x|json} 填成 JSON 字符串（带引号，写进 TOML 参数时用）。
  * {baseUrl} 用实际要用的地址：用户填了就用用户的，留空时用厂家按协议给的默认地址（见 apiBaseUrl）。
@@ -719,6 +740,7 @@ export function apiVars(
     wire: wire[api.protocol] ?? api.protocol,
     keyEnv: api.authHeader === 'bearer' ? 'ANTHROPIC_AUTH_TOKEN' : 'ANTHROPIC_API_KEY',
     panelKeyEnv: PANEL_KEY_ENV,
+    panelDir: panelCliDir,
   } as Record<string, string>
 }
 
@@ -831,6 +853,10 @@ export function apiInjection(auth: CliAuth, api: ApiConfig) {
       .filter((e) => e.key && e.value),
     args: spec.args.map((a) => fillTemplate(a, vars)),
     edits: missingBaseUrl ? [] : fill(spec.edits),
+    files: Object.entries(spec.files).map(([file, content]) => ({
+      path: fillTemplate(file, vars),
+      content: fillTemplate(content, vars),
+    })),
     configCleanup: fill(spec.configCleanup),
   }
 }

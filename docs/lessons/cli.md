@@ -49,3 +49,9 @@ paths: shared/clis.ts, shared/clis/**, shared/cli-spec.ts, shared/settings.ts, s
 - 起因：账号方式下保存设置会跑「清掉面板以前写的 API 配置」，`~/.claude/settings.json`、`~/.codex/config.toml` 不存在时被建成了空文件；加假主目录守护测试时才发现（8f8451a）。
 - 防线：`scripts/e2e/18-outside.mjs`（假主目录里四个 CLI 各跑一轮，多出的文件必须在外写清单里且记了账）。
 - 连带：改「会不会建文件」这类行为后，搜一遍端到端测试里直接 `readFileSync` 这些文件的地方（`scripts/e2e/14-accounts.mjs` 当时还按「文件一定在」读，CI 才红）；动了 `server/accounts.ts`、`server/cli/config-write.ts` 推送前要跑 `npm run test:e2e -- 14-accounts 18-outside`。守护测试比文件时要排除机器上别的工具在主目录里记的东西（CI 上 `gh` 写 `~/.local/state/gh`），本机没有不代表 CI 没有。
+
+## 把「写配置文件」换成「扩展 / 参数登记」：同一份数据两条路的默认值不一定一样
+
+- 规则：CLI 同一份配置能从文件读、也能从扩展或参数登记时，别假定两条路等价。换路之后用真 CLI 把「列模型」和「发一次请求」都跑一遍（本机起一个假的模型接口就行，不用账号），看缺省字段有没有被补上。
+- 起因：Pi 的自定义 API 从写 `models.json` 改成扩展里 `pi.registerProvider()`（ADR 0104 四期）。读文件时 Pi 会给模型条目补 `input`、`cost`、`contextWindow`，扩展登记的不补：只有 `id` 的条目 `--list-models` 直接报 `reading 'includes'`，发请求报 `reading 'tiers'`。在扩展里按同样的默认值补上才行。
+- 防线：扩展内容在 `shared/clis/pi.json` 的 `auth.api.files`；`server/accounts-pi-config.test.ts` 只核对文件和参数，补默认值这一步靠真 Pi 实跑，升级 Pi 后重跑一次。

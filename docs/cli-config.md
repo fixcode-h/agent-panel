@@ -27,7 +27,7 @@ Claude Code 的审批和提问都靠控制消息：启动参数 `--permission-pr
    能真正关掉思考的那一档标 `"off": true`（Pi 的 `off`、Codex 的 `none`、Claude Code 的 `off`），没有参数、要靠环境变量的写在这一档的 `env`；只是「不带思考参数」、接口照样会思考的不算，不要列；
    `tiers` 三档各配好默认的模型和强度。不要在代码里按 CLI 名字补档位。
 2. **模型**：模型从哪读（`modelsFrom` 或内置列表），上下文和最大输出能不能从 CLI 拿到，拿不到的补进[模型目录](./model-catalog.md)。
-3. **写回 CLI 自己的配置**（`auth.api.edits`）：CLI 靠模型条目判断能力时，配上 `modelEfforts` / `modelReasoning` / `modelDefaultEffort` / `modelLimits` / `modelInput`，
+3. **写回 CLI 自己的配置**（`auth.api.edits`）：CLI 靠模型条目判断能力时，配上 `modelEfforts` / `modelReasoning` / `modelLimits` / `modelInput`，
    写完用 CLI 自己的列表或界面核对能选几档。
 4. **参数和协议**：`args` 覆盖 model、effort、permission、resume、fork；常驻协议的握手、插话、中断、结束判断都有。角色说明能传文件的写 `systemPromptFileFlag`（Windows 上参数里不能带换行，见 `server/exec/process.ts`）；没有系统提示词参数、只能靠插件追加的写 `systemPromptMod`（Command Code 的 `--mod`，见下面「回复语言」）。
 5. **能力** `features`：压缩、自动压缩、分叉、插话（`steer` 或 `notes`）、「/命令」，按 CLI 实际支持的写，不支持的面板会走兜底做法。
@@ -372,8 +372,9 @@ Pi 1.3 自己也支持 MCP（`~/.pi/agent/mcp.json`，项目里的 `.pi/mcp.json
 
 - `format: "json"`：所有条目合成一段 `{ [key]: { 名字: 条目 } }` 填进 `args` 的 `{json}`，只加一次。Claude Code 用 `--mcp-config {json}`（可以给多次，和面板自己的那份并存）。
 - `format: "toml"`：每个条目的每个字段一组 `args`，`{key}` 是 `key.名字.字段`，`{value}` 是 TOML 写法的值。Codex 用 `-c {key}={value}`。
+- `format: "file"`：CLI 只能从文件读时，把 `content` 写成这一轮临时目录里的 `file`（`{servers}` 换成 `{ 名字: 条目 }` 的 JSON），`args` 的 `{file}` 是它的路径，跑完删。Pi 用它放一个调 `pi.registerMcpServer()` 的扩展，`-e {file}` 带上（ADR 0104 四期）。
 
-没写 `inject` 的 CLI（现在是 Command Code、Pi）对按项目的条目退回全局写入，「MCP 工具」页在条目下注明。
+没写 `inject` 的 CLI（现在只有 Command Code）对按项目的条目退回全局写入，「MCP 工具」页在条目下注明。
 从全局改成按项目时，能注入的 CLI 的全局配置里只清掉和条目内容一样的那份（面板写的），用户自己在 CLI 里另配的同名工具不动、在页面上标出来。
 和面板、插件这一轮的服务同名的条目不带（`server/exec/invoke.ts` 的 `projectMcpArgs`）。
 
@@ -501,6 +502,8 @@ CLI 的输出在存进 `job.output` 之前会清掉 ANSI 转义（`shared/ansi.t
 | `modelPrefix`              | 模型 ID 的 provider 前缀模板，例如 `{provider}/`；写进 provider 配置时会把重复的前缀去掉，执行旧的无前缀模型 ID 时会补上                                                                                                                                                                                       |
 | `env` / `args`             | 每次启动 CLI 时加的环境变量和参数。**密钥只走 `env`**（`{apiKey}`）：不写进配置文件，也不放进参数（参数会出现在进程列表里）；地址、provider 这类不算密钥的能用参数给就用参数（Codex 的 `-c model_providers.…`，值用 `{x\|json}` 转成 TOML 字符串）。`{panelKeyEnv}` 是面板放密钥的变量名 `AGENT_PANEL_API_KEY` |
 | `edits`                    | 切到 API 时改的配置文件，保存设置时写；`format` 可以是 `json`（默认）、`toml`、`env`；`merge: true` 时对象递归合并，保留已有配置                                                                                                                                                                               |
+| `files`                    | 和 `edits` 一起放进面板目录的文本文件（路径以 `{panelDir}` 开头 → 内容，都填模板）。`edits` 的路径以 `{panelDir}` 开头时写在面板数据目录的 `cli-config/` 下，不算外写；Pi 的模型表和登记它的扩展都放这里，`args` 里用 `-e` 带上                                                                                |
+| `legacy`                   | 旧版本把提供方写在 CLI 自己配置里的，升级后清一次：`file` 的 `at` 表里 `apiKey` 字段是面板密钥变量引用的条目删掉，`effortFile` 的 `effortAt` 表里这些提供方的键跟着删                                                                                                                                          |
 | `configCleanup`            | 执行前清掉的配置（密钥不写进配置文件，ADR 0104）：面板以前直接写进去的地址和密钥                                                                                                                                                                                                                               |
 | `accountEdits`             | 切回账号时还原的配置文件                                                                                                                                                                                                                                                                                       |
 | `wire`                     | 协议在 CLI 配置里的写法，用 `{wire}` 引用                                                                                                                                                                                                                                                                      |
@@ -515,7 +518,6 @@ CLI 的输出在存进 `job.output` 之前会清掉 ANSI 转义（`shared/ansi.t
 | `modelReasoning`           | CLI 只认模型条目自己声明的「能不能调思考强度」时（Pi 的 `reasoning` 是布尔），目录里有强度的模型写 `true`，下拉才不止一档                                                                                                                                                                                      |
 | `modelReasoning.levelsKey` | 每档强度的取值表写进哪个键（Pi 的 `thinkingLevelMap`）：CLI 的每一档（关闭除外）模型支持写同名值、不支持写 `null`；Pi 不写这张表时不认 xhigh / max                                                                                                                                                             |
 | `modelReasoning.known`     | 模型目录里没有的模型再查 CLI 自带的模型数据（`pi-ai`：Pi 依赖的 pi-ai 的 `dist/providers/data/*.json`），按模型名取 `reasoning` 和取值表；不写时目录外的模型不动，Pi 当成不能思考，Responses / Anthropic 协议下就不请求思考                                                                                    |
-| `modelDefaultEffort`       | CLI 启动时按模型取默认强度的表（Pi `settings.json` 的 `modelThinkingLevels`）：`file`、`at`、`key`（如 `{provider}/{model}`）；写 API 设置里配的默认强度，没配用目录默认值                                                                                                                                     |
 | `modelLimits`              | CLI 只认模型条目自己声明的上下文窗口时，按模型目录写回这个键；`maxOutputKey` 是最大输出写进哪个键，不写表示不接受                                                                                                                                                                                              |
 | `modelInput`               | CLI 靠模型条目自己声明的「能接收哪些输入」决定要不要把图片发给模型时（Pi 的 `input`），按模型目录的 `images` 写回这个键；`withImage` / `withoutImage` 是支持和不支持图片时写的值，目录里没登记 `images` 的模型不动                                                                                             |
 

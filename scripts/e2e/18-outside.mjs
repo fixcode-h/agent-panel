@@ -138,13 +138,14 @@ await runShard('面板不往面板外放东西', async (api) => {
   const noted = new Set(Object.keys(book).map((f) => path.relative(homeDir, f).replaceAll('\\', '/')))
   const unbooked = diff.filter((f) => !noted.has(f))
   assert.deepEqual(unbooked, [], `自定义 API 跑一轮，主目录里有没记账的改动：${unbooked.join('、')}`)
-  // Claude Code 和 Codex 的 API 全走参数和环境变量：它们的目录一个文件都不该动
-  const wrong = diff.filter((f) => /^\.claude|^\.codex/.test(f))
-  assert.deepEqual(wrong, [], `Claude Code / Codex 用自定义 API 不该写配置：${wrong.join('、')}`)
+  // Claude Code、Codex 的 API 全走参数和环境变量，Pi 的经扩展带（模型表在面板自己的目录里）：它们的目录一个文件都不该动
+  const wrong = diff.filter((f) => /^\.claude|^\.codex|^\.pi\//.test(f))
+  assert.deepEqual(wrong, [], `Claude Code / Codex / Pi 用自定义 API 不该写配置：${wrong.join('、')}`)
   for (const e of Object.values(book))
     assert.equal(e.what, 'api-config', `这一段只该有自定义 API 的外写：${JSON.stringify(e)}`)
-  assert.ok(Object.values(book).some((e) => e.cli === 'pi') && Object.values(book).some((e) => e.cli === 'commandcode'))
+  // 只剩 Command Code：它的自定义接口只认 ~/.commandcode/providers.json
+  assert.deepEqual([...new Set(Object.values(book).map((e) => e.cli))], ['commandcode'])
   // 写进去的配置里没有密钥：只有环境变量的名字
   for (const f of diff) assert.ok(!readFileSync(path.join(homeDir, f), 'utf8').includes(KEY), `${f} 里有明文密钥`)
-  step('自定义 API：只有 Pi 和 Command Code 写了自己的配置，都记了账，没有明文密钥')
+  step('自定义 API：只有 Command Code 写了自己的配置，记了账，没有明文密钥；Pi 的写在面板目录里')
 })

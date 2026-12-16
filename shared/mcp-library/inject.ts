@@ -50,7 +50,8 @@ function tomlValue(v: unknown): string {
  */
 export function mcpInjectArgs(s: McpStore | undefined, servers: McpServer[]): string[] {
   const inj = s?.inject
-  if (!inj || !servers.length) return []
+  // file 这种要先把文件写出来，走 mcpInjectFile
+  if (!inj || !servers.length || inj.format === 'file') return []
   if (inj.format === 'json') {
     const json = JSON.stringify({
       [s.key]: Object.fromEntries(servers.map((sv) => [sv.name, mcpServerObject(sv, s)])),
@@ -65,6 +66,23 @@ export function mcpInjectArgs(s: McpStore | undefined, servers: McpServer[]): st
       out.push(...inj.args.map((a) => a.replace('{key}', () => key).replace('{value}', () => val)))
     }
   return out
+}
+
+/**
+ * inject.format = file 的 CLI（Pi）：这一轮要带的条目写成一个文件，返回文件内容和带它的参数；别的格式、没有条目时返回空。
+ * dir 是调用方给的临时目录（面板自己的，跑完删），这里只拼路径不写盘
+ */
+export function mcpInjectFile(s: McpStore | undefined, servers: McpServer[], dir: string) {
+  const inj = s?.inject
+  if (!inj || inj.format !== 'file' || !inj.file || !servers.length) return undefined
+  const json = JSON.stringify(Object.fromEntries(servers.map((sv) => [sv.name, mcpServerObject(sv, s)])))
+  // 不用 path.join：shared 里不引 node 模块；Node 在 Windows 上也认正斜杠
+  const file = `${dir.replace(/[\\/]+$/, '')}/${inj.file}`
+  return {
+    path: file,
+    content: inj.content.replace('{servers}', () => json),
+    args: inj.args.map((a) => a.replace('{file}', () => file)),
+  }
 }
 
 /** 配置内容是否一样（不算名字和装在哪几个 CLI） */
