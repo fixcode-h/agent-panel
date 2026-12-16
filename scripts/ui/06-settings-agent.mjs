@@ -136,6 +136,13 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   // Pi 自己 settings.json 里的设置：没改过的显示「跟随 Pi（默认值）」，改过的显示值（演示里最多重试改成了 5）
   await p.getByText('最多重试几次', { exact: true }).first().scrollIntoViewIfNeeded()
   await check(p, '设置-CLI-Pi自己的设置', ['Pi 自己的设置', '跟随 Pi（运行中保持）', '请求空闲超时'])
+  // 面板会动这个 Agent 的哪些地方（ADR 0104）：从 CLI 定义算出来的例外清单，Pi 用自定义 API 时要写 models.json
+  await check(p, '设置-CLI-面板会动哪些地方', [
+    '面板会动它的哪些地方',
+    '用自定义 API 时',
+    '只清理',
+    '~/.pi/agent/models.json',
+  ])
   if ((await p.getByRole('spinbutton', { name: 'Pi 最多重试几次' }).inputValue()) !== '5')
     errors.push('设置-CLI-Pi自己的设置：改过的「最多重试几次」没显示 5')
   await p.getByRole('button', { name: '卸载', exact: true }).first().click()

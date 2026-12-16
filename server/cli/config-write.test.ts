@@ -3,7 +3,16 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { writeCliConfigJson, writeCliConfigText } from './config-write.ts'
+
+// 外写要记账（./outside.ts）：账本在数据目录，import 之前换成临时的，不碰真正的 ~/.agent-panel
+process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'cli-config-data-'))
+const { outsideScope } = await import('./outside.ts')
+const real = await import('./config-write.ts')
+// 往面板外写要在 outsideScope 里（ADR 0104）；这里只测权限位，随便挂在「账号」名下
+const writeCliConfigJson = (file: string, data: unknown) =>
+  outsideScope('claude', 'account', () => real.writeCliConfigJson(file, data))
+const writeCliConfigText = (file: string, text: string) =>
+  outsideScope('claude', 'account', () => real.writeCliConfigText(file, text))
 
 // Windows 没有 Unix 权限位，只验证内容
 const posix = process.platform !== 'win32'

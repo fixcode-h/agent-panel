@@ -7,6 +7,7 @@ import { getCli } from '../../shared/clis.ts'
 import { t } from '../../shared/i18n.ts'
 import { expandHome } from './extras.ts'
 import { writeCliConfigJson } from './config-write.ts'
+import { outsideScope } from './outside.ts'
 
 /**
  * CLI 自己配置文件里的设置项（ADR 0050）：读的时候列出每项现在的值（没写过的不列，界面显示「跟随」）；
@@ -67,7 +68,7 @@ export async function writeConfigSetting(cli: string, id: string, value: unknown
   if (!setAt(r.data, s.at, raw))
     throw new Error(t('{file} 里 {at} 的上一级不是对象，没有改', { file: path.basename(file), at: s.at }))
   await mkdir(path.dirname(file), { recursive: true })
-  await writeCliConfigJson(file, r.data)
+  await outsideScope(cli, 'cli-settings', () => writeCliConfigJson(file, r.data))
 }
 
 export function configSettingsApi() {

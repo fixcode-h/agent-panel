@@ -14,6 +14,7 @@ import { tomlBlock } from '../shared/mcp-library/manual.ts'
 import { expandHome } from './cli/extras.ts'
 import { openMcp, type McpSession } from './mcp-client/session.ts'
 import { writeCliConfigJson, writeCliConfigText } from './cli/config-write.ts'
+import { outsideScope } from './cli/outside.ts'
 import { getSettings } from './settings.ts'
 import { cliSettings } from '../shared/settings.ts'
 
@@ -291,7 +292,10 @@ export async function agentProjectServers(dir: string) {
   return out
 }
 
-async function putServer(d: Def, sv: McpServer) {
+const putServer = (d: Def, sv: McpServer) => outsideScope(d.id, 'mcp-store', () => putServerFile(d, sv))
+const dropServer = (d: Def, name: string) => outsideScope(d.id, 'mcp-store', () => dropServerFile(d, name))
+
+async function putServerFile(d: Def, sv: McpServer) {
   const s = d.mcpStore
   const file = fileOf(d)
   if (s.format === 'toml') {
@@ -305,7 +309,7 @@ async function putServer(d: Def, sv: McpServer) {
   await writeCliConfigJson(file, root)
 }
 
-async function dropServer(d: Def, name: string) {
+async function dropServerFile(d: Def, name: string) {
   const s = d.mcpStore
   const file = fileOf(d)
   if (!existsSync(file)) return

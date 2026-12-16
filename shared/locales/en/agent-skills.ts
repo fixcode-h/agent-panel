@@ -96,4 +96,39 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   '密钥只在面板启动 {cli} 时用环境变量带过去，{cli} 自己的配置文件里不留密钥，以前写进去的会清掉。在终端里直接运行 {cli} 时用它自己的登录。':
     "The key is passed in an environment variable only when the panel starts {cli}. {cli}'s own config file keeps no key, and one written there earlier is removed. {cli} run in a terminal uses its own sign-in.",
   'Codex 没有认面板带过去的信任': 'Codex did not accept the trust the panel passed',
+  // 设置 → Agent：面板会动它的哪些地方（ADR 0104，shared/cli/outside.ts）
+  面板会动它的哪些地方: 'What the panel touches here',
+  '面板的技能、全局说明、钩子和工具只在启动 {cli} 时带过去，不放进它自己的目录，你在终端里直接用 {cli} 不受影响。下面是仅有的例外。':
+    "The panel's skills, global instructions, hooks and tools are passed only when it starts {cli}. Nothing is placed in {cli}'s own folder, so {cli} in a terminal is unaffected. These are the only exceptions.",
+  面板的工具服务: "The panel's tool server",
+  '这个 Agent 只认项目里的配置文件：执行期间写进去，执行完还原':
+    'This agent only reads a config file in the project: written during a run and restored afterwards',
+  '这个 Agent 只认配置文件里的接口地址和模型：用自定义 API 时写进去，密钥不写，只写环境变量的名字':
+    'This agent only reads the endpoint and models from its config file: written when you use a custom API. The key is not written, only the name of an environment variable',
+  '不新写：只清面板旧版本写进去的接口地址和密钥':
+    'Nothing new is written: only endpoints and keys written by older panel versions are removed',
+  '在面板里登录、切换账号时换它的登录凭据':
+    'Its sign-in credentials are swapped when you sign in or switch accounts in the panel',
+  'MCP 工具库': 'MCP tool library',
+  '不新写：只清面板旧版本写进去的条目':
+    'Nothing new is written: only entries written by older panel versions are removed',
+  '你在「MCP」里把工具开给这个 Agent 时写进它的配置':
+    'Written to its config when you enable a tool for this agent under MCP',
+  它自己的设置: 'Its own settings',
+  你在这一页改它自己的设置项时写: 'Written when you change one of its own settings on this page',
+  它自己的插件: 'Its own plugins',
+  '你在面板里装、卸、开关它的插件时写': 'Written when you install, remove or toggle its plugins in the panel',
+  '安装到 Agent': 'Install to agent',
+  '你在技能详情里点「安装到 Agent」时复制一份过去，之后归你':
+    'A copy is placed there when you click "Install to agent" on a skill. After that the copy is yours',
+  它自己的技能和命令: 'Its own skills and commands',
+  '你在面板里新建、修改、删除它目录里的技能和命令时写':
+    'Written when you create, edit or delete skills and commands in its folder from the panel',
+  '不新写：只清面板旧版本部署进去、没改过的那份':
+    'Nothing new is written: only the unchanged copy deployed by older panel versions is removed',
+  每次执行: 'Every run',
+  '用自定义 API 时': 'With a custom API',
+  '登录、切换账号时': 'On sign-in or account switch',
+  你操作时: 'When you act',
+  只清理: 'Cleanup only',
 }

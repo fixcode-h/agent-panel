@@ -54,6 +54,7 @@ import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
 import { Card } from '@/components/ui/card'
 import { ModelSelect } from '@/components/agents/ModelSelect'
+import { CliOutside } from './CliOutside'
 import { Advanced, CopyText, Group, Row } from './parts'
 import { CliAuthPanel } from './CliAuthPanel'
 import { DefaultEnv } from './DefaultEnv'
@@ -935,6 +936,8 @@ export function CliSection({
           />
         </div>
       </Group>
+
+      <CliOutside def={def} />
 
       {hasLimits(def.id) && (
         <Group title={t('额度')}>
