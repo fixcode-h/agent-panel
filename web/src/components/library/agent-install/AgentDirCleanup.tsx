@@ -12,28 +12,13 @@ import { call } from '@/lib/api/call'
 import { cliColor } from '@/lib/cli-style'
 import { toast } from '@/lib/toast'
 
-/**
- * 扫 Agent 目录里面板以前放的技能副本（ADR 0100）。顺带取走「改过的自带技能已换成最新版」的一次性提示：
- * 进「自带 Skill」页时读一次，有就弹一条提示
- */
+/** 扫 Agent 目录里面板以前放的技能副本（ADR 0100） */
 export function useAgentDirScan() {
   const [findings, setFindings] = useState<AgentDirFinding[]>([])
   const load = useCallback(
     () =>
       call(K.scan)
-        .then((d) => {
-          setFindings(d.findings)
-          if (d.edited.length)
-            toast.info(
-              t(
-                '自带技能现在直接用随面板发布的那份。你以前改过的副本 {names} 放进了 ~/.agent-panel/trash/bundled-skills/，30 天内可以找回。',
-                {
-                  names: d.edited.join(t('、')),
-                },
-              ),
-              { duration: 15000 },
-            )
-        })
+        .then((d) => setFindings(d.findings))
         // 扫不到只是少一个提示，不打扰用户
         .catch(() => setFindings([])),
     [],

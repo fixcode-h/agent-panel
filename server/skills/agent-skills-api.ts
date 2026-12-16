@@ -2,7 +2,8 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { agentSkillsContract as K } from '../../shared/api-contract/agent-skills.ts'
-import { entries, takeEditedNotice } from '../bundled-skills.ts'
+import { entries } from '../bundled-skills.ts'
+import { cleanupReport, cleanupSeen } from '../cli/outside-cleanup.ts'
 import { runAgentCleanup, scanAgentDirs } from './agent-cleanup.ts'
 import {
   agentSkillRows,
@@ -54,7 +55,18 @@ export function agentSkillsApi() {
     )
     .get(
       '/agent-dirs',
-      guard(async (c) => c.json({ findings: await scanAgentDirs(), edited: await takeEditedNotice() })),
+      guard(async (c) => c.json({ findings: await scanAgentDirs() })),
+    )
+    .get(
+      '/outside-cleanup',
+      guard(async (c) => c.json({ items: await cleanupReport() })),
+    )
+    .post(
+      '/outside-cleanup/seen',
+      guard(async (c) => {
+        await cleanupSeen()
+        return c.json({ ok: true as const })
+      }),
     )
     .post(
       '/agent-dirs/cleanup',

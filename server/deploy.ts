@@ -24,6 +24,7 @@ import {
   type SkillUpdates,
 } from '../shared/deploy.ts'
 import { expandHome } from './cli/extras.ts'
+import type { CleanupItem } from '../shared/cli/outside-cleanup.ts'
 import { log } from './log.ts'
 import { dataPath, readJson, writeJsonAtomic } from './store.ts'
 import { getSettings } from './settings.ts'
@@ -103,6 +104,16 @@ export async function cleanupDocs(...contents: string[]): Promise<DeployResult['
   if (changed) await writeJsonAtomic(WRITTEN, written)
   if (out.length) log.info('deploy', '清掉了以前写进 CLI 全局文件的全局说明', { docs: out })
   return out
+}
+
+/** 升级后清一次以前写进 CLI 全局文件的全局说明，结果交给清理报告（server/cli/outside-cleanup.ts） */
+export async function cleanupOldGlobalDocs(): Promise<CleanupItem[]> {
+  const docs = await cleanupDocs(await composedDoc(await loadConfig()))
+  return docs.map((d) => ({
+    kind: 'global-doc' as const,
+    path: d.path,
+    result: d.result === 'kept' ? ('kept' as const) : d.restored ? ('restored' as const) : ('removed' as const),
+  }))
 }
 
 /** 这次要带给 CLI 的全局说明正文（含技能清单） */

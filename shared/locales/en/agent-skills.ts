@@ -60,8 +60,6 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   'Agent 自己的目录里还有 {n} 个面板以前放的技能，在终端里用 CLI 时会读到。':
     "{n} skill(s) the panel placed earlier are still in agents' own folders and get read when you use the CLI in a terminal.",
   '整理 Agent 目录': 'Clean up agent folders',
-  '自带技能现在直接用随面板发布的那份。你以前改过的副本 {names} 放进了 ~/.agent-panel/trash/bundled-skills/，30 天内可以找回。':
-    'Built-in skills are now used straight from the copy shipped with the panel. The copies you had edited ({names}) are in ~/.agent-panel/trash/bundled-skills/ for 30 days.',
   '会读到它的 Agent：{names}': 'Read by: {names}',
   '只能在面板用，留在 Agent 目录里会让 Agent 调不存在的工具':
     'Panel only; leaving it in the agent folder makes the agent call tools that do not exist',
@@ -131,4 +129,19 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   '登录、切换账号时': 'On sign-in or account switch',
   你操作时: 'When you act',
   只清理: 'Cleanup only',
+  // 升级后的清理提示（ADR 0104）
+  钩子信任: 'Hook trust',
+  自带技能的旧副本: 'Old copy of a bundled skill',
+  '删掉了面板写的 {n} 条': 'Removed {n} entries the panel wrote',
+  '已删掉，换回了你原来的文件': 'Removed, and your original file was put back',
+  '你改过，放进了回收站，30 天内可以找回': 'You changed it. Moved to the trash, recoverable for 30 days',
+  '你改过，没有动，需要的话自己处理': 'You changed it. Left as is, handle it yourself if needed',
+  已删掉: 'Removed',
+  '面板不再往 Agent 自己的目录放东西，以前放进去的 {n} 项已经清理':
+    "The panel no longer places anything in the agents' own folders. {n} items placed there earlier were cleaned up",
+  '清理了以前放在 Agent 目录里的内容': "Cleaned up what was placed in the agents' folders",
+  '现在这些内容只在面板启动 Agent 时带过去，你在终端里直接用 Agent 不受影响':
+    'These are now passed only when the panel starts an agent. Agents you run in a terminal are unaffected',
+  '不新写：只清面板旧版本写进去的信任条目，现在随启动参数带':
+    'Nothing new is written: only trust entries written by older panel versions are removed. Trust is now passed as a launch argument',
 }

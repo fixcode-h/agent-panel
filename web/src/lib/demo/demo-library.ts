@@ -308,7 +308,7 @@ export function demoLibrary(
     return { name, activation, moved, removed, kept: [] }
   }
   // 安装到 Agent、整理 Agent 目录（ADR 0100）
-  if (id === 'agent-skills' || id === 'agent-dirs')
+  if (id === 'agent-skills' || id === 'agent-dirs' || id === 'outside-cleanup')
     return demoAgentSkills(method, seg, body, active, (name) => {
       const hit = bundledOf(name)?.files.get('SKILL.md')
       return hit === undefined ? null : portabilityOf(hit)

@@ -443,7 +443,12 @@
   "hooks": {
     "trustArgs": {
       "args": ["-c", "hooks.state={{entries}}"],
-      "entry": "{key}={trusted_hash={hash}}"
+      "entry": "{key}={trusted_hash={hash}}",
+      "cleanup": {
+        "file": "${CODEX_HOME:-~/.codex}/config.toml",
+        "table": "hooks.state",
+        "keyPrefix": "/<session-flags>/"
+      }
     },
     "beforeEnd": {
       "via": "command",

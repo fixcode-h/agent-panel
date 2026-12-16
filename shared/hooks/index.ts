@@ -66,7 +66,16 @@ export const HooksSpec = z.object({
    * 面板用常驻协议的 hooks/list 问出自己那几条（命令里引用了 HOOK_SCRIPT_ENV 的）的键和哈希，
    * 每条按 entry 拼（{key}、{hash} 已带引号），逗号连起来填进 args 的 {entries}
    */
-  trustArgs: z.object({ args: z.array(z.string()), entry: z.string() }).optional(),
+  trustArgs: z
+    .object({
+      args: z.array(z.string()),
+      entry: z.string(),
+      /**
+       * 面板旧版本把信任写进了 CLI 的配置文件：升级后清一次。file 里 [<table>."<键>"] 小节，键以 keyPrefix 开头的算面板写的
+       */
+      cleanup: z.object({ file: z.string(), table: z.string(), keyPrefix: z.string() }).optional(),
+    })
+    .optional(),
   beforeEnd: BeforeEndSpec.optional(),
   events: z
     .object({

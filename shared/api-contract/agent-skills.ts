@@ -3,6 +3,7 @@
  * 正式后端 server/skills/agent-skills-api.ts，演示后端 web/src/lib/demo/demo-agent-skills.ts
  */
 import { z } from 'zod'
+import { CleanupItem } from '../cli/outside-cleanup.ts'
 import {
   AgentCleanupBody,
   AgentInstallBody,
@@ -32,13 +33,23 @@ export const agentSkillsContract = {
     body: AgentInstallBody.pick({ skill: true, agent: true }),
     res: z.object({ ok: z.literal(true) }),
   }),
-  /** 扫 Agent 目录里面板以前放的副本；edited：这次升级换掉的改过的自带技能（只给一次） */
+  /** 扫 Agent 目录里面板以前放的副本 */
   scan: endpoint({
     method: 'GET',
     path: '/library/agent-dirs',
-    res: shaped<{ findings: AgentDirFinding[]; edited: string[] }>(
-      z.looseObject({ findings: z.array(z.unknown()), edited: z.array(z.string()) }),
-    ),
+    res: shaped<{ findings: AgentDirFinding[] }>(z.looseObject({ findings: z.array(z.unknown()) })),
+  }),
+  /** 升级后面板清掉了哪些以前放在面板外的东西（ADR 0104）：还没给用户看过的 */
+  cleanupReport: endpoint({
+    method: 'GET',
+    path: '/library/outside-cleanup',
+    res: z.object({ items: z.array(CleanupItem) }),
+  }),
+  /** 用户看过了，不再提示 */
+  cleanupSeen: endpoint({
+    method: 'POST',
+    path: '/library/outside-cleanup/seen',
+    res: z.object({ ok: z.literal(true) }),
   }),
   cleanup: endpoint({
     method: 'POST',

@@ -62,6 +62,7 @@ export function outsideWrites(def: CliDefinition): OutsideWrite[] {
   add('skill-install', 'user', [def.skills?.install ?? def.skills?.user[0]])
   add('library', 'user', [...(def.skills?.user ?? []), ...(def.commands?.user ?? [])])
   add('global-doc', 'cleanup', [def.globalDoc])
+  add('hook-trust', 'cleanup', [def.hooks?.trustArgs?.cleanup?.file])
   return out
 }
 
@@ -99,6 +100,8 @@ export function outsideLabel(w: OutsideWrite): { title: string; desc: string } {
       return { title: t('它自己的技能和命令'), desc: t('你在面板里新建、修改、删除它目录里的技能和命令时写') }
     case 'global-doc':
       return { title: t('全局说明'), desc: t('不新写：只清面板旧版本部署进去、没改过的那份') }
+    case 'hook-trust':
+      return { title: t('钩子信任'), desc: t('不新写：只清面板旧版本写进去的信任条目，现在随启动参数带') }
     default:
       return { title: w.what, desc: '' }
   }

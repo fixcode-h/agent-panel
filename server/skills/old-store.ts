@@ -10,7 +10,9 @@
 import { existsSync } from 'node:fs'
 import { readdir, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { noteEdited, oldBundledStore, readTree, retireBundled, type Entry } from '../bundled-skills.ts'
+import type { CleanupItem } from '../../shared/cli/outside-cleanup.ts'
+import { oldBundledStore, readTree, retireBundled, type Entry } from '../bundled-skills.ts'
+import { noteCleanup } from '../cli/outside-cleanup.ts'
 import { log } from '../log.ts'
 import { treeHash, untouchedHash } from './installed-record.ts'
 import { moveToTrash } from './trash.ts'
@@ -20,6 +22,7 @@ export async function cleanupOldStore(all: Entry[]) {
   if (!existsSync(root)) return { removed: [] as string[], trashed: [] as string[] }
   const removed = await retireBundled(root)
   const trashed: string[] = []
+  const moved: CleanupItem[] = []
   for (const d of await readdir(root, { withFileTypes: true }).catch(() => [])) {
     const dir = path.join(root, d.name)
     if (!d.isDirectory()) {
@@ -33,12 +36,12 @@ export async function cleanupOldStore(all: Entry[]) {
       await rm(dir, { recursive: true, force: true })
       removed.push(d.name)
     } else {
-      await moveToTrash(dir, 'bundled-skills')
+      moved.push({ kind: 'skill-copy', path: await moveToTrash(dir, 'bundled-skills'), result: 'trashed' })
       trashed.push(d.name)
     }
   }
   await rm(root, { recursive: true, force: true })
-  if (trashed.length) await noteEdited(trashed)
+  await noteCleanup(moved)
   log.info('skills', '清掉了以前复制到数据目录的自带技能', { removed: removed.length, trashed })
   return { removed, trashed }
 }

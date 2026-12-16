@@ -19,7 +19,7 @@ import { expandHome } from './cli/extras.ts'
 import { log } from './log.ts'
 import { pluginEnabled } from '../shared/plugins/index.ts'
 import { isProjectSkill } from './skills/config.ts'
-import { dataPath, readJson, writeJsonAtomic } from './store.ts'
+import { dataPath } from './store.ts'
 import { ensureResources, resourceRoots } from './paths/resources.ts'
 
 /**
@@ -275,21 +275,6 @@ export async function writeSkill(e: Entry, root: string) {
 
 /** 以前「设置 → 部署」放这个技能的目录：~/.agents/skills/<分类> */
 export const deployedRoot = (e: Entry) => path.join(expandHome(SKILL_TARGET), e.category)
-
-const EDITED = () => dataPath('config/bundled-skills-edited.json')
-
-/** 记下清旧目录时挪进回收站的、用户改过的副本，界面提示一次（读了就清） */
-export async function noteEdited(names: string[]) {
-  const cur = ((await readJson(EDITED())) as { names?: string[] } | undefined)?.names ?? []
-  await writeJsonAtomic(EDITED(), { names: [...new Set([...cur, ...names])], at: new Date().toISOString() })
-}
-
-/** 取走「你改过的自带技能副本放进了回收站」的提示（只给一次） */
-export async function takeEditedNotice(): Promise<string[]> {
-  const names = ((await readJson(EDITED())) as { names?: string[] } | undefined)?.names ?? []
-  if (names.length) await rm(EDITED(), { force: true })
-  return names
-}
 
 /**
  * 关掉插件（或启动时插件关着）：清掉它的技能以前被「部署」放进用户目录的副本（面板里用的那份在插件包里，不用清）。

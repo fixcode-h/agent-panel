@@ -35,6 +35,7 @@ Claude Code 的审批和提问都靠控制消息：启动参数 `--permission-pr
 6. **测试**：`scripts/fake-cli` 能模拟它（含 RPC 多轮），`server/exec/fixtures/` 录一段真实输出并加解析测试。
 7. **工具结果上限**（少占上下文）：CLI 有「一次命令输出、读文件、MCP 结果最多多少」的配置项就写进定义，让设置页看得到、能调。2026-11-11 核对：Claude Code 是环境变量 `BASH_MAX_OUTPUT_LENGTH`、`CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS`、`MAX_MCP_OUTPUT_TOKENS`（`env`）；Codex 是 `tool_output_token_limit`（`options` 里的「工具结果上限」，默认不传）；Pi 的命令和读文件写死 2000 行 / 50 KB（`truncate.ts`），没有配置项；Command Code 没查到。
 8. **文案**：界面上的名字、说明的英文写进 `i18n.en`。新加的字段登记进本文档的表格，并回头看已有的 CLI 要不要填。
+9. **不往 CLI 的目录放东西**（ADR 0104）：面板的技能、说明、钩子、工具、密钥都在启动时带过去（参数、环境变量、每轮的临时目录），先找这样的入口。CLI 实在只认配置文件的，写法照旧放进定义的字段（`auth.api.edits`、`mcp.files`……），外写清单从这些字段算出来（`shared/cli/outside.ts`），设置页会列给用户；加了新的一种要在 `outsideWrites` 里登记并改 `shared/cli/outside.test.ts` 的那张表。写文件只走 `server/cli/config-write.ts`，并且要在 `outsideScope` 里。`npm run test:e2e -- 18-outside` 在假主目录里核对。
 
 ## 字段
 

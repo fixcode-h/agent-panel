@@ -22,6 +22,7 @@ test('面板还会在面板外写什么，从 CLI 定义算出来：每次执行
     'skill-install': 'user',
     library: 'user',
     'global-doc': 'cleanup',
+    'hook-trust': 'cleanup',
   })
   assert.deepEqual(kinds('pi'), {
     'api-config': 'api',
