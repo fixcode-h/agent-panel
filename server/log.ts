@@ -141,6 +141,12 @@ export const log = {
   error: (scope: string, msg: string, data?: unknown) => emit('ERROR', scope, msg, data),
 }
 
+/** 对方已经关闭的管道 / 连接上的写入失败：只影响这一条流，不该让整个服务退出 */
+export function isBrokenWrite(e: unknown) {
+  const x = e as NodeJS.ErrnoException | undefined
+  return x?.syscall === 'write' && ['EOF', 'EPIPE', 'ECONNRESET'].includes(x.code ?? '')
+}
+
 /**
  * 服务端启动时调用一次：console 的输出也抄一份进日志（照常打印到终端），
  * 没接住的异常和 Promise 拒绝都记下来。
@@ -159,6 +165,13 @@ export function installLogging() {
   console.error = wrap('ERROR', console.error)
 
   process.on('uncaughtException', (e) => {
+    // 往已经退出的子进程的输入（或断开的管道、套接字）写东西没挂 error 处理时，错误会冒到这里。
+    // 对方已经没了，这次写本来就没意义，流自己也销毁了：记下来接着跑，不让一处疏漏把整个面板带崩
+    // （Windows 上管道断开报 write EOF，其他系统是 EPIPE）
+    if (isBrokenWrite(e)) {
+      emit('ERROR', 'process', '往已经关闭的管道或连接写入失败（已忽略，服务继续运行）', e)
+      return
+    }
     emit('ERROR', 'process', '未处理的异常，程序退出', e)
     process.stderr.write(`${e.stack ?? e}\n`)
     process.exit(1)

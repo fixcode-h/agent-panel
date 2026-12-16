@@ -58,6 +58,8 @@ export function gitRaw(cwd: string, args: string[], o: GitOpts = {}) {
         resolve({ code, stdout: stdout ?? Buffer.alloc(0), stderr: stderr?.toString() ?? '' })
       },
     )
+    // git 先退出（参数错、仓库不对）时写 stdin 会报 EPIPE / write EOF：结果按退出码算，别让它冒成未处理的异常
+    child.stdin?.on('error', () => {})
     if (o.input) child.stdin?.end(o.input)
   })
 }
