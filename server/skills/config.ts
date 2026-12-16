@@ -1,7 +1,6 @@
 /**
  * 全局技能的生效方式存在 config/skill-activation.json（只记按项目的技能名，见 shared/skills/activation.ts）。
- * 库、自带技能、部署、每轮带技能都要同步地问「这个技能是不是按项目」（library.ts 的 target 是同步的），
- * 所以读一次放在内存里，改的时候一起写盘
+ * 库、自带技能、每轮带技能都要同步地问「这个技能是不是按项目」，所以读一次放在内存里，改的时候一起写盘
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -51,8 +50,11 @@ export const userSkillDir = (d: CliDefinition) => {
   return dir && expandHome(dir)
 }
 
-/** 按项目的自己的技能挪到这里：数据目录 project-skills/<CLI>/<名字>/ */
-export const projectSkillStore = (cli: string) => path.join(dataPath('project-skills'), cli)
+/**
+ * 面板自己的用户技能库（ADR 0104 三期）：数据目录 user-skills/<名字>/，不分 CLI。
+ * 用户在面板里建的技能都放这里，只有面板启动的 Agent 用得到：全局的每轮带上，按项目的只给打开了它的项目带
+ */
+export const panelSkillStore = () => dataPath('user-skills')
 
 /**
  * 每轮带技能的目录：数据目录 run-skills/<项目>/<CLI>-<这组技能的指纹>/，每轮开始时按这一轮要带的重建。

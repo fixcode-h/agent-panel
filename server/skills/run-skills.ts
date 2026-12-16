@@ -1,6 +1,7 @@
 /**
  * 每轮只带角色自带的技能（ADR 0083）：角色点名的（含引入的角色、就地用的挂载能力）、用户设成「每个对话都带」的、
- * 项目能力里打开了的按项目技能，放进数据目录 run-skills/<项目>/<CLI>/，再按 CLI 定义的 runSkills 交给 CLI（参数或协议请求）。
+ * 项目能力里打开了的按项目技能，加上面板里用户自己的全局技能（ADR 0104 三期：它们以前放在 CLI 的用户目录、CLI 每次都读得到，
+ * 现在归面板存，照旧每轮都在），放进数据目录 run-skills/<项目>/<CLI>/，再按 CLI 定义的 runSkills 交给 CLI（参数或协议请求）。
  * 其余技能（自带、插件、用户自己的）启动时不带，CLI 的技能列表里也没有，由面板按情境推正文（server/hooks/situational.ts）。
  * 以前 Claude Code 每轮连 ~/.agents/skills 整个带上、插件技能也每轮全带，弱模型看到一长串却一个不读；现在都不带了。
  * CLI 定义里没写 runSkills 的，改成在提示里列出这几个技能和路径（只列这一轮带的）。
@@ -18,7 +19,7 @@ import { alwaysSkillsNote, namedSkillsNote, runSkillNames, runSkillsNote } from 
 import { entries, legacySharedRoot, writeSkill } from '../bundled-skills.ts'
 import { moveDir, retryBusy } from '../disk/busy-retry.ts'
 import { log } from '../log.ts'
-import { projectSkills, projectSkillStore, runSkillsRoot } from './config.ts'
+import { panelSkillStore, projectSkills, runSkillsRoot } from './config.ts'
 
 export interface RunSkills {
   /** 这一轮带上的技能名 */
@@ -44,11 +45,11 @@ function fill(v: unknown, root: string, dir: string): unknown {
 }
 
 /**
- * 往 dir 里放一个技能，按这个顺序找：这个 CLI 自己挪进数据目录的按项目技能 → 随包的自带技能、开着的插件带的（原地读，只读）→
+ * 往 dir 里放一个技能，按这个顺序找：面板里用户自己的技能（同名时盖过自带的）→ 随包的自带技能、开着的插件带的（原地读，只读）→
  * ~/.agents/skills 里用户自己放的同名技能（角色点名了它，Claude Code 又不读那里）
  */
-async function place(name: string, cli: string, dir: string, bundled: Awaited<ReturnType<typeof entries>>) {
-  const own = path.join(projectSkillStore(cli), name)
+async function place(name: string, dir: string, bundled: Awaited<ReturnType<typeof entries>>) {
+  const own = path.join(panelSkillStore(), name)
   if (existsSync(path.join(own, 'SKILL.md'))) {
     await cp(own, path.join(dir, name), { recursive: true, verbatimSymlinks: true })
     return frontField(await readFile(path.join(own, 'SKILL.md'), 'utf8'), 'description')
@@ -79,17 +80,26 @@ const uniq = () => `${process.pid}-${Date.now()}-${randomUUID().slice(0, 8)}`
  * 面板放得进这一轮技能目录的技能名（place 找的那几处）：用来认用户话里点名的技能。
  * 下线了的不算（RETIRED 由调用方经 resolveSkills 换掉）
  */
-export async function placeableSkillNames(cli: string): Promise<string[]> {
-  const dirs = async (root: string) =>
-    (await readdir(root, { withFileTypes: true }).catch(() => []))
-      .filter((d) => d.isDirectory() && existsSync(path.join(root, d.name, 'SKILL.md')))
-      .map((d) => d.name)
+export async function placeableSkillNames(): Promise<string[]> {
   const all = [
     ...(await entries()).map((e) => e.name),
-    ...(await dirs(projectSkillStore(cli))),
-    ...(await dirs(legacySharedRoot())),
+    ...(await skillDirs(panelSkillStore())),
+    ...(await skillDirs(legacySharedRoot())),
   ]
   return [...new Set(all)]
+}
+
+/** root 下带 SKILL.md 的目录名 */
+async function skillDirs(root: string) {
+  return (await readdir(root, { withFileTypes: true }).catch(() => []))
+    .filter((d) => (d.isDirectory() || d.isSymbolicLink()) && existsSync(path.join(root, d.name, 'SKILL.md')))
+    .map((d) => d.name)
+}
+
+/** 面板里用户自己的全局技能：每轮都带（按项目的由项目能力开关管） */
+export async function panelGlobalSkills(): Promise<string[]> {
+  const project = projectSkills()
+  return (await skillDirs(panelSkillStore())).filter((n) => !project.has(n))
 }
 
 async function swapIn(staging: string, root: string) {
@@ -124,7 +134,8 @@ export async function prepareRunSkills(a: {
 }): Promise<RunSkills> {
   const always = (a.always ?? []).filter((n) => !a.roleSkills.includes(n))
   const named = (a.named ?? []).filter((n) => !a.roleSkills.includes(n) && !always.includes(n))
-  const want = runSkillNames(projectSkills(), a.opened, [...a.roleSkills, ...always, ...named])
+  const mine = await panelGlobalSkills()
+  const want = runSkillNames(projectSkills(), a.opened, [...a.roleSkills, ...always, ...named, ...mine])
   if (!want.length) return EMPTY
   // 按要带的这组技能分目录：同一个项目里不同角色的对话同时在跑时各用各的，不会把别人正在用的那份换掉
   const key = createHash('sha1').update(want.join('\n')).digest('hex').slice(0, 10)
@@ -138,7 +149,7 @@ export async function prepareRunSkills(a: {
     const bundled = await entries()
     const placed: { name: string; description: string }[] = []
     for (const name of want) {
-      const description = await place(name, a.def.id, stagingDir, bundled)
+      const description = await place(name, stagingDir, bundled)
       if (description !== null) placed.push({ name, description })
     }
     await swapIn(staging, root)

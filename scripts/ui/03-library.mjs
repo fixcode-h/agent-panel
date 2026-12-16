@@ -670,9 +670,14 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
       .count()) !== 1
   )
     errors.push('Skills：同名的 Skill 在列表里出现了不止一次')
-  // 装在哪些 Agent 是一排开关，SKILL.md 在文件树里默认选中、右边就是它的编辑器
-  await check(p, 'Skill详情', ['装在', 'SKILL.md', 'Claude Code', 'Codex'])
-  if (!(await p.getByRole('switch', { name: 'Codex' }).count())) errors.push('Skill详情：「装在」没有每个 Agent 的开关')
+  // 同名的有两份（面板里的、Codex 自己目录里的）：头部能切换看哪一份，默认是面板里能改的那份；SKILL.md 在文件树里默认选中
+  await check(p, 'Skill详情', ['面板里', 'SKILL.md', 'Codex', '只有面板启动的 Agent 用得到'])
+  if (!(await p.getByRole('radiogroup', { name: '看哪一份' }).count()))
+    errors.push('Skill详情：同名有两份时没有「看哪一份」的切换')
+  // 左栏分两组：面板里的、Agent 自己目录里的
+  for (const g of ['面板里的', 'Agent 自己目录里的'])
+    if (!(await p.locator('section[aria-label="Skills列表"]').getByRole('group', { name: g }).count()))
+      errors.push(`Skills：左栏没有「${g}」这一组`)
   if (await p.getByRole('button', { name: '保存', exact: true }).count())
     errors.push('Skill详情：没有改动时不该出现「保存」按钮')
   // 详情页里直接编辑主文件并保存：保存按钮只在有改动时可点
@@ -749,6 +754,61 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   if (!switched.includes('code-review'))
     errors.push(`Skills：切到另一个技能后编辑器里不是它的内容（「${switched.slice(0, 40)}」）`)
   await check(p, 'Skills-切技能读新内容')
+
+  // Agent 自己目录里的只读（ADR 0104 三期）：没有编辑框和保存，有「移到面板」「复制到面板」
+  {
+    const list = p.locator('section[aria-label="Skills列表"]')
+    await list
+      .getByRole('button', { name: /deploy-helper/ })
+      .first()
+      .click()
+    await check(p, 'Skill-Agent目录只读', ['面板只看不改', '移到面板', '复制到面板'])
+    if (await p.getByLabel('内容', { exact: true }).count()) errors.push('Skill-Agent目录只读：不该有编辑框')
+    if (await p.getByRole('button', { name: 'AI 优化' }).count()) errors.push('Skill-Agent目录只读：不该有「AI 优化」')
+    // 复制到面板：面板里多出一份（能改），原件还在，头部能切换
+    await p.getByRole('button', { name: '复制到面板' }).click()
+    await p
+      .getByText('已复制到面板')
+      .first()
+      .waitFor({ timeout: 8000 })
+      .catch(() => errors.push('Skill-复制到面板：没有提示已复制'))
+    await p
+      .getByLabel('内容', { exact: true })
+      .waitFor({ timeout: 5000 })
+      .catch(() => errors.push('Skill-复制到面板：复制后没有切到面板里能改的那份'))
+    if (!(await p.getByRole('radiogroup', { name: '看哪一份' }).count()))
+      errors.push('Skill-复制到面板：复制后头部没有两份的切换')
+    await check(p, 'Skill-复制到面板')
+    // 切回 Claude Code 那份，再「移到面板」：面板里已有同名的，先问；确认后原件没了，只剩面板里的
+    await p.getByRole('radiogroup', { name: '看哪一份' }).getByRole('radio', { name: 'Claude Code' }).click()
+    await p.getByRole('button', { name: '移到面板' }).click()
+    await check(p, 'Skill-移到面板-同名确认', ['面板里已经有「deploy-helper」了'])
+    await p.getByRole('button', { name: '覆盖', exact: true }).click()
+    await p
+      .getByText(/已移到面板/)
+      .first()
+      .waitFor({ timeout: 8000 })
+      .catch(() => errors.push('Skill-移到面板：没有提示已移到面板'))
+    await p.waitForTimeout(300)
+    if (await p.getByRole('radiogroup', { name: '看哪一份' }).count()) errors.push('Skill-移到面板：移走后还显示两份')
+    if (
+      !(await list
+        .getByRole('group', { name: '面板里的' })
+        .getByRole('button', { name: /deploy-helper/ })
+        .count())
+    )
+      errors.push('Skill-移到面板：移走后左栏「面板里的」没有它')
+    await check(p, 'Skill-移到面板')
+    // 回到 code-review，后面的检查接着在它上面做
+    await list
+      .getByRole('button', { name: /code-review/ })
+      .first()
+      .click()
+    await p
+      .getByLabel('内容', { exact: true })
+      .waitFor({ timeout: 5000 })
+      .catch(() => {})
+  }
 
   // AI 优化还在，而且是对这一项做（入口在详情页头部）
   await p.getByRole('button', { name: 'AI 优化' }).click()
@@ -896,7 +956,11 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     .first()
     .waitFor({ timeout: 5000 })
     .catch(() => errors.push('装到Agent-更新：没有提示'))
-  if (await agentRow.getByText('旧版').count()) errors.push('装到Agent-更新：更新后还标着旧版')
+  // 提示先出来，那一行随后才重读：等它变，不在提示刚出现的那一刻就看（2026-12-16 在慢机器上偶发误报）
+  await agentRow
+    .getByText('旧版')
+    .waitFor({ state: 'detached', timeout: 5000 })
+    .catch(() => errors.push('装到Agent-更新：更新后还标着旧版'))
   await check(p, '自带Skill-面板增强-更新后')
 
   // 文件树的目录能折叠：task-records 带 templates/，点一下收起里面的文件、再点展开
@@ -979,6 +1043,21 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   // 你自己装的 gpt-image 转成了记账：演示里它不在自带技能里，不检查详情页
   await p.goto(base + '#/mcp')
   await check(p, 'MCP工具', ['github', 'filesystem', '按项目生效'])
+  // Agent 自己配置里的（ADR 0104 三期）：只读，没有开关和编辑，点「移到面板」后变成面板里的、能改
+  {
+    const row = p.locator('li', { hasText: 'sentry' })
+    if (!(await row.getByText('Agent 自己的配置').count())) errors.push('MCP工具：Agent 自己配置里的没有标出来')
+    if (await row.getByRole('switch').count()) errors.push('MCP工具：Agent 自己配置里的不该有开关')
+    await row.getByRole('button', { name: '移到面板' }).click()
+    await p
+      .getByText(/已把「sentry」移到面板/)
+      .first()
+      .waitFor({ timeout: 5000 })
+      .catch(() => errors.push('MCP-移到面板：没有提示'))
+    if (!(await row.getByRole('switch').count())) errors.push('MCP-移到面板：移过来后没有各 Agent 的开关')
+    if (await row.getByText('Agent 自己的配置').count()) errors.push('MCP-移到面板：移过来后还标着 Agent 自己的配置')
+    await check(p, 'MCP-移到面板')
+  }
   await p.getByLabel('编辑').first().click()
   await p.getByRole('button', { name: '测试连接' }).click()
   await check(p, 'MCP编辑', ['连接成功', 'read_file'])

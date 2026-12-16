@@ -19,6 +19,7 @@ import { portabilityOf, withOutsideNote, type PortabilityInfo } from '../../shar
 import type { AgentInstallState, AgentSkillRow, AgentTarget } from '../../shared/skills/agent-install.ts'
 import { entries, readTree, type Entry } from '../bundled-skills.ts'
 import { expandHome } from '../cli/extras.ts'
+import { noteOutside, outsideScope } from '../cli/outside.ts'
 import { log } from '../log.ts'
 import { getSettings } from '../settings.ts'
 import { dataPath, writeJsonAtomic } from '../store.ts'
@@ -165,10 +166,14 @@ export async function installToAgent(a: { skill: string; agent: string }) {
   const dir = path.join(agentSkillRoot(a.agent), a.skill)
   const copy = agentCopy(e)
   const hash = treeHash(copy)
-  const cur = await dirHash(dir)
-  if (cur && cur !== hash) await moveToTrash(dir, 'agent-skills')
-  else if (existsSync(dir) && !cur) await rm(dir, { recursive: true, force: true })
-  if (cur !== hash) await writeTree(dir, copy)
+  // 往 Agent 自己的目录写：记在「安装到 Agent」这一种外写名下（ADR 0104）
+  await outsideScope(a.agent, 'skill-install', async () => {
+    await noteOutside(dir)
+    const cur = await dirHash(dir)
+    if (cur && cur !== hash) await moveToTrash(dir, 'agent-skills')
+    else if (existsSync(dir) && !cur) await rm(dir, { recursive: true, force: true })
+    if (cur !== hash) await writeTree(dir, copy)
+  })
   await record({ skill: a.skill, agent: a.agent, dir, source: e.plugin ? `plugin:${e.plugin}` : 'bundled', hash })
   log.info('skills', `技能装到 Agent：${a.skill} → ${a.agent}`, { dir })
   return { dir: dir.replaceAll('\\', '/') }
@@ -184,7 +189,15 @@ export async function uninstallFromAgent(a: { skill: string; agent: string }) {
   const list = await load()
   const rec = list.find((x) => x.skill === a.skill && x.agent === a.agent)
   if (!rec) throw new Error(t('「{name}」不是面板装到这个 Agent 的，面板不动它', { name: a.skill }))
-  if (existsSync(rec.dir)) await moveToTrash(rec.dir, 'agent-skills')
+  if (existsSync(rec.dir)) {
+    // 这个 CLI 已经不在了（删掉的自定义 CLI）：没有定义可查，照样让用户把装出去的那份收回来
+    if (!getCli(rec.agent)) await moveToTrash(rec.dir, 'agent-skills')
+    else
+      await outsideScope(rec.agent, 'skill-install', async () => {
+        await noteOutside(rec.dir)
+        await moveToTrash(rec.dir, 'agent-skills')
+      })
+  }
   await save(list.filter((x) => x !== rec))
   log.info('skills', `从 Agent 卸载技能：${a.skill} ← ${a.agent}`)
 }

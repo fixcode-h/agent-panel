@@ -2,10 +2,11 @@ import type { McpStore } from '../cli-spec.ts'
 import type { McpServer } from '../library.ts'
 
 /**
- * 全局 MCP 库的条目（设计稿 Agent侧栏与项目管理重设计 6.2）：
- * - global：写进各 CLI 自己的全局配置（mcpStore.file），所有项目都加载，和以前一样；
- * - project：面板自己存一份（数据目录 config/mcp-library.json），只在 capabilities.mcp 里打开了它的项目里，
- *   每轮按 CLI 定义的 mcpStore.inject 带上。CLI 没写 inject 时退回全局写入（界面注明）。
+ * 面板 MCP 库的条目（设计稿 Agent侧栏与项目管理重设计 6.2；ADR 0104 三期起两种都存面板的数据目录
+ * config/mcp-library.json，每轮按 CLI 定义的 mcpStore.inject 带上，不写 CLI 的全局配置）：
+ * - global：面板里所有项目的对话都带；
+ * - project：只在 capabilities.mcp 里打开了它的项目里带。
+ * CLI 没写 inject 时退回写进它自己的配置（界面注明）。
  */
 export type McpActivation = 'global' | 'project'
 

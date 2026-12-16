@@ -41,7 +41,12 @@
   - 守护测试 `scripts/e2e/18-outside.mjs`：假主目录里四个 CLI 各跑一轮（账号、自定义 API），多出或改动的文件必须在清单里且记了账。它当场查出「保存设置会在 CLI 目录建空的 settings.json / config.toml」，已修（没有要改的不写）。
   - 升级后清一次旧内容（`server/cli/outside-cleanup.ts`，在启动后的技能同步里跑，每步只跑一次）：写进 CLI 全局文件的全局说明、Codex 配置里面板钩子的信任条目；连同 `bundled-skills/` 里改过的副本一起进报告 `config/outside-cleanup.json`，界面提示一次（`OutsideCleanupNotice`）。
   - 没做成静态检查的：「别处不许往 CLI 目录写」靠运行时的 `outsideScope` 和守护测试拦，`rules-check` 里没有加规则（静态认不出哪个路径是 CLI 目录）。技能库、命令库（`server/library.ts`）和「安装到 Agent」复制目录不经过 `config-write`，清单里登记了、还没记账，三期改造时一起收。
-- **三期**：我的技能、命令、MCP 库归面板；插件入口和检查规则同步。
+- **三期**：
+  - 我的技能、命令归面板（已实现）：用户的技能存数据目录 `user-skills/<名字>/`（不分 CLI，库里是「所有 Agent」那一个位置，和命令的 `commands/` 一样）。全局的每轮都放进这一轮的技能目录（`panelGlobalSkills`，等于以前 CLI 每次都读自己的用户目录），按项目的只给打开了它的项目带；切换生效方式只记一笔、不再挪文件。以前按 CLI 分开放的 `project-skills/<CLI>/` 由迁移 0022 并进来。
+  - 各 CLI 自己目录里的技能、命令在库里只读（`server/library.ts` 的 `panelOnly`），左栏单独一组；详情页给「移到面板」（原件进回收站）和「复制到面板」（`adoptLibrary`，接口 `/library/adopt`）。移走是面板唯一会动这些目录的地方，记在 `library` 这一种外写名下；「安装到 Agent」的复制和卸载记在 `skill-install` 名下。
+  - 迁移时不自动搬 CLI 目录里已有的技能：那些可能就是用户给终端里的 CLI 准备的，由用户自己点。
+  - MCP 库归面板（已实现）：面板里装的 MCP 工具全存 `config/mcp-library.json`（以前只有「按项目」的存这里，全局的写在各 CLI 配置里），条目多一个 `activation`，老文件没写的当按项目。全局的每轮都带（没有项目的 Chat 也带），按项目的只给打开了它的项目带，都走 `mcpStore.inject`；没写 `inject` 的 CLI（Pi、Command Code）退回写进它自己的配置，界面注明。各 CLI 自己配置里已有的条目只读（`McpEntry.own`），一行一个「移到面板」（`adoptMcpEntry`，`POST /mcp-tools/:name/adopt`）：存进库、把能注入的 CLI 配置里那一份删掉。升级时不自动搬：以前面板写进 CLI 配置的全局条目升级后显示成「Agent 自己的配置」，由用户点。
+  - 还没做：插件入口和检查规则同步。
 - **四期**：Pi、Command Code 没有注入入口的几项；「严格隔离」开关。
 
 ## 放弃的做法

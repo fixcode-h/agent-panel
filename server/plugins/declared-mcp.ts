@@ -20,7 +20,7 @@ export async function pluginMcpForRun(projectId: string | undefined, taken: stri
     for (const sv of await resolvedMcp(p)) {
       if (names.has(sv.name) || lib[sv.name]) continue
       names.add(sv.name)
-      out.push({ server: sv, clis })
+      out.push({ server: sv, clis, activation: 'global' })
     }
   return out
 }

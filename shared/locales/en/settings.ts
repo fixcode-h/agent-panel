@@ -1,7 +1,7 @@
 /** 英文词典的一部分，键是中文原文 */
 export const EN_SETTINGS: Record<string, string> = {
-  'MCP 工具让 Agent 能连上外部的服务和数据（文档、数据库、浏览器…）。「全局」的直接写进各个 Agent 自己的配置文件，所有项目都加载；「按项目生效」的只在项目设置「能力」里打开了它的项目里，每轮对话交给 Agent。装在哪个 Agent 里由右边的开关决定；用 Agent 自己的命令装的也会列出来。':
-    "MCP tools let an agent reach outside services and data (docs, databases, browsers…). Global tools are written to each agent's own config file and load in every project; per-project tools are handed to the agent each turn, only in projects that turn them on under Capabilities in project settings. The switches on the right decide which agent has the tool. Tools installed with an agent's own commands are listed too.",
+  'MCP 工具让 Agent 能连上外部的服务和数据（文档、数据库、浏览器…）。在这里装的存在面板里，面板启动 Agent 时带过去：「全局」的所有项目都带，「按项目生效」的只在项目设置「能力」里打开了它的项目里带。交给哪个 Agent 由右边的开关决定；Agent 自己配置里已有的也会列出来，只读，可以移到面板。':
+    'MCP tools let agents reach external services and data (docs, databases, browsers…). Tools added here are stored in the panel and passed when the panel starts an agent: "Global" ones go to every project, "Per-project" ones only to projects that turned them on under Capabilities. The switches on the right decide which agents get a tool. Tools already in an agent\'s own config are listed too, read-only, and can be moved to the panel.',
   '还有没保存的修改，确定放弃？': 'Discard unsaved changes?',
   最新: 'Newest',
   排序: 'Sort',
@@ -644,9 +644,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '/changelog：按最近的提交整理一段给用户看的更新说明':
     '/changelog: turn recent commits into user-facing release notes',
   '/i18n：找出界面里没翻译的文案，补上英文': '/i18n: find untranslated UI strings and add the English',
-  '放在各个 Agent 的用户目录里。': "These live in each agent's own user directory.",
-  '在左边选一项，或新建一个：装好之后所有 Agent 都能用。':
-    'Pick one on the left, or create a new one — once installed, every agent can use it.',
   没有说明: 'No description',
   '还没有{kind}': 'No {kind} yet',
   命令文件: 'Command file',
@@ -674,36 +671,19 @@ export const EN_SETTINGS: Record<string, string> = {
   搜索名字和说明: 'Search names and descriptions',
   '没有符合的{kind}。': 'No matching {kind}.',
   '新建 Skill': 'New Skill',
-  '{cli} 里已经有同名的了': '{cli} already has one with this name',
   '只能用字母、数字、. _ -，以字母或数字开头': 'Letters, digits, . _ - only, starting with a letter or digit',
   '用来调用它的名字，创建后不能改': "The name used to call it; can't be changed after creating",
-  '放进哪些 Agent': 'Put in these agents',
   已保存: 'Saved',
-  '已复制到 {cli}': 'Copied to {cli}',
-  '{cli} 里已经有同名的，没有覆盖': '{cli} already has one with this name; not overwritten',
   覆盖: 'Overwrite',
-  装在: 'Installed in',
   内容: 'Content',
-  '只删 {cli} 里的这一份，文件会从磁盘上删掉，不能撤销。':
-    "Only the copy in {cli} is deleted. The file is removed from disk and can't be restored.",
   按项目生效: 'Per project',
   '只在项目设置「能力」里打开了它的项目里交给 Agent':
     'Handed to agents only in projects that turn it on under Capabilities in project settings',
-  '{names} 还不能按项目，写进了它的全局配置，所有项目都会加载。':
-    "{names} can't load tools per project yet, so it was written to their global config and loads in every project.",
   '{names} 的全局配置里还有一份不一样的同名工具（多半是在 Agent 里自己加的），面板没动它。':
     '{names} still has a different tool with the same name in its global config (probably added in the agent itself); the panel left it alone.',
   生效范围: 'Scope',
-  '写进 Agent 的全局配置，所有项目都加载。': "Written to the agent's global config; loads in every project.",
-  '不写进全局配置，只在项目设置「能力」里打开了它的项目里，每轮对话交给 Agent。':
-    'Not written to global config; handed to the agent each turn, only in projects that turn it on under Capabilities in project settings.',
-  '{names} 还不能按项目，对它仍写进全局配置。':
-    "{names} can't load tools per project yet, so it is still written to their global config.",
-  '会从面板的 MCP 库里删掉它，打开了它的项目从下一轮对话起不再带上；退回全局写入的 Agent 配置里的也一起移除。':
-    "Removes it from the panel's MCP library; projects that had it on stop getting it from the next turn. Copies written to agents' global config as a fallback are removed too.",
   '还没有装 MCP 工具，点右上角「添加」。': 'No MCP tools yet — click “Add” at the top right.',
   '在 {cli} 里启用': 'Enable in {cli}',
-  '配置文件：': 'Config files: ',
   '会从所有 Agent 的配置文件里移除这个工具。': "The tool is removed from every agent's config file.",
   '编辑 MCP 工具': 'Edit MCP tool',
   '添加 MCP 工具': 'Add MCP tool',
@@ -752,9 +732,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '说说想怎么改，例如「步骤再具体一些」「description 写清楚什么时候用」。':
     'Say what to change, e.g. “make the steps more specific” or “say clearly in the description when to use it”.',
   '描述需求，让本机 Agent 写 Skill': 'Describe what you need and let the local agent write the Skill',
-  '没有可以放 Skill 的 Agent': 'No agent can hold Skills',
-  '已创建「{name}」，放在 {cli}；要给别的 Agent 用，打开它再复制':
-    'Created “{name}” in {cli}; to use it in other agents, open it and copy',
   '帮我排查这个工具为什么连不上，找到原因并修复配置。':
     "Please find out why this tool can't connect, and fix the config.",
   '已填入修复后的配置，可以再点「测试连接」确认': 'Fixed config filled in; click “Test connection” to confirm',
@@ -1736,16 +1713,8 @@ export const EN_SETTINGS: Record<string, string> = {
     'The instructions reference parameters that don’t exist: {list}. They’ll be left as-is in the prompt. Add them under Parameters on the “Run” tab, or use an existing parameter name.',
   '随面板版本提供，只读；要改请复制一份到自己的技能目录':
     'Ships with the panel and is read-only; copy it into your own skills folder to change it',
-  '先保存修改再装到别的 Agent': 'Save your changes before installing to another agent',
-  '删除 {cli} 里的这一份': 'Delete the copy in {cli}',
-  '关掉会删除 {cli} 里的这一份': 'Turning this off deletes the copy in {cli}',
-  '打开会复制一份到 {cli}': 'Turning this on copies it to {cli}',
-  '删除 {cli} 里的「{name}」？': 'Delete “{name}” from {cli}?',
-  '这是最后一份，删掉后所有 Agent 都用不了它，文件会从磁盘上删掉，不能撤销。':
-    'This is the last copy. After deleting it no agent can use it. The files are removed from disk and this can’t be undone.',
   '保存（Ctrl / ⌘ + S）': 'Save (Ctrl / ⌘ + S)',
   '我的 Skill': 'My skills',
-  '装在 {cli}': 'Installed in {cli}',
   '项目配置和它的所有对话一起放进回收站，{days} 天内可以在「设置 → 数据」里恢复；不会动本地目录里的文件。':
     'The project settings and all its conversations go to the recycle bin and can be restored from Settings → Data within {days} days. Files in the local folder are not touched.',
   '已恢复「{name}」和它的 {n} 个对话': 'Restored "{name}" and its {n} conversations',

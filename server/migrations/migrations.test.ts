@@ -280,3 +280,23 @@ test('0021 远程桌面「面板打开时自动连接」默认改关：开着的
   await runMigrations({ dataDir: e, log: quiet })
   assert.equal(existsSync(path.join(e, 'frp', 'config.json')), false)
 })
+
+test('0022 按项目的技能并进面板的技能库：按 CLI 分开的并成一份，同名的后一份改名不丢，旧目录清掉', async () => {
+  const d = usedDir(MIN_DATA_VERSION)
+  write(path.join(d, 'data-version.json'), { version: 21, history: [] })
+  const md = (p: string, text: string) => {
+    mkdirSync(path.dirname(p), { recursive: true })
+    writeFileSync(p, text)
+  }
+  md(path.join(d, 'project-skills/claude/a/SKILL.md'), 'claude 的 a')
+  md(path.join(d, 'project-skills/claude/a/refs/x.md'), 'x')
+  md(path.join(d, 'project-skills/codex/a/SKILL.md'), 'codex 的 a')
+  md(path.join(d, 'project-skills/codex/b/SKILL.md'), 'b')
+  await runMigrations({ dataDir: d, log: quiet })
+  const read = (rel: string) => readFileSync(path.join(d, 'user-skills', rel), 'utf8')
+  assert.deepEqual(
+    [read('a/SKILL.md'), read('a/refs/x.md'), read('a-codex/SKILL.md'), read('b/SKILL.md')],
+    ['claude 的 a', 'x', 'codex 的 a', 'b'],
+  )
+  assert.equal(existsSync(path.join(d, 'project-skills')), false)
+})

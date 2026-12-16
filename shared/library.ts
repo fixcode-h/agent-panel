@@ -173,14 +173,16 @@ export interface McpEntry extends McpServer {
   /** 装在哪些 CLI 里（按项目的条目：交给哪些 CLI） */
   clis: string[]
   /**
-   * 生效方式（见 shared/mcp-library/inject.ts）：global 写进 CLI 的全局配置，所有项目都加载；
-   * project 只在项目「能力」里打开了它的项目里每轮注入。缺省当 global
+   * 生效方式（见 shared/mcp-library/inject.ts）：global 面板里所有项目的对话都带；
+   * project 只在项目「能力」里打开了它的项目里带。缺省当 global
    */
   activation?: 'global' | 'project'
-  /** 按项目的条目里，还不能每轮注入、退回全局写入的 CLI（CLI 定义里没写 mcpStore.inject） */
+  /** 不能在启动时带、退回写进它自己配置的 CLI（CLI 定义里没写 mcpStore.inject） */
   fallback?: string[]
-  /** 按项目的条目同名、但面板没清掉的全局配置（和条目不一样，可能是用户自己在 CLI 里加的）：在哪些 CLI 里 */
+  /** 面板库里的条目同名、但面板没清掉的 CLI 配置（和条目不一样，可能是用户自己在 CLI 里加的）：在哪些 CLI 里 */
   ownIn?: string[]
+  /** 不在面板库里，只在这些 CLI 自己的配置里（ADR 0104 三期）：面板只读，可以「移到面板」 */
+  own?: boolean
 }
 
 export interface McpOverview {

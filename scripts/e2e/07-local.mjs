@@ -1045,29 +1045,30 @@ await runShard('本机请求与设置', async (api) => {
   }
   step('预热接口：切换 CLI/模型后按新选择重开进程，停在等下一句；打开对话页不再自动预热')
 
-  // Skills / 命令库：读写各 CLI 用户目录下的 Skill 和命令，复制给别的 CLI 时命令自动换格式
+  // Skills / 命令库（ADR 0104 三期）：面板只读写自己那份（@all，数据目录里），各 CLI 目录里的只读，收进面板时命令换成 md
   {
     const lib = (kind) => call('GET', `/library?kind=${kind}`)
     const put = (b) => call('PUT', '/library/file', b)
     await put({
-      cli: 'claude',
+      cli: '@all',
       kind: 'skill',
       name: 'lib-demo',
       create: true,
       content: '---\nname: lib-demo\ndescription: 库里的测试 Skill\n---\n\n步骤\n',
     })
-    const skillDir = path.join(homeDir, '.claude', 'skills', 'lib-demo')
+    const skillDir = path.join(dataDir, 'user-skills', 'lib-demo')
+    assert.ok(!existsSync(path.join(homeDir, '.claude', 'skills', 'lib-demo')), '不放进 Agent 自己的目录')
     writeFileSync(path.join(skillDir, 'notes.md'), '附带文件')
-    const listed = (await lib('skill')).items.find((i) => i.cli === 'claude' && i.name === 'lib-demo')
+    const listed = (await lib('skill')).items.find((i) => i.cli === '@all' && i.name === 'lib-demo')
     assert.equal(listed.description, '库里的测试 Skill')
-    assert.deepEqual((await call('GET', '/library/file?cli=claude&kind=skill&name=lib-demo')).files, ['notes.md'])
+    assert.deepEqual((await call('GET', '/library/file?cli=%40all&kind=skill&name=lib-demo')).files, ['notes.md'])
     // 附件的读写：先写一个子目录里的文件，再读回来，最后在树里看到它
-    const entry = { cli: 'claude', kind: 'skill', name: 'lib-demo', path: 'references/api.md' }
+    const entry = { cli: '@all', kind: 'skill', name: 'lib-demo', path: 'references/api.md' }
     await call('PUT', '/library/entry', { ...entry, content: '# API\n' })
     const got = await call('GET', `/library/entry?${new URLSearchParams(entry)}`)
     assert.equal(got.content, '# API\n')
     assert.equal(got.exists, true)
-    const withTree = await call('GET', '/library/file?cli=claude&kind=skill&name=lib-demo')
+    const withTree = await call('GET', '/library/file?cli=%40all&kind=skill&name=lib-demo')
     assert.deepEqual(
       withTree.tree.entries.map((e) => `${e.type}:${e.path}`),
       ['dir:references', 'file:notes.md', 'file:references/api.md'],
@@ -1075,45 +1076,51 @@ await runShard('本机请求与设置', async (api) => {
     assert.deepEqual(withTree.files, ['notes.md', 'references/api.md'], 'files 等于树里的文件路径')
     // 路径穿越被拒
     await assert.rejects(
-      call('GET', `/library/entry?cli=claude&kind=skill&name=lib-demo&path=${encodeURIComponent('../evil')}`),
+      call('GET', `/library/entry?cli=%40all&kind=skill&name=lib-demo&path=${encodeURIComponent('../evil')}`),
       /相对路径/,
     )
     // 改名后旧路径没了、新路径读得到；删掉后从树里消失
     await call('POST', '/library/entry/rename', { ...entry, from: 'references/api.md', to: 'references/doc.md' })
     assert.equal((await call('GET', `/library/entry?${new URLSearchParams(entry)}`)).exists, false)
     await call('DELETE', `/library/entry?${new URLSearchParams({ ...entry, path: 'references/doc.md' })}`)
-    const cleaned = await call('GET', '/library/file?cli=claude&kind=skill&name=lib-demo')
+    const cleaned = await call('GET', '/library/file?cli=%40all&kind=skill&name=lib-demo')
     assert.deepEqual(cleaned.files, ['notes.md'])
-    await assert.rejects(
-      put({ cli: 'claude', kind: 'skill', name: 'lib-demo', create: true, content: 'x' }),
-      /已经有了/,
-    )
-    await assert.rejects(put({ cli: 'claude', kind: 'skill', name: '../evil', content: 'x' }), /名字/)
-    // 复制给 Codex：整个文件夹带过去；已有同名的不覆盖
-    let cp = await call('POST', '/library/copy', { cli: 'claude', kind: 'skill', name: 'lib-demo', to: ['codex'] })
-    assert.deepEqual(cp.done, ['codex'])
-    assert.ok(existsSync(path.join(homeDir, '.codex', 'skills', 'lib-demo', 'notes.md')))
-    cp = await call('POST', '/library/copy', { cli: 'claude', kind: 'skill', name: 'lib-demo', to: ['codex'] })
-    assert.deepEqual(cp.skipped, ['codex'])
-    // 命令：Claude Code 是 md，自定义 CLI 是 toml
-    await put({
-      cli: 'claude',
-      kind: 'command',
-      name: 'lib-cmd',
-      create: true,
-      content: '---\ndescription: 测试命令\n---\n做点事 $ARGUMENTS\n',
-    })
-    await call('POST', '/library/copy', { cli: 'claude', kind: 'command', name: 'lib-cmd', to: ['custom'] })
-    const toml = readFileSync(path.join(homeDir, '.custom', 'commands', 'lib-cmd.toml'), 'utf8')
-    assert.match(toml, /description = "测试命令"/)
-    assert.ok(toml.includes('{{args}}'))
+    await assert.rejects(put({ cli: '@all', kind: 'skill', name: 'lib-demo', create: true, content: 'x' }), /已经有了/)
+    await assert.rejects(put({ cli: '@all', kind: 'skill', name: '../evil', content: 'x' }), /名字/)
+    // Agent 自己目录里的只读：列得出、读得到，改和删都被拒
+    const own = path.join(homeDir, '.codex', 'skills', 'own-skill')
+    mkdirSync(own, { recursive: true })
+    writeFileSync(path.join(own, 'SKILL.md'), '---\nname: own-skill\ndescription: 终端里放的\n---\n正文\n')
+    writeFileSync(path.join(own, 'notes.md'), '附带文件')
+    assert.ok((await lib('skill')).items.some((i) => i.cli === 'codex' && i.name === 'own-skill' && !i.activation))
+    await assert.rejects(put({ cli: 'codex', kind: 'skill', name: 'own-skill', content: 'x' }), /面板不改它/)
+    await assert.rejects(call('DELETE', '/library/file?cli=codex&kind=skill&name=own-skill'), /面板不改它/)
+    // 复制到面板：整个文件夹带过去，原件留着；已有同名的不覆盖
+    const adopt = (b) => call('POST', '/library/adopt', b)
+    let cp = await adopt({ cli: 'codex', kind: 'skill', name: 'own-skill' })
+    assert.equal(cp.done, true)
+    assert.ok(existsSync(path.join(dataDir, 'user-skills', 'own-skill', 'notes.md')))
+    assert.ok(existsSync(own))
+    cp = await adopt({ cli: 'codex', kind: 'skill', name: 'own-skill', move: true })
+    assert.deepEqual([cp.done, cp.exists], [false, true])
+    // 移到面板：原件进回收站
+    cp = await adopt({ cli: 'codex', kind: 'skill', name: 'own-skill', move: true, overwrite: true })
+    assert.ok(cp.done && existsSync(cp.trash) && !existsSync(own))
+    await call('DELETE', '/library/file?cli=%40all&kind=skill&name=own-skill')
+    // 命令：自定义 CLI 是 toml，收进面板换成 md
+    const tomlFile = path.join(homeDir, '.custom', 'commands', 'lib-cmd.toml')
+    mkdirSync(path.dirname(tomlFile), { recursive: true })
+    writeFileSync(tomlFile, 'description = "测试命令"\nprompt = """\n做点事 {{args}}\n"""\n')
     assert.ok((await lib('command')).items.some((i) => i.cli === 'custom' && i.name === 'lib-cmd'))
-    await call('DELETE', '/library/file?cli=custom&kind=command&name=lib-cmd')
-    await call('DELETE', '/library/file?cli=claude&kind=skill&name=lib-demo')
+    await adopt({ cli: 'custom', kind: 'command', name: 'lib-cmd' })
+    const md = readFileSync(path.join(dataDir, 'commands', 'lib-cmd.md'), 'utf8')
+    assert.match(md, /description: "测试命令"/)
+    assert.ok(md.includes('$ARGUMENTS'))
+    await call('DELETE', '/library/file?cli=%40all&kind=command&name=lib-cmd')
+    await call('DELETE', '/library/file?cli=%40all&kind=skill&name=lib-demo')
     assert.ok(!existsSync(skillDir), '删除 Skill 连文件夹一起删')
-    assert.ok(existsSync(path.join(homeDir, '.codex', 'skills', 'lib-demo')), '只删选中的 CLI 里的那一份')
   }
-  step('Skills / 命令库：新建、列出、复制给别的 CLI（命令换格式）、删除，名字不能越出目录')
+  step('Skills / 命令库：面板里新建、列出、删除；Agent 目录里的只读，复制 / 移到面板（命令换格式），名字不能越出目录')
 
   // 项目设置里的 Skill 分节：只读写项目目录下的技能目录，AI 修复拿得到路径和原文
   {
@@ -1204,7 +1211,7 @@ await runShard('本机请求与设置', async (api) => {
   }
   step('项目技能：列出项目目录下的技能、新建骨架、改、删，AI 修复带上路径和原文')
 
-  // MCP 工具：直接读写各 CLI 自己的配置文件，其他配置原样保留
+  // MCP 工具（ADR 0104 三期）：面板里装的存面板的库，CLI 自己配置里的只读、可以移到面板，其他配置原样保留
   {
     const codexToml = path.join(homeDir, '.codex', 'config.toml')
     mkdirSync(path.dirname(codexToml), { recursive: true })
@@ -1235,20 +1242,32 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
     // 参数表也带上（外部工具缓存存它，「参数传错」提醒照它写）：这个假服务的 hello 不带参数
     assert.deepEqual(t0.tools, [{ name: 'hello', description: '打招呼', params: [] }])
     assert.equal((await call('POST', '/mcp-tools/test', { ...server, command: 'no-such-cmd-xyz' })).ok, false)
+    // Codex 自己配置里的 old：列得出，标成 Agent 自己的，面板不删
     let ov = await call('GET', '/mcp-tools')
     assert.deepEqual(
-      ov.servers.map((x) => [x.name, x.clis]),
-      [['old', ['codex']]],
+      ov.servers.map((x) => [x.name, x.clis, x.own]),
+      [['old', ['codex'], true]],
     )
+    await assert.rejects(call('DELETE', '/mcp-tools/old'), /面板不改它/)
+    const claudeMcp = () => JSON.parse(readFileSync(path.join(homeDir, '.claude.json'), 'utf8'))
+    const customMcp = () => JSON.parse(readFileSync(path.join(homeDir, '.custom', 'settings.json'), 'utf8')).mcpServers
+    const libFile = () => JSON.parse(readFileSync(path.join(dataDir, 'config/mcp-library.json'), 'utf8')).servers
+    // 在面板里装（全局）：存面板的库，能在启动时带的 Claude Code、Codex 的配置不写；
+    // 自定义 CLI 的定义里没写 inject，退回写进它的配置，界面上按 fallback 注明
     ov = await call('PUT', '/mcp-tools/mini', { server, clis: ['claude', 'codex', 'custom'] })
-    assert.deepEqual(ov.servers.find((x) => x.name === 'mini').clis, ['claude', 'codex', 'custom'])
-    const cj = JSON.parse(readFileSync(path.join(homeDir, '.claude.json'), 'utf8'))
-    assert.equal(cj.theme, 'dark', 'Claude Code 配置里别的内容保留')
-    assert.deepEqual(cj.mcpServers.mini, { type: 'stdio', command: process.execPath, args: [mcpJs], env: { A: '1' } })
+    const gm = ov.servers.find((x) => x.name === 'mini')
+    assert.deepEqual(
+      [gm.clis, gm.activation, gm.fallback, gm.own],
+      [['claude', 'codex', 'custom'], 'global', ['custom'], undefined],
+    )
+    assert.equal(libFile().mini.activation, 'global')
+    assert.deepEqual(claudeMcp().mcpServers, {}, 'Claude Code 的配置里不写')
+    assert.equal(claudeMcp().theme, 'dark')
     const tomlText = readFileSync(codexToml, 'utf8')
     assert.ok(tomlText.includes('model = "gpt-5"') && tomlText.includes('[mcp_servers.old]'))
-    assert.ok(tomlText.includes('[mcp_servers.mini.env]'))
-    // 远程地址：自定义 CLI 按配置写 url，Claude Code 写 type: http
+    assert.ok(!tomlText.includes('[mcp_servers.mini'), 'Codex 的配置里不写')
+    assert.deepEqual(customMcp().mini.command, process.execPath)
+    // 远程地址：自定义 CLI 按配置写 url
     const remote = {
       name: 'web',
       transport: 'http',
@@ -1259,41 +1278,32 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
       headers: { A: 'b' },
     }
     await call('PUT', '/mcp-tools/web', { server: remote, clis: ['claude', 'custom'] })
-    const gs = JSON.parse(readFileSync(path.join(homeDir, '.custom', 'settings.json'), 'utf8'))
-    assert.equal(gs.mcpServers.web.url, 'https://x.example/mcp')
-    assert.equal(JSON.parse(readFileSync(path.join(homeDir, '.claude.json'), 'utf8')).mcpServers.web.type, 'http')
-    // 改成按项目生效：能每轮注入的 Claude Code、Codex 的全局配置里面板写的那份清掉；
-    // 自定义 CLI 的定义里没写 inject，退回全局写入，界面上按 fallback 注明
-    ov = await call('PUT', '/mcp-tools/mini', {
-      server,
-      clis: ['claude', 'codex', 'custom'],
-      activation: 'project',
-    })
-    const pm = ov.servers.find((x) => x.name === 'mini')
-    assert.equal(pm.activation, 'project')
-    assert.deepEqual(pm.fallback, ['custom'])
-    assert.equal(JSON.parse(readFileSync(path.join(homeDir, '.claude.json'), 'utf8')).mcpServers.mini, undefined)
-    assert.ok(!readFileSync(codexToml, 'utf8').includes('[mcp_servers.mini]'))
-    assert.ok(JSON.parse(readFileSync(path.join(homeDir, '.custom', 'settings.json'), 'utf8')).mcpServers.mini)
+    assert.equal(customMcp().web.url, 'https://x.example/mcp')
+    assert.equal(claudeMcp().mcpServers.web, undefined)
+    // 改成按项目生效再改回来：只是记一笔，文件不动
+    ov = await call('PUT', '/mcp-tools/mini', { server, clis: ['claude', 'codex', 'custom'], activation: 'project' })
+    assert.equal(ov.servers.find((x) => x.name === 'mini').activation, 'project')
     assert.ok(ov.clis.find((c) => c.id === 'claude').perProject)
-    // 改回全局：照旧写进各 CLI 的全局配置
-    ov = await call('PUT', '/mcp-tools/mini', { server, clis: ['claude', 'codex', 'custom'], activation: 'global' })
-    assert.equal(ov.servers.find((x) => x.name === 'mini').activation, 'global')
-    assert.ok(JSON.parse(readFileSync(path.join(homeDir, '.claude.json'), 'utf8')).mcpServers.mini)
-    // 只留 Codex：别的 CLI 里的同名工具被移除
-    await call('PUT', '/mcp-tools/mini', { server, clis: ['codex'] })
-    assert.equal(JSON.parse(readFileSync(path.join(homeDir, '.claude.json'), 'utf8')).mcpServers.mini, undefined)
+    // 不给 activation：保持原来的
+    ov = await call('PUT', '/mcp-tools/mini', { server, clis: ['codex'] })
+    assert.equal(ov.servers.find((x) => x.name === 'mini').activation, 'project')
+    assert.equal(customMcp().mini, undefined, '不再交给自定义 CLI：它配置里的那份移除')
+    // 移到面板：Codex 配置里的 old 进面板的库（全局），配置里那一份删掉，别的内容留着
+    ov = await call('POST', '/mcp-tools/old/adopt')
+    const adopted = ov.servers.find((x) => x.name === 'old')
+    assert.deepEqual([adopted.clis, adopted.activation, adopted.own], [['codex'], 'global', undefined])
+    assert.ok(!readFileSync(codexToml, 'utf8').includes('[mcp_servers.old]'))
+    assert.ok(readFileSync(codexToml, 'utf8').includes('model = "gpt-5"'))
+    await assert.rejects(call('POST', '/mcp-tools/old/adopt'), /已经在面板里/)
     await call('DELETE', '/mcp-tools/mini')
     await call('DELETE', '/mcp-tools/web')
+    await call('DELETE', '/mcp-tools/old')
     ov = await call('GET', '/mcp-tools')
-    assert.deepEqual(
-      ov.servers.map((x) => x.name),
-      ['old'],
-    )
-    assert.ok(readFileSync(codexToml, 'utf8').includes('[mcp_servers.old]'))
+    assert.deepEqual(ov.servers, [])
+    assert.equal(customMcp().web, undefined)
     await assert.rejects(call('PUT', '/mcp-tools/bad name', { server: { ...server, name: 'bad name' }, clis: [] }))
   }
-  step('MCP 工具：读写 Claude Code / Codex / 自定义 CLI 的配置文件，保留其他内容，测试连接能列出工具')
+  step('MCP 工具：存面板的库、不能启动时带的 CLI 才写它的配置，CLI 自己配置里的只读可移到面板，测试连接能列出工具')
 
   // 项目设置里的 MCP：识别项目目录里的配置，导入只写各 CLI 的全局配置，项目文件一字不动
   {

@@ -13,35 +13,83 @@ for (const k of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PI_CODING_AGENT_DIR']) dele
 
 const { setSkillActivation } = await import('./activation.ts')
 const { placeableSkillNames, prepareRunSkills } = await import('./run-skills.ts')
-const { isProjectSkill, projectSkillStore } = await import('./config.ts')
+const { isProjectSkill, panelSkillStore } = await import('./config.ts')
 const { oldBundledStore } = await import('../bundled-skills.ts')
-const { readLibrary } = await import('../library.ts')
+const { adoptLibrary, deleteLibrary, listLibrary, readLibrary, writeLibrary } = await import('../library.ts')
+const { readOutsideLedger } = await import('../cli/outside.ts')
+const { ALL_AGENTS } = await import('../../shared/commands.ts')
 const { getCli } = await import('../../shared/clis.ts')
 
 const skillMd = (name: string, desc: string) => `---\nname: ${name}\ndescription: ${desc}\n---\n正文\n`
 
-test('技能改成按项目：自己的技能挪进数据目录、自带的从用户目录撤掉，改回全局再挪回去', async () => {
-  const own = path.join(home, '.claude/skills/my-skill')
+test('面板里的技能：全局的每轮都带，改成按项目只记一笔、只给打开了它的项目带；Agent 自己目录里的只读', async () => {
+  // 用户在终端里给 Claude Code 放的技能：面板只看不改
+  const own = path.join(home, '.claude/skills/term-skill')
   mkdirSync(own, { recursive: true })
-  writeFileSync(path.join(own, 'SKILL.md'), skillMd('my-skill', '我自己的'))
+  writeFileSync(path.join(own, 'SKILL.md'), skillMd('term-skill', '终端里的'))
+  await assert.rejects(writeLibrary('claude', 'skill', 'term-skill', 'x', false))
+  await assert.rejects(deleteLibrary('claude', 'skill', 'term-skill'))
+  await assert.rejects(setSkillActivation({ name: 'term-skill', activation: 'project' }), '不在面板里的不能切')
+  assert.equal(readFileSync(path.join(own, 'SKILL.md'), 'utf8'), skillMd('term-skill', '终端里的'))
+
+  // 在面板里建的：存数据目录 user-skills/，不进任何 CLI 的目录
+  await writeLibrary(ALL_AGENTS, 'skill', 'my-skill', skillMd('my-skill', '我自己的'), true)
+  assert.ok(existsSync(path.join(panelSkillStore(), 'my-skill/SKILL.md')))
+  assert.ok(!existsSync(path.join(home, '.claude/skills/my-skill')))
+  // 库里列出来：面板的那份带生效方式（Agent 目录里的只在这个 Agent 启用时列，这里不比）
+  const mine = (await listLibrary('skill')).filter((i) => i.cli === ALL_AGENTS)
+  assert.deepEqual(
+    mine.map((i) => [i.name, i.activation]),
+    [['my-skill', 'global']],
+  )
+  assert.match((await readLibrary('claude', 'skill', 'term-skill')).content, /终端里的/)
+  // 全局的：角色没点名、项目没打开也带
+  const g = await prepareRunSkills({ def: getCli('claude')!, projectId: 'p0', opened: [], roleSkills: [] })
+  assert.deepEqual(g.names, ['my-skill'])
+  assert.ok(existsSync(path.join(g.args[1], '.claude/skills/my-skill/SKILL.md')))
+
   const r = await setSkillActivation({ name: 'my-skill', activation: 'project' })
-  assert.deepEqual(r.moved, ['claude'])
-  assert.ok(!existsSync(own), '用户目录里不再有，CLI 启动时读不到')
-  assert.ok(existsSync(path.join(projectSkillStore('claude'), 'my-skill/SKILL.md')))
+  assert.deepEqual(r.moved, [])
   assert.ok(isProjectSkill('my-skill'))
-  // 技能库照样能看、能改：读写落到数据目录里那一份
-  assert.match((await readLibrary('claude', 'skill', 'my-skill')).content, /我自己的/)
+  assert.ok(existsSync(path.join(panelSkillStore(), 'my-skill/SKILL.md')), '文件不挪地方')
+  assert.match((await readLibrary(ALL_AGENTS, 'skill', 'my-skill')).content, /我自己的/)
+  const off = await prepareRunSkills({ def: getCli('claude')!, projectId: 'p0', opened: [], roleSkills: [] })
+  assert.deepEqual(off.names, [], '按项目的、项目没打开：不带')
 
   // 自带技能：原地读随包的那份，改成按项目只是记一笔，不往数据目录复制、也没有副本要撤
   const b = await setSkillActivation({ name: 'grilling', activation: 'project' })
   assert.deepEqual(b.removed, [])
   assert.ok(isProjectSkill('grilling'))
   assert.ok(!existsSync(oldBundledStore()), '数据目录里不再有自带技能的复制品')
+})
 
-  const back = await setSkillActivation({ name: 'my-skill', activation: 'global' })
-  assert.deepEqual(back.moved, ['claude'])
-  assert.equal(readFileSync(path.join(own, 'SKILL.md'), 'utf8'), skillMd('my-skill', '我自己的'))
+test('收进面板：复制留着原件，移过去原件进回收站并记外写的账；面板里已有同名的先问', async () => {
+  const dir = path.join(home, '.claude/skills/adopt-me')
+  mkdirSync(path.join(dir, 'refs'), { recursive: true })
+  writeFileSync(path.join(dir, 'SKILL.md'), skillMd('adopt-me', '要收进来的'))
+  writeFileSync(path.join(dir, 'refs/a.md'), 'a')
+  const c = await adoptLibrary('claude', 'skill', 'adopt-me', { move: false, overwrite: false })
+  assert.deepEqual(c, { done: true, exists: false })
+  assert.ok(existsSync(path.join(panelSkillStore(), 'adopt-me/refs/a.md')))
+  assert.ok(existsSync(dir), '复制：原件还在')
+  // 已有同名的：不覆盖，回 exists
+  const again = await adoptLibrary('claude', 'skill', 'adopt-me', { move: true, overwrite: false })
+  assert.deepEqual(again, { done: false, exists: true })
+  assert.ok(existsSync(dir))
+  const m = await adoptLibrary('claude', 'skill', 'adopt-me', { move: true, overwrite: true })
+  assert.ok(m.done && m.trash && existsSync(path.join(m.trash, 'SKILL.md')), '原件在回收站里')
+  assert.ok(!existsSync(dir), '移走后 CLI 目录里没有了')
+  assert.equal((await readOutsideLedger())[dir]?.what, 'library')
+
+  // 命令：Claude Code 目录里的 md 收进面板的命令目录
+  const cmd = path.join(home, '.claude/commands/hello.md')
+  mkdirSync(path.dirname(cmd), { recursive: true })
+  writeFileSync(cmd, '---\ndescription: 打招呼\n---\n说你好 $ARGUMENTS\n')
+  await adoptLibrary('claude', 'command', 'hello', { move: true, overwrite: false })
+  assert.ok(!existsSync(cmd))
+  assert.match((await readLibrary(ALL_AGENTS, 'command', 'hello')).content, /说你好/)
   await setSkillActivation({ name: 'my-skill', activation: 'project' })
+  await deleteLibrary(ALL_AGENTS, 'skill', 'adopt-me')
 })
 
 test('每轮带技能：按 CLI 定义给参数或协议请求，没有 runSkills 的在提示里列路径', async () => {
@@ -149,7 +197,7 @@ test('插件带的技能不再每轮带上：只进技能目录（由面板推�
   const m = await prepareRunSkills({ def: getCli('claude')!, projectId: 'p3', opened: [], roleSkills: ['archify'] })
   assert.ok(existsSync(path.join(m.args[1], '.claude/skills/archify/SKILL.md')))
   // 用户点名的插件技能（角色没带）：认得出、带上，并在提示里说在哪（2026-12-01 实跑：猜路径读不到就去磁盘上翻）
-  assert.ok((await placeableSkillNames('claude')).includes('archify'))
+  assert.ok((await placeableSkillNames()).includes('archify'))
   const n = await prepareRunSkills({
     def: getCli('claude')!,
     projectId: 'p3',

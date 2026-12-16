@@ -353,7 +353,7 @@ export const api = {
   /** 自带 Skill 的文件内容（只读）：path 传空读 SKILL.md，其余读技能目录里的附加文件 */
   bundledEntry: (name: string, path: string) =>
     request<LibraryEntryContent>(`/library/bundled/entry?${new URLSearchParams({ name, path })}`),
-  /** 技能改成全局 / 按项目：自带的和各 CLI 目录里同名的一起切（shared/skills/activation.ts） */
+  /** 技能改成全局 / 按项目：按名字记（shared/skills/activation.ts） */
   setSkillActivation: (b: SkillActivationInput) => call(skillsContract.setActivation, { body: b }),
   libraryFile: (cli: string, kind: 'skill' | 'command', name: string) =>
     request<LibraryFile>(`/library/file?cli=${cli}&kind=${kind}&name=${encodeURIComponent(name)}`),
@@ -363,8 +363,14 @@ export const api = {
     request<{ ok: boolean }>(`/library/file?cli=${cli}&kind=${kind}&name=${encodeURIComponent(name)}`, {
       method: 'DELETE',
     }),
-  copyLibraryItem: (b: { cli: string; kind: 'skill' | 'command'; name: string; to: string[]; overwrite?: boolean }) =>
-    request<{ done: string[]; skipped: string[] }>('/library/copy', json('POST', b)),
+  /** 把某个 Agent 自己目录里的技能 / 命令复制或移到面板（shared/api-contract/skills.ts） */
+  adoptLibraryItem: (b: {
+    cli: string
+    kind: 'skill' | 'command'
+    name: string
+    move?: boolean
+    overwrite?: boolean
+  }) => call(skillsContract.adopt, { body: b }),
   /** Skill 文件夹里的单个附加文件（命令没有附加文件） */
   libraryEntry: (b: { cli: string; kind: 'skill' | 'command'; name: string; path: string }) =>
     request<LibraryEntryContent>(`/library/entry?${new URLSearchParams(b)}`),
@@ -403,13 +409,16 @@ export const api = {
     }),
   /** MCP 工具 */
   mcpTools: () => request<McpOverview>('/mcp-tools'),
-  /** activation 不给时保持原来的生效方式；previous 是改之前的条目，服务端用它认出以前写进全局配置的那份 */
+  /** activation 不给时保持原来的生效方式；previous 是改之前的条目，服务端用它认出以前写进 Agent 配置的那份 */
   saveMcpTool: (
     server: McpServer,
     clis: string[],
     more: { activation?: 'global' | 'project'; previous?: McpServer } = {},
   ) => request<McpOverview>(`/mcp-tools/${encodeURIComponent(server.name)}`, json('PUT', { server, clis, ...more })),
   deleteMcpTool: (name: string) => request<McpOverview>(`/mcp-tools/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  /** Agent 自己配置里的条目移到面板的 MCP 库（全局生效） */
+  adoptMcpTool: (name: string) =>
+    request<McpOverview>(`/mcp-tools/${encodeURIComponent(name)}/adopt`, { method: 'POST' }),
   testMcpTool: (server: McpServer) => request<McpTestResult>('/mcp-tools/test', json('POST', server)),
   /** 项目设置里的 MCP：按项目读，项目目录里识别到的和面板管理的一起返回 */
   projectMcp: (projectId: string) => request<ProjectMcpOverview>(`/project-mcp?projectId=${projectId}`),

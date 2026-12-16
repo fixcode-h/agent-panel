@@ -88,7 +88,7 @@ export function outsideLabel(w: OutsideWrite): { title: string; desc: string } {
       return { title: t('账号'), desc: t('在面板里登录、切换账号时换它的登录凭据') }
     case 'mcp-store':
       return w.when === 'cleanup'
-        ? { title: t('MCP 工具库'), desc: t('不新写：只清面板旧版本写进去的条目') }
+        ? { title: t('MCP 工具库'), desc: t('不新写：只删面板旧版本写进去的条目，和你点「移到面板」的那一条') }
         : { title: t('MCP 工具库'), desc: t('你在「MCP」里把工具开给这个 Agent 时写进它的配置') }
     case 'cli-settings':
       return { title: t('它自己的设置'), desc: t('你在这一页改它自己的设置项时写') }
@@ -97,7 +97,10 @@ export function outsideLabel(w: OutsideWrite): { title: string; desc: string } {
     case 'skill-install':
       return { title: t('安装到 Agent'), desc: t('你在技能详情里点「安装到 Agent」时复制一份过去，之后归你') }
     case 'library':
-      return { title: t('它自己的技能和命令'), desc: t('你在面板里新建、修改、删除它目录里的技能和命令时写') }
+      return {
+        title: t('它自己的技能和命令'),
+        desc: t('面板只看不改；你点「移到面板」时把那一份挪进回收站'),
+      }
     case 'global-doc':
       return { title: t('全局说明'), desc: t('不新写：只清面板旧版本部署进去、没改过的那份') }
     case 'hook-trust':

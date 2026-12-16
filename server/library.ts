@@ -30,20 +30,23 @@ import { listBundled, readBundledEntry } from './bundled-skills.ts'
 import { installedAgents } from './skills/agent-install.ts'
 import { getSettings } from './settings.ts'
 import { cliSettings } from '../shared/settings.ts'
-import { isProjectSkill, projectSkillStore, userSkillDir } from './skills/config.ts'
+import { isProjectSkill, panelSkillStore, userSkillDir } from './skills/config.ts'
+import { noteOutside, outsideScope } from './cli/outside.ts'
+import { moveToTrash } from './skills/trash.ts'
 import { setSkillActivation } from './skills/activation.ts'
 import { skillsContract } from '../shared/api-contract/skills.ts'
 import { z } from 'zod'
 
 /**
- * Skills / 命令库：管各 CLI 用户目录下的 Skill 和自定义命令（项目里的归项目管）。
- * 目录来自 CLI 定义；Codex 的 Skill 由 app-server 列出，没写目录，这里用它读取的 $CODEX_HOME/skills。
- * 命令另有一个「所有 Agent」（ALL_AGENTS）：放在面板的数据目录里，由面板展开，每个 CLI 都能用。
+ * Skills / 命令库（ADR 0104 三期）：用户的技能和自定义命令归面板存（「所有 Agent」ALL_AGENTS）——
+ * 技能在数据目录 user-skills/，每轮带给面板启动的 Agent；命令在数据目录 commands/，由面板展开。面板只读写这一份。
+ * 各 CLI 用户目录里已有的（目录来自 CLI 定义；Codex 的 Skill 用它读取的 $CODEX_HOME/skills）只列出来看：
+ * 那是用户在终端里用 CLI 时的东西，面板不改；要在面板里改就「复制到面板」或「移到面板」（原件进回收站）。
  */
 
 type Kind = 'skill' | 'command'
 
-/** 库里的一个位置：一个 CLI 的用户目录，或「所有 Agent」共用的命令目录 */
+/** 库里的一个位置：面板自己的那份（「所有 Agent」），或一个 CLI 的用户目录（只读） */
 interface Home {
   id: string
   name: string
@@ -63,7 +66,7 @@ const cliHome = (d: CliDefinition): Home => ({
 const allAgentsHome = (): Home => ({
   id: ALL_AGENTS,
   name: t('所有 Agent'),
-  skill: '',
+  skill: panelSkillStore(),
   command: panelCommandDir(),
   format: 'md',
 })
@@ -89,11 +92,18 @@ export async function libraryClis(): Promise<LibraryCli[]> {
   )
 }
 
-/** 要操作的目录：名字合法，并且落在 CLI 的用户目录里 */
+/** CLI 自己目录里的那份面板不改（ADR 0104）：改、删、加文件之前先过这一关 */
+function panelOnly(cli: string) {
+  if (cli === ALL_AGENTS) return
+  throw new Error(
+    t('这一份在 {cli} 自己的目录里，面板不改它；先「移到面板」或「复制到面板」', { cli: getCli(cli)?.name ?? cli }),
+  )
+}
+
+/** 要操作的目录：名字合法，并且落在这个位置的目录里 */
 function target(cli: string, kind: Kind, name: string) {
   const d = homeOf(cli)
-  // 按项目的技能挪到了面板数据目录（server/skills/activation.ts）：看、改、删都在那一份上做
-  const root = d && (kind === 'skill' && d.skill && isProjectSkill(name) ? projectSkillStore(d.id) : d[kind])
+  const root = d?.[kind]
   if (!d || !root)
     throw new Error(t('这个 Agent 没有用户级的{kind}目录', { kind: kind === 'skill' ? 'Skill' : t('命令') }))
   if (!libraryName(kind, name)) throw new Error(t('名字只能用字母、数字、. _ -'))
@@ -111,8 +121,8 @@ function withScan(found: ConfigFinding[]): { scan?: ScanSummary } {
   return s.high || s.medium ? { scan: s } : {}
 }
 
-/** 一个目录下的技能（<名字>/SKILL.md）：按项目的那份（面板数据目录里）标上 activation */
-async function skillsIn(root: string, cli: string, project: boolean): Promise<LibraryItem[]> {
+/** 一个目录下的技能（<名字>/SKILL.md）；面板自己那份标上生效方式（CLI 目录里的由 CLI 自己读，没有这个说法） */
+async function skillsIn(root: string, cli: string): Promise<LibraryItem[]> {
   const out: LibraryItem[] = []
   for (const e of await readdir(root, { withFileTypes: true }).catch(() => [])) {
     if (!e.isDirectory() && !e.isSymbolicLink()) continue
@@ -133,7 +143,7 @@ async function skillsIn(root: string, cli: string, project: boolean): Promise<Li
       name: e.name,
       description: desc,
       path: file,
-      activation: project ? 'project' : 'global',
+      ...(cli === ALL_AGENTS && { activation: isProjectSkill(e.name) ? ('project' as const) : ('global' as const) }),
       ...withScan(found),
     })
   }
@@ -146,10 +156,7 @@ export async function listLibrary(kind: Kind): Promise<LibraryItem[]> {
     const root = d[kind]
     if (!root) continue
     if (kind === 'skill') {
-      if (existsSync(root)) out.push(...(await skillsIn(root, d.id, false)))
-      // 按项目的技能已经挪进面板数据目录，在库里照样列出来（标「按项目」）
-      const store = projectSkillStore(d.id)
-      if (existsSync(store)) out.push(...(await skillsIn(store, d.id, true)))
+      if (existsSync(root)) out.push(...(await skillsIn(root, d.id)))
     } else if (existsSync(root)) {
       for (const c of await scanCommands(root, root, d.format)) {
         const found = await scanPath(c.path, scanScope(c.path))
@@ -157,6 +164,7 @@ export async function listLibrary(kind: Kind): Promise<LibraryItem[]> {
       }
     }
   }
+  // 同名的面板那份排前面（'@' 比字母小）：页面默认打开能改的那一份
   return out.sort((a, b) => a.name.localeCompare(b.name) || a.cli.localeCompare(b.cli))
 }
 
@@ -316,6 +324,7 @@ export async function writeLibraryEntry(
   raw: string,
   content: string,
 ): Promise<LibraryWriteResult> {
+  panelOnly(cli)
   const e = await entryOf(cli, kind, name, raw)
   // 用 lstat：stat 会跟随链接，看不出「这个位置本身就是个软链接」。写的时候 OS 会把链接解开，
   // 跟着链到别处去写；entryOf 已经拦了链到外面的路径，这里对任何链接都说清原因（不说成「路径不合法」）。
@@ -349,6 +358,7 @@ async function countEntries(full: string, limit: number): Promise<number> {
 
 /** 删一个附件；目录递归删，但条目太多时拒绝（避免一次删掉整个技能） */
 export async function deleteLibraryEntry(cli: string, kind: Kind, name: string, raw: string) {
+  panelOnly(cli)
   const e = await entryOf(cli, kind, name, raw)
   const info = await lstat(e.full).catch(() => null)
   if (!info) return { path: e.rel, deleted: false }
@@ -377,6 +387,7 @@ export async function renameLibraryEntry(
   to: string,
   overwrite: boolean,
 ) {
+  panelOnly(cli)
   const src = await entryOf(cli, kind, name, from)
   const dst = await entryOf(cli, kind, name, to)
   const si = await lstat(src.full).catch(() => null)
@@ -451,6 +462,7 @@ async function replaceFile(src: string, dst: string, exists: boolean) {
 }
 
 export async function writeLibrary(cli: string, kind: Kind, name: string, content: string, create: boolean) {
+  panelOnly(cli)
   const p = target(cli, kind, name)
   if (create && existsSync(p.file)) throw new Error(t('「{name}」已经有了', { name }))
   await mkdir(path.dirname(p.file), { recursive: true })
@@ -459,6 +471,7 @@ export async function writeLibrary(cli: string, kind: Kind, name: string, conten
 }
 
 export async function deleteLibrary(cli: string, kind: Kind, name: string) {
+  panelOnly(cli)
   const p = target(cli, kind, name)
   if (!existsSync(p.file)) return
   clearSlashCache()
@@ -481,25 +494,37 @@ export async function convertCommand(from: string, fromFmt: 'md' | 'toml', toFmt
   return `${fm.length ? `---\n${fm.join('\n')}\n---\n` : ''}${c.body.replaceAll('{{args}}', '$ARGUMENTS').trim()}\n`
 }
 
-export async function copyLibrary(cli: string, kind: Kind, name: string, to: string[], overwrite: boolean) {
+/**
+ * 把某个 CLI 目录里的一份收进面板（ADR 0104 三期）：复制到面板自己的库，命令顺带换成面板的 md 格式。
+ * move 时原件挪进回收站（30 天内能找回）：留着的话面板里的这个 CLI 会同时读到两份同名的。
+ * 这是面板唯一会动 CLI 技能、命令目录的地方，记在「它自己的技能和命令」这一种外写名下
+ */
+export async function adoptLibrary(cli: string, kind: Kind, name: string, opts: { move: boolean; overwrite: boolean }) {
+  if (cli === ALL_AGENTS) throw new Error(t('这一份已经在面板里了'))
   const src = target(cli, kind, name)
   if (!existsSync(src.file)) throw new Error(t('没有这一项'))
-  const done: string[] = []
-  const skipped: string[] = []
-  for (const id of to) {
-    if (id === cli) continue
-    const dst = target(id, kind, name)
-    if (existsSync(dst.file) && !overwrite) {
-      skipped.push(id)
-      continue
-    }
-    await mkdir(path.dirname(dst.file), { recursive: true })
-    if (kind === 'skill') await cp(src.path, dst.path, { recursive: true, dereference: true })
-    else await writeFile(dst.file, await convertCommand(src.file, src.d.format, dst.d.format), 'utf8')
-    done.push(id)
+  const dst = target(ALL_AGENTS, kind, name)
+  if (existsSync(dst.file)) {
+    if (!opts.overwrite) return { done: false, exists: true }
+    // 被盖掉的面板那份也进回收站：两份内容可能不一样，覆盖错了还能找回来
+    await moveToTrash(kind === 'skill' ? dst.path : dst.file, 'library')
   }
+  await mkdir(path.dirname(dst.file), { recursive: true })
+  if (kind === 'skill') await cp(src.path, dst.path, { recursive: true, dereference: true })
+  else await writeFile(dst.file, await convertCommand(src.file, src.d.format, 'md'), 'utf8')
+  let trash = ''
+  if (opts.move)
+    trash = await outsideScope(cli, 'library', async () => {
+      await noteOutside(kind === 'skill' ? src.path : src.file)
+      // 软链接的技能只拿掉链接，链接指向的原文件夹不动
+      if (kind === 'skill' && (await lstat(src.path)).isSymbolicLink()) {
+        await unlink(src.path)
+        return ''
+      }
+      return moveToTrash(kind === 'skill' ? src.path : src.file, 'library')
+    })
   clearSlashCache()
-  return { done, skipped }
+  return { done: true, exists: false, ...(trash && { trash }) }
 }
 
 export function libraryApi() {
@@ -608,11 +633,14 @@ export function libraryApi() {
         '/bundled/entry',
         guard(async (c) => c.json(await readBundledEntry(c.req.query('name') ?? '', c.req.query('path') ?? ''))),
       )
+      // 把 CLI 目录里的一份复制 / 移到面板（shared/api-contract/skills.ts 的 adopt）
       .post(
-        '/copy',
+        '/adopt',
         guard(async (c) => {
-          const b = await c.req.json()
-          return c.json(await copyLibrary(b.cli, kindOf(b.kind), b.name, b.to ?? [], !!b.overwrite))
+          const p = skillsContract.adopt.body.safeParse(await c.req.json())
+          if (!p.success) throw new Error(z.prettifyError(p.error))
+          const b = p.data
+          return c.json(await adoptLibrary(b.cli, b.kind, b.name, { move: !!b.move, overwrite: !!b.overwrite }))
         }),
       )
   )
