@@ -35,7 +35,6 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
-import { Switch } from '@/components/ui/switch'
 import { IconButton } from '@/components/ui/icon-button'
 import { Card } from '@/components/ui/card'
 import { Group, Row } from './parts'
@@ -50,12 +49,10 @@ export function CliAuthPanel({
   mode,
   apiId,
   apiProtocol,
-  writeConfig,
   apis,
   onMode,
   onApi,
   onProtocol,
-  onWriteConfig,
   onGoApis,
   onAddApi,
 }: {
@@ -64,13 +61,10 @@ export function CliAuthPanel({
   apiId: string
   /** 选的协议；空是没选过，按 cliApiProtocol 的默认 */
   apiProtocol: string
-  /** 密钥也写进 Agent 自己的配置文件（CliSettings.apiWriteConfig） */
-  writeConfig: boolean
   apis: ApiConfig[]
   onMode: (m: 'account' | 'api') => void
   onApi: (id: string) => void
   onProtocol: (p: ApiProtocol) => void
-  onWriteConfig: (v: boolean) => void
   onGoApis: () => void
   onAddApi: (a: ApiConfig) => void
 }) {
@@ -194,22 +188,14 @@ export function CliAuthPanel({
       ) : (
         <AccountList def={def} />
       )}
-      {/* 默认密钥只在启动时用环境变量带给 Agent；CLI 认配置里直接写的密钥时才给这个开关（定义里有 configEdits） */}
-      {mode === 'api' && !!def.auth?.api?.configEdits.length && (
-        <Row
-          title={t('也写进配置文件')}
-          desc={t('在终端里直接运行 {cli} 也能用这个 API', { cli: def.name })}
-          hint={t(
-            '关着时密钥只在面板启动 {cli} 时用环境变量带过去，{cli} 自己的配置文件里不留密钥，以前写进去的也会清掉。打开后会把地址和密钥写进 {cli} 的配置文件。',
+      {/* 密钥只在启动时用环境变量带给 Agent，不写进 Agent 自己的配置文件（ADR 0104） */}
+      {mode === 'api' && (
+        <p className="text-footnote leading-relaxed text-subtle">
+          {t(
+            '密钥只在面板启动 {cli} 时用环境变量带过去，{cli} 自己的配置文件里不留密钥，以前写进去的会清掉。在终端里直接运行 {cli} 时用它自己的登录。',
             { cli: def.name },
           )}
-        >
-          <Switch
-            checked={writeConfig}
-            onCheckedChange={onWriteConfig}
-            aria-label={t('{cli} 的 API 也写进配置文件', { cli: def.name })}
-          />
-        </Row>
+        </p>
       )}
     </Group>
   )

@@ -21,7 +21,7 @@ const KEY = 'sk-xxxx-env-test'
 const claudeFile = path.join(claudeDir, 'settings.json')
 const codexFile = path.join(codexDir, 'config.toml')
 
-async function useApi(cli: string, protocol: 'anthropic' | 'openai-responses', writeConfig: boolean) {
+async function useApi(cli: string, protocol: 'anthropic' | 'openai-responses') {
   const s = await getSettings()
   await saveSettings({
     ...s,
@@ -44,13 +44,12 @@ async function useApi(cli: string, protocol: 'anthropic' | 'openai-responses', w
         authMode: 'api',
         apiId: 'relay',
         apiProtocol: protocol,
-        apiWriteConfig: writeConfig,
       },
     },
   })
 }
 
-test('Claude Code：默认不写 settings.json，面板以前写进去的地址和密钥清掉，用户自己的配置保留', async () => {
+test('Claude Code：不写 settings.json，面板以前写进去的地址和密钥清掉，用户自己的配置保留', async () => {
   writeFileSync(
     claudeFile,
     JSON.stringify({
@@ -58,21 +57,13 @@ test('Claude Code：默认不写 settings.json，面板以前写进去的地址�
       env: { ANTHROPIC_BASE_URL: 'https://old.example.com', ANTHROPIC_API_KEY: 'old', FOO: '1' },
     }),
   )
-  await useApi('claude', 'anthropic', false)
+  await useApi('claude', 'anthropic')
   await prepareAuth('claude')
   const data = JSON.parse(readFileSync(claudeFile, 'utf8'))
   assert.deepEqual(data, { theme: 'dark', env: { FOO: '1' } })
 })
 
-test('Claude Code：打开「也写进配置文件」才写地址和密钥', async () => {
-  await useApi('claude', 'anthropic', true)
-  await prepareAuth('claude')
-  const data = JSON.parse(readFileSync(claudeFile, 'utf8'))
-  assert.equal(data.env.ANTHROPIC_API_KEY, KEY)
-  assert.equal(data.env.ANTHROPIC_BASE_URL, 'https://relay.example.com')
-})
-
-test('Codex：默认清掉 config.toml 里面板写的 provider 和密钥，别的配置保留', async () => {
+test('Codex：清掉 config.toml 里面板写的 provider 和密钥，别的配置保留', async () => {
   writeFileSync(
     codexFile,
     [
@@ -86,13 +77,11 @@ test('Codex：默认清掉 config.toml 里面板写的 provider 和密钥，别�
       '',
     ].join('\n'),
   )
-  await useApi('codex', 'openai-responses', false)
+  await useApi('codex', 'openai-responses')
   await prepareAuth('codex')
   const text = readFileSync(codexFile, 'utf8')
   assert.ok(!text.includes('experimental_bearer_token'), text)
   assert.ok(!text.includes('model_provider'), text)
   assert.ok(text.includes('approval_policy'), text)
-  await useApi('codex', 'openai-responses', true)
-  await prepareAuth('codex')
-  assert.ok(readFileSync(codexFile, 'utf8').includes(KEY))
+  assert.ok(!text.includes(KEY), '密钥不进 Codex 的配置文件')
 })

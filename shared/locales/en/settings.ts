@@ -760,20 +760,12 @@ export const EN_SETTINGS: Record<string, string> = {
   '已填入修复后的配置，可以再点「测试连接」确认': 'Fixed config filled in; click “Test connection” to confirm',
   '用 AI 排查修复': 'Fix with AI',
   // 部署
-  未部署: 'Not deployed',
-  已是最新: 'Up to date',
-  '内容不同，部署时旧文件备份为 .bak': 'Differs; the old file is backed up as .bak on deploy',
   '交给哪些 Agent': 'Give to these agents',
-  '也写进 Agent 的全局文件': "Also write to the agents' global files",
-  '在终端里直接运行 Agent 也读得到': 'So the agents see them when you run them directly in a terminal',
-  '关着时只在面板启动 Agent 时带上，Agent 自己的全局文件不碰；以前部署进去、没改过的那份会清掉，当初备份的 .bak 换回去。打开后点「部署」写进下面的文件。':
-    "When off, they are only passed when the panel starts an agent and the agents' own global files are left alone; copies deployed earlier and not edited since are removed, and the .bak backups made back then are restored. When on, click Deploy to write the files below.",
   启动时带上: 'Passed at start',
   '已清掉 {n} 个 Agent 目录里以前部署的全局说明': 'Removed global instructions deployed earlier from {n} agent folders',
   '{files} 是以前部署后又改过的，没有删，需要的话自己处理':
     '{files} were edited after being deployed and were not removed; handle them yourself if needed',
   '全局说明（AGENTS.md）': 'Global instructions (AGENTS.md)',
-  '已修改，保存或部署时写入': 'Changed; written on save or deploy',
   换回内置的通用约束: 'Restore the built-in common rules',
   '用 AI 优化全局说明': 'Optimize global instructions with AI',
   '用 AI 生成全局说明': 'Generate global instructions with AI',
@@ -782,7 +774,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '想怎么写（可以不填），例如：加上 Windows 下的编码注意事项':
     'What you want (optional), e.g. add encoding notes for Windows',
   '正在整理…': 'Working…',
-  '已替换为 AI 给出的内容，保存或部署后生效': 'Replaced with the AI result; takes effect after you save or deploy',
   全局说明: 'Global instructions',
   '# 全局约束\n\n写给编码助手看、所有项目都适用的约定：语言、编码、提问方式、安全边界…':
     '# Global rules\n\nRules for coding assistants that apply to every project: language, encoding, how to ask, safety limits…',
@@ -1573,11 +1564,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '用「API 配置」里的接口地址和密钥': 'Uses the URL and key from API settings',
   '密钥在面板启动 Agent 时用环境变量带过去，不写进 Agent 的配置文件；模型下拉优先从 Agent 读取。':
     "The key is passed in an environment variable when the panel starts the agent, not written to the agent's config files; model lists are read from the agent first.",
-  也写进配置文件: 'Also write to config file',
-  '在终端里直接运行 {cli} 也能用这个 API': 'Lets {cli} use this API when you run it directly in a terminal',
-  '关着时密钥只在面板启动 {cli} 时用环境变量带过去，{cli} 自己的配置文件里不留密钥，以前写进去的也会清掉。打开后会把地址和密钥写进 {cli} 的配置文件。':
-    "When off, the key is only passed in an environment variable when the panel starts {cli}; no key is kept in {cli}'s own config files and keys written there before are removed. When on, the endpoint and key are written to {cli}'s config file.",
-  '{cli} 的 API 也写进配置文件': "Also write {cli}'s API to its config file",
   '高、中、低档对应的模型和思考强度': 'Model and reasoning effort for the high, medium and low tiers',
   '角色没指定模型时用，可以选一档': 'Used when a role sets no model; can be a tier',
   角色和档位都没指定时用: 'Used when neither role nor tier sets one',

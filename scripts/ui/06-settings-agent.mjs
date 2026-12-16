@@ -311,15 +311,17 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await p.getByRole('button', { name: '说明与技能', exact: true }).first().click()
   await check(p, '设置-部署', ['全局说明（AGENTS.md）', '交给哪些 Agent', '启动时带上', '技能不在这里部署'])
   if (await p.getByText('要部署的技能', { exact: false }).count()) errors.push('部署：不该再有「要部署的技能」')
-  // 打开「也写进 Agent 的全局文件」再部署：写进 CLI 的目录
-  await p.getByRole('switch', { name: '也写进 Agent 的全局文件' }).click()
-  await p.getByRole('button', { name: '部署', exact: true }).last().click()
+  // 不再有「也写进 Agent 的全局文件」开关和「部署」按钮（ADR 0104）：只有保存，改了才能点
+  if (await p.getByRole('switch', { name: '也写进 Agent 的全局文件' }).count())
+    errors.push('部署：不该再有「也写进 Agent 的全局文件」开关')
+  if (await p.getByRole('button', { name: '部署', exact: true }).count()) errors.push('部署：不该再有「部署」按钮')
+  await p.getByRole('textbox', { name: '全局说明' }).fill('# 全局约束\n\n界面检查改的一行\n')
+  await p.getByRole('button', { name: '保存', exact: true }).last().click()
   await p
-    .getByText('部署好了')
+    .getByText('已保存')
     .first()
     .waitFor({ timeout: 5000 })
-    .catch(() => errors.push('部署：没有提示部署结果'))
-  await check(p, '设置-部署-写文件', ['已是最新'])
+    .catch(() => errors.push('部署：保存后没有提示'))
   await p.keyboard.press('Escape')
   // 最小化后的浮条：AI 处理、AI 优化和收起的对话用同一个组件——尺寸、圆角、层级、状态文字一致；
   // 屏幕任意时刻只留一个浮条（用户要求「同时只能存在一个最小化弹窗」）：新最小化的那个把前面的顶掉，

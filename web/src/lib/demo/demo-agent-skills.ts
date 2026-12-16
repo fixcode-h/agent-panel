@@ -108,7 +108,7 @@ export function demoAgentSkills(
       m.delete(agent)
       return { ok: true }
     }
-    if (p.level === 'panel-only' && !body.force) throw new Error(`「${skill}」只能在面板里用，确认仍要安装再装`)
+    if (p.level === 'panel-only') throw new Error(`「${skill}」只能在面板里用，不能装到 Agent`)
     m.set(agent, 'same')
     installs.set(skill, m)
     return { dir: `${expand(installDirOf(def))}/${skill}` }

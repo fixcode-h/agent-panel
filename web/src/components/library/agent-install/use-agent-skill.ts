@@ -26,6 +26,5 @@ export function useAgentSkill(name: string) {
   return { info, error, reload }
 }
 
-export const installSkillToAgent = (body: { skill: string; agent: string; force?: boolean }) =>
-  call(K.install, { body })
+export const installSkillToAgent = (body: { skill: string; agent: string }) => call(K.install, { body })
 export const uninstallSkillFromAgent = (body: { skill: string; agent: string }) => call(K.uninstall, { body })

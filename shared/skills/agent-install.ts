@@ -40,8 +40,6 @@ export interface AgentSkillInfo {
 export const AgentInstallBody = z.object({
   skill: z.string().min(1).max(100),
   agent: z.string().min(1).max(40),
-  /** 「只能在面板用」的技能要用户勾了「仍要安装」 */
-  force: z.boolean().optional(),
 })
 export type AgentInstallBody = z.infer<typeof AgentInstallBody>
 

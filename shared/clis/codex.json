@@ -270,23 +270,6 @@
           "unset": ["model_provider", "model_providers.{provider}"]
         }
       ],
-      "configEdits": [
-        {
-          "file": "${CODEX_HOME:-~/.codex}/config.toml",
-          "format": "toml",
-          "merge": true,
-          "set": {
-            "model_provider": "{provider}",
-            "model_providers.{provider}": {
-              "name": "{name}",
-              "base_url": "{baseUrl}",
-              "wire_api": "{wire}",
-              "experimental_bearer_token": "{apiKey}"
-            }
-          },
-          "unset": []
-        }
-      ],
       "accountEdits": [
         {
           "file": "${CODEX_HOME:-~/.codex}/config.toml",

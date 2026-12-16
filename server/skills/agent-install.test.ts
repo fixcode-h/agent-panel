@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -20,7 +20,7 @@ writeFileSync(
 )
 
 const { entries } = await import('../bundled-skills.ts')
-const { agentSkillRows, installToAgent, installedAgents, refreshAgentInstalls, uninstallFromAgent } =
+const { agentSkillRows, installToAgent, installedAgents, reconcileAgentInstalls, uninstallFromAgent } =
   await import('./agent-install.ts')
 const { runAgentCleanup, scanAgentDirs } = await import('./agent-cleanup.ts')
 const { trashRoot } = await import('./trash.ts')
@@ -63,16 +63,46 @@ test('安装到 Agent：记账、面板增强的加说明、同名别人的进�
   assert.equal((await agentSkillRows('task-records')).find((x) => x.agent === 'claude')?.state, 'foreign')
   await installToAgent({ skill: 'task-records', agent: 'claude' })
   assert.ok(trashed('agent-skills').some((p) => p.endsWith('task-records')))
-  // 改过的：标出来，自动更新不动它
+  // 装出去的归用户（ADR 0104）：旧版、改过的都只标出来，启动时对账不去换它
+  const old = path.join(claudeDir, 'brainstorming/extra.md')
+  writeFileSync(old, '装出去之后多出来的')
   writeFileSync(path.join(claudeDir, 'coding-standards/SKILL.md'), '我改的')
   assert.equal((await agentSkillRows('coding-standards')).find((x) => x.agent === 'claude')?.state, 'changed')
-  await refreshAgentInstalls()
+  assert.deepEqual(await reconcileAgentInstalls(), { dropped: 0 })
   assert.equal(readFileSync(path.join(claudeDir, 'coding-standards/SKILL.md'), 'utf8'), '我改的')
+  assert.ok(existsSync(old), '不自动更新')
+  // 用户自己把目录删了：账也删掉
+  rmSync(path.join(claudeDir, 'brainstorming'), { recursive: true })
+  assert.deepEqual(await reconcileAgentInstalls(), { dropped: 1 })
+  assert.equal((await installedAgents())['brainstorming'], undefined)
   // 卸载：进回收站，账上没了；不是面板装的不让卸
   await uninstallFromAgent({ skill: 'coding-standards', agent: 'claude' })
   assert.ok(!existsSync(path.join(claudeDir, 'coding-standards')))
   assert.equal((await installedAgents())['coding-standards'], undefined)
   await assert.rejects(uninstallFromAgent({ skill: 'openspec', agent: 'claude' }))
+})
+
+test('只能在面板用的技能不给装到 Agent', async () => {
+  const { setPluginSkillSources } = await import('../bundled-skills.ts')
+  const { setInstalledPlugins, setEnabledPlugins } = await import('../../shared/plugins/index.ts')
+  const dir = path.join(home, 'plugins', 'demo')
+  mkdirSync(path.join(dir, 'skills/tools/demo-only'), { recursive: true })
+  writeFileSync(
+    path.join(dir, 'skills/tools/demo-only/SKILL.md'),
+    '---\nname: demo-only\ndescription: 演示\nmetadata:\n  agent-panel: panel-only\n---\n正文\n',
+  )
+  setPluginSkillSources([{ id: 'demo', dir, stamp: '1' }])
+  setInstalledPlugins([{ id: 'demo', name: 'Demo', activation: 'global', agents: [] }] as never)
+  setEnabledPlugins({ demo: { enabled: true } } as never)
+  try {
+    await assert.rejects(
+      installToAgent({ skill: 'demo-only', agent: 'claude' }),
+      /只能在面板里用|only works in the panel/,
+    )
+    assert.ok(!existsSync(path.join(claudeDir, 'demo-only')))
+  } finally {
+    setPluginSkillSources([])
+  }
 })
 
 test('整理 Agent 目录：面板放的没改过 / 改过 / 你装的，只移走选中的，你装的转成记账', async () => {

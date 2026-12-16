@@ -98,7 +98,6 @@ export const EN_EXTEND: Record<string, string> = {
   '标签「{name}」已存在': 'Tag “{name}” already exists',
   标签不存在: 'Tag not found',
   已安装: 'Installed',
-  都已经是最新的了: 'Everything is up to date',
   '已添加「{name}」，新建了 {n} 个角色': 'Added “{name}” and created {n} role(s)',
   '已添加「{name}」': 'Added “{name}”',
   内置工作流: 'Built-in workflows',

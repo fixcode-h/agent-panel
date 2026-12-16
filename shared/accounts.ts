@@ -541,12 +541,7 @@ export const CliAuth = z.object({
       args: z.array(z.string()).default([]),
       /** 改用 API 时要改的配置文件：只写 CLI 只认配置文件的部分（地址、模型列表），密钥写成对 env 的引用 */
       edits: z.array(JsonEdit).default([]),
-      /**
-       * 用户打开「也写进 CLI 配置文件」（CliSettings.apiWriteConfig）时再写的配置，含密钥：
-       * 在终端里直接运行 CLI 也能用这个 API。CLI 不认配置里直接写的密钥时（Command Code）不写
-       */
-      configEdits: z.array(JsonEdit).default([]),
-      /** 开关关着时清掉以前写进配置文件的密钥（包括面板旧版本直接写进去的） */
+      /** 清掉面板旧版本写进配置文件的密钥：密钥只走环境变量，配置文件里不留（ADR 0104，以前的「也写进配置文件」开关去掉了） */
       configCleanup: z.array(JsonEdit).default([]),
       /** 改回账号时要还原的配置文件 */
       accountEdits: z.array(JsonEdit).default([]),
@@ -836,7 +831,6 @@ export function apiInjection(auth: CliAuth, api: ApiConfig) {
       .filter((e) => e.key && e.value),
     args: spec.args.map((a) => fillTemplate(a, vars)),
     edits: missingBaseUrl ? [] : fill(spec.edits),
-    configEdits: missingBaseUrl ? [] : fill(spec.configEdits),
     configCleanup: fill(spec.configCleanup),
   }
 }

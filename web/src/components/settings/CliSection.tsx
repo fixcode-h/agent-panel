@@ -748,13 +748,11 @@ export function CliSection({
           mode={draft.authMode}
           apiId={draft.apiId}
           apiProtocol={draft.apiProtocol}
-          writeConfig={draft.apiWriteConfig}
           apis={apis}
           onMode={(m) => set('authMode', m)}
           // 换 API 时协议回到「没选过」：按新 API 的主协议或第一种两边都支持的来
           onApi={(id) => onChange({ ...draft, apiId: id, apiProtocol: '' })}
           onProtocol={(p) => set('apiProtocol', p)}
-          onWriteConfig={(v) => set('apiWriteConfig', v)}
           onGoApis={onGoApis}
           onAddApi={onAddApi}
         />
@@ -923,7 +921,6 @@ export function CliSection({
               authMode: draft.authMode,
               apiId: draft.apiId,
               apiProtocol: draft.apiProtocol,
-              apiWriteConfig: draft.apiWriteConfig,
               enabled: draft.enabled,
               command: draft.command.trim(),
               defaultModel: draft.defaultModel.trim(),
@@ -1037,7 +1034,6 @@ export const toDraft = (s: Settings): Record<string, CliDraft> =>
           authMode: eff.authMode,
           apiId: eff.apiId,
           apiProtocol: eff.apiProtocol,
-          apiWriteConfig: eff.apiWriteConfig,
         },
       ]
     }),
