@@ -48,3 +48,4 @@ paths: shared/clis.ts, shared/clis/**, shared/cli-spec.ts, shared/settings.ts, s
 - 规则：对 CLI 配置文件做「设几个键、删几个键」的改写时，改完和原来一样（包括文件本来不存在、要删的键也就不存在）就直接返回，不落盘；只差结尾空行的也算一样。判断条件别写成「一样 **且文件存在** 才跳过」，那样文件不存在时会建一个空的 `{}` / 空 toml 出来，在用户的 CLI 目录里留下面板的痕迹。往 CLI 目录写的新路径一律走 `server/cli/config-write.ts`、放在 `outsideScope` 里（ADR 0104）。
 - 起因：账号方式下保存设置会跑「清掉面板以前写的 API 配置」，`~/.claude/settings.json`、`~/.codex/config.toml` 不存在时被建成了空文件；加假主目录守护测试时才发现（8f8451a）。
 - 防线：`scripts/e2e/18-outside.mjs`（假主目录里四个 CLI 各跑一轮，多出的文件必须在外写清单里且记了账）。
+- 连带：改「会不会建文件」这类行为后，搜一遍端到端测试里直接 `readFileSync` 这些文件的地方（`scripts/e2e/14-accounts.mjs` 当时还按「文件一定在」读，CI 才红）；动了 `server/accounts.ts`、`server/cli/config-write.ts` 推送前要跑 `npm run test:e2e -- 14-accounts 18-outside`。守护测试比文件时要排除机器上别的工具在主目录里记的东西（CI 上 `gh` 写 `~/.local/state/gh`），本机没有不代表 CI 没有。

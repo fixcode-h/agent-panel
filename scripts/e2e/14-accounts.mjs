@@ -262,9 +262,13 @@ await runShard('账号和 API', async (api) => {
     const used = calls().slice(before)
     const codexCall = used.find((x) => x.kind === 'codex')
     // 密钥只在启动时用环境变量带过去（AGENT_PANEL_API_KEY），config.toml 不写面板的 provider
-    const codexConfig = readFileSync(path.join(homeDir, '.codex', 'config.toml'), 'utf8')
-    assert.ok(!codexConfig.includes('model_providers.relay-a'), 'Codex 的 provider 不写进 config.toml')
-    assert.ok(!codexConfig.includes('sk-relay'), '密钥不写进配置文件')
+    // 没有要改的就不建这个文件（ADR 0104），所以可能根本没有
+    const codexToml = () => {
+      const f = path.join(homeDir, '.codex', 'config.toml')
+      return existsSync(f) ? readFileSync(f, 'utf8') : ''
+    }
+    assert.ok(!codexToml().includes('model_providers.relay-a'), 'Codex 的 provider 不写进 config.toml')
+    assert.ok(!codexToml().includes('sk-relay'), '密钥不写进配置文件')
     assert.ok(codexCall.args.includes('model_provider="relay-a"'), '用 -c 传 provider')
     assert.ok(codexCall.args.includes('model_providers.relay-a.base_url="https://relay.example/v1"'))
     assert.ok(codexCall.args.includes('model_providers.relay-a.wire_api="responses"'))
@@ -272,8 +276,11 @@ await runShard('账号和 API', async (api) => {
     assert.equal(codexCall.apiEnv.agentpanel, 'sk-relay', '密钥放在环境变量里')
     assert.ok(!codexCall.args.join(' ').includes('sk-relay'), '密钥不进命令行参数')
     const claudeCall = used.find((x) => x.kind === 'claude')
-    const claudeSettings = JSON.parse(readFileSync(path.join(homeDir, '.claude', 'settings.json'), 'utf8'))
-    assert.equal(claudeSettings.env?.ANTHROPIC_AUTH_TOKEN, undefined, '密钥不写进 settings.json')
+    const claudeSet = () => {
+      const f = path.join(homeDir, '.claude', 'settings.json')
+      return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {}
+    }
+    assert.equal(claudeSet().env?.ANTHROPIC_AUTH_TOKEN, undefined, '密钥不写进 settings.json')
     assert.deepEqual(claudeCall.apiEnv.anthropic, ['https://claude.example', null, 'sk-ant'], 'Bearer 方式走环境变量')
     // API 的并发上限：设成 1 时第二个对话排队（显示在等哪个 API），第一个结束才开始；排队时能停止
     await call(
@@ -348,10 +355,7 @@ await runShard('账号和 API', async (api) => {
     // 协议对不上的 API 不会交给 CLI（Codex 选了 Anthropic 的 API）
     await call('PUT', '/settings', withAuth({ apis, clis: { codex: { authMode: 'api', apiId: 'ap2' } } }))
     assert.notEqual((await call('GET', '/clis/codex/models?refresh=1')).auth, 'api')
-    assert.ok(
-      !readFileSync(path.join(homeDir, '.codex', 'config.toml'), 'utf8').includes('model_providers.relay-a'),
-      '协议对不上时清掉上一次写进去的 provider',
-    )
+    assert.ok(!codexToml().includes('model_providers.relay-a'), '协议对不上时清掉上一次写进去的 provider')
     // 改用 API 需要改配置文件的 CLI：Command Code 写进自定义接口
     await call(
       'PUT',
@@ -393,7 +397,12 @@ await runShard('账号和 API', async (api) => {
       api: 'openai-completions',
       models: { 'cc-1': {} },
     })
-    assert.equal(JSON.parse(readFileSync(ccFile, 'utf8')).provider?.agentpanel, undefined, '不再写旧的 settings.json')
+    // 旧的 settings.json 没有面板的条目要清时不建这个文件
+    assert.equal(
+      existsSync(ccFile) ? JSON.parse(readFileSync(ccFile, 'utf8')).provider?.agentpanel : undefined,
+      undefined,
+      '不再写旧的 settings.json',
+    )
     const ccCall = calls().findLast((x) => x.kind === 'commandcode')
     assert.equal(ccCall.apiEnv.agentpanel, 'ck', '密钥走环境变量，providers.json 里只写引用')
     // 两种方式的模型下拉各列各的：API 方式只列这个 API 的；账号方式（还没保存就先读）不列 BYOK 和 API 的模型
@@ -437,11 +446,7 @@ await runShard('账号和 API', async (api) => {
         clis: { commandcode: { authMode: 'account' }, pi: { authMode: 'account' } },
       }),
     )
-    assert.equal(
-      JSON.parse(readFileSync(path.join(homeDir, '.claude', 'settings.json'), 'utf8')).env?.ANTHROPIC_AUTH_TOKEN,
-      undefined,
-      '改回账号删掉 Claude settings.json 里的 API 配置',
-    )
+    assert.equal(claudeSet().env?.ANTHROPIC_AUTH_TOKEN, undefined, '改回账号删掉 Claude settings.json 里的 API 配置')
     const cc2 = await call('POST', '/tasks', {
       projectId: project.id,
       mode: 'chat',
@@ -450,7 +455,10 @@ await runShard('账号和 API', async (api) => {
       prompt: '改回账号 cc',
     })
     await waitDone(cc2.id)
-    assert.equal(JSON.parse(readFileSync(ccFile, 'utf8')).provider?.agentpanel, undefined)
+    assert.equal(
+      existsSync(ccFile) ? JSON.parse(readFileSync(ccFile, 'utf8')).provider?.agentpanel : undefined,
+      undefined,
+    )
     assert.equal(JSON.parse(readFileSync(ccProviders, 'utf8')).provider?.cc, undefined)
     const pa2 = await call('POST', '/tasks', {
       projectId: project.id,

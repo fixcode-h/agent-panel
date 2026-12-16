@@ -32,10 +32,18 @@ function snapshot(dir) {
 const changed = (before, after) => [...after].filter(([f, h]) => before.get(f) !== h).map(([f]) => f)
 
 /**
- * 不是面板写的：假 CLI 自己在主目录里记的东西（真的 CLI 也会在自己的目录里存会话），以及 npm 的日志目录
- * （面板检测 CLI 版本时调 npm，npm 自己建 ~/.npm/_logs）
+ * 不是面板写的：假 CLI 自己在主目录里记的东西（真的 CLI 也会在自己的目录里存会话），npm 的日志目录
+ * （面板检测 CLI 版本时调 npm，npm 自己建 ~/.npm/_logs），以及 gh 命令自己的状态（CI 上装着 gh，面板查 PR 时调它，
+ * 它在 ~/.local/state/gh 记设备号；2026-12-16 CI 上红过一次）。这些都不在任何 CLI 的目录里
  */
-const NOT_PANEL = [/^\.npm\//, /^\.fake-cli\//, /(^|\/)sessions?\//, /\.jsonl$/]
+const NOT_PANEL = [
+  /^\.npm\//,
+  /^\.fake-cli\//,
+  /^\.local\/state\/gh\//,
+  /^\.config\/gh\//,
+  /(^|\/)sessions?\//,
+  /\.jsonl$/,
+]
 
 await runShard('面板不往面板外放东西', async (api) => {
   const { call, waitDone, step, setupBase, homeDir, dataDir, projectDir } = api
