@@ -250,7 +250,7 @@ function bundledList(): BundledSkill[] {
         description: frontField(text, 'description'),
         files: tree.entries.filter((e) => e.type === 'file').length,
         tree,
-        dir: `/home/demo/.agent-panel/bundled-skills/${name}`,
+        dir: `/opt/agent-panel/resources/0.29.0/skills/${category}/${name}`,
         status,
         activation: activationOf(name),
         portability: portabilityOf(text),

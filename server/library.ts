@@ -26,7 +26,7 @@ import { t } from '../shared/i18n.ts'
 import { expandHome } from './cli/extras.ts'
 import { clearSlashCache, panelCommandDir, readCommand, scanCommands } from './slash.ts'
 import { ALL_AGENTS } from '../shared/commands.ts'
-import { installBundled, listBundled, readBundledEntry } from './bundled-skills.ts'
+import { listBundled, readBundledEntry } from './bundled-skills.ts'
 import { installedAgents } from './skills/agent-install.ts'
 import { getSettings } from './settings.ts'
 import { cliSettings } from '../shared/settings.ts'
@@ -607,15 +607,6 @@ export function libraryApi() {
       .get(
         '/bundled/entry',
         guard(async (c) => c.json(await readBundledEntry(c.req.query('name') ?? '', c.req.query('path') ?? ''))),
-      )
-      .post(
-        '/bundled/install',
-        guard(async (c) => {
-          const b = await c.req.json()
-          const names = Array.isArray(b.names) ? b.names.map(String) : []
-          const clis = Array.isArray(b.clis) ? b.clis.map(String) : []
-          return c.json(await installBundled(names, clis, !!b.overwrite))
-        }),
       )
       .post(
         '/copy',

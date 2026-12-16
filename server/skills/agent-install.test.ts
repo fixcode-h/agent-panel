@@ -1,5 +1,5 @@
 /**
- * 技能不写 Agent 目录（ADR 0100）：数据目录里自动装、总是最新（改过的进回收站），「安装到 Agent」记账、更新、卸载，
+ * 技能不写 Agent 目录（ADR 0100）：「安装到 Agent」记账、更新、卸载，
  * 「整理 Agent 目录」分组。数据目录和用户目录都换成临时的：store.ts 在模块顶层就算数据目录，要在 import 之前设好
  */
 import { test } from 'node:test'
@@ -19,11 +19,10 @@ writeFileSync(
   JSON.stringify({ clis: { claude: { enabled: true }, codex: { enabled: true } } }),
 )
 
-const { bundledStore, entries, syncBundled, takeEditedNotice } = await import('../bundled-skills.ts')
+const { entries } = await import('../bundled-skills.ts')
 const { agentSkillRows, installToAgent, installedAgents, refreshAgentInstalls, uninstallFromAgent } =
   await import('./agent-install.ts')
 const { runAgentCleanup, scanAgentDirs } = await import('./agent-cleanup.ts')
-const { recordInstalled, treeHash } = await import('./installed-record.ts')
 const { trashRoot } = await import('./trash.ts')
 
 const claudeDir = path.join(home, '.claude', 'skills')
@@ -39,28 +38,6 @@ const trashed = (kind: string) =>
   existsSync(path.join(trashRoot(), kind))
     ? readdirSync(path.join(trashRoot(), kind), { recursive: true }).map(String)
     : []
-
-test('数据目录：没有的装上、旧版换掉、改过的先进回收站再换，并提示一次', async () => {
-  // 改过的一份（不是面板装的样子）、面板装过的旧版一份（记过指纹）
-  await put(path.join(bundledStore(), 'grilling'), 'grilling', '用户改过的')
-  await put(path.join(bundledStore(), 'openspec'), 'openspec', '面板装的旧版')
-  await recordInstalled('openspec', treeHash([['SKILL.md', Buffer.from('面板装的旧版')]]))
-  // 旧版只有 SKILL.md 一个文件时指纹才对得上：openspec 有别的文件就换个说法判断
-  await syncBundled()
-  const all = await entries()
-  for (const e of all)
-    assert.equal(
-      readFileSync(path.join(bundledStore(), e.name, 'SKILL.md'), 'utf8'),
-      e.files.get('SKILL.md')!.toString('utf8'),
-      `${e.name} 是最新版`,
-    )
-  assert.ok(
-    trashed('bundled-skills').some((p) => p.endsWith('grilling')),
-    '改过的进了回收站',
-  )
-  assert.ok((await takeEditedNotice()).includes('grilling'))
-  assert.deepEqual(await takeEditedNotice(), [], '提示只给一次')
-})
 
 test('安装到 Agent：记账、面板增强的加说明、同名别人的进回收站、卸载也进回收站', async () => {
   // 离开面板也能用的：原样装

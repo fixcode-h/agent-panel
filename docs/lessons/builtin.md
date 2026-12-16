@@ -20,7 +20,7 @@ paths: shared/builtin/**, web/src/lib/data-load/**, server/plugins/task-modes.ts
 
 ## 自制 Skill 改名或合并后要清用户目录的旧副本
 
-- 规则：内置 Skill 改名、合并或删除时，把旧目录名和旧版每个文件的 sha256 记进 `server/bundled-skills.ts` 的 `RETIRED_BUNDLED`；`ensureBundled` 只补缺的不删多的，不登记就会在 `~/.agents/skills` 里同时留着新旧两个入口。只删内容和旧版完全一致的，用户改过或自己加过文件的保留。
+- 规则：内置 Skill 改名、合并或删除时，把旧目录名和旧版每个文件的 sha256 记进 `server/bundled-skills.ts` 的 `RETIRED_BUNDLED`；不登记的话用户目录里以前装的旧副本（`~/.agents/skills`、数据目录旧的 `bundled-skills/`）清不掉，CLI 会同时看到新旧两个入口。只删内容和旧版完全一致的，用户改过或自己加过文件的保留。
 - 起因：project-workflow / git-workflow / p4-workflow 合并成 project-vcs。
 - 防线：`server/builtin.test.ts` 里 retireBundled 的单测。
 
@@ -59,11 +59,11 @@ paths: shared/builtin/**, web/src/lib/data-load/**, server/plugins/task-modes.ts
 - 起因：2026-12-05 用户反馈 Agent 写的 Lua 系统文件：成员一个 `---@field` 都没有、注释占四分之一、满屏函数入口日志、一堆布尔标记拼状态，技能里写着的「只在必要路径打日志」也没守。
 - 防线：`shared/code/style-checks.test.ts`、`server/hooks/style-check.test.ts`。
 
-## 自带技能装过就不自动更新，要记下装进去的那份
+## 随包的内容原地读，不往别处复制
 
-- 规则：面板往数据目录 `bundled-skills/` 装自带技能时记下那份的指纹（`server/skills/installed-record.ts`）；副本和记录对得上（没人改过）的，自带技能更新后在 `ensureBundled` 里自动换成新版，对不上的（用户改过）不动。新加写入用户技能目录的入口时同样记一笔。
-- 起因：2026-11-26 lua-code-style 改了日志标签规则，用户本机还是旧版，要到「自带 Skill」页手动点更新。
-- 防线：`server/skills/bundled-store.test.ts`「面板装进去后没人改过的副本自动跟上新版」。
+- 规则：面板自带的内容（技能等）只读随包的那份：出包后在 `<安装目录>/resources/<版本>/`（`server/paths/resources.ts` 的 `ensureResources`），从源码运行时读仓库目录。不往数据目录复制一份再用，更不放进 `~/.agents/skills`、`~/.claude` 这类 Agent 自己的目录（用户在面板外用 CLI 时会被影响）。复制品一多就要记指纹、判断改没改过、跟新版、清旧的，每一步都出过问题。CLI 要求固定目录形状时，只在数据目录的缓存里拼这一轮用的（`run-skills/`）。用户自己写的内容放数据目录，不放安装目录（升级会被换掉）。
+- 起因：2026-11-26 lua-code-style 更新后用户本机还是旧版，于是加了指纹记录和自动跟新版；2026-12-06 又改成自动装、改过的进回收站；2026-12-16 用户要求不再拷贝、只在面板里生效（ADR 0104），整套同步删掉。
+- 防线：`server/skills/bundled-store.test.ts`「原地读随包的那份……面板数据目录以外没有多出任何文件」、`server/paths/resources.test.ts`。
 
 ## 服务端会补角色、工作流的操作，网页也要跟着重取
 

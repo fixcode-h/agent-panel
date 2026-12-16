@@ -1,16 +1,16 @@
 # skills：内置 Skill
 
 - 状态：documented
-- 职责：随面板发布的内置 Skill，装在面板数据目录，启动时只带角色的，其余由面板按情境推正文
+- 职责：随面板发布的内置 Skill，在安装目录里原地读，启动时只带角色的，其余由面板按情境推正文
 - 源码：`skills/`
 - 入口：`skills/README.md`
 - 关键词：Skill、技能、SKILL.md、内置技能、技能推送、技能目录、SkillWhen、Agent 工具
-- 更新：2026-12-06
+- 更新：2026-12-16
 
 ## 职责
 
-随 Agent 面板一起发布的技能，装在面板数据目录的 `bundled-skills/<技能名>/`（ADR 0083；以前装在 `~/.agents/skills`，第一次用到时由 `server/skills/store-move.ts` 一次性搬过来，用户改过的那份原样留着）。
-2026-12-06 起（ADR 0100）自带和开着的插件带的技能**自动装、始终是最新版**（`server/bundled-skills.ts` 的 `syncBundled`，由 `server/skills/sync.ts` 在启动和插件变动后排队跑，每轮执行前也会补），改过的那份先挪进回收站再换。安装时按 `<技能名>/SKILL.md` 平铺，分类文件夹只用于整理。
+随 Agent 面板一起发布的技能。2026-12-16 起（ADR 0104）**原地读随包的那份，不再往别处复制**：出包后解在 `<安装目录>/resources/<版本>/skills/<分类>/<名字>/`（`server/paths/resources.ts`，安装目录写不了时在数据目录 `cache/resources/`），从源码运行时直接读仓库的 `skills/`；插件带的技能读插件包里的目录。每个技能的目录在 `Entry.dir`，只读。
+以前复制到数据目录 `bundled-skills/` 的那份启动时清掉（`server/skills/old-store.ts`：没改过的删掉，改过的进回收站并提示一次）；更早装在 `~/.agents/skills/<名字>` 的旧副本由 `server/skills/store-move.ts` 清一次（没改过的删掉，改过的原样留着）。这些清理由 `server/skills/sync.ts` 在启动和插件变动后排队跑。
 **面板不往 Agent 自己的目录写技能**，只有用户在技能详情里点「安装到 Agent…」才装一份出去（见下面「装到 Agent」）。
 
 ## 技能由面板推送（2026-11-26，ADR 0083）
@@ -37,9 +37,9 @@
 
 技能可以标成「按项目」（Skills 页、自带 Skill 详情页的「生效」一行；按技能名切，同名的自带技能和各 CLI 目录里的同名技能一起切，记在数据目录 `config/skill-activation.json`）：
 
-- 按项目的**不放在共用目录**：自带技能从数据目录 `bundled-skills/`（和「部署」的分类目录）撤掉，只撤和自带一模一样的；自己的技能从 CLI 用户目录挪进数据目录 `project-skills/<CLI>/<名字>/`，技能库照样能看、能改。安装、部署、执行前补齐都跳过它们。
+- 按项目的**不放在共用目录**：自带技能只是记一笔（它本来就只在随包内容里；以前「部署」放进 `~/.agents/skills/<分类>/` 的副本撤掉，只撤和自带一模一样的）；自己的技能从 CLI 用户目录挪进数据目录 `project-skills/<CLI>/<名字>/`，技能库照样能看、能改。安装、部署、执行前补齐都跳过它们。
 - 每轮只给项目「能力」里打开了它（`project.capabilities.skills`）的项目带上，角色点名要用的也带：放进数据目录 `run-skills/<项目>/<CLI>-<指纹>/`，按 CLI 定义的 `runSkills` 交给 CLI（Claude Code `--add-dir`、Codex app-server 的 extraRoots 请求、Pi 和 Command Code `--skill`）；没写 `runSkills` 的 CLI 在提示里列出技能路径。代码在 `server/skills/`。
-- 改回全局时挪回原来的 CLI 用户目录；自带技能马上重新装回数据目录（`setSkillActivation` 清掉同步记录再同步一次）。
+- 改回全局时挪回原来的 CLI 用户目录；自带技能不用动。
 
 ## 插件带的技能
 

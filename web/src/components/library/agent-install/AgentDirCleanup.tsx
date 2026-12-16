@@ -26,7 +26,7 @@ export function useAgentDirScan() {
           if (d.edited.length)
             toast.info(
               t(
-                '你改过的自带技能 {names} 已换成最新版，改过的那份放进了 ~/.agent-panel/trash/bundled-skills/，30 天内可以找回。',
+                '自带技能现在直接用随面板发布的那份。你以前改过的副本 {names} 放进了 ~/.agent-panel/trash/bundled-skills/，30 天内可以找回。',
                 {
                   names: d.edited.join(t('、')),
                 },

@@ -802,7 +802,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await p.waitForFunction(() => location.hash.includes('#/library/coding-standards'), { timeout: 5000 }).catch(() => {})
   if (!(await p.evaluate(() => location.hash)).includes('#/library/coding-standards'))
     errors.push('自带Skill-详情：点卡片后地址里没有记下选中项')
-  await check(p, '自带Skill-详情', ['编码', '文件结构', 'bundled-skills'])
+  await check(p, '自带Skill-详情', ['编码', '文件结构', 'resources'])
   if (!(await p.getByText('随面板版本提供', { exact: false }).count()))
     errors.push('自带Skill-详情：没有说明这里不能编辑')
   if (await p.getByLabel('内容', { exact: true }).count()) errors.push('自带Skill-详情：自带技能不该有可编辑的正文框')
@@ -829,7 +829,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await check(p, '自带Skill-详情-文件内容')
 
   // 面板里的那份自动更新，详情页不再有「安装 / 更新」；主按钮是「安装到 Agent…」（ADR 0100）
-  await check(p, '自带Skill-详情-关联度', ['离开面板也能用', '自动更新，总是最新版', '装到 Agent', '安装到 Agent…'])
+  await check(p, '自带Skill-详情-关联度', ['离开面板也能用', '随面板版本更新', '装到 Agent', '安装到 Agent…'])
   if (await p.getByRole('button', { name: /^(已安装|安装|更新)$/ }).count())
     errors.push('自带Skill-详情：不该再有「安装 / 更新」按钮')
   // 演示预置 coding-standards 装在 Claude Code：「装到 Agent」一行有它，带「最新」和「卸载」
@@ -946,7 +946,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     .getByRole('radiogroup', { name: '种类' })
     .getByRole('radio', { name: /^自带 Skill/ })
     .click()
-  await check(p, '自带Skill-左栏底部', ['自动更新到最新', '整理 Agent 目录', '面板以前放的技能'])
+  await check(p, '自带Skill-左栏底部', ['放在面板的安装目录里', '整理 Agent 目录', '面板以前放的技能'])
   await p.getByRole('button', { name: '整理 Agent 目录' }).click()
   const clean = p.getByRole('dialog')
   await check(p, '整理Agent目录-弹窗', ['面板放的，没改过', '面板放的，你改过', '你自己装到 Agent 的', 'gpt-image'])

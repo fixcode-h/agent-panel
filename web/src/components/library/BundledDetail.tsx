@@ -16,8 +16,8 @@ import { InstallToAgentDialog } from '@/components/library/agent-install/Install
 import { PortabilityBadge, PortabilityNote } from '@/components/library/agent-install/portability'
 import { useAgentSkill } from '@/components/library/agent-install/use-agent-skill'
 
-/** 服务端没给 dir 时（旧接口）的说法：默认数据目录下的 bundled-skills */
-const STORE_DIR = '~/.agent-panel/bundled-skills'
+/** 服务端没给 dir 时（旧接口）的说法：安装目录里随包内容的技能目录 */
+const STORE_DIR = 'resources/skills'
 
 /**
  * 自带 Skill 的详情页：名称、分类、说明、和面板的关联度、装到了哪些 Agent、文件结构和文件内容。
@@ -91,7 +91,7 @@ export function BundledDetail({
         {!project && (
           <span className="flex items-center gap-1.5 text-subtle">
             <RefreshCw className="h-3 w-3 shrink-0 text-success" />
-            {t('自动更新，总是最新版')}
+            {t('随面板版本更新')}
           </span>
         )}
         <span className="flex items-center gap-1.5 text-subtle">

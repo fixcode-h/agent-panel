@@ -1,7 +1,7 @@
 /**
  * 各 Agent 的技能目录注册表（ADR 0100）：「安装到 Agent」装到哪、一个目录有哪些 Agent 会读。
  * 不另写一张表，全部从 CLI 定义的 skills 字段算（shared/clis/*.json），代码不按 CLI 名字写分支。
- * 面板自己从不往这些目录放技能（技能放数据目录 bundled-skills/，每轮按会话交给 CLI），只有用户点了「安装到 Agent」才写
+ * 面板自己从不往这些目录放技能（技能原地读随包的那份，每轮按会话交给 CLI），只有用户点了「安装到 Agent」才写
  */
 import type { CliDefinition } from '../clis.ts'
 

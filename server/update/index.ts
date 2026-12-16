@@ -4,7 +4,6 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { chmod, cp, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { CACHE_DIR } from '../store.ts'
 import {
   REPO,
@@ -30,28 +29,10 @@ import { dropStaged, extractPackage, inspectPackage, saveBody, type LocalPackage
 import { log } from '../log.ts'
 import { moveDir, retryBusy as retry } from '../disk/busy-retry.ts'
 import { t } from '../../shared/i18n.ts'
+import { appDir, currentVersion, packaged } from '../paths/app.ts'
 
-// 出包时由 esbuild 写入版本号；从源码运行时没有
-declare const __APP_VERSION__: string | undefined
-const BUILT = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''
-
-/**
- * 包的根目录（server.mjs 所在目录）：按 server.mjs 自己的位置算，不看当前目录，
- * 在别的目录执行 node /path/server.mjs 也能找到 dist；从源码运行时是仓库根目录。测试时可以用环境变量指定
- */
-export const appDir = () =>
-  process.env.AGENT_PANEL_APP_DIR ?? (BUILT ? path.dirname(fileURLToPath(import.meta.url)) : process.cwd())
-const packaged = () => !!BUILT || !!process.env.AGENT_PANEL_APP_DIR
-
-export function currentVersion() {
-  if (process.env.AGENT_PANEL_VERSION) return process.env.AGENT_PANEL_VERSION
-  if (BUILT) return BUILT
-  try {
-    return JSON.parse(readFileSync(path.resolve('package.json'), 'utf8')).version as string
-  } catch {
-    return ''
-  }
-}
+// 包目录、版本号在 server/paths/app.ts：随包内容（server/paths/resources.ts）也按它们放
+export { appDir, currentVersion }
 
 const API = () => process.env.AGENT_PANEL_RELEASES_URL ?? `https://api.github.com/repos/${REPO}/releases`
 /**
