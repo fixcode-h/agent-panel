@@ -6,6 +6,7 @@ import { MenuHost } from '@/components/ui/item-menu'
 import { DataProvider, NavCtx, useData, useNav, type Route, useTasks } from '@/lib/data'
 import { useTaskNotifications } from '@/lib/notify'
 import { useTaskDoneUnread } from '@/lib/task-unread'
+import { OutsideCleanupNotice } from '@/components/library/agent-install/OutsideCleanupNotice'
 import { useScheduleAlerts } from '@/lib/schedule-alerts'
 import { ProjectsPage } from '@/pages/ProjectsPage'
 import { HomePage } from '@/pages/HomePage'
@@ -267,6 +268,7 @@ export function App() {
           {/* 全界面的悬停提示：接住所有原生 title，换成统一样式的浮层（全页只挂这一份） */}
           <GlobalHintHost />
           <TaskWatcher />
+          <OutsideCleanupNotice />
           <Shortcuts />
           <UiActions
             reopenProject={(id, section, item) => {

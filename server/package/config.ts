@@ -9,6 +9,7 @@ import { builtinState, resourceState, setBuiltin, setResource } from '../../shar
 import { expandHome } from '../cli/extras.ts'
 import { readConfig } from '../cli/config-settings.ts'
 import { writeCliConfigJson } from '../cli/config-write.ts'
+import { outsideScope } from '../cli/outside.ts'
 import { packageDir, readManifest } from './dirs.ts'
 
 /**
@@ -74,7 +75,7 @@ export function packageConfigApi() {
       const list: unknown[] = Array.isArray(data[spec.key]) ? (data[spec.key] as unknown[]) : []
       if (!setResource(list, String(b.source ?? ''), b.type, !!b.on)) return c.json({ error: t('没有装这个插件') }, 404)
       data[spec.key] = list
-      await writeCliConfigJson(file, data)
+      await outsideScope(def.id, 'cli-packages', () => writeCliConfigJson(file, data))
       return c.json({ ok: true })
     } catch (e) {
       return c.json({ error: (e as Error).message }, 400)
@@ -93,14 +94,15 @@ export function packageConfigApi() {
   })
   app.put('/:id/builtins', async (c) => {
     try {
-      const spec = need(c.req.param('id')).packages
+      const def = need(c.req.param('id'))
+      const spec = def.packages
       const b = (await c.req.json().catch(() => ({}))) as { id?: string; on?: boolean }
       if (!spec.builtins?.items.some((x) => x.id === b.id)) return c.json({ error: t('值不对') }, 400)
       const file = expandHome(spec.file)
       const data = await load(file)
       data[spec.builtins.key] = setBuiltin(data[spec.builtins.key], spec.builtins, b.id!, !!b.on)
       await mkdir(path.dirname(file), { recursive: true })
-      await writeCliConfigJson(file, data)
+      await outsideScope(def.id, 'cli-packages', () => writeCliConfigJson(file, data))
       return c.json(builtinState(data[spec.builtins.key], spec.builtins))
     } catch (e) {
       return c.json({ error: (e as Error).message }, 400)

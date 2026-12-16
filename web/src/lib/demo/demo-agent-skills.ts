@@ -6,6 +6,7 @@ import { CLIS, getCli } from '@shared/clis'
 import { installDirOf, skillDirReaders } from '@shared/skills/agent-dirs'
 import type { AgentDirFinding, AgentInstallState, AgentTarget } from '@shared/skills/agent-install'
 import type { PortabilityInfo } from '@shared/skills/portability'
+import type { CleanupItem } from '@shared/cli/outside-cleanup'
 
 const HOME = '/home/demo'
 /** 和正式后端 expandHome 一样认 ${变量:-默认}（Pi 的目录这么写）；演示里没有环境变量，取默认 */
@@ -50,8 +51,30 @@ let findings: AgentDirFinding[] = [
     level: 'panel-only',
   },
 ]
-/** 升级时被换掉的、用户改过的自带技能（只给一次，和正式版 takeEditedNotice 一样） */
-let edited = ['grilling']
+/**
+ * 升级后清掉的旧内容（只提示一次，和正式版 server/cli/outside-cleanup.ts 一样）。
+ * 平时是空的：那条提示不会自己消失，演示里每次打开都弹会挡住别的；界面检查在加载前往 localStorage 写
+ * agent-panel-demo-cleanup 才放每种一条
+ */
+const seeded = () => {
+  try {
+    return localStorage.getItem('agent-panel-demo-cleanup') === '1'
+  } catch {
+    return false
+  }
+}
+let cleaned: CleanupItem[] = seeded()
+  ? [
+      { kind: 'global-doc', path: '/home/demo/.claude/CLAUDE.md', result: 'restored' },
+      { kind: 'global-doc', path: '/home/demo/.pi/agent/AGENTS.md', result: 'kept' },
+      { kind: 'hook-trust', path: '/home/demo/.codex/config.toml', result: 'removed', count: 3 },
+      {
+        kind: 'skill-copy',
+        path: '/home/demo/.agent-panel/trash/bundled-skills/2026-12-16/grilling',
+        result: 'trashed',
+      },
+    ]
+  : []
 
 function targets(active: string[]): AgentTarget[] {
   return CLIS.filter((d) => active.includes(d.id) && installDirOf(d)).map((d) => ({
@@ -77,6 +100,11 @@ export function demoAgentSkills(
   portability: (name: string) => PortabilityInfo | null,
 ): unknown {
   const [, what, name] = seg
+  if (what === 'outside-cleanup') {
+    if (seg[2] !== 'seen') return { items: cleaned }
+    cleaned = []
+    return { ok: true }
+  }
   if (what === 'agent-dirs') {
     if (seg[2] === 'cleanup') {
       const remove = (body.remove as string[] | undefined) ?? []
@@ -91,9 +119,7 @@ export function demoAgentSkills(
       // 没勾的「改过的」留在原处，下次扫照样能扫出来；正式版也一样
       return { removed: remove, adopted: adopted.length }
     }
-    const out = { findings, edited }
-    edited = []
-    return out
+    return { findings }
   }
   if (name === 'install' || name === 'uninstall') {
     const skill = String(body.skill ?? '')
@@ -108,7 +134,7 @@ export function demoAgentSkills(
       m.delete(agent)
       return { ok: true }
     }
-    if (p.level === 'panel-only' && !body.force) throw new Error(`「${skill}」只能在面板里用，确认仍要安装再装`)
+    if (p.level === 'panel-only') throw new Error(`「${skill}」只能在面板里用，不能装到 Agent`)
     m.set(agent, 'same')
     installs.set(skill, m)
     return { dir: `${expand(installDirOf(def))}/${skill}` }

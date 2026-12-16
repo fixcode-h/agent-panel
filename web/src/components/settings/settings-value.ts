@@ -117,7 +117,6 @@ export function buildSettings({
           authMode: d.authMode,
           apiId: d.apiId,
           apiProtocol: d.apiProtocol,
-          apiWriteConfig: d.apiWriteConfig,
         },
       ]),
     ),

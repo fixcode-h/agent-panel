@@ -14,11 +14,11 @@ process.env.HOME = home
 process.env.USERPROFILE = home
 for (const k of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PI_CODING_AGENT_DIR']) delete process.env[k]
 
-const { entries, legacySharedRoot, listBundled, oldBundledStore, takeEditedNotice } =
-  await import('../bundled-skills.ts')
+const { entries, legacySharedRoot, listBundled, oldBundledStore } = await import('../bundled-skills.ts')
 const { recordInstalled, treeHash } = await import('./installed-record.ts')
 const { moveFromLegacyRoot } = await import('./store-move.ts')
 const { cleanupOldStore } = await import('./old-store.ts')
+const { cleanupReport, cleanupSeen } = await import('../cli/outside-cleanup.ts')
 const { prepareRunSkills } = await import('./run-skills.ts')
 const { skillBody } = await import('./skill-body.ts')
 const { coreSkillCommands } = await import('./slash-skills.ts')
@@ -116,8 +116,14 @@ test('清掉以前复制到数据目录的自带技能：没改过的删掉，�
   assert.ok(!existsSync(root), '整个目录清掉')
   const trashed = readdirSync(path.join(trashRoot(), 'bundled-skills'), { recursive: true }).map(String)
   assert.ok(trashed.some((p) => p.endsWith(path.join('coding-standards', 'SKILL.md'))))
-  assert.deepEqual((await takeEditedNotice()).sort(), ['coding-standards', 'someone-else'])
-  assert.deepEqual(await takeEditedNotice(), [], '提示只给一次')
+  // 改过的进了清理报告，界面提示一次，看过就清
+  const report = await cleanupReport()
+  assert.deepEqual(report.map((x) => [x.kind, x.result, path.basename(x.path)]).sort(), [
+    ['skill-copy', 'trashed', 'coding-standards'],
+    ['skill-copy', 'trashed', 'someone-else'],
+  ])
+  await cleanupSeen()
+  assert.deepEqual(await cleanupReport(), [], '提示只给一次')
   // 目录没了之后再跑什么都不做
   assert.deepEqual(await cleanupOldStore(all), { removed: [], trashed: [] })
 })

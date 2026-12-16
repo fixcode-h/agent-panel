@@ -1,9 +1,10 @@
 /**
  * 把面板的技能（自带的、开着的插件带的）装到某个 Agent 自己的技能目录（ADR 0100）。
  *
- * 面板里的对话不用装：技能统一放数据目录 bundled-skills/，每轮按会话交给 CLI（server/skills/run-skills.ts）。
- * 这里只给用户点了「安装到 Agent」的情况：在面板外直接用这个 CLI 时也能读到。装出去的每一份记一笔账
- * （config/agent-installs.json：装到哪、装进去时的指纹），之后能看出「最新 / 旧版 / 你改过」，能更新、卸载；
+ * 面板里的对话不用装：技能原地读随包的那份，每轮按会话交给 CLI（server/skills/run-skills.ts）。
+ * 这里只给用户点了「安装到 Agent」的情况：在面板外直接用这个 CLI 时也能读到。只手动装（ADR 0104，用户 2026-12-16）：
+ * 装出去之后那份归用户，面板不自动更新、不自动卸载；「只能在面板用」的不给装。装出去的每一份记一笔账
+ * （config/agent-installs.json：装到哪、装进去时的指纹），页面上能看出「最新 / 旧版 / 你改过」，用户点了才更新、卸载；
  * 账上没有的目录面板一概不碰。
  */
 import { existsSync } from 'node:fs'
@@ -153,15 +154,14 @@ export async function installedAgents(): Promise<Record<string, string[]>> {
 
 /**
  * 装到一个 Agent（已有的也走这里：更新就是重装）。目录里已有的不是这一版（别人放的、你改过的、旧版）先挪进回收站，
- * 30 天内能找回来。「只能在面板用」的要 force（用户在弹窗里勾了「仍要安装」）
+ * 30 天内能找回来。「只能在面板用」的不给装：离开面板它调的工具都不存在，装出去只会让面板外的 Agent 出错
  */
-export async function installToAgent(a: { skill: string; agent: string; force?: boolean }) {
+export async function installToAgent(a: { skill: string; agent: string }) {
   checkName(a.skill)
   const e = (await entries()).find((x) => x.name === a.skill)
   if (!e) throw new Error(t('没有自带的 Skill「{name}」', { name: a.skill }))
   const p = portabilityOfEntry(e)
-  if (p.level === 'panel-only' && !a.force)
-    throw new Error(t('「{name}」只能在面板里用，确认仍要安装再装', { name: a.skill }))
+  if (p.level === 'panel-only') throw new Error(t('「{name}」只能在面板里用，不能装到 Agent', { name: a.skill }))
   const dir = path.join(agentSkillRoot(a.agent), a.skill)
   const copy = agentCopy(e)
   const hash = treeHash(copy)
@@ -190,40 +190,14 @@ export async function uninstallFromAgent(a: { skill: string; agent: string }) {
 }
 
 /**
- * 账上的副本跟上新版（用户定 2026-12-06：没改过的自动更新，改过的只在页面上标出来）。
- * 技能已经没有了（插件关掉或卸载）：「只能在面板用」且没改过的一起卸掉（留着只会让 Agent 调不存在的工具），其余留着。
- * 启动时和插件变动后调；返回更新了的和卸掉了的
+ * 对一遍账：用户自己把目录删了的，账也删掉。别的都不动——装出去的副本归用户，面板不自动更新也不自动卸载
+ * （ADR 0104；以前这里会把没改过的换成新版、插件关掉时卸掉「只能在面板用」的）。启动时和插件变动后调
  */
-export async function refreshAgentInstalls() {
-  const all = await entries()
-  const updated: string[] = []
-  const removed: string[] = []
-  for (const r of [...(await load())]) {
-    const cur = await dirHash(r.dir)
-    if (!cur) {
-      // 用户自己删了：账也删掉
-      await save((await load()).filter((x) => x !== r))
-      continue
-    }
-    if (cur !== r.hash) continue
-    const e = all.find((x) => x.name === r.skill)
-    if (!e) {
-      if (portabilityOf(await readFile(path.join(r.dir, 'SKILL.md'), 'utf8').catch(() => '')).level !== 'panel-only')
-        continue
-      await uninstallFromAgent(r)
-      removed.push(`${r.skill}@${r.agent}`)
-      continue
-    }
-    const copy = agentCopy(e)
-    const hash = treeHash(copy)
-    if (hash === cur) continue
-    await rm(r.dir, { recursive: true, force: true })
-    await writeTree(r.dir, copy)
-    await record({ ...r, hash })
-    updated.push(`${r.skill}@${r.agent}`)
-  }
-  if (updated.length || removed.length) log.info('skills', '装到 Agent 的技能跟上了新版', { updated, removed })
-  return { updated, removed }
+export async function reconcileAgentInstalls() {
+  const list = await load()
+  const kept = list.filter((r) => existsSync(path.join(r.dir, 'SKILL.md')))
+  if (kept.length !== list.length) await save(kept)
+  return { dropped: list.length - kept.length }
 }
 
 /** 插件按自己的目录装（旧接口，server/skills/cli-install.ts 转过来）：照样记账 */

@@ -394,18 +394,6 @@
       },
       "args": [],
       "edits": [],
-      "configEdits": [
-        {
-          "file": "${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json",
-          "format": "json",
-          "merge": false,
-          "set": {
-            "env.ANTHROPIC_BASE_URL": "{baseUrl}",
-            "env.{keyEnv}": "{apiKey}"
-          },
-          "unset": []
-        }
-      ],
       "configCleanup": [
         {
           "file": "${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json",

@@ -4,7 +4,6 @@ import { getCli } from '@shared/clis'
 import { t } from '@shared/i18n'
 import type { AgentInstallState } from '@shared/skills/agent-install'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Modal } from '@/components/ui/modal'
 import { ScopePicker } from '@/components/ui/scope-picker'
 import { cliColor } from '@/lib/cli-style'
@@ -25,7 +24,7 @@ const nameOf = (id: string) => getCli(id)?.name ?? id
 
 /**
  * 「安装到 Agent」：把一个面板技能复制一份到某个 Agent 自己的技能目录（ADR 0100），给在面板外直接用这个 CLI 时读。
- * 一次只装一个 Agent（共读同一个目录的在选项下写明）；「只能在面板用」的要勾「仍要安装」才能点。
+ * 一次只装一个 Agent（共读同一个目录的在选项下写明）；「只能在面板用」的不给装（ADR 0104）。只手动装，装出去的面板不自动更新。
  * 技能详情页和插件页（gpt-image 的「自带技能」）都用这一个弹窗
  */
 export function InstallToAgentDialog({
@@ -40,7 +39,6 @@ export function InstallToAgentDialog({
 }) {
   const { info, error } = useAgentSkill(skill)
   const [agent, setAgent] = useState('')
-  const [force, setForce] = useState(false)
   const [busy, setBusy] = useState(false)
   const rows = info?.rows ?? []
   const stateOf = (id: string) => rows.find((r) => r.agent === id)?.state ?? 'missing'
@@ -54,13 +52,13 @@ export function InstallToAgentDialog({
 
   const panelOnly = info?.portability.level === 'panel-only'
   const state = stateOf(agent)
-  const ready = !!agent && state !== 'same' && (!panelOnly || force)
+  const ready = !!agent && state !== 'same' && !panelOnly
   const verb = state === 'old' || state === 'changed' ? t('更新') : t('安装到')
 
   const install = async () => {
     setBusy(true)
     try {
-      const r = await installSkillToAgent({ skill, agent, force: panelOnly ? force : undefined })
+      const r = await installSkillToAgent({ skill, agent })
       toast.success(t('已装到 {cli}：{dir}', { cli: nameOf(agent), dir: r.dir }))
       onDone?.()
       onClose()
@@ -79,8 +77,8 @@ export function InstallToAgentDialog({
       footer={
         <>
           <span className="flex-1 text-footnote text-subtle">
-            {panelOnly && !force
-              ? t('勾上「仍要安装」才能安装')
+            {panelOnly
+              ? t('只能在面板里用的技能不能装到 Agent')
               : state === 'same'
                 ? t('这个 Agent 里已经是最新版')
                 : ''}
@@ -138,17 +136,9 @@ export function InstallToAgentDialog({
               </p>
             )}
           </div>
-          {panelOnly && (
-            <Checkbox
-              checked={force}
-              onChange={setForce}
-              label={t('我知道离开面板用不了，仍要安装')}
-              hint={t('例如这个 CLI 自己也挂着面板的 MCP，或者只是想留一份看')}
-            />
-          )}
           <p className="text-footnote leading-relaxed text-subtle">
             {t(
-              '装进去的是一份副本，给你在面板外直接用这个 CLI 时读。面板里的对话不受影响，照样用 ~/.agent-panel 里自动更新的那份；装出去的副本面板会记账，没改过的跟着自动更新，在技能详情里随时能卸载。',
+              '装进去的是一份副本，给你在面板外直接用这个 CLI 时读。面板里的对话不受影响，照样用随面板发布的那份。装出去的这份归你，面板不会自动更新它；想换成新版或卸载，在技能详情里点。',
             )}
           </p>
         </>

@@ -51,6 +51,8 @@ import { mergedModelCatalog } from './cli/model-catalog-store.ts'
 import { parseToml } from './mcp-store.ts'
 import { dataPath, writeJsonAtomic, readJson } from './store.ts'
 import { writeCliConfigJson, writeCliConfigText } from './cli/config-write.ts'
+import { outsideScope } from './cli/outside.ts'
+import { applyEnvEdit } from './cli/env-edit.ts'
 
 /**
  * CLI 的账号：登录最终就是在 CLI 的配置目录里写下凭据文件，所以
@@ -144,39 +146,42 @@ async function readLive(def: CliDefinition, env: NodeJS.ProcessEnv): Promise<Sna
 }
 
 async function writeLive(def: CliDefinition, env: NodeJS.ProcessEnv, snap: Snapshot) {
-  const a = def.auth!
-  const home = expand(a.home, env)
-  for (const rel of a.files) {
-    const file = path.join(home, rel)
-    if (rel in snap.files) {
-      await mkdir(path.dirname(file), { recursive: true })
-      await writeFile(file, Buffer.from(snap.files[rel], 'base64'), { mode: 0o600 })
-      await chmod(file, 0o600).catch(() => {})
-    } else await rm(file, { force: true })
-  }
-  for (const f of a.fields) {
-    const file = expand(f.file, env)
-    const obj = (await readJsonFile(file)) ?? {}
-    // 文件存在但解析不了（别的程序正在写）时不动它，免得把别的内容冲掉
-    if (existsSync(file) && !(await readJsonFile(file))) continue
-    for (const k of f.keys) {
-      if (snap.fields[f.file]?.[k] !== undefined) obj[k] = snap.fields[f.file][k]
-      else delete obj[k]
+  // 换登录凭据是往 CLI 目录写：记在「账号」这一种外写名下
+  return outsideScope(def.id, 'account', async () => {
+    const a = def.auth!
+    const home = expand(a.home, env)
+    for (const rel of a.files) {
+      const file = path.join(home, rel)
+      if (rel in snap.files) {
+        await mkdir(path.dirname(file), { recursive: true })
+        await writeFile(file, Buffer.from(snap.files[rel], 'base64'), { mode: 0o600 })
+        await chmod(file, 0o600).catch(() => {})
+      } else await rm(file, { force: true })
     }
-    await mkdir(path.dirname(file), { recursive: true })
-    await writeCliConfigJson(file, obj)
-  }
-  if (a.keychain && process.platform === 'darwin') {
-    if (snap.keychain)
-      await capture(
-        'security',
-        ['add-generic-password', '-U', '-s', a.keychain, '-a', keychainUser(), '-w', snap.keychain],
-        homedir(),
-        process.env,
-        10_000,
-      )
-    else await capture('security', ['delete-generic-password', '-s', a.keychain], homedir(), process.env, 10_000)
-  }
+    for (const f of a.fields) {
+      const file = expand(f.file, env)
+      const obj = (await readJsonFile(file)) ?? {}
+      // 文件存在但解析不了（别的程序正在写）时不动它，免得把别的内容冲掉
+      if (existsSync(file) && !(await readJsonFile(file))) continue
+      for (const k of f.keys) {
+        if (snap.fields[f.file]?.[k] !== undefined) obj[k] = snap.fields[f.file][k]
+        else delete obj[k]
+      }
+      await mkdir(path.dirname(file), { recursive: true })
+      await writeCliConfigJson(file, obj)
+    }
+    if (a.keychain && process.platform === 'darwin') {
+      if (snap.keychain)
+        await capture(
+          'security',
+          ['add-generic-password', '-U', '-s', a.keychain, '-a', keychainUser(), '-w', snap.keychain],
+          homedir(),
+          process.env,
+          10_000,
+        )
+      else await capture('security', ['delete-generic-password', '-s', a.keychain], homedir(), process.env, 10_000)
+    }
+  })
 }
 
 async function clearLive(def: CliDefinition, env: NodeJS.ProcessEnv) {
@@ -405,7 +410,8 @@ async function applyJsonEdit(e: JsonEdit, env: NodeJS.ProcessEnv) {
   const before = JSON.stringify(next)
   for (const [k, v] of Object.entries(e.set)) setPath(next, k, e.merge ? mergeJson(getPath(next, k), v) : v)
   for (const k of e.unset) unsetPath(next, k)
-  if (JSON.stringify(next) === before && exists) return
+  // 没有要改的就不写：文件本来不存在时也不建一个空的出来（ADR 0104，不在 CLI 目录里留面板的痕迹）
+  if (JSON.stringify(next) === before) return
   await mkdir(path.dirname(file), { recursive: true })
   await writeCliConfigJson(file, next)
 }
@@ -513,41 +519,12 @@ function unsetToml(text: string, dotted: string) {
 
 async function applyTomlEdit(e: JsonEdit, env: NodeJS.ProcessEnv) {
   const file = expand(e.file, env)
-  const exists = existsSync(file)
-  const before = exists ? await readFile(file, 'utf8') : ''
+  const before = existsSync(file) ? await readFile(file, 'utf8') : ''
   let next = before
   for (const [k, v] of Object.entries(e.set)) next = setToml(next, k, v, e.merge)
   for (const k of e.unset) next = unsetToml(next, k)
-  if (next === before && exists) return
-  await mkdir(path.dirname(file), { recursive: true })
-  await writeCliConfigText(file, next)
-}
-
-// ---- .env：只改命中的键，注释和别的变量原样保留 ----
-
-const envLine = (key: string) => new RegExp(`^\\s*(?:export\\s+)?${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*=`)
-
-function envValue(v: unknown) {
-  const s = String(v)
-  return s && /^[A-Za-z0-9_./:@%+-]*$/.test(s) ? s : JSON.stringify(s)
-}
-
-async function applyEnvEdit(e: JsonEdit, env: NodeJS.ProcessEnv) {
-  const file = expand(e.file, env)
-  const exists = existsSync(file)
-  const before = exists ? await readFile(file, 'utf8') : ''
-  const lines = before ? before.split(/\r?\n/) : []
-  while (lines.length && lines.at(-1) === '') lines.pop()
-  for (const key of e.unset)
-    for (let i = lines.length - 1; i >= 0; i--) if (envLine(key).test(lines[i])) lines.splice(i, 1)
-  for (const [key, value] of Object.entries(e.set)) {
-    const line = `${key}=${envValue(value)}`
-    const at = lines.findIndex((l) => envLine(key).test(l))
-    if (at >= 0) lines[at] = line
-    else lines.push(line)
-  }
-  const next = lines.length ? lines.join('\n').trimEnd() + '\n' : ''
-  if (next === before && exists) return
+  // 只差结尾空行的不算改动（unsetToml 会整理空行）：没有要删的键就不碰用户的文件、也不凭空建一个
+  if (next.trim() === before.trim()) return
   await mkdir(path.dirname(file), { recursive: true })
   await writeCliConfigText(file, next)
 }
@@ -555,7 +532,7 @@ async function applyEnvEdit(e: JsonEdit, env: NodeJS.ProcessEnv) {
 async function applyEdits(edits: JsonEdit[], env: NodeJS.ProcessEnv) {
   for (const e of edits) {
     if (e.format === 'toml') await applyTomlEdit(e, env)
-    else if (e.format === 'env') await applyEnvEdit(e, env)
+    else if (e.format === 'env') await applyEnvEdit(expand(e.file, env), e)
     else await applyJsonEdit(e, env)
   }
 }
@@ -784,46 +761,50 @@ async function pruneApiModels(def: CliDefinition, api: ApiConfig, provider: stri
 export async function prepareAuth(cliId: string, lastProvider?: string) {
   const def = getCli(cliId)
   const spec = def?.auth?.api
-  const edits = spec && [spec.edits, spec.configEdits, spec.configCleanup, spec.accountEdits]
+  const edits = spec && [spec.edits, spec.configCleanup, spec.accountEdits]
   if (!def?.auth || !spec || (!edits?.some((e) => e.length) && !spec.dropEmptyBaseUrl)) return
+  const auth = def.auth
   try {
-    const settings = await getSettings()
-    const cs = cliSettings(settings, cliId)
-    const env = childEnv(cs.env)
-    if (cs.api && apiFits(def.auth, cs.api)) {
-      const injection = apiInjection(def.auth, cs.api)
-      // 先删历史留下的空 baseUrl 键（Pi 的 models.json 一条空地址就让整份失效），再写本次配置
-      await dropEmptyApiBaseUrls(def, injection.provider, cs.api, env)
-      if (injection.missingBaseUrl) {
-        // 地址为空：不写 API 配置，并把面板之前写进去的 provider 清掉，免得 Pi 继续用旧端点和密钥
-        log.warn('accounts', 'API 没有接口地址，不写 CLI 配置并清掉旧 provider', { cli: cliId, api: cs.api.name })
-        await applyEdits(fillEdits(spec.accountEdits, def.auth, undefined, injection.provider), env)
-        return
+    // 这里改的都是 CLI 自己的配置文件：记在「自定义 API」这一种外写名下
+    await outsideScope(cliId, 'api-config', async () => {
+      const settings = await getSettings()
+      const cs = cliSettings(settings, cliId)
+      const env = childEnv(cs.env)
+      if (cs.api && apiFits(auth, cs.api)) {
+        const injection = apiInjection(auth, cs.api)
+        // 先删历史留下的空 baseUrl 键（Pi 的 models.json 一条空地址就让整份失效），再写本次配置
+        await dropEmptyApiBaseUrls(def, injection.provider, cs.api, env)
+        if (injection.missingBaseUrl) {
+          // 地址为空：不写 API 配置，并把面板之前写进去的 provider 清掉，免得 Pi 继续用旧端点和密钥
+          log.warn('accounts', 'API 没有接口地址，不写 CLI 配置并清掉旧 provider', { cli: cliId, api: cs.api.name })
+          await applyEdits(fillEdits(spec.accountEdits, auth, undefined, injection.provider), env)
+          return
+        }
+        await applyEdits(injection.edits, env)
+        // 密钥只用环境变量带给 CLI；以前写进配置文件的清掉
+        await applyEdits(injection.configCleanup, env)
+        await writeModelEfforts(def, cs.api, injection.provider, env, cs.command)
+        await writeModelDefaultEfforts(def, cs.api, injection.provider, env)
+        await writeModelLimits(def, cs.api, injection.provider, env)
+        await writeModelInput(def, cs.api, injection.provider, env)
+        await pruneApiProviders(def, cs.api, injection.provider, env)
+        await pruneApiModels(def, cs.api, injection.provider, env)
+      } else {
+        // 切回账号时优先用上一次真正写进去的 provider；没有时再用当前选中的 API
+        const cleanup = lastProvider
+          ? undefined
+          : cliApi(
+              auth,
+              settings.apis.find((a) => a.id === cs.apiId),
+              cs.apiProtocol,
+            )
+        // 账号方式也要清：历史坏数据会让整份 models.json 失效，切回账号也加载不到
+        const provider =
+          lastProvider?.trim() || (cleanup ? apiProvider(cleanup, spec.defaultProvider) : spec.defaultProvider)
+        await dropEmptyApiBaseUrls(def, provider, cleanup, env)
+        await applyEdits(fillEdits(spec.accountEdits, auth, cleanup, lastProvider), env)
       }
-      await applyEdits(injection.edits, env)
-      // 密钥默认只用环境变量带给 CLI；用户要在终端里直接用时才写进配置，关着时清掉以前写进去的
-      await applyEdits(cs.apiWriteConfig ? injection.configEdits : injection.configCleanup, env)
-      await writeModelEfforts(def, cs.api, injection.provider, env, cs.command)
-      await writeModelDefaultEfforts(def, cs.api, injection.provider, env)
-      await writeModelLimits(def, cs.api, injection.provider, env)
-      await writeModelInput(def, cs.api, injection.provider, env)
-      await pruneApiProviders(def, cs.api, injection.provider, env)
-      await pruneApiModels(def, cs.api, injection.provider, env)
-    } else {
-      // 切回账号时优先用上一次真正写进去的 provider；没有时再用当前选中的 API
-      const cleanup = lastProvider
-        ? undefined
-        : cliApi(
-            def.auth,
-            settings.apis.find((a) => a.id === cs.apiId),
-            cs.apiProtocol,
-          )
-      // 账号方式也要清：历史坏数据会让整份 models.json 失效，切回账号也加载不到
-      const provider =
-        lastProvider?.trim() || (cleanup ? apiProvider(cleanup, spec.defaultProvider) : spec.defaultProvider)
-      await dropEmptyApiBaseUrls(def, provider, cleanup, env)
-      await applyEdits(fillEdits(spec.accountEdits, def.auth, cleanup, lastProvider), env)
-    }
+    })
   } catch (e) {
     log.warn('accounts', '切换账号 / API 的配置没写成功', { cli: cliId, error: (e as Error).message })
   }
@@ -837,7 +818,7 @@ export async function prepareAuth(cliId: string, lastProvider?: string) {
 function authSignature(settings: Settings, cliId: string) {
   const cs = cliSettings(settings, cliId)
   // 换了协议也要重写：地址、协议写法都跟着变
-  return JSON.stringify([cs.enabled, cs.authMode, cs.apiId, cs.apiProtocol, cs.apiWriteConfig])
+  return JSON.stringify([cs.enabled, cs.authMode, cs.apiId, cs.apiProtocol])
 }
 
 /**
@@ -996,7 +977,7 @@ async function startLogin(def: CliDefinition): Promise<LoginJob> {
   // 现在登录着但还没存下来的账号先存好，登录新账号不会把它弄丢
   const { live, matched } = await sync(def, env)
   if (live && !matched) await saveAs(def, live)
-  await applyEdits(a.loginEdits, env)
+  await outsideScope(def.id, 'account', () => applyEdits(a.loginEdits, env))
   const before = live ? fingerprint(live) : ''
   const job: Login = {
     id: randomUUID(),

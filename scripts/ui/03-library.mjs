@@ -1030,4 +1030,22 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
       }
     }
   }
+
+  // 升级后的一次性提示（ADR 0104）：面板清掉了旧版本放进 Agent 目录的东西。演示里平时没有这条，
+  // 加载前写标记才预置（提示不会自己消失，平时弹会挡住别的检查）
+  await p.evaluate(() => localStorage.setItem('agent-panel-demo-cleanup', '1'))
+  await p.reload()
+  const note = p.getByText('以前放进去的 4 项已经清理', { exact: false })
+  await note.waitFor({ timeout: 10000 }).catch(() => errors.push('清理提示：升级后没有提示清了什么'))
+  await p.getByRole('button', { name: '查看', exact: true }).click()
+  await check(p, '清理提示-明细', [
+    '清理了以前放在 Agent 目录里的内容',
+    '已删掉，换回了你原来的文件',
+    '你改过，没有动，需要的话自己处理',
+    '删掉了面板写的 3 条',
+    '你改过，放进了回收站，30 天内可以找回',
+    '/home/demo/.codex/config.toml',
+  ])
+  await p.getByRole('dialog').getByRole('button', { name: '知道了', exact: true }).click()
+  await p.evaluate(() => localStorage.removeItem('agent-panel-demo-cleanup'))
 })

@@ -65,13 +65,11 @@ test('Pi / Command Code：配置里的密钥写成对环境变量的引用', () 
   assert.equal((cc.set['provider.relay'] as { apiKey: string }).apiKey, `$${PANEL_KEY_ENV}`)
 })
 
-test('打开「也写进配置文件」才写含密钥的配置；Command Code 不认配置里的明文密钥，不给这个选项', () => {
-  for (const cli of ['claude', 'codex', 'pi']) {
-    const [, protocol] = cases.find((c) => c[0] === cli)!
+test('没有哪个 CLI 的定义再把密钥明文写进配置文件（ADR 0104）', () => {
+  for (const [cli, protocol] of cases) {
     const inj = apiInjection(getCli(cli)!.auth!, api(protocol))
-    assert.ok(JSON.stringify(inj.configEdits).includes(KEY), `${cli} 的 configEdits 要写密钥`)
+    assert.ok(!JSON.stringify([inj.edits, inj.configCleanup]).includes(KEY), `${cli} 的配置改动里不该有密钥`)
   }
-  assert.deepEqual(getCli('commandcode')!.auth!.api!.configEdits, [])
 })
 
 test('cliSettings：API 方式把密钥加进环境变量，API 参数单独给出', () => {
@@ -81,7 +79,6 @@ test('cliSettings：API 方式把密钥加进环境变量，API 参数单独给�
   })
   const cs = cliSettings(settings, 'codex')
   assert.equal(cs.env.find((e) => e.key === PANEL_KEY_ENV)?.value, KEY)
-  assert.equal(cs.apiWriteConfig, false)
   assert.ok(cs.extraArgs.includes('--own'))
   assert.ok(!cs.apiArgs.includes('--own'))
   assert.ok(cs.apiArgs.includes('model_provider="relay"'))

@@ -2,7 +2,7 @@ import { commandRule, fileRule, toolRule } from '../../../shared/allow-rules.ts'
 import path from 'node:path'
 import type { BuildOptions } from '../../../shared/clis.ts'
 import { t } from '../../../shared/i18n.ts'
-import { HOOK_SCRIPT_ENV, HOOK_URL_ENV } from '../../../shared/hooks/index.ts'
+import { forgetHookTrust, panelHooks } from './hook-trust.ts'
 import { clipDetail, codexLimits, codexUsage, oneLine, toolText, type AskReply, type CliEvent } from '../parsers.ts'
 import { createRpcSession, type RpcSession } from './session.ts'
 import type { RpcAdapter, RpcContext } from './types.ts'
@@ -32,49 +32,24 @@ const PROGRESS = new Set([
 const THREAD_GONE = /no rollout found|\b(?:thread|session|rollout)\b[^\n]{0,40}\b(?:not found|does not exist)\b/i
 
 /**
- * 信任面板自己的钩子（ADR 0049 第三期）：Codex 的钩子要用户信任过（按命令内容算的哈希记在 ~/.codex/config.toml 的
- * hooks.state 里）才会跑，-c 传进去的也一样，没信任的静静地不跑。开始前查一遍这一轮的钩子，只把来自参数（sessionFlags）、
- * 命令里引用了转发脚本环境变量的那几条记成信任：用户自己配的、项目里的钩子一条都不碰。
- * 命令每轮相同（路径走环境变量），哈希不变，信任过一次以后这里只是查一下；记的键按事件和序号固定，不会越积越多。
- * 没信任成（旧版本没有这些接口、写配置失败）时照常执行：这一轮的钩子不生效，面板一轮结束后的提醒照样兜底，但要告诉用户
+ * 面板自己的钩子有没有被 Codex 认成信任过的（ADR 0049 第三期）：Codex 的钩子要信任过才会跑，没信任的静静地不跑。
+ * 信任随启动参数带进来（见 hook-trust.ts，ADR 0104：不往 ~/.codex/config.toml 写），这里只查不写：
+ * 没认（旧版本没有这些接口、哈希对不上）时照常执行，这一轮的钩子不生效，面板一轮结束后的提醒照样兜底，但要告诉用户，
+ * 并把记着的哈希清掉，下一轮重新问
  */
-async function trustPanelHooks(ctx: RpcContext, cwd: string) {
+async function checkPanelHooks(ctx: RpcContext, cwd: string) {
   const list = await ctx.request({ method: 'hooks/list', params: { cwds: [cwd] } }, { timeoutMs: START_TIMEOUT_MS })
-  const hooks: any[] = (list?.result?.data ?? []).flatMap((d: any) => d.hooks ?? [])
-  const mine = hooks.filter(
-    (h) =>
-      h.source === 'sessionFlags' &&
-      h.trustStatus !== 'trusted' &&
-      typeof h.key === 'string' &&
-      typeof h.currentHash === 'string' &&
-      // 面板自己的钩子：命令引用转发脚本（node）或面板地址（curl）的环境变量
-      [HOOK_SCRIPT_ENV, HOOK_URL_ENV].some((k) => String(h.command ?? '').includes(k)),
-  )
   const err = list?.error?.message
-  if (!err && !mine.length) return
-  const w = err
-    ? undefined
-    : await ctx.request(
-        {
-          method: 'config/batchWrite',
-          params: {
-            edits: mine.map((h) => ({
-              keyPath: `hooks.state.${JSON.stringify(h.key)}.trusted_hash`,
-              mergeStrategy: 'upsert',
-              value: h.currentHash,
-            })),
-            reloadUserConfig: true,
-          },
-        },
-        { timeoutMs: START_TIMEOUT_MS },
-      )
-  const fail = err ?? w?.error?.message
-  if (fail)
-    ctx.emit({
-      type: 'notice',
-      text: t('面板的钩子没能在 Codex 里生效（{error}），这一轮改用一轮结束后的提醒', { error: String(fail) }),
-      failed: true,
-    })
+  const mine = err ? [] : panelHooks(list)
+  if (!err && mine.length && mine.every((h) => h.trusted)) return
+  await forgetHookTrust().catch(() => {})
+  ctx.emit({
+    type: 'notice',
+    text: t('面板的钩子没能在 Codex 里生效（{error}），这一轮改用一轮结束后的提醒', {
+      error: String(err ?? t('Codex 没有认面板带过去的信任')),
+    }),
+    failed: true,
+  })
 }
 
 /**
@@ -580,7 +555,7 @@ export function codexAdapter(
         return
       }
       ctx.send({ method: 'initialized' })
-      if (o.trustHooks) await trustPanelHooks(ctx, o.cwd)
+      if (o.trustHooks) await checkPanelHooks(ctx, o.cwd)
       // 这一轮带上的按项目技能（CLI 定义的 runSkills.rpc，见 server/skills/run-skills.ts）：开会话前告诉它技能目录
       if (o.skillsRpc) {
         const r = await ctx.request(o.skillsRpc, { timeoutMs: START_TIMEOUT_MS })

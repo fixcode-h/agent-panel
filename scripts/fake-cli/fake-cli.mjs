@@ -236,11 +236,22 @@ function claudeHookLoop(reply) {
   return last
 }
 /**
- * Codex 的钩子（ADR 0049 第三期）：真的 Codex 从 -c hooks.<事件>=[…] 读钩子，按命令内容算的哈希要先记成信任
- * （面板开始前用 hooks/list + config/batchWrite 做）才会跑，没信任的静静地不跑。假 CLI 照这个来：信任过的才跑，
- * 信任记录写进 <FAKE_CLI_LOG>.trust，用例据此确认面板只信任了自己的转发脚本
+ * Codex 的钩子（ADR 0049 第三期）：真的 Codex 从 -c hooks.<事件>=[…] 读钩子，按命令内容算的哈希要先记成信任才会跑，
+ * 没信任的静静地不跑。面板把信任随参数带过来（-c hooks.state={"<键>"={trusted_hash="<哈希>"}}，ADR 0104），
+ * 不再用 config/batchWrite 写配置。假 CLI 照这个来：参数里带了、哈希对得上的才跑；
+ * 万一还收到 config/batchWrite，记进 <FAKE_CLI_LOG>.trust，用例据此确认面板没有再写配置
  */
 const codexTrusted = new Set()
+for (let i = 0; i < args.length; i++) {
+  if (args[i] !== '-c' || !/^hooks\.state=/.test(args[i + 1] ?? '')) continue
+  for (const m of args[i + 1].matchAll(/("(?:[^"\\]|\\.)*")=\{trusted_hash=("(?:[^"\\]|\\.)*")\}/g)) {
+    const key = JSON.parse(m[1])
+    const native = /:(\w+):0:0$/.exec(key)?.[1] ?? ''
+    // 哈希要和 hooks/list 报的一样才算信任（真的 Codex 也是比哈希）
+    if (JSON.parse(m[2]).replace(/_/g, '').toLowerCase() === `sha256:fake-${native.replace(/_/g, '')}`)
+      codexTrusted.add(key)
+  }
+}
 const snake = (s) => s.replace(/[A-Z]/g, (c, i) => (i ? '_' : '') + c.toLowerCase())
 function codexHookArgs() {
   const out = []
@@ -402,8 +413,6 @@ if (args[0] === 'app-server') {
     }
     if (req.method === 'config/batchWrite') {
       for (const e of req.params.edits ?? []) {
-        const key = /^hooks\.state\.("[^"]+")\.trusted_hash$/.exec(e.keyPath)?.[1]
-        if (key) codexTrusted.add(JSON.parse(key))
         if (process.env.FAKE_CLI_LOG)
           appendFileSync(
             process.env.FAKE_CLI_LOG + '.trust',

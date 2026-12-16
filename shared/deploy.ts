@@ -1,5 +1,5 @@
 /**
- * 部署：把全局说明（AGENTS.md）随系统提示词带上，开关打开时也写进各个 CLI 的用户目录。技能不再部署进 ~/.agents/skills（ADR 0100），skills 字段只为旧数据迁移保留。
+ * 全局说明（AGENTS.md）：面板启动 CLI 时随系统提示词带上，不写进各个 CLI 的用户目录（ADR 0104）。技能不再部署进 ~/.agents/skills（ADR 0100），skills 字段只为旧数据迁移保留。
  * 和 fixcode-h/Agent 原来的 deploy 脚本一样：Skill 按分类放一层子目录，CLI 启动时不会自动加载，
  * 全局说明末尾附上技能清单（名字、什么时候用、SKILL.md 的位置），任务需要时再去读。
  */
@@ -18,11 +18,6 @@ export const DeployConfig = z.object({
   skills: z.array(z.string()).default([]),
   /** 全局说明交给哪些 CLI；为空表示还没选过，按已安装的 CLI */
   clis: z.array(z.string()).default([]),
-  /**
-   * 也写进 CLI 自己的全局文件（~/.claude/CLAUDE.md 这类），在终端里直接运行 CLI 也读得到。默认关：
-   * 面板每次启动 CLI 时随系统提示词带上（server/deploy.ts 的 globalDocFor），CLI 的目录不碰，以前写进去的清掉
-   */
-  writeFiles: z.boolean().default(false),
 })
 export type DeployConfig = z.infer<typeof DeployConfig>
 
@@ -41,10 +36,6 @@ export interface DeploySkill {
 export interface DeployTarget {
   cli: string
   name: string
-  /** 全局说明文件的完整路径 */
-  path: string
-  /** 和这次要写的内容比 */
-  status: DeployStatus
 }
 
 export interface DeployState {

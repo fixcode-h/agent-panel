@@ -1,6 +1,5 @@
 import { CLIS } from '@shared/clis'
 import {
-  composeAgentsMd,
   DeployConfig,
   DeployRun,
   deployTemplate,
@@ -14,26 +13,16 @@ import { startDemoGlobalDocJob } from './demo-docs'
  * 在线演示里的「部署」：没有本机目录，部署了什么记在页面内存里。
  * 和正式后端（server/deploy.ts）一样只管全局说明：技能不再部署（ADR 0100），skills 恒为空
  */
-let config: DeployConfig = { agentsMd: deployTemplate(), skills: [], clis: ['claude', 'codex'], writeFiles: false }
-const docs = new Map<string, string>()
+let config: DeployConfig = { agentsMd: deployTemplate(), skills: [], clis: ['claude', 'codex'] }
 const home = (p: string) => p.replace(/\$\{\w+:-([^}]*)\}/g, '$1').replace(/^~/, '/Users/demo')
 
 function state(active: string[]): DeployState {
-  const content = composeAgentsMd(config.agentsMd, [])
   return {
     config,
     template: deployTemplate(),
     skillRoot: home(SKILL_TARGET),
     skills: [],
-    targets: CLIS.filter((d) => d.globalDoc && active.includes(d.id)).map((d) => {
-      const cur = docs.get(d.id)
-      return {
-        cli: d.id,
-        name: d.name,
-        path: home(d.globalDoc!),
-        status: cur === undefined ? 'missing' : cur === content ? 'same' : 'changed',
-      }
-    }),
+    targets: CLIS.filter((d) => d.globalDoc && active.includes(d.id)).map((d) => ({ cli: d.id, name: d.name })),
   }
 }
 
@@ -44,24 +33,8 @@ export function demoDeploy(method: string, sub: string | undefined, body: unknow
   if (sub === 'run') {
     const run = DeployRun.parse(body)
     config = DeployConfig.parse({ ...run, skills: [] })
+    // 和正式后端一样：只保存，启动时带上；演示里没有以前写进 CLI 目录的文件要清
     const out: DeployResult = { skills: [], kept: [], removed: [], docs: [] }
-    const content = composeAgentsMd(run.agentsMd, [])
-    // 和正式后端一样：没打开「也写进全局文件」时不写 CLI 的目录，以前写的清掉
-    if (!run.writeFiles) {
-      for (const [id] of docs)
-        out.docs.push({ cli: id, path: home(CLIS.find((c) => c.id === id)!.globalDoc!), result: 'removed' })
-      docs.clear()
-      return { result: out, state: state(active) }
-    }
-    for (const d of CLIS.filter((x) => x.globalDoc && run.clis.includes(x.id) && active.includes(x.id))) {
-      const cur = docs.get(d.id)
-      docs.set(d.id, content)
-      out.docs.push({
-        cli: d.id,
-        path: home(d.globalDoc!),
-        result: cur === undefined ? 'created' : cur === content ? 'same' : 'updated',
-      })
-    }
     return { result: out, state: state(active) }
   }
   if (method === 'PUT') config = DeployConfig.parse({ ...(body as object), skills: [] })

@@ -1019,15 +1019,6 @@
           }
         }
       ],
-      "configEdits": [
-        {
-          "file": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/models.json",
-          "merge": true,
-          "set": {
-            "providers.{provider}.apiKey": "{apiKey}"
-          }
-        }
-      ],
       "accountEdits": [
         {
           "file": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/models.json",

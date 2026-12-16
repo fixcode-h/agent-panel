@@ -54,6 +54,7 @@ import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
 import { Card } from '@/components/ui/card'
 import { ModelSelect } from '@/components/agents/ModelSelect'
+import { CliOutside } from './CliOutside'
 import { Advanced, CopyText, Group, Row } from './parts'
 import { CliAuthPanel } from './CliAuthPanel'
 import { DefaultEnv } from './DefaultEnv'
@@ -748,13 +749,11 @@ export function CliSection({
           mode={draft.authMode}
           apiId={draft.apiId}
           apiProtocol={draft.apiProtocol}
-          writeConfig={draft.apiWriteConfig}
           apis={apis}
           onMode={(m) => set('authMode', m)}
           // 换 API 时协议回到「没选过」：按新 API 的主协议或第一种两边都支持的来
           onApi={(id) => onChange({ ...draft, apiId: id, apiProtocol: '' })}
           onProtocol={(p) => set('apiProtocol', p)}
-          onWriteConfig={(v) => set('apiWriteConfig', v)}
           onGoApis={onGoApis}
           onAddApi={onAddApi}
         />
@@ -923,7 +922,6 @@ export function CliSection({
               authMode: draft.authMode,
               apiId: draft.apiId,
               apiProtocol: draft.apiProtocol,
-              apiWriteConfig: draft.apiWriteConfig,
               enabled: draft.enabled,
               command: draft.command.trim(),
               defaultModel: draft.defaultModel.trim(),
@@ -938,6 +936,8 @@ export function CliSection({
           />
         </div>
       </Group>
+
+      <CliOutside def={def} />
 
       {hasLimits(def.id) && (
         <Group title={t('额度')}>
@@ -1037,7 +1037,6 @@ export const toDraft = (s: Settings): Record<string, CliDraft> =>
           authMode: eff.authMode,
           apiId: eff.apiId,
           apiProtocol: eff.apiProtocol,
-          apiWriteConfig: eff.apiWriteConfig,
         },
       ]
     }),

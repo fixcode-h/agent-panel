@@ -57,7 +57,7 @@ export function AgentInstallRow({
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: cliColor(r.agent) }} />
               {name}
               <span className={`text-caption ${r.state === 'same' ? 'text-subtle' : look.tone}`}>{SHORT[r.state]}</span>
-              {r.state !== 'same' && (
+              {r.state !== 'same' && info?.portability.level !== 'panel-only' && (
                 <Button
                   variant="ghost"
                   className="h-6 px-1.5 text-caption text-accent-text"
@@ -67,7 +67,7 @@ export function AgentInstallRow({
                   onClick={() =>
                     void run(
                       `up:${r.agent}`,
-                      () => installSkillToAgent({ skill, agent: r.agent, force: true }),
+                      () => installSkillToAgent({ skill, agent: r.agent }),
                       t('已更新 {cli} 里的 {name}', { cli: name, name: skill }),
                     )
                   }

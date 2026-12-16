@@ -33,7 +33,14 @@
 ## 分期
 
 - **一期（已实现）**：`server/paths/`；自带和插件技能原地读（`Entry.dir`），删掉 `bundled-skills/` 的同步、安装、指纹跟新版那一套；启动时清旧的 `bundled-skills/`（没改过的删掉，改过的、认不出来的进回收站 `trash/bundled-skills/` 并提示一次，`server/skills/old-store.ts`）；更早装在 `~/.agents/skills/<名字>` 的旧副本没改过的直接删，不再搬进数据目录。
-- **二期**：CLI 定义加 `outside`（这个 CLI 还会在面板外写什么）、外写单一入口加记账、假主目录守护测试；部署页改成全局说明并去掉「也写进全局文件」；API「也写进配置」去掉；「安装到 Agent」去掉自动更新；Codex 钩子信任不再写 `config.toml`；清旧内容的迁移和报告。
+- **二期（已实现）**：
+  - 「安装到 Agent」只手动更新（去掉 `refreshAgentInstalls`），只能在面板里用的技能不给装。
+  - 去掉「也写进 Agent 的全局文件」（`DeployConfig.writeFiles`）和 API「也写进配置文件」（`CliSettings.apiWriteConfig`、CLI 定义的 `auth.api.configEdits`）：全局说明只随系统提示词带，密钥只走环境变量。
+  - Codex 钩子信任随启动参数带（`-c hooks.state={…}`，CLI 定义的 `hooks.trustArgs`，`server/exec/rpc/hook-trust.ts`）：第一次起一个只握手的进程问出哈希、确认 CLI 认，记在 `cache/hook-trust.json`。Codex 0.178 实测；更旧的版本不认时这一轮钩子不生效并提示，不回退成写配置。
+  - 外写清单从 CLI 定义算出来（`shared/cli/outside.ts` 的 `outsideWrites`），不另外手写；设置页每个 Agent 下列出「面板会动它的哪些地方」。写 CLI 配置文件（`server/cli/config-write.ts`）必须在 `outsideScope(cli, 种类, …)` 里，种类不在清单里直接抛错；每次写记账 `config/outside-writes.json`。
+  - 守护测试 `scripts/e2e/18-outside.mjs`：假主目录里四个 CLI 各跑一轮（账号、自定义 API），多出或改动的文件必须在清单里且记了账。它当场查出「保存设置会在 CLI 目录建空的 settings.json / config.toml」，已修（没有要改的不写）。
+  - 升级后清一次旧内容（`server/cli/outside-cleanup.ts`，在启动后的技能同步里跑，每步只跑一次）：写进 CLI 全局文件的全局说明、Codex 配置里面板钩子的信任条目；连同 `bundled-skills/` 里改过的副本一起进报告 `config/outside-cleanup.json`，界面提示一次（`OutsideCleanupNotice`）。
+  - 没做成静态检查的：「别处不许往 CLI 目录写」靠运行时的 `outsideScope` 和守护测试拦，`rules-check` 里没有加规则（静态认不出哪个路径是 CLI 目录）。技能库、命令库（`server/library.ts`）和「安装到 Agent」复制目录不经过 `config-write`，清单里登记了、还没记账，三期改造时一起收。
 - **三期**：我的技能、命令、MCP 库归面板；插件入口和检查规则同步。
 - **四期**：Pi、Command Code 没有注入入口的几项；「严格隔离」开关。
 

@@ -1,32 +1,25 @@
 import { useEffect, useState } from 'react'
 import { toast } from '@/lib/toast'
-import { Eye, Loader2, PenLine, RotateCcw, Rocket, Save, Sparkles } from 'lucide-react'
-import type { DeployConfig, DeployState, DeployStatus } from '@shared/deploy'
+import { Eye, Loader2, PenLine, RotateCcw, Save, Sparkles } from 'lucide-react'
+import type { DeployConfig, DeployState } from '@shared/deploy'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { useData } from '@/lib/data'
 import { cliColor } from '@/lib/cli-style'
-import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
 import { Segmented } from '@/components/ui/segmented'
 import { Markdown } from '@/components/tasks/Markdown'
 import { Optimizer } from '@/components/projects/ProjectDocs'
-import { Group, Row } from './parts'
+import { Group } from './parts'
 
 const NO_TEAM = new Set<string>()
 
-const DOC_STATUS: Record<DeployStatus, string> = {
-  missing: t('未部署'),
-  same: t('已是最新'),
-  changed: t('内容不同，部署时旧文件备份为 .bak'),
-}
-
 /**
- * 部署：全局说明（AGENTS.md）随系统提示词带上，开关打开时也写进各个 CLI 的用户目录。
+ * 全局说明（AGENTS.md）：面板启动 Agent 时随系统提示词带上，不写进各个 CLI 的用户目录（ADR 0104，以前的「也写进全局文件」开关去掉了）。
+ * 保存时顺手清掉以前写进去的那份，清了什么、留了什么用提示条告诉用户。
  * 以前这里还能勾技能放进 ~/.agents/skills/<分类>/<名字>/，会污染 Agent 自己的目录：
  * 2026-12-06 起去掉（ADR 0100），勾过的技能迁移成「每个对话都带」（迁移 0017），单个技能要装到 Agent 去技能详情里装。
  */
@@ -39,7 +32,7 @@ export function DeploySection() {
   const [error, setError] = useState('')
   const [mode, setMode] = useState<'edit' | 'preview'>('edit')
   const [optimizing, setOptimizing] = useState(false)
-  const [busy, setBusy] = useState<'' | 'save' | 'run'>('')
+  const [busy, setBusy] = useState(false)
 
   const apply = (s: DeployState) => {
     setSt(s)
@@ -61,34 +54,12 @@ export function DeploySection() {
     set({ clis: on ? [...draft.clis, id] : draft.clis.filter((x) => x !== id) })
 
   const save = async () => {
-    setBusy('save')
+    setBusy(true)
     try {
-      apply(await api.saveDeploy(draft))
-      toast.success(t('已保存'))
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy('')
-    }
-  }
-  const run = async () => {
-    setBusy('run')
-    try {
-      const { result: r, state } = await api.runDeploy({
-        ...draft,
-        clis: draft.clis.filter(active),
-        overwrite: true,
-      })
+      const { result: r, state } = await api.runDeploy({ ...draft, clis: draft.clis.filter(active), overwrite: true })
       apply(state)
-      const docs = r.docs.filter((d) => d.result === 'created' || d.result === 'updated').length
+      toast.success(t('已保存'))
       const cleared = r.docs.filter((d) => d.result === 'removed').length
-      toast.success(
-        docs
-          ? t('部署好了：全局说明写入 {n} 个 Agent', { n: docs })
-          : draft.writeFiles
-            ? t('都已经是最新的了')
-            : t('已保存'),
-      )
       if (cleared) toast.info(t('已清掉 {n} 个 Agent 目录里以前部署的全局说明', { n: cleared }))
       const keptDocs = r.docs.filter((d) => d.result === 'kept')
       if (keptDocs.length)
@@ -101,7 +72,7 @@ export function DeploySection() {
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
-      setBusy('')
+      setBusy(false)
     }
   }
 
@@ -109,7 +80,7 @@ export function DeploySection() {
     <div className="flex flex-col">
       <p className="text-body leading-relaxed text-subtle">
         {t(
-          '全局说明在面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。技能不在这里部署：面板的技能自动装在 ~/.agent-panel 里交给 Agent，要在面板外用就到「Skills → 自带 Skill」里把单个技能安装到 Agent。',
+          '全局说明在面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。技能不在这里部署：面板的技能放在面板自己的目录里，启动 Agent 时交给它，要在面板外用就到「Skills → 自带 Skill」里把单个技能安装到 Agent。',
         )}
       </p>
 
@@ -118,7 +89,7 @@ export function DeploySection() {
           <div className="flex flex-wrap items-center gap-2 border-b bg-panel/60 px-3 py-2">
             <span className="font-mono text-footnote">AGENTS.md</span>
             {draft.agentsMd !== st.config.agentsMd && (
-              <span className="text-xs text-subtle">{t('已修改，保存或部署时写入')}</span>
+              <span className="text-xs text-subtle">{t('已修改，保存后生效')}</span>
             )}
             <div className="ml-auto flex items-center gap-1">
               <Segmented
@@ -162,7 +133,7 @@ export function DeploySection() {
               onApply={(c) => {
                 set({ agentsMd: c })
                 setOptimizing(false)
-                toast.success(t('已替换为 AI 给出的内容，保存或部署后生效'))
+                toast.success(t('已替换为 AI 给出的内容，保存后生效'))
               }}
             />
           )}
@@ -187,7 +158,7 @@ export function DeploySection() {
         </div>
       </Group>
 
-      <TargetsGroup targets={st.targets} draft={draft} active={active} set={set} onToggle={(id, v) => toggle(id, v)} />
+      <TargetsGroup targets={st.targets} draft={draft} active={active} onToggle={(id, v) => toggle(id, v)} />
 
       {/* 吸底的操作栏。设置页滚动区域（SettingsPage 里 setSectionScroll 那个 div）底下有 pb-12、两侧 px-5 / md:px-9，
           吸附位置会让开这段内边距，所以这里用 -bottom-12 把栏推到可视区最底下、-mb-12 抵掉滚到底时多出的空白、
@@ -195,48 +166,34 @@ export function DeploySection() {
           对不上就会在栏下面或两侧漏出列表（界面检查 stickyLeakProblems 会报）。 */}
       <div className="sticky -bottom-12 z-10 -mx-5 mt-5 -mb-12 flex flex-wrap items-center gap-3 border-t bg-card px-5 pt-3 pb-15 md:-mx-9 md:px-9">
         <span className="ml-auto" />
-        <Button variant="secondary" disabled={!dirty || !!busy} onClick={() => void save()}>
-          {busy === 'save' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+        <Button disabled={!dirty || busy} onClick={() => void save()}>
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
           {t('保存')}
-        </Button>
-        <Button disabled={!!busy} onClick={() => void run()}>
-          {busy === 'run' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Rocket className="h-3.5 w-3.5" />}
-          {t('部署')}
         </Button>
       </div>
     </div>
   )
 }
 
-/** 「交给哪些 Agent」：全局说明默认在启动时带上；打开开关才写进各 Agent 的全局文件，列表显示那些文件的状态 */
+/** 「交给哪些 Agent」：勾上的 Agent 由面板启动时带上全局说明；Agent 自己的全局文件不碰 */
 function TargetsGroup({
   targets,
   draft,
   active,
-  set,
   onToggle,
 }: {
   targets: DeployState['targets']
   draft: DeployConfig
   active: (id: string) => boolean
-  set: (patch: Partial<DeployConfig>) => void
   onToggle: (id: string, on: boolean) => void
 }) {
   return (
     <Group title={t('交给哪些 Agent')}>
-      <Row
-        title={t('也写进 Agent 的全局文件')}
-        desc={t('在终端里直接运行 Agent 也读得到')}
-        hint={t(
-          '关着时只在面板启动 Agent 时带上，Agent 自己的全局文件不碰；以前部署进去、没改过的那份会清掉，当初备份的 .bak 换回去。打开后点「部署」写进下面的文件。',
+      <p className="text-footnote leading-relaxed text-subtle">
+        {t(
+          '只在面板启动 Agent 时带上，在终端里直接运行 Agent 读不到。以前部署进 Agent 目录、没改过的那份，保存时会清掉，当初备份的 .bak 换回去。',
         )}
-      >
-        <Switch
-          checked={draft.writeFiles}
-          onCheckedChange={(v) => set({ writeFiles: v })}
-          aria-label={t('也写进 Agent 的全局文件')}
-        />
-      </Row>
+      </p>
       <Card as="ul" className="flex flex-col divide-y overflow-hidden">
         {targets.map((d) => (
           <li
@@ -255,20 +212,8 @@ function TargetsGroup({
                 </span>
               }
             />
-            <span className="min-w-0 flex-1 truncate font-mono text-footnote text-subtle" title={d.path}>
-              {d.path}
-            </span>
-            <span
-              className={cn(
-                'text-footnote',
-                !draft.writeFiles || d.status === 'same'
-                  ? 'text-success'
-                  : d.status === 'changed'
-                    ? 'text-warning'
-                    : 'text-subtle',
-              )}
-            >
-              {!active(d.cli) ? t('未启用') : draft.writeFiles ? DOC_STATUS[d.status] : t('启动时带上')}
+            <span className="ml-auto text-footnote text-subtle">
+              {!active(d.cli) ? t('未启用') : draft.clis.includes(d.cli) ? t('启动时带上') : t('不带')}
             </span>
           </li>
         ))}

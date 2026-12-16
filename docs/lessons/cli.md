@@ -42,3 +42,10 @@ paths: shared/clis.ts, shared/clis/**, shared/cli-spec.ts, shared/settings.ts, s
 - 规则：解析出的模型为空时不能原样传给 CLI（不带 `--model` 会退回 CLI 内置默认，第三方网关不认）；API 模式下空模型取 API 的第一个，和界面标「默认」的同一个。界面显示的默认和执行时的默认必须是同一处算出来的。
 - 起因：模型设计对话 `model: ''`，启动不带 `--model`，Claude Code 用 claude-opus-5-5 打到 deepseek 网关报错（见 `docs/modules/shared/bugs/api-empty-model-no-model-flag.md`）。
 - 防线：`server/cli/api-config.test.ts`。
+
+## 改 CLI 的配置文件：没有要改的就不写，也不凭空建文件
+
+- 规则：对 CLI 配置文件做「设几个键、删几个键」的改写时，改完和原来一样（包括文件本来不存在、要删的键也就不存在）就直接返回，不落盘；只差结尾空行的也算一样。判断条件别写成「一样 **且文件存在** 才跳过」，那样文件不存在时会建一个空的 `{}` / 空 toml 出来，在用户的 CLI 目录里留下面板的痕迹。往 CLI 目录写的新路径一律走 `server/cli/config-write.ts`、放在 `outsideScope` 里（ADR 0104）。
+- 起因：账号方式下保存设置会跑「清掉面板以前写的 API 配置」，`~/.claude/settings.json`、`~/.codex/config.toml` 不存在时被建成了空文件；加假主目录守护测试时才发现（8f8451a）。
+- 防线：`scripts/e2e/18-outside.mjs`（假主目录里四个 CLI 各跑一轮，多出的文件必须在外写清单里且记了账）。
+- 连带：改「会不会建文件」这类行为后，搜一遍端到端测试里直接 `readFileSync` 这些文件的地方（`scripts/e2e/14-accounts.mjs` 当时还按「文件一定在」读，CI 才红）；动了 `server/accounts.ts`、`server/cli/config-write.ts` 推送前要跑 `npm run test:e2e -- 14-accounts 18-outside`。守护测试比文件时要排除机器上别的工具在主目录里记的东西（CI 上 `gh` 写 `~/.local/state/gh`），本机没有不代表 CI 没有。

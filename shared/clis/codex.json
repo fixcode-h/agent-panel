@@ -270,23 +270,6 @@
           "unset": ["model_provider", "model_providers.{provider}"]
         }
       ],
-      "configEdits": [
-        {
-          "file": "${CODEX_HOME:-~/.codex}/config.toml",
-          "format": "toml",
-          "merge": true,
-          "set": {
-            "model_provider": "{provider}",
-            "model_providers.{provider}": {
-              "name": "{name}",
-              "base_url": "{baseUrl}",
-              "wire_api": "{wire}",
-              "experimental_bearer_token": "{apiKey}"
-            }
-          },
-          "unset": []
-        }
-      ],
       "accountEdits": [
         {
           "file": "${CODEX_HOME:-~/.codex}/config.toml",
@@ -458,7 +441,15 @@
     "why": "rewrite：PreToolUse 钩子回 permissionDecision=allow + updatedInput（要带字符串 command，0.177 二进制里的校验原文「hook returned updatedInput without string field `command`」）换掉搜索命令，前面插面板查到的结果（命令开头 node \"脚本\"; 原命令，bash 和 PowerShell 都认）；不认 updatedInput 的旧版本照原命令跑。serve：钩子 deny 带原因交给模型。关自带工具、只用面板的 MCP 还没做。2026-12-11 接上，真机还没跑过"
   },
   "hooks": {
-    "trust": "rpc",
+    "trustArgs": {
+      "args": ["-c", "hooks.state={{entries}}"],
+      "entry": "{key}={trusted_hash={hash}}",
+      "cleanup": {
+        "file": "${CODEX_HOME:-~/.codex}/config.toml",
+        "table": "hooks.state",
+        "keyPrefix": "/<session-flags>/"
+      }
+    },
     "beforeEnd": {
       "via": "command",
       "args": [
@@ -469,7 +460,7 @@
         "decision": "block",
         "reason": "{reason}"
       },
-      "why": "Stop 钩子返回 decision=block 时 Codex 不结束这一轮，把 reason 作为一条 hookPrompt 交给模型接着做（0.166 app-server 实测）。钩子用 -c 传（来源记作 sessionFlags），不改用户的 hooks.json；命令里的转发脚本路径走环境变量，命令每轮不变，信任一次就够（见 trust）。commandWindows 用 cmd 的 %变量% 写法，Windows 上没实测",
+      "why": "Stop 钩子返回 decision=block 时 Codex 不结束这一轮，把 reason 作为一条 hookPrompt 交给模型接着做（0.166 app-server 实测）。钩子用 -c 传（来源记作 sessionFlags），不改用户的 hooks.json；命令里的转发脚本路径走环境变量，命令每轮不变，哈希不变，信任随参数带过去（见 trustArgs，0.178 实测：和用户配置里已有的信任合并，不写 config.toml）。commandWindows 用 cmd 的 %变量% 写法，Windows 上没实测",
       "minVersion": "0.166.0"
     },
     "events": {

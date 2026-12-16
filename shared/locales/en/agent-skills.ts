@@ -23,7 +23,7 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   '已装 · 你改过': 'Installed · edited by you',
   '有同名技能，不是面板装的': 'A skill with this name exists, not installed by the panel',
   '已装到 {cli}：{dir}': 'Installed to {cli}: {dir}',
-  '勾上「仍要安装」才能安装': 'Tick "install anyway" to install',
+  '只能在面板里用的技能不能装到 Agent': 'Panel-only skills cannot be installed to an agent',
   '这个 Agent 里已经是最新版': 'This agent already has the latest version',
   '面板里的对话已经能用它，不用安装。': 'Conversations in the panel can already use it; no need to install.',
   '装的话先把目录里那份挪进 ~/.agent-panel/trash/，30 天内可以恢复。':
@@ -31,13 +31,9 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   '{names} 也会读这个目录': '{names} also read this folder',
   '没有能装的 Agent：先在「设置 → Agent」里启用一个有用户级技能目录的 CLI。':
     'No agent to install to: enable a CLI with a user skill folder in Settings → Agent first.',
-  '我知道离开面板用不了，仍要安装': 'I know it will not work outside the panel; install anyway',
-  '例如这个 CLI 自己也挂着面板的 MCP，或者只是想留一份看':
-    'For example, this CLI also has the panel MCP attached, or you just want a copy to read',
-  '装进去的是一份副本，给你在面板外直接用这个 CLI 时读。面板里的对话不受影响，照样用 ~/.agent-panel 里自动更新的那份；装出去的副本面板会记账，没改过的跟着自动更新，在技能详情里随时能卸载。':
-    'This installs a copy for when you use this CLI directly outside the panel. Panel conversations are unaffected and keep using the auto-updated copy in ~/.agent-panel. The panel tracks installed copies: untouched ones update automatically, and you can uninstall them any time from the skill details.',
-  '「{name}」只能在面板里用，确认仍要安装再装':
-    '"{name}" only works in the panel; confirm you want to install it anyway',
+  '装进去的是一份副本，给你在面板外直接用这个 CLI 时读。面板里的对话不受影响，照样用随面板发布的那份。装出去的这份归你，面板不会自动更新它；想换成新版或卸载，在技能详情里点。':
+    'This installs a copy for when you use this CLI directly outside the panel. Panel conversations are unaffected and keep using the copy shipped with the panel. The installed copy is yours: the panel will not update it automatically; update or uninstall it from the skill details.',
+  '「{name}」只能在面板里用，不能装到 Agent': '"{name}" only works in the panel and cannot be installed to an agent',
   '「{name}」不是面板装到这个 Agent 的，面板不动它':
     '"{name}" was not installed to this agent by the panel, so the panel leaves it alone',
   // 详情页
@@ -64,8 +60,6 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   'Agent 自己的目录里还有 {n} 个面板以前放的技能，在终端里用 CLI 时会读到。':
     "{n} skill(s) the panel placed earlier are still in agents' own folders and get read when you use the CLI in a terminal.",
   '整理 Agent 目录': 'Clean up agent folders',
-  '自带技能现在直接用随面板发布的那份。你以前改过的副本 {names} 放进了 ~/.agent-panel/trash/bundled-skills/，30 天内可以找回。':
-    'Built-in skills are now used straight from the copy shipped with the panel. The copies you had edited ({names}) are in ~/.agent-panel/trash/bundled-skills/ for 30 days.',
   '会读到它的 Agent：{names}': 'Read by: {names}',
   '只能在面板用，留在 Agent 目录里会让 Agent 调不存在的工具':
     'Panel only; leaving it in the agent folder makes the agent call tools that do not exist',
@@ -89,7 +83,65 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   '从插件页「安装到 Claude Code」这类入口装的，算你装的：转成面板记账、留在原处，以后在技能详情里更新或卸载。':
     'Installed from places like a plugin\'s "Install to Claude Code" button. These count as yours: the panel starts tracking them in place, and you can update or uninstall them from the skill details.',
   // 设置 → 部署
-  '部署好了：全局说明写入 {n} 个 Agent': 'Deployed: global instructions written to {n} agent(s)',
-  '全局说明在面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。技能不在这里部署：面板的技能自动装在 ~/.agent-panel 里交给 Agent，要在面板外用就到「Skills → 自带 Skill」里把单个技能安装到 Agent。':
-    "Global instructions go into the system prompt every time the panel starts one of the agents below. They apply to all projects and are not written to the agent's own folder. Skills are not deployed here: the panel keeps them in ~/.agent-panel and hands them to agents. To use one outside the panel, install it to an agent from Skills → Bundled skills.",
+  // 设置 → 说明与技能、API 方式（ADR 0104：不往 Agent 目录写）
+  '全局说明在面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。技能不在这里部署：面板的技能放在面板自己的目录里，启动 Agent 时交给它，要在面板外用就到「Skills → 自带 Skill」里把单个技能安装到 Agent。':
+    "Global instructions go into the system prompt every time the panel starts one of the agents below. They apply to all projects and are not written to the agent's own folder. Skills are not deployed here: the panel keeps them in its own folder and hands them to agents at start. To use one outside the panel, install it to an agent from Skills → Bundled skills.",
+  '已修改，保存后生效': 'Changed. Save to apply',
+  '已替换为 AI 给出的内容，保存后生效': 'Replaced with the AI version. Save to apply',
+  '只在面板启动 Agent 时带上，在终端里直接运行 Agent 读不到。以前部署进 Agent 目录、没改过的那份，保存时会清掉，当初备份的 .bak 换回去。':
+    "Only passed when the panel starts an agent; an agent you run in a terminal does not see it. A copy deployed to an agent's folder earlier and left unchanged is removed when you save, and the .bak made back then is restored.",
+  不带: 'Not passed',
+  '密钥只在面板启动 {cli} 时用环境变量带过去，{cli} 自己的配置文件里不留密钥，以前写进去的会清掉。在终端里直接运行 {cli} 时用它自己的登录。':
+    "The key is passed in an environment variable only when the panel starts {cli}. {cli}'s own config file keeps no key, and one written there earlier is removed. {cli} run in a terminal uses its own sign-in.",
+  'Codex 没有认面板带过去的信任': 'Codex did not accept the trust the panel passed',
+  // 设置 → Agent：面板会动它的哪些地方（ADR 0104，shared/cli/outside.ts）
+  面板会动它的哪些地方: 'What the panel touches here',
+  '面板的技能、全局说明、钩子和工具只在启动 {cli} 时带过去，不放进它自己的目录，你在终端里直接用 {cli} 不受影响。下面是仅有的例外。':
+    "The panel's skills, global instructions, hooks and tools are passed only when it starts {cli}. Nothing is placed in {cli}'s own folder, so {cli} in a terminal is unaffected. These are the only exceptions.",
+  面板的工具服务: "The panel's tool server",
+  '这个 Agent 只认项目里的配置文件：执行期间写进去，执行完还原':
+    'This agent only reads a config file in the project: written during a run and restored afterwards',
+  '这个 Agent 只认配置文件里的接口地址和模型：用自定义 API 时写进去，密钥不写，只写环境变量的名字':
+    'This agent only reads the endpoint and models from its config file: written when you use a custom API. The key is not written, only the name of an environment variable',
+  '不新写：只清面板旧版本写进去的接口地址和密钥':
+    'Nothing new is written: only endpoints and keys written by older panel versions are removed',
+  '在面板里登录、切换账号时换它的登录凭据':
+    'Its sign-in credentials are swapped when you sign in or switch accounts in the panel',
+  'MCP 工具库': 'MCP tool library',
+  '不新写：只清面板旧版本写进去的条目':
+    'Nothing new is written: only entries written by older panel versions are removed',
+  '你在「MCP」里把工具开给这个 Agent 时写进它的配置':
+    'Written to its config when you enable a tool for this agent under MCP',
+  它自己的设置: 'Its own settings',
+  你在这一页改它自己的设置项时写: 'Written when you change one of its own settings on this page',
+  它自己的插件: 'Its own plugins',
+  '你在面板里装、卸、开关它的插件时写': 'Written when you install, remove or toggle its plugins in the panel',
+  '安装到 Agent': 'Install to agent',
+  '你在技能详情里点「安装到 Agent」时复制一份过去，之后归你':
+    'A copy is placed there when you click "Install to agent" on a skill. After that the copy is yours',
+  它自己的技能和命令: 'Its own skills and commands',
+  '你在面板里新建、修改、删除它目录里的技能和命令时写':
+    'Written when you create, edit or delete skills and commands in its folder from the panel',
+  '不新写：只清面板旧版本部署进去、没改过的那份':
+    'Nothing new is written: only the unchanged copy deployed by older panel versions is removed',
+  每次执行: 'Every run',
+  '用自定义 API 时': 'With a custom API',
+  '登录、切换账号时': 'On sign-in or account switch',
+  你操作时: 'When you act',
+  只清理: 'Cleanup only',
+  // 升级后的清理提示（ADR 0104）
+  钩子信任: 'Hook trust',
+  自带技能的旧副本: 'Old copy of a bundled skill',
+  '删掉了面板写的 {n} 条': 'Removed {n} entries the panel wrote',
+  '已删掉，换回了你原来的文件': 'Removed, and your original file was put back',
+  '你改过，放进了回收站，30 天内可以找回': 'You changed it. Moved to the trash, recoverable for 30 days',
+  '你改过，没有动，需要的话自己处理': 'You changed it. Left as is, handle it yourself if needed',
+  已删掉: 'Removed',
+  '面板不再往 Agent 自己的目录放东西，以前放进去的 {n} 项已经清理':
+    "The panel no longer places anything in the agents' own folders. {n} items placed there earlier were cleaned up",
+  '清理了以前放在 Agent 目录里的内容': "Cleaned up what was placed in the agents' folders",
+  '现在这些内容只在面板启动 Agent 时带过去，你在终端里直接用 Agent 不受影响':
+    'These are now passed only when the panel starts an agent. Agents you run in a terminal are unaffected',
+  '不新写：只清面板旧版本写进去的信任条目，现在随启动参数带':
+    'Nothing new is written: only trust entries written by older panel versions are removed. Trust is now passed as a launch argument',
 }

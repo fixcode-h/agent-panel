@@ -121,7 +121,7 @@ async function turnOff(p: Installed, why: string) {
   await stopPlugin(p.manifest.id)
   const content = await removeContent(pluginKeys(p.manifest), why)
   const skills = await removePluginSkills(p.manifest.id)
-  // 装到 Agent 的这个插件的「只能在面板用」的技能，没改过的一起卸掉（ADR 0100）
+  // 技能来源变了：对一遍账、清旧副本（装到 Agent 的副本归用户，不跟着卸）
   void syncSkillsEverywhere()
   return { kept: content.kept, skillsKept: skills.kept }
 }

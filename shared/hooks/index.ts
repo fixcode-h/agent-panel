@@ -62,10 +62,20 @@ export const HooksSpec = z.object({
   /** 装钩子要加的参数（命令类钩子的配置文件路径），有任何一个命令类事件要装时才加 */
   args: z.array(z.string()).default([]),
   /**
-   * 钩子要先「信任」才会跑的 CLI 怎么信任面板自己的钩子：rpc 表示开始前用常驻协议查一遍钩子、
-   * 只把命令里引用了 HOOK_SCRIPT_ENV 的那几条（面板的转发脚本）记成信任（Codex 的 hooks/list + config/batchWrite）
+   * 钩子要先「信任」才会跑的 CLI 怎么信任面板自己的钩子：信任随启动参数带过去，不写 CLI 的配置文件（ADR 0104）。
+   * 面板用常驻协议的 hooks/list 问出自己那几条（命令里引用了 HOOK_SCRIPT_ENV 的）的键和哈希，
+   * 每条按 entry 拼（{key}、{hash} 已带引号），逗号连起来填进 args 的 {entries}
    */
-  trust: z.enum(['rpc']).optional(),
+  trustArgs: z
+    .object({
+      args: z.array(z.string()),
+      entry: z.string(),
+      /**
+       * 面板旧版本把信任写进了 CLI 的配置文件：升级后清一次。file 里 [<table>."<键>"] 小节，键以 keyPrefix 开头的算面板写的
+       */
+      cleanup: z.object({ file: z.string(), table: z.string(), keyPrefix: z.string() }).optional(),
+    })
+    .optional(),
   beforeEnd: BeforeEndSpec.optional(),
   events: z
     .object({
