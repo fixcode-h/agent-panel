@@ -13,7 +13,6 @@ import type { TrustChoice } from '../shared/cli/trust.ts'
 import { queryCliCommands } from './cli/commands.ts'
 import { pluginCommands, pluginSkillCommands } from './plugins/contrib.ts'
 import { coreSkillCommands } from './skills/slash-skills.ts'
-import { ensureBundled } from './bundled-skills.ts'
 
 /**
  * 输入框里的「/」命令：列出 CLI 自己带的命令和 Skill、「所有 Agent」共用的命令，发出去之前按 CLI 展开。
@@ -187,9 +186,7 @@ export async function expandSlash(
   if (!c) return builtinPrompt(name, args) || text
   if (c.native || (native && !c.panel)) return text
   if (c.kind === 'skill') {
-    // 说明直接放进要求里：Skill 多在工作目录外，CLI 不一定有权限去读；目录也告诉它，里面的脚本、参考文件需要时再读。
-    // 面板自带的还没装进数据目录时先装上（子文件要读得到）
-    if (c.panel && !existsSync(c.path)) await ensureBundled([c.name])
+    // 说明直接放进要求里：Skill 多在工作目录外，CLI 不一定有权限去读；目录也告诉它，里面的脚本、参考文件需要时再读
     const { body } = splitFrontMatter(await readFile(c.path, 'utf8').catch(() => ''))
     return [
       `请按 Skill「${c.name}」的说明完成${args ? '下面的要求' : '它描述的工作'}。`,

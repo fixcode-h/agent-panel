@@ -1,10 +1,13 @@
 /**
- * 技能来源变了之后（启动、插件装删开关）要做的几件事（ADR 0100）：数据目录里的自带技能换成最新、
- * 装到 Agent 的没改过的副本跟上新版、清掉回收站里放了 30 天以上的。都在后台跑，失败只记日志
+ * 技能来源变了之后（启动、插件装删开关）要做的几件事：清掉以前留在别处的自带技能副本（数据目录 bundled-skills/、
+ * 更早的 ~/.agents/skills/<名字>）、装到 Agent 的没改过的副本跟上新版（ADR 0100）、清掉回收站里放了 30 天以上的。
+ * 自带技能本身不用同步：原地读随包的那份（server/bundled-skills.ts）。都在后台跑，失败只记日志
  */
-import { syncBundled } from '../bundled-skills.ts'
+import { entries } from '../bundled-skills.ts'
 import { log } from '../log.ts'
 import { refreshAgentInstalls } from './agent-install.ts'
+import { cleanupOldStore } from './old-store.ts'
+import { moveFromLegacyRoot } from './store-move.ts'
 import { purgeTrash } from './trash.ts'
 
 let running: Promise<void> = Promise.resolve() // 模块状态：运行时，几次触发排队跑，不并发写同一个目录
@@ -12,7 +15,9 @@ let running: Promise<void> = Promise.resolve() // 模块状态：运行时，几
 export function syncSkillsEverywhere() {
   running = running.then(async () => {
     try {
-      await syncBundled()
+      const all = await entries()
+      await moveFromLegacyRoot(all)
+      await cleanupOldStore(all)
       await refreshAgentInstalls()
       await purgeTrash()
     } catch (err) {

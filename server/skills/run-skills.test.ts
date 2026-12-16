@@ -14,7 +14,7 @@ for (const k of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PI_CODING_AGENT_DIR']) dele
 const { setSkillActivation } = await import('./activation.ts')
 const { placeableSkillNames, prepareRunSkills } = await import('./run-skills.ts')
 const { isProjectSkill, projectSkillStore } = await import('./config.ts')
-const { installBundled, bundledStore } = await import('../bundled-skills.ts')
+const { oldBundledStore } = await import('../bundled-skills.ts')
 const { readLibrary } = await import('../library.ts')
 const { getCli } = await import('../../shared/clis.ts')
 
@@ -32,13 +32,11 @@ test('技能改成按项目：自己的技能挪进数据目录、自带的从�
   // 技能库照样能看、能改：读写落到数据目录里那一份
   assert.match((await readLibrary('claude', 'skill', 'my-skill')).content, /我自己的/)
 
-  // 自带技能：装过的副本撤掉，之后安装、补齐都跳过
-  await installBundled(['grilling'], [], false)
-  assert.ok(existsSync(path.join(bundledStore(), 'grilling/SKILL.md')))
+  // 自带技能：原地读随包的那份，改成按项目只是记一笔，不往数据目录复制、也没有副本要撤
   const b = await setSkillActivation({ name: 'grilling', activation: 'project' })
-  assert.deepEqual(b.removed, ['grilling'])
-  assert.ok(!existsSync(path.join(bundledStore(), 'grilling')))
-  assert.deepEqual((await installBundled(['grilling'], [], true)).skipped, ['grilling'])
+  assert.deepEqual(b.removed, [])
+  assert.ok(isProjectSkill('grilling'))
+  assert.ok(!existsSync(oldBundledStore()), '数据目录里不再有自带技能的复制品')
 
   const back = await setSkillActivation({ name: 'my-skill', activation: 'global' })
   assert.deepEqual(back.moved, ['claude'])
@@ -84,15 +82,13 @@ test('每轮带技能：按 CLI 定义给参数或协议请求，没有 runSkill
 
 test('启动时只带角色的技能：装着的自带技能不再整个带上，「每个对话都带」的当成角色自带（ADR 0083）', async () => {
   const claude = getCli('claude')!
-  // 装进数据目录的自带技能：角色没点名就不带（以前 Claude Code 每轮连 ~/.agents/skills 整个带上）
-  await installBundled(['brainstorming', 'project-vcs'], [], false)
-  assert.ok(existsSync(path.join(bundledStore(), 'brainstorming/SKILL.md')))
+  // 自带技能：角色没点名就不带（以前 Claude Code 每轮连 ~/.agents/skills 整个带上）
   const none = await prepareRunSkills({ def: claude, projectId: 'p2', opened: [], roleSkills: [] })
   assert.deepEqual(none.names, [])
   assert.deepEqual(none.args, [])
   assert.ok(!claude.runSkills!.args.join(' ').includes('.agents'), 'Claude Code 不再加 ~/.agents/skills')
 
-  // 角色点名的从数据目录复制进这一轮的目录
+  // 角色点名的从随包的那份复制进这一轮的目录
   const role = await prepareRunSkills({ def: claude, projectId: 'p2', opened: [], roleSkills: ['project-vcs'] })
   assert.deepEqual(role.names, ['project-vcs'])
   assert.ok(existsSync(path.join(role.args[1], '.claude/skills/project-vcs/SKILL.md')))

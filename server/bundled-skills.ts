@@ -19,17 +19,16 @@ import { expandHome } from './cli/extras.ts'
 import { log } from './log.ts'
 import { pluginEnabled } from '../shared/plugins/index.ts'
 import { isProjectSkill } from './skills/config.ts'
-import { installedHash, recordInstalled, treeHash, untouchedHash } from './skills/installed-record.ts'
 import { dataPath, readJson, writeJsonAtomic } from './store.ts'
-import { moveToTrash } from './skills/trash.ts'
-import { moveFromLegacyRoot } from './skills/store-move.ts'
+import { ensureResources, resourceRoots } from './paths/resources.ts'
 
 /**
  * 面板自带的 Skill：仓库里的 skills/<分类>/<名字>/。
- * 统一装到面板数据目录的 bundled-skills/<名字>/（ADR 0083）：不再装进 ~/.agents/skills，那里 Codex、Pi、Command Code
- * 会自己全部读进去，启动时就看到所有技能。每轮只把角色自带的复制进这一轮的技能目录（server/skills/run-skills.ts），
- * 其余由面板按情境推正文（server/hooks/situational.ts）。以前装在 ~/.agents/skills 的副本第一次用到时搬过来（server/skills/store-move.ts）。
- * 分类只用于面板里展示。出包时整个目录由 esbuild 写进 server.mjs（同浏览器扩展：旧版的「版本更新」不会复制新目录）。
+ * 随包发布、原地只读（用户 2026-12-16）：出包后解在 <安装目录>/resources/<版本>/skills/（server/paths/resources.ts），
+ * 从源码运行时直接读仓库目录；不再往数据目录复制一份，更不装进 ~/.agents/skills 这类 Agent 自己的目录
+ * （那里 Codex、Pi、Command Code 会自己全部读进去，用户在面板外用 CLI 时也会看到）。
+ * 每轮只把角色自带的复制进这一轮的技能目录（server/skills/run-skills.ts），其余由面板按情境推正文（server/hooks/situational.ts）。
+ * 分类只用于面板里展示。
  */
 declare const __BUNDLED_SKILLS__: Record<string, string> | undefined
 const EMBEDDED = typeof __BUNDLED_SKILLS__ === 'object' ? __BUNDLED_SKILLS__ : undefined
@@ -48,8 +47,8 @@ export interface Entry {
   category: string
   /** 插件带的技能：插件 id */
   plugin?: string
-  /** 插件带的技能：技能在插件包里的目录（「/」菜单展开时读这里的 SKILL.md） */
-  dir?: string
+  /** 技能所在的目录：核心的在随包内容里（或仓库的 skills/），插件的在插件包里。只读，正文、子文件都从这里读 */
+  dir: string
   /** 相对技能目录的路径 → 内容 */
   files: Map<string, Buffer>
 }
@@ -68,31 +67,40 @@ export async function readTree(dir: string, rel = ''): Promise<[string, Buffer][
 }
 
 /** 「<分类>/<名字>/<文件>」平铺的文件表整理成一个个技能（没有 SKILL.md 的不算） */
-function group(all: [string, Buffer][], plugin?: string): Entry[] {
+function group(all: [string, Buffer][], root: string, plugin?: string): Entry[] {
   const map = new Map<string, Entry>()
   for (const [rel, buf] of all) {
     const [category, name, ...rest] = rel.split('/')
     if (!name || !rest.length) continue
     const key = `${category}/${name}`
-    const e = map.get(key) ?? { name, category, files: new Map(), ...(plugin && { plugin }) }
+    const e = map.get(key) ?? {
+      name,
+      category,
+      dir: path.join(root, category, name),
+      files: new Map(),
+      ...(plugin && { plugin }),
+    }
     e.files.set(rest.join('/'), buf)
     map.set(key, e)
   }
   return [...map.values()].filter((e) => e.files.has('SKILL.md'))
 }
 
-/** 核心自带的 Skill（skills/）：出包后用写进来的，开发时直接读仓库目录（改了马上生效，所以不缓存） */
+/** 随包的技能文件（「<分类>/<名字>/<文件>」→ 内容）：只有 SKILL.md 那一层以下的才算 */
+const embeddedFiles = () => new Map(Object.entries(EMBEDDED ?? {}).map(([k, v]) => [k, Buffer.from(v, 'base64')]))
+
+/** 核心自带的 Skill（skills/）：出包后先解到随包内容目录再原地读，开发时直接读仓库目录（改了马上生效，所以不缓存） */
 async function coreEntries(): Promise<Entry[]> {
-  const load = async () =>
-    group(
-      EMBEDDED
-        ? Object.entries(EMBEDDED).map(([k, v]) => [k, Buffer.from(v, 'base64')])
-        : existsSync(SOURCE)
-          ? await readTree(SOURCE)
-          : [],
-    )
-  if (!EMBEDDED) return load()
-  return (cache ??= load())
+  if (!EMBEDDED) return existsSync(SOURCE) ? group(await readTree(SOURCE), SOURCE) : []
+  return (cache ??= ensureResources('skills', embeddedFiles)
+    .then((root) => group([...embeddedFiles()], root))
+    .catch((err) => {
+      // 安装目录和数据目录的缓存都写不了：技能内容还在内存里，每轮带技能照常（从内存写进这一轮的目录），
+      // 只是按路径读子文件读不到。不缓存这次的结果，下次再试
+      log.warn('skills', `随包的技能没能解到磁盘：${(err as Error).message}`)
+      cache = null
+      return group([...embeddedFiles()], path.join(resourceRoots()[0]!, 'unavailable'))
+    }))
 }
 
 /** 所有装着的插件（不论开没开）带的技能：关插件时要按它们认出本机装的副本。按安装时间缓存，重装、升级后重读 */
@@ -102,9 +110,7 @@ export async function allPluginEntries(): Promise<Entry[]> {
     const key = `${p.id}|${p.dir}|${p.stamp}`
     let got = pluginCache.get(key)
     if (!got) {
-      got = readTree(path.join(p.dir, 'skills')).then((files) =>
-        group(files, p.id).map((e) => ({ ...e, dir: path.join(p.dir, 'skills', e.category, e.name) })),
-      )
+      got = readTree(path.join(p.dir, 'skills')).then((files) => group(files, path.join(p.dir, 'skills'), p.id))
       pluginCache.set(key, got)
     }
     out.push(...(await got))
@@ -118,9 +124,9 @@ export async function entries(): Promise<Entry[]> {
   return [...(await coreEntries()), ...plugins]
 }
 
-/** 自带 Skill 装在面板数据目录，各 CLI 共用这一份，每轮按需复制进这一轮的技能目录 */
-export const bundledStore = () => dataPath('bundled-skills')
-/** 以前装自带 Skill 的用户目录：各 CLI 自己会读，现在只剩「部署」往它的分类子目录里放（server/deploy.ts） */
+/** 以前（2026-12-16 之前）自带 Skill 复制到的数据目录：现在原地读随包的那份，这里只剩清理用（server/skills/old-store.ts） */
+export const oldBundledStore = () => dataPath('bundled-skills')
+/** 更早装自带 Skill 的用户目录：各 CLI 自己会读。面板不再往里放，只认以前放的旧副本、和角色点名的用户自己的同名技能 */
 export const legacySharedRoot = () => expandHome('~/.agents/skills')
 
 /** 并入 project-testing 的「测试先行」和 writing-tests.md */
@@ -190,7 +196,7 @@ const sha256 = (buf: Buffer) => createHash('sha256').update(buf).digest('hex')
  * 清掉下线的自带 Skill 的旧副本，返回删掉的目录名。
  * 判定不看目录名就删：目录里每个文件都要和记录的旧版一致、且没有多出来的文件，才认定是当初装进去的那份。
  */
-export async function retireBundled(root = bundledStore(), retired = RETIRED_BUNDLED) {
+export async function retireBundled(root: string, retired = RETIRED_BUNDLED) {
   const removed: string[] = []
   for (const [name, files] of Object.entries(retired)) {
     const dir = path.join(root, name)
@@ -205,16 +211,6 @@ export async function retireBundled(root = bundledStore(), retired = RETIRED_BUN
     removed.push(name)
   }
   return removed
-}
-
-export async function statusIn(e: Entry, root: string): Promise<BundledSkill['status'][string]> {
-  const dir = path.join(root, e.name)
-  if (!existsSync(path.join(dir, 'SKILL.md'))) return 'missing'
-  for (const [rel, buf] of e.files) {
-    const cur = await readFile(path.join(dir, rel)).catch(() => null)
-    if (!cur || !cur.equals(buf)) return 'changed'
-  }
-  return 'same'
 }
 
 /**
@@ -245,8 +241,6 @@ export async function readBundledEntry(name: string, raw: string): Promise<Libra
 }
 
 export async function listBundled(): Promise<BundledSkill[]> {
-  await moveFromLegacyRoot(await entries())
-  const root = bundledStore()
   const out: BundledSkill[] = []
   for (const e of await entries()) {
     const text = e.files.get('SKILL.md')!.toString('utf8')
@@ -257,8 +251,9 @@ export async function listBundled(): Promise<BundledSkill[]> {
       description: frontField(text, 'description'),
       files: tree.entries.filter((x) => x.type === 'file').length,
       tree,
-      dir: path.join(root, e.name).replaceAll('\\', '/'),
-      status: { shared: await statusIn(e, root) },
+      dir: e.dir.replaceAll('\\', '/'),
+      // 原地读随包的那份，没有「装没装、新不新」了；字段留着给旧页面
+      status: { shared: 'same' },
       ...(e.plugin && { plugin: e.plugin }),
       activation: isProjectSkill(e.name) ? 'project' : 'global',
       portability: portabilityOf(text),
@@ -278,153 +273,18 @@ export async function writeSkill(e: Entry, root: string) {
   }
 }
 
-/** 「设置 → 部署」放这个技能的目录：~/.agents/skills/<分类>（「自带 Skill」页装的是数据目录 bundled-skills/<名字>） */
+/** 以前「设置 → 部署」放这个技能的目录：~/.agents/skills/<分类> */
 export const deployedRoot = (e: Entry) => path.join(expandHome(SKILL_TARGET), e.category)
-
-/**
- * 同一个自带技能有两份：「自带 Skill」页装的和「部署」放的。用户在一处点了更新（覆盖），
- * 另一处装过、也和这一版不同的那份一起换成这一版，两处的提示点一起消（用户要求）。
- * 另一处没装的不顺手装上；和这一版一样的不动。返回换没换
- */
-export async function refreshCopy(e: Entry, root: string): Promise<boolean> {
-  if ((await statusIn(e, root)) !== 'changed') return false
-  await rm(path.join(root, e.name), { recursive: true, force: true })
-  await writeSkill(e, root)
-  await rememberInstalled(e, root)
-  return true
-}
-
-/** 装到面板数据目录；已经装了的只有 overwrite 时才覆盖（用户可能改过）。clis 只为接口兼容保留 */
-export async function installBundled(names: string[], _clis: string[], overwrite: boolean) {
-  const all = await entries()
-  await moveFromLegacyRoot(all)
-  const root = bundledStore()
-  const done: string[] = []
-  const skipped: string[] = []
-  for (const name of names) {
-    const e = all.find((x) => x.name === name)
-    if (!e) throw new Error(t('没有自带的 Skill「{name}」', { name }))
-    // 按项目的技能不进用户目录（每轮只给打开了它的项目带上），装了就又对所有项目生效了
-    if (isProjectSkill(name)) {
-      skipped.push(name)
-      continue
-    }
-    // 点了更新（覆盖）：「部署」那份装过又旧了的一起换掉，不然部署那边的提示点还亮着
-    if (overwrite && (await refreshCopy(e, deployedRoot(e)))) done.push(name)
-    const s = await statusIn(e, root)
-    if (s === 'same' || (s === 'changed' && !overwrite)) {
-      if (!done.includes(name)) skipped.push(name)
-      continue
-    }
-    await writeSkill(e, root)
-    await rememberInstalled(e, root)
-    if (!done.includes(name)) done.push(name)
-  }
-  return { done, skipped }
-}
-
-/** 记下面板装进 root 的这一份（server/skills/installed-record.ts）：只记数据目录那份，「部署」的分类目录不管 */
-async function rememberInstalled(e: Entry, root: string) {
-  if (root !== bundledStore()) return
-  await recordInstalled(e.name, treeHash(await readTree(path.join(root, e.name))))
-}
-
-/**
- * 已装的自带技能跟上新版：副本和面板当初装进去的一模一样（没人改过）就换成这一版；和这一版一样的顺手记下来，
- * 下次更新就能自动换。用户改过的、没有记录的不动（「自带 Skill」页照旧亮提示点，用户点更新才换）。返回换了的名字
- */
-export async function refreshUntouched(list: Entry[], root = bundledStore()) {
-  const updated: string[] = []
-  for (const e of list) {
-    if (isProjectSkill(e.name)) continue
-    const s = await statusIn(e, root)
-    if (s === 'missing') continue
-    if (s === 'same') {
-      if (!installedHash(e.name)) await rememberInstalled(e, root)
-      continue
-    }
-    if (!untouchedHash(e.name, treeHash(await readTree(path.join(root, e.name))))) continue
-    await rm(path.join(root, e.name), { recursive: true, force: true })
-    await writeSkill(e, root)
-    await rememberInstalled(e, root)
-    updated.push(e.name)
-  }
-  if (updated.length) log.info('skills', `自带 Skill 跟上新版（副本没被改过）：${updated.join('、')}`)
-  return updated
-}
-
-/**
- * 自带和插件技能自动装、总是最新（用户定 2026-12-06）：数据目录 bundled-skills/ 里没有的装上，和这一版不同的换成这一版。
- * 这一份是只读的（详情页写着「随面板版本提供，只读」）；以前被改过的，换之前整份挪进回收站（trash/bundled-skills/），
- * 并记下名字给界面提示一次（bundledEditedNotice）。按项目的技能不装（每轮只给打开了它的项目带上）。
- * 同一组技能（entries() 没变）一个进程里只同步一次：每轮启动都调，不用每次比一遍文件
- */
-let synced: { key: string; done: Promise<string[]> } | null = null // 模块状态：运行时，同一组技能只同步一次
-
-/** 测试用：下次 syncBundled 重新比一遍 */
-export function resetBundledSync() {
-  synced = null
-}
-
-export function syncBundled(): Promise<string[]> {
-  return entries().then((all) => {
-    // 技能那一组的标识：核心技能随面板版本不变（换版本要重启），插件的看装着的版本戳和开没开
-    const key = [
-      ...pluginSources.filter((p) => pluginEnabled(p.id)).map((p) => `${p.id}@${p.stamp}`),
-      ...all.map((e) => e.name),
-    ].join('|')
-    if (synced?.key === key) return synced.done
-    const done = doSync(all).catch((err) => {
-      log.warn('skills', `同步自带 Skill 失败：${(err as Error).message}`)
-      synced = null
-      return [] as string[]
-    })
-    synced = { key, done }
-    return done
-  })
-}
-
-async function doSync(all: Entry[]) {
-  const root = bundledStore()
-  // 以前装在 ~/.agents/skills 的副本搬过来（只搬一次）
-  await moveFromLegacyRoot(all)
-  // 先清下线的旧技能：它们的内容已经并进 project-vcs，留着会让 CLI 看到两个入口
-  await retireBundled(root)
-  const changed: string[] = []
-  const edited: string[] = []
-  for (const e of all) {
-    if (isProjectSkill(e.name)) continue
-    const s = await statusIn(e, root)
-    if (s === 'same') {
-      if (installedHash(e.name) !== treeHash(e.files)) await rememberInstalled(e, root)
-      continue
-    }
-    const dir = path.join(root, e.name)
-    if (s === 'changed') {
-      // 没人动过的旧版直接换；改过的整份挪进回收站再换，内容能找回来
-      if (!untouchedHash(e.name, treeHash(await readTree(dir)))) {
-        await moveToTrash(dir, 'bundled-skills')
-        edited.push(e.name)
-      } else await rm(dir, { recursive: true, force: true })
-    }
-    await writeSkill(e, root)
-    await rememberInstalled(e, root)
-    changed.push(e.name)
-  }
-  if (edited.length) await noteEdited(edited)
-  if (changed.length) log.info('skills', `自带 Skill 已是最新：${changed.join('、')}`, { edited })
-  return changed
-}
 
 const EDITED = () => dataPath('config/bundled-skills-edited.json')
 
-/** 记下这次被换掉的改过的副本，界面提示一次（读了就清） */
-async function noteEdited(names: string[]) {
+/** 记下清旧目录时挪进回收站的、用户改过的副本，界面提示一次（读了就清） */
+export async function noteEdited(names: string[]) {
   const cur = ((await readJson(EDITED())) as { names?: string[] } | undefined)?.names ?? []
   await writeJsonAtomic(EDITED(), { names: [...new Set([...cur, ...names])], at: new Date().toISOString() })
 }
 
-/** 取走「改过的自带技能已换成最新版」的提示（只给一次） */
+/** 取走「你改过的自带技能副本放进了回收站」的提示（只给一次） */
 export async function takeEditedNotice(): Promise<string[]> {
   const names = ((await readJson(EDITED())) as { names?: string[] } | undefined)?.names ?? []
   if (names.length) await rm(EDITED(), { force: true })
@@ -432,15 +292,7 @@ export async function takeEditedNotice(): Promise<string[]> {
 }
 
 /**
- * 执行前补齐 Agent 要用的自带 Skill：现在所有自带技能都自动装、总是最新（syncBundled），names 只为接口兼容保留。
- * 失败只记日志，不影响执行（CLI 找不到 Skill 时会按自己的方式做）。返回这次新装或换掉的
- */
-export async function ensureBundled(_names: string[] = []) {
-  return syncBundled()
-}
-
-/**
- * 关掉插件（或启动时插件关着）：清掉它的技能在用户目录里的副本，「自带 Skill」页装的和「部署」放的两处都清。
+ * 关掉插件（或启动时插件关着）：清掉它的技能以前被「部署」放进用户目录的副本（面板里用的那份在插件包里，不用清）。
  * 只删和插件里那份一模一样的（目录里每个文件都一致、没有多出来的文件）；用户改过的保留，返回保留的名字
  */
 export async function removePluginSkills(pluginId: string) {
@@ -448,14 +300,14 @@ export async function removePluginSkills(pluginId: string) {
 }
 
 /**
- * 清掉这些自带技能在用户目录里的副本（「自带 Skill」页装的和「部署」放的两处）：插件关掉时、技能改成按项目时用。
+ * 清掉这些自带技能以前被「部署」放进用户目录（~/.agents/skills/<分类>/）的副本：插件关掉时、技能改成按项目时用。
  * 只删和自带的一模一样的，用户改过的保留，返回保留的名字
  */
 export async function removeCopies(list: Entry[]) {
   const removed: string[] = []
   const kept: string[] = []
   for (const e of list) {
-    for (const root of [bundledStore(), deployedRoot(e)]) {
+    for (const root of [deployedRoot(e)]) {
       const dir = path.join(root, e.name)
       if (!existsSync(path.join(dir, 'SKILL.md'))) continue
       const found = await readTree(dir)

@@ -15,7 +15,7 @@ import path from 'node:path'
 import type { CliDefinition } from '../../shared/clis.ts'
 import { frontField } from '../../shared/library.ts'
 import { alwaysSkillsNote, namedSkillsNote, runSkillNames, runSkillsNote } from '../../shared/skills/activation.ts'
-import { bundledStore, entries, legacySharedRoot, writeSkill } from '../bundled-skills.ts'
+import { entries, legacySharedRoot, writeSkill } from '../bundled-skills.ts'
 import { moveDir, retryBusy } from '../disk/busy-retry.ts'
 import { log } from '../log.ts'
 import { projectSkills, projectSkillStore, runSkillsRoot } from './config.ts'
@@ -44,14 +44,14 @@ function fill(v: unknown, root: string, dir: string): unknown {
 }
 
 /**
- * 往 dir 里放一个技能，按这个顺序找：这个 CLI 自己挪进数据目录的按项目技能 → 面板数据目录里装的自带技能（用户改过就是改过的）→
- * 随包的自带技能、开着的插件带的 → ~/.agents/skills 里用户自己放的同名技能（角色点名了它，Claude Code 又不读那里）
+ * 往 dir 里放一个技能，按这个顺序找：这个 CLI 自己挪进数据目录的按项目技能 → 随包的自带技能、开着的插件带的（原地读，只读）→
+ * ~/.agents/skills 里用户自己放的同名技能（角色点名了它，Claude Code 又不读那里）
  */
 async function place(name: string, cli: string, dir: string, bundled: Awaited<ReturnType<typeof entries>>) {
-  for (const from of [path.join(projectSkillStore(cli), name), path.join(bundledStore(), name)]) {
-    if (!existsSync(path.join(from, 'SKILL.md'))) continue
-    await cp(from, path.join(dir, name), { recursive: true, verbatimSymlinks: true })
-    return frontField(await readFile(path.join(from, 'SKILL.md'), 'utf8'), 'description')
+  const own = path.join(projectSkillStore(cli), name)
+  if (existsSync(path.join(own, 'SKILL.md'))) {
+    await cp(own, path.join(dir, name), { recursive: true, verbatimSymlinks: true })
+    return frontField(await readFile(path.join(own, 'SKILL.md'), 'utf8'), 'description')
   }
   const e = bundled.find((x) => x.name === name)
   if (e) {
@@ -87,7 +87,6 @@ export async function placeableSkillNames(cli: string): Promise<string[]> {
   const all = [
     ...(await entries()).map((e) => e.name),
     ...(await dirs(projectSkillStore(cli))),
-    ...(await dirs(bundledStore())),
     ...(await dirs(legacySharedRoot())),
   ]
   return [...new Set(all)]

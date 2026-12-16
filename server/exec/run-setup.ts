@@ -17,7 +17,6 @@ import { turnRole } from '../../shared/conv-mode.ts'
 import { promptUserNameRules } from '../../shared/prompt-lang.ts'
 import type { AgentCall } from '../../shared/engine/host.ts'
 import { t } from '../../shared/i18n.ts'
-import { ensureBundled } from '../bundled-skills.ts'
 import { readHooks } from '../hooks/store.ts'
 import { alwaysSkills } from '../../shared/skills/catalog.ts'
 import { noteSkillUsage } from '../../shared/skills/usage.ts'
@@ -101,8 +100,6 @@ export async function prepareLaunch(
   // 第一句要求也算，后面几轮接着做时技能还在
   const asked = [task.goal, task.messages.find((m) => m.role === 'user')?.text, call.prompt].join('\n')
   const named = skillsNamedIn(asked, await placeableSkillNames(cliId)).filter((n) => !RETIRED_SKILLS.has(n))
-  // 要带的自带技能先补进面板数据目录，再从那里复制进这一轮的目录
-  await ensureBundled([...roleSkills, ...always, ...named])
   const skills = await launchSkills(ctx, def, { roleSkills, always, named }, step, call.agentId)
   // 会话栏「环境 → 技能」：这一轮带的（对话自己的会话；子任务的不记在角色那一条上）
   const skillUse = step ? undefined : agentUsage(task, call.agentId, model, windowFor(model))

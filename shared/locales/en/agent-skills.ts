@@ -52,20 +52,20 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
     'Move out of the {cli} skill folder into the trash (recoverable for 30 days)',
   '已从 {cli} 卸载 {name}': 'Uninstalled {name} from {cli}',
   面板里: 'In the panel',
-  '自动更新，总是最新版': 'Auto-updated, always the latest version',
+  随面板版本更新: 'Updates with the panel version',
   '所有项目的对话都能用，面板按情境带上；不写进 Agent 自己的目录':
     "Usable in every project's conversations, brought in by the panel when relevant; never written to the agent's own folder",
   '在左边选一个技能，看它带哪些文件、能不能装到 Agent。':
     'Pick a skill on the left to see its files and whether it can be installed to an agent.',
   '装到了 {cli}': 'Installed to {cli}',
   // 列表底部、整理 Agent 目录
-  '放在 ~/.agent-panel/bundled-skills，自动更新到最新；面板按情境交给 Agent，不写进 Agent 自己的目录。':
-    "Kept in ~/.agent-panel/bundled-skills and auto-updated; the panel hands them to agents when relevant and never writes them to the agent's own folder.",
+  '随面板发布，放在面板的安装目录里；面板按情境交给 Agent，不复制到别处，也不写进 Agent 自己的目录。':
+    "Shipped with the panel and kept in its install folder; the panel hands them to agents when relevant, never copies them elsewhere and never writes them to the agent's own folder.",
   'Agent 自己的目录里还有 {n} 个面板以前放的技能，在终端里用 CLI 时会读到。':
     "{n} skill(s) the panel placed earlier are still in agents' own folders and get read when you use the CLI in a terminal.",
   '整理 Agent 目录': 'Clean up agent folders',
-  '你改过的自带技能 {names} 已换成最新版，改过的那份放进了 ~/.agent-panel/trash/bundled-skills/，30 天内可以找回。':
-    'Built-in skills you edited ({names}) were replaced with the latest version; your edited copies are in ~/.agent-panel/trash/bundled-skills/ for 30 days.',
+  '自带技能现在直接用随面板发布的那份。你以前改过的副本 {names} 放进了 ~/.agent-panel/trash/bundled-skills/，30 天内可以找回。':
+    'Built-in skills are now used straight from the copy shipped with the panel. The copies you had edited ({names}) are in ~/.agent-panel/trash/bundled-skills/ for 30 days.',
   '会读到它的 Agent：{names}': 'Read by: {names}',
   '只能在面板用，留在 Agent 目录里会让 Agent 调不存在的工具':
     'Panel only; leaving it in the agent folder makes the agent call tools that do not exist',

@@ -13,7 +13,7 @@ export const categoryLabel = (id: string) => BUNDLED_CATEGORIES.find((c) => c.id
 
 /**
  * 面板自带的 Skill 列表（左栏）：按分类分组，点一项右边看详情。
- * 这些技能统一装在面板数据目录的 bundled-skills/，自动更新、所有 Agent 共用（ADR 0083、0094）；
+ * 这些技能随面板发布、放在安装目录里原地读（只读，随版本更新），所有 Agent 共用（ADR 0083、用户 2026-12-16）；
  * 行尾的颜色点是另外装到了哪些 Agent 自己的目录，「仅面板」标出离开面板用不了的
  */
 export function BundledSkills({
@@ -104,7 +104,7 @@ export function BundledFooter({ onChanged }: { onChanged: () => void }) {
         </p>
       )}
       <p className="text-caption leading-relaxed text-subtle">
-        {t('放在 ~/.agent-panel/bundled-skills，自动更新到最新；面板按情境交给 Agent，不写进 Agent 自己的目录。')}
+        {t('随面板发布，放在面板的安装目录里；面板按情境交给 Agent，不复制到别处，也不写进 Agent 自己的目录。')}
       </p>
       <Button size="sm" variant={left ? 'primary' : 'secondary'} onClick={() => setOpen(true)}>
         <BrushCleaning className="h-3.5 w-3.5" />
