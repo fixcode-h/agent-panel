@@ -644,9 +644,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '/changelog：按最近的提交整理一段给用户看的更新说明':
     '/changelog: turn recent commits into user-facing release notes',
   '/i18n：找出界面里没翻译的文案，补上英文': '/i18n: find untranslated UI strings and add the English',
-  '放在各个 Agent 的用户目录里。': "These live in each agent's own user directory.",
-  '在左边选一项，或新建一个：装好之后所有 Agent 都能用。':
-    'Pick one on the left, or create a new one — once installed, every agent can use it.',
   没有说明: 'No description',
   '还没有{kind}': 'No {kind} yet',
   命令文件: 'Command file',
@@ -674,18 +671,11 @@ export const EN_SETTINGS: Record<string, string> = {
   搜索名字和说明: 'Search names and descriptions',
   '没有符合的{kind}。': 'No matching {kind}.',
   '新建 Skill': 'New Skill',
-  '{cli} 里已经有同名的了': '{cli} already has one with this name',
   '只能用字母、数字、. _ -，以字母或数字开头': 'Letters, digits, . _ - only, starting with a letter or digit',
   '用来调用它的名字，创建后不能改': "The name used to call it; can't be changed after creating",
-  '放进哪些 Agent': 'Put in these agents',
   已保存: 'Saved',
-  '已复制到 {cli}': 'Copied to {cli}',
-  '{cli} 里已经有同名的，没有覆盖': '{cli} already has one with this name; not overwritten',
   覆盖: 'Overwrite',
-  装在: 'Installed in',
   内容: 'Content',
-  '只删 {cli} 里的这一份，文件会从磁盘上删掉，不能撤销。':
-    "Only the copy in {cli} is deleted. The file is removed from disk and can't be restored.",
   按项目生效: 'Per project',
   '只在项目设置「能力」里打开了它的项目里交给 Agent':
     'Handed to agents only in projects that turn it on under Capabilities in project settings',
@@ -752,9 +742,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '说说想怎么改，例如「步骤再具体一些」「description 写清楚什么时候用」。':
     'Say what to change, e.g. “make the steps more specific” or “say clearly in the description when to use it”.',
   '描述需求，让本机 Agent 写 Skill': 'Describe what you need and let the local agent write the Skill',
-  '没有可以放 Skill 的 Agent': 'No agent can hold Skills',
-  '已创建「{name}」，放在 {cli}；要给别的 Agent 用，打开它再复制':
-    'Created “{name}” in {cli}; to use it in other agents, open it and copy',
   '帮我排查这个工具为什么连不上，找到原因并修复配置。':
     "Please find out why this tool can't connect, and fix the config.",
   '已填入修复后的配置，可以再点「测试连接」确认': 'Fixed config filled in; click “Test connection” to confirm',
@@ -1736,16 +1723,8 @@ export const EN_SETTINGS: Record<string, string> = {
     'The instructions reference parameters that don’t exist: {list}. They’ll be left as-is in the prompt. Add them under Parameters on the “Run” tab, or use an existing parameter name.',
   '随面板版本提供，只读；要改请复制一份到自己的技能目录':
     'Ships with the panel and is read-only; copy it into your own skills folder to change it',
-  '先保存修改再装到别的 Agent': 'Save your changes before installing to another agent',
-  '删除 {cli} 里的这一份': 'Delete the copy in {cli}',
-  '关掉会删除 {cli} 里的这一份': 'Turning this off deletes the copy in {cli}',
-  '打开会复制一份到 {cli}': 'Turning this on copies it to {cli}',
-  '删除 {cli} 里的「{name}」？': 'Delete “{name}” from {cli}?',
-  '这是最后一份，删掉后所有 Agent 都用不了它，文件会从磁盘上删掉，不能撤销。':
-    'This is the last copy. After deleting it no agent can use it. The files are removed from disk and this can’t be undone.',
   '保存（Ctrl / ⌘ + S）': 'Save (Ctrl / ⌘ + S)',
   '我的 Skill': 'My skills',
-  '装在 {cli}': 'Installed in {cli}',
   '项目配置和它的所有对话一起放进回收站，{days} 天内可以在「设置 → 数据」里恢复；不会动本地目录里的文件。':
     'The project settings and all its conversations go to the recycle bin and can be restored from Settings → Data within {days} days. Files in the local folder are not touched.',
   '已恢复「{name}」和它的 {n} 个对话': 'Restored "{name}" and its {n} conversations',

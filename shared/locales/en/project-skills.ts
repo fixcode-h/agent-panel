@@ -50,16 +50,9 @@ export const EN_PROJECT_SKILLS: Record<string, string> = {
   先在项目设置里填好项目目录: 'Fill in the project folder in the project settings first',
   'SKILL.md 不能为空': 'SKILL.md cannot be empty',
   // 全局技能的生效方式（全局 / 按项目，工作包 W4）
-  '已改成按项目。下面这些被改过或目标已有同名的，留在原处没动，仍对所有项目生效：{list}':
-    'Switched to per project. These were edited or already exist at the destination, so they stayed where they were and still apply to every project: {list}',
-  '已改回全局。下面这些目标已有同名的，没挪回去：{list}':
-    'Switched back to global. These already exist at the destination and were not moved back: {list}',
   已改成按项目: 'Switched to per project',
   已改回全局: 'Switched back to global',
   技能的生效方式: 'Where the skill applies',
-  '只在项目「能力」里打开了它的项目里交给 Agent，每轮带上，不放在用户目录':
-    'Given to the agent only in projects that turned it on under "Capabilities", added each turn and kept out of your home folder',
-  '放在用户目录，所有项目、所有对话都读得到': 'Kept in your home folder, so every project and conversation can read it',
   '；{clis} 不能按会话加载技能，改成在提示里列出它的路径':
     '; {clis} cannot load skills per session, so its path is listed in the prompt instead',
   '这一轮要带的技能没能交给 Codex（{error}），这一轮用不了它们':

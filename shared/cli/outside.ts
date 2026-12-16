@@ -97,7 +97,10 @@ export function outsideLabel(w: OutsideWrite): { title: string; desc: string } {
     case 'skill-install':
       return { title: t('安装到 Agent'), desc: t('你在技能详情里点「安装到 Agent」时复制一份过去，之后归你') }
     case 'library':
-      return { title: t('它自己的技能和命令'), desc: t('你在面板里新建、修改、删除它目录里的技能和命令时写') }
+      return {
+        title: t('它自己的技能和命令'),
+        desc: t('面板只看不改；你点「移到面板」时把那一份挪进回收站'),
+      }
     case 'global-doc':
       return { title: t('全局说明'), desc: t('不新写：只清面板旧版本部署进去、没改过的那份') }
     case 'hook-trust':

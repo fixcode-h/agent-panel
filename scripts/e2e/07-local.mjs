@@ -1045,29 +1045,30 @@ await runShard('本机请求与设置', async (api) => {
   }
   step('预热接口：切换 CLI/模型后按新选择重开进程，停在等下一句；打开对话页不再自动预热')
 
-  // Skills / 命令库：读写各 CLI 用户目录下的 Skill 和命令，复制给别的 CLI 时命令自动换格式
+  // Skills / 命令库（ADR 0104 三期）：面板只读写自己那份（@all，数据目录里），各 CLI 目录里的只读，收进面板时命令换成 md
   {
     const lib = (kind) => call('GET', `/library?kind=${kind}`)
     const put = (b) => call('PUT', '/library/file', b)
     await put({
-      cli: 'claude',
+      cli: '@all',
       kind: 'skill',
       name: 'lib-demo',
       create: true,
       content: '---\nname: lib-demo\ndescription: 库里的测试 Skill\n---\n\n步骤\n',
     })
-    const skillDir = path.join(homeDir, '.claude', 'skills', 'lib-demo')
+    const skillDir = path.join(dataDir, 'user-skills', 'lib-demo')
+    assert.ok(!existsSync(path.join(homeDir, '.claude', 'skills', 'lib-demo')), '不放进 Agent 自己的目录')
     writeFileSync(path.join(skillDir, 'notes.md'), '附带文件')
-    const listed = (await lib('skill')).items.find((i) => i.cli === 'claude' && i.name === 'lib-demo')
+    const listed = (await lib('skill')).items.find((i) => i.cli === '@all' && i.name === 'lib-demo')
     assert.equal(listed.description, '库里的测试 Skill')
-    assert.deepEqual((await call('GET', '/library/file?cli=claude&kind=skill&name=lib-demo')).files, ['notes.md'])
+    assert.deepEqual((await call('GET', '/library/file?cli=%40all&kind=skill&name=lib-demo')).files, ['notes.md'])
     // 附件的读写：先写一个子目录里的文件，再读回来，最后在树里看到它
-    const entry = { cli: 'claude', kind: 'skill', name: 'lib-demo', path: 'references/api.md' }
+    const entry = { cli: '@all', kind: 'skill', name: 'lib-demo', path: 'references/api.md' }
     await call('PUT', '/library/entry', { ...entry, content: '# API\n' })
     const got = await call('GET', `/library/entry?${new URLSearchParams(entry)}`)
     assert.equal(got.content, '# API\n')
     assert.equal(got.exists, true)
-    const withTree = await call('GET', '/library/file?cli=claude&kind=skill&name=lib-demo')
+    const withTree = await call('GET', '/library/file?cli=%40all&kind=skill&name=lib-demo')
     assert.deepEqual(
       withTree.tree.entries.map((e) => `${e.type}:${e.path}`),
       ['dir:references', 'file:notes.md', 'file:references/api.md'],
@@ -1075,45 +1076,51 @@ await runShard('本机请求与设置', async (api) => {
     assert.deepEqual(withTree.files, ['notes.md', 'references/api.md'], 'files 等于树里的文件路径')
     // 路径穿越被拒
     await assert.rejects(
-      call('GET', `/library/entry?cli=claude&kind=skill&name=lib-demo&path=${encodeURIComponent('../evil')}`),
+      call('GET', `/library/entry?cli=%40all&kind=skill&name=lib-demo&path=${encodeURIComponent('../evil')}`),
       /相对路径/,
     )
     // 改名后旧路径没了、新路径读得到；删掉后从树里消失
     await call('POST', '/library/entry/rename', { ...entry, from: 'references/api.md', to: 'references/doc.md' })
     assert.equal((await call('GET', `/library/entry?${new URLSearchParams(entry)}`)).exists, false)
     await call('DELETE', `/library/entry?${new URLSearchParams({ ...entry, path: 'references/doc.md' })}`)
-    const cleaned = await call('GET', '/library/file?cli=claude&kind=skill&name=lib-demo')
+    const cleaned = await call('GET', '/library/file?cli=%40all&kind=skill&name=lib-demo')
     assert.deepEqual(cleaned.files, ['notes.md'])
-    await assert.rejects(
-      put({ cli: 'claude', kind: 'skill', name: 'lib-demo', create: true, content: 'x' }),
-      /已经有了/,
-    )
-    await assert.rejects(put({ cli: 'claude', kind: 'skill', name: '../evil', content: 'x' }), /名字/)
-    // 复制给 Codex：整个文件夹带过去；已有同名的不覆盖
-    let cp = await call('POST', '/library/copy', { cli: 'claude', kind: 'skill', name: 'lib-demo', to: ['codex'] })
-    assert.deepEqual(cp.done, ['codex'])
-    assert.ok(existsSync(path.join(homeDir, '.codex', 'skills', 'lib-demo', 'notes.md')))
-    cp = await call('POST', '/library/copy', { cli: 'claude', kind: 'skill', name: 'lib-demo', to: ['codex'] })
-    assert.deepEqual(cp.skipped, ['codex'])
-    // 命令：Claude Code 是 md，自定义 CLI 是 toml
-    await put({
-      cli: 'claude',
-      kind: 'command',
-      name: 'lib-cmd',
-      create: true,
-      content: '---\ndescription: 测试命令\n---\n做点事 $ARGUMENTS\n',
-    })
-    await call('POST', '/library/copy', { cli: 'claude', kind: 'command', name: 'lib-cmd', to: ['custom'] })
-    const toml = readFileSync(path.join(homeDir, '.custom', 'commands', 'lib-cmd.toml'), 'utf8')
-    assert.match(toml, /description = "测试命令"/)
-    assert.ok(toml.includes('{{args}}'))
+    await assert.rejects(put({ cli: '@all', kind: 'skill', name: 'lib-demo', create: true, content: 'x' }), /已经有了/)
+    await assert.rejects(put({ cli: '@all', kind: 'skill', name: '../evil', content: 'x' }), /名字/)
+    // Agent 自己目录里的只读：列得出、读得到，改和删都被拒
+    const own = path.join(homeDir, '.codex', 'skills', 'own-skill')
+    mkdirSync(own, { recursive: true })
+    writeFileSync(path.join(own, 'SKILL.md'), '---\nname: own-skill\ndescription: 终端里放的\n---\n正文\n')
+    writeFileSync(path.join(own, 'notes.md'), '附带文件')
+    assert.ok((await lib('skill')).items.some((i) => i.cli === 'codex' && i.name === 'own-skill' && !i.activation))
+    await assert.rejects(put({ cli: 'codex', kind: 'skill', name: 'own-skill', content: 'x' }), /面板不改它/)
+    await assert.rejects(call('DELETE', '/library/file?cli=codex&kind=skill&name=own-skill'), /面板不改它/)
+    // 复制到面板：整个文件夹带过去，原件留着；已有同名的不覆盖
+    const adopt = (b) => call('POST', '/library/adopt', b)
+    let cp = await adopt({ cli: 'codex', kind: 'skill', name: 'own-skill' })
+    assert.equal(cp.done, true)
+    assert.ok(existsSync(path.join(dataDir, 'user-skills', 'own-skill', 'notes.md')))
+    assert.ok(existsSync(own))
+    cp = await adopt({ cli: 'codex', kind: 'skill', name: 'own-skill', move: true })
+    assert.deepEqual([cp.done, cp.exists], [false, true])
+    // 移到面板：原件进回收站
+    cp = await adopt({ cli: 'codex', kind: 'skill', name: 'own-skill', move: true, overwrite: true })
+    assert.ok(cp.done && existsSync(cp.trash) && !existsSync(own))
+    await call('DELETE', '/library/file?cli=%40all&kind=skill&name=own-skill')
+    // 命令：自定义 CLI 是 toml，收进面板换成 md
+    const tomlFile = path.join(homeDir, '.custom', 'commands', 'lib-cmd.toml')
+    mkdirSync(path.dirname(tomlFile), { recursive: true })
+    writeFileSync(tomlFile, 'description = "测试命令"\nprompt = """\n做点事 {{args}}\n"""\n')
     assert.ok((await lib('command')).items.some((i) => i.cli === 'custom' && i.name === 'lib-cmd'))
-    await call('DELETE', '/library/file?cli=custom&kind=command&name=lib-cmd')
-    await call('DELETE', '/library/file?cli=claude&kind=skill&name=lib-demo')
+    await adopt({ cli: 'custom', kind: 'command', name: 'lib-cmd' })
+    const md = readFileSync(path.join(dataDir, 'commands', 'lib-cmd.md'), 'utf8')
+    assert.match(md, /description: "测试命令"/)
+    assert.ok(md.includes('$ARGUMENTS'))
+    await call('DELETE', '/library/file?cli=%40all&kind=command&name=lib-cmd')
+    await call('DELETE', '/library/file?cli=%40all&kind=skill&name=lib-demo')
     assert.ok(!existsSync(skillDir), '删除 Skill 连文件夹一起删')
-    assert.ok(existsSync(path.join(homeDir, '.codex', 'skills', 'lib-demo')), '只删选中的 CLI 里的那一份')
   }
-  step('Skills / 命令库：新建、列出、复制给别的 CLI（命令换格式）、删除，名字不能越出目录')
+  step('Skills / 命令库：面板里新建、列出、删除；Agent 目录里的只读，复制 / 移到面板（命令换格式），名字不能越出目录')
 
   // 项目设置里的 Skill 分节：只读写项目目录下的技能目录，AI 修复拿得到路径和原文
   {

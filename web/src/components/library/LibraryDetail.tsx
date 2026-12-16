@@ -8,12 +8,13 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import { ToggleChip } from '@/components/ui/toggle-chip'
 import { MenuItem } from '@/components/ui/menu'
 import { DetailHeader } from '@/components/layout/Detail'
-import { cliColor } from '@/lib/cli-style'
+import { ALL_AGENTS } from '@shared/commands'
 import { cn } from '@/lib/utils'
 import { SkillFiles, type FilesApi } from '@/components/library/SkillFiles'
+import { SkillBrowser } from '@/components/library/SkillBrowser'
+import { AgentCopyNotice, CopyWhere } from '@/components/library/CopyWhere'
 import { AssistDialog } from '@/components/assist/LazyAssistDialog'
 import type { ConfigFinding } from '@shared/config-scan'
 import { ScanFindings } from '@/components/ui/scan-findings'
@@ -33,8 +34,9 @@ function entriesOf(f: LibraryFile): LibraryEntry[] {
 }
 
 /**
- * 技能 / 命令的详情页：头部（装在哪几个 Agent、路径、操作）+ 正文编辑 + 文件结构（只有 Skill 有）。
+ * 技能 / 命令的详情页：头部（这一份在哪、路径、操作）+ 正文编辑 + 文件结构（只有 Skill 有）。
  * 用户 2026-10-27 要求把原来的弹窗改成右详情页，能像 Superpowers 那样管理一个技能下的多个文件。
+ * 面板里的那份能改；各 Agent 自己目录里的只读（ADR 0104 三期），要改先「移到面板」或「复制到面板」。
  */
 export function LibraryDetail({
   item,
@@ -47,7 +49,7 @@ export function LibraryDetail({
 }: {
   item: LibraryItem
   clis: LibraryCli[]
-  /** 别的 Agent 里同名的项：多装时头部可以切换看哪一份 */
+  /** 同名的几份（面板里的、各 Agent 自己目录里的）：头部可以切换看哪一份 */
   same: LibraryItem[]
   /** 外面换了一次数据（保存、复制后）就重读一遍 */
   revision: number
@@ -64,8 +66,7 @@ export function LibraryDetail({
   const [truncated, setTruncated] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  // 要删的是哪个 Agent 里的那一份（关掉「装在」的开关、或者「⋯」里删当前这一份）
-  const [del, setDel] = useState<string | null>(null)
+  const [del, setDel] = useState(false)
   const [ai, setAi] = useState(false)
   // 配置安全扫描的发现（借鉴 ECC 的 AgentShield）：随主文件一起读
   const [scan, setScan] = useState<{ list: ConfigFinding[]; scope: string }>({ list: [], scope: '' })
@@ -123,8 +124,10 @@ export function LibraryDetail({
   const path = here.find((i) => i.cli === cli)?.path ?? item.path
   const label = (id: string) => clis.find((c) => c.id === id)?.name ?? id
   const dirty = content !== null && content !== saved
+  // 面板里的那份才能改；Agent 自己目录里的只看
+  const readonly = cli !== ALL_AGENTS
   // AI 优化要改的是 md 文件：toml 格式的命令不用 AI 改，免得格式被换掉
-  const canAi = kind === 'skill' || clis.find((c) => c.id === cli)?.commandFormat === 'md'
+  const canAi = !readonly && (kind === 'skill' || clis.find((c) => c.id === cli)?.commandFormat === 'md')
 
   const save = async () => {
     setBusy(true)
@@ -132,23 +135,6 @@ export function LibraryDetail({
       await api.saveLibraryFile({ cli, kind, name, content: content ?? '' })
       setSaved(content ?? '')
       toast.success(t('已保存'))
-      onChanged()
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const copy = async (overwrite = false, ids: string[]) => {
-    setBusy(true)
-    try {
-      const r = await api.copyLibraryItem({ cli, kind, name, to: ids, overwrite })
-      if (r.done.length) toast.success(t('已复制到 {cli}', { cli: r.done.map(label).join(t('、')) }))
-      if (r.skipped.length)
-        toast.warning(t('{cli} 里已经有同名的，没有覆盖', { cli: r.skipped.map(label).join(t('、')) }), {
-          action: { label: t('覆盖'), onClick: () => void copy(true, r.skipped) },
-        })
       onChanged()
     } catch (e) {
       toast.error((e as Error).message)
@@ -174,13 +160,9 @@ export function LibraryDetail({
     reload: () => load(true),
   }
 
-  // 能放 Skill 的 Agent 都列出来：开着的是装了的，开关就是装 / 卸（复制过去 / 删掉那一份）
-  const slots = clis.filter((c) => (kind === 'skill' ? c.skillDir : c.commandDir))
-  const toggle = (id: string, on: boolean) => {
-    if (!on) return setDel(id)
-    // 复制的是磁盘上的内容：编辑器里没保存的改动不会带过去，先说清楚
-    if (dirty) return toast.warning(t('先保存修改再装到别的 Agent'))
-    void copy(false, [id])
+  const pick = (id: string) => {
+    setCli(id)
+    onPickCli(id)
   }
 
   return (
@@ -212,10 +194,12 @@ export function LibraryDetail({
           )
         }
         more={
-          <MenuItem danger onSelect={() => setDel(cli)} disabled={busy}>
-            <Trash2 className="h-4 w-4" />
-            {t('删除 {cli} 里的这一份', { cli: label(cli) })}
-          </MenuItem>
+          !readonly && (
+            <MenuItem danger onSelect={() => setDel(true)} disabled={busy}>
+              <Trash2 className="h-4 w-4" />
+              {t('删除')}
+            </MenuItem>
+          )
         }
       />
 
@@ -225,34 +209,24 @@ export function LibraryDetail({
           kind === 'skill' ? 'py-2.5' : 'max-w-[1100px] gap-4 pt-5 pb-12',
         )}
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-footnote text-subtle">{t('装在')}</span>
-          {slots.map((c) => (
-            <ToggleChip
-              key={c.id}
-              label={c.name}
-              dot={cliColor(c.id)}
-              checked={here.some((i) => i.cli === c.id)}
-              active={c.id === cli}
-              disabled={busy}
-              title={
-                here.some((i) => i.cli === c.id)
-                  ? t('关掉会删除 {cli} 里的这一份', { cli: c.name })
-                  : t('打开会复制一份到 {cli}', { cli: c.name })
-              }
-              onCheckedChange={(v) => toggle(c.id, v)}
-              onPick={() => {
-                setCli(c.id)
-                onPickCli(c.id)
-              }}
-            />
-          ))}
-          <span className="ml-auto min-w-0 truncate font-mono text-caption text-subtle" title={path}>
-            {path}
-          </span>
-        </div>
+        <CopyWhere here={here} cli={cli} path={path} label={label} onPick={pick} />
+        {readonly && (
+          <AgentCopyNotice
+            cli={cli}
+            kind={kind}
+            name={name}
+            cliName={label(cli)}
+            hasPanelCopy={here.some((i) => i.cli === ALL_AGENTS)}
+            onAdopted={() => {
+              onChanged()
+              pick(ALL_AGENTS)
+            }}
+          />
+        )}
 
-        {kind === 'skill' && <SkillActivation name={name} value={activationIn(here, cli)} onChanged={onChanged} />}
+        {kind === 'skill' && !readonly && (
+          <SkillActivation name={name} value={activationIn(here, cli)} onChanged={onChanged} />
+        )}
 
         <ScanFindings
           findings={scan.list}
@@ -286,6 +260,7 @@ export function LibraryDetail({
               <Textarea
                 id={MAIN_EDITOR_ID}
                 value={content}
+                readOnly={readonly}
                 onChange={(e) => setContent(e.target.value)}
                 spellCheck={false}
                 className="h-[min(62vh,640px)] resize-none font-mono text-footnote leading-relaxed"
@@ -300,6 +275,18 @@ export function LibraryDetail({
           <div className="px-4 md:px-8">
             <Status error={error} />
           </div>
+        ) : readonly ? (
+          // Agent 自己目录里的只读：和自带 Skill 一样的阅读区
+          <SkillBrowser
+            entries={tree}
+            truncated={truncated}
+            read={(p) =>
+              p
+                ? (api.libraryEntry({ cli, kind, name, path: p }) as Promise<LibraryEntryContent>)
+                : Promise.resolve({ path: 'SKILL.md', exists: true, content, size: new Blob([content]).size })
+            }
+            resetKey={`${cli}:${name}`}
+          />
         ) : (
           // 主文件和附加文件在同一个编辑区：左边文件树（SKILL.md 置顶、默认选中），右边一个编辑器
           <SkillFiles
@@ -341,31 +328,25 @@ export function LibraryDetail({
       )}
 
       <ConfirmDialog
-        open={del !== null}
-        onOpenChange={(o) => !o && setDel(null)}
-        title={t('删除 {cli} 里的「{name}」？', { cli: label(del ?? cli), name })}
+        open={del}
+        onOpenChange={(o) => !o && setDel(false)}
+        title={t('删除「{name}」？', { name })}
         description={
           here.length > 1
-            ? t('只删 {cli} 里的这一份，文件会从磁盘上删掉，不能撤销。', { cli: label(del ?? cli) })
-            : t('这是最后一份，删掉后所有 Agent 都用不了它，文件会从磁盘上删掉，不能撤销。')
+            ? t('只删面板里的这一份，Agent 自己目录里的同名项不动。文件会从磁盘上删掉，不能撤销。')
+            : t('删掉后面板里的 Agent 都用不了它，文件会从磁盘上删掉，不能撤销。')
         }
         onConfirm={async () => {
-          const target = del ?? cli
           try {
-            await api.deleteLibraryFile(target, kind, name)
-            setDel(null)
-            // 删的不是正在看的那一份：留在原地，刷新一下装在哪些 Agent
-            if (target !== cli) return onChanged()
-            // 别的 Agent 里还有同名的：换个 Agent 继续看这一项，否则回空态
+            await api.deleteLibraryFile(cli, kind, name)
+            setDel(false)
+            // Agent 自己的目录里还有同名的：换过去继续看这一项，否则回空态
             const next = here.find((i) => i.cli !== cli)
+            onChanged()
             if (next) {
               setCli(next.cli)
               onPickCli(next.cli)
-              onChanged()
-            } else {
-              onChanged()
-              onDeleted()
-            }
+            } else onDeleted()
           } catch (e) {
             toast.error((e as Error).message)
           }

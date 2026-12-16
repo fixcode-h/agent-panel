@@ -1,3 +1,4 @@
+import { ALL_AGENTS } from '@shared/commands'
 import type { BundledSkill, LibraryItem, McpEntry } from '@shared/library'
 import type { ProjectMcpDetected } from '@shared/projects/mcp'
 import type { ProjectSkill } from '@shared/projects/skills'
@@ -104,7 +105,7 @@ export function globalItems(input: {
       where: b.plugin ? t('来自插件 {name}', { name: input.pluginName(b.plugin) }) : t('面板自带'),
       whereNote: '',
     })
-  // 用户目录里的技能：几个 Agent 共用一个目录时同名的会列好几遍，按名字合成一条；面板自带的已经列过
+  // 用户的技能（面板里的、各 Agent 自己目录里的）：同名的会列好几遍，按名字合成一条；面板自带的已经列过
   const byName = new Map<string, LibraryItem[]>()
   for (const x of input.library)
     if (x.kind === 'skill' && !bundledNames.has(x.name)) byName.set(x.name, [...(byName.get(x.name) ?? []), x])
@@ -115,8 +116,9 @@ export function globalItems(input: {
       name,
       description: xs[0].description,
       scope: xs.some((x) => x.activation === 'project') ? 'project' : 'global',
-      where: t('用户目录'),
-      whereNote: cliNames([...new Set(xs.map((x) => x.cli))]),
+      // 面板里的那份（ADR 0104 三期）排第一；只在某个 Agent 自己目录里的由那个 Agent 自己读，面板管不了开关
+      where: xs.some((x) => x.cli === ALL_AGENTS) ? t('面板里') : t('用户目录'),
+      whereNote: cliNames([...new Set(xs.filter((x) => x.cli !== ALL_AGENTS).map((x) => x.cli))]),
     })
   return out
 }

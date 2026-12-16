@@ -30,14 +30,15 @@ process.env.AGENT_PANEL_DATA = path.join(home, '.agent-panel')
 const { deleteLibraryEntry, readLibrary, readLibraryEntry, renameLibraryEntry, writeLibrary, writeLibraryEntry } =
   await import('./library.ts')
 
-const CLI = 'claude'
+// 面板自己的那份（ADR 0104 三期）：能改的只有它，Agent 自己目录里的只读
+const CLI = '@all'
 const NAME = 'demo'
-const skillDir = path.join(home, '.claude', 'skills', NAME)
+const skillDir = path.join(home, '.agent-panel', 'user-skills', NAME)
 const tree = (e: { type: string; path: string }) => `${e.type}:${e.path}`
 const tooLarge = () => t('文件太大，最多 {kb} KB', { kb: LIBRARY_FILE_MAX_KIB })
 
 /** 建一个带 SKILL.md 的技能目录 */
-async function skill(name = NAME, dir = path.join(home, '.claude', 'skills', name)) {
+async function skill(name = NAME, dir = path.join(home, '.agent-panel', 'user-skills', name)) {
   await mkdir(dir, { recursive: true })
   await writeFile(path.join(dir, 'SKILL.md'), '---\nname: demo\ndescription: 测试技能\n---\n\n步骤\n', 'utf8')
   return dir
@@ -241,7 +242,7 @@ test('软链接的 Skill 目录：附件读写落到链接指向的原文件夹�
   const real = path.join(home, 'real-skill')
   rmSync(real, { recursive: true, force: true })
   await skill('real', real)
-  const linkRoot = path.join(home, '.claude', 'skills')
+  const linkRoot = path.join(home, '.agent-panel', 'user-skills')
   mkdirSync(linkRoot, { recursive: true })
   rmSync(path.join(linkRoot, 'linked'), { recursive: true, force: true })
   linkDir(real, path.join(linkRoot, 'linked'))

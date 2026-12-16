@@ -57,12 +57,16 @@ function treeOf(item: Item): { entries: LibraryEntry[]; truncated?: boolean } {
 const extraOf = (paths: string[]) =>
   new Map(paths.map((p) => [p, p.endsWith('.md') ? `# ${p}\n\n演示用的附加文件。\n` : `演示用的附加文件 ${p}\n`]))
 
+/** 技能的位置：面板自己的在数据目录 user-skills/ */
+const skillPath = (cli: string, name: string) =>
+  cli === ALL_AGENTS ? `~/.agent-panel/user-skills/${name}/SKILL.md` : `~/.${cli}/skills/${name}/SKILL.md`
+
 const skill = (cli: string, name: string, description: string, body: string, files: string[] = []): Item => ({
   cli,
   kind: 'skill',
   name,
   description,
-  path: `~/.${cli}/skills/${name}/SKILL.md`,
+  path: skillPath(cli, name),
   content: `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`,
   extra: extraOf(files),
   // 演示数据里放一个空目录：文件树要能显示空目录，不只有文件的目录
@@ -93,11 +97,11 @@ const scanOf = (it: Item) =>
   )
 
 const items: Item[] = [
-  skill('claude', 'commit-message', '按团队约定写提交说明', '先看 git diff，再按「类型：标题」的格式写提交说明。', [
+  skill(ALL_AGENTS, 'commit-message', '按团队约定写提交说明', '先看 git diff，再按「类型：标题」的格式写提交说明。', [
     'examples.md',
     'references/pitfalls.md',
   ]),
-  skill('claude', 'code-review', '审查改动，指出风险和遗漏的测试', '逐个文件看改动，先说结论，再列问题。'),
+  skill(ALL_AGENTS, 'code-review', '审查改动，指出风险和遗漏的测试', '逐个文件看改动，先说结论，再列问题。'),
   skill('codex', 'commit-message', '按团队约定写提交说明', '先看 git diff，再按「类型：标题」的格式写提交说明。'),
   // 演示配置安全扫描：从网上拷来的 Skill，正文里把下载的脚本直接交给 shell
   skill(
@@ -165,7 +169,13 @@ const servers: McpEntry[] = [
 ]
 
 const libClis = (active: string[]): LibraryCli[] => [
-  { id: ALL_AGENTS, name: '所有 Agent', skillDir: '', commandDir: '~/.agent-panel/commands', commandFormat: 'md' },
+  {
+    id: ALL_AGENTS,
+    name: '所有 Agent',
+    skillDir: '~/.agent-panel/user-skills',
+    commandDir: '~/.agent-panel/commands',
+    commandFormat: 'md',
+  },
   ...CLIS.filter((c) => active.includes(c.id)).map((c) => ({
     id: c.id,
     name: c.name,
@@ -298,14 +308,14 @@ export function demoLibrary(
   // 切换全局 / 按项目（shared/api-contract/skills.ts）：演示版只改内存里的标记，按项目的自带技能算作从用户目录撤掉
   if (id === 'skill-activation') {
     const { name, activation } = body as { name: string; activation: 'global' | 'project' }
-    const moved = items.filter((x) => x.kind === 'skill' && x.name === name).map((x) => x.cli)
+    const own = items.some((x) => x.kind === 'skill' && x.name === name && x.cli === ALL_AGENTS)
     const isBundled = !!bundledOf(name)
-    if (!moved.length && !isBundled) throw new Error(`没有这个技能：${name}`)
+    if (!own && !isBundled) throw new Error(`没有这个技能：${name}`)
     if (activation === 'project') projectSkills.add(name)
     else projectSkills.delete(name)
     // 自带技能始终装着（见 installedBundled），改成按项目时那份就从数据目录撤掉
     const removed = activation === 'project' && isBundled ? [name] : []
-    return { name, activation, moved, removed, kept: [] }
+    return { name, activation, moved: [], removed, kept: [] }
   }
   // 安装到 Agent、整理 Agent 目录（ADR 0100）
   if (id === 'agent-skills' || id === 'agent-dirs' || id === 'outside-cleanup')
@@ -399,29 +409,24 @@ export function demoLibrary(
         .filter((x) => x.kind === kind && (active.includes(x.cli) || x.cli === ALL_AGENTS))
         .map(({ content: _c, extra: _e, dirs: _d, ...i }) => {
           const s = summarize(scanOf(items.find((x) => x.kind === kind && x.cli === i.cli && x.name === i.name)!))
-          const withAct = i.kind === 'skill' ? { ...i, activation: activationOf(i.name) } : i
+          const withAct = i.kind === 'skill' && i.cli === ALL_AGENTS ? { ...i, activation: activationOf(i.name) } : i
           return s.high || s.medium ? { ...withAct, scan: s } : withAct
         }),
     }
-  if (id === 'copy') {
+  if (id === 'adopt') {
     const src = items[find(cli, name)]
-    const done: string[] = []
-    const skipped: string[] = []
-    for (const to of body.to as string[]) {
-      if (to === cli) continue
-      const at = find(to, name)
-      if (at >= 0 && !body.overwrite) skipped.push(to)
-      else {
-        if (at >= 0) items.splice(at, 1)
-        items.push({
-          ...src,
-          cli: to,
-          path: kind === 'command' ? commandPath(to, name) : src.path.replace(`.${cli}/`, `.${to}/`),
-        })
-        done.push(to)
-      }
-    }
-    return { done, skipped }
+    if (!src) throw new Error('没有这一项')
+    const at = find(ALL_AGENTS, name)
+    if (at >= 0 && !body.overwrite) return { done: false, exists: true }
+    if (at >= 0) items.splice(at, 1)
+    items.push({
+      ...src,
+      cli: ALL_AGENTS,
+      extra: new Map(src.extra),
+      path: kind === 'command' ? commandPath(ALL_AGENTS, name) : skillPath(ALL_AGENTS, name),
+    })
+    if (body.move) items.splice(find(cli, name), 1)
+    return { done: true, exists: false }
   }
   const at = find(cli, name)
   if (method === 'GET') {
@@ -435,6 +440,8 @@ export function demoLibrary(
       scanScope: `skill:${it.path}`,
     } satisfies LibraryFile
   }
+  // 和服务端一样：Agent 自己目录里的只读
+  if (method !== 'GET' && cli !== ALL_AGENTS) throw new Error('这一份在 Agent 自己的目录里，面板不改它')
   if (method === 'DELETE') {
     if (at >= 0) items.splice(at, 1)
     return { ok: true }
@@ -447,7 +454,7 @@ export function demoLibrary(
     kind,
     name,
     description: desc.replace(/^["']|["']$/g, ''),
-    path: kind === 'skill' ? `~/.${cli}/skills/${name}/SKILL.md` : commandPath(cli, name),
+    path: kind === 'skill' ? skillPath(cli, name) : commandPath(cli, name),
     content: body.content,
     extra: at >= 0 ? items[at].extra : new Map(),
     dirs: at >= 0 ? items[at].dirs : [],

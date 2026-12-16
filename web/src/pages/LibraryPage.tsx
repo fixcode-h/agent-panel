@@ -3,19 +3,19 @@ import { toast } from '@/lib/toast'
 import { Loader2, Plus, Sparkles } from 'lucide-react'
 import type { LibraryCli, LibraryItem } from '@shared/library'
 import { libraryName } from '@shared/library'
+import { ALL_AGENTS } from '@shared/commands'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { useNav } from '@/lib/data'
 import { sharedUpdateHint, useSkillUpdates } from '@/lib/skill-updates'
 import { useBundledSkills } from '@/lib/use-bundled-skills'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { cliColor } from '@/lib/cli-style'
 import { Modal } from '@/components/ui/modal'
 import { ContextMenuItem } from '@/components/ui/menu'
-import { ListEmpty, ListItem, ListPane } from '@/components/layout/ListPane'
+import { ListEmpty, ListGroup, ListItem, ListPane } from '@/components/layout/ListPane'
 import { DetailEmpty } from '@/components/layout/Detail'
 import { LibraryDetail } from '@/components/library/LibraryDetail'
 import { BundledFooter, BundledSkills } from '@/components/library/BundledSkills'
@@ -104,12 +104,16 @@ export function LibraryPage() {
     const q = query.trim().toLowerCase()
     return (data?.items ?? []).filter((i) => !q || `${i.name} ${i.description}`.toLowerCase().includes(q))
   }, [data, query])
-  // 同名的合成一条：装在几个 Agent 里由行尾的色点标出来，进详情再用开关管装在哪些 Agent。
-  // 原来按 Agent 分组，同一个 Skill 装了两份就在列表里出现两次
-  const merged = useMemo(() => {
+  // 同名的合成一条（面板里的那份排第一），再分两组：面板里的，和只在某个 Agent 自己目录里的（只读，可以收进面板）
+  const groups = useMemo(() => {
     const byName = new Map<string, LibraryItem[]>()
     for (const i of hits) byName.set(i.name, [...(byName.get(i.name) ?? []), i])
-    return [...byName.values()]
+    const all = [...byName.values()]
+    const inPanel = (c: LibraryItem[]) => c.some((i) => i.cli === ALL_AGENTS)
+    return [
+      { id: 'panel', label: t('面板里的'), list: all.filter(inPanel) },
+      { id: 'agent', label: t('Agent 自己目录里的'), list: all.filter((c) => !inPanel(c)) },
+    ].filter((g) => g.list.length)
   }, [hits])
   const cliName = (id: string) => data?.clis.find((c) => c.id === id)?.name ?? id
 
@@ -174,7 +178,9 @@ export function LibraryPage() {
           tab === 'bundled' ? (
             <BundledFooter onChanged={() => void bundled.load()} />
           ) : (
-            <p className="text-footnote leading-relaxed text-subtle">{t('放在各个 Agent 的用户目录里。')}</p>
+            <p className="text-footnote leading-relaxed text-subtle">
+              {t('你的技能存在面板里，只有面板启动的 Agent 用得到。各 Agent 自己目录里的只读，可以收进面板。')}
+            </p>
           )
         }
       >
@@ -195,39 +201,58 @@ export function LibraryPage() {
             {query ? t('没有符合的{kind}。', { kind: 'Skill' }) : t('还没有，点右上角的 ＋ 新建。')}
           </ListEmpty>
         ) : (
-          merged.map((copies) => {
-            const i = copies[0]
-            return (
-              <ListItem
-                key={i.name}
-                compact
-                selected={shown?.name === i.name}
-                onClick={() => go({ page: 'library', id: i.name, sub: i.cli })}
-                leading={<Sparkles className="h-4 w-4 shrink-0 text-accent-text" />}
-                title={i.name}
-                subtitle={i.description || t('没有说明')}
-                monoSubtitle={false}
-                trailing={
-                  <span
-                    className="flex shrink-0 items-center gap-1"
-                    title={t('装在 {cli}', { cli: copies.map((c) => cliName(c.cli)).join(t('、')) })}
-                  >
-                    {/* 配置安全扫描有中级以上的发现：几份里最严重的那份 */}
-                    <ScanBadge summary={worstScan(copies)} className="mr-1" />
-                    {copies.map((c) => (
-                      <span key={c.cli} className="h-1.5 w-1.5 rounded-full" style={{ background: cliColor(c.cli) }} />
-                    ))}
-                  </span>
-                }
-                menu={
-                  <ContextMenuItem onSelect={() => setCreating(true)}>
-                    <Plus className="h-4 w-4" />
-                    {t('新建')}
-                  </ContextMenuItem>
-                }
-              />
-            )
-          })
+          groups.map((g) => (
+            <ListGroup
+              key={g.id}
+              label={g.label}
+              groupId={g.id}
+              header={<span className="px-2 text-caption text-subtle">{g.label}</span>}
+            >
+              {g.list.map((copies) => {
+                const i = copies[0]
+                // 色点只标 Agent 自己目录里的那几份：面板里的那份由分组说明
+                const own = copies.filter((c) => c.cli !== ALL_AGENTS)
+                return (
+                  <ListItem
+                    key={i.name}
+                    compact
+                    selected={shown?.name === i.name}
+                    onClick={() => go({ page: 'library', id: i.name, sub: i.cli })}
+                    leading={<Sparkles className="h-4 w-4 shrink-0 text-accent-text" />}
+                    title={i.name}
+                    subtitle={i.description || t('没有说明')}
+                    monoSubtitle={false}
+                    trailing={
+                      <span
+                        className="flex shrink-0 items-center gap-1"
+                        title={
+                          own.length
+                            ? t('{cli} 自己的目录里也有', { cli: own.map((c) => cliName(c.cli)).join(t('、')) })
+                            : undefined
+                        }
+                      >
+                        {/* 配置安全扫描有中级以上的发现：几份里最严重的那份 */}
+                        <ScanBadge summary={worstScan(copies)} className="mr-1" />
+                        {own.map((c) => (
+                          <span
+                            key={c.cli}
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ background: cliColor(c.cli) }}
+                          />
+                        ))}
+                      </span>
+                    }
+                    menu={
+                      <ContextMenuItem onSelect={() => setCreating(true)}>
+                        <Plus className="h-4 w-4" />
+                        {t('新建')}
+                      </ContextMenuItem>
+                    }
+                  />
+                )
+              })}
+            </ListGroup>
+          ))
         )}
       </ListPane>
 
@@ -254,7 +279,7 @@ export function LibraryPage() {
       ) : (
         !data || (
           <DetailEmpty icon={<Sparkles className="h-6 w-6" />} title={t('还没有{kind}', { kind: 'Skill' })}>
-            <p>{t('在左边选一项，或新建一个：装好之后所有 Agent 都能用。')}</p>
+            <p>{t('在左边选一项，或新建一个：存在面板里，面板启动的 Agent 都能用。')}</p>
             <Button className="mt-5" onClick={() => setCreating(true)}>
               <Plus className="h-4 w-4" />
               {t('新建')}
@@ -265,7 +290,6 @@ export function LibraryPage() {
 
       {data && creating && tab !== 'bundled' && (
         <CreateDialog
-          clis={data.clis}
           taken={data.items}
           onClose={() => setCreating(false)}
           onDone={(created) => {
@@ -282,15 +306,16 @@ export function LibraryPage() {
           kind="skill"
           onApply={async (p) => {
             if (p.kind !== 'skill') return
-            // 先放进第一个有 Skill 目录的 CLI，要给别的 CLI 用，打开它再复制
-            const cli = data.clis.find((c) => c.skillDir)
-            if (!cli) throw new Error(t('没有可以放 Skill 的 Agent'))
-            await api.saveLibraryFile({ cli: cli.id, kind: 'skill', name: p.name, content: p.content, create: true })
-            toast.success(
-              t('已创建「{name}」，放在 {cli}；要给别的 Agent 用，打开它再复制', { name: p.name, cli: cli.name }),
-            )
+            await api.saveLibraryFile({
+              cli: ALL_AGENTS,
+              kind: 'skill',
+              name: p.name,
+              content: p.content,
+              create: true,
+            })
+            toast.success(t('已创建「{name}」，存在面板里', { name: p.name }))
             void load()
-            go({ page: 'library', id: p.name, sub: cli.id })
+            go({ page: 'library', id: p.name, sub: ALL_AGENTS })
           }}
         />
       )}
@@ -299,35 +324,25 @@ export function LibraryPage() {
 }
 
 function CreateDialog({
-  clis,
   taken,
   onClose,
   onDone,
 }: {
-  clis: LibraryCli[]
   taken: LibraryItem[]
   onClose: () => void
   /** 创建成功后把新建的那一项交给页面去选中 */
   onDone: (created?: { name: string; cli: string }) => void
 }) {
-  const ok = clis.filter((c) => c.skillDir)
   const [name, setName] = useState('')
-  const [picked, setPicked] = useState<string[]>(ok.slice(0, 1).map((c) => c.id))
   const [busy, setBusy] = useState(false)
   const valid = libraryName('skill', name)
-  const dup = taken.filter((i) => i.name === name && picked.includes(i.cli))
+  // 只和面板里的比：Agent 自己目录里有同名的不挡（那是另一份，面板不管）
+  const dup = taken.some((i) => i.name === name && i.cli === ALL_AGENTS)
   const create = async () => {
     setBusy(true)
     try {
-      for (const id of picked)
-        await api.saveLibraryFile({
-          cli: id,
-          kind: 'skill',
-          name,
-          create: true,
-          content: template(name),
-        })
-      onDone({ name, cli: picked[0] })
+      await api.saveLibraryFile({ cli: ALL_AGENTS, kind: 'skill', name, create: true, content: template(name) })
+      onDone({ name, cli: ALL_AGENTS })
     } catch (e) {
       toast.error((e as Error).message)
       setBusy(false)
@@ -340,13 +355,11 @@ function CreateDialog({
       title={t('新建 Skill')}
       footer={
         <>
-          <span className="flex-1 text-footnote text-warning">
-            {dup.length ? t('{cli} 里已经有同名的了', { cli: dup.map((i) => i.cli).join(t('、')) }) : ''}
-          </span>
+          <span className="flex-1 text-footnote text-warning">{dup ? t('面板里已经有同名的了') : ''}</span>
           <Button variant="secondary" onClick={onClose}>
             {t('取消')}
           </Button>
-          <Button onClick={create} disabled={!valid || !picked.length || !!dup.length || busy}>
+          <Button onClick={create} disabled={!valid || dup || busy}>
             {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {t('创建')}
           </Button>
@@ -366,18 +379,9 @@ function CreateDialog({
           {name && !valid ? t('只能用字母、数字、. _ -，以字母或数字开头') : t('用来调用它的名字，创建后不能改')}
         </span>
       </label>
-      <div className="flex flex-col gap-2">
-        <span className="text-body font-medium">{t('放进哪些 Agent')}</span>
-        {ok.map((c) => (
-          <Checkbox
-            key={c.id}
-            checked={picked.includes(c.id)}
-            onChange={(v) => setPicked((p) => (v ? [...p, c.id] : p.filter((x) => x !== c.id)))}
-            label={c.name}
-            hint={c.skillDir}
-          />
-        ))}
-      </div>
+      <p className="text-footnote leading-relaxed text-subtle">
+        {t('存在面板里，面板启动的 Agent 每轮都带上；不放进 Agent 自己的目录，你在终端里用 CLI 时读不到它。')}
+      </p>
     </Modal>
   )
 }

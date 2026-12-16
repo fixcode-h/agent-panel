@@ -29,7 +29,7 @@ const { readLibrary, readLibraryEntry, writeLibraryEntry, renameLibraryEntry, de
   await import('./library.ts')
 const { toTree, visibleRows, countFiles } = await import('../web/src/lib/library-tree.ts')
 
-const skillRoot = path.join(home, '.claude', 'skills')
+const skillRoot = path.join(process.env.AGENT_PANEL_DATA!, 'user-skills')
 const demoDir = path.join(skillRoot, 'interop-demo')
 const manyDir = path.join(skillRoot, 'interop-many')
 
@@ -59,7 +59,7 @@ writeFileSync(path.join(manyDir, 'SKILL.md'), '---\nname: interop-many\ndescript
 for (let i = 0; i < 1100; i++) writeFileSync(path.join(manyDir, `f${String(i).padStart(4, '0')}.md`), 'x')
 
 test('真实多文件技能：树形状、主文件排除、前端还原、深层文件读写', async () => {
-  const file = await readLibrary('claude', 'skill', 'interop-demo')
+  const file = await readLibrary('@all', 'skill', 'interop-demo')
   assert.ok(file.tree) // Skill 要返回文件树
   const entries = file.tree.entries
   // 主文件不在树里（后端按大小写无关排除），它只走 content 字段
@@ -101,13 +101,13 @@ test('真实多文件技能：树形状、主文件排除、前端还原、深�
   assert.equal(countFiles(rows), 5, '文件数：a.md / b.md / notes.txt / pic.png / big.txt')
 
   // 保存后重开还在
-  await writeLibraryEntry('claude', 'skill', 'interop-demo', 'references/deep/b.md', '# b 联调改过\n')
-  const reread = await readLibraryEntry('claude', 'skill', 'interop-demo', 'references/deep/b.md')
+  await writeLibraryEntry('@all', 'skill', 'interop-demo', 'references/deep/b.md', '# b 联调改过\n')
+  const reread = await readLibraryEntry('@all', 'skill', 'interop-demo', 'references/deep/b.md')
   assert.equal(reread.content, '# b 联调改过\n')
 })
 
 test('二进制文件：binary=true、content 空、size 有值', async () => {
-  const png = await readLibraryEntry('claude', 'skill', 'interop-demo', 'pic.png')
+  const png = await readLibraryEntry('@all', 'skill', 'interop-demo', 'pic.png')
   // 前端 editable 判 !binary，content 空串时不能渲染成空编辑器
   assert.equal(png.binary, true)
   assert.equal(png.content, '')
@@ -115,12 +115,12 @@ test('二进制文件：binary=true、content 空、size 有值', async () => {
 })
 
 test('1 MiB 上限：读和写都被拒，文案带 KB', async () => {
-  const readErr = await readLibraryEntry('claude', 'skill', 'interop-demo', 'big.txt').then(
+  const readErr = await readLibraryEntry('@all', 'skill', 'interop-demo', 'big.txt').then(
     () => '',
     (e: Error) => e.message,
   )
   assert.match(readErr, /KB/, `读超限要报带 KB 的错，实际：${readErr}`)
-  const writeErr = await writeLibraryEntry('claude', 'skill', 'interop-demo', 'big.txt', 'y'.repeat(BIG_BYTES)).then(
+  const writeErr = await writeLibraryEntry('@all', 'skill', 'interop-demo', 'big.txt', 'y'.repeat(BIG_BYTES)).then(
     () => '',
     (e: Error) => e.message,
   )
@@ -128,7 +128,7 @@ test('1 MiB 上限：读和写都被拒，文案带 KB', async () => {
 })
 
 test('tree 截断：1100 个文件时截到 1000 并标 truncated', async () => {
-  const many = await readLibrary('claude', 'skill', 'interop-many')
+  const many = await readLibrary('@all', 'skill', 'interop-many')
   assert.ok(many.tree) // Skill 要返回文件树
   assert.ok(many.tree.entries.length <= 1000, `条目数要 ≤1000，实际 ${many.tree.entries.length}`)
   assert.equal(many.tree.truncated, true, 'truncated 要标出来，前端据此提示')
@@ -136,21 +136,21 @@ test('tree 截断：1100 个文件时截到 1000 并标 truncated', async () => 
 
 test('边界：主文件保护、改名、删除、新建多级目录', async () => {
   // 附件接口不能碰主文件（否则会绕过主文件的 frontmatter 处理）
-  const guard = await readLibraryEntry('claude', 'skill', 'interop-demo', 'SKILL.md').then(
+  const guard = await readLibraryEntry('@all', 'skill', 'interop-demo', 'SKILL.md').then(
     () => '',
     (e: Error) => e.message,
   )
   assert.ok(guard) // 附件接口读主文件要报错
 
-  await renameLibraryEntry('claude', 'skill', 'interop-demo', 'notes.txt', 'notes2.txt', false)
-  assert.ok((await readLibrary('claude', 'skill', 'interop-demo')).files.includes('notes2.txt'))
-  await deleteLibraryEntry('claude', 'skill', 'interop-demo', 'notes2.txt')
-  const gone = await readLibrary('claude', 'skill', 'interop-demo')
+  await renameLibraryEntry('@all', 'skill', 'interop-demo', 'notes.txt', 'notes2.txt', false)
+  assert.ok((await readLibrary('@all', 'skill', 'interop-demo')).files.includes('notes2.txt'))
+  await deleteLibraryEntry('@all', 'skill', 'interop-demo', 'notes2.txt')
+  const gone = await readLibrary('@all', 'skill', 'interop-demo')
   assert.ok(!gone.files.includes('notes2.txt')) // 删掉后不该还在
 
   // 后端没有单独的建目录接口：前端「新建目录」写 .gitkeep，父目录由后端递归创建
-  await writeLibraryEntry('claude', 'skill', 'interop-demo', 'made/up/dir/.gitkeep', '')
-  const after = await readLibrary('claude', 'skill', 'interop-demo')
+  await writeLibraryEntry('@all', 'skill', 'interop-demo', 'made/up/dir/.gitkeep', '')
+  const after = await readLibrary('@all', 'skill', 'interop-demo')
   // 写 .gitkeep 要把多级目录建出来
   assert.ok(after.tree?.entries.some((e) => e.path === 'made/up/dir'))
 })

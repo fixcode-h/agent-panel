@@ -10,8 +10,8 @@ import { Segmented } from '@/components/ui/segmented'
 
 /**
  * 技能的生效方式（工作包 W4，见 shared/skills/activation.ts）：全局，或按项目。
- * 按项目的不放在用户目录，只给在项目「能力」里打开了它的项目每轮带上；技能库页、自带 Skill 页都用这一行。
- * 按技能名切：同名的自带技能和各 CLI 目录里的同名技能一起切
+ * 按项目的只给在项目「能力」里打开了它的项目每轮带上；技能库页（面板里的那份）、自带 Skill 页都用这一行。
+ * 按技能名记；各 Agent 自己目录里的同名技能由 CLI 自己读，面板不管
  */
 export function SkillActivation({
   name,
@@ -36,11 +36,7 @@ export function SkillActivation({
       const r = await api.setSkillActivation({ name, activation: next })
       if (r.kept.length)
         toast.warning(
-          next === 'project'
-            ? t('已改成按项目。下面这些被改过或目标已有同名的，留在原处没动，仍对所有项目生效：{list}', {
-                list: r.kept.join(t('、')),
-              })
-            : t('已改回全局。下面这些目标已有同名的，没挪回去：{list}', { list: r.kept.join(t('、')) }),
+          t('已改成按项目。下面这些被改过，留在原处没动，仍对所有项目生效：{list}', { list: r.kept.join(t('、')) }),
         )
       else toast.success(next === 'project' ? t('已改成按项目') : t('已改回全局'))
     } catch (e) {
@@ -66,10 +62,10 @@ export function SkillActivation({
       {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-subtle" />}
       <span className="min-w-0 text-footnote text-subtle">
         {cur === 'project'
-          ? t('只在项目「能力」里打开了它的项目里交给 Agent，每轮带上，不放在用户目录')
+          ? t('只在项目「能力」里打开了它的项目里交给 Agent，每轮带上')
           : bundled
             ? t('所有项目的对话都能用，面板按情境带上；不写进 Agent 自己的目录')
-            : t('放在用户目录，所有项目、所有对话都读得到')}
+            : t('面板里所有项目的对话每轮都带上；不写进 Agent 自己的目录')}
         {cur === 'project' &&
           listed.length > 0 &&
           t('；{clis} 不能按会话加载技能，改成在提示里列出它的路径', { clis: listed.join(t('、')) })}
