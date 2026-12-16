@@ -140,6 +140,15 @@ test('Claude Code、Codex 的配置：权限映射、只留配置类额外参数
   assert.ok(!lite.includes('--bare') && !d.includes('--tools') && !d.includes('--system-prompt'))
 })
 
+test('Claude Code 严格隔离：开关开着才加 --setting-sources project,local（不读 ~/.claude 下用户那一层），默认不加', () => {
+  const claude = getCli('claude')!
+  const args = (on: boolean) =>
+    claude.buildArgs({ model: '', permission: '', extraArgs: [], options: { strictIsolation: on } })
+  assert.equal(args(true)[args(true).indexOf('--setting-sources') + 1], 'project,local')
+  assert.ok(!args(false).includes('--setting-sources'))
+  assert.equal(claude.options?.find((x) => x.id === 'strictIsolation')?.default, false)
+})
+
 test('Claude Code 思考过程：默认要摘要；关思考、选不显示、本机版本太老时都不传 --thinking-display', () => {
   const claude = getCli('claude')!
   const opt = (x: Partial<BuildOptions>, display = 'summarized'): BuildOptions => ({

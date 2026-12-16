@@ -24,10 +24,11 @@ test('面板还会在面板外写什么，从 CLI 定义算出来：每次执行
     'global-doc': 'cleanup',
     'hook-trust': 'cleanup',
   })
+  // Pi 的自定义 API 和 MCP 库都经扩展在启动时带（四期）：这两样只剩升级时清旧版本写的那份
   assert.deepEqual(kinds('pi'), {
-    'api-config': 'api',
+    'api-config': 'cleanup',
     account: 'login',
-    'mcp-store': 'user',
+    'mcp-store': 'cleanup',
     'cli-settings': 'user',
     'cli-packages': 'user',
     'skill-install': 'user',

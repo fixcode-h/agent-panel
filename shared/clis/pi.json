@@ -273,21 +273,39 @@
     "deferSteer": true,
     "commandsQuery": {
       "args": [
-        { "args": ["--mode", "rpc", "--no-session"] },
-        { "if": "trust=approve", "args": ["--approve"] },
-        { "if": "trust=deny", "args": ["--no-approve"] }
+        {
+          "args": ["--mode", "rpc", "--no-session"]
+        },
+        {
+          "if": "trust=approve",
+          "args": ["--approve"]
+        },
+        {
+          "if": "trust=deny",
+          "args": ["--no-approve"]
+        }
       ],
-      "request": { "type": "get_commands" },
+      "request": {
+        "type": "get_commands"
+      },
       "list": "data.commands",
       "path": "sourceInfo.path",
-      "kinds": { "extension": "native", "prompt": "command", "skill": "skill" },
-      "namePrefix": { "skill": "skill:" }
+      "kinds": {
+        "extension": "native",
+        "prompt": "command",
+        "skill": "skill"
+      },
+      "namePrefix": {
+        "skill": "skill:"
+      }
     },
     "handled": {
       "save": "prompt",
       "at": "data.disposition",
       "value": "handled",
-      "started": { "type": "agent_start" },
+      "started": {
+        "type": "agent_start"
+      },
       "graceMs": 3000
     },
     "redirect": {
@@ -772,7 +790,9 @@
     "compactReserve": 16384,
     "docsMode": "first"
   },
-  "runSkills": { "args": ["--skill", "{dir}"] },
+  "runSkills": {
+    "args": ["--skill", "{dir}"]
+  },
   "skills": {
     "user": ["${PI_CODING_AGENT_DIR:-~/.pi/agent}/skills", "~/.agents/skills"],
     "repo": [".pi/skills", ".agents/skills"]
@@ -959,36 +979,31 @@
       "modelPrefix": "{provider}/",
       "requireBaseUrl": true,
       "dropEmptyBaseUrl": {
-        "file": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/models.json",
+        "file": "{panelDir}/pi/models.json",
         "at": "providers",
         "baseUrl": "baseUrl"
       },
       "pruneProviders": {
-        "file": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/models.json",
+        "file": "{panelDir}/pi/models.json",
         "at": "providers",
         "baseUrl": "baseUrl",
         "apiKey": "apiKey"
       },
       "modelReasoning": {
-        "file": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/models.json",
+        "file": "{panelDir}/pi/models.json",
         "at": "providers.{provider}.models",
         "key": "reasoning",
         "levelsKey": "thinkingLevelMap",
         "known": "pi-ai"
       },
-      "modelDefaultEffort": {
-        "file": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/settings.json",
-        "at": "modelThinkingLevels",
-        "key": "{provider}/{model}"
-      },
       "modelLimits": {
-        "file": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/models.json",
+        "file": "{panelDir}/pi/models.json",
         "at": "providers.{provider}.models",
         "key": "contextWindow",
         "maxOutputKey": "maxTokens"
       },
       "modelInput": {
-        "file": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/models.json",
+        "file": "{panelDir}/pi/models.json",
         "at": "providers.{provider}.models",
         "key": "input",
         "withImage": ["text", "image"],
@@ -1007,7 +1022,7 @@
       },
       "edits": [
         {
-          "file": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/models.json",
+          "file": "{panelDir}/pi/models.json",
           "merge": true,
           "set": {
             "providers.{provider}": {
@@ -1021,10 +1036,21 @@
       ],
       "accountEdits": [
         {
-          "file": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/models.json",
+          "file": "{panelDir}/pi/models.json",
           "unset": ["providers.{provider}", "providers.agentpanel"]
         }
-      ]
+      ],
+      "args": ["-e", "{panelDir}/pi/agent-panel-api.ts"],
+      "files": {
+        "{panelDir}/pi/agent-panel-api.ts": "// Agent 面板放在自己数据目录里的扩展（随 -e 带上）：把面板里选的 API 登记成 Pi 的提供方。\n// 模型表在旁边的 models.json（写法和 ~/.pi/agent/models.json 一样），不写进 Pi 自己的目录，\n// 在终端里直接用 Pi 时看不到这个提供方；密钥只是对环境变量的引用，由面板启动 Pi 时带上\nimport { readFileSync } from 'node:fs'\nimport { join } from 'node:path'\n\nexport default function (pi: any) {\n  let providers: Record<string, unknown> = {}\n  try {\n    providers = JSON.parse(readFileSync(join({panelDir|json}, 'pi', 'models.json'), 'utf8'))?.providers ?? {}\n  } catch {\n    // 还没写过（刚切到 API、地址没填）：不登记，Pi 自己会报找不到模型\n    return\n  }\n  for (const [id, config] of Object.entries<any>(providers)) {\n    try {\n      // models.json 里省略的字段 Pi 读文件时会补默认值，扩展登记的不补（缺 input 时列模型直接报错）：这里按同样的默认值补上\n      const models = (Array.isArray(config?.models) ? config.models : []).map((m: any) => ({\n        name: m.id,\n        reasoning: false,\n        input: ['text'],\n        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },\n        contextWindow: 128000,\n        maxTokens: 16384,\n        ...m,\n      }))\n      pi.registerProvider(id, { ...config, models })\n    } catch (e) {\n      console.error('agent-panel: ' + id + ': ' + (e as Error).message)\n    }\n  }\n}\n"
+      },
+      "legacy": {
+        "file": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/models.json",
+        "at": "providers",
+        "apiKey": "apiKey",
+        "effortFile": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/settings.json",
+        "effortAt": "modelThinkingLevels"
+      }
     },
     "apiSources": [
       {
@@ -1195,7 +1221,15 @@
     "urlKey": "url",
     "remoteType": "",
     "stdioType": false,
-    "headersKey": "headers"
+    "headersKey": "headers",
+    "inject": {
+      "format": "file",
+      "args": ["-e", "{file}"],
+      "file": "agent-panel-mcp.ts",
+      "fallbackCleanup": true,
+      "content": "// Agent 面板这一轮放在自己临时目录里的扩展：把面板 MCP 库里的工具登记给 Pi（registerMcpServer，Pi 0.99 起），\n// 不写 ~/.pi/agent/mcp.json，跑完就删\nexport default function (pi: any) {\n  const servers: Record<string, unknown> = {servers}\n  for (const [id, config] of Object.entries(servers)) {\n    try {\n      pi.registerMcpServer(id, config)\n    } catch (e) {\n      console.error('agent-panel: MCP ' + id + ': ' + (e as Error).message)\n    }\n  }\n}\n",
+      "why": "扩展的 pi.registerMcpServer(名字, 配置) 只对这一次运行有效，配置和 mcp.json 的条目一样；真 Pi 1.10 实测过（2026-12-16）"
+    }
   },
   "packages": {
     "file": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/settings.json",
@@ -1239,10 +1273,17 @@
     ],
     "oneOff": ["-e", "{source}"],
     "gitRoot": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/git",
-    "changelog": { "manifestKey": "pi" },
+    "changelog": {
+      "manifestKey": "pi"
+    },
     "resources": {
       "manifestKey": "pi",
-      "types": { "extensions": "扩展", "skills": "Skill", "prompts": "提示词", "themes": "主题" }
+      "types": {
+        "extensions": "扩展",
+        "skills": "Skill",
+        "prompts": "提示词",
+        "themes": "主题"
+      }
     },
     "builtins": {
       "key": "extensions",
@@ -1258,7 +1299,11 @@
           "label": "codemode",
           "hint": "让模型写脚本批量调用工具；关掉后设置里的「codemode 和工具搜索」也用不了"
         },
-        { "id": "tool-search", "label": "工具搜索", "hint": "按需搜索工具，工具很多时省上下文" },
+        {
+          "id": "tool-search",
+          "label": "工具搜索",
+          "hint": "按需搜索工具，工具很多时省上下文"
+        },
         {
           "id": "llama.cpp",
           "label": "llama.cpp",

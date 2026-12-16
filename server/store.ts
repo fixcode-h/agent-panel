@@ -65,6 +65,12 @@ export const DATA_FILES: Record<string, string> = {
 }
 export const dataPath = (name: string) => path.join(DATA_DIR, DATA_FILES[name] ?? name)
 
+/** 这个路径是不是在面板自己的数据目录里（Windows 上不同盘符时 relative 给的是绝对路径，也算不在） */
+export function inDataDir(file: string) {
+  const rel = path.relative(DATA_DIR, path.resolve(file))
+  return !rel.startsWith('..') && !path.isAbsolute(rel)
+}
+
 /**
  * 建好数据目录。以前还会把更早版本平铺在程序目录 data/ 或数据目录根上的文件搬进子目录，
  * 随最低升级起点 v0.29.150（2026-12-10）删掉：那以后的安装早就搬完了

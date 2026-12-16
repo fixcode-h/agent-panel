@@ -47,7 +47,12 @@
   - 迁移时不自动搬 CLI 目录里已有的技能：那些可能就是用户给终端里的 CLI 准备的，由用户自己点。
   - MCP 库归面板（已实现）：面板里装的 MCP 工具全存 `config/mcp-library.json`（以前只有「按项目」的存这里，全局的写在各 CLI 配置里），条目多一个 `activation`，老文件没写的当按项目。全局的每轮都带（没有项目的 Chat 也带），按项目的只给打开了它的项目带，都走 `mcpStore.inject`；没写 `inject` 的 CLI（Pi、Command Code）退回写进它自己的配置，界面注明。各 CLI 自己配置里已有的条目只读（`McpEntry.own`），一行一个「移到面板」（`adoptMcpEntry`，`POST /mcp-tools/:name/adopt`）：存进库、把能注入的 CLI 配置里那一份删掉。升级时不自动搬：以前面板写进 CLI 配置的全局条目升级后显示成「Agent 自己的配置」，由用户点。
   - 还没做：插件入口和检查规则同步。
-- **四期**：Pi、Command Code 没有注入入口的几项；「严格隔离」开关。
+- **四期**（已实现，2026-12-16 用真 Pi 1.10、Command Code 1.96 核实入口）：
+  - Pi 的自定义 API：扩展里 `pi.registerProvider()` 能登记提供方，写法和 `models.json` 的条目一样，密钥照样引用环境变量。模型表改存面板目录 `cli-config/pi/models.json`（定义里的路径写 `{panelDir}`，不算外写），旁边放一个扩展 `agent-panel-api.ts`（`auth.api.files`），API 方式下启动参数带 `-e`（`auth.api.args`），列模型也带。扩展登记的模型不像读文件那样补默认值，缺 `input`、`cost` 时列模型、发请求会直接报错，扩展里按 Pi 读文件的默认值补上。按模型的默认强度（`settings.json` 的 `modelThinkingLevels`）不再写：它只是为了在终端里直接用 Pi 时和面板一致，面板每轮都传 `--thinking`。
+  - Pi 的 MCP 库：扩展里 `pi.registerMcpServer()`（Pi 0.99 起）只对这一次运行有效。`mcpStore.inject` 多一种 `format: file`：条目写成这一轮临时目录里的扩展，`-e` 带上，跑完删。插件声明的 MCP 也跟着走注入，不再退回写 `mcp.json`。
+  - 升级清理（`server/cli/legacy-cleanup.ts`，各跑一次、记进清理报告）：`models.json` 里密钥是面板变量引用的提供方删掉（先把面板目录那份写好），`mcp.json` 里和面板库同名且内容一样的条目删掉；用户自己配的、改过的不动。
+  - Command Code 留作例外：自定义 API 只认 `~/.commandcode/providers.json`，没有参数、环境变量或 mod 接口能带。MCP 可以用 `--plugin-dir` 带一个含 `mcp.json` 的 Agent Plugin（`cmd plugins list` 实测能认），但工具名会变成 `mcp__<插件名>_<服务名>__*`、超过 37 字还会截断，而且没有 Command Code 账号跑不了一轮完整的对话来核对权限和工具调用，所以没改，照旧执行期间写项目里的 `.mcp.json`、库里的条目退回写 `~/.commandcode/mcp.json`，界面上都列着。有账号能实测时再换。
+  - 「严格隔离」开关：Claude Code 设置里的一个选项（定义的 `options.strictIsolation`，默认关），打开后加 `--setting-sources project,local`，不读 `~/.claude` 下用户那一层的 settings.json、CLAUDE.md、rules、skills、commands、agents（依据 Agent SDK 文档的 settingSources 表）。`~/.claude.json` 里用户自己配的 MCP 不受它管，照常会读。Codex、Pi、Command Code 没有只关用户那一层的参数（Pi 的 `--no-skills` 之类连项目里的一起关），不给这个开关。
 
 ## 放弃的做法
 

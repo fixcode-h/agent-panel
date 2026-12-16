@@ -16,6 +16,15 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await check(p, '设置-CLI', ['添加其他 Agent', 'Pi'])
   // 三档模型的上下文、最大输出：默认按模型自动填，手动改了能恢复自动；Codex 不接受最大输出
   await p.getByRole('dialog').getByText('Claude Code', { exact: true }).first().click()
+  // 严格隔离（ADR 0104 四期）：Claude Code 才有的开关，默认关；打开、关上都记得住
+  const strict = p.getByRole('dialog').getByRole('switch', { name: /严格隔离/ })
+  await strict.scrollIntoViewIfNeeded()
+  if ((await strict.getAttribute('aria-checked')) !== 'false') errors.push('设置-CLI-严格隔离：默认应该是关的')
+  await strict.click()
+  await check(p, '设置-CLI-严格隔离', ['严格隔离', '不读你在 Claude Code 里的个人设置'])
+  if ((await strict.getAttribute('aria-checked')) !== 'true') errors.push('设置-CLI-严格隔离：点了没打开')
+  await strict.click()
+  if ((await strict.getAttribute('aria-checked')) !== 'false') errors.push('设置-CLI-严格隔离：再点没关上')
   // 上下文和最大输出默认收在折叠里，点开第一档才看得到输入框
   await p
     .getByRole('dialog')
@@ -136,13 +145,9 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   // Pi 自己 settings.json 里的设置：没改过的显示「跟随 Pi（默认值）」，改过的显示值（演示里最多重试改成了 5）
   await p.getByText('最多重试几次', { exact: true }).first().scrollIntoViewIfNeeded()
   await check(p, '设置-CLI-Pi自己的设置', ['Pi 自己的设置', '跟随 Pi（运行中保持）', '请求空闲超时'])
-  // 面板会动这个 Agent 的哪些地方（ADR 0104）：从 CLI 定义算出来的例外清单，Pi 用自定义 API 时要写 models.json
-  await check(p, '设置-CLI-面板会动哪些地方', [
-    '面板会动它的哪些地方',
-    '用自定义 API 时',
-    '只清理',
-    '~/.pi/agent/models.json',
-  ])
+  // 面板会动这个 Agent 的哪些地方（ADR 0104）：从 CLI 定义算出来的例外清单。
+  // Pi 的自定义 API 四期起经扩展带（模型表在面板目录里），models.json 只剩升级时清旧版本写的那份
+  await check(p, '设置-CLI-面板会动哪些地方', ['面板会动它的哪些地方', '只清理', '~/.pi/agent/models.json'])
   if ((await p.getByRole('spinbutton', { name: 'Pi 最多重试几次' }).inputValue()) !== '5')
     errors.push('设置-CLI-Pi自己的设置：改过的「最多重试几次」没显示 5')
   await p.getByRole('button', { name: '卸载', exact: true }).first().click()

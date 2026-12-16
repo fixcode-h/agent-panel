@@ -5,6 +5,7 @@ import path from 'node:path'
 import type { CliLimits, CliSkill } from '../../shared/schema.ts'
 import { cliSettings } from '../../shared/settings.ts'
 import { getSettings } from '../settings.ts'
+import { dataPath } from '../store.ts'
 import { codexLimits } from '../exec/parsers.ts'
 import { claudeUsageLimits } from './claude-usage.ts'
 import { childEnv } from '../exec/process.ts'
@@ -71,9 +72,11 @@ function controlLimits(cli: string) {
   return p
 }
 
-/** 配置里的目录：~ 是用户目录，${ENV:-默认值} 先取环境变量 */
+/** 配置里的目录：~ 是用户目录，${ENV:-默认值} 先取环境变量，{panelDir} 是面板自己放 CLI 配置的目录 */
 export function expandHome(dir: string) {
-  const d = dir.replace(/\$\{(\w+)(?::-([^}]*))?\}/g, (_, k: string, def = '') => process.env[k] || def)
+  const d = dir
+    .replace('{panelDir}', () => dataPath('cli-config'))
+    .replace(/\$\{(\w+)(?::-([^}]*))?\}/g, (_, k: string, def = '') => process.env[k] || def)
   return d === '~' || d.startsWith('~/') ? path.join(homedir(), d.slice(1)) : path.resolve(d)
 }
 

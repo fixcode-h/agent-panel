@@ -159,6 +159,11 @@
       "why": "关思考没有 --effort 的取值，靠 efforts 里 off 那一档的环境变量"
     },
     {
+      "if": "opt.strictIsolation",
+      "args": ["--setting-sources", "project,local"],
+      "why": "严格隔离（设置里的开关，ADR 0104 四期）：不加载 user 这一层，~/.claude 下的 settings.json、CLAUDE.md、rules、skills、commands、agents 都不读；项目和本地两层照常。依据 Agent SDK 文档的 settingSources 表"
+    },
+    {
       "if": ["opt.thinkingDisplay", "effort!=off"],
       "args": ["--thinking-display", "{opt.thinkingDisplay}"],
       "minVersion": "2.1.94",
@@ -365,6 +370,13 @@
       "env": {
         "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"
       }
+    },
+    {
+      "id": "strictIsolation",
+      "label": "严格隔离",
+      "desc": "不读你在 Claude Code 里的个人设置",
+      "hint": "打开后面板启动 Claude Code 时加 --setting-sources project,local：不读 ~/.claude 下你自己的 settings.json（钩子、权限）、CLAUDE.md、规则、技能、命令和子 Agent，只用面板带的和项目里的。~/.claude.json 里你自己配的 MCP 服务照常会读（Claude Code 没有只关这一份的参数）。在终端里直接用 Claude Code 不受影响",
+      "default": false
     }
   ],
   "auth": {

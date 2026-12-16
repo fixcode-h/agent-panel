@@ -11,7 +11,7 @@ import path from 'node:path'
 import { runShard } from './harness.mjs'
 
 await runShard('账号和 API', async (api) => {
-  const { call, sleep, waitFor, waitDone, waitTask, calls, step, onExit, setupBase, homeDir } = api
+  const { call, sleep, waitFor, waitDone, waitTask, calls, step, onExit, setupBase, homeDir, dataDir } = api
   const { project } = await setupBase()
   // ---- 账号和 API：登录、保存、切换、登出；用 API 时把地址和密钥交给 CLI，模型只列这个 API 的 ----
   {
@@ -417,7 +417,7 @@ await runShard('账号和 API', async (api) => {
       '账号方式只列账号的模型',
     )
     assert.ok(!ccCall.args.join(' ').includes('ck'))
-    // Pi：自己接的接口写进 models.json 的 providers，模型 ID 自带 provider
+    // Pi：自己接的接口写进面板目录里的模型表（写法和 Pi 的 models.json 一样），由 -e 带的扩展登记给 Pi；模型 ID 自带 provider
     const pa = await call('POST', '/tasks', {
       projectId: project.id,
       mode: 'chat',
@@ -427,7 +427,8 @@ await runShard('账号和 API', async (api) => {
       prompt: '用 pi API',
     })
     await waitDone(pa.id)
-    const piModels = path.join(homeDir, '.pi', 'agent', 'models.json')
+    const piModels = path.join(dataDir, 'cli-config', 'pi', 'models.json')
+    assert.ok(!existsSync(path.join(homeDir, '.pi', 'agent', 'models.json')), 'Pi 自己的 models.json 不写')
     assert.deepEqual(JSON.parse(readFileSync(piModels, 'utf8')).providers.cc, {
       baseUrl: 'https://cc.example/v1',
       api: 'openai-completions',
@@ -437,6 +438,8 @@ await runShard('账号和 API', async (api) => {
     const piCall = calls().findLast((x) => x.kind === 'pi')
     assert.equal(piCall.apiEnv.agentpanel, 'ck', '密钥走环境变量，models.json 里只写引用')
     assert.ok(!piCall.args.includes('--provider'), '不再额外传 provider，模型 ID 自带前缀')
+    const piExt = path.join(dataDir, 'cli-config', 'pi', 'agent-panel-api.ts')
+    assert.ok(piCall.args.join(' ').includes(`-e ${piExt}`) && existsSync(piExt), '带上登记提供方的扩展')
     assert.equal(piCall.args[piCall.args.indexOf('--model') + 1], 'cc/cc-1')
     await call(
       'PUT',

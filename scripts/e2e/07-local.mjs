@@ -1279,6 +1279,27 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
     }
     await call('PUT', '/mcp-tools/web', { server: remote, clis: ['claude', 'custom'] })
     assert.equal(customMcp().web.url, 'https://x.example/mcp')
+    // Pi：库里的条目写成这一轮的扩展文件、用 -e 带上（它只能从文件读），不写 ~/.pi/agent/mcp.json，跑完文件就删
+    await call('PUT', '/mcp-tools/web', { server: remote, clis: ['claude', 'custom', 'pi'] })
+    const piRun = await call('POST', '/tasks', {
+      projectId: project.id,
+      mode: 'chat',
+      agentId: '',
+      cli: 'pi',
+      prompt: '带上库里的 MCP',
+    })
+    await waitDone(piRun.id)
+    const piArgs = calls().findLast((x) => x.kind === 'pi' && x.input.includes('带上库里的 MCP')).args
+    const piMcpExt = piArgs.find((a) => a.endsWith('agent-panel-mcp.ts'))
+    assert.ok(
+      piMcpExt && piArgs[piArgs.indexOf(piMcpExt) - 1] === '-e',
+      `Pi 的参数里带着 MCP 库的扩展：${piArgs.join(' ')}`,
+    )
+    assert.ok(!existsSync(piMcpExt), '跑完删掉')
+    assert.ok(!existsSync(path.join(homeDir, '.pi', 'agent', 'mcp.json')), 'Pi 自己的 mcp.json 不写')
+    // 退回写配置的只剩自定义 CLI，Pi 不在里面
+    assert.deepEqual((await call('GET', '/mcp-tools')).servers.find((x) => x.name === 'web').fallback, ['custom'])
+    await call('PUT', '/mcp-tools/web', { server: remote, clis: ['claude', 'custom'] })
     assert.equal(claudeMcp().mcpServers.web, undefined)
     // 改成按项目生效再改回来：只是记一笔，文件不动
     ov = await call('PUT', '/mcp-tools/mini', { server, clis: ['claude', 'codex', 'custom'], activation: 'project' })

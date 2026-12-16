@@ -244,7 +244,7 @@ async function readJsonFile(file: string): Promise<Record<string, any>> {
 }
 
 /** 一个 CLI 里装的全部 MCP 工具 */
-async function readServers(d: Def): Promise<Record<string, McpServer>> {
+export async function readServers(d: Def): Promise<Record<string, McpServer>> {
   const s = d.mcpStore
   const file = fileOf(d)
   if (s.format === 'toml') return readToml(await readText(file), s)
@@ -294,7 +294,7 @@ export async function agentProjectServers(dir: string) {
 }
 
 const putServer = (d: Def, sv: McpServer) => outsideScope(d.id, 'mcp-store', () => putServerFile(d, sv))
-const dropServer = (d: Def, name: string) => outsideScope(d.id, 'mcp-store', () => dropServerFile(d, name))
+export const dropServer = (d: Def, name: string) => outsideScope(d.id, 'mcp-store', () => dropServerFile(d, name))
 
 async function putServerFile(d: Def, sv: McpServer) {
   const s = d.mcpStore
@@ -429,8 +429,13 @@ export async function adoptMcpEntry(name: string) {
  */
 export async function syncFallbackServers(want: McpServer[], prev: McpServer[]): Promise<McpServer[]> {
   const written: McpServer[] = []
-  for (const d of managed().filter((x) => !x.mcpStore.inject)) {
+  for (const d of managed()) {
     const cur = await readServers(d).catch(() => ({}) as Record<string, McpServer>)
+    // 现在能在启动时带的 CLI（以前不能、退回写过的，例如 Pi）：上次写进去的那份清掉，不再写
+    if (d.mcpStore.inject) {
+      for (const old of prev) if (cur[old.name] && sameServer(cur[old.name], old)) await dropServer(d, old.name)
+      continue
+    }
     for (const old of prev)
       if (!want.some((w) => w.name === old.name) && cur[old.name] && sameServer(cur[old.name], old))
         await dropServer(d, old.name)

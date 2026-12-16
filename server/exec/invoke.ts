@@ -15,7 +15,7 @@ import { AUTO_ANSWER } from '../asks.ts'
 import { prepareAuth } from '../accounts.ts'
 import { getSettings } from '../settings.ts'
 import { mcpConfig, mcpExtras } from '../../shared/cli-spec.ts'
-import { mcpInjectArgs } from '../../shared/mcp-library/inject.ts'
+import { mcpInjectArgs, mcpInjectFile } from '../../shared/mcp-library/inject.ts'
 import type { LibraryEntry } from '../mcp-library/file.ts'
 import { applyConfigFiles, merge, openAskBridge, type Ask } from '../ask-mcp.ts'
 import { APP_HINT } from '../app-actions/mcp.ts'
@@ -381,7 +381,9 @@ export async function invokeCli(o: {
     run.build !== build,
     servers.map((x) => x.name),
   )
-  const libArgs = proxied ?? projectMcpArgs(def, o.projectMcp, servers)
+  // 只能从文件读的 CLI（Pi 的扩展）：条目写进面板自己的临时目录，跑完删
+  const lib = proxied ? undefined : await projectMcpFile(def, o.projectMcp, servers)
+  const libArgs = proxied ?? lib?.args ?? projectMcpArgs(def, o.projectMcp, servers)
   if (libArgs.length) run = { ...run, build: { ...run.build, extraArgs: [...(run.build.extraArgs ?? []), ...libArgs] } }
   const restoreLimits = await applyLimitFile(def, o.cwd, model, cs.api ? undefined : o.limits)
   try {
@@ -394,6 +396,7 @@ export async function invokeCli(o: {
     await restoreLimits?.().catch(() => {})
     if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {})
     if (promptDir) await rm(promptDir, { recursive: true, force: true }).catch(() => {})
+    if (lib) await rm(lib.dir, { recursive: true, force: true }).catch(() => {})
   }
 }
 
@@ -408,10 +411,27 @@ const proxyOpts = (o: Parameters<typeof invokeCli>[0], servers: { name: string }
 })
 
 /** 按项目的 MCP 条目换成这个 CLI 的参数；和面板、插件的服务同名的跳过（那几个是这一轮自己的） */
-function projectMcpArgs(def: CliDefinition, entries: LibraryEntry[] | undefined, taken: { name: string }[]) {
+const projectMcpArgs = (def: CliDefinition, entries: LibraryEntry[] | undefined, taken: { name: string }[]) =>
+  mcpInjectArgs(def.mcpStore, projectMcpFor(def, entries, taken))
+
+function projectMcpFor(def: CliDefinition, entries: LibraryEntry[] | undefined, taken: { name: string }[]) {
   const names = new Set(taken.map((x) => x.name))
-  const mine = (entries ?? []).filter((e) => e.clis.includes(def.id) && !names.has(e.server.name)).map((e) => e.server)
-  return mcpInjectArgs(def.mcpStore, mine)
+  return (entries ?? []).filter((e) => e.clis.includes(def.id) && !names.has(e.server.name)).map((e) => e.server)
+}
+
+/** 同上，给只能从文件读的 CLI：写出那个文件，返回带它的参数和要删的目录；写不成不拦着执行（这一轮没有库里的工具） */
+async function projectMcpFile(def: CliDefinition, entries: LibraryEntry[] | undefined, taken: { name: string }[]) {
+  const dir = scratchDir()
+  const f = mcpInjectFile(def.mcpStore, projectMcpFor(def, entries, taken), dir)
+  if (!f) return undefined
+  try {
+    await mkdir(dir, { recursive: true })
+    await writeFile(f.path, f.content, 'utf8')
+    return { args: f.args, dir }
+  } catch (e) {
+    log.warn('exec', 'MCP 库的条目没能写成这一轮的文件', { cli: def.id, error: (e as Error).message })
+    return undefined
+  }
 }
 
 /**

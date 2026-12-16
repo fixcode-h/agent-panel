@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -29,7 +29,7 @@ writeFileSync(
   }),
   'utf8',
 )
-// 用户自己的 Pi 设置和别的 provider 的模型强度要保留；这个 provider 下已经不在 API 里的模型要删掉
+// 用户自己的 Pi 设置原样保留
 writeFileSync(
   path.join(pi, 'settings.json'),
   JSON.stringify({
@@ -41,9 +41,12 @@ writeFileSync(
 
 const { applyApiToClis } = await import('../accounts.ts')
 
-test('一键更新给 Pi 写思考强度：每档取值表和每个模型的默认强度', async () => {
+test('一键更新给 Pi 写思考强度：每档取值表写进面板目录的模型表，Pi 自己的设置不动', async () => {
   assert.deepEqual(await applyApiToClis('a1'), ['pi'])
-  const models = JSON.parse(readFileSync(path.join(pi, 'models.json'), 'utf8'))
+  // 模型表写在面板自己的目录里（由扩展登记给 Pi），不写 Pi 的 models.json
+  const models = JSON.parse(
+    readFileSync(path.join(process.env.AGENT_PANEL_DATA!, 'cli-config', 'pi', 'models.json'), 'utf8'),
+  )
   const list = models.providers.tokenapi.models as Record<string, unknown>[]
   const sol = list.find((m) => m.id === 'gpt-6.1-sol')!
   assert.equal(sol.reasoning, true)
@@ -62,10 +65,7 @@ test('一键更新给 Pi 写思考强度：每档取值表和每个模型的默�
 
   const settings = JSON.parse(readFileSync(path.join(pi, 'settings.json'), 'utf8'))
   assert.equal(settings.theme, 'dark')
-  assert.deepEqual(settings.modelThinkingLevels, {
-    'other/m': 'low',
-    'tokenapi/gpt-6.1-sol': 'medium',
-    'tokenapi/gpt-5.6-sol': 'high',
-    'tokenapi/custom-x': 'low',
-  })
+  // Pi 自己的设置不动：按模型的默认强度以前写在这里，是为了在终端里直接用 Pi 时和面板一致，现在两边分开
+  assert.deepEqual(settings.modelThinkingLevels, { 'other/m': 'low', 'tokenapi/old-model': 'high' })
+  assert.deepEqual(readdirSync(pi), ['settings.json'])
 })
