@@ -1043,6 +1043,21 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   // 你自己装的 gpt-image 转成了记账：演示里它不在自带技能里，不检查详情页
   await p.goto(base + '#/mcp')
   await check(p, 'MCP工具', ['github', 'filesystem', '按项目生效'])
+  // Agent 自己配置里的（ADR 0104 三期）：只读，没有开关和编辑，点「移到面板」后变成面板里的、能改
+  {
+    const row = p.locator('li', { hasText: 'sentry' })
+    if (!(await row.getByText('Agent 自己的配置').count())) errors.push('MCP工具：Agent 自己配置里的没有标出来')
+    if (await row.getByRole('switch').count()) errors.push('MCP工具：Agent 自己配置里的不该有开关')
+    await row.getByRole('button', { name: '移到面板' }).click()
+    await p
+      .getByText(/已把「sentry」移到面板/)
+      .first()
+      .waitFor({ timeout: 5000 })
+      .catch(() => errors.push('MCP-移到面板：没有提示'))
+    if (!(await row.getByRole('switch').count())) errors.push('MCP-移到面板：移过来后没有各 Agent 的开关')
+    if (await row.getByText('Agent 自己的配置').count()) errors.push('MCP-移到面板：移过来后还标着 Agent 自己的配置')
+    await check(p, 'MCP-移到面板')
+  }
   await p.getByLabel('编辑').first().click()
   await p.getByRole('button', { name: '测试连接' }).click()
   await check(p, 'MCP编辑', ['连接成功', 'read_file'])

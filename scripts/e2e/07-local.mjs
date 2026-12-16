@@ -1211,7 +1211,7 @@ await runShard('本机请求与设置', async (api) => {
   }
   step('项目技能：列出项目目录下的技能、新建骨架、改、删，AI 修复带上路径和原文')
 
-  // MCP 工具：直接读写各 CLI 自己的配置文件，其他配置原样保留
+  // MCP 工具（ADR 0104 三期）：面板里装的存面板的库，CLI 自己配置里的只读、可以移到面板，其他配置原样保留
   {
     const codexToml = path.join(homeDir, '.codex', 'config.toml')
     mkdirSync(path.dirname(codexToml), { recursive: true })
@@ -1242,20 +1242,32 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
     // 参数表也带上（外部工具缓存存它，「参数传错」提醒照它写）：这个假服务的 hello 不带参数
     assert.deepEqual(t0.tools, [{ name: 'hello', description: '打招呼', params: [] }])
     assert.equal((await call('POST', '/mcp-tools/test', { ...server, command: 'no-such-cmd-xyz' })).ok, false)
+    // Codex 自己配置里的 old：列得出，标成 Agent 自己的，面板不删
     let ov = await call('GET', '/mcp-tools')
     assert.deepEqual(
-      ov.servers.map((x) => [x.name, x.clis]),
-      [['old', ['codex']]],
+      ov.servers.map((x) => [x.name, x.clis, x.own]),
+      [['old', ['codex'], true]],
     )
+    await assert.rejects(call('DELETE', '/mcp-tools/old'), /面板不改它/)
+    const claudeMcp = () => JSON.parse(readFileSync(path.join(homeDir, '.claude.json'), 'utf8'))
+    const customMcp = () => JSON.parse(readFileSync(path.join(homeDir, '.custom', 'settings.json'), 'utf8')).mcpServers
+    const libFile = () => JSON.parse(readFileSync(path.join(dataDir, 'config/mcp-library.json'), 'utf8')).servers
+    // 在面板里装（全局）：存面板的库，能在启动时带的 Claude Code、Codex 的配置不写；
+    // 自定义 CLI 的定义里没写 inject，退回写进它的配置，界面上按 fallback 注明
     ov = await call('PUT', '/mcp-tools/mini', { server, clis: ['claude', 'codex', 'custom'] })
-    assert.deepEqual(ov.servers.find((x) => x.name === 'mini').clis, ['claude', 'codex', 'custom'])
-    const cj = JSON.parse(readFileSync(path.join(homeDir, '.claude.json'), 'utf8'))
-    assert.equal(cj.theme, 'dark', 'Claude Code 配置里别的内容保留')
-    assert.deepEqual(cj.mcpServers.mini, { type: 'stdio', command: process.execPath, args: [mcpJs], env: { A: '1' } })
+    const gm = ov.servers.find((x) => x.name === 'mini')
+    assert.deepEqual(
+      [gm.clis, gm.activation, gm.fallback, gm.own],
+      [['claude', 'codex', 'custom'], 'global', ['custom'], undefined],
+    )
+    assert.equal(libFile().mini.activation, 'global')
+    assert.deepEqual(claudeMcp().mcpServers, {}, 'Claude Code 的配置里不写')
+    assert.equal(claudeMcp().theme, 'dark')
     const tomlText = readFileSync(codexToml, 'utf8')
     assert.ok(tomlText.includes('model = "gpt-5"') && tomlText.includes('[mcp_servers.old]'))
-    assert.ok(tomlText.includes('[mcp_servers.mini.env]'))
-    // 远程地址：自定义 CLI 按配置写 url，Claude Code 写 type: http
+    assert.ok(!tomlText.includes('[mcp_servers.mini'), 'Codex 的配置里不写')
+    assert.deepEqual(customMcp().mini.command, process.execPath)
+    // 远程地址：自定义 CLI 按配置写 url
     const remote = {
       name: 'web',
       transport: 'http',
@@ -1266,41 +1278,32 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
       headers: { A: 'b' },
     }
     await call('PUT', '/mcp-tools/web', { server: remote, clis: ['claude', 'custom'] })
-    const gs = JSON.parse(readFileSync(path.join(homeDir, '.custom', 'settings.json'), 'utf8'))
-    assert.equal(gs.mcpServers.web.url, 'https://x.example/mcp')
-    assert.equal(JSON.parse(readFileSync(path.join(homeDir, '.claude.json'), 'utf8')).mcpServers.web.type, 'http')
-    // 改成按项目生效：能每轮注入的 Claude Code、Codex 的全局配置里面板写的那份清掉；
-    // 自定义 CLI 的定义里没写 inject，退回全局写入，界面上按 fallback 注明
-    ov = await call('PUT', '/mcp-tools/mini', {
-      server,
-      clis: ['claude', 'codex', 'custom'],
-      activation: 'project',
-    })
-    const pm = ov.servers.find((x) => x.name === 'mini')
-    assert.equal(pm.activation, 'project')
-    assert.deepEqual(pm.fallback, ['custom'])
-    assert.equal(JSON.parse(readFileSync(path.join(homeDir, '.claude.json'), 'utf8')).mcpServers.mini, undefined)
-    assert.ok(!readFileSync(codexToml, 'utf8').includes('[mcp_servers.mini]'))
-    assert.ok(JSON.parse(readFileSync(path.join(homeDir, '.custom', 'settings.json'), 'utf8')).mcpServers.mini)
+    assert.equal(customMcp().web.url, 'https://x.example/mcp')
+    assert.equal(claudeMcp().mcpServers.web, undefined)
+    // 改成按项目生效再改回来：只是记一笔，文件不动
+    ov = await call('PUT', '/mcp-tools/mini', { server, clis: ['claude', 'codex', 'custom'], activation: 'project' })
+    assert.equal(ov.servers.find((x) => x.name === 'mini').activation, 'project')
     assert.ok(ov.clis.find((c) => c.id === 'claude').perProject)
-    // 改回全局：照旧写进各 CLI 的全局配置
-    ov = await call('PUT', '/mcp-tools/mini', { server, clis: ['claude', 'codex', 'custom'], activation: 'global' })
-    assert.equal(ov.servers.find((x) => x.name === 'mini').activation, 'global')
-    assert.ok(JSON.parse(readFileSync(path.join(homeDir, '.claude.json'), 'utf8')).mcpServers.mini)
-    // 只留 Codex：别的 CLI 里的同名工具被移除
-    await call('PUT', '/mcp-tools/mini', { server, clis: ['codex'] })
-    assert.equal(JSON.parse(readFileSync(path.join(homeDir, '.claude.json'), 'utf8')).mcpServers.mini, undefined)
+    // 不给 activation：保持原来的
+    ov = await call('PUT', '/mcp-tools/mini', { server, clis: ['codex'] })
+    assert.equal(ov.servers.find((x) => x.name === 'mini').activation, 'project')
+    assert.equal(customMcp().mini, undefined, '不再交给自定义 CLI：它配置里的那份移除')
+    // 移到面板：Codex 配置里的 old 进面板的库（全局），配置里那一份删掉，别的内容留着
+    ov = await call('POST', '/mcp-tools/old/adopt')
+    const adopted = ov.servers.find((x) => x.name === 'old')
+    assert.deepEqual([adopted.clis, adopted.activation, adopted.own], [['codex'], 'global', undefined])
+    assert.ok(!readFileSync(codexToml, 'utf8').includes('[mcp_servers.old]'))
+    assert.ok(readFileSync(codexToml, 'utf8').includes('model = "gpt-5"'))
+    await assert.rejects(call('POST', '/mcp-tools/old/adopt'), /已经在面板里/)
     await call('DELETE', '/mcp-tools/mini')
     await call('DELETE', '/mcp-tools/web')
+    await call('DELETE', '/mcp-tools/old')
     ov = await call('GET', '/mcp-tools')
-    assert.deepEqual(
-      ov.servers.map((x) => x.name),
-      ['old'],
-    )
-    assert.ok(readFileSync(codexToml, 'utf8').includes('[mcp_servers.old]'))
+    assert.deepEqual(ov.servers, [])
+    assert.equal(customMcp().web, undefined)
     await assert.rejects(call('PUT', '/mcp-tools/bad name', { server: { ...server, name: 'bad name' }, clis: [] }))
   }
-  step('MCP 工具：读写 Claude Code / Codex / 自定义 CLI 的配置文件，保留其他内容，测试连接能列出工具')
+  step('MCP 工具：存面板的库、不能启动时带的 CLI 才写它的配置，CLI 自己配置里的只读可移到面板，测试连接能列出工具')
 
   // 项目设置里的 MCP：识别项目目录里的配置，导入只写各 CLI 的全局配置，项目文件一字不动
   {

@@ -1,6 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { toast } from '@/lib/toast'
-import { CircleAlert, CircleCheck, Globe, Loader2, Pencil, Plus, Terminal, Trash2, Wand2, Zap } from 'lucide-react'
+import {
+  ArrowRightToLine,
+  CircleAlert,
+  CircleCheck,
+  Globe,
+  Loader2,
+  Pencil,
+  Plus,
+  Terminal,
+  Trash2,
+  Wand2,
+  Zap,
+} from 'lucide-react'
 import { McpServer, type McpEntry, type McpOverview, type McpTestResult } from '@shared/library'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
@@ -39,7 +51,8 @@ const fromLines = (s: string, sep: string) =>
   )
 
 /**
- * 你装的 MCP 工具：列表、开关、增删改。图标栏的「MCP 工具」页和设置 →「MCP」→「你装的 MCP」共用
+ * 你装的 MCP 工具：列表、开关、增删改。面板里装的存面板的库，启动 Agent 时带过去（ADR 0104 三期）；
+ * Agent 自己配置里已有的只读，一行一个「移到面板」。图标栏的「MCP 工具」页和设置 →「MCP」→「你装的 MCP」共用
  * （用户 2026-12-06「这个在这个页面也直接列出来」）；frame 决定「添加」按钮和列表放在哪
  */
 export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) => ReactNode }) {
@@ -54,6 +67,20 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
       .then(setData)
       .catch((e) => setError((e as Error).message))
   }, [])
+
+  // 正在移到面板的那一条（按钮转圈、不能重复点）
+  const [adopting, setAdopting] = useState('')
+  const adopt = async (s: McpEntry) => {
+    setAdopting(s.name)
+    try {
+      setData(await api.adoptMcpTool(s.name))
+      toast.success(t('已把「{name}」移到面板，启动 Agent 时带上', { name: s.name }))
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setAdopting('')
+    }
+  }
 
   const toggle = async (s: McpEntry, cli: string, on: boolean) => {
     try {
@@ -92,6 +119,11 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
                       {t('插件接入')}
                     </Badge>
                   )}
+                  {s.own && (
+                    <Badge title={t('在这个 Agent 自己的配置文件里，你在终端里用它时也会加载。面板只看不改')}>
+                      {t('Agent 自己的配置')}
+                    </Badge>
+                  )}
                   {s.activation === 'project' && (
                     <Badge tone="accent" title={t('只在项目设置「能力」里打开了它的项目里交给 Agent')}>
                       {t('按项目生效')}
@@ -103,45 +135,84 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
                 </p>
                 <ScopeNote entry={s} data={data} />
               </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                {data.clis.map((c) => (
-                  <label key={c.id} className="flex cursor-pointer items-center gap-2 text-footnote text-muted">
-                    <Switch
-                      checked={s.clis.includes(c.id)}
-                      onCheckedChange={(on) => void toggle(s, c.id, on)}
-                      aria-label={t('在 {cli} 里启用', { cli: c.name })}
-                    />
-                    <CliTag id={c.id} name={c.name} className="border-0 bg-transparent px-0" />
-                  </label>
-                ))}
-              </div>
-              <span className="flex items-center gap-0.5">
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={t('编辑')}
-                  title={t('编辑')}
-                  onClick={() => setEdit(s)}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={t('删除')}
-                  title={t('删除')}
-                  onClick={() => setDel(s)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </span>
+              {s.own ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    {s.clis.map((id) => (
+                      <CliTag
+                        key={id}
+                        id={id}
+                        name={data.clis.find((c) => c.id === id)?.name ?? id}
+                        className="border-0 bg-transparent px-0"
+                      />
+                    ))}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!!adopting}
+                    title={t('存进面板的库，以后启动 Agent 时带上；能这样带的 Agent 配置里的那一份会删掉')}
+                    onClick={() => void adopt(s)}
+                  >
+                    {adopting === s.name ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ArrowRightToLine className="h-3.5 w-3.5" />
+                    )}
+                    {t('移到面板')}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                    {data.clis.map((c) => (
+                      <label key={c.id} className="flex cursor-pointer items-center gap-2 text-footnote text-muted">
+                        <Switch
+                          checked={s.clis.includes(c.id)}
+                          onCheckedChange={(on) => void toggle(s, c.id, on)}
+                          aria-label={t('在 {cli} 里启用', { cli: c.name })}
+                        />
+                        <CliTag id={c.id} name={c.name} className="border-0 bg-transparent px-0" />
+                      </label>
+                    ))}
+                  </div>
+                  <span className="flex items-center gap-0.5">
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={t('编辑')}
+                      title={t('编辑')}
+                      onClick={() => setEdit(s)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={t('删除')}
+                      title={t('删除')}
+                      onClick={() => setDel(s)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </span>
+                </>
+              )}
             </li>
           ))}
         </Card>
       )}
       {data && (
         <p className="text-footnote leading-relaxed text-subtle">
-          {t('配置文件：')}
+          {t('在面板里装的存在面板里，启动 Agent 时带过去，不写进 Agent 自己的配置。')}
+          {!!data.clis.filter((c) => !c.perProject).length &&
+            t('{names} 没有这样带的办法，交给它的会写进它自己的配置。', {
+              names: data.clis
+                .filter((c) => !c.perProject)
+                .map((c) => c.name)
+                .join(t('、')),
+            })}
+          {t('各 Agent 自己的配置文件：')}
           {data.clis.map((c) => `${c.name} ${c.file}`).join('；')}
         </p>
       )}
@@ -161,13 +232,7 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
         open={!!del}
         onOpenChange={(o) => !o && setDel(null)}
         title={t('删除「{name}」？', { name: del?.name ?? '' })}
-        description={
-          del?.activation === 'project'
-            ? t(
-                '会从面板的 MCP 库里删掉它，打开了它的项目从下一轮对话起不再带上；退回全局写入的 Agent 配置里的也一起移除。',
-              )
-            : t('会从所有 Agent 的配置文件里移除这个工具。')
-        }
+        description={t('会从面板的 MCP 库里删掉它，从下一轮对话起不再带上；写进了 Agent 自己配置的那几份也一起移除。')}
         onConfirm={async () => {
           try {
             setData(await api.deleteMcpTool(del!.name))
@@ -181,7 +246,7 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
   )
 }
 
-/** 按项目的条目里还做不到按项目的地方：退回全局写入的 Agent、用户自己在 Agent 里另配的同名工具 */
+/** 面板库里的条目做不到「只在启动时带」的地方：退回写进配置的 Agent、用户自己在 Agent 里另配的同名工具 */
 function ScopeNote({ entry, data }: { entry: McpEntry; data: McpOverview }) {
   const names = (ids: string[] = []) => ids.map((id) => data.clis.find((c) => c.id === id)?.name ?? id).join(t('、'))
   const fallback = names(entry.fallback)
@@ -191,7 +256,10 @@ function ScopeNote({ entry, data }: { entry: McpEntry; data: McpOverview }) {
     <p className="mt-0.5 flex items-start gap-1 text-footnote text-warning">
       <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
       <span>
-        {fallback && t('{names} 还不能按项目，写进了它的全局配置，所有项目都会加载。', { names: fallback })}
+        {fallback &&
+          t('{names} 没有启动时带的办法，写进了它自己的配置：所有项目都会加载，你在终端里用它时也会。', {
+            names: fallback,
+          })}
         {own &&
           t('{names} 的全局配置里还有一份不一样的同名工具（多半是在 Agent 里自己加的），面板没动它。', { names: own })}
       </span>
@@ -388,11 +456,10 @@ function EditDialog({
         />
         <span className="text-footnote text-subtle">
           {activation === 'global'
-            ? t('写进 Agent 的全局配置，所有项目都加载。')
-            : t('不写进全局配置，只在项目设置「能力」里打开了它的项目里，每轮对话交给 Agent。')}
-          {activation === 'project' &&
-            !!data.clis.filter((c) => !c.perProject && clis.includes(c.id)).length &&
-            t('{names} 还不能按项目，对它仍写进全局配置。', {
+            ? t('面板里所有项目的对话都带上，不写进 Agent 自己的配置。')
+            : t('只在项目设置「能力」里打开了它的项目里，每轮对话交给 Agent。')}
+          {!!data.clis.filter((c) => !c.perProject && clis.includes(c.id)).length &&
+            t('{names} 没有启动时带的办法，对它仍写进它自己的配置。', {
               names: data.clis
                 .filter((c) => !c.perProject && clis.includes(c.id))
                 .map((c) => c.name)
@@ -401,7 +468,7 @@ function EditDialog({
         </span>
       </div>
       <div className="flex flex-col gap-2">
-        <span className="text-body font-medium">{t('装进哪些 Agent')}</span>
+        <span className="text-body font-medium">{t('交给哪些 Agent')}</span>
         <div className="flex flex-wrap gap-x-5 gap-y-2">
           {data.clis.map((c) => (
             <Checkbox

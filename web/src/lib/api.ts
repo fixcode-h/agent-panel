@@ -409,13 +409,16 @@ export const api = {
     }),
   /** MCP 工具 */
   mcpTools: () => request<McpOverview>('/mcp-tools'),
-  /** activation 不给时保持原来的生效方式；previous 是改之前的条目，服务端用它认出以前写进全局配置的那份 */
+  /** activation 不给时保持原来的生效方式；previous 是改之前的条目，服务端用它认出以前写进 Agent 配置的那份 */
   saveMcpTool: (
     server: McpServer,
     clis: string[],
     more: { activation?: 'global' | 'project'; previous?: McpServer } = {},
   ) => request<McpOverview>(`/mcp-tools/${encodeURIComponent(server.name)}`, json('PUT', { server, clis, ...more })),
   deleteMcpTool: (name: string) => request<McpOverview>(`/mcp-tools/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  /** Agent 自己配置里的条目移到面板的 MCP 库（全局生效） */
+  adoptMcpTool: (name: string) =>
+    request<McpOverview>(`/mcp-tools/${encodeURIComponent(name)}/adopt`, { method: 'POST' }),
   testMcpTool: (server: McpServer) => request<McpTestResult>('/mcp-tools/test', json('POST', server)),
   /** 项目设置里的 MCP：按项目读，项目目录里识别到的和面板管理的一起返回 */
   projectMcp: (projectId: string) => request<ProjectMcpOverview>(`/project-mcp?projectId=${projectId}`),

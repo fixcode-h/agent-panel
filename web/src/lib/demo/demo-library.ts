@@ -166,6 +166,18 @@ const servers: McpEntry[] = [
     // 演示「按项目生效」：Pi 还不能每轮注入，界面上会注明退回全局
     activation: 'project',
   },
+  // 演示「Agent 自己配置里的」（ADR 0104 三期）：面板只读，可以移到面板
+  {
+    name: 'sentry',
+    transport: 'http',
+    command: '',
+    args: [],
+    env: {},
+    url: 'https://mcp.sentry.dev/mcp',
+    headers: {},
+    clis: ['claude'],
+    own: true,
+  },
 ]
 
 const libClis = (active: string[]): LibraryCli[] => [
@@ -200,9 +212,8 @@ export const demoMcpOverview = (active: string[]): McpOverview => ({
   servers: servers
     .map((s) => {
       const clis = s.clis.filter((id) => active.includes(id))
-      // 按项目的条目：定义里没写 inject 的 CLI 退回全局写入，和真后端的 mcpOverview 同一个口径
-      const fallback =
-        s.activation === 'project' ? clis.filter((id) => !CLIS.find((c) => c.id === id)?.mcpStore?.inject) : []
+      // 面板库里的条目：定义里没写 inject 的 CLI 退回写进它的配置，和真后端的 mcpOverview 同一个口径
+      const fallback = s.own ? [] : clis.filter((id) => !CLIS.find((c) => c.id === id)?.mcpStore?.inject)
       return { ...s, clis, activation: s.activation ?? 'global', ...(fallback.length && { fallback }) }
     })
     .sort((a, b) => a.name.localeCompare(b.name)),
@@ -295,6 +306,12 @@ export function demoLibrary(
     const name = decodeURIComponent(id)
     const at = servers.findIndex((s) => s.name === name)
     const prev = at >= 0 ? servers[at] : undefined
+    // Agent 自己配置里的移到面板：去掉只读标记，按全局生效
+    if (seg[2] === 'adopt') {
+      if (prev) servers[at] = { ...prev, own: false, activation: 'global' }
+      return demoMcpOverview(active)
+    }
+    if (prev?.own && method === 'DELETE') throw new Error(`「${name}」在 Agent 自己的配置里，面板不改它`)
     if (at >= 0) servers.splice(at, 1)
     if (method === 'PUT')
       servers.push({
