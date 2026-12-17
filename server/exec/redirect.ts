@@ -100,6 +100,33 @@ const READ_ONLY_GIT: { cmd: string; allow: (args: string[]) => boolean }[] = [
   { cmd: 'stash', allow: (args) => args[0] === 'list' },
 ]
 
+/**
+ * 只读的 p4 子命令（用户 2026-12-17：p4 describe 这类纯查询每条都弹授权卡）：只问服务器或读本地记录，不改文件、不动 changelist。
+ * p4 set 只认列出（不带 X=Y），带赋值是改本机 P4 环境（Windows 注册表）；client -o / change -o 带 -o，被下面的写盘提示挡掉
+ */
+const READ_ONLY_P4: { cmd: string; allow: (args: string[]) => boolean }[] = [
+  ...[
+    'describe',
+    'opened',
+    'fstat',
+    'changes',
+    'changelists',
+    'filelog',
+    'where',
+    'info',
+    'have',
+    'files',
+    'dirs',
+    'diff2',
+    'annotate',
+    'users',
+    'clients',
+    'streams',
+    'labels',
+  ].map((cmd) => ({ cmd, allow: () => true })),
+  { cmd: 'set', allow: (args) => args.every((a) => /^-[qs]$/.test(a)) },
+]
+
 /** 这些出现在任何位置都说明命令会写盘或者会派生新的命令，一律不当只读 */
 const WRITE_HINTS = ['>', '-delete', '-exec', '-execdir', '-fprint', '-fls', '--write', '--fix', '--output', '-o ']
 
@@ -118,6 +145,11 @@ function readOnlyPart(part: string): boolean {
   if (head === 'git') {
     const sub = (rest[0] ?? '').toLowerCase()
     const hit = READ_ONLY_GIT.find((x) => x.cmd === sub)
+    return hit ? hit.allow(rest.slice(1)) : false
+  }
+  // 子命令前带全局选项（p4 -c ws submit）不认，照常问
+  if (head === 'p4') {
+    const hit = READ_ONLY_P4.find((x) => x.cmd === (rest[0] ?? '').toLowerCase())
     return hit ? hit.allow(rest.slice(1)) : false
   }
   return READ_ONLY_HEADS.includes(head)

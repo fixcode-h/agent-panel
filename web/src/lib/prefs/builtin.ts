@@ -37,6 +37,7 @@ const BUILTIN: PrefFamily[] = [
   { id: 'chat-quotes', key: 'chat-quotes', label: () => t('对话里待发送的引用'), group: 'other' },
   { id: 'task-unread', key: 'task-unread', label: () => t('对话的未读标记'), group: 'other' },
   { id: 'schedule-seen', key: 'schedule-alerts-seen', label: () => t('看过的定时计划提醒'), group: 'other' },
+  { id: 'grant-check', prefix: 'grant-check:', label: () => t('授权卡上「本对话不再询问」的勾选'), group: 'other' },
   { id: 'last-project', key: 'last-project', label: () => t('上次打开的项目'), group: 'other' },
   { id: 'current-project', key: 'current-project', label: () => t('当前项目'), group: 'other' },
   { id: 'ask-user', key: 'ask-user-default', label: () => t('提问卡片的默认选项'), group: 'other' },
