@@ -20,6 +20,12 @@ test('只读命令：列目录、搜代码、看 git 历史和状态', () => {
     'git config --get user.name',
     'git stash list',
     '  git show HEAD --stat  ',
+    // 用户 2026-12-17：p4 查询每条都弹授权卡
+    'p4 describe -s 1538833',
+    'p4 opened -c 1538833',
+    'p4 fstat //depot/a.lua',
+    'p4 changes -m 5 -s pending',
+    'p4 set',
   ])
     assert.equal(readOnlyCommand(cmd), true, cmd)
 })
@@ -45,6 +51,11 @@ test('会写东西、跑测试、等外部状态的命令不当只读', () => {
     'sed -i "s/a/b/" file.ts',
     'sudo ls',
     'bash -lc "npm run build"',
+    'p4 set P4IGNORE=.p4ignore; p4 describe -s 1538833',
+    'p4 edit a.lua',
+    'p4 submit -c 1538833',
+    'p4 client -o',
+    'p4 -c ws describe 1',
     '',
   ])
     assert.equal(readOnlyCommand(cmd), false, cmd)

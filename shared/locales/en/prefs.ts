@@ -11,6 +11,7 @@ export const EN_PREFS: Record<string, string> = {
   侧栏更早的项目展开: 'Sidebar older projects expanded',
   全部重置: 'Reset all',
   '分栏和面板的宽度、高度': 'Pane widths and heights',
+  '授权卡上「本对话不再询问」的勾选': "The Don't ask again checkbox on approval cards",
   '只影响这个浏览器。插件记住的（例如 UE 页的分栏）也在下面列出，一起重置。':
     'Only affects this browser. State remembered by plugins (such as the UE page panes) is listed below too and resets with the rest.',
   '外观（配色、字体、Markdown 样式）': 'Appearance (colors, fonts, Markdown style)',

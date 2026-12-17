@@ -432,7 +432,7 @@ await runShard(import.meta.filename, async (api) => {
       errors.push('改文件审批卡：没有出现')
     else {
       await settle(p)
-      await check(p, '审批卡-改文件带差异', ['CartBadge.tsx', 'items.reduce', '本对话不再询问', '允许一次'])
+      await check(p, '审批卡-改文件带差异', ['CartBadge.tsx', 'items.reduce', '本对话不再询问', '允许'])
       // 等你确认的卡浮在输入框上方（FloatAbove），不排在停靠区里把输入框往下顶（用户 2026-11-10）
       if (!(await p.locator('[data-float-above]').getByRole('alertdialog', { name: 'Agent 请求确认' }).count()))
         errors.push('改文件审批卡：没有浮在输入框上方（应该在 FloatAbove 里）')
@@ -449,9 +449,14 @@ await runShard(import.meta.filename, async (api) => {
       // diff 统一画法（web/src/lib/diff-html.ts）：删除的行整行红底（.cdiff-del），记号和代码分开，不带开头的 -
       if (!(await card.locator('.cdiff-del').filter({ hasText: 'const count = items.length' }).count()))
         errors.push('改文件审批卡：删除行没有标红')
-      const always = card.getByRole('button', { name: '本对话不再询问', exact: true })
+      // 授权卡方案 B（用户 2026-12-17）：只有「拒绝 / 允许」，「本对话不再询问」是默认勾上的勾选框
+      const always = card.getByRole('checkbox', { name: '本对话不再询问', exact: true })
+      if ((await always.getAttribute('aria-checked')) !== 'true')
+        errors.push('改文件审批卡：「本对话不再询问」没有默认勾上')
       if (!(await always.getAttribute('title'))?.includes('目录 src/components/ 里的文件'))
-        errors.push('改文件审批卡：「一直允许」的说明没写清放行的范围')
+        errors.push('改文件审批卡：「本对话不再询问」的说明没写清放行的范围')
+      if (await card.getByRole('button', { name: '允许一次', exact: true }).count())
+        errors.push('改文件审批卡：还留着「允许一次」按钮，方案 B 只有拒绝 / 允许')
     }
     // 收掉这条，免得挡住后面的步骤
     await p.evaluate((k) => {

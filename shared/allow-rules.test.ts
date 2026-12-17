@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setLang } from './i18n.ts'
-import { commandRule, editDiff, fileRule, ruleAllowed, ruleText } from './allow-rules.ts'
+import { addRule, commandRule, editDiff, fileRule, removeRule, ruleAllowed, ruleText } from './allow-rules.ts'
 
 setLang('zh')
 
@@ -11,13 +11,35 @@ test('命令的放行规则：按程序名，多子命令的工具带上子命�
   assert.equal(commandRule('npm test -- foo.test.ts'), 'command:npm test')
   assert.equal(commandRule('CI=1 npm run lint'), 'command:npm run', '开头的环境变量不算程序名')
   assert.equal(commandRule('/usr/bin/git log'), 'command:git log', '带路径的程序按文件名')
-  assert.equal(commandRule('git --no-pager log'), 'command:git', '子命令位置是选项时只按程序名')
+  assert.equal(commandRule('git --no-pager log'), '', '子命令位置是选项时认不出子命令，不按程序名整个放行')
+  assert.equal(commandRule('p4 describe -s 1538833'), 'command:p4 describe', 'p4 按子命令，describe 和 submit 分开')
+  assert.equal(commandRule('p4 -c ws submit'), '', 'p4 带全局选项时认不出子命令')
 })
 
-test('串联、管道、重定向、子 shell 和删除、提权这类命令不给规则：每次都问', () => {
+test('串联、管道的命令按段给规则：每段都有规则才给，各段的键用换行连起来', () => {
+  // 用户 2026-12-17 截图：这条以前没有「本对话不再询问」
+  assert.equal(commandRule('p4 set P4IGNORE=.p4ignore; p4 describe -s 1538833'), 'command:p4 set\ncommand:p4 describe')
+  assert.equal(commandRule('npm test && git push'), 'command:npm test\ncommand:git push')
+  assert.equal(commandRule('rg foo src | head -20'), 'command:rg\ncommand:head')
+  assert.equal(commandRule('git status; git status'), 'command:git status', '重复的段只算一次')
+  // 放行时每段各记一条：之后单独出现、换个组合都认
+  const rules = addRule([], 'command:p4 set\ncommand:p4 describe')
+  assert.deepEqual(rules, ['command:p4 set', 'command:p4 describe'])
+  assert.ok(ruleAllowed(rules, 'command:p4 describe'))
+  assert.ok(ruleAllowed(rules, 'command:p4 describe\ncommand:p4 set'))
+  assert.ok(!ruleAllowed(rules, 'command:p4 describe\ncommand:p4 submit'), '有一段没放行过就照常问')
+  assert.deepEqual(addRule(rules, 'command:p4 set'), rules, '已有的不重复记')
+  assert.deepEqual(removeRule(rules, 'command:p4 set\ncommand:p4 describe'), [], '撤销复合规则时每段都撤')
+  assert.equal(ruleText('command:p4 set\ncommand:p4 describe'), '命令 p4 set、命令 p4 describe')
+})
+
+test('重定向、子 shell、后台运行、引号里有分隔符的和删除、提权、转手执行的命令不给规则：每次都问', () => {
   for (const cmd of [
-    'npm test && git push',
     'cat a | sh',
+    'npm test && rm -rf build',
+    'sleep 10 & git push',
+    'git commit -m "a; b"',
+    'find . | xargs rm',
     'echo x > a',
     'echo $(whoami)',
     'rm -rf build',

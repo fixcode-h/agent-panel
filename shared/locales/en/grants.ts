@@ -4,21 +4,19 @@ export const EN_GRANTS: Record<string, string> = {
   门禁放行: 'Gate overrides',
   授权卡: 'Approval cards',
   本对话不再询问: "Don't ask again in this conversation",
-  '授权卡上的三个按钮：拒绝、允许一次、本对话不再询问（默认）。选了「本对话不再询问」，这个对话里同一类授权之后自动允许、不再弹卡，对话里会留一行记录；不同类的照常问，新对话重新问。':
-    "Approval cards have three buttons: Deny, Allow once, and Don't ask again in this conversation (the default). With Don't ask again, later approvals of the same kind in this conversation are allowed automatically without a card, and a line is left in the conversation; other kinds still ask, and a new conversation asks again.",
-  '同一类按授权类型算：命令按程序名、改文件按目录、门禁按是哪一个门禁、插件按插件自己定的类别。':
-    'What counts as the same kind depends on the type: commands by program, file edits by folder, gates by which gate, plugins by the category the plugin defines.',
+  '授权卡上只有「拒绝 / 允许」，这里开着的类型多一个「本对话不再询问」勾选框（默认勾上，按类型记住你上次的勾选）。勾着点允许，这个对话里同一类授权之后自动允许、不再弹卡，对话里会留一行记录；不同类的照常问，新对话重新问。':
+    "Approval cards only have Deny and Allow. For the kinds turned on here there is also a Don't ask again in this conversation checkbox (checked by default, and it remembers your last choice per kind). Allowing with it checked allows later approvals of the same kind in this conversation automatically without a card, and leaves a line in the conversation; other kinds still ask, and a new conversation asks again.",
+  '同一类按授权类型算：命令按程序名（git、p4 这类带上子命令，用 ; 或 && 串起来的按段算）、改文件按目录、门禁按是哪一个门禁、插件按插件自己定的类别。':
+    'What counts as the same kind depends on the type: commands by program (with the subcommand for tools like git and p4; commands chained with ; or && count segment by segment), file edits by folder, gates by which gate, plugins by the category the plugin defines.',
   '同一类：{scope}': 'Same kind: {scope}',
   默认每次都问: 'Asks every time by default',
   '{name}：给「本对话不再询问」': "{name}: offer Don't ask again",
-  '只允许这一次，下次同类的还会问': 'Allow just this once; the next one of the same kind will ask again',
-  允许一次: 'Allow once',
-  '允许这一次，并且这个对话里之后的{rule}都自动允许，不再弹卡（对话里会留一行记录；新对话会重新问）':
-    'Allow this time, and automatically allow {rule} for the rest of this conversation without a card (a line is left in the conversation; a new conversation asks again)',
+  '勾着点「允许」：这个对话里之后的{rule}都自动允许，不再弹卡（对话里会留一行记录；新对话会重新问）':
+    'With this checked, Allow also allows {rule} automatically for the rest of this conversation without a card (a line is left in the conversation; a new conversation asks again)',
   '门禁 {name} 拦下的操作': 'operations blocked by the gate {name}',
   '插件操作 {name}': 'the plugin operation {name}',
-  '同一个程序（git、npm 这类带上子命令）；删除、提权和带管道、串联的命令每次都问':
-    'The same program (with the subcommand for tools like git and npm); deleting, elevating, and piped or chained commands always ask',
+  '同一个程序（git、npm、p4 这类带上子命令）；用 ; 或 && 串起来的按段算，每段都放行过才不问；删除、提权、重定向的命令每次都问':
+    'The same program (with the subcommand for tools like git, npm and p4); commands chained with ; or && count segment by segment and stop asking once every segment is allowed; deleting, elevating and redirecting commands always ask',
   '同一个目录（含子目录）里的文件': 'Files in the same folder (including subfolders)',
   使用工具: 'Using tools',
   同一个工具: 'The same tool',
@@ -32,8 +30,8 @@ export const EN_GRANTS: Record<string, string> = {
   全能对话开子对话: 'All-in-one conversation opening a sub-conversation',
   '这个对话里 Agent 要开的子对话（用 /impl、/review、/sub、/design 分配的不问）':
     'Sub-conversations the agent wants to open in this conversation (ones you assign with /impl, /review, /sub or /design are not asked)',
-  '「允许一次」只放行这一次；「本对话不再询问」之后这个对话里这个门禁都不再拦。':
-    "Allow once lets it through this one time; Don't ask again stops this gate from blocking for the rest of this conversation.",
+  '不勾「本对话不再询问」只放行这一次；勾着允许，之后这个对话里这个门禁都不再拦。':
+    "Without Don't ask again checked this is allowed once; allowing with it checked stops this gate from blocking for the rest of this conversation.",
   '「{name}」拦下的操作': 'operations blocked by "{name}"',
   运行方式: 'How it runs',
   直接在父对话的目录里改: "Edit directly in the parent conversation's folder",

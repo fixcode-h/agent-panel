@@ -55,7 +55,10 @@ const BASE: GrantKind[] = [
     id: 'command',
     group: 'cli',
     name: () => t('运行命令'),
-    scope: () => t('同一个程序（git、npm 这类带上子命令）；删除、提权和带管道、串联的命令每次都问'),
+    scope: () =>
+      t(
+        '同一个程序（git、npm、p4 这类带上子命令）；用 ; 或 && 串起来的按段算，每段都放行过才不问；删除、提权、重定向的命令每次都问',
+      ),
     remember: true,
   },
   {

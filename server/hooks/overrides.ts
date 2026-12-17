@@ -109,7 +109,7 @@ export async function overrideRequest(
         b.target ? t('被拦下的操作：\n{target}', { target: b.target.slice(0, 2000) }) : '',
         t('门禁的原因：{reason}', { reason: b.reason.replace(/^【面板】/, '').slice(0, 600) }),
         t('Agent 说你要求的：{reason}', { reason: input.reason.trim().slice(0, 600) }),
-        t('「允许一次」只放行这一次；「本对话不再询问」之后这个对话里这个门禁都不再拦。'),
+        t('不勾「本对话不再询问」只放行这一次；勾着允许，之后这个对话里这个门禁都不再拦。'),
       ]
         .filter(Boolean)
         .join('\n\n'),

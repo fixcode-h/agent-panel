@@ -11,7 +11,10 @@ export function Checkbox({
   tip,
   disabled,
   ariaLabel,
+  title,
+  size,
   className,
+  ...data
 }: {
   checked: boolean
   onChange: (v: boolean) => void
@@ -23,7 +26,13 @@ export function Checkbox({
   /** 复杂项的说明：文字后面一个问号，鼠标移上去才显示 */
   tip?: React.ReactNode
   disabled?: boolean
+  /** 悬停说明（整行） */
+  title?: string
+  /** sm：挤在一行小按钮旁边用（子对话行上的授权按钮） */
+  size?: 'sm'
   className?: string
+  /** data-* 属性原样挂到按钮上（界面检查按它找） */
+  [data: `data-${string}`]: string | undefined
 }) {
   const box = (
     <button
@@ -31,26 +40,30 @@ export function Checkbox({
       role="checkbox"
       aria-checked={checked}
       aria-label={ariaLabel}
+      title={title}
       disabled={disabled}
+      {...data}
       onClick={() => onChange(!checked)}
       className={cn(
-        'group flex cursor-pointer items-start gap-2.5 text-left disabled:cursor-not-allowed disabled:opacity-50',
+        'group flex cursor-pointer text-left disabled:cursor-not-allowed disabled:opacity-50',
+        size === 'sm' ? 'items-center gap-1.5' : 'items-start gap-2.5',
         className,
       )}
     >
       <span
         className={cn(
-          'mt-px grid h-[18px] w-[18px] shrink-0 place-items-center rounded-(--c-checkbox-radius) border transition-colors',
+          'grid shrink-0 place-items-center rounded-(--c-checkbox-radius) border transition-colors',
           checked
             ? 'border-primary bg-primary text-on-primary'
             : 'border-line-strong bg-field group-hover:border-subtle',
+          size === 'sm' ? 'h-3.5 w-3.5' : 'mt-px h-[18px] w-[18px]',
         )}
       >
-        {checked && <Check className="h-3 w-3" strokeWidth={3} />}
+        {checked && <Check className={size === 'sm' ? 'h-2.5 w-2.5' : 'h-3 w-3'} strokeWidth={3} />}
       </span>
       {(label || hint) && (
         <span className="flex min-w-0 flex-col gap-0.5">
-          {label && <span className="text-body text-fg">{label}</span>}
+          {label && <span className={size === 'sm' ? 'text-xs text-muted' : 'text-body text-fg'}>{label}</span>}
           {hint && <span className="text-xs leading-relaxed text-subtle">{hint}</span>}
         </span>
       )}
