@@ -30,7 +30,8 @@ export const taskActionsContract = {
   resume: endpoint({
     method: 'POST',
     path: '/tasks/:id/resume',
-    body: z.object({ latest: z.boolean() }),
+    // model、efforts：「换个模型重试」时带上，服务端占住执行位之后改模型再重发
+    body: z.object({ latest: z.boolean(), model: z.string().optional(), efforts: z.array(z.string()).optional() }),
     res: TaskRes,
   }),
   /** 打开旧对话时在后台用 --resume 启动，先停在等下一句上 */

@@ -22,6 +22,8 @@ import { fsContract as FS, uploadsContract as UP } from './local-files.ts'
 import { clisContract as CL } from './clis.ts'
 import { projectFilesContract as PF } from './project-files.ts'
 import { usageContract as US } from './usage.ts'
+import { awayContract as AW } from './away.ts'
+import { cliExtrasContract as CX } from './cli-extras.ts'
 import { libraryContract as LB, projectSkillsContract as PS } from './library.ts'
 import { mcpToolsContract as MCT, projectMcpContract as PM } from './mcp-library.ts'
 import { contractProblems, urlOf, type Endpoint, type Query } from './define.ts'
@@ -203,6 +205,7 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
     await hit(CL.limits, { params })
     await hit(CL.commands, { params })
     await hit(CL.skills, { params })
+    await hit(CX.config, { params })
   }
   // 扩展包（packages）只有定义里写了的 CLI 有，别的会回 400，这里不探
   await hit(LB.list, { query: { kind: 'skill' } })
@@ -210,11 +213,13 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   const bundled = (await hit(LB.bundled)) as { items: { name: string }[] } | undefined
   if (bundled?.items[0]) await hit(LB.bundledEntry, { query: { name: bundled.items[0].name } })
   await hit(MCT.list)
+  await hit(AW.get)
   await hit(US.report, { query: { grain: 'day', count: 7 } })
   await hit(V.search, { query: { q: 'contract-probe' } })
   if (projects[0]) {
     // 项目文件浏览：根信息、列一层、按名字搜
     const params = { projectId: projects[0].id }
+    await hit(CX.projectTrust, { params })
     await hit(PF.mention, { params, query: { q: 'a' } })
     await hit(PF.tree, { params })
     await hit(PF.level, { params, query: { path: '' } })

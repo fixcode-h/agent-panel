@@ -1,6 +1,8 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { AppReleases, AppUpdateBusy, AppUpdateJob, LocalPackageInfo } from '@shared/version'
-import { api, json, request } from './api'
+import { appContract } from '@shared/api-contract/app'
+import { api, request } from './api'
+import { call } from './api/call'
 import { useData } from './data'
 import { t } from '@shared/i18n'
 
@@ -139,11 +141,11 @@ export const uploadLocalPackage = (file: Blob) =>
 
 /** 选了包又不装：让服务端删掉解压出来的文件；删不掉也只是占点缓存，下次选包时会清 */
 export const discardLocalPackage = (id: string) =>
-  request<{ ok: boolean }>(`/app/local-package/${id}`, { method: 'DELETE' }).catch(() => {})
+  call(appContract.discardLocalPackage, { params: { id } }).catch(() => {})
 
 /** 用检查过的本地安装包更新：和在线更新一样等任务结束、替换、重启，进度也显示在同一处 */
 export async function installLocalPackage(id: string) {
-  await runJob(() => request<AppUpdateJob>(`/app/local-package/${id}/install`, json('POST', {})))
+  await runJob(() => call(appContract.installLocalPackage, { params: { id }, body: {} }))
 }
 
 /** 开始一次更新并盯到结束：失败时抛出原因，装好后等服务重启成新版本再刷新页面 */

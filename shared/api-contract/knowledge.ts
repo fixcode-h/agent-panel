@@ -6,6 +6,8 @@ import { z } from 'zod'
 import type { AgentsPreview } from '../knowledge/agents-block.ts'
 import type { DestinationView } from '../knowledge/destination.ts'
 import type { skillDraftFor } from '../knowledge/destination-view.ts'
+import { CandidateAction, DistillRequest } from '../knowledge/candidate.ts'
+import type { DistillResult, KnowledgeStateView } from '../knowledge/candidate.ts'
 import { KnowledgeSkillDraft, type KnowledgeSkill } from '../knowledge/skill-draft.ts'
 import type { Project } from '../schema.ts'
 import { endpoint, shaped } from './define.ts'
@@ -20,6 +22,25 @@ export type KnowledgeDestinations = DestinationView & { skills: KnowledgeSkill[]
 const LessonIds = z.object({ lessonIds: z.array(z.string()).min(1).max(50) })
 
 export const knowledgeContract = {
+  /** 知识候选、没配上的查询、对教训的建议（打开候选页、提炼页时拉一次，操作后再拉） */
+  state: endpoint({
+    method: 'GET',
+    path: '/projects/:id/knowledge',
+    res: shaped<KnowledgeStateView>(z.looseObject({ suggestions: z.array(z.unknown()) })),
+  }),
+  /** 收下（转正成教训 / 经验）或忽略一条候选；收下的是教训时带上写好的项目 */
+  candidate: endpoint({
+    method: 'POST',
+    path: '/projects/:id/knowledge/candidates/:cid',
+    body: CandidateAction,
+    res: KnowledgeWriteResult,
+  }),
+  distill: endpoint({
+    method: 'POST',
+    path: '/projects/:id/knowledge/distill',
+    body: DistillRequest,
+    res: shaped<DistillResult>(z.looseObject({ ok: z.boolean(), info: z.string() })),
+  }),
   /** 去处分组、已沉淀的教训（沉淀后又犯几次）、项目技能、AGENTS.md 那一段的条数 */
   destinations: endpoint({
     method: 'GET',

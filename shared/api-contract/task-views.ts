@@ -96,6 +96,20 @@ const Search = z.looseObject({ files: z.array(z.looseObject({})), truncated: z.b
 /** 一个文件的差异 */
 const PathDiff = z.looseObject({ path: z.string(), diff: z.string() })
 
+/** 消息里提到的一个路径解析出来的样子（和 server/tasks/paths.ts 的 PathInfo 一致） */
+export const PathInfo = z.looseObject({
+  path: z.string(),
+  abs: z.string(),
+  rel: z.string(),
+  inTask: z.boolean(),
+  exists: z.boolean(),
+  dir: z.boolean(),
+  text: z.boolean(),
+  size: z.number().optional(),
+  mtime: z.string().optional(),
+})
+export type PathInfo = z.infer<typeof PathInfo>
+
 export const taskViewsContract = {
   /** 一条后台命令的当前输出；命令结束后也读得到最终输出 */
   job: endpoint({ method: 'GET', path: '/tasks/:id/jobs/:job', res: TaskJobView }),
@@ -317,6 +331,20 @@ export const taskViewsContract = {
     res: shaped<FileContent & { dir: string; editable?: boolean }>(
       z.looseObject({ path: z.string(), exists: z.boolean(), content: z.string(), dir: z.string() }),
     ),
+  }),
+  /** 一批路径一起解析：完整路径、在不在、是不是目录（悬停卡片和「找不到」的样式用） */
+  paths: endpoint({
+    method: 'POST',
+    path: '/tasks/:id/paths',
+    body: z.object({ paths: z.array(z.string()) }),
+    res: z.object({ items: z.array(PathInfo) }),
+  }),
+  /** 用系统默认程序打开（会被执行的类型改成在文件夹里显示）；reveal 时直接在文件夹里显示 */
+  openPath: endpoint({
+    method: 'POST',
+    path: '/tasks/:id/open-path',
+    body: z.object({ path: z.string(), reveal: z.boolean() }),
+    res: z.looseObject({ ok: z.boolean(), revealed: z.boolean(), abs: z.string() }),
   }),
   /** 搜对话正文：只回命中片段和定位信息；查询参数 q、limit */
   search: endpoint({
