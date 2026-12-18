@@ -746,6 +746,27 @@ if (piRpc) {
   await new Promise((r) => (onPrompt = r))
 }
 
+// 面板保活（对话页开着时一轮结束不关进程）：第一轮交完 result 后置上，之后的 user 消息各算一轮。
+// 后面的轮次只回一句话就交 result，不重放第一轮那套读文件、写文件的动作（界面检查只要这一轮能正常结束）
+let claudeTurnDone = false
+function claudeNextTurn(text) {
+  startTurn(text)
+  const say = turnReply()
+  out({
+    type: 'assistant',
+    uuid: `u-${session}-next-${text.length}`,
+    message: { id: `mn${text.length}`, content: [{ type: 'text', text: say }] },
+  })
+  out({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: say,
+    session_id: session,
+    total_cost_usd: 0.0123,
+    usage: { input_tokens: 30, cache_read_input_tokens: 25000, cache_creation_input_tokens: 500, output_tokens: 120 },
+  })
+}
 // Claude Code 用 --input-format stream-json 时，stdin 一行一个 JSON：第一行是任务描述，之后是面板回的 control_response
 const streamIn = kind === 'claude' && args.includes('--input-format')
 const lines = []
@@ -756,6 +777,8 @@ if (streamIn) {
   rl.on('line', (l) => {
     const m = JSON.parse(l)
     // 第一条是任务描述；之后的 user 消息是插话，control_request 的 interrupt 是中断
+    // 这一轮已经交了 result、面板留着进程（保活）：再来的 user 消息是下一轮，不是插话
+    if (started && m.type === 'user' && claudeTurnDone) return void claudeNextTurn(String(m.message?.content ?? ''))
     if (started && m.type === 'user') return void takeSteer(String(m.message?.content ?? '')).catch(() => {})
     if (m.type === 'control_request' && m.request?.subtype === 'interrupt') return void (interrupted = true)
     // 面板每轮结束要一次上下文细分：照真实 Claude Code（2.1.3xx）回一份同样形状的
@@ -1442,12 +1465,67 @@ const presetReply = () => {
   }
   return null
 }
+// 「AI 分析执行结果」：要求里列着能改的工作流 / 节点 / 角色的编号，按编号编一份建议（界面检查要看差异和「应用」，
+// 编号每次预置都可能不同，所以不能放固定的回答文件）
+const evolutionReply = () => {
+  if (!input.includes('```workflow-evolution')) return null
+  const node = /- 工作流 workflowId: (\S+?)｜[^\n]*\n {2}- 节点 flowId: (\S+?), nodeId: (\S+?)｜/.exec(input)
+  const changes = node
+    ? [
+        {
+          target: 'workflow',
+          workflowId: node[1],
+          field: 'description',
+          value: '交给它的事先确认范围再动手：列出要用到的文件和接口，产出写清楚改了什么、怎么验证的',
+          reason: '记录里节点花了较多时间摸索范围，简介里写明做法，选工作流时也更清楚',
+        },
+        {
+          target: 'node',
+          workflowId: node[1],
+          flowId: node[2],
+          nodeId: node[3],
+          field: 'tier',
+          value: 'medium',
+          reason: '这一步不需要最高档，降一档能省 token',
+        },
+      ]
+    : []
+  const agent = /- Agent agentId: (\S+?)｜/.exec(input)
+  if (agent)
+    changes.push({
+      target: 'agent',
+      agentId: agent[1],
+      field: 'description',
+      value: '动手前先列出要改的文件和验证方式，做完逐条对照要求自查',
+      reason: '记录里同一个范围问题问了两遍，简介写明先确认范围',
+    })
+  const issues = [
+    {
+      scope: 'panel',
+      category: '执行引擎',
+      title: '验收不通过后重做时没有带上一轮的改动摘要',
+      detail: '重做的节点重新读了一遍全部文件，耗时比第一轮还长。可以在退回意见里附上上一轮的改动列表。',
+      files: ['shared/engine/index.ts'],
+    },
+    {
+      scope: 'project',
+      category: '商品卡片',
+      title: '价格为空时卡片报错',
+      detail: '商品没有价格时 product.price.toFixed 会抛错，整个列表白屏。显示前先判断，没有价格时显示「暂无报价」。',
+      files: ['src/components/ProductCard.tsx:7'],
+    },
+  ]
+  const body = JSON.stringify({ summary: '把做法写进简介，降低不必要的模型档位', changes, issues }, null, 2)
+  return '这次执行整体完成了需求，下面是可以改进的地方。\n\n```workflow-evolution\n' + body + '\n```'
+}
 // 回复按当前 input 算：RPC 保活时同一进程会跑下一轮，input 已经换成新的那句
 const turnReply = () => {
   if (titleFor !== null) return `「${titleFor}·AI」`
   // 提示词整段是面板拼的、界面检查塞不进关键字的几种对话：看用户目录里有没有预先放好的回答（~/.fake-cli-replies/<名字>.md）
   const preset = presetReply()
   if (preset !== null) return preset
+  const evolution = evolutionReply()
+  if (evolution !== null) return evolution
   if (input.startsWith('你是「Agent 面板」里的配置助手')) return assistText()
   // FAKE_EMPTY：只回一句「我先…」就收尾（复现模型只报准备语、不调工具）。
   // 用来测面板照常收尾、不再按文字猜「没做完」去催；连工具都不发（emptyTurn），否则这条回复就不只是一句话。
@@ -2382,6 +2460,7 @@ if (kind === 'claude') {
     usage: { input_tokens: 30, cache_read_input_tokens: 25000, cache_creation_input_tokens: 500, output_tokens: 120 },
     modelUsage: { sonnet: { contextWindow: 500000 }, 'haiku-small': { contextWindow: 100000 } },
   })
+  claudeTurnDone = true
 } else if (kind === 'codex' && emptyTurn) {
   // 空回合：只回一句就准备结束（HOOK_MODE 时先跑 Stop 钩子）
   note('item/started', { item: { id: 'a0', type: 'agentMessage', text: '' } })

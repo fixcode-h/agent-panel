@@ -111,30 +111,34 @@ export async function runShard(file, fn) {
  * fn 除了界面检查的那几样，还拿到 api（端到端 harness 的 call / setupBase / waitFor…），用它经真实接口备数据。
  * 总入口先构建一次正式版前端、用 AGENT_PANEL_REAL_DIST 传进来；单独跑一个分片时自己构建。
  */
-export async function runRealShard(file, fn) {
+export async function runRealShard(file, fn, opts = {}) {
   const { runShard: runServer } = await import('../e2e/harness.mjs')
   const { buildFrontend, serveSite } = await import('../lib/real-site.mjs')
-  await runServer(`界面 ${path.basename(file, '.mjs')}`, async (api) => {
-    const { readData, writeData } = await import('./seed/load.mjs')
-    const served = await serveSite(
-      process.env.AGENT_PANEL_REAL_DIST || buildFrontend(root),
-      api.baseUrl,
-      seedBridge(api, readData, writeData),
-    )
-    let result
-    try {
-      result = await runChecks({
-        base: served.site + '/',
-        prefix: shardPrefix(file),
-        fn: (ui) => fn({ ...ui, api }),
-        real: true,
-      })
-    } finally {
-      served.close()
-    }
-    const message = failureOf(result)
-    if (message) throw new Error(message)
-  })
+  await runServer(
+    `界面 ${path.basename(file, '.mjs')}`,
+    async (api) => {
+      const { readData, writeData } = await import('./seed/load.mjs')
+      const served = await serveSite(
+        process.env.AGENT_PANEL_REAL_DIST || buildFrontend(root),
+        api.baseUrl,
+        seedBridge(api, readData, writeData),
+      )
+      let result
+      try {
+        result = await runChecks({
+          base: served.site + '/',
+          prefix: shardPrefix(file),
+          fn: (ui) => fn({ ...ui, api }),
+          real: true,
+        })
+      } finally {
+        served.close()
+      }
+      const message = failureOf(result)
+      if (message) throw new Error(message)
+    },
+    opts,
+  )
 }
 
 /** 页面里读写预置数据的桥走的路径（见 seedBridge） */

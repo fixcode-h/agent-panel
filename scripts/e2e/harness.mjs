@@ -44,7 +44,7 @@ export const PNG_1PX = Buffer.from(
  * 跑一个分片：fn(api) 里写这个分片的断言。
  * 看门狗、失败退出、收尾都在这里统一处理，各分片不用自己管。
  */
-export async function runShard(shardName, fn) {
+export async function runShard(shardName, fn, opts = {}) {
   // 假 CLI 靠 shebang 直接执行，脚本里也用 mkdir -p、tar 这类 Unix 命令：
   // Windows 上先给出能照着做的提示，不要跑到一半才报一堆看不懂的错
   if (process.platform === 'win32') {
@@ -246,6 +246,8 @@ export async function runShard(shardName, fn) {
 
   // 服务自己 listen(0) 把实际端口报回来，并回报分片唯一的 instance：端口被残留服务或并行的分片占着时
   // 立刻失败，不会出现「有东西在 /health 上回 {ok:true} 就当自己的服务起来了」的假通过
+  // 只有启动时读一次、之后一直用内存里那份的数据（装到 Agent 的账本）才需要：服务起来之前先把文件放好
+  await opts.beforeStart?.({ tmp, dataDir, homeDir })
   let main
   try {
     main = await startServer({
