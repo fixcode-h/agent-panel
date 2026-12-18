@@ -12,6 +12,8 @@ import { catalogContract as C } from './catalog.ts'
 import { dataContract as D } from './data.ts'
 import { chatMemoryContract as CM } from './chat-memory.ts'
 import { asksContract as AK } from './asks.ts'
+import { accountsContract as AC } from './accounts.ts'
+import { appContract as APP } from './app.ts'
 import { contractProblems, urlOf, type Endpoint, type Query } from './define.ts'
 import { projectsContract as P } from './projects.ts'
 import { tasksContract as T } from './tasks.ts'
@@ -210,6 +212,18 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   // 页面外会话的提问：一个没人用的会话，列表是空的，开关设成关
   await hit(AK.list, { query: { scope: 'contract-probe' } })
   await hit(AK.flag, { body: { scope: 'contract-probe', askUser: false } })
+
+  // 账号和 API：只读的几项（登录、切换会动本机 CLI 的凭据，不在这里碰）；没在登录的 CLI 登录状态是 null
+  await hit(AC.list)
+  await hit(AC.detectedApis)
+  await hit(AC.loginStatus, { params: { cli: 'contract-probe' } })
+
+  // 版本和更新：发布列表只读上次存下的（cached），不联网；没有在跑的更新时是 null
+  await hit(APP.version)
+  await hit(APP.releases, { query: { cached: 1 } })
+  await hit(APP.installCurrent)
+  await hit(APP.interrupted)
+  await hit(APP.restartInterrupted)
 
   return { checked, problems }
 }

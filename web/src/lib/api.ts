@@ -3,7 +3,6 @@ import type { ShellReport } from '@shared/shells'
 import type { BugBrief } from '@shared/bug/overview'
 import type { FlowBrief } from '@shared/agents/stats'
 import type { SharedDirInfo } from '@shared/shared-dir'
-import type { SpeedRow } from '@shared/cli/api-speed'
 import { trackedFetch } from './connection'
 import { summaryApi } from './api-summary'
 import { stylesApi } from './api-styles'
@@ -21,9 +20,6 @@ import type {
   CliLimits,
   CliSkill,
   SlashCommand,
-  CliAccounts,
-  LoginJob,
-  ProviderAuthCheck,
   CliModels,
   CliUpdate,
   AgentInput,
@@ -73,8 +69,7 @@ import type {
   GlobalDocOptimize,
   SkillUpdates,
 } from '@shared/deploy'
-import type { ApiConfig, ApiProtocol, DetectedApi } from '@shared/accounts'
-import type { ApiBalance } from '@shared/cli/api-balance'
+import type { ApiConfig, ApiProtocol } from '@shared/accounts'
 import type { ModelCatalogEntry, ModelCatalogInfo, ModelLookupJob } from '@shared/models/catalog'
 import type { IntegrationInstallJob, IntegrationLoginJob, IntegrationView } from '@shared/integrations'
 import type { FixInput, FixStart } from '@shared/fix'
@@ -96,7 +91,6 @@ import type { DocFile, DocJob, DocOptimizeInput, ProjectDoc, ProjectDocs } from 
 import type { DocGroupView } from '@shared/doc-root'
 import type { ClearableKind, DataKind } from '@shared/data'
 import type { UsageGrain, UsageGroup, UsageReport } from '@shared/usage'
-import type { AppReleases, AppUpdateBusy, AppUpdateJob, InterruptedTasks } from '@shared/version'
 import { t } from '@shared/i18n'
 import { catalogContract } from '@shared/api-contract/catalog'
 import { tasksContract } from '@shared/api-contract/tasks'
@@ -108,6 +102,8 @@ import { skillsContract } from '@shared/api-contract/skills'
 import { mountsContract } from '@shared/api-contract/mounts'
 import { sharedDocContract } from '@shared/api-contract/shared-doc'
 import { dataContract } from '@shared/api-contract/data'
+import { accountsContract } from '@shared/api-contract/accounts'
+import { appContract } from '@shared/api-contract/app'
 import { chatMemoryContract } from '@shared/api-contract/chat-memory'
 import { asksContract } from '@shared/api-contract/asks'
 import type { SharedDocSave } from '@shared/shared-doc/schema'
@@ -265,35 +261,33 @@ export const api = {
   cliJob: (jobId: string) => request<CliInstallJob>(`/clis/jobs/${jobId}`),
   cliUpdate: (id: string, refresh = false) => request<CliUpdate>(`/clis/${id}/update${refresh ? '?refresh=1' : ''}`),
   cliJobs: () => request<CliInstallJob[]>('/clis/jobs'),
-  accounts: () => request<CliAccounts[]>('/accounts'),
-  detectedApis: () => request<DetectedApi[]>('/accounts/detected-apis'),
-  loginStart: (cli: string) => request<LoginJob>(`/accounts/${cli}/login`, json('POST', {})),
-  loginStatus: (cli: string) => request<LoginJob | null>(`/accounts/${cli}/login`),
-  checkProviders: (cli: string) => request<ProviderAuthCheck[]>(`/accounts/${cli}/check`),
-  loginInput: (cli: string, text: string) =>
-    request<{ ok: true }>(`/accounts/${cli}/login/input`, json('POST', { text })),
-  loginCancel: (cli: string) => request<{ ok: true }>(`/accounts/${cli}/login`, { method: 'DELETE' }),
-  saveAccount: (cli: string, name = '') => request<CliAccounts>(`/accounts/${cli}/save`, json('POST', { name })),
-  switchAccount: (cli: string, id: string) => request<CliAccounts>(`/accounts/${cli}/switch`, json('POST', { id })),
-  logoutAccount: (cli: string) => request<CliAccounts>(`/accounts/${cli}/logout`, json('POST', {})),
+  // 账号和 API 这批按契约调（shared/api-contract/accounts.ts）
+  accounts: () => call(accountsContract.list),
+  detectedApis: () => call(accountsContract.detectedApis),
+  loginStart: (cli: string) => call(accountsContract.loginStart, { params: { cli }, body: {} }),
+  loginStatus: (cli: string) => call(accountsContract.loginStatus, { params: { cli } }),
+  checkProviders: (cli: string) => call(accountsContract.checkProviders, { params: { cli } }),
+  loginInput: (cli: string, text: string) => call(accountsContract.loginInput, { params: { cli }, body: { text } }),
+  loginCancel: (cli: string) => call(accountsContract.loginCancel, { params: { cli } }),
+  saveAccount: (cli: string, name = '') => call(accountsContract.save, { params: { cli }, body: { name } }),
+  switchAccount: (cli: string, id: string) => call(accountsContract.switch, { params: { cli }, body: { id } }),
+  logoutAccount: (cli: string) => call(accountsContract.logout, { params: { cli }, body: {} }),
   renameAccount: (cli: string, id: string, name: string) =>
-    request<CliAccounts>(`/accounts/${cli}/accounts/${id}`, json('PATCH', { name })),
-  deleteAccount: (cli: string, id: string) =>
-    request<CliAccounts>(`/accounts/${cli}/accounts/${id}`, { method: 'DELETE' }),
+    call(accountsContract.rename, { params: { cli, id }, body: { name } }),
+  deleteAccount: (cli: string, id: string) => call(accountsContract.remove, { params: { cli, id } }),
   apiModels: (a: Pick<ApiConfig, 'name' | 'protocol' | 'baseUrl' | 'apiKey' | 'authHeader'>) =>
-    request<{ models: string[] }>('/accounts/api-models', json('POST', a)),
+    call(accountsContract.apiModels, { body: a }),
   /** 用一个模型真的发一次最小请求，确认这个模型是通的（服务端带密钥请求，错误原文透传） */
   probeApiModel: (a: Pick<ApiConfig, 'name' | 'protocol' | 'baseUrl' | 'apiKey' | 'authHeader'> & { model: string }) =>
-    request<{ model: string }>('/accounts/api-probe', json('POST', a)),
+    call(accountsContract.apiProbe, { body: a }),
   /** 测速：各协议一小一大两个流式请求的首包和总耗时（服务端带密钥请求） */
-  apiSpeed: (a: ApiConfig, model: string) =>
-    request<{ rows: SpeedRow[] }>('/accounts/api-speed', json('POST', { api: a, model })),
+  apiSpeed: (a: ApiConfig, model: string) => call(accountsContract.apiSpeed, { body: { api: a, model } }),
   /** 查 API 账户余额（服务端带上密钥去请求，页面拿不到密钥也不直连第三方） */
-  apiBalance: (a: Pick<ApiConfig, 'name' | 'apiKey'>) => request<ApiBalance>('/accounts/api-balance', json('POST', a)),
-  applyApi: (id: string) => request<{ clis: string[] }>(`/accounts/apis/${id}/apply`, json('POST', {})),
+  apiBalance: (a: Pick<ApiConfig, 'name' | 'apiKey'>) => call(accountsContract.apiBalance, { body: a }),
+  applyApi: (id: string) => call(accountsContract.applyApi, { params: { id }, body: {} }),
   /** 把这个 Agent 选的 API（地址、密钥、模型）写进它自己的配置文件；apiId / apiProtocol 是页面上看到的，和已保存的对不上时服务端拒绝 */
   applyCliApi: (cli: string, sel: { apiId: string; apiProtocol: string }) =>
-    request<{ ok: true }>(`/accounts/clis/${cli}/apply-api`, json('POST', sel)),
+    call(accountsContract.applyCliApi, { params: { cli }, body: sel }),
   /** mode 给出时按这种登录方式读（设置页切换后还没保存也能先读到） */
   cliModels: (
     id: string,
@@ -434,23 +428,26 @@ export const api = {
     items: { file: string; name: string; clis?: string[]; toProject?: boolean }[],
   ) => request<ProjectMcpImportResult>(`/project-mcp/import?projectId=${projectId}`, json('POST', { items })),
 
-  appVersion: () => request<{ current: string; packaged: boolean; previous?: string }>('/app/version'),
+  // 版本和更新这批按契约调（shared/api-contract/app.ts）
+  appVersion: () => call(appContract.version),
   /** refresh：马上问 GitHub；cached：只读上次检查存下的列表，不联网 */
   appReleases: (mode?: 'refresh' | 'cached') =>
-    request<AppReleases>(`/app/releases${mode === 'refresh' ? '?refresh=1' : mode === 'cached' ? '?cached=1' : ''}`),
-  appInstall: (tag: string) => request<AppUpdateJob>('/app/install', json('POST', { tag })),
-  appInstallJob: (id: string) => request<AppUpdateJob>(`/app/install/${id}`),
+    call(appContract.releases, {
+      query: { refresh: mode === 'refresh' ? 1 : undefined, cached: mode === 'cached' ? 1 : undefined },
+    }),
+  appInstall: (tag: string) => call(appContract.install, { body: { tag } }),
+  appInstallJob: (id: string) => call(appContract.installJob, { params: { id } }),
   /** 正在跑的那次更新；没有时是 null */
-  appInstallCurrent: () => request<AppUpdateBusy | null>('/app/install-current'),
-  appForceInstall: (id: string) => request<AppUpdateJob>(`/app/install/${id}/force`, json('POST', {})),
-  appRollback: () => request<{ version: string }>('/app/rollback', json('POST', {})),
+  appInstallCurrent: () => call(appContract.installCurrent),
+  appForceInstall: (id: string) => call(appContract.forceInstall, { params: { id }, body: {} }),
+  appRollback: () => call(appContract.rollback, { body: {} }),
   /** 被上次「强制更新」打断的任务：新版本启动后问用户要不要继续 */
-  appInterrupted: () => request<InterruptedTasks>('/app/interrupted'),
+  appInterrupted: () => call(appContract.interrupted),
   /** 处理过了：保留记录，但不再自动弹 */
-  appInterruptedAck: () => request<InterruptedTasks>('/app/interrupted/ack', json('POST', {})),
+  appInterruptedAck: () => call(appContract.interruptedAck, { body: {} }),
   /** 被上次面板退出 / 重启打断的顶层对话：首页问一次要不要全部继续 */
-  appRestartInterrupted: () => request<InterruptedTasks>('/app/restart-interrupted'),
-  appRestartInterruptedAck: () => request<InterruptedTasks>('/app/restart-interrupted/ack', json('POST', {})),
+  appRestartInterrupted: () => call(appContract.restartInterrupted),
+  appRestartInterruptedAck: () => call(appContract.restartInterruptedAck, { body: {} }),
 
   // 下面这批按契约调（shared/api-contract/catalog.ts）：地址、方法和返回类型都从契约来
   categories: () => call(catalogContract.categories),
