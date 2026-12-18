@@ -1,0 +1,612 @@
+[
+  {
+    "grain": "week",
+    "daysAgo": 7,
+    "source": "reports",
+    "projectNames": [],
+    "taskCount": 0,
+    "reportCount": 3,
+    "items": [
+      {
+        "kind": "need",
+        "project": "商城前台",
+        "title": "搜索框支持拼音首字母",
+        "content": "输入拼音首字母也能匹配商品名，例如输入 sj 能搜到「手机」",
+        "cause": "",
+        "fix": "",
+        "code": [],
+        "link": "",
+        "status": "done",
+        "symptom": "",
+        "verify": "",
+        "impact": "",
+        "remaining": "",
+        "help": "多音字按哪个读音匹配，需要产品定",
+        "topic": "商城前台·拼音首字母搜索",
+        "approach": "建索引时给商品名多存一份拼音首字母，输入时两份一起比",
+        "progress": [
+          {
+            "dayFromStart": 0,
+            "text": "先在列表页改完，定下做法"
+          },
+          {
+            "dayFromStart": 2,
+            "text": "接上详情和订单，补了边界情况"
+          },
+          {
+            "dayFromStart": 4,
+            "text": "整体回归一遍，收尾"
+          }
+        ],
+        "mergedFrom": []
+      },
+      {
+        "kind": "need",
+        "project": "商城前台",
+        "title": "购物车数量与结算页保持一致",
+        "content": "加购、改数量和结算都以服务端返回的数量为准\n切页面回来时重新拉一次购物车，不再出现两个数字",
+        "cause": "",
+        "fix": "",
+        "code": [
+          {
+            "file": "src/cart/store.ts",
+            "lang": "ts",
+            "text": "// 以服务端返回的数量为准，不再本地加减\nconst res = await api.addToCart(item)\nsetCount(res.count)\n\n// 页面重新可见时刷新一次，切回来两处数字一致\ndocument.addEventListener('visibilitychange', () => {\n  if (!document.hidden) void refreshCart()\n})"
+          }
+        ],
+        "link": "",
+        "status": "done",
+        "symptom": "",
+        "verify": "加购、改数量、切页面回来各试了一遍，两处数字一致",
+        "impact": "购物车多一次请求，弱网下切回来会晚半秒刷新",
+        "remaining": "",
+        "help": "",
+        "topic": "商城前台·购物车数量一致",
+        "approach": "数量只认服务端返回的，前端不再自己加减；离开页面再回来时重新拉一次",
+        "progress": [
+          {
+            "dayFromStart": 0,
+            "text": "先在列表页改完，定下做法"
+          },
+          {
+            "dayFromStart": 2,
+            "text": "接上详情和订单，补了边界情况"
+          },
+          {
+            "dayFromStart": 4,
+            "text": "整体回归一遍，收尾"
+          }
+        ],
+        "mergedFrom": []
+      },
+      {
+        "kind": "bug",
+        "project": "商城前台",
+        "title": "点「全部应用」后按钮状态不变",
+        "content": "",
+        "cause": "保存只改了内存里的值，没有写回接口\n刷新后按接口里的旧值画，又变回旧状态",
+        "fix": "保存时先写回接口\n写成功后重新拉取配置再刷新按钮",
+        "code": [
+          {
+            "file": "src/settings/apply.ts",
+            "lang": "ts",
+            "text": "// 先写回接口再改本地：原来只改了内存，刷新后又变回旧值\nawait api.saveConfig(next)\n// 以接口返回的配置为准刷新按钮状态\nsetConfig(await api.getConfig())"
+          }
+        ],
+        "link": "",
+        "status": "done",
+        "symptom": "点完「全部应用」按钮还是灰的，刷新后设置也变回去",
+        "verify": "改完点应用再刷新，设置和按钮状态都对",
+        "impact": "",
+        "remaining": "",
+        "help": "",
+        "topic": "",
+        "approach": "",
+        "progress": [
+          {
+            "dayFromStart": 0,
+            "text": "先在列表页改完，定下做法"
+          },
+          {
+            "dayFromStart": 2,
+            "text": "接上详情和订单，补了边界情况"
+          },
+          {
+            "dayFromStart": 4,
+            "text": "整体回归一遍，收尾"
+          }
+        ],
+        "mergedFrom": []
+      },
+      {
+        "kind": "need",
+        "project": "管理后台",
+        "title": "购物车数量与结算页保持一致",
+        "content": "加购、改数量和结算都以服务端返回的数量为准\n切页面回来时重新拉一次购物车，不再出现两个数字",
+        "cause": "",
+        "fix": "",
+        "code": [
+          {
+            "file": "src/cart/store.ts",
+            "lang": "ts",
+            "text": "// 以服务端返回的数量为准，不再本地加减\nconst res = await api.addToCart(item)\nsetCount(res.count)\n\n// 页面重新可见时刷新一次，切回来两处数字一致\ndocument.addEventListener('visibilitychange', () => {\n  if (!document.hidden) void refreshCart()\n})"
+          }
+        ],
+        "link": "",
+        "status": "done",
+        "symptom": "",
+        "verify": "加购、改数量、切页面回来各试了一遍，两处数字一致",
+        "impact": "购物车多一次请求，弱网下切回来会晚半秒刷新",
+        "remaining": "",
+        "help": "",
+        "topic": "管理后台·购物车数量一致",
+        "approach": "数量只认服务端返回的，前端不再自己加减；离开页面再回来时重新拉一次",
+        "progress": [
+          {
+            "dayFromStart": 0,
+            "text": "先在列表页改完，定下做法"
+          },
+          {
+            "dayFromStart": 2,
+            "text": "接上详情和订单，补了边界情况"
+          },
+          {
+            "dayFromStart": 4,
+            "text": "整体回归一遍，收尾"
+          }
+        ],
+        "mergedFrom": []
+      },
+      {
+        "kind": "need",
+        "project": "管理后台",
+        "title": "商品列表首屏加载骨架",
+        "content": "首次加载时先显示和真实行等高的占位块\n列表页做完了，详情页还没接",
+        "cause": "",
+        "fix": "",
+        "code": [],
+        "link": "",
+        "status": "doing",
+        "symptom": "",
+        "verify": "",
+        "impact": "",
+        "remaining": "详情页的占位块还没做",
+        "help": "",
+        "topic": "管理后台·首屏加载骨架",
+        "approach": "先画和真实行等高的占位块，数据回来原地替换，页面不跳",
+        "progress": [
+          {
+            "dayFromStart": 0,
+            "text": "先在列表页改完，定下做法"
+          },
+          {
+            "dayFromStart": 2,
+            "text": "接上详情和订单，补了边界情况"
+          },
+          {
+            "dayFromStart": 4,
+            "text": "整体回归一遍，收尾"
+          }
+        ],
+        "mergedFrom": []
+      },
+      {
+        "kind": "bug",
+        "project": "管理后台",
+        "title": "设置弹窗打开时先闪在左上角",
+        "content": "",
+        "cause": "弹窗挂载时还没拿到定位用的锚点\n第一帧按默认位置画在左上角，下一帧才跳到中间",
+        "fix": "等挂载完成、量到尺寸后再显示，打开就在中间",
+        "code": [
+          {
+            "file": "src/ui/Dialog.tsx",
+            "lang": "diff",
+            "text": "-  const [ready, setReady] = useState(true)\n+  // 量到尺寸前先不显示，避免第一帧画在左上角\n+  const [ready, setReady] = useState(false)"
+          }
+        ],
+        "link": "",
+        "status": "done",
+        "symptom": "打开设置时弹窗先在左上角闪一下再跳到中间",
+        "verify": "连续开关二十次没再闪",
+        "impact": "所有弹窗打开会晚一帧显示，肉眼看不出",
+        "remaining": "",
+        "help": "",
+        "topic": "",
+        "approach": "",
+        "progress": [
+          {
+            "dayFromStart": 0,
+            "text": "先在列表页改完，定下做法"
+          },
+          {
+            "dayFromStart": 2,
+            "text": "接上详情和订单，补了边界情况"
+          },
+          {
+            "dayFromStart": 4,
+            "text": "整体回归一遍，收尾"
+          }
+        ],
+        "mergedFrom": []
+      }
+    ]
+  },
+  {
+    "grain": "day",
+    "daysAgo": 2,
+    "source": "tasks",
+    "projectNames": ["商城前台", "管理后台"],
+    "taskCount": 6,
+    "reportCount": 0,
+    "items": [
+      {
+        "kind": "need",
+        "project": "商城前台",
+        "title": "价格显示统一保留两位小数",
+        "content": "列表、详情和订单都改用同一个价格格式化入口",
+        "cause": "",
+        "fix": "",
+        "code": [
+          {
+            "file": "src/utils/price.ts",
+            "lang": "ts",
+            "text": "// 列表、详情、订单共用：统一两位小数\nexport const formatPrice = (n: number) => `¥${n.toFixed(2)}`"
+          }
+        ],
+        "link": "",
+        "status": "done",
+        "symptom": "",
+        "verify": "整数、一位小数、三位小数三种价格都看过",
+        "impact": "",
+        "remaining": "",
+        "help": "",
+        "topic": "商城前台·价格格式统一",
+        "approach": "所有显示价格的地方走同一个格式化入口，不各写各的",
+        "progress": [],
+        "mergedFrom": []
+      },
+      {
+        "kind": "need",
+        "project": "商城前台",
+        "title": "搜索框支持拼音首字母",
+        "content": "输入拼音首字母也能匹配商品名，例如输入 sj 能搜到「手机」",
+        "cause": "",
+        "fix": "",
+        "code": [],
+        "link": "",
+        "status": "done",
+        "symptom": "",
+        "verify": "",
+        "impact": "",
+        "remaining": "",
+        "help": "多音字按哪个读音匹配，需要产品定",
+        "topic": "商城前台·拼音首字母搜索",
+        "approach": "建索引时给商品名多存一份拼音首字母，输入时两份一起比",
+        "progress": [],
+        "mergedFrom": []
+      },
+      {
+        "kind": "bug",
+        "project": "商城前台",
+        "title": "接口超时后页面一直转圈",
+        "content": "",
+        "cause": "超时的请求没有走统一的错误处理，加载状态没被清掉\n还没确定是哪几个接口绕开了统一的请求入口",
+        "fix": "",
+        "code": [],
+        "link": "",
+        "status": "done",
+        "symptom": "网络慢时页面一直转圈，不报错也不能重试",
+        "verify": "",
+        "impact": "",
+        "remaining": "",
+        "help": "",
+        "topic": "",
+        "approach": "",
+        "progress": [],
+        "mergedFrom": []
+      },
+      {
+        "kind": "need",
+        "project": "管理后台",
+        "title": "搜索框支持拼音首字母",
+        "content": "输入拼音首字母也能匹配商品名，例如输入 sj 能搜到「手机」",
+        "cause": "",
+        "fix": "",
+        "code": [],
+        "link": "",
+        "status": "done",
+        "symptom": "",
+        "verify": "",
+        "impact": "",
+        "remaining": "",
+        "help": "多音字按哪个读音匹配，需要产品定",
+        "topic": "管理后台·拼音首字母搜索",
+        "approach": "建索引时给商品名多存一份拼音首字母，输入时两份一起比",
+        "progress": [],
+        "mergedFrom": []
+      },
+      {
+        "kind": "need",
+        "project": "管理后台",
+        "title": "购物车数量与结算页保持一致",
+        "content": "加购、改数量和结算都以服务端返回的数量为准\n切页面回来时重新拉一次购物车，不再出现两个数字",
+        "cause": "",
+        "fix": "",
+        "code": [
+          {
+            "file": "src/cart/store.ts",
+            "lang": "ts",
+            "text": "// 以服务端返回的数量为准，不再本地加减\nconst res = await api.addToCart(item)\nsetCount(res.count)\n\n// 页面重新可见时刷新一次，切回来两处数字一致\ndocument.addEventListener('visibilitychange', () => {\n  if (!document.hidden) void refreshCart()\n})"
+          }
+        ],
+        "link": "",
+        "status": "done",
+        "symptom": "",
+        "verify": "加购、改数量、切页面回来各试了一遍，两处数字一致",
+        "impact": "购物车多一次请求，弱网下切回来会晚半秒刷新",
+        "remaining": "",
+        "help": "",
+        "topic": "管理后台·购物车数量一致",
+        "approach": "数量只认服务端返回的，前端不再自己加减；离开页面再回来时重新拉一次",
+        "progress": [],
+        "mergedFrom": []
+      },
+      {
+        "kind": "bug",
+        "project": "管理后台",
+        "title": "点「全部应用」后按钮状态不变",
+        "content": "",
+        "cause": "保存只改了内存里的值，没有写回接口\n刷新后按接口里的旧值画，又变回旧状态",
+        "fix": "保存时先写回接口\n写成功后重新拉取配置再刷新按钮",
+        "code": [
+          {
+            "file": "src/settings/apply.ts",
+            "lang": "ts",
+            "text": "// 先写回接口再改本地：原来只改了内存，刷新后又变回旧值\nawait api.saveConfig(next)\n// 以接口返回的配置为准刷新按钮状态\nsetConfig(await api.getConfig())"
+          }
+        ],
+        "link": "",
+        "status": "done",
+        "symptom": "点完「全部应用」按钮还是灰的，刷新后设置也变回去",
+        "verify": "改完点应用再刷新，设置和按钮状态都对",
+        "impact": "",
+        "remaining": "",
+        "help": "",
+        "topic": "",
+        "approach": "",
+        "progress": [],
+        "mergedFrom": []
+      }
+    ]
+  },
+  {
+    "grain": "day",
+    "daysAgo": 1,
+    "source": "tasks",
+    "projectNames": ["商城前台"],
+    "taskCount": 3,
+    "reportCount": 0,
+    "items": [
+      {
+        "kind": "need",
+        "project": "商城前台",
+        "title": "购物车数量与结算页保持一致",
+        "content": "加购、改数量和结算都以服务端返回的数量为准\n切页面回来时重新拉一次购物车，不再出现两个数字",
+        "cause": "",
+        "fix": "",
+        "code": [
+          {
+            "file": "src/cart/store.ts",
+            "lang": "ts",
+            "text": "// 以服务端返回的数量为准，不再本地加减\nconst res = await api.addToCart(item)\nsetCount(res.count)\n\n// 页面重新可见时刷新一次，切回来两处数字一致\ndocument.addEventListener('visibilitychange', () => {\n  if (!document.hidden) void refreshCart()\n})"
+          }
+        ],
+        "link": "",
+        "status": "done",
+        "symptom": "",
+        "verify": "加购、改数量、切页面回来各试了一遍，两处数字一致",
+        "impact": "购物车多一次请求，弱网下切回来会晚半秒刷新",
+        "remaining": "",
+        "help": "",
+        "topic": "商城前台·购物车数量一致",
+        "approach": "数量只认服务端返回的，前端不再自己加减；离开页面再回来时重新拉一次",
+        "progress": [],
+        "mergedFrom": []
+      },
+      {
+        "kind": "need",
+        "project": "商城前台",
+        "title": "商品列表首屏加载骨架",
+        "content": "首次加载时先显示和真实行等高的占位块\n列表页做完了，详情页还没接",
+        "cause": "",
+        "fix": "",
+        "code": [],
+        "link": "",
+        "status": "doing",
+        "symptom": "",
+        "verify": "",
+        "impact": "",
+        "remaining": "详情页的占位块还没做",
+        "help": "",
+        "topic": "商城前台·首屏加载骨架",
+        "approach": "先画和真实行等高的占位块，数据回来原地替换，页面不跳",
+        "progress": [],
+        "mergedFrom": []
+      },
+      {
+        "kind": "bug",
+        "project": "商城前台",
+        "title": "点「全部应用」后按钮状态不变",
+        "content": "",
+        "cause": "保存只改了内存里的值，没有写回接口\n刷新后按接口里的旧值画，又变回旧状态",
+        "fix": "保存时先写回接口\n写成功后重新拉取配置再刷新按钮",
+        "code": [
+          {
+            "file": "src/settings/apply.ts",
+            "lang": "ts",
+            "text": "// 先写回接口再改本地：原来只改了内存，刷新后又变回旧值\nawait api.saveConfig(next)\n// 以接口返回的配置为准刷新按钮状态\nsetConfig(await api.getConfig())"
+          }
+        ],
+        "link": "",
+        "status": "done",
+        "symptom": "点完「全部应用」按钮还是灰的，刷新后设置也变回去",
+        "verify": "改完点应用再刷新，设置和按钮状态都对",
+        "impact": "",
+        "remaining": "",
+        "help": "",
+        "topic": "",
+        "approach": "",
+        "progress": [],
+        "mergedFrom": []
+      }
+    ]
+  },
+  {
+    "grain": "day",
+    "daysAgo": 1,
+    "source": "tasks",
+    "projectNames": ["商城前台", "管理后台"],
+    "taskCount": 6,
+    "reportCount": 0,
+    "items": [
+      {
+        "kind": "need",
+        "project": "商城前台",
+        "title": "商品列表首屏加载骨架",
+        "content": "首次加载时先显示和真实行等高的占位块\n列表页做完了，详情页还没接",
+        "cause": "",
+        "fix": "",
+        "code": [],
+        "link": "",
+        "status": "doing",
+        "symptom": "",
+        "verify": "",
+        "impact": "",
+        "remaining": "详情页的占位块还没做",
+        "help": "",
+        "topic": "商城前台·首屏加载骨架",
+        "approach": "先画和真实行等高的占位块，数据回来原地替换，页面不跳",
+        "progress": [],
+        "mergedFrom": []
+      },
+      {
+        "kind": "need",
+        "project": "商城前台",
+        "title": "价格显示统一保留两位小数",
+        "content": "列表、详情和订单都改用同一个价格格式化入口",
+        "cause": "",
+        "fix": "",
+        "code": [
+          {
+            "file": "src/utils/price.ts",
+            "lang": "ts",
+            "text": "// 列表、详情、订单共用：统一两位小数\nexport const formatPrice = (n: number) => `¥${n.toFixed(2)}`"
+          }
+        ],
+        "link": "",
+        "status": "done",
+        "symptom": "",
+        "verify": "整数、一位小数、三位小数三种价格都看过",
+        "impact": "",
+        "remaining": "",
+        "help": "",
+        "topic": "商城前台·价格格式统一",
+        "approach": "所有显示价格的地方走同一个格式化入口，不各写各的",
+        "progress": [],
+        "mergedFrom": []
+      },
+      {
+        "kind": "bug",
+        "project": "商城前台",
+        "title": "设置弹窗打开时先闪在左上角",
+        "content": "",
+        "cause": "弹窗挂载时还没拿到定位用的锚点\n第一帧按默认位置画在左上角，下一帧才跳到中间",
+        "fix": "等挂载完成、量到尺寸后再显示，打开就在中间",
+        "code": [
+          {
+            "file": "src/ui/Dialog.tsx",
+            "lang": "diff",
+            "text": "-  const [ready, setReady] = useState(true)\n+  // 量到尺寸前先不显示，避免第一帧画在左上角\n+  const [ready, setReady] = useState(false)"
+          }
+        ],
+        "link": "",
+        "status": "done",
+        "symptom": "打开设置时弹窗先在左上角闪一下再跳到中间",
+        "verify": "连续开关二十次没再闪",
+        "impact": "所有弹窗打开会晚一帧显示，肉眼看不出",
+        "remaining": "",
+        "help": "",
+        "topic": "",
+        "approach": "",
+        "progress": [],
+        "mergedFrom": []
+      },
+      {
+        "kind": "need",
+        "project": "管理后台",
+        "title": "价格显示统一保留两位小数",
+        "content": "列表、详情和订单都改用同一个价格格式化入口",
+        "cause": "",
+        "fix": "",
+        "code": [
+          {
+            "file": "src/utils/price.ts",
+            "lang": "ts",
+            "text": "// 列表、详情、订单共用：统一两位小数\nexport const formatPrice = (n: number) => `¥${n.toFixed(2)}`"
+          }
+        ],
+        "link": "",
+        "status": "done",
+        "symptom": "",
+        "verify": "整数、一位小数、三位小数三种价格都看过",
+        "impact": "",
+        "remaining": "",
+        "help": "",
+        "topic": "管理后台·价格格式统一",
+        "approach": "所有显示价格的地方走同一个格式化入口，不各写各的",
+        "progress": [],
+        "mergedFrom": []
+      },
+      {
+        "kind": "need",
+        "project": "管理后台",
+        "title": "搜索框支持拼音首字母",
+        "content": "输入拼音首字母也能匹配商品名，例如输入 sj 能搜到「手机」",
+        "cause": "",
+        "fix": "",
+        "code": [],
+        "link": "",
+        "status": "done",
+        "symptom": "",
+        "verify": "",
+        "impact": "",
+        "remaining": "",
+        "help": "多音字按哪个读音匹配，需要产品定",
+        "topic": "管理后台·拼音首字母搜索",
+        "approach": "建索引时给商品名多存一份拼音首字母，输入时两份一起比",
+        "progress": [],
+        "mergedFrom": []
+      },
+      {
+        "kind": "bug",
+        "project": "管理后台",
+        "title": "接口超时后页面一直转圈",
+        "content": "",
+        "cause": "超时的请求没有走统一的错误处理，加载状态没被清掉\n还没确定是哪几个接口绕开了统一的请求入口",
+        "fix": "",
+        "code": [],
+        "link": "",
+        "status": "done",
+        "symptom": "网络慢时页面一直转圈，不报错也不能重试",
+        "verify": "",
+        "impact": "",
+        "remaining": "",
+        "help": "",
+        "topic": "",
+        "approach": "",
+        "progress": [],
+        "mergedFrom": []
+      }
+    ]
+  }
+]
