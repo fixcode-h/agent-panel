@@ -214,6 +214,15 @@ export const UI_SHARD_COVERS = {
     'shared/mcp-proxy/',
     'shared/api-contract/mcp-proxy.ts',
   ],
+  // 设置「挂载到 Agent」（ADR 0108）：挂载、卸下、被改过先问、面板目录的 AGENTS.md
+  '05e-mounts': [
+    'web/src/components/settings/mounts/',
+    'web/src/lib/demo/demo-mounts.ts',
+    'shared/mounts/',
+    'shared/shared-doc/',
+    'shared/api-contract/mounts.ts',
+    'shared/api-contract/shared-doc.ts',
+  ],
   '06-settings-agent': [
     'web/src/components/settings/',
     'web/src/components/ai-window/',

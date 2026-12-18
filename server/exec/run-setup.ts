@@ -41,6 +41,8 @@ import { projectMcpForRun } from '../mcp-library/run.ts'
 import { pluginMcpForRun } from '../plugins/declared-mcp.ts'
 import type { createFileEvents } from './file-events.ts'
 import { globalDocFor } from '../deploy.ts'
+import { isMounted } from '../mounts/index.ts'
+import { IN_PANEL_NOTE } from '../../shared/mounts/block.ts'
 
 /** 定下这次调用的角色、CLI、目录和模型；不能跑时给出写给用户的原因 */
 export async function resolveTarget(ctx: RealContext, call: AgentCall) {
@@ -121,6 +123,8 @@ export async function prepareLaunch(
   const instructions = [
     // 设置 →「部署」的全局说明：默认不写进 CLI 的目录，每次启动随系统提示词带上（放最前，各角色共用的前缀能命中缓存）
     await globalDocFor(cliId),
+    // 用户把面板挂到了这个 Agent 上（ADR 0108）：它的全局说明里有一段指到面板目录的指引，那是给面板外用的，这里叫它跳过
+    (await isMounted(cliId)) ? IN_PANEL_NOTE : '',
     role,
     promptUserNameRules(settings.userName),
     // 没有系统提示词参数的 CLI 不放进角色段：接在新会话任务描述的后面（compose-input.ts），角色段只放角色

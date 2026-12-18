@@ -120,8 +120,8 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   '你在技能详情里点「安装到 Agent」时复制一份过去，之后归你':
     'A copy is placed there when you click "Install to agent" on a skill. After that the copy is yours',
   它自己的技能和命令: 'Its own skills and commands',
-  '不新写：只清面板旧版本部署进去、没改过的那份':
-    'Nothing new is written: only the unchanged copy deployed by older panel versions is removed',
+  '你在「挂载到 Agent」里挂载时写一段指引（只有面板目录的路径），卸下时删掉；面板旧版本部署进去、没改过的整份会清掉':
+    'Written when you mount the panel in "Mount to agents": a short pointer holding only the panel folder path, removed on unmount. A whole file deployed by an older panel version is cleaned up if unchanged.',
   每次执行: 'Every run',
   '用自定义 API 时': 'With a custom API',
   '登录、切换账号时': 'On sign-in or account switch',

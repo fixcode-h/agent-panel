@@ -106,6 +106,9 @@ import { trashContract } from '@shared/api-contract/trash'
 import { turnOutputsContract } from '@shared/api-contract/turn-outputs'
 import { jobsContract } from '@shared/api-contract/jobs'
 import { skillsContract } from '@shared/api-contract/skills'
+import { mountsContract } from '@shared/api-contract/mounts'
+import { sharedDocContract } from '@shared/api-contract/shared-doc'
+import type { SharedDocSave } from '@shared/shared-doc/schema'
 import type { SkillActivationInput } from '@shared/skills/activation'
 import { call } from './api/call'
 import type { ChangeScope } from '@shared/conv-changes'
@@ -941,6 +944,13 @@ export const api = {
   saveDeploy: (c: DeployConfig) => request<DeployState>('/deploy', json('PUT', c)),
   runDeploy: (r: DeployRun) => request<{ result: DeployResult; state: DeployState }>('/deploy/run', json('POST', r)),
   optimizeGlobalDoc: (input: GlobalDocOptimize) => request<DocJob>('/deploy/optimize', json('POST', input)),
+  // 挂载到 Agent、面板目录里给面板外 Agent 读的 AGENTS.md（ADR 0108）
+  mounts: () => call(mountsContract.list),
+  mountAgent: (cli: string, force = false) => call(mountsContract.mount, { body: { cli, force } }),
+  unmountAgent: (cli: string, force = false) => call(mountsContract.unmount, { body: { cli, force } }),
+  unmountAllAgents: () => call(mountsContract.unmountAll),
+  sharedDoc: () => call(sharedDocContract.state),
+  saveSharedDoc: (b: SharedDocSave) => call(sharedDocContract.save, { body: b }),
   docJob: (id: string) => request<DocJob>(`/doc-jobs/${id}`),
   aiFix: (input: Partial<FixInput> & { title: string }) => request<FixStart>('/ai-fix', json('POST', input)),
   stopDocJob: (id: string) => request<DocJob>(`/doc-jobs/${id}/stop`, { method: 'POST' }),

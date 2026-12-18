@@ -51,3 +51,6 @@ export const McpSection = lazy(() =>
 export const AgentToolsSection = lazy(() =>
   import('@/components/settings/agent-tools/AgentToolsSection').then((m) => ({ default: m.AgentToolsSection })),
 )
+export const MountsSection = lazy(() =>
+  import('@/components/settings/mounts/MountsSection').then((m) => ({ default: m.MountsSection })),
+)

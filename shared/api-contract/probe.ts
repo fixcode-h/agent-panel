@@ -22,6 +22,8 @@ import { toolGatewayContract as TG } from './tool-gateway.ts'
 import { mcpProxyContract as MP } from './mcp-proxy.ts'
 import { knowledgeContract as KN } from './knowledge.ts'
 import { commandRulesContract as CR } from './command-rules.ts'
+import { mountsContract as MT } from './mounts.ts'
+import { sharedDocContract as SD } from './shared-doc.ts'
 
 /** 发一个请求、拿回解析好的 JSON（204 时是 undefined）；失败直接抛 */
 export type ProbeFetch = (method: string, url: string, body?: unknown) => Promise<unknown>
@@ -181,6 +183,11 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
     await hit(A.skillPushes, { params: { name: one } })
   }
   await hit(A.setSkillLimit, { body: { tokens: skills.limit } })
+
+  // 挂载到 Agent：只读列表（挂载会写 Agent 的全局说明，不探）；面板目录的 AGENTS.md 读一份、技能名单原样存回去
+  await hit(MT.list)
+  const doc = (await hit(SD.state)) as { skills: { name: string; listed: boolean; blocked?: string }[] }
+  await hit(SD.save, { body: { skillsOff: doc.skills.filter((x) => !x.blocked && !x.listed).map((x) => x.name) } })
 
   return { checked, problems }
 }

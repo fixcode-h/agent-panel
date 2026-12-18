@@ -43,7 +43,7 @@ import { DESTINATION_PATHS, demoDestinationLessons, demoDestinations, knowledgeW
 import { learnResultText } from '@shared/experience'
 import { demoChatMemory } from './demo-chat-memory'
 import { demoCliPackages } from './demo-packages'
-import { demoLibrary, demoPanelCommands } from './demo-library'
+import { demoBundledSkills, demoLibrary, demoPanelCommands } from './demo-library'
 import {
   projectSkillRepos,
   skillIssues,
@@ -199,6 +199,7 @@ import { demoBgJobs } from './demo-bg-jobs'
 import { demoToolGateway } from './demo-tool-gateway'
 import { demoMcpProxy } from './demo-mcp-proxy'
 import { demoDeploy } from './demo-deploy'
+import { demoMounts, demoSharedDoc } from './demo-mounts'
 import { demoProjectMcp } from './demo-project-mcp'
 import { demoBrowserExt, demoStyles } from './demo-styles'
 import { agentDeleteError, checkWorkflow, workflowDeleteError } from '@shared/validate'
@@ -2091,6 +2092,8 @@ async function route(method: string, url: string, body: unknown): Promise<unknow
     return method === 'PUT' ? saveDemoDoc(id, body) : demoDocs(id, p.path)
   }
   if (res === 'deploy') return demoDeploy(method, id, body, activeClis())
+  if (res === 'mounts') return demoMounts(method, id, body)
+  if (res === 'shared-doc') return demoSharedDoc(method, body, demoBundledSkills())
   if (res === 'custom-tools') return demoCustomTools(method, seg, body)
   if (res === 'program-paths') return demoProgramPaths(method, seg, body)
   if (res === 'agent-tools') return demoAgentTools(method, seg, body, d.agents)

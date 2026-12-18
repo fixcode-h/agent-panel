@@ -234,6 +234,12 @@ const BUNDLED_FILES = import.meta.glob('../../../../skills/*/*/**/*', {
   import: 'default',
   eager: true,
 }) as Record<string, string>
+/** 自带技能的名字、分类和 SKILL.md：面板目录的 AGENTS.md 的技能索引用（demo-mounts.ts） */
+export const demoBundledSkills = () =>
+  Object.entries(BUNDLED).map(([file, md]) => {
+    const [category, name] = file.split('/skills/')[1].split('/')
+    return { name, category, md }
+  })
 const bundledOf = (name: string) => {
   const hit = Object.entries(BUNDLED).find(([file]) => file.split('/skills/')[1].split('/')[1] === name)
   if (!hit) return null

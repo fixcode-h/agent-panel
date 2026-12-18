@@ -13,7 +13,7 @@ test('面板还会在面板外写什么，从 CLI 定义算出来：每次执行
     'mcp-store': 'cleanup',
     'skill-install': 'user',
     library: 'user',
-    'global-doc': 'cleanup',
+    'global-doc': 'user',
   })
   assert.deepEqual(kinds('codex'), {
     'api-config': 'cleanup',
@@ -21,7 +21,7 @@ test('面板还会在面板外写什么，从 CLI 定义算出来：每次执行
     'mcp-store': 'cleanup',
     'skill-install': 'user',
     library: 'user',
-    'global-doc': 'cleanup',
+    'global-doc': 'user',
     'hook-trust': 'cleanup',
   })
   // Pi 的自定义 API 和 MCP 库都经扩展在启动时带（四期）：这两样只剩升级时清旧版本写的那份
@@ -33,7 +33,7 @@ test('面板还会在面板外写什么，从 CLI 定义算出来：每次执行
     'cli-packages': 'user',
     'skill-install': 'user',
     library: 'user',
-    'global-doc': 'cleanup',
+    'global-doc': 'user',
   })
   assert.deepEqual(kinds('commandcode'), {
     'project-mcp': 'run',
@@ -42,7 +42,7 @@ test('面板还会在面板外写什么，从 CLI 定义算出来：每次执行
     'mcp-store': 'user',
     'skill-install': 'user',
     library: 'user',
-    'global-doc': 'cleanup',
+    'global-doc': 'user',
   })
   const everyRun = CLIS.flatMap((d) =>
     outsideWrites(d)

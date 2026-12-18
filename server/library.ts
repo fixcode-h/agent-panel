@@ -36,6 +36,7 @@ import { moveToTrash } from './skills/trash.ts'
 import { setSkillActivation } from './skills/activation.ts'
 import { skillsContract } from '../shared/api-contract/skills.ts'
 import { z } from 'zod'
+import { refreshSharedDoc } from './shared-doc/index.ts'
 
 /**
  * Skills / 命令库（ADR 0104 三期）：用户的技能和自定义命令归面板存（「所有 Agent」ALL_AGENTS）——
@@ -538,6 +539,11 @@ export function libraryApi() {
   const kindOf = (v: unknown): Kind => (v === 'command' ? 'command' : 'skill')
   return (
     new Hono()
+      // 用户的技能增删改之后，给面板外 Agent 读的技能索引跟着重新生成（ADR 0108）
+      .use('*', async (c, next) => {
+        await next()
+        if (c.req.method !== 'GET') void refreshSharedDoc()
+      })
       .get(
         '/',
         guard(async (c) =>

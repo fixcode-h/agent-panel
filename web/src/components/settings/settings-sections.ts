@@ -26,6 +26,7 @@ import {
   Wrench,
   Zap,
   NotebookPen,
+  Link2,
 } from 'lucide-react'
 import type { CliDefinition } from '@shared/clis'
 import { t } from '@shared/i18n'
@@ -61,6 +62,8 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   { id: 'models', label: t('默认 Agent'), icon: Cpu, group: t('Agent 与 AI') },
   // 部署和 API 也是 CLI 的事（写全局说明、放技能；各 CLI 用哪个 API），放在 CLI 二级列表里默认 CLI 下面
   { id: 'deploy', label: t('说明与技能'), icon: Rocket, aliases: ['部署', '全局说明'] },
+  // 让面板外直接运行的 Agent 也读面板的通用约定和技能索引（ADR 0108）
+  { id: 'mounts', label: t('挂载到 Agent'), icon: Link2, aliases: ['挂载', '桌面版 Codex', '共用技能'] },
   { id: 'apis', label: t('API 配置'), icon: KeyRound },
   ...clis.map((c) => ({ id: `cli:${c.id}`, label: c.name, cli: c })),
   { id: 'hooks', label: t('钩子'), icon: Webhook, group: t('Agent 与 AI') },
@@ -123,4 +126,5 @@ export const MERGED_SECTIONS: Record<string, string> = { tags: 'categories' }
 export const sectionOf = (id: string) => KNOWLEDGE_SECTIONS[id] ?? MERGED_SECTIONS[id] ?? id
 
 /** CLI 相关的几页（默认 Agent、部署、API 和各个 CLI）：左栏合成一项「Agent」，右边多一列二级列表 */
-export const cliPage = (s: Section) => s.id === 'models' || s.id === 'deploy' || s.id === 'apis' || !!s.cli
+export const cliPage = (s: Section) =>
+  s.id === 'models' || s.id === 'deploy' || s.id === 'mounts' || s.id === 'apis' || !!s.cli

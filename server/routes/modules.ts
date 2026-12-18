@@ -61,6 +61,8 @@ import { fixApi } from '../fix.ts'
 import { projectSkillsApi } from '../projects/skills.ts'
 import { projectCapabilitiesApi } from '../projects/capabilities.ts'
 import { deployApi } from '../deploy.ts'
+import { sharedDocApi } from '../shared-doc/api.ts'
+import { mountsApi } from '../mounts/api.ts'
 import { webViewApi } from '../web-view/index.ts'
 import { findInstalled } from '../plugins/manager.ts'
 import { serviceOrigin, touchService } from '../plugins/services.ts'
@@ -203,6 +205,8 @@ export function workModules(d: Omit<ModuleDeps, 'memory' | 'updater'>): ApiModul
     // 项目「能力」页：按项目生效的插件、推荐理由和还缺的设置（插件接口 9）
     { prefix: '/project-capabilities', app: projectCapabilitiesApi() },
     { prefix: '/deploy', app: deployApi({ startDoc: docs.start }) },
+    { prefix: '/shared-doc', app: sharedDocApi() },
+    { prefix: '/mounts', app: mountsApi() },
     // 网页页签：本机文件换沙箱地址、外部网址预检、阅读模式（ADR 0068）
     {
       prefix: '/web-view',
