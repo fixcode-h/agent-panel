@@ -14,6 +14,10 @@ import { LatencyCard } from './LatencyCard'
 import { SupportNote } from './SupportNote'
 import { SkillsNote } from './SkillsNote'
 import type { ChildEntry } from '@shared/task'
+import { getCli } from '@shared/clis'
+import { defaultSettings } from '@shared/settings'
+import { chatCliOf } from '@shared/tasks/chat-cli'
+import { useData } from '@/lib/data'
 
 /**
  * 对话页右栏的会话栏（照 Claude Code）：环境、上下文细分、状态（为什么停在这里）、Token 用量、模型响应（首包）、工具调用（改动在右侧文件栏的改动页看）。
@@ -47,6 +51,17 @@ export function SessionBar({
   const scrollRef = useRef<HTMLDivElement>(null)
   const ctx = useSessionContext(task)
   const { def, info } = ctx
+  // 「环境」写下一轮会用的 Agent（和输入框底部选的一致）：对话里换了 Agent 还没发消息、或刚发出还没开始输出时，
+  // 上下文那块仍是上一个会话的（按它算占用），这一行不能跟着写旧的（用户 2026-12-18）
+  const { agents, settings } = useData()
+  const runDef =
+    getCli(
+      chatCliOf(
+        task,
+        agents.find((a) => a.id === task.agentId),
+        settings ?? defaultSettings(),
+      ),
+    ) ?? def
 
   const worktree = task.worktree
   return (
@@ -69,7 +84,7 @@ export function SessionBar({
               }
             >
               {worktree ? t('本机 · 独立分支') : t('本机')}
-              {def && <span className="text-subtle"> · {def.name}</span>}
+              {runDef && <span className="text-subtle"> · {runDef.name}</span>}
             </SessionRow>
             {/* 仓库和分支合成一行（仓库 · 分支）；不是 git 仓库就整行不显示 */}
             {(worktree || info?.isGit) && (

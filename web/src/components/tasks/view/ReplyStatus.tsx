@@ -17,6 +17,7 @@ export function ReplyStatus({
   lastIsTurn,
   chatLabel,
   fallback,
+  run,
   chatWait,
   awaiting,
   noRunningSteps,
@@ -31,6 +32,8 @@ export function ReplyStatus({
   chatLabel: string
   /** 不用角色的对话按 CLI 显示署名 */
   fallback?: ChatRun
+  /** 用角色的对话输入框里选的 Agent / 模型 / 强度：还没输出时的署名照它写 */
+  run?: ChatRun
   chatWait?: ChildWait
   /** CLI 真的停在面板工具上等下一句 */
   awaiting: boolean
@@ -57,7 +60,7 @@ export function ReplyStatus({
           </div>
         ) : (
           // 发出消息、还没有输出时就显示是谁在回复、用的哪个模型，不用等第一段输出
-          <PendingReply fallback={fallback} agentId={task.agentId}>
+          <PendingReply fallback={fallback} run={run} agentId={task.agentId}>
             <div className="flex items-center gap-2 text-body text-muted">
               <Loader2 className="h-4 w-4 animate-spin text-accent-text" />
               <RunPhase task={task} label={t('思考中…')} agentIds={[task.agentId]} onStatus={onStatus} />

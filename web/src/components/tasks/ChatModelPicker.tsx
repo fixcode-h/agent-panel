@@ -10,6 +10,10 @@ import { cn } from '@/lib/utils'
 import { ChipSelect } from '@/components/ui/chip-select'
 import { modelOptions } from '@/components/agents/ModelSelect'
 import { t } from '@shared/i18n'
+import type { Agent, Task, TaskMessage } from '@shared/schema'
+import { withTaskModel } from '@shared/tasks/run'
+import { useAgentView } from '@/lib/agent-view'
+import type { Author } from './Messages'
 
 export type ChatRun = { cli: string; model: string; effort: string }
 
@@ -56,19 +60,45 @@ function effortDefault(def: CliDefinition, model: string, configured: string) {
   return ids[Math.floor(ids.length / 2)]
 }
 
-/** 对话里一条回复的署名：CLI 名字，模型和思考强度（没记模型时是 CLI 自己的默认模型） */
-export function useRunAuthor(run: ChatRun | undefined) {
+/**
+ * 对话里一条回复的署名：CLI 名字，模型和思考强度（没记模型时是 CLI 自己的默认模型）。
+ * 传了 role（用角色的对话）：名字和图标用角色的，CLI、模型、强度仍按这一轮实际跑的写，
+ * 对话里换过 Agent / 模型时回复头跟着显示换过的（用户 2026-12-18：角色配的是 Claude，实际在跑 Codex，回复头却写角色的模型）
+ */
+export function useRunAuthor(run: ChatRun | undefined, role?: { name: string; icon?: string }): Author | undefined {
   const def = useCliDef(run?.cli || undefined)
   const modelName = useModelName()
   if (!run || !def) return undefined
   // 配了映射的显示映射到的模型
   const model = modelName(run.model || def.models.find((m) => m.isDefault)?.id || '', def.id)
   return {
-    name: def.name,
+    name: role?.name ?? def.name,
     cli: def.id,
-    icon: 'sparkles',
+    icon: role?.icon ?? 'sparkles',
+    model: model || undefined,
     // 强度只显示 CLI 的英文取值
-    model: [model, run.effort].filter(Boolean).join(' · '),
+    effort: run.effort || undefined,
+  }
+}
+
+/** 回复署名要用到的对话字段：对话自己换过的 CLI / 模型 / 强度（和服务端 withTaskModel 同一套） */
+type RunTask = Pick<Task, 'mode' | 'agentId'> & Partial<Pick<Task, 'cli' | 'model' | 'effort' | 'sessionCli'>>
+
+/**
+ * 角色说的回复的署名（回复头、吸顶头、还没输出时的占位共用这一个）：
+ * 这条回复记了实际用的 CLI / 模型 / 强度（对话里的回复都记，runner.ts 的 run）就照记的写；
+ * 没记的（工作流节点、旧消息）按对话现在的选择算（withTaskModel），再没有才是角色自己的配置
+ */
+export function useAgentAuthor(task?: RunTask) {
+  const { modelOf } = useAgentView()
+  const effortOf = useEffortOf()
+  return (a: Agent, m?: Pick<TaskMessage, 'run'>): Author => {
+    const r = m?.run
+      ? { ...a, cli: m.run.cli, model: m.run.model, effort: m.run.effort }
+      : task
+        ? withTaskModel(a, task)
+        : a
+    return { name: a.name, cli: r.cli, icon: a.icon, model: modelOf(r), effort: effortOf(r) || undefined }
   }
 }
 

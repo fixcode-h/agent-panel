@@ -4,7 +4,7 @@ import { toast } from '@/lib/toast'
 import { ChevronRight, Loader2, MessageSquareText, RotateCw, X, Workflow as WorkflowIcon, Square } from 'lucide-react'
 import { WaitDots } from './CliAlive'
 import { type Task, type TaskMessage, type TaskStep } from '@shared/schema'
-import { useChatRun, useRunAuthor, type ChatRun } from './ChatModelPicker'
+import { useAgentAuthor, useChatRun, useRunAuthor, type ChatRun } from './ChatModelPicker'
 import { topSteps } from '@shared/flow'
 import { type ChildWait } from '@shared/task'
 import { helperRunning } from '@shared/tasks/helpers'
@@ -17,7 +17,6 @@ import { ConfirmDialog } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/icon-button'
 import { PendingAuthor } from './Messages'
 import { ChatReply } from './FoldedRun'
-import { useAgentView } from '@/lib/agent-view'
 import { LiveStats } from './LiveStats'
 import { StepIcon, TaskStatusIcon } from './TaskStatusIcon'
 
@@ -251,22 +250,29 @@ export function ChatTurnInner({
   )
 }
 
-/** 回复还没开始输出时的署名：按 CLI 显示的对话用现在选的 CLI 和模型，其他对话用 Agent */
+/**
+ * 回复还没开始输出时的署名：和输入框底部选的 Agent / 模型 / 强度同一个算法（useChatRun），
+ * 按 CLI 显示的对话写 CLI 名，用角色的对话写角色名（以前写角色配的模型，对话里换过的看不出来）；工作流用 Agent 自己的
+ */
 export function PendingReply({
   fallback,
+  run,
   agentId,
   children,
 }: {
   fallback?: ChatRun
+  /** 用角色的对话输入框里的选择（空值 = 跟随角色）；不传时（工作流）按角色自己的配置 */
+  run?: ChatRun
   agentId: string
   children: React.ReactNode
 }) {
   const { agents } = useData()
-  const { modelOf } = useAgentView()
-  const cur = useChatRun(fallback ?? { cli: '', model: '', effort: '' }).run
-  const byCli = useRunAuthor(fallback ? cur : undefined)
+  const authorOf = useAgentAuthor()
   const a = agents.find((x) => x.id === agentId)
-  const author = byCli ?? (a ? { name: a.name, cli: a.cli, icon: a.icon, model: modelOf(a) } : undefined)
+  const byRole = !fallback && !!run && !!a
+  const cur = useChatRun(fallback ?? run ?? { cli: '', model: '', effort: '' }, byRole ? a : undefined).run
+  const fromRun = useRunAuthor(fallback || byRole ? cur : undefined, byRole ? a : undefined)
+  const author = fromRun ?? (a ? authorOf(a) : undefined)
   if (!author) return <>{children}</>
   return <PendingAuthor author={author}>{children}</PendingAuthor>
 }
