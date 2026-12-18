@@ -229,7 +229,10 @@ export function registerReadRoutes(s: TasksScope) {
       const body = m.role === 'user' ? withAttachments(m.text, m.attachments) : m.text
       lines.push(`### ${who}\n${body.trim()}`)
     }
-    const name = `${t('会话')}-${task.title.replace(/\s+/g, ' ').slice(0, 40)}.md`
+    // 标题里的方括号拿掉：第一句带附件时标题里有「[图片:x.png]」，文件名带着方括号粘回输入框时
+    // 卡片标记 [文件:名字] 会在名字里的 ] 处断开，落成一段纯文字
+    const title = task.title.replace(/[[\]]/g, ' ').replace(/\s+/g, ' ').trim()
+    const name = `${t('会话')}-${title.slice(0, 40)}.md`
     return c.json(await saveTextUpload(name, clipTranscript(lines.join('\n\n'))), 201)
   })
 

@@ -293,6 +293,12 @@ async function importData(api, db) {
 }
 
 /** 预置数据里那些项目目录建在哪（分片要往项目里写文件时用，例如给运行日志追加几行） */
+/** 一个像素的 PNG：预置附件要一张真的能解码的图 */
+const ONE_PIXEL_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
+
 export const demoHome = (api) => path.join(api.tmp, 'demo-home')
 
 /**
@@ -304,7 +310,15 @@ export async function seedDemo(api, patch) {
   const home = demoHome(api)
   const cart = makeRepos(home)
   const raw = JSON.parse(readFileSync(SEED, 'utf8'))
-  const db = JSON.parse(shiftDates(JSON.stringify(raw.db), raw.snapshotAt).replaceAll(DEMO_HOME, home))
+  // 预置消息里的附件（/demo/uploads/seed/…）指到数据目录里真的有的文件，不然缩略图和大图都是 404
+  const uploads = path.join(api.dataDir, 'uploads/seed')
+  mkdirSync(uploads, { recursive: true })
+  writeFileSync(path.join(uploads, '报错截图.png'), ONE_PIXEL_PNG)
+  const db = JSON.parse(
+    shiftDates(JSON.stringify(raw.db), raw.snapshotAt)
+      .replaceAll(DEMO_HOME, home)
+      .replaceAll('/demo/uploads/seed', uploads.replaceAll('\\', '/')),
+  )
   fixScheduleDates(db.schedules ?? [], raw.db.schedules ?? [], raw.snapshotAt)
   // 「我不在」：一条自动选过的记录挂在第一个项目对话上，总览上看得到、点「去改」能回到那个对话
   const first = db.tasks.find((x) => x.projectId && !x.parentTaskId && !x.archived)
@@ -472,6 +486,8 @@ function addHits(api, db) {
 function addChatDirs(api, db) {
   const chat = db.tasks.find((t) => !t.projectId && t.status === 'done')
   db.tasks.push({ ...structuredClone(chat), id: 'demo-flight', title: '抓网页快照', autoTitle: false })
+  // 每个聊天都有自己的目录（真的聊过就有）：没有的话打开它右栏列文件会报 400
+  for (const t of db.tasks) if (!t.projectId) mkdirSync(path.join(api.dataDir, 'chats', t.id), { recursive: true })
   const dirs = { 'demo-flight': ['snapshot.html', 'assets/app.js'], 'demo-orphan': ['notes.txt'] }
   for (const [id, files] of Object.entries(dirs))
     for (const rel of files) {

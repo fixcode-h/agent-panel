@@ -4,14 +4,40 @@
  * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  */
-import { runShard, TINY_PNG } from './harness.mjs'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { runRealShard, TINY_PNG } from './harness.mjs'
+import { readData, seedDemo, writeData } from './seed/load.mjs'
 import { checkImeAfterChip } from './composer-ime-chip.mjs'
 import { checkImeAfterNewline } from './composer-ime-newline.mjs'
+
+/** 「/」菜单和技能页里要有的技能：真服务端扫目录得来，直接放文件 */
+function seedSlash(api) {
+  const skill = (dir, name, description, body) => {
+    mkdirSync(path.join(dir, name), { recursive: true })
+    writeFileSync(path.join(dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`)
+  }
+  skill(
+    path.join(api.tmp, 'home/.claude/skills'),
+    'frontend-design',
+    '做界面时按设计规范出稿，注意配色、间距和动效',
+    '先看现有页面的风格，再出稿。',
+  )
+  // 技能页（面板自己的技能在数据目录 user-skills/）：换页面的用例等它列出来
+  skill(
+    path.join(api.dataDir, 'user-skills'),
+    'commit-message',
+    '按团队约定写提交说明',
+    '先看 git diff，再写提交说明。',
+  )
+}
 
 /** 文件卡片显示的是路径（带目录分隔符），前面不加 @ */
 const isPathChip = (text) => !!text && !text.startsWith('@') && /[\\/]/.test(text)
 
-await runShard(import.meta.filename, async ({ base, page, check, errors, settle, shotOf, sendNew }) => {
+await runRealShard(import.meta.filename, async ({ base, page, check, errors, settle, shotOf, sendNew, api }) => {
+  await seedDemo(api)
+  seedSlash(api)
   const p = await page({ width: 1440, height: 900 })
   await p.goto(base)
   await check(p, '首页', ['新建任务'])
@@ -35,12 +61,9 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     const e = await page({ width: 1440, height: 900 })
     await e.goto(base)
     await settle(e)
-    await e.evaluate(() => {
-      const k = 'agent-panel-demo-v3'
-      const db = JSON.parse(localStorage.getItem(k) ?? '{}')
-      db.tasks = []
-      localStorage.setItem(k, JSON.stringify(db))
-    })
+    // 各页共用一个服务端：先把对话拿空，这一块查完再原样放回去
+    const kept = await readData(api)
+    await writeData(api, { ...kept, tasks: [] })
     await e.reload()
     const examples = e.locator('[data-home-examples] [data-home-example]')
     await examples
@@ -55,6 +78,8 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     await e.setViewportSize({ width: 390, height: 844 })
     await check(e, '首页-示例-手机宽度', ['试试这些'])
     await e.close()
+    await writeData(api, kept)
+    await p.reload()
   }
   // 总览、计划、角色、工作流这些功能页在最左边的图标栏里（只有图标，名字在读屏名和悬停提示）；
   // 2026-12-10 曾把后五个收进设置，2026-12-11 用户要求放回图标栏
@@ -266,7 +291,8 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
       .waitFor({ timeout: 5000 })
       .catch(() => errors.push('复制对话：没有成功提示'))
     const copied = await p.evaluate(() => navigator.clipboard.readText()).catch(() => '')
-    if (!/\.md\s*$/.test(copied)) errors.push(`复制对话：剪贴板里不是转录文件的路径（${copied || '空'}）`)
+    // 路径里有空格时带着引号（标题里常有空格）
+    if (!/\.md"?\s*$/.test(copied)) errors.push(`复制对话：剪贴板里不是转录文件的路径（${copied || '空'}）`)
     await p.locator('#follow-up').click()
     await p.keyboard.press('Control+V')
     const convChip = p.locator('#follow-up [data-chip="file"]')
@@ -474,63 +500,62 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     await p.goto(base + '#/chat')
     await p.locator('#task-prompt').waitFor({ timeout: 10000 })
     await settle(p)
-    await p.locator('#task-prompt').fill('看看这些文件')
+    // 回复里出现的路径才是要测的：假 CLI 原样回这个文件里的内容
+    const replyFile = path.join(api.tmp, 'paths-reply.md')
+    writeFileSync(
+      replyFile,
+      [
+        '截图：`ui-shots/107-对话-图片气泡.png`',
+        '',
+        '改的是 `src/App.tsx:7`，入口见 [应用入口](src/App.tsx)。',
+        '',
+        '行号范围：`G:\\Work\\Proj\\Source\\Move\\SPCharacterMovementGlobal.cpp:577-588`',
+        '',
+        '配置表：`Project/Designer/Excel/C_FunctionalNPCInfo.xlsx`',
+        '',
+        '不是路径的：`console.log`、`1.2.3`、`https://example.com/a.png`',
+        '',
+        '单独的文件名按代码显示：`Markdown.tsx`',
+        '',
+        '| 位置 | 说明 |',
+        '| --- | --- |',
+        '| `Project/Content/Script/lt_Common_CompanionNPC_Instance.lua:42` | 窄列里一行放下，名字缩略 |',
+      ].join('\n'),
+    )
+    await p.locator('#task-prompt').fill(`看看这些文件 REPLY_FILE(${replyFile})`)
     await sendNew(p, '路径可点')
     await p
       .locator('#task-prompt')
       .waitFor({ state: 'detached', timeout: 20000 })
       .catch(() => errors.push('路径可点：发出后没有打开对话页'))
-    // 等演示的回复写完，免得刷新后接着回复、把补进去的那条挤到中间
-    await p
-      .waitForFunction(
-        () => {
-          const id = decodeURIComponent(location.hash.split('/').pop() ?? '')
-          const d = JSON.parse(localStorage.getItem('agent-panel-demo-v3') ?? '{}')
-          const task = (d.tasks ?? []).find((x) => x.id === id)
-          return !!task && task.status !== 'running'
-        },
-        undefined,
-        { timeout: 20000 },
-      )
-      .catch(() => errors.push('路径可点：演示的回复一直没写完'))
-    // 演示的回复是固定的，往这个对话里补一条带路径的回复（回复里出现的路径才是要测的）。
-    // 在页面脚本运行之前写进 localStorage（addInitScript）：页面卸载时会把内存里的对话写回去，
-    // 直接改 localStorage 再刷新，机器慢时补进去的这条会被盖掉
-    const added = decodeURIComponent(new URL(p.url()).hash.split('/').pop() ?? '')
-    if (!added) errors.push('路径可点：没有找到刚建的对话，补不进回复')
-    await p.addInitScript((id) => {
-      const key = 'agent-panel-demo-v3'
-      const d = JSON.parse(localStorage.getItem(key) ?? '{}')
-      const task = (d.tasks ?? []).find((x) => x.id === id)
-      if (!task || task.messages.some((m) => m.id === 'demo-paths')) return
-      task.messages.push({
-        id: 'demo-paths',
-        role: 'agent',
-        agentId: task.messages.find((m) => m.role === 'agent')?.agentId ?? '',
-        step: '',
-        text: [
-          '截图：`ui-shots/107-对话-图片气泡.png`',
-          '',
-          '改的是 `src/App.tsx:7`，入口见 [应用入口](src/App.tsx)。',
-          '',
-          '行号范围：`G:\\Work\\Proj\\Source\\Move\\SPCharacterMovementGlobal.cpp:577-588`',
-          '',
-          '配置表：`Project/Designer/Excel/C_FunctionalNPCInfo.xlsx`',
-          '',
-          '不是路径的：`console.log`、`1.2.3`、`https://example.com/a.png`',
-          '',
-          '单独的文件名按代码显示：`Markdown.tsx`',
-          '',
-          '| 位置 | 说明 |',
-          '| --- | --- |',
-          '| `Project/Content/Script/lt_Common_CompanionNPC_Instance.lua:42` | 窄列里一行放下，名字缩略 |',
-        ].join('\n'),
-        tools: [],
-        at: new Date().toISOString(),
-      })
-      localStorage.setItem(key, JSON.stringify(d))
-    }, added)
-    await p.reload()
+    // 回复里提到的图片和源码要真的在这个对话的目录里，点开才看得到内容
+    {
+      const id = decodeURIComponent(new URL(p.url()).hash.split('/').pop() ?? '')
+      // 聊天的目录在数据目录 chats/<对话编号>
+      const dir = id ? path.join(api.dataDir, 'chats', id) : ''
+      if (!dir) errors.push('路径可点：找不到这个对话的目录，放不了回复里提到的文件')
+      else {
+        mkdirSync(path.join(dir, 'ui-shots'), { recursive: true })
+        mkdirSync(path.join(dir, 'src'), { recursive: true })
+        writeFileSync(path.join(dir, 'ui-shots/107-对话-图片气泡.png'), TINY_PNG)
+        writeFileSync(
+          path.join(dir, 'src/App.tsx'),
+          [
+            "import { useState } from 'react'",
+            "import { Cart } from './cart'",
+            '',
+            'export function App() {',
+            '  const [open, setOpen] = useState(false)',
+            '  const toggle = () => setOpen(!open)',
+            '  return (',
+            '    <main onClick={toggle}>{open ? <Cart /> : null}</main>',
+            '  )',
+            '}',
+            '',
+          ].join('\n'),
+        )
+      }
+    }
     // 文件标记：图标 + 文件名 + 灰色扩展名，路径在 data-path 上（web/src/lib/file-path.ts 的 fileRefHtml）
     const mdPath = p.locator('.chat-md .file-ref')
     await mdPath
