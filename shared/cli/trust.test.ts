@@ -42,4 +42,15 @@ test('版本门槛：本机版本低于钩子要的版本时列出来，够了�
   )
   assert.deepEqual(versionShortfalls(pi, '1.5.0'), [])
   assert.deepEqual(versionShortfalls(pi, undefined), [])
+  // Codex：0.128 整个钩子不装；0.130 钩子装、只差改写命令；0.163 什么都不缺（用户 2026-12-18 截图 0.163 被说成装不上）
+  const codex = getCli('codex')!
+  assert.deepEqual(
+    versionShortfalls(codex, 'codex-cli 0.128.0').map((n) => n.min),
+    ['0.129.0'],
+  )
+  assert.deepEqual(
+    versionShortfalls(codex, 'codex-cli 0.130.0').map((n) => n.min),
+    ['0.131.0'],
+  )
+  assert.deepEqual(versionShortfalls(codex, 'codex-cli 0.163.0'), [])
 })
