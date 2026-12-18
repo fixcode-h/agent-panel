@@ -84,4 +84,11 @@ export const catalogContract = {
   createSchedule: endpoint({ method: 'POST', path: '/schedules', body: ScheduleInput, res: Schedule }),
   updateSchedule: endpoint({ method: 'PUT', path: '/schedules/:id', body: ScheduleInput, res: Schedule }),
   deleteSchedule: endpoint({ method: 'DELETE', path: '/schedules/:id', res: NoContent }),
+  /** 立即执行一次：taskId 是新建的对话，没起来时是空串、原因在 schedule.lastError */
+  runSchedule: endpoint({
+    method: 'POST',
+    path: '/schedules/:id/run',
+    body: z.object({}),
+    res: z.object({ schedule: Schedule, taskId: z.string() }),
+  }),
 }

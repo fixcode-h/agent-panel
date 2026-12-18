@@ -4,9 +4,14 @@
  *
  * 只给测试用，正式代码不要引入。会建一个分类、一个标签、一个角色副本，走完都删掉；
  * 建一个全局的自建工具再删掉；技能改一下再恢复默认；给第一个项目记一条教训，删一个对话再从回收站恢复；建一个风格再删掉；工作总结的项目配置原样存回去。
+ * 数据和清理只读占用、内存、清理清单，导出一份配置（不清、不导入）；Chat 记忆记一条再删掉、「关于我」原样存回去；
+ * 页面外会话的提问只读列表、把一个探查用会话的开关设成关。
  * 钩子只读列表、最近触发和校验，不建钩子（建了会在真机的对话里触发）。工具网关只读记录和能力表，模式原样存回去；外部服务代理的开关原样存回去。
  */
 import { catalogContract as C } from './catalog.ts'
+import { dataContract as D } from './data.ts'
+import { chatMemoryContract as CM } from './chat-memory.ts'
+import { asksContract as AK } from './asks.ts'
 import { contractProblems, urlOf, type Endpoint, type Query } from './define.ts'
 import { projectsContract as P } from './projects.ts'
 import { tasksContract as T } from './tasks.ts'
@@ -187,6 +192,24 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   await hit(MT.list)
   const doc = (await hit(SD.state)) as { skills: { name: string; listed: boolean; blocked?: string }[] }
   await hit(SD.save, { body: { skillsOff: doc.skills.filter((x) => !x.blocked && !x.listed).map((x) => x.name) } })
+
+  // 数据和清理：只读的几个，加一次只导出配置（清理和导入会动数据，不探）
+  await hit(D.usage)
+  await hit(D.memory)
+  await hit(D.cleanup)
+  await hit(D.worktrees)
+  await hit(D.export, { query: { kinds: 'config' } })
+
+  // Chat 记忆：记一条再删掉，「关于我」原样存回去
+  const mem = (await hit(CM.view)) as { about: string; items: { id: string; text: string }[] }
+  await hit(CM.saveAbout, { body: { about: mem.about } })
+  const added = (await hit(CM.add, { body: { text: '契约探查：记一条长期偏好' } })) as typeof mem
+  const mine = added.items.find((x) => x.text.includes('契约探查'))
+  if (mine) await hit(CM.forget, { params: { id: mine.id } })
+
+  // 页面外会话的提问：一个没人用的会话，列表是空的，开关设成关
+  await hit(AK.list, { query: { scope: 'contract-probe' } })
+  await hit(AK.flag, { body: { scope: 'contract-probe', askUser: false } })
 
   return { checked, problems }
 }

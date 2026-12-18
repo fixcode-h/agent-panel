@@ -48,6 +48,7 @@ import {
 import { probeTrigger, type TriggerProbe } from './triggers.ts'
 import { t } from '../../shared/i18n.ts'
 import { createCollection } from '../store.ts'
+import { resourceChanged } from '../page-events.ts'
 import { webhookPayload } from '../webhook.ts'
 import { notifySchedule } from '../hooks/notify.ts'
 import { log } from '../log.ts'
@@ -108,7 +109,8 @@ export function schedulesApi(deps: {
   /** 检查触发条件：默认真的去读目录、问远端、跑命令（server/schedules/triggers.ts），单测注入假的 */
   probe?: typeof probeTrigger
 }) {
-  const store = createCollection('schedules.json', Schedule)
+  // 每次写入都告诉页面：到点启动、错过、检查触发条件都会改记录，计划页和提醒不用再定时来问
+  const store = createCollection('schedules.json', Schedule, undefined, () => resourceChanged('schedules'))
   const routes = new Hono()
   /** 上一轮轮询还没做完时不重入：启动一条计划可能慢，重叠起来会把同一条计划启动两次 */
   let ticking = false

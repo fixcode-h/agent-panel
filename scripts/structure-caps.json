@@ -49,7 +49,7 @@
     "web/src/components/usage/UsageSection.tsx::UsageSection": 580,
     "web/src/components/workflows/WorkflowDetail.tsx::WorkflowDetail": 360,
     "web/src/pages/AgentsPage.tsx::AgentsPage": 430,
-    "web/src/pages/SchedulesPage.tsx::SchedulesPage": 400,
+    "web/src/pages/SchedulesPage.tsx::SchedulesPage": 380,
     "web/src/pages/SummaryPage.tsx::SummaryPage": 380
   },
   "flatFiles": {
@@ -492,12 +492,8 @@
     "web/src/components/tasks/task-view-children.ts": 1,
     "web/src/lib/app-update.ts": 1,
     "web/src/lib/data.tsx": 1,
-    "web/src/lib/owned-runs.ts": 1,
-    "web/src/lib/schedule-alerts.ts": 1,
     "web/src/lib/useNow.ts": 1,
-    "web/src/lib/useRunUsage.ts": 1,
-    "web/src/pages/OverviewPage.tsx": 1,
-    "web/src/pages/SchedulesPage.tsx": 1
+    "web/src/lib/useRunUsage.ts": 1
   },
   "liveFallback": 10,
   "requests": {
@@ -509,7 +505,7 @@
     "web/src/lib/api-net.ts": 1,
     "web/src/lib/api-paths.ts": 2,
     "web/src/lib/api-retry.ts": 1,
-    "web/src/lib/api.ts": 243,
+    "web/src/lib/api.ts": 222,
     "web/src/lib/app-update.ts": 3,
     "web/src/plugins/api.ts": 10,
     "web/src/plugins/host.ts": 2,

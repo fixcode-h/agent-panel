@@ -39,15 +39,16 @@ paths: server/**, shared/**, web/src/**, scripts/structure-check.mjs, scripts/st
 - 规则：同一类操作只用一个公共入口，缺功能就补进那个入口，不在调用的地方另写一份包装：git 走 `server/exec/git.ts`；起子进程走 `server/exec/process.ts`；面板 MCP 工具一个工具一个文件（定义、给不给的条件、用法说明、处理函数放在一起，参照 `server/panel-tools/end-turn-tool.ts`），`server/orch-mcp.ts` 只负责接线；提示只用 `web/src/lib/toast.ts`。新加一类公共操作时先找有没有现成的入口。
 - 防线：结构检查（git、内联工具）；rules-check 第 12 条（toast）。
 
-## 前后端接口有契约，演示后端不另写一套业务逻辑
+## 前后端接口有契约
 
-- 规则：新加或修改接口时，在 `shared/api-contract/<模块>.ts` 里写一条 `endpoint`（请求和响应的 zod 契约，写法见 `define.ts`，ADR 0062）。服务端路由用契约里的 `body` 校验入参；前端用 `web/src/lib/api/call.ts` 的 `call(ep, …)` 调，不再新写 `request<T>`；把它加进 `shared/api-contract/probe.ts`，正式后端（`scripts/e2e/17-contracts.mjs`）和演示后端（web/src/lib/demo/demo-contract.test.ts（已删））都会按它查返回形状。演示后端（`web/src/lib/demo/**`）里的状态判定、计划推进这些逻辑调用 `shared/` 里和服务端同一份函数，不在演示里再写一遍。
+- 规则：新加或修改接口时，在 `shared/api-contract/<模块>.ts` 里写一条 `endpoint`（请求和响应的 zod 契约，写法见 `define.ts`，ADR 0062）。服务端路由用契约里的 `body` 校验入参；前端用 `web/src/lib/api/call.ts` 的 `call(ep, …)` 调，不再新写 `request<T>`；把它加进 `shared/api-contract/probe.ts`，正式后端（`scripts/e2e/17-contracts.mjs`）会按它查返回形状。
 - 规则：`web/src/` 里手写的 `request<T>()` / `request()` 按文件记了基线（结构检查 `requests`，`web/src/lib/api/call.ts` 不算），只许变少：迁一批接口到契约后跑 `--update` 收紧；不要换个名字包一层 fetch 绕开。
-- 防线：`demo-contract.test.ts`、`server/tasks/api-contract.test.ts`、e2e `17-contracts`、结构检查（`requests`）。
+- 防线：`server/tasks/api-contract.test.ts`、e2e `17-contracts`、结构检查（`requests`）。
 
 ## 前端拿实时数据用推送，不再加轮询
 
-- 规则：界面要跟着服务端变化时，用已有的推送（`web/src/lib/task-stream.ts`、服务端的 `onTaskChange`），没有合适的就扩展推送，不在组件里加 `setInterval` 拉接口。走表用 `web/src/lib/useNow.ts`。确实只能定时的（比如外部进程没有事件），在那一行写 `interval-ok: 原因`。
+- 规则：界面要跟着服务端变化时，用已有的推送（`web/src/lib/task-stream.ts`、服务端的 `onTaskChange`），没有合适的就扩展推送，不在组件里加 `setInterval` 拉接口。走表用 `web/src/lib/useNow.ts`。
+- 规则：页面取数据用 `web/src/lib/api/use-resource.ts` 的 `useResource`，不手写「`useEffect` 里调接口再 `setState`」。要跟着服务端变的：数据小、变得勤的让服务端推整份（`push`）；其余在 `shared/live/changed.ts` 登记一类，服务端写完数据调 `server/page-events.ts` 的 `resourceChanged`，页面用 `changed` 跟着重取（ADR 0109）。加了一类就在界面检查里加一步「别处改了、页面跟上」。确实只能定时的（比如外部进程没有事件），在那一行写 `interval-ok: 原因`。
 - 防线：结构检查（`setInterval` 数）。
 
 ## catch 里什么都不做时写明为什么

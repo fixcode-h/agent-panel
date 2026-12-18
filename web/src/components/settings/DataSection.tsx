@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from '@/lib/toast'
 import { Download, FolderOpen, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react'
-import { DATA_KINDS, EXPORTABLE_KINDS, type DataKind, type DataUsage } from '@shared/data'
+import { DATA_KINDS, EXPORTABLE_KINDS, type ClearableKind, type DataKind, type DataUsage } from '@shared/data'
 import { MEMORY_ASK, MEMORY_TOPIC, formatBytes, formatSampleTime, formatUptime, memoryReport } from '@shared/memory'
 import { pad2 } from '@shared/datetime'
 import { api } from '@/lib/api'
@@ -32,7 +32,7 @@ export const size = formatBytes
 export function DataSection() {
   const [usage, setUsage] = useState<DataUsage>()
   const [loading, setLoading] = useState(false)
-  const [clearing, setClearing] = useState<DataKind | null>(null)
+  const [clearing, setClearing] = useState<ClearableKind | null>(null)
   const [picked, setPicked] = useState<DataKind[]>(['config', 'projects', 'tasks'])
   // 对话占用里删掉的进了回收站，换个 key 让回收站重新读
   const [trashKey, setTrashKey] = useState(0)
@@ -112,7 +112,7 @@ export function DataSection() {
     context: memoryReport(u),
   })
 
-  const clear = async (k: DataKind) => {
+  const clear = async (k: ClearableKind) => {
     try {
       await api.clearData(k)
       toast.success(t('已清理{name}', { name: DATA_KINDS.find((x) => x.id === k)!.label }))

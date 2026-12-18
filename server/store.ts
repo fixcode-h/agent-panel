@@ -320,6 +320,8 @@ export function createCollection<I extends object, T extends I & Entity>(
   schema: z.ZodType<T>,
   /** 必须存在的条目（例如自带的默认 Agent）：读到的数据里没有就补上，清理、导入后也一样 */
   builtin: () => T[] = () => [],
+  /** 每次写盘成功后调一次：要通知页面重取的集合用（server/page-events.ts 的 resourceChanged） */
+  onWrite?: () => void,
 ) {
   const FILE = dataPath(file)
   let cache: T[] | null = null
@@ -402,6 +404,7 @@ export function createCollection<I extends object, T extends I & Entity>(
       .then(() => writeJsonAtomic(FILE, [...items, ...badItems]))
       .then(() => {
         if (gen === generation) cache = items
+        onWrite?.()
       })
     writing = next
     return next

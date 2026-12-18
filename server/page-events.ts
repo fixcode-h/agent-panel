@@ -8,6 +8,7 @@ import type { FileIndexStatus } from '../shared/file-index/types.ts'
 import type { BgJob } from '../shared/jobs/types.ts'
 import type { CallRecord } from '../shared/tool-gateway/types.ts'
 import type { ProgramOffer } from '../shared/local-programs/defs.ts'
+import type { ChangedResource, ChangedSignal } from '../shared/live/changed.ts'
 
 /**
  * 托盘要页面做的事：点图标时把已经打开的面板切到前台（focus），右键「设置」时顺便打开设置（view）。
@@ -33,6 +34,8 @@ export type PageSignal =
   | { type: 'tool-call'; call: CallRecord }
   /** 面板要用的本机程序没装、问用户装不装（server/local-programs/offers.ts），整份推给页面，输入框上方的卡片跟着变 */
   | { type: 'local-programs'; offers: ProgramOffer[] }
+  /** 某一类数据变了，页面里用到的地方重新取（shared/live/changed.ts）；不带数据本身 */
+  | ChangedSignal
 
 /** 每条连接一个 id（连上时随 hello 发给页面）：插件按它只推给订阅了的页面，连接断了按它清掉订阅 */
 const pages = new Map<string, (s: PageSignal) => void>() // 模块状态：会话，跟着进程或连接一起没
@@ -68,6 +71,10 @@ export function signalPages(s: PageSignal, to?: Iterable<string>) {
   }
   return n
 }
+
+/** 告诉所有打开的页面：这一类数据变了，重新取（shared/live/changed.ts 登记了有哪几类） */
+export const resourceChanged = (what: ChangedResource, keys?: string[]) =>
+  signalPages(keys ? { type: 'changed', what, keys } : { type: 'changed', what })
 
 /** 这条连接还在不在 */
 export const pageOpen = (conn: string) => pages.has(conn)

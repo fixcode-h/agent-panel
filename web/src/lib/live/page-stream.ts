@@ -62,3 +62,35 @@ export function openPageStream() {
     },
   }
 }
+
+/**
+ * 订阅一种事件，数据按 JSON 解好再给；返回撤掉订阅的函数。
+ * 断线后重连上时调 onReconnect：断开期间的推送已经丢了，订阅方自己补取一次。
+ * 没有 EventSource 的环境（单测）什么都不做
+ */
+export function subscribePage<T>(event: string, onData: (data: T) => void, onReconnect?: () => void) {
+  if (typeof EventSource === 'undefined') return () => {}
+  const stream = openPageStream()
+  stream.on(event, (e) => {
+    let data: T
+    try {
+      data = JSON.parse(e.data) as T
+    } catch {
+      // 坏的一条推送不影响下一条
+      return
+    }
+    onData(data)
+  })
+  if (onReconnect) {
+    let lost = false
+    stream.on('error', () => {
+      lost = true
+    })
+    stream.on('open', () => {
+      if (!lost) return
+      lost = false
+      onReconnect()
+    })
+  }
+  return () => stream.close()
+}

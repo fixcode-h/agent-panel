@@ -3,6 +3,7 @@ import path from 'node:path'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { DATA_KINDS, DataUsage, MemoryUsage, canExport, type DataKind } from '../shared/data.ts'
+import { dataContract } from '../shared/api-contract/data.ts'
 import { Settings } from '../shared/schema.ts'
 import { migrateRemovedClis } from '../shared/settings.ts'
 import { CACHE_DIR, DATA_DIR, resetCaches } from './store.ts'
@@ -175,9 +176,7 @@ export function dataApi(deps: { running: () => number; memory: MemorySampler }) 
   })
 
   routes.post('/clear', async (c) => {
-    const body = z
-      .object({ kind: z.enum(['projects', 'tasks', 'uploads', 'cache', 'file-index']) })
-      .safeParse(await c.req.json())
+    const body = dataContract.clear.body.safeParse(await c.req.json())
     if (!body.success) return c.json({ error: t('这类数据不能清理') }, 400)
     if (busy()) return c.json({ error: busy() }, 409)
     const k = body.data.kind

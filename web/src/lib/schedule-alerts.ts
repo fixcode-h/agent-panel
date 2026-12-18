@@ -6,11 +6,10 @@ import { t } from '@shared/i18n'
 import { api } from './api'
 import { useNav } from './data'
 import { notifyEnabled } from './notify'
+import { onResourceChanged } from './live/changed'
 import { toast } from './toast'
 
 const SEEN_KEY = 'schedule-alerts-seen'
-/** 隔多久再看一次计划：错过和启动失败不需要秒级发现，前台标签页才查 */
-const POLL_MS = 5 * 60_000
 
 /** 一次「出问题」的身份：同一个计划同一次错过 / 失败只提醒一次，下一次出问题再提醒 */
 const keyOf = (s: Schedule) => {
@@ -36,14 +35,16 @@ function writeSeen(keys: Set<string>) {
 /**
  * 计划错过、启动失败、上游没成功时提醒用户。以前只在计划页留一个徽标：
  * 面板没开着的时候错过的计划，用户不去计划页就一直不知道。
- * 打开面板时查一次，之后前台每 5 分钟查一次；有浏览器通知权限且标签页在后台时也发系统通知
+ * 打开面板时查一次，之后计划有写入时服务端会通知（shared/live/changed.ts），跟着再查，不定时来问；
+ * 有浏览器通知权限且标签页在后台时发系统通知
  */
 export function useScheduleAlerts() {
   const { go } = useNav()
   useEffect(() => {
     let stopped = false
     const check = async () => {
-      if (document.hidden) return
+      // 标签页在后台又发不了系统通知：先不查（查了会记成已提醒，用户回来却看不到），回到前台时再查
+      if (document.hidden && !notifyEnabled()) return
       const list = await api.schedules().catch(() => null)
       if (!list || stopped) return
       const seen = readSeen()
@@ -62,12 +63,12 @@ export function useScheduleAlerts() {
       if (notifyEnabled() && document.hidden) new Notification(t('计划出了问题'), { body: text })
     }
     void check()
-    const timer = setInterval(() => void check(), POLL_MS)
+    const off = onResourceChanged('schedules', undefined, () => void check())
     const onVisible = () => !document.hidden && void check()
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       stopped = true
-      clearInterval(timer)
+      off()
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [go])

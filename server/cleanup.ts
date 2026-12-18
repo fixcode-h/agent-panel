@@ -8,7 +8,7 @@
 import { lstat, readdir, rm, stat, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { Hono } from 'hono'
-import { z } from 'zod'
+import { dataContract } from '../shared/api-contract/data.ts'
 import {
   BUILD_OUTPUTS,
   CHAT_WORKSPACE_TOP_N,
@@ -256,7 +256,7 @@ export function cleanupApi(deps: { tasks: CleanupTasks; projects: Lister<Project
   })
 
   routes.post('/chat', async (c) => {
-    const body = z.object({ id: z.string().min(1) }).safeParse(await c.req.json().catch(() => null))
+    const body = dataContract.clearChat.body.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: t('请选择要清理的对话') }, 400)
     const id = body.data.id
     // id 只能是一个目录名：拿 `../tasks` 这种拼进来就能删到 chats/ 以外的目录
@@ -279,9 +279,7 @@ export function cleanupApi(deps: { tasks: CleanupTasks; projects: Lister<Project
   })
 
   routes.post('/builds', async (c) => {
-    const body = z
-      .object({ ids: z.array(z.enum(BUILD_IDS)).optional() })
-      .safeParse(await c.req.json().catch(() => ({})))
+    const body = dataContract.clearBuilds.body.safeParse(await c.req.json().catch(() => ({})))
     if (!body.success) return c.json({ error: t('不认识的构建产物') }, 400)
     // 不指定就全清：这类目录都由 npm run 重新生成
     const ids = body.data.ids?.length ? body.data.ids : BUILD_IDS

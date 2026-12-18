@@ -180,5 +180,5 @@ if (run) {
     if (result.error) throw result.error
     if (result.status) process.exitCode = result.status
   }
-  if (plan.commands.ui) console.log(`\n界面检查（需要构建，未自动跑）：\n${plan.commands.ui}`)
+  if (plan.commands.ui) console.log(`\n界面检查（未自动跑）：\n${plan.commands.ui}`)
 }

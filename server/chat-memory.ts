@@ -10,13 +10,14 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { ABOUT_MAX, chatMemoryContract as C } from '../shared/api-contract/chat-memory.ts'
 import { DATA_DIR, readJson, writeJsonAtomic } from './store.ts'
 import { t } from '../shared/i18n.ts'
 
 /** 记忆最多这么多条、每条这么多字：都要进每个 Chat 对话的提示词，不能无限长 */
 export const MEMORY_MAX = 50
 export const MEMORY_TEXT_MAX = 300
-export const ABOUT_MAX = 4000
+export { ABOUT_MAX }
 
 export const MemoryItem = z.object({ id: z.string(), text: z.string(), at: z.string() })
 export type MemoryItem = z.infer<typeof MemoryItem>
@@ -98,7 +99,7 @@ export function chatMemoryApi() {
   return new Hono()
     .get('/', async (c) => c.json(await readChatMemory()))
     .put('/about', async (c) => {
-      const p = z.object({ about: z.string().max(ABOUT_MAX) }).safeParse(await c.req.json().catch(() => ({})))
+      const p = C.saveAbout.body.safeParse(await c.req.json().catch(() => ({})))
       if (!p.success) return c.json({ error: t('「关于我」最多 {n} 字', { n: ABOUT_MAX }) }, 400)
       await mutate((m) => void (m.about = p.data.about.trim()))
       return c.json(await readChatMemory())
