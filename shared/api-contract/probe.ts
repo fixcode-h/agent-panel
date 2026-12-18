@@ -14,6 +14,7 @@ import { chatMemoryContract as CM } from './chat-memory.ts'
 import { asksContract as AK } from './asks.ts'
 import { accountsContract as AC } from './accounts.ts'
 import { appContract as APP } from './app.ts'
+import { taskActionsContract as A2 } from './task-actions.ts'
 import { contractProblems, urlOf, type Endpoint, type Query } from './define.ts'
 import { projectsContract as P } from './projects.ts'
 import { tasksContract as T } from './tasks.ts'
@@ -127,6 +128,17 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
     await hit(R.deleteTask, { params: { id: first.id } })
     await hit(R.tasks)
     await hit(R.restoreTask, { params: { id: first.id }, body: {} })
+  }
+
+  // 对一条对话做操作：只挑改完能原样改回来的——置顶再取消（完整和摘要两种返回）、标记已读、名下的工作流运行、
+  // 页面还开着的心跳（204 无内容）。停止、继续、分叉这些会动 CLI 进程，不在这里碰
+  if (first) {
+    const id = { id: first.id }
+    await hit(A2.patch, { params: id, body: { pinned: true } })
+    await hit(A2.patch, { params: id, query: { summary: 1 }, body: { pinned: false } })
+    await hit(A2.markSeen, { params: id, body: {} })
+    await hit(A2.presence, { params: id, body: { viewerId: 'contract-probe', active: false } })
+    await hit(T.list, { query: { owner: first.id } })
   }
 
   // 设置 →「MCP」：能力目录、自检（只读）
