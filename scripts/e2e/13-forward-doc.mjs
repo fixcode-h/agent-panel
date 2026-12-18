@@ -16,8 +16,12 @@ import { runShard } from './harness.mjs'
 await runShard('禁止子对话执行的角色转交父对话', async (api) => {
   const { call, calls, waitFor, waitDone, step, setupBase } = api
   const { project, B } = await setupBase()
-  const docAgent = (await call('GET', '/agents')).find((a) => a.name === '文档')
-  assert.ok(docAgent, '内置「文档」角色在启动时已经装好')
+  // 内置角色在服务开始接请求之后才在后台装（server/index.ts 的 ensureProjectWorkflows 不挡启动）：
+  // 准备数据比它快时第一次读还没有「文档」，等到它出现再往下
+  const docAgent = await waitFor(async () => (await call('GET', '/agents')).find((a) => a.name === '文档'), {
+    timeout: 30000,
+    label: '内置「文档」角色装好',
+  })
   assert.equal(docAgent.runIn, 'parent', '「文档」默认禁止子对话执行')
 
   // 父对话先跑完：转交时它没在跑，走的是「排队 + 叫起一轮」那条路

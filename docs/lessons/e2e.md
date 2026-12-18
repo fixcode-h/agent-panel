@@ -49,3 +49,10 @@ paths: scripts/e2e/**, scripts/e2e.mjs, scripts/fake-cli/**, server/exec/worktre
 - 规则：e2e 17 用纯 node 加载 `shared/api-contract/` 的探查，链上的文件（`shared/hooks/defs.ts` 这类）只要有一个 import 了会连带 `import x from './*.json'` 的模块（`shared/models/catalog.ts`、`shared/clis.ts`），整个分片就报 `ERR_IMPORT_ATTRIBUTE_MISSING`。要用里面的常量（档位名之类）就在自己文件里写一份或只 `import type`；改了契约链上的 import 后本地跑一次 `node scripts/e2e.mjs 17-contracts`。
 - 起因：6cca237 让 `hooks/defs.ts` → `models/support.ts` → `models/catalog.ts`（带 catalog.json），dev 的 contracts 分片挂了，包 B 的线程发现的。
 - 防线：`scripts/e2e/17-contracts.mjs`。
+
+## 断言某一轮的调用按内容找，不取最后一条；后台装的东西等到出现
+
+- 规则：要看「这一轮在哪个目录、带了什么参数」时用 `calls().find(…)` 按这一轮独有的内容找，不用 `calls().at(-1)`：假 CLI 一轮只要 80 毫秒，这一轮结束后被叫起来的父对话、后台的提炼会紧跟着再记一条。只有上一句刚 `await` 完一轮、之后没有任何东西会自己起 CLI 的地方才能取最后一条。
+- 规则：内置角色、内置工作流在服务开始接请求之后才在后台装（`ensureProjectWorkflows`），用例要用它们时 `waitFor` 到出现，不在 `setupBase()` 之后直接断言「已经装好」。
+- 起因：dev 的 CI 连着两次红，一次 `04-subagents`「这一轮在重建后的目录里执行」，一次 `13-forward-doc`「内置『文档』角色在启动时已经装好」，本机单跑都过（702d0de、98c794f 两次检查）。
+- 防线：`test:e2e`。
