@@ -8,81 +8,20 @@
  * 打开对话页看回复渲染出来，再从输入框发一句，等第二轮回复也推到页面上。
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import http from 'node:http'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { chromium } from 'playwright'
+import { openRealSite } from '../lib/real-site.mjs'
 import { runShard } from './harness.mjs'
 
-const TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.svg': 'image/svg+xml',
-  '.woff2': 'font/woff2',
-  '.png': 'image/png',
-  '.json': 'application/json',
-}
-
 await runShard('浏览器连真实服务端', async (api) => {
-  const { baseUrl, root, call, waitDone, step, setupBase, sleep } = api
+  const { baseUrl, root, call, waitDone, waitFor, step, setupBase, sleep } = api
   const { project, A, C } = await setupBase()
 
-  // 正式版前端：构建到临时目录，不碰仓库里的 dist/
-  const dist = mkdtempSync(path.join(tmpdir(), 'agent-panel-e2e-dist-'))
-  execFileSync(
-    process.execPath,
-    [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--config', 'config/vite.config.ts', '--outDir', dist],
-    {
-      cwd: root,
-      stdio: 'ignore',
-    },
-  )
-  assert.ok(existsSync(path.join(dist, 'index.html')), '前端构建出来了')
-
-  const api0 = new URL(baseUrl)
-  const server = http.createServer((req, res) => {
-    const url = new URL(req.url, 'http://x')
-    if (url.pathname.startsWith('/api/')) {
-      // 原样转发（包括 SSE 长连接）；Host 换成服务自己的，和浏览器直接打开服务时一样
-      const up = http.request(
-        {
-          host: api0.hostname,
-          port: api0.port,
-          path: req.url,
-          method: req.method,
-          headers: { ...req.headers, host: api0.host },
-        },
-        (r) => {
-          res.writeHead(r.statusCode ?? 502, r.headers)
-          r.pipe(res)
-        },
-      )
-      up.on('error', () => res.destroy())
-      req.pipe(up)
-      return
-    }
-    const p = decodeURIComponent(url.pathname)
-    const f = path.join(dist, p === '/' ? 'index.html' : p)
-    const file = f.startsWith(dist) && existsSync(f) && !f.endsWith(path.sep) ? f : path.join(dist, 'index.html')
-    res.setHeader('content-type', TYPES[path.extname(file)] ?? 'application/octet-stream')
-    res.end(readFileSync(file))
-  })
-  await new Promise((r) => server.listen(0, '127.0.0.1', r))
-  const site = `http://127.0.0.1:${server.address().port}`
-  const exe = process.env.CHROMIUM_PATH
-  const browser = await chromium.launch(exe ? { executablePath: exe } : {})
+  // 正式版前端 + 静态服务器 + 浏览器：共用 scripts/lib/real-site.mjs
+  const real = await openRealSite(root, baseUrl)
+  const { site, page, errors } = real
   try {
-    const errors = []
-    const ctx = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1280, height: 860 } })
-    const page = await ctx.newPage()
-    page.on('pageerror', (e) => errors.push(`页面出错：${e.message}`))
-    page.on('console', (m) => {
-      if (m.type() === 'error' && m.location().url.startsWith(site)) errors.push(`控制台错误：${m.text()}`)
-    })
-
     let chat = await call('POST', '/tasks', {
       projectId: project.id,
       mode: 'chat',
@@ -193,8 +132,50 @@ await runShard('浏览器连真实服务端', async (api) => {
     assert.deepEqual(bad, [], '浏览器里没有报错')
     assert.ok(extra.length - bad.length <= failed, JSON.stringify(extra))
     step('改动弹窗里项目外的文件（文档根）、项目里的文件：复制路径、打开所在文件夹都能用')
+
+    // 授权卡在真实服务端上点一遍（界面检查只在演示后端上点过）：卡片上勾着「本对话不再询问」点允许，
+    // 同目录的第二个改动不再弹卡；「放行规则」里看得到这条规则，撤销走真实接口
+    const before = errors.length
+    let grant = await call('POST', '/tasks', {
+      projectId: project.id,
+      mode: 'chat',
+      agentId: A.id,
+      prompt: 'ASK_ALWAYS 改两个文件',
+    })
+    await waitFor(async () => (await call('GET', `/tasks/${grant.id}`)).requests[0] ?? null, {
+      label: '改文件的审批卡',
+    })
+    await page.goto(real.taskUrl(project.id, grant.id))
+    const card = page.getByRole('alertdialog', { name: 'Agent 请求确认' })
+    await card.waitFor({ timeout: 20_000 })
+    const box = card.getByRole('checkbox', { name: '本对话不再询问', exact: true })
+    assert.equal(await box.getAttribute('aria-checked'), 'true', '「本对话不再询问」默认勾着')
+    await card.getByRole('button', { name: '允许', exact: true }).click()
+    await card.waitFor({ state: 'detached', timeout: 10_000 })
+    // 页面开着时对话回复完停在「等下一句」，状态仍是 running：按「第二个改动被自动允许、留了一行记录」判这一轮走完
+    grant = await waitFor(
+      async () => {
+        const cur = await call('GET', `/tasks/${grant.id}`)
+        return cur.messages.some((m) => m.role === 'system' && /按这个对话的放行规则自动允许/.test(m.text)) ? cur : null
+      },
+      { label: '同目录的第二个改动被自动允许' },
+    )
+    assert.deepEqual(
+      grant.grants.rules.map((g) => g.rule),
+      ['file:src/'],
+      '页面上勾着允许：规则记进对话',
+    )
+    assert.equal(grant.requests.length, 0, '同目录的第二个改动没有再弹卡')
+    await page.getByRole('button', { name: '放行规则', exact: true }).click()
+    const row = page.getByRole('dialog', { name: '放行规则' }).locator('[data-grant-rule="file:src/"]')
+    await row.waitFor({ timeout: 10_000 })
+    await row.getByRole('button', { name: '撤销' }).click()
+    await waitFor(async () => (await call('GET', `/tasks/${grant.id}`)).grants.rules.length === 0, {
+      label: '撤销后规则从对话里去掉',
+    })
+    assert.deepEqual(errors.slice(before), [], '浏览器里没有报错')
+    step('授权卡：页面上勾着「本对话不再询问」点允许，规则记下、同类不再弹卡；「放行规则」里撤销')
   } finally {
-    await browser.close()
-    server.close()
+    await real.close()
   }
 })

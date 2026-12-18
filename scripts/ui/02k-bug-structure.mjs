@@ -2,10 +2,11 @@
  * 界面检查分片：诊断报告的「功能结构」四个页签（设计稿 2026-11-18「Bug 模式子对话体验」第 2 节，效果图 4a–4c）：
  * 报告里写了时序图、类图时调用栈那一节换成「功能结构」，默认打开 Agent 选的页签并写出理由；切到类图、调用栈；
  * 架构页没画、Archify 没装时给说明和「安装 Archify（官方配方）」，点了直接弹包装弹窗。插件市场里 Archify 标「包装」。
- * 演示数据从头生成，不依赖别的分片
+ * 连真实服务端跑（预置数据由 seed/load.mjs 装进去），不依赖别的分片
  */
 
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
+import { seedDemo } from './seed/load.mjs'
 import { childView, openCartTask, taskPageHelpers } from './task-page.mjs'
 
 const SEQ = [
@@ -39,7 +40,8 @@ const CLASS = [
   '  CartStore --> Badge : 派发 change',
 ].join('\n')
 
-await runShard(import.meta.filename, async (api) => {
+await runRealShard(import.meta.filename, async (api) => {
+  await seedDemo(api.api)
   const { check, errors } = api
   const p = await openCartTask(api)
   const { backToTask } = taskPageHelpers(p, api)

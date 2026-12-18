@@ -67,14 +67,11 @@ const TYPES = {
  * 跑一个分片：fn(api) 里写这个分片的检查。
  * 文件名前缀（01、02…）用作截图的前缀，同一分片里的截图按顺序编号。
  */
-export async function runShard(file, fn) {
-  // 直接跑单个分片时也要拦陈旧产物：总入口虽然已经校验过，这里再算一次很便宜
-  assertDemoBuildFresh(root)
-  // 分片编号可能是 02、02b、02c 这种（同一个主题拆成几片）：截图文件名要用完整编号，
-  // 只取数字会让 02b 和 02 的截图互相覆盖
-  const prefix = path.basename(file).match(/^(\d+[a-z]?)-/)?.[1] ?? '00'
-  mkdirSync(out, { recursive: true })
+/** 截图前缀：分片编号可能是 02、02b、02c 这种（同一个主题拆成几片），只取数字会让 02b 和 02 的截图互相覆盖 */
+const shardPrefix = (file) => path.basename(file).match(/^(\d+[a-z]?)-/)?.[1] ?? '00'
 
+/** 托管演示版产物的静态服务 */
+async function serveDemo() {
   const server = http.createServer((req, res) => {
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname)
     const f = path.join(dist, p === '/' ? 'index.html' : p)
@@ -86,8 +83,137 @@ export async function runShard(file, fn) {
     res.end(readFileSync(f))
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
-  const base = `http://127.0.0.1:${server.address().port}/`
+  return server
+}
 
+/**
+ * 跑一个分片：fn(api) 里写这个分片的检查。
+ * 文件名前缀（01、02…）用作截图的前缀，同一分片里的截图按顺序编号。
+ */
+export async function runShard(file, fn) {
+  // 直接跑单个分片时也要拦陈旧产物：总入口虽然已经校验过，这里再算一次很便宜
+  assertDemoBuildFresh(root)
+  const server = await serveDemo()
+  const base = `http://127.0.0.1:${server.address().port}/`
+  let result
+  try {
+    result = await runChecks({ base, prefix: shardPrefix(file), fn })
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+  reportAndExit(result)
+}
+
+/**
+ * 跑一个连真实服务端的分片（重构设计 2026-12-18 第五期：界面检查逐片从演示后端迁到真服务端 + 假 CLI）。
+ * 服务、假 CLI、临时数据目录用端到端测试的那一套（scripts/e2e/harness.mjs），前端是正式版产物；
+ * fn 除了界面检查的那几样，还拿到 api（端到端 harness 的 call / setupBase / waitFor…），用它经真实接口备数据。
+ * 总入口先构建一次正式版前端、用 AGENT_PANEL_REAL_DIST 传进来；单独跑一个分片时自己构建。
+ */
+export async function runRealShard(file, fn) {
+  const { runShard: runServer } = await import('../e2e/harness.mjs')
+  const { buildFrontend, serveSite } = await import('../lib/real-site.mjs')
+  await runServer(`界面 ${path.basename(file, '.mjs')}`, async (api) => {
+    const { readData, writeData } = await import('./seed/load.mjs')
+    const served = await serveSite(
+      process.env.AGENT_PANEL_REAL_DIST || buildFrontend(root),
+      api.baseUrl,
+      seedBridge(api, readData, writeData),
+    )
+    let result
+    try {
+      result = await runChecks({
+        base: served.site + '/',
+        prefix: shardPrefix(file),
+        fn: (ui) => fn({ ...ui, api }),
+        real: true,
+      })
+    } finally {
+      served.close()
+    }
+    const message = failureOf(result)
+    if (message) throw new Error(message)
+  })
+}
+
+/** 页面里读写预置数据的桥走的路径（见 seedBridge） */
+const SEED_BRIDGE = '/__ui-seed'
+/** 演示后端把数据放在 localStorage 的这个键里（web/src/lib/demo/demo-backend.ts 的 KEY） */
+const DEMO_KEY = 'agent-panel-demo-v3'
+
+/**
+ * 迁移期的桥：还没改写的分片在页面里读写 localStorage 的演示数据来造场景（两百多处）。
+ * 连真服务端时这个键读到的是服务端上现有的数据、写回去就是导入（scripts/ui/seed/load.mjs），
+ * 分片里那些改法不用逐处重写就能在真服务端上生效。全部分片迁完、演示后端删掉后，新写的直接用 patchData
+ */
+function seedBridge(api, readData, writeData) {
+  return (req, res, url) => {
+    if (url.pathname !== SEED_BRIDGE) return false
+    const done = (code, body = '') => {
+      res.statusCode = code
+      res.end(body)
+    }
+    if (req.method === 'GET')
+      readData(api).then(
+        (db) => done(200, JSON.stringify(db)),
+        (e) => done(500, String(e)),
+      )
+    else {
+      const chunks = []
+      req.on('data', (c) => chunks.push(c))
+      req.on('end', () =>
+        writeData(api, JSON.parse(Buffer.concat(chunks).toString('utf8'))).then(
+          () => done(204),
+          (e) => done(500, String(e)),
+        ),
+      )
+    }
+    return true
+  }
+}
+
+/** 页面里把演示数据那个键接到桥上：读写都是同步的（同步请求），和 localStorage 的用法一致 */
+function bridgeDemoKey([key, bridge]) {
+  const { getItem, setItem } = Storage.prototype
+  const sync = (method, body) => {
+    const x = new XMLHttpRequest()
+    x.open(method, bridge, false)
+    x.send(body)
+    if (x.status >= 400) throw new Error(`预置数据的桥出错：${x.status} ${x.responseText}`)
+    return x.responseText
+  }
+  Storage.prototype.getItem = function (k) {
+    return this === localStorage && k === key ? sync('GET') : getItem.call(this, k)
+  }
+  Storage.prototype.setItem = function (k, v) {
+    if (this === localStorage && k === key) sync('POST', v)
+    else setItem.call(this, k, v)
+  }
+}
+
+/** 分片没过时的说明（逐条错误），过了返回空串 */
+function failureOf({ errors, failed, stepsRun }) {
+  if (errors.length) return errors.join('\n')
+  if (failed) return '分片中途出错（见上面的输出）'
+  return stepsRun === 0 ? '一步检查都没跑' : ''
+}
+
+function reportAndExit(result) {
+  const { errors } = result
+  if (errors.length) {
+    if (process.env.GITHUB_ACTIONS) for (const e of errors) console.log(`::error title=界面检查::${e.split('\n')[0]}`)
+    console.error('\n' + errors.join('\n'))
+  }
+  process.exit(failureOf(result) ? 1 : 0)
+}
+
+/**
+ * 开浏览器、跑 fn 里的检查、收错误和计时。不管背后是演示版还是真服务端都走这一个，
+ * 返回结果交给调用方决定怎么退出
+ */
+async function runChecks({ base, prefix, fn, real = false }) {
+  mkdirSync(out, { recursive: true })
   // 本机有现成的浏览器时直接用（CI 里由 playwright install 装好）
   const exe = process.env.CHROMIUM_PATH
   const browser = await chromium.launch(exe ? { executablePath: exe } : {})
@@ -117,6 +243,7 @@ export async function runShard(file, fn) {
         // 存储不可用（隐私模式、满了）：这次不记
       }
     }, DEMO_SPEED)
+    if (real) await ctx.addInitScript(bridgeDemoKey, [DEMO_KEY, SEED_BRIDGE])
     const p = await ctx.newPage()
     p.on('pageerror', (e) => errors.push(`页面出错：${e.message}`))
     p.on('console', (m) => {
@@ -253,17 +380,8 @@ export async function runShard(file, fn) {
   } finally {
     writeTimings()
     await browser.close().catch(() => {})
-    server.closeAllConnections()
-    server.close()
   }
-
-  if (errors.length) {
-    if (process.env.GITHUB_ACTIONS) for (const e of errors) console.log(`::error title=界面检查::${e.split('\n')[0]}`)
-    console.error('\n' + errors.join('\n'))
-    process.exit(1)
-  }
-  if (failed || stepsRun === 0) process.exit(1)
-  process.exit(0)
+  return { errors, failed, stepsRun }
 }
 
 /**

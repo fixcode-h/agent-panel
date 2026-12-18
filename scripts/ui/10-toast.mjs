@@ -14,14 +14,16 @@
  * 点提示里的关闭按钮算「弹窗外的点击」，Radix 的 Dialog 会顺手把环境弹窗也关掉——所以提示都在关掉弹窗之前弹好。
  * 只用真实点击，不往页面里塞测试钩子——演示版的分片本来就该走用户能走的路。
  */
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
+import { seedDemo } from './seed/load.mjs'
 
 /** 和 web/src/lib/toast-queue.ts 的 TOAST_VISIBLE_LIMIT 一致 */
 const VISIBLE_LIMIT = 4
 /** sonner 卸载提示前留的 200ms：过渡比它长，退出动画就会被掐断 */
 const UNMOUNT_MS = 200
 
-await runShard(import.meta.filename, async ({ base, page, check, errors, settle }) => {
+await runRealShard(import.meta.filename, async ({ base, page, check, errors, settle, api }) => {
+  await seedDemo(api)
   const p = await page({ width: 1440, height: 900 })
   await p.goto(base)
   await p.getByText('购物车右上角', { exact: false }).first().click()

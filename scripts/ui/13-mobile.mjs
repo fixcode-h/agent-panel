@@ -3,14 +3,15 @@
  * 这一片按手机宽度把「首页 → 总览 → 点进去 → 看报告 → 确认」这条路走一遍：
  * 首页的三个选择器不截断（工具条不折行，太窄时横向滑动），总览的 Bug 行点得进去，报告弹窗的主按钮在屏幕里，确认后子对话铺满整屏。
  *
- * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
+ * 连真实服务端跑（harness.mjs 的 runRealShard），预置数据由 seed/load.mjs 装进去。
  */
-import { runShard } from './harness.mjs'
-import { patchDemoOnce } from './task-page.mjs'
+import { runRealShard } from './harness.mjs'
+import { patchData, seedDemo } from './seed/load.mjs'
 
 const PHONE = { width: 390, height: 844 }
 
-await runShard(import.meta.filename, async ({ base, page, check, errors, settle }) => {
+await runRealShard(import.meta.filename, async ({ base, page, check, errors, settle, api }) => {
+  await seedDemo(api)
   const p = await page(PHONE)
   await p.goto(base)
   await p.locator('#task-prompt').waitFor({ timeout: 15000 })
@@ -33,8 +34,8 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     await check(p, '手机-首页')
   }
 
-  // 造一个在等你确认修复方案的 Bug（演示数据种子写完之后、下一次加载之前改，见 patchDemoOnce）
-  await patchDemoOnce(p, 'mobile-bug', (db) => {
+  // 造一个在等你确认修复方案的 Bug
+  await patchData(api, (db) => {
     const parent = db.tasks.find((x) => x.title.includes('购物车右上角'))
     const kid = db.tasks.find((x) => x.parentTaskId === parent.id && x.title.includes('修侧栏时间显示'))
     Object.assign(kid, { resolved: false, status: 'done', working: false, bug: { kind: 'report' }, requests: [] })

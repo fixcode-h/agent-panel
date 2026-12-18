@@ -1,0 +1,235 @@
+/**
+ * 界面检查用的预置数据：把 demo-db.json（演示后端当初预置的那一套项目、Agent、工作流、对话）装进真实服务端。
+ *
+ * 走的是面板自己的「导入数据」接口（POST /data/import，设置 → 数据里那个按钮）：不往数据目录里硬写文件，
+ * 存储布局变了由服务端的迁移管，这里只负责把数据摆成备份文件的样子。
+ * 重构设计 2026-12-18 第五期：界面检查逐片从演示后端迁到真服务端，迁过来的分片靠它拿到和演示版一样的画面。
+ */
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+
+const SEED = path.join(import.meta.dirname, 'demo-db.json')
+/** 预置数据里项目路径的前缀：装进去时换成这次临时建出来的真实目录 */
+const DEMO_HOME = '/home/demo'
+/** 要建出来的项目目录和它们的分支（第一个是当前分支）；预置数据里的「旧官网」故意没有目录 */
+const REPOS = {
+  'code/web-shop': ['main', 'feat/checkout', 'fix/cart-total'],
+  'code/admin-console': ['develop', 'main', 'release/2.0'],
+  'code/game-client': ['release/1.2', 'develop', 'main'],
+}
+/** 1×1 的 PNG：预置数据里提到的截图文件 */
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+const ISO = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g
+
+/** 时间都是按「几天前」预置的：整体平移到现在，「今天」「3 天前」这些显示才和快照时一样 */
+function shiftDates(text, snapshotAt) {
+  const delta = Date.now() - Date.parse(snapshotAt)
+  return text.replace(ISO, (s) => new Date(Date.parse(s) + delta).toISOString())
+}
+
+const lines = (n, text) => Array.from({ length: n }, (_, i) => `${text} ${i + 1}`).join('\n') + '\n'
+
+/**
+ * 「商城前台」里那个带独立分支的对话：预置数据写的是假的提交号和别人电脑上的目录，
+ * 真服务端要读改动、列产出就得有真的。这里建出分支目录和三个提交，返回它们的位置，装数据时替换进去
+ */
+function makeCartBadgeWorktree(repo, git) {
+  const dir = path.join(path.dirname(repo), 'web-shop-worktrees', 'cart-badge')
+  git('worktree', 'add', '-q', '-b', 'agent-panel/cart-badge', dir)
+  const wt = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' }).toString().trim()
+  const write = (rel, text) => {
+    mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
+    writeFileSync(path.join(dir, rel), text)
+  }
+  const commit = (message) => {
+    wt('add', '-A')
+    wt('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', message)
+    return wt('rev-parse', 'HEAD')
+  }
+  write('src/components/CartBadge.tsx', lines(20, '// 角标'))
+  write('src/store/session.ts', lines(20, '// 会话'))
+  write('src/store/cart.ts', lines(20, '// 购物车'))
+  write('tests/cart.test.ts', lines(62, '// 用例'))
+  const before1 = commit('准备')
+  write('src/store/session.ts', lines(28, '// 会话（改）'))
+  const before = commit('会话')
+  write('src/components/CartBadge.tsx', lines(22, '// 角标（改）'))
+  write('src/components/RestockButton.tsx', lines(9, '// 到货提醒'))
+  write('src/store/cart.ts', lines(23, '// 购物车（改）'))
+  rmSync(path.join(dir, 'tests/cart.test.ts'))
+  write('demo/cart-badge.html', '<!doctype html><title>角标</title><p>购物车角标示例页</p>\n')
+  write('.archify/cart/rag-pipeline.html', '<!doctype html><title>图</title><p>流程图</p>\n')
+  write('docs/角标刷新问题-排查记录.md', '# 角标刷新问题\n\n排查记录。\n')
+  write('ui-shots/cart-badge-after.png', TINY_PNG)
+  const after = commit('修角标')
+  return { dir, refs: { 'demo-before-1': before1, 'demo-before': before, 'demo-after': after } }
+}
+
+/** 建项目目录，返回要替换进数据里的东西 */
+function makeRepos(home) {
+  let cart = null
+  for (const [rel, [current, ...others]] of Object.entries(REPOS)) {
+    const dir = path.join(home, rel)
+    mkdirSync(path.join(dir, 'src'), { recursive: true })
+    const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' })
+    git('init', '-q', '-b', current)
+    writeFileSync(path.join(dir, 'README.md'), `# ${path.basename(rel)}\n`)
+    git('add', '.')
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init')
+    for (const b of others) git('branch', b)
+    if (rel === 'code/web-shop') cart = makeCartBadgeWorktree(dir, git)
+  }
+  return cart
+}
+
+const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64')
+const unb64 = (text) => Buffer.from(text, 'base64').toString('utf8')
+const KINDS = ['config', 'projects', 'tasks']
+/** 导入碰上「有任务正在执行」时隔多久再试、最多试几次（合起来 20 秒） */
+const IMPORT_RETRY_MS = 200
+const IMPORT_RETRIES = 100
+
+/** 把数据摆成备份文件：左边是数据目录里的相对路径 */
+function toFiles(db) {
+  const files = {
+    'settings.json': b64(db.settings),
+    'config/agents.json': b64(db.agents),
+    'config/categories.json': b64(db.categories),
+    'config/tags.json': b64(db.tags ?? []),
+    'config/workflows.json': b64(db.workflows),
+    'config/project-categories.json': b64(db.projectCategories),
+    'config/schedules.json': b64(db.schedules ?? []),
+    'config/global-lessons.json': b64(db.globalLessons ?? []),
+    'projects/projects.json': b64(db.projects),
+    // 没列出来的文件（服务端自己写的配置、对话日志）原样带回去
+    ...db.others,
+  }
+  for (const task of db.tasks ?? []) {
+    const dir = task.projectId ? `tasks/projects/${task.projectId}` : 'tasks/chats'
+    // 任务文件只带用户消息，全部消息一行一条放旁边（server/tasks/store.ts 开头的说明）
+    files[`${dir}/${task.id}.json`] = b64({ ...task, messages: task.messages.filter((m) => m.role === 'user') })
+    files[`${dir}/${task.id}.messages.jsonl`] = Buffer.from(
+      task.messages.map((m) => JSON.stringify(m)).join('\n') + '\n',
+    ).toString('base64')
+  }
+  return files
+}
+
+/** 有对话正在跑时服务端不让导入：刚点出来的一轮（假 CLI 很快）等它跑完再导，等不到就把服务端的原话抛出去 */
+async function importData(api, db) {
+  const body = {
+    app: 'agent-panel',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    kinds: KINDS,
+    files: toFiles(db),
+  }
+  for (let left = IMPORT_RETRIES; ; left--) {
+    try {
+      return await api.call('POST', '/data/import', body)
+    } catch (e) {
+      if (left <= 0 || !/-> 409 /.test(String(e?.message))) throw e
+      await api.sleep(IMPORT_RETRY_MS)
+    }
+  }
+}
+
+/**
+ * 装预置数据。api 是端到端 harness 给的那一套（call、tmp、fake）。
+ * patch(db) 在装之前改数据（造一个等确认的 Bug、把某个对话改成出错…），和以前分片里改演示数据是同一个写法。
+ * 返回装进去的数据（路径、时间已经换好），分片要按 id 找对话时用
+ */
+export async function seedDemo(api, patch) {
+  const home = path.join(api.tmp, 'demo-home')
+  const cart = makeRepos(home)
+  const raw = JSON.parse(readFileSync(SEED, 'utf8'))
+  const db = JSON.parse(shiftDates(JSON.stringify(raw.db), raw.snapshotAt).replaceAll(DEMO_HOME, home))
+  // 假的提交号和分支目录换成刚建出来的真的
+  for (const task of db.tasks) {
+    if (task.worktree?.branch === 'agent-panel/cart-badge') task.worktree.path = cart.dir
+    for (const m of task.messages)
+      for (const span of m.turnChanges?.spans ?? []) {
+        span.from = cart.refs[span.from] ?? span.from
+        span.to = cart.refs[span.to] ?? span.to
+      }
+  }
+  // 各 CLI 指到假 CLI：预置数据里的命令是演示用的名字，真服务端上跑不起来
+  db.settings.clis = Object.fromEntries(
+    ['claude', 'codex', 'commandcode', 'pi'].map((id) => [
+      id,
+      { ...db.settings.clis?.[id], enabled: true, command: api.fake },
+    ]),
+  )
+  addChatDirs(api, db)
+  patch?.(db)
+  await importData(api, db)
+  return db
+}
+
+/**
+ * 对话的工作目录（数据目录下 chats/<对话 id>，设置 → 数据里能清理的那几行）：
+ * 一个有记录的「抓网页快照」，一个记录已经删了、目录还在的。工作目录不在备份里，直接建在数据目录下
+ */
+function addChatDirs(api, db) {
+  const chat = db.tasks.find((t) => !t.projectId && t.status === 'done')
+  db.tasks.push({ ...structuredClone(chat), id: 'demo-flight', title: '抓网页快照', autoTitle: false })
+  const dirs = { 'demo-flight': ['snapshot.html', 'assets/app.js'], 'demo-orphan': ['notes.txt'] }
+  for (const [id, files] of Object.entries(dirs))
+    for (const rel of files) {
+      const file = path.join(api.dataDir, 'chats', id, rel)
+      mkdirSync(path.dirname(file), { recursive: true })
+      writeFileSync(file, lines(200, '示例内容'))
+    }
+}
+
+/** 读出服务端上现有的数据（导出再拆开）。db 的形状和 seedDemo 的一样，tasks 带全部消息 */
+export async function readData(api) {
+  const { files } = await api.call('GET', `/data/export?kinds=${KINDS.join(',')}`)
+  const json = (rel, fallback) => (files[rel] ? JSON.parse(unb64(files[rel])) : fallback)
+  const db = {
+    settings: json('settings.json', {}),
+    agents: json('config/agents.json', []),
+    categories: json('config/categories.json', []),
+    tags: json('config/tags.json', []),
+    workflows: json('config/workflows.json', []),
+    projectCategories: json('config/project-categories.json', []),
+    schedules: json('config/schedules.json', []),
+    globalLessons: json('config/global-lessons.json', []),
+    projects: json('projects/projects.json', []),
+    tasks: [],
+    others: {},
+  }
+  const known = new Set(Object.keys(toFiles({ ...db, tasks: [] })))
+  for (const [rel, text] of Object.entries(files)) {
+    const task = /^tasks\/(?:projects\/[^/]+|chats)\/([^/]+)\.json$/.exec(rel)
+    if (task) {
+      const messages = files[rel.replace(/\.json$/, '.messages.jsonl')]
+      // 同 id 后出现的盖掉前面的（消息文件是追加写的，见 server/tasks/messages-file.ts）
+      const byId = new Map()
+      for (const line of messages ? unb64(messages).split('\n').filter(Boolean) : []) {
+        const m = JSON.parse(line)
+        byId.set(m.id, m)
+      }
+      db.tasks.push({ ...JSON.parse(unb64(text)), messages: [...byId.values()] })
+    } else if (!known.has(rel) && !rel.endsWith('.messages.jsonl')) db.others[rel] = text
+  }
+  return db
+}
+
+/** 把 readData 读出来、改过的数据整个写回去 */
+export const writeData = (api, db) => importData(api, db)
+
+/**
+ * 跑到一半改服务端上现有的数据：导出 → patch(db) → 导回去。界面上点出来的改动都还在，
+ * 只多了 patch 改的那几处
+ */
+export async function patchData(api, patch) {
+  const db = await readData(api)
+  patch(db)
+  await importData(api, db)
+  return db
+}

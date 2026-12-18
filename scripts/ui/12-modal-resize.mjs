@@ -9,12 +9,14 @@
  * 只用真实鼠标拖动（pointer events），不往页面里塞测试钩子。
  * 位置和尺寸都从弹窗自己的 boundingBox 量，不按固定坐标算。
  */
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
+import { seedDemo } from './seed/load.mjs'
 
 /** 和 web/src/lib/modal-size.ts 的 MODAL_SIZE_STORAGE_PREFIX 一致；改前缀时一起改 */
 const STORAGE_PREFIX = 'modal-size:'
 
-await runShard(import.meta.filename, async ({ base, page, check, errors, settle }) => {
+await runRealShard(import.meta.filename, async ({ base, page, check, errors, settle, api }) => {
+  await seedDemo(api)
   const p = await page({ width: 1440, height: 900 })
   await p.goto(base)
 

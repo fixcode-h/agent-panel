@@ -1,12 +1,14 @@
 /**
  * 界面检查分片：诊断报告的「修复」这一步（用户 2026-11-10 定）：修完交上来给用户看改了哪些代码、为什么这么改，
- * 确认了才进验证；对代码有疑问选中标注交回。演示数据从头生成（见 harness.mjs），不依赖别的分片
+ * 确认了才进验证；对代码有疑问选中标注交回。连真实服务端跑（预置数据由 seed/load.mjs 装进去），不依赖别的分片
  */
 
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
+import { seedDemo } from './seed/load.mjs'
 import { childView, openCartTask, taskPageHelpers } from './task-page.mjs'
 
-await runShard(import.meta.filename, async (api) => {
+await runRealShard(import.meta.filename, async (api) => {
+  await seedDemo(api.api)
   const { check, errors, settle } = api
   const p = await openCartTask(api)
   const { backToTask } = taskPageHelpers(p, api)

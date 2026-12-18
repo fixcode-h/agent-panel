@@ -2,11 +2,12 @@
  * 界面检查分片：设置 →「MCP」（ADR 0064）：总览的「检查 Agent 能拿到什么」、来源卡片、面板自带服务的工具列表
  * （按用途 / 按对话类型分组、展开看交给 Agent 的说明原文）、你装的 MCP 的入口；设置 →「组件」里的「MCP 能力」示例。
  *
- * 和其他分片并行跑（见 harness.mjs），演示数据由 web/src/lib/demo/demo-mcp-catalog.ts 给。
+ * 连真实服务端跑（harness.mjs 的 runRealShard）：清单是服务端按真实规则现算的。
  */
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
 
-await runShard(import.meta.filename, async ({ base, page, check, errors }) => {
+await runRealShard(import.meta.filename, async ({ base, page, check, errors, api }) => {
+  await api.setupBase()
   const p = await page({ width: 1440, height: 900 })
   await p.goto(base)
   await p.getByRole('button', { name: '设置' }).first().click()
