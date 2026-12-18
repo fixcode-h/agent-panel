@@ -1,0 +1,64 @@
+{
+  "rootCause": {
+    "title": "内存大头在 CLI 子进程，不在面板本身",
+    "detail": "会话合计里九成是 Agent CLI 和它拉起的 MCP 进程；面板进程的占用稳定，没有随时间上涨。"
+  },
+  "confidence": "medium",
+  "impacts": [
+    {
+      "text": "长时间开着的会话占用偏高",
+      "severity": "medium"
+    },
+    {
+      "text": "已结束的子任务进程没有及时退出",
+      "severity": "low"
+    },
+    {
+      "text": "不影响执行和数据",
+      "severity": "none"
+    }
+  ],
+  "evidence": [
+    {
+      "file": "",
+      "kind": "repro",
+      "command": "进程列表（演示数据）",
+      "excerpt": "claude      612 MB\nmcp-server  148 MB",
+      "note": "占用集中在 CLI 进程"
+    },
+    {
+      "kind": "reference",
+      "file": "shared/memory-analysis.ts",
+      "line": 1,
+      "command": "",
+      "excerpt": "",
+      "note": "进程归属的统计口径"
+    }
+  ],
+  "fixes": [
+    {
+      "file": "",
+      "change": "在「对话进程」里清理已结束的子任务进程，再观察十分钟的曲线",
+      "before": "",
+      "after": ""
+    }
+  ],
+  "files": ["shared/memory-analysis.ts"],
+  "stack": [],
+  "timeline": [
+    {
+      "at": "10:00",
+      "source": "进程列表",
+      "kind": "event",
+      "text": "claude 410 MB",
+      "abnormal": false
+    },
+    {
+      "at": "10:30",
+      "source": "进程列表",
+      "kind": "event",
+      "text": "claude 612 MB，子任务结束后没有回落",
+      "abnormal": true
+    }
+  ]
+}

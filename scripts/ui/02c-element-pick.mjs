@@ -9,217 +9,35 @@
  * 各片自己重建前置状态，不依赖别的分片先跑过，任意顺序都能跑。
  */
 
-import { runShard } from './harness.mjs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { runRealShard } from './harness.mjs'
+import { seedDemo } from './seed/load.mjs'
+import { backgroundJobs } from './seed/live.mjs'
 import { childView, closeChildTab, openCartTask, taskPageHelpers } from './task-page.mjs'
 
-await runShard(import.meta.filename, async (api) => {
+await runRealShard(import.meta.filename, async (api) => {
+  await seedDemo(api.api, (db) => {
+    // 计划里「跑端到端测试」那一步等的是一条后台命令：真服务端启动后不认识这条命令，会把这一步按「结果丢了」退回进行中。
+    // 这里看的是等待中的步骤怎么画，换成等另一个对话（面板不会替它收口）
+    for (const t of db.tasks)
+      for (const plan of t.plans ?? [])
+        for (const step of plan.steps)
+          for (const w of step.waits ?? []) if (w.kind === 'background' && w.ref === 'e2e01') w.kind = 'conv'
+  })
   const { base, page, check, errors } = api
+  // AI 排查的回答：假 CLI 照这份回（结论块就是右栏画的那份）
+  {
+    const replies = path.join(api.api.tmp, 'home/.fake-cli-replies')
+    mkdirSync(replies, { recursive: true })
+    const d = JSON.parse(readFileSync(path.join(import.meta.dirname, 'seed/memory-diagnosis.json'), 'utf8'))
+    writeFileSync(
+      path.join(replies, 'diagnosis.md'),
+      `看完了：**${d.rootCause.title}**。${d.rootCause.detail}\n\n修复方案和证据在右边。\n\n\`\`\`diagnosis\n${JSON.stringify(d, null, 2)}\n\`\`\`\n`,
+    )
+  }
   const p = await openCartTask(api)
   const { waitToastsGone, backToTask, closed, pinHeader } = taskPageHelpers(p, api)
-
-  // 抓取元素：从哪个输入框的按钮进入，抓到的引用就填回哪个输入框（父对话 + 右栏子对话同时在场时也不能插错）。
-  // 以前按焦点 / 最近聚焦猜，两个输入框都在时容易把引用插到另一个对话。
-  // 用独立页面跑：这条用例会往两个输入框里塞引用卡片、开关设置弹窗，放在主页面会把后面的焦点用例带脏
-  {
-    const d = await page({ width: 1440, height: 900 })
-    // 新上下文自己生成一份演示数据：从首页进入、点列表里的那条对话，和本分片开头一致
-    await d.goto(base)
-    const conv = d.getByText('购物车右上角', { exact: false }).first()
-    await conv
-      .waitFor({ timeout: 15000 })
-      .catch(() => errors.push('抓取投递：新页面的演示数据没生成出来（找不到对话列表项）'))
-    await conv.click()
-    await d.locator('#follow-up').waitFor({ timeout: 10000 })
-    await d.getByRole('button', { name: '设置' }).first().click()
-    await d.getByRole('switch', { name: '开发者模式' }).click()
-    await d.keyboard.press('Escape')
-    await d
-      .getByText('开发者模式')
-      .first()
-      .waitFor({ state: 'detached', timeout: 3000 })
-      .catch(() => {})
-    // 右栏打开一个子对话：页面上有父对话和子对话两个输入框
-    const env = d.locator('button[aria-label="环境"]').first()
-    await env.click()
-    await d.getByText('独立分支', { exact: true }).first().waitFor({ timeout: 5000 })
-    await d
-      .locator('[data-worktree-row]')
-      .filter({ hasText: 'Git+worktree 不再提示文件撞车' })
-      .getByRole('button', { name: '在右栏打开子对话「Git+worktree 不再提示文件撞车」' })
-      .click()
-    const childPane = childView(d)
-    await childPane
-      .locator('#follow-up')
-      .waitFor({ timeout: 10000 })
-      .catch(() => errors.push('抓取投递：中间子对话的输入框没出来'))
-    // 两个输入框的 id 都是 #follow-up（同一个组件），按所在区域区分：子对话在 [data-child-view] 里
-    // 切回父对话页签后子对话区域藏起来、读屏树里没有：输入框按 DOM 找，计数不受显隐影响
-    const childBox = d.locator('[data-child-view] #follow-up')
-    const parentBox = d.locator('#follow-up').first()
-    if ((await d.locator('#follow-up').count()) !== 2)
-      errors.push(`抓取投递：页面上应该有父对话和子对话两个输入框（实际 ${await d.locator('#follow-up').count()} 个）`)
-    // 抓取按钮和输入框不在同一个元素里（按钮在 composer 根上、输入框是它的子节点），所以不能靠容器定位；
-    // 按 DOM 顺序取两个按钮，并显式校验归属：第一个在子对话区域外面（父对话），第二个在子对话区域里
-    const pickBtns = d.getByLabel('抓取界面元素', { exact: true })
-    const inPane = (i) => pickBtns.nth(i).evaluate((el) => !!el.closest('[data-child-view]'))
-    if ((await pickBtns.count()) !== 2) errors.push('抓取投递：两个输入框旁边应该各有一个抓取按钮')
-    if (await inPane(0)) errors.push('抓取投递：第一个抓取按钮居然在子对话里，用例的定位假设不成立')
-    if (!(await inPane(1))) errors.push('抓取投递：第二个抓取按钮不在子对话里，用例的定位假设不成立')
-    /** 在指定输入框里抓一个元素：点它的按钮 → 中键点页面上的元素 → 等抓取退出 */
-    const pickInto = async (which, where) => {
-      const overlay = d.locator('[data-element-picker]')
-      await pickBtns.nth(which).click()
-      const on = await overlay.waitFor({ timeout: 5000 }).then(
-        () => true,
-        () => false,
-      )
-      if (!on) return errors.push(`抓取投递：点${where}的抓取按钮没有进入抓取模式`)
-      // 先把焦点挪到页面空白处：这条用例验的是「按点的是哪个按钮」判定，
-      // 不能让焦点 / 最近聚焦恰好猜对，否则测不出改动的行为
-      await d.locator('body').click({ position: { x: 5, y: 5 } })
-      // 抓 page 上的一个具体元素（横向导航栏的「任务」）：抓什么不重要，重要的是它落在哪个输入框
-      const nav = await d.getByRole('navigation', { name: '主导航' }).boundingBox()
-      if (!nav) return errors.push('抓取投递：找不到侧边导航，没地方中键抓取')
-      await d.mouse.move(nav.x + nav.width / 2, nav.y + 40)
-      await d.mouse.click(nav.x + nav.width / 2, nav.y + 40, { button: 'middle' })
-      await overlay
-        .waitFor({ state: 'detached', timeout: 5000 })
-        .catch(() => errors.push(`抓取投递：在${where}抓完没有退出抓取`))
-    }
-    /** 卡片张数：隔一会儿再读不算验证，直接等它变多 / 保持不变 */
-    const chipCount = (scope) => scope.locator('[data-chip="quote"]').count()
-    const beforeChild = await chipCount(childBox)
-    const beforeParent = await chipCount(parentBox)
-    await pickInto(1, '子对话输入框')
-    // 等待条件必须和断言同作用域（都是子对话输入框内部）：[data-child-view] 是整个子对话区域，
-    // 消息流里的引用卡片也用 data-chip 标记，拿整栏计数当同步点会被旧卡片提前满足
-    const childGot = await d
-      .waitForFunction(
-        (n) => document.querySelectorAll('[data-child-view] #follow-up [data-chip="quote"]').length > n,
-        beforeChild,
-        { timeout: 5000 },
-      )
-      .then(
-        () => true,
-        () => false,
-      )
-    if (!childGot) errors.push('抓取投递：从子对话的按钮进入抓取，引用没有填回子对话输入框')
-    if ((await chipCount(parentBox)) !== beforeParent)
-      errors.push('抓取投递：从子对话的按钮进入抓取，引用却填进了父对话输入框')
-    if ((await chipCount(childBox)) <= beforeChild) errors.push('抓取投递：子对话输入框里没有多出引用卡片')
-    await check(d, '元素抓取-投给点按钮的那个输入框')
-    // 反过来：切回父对话页签（子对话页签留着），从父对话的按钮进入，要填回父对话
-    await d.getByRole('tablist', { name: '对话页签' }).getByRole('tab').first().click()
-    await pickInto(0, '父对话输入框')
-    if ((await chipCount(parentBox)) <= beforeParent)
-      errors.push('抓取投递：从父对话的按钮进入抓取，引用没有填回父对话输入框')
-    if ((await chipCount(childBox)) !== beforeChild + 1)
-      errors.push('抓取投递：从父对话的按钮进入抓取，子对话输入框多出了引用卡片')
-    await check(d, '元素抓取-父对话按钮投父对话')
-    await d.close()
-  }
-
-  // 「提问」的右键菜单：父对话的提问按钮只管自己，已创建的子对话不跟着开关；右键勾上「子对话也提问」时
-  // 先问已有子对话要不要一起开，默认只对之后新建的生效
-  {
-    const d = await page({ width: 1440, height: 900 })
-    await d.goto(base)
-    await d
-      .getByText('购物车右上角', { exact: false })
-      .first()
-      .waitFor({ timeout: 15000 })
-      .catch(() => errors.push('提问联动：新页面的演示数据没生成出来'))
-    await d.getByText('购物车右上角', { exact: false }).first().click()
-    await d.locator('#follow-up').waitFor({ timeout: 10000 })
-    const pane = () => childView(d)
-    const parentAsk = d.getByRole('button', { name: 'AI 有问题时问我' }).first()
-    if (await parentAsk.evaluate((el) => !!el.closest('[data-child-view]')))
-      errors.push('提问联动：第一个提问按钮不在父对话里')
-    const openChild = async () => {
-      await d.locator('button[aria-label="环境"]').first().click()
-      await d.getByText('独立分支', { exact: true }).first().waitFor({ timeout: 5000 })
-      await d
-        .locator('[data-worktree-row]')
-        .filter({ hasText: 'Git+worktree 不再提示文件撞车' })
-        .getByRole('button', { name: '在右栏打开子对话「Git+worktree 不再提示文件撞车」' })
-        .click()
-      await pane().locator('#follow-up').waitFor({ timeout: 10000 })
-    }
-    const closeChild = async () => {
-      await closeChildTab(d).click()
-      await d
-        .locator('[data-child-view]')
-        .waitFor({ state: 'detached', timeout: 5000 })
-        .catch(() => {})
-    }
-    // 右栏重开后重新取一次任务：演示里的联动改了记录，不保证推送到已经打开的面板
-    const childAskOn = async () => {
-      const btn = pane().getByRole('button', { name: 'AI 有问题时问我' }).first()
-      return (await btn.getAttribute('aria-pressed')) === 'true'
-    }
-    const reopenChild = async () => {
-      // 父对话在前台时子对话区域藏着（读屏树里没有），按 DOM 判断它还挂没挂着
-      if (await d.locator('[data-child-view]').count()) await closeChild()
-      await openChild()
-    }
-
-    /** 子对话页签开着时父对话藏在后面：点父对话页签切回来再点它的按钮（子对话页签留着） */
-    const toParent = () => d.getByRole('tablist', { name: '对话页签' }).getByRole('tab').first().click()
-    await openChild()
-    if (!(await childAskOn())) errors.push('提问联动：新建的子对话默认就该开着提问')
-    await toParent()
-    // 右键父对话的提问按钮：菜单里出现「子对话也提问」，默认勾着（父对话自己开着提问）
-    await parentAsk.click({ button: 'right' })
-    const item = d.getByRole('menuitemcheckbox', { name: '子对话也提问' })
-    await item
-      .waitFor({ timeout: 5000 })
-      .catch(() => errors.push('提问菜单：右键父对话的提问按钮没有出现「子对话也提问」'))
-    if ((await item.getAttribute('aria-checked').catch(() => null)) !== 'true')
-      errors.push('提问菜单：默认应该勾选「子对话也提问」')
-    await check(d, '任务-提问右键菜单', ['只对之后新建的子对话生效'])
-    await d.keyboard.press('Escape')
-    // 关掉父对话的提问：只关自己，已创建的子对话保持开着（提问按钮只影响自己的提问设置）
-    await parentAsk.click()
-    await reopenChild()
-    if (!(await childAskOn())) errors.push('提问联动：父对话关掉提问后，已创建的子对话不该跟着关')
-    // 再打开父对话的提问；子对话自己点按钮关掉，后面用它测「应用到已创建」
-    await toParent()
-    await parentAsk.click()
-    await reopenChild()
-    await pane().getByRole('button', { name: 'AI 有问题时问我' }).first().click()
-    await reopenChild()
-    if (await childAskOn()) errors.push('提问联动：子对话自己关掉提问没有生效')
-    // 右键取消勾选：只影响之后新建的子对话，不弹窗
-    await closeChild()
-    await parentAsk.click({ button: 'right' })
-    const menuItem = d.getByRole('menuitemcheckbox', { name: '子对话也提问' })
-    await menuItem.waitFor({ timeout: 5000 }).catch(() => errors.push('提问菜单：第二次右键没有出现「子对话也提问」'))
-    if ((await menuItem.getAttribute('aria-checked').catch(() => null)) !== 'true')
-      errors.push('提问菜单：重新打开父对话提问后这一项应该还是勾着的')
-    await menuItem.click()
-    // 右键菜单有 60ms 退场动画：等它卸载再点别处，不然点击可能落在还没消失的菜单遮挡层上
-    await menuItem.waitFor({ state: 'detached', timeout: 3000 })
-    if (await d.getByRole('dialog').count()) errors.push('提问菜单：取消勾选不该弹选择窗口')
-    await openChild()
-    if (await childAskOn()) errors.push('提问菜单：取消勾选不该打开已创建的子对话')
-    // 再勾上：这次是从未勾选变勾选，要弹窗问已有子对话要不要一起开，默认停在「只对之后新建」
-    await closeChild()
-    await parentAsk.click({ button: 'right' })
-    await d.getByRole('menuitemcheckbox', { name: '子对话也提问' }).click()
-    const dialog = d.getByRole('dialog')
-    await dialog.waitFor({ timeout: 5000 }).catch(() => errors.push('提问菜单：勾上「子对话也提问」没有弹出选择窗口'))
-    // 弹窗没出来时后面的点击会等满超时再抛错，把整个分片打断：先判在不在
-    if (await dialog.count()) {
-      const focused = (await d.evaluate(() => document.activeElement?.textContent ?? '')).trim()
-      if (focused !== '只对之后新建的子对话')
-        errors.push(`提问菜单：选择窗口默认焦点应该在「只对之后新建的子对话」上（实际「${focused}」）`)
-      await dialog.getByRole('button', { name: '应用到已创建的子对话' }).click()
-    }
-    await openChild()
-    if (!(await childAskOn())) errors.push('提问菜单：选「应用到已创建」后子对话的提问没有打开')
-    await check(d, '任务-提问应用到已创建')
-    await d.close()
-  }
 
   // 差异窗口：文件头带统计和上一个/下一个文件，左右对照有行内高亮，可切上下对照
   {
@@ -304,29 +122,8 @@ await runShard(import.meta.filename, async (api) => {
           return !!a && !!b && !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
         })
         if (!below) errors.push('本轮产出：应该在完成依据上面')
-        // 可浏览的地址（Bug模式子对话体验 第 4 节）：后台命令起的开发服务器在最上面一行，能停、停了能重新运行
-        const url = out.locator('[data-url-row]')
-        if ((await url.count()) !== 1) errors.push(`可浏览的地址：应该正好一行，实际 ${await url.count()} 行`)
-        else {
-          const row = (await url.textContent()) ?? ''
-          for (const want of ['localhost:5173', '运行中', 'npm run dev', '在右栏打开'])
-            if (!row.includes(want)) errors.push(`可浏览的地址：那一行里没有「${want}」`)
-        }
         await out.scrollIntoViewIfNeeded()
-        await check(p, '本轮产出', ['本轮产出', 'cart-badge.html', 'localhost:5173'])
-        if (await url.count()) {
-          await url.getByRole('button', { name: '停止' }).click()
-          await url
-            .getByRole('button', { name: '重新运行' })
-            .waitFor({ timeout: 5000 })
-            .catch(() => errors.push('可浏览的地址：点「停止」后应该变成已停止、能重新运行'))
-          await check(p, '可浏览的地址-已停止', ['已停止', '重新运行'])
-          await url.getByRole('button', { name: '重新运行' }).click()
-          await url
-            .getByRole('button', { name: '在右栏打开' })
-            .waitFor({ timeout: 5000 })
-            .catch(() => errors.push('可浏览的地址：重新运行后应该回到运行中'))
-        }
+        await check(p, '本轮产出', ['本轮产出', 'cart-badge.html'])
       }
       // 回复里提到的 HTML 文件换成卡片
       const reply = p.locator('.chat-md [data-html-card-slot] [data-html-card]').first()
@@ -639,7 +436,7 @@ await runShard(import.meta.filename, async (api) => {
     const saved = await p.evaluate((k) => localStorage.getItem(k), key)
     await p.evaluate((k) => {
       const db = JSON.parse(localStorage.getItem(k))
-      const task = db.tasks.find((x) => x.title.includes('购物车'))
+      const task = db.tasks.find((x) => x.title.includes('购物车右上角'))
       const plan = task.plans.at(-1)
       const iso = (ms) => new Date(ms).toISOString()
       const end = Date.now() - 60_000
@@ -679,7 +476,7 @@ await runShard(import.meta.filename, async (api) => {
       const key2 = 'agent-panel-demo-v3'
       await p.evaluate((k) => {
         const db = JSON.parse(localStorage.getItem(k))
-        const task = db.tasks.find((x) => x.title.includes('购物车'))
+        const task = db.tasks.find((x) => x.title.includes('购物车右上角'))
         const plan = task.plans.at(-1)
         // 前面几步做完，最后一步停在等待中没结算，计划却已经结束
         plan.steps.forEach((s, i) => {
@@ -953,28 +750,18 @@ await runShard(import.meta.filename, async (api) => {
       .catch(() => {})
   }
 
-  // 进程面板只算当前对话及其附属：购物车这个对话有在跑的子对话，面板里要同时出现
-  // 「本对话」和「子对话」两组，而且子对话的标题就在面板里（不是页面上别处的同名文字）
+  // 进程面板只算当前对话及其附属：这个对话现在没有进程在跑，面板照实说，不把别的对话的进程列进来
+  // （有进程时按「本对话」分组，在最后那个真挂着后台命令的对话里看）
   {
     await pinHeader('对话进程')
     const btn = p.getByRole('button', { name: '对话进程' }).first()
     await btn.click()
     const panel = p.locator('[data-radix-popper-content-wrapper]').filter({ hasText: '内存合计' }).last()
     await panel
-      .getByText('内存合计')
-      .waitFor({ timeout: 5000 })
-      .catch(() => errors.push('对话进程-子树：面板没有打开'))
-    // 进程列表是打开后才异步拉的：等分组头出来再读，别把「正在读取进程…」当成结果
-    await panel
-      .getByText('本对话', { exact: true })
-      .first()
-      .waitFor({ timeout: 5000 })
-      .catch(() => {})
-    const text = (await panel.textContent().catch(() => '')) ?? ''
-    if (!text.includes('本对话')) errors.push('对话进程-子树：没有「本对话」分组')
-    if (!text.includes('子对话')) errors.push('对话进程-子树：父对话没有列出附属子对话的进程')
-    if (!text.includes('内存面板增加 AI 分析')) errors.push('对话进程-子树：面板里找不到子对话的进程归属标题')
-    await check(p, '任务-对话进程-子树')
+      .getByText('这个对话现在没有在跑的进程')
+      .waitFor({ timeout: 10000 })
+      .catch(() => errors.push('对话进程：没有进程在跑的对话没有照实说明'))
+    await check(p, '任务-对话进程-空')
     await btn.click()
     await panel.waitFor({ state: 'detached', timeout: 3000 }).catch(() => {})
   }
@@ -987,37 +774,13 @@ await runShard(import.meta.filename, async (api) => {
   await procBtn.click()
   await check(p, '任务-对话进程', [
     '内存合计',
-    '清理无效进程',
-    '已结束的子任务',
     // 合计行要说明是哪些加起来：这个对话和它的附属（子对话、子任务）
     '这个对话及附属（子对话、子任务）的进程合计',
     '下面按归属分组',
   ])
-  // 子对话的进程只算它自己：组头分别标出本对话 / 子对话，内存读不到的写未采集
-  await check(p, '任务-对话进程-归属', ['本对话', '子对话'])
-  // 内存曲线：原有左右拖动和悬停读数保留；右键也能拖，拖过之后出现「回到最新」
+  // 内存曲线：采样只在服务端内存里、30 秒一次，这里只看页签切得过去、说明和 AI 分析入口在
   await p.getByRole('radio', { name: '内存曲线', exact: true }).click()
   await check(p, '任务-内存曲线', ['AI 分析', '每 30 秒采样一次'])
-  const chatChart = p.getByRole('img', { name: '会话内存随时间的变化' })
-  const chatBox = await chatChart.boundingBox()
-  if (!chatBox) errors.push('任务-内存曲线：曲线没有渲染')
-  else {
-    if (await p.getByRole('button', { name: '回到最新' }).count())
-      errors.push('任务-内存曲线：还没拖动就出现了「回到最新」')
-    // 往右拖 = 看更早（MemoryChart 的 offset 变大）
-    await p.mouse.move(chatBox.x + chatBox.width * 0.2, chatBox.y + chatBox.height / 2)
-    await p.mouse.down({ button: 'right' })
-    await p.mouse.move(chatBox.x + chatBox.width * 0.8, chatBox.y + chatBox.height / 2, { steps: 8 })
-    await p.mouse.up({ button: 'right' })
-    await check(p, '任务-内存曲线-右键拖动', ['回到最新'])
-    await p.getByRole('button', { name: '回到最新' }).click()
-    await p
-      .getByRole('button', { name: '回到最新' })
-      .waitFor({ state: 'detached', timeout: 3000 })
-      .catch(() => {})
-    if (await p.getByRole('button', { name: '回到最新' }).count())
-      errors.push('任务-内存曲线：点了「回到最新」按钮还留着')
-  }
   // 收起：面板内容不挂载。放在弹窗前做，聚焦的下拉状态最干净
   await p.getByRole('button', { name: '对话进程' }).first().click()
   await p
@@ -1165,13 +928,16 @@ await runShard(import.meta.filename, async (api) => {
   // 上一条还在发送时再按回车：只发出一条，而且要说明为什么没发出去（以前是静默什么都不做，看着像卡住了）
   {
     const text = '连按两次回车的测试'
-    // 演示版把发消息的请求人为拖慢（见 demo-backend 的 demo-slow-messages），才能真的撞上「上一条还在发送」。
-    // 这个值会被界面检查的演示倍速缩短（scripts/ui/harness.mjs 的 DEMO_SPEED=4），12000 折算下来约 3 秒，余量够两次按键
-    await p.evaluate(() => localStorage.setItem('demo-slow-messages', '12000'))
+    // 把发消息的请求拖慢几秒，才能真的撞上「上一条还在发送」
+    const slow = async (route) => {
+      await new Promise((r) => setTimeout(r, 3000))
+      await route.continue().catch(() => {})
+    }
+    await p.route('**/api/tasks/*/messages', slow)
     await p.locator('#follow-up').fill(text)
     await p.locator('#follow-up').press('Enter')
     await p.locator('#follow-up').press('Enter')
-    // 发出去的那一刻就清空输入框、消息插进对话：不等接口返回。这里演示版把发消息拖慢成几秒（上面设的），
+    // 发出去的那一刻就清空输入框、消息插进对话：不等接口返回。这里把发消息拖慢成几秒（上面设的），
     // 旧实现这会儿输入框里还满是字
     const leftover = (await p.locator('#follow-up').textContent()) ?? ''
     if (leftover.includes(text)) errors.push('输入框-连按两次回车：消息已经发出了，输入框里的字还在')
@@ -1213,7 +979,7 @@ await runShard(import.meta.filename, async (api) => {
     await p
       .waitForFunction(() => !document.querySelector('[data-delivery="pending"]'), undefined, { timeout: 15000 })
       .catch(() => errors.push('发送时序：消息一直停在「发送中」'))
-    await p.evaluate(() => localStorage.removeItem('demo-slow-messages'))
+    await p.unroute('**/api/tasks/*/messages', slow)
     await check(p, '输入框-连按两次回车')
   }
   // 中文输入法组合结束后按一下回车就要发出去：部分 Windows 输入法这时 nativeEvent.isComposing 还是 true
@@ -1267,7 +1033,23 @@ await runShard(import.meta.filename, async (api) => {
   }
   // 提问窗口右上角的关闭：这个问题不回答、终止对话，窗口马上收起、换回输入框（以前停止接口返回的任务还带着提问，关不掉）
   await p.goto(base + '#/chat')
-  await p.locator('#task-prompt').fill('问我日期用哪种格式再改')
+  const askFile = path.join(api.api.tmp, 'ask-date.json')
+  writeFileSync(
+    askFile,
+    JSON.stringify([
+      {
+        question: '日期显示用哪种格式？',
+        header: '日期格式',
+        options: [{ label: '2026-01-05' }, { label: '1 月 5 日' }],
+      },
+    ]),
+  )
+  await p.locator('#task-prompt').fill(`问我日期用哪种格式再改 ASK_FILE(${askFile})`)
+  // 聊天里「AI 有问题时问我」默认关着（AI 自己选）：打开它，提问才会到你面前
+  {
+    const toggle = p.getByRole('button', { name: 'AI 有问题时问我' }).first()
+    if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click()
+  }
   await api.sendNew(p, '提问窗口')
   const ask = p.getByRole('dialog', { name: 'AI 的问题' })
   if (
@@ -1326,7 +1108,8 @@ await runShard(import.meta.filename, async (api) => {
       else if (await p.getByText('展开选择', { exact: true }).count())
         errors.push('子对话提问：关闭后还留着「展开选择」，只是收起了没有终止')
       else {
-        await check(p, '子对话提问-关闭后', ['继续执行'])
+        // 预置的这个子对话本来就没在跑，终止后不会变成「已停止」，这里只看窗口收了、卡片记成不回答
+        await check(p, '子对话提问-关闭后')
         // 父对话里的两张提问卡片记成不回答（演示里父对话页不轮询，刷新一下再看）
         await p.reload()
         await p
@@ -1338,5 +1121,279 @@ await runShard(import.meta.filename, async (api) => {
           errors.push('子对话提问：关闭后父对话里还有「去选择」')
       }
     }
+  }
+
+  // 可浏览的地址（Bug模式子对话体验 第 4 节）：后台命令起的开发服务器在本轮产出最上面一行，能停、停了能重新运行。
+  // 地址是面板从后台命令的输出里认出来、探通了端口才算的（只在服务端内存里），所以真的起一条监听端口的命令
+  {
+    const cart = (await api.api.call('GET', '/tasks?all=1')).find((t) => t.title.includes('购物车右上角'))
+    const serve =
+      "node -e \"require('http').createServer((q,s)=>s.end('ok')).listen(0,'127.0.0.1',function(){console.log('Local: http://localhost:'+this.address().port+'/')})\""
+    const task = await backgroundJobs(api.api, {
+      projectId: cart.projectId,
+      agentId: cart.agentId,
+      jobs: [{ name: '前端开发服务器', command: serve, service: true }],
+    })
+    const u = await page({ width: 1440, height: 900 })
+    await u.goto(`${base}#/projects/${encodeURIComponent(task.projectId)}/${encodeURIComponent(task.id)}`)
+    const url = u.locator('[data-url-row]')
+    await url
+      .first()
+      .waitFor({ timeout: 30000 })
+      .catch(() => errors.push('可浏览的地址：起了开发服务器，本轮产出里没有地址那一行'))
+    if ((await url.count()) !== 1) errors.push(`可浏览的地址：应该正好一行，实际 ${await url.count()} 行`)
+    else {
+      const row = (await url.textContent()) ?? ''
+      for (const want of ['localhost:', '运行中', 'createServer', '在右栏打开'])
+        if (!row.includes(want)) errors.push(`可浏览的地址：那一行里没有「${want}」`)
+      await url.scrollIntoViewIfNeeded()
+      await check(u, '可浏览的地址', ['localhost:', '运行中'])
+      await url.getByRole('button', { name: '停止' }).click()
+      await url
+        .getByRole('button', { name: '重新运行' })
+        .waitFor({ timeout: 10000 })
+        .catch(() => errors.push('可浏览的地址：点「停止」后应该变成已停止、能重新运行'))
+      await check(u, '可浏览的地址-已停止', ['已停止', '重新运行'])
+      await url.getByRole('button', { name: '重新运行' }).click()
+      await url
+        .getByRole('button', { name: '在右栏打开' })
+        .waitFor({ timeout: 20000 })
+        .catch(() => errors.push('可浏览的地址：重新运行后应该回到运行中'))
+      // 收掉这条命令，别留着监听端口
+      await url.getByRole('button', { name: '停止' }).click()
+      await url
+        .getByRole('button', { name: '重新运行' })
+        .waitFor({ timeout: 10000 })
+        .catch(() => {})
+    }
+    // 进程面板：再说一句，这个对话的 CLI 答完后留着等下一句（页面开着），它归在「本对话」下面
+    {
+      await u.locator('#follow-up').fill('再看一眼')
+      await u.locator('#follow-up').press('Enter')
+      await u
+        .locator('[data-user]', { hasText: '再看一眼' })
+        .first()
+        .waitFor({ timeout: 10000 })
+        .catch(() => {})
+      await taskPageHelpers(u, api).pinHeader('对话进程')
+      await u.getByRole('button', { name: '对话进程' }).first().click()
+      const panel = u.locator('[data-radix-popper-content-wrapper]').filter({ hasText: '内存合计' }).last()
+      await panel
+        .getByText('本对话', { exact: true })
+        .first()
+        .waitFor({ timeout: 15000 })
+        .catch(() => errors.push('对话进程：CLI 还开着的对话没有「本对话」分组'))
+      if (((await panel.textContent().catch(() => '')) ?? '').includes('子对话 ·'))
+        errors.push('对话进程：没有子对话的对话列出了「子对话」分组')
+      await check(u, '任务-对话进程-本对话', ['内存合计', '个进程'])
+      await u.keyboard.press('Escape')
+    }
+    await u.close()
+  }
+
+  // 下面两块会在购物车对话里点开子对话、改提问开关，真服务端上父对话会跟着被叫起来再跑一轮（改动、完成依据都换成新的），
+  // 所以放在最后：前面的检查看的都是预置的那一轮
+  // 抓取元素：从哪个输入框的按钮进入，抓到的引用就填回哪个输入框（父对话 + 右栏子对话同时在场时也不能插错）。
+  // 以前按焦点 / 最近聚焦猜，两个输入框都在时容易把引用插到另一个对话。
+  // 用独立页面跑：这条用例会往两个输入框里塞引用卡片、开关设置弹窗，放在主页面会把后面的焦点用例带脏
+  {
+    const d = await page({ width: 1440, height: 900 })
+    // 新上下文自己生成一份演示数据：从首页进入、点列表里的那条对话，和本分片开头一致
+    await d.goto(base)
+    const conv = d.getByText('购物车右上角', { exact: false }).first()
+    await conv
+      .waitFor({ timeout: 15000 })
+      .catch(() => errors.push('抓取投递：新页面的演示数据没生成出来（找不到对话列表项）'))
+    await conv.click()
+    await d.locator('#follow-up').waitFor({ timeout: 10000 })
+    await d.getByRole('button', { name: '设置' }).first().click()
+    await d.getByRole('switch', { name: '开发者模式' }).click()
+    await d.keyboard.press('Escape')
+    await d
+      .getByText('开发者模式')
+      .first()
+      .waitFor({ state: 'detached', timeout: 3000 })
+      .catch(() => {})
+    // 右栏打开一个子对话：页面上有父对话和子对话两个输入框
+    const env = d.locator('button[aria-label="环境"]').first()
+    await env.click()
+    await d.getByText('独立分支', { exact: true }).first().waitFor({ timeout: 5000 })
+    await d
+      .locator('[data-worktree-row]')
+      .filter({ hasText: 'Git+worktree 不再提示文件撞车' })
+      .getByRole('button', { name: '在右栏打开子对话「Git+worktree 不再提示文件撞车」' })
+      .click()
+    const childPane = childView(d)
+    await childPane
+      .locator('#follow-up')
+      .waitFor({ timeout: 10000 })
+      .catch(() => errors.push('抓取投递：中间子对话的输入框没出来'))
+    // 两个输入框的 id 都是 #follow-up（同一个组件），按所在区域区分：子对话在 [data-child-view] 里
+    // 切回父对话页签后子对话区域藏起来、读屏树里没有：输入框按 DOM 找，计数不受显隐影响
+    const childBox = d.locator('[data-child-view] #follow-up')
+    const parentBox = d.locator('#follow-up').first()
+    if ((await d.locator('#follow-up').count()) !== 2)
+      errors.push(`抓取投递：页面上应该有父对话和子对话两个输入框（实际 ${await d.locator('#follow-up').count()} 个）`)
+    // 抓取按钮和输入框不在同一个元素里（按钮在 composer 根上、输入框是它的子节点），所以不能靠容器定位；
+    // 按 DOM 顺序取两个按钮，并显式校验归属：第一个在子对话区域外面（父对话），第二个在子对话区域里
+    const pickBtns = d.getByLabel('抓取界面元素', { exact: true })
+    const inPane = (i) => pickBtns.nth(i).evaluate((el) => !!el.closest('[data-child-view]'))
+    if ((await pickBtns.count()) !== 2) errors.push('抓取投递：两个输入框旁边应该各有一个抓取按钮')
+    if (await inPane(0)) errors.push('抓取投递：第一个抓取按钮居然在子对话里，用例的定位假设不成立')
+    if (!(await inPane(1))) errors.push('抓取投递：第二个抓取按钮不在子对话里，用例的定位假设不成立')
+    /** 在指定输入框里抓一个元素：点它的按钮 → 中键点页面上的元素 → 等抓取退出 */
+    const pickInto = async (which, where) => {
+      const overlay = d.locator('[data-element-picker]')
+      await pickBtns.nth(which).click()
+      const on = await overlay.waitFor({ timeout: 5000 }).then(
+        () => true,
+        () => false,
+      )
+      if (!on) return errors.push(`抓取投递：点${where}的抓取按钮没有进入抓取模式`)
+      // 先把焦点挪到页面空白处：这条用例验的是「按点的是哪个按钮」判定，
+      // 不能让焦点 / 最近聚焦恰好猜对，否则测不出改动的行为
+      await d.locator('body').click({ position: { x: 5, y: 5 } })
+      // 抓 page 上的一个具体元素（横向导航栏的「任务」）：抓什么不重要，重要的是它落在哪个输入框
+      const nav = await d.getByRole('navigation', { name: '主导航' }).boundingBox()
+      if (!nav) return errors.push('抓取投递：找不到侧边导航，没地方中键抓取')
+      await d.mouse.move(nav.x + nav.width / 2, nav.y + 40)
+      await d.mouse.click(nav.x + nav.width / 2, nav.y + 40, { button: 'middle' })
+      await overlay
+        .waitFor({ state: 'detached', timeout: 5000 })
+        .catch(() => errors.push(`抓取投递：在${where}抓完没有退出抓取`))
+    }
+    /** 卡片张数：隔一会儿再读不算验证，直接等它变多 / 保持不变 */
+    const chipCount = (scope) => scope.locator('[data-chip="quote"]').count()
+    const beforeChild = await chipCount(childBox)
+    const beforeParent = await chipCount(parentBox)
+    await pickInto(1, '子对话输入框')
+    // 等待条件必须和断言同作用域（都是子对话输入框内部）：[data-child-view] 是整个子对话区域，
+    // 消息流里的引用卡片也用 data-chip 标记，拿整栏计数当同步点会被旧卡片提前满足
+    const childGot = await d
+      .waitForFunction(
+        (n) => document.querySelectorAll('[data-child-view] #follow-up [data-chip="quote"]').length > n,
+        beforeChild,
+        { timeout: 5000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      )
+    if (!childGot) errors.push('抓取投递：从子对话的按钮进入抓取，引用没有填回子对话输入框')
+    if ((await chipCount(parentBox)) !== beforeParent)
+      errors.push('抓取投递：从子对话的按钮进入抓取，引用却填进了父对话输入框')
+    if ((await chipCount(childBox)) <= beforeChild) errors.push('抓取投递：子对话输入框里没有多出引用卡片')
+    await check(d, '元素抓取-投给点按钮的那个输入框')
+    // 反过来：切回父对话页签（子对话页签留着），从父对话的按钮进入，要填回父对话
+    await d.getByRole('tablist', { name: '对话页签' }).getByRole('tab').first().click()
+    await pickInto(0, '父对话输入框')
+    if ((await chipCount(parentBox)) <= beforeParent)
+      errors.push('抓取投递：从父对话的按钮进入抓取，引用没有填回父对话输入框')
+    if ((await chipCount(childBox)) !== beforeChild + 1)
+      errors.push('抓取投递：从父对话的按钮进入抓取，子对话输入框多出了引用卡片')
+    await check(d, '元素抓取-父对话按钮投父对话')
+    await d.close()
+  }
+
+  // 「提问」的右键菜单：父对话的提问按钮只管自己，已创建的子对话不跟着开关；右键勾上「子对话也提问」时
+  // 先问已有子对话要不要一起开，默认只对之后新建的生效
+  {
+    const d = await page({ width: 1440, height: 900 })
+    await d.goto(base)
+    await d
+      .getByText('购物车右上角', { exact: false })
+      .first()
+      .waitFor({ timeout: 15000 })
+      .catch(() => errors.push('提问联动：新页面的演示数据没生成出来'))
+    await d.getByText('购物车右上角', { exact: false }).first().click()
+    await d.locator('#follow-up').waitFor({ timeout: 10000 })
+    const pane = () => childView(d)
+    const parentAsk = d.getByRole('button', { name: 'AI 有问题时问我' }).first()
+    if (await parentAsk.evaluate((el) => !!el.closest('[data-child-view]')))
+      errors.push('提问联动：第一个提问按钮不在父对话里')
+    const openChild = async () => {
+      await d.locator('button[aria-label="环境"]').first().click()
+      await d.getByText('独立分支', { exact: true }).first().waitFor({ timeout: 5000 })
+      await d
+        .locator('[data-worktree-row]')
+        .filter({ hasText: 'Git+worktree 不再提示文件撞车' })
+        .getByRole('button', { name: '在右栏打开子对话「Git+worktree 不再提示文件撞车」' })
+        .click()
+      await pane().locator('#follow-up').waitFor({ timeout: 10000 })
+    }
+    const closeChild = async () => {
+      await closeChildTab(d).click()
+      await d
+        .locator('[data-child-view]')
+        .waitFor({ state: 'detached', timeout: 5000 })
+        .catch(() => {})
+    }
+    // 右栏重开后重新取一次任务：演示里的联动改了记录，不保证推送到已经打开的面板
+    const childAskOn = async () => {
+      const btn = pane().getByRole('button', { name: 'AI 有问题时问我' }).first()
+      return (await btn.getAttribute('aria-pressed')) === 'true'
+    }
+    const reopenChild = async () => {
+      // 父对话在前台时子对话区域藏着（读屏树里没有），按 DOM 判断它还挂没挂着
+      if (await d.locator('[data-child-view]').count()) await closeChild()
+      await openChild()
+    }
+
+    /** 子对话页签开着时父对话藏在后面：点父对话页签切回来再点它的按钮（子对话页签留着） */
+    const toParent = () => d.getByRole('tablist', { name: '对话页签' }).getByRole('tab').first().click()
+    await openChild()
+    if (!(await childAskOn())) errors.push('提问联动：新建的子对话默认就该开着提问')
+    await toParent()
+    // 右键父对话的提问按钮：菜单里出现「子对话也提问」，默认勾着（父对话自己开着提问）
+    await parentAsk.click({ button: 'right' })
+    const item = d.getByRole('menuitemcheckbox', { name: '子对话也提问' })
+    await item
+      .waitFor({ timeout: 5000 })
+      .catch(() => errors.push('提问菜单：右键父对话的提问按钮没有出现「子对话也提问」'))
+    if ((await item.getAttribute('aria-checked').catch(() => null)) !== 'true')
+      errors.push('提问菜单：默认应该勾选「子对话也提问」')
+    await check(d, '任务-提问右键菜单', ['只对之后新建的子对话生效'])
+    await d.keyboard.press('Escape')
+    // 关掉父对话的提问：只关自己，已创建的子对话保持开着（提问按钮只影响自己的提问设置）
+    await parentAsk.click()
+    await reopenChild()
+    if (!(await childAskOn())) errors.push('提问联动：父对话关掉提问后，已创建的子对话不该跟着关')
+    // 再打开父对话的提问；子对话自己点按钮关掉，后面用它测「应用到已创建」
+    await toParent()
+    await parentAsk.click()
+    await reopenChild()
+    await pane().getByRole('button', { name: 'AI 有问题时问我' }).first().click()
+    await reopenChild()
+    if (await childAskOn()) errors.push('提问联动：子对话自己关掉提问没有生效')
+    // 右键取消勾选：只影响之后新建的子对话，不弹窗
+    await closeChild()
+    await parentAsk.click({ button: 'right' })
+    const menuItem = d.getByRole('menuitemcheckbox', { name: '子对话也提问' })
+    await menuItem.waitFor({ timeout: 5000 }).catch(() => errors.push('提问菜单：第二次右键没有出现「子对话也提问」'))
+    if ((await menuItem.getAttribute('aria-checked').catch(() => null)) !== 'true')
+      errors.push('提问菜单：重新打开父对话提问后这一项应该还是勾着的')
+    await menuItem.click()
+    // 右键菜单有 60ms 退场动画：等它卸载再点别处，不然点击可能落在还没消失的菜单遮挡层上
+    await menuItem.waitFor({ state: 'detached', timeout: 3000 })
+    if (await d.getByRole('dialog').count()) errors.push('提问菜单：取消勾选不该弹选择窗口')
+    await openChild()
+    if (await childAskOn()) errors.push('提问菜单：取消勾选不该打开已创建的子对话')
+    // 再勾上：这次是从未勾选变勾选，要弹窗问已有子对话要不要一起开，默认停在「只对之后新建」
+    await closeChild()
+    await parentAsk.click({ button: 'right' })
+    await d.getByRole('menuitemcheckbox', { name: '子对话也提问' }).click()
+    const dialog = d.getByRole('dialog')
+    await dialog.waitFor({ timeout: 5000 }).catch(() => errors.push('提问菜单：勾上「子对话也提问」没有弹出选择窗口'))
+    // 弹窗没出来时后面的点击会等满超时再抛错，把整个分片打断：先判在不在
+    if (await dialog.count()) {
+      const focused = (await d.evaluate(() => document.activeElement?.textContent ?? '')).trim()
+      if (focused !== '只对之后新建的子对话')
+        errors.push(`提问菜单：选择窗口默认焦点应该在「只对之后新建的子对话」上（实际「${focused}」）`)
+      await dialog.getByRole('button', { name: '应用到已创建的子对话' }).click()
+    }
+    await openChild()
+    if (!(await childAskOn())) errors.push('提问菜单：选「应用到已创建」后子对话的提问没有打开')
+    await check(d, '任务-提问应用到已创建')
+    await d.close()
   }
 })

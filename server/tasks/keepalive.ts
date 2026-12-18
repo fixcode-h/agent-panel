@@ -8,7 +8,15 @@ import { t } from '../../shared/i18n.ts'
 import type { TaskProcess } from '../../shared/schema.ts'
 import { subtreeTaskIds } from '../../shared/run/usage.ts'
 import { killTaskClis, trackedClis, untrackCliProcess } from '../exec/orphans.ts'
-import { commandSummary, ownedEntries, processSnapshot, subtree, sumRss, trackedStatus } from '../exec/proc-stats.ts'
+import {
+  commandSummary,
+  goneFromSnapshot,
+  ownedEntries,
+  processSnapshot,
+  subtree,
+  sumRss,
+  trackedStatus,
+} from '../exec/proc-stats.ts'
 import { HARD_STOP } from '../exec/invoke.ts'
 import type { TasksScope } from './scope.ts'
 import type { Live } from './types.ts'
@@ -309,12 +317,13 @@ export function createKeepAlive(s: TasksScope) {
     const pids = new Set<number>()
     for (const e of entries) {
       // 进程已经结束、登记还留着：顺手清掉，别让列表一直挂着一个不存在的 pid
-      if (map && !map.has(e.pid)) {
+      if (map && goneFromSnapshot(e, map)) {
         untrackCliProcess(e.pid)
         continue
       }
       const status = trackedStatus(e, taskAlive, now)
-      for (const pid of map ? subtree(e.pid, map) : [e.pid]) {
+      // 刚起的进程还不在这份快照里：照登记列出来（内存下次刷新才有），不当成已经结束
+      for (const pid of map?.has(e.pid) ? subtree(e.pid, map) : [e.pid]) {
         if (pids.has(pid)) continue
         pids.add(pid)
         const node = map?.get(pid)

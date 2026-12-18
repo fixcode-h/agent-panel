@@ -1457,6 +1457,8 @@ const assistText = () => {
 const PRESET_REPLIES = [
   ['初始化这个项目', 'project-init'],
   ['提取全局教训', 'global-lessons'],
+  // AI 排查：要求里带着结论块的格式样例，界面检查放一份写好结论的回答（右栏的结论、证据、修复页签才有东西看）
+  ['```diagnosis', 'diagnosis'],
 ]
 const presetReply = () => {
   for (const [mark, name] of PRESET_REPLIES) {
@@ -2329,6 +2331,20 @@ if (kind === 'claude') {
       }
     }
     if (process.env.FAKE_CLI_LOG) appendFileSync(process.env.FAKE_CLI_LOG + '.ask', JSON.stringify(asked) + '\n')
+  }
+  // ASK_FILE(<文件>)：只问文件里那几个问题（AskUserQuestion 的 questions），不带审批。界面检查看提问窗口用
+  else if (/ASK_FILE\(([^)]+)\)/.test(input) && streamIn) {
+    const id = randomUUID()
+    const questions = JSON.parse(readFileSync(/ASK_FILE\(([^)]+)\)/.exec(input)[1], 'utf8'))
+    out({
+      type: 'control_request',
+      request_id: id,
+      request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: { questions } },
+    })
+    for (;;) {
+      const m = await globalThis.nextLine()
+      if (m.type === 'control_response' && m.response.request_id === id) break
+    }
   }
   // 任务描述里有 ASK：先请求确认一条命令，再问一个问题，把面板的回答记下来
   else if (input.includes('ASK') && streamIn) {

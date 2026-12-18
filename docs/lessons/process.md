@@ -18,3 +18,9 @@ paths: server/exec/process.ts, server/exec/orphans.ts, server/exec/proc-stats.ts
 - 规则：界面靠 `messageStamp` 判断消息变没变，工具行的 `running`、`ms` 这类决定转圈和耗时的字段必须进 stamp，否则服务端收掉了界面也不刷新。停止后台命令用 `killTreeDeep`：先拍进程表快照，按 ppid 把子孙都杀掉，Windows 上父进程先退、孙进程被改挂（或 setsid）也能找到。
 - 起因：用户 2026-10-23 反馈「强制停止对话，不会终止后台运行命令」，截图里 `git config…` 一直转圈：stamp 没包含 `running`，停止的更新推不到界面；`taskkill /T` 找不到已经脱离父进程的孙进程。
 - 防线：`shared/tasks/stage.test.ts` 的 `messageStamp` 用例；`server/exec/proc-stats.test.ts` 的 `descendants` 用例。
+
+## 拿复用的进程快照判「进程没了」，要看进程是不是比快照新
+
+- 规则：`processSnapshot()` 的结果会复用几秒，比它晚启动的进程不在里面。要据此清登记、判残留的地方一律用 `goneFromSnapshot(e, map)`（或给 `cleanableClis` 传 `since: snapshotSince()`），只认「快照里没有、而且是快照开始查之前起的」；比快照新的照登记列出来，内存等下次刷新。
+- 起因：界面检查迁到真服务端时发现，对话刚启动就查进程面板，CLI 的登记被旧快照当成残留清掉，之后这个对话一直显示「没有在跑的进程」，进程也不再归它管。
+- 防线：`server/exec/proc-stats.test.ts` 的 `goneFromSnapshot` 和「比快照还新的进程」用例；`scripts/ui/02c-element-pick.mjs` 的「任务-对话进程-本对话」。

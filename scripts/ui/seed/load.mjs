@@ -75,22 +75,24 @@ function makeCartBadgeWorktree(repo, git) {
     wt('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', message)
     return wt('rev-parse', 'HEAD')
   }
-  write('src/components/CartBadge.tsx', lines(20, '// 角标'))
+  // 这几个文件是真的代码（scripts/ui/seed/cart-files.json，改前改后各一份）：差异窗口要看 hunk、行内改动、
+  // 整份删除和新建；工作总结也只收材料里原样出现过的代码行
+  const code = JSON.parse(readFileSync(path.join(import.meta.dirname, 'cart-files.json'), 'utf8'))
+  const badge = 'src/components/CartBadge.tsx'
+  write(badge, code[badge].before)
   write('src/store/session.ts', lines(20, '// 会话'))
-  write('src/store/cart.ts', lines(20, '// 购物车'))
-  write('tests/cart.test.ts', lines(62, '// 用例'))
+  write('src/store/cart.ts', code['src/store/cart.ts'].before)
+  write('tests/cart.test.ts', code['tests/cart.test.ts'].before)
+  // 项目文件清单里已经有这个按钮，这条对话里它是这一轮才新建的：改之前先拿掉，改动卡片才会标「新建」
+  rmSync(path.join(dir, 'src/components/RestockButton.tsx'), { force: true })
   const before1 = commit('准备')
   write('src/store/session.ts', lines(28, '// 会话（改）'))
   const before = commit('会话')
-  write('src/components/CartBadge.tsx', lines(22, '// 角标（改）'))
-  // 这个文件写成真的代码：工作总结只收材料里原样出现过的代码行，纯注释不算
-  write(
-    'src/components/RestockButton.tsx',
-    Array.from({ length: 9 }, (_, i) => `export const restockStep${i + 1} = ${i + 1}`).join('\n') + '\n',
-  )
-  write('src/store/cart.ts', lines(23, '// 购物车（改）'))
+  write(badge, code[badge].after)
+  write('src/components/RestockButton.tsx', code['src/components/RestockButton.tsx'].after)
+  write('src/store/cart.ts', code['src/store/cart.ts'].after)
   rmSync(path.join(dir, 'tests/cart.test.ts'))
-  write('demo/cart-badge.html', '<!doctype html><title>角标</title><p>购物车角标示例页</p>\n')
+  write('demo/cart-badge.html', '<!doctype html><title>购物车角标 · 示例页</title><p>购物车角标示例页</p>\n')
   write('.archify/cart/rag-pipeline.html', '<!doctype html><title>图</title><p>流程图</p>\n')
   write('docs/角标刷新问题-排查记录.md', '# 角标刷新问题\n\n排查记录。\n')
   write('ui-shots/cart-badge-after.png', TINY_PNG)
@@ -333,7 +335,11 @@ export async function seedDemo(api, patch) {
   ;(db.others ??= {})['config/away.json'] = b64({ on: false, since: '', picks: [pick] })
   // 假的提交号和分支目录换成刚建出来的真的
   for (const task of db.tasks) {
-    if (task.worktree?.branch === 'agent-panel/cart-badge') task.worktree.path = cart.dir
+    if (task.worktree?.branch === 'agent-panel/cart-badge') {
+      task.worktree.path = cart.dir
+      // 右栏「改动」里点开文件看的是从这个提交到现在的差异：指到最后一轮动手之前
+      task.baseRef = cart.refs['demo-before']
+    }
     for (const m of task.messages)
       for (const span of m.turnChanges?.spans ?? []) {
         span.from = cart.refs[span.from] ?? span.from
