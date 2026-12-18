@@ -2,10 +2,9 @@
 name: project-structure
 description: 弄清一个陌生或新接触的项目怎么组织、怎么构建、怎么测试、怎么运行：目录与模块划分、依赖清单、构建与测试命令、环境配置、入口与数据流、常见坑。第一次在这个项目里干活、需要确定 PROJECT_ROOT 或验证命令、或者要判断改动该放哪个模块时使用。所有项目都用这份；UE 项目在此基础上再加 ue-project-structure 的引擎特有规则。
 user-invocable: true
-compatibility: 为 Agent 面板写；离开面板时 find 不可用，其余照常
+compatibility: 离开 Agent 面板也能用
 metadata:
-  agent-panel: enhanced
-  agent-panel-tools: find
+  agent-panel: standalone
 ---
 
 # 项目结构
@@ -36,15 +35,15 @@ metadata:
 
 大项目全仓搜一次要几分钟，还会命中几万行编译产物。按下面的顺序收敛，能在前四步停下就不要全仓搜：
 
-1. **找文件、找代码用面板的 `find`**：按名字找文件 `action=file`、看目录 `action=list`，找函数、类、变量的定义 `action=symbol`、谁调用了它 `action=refs`、文件大纲 `action=outline`、任意文本 `action=text`，都带 `under` 限定到模块目录。找代码时写 `lang`（Lua 写 `lua`、C++ 写 `cpp`、json / ini / 文档写 `data`），面板按它直接走 IDEA、VS 或文本搜索，不用自己挑工具。下面几步讲怎么缩小范围；只有不在面板项目里（没有 `find`）时才用后面的命令。
-2. **已知具体文件就直接读**：报错、堆栈、别人点名给了路径或文件名时，直接读那个文件；不知道路径就用 find 的 `action=file` 按名字找。有明确目标时不做搜索。
+1. **已知具体文件就直接读**：报错、堆栈、别人点名给了路径或文件名时，直接读那个文件；不知道路径就按名字找文件（下面有只列文件名的命令）。有明确目标时不做搜索。
+2. **有代码索引就先用它**：IDE、语言服务或项目自带的符号查找（找定义、找引用、文件大纲）比文本搜索准，能用就先用，并限定到模块目录。
 3. **先读项目文档定位模块**：`DOC_ROOT` 的模块地图（`docs/MODULE-MAP.md`）、模块 README（`docs/modules/<模块>/README.md`）、`AGENTS.md` / `CLAUDE.md`、构建配置。文档里通常已经写了「这个功能在哪个目录」，比搜代码快得多；文档缺失或过期时才往下走。
 4. **从入口 / 构建配置反推目录**：路由表、`package.json` 的 `scripts` 和 `workspaces`、`CMakeLists.txt`、`.uproject` 的模块列表，能确定该看哪几个目录。
 5. **在最小目录里搜**：先限定到模块目录，搜完没命中再把范围扩大一级（`src/模块名` → `src/` → 仓库根），不要一上来就 `rg <关键词> .`。
-6. **搜索带排除**：项目设置里的「搜索时跳过的目录」会随提示词给出（`搜索时排除：…`），照着加 `-g '!目录'`；没有这份清单时至少排除依赖和产物（`node_modules`、`dist`、`build`、`target`、`out`、`.venv`、`coverage`）。UE 项目的完整清单见 `ue-project-structure`。
-7. **可能超过 60 秒的搜索放后台**：先小范围试（限定目录、`--max-count` 看命中量），确认范围对了再扩大；确实要扫大范围时用面板的 `run_background` 放后台跑，不要在前台干等（小范围的搜索几秒就完，直接执行）。`grep -r`、`findstr /s`、`find … | xargs grep` 不跳过排除目录，从项目根起扫会被面板拦下：找东西用 `rg`（面板已经给它配好排除目录），真要扫全项目才放后台。
+6. **搜索带排除**：项目给了要跳过的目录清单时照着加 `-g '!目录'`；没有这份清单时至少排除依赖和产物（`node_modules`、`dist`、`build`、`target`、`out`、`.venv`、`coverage`）。UE 项目的完整清单见 `ue-project-structure`。
+7. **可能超过 60 秒的搜索放后台**：先小范围试（限定目录、`--max-count` 看命中量），确认范围对了再扩大；确实要扫大范围时放后台跑，不要在前台干等（小范围的搜索几秒就完，直接执行）。`grep -r`、`findstr /s`、`find … | xargs grep` 不跳过排除目录，不要从项目根起扫：找东西用 `rg`。
 
-没有面板的 `find` 时可照抄的命令：
+可照抄的命令：
 
 ```bash
 # 只在某个模块里搜，排除产物目录

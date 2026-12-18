@@ -944,12 +944,12 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     .waitFor({ state: 'detached', timeout: 5000 })
     .catch(() => errors.push('装到Agent-卸载：卸完 Codex 还在'))
   await check(p, '装到Agent-卸载后')
-  // 面板增强的技能：详情页有说明条，写出用到的面板工具；旧版装出去的那份能「更新」
+  // 有面板补充的技能（ADR 0107 起自带技能都是通用正文）：详情页标「离开面板也能用」、文件里列着 panel.md；旧版装出去的那份能「更新」
   await p
     .getByRole('button', { name: /brainstorming/ })
     .first()
     .click()
-  await check(p, '自带Skill-面板增强', ['面板增强', 'set_plan', '旧版'])
+  await check(p, '自带Skill-面板补充', ['离开面板也能用', 'panel.md', '旧版'])
   await agentRow.getByRole('button', { name: '更新' }).click()
   await p
     .getByText('已更新 Codex 里的 brainstorming', { exact: false })
@@ -961,7 +961,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     .getByText('旧版')
     .waitFor({ state: 'detached', timeout: 5000 })
     .catch(() => errors.push('装到Agent-更新：更新后还标着旧版'))
-  await check(p, '自带Skill-面板增强-更新后')
+  await check(p, '自带Skill-面板补充-更新后')
 
   // 文件树的目录能折叠：task-records 带 templates/，点一下收起里面的文件、再点展开
   await p

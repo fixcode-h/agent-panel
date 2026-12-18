@@ -66,7 +66,8 @@ export function outsideWrites(def: CliDefinition): OutsideWrite[] {
   add('cli-packages', 'user', [def.packages?.file])
   add('skill-install', 'user', [def.skills?.install ?? def.skills?.user[0]])
   add('library', 'user', [...(def.skills?.user ?? []), ...(def.commands?.user ?? [])])
-  add('global-doc', 'cleanup', [def.globalDoc])
+  // 全局说明：用户在「挂载到 Agent」里挂载时写一个标记块，卸下时删（ADR 0108）；旧版本部署进去的整份照旧只清
+  add('global-doc', 'user', [def.globalDoc])
   add('hook-trust', 'cleanup', [def.hooks?.trustArgs?.cleanup?.file])
   return out
 }
@@ -107,7 +108,12 @@ export function outsideLabel(w: OutsideWrite): { title: string; desc: string } {
         desc: t('面板只看不改；你点「移到面板」时把那一份挪进回收站'),
       }
     case 'global-doc':
-      return { title: t('全局说明'), desc: t('不新写：只清面板旧版本部署进去、没改过的那份') }
+      return {
+        title: t('全局说明'),
+        desc: t(
+          '你在「挂载到 Agent」里挂载时写一段指引（只有面板目录的路径），卸下时删掉；面板旧版本部署进去、没改过的整份会清掉',
+        ),
+      }
     case 'hook-trust':
       return { title: t('钩子信任'), desc: t('不新写：只清面板旧版本写进去的信任条目，现在随启动参数带') }
     default:

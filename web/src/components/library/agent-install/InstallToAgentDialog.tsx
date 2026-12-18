@@ -50,7 +50,7 @@ export function InstallToAgentDialog({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [info])
 
-  const panelOnly = info?.portability.level === 'panel-only'
+  const panelOnly = info?.portability.level === 'needs-tools'
   const state = stateOf(agent)
   const ready = !!agent && state !== 'same' && !panelOnly
   const verb = state === 'old' || state === 'changed' ? t('更新') : t('安装到')
@@ -98,7 +98,7 @@ export function InstallToAgentDialog({
       {info && (
         <>
           <PortabilityNote info={info.portability} />
-          {info.portability.level === 'panel-only' && (
+          {info.portability.level === 'needs-tools' && (
             <p className="-mt-2 text-footnote text-muted">{t('面板里的对话已经能用它，不用安装。')}</p>
           )}
           <div className="flex flex-col gap-2">

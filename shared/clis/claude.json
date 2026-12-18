@@ -265,6 +265,7 @@
   },
   "docs": ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"],
   "globalDoc": "${CLAUDE_CONFIG_DIR:-~/.claude}/CLAUDE.md",
+  "globalDocImport": "@{path}",
   "context": {
     "systemPrompt": 3000,
     "systemTools": 12000,

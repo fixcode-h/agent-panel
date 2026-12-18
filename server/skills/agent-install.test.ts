@@ -39,7 +39,7 @@ const trashed = (kind: string) =>
     ? readdirSync(path.join(trashRoot(), kind), { recursive: true }).map(String)
     : []
 
-test('安装到 Agent：记账、面板增强的加说明、同名别人的进回收站、卸载也进回收站', async () => {
+test('安装到 Agent：记账、不带面板补充、同名别人的进回收站、卸载也进回收站', async () => {
   // 离开面板也能用的：原样装
   const r = await installToAgent({ skill: 'coding-standards', agent: 'claude' })
   assert.equal(r.dir, path.join(claudeDir, 'coding-standards').replaceAll('\\', '/'))
@@ -51,12 +51,11 @@ test('安装到 Agent：记账、面板增强的加说明、同名别人的进�
   assert.deepEqual((await installedAgents())['coding-standards'], ['claude'])
   const rows = await agentSkillRows('coding-standards')
   assert.equal(rows.find((x) => x.agent === 'claude')?.state, 'same')
-  // 面板增强的：副本开头多一段「不在面板里时」
+  // 有面板补充的：装出去的副本不带 panel.md，正文里没有面板工具（ADR 0107）
   await installToAgent({ skill: 'brainstorming', agent: 'claude' })
-  assert.match(
-    readFileSync(path.join(claudeDir, 'brainstorming/SKILL.md'), 'utf8'),
-    /不在 Agent 面板里运行时.*set_plan/,
-  )
+  assert.doesNotMatch(readFileSync(path.join(claudeDir, 'brainstorming/SKILL.md'), 'utf8'), /set_plan|在 Agent 面板里/)
+  assert.ok(!existsSync(path.join(claudeDir, 'brainstorming/panel.md')))
+  assert.equal((await agentSkillRows('brainstorming')).find((x) => x.agent === 'claude')?.state, 'same')
   // 目录里有同名别人的：先挪进回收站
   mkdirSync(path.join(claudeDir, 'task-records'), { recursive: true })
   writeFileSync(path.join(claudeDir, 'task-records/SKILL.md'), '用户自己的')

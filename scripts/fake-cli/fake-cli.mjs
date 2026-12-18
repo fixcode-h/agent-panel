@@ -1404,6 +1404,9 @@ const turnReply = () => {
   // 面板的收尾自检（ADR 0041）：确认做完了，不再调工具；回复带标记，端到端测试据此确认自检交到了 CLI
   if (input.includes('（收尾自检）')) return 'SELF_CHECK_GOT 这次的事已经做完了。'
   if (input.includes('FAKE_EMPTY')) return '我先把工作区更新到最新，顺便确认分支和本地改动的基线。'
+  // REPLY_FILE(<文件>)：回复就是这个文件的内容。界面检查要一段指定的 Markdown 结果（阶段确认的审阅弹窗）时用
+  const replyFile = input.match(/REPLY_FILE\(([^)]+)\)/)?.[1]
+  if (replyFile && existsSync(replyFile)) return readFileSync(replyFile, 'utf8')
   const verdict = input.includes('submit_verdict 工具交验收结论')
     ? input.includes('第 1 轮验收')
       ? '\n验收结论：不通过'
@@ -2033,10 +2036,31 @@ if (kind === 'claude') {
   // 先跑工具前钩子；被拦就像真的 Agent 那样调 request_override 请用户放行，再跑一次钩子。每项的结果记进 .gate
   const plugTry = /PLUGIN_TRY:(\[.*\])/.exec(input)?.[1]
   if (plugTry) await pluginTry(JSON.parse(plugTry))
-  const gateTry = /GATE_TRY:(\[.*\])/.exec(input)?.[1]
+  // PANEL_SCRIPT(<文件>)：同一件事，清单放在文件里。界面检查要带着大段指定内容调一次工具（阶段报告、后台命令）时用，
+  // 提示词里不用塞一长串 JSON
+  const scriptFile = /PANEL_SCRIPT\(([^)]+)\)/.exec(input)?.[1]
+  if (scriptFile && existsSync(scriptFile)) await pluginTry(JSON.parse(readFileSync(scriptFile, 'utf8')))
+  // GATE_FILE(<文件>)：同一份清单放在文件里（界面检查用，提示词和对话标题里不带一长串 JSON）。
+  // 项上带 show 的先像真的 Claude Code 那样报一行 tool_use（对话里出工具卡片），钩子放行后补一条结果
+  const gateFile = /GATE_FILE\(([^)]+)\)/.exec(input)?.[1]
+  const gateTry =
+    gateFile && existsSync(gateFile) ? readFileSync(gateFile, 'utf8') : /GATE_TRY:(\[.*\])/.exec(input)?.[1]
   if (gateTry)
     for (const [i, g] of JSON.parse(gateTry).entries()) {
+      if (g.show)
+        out({
+          type: 'assistant',
+          message: { id: `mg${i}`, content: [{ type: 'tool_use', id: `gate${i}`, name: g.tool, input: g.input }] },
+        })
       const first = claudePreTool(`gate${i}`, g.tool, g.input)
+      if (g.show && !first)
+        out({
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [{ type: 'tool_result', tool_use_id: `gate${i}`, content: g.result ?? '' }],
+          },
+        })
       const got = first ? await panelCall('request_override', { gate: g.gate, reason: '用户说：照做' }) : null
       const again = first ? claudePreTool(`gate${i}b`, g.tool, g.input) : null
       if (process.env.FAKE_CLI_LOG)

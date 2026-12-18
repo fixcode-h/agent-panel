@@ -243,6 +243,11 @@ export interface CliDefinition {
   docsNote: string
   /** 用户目录里的全局说明文件（所有项目都读），设置的「部署」页往这里写；为空表示不支持 */
   globalDoc?: string
+  /**
+   * 全局说明文件里把另一个文件并进来的写法，{path} 换成那个文件的路径（Claude Code 的 `@{path}`）。
+   * 「挂载到 Agent」有它就用导入（确定生效），没有就只能写一段话叫 Agent 去读（shared/mounts/block.ts）
+   */
+  globalDocImport?: string
   /** 会话栏「上下文」细分里 CLI 自己那部分的估计值和读说明文件的方式（见 shared/context-breakdown.ts） */
   context?: Partial<import('./context-breakdown.ts').CliContextBase>
   /**

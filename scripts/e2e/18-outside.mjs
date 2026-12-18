@@ -148,4 +148,26 @@ await runShard('面板不往面板外放东西', async (api) => {
   // 写进去的配置里没有密钥：只有环境变量的名字
   for (const f of diff) assert.ok(!readFileSync(path.join(homeDir, f), 'utf8').includes(KEY), `${f} 里有明文密钥`)
   step('自定义 API：只有 Command Code 写了自己的配置，记了账，没有明文密钥；Pi 的写在面板目录里')
+
+  // ---- 挂载到 Agent（ADR 0108）：用户点了才写，只动那一个全局说明文件，记账；卸下后和挂载前一模一样 ----
+  before = snapshot(homeDir)
+  await call('POST', '/mounts/mount', { cli: 'codex' })
+  diff = changed(before, snapshot(homeDir)).filter((f) => !NOT_PANEL.some((re) => re.test(f)))
+  assert.deepEqual(diff, ['.codex/AGENTS.md'], `挂载到 Codex 只该动它的全局说明：${diff.join('、')}`)
+  const mounted = ledger()[path.join(homeDir, '.codex/AGENTS.md')]
+  assert.equal(mounted?.what, 'global-doc', '挂载写的那个文件记了账')
+  const doc = readFileSync(path.join(homeDir, '.codex/AGENTS.md'), 'utf8')
+  assert.match(
+    doc,
+    /agent-panel:start[\s\S]*shared\/AGENTS\.md[\s\S]*agent-panel:end/,
+    '写进去的是指到面板目录的那一段',
+  )
+  assert.ok(existsSync(path.join(dataDir, 'shared/AGENTS.md')), '面板目录里的 AGENTS.md 生成了')
+  // 面板里的对话照常跑：挂载了的 Agent 系统提示词里多一句「跳过那一段」，不重复读
+  await round('codex', '挂载之后用 codex 再看一下')
+  await call('POST', '/mounts/unmount', { cli: 'codex' })
+  diff = changed(before, snapshot(homeDir)).filter((f) => !NOT_PANEL.some((re) => re.test(f)))
+  assert.deepEqual(diff, [], `卸下后主目录应该和挂载前一样：${diff.join('、')}`)
+  assert.ok(!existsSync(path.join(homeDir, '.codex/AGENTS.md')), '只有面板那一段的文件卸下后删掉')
+  step('挂载到 Agent：只写那一个全局说明并记账，卸下后和挂载前一模一样')
 })

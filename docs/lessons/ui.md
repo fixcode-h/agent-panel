@@ -51,3 +51,9 @@ paths: web/src/**, shared/i18n.ts, shared/locales/**, shared/task.ts
 - 规则：React 的合成事件按组件树冒泡，传送门（Radix 弹窗）里的 `<form>` 提交也会冒到外面组件里的 `<form onSubmit>`。会在别的表单里打开的弹窗（目录浏览、选择器），自己的 `onSubmit` 除了 `preventDefault` 还要 `stopPropagation`。
 - 起因：2026-12-02 做 cherry-pick 多个目标时实测发现，项目设置里点「浏览」、在路径框里回车跳目录，会连带提交项目设置（保存并关掉设置弹窗）；修在 `DirBrowser`。
 - 防线：人工。
+
+## 共用确认框不会自己关，onConfirm 里要关
+
+- 规则：`ConfirmDialog` 只管等 `onConfirm` 跑完，不替调用方关弹窗。`onConfirm` 里先把控制它的状态关掉（`setOpen(false)`）再做事；只在失败路径才出现的确认框（冲突、覆盖）也要真的走到那条路径点一遍。
+- 起因：2026-12-18 界面检查迁到真服务端时发现，学到经验卡片「撤回这次合并」遇到 409 弹出的确认框点「撤回」后撤回成功、弹窗不关；演示后端从不回 409，这条路径一直没点到。修在 `LearnedCard`。
+- 防线：`scripts/ui/02e-learned.mjs`（真服务端，停用再恢复后撤回合并）。

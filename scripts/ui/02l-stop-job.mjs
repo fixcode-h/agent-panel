@@ -1,60 +1,34 @@
 /**
  * 界面检查分片：后台命令的「终止」按钮（运行区那一行、发起它的工具行、命令行窗口）。
  *
- * 演示数据里给「购物车右上角」挂两条还在跑的后台命令（一条编译、一条测试），发起它们的 run_background 行也在对话里：
+ * 连真实服务端跑：假 CLI 真的起两条还在跑的后台命令（一条编译、一条测试），发起它们的 run_background 行也在对话里：
  * - 运行区那一行和工具行行尾都有终止按钮，点了马上转圈禁用（重复点不再发请求）；
  * - 终止后那一行从运行区消失，工具行不再转圈、写「用户终止」，对话里多一条推回给 Agent 的「已被用户终止」；
  * - 命令行窗口标题栏在跑的时候有终止，另一条照样能终止。
  */
 
-import { runShard } from './harness.mjs'
-import { CART_CONVERSATION, openCartTask, patchDemoOnce } from './task-page.mjs'
+import { runRealShard } from './harness.mjs'
+import { seedDemo } from './seed/load.mjs'
+import { backgroundJobs } from './seed/live.mjs'
+import { CART_CONVERSATION } from './task-page.mjs'
 
-await runShard(import.meta.filename, async (api) => {
+await runRealShard(import.meta.filename, async (api) => {
+  await seedDemo(api.api)
   const { base, check, errors, settle } = api
-  const p = await openCartTask(api)
-  // 挂两条在跑的命令和发起它们的那一行：在下一次导航前改演示库，再整页重开
-  await patchDemoOnce(p, 'stop-job', (db) => {
-    const tk = (db.tasks ?? []).find((x) => x.title.includes('购物车右上角') && !x.parentTaskId)
-    if (!tk) return
-    const ago = (s) => new Date(Date.now() - s * 1000).toISOString()
-    db.taskJobs = {
-      ...db.taskJobs,
-      [tk.id]: [
-        {
-          id: 'b11d0001',
-          name: '编译 SilverPalaceEditor',
-          command: 'Build.bat SilverPalaceEditor Win64 Development',
-          state: 'running',
-          startedAt: ago(61),
-        },
-        { id: 'b11d0002', name: '单元测试', command: 'npm run test:unit', state: 'running', startedAt: ago(20) },
-      ],
-    }
-    const tool = (id, cmd) => ({
-      kind: 'other',
-      name: 'mcp__panel__run_background',
-      label: '',
-      detail: '',
-      input: cmd,
-      output: `已放到后台（编号 ${id}）。跑完结果会自动推回给你，先去做不依赖它的事。`,
-      ms: 90,
-    })
-    tk.messages.push({
-      id: 'ui-stop-job-row',
-      role: 'agent',
-      agentId: tk.messages.find((m) => m.agentId)?.agentId ?? '',
-      step: '',
-      text: '编译和单测都放到后台跑了，结果回来再接着看。',
-      tools: [
-        tool('b11d0001', 'Build.bat SilverPalaceEditor Win64 Development'),
-        tool('b11d0002', 'npm run test:unit'),
-      ],
-      at: new Date().toISOString(),
-    })
+  const real = api.api
+  // 真的起两条能跑很久的后台命令（假 CLI 调 run_background，对话里有发起它们的工具行）
+  const cart = (await real.call('GET', '/tasks')).find((x) => x.title.startsWith(CART_CONVERSATION))
+  const LONG = 'node -e "setTimeout(()=>{},300000)"'
+  const task = await backgroundJobs(real, {
+    projectId: cart.projectId,
+    agentId: cart.agentId,
+    jobs: [
+      { name: '编译 SilverPalaceEditor', command: LONG },
+      { name: '单元测试', command: LONG },
+    ],
   })
-  await p.goto(base)
-  await p.getByText(CART_CONVERSATION, { exact: false }).first().click()
+  const p = await api.page({ width: 1440, height: 900 })
+  await p.goto(`${base}#/projects/${encodeURIComponent(task.projectId)}/${encodeURIComponent(task.id)}`)
   await p
     .locator('#follow-up')
     .waitFor({ timeout: 10000 })
@@ -89,7 +63,6 @@ await runShard(import.meta.filename, async (api) => {
     .first()
     .waitFor({ timeout: 5000 })
     .catch(() => errors.push('终止：点了没有提示「已终止后台命令」'))
-  // 演示后端不一定走 fetch（直接调函数）：只在能数到时断言
   const hits = await p.evaluate(() => window.__stopHits)
   if (hits > 1) errors.push(`终止：连点两次发了 ${hits} 次终止请求`)
   // 运行区那一行消失；工具行不再转圈、写「用户终止」
@@ -104,28 +77,26 @@ await runShard(import.meta.filename, async (api) => {
     )
     .catch(() => errors.push('终止：终止后运行区那一行没有消失'))
   // 发起它的那一行（多半折在「过程」里）：接上结果、写「用户终止」，不再等结果
-  const row = await p.evaluate(
-    ([k]) => {
-      const db = JSON.parse(localStorage.getItem(k) ?? 'null')
-      const tk = db?.tasks?.find((x) => x.title.includes('购物车右上角') && !x.parentTaskId)
-      const m = tk?.messages.find((x) => x.id === 'ui-stop-job-row')
-      return m?.tools.map((x) => ({ detail: x.detail, out: x.output, failed: !!x.failed }))
-    },
-    ['agent-panel-demo-v3'],
-  )
-  if (!row?.[0]?.out.includes('已被用户终止') || row[0].detail !== '用户终止')
-    errors.push(`终止：发起编译的那一行没有接上「已被用户终止」（${JSON.stringify(row?.[0])}）`)
-  if (row?.[1]?.out.includes('已结束')) errors.push('终止：没终止的单元测试那一行也被收口了')
+  // 推回是后台交的：等对话里出现那一条再看
+  const now = await real
+    .waitFor(
+      async () => {
+        const t = await real.call('GET', `/tasks/${task.id}`)
+        return t.messages.some((m) => m.panel === 'background' && m.text.includes('已被用户终止')) ? t : null
+      },
+      { label: '推回「已被用户终止」', timeout: 10000 },
+    )
+    .catch(() => real.call('GET', `/tasks/${task.id}`))
+  const row = now.messages
+    .flatMap((m) => m.tools ?? [])
+    .filter((x) => /run_background/.test(`${x.name ?? ''} ${x.label ?? ''}`))
+    .map((x) => ({ detail: x.detail, out: x.output ?? '', failed: !!x.failed }))
+  if (!row[0]?.out.includes('已被用户终止') || row[0].detail !== '用户终止')
+    errors.push(`终止：发起编译的那一行没有接上「已被用户终止」（${JSON.stringify(row[0])}）`)
+  if (row[1]?.out.includes('已结束')) errors.push('终止：没终止的单元测试那一行也被收口了')
   // 推回给 Agent 的那一条
-  const told = await p.evaluate(
-    ([k]) => {
-      const db = JSON.parse(localStorage.getItem(k) ?? 'null')
-      const tk = db?.tasks?.find((x) => x.title.includes('购物车右上角') && !x.parentTaskId)
-      return tk?.messages.some(
-        (m) => m.panel === 'background' && m.text.includes('已被用户终止') && m.text.includes('不要自己重新运行'),
-      )
-    },
-    ['agent-panel-demo-v3'],
+  const told = now.messages.some(
+    (m) => m.panel === 'background' && m.text.includes('已被用户终止') && m.text.includes('不要自己重新运行'),
   )
   if (!told) errors.push('终止：对话里没有推回给 Agent 的「已被用户终止」')
   const after = await stops().count()

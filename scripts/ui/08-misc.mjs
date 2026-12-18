@@ -5,7 +5,11 @@
  * 以前是四个分片、四个浏览器，现在合成一片按顺序跑，断言一条不少。
  * 每一块自己开页面（见 harness.mjs 的 page()）：演示数据各在自己的浏览器上下文里，互不影响。
  */
-import { runShard } from './harness.mjs'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { runRealShard } from './harness.mjs'
+import { patchData, readData, seedDemo } from './seed/load.mjs'
+import { stopAll } from './seed/live.mjs'
 import { openCartTask, patchDemoOnce } from './task-page.mjs'
 
 /**
@@ -14,10 +18,85 @@ import { openCartTask, patchDemoOnce } from './task-page.mjs'
  */
 const SKIP_TITLE_TAGS = new Set(['IFRAME', 'OPTION', 'OPTGROUP', 'TITLE', 'STYLE', 'SCRIPT'])
 
+/** 工作总结提炼时假 CLI 的回答：三条需求、两条问题（代码行要在材料的代码改动里找得到，面板才收） */
+const CODE = [
+  {
+    file: 'src/components/RestockButton.tsx',
+    lang: 'ts',
+    text: '// 到货提醒分九步\nexport const restockStep1 = 1\nexport const restockStep2 = 2',
+  },
+]
+const SUMMARY_ITEMS = [
+  {
+    kind: 'need',
+    project: '商城前台',
+    topic: '角标数量',
+    title: '购物车角标显示数量',
+    status: 'done',
+    approach: ['角标只读购物车状态，不自己请求接口'],
+    content: ['角标组件接上购物车状态', '数量超过 99 显示 99+'],
+    verify: ['本地点过加购、删除，数量跟着变'],
+    code: CODE,
+  },
+  {
+    kind: 'need',
+    project: '商城前台',
+    topic: '到货提醒',
+    title: '商品详情页增加到货提醒按钮',
+    status: 'doing',
+    approach: ['缺货时把加购按钮换成到货提醒'],
+    content: ['新增到货提醒按钮组件'],
+    remaining: ['订阅接口还没接'],
+  },
+  {
+    kind: 'need',
+    project: '商城前台',
+    topic: '会话状态',
+    title: '登录态放进会话状态',
+    status: 'done',
+    approach: ['会话状态单独一个模块，购物车只依赖它的用户 id'],
+    content: ['拆出会话状态模块'],
+  },
+  {
+    kind: 'bug',
+    project: '商城前台',
+    topic: '角标闪成 0',
+    title: '切页面时购物车角标闪成 0',
+    symptom: ['从商品页切到购物车页，角标先变 0 再恢复'],
+    cause: ['两个页面各请求一次数量接口', '请求没回来时角标按空状态画'],
+    fix: ['数量放进购物车状态，切页面不再重新请求'],
+    verify: ['来回切 20 次没有再闪'],
+    code: CODE,
+  },
+  {
+    kind: 'bug',
+    project: '商城前台',
+    topic: '用例过期',
+    title: '购物车的旧用例跑不过',
+    symptom: ['改完状态后旧用例全红'],
+    cause: ['用例直接读了已经删掉的字段'],
+    fix: [],
+  },
+]
+
 // 计划面板在演示版里的数据库键（改完要整页重载才会读到，见下面的用例）
 const KEY = 'agent-panel-demo-v3'
 
-await runShard(import.meta.filename, async ({ base, page, check, errors, settle }) => {
+await runRealShard(import.meta.filename, async ({ base, page, check, errors, settle, api }) => {
+  // 工作总结的提炼真的交给 CLI：假 CLI 照这份文件回答（挂在「每日工作总结」角色的设定里，提炼的提示词开头就是它）
+  const extractFile = path.join(api.tmp, 'ui-summary-extract.md')
+  writeFileSync(extractFile, '```json\n' + JSON.stringify({ items: SUMMARY_ITEMS }, null, 2) + '\n```\n')
+  await seedDemo(api, (db) => {
+    const base = db.agents.find((a) => a.cli === 'claude')
+    db.agents.push({
+      ...base,
+      id: 'ui-worklog',
+      name: '每日工作总结',
+      origin: 'builtin:worklog',
+      instructions: `你把这段时间的工作提炼成分项。REPLY_FILE(${extractFile})`,
+      params: [],
+    })
+  })
   // ---- 统一的悬停提示（web/src/components/ui/hint.tsx）----
   {
     const p = await page({ width: 1440, height: 900 })
@@ -589,12 +668,12 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     await dlg.waitFor({ state: 'hidden', timeout: 15000 }).catch(() => errors.push('新建计划：保存后弹窗没有关上'))
     await check(p, '新建后', ['下午茶提醒'])
     // 每周计划的徽标：卡片上看得到「每周」，不再显示成「每天」或「单次」
-    const weeklyCard = p.locator('li', { hasText: '下午茶提醒' })
+    const weeklyCard = p.locator('li[data-surface]', { hasText: '下午茶提醒' })
     const weeklyText = await weeklyCard.innerText().catch(() => '')
     if (!weeklyText.includes('每周')) errors.push(`新建计划：每周计划的徽标不是「每周」（${weeklyText.slice(0, 80)}）`)
     if (weeklyText.includes('单次')) errors.push('新建计划：每周计划还显示「单次」徽标')
 
-    const row = p.locator('li', { hasText: '下午茶提醒' })
+    const row = p.locator('li[data-surface]', { hasText: '下午茶提醒' })
     // 编辑收在「计划操作」菜单里：改完名字列表跟着变
     await row.getByRole('button', { name: '计划操作' }).click()
     await p.getByRole('menuitem', { name: '编辑' }).click()
@@ -607,10 +686,10 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     await check(p, '编辑后', ['下午茶时间'])
     if (await p.getByText('下午茶提醒', { exact: true }).count()) errors.push('编辑后：旧名字还在列表里')
 
-    // 立即执行：演示版不会真的启动对话，但最近一次结果照正式后端的字段更新
-    const fresh = p.locator('li', { hasText: '下午茶时间' })
+    // 立即执行：真的新建一个对话开始跑，最近一次结果跟着更新
+    const fresh = p.locator('li[data-surface]', { hasText: '下午茶时间' })
     await fresh.getByRole('button', { name: '立即执行' }).click()
-    await check(p, '立即执行提示', ['在线演示里不会真的启动对话'])
+    await check(p, '立即执行提示', ['已启动对话「下午茶时间」'])
     // 限定在这张卡片里：预置的今日工作带着运行记录，本身就显示「已启动」
     await fresh
       .getByText('已启动', { exact: true })
@@ -729,7 +808,8 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
       errors.push(`出过问题：分组数量不是 2（实际 ${await groupCount('出过问题')}）`)
     if ((await groupCount('已停用')) !== 1) errors.push('已停用：分组数量不是 1（旧提醒应该在停用组）')
     if (!(await groupText('已停用')).includes('旧提醒')) errors.push('已停用：旧提醒没有归到停用组')
-    const missed = p.locator('li', { hasText: '每日站会' })
+    // 限定在计划卡片里：提示条（toast）也是 li，文字里可能带计划名
+    const missed = p.locator('li[data-surface]', { hasText: '每日站会' })
     if (!(await missed.innerText()).includes('下次执行')) errors.push('错过的计划：每天的计划还应该显示下次执行')
     // 错过 + 旧错误：渲染文本带「上次启动失败：」前缀，超过 30 字时必须有「展开全文」
     await missed
@@ -753,7 +833,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
       .waitFor({ timeout: 3000 })
       .catch(() => errors.push('运行记录：错过的那条没有说明为什么没跑'))
     // 「收起」这类词页面上别处也有（name 默认是子串匹配），限定到这张卡片里并精确匹配
-    const failedCard = p.locator('li', { hasText: '周报提醒' })
+    const failedCard = p.locator('li[data-surface]', { hasText: '周报提醒' })
     await failedCard
       .getByRole('button', { name: '展开全文', exact: true })
       .click({ timeout: 5000 })
@@ -1410,6 +1490,11 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
   // ---- 轮次导航 ----
   // 对话右上角每轮一根横杠：悬停弹出那一轮的要求和回复开头，点横杠跳过去并高亮那一根
   {
+    // 上一块（Bug 视图）在这个对话下面加了等确认的 Bug 子对话：诊断报告会自己弹出来挡住输入框。
+    // 各块共用一个服务端（演示版是各自的浏览器数据），这里把它们拿掉
+    await patchData(api, (db) => {
+      db.tasks = db.tasks.filter((t) => !String(t.id).startsWith('bug-'))
+    })
     const p = await openCartTask({ base, page, errors })
     for (const text of ['把按钮颜色改成主题色', '再检查一下窄屏下会不会挤到标题']) {
       await p.locator('#follow-up').click()
@@ -1474,29 +1559,33 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
   }
 
   // ---- 面板重启后首页问要不要全部继续（实测报告问题 18）----
-  // 演示不会真的重启：把一条顶层对话、一条子对话改成「面板重启时中断」，首页只列顶层那条（子对话由父对话继续时连带拉起）
+  // 不真的重启：把一条顶层对话、一条子对话改成「面板重启时中断」并记进名单，首页只列顶层那条（子对话由父对话继续时连带拉起）
   {
     const p = await page({ width: 1440, height: 900 })
     await p.goto(base + '#/')
     await settle(p)
-    // 这里只读出要改哪两条；改动交给 patchDemoOnce 在重新加载、页面脚本运行前写进去。
-    // 以前在页面里改完 localStorage 就 reload，当前页的演示后端偶尔抢先把内存里的旧数据写回去，提示就不出现（出包 #456）
-    const made = await p.evaluate((k) => {
-      const list = JSON.parse(localStorage.getItem(k) ?? '{}').tasks ?? []
-      const top = list.find((x) => !x.parentTaskId && x.mode !== 'workflow' && !x.archived && !x.deletedAt)
-      const kid = list.find((x) => x.parentTaskId)
-      return top ? { title: top.title, kid: kid?.title ?? '' } : null
-    }, KEY)
-    if (!made) errors.push('重启后继续：演示数据里找不到顶层对话')
+    // 真的重启留下的两样东西都造出来：对话停在「面板重启时中断」，退出前记下的名单（缓存目录里的文件）里有它们
+    const pickTwo = (list) => ({
+      top: list.find((x) => !x.parentTaskId && x.mode !== 'workflow' && !x.archived && !x.deletedAt),
+      kid: list.find((x) => x.parentTaskId),
+    })
+    const picked = pickTwo((await readData(api)).tasks)
+    const made = picked.top ? { title: picked.top.title, kid: picked.kid?.title ?? '' } : null
+    if (!made) errors.push('重启后继续：预置数据里找不到顶层对话')
     else {
-      // 和上面同样的挑法（patch 在浏览器里跑，引用不了外面的变量）
-      await patchDemoOnce(p, 'restart-resume', (db) => {
-        const list = db.tasks ?? []
-        const top = list.find((x) => !x.parentTaskId && x.mode !== 'workflow' && !x.archived && !x.deletedAt)
-        const kid = list.find((x) => x.parentTaskId)
+      // 前面几块真的起过对话（立即执行的计划、轮次导航的追问）：还在跑时不能改数据
+      await stopAll(api)
+      await patchData(api, (db) => {
+        const { top, kid } = pickTwo(db.tasks)
         for (const x of [top, kid].filter(Boolean))
           Object.assign(x, { status: 'stopped', stopReason: 'restart', resolved: false })
       })
+      const tasks = [picked.top, picked.kid].filter(Boolean).map((x) => ({ id: x.id, doing: '' }))
+      mkdirSync(path.join(api.dataDir, 'cache'), { recursive: true })
+      writeFileSync(
+        path.join(api.dataDir, 'cache/interrupted-by-restart.json'),
+        JSON.stringify({ at: new Date().toISOString(), acknowledged: false, tasks }),
+      )
       await p.reload()
       const bar = p.getByRole('region', { name: '被面板重启打断的对话' })
       // 名单是页面加载后另取的（演示后端还带固定延迟），机器忙时会超过 check 默认等的 5 秒

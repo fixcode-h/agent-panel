@@ -5,13 +5,20 @@
  * 单步就要 30 秒，是 02b 里最慢的一步（其余 27 步合计只有 33 秒）。拆成单独一片后，
  * 02b 和它并排跑，最慢分片不再是 02b（见 scripts/ui-check.mjs 的并行）。
  */
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
+import { childStageConfirm, stageConfirm, stopAll } from './seed/live.mjs'
+import { seedDemo } from './seed/load.mjs'
 import { openCartTask, taskPageHelpers } from './task-page.mjs'
 
-await runShard(import.meta.filename, async (api) => {
+await runRealShard(import.meta.filename, async (api) => {
+  await seedDemo(api.api)
   const { base, check, errors, settle } = api
   const p = await openCartTask(api)
   const { backToTask } = taskPageHelpers(p, api)
+  // 要真的跑起来的场景（阶段确认、审批卡）都建在「商城前台」里，用购物车那个对话的角色
+  const cart = (await api.api.call('GET', '/tasks')).find((x) => x.title.startsWith('购物车右上角'))
+  const stageHome = { projectId: cart.projectId, agentId: cart.agentId }
+  const taskUrl = (t) => `${base}#/projects/${encodeURIComponent(t.projectId)}/${encodeURIComponent(t.id)}`
 
   // 运行区也列「正在跑的工作流」（用户要求「有运行中的工作流也展示在这」）：谁在跑工作流就显示在谁的对话页。
   // 以前运行区那行的判定只认 mode === 'chat'，工作流任务自己跑的时候什么也不列。
@@ -159,28 +166,13 @@ await runShard(import.meta.filename, async (api) => {
   // 选中文字标注、右栏列标注。底部只有一个「确认」（用户 2026-11-27 定）：有标注时它把标注整理成意见退回，
   // 标注全删掉才是真正确认。只改这一种请求，其他提问照旧
   {
-    const KEY = 'agent-panel-demo-v3'
-    await p.evaluate((k) => {
-      const db = JSON.parse(localStorage.getItem(k) ?? '{}')
-      const task = (db.tasks ?? []).find((x) => x.title.startsWith('购物车右上角'))
-      if (!task) return
-      const step = task.steps[0]
-      task.requests = [
-        {
-          id: 'ui-review',
-          step: step?.id ?? '',
-          agentId: step?.agentId,
-          kind: 'confirm',
-          title: '「设计与压测」完成了，看一下结果再继续',
-          detail: '## 方案\n\n1. 列表行加上模型标签\n2. 新增按 CLI 筛选\n\n> 风险：窄屏放不下',
-          options: [],
-          at: new Date().toISOString(),
-        },
-      ]
-      localStorage.setItem(k, JSON.stringify(db))
-    }, KEY)
-    await p.reload()
-    await p.getByText('购物车右上角', { exact: false }).first().click()
+    // 真的跑一个勾了「完成后等我确认」的节点，停在确认上（seed/live.mjs）
+    const run = await stageConfirm(api.api, {
+      ...stageHome,
+      nodeTitle: '设计与压测',
+      text: '## 方案\n\n1. 列表行加上模型标签\n2. 新增按 CLI 筛选\n\n> 风险：窄屏放不下',
+    })
+    await p.goto(taskUrl(run))
     const entry = p.getByRole('button', { name: '查看结果', exact: true })
     if (
       !(await entry.waitFor({ timeout: 10000 }).then(
@@ -222,13 +214,12 @@ await runShard(import.meta.filename, async (api) => {
         await dlg
           .waitFor({ state: 'detached', timeout: 5000 })
           .catch(() => errors.push('阶段确认：有标注点「确认」后弹窗没关'))
-        const sent = await p.evaluate((k) => {
-          const task = JSON.parse(localStorage.getItem(k) ?? '{}').tasks.find((x) => x.title.startsWith('购物车右上角'))
-          return { left: task.requests.length, text: task.messages.at(-1)?.text ?? '' }
-        }, KEY)
-        if (sent.left) errors.push('阶段确认：有标注点「确认」后请求还在')
-        else if (!sent.text.includes('原文：「列表行加上模型标签」') || !sent.text.includes('意见：标签放到名字右边'))
-          errors.push(`阶段确认：退回的意见没带上标注：${sent.text}`)
+        // 退回后节点带着意见重跑（跑完又会停在确认上）：看原来那条请求收掉了、意见记进了对话
+        const after = await api.api.call('GET', `/tasks/${run.id}`)
+        const text = after.messages.map((m) => m.text).join('\n')
+        if (after.requests.some((r) => r.id === run.requests[0].id)) errors.push('阶段确认：有标注点「确认」后请求还在')
+        else if (!text.includes('原文：「列表行加上模型标签」') || !text.includes('意见：标签放到名字右边'))
+          errors.push(`阶段确认：退回的意见没带上标注：${text.slice(-400)}`)
       }
     }
   }
@@ -236,61 +227,43 @@ await runShard(import.meta.filename, async (api) => {
   // 阶段报告（submit_report，用户 2026-11-15 定）：结论在最上面，决策一题一张卡片、Agent 选的那项预先勾上，
   // 改了勾选标「已改」、底栏提示会重出一版；有多版时能切版本、对比上一版。确认时交回选择，对话里写清改了哪几项
   {
-    const KEY = 'agent-panel-demo-v3'
-    await p.evaluate((k) => {
-      const db = JSON.parse(localStorage.getItem(k) ?? '{}')
-      const task = (db.tasks ?? []).find((x) => x.title.startsWith('购物车右上角'))
-      if (!task) return
-      const step = task.steps[0]
-      const opt = (id, label, note = '') => ({ id, label, note })
-      const report = (pick) => ({
-        summary: '角标不刷新是因为角标组件自己缓存了一份数量，推荐改成订阅购物车 store。',
-        decisions: [
-          {
-            id: 'Q1',
-            title: '角标怎么拿到最新数量',
-            question: '角标组件自己缓存数量，加入商品后不会刷新。',
-            options: [
-              opt('A', '订阅购物车 store 的 count', '改 2 个文件'),
-              opt('B', '加入商品后手动刷新角标', '以后还会漏'),
-            ],
-            pick,
-            why: '只有改成同一份数据才能根治。',
-            self: false,
-          },
-          {
-            id: 'M1',
-            title: '读数量的写法',
-            question: '',
-            options: [opt('A', '沿用 useCart()'), opt('B', '新写 useCartCount()')],
-            pick: 'A',
-            why: '项目里已有 9 处这么用。',
-            self: true,
-          },
-        ],
-        details: '### 改动\n1. CartBadge.tsx 改成订阅 count',
-        next: '',
-      })
-      task.requests = [
+    const opt = (id, label, note = '') => ({ id, label, note })
+    const run = await stageConfirm(api.api, {
+      ...stageHome,
+      nodeTitle: '压测并确认',
+      text: '先读了 CartBadge.tsx，再核对购物车 store 的广播。',
+      reports: [
         {
-          id: 'ui-stage-report',
-          step: step?.id ?? '',
-          agentId: step?.agentId,
-          kind: 'confirm',
-          title: '「压测并确认」完成了，看一下结果再继续',
-          detail: '先读了 CartBadge.tsx，再核对购物车 store 的广播。',
-          reports: [
-            { report: report('B'), at: '2026-11-15T09:00:00.000Z', picks: { Q1: 'A' }, result: 'changed' },
-            { report: report('A'), at: '2026-11-15T09:20:00.000Z' },
+          summary: '角标不刷新是因为角标组件自己缓存了一份数量，推荐改成订阅购物车 store。',
+          decisions: [
+            {
+              id: 'Q1',
+              title: '角标怎么拿到最新数量',
+              question: '角标组件自己缓存数量，加入商品后不会刷新。',
+              options: [
+                opt('A', '订阅购物车 store 的 count', '改 2 个文件'),
+                opt('B', '加入商品后手动刷新角标', '以后还会漏'),
+              ],
+              pick: 'A',
+              why: '只有改成同一份数据才能根治。',
+              self: false,
+            },
+            {
+              id: 'M1',
+              title: '读数量的写法',
+              question: '',
+              options: [opt('A', '沿用 useCart()'), opt('B', '新写 useCartCount()')],
+              pick: 'A',
+              why: '项目里已有 9 处这么用。',
+              self: true,
+            },
           ],
-          options: [],
-          at: new Date().toISOString(),
+          details: '### 改动\n1. CartBadge.tsx 改成订阅 count',
+          next: '',
         },
-      ]
-      localStorage.setItem(k, JSON.stringify(db))
-    }, KEY)
-    await p.reload()
-    await p.getByText('购物车右上角', { exact: false }).first().click()
+      ],
+    })
+    await p.goto(taskUrl(run))
     const entry = p.getByRole('button', { name: '查看结果', exact: true })
     if (
       !(await entry.waitFor({ timeout: 10000 }).then(
@@ -324,45 +297,23 @@ await runShard(import.meta.filename, async (api) => {
       await overall.fill('')
       await dlg.getByRole('button', { name: '确认', exact: true }).click()
       await dlg.waitFor({ state: 'detached', timeout: 5000 }).catch(() => errors.push('阶段报告：点「确认」后弹窗没关'))
-      const said = await p.evaluate((k) => {
-        const task = JSON.parse(localStorage.getItem(k) ?? '{}').tasks.find((x) => x.title.startsWith('购物车右上角'))
-        return task.messages.at(-1)?.text ?? ''
-      }, KEY)
+      const said = (await api.api.call('GET', `/tasks/${run.id}`)).messages.map((m) => m.text).join('\n')
       if (!said.includes('改了 1 项决策') || !said.includes('Q1'))
-        errors.push(`阶段报告：确认后对话里没写清改了哪项：${said}`)
+        errors.push(`阶段报告：确认后对话里没写清改了哪项：${said.slice(-400)}`)
     }
   }
 
   // 子对话的阶段确认（工作流节点完成后等你确认）：父对话页不在输入框上方另起黄色确认条，
   // 和诊断报告一样留在运行区子对话那一行（「阶段待确认」+ 行尾「查看结果」），点了直接在父对话页审阅
   {
-    const KEY = 'agent-panel-demo-v3'
-    const saved = await p.evaluate((k) => localStorage.getItem(k), KEY)
-    await p.evaluate((k) => {
-      const db = JSON.parse(localStorage.getItem(k) ?? '{}')
-      const parent = (db.tasks ?? []).find((x) => x.title.includes('购物车右上角'))
-      // 用一个已经停下的子对话：演示里在跑的子对话会被模拟执行改写
-      const kid = parent && db.tasks.find((x) => x.parentTaskId === parent.id && x.title.includes('修侧栏时间显示'))
-      if (!kid) return
-      parent.requests = []
-      Object.assign(kid, { resolved: false, status: 'done', working: false })
-      kid.requests = [
-        {
-          id: 'ui-child-review',
-          step: kid.steps[0]?.id ?? '',
-          agentId: kid.steps[0]?.agentId,
-          kind: 'confirm',
-          title: '「识别现场与方案」完成了，看一下结果再继续',
-          detail: '## 现场\n\n- 侧栏时间按服务器时区显示\n\n## 方案\n\n改成按浏览器时区格式化',
-          options: [],
-          at: new Date().toISOString(),
-        },
-      ]
-      localStorage.setItem(`task-child:${parent.id}`, '')
-      localStorage.setItem(k, JSON.stringify(db))
-    }, KEY)
-    await p.reload()
-    await backToTask()
+    // 真的让一个父对话起工作流（start_workflow），运行停在节点的确认上
+    const { parent: owner, kid } = await childStageConfirm(api.api, {
+      ...stageHome,
+      parentAgentId: 'demo-orchestrator',
+      nodeTitle: '识别现场与方案',
+      text: '## 现场\n\n- 侧栏时间按服务器时区显示\n\n## 方案\n\n改成按浏览器时区格式化',
+    })
+    await p.goto(taskUrl({ projectId: stageHome.projectId, id: owner.id }))
     if (await p.locator('[data-child-request]').count())
       errors.push('子对话阶段确认：父对话输入框上方不该再有单独的确认条')
     const btn = p.locator('.proc-list').getByRole('button', { name: '查看结果' })
@@ -378,7 +329,13 @@ await runShard(import.meta.filename, async (api) => {
       errors.push('子对话阶段确认：运行区那个子对话的行上没有「查看结果」')
     else {
       await check(p, '子对话阶段确认-运行区那一行', ['阶段待确认'])
+      // 工作流栏上的「查看结果」把这次运行开在右栏，右栏里那条确认入口再点开审阅弹窗
       await btn.first().click()
+      await p
+        .locator('[data-task-panel]')
+        .getByRole('button', { name: '查看结果', exact: true })
+        .click({ timeout: 10000 })
+        .catch(() => errors.push('子对话阶段确认：右栏的运行里没有「查看结果」'))
       const dlg = p.getByRole('dialog')
       await dlg
         .getByText('改成按浏览器时区格式化')
@@ -386,14 +343,13 @@ await runShard(import.meta.filename, async (api) => {
         .catch(() => errors.push('子对话阶段确认：点「查看结果」没有打开审阅弹窗'))
       await dlg.getByRole('button', { name: '确认', exact: true }).click()
       await dlg.waitFor({ state: 'detached', timeout: 5000 }).catch(() => errors.push('子对话阶段确认：确认后弹窗没关'))
-      const left = await p.evaluate((k) => {
-        const db = JSON.parse(localStorage.getItem(k) ?? '{}')
-        return db.tasks.find((x) => x.title.includes('修侧栏时间显示'))?.requests?.length ?? 0
-      }, KEY)
+      const left = (await api.api.call('GET', `/tasks/${kid.id}`)).requests.length
       if (left) errors.push('子对话阶段确认：在父对话页确认后子对话的请求还在')
     }
-    await p.evaluate(([k, raw]) => (raw ? localStorage.setItem(k, raw) : localStorage.removeItem(k)), [KEY, saved])
-    await p.reload()
+    // 前面几个场景的节点还在重跑、等确认：停掉，后面的步骤还要改预置数据
+    await stopAll(api.api)
+    await p.goto(base)
+    await p.getByText('购物车右上角', { exact: false }).first().click()
     await backToTask()
   }
 
@@ -472,65 +428,47 @@ await runShard(import.meta.filename, async (api) => {
   // 取消勾选后允许不记规则，下一张同类卡记得没勾；父对话页子对话那一行上直接「允许」，规则记在子对话自己名下
   {
     const KEY = 'agent-panel-demo-v3'
-    const inject = (who, id) =>
-      p.evaluate(
-        ([k, title, rid]) => {
-          const db = JSON.parse(localStorage.getItem(k) ?? '{}')
-          const task = (db.tasks ?? []).find((x) => x.title.startsWith(title))
-          if (!task) return ''
-          if (!task.uiKeptRequests) task.uiKeptRequests = task.requests
-          task.requests = [
-            {
-              id: rid,
-              step: '',
-              agentId: task.agentId,
-              kind: 'command',
-              title: '运行命令：p4 reopen -c 12 a.lua',
-              detail: '',
-              rule: 'command:p4 reopen',
-              options: [],
-              at: new Date().toISOString(),
-            },
-          ]
-          localStorage.setItem(k, JSON.stringify(db))
-          return (db.tasks ?? []).find((x) => x.id === task.parentTaskId)?.title ?? ''
-        },
-        [KEY, who, id],
-      )
-    const rulesOf = (who) =>
-      p.evaluate(
-        ([k, title]) =>
-          (
-            (JSON.parse(localStorage.getItem(k) ?? '{}').tasks ?? []).find((x) => x.title.startsWith(title))?.grants
-              ?.rules ?? []
-          ).map((g) => g.rule),
-        [KEY, who],
-      )
+    // 真的审批卡：假 CLI 连着请求改 src/ 下的两个文件（规则 file:src/），第一张不勾就还会有第二张
+    const real = api.api
+    const RULE = 'file:src/'
+    const parentTask = (await real.call('GET', '/tasks')).find((x) => x.title.startsWith('购物车右上角'))
+    const ask = (parentTaskId = '') =>
+      real.call('POST', '/tasks', {
+        projectId: parentTask.projectId,
+        parentTaskId,
+        mode: 'chat',
+        agentId: parentTask.agentId,
+        prompt: 'ASK_ALWAYS 改两个文件',
+      })
+    const requestOf = (id) =>
+      real.waitFor(async () => (await real.call('GET', `/tasks/${id}`)).requests[0] ?? null, {
+        label: '改文件的审批卡',
+      })
+    const liveRules = async (id) => ((await real.call('GET', `/tasks/${id}`)).grants?.rules ?? []).map((g) => g.rule)
     const card = p.getByRole('alertdialog', { name: 'Agent 请求确认' })
     const box = card.getByRole('checkbox', { name: '本对话不再询问', exact: true })
-    await inject('购物车右上角', 'ui-cmd-1')
-    await p.reload()
-    await p.getByText('购物车右上角', { exact: false }).first().click()
+    const own = await ask()
+    await requestOf(own.id)
+    await p.goto(`${base}#/projects/${encodeURIComponent(own.projectId)}/${encodeURIComponent(own.id)}`)
     if (
       !(await card.waitFor({ timeout: 10000 }).then(
         () => true,
         () => false,
       ))
     )
-      errors.push('授权卡勾选记忆：命令审批卡没有出现')
+      errors.push('授权卡勾选记忆：改文件的审批卡没有出现')
     else {
       await box.click()
       if ((await box.getAttribute('aria-checked')) !== 'false') errors.push('授权卡勾选记忆：点了勾选框没有取消勾选')
       await card.getByRole('button', { name: '允许', exact: true }).click()
+      // 没勾：规则没记，同目录的第二个文件照样弹卡，而且记得上次没勾
       await card
-        .waitFor({ state: 'detached', timeout: 5000 })
-        .catch(() => errors.push('授权卡勾选记忆：允许后卡片没收起'))
-      if ((await rulesOf('购物车右上角')).includes('command:p4 reopen'))
+        .getByText('src/b.ts', { exact: false })
+        .first()
+        .waitFor({ timeout: 10000 })
+        .catch(() => errors.push('授权卡勾选记忆：没勾时第二个文件没有再弹卡'))
+      if ((await liveRules(own.id)).includes(RULE))
         errors.push('授权卡勾选记忆：没勾「本对话不再询问」却记下了放行规则')
-      await inject('购物车右上角', 'ui-cmd-2')
-      await p.reload()
-      await p.getByText('购物车右上角', { exact: false }).first().click()
-      await card.waitFor({ timeout: 10000 }).catch(() => {})
       if ((await box.getAttribute('aria-checked').catch(() => '')) !== 'false')
         errors.push('授权卡勾选记忆：同一类的下一张卡没有记住上次没勾')
       else {
@@ -541,24 +479,17 @@ await runShard(import.meta.filename, async (api) => {
         await card
           .waitFor({ state: 'detached', timeout: 5000 })
           .catch(() => errors.push('授权卡勾选记忆：勾上允许后卡片没收起'))
-        const rules = (await rulesOf('购物车右上角')).filter((r) => r === 'command:p4 reopen')
+        const rules = (await liveRules(own.id)).filter((r) => r === RULE)
         if (rules.length !== 1) errors.push(`授权卡勾选记忆：勾上允许后应记 1 条规则，实际 ${rules.length} 条`)
       }
     }
-    // 子对话那一行：父对话页上直接允许
-    // 上一步在父对话名下记过这条规则，先清掉，下面才看得出规则记在谁名下
-    await p.evaluate((k) => {
-      const db = JSON.parse(localStorage.getItem(k) ?? '{}')
-      for (const task of db.tasks ?? [])
-        task.grants = { rules: (task.grants?.rules ?? []).filter((g) => g.rule !== 'command:p4 reopen') }
-      localStorage.setItem(k, JSON.stringify(db))
-    }, KEY)
-    const parentTitle = await inject('购物车缓存方案', 'ui-child-cmd')
-    if (!parentTitle) errors.push('子对话行快速放行：演示数据里没找到「购物车缓存方案」的父对话')
-    else {
-      await p.reload()
-      await p.getByText(parentTitle, { exact: false }).first().click()
-      const row = p.locator('[data-child-request]').filter({ hasText: 'p4 reopen' }).first()
+    // 子对话那一行：父对话页上直接允许，规则记在子对话自己名下
+    {
+      const kid = await ask(parentTask.id)
+      await requestOf(kid.id)
+      await p.goto(base)
+      await p.getByText('购物车右上角', { exact: false }).first().click()
+      const row = p.locator('[data-child-request]').filter({ hasText: 'src/a.ts' }).first()
       if (
         !(await row.waitFor({ timeout: 10000 }).then(
           () => true,
@@ -568,19 +499,19 @@ await runShard(import.meta.filename, async (api) => {
         errors.push('子对话行快速放行：父对话页没有出现子对话等确认的那一行')
       else {
         await settle(p)
-        await check(p, '子对话行-快速放行', ['p4 reopen', '本对话不再询问', '允许'])
+        await check(p, '子对话行-快速放行', ['src/a.ts', '本对话不再询问', '允许'])
         await row.locator('[data-grant="allow"]').click()
         await row
           .waitFor({ state: 'detached', timeout: 5000 })
           .catch(() => errors.push('子对话行快速放行：允许后那一行没收起'))
-        if (!(await rulesOf('购物车缓存方案')).includes('command:p4 reopen'))
-          errors.push('子对话行快速放行：勾着允许后规则没记到子对话名下')
-        if ((await rulesOf(parentTitle)).includes('command:p4 reopen'))
-          errors.push('子对话行快速放行：规则记到了父对话名下')
+        if (!(await liveRules(kid.id)).includes(RULE)) errors.push('子对话行快速放行：勾着允许后规则没记到子对话名下')
+        if ((await liveRules(parentTask.id)).includes(RULE)) errors.push('子对话行快速放行：规则记到了父对话名下')
       }
     }
     // 「放行规则」浮层：父对话带来的、拒绝过的各有标注，能单独撤（task.grants，ADR 0105）
     {
+      // 上面两个真跑的对话还在收尾：停掉再改预置数据
+      await stopAll(api.api)
       await p.evaluate((k) => {
         const db = JSON.parse(localStorage.getItem(k) ?? '{}')
         const task = (db.tasks ?? []).find((x) => x.title.startsWith('购物车右上角'))
@@ -618,16 +549,16 @@ await runShard(import.meta.filename, async (api) => {
         await fromParent
           .waitFor({ state: 'detached', timeout: 5000 })
           .catch(() => errors.push('放行规则浮层：撤销父对话带来的规则后那一行还在'))
-        if ((await rulesOf('购物车右上角')).includes('command:npm run'))
+        if ((await liveRules(parentTask.id)).includes('command:npm run'))
           errors.push('放行规则浮层：撤销后规则还记在对话里')
-        if (!(await rulesOf('购物车右上角')).includes('push:remote')) errors.push('放行规则浮层：撤销一条把别的也撤了')
+        if (!(await liveRules(parentTask.id)).includes('push:remote')) errors.push('放行规则浮层：撤销一条把别的也撤了')
         // 拒绝过的推送授权也能撤：撤掉后下次需要推送时重新问
         const pushRow = pop.locator('[data-grant-rule="push:remote"]')
         await pushRow.getByRole('button', { name: '重新问我' }).click()
         await pushRow
           .waitFor({ state: 'detached', timeout: 5000 })
           .catch(() => errors.push('放行规则浮层：点「重新问我」后拒绝过的推送授权那一行还在'))
-        if ((await rulesOf('购物车右上角')).includes('push:remote'))
+        if ((await liveRules(parentTask.id)).includes('push:remote'))
           errors.push('放行规则浮层：点「重新问我」后推送授权还记在对话里')
         await p.keyboard.press('Escape')
       }
@@ -656,7 +587,6 @@ await runShard(import.meta.filename, async (api) => {
   // 选好后输入框下面出工作流标记，发出去的要求点名这个工作流，交给父对话起工作流子对话
   {
     const KEY = 'agent-panel-demo-v3'
-    const saved = await p.evaluate((k) => localStorage.getItem(k), KEY)
     const name = await p.evaluate((k) => {
       const db = JSON.parse(localStorage.getItem(k) ?? '{}')
       const task = db.tasks.find((x) => x.title.startsWith('购物车右上角'))
@@ -724,6 +654,5 @@ await runShard(import.meta.filename, async (api) => {
         await check(p, '引入工作流-已发送', ['把角标刷新改掉'])
       }
     }
-    await p.evaluate(([k, raw]) => localStorage.setItem(k, raw), [KEY, saved])
   }
 })

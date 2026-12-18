@@ -418,7 +418,11 @@ function LearnedRow({
         title={t('还要撤回这次合并吗？')}
         description={t('这条经验在合并之后又改过，撤回会恢复成合并前的样子，之后的改动会丢掉。')}
         confirmText={t('撤回')}
-        onConfirm={() => unmerge(true)}
+        // 共用确认框不会自己关：不关的话撤回成功了弹窗还挡在上面
+        onConfirm={() => {
+          setConflict(false)
+          return unmerge(true)
+        }}
       />
     </div>
   )

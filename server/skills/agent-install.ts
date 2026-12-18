@@ -16,6 +16,7 @@ import { t } from '../../shared/i18n.ts'
 import { cliSettings } from '../../shared/settings.ts'
 import { installDirOf, skillDirReaders } from '../../shared/skills/agent-dirs.ts'
 import { portabilityOf, withOutsideNote, type PortabilityInfo } from '../../shared/skills/portability.ts'
+import { withoutPanelPart } from '../../shared/skills/panel-part.ts'
 import type { AgentInstallState, AgentSkillRow, AgentTarget } from '../../shared/skills/agent-install.ts'
 import { entries, readTree, type Entry } from '../bundled-skills.ts'
 import { expandHome } from '../cli/extras.ts'
@@ -98,11 +99,14 @@ const skillText = (e: Entry) => e.files.get('SKILL.md')?.toString('utf8') ?? ''
 
 export const portabilityOfEntry = (e: Entry): PortabilityInfo => portabilityOf(skillText(e))
 
-/** 装出去的那一份：「面板增强」的在 SKILL.md 开头加「不在面板里时」的说明，其余原样 */
+/**
+ * 装出去的那一份：不带面板补充（panel.md、panel/，ADR 0107）。
+ * 还没拆分的旧包里「面板增强」的技能照旧在 SKILL.md 开头加「不在面板里时」的说明
+ */
 export function agentCopy(e: Entry): Map<string, Buffer> {
   const p = portabilityOfEntry(e)
-  if (p.level !== 'enhanced') return e.files
-  const out = new Map(e.files)
+  const out = withoutPanelPart(e.files)
+  if (p.level !== 'enhanced') return out
   out.set('SKILL.md', Buffer.from(withOutsideNote(skillText(e), p.tools), 'utf8'))
   return out
 }
@@ -162,7 +166,7 @@ export async function installToAgent(a: { skill: string; agent: string }) {
   const e = (await entries()).find((x) => x.name === a.skill)
   if (!e) throw new Error(t('没有自带的 Skill「{name}」', { name: a.skill }))
   const p = portabilityOfEntry(e)
-  if (p.level === 'panel-only') throw new Error(t('「{name}」只能在面板里用，不能装到 Agent', { name: a.skill }))
+  if (p.level === 'needs-tools') throw new Error(t('「{name}」只能在面板里用，不能装到 Agent', { name: a.skill }))
   const dir = path.join(agentSkillRoot(a.agent), a.skill)
   const copy = agentCopy(e)
   const hash = treeHash(copy)

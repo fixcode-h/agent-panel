@@ -5,10 +5,12 @@
  * 「全部经验」打开项目设置的经验页。和其他分片一样自己从头生成演示数据
  */
 
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
+import { seedDemo } from './seed/load.mjs'
 import { openCartTask } from './task-page.mjs'
 
-await runShard(import.meta.filename, async (api) => {
+await runRealShard(import.meta.filename, async (api) => {
+  await seedDemo(api.api)
   const { check, errors } = api
   const p = await openCartTask(api)
   const card = p.locator('.learned-card').first()
@@ -58,6 +60,15 @@ await runShard(import.meta.filename, async (api) => {
     errors.push('学到经验卡片：展开并入已有的那条时没说明并进了哪条')
   await check(p, '学到经验-展开并入已有')
   await second.getByRole('button', { name: '撤回这次合并' }).click()
+  // 上面停用又恢复过，这条在合并之后改过了：真服务端回 409，界面先问一句再撤回（这一条 409 是预期的）
+  const dialog = p.getByRole('alertdialog').or(p.getByRole('dialog')).filter({ hasText: '还要撤回这次合并吗' })
+  await dialog.waitFor({ timeout: 3000 }).catch(() => errors.push('学到经验卡片：合并后又改过的经验，撤回前没有先问'))
+  await dialog.getByRole('button', { name: '撤回', exact: true }).click()
+  await dialog
+    .waitFor({ state: 'hidden', timeout: 5000 })
+    .catch(() => errors.push('学到经验卡片：确认撤回后弹窗没有关'))
+  const expected = errors.findIndex((e) => e.includes('409'))
+  if (expected >= 0) errors.splice(expected, 1)
   await second
     .getByText('已撤回合并')
     .waitFor({ timeout: 3000 })

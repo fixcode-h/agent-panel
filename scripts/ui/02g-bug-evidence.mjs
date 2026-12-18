@@ -4,10 +4,14 @@
  * 「依据和背景」里的「环境（面板自动采集）」。演示数据从头生成（见 harness.mjs），不依赖别的分片
  */
 
-import { runShard } from './harness.mjs'
+import { appendFileSync } from 'node:fs'
+import path from 'node:path'
+import { runRealShard } from './harness.mjs'
+import { demoHome, seedDemo } from './seed/load.mjs'
 import { childView, openCartTask, taskPageHelpers } from './task-page.mjs'
 
-await runShard(import.meta.filename, async (api) => {
+await runRealShard(import.meta.filename, async (api) => {
+  await seedDemo(api.api)
   const { check, errors, settle } = api
   const p = await openCartTask(api)
   const { backToTask } = taskPageHelpers(p, api)
@@ -147,6 +151,9 @@ await runShard(import.meta.filename, async (api) => {
       .getByText('已记下日志文件现在到哪了', { exact: false })
       .waitFor({ timeout: 5000 })
       .catch(() => errors.push('取证：点「开始复现」后没有说明'))
+    // 复现时程序往日志里写了新的几行（项目目录和分支目录各有一份日志，都写上）
+    for (const root of ['code/web-shop', 'code/web-shop-worktrees/bug'])
+      appendFileSync(path.join(demoHome(api.api), root, 'logs/app.log'), '[排查-角标] L1 remove id=7 left=0\n')
     await fetchBtn.click()
     const box = dlg.getByRole('textbox', { name: '整体意见' })
     await p

@@ -680,6 +680,8 @@ export const CliSpec = z.object({
   docsNote: z.string().default(''),
   /** 用户目录里的全局说明文件（~ 开头，可以用 ${ENV:-默认值}），设置的「部署」页往这里写 */
   globalDoc: z.string().default(''),
+  /** 全局说明里把另一个文件并进来的写法，{path} 换成路径；有它「挂载到 Agent」用导入，没有用文字指路 */
+  globalDocImport: z.string().default(''),
   /** 会话栏「上下文」细分里 CLI 自己那部分的估计值（见 shared/context-breakdown.ts） */
   context: CliContextBase.optional(),
   /** Skill 目录（每个子目录一个 SKILL.md）：user 是相对用户目录（~ 开头），repo 是相对项目目录 */
@@ -971,6 +973,7 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
     docs: spec.docs,
     docsNote: tr(spec.docsNote),
     globalDoc: spec.globalDoc || undefined,
+    globalDocImport: spec.globalDocImport || undefined,
     context: spec.context,
     skills: spec.skills,
     commands: spec.commands,

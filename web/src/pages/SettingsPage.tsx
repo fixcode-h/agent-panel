@@ -51,6 +51,7 @@ import {
   AgentToolsSection,
   IntegrationsSection,
   DeploySection,
+  MountsSection,
   MarkdownSection,
   ComponentsSection,
   McpSection,
@@ -292,6 +293,7 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
         <UsageSection pricingModel={form.usagePricingModel} onPricingModel={setPart('usagePricingModel')} />
       )}
       {cur.id === 'deploy' && <DeploySection />}
+      {cur.id === 'mounts' && <MountsSection />}
       {cur.id === 'knowledge' && (
         <KnowledgeSettingsSection
           tab={ctx.section === 'experience' ? 'experience' : 'lessons'}

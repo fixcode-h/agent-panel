@@ -38,6 +38,7 @@
 - 针对某类项目的特化技能（例如 `ue-project-structure`）只写和通用技能的差异，并在 `shared/skills/catalog.ts` 那一行的 `base` 写它扩展的通用技能，Agent 用到特化技能时面板会把通用的一起带上。
 - 下线技能时在 `shared/skill-guide.ts` 的 `RETIRED_SKILL_MAP` 写上接替它的技能，在 `server/bundled-skills.ts` 的 `RETIRED_BUNDLED` 记下旧文件的 sha256（用户机器上没改过的旧副本会被清掉）。
 - 不在技能里写「加载某某技能」「每轮默认使用」之类的编排；引用别的技能写成「需要时配合 X 技能」，X 必须是这里已有的技能。
+- **通用正文和面板补充分开写**（ADR 0107）：`SKILL.md` 和子文件只写任何 Agent 都能照做的规则，不出现面板的工具名（`set_plan`、`submit_*`、面板的 `find`……）、授权卡、面板怎么拦；这些写进同目录的 `panel.md`（一条一行的列表，不用写标题），长的子文件放 `panel/`。面板交给自己的对话时把 `panel.md` 接在正文前面，面板外的 Agent 只读 `SKILL.md`。frontmatter 的 `metadata.agent-panel` 写 `standalone`；主体靠插件工具的写 `needs-tools`，并在 `agent-panel-tools` 列出工具。`shared/skills/portability.test.ts` 会拦。
 - 文本文件用 UTF-8（无 BOM）和 LF 换行。
 
 ## 运行依赖

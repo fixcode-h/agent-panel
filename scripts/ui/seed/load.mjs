@@ -31,6 +31,30 @@ function shiftDates(text, snapshotAt) {
   return text.replace(ISO, (s) => new Date(Date.parse(s) + delta).toISOString())
 }
 
+/**
+ * 定时计划例外：它们是按「每天 19:00」预置的（下一次是今天或明天的 19:00，运行记录是前几天的 19:00），
+ * 整体平移会把钟点也带偏。按快照里「离那天 19:00 差几天、差多少毫秒」换算到今天
+ */
+function fixScheduleDates(schedules, rawSchedules, snapshotAt) {
+  const DAY = 86_400_000
+  const at19 = (ms) => new Date(ms).setHours(19, 0, 0, 0)
+  const [was, now] = [at19(Date.parse(snapshotAt)), at19(Date.now())]
+  // 今天的 19:00 已经过了：下一次是明天，前几天的记录不动
+  const next = now > Date.now() ? now : now + DAY
+  const move = (iso) => {
+    const t = Date.parse(iso)
+    const days = Math.round((was - t) / DAY)
+    return new Date((days <= 0 ? next : now) - days * DAY + (t - (was - days * DAY))).toISOString()
+  }
+  const walk = (cur, raw) => {
+    for (const [k, v] of Object.entries(raw ?? {})) {
+      if (typeof v === 'string' && /^\d{4}-\d\d-\d\dT.*Z$/.test(v)) cur[k] = move(v)
+      else if (v && typeof v === 'object') walk(cur[k], v)
+    }
+  }
+  walk(schedules, rawSchedules)
+}
+
 const lines = (n, text) => Array.from({ length: n }, (_, i) => `${text} ${i + 1}`).join('\n') + '\n'
 
 /**
@@ -58,7 +82,11 @@ function makeCartBadgeWorktree(repo, git) {
   write('src/store/session.ts', lines(28, '// 会话（改）'))
   const before = commit('会话')
   write('src/components/CartBadge.tsx', lines(22, '// 角标（改）'))
-  write('src/components/RestockButton.tsx', lines(9, '// 到货提醒'))
+  // 这个文件写成真的代码：工作总结只收材料里原样出现过的代码行，纯注释不算
+  write(
+    'src/components/RestockButton.tsx',
+    Array.from({ length: 9 }, (_, i) => `export const restockStep${i + 1} = ${i + 1}`).join('\n') + '\n',
+  )
   write('src/store/cart.ts', lines(23, '// 购物车（改）'))
   rmSync(path.join(dir, 'tests/cart.test.ts'))
   write('demo/cart-badge.html', '<!doctype html><title>角标</title><p>购物车角标示例页</p>\n')
@@ -69,7 +97,56 @@ function makeCartBadgeWorktree(repo, git) {
   return { dir, refs: { 'demo-before-1': before1, 'demo-before': before, 'demo-after': after } }
 }
 
+/**
+ * Bug 对话用的独立分支：项目目录里有购物车那两个文件和一份运行日志，分支目录里在这两个文件上加了排查日志（没提交）。
+ * 「放到我的工作区 / 还原」「取日志」要真的有这些才做得成
+ */
+function makeBugWorktree(repo, git) {
+  const cart = (dir) => path.join(dir, 'web/src/cart')
+  mkdirSync(cart(repo), { recursive: true })
+  for (const name of ['store.ts', 'badge.ts']) writeFileSync(path.join(cart(repo), name), lines(60, `// ${name}`))
+  writeFileSync(path.join(repo, '.gitignore'), 'logs/\n')
+  git('add', '.')
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', '购物车')
+  const dir = path.join(path.dirname(repo), 'web-shop-worktrees', 'bug')
+  git('worktree', 'add', '-q', '-b', 'ap/bug', dir)
+  for (const [name, tag] of [
+    ['store.ts', 'L1'],
+    ['badge.ts', 'L2'],
+  ])
+    writeFileSync(path.join(cart(dir), name), lines(60, `// ${name}`) + `console.log('[排查-角标] ${tag}')\n`)
+  for (const root of [repo, dir]) {
+    mkdirSync(path.join(root, 'logs'), { recursive: true })
+    writeFileSync(path.join(root, 'logs/app.log'), lines(410, '启动日志') + '[排查-角标] L1 remove id=3 left=0\n')
+  }
+  return dir
+}
+
+/** 分片里写的占位分支目录（以前演示后端不看它是不是真的）：装数据时换成真的 Bug 分支目录 */
+const PLACEHOLDER_WORKTREE = '/tmp/wt'
+let bugWorktree = ''
+
 /** 建项目目录，返回要替换进数据里的东西 */
+/** 几个 Lua 脚本：工具网关改道（面板的查找补声明）、改完自动校验要真的有文件可找可查 */
+function writeLua(dir) {
+  // 导表工具试运行真的会跑它
+  mkdirSync(path.join(dir, 'tools'), { recursive: true })
+  writeFileSync(
+    path.join(dir, 'tools/export_tables.py'),
+    'import sys\nprint("读取 Design/Tables…")\nprint("导出", " ".join(sys.argv[1:]))\nprint("处理完成：12 项，0 个错误")\n',
+  )
+  const ui = path.join(dir, 'Content/Script/UI')
+  mkdirSync(ui, { recursive: true })
+  writeFileSync(
+    path.join(ui, 'Bag.lua'),
+    'local Bag = {}\n\nfunction Bag:OnSellAll()\n  for _, item in ipairs(self.items) do\n    self:Sell(item)\n  end\nend\n\nreturn Bag\n',
+  )
+  writeFileSync(
+    path.join(ui, 'Shop.lua'),
+    'local Shop = {}\n\nfunction Shop:Open(bag)\n  self.sellAll.OnClicked:Add(function()\n    bag:OnSellAll()\n  end)\nend\n\nreturn Shop\n',
+  )
+}
+
 function makeRepos(home) {
   let cart = null
   for (const [rel, [current, ...others]] of Object.entries(REPOS)) {
@@ -78,10 +155,14 @@ function makeRepos(home) {
     const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' })
     git('init', '-q', '-b', current)
     writeFileSync(path.join(dir, 'README.md'), `# ${path.basename(rel)}\n`)
+    if (rel === 'code/web-shop') writeLua(dir)
     git('add', '.')
     git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init')
     for (const b of others) git('branch', b)
-    if (rel === 'code/web-shop') cart = makeCartBadgeWorktree(dir, git)
+    if (rel === 'code/web-shop') {
+      bugWorktree = makeBugWorktree(dir, git)
+      cart = makeCartBadgeWorktree(dir, git)
+    }
   }
   return cart
 }
@@ -121,6 +202,8 @@ function toFiles(db) {
 
 /** 有对话正在跑时服务端不让导入：刚点出来的一轮（假 CLI 很快）等它跑完再导，等不到就把服务端的原话抛出去 */
 async function importData(api, db) {
+  for (const task of db.tasks ?? [])
+    if (task.worktree?.path === PLACEHOLDER_WORKTREE && bugWorktree) task.worktree.path = bugWorktree
   const body = {
     app: 'agent-panel',
     version: 1,
@@ -132,11 +215,15 @@ async function importData(api, db) {
     try {
       return await api.call('POST', '/data/import', body)
     } catch (e) {
-      if (left <= 0 || !/-> 409 /.test(String(e?.message))) throw e
+      // ENOTEMPTY：导入先清目录，正好有对话在收尾往里写，再来一次就过
+      if (left <= 0 || !/-> 409 |ENOTEMPTY/.test(String(e?.message))) throw e
       await api.sleep(IMPORT_RETRY_MS)
     }
   }
 }
+
+/** 预置数据里那些项目目录建在哪（分片要往项目里写文件时用，例如给运行日志追加几行） */
+export const demoHome = (api) => path.join(api.tmp, 'demo-home')
 
 /**
  * 装预置数据。api 是端到端 harness 给的那一套（call、tmp、fake）。
@@ -144,10 +231,22 @@ async function importData(api, db) {
  * 返回装进去的数据（路径、时间已经换好），分片要按 id 找对话时用
  */
 export async function seedDemo(api, patch) {
-  const home = path.join(api.tmp, 'demo-home')
+  const home = demoHome(api)
   const cart = makeRepos(home)
   const raw = JSON.parse(readFileSync(SEED, 'utf8'))
   const db = JSON.parse(shiftDates(JSON.stringify(raw.db), raw.snapshotAt).replaceAll(DEMO_HOME, home))
+  fixScheduleDates(db.schedules ?? [], raw.db.schedules ?? [], raw.snapshotAt)
+  // 「我不在」：一条自动选过的记录挂在第一个项目对话上，总览上看得到、点「去改」能回到那个对话
+  const first = db.tasks.find((x) => x.projectId && !x.parentTaskId && !x.archived)
+  const pick = {
+    id: 'demo-away-1',
+    taskId: first.id,
+    projectId: first.projectId,
+    taskTitle: first.title,
+    items: [{ question: '新加的配置项放在哪个文件？', picked: '放进现有的 settings.ts（推荐）' }],
+    at: new Date(Date.now() - 40 * 60_000).toISOString(),
+  }
+  ;(db.others ??= {})['config/away.json'] = b64({ on: false, since: '', picks: [pick] })
   // 假的提交号和分支目录换成刚建出来的真的
   for (const task of db.tasks) {
     if (task.worktree?.branch === 'agent-panel/cart-badge') task.worktree.path = cart.dir
@@ -167,7 +266,133 @@ export async function seedDemo(api, patch) {
   addChatDirs(api, db)
   patch?.(db)
   await importData(api, db)
+  await addExperience(api, db)
+  await addCustomTools(api, db)
+  await addSummaries(api)
   return db
+}
+
+/**
+ * 存下来的工作总结：昨天两份、前天一份、上周一份周报（报告树按天、按周分组才有内容）。
+ * 走保存报告的接口，正文是服务端按条目拼的；日期按今天往前推
+ */
+async function addSummaries(api) {
+  const { summaryPeriod } = await import('../../../shared/summary/index.ts')
+  const DAY = 86_400_000
+  const key = (ms) => {
+    const d = new Date(ms)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  for (const r of JSON.parse(readFileSync(path.join(import.meta.dirname, 'summary-reports.json'), 'utf8'))) {
+    const win = summaryPeriod(r.grain, new Date(Date.now() - r.daysAgo * DAY))
+    await api.call('POST', '/summary', {
+      source: r.source,
+      grain: r.grain,
+      from: win.fromDay,
+      to: win.toDay,
+      projectNames: r.projectNames,
+      taskCount: r.taskCount,
+      reportCount: r.reportCount,
+      cli: 'claude',
+      items: r.items.map((it, i) => ({
+        ...it,
+        id: `seed-${r.daysAgo}-${r.items.length}-${i}`,
+        progress: it.progress.map((x) => ({ day: key(win.start + x.dayFromStart * DAY), text: x.text })),
+      })),
+    })
+  }
+}
+
+/**
+ * 自建工具和程序位置（管理页、斜杠菜单、改完 Lua 自动校验都看它）：工具是项目文档目录和数据目录里一个工具一个文件，
+ * 直接放文件（走保存接口会把版本和历史重置）。luac 是一个假的：文件名带 Shop 的报一处语法错，校验那一行才有内容；
+ * 程序位置留一条文件不在了的，看界面怎么标
+ */
+async function addCustomTools(api, db) {
+  const tools = path.join(demoHome(api), 'tools')
+  mkdirSync(tools, { recursive: true })
+  const luac = path.join(tools, 'luac')
+  writeFileSync(
+    luac,
+    `#!/bin/sh\nfor f; do case "$f" in *Shop*) echo "luac: $f:12: unexpected symbol near 'end'" >&2; exit 1;; esac; done\n`,
+    { mode: 0o755 },
+  )
+  const exporter = path.join(tools, 'TableExporter.exe')
+  writeFileSync(exporter, '')
+  const entries = JSON.parse(readFileSync(path.join(import.meta.dirname, 'custom-tools.json'), 'utf8'))
+  const put = (dir, tool) => {
+    const run = { ...tool.run, command: tool.run.command.replace(/^luac /, `${luac} `) }
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, `${tool.id}.json`), JSON.stringify({ ...tool, run }, null, 2))
+  }
+  const programs = [
+    { name: 'luac', path: luac, note: 'Lua 5.4 语法检查', at: '2026-11-26T03:10:00.000Z', by: '修复背包出售按钮' },
+    { name: 'TableExporter', path: exporter, note: '导表，单表加 -sheet', at: '2026-11-25T08:00:00.000Z', by: '我' },
+    { name: 'texconv', path: '/opt/old-tools/texconv', note: '', at: '2026-11-10T02:00:00.000Z', by: '贴图压缩' },
+  ]
+  const byProject = { '': programs }
+  for (const p of db.projects) {
+    const where = await api.call('GET', `/custom-tools?projectId=${p.id}`)
+    for (const e of entries) put(e.scope === 'project' ? where.projectDir : where.globalDir, e.tool)
+    byProject[p.id] = programs
+  }
+  writeFileSync(path.join(api.dataDir, 'program-paths.json'), JSON.stringify(byProject, null, 2))
+}
+
+/**
+ * 项目经验：对话里「学到经验」卡片提到的那几条要真的在项目的经验库里（卡片上的停用、删除、撤回都是改库），
+ * 再加一条卡片没提到的。经验存在项目目录里、不在备份里，走经验自己的接口写
+ */
+async function addExperience(api, db) {
+  for (const task of db.tasks) {
+    const items = task.messages.flatMap((m) => m.learned?.items ?? []).map((x) => x.snapshot)
+    if (!items.length) continue
+    const extra = {
+      ...items[0],
+      id: 'e-demo-3',
+      kind: 'command',
+      title: '只跑支付模块的单测',
+      body: '',
+      keywords: ['测试', '支付', 'test'],
+      paths: ['npm test -- src/payment'],
+    }
+    for (const item of [...items, extra])
+      await api.call('POST', `/projects/${task.projectId}/experience/restore`, { item })
+  }
+  addHits(api, db)
+}
+
+/**
+ * 经验、教训的命中记录（设置页「很久没用上」排序、教训的「升级为拦截」和知识页的去处都看它）：
+ * 是数据目录里每个项目一个文件，不在备份里，也没有写入接口（只有 Agent 真的查到才记），直接写文件
+ */
+function addHits(api, db) {
+  const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString()
+  const hit = (count, days, more = {}) => ({
+    count,
+    lastAt: ago(days),
+    taskIds: [],
+    helped: 0,
+    violated: 0,
+    missed: 0,
+    ...more,
+  })
+  const hits = {
+    experience: { 'e-demo-1': hit(7, 0.2), 'e-demo-2': hit(2, 12) },
+    lessons: {
+      'demo-lesson-2': hit(4, 1, { helped: 1, violated: 2 }),
+      'demo-lesson-1': hit(6, 0.5, { taskIds: ['t1', 't2', 't3'], helped: 3 }),
+      'demo-lesson-4': hit(4, 2, { taskIds: ['t1', 't4', 't5'], helped: 2 }),
+      'demo-lesson-6': hit(1, 3),
+      'demo-lesson-7': hit(1, 4),
+      'demo-lesson-8': hit(5, 1, { violated: 3 }),
+      'demo-lesson-9': hit(3, 1, { helped: 1, violated: 1 }),
+    },
+  }
+  const dir = path.join(api.dataDir, 'knowledge-hits')
+  mkdirSync(dir, { recursive: true })
+  for (const p of db.projects)
+    writeFileSync(path.join(dir, `${p.id.replace(/[^A-Za-z0-9_-]/g, '_')}.json`), JSON.stringify(hits))
 }
 
 /**

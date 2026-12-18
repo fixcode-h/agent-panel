@@ -5,8 +5,8 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   面板增强: 'Panel-enhanced',
   只能在面板用: 'Panel only',
   仅面板: 'Panel only',
-  '只写规范和做法，不调用面板的工具，装到 Agent 后在终端里直接用也一样。':
-    'Only rules and practices, no panel tools; works the same when used directly in a terminal after installing to an agent.',
+  '正文只写通用的规范和做法，装到 Agent 后在终端里直接用也一样。面板里才有的做法在技能的 panel.md 里，装出去的副本不带。':
+    "The body only has general rules, so it works the same in a terminal once installed to an agent. Panel-only steps live in the skill's panel.md and are left out of the installed copy.",
   '主体离开面板也能用；其中用到面板工具的步骤离开面板时改成直接写在回复里。装到 Agent 时会在副本开头自动加一段「不在面板里时」的说明。':
     'Mostly works outside the panel; steps that use panel tools are written straight into the reply instead. Installing to an agent adds a "when not in the panel" note at the top of the copy.',
   '核心步骤靠面板或插件提供的工具，在终端里直接用 CLI 时这些工具不存在，Agent 照着技能去调就会失败。':
@@ -120,8 +120,8 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   '你在技能详情里点「安装到 Agent」时复制一份过去，之后归你':
     'A copy is placed there when you click "Install to agent" on a skill. After that the copy is yours',
   它自己的技能和命令: 'Its own skills and commands',
-  '不新写：只清面板旧版本部署进去、没改过的那份':
-    'Nothing new is written: only the unchanged copy deployed by older panel versions is removed',
+  '你在「挂载到 Agent」里挂载时写一段指引（只有面板目录的路径），卸下时删掉；面板旧版本部署进去、没改过的整份会清掉':
+    'Written when you mount the panel in "Mount to agents": a short pointer holding only the panel folder path, removed on unmount. A whole file deployed by an older panel version is cleaned up if unchanged.',
   每次执行: 'Every run',
   '用自定义 API 时': 'With a custom API',
   '登录、切换账号时': 'On sign-in or account switch',
