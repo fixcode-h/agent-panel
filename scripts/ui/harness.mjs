@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { importingData } from './seed/load.mjs'
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const out = path.join(root, 'ui-shots')
@@ -182,6 +183,8 @@ async function runChecks({ base, prefix, fn }) {
       if (m.type() !== 'error') return
       // 外部资源（GitHub 的版本列表、字体）加载失败和页面本身无关：CI 的机器共用 IP，GitHub 接口常被限流返回 403
       if (/^Failed to load resource/.test(m.text()) && !m.location().url.startsWith(base)) return
+      // 检查自己正在换预置数据：对话有一瞬间不在，页面的定时请求拿到 4xx 不算页面的错（见 seed/load.mjs）
+      if (/^Failed to load resource.*status of 4\d\d/.test(m.text()) && importingData()) return
       // 资源加载失败的原话里没有地址：带上是哪个请求，失败了才知道查哪
       const where = /^Failed to load resource/.test(m.text()) ? `（${m.location().url.slice(base.length)}）` : ''
       errors.push(`控制台错误：${m.text()}${where}`)

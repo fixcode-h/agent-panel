@@ -291,7 +291,26 @@ function toFiles(db) {
 }
 
 /** 有对话正在跑时服务端不让导入：刚点出来的一轮（假 CLI 很快）等它跑完再导，等不到就把服务端的原话抛出去 */
+/**
+ * 最近一次换预置数据是什么时候结束的（进行中是 Infinity）。导入是先清目录再写回去，中间那一下对话不在，
+ * 开着的页面这时每秒问一次用量之类的接口，会拿到一条「任务不存在」的 400，浏览器记成控制台报错。
+ * 这是检查自己换数据造成的、和页面无关，harness 用 importingData() 把这一小段里的 4xx 放过
+ * （并行跑界面检查时偶发，机器忙时清和写之间拖得久）
+ */
+let importEndedAt = 0
+const IMPORT_GRACE_MS = 2000
+export const importingData = () => Date.now() - importEndedAt < IMPORT_GRACE_MS
+
 async function importData(api, db) {
+  importEndedAt = Infinity
+  try {
+    return await importDataOnce(api, db)
+  } finally {
+    importEndedAt = Date.now()
+  }
+}
+
+async function importDataOnce(api, db) {
   for (const task of db.tasks ?? [])
     if (task.worktree?.path === PLACEHOLDER_WORKTREE && bugWorktree) task.worktree.path = bugWorktree
   const body = {

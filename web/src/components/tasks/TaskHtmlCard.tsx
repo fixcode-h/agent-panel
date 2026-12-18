@@ -37,13 +37,20 @@ export function TaskHtmlCard({
     if (!refs) return
     let off = false
     const ctx = { taskId: refs.taskId, projectId: refs.projectId }
-    // 标题和大小走网页页签的接口（服务端读文件开头的 <title>）；它打不开就当文件不在了，只显示图标
-    void call(W.file, { body: { path, ...ctx } }).then(
-      (f) => !off && setMeta((m) => ({ ...m, title: f.title, size: size ?? f.size, missing: false })),
-      () => !off && setMeta((m) => ({ ...m, missing: true })),
-    )
-    // 完整路径：子对话里的文件开在父对话右栏时也找得到，右栏页签按它比对「正在显示」
-    void refs.info(path).then((r) => !off && r?.exists && setMeta((m) => ({ ...m, abs: r.abs })))
+    // 先问文件在不在，在才去取标题和大小：回复里提到的网页常常已经不在了（删了、在别的工作目录里），
+    // 直接问网页页签的接口它只能回 400，浏览器控制台每张卡片记一条报错
+    void refs.info(path).then((r) => {
+      if (off) return
+      // 明确说不在才不往下问；没解析出来（导入的对话没有本机目录）照旧交给网页页签的接口判断
+      if (r && !r.exists) return setMeta((m) => ({ ...m, missing: true }))
+      // 完整路径：子对话里的文件开在父对话右栏时也找得到，右栏页签按它比对「正在显示」
+      if (r) setMeta((m) => ({ ...m, abs: r.abs }))
+      // 标题和大小走网页页签的接口（服务端读文件开头的 <title>）；它打不开就当文件不在了，只显示图标
+      void call(W.file, { body: { path, ...ctx } }).then(
+        (f) => !off && setMeta((m) => ({ ...m, title: f.title, size: size ?? f.size, missing: false })),
+        () => !off && setMeta((m) => ({ ...m, missing: true })),
+      )
+    })
     return () => {
       off = true
     }
