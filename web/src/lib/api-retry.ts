@@ -1,5 +1,6 @@
 import type { Task } from '@shared/schema'
-import { json, request } from './api'
+import { taskActionsContract as A } from '@shared/api-contract/task-actions'
+import { call } from './api/call'
 
 /**
  * 「换个模型重试」（分析稿 A7）：把对话的模型改成选的那个，并把失败的那一轮原样重发。
@@ -15,4 +16,4 @@ export interface RetryModelPick {
 }
 
 export const retryWithModel = async (task: Pick<Task, 'id' | 'agentId' | 'effort'>, pick: RetryModelPick) =>
-  request<Task>(`/tasks/${task.id}/resume`, json('POST', { latest: false, model: pick.model, efforts: pick.efforts }))
+  call(A.resume, { params: { id: task.id }, body: { latest: false, model: pick.model, efforts: pick.efforts } })

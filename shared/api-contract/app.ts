@@ -56,6 +56,20 @@ export const appContract = {
     body: z.object({}),
     res: z.object({ version: z.string() }),
   }),
+  // 本地安装包：上传是二进制请求体，不走契约（web/src/lib/app-update.ts 的 uploadLocalPackage）
+  /** 选了包又不装：删掉解压出来的文件 */
+  discardLocalPackage: endpoint({
+    method: 'DELETE',
+    path: '/app/local-package/:id',
+    res: z.looseObject({ ok: z.boolean() }),
+  }),
+  /** 用检查过的本地安装包更新：马上返回作业，进度和在线更新显示在同一处 */
+  installLocalPackage: endpoint({
+    method: 'POST',
+    path: '/app/local-package/:id/install',
+    body: z.object({}),
+    res: UpdateJob,
+  }),
   /** 被上次「强制更新」打断的任务 */
   interrupted: endpoint({ method: 'GET', path: '/app/interrupted', res: Interrupted }),
   interruptedAck: endpoint({ method: 'POST', path: '/app/interrupted/ack', body: z.object({}), res: Interrupted }),

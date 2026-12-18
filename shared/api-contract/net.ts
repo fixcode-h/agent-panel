@@ -1,9 +1,10 @@
 /**
- * 设置「网络与代理」的接口契约（ADR 0062 的写法）。检测本机代理那条早于契约，仍在 web/src/lib/api-net.ts 手写。
+ * 设置「网络与代理」的接口契约（ADR 0062 的写法）。
  */
 import { z } from 'zod'
 import { GithubSourceSetting } from '../github-sources/registry.ts'
-import { endpoint } from './define.ts'
+import type { DetectedProxy } from '../proxy.ts'
+import { endpoint, shaped } from './define.ts'
 
 /** 「GitHub 下载来源」检测的一条结果：key 对应 resolveSources 展开后的 key */
 export const GithubSourceTest = z.object({
@@ -26,6 +27,12 @@ export const GithubAuth = z.object({
 export type GithubAuth = z.infer<typeof GithubAuth>
 
 export const netContract = {
+  /** 重新探测本机正在运行的 http 代理：系统代理在前，其次常见端口 */
+  detectProxies: endpoint({
+    method: 'GET',
+    path: '/net/proxy/detect',
+    res: shaped<{ proxies: DetectedProxy[] }>(z.looseObject({ proxies: z.array(z.looseObject({})) })),
+  }),
   githubAuth: endpoint({
     method: 'GET',
     path: '/net/github-auth',
