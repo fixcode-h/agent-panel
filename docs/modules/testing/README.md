@@ -13,7 +13,7 @@
 
 - 单测编排：按文件分批、计时文件串行、其余并发、按影响面只跑指定文件。
 - 端到端编排：并行跑 `scripts/e2e/` 分片，每片独立数据目录、端口、假 CLI 日志。
-- 界面检查编排：并行跑 `scripts/ui/` 分片，打开演示版检查报错、横向滚动并截图。
+- 界面检查编排：并行跑 `scripts/ui/` 分片，每片起真服务端 + 假 CLI，检查报错、横向滚动并截图。
 - 改动 → 测试选择：`scripts/changed-tests.mjs` 用 import 依赖图算反向闭包，输出要跑的单测文件、界面分片、是否必须全量。
 - 分层与用例预算：`scripts/test-layers.mjs` 按运行时特征给每个测试文件归层并产出基线，`scripts/test-budget.mjs` 报各层用例数，只拦本次净新增（静态秒级；CI 用 tap 报实测数，出包时和上次发版对比）。
 - 测试环境的默认值：语言环境、并发上限、临时目录、需要清理的继承变量。
@@ -66,7 +66,7 @@ e2e 分片只按目录归属（`scripts/e2e/` 下被总入口收集的 `NN-*.mjs
 | 按影响面跑增量                   | `npm run test:affected -- --since <任务基线>`                                          |
 | 全量端到端（Windows 必须走 WSL） | `npm run test:e2e:wsl`（走 WSL 默认发行版；默认发行版必须是 Ubuntu-24.04）             |
 | 只跑部分端到端分片               | `npm run test:e2e -- 03 07`                                                            |
-| 全量界面检查                     | `npm run build:demo && node scripts/ui-check.mjs`（不先构建会被拦下）                  |
+| 全量界面检查                     | `node scripts/ui-check.mjs`（自己构建前端）                                            |
 | 只跑部分界面分片                 | `node scripts/ui-check.mjs 08-misc`                                                    |
 | 只复测上次失败的分片             | `npm run test:e2e -- --failed`、`node scripts/ui-check.mjs --failed`                   |
 | 各层用例数                       | `node scripts/test-layers.mjs --report`（检查随 `npm run lint` 跑）                    |
@@ -76,7 +76,7 @@ e2e 分片只按目录归属（`scripts/e2e/` 下被总入口收集的 `NN-*.mjs
 
 1. **先查重**：在同名 / 相邻测试文件和 `scripts/ui/` 里搜这条断言；同一行为只断言一处。
 2. **先判层**：会起服务、读写真实文件、跑 git、开子进程的写法属于集成层；纯逻辑进纯函数层。不要为了省事把集成用例塞进纯函数文件。
-3. **写验证命令**：新用例所属的入口（单测 / e2e / 界面）就是它的验证命令；改界面检查要重新构建演示版。
+3. **写验证命令**：新用例所属的入口（单测 / e2e / 界面）就是它的验证命令；界面检查每次自己构建前端。
 4. **断言不依赖语言**：用 `t()` 或语言无关标识，不写死中文（教训 `lmvq64pdbulcy`）。
 5. **加了就写理由**：净新增用例时提交说明写「测试预算:」一句话（覆盖了什么、为什么现有用例覆盖不到）；能合进已有用例的先合；不能因为「跑得慢」删测试。
 6. **加 e2e 分片**：场景放 `scripts/e2e/` 下的 NN-主题.mjs，调 `runShard()`；临时目录、端口、服务、看门狗都在 `harness.mjs` 的 `setupBase()` 里，别在分片里自己起服务或写死端口。加界面分片还要登记 `scripts/ui/covers.mjs`。
@@ -104,7 +104,7 @@ Node.js 22+、`tsx`（单测执行器）、Playwright chromium（界面检查；
 
 - 改了编排脚本：`npm run test:unit` 里对应的 `scripts/lib/*.test.mjs`，加上一次全量 `npm run test:unit`。
 - 改了分片或 `covers.mjs`：`npm run lint`（分片登记与文档一致性），再跑受影响分片。
-- 改了界面检查：先 `npm run build:demo`，再跑对应分片，看 `ui-shots/`。
+- 改了界面检查：跑对应分片，看 `ui-shots/`。
 - 改了并发或环境默认值：分别在显式环境变量与默认值下各跑一次，核对日志里的并发值 / locale。
 
 ## 待确认

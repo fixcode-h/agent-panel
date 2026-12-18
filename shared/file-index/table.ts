@@ -1,5 +1,5 @@
 /**
- * 一个根目录的文件名索引（内存结构）：目录表 + 每个目录的文件名。服务端和演示后端用同一份。
+ * 一个根目录的文件名索引（内存结构）：目录表 + 每个目录的文件名。服务端用同一份。
  *
  * 为什么这样放：按文件夹取（list）是一次 Map 查找；按名字找（find）对每个目录的「小写文件名拼接串」做 indexOf，
  * 19.5 万文件实测 1–5 毫秒；某个目录有增删只换这一个目录的那一段，不用重拼整份。
@@ -354,7 +354,7 @@ function binFloor(starts: Int32Array, at: number) {
   return lo
 }
 
-/** 从一串相对路径（/ 分隔）建表：演示版和单测用，正式版从磁盘一层层读 */
+/** 从一串相对路径（/ 分隔）建表：单测用，正式版从磁盘一层层读 */
 export function tableFromPaths(paths: string[], mtime = 0): NameTable {
   const dirs = new Map<string, { files: string[]; subdirs: Set<string> }>([['', { files: [], subdirs: new Set() }]])
   const ensure = (rel: string) => {

@@ -55,5 +55,5 @@
 
 - 网关开着（默认观察）时，项目里有 `role=verify` 的工具就会在改完对得上的文件后自动跑；没有这类工具什么都不变。
 - `WouldRoute.to` 的自建工具写成 `custom_tool:<id>`（以前是中文名），调用记录和设置页的「几条路」都按 id 对。
-- 演示版：调用记录里有一行「改完 Lua 面板自动检查」（`web/src/lib/demo/demo-tool-gateway.ts`，批次和记录用 shared 的同一份逻辑），自建工具「Lua 语法检查」标了 `role=verify`。
+- 演示版：调用记录里有一行「改完 Lua 面板自动检查」（web/src/lib/demo/demo-tool-gateway.ts（已删），批次和记录用 shared 的同一份逻辑），自建工具「Lua 语法检查」标了 `role=verify`。
 - 测试：`shared/tool-gateway/verify/verify.test.ts`（一批的记法、replaces 的真实命令样本、redirect 的说明、只推报错）、`server/tool-gateway/verify/verify.test.ts`（真起进程：同批不重复、没报错不打扰、超时和起不来、改道代答、收尾前补跑）。界面检查 `07b-custom-tools`（用途页）、`05c-agent-tools`（校验行）。

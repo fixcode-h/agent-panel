@@ -800,7 +800,7 @@ export function createBackground(
 export const jobDetail = (j: BgJob) =>
   j.state === 'done' ? '' : j.state === 'stopped' ? (j.byUser ? '用户终止' : '已停止') : `退出码 ${j.code ?? '无'}`
 
-// 那一行收口的逻辑在 shared（演示后端终止命令时也要同样收口）
+// 那一行收口的逻辑在 shared
 export { settleJobRow }
 
 /**

@@ -2,7 +2,7 @@
 
 状态：已接受（2026-12-11 用户看过设计稿和效果图后定，已实施） · 2026-12-11
 
-- 影响范围：`shared/tools/frp/`（数据结构、frps / frpc 配置、安全组规则、日志归类）、`server/tools/frp/`（配置与加密存放、程序包下载校验、SSH 部署与同步、frpc 进程、阿里云安全组、连通测试、远程桌面检查、接口）、`shared/api-contract/tools.ts`（`frp*`）、`server/page-events.ts`（推送 `frp`）、`server/index.ts`（启动时按设置自动连）、`web/src/components/tools/frp/`、`web/src/components/tools/registry.tsx`、`web/src/lib/demo/demo-frp.ts`
+- 影响范围：`shared/tools/frp/`（数据结构、frps / frpc 配置、安全组规则、日志归类）、`server/tools/frp/`（配置与加密存放、程序包下载校验、SSH 部署与同步、frpc 进程、阿里云安全组、连通测试、远程桌面检查、接口）、`shared/api-contract/tools.ts`（`frp*`）、`server/page-events.ts`（推送 `frp`）、`server/index.ts`（启动时按设置自动连）、`web/src/components/tools/frp/`、`web/src/components/tools/registry.tsx`、web/src/lib/demo/demo-frp.ts（已删）
 - 关系：ADR 0058（外部访问，2026-12-10 随整个功能删除）作废后，这个工具**不恢复面板的外网访问**，只把用户配的本机端口（默认 Windows 远程桌面 3389）转到云服务器；旧 frp 代码从 1435cfe^ 搬回复用了下载、日志归类、连接测试的部分
 - 设计稿：项目文件 `designs/frp远程桌面小工具-设计稿.md`，效果图 `designs/frp远程桌面小工具-效果图/`，实测截图 `designs/frp远程桌面小工具-实测截图/`
 

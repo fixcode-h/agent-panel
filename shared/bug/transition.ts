@@ -4,7 +4,7 @@
  * 为什么要有：以前 `d.status = …` 在 diagnosis.ts、chat.ts、auto.ts 里各改各的，决定之后的动作
  * （把话交给子对话、上报父对话、给日志计划拍快照）由路由各自判断，取消后忘了上报父对话、
  * 它在回复时点取消直接报错（摸底报告第 4、19 条）都出在这里。现在状态只经 moveDiagnosis 改，
- * 不合法的转换直接报错不去猜；决定之后的动作由 decisionEffects 列出来，服务端和演示后端照单执行。
+ * 不合法的转换直接报错不去猜；决定之后的动作由 decisionEffects 列出来，服务端照单执行。
  */
 import type { Diagnosis } from './diagnosis-schema.ts'
 import { phaseOf } from './phase.ts'

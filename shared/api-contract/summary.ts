@@ -1,6 +1,6 @@
 /**
- * 工作总结和候选教训草稿的接口契约（写法见 ./define.ts；服务端 server/summary/index.ts、server/lesson-drafts.ts，
- * 演示 web/src/lib/demo/demo-summary.ts）。结构本身（报告、分项、草稿）在 shared/summary、shared/lesson-draft.ts
+ * 工作总结和候选教训草稿的接口契约（写法见 ./define.ts；服务端 server/summary/index.ts、server/lesson-drafts.ts）。
+ * 结构本身（报告、分项、草稿）在 shared/summary、shared/lesson-draft.ts
  */
 import { z } from 'zod'
 import { LessonDraftInput, LessonDraftRecord } from '../lesson-draft.ts'

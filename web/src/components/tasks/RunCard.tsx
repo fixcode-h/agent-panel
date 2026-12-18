@@ -306,7 +306,7 @@ export function RunDialog({
       live = false
     }
   }, [taskId])
-  useTaskStream(taskId, task?.status === 'running', setTask)
+  useTaskStream(taskId, setTask)
 
   const run = task ? startedRun(task, tool) : undefined
   const name = run ? task?.runs?.find((r) => r.id === run)?.workflowName || task?.workflowName : ''

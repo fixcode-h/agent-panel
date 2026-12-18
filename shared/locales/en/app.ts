@@ -25,7 +25,6 @@ export const EN_APP: Record<string, string> = {
   '请求失败（{status}）': 'Request failed ({status})',
   '加载失败：{msg}（会自动重试）': 'Failed to load: {msg} (retrying automatically)',
 
-  // 在线演示提示条
   恢复: 'Restore',
 
   // 侧栏

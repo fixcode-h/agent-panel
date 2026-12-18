@@ -200,7 +200,7 @@ export async function clearChatWorkspace(id: string): Promise<number> {
   return bytes
 }
 
-/** 构建产物（dist / dist-demo / release / ui-shots）：不在数据目录里，是 npm run 生成的，可以清 */
+/** 构建产物（dist / release / ui-shots）：不在数据目录里，是 npm run 生成的，可以清 */
 export async function buildOutputs(dir = appDir()) {
   return Promise.all(
     BUILD_OUTPUTS.map(async (b) => {

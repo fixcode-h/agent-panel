@@ -1,4 +1,4 @@
-/** 新建任务的初始数据；真实执行和在线演示共用 */
+/** 新建任务的初始数据；真实执行共用 */
 import {
   type AskKind,
   type Attachment,

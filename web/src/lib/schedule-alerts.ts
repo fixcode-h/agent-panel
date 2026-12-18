@@ -41,7 +41,6 @@ function writeSeen(keys: Set<string>) {
 export function useScheduleAlerts() {
   const { go } = useNav()
   useEffect(() => {
-    if (import.meta.env.VITE_DEMO) return
     let stopped = false
     const check = async () => {
       if (document.hidden) return

@@ -63,7 +63,7 @@ export const TaskPageContract = TaskShape.extend({
   messageHasMore: z.boolean(),
 })
 
-/** GET /tasks/:id/children：子对话栏的一行（正式后端和演示后端都由 shared/children/row.ts 的 childRow 拼） */
+/** GET /tasks/:id/children：子对话栏的一行（正式后端都由 shared/children/row.ts 的 childRow 拼） */
 export const ChildRowContract = z.looseObject({
   id: z.string(),
   title: z.string(),

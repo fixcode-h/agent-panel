@@ -1,6 +1,6 @@
 /**
- * 风格库和浏览器扩展的接口契约（写法见 ./define.ts；服务端 server/styles.ts、server/browser-ext-routes.ts，
- * 演示 web/src/lib/demo/demo-styles.ts）。浏览器扩展的地址还是以前挂在设计接口下的 /designs/browser，扩展和旧版本认这个地址
+ * 风格库和浏览器扩展的接口契约（写法见 ./define.ts；服务端 server/styles.ts、server/browser-ext-routes.ts）。
+ * 浏览器扩展的地址还是以前挂在设计接口下的 /designs/browser，扩展和旧版本认这个地址
  */
 import { z } from 'zod'
 import type { BrowserStatus } from '../browser-ext.ts'

@@ -62,12 +62,12 @@ export const SUMMARY_ITEMS_MAX = 60
 /** 面板里最多加几个项目 */
 export const SUMMARY_PROJECTS_MAX = 50
 
-/** 生成报告用的内置角色：页面、服务端、演示版都按它找角色 */
+/** 生成报告用的内置角色：页面、服务端都按它找角色 */
 export const SUMMARY_ROLE_KEY = 'worklog'
 
 /**
  * 生成报告用的角色：用户数据里的「每日工作总结」（启动时按内置定义同步，用户也能改它的 CLI / 模型）；
- * 被删掉了（或演示版里没装）就用内置定义，照常能生成。`own` 标出是不是本机那份：页面据此决定能不能点开角色
+ * 被删掉了就用内置定义，照常能生成。`own` 标出是不是本机那份：页面据此决定能不能点开角色
  */
 export function summaryRole(agents: Agent[]): Agent & { own: boolean } {
   const mine = agents.find((a) => a.origin === `builtin:${SUMMARY_ROLE_KEY}`)

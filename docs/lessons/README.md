@@ -106,7 +106,7 @@ node scripts/lessons.mjs --list             # 只列每条的标题，几百个�
 | [test-child-scripts.md](./test-child-scripts.md) | 测试里起的子进程脚本                    |
 | [tooling.md](./tooling.md)                       | 面板工具通道（MCP）和 AI 的用法         |
 | [triage.md](./triage.md)                         | 父对话分诊和就地微改动                  |
-| [ui-check-demo-data.md](./ui-check-demo-data.md) | 界面检查：改演示数据                    |
+| [ui-check-demo-data.md](./ui-check-demo-data.md) | 界面检查：改预置数据                    |
 | [ui-check-ready.md](./ui-check-ready.md)         | 界面检查：等页面真的准备好再操作        |
 | [ui-check-transient.md](./ui-check-transient.md) | 界面检查：会自己消失的元素              |
 | [ui-check.md](./ui-check.md)                     | 界面检查（scripts/ui-check.mjs）        |

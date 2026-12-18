@@ -46,7 +46,7 @@
 | `GET /mcp-proxy/exposure` | 代理开关、各 CLI 能不能只挂面板、接管登记、每个 CLI 最近一次开跑的结果 |
 | `PUT /mcp-proxy/settings` | `{ enabled }`                                                          |
 
-契约在 `shared/api-contract/mcp-proxy.ts`，视图 `shared/mcp-proxy/view.ts`，演示后端 `web/src/lib/demo/demo-mcp-proxy.ts` 调同一份 ExposurePolicy。CLI 定义的 `takeover`（`shared/tool-gateway/takeover-spec.ts`，和工具网关第二期的改写、代答同一个对象）加 `mcpOnlyPanel` 和启动参数 `mcpOnlyArgs`。
+契约在 `shared/api-contract/mcp-proxy.ts`，视图 `shared/mcp-proxy/view.ts`，演示后端 web/src/lib/demo/demo-mcp-proxy.ts（已删） 调同一份 ExposurePolicy。CLI 定义的 `takeover`（`shared/tool-gateway/takeover-spec.ts`，和工具网关第二期的改写、代答同一个对象）加 `mcpOnlyPanel` 和启动参数 `mcpOnlyArgs`。
 
 ## 风险与代价
 

@@ -29,8 +29,6 @@ import { ScheduleOverview } from '@/components/schedule/ScheduleOverview'
 import { isoWeek, ScheduleWeek } from '@/components/schedule/ScheduleWeek'
 import { scheduleInputOf, type SchedulePreset } from '@/components/schedule/use-schedule-form'
 
-const DEMO = !!import.meta.env.VITE_DEMO
-
 /** 分组标题：组名 + 数量 */
 function GroupHeading({ group, count }: { group: string; count: number }) {
   return (
@@ -157,7 +155,6 @@ export function SchedulesPage() {
       const res = await api.runSchedule(s.id)
       saved(res.schedule)
       if (res.taskId) toast.success(t('已启动对话「{name}」', { name: s.name }))
-      else if (DEMO) toast.info(t('在线演示里不会真的启动对话，正式版会新建一个对话开始执行。'))
       else toast.error(res.schedule.lastError || t('启动失败'))
     } catch (e) {
       toast.error((e as Error).message)

@@ -1,6 +1,6 @@
 /**
  * 正式后端的接口契约（A9）：任务列表、任务详情、子对话、发消息的返回形状，
- * 和演示后端（web/src/lib/demo/demo-contract.test.ts）用 shared/api-contract/tasks.ts 的同一份 schema 校验。
+ * 用 shared/api-contract/tasks.ts 的同一份 schema 校验。
  * 运行：npm run test:unit
  */
 import assert from 'node:assert/strict'
@@ -59,7 +59,7 @@ const get = async (url: string) => {
   return res.json()
 }
 
-test('正式后端的任务列表、详情、子对话、发消息：返回形状和演示后端同一份契约', async () => {
+test('正式后端的任务列表、详情、子对话、发消息：返回形状同一份契约', async () => {
   const list = await get('/?projectId=p1')
   check(contract.TaskListContract, list, '任务列表')
   assert.deepEqual(

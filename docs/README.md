@@ -15,11 +15,11 @@ npm run dev        # 前端 http://localhost:5173，后端 http://127.0.0.1:8787
 npm run typecheck  # 类型检查 + 漏翻检查
 npm run lint       # oxlint、Prettier 格式检查、规则检查、密钥扫描
 npm run test:unit  # 单元测试
-npm run build      # 正式版前端（在线演示版用 npm run build:demo）
+npm run build      # 正式版前端
 ```
 
 端到端测试需要 macOS / Linux；在 Windows 上放到 WSL（Ubuntu 24.04）里跑：`npm run test:e2e:wsl`（等同于在 WSL 里 `npm run test:e2e`）。
-界面检查先 `npm run build:demo`，再 `node scripts/ui-check.mjs`；第一次跑之前装一次 Playwright 的浏览器：`npx playwright install chromium`。出包用 `npm run package`，产物在 `release/`。
+界面检查跑 `node scripts/ui-check.mjs`（自己构建前端，起真服务端和假 CLI）；第一次跑之前装一次 Playwright 的浏览器：`npx playwright install chromium`。出包用 `npm run package`，产物在 `release/`。
 
 ## 文档索引
 
@@ -31,7 +31,7 @@ npm run build      # 正式版前端（在线演示版用 npm run build:demo）
 | [modules/server-exec/README.md](modules/server-exec/README.md)                                    | 真实调用本机 CLI：进程、输出解析、RPC 会话、worktree                  |
 | [modules/app-actions/README.md](modules/app-actions/README.md)                                    | 操控软件的动作表：Agent 的 `app_actions` / `app_do` 与 `/api/actions` |
 | [modules/design/README.md](modules/design/README.md)                                              | UI 设计：设计数据、AI 对话、原画与图片生成、导出                      |
-| [modules/web/README.md](modules/web/README.md)                                                    | React 前端：页面、流程图画布、对话输出、演示模式                      |
+| [modules/web/README.md](modules/web/README.md)                                                    | React 前端：页面、流程图画布、对话输出                                |
 | [modules/scripts/README.md](modules/scripts/README.md)                                            | 端到端测试、界面检查、出包、规则检查、托盘程序                        |
 | [modules/skills/README.md](modules/skills/README.md)                                              | 随面板发布的内置 Skill                                                |
 | [modules/extension/README.md](modules/extension/README.md)                                        | 浏览器扩展：用本机已登录的 Gemini / ChatGPT 网页生图                  |

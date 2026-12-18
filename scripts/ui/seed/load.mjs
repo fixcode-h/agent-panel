@@ -1,9 +1,9 @@
 /**
- * 界面检查用的预置数据：把 demo-db.json（演示后端当初预置的那一套项目、Agent、工作流、对话）装进真实服务端。
+ * 界面检查用的预置数据：把 demo-db.json装进真实服务端。
  *
  * 走的是面板自己的「导入数据」接口（POST /data/import，设置 → 数据里那个按钮）：不往数据目录里硬写文件，
  * 存储布局变了由服务端的迁移管，这里只负责把数据摆成备份文件的样子。
- * 重构设计 2026-12-18 第五期：界面检查逐片从演示后端迁到真服务端，迁过来的分片靠它拿到和演示版一样的画面。
+ * 重构设计 2026-12-18 第五期：界面检查从演示后端（已删）迁到真服务端，分片靠它拿到和以前一样的画面。
  */
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

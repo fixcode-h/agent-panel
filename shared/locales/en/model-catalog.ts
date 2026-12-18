@@ -25,7 +25,6 @@ export const EN_MODEL_CATALOG: Record<string, string> = {
   '已加入 {n} 个模型': 'Added {n} models',
   '正在检查…': 'Checking…',
   联网检查: 'Check online',
-  在线演示不能联网检查: "The online demo can't check online",
   '查到 {n} 个目录里没有的模型，勾选后加入。数字是 Agent 从官方文档查的，加入前可以点链接核对。':
     'Found {n} models not in the catalog. Tick the ones to add. The numbers come from official docs as read by the Agent; open the links to double-check before adding.',
   '没有查到目录里没有的模型。': 'No models missing from the catalog were found.',

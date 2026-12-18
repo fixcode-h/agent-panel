@@ -140,7 +140,7 @@ export interface AnalysisTiming {
 
 /**
  * AI 分析窗口状态胶囊上的用时：这一轮分析实际的起止。
- * 有轮次记录（正式版）用最近一轮的开始和结束；没有轮次（在线演示、旧数据）用累计执行时间 runMs
+ * 有轮次记录（正式版）用最近一轮的开始和结束；没有轮次（旧数据）用累计执行时间 runMs
  * 加上正在跑的这一段（runStartedAt）。都拿不到就不显示，不拿对话的创建时间凑
  */
 export function analysisTiming(

@@ -2,7 +2,7 @@
  * 自建工具（/createtool，设计稿 docs/openspec/changes/custom-tools/design.md，ADR 0082）的存盘格式。
  * 一个工具 = 一条命令（或一段脚本）+ 参数定义 + 给人和 Agent 看的中文说明。
  * 项目的存 文档根/AgentPanel/Tools/<id>.json（跟仓库走、团队共用），全局的存 <数据目录>/tools/<id>.json（只在本机）。
- * 前后端和演示后端共用这一份契约
+ * 前后端共用这一份契约
  */
 import { z } from 'zod'
 
@@ -157,7 +157,7 @@ export type ToolEntry = z.infer<typeof ToolEntry>
 /** 版本记录最多留几个 */
 export const HISTORY_KEEP = 5
 
-/** 存一版：版本号 +1，旧的这版进历史（最多留 HISTORY_KEEP 个）。服务端和演示后端共用 */
+/** 存一版：版本号 +1，旧的这版进历史（最多留 HISTORY_KEEP 个）。服务端共用 */
 export function nextVersion(
   tool: CustomTool,
   prev: CustomTool | undefined,

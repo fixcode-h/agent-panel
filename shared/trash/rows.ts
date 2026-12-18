@@ -1,5 +1,5 @@
 /**
- * 对话回收站的列表（GET /tasks/trash）：正式后端和演示后端都调这一份（重构文档第 10 条），字段对着
+ * 对话回收站的列表（GET /tasks/trash）：正式后端都调这一份（重构文档第 10 条），字段对着
  * shared/api-contract/trash.ts 的 TrashRow。父对话和子对话一起删的只列父对话，子对话数记在 children 上
  */
 import type { Task } from '../schema.ts'

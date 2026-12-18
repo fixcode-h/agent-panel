@@ -6,7 +6,7 @@
 import type { ConvState } from '../task.ts'
 import type { ConvWait, WaitMark } from './schema.ts'
 
-/** 判定要看的被等对话：服务端按任务记录 + 运行时状态填好（server/tasks/conv-watch.ts 的 viewOf），演示后端同样 */
+/** 判定要看的被等对话：服务端按任务记录 + 运行时状态填好（server/tasks/conv-watch.ts 的 viewOf） */
 export interface TargetView {
   id: string
   title: string

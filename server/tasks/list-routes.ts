@@ -105,7 +105,7 @@ export function registerListRoutes(s: TasksScope) {
    * 返回的字段是界面要显示的那几项：标题、删除时间、还剩几天，不在前端再算一遍保留期
    */
   s.routes.get('/trash', async (c) => {
-    // 字段和过滤在 shared/trash/rows.ts（演示后端调同一份）
+    // 字段和过滤在 shared/trash/rows.ts
     return c.json(trashRows(await s.store.list()))
   })
 
@@ -115,7 +115,7 @@ export function registerListRoutes(s: TasksScope) {
    * （口径在 shared/tasks/search.ts）。进了回收站的对话不参与：删了就不该还能被搜出来
    */
   s.routes.get('/search', async (c) => {
-    // 预算和扫描顺序在 shared/tasks/search.ts 的 searchTasks（演示后端调同一份）；这里只管从文件读消息（带缓存）
+    // 预算和扫描顺序在 shared/tasks/search.ts 的 searchTasks；这里只管从文件读消息（带缓存）
     const report = await searchTasks(
       await s.store.list(),
       c.req.query('q') ?? '',

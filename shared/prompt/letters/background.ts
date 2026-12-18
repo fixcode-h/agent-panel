@@ -53,7 +53,7 @@ export function bgResultLetter(r: {
   return `【面板】${r.head}${warn}${cmd}${r.body ? `\n${r.body}` : ''}${ask}`
 }
 
-/** 用户在面板上点「终止」停掉的后台命令：状态那一行（正式后端 server/background.ts 和演示后端共用） */
+/** 用户在面板上点「终止」停掉的后台命令：状态那一行（正式后端 server/background.ts 共用） */
 export const bgUserStopHead = (name: string, ran: string) => `后台命令「${name}」已被用户终止（跑了 ${ran}）`
 
 /**

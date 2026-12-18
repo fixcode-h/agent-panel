@@ -46,7 +46,6 @@ function listFiles(root) {
 }
 
 const isTest = (f) => /\.test\.tsx?$|test-kit\.ts$/.test(f)
-const isDemo = (f) => /\/demo-[^/]*$/.test(f)
 
 const marked = (lines, i, re) => re.test(lines[i] ?? '') || re.test(lines[i - 1] ?? '')
 
@@ -85,8 +84,7 @@ export function measure(root) {
     if (isTest(f) || f.startsWith('shared/locales/')) continue
     const text = readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n')
     const lines = text.split('\n')
-    const demo = isDemo(f)
-    // 1. 函数长度（演示后端也算：它是界面检查跑的那一份）
+    // 1. 函数长度
     const code = maskCode(text)
     if ((code.match(/{/g) ?? []).length !== (code.match(/}/g) ?? []).length) m.unreadable.push(f)
     const seen = new Map()
@@ -111,7 +109,7 @@ export function measure(root) {
     // 手写「先看内存那份、没有再读盘」：各写各的就会漏掉 idle() 的纠正，入口统一在 server/tasks/read.ts
     if (f.startsWith('server/') && f !== 'server/tasks/read.ts')
       m.liveFallback += (text.match(/live\.get\([^)]*\)\?\.task \?\?/g) ?? []).length
-    if (!demo && /^(shared|server)\//.test(f)) m.preprocess += (text.match(/z\.preprocess\(/g) ?? []).length
+    if (/^(shared|server)\//.test(f)) m.preprocess += (text.match(/z\.preprocess\(/g) ?? []).length
 
     // git 只经 server/exec/git.ts 调
     if (f.startsWith('server/') && f !== 'server/exec/git.ts') {
@@ -128,11 +126,11 @@ export function measure(root) {
       if (n) m.moduleState[f] = n
     }
 
-    if (/^web\/src\/(components|pages)\//.test(f) && !demo) {
+    if (/^web\/src\/(components|pages)\//.test(f)) {
       const n = (code.match(LIVE_RE) ?? []).length
       if (n) m.uiLiveFields[f] = n
     }
-    if (f.startsWith('web/src/') && !demo) {
+    if (f.startsWith('web/src/')) {
       let n = 0
       lines.forEach((l, i) => {
         if (/\bsetInterval\(/.test(codeLines[i]) && !marked(lines, i, /interval-ok/)) n++

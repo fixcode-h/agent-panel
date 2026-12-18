@@ -113,12 +113,10 @@ export function useProjectActions(recent: Task[]) {
           <Settings2 className="h-4 w-4" />
           {t('项目设置')}
         </Item>
-        {!import.meta.env.VITE_DEMO && (
-          <Item disabled={!p.path} onSelect={() => reveal(p)}>
-            <FolderSearch className="h-4 w-4" />
-            {t('在文件夹中打开')}
-          </Item>
-        )}
+        <Item disabled={!p.path} onSelect={() => reveal(p)}>
+          <FolderSearch className="h-4 w-4" />
+          {t('在文件夹中打开')}
+        </Item>
         <Item onSelect={() => setRenaming(p.id)}>
           <PencilLine className="h-4 w-4" />
           {t('重命名')}

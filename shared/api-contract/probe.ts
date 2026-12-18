@@ -1,7 +1,6 @@
 /**
  * 契约探查：按 catalog / tasks 契约把接口走一遍，逐个用 contractProblems 查返回形状。
- * 正式后端在 scripts/e2e/17-contracts.mjs 里跑，演示后端在 web/src/lib/demo/demo-contract.test.ts 里跑，
- * 两边跑的是同一份流程：哪边少了字段、多了一层包装，报错里直接写出是哪个接口。
+ * 在 scripts/e2e/17-contracts.mjs 里对着真服务端跑：少了字段、多了一层包装，报错里直接写出是哪个接口。
  *
  * 只给测试用，正式代码不要引入。会建一个分类、一个标签、一个角色副本，走完都删掉；
  * 建一个全局的自建工具再删掉；技能改一下再恢复默认；给第一个项目记一条教训，删一个对话再从回收站恢复；建一个风格再删掉；工作总结的项目配置原样存回去。
@@ -72,7 +71,7 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
     })) as Record<string, unknown> & { id: string }
     await hit(C.updateAgent, { params: { id: copy.id }, body: { ...copy, name: '契约探查角色2' } })
     await hit(C.deleteAgent, { params: { id: copy.id } })
-    // 删掉的角色进了回收站（演示后端没有回收站，列表是空的）：恢复出来，再删掉并彻底清掉
+    // 删掉的角色进了回收站：恢复出来，再删掉并彻底清掉
     const items = (await hit(R.items)) as { kind: string; id: string }[]
     if (items.some((x) => x.kind === 'agent' && x.id === copy.id)) {
       await hit(R.restoreItem, { params: { kind: 'agent', id: copy.id }, body: {} })

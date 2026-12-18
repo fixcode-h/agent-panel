@@ -15,7 +15,7 @@ import { REPLY_STYLE_RULES, TURN_PROGRESS_RULES } from '../turn-rules.ts'
 
 /**
  * Agent 的角色设定：引入其他 Agent、参数和条件分支、要用的 Skill，最后拼成交给 CLI 的一段说明。
- * 真实执行（server/exec/runner.ts）和在线演示都用这里，界面上的预览也用它，三边看到的一样。
+ * 真实执行（server/exec/runner.ts）都用这里，界面上的预览也用它，三边看到的一样。
  */
 
 /** 引入最多几层：A 引入 B、B 再引入 C……再深就不展开了，免得提示词无限长；配置页超过这个深度时提醒 */

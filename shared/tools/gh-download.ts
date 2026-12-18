@@ -1,7 +1,7 @@
 /**
  * 小工具「GitHub 加速下载」的共用部分：把用户贴进来的各种 GitHub 地址整理成能直接下载的地址，
  * 按「下载来源」（shared/github-sources/registry.ts）列出可以从哪里取，以及下载任务的形状。
- * 正式后端（server/tools/gh-download.ts）和演示后端用同一份。
+ * 正式后端（server/tools/gh-download.ts）用同一份。
  */
 import { z } from 'zod'
 import { t } from '../i18n.ts'

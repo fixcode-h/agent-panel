@@ -184,7 +184,7 @@ export interface SupportPatch {
   value?: SupportValue | null
 }
 
-/** 按设置页的改动算出新的数据；值不合法时返回错误说明（服务端、演示后端共用） */
+/** 按设置页的改动算出新的数据；值不合法时返回错误说明（服务端共用） */
 export function patchSupport(
   data: ModelSupportData,
   p: SupportPatch,

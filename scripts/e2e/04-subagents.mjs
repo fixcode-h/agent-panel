@@ -1032,7 +1032,7 @@ await runShard('子对话与计划', async (api) => {
     step('子对话独立 worktree：第一次执行时开分支，提交不影响项目目录，编译交给面板，合并后回到原目录')
   }
   // 用户点「解决」时计划一并收口：走正式后端这条路径（PATCH resolved → settleChildForUser → settlePlan → 流转）。
-  // 界面检查只覆盖演示后端，这条改的是 server/tasks/index.ts，得在这里兜住
+  // 这条改的是 server/tasks/index.ts，在这里兜住
   {
     // 前提：子对话和父对话共用一个目录（不开独立分支）。有独立分支且没合回时，点解决仍会先被「分支没合回」拦住，
     // 测不到计划收口这条路径。项目原来的隔离方式用完恢复

@@ -1,8 +1,8 @@
-/** 面板自己的版本和 GitHub Releases 上的包：设置里「版本更新」用，服务端和在线演示共用 */
+/** 面板自己的版本和 GitHub Releases 上的包：设置里「版本更新」用，服务端共用 */
 
 export const REPO = 'fixcode-h/agent-panel'
 
-/** 设置「版本更新」里「最近的版本」列几个包；服务端和在线演示共用 */
+/** 设置「版本更新」里「最近的版本」列几个包；服务端共用 */
 export const RECENT_RELEASES = 10
 
 export interface AppRelease {
@@ -139,7 +139,7 @@ export const LIMIT_COOLDOWN_MS = 15 * 60_000
 /**
  * 限流要等到什么时候：优先 retry-after（秒），其次 x-ratelimit-reset（Unix 秒），
  * 都没有时按默认冷却时间算。这两个头只有 403 / 429 才可能带。
- * 服务端和在线演示共用：两边的请求路径不同，限流的处理要一致。
+ * 服务端共用：两边的请求路径不同，限流的处理要一致。
  */
 export function rateLimitUntil(res: Response, now = Date.now()) {
   const retry = Number(res.headers.get('retry-after'))

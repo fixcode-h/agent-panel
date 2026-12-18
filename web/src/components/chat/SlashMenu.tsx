@@ -128,7 +128,7 @@ export function useSlashMenu({
     loadCommands(cli, projectId)
       .then((l) => !off && setCmds(l))
       .catch(() => !off && setCmds([]))
-    // 读不到自建工具不影响别的命令（演示版、旧服务端），菜单里只是没有这一组
+    // 读不到自建工具不影响别的命令，菜单里只是没有这一组
     if (scope !== 'skills')
       loadTools(projectId)
         .then((l) => !off && setTools(l))

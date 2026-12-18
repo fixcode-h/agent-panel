@@ -12,16 +12,15 @@ const FALLBACK_AFTER_MS = 5000
  * - `tasks`：任务列表变了，调 onTasks 重新拉一次列表（带 ETag，没变就是 304）。
  * 重连上之后也拉一次：断开期间错过的变化补回来。
  *
- * 返回事件流现在通不通（down）：连不上（远程代理断开、服务重启中、在线演示没有后端）时
+ * 返回事件流现在通不通（down）：连不上（远程代理断开、服务重启中没有后端）时
  * 调用方改用定时轮询兜底，连上了就停掉轮询。
  */
 export function useServerEvents(onTasks: () => void) {
   const cb = useRef(onTasks)
   cb.current = onTasks
-  // 在线演示没有服务端：一直按「连不上」处理，用轮询（演示后端在浏览器里，拉列表不费事）
-  const [down, setDown] = useState(!!import.meta.env.VITE_DEMO)
+  const [down, setDown] = useState(false)
   useEffect(() => {
-    if (import.meta.env.VITE_DEMO || typeof EventSource === 'undefined') {
+    if (typeof EventSource === 'undefined') {
       setDown(true)
       return
     }

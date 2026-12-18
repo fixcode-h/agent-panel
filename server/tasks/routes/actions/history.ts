@@ -98,7 +98,7 @@ export function historyRoutes(s: TasksScope): Hono {
     }
     const kids = await dropLaterChildren(s, task.id, removed.at)
     const dir = reverted.length ? await s.taskDir(task) : ''
-    // 对话怎么截、计划和推送授权怎么撤：和演示后端同一份（shared/restore/rewind.ts）
+    // 对话怎么截、计划和推送授权怎么撤：同一份（shared/restore/rewind.ts）
     const base = rewoundTask(task, i)
     const changes = dir ? ((await taskChanges(dir, base).catch(() => null)) ?? base.changes) : base.changes
     const updated = await s.store.update(task.id, { ...base, changes })
@@ -116,7 +116,7 @@ export function historyRoutes(s: TasksScope): Hono {
     const { messageId } = (await c.req.json().catch(() => ({}))) as { messageId?: string }
     const i = userMessageIndex(task, messageId)
     if (i < 0) return s.bad(c, t('找不到这条消息'))
-    // 新对话带哪些字段：和演示后端同一份（shared/restore/rewind.ts）；独立分支在这里按项目设置开
+    // 新对话带哪些字段：同一份（shared/restore/rewind.ts）；独立分支在这里按项目设置开
     const fork = forkedTask(task, i, randomUUID)
     const id = randomUUID()
     const forked = await s.store.create({ ...fork, id, worktree: await forkWorktree(s, task, id, fork.title) })

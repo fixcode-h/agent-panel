@@ -37,18 +37,9 @@ window.addEventListener('vite:preloadError', (e) => {
   location.reload()
 })
 
-if (!import.meta.env.VITE_DEMO) {
-  // 中文字体按设置选的内置字体（默认思源黑体）先下载，选系统字体时不下载
-  primeCjkFont()
-  void import('./fonts.css')
-} else {
-  // 在线演示版不打包字体文件，改从 Google Fonts 加载
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.href =
-    'https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@600&family=JetBrains+Mono:wght@400;500&display=swap'
-  document.head.appendChild(link)
-}
+// 中文字体按设置选的内置字体（默认思源黑体）先下载，选系统字体时不下载
+primeCjkFont()
+void import('./fonts.css')
 
 // 插件不带面板外壳的独立页（插件接口 4）：#/pbare/<插件>/<页面>/<path>
 const bare = /^#\/pbare\/([^/?#]+)\/([^/?#]+)\/?(.*)$/.exec(location.hash)

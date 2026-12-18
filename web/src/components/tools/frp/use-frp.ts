@@ -46,8 +46,6 @@ export function useFrp() {
     call(C.frp)
       .then(take)
       .catch((e) => setError((e as Error).message))
-    // 在线演示没有服务端推送：演示后端每个动作直接回整份状态
-    if (import.meta.env.VITE_DEMO) return
     // 部署进度、frpc 状态由服务端推（server/tools/frp/state.ts），不轮询
     const stream = openPageStream()
     stream.on('frp', (e) => {

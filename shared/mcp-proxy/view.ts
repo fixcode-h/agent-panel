@@ -1,5 +1,5 @@
 /**
- * 「给 Agent 的工具」的视图（ADR 0085）：服务端接口和演示后端调同一份，开跑记录由调用方给（服务端是真实开跑时记下的，演示里写死几轮）
+ * 「给 Agent 的工具」的视图（ADR 0085）：服务端接口调同一份，开跑记录由调用方给（服务端是真实开跑时记下的，演示里写死几轮）
  */
 import { CLIS } from '../clis.ts'
 import type { ExposureView } from '../api-contract/mcp-proxy.ts'

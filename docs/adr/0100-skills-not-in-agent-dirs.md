@@ -28,4 +28,4 @@
 
 - 面板里的对话照旧从 `bundled-skills/` 和每轮的 `run-skills/` 拿技能，行为不变；终端里的 CLI 默认看不到面板的技能。
 - 新加技能（自带或插件）必须写关联度声明，否则单测 / 插件检查不过。
-- 演示后端 `web/src/lib/demo/demo-agent-skills.ts` 用 shared 的同一份目录和关联度逻辑。
+- 演示后端 web/src/lib/demo/demo-agent-skills.ts（已删） 用 shared 的同一份目录和关联度逻辑。

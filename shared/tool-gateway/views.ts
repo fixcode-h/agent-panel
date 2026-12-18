@@ -1,5 +1,5 @@
 /**
- * 设置页要的几份视图：服务端接口和演示后端调同一份（演示只另给「几条路的状态」，那是本机才有的事实）
+ * 设置页要的几份视图：服务端接口调同一份（演示只另给「几条路的状态」，那是本机才有的事实）
  */
 import { CAPABILITIES } from '../capability-router/capabilities.ts'
 import type { CapabilityId } from '../capability-router/types.ts'
@@ -64,7 +64,7 @@ export function callPage(records: CallRecord[], q: CallQuery): CallPage {
   }
 }
 
-/** 查询参数 → CallQuery（服务端和演示后端同一份读法） */
+/** 查询参数 → CallQuery（服务端同一份读法） */
 export function callQueryOf(get: (k: string) => string | undefined | null): CallQuery {
   const num = (k: string) => {
     const v = Number(get(k))

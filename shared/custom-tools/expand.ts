@@ -1,6 +1,6 @@
 /**
  * 自建工具的参数校验和命令展开：参数值按目标 shell 的规则加引号，不做字符串拼接（设计稿第 3 节）。
- * 服务端执行、管理页试运行、演示后端都调这一份。错误文字会原样交给 Agent 和用户，写清楚怎么改
+ * 服务端执行、管理页试运行都调这一份。错误文字会原样交给 Agent 和用户，写清楚怎么改
  */
 import type { ShellKind } from '../shells.ts'
 import type { CustomTool, ToolParam } from './schema.ts'

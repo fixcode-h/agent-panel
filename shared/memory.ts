@@ -165,7 +165,7 @@ export const MEMORY_ASK =
 
 /**
  * 交给 AI 的面板背景和回答要求（固定文本）。
- * 服务端在 topic 里补运行环境（Node 版本、堆上限）；在线演示没有 topic，自己补一句。
+ * 服务端在 topic 里补运行环境（Node 版本、堆上限）；没有 topic 时自己补一句。
  */
 export function memoryBrief() {
   return [

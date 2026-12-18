@@ -1,7 +1,7 @@
 /**
  * shared 能用的全局：浏览器和 Node 20+ 都有的 Web 标准 API，只声明 shared 实际用到的成员。
  *
- * shared 的代码前端、服务端和在线演示都会跑，所以 shared/tsconfig.json 既不带 DOM 也不带 @types/node；
+ * shared 的代码前端、服务端都会跑，所以 shared/tsconfig.json 既不带 DOM 也不带 @types/node；
  * 少了这份声明，连 setTimeout、AbortController 都用不了。这里声明的东西两边都必须真的有，
  * 只在一边有的（Buffer、process、node:*、document、window、Element…）不要加进来——
  * 要用就放到 server/ 或 web/，或者像 shared/anim.ts、shared/i18n.ts 那样按结构声明并在运行时判断有没有。
@@ -41,7 +41,7 @@ declare class TextEncoder {
   encode(input?: string): Uint8Array
 }
 
-/** fetch 的请求参数：shared 只拼请求、不发，发请求的是服务端和在线演示 */
+/** fetch 的请求参数：shared 只拼请求、不发，发请求的是服务端 */
 interface RequestInit {
   method?: string
   headers?: Record<string, string>

@@ -1,6 +1,6 @@
 /**
  * 知识页「去处」的接口契约（写法见 ./define.ts）：教训按去处分组、打包成项目技能、写进项目 AGENTS.md、恢复单条推送。
- * 规则都在 shared/knowledge/（destination.ts、skill-draft.ts、agents-block.ts），正式后端和演示后端调同一份
+ * 规则都在 shared/knowledge/（destination.ts、skill-draft.ts、agents-block.ts），正式后端调同一份
  */
 import { z } from 'zod'
 import type { AgentsPreview } from '../knowledge/agents-block.ts'

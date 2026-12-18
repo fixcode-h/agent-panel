@@ -38,7 +38,6 @@ export function usePageSignals(onView: (view: string) => void) {
   useEffect(() => {
     const first = takeOpenParam()
     if (first) cb.current(first)
-    if (import.meta.env.VITE_DEMO) return
     let pending: { view?: string; until: number } | undefined
     let clear: ReturnType<typeof setTimeout> | undefined
     const arrived = () => {

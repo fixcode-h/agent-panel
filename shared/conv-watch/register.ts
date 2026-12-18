@@ -1,6 +1,6 @@
 /**
  * 登记一条等待前的核对（ADR 0099）：认对象、认条件、查死锁、查件数，再看一眼现在是不是已经到了。
- * 不碰存储：服务端（server/tasks/conv-watch.ts）和演示后端都先调它，再各自落盘
+ * 不碰存储：服务端（server/tasks/conv-watch.ts）都先调它，再各自落盘
  */
 import { condOf, condIds, judgeWait, type TargetView, type WaitVerdict } from './conditions.ts'
 import { ancestorDeadlock, cyclePath } from './graph.ts'

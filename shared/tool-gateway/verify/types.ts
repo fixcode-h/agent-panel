@@ -1,5 +1,5 @@
 /**
- * 面板替 Agent 跑一次校验（ADR 0086）的结果：调用记录（CallRecord.verify）、交给 Agent 的说明、演示后端都用这一份形状。
+ * 面板替 Agent 跑一次校验（ADR 0086）的结果：调用记录（CallRecord.verify）、交给 Agent 的说明都用这一份形状。
  * 两种来由：auto 是 Agent 改完对得上的文件、去做别的事时面板自己跑的；replaces 是改道模式下 Agent 自己跑 luac 这类，
  * 面板改用自建工具代答的
  */

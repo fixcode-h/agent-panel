@@ -1,19 +1,17 @@
 /**
- * 界面检查的共享环境：每个分片（scripts/ui/*.mjs）自己调一次 runShard()，
- * 各自起静态服务、开浏览器，页面各用自己的浏览器上下文（演示数据存在 localStorage 里，互不影响），可以并行跑。
+ * 界面检查的共享环境：每个分片（scripts/ui/*.mjs）自己调一次 runRealShard()，
+ * 各自起真服务端（假 CLI、临时数据目录）、托管正式版前端、开浏览器，可以并行跑。
+ * 一个分片里的各个页面共用这一个服务端：改了数据的块要自己还原。
  *
- * 这里负责：静态服务、浏览器、开页面（收集页面报错和控制台错误）、check() 截图和计时、
+ * 这里负责：浏览器、开页面（收集页面报错和控制台错误）、check() 截图和计时、
  * 失败时的输出和收尾。截图存到 ui-shots/，文件名带分片编号，改界面时可以下载对比。
  */
-import http from 'node:http'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { assertDemoBuildFresh } from '../lib/demo-build-info.mjs'
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const dist = path.join(root, 'dist-demo')
 const out = path.join(root, 'ui-shots')
 
 /** 局部截图往外留的空白（px）：足以带上元素边框和阴影，又不会大到跨出视口（下面会夹） */
@@ -47,66 +45,14 @@ export const TINY_PNG = Buffer.from(
   'base64',
 )
 
-// 演示里模拟的等待（请求延迟、流式输出、安装进度）按这个倍数缩短，见 web/src/lib/demo/demo-speed.ts。
-// 不缩到 0：「生成中」「授权中」这些中间状态也要截图，太快就看不到了
-const DEMO_SPEED = process.env.AGENT_PANEL_UI_DEMO_SPEED ?? '4'
-
-// 演示版按目录分包：字体、图片也是单独的文件
-const TYPES = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.svg': 'image/svg+xml',
-  '.woff2': 'font/woff2',
-  '.woff': 'font/woff',
-  '.png': 'image/png',
-  '.json': 'application/json',
-}
-
 /**
- * 跑一个分片：fn(api) 里写这个分片的检查。
- * 文件名前缀（01、02…）用作截图的前缀，同一分片里的截图按顺序编号。
+ * 截图前缀：文件名前缀（01、02…），同一分片里的截图按顺序编号。
+ * 分片编号可能是 02、02b、02c 这种（同一个主题拆成几片），只取数字会让 02b 和 02 的截图互相覆盖
  */
-/** 截图前缀：分片编号可能是 02、02b、02c 这种（同一个主题拆成几片），只取数字会让 02b 和 02 的截图互相覆盖 */
 const shardPrefix = (file) => path.basename(file).match(/^(\d+[a-z]?)-/)?.[1] ?? '00'
 
-/** 托管演示版产物的静态服务 */
-async function serveDemo() {
-  const server = http.createServer((req, res) => {
-    const p = decodeURIComponent(new URL(req.url, 'http://x').pathname)
-    const f = path.join(dist, p === '/' ? 'index.html' : p)
-    if (!f.startsWith(dist) || !existsSync(f)) {
-      res.statusCode = 404
-      return res.end()
-    }
-    res.setHeader('content-type', TYPES[path.extname(f)] ?? 'application/octet-stream')
-    res.end(readFileSync(f))
-  })
-  await new Promise((r) => server.listen(0, '127.0.0.1', r))
-  return server
-}
-
 /**
- * 跑一个分片：fn(api) 里写这个分片的检查。
- * 文件名前缀（01、02…）用作截图的前缀，同一分片里的截图按顺序编号。
- */
-export async function runShard(file, fn) {
-  // 直接跑单个分片时也要拦陈旧产物：总入口虽然已经校验过，这里再算一次很便宜
-  assertDemoBuildFresh(root)
-  const server = await serveDemo()
-  const base = `http://127.0.0.1:${server.address().port}/`
-  let result
-  try {
-    result = await runChecks({ base, prefix: shardPrefix(file), fn })
-  } finally {
-    server.closeAllConnections()
-    server.close()
-  }
-  reportAndExit(result)
-}
-
-/**
- * 跑一个连真实服务端的分片（重构设计 2026-12-18 第五期：界面检查逐片从演示后端迁到真服务端 + 假 CLI）。
+ * 跑一个分片，连真实服务端 + 假 CLI（重构设计 2026-12-18 第五期：以前跑的是浏览器里模拟的演示后端，已删）。
  * 服务、假 CLI、临时数据目录用端到端测试的那一套（scripts/e2e/harness.mjs），前端是正式版产物；
  * fn 除了界面检查的那几样，还拿到 api（端到端 harness 的 call / setupBase / waitFor…），用它经真实接口备数据。
  * 总入口先构建一次正式版前端、用 AGENT_PANEL_REAL_DIST 传进来；单独跑一个分片时自己构建。
@@ -129,7 +75,6 @@ export async function runRealShard(file, fn, opts = {}) {
           base: served.site + '/',
           prefix: shardPrefix(file),
           fn: (ui) => fn({ ...ui, api }),
-          real: true,
         })
       } finally {
         served.close()
@@ -143,13 +88,13 @@ export async function runRealShard(file, fn, opts = {}) {
 
 /** 页面里读写预置数据的桥走的路径（见 seedBridge） */
 const SEED_BRIDGE = '/__ui-seed'
-/** 演示后端把数据放在 localStorage 的这个键里（web/src/lib/demo/demo-backend.ts 的 KEY） */
-const DEMO_KEY = 'agent-panel-demo-v3'
+/** 页面里读写预置数据用的 localStorage 键（名字沿用以前演示后端的，分片里两百多处在用） */
+const SEED_KEY = 'agent-panel-demo-v3'
 
 /**
- * 迁移期的桥：还没改写的分片在页面里读写 localStorage 的演示数据来造场景（两百多处）。
- * 连真服务端时这个键读到的是服务端上现有的数据、写回去就是导入（scripts/ui/seed/load.mjs），
- * 分片里那些改法不用逐处重写就能在真服务端上生效。全部分片迁完、演示后端删掉后，新写的直接用 patchData
+ * 预置数据的桥：分片在页面里读写 localStorage 的 SEED_KEY 来造场景（以前演示后端的数据就存在这个键里，
+ * 分片里两百多处这样写）。这个键读到的是服务端上现有的数据、写回去就是导入（scripts/ui/seed/load.mjs）。
+ * 新写的检查直接用 load.mjs 的 patchData，不再走这个桥
  */
 function seedBridge(api, readData, writeData) {
   return (req, res, url) => {
@@ -177,8 +122,8 @@ function seedBridge(api, readData, writeData) {
   }
 }
 
-/** 页面里把演示数据那个键接到桥上：读写都是同步的（同步请求），和 localStorage 的用法一致 */
-function bridgeDemoKey([key, bridge]) {
+/** 页面里把预置数据那个键接到桥上：读写都是同步的（同步请求），和 localStorage 的用法一致 */
+function bridgeSeedKey([key, bridge]) {
   const { getItem, setItem } = Storage.prototype
   const sync = (method, body) => {
     const x = new XMLHttpRequest()
@@ -203,20 +148,10 @@ function failureOf({ errors, failed, stepsRun }) {
   return stepsRun === 0 ? '一步检查都没跑' : ''
 }
 
-function reportAndExit(result) {
-  const { errors } = result
-  if (errors.length) {
-    if (process.env.GITHUB_ACTIONS) for (const e of errors) console.log(`::error title=界面检查::${e.split('\n')[0]}`)
-    console.error('\n' + errors.join('\n'))
-  }
-  process.exit(failureOf(result) ? 1 : 0)
-}
-
 /**
- * 开浏览器、跑 fn 里的检查、收错误和计时。不管背后是演示版还是真服务端都走这一个，
- * 返回结果交给调用方决定怎么退出
+ * 开浏览器、跑 fn 里的检查、收错误和计时。返回结果交给调用方决定怎么退出
  */
-async function runChecks({ base, prefix, fn, real = false }) {
+async function runChecks({ base, prefix, fn }) {
   mkdirSync(out, { recursive: true })
   // 本机有现成的浏览器时直接用（CI 里由 playwright install 装好）
   const exe = process.env.CHROMIUM_PATH
@@ -240,14 +175,7 @@ async function runChecks({ base, prefix, fn, real = false }) {
       locale: 'zh-CN',
       permissions: ['clipboard-read', 'clipboard-write'],
     })
-    await ctx.addInitScript((speed) => {
-      try {
-        localStorage.setItem('agent-panel-demo-speed', speed)
-      } catch {
-        // 存储不可用（隐私模式、满了）：这次不记
-      }
-    }, DEMO_SPEED)
-    if (real) await ctx.addInitScript(bridgeDemoKey, [DEMO_KEY, SEED_BRIDGE])
+    await ctx.addInitScript(bridgeSeedKey, [SEED_KEY, SEED_BRIDGE])
     const p = await ctx.newPage()
     p.on('pageerror', (e) => errors.push(`页面出错：${e.message}`))
     p.on('console', (m) => {

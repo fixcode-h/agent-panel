@@ -175,7 +175,7 @@ export function memorySampler(
 
 /**
  * 「AI 分析」的内存体检：服务端补上这台机器的运行环境（Node 版本、V8 堆上限、CPU / 内存），
- * 体检要做什么、按什么顺序回答在 shared/memory.ts 的 memoryBrief 里（演示版也用它）。
+ * 体检要做什么、按什么顺序回答在 shared/memory.ts 的 memoryBrief 里。
  */
 registerFixTopic(MEMORY_TOPIC, {
   context: () => {

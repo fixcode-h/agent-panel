@@ -2,7 +2,7 @@
  * 任务页（对话页）分片共用的开场和操作。
  *
  * 02-task / 02b-subagent / 02c-element-pick 三片都从同一个页面状态开始：
- * 打开在线演示版、点开「购物车右上角」那条父对话。拆成多个文件后各片自己重建前置状态，
+ * 打开面板、点开「购物车右上角」那条父对话。拆成多个文件后各片自己重建前置状态，
  * 不依赖别的分片先跑过，也不需要谁先跑谁后跑。
  *
  * 这个文件不以数字开头，不会被 scripts/ui-check.mjs 当成一个分片收录。
@@ -11,7 +11,7 @@
 export const CART_CONVERSATION = '购物车右上角'
 
 /** 任务页的默认视口：窄屏用例会自己再改 */
-/** 演示数据存在 localStorage 的这个键里（web/src/lib/demo/demo-backend.ts 的 KEY） */
+/** 页面里读写预置数据用的 localStorage 键（scripts/ui/harness.mjs 把它桥到服务端的数据） */
 const DEMO_KEY = 'agent-panel-demo-v3'
 
 export const TASK_VIEWPORT = { width: 1440, height: 900 }
@@ -60,7 +60,7 @@ export async function openCartTask(
 
 /**
  * 在下一次导航、页面脚本运行之前改一次演示数据（addInitScript），之后的导航不再改。
- * 为什么不在页面里直接改 localStorage 再导航：当前页的演示后端还可能把内存里的数据写回去（种子任务收尾、
+ * 为什么不在页面里直接改 localStorage 再导航：当前页还在跑的请求可能把数据又改回去（种子任务收尾、
  * 执行中的对话），改动会被盖掉，机器慢时更容易撞上。只改一次：同一片后面的用例还会自己改回去，不能每次导航都覆盖。
  * patch 在浏览器里运行，只能用参数 db，不能引用外面的变量。
  */

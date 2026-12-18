@@ -2,7 +2,7 @@
  * 子任务窗口顶上那块「派给它的要求」：brief 是派发时交给它的原文，结构来自两处——
  * spawn_agents 的 instructions（常带 `## 用户原话`、`## 要做的事` 这类小节）和引擎拼进去的
  * `## 评审交接单（派你的对话整理）` / `## 重试时补充`。这里只测纯逻辑：怎么分块、给谁标重点、
- * 没有原文时降级说什么。旧记录（演示版 localStorage 里的 step）连 brief 字段都没有，不能崩。
+ * 没有原文时降级说什么。旧记录连 brief 字段都没有，不能崩。
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -43,7 +43,7 @@ test('空 brief：降级成一句说明，不给空块（旧记录没有这个�
     assert.equal(v.blocks.length, 0)
     assert.equal(v.summary, '')
   }
-  // 旧记录（演示版从 localStorage 读的 step）连这个字段都没有
+  // 旧记录连这个字段都没有
   const legacy: { id: string; title: string; brief?: string } = { id: 'h1', title: '旧记录' }
   assert.doesNotThrow(() => helperBriefView(legacy.brief))
   assert.equal(helperBriefView(legacy.brief).empty, true)

@@ -1,4 +1,4 @@
-/** 技能索引里的一行怎么算（正式后端和演示后端同一份，ADR 0108） */
+/** 技能索引里的一行怎么算（正式后端同一份，ADR 0108） */
 import { frontField } from '../library.ts'
 import { builtinGuide } from '../skills/catalog.ts'
 import { portabilityOf } from '../skills/portability.ts'

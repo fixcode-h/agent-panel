@@ -23,7 +23,7 @@ import { childWord } from '@shared/tasks/word'
 import type { LastTool } from '@shared/children/doing'
 import { plainLine, toolVerb, toolView } from '@/lib/tasks'
 
-/** 父对话里的子对话入口：/children 返回的完整摘要（字段和正式后端一致，演示后端也要补齐） */
+/** 父对话里的子对话入口：/children 返回的完整摘要（字段见 shared/children/row.ts） */
 export interface ChildSummary extends ChildEntry {
   /** 最近的结果：没在跑时行下面的说明 */
   summary: string

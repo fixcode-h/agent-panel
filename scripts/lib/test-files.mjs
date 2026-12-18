@@ -13,16 +13,7 @@ export const TEST_ROOTS = [
 ]
 
 /** 依赖和生成物里没有源码测试，递归时整棵剪掉，免得把装出来的东西当成用例 */
-const SKIP_DIRS = new Set([
-  'node_modules',
-  'dist',
-  'dist-demo',
-  'release',
-  'ui-shots',
-  'attachments',
-  'coverage',
-  '.git',
-])
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'release', 'ui-shots', 'attachments', 'coverage', '.git'])
 
 /** 一棵目录下的测试文件，返回相对 root、用 / 分隔的路径 */
 export function listTests(root, dir, suffix) {

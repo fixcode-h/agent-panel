@@ -1,5 +1,5 @@
 /**
- * 不依赖 Node 的像素操作（RGBA 数组）：服务端（server/image.ts 重新导出）、浏览器里的演示版和
+ * 不依赖 Node 的像素操作（RGBA 数组）：服务端（server/image.ts 重新导出）、浏览器和
  * 原画还原的检测、抠图算法共用。PNG 的编解码要用 zlib，留在 server/image.ts
  */
 

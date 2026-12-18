@@ -13,7 +13,7 @@
 
 - 服务端（面板或插件经开放模块）：`const job = startJob({ source: 'ue', projectId, kind: 'build', title, cancel })`，跑的时候 `job.log(...)`、`job.progress({ phase, done, total })`，结束 `job.end(ok, info)`。取消时面板调 `cancel`，调用方照常 `end`，状态会记成已取消。
 - 网页：`useBgJobs()` 拿整份（已排序：跑着的在前）；侧栏底部的 `BgJobsSidebarStatus` 和「后台任务」弹窗已经接好，别的页面要显示同一份就用这个 hook，不另取。
-- 演示版：`web/src/lib/demo/demo-bg-jobs.ts`。
+- 演示版：web/src/lib/demo/demo-bg-jobs.ts（已删）。
 
 ## 谁在用
 

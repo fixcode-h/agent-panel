@@ -2,7 +2,7 @@
  * 联网检查新模型（设置 → 默认 Agent → 模型目录）：用户点按钮时让默认 Agent 联网查各厂商官方文档，
  * 列出目录里还没有的模型；用户勾选后才写进补充目录（config/models.json）。不自动检查。
  *
- * 这里放前后端和演示后端共用的结构和判定：查询记录的形状、哪些算「新模型」。
+ * 这里放前后端共用的结构和判定：查询记录的形状、哪些算「新模型」。
  */
 import { z } from 'zod'
 import { ModelCatalogEntry, normalizeModelId } from './catalog.ts'

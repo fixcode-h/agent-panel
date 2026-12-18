@@ -7,8 +7,7 @@ import { DESTINATION_RULES, destinations, settledLessons, type DestinationView }
 import { skillDraft, skillTriggers, type KnowledgeSkill, type KnowledgeSkillDraft } from './skill-draft.ts'
 
 /**
- * 知识页「去处」几个接口的共用逻辑：正式后端（server/knowledge/destination-routes.ts）和演示后端
- * （web/src/lib/demo/demo-destination.ts）都调这里，只有读写文件各管各的
+ * 知识页「去处」几个接口的逻辑：服务端（server/knowledge/destination-routes.ts）调这里，读写文件它自己管
  */
 
 /** 去处页一次拿全：分组、已沉淀、AGENTS.md 那一段的条数、项目技能 */

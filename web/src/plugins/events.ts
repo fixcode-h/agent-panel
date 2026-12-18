@@ -5,7 +5,6 @@ import { onPageConn, openPageStream, pageConn } from '@/lib/live/page-stream'
  * 插件的推送通道（插件接口 7）网页这一头：服务端插件用 ctx.pages.push 发的事件经页面事件流 /api/app/events
  * （server/page-events.ts，一个页面只开一条连接）到这里，再按「插件 id + 事件名」分给订阅的组件。
  * 插件要实时数据（外面改了打开着的文件）就用它，不在插件里定时拉接口。
- * 在线演示没有服务端，订阅什么都收不到。
  */
 
 type Listener = (data: unknown) => void
@@ -30,7 +29,7 @@ function hold() {
 }
 
 function ensureStream() {
-  if (stream || import.meta.env.VITE_DEMO) return
+  if (stream) return
   stream = openPageStream()
   stream.on('plugin', (e) => {
     let s: { plugin?: string; event?: string; data?: unknown }

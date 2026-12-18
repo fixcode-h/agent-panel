@@ -1,6 +1,6 @@
 /**
  * 「安装到 Agent」和「整理 Agent 目录」的接口契约（ADR 0100）：服务端 server/skills/agent-install.ts、
- * server/skills/agent-cleanup.ts，演示后端和网页都按这里的形状
+ * server/skills/agent-cleanup.ts，网页也按这里的形状
  */
 import { z } from 'zod'
 import type { PortabilityInfo } from './portability.ts'

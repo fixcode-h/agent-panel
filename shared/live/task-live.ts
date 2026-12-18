@@ -94,7 +94,7 @@ export type LiveFactsInput = Omit<
 
 /**
  * 运行时状态的唯一算法：任务记录 + 服务端的运行时事实 → TaskLive。
- * 服务端（server/tasks/live.ts）和演示后端都只调它，页面不自己算
+ * 服务端（server/tasks/live.ts）都只调它，页面不自己算
  */
 export function taskLiveOf(task: LiveFactsInput, rt: LiveRuntime): TaskLive {
   const facts = {

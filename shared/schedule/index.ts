@@ -288,7 +288,7 @@ function repeatDays(s: Pick<ScheduleInput, 'repeat' | 'at' | 'weekdays'>): Set<n
 
 /**
  * 把执行时间对齐到规则允许的最近时刻：weekly / workdays 的首次执行也必须落在符合规则的星期。
- * 保存前调用（服务端 / 演示后端），这样存下来的 at 和徽标、到点判定一致；已经符合规则时原样返回。
+ * 保存前调用（服务端），这样存下来的 at 和徽标、到点判定一致；已经符合规则时原样返回。
  */
 export function alignScheduleAt(s: Pick<ScheduleInput, 'repeat' | 'at' | 'weekdays'>): string {
   const at = new Date(s.at)

@@ -131,7 +131,7 @@ function ReleaseRow({
               </a>
             )
           )}
-          {!isCur && downloadable && !import.meta.env.VITE_DEMO && (
+          {!isCur && downloadable && (
             <Button
               size="sm"
               variant="secondary"
@@ -176,9 +176,8 @@ export function UpdateSection({
   const [confirm, setConfirm] = useState<AppRelease | null>(null)
   const [undo, setUndo] = useState(false)
   const [force, setForce] = useState(false)
-  const demo = !!import.meta.env.VITE_DEMO
   const current = data?.current ?? ''
-  const canInstall = !!data?.packaged && !demo
+  const canInstall = !!data?.packaged
   const running = job?.status === 'running' || !!restarting
 
   // 当前版本、是否发布包、上一个版本只读本地，任何时候都要显示；
@@ -217,7 +216,7 @@ export function UpdateSection({
             {current ? `v${current.replace(/^v/, '')}` : '—'}
           </span>
           {cur ? <Channel pre={cur.prerelease} /> : current.includes('-dev') && <Channel pre />}
-          {data && !data.packaged && !demo && <Badge className="px-1.5 text-caption">{t('从源码运行')}</Badge>}
+          {data && !data.packaged && <Badge className="px-1.5 text-caption">{t('从源码运行')}</Badge>}
           {data?.checkedAt && (
             <span className="ml-auto text-xs text-subtle">
               {t('上次检查 {time}', { time: checkedTime(data.checkedAt) })}
@@ -401,14 +400,12 @@ export function UpdateSection({
         )}
 
         <p className="text-xs leading-relaxed text-subtle">
-          {demo
-            ? t('在线演示不能安装，可以下载包到本机运行。')
-            : canInstall
-              ? t(
-                  '更新会下载 GitHub 上的包，替换程序文件后自动重启；data 目录里的数据会保留。有任务在执行时会先下载，等所有任务结束后再替换。连不上 GitHub 时，可以先下载好安装包，再用「用本地安装包更新」。',
-                )
-              : t('从源码运行时请用 git 拉取更新；这里可以查看和下载发布的包。')}
-          {!demo && current.includes('-dev') && ' ' + t('当前是预览版，会提示所有更新的包；正式版只提示正式版。')}
+          {canInstall
+            ? t(
+                '更新会下载 GitHub 上的包，替换程序文件后自动重启；data 目录里的数据会保留。有任务在执行时会先下载，等所有任务结束后再替换。连不上 GitHub 时，可以先下载好安装包，再用「用本地安装包更新」。',
+              )
+            : t('从源码运行时请用 git 拉取更新；这里可以查看和下载发布的包。')}
+          {current.includes('-dev') && ' ' + t('当前是预览版，会提示所有更新的包；正式版只提示正式版。')}
         </p>
         {canInstall && (
           <div className="flex flex-wrap items-center gap-2">

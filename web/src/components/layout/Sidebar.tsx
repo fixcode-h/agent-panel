@@ -346,9 +346,9 @@ export function Sidebar({ dark, onToggleTheme }: { dark: boolean; onToggleTheme:
   const unread = useUnreadTasks()
   // 橙点以服务端的 turnDoneAt / turnSeenAt 为准：本地缓存只用来补刚完成、列表还没刷新的那一小段时间
   const isUnread = (tk: Task) => isTaskUnread(tk) || unread.includes(tk.id)
-  // 有可以安装的新版本时在「设置」上提示（在线演示不提示）
+  // 有可以安装的新版本时在「设置」上提示
   const appUpdate = useAppUpdate().data
-  const update = !import.meta.env.VITE_DEMO && appUpdate?.packaged ? appUpdate.update : undefined
+  const update = appUpdate?.packaged ? appUpdate.update : undefined
   // 「自带 Skill」那份有新内容时在「Skills」上亮点；部署的那份归「设置 → 部署」，不在这里算
   const skillUpd = useSkillUpdates()
   const skillDot = sharedUpdateHint(skillUpd)

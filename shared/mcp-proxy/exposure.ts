@@ -8,7 +8,7 @@
  * - 直接挂的服务面板管不了单个工具，照样全给（调用照旧经钩子进网关，只记录）。
  *
  * 接管登记是一张表（ExternalClaim）：自带的一行是 find 接管外部查找工具，插件登记的查找路（ExternalFindSource）用到的工具也自动算 find 接管的；
- * 以后改动生效（apply）接管 Live Coding 那几个工具时也只加一行。纯函数，服务端和演示后端用同一份
+ * 以后改动生效（apply）接管 Live Coding 那几个工具时也只加一行。纯函数，服务端用同一份
  */
 import { EXTERNAL_FIND_TOOLS } from '../capability-router/capabilities.ts'
 import type { CapabilityId } from '../capability-router/types.ts'

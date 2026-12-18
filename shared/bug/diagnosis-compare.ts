@@ -2,7 +2,7 @@
  * 诊断报告和上一份对比（用户 2026-11-13 定，设计稿「诊断报告-提问补充出新版」2.4）：
  * 用户提问、补充后它重出一版，用户要看出改了哪几节、结论变没变。这里只放纯函数：
  * 报告 Markdown 按小节切开逐节比，结论变没变按档案字段比（不看 Agent 写的话）。
- * 页面（web/src/components/ui/report-compare.tsx）和演示版都用这一份
+ * 页面（web/src/components/ui/report-compare.tsx）都用这一份
  */
 import type { Diagnosis } from './diagnosis-schema.ts'
 import { lineDiff } from './cleanup.ts'

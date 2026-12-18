@@ -4,7 +4,7 @@
  *
  * CLI 自带的提问工具（Claude Code 的 AskUserQuestion）只有 question 和 options[label, description]，
  * 所以格式靠约定写进文字里（约定见 ASK_FORMAT），面板在这里拆；不按约定写的旧问题也能显示，只是重点没那么突出。
- * 拆分逻辑放 shared：界面和演示后端用同一份
+ * 拆分逻辑放 shared：界面用同一份
  */
 
 /** 提问的写法：提示词、技能、ask_user 的说明都引用这一份，改格式只改这里 */

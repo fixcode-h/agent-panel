@@ -90,7 +90,7 @@ export function ActivityBar({ dark, onToggleTheme }: { dark: boolean; onToggleTh
   const covered = useCoversSidebar(route)
   const coverProject = covered ? route.project : undefined
   const appUpdate = useAppUpdate().data
-  const update = !import.meta.env.VITE_DEMO && appUpdate?.packaged ? appUpdate.update : undefined
+  const update = appUpdate?.packaged ? appUpdate.update : undefined
   const skillUpd = useSkillUpdates()
   // 按项目的插件页（插件接口 9）在侧栏「项目工具」里，图标栏只放通用入口
   const pages = usePluginPages().filter((p) => p.scope !== 'project')
