@@ -54,7 +54,7 @@ export async function stageConfirm(api, { projectId, agentId, nodeTitle, text, r
     workflowId: wf.id,
     prompt: `界面检查：${nodeTitle}`,
   })
-  return api.waitFor(() => confirmOf(api, task.id), { label: `「${nodeTitle}」的阶段确认`, timeout: 20000 })
+  return api.waitFor(() => confirmOf(api, task.id), { label: `「${nodeTitle}」的阶段确认`, timeout: 60000 })
 }
 
 /**
@@ -63,7 +63,7 @@ export async function stageConfirm(api, { projectId, agentId, nodeTitle, text, r
  */
 export async function childStageConfirm(api, { projectId, agentId, parentAgentId, nodeTitle, text }) {
   const wf = await confirmWorkflow(api, { agentId, nodeTitle, text, reports: [] })
-  const panelLog = `${api.log}.panel`
+  const panelLog = `${api.log}.plugin`
   // 父对话只能起项目设置里可选的工作流：先加进去
   const project = (await api.call('GET', '/projects')).find((x) => x.id === projectId)
   await api.call('PUT', `/projects/${projectId}`, { ...project, workflowIds: [...project.workflowIds, wf.id] })
@@ -96,7 +96,7 @@ export async function childStageConfirm(api, { projectId, agentId, parentAgentId
       if (id) return confirmOf(api, id)
       return null
     },
-    { label: `子对话「${nodeTitle}」的阶段确认`, timeout: 20000 },
+    { label: `子对话「${nodeTitle}」的阶段确认`, timeout: 60000 },
   )
   return { parent, kid }
 }
@@ -108,4 +108,26 @@ export async function childStageConfirm(api, { projectId, agentId, parentAgentId
 export async function stopAll(api) {
   for (const t of await api.call('GET', '/tasks?all=1'))
     if (t.status === 'running') await api.call('POST', `/tasks/${t.id}/stop`).catch(() => {})
+}
+
+/**
+ * 一个对话里真的挂着几条还在跑的后台命令（run_background）。jobs 是 [{ name, command }]，命令要自己能跑很久。
+ * 返回这个对话
+ */
+export async function backgroundJobs(api, { projectId, agentId, jobs }) {
+  const scriptFile = path.join(api.tmp, `ui-jobs-${++seq}.json`)
+  writeFileSync(scriptFile, JSON.stringify(jobs.map((args) => ({ tool: 'run_background', args }))))
+  const task = await api.call('POST', '/tasks', {
+    projectId,
+    mode: 'chat',
+    agentId,
+    prompt: `把这几条放到后台跑 PANEL_SCRIPT(${scriptFile})`,
+  })
+  return api.waitFor(
+    async () => {
+      const t = await api.call('GET', `/tasks/${task.id}`)
+      return (t.live?.jobs?.length ?? 0) >= jobs.length ? t : null
+    },
+    { label: '后台命令跑起来', timeout: 60000 },
+  )
 }

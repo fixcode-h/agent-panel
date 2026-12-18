@@ -1046,11 +1046,6 @@ if (input.includes('BEGIN_EDIT') && input.includes('begin_edit') && !appMoved) {
 }
 // 推送授权：任务里有 ASK_PUSH 时像真的 Agent 做完本地提交后那样调 ask_push（结果记在 .panel 里，用例看是否弹卡、是否直接返回）
 if (input.includes('ASK_PUSH')) await panelCall('ask_push', { branch: 'dev', summary: '端到端测试的改动' })
-// 照脚本调面板工具：任务里有 PANEL_SCRIPT(<文件>) 时，把文件里的 [{ tool, args }] 按顺序各调一次（结果记在 .panel 里）。
-// 界面检查要某个面板工具带着指定内容真的被调一次（阶段报告、提问卡片）时用它，不用为每种内容加一个关键字
-const panelScript = input.match(/PANEL_SCRIPT\(([^)]+)\)/)?.[1]
-if (panelScript && existsSync(panelScript) && !input.includes('PANEL_SCRIPT_DONE'))
-  for (const call of JSON.parse(readFileSync(panelScript, 'utf8'))) await panelCall(call.tool, call.args ?? {})
 // 子对话请父对话决定：任务里有 ASK_PARENT、面板给了 message_parent 时，带两个选项提问
 if (input.includes('ASK_PARENT') && input.includes('message_parent') && !input.includes('用户的决定')) {
   await panelCall('message_parent', { text: '用 A 方案还是 B 方案？', question: true, options: ['A 方案', 'B 方案'] })
@@ -2041,6 +2036,10 @@ if (kind === 'claude') {
   // 先跑工具前钩子；被拦就像真的 Agent 那样调 request_override 请用户放行，再跑一次钩子。每项的结果记进 .gate
   const plugTry = /PLUGIN_TRY:(\[.*\])/.exec(input)?.[1]
   if (plugTry) await pluginTry(JSON.parse(plugTry))
+  // PANEL_SCRIPT(<文件>)：同一件事，清单放在文件里。界面检查要带着大段指定内容调一次工具（阶段报告、后台命令）时用，
+  // 提示词里不用塞一长串 JSON
+  const scriptFile = /PANEL_SCRIPT\(([^)]+)\)/.exec(input)?.[1]
+  if (scriptFile && existsSync(scriptFile)) await pluginTry(JSON.parse(readFileSync(scriptFile, 'utf8')))
   const gateTry = /GATE_TRY:(\[.*\])/.exec(input)?.[1]
   if (gateTry)
     for (const [i, g] of JSON.parse(gateTry).entries()) {

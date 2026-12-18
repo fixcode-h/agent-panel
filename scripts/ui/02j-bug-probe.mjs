@@ -1,13 +1,15 @@
 /**
  * 界面检查分片：Bug 的补排查（设计稿「Bug 模式子对话体验」第 1 节、N1、N3、N4、N5）——
  * 报告底栏和输入框上方动作条的「补排查」、补排查表单、临时排查改动清单（论证日志 + 补排查）、
- * 单条撤掉、右栏的补排查记录和复现记录、不修了的确认框里列出补排查。演示数据从头生成，不依赖别的分片
+ * 单条撤掉、右栏的补排查记录和复现记录、不修了的确认框里列出补排查。连真实服务端跑（预置数据由 seed/load.mjs 装进去），不依赖别的分片
  */
 
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
+import { seedDemo } from './seed/load.mjs'
 import { childView, openCartTask, taskPageHelpers } from './task-page.mjs'
 
-await runShard(import.meta.filename, async (api) => {
+await runRealShard(import.meta.filename, async (api) => {
+  await seedDemo(api.api)
   const { check, errors, settle } = api
   const p = await openCartTask(api)
   const { backToTask } = taskPageHelpers(p, api)
@@ -201,17 +203,23 @@ await runShard(import.meta.filename, async (api) => {
       .catch(() => errors.push('补排查：马上加之后清单里没有 P3'))
   }
 
-  // 单条撤掉
+  // 单条撤掉。同一时间只开一个排查窗口：等刚加的 P3 这一轮收掉（不再是「在加」）再撤
+  await ledger
+    .locator('#probe-row-P3')
+    .getByText('在加')
+    .waitFor({ state: 'detached', timeout: 20000 })
+    .catch(() => errors.push('补排查：P3 一直停在「在加」'))
   await ledger
     .locator('#probe-row-P2')
     .getByRole('button', { name: '撤掉' })
     .click()
     .catch(() => {})
+  // 点了以后这条先标「在撤」：真的删代码是 Agent 的事（它删完面板按快照核对，才标已撤掉）
   await ledger
     .locator('#probe-row-P2')
-    .getByText('已撤掉')
+    .getByText(/在撤|已撤掉/)
     .waitFor({ timeout: 8000 })
-    .catch(() => errors.push('补排查：点「撤掉」后 P2 没有标已撤掉'))
+    .catch(() => errors.push('补排查：点「撤掉」后 P2 没有标在撤'))
   await check(p, '补排查-撤掉一条')
 
   // 不修了的确认框里列出补排查
