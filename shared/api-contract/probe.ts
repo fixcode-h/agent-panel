@@ -15,6 +15,7 @@ import { asksContract as AK } from './asks.ts'
 import { accountsContract as AC } from './accounts.ts'
 import { appContract as APP } from './app.ts'
 import { taskActionsContract as A2 } from './task-actions.ts'
+import { taskViewsContract as V } from './task-views.ts'
 import { contractProblems, urlOf, type Endpoint, type Query } from './define.ts'
 import { projectsContract as P } from './projects.ts'
 import { tasksContract as T } from './tasks.ts'
@@ -139,6 +140,32 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
     await hit(A2.markSeen, { params: id, body: {} })
     await hit(A2.presence, { params: id, body: { viewerId: 'contract-probe', active: false } })
     await hit(T.list, { query: { owner: first.id } })
+  }
+
+  // 读一条对话各方面的情况（都是只读的）和几张跨对话的清单
+  await hit(V.bugs)
+  await hit(V.flow)
+  await hit(V.disk)
+  await hit(V.keepAlive)
+  await hit(V.staleProcesses)
+  if (first) {
+    const id = { id: first.id }
+    await hit(V.lite, { params: id, query: { lite: 1 } })
+    await hit(V.runUsage, { params: id })
+    await hit(V.childrenStats, { params: id })
+    await hit(V.processes, { params: id })
+    await hit(V.memory, { params: id })
+    await hit(V.collab, { params: id })
+    await hit(V.lifecycle, { params: id })
+    await hit(V.session, { params: id, query: { cli: 'claude' } })
+    await hit(V.files, { params: id })
+    await hit(V.fileLevel, { params: id, query: { path: '' } })
+    await hit(V.searchNames, { params: id, query: { mode: 'name', q: 'contract-probe' } })
+    await hit(V.searchContent, { params: id, query: { mode: 'content', q: 'contract-probe' } })
+    await hit(V.sharedDir, { params: id })
+    await hit(V.worktrees, { params: id })
+    await hit(V.patchStatus, { params: id })
+    await hit(V.logWatchStatus, { params: id })
   }
 
   // 设置 →「MCP」：能力目录、自检（只读）

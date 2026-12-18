@@ -3,16 +3,22 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { classify, commitRange, pickPreviousTag, FALLBACK_COMMITS } from './release-notes.mjs'
 
-test('前缀分节：「界面：」归到改进与调整并去掉前缀，「内部：」不进说明，没前缀的取标题', () => {
+test('前缀分节：「界面：」归到改进与调整并去掉前缀，「内部：」进内部改进，没前缀的取标题', () => {
   const s = classify([
     '界面：悬停提示在滚动时关掉，不再挂在原地\n\nCo-Authored-By: x <x@x>',
     '流程图支持拖线新建节点\n\n新功能：拖线新建节点 — 从节点拖线到空白处松手\n修复：设置弹窗 — 不再闪动\n界面：下拉框 — 跟随主题',
     '内部：测试提速\n\n改进：只给用户看的这一行',
-    '内部：只改了文档',
+    '内部：只改了文档\n\n内部：文档里补了一节细节',
+    '修复：对话卡住 — 不再卡住\n\n内部：顺手把测试改快了',
     '没有前缀的标题',
   ])
+  assert.deepEqual(
+    s['内部改进'],
+    ['测试提速', '只改了文档', '顺手把测试改快了'],
+    '内部标题只取标题，给用户看的提交里的内部行各成一条',
+  )
   assert.deepEqual(s['新功能'], ['**拖线新建节点** — 从节点拖线到空白处松手'])
-  assert.deepEqual(s['Bug 修复'], ['**设置弹窗** — 不再闪动'])
+  assert.deepEqual(s['Bug 修复'], ['**设置弹窗** — 不再闪动', '**对话卡住** — 不再卡住'])
   assert.deepEqual(s['改进与调整'], [
     '悬停提示在滚动时关掉，不再挂在原地',
     '**下拉框** — 跟随主题',
