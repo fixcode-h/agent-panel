@@ -20,7 +20,7 @@ const MessageShape = z.looseObject({
 })
 
 /** 列表、详情、发消息都返回一份任务：这几项侧栏、对话页、输入框都直接读 */
-const TaskShape = z.looseObject({
+export const TaskShape = z.looseObject({
   id: z.string(),
   title: z.string(),
   status: TaskStatus,

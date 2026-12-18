@@ -37,7 +37,6 @@ import type {
   NewTaskInput,
   Task,
   TaskPatch,
-  TaskSeenResult,
   WorkflowInput,
   CleanProcessesResult,
   KillProcessResult,
@@ -102,6 +101,7 @@ import { skillsContract } from '@shared/api-contract/skills'
 import { mountsContract } from '@shared/api-contract/mounts'
 import { sharedDocContract } from '@shared/api-contract/shared-doc'
 import { dataContract } from '@shared/api-contract/data'
+import { taskActionsContract as A } from '@shared/api-contract/task-actions'
 import { accountsContract } from '@shared/api-contract/accounts'
 import { appContract } from '@shared/api-contract/app'
 import { chatMemoryContract } from '@shared/api-contract/chat-memory'
@@ -115,7 +115,9 @@ import type { ChangeScope } from '@shared/conv-changes'
 export type { TaskPage } from '@shared/api-contract/tasks'
 
 /** 交给父对话决定时，父对话到底叫起来没有 */
-export type ChildAskNudge = { ok: true; how: string } | { ok: false; error: string }
+export type { ChildAskNudge } from '@shared/api-contract/task-actions'
+/** 只回摘要（不带整段对话）：侧栏、列表改个名、归档、暂停不用把整段对话传过来 */
+const SUMMARY = { summary: 1 }
 
 /** 状态诊断文件的下载地址（完整日志、去掉密钥） */
 export const lifecycleDownloadUrl = (id: string) => `/api/tasks/${id}/lifecycle/download`
@@ -580,9 +582,9 @@ export const api = {
   taskChildren: (id: string) => call(tasksContract.children, { params: { id } }),
   stopChildren: (id: string) => call(tasksContract.stopChildren, { params: { id }, body: {} }),
   /** 终止对话派出的一个子任务：还在跑的结束，排队的不再开始，按「已终止」交回给对话 */
-  stopSubtask: (id: string, step: string) => request<Task>(`/tasks/${id}/subtasks/stop`, json('POST', { step })),
+  stopSubtask: (id: string, step: string) => call(A.stopSubtask, { params: { id }, body: { step } }),
   /** 终止对话里 start_plan 正在跑的工作流：只停这次运行，对话收到结果后自己决定改动留不留 */
-  stopRun: (id: string) => request<Task>(`/tasks/${id}/runs/stop`, json('POST', {})),
+  stopRun: (id: string) => call(A.stopRun, { params: { id }, body: {} }),
   createTask: (input: NewTaskInput) => call(tasksContract.create, { body: input }),
   /** 定时计划：到点由面板自己新建对话，存到数据目录的 config/schedules.json */
   schedules: () => call(catalogContract.schedules),
@@ -600,11 +602,11 @@ export const api = {
     request<{ bundle: TaskExport; bytes: number }>(`/tasks/${id}/export?app=${encodeURIComponent(app)}`),
   /** 对话页还开着：CLI 才能停在等下一句的工具上，切走后一分钟才结束 */
   setPresence: (id: string, viewerId: string, active: boolean) =>
-    request<void>(`/tasks/${id}/presence`, json('POST', { viewerId, active })),
+    call(A.presence, { params: { id }, body: { viewerId, active } }),
   /** 用户打开了这个对话：侧栏的橙点消失，服务端可以按宽限期回收 CLI 了。只回「看到哪」，整份对话不再传回来 */
-  markTaskSeen: (id: string) => request<TaskSeenResult>(`/tasks/${id}/seen`, json('POST', {})),
+  markTaskSeen: (id: string) => call(A.markSeen, { params: { id }, body: {} }),
   /** 打开旧对话时在后台用 --resume 启动，先停在等下一句上 */
-  prewarmTask: (id: string) => request<Task>(`/tasks/${id}/prewarm`, { method: 'POST' }),
+  prewarmTask: (id: string) => call(A.prewarm, { params: { id } }),
   /** 撤回到某条消息：返回撤回后的任务和被撤回的那条内容 */
   /** files：连同被撤掉那几轮改的文件一起撤；撤不干净时 ok 为 false，什么都没动 */
   rewindTask: (id: string, messageId: string, files = false) =>
@@ -612,11 +614,11 @@ export const api = {
       | { ok: true; task: Task; text: string; attachments: Attachment[] }
       | { ok: false; conflicts: { path: string; reason: string }[] }
     >(`/tasks/${id}/rewind`, json('POST', { messageId, files })),
-  forkTask: (id: string, messageId: string) => request<Task>(`/tasks/${id}/fork`, json('POST', { messageId })),
-  compactTask: (id: string) => request<Task>(`/tasks/${id}/compact`, json('POST', {})),
-  reviewTask: (id: string, base = '') => request<Task>(`/tasks/${id}/review`, json('POST', base ? { base } : {})),
+  forkTask: (id: string, messageId: string) => call(A.fork, { params: { id }, body: { messageId } }),
+  compactTask: (id: string) => call(A.compact, { params: { id }, body: {} }),
+  reviewTask: (id: string, base = '') => call(A.review, { params: { id }, body: base ? { base } : {} }),
   /** 结束工作流：没完成的节点不再执行 */
-  endFlow: (id: string) => request<Task>(`/tasks/${id}/end-flow`, json('POST', {})),
+  endFlow: (id: string) => call(A.endFlow, { params: { id }, body: {} }),
   upload: (input: { name: string; mime: string; data: string }) => request<Attachment>('/uploads', json('POST', input)),
   /** 在面板所在的本机弹出系统的文件选择框，返回选中文件的绝对路径（取消时为空） */
   pickFiles: () => request<{ files: Attachment[] }>('/uploads/pick', json('POST', {})),
@@ -694,9 +696,8 @@ export const api = {
   /** 项目里的图片：按原图查看（给 <img> 用，没有走 request，路径要自己带上 /api） */
   projectFileRaw: (projectId: string, path: string) =>
     `/api/project-files/${projectId}/raw?path=${encodeURIComponent(path)}`,
-  stopTask: (id: string, force = false) =>
-    request<Task>(`/tasks/${id}/stop${force ? '?force=1' : ''}`, { method: 'POST' }),
-  resumeTask: (id: string, latest = false) => request<Task>(`/tasks/${id}/resume`, json('POST', { latest })),
+  stopTask: (id: string, force = false) => call(A.stop, { params: { id }, query: { force: force ? 1 : undefined } }),
+  resumeTask: (id: string, latest = false) => call(A.resume, { params: { id }, body: { latest } }),
   taskCollab: (id: string) => request<{ rootId: string; events: CollabEvent[] }>(`/tasks/${id}/collab`),
   /** 状态诊断：这棵对话树每个节点的 CLI 生命周期（见 shared/lifecycle.ts） */
   taskLifecycle: (id: string) => request<LifeReport>(`/tasks/${id}/lifecycle`),
@@ -780,17 +781,17 @@ export const api = {
   /** 在系统的文件管理器里打开这个文件所在的文件夹并选中它；不传路径时打开任务目录 */
   revealTaskFile: (id: string, path = '') =>
     request<{ ok: boolean; dir: string }>(`/tasks/${id}/reveal`, json('POST', { path })),
-  revertFile: (id: string, path: string) => request<Task>(`/tasks/${id}/revert`, json('POST', { path })),
+  revertFile: (id: string, path: string) => call(A.revertFile, { params: { id }, body: { path } }),
   /** 同一个目录里正在改文件的别的对话（输入框上方的提醒，见 shared/shared-dir.ts） */
   sharedDir: (id: string) => request<SharedDirInfo>(`/tasks/${id}/shared-dir`),
   /** 这个对话开独立分支：下一句起在分支的目录里做 */
-  isolateTask: (id: string) => request<Task>(`/tasks/${id}/isolate`, json('POST', {})),
+  isolateTask: (id: string) => call(A.isolate, { params: { id }, body: {} }),
   /** 这个对话和它名下子对话的独立分支，带上是否已经合回原分支 */
   taskWorktrees: (id: string) => request<{ items: WorktreeItem[] }>(`/tasks/${id}/worktrees`),
   /** 把独立分支合回原分支；分支和目录保留。冲突时错误的 body 带 conflict */
-  mergeWorktree: (id: string) => request<{ task: Task; into: string }>(`/tasks/${id}/worktree/merge`, json('POST', {})),
+  mergeWorktree: (id: string) => call(A.mergeWorktree, { params: { id }, body: {} }),
   /** 删除独立分支（连目录一起） */
-  discardWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/discard`, json('POST', {})),
+  discardWorktree: (id: string) => call(A.discardWorktree, { params: { id }, body: {} }),
   /** 诊断报告（ADR 0045）：确认方案或带着标注退回；返回交给子对话的话，页面再作为消息发给它 */
   decideDiagnosis: (
     id: string,
@@ -843,22 +844,22 @@ export const api = {
       /** 节点确认时每个决策选了哪项（shared/flow/stage-report.ts） */
       picks?: Record<string, string>
     },
-  ) => request<Task>(`/tasks/${id}/requests/${rid}`, json('POST', body)),
+  ) => call(A.answerRequest, { params: { id, rid }, body }),
   /** 父对话名下的工作流运行（不进对话列表）；delegateRun：节点确认交给父对话决定 */
-  flowRuns: (ownerId: string) => request<Task[]>(`/tasks?owner=${encodeURIComponent(ownerId)}`),
-  delegateRun: (id: string) => request<{ ok: boolean; info: string }>(`/tasks/${id}/delegate`, json('POST', {})),
+  flowRuns: (ownerId: string) => call(tasksContract.list, { query: { owner: ownerId } }),
+  delegateRun: (id: string) => call(A.delegateRun, { params: { id }, body: {} }),
   /**
    * 子对话请父对话决定的提问：直接回答（交给子对话），或者交给父对话的 AI 决定。
    * nudge 说明父对话叫起来了没有：没叫起来时卡片上要把原因显示给用户，不能只当成功处理
    */
   answerChildAsk: (id: string, mid: string, body: { answer: string; delegate: boolean }) =>
-    request<{ task: Task; nudge?: ChildAskNudge }>(`/tasks/${id}/child-asks/${mid}`, json('POST', body)),
+    call(A.answerChildAsk, { params: { id, mid }, body }),
   /** 子对话请用户决定的提问，用户点了关闭：都不回答，子对话终止 */
-  closeParentAsks: (id: string) => request<Task>(`/tasks/${id}/parent-asks/close`, { method: 'POST' }),
-  setTaskAskUser: (id: string, askUser: boolean) => request<Task>(`/tasks/${id}`, json('PATCH', { askUser })),
+  closeParentAsks: (id: string) => call(A.closeParentAsks, { params: { id } }),
+  setTaskAskUser: (id: string, askUser: boolean) => call(A.patch, { params: { id }, body: { askUser } }),
   /** 父对话右键菜单的「子对话也提问」：applyExisting 表示已创建的子对话也一起打开 */
   setTaskChildAskUser: (id: string, childAskUser: boolean, applyExisting: boolean) =>
-    request<Task>(`/tasks/${id}`, json('PATCH', { childAskUser, applyChildAsk: applyExisting })),
+    call(A.patch, { params: { id }, body: { childAskUser, applyChildAsk: applyExisting } }),
   /** 任务页以外的会话（UI 设计、AI 创建…）在等用户的审批和提问 */
   asks: (scope: string) => call(asksContract.list, { query: { scope } }),
   answerAsk: (id: string, body: { allow: boolean; answer?: string; answers?: string[] }) =>
@@ -868,29 +869,29 @@ export const api = {
   setAskUser: (scope: string, askUser: boolean) => call(asksContract.flag, { body: { scope, askUser } }),
   /** 父对话的设置：目标、全局规则、子对话的执行配置 */
   updateConversation: (id: string, patch: Pick<TaskPatch, 'goal' | 'rules' | 'childRun' | 'title'>) =>
-    request<Task>(`/tasks/${id}`, json('PATCH', patch)),
-  renameTask: (id: string, title: string) => request<Task>(`/tasks/${id}`, json('PATCH', { title })),
-  archiveTask: (id: string, archived: boolean) => request<Task>(`/tasks/${id}`, json('PATCH', { archived })),
+    call(A.patch, { params: { id }, body: patch }),
+  renameTask: (id: string, title: string) => call(A.patch, { params: { id }, body: { title } }),
+  archiveTask: (id: string, archived: boolean) => call(A.patch, { params: { id }, body: { archived } }),
   /**
    * 侧栏、列表用的版本：只回摘要（不带对话），改个名、归档、暂停不用把整段对话传过来。
    * 任务页要完整任务，用上面那些
    */
-  renameTaskSummary: (id: string, title: string) => request<Task>(`/tasks/${id}?summary=1`, json('PATCH', { title })),
+  renameTaskSummary: (id: string, title: string) => call(A.patch, { params: { id }, query: SUMMARY, body: { title } }),
   archiveTaskSummary: (id: string, archived: boolean) =>
-    request<Task>(`/tasks/${id}?summary=1`, json('PATCH', { archived })),
+    call(A.patch, { params: { id }, query: SUMMARY, body: { archived } }),
   /** 聊天置顶 / 取消置顶：只是标记，侧栏聊天列表最上面单独一组 */
-  pinTaskSummary: (id: string, pinned: boolean) => request<Task>(`/tasks/${id}?summary=1`, json('PATCH', { pinned })),
-  stopTaskSummary: (id: string) => request<Task>(`/tasks/${id}/stop?summary=1`, { method: 'POST' }),
+  pinTaskSummary: (id: string, pinned: boolean) => call(A.patch, { params: { id }, query: SUMMARY, body: { pinned } }),
+  stopTaskSummary: (id: string) => call(A.stop, { params: { id }, query: SUMMARY }),
   /** 对话菜单「激活 Agent」：不发消息，先用 --resume 把 CLI 拉起来停在等下一句上 */
-  activateAgentSummary: (id: string) => request<Task>(`/tasks/${id}/agent/activate?summary=1`, json('POST', {})),
+  activateAgentSummary: (id: string) => call(A.activateAgent, { params: { id }, query: SUMMARY, body: {} }),
   /** 对话菜单「关闭 Agent」：结束 CLI 进程释放资源，对话留着，下一条消息续接会话 */
-  closeAgentSummary: (id: string) => request<Task>(`/tasks/${id}/agent/close?summary=1`, json('POST', {})),
-  resumeTaskSummary: (id: string) => request<Task>(`/tasks/${id}/resume?summary=1`, json('POST', { latest: false })),
-  discardWorktreeSummary: (id: string) => request<Task>(`/tasks/${id}/worktree/discard?summary=1`, json('POST', {})),
+  closeAgentSummary: (id: string) => call(A.closeAgent, { params: { id }, query: SUMMARY, body: {} }),
+  resumeTaskSummary: (id: string) => call(A.resume, { params: { id }, query: SUMMARY, body: { latest: false } }),
+  discardWorktreeSummary: (id: string) => call(A.discardWorktree, { params: { id }, query: SUMMARY, body: {} }),
   /** 子对话的「解决」标记：只改标记，不停 CLI、不影响父对话 */
-  resolveTask: (id: string, resolved: boolean) => request<Task>(`/tasks/${id}`, json('PATCH', { resolved })),
+  resolveTask: (id: string, resolved: boolean) => call(A.patch, { params: { id }, body: { resolved } }),
   setChatRun: (id: string, run: { cli: string; model: string; effort: string }) =>
-    request<Task>(`/tasks/${id}`, json('PATCH', run)),
+    call(A.patch, { params: { id }, body: run }),
   deleteTask: (id: string) => call(trashContract.deleteTask, { params: { id } }),
   /** 回收站：进回收站还没到期的对话（删掉的对话不丢，7 天内能恢复） */
   trash: () => call(trashContract.tasks),
