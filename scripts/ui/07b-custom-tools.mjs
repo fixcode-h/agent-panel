@@ -2,9 +2,35 @@
  * 界面检查分片：自建工具（ADR 0082）。「技能与 MCP → 工具」页签的列表、编辑抽屉（改名保存、用途、试运行）、行尾菜单复制到全局，
  * 「程序位置」一块（登记、改、删、名字不对的报错），「/」菜单里的「自建工具」一组，以及 /createtool 在对话里弹出的保存弹窗（选项目、保存后卡片消失）
  */
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
+import { writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { demoHome, seedDemo } from './seed/load.mjs'
 
-await runShard(import.meta.filename, async ({ base, page, check, errors, settle, sendNew }) => {
+await runRealShard(import.meta.filename, async ({ base, page, check, errors, settle, sendNew, api }) => {
+  await seedDemo(api)
+  // 登记程序要填这台电脑上真有的文件（服务端会查）：在预置的工具目录里放两个
+  const tools = path.join(demoHome(api), 'tools')
+  for (const name of ['texconv2', 'luac54']) writeFileSync(path.join(tools, name), '')
+  // /createtool 那一步：假 CLI 照这份清单真的调一次 custom_tool save，保存弹窗是面板自己弹的
+  const draftFile = path.join(api.tmp, 'ui-createtool.json')
+  const draft = {
+    id: 'pack-assets',
+    name: '打包资源',
+    summary: '把 Content 下的资源打成 pak，输出到 Build/Paks',
+    useWhen: '要出测试包、或者改了资源要给 QA 时',
+    run: { command: 'python tools/pack.py --platform {{platform}}', cwd: '.', timeoutSec: 900 },
+    params: [{ name: 'platform', label: '平台', type: 'enum', options: ['Win64', 'Android'], default: 'Win64' }],
+    effect: 'write',
+    writes: ['Build/Paks/**'],
+    sources: ['docs/打包说明.md', 'tools/pack.py'],
+  }
+  writeFileSync(
+    draftFile,
+    JSON.stringify([
+      { tool: 'custom_tool', args: { action: 'save', draft, note: '按 docs/打包说明.md 和 tools/pack.py 总结' } },
+    ]),
+  )
   const p = await page({ width: 1440, height: 900 })
   await p.goto(base)
   await settle(p)
@@ -23,7 +49,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await progs.getByRole('button', { name: '登记程序' }).click()
   const dlg = p.getByRole('dialog')
   await dlg.getByLabel('程序名').fill('texture tool')
-  await dlg.getByLabel('完整路径').fill('/opt/tools/texconv2')
+  await dlg.getByLabel('完整路径').fill(path.join(tools, 'texconv2'))
   await dlg.getByRole('button', { name: '保存', exact: true }).click()
   await check(p, '工具-程序位置-名字不对', ['程序名不对'])
   await dlg.getByLabel('程序名').fill('texconv2')
@@ -36,9 +62,9 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   if ((await progs.getByText('texconv2', { exact: true }).count()) !== 1)
     errors.push('程序位置：登记后列表里应该正好一条 texconv2（双击保存不该登记两次）')
   await progs.getByRole('button', { name: '修改 luac' }).click()
-  await p.getByRole('dialog').getByLabel('完整路径').fill('/home/demo/tools/luac54')
+  await p.getByRole('dialog').getByLabel('完整路径').fill(path.join(tools, 'luac54'))
   await p.getByRole('dialog').getByRole('button', { name: '保存', exact: true }).click()
-  await check(p, '工具-程序位置-改路径', ['/home/demo/tools/luac54'])
+  await check(p, '工具-程序位置-改路径', ['tools/luac54'])
   await progs.getByRole('button', { name: '删掉 texconv2' }).click()
   await settle(p)
   if (await progs.getByText('texconv2', { exact: true }).count()) errors.push('程序位置：删掉后还在列表里')
@@ -92,7 +118,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await p.getByRole('button', { name: '只展开命令' }).click()
   await check(p, '工具-只展开', ['命令展开成功（没有执行）', "'Item  Table' --out Content/Config"])
   await p.getByRole('button', { name: '运行', exact: true }).click()
-  await check(p, '工具-运行', ['运行成功', '完整输出 4 行'])
+  await check(p, '工具-运行', ['运行成功', '处理完成：12 项，0 个错误'])
   await p.keyboard.press('Escape')
   await settle(p)
 
@@ -119,7 +145,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   // /createtool：Agent 交上草稿后弹保存弹窗，选「加入项目」保存，入口卡片消失
   await p.keyboard.type('/createtool')
   await p.keyboard.press('Enter')
-  await p.keyboard.type('把打包资源做成工具')
+  await p.keyboard.type(`把打包资源做成工具 PANEL_SCRIPT(${draftFile})`)
   await sendNew(p, '工具-createtool')
   await p
     .getByText('保存工具「打包资源」')

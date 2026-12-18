@@ -1,0 +1,161 @@
+[
+  {
+    "scope": "project",
+    "tool": {
+      "schema": 1,
+      "id": "export-tables",
+      "name": "导表",
+      "summary": "把 Excel 配置表导出成 Lua 和 JSON",
+      "useWhen": "改了 Design/Tables 下的 Excel 配置表之后，要让游戏读到新数据时",
+      "avoidWhen": "只改了 Lua 代码时不用导表",
+      "tags": ["配置表"],
+      "run": {
+        "command": "python tools/export_tables.py {{sheet}} --out {{out}}",
+        "cwd": ".",
+        "timeoutSec": 300,
+        "background": "auto"
+      },
+      "params": [
+        {
+          "name": "sheet",
+          "label": "表名",
+          "type": "string",
+          "desc": "只导这一张，留空导全部",
+          "required": false,
+          "options": [],
+          "inProject": true
+        },
+        {
+          "name": "out",
+          "label": "输出目录",
+          "type": "path",
+          "desc": "",
+          "required": false,
+          "default": "Content/Config",
+          "options": [],
+          "inProject": true
+        }
+      ],
+      "effect": "write",
+      "confirm": false,
+      "writes": ["Content/Config/**"],
+      "output": {
+        "okExit": [0],
+        "errorPattern": "^(?<file>[^:]+\\.xlsx):(?<line>\\d+): (?<msg>.*)$"
+      },
+      "sources": ["docs/导表说明.md", "tools/export_tables.py"],
+      "version": 3,
+      "note": "",
+      "history": [
+        {
+          "version": 2,
+          "at": "2026-11-20T03:00:00.000Z",
+          "by": "Agent",
+          "command": "python tools/export_tables.py {{sheet}}",
+          "note": "加了输出目录参数"
+        },
+        {
+          "version": 1,
+          "at": "2026-11-18T03:00:00.000Z",
+          "by": "Agent",
+          "command": "python tools/export_tables.py",
+          "note": ""
+        }
+      ],
+      "createdBy": "Agent",
+      "updatedAt": "2026-11-24T08:30:00.000Z"
+    }
+  },
+  {
+    "scope": "project",
+    "tool": {
+      "schema": 1,
+      "id": "lua-check",
+      "name": "Lua 语法检查",
+      "summary": "用 luac -p 检查改过的 Lua 文件有没有语法错误",
+      "useWhen": "改完 Lua 脚本、提交前确认没有语法错误",
+      "avoidWhen": "",
+      "tags": [],
+      "run": {
+        "command": "luac -p {{file}}",
+        "cwd": ".",
+        "timeoutSec": 60,
+        "background": "never"
+      },
+      "params": [
+        {
+          "name": "file",
+          "label": "文件",
+          "type": "path",
+          "desc": "",
+          "required": true,
+          "options": [],
+          "inProject": true
+        }
+      ],
+      "effect": "read",
+      "confirm": false,
+      "writes": [],
+      "output": {
+        "okExit": [0],
+        "errorPattern": "^luac: (?<file>[^:]+):(?<line>\\d+): (?<msg>.*)$"
+      },
+      "role": {
+        "kind": "verify",
+        "paths": ["**/*.lua"],
+        "replaces": ["luac"],
+        "listFile": false
+      },
+      "sources": [],
+      "version": 1,
+      "note": "",
+      "history": [],
+      "createdBy": "Agent",
+      "updatedAt": "2026-11-24T08:30:00.000Z"
+    }
+  },
+  {
+    "scope": "global",
+    "tool": {
+      "schema": 1,
+      "id": "port-check",
+      "name": "查端口占用",
+      "summary": "看某个端口被哪个进程占着",
+      "useWhen": "服务起不来、报端口被占用时",
+      "avoidWhen": "",
+      "tags": [],
+      "run": {
+        "command": "lsof -i :{{port}}",
+        "win": "netstat -ano | findstr :{{port}}",
+        "cwd": ".",
+        "timeoutSec": 30,
+        "background": "never"
+      },
+      "params": [
+        {
+          "name": "port",
+          "label": "端口",
+          "type": "number",
+          "desc": "",
+          "required": true,
+          "options": [],
+          "min": 1,
+          "max": 65535,
+          "inProject": true
+        }
+      ],
+      "effect": "read",
+      "confirm": false,
+      "writes": [],
+      "output": {
+        "okExit": [0]
+      },
+      "sources": [],
+      "version": 1,
+      "note": "",
+      "history": [],
+      "createdBy": "Agent",
+      "updatedAt": "2026-11-24T08:30:00.000Z"
+    }
+  }
+]
