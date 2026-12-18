@@ -4,10 +4,10 @@ import * as ReactDOM from 'react-dom'
 import * as jsxRuntime from 'react/jsx-runtime'
 import { extendDict, getLang } from '@shared/i18n'
 import { setEnabledPlugins, setInstalledPlugins, setPluginActions } from '@shared/plugins/index'
-import type { PluginConfig, PluginInfo } from '@shared/plugins/types'
 import { taskPlugin } from '@shared/task'
 import type { Task } from '@shared/schema'
-import { request } from '@/lib/api'
+import { pluginsContract, type PluginRow } from '@shared/api-contract/plugins'
+import { call } from '@/lib/api/call'
 import { pickFileViewer } from './file-viewers'
 import { intakeByKey, pickIntake } from './attachment-intakes'
 import { pruneUpdates } from './updates'
@@ -31,10 +31,7 @@ import type {
  * 开着的插件 import 包里的 web 入口、调 activate，登记它给的设计模式、右栏页签和状态面板。
  * 插件关掉、删除后从这里撤掉（已经加载的模块留在内存里，不再用到），重新打开时不用刷新页面。
  */
-export interface PluginRow extends PluginInfo {
-  enabled: boolean
-  config: PluginConfig
-}
+export type { PluginRow }
 
 interface State {
   rows: PluginRow[]
@@ -109,7 +106,7 @@ async function loadDict(row: PluginRow) {
 
 /** 读一遍插件列表：共享层同步，开着的加载网页部分，关掉的撤下 */
 export async function loadPlugins() {
-  const r = await request<{ plugins: PluginRow[]; broken: State['broken']; market: string }>('/plugins')
+  const r = await call(pluginsContract.list)
   setInstalledPlugins(r.plugins.map((p) => p.manifest))
   setEnabledPlugins(Object.fromEntries(r.plugins.map((p) => [p.manifest.id, { enabled: p.enabled, config: p.config }])))
   setPluginActions(r.plugins.map((p) => ({ id: p.manifest.id, actions: p.actions })))

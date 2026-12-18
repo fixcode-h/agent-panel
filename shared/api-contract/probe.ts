@@ -23,6 +23,7 @@ import { clisContract as CL } from './clis.ts'
 import { projectFilesContract as PF } from './project-files.ts'
 import { usageContract as US } from './usage.ts'
 import { awayContract as AW } from './away.ts'
+import { pluginsContract as PL } from './plugins.ts'
 import { cliExtrasContract as CX } from './cli-extras.ts'
 import { libraryContract as LB, projectSkillsContract as PS } from './library.ts'
 import { mcpToolsContract as MCT, projectMcpContract as PM } from './mcp-library.ts'
@@ -214,6 +215,9 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   if (bundled?.items[0]) await hit(LB.bundledEntry, { query: { name: bundled.items[0].name } })
   await hit(MCT.list)
   await hit(AW.get)
+  // 插件：列表和市场缓存（cached=1 没缓存也不去 GitHub 读）
+  await hit(PL.list)
+  await hit(PL.market, { query: { cached: 1 } })
   await hit(US.report, { query: { grain: 'day', count: 7 } })
   await hit(V.search, { query: { q: 'contract-probe' } })
   if (projects[0]) {
