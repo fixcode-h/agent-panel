@@ -65,7 +65,7 @@ export function BundledDetail({
           <Button
             size="sm"
             // 只能在面板用的不鼓励装出去：按钮降成次要
-            variant={level === 'panel-only' ? 'secondary' : 'primary'}
+            variant={level === 'needs-tools' ? 'secondary' : 'primary'}
             onClick={() => setInstalling(true)}
           >
             <Download className="h-4 w-4" />

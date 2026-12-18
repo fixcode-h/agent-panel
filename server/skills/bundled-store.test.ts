@@ -94,6 +94,30 @@ test('自带 Skill：原地读随包的那份，列表、推正文、「/」菜�
   assert.ok(existsSync(path.join(r.args[1]!, '.claude/skills/task-records/templates/design.md')))
   assert.ok(r.args[1]!.startsWith(dataPath('run-skills')))
 
+  // 面板补充（ADR 0107）：推的正文和这一轮技能目录里的 SKILL.md 把 panel.md 接在前面，不单独放 panel.md；随包的那份原样
+  const pushed = (await skillBody('project-testing'))!
+  assert.ok(
+    pushed.body.indexOf('submit_verdict') > 0 && pushed.body.indexOf('submit_verdict') < pushed.body.indexOf('\n# '),
+  )
+  assert.ok(!pushed.files.includes('panel.md'))
+  assert.doesNotMatch(readFileSync(path.join(pushed.dir, 'SKILL.md'), 'utf8'), /submit_verdict/)
+  const r2 = await prepareRunSkills({
+    def: getCli('claude')!,
+    projectId: 'p',
+    opened: [],
+    roleSkills: ['project-testing'],
+  })
+  const placed = path.join(r2.args[1]!, '.claude/skills/project-testing')
+  assert.match(
+    readFileSync(path.join(placed, 'SKILL.md'), 'utf8'),
+    /^---\n[\s\S]*?\n---\n\n## 在 Agent 面板里[\s\S]*submit_verdict/,
+  )
+  assert.ok(!existsSync(path.join(placed, 'panel.md')))
+  // 「/」展开：面板补充也在前面
+  const { expandSlash } = await import('../slash.ts')
+  const expanded = await expandSlash('/project-testing 验收一下', 'claude', process.cwd(), false)
+  assert.match(expanded, /在 Agent 面板里[\s\S]*submit_verdict[\s\S]*## 要求\n验收一下/)
+
   assert.ok(!existsSync(oldBundledStore()), '数据目录里没有自带技能的复制品')
   assert.deepEqual(outside(), before, '面板数据目录以外没有多出任何文件')
 })

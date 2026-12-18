@@ -1,0 +1,4 @@
+- **找文件、找代码先用面板的 `find`**，排在正文「怎么找代码」的所有步骤前面：按名字找文件 `action=file`、看目录 `action=list`，找函数、类、变量的定义 `action=symbol`、谁调用了它 `action=refs`、文件大纲 `action=outline`、任意文本 `action=text`，都带 `under` 限定到模块目录。找代码时写 `lang`（Lua 写 `lua`、C++ 写 `cpp`、json / ini / 文档写 `data`），面板按它直接走 IDEA、VS 或文本搜索，不用自己挑工具。正文里的命令只在 `find` 用不了时才用。
+- 不知道文件路径时用 `find` 的 `action=file` 按名字找。
+- 项目设置里的「搜索时跳过的目录」会随提示词给出（`搜索时排除：…`），搜索照着它排除；面板已经给 `rg` 配好这些排除目录。
+- 确实要扫大范围的搜索用面板的 `run_background` 放后台跑。`grep -r`、`findstr /s`、`find … | xargs grep` 从项目根起扫会被面板拦下。

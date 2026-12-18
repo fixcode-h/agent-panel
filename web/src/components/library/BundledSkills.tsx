@@ -61,7 +61,7 @@ export function BundledSkills({
               monoSubtitle={false}
               // 装到了哪些 Agent（颜色点）；只能在面板用的再标一下，免得以为能装出去直接用
               trailing={
-                i.agents?.length || i.portability?.level === 'panel-only' ? (
+                i.agents?.length || i.portability?.level === 'needs-tools' ? (
                   <span
                     className="flex shrink-0 items-center gap-1"
                     title={
@@ -70,7 +70,7 @@ export function BundledSkills({
                         : undefined
                     }
                   >
-                    {i.portability?.level === 'panel-only' && (
+                    {i.portability?.level === 'needs-tools' && (
                       <span className="mr-0.5 text-caption text-subtle">{t('仅面板')}</span>
                     )}
                     {i.agents?.map((a) => (

@@ -17,7 +17,9 @@ export const PORTABILITY_LOOK: Record<
     tone: 'success',
     icon: Globe,
     box: 'bg-success/8',
-    text: t('只写规范和做法，不调用面板的工具，装到 Agent 后在终端里直接用也一样。'),
+    text: t(
+      '正文只写通用的规范和做法，装到 Agent 后在终端里直接用也一样。面板里才有的做法在技能的 panel.md 里，装出去的副本不带。',
+    ),
   },
   enhanced: {
     label: t('面板增强'),
@@ -28,7 +30,7 @@ export const PORTABILITY_LOOK: Record<
       '主体离开面板也能用；其中用到面板工具的步骤离开面板时改成直接写在回复里。装到 Agent 时会在副本开头自动加一段「不在面板里时」的说明。',
     ),
   },
-  'panel-only': {
+  'needs-tools': {
     label: t('只能在面板用'),
     tone: 'danger',
     icon: Plug,

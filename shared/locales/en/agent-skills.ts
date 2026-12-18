@@ -5,8 +5,8 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   面板增强: 'Panel-enhanced',
   只能在面板用: 'Panel only',
   仅面板: 'Panel only',
-  '只写规范和做法，不调用面板的工具，装到 Agent 后在终端里直接用也一样。':
-    'Only rules and practices, no panel tools; works the same when used directly in a terminal after installing to an agent.',
+  '正文只写通用的规范和做法，装到 Agent 后在终端里直接用也一样。面板里才有的做法在技能的 panel.md 里，装出去的副本不带。':
+    "The body only has general rules, so it works the same in a terminal once installed to an agent. Panel-only steps live in the skill's panel.md and are left out of the installed copy.",
   '主体离开面板也能用；其中用到面板工具的步骤离开面板时改成直接写在回复里。装到 Agent 时会在副本开头自动加一段「不在面板里时」的说明。':
     'Mostly works outside the panel; steps that use panel tools are written straight into the reply instead. Installing to an agent adds a "when not in the panel" note at the top of the copy.',
   '核心步骤靠面板或插件提供的工具，在终端里直接用 CLI 时这些工具不存在，Agent 照着技能去调就会失败。':

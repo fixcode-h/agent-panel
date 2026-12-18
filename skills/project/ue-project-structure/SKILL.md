@@ -2,10 +2,9 @@
 name: ue-project-structure
 description: project-structure 的 UE 特化扩展，只补引擎特有的部分：.uproject / .uplugin 与模块划分、Build.cs / Target.cs 依赖、Public / Private 与导出宏、UHT 反射、PIE 与 AutomationTest / FunctionalTest、Cook 与打包、资产命名和引用规则、C++ / Blueprint / Lua 分工。在 UE 项目里确定模块边界、加依赖、碰反射和序列化、跑测试、准备 Cook 或排查构建问题、设计 Gameplay 框架时使用。通用的了解项目、找代码、判断改动位置的做法在 project-structure，两份一起用。
 user-invocable: true
-compatibility: 为 Agent 面板写；离开面板时 find、ue_gametest 不可用，其余照常
+compatibility: 离开 Agent 面板也能用
 metadata:
-  agent-panel: enhanced
-  agent-panel-tools: find, ue_gametest
+  agent-panel: standalone
 ---
 
 # UE 项目结构
@@ -28,11 +27,9 @@ metadata:
 
 ## 怎么找代码
 
-**用面板的 `find`**：C++ 类、函数、`#include` 用 `action=symbol` / `refs` / `members` / `include`，Lua 函数和 GM 命令用 `action=symbol` / `refs`，资产按名字找路径用 `action=file`（`ext` 写 `uasset`）。找代码时写 `lang`（C++ 写 `cpp`、Lua 写 `lua`、配置数据写 `data`），面板按它直接走 VS 的 UEToVS、IDEA 的 EmmyLua 或文本搜索；不用自己挑工具。改完 Lua 文件用 EmmyLua 的 `lua_analyze action=problems` 检查有没有写错，看某一行调用跳到哪、参数什么类型用它的 `definition` / `info`。下面讲的是范围和排除，只有不在面板项目里（没有 `find`）时才用后面的命令。
-
 UE 工程根目录下有几十万文件，在根目录全仓 grep 会把 `Saved/`、`Intermediate/`、`Binaries/` 里的产物一起扫出来，几分钟才停。搜索前先定位模块：按项目文档（模块地图、模块 README）或 `Source/<模块>/` 的目录名缩小范围，再在模块目录里搜；报错指到具体文件时直接读那个文件。通用的收敛顺序（先文档、再最小目录、已知文件直接读）见 `project-structure`。
 
-必须排除的目录（写进项目设置的「搜索时跳过的目录」，提示词会带出来）：
+必须排除的目录：
 
 | 目录                                           | 里面是什么                                     |
 | ---------------------------------------------- | ---------------------------------------------- |
@@ -45,7 +42,7 @@ UE 工程根目录下有几十万文件，在根目录全仓 grep 会把 `Saved/
 
 `Content/` 里的 `.uasset` / `.umap` 是二进制：只能按文件名找路径，**不要 grep 内容**——搜不到可读文本，还会拖慢整个搜索。要看资产引用了谁，用编辑器的 Reference Viewer（右键资产 → Reference Viewer），不要靠 grep。
 
-没有面板的 `find` 时可照抄的命令：
+可照抄的命令：
 
 ```bash
 # 只在某个游戏模块里搜 C++
@@ -89,10 +86,10 @@ find Source -maxdepth 4 -type f \( -name '*.h' -o -name '*.cpp' \) -print
 
 ## 测试
 
-- **验证到编译为止**：改完代码编译通过就算验证完成。不要自己用 `UnrealEditor-Cmd ... -ExecCmds="Automation RunTests ..."` 或 Gauntlet 跑引擎自动化测试（面板会拦下）；要确认功能在游戏里是否正常、并且有 `ue_gametest` 工具时，先问用户要不要写 GameTest 测试脚本，同意了再按 ue-gametest-authoring 写、跑。下面几条是读懂项目里已有测试用的。
+- **验证到编译为止**：改完代码编译通过就算验证完成。不要自己用 `UnrealEditor-Cmd ... -ExecCmds="Automation RunTests ..."` 或 Gauntlet 跑引擎自动化测试，用户明确要求时才跑。下面几条是读懂项目里已有测试用的。
 - **AutomationTest**（`IMPLEMENT_SIMPLE_AUTOMATION_TEST`）：纯逻辑、无编辑器依赖的优先用它，命令行能跑，适合 CI。
 - **FunctionalTest**：需要世界、Actor、玩家输入的场景测试；在编辑器或 `-game` 模式下跑。
-- 项目 CI 里命令行跑测试的写法是 `-ExecCmds="Automation RunTests <Filter>;Quit"`；面板里的 Agent 不跑它，用户亲口要求时按拦截说明请用户放行。
+- 项目 CI 里命令行跑测试的写法是 `-ExecCmds="Automation RunTests <Filter>;Quit"`；用户没有明确要求时不跑它。
 - 需要编辑器界面、PIE 交互、真机或特定渲染的验证登记为延期验证，写明步骤。
 - 测试代码放在对应模块的 `Private/Tests/` 下，用 `WITH_DEV_AUTOMATION_TESTS` 包住。
 

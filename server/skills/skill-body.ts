@@ -4,6 +4,7 @@
  *
  * 读过的放进派生缓存（ADR 0074），一分钟后重读：一个对话里同一技能只推一次，缓存只是省掉并发对话重复读盘
  */
+import { PANEL_FILE, withPanelPart } from '../../shared/skills/panel-part.ts'
 import { skillBodyOf } from '../../shared/skills/push-text.ts'
 import { entries, readTree } from '../bundled-skills.ts'
 import { createMemo } from '../memo/index.ts'
@@ -12,9 +13,9 @@ export interface SkillBody {
   name: string
   /** 技能目录：子文件在它下面 */
   dir: string
-  /** SKILL.md 去掉 frontmatter 的正文 */
+  /** SKILL.md 去掉 frontmatter 的正文；有面板补充（panel.md）时接在前面，这份只给面板里的对话 */
   body: string
-  /** SKILL.md 以外的文件（相对技能目录） */
+  /** SKILL.md、panel.md 以外的文件（相对技能目录） */
   files: string[]
 }
 
@@ -22,11 +23,12 @@ async function fromDir(name: string, dir: string): Promise<SkillBody | null> {
   const tree = await readTree(dir)
   const md = tree.find(([rel]) => rel === 'SKILL.md')
   if (!md) return null
+  const panel = tree.find(([rel]) => rel === PANEL_FILE)
   return {
     name,
     dir: dir.replaceAll('\\', '/'),
-    body: skillBodyOf(md[1].toString('utf8')),
-    files: tree.map(([rel]) => rel).filter((rel) => rel !== 'SKILL.md'),
+    body: skillBodyOf(withPanelPart(md[1].toString('utf8'), panel?.[1].toString('utf8'))),
+    files: tree.map(([rel]) => rel).filter((rel) => rel !== 'SKILL.md' && rel !== PANEL_FILE),
   }
 }
 

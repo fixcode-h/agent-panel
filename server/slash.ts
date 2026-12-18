@@ -13,6 +13,7 @@ import type { TrustChoice } from '../shared/cli/trust.ts'
 import { queryCliCommands } from './cli/commands.ts'
 import { pluginCommands, pluginSkillCommands } from './plugins/contrib.ts'
 import { coreSkillCommands } from './skills/slash-skills.ts'
+import { PANEL_FILE, withPanelPart } from '../shared/skills/panel-part.ts'
 
 /**
  * 输入框里的「/」命令：列出 CLI 自己带的命令和 Skill、「所有 Agent」共用的命令，发出去之前按 CLI 展开。
@@ -187,7 +188,9 @@ export async function expandSlash(
   if (c.native || (native && !c.panel)) return text
   if (c.kind === 'skill') {
     // 说明直接放进要求里：Skill 多在工作目录外，CLI 不一定有权限去读；目录也告诉它，里面的脚本、参考文件需要时再读
-    const { body } = splitFrontMatter(await readFile(c.path, 'utf8').catch(() => ''))
+    // 面板补充（同目录的 panel.md）接在正文前面：这里展开的要求只给面板里的对话
+    const panel = await readFile(path.join(path.dirname(c.path), PANEL_FILE), 'utf8').catch(() => undefined)
+    const { body } = splitFrontMatter(withPanelPart(await readFile(c.path, 'utf8').catch(() => ''), panel))
     return [
       `请按 Skill「${c.name}」的说明完成${args ? '下面的要求' : '它描述的工作'}。`,
       `## Skill「${c.name}」（目录 ${path.dirname(c.path)}）\n${body.trim() || c.description}`,

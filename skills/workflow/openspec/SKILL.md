@@ -2,28 +2,27 @@
 name: openspec
 description: OpenSpec 规范驱动开发的规则：前置检查（CLI 必须在 DOC_ROOT 下运行、.openspec.yaml 判定）、各阶段产物（grilling.md、proposal/specs/design/tasks、acceptance.md）与出口门禁、设计假设被证伪时的回流、延期验证与归档前证据门禁、CLI / 斜杠指令 / 直接改文件的分工和 ADR 门槛。执行 OpenSpec 流程的任一阶段、续接未归档的 change 或验收归档时使用。
 user-invocable: true
-compatibility: 为 Agent 面板写；离开面板时 set_plan 不可用，其余照常
+compatibility: 离开 Agent 面板也能用
 metadata:
-  agent-panel: enhanced
-  agent-panel-tools: set_plan
+  agent-panel: standalone
 ---
 
 # OpenSpec 开发流程
 
-阶段顺序（0 前置检查 → 1 需求收敛 → 2 落规范 → 3 实现 → 4 验收归档）由 Agent 面板的工作流驱动：工作流的节点决定当前处于哪个阶段、何时请用户确认、何时回到上一步。本技能只规定每个阶段要做什么、产出什么、满足什么门禁才算完成。执行当前节点对应的阶段，不越过它去做后续阶段的事。
+阶段顺序（0 前置检查 → 1 需求收敛 → 2 落规范 → 3 实现 → 4 验收归档）由派给你这项工作的一方（工作流或用户）决定：当前处于哪个阶段、何时请用户确认、何时回到上一步。本技能只规定每个阶段要做什么、产出什么、满足什么门禁才算完成。执行当前对应的阶段，不越过它去做后续阶段的事。
 
 ## 先读哪份
 
 本文件是所有阶段都用的规则；每个阶段的做法在同目录的分文件里，**只读当前阶段那一份**，不用把其他阶段的读一遍（实跑里整份技能在 8 个节点里被重复读了 8 次）：
 
-| 当前在做                                        | 读                 |
-| ----------------------------------------------- | ------------------ |
-| 前置检查、需求收敛和压测                        | `stage-0-1.md`     |
-| 写 proposal / specs / design / tasks、规范门禁  | `stage-2.md`       |
-| 按 tasks 实现                                   | `stage-3.md`       |
-| 延期验证、验收、归档、项目收尾                  | `stage-4.md`       |
-| UE 项目：规范场景写成 GameTest 脚本、在游戏里跑 | 加读 `gametest.md` |
-| 续接没做完的 change                             | `resume.md`        |
+| 当前在做                                        | 读                                           |
+| ----------------------------------------------- | -------------------------------------------- |
+| 前置检查、需求收敛和压测                        | `stage-0-1.md`                               |
+| 写 proposal / specs / design / tasks、规范门禁  | `stage-2.md`                                 |
+| 按 tasks 实现                                   | `stage-3.md`                                 |
+| 延期验证、验收、归档、项目收尾                  | `stage-4.md`                                 |
+| UE 项目：规范场景写成 GameTest 脚本、在游戏里跑 | 有 GameTest 的工具时加读 `panel/gametest.md` |
+| 续接没做完的 change                             | `resume.md`                                  |
 
 ## 通用规则
 

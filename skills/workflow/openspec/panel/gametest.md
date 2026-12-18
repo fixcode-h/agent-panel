@@ -1,6 +1,6 @@
 # OpenSpec · 规范场景转成 GameTest 测试（UE 项目）
 
-通用规则见同目录的 `SKILL.md`。只在 UE 项目、装了 GameTest（有 `ue_gametest` 工具、`ue_gametest action=look what=status` 能看到场景根）时用；其他项目跳过本文件。
+通用规则见上一级目录的 `SKILL.md`。只在 UE 项目、装了 GameTest（有 `ue_gametest` 工具、`ue_gametest action=look what=status` 能看到场景根）时用；其他项目跳过本文件。
 
 为什么：离线单测的桩是按你的理解写的，接口用错了桩照样通过（复盘 2026-11-26：`.Rotator` 应为 `.Rotation:ToRotator()`，桩里照写，直到收尾的游戏内测试才抓到）。规范里能在游戏里看到效果的 Scenario，要有一份真在游戏里跑的 GameTest 脚本；离线桩只能补充，不能代替它算「通过」。
 

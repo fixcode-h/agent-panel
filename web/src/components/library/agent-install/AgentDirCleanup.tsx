@@ -76,7 +76,7 @@ function Row({ f, lead, extra }: { f: AgentDirFinding; lead: React.ReactNode; ex
           <Dots ids={f.readers} />
         </span>
         <span className="font-mono text-caption break-all text-subtle">{f.path}</span>
-        {f.level === 'panel-only' && f.group === 'clean' && (
+        {f.level === 'needs-tools' && f.group === 'clean' && (
           <span className="text-caption text-warning">
             {t('只能在面板用，留在 Agent 目录里会让 Agent 调不存在的工具')}
           </span>
