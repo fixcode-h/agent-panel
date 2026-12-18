@@ -872,8 +872,10 @@ await runRealShard(import.meta.filename, async (api) => {
   await check(p, '任务-节点与子Agent', ['分析需求、拆分任务', '单元测试', '子任务 · 单元测试'])
   // 执行中发消息：在聊天页新建一个对话，趁它还在回复时再发一条。消息立刻出现在对话里，
   // 没有「排队」卡片、也没有「下一条」的排队提示
+  // 开头带 SLOW_LONG：假 CLI 这一轮跑七秒左右（界面检查里普通一轮 80 毫秒、SLOW 两秒多）。短了的话机器忙时
+  // 页面还没来得及发补充的那句这一轮就结束了，消息按新的一轮直接送达，气泡外就没有去向可看
   await p.goto(base + '#/chat')
-  await p.locator('#task-prompt').fill('整理一下这个项目的模块结构')
+  await p.locator('#task-prompt').fill('SLOW_LONG 整理一下这个项目的模块结构')
   await p.waitForTimeout(300)
   const opened = await p
     .locator('#task-prompt')
@@ -901,8 +903,15 @@ await runRealShard(import.meta.filename, async (api) => {
     if (leftInBox.includes('顺手看看测试配置')) errors.push('执行中发消息：消息已经在对话里了，输入框里的字还在')
     if (await p.getByText('排队', { exact: false }).count()) errors.push('执行中发消息：还能看到「排队」')
     if (await p.getByText('下一条', { exact: true }).count()) errors.push('执行中发消息：还能看到「下一条」的排队卡片')
-    // 交付方式要回传给用户看：演示里这一轮收不下，气泡外要写明「这一轮结束后处理」，不是只存个内部枚举
-    await check(p, '任务-执行中发消息', ['这一轮结束后处理'])
+    // 交付方式要回传给用户看，气泡外写明去向，不是只存个内部枚举。两种都对，看这句到的时候 CLI 起没起来：
+    // 还没起来收不下，写「这一轮结束后处理」；已经在跑就插进去，写「已插进当前这一轮」。
+    // 以前只认前一种，机器忙时页面慢一步、CLI 先起来了，就成了后一种（并行跑界面检查时抖过）
+    await p
+      .getByText(/这一轮结束后处理|已插进当前这一轮/)
+      .first()
+      .waitFor({ timeout: 5000 })
+      .catch(() => errors.push('执行中发消息：气泡外没有写这条消息的去向（这一轮结束后处理 / 已插进当前这一轮）'))
+    await check(p, '任务-执行中发消息')
     // 送达状态在气泡外面，不挤进气泡里和正文抢注意力
     if (await p.locator('[data-user] .bg-sel [data-delivery]').count())
       errors.push('执行中发消息：送达状态还画在气泡里面')

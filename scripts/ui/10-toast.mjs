@@ -136,7 +136,10 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   }
   /** 点确定 ✓ 的关闭按钮把屏上的提示全部关掉，并等真的空下来（重建干净状态时用） */
   const clearAll = async () => {
-    for (let round = 0; round < VISIBLE_LIMIT + 4; round += 1) {
+    // 按时间收口、不按轮数：机器忙时刚点掉的那条还在播退出动画，下一轮点到的还是它，固定轮数会在队列
+    // 清完之前用光，剩下的就被当成「又冒出来」（并行跑界面检查时抖过）
+    const closeBy = Date.now() + 15000
+    while (Date.now() < closeBy) {
       if (!(await rawStat()).live) break
       const box = await toasts
         .first()

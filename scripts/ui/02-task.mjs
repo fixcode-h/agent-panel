@@ -47,6 +47,18 @@ await runRealShard(import.meta.filename, async (api) => {
   // 加载日志只在开发者模式里显示：这一片按开发者模式打开（非开发者模式不显示由下面单独一条覆盖）
   const p = await openCartTask(api, {
     devMode: true,
+    // 加载面板从出现到收走不到一秒。点开之后再一步步去问页面，机器忙时每问一次就要几百毫秒，面板早收走了
+    //（并行跑界面检查时「渲染消息没记到耗时」就是这么抖的）。所以点开之前先在页面里盯着，把「渲染消息」
+    // 记到过的最大耗时留在 window 上，之后什么时候来问都还在
+    beforeOpen: (p) =>
+      p.evaluate(() => {
+        window.__traceRenderMs = 0
+        const look = () => {
+          const ms = Number(document.querySelector('[data-trace-step="render"]')?.getAttribute('data-trace-ms') ?? '')
+          if (Number.isFinite(ms) && ms > window.__traceRenderMs) window.__traceRenderMs = ms
+        }
+        new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true })
+      }),
     afterOpen: async (p) => {
       // 打开对话时先出现加载日志：逐行打出真的走了哪几步，加载完淡出卸载。
       // 这里在点开之后立刻断言（面板至少露 MIN_VISIBLE_MS，够测量和截图）
@@ -63,19 +75,26 @@ await runRealShard(import.meta.filename, async (api) => {
         // 这是 R1 的回归保护——单测只测 load-trace 纯逻辑，删掉 TaskView 里的 start 它照样绿
         const renderMs = await p
           .waitForFunction(
-            () => {
-              const el = document.querySelector('[data-trace-step="render"]')
-              const ms = Number(el?.getAttribute('data-trace-ms') ?? '')
-              return Number.isFinite(ms) && ms > 0
-            },
+            // 读 beforeOpen 里装的记录，不直接看面板：面板可能已经收走了
+            () => window.__traceRenderMs > 0,
             undefined,
-            { polling: 'raf', timeout: 2000 },
+            { polling: 'raf', timeout: 10000 },
           )
           .then(
             () => true,
             () => false,
           )
-        if (!renderMs) errors.push('任务-加载日志：渲染消息没记到耗时（起点漏了会恒显示 0s）')
+        if (!renderMs) {
+          // 把面板当时每一步的状态带上：分得清是面板已经收走了、这一步还在等，还是记成了 0
+          const rows = await p.evaluate(() =>
+            [...document.querySelectorAll('[data-trace-step]')].map(
+              (el) => `${el.getAttribute('data-trace-step')}=${el.getAttribute('data-trace-ms')}`,
+            ),
+          )
+          errors.push(
+            `任务-加载日志：渲染消息没记到耗时（起点漏了会恒显示 0s；面板里：${rows.join('、') || '已经收走'}）`,
+          )
+        }
         // 居中要相对对话内容区（左边有侧栏，右边可能还有一栏），不是整个视口：量两边留白的差值。
         // 对话区就是这块面板的父元素（它不在 pane 里时是整个对话页的主区域），不靠 main 选择器猜
         // 面板只活约 650ms（LoadTrace 的 MIN_VISIBLE_MS + FADE_MS）：并发跑 12 片、机器慢时，
@@ -1039,7 +1058,8 @@ await runRealShard(import.meta.filename, async (api) => {
                 return x.startsWith('子任务 核对角标的订阅时机')
               }),
             ),
-          { timeout: 10000 },
+          // 要等子任务真的起来、起后台命令、推到页面：单跑两三秒，四片并行时十秒不够（抖过）
+          { timeout: 60000 },
         )
         .then(
           () => true,

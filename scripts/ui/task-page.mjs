@@ -19,10 +19,11 @@ export const TASK_VIEWPORT = { width: 1440, height: 900 }
 /**
  * 开一个页面、进入那条父对话，返回这个 page。
  * afterOpen 在点开对话之后、等输入框之前调用：加载日志这类「打开瞬间才看得到」的断言要在那里做。
+ * beforeOpen 在点开之前调用：不到一秒就消失的东西，点开之后再去看会赶不上，要在这里先在页面里装好记录。
  */
 export async function openCartTask(
   { base, page, errors },
-  { viewport = TASK_VIEWPORT, afterOpen, devMode = false } = {},
+  { viewport = TASK_VIEWPORT, beforeOpen, afterOpen, devMode = false } = {},
 ) {
   const p = await page(viewport)
   await p.goto(base)
@@ -49,6 +50,7 @@ export async function openCartTask(
     errors.push('任务页：演示数据没生成出来（找不到对话列表项）')
     return p
   }
+  await beforeOpen?.(p)
   await conv.click()
   await afterOpen?.(p)
   await p

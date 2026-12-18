@@ -172,8 +172,10 @@ export function useTaskLoad(c: TaskLoadCtx) {
 
   // 消息真的画到屏幕上才算「渲染完成」：两帧之后记，第一帧 React 把消息写进 DOM，第二帧浏览器画出来。
   // 认任务 id：两条对话切得很快、或者消息还在增量推送时，旧的那次 rAF 不能把后一条记成已渲染
+  // 只认当前这条对话的数据：刚换对话、新的那份还没到时，手上还是上一条对话，它再来一次更新（标记已读的结果、
+  // 迟到的推送）会让这里把「渲染消息」记成完成——起点还没记，耗时恒为 0，新对话真正画完时也改不回来
   useEffect(() => {
-    if (!task || traceRenderFor.current === task.id) return
+    if (!task || task.id !== taskId || traceRenderFor.current === task.id) return
     const id = task.id
     const count = task.messages.length
     traceRenderFor.current = id
