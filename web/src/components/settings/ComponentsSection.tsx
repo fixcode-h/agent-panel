@@ -546,7 +546,7 @@ export function ComponentsSection({ value, onChange }: { value: Appearance; onCh
         </Specimen>
         <ToolRowTagSpecimens Specimen={Specimen} />
         {/* 输入框里的角色和 Agent / 模型 / 强度：角色只在开始时选，后面的随时能换，改过的带小点 */}
-        <Specimen name="RoleLockChip · ChipSelect" tune={['chipSelect']}>
+        <Specimen name="RoleLockChip · RunPicker" tune={['chipSelect']}>
           <RunPickerSpecimen />
         </Specimen>
         <Specimen name="ReportCompare" tune={['statusPill']}>

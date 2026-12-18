@@ -3,7 +3,8 @@
  * 对不上时保活的进程不再接消息，这一轮结束后按新的选择重开
  */
 import type { Agent, Settings, Task } from '../../shared/schema.ts'
-import { agentRun } from '../../shared/settings.ts'
+import { agentRun, cliSettings } from '../../shared/settings.ts'
+import { loadedSettings } from '../settings.ts'
 import { withTaskModel } from '../../shared/tasks/run.ts'
 import { replyLang } from '../../shared/prompt-lang.ts'
 import { taskLog } from '../tasks/log.ts'
@@ -21,6 +22,9 @@ export function makeStillCurrent(a: {
   // 这个进程里，新消息的提醒却是新语言），结束时都不能还停在旧进程上等下一句
   const startPick = { cli: task.cli, model: task.model, effort: task.effort, lang: replyLang() }
   const startBug = String(task.bug?.kind === 'report')
+  // 快速模式是 CLI 设置（输入框的闪电也改它），在进程启动时定（Codex 的 -c、Claude Code 开头的设置）：换了要重开
+  const fastOf = (s: Settings) => String(cliSettings(s, cliId).options.fast === true)
+  const startFast = fastOf(settings)
   return () => {
     const now = agentRun(withTaskModel(found, task), settings)
     // 这一轮里开了独立分支：进程还在原目录里，不能再等下一句，结束后在新目录里重开
@@ -30,6 +34,7 @@ export function makeStillCurrent(a: {
       ['model', model, now.model],
       ['effort', startPick.effort, task.effort],
       ['lang', startPick.lang, replyLang()],
+      ['fast', startFast, fastOf(loadedSettings() ?? settings)],
       ['cwd', cwd, wt || cwd],
       // 用户在子对话里发了 /bug：标成用户报的 Bug 后要有 submit_diagnosis，旧进程的工具列表里没有，重开
       ['bug', startBug, String(task.bug?.kind === 'report')],

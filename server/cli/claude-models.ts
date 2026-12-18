@@ -37,6 +37,8 @@ export function parseClaudeModels(list: unknown, efforts: string[]): CliModel[] 
       description: parts.slice(1).join(' · ') || undefined,
       ...(m.supportsEffort === false ? { efforts: [] } : own.length ? { efforts: own } : {}),
       ...(id === defaultId ? { isDefault: true } : {}),
+      // 快速模式（/fast）：initialize 的回复按模型标 supportsFastMode，只有 Opus 这类大模型能开
+      ...(m.supportsFastMode ? { fast: {} } : {}),
     })
   }
   return out

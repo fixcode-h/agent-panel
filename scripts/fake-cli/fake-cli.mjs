@@ -517,6 +517,8 @@ if (args[0] === 'app-server') {
           hidden: false,
           isDefault: true,
           supportedReasoningEfforts: ['low', 'high', 'ultra'].map(effort),
+          // 能开快速模式（账号登录时 Codex 这样报）
+          serviceTiers: [{ id: 'priority', name: 'Fast', description: '2x speed, increased usage' }],
         },
         {
           id: 'fake-mini',
@@ -783,6 +785,13 @@ if (streamIn) {
       return void claudeNextTurn(String(m.message?.content ?? '')).catch(() => {})
     if (started && m.type === 'user') return void takeSteer(String(m.message?.content ?? '')).catch(() => {})
     if (m.type === 'control_request' && m.request?.subtype === 'interrupt') return void (interrupted = true)
+    // 开会话前的设置（快速模式 apply_flag_settings）：照真实 Claude Code 回成功，记进调用日志（flagSettings）供测试查，不算任务描述
+    if (m.type === 'control_request' && m.request?.subtype === 'apply_flag_settings') {
+      globalThis.flagSettings = m.request.settings ?? {}
+      return void process.stdout.write(
+        JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id } }) + '\n',
+      )
+    }
     // 面板每轮结束要一次上下文细分：照真实 Claude Code（2.1.3xx）回一份同样形状的
     if (m.type === 'control_request' && m.request?.subtype === 'get_context_usage')
       return void process.stdout.write(
@@ -860,6 +869,7 @@ if (process.env.FAKE_CLI_LOG && titleFor === null) {
       input,
       ...extra,
       apiEnv,
+      flagSettings: globalThis.flagSettings,
       pid: process.pid,
       start: Date.now(),
     }) + '\n',

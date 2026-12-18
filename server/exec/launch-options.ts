@@ -20,6 +20,8 @@ import { pluginEnvForRun, prependPath } from '../plugins/declared-env.ts'
 import { searchExcludeEnv } from './search-exclude-env.ts'
 import type { RealContext } from './real-context.ts'
 import type { RunSkills } from '../skills/run-skills.ts'
+import { cachedModels } from '../models.ts'
+import { effectiveFast, fastAvailable } from '../../shared/tasks/fast.ts'
 
 export interface LaunchArgs {
   ctx: RealContext
@@ -84,6 +86,8 @@ export async function launchOptions(a: LaunchArgs) {
     maxOutput: limits.maxOutput || undefined,
     // 对话的标题交给能给会话起名的 CLI，在它自己的会话列表里认得出是哪个对话
     title: chat && task.title ? task.title : undefined,
+    // 快速模式（CLI 设置的 options.fast）：模型或登录方式开不了时不传
+    options: { ...cs.options, fast: runFast(def, cs, model) },
   }
   // 插件声明的环境变量（插件接口 11）放在最前：和账号设置同名时以账号设置为准，插件不覆盖用户自己的配置
   const plugin = await pluginEnvForRun(task.projectId === ctx.project.id ? task.projectId : undefined)
@@ -101,4 +105,16 @@ export async function launchOptions(a: LaunchArgs) {
   // 插件包里的可执行文件目录前置到 PATH，Agent 的命令行才找得到（例如包装来的命令行工具）
   prependPath(env, plugin.pathPrepend)
   return { pct, build, env }
+}
+
+/** 这一轮开不开快速模式：只用已经读过的模型列表判断支不支持（不为这个再跑一次 CLI），没读过时交给 CLI 自己判断 */
+export function runFast(def: Pick<LaunchArgs['def'], 'id' | 'options'>, cs: LaunchArgs['cs'], model: string) {
+  const list = cachedModels(def.id)
+  const hit = list?.models.find((m) => (model ? m.id === model : m.isDefault))
+  const available = fastAvailable({
+    defines: !!def.options?.some((o) => o.id === 'fast'),
+    auth: cs.api ? 'api' : list?.auth,
+    model: { known: !!hit, fast: hit?.fast },
+  })
+  return effectiveFast(cs.options.fast, available)
 }

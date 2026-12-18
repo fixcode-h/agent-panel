@@ -15,9 +15,9 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   const p = await page(PHONE)
   await p.goto(base)
   await p.locator('#task-prompt').waitFor({ timeout: 15000 })
-  // 首页：Agent、模型、强度三个选择器不被挤成「Claude C…」「med…」（工具条一行，窄屏横向滑动）
+  // 首页：Agent、模型、强度合成的选择器不被挤成「Claude C…」「med…」（工具条一行，窄屏横向滑动）
   {
-    const picks = p.getByRole('button', { name: /^(对话用的 Agent|模型|思考强度)$/ })
+    const picks = p.getByRole('button', { name: /^对话用的 Agent 和模型$/ })
     await picks
       .first()
       .waitFor({ timeout: 10000 })
@@ -25,8 +25,8 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
     const cut = await picks.evaluateAll((els) =>
       els
         .map((el) => {
-          const text = el.querySelector('.truncate')
-          return text && text.scrollWidth > text.clientWidth + 1 ? el.getAttribute('aria-label') : ''
+          const cut = [...el.querySelectorAll('.truncate')].some((x) => x.scrollWidth > x.clientWidth + 1)
+          return cut ? el.getAttribute('aria-label') : ''
         })
         .filter(Boolean),
     )

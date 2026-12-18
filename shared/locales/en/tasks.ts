@@ -221,7 +221,26 @@ export const EN_TASKS: Record<string, string> = {
   引入工作流: 'Use a workflow',
   '选中的工作流插进输入框，发送时这条要求点名它，由父对话启动，在工作流子对话里按流程图执行。':
     'The chosen workflow is inserted into the input; when sent, the request names it and the parent conversation starts it in a workflow sub-conversation.',
-  '对话用的 Agent': 'Agent to chat with',
+  '对话用的 Agent 和模型': 'Agent and model for this chat',
+  '对话用的 Agent、模型和思考强度': 'Agent, model and thinking effort for this chat',
+  '对话用的 Agent、模型和思考强度（默认跟随角色，随时能换）':
+    'Agent, model and thinking effort for this chat (follow the role by default, can be changed any time)',
+  '{cli} 没有快速模式': '{cli} has no fast mode',
+  '用 API 方式时没有快速通道，账号登录才能开':
+    'Fast mode is not available over an API; sign in with an account to use it',
+  这个模型不支持快速模式: 'This model does not support fast mode',
+  账号登录: 'Account',
+  '换 Agent 后模型和强度回到它的默认；快速模式只有账号登录、支持的模型能开':
+    'Switching agents resets the model and effort to its defaults; fast mode only works with account sign-in on supported models',
+  '回到 {cli} 的默认': 'Back to {cli} defaults',
+  快速模式: 'Fast mode',
+  '这个 Agent 没有快速模式': 'This agent has no fast mode',
+  '快速模式开着：点一下关掉': 'Fast mode is on: click to turn it off',
+  打开快速模式: 'Turn on fast mode',
+  默认强度: 'Default effort',
+  '换{what}': 'Change {what}',
+  回到默认: 'Back to defaults',
+  已经是默认的了: 'Already using the defaults',
   '没有可用的 Agent': 'No agent available',
   开始执行: 'Start',
   '开始执行（Enter）': 'Start (Enter)',
@@ -238,8 +257,6 @@ export const EN_TASKS: Record<string, string> = {
     'The role was fixed when the chat started; the agent, model and thinking effort next to it can be changed any time',
   '{name}（角色）': '{name} (role)',
   '跟随角色「{name}」': 'Follow role “{name}”',
-  '对话用的 Agent（默认跟随角色，随时能换）':
-    'Agent for this chat (follows the role by default, can be changed any time)',
   '模型换成 {to}（原来 {from}）': 'Model changed to {to} (was {from})',
   '思考强度换成 {to}（原来 {from}）': 'Thinking effort changed to {to} (was {from})',
   '{what}，从下一轮回复开始生效。': '{what}; takes effect from the next reply.',

@@ -429,7 +429,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
     await q.locator('#task-prompt').waitFor({ timeout: 10000 })
     await settle(q)
     await q
-      .locator('.composer-shell:has(#task-prompt) [title="对话用的 Agent"]')
+      .locator('.composer-shell:has(#task-prompt) [aria-label="对话用的 Agent 和模型"]')
       .waitFor({ timeout: 20000 })
       .catch(() => errors.push('引用原路径：输入框一直没读到可用的 CLI'))
     /** 等某张卡片从「查找中」变成路径 + 给定状态 */
