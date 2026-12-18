@@ -27,6 +27,7 @@ import {
   ApiConfig,
   type JsonEdit,
 } from '../shared/accounts.ts'
+import { accountsContract } from '../shared/api-contract/accounts.ts'
 import {
   CliSettings,
   type CliAccounts,
@@ -1248,11 +1249,9 @@ export function accountsApi() {
       .post(
         '/clis/:cli/apply-api',
         guard(async (c) => {
-          const body = (await c.req.json().catch(() => ({}))) as { apiId?: unknown; apiProtocol?: unknown }
-          await applyCliApi(c.req.param('cli'), {
-            apiId: typeof body.apiId === 'string' ? body.apiId : '',
-            apiProtocol: typeof body.apiProtocol === 'string' ? body.apiProtocol : '',
-          })
+          // 字段不对的按空算：对不上已保存的，applyCliApi 自己会拒绝并说明
+          const body = accountsContract.applyCliApi.body.safeParse(await c.req.json().catch(() => ({})))
+          await applyCliApi(c.req.param('cli'), body.success ? body.data : { apiId: '', apiProtocol: '' })
           return c.json({ ok: true as const })
         }),
       )
@@ -1260,13 +1259,7 @@ export function accountsApi() {
       .post(
         '/api-models',
         guard(async (c) => {
-          const p = ApiConfig.pick({
-            name: true,
-            protocol: true,
-            baseUrl: true,
-            apiKey: true,
-            authHeader: true,
-          }).safeParse(await c.req.json())
+          const p = accountsContract.apiModels.body.safeParse(await c.req.json())
           if (!p.success) return c.json({ error: z.prettifyError(p.error) }, 400)
           return c.json({ models: await fetchApiModels(p.data) })
         }),
@@ -1275,9 +1268,7 @@ export function accountsApi() {
       .post(
         '/api-probe',
         guard(async (c) => {
-          const p = ApiConfig.pick({ name: true, protocol: true, baseUrl: true, apiKey: true, authHeader: true })
-            .extend({ model: z.string().trim().min(1) })
-            .safeParse(await c.req.json())
+          const p = accountsContract.apiProbe.body.safeParse(await c.req.json())
           if (!p.success) return c.json({ error: z.prettifyError(p.error) }, 400)
           return c.json(await probeApiModel(p.data))
         }),
@@ -1286,7 +1277,7 @@ export function accountsApi() {
       .post(
         '/api-balance',
         guard(async (c) => {
-          const p = ApiConfig.pick({ name: true, apiKey: true }).safeParse(await c.req.json())
+          const p = accountsContract.apiBalance.body.safeParse(await c.req.json())
           if (!p.success) return c.json({ error: z.prettifyError(p.error) }, 400)
           return c.json(await fetchApiBalance(p.data))
         }),

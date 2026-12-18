@@ -1,5 +1,6 @@
 import { useLive } from '@/lib/live/store'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
+import { useNow } from '@/lib/useNow'
 import {
   BellRing,
   CircleAlert,
@@ -52,11 +53,7 @@ const TONE: Record<DiagTone, string> = {
  */
 export function StatusCard({ task, kids = [] }: { task: Task; kids?: (ChildEntry & { title: string })[] }) {
   // 「已 n 分钟没有新输出」「已运行 3 分钟」要跟着走：半分钟刷一次够了
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(id)
-  }, [])
+  const now = useNow(true, 30_000)
   // 运行时的几项（CLI 存活、后台命令、名下子对话计数）只从服务端给的 live 来
   const live = useLive(task)
   const d = useMemo(() => diagnoseTask(withLiveFacts(task, live), kids, now), [task, live, kids, now])

@@ -4,7 +4,8 @@
  * 输入框就是交回框：挂着「交回给」标签时发送就算交回（见 handBackFor），面板上只留「完成了」「做不了」「跳过」。
  * 设计见 docs/openspec/changes/user-action-wait/design.md
  */
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
+import { useNow } from '@/lib/useNow'
 import { ChevronDown, ChevronUp, Hand, Loader2, X } from 'lucide-react'
 import type { Task } from '@shared/schema'
 import { t } from '@shared/i18n'
@@ -45,12 +46,7 @@ export function useHandBack(task: Pick<Task, 'userActions'>): string {
 
 /** 等了多久每半分钟刷新一次：面板上写着「已等 12 分钟」，不能一直停在打开时的数 */
 function useTick(on: boolean) {
-  const [, set] = useState(0)
-  useEffect(() => {
-    if (!on) return
-    const id = setInterval(() => set((x) => x + 1), 30_000)
-    return () => clearInterval(id)
-  }, [on])
+  useNow(on, 30_000)
 }
 
 /** 输入框里左上角的「交回给：…」标签（ChatComposer 的 above）：点 × 就是普通消息，那件事还挂着 */

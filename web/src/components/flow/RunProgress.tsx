@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useNow } from '@/lib/useNow'
 import { ArrowUpRight } from 'lucide-react'
 import type { Task } from '@shared/schema'
 import { t } from '@shared/i18n'
@@ -45,12 +45,7 @@ export function RunProgress({ task, projectName }: { task?: Task; projectName: s
   const { go } = useNav()
   // 执行中的节点耗时要走表；没在跑时不用定时器
   const live = !!task && runRunning(task)
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!live) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [live])
+  const now = useNow(live)
   if (!task)
     return (
       <p className="p-4 text-body leading-relaxed text-subtle">
