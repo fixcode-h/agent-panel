@@ -236,13 +236,20 @@ await runRealShard(import.meta.filename, async (api) => {
   await sv.locator('.sv-tab[data-sv-tab="stack"]').click()
   await check(p, '功能结构-调用栈', ['剩 0 件提前返回'])
 
-  // 架构页：演示里没装 Archify，给说明和安装入口；点了弹包装弹窗（演示后端读不了 GitHub，弹窗里报错也算打开了）
+  // 架构页：演示里没装 Archify，给说明和安装入口；点了弹包装弹窗（检查环境读不了 GitHub，弹窗里报错也算打开了）
   await sv.locator('.sv-tab[data-sv-tab="page"]').click()
   await check(p, '功能结构-架构页-没装', ['画成一页能点的架构页', 'Archify 还没装', '安装 Archify（官方配方）'])
+  const preview = p
+    .waitForResponse((r) => r.url().includes('/plugins/wrap/preview'), { timeout: 20000 })
+    .catch(() => null)
   await sv.getByRole('button', { name: '安装 Archify（官方配方）' }).click()
   await p
     .getByRole('dialog', { name: '从 GitHub 包装插件' })
     .waitFor({ timeout: 10000 })
     .catch(() => errors.push('功能结构：点「安装 Archify」没有弹出包装弹窗'))
   await check(p, '功能结构-安装Archify弹窗')
+  await preview
+  await p.waitForTimeout(200)
+  // 预览要读 GitHub：检查环境里读不到时接口回 400、弹窗里报错，这也算打开了（见上），不当成页面出错
+  for (let i = errors.length - 1; i >= 0; i--) if (errors[i].includes('api/plugins/wrap/preview')) errors.splice(i, 1)
 })

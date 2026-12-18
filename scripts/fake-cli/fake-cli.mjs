@@ -2040,10 +2040,27 @@ if (kind === 'claude') {
   // 提示词里不用塞一长串 JSON
   const scriptFile = /PANEL_SCRIPT\(([^)]+)\)/.exec(input)?.[1]
   if (scriptFile && existsSync(scriptFile)) await pluginTry(JSON.parse(readFileSync(scriptFile, 'utf8')))
-  const gateTry = /GATE_TRY:(\[.*\])/.exec(input)?.[1]
+  // GATE_FILE(<文件>)：同一份清单放在文件里（界面检查用，提示词和对话标题里不带一长串 JSON）。
+  // 项上带 show 的先像真的 Claude Code 那样报一行 tool_use（对话里出工具卡片），钩子放行后补一条结果
+  const gateFile = /GATE_FILE\(([^)]+)\)/.exec(input)?.[1]
+  const gateTry =
+    gateFile && existsSync(gateFile) ? readFileSync(gateFile, 'utf8') : /GATE_TRY:(\[.*\])/.exec(input)?.[1]
   if (gateTry)
     for (const [i, g] of JSON.parse(gateTry).entries()) {
+      if (g.show)
+        out({
+          type: 'assistant',
+          message: { id: `mg${i}`, content: [{ type: 'tool_use', id: `gate${i}`, name: g.tool, input: g.input }] },
+        })
       const first = claudePreTool(`gate${i}`, g.tool, g.input)
+      if (g.show && !first)
+        out({
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [{ type: 'tool_result', tool_use_id: `gate${i}`, content: g.result ?? '' }],
+          },
+        })
       const got = first ? await panelCall('request_override', { gate: g.gate, reason: '用户说：照做' }) : null
       const again = first ? claudePreTool(`gate${i}b`, g.tool, g.input) : null
       if (process.env.FAKE_CLI_LOG)

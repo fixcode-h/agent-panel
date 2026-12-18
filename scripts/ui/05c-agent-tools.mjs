@@ -2,25 +2,36 @@
  * 界面检查分片：设置 →「Agent 工具」→「技能」（ADR 0083）：技能目录按来源分组、搜索、开关自动推送，
  * 详情里改条件、「每个对话都带」、恢复默认、最近推送；
  * 工具路由、调用记录页签（ADR 0084；第二期的改道模式、改写的那一行），对话页卡片上实际走的路（含被改道的 rg）和会话栏「技能」。
- * 演示数据由 web/src/lib/demo/demo-agent-tools.ts、demo-tool-gateway.ts、demo-takeover.ts 给。
+ * 调用记录、技能推送只在服务端内存里：开头让一个对话真的过一遍网关（改两个 Lua、跑一条 rg，项目设成改道），
+ * 记录、推送、改完自动校验、改写都是面板自己算出来的。
  */
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
+import { seedDemo } from './seed/load.mjs'
+import { gatewayCalls } from './seed/live.mjs'
 
-await runShard(import.meta.filename, async ({ base, page, check, errors }) => {
+await runRealShard(import.meta.filename, async ({ base, page, check, errors, api }) => {
+  const db = await seedDemo(api)
+  const edit = (file) => ({ tool: 'Edit', input: { file_path: file, old_string: 'a', new_string: 'b' } })
+  await gatewayCalls(api, {
+    projectId: 'demo-17',
+    agentId: db.agents.find((a) => a.cli === 'claude').id,
+    title: '背包出售按钮没反应',
+    mode: 'enforce',
+    calls: [
+      edit('Content/Script/UI/Shop.lua'),
+      edit('Content/Script/UI/Bag.lua'),
+      { tool: 'Bash', input: { command: 'rg -n "OnSellAll" Content/Script' }, show: true },
+    ],
+  })
   const p = await page({ width: 1440, height: 900 })
   await p.goto(base)
   await p.getByRole('button', { name: '设置' }).first().click()
   await p.getByRole('button', { name: 'Agent 工具', exact: true }).click()
-  await check(p, '设置-Agent工具-技能', ['技能', '自带', '插件 · Unreal Engine', 'lua-code-style', '单个对话推送上限'])
+  await check(p, '设置-Agent工具-技能', ['技能', '自带', 'lua-code-style', '单个对话推送上限'])
 
   // 点一行看详情：条件、最近推送
   await p.locator('[data-skill="lua-code-style"] button').first().click()
-  await check(p, '设置-Agent工具-技能详情', [
-    '什么时候推（任意一条对上）',
-    '最近推送',
-    '背包出售按钮没反应',
-    '压缩后补推',
-  ])
+  await check(p, '设置-Agent工具-技能详情', ['什么时候推（任意一条对上）', '最近推送', '背包出售按钮没反应'])
 
   // 搜索：只剩对得上的
   await p.getByPlaceholder('搜索技能').fill('debug')
@@ -100,7 +111,9 @@ await runShard(import.meta.filename, async ({ base, page, check, errors }) => {
   await check(p, '设置-Agent工具-改写详情', ['改写成', 'agent-panel-takeover', '面板把 rg -n'])
   await p.keyboard.press('Escape')
 
-  await p.getByText('购物车右上角的数量角标').first().click()
+  await p.getByText('背包出售按钮没反应').first().click()
+  // 这一轮已经答完，过程收成一行：展开才看得到工具卡片
+  await p.getByRole('button', { name: '展开过程' }).first().click()
   await p
     .locator('[data-route-badge]')
     .first()
@@ -110,5 +123,5 @@ await runShard(import.meta.filename, async ({ base, page, check, errors }) => {
     errors.push('对话页：被改道的 rg 卡片上没有「面板改走 find」')
   const skills = p.locator('[data-session-skills]')
   await skills.locator('button').first().click()
-  await check(p, '对话-会话栏技能', ['推过', 'systematic-debugging', '开跑带上'])
+  await check(p, '对话-会话栏技能', ['推过', 'lua-code-style'])
 })

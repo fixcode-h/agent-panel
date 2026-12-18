@@ -250,7 +250,9 @@ async function runChecks({ base, prefix, fn, real = false }) {
       if (m.type() !== 'error') return
       // 外部资源（GitHub 的版本列表、字体）加载失败和页面本身无关：CI 的机器共用 IP，GitHub 接口常被限流返回 403
       if (/^Failed to load resource/.test(m.text()) && !m.location().url.startsWith(base)) return
-      errors.push(`控制台错误：${m.text()}`)
+      // 资源加载失败的原话里没有地址：带上是哪个请求，失败了才知道查哪
+      const where = /^Failed to load resource/.test(m.text()) ? `（${m.location().url.slice(base.length)}）` : ''
+      errors.push(`控制台错误：${m.text()}${where}`)
     })
     return p
   }

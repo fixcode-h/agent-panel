@@ -3,6 +3,7 @@
  * 往数据里塞一条是点不动的。这里让假 CLI 真的跑到那一步停下，返回等着的那个对话。
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import path from 'node:path'
 
 let seq = 0
@@ -130,4 +131,65 @@ export async function backgroundJobs(api, { projectId, agentId, jobs }) {
     },
     { label: '后台命令跑起来', timeout: 60000 },
   )
+}
+
+/**
+ * 让一个对话真的过一遍工具网关：假 CLI 按清单逐个跑工具前钩子（GATE_FILE），调用记录、技能推送、改完自动校验、
+ * 改道都是面板自己算出来的。calls: [{ tool, input, show?, result? }]，show 的在对话里有工具卡片。
+ * mode 给了就先把这个项目的网关设成它，跑完恢复成跟随全局。返回跑完的对话
+ */
+export async function gatewayCalls(api, { projectId, agentId, title, calls, mode }) {
+  const file = path.join(api.tmp, `ui-gate-${++seq}.json`)
+  writeFileSync(file, JSON.stringify(calls.map((c) => ({ gate: 'ui', ...c }))))
+  const setMode = (m) => api.call('PUT', '/tool-gateway/settings', { project: { id: projectId, mode: m } })
+  if (mode) await setMode(mode)
+  const task = await api.call('POST', '/tasks', {
+    projectId,
+    mode: 'agent',
+    agentId,
+    prompt: `${title} GATE_FILE(${file})`,
+  })
+  const done = await api.waitFor(
+    async () => {
+      const t = await api.call('GET', `/tasks/${task.id}`)
+      return t.status === 'running' ? null : t
+    },
+    { label: `「${title}」过完网关`, timeout: 60000 },
+  )
+  if (mode) await setMode(null)
+  return done
+}
+
+/**
+ * 起一个真的外部 MCP 服务（HTTP，只在本机）：`/mcp` 答 initialize、tools/list、tools/call，`/old` 一律 405
+ * （面板的客户端不支持的旧协议长这样）。返回 { url, oldUrl, close }
+ */
+export async function fakeMcpServer(tools) {
+  const server = createServer((req, res) => {
+    if (!req.url.startsWith('/mcp')) return void res.writeHead(405).end()
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      const msg = body ? JSON.parse(body) : {}
+      if (req.method !== 'POST' || msg.id === undefined) return void res.writeHead(202).end()
+      const result =
+        msg.method === 'initialize'
+          ? {
+              protocolVersion: msg.params?.protocolVersion ?? '2025-03-26',
+              capabilities: { tools: {} },
+              serverInfo: { name: 'ui-fake', version: '1' },
+            }
+          : msg.method === 'tools/list'
+            ? { tools: tools.map((name) => ({ name, description: name, inputSchema: { type: 'object' } })) }
+            : msg.method === 'tools/call'
+              ? { content: [{ type: 'text', text: `${msg.params?.name} 的结果` }] }
+              : {}
+      res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }))
+    })
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const at = `http://127.0.0.1:${server.address().port}`
+  return { url: `${at}/mcp`, oldUrl: `${at}/old`, close: () => server.close() }
 }

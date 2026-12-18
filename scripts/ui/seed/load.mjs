@@ -99,6 +99,26 @@ const PLACEHOLDER_WORKTREE = '/tmp/wt'
 let bugWorktree = ''
 
 /** 建项目目录，返回要替换进数据里的东西 */
+/** 几个 Lua 脚本：工具网关改道（面板的查找补声明）、改完自动校验要真的有文件可找可查 */
+function writeLua(dir) {
+  // 导表工具试运行真的会跑它
+  mkdirSync(path.join(dir, 'tools'), { recursive: true })
+  writeFileSync(
+    path.join(dir, 'tools/export_tables.py'),
+    'import sys\nprint("读取 Design/Tables…")\nprint("导出", " ".join(sys.argv[1:]))\nprint("处理完成：12 项，0 个错误")\n',
+  )
+  const ui = path.join(dir, 'Content/Script/UI')
+  mkdirSync(ui, { recursive: true })
+  writeFileSync(
+    path.join(ui, 'Bag.lua'),
+    'local Bag = {}\n\nfunction Bag:OnSellAll()\n  for _, item in ipairs(self.items) do\n    self:Sell(item)\n  end\nend\n\nreturn Bag\n',
+  )
+  writeFileSync(
+    path.join(ui, 'Shop.lua'),
+    'local Shop = {}\n\nfunction Shop:Open(bag)\n  self.sellAll.OnClicked:Add(function()\n    bag:OnSellAll()\n  end)\nend\n\nreturn Shop\n',
+  )
+}
+
 function makeRepos(home) {
   let cart = null
   for (const [rel, [current, ...others]] of Object.entries(REPOS)) {
@@ -107,6 +127,7 @@ function makeRepos(home) {
     const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' })
     git('init', '-q', '-b', current)
     writeFileSync(path.join(dir, 'README.md'), `# ${path.basename(rel)}\n`)
+    if (rel === 'code/web-shop') writeLua(dir)
     git('add', '.')
     git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init')
     for (const b of others) git('branch', b)
@@ -206,7 +227,44 @@ export async function seedDemo(api, patch) {
   patch?.(db)
   await importData(api, db)
   await addExperience(api, db)
+  await addCustomTools(api, db)
   return db
+}
+
+/**
+ * 自建工具和程序位置（管理页、斜杠菜单、改完 Lua 自动校验都看它）：工具是项目文档目录和数据目录里一个工具一个文件，
+ * 直接放文件（走保存接口会把版本和历史重置）。luac 是一个假的：文件名带 Shop 的报一处语法错，校验那一行才有内容；
+ * 程序位置留一条文件不在了的，看界面怎么标
+ */
+async function addCustomTools(api, db) {
+  const tools = path.join(demoHome(api), 'tools')
+  mkdirSync(tools, { recursive: true })
+  const luac = path.join(tools, 'luac')
+  writeFileSync(
+    luac,
+    `#!/bin/sh\nfor f; do case "$f" in *Shop*) echo "luac: $f:12: unexpected symbol near 'end'" >&2; exit 1;; esac; done\n`,
+    { mode: 0o755 },
+  )
+  const exporter = path.join(tools, 'TableExporter.exe')
+  writeFileSync(exporter, '')
+  const entries = JSON.parse(readFileSync(path.join(import.meta.dirname, 'custom-tools.json'), 'utf8'))
+  const put = (dir, tool) => {
+    const run = { ...tool.run, command: tool.run.command.replace(/^luac /, `${luac} `) }
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, `${tool.id}.json`), JSON.stringify({ ...tool, run }, null, 2))
+  }
+  const programs = [
+    { name: 'luac', path: luac, note: 'Lua 5.4 语法检查', at: '2026-11-26T03:10:00.000Z', by: '修复背包出售按钮' },
+    { name: 'TableExporter', path: exporter, note: '导表，单表加 -sheet', at: '2026-11-25T08:00:00.000Z', by: '我' },
+    { name: 'texconv', path: '/opt/old-tools/texconv', note: '', at: '2026-11-10T02:00:00.000Z', by: '贴图压缩' },
+  ]
+  const byProject = { '': programs }
+  for (const p of db.projects) {
+    const where = await api.call('GET', `/custom-tools?projectId=${p.id}`)
+    for (const e of entries) put(e.scope === 'project' ? where.projectDir : where.globalDir, e.tool)
+    byProject[p.id] = programs
+  }
+  writeFileSync(path.join(api.dataDir, 'program-paths.json'), JSON.stringify(byProject, null, 2))
 }
 
 /**
