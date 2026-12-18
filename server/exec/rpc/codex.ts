@@ -53,6 +53,15 @@ async function checkPanelHooks(ctx: RpcContext, cwd: string) {
 }
 
 /**
+ * 开始一段思考：记下正开着的推理条目，并按新的一次模型请求重新计时。推理摘要可能要等想完才给，
+ * 高强度时半分钟以上什么都不流，不能按「输出到一半停了」的短时限报没响应（2026-12-18 用户报）。审查时不报
+ */
+function thinkStart(open: Set<string>, id: string, ctx?: { emit: (ev: CliEvent) => void }) {
+  open.add(id)
+  ctx?.emit({ type: 'request_start' })
+}
+
+/**
  * Codex 用 `codex app-server`（stdin / stdout 上的 JSON-RPC）执行。
  * 流程：initialize → thread/start（续接时 thread/resume，分叉时 thread/fork）→ turn/start
  * （压缩时 thread/compact/start，审查时 review/start）→ 收通知直到 turn/completed。
@@ -431,7 +440,7 @@ export function codexAdapter(
         return
       case 'item/started':
         if (p.item?.id) itemStart.set(p.item.id, Date.now())
-        if (p.item?.type === 'reasoning' && p.item.id) openReasoning.add(p.item.id)
+        if (p.item?.type === 'reasoning' && p.item.id) thinkStart(openReasoning, p.item.id, review ? undefined : ctx)
         // 新的一段回复开始，之前的段落要和它分开；同一条回复重复的 item/started 不算新段落
         if (p.item?.type === 'agentMessage' && !startedMsgs.has(p.item.id)) {
           if (p.item.id) startedMsgs.add(p.item.id)

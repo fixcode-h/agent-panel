@@ -499,7 +499,9 @@ async function invoke(
 
   const emit = (ev: CliEvent) => {
     if (ev.type !== 'ask') return o.onEvent(ev)
-    if (ev.kind === 'question' && answerHere(o, ev)) return
+    // 就地答了（「提问」关着）：CLI 拿到回答后重新发一次模型请求，从这里按「刚交出去」重新计时。
+    // 不然沿用答之前「输出到一半」的 30 秒，高强度思考的模型想半分钟就被标成没响应（2026-12-18 用户报）
+    if (ev.kind === 'question' && answerHere(o, ev)) return o.onEvent({ type: 'request_start' })
     return o.onAsk ? o.onAsk(ev) : o.onEvent(ev)
   }
 
