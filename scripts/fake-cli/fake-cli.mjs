@@ -1395,9 +1395,24 @@ const assistText = () => {
   const json = (input.includes('不符合要求') && pick('FAKE_JSON2')) || pick('FAKE_JSON') || '{}'
   return `这是按你的要求生成的配置。\n\n\`\`\`json\n${json}\n\`\`\``
 }
+/** 预先放好回答的几种对话：提示词里的标志 → 回答文件名（AI 初始化项目、从项目教训里提取全局教训） */
+const PRESET_REPLIES = [
+  ['初始化这个项目', 'project-init'],
+  ['提取全局教训', 'global-lessons'],
+]
+const presetReply = () => {
+  for (const [mark, name] of PRESET_REPLIES) {
+    const file = path.join(homedir(), '.fake-cli-replies', `${name}.md`)
+    if (input.includes(mark) && existsSync(file)) return readFileSync(file, 'utf8')
+  }
+  return null
+}
 // 回复按当前 input 算：RPC 保活时同一进程会跑下一轮，input 已经换成新的那句
 const turnReply = () => {
   if (titleFor !== null) return `「${titleFor}·AI」`
+  // 提示词整段是面板拼的、界面检查塞不进关键字的几种对话：看用户目录里有没有预先放好的回答（~/.fake-cli-replies/<名字>.md）
+  const preset = presetReply()
+  if (preset !== null) return preset
   if (input.startsWith('你是「Agent 面板」里的配置助手')) return assistText()
   // FAKE_EMPTY：只回一句「我先…」就收尾（复现模型只报准备语、不调工具）。
   // 用来测面板照常收尾、不再按文字猜「没做完」去催；连工具都不发（emptyTurn），否则这条回复就不只是一句话。
@@ -1613,7 +1628,7 @@ if (input.startsWith('你在帮忙优化项目根目录下的说明文件') && k
 // 带 FAKE_JSON2: 时，收到「不符合要求」的重试提示后改用它，用来测试自动修正
 // Pi 走下面的正常流程（先调工具再回复），用来测工具行在 AI 创建里也会结束
 if (input.startsWith('你是「Agent 面板」里的配置助手') && kind !== 'pi') {
-  const text = assistText()
+  const text = presetReply() ?? assistText()
   if (kind === 'claude') {
     out({ type: 'system', subtype: 'init', session_id: session, model: 'claude-fake', cwd: process.cwd() })
     out({ type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text }] } })

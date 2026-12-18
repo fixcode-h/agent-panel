@@ -8,6 +8,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { zip } from '../../../server/zip.ts'
 
 const SEED = path.join(import.meta.dirname, 'demo-db.json')
 /** 预置数据里项目路径的前缀：装进去时换成这次临时建出来的真实目录 */
@@ -127,6 +128,72 @@ const PLACEHOLDER_WORKTREE = '/tmp/wt'
 let bugWorktree = ''
 
 /** 建项目目录，返回要替换进数据里的东西 */
+const xmlEsc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const colName = (i) =>
+  (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + (i % 26))
+
+/** 拼一个最小的 xlsx（每个格子都是内联字符串）：服务端真的解析它，文件窗口才有各张表可看 */
+function xlsx(sheets) {
+  const part = (name, text) => ({ name, data: Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>${text}`) })
+  const ns = 'http://schemas.openxmlformats.org'
+  const rel = `${ns}/officeDocument/2006/relationships`
+  const sheetXml = (rows) =>
+    `<worksheet xmlns="${ns}/spreadsheetml/2006/main"><sheetData>${rows
+      .map(
+        (cells, r) =>
+          `<row r="${r + 1}">${cells
+            .map((v, c) => `<c r="${colName(c)}${r + 1}" t="inlineStr"><is><t>${xmlEsc(v)}</t></is></c>`)
+            .join('')}</row>`,
+      )
+      .join('')}</sheetData></worksheet>`
+  return zip([
+    part(
+      '[Content_Types].xml',
+      `<Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>`,
+    ),
+    part(
+      '_rels/.rels',
+      `<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    ),
+    part(
+      'xl/workbook.xml',
+      `<workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${rel}"><sheets>${sheets
+        .map((s, i) => `<sheet name="${xmlEsc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+        .join('')}</sheets></workbook>`,
+    ),
+    part(
+      'xl/_rels/workbook.xml.rels',
+      `<Relationships xmlns="${ns}/package/2006/relationships">${sheets
+        .map((_, i) => `<Relationship Id="rId${i + 1}" Type="${rel}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`)
+        .join('')}</Relationships>`,
+    ),
+    ...sheets.map((s, i) => part(`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s.rows))),
+  ])
+}
+
+/**
+ * 项目里的文件（文件面板、文件窗口、@ 找文件都读它）：清单和内容是演示项目「示例商店」那一份，xlsx 现拼。
+ * 提交之后再留几处没提交的改动，文件树上的版本状态才有东西可看：改了两个、暂存了一个新文件、一个没跟踪的、删了一个
+ */
+function writeProjectFiles(dir) {
+  const { files, sheets } = JSON.parse(readFileSync(path.join(import.meta.dirname, 'project-files.json'), 'utf8'))
+  const write = (rel, data) => {
+    mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
+    writeFileSync(path.join(dir, rel), data)
+  }
+  for (const [rel, text] of Object.entries(files)) write(rel, sheets[rel] ? xlsx(sheets[rel]) : text)
+  return {
+    // 第一次提交前：这两个先不进提交
+    beforeCommit: (git) => git('rm', '-q', '--cached', 'src/components/CartBadge.tsx', 'src/pages/OrderList.tsx'),
+    afterCommit: (git) => {
+      git('add', 'src/components/CartBadge.tsx')
+      for (const rel of ['src/api/cart.ts', 'src/store/cart.ts'])
+        writeFileSync(path.join(dir, rel), `${files[rel]}\n// 还没提交的改动\n`)
+      rmSync(path.join(dir, 'tests/cart.test.ts'))
+    },
+  }
+}
+
 /** 几个 Lua 脚本：工具网关改道（面板的查找补声明）、改完自动校验要真的有文件可找可查 */
 function writeLua(dir) {
   // 导表工具试运行真的会跑它
@@ -156,13 +223,16 @@ function makeRepos(home) {
     git('init', '-q', '-b', current)
     writeFileSync(path.join(dir, 'README.md'), `# ${path.basename(rel)}\n`)
     if (rel === 'code/web-shop') writeLua(dir)
+    const dirty = rel === 'code/web-shop' ? writeProjectFiles(dir) : null
     git('add', '.')
+    dirty?.beforeCommit(git)
     git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init')
     for (const b of others) git('branch', b)
     if (rel === 'code/web-shop') {
       bugWorktree = makeBugWorktree(dir, git)
       cart = makeCartBadgeWorktree(dir, git)
     }
+    dirty?.afterCommit(git)
   }
   return cart
 }
