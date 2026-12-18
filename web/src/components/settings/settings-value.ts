@@ -2,7 +2,7 @@ import type { CliSettings, Settings } from '@shared/schema'
 import { mergeCliEnv } from '@shared/settings'
 import { splitArgs } from '@/lib/utils'
 import { textToEnv, type toDraft } from '@/components/settings/CliSection'
-import type { GeneralChecks, GeneralDraft } from '@/components/settings/general-draft'
+import { generalValues, type GeneralChecks, type GeneralDraft } from '@/components/settings/general-draft'
 
 /** 设置页上由各分区编辑、一起自动保存的几块（「常规」和 CLI 草稿另算，见 GeneralDraft、useCliDrafts） */
 export type SettingsForm = Pick<
@@ -56,46 +56,26 @@ export function buildSettings({
   cli: { cliOrder: string[]; defCli: string; drafts: ReturnType<typeof toDraft> }
 }): Settings {
   return {
+    // 「常规」页一项一个输入框 / 开关的那些：有哪些、怎么取值都按 shared/setting-fields/general.ts 的登记
+    ...generalValues(g, c, initial),
     defaultsVersion: initial.defaultsVersion,
     plugins: initial.plugins,
-    openBrowser: g.openBrowser,
-    requireToken: g.requireToken,
-    askUserDefault: g.askUserDefault,
-    bugAuthor: g.bugAuthor,
-    bugBar: g.bugBar,
-    userName: g.userName.trim(),
-    developerMode: g.developerMode,
     elementPicker: form.elementPicker,
-    shell: g.shell,
     proxy: form.proxy.trim(),
     networkProxyEnabled: form.networkProxyEnabled,
     githubSources: form.githubSources,
     autoCheckUpdates: form.autoCheckUpdates,
-    contentWidth: g.contentWidth,
     appearance: form.appearance,
-    fileFormat: g.fileFormat,
-    language: g.language,
     cliOrder: cli.cliOrder,
-    stepTimeoutMinutes: c.timeout.ok ? c.timeout.n : initial.stepTimeoutMinutes,
-    idleTimeoutMinutes: c.idle.ok ? c.idle.n : initial.idleTimeoutMinutes,
-    childIdleAskMinutes: c.childAsk.ok ? c.childAsk.n : initial.childIdleAskMinutes,
     grantRemember: form.grantRemember,
-    presenceGraceMinutes: c.presence.ok ? c.presence.n : initial.presenceGraceMinutes,
-    childDoneKeepMinutes: c.childKeep.ok ? c.childKeep.n : initial.childDoneKeepMinutes,
-    autoArchiveDays: c.archive.ok ? c.archive.n : initial.autoArchiveDays,
-    reclaimIdleCli: g.reclaim,
     // 在设置 →「数据」的保活列表里改，这里沿用原来的值
     lowMemoryReleasePercent: initial.lowMemoryReleasePercent,
-    resumeAfterRestart: g.resumeRestart,
     convWait: live?.convWait ?? initial.convWait, // ConvWaitGroup 自己保存，同上
     summary: live?.summary ?? initial.summary, // SummarySettingsSection 自己保存，同上
     quotaResume: live?.quotaResume ?? initial.quotaResume, // QuotaResumeGroup 自己保存：带上最新的，别把旧值写回去
-    backgroundLimit: c.bg.ok ? c.bg.n : initial.backgroundLimit,
-    inlineFileKB: c.inline.ok ? c.inline.n : initial.inlineFileKB,
     // 内存采样间隔在设置 →「数据」里改，这里沿用原来的值
     memorySampleSeconds: initial.memorySampleSeconds,
     experience: initial.experience, // 在设置 →「经验」里改（ExperienceSection 自己保存）
-    longPasteChars: c.paste.ok ? c.paste.n : initial.longPasteChars,
     defaultCli: cli.defCli,
     clis: Object.fromEntries(
       Object.entries(cli.drafts).map(([id, d]) => [

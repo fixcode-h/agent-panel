@@ -27,7 +27,9 @@ async function until(cond: () => boolean, what: string, ms = PERSIST_WAIT_TIMEOU
     // rename 换名的瞬间 Windows 上读文件可能报 EPERM / EBUSY：当作还没写完，下一轮再读
     try {
       if (cond()) return
-    } catch {}
+    } catch {
+      // 条件还没满足时可能抛错：接着等
+    }
     if (Date.now() > end) assert.fail(`等了 ${ms}ms 仍未成立：${what}`)
     await new Promise((r) => setTimeout(r, PERSIST_WAIT_INTERVAL_MS))
   }

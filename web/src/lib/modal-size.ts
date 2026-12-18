@@ -116,5 +116,7 @@ export function readModalSize(storage: ModalSizeStorage, key: string): DialogSiz
 export function writeModalSize(storage: ModalSizeStorage, key: string, size: DialogSize): void {
   try {
     storage.setItem(MODAL_SIZE_STORAGE_PREFIX + key, JSON.stringify({ w: Math.round(size.w), h: Math.round(size.h) }))
-  } catch {}
+  } catch {
+    // 存储不可用（隐私模式、满了）：这次不记
+  }
 }

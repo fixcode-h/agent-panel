@@ -20,6 +20,7 @@ import { StepSection } from './StepSection'
 import { Segmented } from '@/components/ui/segmented'
 import { t } from '@shared/i18n'
 import { NeedsButton, RunNeeds } from './RunNeeds'
+import { local } from '@/lib/prefs'
 
 // 流程图画布（@xyflow）只在切到「流程图」时才加载，看输出的时候不拖慢打开
 const TaskFlow = lazy(() => import('./TaskFlow').then((m) => ({ default: m.TaskFlow })))
@@ -31,16 +32,14 @@ export function useRunTab(initial?: RunTab) {
   const [tab, setTab] = useState<RunTab>(() => {
     if (initial) return initial
     try {
-      return localStorage.getItem(RUN_TAB_KEY) === 'flow' ? 'flow' : 'output'
+      return local.get(RUN_TAB_KEY) === 'flow' ? 'flow' : 'output'
     } catch {
       return 'output'
     }
   })
   const pick = (v: RunTab) => {
     setTab(v)
-    try {
-      localStorage.setItem(RUN_TAB_KEY, v)
-    } catch {}
+    local.set(RUN_TAB_KEY, v)
   }
   return [tab, pick] as const
 }

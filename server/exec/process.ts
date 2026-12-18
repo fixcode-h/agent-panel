@@ -134,13 +134,17 @@ export function killTree(pid: number, force = false) {
   }
   try {
     process.kill(-pid, force ? 'SIGKILL' : 'SIGTERM')
-  } catch {}
+  } catch {
+    // 进程已经退出、或者没权限结束它：不用管
+  }
   if (force) return
   setTimeout(() => {
     if (isAlive(pid)) log.info('exec', 'SIGTERM 没结束进程组，补 SIGKILL', { pid })
     try {
       process.kill(-pid, 'SIGKILL')
-    } catch {}
+    } catch {
+      // 进程已经退出、或者没权限结束它：不用管
+    }
   }, 3000).unref()
 }
 
@@ -166,13 +170,17 @@ export async function killTreeDeep(pid: number) {
   for (const k of rest)
     try {
       process.kill(k, 'SIGTERM')
-    } catch {}
+    } catch {
+      // 进程已经退出、或者没权限结束它：不用管
+    }
   if (!rest.length) return
   setTimeout(() => {
     for (const k of rest)
       try {
         process.kill(k, 'SIGKILL')
-      } catch {}
+      } catch {
+        // 进程已经退出、或者没权限结束它：不用管
+      }
   }, 3000).unref()
 }
 
@@ -181,12 +189,16 @@ export function killTreeSync(pid: number) {
   if (isWin) {
     try {
       nodeSpawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000 })
-    } catch {}
+    } catch {
+      // 进程已经退出、或者没权限结束它：不用管
+    }
     return
   }
   try {
     process.kill(-pid, 'SIGKILL')
-  } catch {}
+  } catch {
+    // 进程已经退出、或者没权限结束它：不用管
+  }
 }
 
 /**
@@ -199,7 +211,9 @@ export function killAllProcesses() {
     // taskkill 有时先结束了父进程；再兜底结束一次直接子进程
     try {
       child.kill('SIGKILL')
-    } catch {}
+    } catch {
+      // 进程已经退出、或者没权限结束它：不用管
+    }
   }
   live.clear()
   // 进程都停了再清登记：万一上面没杀干净，登记留着下次启动还能照着认出来

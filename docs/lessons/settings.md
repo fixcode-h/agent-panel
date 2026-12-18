@@ -1,5 +1,5 @@
 ---
-paths: server/tasks/**, shared/test-steps.ts, shared/test-steps.test.ts, web/src/components/projects/**, docs/agent-test-steps.md, scripts/e2e/12-parent-tests.mjs, scripts/ui/07-projects.mjs
+paths: server/tasks/**, shared/test-steps.ts, shared/test-steps.test.ts, web/src/components/projects/**, docs/agent-test-steps.md, scripts/e2e/12-parent-tests.mjs, scripts/ui/07-projects.mjs, shared/setting-fields/**, shared/settings-schema.ts, web/src/components/settings/general-draft.ts, web/src/components/settings/settings-value.ts, server/app-actions/settings.ts
 ---
 
 # 项目设置
@@ -27,3 +27,9 @@ paths: server/tasks/**, shared/test-steps.ts, shared/test-steps.test.ts, web/src
 - 规则：步骤按改动的文件类型筛，所有项目通用：改 C++ 才编 C++，只改 Lua 只跑 `luac -p`，只改配置、表格、资源、文档不编译。认得出类型的编译 / 语法检查命令没填 `appliesTo` 时按命令推断（`shared/test-steps.ts` 的 `commandGlobs`），`always` 也不例外；有改动清单但一条都没命中就不跑，只有清单取不到时才全跑。UE 编译申请（`submit_merge` 的 `build`、`request_build`）走同一份 `buildStepsFor`。
 - 起因：用户 2026-10-31 纠正「只改了 Lua、配置也去编 UE 的 C++」——默认的 `nothingMatched → 跑全部` 兜底、没填适用改动的自建编译步骤、`build` 默认 true 三处都会触发。
 - 防线：`shared/test-steps.test.ts` 的「改了什么才编译什么」。
+
+## 「常规」页加一个数字项或开关，先在登记表里加一行
+
+- 规则：一项一个输入框 / 开关的设置登记在 `shared/setting-fields/general.ts`（范围、默认值、给不给 AI 读写）。schema 里写 `字段: intSetting('字段')`，设置页草稿、输入校验、保存取值、AI 白名单都从登记推，不再各写一遍。设置页上那一行界面还是要自己加。
+- 起因：2026-12-18 重构四期。以前加一个数字项要改 schema、`general-draft.ts`、`settings-value.ts`、`server/app-actions/settings.ts` 四处，范围写两遍。
+- 防线：`shared/setting-fields/general.test.ts`；`buildSettings` 的返回类型（漏了字段类型检查不过）。

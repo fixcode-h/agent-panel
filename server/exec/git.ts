@@ -150,7 +150,9 @@ export async function gitNumstat(cwd: string, ref = '', ignore?: PlacedFiles): P
       const s = await stat(full)
       const n = s.size > 2_000_000 ? 0 : lines(await readFile(full, 'utf8'))
       out[p] = `${n}/0`
-    } catch {}
+    } catch {
+      // 文件不存在或读不了：按没有处理
+    }
   }
   return out
 }

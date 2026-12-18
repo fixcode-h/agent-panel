@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { IconButton } from '@/components/ui/icon-button'
 import { Switch } from '@/components/ui/switch'
+import { local } from '@/lib/prefs'
 
 /** 对话输入框的草稿键：和 TaskView 里 ChatComposer 的 draftKey、useDraft 的前缀一致 */
 const draftKeyOf = (taskId: string) => `chat-draft:task:${taskId}`
@@ -64,9 +65,7 @@ export function AwayCard() {
 
   const redo = (p: AwayPick) => {
     // 输入框里已经有没发的话就不盖掉：用户的草稿比这句提示要紧
-    try {
-      if (!localStorage.getItem(draftKeyOf(p.taskId))) localStorage.setItem(draftKeyOf(p.taskId), awayRedoDraft(p))
-    } catch {}
+    if (!local.get(draftKeyOf(p.taskId))) local.set(draftKeyOf(p.taskId), awayRedoDraft(p))
     go(p.projectId ? { page: 'projects', id: p.projectId, sub: p.taskId } : { page: 'chat', id: p.taskId })
   }
 

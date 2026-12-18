@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { local } from '@/lib/prefs'
 
 /**
  * 每个设计（或别的范围）各自记住的设置：存在浏览器里，键是 `<base>:<scope>`。
@@ -15,10 +16,10 @@ export function useScopedSetting<T>(
 ) {
   const load = () => {
     try {
-      const own = localStorage.getItem(`${base}:${scope}`)
-      const v = own !== null ? read(own) : initial ? initial() : read(localStorage.getItem(base))
+      const own = local.get(`${base}:${scope}`)
+      const v = own !== null ? read(own) : initial ? initial() : read(local.get(base))
       // 第一次打开就记下来：之后在别的设计里改了，这里也不跟着变
-      if (own === null) localStorage.setItem(`${base}:${scope}`, write(v))
+      if (own === null) local.set(`${base}:${scope}`, write(v))
       return v
     } catch {
       return initial ? initial() : read(null)
@@ -33,10 +34,8 @@ export function useScopedSetting<T>(
   }
   const set = (v: T) => {
     setValue(v)
-    try {
-      localStorage.setItem(`${base}:${scope}`, write(v))
-      localStorage.setItem(base, write(v))
-    } catch {}
+    local.set(`${base}:${scope}`, write(v))
+    local.set(base, write(v))
   }
   return [value, set] as const
 }

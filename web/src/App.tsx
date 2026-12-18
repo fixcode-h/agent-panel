@@ -29,6 +29,7 @@ import { cn } from '@/lib/utils'
 import { loadPlugins, usePluginPages } from '@/plugins/registry'
 import { KeptPluginPages, useKeptPageShown } from '@/plugins/kept-pages'
 import type { PluginPage } from '@/plugins/sdk'
+import { local } from '@/lib/prefs'
 
 // 不常用、又带着大依赖（流程图画布、设置里的各种表单）的页面按需加载，首次打开更快
 const AgentsPage = lazy(() => import('@/pages/AgentsPage').then((m) => ({ default: m.AgentsPage })))
@@ -82,9 +83,7 @@ function useTheme() {
   const toggle = () => {
     const next = !dark
     document.documentElement.classList.toggle('dark', next)
-    try {
-      localStorage.setItem('theme', next ? 'dark' : 'light')
-    } catch {}
+    local.set('theme', next ? 'dark' : 'light')
     setDark(next)
   }
   return [dark, toggle] as const

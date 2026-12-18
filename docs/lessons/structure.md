@@ -49,3 +49,9 @@ paths: server/**, shared/**, web/src/**, scripts/structure-check.mjs, scripts/st
 
 - 规则：界面要跟着服务端变化时，用已有的推送（`web/src/lib/task-stream.ts`、服务端的 `onTaskChange`），没有合适的就扩展推送，不在组件里加 `setInterval` 拉接口。走表用 `web/src/lib/useNow.ts`。确实只能定时的（比如外部进程没有事件），在那一行写 `interval-ok: 原因`。
 - 防线：结构检查（`setInterval` 数）。
+
+## catch 里什么都不做时写明为什么
+
+- 规则：不留空的 `catch {}`。确实可以不管的错（进程已经退出、文件不在、存的内容不是合法 JSON），在 catch 里写一行注释说清楚「什么情况会到这里、为什么可以不管」；说不清的就不该吞，至少记日志或者让它抛出去。浏览器里记偏好走 `web/src/lib/prefs` 的 `local.*`，它自己兜住了存储不可用的情况，外面不用再包 `try`。
+- 起因：2026-12-18 重构四期盘点，91 处空 catch 里有 29 处只是包着 localStorage 读写（改走 `local.*` 后去掉），其余补了原因；同一次把 89 处裸 `localStorage` 收到 6 处（剩下的是「写不进时退回内存」这类要自己接住异常的）。
+- 防线：oxlint `no-empty`（`config/.oxlintrc.json`）；结构检查（`localStorage` 数）。

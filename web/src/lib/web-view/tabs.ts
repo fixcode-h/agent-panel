@@ -6,6 +6,7 @@
  * 打开时把右栏切到这个页签，右栏收着的话展开（useWebTabFocus 由对话页接上）。
  */
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
+import { local } from '@/lib/prefs'
 
 export type WebTarget =
   /**
@@ -56,7 +57,7 @@ function read(taskId: string): WebState {
   if (hit) return hit
   let tabs: WebTab[] = []
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY(taskId)) ?? 'null') as { tabs?: WebTab[]; active?: string } | null
+    const raw = JSON.parse(local.get(KEY(taskId)) ?? 'null') as { tabs?: WebTab[]; active?: string } | null
     tabs = Array.isArray(raw?.tabs) ? raw.tabs.filter((x) => x && x.id && x.target) : []
     const s = { ...EMPTY, tabs, active: raw?.active ?? '' }
     states.set(taskId, s)
@@ -69,11 +70,9 @@ function read(taskId: string): WebState {
 
 function write(taskId: string, next: WebState) {
   states.set(taskId, next)
-  try {
-    if (next.tabs.length)
-      localStorage.setItem(KEY(taskId), JSON.stringify({ tabs: next.tabs.map(stripReader), active: next.active }))
-    else localStorage.removeItem(KEY(taskId))
-  } catch {}
+  if (next.tabs.length)
+    local.set(KEY(taskId), JSON.stringify({ tabs: next.tabs.map(stripReader), active: next.active }))
+  else local.remove(KEY(taskId))
   for (const fn of listeners) fn()
 }
 
@@ -216,7 +215,7 @@ const hostOf = (url: string) => {
 
 function readerSites(): string[] {
   try {
-    const v = JSON.parse(localStorage.getItem(READER_KEY) ?? '[]') as unknown
+    const v = JSON.parse(local.get(READER_KEY) ?? '[]') as unknown
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
   } catch {
     return []
@@ -233,9 +232,7 @@ export function setPrefersReader(url: string, on: boolean) {
   const h = hostOf(url)
   if (!h) return
   const next = readerSites().filter((x) => x !== h)
-  try {
-    localStorage.setItem(READER_KEY, JSON.stringify(on ? [...next, h] : next))
-  } catch {}
+  local.set(READER_KEY, JSON.stringify(on ? [...next, h] : next))
 }
 
 /**

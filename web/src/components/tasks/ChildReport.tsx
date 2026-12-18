@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { toastError } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { useDiagnosisWindow } from './diagnosis-window'
+import { local } from '@/lib/prefs'
 
 /**
  * 诊断报告在父对话页上的入口（ADR 0045）：以前「查看报告」只放在子对话里交报告的那一行工具调用上，
@@ -19,8 +20,8 @@ const KEY = (id: string, version: number, tag: string) => `diagnosis-shown:${id}
 /** 标记这一版已经弹过；返回 true 表示是第一次（该弹） */
 export function firstShow(id: string, version: number, tag = ''): boolean {
   try {
-    if (localStorage.getItem(KEY(id, version, tag))) return false
-    localStorage.setItem(KEY(id, version, tag), '1')
+    if (local.get(KEY(id, version, tag))) return false
+    local.set(KEY(id, version, tag), '1')
     return true
   } catch {
     // 浏览器不让存（隐私模式）：不自动弹，入口按钮照样能点

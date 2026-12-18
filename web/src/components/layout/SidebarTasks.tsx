@@ -53,6 +53,7 @@ import { isTaskUnread, useUnreadTasks } from '@/lib/task-unread'
 
 // 行的选中 / 悬停外观和分组标题定义在侧栏部件里（components/ui/sidebar.tsx），这里转出去给设计列表用
 export { SIDEBAR_GROUP_LABEL, SIDEBAR_ROW_OFF, SIDEBAR_ROW_ON } from '@/components/ui/sidebar'
+import { local } from '@/lib/prefs'
 
 /** timeOnly：分组已经写了日期，行里只留时分 */
 export function shortTime(iso: string, timeOnly = false) {
@@ -336,7 +337,7 @@ export function TaskSearch({
 function useFoldedDays() {
   const [v, set] = useState<Set<string>>(() => {
     try {
-      return new Set(JSON.parse(localStorage.getItem('sidebar-chat-days') ?? '[]'))
+      return new Set(JSON.parse(local.get('sidebar-chat-days') ?? '[]'))
     } catch {
       return new Set()
     }
@@ -345,9 +346,7 @@ function useFoldedDays() {
     set((prev) => {
       const next = new Set(prev)
       if (!next.delete(key)) next.add(key)
-      try {
-        localStorage.setItem('sidebar-chat-days', JSON.stringify([...next]))
-      } catch {}
+      local.set('sidebar-chat-days', JSON.stringify([...next]))
       return next
     })
   return [v, toggle] as const

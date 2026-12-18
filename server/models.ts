@@ -295,7 +295,9 @@ export async function piBuiltinModels(def: CliDefinition, command: string, env: 
                 reasoning: !!m.reasoning,
                 ...(m.thinkingLevelMap ? { thinkingLevelMap: m.thinkingLevelMap } : {}),
               })
-      } catch {}
+      } catch {
+        // 读不到或解析不了（文件不在、命令没装、不是合法 JSON）：按没有处理
+      }
     }
     if (files.length) break
   }
@@ -342,7 +344,9 @@ async function piThinkingLevels(def: CliDefinition, command: string, env: NodeJS
           })
         }
       }
-    } catch {}
+    } catch {
+      // 读不到或解析不了（文件不在、命令没装、不是合法 JSON）：按没有处理
+    }
   }
   return (id: string) => {
     const m = known.get(id)
@@ -444,7 +448,9 @@ async function commandCodeCatalog(command: string, env: NodeJS.ProcessEnv) {
       for (const [k, c] of Object.entries(v)) walk(c, Array.isArray(v) ? '' : k, key && !w ? key : prefix)
     }
     walk(p, '', '')
-  } catch {}
+  } catch {
+    // 读不到或解析不了（文件不在、命令没装、不是合法 JSON）：按没有处理
+  }
   return out
 }
 
@@ -492,7 +498,9 @@ async function claudeConfigured(env: NodeJS.ProcessEnv): Promise<CliModel[]> {
     settingsEnv = s.env ?? {}
     if (typeof s.model === 'string' && s.model)
       found.push({ id: s.model, label: s.model, description: t('settings.json 里的默认模型'), isDefault: true })
-  } catch {}
+  } catch {
+    // 读不到或解析不了（文件不在、命令没装、不是合法 JSON）：按没有处理
+  }
   for (const [k, desc] of keys) {
     const v = env[k] || settingsEnv[k]
     if (v) found.push({ id: v, label: v, description: desc })
@@ -512,7 +520,9 @@ async function claudeAuth(command: string, env: NodeJS.ProcessEnv): Promise<'acc
     if (s.apiProvider && s.apiProvider !== 'firstParty') return 'api'
     if (/api.?key/i.test(String(s.authMethod ?? ''))) return 'api'
     if (s.loggedIn) return 'account'
-  } catch {}
+  } catch {
+    // 读不到或解析不了（文件不在、命令没装、不是合法 JSON）：按没有处理
+  }
   return undefined
 }
 

@@ -1,3 +1,4 @@
+import { local } from '@/lib/prefs'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from '@/lib/toast'
 import { Bot, Copy, Download, LayoutTemplate, Plus, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react'
@@ -38,7 +39,7 @@ const UNCATEGORIZED_GROUP = '#uncategorized'
 const COLLAPSED_KEY = 'agents.collapsed'
 function readCollapsed(): string[] {
   try {
-    const v = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]')
+    const v = JSON.parse(local.get(COLLAPSED_KEY) ?? '[]')
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
   } catch {
     return []
@@ -144,7 +145,7 @@ export function AgentsPage() {
   const expandGroup = (key: string) => setCollapsed((ids) => ids.filter((x) => x !== key))
   useEffect(() => {
     try {
-      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed))
+      local.set(COLLAPSED_KEY, JSON.stringify(collapsed))
     } catch {
       // 隐私模式禁用本地存储时只是不记住，不影响折叠
     }

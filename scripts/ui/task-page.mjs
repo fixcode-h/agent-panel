@@ -75,7 +75,9 @@ export async function patchDemoOnce(p, name, patch) {
         new Function('db', `(${src})(db)`)(db)
         localStorage.setItem(k, JSON.stringify(db))
         sessionStorage.setItem(flag, '1')
-      } catch {}
+      } catch {
+        // 存储读不了或演示数据坏了：这一步不改，后面的断言会报出来
+      }
     },
     [DEMO_KEY, `ui-check-patched:${name}`, patch.toString()],
   )

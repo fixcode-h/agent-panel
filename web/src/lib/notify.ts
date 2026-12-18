@@ -7,22 +7,21 @@ import { setBaseTitle } from './page-signal'
 import { useLiveOf } from './live/store'
 import type { TaskLive } from '@shared/live/task-live'
 import { countBusy, initialTitleState, nextTitleState, titleFor, titleWait, type TitleState } from './title-count'
+import { local } from '@/lib/prefs'
 
 const KEY = 'notify-task-done'
 
 export const notifySupported = () => typeof Notification !== 'undefined'
 export function notifyEnabled() {
   try {
-    return notifySupported() && Notification.permission === 'granted' && localStorage.getItem(KEY) !== '0'
+    return notifySupported() && Notification.permission === 'granted' && local.get(KEY) !== '0'
   } catch {
     return false
   }
 }
 /** 打开 / 关闭任务完成通知；打开时向浏览器申请权限，返回最终是否开启 */
 export async function setNotify(on: boolean) {
-  try {
-    localStorage.setItem(KEY, on ? '1' : '0')
-  } catch {}
+  local.set(KEY, on ? '1' : '0')
   if (!on || !notifySupported()) return false
   const p = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission
   return p === 'granted'
@@ -112,7 +111,9 @@ export function useTaskNotifications(tasks: Task[], open: (task: Task) => void) 
             openRef.current(task)
             n.close()
           }
-        } catch {}
+        } catch {
+          // 浏览器不让发通知（权限被收回、不支持）：不影响对话
+        }
     for (const task of tasks) {
       const was = before.get(task.id)
       if (!was) continue
@@ -126,7 +127,9 @@ export function useTaskNotifications(tasks: Task[], open: (task: Task) => void) 
             openRef.current(task)
             n.close()
           }
-        } catch {}
+        } catch {
+          // 浏览器不让发通知（权限被收回、不支持）：不影响对话
+        }
       // 完成以 CLI 完成一轮为准：预热、等下一句、切走后进程退出都不算
       const doneTurn = !!task.turnDoneAt && task.turnDoneAt !== was.done
       const ended = was.status === 'running' && (task.status === 'failed' || task.status === 'stopped')

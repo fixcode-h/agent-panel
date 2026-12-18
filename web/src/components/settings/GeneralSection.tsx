@@ -213,10 +213,10 @@ function GeneralInputGroup({ value, checks, onChange }: GeneralProps) {
         )}
       >
         <NumberField
-          value={value.inlineKB}
-          onChange={(v) => onChange({ inlineKB: v })}
+          value={value.inlineFileKB}
+          onChange={(v) => onChange({ inlineFileKB: v })}
           unit="KB"
-          invalid={!checks.inline.ok}
+          invalid={!checks.inlineFileKB.ok}
           error={t('填 0 到 1024 之间的整数')}
           label={t('附件整份发送的大小（KB）')}
         />
@@ -227,11 +227,11 @@ function GeneralInputGroup({ value, checks, onChange }: GeneralProps) {
         hint={t('输入框里只放这个文件的卡片，消息不会被一大段文字撑满。')}
       >
         <NumberField
-          value={value.longPaste}
-          onChange={(v) => onChange({ longPaste: v })}
+          value={value.longPasteChars}
+          onChange={(v) => onChange({ longPasteChars: v })}
           unit={t('字')}
           empty={t('不转')}
-          invalid={!checks.paste.ok}
+          invalid={!checks.longPasteChars.ok}
           error={t('填 0 到 1000000 之间的整数，0 表示不转')}
           label={t('长文字存成文件（字）')}
         />
@@ -246,11 +246,11 @@ function GeneralRunGroup({ value, checks, onChange }: GeneralProps) {
     <Group title={t('运行')}>
       <Row title={t('单步超时')} desc={t('超时停止这一步，任务记为失败')}>
         <NumberField
-          value={value.timeout}
-          onChange={(v) => onChange({ timeout: v })}
+          value={value.stepTimeoutMinutes}
+          onChange={(v) => onChange({ stepTimeoutMinutes: v })}
           unit={t('分钟')}
           empty={t('不限')}
-          invalid={!checks.timeout.ok}
+          invalid={!checks.stepTimeoutMinutes.ok}
           error={t('填 0 到 1440 之间的整数，0 表示不限制')}
           label={t('单个步骤最长运行时间（分钟）')}
         />
@@ -263,11 +263,11 @@ function GeneralRunGroup({ value, checks, onChange }: GeneralProps) {
         )}
       >
         <NumberField
-          value={value.idle}
-          onChange={(v) => onChange({ idle: v })}
+          value={value.idleTimeoutMinutes}
+          onChange={(v) => onChange({ idleTimeoutMinutes: v })}
           unit={t('分钟')}
           empty={t('不检测')}
-          invalid={!checks.idle.ok}
+          invalid={!checks.idleTimeoutMinutes.ok}
           error={t('填 0 到 1440 之间的整数，0 表示不检测')}
           label={t('没有输出时提醒（分钟）')}
         />
@@ -280,11 +280,11 @@ function GeneralRunGroup({ value, checks, onChange }: GeneralProps) {
         )}
       >
         <NumberField
-          value={value.childAsk}
-          onChange={(v) => onChange({ childAsk: v })}
+          value={value.childIdleAskMinutes}
+          onChange={(v) => onChange({ childIdleAskMinutes: v })}
           unit={t('分钟')}
           empty={t('关闭')}
-          invalid={!checks.childAsk.ok}
+          invalid={!checks.childIdleAskMinutes.ok}
           error={t('填 0 到 1440 之间的整数，0 表示不问')}
           label={t('子对话没有输出时自动询问（分钟）')}
         />
@@ -297,10 +297,10 @@ function GeneralRunGroup({ value, checks, onChange }: GeneralProps) {
         )}
       >
         <NumberField
-          value={value.bgLimit}
-          onChange={(v) => onChange({ bgLimit: v })}
+          value={value.backgroundLimit}
+          onChange={(v) => onChange({ backgroundLimit: v })}
           unit={t('条')}
-          invalid={!checks.bg.ok}
+          invalid={!checks.backgroundLimit.ok}
           error={t('填 1 到 64 之间的整数')}
           label={t('同时运行的后台命令')}
         />
@@ -356,11 +356,11 @@ function GeneralProcessGroup({ value, checks, onChange }: GeneralProps) {
       >
         <Switch
           aria-label={t('自动回收闲置 Agent')}
-          checked={value.reclaim}
-          onCheckedChange={(v) => onChange({ reclaim: v })}
+          checked={value.reclaimIdleCli}
+          onCheckedChange={(v) => onChange({ reclaimIdleCli: v })}
         />
       </Row>
-      {value.reclaim && (
+      {value.reclaimIdleCli && (
         <Row
           indent
           title={t('离开后保留')}
@@ -370,10 +370,10 @@ function GeneralProcessGroup({ value, checks, onChange }: GeneralProps) {
           )}
         >
           <NumberField
-            value={value.presence}
-            onChange={(v) => onChange({ presence: v })}
+            value={value.presenceGraceMinutes}
+            onChange={(v) => onChange({ presenceGraceMinutes: v })}
             unit={t('分钟')}
-            invalid={!checks.presence.ok}
+            invalid={!checks.presenceGraceMinutes.ok}
             error={t('填 0 到 1440 之间的整数，0 表示不保留')}
             label={t('离开对话后保留多久（分钟）')}
           />
@@ -388,8 +388,8 @@ function GeneralProcessGroup({ value, checks, onChange }: GeneralProps) {
       >
         <Switch
           aria-label={t('面板重启后自动继续被打断的对话')}
-          checked={value.resumeRestart}
-          onCheckedChange={(v) => onChange({ resumeRestart: v })}
+          checked={value.resumeAfterRestart}
+          onCheckedChange={(v) => onChange({ resumeAfterRestart: v })}
         />
       </Row>
       <Row
@@ -400,10 +400,10 @@ function GeneralProcessGroup({ value, checks, onChange }: GeneralProps) {
         )}
       >
         <NumberField
-          value={value.childKeep}
-          onChange={(v) => onChange({ childKeep: v })}
+          value={value.childDoneKeepMinutes}
+          onChange={(v) => onChange({ childDoneKeepMinutes: v })}
           unit={t('分钟')}
-          invalid={!checks.childKeep.ok}
+          invalid={!checks.childDoneKeepMinutes.ok}
           error={t('填 0 到 1440 之间的整数，0 表示不保留')}
           label={t('子对话完成后 Agent 保留多久（分钟）')}
         />
@@ -416,11 +416,11 @@ function GeneralProcessGroup({ value, checks, onChange }: GeneralProps) {
         )}
       >
         <NumberField
-          value={value.archiveDays}
-          onChange={(v) => onChange({ archiveDays: v })}
+          value={value.autoArchiveDays}
+          onChange={(v) => onChange({ autoArchiveDays: v })}
           unit={t('天')}
           empty={t('不归档')}
-          invalid={!checks.archive.ok}
+          invalid={!checks.autoArchiveDays.ok}
           error={t('填 0 到 3650 之间的整数，单位是天')}
           label={t('自动归档不动的对话')}
         />

@@ -8,6 +8,7 @@ import { type ClosePlan, closeWindowPlan } from './ai-window-close'
 import { api } from './api'
 import { analysisTiming, type AnalysisTiming } from './analysis-report'
 import { liveFor, onLiveChange } from './live/store'
+import { local } from '@/lib/prefs'
 
 /**
  * 统一的 AI 分析窗口：面板上所有「AI 分析」「AI 排查」只管调用 openAiWindow，
@@ -360,9 +361,9 @@ export function showParentTab(taskId: string) {
 
 export function showChildInPane(parentId: string, childId: string) {
   try {
-    localStorage.setItem(paneChildKey(parentId), childId)
+    local.set(paneChildKey(parentId), childId)
     // 子对话和运行面板互斥：右栏同一时间只显示一个
-    localStorage.removeItem(paneRunKey(parentId))
+    local.remove(paneRunKey(parentId))
   } catch {
     // 存不下（隐私模式）：只靠下面的事件，已经开着的父对话照样能切过去
   }

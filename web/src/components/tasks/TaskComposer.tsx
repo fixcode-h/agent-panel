@@ -38,6 +38,7 @@ export const chip =
   'inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-body text-muted transition-colors hover:bg-sel hover:text-fg data-[state=open]:bg-sel'
 
 import { newTaskHint } from './composer-hint'
+import { local } from '@/lib/prefs'
 /**
  * 新建任务的输入框，参考 Claude Code：上面写要做的事，下面一排选项选项目、Agent，从「+」里可以引入工作流。
  * 一律新建对话；引入了工作流时第一条要求点名它，由这个父对话启动（ADR 0044，不再新建老的工作流任务）。
@@ -68,7 +69,7 @@ export function TaskComposer({
   const { tasks } = useTasks()
   const [projectId, setProjectId] = useState(() => {
     try {
-      return fixed?.id ?? localStorage.getItem('last-project') ?? ''
+      return fixed?.id ?? local.get('last-project') ?? ''
     } catch {
       return fixed?.id ?? ''
     }
@@ -211,9 +212,7 @@ export function TaskComposer({
     if (text === null) return
     setBusy(true)
     try {
-      try {
-        if (project) localStorage.setItem('last-project', project.id)
-      } catch {}
+      if (project) local.set('last-project', project.id)
       // 引入了工作流（行内的工作流卡片）：第一条要求点名它，由这个父对话启动（ADR 0044）
       const said = withWorkflow(text, workflows)
       onCreated(

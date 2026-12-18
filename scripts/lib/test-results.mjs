@@ -28,7 +28,9 @@ export function parseEvents(text) {
     if (!line.startsWith(EVENT_PREFIX)) continue
     try {
       out.push(JSON.parse(line.slice(EVENT_PREFIX.length)))
-    } catch {}
+    } catch {
+      // 不是合法的 JSON：按没有处理
+    }
   }
   return out
 }

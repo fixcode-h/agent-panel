@@ -86,6 +86,7 @@ import { builtinDefinition, builtinKey, coreKey, coreUse, defaultMounts, listabl
 import { SkillsPicker, StartersEditor } from './AgentExtras'
 import { CapabilityFields } from './CapabilityFields'
 import { CHAT_ORIGIN, scopeOf } from '@shared/conv-mode'
+import { local } from '@/lib/prefs'
 
 /** 角色设定的模板 */
 const ROLE_TEMPLATE = `# 角色
@@ -147,7 +148,7 @@ export function AgentDetail({
   const assistant = agent.origin === CHAT_ORIGIN
   const [tabRaw, setTabState] = useState<RoleTab>(() => {
     try {
-      const v = localStorage.getItem('role-tab') ?? ''
+      const v = local.get('role-tab') ?? ''
       return ROLE_TABS.includes(v as RoleTab) ? (v as RoleTab) : (OLD_TABS[v] ?? 'role')
     } catch {
       return 'role'
@@ -156,9 +157,7 @@ export function AgentDetail({
   const tab: RoleTab = chatScope && tabRaw === 'caps' ? 'role' : tabRaw
   const setTab = (v: RoleTab) => {
     setTabState(v)
-    try {
-      localStorage.setItem('role-tab', v)
-    } catch {}
+    local.set('role-tab', v)
   }
 
   const value = { ...draft, extraArgs: splitArgs(args) }

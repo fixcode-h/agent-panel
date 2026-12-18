@@ -234,7 +234,9 @@ export function decodeText(buf: Buffer): string | undefined {
   if (buf.includes(0)) return undefined
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(buf)
-  } catch {}
+  } catch {
+    // 不是合法的 UTF-8：交给下面按别的编码试
+  }
   try {
     return new TextDecoder('gb18030', { fatal: true }).decode(buf)
   } catch {

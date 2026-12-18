@@ -157,7 +157,9 @@ export function markdownDiff(
   let file = ''
   try {
     file = decodeURIComponent(/(?:^|\s)file=(\S+)/.exec(info)?.[1] ?? '')
-  } catch {}
+  } catch {
+    // 不是合法的转义：按没写处理
+  }
   const { add, del } = diffCounts(rows)
   const name = file ? (file.split('/').at(-1) ?? file) : 'diff'
   const title = file ? ` title="${escape(file)}"` : ''

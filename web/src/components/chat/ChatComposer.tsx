@@ -11,6 +11,7 @@ import { RichInput, type RichInputHandle } from './RichInput'
 import { useComposerChips } from './composer-chips'
 import { ElementPickButton } from './ElementPicker'
 import { useTabScroll } from '@/components/ui/use-tab-scroll'
+import { local } from '@/lib/prefs'
 
 const DRAFT = 'chat-draft:'
 
@@ -20,24 +21,20 @@ const DRAFT = 'chat-draft:'
  */
 /** 从别处预先写好某个输入框的草稿（Chat「在项目里继续」把话放进项目的新建输入框）；存不了时什么都不做 */
 export function presetDraft(key: string, text: string) {
-  try {
-    localStorage.setItem(DRAFT + key, text)
-  } catch {}
+  local.set(DRAFT + key, text)
 }
 
 /** 在某个输入框的草稿后面接一段（插件「发给对话」）：已有内容时空一行再接；存不了时什么都不做 */
 export function appendDraft(key: string, text: string) {
-  try {
-    const old = localStorage.getItem(DRAFT + key) ?? ''
-    localStorage.setItem(DRAFT + key, old.trim() ? `${old.replace(/\s+$/, '')}\n\n${text}` : text)
-  } catch {}
+  const old = local.get(DRAFT + key) ?? ''
+  local.set(DRAFT + key, old.trim() ? `${old.replace(/\s+$/, '')}\n\n${text}` : text)
 }
 
 export function useDraft(key: string) {
   const read = (k: string) => {
     if (!k) return ''
     try {
-      return localStorage.getItem(DRAFT + k) ?? ''
+      return local.get(DRAFT + k) ?? ''
     } catch {
       return ''
     }
@@ -49,10 +46,8 @@ export function useDraft(key: string) {
   const set = useCallback(
     (v: string) => {
       setState({ key, text: v })
-      try {
-        if (v) localStorage.setItem(DRAFT + key, v)
-        else localStorage.removeItem(DRAFT + key)
-      } catch {}
+      if (v) local.set(DRAFT + key, v)
+      else local.remove(DRAFT + key)
     },
     [key],
   )

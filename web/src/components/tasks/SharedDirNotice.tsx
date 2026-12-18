@@ -10,6 +10,7 @@ import { usePolling } from '@/lib/polling'
 import { toast } from '@/lib/toast'
 import { barRow } from './TaskViewParts'
 import { refreshWorktrees } from './Worktrees'
+import { local } from '@/lib/prefs'
 
 /** 别的对话在跑时多久问一次：对方可能跑了一会儿才开始改文件，列表里的状态不会跟着变 */
 const POLL_MS = 4000
@@ -17,7 +18,7 @@ const POLL_MS = 4000
 // 浏览器存储读写都可能抛（隐私模式、被禁用）：读不到按没点过算，照常提醒
 const muted = (projectId: string) => {
   try {
-    return localStorage.getItem(sharedDirMuteKey(projectId)) === '1'
+    return local.get(sharedDirMuteKey(projectId)) === '1'
   } catch {
     return false
   }
@@ -82,7 +83,7 @@ export function SharedDirNotice({ task, onChange }: { task: Task; onChange: (t: 
   }
   const mute = () => {
     try {
-      localStorage.setItem(sharedDirMuteKey(task.projectId), '1')
+      local.set(sharedDirMuteKey(task.projectId), '1')
     } catch {
       // 存不下也先收起来：这次打开期间不再出现
     }

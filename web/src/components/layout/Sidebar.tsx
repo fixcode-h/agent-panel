@@ -64,6 +64,7 @@ import { BgJobsSidebarStatus } from './sidebar/BgJobsSidebarStatus'
 import { ProjectTasks } from './sidebar/ProjectTasks'
 import { useProjectActions } from './sidebar/project-actions'
 import { projectStats } from './sidebar/project-stats'
+import { local } from '@/lib/prefs'
 
 /** 产品图标：陶土橙渐变圆角方块（--logo-bg，品牌色不跟配色变）+ 白色节点图，顶上一道高光、底下一点投影浮起来 */
 export function Logo({ className }: { className?: string }) {
@@ -121,7 +122,7 @@ const NEW_TASK_KEY = isMac ? '⌘⇧O' : 'Ctrl+Shift+O'
  */
 let collapsedNow = (() => {
   try {
-    return localStorage.getItem('sidebar') === 'collapsed'
+    return local.get('sidebar') === 'collapsed'
   } catch {
     return false
   }
@@ -129,9 +130,7 @@ let collapsedNow = (() => {
 const collapsedSubs = new Set<() => void>()
 export function toggleSidebar() {
   collapsedNow = !collapsedNow
-  try {
-    localStorage.setItem('sidebar', collapsedNow ? 'collapsed' : 'open')
-  } catch {}
+  local.set('sidebar', collapsedNow ? 'collapsed' : 'open')
   for (const f of collapsedSubs) f()
 }
 export function useSidebarCollapsed() {

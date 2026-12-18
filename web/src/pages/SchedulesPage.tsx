@@ -1,3 +1,4 @@
+import { local } from '@/lib/prefs'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { toast } from '@/lib/toast'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
@@ -47,7 +48,7 @@ const DAY_MS = 86_400_000
 /** 上次看的视图：只是本机的顺手记忆，读不到（隐私窗口、被禁用）就回到默认的周视图 */
 function storedView(): View {
   try {
-    const v = localStorage.getItem(VIEW_KEY)
+    const v = local.get(VIEW_KEY)
     return v === 'month' || v === 'list' ? v : 'week'
   } catch {
     return 'week'
@@ -79,9 +80,7 @@ export function SchedulesPage() {
   const [view, setViewState] = useState<View>(storedView)
   const setView = (v: View) => {
     setViewState(v)
-    try {
-      localStorage.setItem(VIEW_KEY, v)
-    } catch {}
+    local.set(VIEW_KEY, v)
   }
   /** 周视图看的那周（周一 0 点）、月视图看的那月（1 号 0 点）：各翻各的 */
   const [week, setWeek] = useState(() => weekStartOf(Date.now()))

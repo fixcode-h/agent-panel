@@ -19,7 +19,9 @@ const read = (): AwayState | undefined => {
 const write = (s: AwayState) => {
   try {
     localStorage.setItem(KEY, JSON.stringify(s))
-  } catch {}
+  } catch {
+    // 存储不可用（隐私模式、满了）：这次不记
+  }
   return s
 }
 

@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { SIDEBAR_GROUP_LABEL, TaskRow } from '../SidebarTasks'
 import { projectDayBuckets } from './project-day-buckets'
 import { inProgress } from './in-progress'
+import { local } from '@/lib/prefs'
 
 /** 「更早」展开过就记住，下次打开面板还是展开的；默认收起，只露最近三天 */
 const OLDER_OPEN_KEY = 'sidebar-project-older-open'
@@ -34,16 +35,14 @@ export function ProjectTasks({
   const { route, go } = useNav()
   const [olderOpen, setOlderOpen] = useState(() => {
     try {
-      return localStorage.getItem(OLDER_OPEN_KEY) === '1'
+      return local.get(OLDER_OPEN_KEY) === '1'
     } catch {
       return false
     }
   })
   const toggleOlder = () =>
     setOlderOpen((v) => {
-      try {
-        localStorage.setItem(OLDER_OPEN_KEY, v ? '' : '1')
-      } catch {}
+      local.set(OLDER_OPEN_KEY, v ? '' : '1')
       return !v
     })
   const active = (tk: Task) => route.page === 'projects' && route.sub === tk.id

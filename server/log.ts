@@ -63,7 +63,9 @@ function prune() {
       total += f.size
       if (i >= KEEP_FILES - 1 || total > KEEP_BYTES) unlinkSync(f.p)
     })
-  } catch {}
+  } catch {
+    // 文件不存在或读不了：按没有处理
+  }
 }
 
 function open() {

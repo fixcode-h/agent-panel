@@ -1,3 +1,4 @@
+import { local } from '@/lib/prefs'
 import { useEffect } from 'react'
 import { outcomeOf } from '@shared/schedule'
 import type { Schedule } from '@shared/schedule'
@@ -22,16 +23,14 @@ const keyOf = (s: Schedule) => {
 
 function readSeen(): Set<string> {
   try {
-    return new Set(JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[])
+    return new Set(JSON.parse(local.get(SEEN_KEY) ?? '[]') as string[])
   } catch {
     return new Set()
   }
 }
 function writeSeen(keys: Set<string>) {
-  try {
-    // 只留最近的一批，免得无限长
-    localStorage.setItem(SEEN_KEY, JSON.stringify([...keys].slice(-200)))
-  } catch {}
+  // 只留最近的一批，免得无限长
+  local.set(SEEN_KEY, JSON.stringify([...keys].slice(-200)))
 }
 
 /**

@@ -21,7 +21,9 @@ export function accessToken() {
   if (token) return token
   try {
     token = readFileSync(FILE, 'utf8').trim()
-  } catch {}
+  } catch {
+    // 文件不存在或读不了：按没有处理
+  }
   if (!/^[0-9a-f]{32,}$/.test(token)) {
     token = randomBytes(24).toString('hex')
     mkdirSync(DATA_DIR, { recursive: true })

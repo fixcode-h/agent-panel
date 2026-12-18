@@ -7,12 +7,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { dataStart, detectSheetHeader, validHeader, type SheetHeader } from '@shared/sheet-header'
 import { visibleRows, type ColFilter, type ColFilters, type SheetSort } from '@/lib/sheet-filter'
+import { local } from '@/lib/prefs'
 
 const KEY = 'sheet-header:'
 
 function readSaved(key: string, rowCount: number): SheetHeader | null {
   try {
-    const raw = localStorage.getItem(KEY + key)
+    const raw = local.get(KEY + key)
     const v = raw ? (JSON.parse(raw) as unknown) : null
     return validHeader(v, rowCount) ? v : null
   } catch {
@@ -22,8 +23,8 @@ function readSaved(key: string, rowCount: number): SheetHeader | null {
 
 function writeSaved(key: string, h: SheetHeader | null) {
   try {
-    if (h) localStorage.setItem(KEY + key, JSON.stringify({ start: h.start, roles: h.roles }))
-    else localStorage.removeItem(KEY + key)
+    if (h) local.set(KEY + key, JSON.stringify({ start: h.start, roles: h.roles }))
+    else local.remove(KEY + key)
   } catch {
     // 隐私模式等存不了：这次照样生效，只是下次打开回到自动识别
   }

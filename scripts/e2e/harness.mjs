@@ -220,7 +220,9 @@ export async function runShard(shardName, fn) {
       cleanups.delete(fn)
       try {
         fn()
-      } catch {}
+      } catch {
+        // 回调自己出的错不该影响调用方
+      }
     }
   }
   onExit(() => {

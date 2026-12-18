@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { local } from '@/lib/prefs'
 
 /** 每块收没收起记在本机：换对话、刷新后还是用户上次的样子 */
 const FOLD_KEY = 'session-bar:folded'
 
 function readFolded(id: string) {
   try {
-    return (JSON.parse(localStorage.getItem(FOLD_KEY) ?? '[]') as string[]).includes(id)
+    return (JSON.parse(local.get(FOLD_KEY) ?? '[]') as string[]).includes(id)
   } catch {
     return false
   }
@@ -15,9 +16,11 @@ function readFolded(id: string) {
 
 function writeFolded(id: string, folded: boolean) {
   try {
-    const list = (JSON.parse(localStorage.getItem(FOLD_KEY) ?? '[]') as string[]).filter((x) => x !== id)
-    localStorage.setItem(FOLD_KEY, JSON.stringify(folded ? [...list, id] : list))
-  } catch {}
+    const list = (JSON.parse(local.get(FOLD_KEY) ?? '[]') as string[]).filter((x) => x !== id)
+    local.set(FOLD_KEY, JSON.stringify(folded ? [...list, id] : list))
+  } catch {
+    // 不是合法的 JSON：按没有处理
+  }
 }
 
 /**

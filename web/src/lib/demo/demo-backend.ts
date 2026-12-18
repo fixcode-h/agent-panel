@@ -825,7 +825,9 @@ function load(): Db {
   try {
     const raw = localStorage.getItem(KEY)
     if (raw) db = JSON.parse(raw) as Db
-  } catch {}
+  } catch {
+    // 存储不可用（隐私模式、满了）：这次不记
+  }
   db ??= seed()
   // 旧演示数据里的 Gemini 协议先清掉：load() 不校验设置，后面有多个分支直接 Settings.parse(d.settings)，
   // 不迁移的话那些接口会抛 ZodError，要等第一次 GET /settings 才恢复
@@ -926,7 +928,9 @@ function ensureDemoCore(d: Db) {
 function persist() {
   try {
     localStorage.setItem(KEY, JSON.stringify(db))
-  } catch {}
+  } catch {
+    // 存储不可用（隐私模式、满了）：这次不记
+  }
 }
 
 // ---- 设置里的「数据」：演示没有用户目录，按浏览器里存的演示数据估算占用，导入导出用同样的备份格式 ----
@@ -2443,7 +2447,9 @@ export async function handle(method: string, url: string, body: unknown) {
   let slow = 0
   try {
     slow = Number(globalThis.localStorage?.getItem('demo-slow-messages') ?? 0)
-  } catch {}
+  } catch {
+    // 存储不可用（隐私模式、满了）：这次不记
+  }
   if (slow > 0 && method === 'POST' && /\/tasks\/[^/]+\/messages$/.test(url))
     await new Promise((r) => setTimeout(r, demoMs(slow)))
   const d = load()

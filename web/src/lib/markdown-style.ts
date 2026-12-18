@@ -1,5 +1,6 @@
 import { markdownCss, type MarkdownStyle } from '@shared/markdown-style'
 import { compValue, componentCss, type ComponentStyle } from '@shared/component-style'
+import { local } from '@/lib/prefs'
 
 const KEY = 'appearance-md'
 const ID = 'md-style'
@@ -23,8 +24,8 @@ export function applyMarkdownStyle(style: MarkdownStyle, components: ComponentSt
   root.ctReport = String(compValue(components, 'callTree', 'report'))
   root.ctChat = String(compValue(components, 'callTree', 'chat'))
   try {
-    if (css) localStorage.setItem(KEY, css)
-    else localStorage.removeItem(KEY)
+    if (css) local.set(KEY, css)
+    else local.remove(KEY)
   } catch {
     // 浏览器不让存就算了，只是加载时会闪一下
   }
