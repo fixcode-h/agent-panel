@@ -57,3 +57,9 @@ paths: web/src/**, shared/i18n.ts, shared/locales/**, shared/task.ts
 - 规则：`ConfirmDialog` 只管等 `onConfirm` 跑完，不替调用方关弹窗。`onConfirm` 里先把控制它的状态关掉（`setOpen(false)`）再做事；只在失败路径才出现的确认框（冲突、覆盖）也要真的走到那条路径点一遍。
 - 起因：2026-12-18 界面检查迁到真服务端时发现，学到经验卡片「撤回这次合并」遇到 409 弹出的确认框点「撤回」后撤回成功、弹窗不关；演示后端从不回 409，这条路径一直没点到。修在 `LearnedCard`。
 - 防线：`scripts/ui/02e-learned.mjs`（真服务端，停用再恢复后撤回合并）。
+
+## 读文件内容的 effect，依赖里要有「内容什么时候变」
+
+- 规则：组件在 `useEffect` 里读一份会被别的操作改掉的内容（包里的 CHANGELOG、配置文件）时，依赖数组里除了「读哪一份」还要有「它变没变」的那个输入（版本号、更新前的版本）；只按名字做依赖，操作完组件还在，就一直显示操作前读到的旧内容。
+- 起因：2026-12-18 界面检查迁到真服务端时发现，Pi 插件先点开「更新说明」再点「更新」，更新成功后写着「没有比 2.7.1 新的更新说明」：`PackageChangelog` 只按 `source` 重新读，更新后来源没变。演示后端每次都回全部版本的说明，所以没测出来。修在 `PackageChangelog.tsx`（依赖加上 `from`）。
+- 防线：`scripts/ui/06-settings-agent.mjs`（真服务端，假 `pi update` 真的换掉包里的 CHANGELOG）。

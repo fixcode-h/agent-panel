@@ -42,6 +42,41 @@ try {
 }
 // Pi 的 RPC 模式：stdin 一行一条命令，stdout 一行一条记录（和 --mode json 的会话事件同一套）
 const piRpc = kind === 'pi' && args.includes('--mode') && args[args.indexOf('--mode') + 1] === 'rpc'
+// Pi 的插件命令（pi install / remove / update <来源>）：照真的改它自己的 settings.json 和包目录，界面检查的插件管理靠它。
+// 更新：包目录里预先放了 .fake-next/（下一版的 package.json、CHANGELOG.md）就换上去
+const PKG_COMMANDS = ['install', 'remove', 'update']
+if (PKG_COMMANDS.includes(args[0]) && /^(npm|git):/.test(args.at(-1) ?? '')) {
+  const [action, source] = [args[0], args.at(-1)]
+  const piDir = process.env.PI_CODING_AGENT_DIR || path.join(homedir(), '.pi/agent')
+  const local = args.includes('-l')
+  const file = local ? path.join(process.cwd(), '.pi/settings.json') : path.join(piDir, 'settings.json')
+  let cfg = {}
+  try {
+    cfg = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    // 还没有配置文件：从空的开始
+  }
+  const list = Array.isArray(cfg.packages) ? cfg.packages : []
+  const name = source.startsWith('npm:') ? source.slice(4).replace(/(.)@[^@/]*$/, '$1') : ''
+  const pkgDir = name ? path.join(piDir, 'npm/node_modules', name) : ''
+  if (action === 'install') {
+    if (!list.includes(source)) list.push(source)
+    if (pkgDir && !existsSync(path.join(pkgDir, 'package.json'))) {
+      mkdirSync(pkgDir, { recursive: true })
+      writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name, version: '1.0.0' }))
+    }
+  } else if (action === 'remove') {
+    if (list.includes(source)) list.splice(list.indexOf(source), 1)
+  } else if (pkgDir && existsSync(path.join(pkgDir, '.fake-next'))) {
+    for (const f of ['package.json', 'CHANGELOG.md'])
+      if (existsSync(path.join(pkgDir, '.fake-next', f)))
+        writeFileSync(path.join(pkgDir, f), readFileSync(path.join(pkgDir, '.fake-next', f)))
+  }
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, JSON.stringify({ ...cfg, packages: list }, null, 2))
+  console.log(`${{ install: 'Installed', remove: 'Removed', update: 'Updated' }[action]} ${source}`)
+  process.exit(0)
+}
 // 登录：按 FAKE_AUTH 把凭据文件写到各个 CLI 放凭据的地方（每次登录换一个邮箱），打印一个登录网址
 const isLogin =
   (args[0] === 'auth' && args[1] === 'login') || args[0] === 'login' || (args[0] === '-p' && args[1] === 'hello')
