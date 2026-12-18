@@ -371,7 +371,7 @@
   "options": [
     {
       "id": "fast",
-      "label": "Fast 模式",
+      "label": "快速模式",
       "desc": "回复更快，用量消耗也更快",
       "hint": "用更快的优先通道回复，消耗用量更快；只有支持的账号和模型生效（service_tier）",
       "default": false
@@ -427,7 +427,7 @@
       "回复更快，用量消耗也更快": "Faster replies that use up limits faster",
       "关闭": "Off",
       "思考摘要": "Reasoning summary",
-      "Fast 模式": "Fast mode",
+      "快速模式": "Fast mode",
       "用更快的优先通道回复，消耗用量更快；只有支持的账号和模型生效（service_tier）": "Replies through the faster priority tier and uses up your limits faster; only takes effect on supported accounts and models (service_tier)",
       "思考过程在对话里显示成什么样；关闭只是不显示摘要，模型照样思考（model_reasoning_summary）": "How the reasoning shows up in the conversation; Off only hides the summary, the model still reasons (model_reasoning_summary)",
       "自动": "Auto",

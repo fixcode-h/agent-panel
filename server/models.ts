@@ -92,6 +92,7 @@ async function codexModels(command: string, env: NodeJS.ProcessEnv): Promise<Pic
           : undefined,
         isDefault: !!m.isDefault || undefined,
         defaultEffort: typeof m.defaultReasoningEffort === 'string' ? m.defaultReasoningEffort : undefined,
+        fast: codexFast(m),
       }))
   const configured = codexConfigured(got.config).map((m) => ({ ...m, origin: 'config' as const }))
   const listed = (got.list ?? []).map((m) => ({ ...m, origin: 'cli' as const }))
@@ -808,4 +809,15 @@ export function modelsApi() {
         : undefined
     return c.json(await cliModels(id, c.req.query('refresh') === '1', mode))
   })
+}
+
+/**
+ * Codex 的模型能不能开快速模式：model/list 里 serviceTiers 列了 priority（旧名 fast）就是能开，说明取它的 description（「2x speed, …」）。
+ * 只有 ChatGPT 账号登录时才列，API 方式下没有这一项
+ */
+function codexFast(m: Record<string, any>): { note?: string } | undefined {
+  const tiers: any[] = Array.isArray(m.serviceTiers) ? m.serviceTiers : []
+  const tier = tiers.find((x) => x?.id === 'priority' || x?.id === 'fast')
+  if (!tier && !(Array.isArray(m.additionalSpeedTiers) && m.additionalSpeedTiers.includes('fast'))) return undefined
+  return typeof tier?.description === 'string' && tier.description ? { note: tier.description } : {}
 }

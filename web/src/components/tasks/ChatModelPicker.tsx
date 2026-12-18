@@ -1,17 +1,19 @@
-import { Brain } from 'lucide-react'
 import { agentRun, cliSettings, defaultSettings } from '@shared/settings'
-import { getCli, isOffEffort, type CliDefinition } from '@shared/clis'
+import { CliSettings } from '@shared/settings-schema'
+import { getCli, type CliDefinition } from '@shared/clis'
 import { apiModelIdFor } from '@shared/accounts'
 import { useModelName } from '@/lib/model-name'
 import { useData } from '@/lib/data'
 import { useCliDef } from '@/lib/cli-models'
-import { cliColor, defaultEffortOptions, effortValue, modelEfforts } from '@/lib/cli-style'
-import { cn } from '@/lib/utils'
-import { ChipSelect } from '@/components/ui/chip-select'
+import { cliColor, modelEfforts } from '@/lib/cli-style'
+import { RunPicker } from '@/components/ui/run-picker'
 import { modelOptions } from '@/components/agents/ModelSelect'
 import { t } from '@shared/i18n'
 import type { Agent, Task, TaskMessage } from '@shared/schema'
 import { withTaskModel } from '@shared/tasks/run'
+import { effectiveFast, fastAvailable } from '@shared/tasks/fast'
+import { api } from '@/lib/api'
+import { toast } from '@/lib/toast'
 import { useAgentView } from '@/lib/agent-view'
 import type { Author } from './Messages'
 
@@ -48,7 +50,33 @@ export function useChatRun(pick: ChatRun, role?: RunRole) {
   const defEffort = def ? effortDefault(def, model, model === defModel ? base.effort : '') : ''
   // 换成别的模型后旧强度可能不适用（CLI 会直接报错退出），回到这个模型的默认
   const effort = efforts.some((e) => e.id === pick.effort) ? pick.effort : defEffort
-  return { usable, defCli, cli, def, defModel, defEffort, fromRole, run: { cli, model, effort } }
+  const fast = fastState(def, model, cs.options.fast)
+  return { usable, defCli, cli, def, defModel, defEffort, fromRole, fast, run: { cli, model, effort } }
+}
+
+/**
+ * 快速模式开不开得了、现在开没开（和服务端 launch-options.ts 的 runFast 同一套规则）：
+ * CLI 定义里没有、API 方式、模型列表读到了却没标支持，都开不了，reason 写给悬停提示
+ */
+function fastState(def: CliDefinition | undefined, model: string, setting: unknown) {
+  const defines = !!def?.options?.some((o) => o.id === 'fast')
+  const hit = def?.models.find((m) => m.id === model)
+  const available = fastAvailable({
+    defines,
+    auth: def?.apiMode ? 'api' : undefined,
+    model: { known: !!def?.modelsRead && !!hit, fast: hit?.fast },
+  })
+  const reason = !defines
+    ? t('{cli} 没有快速模式', { cli: def?.name ?? '' })
+    : def?.apiMode
+      ? t('用 API 方式时没有快速通道，账号登录才能开')
+      : t('这个模型不支持快速模式')
+  return {
+    on: effectiveFast(setting, available),
+    available,
+    reason,
+    note: hit?.fast?.note,
+  }
 }
 
 /** 模型的默认思考强度：CLI 设置里的、模型自己标的，都没有时取中间那档（只看这个模型支持的） */
@@ -103,11 +131,10 @@ export function useAgentAuthor(task?: RunTask) {
 }
 
 /**
- * 对话时选 CLI、模型和思考强度；默认的那项标「（默认）」，用角色时角色的那项标「（角色）」，强度只显示 CLI 的英文取值。
- * 传了 role（用角色的对话）：空值 = 跟随角色；改过的按钮前有个强调色小点，下拉第一行「跟随角色」一点回去
+ * 对话时选 Agent、模型、思考强度和快速模式，合成一个按钮（照 Codex 的选择器，用户 2026-12-18 选的 E3，组件见 ui/run-picker.tsx）。
+ * 传了 role（用角色的对话）：空值 = 跟随角色；和角色不一样的那段前有个强调色小点，卡片右上角「回到默认」一点回到角色的设置
  * （用户 2026-12-11：角色只在开始时选，Agent、模型、强度随时能换）。新建对话、对话页、Chat 页共用这一份。
- * className 换掉外面那层的排法：新建对话的输入框传 contents，三个选择器直接排进工具条那一行，
- * 手机宽度下放不下就整个换到下一行，不被挤成「Claude C…」「med…」（分析稿 U9）
+ * className 换掉外面那层的排法：新建对话的输入框传 contents，按钮直接排进工具条那一行
  */
 export function ChatModelPicker({
   value,
@@ -121,69 +148,108 @@ export function ChatModelPicker({
   /** 对话用的角色：传了就按角色的设置当默认，见 useChatRun */
   role?: RunRole
 }) {
-  const { usable, defCli, cli, def, defModel, defEffort, fromRole, run } = useChatRun(value, role)
+  const { settings, setSettings } = useData()
+  const { usable, defCli, cli, def, defModel, defEffort, fast, run } = useChatRun(value, role)
   const modelName = useModelName()
   if (!usable.length) return <span className="px-2 text-footnote text-subtle">{t('没有可用的 Agent')}</span>
-  // 默认项的后缀：角色给的写「（角色）」，按钮上会去掉
-  const mark = (name: string, isRole: boolean) =>
-    isRole ? t('{name}（角色）', { name }) : t('{name}（默认）', { name })
   // 用角色时角色的 CLI 那一项存空值（跟随角色）；不用角色时照旧存 CLI id，对话定下 CLI 后不再跟着默认 CLI 变
-  const clisOpts = usable.map((c) => ({
-    value: role && c.id === defCli ? '' : c.id,
-    label: c.id === defCli ? mark(c.name, !!role) : c.name,
-  }))
   const pinCli = role ? value.cli : cli
+  const authOf = (id: string) => ((settings?.clis[id]?.authMode ?? 'account') === 'api' ? t('API') : t('账号登录'))
+  const mark = (name: string) => (role ? t('{name}（角色）', { name }) : t('{name}（默认）', { name }))
   const models = def
     ? modelOptions(def, { defaultValue: defModel, extra: [run.model], name: (m) => modelName(m, def.id) }).map((o) =>
-        o.value === '' && fromRole ? { ...o, label: mark(modelName(defModel, def.id), true) } : o,
+        o.value === '' ? { ...o, label: mark(modelName(defModel, def.id)) } : o,
       )
     : []
-  // 只列这个模型支持的强度；一个都不支持（模型不能思考）时不显示这一项
-  const efforts = def ? defaultEffortOptions(def, defEffort, modelEfforts(def, run.model)) : []
   const modelValue = run.model === defModel ? '' : run.model
-  const effortVal = def ? effortValue(def, defEffort, modelEfforts(def, run.model), run.effort) : ''
-  // 「跟随角色」那一行：只在用角色、而且这一项改过时出现
-  const reset = (changed: boolean, shown: string) =>
-    role && changed ? { label: t('跟随角色「{name}」', { name: role.name }), hint: shown } : undefined
+  const changedCli = !!role && cli !== defCli
+  const changedModel = !!role && modelValue !== ''
+  // 「回到默认」：用角色时回到角色的设置（快速模式回到跟随设置），不用角色时 CLI 不动、模型强度回到这个 CLI 的默认
+  const dirty = changedCli || modelValue !== '' || run.effort !== defEffort
+  const steps = def
+    ? modelEfforts(def, run.model).map((e) => ({
+        id: e.id,
+        label: def.efforts.find((x) => x.id === e.id)?.label ?? e.id,
+      }))
+    : []
+  const name = getCli(cli)?.name ?? cli
+  // 闪电改的是这个 CLI 设置里的「快速模式」（和 Codex、Claude Code 自己的 /fast 一样跟着 CLI 走，设置 → Agent 里是同一个开关），
+  // 用这个 CLI 的对话都跟着变，下一轮回复开始生效
+  const toggleFast = async () => {
+    if (!settings) return
+    const cur = CliSettings.parse(settings.clis[cli] ?? {})
+    try {
+      setSettings(
+        await api.saveSettings({
+          ...settings,
+          clis: { ...settings.clis, [cli]: { ...cur, options: { ...cur.options, fast: !fast.on } } },
+        }),
+      )
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
   return (
     <div className={className ?? 'flex min-w-0 items-center'}>
-      <ChipSelect
-        title={role ? t('对话用的 Agent（默认跟随角色，随时能换）') : t('对话用的 Agent')}
-        aria={t('对话用的 Agent')}
-        value={role && cli === defCli ? '' : cli}
-        options={clisOpts}
-        // 换了 CLI，模型和思考强度回到那个 CLI 的默认（是角色的 CLI 就回到角色的）
-        onChange={(c) => onChange({ cli: c, model: '', effort: '' })}
-        dot={(v) => cliColor(v || defCli)}
-        changed={!!role && cli !== defCli}
-        reset={reset(cli !== defCli, getCli(defCli)?.name ?? defCli)}
-        className="max-w-[180px]"
+      <RunPicker
+        aria={t('对话用的 Agent 和模型')}
+        title={[
+          role ? t('对话用的 Agent、模型和思考强度（默认跟随角色，随时能换）') : t('对话用的 Agent、模型和思考强度'),
+          `${name} / ${modelName(run.model, def?.id)}${run.effort ? ` · ${run.effort}` : ''}${fast.on ? ` · ${t('快速')}` : ''}`,
+        ].join('\n')}
+        parts={[
+          {
+            key: 'cli',
+            label: name,
+            title: t('Agent'),
+            dot: cliColor(cli),
+            changed: changedCli,
+            value: role && cli === defCli ? '' : cli,
+            options: usable.map((c) => ({
+              value: role && c.id === defCli ? '' : c.id,
+              label: c.id === defCli ? mark(c.name) : c.name,
+              dot: cliColor(c.id),
+              hint: authOf(c.id),
+            })),
+            // 换了 CLI，模型和思考强度回到那个 CLI 的默认（是角色的 CLI 就回到角色的）
+            onChange: (c) => onChange({ ...value, cli: c, model: '', effort: '' }),
+            note: t('换 Agent 后模型和强度回到它的默认；快速模式只有账号登录、支持的模型能开'),
+          },
+          ...(models.length
+            ? [
+                {
+                  key: 'model',
+                  label: shortModel(modelName(run.model, def?.id)),
+                  title: t('模型'),
+                  changed: changedModel,
+                  value: modelValue,
+                  options: models,
+                  // 换了模型，思考强度回到这个模型的默认
+                  onChange: (m: string) => onChange({ ...value, cli: pinCli, model: m, effort: '' }),
+                },
+              ]
+            : []),
+        ]}
+        steps={steps}
+        step={run.effort}
+        onStep={(e) => onChange({ ...value, cli: pinCli, effort: e === defEffort ? '' : e })}
+        fast={
+          def?.options?.some((o) => o.id === 'fast')
+            ? {
+                ...fast,
+                onToggle: () => void toggleFast(),
+              }
+            : undefined
+        }
+        reset={
+          dirty
+            ? {
+                label: role ? t('跟随角色「{name}」', { name: role.name }) : t('回到 {cli} 的默认', { cli: name }),
+                onReset: () => onChange({ cli: role ? '' : cli, model: '', effort: '' }),
+              }
+            : undefined
+        }
       />
-      {models.length > 0 && (
-        <ChipSelect
-          title={t('模型')}
-          value={modelValue}
-          options={models}
-          // 换了模型，思考强度回到这个模型的默认
-          onChange={(m) => onChange({ ...value, cli: pinCli, model: m, effort: '' })}
-          changed={!!role && modelValue !== ''}
-          reset={reset(fromRole && modelValue !== '', modelName(defModel, def?.id))}
-          face={shortModel}
-          className="max-w-[200px]"
-        />
-      )}
-      {efforts.length > 1 && (
-        <ChipSelect
-          title={t('思考强度')}
-          value={effortVal}
-          options={efforts}
-          onChange={(e) => onChange({ ...value, cli: pinCli, effort: e })}
-          icon={(e) => <EffortIcon off={isOffEffort(def, e)} />}
-          changed={!!role && effortVal !== ''}
-          reset={reset(fromRole && effortVal !== '', defEffort)}
-          className="max-w-[180px]"
-        />
-      )}
     </div>
   )
 }
@@ -197,13 +263,6 @@ export function useEffortOf() {
     // 和输入框上的模型按钮一致：强度写英文档位 id
     return effortShort(r.effort)
   }
-}
-
-/** 思考强度前的大脑图标：关掉思考时变灰，开着的各档都用强调色（具体档位看旁边的字） */
-function EffortIcon({ off }: { off: boolean }) {
-  return (
-    <Brain aria-hidden className={cn('h-3.5 w-3.5 shrink-0', off ? 'text-subtle' : 'text-accent')} strokeWidth={2.2} />
-  )
 }
 
 /** 按钮上的模型名只留最后一个「/」后面那段（deepseek/deepseek-v4-flash → deepseek-v4-flash），完整的在悬停和列表里 */

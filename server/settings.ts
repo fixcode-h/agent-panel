@@ -18,6 +18,9 @@ const FILE = dataPath('settings.json')
 let cache: Settings | null = null // 模块状态：缓存，丢了重算
 onReset(() => (cache = null))
 
+/** 已经读过的设置（没读过时 null）：同步的地方用，例如判断等下一句的进程还配不配得上现在的设置 */
+export const loadedSettings = () => cache
+
 export async function getSettings(): Promise<Settings> {
   if (cache) return cache
   const raw = await readJson(FILE)

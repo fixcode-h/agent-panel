@@ -127,6 +127,8 @@ export interface CliDefinition {
     defaultEffort?: string
     efforts?: string[]
     origin?: 'cli' | 'config'
+    /** 能开快速模式（账号登录时 CLI 报的），见 CliModel.fast */
+    fast?: { note?: string }
   }[]
   /** 支持的思考强度（从低到高）；为空表示不支持。off 是「关掉思考」那一档，见 cli-spec.ts */
   efforts: { id: string; label: string; off?: boolean; env?: Record<string, string> }[]
