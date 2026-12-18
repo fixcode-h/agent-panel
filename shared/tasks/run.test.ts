@@ -3,7 +3,8 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { retryModelChoices, retryModelPatch, withTaskModel } from './run.ts'
+import { defaultSettings } from '../settings.ts'
+import { chatCliOf, retryModelChoices, retryModelPatch, withTaskModel } from './run.ts'
 
 test('能选的模型：去掉正在用的那个，顺序照模型列表；空 id 不列', () => {
   const models = [{ id: 'a' }, { id: 'b' }, { id: '' }, { id: 'c' }]
@@ -51,4 +52,19 @@ test('不用角色的对话：CLI 选过用选的，没选用会话所在的；�
   const chat = { mode: 'chat', agentId: '', cli: '', model: 'm', effort: 'low', sessionCli: 'claude' }
   assert.deepEqual(withTaskModel(none, chat), { ...none, cli: 'claude', model: 'm', effort: 'low' })
   assert.equal(withTaskModel(none, { ...chat, cli: 'codex' }).cli, 'codex')
+})
+
+test('对话下一轮用的 CLI：用角色的对话换过 Agent 就是换过的那个（回复头、环境行照它写），没换过用角色的', () => {
+  const s = { ...defaultSettings(), defaultCli: 'claude' }
+  const role = { id: 'r1', cli: 'claude', model: 'claude-opus-5-5', effort: '' }
+  const chat = { mode: 'chat', agentId: 'r1', cli: '', model: '', effort: '', sessionCli: 'claude' }
+  assert.equal(chatCliOf(chat, role, s), 'claude')
+  assert.equal(chatCliOf({ ...chat, cli: 'codex' }, role, s), 'codex')
+  // 不用角色：对话选的、会话所在的、默认的依次取
+  const bare = { mode: 'chat', agentId: '', cli: '', sessionCli: '' }
+  assert.equal(chatCliOf(bare, undefined, s), 'claude')
+  assert.equal(chatCliOf({ ...bare, sessionCli: 'pi' }, undefined, s), 'pi')
+  assert.equal(chatCliOf({ ...bare, sessionCli: 'pi', cli: 'codex' }, undefined, s), 'codex')
+  // 工作流节点跟着节点的角色走，没有单一的 CLI
+  assert.equal(chatCliOf({ ...bare, mode: 'workflow' }, undefined, s), '')
 })

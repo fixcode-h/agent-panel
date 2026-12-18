@@ -33,7 +33,7 @@ import { cliColor } from '@/lib/cli-style'
 import { ReplyHeader } from '@/components/ui/reply-header'
 import { FrostBarBg } from '@/components/ui/frost'
 import { LiveText } from '@/components/ui/live-text'
-import { useEffortOf } from './ChatModelPicker'
+import { useAgentAuthor } from './ChatModelPicker'
 import { StepCommand } from './StepCommand'
 import { RunningNow, runningRows } from './RunningNow'
 import { useAgentView } from '@/lib/agent-view'
@@ -186,9 +186,11 @@ export function AgentMessage({
   /** 启动这条回复的命令：没有 author 时（按 Agent 显示的对话）用这个 */
   command?: string[]
 }) {
-  const { modelOf } = useAgentView()
   const { agents } = useData()
+  const authorOf = useAgentAuthor(task)
   const a = author ? undefined : agents.find((x) => x.id === m.agentId)
+  // 署名照这条回复实际用的 CLI / 模型写（见 useAgentAuthor），不是角色配的
+  const who = author ?? (a ? authorOf(a, m) : undefined)
   const text = replyText(m)
   return (
     <MessageBody
@@ -201,10 +203,11 @@ export function AgentMessage({
       hideAuthor={hideAuthor}
       slot={slot}
       slotKey={slotKey}
-      name={author?.name ?? a?.name ?? t('已删除的角色')}
-      model={author ? author.model : a ? modelOf(a) : undefined}
-      icon={a || author ? (a?.icon ?? author!.icon ?? 'sparkles') : undefined}
-      cli={a?.cli ?? author?.cli ?? ''}
+      name={who?.name ?? t('已删除的角色')}
+      model={who?.model}
+      effort={who?.effort}
+      icon={who ? (who.icon ?? 'sparkles') : undefined}
+      cli={who?.cli ?? ''}
       command={author?.command ?? command}
     />
   )
@@ -234,6 +237,7 @@ type BodyProps = {
   slotKey?: string
   name: string
   model?: string
+  effort?: string
   /** 没有时显示空白头像（Agent 已删除） */
   icon?: string
   cli: string
@@ -260,11 +264,13 @@ export function StickyAuthor({ author }: { author: Author }) {
   return (
     <div data-reply-head="sticky" className="frost-bar sticky top-0 z-10 -mx-2 px-2 py-2">
       <FrostBarBg />
-      {/* 和每条回复开头同一个部件：彩色角色图标 + 名字 +「· 模型 · 强度」；CLI 名放进悬停提示 */}
+      {/* 和每条回复开头同一个部件：彩色角色图标 + 名字 +「· Agent · 模型 · 强度」；
+      名字本来就是 CLI 名（按 CLI 显示的对话）时不再重复。以前 CLI 只放悬停提示，
+      角色对话里换成别的 Agent 跑时看不出实际在跑哪个（用户 2026-12-18） */}
       <ReplyHeader
         avatar={<RoleGlyph icon={author.icon} cli={author.cli} />}
         name={author.name}
-        title={author.name.startsWith(cli) ? undefined : cli}
+        agent={author.name.startsWith(cli) ? undefined : cli}
         model={author.model}
         effort={author.effort}
         trailing={
@@ -302,6 +308,7 @@ const MessageBody = memo(
     slot,
     name,
     model,
+    effort,
     icon,
     cli,
     command,
@@ -327,6 +334,7 @@ const MessageBody = memo(
             // 角色名本来就是 CLI 名（按 CLI 显示的对话）时不再重复
             agent={name.startsWith(cliLabel) ? undefined : cliLabel}
             model={model}
+            effort={effort}
             // 启动命令和工作流节点标题旁的一样，只放图标，点开看完整命令
             trailing={command?.length ? <StepCommand argv={command} className="-my-1" /> : undefined}
           />
@@ -378,6 +386,7 @@ const MessageBody = memo(
     a.hideAuthor === b.hideAuthor &&
     a.name === b.name &&
     a.model === b.model &&
+    a.effort === b.effort &&
     a.icon === b.icon &&
     a.cli === b.cli &&
     // 启动命令是数组，任务推送时每次都是新对象，按内容比
@@ -584,8 +593,7 @@ export function Msgs({
   const lastAgent = lastIndex(msgs, (m) => m.role === 'agent')
   const firstAgent = msgs.findIndex((m) => m.role === 'agent')
   const { agents } = useData()
-  const { modelOf } = useAgentView()
-  const effortOf = useEffortOf()
+  const authorOf = useAgentAuthor(task)
   // 署名行必须放在整段输出外面：放在单条消息里时，sticky 的包含块只有那一条消息的高度，
   // 滚过去就跟着滚出视口了（按 CLI 显示的对话 StickyAuthor 在整轮外面，所以不受影响）
   const firstMsg = firstAgent >= 0 ? msgs[firstAgent] : undefined
@@ -616,18 +624,7 @@ export function Msgs({
   }
   return (
     <>
-      {sticky && (
-        <StickyAuthor
-          author={{
-            name: sticky.name,
-            cli: sticky.cli,
-            icon: sticky.icon,
-            model: modelOf(sticky),
-            effort: effortOf(sticky),
-            command,
-          }}
-        />
-      )}
+      {sticky && <StickyAuthor author={{ ...authorOf(sticky, firstMsg), command }} />}
       {lead && <div className="min-w-0">{lead}</div>}
       {msgs.map((m, k) => (
         // 这条消息发起的分诊紧接在它后面；总包一层 Fragment，分诊出现时正在输出的消息不会被重新挂载

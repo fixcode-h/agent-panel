@@ -63,3 +63,9 @@ paths: web/src/components/chat/ChatMessage.tsx, web/src/components/tasks/Message
 - 规则：确认卡、审阅弹窗这类「服务端先记决定、返回一段话，页面再走 `/tasks/:id/messages` 发给子对话」的流程，返回的话必须放得进 `FollowUpInput.text`（20000）。Agent 自己交过的长内容（报告 details、方案正文）不原样贴回去，只说「你交的第 N 版」；用户写的意见在决定那一步的 schema 上就留出包装文字的余量，超了在记决定之前就拒，不能出现「决定记下了、话发不出去」。
 - 起因：用户 2026-12-05 报「确认报告后报错」：方案子对话确认后的话把两万字的 details 原样带上，超过消息上限，决定已记成通过、阶段进了文档定稿，子对话却没收到，停在原地。
 - 防线：`shared/design-child/index.test.ts` 的「方案详情很长时确认、退回交给子对话的话也发得出去」。
+
+## 回复头、吸顶头、「思考中」占位写实际在跑的 Agent / 模型，不写角色配的
+
+- 规则：对话里一条回复的署名用 `ChatModelPicker.tsx` 的 `useAgentAuthor`（照消息记的 `run` 写，没记的按 `withTaskModel` 算）和 `useRunAuthor`（还没输出时，和输入框同一个 `useChatRun`）；「环境」那行的 CLI 用 `shared/tasks/run.ts` 的 `chatCliOf`。不要再直接拿角色的 `modelOf(agent)` 当署名：对话里能换 Agent / 模型 / 强度后，角色的配置不等于实际在跑的。
+- 起因：71c7a55 让用角色的对话随时换 Agent / 模型，回复头没跟着改；用户 2026-12-18 截图：输入框选 Codex + gpt-6.3-astra + xhigh，回复头却写「协调器 · 高档 · claude-sonnet-v4-flash」。
+- 防线：`shared/tasks/run.test.ts` 的 chatCliOf 用例。

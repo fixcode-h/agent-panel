@@ -1,4 +1,6 @@
 // 对话用哪个 CLI、模型和思考强度。单独成文件：shared/task.ts 有行数上限
+import { agentRun, defaultCli } from '../settings.ts'
+import type { Settings } from '../schema.ts'
 
 /**
  * 对话里能不能选 CLI、模型和思考强度：对话都能（用角色的对话在新建时和对话中都能换，空值 = 跟随角色），
@@ -28,6 +30,20 @@ export function withTaskModel<A extends { id: string; cli: string; model: string
   // 什么都没改时原样返回同一个对象：调用方拿它当 memo 依赖
   if (cli === agent.cli && model === agent.model && effort === agent.effort) return agent
   return { ...agent, cli, model, effort }
+}
+
+/**
+ * 对话下一轮实际会用的 CLI（界面上「环境」那一行、能不能插话都按它）：用角色的按 withTaskModel + agentRun，
+ * 不用角色的对话按对话自己选的、会话所在的、默认 CLI 依次取；工作流没有单一的 CLI，返回空
+ */
+export function chatCliOf(
+  task: { mode: string; agentId: string; cli?: string; model?: string; effort?: string; sessionCli?: string },
+  agent: { id: string; cli: string; model: string; effort: string } | undefined,
+  settings: Settings,
+) {
+  if (agent) return agentRun(withTaskModel(agent, task), settings).cli
+  if (task.mode === 'workflow') return ''
+  return task.cli || task.sessionCli || defaultCli(settings)
 }
 
 /** 「换个模型重试」能选的模型：这个 CLI 现在能用的模型里去掉正在用的那个，顺序照模型列表 */

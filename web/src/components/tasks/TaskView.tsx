@@ -11,8 +11,8 @@ import { liveWaitText } from '@shared/live/task-live'
 import type { Project } from '@shared/schema'
 import { blockedStep, flowUnfinished, taskFlow, taskWorkflows, topSteps } from '@shared/flow'
 import { childWait } from '@shared/task'
-import { withTaskModel } from '@shared/tasks/run'
-import { agentRun, defaultCli, defaultSettings } from '@shared/settings'
+import { chatCliOf } from '@shared/tasks/run'
+import { defaultSettings } from '@shared/settings'
 import { getCli, steerable } from '@shared/clis'
 import { api } from '@/lib/api'
 import { minimizeTask, minimizeBackRoute } from '@/lib/mini-task'
@@ -316,12 +316,7 @@ export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, t
   const runningSteps = task.steps.filter((s) => s.status === 'running')
   const chatAgent = agents.find((a) => a.id === task.agentId)
   // 对话实际用的 CLI；Codex、Claude Code 能在执行中插话，Command Code 这类靠面板的工具取
-  const chatCli = chatAgent
-    ? agentRun(withTaskModel(chatAgent, task), settings ?? defaultSettings()).cli
-    : task.mode !== 'workflow'
-      ? // 不用角色的对话：服务端按对话自己选的 CLI 跑，没选按会话所在的 CLI，都没有才用默认 CLI（见 withTaskModel）
-        task.cli || task.sessionCli || defaultCli(settings ?? defaultSettings())
-      : ''
+  const chatCli = chatCliOf(task, chatAgent, settings ?? defaultSettings())
   // 工作流的节点收不了补充时，服务端会留给下一个节点，所以工作流总能补充
   const canSteer = working && (task.mode === 'workflow' || steerable(chatCli))
   // 不用角色的对话按 CLI 显示：署名是 CLI、模型和思考强度，输入框里随时能换
@@ -716,6 +711,7 @@ export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, t
                         lastIsTurn={blocks.at(-1)?.kind === 'turn'}
                         chatLabel={chatLabel}
                         fallback={byCli ? chatRun : undefined}
+                        run={task.mode !== 'workflow' ? chatRun : undefined}
                         chatWait={chatWait}
                         awaiting={task.awaitingUser}
                         noRunningSteps={runningSteps.length === 0}

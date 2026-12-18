@@ -9,7 +9,6 @@ import { t } from '@shared/i18n'
 import { FoldBar } from '@/components/ui/fold-bar'
 import { useData } from '@/lib/data'
 import { useAiLook } from '@/lib/ai-look'
-import { useAgentView } from '@/lib/agent-view'
 import {
   addFoldCut,
   displayPrefs,
@@ -33,7 +32,7 @@ import { runningTools } from './RunningNow'
 import { ConvChangesCard } from './TurnChanges'
 import { DoneEvidenceCard } from './DoneEvidenceCard'
 import { TurnOutputsCard } from './TurnOutputsCard'
-import { useEffortOf } from './ChatModelPicker'
+import { useAgentAuthor } from './ChatModelPicker'
 import { DispatchSlot, InlineRoutes, useDispatchOpen, useRouteAnchors } from './route-context'
 
 /**
@@ -119,8 +118,7 @@ export function FoldedRun({
   const orphan = useRouteAnchors()
   const isOpen = useDispatchOpen()
   const { agents } = useData()
-  const { modelOf } = useAgentView()
-  const effortOf = useEffortOf()
+  const authorOf = useAgentAuthor(task)
   const same = { task, teamNames, author, command }
   // 子对话、子任务做完了也不折（staysOut）；没有派单上下文的地方（工作流节点、设计页）照旧都折
   const layout = live
@@ -218,18 +216,7 @@ export function FoldedRun({
   })
   return (
     <>
-      {sticky && (
-        <StickyAuthor
-          author={{
-            name: sticky.name,
-            cli: sticky.cli,
-            icon: sticky.icon,
-            model: modelOf(sticky),
-            effort: effortOf(sticky),
-            command,
-          }}
-        />
-      )}
+      {sticky && <StickyAuthor author={{ ...authorOf(sticky, head), command }} />}
       {nodes}
       {running}
     </>
@@ -291,8 +278,7 @@ export function ChatReply({
 }) {
   // 外层负责吸顶署名时，这里算好是谁：和 Msgs 里那套判定一致（这一段里第一条回复的 Agent）
   const { agents } = useData()
-  const { modelOf } = useAgentView()
-  const effortOf = useEffortOf()
+  const authorOf = useAgentAuthor(task)
   // 旧数据里同一个子对话的同一份汇报被写了两遍：这一轮显示前先收成一条（见 peer-dedupe）
   const list = dedupePeerReports(msgs)
   // 这一轮收尾时折到第几条消息：之后子对话的回报、后台命令结果又进来、CLI 被重新拉起来时，
@@ -316,17 +302,7 @@ export function ChatReply({
   const firstAgent = hoistSticky ? parts[0]?.find((m) => m.role === 'agent') : undefined
   const firstAgentDef = firstAgent ? agents.find((x) => x.id === firstAgent.agentId) : undefined
   const hoistedAuthor: Author | undefined = hoistSticky
-    ? (author ??
-      (firstAgentDef
-        ? {
-            name: firstAgentDef.name,
-            cli: firstAgentDef.cli,
-            icon: firstAgentDef.icon,
-            model: modelOf(firstAgentDef),
-            effort: effortOf(firstAgentDef),
-            command,
-          }
-        : undefined))
+    ? (author ?? (firstAgentDef ? { ...authorOf(firstAgentDef, firstAgent), command } : undefined))
     : undefined
   const body = (
     <>
