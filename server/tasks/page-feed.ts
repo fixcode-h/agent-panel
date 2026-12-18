@@ -6,9 +6,12 @@ import { log } from '../log.ts'
 import type { PageFeed } from '../page-events.ts'
 import type { TasksScope } from './scope.ts'
 import { freshTask } from './read.ts'
+import { taskCliAlive } from '../exec/process.ts'
 
 /** 全局事件流多久比一次：和以前列表轮询（2.5 秒）比，变化最多晚 1 秒到 */
 const EVENTS_TICK_MS = 1000
+/** 同一个父对话「子对话变了」最密多久通知一次：以前子对话栏在跑时 4 秒问一次 */
+const CHILDREN_EVERY_MS = 3000
 
 /**
  * 一次比较的结果：列表的指纹（变了页面就重新拉列表）和每个顶层对话的 live。
@@ -22,13 +25,15 @@ interface Snapshot {
   /** 父对话 id → 它名下工作流运行的指纹 */
   runs: Map<string, string>
   bugs: string
+  /** 父对话 id → 它名下子对话的指纹（子对话栏一行里会变的东西） */
+  kids: Map<string, string>
 }
 
 /**
  * 全局事件流（重构文档第 8 条）：挂在页面事件流 /api/app/events 上（server/page-events.ts，一个页面只开一条），推
  * - `tasks`：任务列表变了（新建、删除、改名、状态、更新时间），页面重新拉一次列表（带 ETag）；
  * - `live`：顶层对话的运行时状态变了（server/tasks/live.ts 算的 TaskLive），只发变了的那几个；
- * - `changed`：名下的工作流运行、Bug 列表变了，页面里用到的地方重取（以前各自 3 秒 / 15 秒轮询）。
+ * - `changed`：名下的工作流运行、Bug 列表、子对话列表变了，页面里用到的地方重取（以前各自 3 秒 / 4 秒 / 15 秒轮询）。
  * 以前列表靠有任务在跑时每 2.5 秒轮询一次，进程退出、后台命令结束这类不改任务本身的变化要等下一次轮询。
  *
  * 比较只在一个定时器里做（不管开了几个页面）：有页面连着时每秒比一次，都断开了就停掉。
@@ -60,7 +65,14 @@ export function createTaskFeed(s: TasksScope): PageFeed {
     for (const t of every)
       if (t.bug?.kind === 'report')
         bugs.push(`${listKey(t)}|${titles.get(t.parentTaskId ?? '') ?? ''}|${JSON.stringify(await s.liveOf(t))}`)
-    return { list, lives, runs, bugs: bugs.join('\n') }
+    // 子对话栏：记录本身（状态、更新时间）加上不落盘的两样（进程在不在、后台命令几条）。
+    // 独立分支的 git 结果不在这里比，它回来时 children-routes.ts 单独通知
+    const kids = new Map<string, string>()
+    for (const t of every) {
+      const p = t.parentTaskId
+      if (p) kids.set(p, `${kids.get(p) ?? ''}${listKey(t)}|${taskCliAlive(t.id) ? 1 : 0}|${s.pendingJobs(t.id)}\n`)
+    }
+    return { list, lives, runs, bugs: bugs.join('\n'), kids }
   }
 
   async function tick() {
@@ -83,6 +95,8 @@ export function createTaskFeed(s: TasksScope): PageFeed {
       const note = (s: ChangedSignal) => events.push(['changed', s])
       if (owners.length) note({ type: 'changed', what: 'flow-runs', keys: owners })
       if (now.bugs !== prev.bugs) note({ type: 'changed', what: 'bugs' })
+      const parents = dueParents(prev.kids, now.kids)
+      if (parents.length) note({ type: 'changed', what: 'children', keys: parents })
       if (!events.length) return
       await Promise.all([...conns].map((send) => Promise.all(events.map(([e, d]) => send(e, d))).catch(() => {})))
     } catch (e) {
@@ -90,6 +104,26 @@ export function createTaskFeed(s: TasksScope): PageFeed {
     } finally {
       ticking = false
     }
+  }
+
+  /** 每个父对话上次通知「子对话变了」的时刻 */
+  const kidsSentAt = new Map<string, number>()
+  /**
+   * 子对话变了的父对话里，这次该通知的：正在跑的子对话每次存盘都算变，一个父对话最密 CHILDREN_EVERY_MS 通知一次。
+   * 还没到时候的把旧指纹留在 now 里，下一次比较仍然算变，不会漏掉最后一次变化
+   */
+  function dueParents(prev: Map<string, string>, now: Map<string, string>) {
+    const at = Date.now()
+    const due: string[] = []
+    for (const p of new Set([...now.keys(), ...prev.keys()])) {
+      if (now.get(p) === prev.get(p)) continue
+      if (at - (kidsSentAt.get(p) ?? 0) >= CHILDREN_EVERY_MS) {
+        kidsSentAt.set(p, at)
+        due.push(p)
+      } else if (prev.has(p)) now.set(p, prev.get(p)!)
+      else now.delete(p)
+    }
+    return due
   }
 
   return async (send) => {

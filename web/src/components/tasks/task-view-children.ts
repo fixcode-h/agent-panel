@@ -1,13 +1,14 @@
 /**
- * 父对话页的子对话列表：状态、拉取（停下原因、本地已读）、首拉、轮询和推送信号。
+ * 父对话页的子对话列表：状态、拉取（停下原因、本地已读）、首拉和推送信号（不定时轮询，ADR 0109）。
  * 从 TaskView.tsx 拆出来（文件行数上限，见 docs/lessons/file-caps.md）；两个 hook 分别在原来那几行的位置调用，
  * hook 和 effect 的先后不变
  */
 import { useLiveById } from '@/lib/live/store'
+import { onResourceChanged } from '@/lib/live/changed'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { StopReason } from '@shared/schema'
-import { childSeenLocally, childSpinning } from '@shared/task'
+import { childSeenLocally } from '@shared/task'
 import { api, type TaskPage } from '@/lib/api'
 import type { useLoadTrace } from '@/lib/useLoadTrace'
 import { childLetters } from '@/lib/tasks'
@@ -15,14 +16,7 @@ import { type ChildSummary } from './child-line'
 import type { PeerMail } from './child-open'
 
 /**
- * 子对话列表的刷新间隔：有子对话在跑（转圈）时看勤一点，都静止时只是等它再动，没必要每 4 秒问一遍。
- * 没有子对话时根本不轮询（见下文）
- */
-export const CHILD_POLL_ACTIVE_MS = 4000
-export const CHILD_POLL_IDLE_MS = 15_000
-
-/**
- * 内容没变就沿用原来的数组：子对话栏 4 秒轮询一次，每次都换新数组会让整个对话页（连同几百条消息）重渲染，
+ * 内容没变就沿用原来的数组：子对话在跑时几秒就重取一次，每次都换新数组会让整个对话页（连同几百条消息）重渲染，
  * 子对话一多、消息一长，打字和滚动都会跟着一顿一顿的
  */
 export function sameJson<T>(cur: T, next: T): T {
@@ -30,7 +24,7 @@ export function sameJson<T>(cur: T, next: T): T {
 }
 
 /**
- * 本地刚点开过的子对话按已读算：子对话页自己会发 /seen，但 4 秒一次的轮询可能抢在它前面，
+ * 本地刚点开过的子对话按已读算：子对话页自己会发 /seen，但列表的重取可能抢在它前面，
  * 把刚消失的未读点又画回来。只覆盖「点开那一刻的那一轮」：服务端换了新的完成时间（它又跑完一轮）时不按已读算，
  * 那一轮归子对话页自己的 /seen 管，不然会和侧栏的橙点对不上
  */
@@ -39,7 +33,7 @@ export function withLocalSeen(c: ChildSummary, viewed: Map<string, string>): Chi
   return seenAt && childSeenLocally(c, seenAt) ? { ...c, turnSeenAt: seenAt } : c
 }
 
-/** 子对话列表的首拉、轮询和推送信号（对话页里原来那三段 effect，先后不变）：父对话页开着时才拉 */
+/** 子对话列表的首拉和推送信号（对话页里原来那三段 effect，先后不变）：父对话页开着时才拉 */
 export function useChildPolling(task: TaskPage | null, trace: ReturnType<typeof useLoadTrace>, list: ChildList) {
   const { children, setChildren, childrenReload, loadChildren } = list
   // 子对话列表：父对话页开着时定时刷新状态和摘要；子对话自己不显示子对话。
@@ -54,7 +48,7 @@ export function useChildPolling(task: TaskPage | null, trace: ReturnType<typeof 
       return
     }
     let alive = true
-    // 只有第一次拉取记进加载日志：后面的轮询和「打开对话」无关
+    // 只有第一次拉取记进加载日志：后面的重取和「打开对话」无关
     const load = (tracked = false) => {
       if (tracked) trace.start('children')
       return loadChildren(task.id)
@@ -68,29 +62,37 @@ export function useChildPolling(task: TaskPage | null, trace: ReturnType<typeof 
           if (tracked) trace.finish('children')
         })
     }
-    // 轮询和推送信号都走同一个函数（下面的 effect 拿不到这个闭包）
+    // 各种推送信号都走同一个函数（下面的 effect 拿不到这个闭包）
     childrenReload.current = load
     void load(true)
     return () => {
       alive = false
       childrenReload.current = async () => {}
     }
-    // 任务 id 变了才重新订阅；子对话的变化靠下面的轮询和推送信号
+    // 任务 id 变了才重新订阅；子对话的变化靠下面的推送信号
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [task?.id, task?.parentTaskId])
-  // 子对话列表的轮询间隔：没有子对话就一次也不发（子对话产生时由推送的统计数和上报信号拉回来，见下）。
-  // 有子对话时按有没有在跑分两档：都在跑 4 秒，都静止 15 秒——静态的子对话只是等它再动，
-  // 每 4 秒问一遍服务端（每个子对话还要跑一次 git）就是纯空转
-  const childrenWorking = children.some(childSpinning)
+  // 子对话那边一变服务端就通知（shared/live/changed.ts 的 children：状态、进程、后台命令、独立分支的 git 结果），
+  // 收到才重取，不再定时去问（以前在跑时 4 秒、静止时 15 秒各问一遍）。
+  // 面板看不到的变化（你在终端里自己提交、合并了子对话的分支）等回到这个页面时取一次
+  const hasChildren = children.length > 0
   useEffect(() => {
-    if (!task?.id || task.parentTaskId || !children.length) return
-    const timer = setInterval(
-      () => void childrenReload.current(),
-      childrenWorking ? CHILD_POLL_ACTIVE_MS : CHILD_POLL_IDLE_MS,
-    )
-    return () => clearInterval(timer)
+    const id = task?.id
+    if (!id || task.parentTaskId) return
+    const reload = () => void childrenReload.current()
+    const off = onResourceChanged('children', id, reload)
+    const onShow = () => {
+      if (document.visibilityState === 'visible' && hasChildren) reload()
+    }
+    document.addEventListener('visibilitychange', onShow)
+    window.addEventListener('focus', onShow)
+    return () => {
+      off()
+      document.removeEventListener('visibilitychange', onShow)
+      window.removeEventListener('focus', onShow)
+    }
     // childrenReload 是 ref（从 useChildList 传进来，lint 认不出是 ref），对象本身不会变，写进依赖不会多跑
-  }, [task?.id, task?.parentTaskId, children.length, childrenWorking, childrenReload])
+  }, [task?.id, task?.parentTaskId, hasChildren, childrenReload])
   // 子对话那边变了就重取子对话列表：待选择的提问变了（在子对话里选完、交给父对话决定），
   // 或者收到子对话的上报（panel === 'child'，含「子对话已完成」）。
   // 名下子对话的计数（childrenWorking / childrenCli）变了也要重取：子对话刚开、刚跑完的时候
@@ -129,10 +131,10 @@ export function useChildPolling(task: TaskPage | null, trace: ReturnType<typeof 
 /** 父对话页的子对话列表：状态、拉一次的函数和本地记着的停下原因、已读（对话页里原来那几行，先后不变） */
 export function useChildList() {
   const [children, setChildren] = useState<ChildSummary[]>([])
-  // 子对话列表的重新拉取：首拉、轮询和推送信号都走它（见下面子对话列表的 effect）
+  // 子对话列表的重新拉取：首拉和推送信号都走它（见下面子对话列表的 effect）
   const childrenReload = useRef<(tracked?: boolean) => Promise<void>>(async () => {})
   // 子对话的停下原因只有完整任务上有（/children 给的是摘要）：停下的各取一次，行上才能写清是谁结束的
-  // （见 stopReasonText）。停下后原因不会变，取到的记在 ref 里，4 秒一次的轮询不再重复问
+  // （见 stopReasonText）。停下后原因不会变，取到的记在 ref 里，之后每次重取不再重复问
   const childStopReasons = useRef(new Map<string, StopReason>())
   /** 在右栏点开过的子对话：点开时那一轮的 turnDoneAt（见 withLocalSeen） */
   const viewedChildren = useRef(new Map<string, string>())
@@ -160,7 +162,7 @@ export function useChildList() {
             .then((t) => {
               if (t.stopReason) childStopReasons.current.set(c.id, t.stopReason)
             })
-            // 没取到就下次轮询再试：先按「已暂停」显示，不在这里编个原因
+            // 没取到就下次重取再试：先按「已暂停」显示，不在这里编个原因
             .catch(() => {}),
         ),
     )

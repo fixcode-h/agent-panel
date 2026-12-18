@@ -2,9 +2,9 @@
  * 子对话分支状态的读缓存（合没合回、还有几个文件未提交）。
  *
  * 为什么要分两种读法：
- * - `/children` 是热点（父对话页每 4~15 秒刷一次，见 TaskView 的 CHILD_POLL_*），每个子对话要跑 3~4 条 git。
+ * - `/children` 是热点（父对话页开着时子对话一变就重取），每个子对话要跑 3~4 条 git。
  *   几十个子对话时同步等 git 会把消息和 SSE 首包一起拖住（首屏白等几十秒），所以它用 `peek`：
- *   先给手上这份（可能过期），git 结果在后台补，下一次轮询就到位。
+ *   先给手上这份（可能过期），git 结果在后台补，补到了经 `onChange` 通知页面重取。
  * - 判定「子对话算不算做完」不能拿过期数据拍板，那条路径用 `read` 等这次的结果。
  *
  * 两条读法共用同一条缓存，所以：
@@ -40,6 +40,11 @@ export function createWorktreeCache<T>(opts: {
   now?: () => number
   /** 缓存留多少条；超出后丢掉最久没问过的（删掉的子对话不会一直留在这里） */
   keep?: number
+  /**
+   * 一次查询写进缓存、而且和界面上次拿到的不一样（第一次有结果、换了一轮、值变了）时回调：
+   * 界面不再定时来问，靠它知道「后台补的 git 结果到了」
+   */
+  onChange?: (id: string) => void
 }) {
   const now = opts.now ?? Date.now
   const keep = opts.keep ?? 200
@@ -64,7 +69,10 @@ export function createWorktreeCache<T>(opts: {
       .then((value) => {
         // 期间又换了新的一轮：这条结果对应的是旧 key，写进去会让下一次 peek 拿旧数据当新的
         if (latest.get(id) === key) {
+          const before = seen.get(id)
           seen.set(id, { key, at: now(), value })
+          if (!before || before.key !== key || JSON.stringify(before.value) !== JSON.stringify(value))
+            opts.onChange?.(id)
           // 删掉的子对话不会一直留在这里：超了就丢问得最早的那几条
           if (seen.size > keep)
             for (const [k] of [...seen].sort((a, b) => a[1].at - b[1].at).slice(0, seen.size - keep)) {

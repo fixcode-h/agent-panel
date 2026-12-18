@@ -486,7 +486,6 @@
     "web/src/components/tasks/LifecycleDialog.tsx": 1,
     "web/src/components/tasks/MemoryChart.tsx": 1,
     "web/src/components/tasks/ProcessPanel.tsx": 1,
-    "web/src/components/tasks/task-view-children.ts": 1,
     "web/src/lib/app-update.ts": 1,
     "web/src/lib/data.tsx": 1,
     "web/src/lib/useNow.ts": 1,
