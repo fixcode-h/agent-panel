@@ -3,6 +3,7 @@ import { childHoldsOf, taskDeleted } from '../../shared/task.ts'
 import { childRow } from '../../shared/children/row.ts'
 import { log } from '../log.ts'
 import { createWorktreeCache, type WorktreeRead } from '../worktree-cache.ts'
+import { resourceChanged } from '../page-events.ts'
 import { t } from '../../shared/i18n.ts'
 import { createGate } from '../slots.ts'
 import { taskCliAlive } from '../exec/process.ts'
@@ -17,9 +18,8 @@ export function registerChildrenRoutes(s: TasksScope) {
   /** 这次没有 git 要问（没有独立分支、或还轮不到判完成） */
   const NO_WORKTREE: WorktreeRead<{ merged: boolean; ahead: number; dirty: number }> = { value: null, checked: true }
   /**
-   * 还在动的子对话：子对话列表在有子对话在跑时 4 秒刷一次、都静止时 15 秒（见 TaskView 的
-   * CHILD_POLL_ACTIVE_MS / CHILD_POLL_IDLE_MS），这里按较慢的那档留，免得每次刷新都为
-   * 每个子对话新跑几条 git
+   * 还在动的子对话：子对话一变父对话页就重取列表（最密 3 秒一次，见 page-feed.ts），
+   * 同一份 git 结果留这么久，免得每次重取都为每个子对话新跑几条 git
    */
   const UNMERGED_TTL = 15_000
   /** 停下的子对话不会马上下一次：同一份状态留久一点，父对话页刷几遍时不必一直跑 git */
@@ -40,7 +40,14 @@ export function registerChildrenRoutes(s: TasksScope) {
   const worktreeCache = createWorktreeCache<{ merged: boolean; ahead: number; dirty: number }>({
     gate: gitGate,
     background: backgroundGitGate,
+    // 后台补的 git 结果到了：告诉开着的父对话页重取子对话列表（页面不再定时来问）
+    onChange: (id) => {
+      const parent = parentOf.get(id)
+      if (parent) resourceChanged('children', [parent])
+    },
   })
+  /** 查过独立分支的子对话 → 它的父对话：git 结果回来时要知道通知谁 */
+  const parentOf = new Map<string, string>() // 模块状态：缓存，丢了可以重算
 
   /**
    * 子对话独立分支的实际情况（只问本地 git）：合没合回去、还有几个未提交的文件。
@@ -62,6 +69,7 @@ export function registerChildrenRoutes(s: TasksScope) {
     if (!stopped && childHoldsOf(tk, { background: s.pendingJobs(tk.id), merged: true }).length) return NO_WORKTREE
     // 子对话没变过就沿用刚问过的结果：父对话页每 4 秒刷一次子对话栏，每个做完的子对话要跑 4 条 git，
     // 子对话一多、再开着两个页面，就是每秒十几个 git 进程抢 CPU 和仓库的锁
+    if (tk.parentTaskId) parentOf.set(tk.id, tk.parentTaskId)
     const key = `${tk.updatedAt}|${tk.status}|${tk.worktree.branch}|${tk.worktree.path}`
     const ttl = stopped ? STOPPED_TTL : UNMERGED_TTL
     const load = () => s.worktreeStatusOf(project.path, tk.worktree!)

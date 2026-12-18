@@ -13,6 +13,8 @@ export const CHANGED_RESOURCES = {
   'flow-runs': '名下的工作流运行',
   /** 用户报的 Bug（多半是子对话）变了：总览页 Bug 视图 */
   bugs: 'Bug 列表',
+  /** 父对话名下的子对话列表变了（状态、进程、后台命令、独立分支的 git 结果）；keys 是父对话 id */
+  children: '子对话列表',
 } as const
 export type ChangedResource = keyof typeof CHANGED_RESOURCES
 
