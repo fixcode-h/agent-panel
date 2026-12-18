@@ -13,7 +13,7 @@ export function CliVersionHint({ def, version }: { def: CliDefinition; version?:
   return (
     <p className="flex w-full items-center gap-1.5 text-footnote text-warning">
       <CircleAlert className="h-3.5 w-3.5 shrink-0" />
-      {t('本机 {cli} {version}，{list}，低于这个版本时面板不装', {
+      {t('本机 {cli} {version}：{list}，更新 {cli} 后才会启用', {
         cli: def.name,
         version: version ?? '',
         list: need.map((n) => t('{what}要 {min} 以上', { what: n.what, min: n.min })).join('；'),

@@ -110,7 +110,7 @@ Claude Code 把 end_turn 当成「做完了」，面板只能在这一轮结束�
 - **参数传错时补参数表**（2026-11-21 加，标准档默认开）：别家 MCP 工具报参数不对时，把缓存里这个工具真实的参数表补给模型，同一个工具一个对话只补一次（`server/hooks/tool-after-hints.ts`）。别家工具不在 CLI 的工具类别里，开着时工具后按任意工具装。
 - **内置钩子可配参数、可按项目开关**（`shared/hooks/builtins.ts`，`hooks.json` 的 `params` / `projects`）；内置钩子拦下、补说明的也记进「最近触发」，名字按界面语言显示。
 - **工具结果进输入**：CLI 定义的 `toolFields.output` / `failed` 取执行结果和是否失败；Claude Code 的工具后同时装 `PostToolUseFailure`（带 `error`），补说明的 `hookEventName` 按原生事件填（`{event}`）。Codex 报不出失败。面板自己的工具认成 `panel` 类，用户钩子按去掉前缀的工具名匹配。
-- **版本门槛**：事件可以写 `minVersion`（Codex 0.166.0、Pi 1.5.0、Claude Code 工具后 2.1.0），本机检测到的版本更老时不装那几个事件，退回一轮结束后的提醒；读不到版本照装。
+- **版本门槛**：事件可以写 `minVersion`（Codex 0.129.0、Pi 1.5.0、Claude Code 工具后 2.1.0），本机检测到的版本更老时不装那几个事件，退回一轮结束后的提醒；读不到版本照装。某项输出比事件晚才支持的写进事件的 `since`（Codex 的改写 `updatedInput` 0.131.0 起），版本不够时面板当成没有这一项、事件照装（`hooksForVersion`）。门槛写真实下限、不写碰巧实测的那一版：2026-12-18 用户的 Codex 0.163 被 0.166.0 的门槛挡住，逐版用假模型接口跑过才改成 0.129.0。
 - **按 CLI 关掉事件**（`hooks.json` 的 `cliOff`）：中转站上 Codex 的工具后补说明会报错这类情况，只在那个 CLI 上关掉。
 - **真实接口测试**（Claude Code + deepseek-v4-flash）：推送授权拦下 `git push`（提示先 `ask_push`）；长命令守卫拦下 `npm run dev`，模型改用 `run_background`；危险命令拦下 `git clean -fd`，模型改用定点的 `rmdir`；原地打转在第二次失败后补了说明（PostToolUseFailure 这条路通了）；改完没验证拦了一次，模型说明只改了注释。
 

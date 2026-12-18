@@ -33,3 +33,9 @@ paths: shared/hooks/index.ts, shared/hooks/defs.ts, shared/hooks/mod.ts, server/
 - 规则：P4 改前签出、新文件 add 这类「每次改文件都必须做」的事由面板钩子做（`server/hooks/p4-open.ts`），提示词里的说法只作补充；要不要签出看 `p4 fstat` 的结果（在库里没打开才 edit、已在 pending 里不动、库里没有写完再 add），不按文件只不只读猜：client 设了 allwrite 或文件被去掉过只读时，按只读判断会整批漏掉。
 - 起因：用户 2026-11-23 报 P4 项目里 Agent 改的代码和 UE 资源不进默认 Changelist。
 - 防线：`server/hooks/p4-open.test.ts`；插件仓库 `ue/server/p4-checkout.test.ts`。
+
+## 钩子的版本门槛写逐版实测出的真实下限，晚支持的单项输出单独写
+
+- 规则：`minVersion` 写用真 CLI 逐版跑出来的最低版本，不写碰巧实测的那一版；事件能装、只是某项输出（改写、补说明）更晚才认的写进事件的 `since`，老版本只去掉那一项（`hooksForVersion`），别把整个事件挡掉。Codex 可以用 npm 的 `@openai/codex@<版本>-linux-x64` 取旧版二进制，配一个假 Responses 接口跑。
+- 起因：2948b30 起 Codex 钩子门槛写成实测用的 0.166.0，用户 2026-12-18 的 0.163 被说成装不上；逐版跑过真实下限是 0.129（改写 0.131）。
+- 防线：`shared/cli/trust.test.ts`、`shared/hooks/index.test.ts` 的 Codex 版本用例。
