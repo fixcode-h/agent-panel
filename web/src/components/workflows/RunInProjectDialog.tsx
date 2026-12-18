@@ -11,11 +11,12 @@ import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Field, Select, Textarea } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
+import { local } from '@/lib/prefs'
 
 /** 上次新建任务用的项目（和输入框的项目选择共用一个记录），默认选它 */
 export function lastProject() {
   try {
-    return localStorage.getItem('last-project') ?? ''
+    return local.get('last-project') ?? ''
   } catch {
     return ''
   }
@@ -65,9 +66,7 @@ export function RunInProjectDialog({
     setBusy(true)
     try {
       await prepare?.()
-      try {
-        localStorage.setItem('last-project', projectId)
-      } catch {}
+      local.set('last-project', projectId)
       const created = await api.createTask({
         projectId,
         mode: 'chat',

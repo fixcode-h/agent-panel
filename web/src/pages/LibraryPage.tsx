@@ -1,3 +1,4 @@
+import { local } from '@/lib/prefs'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from '@/lib/toast'
 import { Loader2, Plus, Sparkles } from 'lucide-react'
@@ -38,7 +39,7 @@ function template(name: string) {
 const TAB_KEY = 'library.tab'
 function readTab(): Tab {
   try {
-    const v = localStorage.getItem(TAB_KEY)
+    const v = local.get(TAB_KEY)
     // 以前记下的「命令」分页已经没有了，回到 Skill
     return v === 'bundled' ? v : 'skill'
   } catch {
@@ -47,7 +48,7 @@ function readTab(): Tab {
 }
 function writeTab(tab: Tab) {
   try {
-    localStorage.setItem(TAB_KEY, tab)
+    local.set(TAB_KEY, tab)
   } catch {
     // 隐私模式禁用本地存储时只是不记住，不影响使用
   }

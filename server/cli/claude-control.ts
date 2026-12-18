@@ -40,7 +40,9 @@ export async function claudeControl(
         if (m?.type !== 'control_response' || m.response?.request_id !== id) return
         reply = m.response
         stop.abort()
-      } catch {}
+      } catch {
+        // 不是合法的 JSON：按没有处理
+      }
     },
   })
   if (!reply) {

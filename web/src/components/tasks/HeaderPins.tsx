@@ -5,6 +5,7 @@ import { t } from '@shared/i18n'
 import { IconButton } from '@/components/ui/icon-button'
 import { MenuItem } from '@/components/ui/menu'
 import { cn } from '@/lib/utils'
+import { local } from '@/lib/prefs'
 
 /**
  * 对话页标题栏的按钮和「更多操作」菜单是同一份清单：菜单里每一项右边有个钉子，
@@ -43,7 +44,7 @@ type Overrides = Partial<Record<PinKey, boolean>>
 
 function read(): Overrides {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? '{}')
+    const v = JSON.parse(local.get(KEY) ?? '{}')
     return v && typeof v === 'object' ? (v as Overrides) : {}
   } catch {
     return {}
@@ -56,7 +57,7 @@ const listeners = new Set<() => void>()
 function write(next: Overrides) {
   current = next
   try {
-    localStorage.setItem(KEY, JSON.stringify(next))
+    local.set(KEY, JSON.stringify(next))
   } catch {
     // 隐私模式禁用本地存储时只是不记住，这次打开里照样生效
   }

@@ -58,7 +58,7 @@ function useColWidths(key: string | undefined) {
   const read = () => {
     if (!store) return {}
     try {
-      return JSON.parse(localStorage.getItem(store) ?? '{}') as Record<number, number>
+      return JSON.parse(local.get(store) ?? '{}') as Record<number, number>
     } catch {
       return {}
     }
@@ -71,7 +71,7 @@ function useColWidths(key: string | undefined) {
     else next[c] = Math.round(Math.min(MAX_COL_W, Math.max(MIN_COL_W, v)))
     setState({ key: store, w: next })
     try {
-      localStorage.setItem(store, JSON.stringify(next))
+      local.set(store, JSON.stringify(next))
     } catch {
       // 存不了（隐私模式）就只在这次打开里有效
     }
@@ -130,6 +130,7 @@ function ResizeHandle({
 export const useRowH = () => useGridLook().rowH
 
 export type { SheetColKind } from './sheet-kinds'
+import { local } from '@/lib/prefs'
 export type { SheetTip } from './sheet-hint'
 export { SheetTabs } from './sheet-tabs'
 

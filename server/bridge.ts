@@ -67,7 +67,9 @@ export function bridgeToken() {
   if (token) return token
   try {
     token = readFileSync(TOKEN_FILE, 'utf8').trim()
-  } catch {}
+  } catch {
+    // 文件不存在或读不了：按没有处理
+  }
   if (!token) {
     token = randomUUID()
     try {

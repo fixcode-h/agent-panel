@@ -33,7 +33,9 @@ const ended = (...cs: ChildProcess[]) =>
       const exit = once(c, 'exit')
       try {
         c.kill()
-      } catch {}
+      } catch {
+        // 进程已经退出、或者没权限结束它：不用管
+      }
       return exit
     }),
   )
@@ -175,7 +177,9 @@ test('启动清理：只杀命令行还带面板痕迹的，pid 被复用的不�
     killed.push(pid)
     try {
       process.kill(pid, 'SIGKILL')
-    } catch {}
+    } catch {
+      // 进程已经退出、或者没权限结束它：不用管
+    }
   })
 
   assert.deepEqual(killed, [panel.pid], '只清理认得出是面板起的那个')
@@ -225,7 +229,9 @@ test('启动清理不碰另一个还活着的面板实例的 CLI；那个面板 
     killed.push(pid)
     try {
       process.kill(pid, 'SIGKILL')
-    } catch {}
+    } catch {
+      // 进程已经退出、或者没权限结束它：不用管
+    }
   })
 
   assert.deepEqual(killed, [orphanCli.pid], '面板还活着的留着；panelPid 被复用的按遗留清掉')
@@ -269,7 +275,9 @@ test('兜底回收：任务已收口、CLI 还活着的收掉；还在等下一�
       killed.push(pid)
       try {
         process.kill(pid, 'SIGKILL')
-      } catch {}
+      } catch {
+        // 进程已经退出、或者没权限结束它：不用管
+      }
     },
   })
 
@@ -436,7 +444,9 @@ test('收尾后按任务回收：只动这个任务名下的进程', async () =>
   const killed = await killTaskClis('child', (pid) => {
     try {
       process.kill(pid, 'SIGKILL')
-    } catch {}
+    } catch {
+      // 进程已经退出、或者没权限结束它：不用管
+    }
   })
   assert.deepEqual(killed, [mine.pid])
   assert.deepEqual(

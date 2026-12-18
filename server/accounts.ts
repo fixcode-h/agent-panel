@@ -289,7 +289,9 @@ export async function checkProviders(def: CliDefinition): Promise<ProviderAuthCh
       let out: Record<string, unknown> = {}
       try {
         out = JSON.parse(r?.stdout.trim() || '{}')
-      } catch {}
+      } catch {
+        // 不是合法的 JSON：按没有处理
+      }
       const status = String(out[spec.status] ?? '')
       if (!status)
         return {

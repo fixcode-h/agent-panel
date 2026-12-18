@@ -57,6 +57,7 @@ import { matchModel } from '@shared/models/catalog'
 import { useModelCatalog } from '@/lib/model-catalog'
 import { loadCliModels } from '@/lib/cli-models'
 import { probeTarget } from '@/lib/api-probe'
+import { local } from '@/lib/prefs'
 
 /** 新建时可以从常用的开始：协议定下来，接口地址用厂家默认的（留空，输入框里当灰字提示） */
 const PRESETS: { label: string; protocol: ApiProtocol }[] = [
@@ -160,17 +161,13 @@ function ApiCard({
   const [updating, setUpdating] = useState(false)
   // 每个 API 都能收起；配好的（有地址或密钥、有模型）默认收起，刚加的和没配完的默认展开。手动展开收起过就按记下的来
   const [open, setOpenState] = useState(() => {
-    try {
-      const saved = localStorage.getItem(FOLD + a.id)
-      if (saved) return saved === 'open'
-    } catch {}
+    const saved = local.get(FOLD + a.id)
+    if (saved) return saved === 'open'
     return !!fresh || !a.models.length || !(a.apiKey || a.baseUrl)
   })
   const setOpen = (v: boolean) => {
     setOpenState(v)
-    try {
-      localStorage.setItem(FOLD + a.id, v ? 'open' : 'closed')
-    } catch {}
+    local.set(FOLD + a.id, v ? 'open' : 'closed')
   }
   const modelCatalog = useModelCatalog()
   const busy = fetching || testing

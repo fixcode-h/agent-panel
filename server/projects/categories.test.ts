@@ -23,7 +23,9 @@ async function readJsonWhen(p: string, ok: (v: unknown) => boolean) {
     try {
       const v = JSON.parse(readFileSync(p, 'utf8')) as unknown
       if (ok(v)) return v
-    } catch {}
+    } catch {
+      // 不是合法的 JSON：按没有处理
+    }
     await new Promise((r) => setTimeout(r, 10))
   }
   throw new Error(`等待写盘超时：${p}`)

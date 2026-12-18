@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { segments, chipMarker, quoteBlock, type Chip } from '@shared/composer'
+import { local } from '@/lib/prefs'
 
 /**
  * 「引用」：消息下面的按钮把这段内容作为一张引用卡片放进输入框（和附件卡片一样，右上角能删）。
@@ -27,7 +28,7 @@ const memory: Stored = {}
 
 function readStore(): Stored {
   try {
-    const raw = localStorage.getItem(STORE)
+    const raw = local.get(STORE)
     const v = raw ? (JSON.parse(raw) as Stored) : {}
     return v && typeof v === 'object' ? { ...v, ...memory } : { ...memory }
   } catch {
@@ -37,12 +38,10 @@ function readStore(): Stored {
 
 function saveQuote(id: string, text: string) {
   memory[id] = { text, at: Date.now() }
-  try {
-    const now = Date.now()
-    const all = readStore()
-    for (const [k, v] of Object.entries(all)) if (!v?.at || now - v.at > KEEP_MS) delete all[k]
-    localStorage.setItem(STORE, JSON.stringify(all))
-  } catch {}
+  const now = Date.now()
+  const all = readStore()
+  for (const [k, v] of Object.entries(all)) if (!v?.at || now - v.at > KEEP_MS) delete all[k]
+  local.set(STORE, JSON.stringify(all))
 }
 
 /** 卡片名字是「摘要#编号」：摘要给人看，编号找原文 */

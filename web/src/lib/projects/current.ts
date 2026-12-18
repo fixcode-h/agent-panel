@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import type { Project } from '@shared/schema'
 import { sortProjects } from '@shared/projects/order'
 import { useData, useNav, type Route } from '@/lib/data'
+import { local } from '@/lib/prefs'
 
 /**
  * 侧栏的「当前项目」（设计稿：Agent侧栏与项目管理重设计 方案 B）：
@@ -12,16 +13,14 @@ const KEY = 'current-project'
 
 export function readLastProject() {
   try {
-    return localStorage.getItem(KEY) ?? ''
+    return local.get(KEY) ?? ''
   } catch {
     return ''
   }
 }
 
 function rememberProject(id: string) {
-  try {
-    localStorage.setItem(KEY, id)
-  } catch {}
+  local.set(KEY, id)
 }
 
 /** 地址里带的项目：项目页的 id，或项目工具页（按项目的插件页）的 project */

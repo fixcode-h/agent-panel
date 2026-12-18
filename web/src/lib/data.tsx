@@ -24,12 +24,13 @@ import { useServerEvents } from './live/events'
 import { liveActive } from '@shared/live/task-live'
 import { loadInitialData, part } from './data-load/initial'
 import { usePluginContentSync } from './data-load/plugin-content'
+import { local } from '@/lib/prefs'
 
 /** 换语言：记在浏览器里（页面加载时就要用），重新加载让所有文案换掉 */
 export function switchLang(setting: string) {
   try {
-    if ((localStorage.getItem('lang') ?? 'auto') === setting) return
-    localStorage.setItem('lang', setting)
+    if ((local.get('lang') ?? 'auto') === setting) return
+    local.set('lang', setting)
   } catch {
     return
   }

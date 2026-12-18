@@ -238,7 +238,9 @@ export function dataApi(deps: { running: () => number; memory: MemorySampler }) 
         migrateRemovedClis(raw)
         const backup = withLocalSecrets(Settings.parse(raw), await getSettings())
         fs['settings.json'] = Buffer.from(JSON.stringify(backup)).toString('base64')
-      } catch {}
+      } catch {
+        // 不是合法的 JSON：按没有处理
+      }
     }
     for (const k of kinds) for (const r of PATHS[k]) await rm(path.join(DATA_DIR, r), { recursive: true, force: true })
     const root = path.resolve(DATA_DIR)

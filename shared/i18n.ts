@@ -39,7 +39,9 @@ function detect(): { lang: Lang; auto: boolean } {
       const setting = ls.getItem('lang') ?? 'auto'
       return { lang: resolveLang(setting, nav?.language), auto: setting !== 'zh' && setting !== 'en' }
     }
-  } catch {}
+  } catch {
+    // 读不到存储（隐私模式、node 里没有）：按浏览器语言来
+  }
   return { lang: 'zh', auto: false }
 }
 

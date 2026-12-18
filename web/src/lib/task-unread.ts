@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { Task } from '@shared/schema'
 import { taskTurnUnread } from '@shared/task'
+import { local } from '@/lib/prefs'
 
 const KEY = 'task-unread'
 
@@ -11,7 +12,7 @@ const KEY = 'task-unread'
  */
 function read(): string[] {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? '[]')
+    const v = JSON.parse(local.get(KEY) ?? '[]')
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
   } catch {
     return []
@@ -23,10 +24,8 @@ const listeners = new Set<() => void>()
 
 function set(next: string[]) {
   ids = next
-  try {
-    if (next.length) localStorage.setItem(KEY, JSON.stringify(next))
-    else localStorage.removeItem(KEY)
-  } catch {}
+  if (next.length) local.set(KEY, JSON.stringify(next))
+  else local.remove(KEY)
   for (const l of listeners) l()
 }
 

@@ -44,6 +44,7 @@ import { attachChip, chipMarker, type ChipKind } from '@shared/composer'
 import { quoteName } from '@/lib/quote'
 import { intakeFor, intakeOf } from '@/plugins/registry'
 import { t } from '@shared/i18n'
+import { local } from '@/lib/prefs'
 
 /** 附件加进来、上传失败时通知输入框：照着在光标处放一张卡片 */
 export interface AttachHooks {
@@ -128,7 +129,7 @@ interface DraftItem {
 /** 上次没发出去的附件；只记拷好 / 传好的，路径还在找、还在拷的切回来也续不上 */
 function readAttachments(key: string): Item[] {
   try {
-    const raw = localStorage.getItem(ATTACH + key)
+    const raw = local.get(ATTACH + key)
     if (!raw) return []
     const list = JSON.parse(raw) as DraftItem[]
     if (!Array.isArray(list)) return []
@@ -153,17 +154,15 @@ function readAttachments(key: string): Item[] {
 
 /** 从别处预先放好某个输入框的附件（已经整理好的，例如会话记录）；存不了时什么都不做 */
 export function presetAttachments(key: string, list: Attachment[]) {
-  try {
-    const items: DraftItem[] = list.map((a, i) => ({
-      key: `preset-${Date.now()}-${i}`,
-      name: a.name,
-      mime: a.mime ?? '',
-      size: a.size ?? 0,
-      done: a,
-      state: a.ref ? 'ref' : 'ready',
-    }))
-    localStorage.setItem(ATTACH + key, JSON.stringify(items))
-  } catch {}
+  const items: DraftItem[] = list.map((a, i) => ({
+    key: `preset-${Date.now()}-${i}`,
+    name: a.name,
+    mime: a.mime ?? '',
+    size: a.size ?? 0,
+    done: a,
+    state: a.ref ? 'ref' : 'ready',
+  }))
+  local.set(ATTACH + key, JSON.stringify(items))
 }
 
 /**
@@ -203,23 +202,21 @@ export function useAttachments(draftKey?: string) {
   // 记住没发出去的附件；发出去清空后连同记录一起删掉
   useEffect(() => {
     if (!draftKey) return
-    try {
-      const done = items
-        .filter((x) => x.done)
-        .map((x) => ({
-          key: x.key,
-          name: x.name,
-          mime: x.mime,
-          size: x.size,
-          done: x.done,
-          source: x.source,
-          state: x.state,
-          intake: x.intake,
-          picks: x.picks,
-        }))
-      if (done.length) localStorage.setItem(ATTACH + draftKey, JSON.stringify(done))
-      else localStorage.removeItem(ATTACH + draftKey)
-    } catch {}
+    const done = items
+      .filter((x) => x.done)
+      .map((x) => ({
+        key: x.key,
+        name: x.name,
+        mime: x.mime,
+        size: x.size,
+        done: x.done,
+        source: x.source,
+        state: x.state,
+        intake: x.intake,
+        picks: x.picks,
+      }))
+    if (done.length) local.set(ATTACH + draftKey, JSON.stringify(done))
+    else local.remove(ATTACH + draftKey)
   }, [items, draftKey])
 
   // 恢复的图片没有本地预览：缩略图放卡片，原图留给看大图的浮层
@@ -636,9 +633,7 @@ export function useAttachments(draftKey?: string) {
     itemsRef.current = []
     setItems([])
     if (!draftKey) return
-    try {
-      localStorage.removeItem(ATTACH + draftKey)
-    } catch {}
+    local.remove(ATTACH + draftKey)
   }, [draftKey])
   return {
     items,

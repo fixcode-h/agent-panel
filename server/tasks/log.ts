@@ -74,7 +74,9 @@ export function taskLog(id: string, event: string, data: Record<string, unknown>
     if (size + line.length > MAX_BYTES) {
       try {
         renameSync(file, `${file}.1`)
-      } catch {}
+      } catch {
+        // 文件不在或被占用：不影响后面
+      }
       size = 0
     }
     appendFileSync(file, line)
@@ -90,5 +92,7 @@ export function removeTaskLog(file: string) {
   for (const f of [file, `${file}.1`])
     try {
       unlinkSync(f)
-    } catch {}
+    } catch {
+      // 文件不在或被占用：不影响后面
+    }
 }

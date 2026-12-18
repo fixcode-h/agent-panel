@@ -7,6 +7,7 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { t } from '@shared/i18n'
 import { Progress } from '@/components/ui/progress'
+import { local } from '@/lib/prefs'
 
 /** 有账号额度可看的 CLI（定义里 limits 不是 none）：Codex、Claude Code 能主动查，Command Code 不提供 */
 export const hasLimits = (cli: string) => (getCli(cli)?.limits ?? 'none') !== 'none'
@@ -19,7 +20,7 @@ const KEY = 'agent-panel:cli-limits'
 const lastLimits = new Map<string, CliLimits>(
   (() => {
     try {
-      return Object.entries(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, CliLimits>)
+      return Object.entries(JSON.parse(local.get(KEY) ?? '{}') as Record<string, CliLimits>)
     } catch {
       return []
     }
@@ -27,9 +28,7 @@ const lastLimits = new Map<string, CliLimits>(
 )
 function remember(cli: string, d: CliLimits) {
   lastLimits.set(cli, d)
-  try {
-    localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(lastLimits)))
-  } catch {}
+  local.set(KEY, JSON.stringify(Object.fromEntries(lastLimits)))
 }
 
 /** 额度：打开时查一次，之后每分钟刷新（执行中 CLI 推送的新数据也会在这时带上）；查到之前先显示上次的 */

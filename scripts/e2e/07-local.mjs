@@ -1503,7 +1503,9 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
           if (done) break
           sse += new TextDecoder().decode(value)
         }
-      } catch {}
+      } catch {
+        // 不是合法的 UTF-8：交给下面按别的编码试
+      }
     })()
     for (let i = 0; i < 50 && !sse.includes('hello'); i++) await sleep(100)
     child.stdin.write('focus m2 settings\n')

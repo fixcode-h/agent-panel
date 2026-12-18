@@ -101,7 +101,9 @@ export function loadSummaryPage(now = new Date()): SummaryPageState {
   let stored: string | null = null
   try {
     stored = localStorage.getItem(SUMMARY_PAGE_KEY)
-  } catch {}
+  } catch {
+    // 存储不可用（隐私模式、满了）：这次不记
+  }
   // 内存里那份永远是最新的（每次 save 都先写它）：写不进 localStorage 时不能用里面的旧 JSON 盖回去
   return parseSummaryPage(memory.raw ?? stored, now)
 }
@@ -111,7 +113,9 @@ export function saveSummaryPage(state: SummaryPageState) {
   memory.raw = raw
   try {
     localStorage.setItem(SUMMARY_PAGE_KEY, raw)
-  } catch {}
+  } catch {
+    // 存储不可用（隐私模式、满了）：这次不记
+  }
 }
 
 /** 面板里加过的项目还在不在：别的页面删掉的项目从列表里剪掉，返回剪掉了几个（页面提示一次） */

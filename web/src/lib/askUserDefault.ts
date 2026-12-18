@@ -1,3 +1,4 @@
+import { local } from '@/lib/prefs'
 const DEFAULT_KEY = 'ask-user-default'
 
 /**
@@ -6,14 +7,12 @@ const DEFAULT_KEY = 'ask-user-default'
  */
 export function askUserDefault() {
   try {
-    return localStorage.getItem(DEFAULT_KEY) === '1'
+    return local.get(DEFAULT_KEY) === '1'
   } catch {
     return false
   }
 }
 
 export function rememberAskUserDefault(on: boolean) {
-  try {
-    localStorage.setItem(DEFAULT_KEY, on ? '1' : '0')
-  } catch {}
+  local.set(DEFAULT_KEY, on ? '1' : '0')
 }

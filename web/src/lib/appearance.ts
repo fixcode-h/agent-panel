@@ -1,3 +1,4 @@
+import { local } from '@/lib/prefs'
 import { Appearance, type Palette } from '@shared/schema'
 import type { ComponentStyle } from '@shared/component-style'
 import { applyMarkdownStyle } from './markdown-style'
@@ -88,7 +89,7 @@ const CJK_KEY = 'appearance-cjk'
 export function primeCjkFont() {
   try {
     // 没记过（新装）就按默认的思源黑体先加载
-    const cjk = localStorage.getItem(CJK_KEY) ?? Appearance.parse({}).cjkFont
+    const cjk = local.get(CJK_KEY) ?? Appearance.parse({}).cjkFont
     if (cjk === 'noto' || cjk === 'maple' || cjk === 'system') ensureCjkFont(cjk)
   } catch {
     // 浏览器不让读就算了，设置取回来后 applyAppearance 会再判一次
@@ -148,9 +149,9 @@ export function applyAppearance(a: Appearance | undefined) {
     for (const f of componentListeners) f()
   }
   try {
-    localStorage.setItem('appearance', varsKey)
-    localStorage.setItem(PALETTE_KEY, parsed.palette)
-    localStorage.setItem(CJK_KEY, parsed.cjkFont)
+    local.set('appearance', varsKey)
+    local.set(PALETTE_KEY, parsed.palette)
+    local.set(CJK_KEY, parsed.cjkFont)
   } catch {
     // 浏览器不让存就算了，只是加载时会闪一下
   }

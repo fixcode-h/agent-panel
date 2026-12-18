@@ -165,7 +165,9 @@ function changed(old: Task | null, next: Task) {
   for (const cb of changeListeners)
     try {
       cb(old, next)
-    } catch {}
+    } catch {
+      // 回调自己出的错不该影响调用方
+    }
 }
 
 export function createTaskStore() {

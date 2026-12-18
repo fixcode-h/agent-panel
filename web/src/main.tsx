@@ -24,12 +24,16 @@ window.addEventListener('vite:preloadError', (e) => {
   let last = 0
   try {
     last = Number(sessionStorage.getItem(KEY)) || 0
-  } catch {}
+  } catch {
+    // 存储不可用（隐私模式、满了）：这次不记
+  }
   if (Date.now() - last < 60_000) return
   e.preventDefault()
   try {
     sessionStorage.setItem(KEY, String(Date.now()))
-  } catch {}
+  } catch {
+    // 存储不可用（隐私模式、满了）：这次不记
+  }
   location.reload()
 })
 

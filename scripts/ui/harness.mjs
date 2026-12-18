@@ -113,7 +113,9 @@ export async function runShard(file, fn) {
     await ctx.addInitScript((speed) => {
       try {
         localStorage.setItem('agent-panel-demo-speed', speed)
-      } catch {}
+      } catch {
+        // 存储不可用（隐私模式、满了）：这次不记
+      }
     }, DEMO_SPEED)
     const p = await ctx.newPage()
     p.on('pageerror', (e) => errors.push(`页面出错：${e.message}`))
@@ -224,7 +226,9 @@ export async function runShard(file, fn) {
     if (!f) return
     try {
       writeFileSync(f, JSON.stringify({ total: Date.now() - startedAt, steps }))
-    } catch {}
+    } catch {
+      // 文件不在或被占用：不影响后面
+    }
   }
 
   let failed = false

@@ -64,7 +64,9 @@ try {
 
 try {
   rmSync(tmp, { recursive: true, force: true })
-} catch {}
+} catch {
+  // 文件不在或被占用：不影响后面
+}
 
 if (problems.length) {
   for (const p of problems) console.error(`✗ ${p}`)

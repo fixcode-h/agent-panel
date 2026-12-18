@@ -15,6 +15,7 @@
         "ignoreRestSiblings": true
       }
     ],
+    "no-empty": "warn",
     "react/refs": "off",
     "react/set-state-in-effect": "off",
     "react/purity": "off",

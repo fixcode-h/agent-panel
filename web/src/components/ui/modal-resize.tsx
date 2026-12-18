@@ -170,7 +170,9 @@ export function useModalResize({
     setCursor(null)
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
-    } catch {}
+    } catch {
+      // 指针已经放开了：不用管
+    }
     // 只按下、没拖动（误点手柄）：不改尺寸也不写记忆
     if (!d.moved) return
     // pointercancel 的坐标可能是 0，这时保留最后一次 move 算出来的尺寸

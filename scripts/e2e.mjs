@@ -168,7 +168,9 @@ for (const r of results) {
   try {
     const timing = JSON.parse(readFileSync(path.join(timingDir, r.file.replace(/\.mjs$/, '.json')), 'utf8'))
     steps.push({ shard: r.name, total: timing.total, steps: timing.steps })
-  } catch {}
+  } catch {
+    // 不是合法的 JSON：按没有处理
+  }
 }
 try {
   writeFileSync(

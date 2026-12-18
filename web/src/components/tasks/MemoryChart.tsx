@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { t, uiLocale } from '@shared/i18n'
 import { TASK_MEMORY_TOPIC } from '@shared/memory-analysis'
 import type { MemoryPoint } from '@shared/schema'
+import { local } from '@/lib/prefs'
 
 /**
  * 会话内存曲线：自己用 SVG 画（不引图表库），横轴时间、纵轴内存。
@@ -28,7 +29,7 @@ const analysisKey = (taskId: string) => `agent-panel:memory-analysis:${taskId}`
 
 function readAnalysis(taskId: string): LastAnalysis | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(analysisKey(taskId)) ?? 'null') as LastAnalysis | null
+    const raw = JSON.parse(local.get(analysisKey(taskId)) ?? 'null') as LastAnalysis | null
     return raw && Number.isFinite(raw.at) && raw.trendText ? raw : null
   } catch {
     return null
@@ -184,7 +185,7 @@ export function MemoryChart({ taskId }: { taskId: string }) {
       const [d, task] = await Promise.all([api.taskMemoryAnalysis(taskId), api.task(taskId)])
       const last = { at: d.sampledAt, trendText: d.trendText }
       try {
-        localStorage.setItem(analysisKey(taskId), JSON.stringify(last))
+        local.set(analysisKey(taskId), JSON.stringify(last))
       } catch {
         // 本地存储写不进去（隐私模式、空间满）：这次照常分析，只是下次打开看不到记录
       }

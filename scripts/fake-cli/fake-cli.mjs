@@ -37,7 +37,9 @@ const kind =
 // 启动时就把面板 MCP 的地址记下（和真的 CLI 一样只读一次配置，见 panelMcpUrl）；没有面板工具的这一轮读不到，用到时再读
 try {
   panelMcpUrl.atStart = panelMcpUrl()
-} catch {}
+} catch {
+  // 配置文件不在：按没配处理
+}
 // Pi 的 RPC 模式：stdin 一行一条命令，stdout 一行一条记录（和 --mode json 的会话事件同一套）
 const piRpc = kind === 'pi' && args.includes('--mode') && args[args.indexOf('--mode') + 1] === 'rpc'
 // 登录：按 FAKE_AUTH 把凭据文件写到各个 CLI 放凭据的地方（每次登录换一个邮箱），打印一个登录网址
@@ -92,7 +94,9 @@ if (args.includes('--version')) {
   let ver = '0.0.1'
   try {
     if (process.env.FAKE_CLI_LOG) ver = readFileSync(process.env.FAKE_CLI_LOG + '.ver', 'utf8').trim()
-  } catch {}
+  } catch {
+    // 文件不存在或读不了：按没有处理
+  }
   console.log(`${kind}-fake ${ver}`)
   process.exit(0)
 }
@@ -587,7 +591,9 @@ if (args.includes('--list-models')) {
       byok += `\n${p.name || id} (BYOK)\n\n${Object.keys(p.models ?? {})
         .map((m) => `${id}/${m}               byok model`)
         .join('\n')}\n`
-  } catch {}
+  } catch {
+    // 不是合法的 JSON：按没有处理
+  }
   console.log(
     'Available models  ·  3 models\n\nOpen Source\n\nfake/flash               fast model (default)\nfake/pro                 strong model\n\nOpenAI\n\ngpt-fake                 openai model\n' +
       byok +
@@ -858,7 +864,9 @@ async function panelCall(name, params) {
   if (!fromArgs) {
     try {
       fromFile = panelMcpUrl()
-    } catch {}
+    } catch {
+      // 配置文件不在：按没配处理
+    }
   }
   const url = fromArgs ?? fromFile
   // 没有面板 MCP（子任务、评审这类没有面板工具的角色）：像没这个工具一样报错，不要让整个进程崩掉

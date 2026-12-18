@@ -66,5 +66,7 @@ export function savePos(id: string, p: Pos) {
   memory[id] = { x: Math.round(p.x), y: Math.round(p.y) }
   try {
     localStorage.setItem(STORE, JSON.stringify({ ...readStore(), [id]: memory[id] }))
-  } catch {}
+  } catch {
+    // 存储不可用（隐私模式、满了）：这次不记
+  }
 }

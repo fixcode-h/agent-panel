@@ -21,20 +21,19 @@ import { DownloadRow } from '@/components/ui/download-row'
 import { EmptyPanel } from '@/components/ui/empty-panel'
 import { IconButton } from '@/components/ui/icon-button'
 import { Input, Select } from '@/components/ui/input'
+import { local } from '@/lib/prefs'
 
 /** 本机记住上次选的来源和目录：只是顺手，丢了按默认 */
 const PREF_KEY = 'tools:gh-download'
 function loadPref(): { source?: string; dir?: string } {
   try {
-    return JSON.parse(localStorage.getItem(PREF_KEY) || '{}') as { source?: string; dir?: string }
+    return JSON.parse(local.get(PREF_KEY) || '{}') as { source?: string; dir?: string }
   } catch {
     return {}
   }
 }
 function savePref(p: { source: string; dir: string }) {
-  try {
-    localStorage.setItem(PREF_KEY, JSON.stringify(p))
-  } catch {}
+  local.set(PREF_KEY, JSON.stringify(p))
 }
 
 /** 按两次推送之间收到的字节算速度，平滑一下免得数字乱跳 */

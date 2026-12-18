@@ -238,7 +238,9 @@ async function readJsonFile(file: string): Promise<Record<string, any>> {
   try {
     const v = JSON.parse(text)
     if (v && typeof v === 'object' && !Array.isArray(v)) return v
-  } catch {}
+  } catch {
+    // 不是合法的 JSON：按没有处理
+  }
   // 读不懂就不动它：写回去会把用户的其他配置弄丢
   throw new Error(t('{file} 不是有效的 JSON，没有改动', { file }))
 }
