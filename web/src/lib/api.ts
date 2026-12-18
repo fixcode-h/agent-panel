@@ -1,20 +1,14 @@
 import { takeLive, takeLives } from './live/store'
 import type { ShellReport } from '@shared/shells'
-import type { BugBrief } from '@shared/bug/overview'
-import type { FlowBrief } from '@shared/agents/stats'
-import type { SharedDirInfo } from '@shared/shared-dir'
 import { trackedFetch } from './connection'
 import { summaryApi } from './api-summary'
 import { stylesApi } from './api-styles'
 import { pathsApi } from './api-paths'
 import { messagesApi } from './api-messages'
-import type { CollabEvent } from '@shared/collab-timeline'
-import type { LifeReport } from '@shared/lifecycle'
 import type { TaskExport } from '@shared/tasks/export'
 import type { InstalledPackage } from '@shared/cli-spec'
 import type { ProjectSuggestion } from '@shared/projects/scan'
 import type {
-  SessionInfo,
   Attachment,
   CliInstallJob,
   CliLimits,
@@ -38,25 +32,14 @@ import type {
   Task,
   TaskPatch,
   WorkflowInput,
-  CleanProcessesResult,
-  KillProcessResult,
-  ProcessSuggestResult,
-  TaskMemoryHistory,
-  TaskMemoryAnalysis,
-  TaskProcesses,
-  TaskJobView,
 } from '@shared/schema'
-import type { ChildHold } from '@shared/task'
 import type { SearchHit } from '@shared/tasks/search'
 import type { ScheduleInput } from '@shared/schedule'
-import type { RunUsage } from '@shared/run/usage'
 import type { DiagnosisDecision } from '@shared/bug/diagnosis'
 import type { DesignDecision } from '@shared/design-child/schema'
-import type { PatchResult, PatchStatus } from '@shared/bug/patch'
 import { bugProbeContract } from '@shared/api-contract/bug-probe'
 import type { BodyOf } from '@shared/api-contract/define'
-import type { LogFetchResult, LogStartResult, LogWatchStatus } from '@shared/bug/log-watch'
-import type { StatsTotal } from '@shared/tasks/export'
+import type { LogFetchResult, LogStartResult } from '@shared/bug/log-watch'
 import type { AssistInput, AssistJob, Proposal } from '@shared/assist'
 import type { LessonReviewItem } from '@shared/lesson-review'
 import type { ContentSearch, DirLevel, FileContent, FileDiff, FileTree, NameSearch } from '@shared/files'
@@ -102,6 +85,7 @@ import { mountsContract } from '@shared/api-contract/mounts'
 import { sharedDocContract } from '@shared/api-contract/shared-doc'
 import { dataContract } from '@shared/api-contract/data'
 import { taskActionsContract as A } from '@shared/api-contract/task-actions'
+import { taskViewsContract as V } from '@shared/api-contract/task-views'
 import { accountsContract } from '@shared/api-contract/accounts'
 import { appContract } from '@shared/api-contract/app'
 import { chatMemoryContract } from '@shared/api-contract/chat-memory'
@@ -173,66 +157,11 @@ const allTasks = async (): Promise<Task[] | null> => {
   return takeLives((await res.json()) as Task[])
 }
 
-/** 一个对话在磁盘上占多少（任务文件 + 对话文件） */
-export interface TaskDiskItem {
-  id: string
-  title: string
-  projectId: string
-  parentTaskId: string
-  updatedAt: string
-  archived: boolean
-  working: boolean
-  bytes: number
-}
-
-/** 设置「数据」里的保活会话列表（server/tasks/index.ts 的 keepAliveList） */
-export interface KeepAliveItem {
-  id: string
-  title: string
-  projectId: string
-  parentTaskId: string
-  cli: string
-  /** 正开着这个对话的页面：释放全部时不动它 */
-  viewing: boolean
-  /** 这一轮回复完的时间 */
-  since: string
-  /** 进程（含子进程）的内存，读不到时为空 */
-  rss: number | null
-}
-
 /** Chat 的「关于我」和记忆（和 server/chat-memory.ts 的 ChatMemory 一样） */
 export type { ChatMemoryView } from '@shared/api-contract/chat-memory'
+export type { KeepAliveItem, TaskDiskItem, WorktreeItem } from '@shared/api-contract/task-views'
 
 export const json = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) })
-
-/** 一个独立分支（git worktree）和它在 git 里的实际情况 */
-export interface WorktreeItem {
-  taskId: string
-  title: string
-  /** 对话的创建时间：列表按它排序，父对话永远在第一位 */
-  createdAt: string
-  /** 是名下的子对话的（不是对话自己的） */
-  child: boolean
-  /** 那个对话正在动手 */
-  working: boolean
-  branch: string
-  /** 从哪个分支开出、要合回哪个分支 */
-  baseBranch: string
-  path: string
-  state: 'active' | 'merged' | 'discarded'
-  note: string
-  /** 合回去的目录 */
-  home: string
-  exists: boolean
-  /** 原分支里还没有的提交数 */
-  ahead: number
-  /** 没提交的文件数 */
-  dirty: number
-  /** 改动都已经在原分支里了 */
-  merged: boolean
-  /** 子对话还没彻底完成、所以独立分支还留着的原因（合回去了才有） */
-  holds?: ChildHold[]
-}
 
 /** 用户加的 CLI 配置：原文（页面拿去注册）、读不进来的原因、所在目录 */
 export interface UserClis {
@@ -521,63 +450,40 @@ export const api = {
    * 一条后台命令的当前输出：界面上点命令行那一行标题打开的终端窗口按它轮询。
    * 命令结束后也读得到最终输出（用户可能过一阵才点开）
    */
-  taskJob: (taskId: string, jobId: string) =>
-    request<TaskJobView>(`/tasks/${taskId}/jobs/${encodeURIComponent(jobId)}`),
+  taskJob: (taskId: string, jobId: string) => call(V.job, { params: { id: taskId, job: jobId } }),
   /** 和实时推送的整份一样：更早的长工具输出只给开头（见 shared/task.ts 的 liteMessages） */
-  taskLite: (id: string) => request<Task>(`/tasks/${id}?lite=1`),
+  taskLite: (id: string) => call(V.lite, { params: { id }, query: { lite: 1 } }),
   /** 总览页 Bug 视图：所有用户报的 Bug 的精简行（含子对话，见 shared/bug/overview.ts） */
-  taskBugs: () => request<BugBrief[]>('/tasks/bugs'),
+  taskBugs: () => call(V.bugs),
   /** 总览页流程视图：所有 Agent 模式对话的流程数据（shared/agents/flow-briefs.ts） */
-  taskFlow: () => request<FlowBrief[]>('/tasks/flow'),
+  taskFlow: () => call(V.flow),
   /** 每个对话的磁盘占用 */
-  taskDisk: () => request<TaskDiskItem[]>('/tasks/disk'),
+  taskDisk: () => call(V.disk),
   /** 保活中的会话（回复完 CLI 还留着等下一句）和各自进程的内存 */
-  keepAlive: () => request<KeepAliveItem[]>('/tasks/keepalive'),
+  keepAlive: () => call(V.keepAlive),
   /** 释放保活的会话：不给 ids 时放掉所有没开着页面的 */
-  releaseKeepAlive: (ids?: string[]) =>
-    request<{ released: string[] }>('/tasks/keepalive/release', json('POST', ids ? { ids } : {})),
+  releaseKeepAlive: (ids?: string[]) => call(V.releaseKeepAlive, { body: ids ? { ids } : {} }),
   /** 推送里省掉的工具输出全文 */
-  toolOutput: (id: string, msg: string, i: number) =>
-    request<{ output: string }>(`/tasks/${id}/tool-output?msg=${encodeURIComponent(msg)}&i=${i}`),
+  toolOutput: (id: string, msg: string, i: number) => call(V.toolOutput, { params: { id }, query: { msg, i } }),
   /** 整个运行的用量：父对话 + 所有子对话（含多层）+ 派出的子任务，带实时速度 */
-  taskRunUsage: (id: string) => request<RunUsage>(`/tasks/${id}/run-usage`),
+  taskRunUsage: (id: string) => call(V.runUsage, { params: { id } }),
   /** 子对话（含多层）的统计合计：导出和 AI 分析时把它们的成本也算进去 */
-  taskChildrenStats: (id: string) => request<StatsTotal>(`/tasks/${id}/children-stats`),
+  taskChildrenStats: (id: string) => call(V.childrenStats, { params: { id } }),
   /** 这个对话及附属（子对话、子任务、工作流起的）的进程和 CLI 内存合计；面板自身内存单独给、不计入，下拉展开时才调 */
-  taskProcesses: (id: string) => request<TaskProcesses>(`/tasks/${id}/processes`),
-  killTaskProcess: (id: string, pid: number) =>
-    request<KillProcessResult>(`/tasks/${id}/processes/${pid}/kill`, json('POST', {})),
+  taskProcesses: (id: string) => call(V.processes, { params: { id } }),
+  killTaskProcess: (id: string, pid: number) => call(V.killProcess, { params: { id, pid: String(pid) }, body: {} }),
   /** 清理无效进程：pids 是用户在确认列表里勾选的，空表示清这个对话的全部残留 */
-  cleanTaskProcesses: (id: string, pids: number[]) =>
-    request<CleanProcessesResult>(`/tasks/${id}/processes/clean`, json('POST', { pids })),
+  cleanTaskProcesses: (id: string, pids: number[]) => call(V.cleanProcesses, { params: { id }, body: { pids } }),
   /** 所有对话里留下的 CLI 进程（任务不在跑、进程还活着）：设置里一处看全 */
-  staleProcesses: () =>
-    request<{
-      processes: {
-        pid: number
-        command: string
-        ownerTaskId: string
-        ownerTitle: string
-        startedAt: number
-        rss: number | null
-      }[]
-      unavailable: string
-    }>('/tasks/stale-processes'),
-  cleanStaleProcesses: (pids: number[]) =>
-    request<CleanProcessesResult>('/tasks/stale-processes/clean', json('POST', { pids })),
+  staleProcesses: () => call(V.staleProcesses),
+  cleanStaleProcesses: (pids: number[]) => call(V.cleanStaleProcesses, { body: { pids } }),
   /** AI 清理建议：只给建议，确认后前端再调 cleanTaskProcesses */
-  suggestTaskProcesses: (id: string) =>
-    request<ProcessSuggestResult>(`/tasks/${id}/processes/suggest`, json('POST', {})),
+  suggestTaskProcesses: (id: string) => call(V.suggestProcesses, { params: { id }, body: {} }),
   /** 内存曲线的历史采样点 */
-  taskMemory: (id: string, from?: number, to?: number) => {
-    const q = new URLSearchParams()
-    if (from) q.set('from', String(from))
-    if (to) q.set('to', String(to))
-    const qs = q.toString()
-    return request<TaskMemoryHistory>(`/tasks/${id}/memory${qs ? `?${qs}` : ''}`)
-  },
+  taskMemory: (id: string, from?: number, to?: number) =>
+    call(V.memory, { params: { id }, query: { from: from || undefined, to: to || undefined } }),
   /** 会话内存的 AI 分析报告：点「AI 分析」时现算，交给本机 CLI 体检 */
-  taskMemoryAnalysis: (id: string) => request<TaskMemoryAnalysis>(`/tasks/${id}/memory-analysis`),
+  taskMemoryAnalysis: (id: string) => call(V.memoryAnalysis, { params: { id } }),
   /** 子对话栏：一行的字段由正式后端共用的 shared/children/row.ts 拼 */
   taskChildren: (id: string) => call(tasksContract.children, { params: { id } }),
   stopChildren: (id: string) => call(tasksContract.stopChildren, { params: { id }, body: {} }),
@@ -698,12 +604,11 @@ export const api = {
     `/api/project-files/${projectId}/raw?path=${encodeURIComponent(path)}`,
   stopTask: (id: string, force = false) => call(A.stop, { params: { id }, query: { force: force ? 1 : undefined } }),
   resumeTask: (id: string, latest = false) => call(A.resume, { params: { id }, body: { latest } }),
-  taskCollab: (id: string) => request<{ rootId: string; events: CollabEvent[] }>(`/tasks/${id}/collab`),
+  taskCollab: (id: string) => call(V.collab, { params: { id } }),
   /** 状态诊断：这棵对话树每个节点的 CLI 生命周期（见 shared/lifecycle.ts） */
-  taskLifecycle: (id: string) => request<LifeReport>(`/tasks/${id}/lifecycle`),
+  taskLifecycle: (id: string) => call(V.lifecycle, { params: { id } }),
   /** 生成诊断文件并放进系统剪贴板；copied 为 false 时只拿到路径 */
-  lifecycleFile: (id: string) =>
-    request<{ path: string; copied: boolean }>(`/tasks/${id}/lifecycle/file`, json('POST', {})),
+  lifecycleFile: (id: string) => call(V.lifecycleFile, { params: { id }, body: {} }),
   /** 「AI 分析」选中节点：服务端写好诊断文件、整理成 AI 处理的输入（见 server/tasks/lifecycle-ai.ts） */
   lifecycleAnalysis: (id: string, node: string) =>
     request<{ title: string; topic: string; ask: string; error: string; output: string; context: string; cwd: string }>(
@@ -711,8 +616,8 @@ export const api = {
       json('POST', { node }),
     ),
   /** 在文件管理器里打开诊断文件所在的目录 */
-  lifecycleReveal: (id: string) => request<{ ok: boolean }>(`/tasks/${id}/lifecycle/reveal`, json('POST', {})),
-  taskSession: (id: string, cli: string) => request<SessionInfo>(`/tasks/${id}/session?cli=${encodeURIComponent(cli)}`),
+  lifecycleReveal: (id: string) => call(V.lifecycleReveal, { params: { id }, body: {} }),
+  taskSession: (id: string, cli: string) => call(V.session, { params: { id }, query: { cli } }),
   taskDiff: (id: string, path: string) =>
     request<{ path: string; dir: string; diff: string; git: boolean; before: boolean }>(
       `/tasks/${id}/diff?path=${encodeURIComponent(path)}`,
@@ -760,34 +665,30 @@ export const api = {
   writeTaskFile: (id: string, path: string, content: string, mtime?: string) =>
     request<{ path: string; size: number }>(`/tasks/${id}/file`, json('PUT', { path, content, mtime })),
   /** 文件弹窗的「查看改动」：任务目录里的文件和 git 的 HEAD 比 */
-  taskFileDiff: (id: string, path: string) =>
-    request<FileDiff>(`/tasks/${id}/file/diff?path=${encodeURIComponent(path)}`),
+  taskFileDiff: (id: string, path: string) => call(V.fileDiff, { params: { id }, query: { path } }),
   /** 排查结论的「应用这 N 处修改」：在被分析对话的目录里逐条按原文替换，每条给出结果 */
   applyFixes: (id: string, fixes: FixApplyItem[]) =>
     request<{ dir: string; results: FixApplyResult[] }>(`/tasks/${id}/apply-fixes`, json('POST', { fixes })),
   /** 任务目录里的图片：读到的文件是图片时按原图查看（同样给 <img> 用，路径自己带 /api） */
   taskFileRaw: (id: string, path: string) => `/api/tasks/${id}/file/raw?path=${encodeURIComponent(path)}`,
   /** 任务页右栏的根信息：任务工作目录（独立分支时是 worktree）的目录和分支 */
-  taskFiles: (id: string) => request<FileTree>(`/tasks/${id}/files`),
+  taskFiles: (id: string) => call(V.files, { params: { id } }),
   /** 任务目录里列一层 */
   taskFileLevel: (id: string, path: string, refresh = false) =>
-    request<DirLevel>(`/tasks/${id}/files/list?path=${encodeURIComponent(path)}${refresh ? '&refresh=1' : ''}`),
+    call(V.fileLevel, { params: { id }, query: { path, refresh: refresh ? 1 : undefined } }),
   /** 任务目录里按文件名搜索 */
-  searchTaskFileNames: (id: string, q: string) =>
-    request<NameSearch>(`/tasks/${id}/files/search?mode=name&q=${encodeURIComponent(q)}`),
+  searchTaskFileNames: (id: string, q: string) => call(V.searchNames, { params: { id }, query: { mode: 'name', q } }),
   /** 任务目录里按文件内容搜索 */
-  searchTaskFiles: (id: string, q: string) =>
-    request<ContentSearch>(`/tasks/${id}/files/search?mode=content&q=${encodeURIComponent(q)}`),
+  searchTaskFiles: (id: string, q: string) => call(V.searchContent, { params: { id }, query: { mode: 'content', q } }),
   /** 在系统的文件管理器里打开这个文件所在的文件夹并选中它；不传路径时打开任务目录 */
-  revealTaskFile: (id: string, path = '') =>
-    request<{ ok: boolean; dir: string }>(`/tasks/${id}/reveal`, json('POST', { path })),
+  revealTaskFile: (id: string, path = '') => call(V.reveal, { params: { id }, body: { path } }),
   revertFile: (id: string, path: string) => call(A.revertFile, { params: { id }, body: { path } }),
   /** 同一个目录里正在改文件的别的对话（输入框上方的提醒，见 shared/shared-dir.ts） */
-  sharedDir: (id: string) => request<SharedDirInfo>(`/tasks/${id}/shared-dir`),
+  sharedDir: (id: string) => call(V.sharedDir, { params: { id } }),
   /** 这个对话开独立分支：下一句起在分支的目录里做 */
   isolateTask: (id: string) => call(A.isolate, { params: { id }, body: {} }),
   /** 这个对话和它名下子对话的独立分支，带上是否已经合回原分支 */
-  taskWorktrees: (id: string) => request<{ items: WorktreeItem[] }>(`/tasks/${id}/worktrees`),
+  taskWorktrees: (id: string) => call(V.worktrees, { params: { id } }),
   /** 把独立分支合回原分支；分支和目录保留。冲突时错误的 body 带 conflict */
   mergeWorktree: (id: string) => call(A.mergeWorktree, { params: { id }, body: {} }),
   /** 删除独立分支（连目录一起） */
@@ -820,12 +721,12 @@ export const api = {
   probeAction: (id: string, body: BodyOf<typeof bugProbeContract.action>) =>
     call(bugProbeContract.action, { params: { id }, body }),
   /** 排查补丁（分析稿 B1）：独立分支里的临时日志 / 修复有没有放在你的工作区里；不是 Git 独立分支的对话 eligible 为 false */
-  patchStatus: (id: string) => request<PatchStatus>(`/tasks/${id}/diagnosis-patch`),
+  patchStatus: (id: string) => call(V.patchStatus, { params: { id } }),
   /** apply 放到工作区、restore 还原、forget 我自己处理（不再记）；ok 为 false 时什么都没动，reason 是说明 */
   patchAction: (id: string, action: 'apply' | 'restore' | 'forget') =>
-    request<PatchResult>(`/tasks/${id}/diagnosis-patch`, json('POST', { action })),
+    call(V.patchAction, { params: { id }, body: { action } }),
   /** 面板自己取日志（分析稿 B3）：之前点没点过「开始复现」 */
-  logWatchStatus: (id: string) => request<LogWatchStatus>(`/tasks/${id}/diagnosis-log`),
+  logWatchStatus: (id: string) => call(V.logWatchStatus, { params: { id } }),
   /** start 记下日志文件现在多大，fetch 取新增的部分；confirm：报告里写的文件在项目目录外面，用户点了确认 */
   logWatch: <A extends 'start' | 'fetch'>(id: string, action: A, confirm = false) =>
     request<A extends 'start' ? LogStartResult : LogFetchResult>(
