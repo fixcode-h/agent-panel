@@ -41,7 +41,7 @@ paths: server/**, shared/**, web/src/**, scripts/structure-check.mjs, scripts/st
 
 ## 前后端接口有契约，演示后端不另写一套业务逻辑
 
-- 规则：新加或修改接口时，在 `shared/api-contract/<模块>.ts` 里写一条 `endpoint`（请求和响应的 zod 契约，写法见 `define.ts`，ADR 0062）。服务端路由用契约里的 `body` 校验入参；前端用 `web/src/lib/api/call.ts` 的 `call(ep, …)` 调，不再新写 `request<T>`；把它加进 `shared/api-contract/probe.ts`，正式后端（`scripts/e2e/17-contracts.mjs`）和演示后端（`web/src/lib/demo/demo-contract.test.ts`）都会按它查返回形状。演示后端（`web/src/lib/demo/**`）里的状态判定、计划推进这些逻辑调用 `shared/` 里和服务端同一份函数，不在演示里再写一遍。
+- 规则：新加或修改接口时，在 `shared/api-contract/<模块>.ts` 里写一条 `endpoint`（请求和响应的 zod 契约，写法见 `define.ts`，ADR 0062）。服务端路由用契约里的 `body` 校验入参；前端用 `web/src/lib/api/call.ts` 的 `call(ep, …)` 调，不再新写 `request<T>`；把它加进 `shared/api-contract/probe.ts`，正式后端（`scripts/e2e/17-contracts.mjs`）和演示后端（web/src/lib/demo/demo-contract.test.ts（已删））都会按它查返回形状。演示后端（`web/src/lib/demo/**`）里的状态判定、计划推进这些逻辑调用 `shared/` 里和服务端同一份函数，不在演示里再写一遍。
 - 规则：`web/src/` 里手写的 `request<T>()` / `request()` 按文件记了基线（结构检查 `requests`，`web/src/lib/api/call.ts` 不算），只许变少：迁一批接口到契约后跑 `--update` 收紧；不要换个名字包一层 fetch 绕开。
 - 防线：`demo-contract.test.ts`、`server/tasks/api-contract.test.ts`、e2e `17-contracts`、结构检查（`requests`）。
 

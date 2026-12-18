@@ -49,12 +49,12 @@ npm run test:affected  # 只跑受改动影响的单测；动到高风险区或�
   ```
 - 只改文档和样式时跑前两条即可。
 - 格式问题用 `npm run format`（或 `npx prettier --write --config config/.prettierrc.json --ignore-path .gitignore --ignore-path config/.prettierignore <文件>`）改掉，不要留给下一个提交。
-- 改了界面：`npm run build` 确认正式版能构建；`test:affected` 列出的界面分片用 `npm run build:demo && node scripts/ui-check.mjs <分片>` 跑（需要先 `npx playwright install chromium`，截图在 `ui-shots/`）。
+- 改了界面：`npm run build` 确认正式版能构建；`test:affected` 列出的界面分片用 `node scripts/ui-check.mjs <分片>` 跑（需要先 `npx playwright install chromium`，截图在 `ui-shots/`）。
 
 ## 代码约定
 
 - **CLI 的差异写进 CLI 定义**（`shared/clis.ts`、`shared/clis/*.json`），代码按定义里的字段走，不按 CLI 的名字写分支（`scripts/rules-check.mjs` 会拦）。
-- **界面文案用 `t('中文原文')`**，同一个提交里把英文写进 `shared/locales/en/`；漏翻 `npm run typecheck` 会失败。发给 Agent 的提示词、注释、演示数据不翻译。
+- **界面文案用 `t('中文原文')`**，同一个提交里把英文写进 `shared/locales/en/`；漏翻 `npm run typecheck` 会失败。发给 Agent 的提示词、注释、样例数据不翻译。
 - 注释用中文，写「为什么」，不写「做了什么」。
 - 界面参考 Claude Code 的风格，视觉质量很重要；界面细则见 [docs/lessons/ui.md](docs/lessons/ui.md)。
 - Agent 执行出的错误一律显示给用户，不要悄悄重试。
@@ -64,7 +64,7 @@ npm run test:affected  # 只跑受改动影响的单测；动到高风险区或�
 
 - **密钥和凭据**：密码、令牌、API key 只放本机数据目录（默认 `~/.agent-panel`）或环境变量。示例只用 `sk-xxxx`、`your-api-key` 这类占位符。`npm run lint` 会跑 `scripts/secret-check.mjs` 扫描全仓和暂存区，发现疑似真实 key 会直接失败；确实要保留的行在结尾加 `secret-check-ok` 并写明原因。
 - **真实的本地路径和个人数据**：截图、日志、任务记录、数据目录里的 `*.json`。
-- **测试和调试留下的临时产物**：`ui-shots/`、`release/`、`dist-demo/`、临时脚本。
+- **测试和调试留下的临时产物**：`ui-shots/`、`release/`、临时脚本。
 - 提交前用 `git status --short` 看清楚要提交的文件，新文件都 add 了，临时输出没混进来。
 
 ## 提交说明

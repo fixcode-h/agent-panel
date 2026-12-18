@@ -1,7 +1,6 @@
 /**
  * 按契约调接口（shared/api-contract/）：地址、方法、请求体类型和返回类型都从契约来，
  * 改了服务端的契约，这里的调用方在编译期就会报错，不用等截图碰巧看出来。
- * 演示版照样经 request() 交给浏览器里的模拟后端。
  */
 import type { BodyOf, Endpoint, PathParams, Query, ResOf } from '@shared/api-contract/define'
 import { urlOf } from '@shared/api-contract/define'

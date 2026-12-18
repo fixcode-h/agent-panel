@@ -7,7 +7,6 @@ import { stagesToFlow } from '../flow/stages.ts'
  * - 数据目录：server/migrations/0011-legacy-shapes.ts（0001 拆旧任务文件时也先过一遍）
  * - 导出的任务文件：shared/tasks/export-upgrade.ts 的第 6 版
  * - 旧版导出的工作流文件：shared/agents/share.ts 的 readLegacy
- * - 演示版 localStorage：web/src/lib/demo/demo-backend.ts 的 load
  *
  * 全部就地改原始 JSON、返回有没有改，和 liftChildFields 这类 lift 函数一个写法；
  * 已经是新格式的原样不动（幂等，重复跑不会再改）

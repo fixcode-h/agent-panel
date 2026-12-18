@@ -5,7 +5,7 @@
 export interface ReviewLimitHost {
   /**
    * 弹卡问用户按现状通过（pass）还是再改一轮（again），停止任务返回 null。
-   * 没有时（在线演示）照旧按失败停下
+   * 没有时照旧按失败停下
    */
   reviewLimit?: (
     step: { id: string; title: string; agentId: string },

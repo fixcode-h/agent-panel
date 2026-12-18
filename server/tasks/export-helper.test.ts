@@ -212,8 +212,8 @@ test('子任务报告：没有要求原文时两种原因都写出来，不拿�
   assert.ok(!md.includes('## 派给它的要求（原文）'), '没有原文时不该有原文小节')
 })
 
-test('子任务报告：演示版旧数据里没有 brief 字段时不报错（演示版任务不过 schema）', () => {
-  // 演示版从 localStorage 读的旧任务没有 brief，直接 step.brief.trim() 会抛 TypeError，
+test('子任务报告：旧数据里没有 brief 字段时不报错', () => {
+  // 不过 schema 的旧任务没有 brief，直接 step.brief.trim() 会抛 TypeError，
   // 用户点「AI 分析」只看到一句 JS 报错。这里把字段整个删掉、再把任何运行期补默认值的入口堵住
   const b = exportTask(task, [helperAgent, coder], '', new Date(later))
   const raw = JSON.parse(JSON.stringify(b)) as typeof b
@@ -249,7 +249,7 @@ test('子任务提示词：四类问题，带「可能还没跑完」的说明�
   assert.ok(!prompt.includes('## 可以修改的对象'), '子任务分析不给工作流修改对象')
   // 已结束的子任务不该加上「可能没跑完」那句
   assert.ok(!prompt.includes('还没有结束（或还在排队）'))
-  // 标记只由代码写在开头：演示版假 Agent 靠它认范围，不能靠句子里可能被 focus 注入的某句话
+  // 标记只由代码写在开头：认范围靠它，不能靠句子里可能被 focus 注入的某句话
   assert.ok(prompt.startsWith(HELPER_SCOPE_MARK), '子任务提示词要用只有代码能写的标记开头')
 
   const running = analysisPrompt([bundle], '为什么这么慢', { stepId: '@chat/sub/h2' })
@@ -276,7 +276,7 @@ test('写了具体问题：只分析这个问题、找原因，不做整体分�
 })
 
 test('子任务提示词：整体分析的 focus 里写「派出的一个子任务」也不会被当成子任务范围', () => {
-  // 演示版假 Agent 以前认 prompt.includes('派出的一个子任务')：用户在整体分析的 focus 里手写这句话，
+  // 以前认 prompt.includes('派出的一个子任务')：用户在整体分析的 focus 里手写这句话，
   // 回复就被换成子任务四类结论，连 workflow-evolution 块都没了。标记只能由 helperPrompt 写，focus 进不去
   const overall = analysisPrompt([bundle], '帮我看派出的一个子任务为什么慢')
   assert.ok(!overall.includes(HELPER_SCOPE_MARK), '整体分析的提示词里不能有子任务标记')

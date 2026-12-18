@@ -28,8 +28,6 @@ import { t } from '@shared/i18n'
 /** 和共享的格式化保持一致：数据占用、内存都按同一套单位显示 */
 export const size = formatBytes
 
-const demo = !!import.meta.env.VITE_DEMO
-
 /** 设置里的「数据」：用户目录里各类数据的占用、清理，以及导入导出（换电脑时迁移） */
 export function DataSection() {
   const [usage, setUsage] = useState<DataUsage>()
@@ -193,21 +191,19 @@ export function DataSection() {
           <span className="min-w-0 flex-1 truncate font-mono text-body" title={usage?.dir}>
             {usage?.dir ?? '…'}
           </span>
-          {!demo && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                api
-                  .revealData()
-                  .then((r) => toast.success(t('已在文件夹中打开：{dir}', { dir: r.dir })))
-                  .catch((e) => toast.error((e as Error).message))
-              }
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              {t('打开')}
-            </Button>
-          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              api
+                .revealData()
+                .then((r) => toast.success(t('已在文件夹中打开：{dir}', { dir: r.dir })))
+                .catch((e) => toast.error((e as Error).message))
+            }
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            {t('打开')}
+          </Button>
         </div>
       </section>
 
@@ -301,14 +297,12 @@ export function DataSection() {
       <MemoData key={`memo-${loadedAt}`} />
 
       {/* 对话记录按项目、父子对话的磁盘占用，很久没动的可以批量删（进回收站） */}
-      {!demo && (
-        <TaskDiskUsage
-          onChanged={() => {
-            void load()
-            setTrashKey((k) => k + 1)
-          }}
-        />
-      )}
+      <TaskDiskUsage
+        onChanged={() => {
+          void load()
+          setTrashKey((k) => k + 1)
+        }}
+      />
 
       {/* 回收站：删掉的对话先放 7 天，这里能恢复或永久删除 */}
       <TrashSection key={trashKey} />

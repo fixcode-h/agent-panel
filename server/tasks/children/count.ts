@@ -34,7 +34,7 @@ export async function childCountsOf(ctx: ChildrenCtx, parentId: string) {
   if (!ctx.counts.scan || now - ctx.counts.scan.at >= CHILD_COUNT_TTL) {
     // 执行中的对话以内存里那份为准：请求刚弹出来还没落盘时，父对话也要马上变成「等你处理」
     const all = (await sc.store.list()).map((k) => freshTask(sc, k))
-    // 和任务列表、演示后端同一份扫法（shared/children/row.ts）
+    // 和任务列表同一份扫法（shared/children/row.ts）
     ctx.counts.scan = {
       at: now,
       counts: childCountsScan(all, { active: (k) => childActive(sc, k), cliAlive: (k) => taskCliAlive(k.id) }),

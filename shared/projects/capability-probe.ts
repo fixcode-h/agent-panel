@@ -3,7 +3,7 @@ import { z } from 'zod'
 /**
  * 项目「能力」页的插件探查（插件接口 9，设计稿：Agent侧栏与项目管理重设计 6.3）：
  * 列出按项目生效（清单 activation = project）的插件，问开着的插件 detect（按目录推荐）和 ready（还缺什么设置）。
- * 正式后端（server/projects/capabilities.ts）和演示后端都用这里的 probeRow 拼行，形状只有一份。
+ * 正式后端（server/projects/capabilities.ts）都用这里的 probeRow 拼行，形状只有一份。
  */
 export const CapabilityProbeInput = z.object({
   /** 已有项目的 id；新建项目时为空 */

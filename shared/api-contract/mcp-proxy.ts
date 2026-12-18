@@ -1,6 +1,6 @@
 /**
  * 外部 MCP 服务代理（ADR 0085）的接口契约：设置「Agent 工具 → 工具路由」的「给 Agent 的工具」和代理开关。
- * 服务端 server/mcp-proxy/api.ts，演示 web/src/lib/demo/demo-mcp-proxy.ts；视图都由 shared/mcp-proxy/view.ts 拼
+ * 服务端 server/mcp-proxy/api.ts；视图都由 shared/mcp-proxy/view.ts 拼
  */
 import { z } from 'zod'
 import { endpoint } from './define.ts'

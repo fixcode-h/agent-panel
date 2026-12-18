@@ -149,12 +149,6 @@ const isTaskLike = (x: unknown): x is { id: string; live?: unknown } =>
   !!x && typeof x === 'object' && 'live' in x && typeof (x as { id?: unknown }).id === 'string'
 
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  // 在线演示版没有后端，请求交给浏览器里的模拟实现
-  if (import.meta.env.VITE_DEMO) {
-    const { handle } = await import('./demo/demo-backend')
-    const out = await handle(init?.method ?? 'GET', url, init?.body ? JSON.parse(init.body as string) : undefined)
-    return withoutLive(out as T)
-  }
   const res = await trackedFetch(`/api${url}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...init?.headers },
@@ -171,8 +165,6 @@ let tasksEtag = ''
  * 返回 null 表示服务端说「没变」（304），调用方保持现有列表不动
  */
 const allTasks = async (): Promise<Task[] | null> => {
-  // 演示版没有后端，也没有 ETag，直接回全量
-  if (import.meta.env.VITE_DEMO) return request<Task[]>('/tasks')
   const res = await trackedFetch('/api/tasks', { headers: tasksEtag ? { 'If-None-Match': tasksEtag } : {} })
   if (res.status === 304) return null
   if (!res.ok) await failure(res)
@@ -585,7 +577,7 @@ export const api = {
   },
   /** 会话内存的 AI 分析报告：点「AI 分析」时现算，交给本机 CLI 体检 */
   taskMemoryAnalysis: (id: string) => request<TaskMemoryAnalysis>(`/tasks/${id}/memory-analysis`),
-  /** 子对话栏：一行的字段由正式后端和演示后端共用的 shared/children/row.ts 拼 */
+  /** 子对话栏：一行的字段由正式后端共用的 shared/children/row.ts 拼 */
   taskChildren: (id: string) => call(tasksContract.children, { params: { id } }),
   stopChildren: (id: string) => call(tasksContract.stopChildren, { params: { id }, body: {} }),
   /** 终止对话派出的一个子任务：还在跑的结束，排队的不再开始，按「已终止」交回给对话 */

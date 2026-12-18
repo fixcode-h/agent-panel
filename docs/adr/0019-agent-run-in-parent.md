@@ -23,7 +23,7 @@
 | `shared/schema.ts` `AgentInput`                  | 角色字段都在这里（`canPlan` / `canDelegate` / `capSet` 等能力开关）；本次新增 `runIn`                                                                                                                |
 | `shared/engine/index.ts` `spawn()`               | 所有派子任务的唯一出口：角色校验、`submitMerge` 时禁派「版本控制」、评审交接单校验、`MAX_HELPERS_PER_STEP` 名额、计划步骤 `bindWait` 都在这里                                                        |
 | `server/orch-mcp.ts` `case 'spawn_agents'`       | 工具参数处理（顶层字段白名单、`resume` 只能配一个任务），最后调 `o.spawn(list, step)`；自己也直接给 `o.common` 列可选角色                                                                            |
-| `shared/runner.ts` 的演示分支                    | 演示对话 / 演示节点也会调 `orch.spawn`，没有点名角色；行为不变                                                                                                                                       |
+| shared/runner.ts（已删） 的演示分支              | 演示对话 / 演示节点也会调 `orch.spawn`，没有点名角色；行为不变                                                                                                                                       |
 | `server/tasks/index.ts` `Live` / `host` 构造     | `live` 里有正在跑的对话；`host` 由 `runRealTurn` 转给引擎。本次给 `Live` 加 `orch`、给 host 加 `forwardSpawn` / `onOrchestra`                                                                        |
 | `shared/engine/index.ts` `runConversationTurn`   | 每轮 `makeOrchestra` 一次（循环里可能多轮）；本次在**开始调对话 AI 前**回调 `host.onOrchestra(orch)`、调完回调 `undefined`——等子任务结果、跑计划、执行工作流节点都在同一轮里，那些阶段不算「能接活」 |
 | `shared/plan/index.ts` `bindWait` / `settleWait` | 派本地子任务时把点名的步骤挂成等待，结果回来才收口；本次新增 `finishStepNow`（立即标完成）                                                                                                           |

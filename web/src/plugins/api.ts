@@ -81,7 +81,6 @@ export const pluginApi = {
   fromDir: (dir: string) => request<InstallPreview>('/plugins/install/dir', json('POST', { dir })),
   /** zip 原样作为请求体上传，文件名放在地址里 */
   fromZip: async (file: File): Promise<InstallPreview> => {
-    if (import.meta.env.VITE_DEMO) throw new Error(t('在线演示不能安装插件，要在本机运行面板'))
     const res = await trackedFetch(`/api/plugins/install/zip?name=${encodeURIComponent(file.name)}`, {
       method: 'POST',
       // 只放行 octet-stream 的原始请求体（server/http-guards.ts）：它不是简单请求，跨站发不过来

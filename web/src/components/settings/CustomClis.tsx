@@ -15,7 +15,7 @@ const DOCS = 'https://github.com/fixcode-h/agent-panel/blob/main/docs/cli-config
  * 「添加其他 CLI」：用户把 CLI 配置（JSON）放进数据目录的 config/clis/，重新读取后就能用，不用改代码。
  * 这里显示目录、读到了哪些、哪些读不进来
  */
-export function CustomClis({ demo }: { demo?: boolean }) {
+export function CustomClis() {
   const [info, setInfo] = useState<UserClis | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -62,22 +62,20 @@ export function CustomClis({ demo }: { demo?: boolean }) {
           <code className="min-w-0 flex-1 truncate rounded-md bg-field px-2.5 py-1.5 font-mono text-footnote text-muted">
             {info?.dir ?? '…'}
           </code>
-          {!demo && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                api
-                  .revealCliSpecs()
-                  .then((r) => toast.success(t('已在文件夹中打开：{dir}', { dir: r.dir })))
-                  .catch((e) => toast.error((e as Error).message))
-              }
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              {t('打开目录')}
-            </Button>
-          )}
-          <Button variant="secondary" size="sm" disabled={busy || demo} onClick={() => void reload()}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              api
+                .revealCliSpecs()
+                .then((r) => toast.success(t('已在文件夹中打开：{dir}', { dir: r.dir })))
+                .catch((e) => toast.error((e as Error).message))
+            }
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            {t('打开目录')}
+          </Button>
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void reload()}>
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
             {t('重新读取')}
           </Button>

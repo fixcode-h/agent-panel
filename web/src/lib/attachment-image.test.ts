@@ -38,7 +38,7 @@ test('拿到地址才算成功：地址为空时不算能显示', () => {
   assert.deepEqual(missing, { '/data/uploads/x/a.png': true })
 })
 
-test('没有原图地址时（在线演示）缩略图地址兜底，浮层也能打开', () => {
+test('没有原图地址时缩略图地址兜底，浮层也能打开', () => {
   const { fulls } = shownImages([['/data/uploads/x/a.png', 'blob:demo', '', true]])
   assert.deepEqual(fulls, { '/data/uploads/x/a.png': 'blob:demo' })
 })

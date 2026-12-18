@@ -5,7 +5,6 @@
  * - 前端：web/src/lib/api/call.ts 的 `call(ep, …)` 按契约拼地址、带方法，返回类型从 `res` 推出来，
  *   不再在 api.ts 里手写 `request<T>`。
  * - 正式后端：路由校验入参用契约里的 `body`；出参在测试里按 `res` 查（scripts/e2e/17-contracts.mjs）。
- * - 演示后端：同一份探查（probe.ts）在 web/src/lib/demo/demo-contract.test.ts 里跑。
  *
  * `res` 只写界面真读的字段时，用 `shaped<T>(schema)` 指定完整类型：运行时按 schema 查，类型按 T 给界面。
  * T 应该是前后端共用的函数产出的类型（例如 shared/children/row.ts 的 ChildRow），不要在这里另写一份。
@@ -66,7 +65,7 @@ export function urlOf(path: string, params: Record<string, string> = {}, query: 
 
 /**
  * 返回值是不是真的符合契约：parse 失败当然不符合；parse 成功但 schema 替它补了字段（默认值）也不符合——
- * 那说明服务端（或演示后端）没给这个字段，界面拿到的和 schema 推出的类型对不上。
+ * 那说明服务端没给这个字段，界面拿到的和 schema 推出的类型对不上。
  * 返回问题列表，空数组就是符合。只报前几条，免得一个数组里每项都报一遍
  */
 export function contractProblems(schema: z.ZodType, value: unknown, limit = 8): string[] {

@@ -23,7 +23,6 @@ export function DefaultAgentSection({
   modelCatalog,
   onModelCatalog,
   catalog,
-  demo,
   onSection,
 }: {
   cli: Pick<CliDrafts, 'ordered' | 'statusOf' | 'drafts' | 'defCli' | 'setDefCli'>
@@ -32,7 +31,6 @@ export function DefaultAgentSection({
   onModelCatalog: (v: Settings['modelCatalog']) => void
   /** 模型目录在打开设置时就开始读（设置页里调 useModelCatalog），这里只显示 */
   catalog: ReturnType<typeof useModelCatalog>
-  demo: boolean
   onSection: (s: string) => void
 }) {
   const { ordered, statusOf, drafts, defCli, setDefCli } = cli
@@ -144,7 +142,7 @@ export function DefaultAgentSection({
           )}
           stack
         >
-          <ModelDiscover demo={demo} />
+          <ModelDiscover />
         </Row>
         <Row
           title={t('补充目录')}
@@ -154,7 +152,7 @@ export function DefaultAgentSection({
           <ReadValue mono>{catalog?.file || '~/.agent-panel/config/models.json'}</ReadValue>
         </Row>
       </Group>
-      <CustomClis demo={demo} />
+      <CustomClis />
     </>
   )
 }

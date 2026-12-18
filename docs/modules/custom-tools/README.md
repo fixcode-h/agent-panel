@@ -34,7 +34,7 @@
 
 - 插件的按钮要跑一条命令时，不在插件里另配命令行，绑一个项目工具：`server/custom-tools/host.ts` 的 `projectTools` 给下拉选、`spawnProjectTool` 起进程（例：UE 插件 Lua 页的增量编译、全编译，2026-11-26）。只认项目工具，全局的只在本机、同事那边找不到。
 - 新的「存到项目还是全局」的东西用 `ScopePicker`；要按参数定义出表单用 `ToolParamForm`。
-- 演示后端 `web/src/lib/demo/demo-custom-tools.ts` 调 shared 里同一份校验和展开，命令不真的执行。
+- 演示后端 web/src/lib/demo/demo-custom-tools.ts（已删） 调 shared 里同一份校验和展开，命令不真的执行。
 
 ## 用途 role（ADR 0086）
 

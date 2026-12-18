@@ -54,7 +54,7 @@ export interface DiagnosisCard {
 
 /**
  * 存下来的旧报告没有 2026-11-07 加的字段（证据链、具体改动、方案判定……）：渲染前补上默认值。
- * 服务端读盘不过 schema，演示版的数据在浏览器里，都可能是旧形状。
+ * 服务端读盘不过 schema，可能是旧形状。
  * 就地补、不复制：列表里按对象认第几份（indexOf、causeInPlan），复制出来的对象认不出；补的只是空的默认值
  */
 export function fillDiagnosis(d: Diagnosis): Diagnosis {

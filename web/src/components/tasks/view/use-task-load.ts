@@ -8,7 +8,7 @@ import { t } from '@shared/i18n'
 import type { Task, TaskSeenResult } from '@shared/schema'
 import { api, type TaskPage } from '@/lib/api'
 import { useLive } from '@/lib/live/store'
-import { liveFollow } from '@/lib/live/follow'
+import { taskRunning } from '@/lib/live/follow'
 import { ANCHOR_RETRY_MS, ANCHOR_TRIES, jumpToMessage } from '@/lib/message-anchor'
 import { useTaskStream } from '@/lib/task-stream'
 import { withTurnSeenAt } from '@/lib/tasks'
@@ -126,8 +126,7 @@ export function useTaskLoad(c: TaskLoadCtx) {
     setStreamBoot(null)
     truncated.current = false
     trace.start('task')
-    // 演示版没有服务端推送，改用轮询：等任务数据到了再按「有没有在跑」判定这一步（见下面的演示版分支）
-    if (!import.meta.env.VITE_DEMO) trace.start('stream')
+    trace.start('stream')
     api
       .task(taskId, { limit: OPEN_MESSAGE_LIMIT })
       .then((raw) => {
@@ -155,29 +154,11 @@ export function useTaskLoad(c: TaskLoadCtx) {
 
   // 运行时状态（状态、等什么、后台命令、CLI 存活）只读服务端给的 live（web/src/lib/live/store.ts）
   const live = useLive(task)
-  // 跟不跟实时更新：在跑、有后台命令、诊断报告等确认（lib/live/follow.ts）
-  const { running, jobRunning, follow } = liveFollow(task, live)
-  // 演示版把轮询当作实时更新来记：按「打开那一刻有没有在跑」判定一次，之后任务再开始 / 停下不重记
-  // （加载日志记的是这次打开；startStep / skipStep 都只对 waiting 生效，跟着 running 反复切换会卡在旧状态）。
-  // 轮询自己的起停由 useTaskStream 的 start / stop 包住：打开时在跑、首轮回来前就停了，也会被收回来
-  const demoTraceStream = useRef('')
-  useEffect(() => {
-    if (!import.meta.env.VITE_DEMO || !task) return
-    if (demoTraceStream.current === task.id) return
-    demoTraceStream.current = task.id
-    if (running || jobRunning) trace.start('stream')
-    else trace.skip('stream', t('这条对话没有实时更新'))
-    // 只在任务到的第一刻判一次；trace 的函数是稳定的
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [task?.id, running, jobRunning])
+  const running = taskRunning(task)
   useTaskStream(
     taskId,
-    follow,
     apply,
     {
-      // 演示版把轮询当作实时更新：轮询在跑才算这一步开始，停下时收回来（正式版走 SSE，不调这两个）
-      start: () => trace.start('stream'),
-      stop: () => trace.finish('stream', t('实时更新已停止')),
       // 首包到了：正常首包直接完成；之前失败过一次又重连上的，把那条失败收回来
       // （否则重连成功后面板会永久停在「加载失败」，对话其实已经好了）
       open: () => {

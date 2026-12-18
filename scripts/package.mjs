@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 出包：把正式版前端和打成单文件的服务端放进 release/agent-panel-<版本>/，再压成 zip 和 tar.gz。
- * 包里只有正式版（不含在线演示的模拟后端），解压后只需要 Node.js 22+，不用 npm install。
+ * 包里解压后只需要 Node.js 22+，不用 npm install。
  *
  * 用法：node scripts/package.mjs [版本号]   版本号默认取 package.json
  */
@@ -100,24 +100,17 @@ mkdirSync(stage, { recursive: true })
 // 各平台包先从同一个暂存目录复制，最后再删掉暂存目录
 const out = stage
 
-/** 演示内容的源码位置：web/src/lib/demo-*.ts 和 web/src/lib/demo/ 下的 demo-*.ts（模拟后端、模拟执行、示例数据） */
-const DEMO_SOURCE = /(^|\/)web\/src\/lib\/(demo\/)?demo-[^/]*$/
-/** 模块 id 统一成正斜杠、去掉 ?query 和 \0 前缀（插件生成的虚拟模块），再和 DEMO_SOURCE 比 */
+/** 模块 id 统一成正斜杠、去掉 ?query 和 \0 前缀（插件生成的虚拟模块） */
 const modulePath = (id) => id.replace(/^\0/, '').replace(/\?.*$/, '').split(path.sep).join('/')
 /**
- * 打进包里的模块有没有演示源码：按打包器自己记下的模块清单判，不靠猜产物里会出现什么字符串。
+ * 打进包里的模块有没有不该带的（插件仓库的代码）：按打包器自己记下的模块清单判，不靠猜产物里会出现什么字符串。
  * 清单是空的、或者连必然在的入口都没有，说明这道检查本身没跑起来（打包器换了、字段改名了），也直接失败
  */
-function assertNoDemoModules(where, ids, mustHave) {
+function assertBundledModules(where, ids, mustHave) {
   const list = [...ids].map(modulePath)
-  if (!list.length) throw new Error(`${where}：没拿到打包的模块清单，没法确认包里没有演示内容`)
+  if (!list.length) throw new Error(`${where}：没拿到打包的模块清单，没法确认包里没有插件代码`)
   if (!list.some((id) => id.endsWith(mustHave)))
-    throw new Error(`${where}：模块清单里没有 ${mustHave}，清单不可信，没法确认包里没有演示内容`)
-  const hit = list.filter((id) => DEMO_SOURCE.test(id))
-  if (hit.length)
-    throw new Error(
-      `包里混进了演示内容（${where} 打进了 ${hit.map((id) => path.relative(root, id).split(path.sep).join('/')).join('、')}）`,
-    )
+    throw new Error(`${where}：模块清单里没有 ${mustHave}，清单不可信，没法确认包里没有插件代码`)
   // 插件仓库是挂在 plugins/ 的子仓库（agent-plugins），插件各自出包、用户按需安装，面板的包里一行都不能带
   const plugins = `${root.split(path.sep).join('/')}/plugins/`
   const fromPlugins = list.filter((id) => id.startsWith(plugins))
@@ -127,9 +120,9 @@ function assertNoDemoModules(where, ids, mustHave) {
     )
 }
 
-// 1. 正式版前端（不带 --mode demo，演示用的模拟后端不会打进来）
+// 1. 正式版前端
 // 用 Vite 的 JS 接口构建（配置仍是 config/vite.config.ts）：Windows 上 npx 是 .cmd，execFileSync 启动不了；
-// 另外挂一个只在这里用的插件，记下每个产物 chunk 实际打进了哪些模块，下面按它查演示内容
+// 另外挂一个只在这里用的插件，记下每个产物 chunk 实际打进了哪些模块，下面按它查不该带的模块
 const webModules = new Set()
 await viteBuild({
   configFile: path.join(root, 'config/vite.config.ts'),
@@ -145,7 +138,7 @@ await viteBuild({
     },
   ],
 })
-assertNoDemoModules('前端', webModules, 'web/src/main.tsx')
+assertBundledModules('前端', webModules, 'web/src/main.tsx')
 cpSync(path.join(root, 'dist'), path.join(out, 'dist'), { recursive: true })
 // 内置的 Maple Mono 是 SIL OFL 字体，许可证要跟着字体一起发
 cpSync(path.join(root, 'web/src/assets/fonts/maple-mono-nl/OFL.txt'), path.join(out, 'dist/assets/MapleMono-OFL.txt'))
@@ -207,28 +200,14 @@ const serverBuild = await build({
       'const __bundleDirname = __dn(__bundleFilename);',
     ].join(' '),
   },
-  // 记下打进 server.mjs 的源文件，和前端一样按模块清单查演示内容
+  // 记下打进 server.mjs 的源文件，和前端一样按模块清单查
   metafile: true,
 })
-assertNoDemoModules(
+assertBundledModules(
   '服务端',
   Object.keys(serverBuild.metafile?.inputs ?? {}).map((f) => path.resolve(process.cwd(), f)),
   'server/index.ts',
 )
-
-// 演示用的模拟后端和模拟执行（示例输出）都不能出现在包里。上面已经按模块清单查过；这里是第二道：
-// 演示文案被复制进非 demo 文件时模块清单查不出来，按产物里的几句标志性字符串再扫一遍。
-// 不用系统的 grep：Windows 上没有，而且找不到命令时会被当成「没找到」
-const shipped = [...files(path.join(out, 'dist')), path.join(out, 'server.mjs')]
-const grep = (word) =>
-  shipped
-    .filter((f) => readFileSync(f).includes(word))
-    .map((f) => path.relative(out, f))
-    .join('、')
-for (const word of ['demo-backend', 'demo-assist', '恢复示例数据', '模拟执行', '找到 6 个相关文件']) {
-  const hit = grep(word)
-  if (hit) throw new Error(`包里混进了演示内容（${word}）：${hit}`)
-}
 
 // 3. 启动脚本和说明
 writeFileSync(

@@ -25,7 +25,7 @@
 // 19. 状态只认工具调用：判定逻辑不调用按回复文字识别结论 / 决定的函数（parseVerdict / leadVerdict / parseDispatch）
 // 20. 给 Agent 的规则每条只有一个出处：内置角色设定、面板提示词、方法类技能之间，同一句（30 字以上）不许出现在两个文件里（ADR 0048）
 // 21. 代码结构只许变好：函数长度、平铺目录、Task 字段、读时迁移、内联工具、大接口、git 包装、模块状态、界面拼状态、轮询（scripts/structure-check.mjs）
-// 22. 页面不自己推对话状态：web/src 里（演示后端除外）不调用 taskState / taskBusy / taskActive / taskDoneDot 等，改读服务端给的 live
+// 22. 页面不自己推对话状态：web/src 里不调用 taskState / taskBusy / taskActive / taskDoneDot 等，改读服务端给的 live
 // 24. 找文件、找代码只有面板的 find 一个入口（ADR 0081）：内置角色、工作流、Skill、提示词里不点名各家查找工具
 // 确实需要按名字区分时（例如内置适配器内部），在这一行或上一行写 `cli-id-ok: 原因`。
 import { execFileSync } from 'node:child_process'
@@ -60,7 +60,7 @@ const ids = [
 const q = `['"](?:${ids.join('|')})['"]`
 const subject = String.raw`\b(?:id|cli|cliId|cliKey)\b`
 const branch = new RegExp(`${subject}\\s*[!=]==?\\s*${q}|${q}\\s*[!=]==?\\s*(?:\\w+\\.)?${subject}`)
-const SKIP = /\.test\.tsx?$|\/demo-|\/locales\/|^shared\/clis\.ts$/
+const SKIP = /\.test\.tsx?$|\/locales\/|^shared\/clis\.ts$/
 for (const f of files) {
   if (!/^(shared|server|web\/src)\/.+\.tsx?$/.test(f) || SKIP.test(f)) continue
   const lines = read(f).split('\n')
@@ -592,11 +592,11 @@ for (const f of files.filter((x) => /^(shared|server|web\/src)\/.*\.tsx?$/.test(
 // 22. 页面不自己推对话状态（重构文档第 2 条，ADR 0063）：状态由服务端 server/tasks/live.ts 算好放进 live，
 // 页面只读 live（web/src/lib/live/store.ts）。页面拿到的任务记录里没有进程、后台命令、子对话计数这些运行时事实，
 // 在页面里调 taskState 一类函数会静默算错（以前侧栏、标题、项目首页各自叠字段再算，转圈和提问图标对不上）。
-// 演示后端（web/src/lib/demo-*.ts、web/src/lib/demo/）扮演服务端，可以调；确实要用的行写 `live-ok: 原因`
+// 确实要用的行写 `live-ok: 原因`
 {
   const derive = /\b(taskState|taskBusy|taskActive|taskWaitText|taskDoneDot|taskBusyCount|taskFacts|convState)\(/
   for (const f of files) {
-    if (!/^web\/src\/.+\.tsx?$/.test(f) || /\.test\.tsx?$/.test(f) || /^web\/src\/lib\/(demo\/)?demo-/.test(f)) continue
+    if (!/^web\/src\/.+\.tsx?$/.test(f) || /\.test\.tsx?$/.test(f)) continue
     read(f)
       .split('\n')
       .forEach((l, i) => {

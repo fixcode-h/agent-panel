@@ -259,7 +259,7 @@ export function CleanupSection({ onCleared }: { onCleared?: () => void }) {
         <h3 className="text-body font-semibold">{t('构建产物')}</h3>
         <p className="text-body leading-relaxed text-subtle">
           {t(
-            '面板前端、演示版、打出来的安装包和界面检查截图，都由 npm run 重新生成，占地方时可以清掉。清理后刷新页面会打不开，重新构建一次就恢复。',
+            '面板前端、打出来的安装包和界面检查截图，都由 npm run 重新生成，占地方时可以清掉。清理后刷新页面会打不开，重新构建一次就恢复。',
           )}
         </p>
         <Card className="overflow-hidden">
@@ -319,7 +319,7 @@ export function CleanupSection({ onCleared }: { onCleared?: () => void }) {
         onOpenChange={setConfirmBuilds}
         title={t('清理构建产物？')}
         description={t(
-          '会删掉前端构建产物、演示版、历史安装包和界面检查截图。需要时重新 npm run build / package 生成，当前页面刷新后会打不开。',
+          '会删掉前端构建产物、历史安装包和界面检查截图。需要时重新 npm run build / package 生成，当前页面刷新后会打不开。',
         )}
         onConfirm={clearBuilds}
       />

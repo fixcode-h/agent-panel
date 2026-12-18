@@ -126,8 +126,6 @@ export const EN_TASKS: Record<string, string> = {
     "This file isn't text, so it can't be shown here. Open it with the default app or find it in its folder.",
   '文件太大，只显示了前面一部分。完整内容请在编辑器里查看。':
     'The file is too large; only the first part is shown. Open it in the editor for the full contents.',
-  '在线演示没有真的项目目录，下载到本机运行后可以在这里查看文件。':
-    'The live demo has no real project folder. Run it locally to view files here.',
   // 任务页右栏的文件系统
   文件视图: 'File view',
   没有分支: 'No branch',
@@ -1318,8 +1316,6 @@ export const EN_TASKS: Record<string, string> = {
   '已等 {time}': 'Waiting {time}',
   '{n} 条消息': '{n} messages',
   这个对话没有子对话: 'This conversation has no sub-conversations',
-  这条对话没有实时更新: 'This conversation has no live updates',
-  实时更新已停止: 'Live updates stopped',
   '实时更新连接失败，正在重连': 'Live updates failed to connect; reconnecting',
   // 面板收起后还在跑的后台步骤：输入框上方的小胶囊和它点开的日志
   正在读取对话: 'Reading conversation',

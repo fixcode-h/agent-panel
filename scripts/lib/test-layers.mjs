@@ -94,16 +94,7 @@ export const TEST_ROOTS = [
 ]
 
 /** 依赖和生成物里没有源码测试，递归时整棵剪掉 */
-export const SKIP_DIRS = new Set([
-  'node_modules',
-  'dist',
-  'dist-demo',
-  'release',
-  'ui-shots',
-  'attachments',
-  'coverage',
-  '.git',
-])
+export const SKIP_DIRS = new Set(['node_modules', 'dist', 'release', 'ui-shots', 'attachments', 'coverage', '.git'])
 
 const relPath = (root, file) => path.relative(root, file).split(path.sep).join('/')
 

@@ -1,6 +1,6 @@
 /**
  * 面板外的 Agent 用插件 MCP 的接口契约（ADR 0098，写法见 ./define.ts）。
- * 正式后端 server/mcp-library/external.ts；演示版没有登记的来源，取不到时界面整节不显示
+ * 正式后端 server/mcp-library/external.ts；取不到时界面整节不显示
  */
 import { z } from 'zod'
 import type { ExternalMcpView } from '../mcp-library/external.ts'

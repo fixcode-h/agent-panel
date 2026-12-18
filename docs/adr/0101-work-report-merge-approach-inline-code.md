@@ -2,7 +2,7 @@
 
 状态：已接受（2026-12-07 用户看过设计稿和效果图后定，已实施） · 2026-12-07
 
-- 影响范围：`shared/summary/index.ts`（分项字段、提示词）、`shared/summary/merge.ts`（合并 / 拆开）、`shared/summary/render.ts`（模板、去代码）、`shared/summary/layout.ts`（设置 `settings.summary`）、`shared/builtin/agents.ts`（「每日工作总结」写法）、`server/summary/`（提炼后合并、需求也取代码）、`web/src/components/summary/`（报告卡、提炼页）、`web/src/components/settings/SummarySettingsSection.tsx`、`web/src/lib/summary-page.ts`、`web/src/lib/demo/demo-summary.ts`
+- 影响范围：`shared/summary/index.ts`（分项字段、提示词）、`shared/summary/merge.ts`（合并 / 拆开）、`shared/summary/render.ts`（模板、去代码）、`shared/summary/layout.ts`（设置 `settings.summary`）、`shared/builtin/agents.ts`（「每日工作总结」写法）、`server/summary/`（提炼后合并、需求也取代码）、`web/src/components/summary/`（报告卡、提炼页）、`web/src/components/settings/SummarySettingsSection.tsx`、`web/src/lib/summary-page.ts`、web/src/lib/demo/demo-summary.ts（已删）
 - 取代：ADR 0056 决策第 5 条（需求不贴代码）；ADR 0065 决策第 2 条（关键代码挪到附录）和「明天计划只留标题」。0065 的紧凑排版、状态 / 验证 / 影响 / 遗留 / 协助、复制默认纯文本照旧；0043 的单子链接、再次生成照旧
 - 设计稿：项目文件 `designs/周报展示与操作重设计-设计稿.md`，效果图 `designs/周报展示与操作-效果图/`
 

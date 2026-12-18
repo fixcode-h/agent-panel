@@ -22,7 +22,7 @@ export interface TaskComposerCtx {
   allProjects: Project[]
   agents: Agent[]
   settings?: Settings | null
-  /** 任务在跑（见 lib/live/follow）：压缩、审查这类「/」动作要等它停 */
+  /** 任务在跑：压缩、审查这类「/」动作要等它停 */
   running: boolean
   apply: (t: TaskPage) => void
   stickToBottom: () => void

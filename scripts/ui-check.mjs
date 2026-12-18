@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * 界面检查总入口：用浏览器打开在线演示版（不需要后端），并行跑 scripts/ui/ 下的各个分片，汇总输出和耗时。
+ * 界面检查总入口：构建一次正式版前端，并行跑 scripts/ui/ 下的各个分片，汇总输出和耗时。
  * 检查页面没有报错、关键内容都显示出来、宽屏和手机宽度都没有横向滚动条；截图存到 ui-shots/，
  * 在 CI 里作为附件上传，改了界面可以下载下来对比。
  *
- * 每个分片是一个独立进程：自己的静态服务、浏览器和演示数据，互不干扰（见 scripts/ui/harness.mjs）。
+ * 每个分片是一个独立进程：自己的真服务端（假 CLI、临时数据目录）、浏览器和预置数据，互不干扰（见 scripts/ui/harness.mjs）。
  *
- * 用法：npm run build:demo && node scripts/ui-check.mjs
+ * 用法：node scripts/ui-check.mjs（前端自己构建，不用先 npm run build）
  * 只跑某几个分片：node scripts/ui-check.mjs 02 06（按文件名前缀匹配；02 会跑 02、02b、02c 三片）
  * 并发：按 CPU / 内存取小；AGENT_PANEL_UI_CONCURRENCY=2 node scripts/ui-check.mjs 再往下压
  * 只跑 CI 的某一组：node scripts/ui-check.mjs --group a（分组见下面的 CI_GROUP_A）
@@ -23,15 +23,11 @@ import { writeFlakyReport } from './lib/flaky-report.mjs'
 import { concurrencyLine, suggestConcurrency } from './lib/concurrency.mjs'
 import { cleanTestEnv, cleanedLine } from './lib/test-env.mjs'
 import { UI_SHARD_COVERS } from './ui/covers.mjs'
-import { assertDemoBuildFresh } from './lib/demo-build-info.mjs'
 import { fileURLToPath } from 'node:url'
 import { buildFrontend } from './lib/real-site.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const shardDir = path.join(root, 'scripts/ui')
-
-// 产物不存在，或者源码改过之后没重新构建：打印变了的文件并失败，不拿旧产物跑出假结果
-assertDemoBuildFresh(root)
 
 /**
  * CI 把界面检查拆到两台 runner（.github/workflows/ci.yml 的 ui 矩阵）：一台 4 核机器上所有分片挤在一起
@@ -94,11 +90,9 @@ const conc = suggestConcurrency({
 const limit = conc.value
 // 分片继承的环境：去掉会把服务指到真实数据目录、改 git 行为的变量（scripts/lib/test-env.mjs）
 const { env: shardEnv, removed } = cleanTestEnv()
-// 连真实服务端的分片（harness.mjs 的 runRealShard）用正式版前端：这里只构建一次分给它们，不让每片各建一遍
-const realDist = shards.some((f) => /\brunRealShard\b/.test(readFileSync(path.join(shardDir, f), 'utf8')))
-  ? buildFrontend(root)
-  : ''
-if (realDist) process.on('exit', () => rmSync(realDist, { recursive: true, force: true }))
+// 分片用正式版前端：这里只构建一次分给它们，不让每片各建一遍（每次现建，不会拿到旧产物）
+const realDist = buildFrontend(root)
+process.on('exit', () => rmSync(realDist, { recursive: true, force: true }))
 const timingDir = mkdtempSync(path.join(tmpdir(), 'agent-panel-ui-timings-'))
 const startedAt = Date.now()
 
@@ -146,7 +140,7 @@ const runShard = (file) =>
         ...shardEnv,
         AGENT_PANEL_UI_TIMINGS: timingFile(file),
         AGENT_PANEL_UI_SHARD_ID: name,
-        ...(realDist ? { AGENT_PANEL_REAL_DIST: realDist } : {}),
+        AGENT_PANEL_REAL_DIST: realDist,
         // --verbose 看每一步的样子，等于 SHOTS=all（用户自己在环境里设的 SHOTS 不被覆盖）
         ...(verbose ? { SHOTS: 'all' } : {}),
       },

@@ -350,11 +350,11 @@ export function planChangedTests({ changed, testFiles, sourceFiles, covers = {},
         : testList.length
           ? `node scripts/unit-tests.mjs --files ${testList.join(',')}`
           : '',
-      // 界面检查的产物必须是这次源码构建出来的（ui-check 会校验），所以先构建再按分片跑
+      // 界面检查自己构建正式版前端（scripts/ui-check.mjs），不用先构建
       ui: fullUi.required
-        ? 'npm run build:demo && node scripts/ui-check.mjs'
+        ? 'node scripts/ui-check.mjs'
         : shardList.length
-          ? `npm run build:demo && node scripts/ui-check.mjs ${shardList.map((s) => s.replace(/\.mjs$/, '')).join(' ')}`
+          ? `node scripts/ui-check.mjs ${shardList.map((s) => s.replace(/\.mjs$/, '')).join(' ')}`
           : '',
     },
   }

@@ -17,7 +17,7 @@
 - 全部 TypeScript，不用 Python：前端 `web/`（React 19 + Vite + Tailwind v4 + Radix UI + @xyflow/react），
   服务端 `server/`（Hono，只监听 127.0.0.1），前后端共用的结构和逻辑在 `shared/`（zod schema、流程图、执行引擎）。
 - 用户数据是数据目录（默认 `~/.agent-panel`）下的 JSON 文件。
-- 在线演示（`npm run build:demo`，即 `vite build --mode demo`）把 API 换成浏览器里的模拟实现（`web/src/lib/demo-*.ts`），正式包里不能有这些内容。
+- 界面检查（`node scripts/ui-check.mjs`）起真服务端和假 CLI（`scripts/fake-cli`）、用正式版前端跑；预置数据在 `scripts/ui/seed/`。以前浏览器里模拟后端的在线演示已删（2026-12-18）。
 - 自带 Skill 在 `skills/`，内置角色和工作流模板在 `shared/builtin/`，浏览器扩展在 `extension/`。
 - 插件仓库 `fixcode-h/agent-plugins` 是挂在 `plugins/` 的 git 子仓库（`git submodule update --init plugins`）：插件代码在里面按插件仓库的 AGENTS.md 改、在里面提交推送，面板这边只在需要时提交子仓库指针。面板的 lint、单测、出包都不碰 `plugins/`，包里不能有插件代码（`scripts/package.mjs` 会检查）。
 
@@ -25,7 +25,7 @@
 
 - **先找能共用的，没有就做成能共用的**（用户 2026-11-23）：开发需求前先查已有的共用能力——`docs/MODULE-MAP.md`、开放给插件的模块（`shared/plugins/host-modules.json`）、`web/src/components/ui/`、插件 SDK（`server/plugins/sdk.ts`、`web/src/plugins/sdk.ts`）——有就直接用，不另写一份，也不照着抄一份改改。没有时按「接口 + 注册表」做在所属模块里：只有一个页面或插件用的也写成能复用的形状；插件也会用到的放面板并开放给插件，不写死在某个插件里。版本管理、后台作业、缓存和文件监听、外部进程、本机偏好这些通用能力只走面板的统一入口。
 - **CLI 的差异写进 CLI 定义**（`shared/clis.ts`、`shared/clis/*.json`），代码按定义里的字段走，不按 CLI 的名字写分支（`scripts/rules-check.mjs` 会拦）。
-- **界面文案用 `t('中文原文')`**，英文同一个提交写进 `shared/locales/en/`；漏翻 `npm run typecheck` 会失败。发给 Agent 的提示词、注释、演示数据不翻译。
+- **界面文案用 `t('中文原文')`**，英文同一个提交写进 `shared/locales/en/`；漏翻 `npm run typecheck` 会失败。发给 Agent 的提示词、注释、样例数据不翻译。
 - **界面参考 Claude Code 的风格，视觉质量很重要**。界面细则见 `docs/lessons/ui.md`。
 - **新界面和效果图都跟随项目现有的整体 UI 风格**：只用 `web/src/components/ui/` 的共用组件和 `web/src/index.css` 的主题变量、字号角色、圆角阶梯，不自造配色和控件；画效果图也照这套变量和现有页面的样子画，效果图只当布局参考，实现以项目风格为准。
 - **碰到文件行数上限就按功能拆成小文件**（`scripts/file-caps.json`，`npm run lint` 会拦）：把职责完整的一块挪进新文件，原文件只留调用；不删注释、不合并行凑数。细则见 `docs/lessons/file-caps.md`。
@@ -35,7 +35,7 @@
   - Task 上只放要存盘的数据：运行时状态不加成字段，某个功能专属的字段收进这个功能的子对象。界面上的对话状态只从 `convState` 派生。
   - 一类事只走一个入口：git 走 `server/exec/git.ts`，面板工具一个工具一个文件，不在用的地方另写一份包装。
   - 改数据格式写一次性迁移，不加 `z.preprocess` 读时迁移。
-  - 新接口在 `shared/` 写 zod 契约；演示后端调用 shared 里的同一份逻辑，不另写一套。
+  - 新接口在 `shared/` 写 zod 契约。
   - 前端要实时数据用推送，不加轮询。
   - 变好了跑 `node scripts/structure-check.mjs --update` 收紧基线；不许手改基线放宽，也不许换写法绕开检查。细则见 `docs/lessons/structure.md`。
 - **MCP 工具不随手加**（ADR 0067）：加工具前先过准入四问（CLI 自带工具做不到、并不进已有工具、Agent 拿得到结果、说得清什么时候用）；定义不设字数上限（用户 2026-11-30），说明只写 Agent 用得上的；返回默认不超过 4000 字，日志和长内容写文件只回路径。面板工具的个数上限由 `server/panel-tools/registry.test.ts` 核对。调用过程照第 5 节：一分钟内能等到的在工具里等到再返回、不让 Agent 轮询，不变的情况不每次重复提示，错误写清下一步怎么调。
@@ -75,10 +75,9 @@ npm run test:affected # 按影响面只跑受本次改动影响的单测（含�
 npm run test:failed  # 只复测上一次还失败的单测文件（e2e / 界面检查加 --failed）；完整输出在 logs/tests/
 npm run test:e2e     # 端到端测试（用 scripts/fake-cli 模拟各个 CLI）
 npm run test:e2e:wsl # 同上，在 WSL 里跑（Windows 开发机上用这个）
-node scripts/ui-check.mjs   # 界面检查：先 npm run build:demo（产物和源码对不上会直接失败），分片在 scripts/ui/ 并行跑，截图在 ui-shots/
+node scripts/ui-check.mjs   # 界面检查：自己构建正式版前端，起真服务端 + 假 CLI，分片在 scripts/ui/ 并行跑，截图在 ui-shots/
 npm run build        # 正式版前端
-npm run build:demo   # 在线演示版（vite build --mode demo）
-npm run package      # 出包到 release/（正式版，不含演示内容）
+npm run package      # 出包到 release/
 npm run format       # 格式化（配置在 config/.prettierrc.json；只格式化某个文件：npx prettier --write --config config/.prettierrc.json --ignore-path .gitignore --ignore-path config/.prettierignore <文件>）
 ```
 
@@ -90,7 +89,7 @@ npm run format       # 格式化（配置在 config/.prettierrc.json；只格式
 
 1. `git status --short` 看清楚要提交的文件：新文件都 add 了，测试或 CLI 留下的临时输出没混进来。
 2. 本地只跑受影响的测试，全量交给 CI（推到 `dev` 每次都会跑全量单测、e2e 和界面检查）：`npm run typecheck && npm run lint && npm run test:affected`（改动已提交时加 `-- --since <开工时的提交>`）。格式问题 `npm run format` 改掉，别留给下一个提交。
-   - `test:affected` 按 import 依赖算影响面：动到高风险区或影响面过宽时它自己会改跑全量单测，按它的结论来，不自己缩回增量；它列出的界面分片和「必须跑 e2e」也要照跑（界面分片先 `npm run build:demo`）。
+   - `test:affected` 按 import 依赖算影响面：动到高风险区或影响面过宽时它自己会改跑全量单测，按它的结论来，不自己缩回增量；它列出的界面分片和「必须跑 e2e」也要照跑。
    - 不主动跑全量 `test:unit` / `test:e2e` / `ui-check`；推送后 CI 失败时，用 `npm run test:failed`、`npm run test:e2e -- --failed`、`node scripts/ui-check.mjs <分片>` 只复测失败的部分。
 3. 改了提示词或文案，搜一下测试里有没有断言原句。
 4. `node scripts/lessons.mjs` 对照这次改动的相关教训。
@@ -112,9 +111,7 @@ npm run format       # 格式化（配置在 config/.prettierrc.json；只格式
   - 推送到 `dev`：**只检查，不出包**，不会出现出包的步骤。
   - 合并到 `main`：检查通过后出包，发布正式版（Latest）到 GitHub Releases，标签 `v<主>.<次>.<修订号>`，修订号每发一版 +1（`scripts/next-version.mjs`），提升次版本号后从 0 重新数
   - 包由 `scripts/package.mjs` 生成：正式版前端 + 打成单文件的服务端 `server.mjs` + 启动脚本，解压后只需要 Node.js 22+。
-    **包里不能有演示内容**（脚本会检查，混进去就失败）。
   - 主、次版本号取 `package.json` 的 `version`；有较大的功能变化时提升次版本号。
-- 演示版（`npm run build:demo`）只给界面检查用，不再部署到 GitHub Pages（2026-12-10 定）。
 - 只推送到 `fixcode-h/agent-panel`。
 
 ## 提交说明（会写进 Release 的更新说明）

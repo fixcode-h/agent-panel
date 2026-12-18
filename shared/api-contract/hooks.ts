@@ -1,5 +1,5 @@
 /**
- * 设置页「钩子」的接口契约（写法见 ./define.ts；服务端 server/hooks/api.ts，演示 web/src/lib/demo/demo-hooks.ts）。
+ * 设置页「钩子」的接口契约（写法见 ./define.ts；服务端 server/hooks/api.ts）。
  * 钩子定义本身的校验在 checkHook（语法、密钥、字段搭配），出错要回成 { errors } 给界面逐条显示，
  * 所以请求体里的 def 只查「是个对象」，不在契约这一层用 HookDef 拦成一句报错
  */
@@ -62,7 +62,7 @@ export const HooksView = z.object({
   projectTier: Tier.nullable().optional(),
   tierChanged: z.number().optional(),
   hooks: z.array(HookDef),
-  /** 老的服务端、演示后端没有这个字段 */
+  /** 老的服务端没有这个字段 */
   plugins: z.array(PluginHookView).optional(),
   support: z.array(
     z.object({

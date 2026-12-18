@@ -121,7 +121,7 @@ npm run typecheck
 npm run lint       # oxlint、Prettier 格式检查、规则检查和密钥扫描
 npm run test:unit  # 执行引擎、CLI 输出解析、内置模板、前端纯逻辑等单元测试
 npm run test:e2e   # 用 scripts/fake-cli 模拟各个 CLI 的输出，走完整流程（需要 macOS / Linux 和 git）
-node scripts/ui-check.mjs   # 界面检查：先 npm run build:demo（产物和源码对不上会直接失败），分片并行跑，截图在 ui-shots/
+node scripts/ui-check.mjs   # 界面检查：自己构建前端，起真服务端 + 假 CLI，分片并行跑，截图在 ui-shots/
 ```
 
 界面检查用 Playwright 驱动 chromium，第一次跑之前装一次浏览器：`npx playwright install chromium`（CI 里也是这一步）。
@@ -153,7 +153,7 @@ GitHub Actions：`.github/workflows/ci.yml` 在推送到 dev 和 PR 时跑类型
 
 ```
 shared/   前后端共享：数据结构（schema.ts）、CLI 注册表（clis.ts 和 clis/ 下的配置）、流程图逻辑（flow.ts）、
-          工作流执行引擎（engine.ts）、内置角色和工作流模板（builtin/）、英文文案（locales/en/）、默认设置、在线演示用的模拟执行
+          工作流执行引擎（engine.ts）、内置角色和工作流模板（builtin/）、英文文案（locales/en/）、默认设置
 server/   Hono API、JSON 存储、CLI 检测、模型读取、安装 / 卸载、任务管理、MCP 配置读写
   exec/   真实执行：进程管理、各 CLI 的输出解析（常驻协议适配在 rpc/）、git 改动统计、工作流调度
 web/      React 前端
@@ -198,7 +198,7 @@ docs/     专题文档（见下面「文档」）；docs/lessons/ 是开发时�
 9. ✅ 项目教训：返工过的地方记成规则，新会话按改到的文件取用
 10. ✅ 子对话：派子任务、合并编译，几个对话各自在独立分支里改
 11. ✅ UI 设计生成与导出（HTML / React / JSON、UMG），ComfyUI、图库、MCP、浏览器扩展
-12. ✅ 外网访问、版本更新、托盘 / 开机自启、在线演示版
+12. ✅ 外网访问、版本更新、托盘 / 开机自启
 
 ## 安全
 

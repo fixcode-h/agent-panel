@@ -23,7 +23,7 @@ process.on('exit', () => rmSync(tmp, { recursive: true, force: true }))
 const DATA = path.join(tmp, 'data')
 const APP = path.join(tmp, 'app')
 process.env.AGENT_PANEL_DATA = DATA
-// 构建产物按它找：dist / dist-demo / release / ui-shots
+// 构建产物按它找：dist / release / ui-shots
 process.env.AGENT_PANEL_APP_DIR = APP
 
 const { Hono } = await import('hono')
@@ -343,7 +343,7 @@ test('GET /data/cleanup 只回对话目录和构建产物；独立分支走单�
   const body = CleanupReport.parse(await res.json())
   assert.equal(body.chats.top[0].id, 'one')
   assert.equal(body.chats.bytes, 7)
-  assert.equal(body.builds.length, 4)
+  assert.equal(body.builds.length, 3)
   assert.ok(!('worktrees' in body), 'worktrees 不在这一份里')
 
   const wt = await app.request('/data/cleanup/worktrees')

@@ -56,7 +56,6 @@ export const EN_PLUGINS: Record<string, string> = {
   '工作流：{list}': 'Workflows: {list}',
   '技能：{list}': 'Skills: {list}',
   '给 Agent 的工具服务：{list}': 'Tool servers for agents: {list}',
-  '在线演示不能安装插件，要在本机运行面板': 'Plugins can’t be installed in the online demo; run the panel locally',
   '在用：{list}': 'In use: {list}',
   改过: 'Edited',
   在用: 'In use',

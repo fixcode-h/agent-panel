@@ -44,7 +44,7 @@ export function FrpsCard({ page }: { page: FrpPage }) {
   const [logOpen, setLogOpen] = useState(false)
   const [confirmStop, setConfirmStop] = useState(false)
   const s = data?.frps ?? null
-  // 查完重取整份状态：查到已装会改部署记录（按钮跟着变成「重新部署」）；有推送时推送也会到，演示版只靠这里
+  // 查完重取整份状态：查到已装会改部署记录（按钮跟着变成「重新部署」）；有推送时推送也会到
   const reload = async <T,>(r: T) => {
     page.setData(await call(C.frp))
     return r

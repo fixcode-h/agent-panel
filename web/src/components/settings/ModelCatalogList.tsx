@@ -166,7 +166,7 @@ export function ModelCatalogBrowser({ catalog }: { catalog: ModelCatalogInfo | u
 }
 
 /** 联网检查新模型：点了才查；查到的列成候选，默认全勾，用户确认后写进补充目录 */
-export function ModelDiscover({ demo }: { demo: boolean }) {
+export function ModelDiscover() {
   const [job, setJob] = useState<ModelDiscoverJob | null>(null)
   const [running, setRunning] = useState(false)
   const [picked, setPicked] = useState<Set<string>>(new Set())
@@ -207,7 +207,7 @@ export function ModelDiscover({ demo }: { demo: boolean }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <Button variant="secondary" size="sm" disabled={running || demo} onClick={() => void start()}>
+        <Button variant="secondary" size="sm" disabled={running} onClick={() => void start()}>
           {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
           {running ? t('正在检查…') : t('联网检查')}
         </Button>
@@ -217,7 +217,6 @@ export function ModelDiscover({ demo }: { demo: boolean }) {
             {t('停止')}
           </Button>
         )}
-        {demo && <span className="text-footnote text-subtle">{t('在线演示不能联网检查')}</span>}
       </div>
       {tail && <p className="line-clamp-3 text-footnote whitespace-pre-wrap text-subtle">{tail}</p>}
       {job?.status === 'done' && (

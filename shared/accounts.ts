@@ -704,7 +704,7 @@ export type CliAuth = z.infer<typeof CliAuth>
 
 /**
  * 面板自己放 CLI 配置的目录（<数据目录>/cli-config）：服务端启动时设。定义里写 {panelDir} 的文件落在这里，
- * 浏览器和演示版不写文件，留空
+ * 浏览器不写文件，留空
  */
 // 模块状态：运行时，服务端读设置的模块加载时设一次（server/settings.ts），重启后重新设
 let panelCliDir = ''

@@ -1,6 +1,6 @@
 /**
  * 「安装到 Agent」「整理 Agent 目录」的接口契约（ADR 0100，写法见 ./define.ts）。
- * 正式后端 server/skills/agent-skills-api.ts，演示后端 web/src/lib/demo/demo-agent-skills.ts
+ * 正式后端 server/skills/agent-skills-api.ts
  */
 import { z } from 'zod'
 import { CleanupItem } from '../cli/outside-cleanup.ts'

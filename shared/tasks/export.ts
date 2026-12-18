@@ -4,7 +4,7 @@
  * - 别人导入后是一个只读的任务，能看完整的执行过程，也能交给 AI 分析；
  * - AI 分析时把导出整理成一份 Markdown 报告附给 Agent，Agent 在回复末尾写 workflow-evolution 块，
  *   给出对工作流、节点、Agent 的修改建议（用户看过差异再应用，不会自动改）和面板框架本身的问题。
- * 服务端和在线演示共用。
+ * 服务端共用。
  */
 import { TASK_EXPORT_VERSION, upgradeExport } from './export-upgrade.ts'
 import { z } from 'zod'
@@ -1396,7 +1396,7 @@ export function helperReport(b: TaskExport, maxOutput: number, scope: HelperScop
       lines.push(`（这是通用角色，派它的对话点名要了「${a.name}」或者用了默认的「子任务」角色）`)
   }
   // 派给它的要求原文（spawn_agents 的 instructions）：父对话那条系统消息里只有标题列表，不能拿来代替。
-  // 用 ?? '' 兑一下：演示版的任务不过 schema（旧 localStorage 里的 step 没有 brief），直接 .trim() 会抛 TypeError
+  // 用 ?? '' 兑一下：旧记录不过 schema 时 step 可能没有 brief，直接 .trim() 会抛 TypeError
   const brief = (step.brief ?? '').trim()
   if (brief) lines.push('', '## 派给它的要求（原文）', brief)
   else if (spawn)
@@ -1481,7 +1481,7 @@ function questionPrompt(bundles: TaskExport[], question: string, scope?: HelperS
       bundles.length === 1 && tk
         ? `这次${tk.mode === 'workflow' ? '工作流执行' : '对话'}「${tk.title}」`
         : `工作流最近 ${bundles.length} 次执行`
-  // 子任务范围的标记照旧放最前面（演示版假 Agent 只认它，用户的问题伪造不出来）
+  // 子任务范围的标记照旧放最前面
   return `${scope ? `${HELPER_SCOPE_MARK}\n` : ''}附件里是${what}的完整记录。用户问了一个具体的问题，这次只回答这个问题：找出原因，给出有依据的结论。只分析，不要修改任何文件。
 
 用户的问题：${question}
@@ -1575,7 +1575,7 @@ ${targets.join('\n') || '（没有工作流，只能给 Agent 的建议）'}`
 
 /**
  * 子任务分析提示词的标记：只由代码写在这里，用户填的 focus 进不来。
- * 演示版的假 Agent 靠它认出「这是子任务分析」（只认这一行，不认句子里可能被 focus 注入的某句话）
+ * 认「这是子任务分析」只认这一行，不认句子里可能被 focus 注入的某句话
  */
 export const HELPER_SCOPE_MARK = '<!-- 面板：子任务范围 -->'
 
@@ -2115,7 +2115,7 @@ export function lineDiff(a: string, b: string): { kind: 'same' | 'add' | 'del'; 
   return out
 }
 
-/** 在线演示：按分析要求里列出的对象编一份建议，演示里也能看到差异和应用 */
+/** 样例：按分析要求里列出的对象编一份建议（单测拿它当一份格式齐全的修改建议） */
 export function demoEvolution(prompt: string) {
   const node = /- 工作流 workflowId: (\S+?)｜[^\n]*\n {2}- 节点 flowId: (\S+?), nodeId: (\S+?)｜([^\n]+)/.exec(prompt)
   const changes: Record<string, unknown>[] = node

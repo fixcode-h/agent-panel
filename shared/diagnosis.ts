@@ -216,7 +216,7 @@ export function diagnosisLessonText(d: Diagnosis) {
 /**
  * 「应用这 N 处修改」：把修复建议里的 before 原样换成 after。
  * 只认原文精确匹配、在文件里恰好出现一次的：找不到说明文件已经变了或 AI 没照抄，多处说明不知道改哪一处，
- * 这两种都逐条报原因，不猜、不悄悄跳过（服务端 server/files.ts 的 applyFixesInDir 和演示版共用这一份判定）
+ * 这两种都逐条报原因，不猜、不悄悄跳过（服务端 server/files.ts 的 applyFixesInDir 共用这一份判定）
  */
 export const FixApplyItem = z.object({
   file: z.string().max(300).default(''),
@@ -307,7 +307,7 @@ export function diagnosisPromptRules() {
   ].join('\n')
 }
 
-/** 演示用的结论块：在线演示的假 Agent 回复带上它，右栏的页签和按钮在演示里也能看 */
+/** 样例结论块：单测拿它当一份格式齐全的诊断 */
 export function demoDiagnosis(memory: boolean): Diagnosis {
   return memory
     ? {

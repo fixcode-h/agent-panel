@@ -1,8 +1,8 @@
 /**
  * 子对话栏的一行（`GET /tasks/:id/children`）和父对话的三项子对话计数：正式后端
- * （server/tasks/children-routes.ts、list-routes.ts、children.ts）和演示后端（web/src/lib/demo-*.ts）
+ * （server/tasks/children-routes.ts、list-routes.ts、children.ts）
  * 都调这里，只把「真进程、真 git」这类只有一边有的东西作为参数传进来。
- * 以前两边各拼一份，演示版漏了字段或口径（例如等孙对话时的 childNeeds、回收站里的子对话）界面检查也看不出来。
+ * 以前几处各拼一份，容易漏字段或口径（例如等孙对话时的 childNeeds、回收站里的子对话）。
  */
 import { bugStage } from '../bug/diagnosis.ts'
 import { childBugStep, lastToolCall } from './doing.ts'
@@ -33,7 +33,7 @@ export interface ChildWorktreeRead {
 
 /** 拼一行要用、但只有调用方知道的东西 */
 export interface ChildRowEnv {
-  /** 进程还活着（正式版看进程登记，演示版看 live 登记） */
+  /** 进程还活着（看进程登记） */
   cliAlive: boolean
   /** 还在跑 / 排队的后台命令数：CLI 在等命令结果时也算还没做完 */
   background: number
@@ -120,7 +120,7 @@ export function childRow(x: Task, env: ChildRowEnv) {
   }
 }
 
-/** 子对话栏的一行（正式后端和演示后端同一份形状，见 childRow） */
+/** 子对话栏的一行（正式后端同一份形状，见 childRow） */
 export type ChildRow = ReturnType<typeof childRow>
 
 /**
@@ -142,7 +142,7 @@ export interface ChildCounts {
 
 /**
  * 一次扫完所有对话，按父对话算三项计数：还在运行的子对话、CLI 还活着的子对话、后代在等用户处理的个数。
- * 「在不在运行」「CLI 活没活」由调用方给（正式版看执行位和进程登记，演示版看 live 登记）
+ * 「在不在运行」「CLI 活没活」由调用方给（看执行位和进程登记）
  */
 export function childCountsScan(all: Task[], probe: { active: (k: Task) => boolean; cliAlive: (k: Task) => boolean }) {
   const byParent = new Map<string, { working: number; cli: number }>()

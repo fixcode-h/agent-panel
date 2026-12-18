@@ -871,7 +871,7 @@ export const ProjectLesson = z.object({
   promotedTo: LessonPromotion.optional().catch(undefined),
 })
 export type ProjectLesson = z.infer<typeof ProjectLesson>
-/** 二期加的字段的默认值：手写的教训对象（界面新建、演示数据）展开它，不用逐个写 */
+/** 二期加的字段的默认值：手写的教训对象（界面新建、预置数据）展开它，不用逐个写 */
 export const lessonExtras = (): Pick<ProjectLesson, 'wrong' | 'triggers' | 'severity' | 'status'> => ({
   wrong: '',
   triggers: { commands: [], errors: [], intents: [] },
@@ -2122,7 +2122,7 @@ export const TaskData = z.object({
    * （见 server/own-changes.ts 的 outsideFiles）。没有 git 快照，只能列出来看，不算进 changes
    */
   outsideChanges: z.array(OutsideChange).default([]),
-  /** 在线演示里的任务，输出是示例 */
+  /** 不是面板真跑出来的任务（没有真实执行过），输出是示例；真实执行一轮后置 false（server/exec/real-turn.ts） */
   simulated: z.boolean().default(true),
   /** CLI 会话 id，用于续接：工作流节点按节点 id 记，对话和追加要求按 Agent id 记 */
   sessions: z.record(z.string(), z.string()).default({}).transform(moveSessions),

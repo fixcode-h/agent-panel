@@ -1,6 +1,6 @@
 /**
  * 改完自动校验在调用记录里的那一行（ADR 0086）：不是 Agent 发起的调用，是面板自己跑的，单独记一行，
- * 设置「调用记录」页显示成「校验 · lua-check · 1 处报错 / 通过」。服务端网关和演示后端用同一份
+ * 设置「调用记录」页显示成「校验 · lua-check · 1 处报错 / 通过」。服务端网关用同一份
  */
 import type { CallRecord } from '../types.ts'
 import type { VerifyRun } from './types.ts'

@@ -36,7 +36,7 @@ export interface TraceStep {
   endedAt?: number
   /** 失败时的错误原文：界面上原样显示，不吞 */
   error?: string
-  /** 这一步实际做了什么：「611 条消息」「演示版没有实时推送」 */
+  /** 这一步实际做了什么：「611 条消息」 */
   detail?: string
 }
 
@@ -78,7 +78,7 @@ export function recoverStep(steps: TraceStep[], id: TraceStepId, detail?: string
   )
 }
 
-/** 这一步这次不走（演示版没有实时推送），或前面失败后没再执行 */
+/** 这一步这次不走，或前面失败后没再执行 */
 export function skipStep(steps: TraceStep[], id: TraceStepId, detail?: string) {
   return patch(steps, id, (s) => (s.status === 'waiting' ? { ...s, status: 'skipped', detail: detail ?? s.detail } : s))
 }

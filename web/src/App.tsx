@@ -276,7 +276,7 @@ export function App() {
               setTimeout(() => setProject({ open: true, id, section, item }), 0)
             }}
           />
-          {!import.meta.env.VITE_DEMO && <ConnectionBanner />}
+          <ConnectionBanner />
           <NoCliBanner />
           <div className="flex min-h-0 flex-1 flex-col md:flex-row">
             {/* 最左边的图标栏（功能页、主题、设置），右边是会话侧栏；功能页上会话侧栏让开 */}

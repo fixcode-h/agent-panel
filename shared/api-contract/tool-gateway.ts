@@ -1,6 +1,6 @@
 /**
  * 工具网关（ADR 0084）的接口契约：设置 →「Agent 工具」的调用记录、统计、网关模式和能力表。
- * 服务端 server/tool-gateway/api.ts，演示 web/src/lib/demo/demo-tool-gateway.ts；新记录经页面事件流（tool-call）推给页面
+ * 服务端 server/tool-gateway/api.ts；新记录经页面事件流（tool-call）推给页面
  */
 import { z } from 'zod'
 import { endpoint } from './define.ts'

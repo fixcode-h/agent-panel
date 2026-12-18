@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { FlaskConical } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { type Settings, CONTENT_MAX, CONTENT_WIDTH } from '@shared/schema'
 import { applyContentWidth, switchLang } from '@/lib/data'
@@ -37,13 +36,11 @@ export function GeneralSection({
   checks,
   onChange,
   elementPicker,
-  demo,
   onSection,
   saveNow,
 }: GeneralProps & {
   /** 抓取方式在「快捷键」里改，这里只显示 */
   elementPicker: Settings['elementPicker']
-  demo: boolean
   onSection: (s: string) => void
   /** 立即保存（带上这几项改动），不等自动保存：切换语言后要重新加载页面 */
   saveNow: (patch: Partial<Settings>) => Promise<void>
@@ -51,19 +48,13 @@ export function GeneralSection({
   const props = { value, checks, onChange }
   return (
     <>
-      {demo && (
-        <p className="mb-2 flex gap-2.5 rounded-xl bg-sel/50 p-3.5 text-body leading-relaxed text-subtle">
-          <FlaskConical className="mt-0.5 h-4 w-4 shrink-0" />
-          {t('在线演示没有本机环境，任务的输出都是示例；下载到本机运行后会真正调用 Agent。')}
-        </p>
-      )}
-      <GeneralUiGroup {...props} demo={demo} saveNow={saveNow} />
+      <GeneralUiGroup {...props} saveNow={saveNow} />
       <GeneralInputGroup {...props} />
       <GeneralRunGroup {...props} />
       <GeneralProcessGroup {...props} />
       <QuotaResumeGroup />
       <ConvWaitGroup />
-      <GeneralNotifyGroup {...props} demo={demo} elementPicker={elementPicker} onSection={onSection} />
+      <GeneralNotifyGroup {...props} elementPicker={elementPicker} onSection={onSection} />
     </>
   )
 }
@@ -71,9 +62,8 @@ export function GeneralSection({
 function GeneralUiGroup({
   value,
   onChange,
-  demo,
   saveNow,
-}: GeneralProps & { demo: boolean; saveNow: (patch: Partial<Settings>) => Promise<void> }) {
+}: GeneralProps & { saveNow: (patch: Partial<Settings>) => Promise<void> }) {
   const { language, contentWidth, openBrowser } = value
   return (
     <Group title={t('界面')}>
@@ -138,15 +128,13 @@ function GeneralUiGroup({
           <span className="w-14 text-right font-mono text-body text-muted tabular-nums">{contentWidth}px</span>
         </div>
       </Row>
-      {!demo && (
-        <Row title={t('启动后打开浏览器')} desc={t('服务启动时自动打开面板')}>
-          <Switch
-            aria-label={t('启动后打开浏览器')}
-            checked={openBrowser}
-            onCheckedChange={(v) => onChange({ openBrowser: v })}
-          />
-        </Row>
-      )}
+      <Row title={t('启动后打开浏览器')} desc={t('服务启动时自动打开面板')}>
+        <Switch
+          aria-label={t('启动后打开浏览器')}
+          checked={openBrowser}
+          onCheckedChange={(v) => onChange({ openBrowser: v })}
+        />
+      </Row>
     </Group>
   )
 }
@@ -432,10 +420,9 @@ function GeneralProcessGroup({ value, checks, onChange }: GeneralProps) {
 function GeneralNotifyGroup({
   value,
   onChange,
-  demo,
   elementPicker,
   onSection,
-}: GeneralProps & { demo: boolean; elementPicker: Settings['elementPicker']; onSection: (s: string) => void }) {
+}: GeneralProps & { elementPicker: Settings['elementPicker']; onSection: (s: string) => void }) {
   // 浏览器通知开关存在这台浏览器里（不进设置文件），只有这一节用
   const [notify, setNotifyOn] = useState(notifyEnabled)
   return (
@@ -464,21 +451,19 @@ function GeneralNotifyGroup({
           {t('去钩子')}
         </Button>
       </Row>
-      {!demo && (
-        <Row
-          title={t('访问令牌')}
-          desc={t('只允许带令牌打开过的浏览器访问')}
-          hint={t(
-            '打开后，只有用启动时显示的地址（带 token）打开过的浏览器能访问面板，本机的其他程序不能直接调用接口。这个浏览器会自动获得授权。',
-          )}
-        >
-          <Switch
-            aria-label={t('访问令牌')}
-            checked={value.requireToken}
-            onCheckedChange={(v) => onChange({ requireToken: v })}
-          />
-        </Row>
-      )}
+      <Row
+        title={t('访问令牌')}
+        desc={t('只允许带令牌打开过的浏览器访问')}
+        hint={t(
+          '打开后，只有用启动时显示的地址（带 token）打开过的浏览器能访问面板，本机的其他程序不能直接调用接口。这个浏览器会自动获得授权。',
+        )}
+      >
+        <Switch
+          aria-label={t('访问令牌')}
+          checked={value.requireToken}
+          onCheckedChange={(v) => onChange({ requireToken: v })}
+        />
+      </Row>
       <Row
         title={t('开发者模式')}
         desc={t('输入框多一个「抓取界面元素」按钮')}

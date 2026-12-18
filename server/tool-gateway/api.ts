@@ -1,6 +1,6 @@
 /**
  * 工具网关的接口（契约 shared/api-contract/tool-gateway.ts）：调用记录、统计、网关模式、能力表。
- * 列表和统计的逻辑在 shared/tool-gateway/（演示后端调同一份），这里只取数据、校验入参
+ * 列表和统计的逻辑在 shared/tool-gateway/，这里只取数据、校验入参
  */
 import { Hono } from 'hono'
 import { toolGatewayContract as G } from '../../shared/api-contract/tool-gateway.ts'

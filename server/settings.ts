@@ -26,12 +26,12 @@ export async function getSettings(): Promise<Settings> {
     return cache
   }
   // 旧版本存过的 Gemini 协议 / Gemini CLI 必须在 safeParse 之前清掉：协议枚举里已经没有 gemini，
-  // 留着会让整份设置被当成损坏文件重置（迁移与演示后端共用，见 shared/settings.ts）
+  // 留着会让整份设置被当成损坏文件重置（迁移见 shared/settings.ts）
   const removedDirty = migrateRemovedClis(raw)
   const parsed = Settings.safeParse(raw)
   if (parsed.success) {
     const s = parsed.data
-    // 旧设置里各项旧默认值的升级（与演示后端共用同一份迁移，见 shared/settings.ts）
+    // 旧设置里各项旧默认值的升级（见 shared/settings.ts）
     const dirty = migrateSettingsDefaults(s) || removedDirty
     // 写回只是把迁移落到文件，失败（只读目录、磁盘满）不能连累读取设置：内存里已经按新值用，
     // 下次启动还会再试一次，幂等

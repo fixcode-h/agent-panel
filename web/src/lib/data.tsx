@@ -176,7 +176,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   // 列表和顶层对话的 live 由全局事件流推过来（server/tasks/events-routes.ts）：服务端发现变了才拉列表，
   // 进程退出、后台命令结束这类不改任务本身的变化也能马上到
   const { down } = useServerEvents(() => void reloadTasks())
-  // 事件流连不上（远程代理断开、在线演示没有后端）时退回旧做法：有还在运行的任务就定期拉列表。
+  // 事件流连不上（远程代理断开没有后端）时退回旧做法：有还在运行的任务就定期拉列表。
   // CLI 还活着的也要刷：进程关掉不一定改状态，侧栏的流光和「CLI 存活」提示要跟着撤
   const liveOf = useLiveOf()
   const anyRunning = tasks.some((t) => {

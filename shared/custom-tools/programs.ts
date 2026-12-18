@@ -35,7 +35,7 @@ export const MAX_PROGRAMS = 30
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
-/** 登记一条：同名的换成新的（排到最后），超过上限丢最早的。服务端和演示后端共用 */
+/** 登记一条：同名的换成新的（排到最后），超过上限丢最早的。服务端共用 */
 export function upsertProgram<T extends ProgramPath>(list: T[], entry: T): T[] {
   return [...list.filter((p) => !same(p.name, entry.name)), entry].slice(-MAX_PROGRAMS)
 }

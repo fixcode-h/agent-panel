@@ -80,7 +80,7 @@ export function inLang<T>(l: Lang, fn: () => T): T {
   }
 }
 
-/** 补充词典：只在某些构建里用到的文案（例如在线演示），不放进主词典 */
+/** 补充词典：只在某些构建里用到的文案，不放进主词典 */
 export function extendDict(l: Lang, dict: Record<string, string>) {
   const d = DICTS[l]
   if (d) for (const k in dict) d[k] ??= dict[k]

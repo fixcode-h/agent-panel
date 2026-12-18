@@ -2,7 +2,7 @@
  * 工作流节点在「提问」关着时提的问题（「待你决定」）：流程不停下等，问题记成对话里一条带 flowAsk 的系统消息，
  * 界面画成能回答的卡片（web/src/components/tasks/FlowAskCard.tsx）。
  * 2026-12-02 用户截图：以前这条挂成 panel 警告，显示成「面板出错」、只给「继续执行」，用户没法直接回答。
- * 正式后端（server/exec/flow-ask.ts、发消息接口）和演示后端共用这里的结构、回答的写法和交给谁。
+ * 正式后端（server/exec/flow-ask.ts、发消息接口）共用这里的结构、回答的写法和交给谁。
  */
 import type { Task, TaskMessage } from '../schema.ts'
 import type { AskQuestion, FlowAsk } from '../tasks/request.ts'

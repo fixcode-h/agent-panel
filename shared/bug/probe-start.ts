@@ -1,6 +1,6 @@
 /**
  * 补排查开窗口（用户点「马上加」「让它改」）：只改任务数据、返回交给 Agent 的话，不碰文件。
- * 正式后端（server/tasks/probe-routes.ts）和演示后端（web/src/lib/demo/demo-probe.ts）共用这一份
+ * 正式后端（server/tasks/probe-routes.ts）共用这一份
  */
 import type { z } from 'zod'
 import { t } from '../i18n.ts'

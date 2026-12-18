@@ -223,12 +223,12 @@ node scripts/changed-tests.mjs --json               # 给脚本用
 
 1. **建依赖图**：扫 `shared/`、`server/`、`web/src/`、`scripts/` 下的 `.ts` / `.tsx` / `.mjs`，解析 `import … from`、
    副作用 import、`export … from`、动态 `import()` / `require()`，`@shared/` 和 `@/` 别名、相对路径都解析，
-   补扩展名和目录 `/index`。只认行首的语句级 import：演示数据、提示词里的一整段示例代码不算依赖。
+   补扩展名和目录 `/index`。只认行首的语句级 import：样例数据、提示词里的一整段示例代码不算依赖。
 2. **求反向闭包**：改动文件 D → 所有（直接或间接）依赖 D 的文件 A。改 `shared/task.ts` 时 A 有 259 个文件。
 3. **映射到测试**：A 里的测试文件 + A 里每个源文件的同名测试 + 正向依赖与 A 相交的测试（测试间接依赖也算命中）。
 4. **界面分片**：A 里的界面文件同样按 `scripts/ui/covers.mjs` 的前缀表映射——间接受影响的页面也要跑。
    一个文件可以命中多个分片；`harness.mjs` / `covers.mjs` / `ui-check.mjs` 改动 = 全部分片。
-   通用组件、演示数据这类没有列进表里的**改动文件**报「跑全量界面检查」。
+   通用组件、预置数据这类没有列进表里的**改动文件**报「跑全量界面检查」。
 5. **同目录回退**：某个改动文件在影响面里一个测试都没命中时才回退到同目录；同目录测试超过
    `SAME_DIR_FALLBACK_MAX`（6）个说明是公共目录，直接报映射不出来。
 6. **高风险区强制全量**（`HIGH_RISK_AREAS`，`server/exec/**`、`shared/clis/**`、`shared/builtin/**`、
@@ -242,7 +242,7 @@ node scripts/changed-tests.mjs --json               # 给脚本用
    影响面挑不出可靠范围时给的是**全量命令**（`npm run test:unit` / 全量界面检查），不会再列一长串增量命令诱导人缩回增量。
 
 界面分片命令用完整分片名筛（`node scripts/ui-check.mjs 02-task`），写 `02` 会同时跑 02-task / 02b / 02c / 02d。
-产物必须是这次源码构建出来的（`ui-check` 会校验），所以命令里先 `npm run build:demo`。
+界面检查自己构建正式版前端（每次现建），命令里不用先构建。
 
 **缓存**：每个文件的 import 解析结果按 mtime + size 缓存在 `node_modules/.cache/agent-panel/import-graph.json`
 （先写临时文件再改名，多个子对话同时跑不会读到半截 JSON）；没改过的文件直接复用，改过的才重新解析。

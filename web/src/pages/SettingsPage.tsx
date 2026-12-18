@@ -73,7 +73,6 @@ interface SectionCtx {
   saveNow: (patch: Partial<Settings>) => Promise<void>
   cli: CliDrafts
   catalog: ReturnType<typeof useModelCatalog>
-  demo: boolean
   onSection: (s: string) => void
   /** 节的原始 id：合并过的页按它选页签（「知识」的 experience / knowledge） */
   section: string
@@ -97,12 +96,10 @@ function SettingsBody({
       ...f,
       [k]: typeof v === 'function' ? (v as (prev: SettingsForm[typeof k]) => unknown)(f[k]) : v,
     }))
-  const demo = !!import.meta.env.VITE_DEMO
   const cli = useCliDrafts({ initial, clis, refreshClis, setSettings, apis: form.apis })
-  // 在线演示没有服务端，网络代理的开关不显示
   const pluginPages = pp.usePluginParamPages()
   const mcpPages = useMcpPages()
-  const SECTIONS = sectionsFor(cli.ordered, pluginPages, mcpPages).filter((s) => !(demo && s.id === 'network'))
+  const SECTIONS = sectionsFor(cli.ordered, pluginPages, mcpPages)
   const catalogInfo = useModelCatalog()
 
   const checks = generalChecks(general)
@@ -139,7 +136,6 @@ function SettingsBody({
     saveNow,
     cli,
     catalog: catalogInfo,
-    demo,
     onSection,
     section,
   }
@@ -215,7 +211,7 @@ function SettingsBody({
  * 「cur.id === 'xxx' && …」的写法别改：设置搜索的索引按它判断每一行属于哪一页（scripts/lib/settings-index.mjs）。
  */
 function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boolean; ctx: SectionCtx }) {
-  const { form, setPart, cli, demo, onSection } = ctx
+  const { form, setPart, cli, onSection } = ctx
   const { appearance } = form
   return (
     <Suspense fallback={null}>
@@ -251,7 +247,6 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
           checks={ctx.checks}
           onChange={ctx.patchGeneral}
           elementPicker={form.elementPicker}
-          demo={demo}
           onSection={onSection}
           saveNow={ctx.saveNow}
         />
@@ -264,7 +259,6 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
           modelCatalog={form.modelCatalog}
           onModelCatalog={setPart('modelCatalog')}
           catalog={ctx.catalog}
-          demo={demo}
           onSection={onSection}
         />
       )}

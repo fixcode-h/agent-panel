@@ -86,7 +86,7 @@ export function messageChars(msgs: CountedMessage[]) {
   return n
 }
 
-/** searchTasks 要的对话：只用到这几项，消息由调用方按需读（服务端从文件读、有缓存，演示后端直接给内存里的） */
+/** searchTasks 要的对话：只用到这几项，消息由调用方按需读（服务端从文件读、有缓存） */
 interface Searchable {
   id: string
   title: string
@@ -100,9 +100,9 @@ interface SearchMessage extends CountedMessage {
 }
 
 /**
- * 对话内容搜索（GET /tasks/search）：正式后端和演示后端都调这一份（重构文档第 10 条）。
+ * 对话内容搜索（GET /tasks/search）：正式后端都调这一份（重构文档第 10 条）。
  * 按最近活动倒序扫，三个预算任一用完就停：扫多少个对话、回多少条、读进来的字数；进了回收站的不参与。
- * load 返回这个对话的消息（服务端从文件读、带缓存，演示后端直接给内存里的）
+ * load 返回这个对话的消息（服务端从文件读、带缓存）
  */
 export async function searchTasks<T extends Searchable>(
   all: T[],

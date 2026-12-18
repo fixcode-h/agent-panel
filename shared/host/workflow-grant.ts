@@ -13,7 +13,7 @@ export interface WorkflowGrantInfo {
   input: string
 }
 
-/** Orchestra 里请用户同意启动工作流的那部分：没有时（在线演示、子任务）直接启动 */
+/** Orchestra 里请用户同意启动工作流的那部分：没有时（子任务）直接启动 */
 export interface OrchWorkflowGrant {
   grantWorkflow?: (info: WorkflowGrantInfo) => Promise<Receipt>
 }

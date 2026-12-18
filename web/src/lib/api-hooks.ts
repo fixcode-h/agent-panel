@@ -15,7 +15,6 @@ import { call } from './api/call'
 
 /**
  * 设置页「钩子」的接口（server/hooks/api.ts），按 shared/api-contract/hooks.ts 的契约调。单独一个文件：api.ts 到了行数上限。
- * 演示版没有后端，同样的路径交给 demo-hooks.ts 的模拟实现
  */
 export type BuiltinHookView = z.infer<typeof BuiltinHookViewSchema>
 /** 开着的插件带的钩子：只能开关 */

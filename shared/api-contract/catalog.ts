@@ -2,7 +2,7 @@
  * 设置、角色、工作流、分类、标签、项目分类、项目、定时计划的接口契约（写法见 ./define.ts）。
  *
  * 这些接口直接回存盘的那份记录，所以 res 用完整 schema：契约测试（contractProblems）会拦下
- * 「schema 替它补了默认值」的情况，也就是正式后端或演示后端少给了字段。
+ * 「schema 替它补了默认值」的情况，也就是服务端少给了字段。
  */
 import { z } from 'zod'
 import { Schedule, ScheduleInput } from '../schedule/index.ts'

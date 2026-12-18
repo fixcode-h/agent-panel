@@ -110,10 +110,10 @@ test('失败后重连成功：恢复成完成并清掉错误，耗时从失败�
 test('不走这一步的标成未执行并写明原因，已经跑完的不动', () => {
   let steps = startStep(createTrace(), 'task', 1_000)
   steps = finishStep(steps, 'task', 1_100)
-  steps = skipStep(steps, 'stream', '演示版没有实时推送')
+  steps = skipStep(steps, 'stream', '这次不连实时推送')
   steps = skipStep(steps, 'task', '不该覆盖')
   assert.equal(find(steps, 'stream').status, 'skipped')
-  assert.equal(find(steps, 'stream').detail, '演示版没有实时推送')
+  assert.equal(find(steps, 'stream').detail, '这次不连实时推送')
   assert.equal(find(steps, 'task').status, 'done')
 })
 
@@ -130,7 +130,7 @@ test('全部结束才算走完；后台步骤慢或失败都不挡内容，收�
   let steps = createTrace(['task', 'stream'])
   steps = finishStep(startStep(steps, 'task', 1_000), 'task', 1_100)
   assert.equal(traceSettled(steps), false)
-  steps = skipStep(steps, 'stream', '演示版没有实时推送')
+  steps = skipStep(steps, 'stream', '这次不连实时推送')
   assert.equal(traceSettled(steps), true)
 
   // 后台步骤还在跑（用户报的场景：实时更新等 1.2 秒）：阻塞步骤都结束了就能换成对话

@@ -2,7 +2,7 @@
 
 - 状态：documented
 - 职责：开跑时决定给 Agent 哪些工具（ExposurePolicy），外部 MCP 服务经面板代理（CLI 只挂面板一个服务），被能力接管的外部查找工具不给 Agent，代理不了的退回直接挂
-- 源码：`server/mcp-proxy/`、`shared/mcp-proxy/`、`server/mcp-client/call.ts`、`shared/tool-gateway/takeover-spec.ts`、`shared/api-contract/mcp-proxy.ts`、`web/src/components/settings/agent-tools/ExposureGroup.tsx`、`web/src/lib/demo/demo-mcp-proxy.ts`
+- 源码：`server/mcp-proxy/`、`shared/mcp-proxy/`、`server/mcp-client/call.ts`、`shared/tool-gateway/takeover-spec.ts`、`shared/api-contract/mcp-proxy.ts`、`web/src/components/settings/agent-tools/ExposureGroup.tsx`、web/src/lib/demo/demo-mcp-proxy.ts（已删）
 - 入口：`server/mcp-proxy/launch.ts`
 - 关键词：McpProxy、ExposurePolicy、外部服务代理、只挂面板、mcpOnlyPanel、strict-mcp-config、more_tools、服务/工具、被接管、给 Agent 的工具、直接挂、退回
 - 更新：2026-11-26

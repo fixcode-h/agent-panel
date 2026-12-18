@@ -119,7 +119,7 @@ export function useComposerChips({
 
   /**
    * 卡片背后的原始图片：还在上传的卡片用本地预览（就是用户选的那个文件），
-   * 传完的按附件地址再取一次（在线演示里是内存里的 blob）
+   * 传完的按附件地址再取一次
    */
   const imageBlob = useCallback(
     async (name: string) => {

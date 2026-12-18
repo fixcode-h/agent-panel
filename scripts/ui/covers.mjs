@@ -6,7 +6,7 @@
  * 02 / 02b / 02c 三片各断言一批组件，共用 TaskView / Messages 这类被多片断言的），这时命中的分片都要跑。
  *
  * 只写已经确认覆盖到的源码：没有列进来的 web/src 路径（通用 UI 组件、lib 里的公共逻辑、
- * 演示数据这类影响所有页面的）会被 changed-tests 标成「映射不出来」，提示跑全量的界面检查——
+ * 预置数据这类影响所有页面的）会被 changed-tests 标成「映射不出来」，提示跑全量的界面检查——
  * 宁可多跑，也不因为漏了一条映射就少跑一个会坏的页面。
  *
  * 新增分片或分片多了检查范围时**同步改这张表**：改了脚本自己也要跑对应分片，
@@ -99,11 +99,9 @@ export const UI_SHARD_COVERS = {
     'web/src/components/tasks/DiffDialog.tsx',
     'web/src/components/tasks/TurnChanges.tsx',
     'web/src/components/tasks/DoneEvidenceCard.tsx',
-    'web/src/lib/demo/demo-done-evidence.ts',
     'web/src/components/tasks/TurnOutputsCard.tsx',
     'web/src/components/tasks/TaskHtmlCard.tsx',
     'web/src/components/tasks/html-card-layer.tsx',
-    'web/src/lib/demo/demo-turn-outputs.ts',
     'web/src/components/tasks/ChangesTree.tsx',
     'web/src/components/tasks/MemoryChart.tsx',
     'web/src/components/tasks/RequestCard.tsx',
@@ -146,7 +144,6 @@ export const UI_SHARD_COVERS = {
   '02n-user-action-arrival': [
     'web/src/components/tasks/UserActionPanel.tsx',
     'web/src/components/tasks/UserActionArrival.tsx',
-    'web/src/lib/demo/demo-user-action.ts',
     'shared/user-action.ts',
   ],
   // 诊断报告「等你复现」的取证：放到工作区 / 还原、面板自己取日志、自动采集的环境
@@ -154,17 +151,15 @@ export const UI_SHARD_COVERS = {
     'web/src/components/tasks/DiagnosisEvidence.tsx',
     'web/src/components/tasks/DiagnosisDialog.tsx',
     'web/src/components/tasks/ReviewDialog.tsx',
-    'web/src/lib/demo/demo-evidence.ts',
     'shared/bug/env.ts',
     'shared/bug/patch.ts',
     'shared/bug/log-watch.ts',
   ],
-  // 对话里「学到经验」的卡片（演示数据在 demo-experience.ts）
+  // 对话里「学到经验」的卡片
   '02e-learned': [
     'web/src/components/tasks/LearnedCard.tsx',
     'web/src/components/tasks/SystemNote.tsx',
     'web/src/lib/experience-store.ts',
-    'web/src/lib/demo/demo-experience.ts',
   ],
   '02d-workflow': [
     'web/src/components/tasks/RunningNow.tsx',
@@ -192,32 +187,24 @@ export const UI_SHARD_COVERS = {
   ],
   '04-design': ['web/src/plugins/PluginPage.tsx', 'web/src/components/ai-window/', 'web/src/App.tsx'],
   '05-settings': ['web/src/components/settings/', 'web/src/components/usage/', 'web/src/pages/SettingsPage.tsx'],
-  // 设置「Agent 工具」（ADR 0083）：页签、技能目录和详情，演示数据在 demo-agent-tools.ts
+  // 设置「Agent 工具」（ADR 0083）：页签、技能目录和详情
   '05c-agent-tools': [
     'web/src/components/settings/agent-tools/',
-    'web/src/lib/demo/demo-agent-tools.ts',
     // 调用记录（ADR 0084）和其中改完自动校验那一行（ADR 0086）的演示数据
-    'web/src/lib/demo/demo-tool-gateway.ts',
     'shared/skills/',
     'shared/api-contract/agent-tools.ts',
   ],
   // 自建工具（ADR 0082、0086）：「技能与 MCP → 工具」页签、编辑抽屉（含用途页）、保存弹窗
-  '07b-custom-tools': [
-    'web/src/components/projects/caps/tools/',
-    'web/src/components/tasks/CustomToolSaveCard.tsx',
-    'web/src/lib/demo/demo-custom-tools.ts',
-  ],
-  // 设置「工具路由」的「给 Agent 的工具」、对话里代理的外部工具（ADR 0085），演示数据在 demo-mcp-proxy.ts
+  '07b-custom-tools': ['web/src/components/projects/caps/tools/', 'web/src/components/tasks/CustomToolSaveCard.tsx'],
+  // 设置「工具路由」的「给 Agent 的工具」、对话里代理的外部工具（ADR 0085）
   '05d-mcp-proxy': [
     'web/src/components/settings/agent-tools/ExposureGroup.tsx',
-    'web/src/lib/demo/demo-mcp-proxy.ts',
     'shared/mcp-proxy/',
     'shared/api-contract/mcp-proxy.ts',
   ],
   // 设置「挂载到 Agent」（ADR 0108）：挂载、卸下、被改过先问、面板目录的 AGENTS.md
   '05e-mounts': [
     'web/src/components/settings/mounts/',
-    'web/src/lib/demo/demo-mounts.ts',
     'shared/mounts/',
     'shared/shared-doc/',
     'shared/api-contract/mounts.ts',
@@ -247,8 +234,7 @@ export const UI_SHARD_COVERS = {
     'web/src/pages/SummaryPage.tsx',
     'web/src/components/summary/',
     'web/src/lib/summary-page.ts',
-    // 演示版的工作总结数据（预置的报告撑起左侧报告树，提炼给出示例分项）
-    'web/src/lib/demo/demo-summary.ts',
+    // 工作总结的预置数据（预置的报告撑起左侧报告树，提炼给出示例分项）
     // 报告树分组、拼报告的逻辑：页面直接调，改了它就跑这一片
     'shared/summary/index.ts',
     // 对话总览和它的 Bug 视图（分组、五步进度、流程数据）

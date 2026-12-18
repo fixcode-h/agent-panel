@@ -314,7 +314,7 @@ export interface EngineHost
   yieldSlot?: <T>(stepId: string, wait: () => Promise<T>) => Promise<T>
   /**
    * 节点完成后等用户确认（节点勾了「完成后等我确认」）：返回用户的决定，停止时返回 null。
-   * 没有时（例如在线演示之外的宿主不支持）不等待，直接往下走
+   * 没有时（宿主不支持）不等待，直接往下走
    */
   /** ask：只是追问、不算退回，节点回答后仍停在等确认 */
   confirm?: (
@@ -343,7 +343,7 @@ export interface EngineHost
   stopReason?: () => StopReason | undefined
   /**
    * 写文件的格式（项目设置优先，没设时跟随全局），写进公共部分让 Agent 照着做；
-   * 不传时说明文件不带这一段（在线演示）
+   * 不传时说明文件不带这一段
    */
   fileFormat?: { encoding: 'utf8' | 'utf8-bom'; eol: 'lf' | 'crlf' }
   /** 按 id 取工作流和这次运行要用的快照、技能槽；id 为空表示项目的默认工作流 */

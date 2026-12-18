@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input'
 /**
  * 「文档」角色下面的文档根提示：P4 / SVN 项目按现在选的下拉算出会写到哪。
  * 文档放在项目外（默认）时，同一工程的各分支共用一个文档根（ADR 0052）：从服务端取共用的位置、分支和待合并的冲突，
- * 可以改到别处；还没保存的新项目、演示版取不到时按下拉算出的位置显示
+ * 可以改到别处；还没保存的新项目取不到时按下拉算出的位置显示
  */
 export function DocRootHint({
   projectId,
@@ -40,7 +40,7 @@ export function DocRootHint({
     api
       .docGroup(projectId)
       .then((g) => alive && setGroup(g))
-      // 取不到（项目目录读不到、演示版）就按下拉算出的位置显示，不打扰用户
+      // 取不到（项目目录读不到）就按下拉算出的位置显示，不打扰用户
       .catch(() => alive && setGroup(null))
     return () => {
       alive = false

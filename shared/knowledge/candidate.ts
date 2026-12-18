@@ -9,7 +9,7 @@ import { ErrorPrint, type Project } from '../schema.ts'
  * - 子对话记的（subtask）：子对话不和用户对话、常并行多只，记的先放候选，等用户在知识页点「收下」。
  * - 对话记的（agent）：Agent 用 knowledge_record 新记的教训，在记下它的对话里立即生效，
  *   对别的对话是候选，等用户收下（第 8 条，shared/knowledge/conv-lessons.ts）。
- * 界面（项目设置 → 候选）和演示后端都用这里的类型
+ * 界面（项目设置 → 候选）都用这里的类型
  */
 
 export const CANDIDATE_MAX = 200

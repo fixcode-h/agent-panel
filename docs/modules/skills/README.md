@@ -17,7 +17,7 @@
 
 - **启动时只带角色的技能**：每轮的技能目录 `run-skills/<项目>/<CLI>-<指纹>/` 只放角色点名的（含引入的角色、挂载能力）、用户设成「每个对话都带」的、项目打开了的按项目技能（`server/skills/run-skills.ts`，按要带的这组技能分目录，不同角色的对话同时跑互不覆盖）。
 - **其余技能按条件推正文**：技能目录 `shared/skills/catalog.ts`（来源注册表：自带、插件；用户改动套在上面），条件 `shared/skills/when.ts`（命令类别在 `commands.ts`），工具调用时的条件生成情境规则（`shared/skills/rules.ts`，由 `server/hooks/situational.ts` 推），开跑时的在 `server/skills/launch-push.ts`。正文读 `server/skills/skill-body.ts`（缓存 60 秒），推送规矩（一次、补推、上限、base）在 `server/skills/push.ts`，推送记录在 `server/skills/push-ledger.ts`（`recordSkillPush` / `skillPushes` 签名固定）。推送文字在 `shared/skills/push-text.ts`。
-- **设置**：「Agent 工具 → 技能」（`web/src/components/settings/agent-tools/`，接口 `shared/api-contract/agent-tools.ts`，服务端 `server/skills/api.ts`，演示 `web/src/lib/demo/demo-agent-tools.ts`）。开关、条件、每个对话都带存在 `config/hooks.json` 的 `skills`；上限是内置钩子 `skill-push` 的 `tokens` 参数。
+- **设置**：「Agent 工具 → 技能」（`web/src/components/settings/agent-tools/`，接口 `shared/api-contract/agent-tools.ts`，服务端 `server/skills/api.ts`，演示 web/src/lib/demo/demo-agent-tools.ts（已删））。开关、条件、每个对话都带存在 `config/hooks.json` 的 `skills`；上限是内置钩子 `skill-push` 的 `tokens` 参数。
 - **会话栏**：「环境 → 技能」读会话用量的 `skills`（`shared/skills/usage.ts`）。
 - **改完的风格检查**（2026-12-05）：风格技能只推一次，长对话会忘，所以机器认得出的规则另有内置钩子 `code-style-check` 在改文件前对着新增的行提醒（检查表 `shared/code/style-checks.ts`，Lua 的在 `shared/code/lua-style.ts`，钩子 `server/hooks/style-check.ts`）。技能里加了机器认得出的规则就在检查表里加一条，只提醒不拦。
 - **结构提醒**（2026-12-05）：同一张检查表里的 `struct-*`（`shared/code/structure-checks.ts`，函数和状态标记怎么认在 `shared/code/structure.ts`，按语言登记）在往已有文件里一次加好几个函数、又加一个状态标记时提醒先想新代码放哪，是建议（`advice`），由 Agent 判断；不按行数报警。配套技能 lua-architecture、ue-cpp-architecture、ts-architecture 按改的文件类型推送；评审提示词附「这次改动的结构」（`shared/review/structure.ts`）。

@@ -61,8 +61,6 @@ export function useTaskPresence(
     send(true)
     const visibility = () => send(!document.hidden)
     const hide = () => {
-      // 在线演示没有后端，不用发
-      if (import.meta.env.VITE_DEMO) return
       const body = JSON.stringify({ viewerId: viewer, active: false })
       navigator.sendBeacon?.(
         `/api/tasks/${encodeURIComponent(taskId)}/presence`,

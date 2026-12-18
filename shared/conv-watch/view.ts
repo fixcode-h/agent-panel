@@ -1,5 +1,5 @@
 /**
- * 被等对话的「样子」（TargetView）：服务端（server/tasks/conv-watch.ts）和演示后端都从任务记录 + convState 得出，同一份写法
+ * 被等对话的「样子」（TargetView）：服务端（server/tasks/conv-watch.ts）都从任务记录 + convState 得出，同一份写法
  */
 import { activePlan, planProgress } from '../plan/index.ts'
 import type { Task } from '../schema.ts'

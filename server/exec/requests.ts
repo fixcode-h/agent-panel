@@ -41,7 +41,7 @@ export function answerRequest(task: Task, id: string, r: AskReply, newId: () => 
   if (!fn || !req) return false
   replies.delete(id)
   const deny = denyAdvice(task, req, r)
-  // 对话上怎么记、等待怎么结算：和演示后端同一份（shared/requests/answer.ts）
+  // 对话上怎么记、等待怎么结算：同一份（shared/requests/answer.ts）
   applyAnswer(task, req, r, { newId, denied: deny.what })
   noteAnswer(task, req, r)
   fn(deny.reply)
