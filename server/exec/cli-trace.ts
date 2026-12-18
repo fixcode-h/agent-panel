@@ -31,6 +31,9 @@ export interface CliTrace {
   lastEvent?: string
   /** CLI 自己重试模型请求：第几次、原因；接上了就清掉 */
   retry?: { attempt: number; error?: string; at: number }
+  /** 这次进程里报过几次「一次请求的用量」，和上一次是什么时候报的（算两次请求隔了多久） */
+  usages?: number
+  usageAt?: number
   /** CLI 报这一轮结束的时间和结论 */
   resultAt?: number
   resultOk?: boolean
@@ -144,6 +147,22 @@ export function traceCli(taskId: string, step: string | undefined, ev: CliEvent,
       return
     case 'error':
       log('CLI 报错', { error: ev.message })
+      return
+    case 'usage':
+      // 一次模型请求的用量（带新增输入的才是；只补输出字数的不算）。Codex 一轮里连着发好多次请求、中间不出任何内容时
+      // （轮询一条还在跑的命令），对话里什么都看不到，只有这里能数出请求了几次、各用了多少
+      // （2026-12-18 用户导出的对话：20 多次请求、127 万输入，只看得到 5 次工具调用）
+      if (ev.addInput === undefined) return
+      tr.usages = (tr.usages ?? 0) + 1
+      log('模型请求用量', {
+        n: tr.usages,
+        input: ev.addInput,
+        cached: ev.addCacheRead,
+        output: ev.addOutput,
+        context: ev.context,
+        sinceLastMs: now - (tr.usageAt ?? tr.requestAt ?? tr.startedAt),
+      })
+      tr.usageAt = now
       return
   }
   // 工具结果交回去以后 CLI 马上发下一次请求：几个工具并行时以最后一个结果为准

@@ -6,6 +6,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cliTrace, traceCli, tracedEvents } from './cli-trace.ts'
 import type { CliEvent } from './parsers.ts'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTaskLogPath } from '../tasks/log.ts'
 
 test('模型请求轨迹：请求开始、第一段输出、重试、接上、这一轮结束；子任务和对话本身各记各的', () => {
   const seen: CliEvent[] = []
@@ -95,4 +99,25 @@ test('不报「请求开始」的 CLI：工具结果之后的输出清掉记号�
   traceCli('t5', '', { type: 'text_delta', text: '二' }, t0 + 1_000)
   traceCli('t5', '', { type: 'turn', id: 'b' }, t0 + 600_000)
   assert.equal(traceCli('t5', '', { type: 'text_delta', text: '三' }, t0 + 601_000), 1_000)
+})
+
+test('每次模型请求的用量记进对话日志：第几次、新增输入输出、和上一次隔了多久；只补输出字数的不算一次', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cli-trace-'))
+  try {
+    const file = join(dir, 't.log')
+    setTaskLogPath(() => file)
+    traceCli('tu', '', { type: 'turn', id: 'a' } as CliEvent, 1000)
+    traceCli('tu', '', { type: 'usage', addInput: 5000, addCacheRead: 4000, addOutput: 20, context: 5020 }, 3000)
+    traceCli('tu', '', { type: 'usage', addOutput: 7 }, 3500)
+    traceCli('tu', '', { type: 'usage', addInput: 5100, addOutput: 30 }, 9000)
+    const lines = readFileSync(file, 'utf8')
+      .split('\n')
+      .filter((l) => l.includes('[模型请求用量]'))
+    assert.equal(lines.length, 2)
+    assert.match(lines[0], /n=1 input=5000 cached=4000 output=20 context=5020 sinceLastMs=2000/)
+    assert.match(lines[1], /n=2 input=5100 output=30 sinceLastMs=6000/)
+  } finally {
+    setTaskLogPath(() => undefined)
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
