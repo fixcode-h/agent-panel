@@ -66,6 +66,6 @@ paths: web/src/components/chat/ChatMessage.tsx, web/src/components/tasks/Message
 
 ## 回复头、吸顶头、「思考中」占位写实际在跑的 Agent / 模型，不写角色配的
 
-- 规则：对话里一条回复的署名用 `ChatModelPicker.tsx` 的 `useAgentAuthor`（照消息记的 `run` 写，没记的按 `withTaskModel` 算）和 `useRunAuthor`（还没输出时，和输入框同一个 `useChatRun`）；「环境」那行的 CLI 用 `shared/tasks/run.ts` 的 `chatCliOf`。不要再直接拿角色的 `modelOf(agent)` 当署名：对话里能换 Agent / 模型 / 强度后，角色的配置不等于实际在跑的。
+- 规则：对话里一条回复的署名用 `ChatModelPicker.tsx` 的 `useAgentAuthor`（照消息记的 `run` 写，没记的按 `withTaskModel` 算）和 `useRunAuthor`（还没输出时，和输入框同一个 `useChatRun`）；「环境」那行的 CLI 用 `shared/tasks/chat-cli.ts` 的 `chatCliOf`。不要再直接拿角色的 `modelOf(agent)` 当署名：对话里能换 Agent / 模型 / 强度后，角色的配置不等于实际在跑的。
 - 起因：71c7a55 让用角色的对话随时换 Agent / 模型，回复头没跟着改；用户 2026-12-18 截图：输入框选 Codex + gpt-6.3-astra + xhigh，回复头却写「协调器 · 高档 · claude-sonnet-v4-flash」。
 - 防线：`shared/tasks/run.test.ts` 的 chatCliOf 用例。

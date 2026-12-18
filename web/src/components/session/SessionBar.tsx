@@ -16,7 +16,7 @@ import { SkillsNote } from './SkillsNote'
 import type { ChildEntry } from '@shared/task'
 import { getCli } from '@shared/clis'
 import { defaultSettings } from '@shared/settings'
-import { chatCliOf } from '@shared/tasks/run'
+import { chatCliOf } from '@shared/tasks/chat-cli'
 import { useData } from '@/lib/data'
 
 /**

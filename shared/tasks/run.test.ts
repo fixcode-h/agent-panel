@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { defaultSettings } from '../settings.ts'
-import { chatCliOf, retryModelChoices, retryModelPatch, withTaskModel } from './run.ts'
+import { chatCliOf } from './chat-cli.ts'
+import { retryModelChoices, retryModelPatch, withTaskModel } from './run.ts'
 
 test('能选的模型：去掉正在用的那个，顺序照模型列表；空 id 不列', () => {
   const models = [{ id: 'a' }, { id: 'b' }, { id: '' }, { id: 'c' }]
