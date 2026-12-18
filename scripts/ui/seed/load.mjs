@@ -254,7 +254,7 @@ function toFiles(db) {
     'config/workflows.json': b64(db.workflows),
     'config/project-categories.json': b64(db.projectCategories),
     'config/schedules.json': b64(db.schedules ?? []),
-    'config/global-lessons.json': b64(db.globalLessons ?? []),
+    'config/global-lessons.json': b64({ lessons: db.globalLessons ?? [] }),
     'projects/projects.json': b64(db.projects),
     // 没列出来的文件（服务端自己写的配置、对话日志）原样带回去
     ...db.others,
@@ -493,7 +493,7 @@ export async function readData(api) {
     workflows: json('config/workflows.json', []),
     projectCategories: json('config/project-categories.json', []),
     schedules: json('config/schedules.json', []),
-    globalLessons: json('config/global-lessons.json', []),
+    globalLessons: json('config/global-lessons.json', {}).lessons ?? [],
     projects: json('projects/projects.json', []),
     tasks: [],
     others: {},
