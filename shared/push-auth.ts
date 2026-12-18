@@ -1,12 +1,13 @@
 /**
  * 推送授权（项目设置「第一次需要推送时问一次」）：父对话用面板工具 ask_push 请用户授权，
- * 面板弹「允许 / 拒绝」卡片、把回答记进 task.remotePush。不借 ask_user / AskUserQuestion 问：
+ * 面板弹「允许 / 拒绝」卡片、把回答记进对话的授权（task.grants 里的 push:remote，见 shared/grants/store.ts）。不借 ask_user / AskUserQuestion 问：
  * 那样的回答面板认不出是推送授权、记不下来，「提问」关着时还会被自动作答成「按你的判断继续」，
- * 等于模型自己决定推不推（c5e5c5d8 加了 remotePush 字段却一直没有写入点）。
+ * 等于模型自己决定推不推（c5e5c5d8 加了记回答的字段却一直没有写入点）。
  * 回答只对这一个顶层对话有效（新对话重新问一次）；子对话不碰远端，拿不到这个工具。
  * 放在单独的文件里：engine.ts、schema.ts、runner.ts 都到了行数上限
  */
 import type { EngineHost, Orchestra } from './engine/host.ts'
+import { addGrant, PUSH_RULE, pushAnswer } from './grants/store.ts'
 import type { Task } from './schema.ts'
 
 export const ASK_PUSH = 'ask_push'
@@ -44,7 +45,7 @@ export function orchAskPush(host: EngineHost, chat: boolean, helper: boolean): O
     return undefined
   const ask = host.askPush
   return async (info) => {
-    if (task.remotePush === 'allowed')
+    if (pushAnswer(task) === 'allowed')
       return { ok: true, info: '这个对话里用户已经同意推送并合并主干，不用再问：按「授权情况」里的步骤做。' }
     const r = await ask({ branch: info.branch?.trim() || undefined, summary: info.summary?.trim() || undefined })
     if (!r) return { ok: false, info: '对话被停止了，没有拿到推送授权：先不要推送，等用户的下一条消息。' }
@@ -60,16 +61,5 @@ export function orchAskPush(host: EngineHost, chat: boolean, helper: boolean): O
 
 /** 推送授权卡上点的回答写进任务（只在 answerRequest 里同步调用：关掉卡片、请求作废都不经过这里，不会被记成拒绝） */
 export function notePushAnswer(task: Task, allow: boolean, at = new Date().toISOString()) {
-  task.remotePush = allow ? 'allowed' : 'denied'
-  task.remotePushAt = at
+  addGrant(task, PUSH_RULE, { denied: !allow, at })
 }
-
-/**
- * 撤回到 cutAt（被撤掉的第一条消息的时间）时，推送授权要不要清掉：回答是在被撤掉的那段对话里点的就清，
- * 之前点的保留。没记时间的旧回答当成在撤回点之后（偏保守：新的一轮重新问一次）
- */
-export const pushAnswerCut = (task: Pick<Task, 'remotePush' | 'remotePushAt'>, cutAt: string) =>
-  !!task.remotePush && (!task.remotePushAt || task.remotePushAt >= cutAt)
-
-/** 清掉推送授权（分叉出来的新对话、撤回到回答之前）：store.update 是浅合并，undefined 会盖掉旧值 */
-export const NO_PUSH_ANSWER = { remotePush: undefined, remotePushAt: undefined }

@@ -6,11 +6,13 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { grantRules } from '../../shared/grants/store.ts'
 
 process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'agent-panel-overrides-'))
 
 const { gateDeny, overrideRequest, targetOf } = await import('./overrides.ts')
 const { replies } = await import('../exec/panel-requests.ts')
+const { autoGrant } = await import('../grants/auto.ts')
 type Task = import('../../shared/schema.ts').Task
 
 const ctxOf = (id: string) => {
@@ -44,6 +46,15 @@ test('用户在卡片上同意后放行一次，卡片上是面板记下的操�
   const r = await p
   assert.equal(r.ok, true)
   assert.equal(gateDeny({ id: 't2' }, 'danger-guard', '危险命令守卫', 'rm -rf build', '【面板】会递归删除整个项目'), '')
+  // 门禁放行的那条命令，CLI 自己的权限确认紧跟着来时不再弹第二张卡；只认那一条、只认一次
+  const auto = (command: string) =>
+    autoGrant(
+      { id: 't2', mode: 'chat', workflowId: '', workflows: [], testSteps: [] },
+      { rule: '', label: '', title: command, step: '', command },
+    )
+  assert.equal(auto('rm -rf dist'), undefined)
+  assert.equal(auto('rm -rf build')?.via, 'user')
+  assert.equal(auto('rm -rf build'), undefined)
   // 只放行一次
   assert.notEqual(
     gateDeny({ id: 't2' }, 'danger-guard', '危险命令守卫', 'rm -rf build', '【面板】会递归删除整个项目'),
@@ -77,7 +88,7 @@ test('本对话不再询问：规则记进对话，同一个门禁之后都不�
   const r = await p
   assert.equal(r.ok, true)
   assert.match(r.info, /之后都不再拦/)
-  assert.deepEqual(ctx.task.allowRules, ['gate:read-only-guard'])
+  assert.deepEqual(grantRules(ctx.task), ['gate:read-only-guard'])
   for (let i = 0; i < 3; i++)
     assert.equal(gateDeny(ctx.task, 'read-only-guard', '只读身份守卫', 'b.ts', '【面板】只读角色不能改文件'), '')
   assert.notEqual(gateDeny(ctx.task, 'danger-guard', '危险命令守卫', 'rm -rf x', '【面板】会删目录'), '')

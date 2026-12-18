@@ -922,8 +922,12 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     await needCards.first().getByRole('button', { name: '保存', exact: true }).click()
     const needTitle = '改过的需求标题'
     if (!(await needCards.first().getByText(needTitle).count())) errors.push('工作总结：改过的标题没有显示在卡片上')
-    if (!(await preview.getByText(needTitle, { exact: false }).count()))
-      errors.push('工作总结：改过的标题没有进实时预览')
+    // 预览是保存后重新拼的，慢机器上晚一拍：等它出现，不是点完马上数（8261774 的 CI 两次都卡在这，截图里预览其实已经变了）
+    await preview
+      .getByText(needTitle, { exact: false })
+      .first()
+      .waitFor({ timeout: 5000 })
+      .catch(() => errors.push('工作总结：改过的标题没有进实时预览'))
     // 待确认时给问题附一个单子（ADR 0043）：填完显示在条目下，生成后写进报告
     const bugCard = bugs.locator('[data-summary-entry]').first()
     await bugCard.getByRole('button', { name: '附加单子' }).click()

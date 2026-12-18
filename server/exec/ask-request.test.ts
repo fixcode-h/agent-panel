@@ -8,12 +8,13 @@ import assert from 'node:assert/strict'
 import { setLang } from '../../shared/i18n.ts'
 import { getCli } from '../../shared/clis.ts'
 import type { Task } from '../../shared/schema.ts'
-import { autoAllowed, safeCommand } from './ask-request.ts'
+import { autoAllowed } from './ask-request.ts'
+import { safeCommand } from '../grants/auto.ts'
 
 setLang('zh')
 
 const meta = { id: 'm1', step: '', agentId: 'a' }
-const newTask = () => ({ id: 't', messages: [], allowRules: [] }) as unknown as Task
+const newTask = () => ({ id: 't', messages: [], grants: { rules: [] }, workflows: [] }) as unknown as Task
 const ask = (kind: 'tool' | 'question') => {
   const got: { allow: boolean }[] = []
   return {

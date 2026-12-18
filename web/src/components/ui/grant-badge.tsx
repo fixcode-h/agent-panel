@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils'
  */
 
 /** 能撤销放行规则要的那点对话信息（工具行、合并行拿到的 task 可能只是一部分） */
-export type GrantTask = Partial<Pick<Task, 'id' | 'messages' | 'allowRules' | 'imported'>>
+export type GrantTask = Partial<Pick<Task, 'id' | 'messages' | 'grants' | 'imported'>>
 
 /** 规则的说法：浅底小块 */
 export function RuleChip({ children }: { children: React.ReactNode }) {
@@ -62,7 +62,8 @@ function ruleOrigin(task: GrantTask, rule?: string) {
 function useRevoke(task: GrantTask, rule?: string) {
   const [busy, setBusy] = useState(false)
   const apply = useTaskApply()
-  const can = !!task.id && !task.imported && !!rule && (task.allowRules ?? []).includes(rule)
+  // 记成拒绝的（推送授权拒绝过）也能撤：撤掉后下次需要时重新问
+  const can = !!task.id && !task.imported && !!rule && !!task.grants?.rules.some((g) => g.rule === rule)
   const revoke = async () => {
     if (!task.id || !rule) return
     setBusy(true)

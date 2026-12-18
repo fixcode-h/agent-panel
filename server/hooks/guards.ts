@@ -25,6 +25,7 @@ import { SKILL_TARGET } from '../../shared/deploy.ts'
 import { expandHome } from '../cli/extras.ts'
 import { SECRET_RES } from './validate.ts'
 import { scratchPath } from '../exec/file-events.ts'
+import { pushAnswer } from '../../shared/grants/store.ts'
 
 /**
  * 内置的工具前守卫（ADR 0049 第四期）：把只写在提示词里、或者要等收尾才查的规则，在工具执行前就拦下来。
@@ -32,7 +33,7 @@ import { scratchPath } from '../exec/file-events.ts'
  * 拦住时返回交给模型的原因（发给 Agent 的提示词，不翻译），放行返回空串。纯函数，单测直接调用
  */
 export interface GuardCtx {
-  task: Pick<Task, 'id' | 'parentTaskId' | 'projectId' | 'bug' | 'remotePush' | 'worktree' | 'testSteps'> &
+  task: Pick<Task, 'id' | 'parentTaskId' | 'projectId' | 'bug' | 'grants' | 'worktree' | 'testSteps'> &
     Partial<Pick<Task, 'messages' | 'child'>>
   project:
     | (Pick<Project, 'path' | 'gitPolicy' | 'testSteps'> & Partial<Pick<Project, 'pluginStepsOff' | 'searchExclude'>>)
@@ -75,9 +76,9 @@ export function pushDeny(c: GuardCtx, facts: HookFacts): string {
     return '【面板】推送和合并主干只由项目里的父对话做：你把改动交回（子对话调用 submit_merge，子任务写进结果），不要 push、不要合并 PR。'
   if (c.project.gitPolicy === 'deny')
     return '【面板】项目设置是「不推送，只做本地提交」：不要 push、不建 PR、不合并主干。用户在对话里明确要求这一次推送时，按下面说的请用户放行；要以后都推送，请用户到项目设置把「推送到远端」改掉。'
-  if (c.task.remotePush === 'denied')
+  if (pushAnswer(c.task) === 'denied')
     return `【面板】这个对话里用户拒绝过推送：不要推。用户之后明确要求推送时，先调用 ${ASK_PUSH} 请他在授权卡上确认。`
-  if (c.project.gitPolicy !== 'allow' && c.task.remotePush !== 'allowed')
+  if (c.project.gitPolicy !== 'allow' && pushAnswer(c.task) !== 'allowed')
     return `【面板】还没拿到推送授权：先调用面板工具 ${ASK_PUSH} 请用户授权（面板会弹出「允许 / 拒绝」卡片），同意后再推。不要用提问工具问。`
   return ''
 }

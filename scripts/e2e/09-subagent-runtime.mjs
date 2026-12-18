@@ -943,7 +943,10 @@ await runShard('子对话运行与监管', async (api) => {
     )
     assert.equal((await call('GET', `/tasks?owner=${rp.id}`)).length, 0, '用户没同意前不起运行')
     await call('POST', `/tasks/${rp.id}/requests/${grant.id}`, { allow: true, always: true })
-    assert.ok((await call('GET', `/tasks/${rp.id}`)).allowRules?.includes('workflow:start'), '本对话不再询问记进对话')
+    assert.ok(
+      (await call('GET', `/tasks/${rp.id}`)).grants.rules.some((g) => g.rule === 'workflow:start'),
+      '本对话不再询问记进对话',
+    )
     const waitOf = async () =>
       (await call('GET', `/tasks/${rp.id}`)).plans?.at(-1)?.steps?.[0]?.waits?.find((w) => w.kind === 'workflow')
     await waitFor(

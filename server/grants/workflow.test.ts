@@ -8,10 +8,11 @@ import { workflowPrompt } from '../../shared/flow/run.ts'
 import { WORKFLOW_RULE, grantKindOf, rememberOn } from '../../shared/grants/kinds.ts'
 import { replies } from '../exec/panel-requests.ts'
 import { userNamed, workflowGrant } from './workflow.ts'
+import { grantRules } from '../../shared/grants/store.ts'
 type Task = import('../../shared/schema.ts').Task
 
 const ctxOf = (id: string, prompt = '做个登录页') => {
-  const task = { id, requests: [], messages: [], allowRules: [] } as unknown as Task
+  const task = { id, requests: [], messages: [], grants: { rules: [] } } as unknown as Task
   let n = 0
   return { task, prompt, signal: new AbortController().signal, newId: () => `${id}-r${++n}`, changed: () => {} }
 }
@@ -40,12 +41,12 @@ test('弹卡等用户点：拒绝不起、原话交回；同意一次下次还�
   p = workflowGrant(ctx, INFO)
   replies.get(ctx.task.requests[0].id)!({ allow: true })
   assert.equal((await p).ok, true)
-  assert.deepEqual(ctx.task.allowRules, [], '只允许一次不记规则')
+  assert.deepEqual(grantRules(ctx.task), [], '只允许一次不记规则')
 
   p = workflowGrant(ctx, INFO)
   replies.get(ctx.task.requests[0].id)!({ allow: true, always: true })
   assert.equal((await p).ok, true)
-  assert.deepEqual(ctx.task.allowRules, [WORKFLOW_RULE])
+  assert.deepEqual(grantRules(ctx.task), [WORKFLOW_RULE])
 
   r = await workflowGrant(ctx, { ...INFO, workflowId: 'r', workflow: '代码评审' })
   assert.equal(r.ok, true, '同一个对话里换个工作流也不再问')

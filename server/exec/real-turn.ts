@@ -41,6 +41,7 @@ import { turnExtra } from './turn-extra.ts'
 import { customToolsFor } from '../custom-tools/agent.ts'
 import { vcsStatusFor } from '../vcs/status.ts'
 import { withBaselineDiff } from '../vcs/baseline.ts'
+import { pushAnswer } from '../../shared/grants/store.ts'
 
 /**
  * 这次执行里能用的授权：项目设置的推送策略、这个对话里用户已经做过的选择、
@@ -56,9 +57,9 @@ async function taskPolicy(ctx: RealContext): Promise<EngineHost['policy']> {
   return {
     push: ctx.project.gitPolicy ?? 'ask',
     ...(noRemote && { noRemote: true }),
-    // 用户对推送的回答（task.remotePush）不在这一刻定死：getter 现取，回答记上之后保活的下一条消息（nextPrompt 重拼）才看得到
+    // 用户对推送的回答（task.grants 里的 push:remote）不在这一刻定死：getter 现取，回答记上之后保活的下一条消息（nextPrompt 重拼）才看得到
     get answered() {
-      return ctx.task.remotePush
+      return pushAnswer(ctx.task)
     },
     tools: views.filter((v) => v.installed && v.authed).map((v) => v.name),
     ...(targets.length && (vcs === 'git' || vcs === 'p4') ? { cherryPick: { vcs, targets } } : {}),

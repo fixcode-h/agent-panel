@@ -216,7 +216,11 @@ await runShard('工作流条件与失败', async (api) => {
   assert.equal(e1.rule, 'file:src/', '规则按所在目录')
   await call('POST', `/tasks/${always.id}/requests/${e1.id}`, { allow: true, always: true })
   always = await waitDone(always.id)
-  assert.deepEqual(always.allowRules, ['file:src/'], '规则记进这个对话')
+  assert.deepEqual(
+    always.grants.rules.map((g) => g.rule),
+    ['file:src/'],
+    '规则记进这个对话',
+  )
   assert.equal(always.requests.length, 0, '同目录的第二个改动没有再弹审批卡')
   const [x1, x2] = readLog(log + '.ask').at(-1)
   assert.equal(x1.behavior, 'allow')

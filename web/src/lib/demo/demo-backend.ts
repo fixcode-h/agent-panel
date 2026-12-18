@@ -219,6 +219,7 @@ import {
 } from './demo-processes'
 import { demoAlerts, demoPlans, seedDemoUsage } from './demo-task-samples'
 import { demoNeeds } from './demo-needs'
+import { removeGrant } from '@shared/grants/store'
 
 const KEY = 'agent-panel-demo-v3'
 
@@ -3288,7 +3289,7 @@ function tasksRoute(
     })
     Object.assign(task, rest)
     // 撤销放行规则（shared/grants/notes.ts 卡片上的「撤销这条规则」）：之后同一类调用重新弹卡
-    if (revokeRule) task.allowRules = (task.allowRules ?? []).filter((r) => r !== revokeRule)
+    if (revokeRule) removeGrant(task, revokeRule)
     if (askEffect.askUser !== undefined) task.askUser = askEffect.askUser
     if (askEffect.childAskUser !== undefined) task.childAskUser = askEffect.childAskUser
     // 演示里没有引擎，已创建的子对话只改记录——界面上的按钮和菜单勾选都读它

@@ -49,10 +49,13 @@ const edit = (file: string, content = 'x') => ({
 test('推送授权：没授权先 ask_push，拒绝过、项目不推送、子对话都拒绝；同意过或项目允许就放行', () => {
   assert.match(pushDeny(ctx(), sh('git push origin dev')), /ask_push/)
   assert.match(pushDeny(ctx(), sh('cd /p && git -C /p push')), /ask_push/, '前面有 cd、带 -C 也认得')
-  assert.match(pushDeny(ctx({ task: { remotePush: 'denied' } }), sh('git push')), /拒绝过/)
+  assert.match(
+    pushDeny(ctx({ task: { grants: { rules: [{ rule: 'push:remote', at: '', denied: true }] } } }), sh('git push')),
+    /拒绝过/,
+  )
   assert.match(pushDeny(ctx({ project: { gitPolicy: 'deny' } }), sh('gh pr merge 3 --merge')), /不推送/)
   assert.match(pushDeny(ctx({ task: { parentTaskId: 'par' } }), sh('git push')), /父对话做/)
-  assert.equal(pushDeny(ctx({ task: { remotePush: 'allowed' } }), sh('git push')), '')
+  assert.equal(pushDeny(ctx({ task: { grants: { rules: [{ rule: 'push:remote', at: '' }] } } }), sh('git push')), '')
   assert.equal(pushDeny(ctx({ project: { gitPolicy: 'allow' } }), sh('git push')), '')
   assert.equal(pushDeny(ctx(), sh('git pull && git status')), '', '不是推送不管')
 })

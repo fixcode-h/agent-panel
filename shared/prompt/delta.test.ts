@@ -14,6 +14,7 @@ import { nodeRequests } from '../engine/prompt-parts.ts'
 import type { AgentCall, EngineHost } from '../engine/host.ts'
 import { applyPlan } from '../plan/index.ts'
 import { Agent, Task } from '../schema.ts'
+import { addGrant, PUSH_RULE, pushAnswer } from '../grants/store.ts'
 
 const rules = ['## 授权情况\n推送：先问一次', '## 计划怎么维护\n- 先列计划再动手', '## 执行方式\n直接做']
 const msg = (text: string) => `## 用户这次的消息\n${text}`
@@ -288,17 +289,17 @@ test('续接只发增量：改动清单变了只重发「本轮该跑的测试�
     push: 'ask',
     tools: [],
     get answered() {
-      return h.task.remotePush
+      return pushAnswer(h.task)
     },
   }
   // 收尾种类同理（server/tasks/run.ts 按 wrapUpFrom 现算）：用户在授权卡上点了允许，推送收尾跟着出现
-  Object.defineProperty(h, 'wrapUp', { get: () => (h.task.remotePush === 'allowed' ? 'push' : undefined) })
+  Object.defineProperty(h, 'wrapUp', { get: () => (pushAnswer(h.task) === 'allowed' ? 'push' : undefined) })
   await say(h, '新的一轮')
   const live = calls[4]
   assert.match(live.fresh ?? live.prompt, /改动清单为空/)
   assert.match(live.fresh ?? live.prompt, /调用面板工具 ask_push 请用户授权/)
   h.task.changes = [{ path: 'server/b.ts', add: 1, del: 0 }]
-  h.task.remotePush = 'allowed'
+  addGrant(h.task, PUSH_RULE)
   const next = await live.nextPrompt!('保活里接着改')
   assert.match(next, /## 用户这次的消息\n保活里接着改/)
   assert.match(next, /## 本轮该跑的测试步骤[\s\S]*server\/b\.ts/)

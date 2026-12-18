@@ -51,7 +51,7 @@ export interface ChildRequest {
   detail: string
   /** 只是允许 / 拒绝一个操作（命令、改文件、工具、推送授权）：行上直接给两个按钮；提问、节点确认要点进子对话答 */
   quick: boolean
-  /** 同一类授权的规则键和说法：行上也给「本对话不再询问」（shared/grants/kinds.ts），记进子对话自己的 allowRules */
+  /** 同一类授权的规则键和说法：行上也给「本对话不再询问」（shared/grants/kinds.ts），记进子对话自己的 grants */
   rule?: string
   ruleLabel?: string
 }

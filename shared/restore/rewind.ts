@@ -4,7 +4,7 @@
  * 撤回时连文件一起撤、停掉之后开的子对话、分叉时开独立分支这些要碰磁盘和进程的，各自在后端做
  */
 import { t } from '../i18n.ts'
-import { NO_PUSH_ANSWER, pushAnswerCut } from '../push-auth.ts'
+import { grantsBefore, PUSH_RULE } from '../grants/store.ts'
 import type { Task } from '../schema.ts'
 
 /** 用户亲手发的那条消息在第几条（工作流节点里的不算）；找不到返回 -1 */
@@ -23,7 +23,7 @@ export function turnBefore(task: Pick<Task, 'messages'>, i: number) {
 
 /**
  * 撤回到第 i 条（用户消息）之后的对话：这条和之后的都去掉，下一轮从它之前接着聊。
- * 被撤掉那几轮里建的计划作废；推送授权是在被撤掉的那段对话里点的也跟着撤掉，下一轮需要推送时重新问
+ * 被撤掉那几轮里建的计划作废；授权（放行规则、推送授权）是在被撤掉的那段对话里点的也跟着撤掉，下一轮需要时重新问
  */
 export function rewoundTask(task: Task, i: number): Task {
   const removed = task.messages[i]
@@ -35,7 +35,8 @@ export function rewoundTask(task: Task, i: number): Task {
     status: 'done',
     todos: [],
     plans: task.plans.filter((p) => p.createdAt < removed.at),
-    ...(pushAnswerCut(task, removed.at) ? NO_PUSH_ANSWER : {}),
+    // 在被撤掉的那段对话里点的授权（放行规则、推送授权）跟着撤掉，之前点的保留（shared/grants/store.ts）
+    grants: grantsBefore(task, removed.at),
   }
 }
 
@@ -67,7 +68,11 @@ export function forkedTask(task: Task, i: number, newId: () => string) {
     todos: [],
     archived: undefined,
     // 推送授权只对点它的那个对话有效：分叉出来的是新对话，需要推送时重新问一次
-    ...NO_PUSH_ANSWER,
+    grants: {
+      rules: (next < 0 ? (task.grants?.rules ?? []) : grantsBefore(task, task.messages[next].at).rules).filter(
+        (g) => g.rule !== PUSH_RULE,
+      ),
+    },
     usage: { agents, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 },
   }
 }

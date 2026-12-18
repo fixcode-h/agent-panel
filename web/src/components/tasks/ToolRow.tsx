@@ -552,7 +552,7 @@ function useFullOutput(tool: ToolUse, taskId: string | undefined, want: boolean)
 
 /** 工具行要的任务字段：诊断报告那一行还要标题和各版报告（ADR 0045） */
 type ToolTask = Pick<Task, 'id' | 'status' | 'changes'> &
-  Partial<Pick<Task, 'title' | 'bug' | 'projectId' | 'messages' | 'allowRules' | 'imported'>>
+  Partial<Pick<Task, 'title' | 'bug' | 'projectId' | 'messages' | 'grants' | 'imported'>>
 
 /** 不在任务里的工具行（AI 创建 / 分析）打开差异窗口时的占位：没有 id，窗口里就不给按任务找文件的操作 */
 const NO_TASK: Pick<Task, 'id' | 'status' | 'changes'> = { id: '', status: 'done', changes: [] }

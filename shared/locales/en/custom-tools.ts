@@ -119,8 +119,6 @@ export const EN_CUSTOM_TOOLS: Record<string, string> = {
   '你让 Agent 再改：{answer}': 'You asked the agent to revise: {answer}',
   '你取消了：{title}': 'You cancelled: {title}',
   '自建工具「{name}」': 'Custom tool "{name}"',
-  '按这个对话的放行规则自动允许（{rule}）：{line}':
-    "Allowed automatically by this conversation's rule ({rule}): {line}",
   '试跑还没保存的工具「{name}」？': 'Try the unsaved tool "{name}"?',
   '运行自建工具「{name}」？': 'Run custom tool "{name}"?',
   '参数：{params}': 'Parameters: {params}',

@@ -206,7 +206,7 @@ export function newTask(
     workflowName: wf?.name ?? '',
     runSeq: 0,
     requests: [],
-    allowRules: [],
+    grants: { rules: [] },
     working: false,
     turnDoneAt: '',
     turnSeenAt: '',

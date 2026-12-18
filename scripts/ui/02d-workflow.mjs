@@ -500,8 +500,10 @@ await runShard(import.meta.filename, async (api) => {
     const rulesOf = (who) =>
       p.evaluate(
         ([k, title]) =>
-          (JSON.parse(localStorage.getItem(k) ?? '{}').tasks ?? []).find((x) => x.title.startsWith(title))
-            ?.allowRules ?? [],
+          (
+            (JSON.parse(localStorage.getItem(k) ?? '{}').tasks ?? []).find((x) => x.title.startsWith(title))?.grants
+              ?.rules ?? []
+          ).map((g) => g.rule),
         [KEY, who],
       )
     const card = p.getByRole('alertdialog', { name: 'Agent 请求确认' })
@@ -548,7 +550,7 @@ await runShard(import.meta.filename, async (api) => {
     await p.evaluate((k) => {
       const db = JSON.parse(localStorage.getItem(k) ?? '{}')
       for (const task of db.tasks ?? [])
-        task.allowRules = (task.allowRules ?? []).filter((r) => r !== 'command:p4 reopen')
+        task.grants = { rules: (task.grants?.rules ?? []).filter((g) => g.rule !== 'command:p4 reopen') }
       localStorage.setItem(k, JSON.stringify(db))
     }, KEY)
     const parentTitle = await inject('购物车缓存方案', 'ui-child-cmd')
@@ -577,6 +579,59 @@ await runShard(import.meta.filename, async (api) => {
           errors.push('子对话行快速放行：规则记到了父对话名下')
       }
     }
+    // 「放行规则」浮层：父对话带来的、拒绝过的各有标注，能单独撤（task.grants，ADR 0105）
+    {
+      await p.evaluate((k) => {
+        const db = JSON.parse(localStorage.getItem(k) ?? '{}')
+        const task = (db.tasks ?? []).find((x) => x.title.startsWith('购物车右上角'))
+        const at = new Date().toISOString()
+        task.grants = {
+          rules: [
+            ...(task.grants?.rules ?? []).filter((g) => !['command:npm run', 'push:remote'].includes(g.rule)),
+            { rule: 'command:npm run', at, from: 'parent' },
+            { rule: 'push:remote', at, denied: true },
+          ],
+        }
+        localStorage.setItem(k, JSON.stringify(db))
+      }, KEY)
+      await p.reload()
+      await p.getByText('购物车右上角', { exact: false }).first().click()
+      const open = p.getByRole('button', { name: '放行规则', exact: true })
+      if (
+        !(await open.waitFor({ timeout: 10000 }).then(
+          () => true,
+          () => false,
+        ))
+      )
+        errors.push('放行规则浮层：状态行上没有「放行规则」入口')
+      else {
+        await open.click()
+        const pop = p.getByRole('dialog', { name: '放行规则' })
+        const fromParent = pop.locator('[data-grant-rule="command:npm run"]')
+        if ((await fromParent.locator('[data-grant-from="parent"]').count()) !== 1)
+          errors.push('放行规则浮层：父对话带来的规则没有标注')
+        if ((await pop.locator('[data-grant-rule="push:remote"] [data-grant-denied]').count()) !== 1)
+          errors.push('放行规则浮层：拒绝过的推送授权没有标注')
+        await settle(p)
+        await check(p, '放行规则-来源标注', ['父对话带来的', '拒绝过，不再问', '推送到远端并合并主干'])
+        await fromParent.getByRole('button', { name: '撤销' }).click()
+        await fromParent
+          .waitFor({ state: 'detached', timeout: 5000 })
+          .catch(() => errors.push('放行规则浮层：撤销父对话带来的规则后那一行还在'))
+        if ((await rulesOf('购物车右上角')).includes('command:npm run'))
+          errors.push('放行规则浮层：撤销后规则还记在对话里')
+        if (!(await rulesOf('购物车右上角')).includes('push:remote')) errors.push('放行规则浮层：撤销一条把别的也撤了')
+        // 拒绝过的推送授权也能撤：撤掉后下次需要推送时重新问
+        const pushRow = pop.locator('[data-grant-rule="push:remote"]')
+        await pushRow.getByRole('button', { name: '重新问我' }).click()
+        await pushRow
+          .waitFor({ state: 'detached', timeout: 5000 })
+          .catch(() => errors.push('放行规则浮层：点「重新问我」后拒绝过的推送授权那一行还在'))
+        if ((await rulesOf('购物车右上角')).includes('push:remote'))
+          errors.push('放行规则浮层：点「重新问我」后推送授权还记在对话里')
+        await p.keyboard.press('Escape')
+      }
+    }
     // 还原这两个对话原来的请求和规则，后面的步骤照旧
     await p.evaluate((k) => {
       const db = JSON.parse(localStorage.getItem(k) ?? '{}')
@@ -584,7 +639,11 @@ await runShard(import.meta.filename, async (api) => {
         if (!task.uiKeptRequests) continue
         task.requests = task.uiKeptRequests
         delete task.uiKeptRequests
-        task.allowRules = (task.allowRules ?? []).filter((r) => r !== 'command:p4 reopen')
+        task.grants = {
+          rules: (task.grants?.rules ?? []).filter(
+            (g) => !['command:p4 reopen', 'command:npm run', 'push:remote'].includes(g.rule),
+          ),
+        }
       }
       localStorage.setItem(k, JSON.stringify(db))
       for (const key of Object.keys(localStorage)) if (key.includes('grant-check')) localStorage.removeItem(key)

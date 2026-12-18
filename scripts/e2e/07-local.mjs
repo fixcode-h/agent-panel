@@ -535,7 +535,7 @@ await runShard('本机请求与设置', async (api) => {
   step('没有提问通道的 CLI：临时接 ask_user 工具，回答后交回模型，开关关着时让模型自己选，项目里原有的配置还原')
 
   // 推送授权（项目设置默认「第一次需要推送时问一次」）：ask_push 弹「允许 / 拒绝」卡，「提问」关着也不自动作答；
-  // 点了允许记进 task.remotePush（c5e5c5d8 起这个字段一直没有写入点），同一个对话里再调直接返回、不再弹卡
+  // 点了允许记进 task.grants（push:remote），同一个对话里再调直接返回、不再弹卡
   {
     const panelLog = () => readLog(log + '.panel').filter((x) => x.name === 'ask_push')
     // 没配远端的仓库没地方可推：不弹授权卡，提示词写明不推不问（2026-11-03 真实 API 实测：没有远端也每次合回后弹卡）
@@ -571,8 +571,8 @@ await runShard('本机请求与设置', async (api) => {
     await sleep(300)
     assert.equal((await call('GET', `/tasks/${t.id}`)).requests.length, 1, '「提问」关着也不被自动作答')
     const answered = await call('POST', `/tasks/${t.id}/requests/${req.id}`, { allow: true })
-    assert.equal(answered.remotePush, 'allowed')
-    assert.ok(answered.remotePushAt)
+    const pushed = answered.grants.rules.find((g) => g.rule === 'push:remote')
+    assert.ok(pushed && !pushed.denied && pushed.at)
     await waitDone(t.id)
     assert.match(panelLog().at(-1).text, /用户同意推送并合并主干/)
     const first = calls().find((c) => c.input?.includes('ASK_PUSH 改完了'))

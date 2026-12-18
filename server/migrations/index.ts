@@ -11,6 +11,7 @@ import { modelOverrideToRun } from './0019-model-override-to-run.ts'
 import { commandTimesToRules } from './0020-command-times-to-rules.ts'
 import { frpAutoConnectOff } from './0021-frp-auto-connect-off.ts'
 import { projectSkillsToPanel } from './0022-project-skills-to-panel.ts'
+import { taskGrants } from './0023-task-grants.ts'
 
 /**
  * 数据目录的一次性迁移（重构文档第 6 条，ADR 见 docs/adr）。
@@ -54,6 +55,7 @@ export const MIGRATIONS: Migration[] = [
   commandTimesToRules,
   frpAutoConnectOff,
   projectSkillsToPanel,
+  taskGrants,
 ]
 /** 当前代码认识的数据版本 */
 export const DATA_VERSION = MIGRATIONS.at(-1)!.version

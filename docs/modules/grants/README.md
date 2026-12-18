@@ -1,0 +1,51 @@
+# grants：授权（弹不弹卡、记不记住）
+
+- 状态：documented
+- 职责：一次操作要不要问用户：自动放行来源、统一的授权入口、对话里记下的授权（放行规则、推送授权、从父对话带来的）、放行在对话里怎么显示
+- 源码：`shared/grants/`、`server/grants/`、`shared/allow-rules.ts`、`shared/push-auth.ts`、`server/exec/ask-request.ts`、`web/src/components/tasks/GrantActions.tsx`、`web/src/components/tasks/GrantRulesButton.tsx`
+- 入口：`server/grants/gate.ts`
+- 关键词：授权卡、本对话不再询问、放行规则、自动放行、自动允许、grantGate、autoGrant、task.grants、push:remote、推送授权、子对话继承授权、门禁放行、规则键、GrantVia
+- 更新：2026-12-18
+
+为什么这么定见 [ADR 0105](../../adr/0105-grant-gate.md)。授权卡的样子（拒绝 / 允许 + 「本对话不再询问」勾选框）见 `web/src/components/tasks/GrantActions.tsx`。
+
+## 入口
+
+| 文件                        | 做什么                                                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `server/grants/gate.ts`     | `grantGate`：面板自己发起的授权（插件确认、自建工具、启动工作流、门禁放行）唯一入口。先问自动放行来源，没命中才弹卡       |
+| `server/grants/auto.ts`     | `autoGrant`：自动放行来源注册表，按登记顺序问，第一个命中的说了算。CLI 的权限请求（`server/exec/ask-request.ts`）也问这份 |
+| `server/grants/record.ts`   | `recordGrant`：放行在对话里留一行记录，并把小标挂到对应的工具卡片上（有调用编号按编号，没有按命令开头 / 标题）            |
+| `server/grants/passed.ts`   | 门禁放行卡上刚允许的那条命令：CLI 的权限确认紧跟着来时认一次，不弹第二张卡                                                |
+| `shared/grants/store.ts`    | `task.grants` 的读写：`grantAllowed`、`addGrant`、`removeGrant`、`grantsBefore`（撤回）、`inheritedGrants`、`pushAnswer`  |
+| `shared/grants/kinds.ts`    | 授权类型注册表：规则键的前缀是哪一种授权、卡片上给不给「本对话不再询问」                                                  |
+| `shared/grants/sources.ts`  | 放行来源怎么显示（小标、完整说法、能不能撤销），按 `GrantVia`                                                             |
+| `shared/allow-rules.ts`     | 从一次请求算规则键（命令按程序和子命令、文件按目录、工具按名字），`ruleText` 给人看的说法                                 |
+| `shared/requests/answer.ts` | 用户在卡片上点了以后：勾着允许的记规则，推送授权卡记 `push:remote`                                                        |
+
+## 数据
+
+对话上只有一个字段 `task.grants.rules`，每条 `{ rule, at, from?, denied? }`：
+
+- `rule`：规则键，前缀见 `shared/grants/kinds.ts`（`command:`、`file:`、`tool:`、`plugin:`、`gate:`、`ctool:`、`workflow:start`、`push:remote`）。
+- `at`：记下的时间。撤回对话时按它砍：撤回点之后点的授权去掉。迁移来的旧规则没有时间（空串），撤回时按「之后点的」算，重新问。
+- `from: 'parent'`：开子对话时从父对话复制来的。子对话里可以单独撤，不影响父对话；父对话之后新点的不会补给已经开着的子对话。
+- `denied`：记成拒绝的。只有推送授权会记（拒绝过就不再问），不算放行。
+
+旧字段 `allowRules`、`remotePush`、`remotePushAt` 由迁移 0023（`server/migrations/0023-task-grants.ts`）收进来。
+
+## 自动放行来源
+
+按顺序：工作流或节点自带的授权（`preset`）→ 这个对话的规则（`rule`）→ 项目测试步骤里的命令（`test`）→ 只把项目里的文件签出或加进 P4（`vcs`）→ 整条只读（`readonly`）→ 门禁放行卡上刚允许的那条（`user`）→ 权限选的是不确认的一档（`mode`）。
+
+新加一种来源：`GrantVia`（`shared/schema.ts`）加一个值，`server/grants/auto.ts` 的 `SOURCES` 和 `shared/grants/sources.ts` 各加一条。不在调用的地方另写判断。
+
+## 要加一种会弹卡的操作
+
+调 `grantGate(ctx, { rule, label, title, detail, step, agentId })`，按返回的 `allow` 走。规则键的前缀先在 `shared/grants/kinds.ts` 登记；不想给「本对话不再询问」就传空的 `rule`。不要直接调 `panelRequest` 再自己判断规则、自己留记录。
+
+## 边界
+
+- 子对话继承不带推送授权：子对话在独立分支里本来就不能推。
+- 提问（`kind: 'question'`）不走放行规则，只有「我不在」开着时由面板按推荐项替用户选（`server/exec/away-pick.ts`）。
+- 危险命令守卫在执行前拦（`server/hooks/guards.ts`），不靠授权卡；用户要放行走 `request_override`，卡片同样经 `grantGate`。
