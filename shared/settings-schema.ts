@@ -3,6 +3,7 @@
  * 从 schema.ts 拆出来，schema.ts 原样转出，引用处不用改。
  * 不引用 schema.ts 的值：schema.ts 用 export * 转出这里，反过来引用会成环，模块初始化时取到未定义的值
  */
+import { intSetting } from './setting-fields/general.ts'
 import { SummaryLayout } from './summary/layout.ts'
 import { z } from 'zod'
 import { ExperienceSettings } from './experience.ts'
@@ -191,20 +192,20 @@ export const Settings = z.object({
   /** 见 SETTINGS_DEFAULTS_VERSION */
   defaultsVersion: z.number().int().min(0).catch(0).default(0),
   /** 单个步骤最长运行时间（分钟），超时会停止；0 表示不限制 */
-  stepTimeoutMinutes: z.number().int().min(0).max(1440).default(0),
+  stepTimeoutMinutes: intSetting('stepTimeoutMinutes'),
   /** CLI 这么多分钟没有任何输出时提醒，再过同样的时间自动停止；0 表示不检测。比总时长更合适：长任务不会被误杀，卡死的会被发现 */
-  idleTimeoutMinutes: z.number().int().min(0).max(1440).default(15),
+  idleTimeoutMinutes: intSetting('idleTimeoutMinutes'),
   /**
    * 子对话这么多分钟没有任何输出时，面板以父对话的名义自动问它当前在做什么、是否卡住；0 表示不问。问过再过这么久
    * 还没回复就停掉、接回原会话重启，重启没恢复就新开子对话接手（见 shared/stuck-child.ts）。和 idleTimeoutMinutes 是两个独立的档位
    */
-  childIdleAskMinutes: z.number().int().min(0).max(1440).catch(3).default(3),
+  childIdleAskMinutes: intSetting('childIdleAskMinutes'),
   /**
    * 对话页切走后，CLI 还停在等下一句的工具上多久（分钟）；0 表示回复完就结束这一轮。
    * 期间这个对话保留一个 CLI 进程，值越大越省重开的时间，同时挂着的进程也越多。
    * 只管空闲会话：正在执行的一轮（切到后台也一样）到点不回收，见 server/tasks/index.ts 的 keepAliveBusy
    */
-  presenceGraceMinutes: z.number().int().min(0).max(1440).default(60),
+  presenceGraceMinutes: intSetting('presenceGraceMinutes'),
   /** 关掉后不自动回收：回复完没人看的 CLI 进程一直留着，进程会越攒越多，内存只增不减 */
   reclaimIdleCli: z.boolean().catch(true).default(true),
   /**
@@ -220,31 +221,31 @@ export const Settings = z.object({
    * 这段时间里父对话或用户接着交代，消息直接交给同一个进程，不用冷启动。
    * 只管共用目录的子对话：独立分支的子对话完成时目录就删了，CLI 跟着结束（见 server/tasks/keepalive.ts 的 keepDoneChild）
    */
-  childDoneKeepMinutes: z.number().int().min(0).max(1440).catch(5).default(5),
+  childDoneKeepMinutes: intSetting('childDoneKeepMinutes'),
   /**
    * 自动归档：顶层对话（连同子对话）这么多天没动、没在执行、回复也都看过了，就归档（侧栏和列表默认不显示，
    * 筛选「已归档」还能找到，随时取消归档）。0 表示不自动归档
    */
-  autoArchiveDays: z.number().int().min(0).max(3650).catch(0).default(0),
+  autoArchiveDays: intSetting('autoArchiveDays'),
   /**
    * 整个面板同时跑的后台命令最多几条（所有对话共用）：超出的排队，前面的跑完一条再开始。
    * 每个子对话的独立分支是不同目录，按目录排队拦不住十几条编译、测试一起跑。
    * 默认 64：一般机器同时跑几十条测试、编译顶得住，只有实在忙不过来时才需要调小
    */
-  backgroundLimit: z.number().int().min(1).max(64).catch(64).default(64),
+  backgroundLimit: intSetting('backgroundLimit'),
   /**
    * 拖进、粘贴、选进输入框的文件（图片除外）一律引用原路径、不拷贝；不超过这么大（KB）的文本文件发送时把全文一起交给 Agent，
    * 更大的只给路径让 Agent 自己读（用户 2026-12-05 定）。0 表示一律只给路径。
    * 默认 64 KB：和「读大文件前拦一下」守卫的默认大小一致，再大整份塞进上下文就不划算了
    */
-  inlineFileKB: z.number().int().min(0).max(1024).catch(64).default(64),
+  inlineFileKB: intSetting('inlineFileKB'),
   /**
    * 设置 →「数据」里内存曲线多久采一次（秒）。采样只放在内存里，保留最近两小时，
    * 间隔越小曲线越细，但每次都要读一遍子进程的内存（Windows 上用 PowerShell），别调得太小
    */
   memorySampleSeconds: z.number().int().min(10).max(3600).catch(30).default(30),
   /** 粘贴的纯文字超过这么多字时存成一个文本文件，输入框里放文件卡片；0 表示不转 */
-  longPasteChars: z.number().int().min(0).max(1_000_000).catch(5000).default(5000),
+  longPasteChars: intSetting('longPasteChars'),
   /** Agent 选「系统默认」时使用的 CLI */
   defaultCli: z.string().default('claude'),
   clis: z.record(z.string(), CliSettings).default({}),

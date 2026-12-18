@@ -1,9 +1,11 @@
+// 生成物，不要手改：改 shared/plugins/host-modules.json 后跑 node scripts/gen-host-modules.mjs
 /**
  * 插件网页部分能直接 import 的面板模块（插件接口 4，ADR 0059）。键是面板源码里的路径（不带扩展名），
  * 清单在 shared/plugins/host-modules.json（插件仓库 sdk/ 里有副本，插件构建时按它把这些 import 接到 globalThis.__agentPanel.modules）。
  * 插件拿到的是面板正在用的同一份模块：数据、导航、提示、对话组件的状态和面板一致，不是另打包的一份。
  * 大块的界面（UI 设计这类整页插件）靠它复用面板的对话、输入框和基础组件，不用把面板源码抄一份。
  * 用 import() 按需加载：只有开着的插件有网页入口时才拉这些块，不加进首屏。
+ * 包也在清单里（webPackages）：插件画自己的流程图要和面板的 GraphCanvas 共用同一份 xyflow，两份实例的上下文对不上。
  */
 export const WEB_HOST_MODULES: Record<string, () => Promise<object>> = {
   'shared/assist': () => import('@shared/assist'),
@@ -21,7 +23,6 @@ export const WEB_HOST_MODULES: Record<string, () => Promise<object>> = {
   'shared/mirrors/registry': () => import('@shared/mirrors/registry'),
   'shared/motion/registry': () => import('@shared/motion/registry'),
   'shared/pinyin': () => import('@shared/pinyin'),
-  'shared/text-match/index': () => import('@shared/text-match/index'),
   'shared/prompt-lang': () => import('@shared/prompt-lang'),
   'shared/raster': () => import('@shared/raster'),
   'shared/schema': () => import('@shared/schema'),
@@ -32,6 +33,7 @@ export const WEB_HOST_MODULES: Record<string, () => Promise<object>> = {
   'shared/styles': () => import('@shared/styles'),
   'shared/task': () => import('@shared/task'),
   'shared/text': () => import('@shared/text'),
+  'shared/text-match/index': () => import('@shared/text-match/index'),
   'web/src/components/chat/AskToggle': () => import('@/components/chat/AskToggle'),
   'web/src/components/chat/Attachments': () => import('@/components/chat/Attachments'),
   'web/src/components/chat/ChatComposer': () => import('@/components/chat/ChatComposer'),
@@ -56,6 +58,8 @@ export const WEB_HOST_MODULES: Record<string, () => Promise<object>> = {
     import('@/components/library/agent-install/InstallToAgentDialog'),
   'web/src/components/projects/DirList': () => import('@/components/projects/DirList'),
   'web/src/components/projects/DirPicker': () => import('@/components/projects/DirPicker'),
+  'web/src/components/settings/mcp/external/ExternalMcpSection': () =>
+    import('@/components/settings/mcp/external/ExternalMcpSection'),
   'web/src/components/tasks/ChatModelPicker': () => import('@/components/tasks/ChatModelPicker'),
   'web/src/components/tasks/FoldedRun': () => import('@/components/tasks/FoldedRun'),
   'web/src/components/tasks/Messages': () => import('@/components/tasks/Messages'),
@@ -69,13 +73,11 @@ export const WEB_HOST_MODULES: Record<string, () => Promise<object>> = {
   'web/src/components/ui/button': () => import('@/components/ui/button'),
   'web/src/components/ui/card': () => import('@/components/ui/card'),
   'web/src/components/ui/checkbox': () => import('@/components/ui/checkbox'),
-  'web/src/components/ui/count-badge': () => import('@/components/ui/count-badge'),
   'web/src/components/ui/chip-group': () => import('@/components/ui/chip-group'),
   'web/src/components/ui/code-field': () => import('@/components/ui/code-field'),
   'web/src/components/ui/collapse': () => import('@/components/ui/collapse'),
+  'web/src/components/ui/count-badge': () => import('@/components/ui/count-badge'),
   'web/src/components/ui/dialog': () => import('@/components/ui/dialog'),
-  'web/src/components/settings/mcp/external/ExternalMcpSection': () =>
-    import('@/components/settings/mcp/external/ExternalMcpSection'),
   'web/src/components/ui/dialog-nav': () => import('@/components/ui/dialog-nav'),
   'web/src/components/ui/empty-panel': () => import('@/components/ui/empty-panel'),
   'web/src/components/ui/fold-bar': () => import('@/components/ui/fold-bar'),
@@ -90,8 +92,8 @@ export const WEB_HOST_MODULES: Record<string, () => Promise<object>> = {
   'web/src/components/ui/modal': () => import('@/components/ui/modal'),
   'web/src/components/ui/motion/index': () => import('@/components/ui/motion/index'),
   'web/src/components/ui/progress': () => import('@/components/ui/progress'),
-  'web/src/components/ui/search-box': () => import('@/components/ui/search-box'),
   'web/src/components/ui/resize': () => import('@/components/ui/resize'),
+  'web/src/components/ui/search-box': () => import('@/components/ui/search-box'),
   'web/src/components/ui/segmented': () => import('@/components/ui/segmented'),
   'web/src/components/ui/sidebar': () => import('@/components/ui/sidebar'),
   'web/src/components/ui/split-pane': () => import('@/components/ui/split-pane'),
@@ -130,7 +132,6 @@ export const WEB_HOST_MODULES: Record<string, () => Promise<object>> = {
   'web/src/plugins/registry': () => import('@/plugins/registry'),
   '@radix-ui/react-dialog': () => import('@radix-ui/react-dialog'),
   '@radix-ui/react-popover': () => import('@radix-ui/react-popover'),
-  // 插件画自己的流程图（GameTest）要和面板的 GraphCanvas 共用同一份 xyflow：两份实例的上下文对不上，useReactFlow 会取不到
   '@xyflow/react': () => import('@xyflow/react'),
   zod: () => import('zod'),
 }

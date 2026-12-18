@@ -174,7 +174,10 @@ function SettingsBody({
               </span>
             )}
           </h2>
-          <SaveIndicator {...save} invalid={checks.timeout.ok ? undefined : t('超时时间需要是 0 到 1440 的整数')} />
+          <SaveIndicator
+            {...save}
+            invalid={checks.stepTimeoutMinutes.ok ? undefined : t('超时时间需要是 0 到 1440 的整数')}
+          />
           <DialogCloseButton label={t('关闭设置')} />
         </header>
         {/* 页面自己的一级页签先排（PageTabs 渲染进这个槽），再是本页小节导航（见 section-nav.tsx） */}

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Settings } from '../../shared/schema.ts'
+import { AI_GENERAL_SETTINGS } from '../../shared/setting-fields/general.ts'
 import { ActionError, defineAction } from './registry.ts'
 
 /** 全局设置这一组 */
@@ -11,30 +12,15 @@ import { ActionError, defineAction } from './registry.ts'
  * 用黑名单时新加的密钥字段默认就漏给了 AI（以前的联网搜索密钥、Blender 路径都这样漏过），所以新字段默认不可见
  */
 export const VISIBLE_SETTINGS = [
-  'stepTimeoutMinutes',
-  'idleTimeoutMinutes',
-  'childIdleAskMinutes',
+  // 「常规」页的单项设置：给不给 AI 登记在 shared/setting-fields/general.ts（和范围、默认值写在一起）
+  ...AI_GENERAL_SETTINGS,
   'convWait',
-  'presenceGraceMinutes',
-  'reclaimIdleCli',
   'lowMemoryReleasePercent',
-  'childDoneKeepMinutes',
-  'autoArchiveDays',
-  'backgroundLimit',
-  'inlineFileKB',
   'memorySampleSeconds',
-  'longPasteChars',
   'defaultCli',
   'cliOrder',
-  'openBrowser',
-  'contentWidth',
   'appearance',
-  'userName',
-  'askUserDefault',
-  'developerMode',
   'elementPicker',
-  'fileFormat',
-  'language',
   'usagePricingModel',
 ] as const satisfies readonly (keyof Settings)[]
 const visible = new Set<string>(VISIBLE_SETTINGS) // 模块状态：常量，加载后不改
