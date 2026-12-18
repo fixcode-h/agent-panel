@@ -20,6 +20,7 @@ import {
   checkExportSize,
   redactDeep,
 } from '../../shared/tasks/export.ts'
+import { exportEnv, exportLogs } from './export-extras.ts'
 import { callsOfTasks } from '../tool-gateway/call-log.ts'
 import { takeoverSummary } from '../../shared/tool-gateway/stats.ts'
 import { runTree } from '../../shared/run/usage.ts'
@@ -252,6 +253,10 @@ export function registerReadRoutes(s: TasksScope) {
       // 带上这棵树的网关调用记录：复盘时能看出改道了多少、观察模式下会改道多少（复盘 2026-11-26 P1-13）
       const calls = await callsOfTasks(new Set(ids), Date.parse(root.createdAt) || 0).catch(() => [])
       if (calls.length) bundle.gateway = { summary: takeoverSummary(calls), calls: redactDeep(calls) }
+      // 排查用的附带信息：运行环境和各对话的日志末尾（export-extras.ts）
+      bundle.env = exportEnv(tree)
+      const logs = await exportLogs(root, tree).catch(() => [])
+      if (logs.length) bundle.logs = logs
       return c.json({ bundle, bytes: checkExportSize(bundle) })
     } catch (e) {
       return s.bad(c, (e as Error).message)

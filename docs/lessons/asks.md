@@ -1,5 +1,5 @@
 ---
-paths: server/asks.ts, server/custom-tools/agent.ts, shared/custom-tools/expand.ts, server/exec/panel-requests.ts, shared/push-auth.ts, web/src/components/chat/QuestionPanel.tsx, web/src/components/tasks/ChildAskCard.tsx, web/src/components/tasks/RequestCard.tsx, scripts/ui/02c-element-pick.mjs
+paths: server/asks.ts, server/custom-tools/agent.ts, shared/custom-tools/expand.ts, server/exec/panel-requests.ts, shared/push-auth.ts, web/src/components/chat/QuestionPanel.tsx, web/src/components/tasks/ChildAskCard.tsx, web/src/components/tasks/RequestCard.tsx, scripts/ui/02c-element-pick.mjs, server/exec/rpc/codex-ask.ts
 ---
 
 # 提问窗口
@@ -15,6 +15,12 @@ paths: server/asks.ts, server/custom-tools/agent.ts, shared/custom-tools/expand.
 - 规则：要用户授权才能做的事（推送并合并主干这类）由面板工具发 `kind: 'tool'` 的授权卡、`purpose` 标明用途（见 `server/exec/panel-requests.ts`），回答由面板记下；不让模型用 ask_user / AskUserQuestion 问：提问的回答面板认不出用途、记不下，「提问」关着时还会被自动答成「按你的判断继续」，等于模型自己决定。自动作答只管 `kind: 'question'`。
 - 起因：c5e5c5d8 起项目推送策略「第一次需要推送时问一次」靠提问工具问，「提问」默认关着，推不推实际由模型自己定。
 - 防线：`server/exec/panel-requests.test.ts`、`scripts/e2e/07-local.mjs`「推送授权」。
+
+## CLI 发来的请求先分清是授权还是提问，再决定走哪张卡
+
+- 规则：接 CLI 的一种新请求（Codex 的 elicitation、request_user_input 这类）时，先看它是在「要用户点头」还是「问用户问题」：要点头的发 `kind: 'tool'` / `'command'` 的授权卡，不发 `kind: 'question'`。「提问」开关关着时所有 `question` 都由面板自动答成不同意，授权混在里面就是全部被拒。面板自己挂的 MCP 服务在 CLI 定义里直接放行（Codex `default_tools_approval_mode="approve"`、Claude Code `--allowedTools mcp__{name}`）。自动作答的那句话要交到模型手里，协议的回答里带不了就写进答案正文。
+- 起因：8baadbd 接上 Codex 的 elicitation 时一律当提问，Codex 0.129 起对没标只读的 MCP 工具逐个发确认（`_meta.codex_approval_kind = mcp_tool_call`），用户 2026-12-18 导出的对话里面板的 5 次工具调用全部「user rejected MCP tool call」。
+- 防线：`server/exec/rpc/codex-ask.test.ts`；协议形状用真的 Codex 二进制 + 假 Responses 接口实测（办法见 `docs/lessons/cli.md`「CLI 升级先看变更」）。
 
 ## 用户自己存下、看过的东西，Agent 调用时默认不弹授权卡；要确认的做成可选开关
 
