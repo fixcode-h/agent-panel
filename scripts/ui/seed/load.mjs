@@ -31,6 +31,30 @@ function shiftDates(text, snapshotAt) {
   return text.replace(ISO, (s) => new Date(Date.parse(s) + delta).toISOString())
 }
 
+/**
+ * 定时计划例外：它们是按「每天 19:00」预置的（下一次是今天或明天的 19:00，运行记录是前几天的 19:00），
+ * 整体平移会把钟点也带偏。按快照里「离那天 19:00 差几天、差多少毫秒」换算到今天
+ */
+function fixScheduleDates(schedules, rawSchedules, snapshotAt) {
+  const DAY = 86_400_000
+  const at19 = (ms) => new Date(ms).setHours(19, 0, 0, 0)
+  const [was, now] = [at19(Date.parse(snapshotAt)), at19(Date.now())]
+  // 今天的 19:00 已经过了：下一次是明天，前几天的记录不动
+  const next = now > Date.now() ? now : now + DAY
+  const move = (iso) => {
+    const t = Date.parse(iso)
+    const days = Math.round((was - t) / DAY)
+    return new Date((days <= 0 ? next : now) - days * DAY + (t - (was - days * DAY))).toISOString()
+  }
+  const walk = (cur, raw) => {
+    for (const [k, v] of Object.entries(raw ?? {})) {
+      if (typeof v === 'string' && /^\d{4}-\d\d-\d\dT.*Z$/.test(v)) cur[k] = move(v)
+      else if (v && typeof v === 'object') walk(cur[k], v)
+    }
+  }
+  walk(schedules, rawSchedules)
+}
+
 const lines = (n, text) => Array.from({ length: n }, (_, i) => `${text} ${i + 1}`).join('\n') + '\n'
 
 /**
@@ -58,7 +82,11 @@ function makeCartBadgeWorktree(repo, git) {
   write('src/store/session.ts', lines(28, '// 会话（改）'))
   const before = commit('会话')
   write('src/components/CartBadge.tsx', lines(22, '// 角标（改）'))
-  write('src/components/RestockButton.tsx', lines(9, '// 到货提醒'))
+  // 这个文件写成真的代码：工作总结只收材料里原样出现过的代码行，纯注释不算
+  write(
+    'src/components/RestockButton.tsx',
+    Array.from({ length: 9 }, (_, i) => `export const restockStep${i + 1} = ${i + 1}`).join('\n') + '\n',
+  )
   write('src/store/cart.ts', lines(23, '// 购物车（改）'))
   rmSync(path.join(dir, 'tests/cart.test.ts'))
   write('demo/cart-badge.html', '<!doctype html><title>角标</title><p>购物车角标示例页</p>\n')
@@ -207,6 +235,18 @@ export async function seedDemo(api, patch) {
   const cart = makeRepos(home)
   const raw = JSON.parse(readFileSync(SEED, 'utf8'))
   const db = JSON.parse(shiftDates(JSON.stringify(raw.db), raw.snapshotAt).replaceAll(DEMO_HOME, home))
+  fixScheduleDates(db.schedules ?? [], raw.db.schedules ?? [], raw.snapshotAt)
+  // 「我不在」：一条自动选过的记录挂在第一个项目对话上，总览上看得到、点「去改」能回到那个对话
+  const first = db.tasks.find((x) => x.projectId && !x.parentTaskId && !x.archived)
+  const pick = {
+    id: 'demo-away-1',
+    taskId: first.id,
+    projectId: first.projectId,
+    taskTitle: first.title,
+    items: [{ question: '新加的配置项放在哪个文件？', picked: '放进现有的 settings.ts（推荐）' }],
+    at: new Date(Date.now() - 40 * 60_000).toISOString(),
+  }
+  ;(db.others ??= {})['config/away.json'] = b64({ on: false, since: '', picks: [pick] })
   // 假的提交号和分支目录换成刚建出来的真的
   for (const task of db.tasks) {
     if (task.worktree?.branch === 'agent-panel/cart-badge') task.worktree.path = cart.dir
@@ -228,7 +268,39 @@ export async function seedDemo(api, patch) {
   await importData(api, db)
   await addExperience(api, db)
   await addCustomTools(api, db)
+  await addSummaries(api)
   return db
+}
+
+/**
+ * 存下来的工作总结：昨天两份、前天一份、上周一份周报（报告树按天、按周分组才有内容）。
+ * 走保存报告的接口，正文是服务端按条目拼的；日期按今天往前推
+ */
+async function addSummaries(api) {
+  const { summaryPeriod } = await import('../../../shared/summary/index.ts')
+  const DAY = 86_400_000
+  const key = (ms) => {
+    const d = new Date(ms)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  for (const r of JSON.parse(readFileSync(path.join(import.meta.dirname, 'summary-reports.json'), 'utf8'))) {
+    const win = summaryPeriod(r.grain, new Date(Date.now() - r.daysAgo * DAY))
+    await api.call('POST', '/summary', {
+      source: r.source,
+      grain: r.grain,
+      from: win.fromDay,
+      to: win.toDay,
+      projectNames: r.projectNames,
+      taskCount: r.taskCount,
+      reportCount: r.reportCount,
+      cli: 'claude',
+      items: r.items.map((it, i) => ({
+        ...it,
+        id: `seed-${r.daysAgo}-${r.items.length}-${i}`,
+        progress: it.progress.map((x) => ({ day: key(win.start + x.dayFromStart * DAY), text: x.text })),
+      })),
+    })
+  }
 }
 
 /**
