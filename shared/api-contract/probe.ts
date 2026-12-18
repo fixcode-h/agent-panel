@@ -16,6 +16,9 @@ import { accountsContract as AC } from './accounts.ts'
 import { appContract as APP } from './app.ts'
 import { taskActionsContract as A2 } from './task-actions.ts'
 import { taskViewsContract as V } from './task-views.ts'
+import { taskIoContract as IO } from './task-io.ts'
+import { integrationsContract as IG } from './integrations.ts'
+import { fsContract as FS, uploadsContract as UP } from './local-files.ts'
 import { contractProblems, urlOf, type Endpoint, type Query } from './define.ts'
 import { projectsContract as P } from './projects.ts'
 import { tasksContract as T } from './tasks.ts'
@@ -166,6 +169,21 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
     await hit(V.worktrees, { params: id })
     await hit(V.patchStatus, { params: id })
     await hit(V.logWatchStatus, { params: id })
+    await hit(IO.export, { params: id })
+    await hit(IO.cleanupPreview, { params: id })
+  }
+
+  // 本机目录、附件和外部 CLI 授权（只读的几项；path 为空列出快速入口）
+  const listing = (await hit(FS.list)) as { path?: string } | undefined
+  if (listing?.path) {
+    await hit(FS.inspect, { query: { path: listing.path } })
+    await hit(FS.vcs, { query: { path: listing.path } })
+  }
+  await hit(UP.resolve, { body: { paths: [] } })
+  const tools = (await hit(IG.list)) as { id: string }[] | undefined
+  if (tools?.[0]) {
+    await hit(IG.loginStatus, { params: { id: tools[0].id } })
+    await hit(IG.installStatus, { params: { id: tools[0].id } })
   }
 
   // 设置 →「MCP」：能力目录、自检（只读）

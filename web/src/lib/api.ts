@@ -5,11 +5,9 @@ import { summaryApi } from './api-summary'
 import { stylesApi } from './api-styles'
 import { pathsApi } from './api-paths'
 import { messagesApi } from './api-messages'
-import type { TaskExport } from '@shared/tasks/export'
 import type { InstalledPackage } from '@shared/cli-spec'
 import type { ProjectSuggestion } from '@shared/projects/scan'
 import type {
-  Attachment,
   CliInstallJob,
   CliLimits,
   CliSkill,
@@ -20,9 +18,6 @@ import type {
   Category,
   TagInput,
   CliStatus,
-  DirBranches,
-  DirInfo,
-  DirListing,
   ProjectCategoryInput,
   ProjectInput,
   GlobalLesson,
@@ -53,9 +48,8 @@ import type {
 } from '@shared/deploy'
 import type { ApiConfig, ApiProtocol } from '@shared/accounts'
 import type { ModelCatalogEntry, ModelCatalogInfo, ModelLookupJob } from '@shared/models/catalog'
-import type { IntegrationInstallJob, IntegrationLoginJob, IntegrationView } from '@shared/integrations'
 import type { FixInput, FixStart } from '@shared/fix'
-import type { FixApplyItem, FixApplyResult } from '@shared/diagnosis'
+import type { FixApplyItem } from '@shared/diagnosis'
 import type { ProjectMcpImportResult, ProjectMcpOverview } from '@shared/projects/mcp'
 import type {
   BundledSkill,
@@ -86,6 +80,9 @@ import { sharedDocContract } from '@shared/api-contract/shared-doc'
 import { dataContract } from '@shared/api-contract/data'
 import { taskActionsContract as A } from '@shared/api-contract/task-actions'
 import { taskViewsContract as V } from '@shared/api-contract/task-views'
+import { taskIoContract as IO } from '@shared/api-contract/task-io'
+import { integrationsContract as IG } from '@shared/api-contract/integrations'
+import { fsContract as FS, uploadsContract as UP } from '@shared/api-contract/local-files'
 import { accountsContract } from '@shared/api-contract/accounts'
 import { appContract } from '@shared/api-contract/app'
 import { chatMemoryContract } from '@shared/api-contract/chat-memory'
@@ -176,15 +173,14 @@ export const api = {
   shells: (fresh = false) => request<ShellReport>(`/shells${fresh ? '?fresh=1' : ''}`),
 
   /** 外部 CLI 的授权：检测、浏览器授权、token 授权、退出 */
-  integrations: (refresh = false) => request<IntegrationView[]>(`/integrations${refresh ? '?refresh=1' : ''}`),
-  integrationLogin: (id: string) => request<IntegrationLoginJob>(`/integrations/${id}/login`, json('POST', {})),
-  integrationLoginStatus: (id: string) => request<IntegrationLoginJob | null>(`/integrations/${id}/login`),
-  integrationToken: (id: string, token: string) =>
-    request<IntegrationView>(`/integrations/${id}/login/token`, json('POST', { token })),
-  integrationCancel: (id: string) => request<{ ok: true }>(`/integrations/${id}/login`, { method: 'DELETE' }),
-  integrationInstall: (id: string) => request<IntegrationInstallJob>(`/integrations/${id}/install`, json('POST', {})),
-  integrationInstallStatus: (id: string) => request<IntegrationInstallJob | null>(`/integrations/${id}/install`),
-  integrationLogout: (id: string) => request<IntegrationView>(`/integrations/${id}/logout`, json('POST', {})),
+  integrations: (refresh = false) => call(IG.list, { query: { refresh: refresh ? 1 : undefined } }),
+  integrationLogin: (id: string) => call(IG.login, { params: { id }, body: {} }),
+  integrationLoginStatus: (id: string) => call(IG.loginStatus, { params: { id } }),
+  integrationToken: (id: string, token: string) => call(IG.token, { params: { id }, body: { token } }),
+  integrationCancel: (id: string) => call(IG.cancelLogin, { params: { id } }),
+  integrationInstall: (id: string) => call(IG.install, { params: { id }, body: {} }),
+  integrationInstallStatus: (id: string) => call(IG.installStatus, { params: { id } }),
+  integrationLogout: (id: string) => call(IG.logout, { params: { id }, body: {} }),
 
   clis: (refresh = false) => request<CliStatus[]>(`/clis${refresh ? '?refresh=1' : ''}`),
   cliAction: (id: string, action: 'install' | 'uninstall') =>
@@ -501,11 +497,9 @@ export const api = {
   /** 立即执行一条计划（不改排期）：返回更新后的计划和启动的对话 */
   runSchedule: (id: string) => call(catalogContract.runSchedule, { params: { id }, body: {} }),
   /** 导入别人导出的任务（连同包里的子对话），只读；projectId 为空放进聊天。返回父任务在前 */
-  importTask: (projectId: string, bundle: unknown) =>
-    request<Task[]>('/tasks/import', json('POST', { projectId, bundle })),
+  importTask: (projectId: string, bundle: unknown) => call(IO.import, { body: { projectId, bundle } }),
   /** 导出任务连同它分出的子对话：服务端整理成一个包，超过体积上限时直接报错 */
-  taskExport: (id: string, app = '') =>
-    request<{ bundle: TaskExport; bytes: number }>(`/tasks/${id}/export?app=${encodeURIComponent(app)}`),
+  taskExport: (id: string, app = '') => call(IO.export, { params: { id }, query: { app } }),
   /** 对话页还开着：CLI 才能停在等下一句的工具上，切走后一分钟才结束 */
   setPresence: (id: string, viewerId: string, active: boolean) =>
     call(A.presence, { params: { id }, body: { viewerId, active } }),
@@ -516,37 +510,30 @@ export const api = {
   /** 撤回到某条消息：返回撤回后的任务和被撤回的那条内容 */
   /** files：连同被撤掉那几轮改的文件一起撤；撤不干净时 ok 为 false，什么都没动 */
   rewindTask: (id: string, messageId: string, files = false) =>
-    request<
-      | { ok: true; task: Task; text: string; attachments: Attachment[] }
-      | { ok: false; conflicts: { path: string; reason: string }[] }
-    >(`/tasks/${id}/rewind`, json('POST', { messageId, files })),
+    call(IO.rewind, { params: { id }, body: { messageId, files } }),
   forkTask: (id: string, messageId: string) => call(A.fork, { params: { id }, body: { messageId } }),
   compactTask: (id: string) => call(A.compact, { params: { id }, body: {} }),
   reviewTask: (id: string, base = '') => call(A.review, { params: { id }, body: base ? { base } : {} }),
   /** 结束工作流：没完成的节点不再执行 */
   endFlow: (id: string) => call(A.endFlow, { params: { id }, body: {} }),
-  upload: (input: { name: string; mime: string; data: string }) => request<Attachment>('/uploads', json('POST', input)),
+  upload: (input: { name: string; mime: string; data: string }) => call(UP.upload, { body: input }),
   /** 在面板所在的本机弹出系统的文件选择框，返回选中文件的绝对路径（取消时为空） */
-  pickFiles: () => request<{ files: Attachment[] }>('/uploads/pick', json('POST', {})),
+  pickFiles: () => call(UP.pick, { body: {} }),
   /** 粘贴进输入框的路径：哪些是本机真实存在的文件（from 是粘贴时写的原样） */
-  resolvePaths: (paths: string[]) =>
-    request<{ files: (Attachment & { from: string })[] }>('/uploads/resolve', json('POST', { paths })),
+  resolvePaths: (paths: string[]) => call(UP.resolve, { body: { paths } }),
   /** 用系统默认程序打开附件（可执行文件改成在文件夹里显示），reveal 时直接在文件夹里显示 */
-  openLocalFile: (path: string, reveal = false) =>
-    request<{ ok: boolean; revealed: boolean }>('/uploads/open', json('POST', { path, reveal })),
+  openLocalFile: (path: string, reveal = false) => call(UP.open, { body: { path, reveal } }),
   /** 粘贴、拖进来的大文件：按名字、大小、修改时间在本机找回原路径（index 对应传入的第几个，找不到的不在里面） */
   locateFiles: (files: { name: string; size: number; mtime?: number }[], opts: { loose?: boolean } = {}) =>
-    request<{ files: (Attachment & { index: number })[] }>('/uploads/locate', json('POST', { files, ...opts })),
+    call(UP.locate, { body: { files, ...opts } }),
   /** 小文件后台拷贝一份到数据目录：只接受 pick / resolve / locate 返回过的路径，拷不了的不在结果里 */
-  copyPaths: (paths: string[]) =>
-    request<{ files: (Attachment & { from: string })[] }>('/uploads/copy', json('POST', { paths })),
+  copyPaths: (paths: string[]) => call(UP.copy, { body: { paths } }),
   /** 输入框里删掉还没发出去的附件：把拷出来的副本删掉，不留孤儿 */
-  discardPaths: (paths: string[]) => request<{ ok: boolean }>('/uploads/discard', json('POST', { paths })),
+  discardPaths: (paths: string[]) => call(UP.discard, { body: { paths } }),
   /** 附件、粘贴引用的本机文件：读文字内容，点文件卡片时看 */
-  localFile: (path: string) =>
-    request<FileContent & { dir: string }>(`/uploads/raw/file?path=${encodeURIComponent(path)}`),
+  localFile: (path: string) => call(UP.rawFile, { query: { path } }),
   /** 引入会话：把任务的对话整理成一份附件 */
-  taskTranscript: (id: string) => request<Attachment>(`/tasks/${id}/transcript`, json('POST', {})),
+  taskTranscript: (id: string) => call(IO.transcript, { params: { id }, body: {} }),
   projectFiles: (projectId: string, q: string) =>
     request<string[]>(`/projects/${projectId}/files?q=${encodeURIComponent(q)}`),
   /** 文件浏览页：项目的目录、分支和是不是 git 仓库（文件按层读） */
@@ -663,12 +650,11 @@ export const api = {
     >(`/tasks/${id}/file?path=${encodeURIComponent(path)}`),
   /** 文件弹窗里保存：只能写任务目录里已有的文件，编码和换行按项目设置 */
   writeTaskFile: (id: string, path: string, content: string, mtime?: string) =>
-    request<{ path: string; size: number }>(`/tasks/${id}/file`, json('PUT', { path, content, mtime })),
+    call(IO.writeFile, { params: { id }, body: { path, content, mtime } }),
   /** 文件弹窗的「查看改动」：任务目录里的文件和 git 的 HEAD 比 */
   taskFileDiff: (id: string, path: string) => call(V.fileDiff, { params: { id }, query: { path } }),
   /** 排查结论的「应用这 N 处修改」：在被分析对话的目录里逐条按原文替换，每条给出结果 */
-  applyFixes: (id: string, fixes: FixApplyItem[]) =>
-    request<{ dir: string; results: FixApplyResult[] }>(`/tasks/${id}/apply-fixes`, json('POST', { fixes })),
+  applyFixes: (id: string, fixes: FixApplyItem[]) => call(IO.applyFixes, { params: { id }, body: { fixes } }),
   /** 任务目录里的图片：读到的文件是图片时按原图查看（同样给 <img> 用，路径自己带 /api） */
   taskFileRaw: (id: string, path: string) => `/api/tasks/${id}/file/raw?path=${encodeURIComponent(path)}`,
   /** 任务页右栏的根信息：任务工作目录（独立分支时是 worktree）的目录和分支 */
@@ -699,21 +685,16 @@ export const api = {
     version: number,
     // cancel：这次不修，计划标完成，返回的 message 为空（不用发给子对话）；它正在回复时 queued 为真，这一轮结束后执行
     body: DiagnosisDecision,
-  ) =>
-    request<{ task: Task; message: string; queued?: boolean }>(`/tasks/${id}/diagnosis/${version}`, json('POST', body)),
+  ) => call(IO.decideDiagnosis, { params: { id, version: String(version) }, body }),
   /** 方案子对话（ADR 0095）：确认方案 / 文档定稿或带着标注退回；返回交给子对话的话，页面再作为消息发给它 */
   decideDesign: (id: string, body: DesignDecision) => call(tasksContract.decideDesign, { params: { id }, body }),
   /** 「让它按对话更新报告」：报告之后你在对话里说过话，返回交给子对话的话（页面再作为消息发给它） */
-  syncDiagnosis: (id: string) =>
-    request<{ task: Task; message: string }>(`/tasks/${id}/diagnosis-sync`, json('POST', {})),
+  syncDiagnosis: (id: string) => call(IO.syncDiagnosis, { params: { id }, body: {} }),
   /** 点「取消修复」前：面板只读地查出代码里的临时日志、这个对话新建的文件（确认框里列出来） */
-  cleanupPreview: (id: string) =>
-    request<{ found: { file: string; line: number; text: string }[]; created: string[]; isolated: boolean }>(
-      `/tasks/${id}/diagnosis-cleanup`,
-    ),
+  cleanupPreview: (id: string) => call(IO.cleanupPreview, { params: { id } }),
   /** 临时日志没删干净：retry 让它再删一次（返回交给它的话），finish 不再删、直接关闭报告 */
   cleanupAction: (id: string, action: 'retry' | 'finish') =>
-    request<{ task: Task; message: string }>(`/tasks/${id}/diagnosis-cleanup`, json('POST', { action })),
+    call(IO.cleanupAction, { params: { id }, body: { action } }),
   /** 补排查：马上加（返回交给子对话的话，页面再作为消息发给它） */
   startProbe: (id: string, body: BodyOf<typeof bugProbeContract.start>) =>
     call(bugProbeContract.start, { params: { id }, body }),
@@ -847,14 +828,13 @@ export const api = {
   aiFix: (input: Partial<FixInput> & { title: string }) => request<FixStart>('/ai-fix', json('POST', input)),
   stopDocJob: (id: string) => request<DocJob>(`/doc-jobs/${id}/stop`, { method: 'POST' }),
 
-  inspectDir: (path: string) => request<DirInfo>(`/fs/inspect?path=${encodeURIComponent(path)}`),
+  inspectDir: (path: string) => call(FS.inspect, { query: { path } }),
   // 目录的版本控制类型（'git' / 'p4' / 'svn' / 'none'）：判断只在 Git 项目生效的设置项
-  dirVcs: (path: string) =>
-    request<{ vcs: 'git' | 'p4' | 'svn' | 'none'; root: string }>(`/fs/vcs?path=${encodeURIComponent(path)}`),
-  dirBranches: (path: string) => request<DirBranches>(`/fs/branches?path=${encodeURIComponent(path)}`),
-  checkoutBranch: (path: string, branch: string) => request<DirInfo>('/fs/checkout', json('POST', { path, branch })),
-  listDir: (path: string) => request<DirListing>(`/fs/list?path=${encodeURIComponent(path)}`),
-  makeDir: (parent: string, name: string) => request<{ path: string }>('/fs/mkdir', json('POST', { parent, name })),
+  dirVcs: (path: string) => call(FS.vcs, { query: { path } }),
+  dirBranches: (path: string) => call(FS.branches, { query: { path } }),
+  checkoutBranch: (path: string, branch: string) => call(FS.checkout, { body: { path, branch } }),
+  listDir: (path: string) => call(FS.list, { query: { path } }),
+  makeDir: (parent: string, name: string) => call(FS.mkdir, { body: { parent, name } }),
   dataUsage: () => call(dataContract.usage),
   /** 只取内存采样（最新一个 + 序列 + 面板规模）：内存曲线按采样间隔刷新用它，不遍历数据目录 */
   memoryUsage: () => call(dataContract.memory),
@@ -876,8 +856,7 @@ export const api = {
     request<UsageReport>(`/usage?grain=${q.grain}&count=${q.count}${q.groupBy ? `&groupBy=${q.groupBy}` : ''}`),
   // 风格库、浏览器扩展（api-styles.ts）
   ...stylesApi,
-  revealProject: (projectId: string) =>
-    request<{ ok: boolean; dir: string }>('/fs/reveal', json('POST', { projectId })),
+  revealProject: (projectId: string) => call(FS.reveal, { body: { projectId } }),
   // 工作总结、候选教训草稿（api-summary.ts）
   ...summaryApi,
   ...pathsApi,
