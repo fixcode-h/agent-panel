@@ -8,6 +8,7 @@ import {
 } from './candidate.ts'
 import { printKey, printScore } from './match/fingerprint.ts'
 import { commandWords } from './match/normalize.ts'
+import { hasTrait } from '../shell/traits/index.ts'
 import { commandSegments } from '../hooks/defs.ts'
 import { specificPurpose } from './push.ts'
 
@@ -19,24 +20,6 @@ import { specificPurpose } from './push.ts'
 /** 只做准备、说明不了目的的命令 */
 // 模块状态：常量，加载后不改
 const SETUP = new Set(['cd', 'pushd', 'popd', 'export', 'set', 'source', 'setlocal', 'chcp'])
-/** 解释器：后面的脚本路径就是命令的目的 */
-// 模块状态：常量，加载后不改
-const INTERPRETERS = new Set([
-  'node',
-  'python',
-  'python3',
-  'py',
-  'bash',
-  'sh',
-  'pwsh',
-  'powershell',
-  'deno',
-  'bun',
-  'tsx',
-  'ruby',
-  'perl',
-  'lua',
-])
 /** 后面跟着「跑哪个」的子命令 */
 // 模块状态：常量，加载后不改
 const RUNNERS = new Set(['run', 'exec', 'run-script', 'dlx', 'x'])
@@ -52,7 +35,7 @@ export function purposeOf(command: string): string {
   const [p, ...rest] = commandWords(seg)
   const args = rest.filter((w) => !w.startsWith('-'))
   // 解释器后面的脚本就是目的（`node scripts/build.mjs`、`python tools/gen.py`），别的程序后面像文件的参数不算
-  const script = args[0] && INTERPRETERS.has(p) ? args[0].replaceAll('\\', '/') : ''
+  const script = args[0] && hasTrait(p, 'script', 'shell') ? args[0].replaceAll('\\', '/') : ''
   const sub = script || (args[0] && !/[./\\]/.test(args[0]) ? args[0] : '')
   // `npm run lint` 和 `npm run build` 是两件事：run / exec 这类子命令再带上它跑的那个名字
   const what = sub && RUNNERS.has(sub) && args[1] ? args[1] : ''

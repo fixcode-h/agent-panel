@@ -124,6 +124,12 @@ test('Claude Code：改文件的审批带要改的内容和按目录的放行规
   assert.match(write.diff ?? '', /\+# 标题/)
   assert.equal(claudeAsk('Bash', { command: 'git status' }).rule, 'command:git status')
   assert.equal(claudeAsk('Bash', { command: 'rm -rf dist' }).rule, '', '删除命令每次都问')
+  // 用 action 分动作的工具按动作记：放行 list 不等于放行 delete；没有 action 的按工具名
+  assert.equal(
+    claudeAsk('mcp__ue__ue_asset', { action: 'delete', path: '/Game/A' }).rule,
+    'tool:mcp__ue__ue_asset:delete',
+  )
+  assert.equal(claudeAsk('mcp__ue__ue_log', { lines: 20 }).rule, 'tool:mcp__ue__ue_log')
 })
 
 test('Claude Code：只读规划做完的 ExitPlanMode 显示成方案审批，不给「一直允许」', () => {

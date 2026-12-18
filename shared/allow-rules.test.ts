@@ -33,12 +33,16 @@ test('串联、管道的命令按段给规则：每段都有规则才给，各�
   assert.equal(ruleText('command:p4 set\ncommand:p4 describe'), '命令 p4 set、命令 p4 describe')
 })
 
-test('重定向、子 shell、后台运行、引号里有分隔符的和删除、提权、转手执行的命令不给规则：每次都问', () => {
+test('重定向、子 shell、后台运行、没配对的引号和删除、提权、转手执行的命令不给规则：每次都问', () => {
   for (const cmd of [
     'cat a | sh',
     'npm test && rm -rf build',
     'sleep 10 & git push',
-    'git commit -m "a; b"',
+    'git commit -m "a; b',
+    'Remove-Item -Recurse build',
+    'nohup node server.js',
+    'node -e "process.exit(1)"',
+    'python -c "import os"',
     'find . | xargs rm',
     'echo x > a',
     'echo $(whoami)',
@@ -47,6 +51,18 @@ test('重定向、子 shell、后台运行、引号里有分隔符的和删除�
     '',
   ])
     assert.equal(commandRule(cmd), '', cmd)
+})
+
+test('引号里的分隔符不切段；解释器按「程序 + 脚本」记，换个脚本重新问', () => {
+  assert.equal(commandRule('git commit -m "a; b"'), 'command:git commit')
+  assert.equal(commandRule('rg "A|B" src | head -5'), 'command:rg\ncommand:head')
+  assert.equal(commandRule('node scripts/build.mjs --watch'), 'command:node scripts/build.mjs')
+  assert.equal(commandRule('python3 .\\tools\\gen.py a b'), 'command:python3 tools/gen.py')
+  assert.equal(commandRule('"C:\\Program Files\\nodejs\\node.exe" scripts/build.mjs'), 'command:node scripts/build.mjs')
+  assert.equal(commandRule('python -m pytest tests'), 'command:python -m pytest')
+  assert.ok(!ruleAllowed(['command:node scripts/build.mjs'], commandRule('node scripts/deploy.mjs')))
+  // 旧版记下的 command:node 不再放行任何脚本
+  assert.ok(!ruleAllowed(['command:node'], commandRule('node scripts/build.mjs')))
 })
 
 test('文件按所在目录、含子目录；规则只认一模一样或目录前缀', () => {

@@ -1,3 +1,4 @@
+import { hasTrait } from '../../shared/shell/traits/index.ts'
 import path from 'node:path'
 import type { HookFacts } from '../../shared/hooks/index.ts'
 import { runSegments, segHead } from '../../shared/command-scope.ts'
@@ -21,9 +22,6 @@ export interface SharedDocs {
   branch: string
 }
 
-/** 删文件的程序（segHead 已转小写、去掉 .exe） */
-// 模块状态：常量，加载后不改
-const DELETE_HEADS = new Set(['rm', 'rmdir', 'del', 'erase', 'rd', 'remove-item', 'ri', 'unlink', 'trash'])
 /** 带子命令的删除：git rm、p4 delete、svn delete / rm / remove */
 const SUB_DELETE: Record<string, RegExp> = {
   git: /^rm$/,
@@ -46,7 +44,7 @@ function deleteArgs(seg: string): string[] | undefined {
   const toks = (tokenize(seg) ?? []).map((t) => t.v)
   const head = segHead(seg)
   let args: string[] | undefined
-  if (DELETE_HEADS.has(head)) args = toks.slice(1)
+  if (hasTrait(head, 'delete')) args = toks.slice(1)
   else if (SUB_DELETE[head]) {
     // 跳过全局开关（git -C 目录、p4 -c client 这种带值的按一个值算）找子命令
     let i = 1
@@ -67,7 +65,7 @@ export function sharedDocDeletes(docs: SharedDocs, cwd: string, facts: HookFacts
   const cands: string[] = []
   if (tool.kind === 'shell') {
     const cmd = String(tool.input.command ?? '')
-    for (const seg of runSegments(cmd)) cands.push(...(deleteArgs(seg) ?? []))
+    for (const seg of runSegments(cmd, true)) cands.push(...(deleteArgs(seg) ?? []))
     if (SCRIPT_DELETE.test(cmd)) cands.push(...pathLike(cmd))
   } else if (tool.kind === 'edit') {
     for (const m of JSON.stringify(tool.input).replace(/\\n/g, '\n').matchAll(PATCH_DELETE))

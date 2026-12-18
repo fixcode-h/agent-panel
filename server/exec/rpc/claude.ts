@@ -220,7 +220,10 @@ export function claudeAsk(name: string, input: any): Omit<Extract<CliEvent, { ty
     kind: 'tool',
     title: t('使用工具：{name}', { name }),
     detail: clipDetail(JSON.stringify(input, null, 2)),
-    rule: toolRule(name),
+    // 一个工具用 action 分动作的（MCP 工具常见：ue_asset 的 list 和 delete）按动作记，放行「看」不等于放行「删」
+    rule: toolRule(
+      typeof input?.action === 'string' && /^[\w.-]{1,40}$/.test(input.action) ? `${name}:${input.action}` : name,
+    ),
   }
 }
 

@@ -1,4 +1,6 @@
 import { t } from './i18n.ts'
+import { programName, shellWords, skipEnv, splitTop } from './shell/parse.ts'
+import { hasTrait } from './shell/traits/index.ts'
 
 /**
  * 审批卡上的「这个对话里一直允许这类」（设计报告 Agent P0-3）：以前每次都要点「允许」，同一类命令一遍遍点。
@@ -11,60 +13,6 @@ import { t } from './i18n.ts'
  * 提问、节点确认不走这里
  */
 
-/** 这些工具的子命令差别大：规则带上第一个子命令 */
-// 模块状态：常量，加载后不改
-const SUBCOMMAND = new Set([
-  'git',
-  'npm',
-  'pnpm',
-  'yarn',
-  'npx',
-  'bun',
-  'cargo',
-  'go',
-  'docker',
-  'kubectl',
-  'pip',
-  'uv',
-  'dotnet',
-  'gradle',
-  'mvn',
-  // p4 describe 和 p4 submit / obliterate 差得太远，不能按程序名一起放行
-  'p4',
-  'svn',
-])
-/**
- * 删除、提权、改权限这类：再常用也每次都问。
- * 解释器和转手执行的（sh、xargs、eval…）也不给：按段放行后，`… | sh` 会把任意命令藏在前一段的输出里
- */
-// 模块状态：常量，加载后不改
-const NEVER = new Set([
-  'rm',
-  'rmdir',
-  'del',
-  'sudo',
-  'su',
-  'dd',
-  'mkfs',
-  'chmod',
-  'chown',
-  'shutdown',
-  'reboot',
-  'sh',
-  'bash',
-  'zsh',
-  'pwsh',
-  'powershell',
-  'cmd',
-  'eval',
-  'exec',
-  'source',
-  '.',
-  'xargs',
-  'env',
-  'timeout',
-])
-
 /** 复合规则键里各段之间的分隔（规则键本身不会有换行） */
 const PART = '\n'
 
@@ -75,28 +23,42 @@ export const ruleParts = (rule: string) => rule.split(PART).filter(Boolean)
 export function commandRule(cmd: string): string {
   const s = cmd.trim()
   if (!s || /[`$()<>]/.test(s)) return ''
-  const parts = s.split(/\|\||&&|[;|\n]/).map((x) => x.trim())
-  // 引号里的 `;`、`|` 不是分隔（git commit -m "a; b"）：拆不准就不给，照常问
-  if (parts.length > 1 && /["']/.test(s)) return ''
-  // 空段（`a;;b`、结尾的 `;`）不影响，单独的 & 是后台运行，照常问
-  if (parts.some((x) => x.includes('&'))) return ''
-  const rules = parts.filter(Boolean).map(singleRule)
-  if (!rules.length || rules.some((r) => !r)) return ''
+  // 按引号切（shared/shell/parse.ts）：引号里的 `;`、`|` 不是分隔（git commit -m "a; b" 是一段）；切不准就不给，照常问
+  const parts = splitTop(s)
+  if (!parts?.length) return ''
+  // 单独的 & 是后台运行，照常问
+  if (parts.some((p) => p.op === '&')) return ''
+  const rules = parts.map((p) => singleRule(p.text))
+  if (rules.some((r) => !r)) return ''
   return [...new Set(rules)].join(PART)
 }
 
-/** 一段命令的规则键 */
+/**
+ * 一段命令的规则键。
+ * - 删除、提权、改权限这类再常用也每次都问；shell 和转手执行的（sh、xargs、eval…）也不给：
+ *   按段放行后，`… | sh` 会把任意命令藏在前一段的输出里
+ * - 子命令差别大的工具（git、npm、p4…）带上子命令
+ * - 解释器（node、python…）按「程序 + 脚本路径」记（用户 2026-12-18）：以前记成 `command:node`，放行一个脚本等于放行所有脚本；
+ *   `-e`、`-c` 这类直接带代码的不给规则
+ * 名单都在 shared/shell/traits/
+ */
 function singleRule(s: string): string {
-  const words = s.split(/\s+/)
-  // 开头的环境变量赋值（FOO=1 npm test）不算程序名
-  let i = 0
-  while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])) i++
-  const prog = words[i]?.split(/[\\/]/).pop()?.toLowerCase()
-  if (!prog || NEVER.has(prog)) return ''
-  if (!SUBCOMMAND.has(prog)) return `command:${prog}`
-  // 子命令前面带全局选项（p4 -c x submit、git -C dir push）认不出子命令：不按程序名整个放行，照常问
-  const sub = words[i + 1]
-  return sub && !sub.startsWith('-') ? `command:${prog} ${sub}` : ''
+  const words = shellWords(s)
+  const i = skipEnv(words)
+  const prog = programName(words[i])
+  if (!prog || hasTrait(prog, 'delete', 'privileged', 'shell', 'handoff')) return ''
+  const next = words[i + 1]
+  if (hasTrait(prog, 'subcommands')) {
+    // 子命令前面带全局选项（p4 -c x submit、git -C dir push）认不出子命令：不按程序名整个放行，照常问
+    return next && !next.startsWith('-') ? `command:${prog} ${next}` : ''
+  }
+  if (hasTrait(prog, 'script')) {
+    // python -m pytest：模块名就是它跑的东西
+    if (next === '-m' && /^[\w.-]+$/.test(words[i + 2] ?? '')) return `command:${prog} -m ${words[i + 2]}`
+    if (!next || next.startsWith('-')) return ''
+    return `command:${prog} ${next.replaceAll('\\', '/').replace(/^\.\//, '')}`
+  }
+  return `command:${prog}`
 }
 
 /** 文件的规则键：所在目录（以 / 结尾，匹配时含子目录）；只有文件名时按文件本身 */

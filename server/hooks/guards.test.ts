@@ -119,6 +119,9 @@ test('危险命令：递归删根、家、项目，原分支上清工作区，�
     `rm -rf ${proj}`,
     'cd x && rm -rf .',
     'sudo rm -r /*',
+    // 藏在引号里交给别的程序跑的也看得到（切段按引号切以后，守卫两种切法的段都看）
+    'find . -name x -exec sh -c "echo hi; rm -rf ~" \\;',
+    'ssh build "cd /srv && git push --force origin main"',
   ])
     assert.ok(dangerDeny(ctx(), sh(c)), c)
   for (const c of ['git reset --hard HEAD', 'git clean -fd', 'git checkout -- .', 'git restore .'])

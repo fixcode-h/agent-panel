@@ -1,3 +1,4 @@
+import { hasTrait } from '../../shared/shell/traits/index.ts'
 import path from 'node:path'
 import { statSync } from 'node:fs'
 import type { HookFacts } from '../../shared/hooks/index.ts'
@@ -14,7 +15,6 @@ import { taskMap } from '../runtime/task-state.ts'
 const BINARY_EXT = /\.(png|jpe?g|gif|webp|bmp|ico|pdf|ipynb|uasset|umap|zip|7z|exe|dll)$/i
 
 /** 整份打印文件的命令：cat、type、PowerShell 的 Get-Content（带 -Tail / -TotalCount / -Head 的只取一段，不算） */
-const DUMP_HEADS = new Set(['cat', 'type', 'get-content', 'gc']) // 模块状态：常量，加载后不改
 const DUMP_RANGE = /\s-(tail|totalcount|head|first|last)\b/i
 
 /** 同一个对话里拦过一次的文件：再要整份读就放行（它确实要通读时不至于卡死），记在内存里，重启清空 */
@@ -33,7 +33,7 @@ const sizeOf = (p: string) => {
 function dumpedFiles(command: string): string[] {
   if (/[|>]/.test(command)) return []
   const segs = runSegments(command)
-  if (segs.length !== 1 || !DUMP_HEADS.has(segHead(segs[0])) || DUMP_RANGE.test(segs[0])) return []
+  if (segs.length !== 1 || !hasTrait(segHead(segs[0]), 'dump') || DUMP_RANGE.test(segs[0])) return []
   return segs[0]
     .trim()
     .split(/\s+/)

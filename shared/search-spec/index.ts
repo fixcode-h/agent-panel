@@ -4,7 +4,7 @@
  */
 import { segHead, stripHeredocs } from '../command-scope.ts'
 import { unwrapShell } from '../shell-command.ts'
-import { splitTop } from '../tool-gateway/shell-split.ts'
+import { splitTop } from '../shell/parse.ts'
 import { parseRg } from './rg-args.ts'
 import { SEARCH_SPEC_RULES, type Scope } from './rules.ts'
 import { CONVERTERS, isPlan, type Converted } from './to-rg.ts'
