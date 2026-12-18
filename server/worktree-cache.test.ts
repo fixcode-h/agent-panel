@@ -214,3 +214,20 @@ test('缓存不会无限长：超出上限丢掉问得最早的那条', async ()
   assert.deepEqual(cache.peek('a', 'k', 15_000, load), { value: null, checked: false }, 'a 被挤掉了')
   assert.deepEqual(cache.peek('c', 'k', 15_000, load), { value: { merged: true }, checked: true })
 })
+
+test('后台补的结果到了、和上次不一样才通知：页面不定时来问，靠它知道该重取', async () => {
+  const changed: string[] = []
+  let merged = false
+  const cache = createWorktreeCache<St>({ gate: open, background: open, onChange: (id) => changed.push(id) })
+  const load = async () => ({ merged })
+  cache.peek('a', 'k1', 0, load)
+  await sleep(20)
+  assert.deepEqual(changed, ['a'], '第一次有结果要通知')
+  cache.peek('a', 'k1', 0, load)
+  await sleep(20)
+  assert.deepEqual(changed, ['a'], '值没变不通知，不然重取又触发查询会转圈')
+  merged = true
+  cache.peek('a', 'k1', 0, load)
+  await sleep(20)
+  assert.deepEqual(changed, ['a', 'a'], '值变了要通知')
+})
