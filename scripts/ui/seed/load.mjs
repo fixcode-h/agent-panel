@@ -132,7 +132,8 @@ async function importData(api, db) {
     try {
       return await api.call('POST', '/data/import', body)
     } catch (e) {
-      if (left <= 0 || !/-> 409 /.test(String(e?.message))) throw e
+      // ENOTEMPTY：导入先清目录，正好有对话在收尾往里写，再来一次就过
+      if (left <= 0 || !/-> 409 |ENOTEMPTY/.test(String(e?.message))) throw e
       await api.sleep(IMPORT_RETRY_MS)
     }
   }
