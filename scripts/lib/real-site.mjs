@@ -32,12 +32,13 @@ export function buildFrontend(root) {
   return dist
 }
 
-/** 托管 dist，/api 原样转给 baseUrl 的服务（包括 SSE 长连接；不加转发头，算本机访问）。返回站点地址和关闭函数 */
+/** 托管 dist，/api 和 /sandbox 原样转给 baseUrl 的服务（包括 SSE 长连接；不加转发头，算本机访问）。返回站点地址和关闭函数 */
 export async function serveSite(dist, baseUrl) {
   const api = new URL(baseUrl)
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x')
-    if (url.pathname.startsWith('/api/')) {
+    // 和开发服务器的转发表一样（config/vite.config.ts）：接口和产出预览的沙盒页都归服务端
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/sandbox/')) {
       // Host 换成服务自己的，和浏览器直接打开服务时一样
       const up = http.request(
         {
