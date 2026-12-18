@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { RequestAnswer, type TaskRequest } from '../shared/schema.ts'
+import { AskFlag } from '../shared/api-contract/asks.ts'
 import type { AskReply, CliEvent } from './exec/parsers.ts'
 import { t } from '../shared/i18n.ts'
 
@@ -104,13 +105,12 @@ export function askSession(scope: string, stop?: () => void) {
 }
 
 export function asksApi() {
-  const Flag = z.object({ scope: z.string().min(1).max(200), askUser: z.boolean() })
   return (
     new Hono()
       .get('/', (c) => c.json(asksOf(c.req.query('scope') ?? '')))
       // 会话的「提问」开关：执行中改也马上生效
       .put('/flag', async (c) => {
-        const p = Flag.safeParse(await c.req.json().catch(() => ({})))
+        const p = AskFlag.safeParse(await c.req.json().catch(() => ({})))
         if (!p.success) return c.json({ error: z.prettifyError(p.error) }, 400)
         setAskUser(p.data.scope, p.data.askUser)
         return c.json({ ok: true })

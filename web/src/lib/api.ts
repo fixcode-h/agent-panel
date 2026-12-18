@@ -17,7 +17,6 @@ import type { ProjectSuggestion } from '@shared/projects/scan'
 import type {
   SessionInfo,
   Attachment,
-  TaskRequest,
   CliInstallJob,
   CliLimits,
   CliSkill,
@@ -54,7 +53,7 @@ import type {
 } from '@shared/schema'
 import type { ChildHold } from '@shared/task'
 import type { SearchHit } from '@shared/tasks/search'
-import type { Schedule, ScheduleInput } from '@shared/schedule'
+import type { ScheduleInput } from '@shared/schedule'
 import type { RunUsage } from '@shared/run/usage'
 import type { DiagnosisDecision } from '@shared/bug/diagnosis'
 import type { DesignDecision } from '@shared/design-child/schema'
@@ -95,7 +94,7 @@ import type { ProjectSkillsView } from '@shared/projects/skills'
 import type { ProjectProposal } from '@shared/projects/init'
 import type { DocFile, DocJob, DocOptimizeInput, ProjectDoc, ProjectDocs } from '@shared/docs'
 import type { DocGroupView } from '@shared/doc-root'
-import type { CleanupReport, DataKind, DataUsage, MemoryUsage, WorktreeCleanup } from '@shared/data'
+import type { ClearableKind, DataKind } from '@shared/data'
 import type { UsageGrain, UsageGroup, UsageReport } from '@shared/usage'
 import type { AppReleases, AppUpdateBusy, AppUpdateJob, InterruptedTasks } from '@shared/version'
 import { t } from '@shared/i18n'
@@ -108,6 +107,9 @@ import { jobsContract } from '@shared/api-contract/jobs'
 import { skillsContract } from '@shared/api-contract/skills'
 import { mountsContract } from '@shared/api-contract/mounts'
 import { sharedDocContract } from '@shared/api-contract/shared-doc'
+import { dataContract } from '@shared/api-contract/data'
+import { chatMemoryContract } from '@shared/api-contract/chat-memory'
+import { asksContract } from '@shared/api-contract/asks'
 import type { SharedDocSave } from '@shared/shared-doc/schema'
 import type { SkillActivationInput } from '@shared/skills/activation'
 import { call } from './api/call'
@@ -201,7 +203,7 @@ export interface KeepAliveItem {
 }
 
 /** Chat 的「关于我」和记忆（和 server/chat-memory.ts 的 ChatMemory 一样） */
-export type ChatMemoryView = { about: string; items: { id: string; text: string; at: string }[] }
+export type { ChatMemoryView } from '@shared/api-contract/chat-memory'
 
 export const json = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) })
 
@@ -309,10 +311,10 @@ export const api = {
   /** 模型目录：内置的加上用户补充的 */
   modelCatalog: () => request<ModelCatalogInfo>('/model-catalog'),
   /** Chat 的「关于我」和跨对话记忆（server/chat-memory.ts） */
-  chatMemory: () => request<ChatMemoryView>('/chat-memory'),
-  saveChatAbout: (about: string) => request<ChatMemoryView>('/chat-memory/about', json('PUT', { about })),
-  addChatMemory: (text: string) => request<ChatMemoryView>('/chat-memory/items', json('POST', { text })),
-  forgetChatMemory: (id: string) => request<ChatMemoryView>(`/chat-memory/items/${id}`, { method: 'DELETE' }),
+  chatMemory: () => call(chatMemoryContract.view),
+  saveChatAbout: (about: string) => call(chatMemoryContract.saveAbout, { body: { about } }),
+  addChatMemory: (text: string) => call(chatMemoryContract.add, { body: { text } }),
+  forgetChatMemory: (id: string) => call(chatMemoryContract.forget, { params: { id } }),
   /** 给模型目录里的一个模型填单价（美元 / 百万 token）；null 清掉 */
   setModelPrice: (vendor: string, id: string, price: ModelCatalogEntry['price'] | null) =>
     request<{ entries: ModelCatalogEntry[] }>('/model-catalog/price', json('PUT', { vendor, id, price })),
@@ -592,8 +594,7 @@ export const api = {
     call(catalogContract.updateSchedule, { params: { id }, body: input }),
   deleteSchedule: (id: string) => call(catalogContract.deleteSchedule, { params: { id } }),
   /** 立即执行一条计划（不改排期）：返回更新后的计划和启动的对话 */
-  runSchedule: (id: string) =>
-    request<{ schedule: Schedule; taskId: string }>(`/schedules/${id}/run`, { method: 'POST' }),
+  runSchedule: (id: string) => call(catalogContract.runSchedule, { params: { id }, body: {} }),
   /** 导入别人导出的任务（连同包里的子对话），只读；projectId 为空放进聊天。返回父任务在前 */
   importTask: (projectId: string, bundle: unknown) =>
     request<Task[]>('/tasks/import', json('POST', { projectId, bundle })),
@@ -862,12 +863,12 @@ export const api = {
   setTaskChildAskUser: (id: string, childAskUser: boolean, applyExisting: boolean) =>
     request<Task>(`/tasks/${id}`, json('PATCH', { childAskUser, applyChildAsk: applyExisting })),
   /** 任务页以外的会话（UI 设计、AI 创建…）在等用户的审批和提问 */
-  asks: (scope: string) => request<TaskRequest[]>(`/asks?scope=${encodeURIComponent(scope)}`),
+  asks: (scope: string) => call(asksContract.list, { query: { scope } }),
   answerAsk: (id: string, body: { allow: boolean; answer?: string; answers?: string[] }) =>
-    request<{ ok: true }>(`/asks/${id}`, json('POST', body)),
+    call(asksContract.answer, { params: { id }, body }),
   /** 提问窗口的关闭：这个问题不回答，这次会话终止 */
-  closeAsk: (id: string) => request<{ ok: true }>(`/asks/${id}/close`, { method: 'POST' }),
-  setAskUser: (scope: string, askUser: boolean) => request<{ ok: true }>('/asks/flag', json('PUT', { scope, askUser })),
+  closeAsk: (id: string) => call(asksContract.close, { params: { id }, body: {} }),
+  setAskUser: (scope: string, askUser: boolean) => call(asksContract.flag, { body: { scope, askUser } }),
   /** 父对话的设置：目标、全局规则、子对话的执行配置 */
   updateConversation: (id: string, patch: Pick<TaskPatch, 'goal' | 'rules' | 'childRun' | 'title'>) =>
     request<Task>(`/tasks/${id}`, json('PATCH', patch)),
@@ -955,28 +956,22 @@ export const api = {
   checkoutBranch: (path: string, branch: string) => request<DirInfo>('/fs/checkout', json('POST', { path, branch })),
   listDir: (path: string) => request<DirListing>(`/fs/list?path=${encodeURIComponent(path)}`),
   makeDir: (parent: string, name: string) => request<{ path: string }>('/fs/mkdir', json('POST', { parent, name })),
-  dataUsage: () => request<DataUsage>('/data'),
+  dataUsage: () => call(dataContract.usage),
   /** 只取内存采样（最新一个 + 序列 + 面板规模）：内存曲线按采样间隔刷新用它，不遍历数据目录 */
-  memoryUsage: () => request<MemoryUsage>('/data/memory'),
-  revealData: () => request<{ ok: boolean; dir: string }>('/data/reveal', json('POST', {})),
-  revealLogs: () => request<{ ok: boolean; dir: string }>('/data/reveal-logs', json('POST', {})),
-  clearData: (kind: DataKind) => request<{ ok: boolean }>('/data/clear', json('POST', { kind })),
+  memoryUsage: () => call(dataContract.memory),
+  revealData: () => call(dataContract.reveal, { body: {} }),
+  revealLogs: () => call(dataContract.revealLogs, { body: {} }),
+  clearData: (kind: ClearableKind) => call(dataContract.clear, { body: { kind } }),
   /** 清理面板：对话工作目录 Top N + 构建产物（逐个目录 stat，比 /data 重，但不扫独立分支） */
-  cleanupReport: () => request<CleanupReport>('/data/cleanup'),
+  cleanupReport: () => call(dataContract.cleanup),
   /** 独立分支的占用和可清清单：要跑 git 判定、递归四 GB，只在用户点「检查」时取 */
-  worktreeCleanup: () => request<WorktreeCleanup>('/data/cleanup/worktrees'),
+  worktreeCleanup: () => call(dataContract.worktrees),
   /** 清一个对话的工作目录：只删目录内容，对话记录还在，下次执行时重建 */
-  clearChatWorkspace: (id: string) =>
-    request<{ ok: boolean; bytes: number }>('/data/cleanup/chat', json('POST', { id })),
-  clearStaleWorktrees: () =>
-    request<{ ok: boolean; removed: number; failed: number; bytes: number }>(
-      '/data/cleanup/worktrees',
-      json('POST', {}),
-    ),
-  clearBuildOutputs: () => request<{ ok: boolean; bytes: number }>('/data/cleanup/builds', json('POST', {})),
-  exportData: (kinds: DataKind[]) => request<unknown>(`/data/export?kinds=${kinds.join(',')}`),
-  importData: (backup: unknown) =>
-    request<{ ok: boolean; kinds: DataKind[]; files: number }>('/data/import', json('POST', backup)),
+  clearChatWorkspace: (id: string) => call(dataContract.clearChat, { body: { id } }),
+  clearStaleWorktrees: () => call(dataContract.clearWorktrees, { body: {} }),
+  clearBuildOutputs: () => call(dataContract.clearBuilds, { body: {} }),
+  exportData: (kinds: DataKind[]) => call(dataContract.export, { query: { kinds: kinds.join(',') } }),
+  importData: (backup: unknown) => call(dataContract.import, { body: backup }),
   /** 设置里的用量统计：按天 / 周 / 月聚合各轮执行的 token（也可以按项目 / 对话分组；聚合在服务端做） */
   tokenUsage: (q: { grain: UsageGrain; count: number; groupBy?: UsageGroup }) =>
     request<UsageReport>(`/usage?grain=${q.grain}&count=${q.count}${q.groupBy ? `&groupBy=${q.groupBy}` : ''}`),

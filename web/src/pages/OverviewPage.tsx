@@ -19,6 +19,8 @@ import { OverviewTaskRow } from '@/components/overview/OverviewRow'
 import { useLiveOf } from '@/lib/live/store'
 import { showChildInPane } from '@/lib/ai-window'
 import { api } from '@/lib/api'
+import { useResource } from '@/lib/api/use-resource'
+import { useNow } from '@/lib/useNow'
 import { useData, useNav, useTasks } from '@/lib/data'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
@@ -63,8 +65,8 @@ const GROUP_TONE: Record<Tab, { icon: LucideIcon; tile: string }> = {
 /** 「最近」那一组只列这么多：总览是看「现在要管什么」的，历史在侧栏和搜索里 */
 const REST_MAX = 30
 
-/** Bug 视图开着时多久重新取一次：子对话的变化不一定带动顶层对话列表变，靠它兜底 */
-const BUGS_POLL_MS = 15_000
+/** Bug 视图开着时「等了多久」多久往前走一次（只是时钟，不取数据） */
+const BUGS_CLOCK_MS = 15_000
 
 /**
  * 对话总览：所有项目的顶层对话按「要不要你管」分组（分组规则见 shared/overview.ts），
@@ -82,40 +84,16 @@ export function OverviewPage() {
   const [busy, setBusy] = useState(false)
   const [view, setView] = useState<'tasks' | 'bugs' | 'flow'>('tasks')
   const [flow, setFlow] = useState<FlowBrief[]>()
-  const [bugs, setBugs] = useState<BugBrief[]>()
-  const [now, setNow] = useState(() => Date.now())
-
   // Bug 多半是子对话，顶层对话列表里没有，要单独取。对话视图下也取：页头「Bug」上的提示点要知道有没有在等你的。
-  // 顶层列表一变就重新取（子对话等你确认会带动父对话的摘要变）；取失败报出来，不悄悄当成没有
-  useEffect(() => {
-    let alive = true
-    api
-      .taskBugs()
-      .then((list) => {
-        if (!alive) return
-        setBugs(list)
-        setNow(Date.now())
-      })
-      .catch((e) => alive && toast.error((e as Error).message))
-    return () => {
-      alive = false
-    }
-  }, [tasks])
-  useEffect(() => {
-    if (view !== 'bugs') return
-    const timer = setInterval(() => {
-      if (document.hidden) return
-      // 轮询失败不弹提示：上面那次已经报过，15 秒弹一次只会刷屏
-      void api
-        .taskBugs()
-        .then((list) => {
-          setBugs(list)
-          setNow(Date.now())
-        })
-        .catch(() => {})
-    }, BUGS_POLL_MS)
-    return () => clearInterval(timer)
-  }, [view])
+  // Bug 有变化服务端会通知（shared/live/changed.ts 的 bugs），跟着重取；取失败报出来，不悄悄当成没有
+  const { data: bugs } = useResource(() => api.taskBugs(), {
+    changed: 'bugs',
+    onError: (e) => toast.error(e.message),
+  })
+  // 「等了多久」按当前时间算：Bug 视图开着时时钟自己往前走，列表换了也对一次表
+  const clock = useNow(view === 'bugs', BUGS_CLOCK_MS)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => setNow(Date.now()), [clock, bugs])
   // 流程数据只在切到「流程」视图时取：要读所有对话（含子对话），平时不用。顶层列表一变就重新取一次
   useEffect(() => {
     if (view !== 'flow') return

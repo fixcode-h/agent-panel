@@ -1,5 +1,5 @@
 import { local } from '@/lib/prefs'
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { toast } from '@/lib/toast'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import {
@@ -13,6 +13,8 @@ import {
 } from '@shared/schedule'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
+import { useResource } from '@/lib/api/use-resource'
+import { useNow } from '@/lib/useNow'
 import { useData, useNav, useTasks } from '@/lib/data'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -63,8 +65,11 @@ export function SchedulesPage() {
   const { projects, agents } = useData()
   const { tasks } = useTasks()
   const { go } = useNav()
-  const [list, setList] = useState<Schedule[] | null>(null)
-  const [error, setError] = useState('')
+  // 计划有写入（到点启动、错过、检查了触发条件）服务端会通知，跟着重取；不再定时来问
+  const res = useResource(() => api.schedules(), { changed: 'schedules' })
+  const list = res.data ?? null
+  const setList = res.set
+  const error = res.error?.message ?? ''
   /** 相对时间（3 小时后）和数据一起算、一起刷：不和列表数据分开各算一次 */
   const [now, setNow] = useState(() => Date.now())
   /** 正在新建 / 编辑的那条；'new' 是模板新建，'blank' 是空白新建，preset 是在日历某一格新建 */
@@ -73,7 +78,6 @@ export function SchedulesPage() {
   /** 正在执行的那条计划 id：按钮转圈、防止重复点 */
   const [busy, setBusy] = useState('')
   /** 请求序号：保存 / 删除后比它早发出的轮询迟到返回时丢掉，不把刚保存的列表覆盖回旧值 */
-  const loadSeq = useRef(0)
   /** 周 / 月 / 列表：周视图照设计稿是默认，列表是原来按状态分组的卡片 */
   const [view, setViewState] = useState<View>(storedView)
   const setView = (v: View) => {
@@ -95,31 +99,12 @@ export function SchedulesPage() {
   const guard = (action: () => void) => (detailDirty ? setDiscard(() => action) : action())
   const onDetailDirty = useCallback((d: boolean) => setDetailDirty(d), [])
 
-  const load = async () => {
-    const seq = ++loadSeq.current
-    try {
-      const next = await api.schedules()
-      if (seq !== loadSeq.current) return
-      setList(next)
-      setNow(Date.now())
-      setError('')
-    } catch (e) {
-      if (seq === loadSeq.current) setError((e as Error).message)
-    }
-  }
-
-  useEffect(() => {
-    void load()
-    // 到点后状态和下次执行时间会变：和服务端轮询同一个节奏，页面开着就能看到
-    const timer = setInterval(() => void load(), SCHEDULE_TICK_MS)
-    return () => clearInterval(timer)
-    // load 每次渲染都是新的函数，只在挂载时开始轮询
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  // 「几分钟后执行」「已经错过」按当前时间算：时钟自己往前走（和服务端到点判定一个节奏），列表换了也对一次表
+  const clock = useNow(true, SCHEDULE_TICK_MS)
+  useEffect(() => setNow(Date.now()), [clock, res.data])
 
   const saved = (s: Schedule) => {
-    // 本地已经是最新的，把在途的轮询请求作废（它带的是保存前的列表）
-    loadSeq.current++
+    // 本地已经是最新的：set 会把在途的请求作废（它带的是保存前的列表）
     setList((l) => [...(l ?? []).filter((x) => x.id !== s.id), s])
     setNow(Date.now())
     setEdit(null)
@@ -422,7 +407,6 @@ export function SchedulesPage() {
           if (!del) return
           try {
             await api.deleteSchedule(del.id)
-            loadSeq.current++
             setList((l) => (l ?? []).filter((x) => x.id !== del.id))
             toast.success(t('计划已删除'))
           } catch (e) {

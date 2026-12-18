@@ -29,6 +29,12 @@ export const DATA_KINDS = [
 ] as const
 
 export type DataKind = (typeof DATA_KINDS)[number]['id']
+/** 能整类一键清空的（上面 clearable 的那几类）：清理接口只认这些，名单只有这一处 */
+export type ClearableKind = Extract<(typeof DATA_KINDS)[number], { clearable: true }>['id']
+export const CLEARABLE_KINDS = DATA_KINDS.filter((k) => k.clearable).map((k) => k.id) as [
+  ClearableKind,
+  ...ClearableKind[],
+]
 
 /**
  * 不参与导出 / 导入的分类：对话工作目录是 Agent 下载的网页快照、装好的依赖，几百 MB，

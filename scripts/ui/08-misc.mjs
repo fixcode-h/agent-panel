@@ -717,6 +717,31 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
       .catch(() => errors.push('删除后：列表里还有这条计划'))
     await check(p, '删除后', ['今日工作'])
 
+    // 别处改了计划（到点启动、另一个标签页改名）：服务端通知「计划变了」，页面不用刷新也不靠定时轮询就跟上。
+    // 经真实接口改名（直接导入数据不走这条通知），页面上几秒内换成新名字
+    {
+      const { input } = await p
+        .evaluate(() => fetch('/api/schedules').then((r) => r.json()))
+        .then((list) => {
+          const one = list.find((x) => x.name === '今日工作')
+          const { id, createdAt, updatedAt, ...rest } = one
+          return { input: { id, rest } }
+        })
+      await api.call('PUT', `/schedules/${input.id}`, { ...input.rest, name: '今日工作（别处改的）' })
+      await p
+        .getByText('今日工作（别处改的）', { exact: true })
+        .first()
+        .waitFor({ timeout: 5000 })
+        .catch(() => errors.push('计划-推送：别处改了计划名，页面 5 秒内没跟上（没收到「计划变了」的通知）'))
+      await api.call('PUT', `/schedules/${input.id}`, { ...input.rest, name: '今日工作' })
+      await p
+        .getByText('今日工作（别处改的）', { exact: true })
+        .first()
+        .waitFor({ state: 'detached', timeout: 5000 })
+        .catch(() => errors.push('计划-推送：计划名改回去后页面没跟上'))
+      await check(p, '计划-别处改动跟上', ['今日工作'])
+    }
+
     // 造两条出过问题的计划（错过 / 启动失败）和一条已停用的，验证分组和「最近一次结果」
     await p.evaluate((key) => {
       const db = JSON.parse(localStorage.getItem(key))
@@ -1435,6 +1460,18 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
     const hits = await p.locator('[data-bug-row]').count()
     if (hits !== 1) errors.push(`Bug 视图：搜「优惠券」应只剩 1 行（实际 ${hits}）`)
     await p.getByLabel('搜标题或项目').fill('')
+
+    // Bug 有变化服务端会通知，列表不靠定时轮询也跟上：经真实接口给一个 Bug 子对话改名，几秒内行里换成新标题
+    await api.call('PATCH', '/tasks/bug-idle', { title: '列表滚动到底不加载下一页（改过名）' })
+    await p
+      .locator('[data-bug-row]', { hasText: '改过名' })
+      .waitFor({ timeout: 6000 })
+      .catch(() => errors.push('Bug 视图-推送：Bug 子对话改名后列表 6 秒内没跟上（没收到「Bug 变了」的通知）'))
+    await api.call('PATCH', '/tasks/bug-idle', { title: '列表滚动到底不加载下一页' })
+    await p
+      .locator('[data-bug-row]', { hasText: '改过名' })
+      .waitFor({ state: 'detached', timeout: 6000 })
+      .catch(() => errors.push('Bug 视图-推送：Bug 子对话名字改回去后列表没跟上'))
 
     await p.setViewportSize({ width: 375, height: 800 })
     await settle(p).catch(() => {})

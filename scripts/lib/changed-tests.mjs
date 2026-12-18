@@ -241,7 +241,7 @@ export function planChangedTests({ changed, testFiles, sourceFiles, covers = {},
     if (file.startsWith('web/src/') && !shards.length) {
       unmapped.push({
         file,
-        reason: '没有对应的界面检查分片（通用组件、演示数据这类会影响所有页面），跑全量的界面检查',
+        reason: '没有对应的界面检查分片（通用组件、预置数据这类会影响所有页面），跑全量的界面检查',
       })
     }
     // 改动文件自己的同名测试一定要跑（它就是针对这个文件的）
