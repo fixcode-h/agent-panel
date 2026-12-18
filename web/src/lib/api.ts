@@ -4,7 +4,6 @@ import { summaryApi } from './api-summary'
 import { stylesApi } from './api-styles'
 import { pathsApi } from './api-paths'
 import { messagesApi } from './api-messages'
-import type { ProjectSuggestion } from '@shared/projects/scan'
 import type {
   AgentInput,
   Category,
@@ -19,34 +18,24 @@ import type {
   TaskPatch,
   WorkflowInput,
 } from '@shared/schema'
-import type { SearchHit } from '@shared/tasks/search'
 import type { ScheduleInput } from '@shared/schedule'
 import type { DiagnosisDecision } from '@shared/bug/diagnosis'
 import type { DesignDecision } from '@shared/design-child/schema'
 import { bugProbeContract } from '@shared/api-contract/bug-probe'
 import type { BodyOf } from '@shared/api-contract/define'
 import type { LogFetchResult, LogStartResult } from '@shared/bug/log-watch'
-import type { AssistInput, AssistJob, Proposal } from '@shared/assist'
+import type { AssistInput } from '@shared/assist'
 import type { LessonReviewItem } from '@shared/lesson-review'
-import type { ContentSearch, DirLevel, FileContent, FileDiff, FileTree, NameSearch } from '@shared/files'
-import type {
-  DeployConfig,
-  DeployResult,
-  DeployRun,
-  DeployState,
-  GlobalDocOptimize,
-  SkillUpdates,
-} from '@shared/deploy'
+import type { DeployConfig, DeployRun, GlobalDocOptimize } from '@shared/deploy'
 import type { ApiConfig, ApiProtocol } from '@shared/accounts'
 import type { ModelCatalogEntry } from '@shared/models/catalog'
-import type { FixInput, FixStart } from '@shared/fix'
+import type { FixInput } from '@shared/fix'
 import type { FixApplyItem } from '@shared/diagnosis'
 import type { McpServer } from '@shared/library'
 import type { ProjectProposal } from '@shared/projects/init'
-import type { DocFile, DocJob, DocOptimizeInput, ProjectDoc, ProjectDocs } from '@shared/docs'
-import type { DocGroupView } from '@shared/doc-root'
+import type { DocFile, DocOptimizeInput } from '@shared/docs'
 import type { ClearableKind, DataKind } from '@shared/data'
-import type { UsageGrain, UsageGroup, UsageReport } from '@shared/usage'
+import type { UsageGrain, UsageGroup } from '@shared/usage'
 import { t } from '@shared/i18n'
 import { catalogContract } from '@shared/api-contract/catalog'
 import { tasksContract } from '@shared/api-contract/tasks'
@@ -68,6 +57,10 @@ import { appContract } from '@shared/api-contract/app'
 import { chatMemoryContract } from '@shared/api-contract/chat-memory'
 import { asksContract } from '@shared/api-contract/asks'
 import { clisContract as C } from '@shared/api-contract/clis'
+import { projectFilesContract as PF } from '@shared/api-contract/project-files'
+import { assistContract as AS } from '@shared/api-contract/assist'
+import { projectDocsContract as PD, deployContract as DP } from '@shared/api-contract/project-docs'
+import { usageContract } from '@shared/api-contract/usage'
 import { modelCatalogContract as MC } from '@shared/api-contract/model-catalog'
 import { libraryContract as L, projectSkillsContract as PS } from '@shared/api-contract/library'
 import { mcpToolsContract as MT, projectMcpContract as PM } from '@shared/api-contract/mcp-library'
@@ -367,7 +360,7 @@ export const api = {
 
   projects: () => call(catalogContract.projects),
   /** 新建项目时的 AI 分析：只读扫描本地目录，给出填好一半的表单 */
-  analyzeProject: (path: string) => request<ProjectSuggestion>('/projects/analyze', json('POST', { path })),
+  analyzeProject: (path: string) => call(projectsContract.analyze, { body: { path } }),
   createProject: (input: ProjectInput) => call(catalogContract.createProject, { body: input }),
   updateProject: (id: string, input: ProjectInput, expectedUpdatedAt?: string) =>
     call(projectsContract.update, {
@@ -493,58 +486,44 @@ export const api = {
   localFile: (path: string) => call(UP.rawFile, { query: { path } }),
   /** 引入会话：把任务的对话整理成一份附件 */
   taskTranscript: (id: string) => call(IO.transcript, { params: { id }, body: {} }),
-  projectFiles: (projectId: string, q: string) =>
-    request<string[]>(`/projects/${projectId}/files?q=${encodeURIComponent(q)}`),
+  // 项目文件浏览这批按契约调（shared/api-contract/project-files.ts）
+  projectFiles: (projectId: string, q: string) => call(PF.mention, { params: { projectId }, query: { q } }),
   /** 文件浏览页：项目的目录、分支和是不是 git 仓库（文件按层读） */
-  fileTree: (projectId: string) => request<FileTree>(`/project-files/${projectId}`),
+  fileTree: (projectId: string) => call(PF.tree, { params: { projectId } }),
   /** 列一层：展开目录时读它的直接子项；refresh 时不用缓存的状态 */
   fileLevel: (projectId: string, path: string, refresh = false) =>
-    request<DirLevel>(
-      `/project-files/${projectId}/list?path=${encodeURIComponent(path)}${refresh ? '&refresh=1' : ''}`,
-    ),
+    call(PF.level, { params: { projectId }, query: { path, refresh: refresh ? 1 : undefined } }),
   /** 按文件名搜索：服务端搜，还没展开的深层文件也能找到 */
   searchFileNames: (projectId: string, q: string) =>
-    request<NameSearch>(`/project-files/${projectId}/search?mode=name&q=${encodeURIComponent(q)}`),
+    call(PF.searchNames, { params: { projectId }, query: { mode: 'name', q } }),
   /** 按文件内容搜索 */
   searchFileContent: (projectId: string, q: string) =>
-    request<ContentSearch>(`/project-files/${projectId}/search?mode=content&q=${encodeURIComponent(q)}`),
+    call(PF.searchContent, { params: { projectId }, query: { mode: 'content', q } }),
   /** 在系统的文件管理器里打开文件或目录；不传路径时打开项目目录 */
-  revealProjectFile: (projectId: string, path = '') =>
-    request<{ ok: boolean; dir: string }>(`/project-files/${projectId}/reveal?path=${encodeURIComponent(path)}`, {
-      method: 'POST',
-    }),
-  projectFile: (projectId: string, path: string) =>
-    request<FileContent>(`/project-files/${projectId}/content?path=${encodeURIComponent(path)}`),
+  revealProjectFile: (projectId: string, path = '') => call(PF.reveal, { params: { projectId }, query: { path } }),
+  projectFile: (projectId: string, path: string) => call(PF.content, { params: { projectId }, query: { path } }),
   /** 保存文件内容：编码和换行按项目设置，原文件是 CRLF 时按原样回写 */
   writeProjectFile: (projectId: string, path: string, content: string, mtime?: string) =>
-    request<{ path: string; size: number }>(
-      `/project-files/${projectId}/content`,
-      json('PUT', { path, content, mtime }),
-    ),
+    call(PF.write, { params: { projectId }, body: { path, content, mtime } }),
   /** 在目录里新建文件；同名时后端拒绝，不会覆盖 */
   createProjectFile: (projectId: string, dir: string, name: string, content = '') =>
-    request<{ path: string; size: number }>(`/project-files/${projectId}/new`, json('POST', { dir, name, content })),
+    call(PF.create, { params: { projectId }, body: { dir, name, content } }),
   /**
    * 把一段内容存进项目（Chat 右栏的「存到项目」）：dir 是项目里的相对目录，缺的中间目录一并建好；
    * 同名文件只有 overwrite 才改写，否则后端拒绝
    */
   saveProjectFile: (projectId: string, dir: string, name: string, content: string, overwrite: boolean) =>
-    request<{ path: string; size: number }>(
-      `/project-files/${projectId}/new`,
-      json('POST', { dir, name, content, parents: true, overwrite }),
-    ),
+    call(PF.create, { params: { projectId }, body: { dir, name, content, parents: true, overwrite } }),
   /** 新建目录；同名时后端拒绝 */
   createProjectDir: (projectId: string, dir: string, name: string) =>
-    request<{ path: string }>(`/project-files/${projectId}/mkdir`, json('POST', { dir, name })),
+    call(PF.mkdir, { params: { projectId }, body: { dir, name } }),
   /** 改名；目标已存在时后端拒绝 */
   renameProjectFile: (projectId: string, path: string, name: string) =>
-    request<{ path: string }>(`/project-files/${projectId}/rename`, json('POST', { path, name })),
+    call(PF.rename, { params: { projectId }, body: { path, name } }),
   /** 删除：文件直接删，目录必须为空 */
-  deleteProjectFile: (projectId: string, path: string) =>
-    request<{ ok: true }>(`/project-files/${projectId}/delete`, json('POST', { path })),
+  deleteProjectFile: (projectId: string, path: string) => call(PF.remove, { params: { projectId }, body: { path } }),
   /** 和 git 比一个文件的差异；不是 git 仓库或文件还没提交过时 git 为 false */
-  projectFileDiff: (projectId: string, path: string) =>
-    request<FileDiff>(`/project-files/${projectId}/diff?path=${encodeURIComponent(path)}`),
+  projectFileDiff: (projectId: string, path: string) => call(PF.diff, { params: { projectId }, query: { path } }),
   /** 项目里的图片：按原图查看（给 <img> 用，没有走 request，路径要自己带上 /api） */
   projectFileRaw: (projectId: string, path: string) =>
     `/api/project-files/${projectId}/raw?path=${encodeURIComponent(path)}`,
@@ -556,37 +535,21 @@ export const api = {
   /** 生成诊断文件并放进系统剪贴板；copied 为 false 时只拿到路径 */
   lifecycleFile: (id: string) => call(V.lifecycleFile, { params: { id }, body: {} }),
   /** 「AI 分析」选中节点：服务端写好诊断文件、整理成 AI 处理的输入（见 server/tasks/lifecycle-ai.ts） */
-  lifecycleAnalysis: (id: string, node: string) =>
-    request<{ title: string; topic: string; ask: string; error: string; output: string; context: string; cwd: string }>(
-      `/tasks/${id}/lifecycle/analysis`,
-      json('POST', { node }),
-    ),
+  lifecycleAnalysis: (id: string, node: string) => call(V.lifecycleAnalysis, { params: { id }, body: { node } }),
   /** 在文件管理器里打开诊断文件所在的目录 */
   lifecycleReveal: (id: string) => call(V.lifecycleReveal, { params: { id }, body: {} }),
   taskSession: (id: string, cli: string) => call(V.session, { params: { id }, query: { cli } }),
-  taskDiff: (id: string, path: string) =>
-    request<{ path: string; dir: string; diff: string; git: boolean; before: boolean }>(
-      `/tasks/${id}/diff?path=${encodeURIComponent(path)}`,
-    ),
+  taskDiff: (id: string, path: string) => call(V.diff, { params: { id }, query: { path } }),
   /** 一轮改动里一个文件的差异（总结下面的改动卡片） */
-  turnDiff: (id: string, msg: string, path: string) =>
-    request<{ path: string; diff: string }>(
-      `/tasks/${id}/turn-diff?msg=${encodeURIComponent(msg)}&path=${encodeURIComponent(path)}`,
-    ),
+  turnDiff: (id: string, msg: string, path: string) => call(V.turnDiff, { params: { id }, query: { msg, path } }),
   /** 本轮产出：这一轮改过的能直接看的文件（候选由界面按 shared/turn-outputs/pick.ts 挑好） */
   turnOutputs: (id: string, msgs: string[], paths: string[]) =>
     call(turnOutputsContract.outputs, { params: { id }, body: { msgs, paths } }),
   /** 撤销一轮的改动：有文件撤不干净时 ok 为 false，列出冲突的文件，一个都没动 */
   /** 改动卡片的差异和撤销：scope 是 round 时只算这一轮（用户最后一次发话以后，见 shared/conv-changes.ts 的 scopeChanges） */
   convDiff: (id: string, path: string, scope: ChangeScope = 'conv') =>
-    request<{ path: string; diff: string }>(
-      `/tasks/${id}/conv-diff?path=${encodeURIComponent(path)}${scope === 'round' ? '&scope=round' : ''}`,
-    ),
-  convRevert: (id: string, scope: ChangeScope = 'conv') =>
-    request<{ ok: true; task: Task; files: string[] } | { ok: false; conflicts: { path: string; reason: string }[] }>(
-      `/tasks/${id}/conv-revert`,
-      json('POST', { scope }),
-    ),
+    call(V.convDiff, { params: { id }, query: { path, scope: scope === 'round' ? 'round' : undefined } }),
+  convRevert: (id: string, scope: ChangeScope = 'conv') => call(A.convRevert, { params: { id }, body: { scope } }),
   /**
    * 停一条后台命令。tellAgent：运行区、工具行、命令行窗口的「终止」，把「已被用户终止」推回对话；
    * 不带的是本轮产出「可浏览的地址」停开发服务器，不推回。rerunJob 是那一行停了以后按原命令再起一次
@@ -594,19 +557,9 @@ export const api = {
   stopJob: (id: string, jobId: string, tellAgent?: boolean) =>
     call(jobsContract.stop, { params: { id, jobId }, body: tellAgent ? { tellAgent } : {} }),
   rerunJob: (id: string, jobId: string) => call(jobsContract.rerun, { params: { id, jobId }, body: {} }),
-  turnRevert: (id: string, msg: string) =>
-    request<{ ok: true; task: Task; files: string[] } | { ok: false; conflicts: { path: string; reason: string }[] }>(
-      `/tasks/${id}/turn-revert`,
-      json('POST', { msg }),
-    ),
-  taskFile: (id: string, path: string) =>
-    request<
-      FileContent & {
-        dir: string
-        /** 任务目录里的文件能在弹窗里改；附件、项目外的文件只读 */
-        editable?: boolean
-      }
-    >(`/tasks/${id}/file?path=${encodeURIComponent(path)}`),
+  turnRevert: (id: string, msg: string) => call(A.turnRevert, { params: { id }, body: { msg } }),
+  /** 任务目录里的文件能在弹窗里改（editable）；附件、项目外的文件只读 */
+  taskFile: (id: string, path: string) => call(V.file, { params: { id }, query: { path } }),
   /** 文件弹窗里保存：只能写任务目录里已有的文件，编码和换行按项目设置 */
   writeTaskFile: (id: string, path: string, content: string, mtime?: string) =>
     call(IO.writeFile, { params: { id }, body: { path, content, mtime } }),
@@ -669,10 +622,10 @@ export const api = {
   logWatchStatus: (id: string) => call(V.logWatchStatus, { params: { id } }),
   /** start 记下日志文件现在多大，fetch 取新增的部分；confirm：报告里写的文件在项目目录外面，用户点了确认 */
   logWatch: <A extends 'start' | 'fetch'>(id: string, action: A, confirm = false) =>
-    request<A extends 'start' ? LogStartResult : LogFetchResult>(
-      `/tasks/${id}/diagnosis-log`,
-      json('POST', { action, confirm }),
-    ),
+    // 契约里两种结果写成一个并集，这里按 action 收窄回各自的类型
+    call(V.logWatch, { params: { id }, body: { action, confirm } }) as Promise<
+      A extends 'start' ? LogStartResult : LogFetchResult
+    >,
   answerRequest: (
     id: string,
     rid: string,
@@ -745,37 +698,35 @@ export const api = {
   /** 永久删除：不进回收站，内容直接清掉（界面先让用户二次确认） */
   permanentDeleteTask: (id: string) => call(trashContract.purgeTask, { params: { id } }),
   /** 搜对话正文：只回命中片段和定位信息，不回整条消息（口径见 shared/tasks/search.ts） */
-  searchTasks: (q: string, limit?: number) =>
-    request<{ hits: SearchHit[]; scanned: number; more: boolean }>(
-      `/tasks/search?q=${encodeURIComponent(q)}${limit ? `&limit=${limit}` : ''}`,
-    ),
+  searchTasks: (q: string, limit?: number) => call(V.search, { query: { q, limit: limit || undefined } }),
 
-  assist: (input: AssistInput) => request<AssistJob>('/assist', json('POST', input)),
-  assistJob: (id: string) => request<AssistJob>(`/assist/${id}`),
+  // 「AI 帮我写」这批按契约调（shared/api-contract/assist.ts）
+  assist: (input: AssistInput) => call(AS.start, { body: input }),
+  assistJob: (id: string) => call(AS.job, { params: { id } }),
   /** 在项目对话里做的生成：第一句话由服务端按现有数据拼好 */
   assistPrompt: (input: Omit<AssistInput, 'cli' | 'model' | 'effort' | 'askUser' | 'targetId'>) =>
-    request<{ prompt: string }>('/assist/prompt', json('POST', input)),
+    call(AS.prompt, { body: input }),
   /** 把对话最后一条回复解析成推荐（格式不对时给出原因） */
   assistResolve: (input: Omit<AssistInput, 'cli' | 'model' | 'effort' | 'askUser' | 'targetId'> & { text: string }) =>
-    request<{ proposal?: Proposal; error?: string }>('/assist/resolve', json('POST', input)),
-  stopAssist: (id: string) => request<AssistJob>(`/assist/${id}/stop`, { method: 'POST' }),
+    call(AS.resolve, { body: input }),
+  stopAssist: (id: string) => call(AS.stop, { params: { id }, body: {} }),
   /** 执行中插话：ok 为 false 时 CLI 收不下，页面排到下一轮；at 是插进去时已有几条消息 */
-  steerAssist: (id: string, text: string) =>
-    request<{ ok: boolean; at: number }>(`/assist/${id}/steer`, json('POST', { text })),
-  projectDocs: (projectId: string) => request<ProjectDocs>(`/project-docs/${projectId}`),
+  steerAssist: (id: string, text: string) => call(AS.steer, { params: { id }, body: { text } }),
+  // 说明文件和全局部署这批按契约调（shared/api-contract/project-docs.ts）
+  projectDocs: (projectId: string) => call(PD.list, { params: { projectId } }),
   saveProjectDoc: (projectId: string, path: DocFile, content: string) =>
-    request<ProjectDoc>(`/project-docs/${projectId}`, json('PUT', { path, content })),
+    call(PD.save, { params: { projectId }, body: { path, content } }),
   /** P4 / SVN 各分支共用的文档根（文档放在项目外时才有，别的项目是 null） */
-  docGroup: (projectId: string) => request<DocGroupView | null>(`/project-docs/${projectId}/doc-group`),
+  docGroup: (projectId: string) => call(PD.docGroup, { params: { projectId } }),
   setDocGroupRoot: (projectId: string, root: string) =>
-    request<DocGroupView>(`/project-docs/${projectId}/doc-group`, json('PUT', { root })),
+    call(PD.setDocGroupRoot, { params: { projectId }, body: { root } }),
   optimizeDoc: (projectId: string, input: DocOptimizeInput) =>
-    request<DocJob>(`/project-docs/${projectId}/optimize`, json('POST', input)),
-  deployState: () => request<DeployState>('/deploy'),
-  skillUpdates: () => request<SkillUpdates>('/deploy/updates'),
-  saveDeploy: (c: DeployConfig) => request<DeployState>('/deploy', json('PUT', c)),
-  runDeploy: (r: DeployRun) => request<{ result: DeployResult; state: DeployState }>('/deploy/run', json('POST', r)),
-  optimizeGlobalDoc: (input: GlobalDocOptimize) => request<DocJob>('/deploy/optimize', json('POST', input)),
+    call(PD.optimize, { params: { projectId }, body: input }),
+  deployState: () => call(DP.state),
+  skillUpdates: () => call(DP.updates),
+  saveDeploy: (c: DeployConfig) => call(DP.save, { body: c }),
+  runDeploy: (r: DeployRun) => call(DP.run, { body: r }),
+  optimizeGlobalDoc: (input: GlobalDocOptimize) => call(DP.optimize, { body: input }),
   // 挂载到 Agent、面板目录里给面板外 Agent 读的 AGENTS.md（ADR 0108）
   mounts: () => call(mountsContract.list),
   mountAgent: (cli: string, force = false) => call(mountsContract.mount, { body: { cli, force } }),
@@ -783,9 +734,9 @@ export const api = {
   unmountAllAgents: () => call(mountsContract.unmountAll),
   sharedDoc: () => call(sharedDocContract.state),
   saveSharedDoc: (b: SharedDocSave) => call(sharedDocContract.save, { body: b }),
-  docJob: (id: string) => request<DocJob>(`/doc-jobs/${id}`),
-  aiFix: (input: Partial<FixInput> & { title: string }) => request<FixStart>('/ai-fix', json('POST', input)),
-  stopDocJob: (id: string) => request<DocJob>(`/doc-jobs/${id}/stop`, { method: 'POST' }),
+  docJob: (id: string) => call(PD.job, { params: { id } }),
+  aiFix: (input: Partial<FixInput> & { title: string }) => call(AS.fix, { body: input }),
+  stopDocJob: (id: string) => call(PD.stopJob, { params: { id }, body: {} }),
 
   inspectDir: (path: string) => call(FS.inspect, { query: { path } }),
   // 目录的版本控制类型（'git' / 'p4' / 'svn' / 'none'）：判断只在 Git 项目生效的设置项
@@ -812,7 +763,7 @@ export const api = {
   importData: (backup: unknown) => call(dataContract.import, { body: backup }),
   /** 设置里的用量统计：按天 / 周 / 月聚合各轮执行的 token（也可以按项目 / 对话分组；聚合在服务端做） */
   tokenUsage: (q: { grain: UsageGrain; count: number; groupBy?: UsageGroup }) =>
-    request<UsageReport>(`/usage?grain=${q.grain}&count=${q.count}${q.groupBy ? `&groupBy=${q.groupBy}` : ''}`),
+    call(usageContract.report, { query: q }),
   // 风格库、浏览器扩展（api-styles.ts）
   ...stylesApi,
   revealProject: (projectId: string) => call(FS.reveal, { body: { projectId } }),

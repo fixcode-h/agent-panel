@@ -1,5 +1,5 @@
 /**
- * 设置里 CLI 的安装 / 更新 / 卸载（server/install.ts，挂在 /clis 下）：先只有取消走契约，其余接口还在 web/src/lib/api.ts 手写
+ * 设置里 CLI 的安装 / 更新 / 卸载（server/install.ts，挂在 /clis 下）：这里只有取消，其余在 ./clis.ts
  */
 import { z } from 'zod'
 import { endpoint } from './define.ts'

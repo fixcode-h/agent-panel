@@ -16,6 +16,11 @@ const Empty = z.object({})
 /** 交给父对话决定时到底叫没叫起来：没叫起来时卡片上要把原因显示给用户 */
 export type ChildAskNudge = { ok: true; how: string } | { ok: false; error: string }
 
+/** 撤销的结果：撤掉了哪些文件，或者哪些文件撤不干净 */
+export type RevertResult =
+  { ok: true; task: Task; files: string[] } | { ok: false; conflicts: { path: string; reason: string }[] }
+const Reverted = shaped<RevertResult>(z.looseObject({ ok: z.boolean() }))
+
 export const taskActionsContract = {
   /** 改名、归档、置顶、解决标记、提问开关、执行配置……都走这一个 */
   patch: endpoint({ method: 'PATCH', path: '/tasks/:id', body: TaskPatch, res: TaskRes }),
@@ -94,5 +99,19 @@ export const taskActionsContract = {
     path: '/tasks/:id/presence',
     body: z.object({ viewerId: z.string(), active: z.boolean() }),
     res: z.void(),
+  }),
+  /** 撤销改动卡片里的改动；scope 是 round 时只撤这一轮。有文件撤不干净时 ok 为 false，列出冲突的文件，一个都没动 */
+  convRevert: endpoint({
+    method: 'POST',
+    path: '/tasks/:id/conv-revert',
+    body: z.object({ scope: z.enum(['conv', 'round']) }),
+    res: Reverted,
+  }),
+  /** 撤销一轮的改动（msg 是这一轮的消息 id） */
+  turnRevert: endpoint({
+    method: 'POST',
+    path: '/tasks/:id/turn-revert',
+    body: z.object({ msg: z.string() }),
+    res: Reverted,
   }),
 }

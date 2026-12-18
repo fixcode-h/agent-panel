@@ -8,11 +8,11 @@
  */
 import { z } from 'zod'
 import type { FlowBrief } from '../agents/stats.ts'
-import type { LogWatchStatus } from '../bug/log-watch.ts'
+import type { LogFetchResult, LogStartResult, LogWatchStatus } from '../bug/log-watch.ts'
 import type { BugBrief } from '../bug/overview.ts'
 import type { PatchResult, PatchStatus } from '../bug/patch.ts'
 import type { CollabEvent } from '../collab-timeline.ts'
-import type { ContentSearch, DirLevel, FileDiff, FileTree, NameSearch } from '../files.ts'
+import type { ContentSearch, DirLevel, FileContent, FileDiff, FileTree, NameSearch } from '../files.ts'
 import type { LifeReport } from '../lifecycle.ts'
 import {
   CleanProcessesInput,
@@ -28,6 +28,7 @@ import { TaskJobView, type SessionInfo, type Task } from '../schema.ts'
 import type { SharedDirInfo } from '../shared-dir.ts'
 import type { ChildHold } from '../task.ts'
 import type { StatsTotal } from '../tasks/export.ts'
+import type { SearchHit } from '../tasks/search.ts'
 import { endpoint, shaped } from './define.ts'
 import { TaskShape } from './tasks.ts'
 
@@ -91,6 +92,9 @@ const Brief = z.looseObject({ id: z.string(), title: z.string(), projectId: z.st
 const Empty = z.object({})
 const PatchState = z.looseObject({ eligible: z.boolean() })
 const Search = z.looseObject({ files: z.array(z.looseObject({})), truncated: z.boolean() })
+
+/** 一个文件的差异 */
+const PathDiff = z.looseObject({ path: z.string(), diff: z.string() })
 
 export const taskViewsContract = {
   /** 一条后台命令的当前输出；命令结束后也读得到最终输出 */
@@ -273,5 +277,53 @@ export const taskViewsContract = {
     method: 'GET',
     path: '/tasks/:id/diagnosis-log',
     res: shaped<LogWatchStatus>(z.looseObject({})),
+  }),
+  /** start 记下日志文件现在多大，fetch 取新增的部分；confirm：报告里写的文件在项目目录外面，用户点了确认 */
+  logWatch: endpoint({
+    method: 'POST',
+    path: '/tasks/:id/diagnosis-log',
+    body: z.object({ action: z.enum(['start', 'fetch']), confirm: z.boolean() }),
+    res: shaped<LogStartResult | LogFetchResult>(z.looseObject({})),
+  }),
+  /** 「AI 分析」选中节点：服务端写好诊断文件、整理成 AI 处理的输入 */
+  lifecycleAnalysis: endpoint({
+    method: 'POST',
+    path: '/tasks/:id/lifecycle/analysis',
+    body: z.object({ node: z.string() }),
+    res: z.looseObject({
+      title: z.string(),
+      topic: z.string(),
+      ask: z.string(),
+      error: z.string(),
+      output: z.string(),
+      context: z.string(),
+      cwd: z.string(),
+    }),
+  }),
+  /** 对话目录里一个文件和 git 的差异；查询参数 path */
+  diff: endpoint({
+    method: 'GET',
+    path: '/tasks/:id/diff',
+    res: z.looseObject({ path: z.string(), dir: z.string(), diff: z.string(), git: z.boolean(), before: z.boolean() }),
+  }),
+  /** 一轮改动里一个文件的差异；查询参数 msg、path */
+  turnDiff: endpoint({ method: 'GET', path: '/tasks/:id/turn-diff', res: PathDiff }),
+  /** 改动卡片里一个文件的差异；查询参数 path、scope=round（只算这一轮） */
+  convDiff: endpoint({ method: 'GET', path: '/tasks/:id/conv-diff', res: PathDiff }),
+  /** 读对话目录里的文件；editable：任务目录里的能在弹窗里改，附件、项目外的只读。查询参数 path */
+  file: endpoint({
+    method: 'GET',
+    path: '/tasks/:id/file',
+    res: shaped<FileContent & { dir: string; editable?: boolean }>(
+      z.looseObject({ path: z.string(), exists: z.boolean(), content: z.string(), dir: z.string() }),
+    ),
+  }),
+  /** 搜对话正文：只回命中片段和定位信息；查询参数 q、limit */
+  search: endpoint({
+    method: 'GET',
+    path: '/tasks/search',
+    res: shaped<{ hits: SearchHit[]; scanned: number; more: boolean }>(
+      z.looseObject({ hits: z.array(z.looseObject({})), scanned: z.number(), more: z.boolean() }),
+    ),
   }),
 }
