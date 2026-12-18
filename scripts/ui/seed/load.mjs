@@ -151,16 +151,30 @@ export async function seedDemo(api, patch) {
       { ...db.settings.clis?.[id], enabled: true, command: api.fake },
     ]),
   )
+  addChatDirs(api, db)
   patch?.(db)
   await importData(api, db)
   return db
 }
 
 /**
- * 跑到一半改服务端上现有的数据：导出 → patch(db) → 导回去。界面上点出来的改动都还在，
- * 只多了 patch 改的那几处。db 的形状和 seedDemo 的一样（tasks 带全部消息）
+ * 对话的工作目录（数据目录下 chats/<对话 id>，设置 → 数据里能清理的那几行）：
+ * 一个有记录的「抓网页快照」，一个记录已经删了、目录还在的。工作目录不在备份里，直接建在数据目录下
  */
-export async function patchData(api, patch) {
+function addChatDirs(api, db) {
+  const chat = db.tasks.find((t) => !t.projectId && t.status === 'done')
+  db.tasks.push({ ...structuredClone(chat), id: 'demo-flight', title: '抓网页快照', autoTitle: false })
+  const dirs = { 'demo-flight': ['snapshot.html', 'assets/app.js'], 'demo-orphan': ['notes.txt'] }
+  for (const [id, files] of Object.entries(dirs))
+    for (const rel of files) {
+      const file = path.join(api.dataDir, 'chats', id, rel)
+      mkdirSync(path.dirname(file), { recursive: true })
+      writeFileSync(file, lines(200, '示例内容'))
+    }
+}
+
+/** 读出服务端上现有的数据（导出再拆开）。db 的形状和 seedDemo 的一样，tasks 带全部消息 */
+export async function readData(api) {
   const { files } = await api.call('GET', `/data/export?kinds=${KINDS.join(',')}`)
   const json = (rel, fallback) => (files[rel] ? JSON.parse(unb64(files[rel])) : fallback)
   const db = {
@@ -190,6 +204,18 @@ export async function patchData(api, patch) {
       db.tasks.push({ ...JSON.parse(unb64(text)), messages: [...byId.values()] })
     } else if (!known.has(rel) && !rel.endsWith('.messages.jsonl')) db.others[rel] = text
   }
+  return db
+}
+
+/** 把 readData 读出来、改过的数据整个写回去 */
+export const writeData = (api, db) => importData(api, db)
+
+/**
+ * 跑到一半改服务端上现有的数据：导出 → patch(db) → 导回去。界面上点出来的改动都还在，
+ * 只多了 patch 改的那几处
+ */
+export async function patchData(api, patch) {
+  const db = await readData(api)
   patch(db)
   await importData(api, db)
   return db

@@ -115,16 +115,81 @@ export async function runRealShard(file, fn) {
   const { runShard: runServer } = await import('../e2e/harness.mjs')
   const { buildFrontend, serveSite } = await import('../lib/real-site.mjs')
   await runServer(`界面 ${path.basename(file, '.mjs')}`, async (api) => {
-    const served = await serveSite(process.env.AGENT_PANEL_REAL_DIST || buildFrontend(root), api.baseUrl)
+    const { readData, writeData } = await import('./seed/load.mjs')
+    const served = await serveSite(
+      process.env.AGENT_PANEL_REAL_DIST || buildFrontend(root),
+      api.baseUrl,
+      seedBridge(api, readData, writeData),
+    )
     let result
     try {
-      result = await runChecks({ base: served.site + '/', prefix: shardPrefix(file), fn: (ui) => fn({ ...ui, api }) })
+      result = await runChecks({
+        base: served.site + '/',
+        prefix: shardPrefix(file),
+        fn: (ui) => fn({ ...ui, api }),
+        real: true,
+      })
     } finally {
       served.close()
     }
     const message = failureOf(result)
     if (message) throw new Error(message)
   })
+}
+
+/** 页面里读写预置数据的桥走的路径（见 seedBridge） */
+const SEED_BRIDGE = '/__ui-seed'
+/** 演示后端把数据放在 localStorage 的这个键里（web/src/lib/demo/demo-backend.ts 的 KEY） */
+const DEMO_KEY = 'agent-panel-demo-v3'
+
+/**
+ * 迁移期的桥：还没改写的分片在页面里读写 localStorage 的演示数据来造场景（两百多处）。
+ * 连真服务端时这个键读到的是服务端上现有的数据、写回去就是导入（scripts/ui/seed/load.mjs），
+ * 分片里那些改法不用逐处重写就能在真服务端上生效。全部分片迁完、演示后端删掉后，新写的直接用 patchData
+ */
+function seedBridge(api, readData, writeData) {
+  return (req, res, url) => {
+    if (url.pathname !== SEED_BRIDGE) return false
+    const done = (code, body = '') => {
+      res.statusCode = code
+      res.end(body)
+    }
+    if (req.method === 'GET')
+      readData(api).then(
+        (db) => done(200, JSON.stringify(db)),
+        (e) => done(500, String(e)),
+      )
+    else {
+      const chunks = []
+      req.on('data', (c) => chunks.push(c))
+      req.on('end', () =>
+        writeData(api, JSON.parse(Buffer.concat(chunks).toString('utf8'))).then(
+          () => done(204),
+          (e) => done(500, String(e)),
+        ),
+      )
+    }
+    return true
+  }
+}
+
+/** 页面里把演示数据那个键接到桥上：读写都是同步的（同步请求），和 localStorage 的用法一致 */
+function bridgeDemoKey([key, bridge]) {
+  const { getItem, setItem } = Storage.prototype
+  const sync = (method, body) => {
+    const x = new XMLHttpRequest()
+    x.open(method, bridge, false)
+    x.send(body)
+    if (x.status >= 400) throw new Error(`预置数据的桥出错：${x.status} ${x.responseText}`)
+    return x.responseText
+  }
+  Storage.prototype.getItem = function (k) {
+    return this === localStorage && k === key ? sync('GET') : getItem.call(this, k)
+  }
+  Storage.prototype.setItem = function (k, v) {
+    if (this === localStorage && k === key) sync('POST', v)
+    else setItem.call(this, k, v)
+  }
 }
 
 /** 分片没过时的说明（逐条错误），过了返回空串 */
@@ -147,7 +212,7 @@ function reportAndExit(result) {
  * 开浏览器、跑 fn 里的检查、收错误和计时。不管背后是演示版还是真服务端都走这一个，
  * 返回结果交给调用方决定怎么退出
  */
-async function runChecks({ base, prefix, fn }) {
+async function runChecks({ base, prefix, fn, real = false }) {
   mkdirSync(out, { recursive: true })
   // 本机有现成的浏览器时直接用（CI 里由 playwright install 装好）
   const exe = process.env.CHROMIUM_PATH
@@ -178,6 +243,7 @@ async function runChecks({ base, prefix, fn }) {
         // 存储不可用（隐私模式、满了）：这次不记
       }
     }, DEMO_SPEED)
+    if (real) await ctx.addInitScript(bridgeDemoKey, [DEMO_KEY, SEED_BRIDGE])
     const p = await ctx.newPage()
     p.on('pageerror', (e) => errors.push(`页面出错：${e.message}`))
     p.on('console', (m) => {
