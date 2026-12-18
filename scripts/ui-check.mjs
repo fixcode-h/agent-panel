@@ -25,6 +25,7 @@ import { cleanTestEnv, cleanedLine } from './lib/test-env.mjs'
 import { UI_SHARD_COVERS } from './ui/covers.mjs'
 import { assertDemoBuildFresh } from './lib/demo-build-info.mjs'
 import { fileURLToPath } from 'node:url'
+import { buildFrontend } from './lib/real-site.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const shardDir = path.join(root, 'scripts/ui')
@@ -93,6 +94,11 @@ const conc = suggestConcurrency({
 const limit = conc.value
 // 分片继承的环境：去掉会把服务指到真实数据目录、改 git 行为的变量（scripts/lib/test-env.mjs）
 const { env: shardEnv, removed } = cleanTestEnv()
+// 连真实服务端的分片（harness.mjs 的 runRealShard）用正式版前端：这里只构建一次分给它们，不让每片各建一遍
+const realDist = shards.some((f) => /\brunRealShard\b/.test(readFileSync(path.join(shardDir, f), 'utf8')))
+  ? buildFrontend(root)
+  : ''
+if (realDist) process.on('exit', () => rmSync(realDist, { recursive: true, force: true }))
 const timingDir = mkdtempSync(path.join(tmpdir(), 'agent-panel-ui-timings-'))
 const startedAt = Date.now()
 
@@ -140,6 +146,7 @@ const runShard = (file) =>
         ...shardEnv,
         AGENT_PANEL_UI_TIMINGS: timingFile(file),
         AGENT_PANEL_UI_SHARD_ID: name,
+        ...(realDist ? { AGENT_PANEL_REAL_DIST: realDist } : {}),
         // --verbose 看每一步的样子，等于 SHOTS=all（用户自己在环境里设的 SHOTS 不被覆盖）
         ...(verbose ? { SHOTS: 'all' } : {}),
       },
