@@ -396,6 +396,8 @@ test('Codex app-server：网关把推理 delta 挂在回复条目上时思考不
       .join('')
   assert.equal(join('thinking'), '先算 17*20，再加 17*3。', '推理条目完成时不再整段重发')
   assert.equal(join('text_delta') + join('text'), '391', '重复的 item/started 不多出空段落')
+  // 开始思考按一次新的模型请求计时：高强度时摘要要等想完才流，不能按「输出到一半」的短时限报没响应
+  assert.equal(events.filter((e) => e.type === 'request_start').length, 1)
 })
 
 /** Codex 的 error 通知：willRetry 时 Codex 自己会重试（断流重连的 message 是「Reconnecting... n/m」，原因在 additionalDetails） */
@@ -447,7 +449,8 @@ test('Codex app-server：推理摘要、命令、改文件、计划和累计用�
   assert.equal(retries[2].type === 'retry_ok' && retries[2].text, '第 2 次重试成功了，接着做。')
   // 收口在模型又出内容（推理条目开始）的那一刻，排在推理输出前面
   const okAt = events.indexOf(retries[2])
-  assert.equal(events[okAt + 1]?.type, 'thinking')
+  // 推理条目开始时先报一次 request_start（只用来重新计时，不是内容），跳过它看下一条
+  assert.equal(events.slice(okAt + 1).find((e) => e.type !== 'request_start')?.type, 'thinking')
   const s = summarize(events)
   // 握手：initialize → initialized → thread/start → turn/start
   assert.deepEqual(

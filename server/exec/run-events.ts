@@ -322,7 +322,16 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         )
           return ctx.changed(true)
         asked.push(id)
-        replies.set(id, ev.kind === 'question' ? ev.reply : afterApproval(ev.reply, toolStart))
+        // 用户答完：模型拿到回答重新开始想，按「刚交出去」重新计时，不沿用提问前「输出到一半」的短时限
+        replies.set(
+          id,
+          ev.kind === 'question'
+            ? (r: Parameters<typeof ev.reply>[0]) => {
+                ev.reply(r)
+                arm()
+              }
+            : afterApproval(ev.reply, toolStart),
+        )
         task.requests.push(requestOf(ev, { id, step, agentId }))
         // 新的请求马上落盘，侧栏的铃铛和任务页立刻能看到
         ctx.changed(true)
