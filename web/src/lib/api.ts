@@ -1,23 +1,14 @@
 import { takeLive, takeLives } from './live/store'
-import type { ShellReport } from '@shared/shells'
 import { trackedFetch } from './connection'
 import { summaryApi } from './api-summary'
 import { stylesApi } from './api-styles'
 import { pathsApi } from './api-paths'
 import { messagesApi } from './api-messages'
-import type { InstalledPackage } from '@shared/cli-spec'
 import type { ProjectSuggestion } from '@shared/projects/scan'
 import type {
-  CliInstallJob,
-  CliLimits,
-  CliSkill,
-  SlashCommand,
-  CliModels,
-  CliUpdate,
   AgentInput,
   Category,
   TagInput,
-  CliStatus,
   ProjectCategoryInput,
   ProjectInput,
   GlobalLesson,
@@ -47,21 +38,10 @@ import type {
   SkillUpdates,
 } from '@shared/deploy'
 import type { ApiConfig, ApiProtocol } from '@shared/accounts'
-import type { ModelCatalogEntry, ModelCatalogInfo, ModelLookupJob } from '@shared/models/catalog'
+import type { ModelCatalogEntry } from '@shared/models/catalog'
 import type { FixInput, FixStart } from '@shared/fix'
 import type { FixApplyItem } from '@shared/diagnosis'
-import type { ProjectMcpImportResult, ProjectMcpOverview } from '@shared/projects/mcp'
-import type {
-  BundledSkill,
-  LibraryCli,
-  LibraryEntryContent,
-  LibraryFile,
-  LibraryItem,
-  McpOverview,
-  McpServer,
-  McpTestResult,
-} from '@shared/library'
-import type { ProjectSkillsView } from '@shared/projects/skills'
+import type { McpServer } from '@shared/library'
 import type { ProjectProposal } from '@shared/projects/init'
 import type { DocFile, DocJob, DocOptimizeInput, ProjectDoc, ProjectDocs } from '@shared/docs'
 import type { DocGroupView } from '@shared/doc-root'
@@ -87,6 +67,10 @@ import { accountsContract } from '@shared/api-contract/accounts'
 import { appContract } from '@shared/api-contract/app'
 import { chatMemoryContract } from '@shared/api-contract/chat-memory'
 import { asksContract } from '@shared/api-contract/asks'
+import { clisContract as C } from '@shared/api-contract/clis'
+import { modelCatalogContract as MC } from '@shared/api-contract/model-catalog'
+import { libraryContract as L, projectSkillsContract as PS } from '@shared/api-contract/library'
+import { mcpToolsContract as MT, projectMcpContract as PM } from '@shared/api-contract/mcp-library'
 import type { SharedDocSave } from '@shared/shared-doc/schema'
 import type { SkillActivationInput } from '@shared/skills/activation'
 import { call } from './api/call'
@@ -160,17 +144,12 @@ export type { KeepAliveItem, TaskDiskItem, WorktreeItem } from '@shared/api-cont
 
 export const json = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) })
 
-/** 用户加的 CLI 配置：原文（页面拿去注册）、读不进来的原因、所在目录 */
-export interface UserClis {
-  specs: unknown[]
-  errors: string[]
-  dir: string
-}
+export type { UserClis } from '@shared/api-contract/clis'
 
 export const api = {
   settings: () => call(catalogContract.settings),
   saveSettings: (s: Settings) => call(catalogContract.saveSettings, { body: s }),
-  shells: (fresh = false) => request<ShellReport>(`/shells${fresh ? '?fresh=1' : ''}`),
+  shells: (fresh = false) => call(C.shells, { query: { fresh: fresh ? 1 : undefined } }),
 
   /** 外部 CLI 的授权：检测、浏览器授权、token 授权、退出 */
   integrations: (refresh = false) => call(IG.list, { query: { refresh: refresh ? 1 : undefined } }),
@@ -182,12 +161,13 @@ export const api = {
   integrationInstallStatus: (id: string) => call(IG.installStatus, { params: { id } }),
   integrationLogout: (id: string) => call(IG.logout, { params: { id }, body: {} }),
 
-  clis: (refresh = false) => request<CliStatus[]>(`/clis${refresh ? '?refresh=1' : ''}`),
-  cliAction: (id: string, action: 'install' | 'uninstall') =>
-    request<CliInstallJob>(`/clis/${id}/${action}`, { method: 'POST' }),
-  cliJob: (jobId: string) => request<CliInstallJob>(`/clis/jobs/${jobId}`),
-  cliUpdate: (id: string, refresh = false) => request<CliUpdate>(`/clis/${id}/update${refresh ? '?refresh=1' : ''}`),
-  cliJobs: () => request<CliInstallJob[]>('/clis/jobs'),
+  // 各个 CLI 这批按契约调（shared/api-contract/clis.ts）
+  clis: (refresh = false) => call(C.list, { query: { refresh: refresh ? 1 : undefined } }),
+  cliAction: (id: string, action: 'install' | 'uninstall') => call(C.action, { params: { id, action }, body: {} }),
+  cliJob: (jobId: string) => call(C.job, { params: { jobId } }),
+  cliUpdate: (id: string, refresh = false) =>
+    call(C.update, { params: { id }, query: { refresh: refresh ? 1 : undefined } }),
+  cliJobs: () => call(C.jobs),
   // 账号和 API 这批按契约调（shared/api-contract/accounts.ts）
   accounts: () => call(accountsContract.list),
   detectedApis: () => call(accountsContract.detectedApis),
@@ -220,17 +200,18 @@ export const api = {
     id: string,
     refresh = false,
     mode?: { authMode: 'account' | 'api'; apiId?: string; apiProtocol?: string },
-  ) => {
-    const q = new URLSearchParams()
-    if (refresh) q.set('refresh', '1')
-    if (mode) q.set('auth', mode.authMode)
-    if (mode?.authMode === 'api') q.set('api', mode.apiId ?? '')
-    if (mode?.authMode === 'api' && mode.apiProtocol) q.set('protocol', mode.apiProtocol)
-    const qs = q.toString()
-    return request<CliModels>(`/clis/${id}/models${qs ? `?${qs}` : ''}`)
-  },
+  ) =>
+    call(C.models, {
+      params: { id },
+      query: {
+        refresh: refresh ? 1 : undefined,
+        auth: mode?.authMode,
+        api: mode?.authMode === 'api' ? mode.apiId : undefined,
+        protocol: mode?.authMode === 'api' ? mode.apiProtocol : undefined,
+      },
+    }),
   /** 模型目录：内置的加上用户补充的 */
-  modelCatalog: () => request<ModelCatalogInfo>('/model-catalog'),
+  modelCatalog: () => call(MC.info),
   /** Chat 的「关于我」和跨对话记忆（server/chat-memory.ts） */
   chatMemory: () => call(chatMemoryContract.view),
   saveChatAbout: (about: string) => call(chatMemoryContract.saveAbout, { body: { about } }),
@@ -238,49 +219,37 @@ export const api = {
   forgetChatMemory: (id: string) => call(chatMemoryContract.forget, { params: { id } }),
   /** 给模型目录里的一个模型填单价（美元 / 百万 token）；null 清掉 */
   setModelPrice: (vendor: string, id: string, price: ModelCatalogEntry['price'] | null) =>
-    request<{ entries: ModelCatalogEntry[] }>('/model-catalog/price', json('PUT', { vendor, id, price })),
-  lookupModel: (body: { model: string; protocol?: ApiProtocol; cli?: string }) =>
-    request<ModelLookupJob>('/model-catalog/lookup', json('POST', body)),
-  modelLookup: (id: string) => request<ModelLookupJob>(`/model-catalog/lookup/${id}`),
-  stopModelLookup: (id: string) => request<ModelLookupJob>(`/model-catalog/lookup/${id}/stop`, { method: 'POST' }),
-  cliLimits: (id: string) => request<CliLimits | null>(`/clis/${id}/limits`),
+    call(MC.setPrice, { body: { vendor, id, price } }),
+  lookupModel: (body: { model: string; protocol?: ApiProtocol; cli?: string }) => call(MC.lookup, { body }),
+  modelLookup: (id: string) => call(MC.lookupJob, { params: { id } }),
+  stopModelLookup: (id: string) => call(MC.stopLookup, { params: { id }, body: {} }),
+  cliLimits: (id: string) => call(C.limits, { params: { id } }),
   /** 用户在数据目录 config/clis/ 里加的 CLI 配置 */
-  cliSpecs: () => request<UserClis>('/clis/specs'),
-  reloadCliSpecs: () => request<UserClis>('/clis/specs/reload', json('POST', {})),
-  revealCliSpecs: () => request<{ ok: boolean; dir: string }>('/clis/specs/reveal', json('POST', {})),
-  cliCommands: (id: string, projectId = '') =>
-    request<SlashCommand[]>(`/clis/${id}/commands${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`),
+  cliSpecs: () => call(C.specs),
+  reloadCliSpecs: () => call(C.reloadSpecs, { body: {} }),
+  revealCliSpecs: () => call(C.revealSpecs, { body: {} }),
+  cliCommands: (id: string, projectId = '') => call(C.commands, { params: { id }, query: { projectId } }),
   /** own：只要 CLI 自己的 Skill，不含 ~/.agents/skills 里共用的 */
   cliSkills: (id: string, projectId = '', own = false) =>
-    request<CliSkill[]>(
-      `/clis/${id}/skills?${new URLSearchParams({ ...(projectId && { projectId }), ...(own && { own: '1' }) })}`,
-    ),
+    call(C.skills, { params: { id }, query: { projectId, own: own ? 1 : undefined } }),
 
   /** CLI 自己的扩展包（定义里的 packages） */
-  cliPackages: (id: string) => request<InstalledPackage[]>(`/clis/${id}/packages`),
+  cliPackages: (id: string) => call(C.packages, { params: { id } }),
   cliPackageAction: (id: string, action: 'install' | 'remove' | 'update' | 'updateAll', source = '') =>
-    request<{ ok: boolean; output: string; packages: InstalledPackage[] }>(
-      `/clis/${id}/packages`,
-      json('POST', { action, source }),
-    ),
+    call(C.packageAction, { params: { id }, body: { action, source } }),
 
-  /** Skills / 命令库 */
-  library: (kind: 'skill' | 'command') =>
-    request<{ clis: LibraryCli[]; items: LibraryItem[] }>(`/library?kind=${kind}`),
-  bundledSkills: () => request<{ items: BundledSkill[] }>('/library/bundled'),
+  /** Skills / 命令库（shared/api-contract/library.ts） */
+  library: (kind: 'skill' | 'command') => call(L.list, { query: { kind } }),
+  bundledSkills: () => call(L.bundled),
   /** 自带 Skill 的文件内容（只读）：path 传空读 SKILL.md，其余读技能目录里的附加文件 */
-  bundledEntry: (name: string, path: string) =>
-    request<LibraryEntryContent>(`/library/bundled/entry?${new URLSearchParams({ name, path })}`),
+  bundledEntry: (name: string, path: string) => call(L.bundledEntry, { query: { name, path } }),
   /** 技能改成全局 / 按项目：按名字记（shared/skills/activation.ts） */
   setSkillActivation: (b: SkillActivationInput) => call(skillsContract.setActivation, { body: b }),
-  libraryFile: (cli: string, kind: 'skill' | 'command', name: string) =>
-    request<LibraryFile>(`/library/file?cli=${cli}&kind=${kind}&name=${encodeURIComponent(name)}`),
+  libraryFile: (cli: string, kind: 'skill' | 'command', name: string) => call(L.file, { query: { cli, kind, name } }),
   saveLibraryFile: (b: { cli: string; kind: 'skill' | 'command'; name: string; content: string; create?: boolean }) =>
-    request<{ ok: boolean }>('/library/file', json('PUT', b)),
+    call(L.saveFile, { body: b }),
   deleteLibraryFile: (cli: string, kind: 'skill' | 'command', name: string) =>
-    request<{ ok: boolean }>(`/library/file?cli=${cli}&kind=${kind}&name=${encodeURIComponent(name)}`, {
-      method: 'DELETE',
-    }),
+    call(L.deleteFile, { query: { cli, kind, name } }),
   /** 把某个 Agent 自己目录里的技能 / 命令复制或移到面板（shared/api-contract/skills.ts） */
   adoptLibraryItem: (b: {
     cli: string
@@ -291,7 +260,7 @@ export const api = {
   }) => call(skillsContract.adopt, { body: b }),
   /** Skill 文件夹里的单个附加文件（命令没有附加文件） */
   libraryEntry: (b: { cli: string; kind: 'skill' | 'command'; name: string; path: string }) =>
-    request<LibraryEntryContent>(`/library/entry?${new URLSearchParams(b)}`),
+    call(L.entry, { query: b }),
   saveLibraryEntry: (b: {
     cli: string
     kind: 'skill' | 'command'
@@ -299,9 +268,9 @@ export const api = {
     path: string
     content: string
     create?: boolean
-  }) => request<{ ok: boolean }>('/library/entry', json('PUT', b)),
+  }) => call(L.saveEntry, { body: b }),
   deleteLibraryEntry: (b: { cli: string; kind: 'skill' | 'command'; name: string; path: string }) =>
-    request<{ ok: boolean }>(`/library/entry?${new URLSearchParams(b)}`, { method: 'DELETE' }),
+    call(L.deleteEntry, { query: b }),
   renameLibraryEntry: (b: {
     cli: string
     kind: 'skill' | 'command'
@@ -309,51 +278,41 @@ export const api = {
     from: string
     to: string
     overwrite?: boolean
-  }) => request<{ ok: boolean }>('/library/entry/rename', json('POST', b)),
+  }) => call(L.renameEntry, { body: b }),
   mkdirLibraryEntry: (b: { cli: string; kind: 'skill' | 'command'; name: string; path: string }) =>
-    request<{ ok: boolean }>('/library/entry/mkdir', json('POST', b)),
+    call(L.mkdirEntry, { body: b }),
   /** 项目设置里的 Skill 分节：项目目录下的技能 */
-  projectSkills: (projectId: string) =>
-    request<ProjectSkillsView>(`/project-skills?projectId=${encodeURIComponent(projectId)}`),
+  projectSkills: (projectId: string) => call(PS.list, { query: { projectId } }),
   projectSkillFile: (projectId: string, repo: string, name: string) =>
-    request<LibraryFile>(`/project-skills/file?${new URLSearchParams({ projectId, repo, name })}`),
+    call(PS.file, { query: { projectId, repo, name } }),
   saveProjectSkill: (b: { projectId: string; repo: string; name: string; content: string }) =>
-    request<{ ok: boolean; dir: string }>('/project-skills/file', json('PUT', b)),
+    call(PS.save, { body: b }),
   createProjectSkill: (b: { projectId: string; repo: string; name: string; description?: string }) =>
-    request<{ dir: string }>('/project-skills', json('POST', b)),
+    call(PS.create, { body: b }),
   deleteProjectSkill: (projectId: string, repo: string, name: string) =>
-    request<{ ok: boolean }>(`/project-skills/file?${new URLSearchParams({ projectId, repo, name })}`, {
-      method: 'DELETE',
-    }),
-  /** MCP 工具 */
-  mcpTools: () => request<McpOverview>('/mcp-tools'),
+    call(PS.remove, { query: { projectId, repo, name } }),
+  /** MCP 工具（shared/api-contract/mcp-library.ts） */
+  mcpTools: () => call(MT.list),
   /** activation 不给时保持原来的生效方式；previous 是改之前的条目，服务端用它认出以前写进 Agent 配置的那份 */
   saveMcpTool: (
     server: McpServer,
     clis: string[],
     more: { activation?: 'global' | 'project'; previous?: McpServer } = {},
-  ) => request<McpOverview>(`/mcp-tools/${encodeURIComponent(server.name)}`, json('PUT', { server, clis, ...more })),
-  deleteMcpTool: (name: string) => request<McpOverview>(`/mcp-tools/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  ) => call(MT.save, { params: { name: server.name }, body: { server, clis, ...more } }),
+  deleteMcpTool: (name: string) => call(MT.remove, { params: { name } }),
   /** Agent 自己配置里的条目移到面板的 MCP 库（全局生效） */
-  adoptMcpTool: (name: string) =>
-    request<McpOverview>(`/mcp-tools/${encodeURIComponent(name)}/adopt`, { method: 'POST' }),
-  testMcpTool: (server: McpServer) => request<McpTestResult>('/mcp-tools/test', json('POST', server)),
+  adoptMcpTool: (name: string) => call(MT.adopt, { params: { name }, body: {} }),
+  testMcpTool: (server: McpServer) => call(MT.test, { body: server }),
   /** 项目设置里的 MCP：按项目读，项目目录里识别到的和面板管理的一起返回 */
-  projectMcp: (projectId: string) => request<ProjectMcpOverview>(`/project-mcp?projectId=${projectId}`),
+  projectMcp: (projectId: string) => call(PM.list, { query: { projectId } }),
   saveProjectMcp: (projectId: string, server: McpServer, clis: string[]) =>
-    request<ProjectMcpOverview>(
-      `/project-mcp/${encodeURIComponent(server.name)}?projectId=${projectId}`,
-      json('PUT', { server, clis }),
-    ),
-  deleteProjectMcp: (projectId: string, name: string) =>
-    request<ProjectMcpOverview>(`/project-mcp/${encodeURIComponent(name)}?projectId=${projectId}`, {
-      method: 'DELETE',
-    }),
-  testProjectMcp: (server: McpServer) => request<McpTestResult>('/project-mcp/test', json('POST', server)),
+    call(PM.save, { params: { name: server.name }, query: { projectId }, body: { server, clis } }),
+  deleteProjectMcp: (projectId: string, name: string) => call(PM.remove, { params: { name }, query: { projectId } }),
+  testProjectMcp: (server: McpServer) => call(PM.test, { body: server }),
   importProjectMcp: (
     projectId: string,
     items: { file: string; name: string; clis?: string[]; toProject?: boolean }[],
-  ) => request<ProjectMcpImportResult>(`/project-mcp/import?projectId=${projectId}`, json('POST', { items })),
+  ) => call(PM.import, { query: { projectId }, body: { items } }),
 
   // 版本和更新这批按契约调（shared/api-contract/app.ts）
   appVersion: () => call(appContract.version),
