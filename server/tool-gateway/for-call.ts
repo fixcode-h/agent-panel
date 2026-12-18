@@ -5,6 +5,7 @@
  */
 import type { HooksData } from '../../shared/hooks/defs.ts'
 import { getCli } from '../../shared/clis.ts'
+import { hooksForVersion } from '../../shared/hooks/index.ts'
 import { customToolSigs } from '../../shared/custom-tools/match.ts'
 import type { ToolEntry } from '../../shared/custom-tools/schema.ts'
 import { usable } from '../../shared/custom-tools/text.ts'
@@ -15,6 +16,7 @@ import { DEFAULT_TAKEOVER } from '../../shared/tool-gateway/takeover-spec.ts'
 import { projectGatewayMode } from '../../shared/tool-gateway/types.ts'
 import { listTools } from '../custom-tools/store.ts'
 import { knownExternalServers } from '../mcp-catalog/external-titles.ts'
+import { knownVersion } from '../detect.ts'
 import { openGateway, type Gateway } from './gateway.ts'
 
 export function gatewayForCall(
@@ -36,13 +38,15 @@ export function gatewayForCall(
       .then((r) => r.entries)
       .catch(() => []))
   const cli = getCli(c.cliId)
+  // 本机版本还不认的输出（老 Codex 不认改写）按没有算：不改写，退回让模型自己跑
+  const hooks = hooksForVersion(cli?.hooks, knownVersion(c.cliId))
   return openGateway({
     // 项目单独设了模式就用项目的（观察够了的项目单独打开改道），否则跟随全局
     mode: projectGatewayMode(data.gateway, projectId),
     task: { id: c.task.id, title: c.task.title },
     projectId,
     cliId: c.cliId,
-    spec: cli?.hooks,
+    spec: hooks,
     claimCtx: async () => ({ customTools: customToolSigs(await tools()), build: c.call.orch?.ueBuild ?? '' }),
     resolveMcp: async (name, input) => resolveMcpTool(name, input, await knownExternalServers()),
     verify: {
@@ -52,7 +56,7 @@ export function gatewayForCall(
     takeover: c.cwd
       ? {
           takeover: cli?.takeover ?? DEFAULT_TAKEOVER,
-          rewriteTpl: cli?.hooks?.events['tool.before']?.rewrite !== undefined,
+          rewriteTpl: hooks?.events['tool.before']?.rewrite !== undefined,
           cwd: c.cwd,
           findCode: c.call.orch?.findCode,
           noteRoute: c.call.orch?.noteRoute,

@@ -54,6 +54,13 @@ export const EventSpec = z.object({
    * 值正好是 "{input}" 的那一项换成改写后的整份输入，{text} 换成同时补给模型的说明。没有这一项表示这个 CLI 不能改写
    */
   rewrite: z.unknown().optional(),
+  /**
+   * 上面几项输出各自要的最低版本：比事件的 minVersion 晚才支持的写在这里（Codex 0.131 起才认 updatedInput，
+   * 之前整段输出不认、照原命令跑）。本机版本更老时面板当成没有这一项（hooksForVersion），事件照装
+   */
+  since: z
+    .object({ deny: z.string().optional(), context: z.string().optional(), rewrite: z.string().optional() })
+    .default({}),
   why: z.string().default(''),
 })
 export type EventSpec = z.infer<typeof EventSpec>
@@ -257,6 +264,24 @@ export function supportedEvents(spec: HooksSpec | undefined, version?: string): 
       (k) => spec.events[k] && versionAtLeast(version, spec.events[k]!.minVersion),
     ),
   ]
+}
+
+/**
+ * 按本机版本去掉还不支持的输出模板（EventSpec.since）：面板据此不交改写、不补说明，退回别的做法。
+ * 读不到版本时照原样（和 versionAtLeast 一样当成够）
+ */
+export function hooksForVersion<T extends HooksSpec | undefined>(spec: T, version?: string): T {
+  if (!spec) return spec
+  const events = Object.fromEntries(
+    Object.entries(spec.events).map(([k, e]) => {
+      if (!e) return [k, e]
+      const out = { ...e }
+      for (const [what, min] of Object.entries(e.since ?? {}))
+        if (min && !versionAtLeast(version, min)) delete out[what as 'deny' | 'context' | 'rewrite']
+      return [k, out]
+    }),
+  )
+  return { ...spec, events } as T
 }
 
 /** 同一个配置文件的几段合在一起：对象逐层合并，数组接在一起（几个事件各自往 hooks 下面加自己的那一项） */

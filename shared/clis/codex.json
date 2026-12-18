@@ -460,8 +460,8 @@
         "decision": "block",
         "reason": "{reason}"
       },
-      "why": "Stop 钩子返回 decision=block 时 Codex 不结束这一轮，把 reason 作为一条 hookPrompt 交给模型接着做（0.166 app-server 实测）。钩子用 -c 传（来源记作 sessionFlags），不改用户的 hooks.json；命令里的转发脚本路径走环境变量，命令每轮不变，哈希不变，信任随参数带过去（见 trustArgs，0.178 实测：和用户配置里已有的信任合并，不写 config.toml）。commandWindows 用 cmd 的 %变量% 写法，Windows 上没实测",
-      "minVersion": "0.166.0"
+      "why": "Stop 钩子返回 decision=block 时 Codex 不结束这一轮，把 reason 作为一条 hookPrompt 交给模型接着做（0.166 app-server 实测）。0.129 起 -c 传的钩子才进 hooks/list、能带信任（0.129–0.166 用假模型接口逐版跑过：Stop 拦住接着做、PreToolUse 拒绝和补说明、PostToolUse 补说明、信任都生效；0.128 及更早不认；PreToolUse 的 updatedInput 0.131 起才认，0.130 及更早整段输出不认、照原命令跑，见 tool.before 的 since）。钩子用 -c 传（来源记作 sessionFlags），不改用户的 hooks.json；命令里的转发脚本路径走环境变量，命令每轮不变，哈希不变，信任随参数带过去（见 trustArgs，0.178 实测：和用户配置里已有的信任合并，不写 config.toml）。commandWindows 用 cmd 的 %变量% 写法，Windows 上没实测",
+      "minVersion": "0.129.0"
     },
     "events": {
       "tool.before": {
@@ -490,7 +490,8 @@
             "additionalContext": "{text}"
           }
         },
-        "minVersion": "0.166.0"
+        "since": { "rewrite": "0.131.0" },
+        "minVersion": "0.129.0"
       },
       "tool.after": {
         "args": [
@@ -503,7 +504,7 @@
             "additionalContext": "{text}"
           }
         },
-        "minVersion": "0.166.0"
+        "minVersion": "0.129.0"
       },
       "context.restored": {
         "args": [
@@ -517,7 +518,7 @@
           }
         },
         "why": "压缩之后 Codex 会以 source=compact 再跑一次 SessionStart，补的说明会交给模型；PostCompact 的 additionalContext 不会（0.166 实测）",
-        "minVersion": "0.166.0"
+        "minVersion": "0.129.0"
       }
     },
     "dropInput": ["last_assistant_message"],

@@ -9,9 +9,10 @@ export const EN_CLI_MORE: Record<string, string> = {
   不信任: "Don't trust",
   '这个项目里有 {cli} 的项目配置：{files}。没在终端里信任过这个目录时，面板里运行的 {cli} 不会加载它们':
     "This project has {cli} project configuration: {files}. Unless you trusted this folder in a terminal, {cli} won't load them when the panel runs it",
-  '本机 {cli} {version}，{list}，低于这个版本时面板不装':
-    "{cli} {version} is installed. {list}; the panel doesn't install them on older versions",
+  '本机 {cli} {version}：{list}，更新 {cli} 后才会启用':
+    '{cli} {version} is installed: {list}. Update {cli} to turn them on',
   '{what}要 {min} 以上': '{what} need {min} or later',
+  钩子改写命令: 'Command rewriting in hooks',
   月下载: 'Monthly downloads',
   周下载: 'Weekly downloads',
   最近发布: 'Recently published',

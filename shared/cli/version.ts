@@ -14,5 +14,12 @@ export function versionShortfalls(def: Pick<CliDefinition, 'hooks'>, version: st
   const hook = mins.filter((m): m is string => !!m && !versionAtLeast(version, m))
   // 钩子的几个事件门槛一样时只说一次，取最高的那个
   if (hook.length) need.push({ what: t('钩子'), min: hook.reduce((a, b) => (versionAtLeast(a, b) ? a : b)) })
+  // 钩子装得上、只是某项输出要更新的版本（Codex 的改写命令）：单独说一句，钩子整体照装
+  else {
+    const rewrite = Object.values(h?.events ?? {})
+      .map((e) => e?.since?.rewrite)
+      .find((m): m is string => !!m && !versionAtLeast(version, m))
+    if (rewrite) need.push({ what: t('钩子改写命令'), min: rewrite })
+  }
   return need
 }
