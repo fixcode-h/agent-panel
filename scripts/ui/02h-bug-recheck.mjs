@@ -2,13 +2,15 @@
  * 界面检查分片：确认次数按风险收放（分析稿 B2）和面板复核回归测试（B9）。
  * 修复这一版写了回归测试命令、面板复核过「改前失败、改后通过」：确认按钮写「确认修复，验证也算通过」，
  * 正文有「面板复核回归测试」一节（退出码、真实输出），确认按钮旁有「后面几步没有要注意的就自动通过」。
- * 演示数据从头生成（见 harness.mjs），不依赖别的分片
+ * 连真实服务端跑（预置数据由 seed/load.mjs 装进去），不依赖别的分片
  */
 
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
+import { seedDemo } from './seed/load.mjs'
 import { childView, openCartTask, taskPageHelpers } from './task-page.mjs'
 
-await runShard(import.meta.filename, async (api) => {
+await runRealShard(import.meta.filename, async (api) => {
+  await seedDemo(api.api)
   const { check, errors, settle } = api
   const p = await openCartTask(api)
   const { backToTask } = taskPageHelpers(p, api)

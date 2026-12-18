@@ -1,13 +1,15 @@
 /**
  * 界面检查分片：诊断报告跟上对话（用户 2026-11-13 定，设计稿「诊断报告-跟随子对话聊天更新」）：
  * 用户没点报告、在子对话里聊着定了方案，它按对话交新的一版（依据的原话由面板取），用户在对话里确认过的直接记为确认；
- * 之后又在对话里说了话，报告顶上提示没跟上；看错了点「不是这个意思」撤回。演示数据从头生成，不依赖别的分片
+ * 之后又在对话里说了话，报告顶上提示没跟上；看错了点「不是这个意思」撤回。连真实服务端跑（预置数据由 seed/load.mjs 装进去），不依赖别的分片
  */
 
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
+import { seedDemo } from './seed/load.mjs'
 import { childView, openCartTask, taskPageHelpers } from './task-page.mjs'
 
-await runShard(import.meta.filename, async (api) => {
+await runRealShard(import.meta.filename, async (api) => {
+  await seedDemo(api.api)
   const { check, errors, settle } = api
   const p = await openCartTask(api)
   const { backToTask } = taskPageHelpers(p, api)

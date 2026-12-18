@@ -3,10 +3,11 @@
  * ① 修复这一版记了测试脚本改前失败、改后通过的自证，影响面都验了：确认按钮写「确认修复，验证也算通过」，
  *    正文有「Agent 亲手验证」一节（环境、手段、报告结论），点确认后报告变成「验证和修复一起通过」；
  * ② 只有构造故障的自证：正文有「还没验到」（没走过的几跳、出错条件是构造的），确认按钮照旧「确认修复，开始验证」。
- * 演示数据从头生成（见 harness.mjs），不依赖别的分片
+ * 连真实服务端跑（预置数据由 seed/load.mjs 装进去），不依赖别的分片
  */
 
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
+import { seedDemo } from './seed/load.mjs'
 import { childView, openCartTask, taskPageHelpers } from './task-page.mjs'
 
 /** 往演示数据里放一份修复报告；scripted 为真时带脚本自证闭环 */
@@ -110,7 +111,8 @@ async function seed(p, scripted) {
   await p.reload()
 }
 
-await runShard(import.meta.filename, async (api) => {
+await runRealShard(import.meta.filename, async (api) => {
+  await seedDemo(api.api)
   const { check, errors, settle } = api
   const p = await openCartTask(api)
   const { backToTask } = taskPageHelpers(p, api)

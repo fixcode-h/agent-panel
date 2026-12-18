@@ -89,6 +89,9 @@ function makeRepos(home) {
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64')
 const unb64 = (text) => Buffer.from(text, 'base64').toString('utf8')
 const KINDS = ['config', 'projects', 'tasks']
+/** 导入碰上「有任务正在执行」时隔多久再试、最多试几次（合起来 20 秒） */
+const IMPORT_RETRY_MS = 200
+const IMPORT_RETRIES = 100
 
 /** 把数据摆成备份文件：左边是数据目录里的相对路径 */
 function toFiles(db) {
@@ -116,14 +119,24 @@ function toFiles(db) {
   return files
 }
 
-const importData = (api, db) =>
-  api.call('POST', '/data/import', {
+/** 有对话正在跑时服务端不让导入：刚点出来的一轮（假 CLI 很快）等它跑完再导，等不到就把服务端的原话抛出去 */
+async function importData(api, db) {
+  const body = {
     app: 'agent-panel',
     version: 1,
     exportedAt: new Date().toISOString(),
     kinds: KINDS,
     files: toFiles(db),
-  })
+  }
+  for (let left = IMPORT_RETRIES; ; left--) {
+    try {
+      return await api.call('POST', '/data/import', body)
+    } catch (e) {
+      if (left <= 0 || !/-> 409 /.test(String(e?.message))) throw e
+      await api.sleep(IMPORT_RETRY_MS)
+    }
+  }
+}
 
 /**
  * 装预置数据。api 是端到端 harness 给的那一套（call、tmp、fake）。
