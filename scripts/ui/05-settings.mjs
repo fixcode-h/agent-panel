@@ -4,15 +4,124 @@
  * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  */
-import { pickProject, runShard, stickyLeakProblems } from './harness.mjs'
+import { pickProject, runRealShard, stickyLeakProblems } from './harness.mjs'
+import { mkdirSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { seedDemo } from './seed/load.mjs'
 
-await runShard(import.meta.filename, async ({ base, page, check, errors, settle, sendNew }) => {
+/**
+ * 「数据 → 清理」要列的东西，直接建在数据目录里（大小用稀疏文件撑出来，不真占磁盘）：
+ * 抓网页快照的工作目录 302 MB、回收站里一个对话的 12 MB、记录已删的 2 MB；一个指向已经不在的目录的独立分支链接
+ */
+function seedCleanup(api) {
+  const MB = 1024 * 1024
+  const big = (id, mb) => {
+    const file = path.join(api.dataDir, 'chats', id, 'big.bin')
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, '')
+    truncateSync(file, mb * MB)
+  }
+  big('demo-flight', 302)
+  big('demo-old', 12)
+  big('demo-orphan', 2)
+  const links = path.join(api.dataDir, 'worktrees/agent-panel')
+  mkdirSync(links, { recursive: true })
+  symlinkSync(path.join(api.tmp, 'gone-worktree'), path.join(links, 'demo-1'))
+}
+
+/**
+ * 设置页要有东西看的几样：「关于我」和两条记忆（经真实接口写），插件市场的缓存（3 分钟前读到的一份目录，
+ * 打开插件页只读缓存、不去 GitHub）
+ */
+async function seedSettingsData(api) {
+  await api.call('PUT', '/chat-memory/about', {
+    about: '叫我小王。回复用中文，先给结论再展开；前端用 React + TypeScript。',
+  })
+  for (const text of [
+    '用户的电脑是 Windows，命令要能在 PowerShell 里跑',
+    '写周报时用「本周完成 / 下周计划 / 风险」三段',
+  ])
+    await api.call('POST', '/chat-memory/items', { text })
+  const plugin = (id, name, version, icon, description, more = {}) => ({
+    id,
+    name,
+    version,
+    icon,
+    description,
+    ...more,
+  })
+  const plugins = [
+    plugin(
+      'ue',
+      'UE',
+      '0.9.1',
+      'gamepad',
+      '按项目连接正在运行的 Unreal Engine：控制台、GM、找 Actor、读改运行时属性、DataTable 和资源。',
+    ),
+    plugin('tables', '表格', '1.2.0', 'table', '游戏配置表浏览、搜索、在线改单元格，表头结构可配置，跨表搜索替换。'),
+    plugin('feishu', '飞书', '1.2.0', 'message-square', '在对话里读写飞书文档、表格和消息。'),
+    plugin(
+      'video',
+      '视频截帧',
+      '1.0.0',
+      'film',
+      '把视频拖进对话输入框就能截帧：手动截、按画面变化自动截，选段、标注、去重。',
+    ),
+    plugin(
+      'archify',
+      'Archify 架构图',
+      '',
+      'layout-template',
+      '让 Agent 把系统、流程、问题画成能交互的单页 HTML（十种图和一页式讲解页）。',
+      {
+        wrap: 'tt-a1i/archify',
+      },
+    ),
+  ]
+  writeFileSync(
+    path.join(api.dataDir, 'plugin-market-cache.json'),
+    JSON.stringify({
+      entries: {
+        'fixcode-h/agent-plugins@HEAD': { plugins, fetchedAt: new Date(Date.now() - 3 * 60_000).toISOString() },
+      },
+    }),
+  )
+}
+
+await runRealShard(import.meta.filename, async ({ base, page, check, errors, settle, sendNew, api }) => {
+  // 全局教训先有一条（从别的项目提取来的）
+  await seedDemo(api, (db) => {
+    db.globalLessons = [
+      {
+        id: 'demo-global-1',
+        title: '改了提示词或界面文案，先搜测试里有没有断言原句',
+        rule: '提交前在测试目录里搜一下改动前的原句，断言了的一起改；改完跑一遍相关测试。',
+        cause: '几次改了提示词，测试还在断言旧写法，提交后才发现。',
+        paths: [],
+        tags: ['测试'],
+        enabled: true,
+        from: ['运营后台'],
+        createdAt: '2026-09-15T10:00:00.000Z',
+        updatedAt: '',
+      },
+    ]
+    // 回收站里的一个对话：工作目录还在，清理页上列出来但不能清
+    const chat = db.tasks.find((t) => !t.projectId && t.status === 'done')
+    db.tasks.push({
+      ...structuredClone(chat),
+      id: 'demo-old',
+      title: '调研过的一个旧对话',
+      autoTitle: false,
+      deletedAt: new Date(Date.now() - 86_400_000).toISOString(),
+    })
+  })
+  seedCleanup(api)
+  await seedSettingsData(api)
   const p = await page({ width: 1440, height: 900 })
   await p.goto(base)
   await p.getByRole('button', { name: '设置' }).first().click()
-  // 默认项断言当前真正默认的那一个（不写成「或」，默认再变时要红）：演示后端固定返回 win32 和
-  // gitbash → wsl → powershell → cmd 的顺序，recommendedShell() 选 Git Bash，与跑检查的机器无关
-  await check(p, '设置', ['常规', '内容宽度', '命令行 Shell', 'PowerShell（默认）', '子对话卡住时追问'])
+  // 「命令行 Shell」只在 Windows 上有，界面检查跑在 Linux 的真服务端上，不看这一项
+  await check(p, '设置', ['常规', '内容宽度', '子对话卡住时追问'])
   if (!(await p.getByLabel('子对话没有输出时自动询问（分钟）').count())) errors.push('设置：没有子对话自动询问的输入框')
   // 关于我与记忆（设计报告 Chat P1-4）：「关于我」能改、记忆能看能删能加（演示里有两条示例）
   await p.getByRole('button', { name: '关于我', exact: true }).click()
@@ -439,9 +548,13 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await p.getByRole('button', { name: '数据', exact: true }).click()
   await check(p, '设置-数据', ['内存', 'AI 分析', '每 30 秒采样一次', '最近一次采样'])
   // 缓存（ADR 0074）：每份一行、各几项；单独清空后那一行变 0 项且按钮变灰，全部清空后都是 0 项
-  await check(p, '设置-数据-缓存', ['内存缓存', 'ue.class-tree', 'slash.commands', '全部清空'])
+  // 先真的查一次斜杠命令，「slash.commands」这份缓存里才有一项可清（页面按打开时的状态列，重新进一次这一页）
+  await api.call('GET', '/clis/claude/commands')
+  await p.getByRole('button', { name: '常规', exact: true }).click()
+  await p.getByRole('button', { name: '数据', exact: true }).click()
+  await check(p, '设置-数据-缓存', ['内存缓存', 'cli.commands', 'slash.commands', '全部清空'])
   {
-    const row = p.getByText('ue.class-tree', { exact: true }).locator('xpath=..')
+    const row = p.getByText('slash.commands', { exact: true }).locator('xpath=..')
     await row.getByRole('button', { name: '清空' }).click()
     await p.getByText('已清空，下次用到时重算').first().waitFor()
     if (!(await row.getByRole('button', { name: '清空' }).isDisabled()))
@@ -488,23 +601,13 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   if (!(await p.getByRole('button', { name: '检查占用' }).count()))
     errors.push('设置-数据-清理：独立分支没有「检查占用」入口')
   await p.getByRole('button', { name: '检查占用' }).click()
-  await check(p, '设置-数据-清理-检查后', ['worktrees/agent-panel/demo-1', '可释放 210.0 MB'])
+  // 失效的那一个是指向已经不在的目录的链接（真的独立分支要 git 判定合没合回去，在端到端测试里测）
+  await check(p, '设置-数据-清理-检查后', ['worktrees/agent-panel/demo-1', '链接指向的目录已经不在了'])
+  // 内存曲线的采样只在服务端内存里，刚起来的服务只有一两个点，没有更早的可拖（拖动换算在 shared/memory 的单测里）：
+  // 这里只看曲线在、没拖动时不出现「回到最新」
   const chart = p.getByRole('img', { name: '面板进程和子进程的内存曲线' })
   await chart.scrollIntoViewIfNeeded()
-  const box = await chart.boundingBox()
-  // 往右拖 = 想看更早（shared/memory.ts 的 panEndMs）：往左拖会被夹回最新，"回到最新" 就不该出现，先把这条钉住
   if (await p.getByRole('button', { name: '回到最新' }).count()) errors.push('设置-数据：还没拖动就出现了「回到最新」')
-  await p.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2)
-  await p.mouse.down({ button: 'right' })
-  await p.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2, { steps: 8 })
-  await p.mouse.up({ button: 'right' })
-  await check(p, '设置-数据-拖动', ['回到最新'])
-  await p.getByRole('button', { name: '回到最新' }).click()
-  await p
-    .getByRole('button', { name: '回到最新' })
-    .waitFor({ state: 'detached', timeout: 3000 })
-    .catch(() => {})
-  if (await p.getByRole('button', { name: '回到最新' }).count()) errors.push('设置-数据：点了「回到最新」按钮还留着')
 
   // 用量统计：按天 / 按周 / 按月只显示当前一个区间，日历能选日期、有数据的日子带标记，
   // 费用列按计价模型折算，分时段定价的模型还能看到峰谷明细
@@ -735,8 +838,16 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
       await d.getByRole('button', { name: '设置', exact: true }).first().click()
       await d.getByRole('button', { name: '数据', exact: true }).click()
       await check(d, '回收站-列出已删除的对话', ['回收站', '购物车右上角', '恢复', '永久删除'])
-      await d.getByRole('button', { name: '恢复', exact: true }).first().click()
-      await check(d, '回收站-恢复后', ['回收站是空的'])
+      // 回收站里还有预置的那个旧对话：按行找刚删的这一个恢复，恢复后它不在回收站里了
+      const trashed = d.getByRole('dialog').getByText('购物车右上角', { exact: false }).first().locator('xpath=../..')
+      await trashed.getByRole('button', { name: '恢复', exact: true }).click()
+      await d
+        .getByRole('dialog')
+        .getByText('购物车右上角', { exact: false })
+        .first()
+        .waitFor({ state: 'detached', timeout: 5000 })
+        .catch(() => errors.push('回收站：恢复后这个对话还列在回收站里'))
+      await check(d, '回收站-恢复后', ['调研过的一个旧对话'])
     }
   }
 

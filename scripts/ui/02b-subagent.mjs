@@ -8,10 +8,15 @@
  * 各片自己重建前置状态，不依赖别的分片先跑过，任意顺序都能跑。
  */
 
-import { runShard } from './harness.mjs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { runRealShard } from './harness.mjs'
+import { childStageConfirm } from './seed/live.mjs'
+import { patchData, readData, seedDemo, writeData } from './seed/load.mjs'
 import { childView, closeChildTab, openCartTask, patchDemoOnce, taskPageHelpers } from './task-page.mjs'
 
-await runShard(import.meta.filename, async (api) => {
+await runRealShard(import.meta.filename, async (api) => {
+  await seedDemo(api.api)
   const { base, page, check, errors, settle } = api
   const p = await openCartTask(api)
   const { backToTask, pinHeader } = taskPageHelpers(p, api)
@@ -325,17 +330,14 @@ await runShard(import.meta.filename, async (api) => {
     if (!(await runTitles()).includes(hidden)) errors.push(`已归档：运行区一开始没有「${hidden}」，后面的核对没有意义`)
     // 归档它：working 按归档后的样子落成 false，没做完的计划和 status 都留着——
     // 旧实现只看计划没做完，就继续把它画成在跑
-    const hit = await d.evaluate((title) => {
-      const key = Object.keys(localStorage).find((k) => k.startsWith('agent-panel-demo-'))
-      if (!key) return ''
-      const db = JSON.parse(localStorage.getItem(key))
-      const task = (db.tasks || []).find((x) => x.title === title)
-      if (!task) return ''
+    let hit = ''
+    await patchData(api.api, (db) => {
+      const task = db.tasks.find((x) => x.title === hidden)
+      if (!task) return
       task.archived = true
       task.working = false
-      localStorage.setItem(key, JSON.stringify(db))
-      return task.id
-    }, hidden)
+      hit = task.id
+    })
     if (!hit) errors.push(`已归档：演示数据里没有「${hidden}」，造不出这个场景`)
     await d.reload()
     const token = d.locator('[title="Token 用量"], [data-token-usage]').first()
@@ -353,17 +355,22 @@ await runShard(import.meta.filename, async (api) => {
     const after = await runTitles()
     if (after.includes(hidden)) errors.push(`运行区：已归档的子对话还列在这里（${after.join(' | ')}）`)
     await check(d, '子对话-已收起不再列运行区')
+    await d.close()
+    // 各块共用一个服务端：归档只给这一块看，后面的块还要用这个子对话
+    await patchData(api.api, (db) => {
+      const task = db.tasks.find((x) => x.id === hit)
+      if (task) task.archived = false
+    })
   }
 
   // 子对话里点「启动工作流」：在子对话这块面板内换成那次运行的视图，标题栏左边能返回子对话，
   // 右边是 ⋯ 和 ✕（✕ 关掉子对话面板本身，和返回不一样），返回后子对话原样回来
   {
     const key = 'agent-panel-demo-v3'
-    const saved = await p.evaluate((k) => localStorage.getItem(k), key)
+    const saved = await readData(api.api)
     // 演示数据里没有子对话：照父对话里的工作流任务造一个，并补一条「启动工作流」的调用
-    await p.evaluate((k) => {
-      const db = JSON.parse(localStorage.getItem(k))
-      const parent = db.tasks.find((x) => x.title.includes('购物车'))
+    await patchData(api.api, (db) => {
+      const parent = db.tasks.find((x) => x.title.includes('购物车右上角'))
       const wf = db.tasks.find(
         (x) => x.mode === 'workflow' && !x.flowRun?.owner && x.runs?.length && x.projectId === parent.projectId,
       )
@@ -398,8 +405,7 @@ await runShard(import.meta.filename, async (api) => {
         ],
       })
       db.tasks.push(child)
-      localStorage.setItem(k, JSON.stringify(db))
-    }, key)
+    })
     const gotoTask = async () => {
       await p.reload()
       await backToTask()
@@ -407,7 +413,7 @@ await runShard(import.meta.filename, async (api) => {
     /** 打开那个子对话：父对话里不再列全部子对话，先写好「这个对话开着哪个子对话」的本地记录（task-child:<父 id>）再加载 */
     const openChild = async () => {
       await p.evaluate((k) => {
-        const parent = JSON.parse(localStorage.getItem(k)).tasks.find((x) => x.title.includes('购物车'))
+        const parent = JSON.parse(localStorage.getItem(k)).tasks.find((x) => x.title.includes('购物车右上角'))
         localStorage.setItem(`task-child:${parent.id}`, 'demo-child-run')
         localStorage.removeItem(`task-run:${parent.id}`)
       }, key)
@@ -578,12 +584,11 @@ await runShard(import.meta.filename, async (api) => {
       await btn.click()
       const panel = p.locator('[data-radix-popper-content-wrapper]').filter({ hasText: '内存合计' }).last()
       await panel
-        .getByText('本对话', { exact: true })
-        .first()
-        .waitFor({ timeout: 5000 })
-        .catch(() => {})
+        .getByText('这个对话现在没有在跑的进程')
+        .waitFor({ timeout: 10000 })
+        .catch(() => errors.push('对话进程-子对话：没有进程在跑时没有照实说明'))
       const text = (await panel.textContent().catch(() => '')) ?? ''
-      if (!text.includes('本对话')) errors.push('对话进程-子对话：没有「本对话」分组')
+      // 预置的子对话没有进程在跑：这里看的是面板只算它自己，父对话和兄弟的不出现（有进程时的分组在 02c 的活对话里看）
       if (text.includes('购物车右上角的数量角标')) errors.push('对话进程-子对话：显示了父对话的进程')
       if (text.includes('内存面板增加 AI 分析')) errors.push('对话进程-子对话：显示了兄弟子对话的进程')
       await check(p, '子对话-对话进程-子树')
@@ -662,7 +667,7 @@ await runShard(import.meta.filename, async (api) => {
       .catch(() => {})
     await check(p, '子对话-关闭面板', ['购物车右上角'])
     if (await p.getByText('子对话：到货提醒').count()) errors.push('子对话运行视图：点 ✕ 后子对话面板还在')
-    await p.evaluate(([k, raw]) => (raw ? localStorage.setItem(k, raw) : localStorage.removeItem(k)), [key, saved])
+    await writeData(api.api, saved)
     await gotoTask()
   }
 
@@ -713,17 +718,20 @@ await runShard(import.meta.filename, async (api) => {
     )
     if (!patched) errors.push('点解决收口计划：演示数据里没有可用的子对话，用例前提不成立')
     else {
+      // 预置的子对话没有活着的 CLI，运行区不列它（进程回收了就不算还在进行）：直接按「右栏开着哪个子对话」的本地记录打开
+      await p.evaluate(
+        ([k, title]) => {
+          const db = JSON.parse(localStorage.getItem(k))
+          const parent = db.tasks.find((x) => x.title.includes('购物车右上角'))
+          const child = db.tasks.find((x) => x.title === title)
+          localStorage.setItem(`task-child:${parent.id}`, child.id)
+          localStorage.removeItem(`task-run:${parent.id}`)
+        },
+        [KEY, TITLE],
+      )
       await p.reload()
       await backToTask()
-      // 计划没做完、CLI 还活着的算「还在进行」，运行区里要有这一行（右栏才是带「解决」按钮的那个面板）
-      const openRow = p.locator(`[aria-label="运行中"] button[title*="${TITLE}"]`).first()
-      const listed = await openRow.waitFor({ timeout: 10000 }).then(
-        () => true,
-        () => false,
-      )
-      if (!listed) errors.push(`点解决收口计划：运行区里没有「${TITLE}」这一行，用例前提不成立`)
-      else {
-        await openRow.click()
+      {
         const pane = '[data-child-view]'
         // 子对话的按钮在右栏页签条右端的工具区（ADR 0047），不在子对话面板里
         const tools = '[role="toolbar"][aria-label="子对话操作"]'
@@ -785,7 +793,7 @@ await runShard(import.meta.filename, async (api) => {
     const saved = await p.evaluate((k) => localStorage.getItem(k), key)
     await p.evaluate((k) => {
       const db = JSON.parse(localStorage.getItem(k))
-      const task = db.tasks.find((x) => x.title.includes('购物车'))
+      const task = db.tasks.find((x) => x.title.includes('购物车右上角'))
       task.status = 'running'
       task.working = true
       localStorage.setItem(k, JSON.stringify(db))
@@ -1313,6 +1321,38 @@ await runShard(import.meta.filename, async (api) => {
   // 名下的工作流运行（不是子对话）：运行区里子对话那几行下面、隔一条分割线，一次运行一张卡片；
   // 节点等确认时确认就在卡片上做（查看结果、追问、交给父对话）
   {
+    // 真的让一个父对话起工作流、「方案」节点交了阶段报告停在确认上；第 1 版把 Q2 改成「先不补」交回去，
+    // 节点重出第 2 版又停在确认上（塞进数据的确认点不动）
+    const cart = (await api.api.call('GET', '/tasks?all=1')).find((t) => t.title.includes('购物车右上角'))
+    const reports = JSON.parse(readFileSync(path.join(import.meta.dirname, 'seed/stage-reports.json'), 'utf8'))
+    const { parent: owner, kid } = await childStageConfirm(api.api, {
+      projectId: cart.projectId,
+      agentId: cart.agentId,
+      parentAgentId: 'demo-orchestrator',
+      nodeTitle: '方案',
+      title: '角标订阅购物车数据',
+      text: '先读了 CartBadge.tsx，再核对购物车 store 的广播。',
+      reports: [reports[0]],
+    })
+    // 退回重出时面板给的要求里没有节点的指令：假 CLI 认出那句话，照这份清单交第 2 版
+    {
+      const replies = path.join(api.api.tmp, 'home/.fake-cli-replies')
+      mkdirSync(replies, { recursive: true })
+      writeFileSync(
+        path.join(replies, 'redo-report.json'),
+        JSON.stringify([{ tool: 'submit_report', args: reports[1] }]),
+      )
+    }
+    const firstAsk = kid.requests.find((r) => r.kind === 'confirm')
+    await api.api.call('POST', `/tasks/${kid.id}/requests/${firstAsk.id}`, { allow: true, picks: { Q2: 'B' } })
+    await api.api.waitFor(
+      async () => {
+        const t = await api.api.call('GET', `/tasks/${kid.id}`)
+        return t.requests.some((r) => r.kind === 'confirm' && r.id !== firstAsk.id) ? t : null
+      },
+      { label: '「方案」重出第 2 版后的阶段确认', timeout: 60000 },
+    )
+    await p.goto(`${base}#/projects/${encodeURIComponent(owner.projectId)}/${encodeURIComponent(owner.id)}`)
     const row = p.locator('[role="group"][aria-label="工作流运行"] [data-run-card]').first()
     await row.scrollIntoViewIfNeeded().catch(() => {})
     await row.waitFor({ timeout: 8000 }).catch(() => errors.push('工作流栏：运行区里没有名下工作流运行的卡片'))
@@ -1410,6 +1450,13 @@ await runShard(import.meta.filename, async (api) => {
           // 关了再点一次照样打开；在报告栏里确认后弹窗关掉，按钮回到只看的「查看报告」
           await go.click()
           await review.getByRole('button', { name: '确认', exact: true }).click()
+          // 确认后运行真的往下走，流程图跟到下一个节点：点回「方案」节点再看它的报告栏
+          await review.waitFor({ state: 'detached', timeout: 8000 }).catch(() => {})
+          await p
+            .locator('.react-flow__node', { hasText: '方案' })
+            .first()
+            .click()
+            .catch(() => errors.push('阶段报告入口：确认后流程图上点不到「方案」节点'))
           await bar
             .getByRole('button', { name: '查看报告', exact: true })
             .waitFor({ timeout: 8000 })

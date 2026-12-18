@@ -32,16 +32,18 @@ const run = promisify(execFile)
 /** 快照默认复用时长：进程面板 5 秒刷新，比它短一点，既是新的又不会每次都拉一遍 */
 const SNAPSHOT_TTL_MS = 4000
 
-let cache: { at: number; map: Map<number, ProcNode> | null } | null = null // 模块状态：缓存，丢了重算
+// since 是这份快照开始查的时刻：比它晚起的进程不在里面，不能据此说「进程没了」
+let cache: { at: number; since: number; map: Map<number, ProcNode> | null } | null = null // 模块状态：缓存，丢了重算
 let inflight: Promise<Map<number, ProcNode> | null> | null = null
 
 /** 系统进程表；同一个时刻只有一次查询在跑 */
 export function processSnapshot(maxAgeMs = SNAPSHOT_TTL_MS): Promise<Map<number, ProcNode> | null> {
   if (cache && Date.now() - cache.at <= maxAgeMs) return Promise.resolve(cache.map)
   if (inflight) return inflight
+  const since = Date.now()
   const p = collect()
     .then((map) => {
-      cache = { at: Date.now(), map }
+      cache = { at: Date.now(), since, map }
       return map
     })
     .finally(() => {
@@ -50,6 +52,17 @@ export function processSnapshot(maxAgeMs = SNAPSHOT_TTL_MS): Promise<Map<number,
   inflight = p
   return p
 }
+
+/**
+ * 登记的这个进程是不是真的不在了：快照里没有它，而且它是在这份快照开始查之前起的。
+ * 快照会复用几秒，刚起的 CLI 不在旧快照里；只看「快照里没有」就把它的登记清掉的话，这个对话的进程面板从此是空的
+ */
+export function goneFromSnapshot(e: Pick<TrackedCli, 'pid' | 'startedAt'>, map: Map<number, ProcNode>) {
+  return !map.has(e.pid) && e.startedAt < (cache?.since ?? 0)
+}
+
+/** 手上这份快照是什么时候开始查的（没有快照时是 0） */
+export const snapshotSince = () => cache?.since ?? 0
 
 async function collect(): Promise<Map<number, ProcNode> | null> {
   try {
@@ -294,6 +307,8 @@ export function trackedStatus(
 export function cleanableClis(o: {
   entries: TrackedCli[]
   map: Map<number, ProcNode> | null
+  /** 这份快照开始查的时刻（snapshotSince）：给了就只把比它早起、快照里又没有的登记算残留 */
+  since?: number
   aliveTask: (taskId: string) => boolean
   /** 只清这些任务（当前对话 + 它的后代）起的；不传时清所有对话的残留，传空集合一个都不清 */
   taskIds?: ReadonlySet<string> | readonly string[]
@@ -310,7 +325,8 @@ export function cleanableClis(o: {
     if (only && !only.has(e.pid)) continue
     // 进程已经不在了：登记是残留，清掉登记就行
     if (o.map && !o.map.has(e.pid)) {
-      gone.push(e.pid)
+      // 比快照还新的进程不在快照里是正常的：不当残留清，也不去杀它
+      if (o.since === undefined || e.startedAt < o.since) gone.push(e.pid)
       continue
     }
     // 有快照时以进程当下的命令行为准（pid 可能被别的进程复用了）；没有快照时只能信登记

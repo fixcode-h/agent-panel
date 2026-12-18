@@ -23,7 +23,7 @@ const CODE = [
   {
     file: 'src/components/RestockButton.tsx',
     lang: 'ts',
-    text: '// 到货提醒分九步\nexport const restockStep1 = 1\nexport const restockStep2 = 2',
+    text: '// 到货提醒按钮\nexport function RestockButton({ productId }: { productId: string }) {\n  const [sent, setSent] = useState(false)',
   },
 ]
 const SUMMARY_ITEMS = [

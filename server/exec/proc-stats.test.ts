@@ -15,7 +15,9 @@ const {
   cleanableClis,
   commandSummary,
   descendants,
+  goneFromSnapshot,
   ownedEntries,
+  processSnapshot,
   pushSample,
   subtree,
   sumRss,
@@ -185,6 +187,25 @@ test('清理白名单：进程已经结束的登记进 gone，不在 targets 里
   })
   assert.deepEqual(targets, [])
   assert.deepEqual(gone, [777])
+})
+
+test('清理白名单：比快照还新的进程不在快照里是正常的，不算残留也不去杀', () => {
+  const { targets, gone } = cleanableClis({
+    entries: [entry(777, owner('dead'), { startedAt: 5_000 }), entry(778, owner('dead'), { startedAt: 1_000 })],
+    map: mapOf(),
+    since: 3_000,
+    aliveTask: () => false,
+  })
+  assert.deepEqual(targets, [])
+  assert.deepEqual(gone, [778])
+})
+
+test('goneFromSnapshot：快照复用期间才起的进程不算「不在了」，快照之前起的才算', async () => {
+  // 一个肯定不存在的 pid；先取一次快照，之后才「起」的登记不能被这份旧快照判成没了
+  const map = await processSnapshot()
+  if (!map) return
+  assert.equal(goneFromSnapshot({ pid: 2 ** 30, startedAt: Date.now() + 1 }, map), false)
+  assert.equal(goneFromSnapshot({ pid: 2 ** 30, startedAt: 1 }, map), true)
 })
 
 test('清理白名单：用户勾选了 pid 就只清这些', () => {

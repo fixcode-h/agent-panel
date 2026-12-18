@@ -75,27 +75,46 @@ function makeCartBadgeWorktree(repo, git) {
     wt('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', message)
     return wt('rev-parse', 'HEAD')
   }
-  write('src/components/CartBadge.tsx', lines(20, '// 角标'))
+  // 这几个文件是真的代码（scripts/ui/seed/cart-files.json，改前改后各一份）：差异窗口要看 hunk、行内改动、
+  // 整份删除和新建；工作总结也只收材料里原样出现过的代码行
+  const code = JSON.parse(readFileSync(path.join(import.meta.dirname, 'cart-files.json'), 'utf8'))
+  const badge = 'src/components/CartBadge.tsx'
+  write(badge, code[badge].before)
   write('src/store/session.ts', lines(20, '// 会话'))
-  write('src/store/cart.ts', lines(20, '// 购物车'))
-  write('tests/cart.test.ts', lines(62, '// 用例'))
+  write('src/store/cart.ts', code['src/store/cart.ts'].before)
+  write('tests/cart.test.ts', code['tests/cart.test.ts'].before)
+  // 项目文件清单里已经有这个按钮，这条对话里它是这一轮才新建的：改之前先拿掉，改动卡片才会标「新建」
+  rmSync(path.join(dir, 'src/components/RestockButton.tsx'), { force: true })
   const before1 = commit('准备')
   write('src/store/session.ts', lines(28, '// 会话（改）'))
   const before = commit('会话')
-  write('src/components/CartBadge.tsx', lines(22, '// 角标（改）'))
-  // 这个文件写成真的代码：工作总结只收材料里原样出现过的代码行，纯注释不算
-  write(
-    'src/components/RestockButton.tsx',
-    Array.from({ length: 9 }, (_, i) => `export const restockStep${i + 1} = ${i + 1}`).join('\n') + '\n',
-  )
-  write('src/store/cart.ts', lines(23, '// 购物车（改）'))
+  write(badge, code[badge].after)
+  write('src/components/RestockButton.tsx', code['src/components/RestockButton.tsx'].after)
+  write('src/store/cart.ts', code['src/store/cart.ts'].after)
   rmSync(path.join(dir, 'tests/cart.test.ts'))
-  write('demo/cart-badge.html', '<!doctype html><title>角标</title><p>购物车角标示例页</p>\n')
+  write('demo/cart-badge.html', '<!doctype html><title>购物车角标 · 示例页</title><p>购物车角标示例页</p>\n')
   write('.archify/cart/rag-pipeline.html', '<!doctype html><title>图</title><p>流程图</p>\n')
   write('docs/角标刷新问题-排查记录.md', '# 角标刷新问题\n\n排查记录。\n')
   write('ui-shots/cart-badge-after.png', TINY_PNG)
   const after = commit('修角标')
   return { dir, refs: { 'demo-before-1': before1, 'demo-before': before, 'demo-after': after } }
+}
+
+/** 两个子对话各自的独立分支：真的建出来，各带一个还没合回 main 的提交（环境弹窗的「n 个没合并」按 git 算） */
+const KID_BRANCHES = ['agent-panel/eslint-rules', 'agent-panel/git-worktree']
+function makeKidWorktrees(repo, git) {
+  const dirs = {}
+  for (const branch of KID_BRANCHES) {
+    const name = branch.split('/').pop()
+    const dir = path.join(path.dirname(repo), 'web-shop-worktrees', name)
+    git('worktree', 'add', '-q', '-b', branch, dir)
+    writeFileSync(path.join(dir, `${name}.md`), `# ${name}\n`)
+    const wt = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' })
+    wt('add', '-A')
+    wt('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', name)
+    dirs[branch] = dir
+  }
+  return dirs
 }
 
 /**
@@ -231,6 +250,7 @@ function makeRepos(home) {
     if (rel === 'code/web-shop') {
       bugWorktree = makeBugWorktree(dir, git)
       cart = makeCartBadgeWorktree(dir, git)
+      cart.kids = makeKidWorktrees(dir, git)
     }
     dirty?.afterCommit(git)
   }
@@ -254,7 +274,7 @@ function toFiles(db) {
     'config/workflows.json': b64(db.workflows),
     'config/project-categories.json': b64(db.projectCategories),
     'config/schedules.json': b64(db.schedules ?? []),
-    'config/global-lessons.json': b64(db.globalLessons ?? []),
+    'config/global-lessons.json': b64({ lessons: db.globalLessons ?? [] }),
     'projects/projects.json': b64(db.projects),
     // 没列出来的文件（服务端自己写的配置、对话日志）原样带回去
     ...db.others,
@@ -293,6 +313,12 @@ async function importData(api, db) {
 }
 
 /** 预置数据里那些项目目录建在哪（分片要往项目里写文件时用，例如给运行日志追加几行） */
+/** 一个像素的 PNG：预置附件要一张真的能解码的图 */
+const ONE_PIXEL_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
+
 export const demoHome = (api) => path.join(api.tmp, 'demo-home')
 
 /**
@@ -304,7 +330,15 @@ export async function seedDemo(api, patch) {
   const home = demoHome(api)
   const cart = makeRepos(home)
   const raw = JSON.parse(readFileSync(SEED, 'utf8'))
-  const db = JSON.parse(shiftDates(JSON.stringify(raw.db), raw.snapshotAt).replaceAll(DEMO_HOME, home))
+  // 预置消息里的附件（/demo/uploads/seed/…）指到数据目录里真的有的文件，不然缩略图和大图都是 404
+  const uploads = path.join(api.dataDir, 'uploads/seed')
+  mkdirSync(uploads, { recursive: true })
+  writeFileSync(path.join(uploads, '报错截图.png'), ONE_PIXEL_PNG)
+  const db = JSON.parse(
+    shiftDates(JSON.stringify(raw.db), raw.snapshotAt)
+      .replaceAll(DEMO_HOME, home)
+      .replaceAll('/demo/uploads/seed', uploads.replaceAll('\\', '/')),
+  )
   fixScheduleDates(db.schedules ?? [], raw.db.schedules ?? [], raw.snapshotAt)
   // 「我不在」：一条自动选过的记录挂在第一个项目对话上，总览上看得到、点「去改」能回到那个对话
   const first = db.tasks.find((x) => x.projectId && !x.parentTaskId && !x.archived)
@@ -319,7 +353,12 @@ export async function seedDemo(api, patch) {
   ;(db.others ??= {})['config/away.json'] = b64({ on: false, since: '', picks: [pick] })
   // 假的提交号和分支目录换成刚建出来的真的
   for (const task of db.tasks) {
-    if (task.worktree?.branch === 'agent-panel/cart-badge') task.worktree.path = cart.dir
+    if (task.worktree?.branch === 'agent-panel/cart-badge') {
+      task.worktree.path = cart.dir
+      // 右栏「改动」里点开文件看的是从这个提交到现在的差异：指到最后一轮动手之前
+      task.baseRef = cart.refs['demo-before']
+    }
+    if (cart.kids[task.worktree?.branch]) task.worktree.path = cart.kids[task.worktree.branch]
     for (const m of task.messages)
       for (const span of m.turnChanges?.spans ?? []) {
         span.from = cart.refs[span.from] ?? span.from
@@ -472,6 +511,8 @@ function addHits(api, db) {
 function addChatDirs(api, db) {
   const chat = db.tasks.find((t) => !t.projectId && t.status === 'done')
   db.tasks.push({ ...structuredClone(chat), id: 'demo-flight', title: '抓网页快照', autoTitle: false })
+  // 每个聊天都有自己的目录（真的聊过就有）：没有的话打开它右栏列文件会报 400
+  for (const t of db.tasks) if (!t.projectId) mkdirSync(path.join(api.dataDir, 'chats', t.id), { recursive: true })
   const dirs = { 'demo-flight': ['snapshot.html', 'assets/app.js'], 'demo-orphan': ['notes.txt'] }
   for (const [id, files] of Object.entries(dirs))
     for (const rel of files) {
@@ -493,7 +534,7 @@ export async function readData(api) {
     workflows: json('config/workflows.json', []),
     projectCategories: json('config/project-categories.json', []),
     schedules: json('config/schedules.json', []),
-    globalLessons: json('config/global-lessons.json', []),
+    globalLessons: json('config/global-lessons.json', {}).lessons ?? [],
     projects: json('projects/projects.json', []),
     tasks: [],
     others: {},

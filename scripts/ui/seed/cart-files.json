@@ -1,0 +1,18 @@
+{
+  "src/components/CartBadge.tsx": {
+    "before": "import { useEffect, useState } from 'react'\n\nexport function CartBadge() {\n  const [count, setCount] = useState(0)\n\n  useEffect(() => {\n    fetch('/api/cart').then((r) => r.json()).then((d) => setCount(d.length))\n  }, [])\n\n  return <span className=\"badge\">{count}</span>\n}\n",
+    "after": "import { useEffect, useState } from 'react'\nimport { useCart } from '../../store/cart'\n\nexport function CartBadge() {\n  const items = useCart()\n  const count = items.reduce((n, item) => n + item.count, 0)\n\n  useEffect(() => {\n    document.title = count > 0 ? `购物车 (${count})` : '商城'\n  }, [count])\n\n  return <span className=\"badge\">{count}</span>\n}\n"
+  },
+  "src/components/RestockButton.tsx": {
+    "before": null,
+    "after": "import { useState } from 'react'\n\nexport function RestockButton({ productId }: { productId: string }) {\n  const [sent, setSent] = useState(false)\n  if (sent) return <button disabled>已登记</button>\n  return (\n    <button onClick={() => setSent(true)}>到货通知我</button>\n  )\n}\n"
+  },
+  "src/store/cart.ts": {
+    "before": "// 第 1 行\n// 第 2 行\n// 第 3 行\n// 第 4 行\n// 第 5 行\n// 第 6 行\n// 第 7 行\n// 第 8 行\n// 第 9 行\n// 第 10 行\n  async add(productId: string, count = 1) {\n    await addToCart(productId, count)\n    const hit = items.find((i) => i.productId === productId)\n    if (hit) hit.count += count\n    else items = [...items, { productId, count }]\n  },\n}\n",
+    "after": "// 第 1 行\n// 第 2 行\n// 第 3 行\n// 第 4 行\n// 第 5 行\n// 第 6 行\n// 第 7 行\n// 第 8 行\n// 第 9 行\n// 第 10 行\n  async add(productId: string, count = 1) {\n    await addToCart(productId, count)\n    const hit = items.find((i) => i.productId === productId)\n    if (hit) hit.count += count\n    else {\n      items = [...items, { productId, count }]\n      notify('cart:changed')\n    }\n  },\n}\n"
+  },
+  "tests/cart.test.ts": {
+    "before": "import { beforeEach, describe, expect, it } from 'vitest'\nimport { cart } from '../../src/store/cart'\n\ndescribe('购物车', () => {\n  beforeEach(() => {\n    cart.clear()\n  })\n\n  it('加购一件商品', async () => {\n    await cart.add('sku-1')\n    expect(cart.items).toHaveLength(1)\n    expect(cart.items[0]).toEqual({ productId: 'sku-1', count: 1 })\n  })\n\n  it('同一件商品加购两次只占一行', async () => {\n    await cart.add('sku-1')\n    await cart.add('sku-1', 2)\n    expect(cart.items).toHaveLength(1)\n    expect(cart.items[0].count).toBe(3)\n  })\n\n  it('不同商品分开记录', async () => {\n    await cart.add('sku-1')\n    await cart.add('sku-2')\n    expect(cart.items).toHaveLength(2)\n    expect(cart.items.map((i) => i.productId)).toEqual(['sku-1', 'sku-2'])\n  })\n\n  it('合计数量按商品累加', async () => {\n    await cart.add('sku-1', 2)\n    await cart.add('sku-2', 3)\n    const total = cart.items.reduce((n, i) => n + i.count, 0)\n    expect(total).toBe(5)\n  })\n\n  it('清空后回到空数组', async () => {\n    await cart.add('sku-1')\n    cart.clear()\n    expect(cart.items).toEqual([])\n  })\n})\n\ndescribe('角标', () => {\n  it('只统计有数量的商品', async () => {\n    await cart.add('sku-1', 0)\n    expect(cart.items.reduce((n, i) => n + i.count, 0)).toBe(0)\n  })\n\n  it('删除后角标归零', async () => {\n    await cart.add('sku-1')\n    cart.remove('sku-1')\n    expect(cart.items).toHaveLength(0)\n  })\n})\n\ndescribe('合计', () => {\n  it('按数量算出总件数', () => {\n    const total = 42\n    expect(total).toBe(42)\n  })\n})\n",
+    "after": null
+  }
+}

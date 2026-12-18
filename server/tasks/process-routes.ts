@@ -13,6 +13,7 @@ import {
   SAMPLE_INTERVAL_MS,
   buildSuggestPrompt,
   cleanableClis,
+  snapshotSince,
   loadHistory,
   processSnapshot,
   summarize,
@@ -28,6 +29,18 @@ import { stopPluginJob } from '../plugins/plugin-tasks.ts'
 /**
  * 停子任务和后台命令、看后台命令输出、对话名下的进程（列出、结束、清理残留、AI 建议）和内存曲线。
  */
+/**
+ * 清理要动的进程，按刚取的这份快照算：带上快照开始查的时刻，比快照还新的进程不当残留
+ * （快照会复用几秒，刚起的 CLI 不在里面）
+ */
+function cleanable(
+  sc: TasksScope,
+  map: Awaited<ReturnType<typeof processSnapshot>>,
+  pick: { taskIds?: ReadonlySet<string> | readonly string[]; only?: number[] },
+) {
+  return cleanableClis({ entries: trackedClis(), map, since: snapshotSince(), aliveTask: sc.taskAlive, ...pick })
+}
+
 export function registerProcessRoutes(sc: TasksScope) {
   /**
    * 终止对话派出的一个子任务（界面上的终止按钮）：还在跑的结束它的 CLI，还在排队的不再开始，
@@ -212,7 +225,7 @@ export function registerProcessRoutes(sc: TasksScope) {
     const body = (await c.req.json().catch(() => ({}))) as { pids?: unknown }
     const only = Array.isArray(body.pids) ? body.pids.filter((x): x is number => Number.isInteger(x)) : []
     const map = await processSnapshot()
-    const { targets, skipped, gone } = cleanableClis({ entries: trackedClis(), map, aliveTask: sc.taskAlive, only })
+    const { targets, skipped, gone } = cleanable(sc, map, { only })
     for (const pid of gone) untrackCliProcess(pid)
     for (const e of targets) killTree(e.pid)
     if (targets.length) await new Promise((r) => setTimeout(r, 1200))
@@ -240,13 +253,7 @@ export function registerProcessRoutes(sc: TasksScope) {
     const only = Array.isArray(body.pids) ? body.pids.filter((x): x is number => Number.isInteger(x)) : []
     const ids = await sc.subtreeIdsOf(tk)
     const map = await processSnapshot()
-    const { targets, skipped, gone } = cleanableClis({
-      entries: trackedClis(),
-      map,
-      aliveTask: sc.taskAlive,
-      taskIds: ids,
-      only,
-    })
+    const { targets, skipped, gone } = cleanable(sc, map, { taskIds: ids, only })
     // 进程已经不在的登记顺手清掉（不算「结束」，界面照样显示成已结束）
     for (const pid of gone) untrackCliProcess(pid)
     for (const e of targets) killTree(e.pid)

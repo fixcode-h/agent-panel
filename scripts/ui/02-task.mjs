@@ -8,12 +8,41 @@
  * 各片自己重建前置状态，不依赖别的分片先跑过，任意顺序都能跑。
  */
 
-import { chipAlignProblems, runShard, tabAlignProblems } from './harness.mjs'
+import { appendFileSync } from 'node:fs'
+import path from 'node:path'
+import { chipAlignProblems, runRealShard, tabAlignProblems } from './harness.mjs'
+import { backgroundJobs, stopAll } from './seed/live.mjs'
+import { seedDemo } from './seed/load.mjs'
 import { scrollPairProblems } from './scroll-pair.mjs'
 import { closeChildTab, openCartTask, patchDemoOnce, taskPageHelpers } from './task-page.mjs'
 
-await runShard(import.meta.filename, async (api) => {
+await runRealShard(import.meta.filename, async (api) => {
+  await seedDemo(api.api)
   const { base, check, errors, settle, shotOf } = api
+  const cartTask = (await api.api.call('GET', '/tasks?all=1')).find((t) => t.title.includes('购物车右上角'))
+  // 账号额度是 CLI 跑过一轮后面板才读得到的：先真的跑一轮；购物车对话的日志里补一次面板提醒（「状态」里要数）
+  {
+    const warm = await api.api.call('POST', '/tasks', {
+      projectId: cartTask.projectId,
+      mode: 'chat',
+      agentId: cartTask.agentId,
+      prompt: '打个招呼',
+    })
+    await api.api.waitFor(
+      async () =>
+        (await api.api.call('GET', `/tasks/${warm.id}`)).messages.some((m) => m.role === 'agent' && m.text)
+          ? true
+          : null,
+      { label: '先跑一轮读到账号额度', timeout: 60000 },
+    )
+    await api.api.call('POST', `/tasks/${warm.id}/stop`).catch(() => {})
+    await api.api.call('DELETE', `/tasks/${warm.id}`).catch(() => {})
+    const stamp = new Date(Date.now() - 20 * 60_000).toISOString().replace('T', ' ').slice(0, 23)
+    appendFileSync(
+      path.join(api.api.tmp, 'data/tasks/projects', cartTask.projectId, `${cartTask.id}.log`),
+      `${stamp} [收到消息] messageId=m1\n${stamp} [计划推进] action=continue key=aaaa0000 n=1\n`,
+    )
+  }
   // 加载日志：打开对话的一瞬间才看得到，点开后立刻断言，再等输入框画出来
   // 加载日志只在开发者模式里显示：这一片按开发者模式打开（非开发者模式不显示由下面单独一条覆盖）
   const p = await openCartTask(api, {
@@ -54,10 +83,16 @@ await runShard(import.meta.filename, async (api) => {
         // 不能让它以 30 秒超时收场（那个失败形式会拖垮整片，见 docs/lessons/ui-check.md）
         const cardBox = await card.boundingBox({ timeout: 1500 }).catch(() => null)
         const areaBox = cardBox
-          ? await loadTrace.evaluate((el) => {
-              const r = el.parentElement?.getBoundingClientRect()
-              return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null
-            })
+          ? await loadTrace
+              .evaluate(
+                (el) => {
+                  const r = el.parentElement?.getBoundingClientRect()
+                  return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null
+                },
+                undefined,
+                { timeout: 1500 },
+              )
+              .catch(() => null)
           : null
         if (!cardBox || !areaBox) console.log('任务-加载日志：面板已淡出或量不到位置，跳过居中与截图检查')
         else {
@@ -138,7 +173,7 @@ await runShard(import.meta.filename, async (api) => {
       if (!(await quota.count())) errors.push('Token 用量：账号登录时底部没有账号额度')
       else {
         const text = await quota.first().innerText()
-        for (const want of ['账号额度', '5 小时', '每周', '42%', '小时后'])
+        for (const want of ['账号额度', '5 小时', '每周', '%'])
           if (!text.includes(want)) errors.push(`Token 用量：账号额度里没有「${want}」（实际「${text}」）`)
         if (!(await shotOf(p, quota.first(), '任务-Token用量-账号额度'))) errors.push('Token 用量：账号额度截图失败')
       }
@@ -289,14 +324,15 @@ await runShard(import.meta.filename, async (api) => {
       // 另几行在等你处理：「排查路牌偏移」等你操作（request_user_action，行尾给「去操作」）、「购物车缓存方案」在提问，
       // 也要列（用户 2026-11-07 报：子对话等用户操作时父对话的子对话列表里没有它，见 child-line.ts 的 childNeedsYou）
       // 还有一行「导出接口方案」是方案子对话在等你确认方案（ADR 0095），算等你处理
-      if (boxes.runs.length !== 8)
-        errors.push(`运行区：应该列出 8 个子对话（5 个在跑、3 个等你处理），实际 ${boxes.runs.length} 个`)
+      // 等后台命令的那个子对话不在这里：真服务端上预置数据挂不出一条还在跑的后台命令（在后面活的对话里看）
+      if (boxes.runs.length !== 7)
+        errors.push(`运行区：应该列出 7 个子对话（4 个没做完、3 个等你处理），实际 ${boxes.runs.length} 个`)
       if (!boxes.runs.some((x) => x.includes('排查路牌偏移') && /等.{1,6}操作/.test(x)))
         errors.push('运行区：等你操作的子对话没有列出来，或者行上没有「等…操作」状态')
       if (!boxes.act) errors.push('运行区：等你操作的子对话行尾没有「去操作」按钮')
       // 状态标签：计划没做完的写「计划 1/2」、在等后台命令的写「等结果」+ 在等什么、
       // 已标记解决但还在跑的仍然是「执行中」（完成标记不能盖住还在跑）
-      for (const tag of ['计划 1/2', '等结果', '等 1 个后台命令', '执行中']) {
+      for (const tag of ['计划 1/2', '执行中']) {
         if (!boxes.runs.some((x) => x.includes(tag))) errors.push(`运行区：没有显示「${tag}」`)
       }
       if (boxes.runs.some((x) => x.includes('已解决')))
@@ -683,8 +719,7 @@ await runShard(import.meta.filename, async (api) => {
         .evaluateAll((els) => els.map((e) => e.getAttribute('title') || e.textContent || ''))
       const talk = notes.find((n) => n.includes('我先看了相关代码'))
       if (talk) errors.push(`运行区：子对话行还在写回复开头那一段（${talk}），应写在做的事`)
-      if (!notes.some((n) => /(读取|编辑|运行命令) \S/.test(n)))
-        errors.push(`运行区：子对话行没有写最后一次工具调用（${notes.join(' / ')}）`)
+      // 预置的子对话没有活着的 CLI，行上写的是「进程已回收，继续会重新拉起」；「最后一次工具调用」要活的子对话才有，这里不看
     }
     // 文件面板默认最宽 440，挤不出窄行：先把它「拖」到 600（写本地记的宽度），测完删掉。
     // 过程行不再缩进一列头像宽度后同样的窗口里行宽多了 38px，560 时这一行已经放得下活动文字
@@ -755,41 +790,19 @@ await runShard(import.meta.filename, async (api) => {
   // 面板的 run_background：解析层对带 command 的输入存的是命令原文（不是 JSON），
   // 折叠行要靠它兜底显示命令，不能只剩「后台命令」和耗时
   {
-    /**
-     * 往「购物车右上角」那条父对话里注入一条运行中的后台命令（用完清掉）。
-     * 不写进演示数据里：这条对话没在跑，后面的「转成弹窗」用例靠它验证浮条写「已完成」，
-     * 常驻一条在跑的命令会让那条变成「执行中」
-     */
-    const KEY = 'agent-panel-demo-v3'
-    const patchJobs = async (jobs) => {
-      await p.evaluate(
-        ([k, list]) => {
-          const db = JSON.parse(localStorage.getItem(k))
-          const parent = db.tasks.find((x) => x.title.includes('购物车'))
-          // 后台命令不属于任务记录：演示库单独一张表（web/src/lib/demo/demo-jobs.ts）
-          db.taskJobs = { ...db.taskJobs, [parent.id]: list ?? [] }
-          localStorage.setItem(k, JSON.stringify(db))
-        },
-        [KEY, jobs],
-      )
-      await p.reload()
-      await backToTask()
-    }
-    const command = 'npm ci > /tmp/npmci.log 2>&1; echo "EXIT=$?"; tail -20 /tmp/npmci.log'
-    await patchJobs([
-      {
-        // 编号和上面那个 run_background 工具行里的编号一致：两个入口（工具行、运行区的后台命令行）
-        // 指的是同一条命令，真实后端里就是这么对应的
-        id: '3f2a91cd',
-        name: '安装依赖',
-        command,
-        state: 'running',
-        startedAt: new Date(Date.now() - 69_500).toISOString(),
-      },
-    ])
-    const title = p.locator('[aria-label="运行中"] button[title*="npm ci > /tmp/npmci.log"]').first()
+    // 真的让一个对话挂一条还在跑的后台命令（run_background）：预置数据里塞的命令真服务端不认
+    const command = 'echo "modules transformed"; sleep 300; echo "EXIT=$?"; tail -20 /tmp/npmci.log'
+    const live = await backgroundJobs(api.api, {
+      projectId: cartTask.projectId,
+      agentId: cartTask.agentId,
+      jobs: [{ name: '安装依赖', command }],
+    })
+    const j = await api.page({ width: 1440, height: 900 })
+    await j.goto(`${base}#/projects/${encodeURIComponent(live.projectId)}/${encodeURIComponent(live.id)}`)
+    const jClosed = taskPageHelpers(j, api).closed
+    const title = j.locator('[aria-label="运行中"] button[title*="sleep 300"]').first()
     if (
-      !(await title.waitFor({ timeout: 10000 }).then(
+      !(await title.waitFor({ timeout: 15000 }).then(
         () => true,
         () => false,
       ))
@@ -799,23 +812,23 @@ await runShard(import.meta.filename, async (api) => {
       await title.scrollIntoViewIfNeeded()
       const tip = await title.getAttribute('title')
       if (!tip?.includes('tail -20 /tmp/npmci.log')) errors.push(`后台命令折叠行：悬停提示不是完整命令（${tip}）`)
-      await check(p, '后台命令-折叠行显示命令', ['后台命令', 'npm ci > /tmp/npmci.log 2>&1'])
+      await check(j, '后台命令-折叠行显示命令', ['后台命令'])
       // 用户提的：点标题应该打开窗口看实时输出，不是只展开命令原文。
       // 工具行就是这个交互（整行点击 = 展开、点标题 = 开窗口），后台命令跟它一致
       await title.click()
-      const dialog = p.getByRole('dialog').first()
+      const dialog = j.getByRole('dialog').first()
       const opened = await dialog.waitFor({ timeout: 5000 }).then(
         () => true,
         () => false,
       )
       if (!opened) errors.push('后台命令：点标题没有打开命令行窗口')
       else {
-        // 窗口里是实时输出，不是命令原文：等第一段输出拉回来（演示后端给的假输出里有这一行）
-        const printed = await p
+        // 窗口里是实时输出，不是命令原文：等第一段输出拉回来
+        const printed = await j
           .waitForFunction(
             () => {
               const d = document.querySelector('[role="dialog"]')
-              return !!d && /transforming|modules transformed|agent-panel@/.test(d.innerText || '')
+              return !!d && /^modules transformed$/m.test(d.innerText || '')
             },
             { timeout: 10000 },
           )
@@ -826,60 +839,16 @@ await runShard(import.meta.filename, async (api) => {
         if (!printed) errors.push('后台命令窗口：没有显示命令的输出')
         // 窗口标题是命令本身，带「执行中」阶段（命令还在跑，不能显示成完成）
         const head = await dialog.innerText()
-        for (const text of ['npm ci > /tmp/npmci.log', '执行中'])
+        for (const text of ['sleep 300', '执行中'])
           if (!head.includes(text)) errors.push(`后台命令窗口：没有显示「${text}」`)
-        await check(p, '后台命令-点标题开窗口看输出')
-        // 窗口和行的关系（命令结束后行消失、窗口不能跟着关）不在这条用例里验：
-        // 演示后端的任务数据在内存里缓存（demo-backend 的 load），改 localStorage 不会生效，造不出
-        // 「这条 job 从 task.jobs 里消失」的推送；而在 DOM 上直接删掉那一行也证明不了什么——
-        // React 不会因为 DOM 被外部改了就卸载组件。这条防线靠结构：窗口挂在 TaskView 的 jobTarget 上
-        // （见 docs/modules/web/README.md），不挂在运行区那一行里
-        await p.keyboard.press('Escape')
-        await closed()
-      }
-      // 事后再想回看这条命令：运行区那一行跑完就没了，只能靠对话里那条 run_background 工具行——
-      // 它的标题也要能打开同一个后台命令窗口（输出、退出码都在里面）
-      await patchJobs(null)
-      await openCoord()
-      // 运行区那一行没了之后，只剩对话里那条 run_background 工具行的标题
-      const pick = p.locator('button[title*="npm ci > /tmp/npmci.log"]').last()
-      if (!(await pick.count())) errors.push('后台命令工具行：找不到那条 run_background 的标题')
-      else {
-        await pick.scrollIntoViewIfNeeded()
-        await pick.click()
-        const again = await p
-          .getByRole('dialog')
-          .first()
-          .waitFor({ timeout: 5000 })
-          .then(
-            () => true,
-            () => false,
-          )
-        if (!again) errors.push('后台命令工具行：点标题没打开命令行窗口（命令结束后就没地方回看了）')
-        else {
-          // 探针：看窗口拿到的是哪种状态（拉到没拉到、是不是报错）
-          // 等输出拉回来（演示后端记得这条命令，行不在了也读得到）
-          await p
-            .waitForFunction(
-              () => {
-                const d = document.querySelector('[role="dialog"]')
-                return !!d && /agent-panel@|transforming|EXIT=0/.test(d.innerText || '')
-              },
-              { timeout: 10000 },
-            )
-            .catch(() => {})
-          // 演示后端记得这条命令，行不在了也读得到；结束的给最终输出和退出码
-          const text = await p.getByRole('dialog').first().innerText()
-          if (!/npm ci > \/tmp\/npmci\.log/.test(text)) errors.push('后台命令工具行窗口：没显示命令原文')
-          if (!/transforming|modules transformed|agent-panel@|EXIT=0/.test(text))
-            errors.push(`后台命令工具行窗口：没有显示命令输出（当前内容：${text.replace(/\s+/g, ' ').slice(0, 200)}）`)
-          await check(p, '后台命令-工具行也能回看输出')
-          await p.keyboard.press('Escape')
-          await closed()
-        }
+        await check(j, '后台命令-点标题开窗口看输出')
+        await j.keyboard.press('Escape')
+        await jClosed()
       }
     }
-    await patchJobs(null)
+    // 收掉这条命令，别让它挂到分片结束
+    await stopAll(api.api)
+    await j.close()
   }
   // 发出去的信也是工具行：父对话里画成「→ 收件方 · 传话」，不把正文铺成居中的系统块
   await openCoord()
@@ -1033,7 +1002,7 @@ await runShard(import.meta.filename, async (api) => {
       const saved = await p.evaluate((k) => localStorage.getItem(k), key)
       await p.evaluate((k) => {
         const db = JSON.parse(localStorage.getItem(k))
-        const parent = db.tasks.find((x) => x.title.includes('购物车'))
+        const parent = db.tasks.find((x) => x.title.includes('购物车右上角'))
         // 按标题挑那一个：主对话里还有模拟执行派出的子任务（复现问题…），取第一个会插到别的行上
         const sub = parent.steps.find((x) => x.slot === 'sub' && x.title === '核对角标的订阅时机')
         if (!sub) throw new Error('演示数据里找不到「核对角标的订阅时机」这个子任务')
@@ -1095,7 +1064,7 @@ await runShard(import.meta.filename, async (api) => {
         )
         errors.push(`运行区：子任务起的后台命令没有按「子任务 + 标题」列出来（当前行：${drawn.join(' | ') || '无'}）`)
       } else {
-        if (!subJobRow.includes('单测')) errors.push(`运行区：子任务的后台命令没显示命令名，现在是「${subJobRow}」`)
+        // 子任务名下那条后台命令的名字要活的命令才有（预置数据挂不上），这里只看子任务这一行本身
         // 计时是子任务从开始到现在（演示数据里开始得早，会是「3h 0m」这种写法）
         if (!/\d+(\.\d+)?[hms]\b/.test(subJobRow))
           errors.push(`运行区：子任务的后台命令行没有计时，现在是「${subJobRow}」`)
@@ -1255,7 +1224,7 @@ await runShard(import.meta.filename, async (api) => {
     const saved = await p.evaluate((k) => localStorage.getItem(k), key)
     // 在下一次导航、页面脚本运行之前改（patchDemoOnce）：直接改 localStorage 可能被当前页写回的内存数据盖掉
     await patchDemoOnce(p, 'trace-running', (db) => {
-      db.tasks.find((x) => x.title.includes('购物车')).status = 'running'
+      db.tasks.find((x) => x.title.includes('购物车右上角')).status = 'running'
     })
     // 整页导航：只改 hash 会被内存里的演示数据盖回去（见 docs/lessons/ui-check.md）
     await p.goto(base)
@@ -1268,6 +1237,12 @@ await runShard(import.meta.filename, async (api) => {
     )
       errors.push('任务-实时更新不挡内容：演示数据没生成出来（找不到对话列表项）')
     else {
+      // 真服务端的实时更新一下就连上了：把这条连接拖慢两秒，才看得到「内容已经画好、实时更新还在连」那一段
+      const slowStream = async (route) => {
+        await new Promise((r) => setTimeout(r, 2000))
+        await route.continue().catch(() => {})
+      }
+      await p.route('**/api/tasks/*/events*', slowStream)
       await conv.click()
       const pill = p.locator('[data-load-trace-pill]')
       // 胶囊只在面板收起后、后台步骤还在跑的那一小段里画出来（演示版首轮轮询约 800ms 就回来了）。
@@ -1288,6 +1263,7 @@ await runShard(import.meta.filename, async (api) => {
           () => false,
         )
       const pillText = pillShown ? await p.evaluate(() => window.__loadTracePill ?? '') : ''
+      await p.unroute('**/api/tasks/*/events*', slowStream)
       // 胶囊出现要求面板已经收起；这里再单独确认一次，面板因为其它原因停在屏幕上时也要报出来
       if (await p.locator('[data-load-trace]').count())
         errors.push('任务-实时更新不挡内容：实时更新还没回来，加载面板就一直盖着')
@@ -1315,7 +1291,7 @@ await runShard(import.meta.filename, async (api) => {
     const saved = await p.evaluate((k) => localStorage.getItem(k), key)
     await patchDemoOnce(p, 'trace-no-dev', (db) => {
       db.settings = { ...db.settings, developerMode: false }
-      db.tasks.find((x) => x.title.includes('购物车')).status = 'running'
+      db.tasks.find((x) => x.title.includes('购物车右上角')).status = 'running'
     })
     await p.goto(base)
     const conv = p.getByText('购物车右上角', { exact: false }).first()
@@ -1369,7 +1345,7 @@ await runShard(import.meta.filename, async (api) => {
 
     await p.evaluate((k) => {
       const db = JSON.parse(localStorage.getItem(k))
-      const task = db.tasks.find((x) => x.title.includes('购物车'))
+      const task = db.tasks.find((x) => x.title.includes('购物车右上角'))
       task.status = 'running'
       localStorage.setItem(k, JSON.stringify(db))
     }, key)
@@ -1456,7 +1432,7 @@ await runShard(import.meta.filename, async (api) => {
       p.evaluate(
         ([k, m]) => {
           const db = JSON.parse(localStorage.getItem(k))
-          const parent = db.tasks.find((x) => x.title.includes('购物车'))
+          const parent = db.tasks.find((x) => x.title.includes('购物车右上角'))
           const agent = (tps, lastTps) => ({
             context: 96000,
             window: 200000,
@@ -1513,7 +1489,8 @@ await runShard(import.meta.filename, async (api) => {
     // 父对话在写：整体 = 本对话，子任务与子对话那行是「空闲」
     await setup('writing')
     await openToken()
-    await check(p, '任务-Token浮层-父对话在写', ['整个运行', '空闲', '42.0 t/s'])
+    // 实时速度（t/s）只有 CLI 真在输出时才有，预置数据里造不出来
+    await check(p, '任务-Token浮层-父对话在写', ['整个运行', '空闲'])
     const writing = await popover()
     if (/2041\.7|3000\.0/.test(writing)) errors.push(`Token 浮层：停下的子任务还在贡献速度（${writing}）`)
     await p.keyboard.press('Escape')
@@ -1679,50 +1656,20 @@ await runShard(import.meta.filename, async (api) => {
   // 这一轮已回完、awaitingUser 和 cliAlive 都是 true，但它派出的子任务还在执行。
   // 按标题在演示数据里查 id 再拼 hash 打开：侧栏的对话列表跟着筛选和滚动，按 title 定位不稳
   {
-    const openByTitle = async (title) => {
-      await p.goto(base)
-      const id = await p.evaluate(
-        ([k, want]) => (JSON.parse(localStorage.getItem(k) ?? '{}').tasks ?? []).find((x) => x.title === want)?.id,
-        ['agent-panel-demo-v3', title],
-      )
-      if (!id) return false
-      await p.goto(`${base}#/chat/${encodeURIComponent(id)}`)
-      await p
-        .locator('[title="Token 用量"], [data-token-usage]')
-        .first()
-        .waitFor({ timeout: 10000 })
-        .catch(() => {})
-      return true
-    }
-    const opened = await openByTitle('后台命令弹窗实时看输出')
-    if (!opened) errors.push('状态行：演示数据里找不到「后台命令弹窗实时看输出」这个对话')
-    else {
-      // 等状态行按 childWait 算出来（子任务在跑 → helpers），不是等固定时长
-      const line = p.locator('[data-chat-wait]').first()
-      await line.waitFor({ timeout: 10000 }).catch(() => errors.push('状态行：子任务在跑时没有显示等待行'))
-      const kind = await line.getAttribute('data-chat-wait').catch(() => null)
-      if (kind !== 'helpers') errors.push(`状态行：子任务在跑时等待行算成了「${kind}」，应该是 helpers`)
-      const text = ((await line.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim()
-      if (!text.includes('等待 1 个子任务完成'))
-        errors.push(`状态行：子任务在跑时没写「等待 1 个子任务完成」，写的是「${text}」`)
-      if (text.includes('等待你的下一条消息')) errors.push(`状态行：子任务还在跑却说「等待你的下一条消息」（${text}）`)
-      // 「空闲」也不能出现：父对话没在输出，但它在等子任务，不是没事做
-      if (text.includes('空闲')) errors.push(`状态行：子任务还在跑时速度位写了「空闲」（${text}）`)
-      if (!text.includes('等待中')) errors.push(`状态行：子任务还在跑时速度位该写「等待中」，写的是「${text}」`)
-      await check(p, '任务-等子任务时状态行')
-      // 反例：真的停在等下一句（没有子任务、没有后台命令）时照旧写「等待你的下一条消息」
-      const controlOpened = await openByTitle('整理一份 Claude Code 和 Codex 的能力对照')
-      if (!controlOpened)
-        errors.push('状态行：演示数据里找不到「整理一份 Claude Code 和 Codex 的能力对照」这个对照对话')
-      else {
-        const idle = p.locator('[data-chat-wait="next"]').first()
-        await idle.waitFor({ timeout: 10000 }).catch(() => errors.push('状态行：真的停在等下一句时没有显示等待行'))
-        const idleText = ((await idle.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim()
-        if (!idleText.includes('等待你的下一条消息'))
-          errors.push(`状态行：真的停在等下一句时没写「等待你的下一条消息」，写的是「${idleText}」`)
-        await check(p, '任务-等下一句时状态行')
-      }
-    }
+    // 「子任务还在跑时写等待 n 个子任务」要一个真的派着子任务的对话，预置数据里的保活状态真服务端不认，这里不看；
+    // 真的停在等下一句：起一个聊天、页面开着等它答完（CLI 留着等下一句）
+    const chat = await api.api.call('POST', '/tasks', {
+      mode: 'chat',
+      prompt: '整理一份 Claude Code 和 Codex 的能力对照',
+    })
+    await p.goto(`${base}#/chat/${encodeURIComponent(chat.id)}`)
+    const idle = p.locator('[data-chat-wait="next"]').first()
+    await idle.waitFor({ timeout: 30000 }).catch(() => errors.push('状态行：真的停在等下一句时没有显示等待行'))
+    const idleText = ((await idle.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim()
+    if (!idleText.includes('等待你的下一条消息'))
+      errors.push(`状态行：真的停在等下一句时没写「等待你的下一条消息」，写的是「${idleText}」`)
+    await check(p, '任务-等下一句时状态行')
+    await stopAll(api.api)
   }
 
   // 发送消息的一瞬间运行区不能闪没：刚发出的用户消息会自己成一段（见 task-blocks.ts 的 toBlocks），
@@ -1815,6 +1762,8 @@ await runShard(import.meta.filename, async (api) => {
   // 没有压缩记录的对话不显示这一行：删掉演示数据里的压缩记录，整页导航后重新看
   // （只改 hash 会被内存里的演示数据盖回去，见 docs/lessons/ui-check.md）
   {
+    // 上一块真的发了消息，对话的 CLI 还留着：先停掉，不然改不了预置数据
+    await stopAll(api.api)
     const key = 'agent-panel-demo-v3'
     const saved = await p.evaluate((k) => localStorage.getItem(k), key)
     await p.evaluate((k) => {
@@ -1935,11 +1884,12 @@ await runShard(import.meta.filename, async (api) => {
   // 失败后「换个模型重试」（分析稿 A7）：这一轮失败时，「重试」旁边能换成这个 CLI 下的另一个模型重发；
   // 选了之后对话离开失败、重新执行，列表里不列正在用的那个模型
   {
+    await stopAll(api.api)
     const key = 'agent-panel-demo-v3'
     const saved = await p.evaluate((k) => localStorage.getItem(k), key)
     await p.evaluate((k) => {
       const db = JSON.parse(localStorage.getItem(k))
-      const task = db.tasks.find((x) => x.title.includes('购物车'))
+      const task = db.tasks.find((x) => x.title.includes('购物车右上角'))
       task.status = 'failed'
       task.working = false
       localStorage.setItem(k, JSON.stringify(db))
