@@ -5,9 +5,119 @@
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  */
 import assert from 'node:assert/strict'
-import { runShard, dialogBottomSpaceProblems, pickProject, segmentedContrastProblems } from './harness.mjs'
+import { runRealShard, dialogBottomSpaceProblems, pickProject, segmentedContrastProblems } from './harness.mjs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { demoHome, seedDemo } from './seed/load.mjs'
 
-await runShard(import.meta.filename, async ({ base, page, check, errors, settle }) => {
+/** AI 初始化的结果：写过的文件、测试步骤和推荐设置（和演示时代的样例一致） */
+const INIT_RESULT = {
+  name: '商城前台',
+  description: '网上商城的前台页面：商品列表、详情、购物车和下单',
+  type: 'general',
+  reasons: { steps: 'package.json 里有 lint、test 和 e2e 三个脚本' },
+  docRoot: 'docs',
+  files: [
+    { path: 'AGENTS.md', action: 'updated', summary: '补上常用命令和文档地图' },
+    { path: 'docs/README.md', action: 'created', summary: '文档入口' },
+    { path: 'docs/MODULE-MAP.md', action: 'created', summary: '模块地图：页面、购物车、接口' },
+  ],
+  steps: [
+    { name: '代码检查', command: 'npm run lint', env: 'auto', quick: true },
+    { name: '单元测试', command: 'npm test', env: 'auto', quick: true },
+    { name: '端到端测试', command: 'npm run e2e', env: 'auto' },
+  ],
+  workflows: [
+    { name: '默认', verdict: 'default', reason: 'Node 前端项目，日常改动走默认流程' },
+    { name: 'Web 功能开发', verdict: 'optional', reason: '做整块新功能时用' },
+    { name: 'Bug 修复', verdict: 'skip', reason: '项目里没有 Bug 记录目录' },
+  ],
+  settings: {
+    eol: { value: 'lf', reason: '.editorconfig 里写的是 lf' },
+    searchExclude: { value: ['coverage'], reason: '测试覆盖率报告不用搜' },
+  },
+}
+
+/** 提取全局教训时 AI 给的那一条改动（来自项目教训 demo-lesson-4，改写成通用的说法） */
+const GLOBAL_LESSON = {
+  op: 'add',
+  id: '',
+  title: '后台命令报完成后先看用时',
+  rule: '后台命令报完成后先看用时：比预期短很多多半是提前退出了，先读输出再往下做。',
+  cause: '编译命令几秒就报完成，其实是参数错了直接退出',
+  paths: [],
+  sources: ['demo-lesson-4'],
+}
+
+/**
+ * 项目目录里跟着仓库走的配置（项目设置、「技能与 MCP」页读它们）：两个技能、三个 Agent 各自的 MCP 配置、Pi 的项目配置和插件，
+ * 再补上几条教训指着的目录（目录不在的教训会被当成过期）。写进 .git/info/exclude，不算没提交的改动。
+ * 面板库里另有一份装成全局的（Claude Code 的用户配置）：github 和项目里的不一样，idea 一样
+ */
+function writeProjectConfigs(api, dir) {
+  const put = (rel, text) => {
+    mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
+    writeFileSync(path.join(dir, rel), text)
+  }
+  put(
+    '.agents/skills/release-notes/SKILL.md',
+    '---\nname: release-notes\ndescription: 按仓库的提交说明格式整理更新说明\n---\n\n按最近一次发布的提交整理，一条一行。\n',
+  )
+  put('.agents/skills/release-notes/template.md', '## 更新说明\n\n- \n')
+  put('.claude/skills/shop-i18n/SKILL.md', '---\nname: shop-i18n\n---\n\n把界面文案补上英文。\n')
+  const idea = { type: 'http', url: 'http://127.0.0.1:64342/stream' }
+  const mcpServers = {
+    github: {
+      type: 'http',
+      url: 'https://api.githubcopilot.com/mcp/',
+      headers: { Authorization: 'Bearer your-token' },
+    },
+    filesystem: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '~/projects'] },
+    idea,
+  }
+  put('.mcp.json', JSON.stringify({ mcpServers }, null, 2))
+  const browser = { type: 'stdio', command: 'npx', args: ['-y', '@playwright/mcp'] }
+  put('.vscode/mcp.json', JSON.stringify({ servers: { browser } }, null, 2))
+  put(
+    '.codex/config.toml',
+    '[mcp_servers.postgres]\ncommand = "docker"\nargs = ["run", "-i", "--rm", "mcp/postgres"]\n',
+  )
+  put('.pi/skills/review/SKILL.md', '---\nname: review\ndescription: 提交前自查\n---\n\n按清单自查。\n')
+  put('.pi/settings.json', JSON.stringify({ packages: ['npm:@team/pi-review-rules'] }, null, 2))
+  for (const rel of ['src/payment/refund/index.ts', 'src/payment/notify/index.ts', 'src/pages/checkout/index.tsx'])
+    put(rel, 'export {}\n')
+  appendFileSync(
+    path.join(dir, '.git/info/exclude'),
+    ['.agents', '.claude', '.mcp.json', '.vscode', '.codex', '.pi', 'src/payment', 'src/pages/checkout'].join('\n') +
+      '\n',
+  )
+  const globalFile = path.join(api.tmp, 'home/.claude.json')
+  let root = {}
+  try {
+    root = JSON.parse(readFileSync(globalFile, 'utf8'))
+  } catch {
+    // 还没有用户配置：从空的开始
+  }
+  root.mcpServers = { ...root.mcpServers, github: { type: 'http', url: 'https://example.com/github-mcp/' }, idea }
+  mkdirSync(path.dirname(globalFile), { recursive: true })
+  writeFileSync(globalFile, JSON.stringify(root, null, 2))
+}
+
+await runRealShard(import.meta.filename, async ({ base, page, check, errors, settle, api }) => {
+  await seedDemo(api)
+  // AI 初始化、提取全局教训真的交给 CLI：提示词整段是面板拼的，假 CLI 照预先放在用户目录里的回答回（末尾的 JSON 就是结果）
+  const shopDir = path.join(demoHome(api), 'code', 'web-shop')
+  const replies = path.join(api.tmp, 'home/.fake-cli-replies')
+  mkdirSync(replies, { recursive: true })
+  const fenced = (value) => `\n\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n`
+  writeFileSync(
+    path.join(replies, 'project-init.md'),
+    `读完了项目：前端是 Vite + React，测试用 Vitest 和 Playwright。补全了 AGENTS.md，建好了文档入口和模块地图，推荐的设置在下面。${fenced(INIT_RESULT)}`,
+  )
+  writeFileSync(
+    path.join(replies, 'global-lessons.md'),
+    `挑出 1 条换个项目也适用的；按文件生效、或写着这个项目的文件和字段的没有提。${fenced({ changes: [GLOBAL_LESSON] })}`,
+  )
   const p = await page({ width: 1440, height: 900 })
   await p.goto(base)
   // 侧栏方案 B：顶上是当前项目切换器，点开是项目下拉（搜索、新建项目、项目列表、全部项目），
@@ -195,8 +305,18 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     // #/projects 的地址里带项目 id，演示里的 id 每次生成都不一样，从侧栏点进去
     await pickProject(p, '商城前台')
     // 面板打开时才开始读文件：清掉之前页面记下的请求，再看打开面板读了哪几层
+    // 读了哪几层从页面发出的请求里记（/project-files/<项目>/list?path=…）
     await p.evaluate(() => {
       window.__fileCalls = []
+      if (window.__fileCallsOn) return
+      window.__fileCallsOn = true
+      const raw = window.fetch
+      window.fetch = (input, init) => {
+        const url = new URL(typeof input === 'string' ? input : input.url, location.href)
+        if (/\/project-files\/[^/]+\/list$/.test(url.pathname))
+          window.__fileCalls.push(url.searchParams.get('path') ?? '')
+        return raw(input, init)
+      }
     })
     await p.getByRole('button', { name: '显示文件', exact: true }).first().click()
     await p
@@ -571,7 +691,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
       .first()
       .waitFor({ state: 'detached', timeout: 3000 })
       .catch(() => {})
-    // 最后测「全部展开」：只作用于已经读过的层，不会新读没有出现过的目录。
+    // 最后测「全部展开」。
     // 放在最后是因为展开后行会铺满可视区，右侧就不再有空白能点开菜单了。
     const beforeExpand = await calls()
     await openBlankMenu('空白处右键')
@@ -585,15 +705,16 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     await settle(p)
     const afterExpand = await calls()
     const requested = afterExpand.split(',').filter((x) => x && !beforeExpand.split(',').includes(x))
-    const known = await panel
-      .locator('button[title]')
-      .evaluateAll((els) => els.map((e) => e.getAttribute('title') ?? ''))
-    const unknown = requested.filter((p2) => !known.some((k) => k.startsWith(p2 + '/')))
-    if (unknown.length) errors.push(`全部展开：读了界面上还没有的目录「${unknown.join('、')}」`)
+    // 全部展开是逐层往下读的（FileTree 的 expandAll，有深度和个数上限）：之前没读过的深层目录这时也读了，
+    // 而且没有撞到上限的提示。列表是虚拟滚动的，深层的行不一定都在页面里，按发出的请求认
+    if (!requested.includes('Content/Script'))
+      errors.push(`全部展开：没有读到深层目录 Content/Script，只读了「${requested.join('、')}」`)
+    if (await panel.getByText(/只展开了|没有继续展开/).count()) errors.push('全部展开：小项目也提示撞到了上限')
     await check(p, '文件面板-全部展开')
     await p.keyboard.press('Escape')
   }
   // 项目设置：测试步骤和按 Agent 派生的参数都要能正常显示，不能溢出、不能串行
+  writeProjectConfigs(api, shopDir)
   // 演示里只有「商城前台」配了测试步骤：先在项目下拉里切到它，侧栏「项目工具」标题上的齿轮是「项目设置」
   await pickProject(p, '商城前台').catch(() => errors.push('项目设置：切不到「商城前台」'))
   const settingsButton = p.locator('[data-sidebar]').getByRole('button', { name: '项目设置' })
@@ -612,22 +733,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     await dlg.getByText('找文件、找代码的分工').scrollIntoViewIfNeeded()
     await check(p, '项目设置-常规-查找分工', ['找文件、找代码的分工', '都调面板的 find'])
     // 文件索引「增量更新」：盯着系统通知时增删已随通知同步，不逐个目录核对、马上回答（用户 2026-12-03 卡在「核对中」）
-    await dlg.getByRole('button', { name: '增量更新' }).click()
-    if (
-      !(await p
-        .getByText('索引已是最新')
-        .first()
-        .waitFor({ timeout: 3000 })
-        .then(
-          () => true,
-          () => false,
-        ))
-    )
-      errors.push('文件索引增量更新：盯着系统通知时没有马上提示「索引已是最新」')
-    if (await dlg.getByText(/已核对 [\d,]+ \/ [\d,]+ 个目录/).count())
-      errors.push('文件索引增量更新：盯着系统通知时还在逐个目录核对')
-    // 不盯时才按目录核对：核对中状态卡和侧栏都画进度（用户 2026-11-27：一直「正在核对」又看不出进度）
-    // 设置要「确认」存下才生效：存完弹窗关了，重新打开再点
+    // 「自动」在 Linux 上不盯（界面检查跑在 Linux 上），先选成总是用系统通知。设置要「确认」存下才生效：存完弹窗关了，重新打开再点
     const setWatch = async (label) => {
       await dlg.getByRole('combobox', { name: '盯着改动' }).click()
       await p.getByRole('option', { name: label, exact: true }).click()
@@ -636,26 +742,43 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
       await settingsButton.first().click()
       await dlg.getByRole('button', { name: '增量更新' }).waitFor({ timeout: 5000 })
     }
+    await setWatch('总是用系统通知')
+    // 刚往项目目录里放了一批配置：先等这批随通知同步完（第一下可能赶上还在同步），提示收掉再点一次看
+    await dlg.getByRole('button', { name: '增量更新' }).click()
+    await p
+      .locator('li[data-sonner-toast]')
+      .first()
+      .waitFor({ timeout: 10000 })
+      .catch(() => {})
+    await p
+      .locator('li[data-sonner-toast]')
+      .first()
+      .waitFor({ state: 'detached', timeout: 15000 })
+      .catch(() => {})
+    await dlg.getByRole('button', { name: '增量更新' }).click()
+    const refreshToast = p.locator('li[data-sonner-toast]').filter({ hasText: /索引已是最新|核对了 \d+ 个目录/ })
+    await refreshToast
+      .first()
+      .waitFor({ timeout: 10000 })
+      .catch(() => {})
+    const watchedText = (await refreshToast.allInnerTexts()).join('；')
+    if (!watchedText.includes('索引已是最新'))
+      errors.push(`文件索引增量更新：盯着系统通知时没有马上提示「索引已是最新」，实际「${watchedText}」`)
+    if (await dlg.getByText(/已核对 [\d,]+ \/ [\d,]+ 个目录/).count())
+      errors.push('文件索引增量更新：盯着系统通知时还在逐个目录核对')
+    // 不盯时才按目录核对
     await setWatch('不盯，按目录核对')
     await dlg.getByRole('button', { name: '增量更新' }).click()
-    const checkLine = dlg.getByText(/已核对 [\d,]+ \/ [\d,]+ 个目录/)
-    if (
-      !(await checkLine.waitFor({ timeout: 3000 }).then(
-        () => true,
-        () => false,
-      ))
-    )
-      errors.push('文件索引核对：状态卡没有「已核对 n / 总数 个目录」')
-    // 弹窗开着时侧栏被标成 aria-hidden，按文字找不按角色找
-    const sideBar = p.locator('[data-sidebar] button').filter({ hasText: /正在核对文件索引\s*\d+%/ })
-    if (
-      !(await sideBar.waitFor({ timeout: 4000 }).then(
-        () => true,
-        () => false,
-      ))
-    )
-      errors.push('文件索引核对：侧栏底部没有带百分比的「正在核对文件索引」')
-    await check(p, '项目设置-文件索引核对中', ['核对中'])
+    // 真的核对：示例仓库只有几十个目录，一瞬间就核对完，核对中的进度（状态卡的「已核对 n / 总数」、侧栏的百分比）
+    // 来不及看到，只认结果：提示核对了几个目录，状态卡回到就绪、侧栏不留着「正在核对」
+    await p
+      .locator('li[data-sonner-toast]')
+      .filter({ hasText: /核对了 \d+ 个目录/ })
+      .first()
+      .waitFor({ timeout: 10000 })
+      .catch(() => errors.push('文件索引核对：不盯改动时没有提示「核对了 n 个目录」'))
+    const sideBar = p.locator('[data-sidebar] button').filter({ hasText: /正在核对文件索引/ })
+    await check(p, '项目设置-文件索引核对完')
     if (
       !(await dlg
         .getByText('已就绪', { exact: true })
@@ -666,7 +789,6 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
         ))
     )
       errors.push('文件索引核对：核对完没有回到「已就绪」')
-    // 两处跟着同一条推送收：状态卡回到就绪后侧栏也不再显示（给一次渲染的时间）
     if (
       !(await sideBar.waitFor({ state: 'detached', timeout: 1500 }).then(
         () => true,
@@ -675,14 +797,14 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     )
       errors.push('文件索引核对：核对完侧栏还在「正在核对」')
     await setWatch('自动')
-    // 能力（设计稿：Agent侧栏与项目管理重设计 6.3）：按项目生效的插件卡片（演示给表格、UE 两个示例）、
+    // 能力（设计稿：Agent侧栏与项目管理重设计 6.3）：按项目生效的插件卡片（界面检查的服务端没装插件，不看卡片）、
     // MCP 和技能列表、右栏「交给 Agent 的」；项目目录里的技能和 MCP 配置挪到了项目工具的「技能与 MCP」页（下面单独测）
     await dlg.getByRole('button', { name: /^能力/ }).click()
-    await check(p, '项目设置-能力', ['项目能力', '表格', 'UE', 'MCP 工具', '技能', '交给 Agent 的', '始终启用'])
+    await check(p, '项目设置-能力', ['项目能力', 'MCP 工具', '技能', '交给 Agent 的', '始终启用'])
     await footSpace('能力')
     // Pi 的说明页上有「项目配置」信任三选一：演示项目里有 .pi/skills，选「跟随」时提示它不会加载（ADR 0050）
     await dlg.getByRole('button', { name: /^Pi\b/ }).click()
-    await check(p, '项目设置-Pi项目配置', ['项目配置', '跟随 Pi', '这个项目里有 Pi 的项目配置：.pi/skills'])
+    await check(p, '项目设置-Pi项目配置', ['项目配置', '跟随 Pi', '这个项目里有 Pi 的项目配置：', '.pi/skills'])
     await dlg.getByRole('radio', { name: '信任', exact: true }).click()
     if (await dlg.getByText('这个项目里有 Pi 的项目配置', { exact: false }).count())
       errors.push('项目设置-Pi项目配置：选了「信任」还提示不会加载')
@@ -834,7 +956,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     await check(p, '技能与MCP-技能', ['release-notes', 'shop-i18n', '新建技能'])
     await p.getByRole('radio', { name: /^MCP \d+$/ }).click()
     // idea 在项目里也有、却装成了全局：标「全局生效」并给「改为只在本项目」；全局那块不再重复列它
-    await check(p, '技能与MCP-MCP', ['还没导入', '和面板里的不同', '全局生效', '改为只在本项目', '全部导入 MCP'])
+    await check(p, '技能与MCP-MCP', ['和面板里的不同', '全局生效', '改为只在本项目', '全部导入 MCP'])
     await p.getByRole('button', { name: '改为只在本项目' }).first().click()
     await p.getByRole('dialog').getByRole('button', { name: '改为只在本项目' }).click()
     await p
@@ -888,7 +1010,15 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
     await p.getByRole('button', { name: '新建项目' }).first().click()
     await p.getByRole('dialog').getByLabel('本地目录').fill(dirPath)
   }
-  await newProject('/home/demo/code/notes')
+  // 两个还没建成项目的目录：一个空的，一个已经有初始化写好的 AGENTS.md
+  const notesDir = path.join(demoHome(api), 'code', 'notes')
+  const helperDir = path.join(demoHome(api), 'code', 'lua-helper')
+  mkdirSync(notesDir, { recursive: true })
+  writeFileSync(path.join(notesDir, 'README.md'), '# notes\n')
+  mkdirSync(path.join(helperDir, 'docs'), { recursive: true })
+  writeFileSync(path.join(helperDir, 'AGENTS.md'), '# lua-helper · 开发约定\n\n模块地图见 docs/MODULE-MAP.md。\n')
+  writeFileSync(path.join(helperDir, 'docs/MODULE-MAP.md'), '# 模块地图\n')
+  await newProject(notesDir)
   await check(p, '新建项目-未初始化', ['才能保存'])
   assert.equal(await createButton().isDisabled(), true, '新建项目：没初始化时「创建」应该不能点')
   await p.getByRole('dialog').getByRole('button', { name: 'AI 初始化项目' }).first().click()
@@ -908,7 +1038,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle 
   }
 
   // 目录里已有初始化写好的 AGENTS.md 和文档：认出来，不用再初始化就能创建
-  await newProject('/home/demo/code/lua-helper')
+  await newProject(helperDir)
   await p
     .getByRole('dialog')
     .getByText('才能保存')

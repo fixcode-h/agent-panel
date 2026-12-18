@@ -20,7 +20,8 @@ export function PackageChangelog({ cli, source, from }: { cli: string; source: s
       .packageChangelog(cli, source)
       .then(setEntries)
       .catch((e) => setError((e as Error).message))
-  }, [cli, source])
+    // from 变了就是刚更新完：包里的 CHANGELOG 已经换成新版本的，要重新读（之前点开过说明再更新，列的还是旧文件，显示「没有更新的说明」）
+  }, [cli, source, from])
   if (error) return <p className="px-3 pb-2 text-footnote text-warning">{t('读取失败：{error}', { error })}</p>
   if (entries === undefined)
     return (

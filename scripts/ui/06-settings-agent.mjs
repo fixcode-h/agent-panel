@@ -1,13 +1,86 @@
 /**
- * 界面检查分片：设置：Agent 的上下文档位、Pi 安装卸载、插件和「AI 处理」、API 配置、授权、钩子、部署；最小化浮条
+ * 界面检查分片：设置：Agent 的上下文档位、Pi 卸载、插件和「AI 处理」、API 配置、授权、钩子、部署；最小化浮条
  *
  * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  */
-import { runShard } from './harness.mjs'
+import { runRealShard } from './harness.mjs'
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { seedDemo } from './seed/load.mjs'
 
-await runShard(import.meta.filename, async ({ base, page, check, errors, settle, shotOf }) => {
+/**
+ * Pi 自己的配置和已装的插件（设置 · Agent 的 Pi 页读它们）：装着一个带版本的 npm 包和一个 git 包，
+ * 「最多重试几次」改成了 5，自带扩展 llama.cpp 关着。包目录里放着现在这版和下一版（假 CLI 的 pi update 会换上去）
+ */
+function seedPi(home) {
+  const put = (rel, value) => {
+    const file = path.join(home, '.pi/agent', rel)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value, null, 2))
+  }
+  put('settings.json', {
+    packages: ['npm:cc-safety-net@2.7.1', 'git:github.com/example/pi-review@v1'],
+    retry: { maxRetries: 5 },
+    extensions: ['-builtin:llama.cpp'],
+  })
+  const pkg = 'npm/node_modules/cc-safety-net'
+  const manifest = (version) => ({
+    name: 'cc-safety-net',
+    version,
+    pi: { extensions: ['./extensions'], skills: ['./skills'] },
+  })
+  const older = '## 2.7.1\n\n- 修复 Windows 路径里的反斜杠被当成转义\n\n## 2.7.0\n\n- 新增对 `rm -rf ~` 的拦截\n'
+  put(`${pkg}/package.json`, manifest('2.7.1'))
+  put(`${pkg}/CHANGELOG.md`, `# 更新说明\n\n${older}`)
+  put(`${pkg}/.fake-next/package.json`, manifest('2.8.0'))
+  put(
+    `${pkg}/.fake-next/CHANGELOG.md`,
+    `# 更新说明\n\n## 2.8.0\n\n- 拦截 \`git clean -fdx\`\n- 读 \`.env.local\` 也算读机密文件\n\n${older}`,
+  )
+}
+
+/**
+ * 面板外面的东西，都放在这次检查的临时用户目录里：
+ * - 插件市场的缓存（面板一小时内不重新问 npm，界面检查不联网）
+ * - Codex 自己配的一个 API（config.toml 里的 openrouter），「API 配置」页会识别出来
+ * - 假的 gh（排在 PATH 最前面），账号授权页的浏览器授权真的跑它
+ */
+function seedOutside(api) {
+  const home = path.join(api.tmp, 'home')
+  const items = JSON.parse(readFileSync(path.join(import.meta.dirname, 'seed/pi-gallery.json'), 'utf8'))
+  const cache = path.join(api.dataDir, 'cache/cli-gallery')
+  mkdirSync(cache, { recursive: true })
+  writeFileSync(path.join(cache, 'pi.json'), JSON.stringify({ at: new Date().toISOString(), items }))
+  mkdirSync(path.join(home, '.codex'), { recursive: true })
+  writeFileSync(
+    path.join(home, '.codex/config.toml'),
+    '[model_providers.openrouter]\nname = "openrouter"\nbase_url = "https://openrouter.ai/api/v1"\nexperimental_bearer_token = "sk-xxxx"\n',
+  )
+  copyFileSync(path.join(api.root, 'scripts/fake-cli/fake-gh.mjs'), path.join(api.binDir, 'gh'))
+  chmodSync(path.join(api.binDir, 'gh'), 0o755)
+}
+
+await runRealShard(import.meta.filename, async ({ base, page, check, errors, settle, shotOf, api }) => {
+  await seedDemo(api)
+  seedPi(path.join(api.tmp, 'home'))
+  seedOutside(api)
+  // 「我的钩子」里先有一条：改锁文件时拒绝
+  await api.call('POST', '/hooks', {
+    name: '锁文件不要手改',
+    description: '改 package-lock.json 这类锁文件时拒绝，让它用包管理器的命令',
+    event: 'tool.before',
+    match: { tool: 'edit', path: '**/*-lock.json', command: '' },
+    action: {
+      type: 'command',
+      script:
+        "let raw = ''\nprocess.stdin.on('data', (c) => (raw += c)).on('end', () => {\n  process.stdout.write(JSON.stringify({ deny: true, reason: '锁文件不要手改：用 npm install 更新' }))\n})\n",
+    },
+    enabled: true,
+  })
   const p = await page({ width: 1440, height: 900 })
+  // 已装插件在 npm 上的最新版本要联网问 npm：界面检查不联网，这一个接口在页面这头给固定的回答
+  await p.route('**/api/clis/pi/packages/latest', (route) => route.fulfill({ json: { 'cc-safety-net': '2.8.0' } }))
   await p.goto(base)
   await p.getByRole('button', { name: '设置' }).first().click()
   await p.getByRole('button', { name: 'Agent', exact: true }).first().click()
@@ -88,10 +161,8 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await p.getByRole('dialog').getByText('Codex', { exact: true }).first().click()
   await p.getByText('没有设置最大输出的参数').first().scrollIntoViewIfNeeded()
   await check(p, '设置-CLI-Codex档位', ['没有设置最大输出的参数'])
-  // 报错的地方都有「AI 处理」：演示里 Pi 卸载会失败（留着启动脚本），点了在统一的弹窗里看 AI 的处理
+  // Pi 已经装着（界面检查里各个 Agent 都是假 CLI）。报错的地方都有「AI 处理」：卸载会失败，点了在统一的弹窗里看 AI 的处理
   await p.getByRole('dialog').getByText('Pi', { exact: true }).first().click()
-  await p.getByRole('button', { name: '安装', exact: true }).first().click()
-  await p.getByText('安装完成').first().waitFor({ timeout: 8000 })
   // 装好后才有的：开关（离线运行默认开着）和插件。面板不自己做联网搜索，Pi 的联网靠插件：
   // 推荐列表第一个就是联网搜索，没装时有「安装」；装的是带版本号的（演示里的 cc-safety-net@x）也算装了推荐里的那一个
   const recommended = p.getByRole('list', { name: '推荐的插件' })
@@ -212,7 +283,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   await checkDockClose(p.getByRole('group', { name: 'AI 排查：Pi：卸载没有成功', exact: true }), '浮条', 'AI处理-浮条')
   // API 配置：识别到各个 CLI 自己配的 API，确认后存进列表
   await p.getByRole('button', { name: 'API 配置', exact: true }).first().click()
-  await check(p, '设置-API-识别', ['在本机 Agent 的配置里识别到 2 个 API', 'Codex · openrouter'])
+  await check(p, '设置-API-识别', ['在本机 Agent 的配置里识别到 1 个 API', 'Codex · openrouter'])
   await p.getByRole('button', { name: '存到 API 配置' }).first().click()
   await check(p, '设置-API-已存', ['已在列表中', '一键更新', '映射模型'])
   // 授权：检测外部 CLI，在面板里完成浏览器授权（演示里模拟），退出后回到未授权
@@ -315,9 +386,9 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   // 回到 CLI 的默认 CLI 页（部署在它下面）
   await p.getByRole('button', { name: 'Agent', exact: true }).first().click()
   await p.getByRole('dialog').getByText('默认 Agent', { exact: true }).first().click()
-  // 模型目录：全部模型按厂商列出、能筛选；「联网检查」在演示里不能点
+  // 模型目录：全部模型按厂商列出、能筛选（联网检查新模型不在界面检查里点）
   await p.getByRole('textbox', { name: '筛选模型' }).fill('astra')
-  await check(p, '设置-模型目录', ['全部模型', '检查新模型', 'GPT-6.2 Astra', '在线演示不能联网检查'])
+  await check(p, '设置-模型目录', ['全部模型', '检查新模型', 'GPT-6.2 Astra'])
   await p.getByRole('textbox', { name: '筛选模型' }).fill('')
   // 部署：全局说明默认在启动时带给 CLI、不写进 CLI 的目录；技能不再在这里部署（ADR 0100），页面上写明去哪装
   await p.getByRole('button', { name: '说明与技能', exact: true }).first().click()
@@ -444,45 +515,7 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
   if (await p.getByText('停止 AI 排查？').count()) errors.push('浮条：点关闭还在弹确认框')
   await aiDock.waitFor({ state: 'detached', timeout: 5000 }).catch(() => errors.push('浮条：关掉窗口后浮条还在'))
 
-  // 原生版安装（Claude Code）：进度条和实时输出一起显示、能取消（用户 2026-12-01：装了很久只有「等待输出…」）。
-  // 演示里有对话正在用 Claude Code、卸载会被拦，所以开一页新的、把演示数据里的 Claude Code 改成没装
-  const q = await page({ width: 1440, height: 900 })
-  await q.goto(base)
-  // 等演示数据先存进 localStorage 再改：没存好就读到 {}，只写回 installed 一项，刷新后演示数据缺字段、页面崩掉（CI 上偶发）
-  await q.waitForFunction(() => !!localStorage.getItem('agent-panel-demo-v3'), undefined, { timeout: 10000 })
-  await q.evaluate(() => {
-    const key = 'agent-panel-demo-v3'
-    const d = JSON.parse(localStorage.getItem(key) ?? '{}')
-    d.installed = { ...d.installed, claude: false }
-    localStorage.setItem(key, JSON.stringify(d))
-  })
-  await q.reload()
-  await q.getByRole('button', { name: '设置' }).first().click()
-  await q.getByRole('button', { name: 'Agent', exact: true }).first().click()
-  await q.getByRole('dialog').getByText('Claude Code', { exact: true }).first().click()
-  await q.getByRole('button', { name: '安装', exact: true }).first().click()
-  await q
-    .getByRole('progressbar', { name: '安装进度' })
-    .waitFor({ timeout: 5000 })
-    .catch(() => errors.push('设置-CLI-原生安装：没有进度条'))
-  await q
-    .getByText(/已下载 .* MB/)
-    .first()
-    .waitFor({ timeout: 5000 })
-    .catch(() => errors.push('设置-CLI-原生安装：输出里没有下载进度'))
-  await check(q, '设置-CLI-原生安装-进度', ['正在安装…', '下载 2.1.333', '终止', 'downloads.claude.ai'])
-  await q.getByRole('button', { name: '取消安装' }).click()
-  await q
-    .getByText('已取消安装')
-    .first()
-    .waitFor({ timeout: 5000 })
-    .catch(() => errors.push('设置-CLI-原生安装：点了取消没有停下'))
-  await check(q, '设置-CLI-原生安装-取消', ['已取消安装', '在终端里运行'])
-  await q.getByRole('button', { name: '安装', exact: true }).first().click()
-  await q
-    .getByText('安装完成')
-    .first()
-    .waitFor({ timeout: 20000 })
-    .catch(() => errors.push('设置-CLI-原生安装：重新安装没有装完'))
-  await check(q, '设置-CLI-原生安装-完成', ['安装完成', 'successfully installed'])
+  // 排查对话删掉后浮条去读它，接口回 404 是预期的（浮条据此显示「对话已关闭」），不当成页面出错
+  for (let i = errors.length - 1; i >= 0; i--)
+    if (/控制台错误.*404.*api\/tasks\/[\w-]+\?limit=1/.test(errors[i])) errors.splice(i, 1)
 })

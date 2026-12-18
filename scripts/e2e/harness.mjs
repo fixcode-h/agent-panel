@@ -60,6 +60,9 @@ export async function runShard(shardName, fn) {
   const dataDir = path.join(tmp, 'data')
   const homeDir = path.join(tmp, 'home')
   mkdirSync(homeDir, { recursive: true })
+  // 排在 PATH 最前面的空目录：用例要换掉本机的外部命令（例如 gh）时把假的放进来
+  const binDir = path.join(tmp, 'bin')
+  mkdirSync(binDir, { recursive: true })
   const projectDir = path.join(tmp, 'project')
   const log = path.join(tmp, 'calls.jsonl')
   // 自己探测空闲端口：只给还需要「先拿端口再启动」的用例（见下面 api.freePort）。
@@ -173,6 +176,7 @@ export async function runShard(shardName, fn) {
     // 账号测试会读写 CLI 的凭据文件：用临时的用户目录，不碰真正的 ~/.claude、~/.codex
     HOME: homeDir,
     USERPROFILE: homeDir,
+    PATH: [binDir, process.env.PATH].filter(Boolean).join(path.delimiter),
     CLAUDE_CONFIG_DIR: '',
     CODEX_HOME: '',
     // 断言里用的是中文提示，固定用中文界面跑
@@ -510,6 +514,7 @@ export async function runShard(shardName, fn) {
     tmp,
     dataDir,
     homeDir,
+    binDir,
     projectDir,
     appDir,
     relDir,
