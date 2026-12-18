@@ -4,7 +4,10 @@
  * 依赖升级从 package.json 的差异自动得出，最后附上下载说明。
  *
  * 提交说明的写法（见 AGENTS.md）：标题或正文里以「新功能：」「改进：」「修复：」「依赖：」开头的行各成一条，
- * 「标题 — 说明」会把标题加粗；一个提交里没有这些前缀时，用它的标题作为一条「改进与调整」；「内部：」开头的行和标题不进说明。
+ * 「标题 — 说明」会把标题加粗；一个提交里没有这些前缀时，用它的标题作为一条「改进与调整」。
+ * 「内部：」开头的（重构、测试、文档这类用户感受不到的改动）放到最后的「内部改进」小节：
+ * 以前直接丢掉，只有内部改动的版本说明就只剩一句「没有功能变化」，用户看不出这版做了什么（用户 2026-12-18 要求列出来）。
+ * 标题是「内部：」时只取标题（正文里的「内部：」行是同一件事的细节）；标题给用户看时，正文里的「内部：」行各成一条。
  * 「界面：」（界面细节的调整，历史提交里常见）和「调整：」一样归到「改进与调整」，前缀去掉。
  *
  * 用法：node scripts/release-notes.mjs <版本号> <main|dev> [上一个标签] [--allow-no-tag]
@@ -24,6 +27,9 @@ const KINDS = {
   依赖: '依赖升级',
 }
 const PREFIX = new RegExp(`^(${Object.keys(KINDS).join('|')})\\s*[:：]\\s*(.+)$`)
+const INTERNAL = /^内部\s*[:：]\s*(.+)$/
+/** 给用户看的几节；都空时写「没有功能变化」，内部改进另算 */
+export const USER_SECTIONS = ['新功能', '改进与调整', 'Bug 修复', '依赖升级']
 const IGNORE = /^(Co-Authored-By|Claude-Session|Signed-off-by):/i
 /** 没有上一个标签时退回的提交数（只在 --allow-no-tag 或预览版时用） */
 export const FALLBACK_COMMITS = 30
@@ -58,13 +64,15 @@ export function commitRange({ prev, channel, allowNoTag = false }) {
 
 /** 按前缀把提交说明分到各节；commits 是每个提交的完整说明（标题 + 正文） */
 export function classify(commits) {
-  const sections = { 新功能: [], 改进与调整: [], 'Bug 修复': [], 依赖升级: [] }
+  const sections = { 新功能: [], 改进与调整: [], 'Bug 修复': [], 依赖升级: [], 内部改进: [] }
   for (const c of commits) {
     const lines = c.split('\n').map((l) => l.replace(/^\s*[-*]\s*/, '').trim())
+    const internalTitle = INTERNAL.test(lines[0] ?? '')
     let found = false
-    for (const l of lines) {
-      // 「内部：」是开发文档、测试这类用户感受不到的改动，不进更新说明
-      if (/^内部\s*[:：]/.test(l)) {
+    for (const [i, l] of lines.entries()) {
+      const internal = l.match(INTERNAL)
+      if (internal) {
+        if (i === 0 || !internalTitle) sections['内部改进'].push(item(internal[1]))
         found = true
         continue
       }
@@ -126,11 +134,12 @@ function main() {
   const dedupe = (list) => [...new Set(list)]
   const out = [`## Agent 面板 v${version} ${channel === 'dev' ? '预览版' : '更新'}`, '']
   if (channel === 'dev') out.push('> dev 分支的开发中版本，功能可能还不稳定。正式版在合并到主干后发布。', '')
+  if (USER_SECTIONS.every((k) => !sections[k].length))
+    out.push(sections['内部改进'].length ? '这一版没有功能变化，只有下面的内部改进。' : '没有功能变化。', '')
   for (const [title, list] of Object.entries(sections)) {
     if (!list.length) continue
     out.push(`### ${title}`, '', ...dedupe(list).map((l) => `- ${l}`), '')
   }
-  if (Object.values(sections).every((l) => !l.length)) out.push('没有功能变化。', '')
   const name = `agent-panel-${version}`
   out.push(
     '### 下载',
