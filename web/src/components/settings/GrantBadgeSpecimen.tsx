@@ -4,6 +4,7 @@ import { t } from '@shared/i18n'
 import type { TaskMessage, ToolGrant } from '@shared/schema'
 import { DecisionLine, GrantBadge, GrantRunRow, GrantSection } from '@/components/ui/grant-badge'
 import { RowShell } from '@/components/tasks/ToolRow'
+import { GrantActions, type GrantChoice } from '@/components/tasks/GrantActions'
 
 // 示例数据（命令、工具名照真实的写，不翻译）
 const at = new Date().toISOString()
@@ -61,6 +62,31 @@ export function GrantBadgeSpecimen() {
         <GrantSection grant={GRANT} task={TASK} />
       </RowShell>
       <GrantRunRow run={NOTES} task={TASK} />
+    </div>
+  )
+}
+
+/**
+ * 设置 → 组件里「授权卡按钮」示例：所有授权卡共用的「拒绝 / 允许」和「本对话不再询问」勾选框（用户 2026-12-17 方案 B），
+ * 上面是卡片上的大小，中间是子对话行上的小号，下面是没有规则键的请求（不给勾选框）。点了只在这里显示选了什么，不发请求
+ */
+export function GrantActionsSpecimen() {
+  const [picked, setPicked] = useState<GrantChoice | ''>('')
+  const req = { rule: 'command:p4 describe', ruleLabel: '' }
+  return (
+    <div className="flex w-full flex-col gap-3">
+      <GrantActions req={req} busy="" onPick={setPicked} />
+      <GrantActions req={req} busy="" onPick={setPicked} compact />
+      <GrantActions req={{}} busy="" onPick={setPicked} />
+      <div className="text-xs text-muted-foreground" data-grant-picked={picked}>
+        {picked === 'always'
+          ? t('选了：允许，本对话不再询问')
+          : picked === 'once'
+            ? t('选了：只允许这一次')
+            : picked === 'deny'
+              ? t('选了：拒绝')
+              : t('还没选')}
+      </div>
     </div>
   )
 }

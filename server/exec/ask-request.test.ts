@@ -67,3 +67,55 @@ test('只读的复合命令、项目测试步骤命令不用人点；藏得下�
   assert.equal(cmd('rg --pre ./x.sh foo'), '')
   assert.equal(safeCommand(task, { kind: 'file', command: 'ls' }), '')
 })
+
+test('测试步骤前面只多了换目录也认；PowerShell 的只读命令和读环境变量不用人点', () => {
+  const task = { testSteps: [{ command: 'npm run test:unit' }] } as unknown as Pick<Task, 'testSteps'>
+  const cmd = (command: string) => safeCommand(task, { kind: 'command', command })
+  assert.equal(cmd('cd web && npm run test:unit'), 'test')
+  assert.equal(cmd('cd "my dir" && cd sub; npm run test:unit'), 'test')
+  assert.equal(cmd('rm -rf x && npm run test:unit'), '')
+  assert.equal(cmd('cd $(rm -rf x) && npm run test:unit'), '')
+  assert.equal(cmd('Get-ChildItem -Recurse src | Select-String -Pattern "foo"'), 'readonly')
+  assert.equal(cmd('Get-Content $env:USERPROFILE\\notes.txt 2>$null'), 'readonly')
+  assert.equal(cmd('echo $env:OPENAI_API_KEY'), '')
+  assert.equal(cmd('Get-Content a.txt | ForEach-Object { Remove-Item $_ }'), '')
+  assert.equal(cmd('Get-Content a.txt | Set-Content b.txt'), '')
+  assert.equal(cmd('svn status src'), 'readonly')
+  assert.equal(cmd('svn commit -m x'), '')
+  assert.equal(cmd('gh pr view 12 --json state'), 'readonly')
+  assert.equal(cmd('gh pr checks 12 --watch'), '')
+  assert.equal(cmd('gh pr merge 12'), '')
+})
+
+test('只把项目里的文件签出 / 加进 P4 的命令不用人点，其余 p4 写操作照常问', () => {
+  const task = { testSteps: [] } as unknown as Pick<Task, 'testSteps'>
+  const cmd = (command: string) => safeCommand(task, { kind: 'command', command })
+  assert.equal(cmd('p4 edit Source/a.cpp Source/a.h'), 'vcs')
+  assert.equal(cmd('p4 add -c 1538833 Content/b.lua && p4 edit -c default c.lua'), 'vcs')
+  assert.equal(cmd('p4 edit ../other/a.cpp'), '')
+  assert.equal(cmd('p4 edit //depot/a.cpp'), '')
+  assert.equal(cmd('p4 edit C:/x/a.cpp'), '')
+  assert.equal(cmd('p4 edit Source/...'), '')
+  assert.equal(cmd('p4 edit -t binary+l a.uasset'), '')
+  assert.equal(cmd('p4 edit'), '')
+  assert.equal(cmd('p4 revert a.cpp'), '')
+  assert.equal(cmd('p4 submit -d x'), '')
+  assert.equal(cmd('p4 edit a.cpp && rm -rf x'), '')
+})
+
+test('请求带了工具调用编号：放行小标直接挂到那张卡片上', () => {
+  const task = newTask()
+  const row = { kind: 'run', label: '别的显示名', detail: '' } as any
+  const got: any[] = []
+  const ev = {
+    type: 'ask',
+    kind: 'command',
+    title: '运行命令：ls',
+    detail: '',
+    command: 'ls',
+    reply: (r: any) => got.push(r),
+  } as any
+  assert.equal(autoAllowed(task, ev, { ...meta, row }), true)
+  assert.equal(row.grant?.via, 'readonly')
+  assert.equal(row.grant?.note, 'm1')
+})

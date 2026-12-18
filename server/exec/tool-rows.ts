@@ -23,6 +23,8 @@ export function createToolRows(endTool: (x: ToolUse) => void, denyMark = '', too
    */
   const earlyDeltas = new Map<string, string>()
   return {
+    /** 按工具调用编号取那一行（权限请求带了编号时，放行小标直接挂到它上面） */
+    row: (id: string) => toolsById.get(id),
     /** tool 事件建好了这一行：登记 id */
     added(id: string, tool: ToolUse) {
       toolsById.set(id, tool)

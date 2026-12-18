@@ -1318,7 +1318,7 @@ export type Alert = z.infer<typeof Alert>
  * 一次调用是怎么被允许的（shared/grants/sources.ts 的注册表按它显示）：按这个对话的放行规则、工作流自带授权、
  * 整条只读命令、项目测试步骤命令、不确认的那一档权限，或用户自己在授权卡上点的
  */
-export const GrantVia = z.enum(['rule', 'preset', 'readonly', 'test', 'mode', 'user'])
+export const GrantVia = z.enum(['rule', 'preset', 'readonly', 'test', 'vcs', 'mode', 'user'])
 export type GrantVia = z.infer<typeof GrantVia>
 
 /**

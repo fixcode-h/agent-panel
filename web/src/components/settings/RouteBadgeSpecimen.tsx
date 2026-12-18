@@ -1,7 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from 'react'
 import type { CompName } from '@shared/component-style'
 import { KnowledgeTagsSpecimen } from './KnowledgeTagsSpecimen'
-import { GrantBadgeSpecimen } from './GrantBadgeSpecimen'
+import { GrantActionsSpecimen, GrantBadgeSpecimen } from './GrantBadgeSpecimen'
 import { ListChecks, Search } from 'lucide-react'
 import type { ToolRoute } from '@shared/capability-router/tool-route'
 import { t } from '@shared/i18n'
@@ -85,6 +85,9 @@ export function ToolRowTagSpecimens({
       </Specimen>
       <Specimen name="GrantBadge · GrantSection · GrantRunRow" tune={['grantBadge']}>
         <GrantBadgeSpecimen />
+      </Specimen>
+      <Specimen name="GrantActions">
+        <GrantActionsSpecimen />
       </Specimen>
       {/* 写参数小标：模型写入参用了几秒、工具只跑了几百毫秒，两段分开标 */}
       <Specimen name="GenBadge" tune={['genBadge']}>

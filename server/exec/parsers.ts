@@ -139,6 +139,8 @@ export type CliEvent =
       rule?: string
       /** 运行命令的请求：命令原文。整条都是只读命令、或是项目的测试步骤时面板直接允许（ask-request.ts） */
       command?: string
+      /** 这次请求对应的工具调用编号（CLI 给了才有）：放行小标按它挂到工具卡片上（server/grants/record.ts） */
+      toolId?: string
       reply: (r: AskReply) => void
     }
 

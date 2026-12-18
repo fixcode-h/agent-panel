@@ -68,7 +68,16 @@ export interface GrantCtx {
  */
 export function recordGrant(
   ctx: GrantCtx,
-  o: { agentId: string; step: string; text: string; grant: NoteGrant; match?: GrantMatch; id?: string },
+  o: {
+    agentId: string
+    step: string
+    text: string
+    grant: NoteGrant
+    match?: GrantMatch
+    id?: string
+    /** 已经认准的工具卡片（请求带了工具调用编号）：直接挂，不按文字找 */
+    row?: ToolUse
+  },
   retryMs = 1500,
 ): TaskMessage {
   const note: TaskMessage = {
@@ -82,6 +91,11 @@ export function recordGrant(
     grant: o.grant,
   }
   ctx.task.messages.push(note)
+  if (o.row && !o.row.grant) {
+    o.row.grant = { via: o.grant.via, label: o.grant.label, note: note.id }
+    ctx.changed()
+    return note
+  }
   const match = o.match
   if (match && !tagGrant(ctx.task, note, match))
     setTimeout(() => tagGrant(ctx.task, note, match) && ctx.changed(), retryMs).unref?.()

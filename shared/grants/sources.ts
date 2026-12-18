@@ -35,6 +35,11 @@ export const GRANT_SOURCES: Record<GrantVia, GrantSource> = {
     long: () => t('是这个项目的测试步骤命令，自动允许'),
     revocable: false,
   },
+  vcs: {
+    badge: () => t('签出，自动允许'),
+    long: () => t('只是把项目里的文件签出或加进 P4，自动允许'),
+    revocable: false,
+  },
   mode: {
     badge: () => t('权限设为不确认'),
     long: (label) => t('权限是「{mode}」，自动允许', { mode: label }),
