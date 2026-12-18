@@ -70,7 +70,7 @@ const LANG = p({
   default: 'ts',
 })
 
-export const VCS_TEXT = `{{#if vcs=git}}这是 Git 工作区。{{/if}}{{#if vcs=p4}}这是 P4 工作区：只读识别 client/stream，修改前先 p4 edit/add 进 default changelist，不 sync、不 revert；p4 submit 是对外操作，只在用户明确要求时由父对话做。{{/if}}{{#if vcs=svn}}这是 SVN 工作区：改动直接落在工作副本里，只读 svn info/status/diff 且限定到任务路径，不 update 整个工作副本、不 revert、不 switch；svn commit 等于提交到远端，是对外操作，只在用户明确要求时由父对话做。{{/if}}{{#if vcs=自动}}先识别工作区是 Git、P4、SVN 还是没有版本控制，按对应规则操作。{{/if}}`
+export const VCS_TEXT = `{{#if vcs=git}}这是 Git 工作区。{{/if}}{{#if vcs=p4}}这是 P4 工作区：只读识别 client/stream，改文件时面板会先替你签出进 default changelist（写不进去时才自己 p4 edit/add），不 sync、不 revert；p4 submit 是对外操作，只在用户明确要求时由父对话做。{{/if}}{{#if vcs=svn}}这是 SVN 工作区：改动直接落在工作副本里，只读 svn info/status/diff 且限定到任务路径，不 update 整个工作副本、不 revert、不 switch；svn commit 等于提交到远端，是对外操作，只在用户明确要求时由父对话做。{{/if}}{{#if vcs=自动}}先识别工作区是 Git、P4、SVN 还是没有版本控制，按对应规则操作。{{/if}}`
 
 /** 调研、评审、子任务共用的定位顺序：先看模块地图和模块文档，再读代码，避免全局乱搜。改这句要同步 server/builtin.test.ts 的 lookup 正则 */
 /**

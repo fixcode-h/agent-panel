@@ -387,6 +387,22 @@ await runShard(import.meta.filename, async ({ base, page, check, errors, settle,
     await check(p, '设置-组件-HTML卡片', ['本轮产出', '右栏正在显示', '预览高度', 'localhost:5173'])
     await spec.getByRole('button', { name: '恢复本组' }).click()
   }
+  // 授权卡按钮（GrantActions）：卡片上的、子对话行上的小号、没有规则键的（不给勾选框）；点了显示选了什么
+  {
+    const spec = p.getByText('GrantActions', { exact: true }).locator('xpath=../..')
+    await spec.scrollIntoViewIfNeeded()
+    if ((await spec.getByRole('checkbox', { name: '本对话不再询问', exact: true }).count()) !== 2)
+      errors.push('设置-组件：授权卡按钮样张应该有 2 个「本对话不再询问」勾选框（没有规则键的那组不给）')
+    if ((await spec.locator('[data-grant="allow"]').count()) !== 3)
+      errors.push('设置-组件：授权卡按钮样张应该有 3 组「允许」')
+    await spec.locator('[data-grant="allow"]').first().click()
+    if ((await spec.locator('[data-grant-picked]').getAttribute('data-grant-picked')) !== 'always')
+      errors.push('设置-组件：授权卡按钮样张里勾着点「允许」应该是「本对话不再询问」')
+    await spec.locator('[data-grant="allow"]').last().click()
+    if ((await spec.locator('[data-grant-picked]').getAttribute('data-grant-picked')) !== 'once')
+      errors.push('设置-组件：没有规则键的那组点「允许」应该只允许这一次')
+    await check(p, '设置-组件-授权卡按钮', ['本对话不再询问', '拒绝', '允许', '选了：只允许这一次'])
+  }
   // 改动卡片（Bug模式子对话体验 第 3 节）：默认看这一轮，「默认显示」改成整个对话，样张马上跟着切
   {
     const spec = p.getByText('ChangesCard', { exact: true }).locator('xpath=../..')

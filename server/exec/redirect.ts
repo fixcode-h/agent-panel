@@ -70,6 +70,32 @@ const READ_ONLY_HEADS = [
   'basename',
   'dirname',
   'realpath',
+  // Windows：PowerShell 的只读 cmdlet 和常用别名（用户 2026-12-18：Windows 上只读命令每条都弹卡）。
+  // 带脚本块的（Where-Object、ForEach-Object）能藏别的命令，不收
+  'get-content',
+  'gc',
+  'get-childitem',
+  'gci',
+  'get-item',
+  'get-location',
+  'gl',
+  'select-string',
+  'sls',
+  'test-path',
+  'resolve-path',
+  'split-path',
+  'join-path',
+  'get-command',
+  'gcm',
+  'get-filehash',
+  'measure-object',
+  'select-object',
+  'sort-object',
+  'format-table',
+  'format-list',
+  'out-string',
+  'findstr',
+  'more',
 ]
 
 /** 只读的 git 子命令：git 要单独看子命令，`git log` 和 `git commit` 差别太大 */
@@ -127,6 +153,41 @@ const READ_ONLY_P4: { cmd: string; allow: (args: string[]) => boolean }[] = [
   { cmd: 'set', allow: (args) => args.every((a) => /^-[qs]$/.test(a)) },
 ]
 
+/** 只读的 svn 子命令：只问服务器或读工作副本的记录 */
+const READ_ONLY_SVN = [
+  'info',
+  'status',
+  'st',
+  'stat',
+  'log',
+  'diff',
+  'di',
+  'list',
+  'ls',
+  'cat',
+  'blame',
+  'annotate',
+  'praise',
+  'propget',
+  'pget',
+  'proplist',
+  'plist',
+] // 模块状态：常量，加载后不改
+
+/**
+ * 只读的 gh 用法：`gh <对象> <看>`。gh 整体在 SHORT_WAIT_HEADS 里（gh pr merge、gh run watch 会改东西或一直等），
+ * 这里只放行看一眼就结束的；带 --watch / --web 的不算（一直等、开浏览器）
+ */
+const READ_ONLY_GH: Record<string, string[]> = {
+  pr: ['view', 'list', 'status', 'checks', 'diff'],
+  issue: ['view', 'list', 'status'],
+  run: ['view', 'list'],
+  repo: ['view', 'list'],
+  release: ['view', 'list'],
+  workflow: ['view', 'list'],
+  auth: ['status'],
+} // 模块状态：常量，加载后不改
+
 /** 这些出现在任何位置都说明命令会写盘或者会派生新的命令，一律不当只读 */
 const WRITE_HINTS = ['>', '-delete', '-exec', '-execdir', '-fprint', '-fls', '--write', '--fix', '--output', '-o ']
 
@@ -140,8 +201,12 @@ function readOnlyPart(part: string): boolean {
   if (!head) return false
   // 这些会把真正干的活藏在后面的命令里
   if (['sudo', 'timeout', 'xargs', 'watch', 'env', 'then', 'do'].includes(head)) return false
-  if (SHORT_WAIT_HEADS.includes(head)) return false
   const rest = words.slice(1)
+  if (head === 'gh') {
+    const verbs = READ_ONLY_GH[(rest[0] ?? '').toLowerCase()]
+    return !!verbs?.includes((rest[1] ?? '').toLowerCase()) && !rest.some((a) => /^(--watch|-w|--web)$/.test(a))
+  }
+  if (SHORT_WAIT_HEADS.includes(head)) return false
   if (head === 'git') {
     const sub = (rest[0] ?? '').toLowerCase()
     const hit = READ_ONLY_GIT.find((x) => x.cmd === sub)
@@ -152,6 +217,7 @@ function readOnlyPart(part: string): boolean {
     const hit = READ_ONLY_P4.find((x) => x.cmd === (rest[0] ?? '').toLowerCase())
     return hit ? hit.allow(rest.slice(1)) : false
   }
+  if (head === 'svn') return READ_ONLY_SVN.includes((rest[0] ?? '').toLowerCase())
   return READ_ONLY_HEADS.includes(head)
 }
 

@@ -8,6 +8,7 @@ import { setLang } from '../../shared/i18n.ts'
 import type { Task } from '../../shared/schema.ts'
 import { pluginConfirm } from './plugin-confirm.ts'
 import { answerRequest } from './requests.ts'
+import { grantRules } from '../../shared/grants/store.ts'
 
 setLang('zh')
 
@@ -19,7 +20,7 @@ test('插件确认：一直允许记成对话规则，同一个 key 之后不再
     messages: [],
     steps: [],
     requests: [],
-    allowRules: [],
+    grants: { rules: [] },
   } as unknown as Task
   let n = 0
   const ctx = { task, signal: new AbortController().signal, newId: () => `r${++n}`, changed: () => {} }
@@ -35,7 +36,7 @@ test('插件确认：一直允许记成对话规则，同一个 key 之后不再
   assert.equal(req.diff, '@@\n-a\n+b')
   answerRequest(task, req.id, { allow: true, always: true }, () => 'm1')
   assert.deepEqual(await first, { allow: true, always: true, message: '' })
-  assert.deepEqual(task.allowRules, ['plugin:feishu:read:doxA'])
+  assert.deepEqual(grantRules(task), ['plugin:feishu:read:doxA'])
   assert.match(task.messages.at(-1)!.text, /之后的读取《需求文档》都自动允许/)
 
   // 同一个 key：不出卡，直接允许并留一行
@@ -48,7 +49,7 @@ test('插件确认：一直允许记成对话规则，同一个 key 之后不再
   const other = pluginConfirm(ctx, run, { title: '读取另一篇', rule: 'feishu:read:doxB', ruleLabel: 'B' }, own)
   answerRequest(task, task.requests[0].id, { allow: true }, () => 'm2')
   assert.deepEqual(await other, { allow: true, message: '' })
-  assert.deepEqual(task.allowRules, ['plugin:feishu:read:doxA'])
+  assert.deepEqual(grantRules(task), ['plugin:feishu:read:doxA'])
 
   // 没给 always：普通的允许 / 拒绝卡，没有规则
   const plain = pluginConfirm(ctx, run, { title: '写入' }, own)
@@ -69,7 +70,7 @@ test('工作流自带的授权：运行里不出卡、留一行；普通对话�
     messages: [],
     steps: [],
     requests: [],
-    allowRules: [],
+    grants: { rules: [] },
   } as unknown as Task
   let n = 0
   const ctx = { task, signal: new AbortController().signal, newId: () => `r${++n}`, changed: () => {} }

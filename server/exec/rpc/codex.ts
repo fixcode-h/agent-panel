@@ -203,6 +203,7 @@ export function codexAdapter(
           .join('\n\n'),
         rule: commandRule(cmd),
         command: cmd,
+        ...(typeof p.itemId === 'string' ? { toolId: p.itemId } : {}),
         reply: (r) =>
           decided(ctx, r, () =>
             answer({ decision: legacy ? (r.allow ? 'approved' : 'denied') : r.allow ? 'accept' : 'decline' }),

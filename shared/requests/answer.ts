@@ -3,7 +3,8 @@
  * 等待时间结算、「一直允许这类」记成规则。正式后端（server/exec/requests.ts）和演示后端都调这一份（重构文档第 10 条）；
  * 把答案交回还在等的 CLI、连续拒绝的提醒这些只有真进程才有的，在正式后端做
  */
-import { addRule, requestRuleText } from '../allow-rules.ts'
+import { requestRuleText } from '../allow-rules.ts'
+import { addGrant } from '../grants/store.ts'
 import { t } from '../i18n.ts'
 import type { NoteGrant, Task, TaskRequest } from '../schema.ts'
 import { pendingReport, reportChanges, type Picks } from '../flow/stage-report.ts'
@@ -90,7 +91,7 @@ export function applyAnswer(
   // 请求处理完就继续执行：等待结算进 waitMs，从这一刻重新算执行时间
   if (!task.requests.length) resumeRun(task)
   // 「一直允许这类」：记下规则，这个对话里之后的同类请求自动允许（server/exec/ask-request.ts）
-  if (r.allow && r.always && req.rule) task.allowRules = addRule(task.allowRules, req.rule)
+  if (r.allow && r.always && req.rule) addGrant(task, req.rule)
   task.messages.push({
     id: o.newId(),
     role: 'system',

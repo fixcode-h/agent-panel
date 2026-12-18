@@ -6,7 +6,7 @@ import { CHILD_ASSIGN_GATE } from '../parent-modes/index.ts'
 /**
  * 授权类型注册表（用户 2026-11-24：所有授权卡统一加「本对话不再询问」，按类型记，同一个对话里同一类放行过就不再问）。
  *
- * 卡片上的「同一类」就是请求带的规则键（TaskRequest.rule，记进 task.allowRules），键的前缀决定它是哪一种授权：
+ * 卡片上的「同一类」就是请求带的规则键（TaskRequest.rule，记进 task.grants），键的前缀决定它是哪一种授权：
  * - command: / file: / tool:：CLI 的权限请求（shared/allow-rules.ts 生成）；
  * - plugin:<插件 id>:<键>：插件工具的确认（插件接口 17，server/exec/plugin-confirm.ts）；
  * - gate:<门禁>：门禁拦下后请用户放行（request_override，ADR 0070，server/hooks/overrides.ts）；

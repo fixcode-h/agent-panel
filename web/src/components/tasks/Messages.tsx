@@ -41,6 +41,7 @@ import { useNow } from '@/lib/useNow'
 import { t } from '@shared/i18n'
 import { useOwnedRuns } from '@/lib/owned-runs'
 import { liveRuns, OwnedRunCards } from './OwnedRunCards'
+import { grantRules } from '@shared/grants/store'
 
 /** 最后一个满足条件的下标（目标库没有 findLastIndex） */
 export function lastIndex<T>(list: T[], ok: (x: T) => boolean) {
@@ -217,7 +218,7 @@ const commandSig = (command?: string[]) => command?.join('\u0000') ?? ''
  * 后台命令在 live 里，工具行自己订阅（ToolRow 的 useLiveById），不用经这里重画
  */
 type ToolTask = Pick<Task, 'id' | 'status' | 'changes'> &
-  Partial<Pick<Task, 'analysis' | 'title' | 'bug' | 'projectId' | 'drafting' | 'allowRules'>>
+  Partial<Pick<Task, 'analysis' | 'title' | 'bug' | 'projectId' | 'drafting' | 'grants'>>
 const jobsSig = (k?: ToolTask) => `${k?.bug?.diagnoses?.map((d) => d.status)}`
 
 type BodyProps = {
@@ -395,7 +396,7 @@ const MessageBody = memo(
     rulesSig(a.task) === rulesSig(b.task),
 )
 
-const rulesSig = (task?: ToolTask) => task?.allowRules?.join('\n') ?? ''
+const rulesSig = (task?: ToolTask) => (task ? grantRules(task) : []).join('\n')
 
 /** 模型正在写工具调用的入参（对话不在跑时这条消息本来就不是 live，留下的旧记号不影响） */
 const drafting = (task?: ToolTask) => !!task?.drafting

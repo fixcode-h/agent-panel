@@ -3,13 +3,15 @@
  * 同一个门禁在这个对话里放行一次。放行只认用户点的卡片，拦下的内容也由面板自己记，卡片上不显示 Agent 自报的操作。
  * 只在内存里：放行只管这一回合附近的那一次操作，服务重启后 CLI 进程也不在了，不用存盘（Task 上只放要存盘的数据）
  */
+import { clearPassed, notePassed } from '../grants/passed.ts'
 import type { HookFacts } from '../../shared/hooks/index.ts'
-import { ruleAllowed } from '../../shared/allow-rules.ts'
+import { grantAllowed } from '../../shared/grants/store.ts'
 import { gateRule } from '../../shared/grants/kinds.ts'
 import type { Task } from '../../shared/schema.ts'
 import { AFTER_GRANT, overrideTip } from '../../shared/hooks/override.ts'
 import { t } from '../../shared/i18n.ts'
-import { panelRequest, type RequestCtx } from '../exec/panel-requests.ts'
+import type { RequestCtx } from '../exec/panel-requests.ts'
+import { grantGate } from '../grants/gate.ts'
 import { taskLog } from '../tasks/log.ts'
 
 interface Blocked {
@@ -46,8 +48,8 @@ export function targetOf(facts: HookFacts | undefined): string {
   return paths.length ? paths.join('\n') : tool.name
 }
 
-/** 门禁拦下时要看的对话：id 认放行登记，allowRules 认「本对话不再询问」（存盘的，重启后照样有效） */
-type GateTask = Pick<Task, 'id'> & { allowRules?: readonly string[] }
+/** 门禁拦下时要看的对话：id 认放行登记，grants 认「本对话不再询问」（存盘的，重启后照样有效） */
+type GateTask = Pick<Task, 'id'> & Partial<Pick<Task, 'grants'>>
 
 /**
  * 门禁拦下时调：用户在卡片上选过「本对话不再询问」就一直放行；放行过一次（还没用掉、没过期）就用掉这次放行。
@@ -56,7 +58,7 @@ type GateTask = Pick<Task, 'id'> & { allowRules?: readonly string[] }
 export function gateDeny(task: GateTask, gate: string, name: string, target: string, reason: string): string {
   if (!reason) return ''
   const taskId = task.id
-  if (ruleAllowed(task.allowRules ?? [], gateRule(gate))) {
+  if (grantAllowed(task, gateRule(gate))) {
     taskLog(taskId, '用户选过本对话不再询问，门禁不拦', { gate, target: target.slice(0, 200) })
     return ''
   }
@@ -66,6 +68,8 @@ export function gateDeny(task: GateTask, gate: string, name: string, target: str
     mine!.delete(gate)
     if (Date.now() - at <= GRANT_MS) {
       taskLog(taskId, '用户放行，门禁这一次不拦', { gate, target: target.slice(0, 200) })
+      // CLI 自己的权限确认紧跟着会为同一条命令再问一次：记下来，那边认一次（server/grants/passed.ts）
+      notePassed(taskId, target)
       return ''
     }
   }
@@ -77,6 +81,7 @@ export function gateDeny(task: GateTask, gate: string, name: string, target: str
 export function clearOverrides(taskId: string) {
   blocked.delete(taskId)
   grants.delete(taskId)
+  clearPassed(taskId)
 }
 
 /**
@@ -97,12 +102,12 @@ export async function overrideRequest(
     }
   if (!input.reason.trim())
     return { ok: false, info: 'reason 必填：写用户的原话或怎么要求的，用户要看到你凭什么请求放行。' }
-  const r = await panelRequest(
+  const r = await grantGate(
     ctx,
     {
-      step: '',
-      agentId: '',
-      kind: 'tool',
+      // 同一类 = 同一个门禁（shared/grants/kinds.ts）；卡上给不给「本对话不再询问」由页面按设置决定
+      rule: gateRule(gate),
+      label: t('「{name}」拦下的操作', { name: b.name }),
       purpose: 'override',
       title: t('Agent 请求放行：{name}', { name: b.name }),
       detail: [
@@ -113,13 +118,12 @@ export async function overrideRequest(
       ]
         .filter(Boolean)
         .join('\n\n'),
-      // 同一类 = 同一个门禁（shared/grants/kinds.ts）；卡上给不给「本对话不再询问」由页面按设置决定
-      rule: gateRule(gate),
-      ruleLabel: t('「{name}」拦下的操作', { name: b.name }),
+      step: '',
+      agentId: '',
     },
     own,
   )
-  if (!r) return { ok: false, info: '请求作废了（对话被停止）：没有放行。' }
+  if (!r.allow && r.gone) return { ok: false, info: '请求作废了（对话被停止）：没有放行。' }
   if (!r.allow)
     return {
       ok: false,
@@ -129,9 +133,6 @@ export async function overrideRequest(
   const extra = AFTER_GRANT[gate] ? ` ${AFTER_GRANT[gate]}` : ''
   // 本对话不再询问：规则记进对话（回答接口的 applyAnswer 也会记，这里再记一次，不依赖回答从哪条路进来）
   if (r.always) {
-    const rule = gateRule(gate)
-    const rules = ctx.task.allowRules ?? []
-    if (!rules.includes(rule)) ctx.task.allowRules = [...rules, rule]
     taskLog(ctx.task.id, '用户选了本对话不再询问', { gate, target: b.target.slice(0, 200) })
     return {
       ok: true,

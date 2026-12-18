@@ -468,6 +468,190 @@ await runShard(import.meta.filename, async (api) => {
     await p.reload()
   }
 
+  // 授权卡的勾选记忆和子对话行上的快速放行（重构设计 B8：以前只手工点过）：
+  // 取消勾选后允许不记规则，下一张同类卡记得没勾；父对话页子对话那一行上直接「允许」，规则记在子对话自己名下
+  {
+    const KEY = 'agent-panel-demo-v3'
+    const inject = (who, id) =>
+      p.evaluate(
+        ([k, title, rid]) => {
+          const db = JSON.parse(localStorage.getItem(k) ?? '{}')
+          const task = (db.tasks ?? []).find((x) => x.title.startsWith(title))
+          if (!task) return ''
+          if (!task.uiKeptRequests) task.uiKeptRequests = task.requests
+          task.requests = [
+            {
+              id: rid,
+              step: '',
+              agentId: task.agentId,
+              kind: 'command',
+              title: '运行命令：p4 reopen -c 12 a.lua',
+              detail: '',
+              rule: 'command:p4 reopen',
+              options: [],
+              at: new Date().toISOString(),
+            },
+          ]
+          localStorage.setItem(k, JSON.stringify(db))
+          return (db.tasks ?? []).find((x) => x.id === task.parentTaskId)?.title ?? ''
+        },
+        [KEY, who, id],
+      )
+    const rulesOf = (who) =>
+      p.evaluate(
+        ([k, title]) =>
+          (
+            (JSON.parse(localStorage.getItem(k) ?? '{}').tasks ?? []).find((x) => x.title.startsWith(title))?.grants
+              ?.rules ?? []
+          ).map((g) => g.rule),
+        [KEY, who],
+      )
+    const card = p.getByRole('alertdialog', { name: 'Agent 请求确认' })
+    const box = card.getByRole('checkbox', { name: '本对话不再询问', exact: true })
+    await inject('购物车右上角', 'ui-cmd-1')
+    await p.reload()
+    await p.getByText('购物车右上角', { exact: false }).first().click()
+    if (
+      !(await card.waitFor({ timeout: 10000 }).then(
+        () => true,
+        () => false,
+      ))
+    )
+      errors.push('授权卡勾选记忆：命令审批卡没有出现')
+    else {
+      await box.click()
+      if ((await box.getAttribute('aria-checked')) !== 'false') errors.push('授权卡勾选记忆：点了勾选框没有取消勾选')
+      await card.getByRole('button', { name: '允许', exact: true }).click()
+      await card
+        .waitFor({ state: 'detached', timeout: 5000 })
+        .catch(() => errors.push('授权卡勾选记忆：允许后卡片没收起'))
+      if ((await rulesOf('购物车右上角')).includes('command:p4 reopen'))
+        errors.push('授权卡勾选记忆：没勾「本对话不再询问」却记下了放行规则')
+      await inject('购物车右上角', 'ui-cmd-2')
+      await p.reload()
+      await p.getByText('购物车右上角', { exact: false }).first().click()
+      await card.waitFor({ timeout: 10000 }).catch(() => {})
+      if ((await box.getAttribute('aria-checked').catch(() => '')) !== 'false')
+        errors.push('授权卡勾选记忆：同一类的下一张卡没有记住上次没勾')
+      else {
+        await box.click()
+        const allow = card.getByRole('button', { name: '允许', exact: true })
+        // 连点两下：只记一条规则、不报错
+        await allow.dblclick().catch(() => {})
+        await card
+          .waitFor({ state: 'detached', timeout: 5000 })
+          .catch(() => errors.push('授权卡勾选记忆：勾上允许后卡片没收起'))
+        const rules = (await rulesOf('购物车右上角')).filter((r) => r === 'command:p4 reopen')
+        if (rules.length !== 1) errors.push(`授权卡勾选记忆：勾上允许后应记 1 条规则，实际 ${rules.length} 条`)
+      }
+    }
+    // 子对话那一行：父对话页上直接允许
+    // 上一步在父对话名下记过这条规则，先清掉，下面才看得出规则记在谁名下
+    await p.evaluate((k) => {
+      const db = JSON.parse(localStorage.getItem(k) ?? '{}')
+      for (const task of db.tasks ?? [])
+        task.grants = { rules: (task.grants?.rules ?? []).filter((g) => g.rule !== 'command:p4 reopen') }
+      localStorage.setItem(k, JSON.stringify(db))
+    }, KEY)
+    const parentTitle = await inject('购物车缓存方案', 'ui-child-cmd')
+    if (!parentTitle) errors.push('子对话行快速放行：演示数据里没找到「购物车缓存方案」的父对话')
+    else {
+      await p.reload()
+      await p.getByText(parentTitle, { exact: false }).first().click()
+      const row = p.locator('[data-child-request]').filter({ hasText: 'p4 reopen' }).first()
+      if (
+        !(await row.waitFor({ timeout: 10000 }).then(
+          () => true,
+          () => false,
+        ))
+      )
+        errors.push('子对话行快速放行：父对话页没有出现子对话等确认的那一行')
+      else {
+        await settle(p)
+        await check(p, '子对话行-快速放行', ['p4 reopen', '本对话不再询问', '允许'])
+        await row.locator('[data-grant="allow"]').click()
+        await row
+          .waitFor({ state: 'detached', timeout: 5000 })
+          .catch(() => errors.push('子对话行快速放行：允许后那一行没收起'))
+        if (!(await rulesOf('购物车缓存方案')).includes('command:p4 reopen'))
+          errors.push('子对话行快速放行：勾着允许后规则没记到子对话名下')
+        if ((await rulesOf(parentTitle)).includes('command:p4 reopen'))
+          errors.push('子对话行快速放行：规则记到了父对话名下')
+      }
+    }
+    // 「放行规则」浮层：父对话带来的、拒绝过的各有标注，能单独撤（task.grants，ADR 0105）
+    {
+      await p.evaluate((k) => {
+        const db = JSON.parse(localStorage.getItem(k) ?? '{}')
+        const task = (db.tasks ?? []).find((x) => x.title.startsWith('购物车右上角'))
+        const at = new Date().toISOString()
+        task.grants = {
+          rules: [
+            ...(task.grants?.rules ?? []).filter((g) => !['command:npm run', 'push:remote'].includes(g.rule)),
+            { rule: 'command:npm run', at, from: 'parent' },
+            { rule: 'push:remote', at, denied: true },
+          ],
+        }
+        localStorage.setItem(k, JSON.stringify(db))
+      }, KEY)
+      await p.reload()
+      await p.getByText('购物车右上角', { exact: false }).first().click()
+      const open = p.getByRole('button', { name: '放行规则', exact: true })
+      if (
+        !(await open.waitFor({ timeout: 10000 }).then(
+          () => true,
+          () => false,
+        ))
+      )
+        errors.push('放行规则浮层：状态行上没有「放行规则」入口')
+      else {
+        await open.click()
+        const pop = p.getByRole('dialog', { name: '放行规则' })
+        const fromParent = pop.locator('[data-grant-rule="command:npm run"]')
+        if ((await fromParent.locator('[data-grant-from="parent"]').count()) !== 1)
+          errors.push('放行规则浮层：父对话带来的规则没有标注')
+        if ((await pop.locator('[data-grant-rule="push:remote"] [data-grant-denied]').count()) !== 1)
+          errors.push('放行规则浮层：拒绝过的推送授权没有标注')
+        await settle(p)
+        await check(p, '放行规则-来源标注', ['父对话带来的', '拒绝过，不再问', '推送到远端并合并主干'])
+        await fromParent.getByRole('button', { name: '撤销' }).click()
+        await fromParent
+          .waitFor({ state: 'detached', timeout: 5000 })
+          .catch(() => errors.push('放行规则浮层：撤销父对话带来的规则后那一行还在'))
+        if ((await rulesOf('购物车右上角')).includes('command:npm run'))
+          errors.push('放行规则浮层：撤销后规则还记在对话里')
+        if (!(await rulesOf('购物车右上角')).includes('push:remote')) errors.push('放行规则浮层：撤销一条把别的也撤了')
+        // 拒绝过的推送授权也能撤：撤掉后下次需要推送时重新问
+        const pushRow = pop.locator('[data-grant-rule="push:remote"]')
+        await pushRow.getByRole('button', { name: '重新问我' }).click()
+        await pushRow
+          .waitFor({ state: 'detached', timeout: 5000 })
+          .catch(() => errors.push('放行规则浮层：点「重新问我」后拒绝过的推送授权那一行还在'))
+        if ((await rulesOf('购物车右上角')).includes('push:remote'))
+          errors.push('放行规则浮层：点「重新问我」后推送授权还记在对话里')
+        await p.keyboard.press('Escape')
+      }
+    }
+    // 还原这两个对话原来的请求和规则，后面的步骤照旧
+    await p.evaluate((k) => {
+      const db = JSON.parse(localStorage.getItem(k) ?? '{}')
+      for (const task of db.tasks ?? []) {
+        if (!task.uiKeptRequests) continue
+        task.requests = task.uiKeptRequests
+        delete task.uiKeptRequests
+        task.grants = {
+          rules: (task.grants?.rules ?? []).filter(
+            (g) => !['command:p4 reopen', 'command:npm run', 'push:remote'].includes(g.rule),
+          ),
+        }
+      }
+      localStorage.setItem(k, JSON.stringify(db))
+      for (const key of Object.keys(localStorage)) if (key.includes('grant-check')) localStorage.removeItem(key)
+    }, KEY)
+    await p.reload()
+    await backToTask()
+  }
+
   // 对话中的输入框「+」里引入工作流（ADR 0044：工作流只由父对话启动）：父对话的角色能启动工作流才有这一项；
   // 选好后输入框下面出工作流标记，发出去的要求点名这个工作流，交给父对话起工作流子对话
   {

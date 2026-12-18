@@ -23,8 +23,8 @@ function ruleName(task: Pick<Task, 'messages'>, rule: string) {
 }
 
 /** 有放行规则、或者面板替你放行过时才显示 */
-export const hasGrants = (task: Pick<Task, 'messages' | 'allowRules'>) =>
-  (task.allowRules?.length ?? 0) > 0 || autoNotes(task).length > 0
+export const hasGrants = (task: Pick<Task, 'messages' | 'grants'>) =>
+  (task.grants?.rules.length ?? 0) > 0 || autoNotes(task).length > 0
 
 /**
  * 输入框上方状态行里的「放行规则」（用户 2026-11-26 选的方案 A 的总入口）：这个对话记下了哪些放行规则、各自自动允许了几次，
@@ -44,7 +44,9 @@ export function GrantRulesButton({ task }: { task: Task }) {
     return () => document.removeEventListener('mousedown', down)
   }, [open])
   if (!hasGrants(task)) return null
-  const rules = task.allowRules ?? []
+  // 记成拒绝的（推送授权拒绝过）、从父对话带来的也列出来，各自标明；撤掉后下次需要时重新问
+  const kept = task.grants?.rules ?? []
+  const rules = kept.map((g) => g.rule)
   const notes = autoNotes(task)
   const count = (rule: string) => notes.filter((m) => m.grant?.rule === rule).length
   const others = notes.filter((m) => !m.grant?.rule || !rules.includes(m.grant.rule))
@@ -62,7 +64,9 @@ export function GrantRulesButton({ task }: { task: Task }) {
         )}
       >
         <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-success" />
-        <span className="shrink-0 font-medium">{t('放行规则 {n} 条', { n: rules.length })}</span>
+        <span className="shrink-0 font-medium">
+          {t('放行规则 {n} 条', { n: kept.filter((g) => !g.denied).length })}
+        </span>
         {notes.length > 0 && (
           <span className="shrink-0 text-xs text-subtle">{t('· 自动允许 {n} 次', { n: notes.length })}</span>
         )}
@@ -85,13 +89,25 @@ export function GrantRulesButton({ task }: { task: Task }) {
                 {t('还没有记下规则：授权卡上点「本对话不再询问」才会记')}
               </span>
             )}
-            {rules.map((r) => (
+            {kept.map(({ rule: r, from, denied }) => (
               <div key={r} data-grant-rule={r} className="flex min-h-8 min-w-0 items-center gap-2 px-4">
                 <span className="min-w-0 flex-1 truncate text-footnote text-fg" title={r}>
                   {ruleName(task, r)}
                 </span>
-                <span className="shrink-0 text-caption text-subtle tabular-nums">{t('{n} 次', { n: count(r) })}</span>
-                <RevokeButton task={task} rule={r} label={t('撤销')} />
+                {denied && (
+                  <span className="shrink-0 text-caption text-subtle" data-grant-denied="">
+                    {t('拒绝过，不再问')}
+                  </span>
+                )}
+                {from === 'parent' && (
+                  <span className="shrink-0 text-caption text-subtle" data-grant-from="parent">
+                    {t('父对话带来的')}
+                  </span>
+                )}
+                {!denied && (
+                  <span className="shrink-0 text-caption text-subtle tabular-nums">{t('{n} 次', { n: count(r) })}</span>
+                )}
+                <RevokeButton task={task} rule={r} label={denied ? t('重新问我') : t('撤销')} />
               </div>
             ))}
             {notes.length > 0 && (

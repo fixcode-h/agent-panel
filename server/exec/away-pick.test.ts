@@ -29,7 +29,7 @@ const questions = (over: Record<string, unknown>) => [
   AskQuestion.parse({ question: '先做哪一步？', options: [{ label: '先改接口' }, { label: '先写测试' }], ...over }),
 ]
 const newTask = () =>
-  ({ id: 't1', projectId: 'p1', title: '加缓存', messages: [], requests: [], allowRules: [] }) as unknown as Task
+  ({ id: 't1', projectId: 'p1', title: '加缓存', messages: [], requests: [], grants: { rules: [] } }) as unknown as Task
 const ask = (over: Record<string, unknown>) => {
   const got: any[] = []
   return {

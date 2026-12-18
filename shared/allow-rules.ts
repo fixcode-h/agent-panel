@@ -2,7 +2,7 @@ import { t } from './i18n.ts'
 
 /**
  * 审批卡上的「这个对话里一直允许这类」（设计报告 Agent P0-3）：以前每次都要点「允许」，同一类命令一遍遍点。
- * 请求带一条规则键（这里生成），用户点了「一直允许」就记进对话的 allowRules，之后同一个对话里同类请求自动允许。
+ * 请求带一条规则键（这里生成），用户点了「一直允许」就记进对话的 grants，之后同一个对话里同类请求自动允许。
  *
  * 规则故意窄：命令按程序名（多子命令的工具带上子命令，git status 和 git push 不是一回事），
  * 文件按所在目录（含子目录），其他工具按工具名。重定向、子 shell、变量和删除、提权这类命令不给规则，每次都要人看一眼。
@@ -140,6 +140,7 @@ export function ruleText(rule: string): string {
   if (kind === 'gate') return t('门禁 {name} 拦下的操作', { name: v })
   if (kind === 'plugin') return t('插件操作 {name}', { name: v })
   if (kind === 'workflow') return t('启动工作流')
+  if (kind === 'push') return t('推送到远端并合并主干')
   if (kind === 'ctool') return t('自建工具 {name}', { name: v.replace(/^(project|global):/, '') })
   // Codex 沙箱外的额外权限（rpc/codex.ts）：network 是联网，其余是目录
   if (v.startsWith('sandbox:'))

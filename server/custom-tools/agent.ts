@@ -11,16 +11,14 @@ import { findDups } from '../../shared/custom-tools/dup.ts'
 import { directName, directTools } from '../../shared/custom-tools/direct.ts'
 import { hintText, listText, runText, showText } from '../../shared/custom-tools/text.ts'
 import type { CustomToolCall, CustomToolCallCtx, CustomToolsApi } from '../../shared/host/custom-tools.ts'
-import { ruleAllowed } from '../../shared/allow-rules.ts'
-import { presetFor } from '../../shared/grants/preset.ts'
 import { t } from '../../shared/i18n.ts'
 import { panelRequest, type RequestCtx } from '../exec/panel-requests.ts'
 import { systemNote } from '../exec/recovery.ts'
-import { recordGrant } from '../grants/record.ts'
 import { execute, prepare, type Prepared } from './run.ts'
 import { findTool, listTools, noteRun, saveTool } from './store.ts'
 import { programsHint } from '../../shared/custom-tools/programs.ts'
 import { listPrograms, removeProgram, setProgram } from './programs.ts'
+import { grantGate } from '../grants/gate.ts'
 
 /** 自建工具授权的规则键：同一个工具（分范围）算一类 */
 export const toolRule = (scope: ToolScope, id: string) => `ctool:${scope}:${id}`
@@ -164,34 +162,17 @@ async function grant(
   scope: ToolScope | 'draft',
   p: Prepared,
 ): Promise<{ allow: boolean; info: string }> {
-  const { task } = ctx
   // 试跑草稿不记「本对话不再询问」：草稿每次可能都不一样
   const rule = scope === 'draft' ? '' : toolRule(scope, tool.id)
-  const label = t('自建工具「{name}」', { name: tool.name })
-  const auto = rule && (presetFor(task, rule) || ruleAllowed(task.allowRules ?? [], rule))
-  if (auto) {
-    // 放行小标挂到这次 custom_tool 调用的工具卡片上（server/grants/record.ts）
-    recordGrant(ctx, {
-      agentId: '',
-      step: '',
-      text: t('按这个对话的放行规则自动允许（{rule}）：{line}', { rule: label, line: p.line }),
-      grant: presetFor(task, rule)
-        ? { via: 'preset', rule, label: task.workflowName || task.flowRun?.workflowName || '', title: p.line }
-        : { via: 'rule', rule, label, title: p.line },
-      // 直接调的（tool_<id>）工具卡片标题是「<面板服务名> · tool_<id>」
-      match: { kinds: ['other'], label: /custom_tool|\btool_[a-z]/, running: true },
-    })
-    return { allow: true, info: '' }
-  }
   const params = Object.entries(p.values)
     .map(([k, v]) => `${tool.params.find((x) => x.name === k)?.label || k}：${showValue(v)}`)
     .join('，')
-  const r = await panelRequest(
+  // 工作流自带的、这个对话放行过的直接过并留一行，否则弹卡（server/grants/gate.ts）
+  const r = await grantGate(
     ctx,
     {
-      step: '',
-      agentId: '',
-      kind: 'tool',
+      rule,
+      label: rule ? t('自建工具「{name}」', { name: tool.name }) : '',
       title:
         scope === 'draft'
           ? t('试跑还没保存的工具「{name}」？', { name: tool.name })
@@ -205,18 +186,20 @@ async function grant(
       ]
         .filter(Boolean)
         .join('\n'),
-      ...(rule ? { rule, ruleLabel: label } : {}),
+      step: '',
+      agentId: '',
+      line: p.line,
+      // 放行小标挂到这次 custom_tool 调用的工具卡片上；直接调的（tool_<id>）卡片标题是「<面板服务名> · tool_<id>」
+      match: { kinds: ['other'], label: /custom_tool|\btool_[a-z]/, running: true },
     },
     own,
   )
-  if (!r) return { allow: false, info: '请求作废了（对话被停止，或这次调用断开了）：没有执行。' }
-  if (!r.allow)
-    return {
-      allow: false,
-      info: `用户没有允许运行${r.message ? `，说：${r.message}` : ''}。不要换成自己拼的命令去跑同样的事。`,
-    }
-  if (r.always && rule && !(task.allowRules ?? []).includes(rule)) task.allowRules = [...(task.allowRules ?? []), rule]
-  return { allow: true, info: '' }
+  if (r.allow) return { allow: true, info: '' }
+  if (r.gone) return { allow: false, info: '请求作废了（对话被停止，或这次调用断开了）：没有执行。' }
+  return {
+    allow: false,
+    info: `用户没有允许运行${r.message ? `，说：${r.message}` : ''}。不要换成自己拼的命令去跑同样的事。`,
+  }
 }
 
 /** 保存：草稿先自查，再弹保存弹窗等用户定范围；结果原样告诉 Agent */

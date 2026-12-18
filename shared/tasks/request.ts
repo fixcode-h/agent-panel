@@ -30,7 +30,7 @@ export const TaskRequest = z.object({
   kind: z.enum(['command', 'file', 'tool', 'question', 'confirm']),
   /**
    * 面板自己发起的授权（不是 CLI 的权限请求）：push 是 ask_push 的推送授权卡，用户点的「允许 / 拒绝」
-   * 由面板记进 task.remotePush（见 server/exec/panel-requests.ts）；override 是 request_override 的放行卡（ADR 0070），
+   * 由面板记进 task.grants（见 server/exec/panel-requests.ts）；override 是 request_override 的放行卡（ADR 0070），
    * 用户同意后门禁放行一次（server/hooks/overrides.ts）；custom-tool 是自建工具的保存弹窗（ADR 0082，customTool 里是草稿）。
    * 旧数据没有这个字段，照普通请求处理
    */

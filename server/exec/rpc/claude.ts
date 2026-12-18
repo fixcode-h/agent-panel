@@ -62,6 +62,7 @@ export function claudeAdapter(o: { cwd: string; input: string; images?: string[]
       ctx.emit({
         type: 'ask',
         ...claudeAsk(name, input),
+        ...(typeof m.request.tool_use_id === 'string' ? { toolId: m.request.tool_use_id } : {}),
         reply: (r) =>
           respond(
             ctx,

@@ -18,6 +18,7 @@ import type { TasksScope } from './scope.ts'
 import { freshTask, readTask } from './read.ts'
 import { fileClashLetter } from '../../shared/prompt/letters/notice.ts'
 import { parentModeOf } from '../../shared/parent-modes/index.ts'
+import { inheritedGrants } from '../../shared/grants/store.ts'
 
 export function createSpawnChild(sc: TasksScope) {
   /** 每个子对话已经报给父对话的撞车（路径 + 对方 id），见 checkCollisions */
@@ -136,6 +137,8 @@ export function createSpawnChild(sc: TasksScope) {
     const draft = {
       ...newTask(input, undefined, at, subId, [], {}),
       id: subId,
+      // 父对话放行过的规则带给子对话（用户 2026-12-18）：标成父对话带来的，子对话里能看到、能单独撤
+      grants: inheritedGrants(parent, at),
       ...(bug && {
         bug: {
           kind: 'report' as const,

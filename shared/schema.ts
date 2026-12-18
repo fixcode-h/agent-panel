@@ -356,7 +356,7 @@ export const NodeStep = z.object({
 })
 export type NodeStep = z.infer<typeof NodeStep>
 
-/** 工作流自带的一条授权：规则键（同 task.allowRules）和给人看的说法 */
+/** 工作流自带的一条授权：规则键（同 task.grants）和给人看的说法 */
 export const WorkflowGrant = z.object({
   rule: z.string().trim().min(1).max(120),
   label: z.string().trim().max(80).default(''),
@@ -1267,7 +1267,7 @@ export const TaskPatch = z
     goal: z.string().trim().max(4000),
     rules: z.array(TaskRule).max(50),
     childRun: z.object({ cli: z.string().max(40), model: z.string().max(200), effort: z.string().max(40) }).nullable(),
-    // 一次性动作：撤销这个对话里的一条放行规则（task.allowRules 的键，卡片上的「撤销这条规则」）；只能删、不能加
+    // 一次性动作：撤销这个对话里的一条放行规则（task.grants 的键，卡片上的「撤销这条规则」）；只能删、不能加
     revokeRule: z.string().max(500),
   })
   .partial()
@@ -1318,7 +1318,21 @@ export type Alert = z.infer<typeof Alert>
  * 一次调用是怎么被允许的（shared/grants/sources.ts 的注册表按它显示）：按这个对话的放行规则、工作流自带授权、
  * 整条只读命令、项目测试步骤命令、不确认的那一档权限，或用户自己在授权卡上点的
  */
-export const GrantVia = z.enum(['rule', 'preset', 'readonly', 'test', 'mode', 'user'])
+/** 对话里记下的一条授权（task.grants.rules，读写见 shared/grants/store.ts） */
+export const GrantRule = z.object({
+  /** 规则键（shared/allow-rules.ts、shared/grants/kinds.ts）；推送授权是 push:remote */
+  rule: z.string(),
+  /** 记下的时间：撤回到它之前时去掉。迁移来的旧规则没有时间，为空串 */
+  at: z.string().default(''),
+  /** 从哪来：没写是用户在这个对话的授权卡上点的；parent 是开子对话时从父对话带来的 */
+  from: z.enum(['parent']).optional(),
+  /** 记的是「拒绝」（只有推送授权会记拒绝：拒绝过就不再问） */
+  denied: z.boolean().optional(),
+})
+export type GrantRule = z.infer<typeof GrantRule>
+export const TaskGrants = z.object({ rules: z.array(GrantRule).default([]) })
+
+export const GrantVia = z.enum(['rule', 'preset', 'readonly', 'test', 'vcs', 'mode', 'user'])
 export type GrantVia = z.infer<typeof GrantVia>
 
 /**
@@ -1327,7 +1341,7 @@ export type GrantVia = z.infer<typeof GrantVia>
  */
 export const NoteGrant = z.object({
   via: GrantVia,
-  /** 放行规则的键（task.allowRules 里的）：撤销规则用；只读、测试步骤这类面板默认放行的没有 */
+  /** 放行规则的键（task.grants 里的）：撤销规则用；只读、测试步骤这类面板默认放行的没有 */
   rule: z.string().optional(),
   /** 给人看的说法：规则的说法、工作流名、权限名 */
   label: z.string().default(''),
@@ -2225,8 +2239,11 @@ export const TaskData = z.object({
   placedAttachments: z.record(z.string(), z.string()).default({}),
   /** 正在等用户确认的请求 */
   requests: z.array(TaskRequest).default([]),
-  /** 审批卡上点过「一直允许」的规则键（shared/allow-rules.ts）：同一个对话里同类请求自动允许 */
-  allowRules: z.array(z.string()).default([]),
+  /**
+   * 这个对话里记下的授权：授权卡上勾了「本对话不再询问」的规则、推送授权的回答（push:remote）、从父对话带来的规则。
+   * 读写只走 shared/grants/store.ts
+   */
+  grants: TaskGrants.default({ rules: [] }),
   /** 独立分支执行时的工作目录和分支；直接在项目目录执行时为空 */
   worktree: TaskWorktree.nullable().default(null),
   /**
@@ -2287,12 +2304,6 @@ export const TaskData = z.object({
   askedAt: z.string().optional(),
   /** 用户结束了工作流：没完成的节点不再执行，之后的要求由主 Agent 直接处理 */
   flowClosed: z.boolean().optional(),
-  /**
-   * 这个对话里用户对推送的授权：ask_push 弹的授权卡上点的（server/exec/panel-requests.ts 的 notePushAnswer 写入），
-   * 问过一次就记住、不再重复问；remotePushAt 是点的时间，分叉、撤回到它之前时清掉（见 shared/push-auth.ts）
-   */
-  remotePush: z.enum(['allowed', 'denied']).optional(),
-  remotePushAt: z.string().optional(),
   runSeq: z.number().int().default(0), // 已经跑了几次工作流：每次运行按顺序执行节点，运行之间互相隔离
   flowRun: FlowRun.optional(), // 工作流运行（不是子对话）：属于哪个父对话、阶段、决定记录，见 task-flow-schema.ts
   /** 只有子对话用的数据（收尾请求、交接摘要、待交的汇报、等用户决定的提问…），见上面的 TaskChild；顶层对话没有 */
@@ -2320,7 +2331,7 @@ export const RequestAnswer = z.object({
   allow: z.boolean(),
   answer: z.string().max(20000).optional(),
   answers: z.array(z.string().max(20000)).max(20).optional(),
-  /** 允许并且这个对话里一直允许这类（请求的 rule 记进 task.allowRules，见 shared/allow-rules.ts） */
+  /** 允许并且这个对话里一直允许这类（请求的 rule 记进 task.grants，见 shared/allow-rules.ts） */
   always: z.boolean().optional(),
   /** 工作流节点确认时只是追问（allow 为 false）：回答问题、不改结果，不算一轮修改（见 shared/flow/run.ts 的 noteConfirm） */
   ask: z.boolean().optional(),

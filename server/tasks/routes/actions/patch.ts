@@ -13,7 +13,7 @@ import type { TasksScope } from '../../scope.ts'
 import { forgetClaims } from '../../../claims.ts'
 import { scopeError } from '../../../../shared/conv-mode.ts'
 import { pluginRoleLocked } from '../../../plugins/task-modes.ts'
-import { removeRule } from '../../../../shared/allow-rules.ts'
+import { removeGrant } from '../../../../shared/grants/store.ts'
 import { readTask } from '../../read.ts'
 import { systemNote, runSwitchedText } from '../../../exec/recovery.ts'
 import { randomUUID } from 'node:crypto'
@@ -105,7 +105,7 @@ export function patchRoute(s: TasksScope): Hono {
     })
     Object.assign(task, rest)
     // 撤销放行规则（shared/grants/notes.ts 卡片上的「撤销这条规则」）：之后同一类调用重新弹卡
-    if (revokeRule) task.allowRules = removeRule(task.allowRules ?? [], revokeRule)
+    if (revokeRule) removeGrant(task, revokeRule)
     if (askEffect.askUser !== undefined) task.askUser = askEffect.askUser
     if (askEffect.childAskUser !== undefined) task.childAskUser = askEffect.childAskUser
     // null 表示改回按执行角色自己的配置

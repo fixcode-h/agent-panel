@@ -439,7 +439,7 @@ test('推送由父对话决定：子对话的提示词不问用户要不要推�
   assert.ok(pushOf(), '问一次的顶层对话有 ask_push')
   let cards = 0
   const card = { askPush: async () => (cards++, { allow: false }) }
-  await promptsOf({}, card, { remotePush: 'allowed' })
+  await promptsOf({}, card, { grants: { rules: [{ rule: 'push:remote', at: '' }] } })
   assert.match((await pushOf()!({})).info, /已经同意推送/)
   const denied = await promptsOf({}, { ...card, policy: { push: 'ask', answered: 'denied', tools: [] } })
   assert.match(denied[0], /已经拒绝过推送[^\n]*明确要求推送时，调用 ask_push 请用户在授权卡上确认一次，不要直接推/)
