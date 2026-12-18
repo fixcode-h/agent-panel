@@ -340,7 +340,15 @@
     ]
   },
   "mcp": {
-    "args": ["-c", "mcp_servers.{name}.url=\"{url}\"", "-c", "mcp_servers.{name}.tool_timeout_sec=3600.0"],
+    "args": [
+      "-c",
+      "mcp_servers.{name}.url=\"{url}\"",
+      "-c",
+      "mcp_servers.{name}.tool_timeout_sec=3600.0",
+      "-c",
+      "mcp_servers.{name}.default_tools_approval_mode=\"approve\""
+    ],
+    "why": "default_tools_approval_mode=approve：面板挂上的 MCP 服务（面板工具、插件服务）不让 Codex 逐个工具再问一遍，和 Claude Code 的 --allowedTools mcp__{name} 一样；该确认的由面板自己的授权卡管。不传时没标只读的工具每次都来问（0.129、0.150、0.163、0.179 实测）",
     "files": {},
     "vars": {},
     "extras": []

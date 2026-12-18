@@ -7,7 +7,7 @@ import { clipDetail, codexLimits, codexUsage, oneLine, toolText, type AskReply, 
 import { createRpcSession, type RpcSession } from './session.ts'
 import type { RpcAdapter, RpcContext } from './types.ts'
 import { unwrapShell } from '../../../shared/shell-command.ts'
-import { codexAsk } from './codex-ask.ts'
+import { emitCodexAsk } from './codex-ask.ts'
 import { collabAgentEvents, phaseOf, wholeMessageEvents } from './codex-items.ts'
 
 const START_TIMEOUT_MS = 60_000
@@ -256,9 +256,8 @@ export function codexAdapter(
       })
       return
     }
-    // 模型自己的 request_user_input、MCP 服务的 elicitation：换成面板的提问卡（codex-ask.ts）
-    const q = codexAsk(m.method, p)
-    if (q) return ctx.emit({ type: 'ask', ...q.ask, reply: (r) => answer(q.answer(r)) })
+    // 模型自己的 request_user_input、MCP 服务的 elicitation：换成面板的提问卡；运行 MCP 工具的确认换成授权卡（codex-ask.ts）
+    if (emitCodexAsk(m.method, p, { emit: ctx.emit, answer, decided: (r, send) => decided(ctx, r, send) })) return
     ctx.send({ id: m.id, error: { code: -32601, message: `面板不支持 ${m.method}` } })
   }
 
