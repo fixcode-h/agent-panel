@@ -8,7 +8,8 @@ import { t } from '../../shared/i18n.ts'
 import { presetFor } from '../../shared/grants/preset.ts'
 import { grantAllowed } from '../../shared/grants/store.ts'
 import type { GrantVia, Task } from '../../shared/schema.ts'
-import { readOnlyCommand } from '../exec/redirect.ts'
+import { splitTop } from '../../shared/shell/parse.ts'
+import { readOnlyCommand } from '../../shared/shell/read-only.ts'
 import { takePassed } from './passed.ts'
 
 /** 要判断的请求 */
@@ -183,8 +184,10 @@ function sameStep(cmd: string, step: string): boolean {
  */
 export function p4OpenOnly(cmd: string): boolean {
   if (/[`$~<>()|"'\n]|\.\.\./.test(cmd)) return false
-  const parts = cmd.split(/&&|;/).map((x) => x.trim())
-  return parts.every((part) => {
+  // 上面已经排除了引号、管道和换行，这里只剩 &&、; 连起来的几段；放后台的（&）不认
+  const parts = splitTop(cmd)
+  if (!parts?.length || parts.some((p) => p.op === '&' || p.op === '||')) return false
+  return parts.every(({ text: part }) => {
     const w = part.split(/\s+/)
     if (w[0]?.toLowerCase() !== 'p4' || !['edit', 'add'].includes((w[1] ?? '').toLowerCase())) return false
     const args = w.slice(2)

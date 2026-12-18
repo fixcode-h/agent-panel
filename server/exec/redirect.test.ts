@@ -3,7 +3,8 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readOnlyCommand, redirectWait } from './redirect.ts'
+import { readOnlyCommand } from '../../shared/shell/read-only.ts'
+import { redirectWait } from './redirect.ts'
 
 test('只读命令：列目录、搜代码、看 git 历史和状态', () => {
   for (const cmd of [

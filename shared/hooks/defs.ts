@@ -1,3 +1,4 @@
+import { shellParts } from '../shell/parse.ts'
 import { z } from 'zod'
 import { t } from '../i18n.ts'
 import { DEFAULT_TIER, HOOK_TIERS } from './builtins.ts'
@@ -215,13 +216,13 @@ const unquote = (s: string) => {
 }
 
 /**
- * shell 命令拆成一段一段（按 &&、||、;、|、换行）：模型常写成 `cd 项目 && npm test`，按整条命令的开头比
+ * shell 命令拆成一段一段（按引号外的 &&、||、;、|、& 和换行，切法在 shared/shell/parse.ts）：模型常写成 `cd 项目 && npm test`，按整条命令的开头比
  * 「npm test」就对不上了。整条和每一段都先剥掉外壳（cmd /c、wsl -e、powershell -Command、bash -c……，见 shared/shell-command.ts），
- * 去掉两头的空白和引号，按段比命令前缀
+ * 去掉两头的空白和引号，按段比命令前缀。
+ * wide：引号里藏着的命令也各算一段（shared/shell/parse.ts），拦危险操作的守卫用
  */
-export function commandSegments(cmd: string): string[] {
-  return unwrapShell(cmd)
-    .split(/&&|\|\||;|\||\n/)
+export function commandSegments(cmd: string, wide = false): string[] {
+  return shellParts(unwrapShell(cmd), wide)
     .map((x) => unquote(unwrapShell(unquote(x))))
     .filter(Boolean)
 }

@@ -8,7 +8,7 @@
  */
 import { categoryOf } from './commands.ts'
 import { parseSearchCommand, type SearchSpec } from './search-args.ts'
-import { splitTop } from './shell-split.ts'
+import { splitTop } from '../shell/parse.ts'
 
 /** 一个接得住的搜索段：参数，和面板那段插在原命令的哪个位置 */
 export interface SearchUnit {

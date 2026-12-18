@@ -46,7 +46,7 @@ function p4EditFiles(seg: string): string[] {
 /** 命令里要改的文件（相对路径按命令执行目录算，由调用方 resolve） */
 export function shellWriteTargets(command: string): string[] {
   const out: string[] = []
-  for (const seg of runSegments(command)) if (segHead(seg) === 'p4') out.push(...p4EditFiles(seg))
+  for (const seg of runSegments(command, true)) if (segHead(seg) === 'p4') out.push(...p4EditFiles(seg))
   if (WRITES.test(command))
     for (const m of command.matchAll(BINARY_PATH)) {
       const p = m[0].replace(/^[\\/]+(?=[A-Za-z]:)/, '')

@@ -9,24 +9,8 @@
  */
 import type { CustomTool, ToolEffect, ToolEntry, ToolRole } from './schema.ts'
 import { usable } from './text.ts'
-
-/** 只是用来跑别的脚本的程序：认它后面那个脚本 */
-// 模块状态：常量，加载后不改
-const INTERPRETERS = new Set([
-  'python',
-  'python3',
-  'py',
-  'node',
-  'cmd',
-  'powershell',
-  'pwsh',
-  'bash',
-  'sh',
-  'call',
-  'start',
-  'lua',
-  'luajit',
-])
+import { programName } from '../shell/parse.ts'
+import { hasTrait } from '../shell/traits/index.ts'
 
 export interface CustomToolSig {
   id: string
@@ -46,24 +30,16 @@ export interface CustomToolSig {
   needsArgs?: boolean
 }
 
-const base = (word: string) =>
-  word
-    .replace(/^["']|["']$/g, '')
-    .replaceAll('\\', '/')
-    .split('/')
-    .pop()!
-    .toLowerCase()
-    .replace(/\.(exe|cmd|bat|com)$/, '')
-
 /** 一条命令的程序名（拿不准时为空串） */
 export function programOf(cmd: string): string {
   const words = cmd.trim().split(/\s+/).filter(Boolean)
   for (const w of words) {
     if (w.includes('{{')) return ''
     if (w.startsWith('-') || (w.startsWith('/') && w.length <= 3)) continue
-    const b = base(w)
+    const b = programName(w)
     if (!b) return ''
-    if (!INTERPRETERS.has(b)) return b
+    // 只是用来跑别的脚本的程序（解释器、shell）：认它后面那个脚本
+    if (!hasTrait(b, 'script', 'shell')) return b
   }
   return ''
 }
@@ -75,7 +51,7 @@ export function customToolSigs(entries: ToolEntry[]): CustomToolSig[] {
     const sigs = [...new Set([t.run.command, t.run.win, t.run.posix].flatMap((c) => (c ? [programOf(c)] : [])))].filter(
       (s) => s.length >= 3,
     )
-    const replaces = (t.role?.replaces ?? []).map(base).filter(Boolean)
+    const replaces = (t.role?.replaces ?? []).map(programName).filter(Boolean)
     if (!sigs.length && !replaces.length) return []
     return [{ id: t.id, name: t.name, sigs, ...roleSig(t, replaces) }]
   })
@@ -108,7 +84,7 @@ export function customToolFor(command: string, tools: CustomToolSig[]): CustomTo
     command
       .split(/[\s;&|()]+/)
       .filter(Boolean)
-      .map(base),
+      .map(programName),
   )
   return tools.find((t) => [...t.sigs, ...(t.replaces ?? [])].some((s) => words.has(s)))
 }

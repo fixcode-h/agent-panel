@@ -1,6 +1,6 @@
 import type { TaskMessage, ToolUse } from '../../shared/schema.ts'
 import { isActTool } from '../../shared/end-turn.ts'
-import { readOnlyCommand } from './redirect.ts'
+import { readOnlyCommand } from '../../shared/shell/read-only.ts'
 
 /**
  * 真动手的一次调用：改文件、跑会改东西的命令。只读的命令（rg、grep、git log、cat……）不算——

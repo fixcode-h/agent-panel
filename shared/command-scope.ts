@@ -12,6 +12,7 @@
 import type { CommandVerdict } from './command-rules/index.ts'
 import { commandSegments } from './hooks/defs.ts'
 import { unwrapShell } from './shell-command.ts'
+import { programName } from './shell/parse.ts'
 
 /**
  * 去掉 heredoc（`<<EOF` / `<<-'EOF'` / `<<"EOF"`）和 PowerShell here-string（`@' … '@`、`@" … "@`）的正文，
@@ -23,9 +24,9 @@ export function stripHeredocs(cmd: string): string {
     .replace(/@(['"])\r?\n[\s\S]*?\r?\n\1@/g, "@''@")
 }
 
-/** 按段拆开、去掉 heredoc 正文后的命令段（外壳 cmd /c、bash -lc 这类先剥掉） */
-export function runSegments(cmd: string): string[] {
-  return commandSegments(stripHeredocs(unwrapShell(cmd)))
+/** 按段拆开、去掉 heredoc 正文后的命令段（外壳 cmd /c、bash -lc 这类先剥掉）。wide 见 commandSegments：拦删除、推送、改文件的守卫用 */
+export function runSegments(cmd: string, wide = false): string[] {
+  return commandSegments(stripHeredocs(unwrapShell(cmd)), wide)
 }
 
 /** 一段命令前面不算「程序」的部分：环境变量赋值、sudo / env / time / nohup / command 这类转手的前缀 */
@@ -36,13 +37,8 @@ export function segHead(seg: string): string {
   const s = seg.trim().replace(PREFIX, '')
   const first = /^"([^"]+)"|^'([^']+)'|^(\S+)/.exec(s)
   const word = first ? (first[1] ?? first[2] ?? first[3]) : ''
-  return (
-    word
-      .split(/[\\/]/)
-      .pop()
-      ?.toLowerCase()
-      .replace(/\.(exe|cmd|bat|ps1)$/, '') ?? ''
-  )
+  // 程序名怎么取只有一份（shared/shell/parse.ts）；PowerShell 脚本的 .ps1 这里再去掉
+  return programName(word).replace(/\.ps1$/, '')
 }
 
 /** 段里程序后面的部分（参数），用来区分 `git status` 和 `git clone` 这类同一程序的快慢子命令 */

@@ -80,7 +80,7 @@ export function editTargets(facts: HookFacts): string[] {
   if (tool.kind === 'edit') return (tool.paths.length ? tool.paths : [tool.path]).filter(Boolean)
   if (tool.kind !== 'shell') return []
   const out: string[] = []
-  for (const seg of runSegments(String(tool.input.command ?? ''))) {
+  for (const seg of runSegments(String(tool.input.command ?? ''), true)) {
     if (segHead(seg) !== 'sed' || !/\s-[a-zA-Z]*i/.test(seg)) continue
     // sed -i 's/a/b/' 文件…：最后几个不以 - 开头、也不是脚本的参数是文件
     const args = seg

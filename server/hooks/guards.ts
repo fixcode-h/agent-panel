@@ -54,8 +54,8 @@ const inside = (dir: string, p: string) => {
   return r === '' || (!r.startsWith('..') && !path.isAbsolute(r))
 }
 // heredoc / here-string 的正文是要写进文件的内容，不是命令：去掉再拆段（command-scope.ts）
-const segs = (facts: HookFacts) =>
-  facts.tool?.kind === 'shell' ? runSegments(String(facts.tool.input.command ?? '')) : []
+const segs = (facts: HookFacts, wide = false) =>
+  facts.tool?.kind === 'shell' ? runSegments(String(facts.tool.input.command ?? ''), wide) : []
 const editPaths = (facts: HookFacts) =>
   facts.tool?.kind === 'edit' ? (facts.tool.paths.length ? facts.tool.paths : [facts.tool.path]).filter(Boolean) : []
 /** 子对话在自己的独立分支（worktree）里 */
@@ -70,7 +70,8 @@ const gitSub = (seg: string, sub: string) => new RegExp(`^git(?:\\s+-[cC]\\s+\\S
  * 这里在执行前给出明确的原因
  */
 export function pushDeny(c: GuardCtx, facts: HookFacts): string {
-  const hit = segs(facts).find((s) => gitSub(s, 'push') || /^gh\s+pr\s+merge\b/.test(s))
+  // 引号里藏着的推送也算（wide）：`ssh host "… && git push"` 这类转手执行的
+  const hit = segs(facts, true).find((s) => gitSub(s, 'push') || /^gh\s+pr\s+merge\b/.test(s))
   if (!hit || !c.task.projectId || !c.project) return ''
   if (c.task.parentTaskId || c.helper)
     return '【面板】推送和合并主干只由项目里的父对话做：你把改动交回（子对话调用 submit_merge，子任务写进结果），不要 push、不要合并 PR。'
@@ -148,7 +149,8 @@ const rel = (cwd: string, p: string) => {
  * 子对话自己的独立分支里，reset / clean / checkout 放行（那是它自己的副本）
  */
 export function dangerDeny(c: GuardCtx, facts: HookFacts): string {
-  for (const s of segs(facts)) {
+  // 引号里藏着的命令也看（wide）：`find . -exec sh -c "…; rm -rf ~" \\;` 只按引号切就漏了
+  for (const s of segs(facts, true)) {
     const why = dangerOf(c, s)
     if (why) return `【面板】这条命令${why}，面板拦下了：${s.slice(0, 120)}。换一个只影响具体文件的做法。`
   }
