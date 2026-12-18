@@ -1,16 +1,24 @@
 /**
- * 技能和面板的关联度（ADR 0100）：决定能不能单独装到 Agent、装的时候提示什么。
- * - standalone：只写规范和做法，不调用面板的工具，离开面板也能用；
- * - enhanced：主体离开面板也能用，个别步骤调面板工具（set_plan、submit_* 这类），装出去时副本开头加一段「不在面板里时」的说明；
- * - panel-only：核心步骤靠面板或插件的 MCP 工具（ue_*、blender_*、gptimage_*），离开面板基本用不了，装之前要用户确认。
+ * 技能和面板的关联度（ADR 0100、0107）：决定能不能单独装到 Agent、要不要列进给面板外 Agent 的技能索引。
+ * - standalone：SKILL.md 和子文件只写任何 Agent 都能照做的规则；面板里才成立的内容在同目录的 panel.md（shared/skills/panel-part.ts），
+ *   离开面板照常能用；
+ * - needs-tools：主体靠插件的 MCP 工具（ue_*、gptimage_*），工具没接上就用不了，不装出去、不列进对外索引。
+ *   以前叫 panel-only，旧包里的旧写法读进来按 needs-tools 算；
+ * - enhanced：只给还没拆分的技能（用户自己的、第三方的、旧版插件带的）：正文里直接写了面板工具，装出去时副本开头加一段说明。
+ *   自带技能不许再用这一级（portability.test.ts 拦）。
  *
  * 声明用 Agent Skills 规范自带的字段（CLI 不认识会忽略）：frontmatter 里 compatibility 写给人看的一句话，
- * metadata.agent-panel 写级别，metadata.agent-panel-tools 写用到的面板工具（逗号分隔）。
- * 没写的（用户自己的、第三方的）按正文扫描推断；检查脚本也用同一个扫描拦漏写（scripts/rules-check.mjs）
+ * metadata.agent-panel 写级别，metadata.agent-panel-tools 写依赖的工具（逗号分隔）。
+ * 没写的（用户自己的、第三方的）按正文扫描推断
  */
-export type SkillPortability = 'standalone' | 'enhanced' | 'panel-only'
+import { PANEL_TOOL_NAMES } from '../panel-tools.ts'
 
-export const PORTABILITY_LEVELS: readonly SkillPortability[] = ['standalone', 'enhanced', 'panel-only']
+export type SkillPortability = 'standalone' | 'enhanced' | 'needs-tools'
+
+export const PORTABILITY_LEVELS: readonly SkillPortability[] = ['standalone', 'enhanced', 'needs-tools']
+
+/** 旧写法 → 现在的级别 */
+const LEVEL_ALIAS: Record<string, SkillPortability> = { 'panel-only': 'needs-tools' }
 
 export interface PortabilityInfo {
   level: SkillPortability
@@ -20,10 +28,21 @@ export interface PortabilityInfo {
   inferred?: boolean
 }
 
-/** 插件的工具前缀：用到这些就离不开面板（插件只经面板接到 Agent） */
+/** 插件的工具前缀：用到这些就离不开工具本身（插件只经面板接到 Agent） */
 const PLUGIN_TOOL = /\b(?:ue|blender|gptimage)_[a-z][a-z0-9_]*\b/g
-/** 面板自己的工具：离开面板这一步做不了，但技能主体还能用 */
-const PANEL_TOOL = /\b(?:set_plan|submit_[a-z_]+|custom_tool|request_build|message_parent|create_conversation)\b/g
+/**
+ * 面板自己的工具，名字从面板工具总表取（不另外手写一份）。带下划线的名字整词匹配；
+ * 单个词的（find、remember、dispatch）和普通英文、命令行的 find 分不开，只认「面板的 find」「find action=…」「find 的 action」这几种写法
+ */
+const [COMPOUND, SINGLE] = [
+  PANEL_TOOL_NAMES.filter((n) => n.includes('_')),
+  PANEL_TOOL_NAMES.filter((n) => !n.includes('_')),
+]
+const PANEL_TOOL = new RegExp(
+  `\\b(?:${COMPOUND.join('|')})\\b|面板的 ?\`?(?:${SINGLE.join('|')})\\b|\`?\\b(?:${SINGLE.join('|')})\`?(?: 的)? \`?action=`,
+  'g',
+)
+const toolNameIn = (hit: string) => PANEL_TOOL_NAMES.find((n) => new RegExp(`\\b${n}\\b`).test(hit)) ?? hit
 
 const frontmatter = (text: string) => text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? ''
 
@@ -47,20 +66,21 @@ const uniq = (xs: string[]) => [...new Set(xs)].sort()
 /** 正文（去掉 frontmatter）里提到的面板和插件工具 */
 export function scanPanelTools(text: string) {
   const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---/, '')
-  return { plugin: uniq(body.match(PLUGIN_TOOL) ?? []), panel: uniq(body.match(PANEL_TOOL) ?? []) }
+  return { plugin: uniq(body.match(PLUGIN_TOOL) ?? []), panel: uniq((body.match(PANEL_TOOL) ?? []).map(toolNameIn)) }
 }
 
-/** 按正文推断：用了插件工具就是 panel-only，只用了面板工具是 enhanced */
+/** 按正文推断：用了插件工具就是 needs-tools，只用了面板工具是 enhanced */
 export function inferPortability(text: string): PortabilityInfo {
   const s = scanPanelTools(text)
-  if (s.plugin.length) return { level: 'panel-only', tools: uniq([...s.plugin, ...s.panel]), inferred: true }
+  if (s.plugin.length) return { level: 'needs-tools', tools: uniq([...s.plugin, ...s.panel]), inferred: true }
   if (s.panel.length) return { level: 'enhanced', tools: s.panel, inferred: true }
   return { level: 'standalone', tools: [], inferred: true }
 }
 
 /** SKILL.md 里写的声明；没写或写错时为 null */
 export function declaredPortability(text: string): PortabilityInfo | null {
-  const level = metaField(text, 'agent-panel') as SkillPortability
+  const raw = metaField(text, 'agent-panel')
+  const level = LEVEL_ALIAS[raw] ?? (raw as SkillPortability)
   if (!PORTABILITY_LEVELS.includes(level)) return null
   const tools = metaField(text, 'agent-panel-tools')
     .split(/[,，\s]+/)

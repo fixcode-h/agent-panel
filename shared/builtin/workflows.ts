@@ -373,7 +373,7 @@ ${CHILD_RULES}`,
               '- tasks 有 3 组以上、组间不改同一批文件时，每组用 spawn_agents 派一个子任务，你只核对结果、统一勾选和写证据，不要一个会话从头做到尾。\n' +
               '- 新代码在运行时依赖这次还没生成的东西（要导表的枚举和表、生成的代码、蓝图），或改了全局共用的入口：能生成就生成，生成不了就判空兜底，两样都做不到就按阻断交回，不要登记成延期验证（stage-3.md「运行期依赖」）。\n' +
               '- 在项目目录里直接改、改动不用编译就生效、运行中的 UE 编辑器连得上时，tasks 做完做一次加载冒烟（stage-3.md 最后一节）：先 ue_editor action=pie_start 带 map，PIE 起来后再 ue_lua action=reload；离线测试的桩不能代替它。\n' +
-              '- UE 项目里装了 GameTest 时，acceptance 里标了 GameTest 的 Scenario 按 openspec 技能 gametest.md 写成脚本、validate 过，能跑就在冒烟的 PIE 里跑，跑不了的登记延期项。\n' +
+              '- UE 项目里装了 GameTest 时，acceptance 里标了 GameTest 的 Scenario 按 openspec 技能 panel/gametest.md 写成脚本、validate 过，能跑就在冒烟的 PIE 里跑，跑不了的登记延期项。\n' +
               '发现设计假设不成立时停下，写明哪条假设、证据和受影响的 tasks。',
           },
           {
@@ -412,7 +412,7 @@ ${CHILD_RULES}`,
             instructions:
               '只做上一步用户选了「立即验证」的项（看「输入」里用户确认的决策）；一项都没有就直接写「没有要立即验证的」结束。\n' +
               '- 逐项按清单里的步骤验证，结果写回 acceptance.md 对应的 Dn：通过记 passed 和证据；没通过记失败、实际现象和日志行，不要改代码修（修是实现的事，写清楚交给归档和父对话决定）。\n' +
-              '- 游戏内验证：在项目目录里跑（不是独立分支）、UE 编辑器连得上时就在这里做：ue_editor action=pie_start map=<要测的地图>（等 PIE 起来才返回，不用 sleep，编辑器里的图不动），有 GameTest 脚本的项直接 ue_gametest action=run scenario=<路径> 跑（openspec 技能 gametest.md），其余用 ue_lua、ue_get / ue_call 检查，ue_log 只看这次 PIE 之后的错误，做完 pie_stop。这一步自带游戏内测试和执行 Lua 的授权，不会弹卡。在独立分支里（编辑器看不到这些改动）或编辑器没开、要编译 C++ 时不硬来：在结果里写明请父对话合回、编译通过后起「父对话能起的工作流」里在游戏里测试的那个，并写上测试点。\n' +
+              '- 游戏内验证：在项目目录里跑（不是独立分支）、UE 编辑器连得上时就在这里做：ue_editor action=pie_start map=<要测的地图>（等 PIE 起来才返回，不用 sleep，编辑器里的图不动），有 GameTest 脚本的项直接 ue_gametest action=run scenario=<路径> 跑（openspec 技能 panel/gametest.md），其余用 ue_lua、ue_get / ue_call 检查，ue_log 只看这次 PIE 之后的错误，做完 pie_stop。这一步自带游戏内测试和执行 Lua 的授权，不会弹卡。在独立分支里（编辑器看不到这些改动）或编辑器没开、要编译 C++ 时不硬来：在结果里写明请父对话合回、编译通过后起「父对话能起的工作流」里在游戏里测试的那个，并写上测试点。\n' +
               '- PIE 里出过错（脚本报错、模块取不到）先 pie_stop 再重开，不要在坏掉的会话上接着查。',
           },
           {

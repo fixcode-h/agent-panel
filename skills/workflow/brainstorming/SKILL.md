@@ -2,10 +2,9 @@
 name: brainstorming
 description: 在实现新功能或改变行为之前，先澄清意图、需求和设计取舍：按 spike / bounded / architectural 分级，提问澄清、给出 2–3 个方案、形成设计并取得人工批准。要做创造性或改变行为的工作、需求还不清楚、需要设计方案时使用。
 user-invocable: true
-compatibility: 为 Agent 面板写；离开面板时 set_plan 不可用，其余照常
+compatibility: 离开 Agent 面板也能用
 metadata:
-  agent-panel: enhanced
-  agent-panel-tools: set_plan
+  agent-panel: standalone
 ---
 
 # 把想法聊成设计
@@ -46,7 +45,7 @@ metadata:
 
 ## 清单
 
-先分级、说出路径，再把这条路径上的每一项列进计划（有 `set_plan` 就用它），按顺序做完。
+先分级、说出路径，再把这条路径上的每一项列进计划，按顺序做完。
 
 **Spike：**
 

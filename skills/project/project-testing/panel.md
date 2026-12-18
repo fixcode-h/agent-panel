@@ -1,0 +1,1 @@
+- 最后调用面板工具 `submit_verdict` 交结论（verdict 写 pass 或 fail，不通过时 blockers 逐条写失败项）；面板只认这个工具调用，不看回复里写了什么。验收节点和有条件连线的节点必须交。

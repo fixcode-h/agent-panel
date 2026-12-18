@@ -26,21 +26,21 @@ let findings: AgentDirFinding[] = [
     path: `${HOME}/.agents/skills/systematic-debugging`,
     group: 'clean',
     readers: ['codex', 'pi', 'commandcode'],
-    level: 'enhanced',
+    level: 'standalone',
   },
   {
     skill: 'brainstorming',
     path: `${HOME}/.agents/skills/workflow/brainstorming`,
     group: 'clean',
     readers: ['codex', 'pi', 'commandcode'],
-    level: 'enhanced',
+    level: 'standalone',
   },
   {
     skill: 'project-testing',
     path: `${HOME}/.agents/skills/project/project-testing`,
     group: 'changed',
     readers: ['codex', 'pi', 'commandcode'],
-    level: 'enhanced',
+    level: 'standalone',
   },
   {
     skill: 'gpt-image',
@@ -48,7 +48,7 @@ let findings: AgentDirFinding[] = [
     group: 'mine',
     readers: ['claude'],
     agent: 'claude',
-    level: 'panel-only',
+    level: 'needs-tools',
   },
 ]
 /**
@@ -134,7 +134,7 @@ export function demoAgentSkills(
       m.delete(agent)
       return { ok: true }
     }
-    if (p.level === 'panel-only') throw new Error(`「${skill}」只能在面板里用，不能装到 Agent`)
+    if (p.level === 'needs-tools') throw new Error(`「${skill}」只能在面板里用，不能装到 Agent`)
     m.set(agent, 'same')
     installs.set(skill, m)
     return { dir: `${expand(installDirOf(def))}/${skill}` }

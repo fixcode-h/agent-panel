@@ -57,7 +57,7 @@ export function AgentInstallRow({
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: cliColor(r.agent) }} />
               {name}
               <span className={`text-caption ${r.state === 'same' ? 'text-subtle' : look.tone}`}>{SHORT[r.state]}</span>
-              {r.state !== 'same' && info?.portability.level !== 'panel-only' && (
+              {r.state !== 'same' && info?.portability.level !== 'needs-tools' && (
                 <Button
                   variant="ghost"
                   className="h-6 px-1.5 text-caption text-accent-text"

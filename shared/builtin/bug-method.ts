@@ -328,17 +328,21 @@ const GENERATED = `<!-- 由 shared/builtin/bug-method.ts 生成（node scripts/g
 /**
  * systematic-debugging 技能的入口：方法细节都在这里，角色设定只放要点。
  * 入口只放分流、简易版和调用栈写法（面板按情境推正文时整份推，ADR 0083 要求入口不超过 8000 字），
- * 用户报的 Bug 的完整流程放子文件 full-flow.md（debugSkillFullMd），入口里写明什么时候读
+ * 用户报的 Bug 的完整流程是面板里的做法，放 panel/full-flow.md（debugSkillFullMd），由面板补充 panel.md（debugSkillPanelMd）指过去
  */
 export function debugSkillMd() {
+  // 通用正文不写面板的东西（ADR 0107）：简易版里指向面板完整流程的那句、「面板画成树」换掉，面板里的做法在 debugSkillPanelMd
+  const simple = BUG_SIMPLE_TEXT.replace(
+    /用户报的 Bug 不按这个：[^\n]*/,
+    '用户报的 Bug 不按这个，见上面的「走哪条路」。',
+  ).replace('（面板画成树）', '')
   return `---
 name: systematic-debugging
 description: 系统化调试：用户报的 Bug 走完整流程（立案、定位、时间线、归因含版本归因、修复设计比较候选方案、交诊断报告、修复验证、防复发），自己发现的问题走简易版；先查模块 bugs.md 历史，证据链齐了才修，修根因不修症状。遇到任何 Bug、测试失败或意外行为，在提出修复方案之前使用。
 user-invocable: true
-compatibility: 为 Agent 面板写；离开面板时 submit_diagnosis 不可用，其余照常
+compatibility: 离开 Agent 面板也能用
 metadata:
-  agent-panel: enhanced
-  agent-panel-tools: submit_diagnosis
+  agent-panel: standalone
 ---
 
 ${GENERATED}
@@ -351,15 +355,13 @@ ${GENERATED}
 
 | 情况 | 走哪条 |
 | --- | --- |
-| 用户报的、要查原因的 Bug：父对话派单写了 kind: "bug"（有 submit_diagnosis 工具），或用户发了 /bug | 完整流程：先读同目录的 \`full-flow.md\`，按里面八个阶段做 |
-| 自己写代码、自测、跑测试、评审或测试验收报出的问题 | 简易版（下面的「修自己发现的问题」），不用读 \`full-flow.md\` |
-| 只读的排查分析（分析角色） | \`full-flow.md\` 的前五个阶段，改代码的部分写成建议 |
+| 用户报的、要查原因的 Bug | 先查清再改：按下面简易版的第 1 到 3 步查到根因，把现象、调用栈、证据链、根因和打算怎么修写给用户，用户同意后再做第 4、5 步 |
+| 自己写代码、自测、跑测试、评审或测试验收报出的问题 | 简易版（下面的「修自己发现的问题」） |
 
-${BUG_SIMPLE_TEXT}
+${simple}
 
 ## 子文件：什么时候读哪个
 
-- \`full-flow.md\`：用户报的 Bug 的完整查找流程（级别、立案、定位、时间线、归因含版本归因、修复设计、分阶段交报告、修复验证、防复发、排查记录、排查报告的小节）。走完整流程或做只读排查分析时先读完再动手；简易版用不上。
 - \`root-cause-tracing.md\`：错误出现在调用栈深处时，怎么沿调用链往回追到坏值的来源。
 - \`defense-in-depth.md\`：根因修好之后，什么时候值得在别的层再加一道校验（不能代替修根因）。
 - \`condition-based-waiting.md\`：测试里的等待别用固定时长，按条件等；偶发失败常常出在这里。
@@ -367,13 +369,24 @@ ${BUG_SIMPLE_TEXT}
 `
 }
 
-/** systematic-debugging 的子文件 full-flow.md：用户报的 Bug 的完整流程，和面板派 Bug 子对话、/bug 展开给的是同一份 */
+/** systematic-debugging 的面板补充 panel.md：面板里用户报的 Bug 走完整流程（panel/full-flow.md），正文的那一行不适用 */
+export function debugSkillPanelMd() {
+  return `${GENERATED}
+
+- 用户报的、要查原因的 Bug（父对话派单写了 kind: "bug"、你有 submit_diagnosis 工具，或用户发了 /bug）走完整流程：先读同目录的 \`panel/full-flow.md\`，按里面八个阶段做。正文「走哪条路」里给用户报的 Bug 的那一行不适用。
+- 只读的排查分析（分析角色）：做 \`panel/full-flow.md\` 的前五个阶段，改代码的部分写成建议。
+- \`panel/full-flow.md\` 的内容：级别、立案、定位、时间线、归因含版本归因、修复设计、分阶段交报告、修复验证、防复发、排查记录、排查报告的小节。走简易版时不用读。
+- \`calltree\` 代码块面板会画成树。
+`
+}
+
+/** systematic-debugging 的面板子文件 panel/full-flow.md：用户报的 Bug 的完整流程，和面板派 Bug 子对话、/bug 展开给的是同一份 */
 export function debugSkillFullMd() {
   return `${GENERATED}
 
 # 系统化调试 · 完整流程
 
-入口 \`SKILL.md\` 的「走哪条路」指到这里时读：用户报的 Bug，或只读的排查分析（做前五个阶段）。
+面板补充 \`panel.md\` 指到这里时读：用户报的 Bug，或只读的排查分析（做前五个阶段）。
 
 ${BUG_FULL_TEXT}
 `

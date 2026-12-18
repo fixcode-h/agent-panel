@@ -1,0 +1,4 @@
+- **找代码先用面板的 `find`**：C++ 类、函数、`#include` 用 `action=symbol` / `refs` / `members` / `include`，Lua 函数和 GM 命令用 `action=symbol` / `refs`，资产按名字找路径用 `action=file`（`ext` 写 `uasset`）。找代码时写 `lang`（C++ 写 `cpp`、Lua 写 `lua`、配置数据写 `data`），面板按它直接走 VS 的 UEToVS、IDEA 的 EmmyLua 或文本搜索；不用自己挑工具。改完 Lua 文件用 EmmyLua 的 `lua_analyze action=problems` 检查有没有写错，看某一行调用跳到哪、参数什么类型用它的 `definition` / `info`。正文「怎么找代码」讲的是范围和排除，里面的命令只在 `find` 用不了时才用。
+- 必须排除的目录写在项目设置的「搜索时跳过的目录」里，提示词会带出来。
+- 用命令行或 Gauntlet 跑引擎自动化测试会被面板拦下；用户亲口要求时按拦截说明请用户放行。
+- 要确认功能在游戏里是否正常、并且有 `ue_gametest` 工具时，先问用户要不要写 GameTest 测试脚本，同意了再按 ue-gametest-authoring 写、跑。

@@ -13,6 +13,7 @@ import {
   type LibraryTree,
 } from '../shared/library.ts'
 import { t } from '../shared/i18n.ts'
+import { PANEL_FILE, withPanelPart } from '../shared/skills/panel-part.ts'
 import { portabilityOf } from '../shared/skills/portability.ts'
 import { SKILL_TARGET } from '../shared/deploy.ts'
 import { expandHome } from './cli/extras.ts'
@@ -262,9 +263,15 @@ export async function listBundled(): Promise<BundledSkill[]> {
   return out.sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
 }
 
+/**
+ * 把技能放进这一轮的技能目录（面板启动的 Agent 读）：面板补充 panel.md 并进 SKILL.md，不单独放
+ */
 export async function writeSkill(e: Entry, root: string) {
   const dir = path.join(root, e.name)
-  for (const [rel, buf] of e.files) {
+  const panel = e.files.get(PANEL_FILE)?.toString('utf8')
+  for (const [rel, raw] of e.files) {
+    if (rel === PANEL_FILE) continue
+    const buf = rel === 'SKILL.md' && panel ? Buffer.from(withPanelPart(raw.toString('utf8'), panel), 'utf8') : raw
     const file = path.join(dir, rel)
     await mkdir(path.dirname(file), { recursive: true })
     await writeFile(file, buf)
