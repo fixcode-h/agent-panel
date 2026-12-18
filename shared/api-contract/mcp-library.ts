@@ -1,0 +1,77 @@
+/**
+ * MCP 工具库的接口契约（写法见 ./define.ts；服务端 /mcp-tools/* 是面板全局的库，/project-mcp/* 是按项目的）。
+ * 工具目录在 ./mcp-catalog.ts，面板外的 CLI 配置在 ./mcp-external.ts
+ */
+import { z } from 'zod'
+import { McpServer } from '../library.ts'
+import type { McpOverview, McpTestResult } from '../library.ts'
+import type { ProjectMcpImportResult, ProjectMcpOverview } from '../projects/mcp.ts'
+import { endpoint, shaped } from './define.ts'
+
+const OverviewShape = z.looseObject({
+  clis: z.array(z.looseObject({ id: z.string(), name: z.string(), file: z.string() })),
+  servers: z.array(z.looseObject({})),
+})
+const Overview = shaped<McpOverview>(OverviewShape)
+const Test = shaped<McpTestResult>(z.looseObject({ ok: z.boolean(), tools: z.array(z.looseObject({})) }))
+
+export const mcpToolsContract = {
+  list: endpoint({ method: 'GET', path: '/mcp-tools', res: Overview }),
+  /** activation 不给时保持原来的生效方式；previous 是改之前的条目，服务端用它认出以前写进 Agent 配置的那份 */
+  save: endpoint({
+    method: 'PUT',
+    path: '/mcp-tools/:name',
+    body: z.object({
+      server: McpServer,
+      clis: z.array(z.string()),
+      activation: z.enum(['global', 'project']).optional(),
+      previous: McpServer.optional(),
+    }),
+    res: Overview,
+  }),
+  remove: endpoint({ method: 'DELETE', path: '/mcp-tools/:name', res: Overview }),
+  /** Agent 自己配置里的条目移到面板的 MCP 库（全局生效） */
+  adopt: endpoint({ method: 'POST', path: '/mcp-tools/:name/adopt', body: z.object({}), res: Overview }),
+  test: endpoint({ method: 'POST', path: '/mcp-tools/test', body: McpServer, res: Test }),
+}
+
+const ProjectOverviewShape = OverviewShape.extend({
+  path: z.string(),
+  detected: z.array(z.looseObject({})),
+  errors: z.array(z.looseObject({ file: z.string(), error: z.string() })),
+})
+const ProjectOverview = shaped<ProjectMcpOverview>(ProjectOverviewShape)
+
+/** 这几个接口都带查询参数 projectId（test 除外） */
+export const projectMcpContract = {
+  list: endpoint({ method: 'GET', path: '/project-mcp', res: ProjectOverview }),
+  save: endpoint({
+    method: 'PUT',
+    path: '/project-mcp/:name',
+    body: z.object({ server: McpServer, clis: z.array(z.string()) }),
+    res: ProjectOverview,
+  }),
+  remove: endpoint({ method: 'DELETE', path: '/project-mcp/:name', res: ProjectOverview }),
+  test: endpoint({ method: 'POST', path: '/project-mcp/test', body: McpServer, res: Test }),
+  import: endpoint({
+    method: 'POST',
+    path: '/project-mcp/import',
+    body: z.object({
+      items: z.array(
+        z.object({
+          file: z.string(),
+          name: z.string(),
+          clis: z.array(z.string()).optional(),
+          toProject: z.boolean().optional(),
+        }),
+      ),
+    }),
+    res: shaped<ProjectMcpImportResult>(
+      z.looseObject({
+        overview: ProjectOverviewShape,
+        done: z.array(z.looseObject({})),
+        skipped: z.array(z.looseObject({})),
+      }),
+    ),
+  }),
+}

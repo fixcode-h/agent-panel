@@ -258,6 +258,8 @@ export const RpcAction = z.object({
   /** 回复存进变量，后面的 id 路径和条件可以用 */
   save: z.string().optional(),
   timeoutMs: z.number().int().positive().optional(),
+  /** 为什么发这个（给人看） */
+  why: z.string().optional(),
 })
 export type RpcAction = z.infer<typeof RpcAction>
 
@@ -840,6 +842,11 @@ function value(o: BuildOptions, key: string): unknown {
       // opt.<id>：设置里这个开关开着，或下拉选项选中的值
       return key.startsWith('opt.') ? o.options?.[key.slice(4)] || undefined : undefined
   }
+}
+
+/** 规则的条件（一个或一组，全部满足）对这次启动成不成立；没写条件算成立 */
+export function ruleHolds(o: BuildOptions, cond: string | string[] | undefined) {
+  return cond === undefined ? true : (Array.isArray(cond) ? cond : [cond]).every((c) => holds(o, c))
 }
 
 function holds(o: BuildOptions, cond: string) {

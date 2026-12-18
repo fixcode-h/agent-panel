@@ -25,6 +25,7 @@ import type { ActionCaller } from '../app-actions/registry.ts'
 import type { Orchestra } from '../../shared/engine/host.ts'
 import { supportedEffort } from '../models.ts'
 import { log } from '../log.ts'
+import { taskLog } from '../tasks/log.ts'
 import { randomUUID } from 'node:crypto'
 import { rm, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -91,10 +92,21 @@ function selfAnswer(
 export type AskBrief = AskLike
 
 /** 能就地回答的提问就地回答，返回答没答 */
-function answerHere(o: Parameters<typeof selfAnswer>[0], ev: AskBrief & { reply: (r: AskReply) => void }) {
+function answerHere(
+  o: Parameters<typeof selfAnswer>[0] & { owner?: TrackedOwner },
+  ev: AskBrief & { reply: (r: AskReply) => void },
+) {
   const self = selfAnswer(o, ev)
-  if (self) ev.reply(self)
-  return !!self
+  if (!self) return false
+  // 记进对话日志：用户没看到这个问题，事后要能查到问过什么、面板替他答了什么（导出包带着日志）
+  taskLog(o.owner?.taskId ?? '', '提问被自动作答', {
+    title: ev.title,
+    questions: ev.questions?.length,
+    answer: self.message,
+    step: o.owner?.step || undefined,
+  })
+  ev.reply(self)
+  return true
 }
 
 /** 执行中控制 CLI：插话（把要求交给正在跑的这一轮）、中断（让 CLI 自己停下这一轮，会话保存完整） */

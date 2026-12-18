@@ -6,6 +6,7 @@
  *   给出对工作流、节点、Agent 的修改建议（用户看过差异再应用，不会自动改）和面板框架本身的问题。
  * 服务端共用。
  */
+import { ExportExtras } from './export-extras.ts'
 import { TASK_EXPORT_VERSION, upgradeExport } from './export-upgrade.ts'
 import { z } from 'zod'
 import { Agent, TaskData, Workflow, type StopReason, type Task, type TaskStep, type TaskTurn } from '../schema.ts'
@@ -659,13 +660,8 @@ export const TaskExport = z.object({
   stats: z.unknown().optional(),
   /** 工具网关的调用记录和改道汇总（复盘看改道情况用，ADR 0084）；导入时不用 */
   gateway: z.object({ summary: z.unknown(), calls: z.array(z.unknown()) }).optional(),
-  /** 导出这台机器的运行环境：系统和用到的 CLI 的版本（排查「只有这个版本才这样」用）；导入时不用 */
-  env: z.object({ os: z.string().default(''), clis: z.record(z.string(), z.string()).default({}) }).optional(),
-  /**
-   * 各对话的日志末尾（server/tasks/log.ts 记的关键操作：收到消息、CLI 启动和退出、停止、放行……）：
-   * 对话记录里看不出面板当时在等什么时靠它。task 为空是父对话，其余是 children 里的 id；导入时不用
-   */
-  logs: z.array(z.object({ task: z.string().default(''), title: z.string().default(''), text: z.string() })).optional(),
+  // 排查用的附带信息（运行环境、日志末尾、没跑完的操作）：字段在 ./export-extras.ts
+  ...ExportExtras,
 })
 export type TaskExport = z.infer<typeof TaskExport>
 

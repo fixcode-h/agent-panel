@@ -4,12 +4,20 @@
 import { z } from 'zod'
 import type { LessonReviewItem } from '../lesson-review.ts'
 import type { ProjectProposal } from '../projects/init.ts'
+import type { ProjectSuggestion } from '../projects/scan.ts'
 import { GlobalLesson, GlobalLessons, Project, ProjectInput, type ProjectLesson } from '../schema.ts'
 import { CapabilityProbe, CapabilityProbeInput } from '../projects/capability-probe.ts'
 import { DocGroupBranchBody, type DocGroupView } from '../doc-root.ts'
 import { endpoint, shaped } from './define.ts'
 
 export const projectsContract = {
+  /** 新建项目时的 AI 分析：只读扫描本地目录，给出填好一半的表单 */
+  analyze: endpoint({
+    method: 'POST',
+    path: '/projects/analyze',
+    body: z.object({ path: z.string() }),
+    res: shaped<ProjectSuggestion>(z.looseObject({})),
+  }),
   /** 带 expectedUpdatedAt 时按读取时的版本保存：期间被别处改过就回 409，不拿旧快照整份覆盖 */
   update: endpoint({
     method: 'PUT',

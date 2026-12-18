@@ -629,6 +629,11 @@ export interface CliModel {
   maxOutput?: number
   /** 能不能看图片：false 时附上的图片它看不到；CLI 没给出时省略 */
   images?: boolean
+  /**
+   * 能开快速模式（更快的通道，用量消耗也更快）：账号登录时 CLI 报给面板的，note 是 CLI 自己的说明（例如「2x speed」）。
+   * 不支持或 CLI 没说时省略
+   */
+  fast?: { note?: string }
 }
 
 export interface CliModels {

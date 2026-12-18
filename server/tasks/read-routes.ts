@@ -20,7 +20,7 @@ import {
   checkExportSize,
   redactDeep,
 } from '../../shared/tasks/export.ts'
-import { exportEnv, exportLogs } from './export-extras.ts'
+import { exportEnv, exportLogs, exportPending } from './export-extras.ts'
 import { callsOfTasks } from '../tool-gateway/call-log.ts'
 import { takeoverSummary } from '../../shared/tool-gateway/stats.ts'
 import { runTree } from '../../shared/run/usage.ts'
@@ -257,6 +257,8 @@ export function registerReadRoutes(s: TasksScope) {
       bundle.env = exportEnv(tree)
       const logs = await exportLogs(root, tree).catch(() => [])
       if (logs.length) bundle.logs = logs
+      const pending = exportPending(root, tree)
+      if (pending.length) bundle.pending = pending
       return c.json({ bundle, bytes: checkExportSize(bundle) })
     } catch (e) {
       return s.bad(c, (e as Error).message)

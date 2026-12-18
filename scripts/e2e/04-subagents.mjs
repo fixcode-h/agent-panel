@@ -439,12 +439,14 @@ await runShard('子对话与计划', async (api) => {
     assert.equal(rebornTask.worktree.baseBranch, merged.task.worktree.baseBranch, '合并回原来的分支')
     assert.ok(existsSync(wtDir), '重建后的独立目录在磁盘上')
     // 等这一轮真的跑起来：假 CLI 的调用记录里有新那句要求
-    const rebornStart = Date.now()
-    while (!calls().some((c) => (c.input ?? '').includes('第二轮优化'))) {
-      if (Date.now() - rebornStart > 30000) throw new Error('重建后的子对话没有开始执行')
-      await sleep(150)
-    }
-    assert.equal(calls().at(-1).cwd, wtDir, '这一轮在重建后的目录里执行')
+    // 按内容找这一轮的调用，不取最后一条：假 CLI 一轮只要 80 毫秒，子对话这一轮结束后父对话马上被叫起来，
+    // 两次调用落在同一次读取里时，最后一条是父对话的（在项目目录里），CI 上因此两次判成「没在重建后的目录里执行」
+    const rebornCall = await waitFor(() => calls().find((c) => (c.input ?? '').includes('第二轮优化')), {
+      timeout: 30000,
+      interval: 150,
+      label: '重建后的子对话开始执行',
+    })
+    assert.equal(rebornCall.cwd, wtDir, '这一轮在重建后的目录里执行')
     const rebornNow = await call('GET', `/tasks/${wtKid.id}`)
     assert.ok(
       !rebornNow.messages.some((m) => m.error || (m.text ?? '').includes('项目目录不存在')),

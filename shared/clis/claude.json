@@ -238,6 +238,16 @@
   ],
   "rpc": {
     "kind": "claude",
+    "handshake": [
+      {
+        "if": "opt.fast",
+        "record": {
+          "type": "control_request",
+          "request": { "subtype": "apply_flag_settings", "settings": { "fastMode": true } }
+        },
+        "why": "快速模式（/fast）：-p 下要由调用方显式打开，和 --settings '{\"fastMode\":true}' 等价；--settings 已经给面板的钩子用了，改走控制请求。只有账号登录、模型支持（initialize 回的 supportsFastMode）时生效"
+      }
+    ],
     "nativeAsk": true,
     "pluginSkills": true
   },
@@ -351,6 +361,13 @@
     }
   },
   "options": [
+    {
+      "id": "fast",
+      "label": "快速模式",
+      "desc": "回复更快，用量消耗也更快",
+      "hint": "用更快的通道回复，消耗用量更快；只有账号登录、支持的模型（Opus 等）生效（Claude Code 的 /fast）。对话输入框的模型按钮里也能单独开关",
+      "default": false
+    },
     {
       "id": "thinkingDisplay",
       "label": "思考过程",
@@ -678,6 +695,9 @@
   },
   "i18n": {
     "en": {
+      "快速模式": "Fast mode",
+      "回复更快，用量消耗也更快": "Faster replies that use up limits faster",
+      "用更快的通道回复，消耗用量更快；只有账号登录、支持的模型（Opus 等）生效（Claude Code 的 /fast）。对话输入框的模型按钮里也能单独开关": "Replies through a faster tier and uses up your limits faster; only takes effect with account sign-in on supported models such as Opus (Claude Code's /fast). You can also switch it per conversation from the model button in the composer",
       "思考过程": "Thinking",
       "思考过程在对话里怎么显示": "How thinking shows in the conversation",
       "Claude Code 在面板里运行时默认不返回思考内容，对话里看不到思考过程。选「显示摘要」时让接口返回思考摘要（--thinking-display summarized）；选「不显示」只是不返回文字，模型照样思考": "When run by the panel, Claude Code returns no thinking text by default, so the conversation shows no thinking. \"Show summary\" asks the API for thinking summaries (--thinking-display summarized); \"Hide\" only drops the text, and the model still thinks",

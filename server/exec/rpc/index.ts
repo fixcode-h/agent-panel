@@ -1,5 +1,5 @@
 import type { BuildOptions, CliDefinition } from '../../../shared/clis.ts'
-import { RpcSpec } from '../../../shared/cli-spec.ts'
+import { RpcSpec, ruleHolds } from '../../../shared/cli-spec.ts'
 import { t } from '../../../shared/i18n.ts'
 import { hasPanelHooks } from './hook-trust.ts'
 import { parserFor, type CliEvent } from '../parsers.ts'
@@ -41,7 +41,14 @@ export function rpcSessionFor(def: CliDefinition, o: RpcRunOptions): RpcSession 
           trustHooks: !!def.hooks?.trustArgs && hasPanelHooks(o.build.extraArgs ?? []),
         })
       : rpc.kind === 'claude'
-        ? claudeAdapter({ cwd: o.cwd, input: o.input, images: o.images, parse: parser })
+        ? claudeAdapter({
+            cwd: o.cwd,
+            input: o.input,
+            images: o.images,
+            parse: parser,
+            // 定义里的握手（例如快速模式的 apply_flag_settings）：条件按这次启动的参数算，开会话前先发
+            controls: rpc.handshake.filter((a) => a.record && ruleHolds(o.build, a.if)).map((a) => a.record!),
+          })
         : createSpecAdapter(rpc, {
             parser,
             cwd: o.cwd,

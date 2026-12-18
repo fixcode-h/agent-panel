@@ -19,6 +19,11 @@ import { taskViewsContract as V } from './task-views.ts'
 import { taskIoContract as IO } from './task-io.ts'
 import { integrationsContract as IG } from './integrations.ts'
 import { fsContract as FS, uploadsContract as UP } from './local-files.ts'
+import { clisContract as CL } from './clis.ts'
+import { projectFilesContract as PF } from './project-files.ts'
+import { usageContract as US } from './usage.ts'
+import { libraryContract as LB, projectSkillsContract as PS } from './library.ts'
+import { mcpToolsContract as MCT, projectMcpContract as PM } from './mcp-library.ts'
 import { contractProblems, urlOf, type Endpoint, type Query } from './define.ts'
 import { projectsContract as P } from './projects.ts'
 import { tasksContract as T } from './tasks.ts'
@@ -184,6 +189,38 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   if (tools?.[0]) {
     await hit(IG.loginStatus, { params: { id: tools[0].id } })
     await hit(IG.installStatus, { params: { id: tools[0].id } })
+  }
+
+  // 各个 CLI、Skills 库、MCP 库（只读的几项；查新版本要联网，不探。模型目录的契约带着整份目录数据，
+  // 这个文件要能被 node 直接跑，不引它）
+  await hit(CL.shells)
+  await hit(CL.jobs)
+  await hit(CL.specs)
+  const clis = (await hit(CL.list)) as { id: string }[] | undefined
+  if (clis?.[0]) {
+    const params = { id: clis[0].id }
+    await hit(CL.models, { params })
+    await hit(CL.limits, { params })
+    await hit(CL.commands, { params })
+    await hit(CL.skills, { params })
+  }
+  // 扩展包（packages）只有定义里写了的 CLI 有，别的会回 400，这里不探
+  await hit(LB.list, { query: { kind: 'skill' } })
+  await hit(LB.list, { query: { kind: 'command' } })
+  const bundled = (await hit(LB.bundled)) as { items: { name: string }[] } | undefined
+  if (bundled?.items[0]) await hit(LB.bundledEntry, { query: { name: bundled.items[0].name } })
+  await hit(MCT.list)
+  await hit(US.report, { query: { grain: 'day', count: 7 } })
+  await hit(V.search, { query: { q: 'contract-probe' } })
+  if (projects[0]) {
+    // 项目文件浏览：根信息、列一层、按名字搜
+    const params = { projectId: projects[0].id }
+    await hit(PF.mention, { params, query: { q: 'a' } })
+    await hit(PF.tree, { params })
+    await hit(PF.level, { params, query: { path: '' } })
+    await hit(PF.searchNames, { params, query: { mode: 'name', q: 'contract-probe' } })
+    await hit(PS.list, { query: { projectId: projects[0].id } })
+    await hit(PM.list, { query: { projectId: projects[0].id } })
   }
 
   // 设置 →「MCP」：能力目录、自检（只读）

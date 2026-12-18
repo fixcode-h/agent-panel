@@ -15,7 +15,14 @@ const CONTEXT_TIMEOUT_MS = 3000
  * Claude Code 的控制协议：任务描述是 stdin 上的一条 user 消息，审批请求是 control_request（can_use_tool），
  * 回 control_response；执行中插话是再写一条 user 消息（priority next），中断是 control_request（interrupt）。
  */
-export function claudeAdapter(o: { cwd: string; input: string; images?: string[]; parse: Parser }): RpcAdapter {
+export function claudeAdapter(o: {
+  cwd: string
+  input: string
+  images?: string[]
+  parse: Parser
+  /** 开会话前先发的控制请求（CLI 定义 rpc.handshake 里条件成立的 record），例如打开快速模式 */
+  controls?: Record<string, unknown>[]
+}): RpcAdapter {
   let steered = false
   // 这一轮有没有在开头要过一次上下文细分（见 message）
   let early = false
@@ -24,6 +31,8 @@ export function claudeAdapter(o: { cwd: string; input: string; images?: string[]
 
   return {
     start(ctx) {
+      // 控制请求的回复（control_response）在 message 里直接丢掉：开不了时 CLI 照常按普通速度回复
+      for (const r of o.controls ?? []) ctx.send({ ...r, request_id: randomUUID() })
       ctx.send({ type: 'user', message: { role: 'user', content: withImages(o.input, o.images) } })
       // Claude Code 的「请求开始」（message_start）要等模型回出第一段才到：交出去的时间由面板自己记，首包等待从这里算
       ctx.emit({ type: 'sent' })

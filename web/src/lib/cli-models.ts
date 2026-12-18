@@ -105,6 +105,7 @@ export function useCliDef(id: string | undefined): CliDefinition | undefined {
         defaultEffort: m.defaultEffort,
         efforts: m.efforts,
         origin: m.origin,
+        fast: m.fast,
       }
     }),
     efforts: sortEfforts(
