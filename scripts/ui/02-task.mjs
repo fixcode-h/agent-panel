@@ -765,7 +765,7 @@ await runShard(import.meta.filename, async (api) => {
       await p.evaluate(
         ([k, list]) => {
           const db = JSON.parse(localStorage.getItem(k))
-          const parent = db.tasks.find((x) => x.title.includes('购物车'))
+          const parent = db.tasks.find((x) => x.title.includes('购物车右上角'))
           // 后台命令不属于任务记录：演示库单独一张表（web/src/lib/demo/demo-jobs.ts）
           db.taskJobs = { ...db.taskJobs, [parent.id]: list ?? [] }
           localStorage.setItem(k, JSON.stringify(db))
@@ -1033,7 +1033,7 @@ await runShard(import.meta.filename, async (api) => {
       const saved = await p.evaluate((k) => localStorage.getItem(k), key)
       await p.evaluate((k) => {
         const db = JSON.parse(localStorage.getItem(k))
-        const parent = db.tasks.find((x) => x.title.includes('购物车'))
+        const parent = db.tasks.find((x) => x.title.includes('购物车右上角'))
         // 按标题挑那一个：主对话里还有模拟执行派出的子任务（复现问题…），取第一个会插到别的行上
         const sub = parent.steps.find((x) => x.slot === 'sub' && x.title === '核对角标的订阅时机')
         if (!sub) throw new Error('演示数据里找不到「核对角标的订阅时机」这个子任务')
@@ -1255,7 +1255,7 @@ await runShard(import.meta.filename, async (api) => {
     const saved = await p.evaluate((k) => localStorage.getItem(k), key)
     // 在下一次导航、页面脚本运行之前改（patchDemoOnce）：直接改 localStorage 可能被当前页写回的内存数据盖掉
     await patchDemoOnce(p, 'trace-running', (db) => {
-      db.tasks.find((x) => x.title.includes('购物车')).status = 'running'
+      db.tasks.find((x) => x.title.includes('购物车右上角')).status = 'running'
     })
     // 整页导航：只改 hash 会被内存里的演示数据盖回去（见 docs/lessons/ui-check.md）
     await p.goto(base)
@@ -1315,7 +1315,7 @@ await runShard(import.meta.filename, async (api) => {
     const saved = await p.evaluate((k) => localStorage.getItem(k), key)
     await patchDemoOnce(p, 'trace-no-dev', (db) => {
       db.settings = { ...db.settings, developerMode: false }
-      db.tasks.find((x) => x.title.includes('购物车')).status = 'running'
+      db.tasks.find((x) => x.title.includes('购物车右上角')).status = 'running'
     })
     await p.goto(base)
     const conv = p.getByText('购物车右上角', { exact: false }).first()
@@ -1369,7 +1369,7 @@ await runShard(import.meta.filename, async (api) => {
 
     await p.evaluate((k) => {
       const db = JSON.parse(localStorage.getItem(k))
-      const task = db.tasks.find((x) => x.title.includes('购物车'))
+      const task = db.tasks.find((x) => x.title.includes('购物车右上角'))
       task.status = 'running'
       localStorage.setItem(k, JSON.stringify(db))
     }, key)
@@ -1456,7 +1456,7 @@ await runShard(import.meta.filename, async (api) => {
       p.evaluate(
         ([k, m]) => {
           const db = JSON.parse(localStorage.getItem(k))
-          const parent = db.tasks.find((x) => x.title.includes('购物车'))
+          const parent = db.tasks.find((x) => x.title.includes('购物车右上角'))
           const agent = (tps, lastTps) => ({
             context: 96000,
             window: 200000,
@@ -1939,7 +1939,7 @@ await runShard(import.meta.filename, async (api) => {
     const saved = await p.evaluate((k) => localStorage.getItem(k), key)
     await p.evaluate((k) => {
       const db = JSON.parse(localStorage.getItem(k))
-      const task = db.tasks.find((x) => x.title.includes('购物车'))
+      const task = db.tasks.find((x) => x.title.includes('购物车右上角'))
       task.status = 'failed'
       task.working = false
       localStorage.setItem(k, JSON.stringify(db))

@@ -60,10 +60,13 @@ export async function stageConfirm(api, { projectId, agentId, nodeTitle, text, r
 
 /**
  * 同上，但工作流是一个父对话起的（start_workflow），停在确认上的是它名下的工作流运行。
- * parentAgentId 要是能启动工作流的角色。返回 { parent, kid }
+ * parentAgentId 要是能启动工作流的角色；reports 同 stageConfirm，title 是这次运行的短标题。返回 { parent, kid }
  */
-export async function childStageConfirm(api, { projectId, agentId, parentAgentId, nodeTitle, text }) {
-  const wf = await confirmWorkflow(api, { agentId, nodeTitle, text, reports: [] })
+export async function childStageConfirm(
+  api,
+  { projectId, agentId, parentAgentId, nodeTitle, text, reports = [], title },
+) {
+  const wf = await confirmWorkflow(api, { agentId, nodeTitle, text, reports })
   const panelLog = `${api.log}.plugin`
   // 父对话只能起项目设置里可选的工作流：先加进去
   const project = (await api.call('GET', '/projects')).find((x) => x.id === projectId)
@@ -71,7 +74,12 @@ export async function childStageConfirm(api, { projectId, agentId, parentAgentId
   const scriptFile = path.join(api.tmp, `ui-start-${seq}.json`)
   writeFileSync(
     scriptFile,
-    JSON.stringify([{ tool: 'start_workflow', args: { workflow: wf.name, input: `界面检查：${nodeTitle}` } }]),
+    JSON.stringify([
+      {
+        tool: 'start_workflow',
+        args: { workflow: wf.name, input: `界面检查：${nodeTitle}`, ...(title ? { title } : {}) },
+      },
+    ]),
   )
   const parent = await api.call('POST', '/tasks', {
     projectId,

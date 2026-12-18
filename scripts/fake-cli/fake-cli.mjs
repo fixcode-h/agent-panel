@@ -749,8 +749,9 @@ if (piRpc) {
 // 面板保活（对话页开着时一轮结束不关进程）：第一轮交完 result 后置上，之后的 user 消息各算一轮。
 // 后面的轮次只回一句话就交 result，不重放第一轮那套读文件、写文件的动作（界面检查只要这一轮能正常结束）
 let claudeTurnDone = false
-function claudeNextTurn(text) {
+async function claudeNextTurn(text) {
   startTurn(text)
+  await presetScript()
   const say = turnReply()
   out({
     type: 'assistant',
@@ -778,7 +779,8 @@ if (streamIn) {
     const m = JSON.parse(l)
     // 第一条是任务描述；之后的 user 消息是插话，control_request 的 interrupt 是中断
     // 这一轮已经交了 result、面板留着进程（保活）：再来的 user 消息是下一轮，不是插话
-    if (started && m.type === 'user' && claudeTurnDone) return void claudeNextTurn(String(m.message?.content ?? ''))
+    if (started && m.type === 'user' && claudeTurnDone)
+      return void claudeNextTurn(String(m.message?.content ?? '')).catch(() => {})
     if (started && m.type === 'user') return void takeSteer(String(m.message?.content ?? '')).catch(() => {})
     if (m.type === 'control_request' && m.request?.subtype === 'interrupt') return void (interrupted = true)
     // 面板每轮结束要一次上下文细分：照真实 Claude Code（2.1.3xx）回一份同样形状的
@@ -1466,6 +1468,17 @@ const presetReply = () => {
     if (input.includes(mark) && existsSync(file)) return readFileSync(file, 'utf8')
   }
   return null
+}
+/**
+ * 面板自己拼的要求里要调面板工具的几种：标志 → 清单文件名（~/.fake-cli-replies/<名字>.json，格式同 PANEL_SCRIPT）。
+ * 阶段报告改了决策退回重出时，要求里没有节点的指令，只能按这句话认出来再交一版
+ */
+const PRESET_SCRIPTS = [['同样用 submit_report 交新的阶段报告', 'redo-report']]
+async function presetScript() {
+  for (const [mark, name] of PRESET_SCRIPTS) {
+    const file = path.join(homedir(), '.fake-cli-replies', `${name}.json`)
+    if (input.includes(mark) && existsSync(file)) await pluginTry(JSON.parse(readFileSync(file, 'utf8')))
+  }
 }
 // 「AI 分析执行结果」：要求里列着能改的工作流 / 节点 / 角色的编号，按编号编一份建议（界面检查要看差异和「应用」，
 // 编号每次预置都可能不同，所以不能放固定的回答文件）
@@ -2170,6 +2183,7 @@ if (kind === 'claude') {
   // 提示词里不用塞一长串 JSON
   const scriptFile = /PANEL_SCRIPT\(([^)]+)\)/.exec(input)?.[1]
   if (scriptFile && existsSync(scriptFile)) await pluginTry(JSON.parse(readFileSync(scriptFile, 'utf8')))
+  await presetScript()
   // GATE_FILE(<文件>)：同一份清单放在文件里（界面检查用，提示词和对话标题里不带一长串 JSON）。
   // 项上带 show 的先像真的 Claude Code 那样报一行 tool_use（对话里出工具卡片），钩子放行后补一条结果
   const gateFile = /GATE_FILE\(([^)]+)\)/.exec(input)?.[1]

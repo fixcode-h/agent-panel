@@ -100,6 +100,23 @@ function makeCartBadgeWorktree(repo, git) {
   return { dir, refs: { 'demo-before-1': before1, 'demo-before': before, 'demo-after': after } }
 }
 
+/** 两个子对话各自的独立分支：真的建出来，各带一个还没合回 main 的提交（环境弹窗的「n 个没合并」按 git 算） */
+const KID_BRANCHES = ['agent-panel/eslint-rules', 'agent-panel/git-worktree']
+function makeKidWorktrees(repo, git) {
+  const dirs = {}
+  for (const branch of KID_BRANCHES) {
+    const name = branch.split('/').pop()
+    const dir = path.join(path.dirname(repo), 'web-shop-worktrees', name)
+    git('worktree', 'add', '-q', '-b', branch, dir)
+    writeFileSync(path.join(dir, `${name}.md`), `# ${name}\n`)
+    const wt = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' })
+    wt('add', '-A')
+    wt('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', name)
+    dirs[branch] = dir
+  }
+  return dirs
+}
+
 /**
  * Bug 对话用的独立分支：项目目录里有购物车那两个文件和一份运行日志，分支目录里在这两个文件上加了排查日志（没提交）。
  * 「放到我的工作区 / 还原」「取日志」要真的有这些才做得成
@@ -233,6 +250,7 @@ function makeRepos(home) {
     if (rel === 'code/web-shop') {
       bugWorktree = makeBugWorktree(dir, git)
       cart = makeCartBadgeWorktree(dir, git)
+      cart.kids = makeKidWorktrees(dir, git)
     }
     dirty?.afterCommit(git)
   }
@@ -340,6 +358,7 @@ export async function seedDemo(api, patch) {
       // 右栏「改动」里点开文件看的是从这个提交到现在的差异：指到最后一轮动手之前
       task.baseRef = cart.refs['demo-before']
     }
+    if (cart.kids[task.worktree?.branch]) task.worktree.path = cart.kids[task.worktree.branch]
     for (const m of task.messages)
       for (const span of m.turnChanges?.spans ?? []) {
         span.from = cart.refs[span.from] ?? span.from
