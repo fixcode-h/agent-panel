@@ -26,10 +26,22 @@ const TINY_PNG = Buffer.from(
 )
 const ISO = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g
 
-/** 时间都是按「几天前」预置的：整体平移到现在，「今天」「3 天前」这些显示才和快照时一样 */
+/**
+ * 时间都是按「几天前」预置的：整体平移到现在，「今天」「3 天前」这些显示才和快照时一样。
+ * 例外：现在是一天里比快照还早的钟点（比如凌晨两点跑、快照是早上四点拍的）时，快照那天早些时候的事
+ * 平移后会掉到昨天，「按天」的工作总结就提炼不到它们（2026-12-19 凌晨 CI 的 misc 分片因此失败）。
+ * 这时把快照当天的时间按比例压进今天零点到现在，先后顺序不变
+ */
 function shiftDates(text, snapshotAt) {
-  const delta = Date.now() - Date.parse(snapshotAt)
-  return text.replace(ISO, (s) => new Date(Date.parse(s) + delta).toISOString())
+  const snap = Date.parse(snapshotAt)
+  const now = Date.now()
+  const delta = now - snap
+  const dayOf = (ms) => new Date(ms).setHours(0, 0, 0, 0)
+  const [snapDay, today] = [dayOf(snap), dayOf(now)]
+  const squeeze = now - today < snap - snapDay
+  const move = (t) =>
+    squeeze && t >= snapDay && t <= snap ? today + ((t - snapDay) * (now - today)) / (snap - snapDay) : t + delta
+  return text.replace(ISO, (s) => new Date(move(Date.parse(s))).toISOString())
 }
 
 /**
