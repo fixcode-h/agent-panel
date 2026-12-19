@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { importingData } from './seed/load.mjs'
+import { importingData, pinSeedClock } from './seed/load.mjs'
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const out = path.join(root, 'ui-shots')
@@ -59,6 +59,7 @@ const shardPrefix = (file) => path.basename(file).match(/^(\d+[a-z]?)-/)?.[1] ??
  * 总入口先构建一次正式版前端、用 AGENT_PANEL_REAL_DIST 传进来；单独跑一个分片时自己构建。
  */
 export async function runRealShard(file, fn, opts = {}) {
+  pinSeedClock()
   const { runShard: runServer } = await import('../e2e/harness.mjs')
   const { buildFrontend, serveSite } = await import('../lib/real-site.mjs')
   await runServer(
