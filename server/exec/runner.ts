@@ -224,7 +224,8 @@ async function runAgent(
       text: '',
       tools: [],
       // 对话中途可以换 CLI 和模型，每条回复记下自己用的
-      ...(chat ? { run: { cli: cliId, model, effort } } : {}),
+      // 快速模式也记上：开没开、模型支不支持都在启动时定了（launch-options.ts 的 runFast），回复头和导出看得出这一轮是不是快速
+      ...(chat ? { run: { cli: cliId, model, effort, ...(build.options?.fast ? { fast: true } : {}) } } : {}),
       at: new Date().toISOString(),
     }
     task.messages.push(st.cur)
@@ -349,6 +350,7 @@ async function runAgent(
     step,
     agentId,
     cli: def.name,
+    stallSec: def.stallSec,
     watch: (chat && !op) || helperWatch,
     helper: helperWatch,
     input: call.prompt,
@@ -473,6 +475,7 @@ async function runAgent(
       resume: resume ? true : undefined,
       prewarm: st.prewarmMode || undefined,
       keepAlive: !!keepAlive,
+      fast: build.options?.fast ? true : undefined,
     })
   // 新会话：和 CLI 同时探测项目里的远程 MCP，卡住的写一行警告（CLI 第一轮可能在等它握手）
   if (chat && !resume && !op && !st.prewarmMode)

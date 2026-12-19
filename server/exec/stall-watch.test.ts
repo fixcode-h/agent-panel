@@ -47,3 +47,24 @@ test('输出后重新计时（答完提问、开始思考）按长时限，不�
   w.stop()
   assert.equal(task.messages.length, 0)
 })
+
+test('一次回应的用量到了之后不按短时限报（等的是下一次请求）', async () => {
+  const { task, w } = watchOf()
+  w.arm()
+  w.heard()
+  w.responseDone()
+  await sleep(250)
+  w.stop()
+  assert.equal(task.messages.length, 0)
+})
+
+test('之后又有输出、再停住时回到短时限', async () => {
+  const { task, w } = watchOf()
+  w.arm()
+  w.heard()
+  w.responseDone()
+  w.heard()
+  await sleep(250)
+  w.stop()
+  assert.equal(task.messages.length, 1)
+})

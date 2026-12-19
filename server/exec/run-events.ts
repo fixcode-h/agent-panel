@@ -91,6 +91,8 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
     if (!NOT_RESPONSE.has(ev.type)) heard()
     drafting.see(ev)
     if (ev.type === 'tool_result' || ev.type === 'request_start') arm()
+    // 一次模型回应的用量到了：这次请求说完了，再没输出是在等下一次请求，不按「输出到一半停了」的短时限算
+    if (ev.type === 'usage' && (ev.addInput || ev.addOutput)) watch.responseDone()
     // 预热时模型可能先回一句话再调用等待工具：这些不显示，也不占消息
     if (st.prewarmMode && PREWARM_QUIET.has(ev.type)) return
     // 插话收下时正在输出的那段话：说完再断开，用户的消息排在它后面，不把一句话从中间劈开

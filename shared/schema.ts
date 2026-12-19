@@ -1635,8 +1635,15 @@ export const TaskMessage = z.object({
       end: z.string().default(''),
     })
     .optional(),
-  /** 对话里这条回复用的 CLI、模型和思考强度：对话中途可以换，每条记自己的 */
-  run: z.object({ cli: z.string(), model: z.string().default(''), effort: z.string().default('') }).optional(),
+  /** 对话里这条回复用的 CLI、模型和思考强度：对话中途可以换，每条记自己的。fast：这一轮开了快速模式（没开不写） */
+  run: z
+    .object({
+      cli: z.string(),
+      model: z.string().default(''),
+      effort: z.string().default(''),
+      fast: z.boolean().optional(),
+    })
+    .optional(),
   /** 这条是一轮的总结时，这一轮改了哪些文件（只在 git 仓库里记） */
   turnChanges: TurnChanges.optional(),
   at: z.string(),

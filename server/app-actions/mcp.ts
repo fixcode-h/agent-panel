@@ -9,11 +9,17 @@ export const APP_TOOLS = [
   {
     name: 'app_actions',
     description:
-      '列出能用来操控 Agent 面板这个软件的动作（停止子对话 / 子任务 / 后台命令、删除对话、新建对话、改设置、打开页面、UI 设计、查和改游戏配置表……）和各自的参数。' +
+      // 插件的动作（例如表格插件的配置表）只在插件开着时才有：这里不写死，免得模型照着去查一个不存在的组（2026-12-19 导出：查 table 组报没有）
+      '列出能用来操控 Agent 面板这个软件的动作（停止子对话 / 子任务 / 后台命令、删除对话、新建对话、改设置、打开页面，以及开着的插件提供的动作）和各自的参数。' +
       '用户让你操作软件时先用它查有哪些动作，再用 app_do 执行。不写 group 列出全部。',
     inputSchema: {
       type: 'object',
-      properties: { group: { type: 'string', description: '只列这一组：task、project、settings、ui、table' } },
+      properties: {
+        group: {
+          type: 'string',
+          description: '只列这一组：task、project、settings、ui，或插件的组；有哪些组以不写 group 时列出的为准',
+        },
+      },
     },
   },
   {

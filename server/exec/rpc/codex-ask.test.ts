@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { codexAsk, elicitationAsk, userInputAsk } from './codex-ask.ts'
+import { asyncQuestionAsk, codexAsk, elicitationAsk, isAsyncQuestion, userInputAsk } from './codex-ask.ts'
 
 test('request_user_input：问题带选项，回答按问题 id 交回，拒绝交空答案', () => {
   const q = userInputAsk({
@@ -104,4 +104,24 @@ test('运行 MCP 工具的确认是授权不是提问：「提问」关着也不
   assert.deepEqual(q.answer({ allow: false }), { action: 'decline', content: null, _meta: null })
   // 别的 elicitation 还是提问
   assert.equal(codexAsk('mcpServer/elicitation/request', { serverName: 's', message: '确认？' })?.ask.kind, 'question')
+})
+
+test('request_user_input_async：认出 delivery=async 的 agentMessage，换成提问卡，回答写成一句话交回', () => {
+  // 形状照 Codex 0.179 app-server 实测（模型调 request_user_input_async 后的 item/started）
+  const item = {
+    type: 'agentMessage',
+    id: 'c1',
+    text: '选哪个？\n- 甲（推荐）\n- 乙',
+    phase: 'final_answer',
+    delivery: 'async',
+    questions: [{ title: '选哪个？', options: ['甲（推荐）', '乙'] }],
+  }
+  assert.ok(isAsyncQuestion(item))
+  assert.ok(!isAsyncQuestion({ ...item, delivery: null, questions: null }))
+  const q = asyncQuestionAsk(item)
+  assert.equal(q.ask.kind, 'question')
+  assert.equal(q.ask.title, '选哪个？')
+  assert.deepEqual(q.ask.options, ['甲（推荐）', '乙'])
+  assert.match(q.answerText({ allow: true, answer: '乙' }), /选哪个？.*乙/)
+  assert.match(q.answerText({ allow: false, message: '请自己定' }), /请自己定/)
 })

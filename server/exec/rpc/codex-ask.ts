@@ -220,3 +220,77 @@ export function emitCodexAsk(
   })
   return true
 }
+
+/**
+ * request_user_input_async（gpt-6.3 这类模型在默认模式下唯一的提问工具）：工具马上返回、这一轮接着跑，
+ * 用户的回答要作为一条新消息交回去。app-server 不发请求，而是发一条 delivery 为 async、带 questions 的 agentMessage，
+ * 文字是问题和选项拼成的一段。以前面板把它当成普通回复显示，问题夹在过程话里、「提问」关着也不会替用户答
+ * （2026-12-19 用户导出的对话）。这里认出它，换成和 request_user_input 一样的提问卡
+ */
+export const isAsyncQuestion = (item: any) =>
+  item?.type === 'agentMessage' &&
+  item.delivery === 'async' &&
+  Array.isArray(item.questions) &&
+  item.questions.length > 0
+
+export function asyncQuestionAsk(item: any): { ask: Ask; answerText: (r: AskReply) => string } {
+  const raw: any[] = item.questions
+  const qs: AskQuestion[] = raw.map((q) => ({
+    header: '',
+    question: str(q?.title),
+    options: (Array.isArray(q?.options) ? q.options : [])
+      .map((x: unknown) => ({ label: str(x), description: '' }))
+      .filter((x: { label: string }) => x.label),
+    multiSelect: false,
+  }))
+  return {
+    ask: questionAsk(qs, t('有一个问题需要你回答')),
+    // 交回去的是一条普通消息：写清是哪一问的回答，模型才对得上；面板替用户答的（「提问」关着）原样交那句话
+    answerText: (r) =>
+      r.allow
+        ? raw
+            .map((q, i) => `对你的提问「${str(q?.title)}」，用户的回答：${answerAt(r, i) || '（没有回答）'}`)
+            .join('\n')
+        : `对你的提问「${str(raw[0]?.title)}」：${r.message || '用户没有回答'}`,
+  }
+}
+
+/**
+ * 一个 Codex 会话里的异步提问：认出来就发提问卡（同一条只发一次），回答经 steer 插话交回这一轮；
+ * 回答到的时候这一轮已经结束了（插话被拒）就存着，下一轮开头一起交给它，不丢
+ */
+export function asyncQuestions<C extends { emit: (ev: CliEvent) => void }>(
+  steer: (ctx: C, text: string) => Promise<boolean>,
+) {
+  const seen = new Set<string>()
+  let late: string[] = []
+  return {
+    /** 是异步提问就处理掉并返回 true（调用方不再当回复显示） */
+    see(ctx: C, item: any) {
+      if (!isAsyncQuestion(item)) return false
+      if (seen.has(item.id)) return true
+      seen.add(item.id)
+      const q = asyncQuestionAsk(item)
+      ctx.emit({
+        type: 'ask',
+        ...q.ask,
+        reply: (r) => {
+          const text = q.answerText(r)
+          void steer(ctx, text)
+            .catch(() => false)
+            .then((ok) => {
+              if (!ok) late.push(text)
+            })
+        },
+      })
+      return true
+    },
+    /** 下一轮的输入：前面补上没交出去的回答 */
+    withLate(text: string) {
+      if (!late.length) return text
+      const out = [...late, text].join('\n\n')
+      late = []
+      return out
+    },
+  }
+}

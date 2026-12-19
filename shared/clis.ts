@@ -239,6 +239,8 @@ export interface CliDefinition {
   parallelTools?: 'yes' | 'no' | 'unknown'
   /** 最终答复在这一轮所有工具调用（含 end_turn）之后（见 cli-spec 的 features.finalAfterTools） */
   finalAfterTools?: boolean
+  /** 输出到一半停住多少秒算卡住（见 cli-spec 的 features.stallSec），不写按 stall-watch.ts 的默认 */
+  stallSec?: number
   /** 项目里每次启动会读的说明文件；第一个是还没有文件时新建的那个 */
   docs: string[]
   /** 项目设置里说明文件那一页的说明 */

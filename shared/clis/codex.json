@@ -204,6 +204,7 @@
     "slash": false,
     "limits": "query",
     "finalAfterTools": true,
+    "stallSec": 90,
     "resumeAnyDir": true,
     "parallelTools": "yes"
   },

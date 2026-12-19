@@ -623,6 +623,11 @@ export const CliSpec = z.object({
        * 否则整段答复都看不到、对话像是说到一半就停了（2026-12-11 Codex 实跑导出）
        */
       finalAfterTools: z.boolean().default(false),
+      /**
+       * 模型已经在输出又停住多少秒算「输出到一半停了」（server/exec/stall-watch.ts）。不写按 45 秒；
+       * 高强度推理常常大半分钟一个字都不流的（Codex 的 GPT 模型）写长一些，免得一直误报没有响应（用户 2026-12-19）
+       */
+      stallSec: z.number().int().min(10).max(600).optional(),
       /** 参数规则里会写成参数的手动上限（{contextWindow}、{maxOutput}），面板据此知道这两项能交给 CLI */
       limitArgs: z.array(z.enum(['context', 'maxOutput'])).default([]),
       autoCompactEnv: z.string().default(''),
@@ -975,6 +980,7 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
     resumeAnyDir: f.resumeAnyDir,
     parallelTools: f.parallelTools,
     finalAfterTools: f.finalAfterTools || undefined,
+    stallSec: f.stallSec,
     limits: f.limits,
     cost: f.cost,
     docs: spec.docs,

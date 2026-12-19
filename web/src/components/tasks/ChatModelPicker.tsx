@@ -126,7 +126,14 @@ export function useAgentAuthor(task?: RunTask) {
       : task
         ? withTaskModel(a, task)
         : a
-    return { name: a.name, cli: r.cli, icon: a.icon, model: modelOf(r), effort: effortOf(r) || undefined }
+    return {
+      name: a.name,
+      cli: r.cli,
+      icon: a.icon,
+      model: modelOf(r),
+      effort: effortOf(r) || undefined,
+      fast: m?.run?.fast,
+    }
   }
 }
 
