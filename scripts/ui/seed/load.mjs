@@ -33,13 +33,31 @@ function shiftDates(text, snapshotAt) {
 }
 
 /**
+ * 把界面检查（服务端、浏览器、预置数据）的时区拨到「现在的钟点和拍快照时差不多」：时间整体平移只保住了「几小时前」，
+ * 保不住「是不是今天」。快照是 UTC 早上四点前后拍的，CI 凌晨跑时快照当天早些时候的对话平移后会掉到昨天，
+ * 「按天」的工作总结就提炼不到它们（2026-12-19 凌晨 misc 分片失败）。按快照的 UTC 钟点挑一个整点时区，
+ * 让本地钟点落在快照钟点之后一小时内，「今天」「昨天」的划分就和快照时一样。要在起服务端和浏览器之前调，子进程继承 TZ
+ */
+export function pinSeedClock() {
+  const { snapshotAt } = JSON.parse(readFileSync(SEED, 'utf8'))
+  const HOUR = 3_600_000
+  const tod = (ms) => ms % (24 * HOUR)
+  let shift = Math.ceil((tod(Date.parse(snapshotAt)) - tod(Date.now())) / HOUR)
+  shift = ((shift % 24) + 24) % 24
+  if (shift > 14) shift -= 24
+  // Etc/GMT 的正负号和通常写法相反：Etc/GMT-8 是东八区
+  process.env.TZ = shift ? `Etc/GMT${shift > 0 ? '-' : '+'}${Math.abs(shift)}` : 'UTC'
+}
+
+/**
  * 定时计划例外：它们是按「每天 19:00」预置的（下一次是今天或明天的 19:00，运行记录是前几天的 19:00），
  * 整体平移会把钟点也带偏。按快照里「离那天 19:00 差几天、差多少毫秒」换算到今天
  */
 function fixScheduleDates(schedules, rawSchedules, snapshotAt) {
   const DAY = 86_400_000
   const at19 = (ms) => new Date(ms).setHours(19, 0, 0, 0)
-  const [was, now] = [at19(Date.parse(snapshotAt)), at19(Date.now())]
+  // 快照是在 UTC 下拍的（pinSeedClock 之后本地时区可能不是 UTC）：快照那天的 19:00 按 UTC 算
+  const [was, now] = [new Date(Date.parse(snapshotAt)).setUTCHours(19, 0, 0, 0), at19(Date.now())]
   // 今天的 19:00 已经过了：下一次是明天，前几天的记录不动
   const next = now > Date.now() ? now : now + DAY
   const move = (iso) => {

@@ -7,7 +7,7 @@ import { clipDetail, codexLimits, codexUsage, oneLine, toolText, type AskReply, 
 import { createRpcSession, type RpcSession } from './session.ts'
 import type { RpcAdapter, RpcContext } from './types.ts'
 import { unwrapShell } from '../../../shared/shell-command.ts'
-import { emitCodexAsk } from './codex-ask.ts'
+import { asyncQuestions, emitCodexAsk, isAsyncQuestion } from './codex-ask.ts'
 import { collabAgentEvents, phaseOf, wholeMessageEvents } from './codex-items.ts'
 
 const START_TIMEOUT_MS = 60_000
@@ -107,7 +107,7 @@ export function codexAdapter(
       params: {
         threadId: thread,
         input: [
-          { type: 'text', text, text_elements: [] },
+          { type: 'text', text: asyncAsks.withLate(text), text_elements: [] },
           // 附上的图片（参考图、截图）直接给模型看
           ...images.map((p) => ({ type: 'localImage', path: p })),
         ],
@@ -188,6 +188,7 @@ export function codexAdapter(
     })
     return !r?.error
   }
+  const asyncAsks = asyncQuestions<RpcContext>(steerTurn) // 模型的异步提问换成提问卡，回答插话交回（codex-ask.ts）
   /**
    * 审批的回答只有 decline，带不了原话：用户拒绝后的提醒（别原样重试、被拒多次停下来问，见 deny-advice.ts）
    * 先回 decline，再插话交给还在跑的这一轮，模型下一次请求就能看到。这一轮已经结束时 turn/steer 会被拒，不开新的一轮
@@ -280,8 +281,7 @@ export function codexAdapter(
   const itemEvents = (item: any): CliEvent[] => {
     switch (item?.type) {
       case 'agentMessage':
-        // 审查时审查员的原始输出不显示，结果在 exitedReviewMode 里
-        if (review) return []
+        if (review || isAsyncQuestion(item)) return [] // 审查员的原始输出不显示（结果在 exitedReviewMode）；异步提问已成卡片
         return streamed.has(item.id) ? [] : wholeMessageEvents(item)
       case 'exitedReviewMode':
         return item.review ? [{ type: 'text', text: String(item.review) }] : []
@@ -441,6 +441,7 @@ export function codexAdapter(
         if (p.item?.id) itemStart.set(p.item.id, Date.now())
         if (p.item?.type === 'reasoning' && p.item.id) thinkStart(openReasoning, p.item.id, review ? undefined : ctx)
         // 新的一段回复开始，之前的段落要和它分开；同一条回复重复的 item/started 不算新段落
+        if (!review && asyncAsks.see(ctx, p.item)) return // 异步提问不当正文显示，完成时也跳过（itemEvents）
         if (p.item?.type === 'agentMessage' && !startedMsgs.has(p.item.id)) {
           if (p.item.id) startedMsgs.add(p.item.id)
           // 过程说明还是最终答复（0.17x 的 agentMessage.phase）：先报，后面的文字记到对应的消息上

@@ -238,8 +238,8 @@ const sec = (ms: number) => Math.max(0, Math.round(ms / 1000))
 export const MODEL_SILENT_MS = 90_000
 /** 工具结果交回后多久没等到下一次回复算异常：和 runner 标卡住的 90 秒一致，免得面板已标卡住、诊断还说在输出 */
 export const OUTPUT_STALL_MS = 90_000
-/** 输出到一半停住多久算异常（没有工具在跑时）：和 runner 的 MIDWAY_STALL_MS（30 秒）一致 */
-export const MIDWAY_STALL_MS = 30_000
+/** 输出到一半停住多久算异常（没有工具在跑时）：和 stall-watch.ts 标卡住的默认 45 秒一致（CLI 定义写了更长的按 runner 标的卡住认） */
+export const MIDWAY_STALL_MS = 45_000
 /** 停止发出后多久还没收完算异常（正常几十毫秒，兜底 3 秒收口） */
 export const STOP_SLOW_MS = 5_000
 

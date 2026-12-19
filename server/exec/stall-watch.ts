@@ -10,10 +10,15 @@ export const NO_RESPONSE_MS = Number(process.env.AGENT_PANEL_NO_RESPONSE_MS) || 
 /**
  * 模型已经在输出（思考、正文、工具入参）又停住多久算断流。流式输出时各段之间正常只隔几秒
  * （Claude Code 自己隔 30 秒就记一次 stall）；网关多半等满它的读超时（常见 60 秒）才断开，
- * CLI 断开后才报重试，所以这里先提醒，不等网关（用户 2026-11-06 报失败提醒晚了快一分钟）
+ * CLI 断开后才报重试，所以这里先提醒，不等网关（用户 2026-11-06 报失败提醒晚了快一分钟）。
+ * 30 秒误报太多（高强度推理半分钟不流字很常见），用户 2026-12-19 要求放长：默认 45 秒，
+ * CLI 定义可以按自己的情况写更长的（features.stallSec，Codex 90 秒）
  */
+const MIDWAY_DEFAULT_MS = 45_000
 // 测试缩短 NO_RESPONSE_MS 时跟着缩短，不比它长
-export const MIDWAY_STALL_MS = Number(process.env.AGENT_PANEL_MIDWAY_STALL_MS) || Math.min(30_000, NO_RESPONSE_MS)
+export const midwayStallMs = (cliSec?: number) =>
+  Number(process.env.AGENT_PANEL_MIDWAY_STALL_MS) ||
+  Math.min(cliSec ? cliSec * 1000 : MIDWAY_DEFAULT_MS, NO_RESPONSE_MS)
 
 /** 卡住的记录：对话按任务 id，子任务按「任务#步骤」，免得子任务和派它的对话互相覆盖 */
 const stalled = new Map<string, { input: string; since: number }>() // 模块状态：会话，跟着进程或连接一起没
@@ -25,6 +30,8 @@ export interface StallWatchOpts {
   step: string
   agentId: string
   cli: string
+  /** CLI 定义的「输出到一半停住多少秒算卡住」（features.stallSec），不写按默认 */
+  stallSec?: number
   /** 查不查：对话本身，和带 stallRetry 的子任务 */
   watch: boolean
   /** 子任务：标卡住后再等 NO_RESPONSE_MS 还没输出就 kill（由 runStalled 接回会话重试）；对话等用户再发消息时重开 */
@@ -47,6 +54,7 @@ export interface StallWatchOpts {
 export function createStallWatch(o: StallWatchOpts) {
   const { task, step } = o
   const key = keyOf(task.id, step)
+  const midwayMs = midwayStallMs(o.stallSec)
   let armedAt = 0
   let armedInput = o.input
   let msg: TaskMessage | undefined
@@ -84,6 +92,14 @@ export function createStallWatch(o: StallWatchOpts) {
       o.changed()
     }
   }
+  /**
+   * 一次模型回应说完了（CLI 报了这次请求的用量）：之后没输出是在等下一次请求，不是「输出到一半停了」，
+   * 按开始等模型的时限算。Codex 一次请求说完马上发下一次，高强度推理时新请求开头常常半分钟以上一个字都不流，
+   * 推理条目也要等想完才报，以前按断流的短时限误报没有响应（2026-12-19 导出：用量之后 35 秒报卡住，之后正常接着出）
+   */
+  const responseDone = () => {
+    if (armedAt) midway = false
+  }
   const tick = () => {
     if (killAt && !o.off() && Date.now() >= killAt) {
       killAt = 0
@@ -97,7 +113,7 @@ export function createStallWatch(o: StallWatchOpts) {
       return
     }
     const quiet = Date.now() - armedAt
-    if (quiet < (midway ? MIDWAY_STALL_MS : NO_RESPONSE_MS)) return
+    if (quiet < (midway ? midwayMs : NO_RESPONSE_MS)) return
     const since = armedAt
     armedAt = 0
     stalled.set(key, { input: armedInput, since })
@@ -154,5 +170,5 @@ export function createStallWatch(o: StallWatchOpts) {
   }
   /** 从上次输出（或开始等模型）到现在过了多久；没在计时返回 0 */
   const quietMs = () => (quietSince ? Date.now() - quietSince : 0)
-  return { arm, disarm, heard, stop, quietMs }
+  return { arm, disarm, heard, responseDone, stop, quietMs }
 }

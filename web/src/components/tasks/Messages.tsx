@@ -135,6 +135,8 @@ export type Author = {
   model?: string
   /** 思考强度（显示名，如「高」）：回复头里跟在模型后面 */
   effort?: string
+  /** 这条回复开了快速模式 */
+  fast?: boolean
   /** 启动这条回复的 CLI 命令：署名行最右边给个小按钮，点开看完整命令 */
   command?: string[]
 }
@@ -273,6 +275,7 @@ export function StickyAuthor({ author }: { author: Author }) {
         agent={author.name.startsWith(cli) ? undefined : cli}
         model={author.model}
         effort={author.effort}
+        fast={author.fast}
         trailing={
           // 启动命令和工作流节点标题旁的一样，只放图标，点开看完整命令
           author.command?.length ? <StepCommand argv={author.command} className="-my-1" /> : undefined
@@ -335,6 +338,7 @@ const MessageBody = memo(
             agent={name.startsWith(cliLabel) ? undefined : cliLabel}
             model={model}
             effort={effort}
+            fast={m.run?.fast}
             // 启动命令和工作流节点标题旁的一样，只放图标，点开看完整命令
             trailing={command?.length ? <StepCommand argv={command} className="-my-1" /> : undefined}
           />

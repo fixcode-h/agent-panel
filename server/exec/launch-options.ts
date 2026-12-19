@@ -22,6 +22,9 @@ import type { RealContext } from './real-context.ts'
 import type { RunSkills } from '../skills/run-skills.ts'
 import { cachedModels } from '../models.ts'
 import { effectiveFast, fastAvailable } from '../../shared/tasks/fast.ts'
+import { docRootOf } from '../module-map.ts'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
 
 export interface LaunchArgs {
   ctx: RealContext
@@ -77,6 +80,9 @@ export async function launchOptions(a: LaunchArgs) {
       ...(task.worktree?.state === 'active' && task.worktree.path !== cwd ? [task.worktree.path] : []),
       // 对话目录在工作目录外：放行，Agent 才能读到拷进来的图片、把截图和临时文件写进去
       taskDir.dir,
+      // 项目的文档根在项目外（P4 的 ProjectDoc/docs）：提示词让 Agent 先读那里的模块文档、写也写到那里，
+      // 不放行时 Claude Code 每读一次都弹授权卡，子任务卡在授权上好几分钟（2026-12-19 导出）
+      ...(await outsideDocRoot(ctx, cwd)),
     ],
     noEdit: chat && !!ctx.beginEdit,
     // 全能对话（shared/parent-modes）保留 CLI 自带的子代理做只读调研：原汁原味用 CLI；子对话、子任务、节点照旧关
@@ -105,6 +111,15 @@ export async function launchOptions(a: LaunchArgs) {
   // 插件包里的可执行文件目录前置到 PATH，Agent 的命令行才找得到（例如包装来的命令行工具）
   prependPath(env, plugin.pathPrepend)
   return { pct, build, env }
+}
+
+/** 文档根不在工作目录里时给出它（放行目录用）；算不出来或就在工作目录里时不给 */
+async function outsideDocRoot(ctx: RealContext, cwd: string): Promise<string[]> {
+  if (!ctx.project.path) return []
+  const root = await docRootOf(ctx.project.path, ctx.agents).catch(() => '')
+  if (!root || !existsSync(root)) return []
+  const rel = path.relative(cwd, root)
+  return rel && (rel.startsWith('..') || path.isAbsolute(rel)) ? [root] : []
 }
 
 /** 这一轮开不开快速模式：只用已经读过的模型列表判断支不支持（不为这个再跑一次 CLI），没读过时交给 CLI 自己判断 */
