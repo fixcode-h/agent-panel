@@ -126,3 +126,29 @@ export function programName(word: string | undefined): string {
     .toLowerCase()
     .replace(/\.(exe|cmd|bat|com)$/, '')
 }
+
+/**
+ * 把引号里的字面文字去掉，只留引号外的部分：判断「有没有重定向、变量、子表达式」时，引号里的 `>`、`(`、`~` 不算
+ * （`Write-Output '--- p4 opened (all) ---'` 以前因为括号整条不给放行规则）。
+ * 单引号里是纯字面，整段去掉；双引号里 `$`、反引号仍会展开，这两个字符留下，其余去掉。
+ * 没配对的引号按到结尾算（splitTop 会认不准、调用方本来就不放行）
+ */
+export function blankQuoted(text: string): string {
+  let out = ''
+  let quote = ''
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quote) {
+      // 双引号里的 \" 在 bash 里不是结束、在 PowerShell 里是（`"C:\dir\"`），认不准哪边：整条原样返回，什么都不藏
+      if (quote === '"' && c === '\\' && text[i + 1] === '"') return text
+      if (c === quote) {
+        quote = ''
+        out += c
+      } else if (quote === '"' && (c === '$' || c === '`')) out += c
+      continue
+    }
+    if (c === '"' || c === "'") quote = c
+    out += c
+  }
+  return out
+}

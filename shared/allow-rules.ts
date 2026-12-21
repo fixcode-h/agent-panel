@@ -1,5 +1,6 @@
 import { t } from './i18n.ts'
-import { programName, shellWords, skipEnv, splitTop } from './shell/parse.ts'
+import { blankQuoted, programName, shellWords, skipEnv, splitTop } from './shell/parse.ts'
+import { envSetPart, gitSubcommand, p4Subcommand } from './shell/read-only.ts'
 import { hasTrait } from './shell/traits/index.ts'
 
 /**
@@ -21,14 +22,19 @@ export const ruleParts = (rule: string) => rule.split(PART).filter(Boolean)
 
 /** 命令的规则键；不适合一直允许的返回空。串联、管道的命令每段都有规则才给，键是各段的键（去重）连起来 */
 export function commandRule(cmd: string): string {
-  const s = cmd.trim()
-  if (!s || /[`$()<>]/.test(s)) return ''
+  // 扔掉输出的 `2>$null`、`2>&1`、`2>/dev/null` 不算重定向
+  const s = cmd.trim().replace(/\s*(?:\d?>\s*(?:\/dev\/null|\$null)|\d?>&\d)/gi, '')
+  if (!s) return ''
   // 按引号切（shared/shell/parse.ts）：引号里的 `;`、`|` 不是分隔（git commit -m "a; b" 是一段）；切不准就不给，照常问
   const parts = splitTop(s)
   if (!parts?.length) return ''
   // 单独的 & 是后台运行，照常问
   if (parts.some((p) => p.op === '&')) return ''
-  const rules = parts.map((p) => singleRule(p.text))
+  // 只设无害环境变量的一段（`$env:P4IGNORE = '.p4ignore'`，用户 2026-12-21）不单独记规则，也不挡别的段
+  const rest = parts.filter((p) => !envSetPart(p.text))
+  // 变量、子表达式、重定向只看引号外（`Write-Output '--- p4 opened (all) ---'` 的括号是字）
+  if (!rest.length || rest.some((p) => /[`$()<>]/.test(blankQuoted(p.text)))) return ''
+  const rules = rest.map((p) => singleRule(p.text))
   if (rules.some((r) => !r)) return ''
   return [...new Set(rules)].join(PART)
 }
@@ -48,6 +54,11 @@ function singleRule(s: string): string {
   const prog = programName(words[i])
   if (!prog || hasTrait(prog, 'delete', 'privileged', 'shell', 'handoff')) return ''
   const next = words[i + 1]
+  // p4 -c 工作区 opened、git -C 目录 push：全局选项只是选连哪、在哪个目录，规则按子命令记；认不出的全局选项照常问
+  if (prog === 'p4' || prog === 'git') {
+    const sub = (prog === 'p4' ? p4Subcommand : gitSubcommand)(words.slice(i + 1))
+    return sub ? `command:${prog} ${sub.sub}` : ''
+  }
   if (hasTrait(prog, 'subcommands')) {
     // 子命令前面带全局选项（p4 -c x submit、git -C dir push）认不出子命令：不按程序名整个放行，照常问
     return next && !next.startsWith('-') ? `command:${prog} ${next}` : ''

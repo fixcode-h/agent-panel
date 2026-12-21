@@ -8,7 +8,7 @@ import { t } from '../../shared/i18n.ts'
 import { presetFor } from '../../shared/grants/preset.ts'
 import { grantAllowed } from '../../shared/grants/store.ts'
 import type { GrantVia, Task } from '../../shared/schema.ts'
-import { splitTop } from '../../shared/shell/parse.ts'
+import { blankQuoted, splitTop } from '../../shared/shell/parse.ts'
 import { readOnlyCommand } from '../../shared/shell/read-only.ts'
 import { takePassed } from './passed.ts'
 
@@ -157,7 +157,8 @@ export function safeCommand(
   if (p4OpenOnly(cmd)) return 'vcs'
   // 变量和家目录（`$HOME`、`~/.ssh`）多半在读项目外的东西，照常问；PowerShell 的 `2>$null` 只是扔掉输出，先去掉再看
   const bare = cmd.replace(/\s*(?:\d?>\s*(?:\/dev\/null|\$null)|\d?>&\d)/gi, '')
-  if (/[`$~]|[<>]\(|--pre\b/.test(bare.replace(SAFE_ENV, ''))) return ''
+  // 引号里的 `~`、`(` 是字（`Write-Output '--- p4 opened (all) ---'`）；双引号里的 `$` 会展开，blankQuoted 留着它
+  if (/[`$~]|[<>]\(|--pre\b/.test(blankQuoted(bare).replace(SAFE_ENV, '').replace(SAFE_VARS, ''))) return ''
   return readOnlyCommand(bare) ? 'readonly' : ''
 }
 
@@ -166,6 +167,9 @@ export function safeCommand(
  * 名字像凭据的（KEY、TOKEN、SECRET、PASS…）不放过：`echo $env:API_KEY` 会把密钥打进对话
  */
 const SAFE_ENV = /\$env:(?![A-Za-z_0-9]*(?:key|token|secret|pass|pwd|auth|cred))[A-Za-z_][A-Za-z_0-9]*/gi // 模块状态：常量，加载后不改
+
+/** PowerShell 管道里的当前对象和常量（`% { $_.FullName }`）：只读判断里 ForEach-Object / Where-Object 另有规则，这里不按变量挡 */
+const SAFE_VARS = /\$(?:_|PSItem|true|false|null)(?![A-Za-z0-9_])/gi // 模块状态：常量，加载后不改
 
 /** 和测试步骤是同一条命令：一字不差，或者前面只多了换目录（`cd 目录 && <步骤命令>`，模型常这样写） */
 function sameStep(cmd: string, step: string): boolean {

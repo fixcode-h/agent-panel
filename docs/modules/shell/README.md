@@ -30,6 +30,9 @@
 
 - 新的解释器、删除命令、要带子命令看的工具：加进 `traits/index.ts` 对应特征的名单，一处就够。放行规则、知识捕获、自建工具匹配、文档守卫都读它。
 - 新的只读命令：加进 `read-only.ts`。带子命令的工具照 git / p4 / gh 的样子列出只读的子命令。
+- 判断「有没有重定向、变量、括号」只看引号外（`blankQuoted`）：`Write-Output '--- p4 opened (all) ---'` 的括号是字。双引号里出现 `\"` 认不准 bash 还是 PowerShell，整条不藏。
+- 中性的一段（`envSetPart`）：只设 P4IGNORE / P4CLIENT 这类无害环境变量，不影响整条是不是只读，也不单独记放行规则；PATH、P4DIFF、P4EDITOR 这类会换掉后面程序的不算。
+- p4 / git 子命令前的全局选项用 `p4Subcommand` / `gitSubcommand` 跳过（`p4 -c 工作区 opened`、`git -C 目录 status`），认不出的（`p4 -x`、`git -c`）照常问。
 
 ## 边界
 
