@@ -40,6 +40,11 @@ export const GRANT_SOURCES: Record<GrantVia, GrantSource> = {
     long: () => t('只是把项目里的文件签出或加进 P4，自动允许'),
     revocable: false,
   },
+  safe: {
+    badge: () => t('不用确认，自动允许'),
+    long: () => t('不是删除、提交、推送这类要确认的命令，自动允许'),
+    revocable: false,
+  },
   mode: {
     badge: () => t('权限设为不确认'),
     long: (label) => t('权限是「{mode}」，自动允许', { mode: label }),

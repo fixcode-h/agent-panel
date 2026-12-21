@@ -36,13 +36,17 @@
 
 ## 自动放行来源
 
-按顺序：工作流或节点自带的授权（`preset`）→ 这个对话的规则（`rule`）→ 项目测试步骤里的命令（`test`）→ 只把项目里的文件签出或加进 P4（`vcs`）→ 整条只读（`readonly`）→ 门禁放行卡上刚允许的那条（`user`）→ 权限选的是不确认的一档（`mode`）。
+按顺序：工作流或节点自带的授权（`preset`）→ 这个对话的规则（`rule`）→ 项目测试步骤里的命令（`test`）→ 只把项目里的文件签出或加进 P4（`vcs`）→ 整条只读（`readonly`）→ 不是要确认的命令（`safe`，`shared/shell/risky.ts`：只有删除、提交 / 回滚、推送、结束进程、看不出在跑什么的才问）→ 门禁放行卡上刚允许的那条（`user`）→ 权限选的是不确认的一档（`mode`）。
 
 新加一种来源：`GrantVia`（`shared/schema.ts`）加一个值，`server/grants/auto.ts` 的 `SOURCES` 和 `shared/grants/sources.ts` 各加一条。不在调用的地方另写判断。
 
 ## 要加一种会弹卡的操作
 
 调 `grantGate(ctx, { rule, label, title, detail, step, agentId })`，按返回的 `allow` 走。规则键的前缀先在 `shared/grants/kinds.ts` 登记；不想给「本对话不再询问」就传空的 `rule`。不要直接调 `panelRequest` 再自己判断规则、自己留记录。
+
+## 命令卡
+
+用户 2026-12-21 定：命令默认放行，只有 `riskyCommand` 认出来的才弹卡；命令卡一律带「本对话不再询问」，规则键是 `command:*`，勾上就是这个对话里所有命令都不再问。不再按程序 + 子命令分规则（旧版记下的 `command:git status` 这类照旧认）。
 
 ## 边界
 

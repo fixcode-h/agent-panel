@@ -32,6 +32,8 @@
 - 新的只读命令：加进 `read-only.ts`。带子命令的工具照 git / p4 / gh 的样子列出只读的子命令。
 - 判断「有没有重定向、变量、括号」只看引号外（`blankQuoted`）：`Write-Output '--- p4 opened (all) ---'` 的括号是字。双引号里出现 `\"` 认不准 bash 还是 PowerShell，整条不藏。
 - 中性的一段（`envSetPart`）：只设 P4IGNORE / P4CLIENT 这类无害环境变量，不影响整条是不是只读，也不单独记放行规则；PATH、P4DIFF、P4EDITOR 这类会换掉后面程序的不算。
+- for 循环（`for p in 字面量…; do …; done`）先用 `loops.ts` 的 `flattenLoops` 摊平成循环体的几段、循环变量换成普通的词，再按普通命令判断；列表里带变量、`~`、命令替换，或者嵌套、while、if 的，原样返回照常问。
+- 放行规则（`shared/allow-rules.ts`）不挡参数里的 `$变量`，程序名、子命令、脚本路径位置的变量和名字像凭据的变量照常不给规则。
 - p4 / git 子命令前的全局选项用 `p4Subcommand` / `gitSubcommand` 跳过（`p4 -c 工作区 opened`、`git -C 目录 status`），认不出的（`p4 -x`、`git -c`）照常问。
 
 ## 边界

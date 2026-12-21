@@ -8,8 +8,10 @@ import { t } from '../../shared/i18n.ts'
 import { presetFor } from '../../shared/grants/preset.ts'
 import { grantAllowed } from '../../shared/grants/store.ts'
 import type { GrantVia, Task } from '../../shared/schema.ts'
+import { flattenLoops } from '../../shared/shell/loops.ts'
 import { blankQuoted, splitTop } from '../../shared/shell/parse.ts'
 import { readOnlyCommand } from '../../shared/shell/read-only.ts'
+import { riskyCommand } from '../../shared/shell/risky.ts'
 import { takePassed } from './passed.ts'
 
 /** 要判断的请求 */
@@ -111,6 +113,18 @@ const SOURCES: AutoSource[] = [
         : undefined,
   },
   {
+    // 只有删除、提交 / 回滚、推送、结束进程这类才要人点（用户 2026-12-21：「缩减要权限的命令，必要的才弹窗」，shared/shell/risky.ts）
+    id: 'safe',
+    check: (_task, spec) =>
+      spec.command?.trim() && !riskyCommand(spec.command)
+        ? {
+            via: 'safe',
+            label: '',
+            text: t('不是删除、提交、推送这类要确认的命令，自动允许：{title}', { title: spec.title }),
+          }
+        : undefined,
+  },
+  {
     // 门禁刚拦过、用户在放行卡上允许了的那条命令：CLI 的权限确认不再为它弹第二张卡（./passed.ts）。
     // 排在只读、测试步骤后面：那几种本来就不弹卡，不该把这一次放行用掉
     id: 'user',
@@ -151,9 +165,11 @@ export function safeCommand(
   task: Pick<Task, 'testSteps'>,
   ev: { kind: string; command?: string },
 ): '' | 'readonly' | 'test' | 'vcs' {
-  const cmd = ev.kind === 'command' ? (ev.command ?? '').trim() : ''
-  if (!cmd) return ''
-  if ((task.testSteps ?? []).some((s) => sameStep(cmd, s.command))) return 'test'
+  const raw = ev.kind === 'command' ? (ev.command ?? '').trim() : ''
+  if (!raw) return ''
+  if ((task.testSteps ?? []).some((s) => sameStep(raw, s.command))) return 'test'
+  // for 循环摊平成普通的几段、循环变量换成普通的词（shared/shell/loops.ts）：循环体每段照常判断
+  const cmd = flattenLoops(raw)
   if (p4OpenOnly(cmd)) return 'vcs'
   // 变量和家目录（`$HOME`、`~/.ssh`）多半在读项目外的东西，照常问；PowerShell 的 `2>$null` 只是扔掉输出，先去掉再看
   const bare = cmd.replace(/\s*(?:\d?>\s*(?:\/dev\/null|\$null)|\d?>&\d)/gi, '')
