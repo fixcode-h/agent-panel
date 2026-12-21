@@ -27,6 +27,20 @@ const taskOf = (files: string[], createdAt = new Date(Date.now() - 3600_000).toI
     messages: [{ role: 'agent', tools: files.map((f) => ({ kind: 'edit', label: f })) }],
   }) as unknown as Task
 
+/** 假 p4 记下打开了哪些文件，fstat 按记的回：面板打开后会 fstat 核对真的打开在新 changelist 里 */
+const p4Opens = () => {
+  const open = new Map<string, string>()
+  return (args: string[]) => {
+    const [cmd] = args.filter((x) => x !== '-ztag')
+    if (['edit', 'add', 'delete'].includes(cmd)) {
+      open.set(args.at(-1)!, `... action ${cmd}\n... change ${args[args.indexOf('-c') + 1]}`)
+      return { ok: true, out: '', err: '' }
+    }
+    if (cmd === 'fstat') return { ok: true, out: open.get(args.at(-1)!) ?? '', err: '' }
+    return undefined
+  }
+}
+
 test('cherry-pick（Git）：只收这个对话自己的提交，混了别的文件、合并提交的整次拒绝，目标分支原有内容不动', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'ap-pick-test-'))
   try {
@@ -88,10 +102,13 @@ test('cherry-pick（P4）：pending 的改动三方合并进目标（不要求�
     // 目标分支本来就和这里不同的行（第一行）：不是这次的修改，要原样留着
     writeFileSync(path.join(target, 'src/a.lua'), 'ONE\ntwo\nthree\nfour\nfive\n')
     const calls: string[][] = []
+    const opens = p4Opens()
     const p4 =
       (cwd: string): P4Run =>
       async (args, stdin) => {
         calls.push([cwd === target ? 'dst' : 'src', ...args, ...(stdin ? [stdin] : [])])
+        const opened = opens(args)
+        if (opened) return opened
         const [cmd] = args.filter((x) => x !== '-ztag')
         if (cmd === 'opened')
           return {
@@ -157,10 +174,13 @@ test('cherry-pick（P4）：已经 submit 的 changelist 按「提交前一版 �
       '//d/src/new.lua#1': 'new\n',
     }
     const calls: string[][] = []
+    const opens = p4Opens()
     const p4 =
       (cwd: string): P4Run =>
       async (args, stdin) => {
         calls.push([cwd === target ? 'dst' : 'src', ...args, ...(stdin ? [stdin] : [])])
+        const opened = opens(args)
+        if (opened) return opened
         const [cmd] = args.filter((x) => x !== '-ztag')
         if (cmd === 'describe')
           return {
@@ -235,10 +255,13 @@ test('cherry-pick（P4）：别的 stream 上用户自己提交的 changelist，
       '//depot/1.0_official_dev/Game/Src/a.lua#7': 'one\ntwo\nthree\nfour\nFIVE\n',
     }
     const calls: string[][] = []
+    const opens = p4Opens()
     const p4 =
       (cwd: string): P4Run =>
       async (args, stdin) => {
         calls.push([cwd === target ? 'dst' : 'src', ...args, ...(stdin ? [stdin] : [])])
+        const opened = opens(args)
+        if (opened) return opened
         const [cmd] = args.filter((x) => x !== '-ztag')
         if (cmd === 'describe')
           return {
@@ -391,10 +414,13 @@ test('cherry-pick（P4）：和目标撞在一起时不撤回，冲突标记写�
     // 目标里同一行也改过：合不上
     writeFileSync(path.join(target, 'src/a.lua'), 'one\nfive-target\n')
     const calls: string[][] = []
+    const opens = p4Opens()
     const p4 =
       (cwd: string): P4Run =>
       async (args) => {
         calls.push([cwd === target ? 'dst' : 'src', ...args])
+        const opened = opens(args)
+        if (opened) return opened
         const [cmd] = args.filter((x) => x !== '-ztag')
         if (cmd === 'opened') return { ok: true, out: '... depotFile //d/src/a.lua\n... action edit', err: '' }
         if (cmd === 'where')
@@ -436,10 +462,13 @@ test('cherry-pick（P4）：.uasset 这类二进制不按行合：目标没动�
     writeFileSync(path.join(target, 'Content/A.uasset'), base)
     writeFileSync(path.join(target, 'Content/B.uasset'), Buffer.from([0x9e, 0x2a, 0, 5]))
     const calls: string[][] = []
+    const opens = p4Opens()
     const p4 =
       (cwd: string): P4Run =>
       async (args) => {
         calls.push([cwd === target ? 'dst' : 'src', ...args])
+        const opened = opens(args)
+        if (opened) return opened
         const [cmd] = args.filter((x) => x !== '-ztag')
         if (cmd === 'opened')
           return {
@@ -518,5 +547,123 @@ test('cherry-pick 多个目标（Git）：没写 targets 搬到全部，写了�
     assert.match((await pick({ commits: [next] })).info, /没有设置 cherry-pick 目标/, '设置里删光了下一次就不搬')
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+const BASE5 = 'one\ntwo\nthree\nfour\nfive\n'
+
+/**
+ * 目标工作区没同步过的文件（库里有 #1、没有 have 记录）：真 p4 对它 edit 只打「file(s) not on client」警告、退出码 0，
+ * 以前当成搬好了，内容写进本地、changelist 却是空的（用户 2026-12-21 报）
+ */
+const unsyncedP4 = (root: string, target: string, head: string, opts: { syncWorks?: boolean } = {}) => {
+  const calls: string[][] = []
+  let synced = false
+  const open = new Map<string, string>()
+  const p4 =
+    (cwd: string): P4Run =>
+    async (args, stdin) => {
+      const side = cwd === target ? 'dst' : 'src'
+      calls.push([side, ...args, ...(stdin ? [stdin] : [])])
+      const [cmd] = args.filter((x) => x !== '-ztag')
+      if (cmd === 'opened') return { ok: true, out: '... depotFile //d/src/a.lua\n... action edit', err: '' }
+      if (cmd === 'where')
+        return { ok: true, out: `... path ${path.join(root, args.at(-1)!.replace('//d/', ''))}`, err: '' }
+      if (cmd === 'print') {
+        // 来源打开前的 have 版本；目标库里的最新版
+        writeFileSync(args[args.indexOf('-o') + 1], side === 'src' ? BASE5 : head)
+        return { ok: true, out: '', err: '' }
+      }
+      if (cmd === 'sync') {
+        synced = opts.syncWorks !== false
+        return { ok: true, out: '', err: '' }
+      }
+      if (cmd === 'edit') {
+        if (!synced) return { ok: true, out: '', err: `${args.at(-1)} - file(s) not on client.` }
+        open.set(args.at(-1)!, args[args.indexOf('-c') + 1])
+        return { ok: true, out: '', err: '' }
+      }
+      if (cmd === 'fstat' && side === 'dst') {
+        const ch = open.get(args.at(-1)!)
+        const have = synced ? '\n... haveRev 1' : ''
+        return {
+          ok: true,
+          out: `... headRev 1\n... headAction branch${have}${ch ? `\n... action edit\n... change ${ch}` : ''}`,
+          err: '',
+        }
+      }
+      if (cmd === 'change') return { ok: true, out: args.includes('-d') ? '' : 'Change 52 created.', err: '' }
+      return { ok: true, out: '', err: '' }
+    }
+  return { p4, calls }
+}
+
+test('cherry-pick（P4）：目标没同步过的文件先 sync -k 记成库里那一版再 edit，真的打开在新 changelist 里才算搬好', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'ap-pick-src-'))
+  const target = mkdtempSync(path.join(tmpdir(), 'ap-pick-dst-'))
+  try {
+    mkdirSync(path.join(root, 'src'))
+    mkdirSync(path.join(target, 'src'))
+    writeFileSync(path.join(root, 'src/a.lua'), 'one\ntwo\nthree\nfour\nFIVE\n')
+    writeFileSync(path.join(target, 'src/a.lua'), 'ONE\ntwo\nthree\nfour\nfive\n')
+    const { p4, calls } = unsyncedP4(root, target, 'ONE\ntwo\nthree\nfour\nfive\n')
+    const r = await cherryPickP4(root, target, taskOf([]), '8', p4)
+    assert.equal(r.ok, true, r.info)
+    assert.match(r.info, /changelist 52 里搬好 1 个文件/)
+    assert.equal(readFileSync(path.join(target, 'src/a.lua'), 'utf8'), 'ONE\ntwo\nthree\nfour\nFIVE\n')
+    const sync = calls.findIndex((c) => c[0] === 'dst' && c[1] === 'sync')
+    assert.ok(sync >= 0 && calls[sync].includes('-k'), '只改 have 记录，不动本地文件')
+    assert.ok(calls[sync].at(-1)!.endsWith('#1'), '记成库里最新的那一版')
+    assert.ok(sync < calls.findIndex((c) => c[0] === 'dst' && c[1] === 'edit'), '先 sync -k 再 edit')
+
+    // 以前搬过一次、内容已经写进本地却没打开的：再搬一次把它补进 changelist
+    const again = unsyncedP4(root, target, 'ONE\ntwo\nthree\nfour\nfive\n')
+    const r2 = await cherryPickP4(root, target, taskOf([]), '8', again.p4)
+    assert.equal(r2.ok, true, r2.info)
+    assert.match(r2.info, /搬好 1 个文件/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(target, { recursive: true, force: true })
+  }
+})
+
+test('cherry-pick（P4）：p4 edit 退出码 0 但文件没打开时不写目标文件、报没搬成，并删掉空 changelist', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'ap-pick-src-'))
+  const target = mkdtempSync(path.join(tmpdir(), 'ap-pick-dst-'))
+  try {
+    mkdirSync(path.join(root, 'src'))
+    mkdirSync(path.join(target, 'src'))
+    writeFileSync(path.join(root, 'src/a.lua'), 'one\ntwo\nthree\nfour\nFIVE\n')
+    writeFileSync(path.join(target, 'src/a.lua'), BASE5)
+    const { p4, calls } = unsyncedP4(root, target, BASE5, { syncWorks: false })
+    const r = await cherryPickP4(root, target, taskOf([]), '8', p4)
+    assert.equal(r.ok, false, r.info)
+    assert.match(r.info, /没把它打开（.*not on client/)
+    assert.match(r.info, /空 changelist 52 已经删掉/)
+    assert.equal(readFileSync(path.join(target, 'src/a.lua'), 'utf8'), BASE5, '没打开就不写')
+    assert.ok(calls.some((c) => c[0] === 'dst' && c[1] === 'change' && c.includes('-d')))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(target, { recursive: true, force: true })
+  }
+})
+
+test('cherry-pick（P4）：目标没同步过、本地又和库里对不上的文件不猜，跳过并说清楚', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'ap-pick-src-'))
+  const target = mkdtempSync(path.join(tmpdir(), 'ap-pick-dst-'))
+  try {
+    mkdirSync(path.join(root, 'src'))
+    mkdirSync(path.join(target, 'src'))
+    writeFileSync(path.join(root, 'src/a.lua'), 'one\ntwo\nthree\nfour\nFIVE\n')
+    writeFileSync(path.join(target, 'src/a.lua'), 'local only\ntwo\nthree\nfour\nfive\n')
+    const { p4, calls } = unsyncedP4(root, target, BASE5)
+    const r = await cherryPickP4(root, target, taskOf([]), '8', p4)
+    assert.equal(r.ok, false, r.info)
+    assert.match(r.info, /没同步过这个文件.*对不上/)
+    assert.equal(readFileSync(path.join(target, 'src/a.lua'), 'utf8'), 'local only\ntwo\nthree\nfour\nfive\n')
+    assert.ok(!calls.some((c) => c[0] === 'dst' && (c[1] === 'sync' || c[1] === 'change')), '目标没动')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(target, { recursive: true, force: true })
   }
 })
