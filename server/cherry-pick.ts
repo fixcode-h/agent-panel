@@ -9,6 +9,7 @@ import { isBinary, merge3 } from './exec/merge3.ts'
 import { DATA_DIR } from './store.ts'
 import { p4Runner, parseZtag, type P4Run } from './p4-split.ts'
 import { detectVcs } from './vcs/detect.ts'
+import { p4FileState, p4OpenChecked } from './vcs/p4-open-checked.ts'
 import { ownFiles, rel } from './own-changes.ts'
 import { DEFAULT_ASSET_EXTS, isAssetPath } from '../shared/projects/cherry-pick-assets.ts'
 import {
@@ -329,6 +330,23 @@ function describedFiles(rec: Record<string, string>) {
   return out
 }
 
+const UNSYNCED_DIFFERS =
+  '目标工作区没同步过这个文件（P4 里没有 have 记录），本地文件和库里最新版也对不上，分不清该以哪个为准，没搬；让用户先在目标工作区 p4 sync 或 reconcile 这个文件再搬'
+
+/**
+ * 目标里这个文件在库里有、工作区却没同步过（not on client：重建过 client、手动拷过文件）时，p4 edit 会被拒，
+ * 本地文件也不一定是库里的哪一版。这时取库里最新版到 out 当「目标」来合，返回它和版本号；正常同步过的返回 null。
+ * 取不出来时返回原因
+ */
+async function unsyncedHead(dst: P4Run, file: string, out: string) {
+  const st = await p4FileState(dst, file)
+  if (st.action || st.haveRev || !st.headRev) return null
+  const got = await dst(['print', '-q', '-o', out, `${file}#${st.headRev}`])
+  if (!got.ok || !existsSync(out))
+    return `目标工作区没同步过这个文件，也读不出库里的最新版（${got.err || 'p4 print 没有输出'}）`
+  return { file: out, rev: st.headRev }
+}
+
 /**
  * 三方合并进 theirs（目标文件的副本）：面板自己合（server/exec/merge3.ts），不借 git——P4 项目里不该跑 git，
  * 二进制文件（.uasset 等）也没法按行合。只有一边改过时直接取改过的那边；两边都改过（冲突）时
@@ -433,7 +451,9 @@ export async function cherryPickP4(
     }
     // 合不上的也搬过去、不跳过（用户 2026-11-19 定）：资源文件直接用这次的版本覆盖目标，
     // 文本文件把冲突标记写进目标文件，交给 Agent 就地解；只有根本搬不了的（读不出版本）才跳过并写明
-    const merged: { rel: string; file: string; conflict: boolean }[] = []
+    // keep：目标工作区没同步过这个文件（not on client），打开前要先 sync -k 记成同步到的版本
+    const merged: { rel: string; file: string; conflict: boolean; keep?: number }[] = []
+    const dst = p4(target)
     /** 资源文件冲突时直接用这次的版本覆盖了目标的 */
     const overwritten: string[] = []
     const merge = (theirs: string, base: string, mine: string, rel: string) =>
@@ -456,8 +476,25 @@ export async function cherryPickP4(
         continue
       }
       const theirs = path.join(work, `${i}.target`)
-      await copyFile(there, theirs)
+      const unsynced = await unsyncedHead(dst, there, path.join(work, `${i}.head`))
+      if (typeof unsynced === 'string') {
+        fail.push(`${f.rel}：${unsynced}`)
+        continue
+      }
+      await copyFile(unsynced?.file ?? there, theirs)
       const r = await merge(theirs, f.base, f.mine, f.rel)
+      if (unsynced) {
+        // 没同步过的文件按库里最新版合：本地文件只认两种——就是那一版（没动过），或者已经是合完的样子
+        // （以前 p4 edit 被拒却当成搬好了，内容写进了本地、没进 changelist）；别的情况分不清该以谁为准
+        const local = !(await sameAs(there, unsynced.file)) && !(await sameAs(there, theirs))
+        if (local) fail.push(`${f.rel}：${UNSYNCED_DIFFERS}`)
+        else if (await sameAs(theirs, unsynced.file)) already.push(f.rel)
+        else {
+          if (r === 'overwrite') overwritten.push(f.rel)
+          merged.push({ rel: f.rel, file: theirs, conflict: r === 'conflict', keep: unsynced.rev })
+        }
+        continue
+      }
       // 合完和目标一模一样：目标里已经有这次的改动，不用打开
       if (await sameAs(theirs, there)) already.push(f.rel)
       else {
@@ -492,7 +529,6 @@ export async function cherryPickP4(
             : `目标里已经有这次的改动，没有要搬的，目标没动：\n${already.map((x) => `- ${x}`).join('\n')}`
           : `没有 cherry-pick，目标没动：\n${[...fail, ...already.map((x) => `${x}：目标里已经是这样`)].map((x) => `- ${x}`).join('\n')}\n把情况告诉用户，由用户决定怎么处理，不要改用整文件覆盖或按目录差异同步。`,
       }
-    const dst = p4(target)
     // 新 changelist 沿用来源的描述（按 P4 的规则只建 pending、不 submit），末尾注明从哪个 changelist 搬来。
     // 表单直接从 Node 写进 p4 的标准输入（UTF-8），不经 shell 管道，中文描述不会变成 ???（见 p4.md）
     const desc = `${srcDesc || '改动'}（cherry-pick 自 ${cl}）`
@@ -504,9 +540,9 @@ export async function cherryPickP4(
     const conflicts: string[] = []
     for (const m of merged) {
       const abs = path.join(target, m.rel)
-      const e = await dst(['edit', '-c', num, abs])
-      if (!e.ok) {
-        errs.push(`${m.rel}：p4 edit 失败（${e.err}）`)
+      const e = await p4OpenChecked(dst, 'edit', num, abs, m.keep)
+      if (e) {
+        errs.push(`${m.rel}：${e}`)
         continue
       }
       await copyFile(m.file, abs)
@@ -517,25 +553,27 @@ export async function cherryPickP4(
       const abs = path.join(target, f.rel)
       await mkdir(path.dirname(abs), { recursive: true })
       // 目标里本来就有（受版本管理）的要先 edit 才能写
-      const open = f.exists ? await dst(['edit', '-c', num, abs]) : null
-      if (open && !open.ok) {
-        errs.push(`${f.rel}：p4 edit 失败（${open.err}）`)
+      const open = f.exists ? await p4OpenChecked(dst, 'edit', num, abs) : ''
+      if (open) {
+        errs.push(`${f.rel}：${open}`)
         continue
       }
       await copyFile(f.file, abs)
-      const a = f.exists ? { ok: true, err: '' } : await dst(['add', '-c', num, abs])
-      if (!a.ok) errs.push(`${f.rel}：p4 add 失败（${a.err}）`)
+      const a = f.exists ? '' : await p4OpenChecked(dst, 'add', num, abs)
+      if (a) errs.push(`${f.rel}：${a}`)
       else {
         done.push(`${f.rel}（${f.exists ? '新增，目标里已有同名文件' : '新增'}${f.conflict ? '，有冲突' : ''}）`)
         if (f.conflict) conflicts.push(f.rel)
       }
     }
     for (const f of files.filter((x) => x.action === 'delete')) {
-      const d = await dst(['delete', '-c', num, path.join(target, f.rel)])
-      if (!d.ok) errs.push(`${f.rel}：p4 delete 失败（${d.err}）`)
+      const d = await p4OpenChecked(dst, 'delete', num, path.join(target, f.rel))
+      if (d) errs.push(`${f.rel}：${d}`)
       else done.push(`${f.rel}（删除）`)
     }
     const lines = (xs: string[]) => xs.map((x) => `- ${x}`).join('\n')
+    // 一个都没搬成时把刚建的空 changelist 删掉，不在目标里留一个空壳让人以为搬过了
+    const dropped = !done.length && (await dst(['change', '-d', num])).ok
     return {
       ok: done.length > 0,
       info: [
@@ -550,7 +588,9 @@ export async function cherryPickP4(
           : '',
         already.length ? `${already.length} 个目标里已经是这样，不用搬：\n${lines(already)}` : '',
         fail.length ? `跳过 ${fail.length} 个：\n${lines(fail)}` : '',
-        errs.length ? `有 ${errs.length} 个没搬成：\n${lines(errs)}` : '',
+        errs.length
+          ? `有 ${errs.length} 个没搬成：\n${lines(errs)}${dropped ? `\n一个都没搬成，刚建的空 changelist ${num} 已经删掉。` : ''}`
+          : '',
         conflicts.length
           ? '没有 submit。去这些目标文件里把冲突解掉：看清两边各改了什么，两边都要的都留着，删掉 <<<<<<< / ======= / >>>>>>> 标记；实在判断不了怎么合的，把冲突的位置和两边的内容告诉用户，由用户决定。'
           : '没有 submit。',
