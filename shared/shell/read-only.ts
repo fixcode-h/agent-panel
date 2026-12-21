@@ -4,7 +4,7 @@
  * 只读不能只看程序名：git、p4、svn、gh 要看子命令和参数，所以规则写在这里，不进 ./traits/ 的名单。
  * 认不出来的一律当不是
  */
-import { splitTop } from './parse.ts'
+import { blankQuoted, splitTop } from './parse.ts'
 import { hasTrait } from './traits/index.ts'
 
 /** 会写东西或者会长时间占着前台的命令：按短阈值打断 */
@@ -96,6 +96,24 @@ const READ_ONLY_HEADS = [
   'out-string',
   'findstr',
   'more',
+  // 只换当前目录、只往输出里打字（用户 2026-12-21：`$env:P4IGNORE = …; Push-Location …; Write-Output '--- p4 opened ---'; p4 opened`
+  // 这种查询每条都弹卡）。Write-Output 后面跟的东西已经被上面的写盘提示和 $ 检查挡过
+  'push-location',
+  'pushd',
+  'pop-location',
+  'popd',
+  'set-location',
+  'sl',
+  'chdir',
+  'write-output',
+  'write-host',
+  'out-null',
+  'get-date',
+  'group-object',
+  'compare-object',
+  'convertto-json',
+  'convertfrom-json',
+  'get-itemproperty',
 ]
 
 /** 只读的 git 子命令：git 要单独看子命令，`git log` 和 `git commit` 差别太大 */
@@ -127,8 +145,26 @@ const READ_ONLY_GIT: { cmd: string; allow: (args: string[]) => boolean }[] = [
 ]
 
 /**
+ * git 子命令前的全局选项：`git -C 目录 status`、`git --no-pager log` 只是换目录、不分页。
+ * `-c 配置=值` 不在里面（能把 core.pager、alias 换成任意命令）
+ */
+export function gitSubcommand(args: readonly string[]): { sub: string; args: string[] } | undefined {
+  let i = 0
+  while (i < args.length && args[i].startsWith('-')) {
+    if (args[i] === '-C' && args[i + 1] !== undefined) i += 2
+    else if (/^(--no-pager|-P|--no-optional-locks|--literal-pathspecs)$/.test(args[i])) i++
+    else return undefined
+  }
+  const sub = (args[i] ?? '').toLowerCase()
+  return sub ? { sub, args: args.slice(i + 1) } : undefined
+}
+
+/** p4 的「输出表单」子命令：带 -o 只是把表单打到输出里（p4 client -o），不带 -o 是改表单 */
+const P4_SPECS = ['client', 'workspace', 'change', 'changelist', 'branch', 'label', 'stream', 'user', 'job', 'group'] // 模块状态：常量，加载后不改
+
+/**
  * 只读的 p4 子命令（用户 2026-12-17：p4 describe 这类纯查询每条都弹授权卡）：只问服务器或读本地记录，不改文件、不动 changelist。
- * p4 set 只认列出（不带 X=Y），带赋值是改本机 P4 环境（Windows 注册表）；client -o / change -o 带 -o，被下面的写盘提示挡掉
+ * p4 set 只认列出（不带 X=Y），带赋值是改本机 P4 环境（Windows 注册表）；预览类（reconcile -n、sync -n）、表单 -o 也算
  */
 const READ_ONLY_P4: { cmd: string; allow: (args: string[]) => boolean }[] = [
   ...[
@@ -147,11 +183,52 @@ const READ_ONLY_P4: { cmd: string; allow: (args: string[]) => boolean }[] = [
     'annotate',
     'users',
     'clients',
+    'workspaces',
     'streams',
     'labels',
+    'branches',
+    'depots',
+    'jobs',
+    'fixes',
+    'sizes',
+    'counters',
+    'interchanges',
+    'integrated',
+    'grep',
+    'status',
   ].map((cmd) => ({ cmd, allow: () => true })),
   { cmd: 'set', allow: (args) => args.every((a) => /^-[qs]$/.test(a)) },
+  // p4 print -o 是写到本地文件
+  { cmd: 'print', allow: (args) => !args.some((a) => a.startsWith('-o')) },
+  { cmd: 'reconcile', allow: (args) => args.includes('-n') },
+  { cmd: 'sync', allow: (args) => args.includes('-n') },
+  { cmd: 'login', allow: (args) => args.length === 1 && args[0] === '-s' },
+  // 不带 -d / -s 时 p4 diff 会起 P4DIFF 设的外部比较程序（可能是个窗口，一直等着）
+  { cmd: 'diff', allow: (args) => args.some((a) => /^-[ds]/.test(a)) },
+  ...P4_SPECS.map((cmd) => ({
+    cmd,
+    allow: (args: string[]) => args.includes('-o') && !args.some((a) => /^-[dfiDu]$/.test(a)),
+  })),
 ]
+
+/**
+ * p4 子命令前的全局选项（p4 -c 工作区 opened、p4 -ztag fstat）：只是选连哪、用谁、换个输出格式，不改子命令做的事。
+ * -x（从文件读参数）、-P（密码）不在里面，照常问
+ */
+const P4_GLOBAL_VALUE = new Set(['-c', '-p', '-u', '-d', '-H', '-C', '-Q', '-z', '-r', '-L']) // 模块状态：常量，加载后不改
+const P4_GLOBAL_FLAG = /^(-s|-q|-I|-ztag|-z[a-z]+=\S+|-[cpudHCQzrL][^\s-]\S*)$/
+
+/** p4 的子命令和它的参数（跳过全局选项）；全局选项认不出来时返回空，调用方照常问 */
+export function p4Subcommand(args: readonly string[]): { sub: string; args: string[] } | undefined {
+  let i = 0
+  while (i < args.length && args[i].startsWith('-')) {
+    if (P4_GLOBAL_VALUE.has(args[i]) && args[i + 1] !== undefined) i += 2
+    else if (P4_GLOBAL_FLAG.test(args[i])) i++
+    else return undefined
+  }
+  const sub = (args[i] ?? '').toLowerCase()
+  return sub ? { sub, args: args.slice(i + 1) } : undefined
+}
 
 /** 只读的 svn 子命令：只问服务器或读工作副本的记录 */
 const READ_ONLY_SVN = [
@@ -191,31 +268,98 @@ const READ_ONLY_GH: Record<string, string[]> = {
 /** 这些出现在任何位置都说明命令会写盘或者会派生新的命令，一律不当只读 */
 const WRITE_HINTS = ['>', '-delete', '-exec', '-execdir', '-fprint', '-fls', '--write', '--fix', '--output', '-o ']
 
+/**
+ * 只给这条命令里的程序看、设了也不会让后面换一个程序去跑的环境变量。PATH、P4DIFF、P4EDITOR、NODE_OPTIONS 这类会，不在里面；
+ * P4PASSWD 是凭据，也不在里面
+ */
+const SAFE_SET_ENV =
+  /^(P4(IGNORE|CLIENT|PORT|USER|CONFIG|CHARSET|COMMANDCHARSET|HOST)|LANG|LC_[A-Z]+|NO_COLOR|TERM|COLUMNS)$/i
+
+/** 字面量的值：不带变量、子表达式 */
+const LITERAL = /^('[^']*'|"[^"$`\\]*"|[^\s'"$`;|&<>()]+)$/
+
+/**
+ * 这一段只是设一个无害的环境变量：PowerShell 的 `$env:P4IGNORE = '.p4ignore'`、sh 的 `P4CLIENT=ws`。
+ * 只读判断和「本对话不再询问」的规则都把它当中性的一段：不影响整条是不是只读，也不单独记规则
+ */
+export function envSetPart(part: string): boolean {
+  const text = part.trim()
+  const ps = /^\$env:([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/i.exec(text)
+  if (ps) return SAFE_SET_ENV.test(ps[1]) && LITERAL.test(ps[2].trim())
+  const sh = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(\S*)$/.exec(text)
+  return !!sh && SAFE_SET_ENV.test(sh[1]) && (!sh[2] || LITERAL.test(sh[2]))
+}
+
+/** sh 写法放在命令前面的无害环境变量（`P4CLIENT=ws p4 opened`）：跳过它们，返回程序名所在的位置 */
+function skipSafeEnv(words: readonly string[]): number {
+  let i = 0
+  while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) && envSetPart(words[i])) i++
+  return i
+}
+
+/**
+ * PowerShell 的 ForEach-Object / Where-Object：脚本块里能藏任意命令，所以只认「只取属性、只做比较」的
+ * （`% { $_.FullName }`、`Where-Object { $_.Name -like '*.luac' }`、`Where-Object Name -like '*.luac'`）：
+ * 没有括号（调方法、子表达式）、没有别的变量
+ */
+function safeFilter(rest: string): boolean {
+  const bare = blankQuoted(rest).trim()
+  if (/[()[\];|&<>`@,]/.test(bare)) return false
+  const block = bare.startsWith('{')
+  const body = block ? bare.replace(/^\{|\}$/g, '') : bare
+  if (/[{}]/.test(body)) return false
+  const tokens = body.split(/\s+/).filter(Boolean)
+  // 块里只能是 `$_.属性`、比较运算符和字面量；不带块的简写（`Where-Object Name -like 'x'`、`% FullName`）第一个词是属性名。
+  // 出现别的词（`Remove-Item $_`）就是在块里跑命令
+  return (
+    tokens.length > 0 &&
+    tokens.every(
+      (w, i) =>
+        /^\$(_|PSItem)(\.\w+)*$/i.test(w) ||
+        /^\$(true|false|null)$/i.test(w) ||
+        /^-(not|and|or|eq|ne|gt|ge|lt|le|c?like|c?notlike|c?match|c?notmatch|contains|notcontains|in|notin|is|isnot)$/i.test(
+          w,
+        ) ||
+        /^(''|""|\d+(\.\d+)?)$/.test(w) ||
+        (!block && i === 0 && /^\w+(\.\w+)*$/.test(w)),
+    )
+  )
+}
+
+const FILTER_HEADS = ['foreach-object', '%', 'where-object', '?'] // 模块状态：常量，加载后不改
+
 /** 命令分段后的每一段都得是只读的：`ls && rm -rf x` 不能算 */
 function readOnlyPart(part: string): boolean {
   const text = part.trim().replace(/^[({\s]+/, '')
   if (!text) return false
-  if (WRITE_HINTS.some((h) => text.includes(h))) return false
-  const words = text.split(/\s+/)
+  if (envSetPart(text)) return true
+  // 引号里的 `>`、`-o ` 是字（`Write-Output '--- a > b ---'`），不是重定向
+  const bare = blankQuoted(text)
+  const all = text.split(/\s+/)
+  const words = all.slice(skipSafeEnv(all))
   const head = (words[0] ?? '').toLowerCase()
   if (!head) return false
+  const rest = words.slice(1)
+  // p4 的 -o 是把表单打到输出里，不是写文件：p4 自己看，只挡重定向
+  if (head === 'p4') {
+    if (bare.includes('>')) return false
+    const sub = p4Subcommand(rest)
+    const hit = sub && READ_ONLY_P4.find((x) => x.cmd === sub.sub)
+    return !!sub && !!hit && hit.allow(sub.args)
+  }
+  if (WRITE_HINTS.some((h) => bare.includes(h))) return false
   // 这些会把真正干的活藏在后面的命令里
   if (hasTrait(head, 'handoff', 'privileged', 'shell') || ['then', 'do'].includes(head)) return false
-  const rest = words.slice(1)
+  if (FILTER_HEADS.includes(head)) return safeFilter(text.slice(text.indexOf(words[0]) + words[0].length))
   if (head === 'gh') {
     const verbs = READ_ONLY_GH[(rest[0] ?? '').toLowerCase()]
     return !!verbs?.includes((rest[1] ?? '').toLowerCase()) && !rest.some((a) => /^(--watch|-w|--web)$/.test(a))
   }
   if (SHORT_WAIT_HEADS.includes(head)) return false
   if (head === 'git') {
-    const sub = (rest[0] ?? '').toLowerCase()
-    const hit = READ_ONLY_GIT.find((x) => x.cmd === sub)
-    return hit ? hit.allow(rest.slice(1)) : false
-  }
-  // 子命令前带全局选项（p4 -c ws submit）不认，照常问
-  if (head === 'p4') {
-    const hit = READ_ONLY_P4.find((x) => x.cmd === (rest[0] ?? '').toLowerCase())
-    return hit ? hit.allow(rest.slice(1)) : false
+    const sub = gitSubcommand(rest)
+    const hit = sub && READ_ONLY_GIT.find((x) => x.cmd === sub.sub)
+    return !!sub && !!hit && hit.allow(sub.args)
   }
   if (head === 'svn') return READ_ONLY_SVN.includes((rest[0] ?? '').toLowerCase())
   return READ_ONLY_HEADS.includes(head)

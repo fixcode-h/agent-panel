@@ -86,6 +86,16 @@ test('测试步骤前面只多了换目录也认；PowerShell 的只读命令和
   assert.equal(cmd('gh pr view 12 --json state'), 'readonly')
   assert.equal(cmd('gh pr checks 12 --watch'), '')
   assert.equal(cmd('gh pr merge 12'), '')
+  // 用户 2026-12-21：协调器查工作区里的 changelist 也弹卡
+  assert.equal(
+    cmd(
+      "$env:P4IGNORE = '.p4ignore'; Push-Location 'G:\\Project\\ws'; Write-Output '--- p4 opened (all) ---'; p4 -c ws opened 2>$null; Get-ChildItem -Recurse -Filter *.luac | ForEach-Object { $_.FullName }; Pop-Location",
+    ),
+    'readonly',
+  )
+  assert.equal(cmd("$env:P4IGNORE = '.p4ignore'; p4 submit -c 1"), '')
+  assert.equal(cmd('Write-Output "$(Remove-Item x)"'), '')
+  assert.equal(cmd("Write-Output '~ (a)' > out.txt"), '')
 })
 
 test('只把项目里的文件签出 / 加进 P4 的命令不用人点，其余 p4 写操作照常问', () => {

@@ -11,9 +11,17 @@ test('命令的放行规则：按程序名，多子命令的工具带上子命�
   assert.equal(commandRule('npm test -- foo.test.ts'), 'command:npm test')
   assert.equal(commandRule('CI=1 npm run lint'), 'command:npm run', '开头的环境变量不算程序名')
   assert.equal(commandRule('/usr/bin/git log'), 'command:git log', '带路径的程序按文件名')
-  assert.equal(commandRule('git --no-pager log'), '', '子命令位置是选项时认不出子命令，不按程序名整个放行')
+  assert.equal(commandRule('git --no-pager log'), 'command:git log', '只是不分页的全局选项跳过')
+  assert.equal(commandRule('git -C ../repo push'), 'command:git push')
+  assert.equal(commandRule('git -c core.pager=x log'), '', '-c 能换掉执行的程序，认不出子命令，照常问')
+  assert.equal(
+    commandRule('npm --prefix x run build'),
+    '',
+    '其余工具子命令位置是选项时认不出子命令，不按程序名整个放行',
+  )
   assert.equal(commandRule('p4 describe -s 1538833'), 'command:p4 describe', 'p4 按子命令，describe 和 submit 分开')
-  assert.equal(commandRule('p4 -c ws submit'), '', 'p4 带全局选项时认不出子命令')
+  assert.equal(commandRule('p4 -c ws submit'), 'command:p4 submit', 'p4 的全局选项跳过，按子命令记')
+  assert.equal(commandRule('p4 -x args.txt submit'), '', '认不出的全局选项照常问')
 })
 
 test('串联、管道的命令按段给规则：每段都有规则才给，各段的键用换行连起来', () => {
@@ -51,6 +59,18 @@ test('重定向、子 shell、后台运行、没配对的引号和删除、提�
     '',
   ])
     assert.equal(commandRule(cmd), '', cmd)
+})
+
+test('无害环境变量、引号里的括号不挡规则（用户 2026-12-21）', () => {
+  assert.equal(
+    commandRule(
+      "$env:P4IGNORE = '.p4ignore'; Push-Location 'G:\\Project\\ws'; Write-Output '--- p4 opened (all) ---'; p4 submit -c 1 2>$null; Pop-Location",
+    ),
+    'command:push-location\ncommand:write-output\ncommand:p4 submit\ncommand:pop-location',
+  )
+  assert.equal(commandRule("$env:PATH = 'C:\\x'; p4 submit"), '', '会换掉后面程序的变量照常问')
+  assert.equal(commandRule('echo "$HOME" > x'), '')
+  assert.equal(commandRule('echo "a\\" > x'), '', '双引号里 \\" 认不准就不藏后面的重定向')
 })
 
 test('引号里的分隔符不切段；解释器按「程序 + 脚本」记，换个脚本重新问', () => {
