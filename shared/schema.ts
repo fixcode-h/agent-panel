@@ -1337,7 +1337,7 @@ export const GrantRule = z.object({
 export type GrantRule = z.infer<typeof GrantRule>
 export const TaskGrants = z.object({ rules: z.array(GrantRule).default([]) })
 
-export const GrantVia = z.enum(['rule', 'preset', 'readonly', 'test', 'vcs', 'mode', 'user'])
+export const GrantVia = z.enum(['rule', 'preset', 'readonly', 'test', 'vcs', 'safe', 'mode', 'user'])
 export type GrantVia = z.infer<typeof GrantVia>
 
 /**

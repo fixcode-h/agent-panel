@@ -96,6 +96,21 @@ test('测试步骤前面只多了换目录也认；PowerShell 的只读命令和
   assert.equal(cmd("$env:P4IGNORE = '.p4ignore'; p4 submit -c 1"), '')
   assert.equal(cmd('Write-Output "$(Remove-Item x)"'), '')
   assert.equal(cmd("Write-Output '~ (a)' > out.txt"), '')
+  // 用户 2026-12-21：for 循环挨个查 luac 的 P4 状态和文件时间也弹卡
+  assert.equal(
+    cmd(
+      'cd /g/Project/ws && for p in PC/A.luac MOBILE/A.luac PC/b.luac; do echo "== $p"; p4 fstat -T headRev,haveRev "$p"; stat -c %y "$p"; done',
+    ),
+    'readonly',
+  )
+  assert.equal(cmd('for p in a.luac\ndo\n  ls -l "$p"\ndone'), 'readonly')
+  assert.equal(cmd('for p in a b; do p4 edit "$p"; done'), '', '摊平后路径是占位词，签出照常问')
+  assert.equal(cmd('for p in a b; do rm "$p"; done'), '')
+  assert.equal(cmd('for p in ~/.ssh/id_rsa; do cat "$p"; done'), '')
+  assert.equal(cmd('for p in $(ls); do cat "$p"; done'), '')
+  assert.equal(cmd('for p in a; do cat "$p"; done > out.txt'), '')
+  assert.equal(cmd('for p in a; do cat "$q"; done'), '', '循环体里用了别的变量')
+  assert.equal(cmd('for p in a; do for q in b; do ls; done; done'), '')
 })
 
 test('只把项目里的文件签出 / 加进 P4 的命令不用人点，其余 p4 写操作照常问', () => {

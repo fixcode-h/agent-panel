@@ -40,6 +40,18 @@ export const EN_GRANT_NOTES: Record<string, string> = {
   '只是把项目里的文件签出或加进 P4，自动允许：{title}':
     'Only opens project files in P4 (edit / add), auto-allowed: {title}',
   '整条都是只读命令，自动允许': 'The whole command is read-only, auto-allowed',
+  '不用确认，自动允许': 'No confirmation needed, auto-allowed',
+  '不是删除、提交、推送这类要确认的命令，自动允许':
+    'Not a delete, submit or push command that needs confirming, auto-allowed',
+  '不是删除、提交、推送这类要确认的命令，自动允许：{title}':
+    'Not a delete, submit or push command that needs confirming, auto-allowed: {title}',
+  提权运行: 'runs elevated',
+  从输入读命令运行: 'runs commands read from input',
+  看不出在运行什么: 'cannot tell what it runs',
+  删除文件: 'deletes files',
+  改系统或结束进程: 'changes the system or ends processes',
+  认不出子命令: 'subcommand not recognized',
+  '{prog} {sub} 做了收不回': '{prog} {sub} cannot be undone',
   '测试步骤，自动允许': 'Test step, auto-allowed',
   '是这个项目的测试步骤命令，自动允许': "One of this project's test step commands, auto-allowed",
   权限设为不确认: 'Permission set to no confirmation',

@@ -130,7 +130,7 @@ export function programName(word: string | undefined): string {
 /**
  * 把引号里的字面文字去掉，只留引号外的部分：判断「有没有重定向、变量、子表达式」时，引号里的 `>`、`(`、`~` 不算
  * （`Write-Output '--- p4 opened (all) ---'` 以前因为括号整条不给放行规则）。
- * 单引号里是纯字面，整段去掉；双引号里 `$`、反引号仍会展开，这两个字符留下，其余去掉。
+ * 单引号里是纯字面，整段去掉；双引号里 `$变量`、反引号仍会展开，留下，其余去掉。
  * 没配对的引号按到结尾算（splitTop 会认不准、调用方本来就不放行）
  */
 export function blankQuoted(text: string): string {
@@ -144,7 +144,14 @@ export function blankQuoted(text: string): string {
       if (c === quote) {
         quote = ''
         out += c
-      } else if (quote === '"' && (c === '$' || c === '`')) out += c
+      } else if (quote === '"' && c === '`') out += c
+      else if (quote === '"' && c === '$') {
+        // 变量名一起留下（`"$p"` 还是 `$p`），调用方才分得清是普通变量还是 `$(`
+        let j = i + 1
+        while (j < text.length && /[\w{}:(]/.test(text[j]) && text[j] !== quote) j++
+        out += text.slice(i, j)
+        i = j - 1
+      }
       continue
     }
     if (c === '"' || c === "'") quote = c

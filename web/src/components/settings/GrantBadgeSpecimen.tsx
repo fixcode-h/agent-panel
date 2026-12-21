@@ -72,7 +72,7 @@ export function GrantBadgeSpecimen() {
  */
 export function GrantActionsSpecimen() {
   const [picked, setPicked] = useState<GrantChoice | ''>('')
-  const req = { rule: 'command:p4 describe', ruleLabel: '' }
+  const req = { rule: 'command:*', ruleLabel: '' }
   return (
     <div className="flex w-full flex-col gap-3">
       <GrantActions req={req} busy="" onPick={setPicked} />
