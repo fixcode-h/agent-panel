@@ -1,15 +1,25 @@
 import { Check, Circle, Minus, X } from 'lucide-react'
 import { t } from '@shared/i18n'
-import type { FrpStep } from '@shared/tools/frp/schema'
 import { cn } from '@/lib/utils'
 import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/status-pill'
 
-/** 部署、同步、下载、连通测试共用的步骤清单：每步一行，跑着的带进度，失败的带处理办法 */
-export function FrpSteps({ steps, columns }: { steps: FrpStep[]; columns?: boolean }) {
+export interface ToolStep {
+  id: string
+  title: string
+  state: 'wait' | 'run' | 'ok' | 'fail' | 'skip'
+  detail: string
+  /** 进度百分比，-1 = 不确定 */
+  percent?: number
+  /** 失败时给的处理办法 */
+  hint?: string
+}
+
+/** 工具页里要一阵子的事（部署、安装、下载、连通测试）共用的步骤清单：每步一行，跑着的带进度，失败的带处理办法 */
+export function ToolSteps({ steps, columns }: { steps: ToolStep[]; columns?: boolean }) {
   return (
     // columns：放在整宽的一条里时分几列（先竖着读完一列再到下一列），免得又高又空
-    <ol className={columns ? 'gap-x-10 @3xl:columns-2 @6xl:columns-3' : 'flex flex-col gap-2'} data-frp-steps>
+    <ol className={columns ? 'gap-x-10 @3xl:columns-2 @6xl:columns-3' : 'flex flex-col gap-2'} data-tool-steps>
       {steps.map((s) => (
         <li
           key={s.id}

@@ -282,6 +282,15 @@ export const UI_SHARD_COVERS = {
     'web/src/components/ui/split-pane.tsx',
     'web/src/components/ui/download-row.tsx',
   ],
+  // 真的代理内核 + 本机假链路：服务端的开关、断线、换线路也在这一片里从端口真发请求核对
+  '17-app-proxy': [
+    'web/src/components/tools/app-proxy/',
+    'web/src/components/tools/frame/',
+    'web/src/components/ui/link-chain.tsx',
+    'server/tools/app-proxy/',
+    'shared/tools/app-proxy/',
+    'scripts/app-proxy/',
+  ],
 }
 
 /**

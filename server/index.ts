@@ -108,6 +108,7 @@ import { isLocalHost, originAllowed } from './hosts.ts'
 import { installLogging, log, logFile } from './log.ts'
 import { autoStartFrpc } from './tools/frp/frpc.ts'
 import { resumeBaiduPan } from './tools/baidu-pan/queue.ts'
+import { autoStartAppProxy } from './tools/app-proxy/actions.ts'
 import { sweepPanelMcp } from './panel/mcp-files.ts'
 import { existsSync } from 'node:fs'
 import { currentShell } from './shells.ts'
@@ -1107,6 +1108,8 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
   void autoStartFrpc()
   // 小工具「百度网盘下载」：上次没下完的、定在夜里下的接着排队
   void resumeBaiduPan()
+  // 小工具「程序走代理」：名单里有程序时起代理内核；内核没起来之前这些程序连不上网，不会直接出去
+  void autoStartAppProxy()
   // 上次崩溃时写到一半的 JSON 临时文件：不清的话数据目录里会越积越多
   void sweepStaleTmp().then(
     (files) => files.length && log.info('server', '清掉了上次留下的临时文件', { files: files.length }),

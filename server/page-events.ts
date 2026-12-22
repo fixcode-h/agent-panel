@@ -5,6 +5,7 @@ import type { McpToolTitles } from '../shared/mcp-catalog/tool-titles.ts'
 import type { GhDownloadJob } from '../shared/tools/gh-download.ts'
 import type { FrpOverview } from '../shared/tools/frp/schema.ts'
 import type { PanOverview } from '../shared/tools/baidu-pan/schema.ts'
+import type { AppProxyLive, AppProxyOverview } from '../shared/tools/app-proxy/schema.ts'
 import type { FileIndexStatus } from '../shared/file-index/types.ts'
 import type { BgJob } from '../shared/jobs/types.ts'
 import type { CallRecord } from '../shared/tool-gateway/types.ts'
@@ -29,6 +30,10 @@ export type PageSignal =
   | { type: 'frp'; overview: FrpOverview }
   /** 小工具「百度网盘下载」的状态变了（安装、授权、下载进度，server/tools/baidu-pan/state.ts），整份推给页面 */
   | { type: 'baidu-pan'; overview: PanOverview }
+  /** 小工具「程序走代理」的状态变了（代理通断、开关、安装进度，server/tools/app-proxy/state.ts），整份推给页面 */
+  | { type: 'app-proxy'; overview: AppProxyOverview }
+  /** 它的连接表，一秒一次，只推给打开着那一页的浏览器（server/tools/app-proxy/live.ts） */
+  | { type: 'app-proxy-live'; live: AppProxyLive }
   /** 项目文件索引的状态变了（建立进度、建好、出错，server/file-index/registry.ts），项目设置的状态卡跟着变 */
   | { type: 'file-index'; projectId: string; status: FileIndexStatus }
   /** 后台作业有变化（server/jobs/registry.ts），整份推给页面，侧栏底部的作业列表跟着变 */

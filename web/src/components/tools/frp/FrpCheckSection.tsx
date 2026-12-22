@@ -4,7 +4,7 @@ import { toolsContract as C } from '@shared/api-contract/tools'
 import { call } from '@/lib/api/call'
 import { Button } from '@/components/ui/button'
 import { PaneSection } from '../frame/ToolFrame'
-import { FrpSteps } from './FrpSteps'
+import { ToolSteps } from '../frame/ToolSteps'
 import type { FrpChecks } from './use-frp-checks'
 import type { FrpPage } from './use-frp'
 
@@ -53,7 +53,7 @@ export function FrpCheckSection({ page, checks }: { page: FrpPage; checks: FrpCh
         </ul>
       )}
 
-      {test && <FrpSteps steps={test} />}
+      {test && <ToolSteps steps={test} />}
       {!rdp && !test && (
         <p className="text-caption text-subtle">
           {t('连不上时点「连通测试」：从本机到云服务器、再到公网端口，一段一段试，告诉你卡在哪、怎么处理')}

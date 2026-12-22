@@ -1,7 +1,8 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
-import { CloudDownload, Download, MonitorUp, type LucideIcon } from 'lucide-react'
+import { CloudDownload, Download, MonitorUp, Route, type LucideIcon } from 'lucide-react'
 import { t } from '@shared/i18n'
 import type { StatusTone } from '@/components/ui/status-pill'
+import { useAppProxyBadge } from './app-proxy/use-app-proxy'
 import { usePanBadge } from './baidu-pan/use-baidu-pan'
 import { useFrpBadge } from './frp/use-frp-badge'
 import { useGhBadge } from './gh-download/use-gh-downloads'
@@ -56,5 +57,13 @@ export const TOOLS: ToolDef[] = [
     icon: MonitorUp,
     useBadge: useFrpBadge,
     Component: lazy(() => import('./frp/FrpTool').then((m) => ({ default: m.FrpTool }))),
+  },
+  {
+    id: 'app-proxy',
+    label: () => t('程序走代理'),
+    desc: () => t('选中的程序只从指定代理出去，不通或关掉就断网'),
+    icon: Route,
+    useBadge: useAppProxyBadge,
+    Component: lazy(() => import('./app-proxy/AppProxyTool').then((m) => ({ default: m.AppProxyTool }))),
   },
 ]

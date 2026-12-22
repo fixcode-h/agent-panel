@@ -201,6 +201,8 @@ export async function runShard(shardName, fn, opts = {}) {
     AGENT_PANEL_PRESENCE_GRACE_MS: '1200',
     // 编译 / 后台命令不在工具里先等（server/pending/waits.ts）：用例要的是「马上返回、跑完推回」这条路
     AGENT_PANEL_INLINE_JOB_WAIT_MS: '0',
+    // 分片自己要的（指到假外部程序、假地址）：继承来的 AGENT_PANEL_* 已经去掉，要显式传
+    ...opts.env,
   }
   // 开发机的 shell 里可能恰好有 PORT（很常见的变量名）：端口由 spawn-server 决定（PORT=0 让系统分配），
   // 继承下来会让 8 个分片都去抢同一个端口，全量 e2e 全红
