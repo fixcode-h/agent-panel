@@ -170,12 +170,14 @@ async function runChecks({ base, prefix, fn }) {
   let last = Date.now()
   const startedAt = last
 
-  async function page(viewport) {
+  /** more：交给浏览器环境的别的设置，例如手机的 { isMobile: true, hasTouch: true } */
+  async function page(viewport, more = {}) {
     // 复制图片、复制对话要往系统剪贴板里写，验证时还要读回来对一下
     const ctx = await browser.newContext({
       viewport,
       locale: 'zh-CN',
       permissions: ['clipboard-read', 'clipboard-write'],
+      ...more,
     })
     await ctx.addInitScript(bridgeSeedKey, [SEED_KEY, SEED_BRIDGE])
     const p = await ctx.newPage()

@@ -1,5 +1,5 @@
 ---
-paths: web/src/index.css, web/src/components/ui/**, web/src/components/layout/**, web/src/pages/**, web/src/components/settings/ComponentsSection.tsx, web/src/components/tasks/ConversationTabs.tsx, web/src/components/tasks/Messages.tsx, web/src/components/tasks/ToolRow.tsx
+paths: web/src/index.css, web/src/components/ui/**, web/src/components/layout/**, web/src/pages/**, web/src/components/tools/**, web/src/components/settings/ComponentsSection.tsx, web/src/components/tasks/ConversationTabs.tsx, web/src/components/tasks/Messages.tsx, web/src/components/tasks/ToolRow.tsx
 ---
 
 # 视觉：部件、底色和字重
@@ -55,3 +55,10 @@ paths: web/src/index.css, web/src/components/ui/**, web/src/components/layout/**
 - 规则：做一个有现成同类软件的页面（网盘、下载器、远程桌面），先想用户平时用的那个长什么样：主角是内容（文件列表、任务列表），导航在左，操作跟着选中的东西出现；怎么用、为什么慢这类说明收进弹窗或空状态，不在页面上摆成一排卡片。整页铺满，宽出来的地方给列表，不设 `max-w` 把右边空着；没有内容时用居中的空状态和引导填，不留一角几张卡片。
 - 起因：7870d45e6 的「百度网盘下载」是账号条、安装卡、速度说明卡从上往下堆，右边大片空白，用户 2026-12-22 反馈「UI 也太丑了吧，做成一个网盘页面，好好设计」。
 - 窄屏整页滚动时页面外壳（`panel`）裁掉溢出，`sticky bottom-*` 不起作用：必须看得到的浮条在窄屏改用 `createPortal` 挂到最外层 `fixed`（见 `PanPickBar.tsx`），并在列表末尾留出它的高度。
+
+## 加、删这种主要操作要一眼看得到，列表每一行都有右键菜单
+
+- 规则：一个页面上能「加」的东西，每种各有一个写着字的入口（标题条按钮、列表最后一行「添加…」），不只留一个小加号；「移除 / 删除」在详情页头直接有按钮，列表行上鼠标移上来就出现，不只收在「…」里。列表行、链路上的每一段、表格行、空白处都有右键菜单，和「…」用同一份菜单项。触屏上没有悬停，行上的按钮一直显示（`[@media(hover:none)]`）。
+- 做完把每种东西的「加一个、改一个、删一个」从头点一遍，第二次加也要点：第一次设置的引导走完就不在了，之后只剩正式页面上的入口。
+- 起因：「程序走代理」第一版加静态 IP 藏在代理标题旁的小加号下拉里、移除程序只在「…」里，也没有右键菜单，用户 2026-12-22：「不能再加静态 IP 了」「不能删除添加的程序」「没有右键菜单」。
+- 防线：`scripts/ui/17b-app-proxy-manage.mjs` 只管这个工具；别的页面人工。

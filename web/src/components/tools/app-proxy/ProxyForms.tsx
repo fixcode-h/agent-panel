@@ -4,15 +4,15 @@ import { toolsContract as C } from '@shared/api-contract/tools'
 import type {
   AppProxyConfig,
   AppProxyOverview,
+  AppProxyProgram,
   ProbeResult,
   StaticDraft,
   StaticProxy,
   SubProxy,
 } from '@shared/tools/app-proxy/schema'
-import { parseStaticLine, type StaticLine } from '@shared/tools/app-proxy/static-ip'
+import { parseStaticLine, parseStaticLines, type StaticLine } from '@shared/tools/app-proxy/static-ip'
 import { call } from '@/lib/api/call'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Field, Input, Select } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/status-pill'
@@ -105,6 +105,18 @@ export function SubForm({
   )
 }
 
+/** 没起名字时按出口的国家起；同一个国家的后加的那个，服务端会再带上地址 */
+export const staticName = (r?: ProbeResult) =>
+  r?.exit?.country ? t('静态 IP · {country}', { country: r.exit.country }) : ''
+
+/** 加好后谁走它：统一出口、只给一个程序、先不用 */
+const EXIT = 'exit'
+const usedByOptions = (c: AppProxyConfig) => [
+  { value: EXIT, label: t('全部程序（设成统一出口，单独指定过线路的除外）') },
+  ...c.programs.map((a) => ({ value: a.id, label: t('只让「{name}」走它', { name: a.name }) })),
+  { value: '', label: t('先加上，以后再选') },
+]
+
 const FIELDS = 'grid grid-cols-2 gap-3 sm:grid-cols-[1.5fr_0.7fr_1fr_1fr]'
 
 /**
@@ -116,6 +128,8 @@ export function StaticForm({
   o,
   edit,
   start,
+  forProgram,
+  onMany,
   onClose,
 }: {
   page: AppProxyPage
@@ -123,6 +137,10 @@ export function StaticForm({
   edit?: StaticProxy
   /** 一开始就填好的（第一次设置里粘贴的那一行） */
   start?: StaticLine
+  /** 从这个程序的线路上点进来的：它已经单独指定了线路时，默认只给它用 */
+  forProgram?: AppProxyProgram
+  /** 粘贴进来的不止一行 */
+  onMany?: (lines: ReturnType<typeof parseStaticLines>) => void
   onClose: (id?: string) => void
 }) {
   const [line, setLine] = useState('')
@@ -137,7 +155,8 @@ export function StaticForm({
   const [through, setThrough] = useState(
     edit ? edit.through : (o.config.proxies.find((p) => p.kind === 'sub' && p.enabled)?.id ?? ''),
   )
-  const [exit, setExit] = useState(true)
+  const [name, setName] = useState('')
+  const [usedBy, setUsedBy] = useState(forProgram?.via ? forProgram.id : EXIT)
   const [probe, setProbe] = useState<ProbeResult>()
   const [error, setError] = useState('')
   const [testing, setTesting] = useState(false)
@@ -152,6 +171,11 @@ export function StaticForm({
     setError('')
   }
   const take = (text: string) => {
+    const lines = parseStaticLines(text)
+    if (onMany && lines.list.length > 1) {
+      onMany(lines)
+      return true
+    }
     const got = parseStaticLine(text)
     setBad(!got && !!text.trim())
     if (!got) return false
@@ -162,14 +186,15 @@ export function StaticForm({
   }
 
   const draft = (protocol: StaticDraft['protocol']): StaticDraft => ({
-    name: '',
+    name: name.trim(),
     host: f.host.trim(),
     port,
     user: f.user.trim(),
     password: f.password,
     protocol,
     through,
-    exit,
+    exit: usedBy === EXIT,
+    programs: usedBy && usedBy !== EXIT ? [usedBy] : [],
   })
   const test = async () => {
     setTesting(true)
@@ -208,9 +233,7 @@ export function StaticForm({
                 ...(d.password ? { password: d.password } : {}),
               },
             })
-          : call(C.appProxyAddStatic, {
-              body: { ...d, name: r.exit?.country ? t('静态 IP · {country}', { country: r.exit.country }) : '' },
-            }),
+          : call(C.appProxyAddStatic, { body: { ...d, name: d.name || staticName(r) } }),
       setError,
     )
     if (done) onClose(edit?.id ?? done.config.proxies.at(-1)?.id)
@@ -246,7 +269,11 @@ export function StaticForm({
     >
       <Field
         label={t('粘贴服务商给的一行')}
-        hint={t('IP:端口:账号:密码，自动拆到下面；SOCKS5 还是 HTTP 检测时自动认')}
+        hint={
+          edit
+            ? t('IP:端口:账号:密码，自动拆到下面；SOCKS5 还是 HTTP 检测时自动认')
+            : t('IP:端口:账号:密码，自动拆到下面；SOCKS5 还是 HTTP 检测时自动认。有好几个就一起粘贴，一行一个')
+        }
         error={bad ? t('这一行拆不开，检查一下，或者在下面一项项填') : undefined}
       >
         <Input
@@ -318,6 +345,21 @@ export function StaticForm({
           options={throughOptions(o.config)}
         />
       </Field>
+      {!edit && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={t('谁走它')}>
+            <Select value={usedBy} onChange={(e) => setUsedBy(e.target.value)} options={usedByOptions(o.config)} />
+          </Field>
+          <Field label={t('名字')}>
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t('不填就按国家起')}
+              maxLength={60}
+            />
+          </Field>
+        </div>
+      )}
       {(testing || probe || error) && (
         <ol
           className="flex flex-col gap-2.5 rounded-lg bg-sel/50 p-3.5"
@@ -333,7 +375,6 @@ export function StaticForm({
           {probe && <ProbeSteps r={probe} host={f.host.trim()} />}
         </ol>
       )}
-      {!edit && <Checkbox checked={exit} onChange={setExit} label={t('设成统一出口：加进来的程序都从这里出去')} />}
     </Modal>
   )
 }

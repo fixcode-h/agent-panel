@@ -66,7 +66,8 @@ function program(...parts) {
   return file
 }
 const LISTED = program('app-1.0.0', 'listed.exe')
-const SECOND = program('second', 'second.exe')
+// 版本号下面还有一层校验值：Claude 桌面版就这样放 Claude Code
+const SECOND = program('second', '2.1.354', '3c0bcad9fa80', 'second.exe')
 const CHILD = program('child', 'child.exe')
 const FREE = program('free', 'free.exe')
 /** 让程序跑一次。不能同步等：假链路的服务端就在这个进程里，等着它就没人应答了 */
@@ -237,6 +238,7 @@ await step('加静态 IP（先经过订阅节点）和一个程序：它从静�
     protocol: 'socks5',
     through: sub,
     exit: true,
+    programs: [],
   })
   await A.addPrograms({ items: [{ name: 'listed', exe: LISTED, cli: '' }], via: '' })
   const o = await overview()
@@ -389,6 +391,8 @@ await step('关掉那个虚拟网卡：恢复', () => mustComeBack(async () => {
 await step('往名单里再加一个程序：原来的那个不漏', async () => {
   const note = await mustComeBack(() => A.addPrograms({ items: [{ name: 'second', exe: SECOND, cli: '' }], via: '' }))
   assert.equal((await ask(SECOND, 'once')).r, 'proxy')
+  const updated = await ask(program('second', '2.1.360', 'a81f00c2be17', 'second.exe'), 'once')
+  assert.equal(updated.r, 'proxy', `更新后版本号和校验值两层文件夹都变了：${JSON.stringify(updated)}`)
   return note
 })
 await step('移除第二个：它恢复直接上网，原来的那个不漏', async () => {

@@ -6,22 +6,28 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { setLang } from '../../../shared/i18n.ts'
 import type { AppProxyOverview } from '../../../shared/tools/app-proxy/schema.ts'
 
 const root = await mkdtemp(path.join(os.tmpdir(), 'app-proxy-'))
+const fakeApps = path.join(root, 'apps.json')
+/** 假装本机装了、跑着哪些程序；gone 是文件已经不在的 */
+const setApps = (o: { running?: { exe: string }[]; gone?: string[] } = {}) =>
+  writeFile(fakeApps, JSON.stringify({ installed: {}, running: [], ...o }))
+await setApps()
 Object.assign(process.env, {
   AGENT_PANEL_DATA: path.join(root, 'data'),
   AGENT_PANEL_APP_CAPTURE: 'fake-installed',
   // 不存在的内核：下载不了，也起不来
   AGENT_PANEL_MIHOMO: path.join(root, 'no-kernel'),
-  AGENT_PANEL_FAKE_APPS: '{}',
+  AGENT_PANEL_FAKE_APPS: fakeApps,
 })
 const { appProxyApi } = await import('./routes.ts')
 const { capturedCliEnv, nativeInPackage } = await import('./apps.ts')
+const { currentExe, lookFiles } = await import('./files.ts')
 const { guardErrorText, parseGuardStatus, setupErrorText } = await import('./capture/windows.ts')
 const { logMessage } = await import('./kernel-process.ts')
 const { parseUsage, subTitle } = await import('./subscription.ts')
@@ -42,7 +48,15 @@ async function call(method: string, url: string, body?: unknown) {
   return { status: r.status, data: (await r.json()) as AppProxyOverview & { error: string } }
 }
 const add = (items: object[], via = '') => call('POST', '/programs', { items, via })
-const STATIC = { host: '203.0.113.9', port: 443, user: 'u', password: 'very-hidden', through: '', exit: true }
+const STATIC = {
+  host: '203.0.113.9',
+  port: 443,
+  user: 'u',
+  password: 'very-hidden',
+  through: '',
+  exit: true,
+  programs: [],
+}
 
 test('没有代理、内核没起来时，加进名单的程序都算不能联网', async () => {
   const a = await add([{ name: 'Codex', exe: 'C:\\x\\codex.exe', cli: 'codex' }])
@@ -86,6 +100,78 @@ test('删掉代理：走它的程序断着网，不悄悄换到别的代理', as
   const after = (await call('DELETE', `/proxies/${first!.id}`)).data
   assert.deepEqual([after.config.proxies.map((p) => p.id), after.config.exit], [[second!.id], ''])
   for (const p of after.config.programs) assert.equal(after.programs[p.id]?.state, 'none')
+})
+
+test('加静态 IP 时点名让谁走它：只改这几个，不动统一出口；重名的带上地址', async () => {
+  const before = (await call('GET', '')).data.config
+  const [a, b] = before.programs
+  const o = (
+    await call('POST', '/statics', { ...STATIC, name: '第二个', host: '203.0.113.10', exit: false, programs: [a!.id] })
+  ).data
+  const added = o.config.proxies.at(-1)!
+  assert.equal(added.name, '第二个 · 203.0.113.10')
+  assert.deepEqual(
+    o.config.programs.map((p) => p.via),
+    [added.id, b!.via],
+  )
+  assert.equal(o.config.exit, before.exit || added.id)
+})
+
+test('换程序文件：换成的要在、不能和名单里别的重复', async () => {
+  const [a, b] = (await call('GET', '')).data.config.programs
+  await setApps({ gone: ['C:\\没有.exe'] })
+  const to = (exe: string) => call('PUT', `/programs/${a!.id}`, { exe })
+  assert.match((await to('C:\\没有.exe')).data.error, /找不到/)
+  assert.match((await to(b!.exe)).data.error, /已经在名单里/)
+  const o = (await to('"D:\\new\\codex.exe"')).data
+  const now = o.config.programs[0]!
+  assert.deepEqual([now.id, now.exe, now.port], [a!.id, 'D:\\new\\codex.exe', a!.port])
+})
+
+test('同名没管到的、文件不在的都报出来；说了不用管就不再列', async () => {
+  const a = (await call('GET', '')).data.config.programs[0]!
+  await setApps({ running: [{ exe: 'E:\\other\\codex.exe' }] })
+  await lookFiles()
+  const files = async () => (await call('GET', '')).data.files
+  assert.deepEqual(
+    (await files())[a.id]?.strays.map((x) => x.exe),
+    ['E:\\other\\codex.exe'],
+  )
+  await call('POST', '/ignore', { exes: ['E:\\other\\codex.exe'] })
+  assert.deepEqual(await files(), {})
+  await setApps({ gone: [a.exe] })
+  await lookFiles()
+  assert.equal((await files())[a.id]?.missing, true)
+  await setApps()
+  await lookFiles()
+})
+
+test('清空最近发生的事：只清这一项的', async () => {
+  const o = (await call('GET', '')).data
+  const [a, b] = o.config.programs
+  const count = (x: typeof o, id: string) => x.events.filter((e) => e.of.includes(id)).length
+  assert.ok(count(o, a!.id) && count(o, b!.id))
+  const after = (await call('POST', '/clear', { id: a!.id, what: 'events' })).data
+  assert.deepEqual([count(after, a!.id), count(after, b!.id)], [0, count(o, b!.id)])
+})
+
+test('程序更新后换了文件夹：按版本号和校验值两层去找，有几份要最新的', async () => {
+  const put = async (dir: string, at: number) => {
+    const file = path.join(root, 'cc', dir, 'claude.exe')
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, '')
+    await utimes(file, at, at)
+    return file
+  }
+  const old = path.join(root, 'cc/2.1.354/3c0bcad9fa80/claude.exe')
+  await setApps({ gone: [old] })
+  assert.equal(currentExe(old), '')
+  await put('2.1.355/aaaabbbbcccc', 1000)
+  const latest = await put('2.1.360/a81f00c2be17', 2000)
+  // 少一层的不算：接管组件的 * 也只管一层
+  await put('2.1.361', 3000)
+  assert.equal(currentExe(old), latest)
+  await setApps()
 })
 
 test('移出名单后不再算在里面，配置里也没有了', async () => {

@@ -3,34 +3,17 @@
  * 接管组件用假的（云端没有 Windows），所以从每个程序自己的本机端口发请求，当成是那个程序在上网。
  *
  * 走一遍真的会用到的路：装组件 → 加订阅和静态 IP → 从本机程序里选 → 看连接 → 关程序 / 代理 / 总开关都断网 →
- * 静态 IP 断线、恢复 → 换线路 → 移除、删除。每次「断网」都从端口真的发一次请求，不只看页面写了什么
+ * 静态 IP 断线、恢复 → 换线路 → 移除、删除。每次「断网」都从端口真的发一次请求，不只看页面写了什么。
+ * 右键菜单、批量加静态 IP、换程序文件、断开连接这些在 17b-app-proxy-manage
  */
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { testKernel } from '../app-proxy/kernel.mjs'
 import { EXIT, PASS, USER, startLab, viaSocks } from '../app-proxy/lab.mjs'
+import { fakeApps } from '../app-proxy/ui-apps.mjs'
 import { runRealShard } from './harness.mjs'
 
 const lab = await startLab()
-const PF = 'C:\\Program Files'
-const APPS = {
-  installed: {
-    windir: 'C:\\Windows',
-    uninstall: [
-      { name: 'Google Chrome', publisher: 'Google LLC', icon: `${PF}\\Google\\Chrome\\Application\\chrome.exe,0` },
-      { name: 'Discord 1.0.9', publisher: 'Discord Inc.', icon: `${PF}\\Discord\\Discord.exe` },
-      { name: 'Microsoft Visual Studio Code', publisher: 'Microsoft Corporation', icon: `${PF}\\VS Code\\Code.exe` },
-      { name: 'Microsoft Edge', publisher: 'Microsoft Corporation', icon: `${PF} (x86)\\Microsoft\\Edge\\msedge.exe` },
-      { name: 'Microsoft Visual C++ 2022 X64 Runtime', publisher: 'Microsoft', icon: `${PF}\\vc\\x.exe` },
-    ],
-    shortcuts: [{ name: '记事本', target: 'C:\\Windows\\System32\\notepad.exe' }],
-    store: [],
-  },
-  running: [
-    { exe: 'D:\\Tools\\Everything\\Everything.exe', name: 'Everything' },
-    { exe: 'C:\\Windows\\explorer.exe', name: 'Windows 资源管理器' },
-  ],
-}
 
 await runRealShard(
   import.meta.filename,
@@ -269,7 +252,7 @@ await runRealShard(
       ...lab.env,
       AGENT_PANEL_MIHOMO: await testKernel(),
       AGENT_PANEL_APP_CAPTURE: 'fake',
-      AGENT_PANEL_FAKE_APPS: JSON.stringify(APPS),
+      AGENT_PANEL_FAKE_APPS: fakeApps().file,
     },
   },
 )

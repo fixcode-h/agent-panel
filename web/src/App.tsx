@@ -8,6 +8,7 @@ import { useTaskNotifications } from '@/lib/notify'
 import { useTaskDoneUnread } from '@/lib/task-unread'
 import { OutsideCleanupNotice } from '@/components/library/agent-install/OutsideCleanupNotice'
 import { useScheduleAlerts } from '@/lib/schedule-alerts'
+import { useAppProxyAlerts } from '@/components/tools/app-proxy/alerts'
 import { ProjectsPage } from '@/pages/ProjectsPage'
 import { HomePage } from '@/pages/HomePage'
 import { ChatPage } from '@/pages/ChatPage'
@@ -148,6 +149,7 @@ function TaskWatcher() {
   const viewing = route.page === 'projects' && route.sub ? route.sub : route.page === 'chat' ? (route.id ?? '') : ''
   useTaskDoneUnread(tasks, viewing)
   useScheduleAlerts()
+  useAppProxyAlerts()
   useTaskNotifications(tasks, (t) =>
     go(t.projectId ? { page: 'projects', id: t.projectId, sub: t.id } : { page: 'chat', id: t.id }),
   )

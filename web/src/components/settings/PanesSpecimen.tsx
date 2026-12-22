@@ -4,7 +4,7 @@ import { t } from '@shared/i18n'
 import type { CompName } from '@shared/component-style'
 import { Button } from '@/components/ui/button'
 import { EmptyPanel, PaneEmpty } from '@/components/ui/empty-panel'
-import { ChainLink, ChainNode, LinkChain } from '@/components/ui/link-chain'
+import { ChainAdd, ChainLink, ChainNode, LinkChain } from '@/components/ui/link-chain'
 import { SplitPanes } from '@/components/ui/split-pane'
 import { StatusPill } from '@/components/ui/status-pill'
 import { PaneSection } from '@/components/tools/frame/ToolFrame'
@@ -25,7 +25,7 @@ export function EmptySpecimens({
       <Specimen name="SplitPanes · PaneSection · PaneEmpty">
         <PanesSpecimen />
       </Specimen>
-      <Specimen name="LinkChain · ChainNode · ChainLink">
+      <Specimen name="LinkChain · ChainNode · ChainLink · ChainAdd">
         <LinkChainSpecimen />
       </Specimen>
     </>
@@ -94,6 +94,10 @@ function LinkChainSpecimen() {
         <ChainNode icon={Laptop} tone="idle" title={t('别的电脑')}>
           {t('没通的线是虚线，断了带 ×')}
         </ChainNode>
+        <ChainLink tone="idle" title={t('还空着的一段')} />
+        <ChainAdd title={t('再加一段')} onClick={() => {}}>
+          {t('链路上能加却还没加的位置')}
+        </ChainAdd>
       </LinkChain>
     </div>
   )

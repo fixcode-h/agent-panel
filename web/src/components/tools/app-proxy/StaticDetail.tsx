@@ -1,26 +1,23 @@
-import { useState } from 'react'
 import { Pencil, RefreshCw } from 'lucide-react'
 import { t } from '@shared/i18n'
-import { toolsContract as C } from '@shared/api-contract/tools'
 import { formatDuration } from '@shared/summary'
 import type { StaticProxy } from '@shared/tools/app-proxy/schema'
-import { call } from '@/lib/api/call'
 import { useNow } from '@/lib/useNow'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
 import { SplitPanes } from '@/components/ui/split-pane'
 import { PaneSection } from '../frame/ToolFrame'
-import { CheckStrip, EventList, Rule } from './bits'
-import { StaticForm, throughOptions } from './ProxyForms'
-import { ExitRule, ProxyHead, ProxyNotice, ProxyUsers, type ProxyProps } from './ProxyParts'
+import { CheckStrip, EventsSection, Rule } from './bits'
+import { throughOptions } from './ProxyForms'
+import { ExitRule, ProxyHead, ProxyNotice, UsersSection, type ProxyProps } from './ProxyParts'
 import { pageActions } from './use-app-proxy'
 import { ago, ms, place, statusOf } from './view'
 
 /** 一个静态 IP：最近一小时通不通、怎么连到它、谁走它 */
-export function StaticDetail({ page, o, p, go }: ProxyProps<StaticProxy>) {
+export function StaticDetail({ p, ...x }: ProxyProps<StaticProxy>) {
+  const { page, o } = x
   const act = pageActions(page)
-  const [editing, setEditing] = useState(false)
   const now = useNow(true, 15_000)
   const s = statusOf(o, p.id)
   const busy = o.busy.includes(p.id) || page.busy.includes(`check-${p.id}`)
@@ -53,7 +50,7 @@ export function StaticDetail({ page, o, p, go }: ProxyProps<StaticProxy>) {
   ]
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-app-proxy-static={p.id}>
-      <ProxyHead page={page} o={o} p={p} editLabel={t('改地址和密码')} onEdit={() => setEditing(true)} sub={sub}>
+      <ProxyHead {...x} p={p} sub={sub}>
         <Button size="sm" variant="secondary" disabled={busy || !p.enabled} onClick={() => void act.check(p.id)}>
           <RefreshCw className={cn('h-3.5 w-3.5', busy && 'animate-spin')} />
           {t('重新检测')}
@@ -68,12 +65,8 @@ export function StaticDetail({ page, o, p, go }: ProxyProps<StaticProxy>) {
         mainMin={420}
         pane={
           <>
-            <PaneSection title={t('走它的程序')} hint={t('关掉它，这些程序都不能联网')}>
-              <ProxyUsers o={o} p={p} go={go} />
-            </PaneSection>
-            <PaneSection title={t('最近发生的事')} grow>
-              <EventList events={o.events} of={p.id} />
-            </PaneSection>
+            <UsersSection {...x} p={p} />
+            <EventsSection page={page} o={o} of={p.id} />
           </>
         }
       >
@@ -84,7 +77,7 @@ export function StaticDetail({ page, o, p, go }: ProxyProps<StaticProxy>) {
         <PaneSection
           title={t('怎么连到它')}
           actions={
-            <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+            <Button size="sm" variant="ghost" onClick={() => x.ask({ do: 'static', edit: p })}>
               <Pencil className="h-3.5 w-3.5" />
               {t('修改')}
             </Button>
@@ -97,11 +90,7 @@ export function StaticDetail({ page, o, p, go }: ProxyProps<StaticProxy>) {
                 aria-label={t('先经过')}
                 value={p.through}
                 disabled={page.busy.includes('patch')}
-                onChange={(e) =>
-                  void page.run('patch', () =>
-                    call(C.appProxyPatchProxy, { params: { id: p.id }, body: { through: e.target.value } }),
-                  )
-                }
+                onChange={(e) => void act.patchProxy(p.id, { through: e.target.value })}
                 options={throughOptions(o.config)}
               />
             </div>
@@ -110,7 +99,6 @@ export function StaticDetail({ page, o, p, go }: ProxyProps<StaticProxy>) {
           <Facts rows={link} mono />
         </PaneSection>
       </SplitPanes>
-      {editing && <StaticForm page={page} o={o} edit={p} onClose={() => setEditing(false)} />}
     </div>
   )
 }

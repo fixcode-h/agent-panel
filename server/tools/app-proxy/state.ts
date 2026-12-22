@@ -17,6 +17,7 @@ import {
   type AppProxyStep,
   type CaptureStatus,
   type ExitInfo,
+  type ProgramFile,
   type ProgramStatus,
   type ProxyCheck,
   type ProxyStatus,
@@ -56,6 +57,8 @@ export const rt = {
   } as CaptureStatus,
   proxies: new Map<string, ProxyRuntime>(),
   programs: new Map<string, ProgramStatus>(),
+  /** 程序文件不在了、有同名的没进名单（files.ts 查）；没问题的不记 */
+  files: new Map<string, ProgramFile>(),
   /** 每个订阅各节点最近一次测速 */
   delays: new Map<string, Record<string, number | null>>(),
   /** 端口被别的程序占了、没起来的程序 */
@@ -104,21 +107,33 @@ async function loadEvents() {
   return events
 }
 
+function saveEvents(list: AppProxyEvent[]) {
+  push()
+  if (saveTimer) return
+  saveTimer = setTimeout(() => {
+    saveTimer = undefined
+    void writeJsonAtomic(EVENTS_FILE, list, true, 0o600).catch((e) =>
+      log.warn('app-proxy', '事件记录没存上', { error: (e as Error).message }),
+    )
+  }, 2000)
+  saveTimer.unref?.()
+}
+
 /** 记一件事，新的在前；of 是相关的程序和代理 id */
 export function note(tone: AppProxyEvent['tone'], text: string, of: string[]) {
   void loadEvents().then((list) => {
     list.unshift({ at: Date.now(), tone, text, of: of.filter(Boolean) })
     list.length = Math.min(list.length, KEEP)
-    push()
-    if (saveTimer) return
-    saveTimer = setTimeout(() => {
-      saveTimer = undefined
-      void writeJsonAtomic(EVENTS_FILE, list, true, 0o600).catch((e) =>
-        log.warn('app-proxy', '事件记录没存上', { error: (e as Error).message }),
-      )
-    }, 2000)
-    saveTimer.unref?.()
+    saveEvents(list)
   })
+}
+
+/** 清空一个程序或代理的记录；一件事和几项有关时，别的那几项还看得到 */
+export async function clearEvents(id: string) {
+  const list = await loadEvents()
+  for (const e of list) e.of = e.of.filter((x) => x !== id)
+  list.splice(0, list.length, ...list.filter((e) => e.of.length))
+  saveEvents(list)
 }
 
 // —— 程序的状态 ——
@@ -234,6 +249,7 @@ export async function overview(): Promise<AppProxyOverview> {
     capture: rt.capture,
     kernel: { name: 'mihomo', version: MIHOMO_VERSION, ready: kernelReady(), ...rt.kernel },
     programs: Object.fromEntries(rt.programs),
+    files: Object.fromEntries(rt.files),
     proxies: Object.fromEntries(config.proxies.map((p) => [p.id, proxyStatus(proxyRt(p.id), p.enabled)])),
     nodes,
     events: (await loadEvents()).slice(0, 200),

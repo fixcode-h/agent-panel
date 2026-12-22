@@ -3,6 +3,7 @@
  * 怎么挑（去掉 Windows 自带的、运行库、卸载程序）在 shared/tools/app-proxy/installed.ts。
  */
 import type { RawApps } from '../../../shared/tools/app-proxy/installed.ts'
+import type { Proc } from '../../../shared/tools/app-proxy/strays.ts'
 import { runPowerShell } from '../../exec/powershell.ts'
 import { log } from '../../log.ts'
 
@@ -56,6 +57,26 @@ $rows = Get-Process | Where-Object { $_.Path -and $_.SessionId -eq $me } | Sort-
 @{ windir = $env:windir; rows = @($rows) } | ConvertTo-Json -Depth 3 -Compress
 `
 
+/**
+ * 全部进程和它们的父进程（看是不是名单里的程序启动的）。标准输入一行一个文件名：
+ * 只给这几个名字的查文件说明，全查要好几秒
+ */
+export const PROCS_PS = String.raw`
+$want = @{}
+foreach ($n in ((New-Object IO.StreamReader ([Console]::OpenStandardInput()), ([Text.Encoding]::UTF8)).ReadToEnd() -split [char]10)) {
+  if ($n.Trim()) { $want[$n.Trim().ToLower()] = 1 }
+}
+$rows = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,ExecutablePath,CreationDate | ForEach-Object {
+  $exe = [string]$_.ExecutablePath
+  $at = 0
+  if ($_.CreationDate) { $at = [long][math]::Floor($_.CreationDate.ToFileTimeUtc() / 10000) }
+  $r = @{ id = [long]$_.ProcessId; parent = [long]$_.ParentProcessId; at = $at; exe = $exe }
+  if ($exe -and $want[[IO.Path]::GetFileName($exe).ToLower()]) { $r.name = [string](Get-Item -LiteralPath $exe).VersionInfo.FileDescription }
+  $r
+}
+@{ rows = @($rows) } | ConvertTo-Json -Depth 3 -Compress
+`
+
 /** 一次取一批图标：路径从标准输入给，一行一个，回 { 路径: base64 的 PNG } */
 export const ICONS_PS = String.raw`
 Add-Type -AssemblyName System.Drawing
@@ -78,3 +99,4 @@ $out | ConvertTo-Json -Compress
 export const readInstalled = () => read<RawApps>(INSTALLED_PS, '', 60_000)
 export const readRunning = () => read<{ windir: string; rows: { exe: string; name?: string }[] }>(RUNNING_PS)
 export const readIcons = (files: string[]) => read<Record<string, string>>(ICONS_PS, files.join('\n'), 60_000)
+export const readProcesses = (names: string[]) => read<{ rows: Proc[] }>(PROCS_PS, names.join('\n'))

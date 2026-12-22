@@ -2,13 +2,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setLang } from '../../i18n.ts'
 import { areaOf, isNotice } from './areas.ts'
-import { buildProxifyreConfig, matchPath } from './capture-config.ts'
+import { buildProxifyreConfig, coversExe, matchPath } from './capture-config.ts'
 import { exeOfIcon, installedApps, runningApps, sameExe, type RawApps } from './installed.ts'
 import { REJECT, buildKernelConfig, usableNodes, type KernelInput } from './kernel-config.ts'
 import { dialErrorText, parseKernelLine } from './kernel-log.ts'
 import { AppProxyConfig, type SubProxy } from './schema.ts'
-import { parseStaticLine } from './static-ip.ts'
+import { parseStaticLine, parseStaticLines } from './static-ip.ts'
 import { closedBy, programState, usersOf, type World } from './status.ts'
+import { findStrays, type Proc } from './strays.ts'
 
 setLang('zh') // 断言对的是中文原文
 
@@ -36,6 +37,17 @@ test('静态 IP 一行：常见写法都拆得开，密码里的冒号不丢', (
 test('静态 IP 一行：拆不开的返回空，不猜', () => {
   for (const s of ['', '203.0.113.9', '203.0.113.9:70000:u:p', 'ss://abc@1.2.3.4:443', '443:203.0.113.9'])
     assert.equal(parseStaticLine(s), null, s)
+})
+
+test('静态 IP 一次粘贴好几行：空行跳过，重复的只留一个，拆不开的列出来', () => {
+  const got = parseStaticLines(
+    '203.0.113.9:443:u:p\r\n\n 203.0.113.9:443:u:换了密码 \n203.0.113.10:443:u:p\n这行不对\n',
+  )
+  assert.deepEqual(
+    got.list.map((x) => x.host),
+    ['203.0.113.9', '203.0.113.10'],
+  )
+  assert.deepEqual(got.bad, ['这行不对'])
 })
 
 // —— 节点 ——
@@ -152,6 +164,41 @@ test('接管按路径认程序，版本号文件夹和应用商店目录换成 *
     supportedProtocols: ['TCP', 'UDP'],
   })
   assert.deepEqual(c.excludes, ['C:\\k\\mihomo.exe'])
+})
+
+test('版本号下面还有一层校验值文件夹：更新后两层都变了也接得住，别的文件夹不放宽', () => {
+  const claude = (v: string, hash: string) => `C:\\u\\claude-code\\${v}\\${hash}\\claude.exe`
+  const old = claude('2.1.354', '3c0bcad9fa80')
+  assert.equal(matchPath(old), 'C:\\u\\claude-code\\*\\*\\claude.exe')
+  assert.ok(coversExe(old, claude('2.1.360', 'a81f00c2be17').toUpperCase()))
+  assert.ok(!coversExe(old, 'C:\\u\\claude-code\\2.1.360\\claude.exe'))
+  assert.ok(!coversExe(old, 'C:\\u\\claude-code\\2.1.360\\a81f00c2be17\\x\\claude.exe'))
+  // 不跟在版本号后面的十六进制名字是正经文件夹
+  assert.equal(matchPath('C:\\deadbeef\\a.exe'), 'C:\\deadbeef\\a.exe')
+})
+
+test('同名又没归名单管的程序要列出来；归它管的、它启动的、说过不用管的不列', () => {
+  const proc = (id: number, exe: string, parent = 0, at = id): Proc => ({ id, exe, parent, at })
+  const program = app({ name: 'Claude Code', exe: 'C:\\cc\\2.1.354\\3c0bcad9fa80\\claude.exe', children: true })
+  const procs = [
+    proc(1, 'C:\\cc\\2.1.360\\a81f00c2be17\\claude.exe'),
+    proc(2, 'C:\\Windows\\cmd.exe', 1),
+    proc(3, 'C:\\b\\claude.exe', 2),
+    proc(4, 'D:\\npm\\claude.exe'),
+    proc(5, 'D:\\npm\\claude.exe'),
+    proc(6, 'D:\\old\\claude.exe'),
+    // 父进程的编号被后来的程序占了：不算它启动的
+    proc(8, 'E:\\x\\claude.exe', 1, 0),
+    proc(9, ''),
+  ]
+  const c = conf({ programs: [program], ignored: ['d:\\OLD\\claude.exe'] })
+  assert.deepEqual(
+    findStrays(c, procs).a1?.map((x) => x.exe),
+    ['D:\\npm\\claude.exe', 'E:\\x\\claude.exe'],
+  )
+  // node 谁都在用，同名说明不了什么
+  const node = conf({ programs: [app({ exe: 'C:\\n\\node.exe' })] })
+  assert.deepEqual(findStrays(node, [proc(1, 'D:\\m\\node.exe')]), {})
 })
 
 // —— 内核日志 ——

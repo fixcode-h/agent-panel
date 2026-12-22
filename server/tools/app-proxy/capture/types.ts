@@ -22,6 +22,8 @@ export interface CaptureEngine {
    * others 是电脑上别的代理软件的本机端口，名单里的程序也不许连
    */
   apply: (config: AppProxyConfig, others: number[]) => Promise<void>
+  /** 组件自己的日志放在哪个文件夹 */
+  logDir?: string
   /** 组件的状态变了就回调 */
   watch: (changed: () => void) => void
 }

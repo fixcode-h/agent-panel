@@ -1,9 +1,13 @@
-import type { ReactNode } from 'react'
-import { AppWindow, Check, SquareTerminal, X, type LucideIcon } from 'lucide-react'
+import type { MouseEvent, ReactNode } from 'react'
+import { AppWindow, Check, Copy, Eraser, SquareTerminal, X, type LucideIcon } from 'lucide-react'
 import { t } from '@shared/i18n'
-import type { AppProxyEvent, ProxyCheck } from '@shared/tools/app-proxy/schema'
+import type { AppProxyOverview, ProxyCheck } from '@shared/tools/app-proxy/schema'
 import { cn } from '@/lib/utils'
+import { IconButton } from '@/components/ui/icon-button'
+import { copyText, openMenu } from '@/components/ui/item-menu'
 import type { StatusTone } from '@/components/ui/status-pill'
+import { PaneSection } from '../frame/ToolFrame'
+import { pageActions, type AppProxyPage } from './use-app-proxy'
 import { clock, ms } from './view'
 
 const DOT: Record<StatusTone, string> = {
@@ -32,8 +36,10 @@ export function SideRow({
   tone,
   sub,
   right,
+  tools,
   on,
   onClick,
+  onContextMenu,
   ...data
 }: {
   icon: ReactNode
@@ -41,14 +47,18 @@ export function SideRow({
   tone: StatusTone
   sub: ReactNode
   right?: ReactNode
+  /** 鼠标移上来、键盘走到这一行时才出现的按钮，平时不占地方；触屏上一直在 */
+  tools?: ReactNode
   on?: boolean
   onClick: () => void
+  onContextMenu?: (e: MouseEvent) => void
   [k: `data-${string}`]: string | undefined
 }) {
   return (
     <div
       {...data}
-      className={cn('flex w-full items-center gap-2.5 rounded-lg pr-2.5', on ? 'bg-active' : 'hover:bg-hover')}
+      onContextMenu={onContextMenu}
+      className={cn('group flex w-full items-center gap-2.5 rounded-lg pr-2.5', on ? 'bg-active' : 'hover:bg-hover')}
     >
       <button
         type="button"
@@ -72,18 +82,21 @@ export function SideRow({
           </span>
         </span>
       </button>
+      {tools && (
+        <span className="-mr-1 hidden shrink-0 items-center group-focus-within:flex group-hover:flex [@media(hover:none)]:flex">
+          {tools}
+        </span>
+      )}
       {right}
     </div>
   )
 }
 
-export function SideTitle({ children, count, action }: { children: ReactNode; count?: number; action?: ReactNode }) {
+export function SideTitle({ children, count }: { children: ReactNode; count?: number }) {
   return (
     <div className="flex h-8 items-center gap-1.5 px-2.5">
       <h3 className="text-footnote font-semibold text-muted">{children}</h3>
       {count !== undefined && <span className="font-mono text-caption text-subtle">{count}</span>}
-      <span className="flex-1" />
-      {action}
     </div>
   )
 }
@@ -213,19 +226,36 @@ export function StepLine({
   )
 }
 
-/** 最近发生的事，只列和这一项有关的 */
-export function EventList({ events, of }: { events: AppProxyEvent[]; of: string }) {
-  const mine = events.filter((e) => e.of.includes(of)).slice(0, 50)
-  if (!mine.length) return <p className="text-footnote text-subtle">{t('还没有记录')}</p>
+/** 「最近发生的事」这一节：只列和这个程序 / 代理有关的，能清空 */
+export function EventsSection({ page, o, of }: { page: AppProxyPage; o: AppProxyOverview; of: string }) {
+  const mine = o.events.filter((e) => e.of.includes(of)).slice(0, 50)
+  const clear = () => void pageActions(page).clear(of, 'events')
   return (
-    <ol className="flex flex-col gap-3 text-footnote" data-app-proxy-events="">
-      {mine.map((e, i) => (
-        <li key={`${e.at}-${i}`} className="flex items-start gap-2.5">
-          <Dot tone={e.tone} className="mt-1.5" />
-          <span className="min-w-0 flex-1 leading-relaxed">{e.text}</span>
-          <time className="shrink-0 font-mono text-caption leading-5 text-subtle">{clock(e.at)}</time>
-        </li>
-      ))}
-    </ol>
+    <PaneSection
+      title={t('最近发生的事')}
+      grow
+      actions={mine.length > 0 && <IconButton icon={Eraser} size="sm" label={t('清空记录')} onClick={clear} />}
+    >
+      {!mine.length && <p className="text-footnote text-subtle">{t('还没有记录')}</p>}
+      <ol className="flex flex-col gap-3 text-footnote" data-app-proxy-events="">
+        {mine.map((e, i) => (
+          <li
+            key={`${e.at}-${i}`}
+            className="flex items-start gap-2.5"
+            onContextMenu={(ev) =>
+              openMenu(ev, [
+                { label: t('复制'), icon: Copy, onClick: () => copyText(`${clock(e.at)} ${e.text}`) },
+                'sep',
+                { label: t('清空记录'), icon: Eraser, onClick: clear },
+              ])
+            }
+          >
+            <Dot tone={e.tone} className="mt-1.5" />
+            <span className="min-w-0 flex-1 leading-relaxed">{e.text}</span>
+            <time className="shrink-0 font-mono text-caption leading-5 text-subtle">{clock(e.at)}</time>
+          </li>
+        ))}
+      </ol>
+    </PaneSection>
   )
 }

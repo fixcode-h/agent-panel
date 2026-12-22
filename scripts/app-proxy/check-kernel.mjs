@@ -101,7 +101,11 @@ try {
     assert.equal(bad.ok, false)
     assert.match(bad.steps.at(-1).note, /账号或密码不对/)
   })
-  await step('加静态 IP：两个程序都改从它出去，先经过节点', async () => {
+  await step('加静态 IP：两个程序都改从它出去，先经过节点；开着的旧连接断开重连', async () => {
+    let old = 'open'
+    void viaSocks(a.port, 'stream.example', { path: '/slow', timeoutMs: 60_000 }).then(() => (old = 'closed'))
+    await sleep(500)
+    assert.equal(old, 'open')
     await A.createStatic({
       name: '静态',
       host: '127.0.0.1',
@@ -111,7 +115,10 @@ try {
       protocol: 'socks5',
       through: sub,
       exit: true,
+      programs: [],
     })
+    // 旧连接还从原来的节点出去，网站会同时看到两个 IP
+    await until('旧连接断开', () => old === 'closed', 4000)
     const id = (await overview()).config.exit
     await until('静态 IP 通', async () => (await overview()).proxies[id]?.exit?.ip === EXIT.static)
     lab.hops.length = 0

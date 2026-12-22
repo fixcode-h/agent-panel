@@ -291,6 +291,15 @@ export const UI_SHARD_COVERS = {
     'shared/tools/app-proxy/',
     'scripts/app-proxy/',
   ],
+  // 右键菜单、批量加、改名、换程序文件、断开连接、同名提醒、别的页面上的断网提醒
+  '17b-app-proxy-manage': [
+    'web/src/components/tools/app-proxy/',
+    'web/src/components/ui/link-chain.tsx',
+    'web/src/components/ui/item-menu.tsx',
+    'server/tools/app-proxy/',
+    'shared/tools/app-proxy/',
+    'scripts/app-proxy/',
+  ],
 }
 
 /**
