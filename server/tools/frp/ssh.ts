@@ -113,24 +113,25 @@ export async function connectSsh(c: FrpConfig, auth: SshAuth): Promise<SshConn> 
 }
 
 /** 在服务器上跑一条命令；stdin 写入 input。返回退出码和输出（最多 8000 字） */
-export function run(conn: SshConn, cmd: string, input = '') {
+/** 输出默认只留最后 8000 字（部署脚本的报错在末尾）；要读开头的（查 frps 状态）传更大的 keep */
+export function run(conn: SshConn, cmd: string, input = '', keep = 8000) {
   return new Promise<{ code: number; out: string }>((resolve, reject) => {
     conn.client.exec(cmd, (err, stream) => {
       if (err) return reject(err)
       let out = ''
       stream.on('data', (b: Buffer) => (out += b.toString()))
       stream.stderr.on('data', (b: Buffer) => (out += b.toString()))
-      stream.on('close', (code: number | null) => resolve({ code: code ?? -1, out: out.slice(-8000) }))
+      stream.on('close', (code: number | null) => resolve({ code: code ?? -1, out: out.slice(-keep) }))
       stream.end(input)
     })
   })
 }
 
 /** 用管理员身份跑一段 bash 脚本：root 直接跑，否则 sudo（密码经标准输入第一行） */
-export function runAsRoot(conn: SshConn, script: string) {
-  if (conn.root) return run(conn, 'bash -s', script)
+export function runAsRoot(conn: SshConn, script: string, keep?: number) {
+  if (conn.root) return run(conn, 'bash -s', script, keep)
   if (!conn.password) throw new Error(t('服务器用户不是 root，改服务器配置要用 sudo：请输入一次密码'))
-  return run(conn, "sudo -S -p '' bash -s", `${conn.password}\n${script}`)
+  return run(conn, "sudo -S -p '' bash -s", `${conn.password}\n${script}`, keep)
 }
 
 export function upload(conn: SshConn, local: string, remote: string) {

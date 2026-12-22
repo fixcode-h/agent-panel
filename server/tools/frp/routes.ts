@@ -12,7 +12,7 @@ import { clearAliyunServers, listAliyunServers } from './aliyun-servers.ts'
 import { connTest } from './conn-test.ts'
 import { deployOrSync, syncPreview, testLogin } from './deploy.ts'
 import { restartFrpc, stopFrpc } from './frpc.ts'
-import { checkFrps, frpsAction } from './frps-status.ts'
+import { adoptServerToken, checkFrps, frpsAction } from './frps-status.ts'
 import { ensureBinary } from './packages.ts'
 import { rdpCheck } from './rdp-check.ts'
 import { connectSsh, resolveAuth, revokePanelKey } from './ssh.ts'
@@ -134,6 +134,13 @@ export function frpApi() {
     if (!body.success) return c.json({ error: t('参数不对') }, 400)
     try {
       return c.json(await frpsAction(body.data.action, body.data.password))
+    } catch (e) {
+      return fail(c, e)
+    }
+  })
+  app.post(C.frpsAdoptToken.path, async (c) => {
+    try {
+      return c.json(await adoptServerToken((await sshBody(c)).password))
     } catch (e) {
       return fail(c, e)
     }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Play, RefreshCw, RotateCw, Rocket, Square, UploadCloud, X } from 'lucide-react'
+import { KeyRound, Play, RefreshCw, RotateCw, Rocket, Square, UploadCloud, X } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { toolsContract as C } from '@shared/api-contract/tools'
 import type { FrpsAction, FrpsStatus } from '@shared/tools/frp/schema'
@@ -30,6 +30,10 @@ function pill(s: FrpsStatus | null, hasHost: boolean): { tone: StatusTone; label
 
 /** systemd 的时间「Fri 2026-12-11 09:12:40 CST」只留「12-11 09:12」，完整的放悬停提示 */
 const shortTime = (s: string) => /\d{4}-(\d{2}-\d{2}) (\d{2}:\d{2})/.exec(s)?.slice(1).join(' ') ?? s
+
+/** 服务器上和本机对不上的参数（FrpsStatus.stale 的键）的显示名 */
+const staleLabel = (k: string) =>
+  ({ bindPort: t('frpc 连接端口'), ports: t('可映射的端口段'), token: t('连接令牌'), tls: t('强制 TLS') })[k] ?? k
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`
 
@@ -78,6 +82,10 @@ export function FrpsCard({ page }: { page: FrpPage }) {
     run(`frps-${action}`, (pw) => call(C.frpsAction, { body: { ...pw, action } }).then(reload), false).then((r) => {
       if (r)
         toast.success(action === 'restart' ? t('frps 已重启') : action === 'stop' ? t('frps 已停止') : t('frps 已启动'))
+    })
+  const adoptToken = () =>
+    run('frps-token', (pw) => call(C.frpsAdoptToken, { body: pw }).then(reload), false).then((r) => {
+      if (r) toast.success(t('本机已改用服务器上的令牌'))
     })
   const deploy = () =>
     run('deploy', (pw) => call(C.frpDeploy, { body: pw }).then(page.setData)).then(() => setPreview(false))
@@ -130,11 +138,29 @@ export function FrpsCard({ page }: { page: FrpPage }) {
         </dl>
       )}
       {s && s.installed && s.stale.length > 0 && (
-        <p className="text-body text-warning" data-frps-stale>
-          {t('服务器上的参数还是旧的（{items}）：点「同步参数」更新，不然本机 frpc 连不上或映射不生效', {
-            items: s.stale.join('、'),
-          })}
-        </p>
+        <div className="flex flex-col gap-2" data-frps-stale>
+          <p className="text-body text-warning">
+            {t(
+              '服务器上的参数和本机不一样（{items}）：点「同步参数」把本机的写到服务器，不然本机 frpc 连不上或映射不生效',
+              {
+                items: s.stale.map(staleLabel).join('、'),
+              },
+            )}
+          </p>
+          {s.stale.includes('token') && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="secondary" size="sm" disabled={!canSsh} onClick={() => void adoptToken()}>
+                <KeyRound className="h-3.5 w-3.5" />
+                {t('改用服务器上的令牌')}
+              </Button>
+              <span className="text-caption text-subtle">
+                {t(
+                  '令牌是本机生成、部署或同步时写到服务器的；本机的换过（换了数据目录、点过「换一个」）时，用服务器上的就不用动服务器',
+                )}
+              </span>
+            </div>
+          )}
+        </div>
       )}
       {s && !s.error && !s.installed && (
         <p className="text-body text-muted">
