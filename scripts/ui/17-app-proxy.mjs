@@ -5,6 +5,8 @@
  * 走一遍真的会用到的路：装组件 → 加订阅和静态 IP → 从本机程序里选 → 看连接 → 关程序 / 代理 / 总开关都断网 →
  * 静态 IP 断线、恢复 → 换线路 → 移除、删除。每次「断网」都从端口真的发一次请求，不只看页面写了什么
  */
+import { writeFileSync } from 'node:fs'
+import path from 'node:path'
 import { testKernel } from '../app-proxy/kernel.mjs'
 import { EXIT, PASS, USER, startLab, viaSocks } from '../app-proxy/lab.mjs'
 import { runRealShard } from './harness.mjs'
@@ -56,6 +58,9 @@ await runRealShard(
       const got = await visit(name)
       if (got !== ip) errors.push(`${when}：${name} 应该从 ${ip} 出去，实际是 ${got}`)
     }
+
+    // 「面板里的 Agent」按 PATH 里有没有这个命令列：放一个自己的，不指望跑检查的机器上装了 Claude Code
+    writeFileSync(path.join(api.binDir, 'claude'), '#!/bin/sh\necho "2.1.0 (Claude Code)"\n', { mode: 0o755 })
 
     // —— 第一次设置 ——
     await p.goto(base + '#/tools/app-proxy')
