@@ -334,6 +334,8 @@ export const EN_APP_PROXY: Record<string, string> = {
   '接管组件 ProxiFyre 不见了，重新安装一次': 'The ProxiFyre redirector is missing; install it again',
   '接管组件 ProxiFyre 一启动就退出，驱动可能要重启电脑才生效':
     'The ProxiFyre redirector exits right after starting; the driver may need a restart of the computer',
+  '现在上网走的是「{name}」，这块网卡接管不到，名单里的程序经它出去的连接都拦下了。多半是别的代理软件或 VPN 开着虚拟网卡（TUN），在那个软件里关掉它；要是平时上网就用这块网卡，重启一次电脑':
+    'Traffic now goes out through "{name}", an adapter the capture component can\'t cover, so the listed programs\' connections through it are blocked. Most likely another proxy app or VPN has its virtual adapter (TUN) on; turn it off in that app. If this is your normal network adapter, restart the computer once',
   '系统防火墙规则没写进去：{e}': "Couldn't write the system firewall rules: {e}",
   '兜底服务停着，名单里的程序都不能联网。在「服务」里启动 Agent Panel NetGuard，或者重新安装一次':
     "The guard service is stopped, so listed apps can't go online. Start Agent Panel NetGuard in Services, or install it again",

@@ -62,6 +62,12 @@ export function guardErrorText(e: string) {
   if (/ProxiFyre is not installed/i.test(e)) return t('接管组件 ProxiFyre 不见了，重新安装一次')
   if (/ProxiFyre stopped right after start/i.test(e))
     return t('接管组件 ProxiFyre 一启动就退出，驱动可能要重启电脑才生效')
+  const bare = /^not covered: (.*)$/.exec(e)?.[1]
+  if (bare !== undefined)
+    return t(
+      '现在上网走的是「{name}」，这块网卡接管不到，名单里的程序经它出去的连接都拦下了。多半是别的代理软件或 VPN 开着虚拟网卡（TUN），在那个软件里关掉它；要是平时上网就用这块网卡，重启一次电脑',
+      { name: bare },
+    )
   if (/^WFP/.test(e)) return t('系统防火墙规则没写进去：{e}', { e })
   return e
 }
@@ -89,7 +95,8 @@ async function status(): Promise<CaptureStatus> {
     return {
       ...base,
       state: 'error',
-      detail: installed.reboot ? t('驱动要重启电脑才生效') : guardErrorText(s.error),
+      detail:
+        installed.reboot && !s.error.startsWith('not covered') ? t('驱动要重启电脑才生效') : guardErrorText(s.error),
       guard: 'on',
     }
   // 名单空着时接管组件不用跑

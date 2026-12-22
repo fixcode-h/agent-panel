@@ -147,6 +147,7 @@ test('兜底服务的状态和安装报错换成能看懂的话', () => {
   })
   assert.match(guardErrorText('ProxiFyre stopped right after start: 1'), /重启电脑/)
   assert.match(guardErrorText('WFP FwpmFilterAdd0 0x5'), /系统防火墙规则没写进去/)
+  assert.match(guardErrorText('not covered: Meta Tunnel'), /「Meta Tunnel」.*虚拟网卡/)
   assert.match(setupErrorText('msiexec exit 1618'), /正在装别的软件/)
   assert.match(setupErrorText('SHA256 mismatch: a.msi'), /核对不上/)
   assert.equal(setupErrorText('没见过的'), '没见过的')

@@ -1,15 +1,18 @@
 /**
- * 兜底服务的源码（C# 5）：安装时在用户电脑上用系统自带的 csc 编译，不随面板带编译好的程序。
+ * 兜底服务的源码（C# 5，核对网卡的一段在 net-guard-check-source.ts）：安装时在用户电脑上用系统自带的 csc 编译，不随面板带编译好的程序。
  * 放成字符串是因为服务端打成单个文件，带不了旁边的资源。改了它要把 NET_GUARD_VERSION 加 1，
  * 面板据此提示重新安装；真机行为由 .github/workflows/app-proxy-windows.yml 在 Windows 上跑。
  */
+import { NET_GUARD_CHECK_CS } from './net-guard-check-source.ts'
+
 export const NET_GUARD_VERSION = 1
 
 export const NET_GUARD_CS = String.raw`// Agent 面板「程序走代理」的兜底服务。用 Windows 自带的 csc 在本机编译（只支持 C# 5 语法）。
 //
-// 它守着一件事：名单里的程序，只有在接管组件（ProxiFyre）正在运行时才放行，其余任何时候都由系统防火墙平台（WFP）拦住。
+// 它守着一件事：名单里的程序，只有在接管组件（ProxiFyre）真的在接管时才放行，其余任何时候都由系统防火墙平台（WFP）拦住。
 // - 「拦」是持久规则，写进系统：本服务没起来、崩了、刚开机时都有效；
-// - 「放」挂在本服务的动态会话上：进程一没，系统自动收回。
+// - 「放」挂在本服务的动态会话上：进程一没，系统自动收回。只放行试过能接管的网卡：别的代理软件的虚拟网卡、
+//   刚插上的网卡接管不到时，经它出去的连接照样拦住。
 // 所以接管组件停着、重启、崩溃时，程序只会断网，不会变成直接上网。
 //
 // 面板把名单写进 C:\ProgramData\AgentPanel\app-proxy，本服务看着这个目录；改接管组件的配置、重启它也由这里做，
@@ -19,6 +22,9 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using System.Text;
@@ -83,7 +89,8 @@ sealed class Input
     public List<string> Apps = new List<string>();
     public string Config = "";
 
-    public static Input Read(string dir)
+    /// <summary>checker 是本服务自己的程序，checkPort 是它在本机听的端口：写进接管名单，用来试接管有没有生效（见 Probe）</summary>
+    public static Input Read(string dir, string checker, int checkPort)
     {
         string list = Path.Combine(dir, "apps.txt");
         string conf = Path.Combine(dir, "proxifyre.json");
@@ -102,9 +109,56 @@ sealed class Input
         // 这个目录当前用户能写：只认成形的接管配置，重新生成一遍再用，不原样搬别的内容
         JavaScriptSerializer js = new JavaScriptSerializer();
         Dictionary<string, object> o = js.DeserializeObject(File.ReadAllText(conf, Encoding.UTF8)) as Dictionary<string, object>;
-        if (o == null || !o.ContainsKey("proxies")) throw new InvalidOperationException("proxifyre.json is not valid");
+        object[] rules = o == null || !o.ContainsKey("proxies") ? null : o["proxies"] as object[];
+        if (rules == null) throw new InvalidOperationException("proxifyre.json is not valid");
+        Dictionary<string, object> own = new Dictionary<string, object>();
+        own["id"] = "agent-panel-check";
+        own["appNames"] = new object[] { checker };
+        own["includeChildren"] = false;
+        own["socks5ProxyEndpoint"] = "127.0.0.1:" + checkPort;
+        own["supportedProtocols"] = new object[] { "TCP" };
+        List<object> all = new List<object>(rules);
+        all.Insert(0, own);
+        o["proxies"] = all.ToArray();
         r.Config = js.Serialize(o);
         return r;
+    }
+}
+
+/// <summary>
+/// 放行的开关。收回放行的有两边：正常换名单时由 Worker 收，出事时由盯着的线程马上收，所以都从这里走。
+/// 每收一次编号加 1：核对网卡期间收回过的话，核对的结果作废，不能拿它去放行
+/// </summary>
+sealed class Gate
+{
+    readonly object sync = new object();
+    IntPtr session = IntPtr.Zero;
+    int mark;
+
+    public bool IsOpen { get { lock (sync) return session != IntPtr.Zero; } }
+    public int Mark { get { lock (sync) return mark; } }
+
+    public bool Open(int from, List<string> files, List<Route> routes)
+    {
+        lock (sync)
+        {
+            if (from != mark) return false;
+            IntPtr next = Wfp.OpenPermits(files, routes);
+            if (session != IntPtr.Zero) Wfp.Close(session);
+            session = next;
+            return true;
+        }
+    }
+
+    public void Close()
+    {
+        lock (sync)
+        {
+            mark++;
+            if (session == IntPtr.Zero) return;
+            Wfp.Close(session);
+            session = IntPtr.Zero;
+        }
     }
 }
 
@@ -113,21 +167,31 @@ sealed class Worker
     const string Target = "ProxiFyreService";
     readonly ManualResetEvent stop = new ManualResetEvent(false);
     readonly AutoResetEvent changed = new AutoResetEvent(false);
+    /// <summary>engine 换了，盯着的线程要重新等</summary>
+    readonly AutoResetEvent rearm = new AutoResetEvent(false);
+    readonly AutoResetEvent netChanged = new AutoResetEvent(false);
+    readonly AutoResetEvent engineStopping = new AutoResetEvent(false);
     readonly string inputDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AgentPanel", "app-proxy");
     readonly string ownDir = AppDomain.CurrentDomain.BaseDirectory;
-    Thread thread;
+    readonly Gate gate = new Gate();
+    Thread thread, watch;
+    Probe probe;
 
     string rev;
     List<string> apps = new List<string>();
     List<string> files = new List<string>();
     List<ushort> ports = new List<ushort>();
-    /// <summary>放行的动态会话；0 = 现在没有放行</summary>
-    IntPtr permit = IntPtr.Zero;
-    WaitHandle engine;
+    /// <summary>接管组件的进程，结束时会亮</summary>
+    volatile WaitHandle engine;
     int engineFails;
     DateTime engineRetry = DateTime.MinValue;
     DateTime expandAt = DateTime.MinValue;
+    /// <summary>现在放行着的网卡，上网走的是哪块，下次什么时候再核对</summary>
+    List<Route> opened = new List<Route>();
+    uint route;
+    DateTime verifyAt = DateTime.MinValue;
+    string verdict = "";
     string lastStatus = "";
 
     public void Start()
@@ -135,12 +199,41 @@ sealed class Worker
         thread = new Thread(Run);
         thread.IsBackground = true;
         thread.Start();
+        watch = new Thread(Watch);
+        watch.IsBackground = true;
+        watch.Priority = ThreadPriority.Highest;
+        watch.Start();
+        NetworkChange.NetworkAddressChanged += delegate { netChanged.Set(); };
     }
 
     public void Stop()
     {
         stop.Set();
         if (thread != null) thread.Join(15000);
+    }
+
+    /// <summary>
+    /// 单独一个线程，只做一件事：接管组件一停、网络一变，马上收回放行。
+    /// 不和 Run 放在一起，是因为那边核对网卡、展开文件夹时会占住一阵
+    /// </summary>
+    void Watch()
+    {
+        while (true)
+        {
+            WaitHandle e = engine;
+            List<WaitHandle> hs = new List<WaitHandle>();
+            hs.Add(stop);
+            hs.Add(rearm);
+            hs.Add(netChanged);
+            hs.Add(engineStopping);
+            if (e != null) hs.Add(e);
+            int hit = WaitHandle.WaitAny(hs.ToArray());
+            if (hit == 1) continue;
+            gate.Close();
+            if (hit == 0) return;
+            if (hit == 4) engine = null;
+            changed.Set();
+        }
     }
 
     void Run()
@@ -150,29 +243,25 @@ sealed class Worker
         {
             try
             {
-                if (watcher == null && Directory.Exists(inputDir)) watcher = Watch();
+                if (watcher == null && Directory.Exists(inputDir)) watcher = WatchInput();
+                if (probe == null) probe = OpenProbe();
                 Step();
             }
             catch (Exception e)
             {
-                Close();
+                gate.Close();
                 Report("error", e.Message);
             }
-            List<WaitHandle> hs = new List<WaitHandle>();
-            hs.Add(stop);
-            hs.Add(changed);
-            if (engine != null) hs.Add(engine);
             // 监视目录偶尔会漏通知，两秒自己看一次
-            int hit = WaitHandle.WaitAny(hs.ToArray(), 2000);
-            // 接管组件没了：第一件事就是收回放行
-            if (hit == 2) { Close(); ForgetEngine(); }
+            WaitHandle.WaitAny(new WaitHandle[] { stop, changed }, 2000);
         }
         if (watcher != null) watcher.Dispose();
-        Close();
+        gate.Close();
+        Native.Unsubscribe();
         Report("stopped", "");
     }
 
-    FileSystemWatcher Watch()
+    FileSystemWatcher WatchInput()
     {
         FileSystemWatcher w = new FileSystemWatcher(inputDir, "*.txt");
         FileSystemEventHandler on = delegate { changed.Set(); };
@@ -183,9 +272,20 @@ sealed class Worker
         return w;
     }
 
+    /// <summary>端口写在接管组件的配置里，尽量一直用同一个：换了就要重启它</summary>
+    Probe OpenProbe()
+    {
+        string file = Path.Combine(ownDir, "check-port.txt");
+        int port = 0;
+        if (File.Exists(file)) int.TryParse(File.ReadAllText(file).Trim(), out port);
+        Probe p = new Probe(port);
+        if (p.Port != port) File.WriteAllText(file, p.Port.ToString());
+        return p;
+    }
+
     void Step()
     {
-        Input i = Input.Read(inputDir);
+        Input i = Input.Read(inputDir, Path.Combine(ownDir, "AgentPanelNetGuard.exe"), probe.Port);
         if (i != null && i.Rev != rev) Apply(i);
         if (apps.Count == 0) return;
         if (DateTime.UtcNow > expandAt)
@@ -195,15 +295,17 @@ sealed class Worker
             List<string> now = Paths.Expand(apps);
             if (!Paths.Same(now, files))
             {
-                Close();
+                gate.Close();
                 files = now;
                 Wfp.SetBlocks(files, ports);
                 Net.Kill(files);
             }
         }
+        // 先记编号再看它在不在跑：看完之后它才停的话，编号会变，放行不会生效
+        int mark = gate.Mark;
         if (!Running())
         {
-            Close();
+            gate.Close();
             ForgetEngine();
             if (DateTime.UtcNow < engineRetry) return;
             Report("starting", "");
@@ -215,16 +317,47 @@ sealed class Worker
                 Report("error", e.Message);
                 return;
             }
+            mark = gate.Mark;
+            if (!Running()) { changed.Set(); return; }
         }
-        if (permit == IntPtr.Zero) Open();
         engineFails = 0;
-        Report("running", "");
+        uint best = Routes.Best();
+        if ((!gate.IsOpen || best != route || DateTime.UtcNow > verifyAt) && !Verify(mark, best))
+        {
+            // 核对的时候它停了或网络又变了：马上从头来
+            changed.Set();
+            return;
+        }
+        Report(verdict.Length == 0 ? "running" : "error", verdict);
+    }
+
+    /// <summary>逐块网卡试一次接管有没有生效，只放行试过的。返回 false：试的过程中情况变了，没放行</summary>
+    bool Verify(int mark, uint best)
+    {
+        bool fresh = !gate.IsOpen;
+        List<Route> all = Routes.All();
+        List<Route> ok = new List<Route>();
+        // 接管组件刚起来时过滤可能还没挂好，多等一会儿；平时核对，两次都没回音才算断
+        for (int n = fresh ? 10 : 2; n > 0 && !stop.WaitOne(0) && gate.Mark == mark; n--)
+        {
+            ok.AddRange(probe.Try(all.FindAll(r => !ok.Contains(r)), fresh ? 500 : 1000));
+            if (all.TrueForAll(r => ok.Contains(r) || !(r.Index == best || opened.Exists(x => x.Same(r))))) break;
+        }
+        Route bare = all.Find(r => r.Index == best && !r.V6 && !ok.Contains(r));
+        bool same = !fresh && ok.Count == opened.Count && ok.TrueForAll(r => opened.Exists(x => x.Same(r)));
+        if (!same && !gate.Open(mark, files, ok)) return false;
+        opened = ok;
+        route = best;
+        // 刚放行时有的网卡可能还没准备好，过几秒再看一遍
+        verifyAt = DateTime.UtcNow.AddSeconds(fresh || bare != null ? 4 : 30);
+        verdict = bare == null ? "" : "not covered: " + bare.Name;
+        return true;
     }
 
     void Apply(Input i)
     {
         // 顺序不能换：先收回放行，名单里的程序全部拦住，再动接管组件
-        Close();
+        gate.Close();
         apps = i.Apps;
         ports = i.Ports;
         files = Paths.Expand(apps);
@@ -240,18 +373,6 @@ sealed class Worker
         engineFails = 0;
         rev = i.Rev;
         if (apps.Count == 0) Report("idle", "");
-    }
-
-    void Open()
-    {
-        permit = Wfp.OpenPermits(files);
-    }
-
-    void Close()
-    {
-        if (permit == IntPtr.Zero) return;
-        Wfp.Close(permit);
-        permit = IntPtr.Zero;
     }
 
     static string EngineDir()
@@ -273,18 +394,39 @@ sealed class Worker
 
     bool Running()
     {
+        Native.ReleaseDeleted();
         using (ServiceController c = new ServiceController(Target))
         {
-            if (c.Status != ServiceControllerStatus.Running) return false;
-            if (engine == null) engine = Native.WaitForService(c);
-            return true;
+            // 进程刚没、系统还没更新状态的那一下：等它更新
+            for (int n = 0; n < 20; n++)
+            {
+                c.Refresh();
+                if (Status(c) != ServiceControllerStatus.Running) return false;
+                WaitHandle e = engine ?? Native.WaitForService(c);
+                if (e != null && !e.WaitOne(0))
+                {
+                    if (engine == null) { engine = e; rearm.Set(); }
+                    Native.Subscribe(c, engineStopping);
+                    return true;
+                }
+                engine = null;
+                Thread.Sleep(100);
+            }
+            return false;
         }
     }
 
+    static ServiceControllerStatus Status(ServiceController c)
+    {
+        try { return c.Status; }
+        catch (InvalidOperationException) { throw new InvalidOperationException("ProxiFyre is not installed"); }
+    }
+
+    /// <summary>句柄不在这里关：盯着的线程可能正等着它，留给垃圾回收</summary>
     void ForgetEngine()
     {
-        if (engine != null) engine.Close();
         engine = null;
+        rearm.Set();
     }
 
     void StartEngine()
@@ -296,8 +438,6 @@ sealed class Worker
             if (c.Status == ServiceControllerStatus.Stopped) c.Start();
             c.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(20));
         }
-        // 服务报「运行中」时过滤刚挂上，留一点余量再放行
-        Thread.Sleep(300);
         if (!Running()) throw new InvalidOperationException("ProxiFyre stopped right after start");
     }
 
@@ -316,7 +456,7 @@ sealed class Worker
     void Report(string state, string error)
     {
         string s = "state=" + state + "\nrev=" + (rev ?? "") + "\nblocked=" + files.Count + "\nopen=" +
-            (permit == IntPtr.Zero ? "0" : "1") + "\nerror=" + error.Replace("\r", " ").Replace("\n", " ") + "\n";
+            (gate.IsOpen ? "1" : "0") + "\nerror=" + error.Replace("\r", " ").Replace("\n", " ") + "\n";
         if (s == lastStatus) return;
         try
         {
@@ -334,6 +474,7 @@ sealed class Worker
     }
 }
 
+${NET_GUARD_CHECK_CS}
 static class Paths
 {
     /// <summary>把带 * 的文件夹展开成真实存在的文件</summary>
@@ -453,12 +594,13 @@ static class Wfp
     static readonly Guid FieldFlags = new Guid("632ce23b-5167-435c-86d7-e903684aa80c");
     static readonly Guid FieldProtocol = new Guid("3971ef2b-623e-4f9a-8cb1-6e79b806b9a7");
     static readonly Guid FieldAddress = new Guid("b235ae9a-1d64-49b8-a44c-5ff3d9095045");
+    static readonly Guid FieldInterface = new Guid("4cd62a49-59c3-4969-b7f3-bda5d32890a4");
     static readonly Guid FieldPort = new Guid("c35a604d-d22b-4e1a-91b4-68f674ee674b");
     /// <summary>我们自己的一层：只删得到自己写的规则</summary>
     static readonly Guid Own = new Guid("6f1d0c52-7a3e-4c0b-9e55-2f7a51c4d9b1");
 
     const uint Block = 0x1001, Permit = 0x1002;
-    const uint TUint8 = 1, TUint16 = 2, TUint32 = 3, TBlob = 12, TV4Mask = 0x100, TV6Mask = 0x101;
+    const uint TUint8 = 1, TUint16 = 2, TUint32 = 3, TUint64 = 4, TBlob = 12, TV4Mask = 0x100, TV6Mask = 0x101;
     const uint AlreadyExists = 0x80320009;
 
     public static string CheckLayout()
@@ -589,8 +731,8 @@ static class Wfp
         }
     }
 
-    /// <summary>接管组件在跑：TCP 放行（出去的包会被它转进代理）。返回的会话一关、进程一没，放行就没了</summary>
-    public static IntPtr OpenPermits(List<string> files)
+    /// <summary>接管组件在跑：试过能接管的网卡上 TCP 放行（出去的包会被它转进代理）。返回的会话一关、进程一没，放行就没了</summary>
+    public static IntPtr OpenPermits(List<string> files, List<Route> routes)
     {
         IntPtr e = OpenEngine(true);
         try
@@ -604,9 +746,14 @@ static class Wfp
                     if (FwpmGetAppIdFromFileName0(Native.RealPath(f), out app) != 0) continue;
                     try
                     {
-                        Condition id = Cond(FieldApp, 0, TBlob, (ulong)app.ToInt64());
-                        Add(e, m, false, 10, Permit, false, id);
-                        Add(e, m, true, 10, Permit, false, id);
+                        foreach (bool v6 in new bool[] { false, true })
+                        {
+                            List<Condition> on = new List<Condition>();
+                            on.Add(Cond(FieldApp, 0, TBlob, (ulong)app.ToInt64()));
+                            foreach (Route r in routes)
+                                if (r.V6 == v6) on.Add(Cond(FieldInterface, 0, TUint64, m.U64(r.Luid)));
+                            if (on.Count > 1) Add(e, m, v6, 10, Permit, false, on.ToArray());
+                        }
                     }
                     finally { FwpmFreeMemory0(ref app); }
                 }
@@ -708,6 +855,14 @@ static class Wfp
             return (ulong)p.ToInt64();
         }
 
+        /// <summary>64 位的数，系统要的是指针</summary>
+        public ulong U64(ulong v)
+        {
+            IntPtr p = Take(8);
+            Marshal.WriteInt64(p, unchecked((long)v));
+            return (ulong)p.ToInt64();
+        }
+
         public ulong V6(byte a, byte b, byte prefix)
         {
             IntPtr p = Take(20);
@@ -788,7 +943,51 @@ static class Native
     [DllImport("advapi32.dll", SetLastError = true)]
     static extern bool QueryServiceStatusEx(SafeHandle service, int level, int[] status, int size, out int needed);
 
-    /// <summary>接管组件的进程结束时会亮的信号；拿不到就返回 null，靠两秒一次的检查</summary>
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    delegate void ServiceChanged(uint what, IntPtr context);
+    [DllImport("sechost.dll")]
+    static extern uint SubscribeServiceChangeNotifications(SafeHandle service, int kind, ServiceChanged fn, IntPtr context, out IntPtr registration);
+    [DllImport("sechost.dll")]
+    static extern void UnsubscribeServiceChangeNotifications(IntPtr registration);
+
+    static ServiceChanged onServiceChange;
+    static SafeHandle subscribed;
+    static IntPtr registration = IntPtr.Zero;
+    /// <summary>正在被卸载</summary>
+    static volatile bool deleted;
+
+    /// <summary>
+    /// 有人在「服务」里停接管组件时，它先摘掉过滤、过一会儿进程才退出，等进程结束就晚了。
+    /// 系统在它开始停的那一刻就会通知，收到马上收回放行
+    /// </summary>
+    public static void Subscribe(ServiceController c, EventWaitHandle stopping)
+    {
+        if (registration != IntPtr.Zero) return;
+        onServiceChange = delegate(uint what, IntPtr context)
+        {
+            // 1 = 停了，4 = 正在停，0x200 = 要删掉；0 = 系统没说是什么，按最坏的算
+            if ((what & 0x200) != 0) deleted = true;
+            if (what == 0 || (what & 0x205) != 0) stopping.Set();
+        };
+        subscribed = c.ServiceHandle;
+        // 2 = SC_EVENT_STATUS_CHANGE
+        uint r = SubscribeServiceChangeNotifications(subscribed, 2, onServiceChange, IntPtr.Zero, out registration);
+        if (r != 0) throw new InvalidOperationException("service notification failed: " + r);
+    }
+
+    /// <summary>句柄不还的话，用户卸载它时系统删不掉这个服务</summary>
+    public static void ReleaseDeleted() { if (deleted) Unsubscribe(); }
+
+    public static void Unsubscribe()
+    {
+        if (registration != IntPtr.Zero) UnsubscribeServiceChangeNotifications(registration);
+        registration = IntPtr.Zero;
+        if (subscribed != null) subscribed.Dispose();
+        subscribed = null;
+        deleted = false;
+    }
+
+    /// <summary>服务进程结束时会亮的信号；进程已经没了返回 null</summary>
     public static WaitHandle WaitForService(ServiceController c)
     {
         int[] st = new int[9];
