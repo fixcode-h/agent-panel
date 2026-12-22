@@ -147,7 +147,10 @@ export function DownloadRow({
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-caption text-muted">{stats}</div>
           </div>
         )}
-        {actions && <div className="flex shrink-0 items-center justify-end gap-0.5">{actions}</div>}
+        {actions && (
+          // 宽版每行的按钮个数不一样，留够两个的位置，各行的进度那一列才对得齐
+          <div className={cn('flex shrink-0 items-center justify-end gap-0.5', wide && 'min-w-16')}>{actions}</div>
+        )}
       </div>
       {!wide && bar}
       {!wide && (
