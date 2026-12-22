@@ -4,14 +4,15 @@
  * 查到装着面板的 frps 而配置里没记部署（换过地址、在别的电脑上部署过），顺手记上，页面就显示「重新部署」而不是「部署到服务器」。
  */
 import { t } from '../../../shared/i18n.ts'
-import { REMOTE_BIN, REMOTE_DIR, REMOTE_SERVICE, configError } from '../../../shared/tools/frp/config.ts'
+import { REMOTE_BIN, REMOTE_DIR, REMOTE_SERVICE, configError, frpsDiff } from '../../../shared/tools/frp/config.ts'
 import type { FrpConfig, FrpsAction, FrpsStatus } from '../../../shared/tools/frp/schema.ts'
 import { log } from '../../log.ts'
 import { connectSsh, resolveAuth, runAsRoot, type SshConn } from './ssh.ts'
 import { setFrpsStatus } from './state.ts'
-import { loadConfig, patchConfig, putSecret } from './store.ts'
+import { ensureToken, loadConfig, patchConfig, putSecret } from './store.ts'
 
 const LOG_MARK = 'AGENT_PANEL_LOG'
+const CONF_MARK = 'AGENT_PANEL_CONF'
 
 /** 服务器上跑的查询脚本：一行一个 键=值，最后是日志 */
 export function statusScript(bindPort: number) {
@@ -25,15 +26,27 @@ export function statusScript(bindPort: number) {
     `(ss -ltnH "sport = :${bindPort}" 2>/dev/null | grep -q .) && echo LISTEN=1 || echo LISTEN=0`,
     'echo "UNAME=$(uname -m)"',
     'echo "OS=$( (. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME") || uname -s)"',
+    // 服务器上的配置读回来和本机参数比对（令牌只在面板服务端比，不回网页）
+    `echo ${CONF_MARK}`,
+    `cat ${REMOTE_DIR}/frps.toml 2>/dev/null || true`,
     `echo ${LOG_MARK}`,
     `journalctl -u ${REMOTE_SERVICE} -n 40 --no-pager -o short-iso 2>/dev/null || true`,
   ].join('\n')
 }
 
+/** 查询脚本输出里服务器上的 frps.toml 原文 */
+export function confText(out: string) {
+  const ci = out.indexOf(CONF_MARK)
+  if (ci < 0) return ''
+  const i = out.indexOf(LOG_MARK, ci)
+  return out.slice(ci + CONF_MARK.length, i >= 0 ? i : undefined).trim()
+}
+
 /** 解析查询脚本的输出 */
 export function parseStatus(out: string, now = Date.now()): FrpsStatus {
   const i = out.indexOf(LOG_MARK)
-  const head = i >= 0 ? out.slice(0, i) : out
+  const ci = out.indexOf(CONF_MARK)
+  const head = ci >= 0 ? out.slice(0, ci) : i >= 0 ? out.slice(0, i) : out
   const kv = new Map<string, string>()
   for (const line of head.split('\n')) {
     const m = /^([A-Z]+)=(.*)$/.exec(line.trim())
@@ -54,6 +67,7 @@ export function parseStatus(out: string, now = Date.now()): FrpsStatus {
     // MemoryCurrent 没开内存统计时是一个特别大的数（UINT64_MAX）
     memory: Number.isFinite(mem) && mem > 0 && mem < 2 ** 50 ? mem : 0,
     listening: kv.get('LISTEN') === '1',
+    stale: [],
     os: kv.get('OS') ?? '',
     arch: kv.get('UNAME') ?? '',
     log:
@@ -99,18 +113,26 @@ async function withConn<T>(password: string | undefined, fn: (conn: SshConn, c: 
 async function readStatus(conn: SshConn, c: FrpConfig) {
   const r = await runAsRoot(conn, statusScript(c.bindPort))
   const s = parseStatus(r.out)
+  // 改了端口、TLS、令牌没同步时提示：以前只写在参数卡片的说明里，用户不知道服务器上是不是旧的
+  if (s.installed)
+    s.stale = frpsDiff(c, await ensureToken(), { text: confText(r.out), version: s.version })
+      .rows.filter((x) => x.changed && x.key !== 'version')
+      .map((x) => x.label)
   await syncDeployed(c, s)
   setFrpsStatus(s)
   return s
 }
 
-/** 登录服务器查 frps；登录不上时把原因记在状态上（页面显示），也抛给调用方 */
+/**
+ * 登录服务器查 frps；登录不上时把原因记在状态的 error 上返回（卡片上显示「查不到」和原因），不当接口错误：
+ * 查不到本身就是要显示的状态，抛出去页面还会再弹一条重复的报错
+ */
 export async function checkFrps(password?: string): Promise<FrpsStatus> {
   try {
     return await withConn(password, readStatus)
   } catch (e) {
     const msg = (e as Error).message
-    setFrpsStatus({
+    const s: FrpsStatus = {
       checkedAt: Date.now(),
       error: msg,
       installed: false,
@@ -120,11 +142,13 @@ export async function checkFrps(password?: string): Promise<FrpsStatus> {
       since: '',
       memory: 0,
       listening: false,
+      stale: [],
       os: '',
       arch: '',
       log: [],
-    })
-    throw e
+    }
+    setFrpsStatus(s)
+    return s
   }
 }
 

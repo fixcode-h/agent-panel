@@ -95,8 +95,6 @@ export const EN_FRP: Record<string, string> = {
   没有运行: 'Not running',
   正在连接: 'Connecting',
   出错了: 'Error',
-  '还没部署到云服务器：先在下面填好服务器，点「部署到服务器」':
-    'Not deployed yet: fill in the server below and click "Deploy to server"',
   远程桌面: 'Remote Desktop',
   重连: 'Reconnect',
   启动: 'Start',
@@ -157,7 +155,6 @@ export const EN_FRP: Record<string, string> = {
   '从本机连服务器 frpc 端口 {port}': "Reach the server's frpc port {port} from here",
   '本机 frpc 登录 frps': 'frpc on this computer logs in to frps',
   '经公网端口 {port} 打到本机远程桌面': "Reach this computer's Remote Desktop through public port {port}",
-  '还没部署 frps 到服务器': 'frps is not deployed to the server yet',
   没有远程桌面映射: 'No Remote Desktop mapping',
   '本机远程桌面没开：看下面的「本机远程桌面检查」，在系统设置里打开远程桌面':
     'Remote Desktop is off on this computer: see the Remote Desktop check below and turn it on in system settings',
@@ -205,8 +202,6 @@ export const EN_FRP: Record<string, string> = {
   规则已经都在: 'All rules are already there',
   'frpc 被安全软件拦截或隔离了（frp 是开源的内网穿透工具，常被电脑管家、360、Windows 安全中心误报）。请在隔离区恢复它，并把 {dir} 加进信任区，然后点「启动」；文件已经被删时会自动重新下载。':
     'frpc was blocked or quarantined by security software (frp is an open-source tunneling tool that antivirus programs often flag by mistake). Restore it from quarantine, add {dir} to the trusted list, then click "Start"; if the file was deleted it will be downloaded again.',
-  '还没部署 frps 到服务器：先在「云服务器」里点「部署」':
-    'frps is not deployed yet: click "Deploy" under Cloud server first',
   '下载 frpc：{source}': 'Downloading frpc: {source}',
   '下载 frpc 失败：{msg}': 'Downloading frpc failed: {msg}',
   'frpc 已退出（{reason}）': 'frpc exited ({reason})',

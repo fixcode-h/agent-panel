@@ -35,7 +35,7 @@ export const setFrpsStatus = (v: FrpsStatus | null) => {
 const CLI_TTL = 60_000
 // 模块状态：缓存，丢了重查；推送很频繁（进度每 400 毫秒），不能每次都起 aliyun 进程查登录
 let aliyunCli: { at: number; v: FrpOverview['aliyunCli'] } | undefined
-async function aliyunCliState(): Promise<FrpOverview['aliyunCli']> {
+export async function aliyunCliState(): Promise<FrpOverview['aliyunCli']> {
   if (aliyunCli && Date.now() - aliyunCli.at < CLI_TTL) return aliyunCli.v
   const s = await integrationState('aliyun').catch(() => undefined)
   const v = { installed: !!s?.installed, authed: !!s?.authed, account: s?.account ?? '' }

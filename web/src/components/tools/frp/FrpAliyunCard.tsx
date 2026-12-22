@@ -6,19 +6,24 @@ import { rulesText, securityRules } from '@shared/tools/frp/config'
 import type { AliyunApplyResult } from '@shared/tools/frp/schema'
 import { call } from '@/lib/api/call'
 import { copyText } from '@/lib/copy-text'
+import { useNav } from '@/lib/data'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { FoldBar } from '@/components/ui/fold-bar'
 import { Field, Input } from '@/components/ui/input'
 import type { FrpPage } from './use-frp'
 
 /**
  * 阿里云安全组（轻量应用服务器是防火墙）：在「账号授权」里登录了阿里云 CLI，或填了 AccessKey，
  * 部署 / 同步时就自动放行（用户 2026-12-11）；都没有也行，下面的规则照着去控制台点。
- * Secret 加密存本机，网页只看到末 4 位
+ * CLI 登录着就只用 CLI，不显示 AccessKey（用户 2026-12-22：「CLI 登录了没必要用」）；没登录时
+ * AccessKey 收在折叠条里当备用。Secret 加密存本机，网页只看到末 4 位
  */
 export function FrpAliyunCard({ page }: { page: FrpPage }) {
   const { data, draft, patch, busy, run, aliyunSecret, setAliyunSecret } = page
   const [result, setResult] = useState<AliyunApplyResult | null>(null)
+  const { openSettings } = useNav()
+  const [akOpen, setAkOpen] = useState<boolean | null>(null)
   if (!data || !draft || draft.provider !== 'aliyun') return null
   const rules = securityRules(draft)
   const ali = data.config.aliyun
@@ -26,6 +31,8 @@ export function FrpAliyunCard({ page }: { page: FrpPage }) {
   const cli = data.aliyunCli.authed
   const ready = (cli || (!!draft.aliyun.accessKeyId && (hasSecret || !!aliyunSecret.trim()))) && !!draft.host
   const swas = draft.aliyun.kind === 'swas'
+  // 备用的 AccessKey：填过就默认展开，没填过收着
+  const showAk = akOpen ?? (!!draft.aliyun.accessKeyId || hasSecret)
 
   return (
     <Card padding="lg" className="flex flex-col gap-5" data-frp-aliyun>
@@ -33,54 +40,72 @@ export function FrpAliyunCard({ page }: { page: FrpPage }) {
         <h3 className="text-heading font-semibold">{swas ? t('阿里云防火墙') : t('阿里云安全组')}</h3>
         <span className="text-caption text-subtle">
           {cli
-            ? t('已在「账号授权」里登录阿里云（{account}）：部署和同步时自动放行下面的端口，AccessKey 不用填', {
+            ? t('已在「账号授权」里登录阿里云（{account}）：部署和同步时自动放行下面的端口', {
                 account: data.aliyunCli.account || t('已登录'),
               })
-            : t(
-                '在「账号授权」里登录阿里云，或填 AccessKey，部署和同步时自动按公网 IP 找到实例并放行下面的端口；都不配就照着规则去控制台手动加',
-              )}
+            : t('部署和同步时可以自动按公网 IP 找到实例并放行下面的端口；不配也行，照着规则去控制台手动加')}
         </span>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={t('AccessKey ID')}>
-          <Input
-            value={draft.aliyun.accessKeyId}
-            onChange={(e) => patch((c) => ({ ...c, aliyun: { ...c.aliyun, accessKeyId: e.target.value.trim() } }))}
-            className="font-mono"
-            spellCheck={false}
-            autoComplete="off"
-          />
-        </Field>
-        <Field
-          label={t('AccessKey Secret')}
-          tip={t('建议用只有 ECS 安全组权限的 RAM 子账号。Secret 加密存在本机，不进备份、不回到网页')}
-        >
-          <div className="flex items-center gap-2">
-            <Input
-              type="password"
-              autoComplete="off"
-              aria-label={t('AccessKey Secret')}
-              value={aliyunSecret}
-              placeholder={
-                hasSecret
-                  ? t('已设置（末 4 位 {tail}），输入新的替换', { tail: data.secrets.aliyunSecretTail })
-                  : t('未设置')
-              }
-              onChange={(e) => setAliyunSecret(e.target.value)}
-              className="min-w-0 flex-1 font-mono"
-            />
-            {hasSecret && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!!busy}
-                onClick={() => void run('clear-ali', () => page.save({ clearAliyunSecret: true }), false)}
-              >
-                {t('清除')}
-              </Button>
-            )}
+      {!cli && (
+        <div className="flex flex-col gap-3" data-frp-aliyun-auth>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => openSettings('integrations')}>
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {t('去账号授权登录阿里云')}
+            </Button>
+            <span className="text-caption text-subtle">{t('推荐：登录一次，选服务器和放行都不用再填 AccessKey')}</span>
           </div>
-        </Field>
+          <FoldBar open={showAk} onToggle={() => setAkOpen(!showAk)} data-frp-aliyun-ak>
+            {t('或者填 AccessKey（RAM 子账号）')}
+          </FoldBar>
+          {showAk && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label={t('AccessKey ID')}>
+                <Input
+                  value={draft.aliyun.accessKeyId}
+                  onChange={(e) =>
+                    patch((c) => ({ ...c, aliyun: { ...c.aliyun, accessKeyId: e.target.value.trim() } }))
+                  }
+                  className="font-mono"
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+              </Field>
+              <Field
+                label={t('AccessKey Secret')}
+                tip={t('建议用只有 ECS 安全组权限的 RAM 子账号。Secret 加密存在本机，不进备份、不回到网页')}
+              >
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="password"
+                    autoComplete="off"
+                    aria-label={t('AccessKey Secret')}
+                    value={aliyunSecret}
+                    placeholder={
+                      hasSecret
+                        ? t('已设置（末 4 位 {tail}），输入新的替换', { tail: data.secrets.aliyunSecretTail })
+                        : t('未设置')
+                    }
+                    onChange={(e) => setAliyunSecret(e.target.value)}
+                    className="min-w-0 flex-1 font-mono"
+                  />
+                  {hasSecret && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={!!busy}
+                      onClick={() => void run('clear-ali', () => page.save({ clearAliyunSecret: true }), false)}
+                    >
+                      {t('清除')}
+                    </Button>
+                  )}
+                </div>
+              </Field>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label={t('远程桌面的访问来源')} hint={t('0.0.0.0/0 是任何地址；知道对方的公网 IP 就填 IP/32，更安全')}>
           <Input
             value={draft.sourceCidr}

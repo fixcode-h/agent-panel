@@ -141,6 +141,8 @@ export const FrpsStatus = z.object({
   memory: z.number(),
   /** frpc 连接端口有没有在监听 */
   listening: z.boolean(),
+  /** 服务器上 frps.toml 里和本机参数对不上的几项（显示名），要「同步参数」；对得上或没装是空 */
+  stale: z.array(z.string()).default([]),
   os: z.string(),
   arch: z.string(),
   /** 最近的服务日志（journalctl），最多 40 行 */

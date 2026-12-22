@@ -59,7 +59,8 @@ export async function connTest(password?: string): Promise<FrpStep[]> {
   ]
   const [config, local, ssh, bind, client, pub] = steps
   const stop = () => steps
-  const err = configError(c) || (!c.deployed.version ? t('还没部署 frps 到服务器') : '')
+  // 不看面板有没有记下部署过：服务器上有没有 frps 由下面「连接端口」这步实测
+  const err = configError(c)
   if (err) {
     config.state = 'fail'
     config.detail = err

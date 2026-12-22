@@ -31,4 +31,17 @@ export const EN_FRPS: Record<string, string> = {
   '有 {n} 个地域的 ECS 没查到（{regions}）：{msg}。点刷新再试':
     'ECS could not be listed in {n} regions ({regions}): {msg}. Refresh to try again',
   '服务器上 {action} frps 失败：{log}': 'Running {action} on frps failed on the server: {log}',
+  '服务器上还没有 frps：本机 frpc 可以先启动，会一直重连，到右边「服务器 frps」里部署好就能连上':
+    'frps is not on the server yet: you can start frpc here now; it keeps reconnecting until you deploy under Server frps on the right',
+  '已在「账号授权」里登录阿里云（{account}）：部署和同步时自动放行下面的端口':
+    'Signed in to Alibaba Cloud under Accounts ({account}): the ports below are opened automatically on deploy and sync',
+  '部署和同步时可以自动按公网 IP 找到实例并放行下面的端口；不配也行，照着规则去控制台手动加':
+    'Deploy and sync can find the instance by its public IP and open the ports below; or add the rules yourself in the console',
+  去账号授权登录阿里云: 'Sign in to Alibaba Cloud under Accounts',
+  '推荐：登录一次，选服务器和放行都不用再填 AccessKey':
+    'Recommended: sign in once and you never need an AccessKey to pick servers or open ports',
+  '或者填 AccessKey（RAM 子账号）': 'Or enter an AccessKey (RAM sub-account)',
+  '服务器上的参数还是旧的（{items}）：点「同步参数」更新，不然本机 frpc 连不上或映射不生效':
+    'The server still has old settings ({items}): click Sync settings, otherwise frpc cannot connect or mappings do not work',
+  没填服务器: 'No server',
 }

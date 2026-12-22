@@ -18,8 +18,8 @@ import type { FrpPage } from './use-frp'
 /** 自动查 frps 的结果多久内算新的：页面切走再回来不重复登录服务器 */
 const FRESH_MS = 5 * 60_000
 
-function pill(s: FrpsStatus | null, deployed: boolean): { tone: StatusTone; label: string } {
-  if (!s) return deployed ? { tone: 'idle', label: t('还没查') } : { tone: 'idle', label: t('没部署') }
+function pill(s: FrpsStatus | null, hasHost: boolean): { tone: StatusTone; label: string } {
+  if (!s) return { tone: 'idle', label: hasHost ? t('还没查') : t('没填服务器') }
   if (s.error) return { tone: 'err', label: t('查不到') }
   if (!s.installed) return { tone: 'idle', label: t('没部署') }
   if (s.active === 'active') return { tone: 'ok', label: t('运行中') }
@@ -52,23 +52,25 @@ export function FrpsCard({ page }: { page: FrpPage }) {
   const host = data?.config.host ?? ''
   const deployedVer = data?.config.deployed.version ?? ''
 
-  // 打开页面时：部署过、不用输密码就能登录、最近没查过，就自动查一次（只查不改）
+  // 打开页面时：填了服务器、不用输密码就能登录、最近没查过，就自动查一次（只查不改）。
+  // 不看面板有没有记下部署过：服务器可能是别处装的、或者记录被清过，以前因此一直显示「部署到服务器」（用户 2026-12-22）
   useEffect(() => {
-    if (!host || !deployedVer || needPw || data?.job?.running) return
+    if (!host || needPw || data?.job?.running) return
     if (s && Date.now() - s.checkedAt < FRESH_MS) return
     void call(C.frpsStatus, { body: {} })
       .then(reload)
       .catch(() => {})
-    // 只在换了服务器、部署状态变了时考虑；查的结果经推送回到 data.frps
+    // 只在换了服务器、登录方式变了时考虑；查的结果经推送回到 data.frps
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [host, deployedVer, needPw])
+  }, [host, needPw])
 
   if (!data || !draft) return null
   const job = data.job
   const running = !!job?.running
   const installed = s ? s.installed : !!deployedVer
   const outdated = installed && !!(s?.version || deployedVer) && (s?.version || deployedVer) !== data.version
-  const p = pill(s, !!deployedVer)
+  const p = pill(s, !!host)
+  const showDeploy = !!host && (s ? !s.error : !!deployedVer)
   const active = s?.active === 'active'
 
   const refresh = () => run('frps', (pw) => call(C.frpsStatus, { body: pw }).then(reload), false)
@@ -127,19 +129,23 @@ export function FrpsCard({ page }: { page: FrpPage }) {
           </Fact>
         </dl>
       )}
-      {!installed && !s?.error && (
-        <p className="text-body text-muted">
-          {draft.host
-            ? t(
-                '服务器上还没有面板装的 frps：点「部署到服务器」装上（只装服务器，本机 frpc 在「远程桌面」卡片里单独启动）',
-              )
-            : t('先在「云服务器」里填好服务器地址')}
+      {s && s.installed && s.stale.length > 0 && (
+        <p className="text-body text-warning" data-frps-stale>
+          {t('服务器上的参数还是旧的（{items}）：点「同步参数」更新，不然本机 frpc 连不上或映射不生效', {
+            items: s.stale.join('、'),
+          })}
         </p>
       )}
-      {installed && !s && !needPw && <p className="text-body text-muted">{t('正在登录服务器查 frps…')}</p>}
-      {installed && !s && needPw && (
-        <p className="text-body text-muted">{t('输入服务器密码后点刷新，查看 frps 的状态')}</p>
+      {s && !s.error && !s.installed && (
+        <p className="text-body text-muted">
+          {t(
+            '服务器上还没有面板装的 frps：点「部署到服务器」装上（只装服务器，本机 frpc 在「远程桌面」卡片里单独启动）',
+          )}
+        </p>
       )}
+      {!host && <p className="text-body text-muted">{t('先在「云服务器」里填好服务器地址')}</p>}
+      {host && !s && !needPw && <p className="text-body text-muted">{t('正在登录服务器查 frps…')}</p>}
+      {host && !s && needPw && <p className="text-body text-muted">{t('输入服务器密码后点刷新，查看 frps 的状态')}</p>}
 
       <div className="flex flex-wrap items-center gap-2">
         {installed && s && !s.error && (
@@ -161,28 +167,37 @@ export function FrpsCard({ page }: { page: FrpPage }) {
             )}
           </>
         )}
-        <div className="ml-auto flex items-center gap-2">
-          {installed && (
-            <Button variant="secondary" size="sm" disabled={!canSsh} onClick={() => setPreview(true)}>
-              <UploadCloud className="h-3.5 w-3.5" />
-              {t('同步参数')}
+        {/* 部署 / 同步只在知道服务器上装没装时给：没查过（也没部署记录）、查不到时按钮会误导成「还没部署」
+            （用户 2026-12-22：已经装了的服务器还显示部署按钮） */}
+        {showDeploy && (
+          <div className="ml-auto flex items-center gap-2">
+            {installed && (
+              <Button
+                variant={s?.stale.length ? 'primary' : 'secondary'}
+                size="sm"
+                disabled={!canSsh}
+                onClick={() => setPreview(true)}
+              >
+                <UploadCloud className="h-3.5 w-3.5" />
+                {t('同步参数')}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant={installed && !outdated ? 'secondary' : 'primary'}
+              disabled={!canSsh}
+              onClick={() => void deploy()}
+              data-frp-deploy
+            >
+              <Rocket className="h-3.5 w-3.5" />
+              {!installed
+                ? t('部署到服务器')
+                : outdated
+                  ? t('更新到 {version}', { version: data.version })
+                  : t('重新部署')}
             </Button>
-          )}
-          <Button
-            size="sm"
-            variant={installed && !outdated ? 'secondary' : 'primary'}
-            disabled={!canSsh}
-            onClick={() => void deploy()}
-            data-frp-deploy
-          >
-            <Rocket className="h-3.5 w-3.5" />
-            {!installed
-              ? t('部署到服务器')
-              : outdated
-                ? t('更新到 {version}', { version: data.version })
-                : t('重新部署')}
-          </Button>
-        </div>
+          </div>
+        )}
       </div>
 
       {preview && !running && <FrpSyncDiff page={page} onClose={() => setPreview(false)} />}

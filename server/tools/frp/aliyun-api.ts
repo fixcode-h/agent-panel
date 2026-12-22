@@ -3,13 +3,15 @@
  * - AccessKey：用户在小工具里填的 RAM 子账号 AccessKey，自己签名（RPC 风格，HMAC-SHA1，SignatureVersion 1.0）；
  * - 阿里云 CLI：「账号授权」里登录过的 aliyun（浏览器 OAuth 或 AccessKey，用户 2026-12-11 要加），
  *   面板跑 `aliyun <产品> <接口> --region <地域> --参数 值`，凭据留在 CLI 自己的配置里，面板不经手。
- * 填了 AccessKey 先用它；没填就用已授权的 CLI；都没有时报错说清楚去哪里配。
+ * 「账号授权」里登录了 CLI 就用 CLI（用户 2026-12-22：CLI 登录了就不该再要 AccessKey）；没登录再用填过的 AccessKey；
+ * 都没有时报错说清楚去哪里配。
  */
 import { createHmac, randomUUID } from 'node:crypto'
 import { stripAnsi } from '../../../shared/ansi.ts'
 import { t } from '../../../shared/i18n.ts'
 import { netFetch } from '../../net.ts'
 import { runIntegration } from '../../integrations.ts'
+import { aliyunCliState } from './state.ts'
 import { loadConfig, secret } from './store.ts'
 
 /** 用到的两个产品：ECS 云服务器、轻量应用服务器 */
@@ -117,8 +119,9 @@ const viaCli: AliyunCall = async <T>(
   )
 }
 
-/** 按现在的配置挑一条路：填了 AccessKey 用它，否则用已授权的 CLI（调用时才知道它登没登录） */
+/** 挑一条路：CLI 登录着用 CLI；否则填了 AccessKey 用它；都没有时走 CLI，调用时报「没有登录」 */
 export async function aliyunApi(): Promise<{ call: AliyunCall; via: 'accessKey' | 'cli' }> {
+  if ((await aliyunCliState()).authed) return { call: viaCli, via: 'cli' }
   const c = await loadConfig()
   const key = await secret('aliyunSecret')
   if (c.aliyun.accessKeyId && key) return { call: viaAccessKey(c.aliyun.accessKeyId, key), via: 'accessKey' }

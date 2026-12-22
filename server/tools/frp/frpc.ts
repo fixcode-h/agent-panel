@@ -70,7 +70,6 @@ async function startNow() {
   const c = await loadConfig()
   const err = configError(c)
   if (err) return setState('error', err)
-  if (!c.deployed.version) return setState('error', t('还没部署 frps 到服务器：先在「云服务器」里点「部署」'))
   setState('starting')
   frpc.mappings = {}
   let bin: string
@@ -158,10 +157,13 @@ export const stopFrpc = () =>
     setState('off')
   })
 
-/** 面板启动时：开着「面板打开时自动连」并且部署过就连上 */
+/**
+ * 面板启动时：开着「面板打开时自动连」就连上。不看面板有没有记下部署过——服务器可能是别处装的、
+ * 或者记录被清过，本机 frpc 的启停不受远端影响（用户 2026-12-22）；服务器那边没 frps 时 frpc 自己重连
+ */
 export async function autoStartFrpc() {
   const c = await loadConfig().catch(() => null)
-  if (!c?.autoConnect || !c.deployed.version || !c.host) return
+  if (!c?.autoConnect || !c.host) return
   void restartFrpc()
 }
 
