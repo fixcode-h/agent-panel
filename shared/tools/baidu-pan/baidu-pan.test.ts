@@ -198,7 +198,7 @@ test('文件列表：文件夹在前、名字里的数字按大小排、点表�
   assert.deepEqual(nextSort({ key: 'name', desc: false }, 'name'), { key: 'name', desc: true })
   assert.deepEqual(nextSort({ key: 'name', desc: true }, 'size'), { key: 'size', desc: true })
   const job = (url: string, title: string, createdAt: number) =>
-    ({ title, createdAt, ...(url ? { share: { url, pwd: 'demo', all: false } } : {}) }) as PanJob
+    ({ title, createdAt, files: [f(title)], ...(url ? { share: { url, pwd: 'demo', all: false } } : {}) }) as PanJob
   assert.deepEqual(
     recentShares([job('u1', '旧', 1), job('u2', '二', 2), job('u1', '新', 3), job('', '自己的', 4)]).map(
       (r) => r.title,
