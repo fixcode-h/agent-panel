@@ -1,31 +1,31 @@
 import { useState } from 'react'
 import { Gauge, RefreshCw } from 'lucide-react'
 import { t } from '@shared/i18n'
-import { toolsContract as C } from '@shared/api-contract/tools'
 import { ymd } from '@shared/datetime'
 import { formatBytes } from '@shared/memory'
 import { AREAS, areaLabel, isNotice, OTHER_AREA } from '@shared/tools/app-proxy/areas'
 import type { AppProxyNode, PatchProxy, SubProxy } from '@shared/tools/app-proxy/schema'
-import { call } from '@/lib/api/call'
 import { useNow } from '@/lib/useNow'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ChipGroup } from '@/components/ui/chip-group'
 import { Progress } from '@/components/ui/progress'
+import { openMenu } from '@/components/ui/item-menu'
 import { Segmented } from '@/components/ui/segmented'
+import { SearchBox } from '@/components/ui/search-box'
 import { SplitPanes } from '@/components/ui/split-pane'
 import { Switch } from '@/components/ui/switch'
 import { PaneSection } from '../frame/ToolFrame'
-import { Dot, EventList, Rule } from './bits'
-import { SubForm } from './ProxyForms'
-import { ExitRule, ProxyHead, ProxyNotice, ProxyUsers, type ProxyProps } from './ProxyParts'
+import { Dot, EventsSection, Rule } from './bits'
+import { nodeMenu } from './menus'
+import { ExitRule, ProxyHead, ProxyNotice, UsersSection, type ProxyProps } from './ProxyParts'
 import { pageActions } from './use-app-proxy'
 import { ago, ms, statusOf } from './view'
 
 /** 一个机场订阅：左边节点列表，右边用量、怎么挑节点、谁走它 */
-export function SubDetail({ page, o, p, go }: ProxyProps<SubProxy>) {
-  const [editing, setEditing] = useState(false)
+export function SubDetail({ p, ...x }: ProxyProps<SubProxy>) {
+  const { page, o } = x
   const now = useNow(true, 60_000)
   const nodes = (o.nodes[p.id] ?? []).filter((n) => !isNotice(n.name))
   const good = nodes.filter((n) => typeof n.ms === 'number').length
@@ -34,11 +34,8 @@ export function SubDetail({ page, o, p, go }: ProxyProps<SubProxy>) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-app-proxy-sub={p.id}>
       <ProxyHead
-        page={page}
-        o={o}
+        {...x}
         p={p}
-        editLabel={t('换订阅地址')}
-        onEdit={() => setEditing(true)}
         sub={[count, p.updatedAt ? t('{time}更新，每 12 小时自动更新', { time: ago(p.updatedAt, now) }) : '']
           .filter(Boolean)
           .join(' · ')}
@@ -47,33 +44,23 @@ export function SubDetail({ page, o, p, go }: ProxyProps<SubProxy>) {
           size="sm"
           variant="secondary"
           disabled={refreshing}
-          onClick={() => void page.run(`refresh-${p.id}`, () => call(C.appProxyRefreshSub, { params: { id: p.id } }))}
+          onClick={() => void pageActions(page).refresh(p.id)}
         >
           <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
           {t('更新订阅')}
         </Button>
       </ProxyHead>
       <ProxyNotice page={page} o={o} p={p} />
-      <SplitPanes
-        id="tools-app-proxy-sub"
-        at="md"
-        size="320px"
-        min={260}
-        mainMin={420}
-        pane={<Side page={page} o={o} p={p} go={go} />}
-      >
-        <Nodes page={page} o={o} p={p} nodes={nodes} />
+      <SplitPanes id="tools-app-proxy-sub" at="md" size="320px" min={260} mainMin={420} pane={<Side {...x} p={p} />}>
+        <Nodes {...x} p={p} nodes={nodes} />
       </SplitPanes>
-      {editing && <SubForm page={page} edit={p} onClose={() => setEditing(false)} />}
     </div>
   )
 }
 
-const patchOf = (page: ProxyProps<SubProxy>['page'], id: string) => (body: PatchProxy) =>
-  page.run('patch', () => call(C.appProxyPatchProxy, { params: { id }, body }))
-
-function Side({ page, o, p, go }: ProxyProps<SubProxy>) {
-  const patch = patchOf(page, p.id)
+function Side({ p, ...x }: ProxyProps<SubProxy>) {
+  const { page, o } = x
+  const patch = (body: PatchProxy) => pageActions(page).patchProxy(p.id, body)
   const busy = page.busy.includes('patch')
   const u = p.usage
   const areas = [...AREAS.map((a) => a.id), OTHER_AREA].filter((id) => (o.nodes[p.id] ?? []).some((n) => n.area === id))
@@ -153,24 +140,22 @@ function Side({ page, o, p, go }: ProxyProps<SubProxy>) {
         )}
         <ExitRule page={page} o={o} p={p} />
       </PaneSection>
-      <PaneSection title={t('走它的程序')} hint={t('关掉它，这些程序都不能联网')}>
-        <ProxyUsers o={o} p={p} go={go} />
-      </PaneSection>
-      <PaneSection title={t('最近发生的事')} grow>
-        <EventList events={o.events} of={p.id} />
-      </PaneSection>
+      <UsersSection {...x} p={p} />
+      <EventsSection page={page} o={o} of={p.id} />
     </>
   )
 }
 
-function Nodes({ page, o, p, nodes }: Omit<ProxyProps<SubProxy>, 'go'> & { nodes: AppProxyNode[] }) {
+function Nodes({ p, nodes, ...x }: ProxyProps<SubProxy> & { nodes: AppProxyNode[] }) {
+  const { page, o } = x
   const act = pageActions(page)
-  const patch = patchOf(page, p.id)
   const [area, setArea] = useState('')
+  const [q, setQ] = useState('')
   const using = statusOf(o, p.id).node
   const testing = o.busy.includes(p.id) || page.busy.includes(`check-${p.id}`)
   const areas = [...AREAS.map((a) => a.id), OTHER_AREA].filter((id) => nodes.some((n) => n.area === id))
-  const rows = nodes.filter((n) => !area || n.area === area)
+  const key = q.trim().toLowerCase()
+  const rows = nodes.filter((n) => (!area || n.area === area) && (!key || n.name.toLowerCase().includes(key)))
   const top = Math.max(300, ...nodes.map((n) => n.ms ?? 0))
   // 挑节点的范围之外的淡一点：自动挑不会选到它
   const out = (n: AppProxyNode) => p.mode === 'auto' && p.areas.length > 0 && !p.areas.includes(n.area)
@@ -186,10 +171,15 @@ function Nodes({ page, o, p, nodes }: Omit<ProxyProps<SubProxy>, 'go'> & { nodes
             options={[{ id: '', label: t('全部') }, ...areas.map((id) => ({ id, label: areaLabel(id) }))]}
           />
         )}
+        {nodes.length > 8 && (
+          <div className="ml-auto w-40">
+            <SearchBox live placeholder={t('搜节点')} onSearch={setQ} />
+          </div>
+        )}
         <Button
           size="sm"
           variant="ghost"
-          className="ml-auto"
+          className={cn(nodes.length <= 8 && 'ml-auto')}
           disabled={testing || !p.enabled}
           onClick={() => void act.check(p.id)}
         >
@@ -206,6 +196,7 @@ function Nodes({ page, o, p, nodes }: Omit<ProxyProps<SubProxy>, 'go'> & { nodes
                 <tr
                   key={n.name}
                   data-node={n.name}
+                  onContextMenu={(e) => openMenu(e, nodeMenu(x, p, n))}
                   className={cn(
                     'group border-b border-line/60',
                     now ? 'bg-accent-soft/50' : 'hover:bg-hover',
@@ -230,7 +221,7 @@ function Nodes({ page, o, p, nodes }: Omit<ProxyProps<SubProxy>, 'go'> & { nodes
                         variant="ghost"
                         className="h-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                         disabled={page.busy.includes('patch')}
-                        onClick={() => void patch({ mode: 'pick', node: n.name })}
+                        onClick={() => void act.patchProxy(p.id, { mode: 'pick', node: n.name })}
                       >
                         {t('固定用它')}
                       </Button>
@@ -262,7 +253,9 @@ function Nodes({ page, o, p, nodes }: Omit<ProxyProps<SubProxy>, 'go'> & { nodes
           </tbody>
         </table>
         {!rows.length && (
-          <p className="px-4 py-6 text-body text-subtle md:px-5">{t('没有节点，点「更新订阅」再取一次')}</p>
+          <p className="px-4 py-6 text-body text-subtle md:px-5">
+            {key ? t('没有符合的节点') : t('没有节点，点「更新订阅」再取一次')}
+          </p>
         )}
       </div>
     </div>

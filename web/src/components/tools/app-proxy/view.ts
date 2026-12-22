@@ -99,6 +99,8 @@ export function headline(o: AppProxyOverview): { tone: StatusTone; text: string 
   if (count('down')) return { tone: 'err', text: t('代理断了，{n} 个程序已断网', { n: count('down') }) }
   if (count('poff')) return { tone: 'wait', text: t('代理关着，{n} 个程序不能联网', { n: count('poff') }) }
   if (count('none')) return { tone: 'wait', text: t('没有代理，{n} 个程序不能联网', { n: count('none') }) }
+  const lost = programs.filter((a) => o.files[a.id]?.missing).length
+  if (lost) return { tone: 'err', text: t('{n} 个程序的文件找不到了', { n: lost }) }
   const on = states.filter(online).length
   const off = count('off')
   if (!on) return { tone: 'idle', text: t('{n} 个程序都关着，不能联网', { n: off }) }

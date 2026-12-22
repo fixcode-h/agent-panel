@@ -1785,4 +1785,7 @@ export const EN_SETTINGS: Record<string, string> = {
     'Optional: fill in with App ID and App Secret to renew the token automatically when it expires',
   '选填：拿 token 用的飞书应用（cli_ 开头）': 'Optional: the Feishu app used to get the token (starts with cli_)',
   '选填：同一个应用的 App Secret': 'Optional: the App Secret of the same app',
+  还空着的一段: 'An empty spot',
+  再加一段: 'Add a segment',
+  链路上能加却还没加的位置: 'A spot in the chain where something can still be added',
 }

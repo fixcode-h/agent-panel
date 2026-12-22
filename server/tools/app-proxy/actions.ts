@@ -2,11 +2,13 @@
 import path from 'node:path'
 import { t } from '../../../shared/i18n.ts'
 import { registerCliEnv } from '../../../shared/settings.ts'
+import { matchPath } from '../../../shared/tools/app-proxy/capture-config.ts'
 import { sameExe } from '../../../shared/tools/app-proxy/installed.ts'
 import { proxyOf } from '../../../shared/tools/app-proxy/kernel-config.ts'
 import type {
   AddPrograms,
   AppProxyConfig,
+  ClearRecords,
   PatchAppProxy,
   PatchProgram,
   PatchProxy,
@@ -15,14 +17,16 @@ import type {
 import { usersOf } from '../../../shared/tools/app-proxy/status.ts'
 import { log } from '../../log.ts'
 import { ENV_PROXY, detectProxies } from '../../net.ts'
-import { appExists, capturedCliEnv, realExe, refreshCapturedClis } from './apps.ts'
+import { revealDir, revealItem } from '../../open.ts'
+import { appExists, capturedCliEnv, cliOfExe, realExe, refreshCapturedClis } from './apps.ts'
 import { captureEngine } from './capture/index.ts'
-import { checkProxy, onTick, recheckSoon, testNodes } from './health.ts'
+import { lookFiles } from './files.ts'
+import { checkProxy, onTick, recheckSoon, testNode, testNodes } from './health.ts'
 import { portFree } from './kernel-process.ts'
-import { applyGates, applyKernel } from './kernel.ts'
-import { forgetProgram } from './live.ts'
+import { applyGates, applyKernel, cutProgram } from './kernel.ts'
+import { clearPast, forgetProgram, watched } from './live.ts'
 import { probeStatic } from './probe.ts'
-import { beginJob, endJob, note, proxyRt, push, rt, step } from './state.ts'
+import { beginJob, clearEvents, endJob, note, proxyRt, push, rt, step } from './state.ts'
 import { dropSubFile, loadConfig, newId, passwordKey, patchConfig, putSecret, secret, subUrlKey } from './store.ts'
 import { addSub, updateDueSubs, updateSub } from './subs.ts'
 
@@ -128,18 +132,24 @@ async function nextPort(used: number[]) {
   throw new Error(t('本机端口 {from} 往后都被占了', { from: FIRST_PORT }))
 }
 
+/** 核对一个程序文件，返回系统认它用的真实路径；不能加的抛出原因 */
+function usableExe(input: string) {
+  const file = input.trim().replace(/^"+|"+$/g, '')
+  if (process.platform === 'win32' && !/^[a-z]:\\.+\.exe$/i.test(file))
+    throw new Error(t('「{file}」不是一个 .exe 程序的完整路径', { file }))
+  if (!appExists(file)) throw new Error(t('找不到「{file}」', { file }))
+  const exe = realExe(file)
+  if (sameExe(exe, process.execPath)) throw new Error(t('面板自己也跑在这个 node.exe 里，加进去面板会跟着断网'))
+  return exe
+}
+
 export async function addPrograms(o: AddPrograms) {
   const old = await loadConfig()
   if (o.via && !old.proxies.some((p) => p.id === o.via)) throw new Error(t('这个代理已经删掉了'))
   const used = old.programs.map((p) => p.port)
   const add: AppProxyConfig['programs'] = []
   for (const x of o.items) {
-    const file = x.exe.trim().replace(/^"+|"+$/g, '')
-    if (process.platform === 'win32' && !/^[a-z]:\\.+\.exe$/i.test(file))
-      throw new Error(t('「{file}」不是一个 .exe 程序的完整路径', { file }))
-    if (!appExists(file)) throw new Error(t('找不到「{file}」', { file }))
-    const exe = realExe(file)
-    if (sameExe(exe, process.execPath)) throw new Error(t('面板自己也跑在这个 node.exe 里，加进去面板会跟着断网'))
+    const exe = usableExe(x.exe)
     if ([...old.programs, ...add].some((p) => sameExe(p.exe, exe))) continue
     const port = await nextPort(used)
     used.push(port)
@@ -147,7 +157,7 @@ export async function addPrograms(o: AddPrograms) {
       id: newId(),
       name: x.name,
       exe,
-      cli: x.cli,
+      cli: x.cli || (await cliOfExe(exe)),
       enabled: true,
       children: true,
       via: o.via,
@@ -165,6 +175,7 @@ export async function addPrograms(o: AddPrograms) {
     note('ok', p ? t('加进名单，走「{name}」', { name: p.name }) : t('加进名单，还没有代理，先断着网'), [a.id])
     log.info('app-proxy', '加了程序', { exe: path.basename(a.exe), port: a.port })
   }
+  lookFilesSoon()
 }
 
 export async function patchProgram(id: string, p: PatchProgram) {
@@ -172,7 +183,13 @@ export async function patchProgram(id: string, p: PatchProgram) {
   const was = old.programs.find((a) => a.id === id)
   if (!was) throw new Error(t('这个程序已经不在名单里了'))
   if (p.via && !old.proxies.some((x) => x.id === p.via)) throw new Error(t('这个代理已经删掉了'))
-  const c = await patchConfig((x) => void Object.assign(x.programs.find((a) => a.id === id) ?? {}, p))
+  const exe = p.exe === undefined ? was.exe : usableExe(p.exe)
+  const moved = !sameExe(exe, was.exe)
+  if (moved && old.programs.some((a) => a.id !== id && sameExe(a.exe, exe)))
+    throw new Error(t('这个程序已经在名单里了'))
+  const next = { ...p, exe, ...(moved ? { cli: await cliOfExe(exe) } : {}) }
+  const c = await patchConfig((x) => void Object.assign(x.programs.find((a) => a.id === id) ?? {}, next))
+  if (moved) note('idle', t('换成「{file}」', { file: exe }), [id])
   if (p.enabled !== undefined && p.enabled !== was.enabled)
     note(p.enabled ? 'ok' : 'idle', p.enabled ? t('打开开关，恢复联网') : t('关掉开关，断网'), [id])
   if (p.via !== undefined && p.via !== was.via) {
@@ -181,9 +198,44 @@ export async function patchProgram(id: string, p: PatchProgram) {
   }
   // 换了线路也要断掉旧连接：旧连接还从原来的代理出去
   await applyGates()
-  if (p.children !== undefined && p.children !== was.children) await applyCapture()
+  if (moved || (p.children !== undefined && p.children !== was.children)) await applyCapture()
+  if (moved || p.children !== undefined) lookFilesSoon()
   push()
 }
+
+/** 断开它现在的连接：程序自己会重连，换了线路、怀疑还有旧连接时用 */
+export async function cut(id: string, conn: string) {
+  const n = await cutProgram(id, conn)
+  if (!conn) note('idle', n ? t('断开了 {n} 条连接', { n }) : t('现在没有连接'), [id])
+}
+
+export async function revealProgram(id: string) {
+  const a = (await loadConfig()).programs.find((x) => x.id === id)
+  if (!a) throw new Error(t('这个程序已经不在名单里了'))
+  if (!appExists(a.exe)) throw new Error(t('找不到「{file}」', { file: a.exe }))
+  await revealItem(a.exe)
+}
+
+/** 同名的程序不用管：换了版本号的也算同一个 */
+export async function ignoreStrays(exes: string[]) {
+  await patchConfig((c) => void (c.ignored = [...new Set([...c.ignored, ...exes.map(matchPath)])].slice(-200)))
+  await lookFiles()
+}
+
+export async function clearRecords(o: ClearRecords) {
+  if (o.what === 'events') await clearEvents(o.id)
+  else clearPast(o.id, o.what)
+}
+
+export async function openLogs() {
+  const dir = captureEngine()?.logDir
+  if (!dir) throw new Error(t('接管组件还没有日志'))
+  await revealDir(dir)
+}
+
+/** 名单变了：重新看一遍程序文件；要起 PowerShell，不让点的人等 */
+const lookFilesSoon = () =>
+  void lookFiles().catch((e: Error) => log.warn('app-proxy', '查程序文件出错', { error: e.message }))
 
 /** 移出名单：恢复直接上网 */
 export async function removeProgram(id: string) {
@@ -194,6 +246,7 @@ export async function removeProgram(id: string) {
   await applyCapture()
   await applyKernel()
   forgetProgram(id)
+  rt.files.delete(id)
   push()
 }
 
@@ -226,12 +279,15 @@ export async function createStatic(d: StaticDraft) {
     throw new Error(t('先经过的订阅已经删掉了'))
   // 协议没认出来（没检测，或检测没通）：先按最常见的 SOCKS5
   const id = newId()
+  const base = d.name || t('静态 IP')
+  // 一个国家买了好几个时名字会一样，后加的带上地址才分得清
+  const name = old.proxies.some((p) => p.name === base) ? `${base} · ${d.host}`.slice(0, 60) : base
   await putSecret(passwordKey(id), d.password)
   const c = await patchConfig((x) => {
     x.proxies.push({
       kind: 'static',
       id,
-      name: d.name || t('静态 IP'),
+      name,
       enabled: true,
       host: d.host,
       port: d.port,
@@ -240,8 +296,10 @@ export async function createStatic(d: StaticDraft) {
       through: d.through,
     })
     if (d.exit || !x.exit) x.exit = id
+    for (const a of x.programs) if (d.programs.includes(a.id)) a.via = id
   })
   note('ok', t('加了静态 IP'), [id])
+  if (d.programs.length) note('idle', t('改走「{name}」', { name }), d.programs)
   if (c.exit === id && old.exit !== id)
     note(
       'idle',
@@ -300,9 +358,10 @@ export async function removeProxy(id: string) {
   push()
 }
 
-/** 重新检测：订阅把节点全测一遍，出口 IP 也重新核对 */
-export const checkNow = (id: string) =>
+/** 重新检测：订阅把节点全测一遍，出口 IP 也重新核对；node 给了只测那一个 */
+export const checkNow = (id: string, node = '') =>
   busy(id, async () => {
+    if (node) return testNode(id, node)
     const p = (await loadConfig()).proxies.find((x) => x.id === id)
     if (p?.kind === 'sub') await testNodes(id)
     if (p?.kind === 'static' && p.through) await checkProxy(p.through)
@@ -328,6 +387,7 @@ export async function autoStartAppProxy() {
   onTick(async () => {
     await refreshCapture()
     await lookLocalProxies(10 * 60_000)
+    if (watched()) await lookFiles(5 * 60_000)
     if (await updateDueSubs()) await applyKernel()
   })
   try {

@@ -8,6 +8,7 @@ import { toolsContract as C } from '../../../shared/api-contract/tools.ts'
 import { log } from '../../log.ts'
 import * as A from './actions.ts'
 import { candidates, iconsOf } from './apps.ts'
+import { lookFiles } from './files.ts'
 import { unwatchLive, watchLive } from './live.ts'
 import { clearJob, overview } from './state.ts'
 
@@ -46,6 +47,7 @@ export function appProxyApi() {
     // 打开页面时顺便看一眼：接管组件被人停了、代理软件刚开起来
     void A.refreshCapture()
       .then(() => A.lookLocalProxies(60_000))
+      .then(() => lookFiles(60_000))
       .catch((e: Error) => log.warn('app-proxy', '查状态出错', { error: e.message }))
     return c.json(await overview())
   })
@@ -62,6 +64,11 @@ export function appProxyApi() {
   })
   act(C.appProxyAddPrograms, (b) => A.addPrograms(b))
   act(C.appProxyPatchProgram, (b, id) => A.patchProgram(id, b))
+  act(C.appProxyCut, (b, id) => A.cut(id, b.conn))
+  act(C.appProxyReveal, (_b, id) => A.revealProgram(id))
+  act(C.appProxyIgnore, (b) => A.ignoreStrays(b.exes))
+  act(C.appProxyClear, (b) => A.clearRecords(b))
+  act(C.appProxyLogs, () => A.openLogs())
   act(C.appProxyRemoveProgram, (_b, id) => A.removeProgram(id))
 
   act(C.appProxyAddSub, (b) => A.createSub(b.url, b.name))
@@ -77,7 +84,7 @@ export function appProxyApi() {
   })
   act(C.appProxyPatchProxy, (b, id) => A.patchProxy(id, b))
   act(C.appProxyRemoveProxy, (_b, id) => A.removeProxy(id))
-  act(C.appProxyCheck, (_b, id) => A.checkNow(id))
+  act(C.appProxyCheck, (b, id) => A.checkNow(id, b.node))
   act(C.appProxyRefreshSub, (_b, id) => A.refreshSub(id))
 
   app.post(C.appProxyLive.path, async (c) => {

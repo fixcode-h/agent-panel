@@ -68,3 +68,15 @@ export function parseStaticLine(input: string): StaticLine | null {
   if (rest.length === 1 && isHost(c) && portOf(d)) return { host: c, port: portOf(d), user: a, password: b, protocol }
   return null
 }
+
+/** 一次粘贴好几行：一行一个，空行跳过，重复的只留一个；拆不开的原样放进 bad，让人看到是哪几行 */
+export function parseStaticLines(input: string): { list: StaticLine[]; bad: string[] } {
+  const list: StaticLine[] = []
+  const bad: string[] = []
+  for (const line of input.split(/\r?\n/).filter((x) => x.trim())) {
+    const got = parseStaticLine(line)
+    if (!got) bad.push(line.trim())
+    else if (!list.some((x) => x.host === got.host && x.port === got.port && x.user === got.user)) list.push(got)
+  }
+  return { list, bad }
+}

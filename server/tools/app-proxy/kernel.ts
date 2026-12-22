@@ -205,3 +205,12 @@ export async function dropConnections(groups: string[]) {
   await Promise.all(hit.map((c) => kernel('DELETE', `/connections/${c.id}`).catch(() => {})))
   return hit.length
 }
+
+/** 断开一个程序的连接：conn 给了只断那一条，不给就全断。返回断了几条 */
+export async function cutProgram(id: string, conn: string) {
+  if (!conn) return dropConnections([programGroup(id)])
+  if (!/^[\w-]+$/.test(conn)) return 0
+  // 刚好自己断了的会报错，结果一样
+  await kernel('DELETE', `/connections/${conn}`).catch(() => {})
+  return 1
+}

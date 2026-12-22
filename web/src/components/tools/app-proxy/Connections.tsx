@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Eraser, Unplug, X } from 'lucide-react'
 import { t } from '@shared/i18n'
 import type { PastConn } from '@shared/tools/app-proxy/schema'
 import { online } from '@shared/tools/app-proxy/status'
@@ -6,10 +7,13 @@ import type { ProgramState } from '@shared/tools/app-proxy/schema'
 import { useNow } from '@/lib/useNow'
 import { cn } from '@/lib/utils'
 import { fmtDuration } from '@shared/duration'
+import { IconButton } from '@/components/ui/icon-button'
+import { openMenu } from '@/components/ui/item-menu'
 import { SearchBox } from '@/components/ui/search-box'
 import { TabBar, TabItem } from '@/components/ui/tab-bar'
 import { Dot } from './bits'
-import type { useAppProxyLive } from './use-app-proxy'
+import { connMenu } from './menus'
+import { pageActions, type AppProxyPage, type useAppProxyLive } from './use-app-proxy'
 import { clock, rate, size } from './view'
 
 const TH = 'h-8 px-2 text-left font-normal whitespace-nowrap first:pl-4 last:pr-4 md:first:pl-5 md:last:pr-5'
@@ -20,10 +24,12 @@ type Tab = 'live' | 'closed' | 'blocked'
 
 /** 这个程序在连哪些网站：正在连的、最近断开的、被拦下的。不能联网时先看被拦下的 */
 export function Connections({
+  page,
   program,
   state,
   table,
 }: {
+  page: AppProxyPage
   program: string
   state: ProgramState
   table: ReturnType<typeof useAppProxyLive>
@@ -31,6 +37,7 @@ export function Connections({
   const [picked, setPicked] = useState<Tab>()
   const [q, setQ] = useState('')
   const now = useNow(true)
+  const act = pageActions(page)
   const { live, error } = table
   const hit = (host: string) => !q || host.toLowerCase().includes(q.toLowerCase())
   const of = <T extends { program: string; host: string }>(list: T[] | undefined) =>
@@ -40,6 +47,7 @@ export function Connections({
   const blocked = of(live?.blocked)
   const ok = online(state)
   const tab = picked ?? (ok ? 'live' : 'blocked')
+  const total = { live: conns, closed, blocked }[tab].length
   const shown = { live: conns, closed, blocked }[tab].filter((c) => hit(c.host)).length
   const empty = q
     ? t('没有符合的网站')
@@ -51,9 +59,27 @@ export function Connections({
         variant="underline"
         className="px-3 md:px-4"
         trailing={
-          <div className="hidden w-40 @md:block @2xl:w-52">
-            <SearchBox live placeholder={t('搜网站')} onSearch={setQ} />
-          </div>
+          <>
+            {total > 0 &&
+              (tab === 'live' ? (
+                <IconButton
+                  icon={Unplug}
+                  size="sm"
+                  label={t('全部断开，程序会自己重连')}
+                  onClick={() => void act.cut(program)}
+                />
+              ) : (
+                <IconButton
+                  icon={Eraser}
+                  size="sm"
+                  label={t('清空这张表')}
+                  onClick={() => void act.clear(program, tab)}
+                />
+              ))}
+            <div className="hidden w-40 @md:block @2xl:w-52">
+              <SearchBox live placeholder={t('搜网站')} onSearch={setQ} />
+            </div>
+          </>
         }
       >
         <TabItem active={tab === 'live'} onSelect={() => setPicked('live')} tag={<Count n={conns.length} />}>
@@ -83,32 +109,46 @@ export function Connections({
                 <th className={cn(TH, 'text-right')}>{t('速度')}</th>
                 <th className={cn(TH, 'text-right')}>{t('已传')}</th>
                 <th className={cn(TH, 'text-right')}>{t('时长')}</th>
+                <th className="w-9" aria-label={t('操作')} />
               </tr>
             </thead>
             <tbody>
               {conns
                 .filter((c) => hit(c.host))
                 .map((c) => (
-                  <tr key={c.id} className="border-b border-line/60 hover:bg-hover">
+                  <tr
+                    key={c.id}
+                    className="group border-b border-line/60 hover:bg-hover"
+                    onContextMenu={(e) => openMenu(e, connMenu({ page }, program, c.host, 'live', c.id))}
+                  >
                     <Host host={c.host} tone="ok" />
                     <td className={cn(TD, NUM, !c.rate && 'text-subtle')}>{rate(c.rate)}</td>
                     <td className={cn(TD, NUM)}>{size(c.total)}</td>
                     <td className={cn(TD, NUM, 'text-muted')}>
                       {fmtDuration(Math.round((now - c.since) / 1000) * 1000)}
                     </td>
+                    <td className="pr-3">
+                      <IconButton
+                        icon={X}
+                        reveal="hover"
+                        label={t('断开这一条')}
+                        onClick={() => void act.cut(program, c.id)}
+                      />
+                    </td>
                   </tr>
                 ))}
             </tbody>
           </table>
         ) : (
-          <Past rows={(tab === 'closed' ? closed : blocked).filter((c) => hit(c.host))} why={tab === 'blocked'} />
+          <Past page={page} tab={tab} rows={(tab === 'closed' ? closed : blocked).filter((c) => hit(c.host))} />
         )}
       </div>
     </div>
   )
 }
 
-function Past({ rows, why }: { rows: PastConn[]; why: boolean }) {
+function Past({ page, rows, tab }: { page: AppProxyPage; rows: PastConn[]; tab: 'closed' | 'blocked' }) {
+  const why = tab === 'blocked'
   return (
     <table className="w-full text-body">
       <thead className="sticky top-0 z-1 bg-bg text-footnote text-subtle">
@@ -121,7 +161,11 @@ function Past({ rows, why }: { rows: PastConn[]; why: boolean }) {
       </thead>
       <tbody>
         {rows.map((c) => (
-          <tr key={c.host} className="border-b border-line/60 hover:bg-hover">
+          <tr
+            key={c.host}
+            className="border-b border-line/60 hover:bg-hover"
+            onContextMenu={(e) => openMenu(e, connMenu({ page }, c.program, c.host, tab))}
+          >
             <Host host={c.host} tone={why ? 'err' : 'idle'} />
             <td className={cn(TD, NUM)}>{c.times}</td>
             {why ? (

@@ -1,15 +1,16 @@
 /** 「添加程序」弹窗里的名单：面板里的 Agent、本机装的第三方程序、正在运行的程序，带图标 */
-import { existsSync, readdirSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { t } from '../../../shared/i18n.ts'
 import { CLIS, type CliDefinition } from '../../../shared/clis.ts'
 import { cliSettings } from '../../../shared/settings.ts'
 import type { Settings } from '../../../shared/schema.ts'
-import { installedApps, runningApps, sameExe } from '../../../shared/tools/app-proxy/installed.ts'
-import type { AppCandidate, AppCandidates } from '../../../shared/tools/app-proxy/schema.ts'
+import { installedApps, runningApps, sameExe, type RawApps } from '../../../shared/tools/app-proxy/installed.ts'
+import type { AppCandidate, AppCandidates, AppProxyProgram } from '../../../shared/tools/app-proxy/schema.ts'
+import type { Proc } from '../../../shared/tools/app-proxy/strays.ts'
 import { resolveCommand } from '../../cli/source.ts'
 import { getSettings } from '../../settings.ts'
-import { readIcons, readInstalled, readRunning } from './apps-windows.ts'
+import { readIcons, readInstalled, readProcesses, readRunning } from './apps-windows.ts'
 import { loadConfig } from './store.ts'
 
 /** 链接换成真实位置：系统按真实位置认程序（nvm 的 nodejs 文件夹就是一个链接） */
@@ -96,18 +97,39 @@ export async function iconsOf(files: string[]): Promise<Record<string, string>> 
   return Object.fromEntries(files.map((f) => [f, icons.get(f) ?? '']))
 }
 
-/** 假名单里的程序不在磁盘上（Linux 上没有 C 盘），当成都在 */
-export const appExists = (file: string) => !!process.env.AGENT_PANEL_FAKE_APPS || existsSync(file)
+/** 测试时给一份假的（AGENT_PANEL_FAKE_APPS 是 JSON 文件，跑着也能改）：Linux 上没有 C 盘，gone 之外的都当成在 */
+interface FakeApps {
+  installed: RawApps
+  running: { exe: string; name?: string; id?: number; parent?: number }[]
+  gone?: string[]
+}
+const fakeRaw = () => {
+  const file = process.env.AGENT_PANEL_FAKE_APPS
+  return file ? (JSON.parse(readFileSync(file, 'utf8')) as FakeApps) : null
+}
 
-/** 测试时给一份假的名单 */
+export function appExists(file: string) {
+  const fake = fakeRaw()
+  return fake ? !fake.gone?.includes(file) : existsSync(file)
+}
+
 function fakeApps(): Pick<AppCandidates, 'installed' | 'running' | 'note'> | null {
-  if (!process.env.AGENT_PANEL_FAKE_APPS) return null
-  const raw = JSON.parse(process.env.AGENT_PANEL_FAKE_APPS) as {
-    installed: Parameters<typeof installedApps>[0]
-    running: { exe: string; name?: string }[]
-  }
+  const raw = fakeRaw()
+  if (!raw) return null
   return { installed: installedApps(raw.installed), running: runningApps(raw.running, raw.installed.windir), note: '' }
 }
+
+/** 正在跑的全部进程；读不出来是 null */
+export async function readProcs(programs: AppProxyProgram[]): Promise<Proc[] | null> {
+  const fake = fakeRaw()
+  if (fake) return fake.running.map((r, i) => ({ id: r.id ?? 1000 + i, parent: r.parent ?? 0, at: 0, ...r }))
+  if (process.platform !== 'win32') return null
+  return (await readProcesses(programs.map((a) => path.win32.basename(a.exe))))?.rows ?? null
+}
+
+/** 这个文件是不是面板里某个 Agent 用的那一份：是的话启动它时要去掉它自带的代理设置 */
+export const cliOfExe = async (exe: string) =>
+  agentCandidates(await getSettings()).find((a) => a.exe && sameExe(a.exe, exe))?.cli ?? ''
 
 export async function candidates(): Promise<AppCandidates> {
   const settings = await getSettings()

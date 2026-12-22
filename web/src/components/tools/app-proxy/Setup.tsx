@@ -132,6 +132,7 @@ export function CaptureRow({ page, o }: { page: AppProxyPage; o: AppProxyOvervie
           </MenuItem>
           {capture.state !== 'missing' && (
             <>
+              <MenuItem onSelect={() => void act.logs()}>{t('打开日志文件夹')}</MenuItem>
               <MenuSeparator />
               <MenuItem danger disabled={!!o.job?.running} onSelect={() => setRemoving(true)}>
                 {t('卸载')}

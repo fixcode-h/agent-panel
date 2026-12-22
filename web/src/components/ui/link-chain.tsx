@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { ChevronRight, X, type LucideIcon } from 'lucide-react'
+import type { MouseEvent, ReactNode } from 'react'
+import { ChevronRight, Plus, X, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { StatusTone } from './status-pill'
 
@@ -51,6 +51,7 @@ export function ChainNode({
   main,
   actions,
   className,
+  onContextMenu,
   children,
   ...data
 }: {
@@ -66,6 +67,7 @@ export function ChainNode({
   /** 底部的按钮 */
   actions?: ReactNode
   className?: string
+  onContextMenu?: (e: MouseEvent) => void
   /** 说明 */
   children?: ReactNode
   [k: `data-${string}`]: string | undefined
@@ -73,6 +75,7 @@ export function ChainNode({
   return (
     <section
       {...data}
+      onContextMenu={onContextMenu}
       className={cn(
         'flex min-w-0 flex-col gap-2 rounded-xl bg-sel/40 p-3.5 @6xl:flex-1 @6xl:basis-0',
         '@3xl:group-data-[tight]/chain:flex-1 @3xl:group-data-[tight]/chain:basis-0',
@@ -91,6 +94,41 @@ export function ChainNode({
       {children && <div className="min-w-0 text-footnote leading-relaxed text-muted">{children}</div>}
       {actions && <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">{actions}</div>}
     </section>
+  )
+}
+
+/** 链路上还空着的一个位置：虚线框，点它把这一段加上（代理链路里还没有静态 IP 时） */
+export function ChainAdd({
+  title,
+  children,
+  onClick,
+  ...data
+}: {
+  title: string
+  /** 加了有什么用 */
+  children: ReactNode
+  onClick: (e: MouseEvent<HTMLButtonElement>) => void
+  [k: `data-${string}`]: string | undefined
+}) {
+  return (
+    <button
+      {...data}
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'group/add flex min-w-0 cursor-pointer flex-col gap-2 rounded-xl border border-dashed border-line-strong p-3.5 text-left',
+        'hover:border-accent hover:bg-accent-soft/40 @6xl:flex-1 @6xl:basis-0',
+        '@3xl:group-data-[tight]/chain:flex-1 @3xl:group-data-[tight]/chain:basis-0',
+      )}
+    >
+      <span className="flex min-h-8 min-w-0 items-center gap-2.5">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-sel text-muted group-hover/add:bg-accent-soft group-hover/add:text-accent-text">
+          <Plus className="h-[18px] w-[18px]" />
+        </span>
+        <span className="min-w-0 truncate text-body font-semibold">{title}</span>
+      </span>
+      <span className="min-w-0 text-footnote leading-relaxed text-muted">{children}</span>
+    </button>
   )
 }
 

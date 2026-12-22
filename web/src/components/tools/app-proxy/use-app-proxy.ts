@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { toolsContract as C } from '@shared/api-contract/tools'
-import type { AppProxyConfig, AppProxyLive, AppProxyOverview } from '@shared/tools/app-proxy/schema'
+import type {
+  AppProxyConfig,
+  AppProxyLive,
+  AppProxyOverview,
+  ClearRecords,
+  PatchProgram,
+  PatchProxy,
+} from '@shared/tools/app-proxy/schema'
 import { online } from '@shared/tools/app-proxy/status'
 import { call } from '@/lib/api/call'
 import { useResource } from '@/lib/api/use-resource'
@@ -73,7 +80,22 @@ export function pageActions({ run, flip }: AppProxyPage) {
         (c) => ({ ...c, proxies: c.proxies.map((p) => (p.id === id ? { ...p, enabled } : p)) }),
         () => call(C.appProxyPatchProxy, { params: { id }, body: { enabled } }),
       ),
-    check: (id: string) => run(`check-${id}`, () => call(C.appProxyCheck, { params: { id } })),
+    check: (id: string, node = '') =>
+      run(`check-${id}`, () => call(C.appProxyCheck, { params: { id }, body: { node } })),
+    refresh: (id: string) => run(`refresh-${id}`, () => call(C.appProxyRefreshSub, { params: { id } })),
+    patchProgram: (id: string, body: PatchProgram, onError?: (msg: string) => void) =>
+      run('patch', () => call(C.appProxyPatchProgram, { params: { id }, body }), onError),
+    patchProxy: (id: string, body: PatchProxy, onError?: (msg: string) => void) =>
+      run('patch', () => call(C.appProxyPatchProxy, { params: { id }, body }), onError),
+    removeProgram: (id: string) => run('remove', () => call(C.appProxyRemoveProgram, { params: { id } })),
+    removeProxy: (id: string) => run('remove', () => call(C.appProxyRemoveProxy, { params: { id } })),
+    /** 断开现在的连接；conn 给了只断一条 */
+    cut: (id: string, conn = '') => run('cut', () => call(C.appProxyCut, { params: { id }, body: { conn } })),
+    clear: (id: string, what: ClearRecords['what']) =>
+      run('clear', () => call(C.appProxyClear, { body: { id, what } })),
+    reveal: (id: string) => run('reveal', () => call(C.appProxyReveal, { params: { id } })),
+    ignore: (exes: string[]) => run('ignore', () => call(C.appProxyIgnore, { body: { exes } })),
+    logs: () => run('logs', () => call(C.appProxyLogs)),
     exit: (id: string) => run('exit', () => call(C.appProxyPatch, { body: { exit: id } })),
     install: () => run('install', () => call(C.appProxyInstall)),
     uninstall: () => run('install', () => call(C.appProxyUninstall)),
@@ -116,6 +138,7 @@ export function useAppProxyBadge(): ToolBadge | null {
   if (states.includes('bare')) return { tone: 'err', text: t('没装接管组件') }
   const down = states.filter((s) => s === 'down' || s === 'core').length
   if (down) return { tone: 'err', text: t('{n} 个断网了', { n: down }) }
+  if (data.config.programs.some((a) => data.files[a.id]?.missing)) return { tone: 'err', text: t('找不到程序文件') }
   const on = states.filter(online).length
   return on ? { tone: 'ok', text: t('{n} 个走代理', { n: on }) } : { tone: 'idle', text: t('都不能联网') }
 }

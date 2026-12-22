@@ -117,6 +117,7 @@ export async function probeStatic(draft: StaticDraft, password: string, config: 
         on: true,
         exit: '',
         blockOthers: false,
+        ignored: [],
         programs: [],
         proxies: [...(sub ? [{ ...sub, enabled: true }] : []), ...proxies],
       },

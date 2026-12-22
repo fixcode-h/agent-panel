@@ -3,7 +3,7 @@ import { Check, Download, House, Link2, Waypoints } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { toolsContract as C } from '@shared/api-contract/tools'
 import type { AppProxyOverview } from '@shared/tools/app-proxy/schema'
-import { parseStaticLine, type StaticLine } from '@shared/tools/app-proxy/static-ip'
+import { parseStaticLine, parseStaticLines, type StaticLine } from '@shared/tools/app-proxy/static-ip'
 import { call } from '@/lib/api/call'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -12,7 +12,7 @@ import { Spinner, StatusPill } from '@/components/ui/status-pill'
 import { ToolFrame } from '../frame/ToolFrame'
 import { Dot } from './bits'
 import { ProgramPicker, type Picked } from './ProgramPicker'
-import { StaticForm } from './ProxyForms'
+import { StaticAdd } from './StaticAdd'
 import { SetupJob } from './Setup'
 import { pageActions, type AppProxyPage } from './use-app-proxy'
 import { place, proxyLook, statusOf } from './view'
@@ -113,7 +113,7 @@ function ProxyStep({ page, o, disabled }: { page: AppProxyPage; o: AppProxyOverv
   const [subError, setSubError] = useState('')
   const [line, setLine] = useState('')
   const [bad, setBad] = useState(false)
-  const [form, setForm] = useState<{ start?: StaticLine }>()
+  const [form, setForm] = useState<{ start?: StaticLine; lines?: ReturnType<typeof parseStaticLines> }>()
   const reading = page.busy.includes('sub')
   const addSub = async () => {
     setSubError('')
@@ -182,7 +182,7 @@ function ProxyStep({ page, o, disabled }: { page: AppProxyPage; o: AppProxyOverv
         <Way
           icon={House}
           title={t('静态 IP')}
-          note={t('整行粘贴，自动拆开；SOCKS5 还是 HTTP 自动认')}
+          note={t('整行粘贴，自动拆开；SOCKS5 还是 HTTP 自动认。有好几个就一起粘贴')}
           error={bad ? t('这一行拆不开，检查一下写法') : ''}
         >
           <Input
@@ -192,6 +192,13 @@ function ProxyStep({ page, o, disabled }: { page: AppProxyPage; o: AppProxyOverv
             onChange={(e) => {
               setLine(e.target.value)
               setBad(false)
+            }}
+            onPaste={(e) => {
+              // 单行输入框会把换行吃掉，好几行粘在一起就拆不开了
+              const lines = parseStaticLines(e.clipboardData.getData('text'))
+              if (lines.list.length < 2) return
+              e.preventDefault()
+              setForm({ lines })
             }}
             onKeyDown={(e) => e.key === 'Enter' && openStatic()}
             placeholder={t('IP:端口:账号:密码')}
@@ -204,7 +211,7 @@ function ProxyStep({ page, o, disabled }: { page: AppProxyPage; o: AppProxyOverv
           </Button>
         </Way>
       </div>
-      {form && <StaticForm page={page} o={o} start={form.start} onClose={() => setForm(undefined)} />}
+      {form && <StaticAdd page={page} o={o} start={form.start} lines={form.lines} onClose={() => setForm(undefined)} />}
     </>
   )
 }

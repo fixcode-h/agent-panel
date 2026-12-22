@@ -142,6 +142,17 @@ export function unwatchLive(conn: string) {
 }
 onPageClose(unwatchLive)
 
+/** 有没有人开着这个页面看 */
+export const watched = () => watchers.size > 0
+
+/** 清空一个程序最近断开、被拦下的记录。正在连的那些留着，断开后还要列出来 */
+export function clearPast(id: string, what: 'closed' | 'blocked') {
+  const on = new Set(conns.map((c) => `${c.program} ${c.host}`))
+  const map = what === 'closed' ? opened : blocked
+  for (const k of map.keys()) if (k.startsWith(`${id} `) && !(what === 'closed' && on.has(k))) map.delete(k)
+  schedule()
+}
+
 /** 程序移除后清掉它的记录 */
 export function forgetProgram(id: string) {
   for (const m of [opened, blocked]) for (const k of m.keys()) if (k.startsWith(`${id} `)) m.delete(k)

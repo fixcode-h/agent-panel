@@ -86,6 +86,8 @@ export const AppProxyConfig = z.object({
   exit: z.string().max(16).default(''),
   /** 电脑上别的代理软件的本机端口也拦：名单里的程序连它就绕开了这里指定的代理 */
   blockOthers: z.boolean().default(true),
+  /** 同名、没进名单、用户点了「不用管」的程序（matchPath 换过的路径）：不再提醒 */
+  ignored: z.array(z.string().max(1000)).max(200).default([]),
   proxies: z.array(AppProxyItem).max(30).default([]),
   programs: z.array(AppProxyProgram).max(100).default([]),
 })
@@ -119,6 +121,16 @@ export const ProgramStatus = z.object({
   why: z.string(),
 })
 export type ProgramStatus = z.infer<typeof ProgramStatus>
+
+/**
+ * 名单里的程序文件本身的情况。missing：文件不在了（卸载、换了安装位置），名单里这一条已经管不到它；
+ * strays：和它同名、正在运行、却不归名单管的（终端里另装的一份 claude.exe），它们在直接上网
+ */
+export const ProgramFile = z.object({
+  missing: z.boolean(),
+  strays: z.array(z.object({ exe: z.string(), name: z.string() })),
+})
+export type ProgramFile = z.infer<typeof ProgramFile>
 
 /** 每次检测一格：ms 为 null 是没通 */
 export const ProxyCheck = z.object({ at: z.number(), ms: z.number().nullable() })
@@ -193,6 +205,8 @@ export const AppProxyOverview = z.object({
     error: z.string(),
   }),
   programs: z.record(z.string(), ProgramStatus),
+  /** 程序文件有问题的才有 */
+  files: z.record(z.string(), ProgramFile),
   proxies: z.record(z.string(), ProxyStatus),
   /** 每个订阅的节点 */
   nodes: z.record(z.string(), z.array(AppProxyNode)),
@@ -283,6 +297,8 @@ export const PatchProgram = z.object({
   children: z.boolean().optional(),
   via: z.string().max(16).optional(),
   name: z.string().trim().min(1).max(80).optional(),
+  /** 换成另一个程序文件：重装到别处、加错了 */
+  exe: z.string().trim().min(1).max(1000).optional(),
 })
 export type PatchProgram = z.infer<typeof PatchProgram>
 
@@ -301,6 +317,8 @@ export const StaticDraft = z.object({
   through: z.string().max(16).default(''),
   /** 设成统一出口 */
   exit: z.boolean().default(true),
+  /** 只让这几个程序走它（程序 id） */
+  programs: z.array(Id).max(100).default([]),
 })
 export type StaticDraft = z.infer<typeof StaticDraft>
 
@@ -320,6 +338,10 @@ export const PatchProxy = z.object({
   url: z.string().trim().max(4000).optional(),
 })
 export type PatchProxy = z.infer<typeof PatchProxy>
+
+/** 清空记录：最近断开、被拦下（按程序），最近发生的事（按程序或代理） */
+export const ClearRecords = z.object({ id: Id, what: z.enum(['closed', 'blocked', 'events']) })
+export type ClearRecords = z.infer<typeof ClearRecords>
 
 /** 检测静态 IP 的一步 */
 export const ProbeStep = z.object({

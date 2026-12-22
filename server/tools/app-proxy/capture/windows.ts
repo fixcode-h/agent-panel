@@ -296,6 +296,7 @@ export const windowsCapture: CaptureEngine = {
     await rm(path.join(SETUP_DIR, 'progress.txt'), { force: true })
   },
   apply,
+  logDir: GUARD_DIR,
   watch: (fn) => {
     onChange = fn
     startWatch()

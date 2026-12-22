@@ -59,6 +59,14 @@ export async function testNodes(id: string) {
   push()
 }
 
+/** 只测一个节点，别的节点的结果留着 */
+export async function testNode(id: string, name: string) {
+  if (!(await readNodes(id)).some((n) => n.name === name)) throw new Error(t('订阅里已经没有这个节点了'))
+  const ms = await delay(name)
+  rt.delays.set(id, { ...rt.delays.get(id), [name]: ms })
+  push()
+}
+
 const currentNode = (id: string) =>
   kernel<{ now?: string }>('GET', `/proxies/${q(realProxy(id))}`).then(
     (r) => (r.now === 'REJECT' ? '' : (r.now ?? '')),

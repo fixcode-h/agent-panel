@@ -24,6 +24,7 @@ import {
   AppCandidates,
   AppProxyLive,
   AppProxyOverview,
+  ClearRecords,
   PatchAppProxy,
   PatchProgram,
   PatchProxy,
@@ -169,6 +170,30 @@ export const toolsContract = {
     body: PatchProgram,
     res: AppProxyOverview,
   }),
+  /** 断开它现在的连接，程序会自己重连；conn 给了只断那一条 */
+  appProxyCut: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/programs/:id/cut',
+    body: z.object({ conn: z.string().max(100).default('') }),
+    res: AppProxyOverview,
+  }),
+  /** 在文件夹里选中它的程序文件 */
+  appProxyReveal: endpoint({ method: 'POST', path: '/tools/app-proxy/programs/:id/reveal', res: AppProxyOverview }),
+  /** 同名却没进名单的程序：不用再提醒 */
+  appProxyIgnore: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/ignore',
+    body: z.object({ exes: z.array(z.string().min(1).max(1000)).min(1).max(50) }),
+    res: AppProxyOverview,
+  }),
+  appProxyClear: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/clear',
+    body: ClearRecords,
+    res: AppProxyOverview,
+  }),
+  /** 打开接管组件的日志文件夹 */
+  appProxyLogs: endpoint({ method: 'POST', path: '/tools/app-proxy/logs', res: AppProxyOverview }),
   /** 移出名单：恢复直接上网 */
   appProxyRemoveProgram: endpoint({ method: 'DELETE', path: '/tools/app-proxy/programs/:id', res: AppProxyOverview }),
   appProxyAddSub: endpoint({ method: 'POST', path: '/tools/app-proxy/subs', body: AddSub, res: AppProxyOverview }),
@@ -192,10 +217,11 @@ export const toolsContract = {
     res: AppProxyOverview,
   }),
   appProxyRemoveProxy: endpoint({ method: 'DELETE', path: '/tools/app-proxy/proxies/:id', res: AppProxyOverview }),
-  /** 重新检测：测速、核对出口 IP */
+  /** 重新检测：测速、核对出口 IP；node 给了只测订阅里的这一个节点 */
   appProxyCheck: endpoint({
     method: 'POST',
     path: '/tools/app-proxy/proxies/:id/check',
+    body: z.object({ node: z.string().max(200).default('') }),
     res: AppProxyOverview,
   }),
   /** 重新取一次订阅 */
