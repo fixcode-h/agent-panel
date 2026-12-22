@@ -183,6 +183,8 @@ await step('安装：驱动、ProxiFyre、兜底服务', async () => {
   A.install()
   await jobDone(6 * 60_000)
 })
+// 没装上的话后面每一步都会「漏」，看了也没用
+if (!report.at(-1).ok) process.exit(1)
 
 await step('加静态 IP（先经过订阅节点）和一个程序：它从静态 IP 出去', async () => {
   await A.createSub(lab.subUrl, '')
@@ -228,7 +230,7 @@ await step('程序更新后换了版本号文件夹：还是走代理', () => {
 })
 
 await step('电脑上别的代理软件的端口：名单里的程序连不上，别的程序照常', async () => {
-  const s = createServer((c) => c.end())
+  const s = createServer((c) => c.on('error', () => {}).end())
   await new Promise((r) => s.listen(18999, '127.0.0.1', r))
   process.env.HTTPS_PROXY = 'http://127.0.0.1:18999'
   try {

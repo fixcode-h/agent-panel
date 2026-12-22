@@ -107,7 +107,7 @@ function follow(file: string, step: StepPatch) {
     for (const line of lines.slice(seen)) {
       const [id = '', state = '', detail = ''] = line.split('\t')
       if (state === 'run' || state === 'ok' || state === 'fail' || state === 'skip')
-        step(id, { state, detail: state === 'fail' ? detail : state === 'skip' ? t('已经有了') : '' })
+        step(id, { state, detail: state === 'fail' ? setupErrorText(detail) : state === 'skip' ? t('已经有了') : '' })
     }
     seen = Math.max(seen, lines.length)
     return lines

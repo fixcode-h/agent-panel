@@ -32,6 +32,8 @@ exit $p.ExitCode
 const COMMON = String.raw`
 param([string]$Sid)
 $ErrorActionPreference = 'Stop'
+# a PowerShell 7 parent leaves its own module path behind and 5.1 cannot load those modules
+$env:PSModulePath = Join-Path $PSHOME 'Modules'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $enc = New-Object Text.UTF8Encoding $false
 $log = Join-Path $here 'progress.txt'
