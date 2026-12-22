@@ -9,7 +9,6 @@ export const EN_FRPS: Record<string, string> = {
   'frps 已启动': 'frps started',
   '服务器 frps': 'Server frps',
   '{time} 查的': 'Checked at {time}',
-  '登录服务器现查，不轮询': 'Checked live over SSH, never polled',
   '刷新 frps 状态': 'Refresh frps status',
   '连接端口 {port}': 'Connect port {port}',
   在监听: 'Listening',
@@ -18,21 +17,16 @@ export const EN_FRPS: Record<string, string> = {
   已开: 'On',
   没开: 'Off',
   启动于: 'Started',
-  '服务器上还没有面板装的 frps：点「部署到服务器」装上（只装服务器，本机 frpc 在「远程桌面」卡片里单独启动）':
-    'The panel has not installed frps on this server yet: click "Deploy to server" (server only; start frpc on this computer from the Remote Desktop card)',
   '先在「云服务器」里填好服务器地址': 'Enter the server address under Cloud server first',
   '正在登录服务器查 frps…': 'Signing in to the server to check frps…',
   '输入服务器密码后点刷新，查看 frps 的状态': 'Enter the server password, then refresh to see frps status',
   '更新到 {version}': 'Update to {version}',
-  'frps 日志（最近 {n} 行）': 'frps log (last {n} lines)',
   '停止服务器上的 frps？': 'Stop frps on the server?',
   '停了以后别的电脑连不进来，本机 frpc 也会一直重连，直到再点「启动」。':
     'Other computers cannot connect while it is stopped, and frpc here keeps reconnecting until you click Start again.',
   '有 {n} 个地域的 ECS 没查到（{regions}）：{msg}。点刷新再试':
     'ECS could not be listed in {n} regions ({regions}): {msg}. Refresh to try again',
   '服务器上 {action} frps 失败：{log}': 'Running {action} on frps failed on the server: {log}',
-  '服务器上还没有 frps：本机 frpc 可以先启动，会一直重连，到右边「服务器 frps」里部署好就能连上':
-    'frps is not on the server yet: you can start frpc here now; it keeps reconnecting until you deploy under Server frps on the right',
   '已在「账号授权」里登录阿里云（{account}）：部署和同步时自动放行下面的端口':
     'Signed in to Alibaba Cloud under Accounts ({account}): the ports below are opened automatically on deploy and sync',
   '部署和同步时可以自动按公网 IP 找到实例并放行下面的端口；不配也行，照着规则去控制台手动加':
