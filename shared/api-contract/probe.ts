@@ -43,6 +43,7 @@ import { knowledgeContract as KN } from './knowledge.ts'
 import { commandRulesContract as CR } from './command-rules.ts'
 import { mountsContract as MT } from './mounts.ts'
 import { sharedDocContract as SD } from './shared-doc.ts'
+import { toolsContract as TL } from './tools.ts'
 
 /** 发一个请求、拿回解析好的 JSON（204 时是 undefined）；失败直接抛 */
 export type ProbeFetch = (method: string, url: string, body?: unknown) => Promise<unknown>
@@ -327,6 +328,10 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   await hit(APP.installCurrent)
   await hit(APP.interrupted)
   await hit(APP.restartInterrupted)
+
+  // 小工具「程序走代理」：只读概览和本机程序列表（装组件、改名单会动这台电脑的网络，不在这里碰）
+  await hit(TL.appProxy)
+  await hit(TL.appProxyApps)
 
   return { checked, problems }
 }

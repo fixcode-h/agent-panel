@@ -76,7 +76,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   await p.locator('[data-frp-logs]').getByRole('radio', { name: '服务器 frps' }).click()
   await p.locator('[data-frp-logs="frps"]').waitFor()
   await p.locator('[data-frp-check]').getByRole('button', { name: '连通测试' }).click()
-  await p.locator('[data-frp-check] [data-frp-steps]').waitFor({ timeout: 20000 })
+  await p.locator('[data-frp-check] [data-tool-steps]').waitFor({ timeout: 20000 })
   const maps = p.locator('[data-frp-mapping]')
   const n = await maps.count()
   await p.getByRole('button', { name: '加一条' }).click()

@@ -14,12 +14,29 @@ const TILE: Record<StatusTone, string> = {
 /**
  * 一条链路：几个端点排成一行，端点之间的线表示这一段通没通（远程桌面：别的电脑 → 云服务器 → 这台电脑 → 3389）。
  * 哪一段断了一眼看得到，每个端点自己的操作就放在端点里。children 是 ChainNode 和 ChainLink 交替。
- * 按容器宽度排：宽（≥ 1152px）一行带连线，窄了两列、再窄一列，连线收起来，靠各端点的状态看
+ * 按容器宽度排：宽（≥ 1152px）一行带连线，窄了两列、再窄一列，连线收起来，靠各端点的状态看。
+ * tight：端点里没有按钮、只有两三行字时用（旁边还有一栏列表，放不到 1152px），≥ 768px 就排成一行，手机上也是两列
  */
-export function LinkChain({ className, children }: { className?: string; children: ReactNode }) {
+export function LinkChain({
+  className,
+  tight,
+  children,
+}: {
+  className?: string
+  tight?: boolean
+  children: ReactNode
+}) {
   return (
     <div className={cn('@container min-w-0', className)}>
-      <div className="grid gap-2 @2xl:grid-cols-2 @6xl:flex @6xl:gap-0">{children}</div>
+      <div
+        data-tight={tight || undefined}
+        className={cn(
+          'group/chain grid gap-2',
+          tight ? 'grid-cols-2 @3xl:flex @3xl:gap-0' : '@2xl:grid-cols-2 @6xl:flex @6xl:gap-0',
+        )}
+      >
+        {children}
+      </div>
     </div>
   )
 }
@@ -56,7 +73,11 @@ export function ChainNode({
   return (
     <section
       {...data}
-      className={cn('flex min-w-0 flex-col gap-2 rounded-xl bg-sel/40 p-3.5 @6xl:flex-1 @6xl:basis-0', className)}
+      className={cn(
+        'flex min-w-0 flex-col gap-2 rounded-xl bg-sel/40 p-3.5 @6xl:flex-1 @6xl:basis-0',
+        '@3xl:group-data-[tight]/chain:flex-1 @3xl:group-data-[tight]/chain:basis-0',
+        className,
+      )}
     >
       <div className="flex min-h-8 min-w-0 items-center gap-2.5">
         <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-lg', TILE[tone])}>
@@ -97,7 +118,10 @@ export function ChainLink({ tone, label, title }: { tone: StatusTone; label?: st
       role="img"
       aria-label={title}
       title={title}
-      className="relative hidden h-[60px] w-16 shrink-0 items-center px-1.5 @6xl:flex"
+      className={cn(
+        'relative hidden h-[60px] w-16 shrink-0 items-center px-1.5 @6xl:flex',
+        '@3xl:group-data-[tight]/chain:flex @3xl:group-data-[tight]/chain:w-7 @5xl:group-data-[tight]/chain:w-14',
+      )}
       data-chain-link={tone}
     >
       {label && (

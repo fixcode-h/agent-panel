@@ -1,0 +1,55 @@
+# 小工具「程序走代理」的真机检查：在一次性的 Windows 机器上真的装上驱动、接管组件和兜底服务，
+# 一边让名单里的程序不停发请求，一边关开关、断代理、杀组件，看有没有一条直接连出去的。
+# 单独一个流程：只有改到它的代码才跑，不拖慢平时的检查，也不影响出包。
+name: 程序走代理真机检查
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'server/tools/app-proxy/**'
+      - 'shared/tools/app-proxy/**'
+      - 'scripts/app-proxy/**'
+      - 'server/exec/powershell.ts'
+      - '.github/workflows/app-proxy-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-proxy-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    # 装和卸各一两分钟，检查三四分钟；卡住时快速失败
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/app-proxy/check-windows.mjs
+      # 没过时把接管组件自己的日志和规则留下来看
+      - name: 现场
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-Service AgentPanelNetGuard, ProxiFyreService, NDISRD -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType
+          Get-Content "$env:ProgramFiles\AgentPanel\NetGuard\status.txt", "$env:ProgramFiles\AgentPanel\NetGuard\installed.json" -ErrorAction SilentlyContinue
+          $image = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\ProxiFyreService' -ErrorAction SilentlyContinue).ImagePath
+          if ($image) {
+            $dir = Split-Path -Parent ($image -replace '^"([^"]+)".*$', '$1')
+            Get-ChildItem $dir -Recurse | Select-Object FullName, Length | Format-Table -AutoSize
+            Get-Content (Join-Path $dir 'app-config.json') -ErrorAction SilentlyContinue
+            Get-ChildItem $dir -Recurse -Filter *.log | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
+          }
+          Get-WinEvent -LogName Application, System -MaxEvents 400 -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -match 'NetGuard|ProxiFyre|ndisrd|WinpkFilter|Packet Filter' } |
+            Select-Object -First 30 TimeCreated, Id, Message | Format-List

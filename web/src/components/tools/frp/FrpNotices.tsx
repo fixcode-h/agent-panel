@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { PaneSection } from '../frame/ToolFrame'
-import { FrpSteps } from './FrpSteps'
+import { ToolSteps } from '../frame/ToolSteps'
 import { FrpSyncDiff } from './FrpSyncDiff'
 import { staleLabel } from './frps-view'
 import type { FrpPage } from './use-frp'
@@ -95,7 +95,7 @@ export function FrpNotices({ page, frps }: { page: FrpPage; frps: Frps }) {
           className="last:border-b"
           data-frp-job={job.kind}
         >
-          <FrpSteps steps={job.steps} columns />
+          <ToolSteps steps={job.steps} columns />
           {job.error && <p className="text-body whitespace-pre-line text-danger">{job.error}</p>}
         </PaneSection>
       )}

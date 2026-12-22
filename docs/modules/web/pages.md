@@ -21,3 +21,4 @@
 - 小工具页（`web/src/pages/ToolsPage.tsx`，2026-12-22 重新设计，用户要求铺满整个屏幕）：左边列表 + 右边整块给工具。工具在 `web/src/components/tools/registry.tsx` 登记，`useBadge` 给列表上那一句现状（几个在下、连没连上）。
   - 外框统一用 `tools/frame/ToolFrame.tsx`：一条约 52px 的标题（图标、名字、说明从注册表取，工具只给状态和操作），下面整块由工具自己分栏、自己滚，页面不给外层滚动。分栏用 `ui/split-pane.tsx` 的 `SplitPanes`（按容器宽度切换，窄了上下排），栏内小节用 `PaneSection`（细线分隔，不套圆角卡片；自己是容器，栅格用容器查询），整栏空着用 `PaneEmpty`，「保存到」用 `tools/frame/SaveDirInput.tsx`。
   - 不写 `max-w`：宽屏多出来的地方分给栏，不留在右边。回归：`scripts/ui/16-tools.mjs`（每个工具在 2060 宽时顶到右边和底边、1100 和 390 宽时不横向溢出、分栏能拖能记住、GitHub 下载从贴地址到清空）、`14-frp.mjs`、`15-baidu-pan.mjs`。
+  - 程序走代理（`tools/app-proxy/`，ADR 0111）：没设置完时整页是三步引导 `FirstRun`；之后左栏程序和代理两组、右边详情（`ProgramDetail` / `SubDetail` / `StaticDetail`）。状态文案、颜色都从 `view.ts` 取；整份概览靠推送（`app-proxy`），连接表只在打开那一页时推（`app-proxy-live`）。安装的分步进度和 frp 共用 `frame/ToolSteps.tsx`。

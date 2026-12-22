@@ -150,6 +150,13 @@ export function registerDefaultCommand(fn: (cliId: string) => string | undefined
   defaultCommand = fn
 }
 
+/** 运行时要加的环境变量，排在最后、盖过用户填的：小工具「程序走代理」接管了某个 CLI 时去掉它自带的代理 */
+// 模块状态：运行时，服务端启动时注册一次；网页没有注册
+let runtimeEnv: ((cliId: string) => { key: string; value: string }[]) | undefined
+export function registerCliEnv(fn: (cliId: string) => { key: string; value: string }[]) {
+  runtimeEnv = fn
+}
+
 /** 某个 CLI 的有效设置：没配置过的项用默认值补齐 */
 export function cliSettings(
   settings: Settings,
@@ -187,6 +194,7 @@ export function cliSettings(
       ...[...Object.entries(def?.env ?? {}), ...optionEnv].map(([key, value]) => ({ key, value })),
       ...s.env,
       ...(inject?.env ?? []),
+      ...(runtimeEnv?.(cliId) ?? []),
     ],
     extraArgs: inject ? [...s.extraArgs, ...inject.args] : s.extraArgs,
     // 只有 API 的参数（不含用户追加的）：不带用户参数调用 CLI 的地方也要带上，否则 Codex 找不到 provider

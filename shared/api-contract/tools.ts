@@ -18,6 +18,18 @@ import {
   RdpReport,
 } from '../tools/frp/schema.ts'
 import { PanList, PanOverview, PanSettings, PanShareQuery, PanStart } from '../tools/baidu-pan/schema.ts'
+import {
+  AddPrograms,
+  AddSub,
+  AppCandidates,
+  AppProxyLive,
+  AppProxyOverview,
+  PatchAppProxy,
+  PatchProgram,
+  PatchProxy,
+  ProbeResult,
+  StaticDraft,
+} from '../tools/app-proxy/schema.ts'
 import { endpoint } from './define.ts'
 
 const Empty = z.object({})
@@ -120,4 +132,83 @@ export const toolsContract = {
   panRemove: endpoint({ method: 'DELETE', path: '/tools/baidu-pan/jobs/:id', res: PanOverview }),
   /** 清空结束了的记录，不删文件，在下的、排队的不动 */
   panClear: endpoint({ method: 'POST', path: '/tools/baidu-pan/clear', body: Empty, res: PanOverview }),
+  /** 程序走代理：整份状态（名单、代理、节点、检测结果、接管组件），变化经页面推送 */
+  appProxy: endpoint({ method: 'GET', path: '/tools/app-proxy', res: AppProxyOverview }),
+  /** 总开关、统一出口、拦不拦电脑上别的代理 */
+  appProxyPatch: endpoint({ method: 'PUT', path: '/tools/app-proxy', body: PatchAppProxy, res: AppProxyOverview }),
+  /** 装接管组件和驱动：马上返回，进度经推送；会弹一次 Windows 的管理员确认 */
+  appProxyInstall: endpoint({ method: 'POST', path: '/tools/app-proxy/install', res: AppProxyOverview }),
+  appProxyUninstall: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/uninstall',
+    res: AppProxyOverview,
+  }),
+  appProxyClearJob: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/job/clear',
+    res: AppProxyOverview,
+  }),
+  /** 「添加程序」的名单：Agent、本机装的第三方程序、正在运行的 */
+  appProxyApps: endpoint({ method: 'GET', path: '/tools/app-proxy/apps', res: AppCandidates }),
+  /** 一批程序的图标，按路径给；取图标慢，和名单分开要 */
+  appProxyIcons: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/apps/icons',
+    body: z.object({ files: z.array(z.string().max(1000)).max(400) }),
+    res: z.record(z.string(), z.string()),
+  }),
+  appProxyAddPrograms: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/programs',
+    body: AddPrograms,
+    res: AppProxyOverview,
+  }),
+  appProxyPatchProgram: endpoint({
+    method: 'PUT',
+    path: '/tools/app-proxy/programs/:id',
+    body: PatchProgram,
+    res: AppProxyOverview,
+  }),
+  /** 移出名单：恢复直接上网 */
+  appProxyRemoveProgram: endpoint({ method: 'DELETE', path: '/tools/app-proxy/programs/:id', res: AppProxyOverview }),
+  appProxyAddSub: endpoint({ method: 'POST', path: '/tools/app-proxy/subs', body: AddSub, res: AppProxyOverview }),
+  appProxyAddStatic: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/statics',
+    body: StaticDraft,
+    res: AppProxyOverview,
+  }),
+  /** 试一个静态 IP，不保存；id 给了表示在改已有的，密码留空就用存着的 */
+  appProxyProbe: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/statics/probe',
+    body: z.object({ draft: StaticDraft, id: z.string().max(16).default('') }),
+    res: ProbeResult,
+  }),
+  appProxyPatchProxy: endpoint({
+    method: 'PUT',
+    path: '/tools/app-proxy/proxies/:id',
+    body: PatchProxy,
+    res: AppProxyOverview,
+  }),
+  appProxyRemoveProxy: endpoint({ method: 'DELETE', path: '/tools/app-proxy/proxies/:id', res: AppProxyOverview }),
+  /** 重新检测：测速、核对出口 IP */
+  appProxyCheck: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/proxies/:id/check',
+    res: AppProxyOverview,
+  }),
+  /** 重新取一次订阅 */
+  appProxyRefreshSub: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/proxies/:id/refresh',
+    res: AppProxyOverview,
+  }),
+  /** 开始 / 不再看连接表：之后一秒一次只推给这个页面（conn 是页面事件流的连接 id） */
+  appProxyLive: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/live',
+    body: z.object({ conn: z.string().min(1).max(100), on: z.boolean() }),
+    res: AppProxyLive,
+  }),
 }
