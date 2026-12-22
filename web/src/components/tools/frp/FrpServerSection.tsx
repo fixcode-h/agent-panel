@@ -5,9 +5,9 @@ import { toolsContract as C } from '@shared/api-contract/tools'
 import type { FrpAuth, FrpLoginResult, FrpProvider } from '@shared/tools/frp/schema'
 import { call } from '@/lib/api/call'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Field, Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
+import { PaneSection } from '../frame/ToolFrame'
 import { FrpAliyunPicker } from './FrpAliyunPicker'
 import type { FrpPage } from './use-frp'
 
@@ -22,8 +22,8 @@ const num = (s: string, fallback: number) => {
   return Number.isFinite(n) ? n : fallback
 }
 
-/** 云服务器：地址、SSH 登录方式、测试登录。部署、同步和 frps 的状态在 FrpsCard */
-export function FrpServerCard({ page }: { page: FrpPage }) {
+/** 云服务器：地址、SSH 登录方式、测试登录。部署、同步和 frps 的启停在顶上的链路里（FrpChain） */
+export function FrpServerSection({ page }: { page: FrpPage }) {
   const { data, draft, patch, busy, run, password, setPassword } = page
   const [login, setLogin] = useState<FrpLoginResult | null>(null)
   // 测试登录的结果是当时的样子：部署完（部署时间变了）就收起，不再显示「还没装 frps」这种旧结论
@@ -49,12 +49,11 @@ export function FrpServerCard({ page }: { page: FrpPage }) {
     })
 
   return (
-    <Card padding="lg" className="flex flex-col gap-5" data-frp-server>
-      <div className="flex flex-wrap items-center gap-3">
-        <h3 className="text-heading font-semibold">{t('云服务器')}</h3>
-        <span className="text-caption text-subtle">{t('地址和登录方式')}</span>
+    <PaneSection
+      title={t('云服务器')}
+      hint={t('地址和登录方式')}
+      actions={
         <Segmented<FrpProvider>
-          className="ml-auto"
           size="sm"
           label={t('云服务器类型')}
           value={draft.provider}
@@ -64,10 +63,12 @@ export function FrpServerCard({ page }: { page: FrpPage }) {
             { id: 'linux', label: t('其他 Linux 服务器') },
           ]}
         />
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-[2fr_1fr_1fr]">
-        <Field label={t('公网 IP 或域名')}>
+      }
+      className="gap-4"
+      data-frp-server=""
+    >
+      <div className="grid grid-cols-2 gap-4 @md:grid-cols-[2fr_1fr_1fr]">
+        <Field label={t('公网 IP 或域名')} className="col-span-2 @md:col-span-1">
           <Input
             value={draft.host}
             onChange={(e) => patch((c) => ({ ...c, host: e.target.value.trim() }))}
@@ -180,6 +181,6 @@ export function FrpServerCard({ page }: { page: FrpPage }) {
         </Button>
         {!pwReady && draft.host && <span className="text-caption text-warning">{t('要登录服务器，请先输入密码')}</span>}
       </div>
-    </Card>
+    </PaneSection>
   )
 }

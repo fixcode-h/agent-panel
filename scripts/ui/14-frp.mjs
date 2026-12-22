@@ -3,7 +3,7 @@
  *
  * 拦住用户 2026-12-22 报的两件事（以前只在演示后端上点过，真服务端上没人点过这一页）：
  * - 本机 frpc 的「启动 / 部署客户端」不看面板有没有记下部署过：没部署也能点（远端没装 frpc 自己重连）
- * - 「服务器 frps」卡片不靠部署记录决定显示什么：填了服务器就去查，查不到时显示「查不到」和原因，
+ * - 「云服务器」那一段不靠部署记录决定显示什么：填了服务器就去查，查不到时显示「查不到」和原因，
  *   不再一律显示「没部署 / 部署到服务器」；查不到不算接口错误，页面不弹重复的报错
  * - 阿里云卡片：CLI 没登录时先引导去「账号授权」，AccessKey 只是折叠的备用（登录了就不显示）
  * 服务器用本机一个没人听的端口：SSH 马上被拒，不出网。不点「启动」：那会去 GitHub 下载 frpc
@@ -63,8 +63,26 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
     .catch(() => errors.push('frp：SSH 连不上时 frps 卡片没有显示「查不到」'))
   if (await frps.locator('[data-frps-state="没部署"]').count()) errors.push('frp：查不到时误显示成「没部署」')
   if (await frps.locator('[data-frp-deploy]').count()) errors.push('frp：查不到 frps 时不该给「部署到服务器」按钮')
-  if (await status.locator('[data-frp-frps-missing]').count()) errors.push('frp：查不到时不该提示服务器上没有 frps')
+  if (await p.locator('[data-frp-frps-missing]').count()) errors.push('frp：查不到时不该提示服务器上没有 frps')
   if (await p.locator('[data-sonner-toast][data-type="error"]').count())
     errors.push('frp：查不到 frps 时还弹了一条报错提示')
+  // 原因写在链路下面那一条里，不用去别处找
+  if (!(await p.locator('[data-frps-error]').innerText()).trim()) errors.push('frp：查不到 frps 时没写原因')
   await check(p, 'frp-查不到frps')
+
+  // 链路和操作：要连的地址、复制、日志切换、连通测试、加映射再撤销
+  if ((await p.locator('[data-frp-address]').innerText()) !== '127.0.0.1:33890') errors.push('frp：要连的地址不对')
+  await p.locator('[data-frp-peer]').getByRole('button', { name: '复制地址' }).click()
+  await p.locator('[data-frp-logs]').getByRole('radio', { name: '服务器 frps' }).click()
+  await p.locator('[data-frp-logs="frps"]').waitFor()
+  await p.locator('[data-frp-check]').getByRole('button', { name: '连通测试' }).click()
+  await p.locator('[data-frp-check] [data-frp-steps]').waitFor({ timeout: 20000 })
+  const maps = p.locator('[data-frp-mapping]')
+  const n = await maps.count()
+  await p.getByRole('button', { name: '加一条' }).click()
+  await maps.nth(n).getByRole('textbox', { name: '名称' }).fill('开发站')
+  await check(p, 'frp-加映射没保存')
+  await p.locator('[data-unsaved-bar]').getByRole('button', { name: '撤销' }).click()
+  await p.locator('[data-unsaved-bar]').waitFor({ state: 'detached' })
+  if ((await maps.count()) !== n) errors.push('frp：撤销后加的映射还在')
 })

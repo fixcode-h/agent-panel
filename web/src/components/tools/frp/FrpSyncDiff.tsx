@@ -6,6 +6,7 @@ import { call } from '@/lib/api/call'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/status-pill'
+import { PaneSection } from '../frame/ToolFrame'
 import type { FrpPage } from './use-frp'
 
 /**
@@ -27,8 +28,28 @@ export function FrpSyncDiff({ page, onClose }: { page: FrpPage; onClose: () => v
     return null
   }
   return (
-    <div className="flex flex-col gap-3 rounded-lg bg-sel/30 p-4" data-frp-sync-diff>
-      <span className="text-body font-medium">{t('同步前对比')}</span>
+    <PaneSection
+      title={t('同步前对比')}
+      hint={diff && !diff.changed && t('参数没有变化，同步只会重启服务器上的 frps')}
+      actions={
+        <>
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            {t('取消')}
+          </Button>
+          <Button
+            size="sm"
+            disabled={!diff || !!page.busy}
+            onClick={() =>
+              void page.run('sync', (pw) => call(C.frpSync, { body: pw }).then(page.setData)).then(() => onClose())
+            }
+          >
+            {diff?.uploadBinary ? t('上传新版本并同步') : t('同步')}
+          </Button>
+        </>
+      }
+      className="last:border-b"
+      data-frp-sync-diff=""
+    >
       {!diff ? (
         <span className="flex items-center gap-2 text-body text-muted">
           <Spinner className="text-run" />
@@ -39,48 +60,33 @@ export function FrpSyncDiff({ page, onClose }: { page: FrpPage; onClose: () => v
           {diff.missing && (
             <p className="text-body text-warning">{t('服务器上读不到 frps 配置，同步会按本机参数重新写一份')}</p>
           )}
-          <table className="w-full text-body">
-            <thead>
-              <tr className="text-left text-xs text-muted">
-                <th className="py-1 pr-3 font-normal">{t('项')}</th>
-                <th className="py-1 pr-3 font-normal">{t('服务器上')}</th>
-                <th className="py-1 font-normal">{t('同步后')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {diff.rows.map((r) => (
-                <tr key={r.key} className={cn(r.changed && 'text-accent-text')} data-changed={r.changed || undefined}>
-                  <td className="py-1 pr-3">{r.label}</td>
-                  <td className="py-1 pr-3 font-mono">{r.server || '—'}</td>
-                  <td className="py-1 font-mono">{r.local}</td>
+          <div className="flex flex-col gap-x-10 gap-y-3 @4xl:flex-row">
+            <table className="w-full text-body @4xl:flex-1">
+              <thead>
+                <tr className="text-left text-xs text-muted">
+                  <th className="py-1 pr-3 font-normal">{t('项')}</th>
+                  <th className="py-1 pr-3 font-normal">{t('服务器上')}</th>
+                  <th className="py-1 font-normal">{t('同步后')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {diff.newRules.length > 0 && (
-            <p className="text-caption whitespace-pre-line text-muted">
-              {t('安全组还要放行：\n{rules}', { rules: diff.newRules.join('\n') })}
-            </p>
-          )}
-          {!diff.changed && (
-            <p className="text-caption text-subtle">{t('参数没有变化，同步只会重启服务器上的 frps')}</p>
-          )}
+              </thead>
+              <tbody>
+                {diff.rows.map((r) => (
+                  <tr key={r.key} className={cn(r.changed && 'text-accent-text')} data-changed={r.changed || undefined}>
+                    <td className="py-1 pr-3">{r.label}</td>
+                    <td className="py-1 pr-3 font-mono">{r.server || '—'}</td>
+                    <td className="py-1 font-mono">{r.local}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {diff.newRules.length > 0 && (
+              <p className="shrink-0 text-caption whitespace-pre-line text-muted @4xl:max-w-sm">
+                {t('安全组还要放行：\n{rules}', { rules: diff.newRules.join('\n') })}
+              </p>
+            )}
+          </div>
         </>
       )}
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" size="sm" onClick={onClose}>
-          {t('取消')}
-        </Button>
-        <Button
-          size="sm"
-          disabled={!diff || !!page.busy}
-          onClick={() =>
-            void page.run('sync', (pw) => call(C.frpSync, { body: pw }).then(page.setData)).then(() => onClose())
-          }
-        >
-          {diff?.uploadBinary ? t('上传新版本并同步') : t('同步')}
-        </Button>
-      </div>
-    </div>
+    </PaneSection>
   )
 }

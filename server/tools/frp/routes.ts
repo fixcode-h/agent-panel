@@ -21,6 +21,7 @@ import {
   clearJob,
   currentJob,
   endJob,
+  frpc,
   overview,
   push,
   refreshAliyunCli,
@@ -68,6 +69,7 @@ export function frpApi() {
     refreshAliyunCli()
     return c.json(await overview())
   })
+  app.get(C.frpcState.path, (c) => c.json({ state: frpc.state }))
   app.put(C.frpSave.path, async (c) => {
     const body = C.frpSave.body.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: t('配置格式不对') }, 400)
