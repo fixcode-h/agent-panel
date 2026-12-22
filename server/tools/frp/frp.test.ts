@@ -81,4 +81,8 @@ test('frps 状态：解析查询脚本的输出（装着、跑着、在听），
   // 程序文件不在、或者没有版本记录：当成没装
   const none = parseStatus('BIN=0\nVER=\nACTIVE=inactive\nAGENT_PANEL_LOG\n-- No entries --')
   assert.deepEqual([none.installed, none.version, none.active, none.log], [false, '', '', []])
+  // 输出开头被截掉（没有 BIN= 行）：当成查不到，不当成没装——以前因此清掉了部署记录
+  const cut = parseStatus(out.slice(out.indexOf('LISTEN=')))
+  assert.ok(cut.error)
+  assert.equal(cut.installed, false)
 })
