@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react'
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { cn } from '@/lib/utils'
 import { local } from '@/lib/prefs'
@@ -82,6 +82,7 @@ export const PANE_FILL_H = 'min-h-0 lg:flex-1'
  * paneRef 指向被拖的那一栏：开始拖时量它现在的实际宽度（默认值可能是百分比）。
  * side：被拖的栏在拖动条哪一边；在右边（例如控制台的变量栏）往左拖变宽。
  * reserve：同一行里其他东西至少要留的宽度，拖动上限 = 容器内宽 - reserve，和 CSS 上限算法一致。
+ * show：什么时候出现（默认窗口 lg 以上）；按容器宽度分栏的（下面的 SplitPanes）传容器查询的类。
  */
 export function SplitHandle({
   pane,
@@ -89,12 +90,14 @@ export function SplitHandle({
   side = 'left',
   reserve,
   edge,
+  show = 'lg:block',
 }: {
   pane: Pane
   paneRef: { current: HTMLElement | null }
   side?: 'left' | 'right'
   reserve: () => number
   edge?: boolean
+  show?: string
 }) {
   const start = useRef<{ x: number; w: number; max: number } | null>(null)
   // 竖向（上下分栏）：side=left 表示被拖的块在拖动条上面，往下拖变高；right 表示在下面，往上拖变高
@@ -160,8 +163,8 @@ export function SplitHandle({
         edge
           ? 'absolute inset-y-0 -right-[3px] z-20 hidden w-[6px] md:block'
           : y
-            ? 'relative z-10 -my-[3px] hidden h-[7px] shrink-0 self-stretch lg:block'
-            : 'relative z-10 -mx-[3px] hidden w-[7px] shrink-0 self-stretch lg:block',
+            ? cn('relative z-10 -my-[3px] hidden h-[7px] shrink-0 self-stretch', show)
+            : cn('relative z-10 -mx-[3px] hidden w-[7px] shrink-0 self-stretch', show),
       )}
     >
       <span
@@ -176,6 +179,97 @@ export function SplitHandle({
       />
       {/* 拖动时盖一层透明遮罩：鼠标经过属性表、截图时不丢事件，光标也一直是拖动箭头 */}
       {pane.dragging && <span className={cn('fixed inset-0 z-50', cursor)} />}
+    </div>
+  )
+}
+
+/** 容器多宽时左右排（Tailwind 要看得到完整类名，所以按档写死）：md 768px、lg 1024px、xl 1280px */
+const SPLIT_AT = {
+  md: {
+    row: '@3xl:flex-row @3xl:overflow-hidden',
+    col: '@3xl:overflow-y-auto',
+    fill: '@3xl:min-w-0 @3xl:flex-1',
+    fixed: '@3xl:w-(--pane-w) @3xl:max-w-(--pane-max) @3xl:border-0',
+    handle: '@3xl:block',
+  },
+  lg: {
+    row: '@5xl:flex-row @5xl:overflow-hidden',
+    col: '@5xl:overflow-y-auto',
+    fill: '@5xl:min-w-0 @5xl:flex-1',
+    fixed: '@5xl:w-(--pane-w) @5xl:max-w-(--pane-max) @5xl:border-0',
+    handle: '@5xl:block',
+  },
+  xl: {
+    row: '@7xl:flex-row @7xl:overflow-hidden',
+    col: '@7xl:overflow-y-auto',
+    fill: '@7xl:min-w-0 @7xl:flex-1',
+    fixed: '@7xl:w-(--pane-w) @7xl:max-w-(--pane-max) @7xl:border-0',
+    handle: '@7xl:block',
+  },
+} as const
+
+/**
+ * 铺满父元素的两栏：一栏定宽（能拖、记在本机、双击恢复），另一栏占满剩下的宽度；栏之间一道细线，各栏自己滚。
+ * 按父元素的宽度而不是窗口宽度切换（左边可能还有侧栏和列表）：窄了上下排、整块滚。
+ * 要三栏就在 children 里再套一个。父元素要是 flex 列（SplitPanes 自己占满 flex-1）
+ */
+export function SplitPanes({
+  id,
+  at = 'lg',
+  side = 'right',
+  size,
+  min,
+  mainMin,
+  pane: content,
+  paneClassName,
+  className,
+  children,
+}: {
+  /** 宽度记在本机用的键，发布后不改 */
+  id: string
+  at?: keyof typeof SPLIT_AT
+  /** 定宽的那一栏在哪边 */
+  side?: 'left' | 'right'
+  /** 定宽那一栏没拖过时的宽度（可以是百分比） */
+  size: string
+  min: number
+  /** 占满的那一栏至少留多宽，拖动时不会把它挤没 */
+  mainMin: number
+  /** 定宽那一栏的内容 */
+  pane: ReactNode
+  paneClassName?: string
+  className?: string
+  /** 占满的那一栏 */
+  children: ReactNode
+}) {
+  const pane = usePane(id, size, min)
+  const ref = useRef<HTMLDivElement>(null)
+  const c = SPLIT_AT[at]
+  const fixed = (
+    <div
+      ref={ref}
+      style={pane.style(`calc(100% - ${mainMin}px)`)}
+      className={cn(
+        'flex min-w-0 shrink-0 flex-col',
+        side === 'left' ? 'border-b' : 'border-t',
+        c.col,
+        c.fixed,
+        paneClassName,
+      )}
+    >
+      {content}
+    </div>
+  )
+  const handle = <SplitHandle pane={pane} paneRef={ref} side={side} reserve={() => mainMin} show={c.handle} />
+  return (
+    <div className={cn('@container flex min-h-0 min-w-0 flex-1 flex-col', className)}>
+      <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col md:overflow-y-auto', c.row)} data-split-panes={id}>
+        {side === 'left' && fixed}
+        {side === 'left' && handle}
+        <div className={cn('flex min-w-0 shrink-0 flex-col', c.col, c.fill)}>{children}</div>
+        {side === 'right' && handle}
+        {side === 'right' && fixed}
+      </div>
     </div>
   )
 }

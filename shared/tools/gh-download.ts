@@ -126,6 +126,34 @@ export function downloadCandidates(url: string, sources: GithubSourceSetting[]):
   return out
 }
 
+/** 只用来判断「哪些来源能下文件」的样例：Release 附件和仓库里的单个文件，两类地址能走的来源不一样 */
+const SAMPLE_RELEASE = 'https://github.com/o/r/releases/download/v1/a.zip'
+const SAMPLE_FILE = 'https://raw.githubusercontent.com/o/r/main/a.txt'
+
+/** 来源列表里的一行：贴了地址时带上换来源后的地址，不适用时 url 为空 */
+export interface DownloadSourceRow {
+  key: string
+  label: string
+  enabled: boolean
+  /** 只能下仓库里的单个文件（GitHub API、jsDelivr），Release 附件和源码包走不了 */
+  fileOnly: boolean
+  url?: string
+}
+
+/** 能用来下载的全部来源，按设置里的顺序；还没贴地址也列得出来，页面上先选好来源再贴 */
+export function downloadSourceRows(sources: GithubSourceSetting[], url = ''): DownloadSourceRow[] {
+  const release = downloadCandidates(SAMPLE_RELEASE, sources)
+  const mine = url ? downloadCandidates(url, sources) : []
+  // 单个文件能走的来源最全，按它的顺序列
+  return downloadCandidates(SAMPLE_FILE, sources).map((c) => ({
+    key: c.key,
+    label: c.label,
+    enabled: c.enabled,
+    fileOnly: !release.some((r) => r.key === c.key),
+    url: mine.find((m) => m.key === c.key)?.url,
+  }))
+}
+
 /** 按用户的选择挑要试的来源：自动 = 打开的全部按顺序；指定了就只用那一个（关着的也行，是用户点名的） */
 export function pickCandidates(list: DownloadCandidate[], pick: string) {
   if (pick === AUTO_SOURCE) return list.filter((c) => c.enabled)

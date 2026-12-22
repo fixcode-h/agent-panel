@@ -117,8 +117,6 @@ export const EN_FRP: Record<string, string> = {
   '有未保存的修改：保存后，参数要「同步参数」才到服务器，映射重连后生效':
     'Unsaved changes: after saving, server settings need "Sync settings"; mappings apply on reconnect',
   '远程桌面（frp）': 'Remote Desktop (frp)',
-  '经自己的云服务器，让别的电脑用远程桌面连进这台电脑':
-    'Let other computers connect to this one over Remote Desktop through your own cloud server',
   '还没填云服务器的公网 IP': "The server's public IP is not filled in",
   端口段的开始不能大于结束: "The range start can't be greater than the end",
   '端口段最多 1000 个端口': 'The port range can have at most 1000 ports',
@@ -255,4 +253,5 @@ export const EN_FRP: Record<string, string> = {
   '服务器用户不是 root，改服务器配置要用 sudo：请输入一次密码':
     "The server user isn't root, so changes need sudo: enter the password once",
   '往服务器装面板密钥失败：{log}': 'Installing the panel key on the server failed: {log}',
+  '经云服务器，从别的电脑连进这台': 'Reach this computer from elsewhere through your server',
 }

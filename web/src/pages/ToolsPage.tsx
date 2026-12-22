@@ -1,12 +1,13 @@
 import { Suspense, useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { useNav } from '@/lib/data'
+import { cn } from '@/lib/utils'
 import { ListEmpty, ListItem, ListPane } from '@/components/layout/ListPane'
-import { Detail, DetailHeader } from '@/components/layout/Detail'
-import { TOOLS } from '@/components/tools/registry'
+import { ToolCtx, ToolFrame } from '@/components/tools/frame/ToolFrame'
+import { TOOLS, type ToolBadge, type ToolDef } from '@/components/tools/registry'
 
 /**
- * 「小工具」页：左边是工具列表（可拖边调宽，记在本机），右边是选中工具自己的界面。
+ * 「小工具」页：左边是工具列表（可拖边调宽，记在本机），右边整块铺满、是选中工具自己的界面（外框用 ToolFrame）。
  * 工具从注册表（web/src/components/tools/registry.tsx）来，加工具不用改这一页。
  */
 export function ToolsPage() {
@@ -31,6 +32,7 @@ export function ToolsPage() {
         hideNew
         compact
         resizeKey="tools"
+        width={256}
         query={query}
         onQuery={setQuery}
         placeholder={t('搜索工具')}
@@ -39,43 +41,68 @@ export function ToolsPage() {
           <ListEmpty>{t('没有符合的工具。')}</ListEmpty>
         ) : (
           list.map((x) => (
-            <ListItem
-              key={x.id}
-              compact
-              selected={tool?.id === x.id}
-              onClick={() => go({ page: 'tools', id: x.id })}
-              leading={<x.icon className="h-4 w-4 shrink-0 text-accent-text" />}
-              title={x.label()}
-              subtitle={x.desc()}
-              monoSubtitle={false}
-            />
+            <ToolRow key={x.id} tool={x} selected={tool?.id === x.id} onClick={() => go({ page: 'tools', id: x.id })} />
           ))
         )}
       </ListPane>
       {tool && (
-        <Detail
-          header={
-            <DetailHeader
-              compact
-              quietSave
-              leading={
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text">
-                  <tool.icon className="h-5 w-5" />
-                </span>
-              }
-              title={tool.label()}
-              subtitle={tool.desc()}
-              save={{ status: 'idle', error: '' }}
-              actions={null}
-            />
-          }
-          body={
-            <Suspense fallback={<p className="px-4 py-6 text-body text-subtle md:px-8">{t('读取中…')}</p>}>
-              <tool.Component key={tool.id} />
-            </Suspense>
-          }
-        />
+        <ToolCtx.Provider value={tool}>
+          <Suspense
+            fallback={
+              <ToolFrame>
+                <p className="px-4 py-6 text-body text-subtle md:px-5">{t('读取中…')}</p>
+              </ToolFrame>
+            }
+          >
+            <tool.Component key={tool.id} />
+          </Suspense>
+        </ToolCtx.Provider>
       )}
     </>
+  )
+}
+
+const DOT: Record<ToolBadge['tone'], string> = {
+  run: 'bg-run',
+  ok: 'bg-success',
+  wait: 'bg-warning',
+  err: 'bg-danger',
+  idle: 'bg-subtle',
+}
+const noBadge = () => null
+
+/** 列表里一行：有正在进行的事（几个在下、远程桌面通着）时第二行写它，没有就写工具的说明 */
+function ToolRow({ tool, selected, onClick }: { tool: ToolDef; selected: boolean; onClick: () => void }) {
+  // 注册表是固定的，同一行一直是同一个工具，钩子不会换来换去
+  const useBadge = tool.useBadge ?? noBadge
+  const badge = useBadge()
+  return (
+    <ListItem
+      compact
+      selected={selected}
+      onClick={onClick}
+      leading={
+        <span
+          className={cn(
+            'grid h-8 w-8 shrink-0 place-items-center rounded-lg',
+            selected ? 'bg-accent-soft text-accent-text' : 'bg-sel text-muted',
+          )}
+        >
+          <tool.icon className="h-4 w-4" />
+        </span>
+      }
+      title={tool.label()}
+      subtitle={
+        badge ? (
+          <span className="flex min-w-0 items-center gap-1.5" data-tool-badge={badge.tone}>
+            <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', DOT[badge.tone])} />
+            <span className="truncate">{badge.text}</span>
+          </span>
+        ) : (
+          tool.desc()
+        )
+      }
+      monoSubtitle={false}
+    />
   )
 }

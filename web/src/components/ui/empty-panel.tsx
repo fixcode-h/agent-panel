@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /** 空态的上下留白：各处历史尺寸不同，按档位取，默认 lg（px-4 py-8） */
@@ -44,4 +45,31 @@ export function EmptyPanel({
     )
   if (as === 'div') return <div className={cls}>{children}</div>
   return <p className={cls}>{children}</p>
+}
+
+/**
+ * 填满一栏的空态：图标、标题、说明居中，占满父元素剩下的高度（父元素要是 flex 列）。
+ * 整栏都空着时用它；一段内容里的小空态用上面的 EmptyPanel
+ */
+export function PaneEmpty({
+  icon: Icon,
+  title,
+  className,
+  children,
+}: {
+  icon: LucideIcon
+  title: string
+  className?: string
+  /** 标题下面的说明，可以带按钮、示例 */
+  children?: ReactNode
+}) {
+  return (
+    <div className={cn('flex min-h-[260px] flex-1 flex-col items-center justify-center p-8 text-center', className)}>
+      <span className="grid h-12 w-12 place-items-center rounded-xl bg-accent-soft text-accent-text">
+        <Icon className="h-6 w-6" />
+      </span>
+      <h3 className="mt-4 text-heading font-semibold">{title}</h3>
+      {children && <div className="mt-2 max-w-xl text-body leading-relaxed text-muted">{children}</div>}
+    </div>
+  )
 }

@@ -1,5 +1,7 @@
 import { t } from '@shared/i18n'
+import { cn } from '@/lib/utils'
 import { UnsavedBar } from '@/components/ui/unsaved-bar'
+import { ToolFrame } from '../frame/ToolFrame'
 import { FrpAliyunCard } from './FrpAliyunCard'
 import { FrpCheckCard } from './FrpCheckCard'
 import { FrpParamsCard } from './FrpParamsCard'
@@ -15,33 +17,43 @@ import { useFrp } from './use-frp'
  */
 export function FrpTool() {
   const page = useFrp()
-  if (page.error)
-    return <p className="px-4 py-6 text-body text-warning md:px-8">{t('读取失败：{error}', { error: page.error })}</p>
-  if (!page.data || !page.draft) return <p className="px-4 py-6 text-body text-subtle md:px-8">{t('读取中…')}</p>
+  if (page.error || !page.data || !page.draft)
+    return (
+      <ToolFrame>
+        <p className={cn('px-4 py-6 text-body md:px-5', page.error ? 'text-warning' : 'text-subtle')}>
+          {page.error ? t('读取失败：{error}', { error: page.error }) : t('读取中…')}
+        </p>
+      </ToolFrame>
+    )
   return (
-    <div className="@container flex max-w-[1320px] flex-col gap-6 px-4 pt-6 pb-10 md:px-8 md:pt-7" data-frp-tool>
-      {/* 宽屏两栏（用户 2026-12-11：页面很宽却只用了一窄条），按内容区宽度（容器查询，≥ 1024px）而不是窗口宽度切：左边本机这头（frpc、映射、检查），
+    <ToolFrame>
+      <div
+        className="@container flex min-h-0 flex-1 flex-col gap-6 px-4 pt-5 pb-10 md:overflow-y-auto md:px-5"
+        data-frp-tool
+      >
+        {/* 宽屏两栏（用户 2026-12-11：页面很宽却只用了一窄条），按内容区宽度（容器查询，≥ 1024px）而不是窗口宽度切：左边本机这头（frpc、映射、检查），
           右边服务器那头（frps、连接、安全组）；各自一列往下排，不按行对齐，免得短卡片下面留空 */}
-      <div className="grid items-start gap-6 @5xl:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-6">
-          <FrpStatusCard page={page} />
-          <FrpParamsCard page={page} />
-          <FrpCheckCard page={page} />
+        <div className="grid items-start gap-6 @5xl:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-6">
+            <FrpStatusCard page={page} />
+            <FrpParamsCard page={page} />
+            <FrpCheckCard page={page} />
+          </div>
+          <div className="flex min-w-0 flex-col gap-6">
+            <FrpsCard page={page} />
+            <FrpServerCard page={page} />
+            {page.draft.provider === 'aliyun' && <FrpAliyunCard page={page} />}
+          </div>
         </div>
-        <div className="flex min-w-0 flex-col gap-6">
-          <FrpsCard page={page} />
-          <FrpServerCard page={page} />
-          {page.draft.provider === 'aliyun' && <FrpAliyunCard page={page} />}
-        </div>
+        {page.dirty && (
+          <UnsavedBar
+            text={t('有未保存的修改：保存后，参数要「同步参数」才到服务器，映射重连后生效')}
+            onReset={page.reset}
+            onSave={() => void page.saveNow()}
+            busy={page.busy === 'save'}
+          />
+        )}
       </div>
-      {page.dirty && (
-        <UnsavedBar
-          text={t('有未保存的修改：保存后，参数要「同步参数」才到服务器，映射重连后生效')}
-          onReset={page.reset}
-          onSave={() => void page.saveNow()}
-          busy={page.busy === 'save'}
-        />
-      )}
-    </div>
+    </ToolFrame>
   )
 }

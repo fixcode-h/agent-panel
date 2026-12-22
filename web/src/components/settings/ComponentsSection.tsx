@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { MenuSpecimen } from '@/components/ui/item-menu'
 import { LoadingMaskSpecimen } from '@/components/ui/loading-mask'
 import { CodeFieldSpecimen } from '@/components/ui/code-field'
+import { EmptyPanelSpecimen, PanesSpecimen } from './PanesSpecimen'
 import { RefSectionSpecimen } from './RefSectionSpecimen'
 import { SourceLinkSpecimen } from './SourceLinkSpecimen'
 import { RowListSpecimen } from '@/components/ui/row-list'
@@ -48,7 +49,6 @@ import { Sheet } from '@/components/ui/sheet'
 import { StatTile } from '@/components/ui/stat-tile'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ContextRing } from '@/components/ui/context-ring'
-import { EmptyPanel } from '@/components/ui/empty-panel'
 import { FlowStrip } from '@/components/ui/flow-strip'
 import { InlineChip } from '@/components/ui/inline-chip'
 import { MessageChip } from '@/components/chat/AttachmentView'
@@ -657,9 +657,10 @@ export function ComponentsSection({ value, onChange }: { value: Appearance; onCh
       <PluginSpecimens Specimen={Specimen} />
       <Group title={t('空状态')}>
         <Specimen name="EmptyPanel" tune={['empty']}>
-          <EmptyPanel size="md" className="w-full max-w-md">
-            {t('还没有计划')}
-          </EmptyPanel>
+          <EmptyPanelSpecimen />
+        </Specimen>
+        <Specimen name="SplitPanes · PaneSection · PaneEmpty">
+          <PanesSpecimen />
         </Specimen>
       </Group>
       <Group title={t('滚动条')}>
