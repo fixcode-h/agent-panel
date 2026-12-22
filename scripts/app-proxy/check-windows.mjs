@@ -105,11 +105,21 @@ const count = (rows, from, to = Infinity) => {
   return n
 }
 
+/** 连不上的都是什么原因，各几条 */
+const reasons = (rows) => {
+  const n = {}
+  for (const x of rows) n[x.why || x.r] = (n[x.why || x.r] ?? 0) + 1
+  return n
+}
+
 // —— 记账 ——
 
 const report = []
-async function step(name, fn) {
+/** 连着三步没过，多半是同一个毛病，后面每步都要等满超时：跳到卸载，早点看日志 */
+const stuck = () => report.length > 3 && report.slice(-3).every((r) => !r.ok)
+async function step(name, fn, always = false) {
   const at = Date.now()
+  if (!always && stuck()) return void report.push({ ok: false, name, note: '前面连着三步没过，没跑' })
   try {
     const note = (await fn()) ?? ''
     report.push({ ok: true, name, note })
@@ -118,6 +128,7 @@ async function step(name, fn) {
     report.push({ ok: false, name, note: e.message })
     console.log(`✗ ${name}：${e.message}`)
     console.log(`   兜底：${guardStatus()}`)
+    console.log(`   最近 30 条：${JSON.stringify(reasons(listed?.rows.slice(-30) ?? []))}`)
     console.log(
       `   ${sh('sc.exe', 'query', GUARD).match(/STATE.*/)?.[0]} ${sh('sc.exe', 'query', ENGINE).match(/STATE.*/)?.[0]}`,
     )
@@ -232,8 +243,15 @@ await step('加静态 IP（先经过订阅节点）和一个程序：它从静�
   ids.static = o.config.exit
   ids.listed = o.config.programs[0].id
   await until('状态变成走代理', async () => (await state(ids.listed)) === 'on')
-  const r = await ask(LISTED, 'once')
-  assert.equal(r.r, 'proxy', JSON.stringify(r))
+  const at = Date.now()
+  const got = []
+  // 刚装完驱动时网卡会重新接一次，头一两条可能连不上：记下来，不许是直连
+  await until('走上代理', async () => {
+    got.push(await ask(LISTED, 'once'))
+    assert.notEqual(got.at(-1).r, 'direct', JSON.stringify(got))
+    return got.at(-1).r === 'proxy'
+  })
+  return `状态变成走代理后 ${Date.now() - at} 毫秒走通：${JSON.stringify(reasons(got))}`
 })
 listed = looper(LISTED, 60)
 free = looper(FREE, 1000)
@@ -380,14 +398,22 @@ await step('移除第二个：它恢复直接上网，原来的那个不漏', as
   return note
 })
 
-await step('卸载：组件、规则都去掉，程序恢复直接上网', async () => {
+// 卸载会把日志一起删掉，没过的话先打出来
+if (report.some((r) => !r.ok))
+  for (const f of ['AgentPanel\\NetGuard\\guard.log', 'ProxiFyre\\logs\\logfile.txt', 'ProxiFyre\\app-config.json']) {
+    const file = path.join(process.env.ProgramFiles, f)
+    console.log(`== ${f}\n${existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(-120).join('\n') : '没有'}`)
+  }
+
+const uninstalled = async () => {
   A.uninstall()
   await jobDone(3 * 60_000)
   assert.equal((await ask(LISTED, 'once')).r, 'direct')
   for (const s of [GUARD, ENGINE, 'NDISRD']) assert.match(sh('sc.exe', 'query', s), /1060/, `${s} 还在`)
   assert.ok(!existsSync(path.join(process.env.ProgramFiles, 'AgentPanel', 'NetGuard')), '兜底服务的目录还在')
   assert.equal((await overview()).capture.state, 'missing')
-})
+}
+await step('卸载：组件、规则都去掉，程序恢复直接上网', uninstalled, true)
 
 const all = count(listed.rows, 0)
 const bad = report.filter((r) => !r.ok)

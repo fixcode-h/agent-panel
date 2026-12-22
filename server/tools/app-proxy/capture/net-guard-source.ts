@@ -113,7 +113,8 @@ sealed class Input
         if (rules == null) throw new InvalidOperationException("proxifyre.json is not valid");
         Dictionary<string, object> own = new Dictionary<string, object>();
         own["id"] = "agent-panel-check";
-        own["appNames"] = new object[] { checker };
+        // 服务发起的连接，接管组件有时按程序路径认，有时按服务名认（系统给连接记的归属是服务），两个都写
+        own["appNames"] = new object[] { checker, Path.GetFileNameWithoutExtension(checker) };
         own["includeChildren"] = false;
         own["socks5ProxyEndpoint"] = "127.0.0.1:" + checkPort;
         own["supportedProtocols"] = new object[] { "TCP" };
@@ -175,6 +176,7 @@ sealed class Worker
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AgentPanel", "app-proxy");
     readonly string ownDir = AppDomain.CurrentDomain.BaseDirectory;
     readonly Gate gate = new Gate();
+    readonly object logLock = new object();
     Thread thread, watch;
     Probe probe;
 
@@ -233,6 +235,7 @@ sealed class Worker
             if (hit == 0) return;
             if (hit == 4) engine = null;
             changed.Set();
+            Log(hit == 2 ? "network changed" : hit == 3 ? "engine is stopping" : "engine is gone");
         }
     }
 
@@ -346,12 +349,18 @@ sealed class Worker
         Route bare = all.Find(r => r.Index == best && !r.V6 && !ok.Contains(r));
         bool same = !fresh && ok.Count == opened.Count && ok.TrueForAll(r => opened.Exists(x => x.Same(r)));
         if (!same && !gate.Open(mark, files, ok)) return false;
+        if (!same) Log("covered: " + Names(ok) + "; not covered: " + Names(all.FindAll(r => !ok.Contains(r))));
         opened = ok;
         route = best;
         // 刚放行时有的网卡可能还没准备好，过几秒再看一遍
         verifyAt = DateTime.UtcNow.AddSeconds(fresh || bare != null ? 4 : 30);
         verdict = bare == null ? "" : "not covered: " + bare.Name;
         return true;
+    }
+
+    static string Names(List<Route> routes)
+    {
+        return routes.Count == 0 ? "-" : string.Join(", ", routes.ConvertAll(r => r.Name + (r.V6 ? " v6" : "")));
     }
 
     void Apply(Input i)
@@ -452,6 +461,27 @@ sealed class Worker
         }
     }
 
+    /// <summary>断过、恢复过都留一行，出了问题能对着时间看。只写在自己的目录里，卸载时一起删</summary>
+    void Log(string line)
+    {
+        string file = Path.Combine(ownDir, "guard.log");
+        lock (logLock)
+        {
+            try
+            {
+                FileInfo f = new FileInfo(file);
+                if (f.Exists && f.Length > 200000)
+                {
+                    File.Delete(file + ".old");
+                    File.Move(file, file + ".old");
+                }
+                File.AppendAllText(file, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff ") + line + "\r\n");
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
     /// <summary>内容没变就不写，免得面板白白被叫醒</summary>
     void Report(string state, string error)
     {
@@ -466,6 +496,7 @@ sealed class Worker
             if (File.Exists(file)) File.Delete(file);
             File.Move(tmp, file);
             lastStatus = s;
+            Log(state + (error.Length == 0 ? "" : ": " + error));
         }
         catch (IOException)
         {
