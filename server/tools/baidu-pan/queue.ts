@@ -176,6 +176,13 @@ export async function removeJob(job: PanJob) {
   await changed()
 }
 
+/** 清空结束了的记录，不删文件 */
+export async function clearEnded() {
+  const s = await panState()
+  s.jobs = s.jobs.filter((x) => !x.endedAt)
+  await changed()
+}
+
 /** 面板启动时：上次没跑完的重新排队；没有等着的任务就什么都不做，不起 bdpan */
 export async function resumeBaiduPan() {
   const { jobs } = await panState()

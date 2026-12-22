@@ -53,21 +53,33 @@ export function EmptyPanel({
  */
 export function PaneEmpty({
   icon: Icon,
+  art,
   title,
   className,
   children,
+  ...data
 }: {
-  icon: LucideIcon
+  /** 不给 art 时画它 */
+  icon?: LucideIcon
+  /** 自己的插图，代替图标（网盘的一叠文件） */
+  art?: ReactNode
   title: string
   className?: string
   /** 标题下面的说明，可以带按钮、示例 */
   children?: ReactNode
+  [k: `data-${string}`]: string | undefined
 }) {
   return (
-    <div className={cn('flex min-h-[260px] flex-1 flex-col items-center justify-center p-8 text-center', className)}>
-      <span className="grid h-12 w-12 place-items-center rounded-xl bg-accent-soft text-accent-text">
-        <Icon className="h-6 w-6" />
-      </span>
+    <div
+      {...data}
+      className={cn('flex min-h-[260px] flex-1 flex-col items-center justify-center p-8 text-center', className)}
+    >
+      {art ??
+        (Icon && (
+          <span className="grid h-12 w-12 place-items-center rounded-xl bg-accent-soft text-accent-text">
+            <Icon className="h-6 w-6" />
+          </span>
+        ))}
       <h3 className="mt-4 text-heading font-semibold">{title}</h3>
       {children && <div className="mt-2 max-w-xl text-body leading-relaxed text-muted">{children}</div>}
     </div>

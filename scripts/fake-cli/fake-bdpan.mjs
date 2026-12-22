@@ -79,6 +79,7 @@ const lsItem = (f, i) => ({
   server_filename: base(f.path),
   size: f.size,
   isdir: f.dir,
+  server_mtime: new Date(1_766_000_000_000 - i * 86_400_000).toISOString(),
   return_url: 'https://pan.baidu.com/union/spirit/launch?from=fake',
 })
 // fs_id 在真的输出里是不带引号的大整数

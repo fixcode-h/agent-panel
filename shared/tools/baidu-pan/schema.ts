@@ -9,6 +9,8 @@ export const PanFile = z.object({
   path: z.string(),
   size: z.number(),
   isDir: z.boolean(),
+  /** 修改时间（毫秒）；分享列表里百度不一定给 */
+  mtime: z.number().optional(),
 })
 export type PanFile = z.infer<typeof PanFile>
 

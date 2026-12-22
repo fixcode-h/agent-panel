@@ -203,6 +203,12 @@ test(
     const w = await until(busy, (x) => !!x.notBefore)
     assert.equal(w.status, 'waiting')
     assert.match(w.error ?? '', /5 分钟/)
+    // 清空记录只清结束了的，还在排的留着
+    await call('POST', '/clear', {})
+    assert.deepEqual(
+      (await jobs()).map((x) => x.id),
+      [busy],
+    )
     await call('DELETE', `/jobs/${busy}`)
     assert.ok(!(await jobs()).some((x) => x.id === busy))
   },
