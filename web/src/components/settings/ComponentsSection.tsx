@@ -101,7 +101,7 @@ import { ScrollbarSpecimen } from './ScrollbarSpecimen'
 import { ToolRowTagSpecimens } from './RouteBadgeSpecimen'
 import { QuotaRows } from '@/components/session/AccountQuota'
 import { RunPickerSpecimen } from './RunPickerSpecimen'
-import { DownloadRowSpecimen } from './DownloadRowSpecimen'
+import { DownloadRowSpecimen, FileTypeIconSpecimen } from './DownloadRowSpecimen'
 
 /** 账号额度样例：5 小时、每周、按模型的每周（重置时间按打开设置页的时刻往后推） */
 const QUOTA_SAMPLE = {
@@ -322,8 +322,9 @@ export function ComponentsSection({ value, onChange }: { value: Appearance; onCh
             <QuotaRows data={QUOTA_SAMPLE} />
           </div>
         </Specimen>
-        <Specimen name="DownloadRow" tune={['progress', 'statusPill']}>
+        <Specimen name="DownloadRow · FileTypeIcon" tune={['progress', 'statusPill']}>
           <DownloadRowSpecimen />
+          <FileTypeIconSpecimen />
         </Specimen>
       </Group>
       <Group title={t('输入')}>
