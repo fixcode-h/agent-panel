@@ -1,4 +1,6 @@
 import { t } from '@shared/i18n'
+import { cn } from '@/lib/utils'
+import { ToolFrame } from '../frame/ToolFrame'
 import { PanAccountBar } from './PanAccountBar'
 import { PanPickCard } from './PanPickCard'
 import { PanQueue } from './PanQueue'
@@ -14,26 +16,32 @@ import { useBaiduPan } from './use-baidu-pan'
 export function BaiduPanTool() {
   const page = useBaiduPan()
   const { data } = page
-  if (page.error && !data)
+  if (!data)
     return (
-      <p className="px-4 py-6 text-body text-warning md:px-8">
-        {t('读取失败：{error}', { error: page.error.message })}
-      </p>
+      <ToolFrame>
+        <p className={cn('px-4 py-6 text-body md:px-5', page.error ? 'text-warning' : 'text-subtle')}>
+          {page.error ? t('读取失败：{error}', { error: page.error.message }) : t('读取中…')}
+        </p>
+      </ToolFrame>
     )
-  if (!data) return <p className="px-4 py-6 text-body text-subtle md:px-8">{t('读取中…')}</p>
   const ready = data.cli.installed && !data.cli.tooOld && data.account.state === 'in'
   return (
-    <div className="@container flex max-w-[1320px] flex-col gap-6 px-4 pt-6 pb-10 md:px-8 md:pt-7" data-pan-tool>
-      {ready && <PanAccountBar page={page} />}
-      <div className="grid items-start gap-6 @4xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-6">
-          {ready ? <PanPickCard page={page} /> : <PanSetupCard page={page} />}
-        </div>
-        <div className="flex min-w-0 flex-col gap-6">
-          <PanQueue page={page} />
-          <PanSpeedCard />
+    <ToolFrame>
+      <div
+        className="@container flex min-h-0 flex-1 flex-col gap-6 px-4 pt-5 pb-10 md:overflow-y-auto md:px-5"
+        data-pan-tool
+      >
+        {ready && <PanAccountBar page={page} />}
+        <div className="grid items-start gap-6 @4xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+          <div className="flex min-w-0 flex-col gap-6">
+            {ready ? <PanPickCard page={page} /> : <PanSetupCard page={page} />}
+          </div>
+          <div className="flex min-w-0 flex-col gap-6">
+            <PanQueue page={page} />
+            <PanSpeedCard />
+          </div>
         </div>
       </div>
-    </div>
+    </ToolFrame>
   )
 }

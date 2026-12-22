@@ -64,6 +64,19 @@
   --ctx-messages: #2f6fd6;
   --ctx-tools: #d9661f;
   --ctx-mcp: #0f8f7a;
+  /* 文件类型图标（ui/file-type-icon.tsx）的底色：实心色块配白色图案，深浅色、各套配色都用这一份 */
+  --ft-folder: #4a8cf0;
+  --ft-video: #7c6cf0;
+  --ft-audio: #e65c8c;
+  --ft-image: #22a884;
+  --ft-doc: #3f83e8;
+  --ft-sheet: #2ea36b;
+  --ft-slide: #ec7a35;
+  --ft-pdf: #e0524a;
+  --ft-archive: #d1932a;
+  --ft-app: #64748b;
+  --ft-code: #0f98a6;
+  --ft-other: #8b8b8b;
   /* 输入框、按钮获得焦点时的颜色 */
   --focus: var(--accent);
   --focus-soft: var(--accent-soft);

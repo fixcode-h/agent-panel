@@ -41,7 +41,14 @@ export const EN_FRPS: Record<string, string> = {
   '推荐：登录一次，选服务器和放行都不用再填 AccessKey':
     'Recommended: sign in once and you never need an AccessKey to pick servers or open ports',
   '或者填 AccessKey（RAM 子账号）': 'Or enter an AccessKey (RAM sub-account)',
-  '服务器上的参数还是旧的（{items}）：点「同步参数」更新，不然本机 frpc 连不上或映射不生效':
-    'The server still has old settings ({items}): click Sync settings, otherwise frpc cannot connect or mappings do not work',
   没填服务器: 'No server',
+  本机已改用服务器上的令牌: 'This computer now uses the token from the server',
+  '服务器上的参数和本机不一样（{items}）：点「同步参数」把本机的写到服务器，不然本机 frpc 连不上或映射不生效':
+    'The server settings differ from this computer ({items}): click Sync settings to write them to the server, otherwise frpc cannot connect or mappings do not work',
+  改用服务器上的令牌: "Use the server's token",
+  '令牌是本机生成、部署或同步时写到服务器的；本机的换过（换了数据目录、点过「换一个」）时，用服务器上的就不用动服务器':
+    'The token is generated here and written to the server on deploy or sync; if it changed here (new data folder, or you clicked New), using the server one leaves the server untouched',
+  '服务器返回的状态不完整，点刷新再查一次': 'The server returned an incomplete status; refresh to check again',
+  '服务器上的 frps 配置里没有令牌：先部署到服务器':
+    'The frps config on the server has no token: deploy to the server first',
 }

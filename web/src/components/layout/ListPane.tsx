@@ -45,12 +45,15 @@ export function ListPane({
   compact,
   newMenu,
   resizeKey,
+  width,
   top,
 }: {
   /** 标题上面的一块（盖住侧栏的表格页放「回到项目」的项目卡片） */
   top?: React.ReactNode
   /** 传了就能拖右边缘调宽度，记在本机（表格页：表名长、目录深） */
   resizeKey?: string
+  /** 能拖宽时没拖过的默认宽度，不传是 320（小工具页只有几行短名字，用窄一点的） */
+  width?: number
   /**
    * 传了就把「新建」换成一个「＋」菜单：头部只留一个按钮，新建、AI 创建、从内置添加、导入都收进去
    * （角色页原来四个图标按钮看不出各是什么）。传了它就不用再传 onNew 对应的按钮和 extra 里的图标
@@ -83,7 +86,7 @@ export function ListPane({
   tabs?: React.ReactNode
 }) {
   return (
-    <ResizablePane resizeKey={resizeKey} title={title}>
+    <ResizablePane resizeKey={resizeKey} width={width} title={title}>
       {top && <div className={cn('shrink-0 px-2.5', compact ? 'pt-2.5' : 'pt-3')}>{top}</div>}
       <div className={cn('flex flex-col px-4', compact ? 'gap-2.5 pt-4 pb-2.5' : 'gap-3 pt-5 pb-3')}>
         <div className="flex items-center gap-2">
@@ -307,10 +310,12 @@ export function ListEmpty({ children }: { children: React.ReactNode }) {
 /** 左栏外壳：没有 resizeKey 时固定 300 / 320px；有时宽度可拖、记在本机（窄屏上始终占满一行） */
 function ResizablePane({
   resizeKey,
+  width,
   title,
   children,
 }: {
   resizeKey?: string
+  width?: number
   title: string
   children: React.ReactNode
 }) {
@@ -325,14 +330,26 @@ function ResizablePane({
       </section>
     )
   return (
-    <Resizable resizeKey={resizeKey} label={label}>
+    <Resizable resizeKey={resizeKey} width={width} label={label}>
       {children}
     </Resizable>
   )
 }
 
-function Resizable({ resizeKey, label, children }: { resizeKey: string; label: string; children: React.ReactNode }) {
-  const pane = usePaneWidth(resizeKey, 320, 240, () => Math.max(240, Math.round(window.innerWidth * 0.5)))
+function Resizable({
+  resizeKey,
+  width = 320,
+  label,
+  children,
+}: {
+  resizeKey: string
+  width?: number
+  label: string
+  children: React.ReactNode
+}) {
+  const pane = usePaneWidth(resizeKey, width, Math.min(240, width), () =>
+    Math.max(240, Math.round(window.innerWidth * 0.5)),
+  )
   return (
     <section
       aria-label={label}

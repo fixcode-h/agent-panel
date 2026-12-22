@@ -4,15 +4,25 @@
  * 查到装着面板的 frps 而配置里没记部署（换过地址、在别的电脑上部署过），顺手记上，页面就显示「重新部署」而不是「部署到服务器」。
  */
 import { t } from '../../../shared/i18n.ts'
-import { REMOTE_BIN, REMOTE_DIR, REMOTE_SERVICE, configError, frpsDiff } from '../../../shared/tools/frp/config.ts'
+import {
+  REMOTE_BIN,
+  REMOTE_DIR,
+  REMOTE_SERVICE,
+  configError,
+  frpsDiff,
+  parseFrpsToml,
+} from '../../../shared/tools/frp/config.ts'
 import type { FrpConfig, FrpsAction, FrpsStatus } from '../../../shared/tools/frp/schema.ts'
 import { log } from '../../log.ts'
+import { frpcRunning, restartFrpc } from './frpc.ts'
 import { connectSsh, resolveAuth, runAsRoot, type SshConn } from './ssh.ts'
 import { setFrpsStatus } from './state.ts'
 import { ensureToken, loadConfig, patchConfig, putSecret } from './store.ts'
 
 const LOG_MARK = 'AGENT_PANEL_LOG'
 const CONF_MARK = 'AGENT_PANEL_CONF'
+/** 查状态的输出留多少字：40 行日志每行最多 300 字，加配置原文，留足 */
+const STATUS_KEEP = 200_000
 
 /** 服务器上跑的查询脚本：一行一个 键=值，最后是日志 */
 export function statusScript(bindPort: number) {
@@ -30,8 +40,25 @@ export function statusScript(bindPort: number) {
     `echo ${CONF_MARK}`,
     `cat ${REMOTE_DIR}/frps.toml 2>/dev/null || true`,
     `echo ${LOG_MARK}`,
-    `journalctl -u ${REMOTE_SERVICE} -n 40 --no-pager -o short-iso 2>/dev/null || true`,
+    // 日志行可能很长（frps 打出的连接信息），截到 300 字，整份输出不至于太大
+    `journalctl -u ${REMOTE_SERVICE} -n 40 --no-pager -o short-iso 2>/dev/null | cut -c1-300 || true`,
   ].join('\n')
+}
+
+const EMPTY: FrpsStatus = {
+  checkedAt: 0,
+  error: '',
+  installed: false,
+  version: '',
+  active: '',
+  enabled: false,
+  since: '',
+  memory: 0,
+  listening: false,
+  stale: [],
+  os: '',
+  arch: '',
+  log: [],
 }
 
 /** 查询脚本输出里服务器上的 frps.toml 原文 */
@@ -52,6 +79,8 @@ export function parseStatus(out: string, now = Date.now()): FrpsStatus {
     const m = /^([A-Z]+)=(.*)$/.exec(line.trim())
     if (m) kv.set(m[1], m[2].trim())
   }
+  // 没有 BIN= 这一行说明输出不完整（被截断、脚本没跑完）：当成查不到，不能当成「没装」去清部署记录
+  if (!kv.has('BIN')) return { ...EMPTY, checkedAt: now, error: t('服务器返回的状态不完整，点刷新再查一次') }
   const version = kv.get('VER') ?? ''
   const installed = kv.get('BIN') === '1' && !!version
   const mem = Number(kv.get('MEM'))
@@ -111,14 +140,16 @@ async function withConn<T>(password: string | undefined, fn: (conn: SshConn, c: 
 }
 
 async function readStatus(conn: SshConn, c: FrpConfig) {
-  const r = await runAsRoot(conn, statusScript(c.bindPort))
+  // 状态在输出开头：不能用默认的「只留最后 8000 字」，日志一长 BIN= / VER= 就被截掉、误判成没装
+  // （用户 2026-12-22：服务器装着 frps 还显示「部署到服务器」，还把部署记录清掉了）
+  const r = await runAsRoot(conn, statusScript(c.bindPort), STATUS_KEEP)
   const s = parseStatus(r.out)
   // 改了端口、TLS、令牌没同步时提示：以前只写在参数卡片的说明里，用户不知道服务器上是不是旧的
   if (s.installed)
     s.stale = frpsDiff(c, await ensureToken(), { text: confText(r.out), version: s.version })
       .rows.filter((x) => x.changed && x.key !== 'version')
-      .map((x) => x.label)
-  await syncDeployed(c, s)
+      .map((x) => x.key)
+  if (!s.error) await syncDeployed(c, s)
   setFrpsStatus(s)
   return s
 }
@@ -132,21 +163,7 @@ export async function checkFrps(password?: string): Promise<FrpsStatus> {
     return await withConn(password, readStatus)
   } catch (e) {
     const msg = (e as Error).message
-    const s: FrpsStatus = {
-      checkedAt: Date.now(),
-      error: msg,
-      installed: false,
-      version: '',
-      active: '',
-      enabled: false,
-      since: '',
-      memory: 0,
-      listening: false,
-      stale: [],
-      os: '',
-      arch: '',
-      log: [],
-    }
+    const s: FrpsStatus = { ...EMPTY, checkedAt: Date.now(), error: msg }
     setFrpsStatus(s)
     return s
   }
@@ -166,3 +183,19 @@ export async function frpsAction(action: FrpsAction, password?: string): Promise
 /** 部署、同步后顺手查一遍（同一个密码；失败只记日志，作业结果不受影响） */
 export const refreshAfterJob = (password?: string) =>
   checkFrps(password).catch((e) => log.warn('frp', '部署后查 frps 状态失败', { error: (e as Error).message }))
+
+/**
+ * 本机令牌改用服务器上的（用户 2026-12-22 问「令牌是从服务器获取的么」：令牌是本机生成、部署 / 同步时写到服务器；
+ * 两边不一样时，除了「同步参数」把本机的写过去，也可以反过来用服务器上的，不用动服务器）。本机 frpc 在跑就按新令牌重连
+ */
+export async function adoptServerToken(password?: string): Promise<FrpsStatus> {
+  return withConn(password, async (conn, c) => {
+    const r = await runAsRoot(conn, `cat ${REMOTE_DIR}/frps.toml 2>/dev/null || true`, STATUS_KEEP)
+    const token = parseFrpsToml(r.out).token
+    if (!token) throw new Error(t('服务器上的 frps 配置里没有令牌：先部署到服务器'))
+    await putSecret('frpToken', token)
+    log.info('frp', '本机令牌改用服务器上的')
+    if (frpcRunning()) await restartFrpc()
+    return readStatus(conn, c)
+  })
+}
