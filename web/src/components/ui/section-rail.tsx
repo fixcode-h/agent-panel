@@ -249,7 +249,7 @@ export function SidePanelLabel({ children, trailing }: { children: ReactNode; tr
   )
 }
 
-/** 二级面板里的一行：28 高，选中 bg-active，右边是「数字 + 一个词」的徽标 */
+/** 二级面板里的一行：28 高（size="md" 是 36，给整页导航用），选中 bg-active，右边是「数字 + 一个词」的徽标 */
 export function SidePanelRow({
   icon: Icon,
   label,
@@ -258,6 +258,7 @@ export function SidePanelRow({
   meta,
   tone,
   title,
+  size = 'sm',
 }: {
   icon?: ComponentType<{ className?: string; strokeWidth?: number }>
   label: ReactNode
@@ -266,6 +267,7 @@ export function SidePanelRow({
   meta?: ReactNode
   tone?: RailTone
   title?: string
+  size?: 'sm' | 'md'
 }) {
   return (
     <button
@@ -274,7 +276,8 @@ export function SidePanelRow({
       title={title}
       aria-current={on ? 'true' : undefined}
       className={cn(
-        'flex h-7 w-full shrink-0 cursor-pointer items-center gap-2 rounded-(--c-nav-radius) px-2 text-left text-body whitespace-nowrap',
+        'flex w-full shrink-0 cursor-pointer items-center rounded-(--c-nav-radius) text-left text-body whitespace-nowrap',
+        size === 'md' ? 'h-9 gap-2.5 px-3' : 'h-7 gap-2 px-2',
         on ? 'bg-active font-medium text-fg' : 'text-muted hover:bg-hover hover:text-fg',
       )}
     >

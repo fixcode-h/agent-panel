@@ -104,6 +104,13 @@ export function readOutput(out: string, stderr = ''): unknown {
   return 'data' in o && o.data !== undefined && o.data !== null ? o.data : o
 }
 
+/** 修改时间：文档写的是带时区的字符串，也认秒、毫秒两种时间戳；认不出就当没给 */
+function timeOf(v: unknown): number | undefined {
+  const n = typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v)) ? Number(v) : NaN
+  const ms = n > 0 ? (n < 1e12 ? n * 1000 : n) : typeof v === 'string' ? Date.parse(v) : NaN
+  return Number.isFinite(ms) && ms > 0 ? ms : undefined
+}
+
 const baseName = (p: string) => p.replace(/\/+$/, '').split('/').pop() ?? ''
 
 function toFile(v: unknown): PanFile | null {
@@ -112,12 +119,14 @@ function toFile(v: unknown): PanFile | null {
   const path = str(o.path, o.remote_path)
   const name = str(o.server_filename, o.name, o.filename) || baseName(path)
   if (!name) return null
+  const mtime = timeOf(o.server_mtime ?? o.mtime ?? o.local_mtime)
   return {
     fsid: str(o.fsid, o.fs_id),
     name,
     path,
     size: num(o.size),
     isDir: yes(o.isdir) || yes(o.is_dir),
+    ...(mtime ? { mtime } : {}),
   }
 }
 

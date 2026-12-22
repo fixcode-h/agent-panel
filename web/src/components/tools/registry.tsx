@@ -2,6 +2,7 @@ import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
 import { CloudDownload, Download, MonitorUp, type LucideIcon } from 'lucide-react'
 import { t } from '@shared/i18n'
 import type { StatusTone } from '@/components/ui/status-pill'
+import { usePanBadge } from './baidu-pan/use-baidu-pan'
 import { useFrpBadge } from './frp/use-frp-badge'
 import { useGhBadge } from './gh-download/use-gh-downloads'
 
@@ -43,8 +44,9 @@ export const TOOLS: ToolDef[] = [
   {
     id: 'baidu-pan',
     label: () => t('百度网盘下载'),
-    desc: () => t('贴分享链接，用百度官方命令行排队下到本机，也能交给百度客户端提速'),
+    desc: () => t('打开分享和自己的网盘，挑文件下到本机'),
     icon: CloudDownload,
+    useBadge: usePanBadge,
     Component: lazy(() => import('./baidu-pan/BaiduPanTool').then((m) => ({ default: m.BaiduPanTool }))),
   },
   {

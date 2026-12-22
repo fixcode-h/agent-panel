@@ -118,4 +118,6 @@ export const toolsContract = {
   panNow: endpoint({ method: 'POST', path: '/tools/baidu-pan/jobs/:id/now', body: Empty, res: PanOverview }),
   panReveal: endpoint({ method: 'POST', path: '/tools/baidu-pan/jobs/:id/reveal', body: Empty, res: PanOverview }),
   panRemove: endpoint({ method: 'DELETE', path: '/tools/baidu-pan/jobs/:id', res: PanOverview }),
+  /** 清空结束了的记录，不删文件，在下的、排队的不动 */
+  panClear: endpoint({ method: 'POST', path: '/tools/baidu-pan/clear', body: Empty, res: PanOverview }),
 }

@@ -16,8 +16,9 @@ import {
   readWhoami,
   relRemote,
 } from './output.ts'
-import type { PanFile } from './schema.ts'
+import type { PanFile, PanJob } from './schema.ts'
 import { isPicked, pickedSize, togglePick } from './select.ts'
+import { arrange, nextSort, recentShares } from './view.ts'
 
 setLang('zh') // 断言对的是中文原文
 
@@ -138,6 +139,11 @@ test('转存结果：异步任务不算完成；打开地址只认 pan.baidu.com
   }
   assert.equal(isSubmitted(done), false)
   assert.equal(readFiles(done)[0]!.isDir, true)
+  assert.equal(readFiles(done)[0]!.mtime, undefined)
+  const times = ['2026-02-25T15:20:00+08:00', 1772004000, '1772004000000', '不是时间'].map(
+    (v) => readFiles([{ name: 'a', server_mtime: v }])[0]!.mtime,
+  )
+  assert.deepEqual(times, [1772004000000, 1772004000000, 1772004000000, undefined])
   assert.equal(openUrlOf(done), 'https://pan.baidu.com/u')
   assert.equal(openUrlOf([{ return_url: 'javascript:alert(1)' }]), '')
   assert.equal(relRemote('/apps/bdpan/panel/x/a'), 'panel/x/a')
@@ -167,4 +173,36 @@ test('勾选：勾文件夹等于勾里面全部，不会和里面的文件重�
   assert.equal(togglePick(sel, inner, true).length, 2)
   assert.equal(pickedSize(sel).partial, true)
   assert.equal(isPicked(togglePick(sel, dir, false), inner), false)
+  // 没给编号时按路径认，不会勾一个等于全勾
+  const bare = (path: string) => ({ ...f(path), fsid: '' })
+  assert.equal(isPicked([bare('/s/a')], bare('/s/b')), false)
+})
+
+test('文件列表：文件夹在前、名字里的数字按大小排、点表头换方向、按名字筛；最近的分享去重', () => {
+  const f = (name: string, size = 0, mtime?: number, isDir = false): PanFile => ({
+    fsid: name,
+    name,
+    path: `/s/${name}`,
+    size,
+    isDir,
+    mtime,
+  })
+  const items = [f('第10章.pdf', 5, 3), f('第2章.pdf', 9, 1), f('资料', 0, 2, true), f('B.TXT', 9)]
+  const names = (q: string, key: 'name' | 'size' | 'mtime', desc: boolean) =>
+    arrange(items, q, { key, desc }).map((x) => x.name)
+  assert.equal(names('', 'name', true)[0], '资料')
+  assert.deepEqual(names('章', 'name', false), ['第2章.pdf', '第10章.pdf'])
+  assert.equal(names('', 'size', true).at(-1), '第10章.pdf')
+  assert.deepEqual(names('', 'mtime', true).slice(0, 3), ['资料', '第10章.pdf', '第2章.pdf'])
+  assert.deepEqual(names('b.txt', 'name', false), ['B.TXT'])
+  assert.deepEqual(nextSort({ key: 'name', desc: false }, 'name'), { key: 'name', desc: true })
+  assert.deepEqual(nextSort({ key: 'name', desc: true }, 'size'), { key: 'size', desc: true })
+  const job = (url: string, title: string, createdAt: number) =>
+    ({ title, createdAt, files: [f(title)], ...(url ? { share: { url, pwd: 'demo', all: false } } : {}) }) as PanJob
+  assert.deepEqual(
+    recentShares([job('u1', '旧', 1), job('u2', '二', 2), job('u1', '新', 3), job('', '自己的', 4)]).map(
+      (r) => r.title,
+    ),
+    ['新', '二'],
+  )
 })

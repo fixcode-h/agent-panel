@@ -34,6 +34,7 @@ const BUILTIN: PrefFamily[] = [
   { id: 'web-reader', key: 'web-reader-sites', label: () => t('网页阅读模式的网站'), group: 'view' },
   { id: 'sheet-header', prefix: 'sheet-header:', label: () => t('表格查看的表头设置'), group: 'view' },
   { id: 'gh-download', key: 'tools:gh-download', label: () => t('GitHub 加速下载的输入'), group: 'other' },
+  { id: 'baidu-pan', key: 'tools:baidu-pan', label: () => t('百度网盘下载的显示方式和排序'), group: 'view' },
   { id: 'chat-quotes', key: 'chat-quotes', label: () => t('对话里待发送的引用'), group: 'other' },
   { id: 'task-unread', key: 'task-unread', label: () => t('对话的未读标记'), group: 'other' },
   { id: 'schedule-seen', key: 'schedule-alerts-seen', label: () => t('看过的定时计划提醒'), group: 'other' },

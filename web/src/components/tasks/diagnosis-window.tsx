@@ -1,5 +1,6 @@
 import { useCallback, useContext, useRef, useState, useSyncExternalStore } from 'react'
 import type { Task } from '@shared/schema'
+import { useMedia } from '@/components/ui/use-media'
 import { PaneNavCtx } from './child-open'
 import { DiagnosisDialog } from './DiagnosisDialog'
 
@@ -45,16 +46,6 @@ const subscribeDock = (cb: () => void) => {
 
 /** 宽屏（xl）才有并排的右栏：和任务页右栏的断点一致（header-items.tsx 的 wide） */
 const WIDE = '(min-width: 80rem)'
-function useWide() {
-  return useSyncExternalStore(
-    (cb) => {
-      const m = window.matchMedia(WIDE)
-      m.addEventListener('change', cb)
-      return () => m.removeEventListener('change', cb)
-    },
-    () => window.matchMedia(WIDE).matches,
-  )
-}
 
 /**
  * 诊断报告审阅弹窗挂在任务页顶层（和后台命令窗口同一个做法）。
@@ -82,7 +73,7 @@ export function useDiagnosisHost(live?: DiagnosisTarget | null, canDock = false)
     setVersion(auto ? undefined : ver)
   }, [])
   const pref = useSyncExternalStore(subscribeDock, () => dockedPref)
-  const wide = useWide()
+  const wide = useMedia(WIDE)
   const dockable = canDock && wide
   const docked = dockable && pref
   // 自己没有右栏（右栏里的子对话面板）：外层对话页能停靠时，选了停靠的报告交给它放进右栏

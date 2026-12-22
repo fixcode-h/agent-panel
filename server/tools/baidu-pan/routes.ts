@@ -14,7 +14,7 @@ import { log } from '../../log.ts'
 import { revealItem } from '../../open.ts'
 import { defaultDownloadDir } from '../gh-download.ts'
 import { bdpan, installCli } from './cli.ts'
-import { addJob, cancelJob, findJob, kick, removeJob, retryJob, startNow } from './queue.ts'
+import { addJob, cancelJob, clearEnded, findJob, kick, removeJob, retryJob, startNow } from './queue.ts'
 import { checkAccount, currentAccount, login, logout, overview, push, setAccount } from './state.ts'
 import { panState, savePanState } from './store.ts'
 
@@ -58,6 +58,8 @@ export function baiduPanApi() {
     })
 
   app.get(C.pan.path, async (c) => {
+    // 小工具列表上的那一句现状：只要面板记着的，不为它连百度查登录
+    if (c.req.query('peek')) return c.json(await overview())
     const o = await overview(true)
     // 查登录要连百度，不让页面等：先给出已知的，查完推过去
     if (o.cli.installed && !o.cli.tooOld) void checkAccount().then(kick)
@@ -161,6 +163,10 @@ export function baiduPanApi() {
   app.delete(C.panRemove.path, async (c) => {
     const job = await findJob(c.req.param('id') ?? '')
     if (job) await removeJob(job)
+    return c.json(await overview())
+  })
+  app.post(C.panClear.path, async (c) => {
+    await clearEnded()
     return c.json(await overview())
   })
   return app
