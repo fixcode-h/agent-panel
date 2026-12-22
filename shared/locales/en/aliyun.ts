@@ -4,10 +4,6 @@ export const EN_ALIYUN: Record<string, string> = {
     'Passed only to {command} on this machine, which stores it itself; the panel does not keep it.',
   '用 {what} 授权': 'Authorize with {what}',
   阿里云防火墙: 'Alibaba Cloud firewall',
-  '已在「账号授权」里登录阿里云（{account}）：部署和同步时自动放行下面的端口，AccessKey 不用填':
-    'Signed in to Alibaba Cloud under Accounts ({account}): the ports below are opened automatically on deploy and sync, no AccessKey needed',
-  '在「账号授权」里登录阿里云，或填 AccessKey，部署和同步时自动按公网 IP 找到实例并放行下面的端口；都不配就照着规则去控制台手动加':
-    'Sign in to Alibaba Cloud under Accounts or enter an AccessKey, and deploy and sync will find the instance by its public IP and open the ports below; otherwise add the rules in the console by hand',
   '轻量应用服务器，放行写进它的防火墙': 'Simple Application Server: rules go into its firewall',
   '先在账号授权里登录阿里云（或填 AccessKey），再填服务器公网 IP':
     'Sign in to Alibaba Cloud under Accounts (or enter an AccessKey), then enter the server public IP',

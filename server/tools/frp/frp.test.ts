@@ -47,7 +47,7 @@ test('部署脚本：令牌写进 600 的配置文件、先校验配置、端口
 })
 
 test('frps 状态：解析查询脚本的输出（装着、跑着、在听），没开内存统计的大数当 0，日志去掉 journalctl 的提示行', async () => {
-  const { parseStatus, statusScript } = await import('./frps-status.ts')
+  const { confText, parseStatus, statusScript } = await import('./frps-status.ts')
   assert.match(statusScript(7000), /sport = :7000/)
   const out = [
     'BIN=1',
@@ -59,6 +59,8 @@ test('frps 状态：解析查询脚本的输出（装着、跑着、在听），
     'LISTEN=1',
     'UNAME=x86_64',
     'OS=Alibaba Cloud Linux 3.2104 U13.4 (OpenAnolis Edition)',
+    'AGENT_PANEL_CONF',
+    'bindPort = 7000',
     'AGENT_PANEL_LOG',
     '-- Logs begin at Thu 2026-12-10 --',
     '2026-12-11T09:12:40+0800 host systemd[1]: Started Agent Panel frps.',
@@ -69,6 +71,8 @@ test('frps 状态：解析查询脚本的输出（装着、跑着、在听），
     [true, '0.72.0', 'active', true, true, 18350080, 'x86_64'],
   )
   assert.equal(s.since, 'Fri 2026-12-11 09:12:40 CST')
+  // 服务器上的配置单独取出来比对，不混进状态和日志
+  assert.equal(confText(out), 'bindPort = 7000')
   assert.deepEqual(s.log, ['2026-12-11T09:12:40+0800 host systemd[1]: Started Agent Panel frps.'])
   const stopped = parseStatus(
     out.replace('ACTIVE=active', 'ACTIVE=inactive').replace('MEM=18350080', 'MEM=18446744073709551615'),

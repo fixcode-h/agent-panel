@@ -28,8 +28,10 @@ export function FrpStatusCard({ page }: { page: FrpPage }) {
   const rdp = rdpMapping(cfg)
   const addr = cfg.host && rdp ? `${cfg.host}:${rdp.remotePort}` : ''
   const st = STATE[data.frpc.state]
-  const deployed = !!cfg.deployed.version
-  const blocker = configError(cfg) || (!deployed ? t('还没部署到云服务器：先在下面填好服务器，点「部署到服务器」') : '')
+  // 本机 frpc 的启停只看本机参数，不看服务器装没装（用户 2026-12-22：远端没装也能启动、停止）
+  const blocker = configError(cfg)
+  // 服务器上确实查到没装时提醒一句：frpc 会一直重连，直到服务器那边装好
+  const frpsMissing = !!data.frps && !data.frps.error && !data.frps.installed
   const on = data.frpc.state === 'running' || data.frpc.state === 'starting'
   // 本机还没有 frpc 时按钮叫「部署客户端」：先下载、核对 frpc 再启动；服务器的「部署」不碰本机（用户 2026-12-11）
   const clientReady = !!data.packages.find((p) => p.name === 'frpc')?.ready
@@ -82,6 +84,11 @@ export function FrpStatusCard({ page }: { page: FrpPage }) {
         <p className="text-body whitespace-pre-line text-danger">{data.frpc.error}</p>
       )}
       {!on && blocker && <p className="text-body text-muted">{blocker}</p>}
+      {!blocker && frpsMissing && (
+        <p className="text-body text-warning" data-frp-frps-missing>
+          {t('服务器上还没有 frps：本机 frpc 可以先启动，会一直重连，到右边「服务器 frps」里部署好就能连上')}
+        </p>
+      )}
 
       {addr && (
         <div className="flex flex-col gap-1.5">

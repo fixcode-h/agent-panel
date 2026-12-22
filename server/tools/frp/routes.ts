@@ -85,8 +85,11 @@ export function frpApi() {
   })
   app.post(C.frpTestLogin.path, async (c) => {
     try {
-      const r = await testLogin((await sshBody(c)).password)
+      const { password } = await sshBody(c)
+      const r = await testLogin(password)
       push()
+      // 登录得上就顺手把「服务器 frps」卡片也查新（推送回页面），不用再点一次刷新
+      void checkFrps(password)
       return c.json(r)
     } catch (e) {
       return fail(c, e)
