@@ -44,4 +44,10 @@ export const EN_TOOLS: Record<string, string> = {
   找不到这条下载记录: 'Download not found',
   文件还没下载好: 'The file has not finished downloading',
   '文件已经不在了：{path}': 'The file is gone: {path}',
+  // 文件类型图标（ui/file-type-icon.tsx）的名字
+  视频: 'Video',
+  音频: 'Audio',
+  演示文稿: 'Slides',
+  压缩包: 'Archive',
+  安装包: 'Installer',
 }

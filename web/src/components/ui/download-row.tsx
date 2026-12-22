@@ -43,6 +43,8 @@ export function DownloadRow({
   attempts,
   error,
   actions,
+  icon,
+  wide,
   className,
 }: {
   name: string
@@ -63,6 +65,10 @@ export function DownloadRow({
   attempts?: { source: string; error: string }[]
   error?: string
   actions?: ReactNode
+  /** 行首图标，不传用下载图标；网盘按文件类型给彩色的（FileTypeIcon） */
+  icon?: ReactNode
+  /** 占满整屏的传输列表用：进度和速度放到右边单独一列，容器窄时自动回到上下排 */
+  wide?: boolean
   className?: string
 }) {
   const label = {
@@ -81,13 +87,45 @@ export function DownloadRow({
       ? formatBytes(received)
       : ''
   const eta = state === 'running' && total ? etaText(total - received, speed) : ''
+  // 图标多宽，下面几行就往里缩多少，和文件名对齐
+  const inset = icon ? 'pl-11' : 'pl-7'
+  const stats = (
+    <>
+      {size && <span className="tabular-nums">{size}</span>}
+      {state === 'running' && speed !== undefined && (
+        <span className="tabular-nums">{t('{speed}/秒', { speed: formatBytes(speed) })}</span>
+      )}
+      {eta && <span className="tabular-nums">{eta}</span>}
+      {note && <span>{note}</span>}
+      {source && <span className="truncate">{t('来源：{source}', { source })}</span>}
+    </>
+  )
+  const bar = state === 'running' && (
+    <Progress
+      size={wide ? 'sm' : 'xs'}
+      label={t('下载进度')}
+      value={received}
+      max={total || 1}
+      indeterminate={!total}
+      tone="run"
+    />
+  )
   return (
     <div
       data-download-row={state}
-      className={cn('flex flex-col gap-2 rounded-lg px-3 py-2.5 hover:bg-sel/40', className)}
+      className={cn(
+        'flex flex-col gap-2 rounded-lg px-3 py-2.5 hover:bg-sel/40',
+        wide && '@container gap-1.5 py-3',
+        className,
+      )}
     >
-      <div className="flex min-w-0 items-center gap-3">
-        <FileDown className="h-4 w-4 shrink-0 text-subtle" />
+      <div
+        className={cn(
+          'flex min-w-0 items-center gap-3',
+          wide && 'grid grid-cols-[auto_minmax(0,1fr)_auto] @2xl:grid-cols-[auto_minmax(0,1fr)_minmax(180px,30%)_auto]',
+        )}
+      >
+        {icon ?? <FileDown className="h-4 w-4 shrink-0 text-subtle" />}
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate text-body font-medium" title={name}>
@@ -103,23 +141,23 @@ export function DownloadRow({
             </span>
           )}
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-0.5">{actions}</div>}
-      </div>
-      {state === 'running' && (
-        <Progress size="xs" label={t('下载进度')} value={received} max={total || 1} indeterminate={!total} tone="run" />
-      )}
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 pl-7 text-caption text-muted">
-        {size && <span className="tabular-nums">{size}</span>}
-        {state === 'running' && speed !== undefined && (
-          <span className="tabular-nums">{t('{speed}/秒', { speed: formatBytes(speed) })}</span>
+        {wide && (
+          <div className="order-last col-span-3 flex min-w-0 flex-col gap-1.5 empty:hidden @2xl:order-none @2xl:col-span-1">
+            {bar}
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-caption text-muted">{stats}</div>
+          </div>
         )}
-        {eta && <span className="tabular-nums">{eta}</span>}
-        {note && <span>{note}</span>}
-        {source && <span className="truncate">{t('来源：{source}', { source })}</span>}
+        {actions && <div className="flex shrink-0 items-center justify-end gap-0.5">{actions}</div>}
       </div>
-      {error && <p className="pl-7 text-caption break-all text-danger">{error}</p>}
+      {!wide && bar}
+      {!wide && (
+        <div className={cn('flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-caption text-muted', inset)}>
+          {stats}
+        </div>
+      )}
+      {error && <p className={cn('text-caption break-all text-danger', inset)}>{error}</p>}
       {!error && !!attempts?.length && (
-        <ul className="flex flex-col gap-0.5 pl-7 text-caption text-subtle">
+        <ul className={cn('flex flex-col gap-0.5 text-caption text-subtle', inset)}>
           {attempts.map((a, i) => (
             <li key={i} className="truncate" title={a.error}>
               {t('已换掉 {source}：{error}', a)}

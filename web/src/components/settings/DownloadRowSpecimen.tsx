@@ -1,7 +1,8 @@
 import { t } from '@shared/i18n'
 import { DownloadRow } from '@/components/ui/download-row'
+import { FileTypeIcon, fileKind, fileKindLabel } from '@/components/ui/file-type-icon'
 
-/** 「设置 · 组件」里的下载行样张：下载中（换过一次来源）、排队、完成、失败四种 */
+/** 「设置 · 组件」里的下载行样张：下载中（换过一次来源）、排队、完成、失败四种，最后一条是整屏传输列表用的宽版 */
 export function DownloadRowSpecimen() {
   return (
     <div className="flex w-full max-w-xl flex-col">
@@ -34,6 +35,45 @@ export function DownloadRowSpecimen() {
           },
         )}
       />
+      <DownloadRow
+        wide
+        icon={<FileTypeIcon name="demo.mp4" className="h-8 w-8" />}
+        name="demo.mp4"
+        detail="~/Downloads"
+        state="running"
+        received={180_000_000}
+        total={360_000_000}
+        speed={4_100_000}
+      />
+    </div>
+  )
+}
+
+/** 各种类型的文件图标：一种一个扩展名 */
+const KIND_NAMES = [
+  'a.mp4',
+  'a.flac',
+  'a.png',
+  'a.docx',
+  'a.xlsx',
+  'a.pptx',
+  'a.pdf',
+  'a.zip',
+  'a.exe',
+  'a.json',
+  'a.bin',
+]
+
+/** 「设置 · 组件」里的文件类型图标样张 */
+export function FileTypeIconSpecimen() {
+  return (
+    <div className="flex flex-wrap items-end gap-4">
+      {[{ name: 'folder', isDir: true }, ...KIND_NAMES.map((name) => ({ name, isDir: false }))].map((f) => (
+        <span key={f.name} className="flex flex-col items-center gap-1 text-caption text-subtle">
+          <FileTypeIcon name={f.name} isDir={f.isDir} className="h-8 w-8" />
+          {fileKindLabel(fileKind(f.name, f.isDir))}
+        </span>
+      ))}
     </div>
   )
 }
