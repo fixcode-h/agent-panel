@@ -67,4 +67,10 @@ export const EN_TOOLS: Record<string, string> = {
   '小节之间一道细线，不套圆角卡片': 'Sections are split by a hairline, not boxed in cards',
   这里还没有内容: 'Nothing here yet',
   '整栏空着时用，图标、标题和说明居中': 'For an empty column: icon, title and hint, centered',
+  // 文件类型图标（ui/file-type-icon.tsx）的名字
+  视频: 'Video',
+  音频: 'Audio',
+  演示文稿: 'Slides',
+  压缩包: 'Archive',
+  安装包: 'Installer',
 }

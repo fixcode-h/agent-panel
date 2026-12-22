@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { MenuSpecimen } from '@/components/ui/item-menu'
 import { LoadingMaskSpecimen } from '@/components/ui/loading-mask'
 import { CodeFieldSpecimen } from '@/components/ui/code-field'
-import { EmptyPanelSpecimen, PanesSpecimen } from './PanesSpecimen'
+import { EmptySpecimens } from './PanesSpecimen'
 import { RefSectionSpecimen } from './RefSectionSpecimen'
 import { SourceLinkSpecimen } from './SourceLinkSpecimen'
 import { RowListSpecimen } from '@/components/ui/row-list'
@@ -101,7 +101,7 @@ import { ScrollbarSpecimen } from './ScrollbarSpecimen'
 import { ToolRowTagSpecimens } from './RouteBadgeSpecimen'
 import { QuotaRows } from '@/components/session/AccountQuota'
 import { RunPickerSpecimen } from './RunPickerSpecimen'
-import { DownloadRowSpecimen } from './DownloadRowSpecimen'
+import { DownloadRowSpecimen, FileTypeIconSpecimen } from './DownloadRowSpecimen'
 
 /** 账号额度样例：5 小时、每周、按模型的每周（重置时间按打开设置页的时刻往后推） */
 const QUOTA_SAMPLE = {
@@ -322,8 +322,9 @@ export function ComponentsSection({ value, onChange }: { value: Appearance; onCh
             <QuotaRows data={QUOTA_SAMPLE} />
           </div>
         </Specimen>
-        <Specimen name="DownloadRow" tune={['progress', 'statusPill']}>
+        <Specimen name="DownloadRow · FileTypeIcon" tune={['progress', 'statusPill']}>
           <DownloadRowSpecimen />
+          <FileTypeIconSpecimen />
         </Specimen>
       </Group>
       <Group title={t('输入')}>
@@ -656,12 +657,7 @@ export function ComponentsSection({ value, onChange }: { value: Appearance; onCh
       </Group>
       <PluginSpecimens Specimen={Specimen} />
       <Group title={t('空状态')}>
-        <Specimen name="EmptyPanel" tune={['empty']}>
-          <EmptyPanelSpecimen />
-        </Specimen>
-        <Specimen name="SplitPanes · PaneSection · PaneEmpty">
-          <PanesSpecimen />
-        </Specimen>
+        <EmptySpecimens Specimen={Specimen} />
       </Group>
       <Group title={t('滚动条')}>
         <Specimen name="Scrollbar" tune={['scrollbar']}>

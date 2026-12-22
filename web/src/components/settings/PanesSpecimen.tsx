@@ -1,16 +1,29 @@
+import type { ComponentType, ReactNode } from 'react'
 import { Inbox } from 'lucide-react'
 import { t } from '@shared/i18n'
+import type { CompName } from '@shared/component-style'
 import { Button } from '@/components/ui/button'
 import { EmptyPanel, PaneEmpty } from '@/components/ui/empty-panel'
 import { SplitPanes } from '@/components/ui/split-pane'
 import { PaneSection } from '@/components/tools/frame/ToolFrame'
 
-/** 设置 → 组件里的空态样张：一段内容里的小空态 */
-export function EmptyPanelSpecimen() {
+/** 设置 → 组件「空状态」一组：一段内容里的小空态，和铺满一页的分栏 */
+export function EmptySpecimens({
+  Specimen,
+}: {
+  Specimen: ComponentType<{ name: string; tune?: CompName[]; children: ReactNode }>
+}) {
   return (
-    <EmptyPanel size="md" className="w-full max-w-md">
-      {t('还没有计划')}
-    </EmptyPanel>
+    <>
+      <Specimen name="EmptyPanel" tune={['empty']}>
+        <EmptyPanel size="md" className="w-full max-w-md">
+          {t('还没有计划')}
+        </EmptyPanel>
+      </Specimen>
+      <Specimen name="SplitPanes · PaneSection · PaneEmpty">
+        <PanesSpecimen />
+      </Specimen>
+    </>
   )
 }
 
@@ -18,7 +31,7 @@ export function EmptyPanelSpecimen() {
  * 铺满一页的两栏：右边定宽、中间那道线能拖（记在本机，双击恢复），栏里用 PaneSection 分小节，
  * 整栏空着时用 PaneEmpty。小工具页的各个工具都是这么拼的
  */
-export function PanesSpecimen() {
+function PanesSpecimen() {
   return (
     <div className="flex h-[340px] w-full overflow-hidden rounded-xl border">
       <SplitPanes
