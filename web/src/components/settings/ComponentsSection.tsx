@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { MenuSpecimen } from '@/components/ui/item-menu'
 import { LoadingMaskSpecimen } from '@/components/ui/loading-mask'
 import { CodeFieldSpecimen } from '@/components/ui/code-field'
+import { EmptySpecimens } from './PanesSpecimen'
 import { RefSectionSpecimen } from './RefSectionSpecimen'
 import { SourceLinkSpecimen } from './SourceLinkSpecimen'
 import { RowListSpecimen } from '@/components/ui/row-list'
@@ -48,7 +49,6 @@ import { Sheet } from '@/components/ui/sheet'
 import { StatTile } from '@/components/ui/stat-tile'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ContextRing } from '@/components/ui/context-ring'
-import { EmptyPanel } from '@/components/ui/empty-panel'
 import { FlowStrip } from '@/components/ui/flow-strip'
 import { InlineChip } from '@/components/ui/inline-chip'
 import { MessageChip } from '@/components/chat/AttachmentView'
@@ -657,11 +657,7 @@ export function ComponentsSection({ value, onChange }: { value: Appearance; onCh
       </Group>
       <PluginSpecimens Specimen={Specimen} />
       <Group title={t('空状态')}>
-        <Specimen name="EmptyPanel" tune={['empty']}>
-          <EmptyPanel size="md" className="w-full max-w-md">
-            {t('还没有计划')}
-          </EmptyPanel>
-        </Specimen>
+        <EmptySpecimens Specimen={Specimen} />
       </Group>
       <Group title={t('滚动条')}>
         <Specimen name="Scrollbar" tune={['scrollbar']}>
