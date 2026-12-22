@@ -1,15 +1,22 @@
 import { Check, Circle, Minus, X } from 'lucide-react'
 import { t } from '@shared/i18n'
 import type { FrpStep } from '@shared/tools/frp/schema'
+import { cn } from '@/lib/utils'
 import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/status-pill'
 
 /** 部署、同步、下载、连通测试共用的步骤清单：每步一行，跑着的带进度，失败的带处理办法 */
-export function FrpSteps({ steps }: { steps: FrpStep[] }) {
+export function FrpSteps({ steps, columns }: { steps: FrpStep[]; columns?: boolean }) {
   return (
-    <ol className="flex flex-col gap-2" data-frp-steps>
+    // columns：放在整宽的一条里时分几列（先竖着读完一列再到下一列），免得又高又空
+    <ol className={columns ? 'gap-x-10 @3xl:columns-2 @6xl:columns-3' : 'flex flex-col gap-2'} data-frp-steps>
       {steps.map((s) => (
-        <li key={s.id} className="flex min-w-0 items-start gap-2.5" data-step={s.id} data-state={s.state}>
+        <li
+          key={s.id}
+          className={cn('flex min-w-0 items-start gap-2.5', columns && 'break-inside-avoid pb-2')}
+          data-step={s.id}
+          data-state={s.state}
+        >
           <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
             {s.state === 'ok' ? (
               <Check className="h-4 w-4 text-success" aria-label={t('完成')} />

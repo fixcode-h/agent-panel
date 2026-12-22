@@ -77,7 +77,8 @@ export function PaneSection({
     <section
       {...data}
       className={cn(
-        'flex min-w-0 shrink-0 flex-col gap-3 border-b px-4 py-4 last:border-b-0 md:px-5',
+        // 小节自己是容器：里面的栅格按这一栏多宽排，不看窗口
+        '@container flex min-w-0 shrink-0 flex-col gap-3 border-b px-4 py-4 last:border-b-0 md:px-5',
         grow && 'flex-1',
         className,
       )}

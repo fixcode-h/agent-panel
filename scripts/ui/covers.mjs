@@ -267,6 +267,21 @@ export const UI_SHARD_COVERS = {
   // 弹窗调整大小：只登记专门承载这套逻辑的两个文件；modal.tsx / dialog.tsx 是所有页面都用的
   // 公共外壳，不登记在这里（changed-tests 映射不到会提示跑全量界面检查，宁可多跑）
   '12-modal-resize': ['web/src/lib/modal-size.ts', 'web/src/components/ui/modal-resize.tsx'],
+  // 三个小工具共用外框（frame/）：改它三片都跑
+  '14-frp': [
+    'web/src/components/tools/frp/',
+    'web/src/components/tools/frame/',
+    'web/src/components/ui/link-chain.tsx',
+  ],
+  '15-baidu-pan': ['web/src/components/tools/baidu-pan/', 'web/src/components/tools/frame/'],
+  '16-tools': [
+    'web/src/pages/ToolsPage.tsx',
+    'web/src/components/tools/registry.tsx',
+    'web/src/components/tools/frame/',
+    'web/src/components/tools/gh-download/',
+    'web/src/components/ui/split-pane.tsx',
+    'web/src/components/ui/download-row.tsx',
+  ],
 }
 
 /**

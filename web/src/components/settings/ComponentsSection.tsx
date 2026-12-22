@@ -656,7 +656,7 @@ export function ComponentsSection({ value, onChange }: { value: Appearance; onCh
         <CapsSpecimens Specimen={Specimen} />
       </Group>
       <PluginSpecimens Specimen={Specimen} />
-      <Group title={t('空状态')}>
+      <Group title={t('空状态 · 分栏 · 链路')}>
         <EmptySpecimens Specimen={Specimen} />
       </Group>
       <Group title={t('滚动条')}>

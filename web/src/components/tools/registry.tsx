@@ -2,6 +2,7 @@ import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
 import { CloudDownload, Download, MonitorUp, type LucideIcon } from 'lucide-react'
 import { t } from '@shared/i18n'
 import type { StatusTone } from '@/components/ui/status-pill'
+import { useFrpBadge } from './frp/use-frp-badge'
 import { useGhBadge } from './gh-download/use-gh-downloads'
 
 /** 左边列表里工具名下面的一句现状：颜色点 + 文字 */
@@ -51,6 +52,7 @@ export const TOOLS: ToolDef[] = [
     label: () => t('远程桌面（frp）'),
     desc: () => t('经云服务器，从别的电脑连进这台'),
     icon: MonitorUp,
+    useBadge: useFrpBadge,
     Component: lazy(() => import('./frp/FrpTool').then((m) => ({ default: m.FrpTool }))),
   },
 ]

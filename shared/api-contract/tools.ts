@@ -6,6 +6,7 @@ import { GhDownloadJob, GhDownloadOverview, GhDownloadStart } from '../tools/gh-
 import {
   AliyunApplyResult,
   AliyunServerList,
+  FrpcState,
   FrpsAction,
   FrpsStatus,
   FrpConfigSave,
@@ -46,6 +47,8 @@ export const toolsContract = {
   }),
   /** 远程桌面（frp）：整份状态（配置、保密项设没设、程序包、frpc、作业） */
   frp: endpoint({ method: 'GET', path: '/tools/frp', res: FrpOverview }),
+  /** 只要本机 frpc 的状态：小工具列表用，不查阿里云登录（那要起进程），之后跟着 frp 推送走 */
+  frpcState: endpoint({ method: 'GET', path: '/tools/frp/state', res: z.object({ state: FrpcState }) }),
   frpSave: endpoint({ method: 'PUT', path: '/tools/frp/config', body: FrpConfigSave, res: FrpOverview }),
   /** 只看看服务器的情况、记下指纹，不改东西 */
   frpTestLogin: endpoint({ method: 'POST', path: '/tools/frp/test-login', body: FrpSshBody, res: FrpLoginResult }),

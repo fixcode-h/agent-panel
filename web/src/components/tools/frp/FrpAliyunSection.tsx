@@ -8,9 +8,9 @@ import { call } from '@/lib/api/call'
 import { copyText } from '@/lib/copy-text'
 import { useNav } from '@/lib/data'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { FoldBar } from '@/components/ui/fold-bar'
 import { Field, Input } from '@/components/ui/input'
+import { PaneSection } from '../frame/ToolFrame'
 import type { FrpPage } from './use-frp'
 
 /**
@@ -19,7 +19,7 @@ import type { FrpPage } from './use-frp'
  * CLI 登录着就只用 CLI，不显示 AccessKey（用户 2026-12-22：「CLI 登录了没必要用」）；没登录时
  * AccessKey 收在折叠条里当备用。Secret 加密存本机，网页只看到末 4 位
  */
-export function FrpAliyunCard({ page }: { page: FrpPage }) {
+export function FrpAliyunSection({ page }: { page: FrpPage }) {
   const { data, draft, patch, busy, run, aliyunSecret, setAliyunSecret } = page
   const [result, setResult] = useState<AliyunApplyResult | null>(null)
   const { openSettings } = useNav()
@@ -35,17 +35,14 @@ export function FrpAliyunCard({ page }: { page: FrpPage }) {
   const showAk = akOpen ?? (!!draft.aliyun.accessKeyId || hasSecret)
 
   return (
-    <Card padding="lg" className="flex flex-col gap-5" data-frp-aliyun>
-      <div className="flex flex-col gap-1">
-        <h3 className="text-heading font-semibold">{swas ? t('阿里云防火墙') : t('阿里云安全组')}</h3>
-        <span className="text-caption text-subtle">
-          {cli
-            ? t('已在「账号授权」里登录阿里云（{account}）：部署和同步时自动放行下面的端口', {
-                account: data.aliyunCli.account || t('已登录'),
-              })
-            : t('部署和同步时可以自动按公网 IP 找到实例并放行下面的端口；不配也行，照着规则去控制台手动加')}
-        </span>
-      </div>
+    <PaneSection title={swas ? t('阿里云防火墙') : t('阿里云安全组')} className="gap-4" data-frp-aliyun="">
+      <p className="text-caption text-subtle">
+        {cli
+          ? t('已在「账号授权」里登录阿里云（{account}）：部署和同步时自动放行下面的端口', {
+              account: data.aliyunCli.account || t('已登录'),
+            })
+          : t('部署和同步时可以自动按公网 IP 找到实例并放行下面的端口；不配也行，照着规则去控制台手动加')}
+      </p>
       {!cli && (
         <div className="flex flex-col gap-3" data-frp-aliyun-auth>
           <div className="flex flex-wrap items-center gap-2">
@@ -59,7 +56,7 @@ export function FrpAliyunCard({ page }: { page: FrpPage }) {
             {t('或者填 AccessKey（RAM 子账号）')}
           </FoldBar>
           {showAk && (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 @md:grid-cols-2">
               <Field label={t('AccessKey ID')}>
                 <Input
                   value={draft.aliyun.accessKeyId}
@@ -105,7 +102,7 @@ export function FrpAliyunCard({ page }: { page: FrpPage }) {
           )}
         </div>
       )}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 @md:grid-cols-2">
         <Field label={t('远程桌面的访问来源')} hint={t('0.0.0.0/0 是任何地址；知道对方的公网 IP 就填 IP/32，更安全')}>
           <Input
             value={draft.sourceCidr}
@@ -126,8 +123,34 @@ export function FrpAliyunCard({ page }: { page: FrpPage }) {
         )}
       </div>
 
-      <div className="flex flex-col gap-2 border-t pt-4">
-        <span className="text-body font-medium">{t('要放行的入方向规则')}</span>
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-body font-medium">{t('要放行的入方向规则')}</span>
+          <div className="ml-auto flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void copyText(rulesText(rules), { done: t('已复制'), fail: t('复制失败') })}
+            >
+              <Copy className="h-3.5 w-3.5" />
+              {t('复制规则')}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!ready || !!busy}
+              title={ready ? undefined : t('先在账号授权里登录阿里云（或填 AccessKey），再填服务器公网 IP')}
+              onClick={() =>
+                void run('aliyun', () => call(C.frpAliyunApply, { body: {} })).then((r) => {
+                  if (r) setResult(r)
+                })
+              }
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {t('现在放行')}
+            </Button>
+          </div>
+        </div>
         <table className="w-full text-body">
           <thead>
             <tr className="text-left text-xs text-muted">
@@ -156,31 +179,7 @@ export function FrpAliyunCard({ page }: { page: FrpPage }) {
             })}
           </p>
         )}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void copyText(rulesText(rules), { done: t('已复制'), fail: t('复制失败') })}
-          >
-            <Copy className="h-3.5 w-3.5" />
-            {t('复制规则')}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!ready || !!busy}
-            title={ready ? undefined : t('先在账号授权里登录阿里云（或填 AccessKey），再填服务器公网 IP')}
-            onClick={() =>
-              void run('aliyun', () => call(C.frpAliyunApply, { body: {} })).then((r) => {
-                if (r) setResult(r)
-              })
-            }
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            {t('现在放行')}
-          </Button>
-        </div>
       </div>
-    </Card>
+    </PaneSection>
   )
 }
