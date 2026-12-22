@@ -16,7 +16,8 @@ export function formatBytes(n: number) {
   if (n < 1024) return `${Math.round(n)} B`
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
   if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
+  if (n < 1024 ** 4) return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
+  return `${(n / 1024 ** 4).toFixed(2)} TB`
 }
 
 /** 进程运行了多久：和别处一样用统一的耗时写法（1d 3h / 2h 5m / 4m 3.6s / 41.2s） */

@@ -1,5 +1,5 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
-import { Download, MonitorUp, type LucideIcon } from 'lucide-react'
+import { CloudDownload, Download, MonitorUp, type LucideIcon } from 'lucide-react'
 import { t } from '@shared/i18n'
 
 /** 「小工具」页里的一个工具：列表里一行，右边整块是它自己的界面 */
@@ -24,6 +24,13 @@ export const TOOLS: ToolDef[] = [
     desc: () => t('贴一个 GitHub 地址，经代理或镜像加速下载到本机'),
     icon: Download,
     Component: lazy(() => import('./GhDownloadTool').then((m) => ({ default: m.GhDownloadTool }))),
+  },
+  {
+    id: 'baidu-pan',
+    label: () => t('百度网盘下载'),
+    desc: () => t('贴分享链接，用百度官方命令行排队下到本机，也能交给百度客户端提速'),
+    icon: CloudDownload,
+    Component: lazy(() => import('./baidu-pan/BaiduPanTool').then((m) => ({ default: m.BaiduPanTool }))),
   },
   {
     id: 'frp',

@@ -16,6 +16,7 @@ import {
   FrpsDiff,
   RdpReport,
 } from '../tools/frp/schema.ts'
+import { PanList, PanOverview, PanSettings, PanShareQuery, PanStart } from '../tools/baidu-pan/schema.ts'
 import { endpoint } from './define.ts'
 
 const Empty = z.object({})
@@ -82,4 +83,34 @@ export const toolsContract = {
     res: FrpsStatus,
   }),
   frpClearJob: endpoint({ method: 'POST', path: '/tools/frp/job/clear', body: Empty, res: FrpOverview }),
+  /** 百度网盘下载：整份状态（命令行、账号、任务、设置），变化经页面推送 */
+  pan: endpoint({ method: 'GET', path: '/tools/baidu-pan', res: PanOverview }),
+  /** 下载并运行百度官方命令行的安装器：马上返回，进度经推送 */
+  panInstall: endpoint({ method: 'POST', path: '/tools/baidu-pan/install', body: Empty, res: PanOverview }),
+  /** 授权：第一次拿到网页地址，用户在网页里同意后再调一次领凭据；confirmed 表示看过安全须知点了按钮 */
+  panLogin: endpoint({
+    method: 'POST',
+    path: '/tools/baidu-pan/login',
+    body: z.object({ confirmed: z.literal(true) }),
+    res: PanOverview,
+  }),
+  panLogout: endpoint({ method: 'POST', path: '/tools/baidu-pan/logout', body: Empty, res: PanOverview }),
+  panRefresh: endpoint({ method: 'POST', path: '/tools/baidu-pan/refresh', body: Empty, res: PanOverview }),
+  panSettings: endpoint({ method: 'PUT', path: '/tools/baidu-pan/settings', body: PanSettings, res: PanOverview }),
+  /** 分享链接里有什么（只看，不转存），一页 100 项 */
+  panShare: endpoint({ method: 'POST', path: '/tools/baidu-pan/share', body: PanShareQuery, res: PanList }),
+  /** 自己网盘「我的应用数据/bdpan」里的文件：百度只开放这个目录 */
+  panDrive: endpoint({
+    method: 'POST',
+    path: '/tools/baidu-pan/drive',
+    body: z.object({ dir: z.string().optional() }),
+    res: PanList,
+  }),
+  panStart: endpoint({ method: 'POST', path: '/tools/baidu-pan/jobs', body: PanStart, res: PanOverview }),
+  panCancel: endpoint({ method: 'POST', path: '/tools/baidu-pan/jobs/:id/cancel', body: Empty, res: PanOverview }),
+  panRetry: endpoint({ method: 'POST', path: '/tools/baidu-pan/jobs/:id/retry', body: Empty, res: PanOverview }),
+  /** 不等夜里，现在就下 */
+  panNow: endpoint({ method: 'POST', path: '/tools/baidu-pan/jobs/:id/now', body: Empty, res: PanOverview }),
+  panReveal: endpoint({ method: 'POST', path: '/tools/baidu-pan/jobs/:id/reveal', body: Empty, res: PanOverview }),
+  panRemove: endpoint({ method: 'DELETE', path: '/tools/baidu-pan/jobs/:id', res: PanOverview }),
 }

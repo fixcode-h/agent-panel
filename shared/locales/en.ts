@@ -47,6 +47,7 @@ import { EN_GITHUB_SOURCES } from './en/github-sources.ts'
 import { EN_FRP } from './en/frp.ts'
 import { EN_ALIYUN } from './en/aliyun.ts'
 import { EN_FRPS } from './en/frps.ts'
+import { EN_BAIDU_PAN } from './en/baidu-pan.ts'
 import { EN_PREFS } from './en/prefs.ts'
 import { EN_FILE_INDEX } from './en/file-index.ts'
 import { EN_TOOLS } from './en/tools.ts'
@@ -124,6 +125,7 @@ export const EN: Record<string, string> = {
   ...EN_FRP,
   ...EN_ALIYUN,
   ...EN_FRPS,
+  ...EN_BAIDU_PAN,
   ...EN_PREFS,
   ...EN_FILE_INDEX,
   ...EN_TOOLS,

@@ -6,6 +6,7 @@ import { chatMemoryApi } from '../chat-memory.ts'
 import { awayApi, loadAway } from '../away.ts'
 import { ghDownloadApi } from '../tools/gh-download.ts'
 import { frpApi } from '../tools/frp/routes.ts'
+import { baiduPanApi } from '../tools/baidu-pan/routes.ts'
 import { commandRulesApi } from '../command-rules/api.ts'
 import { fileIndexApi } from '../file-index/api.ts'
 import { memoApi } from '../memo/api.ts'
@@ -26,6 +27,7 @@ export function extraModules(deps: {
     // 「小工具」页：契约里的路径已经带着 /tools/<工具>
     { prefix: '/', app: ghDownloadApi() },
     { prefix: '/', app: frpApi() },
+    { prefix: '/', app: baiduPanApi() },
     // 项目文件索引：数据页（/file-index）和项目设置的状态卡（/projects/:id/file-index）
     {
       prefix: '/',
