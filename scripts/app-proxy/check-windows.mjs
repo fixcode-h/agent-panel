@@ -405,6 +405,13 @@ if (report.some((r) => !r.ok))
     console.log(`== ${f}\n${existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(-120).join('\n') : '没有'}`)
   }
 
+const leaveAt = Date.now()
+await step('从走上代理到卸载之前，算总账', () => {
+  const n = count(listed.rows, 0, leaveAt)
+  assert.equal(n.direct, 0, `漏了 ${n.direct} 条直连`)
+  return `走代理 ${n.proxy} 条，拦下 ${n.blocked} 条，直连 0 条`
+})
+
 const uninstalled = async () => {
   A.uninstall()
   await jobDone(3 * 60_000)
@@ -415,14 +422,14 @@ const uninstalled = async () => {
 }
 await step('卸载：组件、规则都去掉，程序恢复直接上网', uninstalled, true)
 
-const all = count(listed.rows, 0)
+const all = count(listed.rows, leaveAt)
 const bad = report.filter((r) => !r.ok)
 const lines = [
   ...report.map(
     (r) => `| ${r.ok ? '✓' : '✗'} | ${r.name} | ${String(r.note).replaceAll('|', '/').replaceAll('\n', ' ')} |`,
   ),
   '',
-  `名单里的程序一共发了 ${listed.rows.length} 次请求：走代理 ${all.proxy}，拦下 ${all.blocked}，直接连 ${all.direct}（卸载后的算在直接连里）。`,
+  `名单里的程序一共发了 ${listed.rows.length} 次请求；开始卸载以后：走代理 ${all.proxy}，拦下 ${all.blocked}，直接连 ${all.direct}。`,
 ]
 console.log(`\n${lines.at(-1)}\n${bad.length ? `没过 ${bad.length} 步` : `全部 ${report.length} 步通过`}`)
 if (process.env.GITHUB_STEP_SUMMARY)

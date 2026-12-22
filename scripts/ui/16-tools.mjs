@@ -24,7 +24,7 @@ const prefix = `http://127.0.0.1:${mirror.address().port}/`
 const REL = 'https://github.com/owner/repo/releases/download/v1.0/'
 
 let home = ''
-const TOOLS = ['gh-download', 'baidu-pan', 'frp']
+const TOOLS = ['gh-download', 'baidu-pan', 'frp', 'app-proxy']
 
 /** 工具的外框离窗口右边、底边还差多少，页面有没有横向溢出 */
 const gaps = (p, id) =>
