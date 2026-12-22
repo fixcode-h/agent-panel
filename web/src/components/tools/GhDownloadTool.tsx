@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Copy, Download, ExternalLink, FolderOpen, RotateCw, Settings2, Square, X } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { toolsContract as C } from '@shared/api-contract/tools'
@@ -22,6 +22,7 @@ import { EmptyPanel } from '@/components/ui/empty-panel'
 import { IconButton } from '@/components/ui/icon-button'
 import { Input, Select } from '@/components/ui/input'
 import { local } from '@/lib/prefs'
+import { useSpeeds } from './use-speeds'
 
 /** 本机记住上次选的来源和目录：只是顺手，丢了按默认 */
 const PREF_KEY = 'tools:gh-download'
@@ -34,27 +35,6 @@ function loadPref(): { source?: string; dir?: string } {
 }
 function savePref(p: { source: string; dir: string }) {
   local.set(PREF_KEY, JSON.stringify(p))
-}
-
-/** 按两次推送之间收到的字节算速度，平滑一下免得数字乱跳 */
-function useSpeeds(jobs: GhDownloadJob[]) {
-  const last = useRef(new Map<string, { at: number; received: number; speed?: number }>())
-  return useMemo(() => {
-    const now = Date.now()
-    const out: Record<string, number | undefined> = {}
-    for (const j of jobs) {
-      const prev = last.current.get(j.id)
-      let speed = prev?.speed
-      if (prev && j.received >= prev.received && now - prev.at > 200) {
-        const cur = ((j.received - prev.received) * 1000) / (now - prev.at)
-        speed = speed === undefined ? cur : speed * 0.6 + cur * 0.4
-      }
-      if (!prev || now - prev.at > 200 || j.received < prev.received)
-        last.current.set(j.id, { at: now, received: j.received, speed })
-      out[j.id] = speed
-    }
-    return out
-  }, [jobs])
 }
 
 /**

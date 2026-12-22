@@ -1,24 +1,41 @@
 import type { ReactNode } from 'react'
 import { FileDown } from 'lucide-react'
 import { t } from '@shared/i18n'
+import { fmtDuration } from '@shared/duration'
 import { formatBytes } from '@shared/memory'
 import { cn } from '@/lib/utils'
 import { Progress } from './progress'
 import { StatusPill, type StatusTone } from './status-pill'
 
-export type DownloadRowState = 'running' | 'done' | 'failed' | 'cancelled'
+export type DownloadRowState = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
 
-const TONE: Record<DownloadRowState, StatusTone> = { running: 'run', done: 'ok', failed: 'err', cancelled: 'idle' }
+const TONE: Record<DownloadRowState, StatusTone> = {
+  waiting: 'wait',
+  running: 'run',
+  done: 'ok',
+  failed: 'err',
+  cancelled: 'idle',
+}
+
+/** 照现在的速度还要多久；算不出来或不到 1 秒是空串 */
+function etaText(left: number, speed?: number) {
+  if (!speed || left <= 0) return ''
+  const ms = (left / speed) * 1000
+  // 去掉秒的小数：剩余时间是估的，跳小数没意义
+  return ms < 1000 ? '' : t('约剩 {time}', { time: fmtDuration(Math.round(ms / 1000) * 1000) })
+}
 
 /**
  * 一条下载：文件名、状态、进度条、已下 / 总大小和速度、正在用的来源，失败时的原因和放弃过的来源。
- * 小工具「GitHub 加速下载」的下载记录用它；以后别的下载列表（模型、插件包）也用这一个，
+ * 小工具「GitHub 加速下载」「百度网盘下载」的下载记录用它；以后别的下载列表（模型、插件包）也用这一个，
  * 样子在「设置 · 组件」里看得到。actions 放行尾的按钮（取消、打开文件夹、移除）
  */
 export function DownloadRow({
   name,
   detail,
   state,
+  label: ownLabel,
+  note,
   received,
   total,
   speed,
@@ -32,6 +49,10 @@ export function DownloadRow({
   /** 文件名下面的一行小字：存在哪 */
   detail?: string
   state: DownloadRowState
+  /** 状态胶囊上的字：比默认的更具体时给（「转存到网盘」「等到 00:00」） */
+  label?: string
+  /** 大小那一行后面的说明：在等什么、为什么看不到进度 */
+  note?: string
   received: number
   total?: number
   /** 字节 / 秒；下载中才显示 */
@@ -45,12 +66,21 @@ export function DownloadRow({
   className?: string
 }) {
   const label = {
+    waiting: t('排队中'),
     running: t('下载中'),
     done: t('已完成'),
     failed: t('失败'),
     cancelled: t('已取消'),
   }[state]
-  const size = total ? `${formatBytes(received)} / ${formatBytes(total)}` : formatBytes(received)
+  // 还没开始、或看不到进度时没有「已下多少」可写
+  const size = total
+    ? state === 'waiting' || !received
+      ? formatBytes(total)
+      : `${formatBytes(received)} / ${formatBytes(total)}`
+    : received
+      ? formatBytes(received)
+      : ''
+  const eta = state === 'running' && total ? etaText(total - received, speed) : ''
   return (
     <div
       data-download-row={state}
@@ -64,7 +94,7 @@ export function DownloadRow({
               {name}
             </span>
             <StatusPill tone={TONE[state]} spin={state === 'running'}>
-              {label}
+              {ownLabel ?? label}
             </StatusPill>
           </span>
           {detail && (
@@ -79,10 +109,12 @@ export function DownloadRow({
         <Progress size="xs" label={t('下载进度')} value={received} max={total || 1} indeterminate={!total} tone="run" />
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 pl-7 text-caption text-muted">
-        <span className="tabular-nums">{size}</span>
+        {size && <span className="tabular-nums">{size}</span>}
         {state === 'running' && speed !== undefined && (
           <span className="tabular-nums">{t('{speed}/秒', { speed: formatBytes(speed) })}</span>
         )}
+        {eta && <span className="tabular-nums">{eta}</span>}
+        {note && <span>{note}</span>}
         {source && <span className="truncate">{t('来源：{source}', { source })}</span>}
       </div>
       {error && <p className="pl-7 text-caption break-all text-danger">{error}</p>}

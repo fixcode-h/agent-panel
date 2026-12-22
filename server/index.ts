@@ -107,6 +107,7 @@ import { grantCookie, tokenGuard, viaProxy, withToken } from './auth.ts'
 import { isLocalHost, originAllowed } from './hosts.ts'
 import { installLogging, log, logFile } from './log.ts'
 import { autoStartFrpc } from './tools/frp/frpc.ts'
+import { resumeBaiduPan } from './tools/baidu-pan/queue.ts'
 import { sweepPanelMcp } from './panel/mcp-files.ts'
 import { existsSync } from 'node:fs'
 import { currentShell } from './shells.ts'
@@ -1104,6 +1105,8 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
   void sweepProjectsPanelMcp()
   // 小工具「远程桌面（frp）」开着「面板打开时自动连」时连上（面板退出时 frpc 跟着停）
   void autoStartFrpc()
+  // 小工具「百度网盘下载」：上次没下完的、定在夜里下的接着排队
+  void resumeBaiduPan()
   // 上次崩溃时写到一半的 JSON 临时文件：不清的话数据目录里会越积越多
   void sweepStaleTmp().then(
     (files) => files.length && log.info('server', '清掉了上次留下的临时文件', { files: files.length }),

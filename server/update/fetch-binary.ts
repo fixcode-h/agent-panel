@@ -31,7 +31,7 @@ async function sha256File(file: string) {
 }
 
 /** 这个包能从哪些地方取：直链在前，GitHub 地址按下载来源设置展开（关掉的来源不用） */
-export async function binarySources(a: BinaryAsset): Promise<PackageSource[]> {
+export async function binarySources(a: Pick<BinaryAsset, 'urls' | 'github'>): Promise<PackageSource[]> {
   const out: PackageSource[] = a.urls.map((u) => ({ label: new URL(u).host, url: u }))
   if (a.github) {
     const settings = await getSettings().catch(() => undefined)
@@ -41,16 +41,18 @@ export async function binarySources(a: BinaryAsset): Promise<PackageSource[]> {
   return out
 }
 
-/** 下载、核对、解出 a.entry 放到 dest；dest 已经存在时直接覆盖（调用方决定要不要重下） */
-export async function fetchBinary(a: BinaryAsset, dest: string, h: FetchBinaryHooks) {
-  const dir = path.dirname(dest)
-  await mkdir(dir, { recursive: true })
+/** 下载到 file 并核对 SHA256：已经下好、对得上的不重下，对不上的删掉报错。单个文件的安装器（bdpan）直接用它 */
+export async function fetchVerified(
+  a: Pick<BinaryAsset, 'urls' | 'github' | 'sha256'>,
+  file: string,
+  h: FetchBinaryHooks,
+) {
+  await mkdir(path.dirname(file), { recursive: true })
   const name = path.basename(new URL(a.urls[0] ?? a.github ?? 'https://x/pkg').pathname)
-  const archive = path.join(dir, `.${name}`)
   let total = 0
   let got = 0
-  if (!existsSync(archive) || (await sha256File(archive)) !== a.sha256)
-    await fetchPackage(await binarySources(a), archive, archive, {
+  if (!existsSync(file) || (await sha256File(file)) !== a.sha256)
+    await fetchPackage(await binarySources(a), file, file, {
       fetch: (url, init) =>
         netFetchDirect(url, {
           ...init,
@@ -72,13 +74,21 @@ export async function fetchBinary(a: BinaryAsset, dest: string, h: FetchBinaryHo
           list: all,
         }),
     })
-  const sum = await sha256File(archive)
+  const sum = await sha256File(file)
   if (sum !== a.sha256) {
-    await rm(archive, { force: true })
+    await rm(file, { force: true })
     throw new Error(
       t('下载的 {name} 校验不通过（SHA256 {got}），已删除。可能被网络或镜像篡改，请换个来源再试。', { name, got: sum }),
     )
   }
+}
+
+/** 下载、核对、解出 a.entry 放到 dest；dest 已经存在时直接覆盖（调用方决定要不要重下） */
+export async function fetchBinary(a: BinaryAsset, dest: string, h: FetchBinaryHooks) {
+  const dir = path.dirname(dest)
+  const name = path.basename(new URL(a.urls[0] ?? a.github ?? 'https://x/pkg').pathname)
+  const archive = path.join(dir, `.${name}`)
+  await fetchVerified(a, archive, h)
   const work = path.join(dir, `.x-${path.basename(dest)}`)
   await rm(work, { recursive: true, force: true })
   await mkdir(work, { recursive: true })
