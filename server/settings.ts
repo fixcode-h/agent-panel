@@ -89,6 +89,7 @@ function freshSettings(): Settings {
 }
 
 let writing: Promise<void> = Promise.resolve() // 模块状态：排队，丢了没事
+let unsent = false // 模块状态：有改动还没通知页面（没写成文件的那次不通知），重启后页面自己会重新取
 
 /**
  * 改设置都走这里：在最新的一份上算出新的一份再存。「读」和「存」之间没有 await，
@@ -108,7 +109,7 @@ export async function saveSettings(s: Settings) {
   // 用户保存过一次就视为已按新版默认值迁移：之后显式选回旧默认值（例如自动压缩的「按 Agent 自己的规则」）
   // 不会再被 getSettings 的迁移改掉
   s.defaultsVersion = SETTINGS_DEFAULTS_VERSION
-  const same = !!cache && sameValue(cache, s)
+  if (!cache || !sameValue(cache, s)) unsent = true
   cache = s
   setEnabledPlugins(s.plugins)
   applyServerLang(s.language, s.browserLang)
@@ -118,7 +119,11 @@ export async function saveSettings(s: Settings) {
   const next = writing.catch(() => {}).then(() => writeJsonAtomic(FILE, s, false, 0o600))
   writing = next
   await next
-  // 开着的页面重新取一次（发起改动的那一页也会收到，内容一样就不动）
-  if (!same) resourceChanged('settings')
+  // 开着的页面重新取一次（发起改动的那一页也会收到，内容一样就不动）。
+  // 上次没写成、这次原样重试的，内容和内存里的一样，也要通知
+  if (unsent) {
+    unsent = false
+    resourceChanged('settings')
+  }
   return s
 }

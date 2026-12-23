@@ -1,6 +1,5 @@
 import type { Settings } from '@shared/schema'
-import { CLIS } from '@shared/clis'
-import { defaultCli, orderClis } from '@shared/settings'
+import { defaultCli } from '@shared/settings'
 import { cliDraftValue, toCliDrafts, type CliDraft } from '@/components/settings/cli-draft'
 import { generalChecks, generalValues, toGeneralDraft, type GeneralDraft } from '@/components/settings/general-draft'
 
@@ -38,6 +37,7 @@ export interface SettingsDraft {
   general: GeneralDraft
   form: SettingsForm
   clis: Record<string, CliDraft>
+  /** 拖动过的顺序，没拖过是空的 */
   cliOrder: string[]
   defCli: string
 }
@@ -46,7 +46,9 @@ export const toSettingsDraft = (s: Settings): SettingsDraft => ({
   general: toGeneralDraft(s),
   form: toSettingsForm(s),
   clis: toCliDrafts(s),
-  cliOrder: orderClis(CLIS, s.cliOrder, (c) => s.clis[c.id]?.enabled !== false).map((c) => c.id),
+  // 存着什么就是什么：没拖过的照名字排，显示和拖动时才展开（use-cli-drafts.ts）。这里先展开的话，
+  // 停用着的排在后面，打开它之后还留在最后，重新打开设置又跳回按名字的位置
+  cliOrder: s.cliOrder,
   defCli: defaultCli(s),
 })
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -99,5 +99,15 @@ test('存好后通知开着的页面；内容没变不通知', async () => {
   assert.deepEqual((await page.next('changed'))?.data, { type: 'changed', what: 'settings' })
   await send('PATCH', { userName: '通知' })
   assert.equal(await page.next('changed', 50), null)
+  // 没写成文件的不通知；原样再存一次写成了要通知，虽然内容和内存里的一样
+  const change = () => updateSettings((s) => ({ ...s, userName: '写不进去' }))
+  rmSync(file)
+  mkdirSync(file)
+  await assert.rejects(change())
+  assert.equal(await page.next('changed', 50), null)
+  rmdirSync(file)
+  await change()
+  assert.equal(onDisk().userName, '写不进去')
+  assert.deepEqual((await page.next('changed'))?.data, { type: 'changed', what: 'settings' })
   await page.close()
 })

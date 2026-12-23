@@ -47,6 +47,8 @@ test('只提交改了的字段；表里去掉一条写成 null；数字填错的
     grantRemember: { delete: null },
   })
   assert.deepEqual(merge(start, patch).grantRemember, { push: true })
+  // Agent 没拖过顺序就是空的：不能把停用的排到最后再当成用户拖的顺序，打开它之后会留在最后
+  assert.deepEqual(openForm(merge(start, { clis: { claude: { enabled: false } } })).cur.cliOrder, [])
 })
 
 test('别处改了设置：没动过的跟着变，正在改的留着；列表按 id 逐条算', () => {

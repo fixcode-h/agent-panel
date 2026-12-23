@@ -10,7 +10,7 @@
 - 改设置只提交改了的字段（2026-12-23，以前每处都拿页面手上的整份加自己的改动存，开着两个标签页时旧的那一页随便存一项就把另一页刚改的改回去）：
   - 接口是 `PATCH /settings`，合并规则（对象按键逐层合并、数组和单个值整个替换、`null` 去掉这个键）写在 `shared/setting-fields/patch.ts`，前后端共用这一份的 `mergePatch` / `diffPatch`。服务端在 `server/routes/settings.ts` 拿最新的一份合并、按整份校验、落盘；同时来的几次靠 `server/settings.ts` 的 `updateSettings` 一个接一个算。整份提交的 `PUT /settings` 只留给更新前就开着的页面和测试脚本，照样按合并存。
   - 页面上一律用 `useData().patchSettings(改动)`（`web/src/lib/data-load/settings.ts`）：同一页的几次改动排队发；存好后服务端发「设置变了」（`shared/live/changed.ts` 的 `settings`），别的标签页重新取，取的时候自己有改动在路上就等它落定，不会退回旧值。
-  - 设置页的草稿怎么跟着变在 `draft-sync.ts`：自动保存交「上次存好的草稿」和「现在的草稿」的差；别处改的、这里没动过的项跟着变，正在改的留着，保存时覆盖过去。
+  - 设置页的草稿怎么跟着变在 `draft-sync.ts`：自动保存交「上次存好的草稿」和「现在的草稿」的差；别处改的、这里没动过的项跟着变，正在改的留着，保存时覆盖过去。Agent 顺序存的是用户拖过的那份（没拖过是空的），排给人看时才按启停展开。
   - 跟着设置变的别的东西也不放在设置页上（关掉窗口、在别的标签页改都要管用）：选的 API 或它的模型变了重读模型列表在 `data-load/settings.ts`（`modelSigs`）；界面语言在 `data-load/language.ts`，刚打开的页面直接换，开着时在别处改了只弹提示、由用户点「重新加载」，不自己重新加载（没保存的弹窗、填到一半的表单会没掉）。
   - 回归：`shared/setting-fields/patch.test.ts`、`server/routes/settings.test.ts`、`web/src/lib/data-load/settings.test.ts`、`web/src/components/settings/draft-sync.test.ts`、`scripts/ui/05f-settings-tabs.mjs`（两个标签页交叉改）。
 - 设置左栏的分组和页名（2026-11-15 用户要求重新规划，定义在 `web/src/components/settings/settings-sections.ts` 的 `sectionsFor`）：通用（常规、快捷键、工作总结；语音输入和朗读 2026-12-11 删掉）/ 外观（主题与字体、正文排版、控件样式）/ Agent 与 AI（Agent、AI 辅助、钩子、MCP）/ 记忆与经验（关于我、经验、教训）/ 项目（项目分类、标签）/ 生图 / 连接（网络与代理、账号授权、通知渠道；外部访问 2026-12-10 已删）/ 扩展 / 系统。改过名的页把旧名写进 `Section.aliases`（外观、Markdown 样式、组件、部署、AI 创建、关于我与记忆、授权、全局教训），搜索时并进那一页的 `zh`，搜旧名照样能找到；页 id 没变，`open_settings` 和旧链接不受影响。别处文案提到某一页时用新名（例如「AI 辅助」里设置的 Agent）。
