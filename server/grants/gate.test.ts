@@ -9,7 +9,9 @@ import { grantRules } from '../../shared/grants/store.ts'
 import type { Task } from '../../shared/schema.ts'
 import { answerRequest } from '../exec/requests.ts'
 import { liftGrants } from '../migrations/0023-task-grants.ts'
+import { backgroundGrant } from './background.ts'
 import { grantGate } from './gate.ts'
+import { notePassed } from './passed.ts'
 
 setLang('zh')
 
@@ -90,4 +92,35 @@ test('迁移：allowRules、remotePush 收进 grants，旧字段删掉，重复�
   })
   assert.equal(liftGrants(raw), false)
   assert.equal(liftGrants({ title: '没有旧字段' }), false)
+})
+
+test('后台命令（run_background）和 CLI 自己跑命令同一道授权：平常的不问，要确认的弹命令卡，勾过的不再问', async () => {
+  const ctx = setup()
+  const run = (command: string, skipAll = '') => backgroundGrant(ctx, { command, step: '', agentId: 'a', skipAll })
+  for (const command of ['npm run build', 'npm test 2>&1 | tail -20', 'Build.bat GameEditor Win64 Development'])
+    assert.equal(await run(command), '', command)
+  assert.equal(ctx.task.messages.length + ctx.task.requests.length, 0, '平常的命令不弹卡、也不留记录')
+
+  const denied = run('rm -rf dist && npm run build')
+  const card = ctx.task.requests[0]
+  assert.deepEqual([card.kind, card.rule, card.agentId], ['command', 'command:*', 'a'])
+  assert.match(card.title, /运行命令：rm -rf dist && npm run build/)
+  assert.match(card.detail, /删除文件/)
+  answerRequest(ctx.task, card.id, { allow: false, message: '先别删' }, ctx.newId)
+  assert.match(await denied, /没有同意.*先别删/)
+
+  // 门禁放行卡上刚允许过的那条不再弹第二张；权限是「跳过所有确认」的一档也不弹，都留一行记录
+  notePassed('t', 'git push --force')
+  assert.equal(await run('git push --force'), '')
+  assert.equal(await run('rm -rf dist', '跳过所有确认'), '')
+  assert.deepEqual(
+    ctx.task.messages.slice(-2).map((m) => m.grant?.via),
+    ['user', 'mode'],
+  )
+
+  const always = run('git push')
+  answerRequest(ctx.task, ctx.task.requests[0].id, { allow: true, always: true }, ctx.newId)
+  assert.equal(await always, '')
+  assert.equal(await run('taskkill /IM UnrealEditor.exe /F'), '', '勾过就是所有命令都不问')
+  assert.equal(ctx.task.requests.length, 0)
 })

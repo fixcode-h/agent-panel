@@ -60,6 +60,7 @@ export const EN_GRANT_NOTES: Record<string, string> = {
   你在授权卡上允许了: 'You allowed it on the approval card',
   '整个对话：这个对话里之后 Agent 启动的工作流（你自己点名的工作流不问）':
     'The whole conversation: workflows the Agent starts later in it (workflows you name yourself are never asked)',
+  'Agent 要在后台跑这条命令（{why}）': 'The Agent wants to run this command in the background ({why})',
   'Agent 要启动工作流「{name}」': 'The Agent wants to start the workflow "{name}"',
   '运行标题：{title}': 'Run title: {title}',
   '要做的事：\n{input}': 'What it will do:\n{input}',

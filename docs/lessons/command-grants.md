@@ -15,3 +15,9 @@ paths: shared/shell/**, shared/allow-rules.ts, shared/grants/**, server/grants/*
 - 规则：要看一条命令会跑哪些程序、推不推送、删什么，用 `shared/shell/` 的 `commandsOf` / `pushes` / `deletionOf`（守卫里用 `shellCommands(facts)`），不对命令原文写 `/git\s+push/` 这类正则：外面套一层括号、`.exe`、全局选项、PowerShell 写法就认不出，提交说明和 heredoc 里的字又会误拦。报来新的漏拦或误弹，先在命令表里加一行（授权卡、推送守卫、危险守卫三个结论一起写），再改认的那一处；平常命令的那几组必须一直全不弹。
 - 起因：9cabf0364 把授权卡改成只问危险命令时，认命令的写法已经有四份，`(git push)`、`git.exe push` 过得了推送守卫，`Remove-Item -Recurse` 删整个项目过得了危险命令守卫，`git commit -m "x; git push"` 反而被拦。
 - 防线：`server/hooks/command-table.test.ts`、`shared/shell/commands.test.ts`。
+
+## 换个入口跑同一件事，要过同一道授权
+
+- 规则：面板给 Agent 的工具里，凡是能跑任意命令的（`run_background` 这类），执行前要过和 CLI 自己跑命令一样的守卫和授权（`server/hooks/dispatch.ts` 的 `commandGuard`、`server/grants/background.ts`），放行规则也共用一个键；用户已经同意的不再问，平常命令不因此多弹卡。
+- 起因：run_background 只过守卫不过授权，`rm -rf dist`、`npm publish` 在 CLI 里要点头，换成交给后台就直接跑了。
+- 防线：`server/orch-mcp.test.ts`、`server/grants/gate.test.ts`「后台命令」。

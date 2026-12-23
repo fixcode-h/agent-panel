@@ -1,5 +1,5 @@
 /**
- * 面板自己发起的授权只走这一个入口（重构设计 2026-12-18 第 4.1 节）：插件确认、自建工具、启动工作流、门禁放行都调 grantGate。
+ * 面板自己发起的授权只走这一个入口（重构设计 2026-12-18 第 4.1 节）：插件确认、自建工具、启动工作流、后台命令、门禁放行都调 grantGate。
  * 顺序固定：先问自动放行来源（./auto.ts：工作流自带、本对话规则……），命中就留一行记录、挂上小标直接放行；
  * 都没命中才弹授权卡；用户勾着「本对话不再询问」允许的，规则记进 task.grants（shared/grants/store.ts）。
  * 调用方只管拼请求、把结果翻译成自己要回的话，不再各写一遍「查规则 → 记录 → 弹卡 → 存规则」
@@ -11,6 +11,8 @@ import { autoGrant } from './auto.ts'
 import { recordGrant, type GrantMatch } from './record.ts'
 
 export interface GrantSpec {
+  /** 卡片种类：运行命令的写 command（卡片按命令显示），其余默认 tool */
+  kind?: 'tool' | 'command'
   /** 规则键；空串表示每次都问（卡上不给「本对话不再询问」） */
   rule: string
   /** 规则给人看的说法（卡片勾选框的说明、记录那一行） */
@@ -24,6 +26,9 @@ export interface GrantSpec {
   purpose?: TaskRequest['purpose']
   /** 自动放行时记录那一行里写的（默认用 title）：自建工具写实际跑的命令 */
   line?: string
+  /** 要跑的命令原文、不确认的那一档权限的名字：运行命令的才给，自动放行按它们判断（./auto.ts 的 AutoSpec） */
+  command?: string
+  skipAll?: string
   /** 自动放行的小标挂到哪张工具卡片上：认准了的直接给 row，否则按 match 找 */
   match?: GrantMatch
   row?: ToolUse
@@ -38,7 +43,14 @@ export type GrantOutcome =
 export async function grantGate(ctx: RequestCtx, spec: GrantSpec, own?: Set<string>): Promise<GrantOutcome> {
   const { task } = ctx
   const line = spec.line ?? spec.title
-  const hit = autoGrant(task, { rule: spec.rule, label: spec.label, title: line, step: spec.step })
+  const hit = autoGrant(task, {
+    rule: spec.rule,
+    label: spec.label,
+    title: line,
+    step: spec.step,
+    command: spec.command,
+    skipAll: spec.skipAll,
+  })
   if (hit) {
     recordGrant(ctx, {
       agentId: spec.agentId,
@@ -55,7 +67,7 @@ export async function grantGate(ctx: RequestCtx, spec: GrantSpec, own?: Set<stri
     {
       step: spec.step,
       agentId: spec.agentId,
-      kind: 'tool',
+      kind: spec.kind ?? 'tool',
       ...(spec.purpose ? { purpose: spec.purpose } : {}),
       title: spec.title,
       detail: spec.detail,

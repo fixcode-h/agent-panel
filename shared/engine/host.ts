@@ -30,6 +30,7 @@ import type { IdeMcpHost } from '../host/ide-mcp.ts'
 import type { OrchSubmit } from '../host/submit.ts'
 import type { OrchOverride, OverrideHost } from '../host/override.ts'
 import type { OrchWorkflowGrant, WorkflowGrantHost } from '../host/workflow-grant.ts'
+import type { OrchBackgroundGrant } from '../host/background-grant.ts'
 import type { ParentModeHost } from '../host/parent-mode.ts'
 import type { OrchToolExposure } from '../host/tool-exposure.ts'
 import type { InlineJobsHost, OrchJobWait } from '../host/inline-jobs.ts'
@@ -188,6 +189,7 @@ export interface Orchestra
     OrchSubmit,
     OrchOverride,
     OrchWorkflowGrant,
+    OrchBackgroundGrant,
     OrchFileIndex,
     OrchFindCode,
     OrchToolRoute,

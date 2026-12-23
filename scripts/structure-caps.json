@@ -390,6 +390,7 @@
   "preprocess": 2,
   "orchInlineTools": 0,
   "hostMembers": {
+    "OrchBackgroundGrant": 1,
     "OrchFixBug": 1,
     "OrchJobWait": 1,
     "PendingHost": 1,

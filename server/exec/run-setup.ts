@@ -34,6 +34,8 @@ import { askParentRun, pluginRunTools } from './plugin-run.ts'
 import type { ParentAsk } from '../plugins/sdk.ts'
 import type { RunVerdict } from '../../shared/bug/run-asks.ts'
 import { systemNote } from './recovery.ts'
+import { anySignal, yieldApiSlot } from './api-gate.ts'
+import { backgroundGrant } from '../grants/background.ts'
 import { makeAlert } from '../../shared/alerts.ts'
 import { placeableSkillNames, prepareRunSkills, type RunSkills } from '../skills/run-skills.ts'
 import { skillsNamedIn } from '../../shared/skills/activation.ts'
@@ -181,6 +183,20 @@ export async function prepareLaunch(
   if (owner) owner.command = argv
   else task.command = argv
   log.info('agent', `启动 ${def.name}`, { task: task.id, step, agent: agent.name, cwd, command: argv.join(' ') })
+
+  // run_background 的命令和 CLI 自己跑的过同一道授权；等用户点的时候让出 API 名额，也不算空闲卡住
+  const perm = def.permissions.find((p) => p.id === build.permission)
+  const skipAll = perm?.autoAllow ? perm.label : ''
+  if (composed.orch)
+    composed.orch.grantCommand = (command, signal) => {
+      const ask = {
+        task,
+        newId: ctx.newId,
+        changed: ctx.changed,
+        signal: signal ? anySignal(ctx.signal, signal) : ctx.signal,
+      }
+      return yieldApiSlot(ctx, step, () => backgroundGrant(ask, { command, step, agentId: call.agentId, skipAll }))
+    }
 
   return { instructions, input: composed.input, orch: composed.orch, pct, build, env, owner }
 }

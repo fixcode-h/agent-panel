@@ -4,24 +4,25 @@
 - 职责：一次操作要不要问用户：自动放行来源、统一的授权入口、对话里记下的授权（放行规则、推送授权、从父对话带来的）、放行在对话里怎么显示
 - 源码：`shared/grants/`、`server/grants/`、`shared/allow-rules.ts`、`shared/push-auth.ts`、`server/exec/ask-request.ts`、`web/src/components/tasks/GrantActions.tsx`、`web/src/components/tasks/GrantRulesButton.tsx`
 - 入口：`server/grants/gate.ts`
-- 关键词：授权卡、本对话不再询问、放行规则、自动放行、自动允许、grantGate、autoGrant、task.grants、push:remote、推送授权、子对话继承授权、门禁放行、规则键、GrantVia
-- 更新：2026-12-18
+- 关键词：授权卡、本对话不再询问、放行规则、自动放行、自动允许、grantGate、autoGrant、task.grants、push:remote、推送授权、子对话继承授权、门禁放行、规则键、GrantVia、run_background、后台命令授权、运行命令卡
+- 更新：2026-12-23
 
 为什么这么定见 [ADR 0105](../../adr/0105-grant-gate.md)。授权卡的样子（拒绝 / 允许 + 「本对话不再询问」勾选框）见 `web/src/components/tasks/GrantActions.tsx`。
 
 ## 入口
 
-| 文件                        | 做什么                                                                                                                    |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `server/grants/gate.ts`     | `grantGate`：面板自己发起的授权（插件确认、自建工具、启动工作流、门禁放行）唯一入口。先问自动放行来源，没命中才弹卡       |
-| `server/grants/auto.ts`     | `autoGrant`：自动放行来源注册表，按登记顺序问，第一个命中的说了算。CLI 的权限请求（`server/exec/ask-request.ts`）也问这份 |
-| `server/grants/record.ts`   | `recordGrant`：放行在对话里留一行记录，并把小标挂到对应的工具卡片上（有调用编号按编号，没有按命令开头 / 标题）            |
-| `server/grants/passed.ts`   | 门禁放行卡上刚允许的那条命令：CLI 的权限确认紧跟着来时认一次，不弹第二张卡                                                |
-| `shared/grants/store.ts`    | `task.grants` 的读写：`grantAllowed`、`addGrant`、`removeGrant`、`grantsBefore`（撤回）、`inheritedGrants`、`pushAnswer`  |
-| `shared/grants/kinds.ts`    | 授权类型注册表：规则键的前缀是哪一种授权、卡片上给不给「本对话不再询问」                                                  |
-| `shared/grants/sources.ts`  | 放行来源怎么显示（小标、完整说法、能不能撤销），按 `GrantVia`                                                             |
-| `shared/allow-rules.ts`     | 从一次请求算规则键（命令不分程序、文件按目录、工具按名字），`ruleText` 给人看的说法                                       |
-| `shared/requests/answer.ts` | 用户在卡片上点了以后：勾着允许的记规则，推送授权卡记 `push:remote`                                                        |
+| 文件                          | 做什么                                                                                                                        |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `server/grants/gate.ts`       | `grantGate`：面板自己发起的授权（插件确认、自建工具、启动工作流、门禁放行、后台命令）唯一入口。先问自动放行来源，没命中才弹卡 |
+| `server/grants/background.ts` | `backgroundGrant`：`run_background` 的命令要不要问，和 CLI 自己跑命令同一套判断、同一类卡                                     |
+| `server/grants/auto.ts`       | `autoGrant`：自动放行来源注册表，按登记顺序问，第一个命中的说了算。CLI 的权限请求（`server/exec/ask-request.ts`）也问这份     |
+| `server/grants/record.ts`     | `recordGrant`：放行在对话里留一行记录，并把小标挂到对应的工具卡片上（有调用编号按编号，没有按命令开头 / 标题）                |
+| `server/grants/passed.ts`     | 门禁放行卡上刚允许的那条命令：CLI 的权限确认紧跟着来时认一次，不弹第二张卡                                                    |
+| `shared/grants/store.ts`      | `task.grants` 的读写：`grantAllowed`、`addGrant`、`removeGrant`、`grantsBefore`（撤回）、`inheritedGrants`、`pushAnswer`      |
+| `shared/grants/kinds.ts`      | 授权类型注册表：规则键的前缀是哪一种授权、卡片上给不给「本对话不再询问」                                                      |
+| `shared/grants/sources.ts`    | 放行来源怎么显示（小标、完整说法、能不能撤销），按 `GrantVia`                                                                 |
+| `shared/allow-rules.ts`       | 从一次请求算规则键（命令不分程序、文件按目录、工具按名字），`ruleText` 给人看的说法                                           |
+| `shared/requests/answer.ts`   | 用户在卡片上点了以后：勾着允许的记规则，推送授权卡记 `push:remote`                                                            |
 
 ## 数据
 
@@ -50,6 +51,8 @@
 ## 命令卡
 
 用户 2026-12-21 定：命令默认放行，只有 `riskyCommand` 认出来的才弹卡；命令卡一律带「本对话不再询问」，规则键是 `command:*`，勾上就是这个对话里所有命令都不再问。不再按程序 + 子命令分规则。旧版记下的 `command:git status` 这类对不上现在的键，留在对话里只当记录显示。
+
+`run_background` 交给后台跑的命令同样要过：装在 `server/exec/run-setup.ts` 的 `grantCommand` 上，`riskyCommand` 认出来的弹同一种命令卡，勾过 `command:*` 或权限选了不确认的一档就不问；平常的编译、测试不弹也不留记录。没同意时工具直接告诉 Agent 命令没有执行。自建工具、插件自己交给后台的命令不走这一步。
 
 ## 边界
 
