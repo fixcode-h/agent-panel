@@ -46,7 +46,7 @@
 ## 对话文件：追加写的 JSONL（ADR 0060）
 
 - 格式和读写在 `server/tasks/messages-file.ts`：`<id>.messages.jsonl` 一行一条完整消息，同 id 后出现的盖掉前面的（位置不变）。坏行跳过：只坏最后半行照常；中间坏行先复制一份到 `broken/`。
-- 写在 `server/tasks/store.ts` 的 `writeMessages`：按 `createStampTracker` 的逐条指纹找出新增和改过的消息，盘上是前缀就追加；删过消息、换过顺序、覆盖记录超过 `max(COMPACT_MIN, 有效内容)`、或关键节点（`now`）时超过有效内容一半，就 `writeTextAtomic` 整份压实。盘上状态（`written`）不知道时一律整份重写，追加失败也丢掉状态。
+- 写在 `server/tasks/store.ts` 的 `writeMessages`：按 `createStampTracker` 的逐条指纹找出新增和改过的消息，盘上是前缀就追加；删过消息、换过顺序、覆盖记录超过 `max(COMPACT_MIN, 有效内容)`、或关键节点（`now`）时超过有效内容一半，就 `writeTextAtomic` 整份压实。盘上状态在 `server/tasks/messages-state.ts`，和内存里留几份完整对话分开留：对话被挤出内存后，最近 10 分钟写过的照样记着（最多 300 个），同时跑很多个对话时不会互相挤成整份重写。写之前用 `sameOnDisk` 核对文件大小和修改时间，被外面改过、删了、换成旧格式，或者不知道盘上什么样时一律整份重写；追加失败也丢掉状态。
 - 还没转换的 `.messages.json`（迁移失败、导入旧备份）照样读得出来；第一次整份写出 JSONL 时把它挪进 `backup/0003-messages-jsonl/`。
 - 合并窗口（`MSG_GAP`）照旧保留：它省的是指纹计算和写盘次数，追加写之后单次写便宜了，但流式输出一秒几十次的更新还是要合并。
 - 回归：`server/tasks/messages-file.test.ts`、`server/tasks/store.test.ts`。

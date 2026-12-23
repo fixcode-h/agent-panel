@@ -1,9 +1,20 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { TaskData, TaskMessage } from '../../shared/schema.ts'
+import { TaskData, TaskMessage, type Task } from '../../shared/schema.ts'
 
 // 任务记录放在临时数据目录，别碰本机的
 const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-task-store-'))
@@ -17,6 +28,7 @@ const PERSIST_WAIT_INTERVAL_MS = 20
 const { createStampTracker, createTaskStore, messageGap } = await import('./store.ts')
 const { messageChars } = await import('../../shared/tasks/search.ts')
 const { parseMessagesJsonl } = await import('./messages-file.ts')
+const { createMessagesStates } = await import('./messages-state.ts')
 /** 读盘上的对话文件（JSONL，按 id 归并） */
 const conv = (file: string) => parseMessagesJsonl(readFileSync(file, 'utf8')).messages
 
@@ -353,6 +365,126 @@ test('同时在跑的对话超过内存里留的份数：落盘带着完整对�
     (await store.get(first.id))?.messages.map((m) => m.id),
     ['u', 'a'],
   )
+})
+
+const chat = (messages: TaskMessage[], id?: string) => ({
+  ...TaskData.parse({ projectId: '', title: '并行', mode: 'chat', status: 'running', messages }),
+  ...(id ? { id } : {}),
+})
+const chatFile = (id: string) => path.join(dir, 'tasks', 'chats', `${id}.messages.jsonl`)
+
+test('同时在跑的对话超过内存里留的份数：轮流存时照样只追加，不因为互相挤出内存就整份重写', async () => {
+  const store = createTaskStore()
+  const list: Task[] = []
+  // 前面放一条大的：真要整份重写才看得出代价，也不会碰上「覆盖记录过半就压实」
+  for (let i = 0; i < 14; i++) list.push(await store.create(chat([msg(`${i}-0`, 'x'.repeat(2000))])))
+  const ino = () => list.map((t) => statSync(chatFile(t.id)).ino)
+  for (let round = 1; round <= 3; round++) {
+    const before = ino()
+    for (const [i, t] of list.entries()) {
+      t.messages = [...t.messages, msg(`${i}-${round}`, `第 ${round} 轮`)]
+      await store.update(t.id, t, { now: true })
+    }
+    assert.deepEqual(ino(), before, `第 ${round} 轮有对话被整份重写了（换了文件）`)
+  }
+  for (const [i, t] of list.entries()) {
+    const text = readFileSync(chatFile(t.id), 'utf8')
+    assert.equal(text.trim().split('\n').length, 4, '每条消息一行')
+    assert.deepEqual(
+      parseMessagesJsonl(text).messages.map((m) => m.id),
+      [0, 1, 2, 3].map((n) => `${i}-${n}`),
+    )
+  }
+})
+
+test('记着的「盘上写到哪」和实际对不上（被改、被删、缩短、换回旧格式、同名重建）：整份重写，不往后追加', async () => {
+  const all = [msg('a', '第一条'), msg('b', '第二条'), msg('c', '第三条')]
+  const touched: Record<string, (file: string) => void> = {
+    删了: (f) => rmSync(f),
+    缩短了: (f) => writeFileSync(f, readFileSync(f, 'utf8').split('\n')[0] + '\n'),
+    多出半行: (f) => appendFileSync(f, '{"id":"x","ro'),
+    一样长但内容变了: (f) => {
+      writeFileSync(f, readFileSync(f, 'utf8').replace('第一条', '改过了'))
+      utimesSync(f, new Date(), new Date(Date.now() + 5000))
+    },
+    换回旧格式: (f) => {
+      rmSync(f)
+      writeFileSync(f.replace(/\.messages\.jsonl$/, '.messages.json'), JSON.stringify([all[0]]))
+    },
+  }
+  const store = createTaskStore()
+  const evict = async () => {
+    for (let i = 0; i < 13; i++) await store.create(chat([msg('o', '别的')]))
+  }
+  const check = (id: string, want: TaskMessage[], what: string) => {
+    const got = parseMessagesJsonl(readFileSync(chatFile(id), 'utf8'))
+    assert.equal(got.bad, 0, `${what}：没有读不懂的行`)
+    assert.equal(got.lines, want.length, `${what}：整份重写，一条一行`)
+    assert.deepEqual(
+      got.messages.map((m) => [m.id, m.text]),
+      want.map((m) => [m.id, m.text]),
+      what,
+    )
+  }
+  for (const [how, touch] of Object.entries(touched))
+    for (const out of [false, true]) {
+      const what = `${how}，对话${out ? '已经被挤出内存' : '还在内存里'}`
+      const t = await store.create(chat(all))
+      if (out) await evict()
+      touch(chatFile(t.id))
+      await store.update(t.id, { ...t, messages: [...all, msg('d', '第四条')] }, { now: true })
+      check(t.id, [...all, msg('d', '第四条')], what)
+      // 内容没变的那次存盘也要认出来：不然文件一直缺着
+      if (out) await evict()
+      touch(chatFile(t.id))
+      await store.update(t.id, { ...t, messages: [...all, msg('d', '第四条')] }, { now: true })
+      check(t.id, [...all, msg('d', '第四条')], `${what}，消息没变`)
+      assert.ok(!existsSync(chatFile(t.id).replace(/l$/, '')), '旧格式的文件挪走了')
+    }
+
+  // 被挤出内存、文件又没了：重新打开只剩任务文件里的，接着写要整份写
+  const u = { ...msg('u', '做事'), role: 'user' as const }
+  const t = await store.create(chat([u, ...all]))
+  await evict()
+  rmSync(chatFile(t.id))
+  assert.deepEqual(
+    (await store.get(t.id))?.messages.map((m) => m.id),
+    ['u'],
+  )
+  await store.update(t.id, { ...t, messages: [u] }, { now: true })
+  check(t.id, [u], '重新打开时文件没了')
+
+  // 删掉的对话用同一个 id 再建（恢复备份、导入）
+  await store.remove(t.id)
+  await store.create(chat(all, t.id) as never)
+  check(t.id, all, '同一个 id 再建')
+})
+
+test('「盘上写到哪」只留最近写过的：超过份数、隔太久的从最早写的丢起，在内存里的不动', () => {
+  const st = { key: 'k', ids: [], stamps: [], bytes: 0, extra: 0, cleanEnd: true }
+  const lost: string[] = []
+  const inMemory = new Set(['a'])
+  const make = (keepMs: number) =>
+    createMessagesStates({
+      stamps: { forget: (id) => lost.push(id), clear: () => {} },
+      busy: (id) => inMemory.has(id),
+      keepMs,
+      keepMax: 2,
+    })
+  const disk = make(60_000)
+  for (const id of ['a', 'b', 'c', 'd']) disk.wrote(id, st, 1)
+  // b 又写了一次：不再是最早的
+  disk.wrote('b', st, 1)
+  disk.know('read', st)
+  disk.evicted('read')
+  assert.deepEqual(lost, ['read', 'c', 'd'], '只读过的马上丢，写过的超出份数从最早的丢，指纹缓存一起丢')
+  assert.ok(disk.get('a') && disk.get('b') && !disk.get('c') && !disk.lastWrite('c'))
+  lost.length = 0
+  const old = make(-1)
+  old.wrote('a', st, 1)
+  old.wrote('b', st, 1)
+  old.evicted('b')
+  assert.deepEqual(lost, ['b'], '太久没写过的丢，还在内存里的不动')
 })
 
 test('内存里的完整对话按合计字数限：几个超长对话就把更早的挤出去，读回来内容不变', async () => {

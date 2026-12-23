@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, rename } from 'node:fs/promises'
+import { mkdir, rename, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { TaskMessage } from '../../shared/schema.ts'
 import { log } from '../log.ts'
@@ -22,6 +22,19 @@ export type MessagesFileState = {
   bytes: number
   extra: number
   cleanEnd: boolean
+  /** 写完时文件的修改时间；从盘上读来的没有这一项，只比大小 */
+  mtimeMs?: number
+}
+
+const mtimeOf = async (file: string) => (await stat(file).catch(() => null))?.mtimeMs
+
+/**
+ * 盘上的对话文件还是不是记着的那个样子。记着的会留得比内存里的对话久，这期间文件可能被人改了、删了、换成旧备份：
+ * 还往后追加就接在了别的内容后面，丢消息或拼出错位的行。对不上就当不知道，由调用方整份重写
+ */
+export async function sameOnDisk(base: string, st: MessagesFileState) {
+  const now = await stat(base + MSG_JSONL).catch(() => null)
+  return !!now && now.size === st.bytes && (st.mtimeMs === undefined || now.mtimeMs === st.mtimeMs)
 }
 
 /**
@@ -39,7 +52,7 @@ export type WriteInput = {
   /** 这次的整体指纹和逐条 id、指纹（createStampTracker 的 stamp / detail） */
   key: string
   cur: { ids: string[]; stamps: string[] }
-  /** 盘上现在的样子；不知道（刚启动没读过、被挤出内存、读到坏行）时为 undefined，整份重写 */
+  /** 盘上现在的样子（已经用 sameOnDisk 核对过）；不知道（刚启动没读过、很久没写过、读到坏行）时为 undefined，整份重写 */
   prev: MessagesFileState | undefined
   /** 关键节点立即写 */
   atKey: boolean
@@ -53,13 +66,16 @@ export type WriteInput = {
  */
 export async function writeMessagesFile(w: WriteInput): Promise<MessagesFileState> {
   const { prev, cur, msgs } = w
-  const snap = (bytes: number, extra: number): MessagesFileState => ({
+  const file = w.base + MSG_JSONL
+  const snap = async (bytes: number, extra: number): Promise<MessagesFileState> => ({
     key: w.key,
     ids: [...cur.ids],
     stamps: [...cur.stamps],
     bytes,
     extra,
     cleanEnd: true,
+    // 关掉文件以后再取：Windows 上还开着时拿到的修改时间可能不是最后的
+    mtimeMs: await mtimeOf(file),
   })
   if (prev && cur.ids.length >= prev.ids.length && prev.ids.every((id, i) => cur.ids[i] === id)) {
     let text = ''
@@ -76,7 +92,7 @@ export async function writeMessagesFile(w: WriteInput): Promise<MessagesFileStat
     if (!compact) {
       if (!prev.cleanEnd) text = '\n' + text
       try {
-        await appendMessageLines(w.base + MSG_JSONL, text)
+        await appendMessageLines(file, text)
       } catch (e) {
         throw Object.assign(e as Error, { appendFailed: true })
       }
@@ -84,7 +100,7 @@ export async function writeMessagesFile(w: WriteInput): Promise<MessagesFileStat
     }
   }
   const text = messagesToJsonl(msgs)
-  await writeTextAtomic(w.base + MSG_JSONL, text)
+  await writeTextAtomic(file, text)
   // 还留着上一版的整份 `.messages.json`（迁移没转完、导入了旧备份）：JSONL 已经写全了，旧文件挪走
   await retireLegacyMessages(w.base)
   return snap(Buffer.byteLength(text), 0)

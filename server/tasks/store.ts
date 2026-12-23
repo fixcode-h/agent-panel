@@ -9,7 +9,8 @@ import { NOT_STORED_FIELDS } from '../../shared/live/task-live.ts'
 import { log } from '../log.ts'
 import { removeTaskLog, setTaskLogPath } from './log.ts'
 import { DATA_DIR, archiveBrokenFile, onReset, readJsonDetailed, writeJsonAtomic } from '../store.ts'
-import { type MessagesFileState, stateFromRead, writeMessagesFile } from './messages-write.ts'
+import { createMessagesStates } from './messages-state.ts'
+import { type MessagesFileState, sameOnDisk, stateFromRead, writeMessagesFile } from './messages-write.ts'
 import { MSG_JSONL, MSG_LEGACY, readMessagesFile, statMessagesFile } from './messages-file.ts'
 import { messageChars } from '../../shared/tasks/search.ts'
 import { convMode } from '../../shared/conv-mode.ts'
@@ -178,22 +179,17 @@ export function createTaskStore() {
   /** full 里每个任务的对话字符数（messageChars）和合计 */
   const sizes = new Map<string, number>()
   let fullChars = 0
-  /**
-   * 每个任务的对话文件现在在盘上是什么样：整体指纹（没变就不写）、逐条 id 和指纹（决定追加哪几行）、
-   * 文件字节数和其中覆盖记录的字节数（决定什么时候压实）、是不是以换行结尾。
-   * 没有这一项（刚启动、被挤出内存、读到坏行）时下一次整份重写：不知道盘上什么样就不往后追加
-   */
-  const written = new Map<string, MessagesFileState>()
-
   /** 消息指纹的增量缓存，按任务一份 */
   const stamps = createStampTracker()
   const writing = new Map<string, Promise<void>>()
-  /** 消息文件上次写入的时间、窗口内等着写的最新一份和定时器 */
-  const msgAt = new Map<string, number>()
-  /** 每个对话上一次写对话文件花了多久（毫秒）：合并窗口按它放宽，见 messageGap */
-  const msgCost = new Map<string, number>()
+  /** 合并窗口内等着写的最新一份和定时器 */
   const msgPending = new Map<string, Task>()
   const msgTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  /**
+   * 每个对话的对话文件现在在盘上是什么样：没变就不写、变了决定追加哪几行、什么时候压实。
+   * 不知道（刚启动没读过、很久没写过、读到坏行）时下一次整份重写，不往后追加
+   */
+  const disk = createMessagesStates({ stamps, busy: (id) => full.has(id) || msgTimers.has(id) })
   /**
    * 父对话 → 子对话 id 的索引：找子对话不再每次把全部对话过一遍（每轮结束、停止、合并都要找）。
    * 只存 id、取的时候从 metas 拿最新的那份；父子关系变了（新建、删除、改了 parentTaskId）就整份作废，下次用到时重建
@@ -207,12 +203,10 @@ export function createTaskStore() {
     full.clear()
     sizes.clear()
     fullChars = 0
-    written.clear()
-    stamps.clear()
+    disk.clear()
     for (const timer of msgTimers.values()) clearTimeout(timer)
     msgTimers.clear()
     msgPending.clear()
-    msgAt.clear()
   })
 
   const fileOf = (t: { id: string; projectId: string }) => path.join(dirOf(t.projectId), `${t.id}.json`)
@@ -236,8 +230,11 @@ export function createTaskStore() {
    * 删过、换过顺序（返工、回退）或者覆盖记录攒多了，就整份原子重写（压实）。
    */
   async function writeMessages(t: Task, atKey = false) {
+    // 先核对盘上还是上次写完的样子（没被外面改过、删掉），再算指纹：指纹和要写的内容得在同一刻取，
+    // 中间不能隔着 await，执行中的对话随时在改
+    const known = disk.get(t.id)
+    const prev = known && (await sameOnDisk(msgBaseOf(t), known)) ? known : undefined
     const key = stamps.stamp(t.id, t.messages)
-    const prev = written.get(t.id)
     if (prev?.key === key) return
     const began = performance.now()
     let next: MessagesFileState
@@ -251,17 +248,15 @@ export function createTaskStore() {
         atKey,
       })
     } catch (e) {
-      if ((e as { appendFailed?: boolean }).appendFailed) written.delete(t.id)
+      if ((e as { appendFailed?: boolean }).appendFailed) disk.know(t.id, undefined)
       throw e
     }
     const spent = performance.now() - began
-    msgCost.set(t.id, spent)
     if (spent >= SLOW_WRITE_MS)
       log.warn('task', '写对话文件慢', { task: t.id, ms: Math.round(spent), messages: t.messages.length })
-    // 写成功才记状态：写失败（磁盘满、杀毒软件占着文件）时下一次还要重试，不然这段对话就再也不落盘了
-    written.set(t.id, next)
+    // 写成功才记状态：写失败（磁盘满、杀毒软件占着文件）时下一次还要重试，不然这段对话就再也不落盘了。
     // 窗口按「真的写了盘」的时间算：窗口里合并写的那一次也要算，不然下一次会提前破窗口
-    msgAt.set(t.id, Date.now())
+    disk.wrote(t.id, next, spent)
   }
 
   /** 同任务的写入排队，前一次失败不影响后面的 */
@@ -279,7 +274,8 @@ export function createTaskStore() {
    */
   function persistMessages(t: Task, window = true): Promise<void> | undefined {
     const id = t.id
-    const wait = (msgAt.get(id) ?? 0) + messageGap(msgCost.get(id) ?? 0) - Date.now()
+    const last = disk.lastWrite(id)
+    const wait = (last?.at ?? 0) + messageGap(last?.ms ?? 0) - Date.now()
     if (window && wait > 0) {
       msgPending.set(id, t)
       if (!msgTimers.has(id)) {
@@ -517,11 +513,13 @@ export function createTaskStore() {
     // 消息文件丢了或坏了：至少还有用户发的那些
     const ok = r?.state === 'ok'
     const task = { ...meta, messages: ok ? r.messages : meta.messages }
-    if (ok) {
-      const st = stateFromRead(stamps.stamp(id, task.messages), stamps.detail(id)!, task.messages.length, r)
-      if (st) written.set(id, st)
-      else written.delete(id)
-    }
+    // 按读到的内容重新算指纹，不沿用写的时候留的缓存：盘上的可能和当时不一样了。
+    // 读不出来、文件没了：不知道盘上什么样，下一次整份重写
+    stamps.forget(id)
+    disk.know(
+      id,
+      ok ? stateFromRead(stamps.stamp(id, task.messages), stamps.detail(id)!, task.messages.length, r) : undefined,
+    )
     remember(task)
     return task
   }
@@ -541,15 +539,7 @@ export function createTaskStore() {
     while (full.size > KEEP_FULL || (fullChars > KEEP_CHARS && full.size > KEEP_MIN)) {
       const old = full.keys().next().value!
       drop(old)
-      // 对话已经不在内存里了，它的指纹缓存也一起丢：下次真的写它的时候重算一次（指纹值不变，不会多写一次盘）
-      stamps.forget(old)
-      // 「上次写入的指纹」也跟着丢，不然对话越开越多这张表只增不减。丢了最多是下次落盘多写一次（没有指纹就照写），
-      // 不会少写；重新 get 时会按读到的内容重新记上。窗口里还排着写的不动：msgAt 管着它的节流窗口
-      if (!msgTimers.has(old)) {
-        written.delete(old)
-        msgAt.delete(old)
-        msgCost.delete(old)
-      }
+      disk.evicted(old)
     }
   }
 
@@ -733,16 +723,14 @@ export function createTaskStore() {
       map.delete(id)
       dropKidsIndex()
       drop(id)
-      written.delete(id)
-      stamps.forget(id)
       // 窗口里还等着写的那份一起丢掉，不能删完又被定时器写回来
       const timer = msgTimers.get(id)
       if (timer) clearTimeout(timer)
       msgTimers.delete(id)
       msgPending.delete(id)
-      msgAt.delete(id)
-      msgCost.delete(id)
       await (writing.get(id) ?? Promise.resolve()).catch(() => {})
+      // 等正在写的那次写完再忘：它写完会记一笔，先忘的话又留下了
+      disk.forget(id)
       await unlink(fileOf(meta)).catch(() => {})
       await unlink(msgFileOf(meta)).catch(() => {})
       await unlink(msgBaseOf(meta) + MSG_LEGACY).catch(() => {})
