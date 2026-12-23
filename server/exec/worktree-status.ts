@@ -108,7 +108,7 @@ export async function detachedAt(dir: string, timeoutMs = GIT_TIMEOUT): Promise<
 /** 目录停在分离 HEAD 时，没进分支的改动怎么收回来：给用户和 Agent 看的说法 */
 export const looseText = (wt: Pick<TaskWorktree, 'path' | 'branch'>, sha: string) =>
   t(
-    '独立目录现在不在分支「{branch}」上（分离的 HEAD，停在 {sha}），直接合并会漏掉这里的改动。先在 {dir} 里执行 git switch {branch}，再执行 git merge {sha} 把它们收进分支（变基做到一半的先做完），然后重新合并',
+    '独立目录现在不在分支「{branch}」上（分离的 HEAD，停在 {sha}），直接合并会漏掉这里的改动。先在 {dir} 里执行 git switch {branch}，再执行 git merge {sha} 把它们收进分支（变基做到一半的先做完；切换前又提交过的，换成新的提交号），然后重新合并',
     { branch: wt.branch, sha: sha.slice(0, 10), dir: wt.path },
   )
 

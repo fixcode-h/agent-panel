@@ -42,6 +42,6 @@ paths: server/tasks/merge/**, server/tasks/children/**, server/tasks/run.ts, ser
 
 ## git 没读出来不等于「没有」：删东西之前的查询失败要抛错
 
-- 规则：决定删目录、删分支、标完成的 git 查询，退出码不对（含超时的 `null`）一律抛错，不拿 0、空字符串、「分支不在」顶替；`rev-parse --verify` 只有退出码 1 才是没有这个分支，而且要先看 `killed`：Windows 上超时是 taskkill 结束的，退出码也是 1。`status` 写明 `--untracked-files`，不照用户的 `status.showUntrackedFiles` 走，否则新建的文件一个都看不到。主仓库的查询走 `worktree-status.ts` 的 `gitRepo`。调用方接住后保留东西、把原因显示给用户，也不改已有的完成状态。查到了也要看查的是不是全部：目录停在分离 HEAD 时，提交不在分支上，只数分支会漏；.git 断了只说明 git 用不了，不说明目录里没东西。删除函数返回的「没删掉的原因」要有人看，不能一律当删掉了。
+- 规则：决定删目录、删分支、标完成的 git 查询，退出码不对（含超时的 `null`）一律抛错，不拿 0、空字符串、「分支不在」顶替；`rev-parse --verify` 只有退出码 1 才是没有这个分支，而且要先看 `killed`：Windows 上超时是 taskkill 结束的，退出码也是 1。`status` 写明 `--untracked-files`，不照用户的 `status.showUntrackedFiles` 走，否则新建的文件一个都看不到。主仓库的查询走 `worktree-status.ts` 的 `gitRepo`。调用方接住后保留东西、把原因显示给用户，也不改已有的完成状态。查到了也要看查的是不是全部：目录停在分离 HEAD 时，提交不在分支上，只数分支会漏；.git 断了只说明 git 用不了，不说明目录里没东西。删除函数返回的「没删掉的原因」要有人看，不能一律当删掉了。只为看清状态的步骤不改暂存区：变基停在冲突上时先 `git add -A` 再判断，会把没解决的冲突标成已解决（21505b98e）。
 - 起因：2026-12-23 代码检查时用真仓库复现，索引写坏或 `git status` 超时时 `worktreeStatus` 得出 `merged: true`，收尾把没提交的改动连目录一起删；定时清扫那一路早就单独修过，这一路没跟着改。同一天复查又找到几处同类的：分离 HEAD 上的提交被当成没有新提交、主仓库挪走后断链的目录直接删、「删除独立分支」没删掉也标已删除、一键删除对话查不到就当没有独立分支。
 - 防线：`server/exec/worktree-status.test.ts`、`server/tasks/worktree-unreadable.test.ts`、`server/tasks/flow-finish.test.ts`、`web/src/lib/worktrees.test.ts`。

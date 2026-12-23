@@ -112,3 +112,10 @@ test('删除独立分支没删干净：说清原因、不标已删除，处理�
   assert.deepEqual([after?.state, after?.note], ['discarded', ''])
   assert.equal(existsSync(mine.path), false)
 })
+
+test('项目里已经没有 git 仓库了：独立目录删掉就算删干净，不会永远删不掉', async () => {
+  const r = await app.routes.request('/wt-done/worktree/discard', { method: 'POST', body: '{}' })
+  assert.equal(r.status, 200)
+  assert.equal(((await r.json()) as Task).worktree?.state, 'discarded')
+  assert.equal(existsSync(wt), false)
+})

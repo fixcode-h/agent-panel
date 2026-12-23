@@ -97,7 +97,7 @@ export function useProjectActions(recent: Task[]) {
       )
     if (r.unmerged)
       toast.success(t('已删除 {n} 个对话，{kept} 个有没合并的独立分支，留着没删', { n: ok, kept: r.unmerged }))
-    else if (ok && !r.failed) toast.success(t('已删除 {n} 个对话', { n: ok }))
+    else if (!r.failed && (ok || !r.unknown)) toast.success(t('已删除 {n} 个对话', { n: ok }))
   }
   const reveal = (p: Project) => {
     if (!p.path) return toast.error(t('这个项目还没有选择本地目录'))

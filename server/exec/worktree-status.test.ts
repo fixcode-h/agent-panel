@@ -134,6 +134,21 @@ test('上次删到一半的残留：分支和 .git 都没了，再标一次完�
   assert.equal(existsSync(wt.path), false)
 })
 
+test('变基停在冲突上：交活时只说清怎么回事，不碰暂存区，不把没解决的冲突标成已解决', async () => {
+  const repo = project()
+  const wt = await createWorktree(repo, tid(), 'rebase')
+  for (const [dir, text] of [
+    [repo, '原分支改的\n'],
+    [wt.path, '子对话改的\n'],
+  ]) {
+    writeFileSync(path.join(dir, 'README.md'), text)
+    git(dir, 'commit', '-qam', 'edit')
+  }
+  assert.throws(() => git(wt.path, 'rebase', '-q', wt.baseBranch))
+  await assert.rejects(commitWorktree(wt, '交活'), /不在分支.*变基做到一半的先做完/)
+  assert.equal(git(wt.path, 'diff', '--name-only', '--diff-filter=U').toString().trim(), 'README.md')
+})
+
 /** 清扫一遍，返回这个目录留着的原因（被清掉时是空串）。任务已经收口、没在跑 */
 async function sweptWhy(id: string, repo: string, wt: TaskWorktree) {
   const { kept } = await sweepWorktrees({

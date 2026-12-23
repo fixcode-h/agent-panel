@@ -837,6 +837,12 @@ async function wipe(dir: string): Promise<string> {
   return problems.join('；')
 }
 
+/** 这个目录或往上某一层里有没有 git 仓库。只看 .git 在不在、不问 git：它报错时分不清是仓库没了还是这次没读出来 */
+function hasRepo(dir: string): boolean {
+  const up = path.dirname(dir)
+  return existsSync(path.join(dir, '.git')) || (up !== dir && hasRepo(up))
+}
+
 /**
  * 删掉独立目录；force 时连分支一起删（丢弃），否则分支已经合并，用 -d 删。
  * 返回没删掉的原因（空字符串表示目录和分支都清干净了）。git 报错不一定真失败：
@@ -860,8 +866,9 @@ export async function removeWorktree(repo: string, wt: TaskWorktree, force: bool
         problems.push(`删分支 ${wt.branch}：${(b.stderr || b.stdout).trim().split('\n').slice(-2).join(' ')}`)
     }
   } catch (e) {
-    // 查不出分支还在不在：不能当成删干净了
-    problems.push(`删分支 ${wt.branch}：${(e as Error).message}`)
+    // 查不出分支还在不在：不能当成删干净了。项目里已经没有 git 仓库的例外：没有地方放这个分支，
+    // 照报的话用户手动删光了也过不去，这个独立分支永远删不掉
+    if (hasRepo(repo)) problems.push(`删分支 ${wt.branch}：${(e as Error).message}`)
   }
   return problems.join('；')
 }
@@ -1221,16 +1228,20 @@ export async function currentBranch(dir: string) {
 export async function commitWorktree(wt: TaskWorktree, message: string) {
   if (!existsSync(wt.path)) return false
   const detached = await detachedAt(wt.path)
+  if (detached) {
+    // 只看不动：变基做到一半时先 add -A 会把还没解决的冲突标成已解决，接着做完就把冲突标记提交进去了；
+    // 留在暂存区里也会挡住提示里让做的 git merge
+    const st = await git(wt.path, '--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal')
+    if (st.code !== 0) throw fail(st, t('提交改动失败'))
+    const known: string[] = []
+    for (const b of [wt.branch, wt.baseBranch]) if (b && (await hasBranch(wt.path, b))) known.push(`refs/heads/${b}`)
+    if (st.stdout.trim() || (await looseCommits(wt.path, detached, known))) throw new Error(looseText(wt, detached))
+    return false
+  }
   // add 失败（index.lock、权限、非法路径）时暂存区是空的，后面会被当成「没有改动」，合并却报成功
   const add = await git(wt.path, 'add', '-A')
   if (add.code !== 0) throw fail(add, t('暂存改动失败'))
-  const clean = (await git(wt.path, 'diff', '--cached', '--quiet')).code === 0
-  if (detached) {
-    const known: string[] = []
-    for (const b of [wt.branch, wt.baseBranch]) if (b && (await hasBranch(wt.path, b))) known.push(`refs/heads/${b}`)
-    if (!clean || (await looseCommits(wt.path, detached, known))) throw new Error(looseText(wt, detached))
-  }
-  if (clean) return false
+  if ((await git(wt.path, 'diff', '--cached', '--quiet')).code === 0) return false
   const c = await git(wt.path, ...(await identity(wt.path)), 'commit', '-q', '-m', message)
   if (c.code !== 0) throw fail(c, t('提交改动失败'))
   return true
