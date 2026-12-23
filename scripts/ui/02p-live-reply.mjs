@@ -3,7 +3,8 @@
  * 真服务端 + 假 CLI 按录像慢慢吐一段长回复：
  * ① 写着的时候选中前面一段话，再来几次推送、一直到写完，选区还在、那段话还是原来的节点；
  * ② 写完的代码块还在输出时就能复制，点过的「折行」不会被下一次推送打回去；
- * ③ 写完后代码高亮、表格、涉及的代码都在，正文和重新打开时画的一样。
+ * ③ 写完后代码高亮、表格、涉及的代码都在，正文和重新打开时画的一样；
+ *    前面读文件的过程这时收成折叠条，选中的那段话也还是原来的节点。
  */
 
 import { writeFileSync } from 'node:fs'
@@ -37,7 +38,7 @@ ${Array.from({ length: 24 }, (_, i) => `第 ${i + 1} 段说明，**重点**放�
 const GAP_MS = 100
 const PARTS = 60
 
-/** 一轮录像：正文切成小段按时间吐（scripts/fake-cli/replay.mjs 默认 10 倍速，时间要乘回去） */
+/** 一轮录像：先读一个文件，再把正文切成小段按时间吐（scripts/fake-cli/replay.mjs 默认 10 倍速，时间要乘回去） */
 function recording(text) {
   const session_id = 'live-reply'
   const size = Math.ceil(text.length / PARTS)
@@ -45,8 +46,12 @@ function recording(text) {
   const end = (parts.length + 1) * GAP_MS * 10
   const event = (_t, e) => ({ _t, type: 'stream_event', event: e, session_id })
   const usage = { input_tokens: 10, output_tokens: 200 }
+  const read = { type: 'tool_use', id: 'read-1', name: 'Read', input: { file_path: 'web/src/cart.ts' } }
+  const got = { type: 'tool_result', tool_use_id: 'read-1', content: CODE }
   return [
     { _t: 0, type: 'system', subtype: 'init', session_id, model: 'claude-replay', cwd: '/work' },
+    { _t: 0, type: 'assistant', message: { id: 'm0', role: 'assistant', content: [read] }, session_id },
+    { _t: 0, type: 'user', message: { role: 'user', content: [got] }, session_id },
     event(0, { type: 'message_start', message: { id: 'm1', model: 'claude-replay', usage: { input_tokens: 10 } } }),
     event(0, { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }),
     ...parts.map((x, i) =>
@@ -142,7 +147,12 @@ await runRealShard(import.meta.filename, async (api) => {
     .first()
     .waitFor({ timeout: 10000 })
     .catch(() => errors.push('边写边显示：写完后代码没有高亮'))
-  await keeps('写完以后')
+  await p
+    .locator('[data-fold]')
+    .first()
+    .waitFor({ timeout: 5000 })
+    .catch(() => errors.push('边写边显示：写完后读文件的过程没有收成折叠条'))
+  await keeps('写完、过程收起以后')
   await md(p)
     .locator('details.md-refs')
     .waitFor({ timeout: 5000 })
