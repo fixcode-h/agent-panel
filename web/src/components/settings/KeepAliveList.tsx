@@ -18,7 +18,7 @@ const REFRESH_MS = 10_000
  * 用户可以逐个释放或一键释放所有没开着页面的；释放后下次发消息冷启动续接原会话，不会多花 Token
  */
 export function KeepAliveList() {
-  const { projects, settings, setSettings } = useData()
+  const { projects, settings, patchSettings } = useData()
   const [items, setItems] = useState<KeepAliveItem[] | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
@@ -54,7 +54,7 @@ export function KeepAliveList() {
   const saveLowMemory = async (percent: number) => {
     if (!settings || percent === settings.lowMemoryReleasePercent) return
     try {
-      setSettings(await api.saveSettings({ ...settings, lowMemoryReleasePercent: percent }))
+      await patchSettings({ lowMemoryReleasePercent: percent })
     } catch (e) {
       toast.error((e as Error).message)
     }

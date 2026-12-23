@@ -1,5 +1,4 @@
 import { agentRun, cliSettings, defaultSettings } from '@shared/settings'
-import { CliSettings } from '@shared/settings-schema'
 import { getCli, type CliDefinition } from '@shared/clis'
 import { apiModelIdFor } from '@shared/accounts'
 import { useModelName } from '@/lib/model-name'
@@ -12,7 +11,6 @@ import { t } from '@shared/i18n'
 import type { Agent, Task, TaskMessage } from '@shared/schema'
 import { withTaskModel } from '@shared/tasks/run'
 import { effectiveFast, fastAvailable } from '@shared/tasks/fast'
-import { api } from '@/lib/api'
 import { toast } from '@/lib/toast'
 import { useAgentView } from '@/lib/agent-view'
 import type { Author } from './Messages'
@@ -155,7 +153,7 @@ export function ChatModelPicker({
   /** 对话用的角色：传了就按角色的设置当默认，见 useChatRun */
   role?: RunRole
 }) {
-  const { settings, setSettings } = useData()
+  const { settings, patchSettings } = useData()
   const { usable, defCli, cli, def, defModel, defEffort, fast, run } = useChatRun(value, role)
   const modelName = useModelName()
   if (!usable.length) return <span className="px-2 text-footnote text-subtle">{t('没有可用的 Agent')}</span>
@@ -183,15 +181,8 @@ export function ChatModelPicker({
   // 闪电改的是这个 CLI 设置里的「快速模式」（和 Codex、Claude Code 自己的 /fast 一样跟着 CLI 走，设置 → Agent 里是同一个开关），
   // 用这个 CLI 的对话都跟着变，下一轮回复开始生效
   const toggleFast = async () => {
-    if (!settings) return
-    const cur = CliSettings.parse(settings.clis[cli] ?? {})
     try {
-      setSettings(
-        await api.saveSettings({
-          ...settings,
-          clis: { ...settings.clis, [cli]: { ...cur, options: { ...cur.options, fast: !fast.on } } },
-        }),
-      )
+      await patchSettings({ clis: { [cli]: { options: { fast: !fast.on } } } })
     } catch (e) {
       toast.error((e as Error).message)
     }

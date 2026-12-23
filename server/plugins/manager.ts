@@ -25,7 +25,7 @@ import { removePluginSkills, setPluginSkillSources } from '../bundled-skills.ts'
 import { syncSkillsEverywhere } from '../skills/sync.ts'
 import { clearSlashCache } from '../slash.ts'
 import { log } from '../log.ts'
-import { getSettings, saveSettings } from '../settings.ts'
+import { getSettings, updateSettings } from '../settings.ts'
 import { DATA_DIR, writeJsonAtomic } from '../store.ts'
 import { pluginConfigChanged, stopPlugin, syncRuntime } from './runtime.ts'
 import { configureProjectGate } from './project-gate.ts'
@@ -224,18 +224,15 @@ export async function updatePlugin(
   id: string,
   patch: { enabled?: boolean; config?: Record<string, string | number | boolean> },
 ) {
-  const s = await getSettings()
-  const prev = s.plugins
-  const cur = prev[id] ?? { enabled: false, config: {} }
-  const next = {
-    ...prev,
-    [id]: {
+  const { prev, saved } = await updateSettings((s) => {
+    const cur = s.plugins[id] ?? { enabled: false, config: {} }
+    const next = {
       enabled: patch.enabled ?? cur.enabled,
       config: patch.config ? { ...cur.config, ...patch.config } : cur.config,
-    },
-  }
-  await saveSettings({ ...s, plugins: next })
-  return applyPluginSettings(prev, next)
+    }
+    return { ...s, plugins: { ...s.plugins, [id]: next } }
+  })
+  return applyPluginSettings(prev.plugins, saved.plugins)
 }
 
 /** 删除插件：开着的先按关掉处理（没加载起来的只要清单还读得出，也照样清它带进来的副本），再删目录、插件数据和设置里的记录 */
@@ -246,11 +243,12 @@ export async function uninstallPlugin(id: string) {
   else await stopPlugin(id)
   await removePackage(id)
   await dropSecrets(`plugin:${id}`)
-  const s = await getSettings()
-  if (s.plugins[id]) {
-    const { [id]: _gone, ...rest } = s.plugins
-    await saveSettings({ ...s, plugins: rest })
-    cachedPlugins = rest
+  if ((await getSettings()).plugins[id]) {
+    const { saved } = await updateSettings((s) => {
+      const { [id]: _gone, ...plugins } = s.plugins
+      return { ...s, plugins }
+    })
+    cachedPlugins = saved.plugins
   }
   await reloadPlugins()
   log.info('plugin', `已删除插件 ${p?.manifest.name ?? id}`)

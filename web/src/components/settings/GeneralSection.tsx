@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { toast } from '@/lib/toast'
 import { type Settings, CONTENT_MAX, CONTENT_WIDTH } from '@shared/schema'
-import { applyContentWidth, switchLang } from '@/lib/data'
+import { applyContentWidth } from '@/lib/data'
+import { switchLang } from '@/lib/data-load/language'
 import { LANGS, autoLangLabel, t } from '@shared/i18n'
 import { WEBHOOK_MAX_ATTEMPTS } from '@shared/schedule'
 import { notifyEnabled, notifySupported, setNotify } from '@/lib/notify'
@@ -42,8 +43,8 @@ export function GeneralSection({
   /** 抓取方式在「快捷键」里改，这里只显示 */
   elementPicker: Settings['elementPicker']
   onSection: (s: string) => void
-  /** 立即保存（带上这几项改动），不等自动保存：切换语言后要重新加载页面 */
-  saveNow: (patch: Partial<Settings>) => Promise<void>
+  /** 马上保存，不等自动保存：切换语言后要重新加载页面 */
+  saveNow: () => Promise<void>
 }) {
   const props = { value, checks, onChange }
   return (
@@ -59,11 +60,7 @@ export function GeneralSection({
   )
 }
 
-function GeneralUiGroup({
-  value,
-  onChange,
-  saveNow,
-}: GeneralProps & { saveNow: (patch: Partial<Settings>) => Promise<void> }) {
+function GeneralUiGroup({ value, onChange, saveNow }: GeneralProps & { saveNow: () => Promise<void> }) {
   const { language, contentWidth, openBrowser } = value
   return (
     <Group title={t('界面')}>
@@ -76,7 +73,7 @@ function GeneralUiGroup({
             onChange({ language: v })
             // 文案在页面加载时就定了，保存后重新加载页面
             try {
-              await saveNow({ language: v })
+              await saveNow()
             } catch (err) {
               return toast.error((err as Error).message)
             }

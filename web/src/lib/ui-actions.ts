@@ -30,14 +30,4 @@ export function useUiActions(list: Record<string, UiHandler>) {
   }, [])
 }
 
-/** 设置被 AI 改了：开着的设置窗口用新值重建，免得自动保存把旧值写回去 */
-const settingsListeners = new Set<() => void>()
-export function onSettingsReloaded(fn: () => void) {
-  settingsListeners.add(fn)
-  return () => {
-    settingsListeners.delete(fn)
-  }
-}
-export const settingsReloaded = () => settingsListeners.forEach((fn) => fn())
-
 export const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined)

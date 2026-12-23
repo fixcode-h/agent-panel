@@ -46,7 +46,6 @@ import { cachedDocRoot } from './docs/root-cache.ts'
 import { initProjectData } from './project-data/index.ts'
 import { isPanelSource } from './panel/source.ts'
 import { detectClis } from './detect.ts'
-import { syncCliAuths } from './accounts.ts'
 import { UPGRADE_FROM, runMigrations } from './migrations/index.ts'
 import { openBrowser, revealDir } from './open.ts'
 import { getLimits, isSharedSkill, listSkills } from './cli/extras.ts'
@@ -58,9 +57,9 @@ import { pluginIndexRoots } from './plugins/file-roots.ts'
 import { installMcpToolTitles } from './mcp-catalog/external-titles.ts'
 import { setActionHost } from './app-actions/index.ts'
 import { callApi } from './app-actions/registry.ts'
-import { getSettings, saveSettings } from './settings.ts'
-import { setPresenceReclaimPolicy } from './presence.ts'
-import { GlobalLessons, Settings } from '../shared/schema.ts'
+import { getSettings } from './settings.ts'
+import { applyPresenceReclaim, settingsApi } from './routes/settings.ts'
+import { GlobalLessons } from '../shared/schema.ts'
 import { cycleText, includeCycle } from '../shared/agents/role.ts'
 import { inspectDir, listDir, makeDir, resolvePath } from './fs.ts'
 import { gitBranches, gitCheckout } from './exec/git.ts'
@@ -103,7 +102,7 @@ import { addAgentAliases, backupRemovedAgents, loadAgentAliases } from './agent-
 import { analyzeProject } from './projects-analyze.ts'
 import { detectVcs } from './vcs/detect.ts'
 import { orderProjects, projectOrderError, sortProjects } from '../shared/projects/order.ts'
-import { grantCookie, tokenGuard, viaProxy, withToken } from './auth.ts'
+import { tokenGuard, viaProxy, withToken } from './auth.ts'
 import { isLocalHost, originAllowed } from './hosts.ts'
 import { installLogging, log, logFile } from './log.ts'
 import { installCrashGuard, onFatalExit } from './runtime/crash-guard.ts'
@@ -112,7 +111,6 @@ import { resumeBaiduPan } from './tools/baidu-pan/queue.ts'
 import { autoStartAppProxy } from './tools/app-proxy/actions.ts'
 import { sweepPanelMcp } from './panel/mcp-files.ts'
 import { existsSync } from 'node:fs'
-import { currentShell } from './shells.ts'
 import { projectLessons, readGlobalLessons, writeGlobalLessons } from './lessons.ts'
 import { loadProjectLessons, projectWithLessons } from './projects/lessons.ts'
 import { projectLessonRoutes } from './projects/lesson-routes.ts'
@@ -425,34 +423,6 @@ async function parseWorkflow(body: unknown, selfId = '') {
 // 本文件里直接写的几组接口：先登记在各自的子应用上，最后按清单和 server/routes/modules.ts 的各段一起挂（见文件末尾的 mountModules）
 const coreRoutes = new Hono()
 coreRoutes.get('/health', (c) => c.json({ ok: true, instance: process.env.AGENT_PANEL_INSTANCE ?? '' }))
-// ---- 设置 ----
-/** 回收策略跟着设置走：宽限、总开关；保存后立即生效，不用重启服务 */
-const applyPresenceReclaim = (s: Awaited<ReturnType<typeof getSettings>>) =>
-  setPresenceReclaimPolicy({
-    enabled: s.reclaimIdleCli,
-    graceMs: s.presenceGraceMinutes * 60_000,
-  })
-coreRoutes.get('/settings', async (c) => c.json(await getSettings()))
-coreRoutes.put('/settings', async (c) => {
-  const p = Settings.safeParse(await c.req.json())
-  if (!p.success) return bad(c, z.prettifyError(p.error))
-  for (const id of Object.keys(p.data.clis)) if (!getCli(id)) delete p.data.clis[id]
-  // 打开访问令牌的是这个浏览器：先给它发 Cookie，免得刚打开就把自己关在外面
-  if (p.data.requireToken) grantCookie(c)
-  const prev = await getSettings()
-  // 插件的开关和参数走插件接口（要装、清内容），设置页整份保存时不改它们
-  p.data.plugins = prev.plugins
-  const saved = await saveSettings(p.data)
-  // 对话页切走后 CLI 还等多久、没人看的会话留几个：保存后立即生效，不用重启服务
-  applyPresenceReclaim(saved)
-  if (saved.memorySampleSeconds !== prev.memorySampleSeconds) memorySampling?.refresh()
-  // 命令行环境：工具说明里写的「命令在哪执行」跟着换
-  void currentShell().catch(() => {})
-  // API / 账号方式或 API 配置变了：立即写进 CLI 自己的配置，不用等到下一次执行
-  await syncCliAuths(prev, saved)
-  return c.json(saved)
-})
-
 // 用户在数据目录里加的 CLI 配置：页面拿去注册；改了配置文件后可以重新读
 coreRoutes.get('/clis/specs', (c) => c.json(userClis()))
 coreRoutes.post('/clis/specs/reveal', async (c) => {
@@ -1027,6 +997,13 @@ configurePluginTasks({
 // 顺序就是以前一行行 app.route / app.get 的顺序，Hono 按登记顺序匹配，不能调换
 mountModules(app, [
   { prefix: '/', app: coreRoutes },
+  {
+    prefix: '/settings',
+    // 采样间隔改了马上按新的排，不等上一个间隔走完
+    app: settingsApi((prev, saved) => {
+      if (saved.memorySampleSeconds !== prev.memorySampleSeconds) memorySampling?.refresh()
+    }),
+  },
   ...toolModules({ projects, agents }),
   { prefix: '/', app: catalogRoutes },
   ...workModules({ agents, categories, workflows, projects, summaries, lessonDrafts, tasks, schedules, docs }),

@@ -28,6 +28,7 @@ import { cliExtrasContract as CX } from './cli-extras.ts'
 import { libraryContract as LB, projectSkillsContract as PS } from './library.ts'
 import { mcpToolsContract as MCT, projectMcpContract as PM } from './mcp-library.ts'
 import { contractProblems, urlOf, type Endpoint, type Query } from './define.ts'
+import type { Settings } from '../settings-schema.ts'
 import { projectsContract as P } from './projects.ts'
 import { tasksContract as T } from './tasks.ts'
 import { trashContract as R } from './trash.ts'
@@ -70,9 +71,9 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
     return res as never
   }
 
-  // 设置：读一份、原样存回去
-  const settings = await hit(C.settings)
-  await hit(C.saveSettings, { body: settings })
+  // 设置：读一份，拿其中两项原样存回去
+  const { stepTimeoutMinutes, appearance } = (await hit(C.settings)) as Settings
+  await hit(C.patchSettings, { body: { stepTimeoutMinutes, appearance } })
 
   // 分类、标签：建一个、改一下、删掉
   const cat = (await hit(C.createCategory, { body: { name: '契约探查分类', scope: 'agent' } })) as { id: string }

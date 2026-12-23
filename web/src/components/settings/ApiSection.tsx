@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '@/lib/toast'
 import {
   Check,
@@ -158,6 +158,13 @@ function ApiCard({
   const [draft, setDraft] = useState('')
   /** 名称先存草稿，点「保存」才写进设置（改名称会改变写进 CLI 配置的 provider） */
   const [name, setName] = useState(a.name)
+  // 别的标签页改了名称：这里没在改就跟着变，不然点「保存」会把旧名称存回去
+  const lastName = useRef(a.name)
+  useEffect(() => {
+    const was = lastName.current
+    lastName.current = a.name
+    setName((n) => (n === was ? a.name : n))
+  }, [a.name])
   const [updating, setUpdating] = useState(false)
   // 每个 API 都能收起；配好的（有地址或密钥、有模型）默认收起，刚加的和没配完的默认展开。手动展开收起过就按记下的来
   const [open, setOpenState] = useState(() => {

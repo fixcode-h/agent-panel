@@ -1,5 +1,5 @@
 ---
-paths: server/tasks/**, shared/test-steps.ts, shared/test-steps.test.ts, web/src/components/projects/**, docs/agent-test-steps.md, scripts/e2e/12-parent-tests.mjs, scripts/ui/07-projects.mjs, shared/setting-fields/**, shared/settings-schema.ts, web/src/components/settings/general-draft.ts, web/src/components/settings/settings-value.ts, server/app-actions/settings.ts
+paths: server/tasks/**, shared/test-steps.ts, shared/test-steps.test.ts, web/src/components/projects/**, docs/agent-test-steps.md, scripts/e2e/12-parent-tests.mjs, scripts/ui/07-projects.mjs, shared/setting-fields/**, shared/settings-schema.ts, web/src/components/settings/general-draft.ts, web/src/components/settings/settings-value.ts, web/src/components/settings/**, web/src/lib/data-load/settings.ts, web/src/lib/data-load/language.ts, web/src/lib/data.tsx, server/settings.ts, server/routes/settings.ts, server/app-actions/settings.ts
 ---
 
 # 项目设置
@@ -32,4 +32,11 @@ paths: server/tasks/**, shared/test-steps.ts, shared/test-steps.test.ts, web/src
 
 - 规则：一项一个输入框 / 开关的设置登记在 `shared/setting-fields/general.ts`（范围、默认值、给不给 AI 读写）。schema 里写 `字段: intSetting('字段')`，设置页草稿、输入校验、保存取值、AI 白名单都从登记推，不再各写一遍。设置页上那一行界面还是要自己加。
 - 起因：2026-12-18 重构四期。以前加一个数字项要改 schema、`general-draft.ts`、`settings-value.ts`、`server/app-actions/settings.ts` 四处，范围写两遍。
-- 防线：`shared/setting-fields/general.test.ts`；`buildSettings` 的返回类型（漏了字段类型检查不过）。
+- 防线：`shared/setting-fields/general.test.ts`；`settings-value.ts` 的 `SettingsForm`、`SettingsDraft` 类型（设置页管的字段都在里面，保存时照它算差）。
+
+## 改设置只提交改的字段，不拿手上的整份存回去
+
+- 规则：网页用 `useData().patchSettings({ 改的字段 })`，服务端用 `updateSettings((cur) => 新的)`（`server/settings.ts`）；不要先读一份、改一项、整份存回来（`saveSettings` 只给整份换掉用）。要去掉一个键写 `null`。规则和例子在 `shared/setting-fields/patch.ts` 开头。别的「一份大对象、好几处都能改」的数据也照这个思路：谁改哪项就只交哪项，合并在写的那一头拿最新的做。
+- 规则：表单开着时别处改了数据，不要重建整个表单，也不要无视：没动过的项跟着变，正在改的留着（`web/src/components/settings/draft-sync.ts`）。要重新加载页面才能生效的（界面语言）也不自己重新加载，弹提示让用户点：没保存的弹窗会跟着没掉（a27cc87db 让别处改的设置马上推到每个页面以后，换语言会把另一页填到一半的项目设置冲掉）。
+- 起因：10 处都是「页面手上的整份 + 自己的改动」一起提交，开着两个标签页时，旧的那一页随便存一项就把另一页刚改的改回去。为它打过五处补丁（`plugins` 单独保留、`browserLang` 沿用旧值、分区自己保存的字段沿用最新值、装完 CLI 单独取一次命令、Agent 改完设置重建窗口），每处只补一个字段。
+- 防线：`server/routes/settings.test.ts`、`draft-sync.test.ts`、`scripts/ui/05f-settings-tabs.mjs`；接口契约里没有整份提交的那个。

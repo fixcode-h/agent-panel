@@ -1,39 +1,34 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from '@/lib/toast'
 import { CLIS } from '@shared/clis'
-import { cliApi } from '@shared/accounts'
-import type { Settings } from '@shared/schema'
 import { t } from '@shared/i18n'
-import { defaultCli, orderClis } from '@shared/settings'
-import { api } from '@/lib/api'
+import { orderClis } from '@shared/settings'
 import { loadCliModels, preloadCliModels, setCliMode } from '@/lib/cli-models'
 import { resumeInstallJobs, setInstallFinish } from '@/lib/cli-install'
-import { toDraft } from '@/components/settings/CliSection'
+import type { SetDraft } from '@/components/settings/use-settings-form'
+import type { SettingsDraft } from '@/components/settings/settings-value'
 import type { useData } from '@/lib/data'
 
 type Data = ReturnType<typeof useData>
 
 /**
- * 设置页里各个 CLI 的草稿、顺序和默认 Agent（从 pages/SettingsPage.tsx 挪出）。
+ * 设置页里各个 CLI 的草稿、顺序和默认 Agent（从 pages/SettingsPage.tsx 挪出），草稿本身在 useSettingsForm 里。
  * 左栏的二级列表、默认 Agent、AI 创建、经验和各个 CLI 页都读这一份，所以放在页面上、按显式参数传给各分区。
  */
 export function useCliDrafts({
-  initial,
+  draft,
+  setDraft,
   clis,
   refreshClis,
-  setSettings,
-  apis,
 }: {
-  initial: Settings
+  draft: SettingsDraft
+  setDraft: SetDraft
   clis: Data['clis']
   refreshClis: Data['refreshClis']
-  setSettings: Data['setSettings']
-  apis: Settings['apis']
 }) {
-  const [cliOrder, setCliOrder] = useState(() =>
-    orderClis(CLIS, initial.cliOrder, (c) => initial.clis[c.id]?.enabled !== false).map((c) => c.id),
-  )
-  const [drafts, setDrafts] = useState(() => toDraft(initial))
+  const { clis: drafts, cliOrder, defCli } = draft
+  const { apis } = draft.form
+  const [setDrafts, setCliOrder, setDefCli] = [setDraft('clis'), setDraft('cliOrder'), setDraft('defCli')]
   const statusOf = (id: string) => clis.find((c) => c.id === id)
   const isOn = (id: string) => drafts[id]?.enabled ?? true
   // 没安装的 CLI 一律不启用：开关不显示，分组也按未启用算；装好后由安装完成的逻辑重新打开
@@ -48,6 +43,8 @@ export function useCliDrafts({
         }
       return changed ? next : ds
     })
+    // 只在检测结果变化时关；setDrafts 每次渲染都是新的，改的是同一份草稿
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [clis])
   // 已安装并且启用才算已接入；没安装的统一归到「未启用」，免得和真在用的混在一起
   const isReady = (id: string) => isOn(id) && statusOf(id)?.installed !== false
@@ -70,10 +67,7 @@ export function useCliDrafts({
       next.splice(dest, 0, id)
       return next
     })
-  // 每个 CLI 上次保存时的登录方式和 API，变了才重新读模型
-  const modelSig = useRef<Record<string, string>>({})
   const [detecting, setDetecting] = useState(false)
-  const [defCli, setDefCli] = useState(() => defaultCli(initial))
   // 默认 CLI 被停用、又有别的启用了（例如新装后第一次打开一个）：默认换成按顺序第一个启用的
   useEffect(() => {
     if (drafts[defCli]?.enabled) return
@@ -87,12 +81,6 @@ export function useCliDrafts({
     setInstallFinish((j) => {
       const name = CLIS.find((c) => c.id === j.cli)?.name ?? j.cli
       void Promise.all([refreshClis().catch(() => {}), loadCliModels(j.cli, true).catch(() => {})])
-      // 服务端改用了 npm 装的那个可执行文件：同步到这里，免得自动保存又改回去
-      if (j.note)
-        void api.settings().then((fresh) => {
-          setSettings(fresh)
-          setDrafts((d) => ({ ...d, [j.cli]: { ...d[j.cli], command: fresh.clis[j.cli]?.command ?? '' } }))
-        })
       const kind = j.action === 'uninstall' ? 'uninstall' : j.update ? 'update' : 'install'
       if (j.status === 'done')
         toast.success(
@@ -134,25 +122,6 @@ export function useCliDrafts({
     }
   }, [drafts, apis])
 
-  /** 自动保存之后：登录方式、选的 API 或它的模型变了，这个 CLI 的模型下拉要重新读（账号和 API 各列各的） */
-  const reloadChangedModels = (v: Settings) => {
-    for (const c of CLIS) {
-      const cs = v.clis[c.id]
-      const a =
-        cs?.authMode === 'api'
-          ? cliApi(
-              c.auth,
-              v.apis.find((x) => x.id === cs.apiId),
-              cs.apiProtocol,
-            )
-          : undefined
-      const sig = `${cs?.authMode ?? 'account'}|${a ? `${a.id}|${a.name}|${a.provider}|${a.protocol}|${a.baseUrl}|${a.apiKey}|${a.models.join(',')}` : ''}`
-      if (modelSig.current[c.id] !== undefined && modelSig.current[c.id] !== sig)
-        void loadCliModels(c.id, true).catch(() => {})
-      modelSig.current[c.id] = sig
-    }
-  }
-
   const detect = async () => {
     setDetecting(true)
     try {
@@ -166,7 +135,6 @@ export function useCliDrafts({
   }
 
   return {
-    cliOrder,
     drafts,
     setDrafts,
     statusOf,
@@ -177,7 +145,6 @@ export function useCliDrafts({
     setDefCli,
     detecting,
     detect,
-    reloadChangedModels,
   }
 }
 
