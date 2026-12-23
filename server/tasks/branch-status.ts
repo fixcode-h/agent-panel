@@ -31,10 +31,15 @@ export async function branchStatus(
  * 不经面板合的（父对话自己 git merge、用户在终端里合）没有别的地方知道，查分支状态时顺手核对。返回改没改
  */
 export async function noteMerged(sc: Pick<TasksScope, 'live' | 'store'>, id: string): Promise<boolean> {
-  const tk = await readTask(sc, id)
-  // 读的时候可能又开了一轮：「没在跑」要在写回之前看
-  if (!tk || sc.live.has(id) || !settleMerged(tk)) return false
-  // 只是有人打开了页面，不是它有了新动静：时间不动，不然在列表里跳到最前
-  await sc.store.update(id, tk, { keepUpdatedAt: true })
-  return true
+  const saved = await sc.store.edit(
+    id,
+    (tk) => {
+      // 读的时候可能又开了一轮：「没在跑」要在写回之前看
+      if (sc.live.has(id) || !settleMerged(tk)) return null
+      return { status: tk.status, stopReason: tk.stopReason, messages: tk.messages }
+    },
+    // 只是有人打开了页面，不是它有了新动静：时间不动，不然在列表里跳到最前
+    { keepUpdatedAt: true },
+  )
+  return !!saved
 }
