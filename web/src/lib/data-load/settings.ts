@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Settings } from '@shared/schema'
 import { sameValue, type SettingsPatch } from '@shared/setting-fields/patch'
+import { cliApi } from '@shared/accounts'
+import { CLIS } from '@shared/clis'
 import { api } from '@/lib/api'
+import { reloadCliModels } from '@/lib/cli-models'
 import { onResourceChanged } from '@/lib/live/changed'
 
 /** 内容没变的部分沿用原来的对象：只改一项时，跟着外观、CLI 走的 effect 和组件不用都重来一遍 */
@@ -51,7 +54,7 @@ export function settingsSync(io: {
     }
   }
 
-  const load = async () => {
+  const get = async () => {
     for (;;) {
       while (waiting) await queue
       const before = sent
@@ -60,24 +63,37 @@ export function settingsSync(io: {
     }
   }
 
-  /** 别的页面改了：正在取的时候又变了，取完再取一次 */
+  /** 取一次（第一次加载、别的页面改了都走它）：正在取的时候又变了，取完再取，不同时取两份，先发的后回来会盖掉新的 */
   const reload = () => {
     again = true
     return (reloading ??= (async () => {
       try {
         while (again) {
           again = false
-          await load()
+          await get()
         }
       } finally {
         reloading = null
       }
     })())
   }
-  return { patch, load, reload }
+  return { patch, reload }
 }
 
-/** 全局设置：第一次由 DataProvider 和别的数据一起取（load），之后跟着服务端的「设置变了」重取 */
+/** 每个 CLI 的模型列表按什么算出来的：登录方式，API 方式下还有选的那个 API（按它用的协议）的内容。变了就要重新读 */
+export const modelSigs = ({ clis, apis }: Pick<Settings, 'clis' | 'apis'>): Record<string, string> =>
+  Object.fromEntries(
+    CLIS.map((c) => {
+      const cs = clis[c.id]
+      if (cs?.authMode !== 'api') return [c.id, 'account']
+      const selected = apis.find((x) => x.id === cs.apiId)
+      const a = cliApi(c.auth, selected, cs.apiProtocol)
+      const parts = a && [a.id, a.name, a.provider, a.protocol, a.baseUrl, a.apiKey, a.models]
+      return [c.id, JSON.stringify(parts ?? null)]
+    }),
+  )
+
+/** 全局设置：第一次由 DataProvider 和别的数据一起取，之后跟着服务端的「设置变了」重取 */
 export function useSettingsSync(refreshClis: (force: boolean) => Promise<void>) {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [sync] = useState(() =>
@@ -96,5 +112,18 @@ export function useSettingsSync(refreshClis: (force: boolean) => Promise<void>) 
     if (first.current) first.current = false
     else void refreshClis(false).catch(() => {})
   }, [clis, cliOrder, defaultCli, apis, refreshClis])
-  return { settings, loadSettings: sync.load, patchSettings: sync.patch }
+
+  // 选的 API 或它的模型变了：这个 CLI 的模型下拉要重新读，账号和 API 各列各的。放在这里而不是设置页上：
+  // 改完马上关掉设置窗口、在别的标签页改的，对话页的模型下拉也要跟着换
+  const sigs = useRef<Record<string, string>>({})
+  useEffect(() => {
+    if (!clis || !apis) return
+    const next = modelSigs({ clis, apis })
+    for (const id of Object.keys(next)) {
+      const { authMode = 'account', apiId, apiProtocol } = clis[id] ?? {}
+      if ((sigs.current[id] ?? next[id]) !== next[id]) reloadCliModels(id, { authMode, apiId, apiProtocol })
+    }
+    sigs.current = next
+  }, [clis, apis])
+  return { settings, loadSettings: sync.reload, patchSettings: sync.patch }
 }

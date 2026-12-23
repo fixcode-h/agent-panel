@@ -77,11 +77,11 @@ function SettingsBody({
   section: string
   onSection: (s: string) => void
 }) {
-  const { settings, clis, refreshClis } = useData()
+  const { clis, refreshClis } = useData()
   const { draft, setDraft, setPart, save, status } = useSettingsForm(initial)
   const { general, form } = draft
   const patchGeneral = (p: Partial<GeneralDraft>) => setDraft('general')((g) => ({ ...g, ...p }))
-  const cli = useCliDrafts({ draft, setDraft, settings, clis, refreshClis })
+  const cli = useCliDrafts({ draft, setDraft, clis, refreshClis })
   const pluginPages = pp.usePluginParamPages()
   const mcpPages = useMcpPages()
   const SECTIONS = sectionsFor(cli.ordered, pluginPages, mcpPages)

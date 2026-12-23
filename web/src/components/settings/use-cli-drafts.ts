@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from '@/lib/toast'
 import { CLIS } from '@shared/clis'
-import { cliApi } from '@shared/accounts'
 import { t } from '@shared/i18n'
 import { orderClis } from '@shared/settings'
 import { loadCliModels, preloadCliModels, setCliMode } from '@/lib/cli-models'
@@ -19,14 +18,11 @@ type Data = ReturnType<typeof useData>
 export function useCliDrafts({
   draft,
   setDraft,
-  settings,
   clis,
   refreshClis,
 }: {
   draft: SettingsDraft
   setDraft: SetDraft
-  /** 服务端存着的 */
-  settings: Data['settings']
   clis: Data['clis']
   refreshClis: Data['refreshClis']
 }) {
@@ -125,29 +121,6 @@ export function useCliDrafts({
         preloadCliModels(c.id, { authMode: 'api', apiId: d.apiId, apiProtocol: d.apiProtocol })
     }
   }, [drafts, apis])
-
-  // 每个 CLI 存着的登录方式和 API：选的 API 或它的模型变了（这里存的、别处改的都算），这个 CLI 的模型下拉要重新读，
-  // 账号和 API 各列各的
-  const modelSig = useRef<Record<string, string>>({})
-  useEffect(() => {
-    if (!settings) return
-    for (const c of CLIS) {
-      const cs = settings.clis[c.id]
-      const { authMode = 'account', apiId, apiProtocol } = cs ?? {}
-      const a =
-        authMode === 'api'
-          ? cliApi(
-              c.auth,
-              settings.apis.find((x) => x.id === apiId),
-              apiProtocol,
-            )
-          : undefined
-      const sig = `${authMode}|${a ? `${a.id}|${a.name}|${a.provider}|${a.protocol}|${a.baseUrl}|${a.apiKey}|${a.models.join(',')}` : ''}`
-      if (modelSig.current[c.id] !== undefined && modelSig.current[c.id] !== sig)
-        void loadCliModels(c.id, true, { authMode, apiId, apiProtocol }).catch(() => {})
-      modelSig.current[c.id] = sig
-    }
-  }, [settings])
 
   const detect = async () => {
     setDetecting(true)
