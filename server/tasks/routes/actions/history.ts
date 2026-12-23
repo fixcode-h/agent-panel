@@ -30,18 +30,30 @@ async function idleTask(s: TasksScope, c: Context, chatOnly = true) {
   return task
 }
 
-/** 撤回时：这条消息之后开的子对话停下并归档，返回停了几个 */
-async function dropLaterChildren(s: TasksScope, id: string, at: string) {
+/**
+ * 撤回时停下这条消息之后开的子对话，返回要归档的和真停下了几个。只停不归档：停要等，等的时候这个对话又开始执行就撤不了，
+ * 那时子对话已经归档的话，用户在列表里找不到它们，也不知道是撤回弄的。中途发现又开始执行就不再往下停
+ */
+async function stopLaterChildren(s: TasksScope, id: string, at: string) {
   const kids = (await s.store.list()).filter((x) => x.parentTaskId === id && x.createdAt >= at && !x.archived)
+  let stopped = 0
   for (const k of kids) {
+    if (s.live.has(id)) break
+    if (s.live.has(k.id)) stopped++
     await s.stopTree(k.id, 'parent').catch(() => {})
-    const cur = await readTask(s, k.id)
+  }
+  return { ids: kids.map((k) => k.id), stopped }
+}
+
+/** 对话截好以后把停下的那几个子对话归档 */
+async function archiveChildren(s: TasksScope, ids: string[]) {
+  for (const id of ids) {
+    const cur = await readTask(s, id)
     if (!cur) continue
     cur.archived = true
     cur.updatedAt = new Date().toISOString()
-    await s.store.update(k.id, cur)
+    await s.store.update(id, cur)
   }
-  return kids.length
 }
 
 /**
@@ -84,11 +96,19 @@ export function historyRoutes(s: TasksScope): Hono {
     const cut = convChanges(task.messages.slice(i))
     let reverted: string[] = []
     let dir = ''
-    /** 等的时候对话又跑起来了：不截了（截的是正在跑的那一轮脚下的对话）。已经退回的文件照实记上，再撤一次才不会当成冲突 */
-    const busyAgain = async () => {
-      if (!reverted.length) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
-      await saveReverted(s, task.id, dir, cut.turns)
-      return s.bad(c, t('撤回的时候对话又开始执行了：文件已经退回，对话没有撤回，等这一轮结束再撤一次'), 409)
+    /**
+     * 等的时候对话又跑起来了：不截了（截的是正在跑的那一轮脚下的对话）。已经退回的文件照实记上，再撤一次才不会当成冲突；
+     * 做掉了哪些（退回文件、停下 n 个子对话）都说清
+     */
+    const busyAgain = async (n = 0) => {
+      if (reverted.length) await saveReverted(s, task.id, dir, cut.turns)
+      const why = reverted.length
+        ? t('撤回的时候对话又开始执行了：文件已经退回，对话没有撤回，等这一轮结束再撤一次')
+        : n
+          ? t('撤回的时候对话又开始执行了：对话没有撤回，等这一轮结束再撤一次')
+          : t('任务正在执行，请等它完成或先停止')
+      const kids = t('{why}。后面开的 {n} 个子对话已经停下、没有归档，要接着做就到子对话里点「继续执行」', { why, n })
+      return s.bad(c, n ? kids : why, 409)
     }
     if (body.files && cut.files.length) {
       dir = await s.taskDir(task)
@@ -105,20 +125,22 @@ export function historyRoutes(s: TasksScope): Hono {
       }
       if (!r.ok) return c.json({ ok: false, conflicts: r.conflicts })
       reverted = r.files
-      if (s.live.has(task.id)) return busyAgain()
     }
-    const kids = await dropLaterChildren(s, task.id, removed.at)
+    // 停子对话之前先看一次：已经又开始执行的，一个子对话都不碰
+    if (s.live.has(task.id)) return busyAgain()
+    const kids = await stopLaterChildren(s, task.id, removed.at)
     // 对话怎么截、计划和推送授权怎么撤：同一份（shared/restore/rewind.ts）
     const changes = reverted.length ? await taskChanges(dir, rewoundTask(task, i)).catch(() => null) : null
     // 停子对话、算改动都要等：取现在的那份再截，等的时候改的名、置顶不丢
     const now = await s.store.get(task.id)
     const cur = now ? userMessageIndex(now, body.messageId) : -1
     if (!now || cur < 0) return s.bad(c, t('找不到这条消息'))
-    if (s.live.has(task.id)) return busyAgain()
+    if (s.live.has(task.id)) return busyAgain(kids.stopped)
     const updated = await s.store.update(task.id, { ...rewoundTask(now, cur), ...(changes && { changes }) })
+    await archiveChildren(s, kids.ids)
     taskLog(task.id, '撤回到一条消息', {
       files: reverted.length || undefined,
-      children: kids || undefined,
+      children: kids.ids.length || undefined,
     })
     return c.json({ ok: true, task: updated, text: removed.text, attachments: removed.attachments ?? [] })
   })
