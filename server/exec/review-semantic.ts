@@ -10,6 +10,7 @@ import type { Project } from '../../shared/schema.ts'
 import { textifierFor } from '../plugins/runtime.ts'
 import { blobAt, gitRun } from './git.ts'
 import { vcsRun } from './vcs-run.ts'
+import { p4Esc } from '../vcs/p4-path.ts'
 
 /** 一次评审最多整理这么多个二进制文件：一次改几百张表时只看前面的，其余评审按文件列表自己看 */
 const MAX_FILES = 30
@@ -94,7 +95,7 @@ const P4_MISSING = /no such file|not on client|not in client view|file\(s\) not/
 export async function p4Semantic(cwd: string, files: string[], project: SemanticProject) {
   if (!files.some(claimed)) return ''
   const old: Load = (f) =>
-    vcsRun('p4', ['print', '-q', `${f}#have`], cwd).catch((e: unknown) => {
+    vcsRun('p4', ['print', '-q', `${p4Esc(f)}#have`], cwd).catch((e: unknown) => {
       if (P4_MISSING.test(errText(e))) return null
       throw e
     })

@@ -9,6 +9,7 @@
 import path from 'node:path'
 import { gitRun } from '../exec/git.ts'
 import { p4Runner, parseZtag, type P4Run } from '../p4-split.ts'
+import { p4Esc, p4Tree } from './p4-path.ts'
 import { p4DiffStat } from './change-stat.ts'
 import { detectVcs } from './detect.ts'
 
@@ -68,8 +69,8 @@ export async function vcsStatus(i: VcsStatusInput): Promise<VcsStatusReport> {
 async function p4Status(i: VcsStatusInput, want: string[]): Promise<VcsStatusReport> {
   const run = i.p4 ?? p4Runner(i.root)
   const fields = 'clientFile,action,headType,headRev,haveRev,otherOpen,otherOpen0,otherOpen1,otherOpen2'
-  const dir = `${i.root.replace(/[\\/]+$/, '')}/...`
-  const abs = want.map((f) => path.resolve(i.root, f))
+  const dir = p4Tree(i.root)
+  const abs = want.map((f) => p4Esc(path.resolve(i.root, f)))
   // 点名的文件问一次；没点名时再问这个目录下打开着的（-Ro）：对话自己签出却还没改的也要列出来
   const [named, opened, lines] = await Promise.all([
     abs.length ? run(['-ztag', 'fstat', '-T', fields, ...abs]) : undefined,

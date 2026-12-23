@@ -5,6 +5,7 @@
  */
 import type { ReviewDiff } from '../shared/engine/host.ts'
 import { p4Runner, type P4Run } from './p4-split.ts'
+import { p4Esc, p4Unesc } from './vcs/p4-path.ts'
 
 /** 和 Git 的评审差异同一个上限：再长就存文件，提示词里只给路径 */
 const MAX = 60_000
@@ -22,7 +23,7 @@ async function diffOf(run: P4Run, files: string[], context: number) {
   const parts: string[] = []
   for (let i = 0; i < files.length; i += BATCH) {
     // 没打开（没 p4 edit 过）的文件 p4 只在 stderr 说一句，不算出错；新加（p4 add）的文件不在差异里
-    const r = await run(['diff', `-du${context}`, ...files.slice(i, i + BATCH)])
+    const r = await run(['diff', `-du${context}`, ...files.slice(i, i + BATCH).map(p4Esc)])
     if (r.out.trim()) parts.push(r.out.trimEnd())
   }
   return parts.join('\n')
@@ -41,7 +42,7 @@ export async function p4ReviewDiff(
   const full = await diffOf(run, files, CONTEXT)
   const changed = changedIn(full)
   // 差异里没有的（新加的文件、没打开过的文件）也列出来：评审知道它们改过，要看就自己读
-  const rest = files.filter((f) => !changed.some((d) => d.endsWith(`/${f}`)))
+  const rest = files.filter((f) => !changed.some((d) => p4Unesc(d).endsWith(`/${f}`)))
   const stat = [
     ...changed,
     ...(rest.length ? ['（下面这些不在差异里：新加的文件或没 p4 edit 过的，要看直接读文件）', ...rest] : []),

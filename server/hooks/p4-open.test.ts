@@ -3,11 +3,12 @@
  * 已经在 pending 里的不动，项目外和 .tmp/ 不管，P4 报错原样补给模型。运行：npm run test:unit
  */
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import type { P4Run } from '../p4-split.ts'
+import { p4Runner, type P4Run } from '../p4-split.ts'
+import { fakeP4Workspace, noFakeP4 } from '../vcs/fixtures/fake-p4.ts'
 import { p4AutoOpen } from './p4-open.ts'
 
 const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-p4-open-'))
@@ -196,7 +197,41 @@ test('P4 拒绝签出（独占锁、没登录）时原样告诉模型，不当�
     (await p4AutoOpen(dir, down).before(edit(abs('Source/a.cpp')))).context ?? '',
     /P4 自动签出没成功.*P4PASSWD/,
   )
+  // 服务器没响应：让它照常改、别自己反复跑 p4 去等
+  const slow: P4Run = async () => ({ ok: false, out: '', err: 'p4 fstat：超时没有结束' })
+  assert.match(
+    (await p4AutoOpen(dir, slow).before(edit(abs('Source/a.cpp')))).context ?? '',
+    /连不上（p4 fstat：超时没有结束）.*没签出：Source\/a\.cpp.*照常改/,
+  )
 })
+
+test(
+  '改过的文件被 p4 delete / p4 move 走、又在老位置写出来：改记成改动并告诉模型，不当成已经打开过',
+  { skip: noFakeP4 },
+  async () => {
+    const ws = fakeP4Workspace()
+    const run = p4Runner(ws.root)
+    ws.inDepot('a.lua', 'b.lua')
+    const o = p4AutoOpen(ws.root, run)
+    const shell = (command: string) => ({
+      tool: { kind: 'shell' as const, name: 'Bash', input: { command }, path: '', paths: [], result: { output: '' } },
+    })
+    await o.before(edit(ws.at('a.lua'), ws.at('b.lua')))
+    // 对话中间自己跑了 p4 delete：磁盘上的文件也没了
+    await run(['revert', '-k', ws.at('a.lua')])
+    await run(['delete', '-k', ws.at('a.lua')])
+    rmSync(ws.at('a.lua'))
+    await o.after(shell('p4 delete a.lua'))
+    assert.deepEqual(await o.before(edit(ws.at('a.lua'))), {}, '写之前不动：还不知道写不写得成')
+    writeFileSync(ws.at('a.lua'), 'new')
+    assert.match(await o.after(edit(ws.at('a.lua'))), /标着删除还没提交，又有了新内容，已改记成对原文件的改动.*a\.lua/)
+    // 改名走的，老位置已经有新文件：改之前就签出好
+    await run(['move', '-k', ws.at('b.lua'), ws.at('c.lua')])
+    await o.after(shell('p4 move b.lua c.lua'))
+    assert.match((await o.before(edit(ws.at('b.lua')))).context ?? '', /已改记成对原文件的改动.*b\.lua/)
+    assert.deepEqual(ws.opened(), { 'a.lua': 'edit', 'b.lua': 'edit', 'c.lua': 'add' })
+  },
+)
 
 test(
   '钩子接到面板上：P4 项目里改文件前真的起 p4 edit，新文件写完起 p4 add',

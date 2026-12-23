@@ -51,9 +51,13 @@ export type ToolRunRes = z.infer<typeof ToolRunRes>
 
 const ProgramResult = z.object({ ok: z.boolean(), info: z.string().default('') })
 
+/** 存好的工具；untracked 是没记进 P4 时给用户看的一句（文件已经写好，提交前要自己补上） */
+export const ToolSaved = ToolEntry.extend({ untracked: z.string().optional() })
+export type ToolSaved = z.infer<typeof ToolSaved>
+
 export const customToolsContract = {
   list: endpoint({ method: 'GET', path: '/custom-tools', res: ToolList }),
-  save: endpoint({ method: 'PUT', path: '/custom-tools', body: ToolSaveBody, res: ToolEntry }),
+  save: endpoint({ method: 'PUT', path: '/custom-tools', body: ToolSaveBody, res: ToolSaved }),
   remove: endpoint({
     method: 'DELETE',
     path: '/custom-tools/:scope/:id',
@@ -64,7 +68,7 @@ export const customToolsContract = {
     method: 'POST',
     path: '/custom-tools/:scope/:id/copy',
     body: z.object({ projectId: z.string().optional(), to: ToolScope, move: z.boolean().default(false) }),
-    res: ToolEntry,
+    res: ToolSaved,
   }),
   /** 试运行：和 Agent 调用同一套校验、守卫和签出（授权卡不弹：人自己点的） */
   run: endpoint({ method: 'POST', path: '/custom-tools/run', body: ToolRunBody, res: ToolRunRes }),

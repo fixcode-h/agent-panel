@@ -11,6 +11,7 @@ import { VCS_MAX_BYTES } from '../vcs/run.ts'
 import { gitRaw } from './git.ts'
 import { detectVcs } from '../vcs/detect.ts'
 import { parseZtag } from '../p4-split.ts'
+import { p4Esc, p4Unesc } from '../vcs/p4-path.ts'
 
 export interface FileRev {
   /** 取内容时传回来的版本号：git 的提交、p4 的 #rev、svn 的修订号 */
@@ -72,7 +73,9 @@ export async function fileHistory(dir: string, rel: string, max = DEFAULT_REVS):
       return { vcs, base: 'HEAD', revs }
     }
     if (vcs === 'p4') {
-      const out = text(await vcsRun('p4', ['-ztag', 'filelog', '-m', String(max), '-l', path.join(dir, rel)], dir))
+      const out = text(
+        await vcsRun('p4', ['-ztag', 'filelog', '-m', String(max), '-l', p4Esc(path.join(dir, rel))], dir),
+      )
       const rec = parseZtag(out)[0] ?? {}
       const revs: FileRev[] = []
       for (let i = 0; rec[`rev${i}`] !== undefined; i++)
@@ -122,7 +125,7 @@ export async function fileAt(dir: string, rel: string, rev: string): Promise<Buf
   const { vcs } = await detectVcs(dir)
   try {
     if (vcs === 'git') return await lfsSmudge(dir, rel, await gitVcs(['show', `${rev}:./${rel}`], dir))
-    if (vcs === 'p4') return await vcsRun('p4', ['print', '-q', `${path.join(dir, rel)}${rev}`], dir)
+    if (vcs === 'p4') return await vcsRun('p4', ['print', '-q', `${p4Esc(path.join(dir, rel))}${rev}`], dir)
     if (vcs === 'svn') return await vcsRun('svn', ['cat', '-r', rev, `./${rel}`], dir)
   } catch (e) {
     const msg = (e as Error).message
@@ -161,13 +164,13 @@ export async function changedFiles(dir: string, change: string): Promise<string[
       .slice(0, CHANGED_MAX)
   }
   if (vcs === 'p4') {
-    const where = parseZtag(text(await vcsRun('p4', ['-ztag', 'where', path.join(dir, '...')], dir)))[0] ?? {}
+    const where = parseZtag(text(await vcsRun('p4', ['-ztag', 'where', path.join(p4Esc(dir), '...')], dir)))[0] ?? {}
     const depotRoot = String(where.depotFile ?? '').replace(/\/\.\.\.$/, '/')
     const rec = parseZtag(text(await vcsRun('p4', ['-ztag', 'describe', '-s', change], dir)))[0] ?? {}
     const out: string[] = []
     for (let i = 0; rec[`depotFile${i}`] !== undefined && out.length < CHANGED_MAX; i++) {
       const f = rec[`depotFile${i}`]
-      if (depotRoot && f.toLowerCase().startsWith(depotRoot.toLowerCase())) out.push(f.slice(depotRoot.length))
+      if (depotRoot && f.toLowerCase().startsWith(depotRoot.toLowerCase())) out.push(p4Unesc(f.slice(depotRoot.length)))
     }
     return out
   }
