@@ -51,11 +51,12 @@ export function turnFilesHook(o: {
         rest = moved.slice(KEEP_MAX)
       }
       waiting.set(id(facts), [...abs])
-      await keepBefore(
+      const on = await keepBefore(
         o.taskId,
         [...abs].map((f) => ({ abs: f, p4: o.p4?.was(f) })),
       )
-      if (kind === 'shell') await commandStarts(o.taskId, o.cwd, commandText(facts), facts.tool?.id, rest)
+      // 没在记的（工作流运行）没人来收命令那份：记了会一直盯着项目目录
+      if (kind === 'shell' && on) await commandStarts(o.taskId, o.cwd, commandText(facts), facts.tool?.id, rest)
     },
     after: async (facts) => {
       const files = waiting.get(id(facts))

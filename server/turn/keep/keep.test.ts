@@ -20,7 +20,8 @@ import type { TurnChanges } from '../../../shared/schema.ts'
 process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'ap-keep-data-'))
 const { forgetTask } = await import('../../runtime/task-state.ts')
 const { spansFileDiff, spansNameStatus, undoSpans } = await import('../spans.ts')
-const { commandEnds, commandStarts } = await import('./commands.ts')
+const { commandEnds, commandStarts, takeCommands } = await import('./commands.ts')
+const { turnFilesHook } = await import('../../hooks/turn-files.ts')
 const { keepAfter, keepBefore, keepNamed, markKept, snapsSince } = await import('./ledger.ts')
 const { keptBefore, snapBytes } = await import('./read.ts')
 const { getBlob, KEEP_DAYS, keepDir, putBlob, sweepKept } = await import('./store.ts')
@@ -230,6 +231,54 @@ test('连着两轮一起撤、只撤前一轮', async () => {
   write(dir, 'a.txt', 'A\nb\nc\nd\ne\nf\nG\n')
   assert.ok((await undoSpans(dir, [...one!.spans, ...two!.spans], ['a.txt'])).ok)
   assert.equal(read(dir, 'a.txt'), 'a\nb\nc\nd\ne\nf\ng\n')
+})
+
+test('同一处改过两轮的文件先单独撤过：再撤后一轮、撤整个对话、改过再撤，都不当成冲突', async () => {
+  const dir = project()
+  write(dir, 'a.txt', 'x\ny\n')
+  const put = (n: number) =>
+    turn('k7b', dir, () =>
+      edit('k7b', dir, ['a.txt', 'n.txt', 'z.txt'], () => {
+        write(dir, 'a.txt', `x${n}\ny\n`)
+        write(dir, 'n.txt', `${n}\n`)
+        write(dir, 'z.txt', `${n}\n`)
+      }),
+    )
+  const [one, two] = [(await put(1))!.spans, (await put(2))!.spans]
+  const spans = [...one, ...two]
+  const all = ['a.txt', 'n.txt', 'z.txt']
+  assert.ok((await undoSpans(dir, spans, ['a.txt'])).ok)
+  assert.ok((await undoSpans(dir, spans, ['n.txt'])).ok)
+  // 卡片默认是「这一轮」：两个单独撤过的比这一轮开始时还早，不动；剩下的只撤这一轮
+  assert.deepEqual(await undoSpans(dir, two, all), { ok: true, files: all })
+  assert.deepEqual([read(dir, 'a.txt'), read(dir, 'z.txt')], ['x\ny\n', '1\n'])
+  assert.ok(!existsSync(path.join(dir, 'n.txt')))
+  assert.deepEqual(await undoSpans(dir, spans, all), { ok: true, files: all }, '已经还原好的也算撤完')
+  assert.ok(!existsSync(path.join(dir, 'z.txt')))
+  // 撤掉以后又让 Agent 改了一轮，再撤：前两轮早就不在了，不拿它们去合
+  spans.push(...(await put(3))!.spans)
+  assert.ok((await undoSpans(dir, spans, all)).ok)
+  assert.equal(read(dir, 'a.txt'), 'x\ny\n')
+  assert.ok(!existsSync(path.join(dir, 'n.txt')))
+})
+
+test('工作流运行没有改动卡片：不留底、不盯目录，但它改的文件不算到同目录别的对话头上', async () => {
+  const dir = project()
+  write(dir, 'a.txt', '1\n')
+  const hook = turnFilesHook({ taskId: 'run1', cwd: dir, commands: true })
+  const c = await turn('k12', dir, async () => {
+    await commandStarts('k12', dir, 'node build.mjs a.txt', 'c')
+    const sh = { tool: { kind: 'shell', name: 'Bash', id: 's', input: { command: 'node x.mjs' }, path: '', paths: [] } }
+    await hook.before(sh as never)
+    assert.equal(takeCommands('run1'), undefined)
+    const ed = { tool: { kind: 'edit', name: 'Edit', id: 'e', input: {}, path: 'a.txt', paths: ['a.txt'] } }
+    await hook.before(ed as never)
+    write(dir, 'a.txt', '2\n')
+    await hook.after(ed as never)
+    commandEnds('k12', 'c')
+  })
+  assert.equal(c, undefined)
+  assert.ok(!existsSync(keepDir('run1')))
 })
 
 test('二进制、命令改的照样列出来，标明没有留底；一起撤时只撤有留底的', async () => {

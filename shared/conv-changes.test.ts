@@ -90,6 +90,9 @@ test('没有留底的文件：带到整个对话上；那一轮撤销过也还�
     '撤掉的不列，没动的还列',
   )
   assert.deepEqual([after.unkept.length, after.turns, after.reverted, after.unsure], [1, [], 1, false])
+  // 撤完以后 Agent 又用编辑工具改了它：这一次有留底，撤得掉，不能还写着「没有留底」、把撤销按钮变灰
+  const again = convChanges([m1, turn('m2', [{ path: 'gen.ts', add: 2, del: 1 }])] as never)
+  assert.deepEqual([again.unkept, again.files.map((f) => `${f.path} ${f.add}/${f.del}`)], [[], ['gen.ts 2/1']])
 })
 
 test('「更改」清单的行数：有留底的换成实际的，没记录的轮次改过的、没有留底的照旧；git 项目不动', () => {

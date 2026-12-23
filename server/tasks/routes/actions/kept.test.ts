@@ -71,7 +71,7 @@ async function conv(id: string) {
     ],
   })
 }
-for (const id of ['one', 'turn', 'rewind', 'clash']) await conv(id)
+for (const id of ['one', 'turn', 'rewind', 'clash', 'self']) await conv(id)
 await seed.flushAll()
 
 const empty = { list: async () => [], get: async () => null }
@@ -123,6 +123,13 @@ test('撤一轮：只撤这一轮的，没有留底的告诉用户没动；「�
   await app.flush()
   const saved = (await createTaskStore().get('turn'))!.messages.find((m) => m.id === 'a2')
   assert.ok(saved?.turnChanges?.revertedAt, '重启后还记得撤过')
+})
+
+test('已经自己还原了的文件：撤这一轮时「更改」里照样去掉，不留一行永远撤不掉的', async () => {
+  writeFileSync(path.join(dirOf('self'), 'a.txt'), '1\n2\n3\n4\n5\n6\n7\n8\n')
+  const r = await post('/self/conv-revert', {})
+  assert.deepEqual(r.body.files, ['a.txt', 'new.txt'])
+  assert.deepEqual(listed(r.body.task), ['gen.txt +0 -0'])
 })
 
 test('撤回到一条消息并还原文件：后面的轮次一起撤，对话截到那条，没有留底的照实说', async () => {

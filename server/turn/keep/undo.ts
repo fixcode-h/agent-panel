@@ -13,11 +13,12 @@ import { merge3 } from '../../exec/merge3.ts'
 import { utf16Of } from '../../exec/unified.ts'
 import { p4Undo, writable, type UndoFile } from './p4-undo.ts'
 import { kept, loadSpans, snapBytes, type LoadedSpan } from './read.ts'
-import { readSpans, type Manifest, type Step } from './store.ts'
+import { readSpans, type Manifest, type Snap, type Step } from './store.ts'
 
 export type UndoResult =
   | {
       ok: true
+      /** 撤完的文件，本来就已经是改之前那个样子的也算：「更改」清单照它去掉 */
       files: string[]
       /** 没有留底、没动的文件 */
       left?: string[]
@@ -27,6 +28,7 @@ export type UndoResult =
   | { ok: false; conflicts: UndoConflict[] }
 
 const same = (a: Buffer | null, b: Buffer | null) => (a === null || b === null ? a === b : a.equals(b))
+const hash = (b: Buffer) => createHash('sha256').update(b).digest('hex')
 const lf = (b: Buffer) => Buffer.from(b.toString('latin1').replace(/\r\n/g, '\n'), 'latin1')
 const crlf = (b: Buffer) => Buffer.from(b.toString('latin1').replace(/\r?\n/g, '\r\n'), 'latin1')
 
@@ -67,18 +69,48 @@ interface Plan {
   mode?: number
 }
 
-/** 一个文件从现在的样子往回撤；撤不了返回原因 */
-async function undoOne(file: string, abs: string, steps: { owner: string; step: Step }[]): Promise<Plan | string> {
+const modeOf = (s: Snap, old?: number) => ('h' in s ? s.mode : old)
+
+/**
+ * 现在就是哪一步改之前的样子（先单独撤过这个文件、用户自己还原过）：从那一步起都不用再撤；都不是返回 -1。
+ * 还拿后面的步子去合的话，同一处改过两轮的会算成冲突，整个对话都撤不了
+ */
+function alreadyAt(cur: Buffer | null, steps: { step: Step }[]) {
+  const h = cur && hash(cur)
+  return steps
+    .map(({ step: { from } }) => ('gone' in from ? cur === null : 'h' in from && from.h === h))
+    .lastIndexOf(true)
+}
+
+/**
+ * 一个文件从现在的样子往回撤；撤不了返回原因。earlier 是这个对话更早几轮改它的几步（这次不撤）：
+ * 现在的样子比那几轮还早（单独撤一个文件会连着每一轮一起撤），这几步早就不在了，不用动
+ */
+async function undoOne(
+  file: string,
+  abs: string,
+  steps: { owner: string; step: Step }[],
+  earlier: { step: Step }[],
+): Promise<Plan | string> {
   let cur: Buffer | null = await readFile(abs).catch((e: NodeJS.ErrnoException) => {
     if (e.code === 'ENOENT') return null
     throw e
   })
   let mode: number | undefined
-  for (const { owner, step } of [...steps].reverse()) {
-    const [before, after] = [await snapBytes(owner, step.from), await snapBytes(owner, step.to)]
-    mode = 'h' in step.from ? step.from.mode : mode
-    if (same(cur, after)) cur = before
-    else if (same(cur, before)) continue
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const { owner, step } = steps[i]
+    const after = await snapBytes(owner, step.to)
+    const intact = same(cur, after)
+    const undone = intact ? -1 : alreadyAt(cur, steps.slice(0, i + 1))
+    if (undone >= 0) {
+      i = undone
+      mode = modeOf(steps[i].step.from, mode)
+      continue
+    }
+    if (!intact && alreadyAt(cur, earlier) >= 0) break
+    const before = await snapBytes(owner, step.from)
+    mode = modeOf(step.from, mode)
+    if (intact) cur = before
     else if (cur === null) return t('这个文件后来被删掉了')
     else if (before === null) return t('这一轮新建的文件后来又被改过')
     else if (after === null) return t('这一轮删掉的文件后来又建了回来')
@@ -100,12 +132,15 @@ function closeOf(history: Manifest[], file: string, content: Buffer | null): Und
   const from = opened?.steps[0].from
   if (!content || !from || !('h' in from)) return undefined
   if (opened.p4 === 'edit') return 'edit'
-  return from.h === createHash('sha256').update(content).digest('hex') ? 'add' : undefined
+  return from.h === hash(content) ? 'add' : undefined
 }
 
 export async function undoKept(cwd: string, spans: TreeSpan[], files: string[]): Promise<UndoResult> {
   const root = path.resolve(cwd)
   const loaded = await loadSpans(spans)
+  const history = await historyOf(loaded)
+  const [first] = loaded
+  const before = history.filter((m) => m.owner === first?.owner && m.at < first.span.at)
   const plans: Plan[] = []
   const conflicts: UndoConflict[] = []
   const left: string[] = []
@@ -121,30 +156,35 @@ export async function undoKept(cwd: string, spans: TreeSpan[], files: string[]):
       left.push(file)
       continue
     }
-    const r = await undoOne(file, abs, steps)
+    const earlier = before.flatMap((m) => (m.files[file]?.steps ?? []).map((step) => ({ step })))
+    const r = await undoOne(file, abs, steps, earlier)
     if (typeof r === 'string') conflicts.push({ path: file, reason: r })
     else plans.push(r)
   }
   if (conflicts.length) return { ok: false, conflicts }
   if (!plans.length && left.length) throw new Error(t('这些文件都没有留底，撤不了'))
   const todo: Plan[] = []
-  for (const p of plans) if (!same(await readFile(p.abs).catch(() => null), p.content)) todo.push(p)
-  const history = await historyOf(loaded)
-  const p4 = await p4Undo(
-    root,
-    todo.map(({ file, abs, content }) => ({ abs, content, close: closeOf(history, file, content) })),
-  )
+  const track: UndoFile[] = []
+  for (const p of plans) {
+    const { abs, content } = p
+    const close = closeOf(history, p.file, content)
+    const still = same(await readFile(abs).catch(() => null), content)
+    if (!still) todo.push(p)
+    // 内容用户自己还原过了，面板替它签出的那一下还在：照样收回去
+    if (!still || close) track.push({ abs, content, close, still })
+  }
+  const p4 = track.length ? await p4Undo(root, track) : undefined
   const no = await p4?.before()
   if (no) throw new Error(no)
   for (const p of todo) await restore(p)
   const note = await p4?.after()
-  return { ok: true, files: todo.map((p) => p.file), ...(left.length ? { left } : {}), ...(note ? { note } : {}) }
+  return { ok: true, files: plans.map((p) => p.file), ...(left.length ? { left } : {}), ...(note ? { note } : {}) }
 }
 
 /** 这几段所属的对话的每一轮，按先后 */
-async function historyOf(loaded: LoadedSpan[]): Promise<Manifest[]> {
+async function historyOf(loaded: LoadedSpan[]): Promise<(Manifest & { owner: string })[]> {
   const owners = [...new Set(loaded.map((l) => l.owner))]
-  return (await Promise.all(owners.map(readSpans))).flat()
+  return (await Promise.all(owners.map(async (owner) => (await readSpans(owner)).map((m) => ({ ...m, owner }))))).flat()
 }
 
 async function restore(p: Plan) {

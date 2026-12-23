@@ -24,10 +24,12 @@ export const undoRest = (r: UndoRest): UndoRest => ({
 
 /**
  * 不是 git 的项目没有差异可以重算「更改」清单：撤掉的文件按还没撤的几轮改，一轮都不剩的去掉。
- * tk 是标好「已撤销」、截好对话之后的样子；only 是单独撤的一个文件，它在哪一轮都撤完了
+ * tk 是标好「已撤销」、截好对话之后的样子；only 是单独撤的一个文件，它在还算数的几轮里都撤完了，
+ * 只剩撤销过的那几轮里没有留底、没动过的
  */
 export function changesAfterUndo(tk: Pick<Task, 'messages' | 'changes'>, undone: string[], only = false) {
-  const rest = new Map(only ? [] : convChanges(tk.messages).files.map((f) => [f.path, f]))
+  const left = only ? tk.messages.filter((m) => m.turnChanges?.revertedAt) : tk.messages
+  const rest = new Map(convChanges(left).files.map((f) => [f.path, f]))
   return tk.changes.flatMap((c) => (undone.includes(c.path) ? (rest.get(c.path) ?? []) : [c]))
 }
 

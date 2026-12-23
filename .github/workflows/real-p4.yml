@@ -20,7 +20,7 @@ on:
       - 'server/file-index/vcs.ts'
       - 'server/panel-tools/vcs*.ts'
       - 'server/tasks/turn-caps-vcs.ts'
-      - 'server/turn/keep/**'
+      - 'server/turn/**'
       - 'shared/vcs/**'
       - 'shared/hooks/**'
       - 'scripts/p4/**'

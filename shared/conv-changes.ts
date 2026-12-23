@@ -23,7 +23,8 @@ export interface ConvChanges {
   others: string[]
   /**
    * files 里没有留底、撤销时不会动的（命令行改的、二进制……，不是 git 的项目才有，ADR 0112）。
-   * 撤销过的那几轮里的也在：它们还是改过的样子，不能因为那一轮标了「已撤销」就从卡片上消失
+   * 撤销过的那几轮里的也在：它们还是改过的样子，不能因为那一轮标了「已撤销」就从卡片上消失；
+   * 之后又改过它、有留底的不列——撤销时会动，写成「没有留底」就说反了
    */
   unkept: Unkept[]
   /** 有一轮问不到 P4：命令行改的文件可能没列全 */
@@ -36,15 +37,15 @@ export function convChanges(messages: Pick<TaskMessage, 'id' | 'turnChanges'>[])
   const turns: string[] = []
   const others = new Set<string>()
   const unkept = new Map<string, Unkept>()
+  const stayed = new Map<string, Unkept>()
   let reverted = 0
   let unsure = false
   for (const m of messages) {
     const ch = m.turnChanges
     if (!ch?.files.length) continue
-    for (const u of ch.unkept ?? []) unkept.set(u.path, u)
+    for (const u of ch.unkept ?? []) (ch.revertedAt ? stayed : unkept).set(u.path, u)
     if (ch.revertedAt) {
       reverted++
-      for (const { path } of ch.unkept ?? []) if (!files.has(path)) files.set(path, { path, add: 0, del: 0 })
       continue
     }
     unsure ||= !!ch.unsure
@@ -57,6 +58,11 @@ export function convChanges(messages: Pick<TaskMessage, 'id' | 'turnChanges'>[])
       else files.set(f.path, { ...f })
     }
   }
+  for (const [path, u] of stayed)
+    if (!files.has(path)) {
+      files.set(path, { path, add: 0, del: 0 })
+      unkept.set(path, u)
+    }
   return {
     spans,
     files: [...files.values()],

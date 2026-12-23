@@ -173,11 +173,18 @@ export interface KeepTarget {
   p4?: P4Was
 }
 
-/** 工具前：把要改的文件现在的内容留一份。读不了、存不下只少一份留底，不拦这次改动 */
-export function keepBefore(taskId: string, files: KeepTarget[]) {
+/**
+ * 工具前：把要改的文件现在的内容留一份。读不了、存不下只少一份留底，不拦这次改动。
+ * 返回这个对话有没有在记：工作流运行是单独的任务，没有改动卡片、从不开始一轮，只登记这几个文件是它动的，
+ * 免得算到同一个目录里别的对话头上
+ */
+export function keepBefore(taskId: string, files: KeepTarget[]): Promise<boolean> {
   return queued(taskId, async () => {
-    const b = files.length ? await bookOf(taskId) : undefined
-    if (!b) return
+    const b = await bookOf(taskId)
+    if (!b) {
+      for (const { abs } of files) touch(abs, taskId)
+      return false
+    }
     let changed = false
     for (const { abs, p4 } of files) {
       const r = relIn(b.dir, abs)
@@ -195,7 +202,9 @@ export function keepBefore(taskId: string, files: KeepTarget[]) {
         }
       // 本来就打开着，但那是面板替别的对话（或者上一轮）签出的：也按面板签出的记。两个对话先后都撤了，才收得回去
       const was = p4 === 'open' && touches.get(absKey(abs))?.opened ? 'edit' : p4
-      const e = (b.files[rel] ??= { steps: [], ...(was ? { p4: was } : {}) })
+      const e = (b.files[rel] ??= { steps: [] })
+      // 先被命令删掉、挪走（那时没问 P4）、又写出来的：第二次才知道是面板打开的
+      e.p4 ??= was
       const last = e.steps.at(-1)
       if (!last) e.steps.push({ at: tick(), from: now, to: now })
       else if (!sameSnap(last.to, now)) {
@@ -209,6 +218,7 @@ export function keepBefore(taskId: string, files: KeepTarget[]) {
       changed = true
     }
     if (changed) await persist(taskId, b)
+    return true
   })
 }
 
@@ -216,7 +226,7 @@ export function keepBefore(taskId: string, files: KeepTarget[]) {
 export function keepAfter(taskId: string, files: string[]) {
   return queued(taskId, async () => {
     const b = files.length ? await bookOf(taskId) : undefined
-    if (!b) return
+    if (!b) return files.forEach((abs) => touch(abs, taskId))
     let changed = false
     for (const abs of files) {
       const r = relIn(b.dir, abs)
@@ -323,9 +333,6 @@ export function closeKept(taskId: string): Promise<ClosedTurn | undefined> {
     return { span, seen: b.seen }
   })
 }
-
-/** 这个对话有没有在留底（git 项目、聊天没有）：同步判断，只看内存 */
-export const keeping = (taskId: string) => books.has(taskId)
 
 /** 正在记的是哪一轮：每收一轮就换一个，没在留底返回 undefined。按轮记的东西（P4 里哪些文件签出过）看它换没换 */
 export const keptTurnId = (taskId: string) => books.get(taskId)?.id

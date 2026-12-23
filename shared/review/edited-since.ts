@@ -5,10 +5,13 @@ import type { TaskMessage } from '../schema.ts'
  * 共用目录（P4、没有版本管理）的改动清单会一直留着已经验收过的文件，评审门禁只看清单不空，
  * 于是合回之后只回答了几个问题、一行没改的一轮也被要求再派一次评审。
  * 只认真改文件的调用（kind 为 edit）和每轮记下的改动，光跑命令不算：测试、编译不改代码。
+ * 不是 git 的项目里命令改了、没有留底的文件只列在卡片上，同样不算（ADR 0112）：
+ * 它们多半是编译、测试的产物，算进来的话验收后跑一次测试又要重新评审
  */
 export function editedSince(messages: Pick<TaskMessage, 'role' | 'at' | 'tools' | 'turnChanges'>[], since: string) {
-  return messages.some(
-    (m) =>
-      m.at > since && m.role === 'agent' && (m.tools.some((x) => x.kind === 'edit') || !!m.turnChanges?.files.length),
-  )
+  return messages.some((m) => {
+    if (m.at <= since || m.role !== 'agent') return false
+    const byCommand = new Set(m.turnChanges?.unkept?.flatMap((u) => (u.why === 'command' ? [u.path] : [])))
+    return m.tools.some((x) => x.kind === 'edit') || !!m.turnChanges?.files.some((f) => !byCommand.has(f.path))
+  })
 }

@@ -145,6 +145,33 @@ test('之前就打开着的留在原来的变更列表；撤第二轮时第一�
   assert.deepEqual(s.me.opened(), { 'Game/Source/Hero.h': `edit@${num}` })
 })
 
+test('用户自己把内容改回去了：文件不用写，面板替它签出的照样收回；已经收回的再撤也不出错', { skip }, async () => {
+  const c = await turn('u3a', ({ edit }) =>
+    edit(['Source/Hero.h', 'Source/New.h'], () => {
+      writeFileSync(at('Source/Hero.h'), 'new\n')
+      writeFileSync(at('Source/New.h'), 'new\n')
+    }),
+  )
+  writeFileSync(at('Source/Hero.h'), s.me.depot('Game/Source/Hero.h')!, 'latin1')
+  const r = { ok: true, files: ['Source/Hero.h', 'Source/New.h'] }
+  assert.deepEqual(await undoSpans(s.project, c!.spans, r.files), r)
+  assert.deepEqual(s.me.opened(), {})
+  assert.equal(mode('Source/Hero.h') & 0o222, 0)
+  assert.deepEqual(await undoSpans(s.project, c!.spans, r.files), r)
+  assert.deepEqual(s.me.opened(), {})
+})
+
+test('先 rm 再写回同名文件：撤完收回签出，不留一个没改动的在待提交里', { skip }, async () => {
+  const c = await turn('u3b', async ({ edit, sh }) => {
+    await sh('rm -f Source/Hero.h')
+    await edit(['Source/Hero.h'], () => writeFileSync(at('Source/Hero.h'), 'new\n'))
+  })
+  assert.deepEqual(s.me.opened(), { 'Game/Source/Hero.h': 'edit' })
+  assert.deepEqual(await undoSpans(s.project, c!.spans, list(c)), { ok: true, files: ['Source/Hero.h'] })
+  assert.deepEqual(s.me.opened(), {})
+  assert.equal(mode('Source/Hero.h') & 0o222, 0)
+})
+
 test('命令里的删除、改名也留了底：rm、p4 delete、p4 move、mv 都撤得回来', { skip }, async () => {
   const c = await turn('u3', async ({ sh }) => {
     await sh('rm -f Source/Hero.h')
@@ -262,13 +289,17 @@ test('改完已经提交了再撤：写回去并重新签出，等用户再交�
   s.me.must(['edit', '-t', 'text+l', at('Source/Win.cpp')])
   s.me.must(['submit', '-d', '独占签出'])
   const d = await turn('u7', ({ edit }) =>
-    edit(['Source/Win.cpp'], () => writeFileSync(at('Source/Win.cpp'), 'int w;\r\n')),
+    edit(['Source/Win.cpp', 'Script/main.lua'], () => {
+      writeFileSync(at('Source/Win.cpp'), 'int w;\r\n')
+      writeFileSync(at('Script/main.lua'), 'return 2\n')
+    }),
   )
   s.me.must(['submit', '-d', '又交了'])
   s.mate.p4(['sync', '-q'])
   s.mate.must(['edit', s.mate.at('Game/Source/Win.cpp')])
   await assert.rejects(undoSpans(s.project, d!.spans, list(d)), /P4 不让签出，什么都没撤/)
   assert.equal(readFileSync(at('Source/Win.cpp'), 'utf8'), 'int w;\r\n')
+  assert.deepEqual(s.me.opened(), {}, '一起要签出的另一个也没留在待提交里')
   s.mate.p4(['revert', '//...'])
 })
 

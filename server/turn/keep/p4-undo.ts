@@ -28,6 +28,8 @@ export interface UndoFile {
    * 不写就是用户自己打开的
    */
   close?: 'edit' | 'add'
+  /** 磁盘上已经是撤完的样子（用户自己还原过、单独撤过）：不用写，也就不签出，只看要不要收回去 */
+  still?: boolean
 }
 
 const CHUNK = 50
@@ -70,6 +72,15 @@ export function p4UndoWith(run: P4Run, files: UndoFile[]): P4Undo {
     return out
   }
 
+  /** 收回签出：和库里一字不差的才收（-a，只读也跟着设回去）；all 时还有别的改动的也取消打开，只动 P4 的记录、不动文件（-k） */
+  const unopen = async (list: string[], all: boolean) => {
+    const bad: string[] = []
+    for (let i = 0; i < list.length; i += CHUNK)
+      for (const how of all ? ['-a', '-k'] : ['-a'])
+        bad.push(p4Why((await run(['revert', how, ...list.slice(i, i + CHUNK).map(p4Esc)])).err))
+    return bad.filter(Boolean).join('；')
+  }
+
   return {
     async before() {
       const st = back.length ? await states() : new Map<string, Record<string, string>>()
@@ -79,6 +90,7 @@ export function p4UndoWith(run: P4Run, files: UndoFile[]): P4Undo {
       }
       const edit: string[] = []
       for (const f of back) {
+        if (f.still) continue
         const x = st.get(absKey(f.abs))
         if (/delete/.test(x?.action ?? '')) dropped.add(f.abs)
         else if (x && !x.action) {
@@ -96,6 +108,8 @@ export function p4UndoWith(run: P4Run, files: UndoFile[]): P4Undo {
         down = bad
         return ''
       }
+      // 一起签出的别的文件已经打开了：收回去，不然「什么都没撤」却在待提交里多出几个没改动的文件
+      await unopen(edit, true)
       return t('P4 不让签出，什么都没撤：{reason}', { reason: bad })
     },
     async after() {
@@ -111,12 +125,7 @@ export function p4UndoWith(run: P4Run, files: UndoFile[]): P4Undo {
       if (again.length) bad.push((await p4Open(run, 'add', again)) ?? '')
       const same = back.filter((f) => f.close === 'edit' || shut.has(f.abs) || dropped.has(f.abs)).map((f) => f.abs)
       const added = back.filter((f) => f.close === 'add').map((f) => f.abs)
-      for (let i = 0; i < same.length; i += CHUNK) {
-        // -a：只收和库里一字不差的，还有别的改动的留着
-        const r = await run(['revert', '-a', ...same.slice(i, i + CHUNK).map(p4Esc)])
-        bad.push(p4Why(r.err))
-      }
-      if (added.length) bad.push(p4Why((await run(['revert', '-k', ...added.map(p4Esc)])).err))
+      bad.push(await unopen(same, false), await unopen(added, true))
       return bad.filter(Boolean).join('；')
     },
   }

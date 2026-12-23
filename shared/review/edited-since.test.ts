@@ -31,4 +31,15 @@ test('合回之后只跑命令、读文件不算改过；改了文件才算', ()
     ),
     true,
   )
+  // 不是 git 的项目：命令改的只在卡片上列（编译、测试的产物），不要求再评审；命令改的和留了底的一起有时照算
+  const kept = (...files: string[]) => ({
+    ...msg('2026-11-30T08:10:00.000Z', 'run'),
+    turnChanges: {
+      spans: [{ from: 'keep:t/1', to: 'keep:t/1#end' }],
+      files: files.map((path) => ({ path, add: 0, del: 0 })),
+      unkept: [{ path: 'out.log', why: 'command' as const }],
+    },
+  })
+  assert.equal(editedSince([kept('out.log')], since), false)
+  assert.equal(editedSince([kept('out.log', 'a.cpp')], since), true)
 })
