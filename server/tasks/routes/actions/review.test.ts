@@ -14,6 +14,7 @@ const { compareBase, reviewFrom } = await import('../../../exec/review-base.ts')
 const { planReview, reviewAgain } = await import('./review.ts')
 const { turnFilesHook } = await import('../../../hooks/turn-files.ts')
 const { beginKeptTurn } = await import('../../../turn/keep/turn.ts')
+const { dropKept } = await import('../../../turn/keep/store.ts')
 const { saveSettings } = await import('../../../settings.ts')
 // 读设置时会按里面的语言换文案（留底那几个模块也会带进设置）：断言的是中文
 await saveSettings(Settings.parse({ language: 'zh' }))
@@ -88,6 +89,44 @@ test('不是 git 的项目：只用 sed 改过代码、清单是空的，照样�
   await hook.after(facts)
   const got = (await planReview(dir, task(), [boss], 'subtask')) as { text: string }
   assert.equal(got.text, '审查这个对话改过的文件')
+})
+
+test('不是 git 的项目：改过的都撤回去了就说没有可审的，不白派一次；撤了又改的、留底清掉的照样审', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ap-review-undone-'))
+  put(dir, 'a.lua')
+  await beginKeptTurn('u', dir, false)
+  const hook = turnFilesHook({ taskId: 'u', cwd: dir, commands: true })
+  const file = path.join(dir, 'a.lua')
+  const edit = async (text: string) => {
+    const facts = {
+      tool: { kind: 'edit', name: 'Edit', id: text, input: { file_path: file }, path: file, paths: [file] },
+    } as unknown as HookFacts
+    await hook.before(facts)
+    writeFileSync(file, text)
+    await hook.after(facts)
+  }
+  await edit('b\n')
+  // 撤销以后改文件的那次工具调用还留在消息里
+  const turn = (revertedAt?: string) => ({
+    id: 'm',
+    role: 'agent',
+    at: '',
+    tools: [{ id: 'x', name: 'Edit', kind: 'edit', label: 'a.lua' }],
+    turnChanges: { spans: [], files: [{ path: 'a.lua', add: 1, del: 1 }], revertedAt },
+  })
+  const plan = (id: string, revertedAt?: string) =>
+    planReview(dir, task({ id, messages: [turn(revertedAt)] }), [boss], 'subtask')
+  assert.ok('prompt' in (await plan('u')))
+  put(dir, 'a.lua')
+  assert.match(((await plan('u', 'now')) as { error: string }).error, /没有可审查的改动/)
+  assert.match(((await plan('u')) as { error: string }).error, /改的都撤回去了/, '一个一个撤的，那一轮没标成已撤销')
+  await edit('c\n')
+  assert.ok('prompt' in (await plan('u', 'now')))
+  assert.ok('prompt' in (await plan('没留底')), '没有留底可看的照消息里记的算')
+  // 归档过、留底清掉了，再打开又聊了一轮：留底是空的，不能说它没改过
+  await dropKept('u')
+  await beginKeptTurn('u', dir, false)
+  assert.ok('prompt' in (await plan('u')))
 })
 
 test('直接用 CLI 和全能对话：照旧走 CLI 的审查、开评审子对话', async () => {

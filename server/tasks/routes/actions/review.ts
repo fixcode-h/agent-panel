@@ -9,7 +9,7 @@ import { gitNumstat } from '../../../exec/git.ts'
 import { panelSlash, saidTarget } from '../../../exec/review-slash.ts'
 import { compareBase } from '../../../exec/review-base.ts'
 import { ownFiles } from '../../../own-changes.ts'
-import { keptEdits } from '../../../turn/keep/since.ts'
+import { keptUndone } from '../../../turn/keep/since.ts'
 import { getSettings } from '../../../settings.ts'
 
 /** 像分支名、标签或提交号的（HEAD~1、feature/login、v1.2）：找不到就说找不到，别的当成一句要求。空的也算 */
@@ -24,14 +24,21 @@ const UNCOMMITTED = () => t('审查还没提交的改动')
 const byBranch = (branch: string) => t('审查相对 {branch} 的改动', { branch })
 
 /**
+ * 不是 git 的项目：这个对话自己改过、现在还在的有没有。清单只记 CLI 报的写文件，只用命令改过代码的看留底，不然会说「没改过文件」。
+ * 撤回去了的不算：改文件的工具调用撤了也还留在消息里，照它算的话，都撤完了还会派一次没东西可看的评审。没有留底可比的算还在
+ */
+async function ownLeft(task: Task, dir: string) {
+  const undone = await keptUndone(task.id, dir).catch(() => new Map<string, boolean>())
+  return [...ownFiles(task, dir), ...undone.keys()].some((f) => !undone.get(f))
+}
+
+/**
  * 用户没说范围时审什么：这个对话自己改过的；它没改过文件就看还没提交的（open 是工作区里没提交的改动，不是 git 时为 null）。
  * 改完已经合回去、独立分支的目录回收了的：再开一轮时分支从合回去的那边重建、改动从头算，所以点名从它开始时的提交比；
  * 那个提交在这边找不到了（换了分支、历史改写过）返回 lost，比出来的不是它的改动，不能拿去评审
  */
 async function defaultScope(dir: string, task: Task, open: Record<string, string> | null) {
-  // 不是 git 的：清单只记 CLI 报的写文件，只用命令改过代码的看每轮记录和留底，不然会说「没改过文件」
-  if (!open && dir && (ownFiles(task, dir).size || (await keptEdits(task, dir).catch(() => undefined))?.length))
-    return { kind: 'own' as const }
+  if (!open && dir) return (await ownLeft(task, dir)) ? { kind: 'own' as const } : undefined
   if (!task.changes.length) return open && Object.keys(open).length ? { kind: 'uncommitted' as const } : undefined
   const wt = task.worktree
   if (!wt || wt.state === 'discarded' || existsSync(wt.path)) return { kind: 'own' as const }
@@ -88,7 +95,7 @@ export async function planReview(
     return {
       error: open
         ? t('没有可审查的改动：这个对话没改过文件，工作区里也没有还没提交的。要看已经提交的，发「/review 分支名」')
-        : t('没有可审查的改动：这个对话自己没改过文件。子对话改的，进那个子对话里点「审查改动」'),
+        : t('没有可审查的改动：这个对话自己没改过文件，或者改的都撤回去了。子对话改的，进那个子对话里点「审查改动」'),
     }
   const coordinator = !task.parentTaskId && !!agents.find((a) => a.id === task.agentId)?.canDelegate
   const text = said

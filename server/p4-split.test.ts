@@ -229,3 +229,28 @@ test('p4 说成功但文件没挪过去：不报分好，点名是哪几个；�
   assert.match(r2.info, /空的 101 已经删掉/)
   assert.deepEqual(none.calls.find((c) => c.args[1] === '-d')?.args, ['change', '-d', '101'])
 })
+
+test('P4 连不上、超时：照实说问不到、一个都没分，不说成没有打开的文件；真没有打开的才让它先签出', async () => {
+  for (const err of [p4Reply('down').err, 'p4 opened：超时没有结束']) {
+    const r = await splitChangelists(async () => ({ ok: false, out: '', err }), { descriptions: { 'C++': '改血量' } })
+    assert.equal(r.ok, false)
+    assert.match(r.info, /问不到 P4.*(Connect to server failed|超时没有结束).*不是没改过.*恢复/)
+    assert.doesNotMatch(r.info, /没有打开的文件|p4 edit/)
+  }
+  // 编号不存在、没登录：等恢复没有用，照 p4 的原话说
+  const gone = async () => ({ ok: false, out: '', err: 'Change 99999 unknown.' })
+  const bad = await splitChangelists(gone, { from: '99999', descriptions: {} })
+  assert.match(bad.info, /p4 报错.*Change 99999 unknown/)
+  assert.doesNotMatch(bad.info, /恢复|没有打开的文件/)
+  // 列出来以后才断的：认不出是谁改的，不能说成「都不是这个对话改的」
+  const half: P4Run = async (args) =>
+    args[1] === 'opened'
+      ? { ok: true, out: '... depotFile //depot/A.cpp\n... action edit', err: '' }
+      : { ok: false, out: '', err: p4Reply('down').err }
+  const owner = async () => ({ mine: () => true, other: () => undefined, shared: () => undefined })
+  const cut = await splitChangelists(half, { descriptions: { 'C++': '改血量' } }, { owner })
+  assert.match(cut.info, /问不到 P4.*一个都没分/)
+  const none = { ok: true, out: '', err: 'Source/A.cpp - file(s) not opened in default changelist.' }
+  const r = await splitChangelists(async () => none, { descriptions: {} })
+  assert.match(r.info, /里没有打开的文件.*先用 p4 edit/)
+})

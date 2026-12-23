@@ -255,6 +255,7 @@ export function ChatReply({
   hoistSticky,
   actions,
   last,
+  changes,
   latest,
   fold,
   children,
@@ -279,6 +280,8 @@ export function ChatReply({
   actions?: React.ReactNode
   /** 最后一轮：操作一直显示 */
   last?: boolean
+  /** 改动卡片挂在这一轮下面。last 时一定是；后来说的一句没得到回复就报错了，挂在前面这一轮（last 是 false） */
+  changes?: boolean
   /**
    * 对话里的最新一轮（和父对话自己在不在跑无关）：
    * 运行区的子对话按它列。以前直接用 last，而 last 含「父对话没在跑」，
@@ -353,7 +356,8 @@ export function ChatReply({
         )
         // 整个对话改了哪些文件：只在对话停下来以后、挂在最后一轮的最后一段下面（用户要的是整个对话的，
         // 不是每一轮总结下面各一张）；对话还在跑时不出，跑完才出
-        const convCard = task && !isLive && last && isTail && !task.working
+        const rested = task && !isLive && isTail && !task.working
+        const convCard = rested && last
         // 更早的一轮：本轮产出留在它自己下面，用户发了下一条也不消失（ADR 0090）
         const oldOutputs = task && !live && !last && isTail && !latest
         return (
@@ -377,6 +381,11 @@ export function ChatReply({
               ) : oldOutputs ? (
                 <>
                   <TurnOutputsCard task={task!} round={list} />
+                  {footer}
+                </>
+              ) : rested && changes ? (
+                <>
+                  <ConvChangesCard task={task!} />
                   {footer}
                 </>
               ) : (

@@ -35,6 +35,8 @@ export interface TaskMessagesCtx {
   liveTurn: number
   /** 停下来以后收尾的那一轮在全部段里的下标，还在跑、没有是 -1（见 lib/latest-turn.ts 的 endTurnIndex） */
   endTurn: number
+  /** 停下来以后改动卡片挂在哪一轮下面，没有是 -1（见 lib/latest-turn.ts 的 changesTurnIndex） */
+  changesTurn: number
   teamNames: Set<string>
   /** 不用角色的对话：署名按 CLI、模型显示 */
   fallback?: ChatRun
@@ -93,6 +95,7 @@ function renderBlock(ctx: TaskMessagesCtx, b: Block, i: number): React.ReactNode
         teamNames={ctx.teamNames}
         live={i + hidden === ctx.liveTurn}
         last={i + hidden === ctx.endTurn}
+        changes={i + hidden === ctx.changesTurn}
         // 最新的一轮：和 last 分开，子对话列表按它列（父对话自己还在跑时也要列，
         // 刚发出的用户消息排在后面时也算）
         latest={i + hidden === ctx.latestTurn}

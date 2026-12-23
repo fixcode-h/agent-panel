@@ -405,6 +405,19 @@ export function foundOpen(taskId: string, dir: string) {
   })
 }
 
+/** 记过的每个文件（相对 dir）在这个对话第一次改它之前是什么样；没在留底、清掉了的不在里面 */
+export function keptFirst(taskId: string, dir: string) {
+  return queued(taskId, async () => {
+    const out = new Map<string, Snap>()
+    const b = await bookOf(taskId)
+    for (const span of [...(await readSpans(taskId)), ...(b ? [b] : [])])
+      if (span.dir === path.resolve(dir))
+        for (const [rel, f] of Object.entries(span.files))
+          if (f.steps.length && !out.has(rel)) out.set(rel, f.steps[0].from)
+    return out
+  })
+}
+
 /** 正在记的是哪一轮：每收一轮就换一个，没在留底返回 undefined。按轮记的东西（P4 里哪些文件签出过）看它换没换 */
 export const keptTurnId = (taskId: string) => books.get(taskId)?.id
 
