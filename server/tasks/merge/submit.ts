@@ -31,6 +31,7 @@ import { gateDeny } from '../../hooks/overrides.ts'
 import { REVIEW_GATE } from '../../../shared/hooks/override.ts'
 import { t } from '../../../shared/i18n.ts'
 import { buildSigOf, buildSkip } from './build.ts'
+import { catchUpChanges } from './fresh-changes.ts'
 import { recheckWrapUp, wakeTask } from './wake.ts'
 import { wrapRequestLetter } from '../../../shared/prompt/letters/wrap.ts'
 
@@ -74,6 +75,8 @@ export async function submitMerge(
   // 父对话派来的 Bug（ADR 0045）：要有用户确认过的方案，实际改动不超出方案里的文件
   // 面板临时目录里的文件不算项目改动（以前被钩子拦下的写入也记进了改动清单，见 exec/file-events.ts）
   const dir = await sc.taskDir(tk)
+  // 只在它自己这一轮里补：不在跑时工作区里新冒出来的改动分不清是谁的
+  if (entry) await catchUpChanges(tk, dir)
   const owned = projectChanges(tk.changes, dir)
   const diag = diagnosisGate(
     tk,

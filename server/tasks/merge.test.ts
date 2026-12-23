@@ -25,6 +25,7 @@ const { createMerge } = await import('./merge/index.ts')
 const { createClaims } = await import('../claims.ts')
 const { integrateBranch } = await import('../exec/worktree-integrate.ts')
 const { forwardBuildResult } = await import('./build-results.ts')
+const { beginTurnChanges } = await import('../turn/changes.ts')
 
 const REVIEWER = 'a-reviewer'
 const at = '2026-10-31T00:00:00.000Z'
@@ -474,6 +475,30 @@ test('共用目录的子对话：改了文件但没请求收尾时不收；请�
   assert.deepEqual(x.integrated, [])
   assert.deepEqual(x.advanced, [kid.id])
   assert.equal(x.map.get(kid.id)!.child?.wrapRequest, undefined)
+})
+
+test('共用目录的子对话：这一轮里刚用命令改完文件、改动清单还没刷新就请求收尾，照样要评审；没改文件的不用', async () => {
+  const repo = project()
+  const parent = task({ id: 'root', title: '父对话' })
+  const kid = task({ id: 'fast-kid', parentTaskId: 'root', title: '改完就收尾', plans: [plan()] })
+  const x = rig(repo, [parent, kid])
+  x.s.live.set(kid.id, { task: kid, rev: 0 } as never)
+  await beginTurnChanges(kid.id, repo, [], false)
+  writeFileSync(path.join(repo, 'by-command.txt'), '脚本写的\n')
+  const r = await x.m.submitMerge(kid.id, '', tests, false, handoff)
+  assert.equal(r.ok, false, r.info)
+  assert.match(r.info, /评审/)
+  assert.deepEqual(
+    kid.changes.map((c) => c.path),
+    ['by-command.txt'],
+  )
+  // 只读排查：这一轮什么都没改，不要求评审
+  const reader = task({ id: 'read-kid', parentTaskId: 'root', title: '只读排查', plans: [plan()] })
+  x.map.set(reader.id, reader)
+  x.s.live.set(reader.id, { task: reader, rev: 0 } as never)
+  await beginTurnChanges(reader.id, repo, [], false)
+  const ok = await x.m.submitMerge(reader.id, '', tests, false, handoff)
+  assert.equal(ok.ok, true, ok.info)
 })
 
 test('UE 共用目录的子对话（用户 2026-11-04 报）：没拿到这次改动的编译通过不能请求验收；父对话漏写 children 时面板按申请补上，结果推回子对话', async () => {
