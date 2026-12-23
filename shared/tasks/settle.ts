@@ -12,8 +12,8 @@ import { diagnosisLeft } from '../bug/phase.ts'
 import { endRun as endPlanRun, openPlan } from '../plan/index.ts'
 import { panelStopped } from '../stop-reason.ts'
 import { t } from '../i18n.ts'
-import { reportPending, idleWaitDuration, stopReasonText, waitDuration } from '../task.ts'
-import { pauseUnit } from '../run/stops.ts'
+import { dropEndNotes, reportPending, idleWaitDuration, stopReasonText, waitDuration } from '../task.ts'
+import { answeredAll, pauseUnit } from '../run/stops.ts'
 
 /**
  * 落成已停止：结掉还在跑的轮次、步骤（记为被打断，继续执行时续接它的会话）、工作流运行和各段等待时长。
@@ -66,14 +66,18 @@ export function settleStopped(tk: Task, reason: StopReason): Task {
 /**
  * 独立分支合回去以后，面板当初只因为「还没合回」落成已停止的，改回这一轮答完了；返回改没改。
  * 不改的话对话页一直写「已中断：面板重启时中断」，和旁边的绿勾「已合并」对不上，父对话的子对话列表也这么写。
- * 只认真的做完的：停下时一轮正做到一半、有步骤被打断、计划或诊断还没走完的照旧是「已中断」，还要接着做
+ * 只认真的做完的：停下时一轮正做到一半、有步骤被打断、计划或诊断还没走完的照旧是「已中断」，还要接着做。
+ * 答完了、进程留着等下一句时面板突然没了，那一轮会记成停下的：按有没有答完认（answeredAll），不只看记的状态
  */
 export function settleMerged(tk: Task): boolean {
   if (tk.status !== 'stopped' || !panelStopped(tk.stopReason)) return false
-  const cut = tk.turns?.at(-1)?.status === 'stopped' || tk.steps.some((s) => s.interrupted)
+  const last = tk.turns?.at(-1)
+  const cut = (last?.status === 'stopped' && !answeredAll(tk, last)) || tk.steps.some((s) => s.interrupted)
   if (cut || openPlan(tk) || diagnosisLeft(tk)) return false
   tk.status = 'done'
   tk.stopReason = undefined
+  // 停下时留的「已中断，点继续执行接着做」也过时了
+  dropEndNotes(tk)
   return true
 }
 

@@ -77,6 +77,8 @@ const plan = (last: object) => ({
 await add('parent', {})
 await kid('kid')
 await kid('stopped', { plans: [plan({ wrapUp: 'merge' })] })
+// 答完了、进程还留着等下一句时面板突然没了：这一轮还没记成结束
+await kid('waiting', { status: 'running', awaitingUser: true, turnDoneAt: at, turns: [turn('running')] })
 const byHand = await kid('by-hand')
 await kid('half-turn', { status: 'running', working: true, turns: [turn('running')] })
 await kid('half-plan', { plans: [plan({})] })
@@ -117,12 +119,15 @@ test('合并以后父对话的子对话列表马上跟上：不拿合并之前�
   assert.equal((await checked(id)).unmerged, false)
 })
 
-test('重启时停下、只剩合回的子对话：合并以后按做完显示', async () => {
-  assert.deepEqual((await status('stopped')).slice(0, 2), ['stopped', 'restart'])
-  assert.equal((await post('/stopped/worktree/merge')).status, 200)
-  assert.deepEqual(await status('stopped'), ['done', '', '这一轮答完了'])
-  const kidRow = await checked('stopped')
-  assert.equal(childState({ ...kidRow, stopReason: kidRow.stopReason || undefined }), 'done')
+test('重启时停下、只剩合回的子对话：合并以后按做完显示，「已中断」的说明一起去掉', async () => {
+  const notes = async (id: string) => (await api.get(id))!.messages.filter((m) => m.transient).length
+  for (const id of ['stopped', 'waiting']) {
+    assert.deepEqual([...(await status(id)).slice(0, 2), await notes(id)], ['stopped', 'restart', 1], id)
+    assert.equal((await post(`/${id}/worktree/merge`)).status, 200)
+    assert.deepEqual([...(await status(id)), await notes(id)], ['done', '', '这一轮答完了', 0], id)
+    const kidRow = await checked(id)
+    assert.equal(childState({ ...kidRow, stopReason: kidRow.stopReason || undefined }), 'done')
+  }
 })
 
 test('不经面板合的（父对话自己 git merge）：查分支状态时认出来，同样按做完显示', async () => {
