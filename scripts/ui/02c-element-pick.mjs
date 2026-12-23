@@ -53,6 +53,11 @@ await runRealShard(import.meta.filename, async (api) => {
     await check(p, '差异-上下对照', ['CartBadge.tsx', 'useEffect', 'document.title'])
     await p.getByRole('button', { name: '下一个文件', exact: true }).click()
     await check(p, '差异-下一个文件', ['RestockButton.tsx', '到货通知我', '2 / 2'])
+    // Alt + ↑ / ↓ 也翻文件；这两个键在外面是切对话，开着窗口时不能把底下的对话切走
+    await p.keyboard.press('Alt+ArrowUp')
+    await check(p, '差异-键盘翻到上一个', ['CartBadge.tsx', '1 / 2'])
+    await p.keyboard.press('Alt+ArrowDown')
+    await check(p, '差异-键盘翻到下一个', ['RestockButton.tsx', '2 / 2'])
     // 连着翻文件、前一个文件的差异晚到：窗口停在现在这个文件上，不能退回「正在读取差异…」一直转
     {
       let release = () => {}
