@@ -129,7 +129,12 @@ test('Claude Code：改文件的审批带要改的内容和按目录的放行规
     claudeAsk('mcp__ue__ue_asset', { action: 'delete', path: '/Game/A' }).rule,
     'tool:mcp__ue__ue_asset:delete',
   )
-  assert.equal(claudeAsk('mcp__ue__ue_log', { lines: 20 }).rule, 'tool:mcp__ue__ue_log')
+  const log = claudeAsk('mcp__ue__ue_log', { lines: 20 })
+  assert.equal(log.rule, 'tool:mcp__ue__ue_log')
+  // 自带的查找、读文件工具标成只读（面板不弹卡，见 server/grants/auto.ts），标题带上查的是什么；别的工具不标
+  const glob = claudeAsk('Glob', { pattern: '*p4config*', path: 'G:/Project' })
+  assert.deepEqual([glob.readOnly, glob.title, glob.rule], [true, '使用工具：Glob *p4config*', 'tool:Glob'])
+  assert.ok(!log.readOnly && !edit.readOnly)
 })
 
 test('Claude Code：只读规划做完的 ExitPlanMode 显示成方案审批，不给「一直允许」', () => {

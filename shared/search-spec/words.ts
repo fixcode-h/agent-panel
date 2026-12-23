@@ -6,6 +6,8 @@
 export interface Word {
   v: string
   quoted: boolean
+  /** 引号外的逗号在 v 里的位置（没有就不写）：PowerShell 只把引号外的逗号当数组分隔 */
+  commas?: number[]
 }
 
 /** 单引号原样；双引号里只认 \" 和 \\；引号外的反斜杠原样保留（Windows 路径） */
@@ -15,9 +17,11 @@ export function splitWords(seg: string): Word[] {
   let quoted = false
   let has = false
   let q = ''
+  let commas: number[] = []
   const push = () => {
-    if (has) out.push({ v: cur, quoted })
+    if (has) out.push({ v: cur, quoted, ...(commas.length ? { commas } : {}) })
     cur = ''
+    commas = []
     quoted = false
     has = false
   }
@@ -39,6 +43,7 @@ export function splitWords(seg: string): Word[] {
       push()
       continue
     }
+    if (c === ',') commas.push(cur.length)
     cur += c
     has = true
   }

@@ -145,3 +145,15 @@ test('请求带了工具调用编号：放行小标直接挂到那张卡片上',
   assert.equal(row.grant?.via, 'readonly')
   assert.equal(row.grant?.note, 'm1')
 })
+
+test('只读的查找工具不弹卡，小标挂到正在执行的那一行；同样的请求没标只读就照常问', () => {
+  const task = newTask()
+  const row = { kind: 'search', label: '*p4config* · G:/Project', running: true }
+  ;(task.messages as unknown[]).push({ role: 'agent', step: '', tools: [row] })
+  const tool = ask('tool')
+  assert.equal(autoAllowed(task, { ...tool.ev, title: '使用工具：Glob *p4config*', readOnly: true }, meta), true)
+  assert.deepEqual(tool.got, [{ allow: true }])
+  assert.match(task.messages.at(-1)!.text, /只是查找、读文件，自动允许：使用工具：Glob/)
+  assert.equal((row as { grant?: { via: string } }).grant?.via, 'readonly')
+  assert.equal(autoAllowed(task, ask('tool').ev, meta), false)
+})

@@ -61,6 +61,38 @@ test('Windows 上参数里的换行不会让后面的参数丢掉', { skip: proc
   }
 })
 
+// 参数里有引号、& | % 这些 cmd 的特殊字符时，经 .cmd 垫片也要原样到程序手里：
+// 被 cmd 当命令执行就是注入，被吃掉就是 CLI 收到残缺的 JSON 配置（cross-spawn 7.1.1 之前两种都会发生）
+test('Windows 上参数里的特殊字符经 .cmd 垫片原样到达', { skip: process.platform !== 'win32' }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'panel args & (x) '))
+  try {
+    const out = path.join(dir, 'argv.json')
+    await writeFile(
+      path.join(dir, 'argv.mjs'),
+      "import { writeFileSync } from 'node:fs'\nwriteFileSync(process.argv[2], JSON.stringify(process.argv.slice(3)))\n",
+    )
+    const shim = path.join(dir, 'cli.cmd')
+    await writeFile(shim, `@echo off\r\n"${process.execPath}" "%~dp0argv.mjs" %*\r\n`)
+    const args = [
+      JSON.stringify({ a: 'b c', dir: 'C:\\项目\\x', cmd: 'echo "hi" & echo no > no.txt' }),
+      'a & b',
+      'a | b > c < d ^ e',
+      '100%',
+      '%PATH%',
+      '!x!',
+      '(y)',
+      '尾巴是反斜杠\\',
+      '',
+      '最后一个',
+    ]
+    const r = await runProcess({ command: shim, args: [out, ...args], cwd: dir, env: process.env, timeoutMs: 30_000 })
+    assert.equal(r.spawnError, undefined)
+    assert.deepEqual(JSON.parse(await readFile(out, 'utf8')), args)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('taskCliAlive：只在这个对话的 CLI 进程真的活着时为真，进程退出就撤掉', async () => {
   let spawned!: () => void
   const ready = new Promise<void>((r) => (spawned = r))

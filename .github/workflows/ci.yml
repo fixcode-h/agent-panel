@@ -1,5 +1,5 @@
 # 检查：类型、代码检查和格式、CLI 输出解析、端到端测试、构建、界面截图，以及在 Windows 上编译并试运行托盘程序。
-# 推送到 dev 和 PR 时运行，只检查不出包；主干的出包流程（release.yml）也调用它，检查通过后再出包。
+# 推送到 dev 和 PR 时运行，只检查不出包；主干的出包流程（release.yml）在没有现成结果可用时也调用它，检查通过后再出包。
 name: 检查
 
 on:
@@ -7,11 +7,17 @@ on:
     branches: [dev]
   # 合主干的 PR（dev → main）不再跑：PR 的头提交就是 dev 的最新提交，推送到 dev 时已经检查过，
   # 那次的结果直接显示在 PR 上（检查结果按提交挂），PR 再跑一遍等于同一个提交检查两次、白花 Actions 分钟数。
-  # 合进 main 后出包流程还会再完整检查一遍才出包，所以从别的分支直接提到 main 的 PR 也不会不经检查就发布。
+  # 合进 main 后，出包流程只在内容和 dev 上已通过检查的提交完全一样时才跳过检查，其他情况会完整检查一遍，
+  # 所以从别的分支直接提到 main 的 PR 也不会不经检查就发布。
   pull_request:
     branches-ignore: [main]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      # 出包时检查结果可以直接用 dev 那次的，但那次没编托盘程序：只跑编托盘这一步
+      tray_only:
+        type: boolean
+        default: false
 
 # 检查只需要读代码：被出包流程调用时也不继承写权限，npm ci 跑依赖的安装脚本时拿不到能写仓库的令牌
 permissions:
@@ -26,6 +32,7 @@ concurrency:
 
 jobs:
   test:
+    if: ${{ !inputs.tray_only }}
     runs-on: ubuntu-latest
     # 卡住时快速失败：正常一轮十几分钟，超过上限就当失败，不要占着 job 到 6 小时
     timeout-minutes: 30
@@ -36,7 +43,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -64,13 +71,14 @@ jobs:
   # CPU / 内存；串行反而会让总时长多出约 3 分钟。
   # 每个分片自己的看门狗和收尾在 scripts/e2e/harness.mjs 里：卡住时按分片失败退出，不会拖到 workflow 超时。
   e2e:
+    if: ${{ !inputs.tray_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -99,6 +107,7 @@ jobs:
   # 分片在一台 4 核 runner 上是 CPU 打满的（每片一个浏览器），整轮 2 分多钟、是整次检查最慢的一项；
   # 拆到两台 runner 各跑一半；怎么分组写在 scripts/ui-check.mjs 的 CI_GROUP_A（没登记的新分片自动归到 b，不会漏跑）。
   ui:
+    if: ${{ !inputs.tray_only }}
     runs-on: ubuntu-latest
     # 正常一分钟左右；卡住时快速失败
     timeout-minutes: 15
@@ -110,7 +119,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -147,13 +156,14 @@ jobs:
   # 面板改了这些模块的导出形状，以前要到插件仓库下次构建、甚至用户那边运行时才发现。这里用当前面板代码跑插件的
   # 类型检查、构建、冒烟和单测，坏了就在面板这边红。SDK 副本没同步只提醒：两个仓库总有一边先推，不拦。
   plugins:
+    if: ${{ !inputs.tray_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -231,11 +241,14 @@ jobs:
           if ($code -ne 0) { exit $code }
           Get-Item build/tray/AgentPanel.exe | Format-List Name, Length
       # 在 Windows 上真的跑一遍：托盘程序启动服务、第二次双击直接退出、托盘程序结束后服务跟着结束
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      # 用户多半在 Windows 上用，而单测平时只在 Linux 跑：起外部 CLI 的参数转义只有在这里才真的测得到
+      - name: Windows 上起外部程序的参数
+        run: npx tsx --test --test-name-pattern "^Windows 上" server/exec/process.test.ts
       - run: node scripts/package.mjs 0.0.0 --require-tray --no-archive
       - name: 试运行托盘程序
         shell: pwsh

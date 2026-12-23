@@ -1922,6 +1922,7 @@ export const EN_TASKS: Record<string, string> = {
   '…（还有 {n} 行没显示）': '… ({n} more lines not shown)',
   '权限是「{mode}」，自动允许：{title}': 'Permission is "{mode}", allowed automatically: {title}',
   '整条都是只读命令，自动允许：{title}': 'Every part is a read-only command, allowed automatically: {title}',
+  '只是查找、读文件，自动允许：{title}': 'Only searches or reads files, allowed automatically: {title}',
   '是这个项目的测试步骤命令，自动允许：{title}':
     "It's one of this project's test-step commands, allowed automatically: {title}",
   '按这个对话的放行规则自动允许（{rule}）：{title}':

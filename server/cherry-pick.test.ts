@@ -9,7 +9,7 @@ import type { P4Run } from './p4-split.ts'
 
 // 数据目录换成临时的：目标分支没检出时面板在数据目录里开工作目录（有冲突时留给用户），不能碰真正的 ~/.agent-panel
 process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'ap-pick-data-'))
-const { cherryPickGit, cherryPickP4, userAsked } = await import('./cherry-pick.ts')
+const { cherryPickGit, cherryPickP4 } = await import('./cherry-pick.ts')
 
 const sh = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim()
@@ -58,13 +58,6 @@ test('cherry-pick（Git）：只收这个对话自己的提交，混了别的文
     const foreign = commit(dir, 'other.txt', 'x\n', 'someone else')
     const mine = commit(dir, 'a.txt', 'a\nmine\n', 'my fix')
     const task = taskOf(['a.txt'])
-
-    // 执不执行由用户说了算：用户这条消息里提了 cherry-pick / 合到目标才算，面板自己推的消息不算
-    const said = (text: string, extra = {}) => ({ messages: [{ role: 'user', text, ...extra }] }) as unknown as Task
-    assert.equal(userAsked(said('把这次的修复 cherry-pick 到 release'), 'release'), true)
-    assert.equal(userAsked(said('这个也合到 release/1.2 上'), 'release/1.2'), true)
-    assert.equal(userAsked(said('修一下跑测图标'), 'release'), false)
-    assert.equal(userAsked(said('cherry-pick 过去', { panel: 'build' }), 'release'), false)
 
     const mixed = await cherryPickGit(dir, 'release', task, [foreign, mine])
     assert.equal(mixed.ok, false)
@@ -314,23 +307,6 @@ test('cherry-pick（P4）：别的 stream 上用户自己提交的 changelist，
   }
 })
 
-test('cherry-pick：用户最近几条消息里要求过就算，不用按固定说法回复；「提到」这类不算', () => {
-  const msgs = (...xs: [string, string][]) =>
-    ({ messages: xs.map(([role, text]) => ({ role, text })) }) as unknown as Task
-  // 用户先说要搬、Agent 问一句、用户补一句：补的那句没有关键词也算
-  assert.equal(
-    userAsked(msgs(['user', '把这个 cherry-pick 过去'], ['agent', '要搬哪些？'], ['user', '只要 lua']), 'release'),
-    true,
-  )
-  assert.equal(userAsked(msgs(['user', '这个也搬过去吧']), 'release'), true)
-  // 很早以前说过，后面又聊了好几句别的：不算
-  assert.equal(
-    userAsked(msgs(['user', 'cherry-pick 过去'], ['user', 'a'], ['user', 'b'], ['user', 'c']), 'release'),
-    false,
-  )
-  assert.equal(userAsked(msgs(['user', '你提到的那个问题再看看']), 'release'), false)
-})
-
 /** 建一个 main + release 两条分支的仓库：release 上先改过 a.txt，用来和 main 的提交撞冲突 */
 function conflictRepo(prefix: string) {
   const dir = mkdtempSync(path.join(tmpdir(), prefix))
@@ -543,6 +519,26 @@ test('cherry-pick 多个目标（Git）：没写 targets 搬到全部，写了�
     assert.equal(outside.ok, false)
     assert.match(outside.info, /不是项目设置的 cherry-pick 目标/)
 
+    // 用户后来说的话里没有搬的意思：没要求过的这一批先问，同意了才搬；同一批重搬、解完冲突接着搬不再问
+    ;(task.messages as unknown[]).push(...['a', 'b', 'c'].map((text) => ({ role: 'user', text })))
+    const cards: { what: string; targets: string[] }[] = []
+    const ask = (ok: boolean) => async (info: (typeof cards)[0]) => {
+      cards.push(info)
+      return { ok, info: ok ? '（用户同意时补充：搬吧）' : '用户没有同意 cherry-pick' }
+    }
+    assert.match((await pick({ commits: [next], targets: ['release'] })).info, /用户最近没有要求/, '弹不了卡的照旧拒绝')
+    const no = await pick({ commits: [next], targets: ['release'] }, ask(false))
+    assert.match(no.info, /没有同意/)
+    assert.equal(sh(dir, 'log', '--format=%s', '-1', 'release'), 'my fix', '没同意不动目标')
+    assert.deepEqual(cards[0]!.targets, ['release'])
+    assert.match(cards[0]!.what, /^[0-9a-f]+ more$/, '卡上写清是哪个提交')
+    const yes = await pick({ commits: [next], targets: ['release'] }, ask(true))
+    assert.equal(yes.ok, true, yes.info)
+    assert.match(yes.info, /用户同意时补充：搬吧/)
+    await pick({ commits: [next], targets: ['release'] }, ask(true))
+    await pick({ resume: true }, ask(true))
+    assert.equal(cards.length, 2, '同意过的这一批不再问')
+
     targets = []
     assert.match((await pick({ commits: [next] })).info, /没有设置 cherry-pick 目标/, '设置里删光了下一次就不搬')
   } finally {
@@ -662,6 +658,57 @@ test('cherry-pick（P4）：目标没同步过、本地又和库里对不上的�
     assert.match(r.info, /没同步过这个文件.*对不上/)
     assert.equal(readFileSync(path.join(target, 'src/a.lua'), 'utf8'), 'local only\ntwo\nthree\nfour\nfive\n')
     assert.ok(!calls.some((c) => c[0] === 'dst' && (c[1] === 'sync' || c[1] === 'change')), '目标没动')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(target, { recursive: true, force: true })
+  }
+})
+
+test('cherry-pick（P4）：目标目录没有 p4config.txt 时按根目录认出工作区、建好文件再搬；合并过的 .lua 提醒重编 .luac', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'ap-pick-src-'))
+  const target = mkdtempSync(path.join(tmpdir(), 'ap-pick-dst-'))
+  try {
+    for (const d of [root, target]) mkdirSync(path.join(d, 'src'))
+    writeFileSync(path.join(root, 'src/a.lua'), 'one\ntwo\nthree\nfour\nFIVE\n')
+    writeFileSync(path.join(root, 'src/a.luac'), 'new\0')
+    writeFileSync(path.join(target, 'src/a.lua'), 'ONE\ntwo\nthree\nfour\nfive\n')
+    writeFileSync(path.join(target, 'src/a.luac'), 'target\0')
+    const cfg = path.join(target, 'p4config.txt')
+    const opens = p4Opens()
+    const p4 =
+      (cwd: string): P4Run =>
+      async (args) => {
+        // 目标目录里不带 -c 时，p4 只有靠 p4config.txt 才认得出工作区
+        const own = args[0] === '-c' ? args[1] : cwd === root ? 'ws.src' : existsSync(cfg) ? 'ws.dst' : ''
+        const rest = args[0] === '-c' ? args.slice(2) : args
+        const [cmd] = rest.filter((x) => x !== '-ztag')
+        const ok = (out = '') => ({ ok: true, out, err: '' })
+        if (cmd === 'info')
+          return ok(
+            `... userName me\n... clientName ${own || '*unknown*'}\n... clientHost PC${own ? `\n... clientRoot ${cwd}` : ''}`,
+          )
+        if (cmd === 'set') return ok('P4CONFIG=p4config.txt')
+        if (cmd === 'clients')
+          return ok(
+            `... client ws.src\n... Root ${root}\n... Host PC\n\n... client ws.dst\n... Root ${target}\n... Host pc`,
+          )
+        if (cwd === target && own !== 'ws.dst') return { ok: false, out: '', err: "Client 'PC' unknown" }
+        if (cmd === 'opened')
+          return ok(['a.lua', 'a.luac'].map((f) => `... depotFile //d/src/${f}\n... action edit`).join('\n\n'))
+        if (cmd === 'where') return ok(`... path ${path.join(root, rest.at(-1)!.replace('//d/', ''))}`)
+        if (cmd === 'print') {
+          writeFileSync(rest[rest.indexOf('-o') + 1]!, rest.at(-1)!.includes('luac') ? 'old\0' : BASE5)
+          return ok()
+        }
+        if (cmd === 'change') return ok('Change 61 created.')
+        return opens(rest) ?? ok()
+      }
+    const r = await cherryPickP4(root, target, taskOf([]), '8', p4)
+    assert.equal(r.ok, true, r.info)
+    assert.match(r.info, /changelist 61 里搬好 2 个文件/)
+    assert.match(r.info, /工作区「ws\.dst」，已经建好/)
+    assert.equal(readFileSync(cfg, 'utf8').trim(), 'P4CLIENT=ws.dst')
+    assert.match(r.info, /1 个编译产物和目标里的源文件对不上[\s\S]*src\/a\.luac（源文件 src\/a\.lua）[\s\S]*重新编译/)
   } finally {
     rmSync(root, { recursive: true, force: true })
     rmSync(target, { recursive: true, force: true })

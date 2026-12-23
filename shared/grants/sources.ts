@@ -27,7 +27,7 @@ export const GRANT_SOURCES: Record<GrantVia, GrantSource> = {
   },
   readonly: {
     badge: () => t('只读，自动允许'),
-    long: () => t('整条都是只读命令，自动允许'),
+    long: () => t('只读，不改任何东西，自动允许'),
     revocable: false,
   },
   test: {

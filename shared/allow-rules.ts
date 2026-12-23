@@ -64,6 +64,7 @@ export function ruleText(rule: string): string {
   if (kind === 'gate') return t('门禁 {name} 拦下的操作', { name: v })
   if (kind === 'plugin') return t('插件操作 {name}', { name: v })
   if (kind === 'workflow') return t('启动工作流')
+  if (kind === 'cherry-pick') return t('Cherry-pick 到目标')
   if (kind === 'push') return t('推送到远端并合并主干')
   if (kind === 'ctool') return t('自建工具 {name}', { name: v.replace(/^(project|global):/, '') })
   // Codex 沙箱外的额外权限（rpc/codex.ts）：network 是联网，其余是目录
