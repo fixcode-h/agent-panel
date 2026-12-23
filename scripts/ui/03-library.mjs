@@ -45,7 +45,7 @@ function treeHash(dir) {
 }
 
 /**
- * 服务起来之前放好的：装到 Agent 的账本只在启动时读一次。Codex 里的 brainstorming 是「旧版」
+ * 服务起来之前放好的：导入预置数据时装到 Agent 的账本沿用本机的（server/backup/machine-files.ts），后面的导入冲不掉。Codex 里的 brainstorming 是「旧版」
  * （目录和账本一致、和面板现在这版不同），详情页才有「更新」可点
  */
 function seedAgentInstalls({ dataDir, homeDir }) {
