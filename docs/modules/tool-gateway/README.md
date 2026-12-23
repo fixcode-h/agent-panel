@@ -80,7 +80,7 @@
 
 ## 设置「Agent 工具」
 
-`web/src/components/settings/agent-tools/`：页签登记在 `tabs.tsx`（技能 10、工具路由 20、调用记录 30，新页签加一项）。「调用记录」：搜索 + 项目 / 对话 / 决定 / 能力筛选、四张统计卡、可展开的表格；「工具路由」：开关「记录工具调用」、有几条路可走的能力（查找、校验）和每条路的状态、各 CLI 支不支持一条回复发几个调用（CLI 定义 `features.parallelTools`）和能不能只挂面板的 MCP（CLI 定义 `takeover.mcpOnlyPanel`）。最下面「给 Agent 的工具」（代理开关和每个外部服务怎么给，见 [mcp-proxy](../mcp-proxy/README.md)）。
+`web/src/components/settings/agent-tools/`：页签登记在 `tabs.tsx`（技能 10、工具路由 20、调用记录 30，新页签加一项）。「调用记录」：搜索 + 项目 / 对话 / 决定 / 能力筛选、四张统计卡、可展开的表格；「工具路由」：开关「记录工具调用」、查找的几条路和状态、改完会自己跑的校验工具（`runsAfterEdit`，别的自建工具不列，一个都没有时不出这一组）、各 CLI 支不支持一条回复发几个调用（CLI 定义 `features.parallelTools`）和能不能只挂面板的 MCP（CLI 定义 `takeover.mcpOnlyPanel`）。最下面「给 Agent 的工具」（代理开关和每个外部服务怎么给，见 [mcp-proxy](../mcp-proxy/README.md)）。
 
 ## 耗时
 

@@ -58,7 +58,7 @@ export function RoutesTab() {
   return (
     <div className="flex flex-col">
       <p className="rounded-lg bg-sel/60 px-4 py-3 text-body text-muted">
-        {t('Agent 的工具调用都先过面板：照常执行，面板只记下来。查找、校验有几条路可走时，按下面的顺序挑现在能用的。')}
+        {t('Agent 的工具调用都先过面板：照常执行，面板只记下来。查找有几条路可走时，按下面的顺序挑现在能用的。')}
       </p>
       {error && <p className="pt-2 text-body text-danger">{error}</p>}
       <Group title={t('网关')}>
@@ -109,10 +109,12 @@ export function RoutesTab() {
               title={c.name}
               desc={t('一条回复里发几个工具调用：{v}', { v: PARALLEL_LABEL[def?.parallelTools ?? 'unknown']() })}
             >
-              <Badge tone={def?.takeover?.mcpOnlyPanel ? 'success' : 'neutral'} data-mcp-only={c.id}>
-                {t('只用面板的 MCP')}
-                {!def?.takeover?.mcpOnlyPanel && <span className="text-subtle"> · {t('否')}</span>}
-              </Badge>
+              <span className="flex justify-end" data-mcp-only={c.id}>
+                <Badge tone={def?.takeover?.mcpOnlyPanel ? 'success' : 'neutral'}>
+                  {t('只用面板的 MCP')}
+                  {!def?.takeover?.mcpOnlyPanel && <span className="text-subtle"> · {t('否')}</span>}
+                </Badge>
+              </span>
             </Row>
           )
         })}

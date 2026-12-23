@@ -51,8 +51,8 @@ export const EN_TOOL_GATEWAY: Record<string, string> = {
   没实测: 'Not tested',
   网关: 'Gateway',
   实际走的: 'Where it ran',
-  'Agent 的工具调用都先过面板：照常执行，面板只记下来。查找、校验有几条路可走时，按下面的顺序挑现在能用的。':
-    'Agent tool calls pass through the panel first: they run as usual and the panel only records them. When find or verify has several routes, the panel takes the first one below that is available right now.',
+  'Agent 的工具调用都先过面板：照常执行，面板只记下来。查找有几条路可走时，按下面的顺序挑现在能用的。':
+    'Agent tool calls pass through the panel first: they run as usual and the panel only records them. When find has several routes, the panel takes the first one below that is available right now.',
   记录工具调用: 'Record tool calls',
   '每次调用都记进「调用记录」，改完对得上的文件后面板自己跑校验；关掉后两样都没有':
     'Every call goes into the call log, and after matching files are edited the panel runs the checks itself; turning this off stops both',

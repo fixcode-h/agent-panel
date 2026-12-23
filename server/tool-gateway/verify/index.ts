@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { BeforeEndDecision, BeforeEndInput, HookAnswer } from '../../../shared/hooks/index.ts'
-import { hasPending, newBatch, noteEdits, takeBatch } from '../../../shared/tool-gateway/verify/batch.ts'
+import { hasPending, newBatch, noteEdits, runsAfterEdit, takeBatch } from '../../../shared/tool-gateway/verify/batch.ts'
 import { verifyRecord, type VerifyRecordBase } from '../../../shared/tool-gateway/verify/record.ts'
 import { verifyNote, type VerifyOutput } from '../../../shared/tool-gateway/verify/text.ts'
 import type { ToolCall } from '../../../shared/tool-gateway/types.ts'
@@ -61,10 +61,7 @@ const rel = (root: string, p: string) => {
 export function openVerify(c: VerifyGateCtx): VerifyGate {
   const batch = newBatch()
   let tools: Promise<VerifyTool[]> | undefined
-  const verifiers = async () =>
-    (await (tools ??= c.deps.tools().catch(() => []))).filter(
-      (t) => t.tool.role?.kind === 'verify' && t.tool.effect === 'read',
-    )
+  const verifiers = async () => (await (tools ??= c.deps.tools().catch(() => []))).filter((t) => runsAfterEdit(t.tool))
 
   /** 跑这一批，每个工具记一行调用记录 */
   const runBatch = async (): Promise<VerifyOutput[]> => {
