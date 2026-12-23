@@ -57,6 +57,10 @@ export const EN_GRANTS: Record<string, string> = {
     "Without Don't ask again checked this is allowed once; allowing with it checked stops this gate from blocking for the rest of this conversation.",
   '不勾「本对话不再询问」放行到你下一次发话：这之前面板不再拦它停下、也不再催它；勾着允许，之后这个对话里都不再拦、不再催。':
     "Without Don't ask again checked this holds until your next message: until then the panel neither stops it from ending nor pushes it on. Allowing with it checked makes that last for the rest of this conversation.",
+  '允许只放行这一次，之后再拦下还会来问你。':
+    'Allowing lets this one through only; you are asked again next time it is blocked.',
+  '允许后放行到你下一次发话：这之前面板不再拦它停下、也不再催它。':
+    'Allowing holds until your next message: until then the panel neither stops it from ending nor pushes it on.',
   '「{name}」拦下的操作': 'operations blocked by "{name}"',
   运行方式: 'How it runs',
   直接在父对话的目录里改: "Edit directly in the parent conversation's folder",

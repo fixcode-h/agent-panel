@@ -8,13 +8,14 @@ import { blockedOf, clearBlocked, noteBlocked, type Blocked } from '../grants/bl
 import { notePassed } from '../grants/passed.ts'
 import type { HookFacts } from '../../shared/hooks/index.ts'
 import { addGrant, grantAllowed, grantOf, releaseStop, removeGrant } from '../../shared/grants/store.ts'
-import { gateRule } from '../../shared/grants/kinds.ts'
+import { gateRule, rememberOn } from '../../shared/grants/kinds.ts'
 import type { Task } from '../../shared/schema.ts'
 import { AFTER_GRANT, DENIED_GATE, overrideTip } from '../../shared/hooks/override.ts'
 import { t } from '../../shared/i18n.ts'
 import { clip } from '../../shared/text.ts'
 import type { RequestCtx } from '../exec/panel-requests.ts'
 import { deniedSaid, grantGate } from '../grants/gate.ts'
+import { loadedSettings } from '../settings.ts'
 import { taskLog } from '../tasks/log.ts'
 import { KEEP_GOING } from './keep-going.ts'
 
@@ -123,6 +124,23 @@ async function askAgain(ctx: RequestCtx, b: Blocked & { ask: string }, reason: s
 }
 
 /**
+ * 卡片正文最后一句：点「允许」管多大范围。卡上给不给「本对话不再询问」由页面按设置和授权类型决定
+ * （web/src/components/tasks/GrantActions.tsx），这里用同一个判断：没有勾选框的卡上不能再说「不勾……」
+ */
+function scopeText(rule: string, stopHere: boolean): string {
+  const box = rememberOn(rule, loadedSettings()?.grantRemember)
+  if (stopHere)
+    return box
+      ? t(
+          '不勾「本对话不再询问」放行到你下一次发话：这之前面板不再拦它停下、也不再催它；勾着允许，之后这个对话里都不再拦、不再催。',
+        )
+      : t('允许后放行到你下一次发话：这之前面板不再拦它停下、也不再催它。')
+  return box
+    ? t('不勾「本对话不再询问」只放行这一次；勾着允许，之后这个对话里这个门禁都不再拦。')
+    : t('允许只放行这一次，之后再拦下还会来问你。')
+}
+
+/**
  * request_override：弹卡请用户放行这个门禁刚拦下的那次操作。卡片上的操作和原因取面板记下的，
  * 用户的要求取 Agent 转述的（标明是 Agent 说的）。同意后记下放行，Agent 重试同一个操作时放行一次
  */
@@ -146,7 +164,7 @@ export async function overrideRequest(
   const r = await grantGate(
     ctx,
     {
-      // 同一类 = 同一个门禁（shared/grants/kinds.ts）；卡上给不给「本对话不再询问」由页面按设置决定
+      // 同一类 = 同一个门禁（shared/grants/kinds.ts）
       rule: gateRule(gate),
       // 拒绝只记「这个门禁拦下的这个操作」：详情里 Agent 转述的理由每次措辞不同，不能算进去
       same: `${gate}\n${b.target}`,
@@ -158,11 +176,7 @@ export async function overrideRequest(
         b.target ? t('被「{name}」拦下的操作：\n{target}', { name: b.name, target: b.target.slice(0, 2000) }) : '',
         t('门禁的原因：{reason}', { reason: b.reason.replace(/^【面板】/, '').slice(0, 600) }),
         t('Agent 说你要求的：{reason}', { reason: input.reason.trim().slice(0, 600) }),
-        stopHere
-          ? t(
-              '不勾「本对话不再询问」放行到你下一次发话：这之前面板不再拦它停下、也不再催它；勾着允许，之后这个对话里都不再拦、不再催。',
-            )
-          : t('不勾「本对话不再询问」只放行这一次；勾着允许，之后这个对话里这个门禁都不再拦。'),
+        scopeText(gateRule(gate), stopHere),
       ]
         .filter(Boolean)
         .join('\n\n'),
