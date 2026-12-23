@@ -274,6 +274,19 @@ test('submit_merge：评审之后又改了文件就要接着上次评审看这�
     const step = x.map.get(kid.id)!.plans[0].steps[1]
     assert.equal(step.status, 'running', '页面上评审那一步跟着退回进行中')
     assert.match(step.note, /评审之后又改了/)
+    // 复看派出去清掉了说明，正在看：再来收尾照样退回，但不能又标成要修（没人会再清它，看完了还挂着）
+    const again = TaskStep.parse({ ...review(), id: 'kid/sub/r2', session: 'kid/sub/r1', status: 'running' })
+    again.submitted = undefined
+    kid.steps.push(again)
+    step.note = ''
+    assert.equal((await x.m.submitMerge(kid.id, '', tests, false, handoff)).ok, false)
+    assert.equal(x.map.get(kid.id)!.plans[0].steps[1].note, '')
+    // 看到一半面板重启、断了：再来收尾时把又改了什么写回来，不留一条没有说明的「进行中」
+    again.status = 'pending'
+    again.interrupted = true
+    assert.equal((await x.m.submitMerge(kid.id, '', tests, false, handoff)).ok, false)
+    assert.match(x.map.get(kid.id)!.plans[0].steps[1].note, /评审之后又改了/)
+    kid.steps.pop()
     // 看过增量：最近一次评审的快照就是现在的样子
     kid.steps.push(
       TaskStep.parse({

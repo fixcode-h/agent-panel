@@ -126,7 +126,8 @@ import {
 import type { AgentResult, Fail, AgentCall, HelperSpec, HelperBatch, Orchestra, EngineHost } from './host.ts'
 
 import { bindWait, finishStepNow, WRAP_UP } from '../plan/index.ts'
-import { reviewSent } from '../plan/review.ts'
+import { reviewLost, reviewSent, type ReviewMark } from '../plan/review.ts'
+import { reviewDone } from '../review/since.ts'
 import { clearStartWait } from '../conv-watch/index.ts'
 import {
   REVIEW_WRAP_NOTE,
@@ -1746,6 +1747,8 @@ async function runHelper(
   const st = orchState(host)
   const ac = new AbortController()
   const key = rs.helperKey(host.task.id, step.id)
+  /** 评审代码的：派出去时从计划里清掉的「要修」说明 */
+  let asked: ReviewMark[] | undefined
   rs.helperStops.set(key, ac)
   /** 被终止了：记成跳过，原因交回给派它的对话（见 settleHelpers） */
   const stopped = () => {
@@ -1767,7 +1770,8 @@ async function runHelper(
     const role = host.agents.find((a) => a.id === step.agentId)
     const vcs = role?.origin === VCS_ORIGIN
     const reviewing = reviewsCode(role, step.params)
-    if (reviewing && reviewSent(host.task)) host.changed(true)
+    if (reviewing) asked = reviewSent(host.task)
+    if (asked?.length) host.changed(true)
     const review = await reviewPart(host, step, spec)
     const parts = [
       // 评审代码只要需求和必须遵守的规则：搜索范围、编译和收尾、授权这些段落是写给要动手的角色的，
@@ -1852,6 +1856,8 @@ async function runHelper(
     host.changed(true)
   } finally {
     rs.helperStops.delete(key)
+    // 复看没看成：计划里评审那一步的「又改了什么、要接着看」写回来。同时派了几份、有一份没看成写回来了，看成的这份再清掉
+    if (asked && (reviewDone(step) ? reviewSent(host.task).length : reviewLost(host.task, asked))) host.changed(true)
   }
 }
 
