@@ -9,17 +9,18 @@ import { fakeP4Workspace, noFakeP4 } from './fixtures/fake-p4.ts'
 import { moveTracked, removeTracked } from './tracked-files.ts'
 
 test(
-  '改名：文件和整个文件夹记成 move，留在原来的变更列表；新位置刚标了删除的记成「删旧的 + 改新的」',
+  '改名：文件和整个文件夹记成 move，留在原来的变更列表；新位置刚标了删除的、盖掉库里另一个文件的记成「删旧的 + 改新的」',
   { skip: noFakeP4 },
   async () => {
     const ws = fakeP4Workspace()
     const run = p4Runner(ws.root)
-    ws.inDepot('a@1.txt', 'd/x.txt', 'd/y.txt', 'from.txt', 'to.txt')
+    ws.inDepot('a@1.txt', 'd/x.txt', 'd/y.txt', 'from.txt', 'to.txt', 'over.txt', 'there.txt')
     assert.equal(await moveTracked(ws.at('a@1.txt'), ws.at('b@1.txt')), undefined)
     await run(['edit', '-c', '12', ws.at('d/x.txt')])
     assert.equal(await moveTracked(ws.at('d'), ws.at('e')), undefined)
     assert.equal(await removeTracked(ws.at('to.txt')), undefined)
     assert.equal(await moveTracked(ws.at('from.txt'), ws.at('to.txt')), undefined)
+    assert.equal(await moveTracked(ws.at('over.txt'), ws.at('there.txt')), undefined)
     assert.deepEqual(ws.opened(), {
       'a@1.txt': 'move/delete',
       'b@1.txt': 'move/add',
@@ -29,8 +30,15 @@ test(
       'e/y.txt': 'move/add',
       'from.txt': 'delete',
       'to.txt': 'edit',
+      'over.txt': 'delete',
+      'there.txt': 'edit',
     })
     assert.deepEqual([existsSync(ws.at('d')), readFileSync(ws.at('e/x.txt'), 'utf8')], [false, 'old'])
+    // 服务器不分大小写时只改大小写：P4 记不了，说清楚，不能标成删除
+    ws.patch({ nocase: true })
+    ws.inDepot('Case.txt')
+    assert.match((await moveTracked(ws.at('Case.txt'), ws.at('case.txt'))) ?? '', /只改大小写的改名记不上/)
+    assert.equal(ws.opened()['Case.txt'], 'edit')
   },
 )
 

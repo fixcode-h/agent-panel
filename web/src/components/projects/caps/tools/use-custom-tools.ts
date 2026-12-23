@@ -33,7 +33,9 @@ export function useCustomTools(projectId: string | undefined) {
   const remove = (scope: ToolScope, id: string) =>
     call(C.remove, { params: { scope, id }, query: projectId ? { projectId } : {} })
       .then((r) => {
-        toast.success(r.info || t('已删除'))
+        // info 只在没删成、或删了没记进 P4 时才有：不能当成功提示一闪而过
+        if (r.info) toast.warning(r.info)
+        else toast.success(t('已删除'))
         reload()
       })
       .catch(toastError)

@@ -12,7 +12,7 @@ import { log } from '../log.ts'
 import { p4Runner, parseZtag, type P4Run } from '../p4-split.ts'
 import { detectVcs } from './detect.ts'
 import { p4Esc, p4Tree } from './p4-path.ts'
-import { P4_NOT_OURS, p4Open, p4WritePlan } from './p4-plan.ts'
+import { P4_NOT_OURS, P4_REFUSED, p4Open, p4WritePlan } from './p4-plan.ts'
 
 /** 命令行一次最多带这么多个文件：Windows 上一条命令最长 32K 字符 */
 const CHUNK = 50
@@ -37,7 +37,7 @@ const lines = (s: string) =>
     .map((l) => l.trim())
     .filter(Boolean)
 
-/** 分批跑，收齐没办成的。退出码不可靠：几个文件没办成 p4 也常常退 0，「can't move / delete …」还写在 stdout 上 */
+/** 分批跑，收齐没办成的。退出码不可靠：几个文件没办成 p4 也常常退 0，原因还写在 stdout 上 */
 async function batched(files: string[], fn: (part: string[]) => Promise<string | undefined>) {
   const bad: (string | undefined)[] = []
   for (let i = 0; i < files.length; i += CHUNK) bad.push(await fn(files.slice(i, i + CHUNK)))
@@ -47,7 +47,7 @@ async function batched(files: string[], fn: (part: string[]) => Promise<string |
 const cmd = (run: P4Run, head: string[], specs: string[]) =>
   batched(specs, async (part) => {
     const r = await run([...head, ...part])
-    return why([...lines(r.err), ...lines(r.out).filter((l) => l.includes(" - can't "))]) || (r.ok ? '' : r.out.trim())
+    return why([...lines(r.err), ...lines(r.out).filter((l) => P4_REFUSED.test(l))]) || (r.ok ? '' : r.out.trim())
   })
 
 const open = (run: P4Run, verb: 'edit' | 'add', files: string[]) => batched(files, (part) => p4Open(run, verb, part))
@@ -84,12 +84,15 @@ async function dropFiles(run: P4Run, files: Known[]) {
 }
 
 /**
- * 记成改名。p4 move 不肯的（新位置那个文件刚标了删除、还没提交）记成「旧的删除 + 新的改动」：
+ * 记成改名。p4 move 不肯的（新位置在库里有文件：盖掉的，或刚标了删除、还没提交的）记成「旧的删除 + 新的改动」：
  * 内容一样能交上去，只是历史不连着。不用 -f：它会盖过去，但旧文件留在库里
  */
 async function recordMove(run: P4Run, from: string, to: string, dir: boolean) {
   const failed = await cmd(run, ['move', '-k', spec(from, dir)], [spec(to, dir)])
   if (!failed) return ''
+  // 只改大小写、服务器又不分大小写：p4 当成同一个文件，记不了；照下面「删旧的 + 改新的」做会把它标成删除
+  if (from.toLowerCase() === to.toLowerCase())
+    return `${failed}（P4 服务器不分大小写，只改大小写的改名记不上，库里还是原来的名字）`
   // 没移成的还按原来的名字打开着；一个都没有就是全移好了，p4 说的是文件夹里早就标了删除、本来就不用移的那些
   const left = await knownFiles(run, from, dir)
   if (left.error) return failed

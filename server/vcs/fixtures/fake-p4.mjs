@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 假的 p4（单测用，server/vcs/fixtures/fake-p4.ts 放到 PATH 里）：只认签出、改名、删除用到的几条命令，回的话照真的 p4 2025.1 抄
 // （can't … 写在 stdout、退出码 0；add 认原样的文件名，别的命令认转义过的）。
-// 状态在 FAKE_P4_STATE 指的 JSON 里：{ root, down, hang, depot: { 本地路径: 1 }, opened: { 本地路径: { action, change, from, to } }, calls }
+// 状态在 FAKE_P4_STATE 指的 JSON 里：{ root, down, hang, nocase, depot: { 本地路径: 1，最新一版是删除的写 'gone' }, opened: { 本地路径: { action, change, from, to } }, calls }
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 const stateFile = process.env.FAKE_P4_STATE
@@ -54,7 +54,8 @@ const verbs = {
       `... depotFile ${depotOf(f)}`,
       ...(other ? [`... movedFile ${depotOf(other)}`] : []),
       `... clientFile ${f}`,
-      ...(depot[f] ? ['... headAction add', '... headType text', '... headRev 1', '... haveRev 1'] : []),
+      ...(depot[f] ? [`... headAction ${depot[f] === 'gone' ? 'delete' : 'add'}`, '... headType text'] : []),
+      ...(depot[f] ? ['... headRev 1', '... haveRev 1'] : []),
       ...(o ? [`... action ${o.action}`, `... change ${o.change}`] : []),
     ]
     say([...all.filter((l) => fields.includes(l.split(' ')[1])), ''].join('\n'))
@@ -76,8 +77,12 @@ const verbs = {
       opened[f] = { action: 'add', change: o.change }
       opened[o.from] = { action: 'delete', change: o.change }
       say(`${depotOf(f)}#1 - reopened for add\n${depotOf(o.from)}#1 - reopened for delete`)
+      if (!existsSync(f)) {
+        err(`chmod: ${f}: No such file or directory`)
+        process.exitCode = 1
+      }
     } else if (o) say(`${depotOf(f)} - can't add (already opened for ${o.action})`)
-    else if (depot[f]) say(`${depotOf(f)} - can't add existing file`)
+    else if (depot[f] === 1) say(`${depotOf(f)} - can't add existing file`)
     else {
       opened[f] = { action: 'add', change }
       say(`${depotOf(f)}#1 - opened for add`)
@@ -106,7 +111,9 @@ function move(fromSpec, toSpec) {
     if (!o) continue
     const dest = dir ? to.slice(0, -4) + f.slice(from.length - 4) : to
     if (/delete/.test(o.action)) say(`${depotOf(f)} - can't move (already opened for ${o.action})`)
-    else if (depot[dest] || opened[dest]) say(`${depotOf(dest)} - can't move to an existing file`)
+    else if (opened[dest] || (state.nocase && dest.toLowerCase() === f.toLowerCase()))
+      say(`${depotOf(dest)} - can't move to an existing file`)
+    else if (depot[dest]) say(`${depotOf(dest)} - is synced; use -f to force move`)
     else {
       opened[dest] = o.action === 'add' ? o : { action: 'move/add', change: o.change, from: o.from ?? f }
       delete opened[f]

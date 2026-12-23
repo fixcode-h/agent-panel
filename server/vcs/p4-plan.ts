@@ -106,8 +106,9 @@ export async function p4WritePlan(
   return plan
 }
 
-/** p4 说「没办成」的几种写法（stdout 和 stderr 都会出现，退出码常常还是 0） */
-const REFUSED = / can't |file\(s\) not |no such file|contains wildcards|access denied|no permission/i
+/** p4 说「没办成」的几种写法（stdout 和 stderr 都会出现，退出码常常还是 0）：改名盖到库里另一个文件上时说的是 is synced; use -f */
+export const P4_REFUSED =
+  / can't |file\(s\) not |no such file|contains wildcards|access denied|no permission|not reverted|use -f to force move/i
 /** 说的是已经打开着的：在某个 changelist 里了（「can't change from change 16」是在另一个编号里，留在原处），不算没办成 */
 const ALREADY =
   /currently opened|can't change from (?:change \d+|default change)|\(already opened for (?!(?:move\/)?delete)/i
@@ -126,8 +127,8 @@ export function p4Refusals(verb: 'edit' | 'add', r: Awaited<ReturnType<P4Run>>):
   const benign = (l: string) => ALREADY.test(l) || IGNORED.test(l) || P4_NOT_OURS.test(l)
   const bad = [
     // stderr 上的：edit 一律算；add 退出码是 0 时只算明确说没办成的
-    ...linesOf(r.err).filter((l) => verb === 'edit' || !r.ok || REFUSED.test(l)),
-    ...linesOf(r.out).filter((l) => REFUSED.test(l)),
+    ...linesOf(r.err).filter((l) => verb === 'edit' || !r.ok || P4_REFUSED.test(l)),
+    ...linesOf(r.out).filter((l) => P4_REFUSED.test(l)),
   ].filter((l) => !benign(l))
   // 退出码不是 0、又没认出是哪一行：原样带出去，不当成功。只说了忽略、不归这里管的不算
   if (!bad.length && !r.ok && ![...linesOf(r.err), ...linesOf(r.out)].some(benign))
@@ -180,27 +181,26 @@ async function fstatOf(run: P4Run, fields: string, files: string[]) {
  */
 async function reviveDropped(run: P4Run, files: string[]): Promise<string[]> {
   const bad: string[] = []
-  for (const r of await fstatOf(run, 'action,change,movedFile', files)) {
+  for (const r of await fstatOf(run, 'headAction,action,change,movedFile', files)) {
     if (!/delete/.test(r.action ?? '')) continue
     // 没有新内容（没写成）就还是删除，不替用户撤
     if (!existsSync(r.clientFile)) {
       bad.push(`${r.depotFile} 标着删除，本地也没有这个文件`)
       continue
     }
-    const change = r.change || 'default'
-    // movedFile 是转义过的库路径，add 要原样的
-    const steps: string[][] = [
-      ...(r.action === 'move/delete' && r.movedFile ? [['add', '-d', '-f', p4Unesc(r.movedFile)]] : []),
-      ['revert', '-k', p4Esc(r.clientFile)],
-    ]
-    let why = ''
-    for (const args of steps) {
-      const x = await run(args)
-      why = [...linesOf(x.err), ...linesOf(x.out).filter((l) => REFUSED.test(l) || /not reverted/i.test(l))].join('；')
-      if (!x.ok) why ||= x.out.trim() || `p4 ${args[0]} 没有成功，也没说原因`
-      if (why) break
+    // movedFile 是转义过的库路径，add 要原样的。拆没拆开看下一步退不退得掉：新名字那份不在磁盘上时 p4 会报 chmod 出错、退出码 1，其实已经拆开了
+    const split =
+      r.action === 'move/delete' && r.movedFile ? await run(['add', '-d', '-f', p4Unesc(r.movedFile)]) : undefined
+    const x = await run(['revert', '-k', p4Esc(r.clientFile)])
+    const why = [...linesOf(x.err), ...linesOf(x.out).filter((l) => P4_REFUSED.test(l))]
+    if (!x.ok && !why.length) why.push(x.out.trim() || 'p4 revert 没有成功，也没说原因')
+    if (why.length) {
+      bad.push([...(split ? linesOf(split.err) : []), ...why].join('；'))
+      continue
     }
-    bad.push(...(why ? [why] : await openOnce(run, 'edit', change, [r.clientFile])))
+    // 这期间库里也被别人删掉了的：签出会在提交时被拒（edit of deleted file），按新文件加回去
+    const verb = /delete/.test(r.headAction ?? '') ? 'add' : 'edit'
+    bad.push(...(await openOnce(run, verb, r.change || 'default', [r.clientFile])))
   }
   return bad
 }

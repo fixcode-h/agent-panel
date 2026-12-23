@@ -118,6 +118,14 @@ test(
       /gone\.txt 标着删除，本地也没有/,
     )
     assert.deepEqual(ws.opened(), now)
+    // 改名后的那份不在磁盘上（p4 拆开时报 chmod 出错）：老位置照样改记；库里也被别人删掉了的按新文件加回去
+    ws.inDepot('lost.txt', 'late.txt')
+    await run(['edit', ws.at('lost.txt')])
+    await run(['move', '-k', ws.at('lost.txt'), ws.at('lost2.txt')])
+    await run(['delete', '-k', ws.at('late.txt')])
+    ws.patch({ depot: { ...ws.depot(), [ws.at('late.txt')]: 'gone' } })
+    assert.equal(await p4Open(run, 'add', [ws.at('lost.txt'), ws.at('late.txt')]), undefined)
+    assert.deepEqual(ws.opened(), { ...now, 'lost.txt': 'edit', 'lost2.txt': 'add', 'late.txt': 'add' })
   },
 )
 

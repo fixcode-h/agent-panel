@@ -12,7 +12,10 @@ interface State {
   down?: boolean
   /** 收了连接不回话 */
   hang?: boolean
-  depot: Record<string, 1>
+  /** 服务器不分大小写（Windows 上的常见） */
+  nocase?: boolean
+  /** 'gone'：最新一版是删除 */
+  depot: Record<string, 1 | 'gone'>
   opened: Record<string, { action: string; change: string; from?: string; to?: string }>
   calls: string[][]
 }
@@ -56,6 +59,7 @@ export function fakeP4Workspace() {
           o.change === 'default' ? o.action : `${o.action}@${o.change}`,
         ]),
       ),
+    depot: () => state().depot,
     /** 跑过的命令（不算问状态的 fstat） */
     calls: () => state().calls.filter((a) => a[0] !== '-ztag'),
     count: () => state().calls.length,
