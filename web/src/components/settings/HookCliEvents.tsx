@@ -1,9 +1,10 @@
 import type { HookEventName } from '@shared/hooks/defs'
 import { t } from '@shared/i18n'
 import type { HooksView } from '@/lib/api-hooks'
+import { cn } from '@/lib/utils'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Group, Row } from './parts'
-import { eventLabel } from './hook-labels'
+import { eventLabel, missingEventsNote } from './hook-labels'
 
 /** CLI 能装的那四个事件；只通知的面板事件不经过 CLI，不在这里开关 */
 const CLI_EVENTS: HookEventName[] = ['turn.beforeEnd', 'tool.before', 'tool.after', 'context.restored']
@@ -26,7 +27,7 @@ export function HookCliEvents({
       {view.support.map((s) => {
         const off = view.cliOff[s.id] ?? []
         const can = CLI_EVENTS.filter((e) => s.events.includes(e))
-        const old = s.tooOld.map((x) => t('{event}要 {min} 以上', { event: eventLabel(x.event), min: x.min }))
+        const note = missingEventsNote(can, s.tooOld)
         return (
           // 四个勾选框放在右边那一栏放不下：上下排，勾选框在标题下面一行
           <Row
@@ -34,14 +35,6 @@ export function HookCliEvents({
             stack
             title={s.name}
             desc={s.version ? t('本机版本 {v}', { v: s.version }) : t('还没检测到版本')}
-            hint={
-              [
-                can.length ? '' : t('这个 CLI 没有能装的钩子事件，只有一轮结束后的提醒兜底'),
-                old.length ? t('版本太老，这些事件不装：{list}', { list: old.join('、') }) : '',
-              ]
-                .filter(Boolean)
-                .join('；') || undefined
-            }
           >
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
               {can.map((e) => (
@@ -54,6 +47,9 @@ export function HookCliEvents({
                   ariaLabel={`${s.name} ${eventLabel(e)}`}
                 />
               ))}
+              {note && (
+                <span className={cn('text-footnote', s.tooOld.length ? 'text-warning' : 'text-subtle')}>{note}</span>
+              )}
             </div>
           </Row>
         )

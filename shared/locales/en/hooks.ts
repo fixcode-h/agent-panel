@@ -203,7 +203,9 @@ export const EN_HOOKS: Record<string, string> = {
   还没检测到版本: 'Version not detected yet',
   '这个 CLI 没有能装的钩子事件，只有一轮结束后的提醒兜底':
     'This CLI has no hook events to install; only the end-of-turn reminder applies',
-  '版本太老，这些事件不装：{list}': 'Version too old, these events are not installed: {list}',
+  '版本太低，这些事件装不上：{list}': 'Version too old, these events cannot be installed: {list}',
+  '版本太低，要 {min} 以上才能装钩子；更新以后在这里选要用的事件':
+    'Version too old: hooks need {min} or later. Update it, then pick events here',
   读大文件前拦一下: 'Large file read guard',
   技能不重复读: 'Skill re-read guard',
   '同一个会话里把已经完整读过、内容没变的技能文件再整份读一遍时拒绝一次（同一份技能的两处副本也算），说明内容还在上下文里；压缩上下文后、再读一次就放行':

@@ -36,4 +36,17 @@ const HINTS: Record<HookEventName, () => string> = {
 
 export const eventHint = (e: HookEventName) => HINTS[e]()
 
+/**
+ * 「各 CLI 的事件」里一个 CLI 缺了哪些事件、为什么（四个能装的都装得上时为空）：缺的事件没有勾选框，
+ * 不直接写出来的话那一行就是空的，看不出是版本太低还是这个 CLI 本来就不支持
+ */
+export function missingEventsNote(can: HookEventName[], tooOld: { event: HookEventName; min: string }[]): string {
+  if (!tooOld.length) return can.length ? '' : t('这个 CLI 没有能装的钩子事件，只有一轮结束后的提醒兜底')
+  const mins = new Set(tooOld.map((x) => x.min))
+  if (!can.length && mins.size === 1)
+    return t('版本太低，要 {min} 以上才能装钩子；更新以后在这里选要用的事件', { min: tooOld[0].min })
+  const list = tooOld.map((x) => t('{event}要 {min} 以上', { event: eventLabel(x.event), min: x.min }))
+  return t('版本太低，这些事件装不上：{list}', { list: list.join(t('、')) })
+}
+
 export const HOOK_EVENTS = Object.keys(LABELS) as HookEventName[]
