@@ -1912,24 +1912,35 @@ export function messageStamp(m: TaskMessage, withOutput = true) {
 }
 
 /**
- * 前端手上那份对话的版本：条数 + 最后一条消息 id。
- * 不用内容指纹：拿它对上的时候，服务端从「最后一条」开始补发，最后一条本身也重发一遍，
- * 正在流式增长的那条不会漏。SSE 重连时前端报这个版本，服务端能对上就只发增量（见 server/tasks/index.ts 的 /:id/events）
+ * 前端手上那份对话的版本：条数 + 最后一条消息 id + 前面那些消息的指纹。
+ * 拿它对上的时候，服务端从「最后一条」开始补发，最后一条本身也重发一遍，正在流式增长的那条不会漏，所以指纹不算它。
+ * 前面的消息要算指纹：断开期间前面某条也可能变（后台命令跑完、提问被回答），只看条数和最后一条的 id
+ * 会当成没变过，那一行就一直停在断开前的样子。断线重连、后台标签页让出连接再切回来时前端报这个版本，
+ * 服务端能对上就只发增量（见 server/tasks/push/source.ts）。
+ *
+ * stampOf：调用方已经有每条的指纹时传进来，不用再把工具输出哈希一遍
  */
-export function taskMessageRev(messages: Pick<TaskMessage, 'id'>[]): string {
-  return `${messages.length}:${messages.at(-1)?.id ?? ''}`
+export function taskMessageRev(messages: TaskMessage[], stampOf: (m: TaskMessage) => string = messageStamp): string {
+  return `${messages.length}:${messages.at(-1)?.id ?? ''}:${prefixKey(messages, messages.length - 1, stampOf)}`
 }
+
+const prefixKey = (messages: TaskMessage[], n: number, stampOf: (m: TaskMessage) => string) =>
+  textKey(
+    messages
+      .slice(0, Math.max(0, n))
+      .map((m) => stampOf(m))
+      .join('\n'),
+  )
 
 /**
  * 手上的版本是不是当前对话的前缀：是就返回要补发的起点（含最后一条，它可能还在变），不是返回 -1。
- * 对不上（消息被删、换了对话）时调用方发整份，不猜着拼
+ * 对不上（消息被删、前面的消息变过、换了对话）时调用方发整份，不猜着拼
  */
-export function taskRevOffset(messages: Pick<TaskMessage, 'id'>[], rev: string): number {
-  const sep = rev.indexOf(':')
-  if (sep < 0) return -1
-  const count = Number(rev.slice(0, sep))
-  if (!Number.isInteger(count) || count <= 0 || count > messages.length) return -1
-  return messages[count - 1]?.id === rev.slice(sep + 1) ? count - 1 : -1
+export function taskRevOffset(messages: TaskMessage[], rev: string): number {
+  const m = /^(\d+):(.*):([^:]*)$/s.exec(rev)
+  const count = Number(m?.[1] ?? 0)
+  if (!m || count <= 0 || count > messages.length || messages[count - 1].id !== m[2]) return -1
+  return prefixKey(messages, count - 1, messageStamp) === m[3] ? count - 1 : -1
 }
 
 /**

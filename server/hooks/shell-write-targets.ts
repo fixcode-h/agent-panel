@@ -1,5 +1,5 @@
-import { runSegments, segHead } from '../../shared/command-scope.ts'
-import { tokenize } from '../../shared/tool-gateway/search-args.ts'
+import { commandsOf } from '../../shared/shell/commands.ts'
+import type { Sub } from '../../shared/shell/subcommands.ts'
 
 /**
  * 命令行里要改的版本管理文件（给 P4 改前签出钩子用）：Edit 类工具以外，Agent 也常在命令行里改文件——
@@ -21,23 +21,18 @@ const WRITES =
 // 模块状态：常量，加载后不改
 const P4_VALUE_FLAGS = new Set(['-c', '-t', '-C', '-p', '-u', '-P', '-H'])
 
-/** 一段 `p4 [全局开关] edit|open [开关] 文件…` 里的文件 */
-function p4EditFiles(seg: string): string[] {
-  // 引号按 shell 规则切（共用搜索参数的切法）；切不了（变量、命令替换）就不认
-  const args = (tokenize(seg) ?? []).map((t) => t.v).slice(1)
-  // 跳过 p4 的全局开关（-c client、-u user…），找到子命令
-  let i = 0
-  while (i < args.length && args[i].startsWith('-')) i += P4_VALUE_FLAGS.has(args[i]) ? 2 : 1
-  if (!/^(edit|open)$/.test(args[i] ?? '')) return []
+/** `p4 edit|open [开关] 文件…` 里的文件 */
+function p4EditFiles({ sub, args }: Sub): string[] {
+  if (!/^(edit|open)$/.test(sub)) return []
   const out: string[] = []
-  for (let j = i + 1; j < args.length; j++) {
+  for (let j = 0; j < args.length; j++) {
     const a = args[j]
     if (a.startsWith('-')) {
       if (P4_VALUE_FLAGS.has(a)) j++
       continue
     }
-    // depot 路径（//depot/...）和通配符交给 P4 自己，不归钩子算
-    if (a.startsWith('//') || /[*?]|\.\.\./.test(a)) continue
+    // depot 路径（//depot/...）和通配符交给 P4 自己，不归钩子算；带变量的看不出是哪个文件
+    if (a.startsWith('//') || /[*?$`]|\.\.\./.test(a)) continue
     out.push(a)
   }
   return out
@@ -46,7 +41,7 @@ function p4EditFiles(seg: string): string[] {
 /** 命令里要改的文件（相对路径按命令执行目录算，由调用方 resolve） */
 export function shellWriteTargets(command: string): string[] {
   const out: string[] = []
-  for (const seg of runSegments(command, true)) if (segHead(seg) === 'p4') out.push(...p4EditFiles(seg))
+  for (const x of commandsOf(command)) if (x.prog === 'p4' && x.sub) out.push(...p4EditFiles(x.sub))
   if (WRITES.test(command))
     for (const m of command.matchAll(BINARY_PATH)) {
       const p = m[0].replace(/^[\\/]+(?=[A-Za-z]:)/, '')

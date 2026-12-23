@@ -27,7 +27,17 @@ import { applyGates, applyKernel, cutProgram } from './kernel.ts'
 import { clearPast, forgetProgram, watched } from './live.ts'
 import { probeStatic } from './probe.ts'
 import { beginJob, clearEvents, endJob, note, proxyRt, push, rt, step } from './state.ts'
-import { dropSubFile, loadConfig, newId, passwordKey, patchConfig, putSecret, secret, subUrlKey } from './store.ts'
+import {
+  configNotice,
+  dropSubFile,
+  loadConfig,
+  newId,
+  passwordKey,
+  patchConfig,
+  putSecret,
+  secret,
+  subUrlKey,
+} from './store.ts'
 import { addSub, updateDueSubs, updateSub } from './subs.ts'
 
 /** 名单里的程序从这个端口开始一人一个：固定下来，面板重启后接管组件不用跟着改 */
@@ -47,6 +57,8 @@ const otherPorts = (c: AppProxyConfig) =>
 
 async function applyCapture() {
   const c = await loadConfig()
+  // 配置坏了读成空名单：不能把空的交给接管组件，那样原来名单里的程序会悄悄直连。重新设置过再接管
+  if (configNotice()) return refreshCapture()
   await captureEngine()?.apply(c, otherPorts(c))
   await refreshCapture()
 }

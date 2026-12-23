@@ -44,27 +44,27 @@ test('只有登记过的工具推写到哪了：更新计划只转圈，开子�
   assert.equal(cur()?.text, '短标题：切主角\n\n任务说明：进入时\n换人', '其余字段不显示，字段名换成界面叫法')
 })
 
-test('调用到了记下写参数用了多久；一条回复连写几个调用按顺序认领', async () => {
+test('调用到了记下写参数用了多久；一条回复连写几个调用按顺序认领', (t) => {
+  // 假时钟：真等的话机器一忙，30 毫秒就等成了 60
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
   const task: Pick<Task, 'drafting'> = {}
   const d = createDrafting(task, () => {})
-  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
   d.see({ type: 'gen', text: '', tool: 'Read' })
-  await wait(30)
+  t.mock.timers.tick(30)
   d.see({ type: 'gen', text: '', tool: 'mcp__agent-panel__spawn_agents' })
-  await wait(60)
+  t.mock.timers.tick(60)
   const a = { kind: 'read' as const, label: '', detail: '' }
   const b = { kind: 'other' as const, label: '', detail: '' }
   d.see({ type: 'tool', tool: a })
   assert.ok(task.drafting, '第二个还在写：「正在写」留着')
   d.see({ type: 'tool', tool: b })
   assert.equal(task.drafting, undefined)
-  const ga = (a as { genMs?: number }).genMs ?? -1
-  const gb = (b as { genMs?: number }).genMs ?? -1
-  assert.ok(ga >= 25 && ga < 60, `第一个只算到第二个开始写：${ga}`)
-  assert.ok(gb >= 55, `第二个算到调用到了：${gb}`)
+  const genMs = (tool: object) => (tool as { genMs?: number }).genMs
+  assert.equal(genMs(a), 30, '第一个只算到第二个开始写')
+  assert.equal(genMs(b), 60, '第二个算到调用到了')
   d.see({ type: 'gen', text: '', tool: 'Write' })
   d.see({ type: 'text_delta', text: '好' })
   const c = { kind: 'edit' as const, label: '', detail: '' }
   d.see({ type: 'tool', tool: c })
-  assert.equal((c as { genMs?: number }).genMs, undefined, '中间说了话的作废，不认领')
+  assert.equal(genMs(c), undefined, '中间说了话的作废，不认领')
 })

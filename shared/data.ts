@@ -188,3 +188,17 @@ export const DataUsage = z.object({
   ...MemoryUsage.shape,
 })
 export type DataUsage = z.infer<typeof DataUsage>
+
+/**
+ * 导入备份留下的记录（server/backup/import.ts）：kept 是换下来的旧数据留在哪；
+ * recovered 是上次导入没做完面板就退出了、启动时已经换回原样（提示一次）；stuck 是还没能换回来，旧数据仍在 dir 里
+ */
+export const ImportRecord = z.object({
+  dir: z.string(),
+  at: z.string(),
+  kinds: z.array(z.string()),
+  state: z.enum(['kept', 'recovered', 'stuck']),
+  /** stuck 时没能换回来的原因 */
+  error: z.string().optional(),
+})
+export type ImportRecord = z.infer<typeof ImportRecord>

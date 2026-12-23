@@ -2,7 +2,7 @@
  * 第四期的内置守卫（ADR 0049）：每个守卫只看工具、命令、路径和任务 / 项目的状态，拦住时说清原因。运行：npm run test:unit
  */
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -10,17 +10,9 @@ import test from 'node:test'
 const data = mkdtempSync(path.join(tmpdir(), 'agent-panel-guards-'))
 process.env.AGENT_PANEL_DATA = data
 
-const {
-  bugDeny,
-  dangerDeny,
-  longDeny,
-  pushDeny,
-  searchSpecDeny,
-  secretDeny,
-  testScopeDeny,
-  ueAutomationDeny,
-  worktreeDeny,
-} = await import('./guards.ts')
+const { bugDeny, longDeny, pushDeny, searchSpecDeny, secretDeny, testScopeDeny, ueAutomationDeny, worktreeDeny } =
+  await import('./guards.ts')
+const { dangerDeny } = await import('./guards-danger.ts')
 const { BG_LOG_DIR } = await import('../store.ts')
 type Ctx = import('./guards.ts').GuardCtx
 
@@ -126,6 +118,24 @@ test('危险命令：递归删根、家、项目，原分支上清工作区，�
     assert.ok(dangerDeny(ctx(), sh(c)), c)
   for (const c of ['git reset --hard HEAD', 'git clean -fd', 'git checkout -- .', 'git restore .'])
     assert.ok(dangerDeny(ctx(), sh(c)), c)
+  // `cd x; 删 *`：换目录可能没成功，照样拦，但要说清是哪种情况、怎么写才行
+  assert.match(dangerDeny(ctx(), sh('cd dist; rm -rf *')), /换目录没成功时会递归删除整个项目.*把目录写进要删的路径/)
+  assert.doesNotMatch(dangerDeny(ctx(), sh('cd ..; rm -rf *')), /没成功/)
+  // 目录确实在、cd 一定跑到了，就换得成：PowerShell 5 没有 &&，只能这么写
+  mkdirSync(path.join(data, 'p', 'Saved'), { recursive: true })
+  const here = ctx({ cwd: path.join(data, 'p'), project: { path: path.join(data, 'p') } })
+  for (const c of ['cd Saved; Remove-Item * -Recurse', 'cd Saved\nrm -rf *', 'Set-Location Saved; if ($?) { rm -r * }'])
+    assert.equal(dangerDeny(here, sh(c)), '', c)
+  for (const c of [
+    'cd None; rm -rf *',
+    'cd Saved & rm -rf *',
+    'cd Saved || rm -rf *',
+    'cd Saved; cd ..; rm -rf *',
+    'if cd None; then ls; fi; rm -rf *',
+    'test -d x && cd Saved; rm -rf *',
+    'cmd /c "cd Saved"; rm -rf *',
+  ])
+    assert.ok(dangerDeny(here, sh(c)), c)
   assert.ok(dangerDeny(ctx(), sh('git push --force origin dev')))
   assert.ok(dangerDeny(ctx(), sh('git branch -D main')))
   for (const c of [
@@ -139,7 +149,10 @@ test('危险命令：递归删根、家、项目，原分支上清工作区，�
     assert.equal(dangerDeny(ctx(), sh(c)), '', c)
   const wt = ctx({ task: { parentTaskId: 'par', worktree: { path: proj, state: 'active' } as never } })
   assert.equal(dangerDeny(wt, sh('git reset --hard HEAD')), '', '子对话自己的分支里放行')
-  assert.ok(dangerDeny(ctx({ list: () => ['docker system prune'] }), sh('docker system prune -a')), '设置里加的也拦')
+  assert.ok(
+    dangerDeny(ctx({ list: () => ['docker system prune'] }), sh('cd web && (docker system prune -a)')),
+    '设置里加的也拦',
+  )
   // 数据目录里属于这个对话自己的地方：对话目录下的临时目录、数据目录里的独立分支目录，里面的东西可以删
   const own = path.join(data, 'tasks', 'files', 't')
   assert.equal(dangerDeny(ctx(), sh(`rm -rf ${own}/tmp/probe`)), '', '对话目录里自己的临时目录')
@@ -312,6 +325,9 @@ test('取消后删临时日志：不许整文件还原，一处一处删', () =>
   assert.match(bugDeny(ctx({ task }), sh('git checkout -- src/a.ts')), /一处一处删/)
   assert.match(bugDeny(ctx({ task }), sh('git restore src/a.ts')), /一处一处删/)
   assert.match(bugDeny(ctx({ task }), sh('p4 revert src/a.ts')), /一处一处删/)
+  assert.match(bugDeny(ctx({ task }), sh('for f in a b; do p4 -c ws revert "$f"; done')), /一处一处删/)
+  assert.match(bugDeny(ctx({ task }), sh('git checkout src/a.ts')), /一处一处删/, '不写 -- 也是还原文件')
+  assert.equal(bugDeny(ctx({ task }), sh('git checkout dev && git restore --staged src/a.ts')), '', '没动文件内容')
   assert.doesNotMatch(bugDeny(ctx({ task }), sh('git status')), /一处一处删/)
 })
 

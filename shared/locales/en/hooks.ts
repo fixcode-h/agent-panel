@@ -160,8 +160,8 @@ export const EN_HOOKS: Record<string, string> = {
   '父对话派来的 Bug：诊断报告还没被用户确认就改文件、或者改到确认方案以外的文件时拒绝，免得改完收尾时才被打回':
     'For bugs handed down by a parent: denies edits before the diagnosis is approved, or to files outside the approved plan, so the work is not rejected at wrap-up',
   危险命令守卫: 'Dangerous command guard',
-  '拦下不可挽回的命令：递归删除根目录、家目录、项目、面板数据目录，原分支上 reset --hard / clean / 撤销整个工作区，强推，删主干分支':
-    'Blocks irreversible commands: recursive deletes of the root, home, project or panel data directory; reset --hard / clean / reverting the whole working tree on the original branch; force pushes; deleting the main branch',
+  '拦下不可挽回的命令：递归删除根目录、家目录、项目、面板数据目录，原分支上 reset --hard / clean / 撤销整个工作区（git、P4 都算），p4 obliterate，强推，删主干分支':
+    'Blocks irreversible commands: recursive deletes of the root, home, project or panel data directory; reset --hard / clean / reverting the whole workspace on the original branch (git or P4); p4 obliterate; force pushes; deleting the main branch',
   '另外当成危险命令拦下的命令前缀，一行一个，例如 docker system prune':
     'Extra command prefixes to block as dangerous, one per line, e.g. docker system prune',
   搜索规范: 'Search rules',

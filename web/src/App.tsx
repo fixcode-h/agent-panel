@@ -7,6 +7,7 @@ import { DataProvider, NavCtx, useData, useNav, type Route, useTasks } from '@/l
 import { useTaskNotifications } from '@/lib/notify'
 import { useTaskDoneUnread } from '@/lib/task-unread'
 import { OutsideCleanupNotice } from '@/components/library/agent-install/OutsideCleanupNotice'
+import { ImportNotice } from '@/components/settings/ImportNotice'
 import { useScheduleAlerts } from '@/lib/schedule-alerts'
 import { useAppProxyAlerts } from '@/components/tools/app-proxy/alerts'
 import { ProjectsPage } from '@/pages/ProjectsPage'
@@ -270,6 +271,7 @@ export function App() {
           <GlobalHintHost />
           <TaskWatcher />
           <OutsideCleanupNotice />
+          <ImportNotice />
           <Shortcuts />
           <UiActions
             reopenProject={(id, section, item) => {

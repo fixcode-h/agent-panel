@@ -53,6 +53,32 @@ await runRealShard(import.meta.filename, async (api) => {
     await check(p, '差异-上下对照', ['CartBadge.tsx', 'useEffect', 'document.title'])
     await p.getByRole('button', { name: '下一个文件', exact: true }).click()
     await check(p, '差异-下一个文件', ['RestockButton.tsx', '到货通知我', '2 / 2'])
+    // Alt + ↑ / ↓ 也翻文件；这两个键在外面是切对话，开着窗口时不能把底下的对话切走
+    await p.keyboard.press('Alt+ArrowUp')
+    await check(p, '差异-键盘翻到上一个', ['CartBadge.tsx', '1 / 2'])
+    await p.keyboard.press('Alt+ArrowDown')
+    await check(p, '差异-键盘翻到下一个', ['RestockButton.tsx', '2 / 2'])
+    // 连着翻文件、前一个文件的差异晚到：窗口停在现在这个文件上，不能退回「正在读取差异…」一直转
+    {
+      let release = () => {}
+      const held = new Promise((r) => (release = r))
+      const cart = (u) => /\/diff$/.test(u.pathname) && u.search.includes('CartBadge')
+      await p.route(cart, async (r) => {
+        await held
+        await r.continue()
+      })
+      await p.getByRole('button', { name: '上一个文件', exact: true }).click()
+      await p.getByRole('button', { name: '下一个文件', exact: true }).click()
+      await check(p, '差异-后一个文件先到', ['到货通知我', '2 / 2'])
+      const late = p.waitForResponse((r) => cart(new URL(r.url())))
+      release()
+      await (await late).finished()
+      // 晚到的结果要等页面处理完才看得出有没有顶掉现在这份
+      await p.waitForTimeout(300)
+      if (await p.getByText('正在读取差异…').filter({ visible: true }).count())
+        errors.push('差异窗口：前一个文件的差异晚到，把现在这个文件的内容顶掉了')
+      await p.unroute(cart)
+    }
     // 窄窗口：弹窗保持打开，直接把视口缩小；双栏只在自己的滚动区里横向滚动，页面本身不出横向滚动条
     await p.setViewportSize({ width: 820, height: 800 })
     await check(p, '差异-窄窗口', ['2 / 2', '到货通知我'])

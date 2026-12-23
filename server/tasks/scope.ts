@@ -15,7 +15,7 @@ import type {
 import type { LessonDraft } from '../lessons.ts'
 import type { Lister, Live } from './types.ts'
 import type { createTaskStore } from './store.ts'
-import type { worktreeStatus } from '../exec/worktree.ts'
+import type { worktreeStatus } from '../exec/worktree-status.ts'
 import type { IntegrateKind, IntegrateResult } from '../exec/worktree-integrate.ts'
 import type { createClaims } from '../claims.ts'
 

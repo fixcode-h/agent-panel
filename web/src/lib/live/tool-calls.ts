@@ -5,12 +5,14 @@ import { useEffect, useRef } from 'react'
 import type { CallRecord } from '@shared/tool-gateway/types'
 import { openPageStream } from './page-stream'
 
-/** 每来一条（新的或补了结果的）调一次 onCall */
-export function useToolCallFeed(onCall: (r: CallRecord) => void) {
+/** 每来一条（新的或补了结果的）调一次 onCall；断开后重新连上时调 onReconnect：中间的记录没推到，要重取 */
+export function useToolCallFeed(onCall: (r: CallRecord) => void, onReconnect: () => void) {
   const cb = useRef(onCall)
+  const again = useRef(onReconnect)
   // 回调每次渲染都是新的：放进 ref，事件流只开一次
   useEffect(() => {
     cb.current = onCall
+    again.current = onReconnect
   })
   useEffect(() => {
     const stream = openPageStream()
@@ -21,6 +23,7 @@ export function useToolCallFeed(onCall: (r: CallRecord) => void) {
         // 坏的一条推送不影响下一条
       }
     })
+    stream.onReconnect(() => again.current())
     return () => stream.close()
   }, [])
 }

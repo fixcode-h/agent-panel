@@ -33,7 +33,7 @@ export function FirstRun({ page, o, onDone }: { page: AppProxyPage; o: AppProxyO
       onDone()
   }
   return (
-    <ToolFrame status={<StatusPill tone="idle">{t('还没设置')}</StatusPill>}>
+    <ToolFrame notice={o.configNotice} status={<StatusPill tone="idle">{t('还没设置')}</StatusPill>}>
       <div className="min-h-0 flex-1 md:overflow-auto" data-app-proxy-first={String(now)}>
         <Step
           n={1}

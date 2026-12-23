@@ -22,6 +22,7 @@ import type { Task } from '@shared/schema'
 import type { FileDiff } from '@shared/files'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
+import { useResource } from '@/lib/api/use-resource'
 import { editorUrl } from '@/lib/editor-url'
 import { useScopedSetting } from '@/lib/useScopedSetting'
 import { cn } from '@/lib/utils'
@@ -483,27 +484,23 @@ export function DiffDialog({
   onOpenChange: (open: boolean) => void
   onReverted: (t: Task) => void
 }) {
-  const [data, setData] = useState<Diff | null>(null)
-  const [error, setError] = useState('')
   const [confirm, setConfirm] = useState(false)
   // 工具行给的差异：不请求接口，也没有撤销
   const own = diff !== undefined
-  // 文件改动行数变了（Agent 又改了一次）就重新取
+  // 连着翻文件时，前一个文件的差异可能比后一个晚回来：useResource 只认最后一次，晚到的旧结果不会把窗口卡在「正在读取」
+  const { data, error, reload } = useResource<Diff>(() => api.taskDiff(task.id, path!), {
+    enabled: !!path && !own,
+    deps: [task.id, path],
+  })
+  // 看着的这个文件改动行数变了（Agent 又改了一次）就重新取；新的回来之前留着手上这份，不闪回「正在读取」
   const stamp = task.changes.find((c) => c.path === path)
-  const key = `${path}|${stamp?.add}|${stamp?.del}`
+  const lines = `${stamp?.add}|${stamp?.del}`
+  const seen = useRef<string | null>(null)
   useEffect(() => {
-    if (!path || own) return
-    setError('')
-    api
-      .taskDiff(task.id, path)
-      .then(setData)
-      .catch((e) => setError((e as Error).message))
-    // key 里已经包含 path
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [task.id, key, own])
-  useEffect(() => {
-    if (!path || own) setData(null)
-  }, [path, own])
+    // 刚换到这个文件：上面已经在取了
+    if (seen.current === path) void reload()
+    seen.current = path ?? null
+  }, [path, lines, reload])
 
   const text = own ? (diff ?? '') : data && data.path === path ? data.diff : ''
   const ready = own || (!!data && data.path === path)
@@ -571,7 +568,7 @@ export function DiffDialog({
           close={<ModalClose />}
           empty={
             error ? (
-              <p className="p-6 text-body text-danger">{error}</p>
+              <p className="p-6 text-body text-danger">{error.message}</p>
             ) : !ready ? (
               <div className="flex h-full min-h-32 items-center justify-center gap-2 text-body text-subtle">
                 <Loader2 className="h-4 w-4 animate-spin" />

@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Hono } from 'hono'
 import { McpStore } from '../../shared/cli-spec.ts'
-import { McpServer } from '../../shared/library.ts'
 import { t } from '../../shared/i18n.ts'
 import {
   isPanelMcpUrl,
@@ -12,14 +11,14 @@ import {
   type ProjectMcpOverview,
 } from '../../shared/projects/mcp.ts'
 import {
-  activationOf,
   agentProjectServers,
   deleteMcpEntry,
   mcpOverview,
-  previousOf,
+  parseMcpServer,
   readServerTable,
   readToml,
   saveMcpEntry,
+  saveMcpRequest,
   testMcp,
 } from '../mcp-store.ts'
 import { sameServer } from '../../shared/mcp-library/inject.ts'
@@ -166,14 +165,6 @@ export function projectMcpApi(deps: {
       return c.json({ error: (e as Error).message }, 400)
     }
   }
-  const parse = (v: unknown) => {
-    const p = McpServer.safeParse(v)
-    if (!p.success) throw new Error(t('工具名只能用字母、数字、- 和 _'))
-    const sv = p.data
-    if (sv.transport === 'stdio' && !sv.command.trim()) throw new Error(t('要填启动命令'))
-    if (sv.transport === 'http' && !/^https?:\/\//.test(sv.url)) throw new Error(t('地址要以 http:// 或 https:// 开头'))
-    return sv
-  }
   const dirOf = async (c: any) => deps.projectPath(String(c.req.query('projectId') ?? ''))
 
   return (
@@ -193,15 +184,13 @@ export function projectMcpApi(deps: {
       )
       .post(
         '/test',
-        guard(async (c) => c.json(await testMcp(parse(await c.req.json())))),
+        guard(async (c) => c.json(await testMcp(parseMcpServer(await c.req.json())))),
       )
       // 装到指定的 CLI 里，没选的 CLI 里同名的移除（和 mcp-tools 的 PUT 一致）
       .put(
         '/:name',
         guard(async (c) => {
-          const body = await c.req.json()
-          const sv = parse({ ...body.server, name: c.req.param('name') })
-          await saveMcpEntry(sv, body.clis ?? [], activationOf(body.activation), previousOf(body.previous))
+          await saveMcpRequest(c.req.param('name'), await c.req.json())
           return c.json(await overview(await dirOf(c)))
         }),
       )
@@ -241,13 +230,17 @@ export function projectMcpApi(deps: {
               clis.some((x) => x.id === id),
             )
             try {
-              const sv = parse(hit.server)
+              const sv = parseMcpServer(hit.server)
               // 导入是「加上」：已经装着的 CLI 保留；已有的条目生效方式照原来的，新的条目按项目、在这个项目里打开。
               // toProject：项目里也有、却装成了全局的（老版本导入或别的工具写进各 Agent 全局配置的），用户点「改为只在本项目」
               // 时改成按项目、从全局配置里移走，并在这个项目打开（用户 2026-11-17：项目导入的不应该是全局）
               const had = (await mcpOverview()).servers.find((x) => x.name === sv.name)
               const act = item.toProject ? 'project' : (had?.activation ?? 'project')
-              await saveMcpEntry(sv, [...new Set([...(had?.clis ?? []), ...target])], act)
+              // 同名的要覆盖：确认框里写明了，用户点过「导入」
+              await saveMcpEntry(sv, [...new Set([...(had?.clis ?? []), ...target])], {
+                mode: 'update',
+                activation: act,
+              })
               if (act !== 'global') await deps.enableMcp(projectId, [sv.name])
               await markSeen(projectId, [sv.name])
               result.done.push({ name: hit.name, file: hit.file })

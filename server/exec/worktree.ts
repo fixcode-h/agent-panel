@@ -21,6 +21,7 @@ import { type ChildHold, childHoldText } from '../../shared/task.ts'
 import { t } from '../../shared/i18n.ts'
 import { DATA_DIR } from '../store.ts'
 import { gitRun } from './git.ts'
+import { gitRepo, hasBranch, statusUnknownText, worktreeStatus } from './worktree-status.ts'
 import { log } from '../log.ts'
 import { aroundMerge } from '../turn/changes.ts'
 
@@ -28,11 +29,6 @@ import { aroundMerge } from '../turn/changes.ts'
 export const WORKTREES_DIR = path.join(DATA_DIR, 'worktrees')
 
 const git = (cwd: string, ...args: string[]) => gitRun(cwd, args, { timeoutMs: 60_000 })
-/**
- * 在主仓库里跑 git 时显式指定 work-tree：.git/config 里的 core.worktree 可能被别的平台写成
- * /mnt/...（本机真实遇到过），不指定的话 rev-parse / rev-list 全部报 Invalid path。
- */
-const gitRepo = (repo: string, ...args: string[]) => gitRun(repo, args, { workTree: repo, timeoutMs: 60_000 })
 const fail = (r: { stderr: string; stdout: string }, fallback: string) =>
   new Error((r.stderr || r.stdout).trim().split('\n').slice(-4).join('\n') || fallback)
 
@@ -543,11 +539,6 @@ export async function createWorktree(repo: string, taskId: string, title: string
   return { path: dir, branch, baseBranch: baseBranch === 'HEAD' ? '' : baseBranch, state: 'active', note: '' }
 }
 
-/** 分支在本地仓库里还在 */
-async function hasBranch(cwd: string, branch: string) {
-  return (await gitRepo(cwd, 'rev-parse', '-q', '--verify', `refs/heads/${branch}`)).code === 0
-}
-
 /**
  * 工作区被回收后又被继续（合并完删了目录和分支、用户手动清理过）：按原来的分支名把工作区建回来。
  * - 目录和分支都在：什么都不做，直接接着用；
@@ -565,7 +556,11 @@ export async function ensureWorktree(
   await checkRepo(cwd)
   const branch = wt.branch || branchName(taskId, title)
   const dir = wt.path || (await taskDir(cwd, taskId))
-  if (existsSync(dir) && (await hasBranch(cwd, branch))) {
+  // 先问清楚分支在不在：查不出来（git 超时、仓库读不了）就停在这里，不能当成分支没了去清目录
+  const branchAlive = await hasBranch(cwd, branch).catch((e: Error) => {
+    throw new Error(t('重建独立工作区失败：{error}', { error: e.message }))
+  })
+  if (existsSync(dir) && branchAlive) {
     // 继续一个已有的目录：旧 worktree 可能还没有自己那份依赖（用户也可能删过），准备时补一份；
     // 顺手清掉上次复制中断留下的临时目录。已经就绪时只读一次 marker，不会重新复制。
     const deps = await ensureWorktreeDeps(dir, cwd)
@@ -573,7 +568,6 @@ export async function ensureWorktree(
     return { worktree: wt, rebuilt: false }
   }
   const baseBranch = (await git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD')).stdout.trim()
-  const branchAlive = await hasBranch(cwd, branch)
   // 目录还在、分支没了这种不一致：先把残留目录清掉，否则 worktree add 会因为目录已存在失败
   await wipe(dir)
   // 目录是手动删掉的时候，git 里还登记着这个工作区：先 prune，不然同名分支会被当成「已经在别处检出」
@@ -802,50 +796,6 @@ export async function mergeWorktree(repo: string, wt: TaskWorktree, message: str
   return { into, overlap, sides }
 }
 
-/** 独立分支现在的情况：目录还在不在、比原分支多几个提交、有几个没提交的文件、是不是已经都合回原分支 */
-export interface WorktreeStatus {
-  exists: boolean
-  /** 分支还在 */
-  branch: boolean
-  /** 原分支里还没有的提交数 */
-  ahead: number
-  /** 独立目录里没提交的文件数 */
-  dirty: number
-  /**
-   * 改动都已经在原分支里了（没有改动也算）。
-   * 判定的依据是 ahead 和 dirty，不是 task.worktree.state：分支被删掉之后 state 常常还停在 active
-   * （手动删了分支、面板合并后清掉了目录），只看 state 会把「已合回原分支」显示成「未合并」
-   */
-  merged: boolean
-}
-
-export async function worktreeStatus(repo: string, wt: TaskWorktree): Promise<WorktreeStatus> {
-  const exists = existsSync(wt.path)
-  const has = (await git(repo, 'rev-parse', '-q', '--verify', `refs/heads/${wt.branch}`)).code === 0
-  let dirty = 0
-  if (exists) {
-    // 只读：status 默认会顺手刷新索引并加锁，子对话栏轮询时和 CLI 自己的 git add/commit 抢 index.lock
-    const st = await git(wt.path, '--no-optional-locks', 'status', '--porcelain')
-    dirty = st.code === 0 ? st.stdout.split('\n').filter((l) => l.trim()).length : 0
-  }
-  if (!has) {
-    // 分支已经不在了：没提交的改动就再也提交不了，剩下的只能按任务记录的状态判断。
-    // active 还留着分支被删的残留（面板合并、submit_build 之后手动清理过），算改动已经进了原分支；
-    // discarded 是用户主动丢弃，仍然算没合并。
-    const merged = wt.state !== 'discarded' && dirty === 0
-    return { exists, branch: false, ahead: 0, dirty, merged }
-  }
-  // 不知道从哪开的（分离 HEAD）、或者开分支时的那个分支后来被删了：和项目目录现在的提交比，
-  // 不然 rev-list 直接失败，会被当成 ahead=0 而误判成已合并
-  const baseAlive = wt.baseBranch
-    ? (await git(repo, 'rev-parse', '-q', '--verify', `refs/heads/${wt.baseBranch}`)).code === 0
-    : false
-  const base = baseAlive ? wt.baseBranch : 'HEAD'
-  const r = await git(repo, 'rev-list', '--count', `${base}..refs/heads/${wt.branch}`)
-  const ahead = r.code === 0 ? Number(r.stdout.trim()) || 0 : 0
-  return { exists, branch: true, ahead, dirty, merged: ahead === 0 && dirty === 0 }
-}
-
 /**
  * 刚删完时 Windows 上目录可能还会短暂出现（杀毒软件扫描、句柄释放延迟）：
  * 等一小会儿再判，不要把一个刚删掉的目录记成失败、下一轮又完整再扫一遍。
@@ -885,18 +835,24 @@ async function wipe(dir: string): Promise<string> {
  */
 export async function removeWorktree(repo: string, wt: TaskWorktree, force: boolean): Promise<string> {
   const problems: string[] = []
-  const r = await git(repo, 'worktree', 'remove', '--force', wt.path)
+  // 走 gitRepo：core.worktree 写坏时裸 git 连登记都清不掉，分支一直算被占着，怎么重试都删不了
+  const r = await gitRepo(repo, ['worktree', 'remove', '--force', wt.path])
   const why = (r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ')
   const wiped = await wipe(wt.path)
   if (wiped) problems.push(wiped)
-  // git 的报错不一定真失败：目录已经手动删过、core.worktree 被写坏时 worktree remove 都会报错。
+  // git 的报错不一定真失败：目录已经手动删过时 worktree remove 也会报错。
   // 以最后的实际状态为准，只有目录真没删掉才把 git 的原因附上
   if (!(await gone(wt.path))) problems.push(`目录还在：${wt.path}${why ? `（${why}）` : ''}`)
-  await git(repo, 'worktree', 'prune')
-  if (await hasBranch(repo, wt.branch)) {
-    const b = await gitRepo(repo, 'branch', force ? '-D' : '-d', wt.branch)
-    if (b.code !== 0 && (await hasBranch(repo, wt.branch)))
-      problems.push(`删分支 ${wt.branch}：${(b.stderr || b.stdout).trim().split('\n').slice(-2).join(' ')}`)
+  await gitRepo(repo, ['worktree', 'prune'])
+  try {
+    if (await hasBranch(repo, wt.branch)) {
+      const b = await gitRepo(repo, ['branch', force ? '-D' : '-d', wt.branch])
+      if (b.code !== 0 && (await hasBranch(repo, wt.branch)))
+        problems.push(`删分支 ${wt.branch}：${(b.stderr || b.stdout).trim().split('\n').slice(-2).join(' ')}`)
+    }
+  } catch (e) {
+    // 查不出分支还在不在：不能当成删干净了
+    problems.push(`删分支 ${wt.branch}：${(e as Error).message}`)
   }
   return problems.join('；')
 }
@@ -909,8 +865,16 @@ export async function removeWorktree(repo: string, wt: TaskWorktree, force: bool
 export async function releaseWorktree(repo: string, wt: TaskWorktree, holds: ChildHold[]): Promise<string> {
   if (holds.length) return childHoldText(holds)
   // 再核一次合并状态：这里删了就找不回来了，不能只靠调用方记得传对
-  const st = await worktreeStatus(repo, wt).catch(() => null)
-  if (!st?.merged) return childHoldText(['unmerged'])
+  let st
+  try {
+    st = await worktreeStatus(repo, wt)
+  } catch (e) {
+    // git 没读出来就是不知道合没合：目录和分支都留着，原因交给用户
+    const error = (e as Error).message
+    log.warn('worktree', '查不出独立分支合没合回，先不回收', { dir: wt.path, branch: wt.branch, error })
+    return statusUnknownText(error)
+  }
+  if (!st.merged) return childHoldText(['unmerged'])
   const problems = await removeWorktree(repo, wt, true)
   if (!problems) return ''
   // 不抛错：调用方（server/tasks/index.ts 的 completeChild）把抛错当成「回收完了」吞掉，失败会被藏起来。
@@ -1068,24 +1032,6 @@ function parseRegistry(text: string) {
 }
 
 /**
- * 独立目录现在的实际状态（清扫用）：读不出时返回 null——
- * 不要像 worktreeStatus 那样把读失败当成 ahead=0，那会把没合的改动误判成已合并。
- */
-async function worktreeFacts(repo: string, dir: string, branch: string, baseBranch: string) {
-  const dirtyOut = await git(dir, '--no-optional-locks', 'status', '--porcelain')
-  if (dirtyOut.code !== 0) return null
-  const dirty = dirtyOut.stdout.split('\n').filter((l) => l.trim()).length
-  if (!branch) return { dirty, ahead: 0 }
-  // 分支已经删了：只剩目录里没提交的改动可能丢
-  if (!(await hasBranch(repo, branch))) return { dirty, ahead: 0 }
-  const baseAlive = baseBranch ? await hasBranch(repo, baseBranch) : false
-  const base = baseAlive ? baseBranch : 'HEAD'
-  const r = await gitRepo(repo, 'rev-list', '--count', `${base}..refs/heads/${branch}`)
-  if (r.code !== 0) return null
-  return { dirty, ahead: Number(r.stdout.trim()) || 0 }
-}
-
-/**
  * 守护式清理：扫数据目录下的独立工作目录，把没人管的收掉。
  *
  * 面板重启、父对话结束、任务记录丢了之后就不再有人触发 advanceChildTo，已合并的目录会一直留在磁盘上。
@@ -1125,6 +1071,11 @@ export async function sweepWorktrees(opts: SweepOptions = {}): Promise<SweepResu
     log.info('worktree', '清扫了没人管的独立目录', item)
     result.removed.push(item)
   }
+  /** 目录里还有没有没交出去的改动；读不出来时返回原因（按在用保留） */
+  const facts = (repo: string, dir: string, branch: string, baseBranch: string) =>
+    worktreeStatus(repo, { path: dir, branch, baseBranch, state: 'active', note: '' }).catch(
+      (e) => (e as Error).message,
+    )
   /** 一个任务目录的清扫判定：新旧布局（worktrees/<任务> 与 worktrees/<项目>/<任务>）共用 */
   const sweepOne = async (dir: string, taskId: string) => {
     // 刚建出来、刚改过的目录先不动：可能有人（测试、e2e、正在收尾的子对话）马上还要用。
@@ -1165,9 +1116,9 @@ export async function sweepWorktrees(opts: SweepOptions = {}): Promise<SweepResu
     const key = await realNorm(dir)
     if (!registry.has(key)) {
       // 注册表外的残留：prune 之后目录还在（面板重启、手动清过注册）
-      const st = await worktreeFacts(owner, dir, named, '')
-      if (!st) {
-        result.kept.push({ dir, taskId, why: '读不出 git 状态，按在用处理' })
+      const st = await facts(owner, dir, named, '')
+      if (typeof st === 'string') {
+        result.kept.push({ dir, taskId, why: `读不出 git 状态，按在用处理（${st}）` })
         return
       }
       if (st.dirty > 0) {
@@ -1205,9 +1156,9 @@ export async function sweepWorktrees(opts: SweepOptions = {}): Promise<SweepResu
       return
     }
     const branch = registry.get(key) || named
-    const st = await worktreeFacts(owner, dir, branch, info?.baseBranch ?? '')
-    if (!st) {
-      result.kept.push({ dir, taskId, why: '读不出 git 状态，按在用处理' })
+    const st = await facts(owner, dir, branch, info?.baseBranch ?? '')
+    if (typeof st === 'string') {
+      result.kept.push({ dir, taskId, why: `读不出 git 状态，按在用处理（${st}）` })
       return
     }
     if (st.dirty > 0) {

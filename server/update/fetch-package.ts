@@ -12,6 +12,7 @@
 import { t } from '../../shared/i18n.ts'
 import { normalizePrefix, resolveSources, type GithubSourceSetting } from '../../shared/github-sources/registry.ts'
 import { downloadFile, type NetFetch } from '../download.ts'
+import { abortError } from '../exec/abortable.ts'
 import type { AppRelease, AppUpdateJob } from '../../shared/version.ts'
 
 export interface PackageSource {
@@ -74,6 +75,8 @@ export interface FetchPackageHooks {
   onTotal: (n: number) => void
   /** 每个来源用的请求：只带代理回退、不再换来源（来源由这里管） */
   fetch: NetFetch
+  /** 停了就马上结束，不再换来源试 */
+  signal?: AbortSignal
   stallMs?: number
   /** 全都失败时的报错（list 是每个来源的原因）；不传是面板更新包的那句 */
   failText?: (list: string) => string
@@ -87,8 +90,10 @@ export async function fetchPackage(sources: PackageSource[], to: string, resumeK
   const stallMs = h.stallMs ?? STALL_MS
   const failures: string[] = []
   for (const s of sources) {
+    if (h.signal?.aborted) throw abortError(h.signal)
     h.onSource(s.label)
     const ac = new AbortController()
+    const signal = h.signal ? AbortSignal.any([ac.signal, h.signal]) : ac.signal
     let stalled = false
     let timer: NodeJS.Timeout | undefined
     const arm = () => {
@@ -101,10 +106,10 @@ export async function fetchPackage(sources: PackageSource[], to: string, resumeK
     }
     arm()
     try {
-      const url = s.api ? await resolveApiAsset(h.fetch, s.url, ac.signal) : s.url
+      const url = s.api ? await resolveApiAsset(h.fetch, s.url, signal) : s.url
       await downloadFile(url, to, {
         headers: { ...UA, ...s.headers },
-        signal: ac.signal,
+        signal,
         fetch: h.fetch,
         resumeKey,
         onTotal: h.onTotal,
@@ -116,6 +121,7 @@ export async function fetchPackage(sources: PackageSource[], to: string, resumeK
       })
       return s.label
     } catch (e) {
+      if (h.signal?.aborted) throw abortError(h.signal)
       const error = stalled
         ? t('{n} 秒没有收到数据', { n: Math.round(stallMs / 1000) })
         : (e as Error).message || String(e)

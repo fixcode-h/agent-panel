@@ -54,6 +54,7 @@ function Loaded({
   return (
     <ToolFrame
       className="md:overflow-y-auto"
+      notice={data.configNotice}
       status={
         <StatusPill tone={p.tone} spin={data.frpc.state === 'starting'}>
           {p.label}

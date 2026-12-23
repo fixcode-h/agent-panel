@@ -15,14 +15,15 @@ import {
   frpsDiff,
 } from '../../../shared/tools/frp/config.ts'
 import type { FrpConfig, FrpLoginResult, FrpsDiff } from '../../../shared/tools/frp/schema.ts'
+import { abortable } from '../../exec/abortable.ts'
 import { log } from '../../log.ts'
 import { applyAliyunRules } from './aliyun.ts'
 import { integrationState } from '../../integrations.ts'
 import { frpcRunning, restartFrpc } from './frpc.ts'
 import { refreshAfterJob } from './frps-status.ts'
 import { ensureBinary } from './packages.ts'
-import { connectSsh, installPanelKey, resolveAuth, run, runAsRoot, upload, type SshConn } from './ssh.ts'
-import { beginJob, endJob, step } from './state.ts'
+import { INSTALL_MS, connectSsh, installPanelKey, resolveAuth, run, runAsRoot, upload, type SshConn } from './ssh.ts'
+import { runJob, step } from './state.ts'
 import { ensureToken, loadConfig, patchConfig, putSecret } from './store.ts'
 
 /** 服务器上执行的安装脚本：装 frps、写配置、注册 systemd 服务、放行系统防火墙 */
@@ -167,30 +168,23 @@ const STEPS = (kind: 'deploy' | 'sync') => [
 ]
 
 /**
- * 部署或同步。马上返回，进度推给页面；出错时写在作业上（页面显示），不抛给调用方。
+ * 部署或同步。马上返回，进度推给页面。
  * 密码只在这次连接里用：记住密码方式下登录成功后才存进加密区
  */
 export function deployOrSync(kind: 'deploy' | 'sync', password?: string) {
-  beginJob(kind, STEPS(kind))
-  void doDeploy(kind, password).then(
-    () => {
-      endJob()
-      // 部署、同步完顺手查一遍服务器上 frps 的情况，状态卡片跟着更新
-      void refreshAfterJob(password)
-    },
-    (e: Error) => {
-      log.warn('frp', kind === 'deploy' ? '部署 frps 失败' : '同步 frps 参数失败', { error: e.message })
-      endJob(e.message)
-    },
-  )
+  runJob(kind, STEPS(kind), async (signal) => {
+    await doDeploy(kind, password, signal)
+    // 部署、同步完顺手查一遍服务器上 frps 的情况，状态卡片跟着更新；不算在作业里
+    void refreshAfterJob(password)
+  })
 }
 
-async function doDeploy(kind: 'deploy' | 'sync', password?: string) {
+async function doDeploy(kind: 'deploy' | 'sync', password: string | undefined, signal: AbortSignal) {
   const c = await loadConfig()
   const err = configError(c)
   if (err) throw new Error(err)
   step('connect', { state: 'run' })
-  const conn = await connectSsh(c, await resolveAuth(c, password))
+  const conn = await connectSsh(c, await resolveAuth(c, password), { signal })
   try {
     const p = await probe(conn)
     if (!p.linux) throw new Error(t('目前只支持 Linux 服务器（检测到 {sys}）', { sys: p.os || '?' }))
@@ -203,6 +197,7 @@ async function doDeploy(kind: 'deploy' | 'sync', password?: string) {
     if (needUpload) {
       step('download', { state: 'run', percent: -1 })
       const local = await ensureBinary('frps', 'linux', p.arch, {
+        signal,
         onPercent: (n) => step('download', { percent: n }, false),
         onSource: (label) => step('download', { detail: label }),
       })
@@ -218,7 +213,10 @@ async function doDeploy(kind: 'deploy' | 'sync', password?: string) {
 
     step('install', { state: 'run' })
     const token = await ensureToken()
-    const r = await runAsRoot(conn, deployScript(c, token, remoteTmp))
+    const r = await runAsRoot(conn, deployScript(c, token, remoteTmp), { timeoutMs: INSTALL_MS }).catch((e: Error) => {
+      if (!signal.aborted) throw e
+      throw new Error(t('已取消。安装脚本已经交给服务器，可能还会跑完：过一会儿点刷新看看服务器上的状态'))
+    })
     if (r.code !== 0 || !r.out.includes('AGENT_PANEL_OK')) {
       if (r.out.includes('no-systemd')) throw new Error(t('服务器上没有 systemd，暂不支持自动部署'))
       const busy = r.out.match(/AGENT_PANEL_ERR port-busy (\d+) (\S+)/)
@@ -254,10 +252,11 @@ async function doDeploy(kind: 'deploy' | 'sync', password?: string) {
   const fresh = await loadConfig()
   // 填了 AccessKey，或「账号授权」里登录了阿里云 CLI，就自动放行
   const aliyunReady =
-    fresh.provider === 'aliyun' && (!!fresh.aliyun.accessKeyId || !!(await integrationState('aliyun'))?.authed)
+    fresh.provider === 'aliyun' &&
+    (!!fresh.aliyun.accessKeyId || !!(await abortable(signal, integrationState('aliyun')))?.authed)
   if (aliyunReady) {
     step('aliyun', { state: 'run' })
-    const a = await applyAliyunRules()
+    const a = await abortable(signal, applyAliyunRules())
     step('aliyun', {
       state: 'ok',
       detail: a.added.length ? t('新加 {n} 条规则', { n: String(a.added.length) }) : t('规则已经都在'),
@@ -271,7 +270,7 @@ async function doDeploy(kind: 'deploy' | 'sync', password?: string) {
   if (kind === 'sync') {
     if (frpcRunning()) {
       step('frpc', { state: 'run' })
-      await restartFrpc()
+      await abortable(signal, restartFrpc())
       step('frpc', { state: 'ok' })
     } else step('frpc', { state: 'skip', detail: t('本机 frpc 没在运行，点「远程桌面」里的按钮再启动') })
   }

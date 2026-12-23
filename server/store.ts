@@ -15,6 +15,7 @@ import type { z } from 'zod'
  *     tasks/               任务记录（执行过的工作流和对话）
  *     uploads/             任务里附上的文件和图片
  *     cache/               可以随时删的缓存（下载的更新包、损坏文件的备份）
+ *     backup/              升级迁移改之前的原件、导入备份时换下来的旧数据（都只留最近几份）
  *
  * AGENT_PANEL_DATA 可以换成别的目录（测试、便携使用）。
  */
@@ -273,6 +274,26 @@ export async function archiveBrokenFile(
   // 说明文件跟着备份一起放在留档目录，恢复时一眼能看到原路径和原因
   await writeJsonAtomic(`${backup}.broken.json`, { ...broken, at: new Date().toISOString(), stamp }).catch(() => {})
   return broken
+}
+
+/**
+ * 这个文件最近一次坏掉的留档；没坏过、备份已经被删掉时是 undefined。
+ * 坏文件挪走后原位置是空的，重启面板再读只是「没有文件」：要分清「坏过、还没重新存」和「从来没有」就看留档的说明
+ */
+export async function lastBroken(file: string): Promise<BrokenJson | undefined> {
+  const prefix = `${path.basename(file)}.broken-`
+  let last: (BrokenJson & { stamp: number }) | undefined
+  for (const n of await readdir(BROKEN_DIR).catch(() => [] as string[])) {
+    if (!n.startsWith(prefix) || !n.endsWith('.broken.json')) continue
+    try {
+      const x = JSON.parse(await readFile(path.join(BROKEN_DIR, n), 'utf8'))
+      // 不同工具的配置文件会重名（都叫 config.json），按原路径认
+      if (x.file === file && existsSync(x.backup) && !(last && last.stamp > x.stamp)) last = x
+    } catch {
+      // 说明文件自己读不了：当没有这一份，不影响别的
+    }
+  }
+  return last
 }
 
 /**

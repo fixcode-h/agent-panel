@@ -43,7 +43,7 @@ import { inlineBytes } from '../../shared/attachment-view.ts'
 import { CHATS_DIR } from '../store.ts'
 import { taskAttachDir } from '../task-files.ts'
 import { createTaskStore } from './store.ts'
-import { worktreeStatus } from '../exec/worktree.ts'
+import { worktreeStatus } from '../exec/worktree-status.ts'
 import { mkdir } from 'node:fs/promises'
 import { cleanupUploads, removeUploads, uploadDirOf } from '../uploads.ts'
 import path from 'node:path'
@@ -79,6 +79,7 @@ import { userActionRoutes } from './user-actions.ts'
 import { createConvWatch } from './conv-watch.ts'
 import { registerListRoutes } from './list-routes.ts'
 import { createTaskFeed } from './page-feed.ts'
+import { createTaskPush } from './push/index.ts'
 import { sharedDirRoutes } from './shared-dir-routes.ts'
 import { createIdleAsk } from './idle-ask.ts'
 import { createBudget } from './budget.ts'
@@ -701,6 +702,7 @@ export function tasksApi(deps: {
   routes.route('/', userActionRoutes(scope))
   routes.route('/', convWatch.routes())
   registerReadRoutes(scope)
+  routes.route('/', createTaskPush(scope).routes)
   routes.route('/', conversationRoutes(scope))
   const prewarmChat = (task: Task, force?: boolean): Promise<Task> => prewarmChatIn(scope, task, force)
   const createTask = (input: NewTaskInput, raw: unknown): ReturnType<typeof createTaskIn> =>

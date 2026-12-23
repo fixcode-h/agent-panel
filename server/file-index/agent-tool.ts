@@ -38,6 +38,8 @@ function buildingNote(idx: ProjectIndex, waitedMs: number) {
   return `索引还在建立：${parts.join('；')}，已等 ${Math.round(waitedMs / 1000)} 秒。下面是已经读到的部分，没找到的过一会儿再查，或直接用 rg --files。\n`
 }
 
+const OFF = { text: '项目设置里关了文件索引：直接用 rg --files 找', error: true }
+
 /** 按字数预算分页：至少给一条，保证能往下翻 */
 function pageOut(items: string[], offset: number, limit: number) {
   const out: string[] = []
@@ -76,8 +78,9 @@ export function fileIndexRun(opts: {
 
   const run = async (a: FileIndexArgs, signal?: AbortSignal): Promise<{ text: string; error?: boolean }> => {
     const t0 = Date.now()
-    const idx = await projectIndex(opts.projectId)
-    if (!idx) return { text: '项目设置里关了文件索引：直接用 rg --files 找', error: true }
+    const got = await projectIndex(opts.projectId)
+    if (!got) return OFF
+    let idx = got
     const limit = Math.min(Math.max(Math.floor(a.limit ?? 50), 1), 500)
     const offset = Math.max(Math.floor(a.offset ?? 0), 0)
 
@@ -128,6 +131,12 @@ export function fileIndexRun(opts: {
       const projectReady = idx.units.every((u) => u.spec.source !== 'project' || u.state !== 'building')
       if (hits.length && projectReady) break
       await sleep(POLL_MS, signal)
+      // 等的时候项目设置改了：手里这份已经停在半路，等满时间也不会好，换成新的那份接着等
+      if (idx.closed) {
+        const next = await projectIndex(opts.projectId)
+        if (!next) return OFF
+        idx = next
+      }
       hits = search()
     }
     // 建好了还是没找到：先按目录核对一遍（只 stat 目录）再查，刚在面板外生成的文件也能找到。

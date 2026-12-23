@@ -8,6 +8,7 @@ import {
   CLEARABLE_KINDS,
   CleanupReport,
   DataUsage,
+  ImportRecord,
   MemoryUsage,
   WorktreeCleanup,
   type BuildOutputId,
@@ -41,12 +42,21 @@ export const dataContract = {
       files: z.record(z.string(), z.string()),
     }),
   }),
-  /** body 是用户选的备份文件，认不认得由服务端判（不是面板导出的回 400） */
+  /** body 是用户选的备份文件，认不认得由服务端判（不是面板导出的回 400）；dir 是换下来的旧数据留在哪 */
   import: endpoint({
     method: 'POST',
     path: '/data/import',
     body: z.unknown(),
-    res: z.object({ ok: z.boolean(), kinds: z.array(z.string()), files: z.number() }),
+    res: z.object({ ok: z.boolean(), kinds: z.array(z.string()), files: z.number(), dir: z.string() }),
+  }),
+  /** 导入留下的旧数据，和上次没做完的导入 */
+  imports: endpoint({ method: 'GET', path: '/data/imports', res: z.object({ items: z.array(ImportRecord) }) }),
+  /** 「上次导入没做完，已换回」看过了，不再提示 */
+  importsSeen: endpoint({
+    method: 'POST',
+    path: '/data/imports/seen',
+    body: z.object({}),
+    res: z.object({ ok: z.boolean() }),
   }),
 
   /** 清理面板：对话工作目录 Top N + 构建产物（不扫独立分支） */

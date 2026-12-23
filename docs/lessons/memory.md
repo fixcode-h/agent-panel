@@ -21,4 +21,10 @@ paths: shared/task.ts, server/tasks/store.ts, server/tasks/**, server/run-usage.
 
 - 规则：用量、状态、子对话栏这类只看 `usage` / `steps` / `status` 的地方用 `store.peek` 或 `tasksApi().peek`（执行中的取内存，其余取任务文件），不要 `store.get` / `current`——完整对话在内存里只留 `KEEP_FULL` 份（合计字数还受 `KEEP_CHARS` 限，几个超长对话就会挤掉别的），被挤出去后每次 get 都是读盘加校验几 MB 的 JSON。`store.update` 收到带 `messages` 的完整任务时也不再读旧对话。
 - 起因：父对话开了十几个子对话后面板卡死：`/run-usage` 执行中每秒为每个子对话 get 一次，同时在跑的对话超过 12 个时每次落盘又互相挤出缓存、重读对话文件。
-- 防线：`server/tasks/store.test.ts` 的「同时在跑的对话超过内存里留的份数」。
+- 防线：`server/tasks/store.test.ts` 的「同时在跑的对话超过内存里留的份数」（两条）。
+
+## 缓存淘汰时分清哪些要跟着大块数据一起丢；记着的盘上状态用之前先和盘上核对
+
+- 规则：省内存淘汰的是完整内容，「盘上写到哪、逐条指纹」这类只有它几十分之一大、丢了就要整份重写或整份重算的，按自己的份数和时间单独留（`server/tasks/messages-state.ts`）。反过来，留得久了就不能直接信：往文件后面追加之前核对大小和修改时间（`sameOnDisk`），对不上整份重写。
+- 起因：同时跑 14 个对话时互相挤出内存，每次存盘都整份重写（2026-12-23 实测 14 条 400 万字符存 4 轮写 324 MB，改后追加 0.6 MB）；上一次修「重读」时没看「重写」。顺带发现文件在外面被删掉后，追加会建出一个只有新消息的文件。
+- 防线：`server/tasks/store.test.ts`「轮流存时照样只追加」「盘上写到哪和实际对不上」。

@@ -1,5 +1,5 @@
 ---
-paths: server/tasks/merge/**, server/tasks/children/**, server/tasks/run.ts, server/tasks/helpers.ts, server/orch-mcp.ts, server/exec/worktree.ts, server/no-push.test.ts, web/src/components/tasks/Worktrees.tsx, shared/plan/index.ts
+paths: server/tasks/merge/**, server/tasks/children/**, server/tasks/run.ts, server/tasks/helpers.ts, server/orch-mcp.ts, server/exec/worktree.ts, server/exec/worktree-status.ts, server/no-push.test.ts, web/src/components/tasks/Worktrees.tsx, shared/plan/index.ts
 ---
 
 # 子对话收尾和独立分支
@@ -39,3 +39,9 @@ paths: server/tasks/merge/**, server/tasks/children/**, server/tasks/run.ts, ser
 - 规则：`task.worktree.state` 只记面板自己走过的动作（合并、丢弃），分支被手动删掉或 `submit_build` 合完清掉后它可能还停在 `active`。判「合没合回原分支」在 `worktreeStatus()` 里按 `ahead`/`dirty` 算（分支已经不存在时按 `state` 兜底），`merged`、合并按钮和界面上的数字都从这一个判据出来，不要一处看 `state`、一处看数字。
 - 起因：分支已经通过 `submit_build` 合进原分支、分支也删了，`state` 还是 `active`，`ahead`/`dirty` 都是 0 却算出 `merged: false`，界面显示「未合并到「…」：」后面空着，还挂着没用的合并按钮。
 - 防线：`server/exec/worktree-merge.test.ts` 的「分支已经删掉时」用例。
+
+## git 没读出来不等于「没有」：删东西之前的查询失败要抛错
+
+- 规则：决定删目录、删分支、标完成的 git 查询，退出码不对（含超时的 `null`）一律抛错，不拿 0、空字符串、「分支不在」顶替；`rev-parse --verify` 只有退出码 1 才是没有这个分支，而且要先看 `killed`：Windows 上超时是 taskkill 结束的，退出码也是 1。`status` 写明 `--untracked-files`，不照用户的 `status.showUntrackedFiles` 走，否则新建的文件一个都看不到。主仓库的查询走 `worktree-status.ts` 的 `gitRepo`。调用方接住后保留东西、把原因显示给用户，也不改已有的完成状态。
+- 起因：2026-12-23 代码检查时用真仓库复现，索引写坏或 `git status` 超时时 `worktreeStatus` 得出 `merged: true`，收尾把没提交的改动连目录一起删；定时清扫那一路早就单独修过，这一路没跟着改。
+- 防线：`server/exec/worktree-status.test.ts`、`server/tasks/worktree-unreadable.test.ts`。

@@ -6,14 +6,16 @@ import { cp, rename, rm } from 'node:fs/promises'
 
 const BUSY = ['EPERM', 'EACCES', 'EBUSY', 'ENOTEMPTY']
 
+/** 是不是「文件被别的程序占用」这一类错误 */
+export const isBusyError = (e: unknown) => BUSY.includes((e as NodeJS.ErrnoException)?.code ?? '')
+
 /** 文件被占用时等一会儿再试，最多 tries 次；别的错误马上抛出 */
 export async function retryBusy<T>(fn: () => Promise<T>, tries = 12): Promise<T> {
   for (let i = 1; ; i++) {
     try {
       return await fn()
     } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code ?? ''
-      if (i >= tries || !BUSY.includes(code)) throw e
+      if (i >= tries || !isBusyError(e)) throw e
       await new Promise((r) => setTimeout(r, Math.min(200 * i, 1500)))
     }
   }

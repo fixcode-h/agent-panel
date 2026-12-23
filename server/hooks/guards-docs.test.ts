@@ -21,6 +21,14 @@ test('删共用文档根 modules/ 下的东西：rm、Remove-Item、git rm、脚
   assert.deepEqual(sharedDocDeletes(docs, cwd, shell(`rm -rf "${mod('combat')}"`)), ['modules/combat'])
   assert.deepEqual(sharedDocDeletes(docs, cwd, shell(`cd x && Remove-Item -Recurse ${mod('ui')}/*`)), ['modules/ui'])
   assert.deepEqual(sharedDocDeletes(docs, root, shell('git -C . rm -r modules/net')), ['modules/net'])
+  assert.deepEqual(
+    sharedDocDeletes(docs, cwd, shell(`cd ${root} && rm -rf modules/net`)),
+    ['modules/net'],
+    '先换了目录',
+  )
+  assert.deepEqual(sharedDocDeletes(docs, cwd, shell(`for f in a; do rmdir /s /q "${mod('ui')}"; done`)), [
+    'modules/ui',
+  ])
   assert.deepEqual(sharedDocDeletes(docs, cwd, shell(`python -c "import shutil; shutil.rmtree('${mod('a')}')"`)), [
     'modules/a',
   ])
@@ -39,6 +47,7 @@ test('删共用文档根 modules/ 下的东西：rm、Remove-Item、git rm、脚
 
 test('不拦：别处的删除、只读命令、不是共用文档根', () => {
   assert.equal(sharedDocDeleteDeny(docs, cwd, shell('rm -rf Source/Old')), '')
+  assert.equal(sharedDocDeleteDeny(docs, cwd, shell(`cat > a.md <<'EOF'\nrm -rf ${mod('combat')}\nEOF`)), '')
   assert.equal(sharedDocDeleteDeny(docs, cwd, shell(`rm -rf ${root}/adr/0001.md`)), '')
   assert.equal(sharedDocDeleteDeny(docs, cwd, shell(`cat ${mod('combat')}/README.md`)), '')
   assert.equal(sharedDocDeleteDeny(undefined, cwd, shell(`rm -rf ${mod('combat')}`)), '')

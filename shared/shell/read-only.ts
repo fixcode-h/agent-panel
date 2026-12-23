@@ -1,10 +1,13 @@
 /**
- * 一条命令是不是只读的（跑完就结束，不改文件、不等外部状态）。两处在用：自动放行（server/grants/auto.ts，只读命令不弹卡）、
- * 插话时要不要停下正在跑的命令（server/exec/redirect.ts，只读的等它跑完）。
+ * 一条命令是不是只读的（跑完就结束，不改文件、不等外部状态）。在用的三处：
+ * - 自动放行的小标（server/grants/auto.ts 的 safeKind）；要不要弹卡由 ./risky.ts 定，不看这里；
+ * - 这一轮动没动手（server/exec/turn-info.ts）；
+ * - 插话时要不要停下正在跑的命令（server/exec/redirect.ts，只读的等它跑完）。
  * 只读不能只看程序名：git、p4、svn、gh 要看子命令和参数，所以规则写在这里，不进 ./traits/ 的名单。
  * 认不出来的一律当不是
  */
 import { blankQuoted, splitTop } from './parse.ts'
+import { subcommandOf, type Sub } from './subcommands.ts'
 import { hasTrait } from './traits/index.ts'
 
 /** 会写东西或者会长时间占着前台的命令：按短阈值打断 */
@@ -145,18 +148,25 @@ const READ_ONLY_GIT: { cmd: string; allow: (args: string[]) => boolean }[] = [
 ]
 
 /**
- * git 子命令前的全局选项：`git -C 目录 status`、`git --no-pager log` 只是换目录、不分页。
- * `-c 配置=值` 不在里面（能把 core.pager、alias 换成任意命令）
+ * 子命令前面的全局选项里，不改子命令做什么的那些；出现别的就不当只读：
+ * - git：换目录、不分页；`-c` 只认改显示和署名的键（能把 core.pager、alias 换成任意命令）
+ * - p4：选连哪、用谁、换个输出格式；-x（从文件读参数）、-P（密码）不认
  */
-export function gitSubcommand(args: readonly string[]): { sub: string; args: string[] } | undefined {
-  let i = 0
-  while (i < args.length && args[i].startsWith('-')) {
-    if (args[i] === '-C' && args[i + 1] !== undefined) i += 2
-    else if (/^(--no-pager|-P|--no-optional-locks|--literal-pathspecs)$/.test(args[i])) i++
-    else return undefined
-  }
-  const sub = (args[i] ?? '').toLowerCase()
-  return sub ? { sub, args: args.slice(i + 1) } : undefined
+// 模块状态：常量，加载后不改
+const PLAIN_GLOBALS: Record<string, (key: string, value: string) => boolean> = {
+  git: (k, v) =>
+    /^(-C|--no-pager|-P|--no-optional-locks|--literal-pathspecs)$/.test(k) ||
+    (k === '-c' &&
+      /^(core\.(quotepath|abbrev|longpaths|autocrlf)|(color|column|log|i18n|advice|status)\.\w+|user\.(name|email))=/i.test(
+        v,
+      )),
+  p4: (k) => /^(-[cpudHCQzrLsqI]|-ztag|-z[a-z]+=\S+|-[cpudHCQzrL][^\s-]\S*)$/.test(k),
+}
+
+/** 只读判断用的子命令：前面有改变含义的全局选项时返回空 */
+function plainSub(prog: string, args: readonly string[]): Sub | undefined {
+  const sub = subcommandOf(prog, args)
+  return sub?.globals.every(([k, v]) => PLAIN_GLOBALS[prog](k, v)) ? sub : undefined
 }
 
 /** p4 的「输出表单」子命令：带 -o 只是把表单打到输出里（p4 client -o），不带 -o 是改表单 */
@@ -210,25 +220,6 @@ const READ_ONLY_P4: { cmd: string; allow: (args: string[]) => boolean }[] = [
     allow: (args: string[]) => args.includes('-o') && !args.some((a) => /^-[dfiDu]$/.test(a)),
   })),
 ]
-
-/**
- * p4 子命令前的全局选项（p4 -c 工作区 opened、p4 -ztag fstat）：只是选连哪、用谁、换个输出格式，不改子命令做的事。
- * -x（从文件读参数）、-P（密码）不在里面，照常问
- */
-const P4_GLOBAL_VALUE = new Set(['-c', '-p', '-u', '-d', '-H', '-C', '-Q', '-z', '-r', '-L']) // 模块状态：常量，加载后不改
-const P4_GLOBAL_FLAG = /^(-s|-q|-I|-ztag|-z[a-z]+=\S+|-[cpudHCQzrL][^\s-]\S*)$/
-
-/** p4 的子命令和它的参数（跳过全局选项）；全局选项认不出来时返回空，调用方照常问 */
-export function p4Subcommand(args: readonly string[]): { sub: string; args: string[] } | undefined {
-  let i = 0
-  while (i < args.length && args[i].startsWith('-')) {
-    if (P4_GLOBAL_VALUE.has(args[i]) && args[i + 1] !== undefined) i += 2
-    else if (P4_GLOBAL_FLAG.test(args[i])) i++
-    else return undefined
-  }
-  const sub = (args[i] ?? '').toLowerCase()
-  return sub ? { sub, args: args.slice(i + 1) } : undefined
-}
 
 /** 只读的 svn 子命令：只问服务器或读工作副本的记录 */
 const READ_ONLY_SVN = [
@@ -343,7 +334,7 @@ function readOnlyPart(part: string): boolean {
   // p4 的 -o 是把表单打到输出里，不是写文件：p4 自己看，只挡重定向
   if (head === 'p4') {
     if (bare.includes('>')) return false
-    const sub = p4Subcommand(rest)
+    const sub = plainSub('p4', rest)
     const hit = sub && READ_ONLY_P4.find((x) => x.cmd === sub.sub)
     return !!sub && !!hit && hit.allow(sub.args)
   }
@@ -357,7 +348,7 @@ function readOnlyPart(part: string): boolean {
   }
   if (SHORT_WAIT_HEADS.includes(head)) return false
   if (head === 'git') {
-    const sub = gitSubcommand(rest)
+    const sub = plainSub('git', rest)
     const hit = sub && READ_ONLY_GIT.find((x) => x.cmd === sub.sub)
     return !!sub && !!hit && hit.allow(sub.args)
   }

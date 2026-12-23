@@ -15,6 +15,7 @@ import { expandHome } from './cli/extras.ts'
 import { openMcp, type McpSession } from './mcp-client/session.ts'
 import { writeCliConfigJson, writeCliConfigText } from './cli/config-write.ts'
 import { outsideScope } from './cli/outside.ts'
+import { McpSaveMode } from '../shared/api-contract/mcp-library.ts'
 import { getSettings } from './settings.ts'
 import { cliSettings } from '../shared/settings.ts'
 
@@ -368,9 +369,15 @@ export async function mcpOverview(): Promise<McpOverview> {
  * 全局的每轮都带，按项目的只给打开了它的项目带。不能注入的 CLI 退回写进它自己的配置（没选它就移除）。
  * 能注入的 CLI 的配置里面板以前写过的同名条目（内容和这个条目、改之前的条目一样）顺手清掉；
  * 不一样的是用户自己在 CLI 里配的，不动。
+ * mode 写明是新建还是修改：新建时名字已经有了就报错，不然会把那条连同它的令牌一起盖掉。
  * activation 不给时保持原来的（新条目是全局）；previous 是界面上改之前的条目，用来认出面板以前写进配置的那份
  */
-export async function saveMcpEntry(sv: McpServer, want: string[], activation?: McpActivation, previous?: McpServer) {
+export async function saveMcpEntry(
+  sv: McpServer,
+  want: string[],
+  { mode, activation, previous }: { mode: McpSaveMode; activation?: McpActivation; previous?: McpServer },
+) {
+  if (mode === 'create') await rejectTaken(sv.name)
   const lib = await loadProjectMcp()
   const old = lib[sv.name]
   const act = activation ?? old?.activation ?? 'global'
@@ -386,6 +393,17 @@ export async function saveMcpEntry(sv: McpServer, want: string[], activation?: M
   }
   lib[sv.name] = { server: sv, clis: want, activation: act }
   await saveProjectMcp(lib)
+}
+
+/** 新建时的重名判断，和界面同一个口径：列表上有的都算，包括只在 Agent 自己配置里的 */
+async function rejectTaken(name: string) {
+  const had = (await mcpOverview()).servers.find((x) => x.name === name)
+  if (!had) return
+  throw new Error(
+    had.own
+      ? t('Agent 自己的配置里已经有「{name}」了：在「MCP 工具」页把它移到面板再改，或者换个名字', { name })
+      : t('已经有「{name}」这个 MCP 工具了：去「MCP 工具」页改它，或者换个名字', { name }),
+  )
 }
 
 /** 删掉面板库里的一个条目，连同退回写进配置的几份；CLI 自己配置里的（不在库里）面板不删 */
@@ -484,12 +502,37 @@ export async function testMcp(sv: McpServer, cwd = process.cwd()): Promise<McpTe
 }
 
 /** 请求里的生效方式：只认两个值，别的当没给（保持原来的） */
-export const activationOf = (v: unknown): McpActivation | undefined =>
-  v === 'global' || v === 'project' ? v : undefined
+const activationOf = (v: unknown): McpActivation | undefined => (v === 'global' || v === 'project' ? v : undefined)
 /** 请求里改之前的条目：读不懂就当没给，只用来认出面板写过的全局配置 */
-export const previousOf = (v: unknown): McpServer | undefined => {
+const previousOf = (v: unknown): McpServer | undefined => {
   const p = McpServer.safeParse(v)
   return p.success ? p.data : undefined
+}
+
+/** 请求里的 MCP 配置：名字合法、该填的填了 */
+export function parseMcpServer(v: unknown): McpServer {
+  const p = McpServer.safeParse(v)
+  if (!p.success) throw new Error(t('工具名只能用字母、数字、- 和 _'))
+  const sv = p.data
+  if (sv.transport === 'stdio' && !sv.command.trim()) throw new Error(t('要填启动命令'))
+  if (sv.transport === 'http' && !/^https?:\/\//.test(sv.url)) throw new Error(t('地址要以 http:// 或 https:// 开头'))
+  return sv
+}
+
+/** 两个保存接口（/mcp-tools、/project-mcp）共用：核对请求体再存，名字以地址里的为准 */
+export async function saveMcpRequest(name: string, body: any) {
+  const sv = parseMcpServer({ ...body?.server, name })
+  const mode = McpSaveMode.safeParse(body?.mode)
+  // 不猜：按修改处理会盖掉同名的，按新建处理又会让真的在改的人存不上
+  if (!mode.success)
+    throw new Error(
+      t('没写明是新建还是修改（mode 写 create 或 update），没有保存。页面是面板更新前打开的话，刷新一下再存'),
+    )
+  await saveMcpEntry(sv, body.clis ?? [], {
+    mode: mode.data,
+    activation: activationOf(body.activation),
+    previous: previousOf(body.previous),
+  })
 }
 
 export function mcpApi() {
@@ -500,14 +543,6 @@ export function mcpApi() {
       return c.json({ error: (e as Error).message }, 400)
     }
   }
-  const parse = (v: unknown) => {
-    const p = McpServer.safeParse(v)
-    if (!p.success) throw new Error(t('工具名只能用字母、数字、- 和 _'))
-    const sv = p.data
-    if (sv.transport === 'stdio' && !sv.command.trim()) throw new Error(t('要填启动命令'))
-    if (sv.transport === 'http' && !/^https?:\/\//.test(sv.url)) throw new Error(t('地址要以 http:// 或 https:// 开头'))
-    return sv
-  }
   return (
     new Hono()
       .get(
@@ -516,15 +551,13 @@ export function mcpApi() {
       )
       .post(
         '/test',
-        guard(async (c) => c.json(await testMcp(parse(await c.req.json())))),
+        guard(async (c) => c.json(await testMcp(parseMcpServer(await c.req.json())))),
       )
       // 存进面板库，交给选中的 CLI
       .put(
         '/:name',
         guard(async (c) => {
-          const body = await c.req.json()
-          const sv = parse({ ...body.server, name: c.req.param('name') })
-          await saveMcpEntry(sv, body.clis ?? [], activationOf(body.activation), previousOf(body.previous))
+          await saveMcpRequest(c.req.param('name'), await c.req.json())
           return c.json(await mcpOverview())
         }),
       )

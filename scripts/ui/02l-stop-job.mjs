@@ -1,12 +1,15 @@
 /**
- * 界面检查分片：后台命令的「终止」按钮（运行区那一行、发起它的工具行、命令行窗口）。
+ * 界面检查分片：后台命令的「终止」按钮（运行区那一行、发起它的工具行、命令行窗口），和要确认的后台命令先弹授权卡。
  *
  * 连真实服务端跑：假 CLI 真的起两条还在跑的后台命令（一条编译、一条测试），发起它们的 run_background 行也在对话里：
  * - 运行区那一行和工具行行尾都有终止按钮，点了马上转圈禁用（重复点不再发请求）；
  * - 终止后那一行从运行区消失，工具行不再转圈、写「用户终止」，对话里多一条推回给 Agent 的「已被用户终止」；
- * - 命令行窗口标题栏在跑的时候有终止，另一条照样能终止。
+ * - 命令行窗口标题栏在跑的时候有终止，另一条照样能终止；
+ * - 交给后台的删除命令先弹「运行命令」卡：拒绝就不跑，勾着「本对话不再询问」允许后，下一条直接跑（server/grants/background.ts）。
  */
 
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
 import { runRealShard } from './harness.mjs'
 import { seedDemo } from './seed/load.mjs'
 import { backgroundJobs } from './seed/live.mjs'
@@ -129,4 +132,39 @@ await runRealShard(import.meta.filename, async (api) => {
   await settle(p)
   if (await stops().count()) errors.push('终止：两条都终止后还有终止按钮')
   await check(p, '终止-全部终止')
+
+  // 三条都要删目录：第一条拒绝、第二条勾着允许、第三条不再弹卡。看目录在不在，不只看卡片
+  const { path: root } = (await real.call('GET', '/projects')).find((x) => x.id === cart.projectId)
+  const dirs = ['bg-deny', 'bg-allow', 'bg-after'].map((n) => path.join(root, n))
+  for (const d of dirs) mkdirSync(d, { recursive: true })
+  const scriptFile = path.join(real.tmp, 'ui-bg-grant.json')
+  const calls = dirs.map((d) => ({
+    tool: 'run_background',
+    args: { name: path.basename(d), command: `rm -rf ${path.basename(d)} && node -e "setTimeout(()=>{},300)"` },
+  }))
+  writeFileSync(scriptFile, JSON.stringify(calls))
+  const asked = await real.call('POST', '/tasks', {
+    projectId: cart.projectId,
+    mode: 'chat',
+    agentId: cart.agentId,
+    prompt: `清理完再编译 PANEL_SCRIPT(${scriptFile})`,
+  })
+  await p.goto(`${base}#/projects/${encodeURIComponent(asked.projectId)}/${encodeURIComponent(asked.id)}`)
+  const cardOf = (name) =>
+    p
+      .getByText(`运行命令：rm -rf ${name}`, { exact: false })
+      .first()
+      .waitFor({ timeout: 20000 })
+      .catch(() => errors.push(`后台授权：删 ${name} 没有弹「运行命令」卡`))
+  await cardOf('bg-deny')
+  await check(p, '后台授权-命令卡', ['Agent 要在后台跑这条命令（删除文件）', '本对话不再询问'])
+  await p.getByRole('button', { name: '拒绝', exact: true }).first().click()
+  await cardOf('bg-allow')
+  if (!existsSync(dirs[0])) errors.push('后台授权：点了拒绝，命令还是跑了')
+  await p.getByRole('button', { name: '允许', exact: true }).first().click()
+  await real
+    .waitFor(async () => !existsSync(dirs[1]) && !existsSync(dirs[2]), { label: '允许后命令跑完', timeout: 20000 })
+    .catch(() => errors.push('后台授权：勾着允许后，这一条和下一条应该都直接跑'))
+  const rules = (await real.call('GET', `/tasks/${asked.id}`)).grants?.rules?.map((g) => g.rule) ?? []
+  if (!rules.includes('command:*')) errors.push(`后台授权：没有记下「所有命令」（${JSON.stringify(rules)}）`)
 })

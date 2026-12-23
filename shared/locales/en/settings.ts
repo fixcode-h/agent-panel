@@ -301,8 +301,16 @@ export const EN_SETTINGS: Record<string, string> = {
   '已清理{name}': 'Cleared {name}',
   '清理{name}？': 'Clear {name}?',
   迁移: 'Migrate',
-  '导出成一个文件，在另一台电脑的设置里导入。导入时，文件里包含的每类数据会整体替换掉这里现有的。':
-    'Export to a file, then import it in Settings on another computer. Each kind of data in the file fully replaces what is here.',
+  '导出成一个文件，在另一台电脑的设置里导入。导入时，文件里包含的每类数据会整体替换掉这里现有的；换下来的旧数据留在数据目录里，只留最近 3 次的。':
+    'Export to a file, then import it in Settings on another computer. Each kind of data in the file fully replaces what is here; the data it replaces is kept in the data folder, for the last 3 imports only.',
+  '导入前的旧数据留在这里。要换回去时先退出面板，把里面的内容拷回数据目录；不需要了可以直接删掉。':
+    'The data from before each import is kept here. To go back, quit the panel and copy the contents into the data folder. You can delete these folders when you no longer need them.',
+  '这次导入没做完，原来的数据还没换回来，重启面板会再试一次：{error}':
+    'This import did not finish and your original data has not been put back yet. Restarting the panel tries again: {error}',
+  '上次导入数据没做完面板就退出了，已经换回原来的数据。需要的话再导入一次':
+    'The panel quit before the last import finished, so your original data was put back. Import again if you still need to.',
+  '上次导入数据没做完，原来的数据还没换回来，都在 {dir}。重启面板会再试一次：{error}':
+    'The last import did not finish and your original data has not been put back yet. It is all in {dir}. Restarting the panel tries again: {error}',
   导出数据: 'Export data',
   '{n} 个文件导出时正在写入或刚被删除，没放进备份：{files}':
     '{n} files were being written or had just been deleted during export and were left out of the backup: {files}',
@@ -317,8 +325,8 @@ export const EN_SETTINGS: Record<string, string> = {
   '会删除任务里附上的文件和图片，任务记录里的附件就打不开了。':
     'Deletes files and images attached to tasks. Attachments in task history will no longer open.',
   '会删除下载的更新包和损坏文件的备份。': 'Deletes downloaded update packages and backups of corrupted files.',
-  '「{name}」包含：{kinds}。这些数据会整体替换成文件里的，导入后页面会刷新。':
-    '"{name}" contains: {kinds}. This data will be fully replaced with the contents of the file, and the page will reload.',
+  '「{name}」包含：{kinds}。这些数据会整体替换成文件里的，现有的那份会留在数据目录的 backup 里，导入后页面会刷新。':
+    '"{name}" contains: {kinds}. This data will be fully replaced with the contents of the file. What you have now is kept in backup inside the data folder, and the page will reload.',
   '、': ', ',
 
   // 版本更新
@@ -683,6 +691,12 @@ export const EN_SETTINGS: Record<string, string> = {
   '编辑 MCP 工具': 'Edit MCP tool',
   '添加 MCP 工具': 'Add MCP tool',
   测试连接: 'Test connection',
+  '已经有「{name}」这个 MCP 工具了：去「MCP 工具」页改它，或者换个名字':
+    'There is already an MCP tool named "{name}". Edit it on the MCP tools page, or pick another name',
+  'Agent 自己的配置里已经有「{name}」了：在「MCP 工具」页把它移到面板再改，或者换个名字':
+    'An agent already has "{name}" in its own config. Move it to the panel on the MCP tools page and edit it there, or pick another name',
+  '没写明是新建还是修改（mode 写 create 或 update），没有保存。页面是面板更新前打开的话，刷新一下再存':
+    'The request does not say whether this is new or an edit (set mode to create or update), so nothing was saved. If this page was open before the panel updated, refresh it and save again',
   已经有同名的工具了: 'A tool with this name already exists',
   '工具名只能用字母、数字、- 和 _': 'Tool names may only use letters, digits, - and _',
   创建后不能改名: "Can't be renamed after creating",

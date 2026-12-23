@@ -15,6 +15,13 @@ const OverviewShape = z.looseObject({
 const Overview = shaped<McpOverview>(OverviewShape)
 const Test = shaped<McpTestResult>(z.looseObject({ ok: z.boolean(), tools: z.array(z.looseObject({})) }))
 
+/**
+ * 保存时写明是新建还是修改：新建遇到同名报错。不写就报错，不按「库里有没有这个名字」猜——
+ * 项目页的「添加」以前就是这样把同名的全局工具连令牌一起盖掉的
+ */
+export const McpSaveMode = z.enum(['create', 'update'])
+export type McpSaveMode = z.infer<typeof McpSaveMode>
+
 export const mcpToolsContract = {
   list: endpoint({ method: 'GET', path: '/mcp-tools', res: Overview }),
   /** activation 不给时保持原来的生效方式；previous 是改之前的条目，服务端用它认出以前写进 Agent 配置的那份 */
@@ -22,6 +29,7 @@ export const mcpToolsContract = {
     method: 'PUT',
     path: '/mcp-tools/:name',
     body: z.object({
+      mode: McpSaveMode,
       server: McpServer,
       clis: z.array(z.string()),
       activation: z.enum(['global', 'project']).optional(),
@@ -48,7 +56,7 @@ export const projectMcpContract = {
   save: endpoint({
     method: 'PUT',
     path: '/project-mcp/:name',
-    body: z.object({ server: McpServer, clis: z.array(z.string()) }),
+    body: z.object({ mode: McpSaveMode, server: McpServer, clis: z.array(z.string()) }),
     res: ProjectOverview,
   }),
   remove: endpoint({ method: 'DELETE', path: '/project-mcp/:name', res: ProjectOverview }),

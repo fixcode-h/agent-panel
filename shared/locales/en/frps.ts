@@ -26,7 +26,9 @@ export const EN_FRPS: Record<string, string> = {
     'Other computers cannot connect while it is stopped, and frpc here keeps reconnecting until you click Start again.',
   '有 {n} 个地域的 ECS 没查到（{regions}）：{msg}。点刷新再试':
     'ECS could not be listed in {n} regions ({regions}): {msg}. Refresh to try again',
-  '服务器上 {action} frps 失败：{log}': 'Running {action} on frps failed on the server: {log}',
+  '{action} frps 失败：{log}': '{action} frps failed: {log}',
+  '{action} frps 没有成功，服务器上现在是 {state}：{log}':
+    '{action} frps did not succeed, it is now {state} on the server: {log}',
   '已在「账号授权」里登录阿里云（{account}）：部署和同步时自动放行下面的端口':
     'Signed in to Alibaba Cloud under Accounts ({account}): the ports below are opened automatically on deploy and sync',
   '部署和同步时可以自动按公网 IP 找到实例并放行下面的端口；不配也行，照着规则去控制台手动加':
@@ -45,4 +47,18 @@ export const EN_FRPS: Record<string, string> = {
   '服务器返回的状态不完整，点刷新再查一次': 'The server returned an incomplete status; refresh to check again',
   '服务器上的 frps 配置里没有令牌：先部署到服务器':
     'The frps config on the server has no token: deploy to the server first',
+  '已取消。安装脚本已经交给服务器，可能还会跑完：过一会儿点刷新看看服务器上的状态':
+    'Cancelled. The install script was already handed to the server and may still finish: refresh in a moment to check',
+  '服务器 {n} 秒没有回应，连接断开了：检查网络后再试':
+    'The server did not respond for {n} seconds, so the connection was dropped: check the network and try again',
+  '和服务器的连接断开了（{msg}）': 'The connection to the server was lost ({msg})',
+  和服务器的连接断开了: 'The connection to the server was lost',
+  '服务器 {n} 秒没有做完这一步，已经断开：可能是网络断了或服务器卡住了，过一会儿再试':
+    'The server did not finish this step within {n} seconds, so it was disconnected: the network may be down or the server stuck, try again later',
+  '上传 {n} 秒没有进展，已经断开：检查网络后再试':
+    'The upload made no progress for {n} seconds, so it was disconnected: check the network and try again',
+  正在下载: 'Downloading',
+  '正在下载 {n}%': 'Downloading {n}%',
+  '第一次启动要先下载 frpc，下好会自动连上': 'The first start downloads frpc, then connects by itself',
+  '下载 frpc': 'Download frpc',
 }

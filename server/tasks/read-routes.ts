@@ -1,15 +1,6 @@
-import { streamSSE } from 'hono/streaming'
 import { randomUUID } from 'node:crypto'
 import { Task } from '../../shared/schema.ts'
-import {
-  messageStamp,
-  messagePage,
-  taskMessageRev,
-  taskRevOffset,
-  taskDeleted,
-  liteMessages,
-  withAttachments,
-} from '../../shared/task.ts'
+import { messagePage, taskMessageRev, taskDeleted, liteMessages, withAttachments } from '../../shared/task.ts'
 import { clipTranscript, saveTextUpload } from '../uploads.ts'
 import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
@@ -28,135 +19,9 @@ import type { TasksScope } from './scope.ts'
 import { currentTask } from './read.ts'
 
 /**
- * 读对话：实时推送（SSE）、整份对话、完整工具输出、转写、导出和导入。
+ * 读对话：整份对话、完整工具输出、转写、导出和导入。
  */
 export function registerReadRoutes(s: TasksScope) {
-  /**
-   * 任务的实时推送（SSE）：先发一次完整任务，之后只发有变化的部分：任务本身（不含消息）和新增、变化了的消息。
-   * 页面不用再反复拉整个任务，长任务也不会越跑越卡。
-   */
-  s.routes.get('/:id/events', async (c) => {
-    const id = c.req.param('id')
-    if (!(await currentTask(s, id))) return s.bad(c, t('任务不存在'), 404)
-    // 前端手上那份对话的版本：重连时浏览器自动带 Last-Event-ID，首次建连可以用 ?rev= 自己指定。
-    // 能对上前缀就只发增量，对不上才发整份（见 shared/task.ts 的 taskRevOffset）
-    const rev = c.req.header('Last-Event-ID') || c.req.query('rev') || ''
-    // 经过 cloudflared / nginx 时不要缓冲，事件要马上到页面
-    c.header('Cache-Control', 'no-cache, no-transform')
-    c.header('X-Accel-Buffering', 'no')
-    return streamSSE(c, async (stream) => {
-      let closed = false
-      stream.onAbort(() => void (closed = true))
-      let stamps = new Map<string, string>()
-      /**
-       * 每条消息的骨架（长度、工具数、状态，不含工具输出内容）。完整指纹要把每段工具输出过一遍哈希，
-       * 执行中每 200ms 对全部消息算一遍、再乘上开着的标签页数，长任务会一直占着事件循环：
-       * 骨架没变的旧消息沿用上次的结果，只有最后一条和骨架变了的才算完整指纹；
-       * 隔一会儿全量核对一次，兜住「长度不变、内容换了」的工具输出
-       */
-      const shapes = new Map<string, string>()
-      let verifiedAt = 0
-      let meta = ''
-      let beat = Date.now()
-      let seen = ''
-      const send = (event: string, data: unknown, version = '') =>
-        stream.writeSSE({ event, data: JSON.stringify(data), ...(version ? { id: version } : {}) })
-      while (!closed) {
-        // 没在执行的任务先只看任务本身的更新时间：完整对话在内存里只留十几个，被挤出去后
-        // 每秒都 current() 一次就是每秒从磁盘重读、校验一遍几 MB 的对话；没变就不用读
-        const e = s.live.get(id)
-        if (!e && meta) {
-          const head = await s.store.peek(id)
-          // 运行时状态也要比：后台命令开始结束、子对话开始做完、CLI 进程退出都不一定改任务本身，
-          // 标题栏的转圈、「等待你的下一条消息」要跟着变。live 只读任务本身和进程登记，不读对话
-          if (
-            head &&
-            `${head.updatedAt}|${JSON.stringify(await s.liveOf(head))}` === seen.slice(seen.indexOf('#') + 1)
-          ) {
-            if (Date.now() - beat > 15_000) {
-              await stream.writeSSE({ event: 'ping', data: '' })
-              beat = Date.now()
-            }
-            await stream.sleep(1000)
-            continue
-          }
-        }
-        const cur = await currentTask(s, id)
-        if (!cur) {
-          await send('gone', {})
-          break
-        }
-        const t = await s.withLive(cur)
-        // 没有变化时什么都不比较：长任务的消息很多，每次都逐条比较、序列化会拖慢整个服务。
-        // 后台命令开始、结束、子对话开始做完都不一定改任务本身（对话空闲时），单独算进去
-        // 运行时状态（live）整份进比较键：状态、后台命令、子对话计数、CLI 存活任何一项变了都要推
-        // # 后面是不在执行时的比较键（只用任务本身的更新时间），上面那一步不读对话就能比
-        const key = `${e ? `${e.rev}|${t.messages.length}` : t.messages.length}#${t.updatedAt}|${JSON.stringify(t.live)}`
-        if (key === seen && meta) {
-          if (Date.now() - beat > 15_000) {
-            await stream.writeSSE({ event: 'ping', data: '' })
-            beat = Date.now()
-          }
-          await stream.sleep(e ? 200 : 1000)
-          continue
-        }
-        seen = key
-        const { messages, ...rest } = t
-        const m = JSON.stringify(rest)
-        // 有消息被删掉（返工时重跑的节点）就整个重发，其余情况只发新增和变化的消息
-        const ids = new Set(messages.map((x) => x.id))
-        // 第一包才对一次：手动上那份对话能对上前缀时只补发后面的消息，不用整份重传
-        const offset = meta ? -1 : taskRevOffset(messages, rev)
-        // 有消息被删掉（返工时重跑的节点）就整个重发，其余情况只发新增和变化的消息
-        const removed = [...stamps.keys()].some((k) => !ids.has(k))
-        if (!meta && offset >= 0) {
-          // 从手上那条开始补（它可能还在变）；meta 整段重发，消息只发后面这段
-          await send(
-            'patch',
-            { meta: rest, messages: messages.slice(offset), total: messages.length },
-            taskMessageRev(messages),
-          )
-          stamps = new Map(messages.map((x) => [x.id, messageStamp(x)]))
-          shapes.clear()
-          for (const x of messages) shapes.set(x.id, messageStamp(x, false))
-          meta = m
-          beat = Date.now()
-        } else if (!meta || removed) {
-          // 整份推送时更早的长工具输出只给开头，页面要看全文时再按 outputCut 去取（见 liteMessages）
-          await send('full', { ...t, messages: liteMessages(messages) }, taskMessageRev(messages))
-          stamps = new Map(messages.map((x) => [x.id, messageStamp(x)]))
-          shapes.clear()
-          for (const x of messages) shapes.set(x.id, messageStamp(x, false))
-          meta = m
-          beat = Date.now()
-        } else {
-          const now = Date.now()
-          const verify = now - verifiedAt >= 2000
-          if (verify) verifiedAt = now
-          const last = messages.length - 1
-          const changed = messages.filter((x, i) => {
-            const shape = messageStamp(x, false)
-            if (!verify && i !== last && shapes.get(x.id) === shape) return false
-            shapes.set(x.id, shape)
-            return stamps.get(x.id) !== messageStamp(x)
-          })
-          if (changed.length || m !== meta) {
-            await send('patch', { meta: rest, messages: changed, total: messages.length }, taskMessageRev(messages))
-            for (const x of changed) stamps.set(x.id, messageStamp(x))
-            meta = m
-            beat = Date.now()
-          } else if (Date.now() - beat > 15_000) {
-            // 心跳：没有变化时也定期发一点东西，免得连接被当成断开
-            await stream.writeSSE({ event: 'ping', data: '' })
-            beat = Date.now()
-          }
-        }
-        // 执行中 0.2 秒检查一次；没在执行时慢一些，追加要求开始执行后很快就能跟上
-        await stream.sleep(s.live.has(id) ? 200 : 1000)
-      }
-    })
-  })
-
   s.routes.get('/:id', async (c) => {
     const task = await currentTask(s, c.req.param('id'))
     // 进了回收站的对话当不存在：列表里已经没有它了，旧链接、AI 处理的浮条轮询都该看到「已关闭」；
@@ -177,7 +42,7 @@ export function registerReadRoutes(s: TasksScope) {
       messageHasMore: page.hasMore,
       // 锚点那条已经不在（返工删掉了）：前端据此重新取最后一页，不拼一段不连续的历史
       ...(page.anchorMissing ? { messageAnchorMissing: true } : {}),
-      // 整份都在这一份里时带上版本（见 shared/task.ts 的 taskMessageRev）：前端建 SSE 时带上它，
+      // 整份都在这一份里时带上版本（见 shared/task.ts 的 taskMessageRev）：前端登记实时推送时带上它，
       // 服务端首包就只补发最后一条，不用把同一份再传一遍。截断的那段不是整份的前缀，不能当版本用
       ...(page.messages.length === page.total ? { messageRev: taskMessageRev(full.messages) } : {}),
     })

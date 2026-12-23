@@ -7,7 +7,8 @@ import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { openAiFix } from '@/lib/ai-fix'
 import { ConfirmDialog } from '@/components/ui/dialog'
-import { McpEditDialog, mcpSummary } from './McpEditDialog'
+import { mcpSummary } from '@/components/library/mcp/mcp-form'
+import { McpEditDialog } from './McpEditDialog'
 import { useAutoMcpNotice } from './use-auto-mcp'
 
 /**
@@ -143,7 +144,7 @@ export function useOwnMcp(project: Project, onChanged: () => void) {
       {data && edit && (
         <McpEditDialog
           entry={edit === 'new' ? undefined : edit}
-          clis={data.clis}
+          data={data}
           projectId={project.id}
           onClose={() => setEdit(null)}
           onSaved={(d) => {

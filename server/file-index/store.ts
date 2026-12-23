@@ -42,7 +42,13 @@ const fileOf = (key: string) => path.join(INDEX_DIR, `${key}.idx.gz`)
 /** 头单独存一份：数据页列清单只读这个小文件，不用解压整份（引擎那份解压出来几十兆，会拖慢整个面板） */
 const headOf = (key: string) => path.join(INDEX_DIR, `${key}.head.json`)
 
-export async function saveIndex(key: string, head: IndexHead, table: NameTable): Promise<number> {
+/** wanted：写的时候随时再问一次还要不要（索引可能正被删掉）；不要了就把写到一半的临时文件扔掉，不替换 */
+export async function saveIndex(
+  key: string,
+  head: IndexHead,
+  table: NameTable,
+  wanted: () => boolean = () => true,
+): Promise<number> {
   await mkdir(INDEX_DIR, { recursive: true })
   const file = fileOf(key)
   const tmp = `${file}.${process.pid}.tmp`
@@ -53,6 +59,7 @@ export async function saveIndex(key: string, head: IndexHead, table: NameTable):
     for (const d of table.allDirs()) {
       batch.push(lineOf(d))
       if (batch.length >= SAVE_BATCH) {
+        if (!wanted()) return
         yield `\n${batch.join('\n')}`
         batch = []
       }
@@ -61,8 +68,12 @@ export async function saveIndex(key: string, head: IndexHead, table: NameTable):
   }
   const out = createWriteStream(tmp)
   await pipeline(Readable.from(chunks()), createGzip({ level: 1 }), out)
+  if (!wanted()) {
+    await rm(tmp, { force: true })
+    return 0
+  }
   await rename(tmp, file)
-  await writeFile(headOf(key), JSON.stringify(head)).catch(() => {})
+  if (wanted()) await writeFile(headOf(key), JSON.stringify(head)).catch(() => {})
   return out.bytesWritten
 }
 

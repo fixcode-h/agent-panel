@@ -62,7 +62,7 @@ export function fileIndexApi(deps: { projectNames: () => Promise<Map<string, str
   })
 
   app.delete(C.clearAll.path, async (c) => {
-    closeAll()
+    await closeAll()
     await dropAllIndexes()
     return c.json({ ok: true })
   })

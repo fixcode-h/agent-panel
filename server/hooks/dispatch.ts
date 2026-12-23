@@ -42,7 +42,6 @@ import { taskLog } from '../tasks/log.ts'
 import {
   bugDeny,
   designDeny,
-  dangerDeny,
   longDeny,
   searchSpecDeny,
   pushDeny,
@@ -52,6 +51,7 @@ import {
   worktreeDeny,
   type GuardCtx,
 } from './guards.ts'
+import { dangerDeny } from './guards-danger.ts'
 import { bigOutputHint, bigReadDeny } from './guards-context.ts'
 import { skillRereadGuard } from './skill-reread.ts'
 import { panelFilesDeny } from './guards-panel.ts'

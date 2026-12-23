@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import type { Task } from '../../shared/schema.ts'
 import type { HookFacts } from '../../shared/hooks/index.ts'
 import { globMatch } from '../../shared/hooks/defs.ts'
-import { runSegments, segHead } from '../../shared/command-scope.ts'
 import { taskMap } from '../runtime/task-state.ts'
+import { shellCommands } from './guards.ts'
 
 /**
  * 改文件前的两个守卫（借鉴 ECC 的 GateGuard 和 config-protection，设计稿
@@ -78,16 +78,10 @@ export function editTargets(facts: HookFacts): string[] {
   const tool = facts.tool
   if (!tool) return []
   if (tool.kind === 'edit') return (tool.paths.length ? tool.paths : [tool.path]).filter(Boolean)
-  if (tool.kind !== 'shell') return []
   const out: string[] = []
-  for (const seg of runSegments(String(tool.input.command ?? ''), true)) {
-    if (segHead(seg) !== 'sed' || !/\s-[a-zA-Z]*i/.test(seg)) continue
+  for (const { prog, args } of shellCommands(facts)) {
+    if (prog !== 'sed' || !args.some((a) => /^-[a-zA-Z]*i/.test(a))) continue
     // sed -i 's/a/b/' 文件…：最后几个不以 - 开头、也不是脚本的参数是文件
-    const args = seg
-      .trim()
-      .split(/\s+/)
-      .slice(1)
-      .map((a) => a.replace(/^["']|["']$/g, ''))
     const files = args.filter((a) => !a.startsWith('-') && !/^[sy]?\/|^[0-9,$]*[a-z]$/.test(a))
     out.push(...files.slice(-1))
   }

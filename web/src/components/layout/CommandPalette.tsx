@@ -297,6 +297,8 @@ export function useShortcuts(openPalette: () => void, openHelp?: () => void) {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         const cur = route.page === 'projects' ? route.sub : route.page === 'chat' ? route.id : undefined
         if (!cur || (route.page !== 'projects' && route.page !== 'chat')) return
+        // 开着弹窗时不切底下的对话：差异窗口里这两个键是翻文件，切走对话会连窗口一起关掉
+        if (document.querySelector('[role="dialog"][data-state="open"]')) return
         const list = siblingTasks(tasks, route).filter((x) => !inPageOnly(x))
         const i = list.findIndex((x) => x.id === cur)
         const next = list[i + (e.key === 'ArrowDown' ? 1 : -1)]

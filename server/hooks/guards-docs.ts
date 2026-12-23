@@ -1,8 +1,7 @@
-import { hasTrait } from '../../shared/shell/traits/index.ts'
 import path from 'node:path'
 import type { HookFacts } from '../../shared/hooks/index.ts'
-import { runSegments, segHead } from '../../shared/command-scope.ts'
-import { tokenize } from '../../shared/tool-gateway/search-args.ts'
+import { deletionOf } from '../../shared/shell/deletions.ts'
+import { dirsAt, shellCommands } from './guards.ts'
 
 /**
  * 共用文档根的模块文档删除守卫（用户 2026-12-02）：P4 / SVN 各分支共用一个文档根（ADR 0052），
@@ -10,7 +9,7 @@ import { tokenize } from '../../shared/tool-gateway/search-args.ts'
  * 会把它整个删掉，A 分支就丢了文档。面板的合回提醒只派清理本分支独有的（server/module-map.ts 的 branchOwn），
  * 但 Agent 自己判断要删时提示词拦不住，这里在执行前拦下，请用户在放行卡上确认后才删（request_override，ADR 0070）。
  *
- * 只认得出来的删除写法：rm / rmdir / del / rd / Remove-Item / unlink、git rm、p4 delete、svn delete，
+ * 只认得出来的删除写法：shared/shell/deletions.ts 认的那些（rm、del、Remove-Item、git rm、p4 delete、svn delete……），
  * 脚本里的 shutil.rmtree / os.remove / fs.rm 这类，以及补丁里的「*** Delete File:」；认不出的不猜，宁可漏不错拦。
  * 不是共用文档根（Git、项目内 docs）时不装（调用方不给 docs）
  */
@@ -22,12 +21,6 @@ export interface SharedDocs {
   branch: string
 }
 
-/** 带子命令的删除：git rm、p4 delete、svn delete / rm / remove */
-const SUB_DELETE: Record<string, RegExp> = {
-  git: /^rm$/,
-  p4: /^delete$/,
-  svn: /^(?:delete|del|remove|rm)$/,
-}
 /** 脚本里删文件、删目录的调用 */
 const SCRIPT_DELETE =
   /\b(?:shutil\.rmtree|os\.(?:remove|unlink|rmdir|removedirs)|fs\.(?:rm|rmdir|unlink)(?:Sync)?|rmSync|unlinkSync|rimraf|Remove-Item)\b/i
@@ -37,21 +30,6 @@ const PATCH_DELETE = /\*\*\* Delete File:\s*([^\n\r]+)/g
 const inside = (dir: string, p: string) => {
   const r = path.relative(path.resolve(dir), path.resolve(p))
   return r === '' || (!r.startsWith('..') && !path.isAbsolute(r))
-}
-
-/** 一段命令是不是删除；是的话返回它的参数（不含开关） */
-function deleteArgs(seg: string): string[] | undefined {
-  const toks = (tokenize(seg) ?? []).map((t) => t.v)
-  const head = segHead(seg)
-  let args: string[] | undefined
-  if (hasTrait(head, 'delete')) args = toks.slice(1)
-  else if (SUB_DELETE[head]) {
-    // 跳过全局开关（git -C 目录、p4 -c client 这种带值的按一个值算）找子命令
-    let i = 1
-    while (i < toks.length && toks[i].startsWith('-')) i += /^-[cCudpP]$/.test(toks[i]) ? 2 : 1
-    if (SUB_DELETE[head].test(toks[i] ?? '')) args = toks.slice(i + 1)
-  }
-  return args?.filter((a) => !a.startsWith('-') || /^-[A-Za-z]:/.test(a))
 }
 
 /** 脚本删除时，命令里像路径的片段（盘符或 / 开头的、带分隔符的相对路径）：引号嵌套没法按 shell 切，按形状找 */
@@ -65,7 +43,9 @@ export function sharedDocDeletes(docs: SharedDocs, cwd: string, facts: HookFacts
   const cands: string[] = []
   if (tool.kind === 'shell') {
     const cmd = String(tool.input.command ?? '')
-    for (const seg of runSegments(cmd, true)) cands.push(...(deleteArgs(seg) ?? []))
+    // 按命令真正跑的时候在哪个目录算（`cd docs && rm -rf modules/x`）
+    for (const x of shellCommands(facts))
+      for (const t of deletionOf(x)?.targets ?? []) cands.push(...dirsAt(cwd, x).map((d) => path.resolve(d, t)))
     if (SCRIPT_DELETE.test(cmd)) cands.push(...pathLike(cmd))
   } else if (tool.kind === 'edit') {
     for (const m of JSON.stringify(tool.input).replace(/\\n/g, '\n').matchAll(PATCH_DELETE))

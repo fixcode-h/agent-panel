@@ -59,7 +59,7 @@ const BASE: GrantKind[] = [
     id: 'command',
     group: 'cli',
     name: () => t('运行命令'),
-    scope: () => t('这个对话里的所有命令（危险命令、读凭据另由守卫拦）'),
+    scope: () => t('这个对话里的所有命令（删整个项目、强制推送这类另由守卫拦）'),
     remember: true,
   },
   {

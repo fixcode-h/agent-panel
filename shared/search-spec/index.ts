@@ -2,9 +2,9 @@
  * 搜索规范检查的入口（用户 2026-11-27 定）：把一条命令按段切开，认出其中的搜索段，逐条问 ./rules.ts 的规则，
  * 返回每段的问题和按规范改好的写法。纯函数：路径落在哪由调用方按真实目录判断（scopeOf），单测给假的
  */
-import { segHead, stripHeredocs } from '../command-scope.ts'
+import { segHead } from '../command-scope.ts'
 import { unwrapShell } from '../shell-command.ts'
-import { splitTop } from '../shell/parse.ts'
+import { splitTop, stripHeredocs } from '../shell/parse.ts'
 import { readsPipeOnly } from './filter-args.ts'
 import { parseRg } from './rg-args.ts'
 import { SEARCH_SPEC_RULES, type Scope } from './rules.ts'

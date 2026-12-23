@@ -87,12 +87,16 @@ export const needsMerge = (x: WorktreeItem) => x.state === 'active' && !x.merged
 /** 独立分支这会儿能不能直接合并 / 删除：还开着、这一轮没在动手（状态条的分支项按它出按钮） */
 export const worktreeIdle = (x: WorktreeItem) => x.state === 'active' && !x.working
 export const unmergedOf = (items: WorktreeItem[] | undefined) => (items ?? []).filter(needsMerge)
+/** 删之前要提醒的：还没合回去的，和没查到合没合的（不知道就按可能没合算） */
+export const riskyOf = (items: WorktreeItem[] | undefined) =>
+  (items ?? []).filter((x) => x.state === 'active' && (needsMerge(x) || !!x.unreadable))
 
 /** 绿色的勾：改动都在原分支里了；感叹号：还有没合并的 */
 export function WorktreeMark({ item, className }: { item: WorktreeItem; className?: string }) {
   if (item.merged)
     return <CircleCheck className={cn('h-3.5 w-3.5 shrink-0 text-success', className)} aria-label={t('已合并')} />
-  return <CircleAlert className={cn('h-3.5 w-3.5 shrink-0 text-warning', className)} aria-label={t('未合并')} />
+  const label = item.unreadable ? t('没查到合没合并') : t('未合并')
+  return <CircleAlert className={cn('h-3.5 w-3.5 shrink-0 text-warning', className)} aria-label={label} />
 }
 
 /** 一句话说清这个分支现在的情况 */
@@ -101,6 +105,8 @@ export function worktreeSummary(item: WorktreeItem) {
   if (item.state === 'discarded') return t('已删除，改动没有合并')
   if (item.state === 'merged') return t('已合并到「{branch}」，分支已删除', { branch: item.note || base })
   if (item.working) return t('正在执行，不改动原目录')
+  // git 没读出来：不能落到下面「没有可合的东西就是合过了」那一支
+  if (item.unreadable) return t('没查到合没合回「{branch}」：{why}', { branch: base, why: item.unreadable })
   // 没有提交也没有未提交的文件就是合过了：不能给按钮（见 unmergedOf）却拼出「未合并到「…」：」后面空着这种句子
   if (item.merged || !pending(item)) {
     // 合回去了但还没彻底完成（这一轮还在跑、计划没做完、后台命令还在跑…）：说清为什么还留着分支，别让人以为卡住了
@@ -185,11 +191,16 @@ export function useWorktreeActions(rootId: string) {
       onOpenChange={(o) => !o && setRemoving(null)}
       title={t('删除独立分支 {name}？', { name: removing?.branch ?? '' })}
       description={
-        removing && !removing.merged
-          ? t('这个分支还有改动没合并到「{branch}」，删除后这些改动会丢掉。原目录不受影响。', {
+        removing?.unreadable
+          ? t('没查到这个分支的改动合没合回「{branch}」，没合的改动删除后会丢掉。原因：{why}', {
               branch: removing.baseBranch || t('原分支'),
+              why: removing.unreadable,
             })
-          : t('改动都已经在原分支里了，删除分支和它的工作目录不会丢东西。')
+          : removing && !removing.merged
+            ? t('这个分支还有改动没合并到「{branch}」，删除后这些改动会丢掉。原目录不受影响。', {
+                branch: removing.baseBranch || t('原分支'),
+              })
+            : t('改动都已经在原分支里了，删除分支和它的工作目录不会丢东西。')
       }
       onConfirm={() => removing && remove(removing)}
     />
@@ -208,6 +219,7 @@ function mergeState(item: WorktreeItem, busy: boolean): Availability {
   if (item.state !== 'active') return { ok: false, reason: t('这个分支已经删除了') }
   if (busy) return { ok: false, reason: t('正在处理这个独立分支，等它结束') }
   if (item.working) return { ok: false, reason: t('对话正在执行，等这一轮结束后再合并') }
+  if (item.unreadable) return { ok: false, reason: worktreeSummary(item) }
   if (!needsMerge(item)) return { ok: false, reason: t('这个分支没有要合回原分支的改动') }
   return { ok: true }
 }
@@ -476,7 +488,8 @@ export function DeleteTaskDialog({
     }
   }, [open, task.id])
   const left = unmergedOf(items ?? undefined)
-  const kept = (items ?? []).filter((x) => x.state === 'active' && !needsMerge(x)).length
+  const risky = riskyOf(items ?? undefined)
+  const kept = (items ?? []).filter((x) => x.state === 'active').length
   const run = async (what: 'ai' | 'delete') => {
     if (pending) return
     setPending(what)
@@ -499,7 +512,7 @@ export function DeleteTaskDialog({
       <D.Title className="text-heading font-semibold">{title}</D.Title>
       <D.Description className="mt-1.5 text-body leading-relaxed text-muted">
         {description}
-        {kept > 0 && !left.length && ` ${t('它的独立分支已经合并，恢复后照常可用。')}`}
+        {kept > 0 && !risky.length && ` ${t('它的独立分支已经合并，恢复后照常可用。')}`}
       </D.Description>
       {!items && (
         <p className="mt-3 flex items-center gap-2 text-body text-subtle">
@@ -507,14 +520,18 @@ export function DeleteTaskDialog({
           {t('正在检查独立分支…')}
         </p>
       )}
-      {left.length > 0 && (
+      {risky.length > 0 && (
         <div className="mt-3 rounded-lg bg-warning/10 px-3 py-2.5">
           <p className="flex items-center gap-1.5 text-body font-medium text-warning">
             <CircleAlert className="h-3.5 w-3.5 shrink-0" />
-            {t('有 {n} 个独立分支还没合并：删除后跟着对话进回收站，永久删除时才一起清掉', { n: left.length })}
+            {left.length === risky.length
+              ? t('有 {n} 个独立分支还没合并：删除后跟着对话进回收站，永久删除时才一起清掉', { n: risky.length })
+              : t('有 {n} 个独立分支没合并，或没查到合没合并：删除后跟着对话进回收站，永久删除时才一起清掉', {
+                  n: risky.length,
+                })}
           </p>
           <div className="mt-2 flex flex-col gap-1.5">
-            {left.map((x) => (
+            {risky.map((x) => (
               <div key={x.taskId} className="min-w-0 text-xs">
                 <div className="flex min-w-0 items-center gap-1 font-mono">
                   <span className="shrink-0 text-subtle">{x.baseBranch || 'HEAD'}</span>
