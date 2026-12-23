@@ -120,5 +120,6 @@ export async function finishChildStep(ctx: MergeCtx, parent: Task, childId: stri
       info: `没能合回子对话「${tk.title}」：${r.info}\n已经退回给它处理，它处理好会再请你收尾。`,
     }
   }
-  return afterMerged(ctx, parent, tk, req, r)
+  // 合并要好几分钟：后面要在它上面记「等父对话跑测试」，记在现在的那份上
+  return afterMerged(ctx, parent, (await readTask(sc, childId)) ?? tk, req, r)
 }

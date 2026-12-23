@@ -15,7 +15,7 @@ import { isolated } from '../helpers.ts'
 import type { TasksScope } from '../scope.ts'
 import { letterResult } from '../../../shared/children/letter.ts'
 import { childSummaryCards } from '../../../shared/summary/card.ts'
-import { readTask } from '../read.ts'
+import { freshTask, readTask } from '../read.ts'
 import type { ChildrenCtx } from './context.ts'
 import { childCountsOf } from './count.ts'
 
@@ -186,8 +186,9 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   // 随父对话（或用量上限）停下的那次 noteParent 只改计划、不发（见 noteParent 的 cascaded），留到继续后的那一封
   const sent = !(r.state === 'stopped' && (tk.stopReason === 'parent' || tk.stopReason === 'budget'))
   if (sent) {
+    // 交给父对话要等，等的时候它卡住的那一轮可能被放弃、换了一份：清在现在的那份上，不然下一封又带一遍
     const ce = sc.live.get(tk.id)
-    const cur = ce?.task ?? tk
+    const cur = freshTask(sc, tk)
     setChild(cur, { pendingReport: undefined })
     setChild(cur, { userDirect: undefined })
     // 交出去了：等它「交下一封汇报」的对话按这个时间判（shared/conv-watch/conditions.ts 的 report）

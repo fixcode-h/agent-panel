@@ -351,13 +351,16 @@ export function createFlowRuns(sc: TasksScope) {
       f.phase === 'done' ||
       (f.phase === 'cancelled' && f.pausedBy === 'user')
     if (!letter) return
-    const owner = await get(f.owner)
-    await edit(run.id, (x) => (x.flowRun!.told = f.phase))
-    if (!owner) return
-    const e = runEntry(run)!
+    // 信按这一轮收完时的样子写：下面要等读盘、写盘，等的时候用户可能又点了继续，run 会跟着变成「执行中」
+    const { phase } = f
     const last = [...run.messages].reverse().find((m) => m.error)?.text ?? ''
-    const body = flowRunLetter({ line: runLine(e), phase: f.phase, error: last, summary: f.summary })
-    if (f.phase === 'done' || f.phase === 'cancelled') settle(owner.id, run.id, f.phase === 'done')
+    const body = flowRunLetter({ line: runLine(runEntry(run)!), phase, error: last, summary: f.summary })
+    const owner = await get(f.owner)
+    await edit(run.id, (x) => {
+      if (x.flowRun!.phase === phase) x.flowRun!.told = phase
+    })
+    if (!owner) return
+    if (phase === 'done' || phase === 'cancelled') settle(owner.id, run.id, phase === 'done')
     await sc.wakeTask(owner.id, run, body, { panel: 'workflow' })
   }
 

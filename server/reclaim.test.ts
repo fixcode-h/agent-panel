@@ -49,6 +49,9 @@ const task = (id: string, extra: Record<string, unknown>) =>
     ...extra,
   })
 
+/** 执行位空着 */
+const idle = () => false
+
 /** 任务在子对话列表里会不会转圈：和界面用同一份判定。alive 是 CLI 还活着（回收 / 重启之前），默认取进程已回收的值 */
 const spins = (t: Task, alive = false) =>
   childSpinning({
@@ -78,7 +81,7 @@ test('进程已回收、状态还写着 running 的等下一句任务：收口�
   const savedAt = created.updatedAt
   assert.equal(spins(waiting, true), true, '回收前（CLI 还活着）界面把它画成在跑（等下一句 + 计划没做完）')
 
-  assert.equal(await settleReclaimed(store, waiting.id, 'presence'), true)
+  assert.equal(await settleReclaimed(store, waiting.id, 'presence', idle), true)
 
   const back = await createTaskStore().get(waiting.id)
   assert.ok(back)
@@ -107,7 +110,7 @@ test('这一轮真的在执行（working）的任务不碰', async () => {
   const store = createTaskStore()
   const running = task('still-working', { status: 'running', working: true })
   await store.create(running)
-  assert.equal(await settleReclaimed(store, running.id, 'presence'), false)
+  assert.equal(await settleReclaimed(store, running.id, 'presence', idle), false)
   const back = await createTaskStore().get(running.id)
   assert.equal(back?.status, 'running', '还在产出的任务不能被回收收口')
   assert.equal(back?.working, true)
@@ -117,7 +120,7 @@ test('已经停下的任务不覆盖原来的停止原因', async () => {
   const store = createTaskStore()
   const stopped = task('user-stopped', { status: 'stopped', stopReason: 'user' })
   await store.create(stopped)
-  assert.equal(await settleReclaimed(store, stopped.id, 'presence'), false)
+  assert.equal(await settleReclaimed(store, stopped.id, 'presence', idle), false)
   const back = await createTaskStore().get(stopped.id)
   assert.equal(back?.stopReason, 'user', '用户按的暂停不能被改成「页面切走后结束」')
 })
@@ -128,7 +131,7 @@ test('这一轮已经说完（done）、但计划没做完：回收时也收口�
   await store.create(doneUnfinished)
   assert.equal(spins(doneUnfinished, true), true, 'done + 计划没做完、CLI 还活着，界面按 unfinished 画成在跑')
 
-  assert.equal(await settleReclaimed(store, doneUnfinished.id, 'presence'), true)
+  assert.equal(await settleReclaimed(store, doneUnfinished.id, 'presence', idle), true)
 
   const back = await createTaskStore().get(doneUnfinished.id)
   assert.ok(back)
@@ -144,7 +147,26 @@ test('一轮做完了、没有挂起事项：回收不改状态（预热退出�
     plans: [{ ...halfPlan(), doneAt: at, steps: halfPlan().steps.map((s) => ({ ...s, status: 'done' })) }],
   })
   await store.create(finished)
-  assert.equal(await settleReclaimed(store, finished.id, 'presence'), false)
+  assert.equal(await settleReclaimed(store, finished.id, 'presence', idle), false)
   const back = await createTaskStore().get(finished.id)
   assert.equal(back?.status, 'done', '做完的任务切走回收后仍是 done')
+})
+
+test('读盘的时候页面又打开、预热了一个 CLI：执行位占着就不收口，不把正在预热的那一轮写成已停止', async () => {
+  const store = createTaskStore()
+  const tk = await store.create(task('reopened', { status: 'done', plans: [halfPlan()] }))
+  const live = new Set<string>()
+  const slow = {
+    ...store,
+    get: async (id: string) => {
+      const cur = await store.get(id)
+      // 预热：写着执行中，还没有 working
+      live.add(id)
+      Object.assign(tk, { status: 'running', prewarming: true })
+      return cur
+    },
+  }
+  assert.equal(await settleReclaimed(slow, tk.id, 'presence', (id) => live.has(id)), false)
+  assert.equal(tk.status, 'running')
+  assert.equal(tk.prewarming, true)
 })

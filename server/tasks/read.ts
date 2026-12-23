@@ -5,6 +5,7 @@
  * 写成只要 live、store 的普通函数，测试里的假 scope 不用跟着加成员。
  */
 import type { Task } from '../../shared/schema.ts'
+import { currentOf } from './held.ts'
 import type { TasksScope } from './scope.ts'
 
 type Reads = Pick<TasksScope, 'live' | 'store'>
@@ -26,10 +27,12 @@ export const idleTask = (sc: Pick<TasksScope, 'live'>, task: Task): Task =>
     : task
 
 /**
- * 手里的一份任务（列表、快照、调用方传进来的）换成内存里那份：在跑的以内存为准。
+ * 手里的一份任务（列表、快照、调用方传进来的）换成内存里那份：在跑的以内存为准；没在跑、手里那份是被放弃的那一轮的，
+ * 换成现在的那份（写作废的那份会被忽略）。列表里取的那份只在取出来的当下算数，等过别的事要写回的用 readTask 再取。
  * 不做 idle 纠正：调用方常常接着就地改它再落盘，纠正会换成一份拷贝，改动就丢了；只读显示的再套一层 idleTask
  */
-export const freshTask = (sc: Pick<TasksScope, 'live'>, task: Task): Task => sc.live.get(task.id)?.task ?? task
+export const freshTask = (sc: Pick<TasksScope, 'live'>, task: Task): Task =>
+  sc.live.get(task.id)?.task ?? currentOf(task)
 
 /**
  * 按 id 取要就地改的那一份：在跑的取内存那份，其余取盘上那份（store 缓存里的同一个对象），不做 idle 纠正。

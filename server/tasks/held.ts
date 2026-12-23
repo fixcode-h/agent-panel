@@ -23,6 +23,19 @@ const KEEP_FULL = 12
 const KEEP_CHARS = 16_000_000
 const KEEP_MIN = 2
 
+/** 作废的那一份 → 换上来的那一份（见 retire） */
+const successors = new WeakMap<object, Task>() // 模块状态：跟着作废的那份一起回收
+
+/**
+ * 手里这份要是已经作废了（那一轮被面板放弃，见 retire），给换上来的那一份；没作废就是它自己。
+ * 别处可能在放弃之前就取出了这个对话、正等着别的事：接着写作废的那份会被忽略，要写的就丢了
+ */
+export function currentOf(task: Task): Task {
+  let now = task
+  for (let next = successors.get(now); next; next = successors.get(now)) now = next
+  return now
+}
+
 export function createHeld(o: { evicted: (id: string) => void }) {
   /** 最近用过的在后面 */
   const full = new Map<string, Task>()
@@ -34,9 +47,6 @@ export function createHeld(o: { evicted: (id: string) => void }) {
   const gone = new FinalizationRegistry<string>((id) => {
     if (!refs.get(id)?.deref()) refs.delete(id)
   })
-  /** 已经不算数的那几份（见 retire） */
-  const retired = new WeakSet<Task>()
-
   function drop(id: string) {
     full.delete(id)
     chars -= sizes.get(id) ?? 0
@@ -93,15 +103,16 @@ export function createHeld(o: { evicted: (id: string) => void }) {
     },
     /**
      * 换成一份拷贝，原来那份从此不算数。只给「放弃卡住的执行」用（keepalive.ts 的 abandonLive）：
-     * 那一轮的引擎可能过一会儿才回过神来接着改手里的对象，新的一轮不能跟着变
+     * 那一轮的引擎可能过一会儿才回过神来接着改手里的对象，新的一轮不能跟着变。
+     * 对话已经删掉了（内存里没有它）就不放回来，不然删了的又读得出来
      */
     retire(task: Task): Task {
       const next = structuredClone(task)
-      retired.add(task)
-      put(next)
+      successors.set(task, next)
+      if (peek(task.id)) put(next)
       return next
     },
-    isRetired: (task: object) => retired.has(task as Task),
+    isRetired: (task: object) => successors.has(task),
   }
 }
 

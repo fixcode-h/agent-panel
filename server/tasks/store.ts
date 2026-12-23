@@ -12,7 +12,7 @@ import { createMessagesStates } from './messages-state.ts'
 import { type MessagesFileState, sameOnDisk, stateFromRead, writeMessagesFile } from './messages-write.ts'
 import { MSG_JSONL, MSG_LEGACY, readMessagesFile, statMessagesFile } from './messages-file.ts'
 import { oldMessagesNotice } from './messages-old.ts'
-import { createHeld, mergeInto, missingFrom } from './held.ts'
+import { createHeld, currentOf, mergeInto, missingFrom } from './held.ts'
 import { taskMark, type TaskMark } from './task-mark.ts'
 import { archiveBadMeta, rebuildMeta } from './rebuild-meta.ts'
 
@@ -568,12 +568,15 @@ export function createTaskStore() {
     },
     /**
      * 开始执行时拿这个对话在内存里的那一份（同步）：执行位和存储用同一个对象，这一轮改的和别处改的不会互相盖。
-     * 传进来的是一份拷贝时（盘上残留「执行中」被纠正过的）把它合进去，以调用方看到的为准
+     * 传进来的是一份拷贝时（盘上残留「执行中」被纠正过的）把它合进去，以调用方看到的为准；
+     * 是被放弃的那一轮的（取出来之后才放弃）就换成现在的那份，不能把作废的旧内容合回来
      */
-    own(task: Task): Task {
+    own(input: Task): Task {
+      const task = currentOf(input)
       const cur = held.use(task.id)
       if (cur) mergeInto(cur, digests.has(task.messages) ? { ...task, messages: cur.messages } : task)
-      else held.put(task)
+      // 已经删掉的不放回来，不然删了的又读得出来
+      else if (!metas || metas.has(task.id)) held.put(task)
       return cur ?? task
     },
     /** 放弃卡住的执行：内存里换成一份拷贝，那一轮手里的对象之后怎么改、怎么写回都不再算数（见 held.ts 的 retire） */

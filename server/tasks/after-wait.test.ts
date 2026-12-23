@@ -97,6 +97,8 @@ const reverted = await conv('undo-edit', changed)
 await conv('rewind-edit', changed)
 const running = await conv('rewind-busy', changed)
 await conv('model-edit')
+await conv('solve-parent')
+await conv('solve-kid', () => ({ projectId: 'solve-parent', parentTaskId: 'solve-parent' }))
 await seed.flushAll()
 
 const app = tasksApi({
@@ -211,6 +213,27 @@ test('换模型、读角色的时候改了名、置顶、又说了话：都在�
   assert.equal(tk.title, '用户改的名字')
   assert.equal(tk.pinned, true)
   assert.ok(ids(tk).includes('u2'))
+})
+
+test('点「解决」、上报父对话的时候用户又交代了一句：正在跑的这一轮不会又标成已完成', async () => {
+  const r = await between(
+    () => send('/solve-kid', 'PATCH', { resolved: true }),
+    async () => {
+      const tk = await read('solve-kid')
+      assert.equal(tk.resolved, true, '停在上报父对话那一步：已经标完成了')
+      // 新的一轮开始时做的事（见 run.ts 的 followUp）
+      Object.assign(tk, { resolved: false, working: true })
+      tk.messages.push(msg('u2', 'user'))
+    },
+  )
+  assert.equal(r.status, 200)
+  const tk = await read('solve-kid')
+  assert.equal(tk.resolved, false)
+  assert.equal(tk.working, true)
+  assert.ok(ids(tk).includes('u2'))
+  tk.working = false
+  assert.equal((await send('/solve-kid', 'PATCH', { resolved: true })).status, 200)
+  assert.equal((await read('solve-kid')).resolved, true, '这一轮结束后再点照样能标')
 })
 
 test('撤销一轮的改动时改了名、置顶、记进新消息：撤销标记和这些都在', async () => {
