@@ -53,6 +53,7 @@ export function parseQueried(q: CommandsQuery, reply: unknown): QueriedCommand[]
 // 问一次要起一个 CLI 进程（Pi 还要加载插件，几秒）：同一个目录、同样的信任选择 5 分钟内用上次的；装删插件后清掉
 const asked = createMemo<{ cli: string; cwd: string; trust?: TrustChoice }, QueriedCommand[]>({
   name: 'cli.commands',
+  label: () => t('Agent 插件带的命令'),
   keyOf: (k) => `${k.cli}\n${k.cwd}\n${k.trust ?? ''}`,
   load: (k) => ask(k.cli, k.cwd, k.trust),
   ttlMs: 5 * 60_000,

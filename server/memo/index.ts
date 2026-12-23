@@ -20,8 +20,10 @@ export interface MemoWatch {
 }
 
 export interface MemoOpts<K, V> {
-  /** 登记名（设置里显示、日志里用）：<模块>.<用途>，例如 ue.class-headers */
+  /** 登记名（日志里用，清空时按它认）：<模块>.<用途>，例如 ue.class-headers */
   name: string
+  /** 设置 →「数据」里显示的名字：写清记的是什么（用 t()，按现在的界面语言取）；不给就显示登记名 */
+  label?: () => string
   load: (key: K) => Promise<V>
   keyOf?: (key: K) => string
   /** 多久后过期；不给就一直有效（直到依赖的文件变了或被清掉） */
@@ -49,13 +51,14 @@ export interface Memo<K, V> {
 
 interface Registered {
   name: string
+  label?: () => string
   size: () => number
   clear: () => void
 }
 const registry = new Map<string, Registered>() // 模块状态：登记表，进程里的缓存都在这
 
 export function memoStats() {
-  return [...registry.values()].map((r) => ({ name: r.name, size: r.size() }))
+  return [...registry.values()].map((r) => ({ name: r.name, ...(r.label && { label: r.label() }), size: r.size() }))
 }
 
 export function clearMemos(name?: string) {
@@ -134,6 +137,6 @@ export function createMemo<K, V>(o: MemoOpts<K, V>): Memo<K, V> {
     },
     size: () => entries.size,
   }
-  registry.set(o.name, { name: o.name, size: memo.size, clear: () => memo.invalidate() })
+  registry.set(o.name, { name: o.name, label: o.label, size: memo.size, clear: () => memo.invalidate() })
   return memo
 }

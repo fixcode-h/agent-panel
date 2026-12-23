@@ -42,6 +42,9 @@ test('过期后重算；登记表能看到、能清空', async () => {
     memoStats().find((s) => s.name === 'test.ttl'),
     { name: 'test.ttl', size: 1 },
   )
+  // 起了名字的带上：设置页显示它，不显示 cli.commands 这种登记名
+  createMemo<string, number>({ name: 'test.label', label: () => '测试用的', load: async () => 1 })
+  assert.equal(memoStats().find((s) => s.name === 'test.label')?.label, '测试用的')
   clearMemos('test.ttl')
   assert.equal(m.size(), 0)
 })

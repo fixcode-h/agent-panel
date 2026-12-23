@@ -117,6 +117,7 @@ async function rawCommands(cli: string, cwd: string): Promise<Found[]> {
 // Codex 列 Skill 要起一次 app-server：短时间内的重复查询用缓存（面板派生缓存，ADR 0074）
 const found = createMemo<{ cli: string; cwd: string; trust?: TrustChoice }, Found[]>({
   name: 'slash.commands',
+  label: () => t('「/」菜单里的命令和 Skill'),
   keyOf: (k) => `${k.cli}\n${k.cwd}\n${k.trust ?? ''}`,
   load: (k) => collect(k.cli, k.cwd, k.trust),
   ttlMs: 30_000,

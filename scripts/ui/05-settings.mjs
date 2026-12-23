@@ -603,20 +603,20 @@ const shard = async ({ base, page, check, errors, settle, sendNew, api }) => {
   await p.getByRole('button', { name: '数据', exact: true }).click()
   await check(p, '设置-数据', ['内存', 'AI 分析', '每 30 秒采样一次', '最近一次采样'])
   // 缓存（ADR 0074）：每份一行、各几项；单独清空后那一行变 0 项且按钮变灰，全部清空后都是 0 项
-  // 先真的查一次斜杠命令，「slash.commands」这份缓存里才有一项可清（页面按打开时的状态列，重新进一次这一页）
+  // 先真的查一次斜杠命令，「/」菜单这份缓存里才有一项可清（页面按打开时的状态列，重新进一次这一页）
   await api.call('GET', '/clis/claude/commands')
   await p.getByRole('button', { name: '常规', exact: true }).click()
   await p.getByRole('button', { name: '数据', exact: true }).click()
-  await check(p, '设置-数据-缓存', ['内存缓存', 'cli.commands', 'slash.commands', '全部清空'])
+  await check(p, '设置-数据-缓存', ['内存缓存', 'Agent 插件带的命令', '「/」菜单里的命令和 Skill', '全部清空'])
   {
-    const row = p.getByText('slash.commands', { exact: true }).locator('xpath=..')
+    const row = p.getByText('「/」菜单里的命令和 Skill', { exact: true }).locator('xpath=..')
     await row.getByRole('button', { name: '清空' }).click()
     await p.getByText('已清空，下次用到时重算').first().waitFor()
     if (!(await row.getByRole('button', { name: '清空' }).isDisabled()))
       errors.push('设置-数据-缓存：清空一行之后这一行应该是 0 项、按钮变灰')
     await p.getByRole('button', { name: '全部清空' }).click()
     await p.getByText('已清空全部缓存，下次用到时重算').first().waitFor()
-    const left = await p.getByText('slash.commands', { exact: true }).locator('xpath=..').textContent()
+    const left = await p.getByText('「/」菜单里的命令和 Skill', { exact: true }).locator('xpath=..').textContent()
     if (!left?.includes('0 项')) errors.push(`设置-数据-缓存：全部清空后应该都是 0 项，实际「${left}」`)
   }
   // 清理：对话工作目录（回收站的那行不能清）、失效的独立分支、构建产物

@@ -5,7 +5,8 @@ import { z } from 'zod'
 import { endpoint } from './define.ts'
 
 export const MemoOverview = z.object({
-  caches: z.array(z.object({ name: z.string(), size: z.number() })),
+  /** label：给人看的名字；没起的（老插件的）只有登记名 */
+  caches: z.array(z.object({ name: z.string(), label: z.string().optional(), size: z.number() })),
   /** 现在开着几个系统目录监听 */
   watches: z.number(),
 })

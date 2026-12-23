@@ -24,6 +24,7 @@ const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n))
  * 面板进程和子进程的内存曲线（设置 →「数据」）。
  * 数据全部来自服务端定时采样：这里只负责画和拖动时间窗口，不会自己造点。
  * 右键按住左右拖动平移时间轴（看更早的采样），拖回最右边或点「回到最新」恢复跟随。
+ * 两条线用上下文用量那组分类色（蓝、橙），不用 accent / focus：好几套配色里 focus 就等于 accent，两条线会是同一个颜色
  */
 export function MemoryChart({ samples }: { samples: MemorySample[] }) {
   const latest = samples.length ? Date.parse(samples[samples.length - 1].at) : Date.now()
@@ -103,11 +104,11 @@ export function MemoryChart({ samples }: { samples: MemorySample[] }) {
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-3 text-xs text-subtle">
         <span className="flex items-center gap-1.5">
-          <span className="h-[2px] w-4 rounded-full bg-accent" />
+          <span className="h-[2px] w-4 rounded-full bg-ctx-messages" />
           {t('面板')}
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="h-[2px] w-4 rounded-full bg-focus" />
+          <span className="h-[2px] w-4 rounded-full bg-ctx-tools" />
           {t('进程')}
           {!hasChild && <span className="text-warning">{t('未采集')}</span>}
         </span>
@@ -152,7 +153,7 @@ export function MemoryChart({ samples }: { samples: MemorySample[] }) {
               key={`p${i}`}
               points={p}
               fill="none"
-              stroke="var(--accent)"
+              stroke="var(--ctx-messages)"
               strokeWidth={1.6}
               strokeLinejoin="round"
             />
@@ -162,15 +163,15 @@ export function MemoryChart({ samples }: { samples: MemorySample[] }) {
               key={`c${i}`}
               points={p}
               fill="none"
-              stroke="var(--focus)"
+              stroke="var(--ctx-tools)"
               strokeWidth={1.6}
               strokeLinejoin="round"
             />
           ))}
           {last && (
             <>
-              <circle cx={x(last.at)} cy={y(last.rss)} r={3} fill="var(--accent)" />
-              {last.child !== null && <circle cx={x(last.at)} cy={y(last.child)} r={3} fill="var(--focus)" />}
+              <circle cx={x(last.at)} cy={y(last.rss)} r={3} fill="var(--ctx-messages)" />
+              {last.child !== null && <circle cx={x(last.at)} cy={y(last.child)} r={3} fill="var(--ctx-tools)" />}
             </>
           )}
           <text x={4} y={14} className="fill-subtle" fontSize={13}>

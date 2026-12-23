@@ -8,6 +8,7 @@ import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { getCli } from '../shared/clis.ts'
 import { CliContextBase } from '../shared/context-breakdown.ts'
+import { t } from '../shared/i18n.ts'
 import type { SessionInfo, Task } from '../shared/schema.ts'
 import { expandHome, listSkills } from './cli/extras.ts'
 import { gitRun } from './exec/git.ts'
@@ -20,6 +21,7 @@ const DOC_READ_MAX = 512 * 1024
 /** Skill 列表要起 CLI（Codex 走 app-server）或扫目录：同一个 CLI + 目录一分钟内复用 */
 const skills = createMemo<{ cli: string; cwd: string }, { name: string; chars: number }[]>({
   name: 'session-bar.skills',
+  label: () => t('会话栏里 Skill 占的上下文'),
   keyOf: (k) => `${k.cli}\n${k.cwd}`,
   // CLI 只把 Skill 的名字和描述放进上下文，正文用到时才读
   load: (k) =>
