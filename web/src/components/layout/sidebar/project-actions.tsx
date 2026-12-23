@@ -9,7 +9,7 @@ import { useLiveOf } from '@/lib/live/store'
 import { api } from '@/lib/api'
 import { toast } from '@/lib/toast'
 import { ConfirmDialog } from '@/components/ui/dialog'
-import { unmergedOf } from '@/components/tasks/Worktrees'
+import { riskyOf } from '@/components/tasks/Worktrees'
 
 /** 菜单项的形状：右键菜单（ContextMenuItem）和「更多」菜单（MenuItem）都能接 */
 type ItemComp = ComponentType<{ onSelect?: () => void; disabled?: boolean; danger?: boolean; children: ReactNode }>
@@ -67,9 +67,9 @@ export function useProjectActions(recent: Task[]) {
     for (const tk of list) {
       try {
         if (action === 'delete') {
-          // 有没合并的独立分支的对话不在一键清理里删，免得改动悄悄丢掉；要删就单独删，会先警告
+          // 有没合并（或没查到合没合）的独立分支的对话不在一键清理里删，免得改动悄悄丢掉；要删就单独删，会先警告
           const wts = await api.taskWorktrees(tk.id).catch(() => ({ items: [] }))
-          if (unmergedOf(wts.items).length) {
+          if (riskyOf(wts.items).length) {
             kept++
             continue
           }

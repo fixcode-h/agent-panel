@@ -1,16 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from '@/lib/toast'
-import { Download, FolderOpen, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react'
-import { DATA_KINDS, EXPORTABLE_KINDS, type ClearableKind, type DataKind, type DataUsage } from '@shared/data'
+import { FolderOpen, RefreshCw, Trash2 } from 'lucide-react'
+import { DATA_KINDS, type ClearableKind, type DataKind, type DataUsage } from '@shared/data'
 import { MEMORY_ASK, MEMORY_TOPIC, formatBytes, formatSampleTime, formatUptime, memoryReport } from '@shared/memory'
-import { pad2 } from '@shared/datetime'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useData } from '@/lib/data'
 import type { FixIssue } from '@/lib/ai-fix'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Select } from '@/components/ui/input'
 import { AiFixButton } from '@/components/ui/ai-fix'
 import { Card } from '@/components/ui/card'
@@ -21,6 +19,7 @@ import { CleanupSection } from '@/components/settings/CleanupSection'
 import { KeepAliveList } from '@/components/settings/KeepAliveList'
 import { StaleProcesses } from '@/components/settings/StaleProcesses'
 import { TaskDiskUsage } from '@/components/settings/TaskDiskUsage'
+import { DataTransfer } from '@/components/settings/DataTransfer'
 import { FileIndexData } from '@/components/settings/FileIndexData'
 import { MemoData } from '@/components/settings/MemoData'
 import { t } from '@shared/i18n'
@@ -33,12 +32,8 @@ export function DataSection() {
   const [usage, setUsage] = useState<DataUsage>()
   const [loading, setLoading] = useState(false)
   const [clearing, setClearing] = useState<ClearableKind | null>(null)
-  const [picked, setPicked] = useState<DataKind[]>(['config', 'projects', 'tasks'])
   // 对话占用里删掉的进了回收站，换个 key 让回收站重新读
   const [trashKey, setTrashKey] = useState(0)
-  const [importing, setImporting] = useState<{ name: string; data: any } | null>(null)
-  const [busy, setBusy] = useState(false)
-  const file = useRef<HTMLInputElement>(null)
   const { settings, setSettings } = useData()
   /** 内存采样定时刷新失败的原因：显示出来，不悄悄一直重试 */
   const [memoryError, setMemoryError] = useState('')
@@ -123,59 +118,6 @@ export function DataSection() {
       toast.error((e as Error).message)
     } finally {
       setClearing(null)
-    }
-  }
-
-  const exportData = async () => {
-    setBusy(true)
-    try {
-      const data = await api.exportData(picked)
-      const blob = new Blob([JSON.stringify(data)], { type: 'application/json' })
-      const a = document.createElement('a')
-      const d = new Date()
-      const stamp = `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`
-      a.href = URL.createObjectURL(blob)
-      a.download = `agent-panel-${t('数据')}-${stamp}.json`
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(a.href), 2000)
-      const skipped = (data as { skipped?: string[] }).skipped ?? []
-      if (skipped.length)
-        toast.warning(
-          t('{n} 个文件导出时正在写入或刚被删除，没放进备份：{files}', {
-            n: skipped.length,
-            files: skipped.slice(0, 3).join('、'),
-          }),
-        )
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const pickFile = async (f: File | undefined) => {
-    if (!f) return
-    try {
-      const data = JSON.parse(await f.text())
-      if (data?.app !== 'agent-panel' || !Array.isArray(data.kinds)) throw new Error(t('不是 Agent 面板导出的数据文件'))
-      setImporting({ name: f.name, data })
-    } catch (e) {
-      toast.error(e instanceof SyntaxError ? t('文件不是有效的 JSON') : (e as Error).message)
-    }
-  }
-
-  const importData = async () => {
-    if (!importing) return
-    setBusy(true)
-    try {
-      const r = await api.importData(importing.data)
-      toast.success(t('已导入 {n} 个文件，正在刷新', { n: r.files }))
-      setTimeout(() => location.reload(), 600)
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy(false)
-      setImporting(null)
     }
   }
 
@@ -375,42 +317,7 @@ export function DataSection() {
         <StaleProcesses />
       </section>
 
-      <section className="flex flex-col gap-3">
-        <h3 className="text-body font-semibold">{t('迁移')}</h3>
-        <p className="text-body leading-relaxed text-subtle">
-          {t('导出成一个文件，在另一台电脑的设置里导入。导入时，文件里包含的每类数据会整体替换掉这里现有的。')}
-        </p>
-        <div className="flex flex-wrap gap-x-6 gap-y-2.5">
-          {EXPORTABLE_KINDS.map((k) => (
-            <Checkbox
-              key={k.id}
-              checked={picked.includes(k.id)}
-              onChange={(v) => setPicked((p) => (v ? [...p, k.id] : p.filter((x) => x !== k.id)))}
-              label={`${k.label}${of(k.id) ? ` · ${size(of(k.id)!.bytes)}` : ''}`}
-            />
-          ))}
-        </div>
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={exportData} disabled={busy || !picked.length}>
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-            {t('导出数据')}
-          </Button>
-          <Button variant="secondary" onClick={() => file.current?.click()} disabled={busy}>
-            <Upload className="h-3.5 w-3.5" />
-            {t('导入数据')}
-          </Button>
-          <input
-            ref={file}
-            type="file"
-            accept="application/json,.json"
-            hidden
-            onChange={(e) => {
-              void pickFile(e.target.files?.[0])
-              e.target.value = ''
-            }}
-          />
-        </div>
-      </section>
+      <DataTransfer bytes={(k) => of(k)?.bytes} />
 
       {/* 清理：对话工作目录、失效的独立分支、构建产物（都在末尾，不挤在占用表和迁移之间） */}
       <CleanupSection onCleared={load} />
@@ -431,20 +338,6 @@ export function DataSection() {
                   : t('会删除下载的更新包和损坏文件的备份。')
         }
         onConfirm={() => clearing && clear(clearing)}
-      />
-      <ConfirmDialog
-        open={!!importing}
-        onOpenChange={(o) => !o && setImporting(null)}
-        title={t('导入数据？')}
-        description={
-          importing
-            ? t('「{name}」包含：{kinds}。这些数据会整体替换成文件里的，导入后页面会刷新。', {
-                name: importing.name,
-                kinds: (importing.data.kinds as DataKind[]).map(label).join(t('、')),
-              })
-            : ''
-        }
-        onConfirm={importData}
       />
     </div>
   )

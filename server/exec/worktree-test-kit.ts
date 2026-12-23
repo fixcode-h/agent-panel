@@ -49,9 +49,9 @@ export const {
   removeWorktree,
   spareFilling,
   sweepWorktrees,
-  worktreeStatus,
   WORKTREES_DIR,
 } = await import('./worktree.ts')
+export const { worktreeStatus } = await import('./worktree-status.ts')
 
 /**
  * 子进程的 git 不能继承 GIT_DIR / GIT_WORK_TREE：在 WSL 里带这两个变量跑测试时，

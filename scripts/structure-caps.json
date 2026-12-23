@@ -37,7 +37,7 @@
     "web/src/components/settings/CleanupSection.tsx::CleanupSection": 330,
     "web/src/components/settings/CliSection.tsx::CliSection": 510,
     "web/src/components/settings/ComponentsSection.tsx::ComponentsSection": 480,
-    "web/src/components/settings/DataSection.tsx::DataSection": 440,
+    "web/src/components/settings/DataSection.tsx::DataSection": 340,
     "web/src/components/settings/IntegrationsSection.tsx::IntegrationsSection": 340,
     "web/src/components/settings/MarkdownSection.tsx::MarkdownSection": 340,
     "web/src/components/settings/UpdateSection.tsx::UpdateSection": 340,

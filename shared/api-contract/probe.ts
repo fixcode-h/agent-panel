@@ -303,6 +303,7 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   await hit(D.usage)
   await hit(D.memory)
   await hit(D.cleanup)
+  await hit(D.imports)
   await hit(D.worktrees)
   await hit(D.export, { query: { kinds: 'config' } })
 

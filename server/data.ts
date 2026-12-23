@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { Hono } from 'hono'
 import { z } from 'zod'
@@ -7,6 +7,8 @@ import { dataContract } from '../shared/api-contract/data.ts'
 import { Settings } from '../shared/schema.ts'
 import { migrateRemovedClis } from '../shared/settings.ts'
 import { CACHE_DIR, DATA_DIR, resetCaches } from './store.ts'
+import { MAX_BACKUP_CHARS, exportTooBig, isTooLong, tooBigText } from './backup/export-size.ts'
+import { ImportError, importFiles, importRecords, importsSeen } from './backup/import.ts'
 import { getSettings } from './settings.ts'
 import { MIN_DATA_VERSION, runMigrations } from './migrations/index.ts'
 import type { MemorySampler } from './memory.ts'
@@ -118,9 +120,12 @@ function allowed(rel: string, kinds: DataKind[]) {
   return kinds.some((k) => PATHS[k].some((p) => norm === p || norm.startsWith(p + '/')))
 }
 
-export function dataApi(deps: { running: () => number; memory: MemorySampler }) {
+export function dataApi(deps: { running: () => number; memory: MemorySampler; maxBackupChars?: number }) {
   const routes = new Hono()
-  const busy = () => (deps.running() ? t('有任务正在执行，等它们结束后再操作') : '')
+  const running = () => (deps.running() ? t('有任务正在执行，等它们结束后再操作') : '')
+  /** 正在导入：换目录的过程中不能再来一次导入或清理 */
+  let importing = false
+  const busy = () => (importing ? t('正在导入数据，等它完成后再操作') : running())
 
   routes.get('/', async (c) => {
     const kinds = await Promise.all(
@@ -194,29 +199,49 @@ export function dataApi(deps: { running: () => number; memory: MemorySampler }) 
   routes.get('/export', async (c) => {
     const kinds = (c.req.query('kinds') ?? '').split(',').filter(canExport)
     if (!kinds.length) return c.json({ error: t('请选择要导出的数据') }, 400)
-    const { files: out, skipped } = await readBackupFiles(
-      (await Promise.all(kinds.map(kindFiles))).flat().map((f) => f.rel),
+    const list = await Promise.all(
+      kinds.map(async (kind) => ({ kind, files: (await kindFiles(kind)).filter((f) => !f.rel.endsWith('.tmp')) })),
     )
-    if (out['settings.json']) {
-      const clean = withoutSecrets(out['settings.json'])
-      if (clean) out['settings.json'] = clean
-      else {
-        delete out['settings.json']
-        skipped.push('settings.json')
+    const max = deps.maxBackupChars ?? MAX_BACKUP_CHARS
+    const big = exportTooBig(list, DATA_DIR, max)
+    if (big) return c.json({ error: big }, 413)
+    try {
+      const { files: out, skipped } = await readBackupFiles(list.flatMap((k) => k.files.map((f) => f.rel)))
+      if (out['settings.json']) {
+        const clean = withoutSecrets(out['settings.json'])
+        if (clean) out['settings.json'] = clean
+        else {
+          delete out['settings.json']
+          skipped.push('settings.json')
+        }
       }
+      const backup: z.infer<typeof Backup> = {
+        app: 'agent-panel',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        kinds,
+        files: out,
+        ...(skipped.length && { skipped }),
+      }
+      return c.json(backup)
+    } catch (e) {
+      // 算完大小到真正拼起来之间文件又变大了：说法和上面算出来的一样
+      if (!isTooLong(e)) throw e
+      return c.json({ error: tooBigText(list, DATA_DIR) }, 413)
     }
-    const backup: z.infer<typeof Backup> = {
-      app: 'agent-panel',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      kinds,
-      files: out,
-      ...(skipped.length && { skipped }),
-    }
-    return c.json(backup)
   })
 
-  // 导入：备份里包含的每类数据整体替换成备份里的
+  // 正在换的那次不算「没换回来」，等它换完再说
+  routes.get('/imports', async (c) => {
+    const items = await importRecords()
+    return c.json({ items: importing ? items.filter((i) => i.state !== 'stuck') : items })
+  })
+  routes.post('/imports/seen', async (c) => {
+    await importsSeen()
+    return c.json({ ok: true })
+  })
+
+  // 导入：备份里包含的每类数据整体替换成备份里的，换下来的旧数据留在 backup/import-<时间>/
   routes.post('/import', async (c) => {
     const p = Backup.safeParse(await c.req.json().catch(() => null))
     if (!p.success) return c.json({ error: t('不是 Agent 面板导出的数据文件') }, 400)
@@ -229,6 +254,8 @@ export function dataApi(deps: { running: () => number; memory: MemorySampler }) 
     for (const rel of Object.keys(fs)) if (rel === 'chats' || rel.startsWith('chats/')) delete fs[rel]
     const bad = Object.keys(fs).find((r) => !allowed(r, kinds))
     if (bad) return c.json({ error: t('数据文件里有不认识的路径：{path}', { path: bad }) }, 400)
+    // 没有能导入的类别：什么都不换，也不建一份空的旧数据把真的那几份挤掉
+    if (!kinds.length) return c.json({ ok: true, kinds, files: 0, dir: '' })
     // 导出时去掉了隧道 token：导入时沿用本机现有的，免得导入后隧道连不上
     if (fs['settings.json']) {
       try {
@@ -241,22 +268,31 @@ export function dataApi(deps: { running: () => number; memory: MemorySampler }) 
         // 不是合法的 JSON：按没有处理
       }
     }
-    for (const k of kinds) for (const r of PATHS[k]) await rm(path.join(DATA_DIR, r), { recursive: true, force: true })
-    const root = path.resolve(DATA_DIR)
-    for (const [rel, b64] of Object.entries(fs)) {
-      const full = path.resolve(root, ...rel.split('/'))
-      // 第二道：不管上面的路径校验漏了什么写法，落盘位置必须在数据目录里
-      if (!full.startsWith(root + path.sep))
-        return c.json({ error: t('数据文件里有不认识的路径：{path}', { path: rel }) }, 400)
-      await mkdir(path.dirname(full), { recursive: true })
-      // 设置里有密钥：和平时一样只给本人读写（0600），导入不能把权限放宽
-      await writeFile(full, Buffer.from(b64, 'base64'), rel === 'settings.json' ? { mode: 0o600 } : undefined)
+    // 上面读设置要等一下，这期间可能又来了一个导入
+    if (busy()) return c.json({ error: busy() }, 409)
+    importing = true
+    try {
+      const dir = await importFiles({
+        kinds,
+        paths: kinds.flatMap((k) => PATHS[k]),
+        files: fs,
+        // 设置里有密钥：和平时一样只给本人读写（0600），导入不能把权限放宽
+        mode: (rel) => (rel === 'settings.json' ? 0o600 : undefined),
+        blocked: running,
+        // 备份可能是旧版本导出的（备份里不带数据版本）：从最低升级起点（v0.29.150）起把迁移再跑一遍（迁移都是幂等的），
+        // 再让集合重新读。更早导出的备份要先导进一个中间版本的面板
+        after: async () => {
+          const { failed } = await runMigrations({ from: MIN_DATA_VERSION })
+          if (failed) throw new Error(t('备份里的旧格式没转换成（{name}）：{error}', failed))
+        },
+      })
+      return c.json({ ok: true, kinds, files: Object.keys(fs).length, dir })
+    } catch (e) {
+      if (!(e instanceof ImportError)) throw e
+      return c.json({ error: e.message }, e.status)
+    } finally {
+      importing = false
     }
-    // 备份可能是旧版本导出的（备份里不带数据版本）：从最低升级起点（v0.29.150）起把迁移再跑一遍（迁移都是幂等的），
-    // 再让集合重新读。更早导出的备份要先导进一个中间版本的面板
-    await runMigrations({ from: MIN_DATA_VERSION })
-    resetCaches()
-    return c.json({ ok: true, kinds, files: Object.keys(fs).length })
   })
 
   return routes

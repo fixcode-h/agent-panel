@@ -9,7 +9,8 @@ import {
   type ChildHold,
 } from '../../../shared/task.ts'
 import type { Task } from '../../../shared/schema.ts'
-import { releaseWorktree, worktreeStatus } from '../../exec/worktree.ts'
+import { releaseWorktree } from '../../exec/worktree.ts'
+import { statusUnknownText, worktreeStatus } from '../../exec/worktree-status.ts'
 import { integrateBranch, type IntegrateResult } from '../../exec/worktree-integrate.ts'
 import { log } from '../../log.ts'
 import { t } from '../../../shared/i18n.ts'
@@ -151,8 +152,17 @@ export async function advanceChildTo(
   if (isolated(tk)) {
     const project = await sc.deps.projects.get(tk.projectId)
     // 合没合回去要问 git：分支被删、目录被手动清理过时任务上记的 state 不可信
-    const st = project ? await worktreeStatus(project.path, tk.worktree!).catch(() => null) : null
-    if (!st?.merged) {
+    let error = project ? '' : t('任务所属的项目已经不存在')
+    const st = project
+      ? await worktreeStatus(project.path, tk.worktree!).catch((e: Error) => {
+          error = e.message
+          log.warn('task', '查不出子对话的独立分支合没合回', { task: childId, error })
+          return null
+        })
+      : null
+    // git 没读出来就是不知道：不标完成也不删，但也不把已经完成的改回未完成（一次超时不该让父对话再收一遍）
+    if (!st) return { holds: ['unmerged'], info: statusUnknownText(error) }
+    if (!st.merged) {
       // 分支上还有没合回原分支的改动：不能标完成，也不能删（删了改动就没了）
       if (tk.resolved) {
         tk.resolved = false
@@ -163,15 +173,13 @@ export async function advanceChildTo(
       }
       return {
         holds: ['unmerged'],
-        info: st
-          ? t(
-              '这个子对话的独立分支还有没合回原分支的改动（{n} 个提交、{d} 个未提交的文件）：先合并或删除分支，再标记完成',
-              {
-                n: st.ahead,
-                d: st.dirty,
-              },
-            )
-          : t('查不到这个子对话独立分支的状态（git 没读出来）：先确认分支已经合并，再标记完成'),
+        info: t(
+          '这个子对话的独立分支还有没合回原分支的改动（{n} 个提交、{d} 个未提交的文件）：先合并或删除分支，再标记完成',
+          {
+            n: st.ahead,
+            d: st.dirty,
+          },
+        ),
       }
     }
   }

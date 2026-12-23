@@ -4,7 +4,8 @@ import { Task, type Project } from '../../shared/schema.ts'
 import { childHoldsOf } from '../../shared/task.ts'
 import { cancelWait } from '../exec/steering.ts'
 import { CHATS_DIR } from '../store.ts'
-import { mergeSidesText, mergeWorktree, removeWorktree, worktreeStatus } from '../exec/worktree.ts'
+import { mergeSidesText, mergeWorktree, removeWorktree } from '../exec/worktree.ts'
+import { worktreeStatus } from '../exec/worktree-status.ts'
 import { rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -57,7 +58,15 @@ export function registerWorktreeRoutes(s: TasksScope) {
     const items = await Promise.all(
       list.map(async (x) => {
         const wt = x.worktree!
-        const st = project && wt.state === 'active' ? await worktreeStatus(project.path, wt).catch(() => null) : null
+        // 查不出来（git 报错、超时）不当成已合并，也不让整个列表失败：这一行带上原因，界面照实说
+        let unreadable = ''
+        const st =
+          project && wt.state === 'active'
+            ? await worktreeStatus(project.path, wt).catch((e: Error) => {
+                unreadable = e.message
+                return null
+              })
+            : null
         return {
           taskId: x.id,
           title: x.title,
@@ -75,6 +84,7 @@ export function registerWorktreeRoutes(s: TasksScope) {
           ahead: st?.ahead ?? 0,
           dirty: st?.dirty ?? 0,
           merged: st ? st.merged : wt.state === 'merged',
+          unreadable: unreadable || undefined,
           // 已经合回去了却还留着目录（计划、后台命令、提问、这一轮还没完）：把原因带到分支状态行上
           holds:
             x.id === id

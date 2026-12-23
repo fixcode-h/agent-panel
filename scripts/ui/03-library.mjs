@@ -160,7 +160,7 @@ async function seedLibrary(api) {
     ],
   ]
   for (const [name, server, clis, activation] of servers)
-    await api.call('PUT', `/mcp-tools/${name}`, { server: { ...server, name }, clis, activation })
+    await api.call('PUT', `/mcp-tools/${name}`, { mode: 'create', server: { ...server, name }, clis, activation })
   const claudeJson = path.join(home, '.claude.json')
   const cfg = existsSync(claudeJson) ? JSON.parse(readFileSync(claudeJson, 'utf8')) : {}
   cfg.mcpServers = { ...cfg.mcpServers, sentry: { type: 'http', url: 'https://mcp.sentry.dev/mcp' } }

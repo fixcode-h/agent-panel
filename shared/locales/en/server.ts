@@ -29,6 +29,24 @@ export const EN_SERVER: Record<string, string> = {
   请选择要导出的数据: 'Select data to export',
   '不是 Agent 面板导出的数据文件': 'Not a data file exported from Agent Panel',
   '数据文件里有不认识的路径：{path}': 'Unrecognized path in data file: {path}',
+  '正在导入数据，等它完成后再操作': 'An import is in progress. Try again when it finishes.',
+  '备份文件里「{path}」的内容不完整，没有导入，现有的数据没有变':
+    '"{path}" in the backup file is incomplete. Nothing was imported and your data is unchanged.',
+  '「{path}」没有写完整（应有 {want} 字节，实际 {got}）':
+    '"{path}" was not fully written (expected {want} bytes, got {got})',
+  '{error}（数据目录里的文件正被占用，关掉还在跑的后台命令、Agent 进程和打开着的文件再试）':
+    '{error} (a file in the data folder is in use; close running background commands, agent processes and open files, then try again)',
+  '上次导入没做完，原来的数据还在 {dir}。先重启面板换回来，再导入':
+    'The last import did not finish and your original data is still in {dir}. Restart the panel to put it back, then import.',
+  '没有导入，现有的数据没有变：{error}': 'Nothing was imported and your data is unchanged: {error}',
+  '导入失败，已经换回原来的数据：{error}': 'Import failed and your original data was put back: {error}',
+  '导入失败：{error}。原来的数据也没能换回来（{rollback}），都还在 {dir}，重启面板会再换一次':
+    'Import failed: {error}. Your original data could not be put back either ({rollback}). It is all still in {dir}; restarting the panel tries again.',
+  '备份里的旧格式没转换成（{name}）：{error}': 'Could not convert the old format in the backup ({name}): {error}',
+  '{kind}有 {size}，一个备份文件最多装 {max}，装不下。请退出面板后直接复制整个数据目录：{dir}':
+    '{kind} is {size}, but a backup file holds at most {max}. Quit the panel and copy the whole data folder instead: {dir}',
+  '选的数据一共 {size}（{kinds}），一个备份文件最多装 {max}。请分几次导出，每次少选几类；单独一类就超过的，退出面板后直接复制整个数据目录：{dir}':
+    'The selected data is {size} in total ({kinds}), but a backup file holds at most {max}. Export in several goes with fewer kinds each time; if a single kind is over the limit, quit the panel and copy the whole data folder instead: {dir}',
 
   // 检测 / 模型列表
   检测超时: 'Detection timed out',

@@ -1,27 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { toast } from '@/lib/toast'
-import {
-  ArrowRightToLine,
-  CircleAlert,
-  CircleCheck,
-  Globe,
-  Loader2,
-  Pencil,
-  Plus,
-  Terminal,
-  Trash2,
-  Wand2,
-  Zap,
-} from 'lucide-react'
-import { McpServer, type McpEntry, type McpOverview, type McpTestResult } from '@shared/library'
+import { ArrowRightToLine, CircleAlert, Globe, Loader2, Pencil, Plus, Terminal, Trash2 } from 'lucide-react'
+import type { McpEntry, McpOverview } from '@shared/library'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
-import { joinArgs, splitArgs } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { ConfirmDialog } from '@/components/ui/dialog'
-import { Input, Textarea } from '@/components/ui/input'
-import { Modal } from '@/components/ui/modal'
 import { Segmented } from '@/components/ui/segmented'
 import { Switch } from '@/components/ui/switch'
 import { Card } from '@/components/ui/card'
@@ -29,26 +13,9 @@ import { Badge } from '@/components/ui/badge'
 import { EmptyPanel } from '@/components/ui/empty-panel'
 import { CliTag } from '@/components/library/parts'
 import { AssistDialog } from '@/components/assist/LazyAssistDialog'
-import { McpJsonFill } from '@/components/library/McpJsonFill'
-import type { McpDraft } from '@shared/mcp-json'
 import { isPluginEntry } from '@shared/mcp-library/plugin-entry'
-
-/** 「键=值」一行一个 */
-const toLines = (r: Record<string, string>, sep: string) =>
-  Object.entries(r)
-    .map(([k, v]) => `${k}${sep}${v}`)
-    .join('\n')
-const fromLines = (s: string, sep: string) =>
-  Object.fromEntries(
-    s
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .map((l) => {
-        const i = l.indexOf(sep)
-        return i < 0 ? [l, ''] : [l.slice(0, i).trim(), l.slice(i + sep.length).trim()]
-      }),
-  )
+import { McpEntryDialog, type McpDiagnose } from './McpEntryDialog'
+import { mcpSummary } from './mcp-form'
 
 /**
  * 你装的 MCP 工具：列表、开关、增删改。面板里装的存面板的库，启动 Agent 时带过去（ADR 0104 三期）；
@@ -84,7 +51,7 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
 
   const toggle = async (s: McpEntry, cli: string, on: boolean) => {
     try {
-      setData(await api.saveMcpTool(s, on ? [...s.clis, cli] : s.clis.filter((c) => c !== cli)))
+      setData(await api.saveMcpTool('update', s, on ? [...s.clis, cli] : s.clis.filter((c) => c !== cli)))
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -130,8 +97,8 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
                     </Badge>
                   )}
                 </p>
-                <p className="truncate font-mono text-footnote text-muted" title={summary(s)}>
-                  {summary(s)}
+                <p className="truncate font-mono text-footnote text-muted" title={mcpSummary(s)}>
+                  {mcpSummary(s)}
                 </p>
                 <ScopeNote entry={s} data={data} />
               </div>
@@ -267,8 +234,7 @@ function ScopeNote({ entry, data }: { entry: McpEntry; data: McpOverview }) {
   )
 }
 
-const summary = (s: McpServer) => (s.transport === 'http' ? s.url : `${s.command} ${joinArgs(s.args)}`.trim())
-
+/** 「MCP 工具」页的编辑弹窗：比共用的多一项「生效范围」，AI 排查在弹窗上面直接聊、修好了填回来 */
 function EditDialog({
   entry,
   data,
@@ -280,270 +246,73 @@ function EditDialog({
   onClose: () => void
   onSaved: (d: McpOverview) => void
 }) {
-  const [name, setName] = useState(entry?.name ?? '')
-  const [transport, setTransport] = useState<'stdio' | 'http'>(entry?.transport ?? 'stdio')
-  const [command, setCommand] = useState(entry?.command ?? '')
-  const [args, setArgs] = useState(joinArgs(entry?.args ?? []))
-  const [env, setEnv] = useState(toLines(entry?.env ?? {}, '='))
-  const [url, setUrl] = useState(entry?.url ?? '')
-  const [headers, setHeaders] = useState(toLines(entry?.headers ?? {}, ': '))
-  const [clis, setClis] = useState<string[]>(entry?.clis ?? data.clis.map((c) => c.id))
   const [activation, setActivation] = useState<'global' | 'project'>(entry?.activation ?? 'global')
-  const [busy, setBusy] = useState(false)
-  const [test, setTest] = useState<McpTestResult | 'running' | null>(null)
   // 让 AI 排查时带去的当前配置和报错（打开那一刻的快照）
-  const [ai, setAi] = useState<Record<string, string> | null>(null)
-
-  const server = (): McpServer => ({
-    name,
-    transport,
-    command: command.trim(),
-    args: splitArgs(args),
-    env: fromLines(env, '='),
-    url: url.trim(),
-    headers: fromLines(headers, ':'),
-  })
-  // 粘贴 JSON 分析出来的配置：编辑已有工具时名字不能改，只换其余各项
-  const fillFrom = (d: McpDraft) => {
-    if (!entry && d.name) setName(d.name)
-    setTransport(d.transport)
-    setCommand(d.command)
-    setArgs(joinArgs(d.args))
-    setEnv(toLines(d.env, '='))
-    setUrl(d.url)
-    setHeaders(toLines(d.headers, ': '))
-    setTest(null)
-  }
-  const valid =
-    /^[A-Za-z0-9][\w-]*$/.test(name) && (transport === 'stdio' ? !!command.trim() : /^https?:\/\//.test(url.trim()))
-  const taken = !entry && data.servers.some((s) => s.name === name)
-
-  const runTest = async () => {
-    setTest('running')
-    try {
-      setTest(await api.testMcpTool(server()))
-    } catch (e) {
-      setTest({ ok: false, error: (e as Error).message, tools: [] })
-    }
-  }
-  const save = async () => {
-    setBusy(true)
-    try {
-      onSaved(await api.saveMcpTool(server(), clis, { activation, ...(entry && { previous: entry }) }))
-    } catch (e) {
-      toast.error((e as Error).message)
-      setBusy(false)
-    }
-  }
+  const [ai, setAi] = useState<McpDiagnose | null>(null)
+  const nameOf = (id: string) => data.clis.find((c) => c.id === id)?.name ?? id
 
   return (
-    <Modal
-      open
-      wide
-      onOpenChange={(o) => !o && onClose()}
-      title={entry ? t('编辑 MCP 工具') : t('添加 MCP 工具')}
-      footer={
-        <>
-          <Button variant="secondary" onClick={runTest} disabled={!valid || test === 'running'}>
-            {test === 'running' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}
-            {t('测试连接')}
-          </Button>
-          <span className="flex-1 text-footnote text-warning">{taken ? t('已经有同名的工具了') : ''}</span>
-          <Button variant="secondary" onClick={onClose}>
-            {t('取消')}
-          </Button>
-          <Button onClick={save} disabled={!valid || taken || busy}>
-            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {t('保存')}
-          </Button>
-        </>
+    <McpEntryDialog
+      entry={entry}
+      data={data}
+      clisLabel={t('交给哪些 Agent')}
+      test={api.testMcpTool}
+      save={async (server, clis) =>
+        onSaved(
+          await api.saveMcpTool(entry ? 'update' : 'create', server, clis, {
+            activation,
+            ...(entry && { previous: entry }),
+          }),
+        )
       }
+      onDiagnose={setAi}
+      onClose={onClose}
+      scope={(clis) => {
+        const written = data.clis.filter((c) => !c.perProject && clis.includes(c.id))
+        return (
+          <div className="flex flex-col gap-1.5">
+            <Segmented
+              label={t('生效范围')}
+              value={activation}
+              onChange={setActivation}
+              options={[
+                { id: 'global', label: t('全局') },
+                { id: 'project', label: t('按项目生效') },
+              ]}
+            />
+            <span className="text-footnote text-subtle">
+              {activation === 'global'
+                ? t('面板里所有项目的对话都带上，不写进 Agent 自己的配置。')
+                : t('只在项目设置「能力」里打开了它的项目里，每轮对话交给 Agent。')}
+              {!!written.length &&
+                t('{names} 没有启动时带的办法，对它仍写进它自己的配置。', {
+                  names: written.map((c) => c.name).join(t('、')),
+                })}
+            </span>
+          </div>
+        )
+      }}
     >
-      <McpJsonFill onFill={fillFrom} />
-      <label className="flex flex-col gap-1.5">
-        <span className="text-body font-medium">{t('名字')}</span>
-        <Input
-          value={name}
-          disabled={!!entry}
-          onChange={(e) => setName(e.target.value.trim())}
-          placeholder="github"
-          className="font-mono"
-        />
-        <span className="text-footnote text-subtle">
-          {name && !/^[A-Za-z0-9][\w-]*$/.test(name) ? t('工具名只能用字母、数字、- 和 _') : t('创建后不能改名')}
-        </span>
-      </label>
-      <Segmented
-        label={t('连接方式')}
-        value={transport}
-        onChange={(v) => {
-          setTransport(v)
-          setTest(null)
-        }}
-        options={[
-          { id: 'stdio', label: t('本地命令') },
-          { id: 'http', label: t('远程地址') },
-        ]}
-      />
-      {transport === 'stdio' ? (
-        <>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-body font-medium">{t('启动命令')}</span>
-            <Input
-              value={command}
-              onChange={(e) => setCommand(e.target.value)}
-              placeholder="npx"
-              className="font-mono"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-body font-medium">{t('参数')}</span>
-            <Input
-              value={args}
-              onChange={(e) => setArgs(e.target.value)}
-              placeholder="-y @modelcontextprotocol/server-filesystem ~/projects"
-              className="font-mono"
-            />
-            <span className="text-footnote text-subtle">{t('用空格分开，含空格的参数加引号')}</span>
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-body font-medium">{t('环境变量')}</span>
-            <Textarea
-              rows={3}
-              value={env}
-              onChange={(e) => setEnv(e.target.value)}
-              placeholder="API_KEY=..."
-              spellCheck={false}
-              className="font-mono text-footnote"
-            />
-            <span className="text-footnote text-subtle">{t('一行一个，写成 名字=值')}</span>
-          </label>
-        </>
-      ) : (
-        <>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-body font-medium">{t('地址')}</span>
-            <Input
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://example.com/mcp"
-              className="font-mono"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-body font-medium">{t('请求头')}</span>
-            <Textarea
-              rows={3}
-              value={headers}
-              onChange={(e) => setHeaders(e.target.value)}
-              placeholder="Authorization: Bearer ..."
-              spellCheck={false}
-              className="font-mono text-footnote"
-            />
-            <span className="text-footnote text-subtle">{t('一行一个，写成 名字: 值')}</span>
-          </label>
-        </>
-      )}
-      <div className="flex flex-col gap-1.5">
-        <Segmented
-          label={t('生效范围')}
-          value={activation}
-          onChange={setActivation}
-          options={[
-            { id: 'global', label: t('全局') },
-            { id: 'project', label: t('按项目生效') },
-          ]}
-        />
-        <span className="text-footnote text-subtle">
-          {activation === 'global'
-            ? t('面板里所有项目的对话都带上，不写进 Agent 自己的配置。')
-            : t('只在项目设置「能力」里打开了它的项目里，每轮对话交给 Agent。')}
-          {!!data.clis.filter((c) => !c.perProject && clis.includes(c.id)).length &&
-            t('{names} 没有启动时带的办法，对它仍写进它自己的配置。', {
-              names: data.clis
-                .filter((c) => !c.perProject && clis.includes(c.id))
-                .map((c) => c.name)
-                .join(t('、')),
-            })}
-        </span>
-      </div>
-      <div className="flex flex-col gap-2">
-        <span className="text-body font-medium">{t('交给哪些 Agent')}</span>
-        <div className="flex flex-wrap gap-x-5 gap-y-2">
-          {data.clis.map((c) => (
-            <Checkbox
-              key={c.id}
-              checked={clis.includes(c.id)}
-              onChange={(v) => setClis((p) => (v ? [...p, c.id] : p.filter((x) => x !== c.id)))}
-              label={c.name}
-            />
-          ))}
-        </div>
-      </div>
       {ai && (
         <AssistDialog
           open
           onOpenChange={(o) => !o && setAi(null)}
           kind="mcp"
-          title={name}
-          subject={ai}
+          title={ai.server.name}
+          subject={{
+            name: ai.server.name,
+            server: JSON.stringify(ai.server, null, 2),
+            error: ai.error,
+            clis: ai.clis.map(nameOf).join('、'),
+          }}
           autoStart={t('帮我排查这个工具为什么连不上，找到原因并修复配置。')}
           onApply={(p) => {
             if (p.kind !== 'mcp') return
-            const v = p.server
-            setTransport(v.transport)
-            setCommand(v.command)
-            setArgs(joinArgs(v.args))
-            setEnv(toLines(v.env, '='))
-            setUrl(v.url)
-            setHeaders(toLines(v.headers, ': '))
-            setTest(null)
+            ai.fill(p.server)
             toast.success(t('已填入修复后的配置，可以再点「测试连接」确认'))
           }}
         />
       )}
-      {test && test !== 'running' && (
-        <div className={`rounded-lg px-3 py-2.5 text-footnote ${test.ok ? 'bg-success/8' : 'bg-warning/8'}`}>
-          <p className="flex items-center gap-1.5 font-medium">
-            {test.ok ? (
-              <CircleCheck className="h-4 w-4 text-success" />
-            ) : (
-              <CircleAlert className="h-4 w-4 text-warning" />
-            )}
-            {test.ok
-              ? t('连接成功，{n} 个工具', { n: test.tools.length })
-              : t('连接失败：{error}', { error: test.error ?? '' })}
-          </p>
-          {!test.ok && (
-            <Button
-              size="sm"
-              variant="secondary"
-              className="mt-2"
-              onClick={() =>
-                setAi({
-                  name,
-                  server: JSON.stringify(server(), null, 2),
-                  error: test.error ?? '',
-                  clis: clis.map((id) => data.clis.find((c) => c.id === id)?.name ?? id).join('、'),
-                })
-              }
-            >
-              <Wand2 className="h-3.5 w-3.5 text-accent-text" />
-              {t('用 AI 排查修复')}
-            </Button>
-          )}
-          {!!test.tools.length && (
-            <ul className="mt-2 flex max-h-40 flex-col gap-1 overflow-y-auto">
-              {test.tools.map((x) => (
-                <li key={x.name} className="flex gap-2">
-                  <span className="shrink-0 font-mono">{x.name}</span>
-                  <span className="line-clamp-1 text-muted">{x.description}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </Modal>
+    </McpEntryDialog>
   )
 }
