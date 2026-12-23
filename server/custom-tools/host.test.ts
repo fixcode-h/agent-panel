@@ -64,3 +64,15 @@ test('项目工具跑完通知订阅的插件，全局工具不通知，退订�
   noteProjectToolRun('p1', 'lua-inc', { ok: false, ms: 10 })
   assert.deepEqual(got, ['p1:lua-inc:true'])
 })
+
+test('输出日志写不进文件时工具照常跑完，不把没写全的日志路径交给 Agent', async () => {
+  const { execute, prepare } = await import('./run.ts')
+  const { CustomTool } = await import('../../shared/custom-tools/schema.ts')
+  const cwd = mkdtempSync(path.join(tmpdir(), 'ctool-log-'))
+  // id 里带一层不存在的目录：日志文件打不开，和磁盘满、没权限走同一条路
+  const t = { ...CustomTool.parse(JSON.parse(tool('log', { run: { command: 'echo hi' } }))), id: 'nope/log' }
+  const { result } = await execute(t, await prepare(t, {}, { projectRoot: cwd, scope: 'test' }), {})
+  assert.equal(result.ok, true)
+  assert.match(result.tail.join('\n'), /hi/)
+  assert.equal(result.logFile, undefined)
+})

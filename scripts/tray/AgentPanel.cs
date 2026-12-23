@@ -2,6 +2,7 @@
 // 在后台（不弹 cmd 窗口）用 Node.js 启动 server.mjs，启动完成后用默认浏览器打开面板；
 // 从图标菜单退出时把服务和它启动的 CLI 一起结束。
 // 点图标时切到已经打开的面板标签页（找不到才打开新的），右键菜单有「设置」「检查更新」。
+// 服务异常退出时自动再拉起来，短时间连着崩才弹窗问（怎么决定见 ExitPolicy.cs）。
 // 用 .NET Framework 自带的 csc 编译（只支持 C# 5 语法），见 .github/workflows/ci.yml。
 using System;
 using System.Collections.Generic;
@@ -45,9 +46,6 @@ static class Program
 
 class Tray : ApplicationContext
 {
-    // 服务要求重启（例如在设置里切换了版本）时用这个退出码
-    const int RestartCode = 75;
-
     readonly string dir;
     readonly NotifyIcon icon;
     readonly Control ui;
@@ -59,10 +57,15 @@ class Tray : ApplicationContext
     readonly Random random = new Random();
     readonly IntPtr job;
     readonly List<string> tail = new List<string>();
+    readonly ExitPolicy policy = new ExitPolicy();
     Process node;
     string url;
     StreamWriter log;
     bool quitting;
+    /** 这次启动之后服务就绪过没有 */
+    bool ready;
+    /** 服务异常退出、正在自动拉起：就绪之后告诉用户一声 */
+    bool recovering;
 
     public Tray(string dir, EventWaitHandle show)
     {
@@ -203,6 +206,7 @@ class Tray : ApplicationContext
 
     void Start(string nodePath, bool restarted)
     {
+        ready = false;
         try
         {
             if (log == null)
@@ -295,6 +299,7 @@ class Tray : ApplicationContext
     void Ready(string u)
     {
         url = u;
+        ready = true;
         openItem.Enabled = true;
         settingsItem.Enabled = true;
         updateItem.Enabled = true;
@@ -303,6 +308,9 @@ class Tray : ApplicationContext
         int q = u.IndexOf('?');
         string text = "Agent 面板 · " + (q >= 0 ? u.Substring(0, q) : u);
         icon.Text = text.Length > 63 ? text.Substring(0, 63) : text;
+        if (!recovering) return;
+        recovering = false;
+        icon.ShowBalloonTip(8000, "Agent 面板", "面板刚才出错退出了，已经自动重新启动。没跑完的对话可以在首页继续。", ToolTipIcon.Warning);
     }
 
     void OnExit(Process p, string nodePath)
@@ -311,8 +319,9 @@ class Tray : ApplicationContext
         int code = 0;
         try { code = p.ExitCode; } catch { }
         node = null;
-        if (quitting) { Exit(); return; }
-        if (code == RestartCode)
+        AfterExit then = policy.Next(code, quitting, ready, DateTime.UtcNow);
+        if (then == AfterExit.Quit) { Exit(); return; }
+        if (then == AfterExit.Restart)
         {
             icon.Text = "Agent 面板 · 正在重启…";
             Start(nodePath, true);
@@ -321,14 +330,24 @@ class Tray : ApplicationContext
         openItem.Enabled = false;
         settingsItem.Enabled = false;
         updateItem.Enabled = false;
+        if (then == AfterExit.Recover)
+        {
+            icon.Text = "Agent 面板 · 出错退出了，正在重新启动…";
+            recovering = true;
+            // 按重启的方式拉起：等旧进程放开数据目录和端口，也不再打开一个新的浏览器页面（开着的页面自己会重连）
+            Start(nodePath, true);
+            return;
+        }
+        recovering = false;
         icon.Text = "Agent 面板 · 已停止";
         string detail;
         lock (tail) detail = string.Join("\n", tail.ToArray()).Trim();
         if (detail.Length == 0) detail = "退出码 " + code;
         var answer = MessageBox.Show("Agent 面板的服务停止了：\n\n" + detail + "\n\n要重新启动吗？", "Agent 面板",
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-        if (answer == DialogResult.Yes) Start(nodePath, false);
-        else Exit();
+        if (answer != DialogResult.Yes) { Exit(); return; }
+        policy.Reset();
+        Start(nodePath, false);
     }
 
     void Open()

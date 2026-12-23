@@ -106,6 +106,7 @@ import { orderProjects, projectOrderError, sortProjects } from '../shared/projec
 import { grantCookie, tokenGuard, viaProxy, withToken } from './auth.ts'
 import { isLocalHost, originAllowed } from './hosts.ts'
 import { installLogging, log, logFile } from './log.ts'
+import { installCrashGuard, onFatalExit } from './runtime/crash-guard.ts'
 import { autoStartFrpc, keepFrpcOverRestart } from './tools/frp/frpc.ts'
 import { resumeBaiduPan } from './tools/baidu-pan/queue.ts'
 import { autoStartAppProxy } from './tools/app-proxy/actions.ts'
@@ -125,6 +126,7 @@ import { recoverImports } from './backup/import.ts'
 // 更新时旧版本用这个参数试加载新的 server.mjs：模块都能加载就说明这台电脑的 Node 能跑，不动数据、不监听端口
 if (process.argv.includes('--self-check')) process.exit(0)
 installLogging()
+installCrashGuard()
 
 // 单实例：同一个数据目录只能有一个面板，必须在任何迁移、读数据之前拿到（见 instance-lock.ts）。
 // 更新后重启的新进程要等旧进程退出，多等一会儿
@@ -1157,6 +1159,19 @@ async function shutdown(code = 0) {
   ])
   process.exit(code)
 }
+// 没接住的程序错误要退出时的收拾，限时由 crash-guard 管
+onFatalExit({
+  save: () => tasks.saveRunning(),
+  stop: async () => {
+    // 正常退出走到一半出的错：stopAll 已经在跑，再调一次会把「被打断的对话」名单冲成空的
+    if (exiting) return
+    exiting = true
+    stopSchedules?.()
+    server.close()
+    await tasks.stopAll()
+  },
+  kill: killAllProcesses,
+})
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => void shutdown())
 if (tray) {
   cleanupOldTray()

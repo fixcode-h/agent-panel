@@ -11,6 +11,7 @@ import type { BgJob } from '../shared/jobs/types.ts'
 import type { CallRecord } from '../shared/tool-gateway/types.ts'
 import type { ProgramOffer } from '../shared/local-programs/defs.ts'
 import type { ChangedResource, ChangedSignal } from '../shared/live/changed.ts'
+import type { PanelFault } from '../shared/live/panel-fault.ts'
 
 /**
  * 托盘要页面做的事：点图标时把已经打开的面板切到前台（focus），右键「设置」时顺便打开设置（view）。
@@ -42,6 +43,8 @@ export type PageSignal =
   | { type: 'tool-call'; call: CallRecord }
   /** 面板要用的本机程序没装、问用户装不装（server/local-programs/offers.ts），整份推给页面，输入框上方的卡片跟着变 */
   | { type: 'local-programs'; offers: ProgramOffer[] }
+  /** 有一处出错没人接住，但面板不用退出（server/runtime/faults.ts）：弹一条提示 */
+  | { type: 'panel-fault'; fault: PanelFault }
   /** 某一类数据变了，页面里用到的地方重新取（shared/live/changed.ts）；不带数据本身 */
   | ChangedSignal
   /**
