@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Settings } from '../../shared/schema.ts'
+import { Settings } from '../../shared/schema.ts'
 import { AI_GENERAL_SETTINGS } from '../../shared/setting-fields/general.ts'
 import { ActionError, defineAction } from './registry.ts'
 
@@ -27,16 +27,6 @@ const visible = new Set<string>(VISIBLE_SETTINGS) // 模块状态：常量，加
 
 export const visibleSettings = (s: Settings) => Object.fromEntries(Object.entries(s).filter(([k]) => visible.has(k)))
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-
-/** 对象逐层合并，数组和值整个替换：改 appearance.theme 不会把 appearance 的其他项清掉 */
-export function mergePatch(base: unknown, patch: unknown): unknown {
-  if (!isObj(base) || !isObj(patch)) return patch
-  const out: Record<string, unknown> = { ...base }
-  for (const [k, v] of Object.entries(patch)) out[k] = mergePatch(base[k], v)
-  return out
-}
-
 export const settingsActions = [
   defineAction({
     name: 'settings.get',
@@ -51,18 +41,15 @@ export const settingsActions = [
     name: 'settings.set',
     title: '改全局设置',
     description:
-      '改全局设置的若干项：patch 只写要改的字段（对象会逐层合并，数组整个替换），字段名用 settings.get 读到的。保存后开着的设置窗口会刷新。只能改 settings.get 读得到的字段；密钥、访问控制、网络地址、可执行路径不能改。',
+      '改全局设置的若干项：patch 只写要改的字段（对象会逐层合并，数组整个替换），字段名用 settings.get 读到的；值写 null 是恢复默认。保存后开着的设置窗口会跟着变。只能改 settings.get 读得到的字段；密钥、访问控制、网络地址、可执行路径不能改。',
     level: 'write',
     input: z.object({ patch: z.record(z.string(), z.unknown()).describe('要改的字段，例如 {"backgroundLimit": 32}') }),
     run: async (a, ctx) => {
-      const cur = (await ctx.api('GET', '/settings')) as Settings
-      const unknown = Object.keys(a.patch).filter((k) => !(k in cur))
+      const unknown = Object.keys(a.patch).filter((k) => !(k in Settings.shape))
       if (unknown.length) throw new ActionError(`没有这些设置：${unknown.join('、')}`)
       const bad = Object.keys(a.patch).filter((k) => !visible.has(k))
       if (bad.length) throw new ActionError(`这些设置不能由 AI 改：${bad.join('、')}，请用户自己在设置里改`)
-      const saved = (await ctx.api('PUT', '/settings', mergePatch(cur, a.patch))) as Settings
-      // 开着的设置窗口拿新值重建，免得它的自动保存把旧值写回去；没有页面开着也不算失败
-      ctx.ui('reload_settings', {})
+      const saved = (await ctx.api('PATCH', '/settings', a.patch)) as Settings
       return Object.fromEntries(Object.keys(a.patch).map((k) => [k, (saved as Record<string, unknown>)[k]]))
     },
   }),

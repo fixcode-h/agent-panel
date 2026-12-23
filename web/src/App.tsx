@@ -25,8 +25,7 @@ import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { GlobalHintHost } from '@/components/ui/hint'
 import { TaskDock } from '@/components/tasks/TaskDock'
 import { useAiWindowValue } from '@/lib/ai-window'
-import { settingsReloaded, str, useUiActions } from '@/lib/ui-actions'
-import { api } from '@/lib/api'
+import { str, useUiActions } from '@/lib/ui-actions'
 import { cn } from '@/lib/utils'
 import { loadPlugins, usePluginPages } from '@/plugins/registry'
 import { KeptPluginPages, useKeptPageShown } from '@/plugins/kept-pages'
@@ -163,7 +162,6 @@ function TaskWatcher() {
  */
 function UiActions({ reopenProject }: { reopenProject: (id: string, section?: string, item?: string) => void }) {
   const { go, openSettings } = useNav()
-  const { setSettings } = useData()
   useUiActions({
     navigate: (a) => {
       const page = str(a.page)
@@ -174,14 +172,6 @@ function UiActions({ reopenProject }: { reopenProject: (id: string, section?: st
       const id = str(a.id)
       if (id) reopenProject(id, str(a.section), str(a.item))
     },
-    reload_settings: () =>
-      void api
-        .settings()
-        .then((fresh) => {
-          setSettings(fresh)
-          settingsReloaded()
-        })
-        .catch(() => {}),
   })
   return null
 }

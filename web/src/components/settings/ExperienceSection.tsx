@@ -2,19 +2,19 @@ import { useState } from 'react'
 import type { CliDefinition } from '@shared/clis'
 import { ExperienceSettings } from '@shared/experience'
 import { t } from '@shared/i18n'
-import { api } from '@/lib/api'
 import { useData } from '@/lib/data'
 import { toast } from '@/lib/toast'
 import { Select } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { Switch } from '@/components/ui/switch'
-import { AssistModel, type CliDraft } from './CliSection'
+import type { CliDraft } from './cli-draft'
+import { AssistModel } from './CliSection'
 import { Group, NumberField, Row } from './parts'
 
 /**
  * 设置 →「经验」：总开关管整个功能（Agent 查经验的工具、新会话开头那一行、自动学习），关了等于没有经验；
  * 下面几项只在开着时有意义。提炼和 AI 评审用的模型默认跟随对话的 Agent。
- * 直接存 settings.experience（设置页的自动保存原样带着它，见 settings-value.ts 的 buildSettings）
+ * 自己保存 settings.experience，只提交改的这几项
  */
 export function ExperienceSection({
   clis,
@@ -25,15 +25,18 @@ export function ExperienceSection({
   drafts: Record<string, CliDraft>
   isReady: (id: string) => boolean
 }) {
-  const { settings, setSettings } = useData()
+  const { settings, patchSettings } = useData()
   const exp = ExperienceSettings.parse(settings?.experience ?? {})
-  const [limit, setLimit] = useState(String(exp.dailyLimit))
+  /** 正在填、还没存好的次数：存好就去掉，照设置里的显示（别的页面改了才跟得上） */
+  const [draft, setDraft] = useState<string | null>(null)
+  const limit = draft ?? String(exp.dailyLimit)
   const save = async (patch: Partial<ExperienceSettings>) => {
-    if (!settings) return
     try {
-      setSettings(await api.saveSettings({ ...settings, experience: { ...exp, ...patch } }))
+      await patchSettings({ experience: patch })
+      return true
     } catch (e) {
       toast.error((e as Error).message)
+      return false
     }
   }
   const num = (v: string, min: number, max: number) => {
@@ -105,10 +108,10 @@ export function ExperienceSection({
               value={limit}
               unit={t('次')}
               invalid={limitN === null}
-              onChange={(v) => {
-                setLimit(v)
+              onChange={async (v) => {
+                setDraft(v)
                 const n = num(v, 0, 200)
-                if (n !== null) void save({ dailyLimit: n })
+                if (n !== null && (await save({ dailyLimit: n }))) setDraft((d) => (d === v ? null : d))
               }}
             />
           </Row>

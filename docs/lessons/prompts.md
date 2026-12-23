@@ -38,7 +38,7 @@ paths: shared/builtin/**, shared/engine/index.ts, server/tasks/run.ts, shared/as
 
 - 规则：语言这类「自动」设置，面板自己先解析成确定的值（语言以浏览器识别结果为准，页面回报给服务端存进 `Settings.browserLang`），再按这个值给 Agent 发固定规则；不要把「自动 / 跟随用户消息」这种要模型自己判断的说法写进提示词。服务端拿不到浏览器信息时才退回系统 locale。
 - 起因：0428362 把「自动」改成 `auto-zh` / `auto-en`（「按用户消息的语言回复和思考」），界面已经认出简体中文，模型的思考过程仍常是英文；用户 2026-11-07 要求按识别出的语言发。
-- 防线：`server/prompt-lang.test.ts`、`server/settings-browser-lang.test.ts`。
+- 防线：`server/prompt-lang.test.ts`、`server/routes/settings.test.ts`。
 
 ## 「谁来做」只写一处，转交类的说法要点名工具和对话
 

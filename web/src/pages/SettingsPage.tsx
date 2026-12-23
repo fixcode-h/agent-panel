@@ -1,11 +1,8 @@
-import { Suspense, useEffect, useState, type SetStateAction } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import type { Settings } from '@shared/schema'
 import { t } from '@shared/i18n'
-import { api } from '@/lib/api'
 import { useData } from '@/lib/data'
 import { useModelCatalog } from '@/lib/model-catalog'
-import { useAutosave } from '@/lib/useAutosave'
-import { onSettingsReloaded } from '@/lib/ui-actions'
 import { Modal } from '@/components/ui/modal'
 import * as pp from '@/plugins/PluginParamsNav'
 import { McpNav, mcpPage, useMcpPages } from '@/components/settings/mcp/McpNav'
@@ -29,13 +26,9 @@ import { DefaultAgentSection } from '@/components/settings/DefaultAgentSection'
 import { SummarySettingsSection } from '@/components/settings/SummarySettingsSection'
 import { AgentSubNav, SettingsMainNav } from '@/components/settings/SettingsNav'
 import { cliPage, sectionOf, sectionsFor, type Section } from '@/components/settings/settings-sections'
-import {
-  generalChecks,
-  toGeneralDraft,
-  type GeneralChecks,
-  type GeneralDraft,
-} from '@/components/settings/general-draft'
-import { buildSettings, toSettingsForm, type SettingsForm } from '@/components/settings/settings-value'
+import { generalChecks, type GeneralChecks, type GeneralDraft } from '@/components/settings/general-draft'
+import type { SettingsForm } from '@/components/settings/settings-value'
+import { useSettingsForm, type SetPart } from '@/components/settings/use-settings-form'
 import { useCliDrafts, type CliDrafts } from '@/components/settings/use-cli-drafts'
 import { useSettingsSearch } from '@/components/settings/use-settings-search'
 import {
@@ -57,9 +50,6 @@ import {
   McpSection,
 } from '@/components/settings/lazy-sections'
 
-/** 改 SettingsForm 里的一块：各分区只拿到自己那一块的 setter */
-type SetPart = <K extends keyof SettingsForm>(k: K) => (v: SetStateAction<SettingsForm[K]>) => void
-
 /**
  * 各分区共用的东西，显式传给 SettingsContent：草稿都在设置页上（切页不丢、一起自动保存），
  * 每个分区只取自己那一块来读写。
@@ -70,7 +60,7 @@ interface SectionCtx {
   general: GeneralDraft
   checks: GeneralChecks
   patchGeneral: (p: Partial<GeneralDraft>) => void
-  saveNow: (patch: Partial<Settings>) => Promise<void>
+  saveNow: () => Promise<void>
   cli: CliDrafts
   catalog: ReturnType<typeof useModelCatalog>
   onSection: (s: string) => void
@@ -87,38 +77,17 @@ function SettingsBody({
   section: string
   onSection: (s: string) => void
 }) {
-  const { settings: liveSettings, setSettings, clis, refreshClis } = useData()
-  const [general, setGeneral] = useState(() => toGeneralDraft(initial))
-  const patchGeneral = (p: Partial<GeneralDraft>) => setGeneral((g) => ({ ...g, ...p }))
-  const [form, setForm] = useState(() => toSettingsForm(initial))
-  const setPart: SetPart = (k) => (v) =>
-    setForm((f) => ({
-      ...f,
-      [k]: typeof v === 'function' ? (v as (prev: SettingsForm[typeof k]) => unknown)(f[k]) : v,
-    }))
-  const cli = useCliDrafts({ initial, clis, refreshClis, setSettings, apis: form.apis })
+  const { clis, refreshClis } = useData()
+  const { draft, setDraft, setPart, save, status } = useSettingsForm(initial)
+  const { general, form } = draft
+  const patchGeneral = (p: Partial<GeneralDraft>) => setDraft('general')((g) => ({ ...g, ...p }))
+  const cli = useCliDrafts({ draft, setDraft, clis, refreshClis })
   const pluginPages = pp.usePluginParamPages()
   const mcpPages = useMcpPages()
   const SECTIONS = sectionsFor(cli.ordered, pluginPages, mcpPages)
   const catalogInfo = useModelCatalog()
 
   const checks = generalChecks(general)
-  const value = buildSettings({ initial, live: liveSettings, general, checks, form, cli })
-  const save = useAutosave(
-    value,
-    async (v) => {
-      setSettings(await api.saveSettings(v))
-      // 不强制重新检测：每次自动保存都把 CLI 跑一遍会让保存变得很慢
-      await refreshClis(false)
-      // 登录方式、选的 API 或它的模型变了：这个 CLI 的模型下拉要重新读（账号和 API 各列各的）
-      cli.reloadChangedModels(v)
-    },
-    // 超时填错时这一项沿用原值，其他设置照常保存
-    true,
-  )
-  const saveNow = async (patch: Partial<Settings>) => {
-    setSettings(await api.saveSettings({ ...value, ...patch }))
-  }
 
   const cur = SECTIONS.find((s) => s.id === sectionOf(section)) ?? SECTIONS[0]
   const inCli = cliPage(cur)
@@ -133,7 +102,7 @@ function SettingsBody({
     general,
     checks,
     patchGeneral,
-    saveNow,
+    saveNow: save,
     cli,
     catalog: catalogInfo,
     onSection,
@@ -172,7 +141,7 @@ function SettingsBody({
             )}
           </h2>
           <SaveIndicator
-            {...save}
+            {...status}
             invalid={checks.stepTimeoutMinutes.ok ? undefined : t('超时时间需要是 0 到 1440 的整数')}
           />
           <DialogCloseButton label={t('关闭设置')} />
@@ -319,9 +288,6 @@ export function SettingsDialog({
 }) {
   const { settings } = useData()
   const [cur, setCur] = useState(section ?? 'general')
-  // 对话里的 AI 改了设置：窗口里的表单用新值重建，免得自动保存把旧值写回去
-  const [rev, setRev] = useState(0)
-  useEffect(() => onSettingsReloaded(() => setRev((n) => n + 1)), [])
   useEffect(() => {
     if (open) setCur(section ?? 'general')
   }, [open, section])
@@ -343,7 +309,7 @@ export function SettingsDialog({
     >
       {/* data-settings-dialog：index.css 按它换设置里的细滚动条 */}
       <div data-settings-dialog className="h-full min-h-0">
-        {settings && <SettingsBody key={rev} initial={settings} section={cur} onSection={setCur} />}
+        {settings && <SettingsBody initial={settings} section={cur} onSection={setCur} />}
       </div>
     </Modal>
   )
