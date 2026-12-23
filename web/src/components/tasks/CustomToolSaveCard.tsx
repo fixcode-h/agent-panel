@@ -244,6 +244,11 @@ function SaveDialog({ req, onClose, answer }: { req: TaskRequest; onClose: () =>
                     {t('更新它（v{a} → v{b}）；不更新就让 Agent 换个 id', { a: clash.version, b: clash.version + 1 })}
                   </label>
                 )}
+                {clash?.off && replace && (
+                  <span className="text-footnote text-muted">
+                    {t('它现在停用着，更新后还是停用；要给 Agent 用，到「MCP 工具」页启用它')}
+                  </span>
+                )}
               </div>
             )}
           </>

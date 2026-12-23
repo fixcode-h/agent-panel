@@ -273,14 +273,17 @@ async function save(
         t('已保存自建工具「{name}」（{scope} · v{version}）：{file}', {
           name: saved.tool!.name,
           scope: scope === 'project' ? t('项目') : t('全局'),
-          version: saved.tool!.version,
+          version: `${saved.tool!.version}${saved.tool!.off ? ` · ${t('已停用')}` : ''}`,
           file: saved.file,
         }),
       ),
     )
     ctx.changed()
+    const use = saved.tool!.off
+      ? '用户以前停用了它，更新后还是停用，现在调不了：要用得由用户在「MCP 工具」页把它启用。'
+      : `之后的对话里它会作为工具 ${directName(saved.tool!.id)} 直接出现在工具清单里（这一轮还没有，现在要跑就用 custom_tool action=run id=${saved.tool!.id}）。`
     return {
-      text: `用户已保存：${saved.tool!.id}「${saved.tool!.name}」存成${scope === 'project' ? '项目工具（跟仓库走，大家共用）' : '全局工具（只在这台电脑）'}，v${saved.tool!.version}，文件 ${saved.file}。之后的对话里它会作为工具 ${directName(saved.tool!.id)} 直接出现在工具清单里（这一轮还没有，现在要跑就用 custom_tool action=run id=${saved.tool!.id}）。用一两句告诉用户就行。${saved.untracked ? `另外把这句原样告诉用户：${saved.untracked}` : ''}`,
+      text: `用户已保存：${saved.tool!.id}「${saved.tool!.name}」存成${scope === 'project' ? '项目工具（跟仓库走，大家共用）' : '全局工具（只在这台电脑）'}，v${saved.tool!.version}，文件 ${saved.file}。${use}用一两句告诉用户就行。${saved.untracked ? `另外把这句原样告诉用户：${saved.untracked}` : ''}`,
     }
   } catch (e) {
     return fail(`保存失败：${(e as Error).message}`)

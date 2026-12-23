@@ -98,9 +98,15 @@ export const EN_CUSTOM_TOOLS: Record<string, string> = {
   'P4 项目会先签出': 'Checked out first in P4 projects',
   '只在这台电脑，所有项目都能用': 'This computer only, usable in all projects',
   '和已有的「{name}」（{where} · v{v}）{why}': 'Similar to existing "{name}" ({where} · v{v}): {why}',
+  'id 一样': 'same id',
+  名字很像: 'similar name',
+  '命令一样（不算参数）': 'same command (ignoring parameters)',
+  脚本一样: 'same script',
   更新它: 'Update it',
   '更新它（v{a} → v{b}）；不更新就让 Agent 换个 id':
     'Update it (v{a} → v{b}); otherwise ask the agent to use another id',
+  '它现在停用着，更新后还是停用；要给 Agent 用，到「MCP 工具」页启用它':
+    'It is turned off and stays off after the update; to let agents use it, enable it on the "MCP tools" page',
   '命令展开成功（没有执行）': 'Command expanded (not run)',
   展开失败: 'Expansion failed',
   运行成功: 'Run succeeded',

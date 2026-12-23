@@ -20,7 +20,7 @@
 | `server/panel-tools/custom-tool-direct.ts`        | 面板工具注册表的动态工具来源：清单取这一轮的 `o.customTools.tools`，执行走 `callCustom`（和 `custom_tool action=run` 同一条路）                      |
 | `shared/custom-tools/text.ts`                     | 给 Agent 的文字：提示词清单、list / show、运行结果；「/」菜单 `tool:<id>` 的展开                                                                     |
 | `shared/custom-tools/match.ts`                    | 认命令里的程序名：Agent 自己跑自建工具包好的程序时，情境规则提醒改用 custom_tool；提示词清单由 `server/orch-hint.ts` 拼进各身份的说明                |
-| `server/custom-tools/store.ts`                    | 读写：项目的经项目数据（P4 先签出），全局的在数据目录 `tools/`；全局工具的停用（`off`）；最近一次运行                                                |
+| `server/custom-tools/store.ts`                    | 读写：项目的经项目数据（P4 先签出），全局的在数据目录 `tools/`；全局工具的停用（`off`，只由 `setToolOff` 改，保存跟着已有的那份走）；最近一次运行    |
 | `server/custom-tools/run.ts`、`checkout.ts`       | 准备（脚本落盘、展开）和执行（runShell、日志、按 writes 签出）                                                                                       |
 | `server/custom-tools/agent.ts`                    | `custom_tool` 的六个 action：授权卡（类型 `ctool`）、后台、保存弹窗；`locate` 登记程序位置                                                           |
 | `server/custom-tools/api.ts`                      | 管理页接口：列表、保存、停用、删除、复制 / 移动、试运行（不弹授权卡）                                                                                |

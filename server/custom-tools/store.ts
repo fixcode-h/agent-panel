@@ -119,7 +119,7 @@ async function dirOf(scope: ToolScope, projectId?: string) {
 
 /**
  * 保存：同 id 已有时 replace 才更新（版本 +1，旧版本的命令留进历史），否则报错。
- * 版本、历史、时间由面板写，草稿里带的不算
+ * 版本、历史、时间、停不停用由面板管，草稿里带的不算
  */
 export async function saveTool(input: {
   projectId?: string
@@ -143,8 +143,10 @@ export async function saveTool(input: {
   const old = existsSync(file) ? CustomTool.safeParse(JSON.parse(await readFile(file, 'utf8').catch(() => '{}'))) : null
   if (old && !input.replace) throw new Error(`已经有 id 为 ${tool.id} 的工具了：选「更新它」或换一个 id`)
   const prev = old?.success ? old.data : undefined
+  // 停不停用只由用户在页面上点（setToolOff），保存只跟着已有的那份走：Agent 更新一个停用着的工具不能顺手把它开回来。
   // 停用只管这台电脑上的全局工具：带进项目会让所有人都用不了，还没有地方能开回来
-  if (input.scope === 'project') delete tool.off
+  delete tool.off
+  if (input.scope === 'global' && prev?.off) tool.off = true
   const next = nextVersion(tool, prev, { by: input.by, note: input.note, now: new Date().toISOString() })
   const text = JSON.stringify(next, null, 2) + '\n'
   let untracked = ''
