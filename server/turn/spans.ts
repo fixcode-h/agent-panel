@@ -11,7 +11,8 @@ import {
   undoSpans as undoTree,
   type TreeSpan,
 } from '../exec/git.ts'
-import { isKept, keptDiff, keptStatus } from './keep/read.ts'
+import { isKept } from '../../shared/turn/unkept.ts'
+import { keptDiff, keptStatus } from './keep/read.ts'
 import { undoKept, type UndoResult } from './keep/undo.ts'
 
 export type { UndoResult } from './keep/undo.ts'

@@ -1,5 +1,5 @@
 import type { FileChange, TaskMessage, TurnChanges } from './schema.ts'
-import type { Unkept } from './turn/unkept.ts'
+import { isKept, type Unkept } from './turn/unkept.ts'
 import { currentRound } from './turn-outputs/pick.ts'
 
 /**
@@ -66,6 +66,37 @@ export function convChanges(messages: Pick<TaskMessage, 'id' | 'turnChanges'>[])
     unkept: [...unkept.values()],
     unsure,
   }
+}
+
+/**
+ * 「更改」清单里的增删行数换成每轮记下的实际行数。不是 git 的项目里清单上的数是把编辑工具的参数加起来的：
+ * 改一行、参数里带着前后几行，就算成好几行，和同一页上的改动卡片对不上。
+ * 只换每次改动都有记录的文件：以前的对话、正在跑的这一轮还没有记录，照旧
+ */
+export function recordedCounts(task: {
+  changes: FileChange[]
+  messages: Pick<TaskMessage, 'id' | 'role' | 'turnChanges' | 'tools'>[]
+}): FileChange[] {
+  const ch = convChanges(task.messages)
+  if (!ch.spans.some(isKept)) return task.changes
+  const known = new Map(ch.files.map((f) => [f.path, f]))
+  for (const u of ch.unkept) known.delete(u.path)
+  // 一轮的记录挂在它最后的总结上：到下一次用户发话还没等到记录的，这一轮改过的文件就不换
+  let open: string[] = []
+  const flush = () => {
+    for (const p of open) known.delete(p)
+    open = []
+  }
+  for (const m of task.messages) {
+    if (m.role === 'user') flush()
+    for (const x of m.tools) if (x.kind === 'edit') open.push(x.label)
+    if (m.turnChanges) open = []
+  }
+  flush()
+  return task.changes.map((c) => {
+    const f = known.get(c.path)
+    return f ? { ...c, add: f.add, del: f.del } : c
+  })
 }
 
 /**

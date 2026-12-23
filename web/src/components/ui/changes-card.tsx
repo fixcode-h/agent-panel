@@ -88,7 +88,7 @@ export function ChangesCard({
         />
       )}
       <span className={cn('min-w-0 truncate font-medium', reverted ? 'text-subtle' : 'text-fg')}>{title}</span>
-      {any && (
+      {any && !files.every((f) => f.unknown) && (
         <span className="flex shrink-0 items-center gap-1.5 font-mono text-xs">
           <span className="text-success">+{add.toLocaleString()}</span>
           <span className="text-danger">-{del.toLocaleString()}</span>

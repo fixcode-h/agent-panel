@@ -21,6 +21,7 @@ export function ChangesTree({
   onToggle,
   selected,
   plain,
+  unknown,
 }: {
   changes: FileChange[]
   onDiff: (path: string) => void
@@ -33,6 +34,8 @@ export function ChangesTree({
   selected?: string
   /** 项目外的文件：只列路径、点开查看，没有 git 统计，不显示增删行数 */
   plain?: boolean
+  /** 不知道增删行数的文件（没有留底）：不写数字，写 +0 会让人以为没改 */
+  unknown?: ReadonlySet<string>
 }) {
   const [shown, setShown] = useState(PAGE)
   const tree = useMemo(() => buildChangeTree(changes), [changes])
@@ -78,7 +81,7 @@ export function ChangesTree({
             )}
             <Icon className={cn('h-3.5 w-3.5 shrink-0', node.dir ? 'text-accent-text/80' : 'text-subtle')} />
             <span className={cn('min-w-0 flex-1 truncate', node.dir ? 'text-fg' : 'text-muted')}>{node.name}</span>
-            {!plain && (
+            {!plain && !(unknown?.has(node.path) && !node.dir) && (
               <>
                 <span className="shrink-0 text-success">+{node.add}</span>
                 <span className="w-8 shrink-0 text-right text-danger">{node.del ? `-${node.del}` : ''}</span>

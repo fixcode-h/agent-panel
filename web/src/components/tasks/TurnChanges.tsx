@@ -318,6 +318,7 @@ function TurnDiffDialog({
   }, [path])
   const ready = !!data && data.path === path
   const why = unkept.find((u) => u.path === path)?.why
+  const unknown = new Set(unkept.map((u) => u.path))
   const stat = why ? undefined : changes.files.find((f) => f.path === path)
   const toggle = (p: string) =>
     setCollapsed((s) => {
@@ -359,6 +360,7 @@ function TurnDiffDialog({
                   collapsed={collapsed}
                   onToggle={toggle}
                   selected={path ?? undefined}
+                  unknown={unknown}
                 />
               ) : (
                 changes.files.map((f) => {
@@ -377,8 +379,12 @@ function TurnDiffDialog({
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0 text-subtle" />
                       <span className="min-w-0 flex-1 truncate text-muted">{f.path}</span>
-                      <span className="shrink-0 text-success">+{f.add}</span>
-                      <span className="w-8 shrink-0 text-right text-danger">{f.del ? `-${f.del}` : ''}</span>
+                      {!unknown.has(f.path) && (
+                        <>
+                          <span className="shrink-0 text-success">+{f.add}</span>
+                          <span className="w-8 shrink-0 text-right text-danger">{f.del ? `-${f.del}` : ''}</span>
+                        </>
+                      )}
                     </button>
                   )
                 })

@@ -566,7 +566,8 @@ export function DiffDialog({
         <DiffShell
           path={shown}
           diff={text}
-          stats={stamp ? { add: stamp.add, del: stamp.del } : undefined}
+          // 按留底拼的差异直接数它自己的行数：列表上的可能是工具调用报的（见 shared/conv-changes.ts 的 recordedCounts）
+          stats={stamp && !data?.kept ? { add: stamp.add, del: stamp.del } : undefined}
           files={own ? undefined : files}
           onNavigate={own ? undefined : onPathChange}
           menu={menu}

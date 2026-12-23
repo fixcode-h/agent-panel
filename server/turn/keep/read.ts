@@ -16,7 +16,6 @@ export const keptSpan = (taskId: string, id: string): TreeSpan => ({
   from: `keep:${taskId}/${id}`,
   to: `keep:${taskId}/${id}#end`,
 })
-export const isKept = (s: TreeSpan) => s.from.startsWith('keep:')
 
 export interface LoadedSpan {
   /** 留底存在哪个对话名下：分叉出来的对话带着原来那个对话的编号 */

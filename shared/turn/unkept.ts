@@ -5,6 +5,9 @@
 import { z } from 'zod'
 import { t } from '../i18n.ts'
 
+/** 每轮改动里的一段记在面板的留底里（不是 git 快照）：编号的写法见 server/turn/keep/read.ts */
+export const isKept = (s: { from: string }) => s.from.startsWith('keep:')
+
 export const KeepWhy = z.enum(['command', 'binary', 'large', 'full', 'missed'])
 export type KeepWhy = z.infer<typeof KeepWhy>
 
