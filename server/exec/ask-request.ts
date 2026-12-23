@@ -7,6 +7,7 @@ import { ruleText } from '../../shared/allow-rules.ts'
 import type { CliEvent } from './parsers.ts'
 import { awayPicked } from './away-pick.ts'
 import { autoGrant } from '../grants/auto.ts'
+import type { GrantMode } from '../grants/mode.ts'
 import { commandNeedle, recordGrant } from '../grants/record.ts'
 
 type AskEvent = Extract<CliEvent, { type: 'ask' }>
@@ -22,8 +23,8 @@ export function autoAllowed(
   ev: AskEvent,
   /** changed：认工具行晚了一步、过一会儿才挂上小标时推送一次；row：CLI 的请求带了工具调用编号时认出的那张工具卡片 */
   meta: { id: string; step: string; agentId: string; changed?: () => void; row?: ToolUse },
-  /** 不确认的那一档权限的名字（CLI 定义里 autoAllow 的权限）；不是这一档时为空 */
-  skipAll = '',
+  /** 这一轮的权限档位怎么影响放行（server/grants/mode.ts）；不给就是默认规则 */
+  mode?: GrantMode,
 ): boolean {
   // 提问不按放行规则走；只有「我不在」开着、问题标了能反悔和推荐项时由面板替用户选（away-pick.ts）
   if (ev.kind === 'question') return awayPicked(task, ev, meta)
@@ -34,7 +35,7 @@ export function autoAllowed(
     step: meta.step,
     command: ev.kind === 'command' ? ev.command : undefined,
     readOnly: ev.readOnly,
-    skipAll,
+    mode,
   })
   if (!hit) return false
   // 放行小标挂到这次调用的工具卡片上（server/grants/record.ts）：命令按开头认，改文件、其他工具按标题认

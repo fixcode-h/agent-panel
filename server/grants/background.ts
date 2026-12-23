@@ -1,6 +1,6 @@
 /**
  * run_background 的命令过授权（shared/host/background-grant.ts）：和 CLI 自己跑命令用同一套判断、同一类卡。
- * 只有要确认的命令（shared/shell/risky.ts）才走授权，平常的编译、测试、装依赖不弹也不留记录；
+ * 只有要确认的命令（shared/shell/risky.ts，「只读」档位还包括所有认不出是只读的）才走授权，平常的编译、测试、装依赖不弹也不留记录；
  * 卡上勾「本对话不再询问」记的就是「所有命令」（command:*），两边哪边勾过都算。
  * 自建工具、插件自己交给后台的命令不走这里（docs/lessons/asks.md：用户审过存下的默认直接跑）
  */
@@ -9,7 +9,9 @@ import { t } from '../../shared/i18n.ts'
 import { riskyCommand } from '../../shared/shell/risky.ts'
 import type { RequestCtx } from '../exec/panel-requests.ts'
 import { clipDetail, oneLine } from '../exec/parsers.ts'
+import { safeKind } from './auto.ts'
 import { grantGate, type GrantSpec } from './gate.ts'
+import type { GrantMode } from './mode.ts'
 
 export async function backgroundGrant(
   ctx: RequestCtx,
@@ -17,13 +19,19 @@ export async function backgroundGrant(
     command: string
     step: string
     agentId: string
-    /** 不确认的那一档权限的名字；不是这一档时为空 */
-    skipAll: string
+    /** 这一轮的权限档位（./mode.ts） */
+    mode?: GrantMode
     /** 见 GrantSpec.wait */
     wait?: GrantSpec['wait']
   },
 ): Promise<string> {
-  const why = riskyCommand(o.command)
+  // 后台命令由面板执行、不在 CLI 的沙箱里：「只读」档位不问的话，换成交给后台就能改文件了
+  const readOnlyTier = o.mode?.askWrites
+  const why =
+    riskyCommand(o.command) ||
+    (readOnlyTier && safeKind(o.command) !== 'readonly'
+      ? t('权限是「{mode}」，这条不是只读命令', { mode: readOnlyTier })
+      : '')
   if (!why) return ''
   const rule = commandRule(o.command)
   const r = await grantGate(ctx, {
@@ -36,7 +44,7 @@ export async function backgroundGrant(
     agentId: o.agentId,
     line: oneLine(o.command),
     command: o.command,
-    skipAll: o.skipAll,
+    mode: o.mode,
     wait: o.wait,
     match: { kinds: ['other'], label: /run_background/, running: true },
   })

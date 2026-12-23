@@ -6,9 +6,9 @@ paths: shared/shell/**, shared/allow-rules.ts, shared/grants/**, server/grants/*
 
 ## 命令授权默认放行，只列「必须问」的；勾选框不分程序
 
-- 规则：命令要不要弹卡按「要确认的清单」判断（`shared/shell/risky.ts`：删除、提权、版本管理里收不回的、发布、结束进程、看不出在跑什么），不在清单里的直接放行；不要反过来只放行认得出的只读命令。命令卡上的「本对话不再询问」就是这个对话所有命令（`command:*`），不按程序、子命令、串联段细分，也不因为命令里有变量、括号就不给勾选框。
+- 规则：命令要不要弹卡按「要确认的清单」判断（`shared/shell/risky.ts`：删除、提权、版本管理里收不回的、发布、结束进程、看不出在跑什么），不在清单里的直接放行；不要反过来只放行认得出的只读命令。唯一的例外是用户特意选的「只读」档位（CLI 定义的 `askWrites`，用户 2026-12-23）：那一档只放行认得出的只读命令，别的档位不许跟着收紧。命令卡上的「本对话不再询问」就是这个对话所有命令（`command:*`），不按程序、子命令、串联段细分，也不因为命令里有变量、括号就不给勾选框。
 - 起因：2ea2fa798 之前按只读白名单放行，for 循环、PowerShell 的 P4 查询每次都弹卡，带 `$` 的命令还没有勾选框；用户 2026-12-21 纠正为「命令勾选就表示当前会话的所有命令不再弹窗」「缩减要权限的命令，必要的才弹窗」。
-- 防线：`server/hooks/command-table.test.ts`、`shared/allow-rules.test.ts`。
+- 防线：`server/hooks/command-table.test.ts`、`shared/allow-rules.test.ts`、`server/grants/mode.test.ts`（每个 CLI 每一档弹不弹卡）。
 
 ## 命令实际在跑什么只认一份：授权卡和守卫都吃 `commandsOf`，不在用的地方写正则
 

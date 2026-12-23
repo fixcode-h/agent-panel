@@ -12,6 +12,7 @@ import { flattenLoops } from '../../shared/shell/loops.ts'
 import { blankQuoted, splitTop } from '../../shared/shell/parse.ts'
 import { readOnlyCommand } from '../../shared/shell/read-only.ts'
 import { riskyCommand } from '../../shared/shell/risky.ts'
+import type { GrantMode } from './mode.ts'
 import { takePassed } from './passed.ts'
 
 /** 要判断的请求 */
@@ -28,8 +29,8 @@ export interface AutoSpec {
   command?: string
   /** 只是查找、读文件的工具（CLI 定义里 toolNames.read 那几个） */
   readOnly?: boolean
-  /** 不确认的那一档权限的名字（CLI 定义里 autoAllow 的权限）；不是这一档时为空 */
-  skipAll?: string
+  /** 这一轮的权限档位（./mode.ts）：不确认的一档全放行，「只读」这类一档命令只放行只读的；不给就是默认规则 */
+  mode?: GrantMode
 }
 
 /** 命中的来源：via 决定小标怎么显示，text 是对话里留的那一行 */
@@ -104,12 +105,15 @@ const SOURCES: AutoSource[] = [
   },
   {
     // 只有删除、提交 / 回滚、推送、结束进程这类才要人点（用户 2026-12-21：「缩减要权限的命令，必要的才弹窗」，shared/shell/risky.ts）。
-    // 放不放行只看这一条；签出、只读只是小标写得更具体
+    // 放不放行只看这一条；签出、只读只是小标写得更具体。
+    // 例外是用户特意选了「只读」的档位（mode.askWrites）：默认放行会让它越过沙箱改文件、联网，用户一张卡都看不到，
+    // 所以这一档只放行认得出的只读命令，别的都问（用户 2026-12-23）
     id: 'safe',
     check(_task, spec) {
       const cmd = spec.command?.trim() ?? ''
       if (!cmd || riskyCommand(cmd)) return undefined
       const via = safeKind(cmd)
+      if (spec.mode?.askWrites && via !== 'readonly') return undefined
       return { via, label: '', text: SAFE_TEXT[via](spec.title) }
     },
   },
@@ -125,11 +129,11 @@ const SOURCES: AutoSource[] = [
   {
     id: 'mode',
     check: (_task, spec) =>
-      spec.skipAll
+      spec.mode?.skipAll
         ? {
             via: 'mode',
-            label: spec.skipAll,
-            text: t('权限是「{mode}」，自动允许：{title}', { mode: spec.skipAll, title: spec.title }),
+            label: spec.mode.skipAll,
+            text: t('权限是「{mode}」，自动允许：{title}', { mode: spec.mode.skipAll, title: spec.title }),
           }
         : undefined,
   },
@@ -155,7 +159,7 @@ const SAFE_TEXT: Record<SafeKind, (title: string) => string> = {
 type SafeKind = Extract<GrantVia, 'vcs' | 'readonly' | 'safe'>
 
 /**
- * 不用确认的命令是哪一种，只决定小标怎么写（用户要看得出为什么没问他）：
+ * 不用确认的命令是哪一种，决定小标怎么写（用户要看得出为什么没问他）；「只读」档位只放行标成 readonly 的：
  * - vcs：只把项目里的文件签出 / 加进 P4；
  * - readonly：拆段后每段都是只读命令；扔掉输出的 `2>/dev/null`、`2>&1` 不算写，带命令替换、变量、进程替换的认不准，不标只读
  */

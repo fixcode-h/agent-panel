@@ -8,6 +8,7 @@ import { addGrant } from '../../shared/grants/store.ts'
 import type { GrantVia, TaskRequest, ToolUse } from '../../shared/schema.ts'
 import { panelRequest, type RequestCtx } from '../exec/panel-requests.ts'
 import { autoGrant } from './auto.ts'
+import type { GrantMode } from './mode.ts'
 import { recordGrant, type GrantMatch } from './record.ts'
 
 export interface GrantSpec {
@@ -26,9 +27,9 @@ export interface GrantSpec {
   purpose?: TaskRequest['purpose']
   /** 自动放行时记录那一行里写的（默认用 title）：自建工具写实际跑的命令 */
   line?: string
-  /** 要跑的命令原文、不确认的那一档权限的名字：运行命令的才给，自动放行按它们判断（./auto.ts 的 AutoSpec） */
+  /** 要跑的命令原文、这一轮的权限档位：运行命令的才给，自动放行按它们判断（./auto.ts 的 AutoSpec） */
   command?: string
-  skipAll?: string
+  mode?: GrantMode
   /** 自动放行的小标挂到哪张工具卡片上：认准了的直接给 row，否则按 match 找 */
   match?: GrantMatch
   row?: ToolUse
@@ -51,7 +52,7 @@ export async function grantGate(ctx: RequestCtx, spec: GrantSpec, own?: Set<stri
     title: line,
     step: spec.step,
     command: spec.command,
-    skipAll: spec.skipAll,
+    mode: spec.mode,
   })
   if (hit) {
     recordGrant(ctx, {

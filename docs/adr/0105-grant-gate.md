@@ -34,3 +34,13 @@
 - `Task` 少两个字段（`remotePush`、`remotePushAt`，`allowRules` 换成 `grants`）。
 - 演示后端和真后端共用 `shared/grants/store.ts`、`shared/requests/answer.ts`，没有各写一份。
 - 命令怎么切段、哪些算只读还在 `server/exec/redirect.ts` 和 `shared/allow-rules.ts` 各有一份，三期统一（设计稿 4.2）。
+
+## 补充（2026-12-23）：权限档位可以收紧「默认放行」
+
+自动放行只看命令文字，不看这一轮选的权限：选「只读」的 Codex 申请越过沙箱改文件、联网，面板按「不是要确认的命令」自动同意，和档位的说明矛盾（用户 2026-12-23 同意收紧）。
+
+1. **CLI 定义的权限档位加 `askWrites`**，只给 Codex 的「只读」标。`server/grants/mode.ts` 把档位换成 `{ skipAll, askWrites }` 传给 `autoGrant` 和 `backgroundGrant`；标了的一档，「默认放行」只对 `safeKind` 认出的只读命令生效，别的弹卡，卡上照样能勾「本对话不再询问」。
+2. **别的档位一律不变**，包括 Claude Code 的「逐项确认」：它要是也收紧，for 循环、PowerShell 查询又会每条弹卡（用户 2026-12-21 去掉的那种）。
+3. **派出去的评审照默认规则**：评审要跑测试和脚本来核对，每条都弹卡会让子对话停在那里等人；评审角色改文件、提交另有只读身份守卫拦。
+
+没选：按 `readOnlyPermission` 判断——Claude Code 的 `readOnlyPermission` 就是「逐项确认」，会一起收紧。

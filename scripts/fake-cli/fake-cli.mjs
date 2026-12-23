@@ -281,6 +281,8 @@ function claudeHookLoop(reply) {
  * 万一还收到 config/batchWrite，记进 <FAKE_CLI_LOG>.trust，用例据此确认面板没有再写配置
  */
 const codexTrusted = new Set()
+/** Codex 向面板发的审批请求（ASK_CMD），按请求 id 等回答 */
+const codexAsks = new Map()
 for (let i = 0; i < args.length; i++) {
   if (args[i] !== '-c' || !/^hooks\.state=/.test(args[i + 1] ?? '')) continue
   for (const m of args[i + 1].matchAll(/("(?:[^"\\]|\\.)*")=\{trusted_hash=("(?:[^"\\]|\\.)*")\}/g)) {
@@ -501,7 +503,7 @@ if (args[0] === 'app-server') {
           } else if (m.method === 'turn/interrupt') {
             interrupted = true
             console.log(JSON.stringify({ id: m.id, result: {} }))
-          }
+          } else if (!m.method && codexAsks.has(m.id)) codexAsks.get(m.id)(m.result)
         }
       })()
       break
@@ -2531,6 +2533,19 @@ if (kind === 'claude') {
       aggregatedOutput: 'total 8\nREADME.md\n',
     },
   })
+  // ASK_CMD(["命令", …])：照真的 Codex，命令要越过沙箱时逐条向面板要审批（on-request），回答记进 .ask
+  const askCmds = /ASK_CMD\((\[.*?\])\)/.exec(input)?.[1]
+  if (askCmds) {
+    const got = []
+    for (const [i, command] of JSON.parse(askCmds).entries()) {
+      const id = 9000 + i
+      const answer = new Promise((resolve) => codexAsks.set(id, resolve))
+      const params = { threadId: session, turnId: 't1', itemId: `ask${i}`, command, reason: '需要越过沙箱' }
+      out({ id, method: 'item/commandExecution/requestApproval', params })
+      got.push({ command, decision: (await answer)?.decision })
+    }
+    if (process.env.FAKE_CLI_LOG) appendFileSync(process.env.FAKE_CLI_LOG + '.ask', JSON.stringify(got) + '\n')
+  }
   note('turn/diff/updated', { diff: '' })
   note('account/rateLimits/updated', {
     rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 2000000000 }, secondary: null },

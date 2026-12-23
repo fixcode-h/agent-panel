@@ -26,6 +26,7 @@ import { NOT_RESPONSE, PREWARM_QUIET, continuesOutput } from './event-kinds.ts'
 import { askViaParent } from './child-question.ts'
 import { replies } from './panel-requests.ts'
 import { autoAllowed, requestOf } from './ask-request.ts'
+import type { GrantMode } from '../grants/mode.ts'
 import type { createStallWatch } from './stall-watch.ts'
 import type { createDrafting } from './drafting.ts'
 import type { createToolRows } from './tool-rows.ts'
@@ -51,8 +52,8 @@ export interface EventDeps {
   op: AgentCall['op']
   /** 这一轮开始时对话里有几条消息：重试卡片只收这之后的 */
   turnStart: number
-  /** 这次启动选的权限档（审批自动放行看它） */
-  permission: string | undefined
+  /** 这一轮的权限档位怎么影响自动放行（server/grants/mode.ts） */
+  mode: GrantMode
   watch: ReturnType<typeof createStallWatch>
   drafting: ReturnType<typeof createDrafting>
   meter: ReturnType<typeof speedMeter>
@@ -313,13 +314,12 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         if (ev.kind === 'question' && task.parentTaskId && ctx.messageParent) return askViaParent(ev, ctx.messageParent)
         const id = ctx.newId()
         // 审批卡上点过「一直允许」的同类请求、权限是「跳过所有确认」这类一档：直接允许，留一行说明（ask-request.ts）
-        const perm = def.permissions.find((p) => p.id === d.permission)
         if (
           autoAllowed(
             task,
             ev,
             { id, step, agentId, changed: () => ctx.changed(), row: ev.toolId ? toolRows.row(ev.toolId) : undefined },
-            perm?.autoAllow ? perm.label : '',
+            d.mode,
           )
         )
           return ctx.changed(true)

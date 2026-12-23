@@ -44,6 +44,10 @@ test('只读命令：列目录、搜代码、看 git 历史和状态', () => {
     "Get-ChildItem | Where-Object Name -like '*.uasset'",
     'git -C ../repo status --short',
     'git --no-pager log -n 5',
+    'sort -u a.txt | uniq -c',
+    'uniq -f 1 a.txt',
+    'sort -Property Name',
+    'fd -e tsx page web/src',
   ])
     assert.equal(readOnlyCommand(cmd), true, cmd)
 })
@@ -89,6 +93,15 @@ test('会写东西、跑测试、等外部状态的命令不当只读', () => {
     'Where-Object { $x }',
     'git -c core.pager=sh log',
     'git -C ../repo push',
+    // 程序只读、参数会写文件或跑别的程序：「只读」权限按这份名单放行（用户 2026-12-23）
+    'sort -uo a.txt a.txt',
+    'sort -oout.txt a.txt',
+    'uniq a.txt b.txt',
+    'tree -oout.txt',
+    'fd -e log -x touch',
+    'fd . -X touch',
+    'find . -ok touch {} ;',
+    'ack --pager=sh x',
     '',
   ])
     assert.equal(readOnlyCommand(cmd), false, cmd)
