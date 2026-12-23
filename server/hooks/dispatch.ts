@@ -72,6 +72,7 @@ import { CODE_FILE } from '../../shared/docs-first.ts'
 import { isP4 } from '../tasks/helpers.ts'
 import { p4AutoOpenIn } from './p4-open.ts'
 import { baselineHook } from './baseline-hook.ts'
+import { turnFilesHook } from './turn-files.ts'
 import { customToolSigs } from '../../shared/custom-tools/match.ts'
 import { listPrograms } from '../custom-tools/programs.ts'
 import { listTools } from '../custom-tools/store.ts'
@@ -119,6 +120,8 @@ export interface HookCallCtx {
   childReview?: boolean
   /** 按这一轮模型档位套用的扶持（shared/models/support.ts）；不给时和以前一样 */
   support?: ResolvedSupport
+  /** 不是 git 的项目：每轮的改动靠改之前留底（ADR 0112，server/turn/track.ts 说了算） */
+  keepTurns?: boolean
   /** 工具前钩子到了（工具真的开始跑了）：按调用 id 把工具行的计时起点挪到现在，改了返回 true（server/exec/tool-rows.ts 的 started） */
   toolStarted?: (id: string) => boolean
 }
@@ -341,6 +344,10 @@ export async function hookOptions(c: HookCallCtx): Promise<{
     on('baseline-outside-vcs') && who !== 'read-only'
       ? await baselineHook({ taskId: c.task.id, cwd: c.cwd, projectPath: c.project.path })
       : undefined
+  // 每轮改动的留底（turn-files.ts）：只读角色不改文件，它查东西的命令不用记
+  const kept = c.keepTurns
+    ? turnFilesHook({ taskId: c.task.id, cwd: c.cwd, p4, commands: who !== 'read-only' })
+    : undefined
   // 工具前的内置守卫，按这个顺序问，第一个拒绝的说了算（第四期的几个见 guards.ts）
   const guard = (id: string): GuardCtx => ({
     task: c.task,
@@ -387,7 +394,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   // 设置里按 CLI 关掉的事件（比如中转站上 Codex 的工具后）：内置的、自己的钩子都不装
   const off = new Set(data.cliOff[c.cliId] ?? [])
   const events: HookEventName[] = []
-  if (guards.length || know || p4 || baseline || style || situ?.before.length || mine('tool.before').length)
+  if (guards.length || know || p4 || baseline || kept || style || situ?.before.length || mine('tool.before').length)
     events.push('tool.before')
   // 计划没跟上提醒：只给有执行计划的对话（项目里的对话，不含子任务、Chat 页）
   const pace = on('plan-pace') && !!c.call.orch.plans
@@ -396,7 +403,17 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   const situAfter = !!situ?.after.length
   // 工具后看命令的：原地打转、搜索只差 2>/dev/null 时放行后的提醒
   const shellAfter = on('loop-hint') || on('search-spec-guard')
-  if (know || p4 || situAfter || shellAfter || on('arg-table-hint') || pace || bigOut || mine('tool.after').length)
+  if (
+    know ||
+    p4 ||
+    kept ||
+    situAfter ||
+    shellAfter ||
+    on('arg-table-hint') ||
+    pace ||
+    bigOut ||
+    mine('tool.after').length
+  )
     events.push('tool.after')
   if ((on('restore-plan') && !c.call.orch.helper) || on('skill-push') || know || mine('context.restored').length)
     events.push('context.restored')
@@ -406,7 +423,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   const userKinds = (event: HookEventName) => mine(event).map((h) => h.match.tool)
   const hookTools: HookToolScope = {
     'tool.before': [
-      ...(guards.length || know || p4 || baseline ? (['edit', 'shell'] as const) : []),
+      ...(guards.length || know || p4 || baseline || kept ? (['edit', 'shell'] as const) : []),
       ...(style ? (['edit'] as const) : []),
       ...(situ?.before ?? []),
       // 读大文件守卫要看读文件工具；推送经验要看搜索（各家的搜索工具都归在读文件这一类）
@@ -424,7 +441,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
       ...(shellAfter ? (['shell'] as const) : []),
       // 参数传错提醒看别家 MCP 工具：它们不在 CLI 的工具类别里，只能按任意工具算
       ...(on('arg-table-hint') ? (['any'] as const) : []),
-      ...(pace || p4 ? (['edit', 'shell'] as const) : []),
+      ...(pace || p4 || kept ? (['edit', 'shell'] as const) : []),
       ...userKinds('tool.after'),
     ],
   }
@@ -626,6 +643,8 @@ export async function hookOptions(c: HookCallCtx): Promise<{
     },
     // 版本管理外的文件改前留底：和签出一样只在放行之后
     { id: 'baseline', run: async (f) => void (await baseline?.before(f)) },
+    // 每轮改动的留底：签出去掉只读之后、真正写之前
+    { id: 'turn-files', run: async (f) => void (await kept?.before(f)) },
   ]
 
   let bigHints = 0
@@ -639,6 +658,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
       const lessonText = know ? await know.after(facts) : ''
       if (lessonText) ctx.push(lessonText)
       const added = p4 ? await p4.after(facts) : ''
+      await kept?.after(facts)
       if (added) ctx.push(added)
       const situHint = situ ? await situ.push('tool.after', facts) : ''
       if (situHint) ctx.push(situHint)
@@ -728,9 +748,11 @@ export async function hookOptions(c: HookCallCtx): Promise<{
     const facts: HookFacts = {
       tool: { kind: 'shell', name: 'run_background', input: { command }, path: '', paths: [] },
     }
-    const deny = firstDeny(facts, '后台命令被守卫拒绝', 'long-command-guard')
-    if (deny) return deny
-    return mine('tool.before').length ? ((await runUser('tool.before', facts)).deny ?? '') : ''
+    const deny =
+      firstDeny(facts, '后台命令被守卫拒绝', 'long-command-guard') ||
+      (mine('tool.before').length ? ((await runUser('tool.before', facts)).deny ?? '') : '')
+    if (!deny) await kept?.before(facts)
+    return deny
   }
 
   /**
@@ -739,9 +761,11 @@ export async function hookOptions(c: HookCallCtx): Promise<{
    */
   const editGuard = async (tool: string, paths: string[], input: Record<string, unknown>): Promise<string> => {
     const facts: HookFacts = { tool: { kind: 'edit', name: tool, input, path: paths[0] ?? '', paths } }
-    const deny = firstDeny(facts, '插件工具被守卫拒绝')
-    if (deny) return deny
-    return mine('tool.before').length ? ((await runUser('tool.before', facts)).deny ?? '') : ''
+    const deny =
+      firstDeny(facts, '插件工具被守卫拒绝') ||
+      (mine('tool.before').length ? ((await runUser('tool.before', facts)).deny ?? '') : '')
+    if (!deny) await kept?.before(facts)
+    return deny
   }
 
   // 装到这次调用的 Orchestra 上：run_background 放行前调它（server/panel-tools/background-tools.ts）

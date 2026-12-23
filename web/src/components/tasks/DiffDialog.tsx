@@ -35,6 +35,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu'
 import { DIFF_GUTTER, DIFF_HUNK, DIFF_TONE } from '@/components/ui/diff-tone'
 import { UnifiedDiff } from '@/components/ui/UnifiedDiff'
 import { hunkLabel } from '@/lib/diff-html'
+import { undoToast } from './undo-toast'
 import { diffStats, inlineDiff, numbered, sideBySide, type InlinePart, type Row } from './diff-rows'
 
 type Diff = Awaited<ReturnType<typeof api.taskDiff>>
@@ -508,9 +509,11 @@ export function DiffDialog({
   const shown = own ? (title ?? '') : (path ?? '')
   const revert = async () => {
     try {
-      onReverted(await api.revertFile(task.id, path!))
-      toast.success(t('已撤销「{path}」的改动', { path: path! }))
+      const r = await api.revertFile(task.id, path!)
       setConfirm(false)
+      if (!r.ok) return void toast.error(t('撤不干净，文件没有动：{reason}', { reason: r.conflicts[0]?.reason ?? '' }))
+      onReverted(r.task)
+      undoToast(t('已撤销「{path}」的改动', { path: path! }), r)
       onOpenChange(false)
     } catch (e) {
       toast.error((e as Error).message)
@@ -536,7 +539,7 @@ export function DiffDialog({
       icon: <Code2 className="h-4 w-4" />,
       onSelect: () => window.open(editorUrl(data.dir, path)),
     })
-  if (!own && data?.git)
+  if (!own && (data?.git || data?.kept))
     menu.push({
       label: t('撤销改动'),
       icon: <Undo2 className="h-4 w-4" />,
@@ -581,13 +584,16 @@ export function DiffDialog({
                   ? t('这次修改没有给出改动内容。')
                   : data?.git
                     ? t('和任务开始时相比没有差异。')
-                    : t('项目不是 git 仓库，Agent 也没有给出这个文件的改动内容。')}
+                    : data?.note || t('项目不是 git 仓库，Agent 也没有给出这个文件的改动内容。')}
               </div>
             )
           }
           note={
             !own && data && !data.git && text.trim()
-              ? t('项目不是 git 仓库：这里是 Agent 每次修改这个文件时给出的改动，按时间先后排列。')
+              ? data.kept
+                ? t('项目不是 git 仓库：这里是这个对话每一轮对它的改动，按时间先后排列。')
+                : t('项目不是 git 仓库：这里是 Agent 每次修改这个文件时给出的改动，按时间先后排列。') +
+                  (data.note ? ` ${data.note}` : '')
               : undefined
           }
         />

@@ -35,7 +35,7 @@ export type P4Run = (args: string[], stdin?: string) => Promise<{ ok: boolean; o
  * 在项目目录里跑 p4：走版本管理服务的统一入口（server/vcs/run.ts，设 PWD、限流、计数）。
  * 顺带跑的（存盘、改文件前后的自动签出）带 auto（工作区根）：服务器刚超时过就不再等
  */
-export function p4Runner(cwd: string, o: { auto?: string } = {}): P4Run {
+export function p4Runner(cwd: string, o: { auto?: string; timeoutMs?: number } = {}): P4Run {
   return async (args, stdin) => {
     const r = await vcsExec('p4', args, cwd, { ...o, stdin })
     const out = r.stdout.toString('utf8').replace(/\r\n/g, '\n').replace(/\n$/, '')

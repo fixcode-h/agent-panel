@@ -3,10 +3,10 @@
  *
  * 可能在修 Bug 的对话（用户报了问题，或写了「修复」总结卡）先给；需求也带关键代码时（设置「需求带关键代码」，ADR 0101）
  * 其余有改动的对话接着给，预算用完为止。
- * 改动从每轮记下的 git 快照区间取（和对话里「已更改 N 个文件」同一份），测试、文档、锁文件不放；
+ * 改动从每轮记下的区间取（git 快照，不是 git 的项目是面板留底）（和对话里「已更改 N 个文件」同一份），测试、文档、锁文件不放；
  * 每个对话、全部对话各有字数上限，超出的写明截断了。取不到（快照被清理、目录没了）就不给，记日志，报告照常生成。
  */
-import { spansDiff } from '../exec/git.ts'
+import { spansDiff } from '../turn/spans.ts'
 import { log } from '../log.ts'
 import { SUMMARY_DIFF_TASK_CHARS, SUMMARY_DIFF_TOTAL_CHARS, type DayProject } from '../../shared/summary/index.ts'
 

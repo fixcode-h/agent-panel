@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { TaskMessage } from '../../shared/schema.ts'
 import type { TurnOutput } from '../../shared/turn-outputs/pick.ts'
-import { spansNameStatus } from '../exec/git.ts'
+import { spansNameStatus } from './spans.ts'
 
 /**
  * 「本轮产出」（设计稿 6.7，挑文件见 shared/turn-outputs/pick.ts）：界面交上来这一轮的几条消息和候选文件，

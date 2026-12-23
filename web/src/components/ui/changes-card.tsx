@@ -16,6 +16,8 @@ export interface ChangesCardFile {
   del: number
   /** 这一段里新建的文件：文件名后面标「新建」 */
   added?: boolean
+  /** 不知道加减了多少行（命令行改的，没有改之前的内容）：不写 +0，免得看成没改 */
+  unknown?: boolean
 }
 
 export type ChangesScope = 'round' | 'conv'
@@ -149,10 +151,14 @@ export function ChangesCard({
                 {tag?.(f.path)}
                 {/* 目录跟在文件名后面、灰一点：同名文件（index.ts）分得开，又不抢文件名 */}
                 <span className="min-w-0 flex-1 truncate text-xs text-subtle">{dirName(f.path)}</span>
-                <span className="shrink-0 font-mono text-xs text-success">+{f.add}</span>
-                <span className="w-9 shrink-0 text-right font-mono text-xs text-danger">
-                  {f.del ? `-${f.del}` : ''}
-                </span>
+                {!f.unknown && (
+                  <>
+                    <span className="shrink-0 font-mono text-xs text-success">+{f.add}</span>
+                    <span className="w-9 shrink-0 text-right font-mono text-xs text-danger">
+                      {f.del ? `-${f.del}` : ''}
+                    </span>
+                  </>
+                )}
               </button>
             )
           })}

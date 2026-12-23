@@ -52,11 +52,11 @@ const cmd = (run: P4Run, head: string[], specs: string[]) =>
 
 const open = (run: P4Run, verb: 'edit' | 'add', files: string[]) => batched(files, (part) => p4Open(run, verb, part))
 
-/** P4 认识 abs（或它下面）的哪些文件；问不到（连不上、没登录）时 error 是原因 */
-async function knownFiles(run: P4Run, abs: string, dir: boolean): Promise<{ files: Known[]; error?: string }> {
+/** P4 认识这些（文件，或一个目录下面的，写成 p4 参数）里的哪些文件；问不到（连不上、没登录）时 error 是原因 */
+async function knownFiles(run: P4Run, specs: string[]): Promise<{ files: Known[]; error?: string }> {
   // depotFile 用不上也要带：parseZtag 靠每条记录开头那个键分条
   const fields = 'depotFile,clientFile,headAction,haveRev,action,change,movedFile'
-  const r = await run(['-ztag', 'fstat', '-T', fields, spec(abs, dir)])
+  const r = await run(['-ztag', 'fstat', '-T', fields, ...specs])
   const files = parseZtag(r.out)
     .filter((x) => x.clientFile && !/delete/.test(x.action ?? x.headAction ?? '') && (x.action || x.haveRev))
     .map((x) => ({
@@ -94,7 +94,7 @@ async function recordMove(run: P4Run, from: string, to: string, dir: boolean) {
   if (from.toLowerCase() === to.toLowerCase())
     return `${failed}（P4 服务器不分大小写，只改大小写的改名记不上，库里还是原来的名字）`
   // 没移成的还按原来的名字打开着；一个都没有就是全移好了，p4 说的是文件夹里早就标了删除、本来就不用移的那些
-  const left = await knownFiles(run, from, dir)
+  const left = await knownFiles(run, [spec(from, dir)])
   if (left.error) return failed
   const bad: string[] = []
   for (const f of left.files) {
@@ -127,7 +127,7 @@ export async function moveTracked(from: string, to: string): Promise<string | un
     await rename(from, to)
     return undefined
   }
-  const st = await knownFiles(run, from, dir)
+  const st = await knownFiles(run, [spec(from, dir)])
   // 先签出再改名：p4 move 只认打开着的文件，签出还会去掉只读——改完名常常接着要改里面的内容
   const closed = st.files.filter((f) => !f.action).map((f) => f.file)
   const checkout = await open(run, 'edit', closed)
@@ -147,9 +147,22 @@ export async function moveTracked(from: string, to: string): Promise<string | un
 export async function removeTracked(abs: string): Promise<string | undefined> {
   const dir = (await stat(abs)).isDirectory()
   const run = await p4In(abs)
-  const st = run ? await knownFiles(run, abs, dir) : undefined
+  const st = run ? await knownFiles(run, [spec(abs, dir)]) : undefined
   await rm(abs, { recursive: dir })
   return said('删除', abs, why([st?.error, run && st?.files.length ? await dropFiles(run, st.files) : '']))
+}
+
+/**
+ * 磁盘上已经删掉的一批文件，P4 里也不留：只是本地加进去的取消打开，库里有的记成删除，留在原来的变更列表里。
+ * 返回没办成的原因（没有就是空串）
+ */
+export async function forgetTracked(run: P4Run, files: string[]): Promise<string> {
+  const bad: (string | undefined)[] = []
+  for (let i = 0; i < files.length; i += CHUNK) {
+    const st = await knownFiles(run, files.slice(i, i + CHUNK).map(p4Esc))
+    bad.push(st.error, st.files.length ? await dropFiles(run, st.files) : '')
+  }
+  return why(bad)
 }
 
 const filesIn = async (dir: string) =>

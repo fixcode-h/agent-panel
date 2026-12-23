@@ -1236,7 +1236,7 @@ await runShard('工作流条件与失败', async (api) => {
     { label: '任务停下后撤销改动' },
   )
   assert.ok(!existsSync(path.join(projectDir, 'committed.txt')), '任务里新建的文件撤销后删掉')
-  assert.ok(!reverted.changes.some((c) => c.path === 'committed.txt'), '撤销后不再算在改动里')
+  assert.ok(!reverted.task.changes.some((c) => c.path === 'committed.txt'), '撤销后不再算在改动里')
   assert.match(
     await fetch(`${base}/tasks/${tCommit.id}/revert`, {
       method: 'POST',

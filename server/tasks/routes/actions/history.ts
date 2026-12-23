@@ -1,8 +1,10 @@
 import { Hono, type Context } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { Task } from '../../../../shared/schema.ts'
-import { gitNumstat, undoSpans } from '../../../exec/git.ts'
+import { gitNumstat } from '../../../exec/git.ts'
+import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
 import { createWorktree } from '../../../exec/worktree.ts'
+import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'
 import { convChanges } from '../../../../shared/conv-changes.ts'
 import { taskLog } from '../../log.ts'
 import { log } from '../../../log.ts'
@@ -13,7 +15,7 @@ import type { TasksScope } from '../../scope.ts'
 import { forkedTask, rewoundTask, userMessageIndex } from '../../../../shared/restore/rewind.ts'
 import { readTask } from '../../read.ts'
 import { keepTurn } from '../../slot.ts'
-import { saveReverted } from './revert.ts'
+import { changesAfterUndo, saveReverted, undoRest } from './revert.ts'
 import { parentModeOf } from '../../../../shared/parent-modes/index.ts'
 
 /** 停着的对话任务（没在执行）：分叉、撤回、压缩、审查都要先停下 */
@@ -82,17 +84,18 @@ export function historyRoutes(s: TasksScope): Hono {
     const removed = task.messages[i]
     const cut = convChanges(task.messages.slice(i))
     let reverted: string[] = []
+    let rest: UndoRest = {}
     let dir = ''
     /** 等的时候对话又跑起来了：不截了（截的是正在跑的那一轮脚下的对话）。已经退回的文件照实记上，再撤一次才不会当成冲突 */
     const busyAgain = async () => {
       if (!reverted.length) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
-      await saveReverted(s, task.id, dir, cut.turns)
+      await saveReverted(s, task.id, dir, cut.turns, reverted)
       return s.bad(c, t('撤回的时候对话又开始执行了：文件已经退回，对话没有撤回，等这一轮结束再撤一次'), 409)
     }
-    if (body.files && cut.files.length) {
+    if (body.files && cut.turns.length) {
       dir = await s.taskDir(task)
       if (!dir) return s.bad(c, t('任务没有工作目录'), 404)
-      let r: Awaited<ReturnType<typeof undoSpans>>
+      let r: UndoResult
       try {
         r = await undoSpans(
           dir,
@@ -104,6 +107,7 @@ export function historyRoutes(s: TasksScope): Hono {
       }
       if (!r.ok) return c.json({ ok: false, conflicts: r.conflicts })
       reverted = r.files
+      rest = undoRest(r)
       if (s.live.has(task.id)) return busyAgain()
     }
     const kids = await dropLaterChildren(s, task.id, removed.at)
@@ -114,12 +118,17 @@ export function historyRoutes(s: TasksScope): Hono {
     const cur = now ? userMessageIndex(now, body.messageId) : -1
     if (!now || cur < 0) return s.bad(c, t('找不到这条消息'))
     if (s.live.has(task.id)) return busyAgain()
-    const updated = await s.store.update(task.id, { ...rewoundTask(now, cur), ...(changes && { changes }) })
+    const cutTask = rewoundTask(now, cur)
+    // 不是 git 的项目没有差异可以重算：按撤掉的文件改「更改」清单
+    const updated = await s.store.update(task.id, {
+      ...cutTask,
+      changes: changes ?? changesAfterUndo(cutTask, reverted),
+    })
     taskLog(task.id, '撤回到一条消息', {
       files: reverted.length || undefined,
       children: kids || undefined,
     })
-    return c.json({ ok: true, task: updated, text: removed.text, attachments: removed.attachments ?? [] })
+    return c.json({ ok: true, task: updated, text: removed.text, attachments: removed.attachments ?? [], ...rest })
   })
 
   // 从某条消息分叉：新建一个对话，带着到这条消息为止的对话（含它的回复），原对话不动

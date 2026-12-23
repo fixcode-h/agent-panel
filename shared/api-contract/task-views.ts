@@ -320,7 +320,17 @@ export const taskViewsContract = {
   diff: endpoint({
     method: 'GET',
     path: '/tasks/:id/diff',
-    res: z.looseObject({ path: z.string(), dir: z.string(), diff: z.string(), git: z.boolean(), before: z.boolean() }),
+    res: z.looseObject({
+      path: z.string(),
+      dir: z.string(),
+      diff: z.string(),
+      git: z.boolean(),
+      before: z.boolean(),
+      /** 不是 git，但每一轮都有留底（ADR 0112）：差异按各轮拼，能单独撤销这个文件 */
+      kept: z.boolean().optional(),
+      /** 没有留底的为什么没有 */
+      note: z.string().optional(),
+    }),
   }),
   /** 一轮改动里一个文件的差异；查询参数 msg、path */
   turnDiff: endpoint({ method: 'GET', path: '/tasks/:id/turn-diff', res: PathDiff }),

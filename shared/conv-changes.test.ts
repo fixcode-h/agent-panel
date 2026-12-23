@@ -72,3 +72,22 @@ test('改动卡片的范围：这一轮只算用户最后一次发话以后的�
     ['old.ts', 'new.ts'],
   )
 })
+
+test('没有留底的文件：带到整个对话上；那一轮撤销过也还列着，因为撤销没动它', () => {
+  const m1 = turn('m1', [
+    { path: 'a.ts', add: 1, del: 0 },
+    { path: 'gen.ts', add: 0, del: 0 },
+  ])
+  Object.assign(m1.turnChanges, { unkept: [{ path: 'gen.ts', why: 'command' }], unsure: true })
+  const ch = convChanges([m1] as never)
+  assert.deepEqual(ch.unkept, [{ path: 'gen.ts', why: 'command' }])
+  assert.equal(ch.unsure, true)
+  Object.assign(m1.turnChanges, { revertedAt: '2026-01-01T00:00:00Z' })
+  const after = convChanges([m1] as never)
+  assert.deepEqual(
+    after.files.map((f) => f.path),
+    ['gen.ts'],
+    '撤掉的不列，没动的还列',
+  )
+  assert.deepEqual([after.unkept.length, after.turns, after.reverted, after.unsure], [1, [], 1, false])
+})
