@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { SNIPPET_MAX, SNIPPET_PAD, flatText, messageHit, type SearchHit } from './search.ts'
+import { SNIPPET_MAX, SNIPPET_PAD, flatText, messageHit, searchFreshness, type SearchHit } from './search.ts'
 
 test('没有命中或搜索词为空时不算命中', () => {
   assert.equal(messageHit('今天改了回收站', ''), null)
@@ -66,4 +66,13 @@ test('接口类型只带片段和定位，不带整条消息', () => {
   }
   assert.equal(Object.keys(row).includes('text'), false)
   assert.equal(row.length, 3)
+})
+
+test('搜索结果什么时候算旧了：有对话收到新消息或刚答完；执行中 updatedAt 一直变不算', () => {
+  const row = (over: object) => ({ messages: [], createdAt: '01', updatedAt: '01', ...over })
+  const base = searchFreshness([row({ askedAt: '03' }), row({ turnDoneAt: '02' })])
+  assert.equal(searchFreshness([row({ askedAt: '03', updatedAt: '09' }), row({ turnDoneAt: '02' })]), base)
+  assert.notEqual(searchFreshness([row({ askedAt: '04' }), row({ turnDoneAt: '02' })]), base, '收到新消息')
+  assert.notEqual(searchFreshness([row({ askedAt: '03' }), row({ turnDoneAt: '05' })]), base, '刚答完')
+  assert.equal(searchFreshness([]), '')
 })

@@ -151,6 +151,10 @@ export function registerListRoutes(s: TasksScope) {
     }
   }
   async function cachedMessages(tk: Task): Promise<TaskMessage[]> {
+    // 在跑的对话搜内存里那份：流式输出最多 3 秒才落一次盘、对话文件还有合并写窗口，
+    // 只读盘的话刚发的消息、Agent 刚说的话要过几百毫秒到几秒才搜得到，而用户往往就是马上去搜
+    const live = s.live.get(tk.id)
+    if (live) return live.task.messages
     // key 用消息文件自己的指纹，不用任务的 updatedAt（消息文件最多晚 400ms 落盘，见 task-store 的 messagesStamp）
     const key = await s.store.messagesStamp(tk.id)
     const hit = searchCache.get(tk.id)
