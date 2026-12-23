@@ -18,11 +18,14 @@ const kid = (): Task => ({
   status: 'done',
 })
 
-/** 查合没合回这一步是异步的：meanwhile 就是这一步期间发生的事 */
-function rig(meanwhile: (live: Map<string, object>) => void) {
+type Scene = { live: Map<string, object>; task: Task; completing: Map<string, Promise<void>> }
+
+/** 查合没合回这一步是异步的：meanwhile 就是这一步期间发生的事，返回 true 是查出来「没合回」 */
+function rig(meanwhile: (s: Scene) => boolean | void) {
   const told: string[] = []
   const live = new Map<string, object>()
   const task = kid()
+  const completing = new Map<string, Promise<void>>()
   const sc = {
     shuttingDown: false,
     childRecovering: () => false,
@@ -32,14 +35,14 @@ function rig(meanwhile: (live: Map<string, object>) => void) {
     startQueue: new Set(),
     live,
     store: { get: async (id: string) => (id === 'kid' ? task : null), update: async () => {} },
-    childUnmerged: async () => (meanwhile(live), false),
+    childUnmerged: async () => !!meanwhile({ live, task, completing }),
     stuckAfterNudge: () => false,
     mergeNudged: new Set(),
     peerOf: async () => undefined,
     noteParent: async (...a: unknown[]) => void told.push((a[5] as { state: string }).state),
   }
   const counts = { scan: { at: Date.now(), counts: () => ({ childrenNeeds: 0 }) } }
-  const ctx = { sc, mergeStalls: new Map(), reportedState: new Map(), counts } as unknown as ChildrenCtx
+  const ctx = { sc, mergeStalls: new Map(), reportedState: new Map(), completing, counts } as unknown as ChildrenCtx
   return { run: () => reportChild(ctx, 'kid'), told }
 }
 
@@ -49,12 +52,28 @@ test('子对话状态上报：报的时候新的一轮已经开工，就等它�
   assert.deepEqual(idle.told, ['done'])
 
   // 占住了执行位、还在启动：working 还没标上
-  const starting = rig((live) => live.set('kid', { task: kid() }))
+  const starting = rig(({ live }) => void live.set('kid', { task: kid() }))
   await starting.run()
   assert.deepEqual(starting.told, [])
 
   // 已经跑起来了：内存里是新的那一份，手里拿着的还是旧的
-  const again = rig((live) => live.set('kid', { task: { ...kid(), working: true }, done: Promise.resolve() }))
+  const again = rig(({ live }) => void live.set('kid', { task: { ...kid(), working: true }, done: Promise.resolve() }))
   await again.run()
   assert.deepEqual(again.told, [])
+})
+
+test('子对话状态上报：查合没合回时父对话正好合完、收口了，不再说它「还没请你收尾」', async () => {
+  const owed = rig(() => true)
+  await owed.run()
+  assert.deepEqual(owed.told, ['unfinished'], '真的停在合回前没请收尾：照常报')
+
+  // 正在删独立分支的目录：git 读不出来，按「没合回」算
+  const closing = rig(({ completing }) => (completing.set('kid', Promise.resolve()), true))
+  await closing.run()
+  assert.deepEqual(closing.told, [])
+
+  // 查的时候还没合回，查完已经收口了
+  const closed = rig(({ task }) => ((task.mergedAt = '2026-12-23T00:01:00.000Z'), (task.resolved = true)))
+  await closed.run()
+  assert.deepEqual(closed.told, [])
 })

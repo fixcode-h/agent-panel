@@ -1170,6 +1170,9 @@ await runShard('子对话与计划', async (api) => {
     // 以前只有独立分支有 submit_merge，共用目录的子对话改完计划一收就算完成，评审门禁根本走不到（用户 2026-10-31 报的 P4 场景）
     {
       clearCliOutputs(project.path)
+      // 前面的子对话合回来的同名文件已经在仓库里：假 CLI 再写一样的内容等于没改，没改文件的收尾本来就不要求评审，测不到这道门禁
+      gitIn(project.path, 'rm', '-q', 'child-done.txt', 'review-fixed.txt')
+      gitIn(project.path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', '清掉前面留下的文件')
       const mergesBefore = readLog(log + '.merge').length
       const sharedParent = await waitDone(
         (
@@ -1191,6 +1194,7 @@ await runShard('子对话与计划', async (api) => {
       })
       const closed = await waitTask(kid.id, (x) => x.resolved, 40000)
       assert.equal(closed.worktree, null, '前提：共用目录的子对话没有独立分支')
+      assert.ok(closed.changes.length, '前提：它真的改了文件（没改文件的收尾不要求评审）')
       const merges = readLog(log + '.merge').slice(mergesBefore)
       assert.ok(
         merges.some((x) => x.got.isError && /评审/.test(JSON.stringify(x.got))),

@@ -1274,6 +1274,15 @@ if (input.includes('SPAWN_MANY_CHILDREN') && input.includes('create_conversation
   for (let i = 1; i <= 6; i++)
     await panelCall('create_conversation', { title: `子对话 ${i}`, message: `SLOW_LONG 子对话 ${i} 的任务` })
 }
+/**
+ * 跨轮次记一笔用的文件：放在这一次测试自己的日志旁边，跟着测试目录一起清掉。
+ * 以前放系统临时目录、名字又只带项目目录名（都叫 project）：上一次测试留下的标记会让这一次走成另一条路，
+ * 本机一直是过的，云端干净机器上每次都不过。
+ * 用函数声明：前面的顶层代码先执行，const 那时还没初始化
+ */
+function markFile(name) {
+  return `${process.env.FAKE_CLI_LOG ?? path.join(tmpdir(), 'fake-cli')}.mark-${name}`
+}
 // 子对话做完：任务里有 SUBMIT_MERGE、面板给了 submit_merge 时，像真的 Agent 一样先派「评审」（完整测试之前），
 // 最新一次评审通过之后才请父对话收尾；REVIEW_BLOCK 时第一次评审给 🛑，要先被面板拦下、改完复看才合回去
 {
@@ -1283,7 +1292,7 @@ if (input.includes('SPAWN_MANY_CHILDREN') && input.includes('create_conversation
   // 续接的会话只重发变了的规则、面板工具也按需给（ADR 0027 / 0028）：submit_merge 的说明头一轮给过，
   // 之后这一轮的输入里不一定还有。真 CLI 靠续接的会话记得有这个工具，假 CLI 按会话记一笔，
   // 否则「修好了再合一次」这种续接轮次时有时没有工具说明，用例时好时坏
-  const mergeSeen = session ? path.join(tmpdir(), `fake-cli-merge-tool-${session}`) : ''
+  const mergeSeen = session ? markFile(`merge-tool-${session}`) : ''
   if (mergeSeen && input.includes('submit_merge')) writeFileSync(mergeSeen, '1')
   const asked =
     input.includes('SUBMIT_MERGE') && (input.includes('submit_merge') || (!!mergeSeen && existsSync(mergeSeen)))
@@ -1318,8 +1327,8 @@ if (input.includes('SPAWN_MANY_CHILDREN') && input.includes('create_conversation
       if (stage === 'again') return [code, first, fix, { title: '复看评审', status: 'waiting', review: true }]
       return blocked ? [code, first, fix, again, test] : [code, first, test]
     }
-    // 交回结果那一轮没有用户原话：这次是不是 🛑 场景、计划里要不要故意漏标 review，都记在临时目录的文件里（按工作目录区分）
-    const flag = path.join(tmpdir(), `fake-review-${path.basename(process.cwd())}`)
+    // 交回结果那一轮没有用户原话：这次是不是 🛑 场景、计划里要不要故意漏标 review，都记在文件里（按工作目录区分）
+    const flag = markFile(`review-${path.basename(process.cwd())}`)
     if (input.includes('REVIEW_BLOCK')) writeFileSync(flag, '1')
     if (input.includes('NO_REVIEW_PLAN')) writeFileSync(flag + '-noreview', '1')
     const blocked = existsSync(flag)
@@ -2592,7 +2601,7 @@ if (kind === 'claude') {
   // RPC 常驻时同一进程可以接着跑下一轮（面板保活复用）。返回 true 表示进程要退出
   const commandTurn = async () => {
     // NETFAIL：像真的 Command Code 一样连接中途断开，退出码 6；NETDOWN 每次都断（续接也断）
-    const downMark = path.join(tmpdir(), `fake-netdown-${session}`)
+    const downMark = markFile(`netdown-${session}`)
     if (input.includes('NETDOWN')) writeFileSync(downMark, '')
     if (existsSync(downMark) || (input.includes('NETFAIL') && resumeIdx < 0)) {
       process.stderr.write(
