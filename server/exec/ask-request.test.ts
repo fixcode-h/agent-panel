@@ -9,7 +9,7 @@ import { setLang } from '../../shared/i18n.ts'
 import { getCli } from '../../shared/clis.ts'
 import type { Task } from '../../shared/schema.ts'
 import { autoAllowed } from './ask-request.ts'
-import { safeCommand } from '../grants/auto.ts'
+import { autoGrant } from '../grants/auto.ts'
 
 setLang('zh')
 
@@ -53,80 +53,87 @@ test('只有不确认的那一档标了 autoAllow', () => {
   assert.deepEqual(on('commandcode'), ['yolo'])
 })
 
-test('只读的复合命令、项目测试步骤命令不用人点；藏得下别的命令的照常问', () => {
-  const task = { testSteps: [{ command: 'node --test' }] } as unknown as Pick<Task, 'testSteps'>
-  const cmd = (command: string) => safeCommand(task, { kind: 'command', command })
-  assert.equal(cmd('cd src && ls -la && git status --short; rg -n "quote" bin | head -20'), 'readonly')
-  assert.equal(cmd('cat -n bin/shopkit.js 2>/dev/null | wc -l'), 'readonly')
-  assert.equal(cmd('node --test'), 'test')
-  assert.equal(cmd('node --test && rm -rf dist'), '')
-  assert.equal(cmd('ls && rm -rf dist'), '')
-  assert.equal(cmd('echo $(rm -rf x)'), '')
-  assert.equal(cmd('cat ~/.ssh/id_rsa'), '')
-  assert.equal(cmd('echo hi > a.txt'), '')
-  assert.equal(cmd('find . -name x -delete'), '')
-  assert.equal(cmd('rg --pre ./x.sh foo'), '')
-  assert.equal(safeCommand(task, { kind: 'file', command: 'ls' }), '')
+/** 命令不用弹卡时是哪种来源（决定小标怎么写），要弹卡为「问」 */
+const viaOf = (command: string, steps: string[] = []) =>
+  autoGrant({ ...newTask(), testSteps: steps.map((x) => ({ command: x })) } as unknown as Task, {
+    rule: 'command:*',
+    label: '所有命令',
+    title: '',
+    step: '',
+    command,
+  })?.via ?? '问'
+
+test('自动放行的小标：只读、测试步骤各写各的，认不准只读的写「不是要确认的命令」，删除照常问', () => {
+  for (const [command, via] of [
+    ['cd src && ls -la && git status --short; rg -n "quote" bin | head -20', 'readonly'],
+    ['cat -n bin/shopkit.js 2>/dev/null | wc -l', 'readonly'],
+    ['node --test', 'test'],
+    ['cd web && npm run test:unit', 'test'],
+    ['cd "my dir" && cd sub; npm run test:unit', 'test'],
+    ['node --test && rm -rf dist', '问'],
+    ['rm -rf x && npm run test:unit', '问'],
+    ['cd $(rm -rf x) && npm run test:unit', '问'],
+    ['echo $(rm -rf x)', '问'],
+    ['find . -name x -delete', '问'],
+    ['cat ~/.ssh/id_rsa', 'safe'],
+    ['echo hi > a.txt', 'safe'],
+    ['rg --pre ./x.sh foo', 'safe'],
+  ])
+    assert.equal(viaOf(command, ['node --test', 'npm run test:unit']), via, command)
+  assert.equal(viaOf(''), '问', '不是运行命令的请求')
 })
 
-test('测试步骤前面只多了换目录也认；PowerShell 的只读命令和读环境变量不用人点', () => {
-  const task = { testSteps: [{ command: 'npm run test:unit' }] } as unknown as Pick<Task, 'testSteps'>
-  const cmd = (command: string) => safeCommand(task, { kind: 'command', command })
-  assert.equal(cmd('cd web && npm run test:unit'), 'test')
-  assert.equal(cmd('cd "my dir" && cd sub; npm run test:unit'), 'test')
-  assert.equal(cmd('rm -rf x && npm run test:unit'), '')
-  assert.equal(cmd('cd $(rm -rf x) && npm run test:unit'), '')
-  assert.equal(cmd('Get-ChildItem -Recurse src | Select-String -Pattern "foo"'), 'readonly')
-  assert.equal(cmd('Get-Content $env:USERPROFILE\\notes.txt 2>$null'), 'readonly')
-  assert.equal(cmd('echo $env:OPENAI_API_KEY'), '')
-  assert.equal(cmd('Get-Content a.txt | ForEach-Object { Remove-Item $_ }'), '')
-  assert.equal(cmd('Get-Content a.txt | Set-Content b.txt'), '')
-  assert.equal(cmd('svn status src'), 'readonly')
-  assert.equal(cmd('svn commit -m x'), '')
-  assert.equal(cmd('gh pr view 12 --json state'), 'readonly')
-  assert.equal(cmd('gh pr checks 12 --watch'), '')
-  assert.equal(cmd('gh pr merge 12'), '')
-  // 用户 2026-12-21：协调器查工作区里的 changelist 也弹卡
-  assert.equal(
-    cmd(
+test('自动放行的小标：PowerShell、svn、gh、for 循环里只读的也写只读', () => {
+  for (const [command, via] of [
+    ['Get-ChildItem -Recurse src | Select-String -Pattern "foo"', 'readonly'],
+    ['Get-Content $env:USERPROFILE\\notes.txt 2>$null', 'readonly'],
+    ['echo $env:OPENAI_API_KEY', 'safe'],
+    ['Get-Content a.txt | ForEach-Object { Remove-Item $_ }', '问'],
+    ['Get-Content a.txt | Set-Content b.txt', 'safe'],
+    ['svn status src', 'readonly'],
+    ['svn commit -m x', '问'],
+    ['gh pr view 12 --json state', 'readonly'],
+    ['gh pr checks 12 --watch', 'safe'],
+    ['git -c core.quotepath=false status', 'readonly'],
+    ['git -c "core.pager=./x.sh" log', '问'],
+    // 用户 2026-12-21：协调器查工作区里的 changelist 也弹卡
+    [
       "$env:P4IGNORE = '.p4ignore'; Push-Location 'G:\\Project\\ws'; Write-Output '--- p4 opened (all) ---'; p4 -c ws opened 2>$null; Get-ChildItem -Recurse -Filter *.luac | ForEach-Object { $_.FullName }; Pop-Location",
-    ),
-    'readonly',
-  )
-  assert.equal(cmd("$env:P4IGNORE = '.p4ignore'; p4 submit -c 1"), '')
-  assert.equal(cmd('Write-Output "$(Remove-Item x)"'), '')
-  assert.equal(cmd("Write-Output '~ (a)' > out.txt"), '')
-  // 用户 2026-12-21：for 循环挨个查 luac 的 P4 状态和文件时间也弹卡
-  assert.equal(
-    cmd(
+      'readonly',
+    ],
+    ["$env:P4IGNORE = '.p4ignore'; p4 submit -c 1", '问'],
+    ['Write-Output "$(Remove-Item x)"', '问'],
+    ["Write-Output '~ (a)' > out.txt", 'safe'],
+    // 用户 2026-12-21：for 循环挨个查 luac 的 P4 状态和文件时间也弹卡
+    [
       'cd /g/Project/ws && for p in PC/A.luac MOBILE/A.luac PC/b.luac; do echo "== $p"; p4 fstat -T headRev,haveRev "$p"; stat -c %y "$p"; done',
-    ),
-    'readonly',
-  )
-  assert.equal(cmd('for p in a.luac\ndo\n  ls -l "$p"\ndone'), 'readonly')
-  assert.equal(cmd('for p in a b; do p4 edit "$p"; done'), '', '摊平后路径是占位词，签出照常问')
-  assert.equal(cmd('for p in a b; do rm "$p"; done'), '')
-  assert.equal(cmd('for p in ~/.ssh/id_rsa; do cat "$p"; done'), '')
-  assert.equal(cmd('for p in $(ls); do cat "$p"; done'), '')
-  assert.equal(cmd('for p in a; do cat "$p"; done > out.txt'), '')
-  assert.equal(cmd('for p in a; do cat "$q"; done'), '', '循环体里用了别的变量')
-  assert.equal(cmd('for p in a; do for q in b; do ls; done; done'), '')
+      'readonly',
+    ],
+    ['for p in a.luac\ndo\n  ls -l "$p"\ndone', 'readonly'],
+    ['for p in a b; do rm "$p"; done', '问'],
+    ['for p in $(ls); do cat "$p"; done', 'safe'],
+    ['for p in a; do cat "$p"; done > out.txt', 'safe'],
+    ['for p in a; do cat "$q"; done', 'safe'],
+    ['for p in a; do for q in b; do ls; done; done', 'safe'],
+  ])
+    assert.equal(viaOf(command), via, command)
 })
 
-test('只把项目里的文件签出 / 加进 P4 的命令不用人点，其余 p4 写操作照常问', () => {
-  const task = { testSteps: [] } as unknown as Pick<Task, 'testSteps'>
-  const cmd = (command: string) => safeCommand(task, { kind: 'command', command })
-  assert.equal(cmd('p4 edit Source/a.cpp Source/a.h'), 'vcs')
-  assert.equal(cmd('p4 add -c 1538833 Content/b.lua && p4 edit -c default c.lua'), 'vcs')
-  assert.equal(cmd('p4 edit ../other/a.cpp'), '')
-  assert.equal(cmd('p4 edit //depot/a.cpp'), '')
-  assert.equal(cmd('p4 edit C:/x/a.cpp'), '')
-  assert.equal(cmd('p4 edit Source/...'), '')
-  assert.equal(cmd('p4 edit -t binary+l a.uasset'), '')
-  assert.equal(cmd('p4 edit'), '')
-  assert.equal(cmd('p4 revert a.cpp'), '')
-  assert.equal(cmd('p4 submit -d x'), '')
-  assert.equal(cmd('p4 edit a.cpp && rm -rf x'), '')
+test('自动放行的小标：只把项目里的文件签出 / 加进 P4 写「签出」，别的写法不冒充；还原、提交照常问', () => {
+  for (const [command, via] of [
+    ['p4 edit Source/a.cpp Source/a.h', 'vcs'],
+    ['p4 add -c 1538833 Content/b.lua && p4 edit -c default c.lua', 'vcs'],
+    ['p4 edit ../other/a.cpp', 'safe'],
+    ['p4 edit //depot/a.cpp', 'safe'],
+    ['p4 edit C:/x/a.cpp', 'safe'],
+    ['p4 edit Source/...', 'safe'],
+    ['p4 edit -t binary+l a.uasset', 'safe'],
+    ['for p in a b; do p4 edit "$p"; done', 'safe'],
+    ['p4 revert a.cpp', '问'],
+    ['p4 submit -d x', '问'],
+    ['p4 edit a.cpp && rm -rf x', '问'],
+  ])
+    assert.equal(viaOf(command), via, command)
 })
 
 test('请求带了工具调用编号：放行小标直接挂到那张卡片上', () => {

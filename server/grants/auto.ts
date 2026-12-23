@@ -47,9 +47,6 @@ interface AutoSource {
   check: (task: GrantTask, spec: AutoSpec) => AutoHit | undefined
 }
 
-const command = (task: GrantTask, spec: AutoSpec) =>
-  spec.command ? safeCommand(task, { kind: 'command', command: spec.command }) : ''
-
 // 模块状态：常量，加载后不改
 const SOURCES: AutoSource[] = [
   {
@@ -90,39 +87,20 @@ const SOURCES: AutoSource[] = [
   {
     id: 'test',
     check: (task, spec) =>
-      command(task, spec) === 'test'
+      (task.testSteps ?? []).some((x) => sameStep(spec.command?.trim() ?? '', x.command))
         ? { via: 'test', label: '', text: t('是这个项目的测试步骤命令，自动允许：{title}', { title: spec.title }) }
         : undefined,
   },
   {
-    id: 'vcs',
-    check: (task, spec) =>
-      command(task, spec) === 'vcs'
-        ? {
-            via: 'vcs',
-            label: '',
-            text: t('只是把项目里的文件签出或加进 P4，自动允许：{title}', { title: spec.title }),
-          }
-        : undefined,
-  },
-  {
-    id: 'readonly',
-    check: (task, spec) =>
-      command(task, spec) === 'readonly'
-        ? { via: 'readonly', label: '', text: t('整条都是只读命令，自动允许：{title}', { title: spec.title }) }
-        : undefined,
-  },
-  {
-    // 只有删除、提交 / 回滚、推送、结束进程这类才要人点（用户 2026-12-21：「缩减要权限的命令，必要的才弹窗」，shared/shell/risky.ts）
+    // 只有删除、提交 / 回滚、推送、结束进程这类才要人点（用户 2026-12-21：「缩减要权限的命令，必要的才弹窗」，shared/shell/risky.ts）。
+    // 放不放行只看这一条；签出、只读只是小标写得更具体
     id: 'safe',
-    check: (_task, spec) =>
-      spec.command?.trim() && !riskyCommand(spec.command)
-        ? {
-            via: 'safe',
-            label: '',
-            text: t('不是删除、提交、推送这类要确认的命令，自动允许：{title}', { title: spec.title }),
-          }
-        : undefined,
+    check(_task, spec) {
+      const cmd = spec.command?.trim() ?? ''
+      if (!cmd || riskyCommand(cmd)) return undefined
+      const via = safeKind(cmd)
+      return { via, label: '', text: SAFE_TEXT[via](spec.title) }
+    },
   },
   {
     // 门禁刚拦过、用户在放行卡上允许了的那条命令：CLI 的权限确认不再为它弹第二张卡（./passed.ts）。
@@ -155,32 +133,35 @@ export function autoGrant(task: GrantTask, spec: AutoSpec): AutoHit | undefined 
   return undefined
 }
 
+/** 不用确认的命令在对话里留的那一行 */
+// 模块状态：常量，加载后不改
+const SAFE_TEXT: Record<SafeKind, (title: string) => string> = {
+  vcs: (title) => t('只是把项目里的文件签出或加进 P4，自动允许：{title}', { title }),
+  readonly: (title) => t('整条都是只读命令，自动允许：{title}', { title }),
+  safe: (title) => t('不是删除、提交、推送这类要确认的命令，自动允许：{title}', { title }),
+}
+
+type SafeKind = Extract<GrantVia, 'vcs' | 'readonly' | 'safe'>
+
 /**
- * 不用人点的命令（DeepSeek 实跑：45 分钟弹了 106 次，几乎都是 `ls`、`git status`、`rg … | head` 这类）：
- * - readonly：拆段后每段都是只读命令（redirect.ts 的 readOnlyCommand）；扔掉输出的 `2>/dev/null`、`2>&1` 不算写；
- *   带命令替换、变量、进程替换、`rg --pre` 这类能藏别的命令的不算
- * - test：和项目测试步骤里的某条命令一字不差（用户在项目设置里写的，本来就要跑）
+ * 不用确认的命令是哪一种，只决定小标怎么写（用户要看得出为什么没问他）：
+ * - vcs：只把项目里的文件签出 / 加进 P4；
+ * - readonly：拆段后每段都是只读命令；扔掉输出的 `2>/dev/null`、`2>&1` 不算写，带命令替换、变量、进程替换的认不准，不标只读
  */
-export function safeCommand(
-  task: Pick<Task, 'testSteps'>,
-  ev: { kind: string; command?: string },
-): '' | 'readonly' | 'test' | 'vcs' {
-  const raw = ev.kind === 'command' ? (ev.command ?? '').trim() : ''
-  if (!raw) return ''
-  if ((task.testSteps ?? []).some((s) => sameStep(raw, s.command))) return 'test'
+export function safeKind(raw: string): SafeKind {
   // for 循环摊平成普通的几段、循环变量换成普通的词（shared/shell/loops.ts）：循环体每段照常判断
-  const cmd = flattenLoops(raw)
+  const cmd = flattenLoops(raw.trim())
   if (p4OpenOnly(cmd)) return 'vcs'
-  // 变量和家目录（`$HOME`、`~/.ssh`）多半在读项目外的东西，照常问；PowerShell 的 `2>$null` 只是扔掉输出，先去掉再看
+  // 变量和家目录（`$HOME`、`~/.ssh`）多半在读项目外的东西，不标只读；PowerShell 的 `2>$null` 只是扔掉输出，先去掉再看
   const bare = cmd.replace(/\s*(?:\d?>\s*(?:\/dev\/null|\$null)|\d?>&\d)/gi, '')
   // 引号里的 `~`、`(` 是字（`Write-Output '--- p4 opened (all) ---'`）；双引号里的 `$` 会展开，blankQuoted 留着它
-  if (/[`$~]|[<>]\(|--pre\b/.test(blankQuoted(bare).replace(SAFE_ENV, '').replace(SAFE_VARS, ''))) return ''
-  return readOnlyCommand(bare) ? 'readonly' : ''
+  if (/[`$~]|[<>]\(|--pre\b/.test(blankQuoted(bare).replace(SAFE_ENV, '').replace(SAFE_VARS, ''))) return 'safe'
+  return readOnlyCommand(bare) ? 'readonly' : 'safe'
 }
 
 /**
- * PowerShell 读环境变量（`$env:USERPROFILE`）在 Windows 上的只读命令里很常见，不能见 `$` 就问（用户 2026-12-18）。
- * 名字像凭据的（KEY、TOKEN、SECRET、PASS…）不放过：`echo $env:API_KEY` 会把密钥打进对话
+ * PowerShell 读环境变量（`$env:USERPROFILE`）在 Windows 上的只读命令里很常见，不能见 `$` 就不算只读（用户 2026-12-18）。
+ * 名字像凭据的（KEY、TOKEN、SECRET、PASS…）不标只读：`echo $env:API_KEY` 会把密钥打进对话
  */
 const SAFE_ENV = /\$env:(?![A-Za-z_0-9]*(?:key|token|secret|pass|pwd|auth|cred))[A-Za-z_][A-Za-z_0-9]*/gi // 模块状态：常量，加载后不改
 
@@ -200,9 +181,9 @@ function sameStep(cmd: string, step: string): boolean {
 /**
  * 只是把项目里的文件签出 / 加进 P4（`p4 edit <文件>`、`p4 add <文件>`）：面板的自动签出本来就会做这件事，不用再问（用户 2026-12-18）。
  * 只认相对路径、不带 `..`、不带通配和 depot 路径的；带 `-c <编号>` 可以（放进自己的 changelist），其余选项不认。
- * submit、revert、sync 不在这里，照常问
+ * 其余写法不标成签出（submit、revert、sync 本来就要弹卡）
  */
-export function p4OpenOnly(cmd: string): boolean {
+function p4OpenOnly(cmd: string): boolean {
   if (/[`$~<>()|"'\n]|\.\.\./.test(cmd)) return false
   // 上面已经排除了引号、管道和换行，这里只剩 &&、; 连起来的几段；放后台的（&）不认
   const parts = splitTop(cmd)
