@@ -95,32 +95,35 @@ function chatInput(input: Record<string, unknown>): { confirm: boolean } | undef
   return { confirm: (raw as { confirm?: unknown }).confirm === true }
 }
 
-export type ChatPick = { said: ChatQuote[]; confirm: boolean }
+/** note：fromChat 写得不合适、面板替它改了什么（写进回执） */
+export type ChatPick = { said: ChatQuote[]; confirm: boolean; note?: string }
 
 /**
- * 交报告带了 fromChat：核对上一份报告之后用户确实在对话里说过话，取出原话。
- * 没带返回 undefined；带了但对不上返回 error（交给 Agent 的话）
+ * 交报告带了 fromChat：核对上一份报告之后用户确实在对话里说过话，取出原话。没带返回 undefined。
+ * 用户没说过话就当没带、照常往下走（以前整份退回，它去掉这一个字段再交一遍，内容一个字没变）：
+ * 上一份还在等确认的，后面「不要重复交」照样拦住，不会因此绕过用户
  */
 export function chatOf(
   task: Pick<Task, 'messages'>,
   input: Record<string, unknown>,
   list: Diagnosis[],
-): ChatPick | { error: string } | undefined {
+): ChatPick | { ignored: string } | undefined {
   const want = chatInput(input)
   if (!want) return undefined
   const prev = list.at(-1)
   const said = chatSaid(task.messages, prev?.at ?? '')
   if (!said.length)
     return {
-      error: prev
-        ? `第 ${revOf(prev)} 版报告（报告 #${prev.version}）之后用户没有在对话里直接说过话，不能写 fromChat：按用户在报告上的决定交，或者去掉 fromChat。`
-        : '还没有交过报告，不用写 fromChat：照常交第一份。',
+      ignored: prev
+        ? `第 ${revOf(prev)} 版报告（报告 #${prev.version}）之后用户没有在对话里直接说过话，fromChat 没有生效，这一版等用户在报告上确认。`
+        : '还没有交过报告，fromChat 没有生效：第一份照常等用户在报告上确认。',
     }
   // 同意加日志要面板先给日志计划里的文件拍快照（取消修复后核对删干净用），只能在报告上点
   if (want.confirm && input.phase === 'evidence')
     return {
-      error:
-        '论证（要加的日志）这一版要用户在报告上同意，fromChat 不能带 confirm：去掉 confirm 再交，等用户在报告上同意加日志。',
+      said,
+      confirm: false,
+      note: '论证（要加的日志）这一版只能由用户在报告上同意，fromChat 的 confirm 没有生效：等用户在报告上同意再加日志。',
     }
   return { said, confirm: want.confirm }
 }

@@ -8,6 +8,7 @@
  */
 import type { BugCase, BugQuote, BugSelfCheck, Diagnosis } from './diagnosis-schema.ts'
 import type { TaskMessage } from '../schema.ts'
+import { isUnchecked } from './unchecked.ts'
 
 type ToolRec = { name: string; output: string }
 
@@ -235,6 +236,8 @@ export function selfGaps(d: Diagnosis, list: Diagnosis[] = [d]): SelfGaps {
  * 影响面都有自证或验证记录。成立时用户确认修复就同时算验证通过，和回归测试命令复核通过一样合进修复确认
  */
 export function selfVerified(d: Diagnosis, list: Diagnosis[] = [d]): boolean {
+  // 没通过面板核对、原样交给用户看的一版：自证记录没核过，不能当成验证通过
+  if (isUnchecked(d)) return false
   const s = (d.selfChecks ?? []).filter((v) => v.method === 'script' && v.scenario)
   // red 就是改前、green 就是改后（when 是给人看的，不拿来判）
   const red = s.some((v) => v.verdict === 'red' && v.scenario!.succeeded === false)

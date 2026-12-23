@@ -45,6 +45,8 @@ import { mergesVerify, ranInConversation, recheckCommands } from './recheck.ts'
 import { applyChat, chatOf, chatReplaces } from './chat.ts'
 import { reopenedAfterCancel, reopenInfo } from './reopen.ts'
 import { moveDiagnosis } from './transition.ts'
+import { tidyCase } from './tidy.ts'
+import { uncheckedInfo } from './unchecked.ts'
 
 type DiagTask = Pick<Task, 'bug' | 'messages' | 'changes'> & Partial<Pick<Task, 'worktree'>>
 
@@ -162,10 +164,12 @@ export function updateBugCase(
   if (dropped) return { ok: false, info: dropped }
   const draft = noteCase(task, input, now)
   const list = task.bug?.diagnoses ?? []
+  // 编号、标记这类面板能直接改正的当场改掉，不列成「还缺」（tidy.ts）
+  const tidied = tidyCase(draft, list)
   const tail = planApproved(list) ? afterPlan(draft, list) : draftLeft(draft, list)
   return {
     ok: true,
-    info: `已记进档案：${keys.join('、')}。现在在「${bugStage(task)}」。${tail}`,
+    info: `已记进档案：${keys.join('、')}。${tidied.length ? `面板顺手改正了：${tidied.join('')}` : ''}现在在「${bugStage(task)}」。${tail}`,
   }
 }
 
@@ -176,7 +180,9 @@ export const REJECT_TOTAL = 6
 
 /**
  * 交诊断报告。被面板退回时记一次（rejects）：便宜模型交不出合格报告时会一直来回改，
- * 原地打转 REJECT_MAX 次（同样的问题、没比上一次少）或这一段一共退回 REJECT_TOTAL 次就让它停下来、用 end_turn（blocked）交给用户。
+ * 原地打转 REJECT_MAX 次（同样的问题、没比上一次少）或这一段一共退回 REJECT_TOTAL 次就不再退回：
+ * 最后一版原样交给用户看，标「未通过核对」和没过的条目（unchecked.ts），由用户决定；
+ * 流程没走到这一步、没有内容能给用户看的（在等用户、前一步没确认），照旧让它用 end_turn（blocked）停下。
  * 实跑 2026-11-18：三个不同的小问题各退一次就停了，它其实每次都在往前改，所以问题变少的那次不算打转。
  * 次数从用户最近一条消息算起：用户换了模型、说了「继续」，重新给它机会；交成功清零
  */
@@ -193,12 +199,16 @@ export function submitDiagnosis(
   const since = [...task.messages].reverse().find((m) => m.role === 'user' && !m.panel)?.id ?? ''
   const prev = task.bug?.case?.rejects
   const base = task.bug?.case ?? BugCase.parse({})
+  const cleared = () => {
+    const c = task.bug?.case ?? base
+    bugOf(task).case = { ...c, rejects: prev ? { ...prev, n: 0, size: undefined, last: undefined } : undefined }
+  }
   if (r.ok) {
-    bugOf(task).case = { ...base, rejects: prev ? { ...prev, n: 0, size: undefined, last: undefined } : undefined }
+    cleared()
     return r
   }
   const same = prev && prev.since === since
-  const size = problems ?? 1
+  const size = problems?.length ?? 1
   // 问题比上一次少、或换了一处问题：在往前改，不算打转（第一次退回总算一次）。
   // 实跑 2026-11-25：先退「行号不存在」、改了又退「编号对不上」，各一处，被算成三次没变少停下；
   // 退回时说的是「同样的问题连着退回 3 次」，只有原话一样才算同样的问题
@@ -215,8 +225,16 @@ export function submitDiagnosis(
   if (n < REJECT_MAX && inRun < REJECT_TOTAL)
     return {
       ...r,
-      info: `${r.info}\n\n（这是这一段第 ${inRun} 次被退回${progress ? '，和上次不是同样的问题，不算原地打转' : ''}；同样的问题连着退回 ${REJECT_MAX} 次、或一共退回 ${REJECT_TOTAL} 次会停下来交给用户。）`,
+      info: `${r.info}\n\n（这是这一段第 ${inRun} 次被退回${progress ? '，和上次不是同样的问题，不算原地打转' : ''}；同样的问题连着退回 ${REJECT_MAX} 次、或一共退回 ${REJECT_TOTAL} 次，这一版就原样交给用户看，标上没过的条目。）`,
     }
+  // 到上限：内容能给用户看的，原样记成一份报告交给用户，不再让他只看到一行「没通过核对」
+  if (problems?.length) {
+    const shown = submitOnce(task, input, newId, now, src, { problems, runs: inRun })
+    if (shown.ok) {
+      cleared()
+      return { ok: true, info: shown.info, version: shown.version }
+    }
+  }
   return {
     ...r,
     info:
@@ -282,7 +300,16 @@ function submitOnce(
   newId: () => string,
   now: string,
   src?: BugSource,
-): { ok: boolean; info: string; version?: number; problems?: number; core?: string } {
+  /** 退回到上限了：不再按 problems 退回，原样记成一版交给用户看（unchecked.ts）；runs 是这一段退回了几次 */
+  give?: { problems: string[]; runs: number },
+): {
+  ok: boolean
+  info: string
+  version?: number
+  /** 退回时没过的条目：只有内容能给用户看的才有（流程没走到这一步的没有，到上限也不能交给用户） */
+  problems?: string[]
+  core?: string
+} {
   if (!(task.bug?.kind === 'report'))
     return {
       ok: false,
@@ -294,10 +321,13 @@ function submitOnce(
   if (prev?.status === 'cancelled' && !reopenedAfterCancel(task))
     return { ok: false, info: closedOrCleaning(prev, revOf(prev)) }
   const c = mergeCase(task, input)
+  // 编号、标记这类面板能直接改正的先改掉，不拿它们退回（tidy.ts）
+  const tidied = tidyCase(c, list)
   const answers = answersOf(input)
-  // 按对话更新（用户 2026-11-13 定）：核对上一份之后用户在对话里说过话，原话由面板取
-  const chat = chatOf(task, input, list)
-  if (chat && 'error' in chat) return { ok: false, info: chat.error }
+  // 按对话更新（用户 2026-11-13 定）：核对上一份之后用户在对话里说过话，原话由面板取；用户没说过话的当没带
+  const said0 = chatOf(task, input, list)
+  const chat = said0 && 'said' in said0 ? { ...said0, confirm: said0.confirm && !give } : undefined
+  if (said0) tidied.push(('said' in said0 ? said0.note : said0.ignored) ?? '')
   const { phase, stop, lack, answers: owed } = checkReport(c, list, answers, input, chatReplaces(prev, chat))
   // 上一版还在等用户：只说这一句，别的不用核对，也不动草稿
   if (stop && prev?.status === 'pending' && !chatReplaces(prev, chat)) return { ok: false, info: stop }
@@ -306,15 +336,15 @@ function submitOnce(
    * 会被 schema 丢掉的不记，免得冲掉原来那一组
    */
   const carried = Object.entries(picked(input)).filter(([k, v]) => !droppedFields(BugCase.shape, { [k]: v }))
-  const reject = (problems: string[], next = '') => {
+  const reject = (problems: string[], next = '', show = true) => {
     if (carried.length) noteCase(task, Object.fromEntries(carried), now)
     const core = joinProblems(problems)
-    return { ok: false, info: next ? `${core}\n\n${next}` : core, core, problems: problems.length }
+    return { ok: false, info: next ? `${core}\n\n${next}` : core, core, problems: show ? problems : undefined }
   }
-  if (stop) return reject([stop], carried.length ? '这次写的档案字段已经记进档案，之后不用再写。' : '')
+  if (stop) return reject([stop], carried.length ? '这次写的档案字段已经记进档案，之后不用再写。' : '', false)
   const { files: fixFiles, blind } = fixFilesNow(task, phase, src)
   if (phase === 'fix' && src?.diff && !fixFiles.length && !blind)
-    return reject(['还没有改任何代码（临时日志不算）：按确认的方案改完再交 phase: fix。'])
+    return reject(['还没有改任何代码（临时日志不算）：按确认的方案改完再交 phase: fix。'], '', false)
   const named = new Set(c.changes.map((x) => normPath(x.file)))
   const unsaid = phase === 'fix' && src?.diff ? fixFiles.map((f) => f.file).filter((f) => !named.has(f)) : []
   // 原文：代码取快照、日志和命令输出逐字核对（bug-quotes.ts），对不上拒收，Agent 照原文重交。
@@ -340,7 +370,7 @@ function submitOnce(
     ...sources.errors,
     stackBad,
   ].filter((x): x is string => !!x)
-  if (inCase.length || owed)
+  if (!give && (inCase.length || owed))
     return reject([...inCase, ...(owed ? [owed] : [])], nextCall(phase, c, inCase.length > 0, input))
   // 用户的决定（取消、同意、贴了日志）留着：那是用户做过的事，不是被新一版顶掉的
   // 先按上一份的状态算第几版（提问后回退算补充，见 nextRev），再把它标成被取代
@@ -378,6 +408,7 @@ function submitOnce(
     fixFiles,
     // 环境：第一份报告时面板采集一次，后面几份沿用（中途重采会把「出问题时的环境」换成排查到一半的）
     env: list.find((x) => x.env)?.env ?? src?.env?.(),
+    ...(give && { unchecked: give.problems.map((x) => x.slice(0, 4000)) }),
   }
   const diags = (bugOf(task).diagnoses ??= [])
   diags.push(d)
@@ -401,7 +432,24 @@ function submitOnce(
               ? '等用户一起确认根因和修复方案（快速级别合成一版），确认了才改代码'
               : '等用户确认修复方案，确认了才改代码'
   const label = labelOf(d, diags)
-  const notes = [...sources.notes, ...recheckNotes(d, task.messages)]
+  if (give) {
+    task.messages.push(
+      diagnosisMessage(
+        newId(),
+        version,
+        t(
+          '诊断报告退回了 {k} 次还是没通过面板核对，第 {n} 版原样交给你看：没过的条目列在报告上，你可以照样确认或退回',
+          {
+            k: give.runs,
+            n: label.ver,
+          },
+        ),
+        now,
+      ),
+    )
+    return { ok: true, version, info: uncheckedInfo(version, give.runs, give.problems) }
+  }
+  const notes = [...tidied.filter(Boolean), ...sources.notes, ...recheckNotes(d, task.messages)]
   const remind = notes.length ? `\n\n面板提醒：\n${notes.map((x) => `- ${x}`).join('\n')}` : ''
   if (said?.feedback)
     return {

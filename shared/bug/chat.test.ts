@@ -139,11 +139,12 @@ test('用户在对话里确认了：带 fromChat.confirm 交，顶掉还在等�
   const plan = pendingDiagnosis(tk)!
   // 没写 fromChat：上一份还在等确认，不能重复交
   assert.match(submitDiagnosis(tk, input({ phase: 'plan' }), id).info, /还在等用户确认，不要重复交/)
-  // 写了 fromChat，但用户在那之后没说过话
+  // 写了 fromChat，但用户在那之后没说过话：当没带，照样不能顶掉还在等确认的上一份
   assert.match(
     submitDiagnosis(tk, input({ phase: 'plan', fromChat: { confirm: true } }), id).info,
-    /没有在对话里直接说过话/,
+    /还在等用户确认，不要重复交/,
   )
+  assert.equal(tk.bug!.diagnoses!.at(-1), plan)
   const q = say(tk, '检测范围是怎么定的')
   const go = say(tk, '调整吧，就按次数上限来改')
   const r = submitDiagnosis(tk, input({ phase: 'plan', fix: '改成次数上限', fromChat: { confirm: true } }), id)
@@ -181,10 +182,45 @@ test('没带 confirm：只把对话里聊出来的更新进报告，还要用户
   assert.match(tk.messages.at(-1)!.text, /等你确认/)
 
   say(tk, '先加日志看看吧')
-  assert.match(
-    submitDiagnosis(tk, input({ phase: 'evidence', confirmed: false, fromChat: { confirm: true } }), id).info,
-    /论证（要加的日志）这一版要用户在报告上同意，fromChat 不能带 confirm/,
+  const log = submitDiagnosis(
+    tk,
+    input({
+      phase: 'evidence',
+      confirmed: false,
+      hypotheses: [
+        { id: 'H1', text: 'max 的单位是秒', status: 'open' },
+        { id: 'H2', text: '重试计数被重置', status: 'open' },
+      ],
+      logPlan: [
+        { id: 'L1', file: 'web/src/lib/login.ts', print: "console.log('[排查-登录] L1', max)", hypothesis: 'H1、H2' },
+      ],
+      collect: {
+        where: 'console',
+        logFile: '',
+        steps: ['断网登录'],
+        expect: '出现一行 L1',
+        outcomes: [
+          { when: 'max 大于 10', then: 'H1 成立' },
+          { when: 'max 等于 3', then: '排除 H1，看 H2' },
+        ],
+      },
+      fromChat: { confirm: true },
+    } as Partial<DiagnosisInput>),
+    id,
   )
+  ok(log)
+  assert.match(log.info, /只能由用户在报告上同意，fromChat 的 confirm 没有生效/)
+  assert.equal(tk.bug!.diagnoses!.at(-1)!.status, 'pending', '照收，但还要用户在报告上点')
+})
+
+test('还没交过报告就带了 fromChat：当没带、照常收下，回执里说一句', () => {
+  const tk = bugTask()
+  const r = submitDiagnosis(tk, input({ fromChat: { confirm: true } }), id)
+  ok(r)
+  assert.match(r.info, /还没有交过报告，fromChat 没有生效/)
+  const d = tk.bug!.diagnoses!.at(-1)!
+  assert.equal(d.status, 'pending')
+  assert.equal(d.chat?.length ?? 0, 0)
 })
 
 test('报告没跟上对话：面板按事实提示（说了几句、多改了哪些文件），每轮提示词里提醒它交回报告', () => {

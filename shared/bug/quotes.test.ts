@@ -71,11 +71,10 @@ test('代码快照：按 marks.text 校准被临时日志挤偏的行号（F5）
   assert.ok(marks.some((m) => m.l === 17 && m.v === 'fault'))
 })
 
-test('代码原文对不上、超过 30 行、读不到文件都拒收', () => {
+test('代码原文对不上、读不到文件都拒收', () => {
   const bad = (ref: Record<string, unknown>) =>
     resolveSources(base({ codeRefs: [{ id: 'C1', file: 'src/load.js', start: 14, end: 18, ...ref }] }), ctx()).error
   assert.match(bad({ marks: [{ line: 17, text: 'left == 0' }] }), /src\/load\.js:17 里没有「left == 0」/)
-  assert.match(bad({ start: 1, end: 40 }), /超过 30 行/)
   assert.match(bad({ file: 'src/nope.js' }), /读不到 src\/nope\.js/)
 })
 
@@ -205,14 +204,31 @@ test('沿用上一版的引用：核对过的不按现在的文件重核；换�
   const given = new Set(['phase', 'options', 'chosen'])
   const r = resolveSources(carried(), ctx({ phase: 'plan', list, src: rotated, given }))
   assert.equal(r.error, '')
-  // 这次自己传了 codeRefs：照常按现在的文件核对
-  assert.match(
-    resolveSources(carried(), ctx({ phase: 'plan', list, src: rotated, given: new Set(['codeRefs']) })).error,
-    /只有 19 行，第 40 行不存在/,
+  // 这次自己又传了一遍同一处：现在的文件对不上，用那时核对过的，并说一声
+  const again = resolveSources(
+    carried(),
+    ctx({ phase: 'plan', list, src: rotated, given: new Set(['codeRefs', 'quotes']) }),
   )
-  // 没快照的沿用引用对不上：说清不传就是沿用
-  const noSnap = base({ codeRefs: [{ ...ref, snapshot: undefined }] })
+  assert.equal(again.error, '')
+  assert.match(again.notes.join('\n'), /Q1 按现在的来源对不上了，用的是之前那份报告里核对过的原文/)
+  // 换成了别的位置：照常按现在的文件核对
+  const moved = base({ codeRefs: [{ ...ref, start: 60, end: 62, marks: [] }] })
+  assert.match(
+    resolveSources(moved, ctx({ phase: 'plan', list, src: rotated, given: new Set(['codeRefs']) })).error,
+    /只有 19 行，第 60 行不存在/,
+  )
+  // 关键值改成那时的原文里也没有的：还是看错了，退回
+  const wrong = base({ quotes: [{ ...q1, highlight: ['shipping=99'] }] })
+  assert.match(
+    resolveSources(wrong, ctx({ phase: 'plan', list, src: rotated, given: new Set(['quotes']) })).error,
+    /x\.log 只有 1 行，第 51622 行不存在/,
+  )
+  // 哪一版都没有快照的沿用引用对不上：说清不传就是沿用
+  const gone = { ...ref, marks: [], snapshot: undefined }
+  const noSnap = base({ codeRefs: [gone] })
   assert.match(resolveSources(noSnap, ctx({ phase: 'plan', given })).error, /沿用上一版的.*codeRefs: \[\]/)
+  // 之前某一版有快照：用那时的
+  assert.equal(resolveSources(base({ codeRefs: [gone] }), ctx({ phase: 'plan', list, given })).error, '')
   // 只换了 quotes、chain 沿用旧编号
   const q2 = { id: 'Q2', kind: 'note', text: '新日志里 Z 已贴地' }
   const mixed = base({ codeRefs: [ref], quotes: [q2], chain })

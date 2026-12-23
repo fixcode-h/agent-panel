@@ -138,12 +138,13 @@ test('直接带着字段交、被退回：带来的字段先记进档案，只�
   assert.equal(tk2.bug!.case!.fix, PLAN.fix)
 })
 
-test('同样的问题连退 3 次照样停：末尾的下一步不算进「是不是同样的问题」', () => {
+test('同样的问题连退 3 次照样停：末尾的下一步不算进「是不是同样的问题」，最后一版交给用户看', () => {
   const tk = bugTask()
   ok(updateBugCase(tk, { ...CAUSE, gist: '' }))
   submitDiagnosis(tk, { phase: 'cause' }, id)
   submitDiagnosis(tk, { phase: 'cause', whatChanged: 'a' }, id)
-  assert.match(submitDiagnosis(tk, { phase: 'cause', answers: [] }, id).info, /其中 3 次问题没有变少.*end_turn/s)
+  assert.match(submitDiagnosis(tk, { phase: 'cause', answers: [] }, id).info, /已经退回 3 次，面板不再退回/)
+  assert.equal(tk.bug!.diagnoses!.at(-1)!.unchecked?.length, 1)
 })
 
 test('日志计划和复现步骤每一轮重新记：上一轮的不算；用户只是提问、按同一轮重出时不用重记', () => {
