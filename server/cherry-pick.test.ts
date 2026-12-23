@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { Task } from '../shared/schema.ts'
@@ -27,13 +27,14 @@ const taskOf = (files: string[], createdAt = new Date(Date.now() - 3600_000).toI
     messages: [{ role: 'agent', tools: files.map((f) => ({ kind: 'edit', label: f })) }],
   }) as unknown as Task
 
-/** 假 p4 记下打开了哪些文件，fstat 按记的回：面板打开后会 fstat 核对真的打开在新 changelist 里 */
+/** 假 p4 记下打开了哪些文件，fstat 按记的回：面板打开后会 fstat 核对真的打开在新 changelist 里。edit 和真的一样去掉只读 */
 const p4Opens = () => {
   const open = new Map<string, string>()
   return (args: string[]) => {
     const [cmd] = args.filter((x) => x !== '-ztag')
     if (['edit', 'add', 'delete'].includes(cmd)) {
       open.set(args.at(-1)!, `... action ${cmd}\n... change ${args[args.indexOf('-c') + 1]}`)
+      if (cmd === 'edit' && existsSync(args.at(-1)!)) chmodSync(args.at(-1)!, 0o644)
       return { ok: true, out: '', err: '' }
     }
     if (cmd === 'fstat') return { ok: true, out: open.get(args.at(-1)!) ?? '', err: '' }
@@ -160,6 +161,8 @@ test('cherry-pick（P4）：已经 submit 的 changelist 按「提交前一版 �
     writeFileSync(path.join(root, 'src/a.lua'), 'one\ntwo\nthree\nfour\nFIVE\nlocal later\n')
     writeFileSync(path.join(target, 'src/a.lua'), 'ONE\ntwo\nthree\nfour\nfive\n')
     writeFileSync(path.join(target, 'src/old.lua'), 'old\n')
+    // 目标里没打开的文件是只读的，p4 print 取出来的也是：合并和写进目标都不能把只读带过去（普通用户才拦得住写入，root 不拦）
+    chmodSync(path.join(target, 'src/a.lua'), 0o444)
     // 每个 depot 文件各个版本的内容：a.lua #3 是提交前，#4 是这次提交的；new.lua #1 是这次新增的
     const revs: Record<string, string> = {
       '//d/src/a.lua#3': 'one\ntwo\nthree\nfour\nfive\n',
@@ -205,7 +208,7 @@ test('cherry-pick（P4）：已经 submit 的 changelist 按「提交前一版 �
         if (cmd === 'print') {
           const spec = args.at(-1)!
           if (!(spec in revs)) return { ok: false, out: '', err: `${spec} - no such file(s).` }
-          writeFileSync(args[args.indexOf('-o') + 1], revs[spec])
+          writeFileSync(args[args.indexOf('-o') + 1], revs[spec], { mode: 0o444 })
           return { ok: true, out: '', err: '' }
         }
         if (cmd === 'change') return { ok: true, out: 'Change 43 created.', err: '' }
@@ -220,6 +223,8 @@ test('cherry-pick（P4）：已经 submit 的 changelist 按「提交前一版 �
       '只带提交里改的那一行，目标原有差异保留，本地提交后又改的不带',
     )
     assert.equal(readFileSync(path.join(target, 'src/new.lua'), 'utf8'), 'new\n', '新增的按提交的版本放过去')
+    for (const f of ['src/a.lua', 'src/new.lua'])
+      assert.ok(statSync(path.join(target, f)).mode & 0o200, `${f} 打开着，搬完还能接着改`)
     assert.ok(
       calls.some((c) => c[0] === 'dst' && c[1] === 'delete'),
       '删除的在目标里也删',

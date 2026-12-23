@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { execSync } from 'node:child_process'
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test, { after, afterEach, before } from 'node:test'
 import type { Task } from '../../shared/schema.ts'
@@ -309,6 +309,8 @@ test(
       'Game/Pick/新@1.lua': `add@${to}`,
     })
     assert.equal(rel.read('Game/Pick/a.lua').toString(), lua(2, 'M.rel = true\n'), '目标自己的那行还在')
+    for (const f of ['a.lua', 'hero.uasset', '新@1.lua'])
+      assert.ok(statSync(rel.at(`Game/Pick/${f}`)).mode & 0o200, `${f} 打开着，搬完还能接着改`)
     assert.match(rel.must(['describe', '-s', to]), /开始流程返回二（cherry-pick 自 \d+）/)
     rel.must(['submit', '-c', to])
 
