@@ -362,13 +362,24 @@ async function mergeOrOverwrite(theirs: string, out: string, base: string, mine:
 }
 
 /**
- * 把搬好的内容写进目标：P4 里没打开的文件、p4 print 取出来的文件都是只读的，copyFile 会连只读一起带过去，
- * 目标明明打开着却写不动（留了冲突标记的更没法解）。已经有的按内容写、属性不动；新加的带上可执行位，再放开写
+ * 把搬好的内容写进目标，写不进去返回原因（目录没权限、文件被占用）：前面几个文件已经搬过去了，一个写不进不能让整次只剩一句报错。
+ * p4 print 取出来的文件是只读的，copyFile 会连只读一起带过去，搬完就改不动了：
+ * 已经有的按内容写、属性不动；新加的带上可执行位，是只读的再放开写
  */
-async function putContent(from: string, to: string) {
-  if (existsSync(to)) return writeFile(to, await readFile(from))
-  await copyFile(from, to)
-  await chmod(to, (await stat(from)).mode | 0o200)
+async function putContent(from: string, to: string): Promise<string> {
+  try {
+    if (existsSync(to)) {
+      await writeFile(to, await readFile(from))
+      return ''
+    }
+    await mkdir(path.dirname(to), { recursive: true })
+    await copyFile(from, to)
+    const { mode } = await stat(from)
+    if (!(mode & 0o200)) await chmod(to, mode | 0o200)
+    return ''
+  } catch (e) {
+    return `写不进去（${(e as Error).message}）`
+  }
 }
 
 export async function cherryPickP4(
@@ -566,6 +577,8 @@ async function pickChangelist(
     const moved: string[] = []
     const errs: string[] = []
     const conflicts: string[] = []
+    /** 打开了却没写进去的：再搬一次会被「已经打开在别的 changelist」挡住，先说清怎么办 */
+    const leftOpen = `；它已经打开在 changelist ${num} 里，原因解决以后先在目标工作区 revert 它，再搬一次`
     for (const m of merged) {
       const abs = path.join(target, m.rel)
       const e = await p4OpenChecked(dst, 'edit', num, abs, m.keep)
@@ -573,22 +586,25 @@ async function pickChangelist(
         errs.push(`${m.rel}：${e}`)
         continue
       }
-      await putContent(m.file, abs)
+      const bad = await putContent(m.file, abs)
+      if (bad) {
+        errs.push(`${m.rel}：${bad}${leftOpen}`)
+        continue
+      }
       moved.push(m.rel)
       done.push(`${m.rel}（编辑${m.conflict ? '，有冲突' : ''}）`)
       if (m.conflict) conflicts.push(m.rel)
     }
     for (const f of adds) {
       const abs = path.join(target, f.rel)
-      await mkdir(path.dirname(abs), { recursive: true })
       // 目标里本来就有（受版本管理）的要先 edit 才能写
       const open = f.exists ? await p4OpenChecked(dst, 'edit', num, abs) : ''
       if (open) {
         errs.push(`${f.rel}：${open}`)
         continue
       }
-      await putContent(f.file, abs)
-      const a = f.exists ? '' : await p4OpenChecked(dst, 'add', num, abs)
+      const bad = await putContent(f.file, abs)
+      const a = bad ? bad + (f.exists ? leftOpen : '') : f.exists ? '' : await p4OpenChecked(dst, 'add', num, abs)
       if (a) errs.push(`${f.rel}：${a}`)
       else {
         moved.push(f.rel)

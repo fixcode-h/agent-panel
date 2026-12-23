@@ -161,6 +161,8 @@ test('cherry-pick（P4）：已经 submit 的 changelist 按「提交前一版 �
     writeFileSync(path.join(root, 'src/a.lua'), 'one\ntwo\nthree\nfour\nFIVE\nlocal later\n')
     writeFileSync(path.join(target, 'src/a.lua'), 'ONE\ntwo\nthree\nfour\nfive\n')
     writeFileSync(path.join(target, 'src/old.lua'), 'old\n')
+    // 目标里有个文件叫 sub，这次要在 sub/ 下新增：写不进去
+    writeFileSync(path.join(target, 'src/sub'), '')
     // 目标里没打开的文件是只读的，p4 print 取出来的也是：合并和写进目标都不能把只读带过去（普通用户才拦得住写入，root 不拦）
     chmodSync(path.join(target, 'src/a.lua'), 0o444)
     // 每个 depot 文件各个版本的内容：a.lua #3 是提交前，#4 是这次提交的；new.lua #1 是这次新增的
@@ -168,6 +170,7 @@ test('cherry-pick（P4）：已经 submit 的 changelist 按「提交前一版 �
       '//d/src/a.lua#3': 'one\ntwo\nthree\nfour\nfive\n',
       '//d/src/a.lua#4': 'one\ntwo\nthree\nfour\nFIVE\n',
       '//d/src/new.lua#1': 'new\n',
+      '//d/src/sub/x.lua#1': 'x\n',
     }
     const calls: string[][] = []
     const opens = p4Opens()
@@ -197,6 +200,9 @@ test('cherry-pick（P4）：已经 submit 的 changelist 按「提交前一版 �
               '... depotFile2 //d/src/old.lua',
               '... action2 delete',
               '... rev2 2',
+              '... depotFile3 //d/src/sub/x.lua',
+              '... action3 add',
+              '... rev3 1',
             ].join('\n'),
             err: '',
           }
@@ -230,6 +236,11 @@ test('cherry-pick（P4）：已经 submit 的 changelist 按「提交前一版 �
       '删除的在目标里也删',
     )
     assert.match(ok.info, /已提交的 changelist 9[\s\S]*changelist 43[\s\S]*没有 submit/)
+    assert.match(
+      ok.info,
+      /搬好 3 个文件[\s\S]*有 1 个没搬成：\n- src\/sub\/x\.lua：写不进去（.+）/,
+      '一个写不进，别的照样说清楚',
+    )
     const made = calls.find((c) => c[0] === 'dst' && c[1] === 'change')
     assert.match(made?.at(-1) ?? '', /修复跑测图标（cherry-pick 自 9）/)
     assert.ok(!calls.some((c) => c.includes('submit')), '不 submit')

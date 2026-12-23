@@ -73,7 +73,7 @@ npm run test:p4 -- --record    # 重录 server/vcs/fixtures/p4-replies.json
 
 - **没有 p4d 就是没测**：单测汇总、端到端汇总都写「跳过，这次没有测」和原因，`npm run test:p4` 直接失败。p4d 按 `AGENT_PANEL_E2E_P4_BIN`（目录）、`.tmp/p4`、PATH 的顺序找，支持 2024.1–2025.x（2026 起的要先设密码，没做），在 Linux / macOS / WSL 里跑。
 - **CI**：平时的「检查」里没有 p4d。`.github/workflows/real-p4.yml` 在改到 P4 相关代码时跑一次、每天定时跑一次主干：测试没过标红；推送触发的那次下载不成不标红，只在运行页写明没测。
-- **别用 root 跑**：P4 里没签出的文件是只读的，root 照样写得进去，「写不动」的问题测不出来（CI 上是普通用户）。云端容器常常就是 root，换个普通用户跑：`useradd -m ptest`，再 `env -i PATH=$PATH runuser -u ptest -- npm run test:p4`。
+- **别用 root 跑**：P4 里没签出的文件是只读的，root 照样写得进去，「写不动」的问题测不出来（CI 上是普通用户）。云端容器常常就是 root，换个普通用户跑：`useradd -m ptest`，另开一个工作目录 `chown -R ptest` 给它（测试要往 `logs/` 写），在里面 `env -i PATH=$PATH runuser -u ptest -- npm run test:p4`。
 - **不碰本机的 P4**：只听 127.0.0.1，数据在系统临时目录，用完停掉删掉；本机的 `P4PORT` 这些设置不带进去。
 
 写用例用 `server/vcs/fixtures/real-p4.ts`：

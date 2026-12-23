@@ -112,12 +112,6 @@ if (args.includes('--record')) {
   process.exit(0)
 }
 
-// 真的过了，但只读文件那一半等于没测：2026-12-23 本机全绿、CI 上 cherry-pick 才写不进只读的副本
-if (process.getuid?.() === 0)
-  console.warn(
-    '现在是 root：只读文件拦不住写入，P4 没签出的文件「写不动」的问题测不出来。换个普通用户再跑一遍（做法见 docs/modules/vcs/README.md）',
-  )
-
 const node = (what, list) => {
   console.log(`\n── ${what} ──`)
   const r = spawnSync(process.execPath, list, { cwd: root, stdio: 'inherit' })
@@ -134,6 +128,11 @@ const done = [
 const bad = done.filter((x) => !x.ok).map((x) => x.what)
 const text = `${done.map((x) => `${x.what}：${x.ok ? '通过' : '没过'}`).join('；')}（p4d ${p4Version}）`
 console.log(`\n${text}`)
+// 真的过了，但只读文件那一半等于没测：2026-12-23 本机全绿、CI 上 cherry-pick 才写不进只读的副本。放在最后说，前面输出太长看不到
+if (process.getuid?.() === 0)
+  console.warn(
+    '这次是 root 跑的：只读文件拦不住写入，P4 没签出的文件「写不动」的问题测不出来。换个普通用户再跑一遍（做法见 docs/modules/vcs/README.md）',
+  )
 if (bad.length) report('真 P4 上有测试没过', `${text}。看这一步的日志；本机复现：npm run test:p4 -- --install`)
 else if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## 真 P4 测试\n\n${text}\n`)
 process.exitCode = bad.length ? 1 : 0

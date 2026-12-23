@@ -19,5 +19,5 @@ paths: server/vcs/**, server/hooks/p4-open.ts, server/hooks/p4-gone.ts, server/p
 ## P4 里没签出的文件是只读的，复制它按内容写，不用 copyFile
 
 - 规则：`copyFile` 连只读属性一起带走：从 P4 工作区或 `p4 print -o` 的结果复制出来的副本改不动，复制到签出着的文件上还会把它变回只读。要接着改的副本用 `readFile` + `writeFile`；新文件要留可执行位时复制完再 `chmod(mode | 0o200)`。断言搬完的文件还写得动（`mode & 0o200`），不只比内容。
-- 起因：cherry-pick 到没签出的目标文件时，合并结果写不进只读的副本，整次失败；冲突标记写进去以后目标也成了只读。本机一直是 root 在跑、只读拦不住，测试是绿的，c9be08060 把真 P4 测试接到 CI，第一次用普通用户跑就现出来了（2026-12-23）。
+- 起因：cherry-pick 到没签出的目标文件时，合并结果写不进只读的副本，整次失败；新增的、直接覆盖的资源文件搬过去成了只读。本机一直是 root 在跑、只读拦不住，测试是绿的，c9be08060 把真 P4 测试接到 CI，第一次用普通用户跑就现出来了（2026-12-23）。
 - 防线：`server/cherry-pick.test.ts`、`server/vcs/real-p4.test.ts` 的 cherry-pick 用例；`npm run test:p4` 用 root 跑时会提醒。
