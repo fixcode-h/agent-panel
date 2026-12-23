@@ -1,5 +1,6 @@
 # 出包：只在推送到 main（收尾合并主干时）时运行，dev 分支不会触发。
-# 先跑和 dev 一样的检查（ci.yml），通过后出包并发布正式版（Latest），标签 v<主>.<次>.<修订号>，修订号在同一主、次版本下逐个 +1（scripts/next-version.mjs）。
+# 合进来的内容和 dev 上已经通过检查的那个提交一模一样时，直接用那次的结果，不再检查一遍（scripts/release-reuse-check.mjs）；
+# 对不上的（直接推主干、主干上另有改动、dev 没检查过）先跑和 dev 一样的检查（ci.yml）。通过后出包并发布正式版（Latest），标签 v<主>.<次>.<修订号>，修订号在同一主、次版本下逐个 +1（scripts/next-version.mjs）。
 # 包里是正式版前端 + 打成单文件的服务端。
 name: 出包
 
@@ -13,16 +14,49 @@ permissions:
   contents: read
 
 jobs:
+  # 能不能直接用 dev 那次检查的结果；判断不了就当不能，后面照常完整检查
+  reuse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.find.outputs.reuse }}
+      tray_run: ${{ steps.find.outputs.tray_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # 要看合并提交和它的两个父提交
+          fetch-depth: 2
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-reuse-check.mjs
+
   check:
+    needs: reuse
+    # !cancelled()：上面那步自己出错时也要往下走完整检查，不能因此不发版。
+    # 检查和托盘都有现成的才整个跳过；只缺托盘程序时只跑编托盘那一步
+    if: ${{ !cancelled() && (needs.reuse.outputs.reuse != 'true' || needs.reuse.outputs.tray_run == '') }}
     uses: ./.github/workflows/ci.yml
+    with:
+      tray_only: ${{ needs.reuse.outputs.reuse == 'true' }}
 
   release:
-    needs: check
+    needs: [reuse, check]
+    # 检查通过，或者整个跳过而且确实有现成结果；检查失败、被取消都不出包
+    if: >-
+      ${{ !cancelled() && (needs.check.result == 'success' ||
+      (needs.check.result == 'skipped' && needs.reuse.outputs.reuse == 'true' && needs.reuse.outputs.tray_run != '')) }}
     runs-on: ubuntu-latest
     # 出包本身几分钟；卡住时按上限失败，不要把整个 job 占到 6 小时
     timeout-minutes: 30
     permissions:
       contents: write
+      # 从 dev 那次运行下载托盘程序
+      actions: read
     concurrency:
       group: release-${{ github.ref_name }}
       cancel-in-progress: false
@@ -44,10 +78,20 @@ jobs:
         id: ver
         # 上一个正式版标签的修订号 + 1（要靠上面 fetch-depth: 0 带下来的标签）；以前用提交数，两版之间一跳好几个号
         run: echo "version=$(node scripts/next-version.mjs)" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: 取这次编的托盘程序
+        if: needs.reuse.outputs.tray_run == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tray
           path: build/tray
+      - name: 取 dev 那次编好的托盘程序
+        if: needs.reuse.outputs.tray_run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tray
+          path: build/tray
+          run-id: ${{ needs.reuse.outputs.tray_run }}
+          github-token: ${{ github.token }}
       - name: 出包
         run: node scripts/package.mjs ${{ steps.ver.outputs.version }} --require-tray
       - name: 生成更新说明
