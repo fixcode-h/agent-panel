@@ -12,7 +12,7 @@ import { activePlan, openWork } from '../../../shared/plan/index.ts'
 import { panelWrap } from '../../../shared/wrap-up.ts'
 import { isolated } from '../helpers.ts'
 import type { TasksScope } from '../scope.ts'
-import { readTask } from '../read.ts'
+import { readTask, turnAgain } from '../read.ts'
 import type { ChildrenCtx } from './context.ts'
 import { advanceChildTo } from './complete.ts'
 import { reportChild } from './report.ts'
@@ -25,14 +25,20 @@ import { childReviewOn } from './review-policy.ts'
  */
 
 /**
+ * 一轮结束时要不要试着收口成完成：独立分支合没合回由 git 说了算，每轮都试；共用目录的看父对话收下没有
+ * （收的时候它还在一轮里、后台命令没跑完，要等到这里才收得了，见 merge/after-merge.ts 的 childMerged）
+ */
+const closable = (tk: Task) => isolated(tk) || !!tk.child?.accepted
+
+/**
  * 子对话这一轮结束了（CLI 报完成、停在等下一句，或者整次执行结束）：
- * 独立分支里的先试着收口（条件都满足就完成、回收；只差请求收尾时提醒它一次），再统一上报父对话。
+ * 独立分支里的、父对话已经收下的先试着收口（条件都满足就完成、回收；只差请求收尾时提醒它一次），再统一上报父对话。
  * 放到下一拍：别在 CLI 收尾的回调里结束它
  */
 export function settleChildTurn(ctx: ChildrenCtx, child: Task, turn?: TurnInfo) {
   const { sc } = ctx
   if (!child.parentTaskId) return
-  if (isolated(child) && !hasHeld(child.id) && !sc.merging.has(child.id) && !child.resolved) {
+  if (closable(child) && !hasHeld(child.id) && !sc.merging.has(child.id) && !child.resolved) {
     setImmediate(
       () =>
         void settleChildWorktree(ctx, child.id, turn).catch((e) => {
@@ -54,7 +60,7 @@ export function settleChildTurn(ctx: ChildrenCtx, child: Task, turn?: TurnInfo) 
 }
 
 /**
- * 一轮结束后收口子对话的独立分支：条件都满足就回收（见 advanceChildTo，会上报「已完成」），
+ * 一轮结束后收口子对话：条件都满足就标完成、回收独立分支（见 advanceChildTo，会上报「已完成」），
  * 只差「请父对话收尾」却没请的提醒它一次；其余照常上报现在的状态
  */
 export async function settleChildWorktree(ctx: ChildrenCtx, childId: string, turn?: TurnInfo) {
@@ -65,7 +71,9 @@ export async function settleChildWorktree(ctx: ChildrenCtx, childId: string, tur
   // 没开工的子对话按完成条件什么都不缺，会被误判成交付完了（摸底报告第 3 条）。继续时由它接着做
   const live = sc.live.get(childId)
   const halted = haltedTurn(live?.stop ? live.stopReason : tk.status === 'stopped' ? tk.stopReason : undefined)
-  if (isolated(tk) && !halted) {
+  // 执行失败的也一样：刚开好分支、一行没改就失败时，分支和原分支一样，看着就像合回去了。父对话收下之后才失败的照常收
+  const failed = tk.status === 'failed' && !tk.child?.accepted
+  if (closable(tk) && !halted && !failed) {
     const { holds } = await advanceChildTo(ctx, childId)
     if (!holds.length) return
     if (await nudgeMerge(sc, tk)) return
@@ -81,7 +89,7 @@ export async function settleChildWorktree(ctx: ChildrenCtx, childId: string, tur
 async function nudgeMerge(sc: TasksScope, child: Task): Promise<boolean> {
   if (!child.parentTaskId || sc.mergeNudged.has(child.id) || child.child?.wrapRequest) return false
   // 这一轮说完了就提醒（见 turnSettled）：保活的 CLI 一轮结束后 status 还是 running，只认 done 永远提醒不到
-  if (!turnSettled(child)) return false
+  if (!turnSettled(child) || turnAgain(sc, child)) return false
   // 进程还挂着时派出的子任务、工作流可能还没跑完（done 时不会有）：那是在等结果，不是停在合回前
   if (helpersWorking(child) || runRunning(child)) return false
   // 用户停下、父对话收尾、归档删除这类被叫停的：不能再推它开新一轮，停止键按下去对话又自己跑起来（e2e 保活子对话那段撞到过）。

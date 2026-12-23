@@ -262,6 +262,9 @@ export async function settleHelperBatch(host: EngineHost, step: TaskStep): Promi
   }
   const late = kids().filter((k) => !st.delivered.has(k.id) && st.helpers.has(k.id))
   for (const k of late) st.delivered.add(k.id)
+  // 子任务都不在跑了、结果还没交到 CLI 手上：这一段也是在干活。不标的话看着像停下了，
+  // 父对话会误收「未完成」，页面离开久了还会被当成闲着的收掉
+  if (late.length && !host.halted) host.task.working = true
   // 计划里等这些子任务的步骤跟着收口：成功标完成，失败/被终止退回进行中
   settleHelperWaits(host)
   const outputs = await layeredBatch(host.saveHandoff, late, wholeReport(host))

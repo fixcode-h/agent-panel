@@ -29,6 +29,12 @@ export function saveShardResults(root, kind, failed, flaky) {
   writeFileSync(lastFile(root, kind), JSON.stringify({ at: new Date().toISOString(), failed, flaky }, null, 2))
 }
 
+/** 从分片的输出里挑出报错那几行：最后总是一张耗时表，光取末尾看不到为什么失败。没有像报错的行就取末尾 */
+export function firstError(out = []) {
+  const at = out.findIndex((l) => /^\s*(\w*Error\b|✗|启动分片失败)|分钟没有跑完/.test(l))
+  return (at < 0 ? out.slice(-8) : out.slice(at, at + 12)).join('\n')
+}
+
 /**
  * 失败的分片串行重跑：返回最终结果（重跑的那次替换第一次）和抖动的分片。
  * results 每项要有 file、name、code；run(file) 返回同样形状的结果
@@ -43,11 +49,13 @@ export async function retryShards(results, run, { attempts = SHARD_ATTEMPTS, log
     if (!failing.length) break
     log(`\n第 ${i} 次：只重跑失败的分片（串行）：${failing.map((r) => r.name).join('、')}`)
     for (const r of failing) {
+      // 先把第一次失败的原因打出来：重跑通过、或者重跑换了个地方失败时，日志里就再也看不到它了
+      log(`${r.name} 第 ${i - 1} 次失败：\n${firstError(r.out)}`)
       const again = await run(r.file)
       final[final.indexOf(r)] = again
       if (again.code === 0) {
         flaky.push(r.name)
-        detail.push({ unit: r.name, attempts: i, firstError: (r.out ?? []).slice(-8).join('\n') })
+        detail.push({ unit: r.name, attempts: i, firstError: firstError(r.out) })
       }
       log(`${again.code === 0 ? '✓ 重跑通过（抖动）' : '✗ 仍失败'}：${r.name}`)
     }

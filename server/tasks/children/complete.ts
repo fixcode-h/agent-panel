@@ -19,6 +19,7 @@ import { killTree } from '../../exec/process.ts'
 import { killTaskClis } from '../../exec/orphans.ts'
 import { isolated } from '../helpers.ts'
 import type { TasksScope } from '../scope.ts'
+import { turnAgain } from '../read.ts'
 import type { ChildrenCtx } from './context.ts'
 import { reportChild, reportKey } from './report.ts'
 import { stopChildHelpers } from './stop.ts'
@@ -78,7 +79,7 @@ async function completeChild(sc: TasksScope, childId: string, tk: Task): Promise
     tk.worktree = { ...tk.worktree!, state: 'merged', note: tk.worktree!.baseBranch }
   }
   tk.resolved = true
-  setChild(tk, { wrapRequest: undefined })
+  setChild(tk, { wrapRequest: undefined, accepted: undefined })
   tk.updatedAt = new Date().toISOString()
   if (entry) entry.rev++
   await sc.store.update(tk.id, tk)
@@ -149,6 +150,8 @@ export async function advanceChildTo(
   const entry = sc.live.get(childId)
   const tk = entry?.task ?? (await sc.store.get(childId))
   if (!tk?.parentTaskId) return { holds: [], info: '' }
+  // 新的一轮正在启动：working 还没标上，照常判会把它当成交付完了、删掉它马上要用的目录
+  if (turnAgain(sc, tk)) return { holds: ['working'], info: childHoldText(['working']) }
   if (isolated(tk)) {
     const project = await sc.deps.projects.get(tk.projectId)
     // 合没合回去要问 git：分支被删、目录被手动清理过时任务上记的 state 不可信

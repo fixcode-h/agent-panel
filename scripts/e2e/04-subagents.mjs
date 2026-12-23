@@ -406,7 +406,9 @@ await runShard('子对话与计划', async (api) => {
     })
     assert.equal(early.status, 409, '有没合并的改动时不标记完成')
     assert.match((await early.json()).error, /先合并或删除分支/)
-    // 催合并那条消息会让子对话再跑一轮：要从它这一轮结束、合并成功才停，中途被正在执行的回合挡住就再试
+    // 催合并那条消息会让子对话再跑一轮：等它跑完、把结果报给父对话再合并。
+    // 抢在那一轮收口的时候合并，收口看到「都合回去了」会直接标完成、删目录，下面就看不到留着的分支了
+    await waitTask(wtParent.id, (p) => p.messages.some((m) => m.child?.id === wtKid.id), 20000)
     const merged = await mergeTask(wtKid.id, { label: '子对话这一轮结束后合并' })
     assert.ok(!existsSync(path.join(project.path, staleOutputs[1])), '合并前清掉了分支里没有的残留输出文件')
     assert.equal(merged.task.worktree.state, 'active', '合并后分支留着，对话还能接着改')

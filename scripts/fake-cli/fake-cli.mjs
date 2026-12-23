@@ -148,19 +148,22 @@ let appResume = ''
 // 让 COMMIT、BEGIN_EDIT 这些场景标记照样认得出（以前换目录是开新会话带上之前的对话，标记在 input 里）
 let appMoved = ''
 let appCwd = ''
-const codexThreadsFile = () => `${process.env.FAKE_CLI_LOG ?? path.join(tmpdir(), 'fake-codex')}.codex-threads.json`
-const codexThreads = () => (existsSync(codexThreadsFile()) ? JSON.parse(readFileSync(codexThreadsFile(), 'utf8')) : {})
+// 一个会话一个文件：几个对话同时跑时合记在一份里会互相盖掉，还会读到别人写了一半的内容
+const codexThreadFile = (thread) =>
+  `${process.env.FAKE_CLI_LOG ?? path.join(tmpdir(), 'fake-codex')}.codex-thread-${thread}.json`
+const codexThread = (thread) => {
+  const file = codexThreadFile(thread)
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined
+}
 /** 续接的会话换了目录时返回它第一轮的原话，没换（或是新会话）返回空 */
 function codexThreadMoved(thread, cwd) {
-  const t = thread && codexThreads()[thread]
+  const t = thread && codexThread(thread)
   return t && cwd && t.cwd !== cwd ? t.first : ''
 }
 /** 记下这个会话的目录和第一轮原话，换了目录续接时把原话补在本轮前面 */
 function codexTurnInput(text) {
-  const all = codexThreads()
-  const prev = all[appThread]
-  all[appThread] = { cwd: appCwd || process.cwd(), first: prev?.first ?? text }
-  writeFileSync(codexThreadsFile(), JSON.stringify(all))
+  const first = codexThread(appThread)?.first ?? text
+  writeFileSync(codexThreadFile(appThread), JSON.stringify({ cwd: appCwd || process.cwd(), first }))
   return appMoved ? `${appMoved}\n\n${text}` : text
 }
 let developer = ''

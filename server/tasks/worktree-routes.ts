@@ -41,8 +41,15 @@ export function registerWorktreeRoutes(s: TasksScope) {
     return parent ? (await taskDir(parent)) || project.path : project.path
   }
 
-  /** 正在动手（不是停在等下一句）的对话不能动它的独立分支，免得 Agent 还在往里写 */
-  const busyWith = (id: string) => !!s.live.get(id)?.task.working
+  /**
+   * 正在动手（不是停在等下一句）的对话不能动它的独立分支，免得 Agent 还在往里写。
+   * 占住了执行位、还在启动的也算（done 还没赋值，见 index.ts 的 reserve）：working 要等启动时才标上，
+   * 这一小段里合并、删除都放得过去，删了的话新一轮就在一个没了的目录里开工
+   */
+  const busyWith = (id: string) => {
+    const entry = s.live.get(id)
+    return !!entry && (!!entry.task.working || !entry.done)
+  }
 
   /**
    * 这个对话和它名下子对话的独立分支，带上 git 里的实际情况（有没有合进原分支、几个提交没合、几个文件没提交）。

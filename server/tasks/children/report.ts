@@ -15,7 +15,7 @@ import { isolated } from '../helpers.ts'
 import type { TasksScope } from '../scope.ts'
 import { letterResult } from '../../../shared/children/letter.ts'
 import { childSummaryCards } from '../../../shared/summary/card.ts'
-import { readTask } from '../read.ts'
+import { readTask, turnAgain } from '../read.ts'
 import type { ChildrenCtx } from './context.ts'
 import { childCountsOf } from './count.ts'
 
@@ -64,15 +64,13 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
     .filter((j) => j.state === 'queued' || j.state === 'running')
     .map((j) => j.name)
   // 这一轮结束后还要接着做：排队的要求、面板交过来的消息、刚开好独立分支马上在分支目录里接着做的
-  const more = sc.startQueue.has(childId) || hasHeld(childId)
+  const queued = sc.startQueue.has(childId) || hasHeld(childId)
   const project = isolated(tk) ? await sc.deps.projects.get(tk.projectId) : null
-  const facts = {
-    background: jobs,
-    more,
-    unmerged: await sc.childUnmerged(tk, project ?? null),
-    // 它下面的孙对话在等用户：报「等你处理」并说清是它的子对话，父对话不会当成它卡住了去催
-    childNeeds: (await childCountsOf(ctx, tk.id)).needs,
-  }
+  const unmerged = await sc.childUnmerged(tk, project ?? null)
+  // 它下面的孙对话在等用户：报「等你处理」并说清是它的子对话，父对话不会当成它卡住了去催
+  const childNeeds = (await childCountsOf(ctx, tk.id)).needs
+  // 排着的消息可能在上面这几步里已经被取走、新的一轮正在启动：最后再看一次，不拿旧的那份报「已完成」
+  const facts = { background: jobs, more: queued || turnAgain(sc, tk), unmerged, childNeeds }
   const r = childReport(tk, facts)
   // 给父对话 AI 的那封信固定用中文（提示词不翻译）：界面切成英文时 r.why 是英文，混进去就成了半中半英（复查报告 A3）。
   // 界面上的状态和原因按结构存在消息的 child 上，由页面按当时的语言画，不再从信的正文里解析

@@ -1,0 +1,107 @@
+/**
+ * 子对话一轮结束后的收口（children/turn-end.ts）：什么时候标完成、删独立分支，什么时候只上报。
+ */
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import type { Task } from '../../shared/schema.ts'
+
+const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-turn-end-'))
+process.env.AGENT_PANEL_DATA = path.join(dir, 'data')
+
+const { newTask } = await import('../../shared/task.ts')
+const { createWorktree } = await import('../exec/worktree.ts')
+const { createChildren } = await import('./children/index.ts')
+const { childMerged } = await import('./merge/after-merge.ts')
+
+const repo = path.join(dir, 'repo')
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+const git = (...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: repo, env })
+mkdirSync(repo)
+git('init', '-q', '-b', 'dev')
+git('commit', '-q', '--allow-empty', '-m', 'init')
+
+/** 一个子对话和它要用到的作用域；told 是报给父对话的状态，released 是放掉认领的子对话 */
+function rig(more: object) {
+  const now = new Date().toISOString()
+  const task: Task = {
+    ...newTask({ projectId: 'p1', mode: 'chat', prompt: '改一下' } as never, undefined, '', 'kid'),
+    id: 'kid',
+    createdAt: now,
+    updatedAt: now,
+    parentTaskId: 'dad',
+    status: 'done',
+    ...more,
+  }
+  const told: string[] = []
+  const released: string[] = []
+  const live = new Map<string, object>()
+  const sc = {
+    live,
+    store: {
+      get: async (id: string) => (id === 'kid' ? task : null),
+      update: async () => {},
+      list: async () => [task],
+    },
+    deps: { projects: { get: async () => ({ id: 'p1', name: '项目', path: repo }) } },
+    background: { list: () => [], stop: async () => {} },
+    claims: { release: (_: string, id: string) => void released.push(id) },
+    merging: new Set(),
+    mergeNudged: new Set(['kid']),
+    startQueue: new Set(),
+    shuttingDown: false,
+    childRecovering: () => false,
+    releaseAfter: async () => {},
+    childUnmerged: async () => false,
+    parentTesting: () => false,
+    pendingJobs: () => 0,
+    stuckAfterNudge: () => false,
+    keepDoneChild: async () => false,
+    endLive: async (id: string) => void live.delete(id),
+    peerOf: async () => undefined,
+    noteParent: async (...a: unknown[]) => void told.push((a[5] as { state: string }).state),
+    alertOn: () => (e: Error) => void told.push(String(e.stack)),
+  }
+  const kids = createChildren(sc as never)
+  Object.assign(sc, { advanceChildTo: kids.advanceChildTo })
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 20))
+  }
+  return { task, sc, kids, told, released, live, until }
+}
+
+test('子对话刚开好独立分支、一行没改就执行失败：报失败，不当成已合回标完成，目录留着接着做', async () => {
+  const wt = await createWorktree(repo, 'kid', '还没动手的')
+  const x = rig({ worktree: wt, status: 'failed' })
+  x.kids.settleChildTurn(x.task)
+  await x.until(() => x.told.length > 0)
+  assert.deepEqual(x.told, ['failed'])
+  assert.ok(!x.task.resolved)
+  assert.ok(existsSync(wt.path))
+})
+
+test('共用目录的子对话还在一轮里就被父对话收下：这一轮说完自动标完成、放掉认领；没收下的不会自己完成', async () => {
+  const x = rig({ status: 'running', working: true, changes: [{ path: 'a.ts', status: 'M', add: 1, del: 0 }] })
+  const entry = { task: x.task, rev: 0, done: Promise.resolve() }
+  x.live.set('kid', entry)
+  const r = await childMerged({ sc: x.sc } as never, 'kid', '已验收', { quiet: true })
+  assert.equal(r, undefined, '还在一轮里：等它说完再收口')
+  assert.ok(!x.task.resolved)
+
+  x.task.working = false
+  x.kids.settleChildTurn(x.task)
+  await x.until(() => !!x.task.resolved)
+  assert.equal(x.task.resolved, true)
+  assert.equal(x.task.child?.accepted, undefined)
+  assert.deepEqual(x.released, ['kid'])
+
+  const y = rig({ changes: [{ path: 'a.ts', status: 'M', add: 1, del: 0 }] })
+  y.kids.settleChildTurn(y.task)
+  await y.until(() => y.told.length > 0)
+  assert.equal(y.told.length, 1)
+  assert.ok(!y.task.resolved)
+})
