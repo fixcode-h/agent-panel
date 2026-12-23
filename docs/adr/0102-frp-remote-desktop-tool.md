@@ -14,7 +14,7 @@
 
 1. **用户定的 5 条**：SSH 密码默认「记住」（加密存，可换成面板密钥或每次输）；远程桌面默认走公网端口（不做 frp 私密访问）；不做开机自启，frpc 由面板管理，面板退出远程也断；阿里云 AccessKey 自动放行安全组进一期；端口默认 frpc 连接 7000、映射段 33890–33899，都可配置。
 2. **凭据**：SSH 密码、面板私钥、frp 令牌、阿里云 AccessKey Secret 只进 `server/secrets`（命名空间 `tool:frp`，AES-256-GCM，不进备份），网页只拿到「设没设」和末 4 位；`frpc.toml` 用 `{{ .Envs.AGENT_PANEL_FRP_TOKEN }}` 模板，令牌经环境变量交给 frpc，不落明文；服务器上 `frps.toml` 权限 600。
-3. **服务器侧**：frps 装成 systemd 服务 `agent-panel-frps`（`/usr/local/bin/agent-panel-frps`、`/etc/agent-panel-frp/`），`allowPorts` 只放映射端口段，强制 TLS；写配置前 `frps verify`，端口被占用直接报；非 root 用 `sudo -S`。第一次连上记主机指纹（TOFU），对不上拒绝连接，用户点「信任新指纹」才换。
+3. **服务器侧**：frps 装成 systemd 服务 `agent-panel-frps`（`/usr/local/bin/agent-panel-frps`、`/etc/agent-panel-frp/`），`allowPorts` 只放映射端口段，强制 TLS；写配置前 `frps verify`，端口被占用直接报；非 root 用 sudo：连上后探一次 `sudo -k -n`，免密的不送密码，要密码的走 `sudo -k -S`（不带 `-k` 时有凭据缓存的 sudo 不读密码，密码会被当成脚本的第一行执行）；回来的输出里出现登录密码一律换成 `***`。第一次连上记主机指纹（TOFU），对不上拒绝连接，用户点「信任新指纹」才换。
 4. **程序包**：frp 版本和各平台 SHA256 写死在 `shared/tools/frp/config.ts`（当前 0.72.0），经面板的 GitHub 多来源下载（`fetchPackage`），校验不过删掉报错。
 5. **阿里云**：签名 v1 调 ECS OpenAPI，按公网 IP 找实例和安全组，只加缺的入方向规则（描述 `agent-panel-frp`），结果缓存；没填 AccessKey 时给出规则文字照着去控制台加。
 6. **界面**：小工具注册表加一项 `frp`，一页五张卡（状态与地址 / 云服务器与部署 / 阿里云安全组 / 参数与映射 / 检查）；改动先进草稿，底部未保存条；要登录服务器的动作先存草稿再做；同步前先对比服务器上的配置；进度由服务端推送，不轮询。

@@ -142,7 +142,7 @@ async function withConn<T>(password: string | undefined, fn: (conn: SshConn, c: 
 async function readStatus(conn: SshConn, c: FrpConfig) {
   // 状态在输出开头：不能用默认的「只留最后 8000 字」，日志一长 BIN= / VER= 就被截掉、误判成没装
   // （用户 2026-12-22：服务器装着 frps 还显示「部署到服务器」，还把部署记录清掉了）
-  const r = await runAsRoot(conn, statusScript(c.bindPort), STATUS_KEEP)
+  const r = await runAsRoot(conn, statusScript(c.bindPort), { keep: STATUS_KEEP })
   const s = parseStatus(r.out)
   // 改了端口、TLS、令牌没同步时提示：以前只写在参数卡片的说明里，用户不知道服务器上是不是旧的
   if (s.installed)
@@ -190,7 +190,7 @@ export const refreshAfterJob = (password?: string) =>
  */
 export async function adoptServerToken(password?: string): Promise<FrpsStatus> {
   return withConn(password, async (conn, c) => {
-    const r = await runAsRoot(conn, `cat ${REMOTE_DIR}/frps.toml 2>/dev/null || true`, STATUS_KEEP)
+    const r = await runAsRoot(conn, `cat ${REMOTE_DIR}/frps.toml 2>/dev/null || true`, { keep: STATUS_KEEP })
     const token = parseFrpsToml(r.out).token
     if (!token) throw new Error(t('服务器上的 frps 配置里没有令牌：先部署到服务器'))
     await putSecret('frpToken', token)
