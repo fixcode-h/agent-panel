@@ -18,6 +18,7 @@ import {
   frpcMappingOf,
 } from '../../../shared/tools/frp/config.ts'
 import { childEnv, runProcess } from '../../exec/process.ts'
+import { startJob, type JobHandle } from '../../jobs/registry.ts'
 import { log } from '../../log.ts'
 import { writeTextAtomic } from '../../store.ts'
 import { BIN_DIR, ensureBinary, localFrpc } from './packages.ts'
@@ -67,19 +68,39 @@ function quarantineHint(bin: string, silent: boolean) {
 
 /** 本机没有 frpc 时先下载；ac 是这次启动的停止开关，下载中途也停得下来 */
 async function download(ac: AbortController) {
+  let bg: JobHandle | undefined
   const percent = (n: number) => {
     // 停掉以后还在路上的进度不写回去
     if (abort !== ac) return
     frpc.percent = n
+    bg?.progress(n < 0 ? { phase: t('下载中') } : { phase: t('下载中'), done: n, total: 100 })
     push(false)
   }
-  if (!existsSync(localFrpc())) percent(-1)
+  if (!existsSync(localFrpc())) {
+    bg = startJob({
+      source: 'panel',
+      tool: 'frp',
+      kind: 'download',
+      title: t('下载 frpc'),
+      // 下过的部分留着，下次接着下
+      cancel: async () => void (await stopFrpc()),
+    })
+    percent(-1)
+  }
   try {
-    return await ensureBinary('frpc', process.platform, process.arch, {
+    const bin = await ensureBinary('frpc', process.platform, process.arch, {
       signal: ac.signal,
       onPercent: percent,
-      onSource: (label) => addLog(t('下载 frpc：{source}', { source: label })),
+      onSource: (label) => {
+        bg?.log(label)
+        addLog(t('下载 frpc：{source}', { source: label }))
+      },
     })
+    bg?.end(true)
+    return bin
+  } catch (e) {
+    bg?.end(ac.signal.aborted ? 'canceled' : false, (e as Error).message)
+    throw e
   } finally {
     frpc.percent = undefined
   }

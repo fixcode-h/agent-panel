@@ -26,6 +26,7 @@ Object.assign(process.env, {
 })
 const { baiduPanApi } = await import('./routes.ts')
 const { localName, pickOutput } = await import('./download.ts')
+const { listJobs, stopJobsForRestart } = await import('../../jobs/registry.ts')
 setLang('zh') // 断言对的是中文原文；服务端模块加载时会按系统语言设一次，所以放在引入之后
 const app = baiduPanApi()
 
@@ -234,4 +235,21 @@ test('本机文件名去掉 Windows 不许的字符；命令行多套一层同�
   await mkdir(path.join(d, '资料', '资料'), { recursive: true })
   assert.equal(await pickOutput(d, '资料', true, ['a.txt']), path.join(d, '资料', '资料'))
   assert.equal(await pickOutput(d, '资料', true, ['资料']), path.join(d, '资料'))
+})
+
+// 放最后：叫停以后整队要歇一阵才开新的
+test('面板要重启：正在下的放回队里、不算取消，重启后接着排', { skip: process.platform === 'win32' }, async () => {
+  process.env.FAKE_BDPAN_BPS = '4000000'
+  const items = (await call('POST', '/share', { link: LINK, pwd: 'demo' })).data.items
+  const id = await start({ link: LINK, pwd: 'demo', all: true, files: items })
+  await until(id, (x) => x.status === 'downloading' && x.received > 0)
+  const bg = listJobs().at(-1)!
+  assert.deepEqual([bg.tool, bg.status], ['baidu-pan', 'running'])
+  await stopJobsForRestart()
+  await sleep(300)
+  const j = (await jobs()).find((x) => x.id === id)!
+  assert.deepEqual([j.status, j.error, j.endedAt], ['waiting', undefined, undefined])
+  assert.equal(bg.status, 'canceled')
+  const saved = JSON.parse(await readFile(path.join(root, 'data/baidu-pan/state.json'), 'utf8')) as { jobs: PanJob[] }
+  assert.equal(saved.jobs.find((x) => x.id === id)?.status, 'waiting')
 })

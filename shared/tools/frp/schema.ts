@@ -5,6 +5,7 @@
  * 加密存 server/secrets（命名空间 tool:frp），网页只拿到「设没设」和末 4 位。
  */
 import { z } from 'zod'
+import { ToolStep, stepJobOf } from '../step-job.ts'
 
 const Port = z.number().int().min(1).max(65535)
 
@@ -84,30 +85,8 @@ export type FrpConfigSave = z.infer<typeof FrpConfigSave>
 export const FrpSshBody = z.object({ password: z.string().max(500).optional() })
 export type FrpSshBody = z.infer<typeof FrpSshBody>
 
-export const FrpStepState = z.enum(['wait', 'run', 'ok', 'fail', 'skip'])
-export type FrpStepState = z.infer<typeof FrpStepState>
-
-export const FrpStep = z.object({
-  id: z.string(),
-  title: z.string(),
-  state: FrpStepState,
-  detail: z.string().default(''),
-  /** 进度百分比，-1 = 不确定 */
-  percent: z.number().optional(),
-  /** 失败时给的处理办法（阿里云安全组、令牌…） */
-  hint: z.string().optional(),
-})
-export type FrpStep = z.infer<typeof FrpStep>
-
-/** 部署、同步、下载这类要一阵子的事：一次只跑一个，进度推给页面 */
-export const FrpJob = z.object({
-  kind: z.enum(['deploy', 'sync', 'download']),
-  steps: z.array(FrpStep),
-  running: z.boolean(),
-  error: z.string().default(''),
-  startedAt: z.number(),
-  endedAt: z.number().optional(),
-})
+/** 部署、同步、下载这类要一阵子的事 */
+export const FrpJob = stepJobOf(['deploy', 'sync', 'download'])
 export type FrpJob = z.infer<typeof FrpJob>
 
 export const FrpcState = z.enum(['off', 'starting', 'running', 'error'])
@@ -235,7 +214,7 @@ export const RdpReport = z.object({
 })
 export type RdpReport = z.infer<typeof RdpReport>
 
-export const FrpTestResult = z.object({ steps: z.array(FrpStep) })
+export const FrpTestResult = z.object({ steps: z.array(ToolStep) })
 export type FrpTestResult = z.infer<typeof FrpTestResult>
 
 export const AliyunApplyResult = z.object({

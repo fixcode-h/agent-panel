@@ -9,12 +9,14 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { setLang } from '../../../shared/i18n.ts'
 import { resolveSources, toSettingList } from '../../../shared/github-sources/registry.ts'
 import { FRP_SHA256, frpAsset } from '../../../shared/tools/frp/config.ts'
 
 const data = await mkdtemp(path.join(os.tmpdir(), 'agent-panel-frpc-'))
 process.env.AGENT_PANEL_DATA = data
 const { restartFrpc, stopFrpc } = await import('./frpc.ts')
+const { listJobs } = await import('../../jobs/registry.ts')
 const { binPath } = await import('./packages.ts')
 const { overview } = await import('./state.ts')
 const { patchConfig } = await import('./store.ts')
@@ -56,12 +58,17 @@ test(
       const off = toSettingList(resolveSources([]).map((s) => ({ ...s, enabled: false })))
       const prefix = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
       await saveSettings({ ...(await getSettings()), githubSources: [{ id: 'mirror', enabled: true, prefix }, ...off] })
+      setLang('zh') // 断言对的是中文原文；存设置时会按设置里的语言再设一次，所以放在后面
       await patchConfig((c) => (c.host = '127.0.0.1'))
 
       void restartFrpc()
       await until(async () => (await overview()).frpc.percent! > 0)
       assert.equal((await overview()).frpc.state, 'starting')
+      const bg = listJobs().at(-1)!
+      assert.deepEqual([bg.title, bg.tool, bg.status, bg.cancelable], ['下载 frpc', 'frp', 'running', true])
       await stopFrpc()
+      while (bg.status === 'running') await new Promise((r) => setTimeout(r, 20))
+      assert.equal(bg.status, 'canceled')
       const o = await overview()
       assert.deepEqual([o.frpc.state, o.frpc.error, o.frpc.percent], ['off', '', undefined])
 

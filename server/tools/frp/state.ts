@@ -3,10 +3,11 @@
  * 以及拼给页面的整份概览。状态一变就整份推给页面（PageSignal frp），页面不轮询。
  */
 import { FRP_VERSION } from '../../../shared/tools/frp/config.ts'
-import type { FrpJob, FrpOverview, FrpStep, FrpcState, FrpsStatus } from '../../../shared/tools/frp/schema.ts'
+import { t } from '../../../shared/i18n.ts'
+import type { FrpJob, FrpOverview, FrpcState, FrpsStatus } from '../../../shared/tools/frp/schema.ts'
 import { integrationState } from '../../integrations.ts'
-import { log } from '../../log.ts'
 import { overviewPusher } from '../overview-push.ts'
+import { stepJobs } from '../step-job.ts'
 import { BIN_DIR, packageList } from './packages.ts'
 import { configNotice, loadConfig, secretFlags } from './store.ts'
 
@@ -23,12 +24,20 @@ export interface FrpcRuntime {
 
 // 模块状态：会话，frpc 跟着面板进程，面板退出一起没
 export const frpc: FrpcRuntime = { state: 'off', error: '', log: [], mappings: {} }
-// 模块状态：会话，同一时间只跑一个作业，重启面板后作业也没了
-let job: FrpJob | null = null
-// 模块状态：会话，正在跑的作业的取消开关和收尾；作业结束就清掉
-let running: { stop: AbortController; done: Promise<void> } | null = null
-
-export const currentJob = () => job
+/** 部署 / 同步 / 下载：同一时间只跑一个，部署和同步不能同时改服务器 */
+export const {
+  current: currentJob,
+  run: runJob,
+  step,
+  cancel: cancelJob,
+  clear: clearJob,
+} = stepJobs<FrpJob['kind']>({
+  tool: 'frp',
+  title: (kind) =>
+    ({ deploy: t('把 frps 部署到服务器'), sync: t('同步 frps 参数'), download: t('下载 frp 程序包') })[kind],
+  busy: () => t('上一个部署 / 同步还没做完'),
+  push: (now) => push(now),
+})
 
 // 模块状态：会话，最近一次查到的服务器 frps 情况；重启面板后要再查（打开页面时自动查一次）
 let frpsLast: FrpsStatus | null = null
@@ -83,7 +92,7 @@ export async function overview(): Promise<FrpOverview> {
       log: frpc.log.slice(-60),
     },
     mappingStates: frpc.mappings,
-    job,
+    job: currentJob(),
     windows: process.platform === 'win32',
     aliyunCli: cli,
     frps: frpsLast,
@@ -97,68 +106,3 @@ export const push = overviewPusher({
   soonMs: 0,
   slowMs: 400,
 })
-
-/**
- * 跑一个作业：已经有在跑的就报错（部署和同步不能同时改服务器）。马上返回，出错写在作业上（页面显示），不抛给调用方。
- * work 里等的每一件事都要接住 signal（传下去，或用 abortable 包一层）：取消后靠它们马上结束，作业才放得开
- */
-export function runJob(
-  kind: FrpJob['kind'],
-  steps: Omit<FrpStep, 'state' | 'detail'>[],
-  work: (signal: AbortSignal) => Promise<void>,
-) {
-  if (job?.running) throw new Error('busy')
-  job = {
-    kind,
-    steps: steps.map((s) => ({ ...s, state: 'wait', detail: '' })),
-    running: true,
-    error: '',
-    startedAt: Date.now(),
-  }
-  push()
-  const stop = new AbortController()
-  const done = work(stop.signal).then(
-    () => endJob(),
-    (e: Error) => {
-      if (stop.signal.aborted) log.info('frp', '作业已取消', { kind })
-      else log.warn('frp', '作业没有完成', { kind, error: e.message })
-      endJob(e.message)
-    },
-  )
-  running = { stop, done }
-}
-
-/** 取消正在跑的作业，等它收完尾；没有在跑的什么都不做 */
-export async function cancelJob() {
-  running?.stop.abort()
-  await running?.done
-}
-
-/** 改一步的状态；进入 run 时把前面还在 run 的标成 ok */
-export function step(id: string, patch: Partial<FrpStep>, now = true) {
-  if (!job) return
-  const s = job.steps.find((x) => x.id === id)
-  if (!s) return
-  if (patch.state === 'run') for (const x of job.steps) if (x !== s && x.state === 'run') x.state = 'ok'
-  Object.assign(s, patch)
-  push(now)
-}
-
-function endJob(error = '') {
-  if (!job) return
-  running = null
-  job.running = false
-  job.error = error
-  job.endedAt = Date.now()
-  for (const s of job.steps) {
-    if (s.state === 'run') s.state = error ? 'fail' : 'ok'
-    if (error && s.state === 'wait') s.state = 'skip'
-  }
-  push()
-}
-
-export const clearJob = () => {
-  if (job?.running) return
-  job = null
-  push()
-}

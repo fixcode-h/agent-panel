@@ -19,6 +19,7 @@ import { log } from '../../log.ts'
 import { ENV_PROXY, detectProxies } from '../../net.ts'
 import { revealDir, revealItem } from '../../open.ts'
 import { appExists, capturedCliEnv, cliOfExe, realExe, refreshCapturedClis } from './apps.ts'
+import type { StepDef } from '../step-job.ts'
 import { captureEngine } from './capture/index.ts'
 import { lookFiles } from './files.ts'
 import { checkProxy, onTick, recheckSoon, testNode, testNodes } from './health.ts'
@@ -26,7 +27,7 @@ import { portFree } from './kernel-process.ts'
 import { applyGates, applyKernel, cutProgram } from './kernel.ts'
 import { clearPast, forgetProgram, watched } from './live.ts'
 import { probeStatic } from './probe.ts'
-import { beginJob, clearEvents, endJob, note, proxyRt, push, rt, step } from './state.ts'
+import { clearEvents, note, proxyRt, push, rt, runJob, step } from './state.ts'
 import {
   configNotice,
   dropSubFile,
@@ -77,36 +78,31 @@ export async function lookLocalProxies(maxAge = 0) {
   await applyCapture()
 }
 
+/** 装、卸都一样：做完（没做成也是）先看一眼组件现在的状态再收尾，页面不会先冒出旧的状态 */
+function runSetup(kind: 'install' | 'uninstall', steps: StepDef[], work: (signal: AbortSignal) => Promise<void>) {
+  runJob(kind, steps, async (signal) => {
+    try {
+      await work(signal)
+    } finally {
+      await refreshCapture().catch((e: Error) => log.warn('app-proxy', '查组件状态出错', { error: e.message }))
+    }
+  })
+}
+
 export function install() {
   const e = captureEngine()
   if (!e) throw new Error(t('现在只支持 Windows'))
-  beginJob('install', e.installSteps())
-  void e
-    .install(step)
-    .then(async () => {
-      await applyKernel()
-      await applyCapture()
-      endJob()
-    })
-    .catch((err: Error) => {
-      log.warn('app-proxy', '接管组件没装上', { error: err.message })
-      endJob(err.message)
-    })
-    .finally(refreshCapture)
+  runSetup('install', e.installSteps(), async (signal) => {
+    await e.install(step, signal)
+    await applyKernel()
+    await applyCapture()
+  })
 }
 
 export function uninstall() {
   const e = captureEngine()
   if (!e) throw new Error(t('现在只支持 Windows'))
-  beginJob('uninstall', e.uninstallSteps())
-  void e
-    .uninstall(step)
-    .then(() => endJob())
-    .catch((err: Error) => {
-      log.warn('app-proxy', '接管组件没卸掉', { error: err.message })
-      endJob(err.message)
-    })
-    .finally(refreshCapture)
+  runSetup('uninstall', e.uninstallSteps(), () => e.uninstall(step))
 }
 
 // —— 总开关、统一出口 ——

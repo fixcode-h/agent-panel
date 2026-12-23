@@ -3,7 +3,8 @@
  *
  * 下载复用面板更新包那一套（server/update/fetch-package.ts）：每个来源单独计时，一段时间没收到数据就换下一个，
  * 分片并发、断点续传；正在用哪个来源、放弃过哪些都写在任务上。进度经页面事件流推给页面（PageSignal gh-download），
- * 不让页面轮询。下载记录只在内存里，重启面板就清空（文件还在磁盘上）。
+ * 不让页面轮询。每个下载也登记成后台作业（ADR 0075），侧栏看得到、能取消。
+ * 下载记录只在内存里，重启面板就清空：文件还在磁盘上，下了一半的重贴同一个地址能接着下。
  */
 import { Hono } from 'hono'
 import { existsSync } from 'node:fs'
@@ -25,6 +26,7 @@ import { getSettings } from '../settings.ts'
 import { signalPages } from '../page-events.ts'
 import { revealItem } from '../open.ts'
 import { removeDownload } from '../download.ts'
+import { startJob } from '../jobs/registry.ts'
 
 /** 记录最多留几条：多了把最早结束的挤掉 */
 const KEEP = 50
@@ -74,6 +76,27 @@ function trim() {
 }
 
 async function run(job: GhDownloadJob, sources: ReturnType<typeof pickCandidates>, ac: AbortController) {
+  let restarting = false
+  const bg = startJob({
+    source: 'panel',
+    tool: 'gh-download',
+    kind: 'download',
+    title: t('下载 {name}', { name: job.name }),
+    cancel: () => ac.abort(),
+    // 面板要重启时只是停下，下过的部分留着
+    beforeRestart: () => {
+      restarting = true
+      ac.abort()
+    },
+  })
+  bg.log(job.url)
+  const progress = () =>
+    bg.progress({
+      // 来源写在日志里：放这里又长又和标题抢位置
+      phase: t('下载中'),
+      done: job.received,
+      total: job.total,
+    })
   try {
     await mkdir(path.dirname(job.path), { recursive: true })
     const used = await fetchPackage(
@@ -86,15 +109,19 @@ async function run(job: GhDownloadJob, sources: ReturnType<typeof pickCandidates
         onSource: (label) => {
           job.source = label
           job.received = 0
+          bg.log(t('下载来源：{source}', { source: label }))
+          progress()
           push(true)
         },
         onFail: (label, error) => {
           if (ac.signal.aborted) return
           job.attempts = [...(job.attempts ?? []), { source: label, error }]
+          bg.log(t('已换掉 {source}：{error}', { source: label, error }))
           push(true)
         },
         onBytes: (n) => {
           job.received += n
+          progress()
           push()
         },
         onTotal: (n) => {
@@ -112,13 +139,18 @@ async function run(job: GhDownloadJob, sources: ReturnType<typeof pickCandidates
     job.source = used
     job.status = 'done'
     if (job.total) job.received = job.total
+    bg.log(job.path)
+    bg.end(true)
   } catch (e) {
     if (ac.signal.aborted) {
       job.status = 'cancelled'
-      await removeDownload(job.path).catch(() => {})
+      if (!restarting) await removeDownload(job.path).catch(() => {})
+      bg.end('canceled')
     } else {
       job.status = 'failed'
       job.error = (e as Error).message || String(e)
+      bg.log(job.error)
+      bg.end(false, job.error)
     }
   } finally {
     job.endedAt = Date.now()
