@@ -17,6 +17,7 @@ const { tasksApi } = await import('../../index.ts')
 const { newTask } = await import('../../../../shared/task.ts')
 const { TaskMessage } = await import('../../../../shared/schema.ts')
 const { setLang } = await import('../../../../shared/i18n.ts')
+const { changeList, convChanges } = await import('../../../../shared/conv-changes.ts')
 const { keepAfter, keepBefore } = await import('../../../turn/keep/ledger.ts')
 const { commandEnds, commandStarts } = await import('../../../turn/keep/commands.ts')
 const { beginKeptTurn, endKeptTurn } = await import('../../../turn/keep/turn.ts')
@@ -71,7 +72,9 @@ async function conv(id: string) {
     ],
   })
 }
-for (const id of ['one', 'turn', 'rewind', 'clash', 'self']) await conv(id)
+for (const id of ['one', 'turn', 'rewind', 'clash', 'self', 'sed']) await conv(id)
+// 真的流程里「更改」清单只记 CLI 报的写文件：用 sed、脚本改的只有改动卡片上有
+await seed.edit('sed', (tk) => ({ changes: tk.changes.filter((c) => c.path === 'new.txt') }))
 await seed.flushAll()
 
 const empty = { list: async () => [], get: async () => null }
@@ -110,6 +113,26 @@ test('撤一个文件：看得到整个对话的差异，撤回最初的样子�
   assert.equal(gen.status, 400)
   assert.match(gen.body.error, /命令行改的/)
   assert.equal(read('one', 'gen.txt'), 'generated\n')
+})
+
+test('用命令改的文件：右栏和改动卡片列的一样，在右栏里看得到差异、能单独撤；撤完两边都不再列', async () => {
+  const task = async () => (await (await app.routes.request('/sed')).json()) as Task
+  const both = async () => {
+    const tk = await task()
+    return [changeList(tk), convChanges(tk.messages).files].map((l) => l.map((f) => f.path).sort())
+  }
+  const all = ['a.txt', 'gen.txt', 'new.txt']
+  assert.deepEqual(await both(), [all, all])
+  assert.match((await diff('sed', 'a.txt')).diff, /-8\n\+EIGHT/)
+  assert.match((await diff('sed', 'gen.txt')).note, /命令行改的/)
+  const r = await post('/sed/revert', { path: 'a.txt' })
+  assert.equal(r.body.ok, true)
+  assert.equal(read('sed', 'a.txt'), '1\n2\n3\n4\n5\n6\n7\n8\n')
+  const left = ['gen.txt', 'new.txt']
+  assert.deepEqual(await both(), [left, left])
+  await app.flush()
+  const saved = (await createTaskStore().get('sed'))!.messages.map((m) => m.turnChanges?.undone)
+  assert.deepEqual(saved, [undefined, ['a.txt'], undefined, ['a.txt']], '重启后还记得撤过哪个')
 })
 
 test('撤一轮：只撤这一轮的，没有留底的告诉用户没动；「更改」里剩下前一轮的行数', async () => {

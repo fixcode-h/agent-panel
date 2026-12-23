@@ -36,6 +36,7 @@ git 项目的快照：
 | `server/turn/keep/p4-pending.ts`         | 命令、用户动过的文件在 P4 里算不算数：签出着、和库里不一样、不在库里、一样、还原掉了                                    |
 
 - 没有留底的（`TurnChanges.unkept`：命令行改的、二进制、太大、到上限、没赶上）照样列在卡片上，看不到差异，撤销时不动，撤完在 `left` 里告诉用户是哪几个。
+- 右栏「本对话改动」、`/diff`、`/revert` 都按 `shared/conv-changes.ts` 的 `changeList` 认有哪些文件：`Task.changes` 只记 CLI 报的写文件，命令改的按每轮的记录补上，撤掉的、改了又改回去的去掉。单独撤一个文件时在算到的那几轮记 `TurnChanges.undone`（git 项目也记），卡片、右栏都不再列它；之后又改了它，差异和撤销只算后来的几段（`fileSpans`）。
 - 撤销的返回（`/revert`、`/turn-revert`、`/conv-revert`、`/rewind`）可能带 `left`（没动的）、`note`（P4 那边没跟上的原因）和 `resolve`（P4 里同步过别人的新版本、还没 resolve 的：已经撤了，签出留着，提交前要用户先 resolve），页面用 `undo-toast.ts` 弹出来。
 - 测试：`server/turn/keep/keep.test.ts`（不起服务器）、`keep-p4.test.ts`（真的 p4d）、`server/tasks/routes/actions/kept.test.ts`、`undo.test.ts`（接口）、端到端 `scripts/e2e/22-p4-turns.mjs`。评审之后又改了什么在 `since.test.ts`、`since-p4.test.ts`、`scripts/e2e/23-p4-review.mjs`。
 

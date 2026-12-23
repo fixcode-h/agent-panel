@@ -1533,6 +1533,8 @@ export const TurnChanges = z.object({
   /** 问不到 P4，命令行改的文件可能没列全 */
   unsure: z.boolean().optional(),
   revertedAt: z.string().optional(),
+  /** files 里在右栏单独撤掉的：整轮没撤，卡片、右栏、评审都不再算它们 */
+  undone: z.array(z.string()).optional(),
 })
 export type TurnChanges = z.infer<typeof TurnChanges>
 

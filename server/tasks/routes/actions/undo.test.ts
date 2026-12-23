@@ -22,6 +22,7 @@ const { createSlots } = await import('../../slot.ts')
 const { revertRoutes } = await import('./revert.ts')
 const { beginTurnChanges, endTurnChanges } = await import('../../../turn/changes.ts')
 const { TaskData, TaskMessage } = await import('../../../../shared/schema.ts')
+const { convChanges } = await import('../../../../shared/conv-changes.ts')
 const { setLang } = await import('../../../../shared/i18n.ts')
 setLang('zh')
 
@@ -111,14 +112,17 @@ async function gitConv(rounds: { n: number; user?: number }[]) {
     ).json()) as {
       ok?: boolean
       files?: string[]
+      task?: Task
     }
   return { post, now }
 }
 
 test('git 项目：同一处改过两轮的文件先单独撤掉，再撤这一轮、撤整个对话都撤得了', async () => {
   const { post, now } = await gitConv([{ n: 1 }, { n: 2 }])
-  assert.equal((await post('revert', { path: 'a.txt' })).ok, true)
-  assert.equal(now(), '0,2')
+  const one = await post('revert', { path: 'a.txt' })
+  assert.deepEqual([one.ok, now()], [true, '0,2'])
+  const card = convChanges(one.task!.messages)
+  assert.deepEqual([card.files.map((f) => f.path), card.turns], [['b.txt'], ['a1', 'a2']], '改动卡片上也不再列它')
   const round = await post('conv-revert', { scope: 'round' })
   assert.deepEqual([round.ok, round.files, now()], [true, ['b.txt'], '0,1'])
   assert.equal((await post('conv-revert', {})).ok, true)

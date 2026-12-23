@@ -233,7 +233,7 @@ function ProbeTag() {
 }
 
 /** 文件行上的「没有留底」标签：照样列出来，但撤不了；悬停写清是哪种原因 */
-function UnkeptTag({ why }: { why: string }) {
+export function UnkeptTag({ why }: { why: string }) {
   return (
     <span className="shrink-0 rounded-(--c-badge-radius) bg-field px-1.5 text-xs text-muted" title={why}>
       {t('没有留底')}

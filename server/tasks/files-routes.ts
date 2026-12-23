@@ -1,6 +1,6 @@
 import { type Context } from 'hono'
 import { gitFileDiff, gitNumstat } from '../exec/git.ts'
-import { convChanges, parseScope, scopeChanges } from '../../shared/conv-changes.ts'
+import { changeList, convChanges, fileSpans, parseScope, scopeChanges } from '../../shared/conv-changes.ts'
 import { uploadFileOf } from '../uploads.ts'
 import {
   listDir,
@@ -46,7 +46,7 @@ export function registerFileRoutes(s: TasksScope) {
     const tk = await currentTask(s, c.req.param('id'))
     if (!tk) return s.bad(c, t('任务不存在'), 404)
     const file = c.req.query('path') ?? ''
-    if (!tk.changes.some((x) => x.path === file)) return s.bad(c, t('这个文件不在任务的改动里'))
+    if (!changeList(tk).some((x) => x.path === file)) return s.bad(c, t('这个文件不在任务的改动里'))
     const dir = await s.taskDir(tk)
     // 导入的任务改的是别人电脑上的文件，只能拼出 Agent 当时给出的改动
     const isGit = !tk.imported && !!dir && (await gitNumstat(dir, tk.baseRef).catch(() => null)) !== null
@@ -57,14 +57,16 @@ export function registerFileRoutes(s: TasksScope) {
     // 不是 git，但每一轮都有留底（ADR 0112）：按各轮的留底拼，还能单独撤销。正在回复的那一轮还没收，照旧看工具给的改动
     const ch = convChanges(tk.messages)
     const why = ch.unkept.find((x) => x.path === file)?.why
-    if (!tk.imported && dir && !tk.working && !why && ch.turns.length && ch.files.some((x) => x.path === file)) {
-      const diff = await spansFileDiff(dir, ch.spans, file).catch(() => '')
-      if (diff) return c.json({ path: file, dir, diff, git: false, before: false, kept: true })
-    }
     const patches = tk.messages
       .flatMap((m) => m.tools)
       .filter((x) => x.kind === 'edit' && x.label === file && x.input)
       .map((x) => x.input!)
+    // 只用命令改过的，工具没给过它的改动
+    const now = tk.working && patches.length > 0
+    if (!tk.imported && dir && !now && !why && ch.turns.length && ch.files.some((x) => x.path === file)) {
+      const diff = await spansFileDiff(dir, fileSpans(tk.messages, file), file).catch(() => '')
+      if (diff) return c.json({ path: file, dir, diff, git: false, before: false, kept: true })
+    }
     const note = why && { note: unkeptWhy(why) }
     return c.json({ path: file, dir, diff: patches.join('\n'), git: false, before: false, ...note })
   })
@@ -111,8 +113,12 @@ export function registerFileRoutes(s: TasksScope) {
     if (!ch.files.some((x) => x.path === file)) return s.bad(c, t('这个文件不在这个对话的改动里'))
     const dir = await s.taskDir(tk)
     if (!dir || tk.imported) return s.bad(c, t('导入的任务看不到对方电脑上的文件'))
+    const spans = fileSpans(
+      tk.messages.filter((m) => ch.turns.includes(m.id)),
+      file,
+    )
     try {
-      return c.json({ path: file, diff: await spansFileDiff(dir, ch.spans, file) })
+      return c.json({ path: file, diff: await spansFileDiff(dir, spans, file) })
     } catch (e) {
       return s.bad(c, (e as Error).message)
     }
