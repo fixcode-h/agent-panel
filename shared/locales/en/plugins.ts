@@ -225,4 +225,7 @@ export const EN_PLUGINS: Record<string, string> = {
     'Chats from \u201c{name}\u201d use its own role, which was deleted or disabled: turn \u201c{name}\u201d off and on again in Settings → Plugins to reinstall it',
   '没发出去：{error}': 'Not sent: {error}',
   新对话: 'New chat',
+  // 加载得了、但有一块功能面板已经不支持的旧插件（shared/plugins/outdated.ts）
+  '这个版本太旧：子对话的游戏测试要转给父对话跑，面板不再支持。先升级插件，新版直接在子对话里跑':
+    'This version is too old: it hands game tests from child conversations to the parent, which the panel no longer supports. Upgrade the plugin first; newer versions run them in the child conversation',
 }

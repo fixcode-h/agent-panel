@@ -171,6 +171,23 @@ test('插件的长任务交给面板的后台命令（G1）：ctx.background 交
   m2.close()
 })
 
+test('旧插件还在请父对话代跑（ctx.askParent，已去掉）：回一句先升级插件，不是报「不是函数」', async () => {
+  const tool: McpTool = {
+    name: 'old',
+    description: '',
+    inputSchema: {},
+    call: async (_a, ctx) => {
+      const r = await ctx.askParent!({ text: '请在主对话跑', scenario: 'a.json' })
+      return { content: [{ type: 'text', text: r.info }], isError: !r.ok }
+    },
+  }
+  const m = openPluginMcp('ue', 'ue', 'task-old', () => [tool], undefined, { cwd })
+  const r = (await call(m.url, 'old')) as { content: { text: string }[]; isError?: boolean }
+  assert.equal(r.isError, true)
+  assert.match(r.content[0].text, /插件「ue」的版本太旧.*先升级插件（设置 → 插件）/)
+  m.close()
+})
+
 test('插件工具等用户点授权卡：等待期间发进度通知（Claude Code 300 秒没进度就掐断），点了再回结果', async () => {
   let answer: (r: { allow: boolean; message: string }) => void = () => {}
   const tool: McpTool = {

@@ -28,9 +28,7 @@ import type { Task } from '../../shared/schema.ts'
 import { resolveModelRun } from './model-run.ts'
 import { composeInput } from './compose-input.ts'
 import { launchOptions } from './launch-options.ts'
-import { askParentRun, pluginRunTools } from './plugin-run.ts'
-import type { ParentAsk } from '../plugins/sdk.ts'
-import type { RunVerdict } from '../../shared/bug/run-asks.ts'
+import { pluginRunTools } from './plugin-run.ts'
 import { systemNote } from './recovery.ts'
 import { anySignal, yieldApiSlot } from './api-gate.ts'
 import { backgroundGrant } from '../grants/background.ts'
@@ -264,12 +262,6 @@ export async function attachPlugins(
         for (const f of files)
           fileEvents.track({ kind: 'edit', label: f, detail: '' }, { path: f, add: 0, del: 0 }, false)
       },
-      // 子对话交给主对话的事；带脚本的记下来，主对话跑完面板自动交回（ADR 0093；UE 插件 0.86.0 起测试在子对话跑，留着兼容旧插件）
-      ...(ctx.messageParent && { askParent: (req: ParentAsk) => askParentRun(ctx, req) }),
-      ...(ctx.runVerdict && {
-        verifiedScenario: (v: RunVerdict) =>
-          void ctx.runVerdict?.(v).catch((e) => log.warn('task', '交回代跑结果失败', { error: (e as Error).message })),
-      }),
       // 插件的长任务交给面板的后台命令（插件框架改进 G1）：和 run_background 同一套监管，结果推回这个对话
       background: async (job) => {
         const orch = call.orch

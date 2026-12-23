@@ -1,5 +1,5 @@
 ---
-paths: shared/wake.ts, server/tasks/wake-conv.ts, server/tasks/peer.ts, server/tasks/child-messages.ts, server/tasks/budget.ts, server/tasks/state-sweep.ts, server/tasks/asks.ts, server/tasks/jobs.ts, server/tasks/conv-watch.ts, server/tasks/stuck-child.ts, server/tasks/run-settle.ts, server/tasks/merge/wake.ts, server/tasks/user-arrival.ts, server/tasks/run-asks.ts, server/tasks/bug-recheck.ts
+paths: shared/wake.ts, server/tasks/wake-conv.ts, server/tasks/peer.ts, server/tasks/child-messages.ts, server/tasks/budget.ts, server/tasks/state-sweep.ts, server/tasks/asks.ts, server/tasks/jobs.ts, server/tasks/conv-watch.ts, server/tasks/stuck-child.ts, server/tasks/run-settle.ts, server/tasks/merge/wake.ts, server/tasks/user-arrival.ts, server/tasks/bug-recheck.ts
 ---
 
 # 面板替别人叫醒对话
