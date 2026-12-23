@@ -170,3 +170,59 @@ test('一个页面收得慢：不拖住别的页面，攒下的合成一批（li
     mock.timers.reset()
   }
 })
+
+test('第一包还没收下时别的页面触发了比较：这中间变的补给它，状态和列表不停在连上之前', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 })
+  try {
+    const tasks = [row({ id: 'a', title: 'A', status: 'running', updatedAt: '1' })]
+    let state = 'running'
+    const feed = createTaskFeed({
+      store: { list: async () => tasks },
+      live: new Map(),
+      liveOf: async () => ({ state }),
+      pendingJobs: () => 0,
+    } as never)
+    const first = await feed(async () => {})
+    const got: [string, unknown][] = []
+    let release = () => {}
+    const late = feed(async (e, d) => {
+      got.push([e, d])
+      if (got.length === 1) await new Promise<void>((r) => (release = r))
+    })
+    await flush()
+    assert.deepEqual(got.splice(1), [])
+    state = 'idle'
+    tasks[0].status = 'done'
+    mock.timers.tick(1000)
+    await flush()
+    release()
+    const off = await late
+    await flush()
+    assert.deepEqual(got.slice(1), [
+      ['live', { a: { state: 'idle' } }],
+      ['tasks', { minor: false }],
+      ...['children', 'flow-runs', 'bugs'].map((what) => ['changed', { type: 'changed', what }]),
+    ])
+
+    // 中间没有比较过就不用补。别的页面在这时全断开（开满时后台的让出连接）：从这一份接着比，下一秒的变化不漏
+    const again = feed(async (e, d) => {
+      got.push([e, d])
+      if (got.length === 1) await new Promise<void>((r) => (release = r))
+    })
+    got.length = 0
+    await flush()
+    first()
+    off()
+    release()
+    const last = await again
+    await flush()
+    assert.deepEqual(got.splice(0), [['live', { a: { state: 'idle' } }]])
+    state = 'running'
+    mock.timers.tick(1000)
+    await flush()
+    assert.deepEqual(got, [['live', { a: { state: 'running' } }]])
+    last()
+  } finally {
+    mock.timers.reset()
+  }
+})

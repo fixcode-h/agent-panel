@@ -92,8 +92,7 @@ export function createTaskFeed(s: TasksScope): PageFeed {
       const prev = last
       last = now
       if (!prev) return
-      const changed: Record<string, TaskLive> = {}
-      for (const [id, l] of now.lives) if (prev.lives.get(id) !== l) changed[id] = JSON.parse(l) as TaskLive
+      const changed = liveDiff(prev, now)
       const events: FeedEvent[] = []
       const list = listChange(prev, now)
       if (list) events.push(['tasks', list])
@@ -153,13 +152,17 @@ export function createTaskFeed(s: TasksScope): PageFeed {
 
   return async (send) => {
     // 第一包：所有顶层对话当下的 live，页面据此对齐（断线期间错过的变化也一并补上）
+    const before = last
     const now = await snapshot()
-    if (!last) last = now
-    const lives: Record<string, TaskLive> = {}
-    for (const [id, l] of now.lives) lives[id] = JSON.parse(l) as TaskLive
-    await send('live', lives).catch(() => {})
+    last ??= now
+    const base = before ?? last
+    await send('live', liveDiff(null, now)).catch(() => {})
     const box = outbox(send)
     conns.add(box)
+    // 第一包在路上时，别的页面可能都断开了（比较停掉、last 清空：开满时后台的让出连接正好在这一刻），
+    // 从这一份接着比；也可能已经替别的页面比过一次了，那次没给它，这中间变的补上，不然会一直停在旧的样子
+    if (!last) last = now
+    else if (last !== base) box.put(missed(now, last))
     timer ??= setInterval(() => void tick(), EVENTS_TICK_MS)
     timer.unref?.()
     return () => {
@@ -174,6 +177,23 @@ export function createTaskFeed(s: TasksScope): PageFeed {
 }
 
 type FeedEvent = [event: string, data: unknown]
+
+/** 哪些顶层对话的 live 变了；prev 为 null 就是全部 */
+function liveDiff(prev: Snapshot | null, now: Snapshot) {
+  const changed: Record<string, TaskLive> = {}
+  for (const [id, l] of now.lives) if (prev?.lives.get(id) !== l) changed[id] = JSON.parse(l) as TaskLive
+  return changed
+}
+
+/** 页面漏掉了一次比较：live 补变了的，其余几类不细分，整类重取 */
+function missed(had: Snapshot, now: Snapshot): FeedEvent[] {
+  const all = (['children', 'flow-runs', 'bugs'] as const).map((what): FeedEvent => [
+    'changed',
+    { type: 'changed', what } satisfies ChangedSignal,
+  ])
+  return [['live', liveDiff(had, now)], ['tasks', { minor: false } satisfies TasksChanged], ...all]
+}
+
 interface Outbox {
   put: (events: FeedEvent[]) => void
 }
