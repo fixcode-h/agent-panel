@@ -19,6 +19,7 @@ import type { TasksScope } from '../../scope.ts'
 import { settleBefore } from '../../helpers.ts'
 import { keepTurn } from '../../slot.ts'
 import { pausedHelpers } from '../../../../shared/run/stops.ts'
+import { reviewAgain } from '../actions/review.ts'
 
 /** 结束工作流，和失败或停止后的「继续执行」（连带拉起一起被打断的子对话） */
 export function resumeRoutes(s: TasksScope): Hono {
@@ -78,6 +79,9 @@ export function resumeRoutes(s: TasksScope): Hono {
         taskLog(id, '继续：诊断报告还在等确认，回到等确认')
         return c.json(saved ?? task)
       }
+      const agents = await s.deps.agents.list()
+      // 「审查改动」交给 CLI 的完整要求不存进对话：那一轮一点没动就出错的，重新展开一份交过去，不能只说「接着做」
+      const review = unheard(task, users.at(-1)) ? await reviewAgain(s, task, agents, users.at(-1)!.text) : undefined
       // latest：改用现在的工作流（任务创建后工作流改过，想按新的流程接着跑）
       const { latest, model, efforts } = (await c.req.json().catch(() => ({}))) as {
         latest?: boolean
@@ -92,9 +96,7 @@ export function resumeRoutes(s: TasksScope): Hono {
           s.release(entry)
           return s.bad(c, t('只有对话可以换模型重试'))
         }
-        const agent = task.agentId
-          ? (await s.deps.agents.list()).find((a) => a.id === task.agentId)
-          : { ...defaultAgent(), id: '' }
+        const agent = task.agentId ? agents.find((a) => a.id === task.agentId) : { ...defaultAgent(), id: '' }
         // 角色被删了也能重试（按内置助手跑，见 turnRole），这时没有角色的 CLI 可比，用对话定下的
         const cli = agent
           ? agentRun(withTaskModel(agent, task), await getSettings()).cli
@@ -151,9 +153,8 @@ export function resumeRoutes(s: TasksScope): Hono {
               .map((s) => s.title)
               .join('、') || undefined,
         })
-      const prompt = resumePrompt(task, users, kids?.resumed, kids?.failed, kids?.notes)
-      const agents = await s.deps.agents.list()
-      return c.json(await withoutStoppedJobs(entry.task, () => s.start(entry, prompt, false, agents, undefined, true)))
+      const prompt = resumePrompt(task, users, kids?.resumed, kids?.failed, kids?.notes, review?.prompt)
+      return c.json(await withoutStoppedJobs(entry.task, () => s.start(entry, prompt, false, agents, review?.op, true)))
     } catch (e) {
       undo()
       s.release(entry)
@@ -177,9 +178,17 @@ async function rearmInParent(s: TasksScope, parentId: string, kidId: string) {
   taskLog(parentId, '子对话接着做，计划恢复等它', { kid: kidId })
 }
 
+/** 这条要求之后，对话自己一个字没回、一个工具没调（子任务的不算）：它多半没交到 CLI 手上 */
+const unheard = (task: Task, last: TaskMessage | undefined) =>
+  !!last &&
+  task.mode !== 'workflow' &&
+  !task.messages
+    .slice(task.messages.indexOf(last) + 1)
+    .some((m) => m.role === 'agent' && !m.step && (m.text.trim() || m.tools.length || m.thinking))
+
 /**
  * 继续执行时交给 CLI 的话：最后一条要求原样再交一遍；对话模式前面写清这是续接、中断时还有什么没跑完（见 resumeNote）。
- * 工作流模式由引擎按节点续接，不加
+ * 工作流模式由引擎按节点续接，不加。again：重新展开的要求（见 reviewAgain），会话接得上也要带上
  */
 function resumePrompt(
   task: Task,
@@ -187,15 +196,16 @@ function resumePrompt(
   resumed: string[] = [],
   failed: KidFailure[] = [],
   notes: string[] = [],
+  again = '',
 ) {
   const last = users.at(-1)
-  const text = withAttachments(last?.prompt || last?.text || '', last?.attachments)
+  const text = withAttachments(again || last?.prompt || last?.text || '', last?.attachments)
   if (task.mode === 'workflow') return text
   const note = [resumeNote(task, resumed, failed), ...notes].join('\n')
   // 会话接得上：原来的要求已经在会话里，不再原样发一遍，免得模型当成新要求从头重做（ADR 0042）。
   // 接不上（会话找不到、换了 CLI / 目录）时 runner 会把之前的对话整段带过去，原来的要求也在里面；
   // 只有这一轮还没拿到会话就被停下（没有会话可接）时才附上原文
-  if (task.sessions[task.agentId]) return note
+  if (task.sessions[task.agentId] && !again) return note
   return `${note}\n\n原来的要求：\n${text}`
 }
 

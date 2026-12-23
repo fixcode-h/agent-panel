@@ -17,9 +17,7 @@ import { readTask } from '../../read.ts'
 import { restingTask } from '../../../../shared/tasks/resting.ts'
 import { keepTurn } from '../../slot.ts'
 import { changesAfterUndo, saveReverted, undoRest } from './revert.ts'
-import { reviewWay } from '../../../../shared/review/ask.ts'
-import { getSettings } from '../../../settings.ts'
-import { planReview } from './review.ts'
+import { planTaskReview } from './review.ts'
 import { trackDirect } from '../conversation/track.ts'
 
 /** 没在执行的对话任务：停着的，或者答完停在等下一句、进程还留着的（restingTask）。分叉、撤回、压缩、审查都要先停下 */
@@ -220,12 +218,7 @@ export function historyRoutes(s: TasksScope): Hono {
     if (task instanceof Response) return task
     const body = (await c.req.json().catch(() => ({}))) as { base?: string }
     const agents = await s.deps.agents.list()
-    const way = reviewWay(task, agents, await getSettings())
-    // 子对话的提问先到父对话：父对话的「提问」关着就由它的 AI 答，到不了用户。这次是用户自己点的，要他来定，那就不用提问工具
-    const parent = task.parentTaskId ? await s.store.get(task.parentTaskId) : undefined
-    const asked = { ...task, askUser: task.askUser && (parent?.askUser ?? true) }
-    // 目录查不出来（项目清单坏了……）照实报错，别当成「不是 git 仓库」
-    const plan = await planReview(await s.taskDir(task), asked, agents, way, body.base)
+    const plan = await planTaskReview(s, task, agents, body.base)
     if ('error' in plan) return s.bad(c, plan.error)
     if (!(await closeResting(s, task.id))) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
     if (!plan.op) {
