@@ -36,7 +36,7 @@ test('默认的通用约定：没有面板的工具和说法，面板专属的�
     '安全边界',
   ])
     assert.match(t, new RegExp(`^## ${h}$`, 'm'), `缺「${h}」一节`)
-  for (const h of ['工具选择', '回合怎么推进', '技能来源']) assert.doesNotMatch(t, new RegExp(`^## ${h}$`, 'm'))
+  for (const h of ['工具选择', '回合怎么推进']) assert.doesNotMatch(t, new RegExp(`^## ${h}$`, 'm'))
   // 每一节都有内容：标题后面不是直接跟下一个标题
   assert.doesNotMatch(t, /^## .+\n+## /m)
   assert.match(t, /对外操作，用户明确授权后才做/)

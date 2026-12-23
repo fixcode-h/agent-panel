@@ -520,6 +520,8 @@ export function verifyParts(
     wslDistro?: string
     scaled: boolean
     parentRun?: 'child' | 'parent'
+    /** 项目目录里有 .uproject：没配步骤时才带 UE 的验证规则（配了的看步骤里有没有 UE 编译命令） */
+    ueProject?: boolean
     /** 本次实际改了什么：传了就在提示词里直接给出「本轮该跑哪几条 + 命令」，不传就只给规则 */
     changedFiles?: string[]
   },
@@ -541,7 +543,7 @@ export function verifyParts(
   const list = active.length
     ? `项目的测试步骤（当前系统：${o.platform || '未知'}${o.scaled ? '；标「快速」的是小改动也要跑的' : ''}）:
 ${testStepsText(shown, o.platform, o.wslDistro, o.parentRun ?? '')}${active.some((s) => isUeBuildCommand(s.command)) ? `\n${UE_VERIFY_RULE}` : ''}`
-    : `项目还没有配置测试步骤：从 package.json 的 scripts、Makefile、CI 配置里找命令，找不到就说明缺口，不要编命令。${UE_VERIFY_RULE}`
+    : `项目还没有配置测试步骤：从 package.json 的 scripts、Makefile、CI 配置里找命令，找不到就说明缺口，不要编命令。${o.ueProject ? UE_VERIFY_RULE : ''}`
   // 按改动清单算好的结论：有了它 Agent 不用自己再筛，也不会“为了保险全跑一遍”
   const picked = o.changedFiles
     ? pickStepsText(pickSteps(active, o.changedFiles), {
