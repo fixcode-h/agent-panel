@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getCli } from '../../shared/clis.ts'
-import { Task, type TaskMessage } from '../../shared/schema.ts'
+import { Task, TaskMessage, type ToolUse } from '../../shared/schema.ts'
 import { pickSession } from './session-pick.ts'
 
 const at = '2026-12-01T00:00:00.000Z'
@@ -54,9 +54,9 @@ function pick(runs: Partial<Run>[], now: { model: string; api?: string; prewarm?
 
 test('同一个接口里换模型：接着原来的会话，不带文字、不提示，记下会话里有别的模型的历史', () => {
   const same = pick([{ model: 'a', api: 'api-1' }], { model: 'b', api: 'api-1' })
-  assert.deepEqual([same.resume, same.carry, same.note, same.mixed], ['s1', '', '', true])
+  assert.deepEqual([same.resume, same.carry, same.note, same.mixed()], ['s1', '', '', true])
   const kept = pick([{ model: 'a', api: 'api-1' }], { model: 'a', api: 'api-1' })
-  assert.deepEqual([kept.resume, kept.mixed], ['s1', false])
+  assert.deepEqual([kept.resume, kept.mixed()], ['s1', false])
   // 换完第一句碰上限流留下一条新模型的失败记录：下一句被拒时仍然认得出会话里有旧模型的历史
   const later = pick(
     [
@@ -65,7 +65,34 @@ test('同一个接口里换模型：接着原来的会话，不带文字、不�
     ],
     { model: 'b', api: 'api-1' },
   )
-  assert.deepEqual([later.resume, later.mixed], ['s1', true])
+  assert.deepEqual([later.resume, later.mixed()], ['s1', true])
+})
+
+test('新模型接着旧会话调过工具：接口认这份历史，之后再报请求无效不是历史的问题，不能丢会话重来', () => {
+  const x = pick([{ model: 'a', api: 'api-1' }], { model: 'b', api: 'api-1' })
+  const reply = (tools: Partial<ToolUse>[]) =>
+    x.task.messages.push(
+      TaskMessage.parse({
+        id: 'r',
+        role: 'agent',
+        agentId: '',
+        run: { cli: 'claude', model: 'b', api: 'api-1' },
+        at,
+        tools,
+      }),
+    )
+  // 面板写的状态行、CLI 自己压缩都不说明新模型读过历史
+  reply([
+    { kind: 'other', name: '提示', label: '模型请求失败，2 秒后第 1 次重试', detail: '' },
+    { kind: 'compact', label: '压缩上下文', detail: '', ms: 900 },
+  ])
+  assert.equal(x.mixed(), true)
+  reply([{ kind: 'run', label: 'npm test', detail: '', ms: 1200 }])
+  assert.equal(x.mixed(), false, '同一轮里做到一半才报错，也按这一刻的消息算')
+  x.task.messages.push(
+    TaskMessage.parse({ id: 'r2', role: 'agent', agentId: '', run: { cli: 'claude', model: 'a', api: 'api-1' }, at }),
+  )
+  assert.equal(x.mixed(), true, '又换去别的模型回复过：重新算')
 })
 
 test('换模型时接口也换了：开新会话带文字，对话里写从哪家换到哪家，不重复说', () => {
@@ -82,5 +109,5 @@ test('换模型时接口也换了：开新会话带文字，对话里写从哪�
 
 test('只换接口、模型没变：照旧续接', () => {
   const r = pick([{ model: 'a', api: 'api-1' }], { model: 'a', api: 'api-2' })
-  assert.deepEqual([r.resume, r.note, r.mixed], ['s1', '', true])
+  assert.deepEqual([r.resume, r.note, r.mixed()], ['s1', '', true])
 })

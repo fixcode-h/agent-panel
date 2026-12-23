@@ -45,8 +45,8 @@ export interface WaitDeps {
   endTurn: () => void
   openChanges: (carry: boolean) => void
   stillCurrent: StillCurrent
-  /** 续接的会话里有别的模型、别的接口留下的历史（见 session-pick.ts） */
-  mixed: boolean
+  /** 续接的会话里有别的模型、别的接口留下的历史，接口还没认过（见 session-pick.ts） */
+  mixed: () => boolean
   tellNoEffort: () => void
 }
 
@@ -258,7 +258,7 @@ export function createWaiting(d: WaitDeps) {
         // 连接断了（含 Claude Code 的输出中断判定，触发后它不自己重试）：不保活，交给收尾处报错并续接会话
         // 接口拒绝了会话的历史：留着这个进程，下一句还是同样被拒，也交给收尾处换新会话重来
         const failed = st.result && !st.result.ok ? (st.result.error ?? '') : undefined
-        if (failed !== undefined && (isNetError(failed) || historyRejected(failed, d.mixed))) return null
+        if (failed !== undefined && (isNetError(failed) || historyRejected(failed, d.mixed()))) return null
         st.fromUser = false
         const text = await waitNext(false)
         // 拿到下一句就是新一轮开始了：上一轮模型有没有等过，跟新一轮无关

@@ -670,7 +670,7 @@ async function runAgent(
       op,
       prewarm,
       resume: !!resume,
-      mixed,
+      mixed: mixed(),
       prewarmMode: st.prewarmMode,
       lateInput: st.turnMark.msg && st.turnMark.input,
       result: st.result,

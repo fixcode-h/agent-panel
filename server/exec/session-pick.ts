@@ -76,12 +76,23 @@ export function pickSession(x: SessionPickInput) {
     }
   }
   // 续接的会话里有别的模型（或接口）留下的历史：接口可能不认，报请求无效时按「拒绝了历史」退回带文字重开。
-  // 不能只看「上一条回复是不是同一个模型」：换完第一句碰上限流、断网也会留下一条新模型的失败记录，下一句才被拒就认不出来了
+  // 不能只看「上一条回复是不是同一个模型」：换完第一句碰上限流、断网也会留下一条新模型的失败记录，下一句才被拒就认不出来了。
+  // 新模型已经接着这份历史想过、调过工具的不算：历史每次请求都整份发，要拒第一次就拒了，之后的「请求无效」是别的原因
+  //（图片太大、内容被审核），这时丢会话会让做到一半的活从头重来。所以给的是函数，出错那一刻再看
   const foreign = ({ run }: Task['messages'][number]) =>
     run?.cli === cliId && (run.model !== model || (run.api !== undefined && run.api !== api))
-  const mixed = chat && !!resume && task.messages.some(foreign)
+  const mixed = () => {
+    if (!chat || !resume) return false
+    const own = (m: Task['messages'][number]) => m.run?.cli === cliId && worked(m)
+    const last = [...task.messages].reverse().find((m) => foreign(m) || own(m))
+    return !!last && foreign(last)
+  }
   return { resume, fork, carry, asker, rewind, mixed, note: switched ? switchNote(x, api, moved) : '' }
 }
+
+/** 模型在这条回复里真的干过活：想过，或者调过工具（有耗时）。只有文字的不算，CLI 把接口的报错也当一句话写出来 */
+const worked = (m: Task['messages'][number]) =>
+  !!m.thinking || m.tools.some((x) => x.ms !== undefined && x.kind !== 'compact')
 
 /** 换了 CLI、或者换模型时跨了接口，旧会话接不上：写进对话的那一行；别的情况是空串 */
 function switchNote({ task, sessionKey, def, cliId, model, apis }: SessionPickInput, api: string, moved: boolean) {

@@ -31,6 +31,14 @@ test('非 Anthropic 模型不信 CLI 的费用：按填的单价算，没填记 
   assert.equal(turnCost(task(), ev, entry('deepseek', price)), 2.5)
 })
 
+test('同一个会话里从别家模型换到 Claude：前面几轮按 Claude 单价虚报的累计不算进这一轮', () => {
+  const tk = task()
+  const total = (costTotal: number) => ({ type: 'usage' as const, addCost: costTotal, costTotal, costSession: 's1' })
+  assert.equal(turnCost(tk, total(9), entry('deepseek')), 0)
+  // 换模型后续接的新进程第一次报：累计 9.5，只有 0.5 是 Claude 这一轮花的
+  assert.equal(turnCost(tk, total(9.5), entry('anthropic')), 0.5)
+})
+
 test('CLI 不报费用（Codex 等）时照旧按单价折算', () => {
   const price = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }
   assert.equal(turnCost(task(), { type: 'usage', addInput: 1_000_000 }, entry('anthropic', price)), 1)

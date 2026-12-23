@@ -95,7 +95,7 @@ export interface RecoverDeps {
   prewarm: boolean
   /** 这次续接了已有会话 */
   resume: boolean
-  /** 续接的会话里有别的模型、别的接口留下的历史（见 session-pick.ts）：接口说请求无效，多半是不认它 */
+  /** 续接的会话里有别的模型、别的接口留下的历史，接口还没认过（见 session-pick.ts）：这时说请求无效，多半是不认它 */
   mixed: boolean
   /** 预热中（用户还没发话） */
   prewarmMode: boolean

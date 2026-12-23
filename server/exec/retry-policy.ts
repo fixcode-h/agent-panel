@@ -142,8 +142,8 @@ export const SESSION_OTHER_PROJECT = /Session found in different project|Fork th
 
 /**
  * 接口拒绝了会话里的历史，之后每次请求都会失败，只能丢掉会话重开。平时只认得出两种说法（历史里的内容片段缺了、丢了）；
- * 会话里有别的模型、别的接口留下的历史（mixed，见 session-pick.ts）时，任何「请求无效」都算：各家对别家留下的思考签名、
- * 工具记录报的话不一样，认不全。认错了也只是多重开一次，原始报错照样写进对话
+ * 会话里有别的模型、别的接口留下的历史、接口还没认过它（mixed，见 session-pick.ts）时，任何「请求无效」都算：各家对别家
+ * 留下的思考签名、工具记录报的话不一样，认不全。这时还什么都没做，认错了也只是多重开一次，原始报错照样写进对话
  */
 export function historyRejected(detail: string, mixed: boolean) {
   if (/input\.content/i.test(detail) || /text part\b[^\n]*\bnot found/i.test(detail)) return true

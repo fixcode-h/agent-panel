@@ -773,13 +773,14 @@ async function claudeNextTurn(text) {
     usage: { input_tokens: 30, cache_read_input_tokens: 25000, cache_creation_input_tokens: 500, output_tokens: 120 },
   })
 }
-/** REJECT_HISTORY：接口不认会话里留着的历史（换过模型）。只在旧会话里报，开了新会话就照常完成 */
-const rejectHistory = () =>
+/** REJECT_HISTORY：接口不认会话里留着的历史（换过模型），第一次请求就拒，什么都没做。只在旧会话里报，开了新会话就照常完成 */
+const rejectHistory = () => badRequest('messages.3.content.0: thinking blocks cannot be modified')
+const badRequest = (why) =>
   out({
     type: 'result',
     subtype: 'error_during_execution',
     is_error: true,
-    result: 'API Error: 400 messages.3.content.0: thinking blocks cannot be modified',
+    result: `API Error: 400 ${why}`,
     session_id: session,
     usage: {},
     total_cost_usd: 0,
@@ -2200,8 +2201,17 @@ if (kind === 'pi') {
   process.exit(0)
 }
 
-if (kind === 'claude') {
+if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume')) {
+  // ONLY_TALK：续接起来的第一轮只回一句话、什么工具都不调，进程照样留着等下一句
   out({ type: 'system', subtype: 'init', session_id: session, model: 'claude-fake', cwd: process.cwd() })
+  await claudeNextTurn(input)
+  claudeTurnDone = true
+} else if (kind === 'claude') {
+  out({ type: 'system', subtype: 'init', session_id: session, model: 'claude-fake', cwd: process.cwd() })
+  if (input.includes('REJECT_HISTORY') && args.includes('--resume')) {
+    rejectHistory()
+    process.exit(1)
+  }
   // 门禁放行（ADR 0070）和「本对话不再询问」：任务里有 GATE_TRY:<一行 JSON 数组> 时，对每一项 {tool, input, gate}
   // 先跑工具前钩子；被拦就像真的 Agent 那样调 request_override 请用户放行，再跑一次钩子。每项的结果记进 .gate
   const plugTry = /PLUGIN_TRY:(\[.*\])/.exec(input)?.[1]
@@ -2496,8 +2506,10 @@ if (kind === 'claude') {
     })
     process.exit(1)
   }
-  if (input.includes('REJECT_HISTORY') && args.includes('--resume')) {
-    rejectHistory()
+  // REJECT_CONTENT：干了一半，下一次请求才被接口拒掉（图片太大、内容被审核），和会话里的历史无关。
+  // 只看旧会话：开新会话时之前的对话按文字带着，里面也有这个词
+  if (input.includes('REJECT_CONTENT') && args.includes('--resume')) {
+    badRequest('Content Exists Risk')
     process.exit(1)
   }
   if (fail) {

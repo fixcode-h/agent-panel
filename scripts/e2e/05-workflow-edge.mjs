@@ -146,9 +146,18 @@ await runShard('工作流条件与失败', async (api) => {
     assert.ok(kept.args.includes('--resume'), '同一个接口里换模型，接着原来的会话')
     assert.doesNotMatch(kept.input, /## 之前的对话/, '历史在会话里，不再带文字')
 
+    // 新模型接着旧历史干过活了，做到一半才被接口拒：不是历史的问题，照实报错，会话留着，做了一半的活不从头重来
+    const kid = c.sessions[c.agentId]
+    const once = await say('REJECT_CONTENT 做到一半被拒')
+    assert.equal(once.length, 1, '不自动重来')
+    assert.equal(c.status, 'failed')
+    assert.match(c.messages.at(-1).text, /Content Exists Risk/, '原始报错显示在对话里')
+    assert.equal(c.sessions[c.agentId], kid, '会话还在')
+
     const rejected =
       /模型接口拒绝了 Claude Code 这个会话的历史[\s\S]*一起带上了[\s\S]*thinking blocks cannot be modified/
     const notes = () => c.messages.filter((m) => m.role === 'system' && rejected.test(m.text)).length
+    await call('PATCH', `/tasks/${c.id}`, { model: 'claude-opus-5-5' })
     let [old, fresh] = await say('REJECT_HISTORY 页面关着时发的')
     assert.ok(old.args.includes('--resume') && !fresh.args.includes('--resume'), '旧会话被拒后开新会话重来')
     assert.match(fresh.input, /## 之前的对话[\s\S]*先看看目录[\s\S]*## 现在的要求[\s\S]*页面关着时发的/)
@@ -158,7 +167,8 @@ await runShard('工作流条件与失败', async (api) => {
 
     // 页面开着：进程留着等下一句，后面那句才被拒。重来的是被拒的那句，不是进程启动时那句
     await call('POST', `/tasks/${c.id}/presence`, { viewerId: 'e2e-switch', active: true })
-    await say('页面开着的第一句', true)
+    await call('PATCH', `/tasks/${c.id}`, { model: 'claude-sonnet-5-5' })
+    await say('ONLY_TALK 页面开着的第一句', true)
     ;[fresh] = await say('REJECT_HISTORY 页面开着的第二句', true)
     assert.ok(!fresh.args.includes('--resume'), '留着的进程里被拒，同样开新会话重来')
     const [past, ask] = fresh.input.split('## 现在的要求')
