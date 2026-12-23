@@ -223,7 +223,8 @@ export function historyRoutes(s: TasksScope): Hono {
     // 子对话的提问先到父对话：父对话的「提问」关着就由它的 AI 答，到不了用户。这次是用户自己点的，要他来定，那就不用提问工具
     const parent = task.parentTaskId ? await s.store.get(task.parentTaskId) : undefined
     const asked = { ...task, askUser: task.askUser && (parent?.askUser ?? true) }
-    const plan = await planReview(await s.taskDir(task).catch(() => ''), asked, agents, way, body.base)
+    // 目录查不出来（项目清单坏了……）照实报错，别当成「不是 git 仓库」
+    const plan = await planReview(await s.taskDir(task), asked, agents, way, body.base)
     if ('error' in plan) return s.bad(c, plan.error)
     if (!(await closeResting(s, task.id))) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
     if (!plan.op) {
