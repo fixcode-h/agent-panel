@@ -1822,7 +1822,7 @@ export const TaskTurn = z.object({
   }),
   /** 怎么结束的：旧记录没有这个字段，按原因没记录处理（见 TurnEnd） */
   end: TurnEnd.optional(),
-  /** 这一轮用的 CLI：对话中途可以换，结束时记下来给用量页「按 CLI」用；旧记录没有，按对话最后用的那个算 */
+  /** 这一轮用的 CLI：对话中途可以换，启动时记下来给用量页「按 CLI」用；旧记录没有，按对话最后用的那个算 */
   cli: z.string().optional(),
   /** 结束时算好的这一轮用量和等待时间 */
   inputTokens: z.number().default(0),

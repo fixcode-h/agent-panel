@@ -526,6 +526,7 @@ test('按角色分组：按每轮的角色归桶，轮次没记时取对话的�
   assert.equal(byRole.buckets[0].tasks, 2)
   assert.equal(byRole.total.inputTokens, byTime.total.inputTokens)
   assert.equal(byRole.total.turns, byTime.total.turns)
+  assert.equal(byRole.total.tasks, 3, '换过角色的对话在两行里都有，合计只算一条')
 })
 
 test('按 CLI 分组：近 60 天的对话数、轮数、子任务和节点数，没用过的列 0', () => {
@@ -578,5 +579,6 @@ test('按 CLI 分组：近 60 天的对话数、轮数、子任务和节点数�
   assert.equal(r.total.inputTokens, byTime.total.inputTokens)
   assert.equal(r.total.turns, byTime.total.turns)
   assert.equal(r.total.steps, 1)
+  assert.equal(r.total.tasks, 5, '几个 CLI 都用过的对话合计里只算一条，和按对话数出来的一样')
   assert.equal(byTime.total.steps, undefined)
 })

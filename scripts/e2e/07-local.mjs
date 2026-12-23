@@ -83,6 +83,8 @@ await runShard('本机请求与设置', async (api) => {
       .join('\n'),
     /找不到命令[\s\S]*npm install -g command-code/,
   )
+  // 会话没开起来也要记下用的是哪个：不然用量统计「按 CLI」里这一轮归到「没有记录」，换 CLI 时还会算到上一个头上
+  assert.equal(missing.turns.at(-1).cli, 'commandcode')
   let disabled = await call('POST', '/tasks', { projectId: project.id, mode: 'chat', agentId: B.id, prompt: 'hi' })
   disabled = await waitDone(disabled.id)
   assert.equal(disabled.status, 'failed')

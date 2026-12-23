@@ -477,7 +477,8 @@ function groupKey(groupBy: Exclude<UsageGroup, 'time'>, s: UsageSample) {
  * 按项目 / 对话 / 角色 / CLI 汇总：桶的 key 是项目 id（空串表示不属于项目）、对话 id、角色 id（空串表示没用角色）
  * 或 CLI id（空串表示没记录），按 token 总量从多到少排。
  * 窗口和按时间分组用同一段（同一个 from / to），所以四项 token、费用、轮数的合计完全一致；
- * 按项目和对话分组时同一个对话只落在一个桶里，任务数等于去重后的对话数；按角色、按 CLI 分组时中途换过的对话会在几个桶里各算一次。
+ * 按项目和对话分组时同一个对话只落在一个桶里，任务数等于去重后的对话数；按角色、按 CLI 分组时中途换过的对话会在几个桶里各算一次，
+ * 合计里仍只算一条。
  */
 function aggregateGroups(
   samples: UsageSample[],
@@ -541,13 +542,14 @@ function aggregateGroups(
     from: q.from.toISOString(),
     to: q.to.toISOString(),
     buckets,
-    total: sumBuckets(buckets),
+    // 对话数按整段去重：中途换过角色、CLI 或派过别的 CLI 的子任务的对话在几个桶里都有，相加会比实际的多
+    total: { ...sumBuckets(buckets), tasks: new Set([...seen.values()].flatMap((ids) => [...ids])).size },
   }
 }
 
 /**
  * 几个桶相加：只选了一个区间时（按天一天、按周一周、按月一月）用它算合计。
- * 任务数按各桶去重后再加（和接口给的合计同一个算法），跨桶的同一个任务会分别算进各自的桶。
+ * 任务数按各桶去重后再加（和接口给的按时间的合计同一个算法），跨桶的同一个任务会分别算进各自的桶。
  */
 export function sumBuckets(buckets: UsageBucket[]): UsageTotal {
   const total: UsageTotal = {

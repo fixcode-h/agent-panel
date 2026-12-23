@@ -25,6 +25,7 @@ import type { RealContext } from './real-context.ts'
 import type { RunState } from './run-state.ts'
 import { hookMarker } from '../../shared/hooks/index.ts'
 import type { Task } from '../../shared/schema.ts'
+import { noteTurnCli } from '../../shared/task.ts'
 import { resolveModelRun } from './model-run.ts'
 import { composeInput } from './compose-input.ts'
 import { launchOptions } from './launch-options.ts'
@@ -180,7 +181,10 @@ export async function prepareLaunch(
   ]
   const owner = step ? task.steps.find((s) => s.id === step) : undefined
   if (owner) owner.command = argv
-  else task.command = argv
+  else {
+    task.command = argv
+    if (chat) noteTurnCli(task, cliId)
+  }
   log.info('agent', `启动 ${def.name}`, { task: task.id, step, agent: agent.name, cwd, command: argv.join(' ') })
 
   // run_background 的命令和 CLI 自己跑的过同一道授权；弹了卡等用户点的时候才让出 API 名额（也不算空闲卡住），
