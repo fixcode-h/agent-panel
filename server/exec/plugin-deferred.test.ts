@@ -12,7 +12,7 @@ import { nextSent, rememberSent, rememberSystem } from '../../shared/prompt/delt
 import type { Task } from '../../shared/schema.ts'
 import { answerHook } from '../hooks/bridge.ts'
 import { claudeParser, commandCodeParser, type CliEvent } from './parsers.ts'
-import { deferredNote } from './plugin-run.ts'
+import { trackDeferred } from './plugin-run.ts'
 import { mcpRow } from './rpc/codex-items.ts'
 
 test.before(() =>
@@ -78,31 +78,73 @@ test('钩子：经 more_tools 调的插件工具按插件工具本身交给守�
 })
 
 const ue = { name: 'ue', more: {} }
+type Sent = Pick<Task, 'promptSent'>
+/** 起一轮：拿到要补的那句，再按 CLI 报上来的事件走一遍；默认 CLI 收下了这一轮 */
+const turnOf = (
+  task: Sent,
+  servers: { name: string; more?: unknown }[],
+  o: { resume?: boolean; fork?: boolean; events?: CliEvent[] } = {},
+) => {
+  const d = trackDeferred({ task, sessionKey: 'a', resume: o.resume ?? true, fork: !!o.fork, servers })
+  const seen: CliEvent[] = []
+  const on = d.onEvent((ev) => seen.push(ev))
+  const events: CliEvent[] = o.events ?? [
+    { type: 'session', id: 's1' },
+    { type: 'turn', id: 't1' },
+  ]
+  for (const ev of events) on(ev)
+  assert.deepEqual(seen, events, '事件照样往下交')
+  return d.note
+}
 
 test('旧会话接着用：收起来的服务变了补一句，说过就不再说；没有收起来的一个字不多', () => {
-  const task: Pick<Task, 'promptSent'> = {}
-  assert.equal(deferredNote(task, 'a', true, [{ name: 'ue' }]), '')
+  const task: Sent = {}
+  assert.equal(turnOf(task, [{ name: 'ue' }]), '')
   assert.equal(task.promptSent, undefined, '没有收起来的不写记录')
   // 升级之后第一次续接
-  const note = deferredNote(task, 'a', true, [ue])
-  assert.match(note, /^【面板】插件服务 ue 的一部分工具从现在起不直接列出/)
+  const note = turnOf(task, [ue])
+  assert.match(note, /^【面板】插件服务 ue 的一部分工具现在不直接列出/)
   assert.match(note, /name 写「服务\/工具」（ue\/…）/)
-  assert.equal(deferredNote(task, 'a', true, [ue]), '')
+  assert.equal(turnOf(task, [ue]), '')
   // 每轮记段落指纹、记系统提示词都不丢这一份
   task.promptSent = rememberSent(task.promptSent, 'a', nextSent(['## 规则\n甲'], 's1', false, undefined))
   task.promptSent = rememberSystem(task.promptSent, 'a', { session: 's1', now: {} })
-  assert.equal(deferredNote(task, 'a', true, [ue]), '')
+  assert.equal(turnOf(task, [ue]), '')
   // 这一轮插件没挂上（出错、项目里关掉了）：不能说成「又直接列出了」
-  assert.equal(deferredNote(task, 'a', true, []), '')
-  assert.equal(deferredNote(task, 'a', true, [ue]), '')
+  assert.equal(turnOf(task, []), '')
+  assert.equal(turnOf(task, [ue]), '')
   // 换成全能、设置里改回全部直接带
-  assert.match(deferredNote(task, 'a', true, [{ name: 'ue' }]), /ue 的工具现在又都直接列出了/)
+  assert.match(turnOf(task, [{ name: 'ue' }]), /ue 的工具现在又都直接列出了/)
   assert.equal(task.promptSent?.a?.plugins, undefined)
   assert.equal(task.promptSent?.a?.session, 's1', '别的记录还在')
 })
 
+test('CLI 没收下这一轮（起不来、断网、被停下）：那句话没到模型手里，自动重跑和下一轮都还带着', () => {
+  const task: Sent = {}
+  for (const events of [
+    [],
+    [{ type: 'session', id: 's1' }, { type: 'request_start' }, { type: 'error', message: '断网' }],
+    [{ type: 'notice', text: '重试', kind: 'retry' }],
+  ] as CliEvent[][]) {
+    assert.match(turnOf(task, [ue], { events }), /ue 的一部分工具现在不直接列出/)
+    assert.equal(task.promptSent, undefined)
+  }
+  // 不报 turn 的 CLI：有了真正的输出就是收下了
+  assert.match(turnOf(task, [ue], { events: [{ type: 'text_delta', text: '好' }] }), /不直接列出/)
+  assert.equal(turnOf(task, [ue]), '')
+})
+
+test('撤回重说：退回去的那几轮里可能就有那句话，再说一次', () => {
+  const task: Sent = {}
+  assert.match(turnOf(task, [ue]), /不直接列出/)
+  assert.match(turnOf(task, [ue], { fork: true }), /不直接列出/)
+  assert.equal(turnOf(task, [], { fork: true }), '', '这一轮没挂上的不说')
+  assert.equal(turnOf(task, [ue]), '')
+  assert.match(turnOf(task, [{ name: 'ue' }], { fork: true }), /又都直接列出了/)
+})
+
 test('新会话不补：用法说明本来就是现在这一版；只记下来，续接时不再说', () => {
-  const task: Pick<Task, 'promptSent'> = {}
-  assert.equal(deferredNote(task, 'a', false, [ue]), '')
-  assert.equal(deferredNote(task, 'a', true, [ue]), '')
+  const task: Sent = {}
+  assert.equal(turnOf(task, [ue], { resume: false }), '')
+  assert.equal(turnOf(task, [ue]), '')
 })

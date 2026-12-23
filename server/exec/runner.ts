@@ -461,7 +461,7 @@ async function runAgent(
           ctx,
           call,
           // 用户在聊的对话：和下面给「操控软件」工具的条件一样（orch && !orch.helper）
-          { agent, resume, cwd, step, agentId, conversation: !!orch && !orch.helper },
+          { agent, resume, fork, cwd, step, agentId, conversation: !!orch && !orch.helper },
           fileEvents,
         )
       : undefined
@@ -543,7 +543,7 @@ async function runAgent(
           },
         }
       : undefined,
-    onEvent: system.onEvent(apply),
+    onEvent: system.onEvent(plugins?.onEvent(apply) ?? apply),
     // 会话栏的上下文细分：记下面板交给这个会话的工具和系统提示词（压缩、审查这类操作只挂提问工具，不记）
     onTools: op
       ? undefined

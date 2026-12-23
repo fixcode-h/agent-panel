@@ -141,8 +141,8 @@ await runShard('协调器收起插件工具', async (api) => {
   }
   const moved = await say('AFTER_UPGRADE 接着做')
   assert.deepEqual(moved.servers.demo, ['demo_status'])
-  assert.match(moved.input, /插件服务 demo 的一部分工具从现在起不直接列出，收进了 more_tools/)
-  assert.doesNotMatch((await say('SECOND_TURN 再接着做')).input, /从现在起不直接列出/)
+  assert.match(moved.input, /插件服务 demo 的一部分工具现在不直接列出，收在 more_tools 里/)
+  assert.doesNotMatch((await say('SECOND_TURN 再接着做')).input, /现在不直接列出/)
   await setPlugin(false)
   const back = await say('SHOW_AGAIN 又改回来')
   assert.deepEqual(back.servers.demo, FULL)

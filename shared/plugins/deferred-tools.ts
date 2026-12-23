@@ -47,7 +47,7 @@ export function deferredChangeNote(before: string[], now: string[]): string {
   const out: string[] = []
   if (added.length)
     out.push(
-      `插件服务 ${added.join('、')} 的一部分工具从现在起不直接列出，收进了 more_tools（有哪些、做什么看它的说明）。` +
+      `插件服务 ${added.join('、')} 的一部分工具现在不直接列出，收在 more_tools 里（有哪些、做什么看它的说明）。` +
         `之前的说明里、对话里直接调它们的地方，都改成调 more_tools：name 写「服务/工具」（${added[0]}/…），先不写 arguments 看参数；还直接列着的照旧直接调。`,
     )
   if (gone.length) out.push(`插件服务 ${gone.join('、')} 的工具现在又都直接列出了：直接按名字调，不用再经 more_tools。`)

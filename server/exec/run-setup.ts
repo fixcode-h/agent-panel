@@ -245,6 +245,7 @@ export async function attachPlugins(
   who: {
     agent: RunTarget['agent']
     resume: string | undefined
+    fork: unknown
     cwd: string
     step: string
     agentId: string
@@ -252,13 +253,14 @@ export async function attachPlugins(
   },
   fileEvents: ReturnType<typeof createFileEvents>,
 ) {
-  const { agent, resume, cwd, step, agentId, conversation } = who
+  const { agent, resume, fork, cwd, step, agentId, conversation } = who
   const tools = await pluginRunTools(
     ctx,
     // 角色参数和角色设定用的同一份：节点上填的，对话里选的
     {
       agent,
       resume: !!resume,
+      fork: !!fork,
       cwd,
       step,
       agentId,

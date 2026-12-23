@@ -16,6 +16,9 @@ export const NOT_RESPONSE = new Set([
   'sent',
   'wait',
 ])
+/** 说明 CLI 真的收下了这一轮输入的事件：报了这一轮的 id，或者模型已经在回（不是每家都报 id） */
+// 模块状态：常量，加载后不改
+export const TURN_TAKEN = new Set(['turn', 'gen', 'thinking', 'text_delta', 'text', 'tool'])
 /** 插话收下后还算「同一段输出」的事件：不产生新内容（见 runAgent 的 cutAfter） */
 const CONTINUES = new Set(['session', 'turn', 'limits', 'usage', 'gen', 'context', 'files_changed', 'sent', 'wait']) // 模块状态：常量，加载后不改
 /**
