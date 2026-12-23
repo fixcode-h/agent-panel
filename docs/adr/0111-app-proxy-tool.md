@@ -56,7 +56,7 @@
   - 建议加进名单后把程序重开一次。
 - 网络一变（换 Wi-Fi、插拔网线、VPN 开关）名单里的程序会断一两秒，等重新试过接管；别的代理软件开着虚拟网卡（TUN）时，那块网卡接管得到就照常走指定的代理（真机上用 mihomo 的虚拟网卡试过），接管不到就一直断着，页面写明是哪块网卡。
 - 一期只做 Windows。macOS 和 Linux 上页面能打开，装不了组件，名单不起作用。
-- 升级组件：版本和校验值在 `shared/tools/app-proxy/packages.ts`；改兜底服务的源码要把 `NET_GUARD_VERSION` 加 1，页面会提示重新安装。
+- 升级组件：版本和校验值在 `shared/tools/app-proxy/packages.ts`；改兜底服务的源码要把 `NET_GUARD_VERSION` 加 1，页面会提示重新安装；忘了加时 `net-guard-source.test.ts` 会失败，报错里写着怎么改。
 
 ## 怎么验证
 
