@@ -5,6 +5,7 @@ import { convChanges, firstScope, scopeChanges, type ChangeScope, type ConvChang
 import { compValue } from '@shared/component-style'
 import { probeFiles } from '@shared/bug/probe'
 import { taskSummary } from '@shared/task'
+import { taskInTurn } from '@shared/tasks/resting'
 import { t } from '@shared/i18n'
 import { unkeptWhy, type Unkept } from '@shared/turn/unkept'
 import { api } from '@/lib/api'
@@ -36,7 +37,8 @@ export function ConvChangesCard({
   task,
   tag,
 }: {
-  task: Pick<Task, 'id' | 'working' | 'messages' | 'bug'>
+  task: Pick<Task, 'id' | 'status' | 'messages' | 'bug'> &
+    Partial<Pick<Task, 'working' | 'awaitingUser' | 'prewarming' | 'steps'>>
   tag?: (path: string) => ReactNode
 }) {
   // 不给 tag 时：Bug 模式里补排查动过、还没撤掉的文件标「排查」（shared/bug/probe.ts 的 probeFiles），一眼分得出哪些是临时的
@@ -78,6 +80,8 @@ export function ConvChangesCard({
   if (!conv.files.length && !conv.reverted && !done) return null
   const isRound = scope === 'round' && !same
   const undoable = files.length - unkept.size
+  // 和「编辑并重发」「撤销改动」同一份判断：这一轮说完了，派出的步骤还在跑也不能撤，它们还在写文件
+  const busy = taskInTurn(task)
 
   const revert = async () => {
     try {
@@ -134,14 +138,14 @@ export function ConvChangesCard({
       tag={tagOf}
       revert={{
         label: isRound ? t('撤销这一轮') : t('撤销'),
-        title: task.working
+        title: busy
           ? t('对话正在执行，等这一轮结束后再撤销')
           : !undoable
             ? t('这些文件都没有留底，撤不了')
             : isRound
               ? t('撤销这一轮改的所有文件')
               : t('撤销这个对话改的所有文件'),
-        disabled: task.working || !undoable,
+        disabled: busy || !undoable,
         onClick: () => setConfirm(true),
       }}
       footer={

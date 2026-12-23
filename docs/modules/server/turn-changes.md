@@ -35,11 +35,11 @@ git 项目的快照：
 
 - 没有留底的（`TurnChanges.unkept`：命令行改的、二进制、太大、到上限、没赶上）照样列在卡片上，看不到差异，撤销时不动，撤完在 `left` 里告诉用户是哪几个。
 - 撤销的返回（`/revert`、`/turn-revert`、`/conv-revert`、`/rewind`）可能带 `left`（没动的）和 `note`（P4 那边没跟上的原因），页面用 `undo-toast.ts` 弹出来。
-- 测试：`server/turn/keep/keep.test.ts`（不起服务器）、`keep-p4.test.ts`（真的 p4d）、`server/tasks/routes/actions/kept.test.ts`（接口）、端到端 `scripts/e2e/22-p4-turns.mjs`。
+- 测试：`server/turn/keep/keep.test.ts`（不起服务器）、`keep-p4.test.ts`（真的 p4d）、`server/tasks/routes/actions/kept.test.ts`、`undo.test.ts`（接口）、端到端 `scripts/e2e/22-p4-turns.mjs`。
 
 ## 开着对话页时的撤销和撤回
 
-开着对话页，一轮说完以后 CLI 进程还留着等下一句，任务的 `status` 一直是 `running`。能不能撤只看 `taskInTurn` / `restingTask`（`shared/tasks/resting.ts`，页面和服务端同一条）：在说话、有步骤在跑才不行。撤文件不动进程；撤回、分叉、审查先把等着的进程关掉（`closeWaiting`），下一轮再续接会话。
+开着对话页，一轮说完以后 CLI 进程还留着等下一句，任务的 `status` 一直是 `running`。能不能撤只看 `taskInTurn` / `restingTask`（`shared/tasks/resting.ts`，页面和服务端同一条，三个撤销接口共用 `revert.ts` 的 `undoTask`）：在说话、停下等子任务、有步骤在跑才不行，改动卡片的「撤销」这时也是灰的。撤文件不动进程；撤回、分叉、审查先把等着的进程关掉（`closeWaiting`），下一轮再续接会话。
 
 卡片是一轮收尾时补到消息上的：`messageStamp`（`shared/task.ts`）算进了 `turnChanges`，推送和落盘才知道它变了。给消息加会在事后补上的字段时要一起加进去。
 
