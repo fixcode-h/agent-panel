@@ -25,6 +25,9 @@ const { createMerge } = await import('./merge/index.ts')
 const { createClaims } = await import('../claims.ts')
 const { integrateBranch } = await import('../exec/worktree-integrate.ts')
 const { forwardBuildResult } = await import('./build-results.ts')
+const { overrideRequest } = await import('../hooks/overrides.ts')
+const { replies } = await import('../exec/panel-requests.ts')
+const { REVIEW_GATE } = await import('../../shared/hooks/override.ts')
 
 const REVIEWER = 'a-reviewer'
 const at = '2026-10-31T00:00:00.000Z'
@@ -172,6 +175,70 @@ test('submit_merge：不是子对话、没写 tests、后台命令没跑完、�
     // 被拒的请求不能留下收尾记录，也不能叫起父对话
     assert.equal(x.map.get(x.kid.id)!.child?.wrapRequest, undefined)
     assert.deepEqual(x.woke, [])
+  } finally {
+    await x.cleanup()
+  }
+})
+
+test('submit_merge：同时差几件时一次列全，按先做哪个排；做法和上次一样的不再贴一遍', async () => {
+  const x = await setup({
+    steps: [],
+    plans: [plan([{ id: '3', title: '补测试', status: 'running' }])],
+    requests: [{ id: 'q1', kind: 'question', title: '用哪种格式', at }],
+  })
+  try {
+    x.jobs.push({ name: '单测', state: 'running' })
+    const r = await x.m.submitMerge(x.kid.id, '', '', false, {})
+    assert.equal(r.ok, false)
+    assert.match(r.info, /还差 6 件/)
+    const order = [/提问/, /3「补测试」/, /「单测」/, /还没有真的派过「评审」/, /tests 里写上/, /handoff 里还缺/]
+    const at6 = order.map((re) => r.info.search(re))
+    assert.deepEqual(
+      at6,
+      [...at6].sort((a, b) => a - b),
+      '按做事的顺序排',
+    )
+    assert.ok(at6.every((i) => i >= 0))
+    assert.match(r.info, /面板才能接着查：评审列的高级、中级意见/, '现在查不了的先说一声')
+    assert.match(r.info, /收尾前先派一次「评审」/)
+    assert.doesNotMatch(r.info, /按这个模板写/, '前面还有事，交接摘要的模板先不贴')
+    assert.ok(r.info.length < 4000, `太长：${r.info.length}`)
+    // 什么都没动又调一次：差什么照样列全，怎么做不再贴
+    const again = await x.m.submitMerge(x.kid.id, '', '', false, {})
+    assert.match(again.info, /还差 6 件/)
+    assert.doesNotMatch(again.info, /收尾前先派一次「评审」/)
+    assert.match(again.info, /做法和上次退回时写的一样/)
+    assert.equal(x.map.get(x.kid.id)!.child?.wrapRequest, undefined)
+  } finally {
+    await x.cleanup()
+  }
+})
+
+test('submit_merge：用户放行过评审、还差交接摘要时，放行留着不用掉，补上摘要就能收', async () => {
+  const x = await setup({ steps: [] })
+  try {
+    const override = { by: 'user' as const, reason: '用户要求先合并这一版，评审下一版再补' }
+    const no = await x.m.submitMerge(x.kid.id, '', tests, false, handoff, [], override)
+    assert.match(no.info, /用户还没在卡片上放行：先调用面板工具 request_override/)
+    // 用户在卡片上点了放行（只放行这一次）
+    const kid = x.map.get(x.kid.id)!
+    const card = overrideRequest(
+      { task: kid, signal: new AbortController().signal, newId: () => 'ov1', changed: () => {} },
+      { gate: REVIEW_GATE, reason: '用户说先合并' },
+    )
+    replies.get(kid.requests[0].id)!({ allow: true })
+    assert.equal((await card).ok, true)
+    const half = await x.m.submitMerge(x.kid.id, '', tests, false, {}, [], override)
+    assert.equal(half.ok, false)
+    assert.doesNotMatch(half.info, /评审/)
+    const ok = await x.m.submitMerge(x.kid.id, '', tests, false, handoff, [], override)
+    assert.equal(ok.ok, true, ok.info)
+    assert.equal(x.map.get(x.kid.id)!.reviewOverride?.by, 'user')
+    assert.match(
+      (await x.m.submitMerge(x.kid.id, '', tests, false, handoff, [], override)).info,
+      /用户还没在卡片上放行/,
+      '放行只管那一次',
+    )
   } finally {
     await x.cleanup()
   }

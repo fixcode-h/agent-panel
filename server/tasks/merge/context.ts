@@ -8,6 +8,7 @@ import type { IntegrateResult } from '../../exec/worktree-integrate.ts'
  *   外面经 TasksScope 读（run.ts 一轮结束时不催正在合并的子对话，worktree-routes.ts 合并中不让删分支）
  * - mergeNudged：submit 收到收尾请求时删；外面经 TasksScope 读写（run.ts、routes/actions/patch.ts）
  * - planNudged：这几个阶段不碰，经 TasksScope 由 drive.ts 读写，createMerge 的 stuckAfterNudge 读
+ * - wrapTold：submit 退回时贴过的长说明，下次还是那几段就不再贴；收下时删。只在内存里，重启后多贴一遍而已
  * - wrapRecheckMs：submit 在收尾请求退回收件箱时用
  */
 export type MergeCtx = {
@@ -21,6 +22,8 @@ export type MergeCtx = {
    * 推满了还停在原地，才上报父对话「卡住」；没推满时子对话还在自驱，不打扰父对话（ADR 0041）
    */
   planNudged: Map<string, string>
+  /** 上次退回收尾请求时贴过哪几段「怎么做」（shared/children/wrap-owed.ts） */
+  wrapTold: Map<string, Set<string>>
   /** 收尾请求没能马上交给父对话时，过多久复查一次；测试用环境变量缩短 */
   wrapRecheckMs: number
 }

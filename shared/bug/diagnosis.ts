@@ -743,48 +743,57 @@ export const diagnosisFeedback = (d: Diagnosis): string => phaseFeedback(d)
 
 /**
  * 收尾（submit_merge）前的核对：父对话派来的 Bug 要有用户确认过的方案、交过验证且用户给了结果或点了结束，
- * 实际改动不超出方案里的文件（论证时加过日志的文件也算，要删临时日志）。返回拒绝的说法；能收尾返回空串
+ * 实际改动不超出方案里的文件（论证时加过日志的文件也算，要删临时日志）。返回还差的几件，能收尾返回空数组：
+ * 流程没走到最后时只说流程差哪一步（后面的还没法查），走到了就把改超范围、没记结果、影响面没验证一次列全
  */
-export function diagnosisGate(task: Pick<Task, 'bug'> & Partial<Pick<Task, 'messages'>>, changed: string[]): string {
-  if (!(task.bug?.kind === 'report')) return ''
+export function diagnosisOwed(task: Pick<Task, 'bug'> & Partial<Pick<Task, 'messages'>>, changed: string[]): string[] {
+  if (!(task.bug?.kind === 'report')) return []
   const list = task.bug?.diagnoses ?? []
   const d = list.at(-1)
-  if (!d) return '没有请求收尾：这是父对话派来的 Bug，修之前要先用 submit_diagnosis 交报告，用户确认了方案再改。'
+  if (!d) return ['这是父对话派来的 Bug，修之前要先用 submit_diagnosis 交报告，用户确认了方案再改。']
   const v = revOf(d)
   if (d.status === 'pending')
-    return d.awaiting
-      ? `没有请求收尾：第 ${v} 版在等用户复现贴日志。`
-      : `没有请求收尾：第 ${v} 版还在等用户，用户回复之前不能收尾。`
-  if (d.status === 'questioned') return `没有请求收尾：用户对第 ${v} 版提了意见，先逐条处理、改好再交，等用户确认。`
-  if (d.status === 'cancelled')
-    return `没有请求收尾：${reopenedAfterCancel(task) ? reopenInfo(v) : closedOrCleaning(d, v)}`
+    return [d.awaiting ? `第 ${v} 版在等用户复现贴日志。` : `第 ${v} 版还在等用户，用户回复之前不能收尾。`]
+  if (d.status === 'questioned') return [`用户对第 ${v} 版提了意见，先逐条处理、改好再交，等用户确认。`]
+  if (d.status === 'cancelled') return [reopenedAfterCancel(task) ? reopenInfo(v) : closedOrCleaning(d, v)]
   const phase = phaseOf(d)
   // 用户同意了「不用改代码」：除了删临时日志什么都不该改（临时日志删没删干净由 submitMerge 另查）
   if (phase === 'cause' && d.status === 'approved' && noFixOf(d)) {
     const extra = outOfPlan(changed, logFilesOf(list))
-    return extra.length
-      ? `没有请求收尾：用户同意的结论是不用改代码，但这些文件改了：${extra.join('、')}。改回去再收尾。`
-      : ''
+    return extra.length ? [`用户同意的结论是不用改代码，但这些文件改了：${extra.join('、')}。改回去再收尾。`] : []
   }
   if (phase === 'evidence' || phase === 'cause')
-    return '没有请求收尾：还没有用户确认的修复方案。按流程交根因（phase: cause）、修复方案（phase: plan），确认后再修。'
+    return ['还没有用户确认的修复方案。按流程交根因（phase: cause）、修复方案（phase: plan），确认后再修。']
   if (phase === 'plan')
-    return '没有请求收尾：修完先交 phase: fix 请用户看改了哪些代码，用户确认修复后验证、交 phase: verify；用户给了验证结果或点了结束才能收尾。'
+    return [
+      '修完先交 phase: fix 请用户看改了哪些代码，用户确认修复后验证、交 phase: verify；用户给了验证结果或点了结束才能收尾。',
+    ]
   if (phase === 'fix' && !(d.status === 'approved' && d.merged))
-    return '没有请求收尾：用户确认了修复，还要验证：用 update_bug_case 记下 result，交 phase: verify；用户给了验证结果或点了结束才能收尾。'
+    return [
+      '用户确认了修复，还要验证：用 update_bug_case 记下 result，交 phase: verify；用户给了验证结果或点了结束才能收尾。',
+    ]
   const plan = lastPlan(list)
   const extra = outOfPlan(changed, [...(plan?.files ?? []), ...logFilesOf(list)])
-  if (extra.length)
-    return `没有请求收尾：这些文件不在用户确认的方案（第 ${plan ? revOf(plan) : v} 版）里：${extra.join('、')}。不需要的改回去；确实要改，重新交 phase: plan 写明为什么，等用户确认后再收尾。`
   // ADR 0046：修完的结果要记进档案——回归测试、影响面逐条的验证
   const r = task.bug?.case?.result
-  if (!r?.regressionTests.length)
-    return '没有请求收尾：用 update_bug_case 的 result 记下修完的结果：regressionTests 写回归测试（测试文件或用例名；没法自动化的写手工步骤），reproBefore / reproAfter 写复现用例改前、改后的输出。'
-  const done = new Set(r.impactChecks.filter((x) => x.output.trim() || x.command.trim()).map((x) => norm(x.area)))
+  const done = new Set(
+    (r?.impactChecks ?? []).filter((x) => x.output.trim() || x.command.trim()).map((x) => norm(x.area)),
+  )
   const left = (plan?.impact ?? []).map((x) => x.area).filter((a) => a.trim() && !done.has(norm(a)))
-  if (left.length)
-    return `没有请求收尾：确认的方案里这些影响面还没有验证记录：${left.join('、')}。逐条验证后用 update_bug_case 的 result.impactChecks 记下（area 照报告里的写，附命令和本轮输出）。`
-  return ''
+  return [
+    extra.length &&
+      `这些文件不在用户确认的方案（第 ${plan ? revOf(plan) : v} 版）里：${extra.join('、')}。不需要的改回去；确实要改，重新交 phase: plan 写明为什么，等用户确认后再收尾。`,
+    !r?.regressionTests.length &&
+      '用 update_bug_case 的 result 记下修完的结果：regressionTests 写回归测试（测试文件或用例名；没法自动化的写手工步骤），reproBefore / reproAfter 写复现用例改前、改后的输出。',
+    left.length &&
+      `确认的方案里这些影响面还没有验证记录：${left.join('、')}。逐条验证后用 update_bug_case 的 result.impactChecks 记下（area 照报告里的写，附命令和本轮输出）。`,
+  ].filter((x): x is string => !!x)
+}
+
+/** 同上，写成一句：能收尾返回空串 */
+export const diagnosisGate = (task: Parameters<typeof diagnosisOwed>[0], changed: string[]): string => {
+  const owed = diagnosisOwed(task, changed)
+  return owed.length ? `没有请求收尾：${owed.join('\n')}` : ''
 }
 
 /** 用户确认过的最后一版修复方案（旧数据里根因和方案是一版，phaseOf 也算 plan） */

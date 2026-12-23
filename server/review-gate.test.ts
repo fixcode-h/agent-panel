@@ -26,6 +26,9 @@ function reviewStep(over: Partial<Parameters<typeof PlanStep.parse>[0]> = {}) {
   return PlanStep.parse({ id: '2', title: '评审本次改动', status: 'done', review: true, ...over })
 }
 
+/** 门禁没过时子对话看到的全部：差什么 + 怎么做 */
+const said = (r: { text: string; how?: string; then?: string }) => [r.text, r.how, r.then].filter(Boolean).join('\n')
+
 const planDone = [PlanStep.parse({ id: '1', title: '改代码', status: 'done' }), reviewStep()]
 
 /** 评审用 submit_verdict 交的结论（门禁只认它，不看回复文字）；ids 是必须处置的意见编号 */
@@ -47,8 +50,8 @@ const blocked = {
 test('评审门禁：计划里没有评审步骤时拦下，并说清要单独写进计划', () => {
   const r = reviewGate([sub(passed)], isReviewer, [PlanStep.parse({ id: '1', title: '改代码', status: 'done' })])
   assert.equal(r.ok, false)
-  assert.match(r.ok === false ? r.info : '', /计划里缺少评审步骤/)
-  assert.match(r.ok === false ? r.info : '', /review: true/)
+  assert.match(r.ok === false ? said(r) : '', /计划里缺少评审步骤/)
+  assert.match(r.ok === false ? said(r) : '', /review: true/)
 })
 
 test('评审门禁：计划里的评审步骤还没完成时拦下（派评审时标等待中，拿回结论再标完成）', () => {
@@ -57,7 +60,7 @@ test('评审门禁：计划里的评审步骤还没完成时拦下（派评审�
     reviewStep({ status: 'waiting' }),
   ])
   assert.equal(r.ok, false)
-  assert.match(r.ok === false ? r.info : '', /还没完成/)
+  assert.match(r.ok === false ? said(r) : '', /还没完成/)
 })
 
 test('评审门禁：计划里有两个评审步骤时，后一步没做完也拦下', () => {
@@ -67,15 +70,15 @@ test('评审门禁：计划里有两个评审步骤时，后一步没做完也�
     reviewStep({ id: '3', title: '复看评审', status: 'waiting' }),
   ])
   assert.equal(r.ok, false)
-  assert.match(r.ok === false ? r.info : '', /复看评审/)
-  assert.match(r.ok === false ? r.info : '', /还没完成/)
+  assert.match(r.ok === false ? said(r) : '', /复看评审/)
+  assert.match(r.ok === false ? said(r) : '', /还没完成/)
 })
 
 test('评审门禁：没派过评审时拦下，并给出派评审的写法', () => {
   const r = reviewGate([sub({ agentId: 'a-helper', title: '查代码' })], isReviewer, planDone)
   assert.equal(r.ok, false)
-  assert.match(r.ok === false ? r.info : '', /还没有真的派过「评审」/)
-  assert.match(r.ok === false ? r.info : '', /spawn_agents 的 agent 写「评审」/)
+  assert.match(r.ok === false ? said(r) : '', /还没有真的派过「评审」/)
+  assert.match(r.ok === false ? said(r) : '', /spawn_agents 的 agent 写「评审」/)
 })
 
 test('评审门禁：最近一次评审通过才放行', () => {
@@ -85,8 +88,8 @@ test('评审门禁：最近一次评审通过才放行', () => {
 test('评审门禁：不通过时不要求复看到通过，要求逐条写处置（ADR 0009）', () => {
   const r = reviewGate([sub(blocked)], isReviewer, planDone)
   assert.equal(r.ok, false)
-  assert.match(r.ok === false ? r.info : '', /还没写处置/)
-  assert.match(r.ok === false ? r.info : '', /review_triage/)
+  assert.match(r.ok === false ? said(r) : '', /还没写处置/)
+  assert.match(r.ok === false ? said(r) : '', /review_triage/)
   // 评审没编号：写一条处置（id 写意见原话摘要）就放行，采不采纳是执行角色的事
   const t = [
     { id: '少判空', decision: 'fix' as const, reason: '读了 server/tasks/index.ts:1120，确实会空指针，已补判空和用例' },
@@ -100,7 +103,7 @@ test('评审门禁：每个 🛑 编号都要有处置，缺哪个说哪个', ()
   const one = [{ id: 'R1', decision: 'fix' as const, reason: '核实是真问题，已补判空并加用例' }]
   const r = reviewGate([sub(numbered)], isReviewer, planDone, one)
   assert.equal(r.ok, false)
-  assert.match(r.ok === false ? r.info : '', /R2 还没有处置/)
+  assert.match(r.ok === false ? said(r) : '', /R2 还没有处置/)
   const both = [
     ...one,
     {
@@ -119,7 +122,7 @@ test('评审门禁：处置的理由太短不算（说不清怎么核实的）',
   ]
   const r = reviewGate([sub(numbered)], isReviewer, planDone, t)
   assert.equal(r.ok, false)
-  assert.match(r.ok === false ? r.info : '', /R1 的理由太短/)
+  assert.match(r.ok === false ? said(r) : '', /R1 的理由太短/)
 })
 
 test('评审门禁：交了通过却列了必须处置的意见，按要处置处理', () => {
@@ -130,7 +133,7 @@ test('评审门禁：只认 submit_verdict，不看回复文字（ADR 0041 第 1
   // 回复里写了「验收结论：通过」但没调工具：不算交了结论
   const r = reviewGate([sub({ output: '验收结论：通过' })], isReviewer, planDone)
   assert.equal(r.ok, false)
-  assert.match(r.ok === false ? r.info : '', /没有用 submit_verdict 交结论/)
+  assert.match(r.ok === false ? said(r) : '', /没有用 submit_verdict 交结论/)
   // 工具交了通过，回复里写的「不通过」不影响
   assert.equal(reviewGate([sub({ output: '验收结论：不通过', ...passed })], isReviewer, planDone).ok, true)
 })
@@ -142,16 +145,16 @@ test('评审门禁：改完复看通过后放行，只看最后一次', () => {
 test('评审门禁：评审没交结论时拦下，要求重新派一次让它交', () => {
   const r = reviewGate([sub({ output: '💅 细节：命名可以更短。' })], isReviewer, planDone)
   assert.equal(r.ok, false)
-  assert.match(r.ok === false ? r.info : '', /没有用 submit_verdict 交结论/)
+  assert.match(r.ok === false ? said(r) : '', /没有用 submit_verdict 交结论/)
 })
 
 test('评审门禁：评审还在跑、或者没正常结束时拦下', () => {
   const running = reviewGate([sub({ status: 'running', endedAt: '', output: '' })], isReviewer, planDone)
   assert.equal(running.ok, false)
-  assert.match(running.ok === false ? running.info : '', /还没跑完/)
+  assert.match(running.ok === false ? said(running) : '', /还没跑完/)
   const failed = reviewGate([sub({ status: 'failed', output: '' })], isReviewer, planDone)
   assert.equal(failed.ok, false)
-  assert.match(failed.ok === false ? failed.info : '', /重新派一次/)
+  assert.match(failed.ok === false ? said(failed) : '', /重新派一次/)
 })
 
 test('评审门禁：别的角色的子任务不算评审', () => {
@@ -204,17 +207,34 @@ test('评审门禁：只有标 must 的意见要处置，建议性的不用', ()
   // 通过但列了要处置的：仍要处置
   const r = reviewGate([sub(withMust)], isReviewer, planDone)
   assert.equal(r.ok, false)
-  assert.match(r.ok === false ? r.info : '', /R1 还没有处置/)
-  assert.doesNotMatch(r.ok === false ? r.info : '', /R2/)
+  assert.match(r.ok === false ? said(r) : '', /R1 还没有处置/)
+  assert.doesNotMatch(r.ok === false ? said(r) : '', /R2/)
   const t = [{ id: 'R1', decision: 'defer' as const, reason: '空数组只在旧导入数据里出现，这次范围外，记进遗留' }]
   assert.equal(reviewGate([sub(withMust)], isReviewer, planDone, t).ok, true)
+})
+
+test('评审门禁：计划里没有评审步骤、也没派过评审，一次说全；怎么派评审只贴一遍', () => {
+  const r = reviewGate([], isReviewer, [])
+  assert.ok(!r.ok)
+  assert.match(r.text, /计划里缺少评审步骤.*还没有真的派过「评审」/)
+  assert.equal(said(r).split('收尾前先派一次「评审」').length, 2)
+  assert.match(r.then ?? '', /review_triage/, '结论没出来时说清后面还要查处置')
+  // 步骤没标完成、处置也没写：一起说
+  const both = reviewGate([sub(sv('fail', ['R1']))], isReviewer, [reviewStep({ status: 'waiting' })])
+  assert.ok(!both.ok)
+  assert.match(both.text, /还没完成（现在是「waiting」）.*R1 还没有处置/)
+  // 缺一条、另一条理由太短：一起说
+  const t = [{ id: 'R1', decision: 'fix' as const, reason: '改了' }]
+  const thin = reviewGate([sub(sv('fail', ['R1', 'R2']))], isReviewer, planDone, t)
+  assert.ok(!thin.ok)
+  assert.match(thin.text, /R2 还没有处置.*R1 的理由太短/)
 })
 
 test('评审门禁：拦下时一并给出显式放行通道，但不能自己判「问题不大」', () => {
   const r = reviewGate([sub(blocked)], isReviewer, planDone)
   assert.equal(r.ok, false)
-  assert.match(r.ok === false ? r.info : '', /review_override/)
-  assert.match(r.ok === false ? r.info : '', /已知问题也合并/)
+  assert.match(r.ok === false ? said(r) : '', /review_override/)
+  assert.match(r.ok === false ? said(r) : '', /已知问题也合并/)
 })
 
 test('评审门禁：用户明确放行时通过，并带回「原本拦住什么」留给任务记录', () => {
@@ -230,7 +250,7 @@ test('评审门禁：用户明确放行时通过，并带回「原本拦住什�
 test('评审门禁：放行理由太短不算说明，照旧拦下并说清差多少字', () => {
   const r = reviewGate([sub(blocked)], isReviewer, planDone, [], { by: 'user', reason: '先合' })
   assert.equal(r.ok, false)
-  assert.match(r.ok === false ? r.info : '', /理由太短/)
+  assert.match(r.ok === false ? said(r) : '', /理由太短/)
 })
 
 test('评审门禁：本来就能过时不记放行（记录只对应真绕过门禁的那次）', () => {
