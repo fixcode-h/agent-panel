@@ -5,8 +5,9 @@
  *   2. 点名一个技能：系统提示词不变，说明在这一轮的消息里；
  *   3. 改了角色再说一句：Claude Code、Pi 的系统提示词换成新的；Codex 的还是第一轮那份，变了的那一段补在消息里，只补一次；
  *   4. 页面开着、进程留着等下一句时改了角色：下一句同样按新的做；
- *   5. MCP 工具的说明改了：下一轮的工具定义就是新的（Claude Code、Codex）。
- * CLI 升级后系统提示词怎么续接可能变（Claude Code 2.1.267 改过一次），换版本时跑一遍。
+ *   5. MCP 工具的说明改了：下一轮的工具定义就是新的（Claude Code、Codex）；
+ *   6. 角色改了又改回去，同时撤回到两次之间：照样按现在的角色做。
+ * CLI 升级后系统提示词怎么续接可能变（Claude Code 2.1.265 改过一次），换版本时跑一遍。
  *
  * 不进 CI（要装真 CLI）。用法：
  *   node scripts/real-cli/system-prompt-resume.mjs claude codex pi     # 不写就跑找得到的
@@ -371,6 +372,25 @@ createInterface({ input: process.stdin }).on('line', (l) => {
       same(tool.system, live.system, '系统提示词没跟着变')
       step('MCP 工具的说明改了：下一轮的工具定义就是新的')
     }
+
+    // 改了又改回去，同时撤回到两次之间：留下的历史里最近一次说的是改过的那版
+    await watch(false)
+    await settled()
+    await setRole('ROLE_V4 按丁做法做事。')
+    await say('试试新角色')
+    await say('不满意')
+    await setRole('ROLE_V3 按丙做法做事。')
+    const cut = (await call('GET', `/tasks/${id}`)).messages.filter((m) => m.role === 'user' && !m.step).at(-1)
+    await call('POST', `/tasks/${id}/rewind`, { messageId: cut.id })
+    const back = await say('撤回后重说')
+    assert.ok(!back.all.includes('不满意'), '撤回的那句不在了')
+    assert.ok(!back.all.includes('之前的对话'), '分叉原来的会话，不是新开一个')
+    if (cli.pinned) {
+      same(back.system, live.system, '分叉后还是第一轮那份系统提示词')
+      assert.match(back.last, /ROLE_V3/)
+    } else assert.ok(back.system.includes('ROLE_V3') && !back.all.includes(PATCH), '系统提示词换回来，消息里不补')
+    assert.doesNotMatch((await say('接着')).last, /ROLE_V3/, '只补一次')
+    step('改回原来的角色并撤回：按现在的角色做')
   },
   // 真 CLI 冷启动比假的慢：别按测试用的 2 秒判「没有响应」
   { env: { AGENT_PANEL_NO_RESPONSE_MS: '60000' } },

@@ -146,9 +146,11 @@ test('旧对话拿到新规则：Claude Code 每次启动重拼系统提示词�
     const a = claude.buildArgs({ model: '', permission: '', extraArgs: [], resume: 's1', cliVersion })
     return a.includes('--system-prompt-snapshot') ? a[a.indexOf('--system-prompt-snapshot') + 1] : undefined
   }
-  // 2.1.267 才有这个参数，更早的版本传了启动就报 unknown option（它们本来就每次重拼）；读不出版本时照传
-  assert.equal(snapshot('2.1.266'), undefined)
-  assert.equal(snapshot('2.1.267'), 'off')
+  // 2.1.257 才有这个参数，更早的版本传了启动就报 unknown option（它们本来就每次重拼）；读不出版本时照传。
+  // 2.1.265 起默认就记进会话：门槛写高了，中间几版的旧对话一直按旧规则做
+  assert.equal(snapshot('2.1.252'), undefined)
+  assert.equal(snapshot('2.1.257'), 'off')
+  assert.equal(snapshot('2.1.265'), 'off')
   assert.equal(snapshot(), 'off')
   // 补发只给系统提示词改不了的：别的 CLI 误标了会每次改角色都多发一份
   assert.deepEqual(

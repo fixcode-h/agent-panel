@@ -28,8 +28,12 @@ export interface SystemSent {
   session: string
   /** 算上补发过的，模型现在看到的是哪一版 */
   now: Record<string, string>
-  /** CLI 自己那份（会话第一轮，或者压缩后换上的）：和 now 一样时不写。分叉、撤回会把补发过的那条消息截掉，这时按它比 */
-  first?: Record<string, string>
+  /**
+   * 靠消息补发过的段（含补发的「取消」）。分叉、撤回会截掉后面的消息，留下的是哪一次补的说不准
+   * （改成乙又改回甲，撤回到两次之间，会话里最近一次说的是乙），所以分叉后这几段都再补一次。
+   * 压缩后也留着：有的 CLI 不报压缩，靠上下文骤降认，撤回同样会骤降，认错了不能把它丢掉
+   */
+  patched?: string[]
 }
 
 export const joinSystem = (sections: SystemSection[]) =>
@@ -45,7 +49,8 @@ export function systemHashes(sections: SystemSection[]): Record<string, string> 
 /** 续接这个会话之前，模型看到的是哪一版；没记过（升级前开的会话、换过会话）返回 undefined */
 export function knownSystem(rec: SystemSent | undefined, session: string | undefined, fork: boolean) {
   if (!rec || !session || rec.session !== session) return undefined
-  return fork ? (rec.first ?? rec.now) : rec.now
+  // 空串对不上任何指纹：还有这一段就当变了，没有了就说明取消
+  return fork ? { ...rec.now, ...Object.fromEntries((rec.patched ?? []).map((k) => [k, ''])) } : rec.now
 }
 
 /**
@@ -72,15 +77,10 @@ export function systemPatch(
     .join('\n\n')
 }
 
-const same = (a: Record<string, string>, b: Record<string, string>) => {
-  const k = Object.keys(a)
-  return k.length === Object.keys(b).length && k.every((x) => a[x] === b[x])
-}
-
 /**
  * CLI 收下这一轮之后要记的：
  * - 新会话：就是这次传的那份；
- * - 续接、补发了：CLI 自己那份不变，模型看到的换成这次的；
+ * - 续接、补发了：模型看到的换成这次的，补过哪几段另外记着；
  * - 续接、没补发（没变，或者这一轮不能补）：照旧，只是分叉后会话 id 换了；
  * - 续接、以前没记过：拿这次的当基准，以后的改动从这里比。
  */
@@ -93,9 +93,9 @@ export function nextSystem(o: {
   patched: boolean
   prev: SystemSent | undefined
 }): SystemSent {
-  const known = o.resumed && o.prev ? (o.fork ? (o.prev.first ?? o.prev.now) : o.prev.now) : undefined
+  const known = o.resumed && o.prev ? knownSystem(o.prev, o.prev.session, o.fork) : undefined
   if (!known) return { session: o.session, now: o.sent }
-  const now = o.patched ? o.sent : known
-  const first = o.prev!.first ?? o.prev!.now
-  return { session: o.session, now, ...(same(first, now) ? {} : { first }) }
+  const changed = Object.keys({ ...known, ...o.sent }).filter((k) => o.patched && known[k] !== o.sent[k])
+  const patched = [...new Set([...(o.prev!.patched ?? []), ...changed])]
+  return { session: o.session, now: o.patched ? o.sent : known, ...(patched.length ? { patched } : {}) }
 }

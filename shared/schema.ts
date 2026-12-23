@@ -2160,7 +2160,7 @@ export const TaskData = z.object({
           .object({
             session: z.string(),
             now: z.record(z.string(), z.string()),
-            first: z.record(z.string(), z.string()).optional(),
+            patched: z.array(z.string()).optional(),
           })
           .optional(),
       }),

@@ -249,6 +249,27 @@ test('撤回、分叉到补发之前：补过的那条被截掉了，要重新�
   assert.doesNotMatch((await c.turn('接着', { role: '按乙做法做事' })).input, /规则更新/)
 })
 
+test('角色改过又改回去，再撤回到两次之间：会话里最近一次说的是旧的那版，要再补', async () => {
+  const c = conversation('codex')
+  const rewind = (id: string, session: string) =>
+    (c.task.rewind = { through: { session, id, end: '' }, session, latest: false, cut: null } as never)
+  await c.turn('一')
+  await c.turn('二', { role: '按乙做法做事' })
+  await c.turn('三', { role: '按乙做法做事' })
+  // 改回甲，同时撤回第三句：留下的第二句里说的是乙
+  rewind('u2', 's1')
+  assert.match((await c.turn('换个说法', { session: 's2' })).input, /<规则 名称="角色设定">\n按甲做法做事/)
+  assert.doesNotMatch((await c.turn('接着')).input, /规则更新/)
+  // 撤回后上下文骤降会被当成 CLI 悄悄压缩过：补过哪几段照样记着，再撤回一次还要补
+  rewind('u4', 's2')
+  await c.turn('再换', {
+    session: 's3',
+    events: [{ type: 'session', id: 's3' }, { type: 'turn', id: 'u' }, { type: 'compacted' }] as CliEvent[],
+  })
+  rewind('u4', 's3')
+  assert.match((await c.turn('又换', { session: 's4' })).input, /<规则 名称="角色设定">\n按甲做法做事/)
+})
+
 test('Command Code 照旧：角色在第一条消息里，变了整段补发；只点名技能不重发角色', async () => {
   const c = conversation('commandcode')
   assert.match((await c.turn('一')).input, /^## 你的角色\n/)

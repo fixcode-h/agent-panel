@@ -47,7 +47,7 @@ test('只有技能目录的路径变了：指纹按去掉路径的文字算，�
   assert.equal(systemPatch(b, systemHashes(a), title), '')
 })
 
-test('一串改动：补过的记住，改回去也要再补；分叉截掉补发那条时按 CLI 自己那份比', () => {
+test('一串改动：补过的记住，改回去也要再补；分叉后补过的段再补一次', () => {
   const h = (role: string) => systemHashes(secs({ ...base, role }))
   let rec: SystemSent = nextSystem({
     session: 's1',
@@ -60,17 +60,37 @@ test('一串改动：补过的记住，改回去也要再补；分叉截掉补�
   assert.deepEqual(rec, { session: 's1', now: h('甲') })
   // 改成乙：补发一次
   rec = nextSystem({ session: 's1', sent: h('乙'), resumed: true, fork: false, patched: true, prev: rec })
-  assert.deepEqual(rec, { session: 's1', now: h('乙'), first: h('甲') })
+  assert.deepEqual(rec, { session: 's1', now: h('乙'), patched: ['role'] })
   assert.equal(systemPatch(secs({ ...base, role: '乙' }), knownSystem(rec, 's1', false), title), '')
   // 改回甲：会话里最近一次说的是乙，要再补
   assert.match(systemPatch(secs({ ...base, role: '甲' }), knownSystem(rec, 's1', false), title), /甲/)
   // 从补发之前分叉：补发的那条被截掉了，会话里只剩甲，要重新补乙
   assert.match(systemPatch(secs({ ...base, role: '乙' }), knownSystem(rec, 's1', true), title), /乙/)
   const forked = nextSystem({ session: 's2', sent: h('乙'), resumed: true, fork: true, patched: true, prev: rec })
-  assert.deepEqual(forked, { session: 's2', now: h('乙'), first: h('甲') })
+  assert.deepEqual(forked, { session: 's2', now: h('乙'), patched: ['role'] })
+  assert.equal(
+    systemPatch(secs({ ...base, role: '乙' }), knownSystem(forked, 's2', false), title),
+    '',
+    '分叉后只补一次',
+  )
   // 这一轮补不了（压缩、审查、原样发的 /命令）：记录不动，下一轮照旧补
   const skipped = nextSystem({ session: 's1', sent: h('丙'), resumed: true, fork: false, patched: false, prev: rec })
   assert.deepEqual(skipped, rec)
+  // 改回甲之后再分叉：留下的可能只到「改成乙」那条，甲要再说一次；分叉那一轮补不了的，下一轮补
+  rec = nextSystem({ session: 's1', sent: h('甲'), resumed: true, fork: false, patched: true, prev: rec })
+  assert.match(systemPatch(secs({ ...base, role: '甲' }), knownSystem(rec, 's1', true), title), /甲/)
+  const raw = nextSystem({ session: 's3', sent: h('甲'), resumed: true, fork: true, patched: false, prev: rec })
+  assert.match(systemPatch(secs({ ...base, role: '甲' }), knownSystem(raw, 's3', false), title), /甲/)
+  // 补发过、现在没有了的段：分叉后说明取消
+  const gone = nextSystem({
+    session: 's1',
+    sent: systemHashes(secs({ ...base, user: '称呼小明' })),
+    resumed: true,
+    fork: false,
+    patched: true,
+    prev: rec,
+  })
+  assert.match(systemPatch(secs({ ...base, role: '甲' }), knownSystem(gone, 's1', true), title), /「名-user」/)
   // 没记过的旧会话：拿这次的当基准
   assert.deepEqual(
     nextSystem({ session: 's9', sent: h('丙'), resumed: true, fork: false, patched: false, prev: undefined }),

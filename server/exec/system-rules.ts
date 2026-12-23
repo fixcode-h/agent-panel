@@ -150,6 +150,8 @@ export function trackSystem(o: {
   const save = (system: NonNullable<typeof rec>) =>
     (task.promptSent = rememberSystem(task.promptSent, sessionKey, system))
   const session = () => task.sessions[sessionKey] ?? ''
+  const next = (withPatch: boolean) =>
+    nextSystem({ session: session(), sent, resumed: !!resume, fork, patched: withPatch, prev })
   let patched = false
   let done = false
   return {
@@ -159,13 +161,13 @@ export function trackSystem(o: {
       apply(ev)
       if (ev.type !== 'turn' || done || !session()) return
       done = true
-      save(nextSystem({ session: session(), sent, resumed: !!resume, fork, patched, prev }))
+      save(next(patched))
     },
     compacted: () => {
       forget()
       // 压缩时 Codex 用这次启动传的那份重新开头，之前补发的都不需要了
       done = true
-      if (session()) save({ session: session(), now: sent })
+      if (session()) save({ ...next(true), now: sent })
     },
   }
 }
