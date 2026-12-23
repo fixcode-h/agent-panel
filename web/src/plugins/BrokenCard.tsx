@@ -56,7 +56,12 @@ export function BrokenCard({ broken: b, onPreview }: { broken: BrokenPlugin; onP
           upgrade={upgrade ?? swap}
           // 原因里会同时提到面板和插件，按钮写明升的是插件
           label={
-            upgrade ? t('升级插件到 v{v}', { v: upgrade.latest }) : swap && t('换成市场里的 v{v}', { v: swap.latest })
+            upgrade
+              ? t('升级插件到 v{v}', { v: upgrade.latest })
+              : swap &&
+                (swap.latest === b.version
+                  ? t('重新安装 v{v}', { v: swap.latest })
+                  : t('换成市场里的 v{v}', { v: swap.latest }))
           }
           onPreview={onPreview}
         />

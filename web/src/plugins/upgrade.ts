@@ -55,13 +55,17 @@ export const brokenUpgradeFor = (b: BrokenPlugin, updates: Map<string, PluginUpd
   canUpgradeBroken(b) && !b.wrap ? upgradeFor(b, updates, market) : undefined
 
 /**
- * 没加载起来、又不是从 GitHub 装的（压缩包、安装记录丢了）：没有上游可比，但市场里有同一个插件的新版时可以换成它。
- * 换来源要用户自己点、看过安装确认，所以不算「有新版本」、一键更新不碰；链接的本机目录是在开发，不提
+ * 没加载起来、检查更新又给不出新版的，能不能换成市场里的这一份：
+ * - 压缩包装的、安装记录丢了的：没有上游可比，市场里有同一个插件的新版就能换；
+ * - 包坏了的（断电后安装记录成了空文件、文件读不出来）：市场里同一版也行，重新装一份好的。
+ * 要用户自己点、看过安装确认，所以不算「有新版本」、一键更新不碰；链接的本机目录是在开发，不提
  */
 export function marketSwapFor(b: BrokenPlugin, market?: MarketResult): PluginUpdate | undefined {
-  if (!canUpgradeBroken(b) || b.wrap || b.source?.kind === 'github' || b.source?.kind === 'dir') return undefined
+  if (!canUpgradeBroken(b) || b.wrap || b.source?.kind === 'dir') return undefined
+  const damaged = b.fix === 'package'
+  if (b.source?.kind === 'github' && !(damaged && b.source.ref === market?.repo)) return undefined
   const entry = market?.plugins?.find((e) => e.id === b.id && !e.wrap)
-  if (!entry || !better(entry.version, b.version)) return undefined
+  if (!entry || !(better(entry.version, b.version) || (damaged && entry.version === b.version))) return undefined
   return { id: b.id, current: b.version, latest: entry.version, install: { repo: market!.repo, id: b.id } }
 }
 
@@ -90,7 +94,10 @@ export function brokenAdvice(
   if (upgrade) return t('升级后数据和参数都保留。')
   if (b.fix === 'requires') return t('把依赖的插件装上或升级好，它会自动恢复，不用重装；数据和参数都还在。')
   if (b.wrap) return t('它是从 GitHub 链接包装的：重新包装一次就换上新的，数据和参数都保留。')
-  if (swap) return t('插件市场里有新版，可以直接换成它，数据和参数都保留。')
+  if (swap)
+    return swap.latest === b.version
+      ? t('重新安装一次就换上一份好的，数据和参数都保留。')
+      : t('插件市场里有新版，可以直接换成它，数据和参数都保留。')
   if (b.source?.kind === 'dir')
     return (
       t('它链接的是本机目录：在那边更新代码、重新构建，再点「重新链接」。') +

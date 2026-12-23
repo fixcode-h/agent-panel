@@ -124,6 +124,7 @@ export const EN_PLUGINS: Record<string, string> = {
   '安装记录丢了，不知道从哪装的': 'Install record is missing; source unknown',
   '升级插件到 v{v}': 'Upgrade plugin to v{v}',
   '换成市场里的 v{v}': 'Switch to market v{v}',
+  '重新安装 v{v}': 'Reinstall v{v}',
   去升级面板: 'Upgrade the panel',
   '只是想让它恢复的话不用删：升级、重装都会保留它的数据。':
     'No need to remove it just to get it working again: upgrading or reinstalling keeps its data.',
@@ -138,6 +139,8 @@ export const EN_PLUGINS: Record<string, string> = {
     'It was wrapped from a GitHub link: wrap it again to replace it. Its data and settings are kept.',
   '插件市场里有新版，可以直接换成它，数据和参数都保留。':
     'The plugin market has a newer version you can switch to. Its data and settings are kept.',
+  '重新安装一次就换上一份好的，数据和参数都保留。':
+    'Reinstall it to replace the damaged copy. Its data and settings are kept.',
   '它链接的是本机目录：在那边更新代码、重新构建，再点「重新链接」。':
     'It links to a local folder: update and rebuild the code there, then click “Link again”.',
   // 接在上一句后面，开头的空格是两句之间的

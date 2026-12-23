@@ -70,6 +70,21 @@ test('压缩包装的、安装记录丢了的：能换成市场里的新版，�
   assert.equal(marketSwapFor(broken(), m), undefined, '从 GitHub 装的走升级')
 })
 
+test('包坏了的：市场里同一版也给重新安装——「可安装」里不再列它，卡片上不给就没有地方能重装了', () => {
+  const m = market(entry('demo', '1.0.0'))
+  // 刚装完就断电，安装记录写成了空文件：版本读得出来、来源没了
+  const lost = broken({ fix: 'package', source: undefined })
+  assert.deepEqual(marketSwapFor(lost, m)?.install, { repo: 'o/market', id: 'demo' })
+  const hurt = broken({ fix: 'package' })
+  assert.equal(marketSwapFor(hurt, m)?.latest, '1.0.0')
+  assert.equal(brokenUpgradeFor(hurt, none, m), undefined, '不是新版本，不算进「有新版本」')
+  assert.match(brokenAdvice(hurt, undefined, marketSwapFor(hurt, m)), /重新安装/)
+  assert.equal(listedAsAvailable(m.plugins![0], [], [hurt], m), false)
+  // 别的仓库装的、和面板不兼容的：同一版换了没用或来源不对
+  assert.equal(marketSwapFor(broken({ fix: 'package', source: { kind: 'github', ref: 'me/fork' } }), m), undefined)
+  assert.equal(marketSwapFor(broken({ source: undefined }), m), undefined)
+})
+
 test('「可安装」：装着的、卡片上能升级的不重复列；链接的本机目录、别的仓库装的留着，不然换不成市场版', () => {
   const m = market(entry('demo', '1.1.0'))
   const listed = (b?: BrokenPlugin, rows: PluginRow[] = []) => listedAsAvailable(m.plugins![0], rows, b ? [b] : [], m)
