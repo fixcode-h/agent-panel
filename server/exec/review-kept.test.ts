@@ -21,6 +21,7 @@ const { p4Runner } = await import('../p4-split.ts')
 const { saveBaseline, withBaselineDiff } = await import('../vcs/baseline.ts')
 const { dropKept } = await import('../turn/keep/store.ts')
 const { beginKeptTurn, endKeptTurn } = await import('../turn/keep/turn.ts')
+const { undoSpans } = await import('../turn/spans.ts')
 const { keptReviewDiff } = await import('./review-kept.ts')
 
 let s: Awaited<ReturnType<typeof startP4Sample>>
@@ -144,10 +145,40 @@ test('撤回去了的文件不当成「没有留底」让评审去读；交接�
   await endKeptTurn('r3', () => {})
   writeFileSync(path.join(dir, 'b.lua'), '1\n')
   assert.equal((await c.review()).stat, 'a.lua | +1 -1')
-  assert.equal((await c.review(undefined, ['b.lua'])).stat, 'b.lua（现在和改之前一样）')
+  assert.equal((await c.review(undefined, ['b.lua'])).stat, 'b.lua（这个对话改的已经撤回去了）')
   // 钩子没赶上、分叉出来的那些才没有留底
   c.task.changes.push({ path: 'c.lua', add: 1, del: 0 })
   assert.equal((await c.review()).stat, 'a.lua | +1 -1\nc.lua（没有留底，直接读文件）')
+})
+
+test('撤掉以后别的对话又改了同一个文件：不给评审看，点了名的说明撤回去了；只撤了后一轮的只给剩下的', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ap-review-gone-'))
+  const lines = (over: Record<number, string>) =>
+    Array.from({ length: 9 }, (_, i) => `${over[i + 1] ?? i + 1}\n`).join('')
+  for (const f of ['a.lua', 'b.lua']) writeFileSync(path.join(dir, f), lines({}))
+  const c = await conv('r7', dir)
+  // 面板另外给版本管理外的文件拍的底：和现在比，会把别的对话改的也带上
+  await saveBaseline(
+    'r7',
+    ['a.lua', 'b.lua'].map((f) => path.join(dir, f)),
+  )
+  await c.edit('a.lua', lines({ 1: 'A' }))
+  await c.edit('b.lua', lines({ 1: 'A' }))
+  const one = await endTurn(c.task)
+  await beginKeptTurn('r7', dir, false)
+  await c.edit('b.lua', lines({ 1: 'A', 5: 'B' }))
+  const two = await endTurn(c.task)
+  assert.ok((await undoSpans(dir, one.spans, ['a.lua'])).ok)
+  assert.ok((await undoSpans(dir, two.spans, ['b.lua'])).ok)
+  const other = await conv('r7-other', dir)
+  await other.edit('a.lua', lines({ 9: 'other' }))
+  await other.edit('b.lua', lines({ 1: 'A', 9: 'other' }))
+  const first = await c.review()
+  assert.equal(first.stat, 'b.lua | +1 -1')
+  assert.match(first.diff, /^-1\n\+A$/m)
+  assert.doesNotMatch(first.diff, /other|\+B/)
+  for (const since of [undefined, first.snapshot])
+    assert.equal((await c.review(since, ['a.lua'])).stat, 'a.lua（这个对话改的已经撤回去了）')
 })
 
 test('P4：撤回去了的文件不列进「不在差异里」让评审去读，新加的、点了名的照样列', { skip: noP4 }, async () => {
@@ -160,10 +191,14 @@ test('P4：撤回去了的文件不列进「不在差异里」让评审去读，
   await c.edit('Source/New2.cpp', 'int n;\n')
   await endKeptTurn('r4', () => {})
   s.me.must(['revert', at('Source/Hero.h')])
+  assert.match((await c.review(undefined, ['Source/Hero.h'])).stat, /不在差异里.*\nSource\/Hero\.h$/)
+  // 撤掉以后别的对话又改了它：不能把别的对话改的当成这个对话的给评审
+  const other = await conv('r4-other', s.project, 'p4')
+  await other.edit('Source/Hero.h', `${h}// other\n`)
   const all = await c.review()
+  assert.doesNotMatch(`${all.stat}${all.diff}`, /Source\/Hero\.h|other/)
   assert.match(all.diff, /^\+int Hp = 150;$/m)
   assert.match(all.stat, /Hero\.cpp\n（.*不在差异里.*）\nSource\/New2\.cpp$/)
-  assert.match((await c.review(undefined, ['Source/Hero.h'])).stat, /不在差异里.*\nSource\/Hero\.h$/)
 })
 
 /** 一轮收尾：改动记到总结上，和 runner 一样 */

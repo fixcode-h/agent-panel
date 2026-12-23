@@ -20,6 +20,7 @@ import {
   FILE_MAX,
   putBlob,
   readOpen,
+  readSpan,
   readSpans,
   writeMark,
   writeOpen,
@@ -344,6 +345,8 @@ export interface ClosedTurn {
   span: Manifest
   /** 钩子没到的那几个文件：./missed.ts 看能不能补 */
   seen: Book['seen']
+  /** 有动过、最后没改成的（改了又改回去、被拒绝）：不在 span 里，但这一轮记过它们 */
+  back: boolean
 }
 
 /**
@@ -361,12 +364,13 @@ export function closeKept(taskId: string): Promise<ClosedTurn | undefined> {
     // 命令改了什么还在查：查完（commandsDone）才去掉，这期间重启看得出漏了
     next.ran = b.ran
     books.set(taskId, next)
+    const back = Object.keys(b.files).some((rel) => !span.files[rel])
     if (dirty(b)) {
-      if (Object.keys(span.files).length || unsure) await writeSpan(taskId, span)
+      if (Object.keys(span.files).length || unsure || back) await writeSpan(taskId, span)
       await b.saving
       await persist(taskId, next)
     }
-    return { span, seen: b.seen }
+    return { span, seen: b.seen, back }
   })
 }
 
@@ -405,17 +409,38 @@ export function foundOpen(taskId: string, dir: string) {
   })
 }
 
-/** 记过的每个文件（相对 dir）在这个对话第一次改它之前是什么样；没在留底、清掉了的不在里面 */
-export function keptFirst(taskId: string, dir: string) {
+/**
+ * 这几段里的这几个文件用面板撤掉了：给那几步记上，以后不再算这个对话的改动。只看磁盘上的内容认不出来：
+ * 撤完以后别的对话又改过同一个文件，现在的样子和改之前就对不上了
+ */
+export function markUndone(taskId: string, spans: string[], files: string[]) {
   return queued(taskId, async () => {
-    const out = new Map<string, Snap>()
-    const b = await bookOf(taskId)
-    for (const span of [...(await readSpans(taskId)), ...(b ? [b] : [])])
-      if (span.dir === path.resolve(dir))
-        for (const [rel, f] of Object.entries(span.files))
-          if (f.steps.length && !out.has(rel)) out.set(rel, f.steps[0].from)
-    return out
+    for (const id of new Set(spans)) {
+      const span = await readSpan(taskId, id)
+      const steps = files.flatMap((f) => span?.files[f]?.steps ?? [])
+      if (!span || steps.every((s) => s.undone)) continue
+      for (const s of steps) s.undone = true
+      await writeSpan(taskId, span)
+    }
   })
+}
+
+/**
+ * 这个对话改完（after 那一步）以后，第一个接着改它的对话动手之前文件是什么样：用户在两边之间自己改过的看得出来。
+ * 只看内存里有的对话（面板重启后还没开过的不在），没有就返回 undefined
+ */
+export async function takenOver(abs: string, taskId: string, after: string): Promise<Snap | undefined> {
+  const k = absKey(abs)
+  let first: Step | undefined
+  for (const [id, b] of books) {
+    const rel = id === taskId ? '' : relIn(b.dir, abs)
+    if (!rel) continue
+    for (const span of [...(await readSpans(id)), b])
+      for (const [f, { steps }] of Object.entries(span.files))
+        if (absKey(path.join(span.dir, f)) === k)
+          for (const s of steps) if (s.at > after && (!first || s.at < first.at)) first = s
+  }
+  return first?.from
 }
 
 /** 正在记的是哪一轮：每收一轮就换一个，没在留底返回 undefined。按轮记的东西（P4 里哪些文件签出过）看它换没换 */
@@ -481,8 +506,11 @@ export function markKept(taskId: string, vcs = '', more: Iterable<string> = []) 
   })
 }
 
-/** 这个对话在 dir 里、某一刻之后改的每一步，按先后；unsure 是到哪一刻为止说不全。没在留底返回 undefined */
-export function stepsSince(taskId: string, dir: string, at: string) {
+/**
+ * 这个对话在 dir 里、某一刻之后改的每一步，按先后；unsure 是到哪一刻为止说不全。没在留底返回 undefined。
+ * all：这一轮里动过、现在又和改之前一样的也要
+ */
+export function stepsSince(taskId: string, dir: string, at: string, all = false) {
   return queued(taskId, async () => {
     const b = await bookOf(taskId)
     if (!b) return undefined
@@ -490,7 +518,7 @@ export function stepsSince(taskId: string, dir: string, at: string) {
     const steps = new Map<string, Step[]>()
     let unsure: string | undefined
     const root = path.resolve(dir)
-    for (const span of [...(await readSpans(taskId)), { ...b, files: changedFiles(b.files) }]) {
+    for (const span of [...(await readSpans(taskId)), { ...b, files: all ? b.files : changedFiles(b.files) }]) {
       if (span.dir !== root) continue
       if (span.unsure) unsure = later(unsure, span.unsure)
       for (const [rel, f] of Object.entries(span.files)) {

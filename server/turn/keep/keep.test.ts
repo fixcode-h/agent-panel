@@ -93,14 +93,14 @@ test('一轮的改动：行数、差异、新建修改删除，撤销后一字�
   assert.ok(!existsSync(path.join(dir, 'sub/new.txt')))
 })
 
-test('没改文件的一轮、改完又改回去的不记', async () => {
+test('没改文件的一轮不记；改完又改回去的记一条空的：卡片上不列，也不会被当成还没记上的改动', async () => {
   const dir = project()
   write(dir, 'a.txt', '1\n')
   const c = await turn('k2', dir, async () => {
     await edit('k2', dir, ['a.txt'], () => write(dir, 'a.txt', '2\n'))
     await edit('k2', dir, ['a.txt'], () => write(dir, 'a.txt', '1\n'))
   })
-  assert.equal(c, undefined)
+  assert.deepEqual([c?.files, c?.spans.length], [[], 1])
   assert.equal(await turn('k2', dir, () => {}), undefined)
 })
 

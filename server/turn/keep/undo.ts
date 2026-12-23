@@ -11,6 +11,8 @@ import { t } from '../../../shared/i18n.ts'
 import type { TreeSpan, UndoConflict } from '../../exec/git.ts'
 import { merge3 } from '../../exec/merge3.ts'
 import { utf16Of } from '../../exec/unified.ts'
+import { log } from '../../log.ts'
+import { markUndone } from './ledger.ts'
 import { p4Undo, writable, type UndoFile } from './p4-undo.ts'
 import { kept, loadSpans, snapBytes, type LoadedSpan } from './read.ts'
 import { readSpans, type Manifest, type Snap, type Step } from './store.ts'
@@ -174,7 +176,11 @@ export async function undoKept(cwd: string, spans: TreeSpan[], files: string[]):
       continue
     }
     const earlier = before.flatMap((m) => (m.files[file]?.steps ?? []).map((step) => ({ step })))
-    const r = await undoOne(file, abs, steps, earlier)
+    let r = await undoOne(file, abs, steps, earlier)
+    // 撞上的可能是以前就撤掉了的那几步：之后别的对话又改到同一处。只撤还没撤过的再试一次。
+    // 不一上来就跳过：撤完以后用户自己又改回来的，这次还要撤
+    const live = steps.filter((s) => !s.step.undone)
+    if (typeof r === 'string' && live.length < steps.length) r = await undoOne(file, abs, live, earlier)
     if (typeof r === 'string') conflicts.push({ path: file, reason: r })
     else plans.push({ ...r, steps })
   }
@@ -195,6 +201,10 @@ export async function undoKept(cwd: string, spans: TreeSpan[], files: string[]):
   const no = await p4?.before()
   if (no) throw new Error(no)
   for (const p of todo) await restore(p)
+  await noteUndone(
+    loaded,
+    plans.map((p) => p.file),
+  )
   const { why: note, resolve } = (await p4?.after()) ?? { why: '', resolve: [] }
   return {
     ok: true,
@@ -202,6 +212,16 @@ export async function undoKept(cwd: string, spans: TreeSpan[], files: string[]):
     ...(left.length ? { left } : {}),
     ...(note ? { note } : {}),
     ...(resolve.length ? { resolve: plans.filter((p) => resolve.includes(p.abs)).map((p) => p.file) } : {}),
+  }
+}
+
+/** 撤完记一笔。文件已经写回去了，记不上只是以后认不出来，不能让页面以为没撤成 */
+async function noteUndone(loaded: LoadedSpan[], files: string[]) {
+  for (const owner of new Set(loaded.map((l) => l.owner))) {
+    const spans = loaded.filter((l) => l.owner === owner).map((l) => l.span.id)
+    await markUndone(owner, spans, files).catch((e: Error) =>
+      log.warn('task', '撤掉的改动没记上，之后审查可能还会带上它们', { task: owner, error: e.message }),
+    )
   }
 }
 

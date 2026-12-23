@@ -1,19 +1,20 @@
 /** 「审查改动」审什么、从哪里比起（planReview、review-base.ts）：真仓库上跑。运行：npx tsx --test server/tasks/routes/actions/review.test.ts */
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 // 工具包先把数据目录指到临时目录、固定中文，再加载别的模块
 import { git, project } from '../../../exec/worktree-test-kit.ts'
-import type { Agent } from '../../../../shared/schema.ts'
+import type { Agent, TaskMessage } from '../../../../shared/schema.ts'
 import type { HookFacts } from '../../../../shared/hooks/index.ts'
 
 const { Settings, Task } = await import('../../../../shared/schema.ts')
 const { compareBase, reviewFrom } = await import('../../../exec/review-base.ts')
 const { planReview, reviewAgain } = await import('./review.ts')
 const { turnFilesHook } = await import('../../../hooks/turn-files.ts')
-const { beginKeptTurn } = await import('../../../turn/keep/turn.ts')
+const { beginKeptTurn, endKeptTurn } = await import('../../../turn/keep/turn.ts')
+const { undoSpans } = await import('../../../turn/spans.ts')
 const { dropKept } = await import('../../../turn/keep/store.ts')
 const { saveSettings } = await import('../../../settings.ts')
 // 读设置时会按里面的语言换文案（留底那几个模块也会带进设置）：断言的是中文
@@ -127,6 +128,109 @@ test('不是 git 的项目：改过的都撤回去了就说没有可审的，不
   await dropKept('u')
   await beginKeptTurn('u', dir, false)
   assert.ok('prompt' in (await plan('u')))
+})
+
+/** 没有版本管理的目录里的一个对话：一轮里用编辑工具、命令改 a.txt，改动照真实流程记到消息上 */
+function keptConv(id: string, dir: string) {
+  const file = path.join(dir, 'a.txt')
+  const hook = turnFilesHook({ taskId: id, cwd: dir, commands: true })
+  const messages: TaskMessage[] = []
+  const say = (over: object) =>
+    messages.push({ id: `${id}${messages.length}`, role: 'agent', at: '', text: '', tools: [], ...over } as never)
+  const run = async (tool: object, work: () => void) => {
+    const facts = {
+      tool: { id: `${id}${messages.length}`, input: {}, path: '', paths: [], ...tool },
+    } as unknown as HookFacts
+    await hook.before(facts)
+    work()
+    await hook.after(facts)
+  }
+  /** 把第 n 行写成 text（编辑工具） */
+  const edit = async (n: number, text: string) => {
+    say({ tools: [{ id: 'x', name: 'Edit', kind: 'edit', label: 'a.txt' }] })
+    await run({ kind: 'edit', name: 'Edit', path: file, paths: [file] }, () => setLine(file, n, text))
+  }
+  const sed = (n: number, text: string) =>
+    run({ kind: 'shell', name: 'Bash', input: { command: `sed -i '${n}s/.*/${text}/' a.txt` } }, () =>
+      setLine(file, n, text),
+    )
+  return {
+    ...{ messages, edit, sed },
+    /** 用户在编辑器里改，面板看不到 */
+    byHand: (n: number, text: string) => setLine(file, n, text),
+    turn: async (...work: (() => Promise<void>)[]) => {
+      say({ role: 'user' })
+      await beginKeptTurn(id, dir, false)
+      for (const w of work) await w()
+      await endKeptTurn(id, (turnChanges) => say({ turnChanges }))
+    },
+    /** 用面板撤掉最后 n 轮 */
+    undo: async (n: number) => {
+      const spans = messages.flatMap((m) => m.turnChanges?.spans ?? []).slice(-n)
+      assert.equal((await undoSpans(dir, spans, ['a.txt'])).ok, true)
+    },
+    plan: async () => {
+      const r = await planReview(dir, task({ id, messages }), [boss], 'subtask')
+      return 'error' in r ? r.error : '派评审'
+    },
+  }
+}
+const setLine = (file: string, n: number, text: string) => {
+  const lines = readFileSync(file, 'utf8').split('\n')
+  lines[n - 1] = text
+  writeFileSync(file, lines.join('\n'))
+}
+
+test('不是 git 的项目：这个对话改的已经撤掉、别的对话又改过同一个文件，照实说没有可审的；还剩一部分的照样审', async () => {
+  type Conv = ReturnType<typeof keptConv>
+  const some = async (me: Conv) => {
+    await me.turn(() => me.edit(1, 'A'))
+    await me.turn(() => me.sed(5, 'B'))
+    await me.undo(1)
+  }
+  const cases: Record<string, (me: Conv) => Promise<void>> = {
+    用面板撤的: async (me) => {
+      await some(me)
+      await me.undo(2)
+    },
+    用命令改回去的: async (me) => {
+      await me.turn(() => me.edit(1, 'A'))
+      await me.turn(() => me.sed(1, '1'))
+    },
+    同一轮里改了又改回去的: (me) =>
+      me.turn(
+        () => me.edit(1, 'A'),
+        () => me.edit(1, '1'),
+      ),
+    用户在编辑器里改回去的: async (me) => {
+      await me.turn(() => me.edit(1, 'A'))
+      me.byHand(1, '1')
+    },
+    只撤了后一轮: some,
+    撤完又改了: async (me) => {
+      await some(me)
+      await me.undo(2)
+      await me.turn(() => me.edit(1, 'C'))
+    },
+  }
+  const got: Record<string, string> = {}
+  for (const [name, work] of Object.entries(cases)) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ap-review-gone-'))
+    writeFileSync(path.join(dir, 'a.txt'), '1\n2\n3\n4\n5\n6\n7\n8\n9\n')
+    const n = Object.keys(got).length
+    const [me, other] = [keptConv(`me${n}`, dir), keptConv(`other${n}`, dir)]
+    await work(me)
+    await other.turn(() => other.edit(9, 'other'))
+    got[name] = (await me.plan()).replace(/^没有可审查的改动.*改的都撤回去了.*/, '没有可审的')
+  }
+  assert.deepEqual(got, {
+    用面板撤的: '没有可审的',
+    用命令改回去的: '没有可审的',
+    同一轮里改了又改回去的: '没有可审的',
+    用户在编辑器里改回去的: '没有可审的',
+    只撤了后一轮: '派评审',
+    撤完又改了: '派评审',
+  })
 })
 
 test('直接用 CLI 和全能对话：照旧走 CLI 的审查、开评审子对话', async () => {

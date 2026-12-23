@@ -138,4 +138,16 @@ await runP4Shard('P4 评审只看增量', async (api) => {
   assert.match(got, /^\+int Hp = 300;$/m)
   await settled(id)
   step('只用命令改过代码的对话点「审查改动」：评审收得到改了什么')
+
+  // ---- 在右栏单独撤掉它，别的对话又改了同一个文件：没有可审的，不派评审 ----
+  assert.match((await call('GET', `/tasks/${id}/diff?path=${cpp}`)).diff, /^\+int Hp = 300;$/m)
+  assert.equal((await call('POST', `/tasks/${id}/revert`, { path: cpp })).ok, true)
+  assert.deepEqual(me.opened(), {}, '签出也收回去了')
+  const was = me.read(`Game/${cpp}`).toString('latin1')
+  assert.match(was, /Hp = 100/)
+  allOk((await turn('别的对话', [{ file: cpp, text: `${was}// other\n` }])).did)
+  const sent = letters(from).length
+  await assert.rejects(call('POST', `/tasks/${id}/review`, {}), /没有可审查的改动/)
+  assert.equal(letters(from).length, sent)
+  step('命令改的在右栏单独撤掉，别的对话又改了同一个文件：点「审查改动」照实说没有可审的，不派评审')
 })

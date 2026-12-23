@@ -16,12 +16,12 @@ import path from 'node:path'
 import type { Task } from '../../../shared/schema.ts'
 import type { KeepWhy } from '../../../shared/turn/unkept.ts'
 import { countLines, unifiedDiff } from '../../exec/unified.ts'
-import { ownFiles, rel as relOf } from '../../own-changes.ts'
+import { ownFiles, rel as relOf, undoneFiles } from '../../own-changes.ts'
 import { detectVcs } from '../../vcs/detect.ts'
 import { commandFiles, peekCommands, type CommandFile } from './commands.ts'
-import { keptFirst, markKept, parseMark, sameSnap, stepsSince, takeSnap, touchedByOther } from './ledger.ts'
+import { markKept, parseMark, sameSnap, stepsSince, takenOver, takeSnap, touchedByOther } from './ledger.ts'
 import { p4Pending } from './p4-pending.ts'
-import { snapBytes } from './read.ts'
+import { kept as hasBoth, snapBytes } from './read.ts'
 import { readMark, type Snap, type Step } from './store.ts'
 import { settleKeptTurn } from './turn.ts'
 
@@ -93,24 +93,58 @@ export async function markReview(task: SinceTask, dir: string) {
   return { mark: r.mark, files: [...new Set([...own, ...r.files.filter((f) => !loose.includes(f) || ok(f))])] }
 }
 
-/** 从 from 起一步步接到现在；别的对话改的那几段空档不算进来，说不清是谁改的（用户、脚本）算 */
-function piecesOf(from: Snap | undefined, steps: Step[], now: Snap, otherLast: boolean): Piece[] {
-  const out: Piece[] = []
-  let start = from
-  let cur = from
-  const push = () => {
-    if (start && cur && !sameSnap(start, cur)) out.push({ from: start, to: cur })
-  }
+/** 最后一截到哪为止：now 是现在磁盘上的；other 是之后别的对话又改过，那就只算到自己那一步 */
+interface End {
+  abs: string
+  taskId: string
+  now: Snap
+  other: boolean
+}
+
+/**
+ * 从 from 起一步步接到现在；别的对话改的那几段空档不算进来，说不清是谁改的（用户、脚本）算。
+ * 用面板撤掉的那几步不算。用命令、编辑器自己改回去的靠内容认：两头一样就没有这一段；用户改回去、别的对话接着又改的，
+ * 看那个对话动手之前文件是什么样
+ */
+async function piecesOf(from: Snap | undefined, steps: Step[], end: End): Promise<Piece[]> {
+  const first = from ?? steps[0]?.from
+  if (!first) return []
+  /** 按别的对话改过的地方断开的几截 */
+  const runs: { start: Snap; steps: Step[] }[] = [{ start: first, steps: [] }]
+  let cur = first
   for (const s of steps) {
-    if (!start) start = s.from
-    else if (s.other && cur && !sameSnap(cur, s.from)) {
-      push()
-      start = s.from
-    }
+    if (s.other && !sameSnap(cur, s.from)) runs.push({ start: s.from, steps: [] })
+    runs.at(-1)!.steps.push(s)
     cur = s.to
   }
-  if (!otherLast) cur = now
-  push()
+  const out: Piece[] = []
+  const push = (a: Snap, b: Snap) => {
+    if (!sameSnap(a, b)) out.push({ from: a, to: b })
+  }
+  for (const r of runs) {
+    const live = r.steps.filter((s) => !s.undone)
+    if (r === runs.at(-1) && !end.other) {
+      // 现在的样子就是这一截的结果：撤了一部分的，正好是剩下的。全撤了的，只在有起点（评审看过的那份）时要看它还在不在
+      if (live.length || (from && r === runs[0])) push(r.start, end.now)
+      continue
+    }
+    if (!live.length) continue
+    const back = await takenOver(end.abs, end.taskId, r.steps.at(-1)!.at)
+    if (back && sameSnap(back, r.start)) continue
+    if (live.length === r.steps.length) push(r.start, r.steps.at(-1)!.to)
+    else for (const x of joined(live)) push(x.from, x.to)
+  }
+  return out
+}
+
+/** 中间撤掉了几步，剩下的前后还接得上的合成一段 */
+function joined(steps: Step[]): Piece[] {
+  const out: Piece[] = []
+  for (const { from, to } of steps) {
+    const last = out.at(-1)
+    if (last && sameSnap(last.to, from)) last.to = to
+    else out.push({ from, to })
+  }
   return out
 }
 
@@ -164,22 +198,48 @@ export async function keptWhole(task: SinceTask, dir: string, vcs: string): Prom
 }
 
 /**
- * 记过的每个文件是不是已经撤回去了：现在和这个对话第一次改它之前一样。「审查改动」有没有可审的、第一次评审列哪些都看这一份，
- * 两边各算各的话会派出一次没东西可看的评审。只看「一样」：
- * - 脚本新建没 add 的源码、生成的表格在 keptWhole 里多半当产物不算，可它们还在，不能说成撤回去了；
- * - 改之前没留内容的、一时读不了的说不清，算还在；清掉了留底的、分叉出来的不在里面。
+ * 记过的每个文件是不是已经撤回去了：现在和这个对话第一次改它之前一样，或者这个对话改的那几处都不在了——用面板撤掉的有记录，
+ * 自己改回去的按留底的内容认（piecesOf），之后别的对话又改过同一个文件也不影响。
+ * 不拿 keptWhole 里有没有来反推：脚本新建没 add 的源码、生成的表格在那里多半当产物不算，可它们还在，不能说成撤回去了。
+ * 改之前没留内容的、一时读不了的说不清，算还在；清掉了留底的、分叉出来的不在里面
  */
-export async function keptUndone(taskId: string, dir: string): Promise<Map<string, boolean>> {
+async function keptUndone(taskId: string, dir: string): Promise<Map<string, boolean>> {
   await settleKeptTurn(taskId)
   const out = new Map<string, boolean>()
-  for (const [rel, was] of await keptFirst(taskId, dir)) {
-    const now = await takeSnap(taskId, path.join(dir, rel)).then(
+  let ran: ReturnType<typeof commandsNow> | undefined
+  /** 撤完以后这一轮又用命令改了它：还没记进留底，单独问一次；问不到 P4 时说不清 */
+  const again = async (rel: string) => {
+    const cmd = await (ran ??= commandsNow(taskId))
+    return cmd.cut || cmd.files.some((f) => f.rel === rel)
+  }
+  for (const [rel, steps] of (await stepsSince(taskId, dir, '', true))?.steps ?? []) {
+    const abs = path.join(dir, rel)
+    const now = await takeSnap(taskId, abs).then(
       (s) => s ?? { gone: true as const },
       () => undefined,
     )
-    out.set(rel, !!now && sameSnap(was, now))
+    const live = steps.filter((s) => !s.undone)
+    const end = now && { abs, taskId, now, other: touchedByOther(abs, taskId) }
+    const undone =
+      (!!now && sameSnap(steps[0].from, now)) ||
+      (live.length
+        ? !!end && live.every(hasBoth) && !(await piecesOf(undefined, steps, end)).length
+        : !(await again(rel)))
+    out.set(rel, undone)
   }
   return out
+}
+
+/**
+ * 这个对话改过、现在还在的文件：「审查改动」有没有可审的、第一次评审列哪些都看这一份，两边各算各的话会派出一次没东西可看的评审。
+ * 清单和消息里有工具调用的、留底里记过的都算上（撤销那一轮时没有留底、没动的不在清单里），减去撤回去了的；
+ * 留底里没有的（分叉出来的对话、清掉了）看消息里记的。more 是另外要算上的，例如这一轮命令刚改的
+ */
+export async function keptLeft(task: SinceTask, dir: string, more: Iterable<string> = []) {
+  const undone = await keptUndone(task.id, dir)
+  const own = new Set([...ownFiles(task, dir), ...more, ...undone.keys()])
+  for (const f of undoneFiles(task, dir)) if (!undone.has(f)) undone.set(f, true)
+  return { left: [...own].filter((f) => !undone.get(f)), undone: [...undone.keys()].filter((f) => undone.get(f)) }
 }
 
 /**
@@ -211,6 +271,10 @@ async function changesFrom(
   const now = async (rel: string): Promise<Snap> =>
     (await takeSnap(task.id, path.join(dir, rel))) ?? { gone: true as const }
   const others = (rel: string) => touchedByOther(path.join(dir, rel), task.id, since)
+  const end = (rel: string, to: Snap, other: boolean): End => ({
+    ...{ abs: path.join(dir, rel), taskId: task.id },
+    ...{ now: to, other },
+  })
 
   const hand = handmade(task, dir)
   /** 编辑工具改过的：一定算。值是接起来的几段 */
@@ -221,14 +285,16 @@ async function changesFrom(
   for (const [rel, steps] of kept.steps) {
     const mine = steps.filter((s) => !isCommand(s))
     if (mine.length < steps.length && !byCommand.has(rel)) byCommand.set(rel, { rel })
-    if (!mine.length) continue
     // 验收过的：之前的样子已经收下了，从那之后第一次动它算起
-    const pieces = piecesOf(o.accepted ? undefined : o.then[rel], mine, await now(rel), others(rel))
+    const from = o.accepted ? undefined : o.then[rel]
+    // 都用面板撤掉了的不算；撤完又用命令改过的，下面按命令改的算
+    if (!from && mine.every((s) => s.undone)) continue
+    const pieces = await piecesOf(from, mine, end(rel, await now(rel), others(rel)))
     ;(hand.has(rel) && !mine.every((s) => s.cmd) ? tool : loose).set(rel, pieces)
   }
   for (const [rel, from] of Object.entries(o.then)) {
     if (tool.has(rel) || loose.has(rel) || (o.accepted && !byCommand.has(rel)) || others(rel)) continue
-    loose.set(rel, piecesOf(from, [], await now(rel), false))
+    loose.set(rel, await piecesOf(from, [], end(rel, await now(rel), false)))
   }
   /** 命令改的、评审那时还没碰过：新建的知道原来没有，别的不知道改之前什么样 */
   const blank = new Set<string>()
@@ -247,7 +313,7 @@ async function changesFrom(
   for (const rel of doubtful) {
     if (!counts(rel)) continue
     const f = await changeOf(task.id, rel, loose.get(rel)!, blank.has(rel) ? 'command' : undefined)
-    const seen = kept.steps.get(rel)?.some((s) => !s.cmd && !isCommand(s))
+    const seen = kept.steps.get(rel)?.some((s) => !s.cmd && !s.undone && !isCommand(s))
     files.push({ ...f, ...(!seen && { loose: true }) })
   }
   return { files, ...(cmd.unsure ? { blind: true } : {}) }
