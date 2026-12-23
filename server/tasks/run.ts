@@ -396,31 +396,13 @@ export function createRun(sc: TasksScope) {
     // 用户发了新消息：上一轮已经全部做完的 CLI 待办收起，不再一直挂着「待办已完成」
     if (!m.panel && !m.child && !m.peer) next.todos = settledTodos(next.todos)
     if (freshChance(m)) sc.resetNudge(next.id)
-    // 父对话、其他对话发来的：交给 CLI 的那份前面写明来源（见 sourceHeader），对话里记的原文不变
-    const head = m.panel ? '' : sourceHeader({ peer: m.peer })
-    const raw = await expandForWorkflow(next, m.text)
-    const expanded = head ? head + (raw || m.text) : raw
-    dropEndNotes(next)
-    // 已完成的子对话又被继续：重新算进行中，这次的改动要再合一次才算完成
-    if (next.parentTaskId && next.resolved) {
-      next.resolved = false
-      // 一律用 --resume 接回原会话，不管上下文多大（用户 2026-10-31 定的，取代 ADR 0007 的「上下文大就开新会话带摘要」）
-      // 又要接着做：再完成一次时该重新上报父对话
-      sc.reportedDone.delete(id)
-      sc.mergeNudged.delete(id)
-    }
-    // 请过收尾又开始干活：收尾请求作废，做完要重新请求
-    dropWrapRequest(sc, next, !!m.panel)
     // 这条消息新记进对话时一并记下交付方式和独立分支的改动情况：界面读它就能说清「已排到下一轮」「N 个文件未提交」。
     // 页面上发的消息（带 messageId）排到这里就是马上交给 CLI（start 在后面），先记成 wait，
-    // 界面从「待认领」改成「已交给 CLI」；启动失败时再改成 lost（见下面的 catch）。
+    // 界面从「待认领」改成「已交给 CLI」；没交出去时再改成 lost（见下面的 catch）。
     // 面板推给对话的消息（panel / child / peer、内部补发的）不画在用户气泡上，不记交付方式
     const how = m.delivery ?? (m.messageId ? 'wait' : undefined)
-    const stamp = {
-      ...(how ? { delivery: { how, at: new Date().toISOString() } } : {}),
-      ...(m.worktree ? { worktree: m.worktree } : {}),
-    }
-    const newMessage = () => ({
+    let expanded = ''
+    const newMessage = (sent = how): TaskMessage => ({
       id: m.messageId ?? randomUUID(),
       role: m.panel ? ('system' as const) : ('user' as const),
       agentId: '',
@@ -433,47 +415,61 @@ export function createRun(sc: TasksScope) {
       ...(expanded ? { prompt: expanded } : {}),
       tools: [],
       ...(m.attachments.length ? { attachments: m.attachments } : {}),
-      ...stamp,
+      ...(sent ? { delivery: { how: sent, at: new Date().toISOString() } } : {}),
+      ...(m.worktree ? { worktree: m.worktree } : {}),
       at: new Date().toISOString(),
     })
-    // 独立分支的工作区被回收后又被继续：先建回来，附件落盘和这一轮执行才有目录
-    const project = next.projectId ? await sc.deps.projects.get(next.projectId) : null
-    const restoreErr = project ? await sc.restoreWorktree(next, project) : ''
-    if (restoreErr) {
-      taskLog(id, '独立分支没建起来，消息没交出去', { messageId: m.messageId, error: restoreErr })
-      // 独立分支没建起来，这一轮没跑：这条消息没能交给 CLI，不能标成「已交给 CLI」
-      if (!m.recorded) next.messages.push({ ...newMessage(), delivery: { how: 'lost', at: new Date().toISOString() } })
-      sc.recordWorktreeError(next, restoreErr)
-      await sc.store.update(id, next)
-      sc.release(entry)
-      return next
-    }
-    // 附件拷进这个对话的对话目录，交给 Agent 的是这一份（对话里显示、导出仍用原来的那份）
-    const placed = m.placed ?? (await sc.placeInTask(next, m.attachments))
-    const message = m.recorded ? undefined : newMessage()
-    if (message) next.messages.push(message)
-    taskLog(id, '新开一轮', {
-      messageId: m.messageId,
-      recorded: m.recorded || undefined,
-      panel: m.panel,
-      delivery: how,
-    })
+    let message: TaskMessage | undefined
+    // 占到执行位以后哪一步出错都要走到下面的 catch：漏在外面的话执行位一直占着，对话显示正在执行、再发什么都被拒
     try {
-      return await start(
-        entry,
-        withAttachments(m.prompt || expanded || m.text, placed),
-        false,
-        await sc.deps.agents.list(),
-      )
+      // 父对话、其他对话发来的：交给 CLI 的那份前面写明来源（见 sourceHeader），对话里记的原文不变
+      const head = m.panel ? '' : sourceHeader({ peer: m.peer })
+      const raw = await expandForWorkflow(next, m.text)
+      expanded = head ? head + (raw || m.text) : raw
+      dropEndNotes(next)
+      // 已完成的子对话又被继续：重新算进行中，这次的改动要再合一次才算完成
+      if (next.parentTaskId && next.resolved) {
+        next.resolved = false
+        // 一律用 --resume 接回原会话，不管上下文多大（用户 2026-10-31 定的，取代 ADR 0007 的「上下文大就开新会话带摘要」）
+        // 又要接着做：再完成一次时该重新上报父对话
+        sc.reportedDone.delete(id)
+        sc.mergeNudged.delete(id)
+      }
+      // 请过收尾又开始干活：收尾请求作废，做完要重新请求
+      dropWrapRequest(sc, next, !!m.panel)
+      // 独立分支的工作区被回收后又被继续：先建回来，附件落盘和这一轮执行才有目录
+      const project = next.projectId ? await sc.deps.projects.get(next.projectId) : null
+      const restoreErr = project ? await sc.restoreWorktree(next, project) : ''
+      if (restoreErr) {
+        taskLog(id, '独立分支没建起来，消息没交出去', { messageId: m.messageId, error: restoreErr })
+        // 独立分支没建起来，这一轮没跑：这条消息没能交给 CLI，不能标成「已交给 CLI」
+        if (!m.recorded) next.messages.push(newMessage('lost'))
+        sc.recordWorktreeError(next, restoreErr)
+        await sc.store.update(id, next)
+        sc.release(entry)
+        return next
+      }
+      // 附件拷进这个对话的对话目录，交给 Agent 的是这一份（对话里显示、导出仍用原来的那份）
+      const placed = m.placed ?? (await sc.placeInTask(next, m.attachments))
+      if (!m.recorded) next.messages.push((message = newMessage()))
+      taskLog(id, '新开一轮', {
+        messageId: m.messageId,
+        recorded: m.recorded || undefined,
+        panel: m.panel,
+        delivery: how,
+      })
+      const text = withAttachments(m.prompt || expanded || m.text, placed)
+      return await start(entry, text, false, await sc.deps.agents.list())
     } catch (e) {
       taskLog(id, '新开一轮启动失败', { messageId: m.messageId, error: e as Error })
-      // 启动失败：这条消息没交给 CLI，别让对话里一直写着「已交给 CLI」「接着处理」（执行中的状态 start 自己还原）
-      const mine = next.messages.find((x) => x.id === (m.messageId ?? '') && x.delivery)
-      if (mine) mine.delivery = { how: 'lost', at: new Date().toISOString() }
+      // 没交给 CLI：用户发的留在对话里标「没送出去」，排着的那条也别再写着「接着处理」（执行中的状态 start 自己还原）。
+      // 面板替别人说的不留半截：调用方会报错或者重试，留着的话重试一次就多一条
+      const keep = m.messageId && !m.recorded ? (message ?? newMessage()) : undefined
+      if (keep) keep.delivery = { how: 'lost', at: new Date().toISOString() }
+      undo([message?.id ?? '', keep?.id ?? ''])
+      if (keep) next.messages.push(keep)
       if (q) markHeld(next.messages, [q], 'lost')
-      if (mine || q) await sc.store.update(id, next).catch(() => {})
-      // 面板替别人说的：调用方会报错或者重试，对话里不留半截（留着的话重试一次就多一条）
-      else undo(message && [message.id])
+      if (keep || q) await sc.store.update(id, next).catch(() => {})
       sc.release(entry)
       throw e
     }

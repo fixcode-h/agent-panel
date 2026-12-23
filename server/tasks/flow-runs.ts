@@ -72,9 +72,10 @@ export function createFlowRuns(sc: TasksScope) {
   /** 在后台跑一轮：和子对话一样立刻开始，不按并发上限排队；出错记在运行上 */
   async function runTurn(tk: Task, agents?: Agent[], resume = false) {
     try {
+      // 先读角色再占执行位：占了以后才读不出来的话没人让位，这次运行一直显示在跑、再点继续也没反应
+      const list = agents ?? (await sc.deps.agents.list())
       const got = sc.reserve(tk)
       if (!got.fresh) return
-      const list = agents ?? (await sc.deps.agents.list())
       await sc.start(got.value, tk.flowRun?.input || tk.title, !resume, list, undefined, resume)
       await got.value.done
     } catch (e) {

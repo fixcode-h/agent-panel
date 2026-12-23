@@ -10,6 +10,7 @@ import { settleBefore } from '../../helpers.ts'
 import { taskChanges } from '../../../own-changes.ts'
 import { t } from '../../../../shared/i18n.ts'
 import type { TasksScope } from '../../scope.ts'
+import type { Live } from '../../types.ts'
 import { forkedTask, rewoundTask, userMessageIndex } from '../../../../shared/restore/rewind.ts'
 import { readTask } from '../../read.ts'
 import { keepTurn } from '../../slot.ts'
@@ -166,34 +167,43 @@ export function historyRoutes(s: TasksScope): Hono {
     // 占执行位放在检查目录这些 await 之前：两条「审查」请求不会各自通过检查再各启动一遍
     const got = s.reserve(task)
     if (!got.fresh) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
-    const entry = got.value
-    const body = (await c.req.json().catch(() => ({}))) as { base?: string }
-    const agents = await s.deps.agents.list()
-    // 没开起来就把这句拿掉：执行位和存储是同一份任务，留着的话对话里会多一句没人处理的「审查改动」
-    const run = async (text: string, op?: Parameters<typeof s.start>[4]) => {
-      const undo = keepTurn(entry.task, [])
-      const own = randomUUID()
-      const at = new Date().toISOString()
-      entry.task.messages.push({ id: own, role: 'user', agentId: '', step: '', text, tools: [], at })
-      try {
-        return c.json(await s.start(entry, text, false, agents, op))
-      } catch (e) {
-        undo([own])
-        s.release(entry)
-        throw e
-      }
+    try {
+      return await reviewTurn(s, c, got.value)
+    } catch (e) {
+      s.release(got.value)
+      throw e
     }
-    // 全能对话（shared/parent-modes）：审查是用户分配的一个评审子对话（中档模型、只读），不在主对话里就地审查。
-    // 按用户打的「/review」当普通消息发，展开成「用户分配」一节（shared/commands.ts），主对话据此开子对话
-    if (parentModeOf(agents.find((a) => a.id === entry.task.agentId)).delegate === 'explicit')
-      return run(`/review${body.base ? ` ${body.base}` : ''}`)
-    const target = body.base ? { type: 'base' as const, branch: body.base } : { type: 'uncommitted' as const }
-    if (!(await s.taskDir(task)) || (await gitNumstat(await s.taskDir(task), '').catch(() => null)) === null) {
-      s.release(entry)
-      return s.bad(c, t('项目不是 git 仓库，没法审查改动'))
-    }
-    const text = body.base ? t('审查相对 {branch} 的改动', { branch: body.base }) : t('审查还没提交的改动')
-    return run(text, { kind: 'review', target })
   })
   return app
+}
+
+/** 占到执行位以后开审查的一轮：哪一步抛错都由上面让出执行位，不然对话一直显示正在执行 */
+async function reviewTurn(s: TasksScope, c: Context, entry: Live) {
+  const { task } = entry
+  const body = (await c.req.json().catch(() => ({}))) as { base?: string }
+  const agents = await s.deps.agents.list()
+  // 没开起来就把这句拿掉：执行位和存储是同一份任务，留着的话对话里会多一句没人处理的「审查改动」
+  const run = async (text: string, op?: Parameters<typeof s.start>[4]) => {
+    const undo = keepTurn(task, [])
+    const own = randomUUID()
+    const at = new Date().toISOString()
+    task.messages.push({ id: own, role: 'user', agentId: '', step: '', text, tools: [], at })
+    try {
+      return c.json(await s.start(entry, text, false, agents, op))
+    } catch (e) {
+      undo([own])
+      throw e
+    }
+  }
+  // 全能对话（shared/parent-modes）：审查是用户分配的一个评审子对话（中档模型、只读），不在主对话里就地审查。
+  // 按用户打的「/review」当普通消息发，展开成「用户分配」一节（shared/commands.ts），主对话据此开子对话
+  if (parentModeOf(agents.find((a) => a.id === task.agentId)).delegate === 'explicit')
+    return run(`/review${body.base ? ` ${body.base}` : ''}`)
+  const target = body.base ? { type: 'base' as const, branch: body.base } : { type: 'uncommitted' as const }
+  if (!(await s.taskDir(task)) || (await gitNumstat(await s.taskDir(task), '').catch(() => null)) === null) {
+    s.release(entry)
+    return s.bad(c, t('项目不是 git 仓库，没法审查改动'))
+  }
+  const text = body.base ? t('审查相对 {branch} 的改动', { branch: body.base }) : t('审查还没提交的改动')
+  return run(text, { kind: 'review', target })
 }
