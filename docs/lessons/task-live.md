@@ -1,5 +1,5 @@
 ---
-paths: shared/live/task-live.ts, server/tasks/live.ts, server/tasks/page-feed.ts, web/src/lib/live/store.ts, web/src/lib/live/events.ts, web/src/lib/live/page-stream.ts, server/page-events.ts, server/tasks/push/**, web/src/lib/live/task-watch.ts, web/src/lib/task-stream.ts
+paths: shared/live/task-live.ts, shared/live/task-row.ts, server/tasks/live.ts, server/tasks/page-feed.ts, web/src/lib/live/store.ts, web/src/lib/live/events.ts, web/src/lib/live/page-stream.ts, server/page-events.ts, server/tasks/push/**, web/src/lib/live/task-watch.ts, web/src/lib/task-stream.ts
 ---
 
 # 对话的运行时状态（TaskLive）和全局事件流

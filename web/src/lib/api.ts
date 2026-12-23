@@ -119,7 +119,7 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
 let tasksEtag = ''
 
 /**
- * 任务列表：有任务在跑时每 2.5 秒拉一次，带上上次的 ETag。
+ * 任务列表：有任务在跑时几秒拉一次，带上上次的 ETag。
  * 返回 null 表示服务端说「没变」（304），调用方保持现有列表不动
  */
 const allTasks = async (): Promise<Task[] | null> => {

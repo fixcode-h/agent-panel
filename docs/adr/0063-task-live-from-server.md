@@ -14,6 +14,7 @@
 2. **交给页面的任务都带 `live`**：列表、详情、实时推送、全局事件流都经 `liveOf` / `withLive`；`server/tasks/index.ts` 的中间件给漏带的 JSON 响应补上。运行时字段从 `TaskData` 里去掉，`NOT_STORED_FIELDS` 写盘前剥掉，旧文件里存过的由数据迁移清掉。
 3. **页面只读 live**：`web/src/lib/api.ts` 和 `task-stream.ts` 拿到响应就把 `live` 取下放进 `web/src/lib/live/store.ts`，组件经 `useLive` / `useLiveOf` / `useLiveById` 读，判断用 `liveWord` / `liveBusy` / `liveActive` / `liveDot` 等。web/src 里（演示后端除外）不再调 `taskState` 一类，`scripts/rules-check.mjs` 第 22 条拦。
 4. **全局事件流**：服务端每秒比一次顶层对话的列表指纹和 live（`server/tasks/page-feed.ts`，有页面连着才比），列表变了推 `tasks`（页面带 ETag 重新拉一次列表），live 变了只推变了的那几个。页面连不上 5 秒以上才退回旧的 2.5 秒轮询。
+   - 对话在输出时更新时间每秒都变（2026-12-23）：只有更新时间变时最密 3 秒推一次 `tasks`（带 `minor`），在后台的页面收到只记一笔、回到前台再拉；状态、标题、新的一轮、等确认的请求、增删变了照旧马上推，后台页面也马上拉，系统通知靠它。什么算「变了」只写在 `shared/live/task-row.ts`，服务端和页面用同一份。
    - 挂在已有的页面事件流 `/api/app/events` 上（`server/page-events.ts` 的 `addPageFeed`），页面只开这一条（`web/src/lib/live/page-stream.ts` 按引用计数共用）。
    - 放弃：单开 `/api/events`。浏览器对同一地址最多 6 条 HTTP/1.1 连接、所有标签页共用，每个页面多占一条，多开几个标签页普通请求就全在排队。
 5. **一个页面只有一条常驻连接，打开着的对话的实时推送也在上面**（2026-12-23）。以前对话推送另开 `/api/tasks/:id/events`，每个对话页两条，开到第三个标签页整个面板卡死。

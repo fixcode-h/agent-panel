@@ -77,19 +77,24 @@ export function registerListRoutes(s: TasksScope) {
     // 子对话的计数在这里现扫一遍再传进去，不读 1 秒缓存：子对话刚开始一轮、很快又做完时，
     // 缓存里可能还是开始前那份，列表就看不到父对话在跑（e2e 04-subagents 在 CI 上撞到过）
     const kids = childCountsScan(all, { active: s.childActive, cliAlive: (k) => taskCliAlive(k.id) })
-    let list = await Promise.all(all.map(async (t) => taskSummary({ ...t, live: await s.liveOf(t, kids) })))
     // 子对话不进入项目列表：按 parentId 查询时才返回它们。
     // 父对话名下的工作流运行（不是对话，见 shared/flow/run.ts）也不进：按 owner 查询时返回某个父对话名下的运行（父对话的工作流栏用）；
     // 直接经接口建的独立运行没有父对话，照常列
     const parent = c.req.query('parentId')
     const owner = c.req.query('owner')
-    list = owner
-      ? list.filter((t) => t.flowRun?.owner === owner)
-      : parent
-        ? list.filter((t) => t.parentTaskId === parent)
-        : list.filter((t) => !t.parentTaskId && !t.flowRun?.owner)
-    const body = JSON.stringify(pid ? list.filter((t) => t.projectId === pid) : list)
-    // 列表每 2.5 秒被拉一次（有任务在跑时）：内容没变就回 304，前端不用重新序列化、侧栏不用重渲染。
+    const wanted = (t: Task) =>
+      (owner
+        ? t.flowRun?.owner === owner
+        : parent
+          ? t.parentTaskId === parent
+          : !t.parentTaskId && !t.flowRun?.owner) &&
+      (!pid || t.projectId === pid)
+    // 先挑出要列的再算摘要：子对话往往比顶层对话多几倍，以前全部算完再丢掉大半
+    const list = await Promise.all(
+      all.filter(wanted).map(async (t) => taskSummary({ ...t, live: await s.liveOf(t, kids) })),
+    )
+    const body = JSON.stringify(list)
+    // 有对话在跑时每个页面几秒拉一次：内容没变就回 304，前端不用重新序列化、侧栏不用重渲染。
     // 指纹直接算最终响应体：摘要字段多，挑几个字段拼容易漏（改了名、换了摘要却不刷新列表）
     const etag = `"${createHash('sha1').update(body).digest('base64url')}"`
     c.header('ETag', etag)

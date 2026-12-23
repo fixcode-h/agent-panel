@@ -2,6 +2,7 @@ import type { Task } from '../../shared/schema.ts'
 import { taskDeleted } from '../../shared/task.ts'
 import type { TaskLive } from '../../shared/live/task-live.ts'
 import type { ChangedSignal } from '../../shared/live/changed.ts'
+import { taskRowKey, type TasksChanged } from '../../shared/live/task-row.ts'
 import { log } from '../log.ts'
 import type { PageFeed } from '../page-events.ts'
 import type { TasksScope } from './scope.ts'
@@ -12,15 +13,23 @@ import { taskCliAlive } from '../exec/process.ts'
 const EVENTS_TICK_MS = 1000
 /** 同一个父对话「子对话变了」最密多久通知一次：以前子对话栏在跑时 4 秒问一次 */
 const CHILDREN_EVERY_MS = 3000
+/**
+ * 列表里只有更新时间变了时，最密多久让页面重拉一次：有对话在输出时每秒都变，对话多的时候一份列表有上兆，
+ * 每个页面每秒拉一次、解析一次，而页面上看得到的只是「刚刚」。状态、标题、增删这些变了照旧马上通知
+ */
+const TOUCHED_EVERY_MS = 3000
 
 /**
- * 一次比较的结果：列表的指纹（变了页面就重新拉列表）和每个顶层对话的 live。
+ * 一次比较的结果：列表的两份指纹（变了页面就重新拉列表）和每个顶层对话的 live。
  * 只算顶层对话：侧栏、项目首页、标签页计数只列它们；子对话的 live 由打开的对话页各自的推送带。
  * 另外两份指纹给以前靠页面轮询的数据用（变了只发一条「重取」通知，shared/live/changed.ts）：
  * 父对话名下的工作流运行（按父对话分）、用户报的 Bug
  */
 interface Snapshot {
-  list: string
+  /** 每一行除更新时间以外的样子（shared/live/task-row.ts）：变了马上通知 */
+  rows: string
+  /** 每一行的更新时间：只有它变时放慢通知 */
+  touched: string
   lives: Map<string, string>
   /** 父对话 id → 它名下工作流运行的指纹 */
   runs: Map<string, string>
@@ -31,7 +40,7 @@ interface Snapshot {
 
 /**
  * 全局事件流（重构文档第 8 条）：挂在页面事件流 /api/app/events 上（server/page-events.ts，一个页面只开一条），推
- * - `tasks`：任务列表变了（新建、删除、改名、状态、更新时间），页面重新拉一次列表（带 ETag）；
+ * - `tasks`：任务列表变了（新建、删除、改名、状态），页面重新拉一次列表（带 ETag）；只有更新时间变时几秒一次；
  * - `live`：顶层对话的运行时状态变了（server/tasks/live.ts 算的 TaskLive），只发变了的那几个；
  * - `changed`：名下的工作流运行、Bug 列表、子对话列表变了，页面里用到的地方重取（以前各自 3 秒 / 4 秒 / 15 秒轮询）。
  * 以前列表靠有任务在跑时每 2.5 秒轮询一次，进程退出、后台命令结束这类不改任务本身的变化要等下一次轮询。
@@ -49,7 +58,8 @@ export function createTaskFeed(s: TasksScope): PageFeed {
   async function snapshot(): Promise<Snapshot> {
     const every = (await s.store.list()).filter((t) => !taskDeleted(t)).map((t) => freshTask(s, t))
     const all = every.filter((t) => !t.parentTaskId && !t.flowRun?.owner)
-    const list = all.map(listKey).join('\n')
+    const rows = all.map(taskRowKey).join('\n')
+    const touched = all.map((t) => t.updatedAt).join('\n')
     const lives = new Map<string, string>()
     for (const t of all) lives.set(t.id, JSON.stringify(await s.liveOf(t)))
     const runs = new Map<string, string>()
@@ -71,7 +81,7 @@ export function createTaskFeed(s: TasksScope): PageFeed {
       const p = t.parentTaskId
       if (p) kids.set(p, `${kids.get(p) ?? ''}${listKey(t)}|${taskCliAlive(t.id) ? 1 : 0}|${s.pendingJobs(t.id)}\n`)
     }
-    return { list, lives, runs, bugs: bugs.join('\n'), kids }
+    return { rows, touched, lives, runs, bugs: bugs.join('\n'), kids }
   }
 
   async function tick() {
@@ -85,7 +95,8 @@ export function createTaskFeed(s: TasksScope): PageFeed {
       const changed: Record<string, TaskLive> = {}
       for (const [id, l] of now.lives) if (prev.lives.get(id) !== l) changed[id] = JSON.parse(l) as TaskLive
       const events: FeedEvent[] = []
-      if (now.list !== prev.list) events.push(['tasks', {}])
+      const list = listChange(prev, now)
+      if (list) events.push(['tasks', list])
       if (Object.keys(changed).length) events.push(['live', changed])
       // 运行没了（删掉、换了父对话）也算变：两边的父对话都要重取
       const owners = [...new Set([...now.runs.keys(), ...prev.runs.keys()])].filter(
@@ -103,6 +114,21 @@ export function createTaskFeed(s: TasksScope): PageFeed {
     } finally {
       ticking = false
     }
+  }
+
+  /** 上次让页面重拉列表的时刻 */
+  let listSentAt = 0
+  /** 列表要不要让页面重拉。更新时间还没到时候的把旧的留在 now 里，下一次比较仍然算变，不会漏掉最后一次 */
+  function listChange(prev: Snapshot, now: Snapshot): TasksChanged | null {
+    const minor = now.rows === prev.rows
+    if (minor && now.touched === prev.touched) return null
+    const at = Date.now()
+    if (minor && at - listSentAt < TOUCHED_EVERY_MS) {
+      now.touched = prev.touched
+      return null
+    }
+    listSentAt = at
+    return { minor }
   }
 
   /** 每个父对话上次通知「子对话变了」的时刻 */
@@ -182,6 +208,8 @@ function outbox(send: Parameters<PageFeed>[0]): Outbox {
 
 function mergeEvent(event: string, old: unknown, now: unknown) {
   if (event === 'live') return { ...(old as object), ...(now as object) }
+  // 攒下的里面有一次不只是更新时间变，就得马上拉
+  if (event === 'tasks') return { minor: (old as TasksChanged).minor && (now as TasksChanged).minor }
   if (event !== 'changed') return now
   const [a, b] = [old as ChangedSignal, now as ChangedSignal]
   // 有一边没限定 key 就是整类都要重取
@@ -189,18 +217,5 @@ function mergeEvent(event: string, old: unknown, now: unknown) {
   return { ...b, keys: [...new Set([...a.keys, ...b.keys])] }
 }
 
-/** 列表里一行的指纹：这些变了侧栏就要重新拉列表（标题、状态、归档、置顶、更新时间……） */
-const listKey = (t: Task) =>
-  [
-    t.id,
-    t.updatedAt,
-    t.status,
-    t.working ? 1 : 0,
-    t.awaitingUser ? 1 : 0,
-    t.prewarming ? 1 : 0,
-    t.archived ? 1 : 0,
-    t.pinned ? 1 : 0,
-    t.projectId,
-    t.title,
-    t.turnSeenAt,
-  ].join('|')
+/** 子对话栏、Bug 列表的一行：更新时间变了也算（各自另有节流） */
+const listKey = (t: Task) => `${taskRowKey(t)}|${t.updatedAt}`
