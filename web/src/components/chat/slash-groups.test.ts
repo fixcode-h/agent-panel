@@ -42,6 +42,29 @@ test('打了字就在全部命令里找：收着的也搜得到，开头对上�
   assert.ok(l.includes('my-release'))
 })
 
+test('↑↓ 的顺序就是显示的顺序：同一组的行挨在一起，有开头对上的组排前面，组里也是开头对上的在前', () => {
+  const mixed: SlashItem[] = [
+    { name: 'code-review-lite', description: '', group: 'skill' },
+    { name: 'my-release', description: '', group: 'command' },
+    { name: 'repo-map', description: '', group: 'skill' },
+    { name: 'tool:release', description: '', group: 'tool' },
+  ]
+  const at = (kw: string) => slashRows({ builtin, others: mixed, kw, recent: new Set(), expanded: false })
+  for (const kw of ['', 're', 'my', 'e']) {
+    const g = at(kw).map((x) => x.group)
+    // 每组只出现一段：页面按组画，断成两段的话按 ↓ 会跳到别的组再跳回来
+    assert.equal(g.filter((x, i) => x !== g[i - 1]).length, new Set(g).size, `「${kw}」${g.join(' ')}`)
+  }
+  const skills = at('re').filter((x) => x.group === 'skill')
+  assert.deepEqual(names(skills), ['repo-map', 'code-review-lite'])
+  // 自己的命令开头对上、内置的只是中间含着：回车选中的还是开头对上的那条
+  assert.equal(
+    slashRows({ builtin, others: mixed, kw: 'repo', recent: new Set(), expanded: false })[0].name,
+    'repo-map',
+  )
+  assert.equal(at('my')[0].name, 'my-release')
+})
+
 test('近期：30 天内、最多 6 条，只记收在「更多」里的内置命令', () => {
   let used = noteUsed({ old: now - 40 * DAY }, '/commit 顺便改下标题', now)!
   assert.deepEqual(used, { commit: now })

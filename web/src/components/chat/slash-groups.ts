@@ -48,7 +48,16 @@ export function noteUsed(used: SlashUsed, text: string, now: number): SlashUsed 
   return { ...Object.fromEntries(live), [cmd.name]: now }
 }
 
-/** 菜单里能用 ↑↓ 选的行，顺序就是显示的顺序；group 是 more 的那一行是「更多」的展开按钮 */
+/** 各组从上到下的顺序 */
+const ORDER: SlashItem['group'][] = ['builtin', 'rest', 'more', 'command', 'skill', 'tool']
+
+/** 同一组的行挪到一起（组里保持原来的顺序）：菜单按组画，行的顺序断开的话按 ↓ 会跨组来回跳。lead 对上的那几组排在前面 */
+function inGroups(rows: SlashItem[], lead: (x: SlashItem) => boolean = () => false): SlashItem[] {
+  const list = ORDER.map((g) => rows.filter((x) => x.group === g))
+  return [...list.filter((l) => l.some(lead)), ...list.filter((l) => !l.some(lead))].flat()
+}
+
+/** 菜单里能用 ↑↓ 选的行，顺序就是显示的顺序，同一组的都挨着；group 是 more 的那一行是「更多」的展开按钮 */
 export function slashRows(o: {
   builtin: SlashItem[]
   others: SlashItem[]
@@ -58,14 +67,13 @@ export function slashRows(o: {
   /** 「更多」展开着 */
   expanded: boolean
 }): SlashItem[] {
-  if (o.kw)
-    return (
-      [...o.builtin, ...o.others]
-        .filter((x) => x.name.toLowerCase().includes(o.kw))
-        // 名字开头就对上的排在前面，同组的保持原来的顺序
-        .sort((a, b) => Number(!a.name.toLowerCase().startsWith(o.kw)) - Number(!b.name.toLowerCase().startsWith(o.kw)))
-        .slice(0, 80)
-    )
+  if (o.kw) {
+    const starts = (x: SlashItem) => x.name.toLowerCase().startsWith(o.kw)
+    const hit = [...o.builtin, ...o.others].filter((x) => x.name.toLowerCase().includes(o.kw))
+    // 名字开头就对上的排在前面，同组的保持原来的顺序
+    hit.sort((a, b) => Number(!starts(a)) - Number(!starts(b)))
+    return inGroups(hit, starts).slice(0, 80)
+  }
   const common = o.builtin.filter((x) => x.panel || o.recent.has(x.name))
   const rest = o.builtin.filter((x) => !common.includes(x)).map((x): SlashItem => ({ ...x, group: 'rest' }))
   const more: SlashItem[] = !rest.length
@@ -73,5 +81,5 @@ export function slashRows(o: {
     : o.expanded
       ? rest
       : [{ name: '', hint: String(rest.length), description: rest.map((x) => `/${x.name}`).join(' '), group: 'more' }]
-  return [...common, ...more, ...o.others].slice(0, 80)
+  return [...common, ...more, ...inGroups(o.others)].slice(0, 80)
 }

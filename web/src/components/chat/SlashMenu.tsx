@@ -247,15 +247,17 @@ export function useSlashMenu({
     return true
   }
 
-  const groups: { id: Item['group']; label: string; icon: typeof Terminal }[] = [
+  const groups: Record<Item['group'], { label: string; icon: typeof Terminal }> = {
     // 还没打字时内置命令分「常用」和「更多」；打了字是在全部里找，合成一组
-    { id: 'builtin', label: kw ? t('内置命令') : t('常用命令'), icon: SquareSlash },
-    { id: 'rest', label: t('更多命令'), icon: SquareSlash },
-    { id: 'more', label: '', icon: ChevronRight },
-    { id: 'command', label: t('自定义命令'), icon: Terminal },
-    { id: 'skill', label: t('Skill'), icon: BookOpen },
-    { id: 'tool', label: t('自建工具'), icon: Hammer },
-  ]
+    builtin: { label: kw ? t('内置命令') : t('常用命令'), icon: SquareSlash },
+    rest: { label: t('更多命令'), icon: SquareSlash },
+    more: { label: '', icon: ChevronRight },
+    command: { label: t('自定义命令'), icon: Terminal },
+    skill: { label: t('Skill'), icon: BookOpen },
+    tool: { label: t('自建工具'), icon: Hammer },
+  }
+  // 组的先后也跟着 items 走（slashRows 已经把同一组的排在一起）：↑↓ 按 items 的顺序选，两边各排各的就会跨组乱跳
+  const order = [...new Set(items.map((x) => x.group))]
   const menu = open ? (
     <ComposerPopover ref={box} role="listbox" aria-label={t('命令')} stretch scroll>
       <div className="flex items-center gap-2 px-2.5 pt-1.5 pb-1 text-caption text-subtle">
@@ -263,11 +265,11 @@ export function useSlashMenu({
         <span>{t('↑↓ 选择，回车确认')}</span>
         {cmds === null && <Loader2 className="ml-auto h-3 w-3 animate-spin" />}
       </div>
-      {groups.map((g) => {
-        const list = items.filter((x) => x.group === g.id)
-        if (!list.length) return null
+      {order.map((id) => {
+        const g = groups[id]
+        const list = items.filter((x) => x.group === id)
         return (
-          <div key={g.id} data-group={g.id}>
+          <div key={id} data-group={id}>
             {g.label && <div className="px-2.5 pt-2 pb-0.5 text-caption font-medium text-subtle">{g.label}</div>}
             {list.map((x) => {
               const i = items.indexOf(x)
