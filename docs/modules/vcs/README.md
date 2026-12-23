@@ -4,7 +4,7 @@
 - 职责：判断目录归哪种版本管理、跑 p4 / svn（设 PWD、限流、计数、服务器没响应时短期不再等）、P4 改文件前后的签出规则、改名和删除记进 P4；面板和插件共用
 - 源码：`server/vcs/`
 - 入口：`server/vcs/detect.ts`、`server/vcs/run.ts`、`server/vcs/p4-plan.ts`、`server/vcs/p4-path.ts`、`server/vcs/tracked-files.ts`、`server/vcs/pending.ts`
-- 关键词：版本管理、detectVcs、p4 edit、p4 add、签出、changelist、P4CONFIG、vcsExec、p4WritePlan、p4Esc、文件名带 @、moveTracked、removeTracked、p4 move、p4 delete、服务器没响应、pendingChanges、待提交、已暂存
+- 关键词：版本管理、detectVcs、p4 edit、p4 add、签出、changelist、P4CONFIG、vcsExec、p4WritePlan、p4Esc、文件名带 @、moveTracked、removeTracked、p4 move、p4 delete、服务器没响应、pendingChanges、待提交、已暂存、真 P4 测试、p4d、startP4Sample、p4Reply
 - 更新：2026-12-23
 
 为什么这么定见 [ADR 0073](../../adr/0073-vcs-service.md)。
@@ -20,6 +20,8 @@
 | `server/vcs/p4-plan.ts`       | `p4WritePlan` 算出 edit / add / 已打开 / 标着删除的 / 落后资源；`p4Open` 执行 edit / add，返回没办成的原因                                                                                                                                                   |
 | `server/vcs/tracked-files.ts` | `moveTracked(from, to)`、`removeTracked(abs)`：磁盘上改名、删除，同时记成 `p4 move` / `p4 delete`（不提交）；返回没记进 P4 的原因                                                                                                                            |
 | `server/vcs/pending.ts`       | `pendingChanges(dir)`：dir 下没提交的改动，P4 按变更列表、Git 按已暂存 / 未暂存 / 未跟踪分组（契约 `shared/vcs/pending.ts`）；按版本管理种类登记提供者（`registerPendingProvider`），接 SVN 等只加一个文件（P4 在 `pending-p4.ts`、Git 在 `pending-git.ts`） |
+| `server/vcs/p4-print.ts`      | `p4Print(文件#版本, cwd)`：库里某一版的内容；没有这个文件、这一版，或那一版是删除时是 null，不是空文件                                                                                                                                                       |
+| `server/vcs/p4-why.ts`        | `p4Why(stderr)`：这条命令是不是真的失败了、一句话原因；「没有打开的文件」「不在库里」是答案，不算失败                                                                                                                                                        |
 
 `server/p4-split.ts` 的 `p4Runner`、`server/exec/vcs-run.ts` 的 `vcsRun` 是 `vcsExec` 上的两种写法（返回行文本 / 失败就抛），签名为了插件兼容保留。git 只走 `server/exec/git.ts`。
 
@@ -46,3 +48,49 @@
 - **标着删除又有新内容**（先删掉又在老位置建同名、A 改名成 B 再建一个 A）：不管的话提交时库里的文件照样被删，新内容只留在本机。`p4WritePlan` 把它列进 `edit`（同时列在 `dropped`），`p4Open` 取消删除再签出，留在原来的变更列表；改名走的，新名字那头变成单纯的新增，内容都在，历史不连着。本地没有这个文件时不替用户撤删除；库里这期间也被别人删掉了的按新文件 `add`（签出的话提交会被拒）。
 - **`-k` 只改服务器上的记录**：改名、删除都先动磁盘再用 `-k` 记，P4 连不上时磁盘操作照样成功。新位置在库里已经有文件的，`p4 move` 不肯，记成「删旧的 + 改新的」。
 - **只改大小写的改名**：不分大小写的服务器（Windows 上的常见）把两个名字当成同一个文件，记不了；`moveTracked` 返回原因，不标删除。
+- **`p4 print -q` 问不到时退出码也是 0、什么都不输出**：没有这个文件、没有这一版、那一版是删除，和「文件是空的」分不开。取内容用 `p4Print`（不带 `-q`，看有没有头一行）。
+- **`-F` 要和 `-ztag` 一起**：`have`、`opened` 这类命令单写 `-F '%path%'` 时一行都不输出、退出码 0。
+- **`p4 diff -du / -ds` 会打开用户的外部比较工具**：设了 P4DIFF（环境变量或 `p4 set`）、P4DIFFUNICODE、DIFF 的机器上都会。`vcsExec` 跑 p4 时把这几个清空，只影响面板自己跑的。
+- **连不上服务器时 stderr 第一行只有 `Perforce client error:`**：原因在后面几行，写给人看用 `p4Why`，不取第一行。
+- **「别人也打开着」在 `-ztag fstat` 里是第二层**（`... ... otherOpen0 mate@mate`、`... ... otherOpen 1`）：`parseZtag` 只认一层，读不到。所以改资源前的拦截、`vcs_status`、待提交列表里「别人也开着」一直没有生效；`server/vcs/real-p4.test.ts` 里有一条标着 todo 的用例，修不修等用户定。
+
+## 用真的 P4 测
+
+单测和端到端可以在本机临时起一个真的 p4d 来跑，不用连任何服务器：
+
+```bash
+npm run test:p4 -- --install   # 第一次：从 Perforce 官方站点下 p4 和 p4d 到 .tmp/p4（核对 SHA256），再跑单测和端到端
+npm run test:p4                # 之后
+npx tsx --test server/vcs/real-p4.test.ts     # 只跑单测
+node scripts/e2e.mjs 21-p4                    # 只跑端到端分片
+npm run test:p4 -- --record    # 重录 server/vcs/fixtures/p4-replies.json
+```
+
+- **没有 p4d 就是没测**：单测汇总、端到端汇总都写「跳过，这次没有测」和原因，`npm run test:p4` 直接失败。p4d 按 `AGENT_PANEL_E2E_P4_BIN`（目录）、`.tmp/p4`、PATH 的顺序找，支持 2024.1–2025.x（2026 起的要先设密码，没做），在 Linux / macOS / WSL 里跑。
+- **CI**：平时的「检查」里没有 p4d。`.github/workflows/real-p4.yml` 在改到 P4 相关代码时跑一次、每天定时跑一次主干：测试没过标红；推送触发的那次下载不成不标红，只在运行页写明没测。
+- **不碰本机的 P4**：只听 127.0.0.1，数据在系统临时目录，用完停掉删掉；本机的 `P4PORT` 这些设置不带进去。
+
+写用例用 `server/vcs/fixtures/real-p4.ts`：
+
+```ts
+import { noP4, startP4Sample } from './fixtures/real-p4.ts'
+
+test('……', { skip: noP4 }, async () => {
+  const { p4, me, mate, project } = await startP4Sample()
+  try {
+    // me 是我的工作区、mate 是同事的，都同步到同一版；project 是 me 里的 Game/ 目录，当项目目录用
+    mate.submit({ 'Game/Source/Hero.cpp': 'int Hp = 1;\n' }, '同事先提交') // 我这边就落后了
+    me.must(['edit', me.at('Game/Script/main.lua')]) // 直接跑 p4，出错就抛；me.p4() 不抛
+    me.opened() // { 'Game/Script/main.lua': 'edit' }，在某个 changelist 里的写成 'edit@12'
+  } finally {
+    await p4.stop()
+  }
+})
+```
+
+- 样例（`P4_SAMPLE`）有 C++、Lua、假的 `.uasset`（二进制）、名字带中文和 `@ # %` 的、名字带「 - 」的、CRLF 的、一个不设只读的。要空库自己搭用 `startP4()` + `p4.workspace(名字)`；`{ nocase: true }` 是不分大小写的服务器（Windows 上的 p4d 都是）。
+- 被测的代码跑 p4 时要用 `p4.env` 里的 PATH 和 P4 变量：单测参照 `real-p4.test.ts` 开头的 `before`（先去掉本机自己的 P4 设置），端到端参照 `scripts/e2e/21-p4.mjs`。`p4.calls()` 是它跑过的命令，看有没有多跑、跑没跑不该跑的（sync、submit）。
+- 服务器的毛病：`p4.down()` / `up()`（马上报连不上）、`hang()` / `resume()`（收了连接不回话，要等到超时；端到端里用 `AGENT_PANEL_VCS_TIMEOUT_MS` 缩短）、`slow(毫秒)`（每条命令都慢）。
+- 端到端里让假 CLI 照真的 Claude Code / Codex 改文件（先问钩子，只读的写不动）：任务里写 `EDITS(<清单文件>)`，写法见 `scripts/fake-cli/edits.mjs` 开头。
+
+不起服务器的单测要假应答时，用录下来的：`p4Reply('fstat.behind', { me: 目录 })`（`server/vcs/fixtures/p4-replies.ts`，名字看 `p4-replies.json`），不手写——以前手写的写错了几处，单测一直是绿的。没有的就在 `record-p4.ts` 里加一条再 `--record`。假 p4（`fixtures/fake-p4.mjs`）要能记住状态时用；`fake-p4.test.ts` 拿它和真 p4 跑同一串命令逐字对照，加了新写法把命令也加进那一串。

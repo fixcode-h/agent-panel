@@ -14,6 +14,7 @@ import { crc32, deflateSync } from 'node:zlib'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { wrapRequestIds } from './wrap-request.mjs'
 import { cliOutputFile } from './outputs.mjs'
+import { editScript, editsBeforeMerge } from './edits.mjs'
 
 const args = process.argv.slice(2)
 // 角色设定（system prompt）的全文：面板会把长角色说明写成文件、只传 --append-system-prompt-file 路径
@@ -344,6 +345,13 @@ function codexHookLoop(reply) {
   }
   return last
 }
+/** 改文件的几步（./edits.mjs）要的：这家 CLI 的钩子、面板工具；emit 是把工具调用报出去 */
+const editAgent = (emit) => ({
+  kind,
+  hook: kind === 'codex' ? codexRunHook : claudeRunHook,
+  panel: panelCall,
+  emit,
+})
 /** 面板推来的收尾提醒（server/tasks/drive.ts 的 nudgeWrapUp）里点名的子对话 */
 const WRAP_NUDGE = /【面板】这些子对话已经请你收尾/
 const nudgeIds = (text) =>
@@ -1383,7 +1391,7 @@ function markFile(name) {
     const blocked = existsSync(flag)
     const noReview = existsSync(flag + '-noreview')
     const merge = async () => {
-      writeFileSync('child-done.txt', 'done\n')
+      if (!(await editsBeforeMerge(session, editAgent()))) writeFileSync('child-done.txt', 'done\n')
       const got = await panelCall('submit_merge', {
         note: '改完了',
         tests: 'npm test 通过',
@@ -1525,6 +1533,8 @@ const codexDone = (status, error) => {
 }
 // 评审角色把输出文件写进系统临时目录（评的是别人的仓库，不往里加文件）；其余就地写在工作目录
 const file = isReviewRole() ? path.join(tmpdir(), cliOutputFile(kind)) : cliOutputFile(kind)
+// FAKE_NO_OUTPUT_FILE：不写这个文件。它不经过钩子直接落盘，P4 项目里只有 EDITS 照真的 CLI 那样改文件（./edits.mjs）
+const writesOutput = !process.env.FAKE_NO_OUTPUT_FILE
 // 「AI 创建」的回复：一段说明 + JSON
 const assistText = () => {
   const pick = (tag) => input.match(new RegExp(`${tag}:(.*)`))?.[1]?.trim()
@@ -2384,7 +2394,8 @@ if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume'
     },
   })
   out({ type: 'stream_event', event: { type: 'message_delta', usage: { output_tokens: 40 } } })
-  writeFileSync(file, 'line1\nline2\n')
+  if (writesOutput) writeFileSync(file, 'line1\nline2\n')
+  await editScript(input, session, editAgent(out))
   // 任务里有 COMMIT 时像真的 Agent 一样自己提交一次（测试提交后改动仍然统计在内）；评审这种只读子任务不做
   if (input.includes('COMMIT') && !beganEdit && !isReviewRole()) {
     writeFileSync('committed.txt', 'one\ntwo\nthree\n')
@@ -2394,20 +2405,21 @@ if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume'
     const staged = spawnSync('git', ['diff', '--cached', '--quiet']).status !== 0
     if (staged) g('commit', '-qm', input.includes('子对话') ? '子对话提交' : 'agent commit')
   }
-  out({
-    type: 'assistant',
-    message: {
-      id: 'm1',
-      content: [
-        {
-          type: 'tool_use',
-          id: 't2',
-          name: 'Write',
-          input: { file_path: `${process.cwd()}/${file}`, content: 'line1\nline2\n' },
-        },
-      ],
-    },
-  })
+  if (writesOutput)
+    out({
+      type: 'assistant',
+      message: {
+        id: 'm1',
+        content: [
+          {
+            type: 'tool_use',
+            id: 't2',
+            name: 'Write',
+            input: { file_path: `${process.cwd()}/${file}`, content: 'line1\nline2\n' },
+          },
+        ],
+      },
+    })
   // 任务描述里有 ASK_ALWAYS：连着请求改同一个目录里的两个文件（审批卡带 diff、第一次点「一直允许」后第二次自动允许）
   if (input.includes('ASK_ALWAYS') && streamIn) {
     const asked = []
@@ -2633,15 +2645,22 @@ if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume'
   note('account/rateLimits/updated', {
     rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 2000000000 }, secondary: null },
   })
-  writeFileSync(file, 'a\nb\nc\n')
-  note('item/completed', {
-    item: {
-      id: 'f0',
-      type: 'fileChange',
-      changes: [{ path: `${process.cwd()}/${file}`, kind: { type: 'add' }, diff: '+a\n+b\n+c\n' }],
-      status: 'completed',
-    },
-  })
+  if (writesOutput) {
+    writeFileSync(file, 'a\nb\nc\n')
+    note('item/completed', {
+      item: {
+        id: 'f0',
+        type: 'fileChange',
+        changes: [{ path: `${process.cwd()}/${file}`, kind: { type: 'add' }, diff: '+a\n+b\n+c\n' }],
+        status: 'completed',
+      },
+    })
+  }
+  await editScript(
+    input,
+    session,
+    editAgent((e) => note(e.method, e.params)),
+  )
   note('item/started', { item: { id: 'a0', type: 'agentMessage', text: '' } })
   for (const part of reply.match(/.{1,6}/g)) note('item/agentMessage/delta', { itemId: 'a0', delta: part })
   note('item/completed', { item: { id: 'a0', type: 'agentMessage', text: reply } })

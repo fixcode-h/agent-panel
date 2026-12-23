@@ -15,7 +15,8 @@ export type VcsCmd = 'p4' | 'svn'
 export const VCS_MAX_BYTES = 64 * 1024 * 1024
 /** 同一种命令同时最多跑这么多个：P4 服务器慢的时候不至于一下压上几十个连接 */
 const PARALLEL = 8
-const DEFAULT_TIMEOUT_MS = 60_000
+/** 环境变量是测试用的：服务器不回话的用例不用真等一分钟 */
+const DEFAULT_TIMEOUT_MS = Number(process.env.AGENT_PANEL_VCS_TIMEOUT_MS) || 60_000
 /**
  * 用户设了外部比较工具（P4DIFF、DIFF，或 p4 set 存在本机的）时，带 -du / -ds 的 p4 diff 也会去打开它：面板拿不到差异和行数，
  * 开的是窗口的话还会一直等到超时。设成空的就用 p4 自带的比较，只管面板自己跑的

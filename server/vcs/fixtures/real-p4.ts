@@ -221,7 +221,8 @@ exec '${path.join(real, 'p4')}' "$@"
   // 测试中途失败、进程退出时也不留下 p4d
   const onExit = () => {
     server?.kill('SIGKILL')
-    rmSync(base, { recursive: true, force: true })
+    // 刚结束的进程可能还在写最后几个文件
+    rmSync(base, { recursive: true, force: true, maxRetries: 5 })
   }
   process.once('exit', onExit)
   await up()
