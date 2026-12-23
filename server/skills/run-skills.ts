@@ -15,7 +15,7 @@ import { cp, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import type { CliDefinition } from '../../shared/clis.ts'
 import { frontField } from '../../shared/library.ts'
-import { alwaysSkillsNote, namedSkillsNote, runSkillNames, runSkillsNote } from '../../shared/skills/activation.ts'
+import { alwaysSkillsNote, runSkillNames, runSkillsNote } from '../../shared/skills/activation.ts'
 import { entries, legacySharedRoot, writeSkill } from '../bundled-skills.ts'
 import { moveDir, retryBusy } from '../disk/busy-retry.ts'
 import { log } from '../log.ts'
@@ -28,19 +28,37 @@ export interface RunSkills {
   args: string[]
   /** 走协议的 CLI 开会话前发的请求（Codex 的 skills/extraRoots/set） */
   rpc?: { method: string; params: unknown }
-  /** 补进角色设定的说明：CLI 不能按会话加载时的技能清单、每个对话都带的技能 */
+  /** 补进角色设定的说明：CLI 不能按会话加载时的技能清单、每个对话都带的技能。只随设置变，不随用户这句话变 */
   note: string
+  /** note 说的是哪几个技能（不带路径）：Codex 续接时按它看说明变没变，目录换了不算变 */
+  noteOf: string
+  /** 用户点名的技能放在哪：这一轮的消息里说，不进系统提示词（每句话点名的不一样，进了系统提示词缓存就整段重算） */
+  named: { name: string; dir: string }[]
   /** 这一轮的技能目录（<名字>/SKILL.md 在它下面，/ 分隔）：角色设定里「要用的 Skill」写明在这里；没带技能为空 */
   dir: string
 }
 
-const EMPTY: RunSkills = { names: [], args: [], note: '', dir: '' }
+export const NO_SKILLS: RunSkills = { names: [], args: [], note: '', noteOf: '', named: [], dir: '' }
 
-/** 把 {root}、{dir} 换成实际路径（字符串、数组、对象里的都换） */
-function fill(v: unknown, root: string, dir: string): unknown {
-  if (typeof v === 'string') return v.replaceAll('{root}', root).replaceAll('{dir}', dir)
-  if (Array.isArray(v)) return v.map((x) => fill(x, root, dir))
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, root, dir)]))
+/** 一份放好的技能目录 */
+interface PlacedDir {
+  root: string
+  dir: string
+  skills: { name: string; description: string }[]
+}
+
+const HOLE = /\{(root|dir)\}/
+
+/**
+ * 把 {root}、{dir} 换成实际路径（字符串、数组、对象里的都换）。
+ * 点名的技能单独一个目录，所以可能有两份：数组里带占位的那一项每份目录各来一个
+ */
+function fill(v: unknown, dirs: PlacedDir[]): unknown {
+  const one = (x: string, d: PlacedDir) => x.replaceAll('{root}', d.root).replaceAll('{dir}', d.dir)
+  if (typeof v === 'string') return dirs[0] ? one(v, dirs[0]) : v
+  if (Array.isArray(v))
+    return v.flatMap((x) => (typeof x === 'string' && HOLE.test(x) ? dirs.map((d) => one(x, d)) : [fill(x, dirs)]))
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, dirs)]))
   return v
 }
 
@@ -122,6 +140,35 @@ async function swapIn(staging: string, root: string) {
   await rm(old, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
 }
 
+/** 把这一组技能放进它们自己的目录（按这组技能的名字分）；一个都没放成返回 null */
+async function placeAll(a: { def: Pick<CliDefinition, 'id' | 'runSkills'>; projectId: string }, want: string[]) {
+  if (!want.length) return null
+  // 按要带的这组技能分目录：同一个项目里不同角色的对话同时在跑时各用各的，不会把别人正在用的那份换掉
+  const key = createHash('sha1').update(want.join('\n')).digest('hex').slice(0, 10)
+  const root = runSkillsRoot(a.projectId, a.def.id, key)
+  const dir = path.join(root, a.def.runSkills?.subdir ?? '')
+  const staging = `${root}.next-${uniq()}`
+  const stagingDir = path.join(staging, a.def.runSkills?.subdir ?? '')
+  try {
+    await rm(staging, { recursive: true, force: true })
+    await mkdir(stagingDir, { recursive: true })
+    const bundled = await entries()
+    const skills: PlacedDir['skills'] = []
+    for (const name of want) {
+      const description = await place(name, stagingDir, bundled)
+      if (description !== null) skills.push({ name, description })
+    }
+    await swapIn(staging, root)
+    return skills.length ? { root, dir, skills } : null
+  } catch (err) {
+    await rm(staging, { recursive: true, force: true }).catch(() => {})
+    log.warn('skills', `准备这一轮的技能失败：${(err as Error).message}`)
+    throw err
+  }
+}
+
+const slashed = (dir: string) => dir.replaceAll('\\', '/')
+
 export async function prepareRunSkills(a: {
   def: Pick<CliDefinition, 'id' | 'runSkills'>
   projectId: string
@@ -135,57 +182,33 @@ export async function prepareRunSkills(a: {
   const always = (a.always ?? []).filter((n) => !a.roleSkills.includes(n))
   const named = (a.named ?? []).filter((n) => !a.roleSkills.includes(n) && !always.includes(n))
   const mine = await panelGlobalSkills()
-  const want = runSkillNames(projectSkills(), a.opened, [...a.roleSkills, ...always, ...named, ...mine])
-  if (!want.length) return EMPTY
-  // 按要带的这组技能分目录：同一个项目里不同角色的对话同时在跑时各用各的，不会把别人正在用的那份换掉
-  const key = createHash('sha1').update(want.join('\n')).digest('hex').slice(0, 10)
-  const root = runSkillsRoot(a.projectId, a.def.id, key)
-  const dir = path.join(root, a.def.runSkills?.subdir ?? '')
-  const staging = `${root}.next-${uniq()}`
-  const stagingDir = path.join(staging, a.def.runSkills?.subdir ?? '')
-  try {
-    await rm(staging, { recursive: true, force: true })
-    await mkdir(stagingDir, { recursive: true })
-    const bundled = await entries()
-    const placed: { name: string; description: string }[] = []
-    for (const name of want) {
-      const description = await place(name, stagingDir, bundled)
-      if (description !== null) placed.push({ name, description })
-    }
-    await swapIn(staging, root)
-    if (!placed.length) return EMPTY
-    const names = placed.map((x) => x.name)
-    const slash = dir.replaceAll('\\', '/')
-    const alwaysNote = [
-      alwaysSkillsNote(
-        slash,
-        always.filter((n) => names.includes(n)),
-      ),
-      namedSkillsNote(
-        slash,
-        named.filter((n) => names.includes(n)),
-      ),
-    ]
-      .filter(Boolean)
-      .join('\n')
-    const spec = a.def.runSkills
-    if (!spec)
-      return {
-        names,
-        args: [],
-        note: [runSkillsNote(slash, placed), alwaysNote].filter(Boolean).join('\n\n'),
-        dir: slash,
-      }
-    return {
-      names,
-      args: spec.args.map((x) => fill(x, root, dir) as string),
-      ...(spec.rpc && { rpc: fill(spec.rpc, root, dir) as RunSkills['rpc'] }),
-      note: alwaysNote,
-      dir: slash,
-    }
-  } catch (err) {
-    await rm(staging, { recursive: true, force: true }).catch(() => {})
-    log.warn('skills', `准备这一轮的技能失败：${(err as Error).message}`)
-    throw err
+  const want = runSkillNames(projectSkills(), a.opened, [...a.roleSkills, ...always, ...mine])
+  const main = await placeAll(a, want)
+  // 点名的另放一个目录：和上面的放一起的话，用户每点名一个新技能目录名就变，而角色设定里写着这个目录，
+  // 系统提示词跟着变，Claude Code 的缓存整段重算、Codex 的角色段要重发
+  const extra = await placeAll(
+    a,
+    named.filter((n) => !want.includes(n)),
+  )
+  const dirs = [main, extra].filter((d) => d !== null)
+  if (!dirs.length) return NO_SKILLS
+  const names = dirs.flatMap((d) => d.skills.map((x) => x.name))
+  const dir = main ? slashed(main.dir) : ''
+  const kept = always.filter((n) => names.includes(n))
+  const spec = a.def.runSkills
+  // 交给 CLI 的目录：会把技能列进系统提示词的 CLI 不交点名的那份，消息里写着路径，它自己去读
+  const given = spec?.inSystemPrompt ? dirs.filter((d) => d === main) : dirs
+  // CLI 不能按会话加载技能的：在提示里列出带了哪几个、在哪
+  const list = spec || !main ? [] : main.skills
+  return {
+    names,
+    args: spec ? given.flatMap((d) => spec.args.map((x) => fill(x, [d]) as string)) : [],
+    ...(spec?.rpc && given.length && { rpc: fill(spec.rpc, given) as RunSkills['rpc'] }),
+    note: [runSkillsNote(dir, list), alwaysSkillsNote(dir, kept)].filter(Boolean).join('\n\n'),
+    noteOf: [...list.map((x) => `${x.name}：${x.description}`), ...kept].join('\n'),
+    named: dirs.flatMap((d) =>
+      d.skills.filter((x) => named.includes(x.name)).map((x) => ({ name: x.name, dir: slashed(d.dir) })),
+    ),
+    dir,
   }
 }

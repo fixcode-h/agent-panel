@@ -1,6 +1,6 @@
 /**
  * 停在等下一句的 CLI 进程还配不配得上现在的选择：从 runner.ts 拆出来（文件行数上限，见 docs/lessons/file-caps.md）。
- * 对不上时保活的进程不再接消息，这一轮结束后按新的选择重开
+ * 对不上时保活的进程不再接消息，这一轮结束后按新的选择重开。角色、全局说明这些规则变没变在 rules-watch.ts
  */
 import type { Agent, Settings, Task } from '../../shared/schema.ts'
 import { agentRun, cliSettings } from '../../shared/settings.ts'

@@ -21,6 +21,8 @@ import { canKeepAlive, isNetError } from './retry-policy.ts'
 import { pluginTurnScoped } from '../plugins/task-modes.ts'
 import { bugSlash } from './bug-prompt.ts'
 import type { composeInput } from './compose-input.ts'
+import type { StillCurrent } from './rules-watch.ts'
+import { hasHeld } from './delivery.ts'
 
 /** 等待要用到的：这次调用的身份、共享状态和 runAgent 里的几个帮手 */
 export interface WaitDeps {
@@ -42,7 +44,7 @@ export interface WaitDeps {
   emptyTurn: () => boolean
   endTurn: () => void
   openChanges: (carry: boolean) => void
-  stillCurrent: () => boolean
+  stillCurrent: StillCurrent
   tellNoEffort: () => void
 }
 
@@ -193,6 +195,7 @@ export function createWaiting(d: WaitDeps) {
           cancel: () => done(null),
           // 等子任务时没有换 CLI 的问题：消息照样交给这个进程
           current: helpers ? () => true : stillCurrent,
+          ...(helpers ? {} : { recheck: stillCurrent.recheck }),
         }
         // 上一次的还挂着（CLI 自己又跑了一轮再停回来）：旧的摘出等待表不再接消息，Promise 留到停止时随 signal 结束
         // 等子任务的等待照常挂；等下一句的换下还挂着的旧等待（CLI 自己又跑了一轮再停回来）
@@ -208,7 +211,8 @@ export function createWaiting(d: WaitDeps) {
         // 页面已经离开（宽限过了）：不再一直挂着，让 CLI 结束这一轮（排着的消息由整次执行结束后接着处理）
         if (!isWatched(task.id)) done(null)
         // 这一轮结束前后到的、排着等下一轮的消息：停稳了马上交给它
-        else if (!st.prewarmMode) flushHeld(task)
+        // （先核对规则：执行中改过角色的，这条消息也要按新的来）
+        else if (!st.prewarmMode && hasHeld(task.id)) void stillCurrent.recheck('').then(() => flushHeld(task))
       })
     } finally {
       if (task.awaitingUser || task.prewarming) {

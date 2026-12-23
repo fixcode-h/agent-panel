@@ -76,8 +76,9 @@ export function skillsNamedIn(text: string, known: Iterable<string>): string[] {
   return out
 }
 
-/** 用户点名的技能已经放进这一轮的技能目录：告诉 Agent 在哪，不用自己找 */
-export function namedSkillsNote(dir: string, names: string[]) {
-  if (!names.length) return ''
-  return `用户点名的技能 ${names.map((n) => `\`${n}\``).join('、')} 已放进这一轮的技能目录，SKILL.md 在 \`${dir}/<名字>/SKILL.md\`，开始做之前先读；不要在磁盘上另找技能文件。`
+/** 用户点名的技能已经放进这一轮的技能目录：告诉 Agent 在哪，不用自己找（放在这一轮的消息里，不进系统提示词） */
+export function namedSkillsNote(skills: { name: string; dir: string }[]) {
+  if (!skills.length) return ''
+  const rows = skills.map((s) => `\`${s.name}\`（\`${s.dir}/${s.name}/SKILL.md\`）`).join('、')
+  return `用户点名的技能 ${rows} 已放进这一轮的技能目录，开始做之前先读；不要在磁盘上另找技能文件。`
 }
