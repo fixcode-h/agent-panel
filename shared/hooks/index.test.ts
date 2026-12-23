@@ -29,9 +29,11 @@ test('Claude Code：钩子配置和转发脚本写进这一轮的临时目录，
   assert.match(String(script.content), new RegExp(`process\\.env\\.${HOOK_URL_ENV}`))
   const cfg = files.find((f) => f.path.endsWith('agent-panel-hooks.json'))!.content as {
     hooks: { Stop: { hooks: { command: string }[] }[] }
+    skillOverrides: Record<string, string>
   }
   assert.equal(cfg.hooks.Stop[0].hooks[0].command, `node "C:/data/cli-run/abc/${HOOK_SCRIPT}" turn.beforeEnd`)
   assert.equal(Object.keys(cfg.hooks).join(), 'Stop', '没人用的工具前 / 工具后不装')
+  assert.deepEqual(cfg.skillOverrides, { loop: 'off', 'workflow-authoring': 'off', 'update-config': 'off' })
 })
 
 test('只装这一轮有人用的事件，几个事件合进同一份钩子配置', () => {

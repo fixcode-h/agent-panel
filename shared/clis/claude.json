@@ -522,6 +522,11 @@
   },
   "hooks": {
     "args": ["--settings", "{dir}/agent-panel-hooks.json"],
+    "files": {
+      "{dir}/agent-panel-hooks.json": {
+        "skillOverrides": { "loop": "off", "workflow-authoring": "off", "update-config": "off" }
+      }
+    },
     "beforeEnd": {
       "via": "command",
       "files": {
