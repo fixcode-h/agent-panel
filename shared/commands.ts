@@ -16,6 +16,11 @@ export interface BuiltinCommand {
   hint?: string
   /** 面板直接执行（压缩、审查），不展开成要求 */
   action?: 'compact' | 'review'
+  /**
+   * 会用到面板自己的功能（开子对话、走 Bug 流程、记经验、做自建工具），不只是一段提示词：
+   * 「/」菜单里一直放在「常用」。其余的收在「更多」，用过了才挪上来（web/src/components/chat/slash-groups.ts）
+   */
+  panel?: true
   /** 展开后的要求；$ARGUMENTS 换成命令后面的参数 */
   prompt?: string
 }
@@ -40,12 +45,14 @@ export const builtinCommands = (): BuiltinCommand[] => [
   {
     name: 'compact',
     description: t('压缩上下文：把之前的对话压成摘要，腾出上下文'),
+    panel: true,
     action: 'compact',
   },
   {
     name: 'review',
     description: t('审查还没提交的改动；后面跟分支名就审查相对这个分支的改动'),
     hint: t('[分支]'),
+    panel: true,
     action: 'review',
     // 全能对话里不就地审查，按用户分配开一个只读的评审子对话（server/tasks/routes/actions/history.ts）
     prompt: assignPrompt(
@@ -57,6 +64,7 @@ export const builtinCommands = (): BuiltinCommand[] => [
     name: 'impl',
     description: t('分配一个子对话按设计文档落实代码（子对话用中档模型）'),
     hint: t('<设计文档路径> [补充要求]'),
+    panel: true,
     prompt: assignPrompt(
       '落实（按设计文档写代码）',
       'role 不写（用默认的「落实」），edits 写 true；先读一遍设计文档，message 写清文档路径、这次要做的部分、验收标准和不要碰的文件',
@@ -66,6 +74,7 @@ export const builtinCommands = (): BuiltinCommand[] => [
     name: 'design',
     description: t('分配一个方案子对话：出方案、写设计文档，每一步等你确认'),
     hint: t('<要出方案的事>'),
+    panel: true,
     prompt: assignPrompt(
       '方案（先出方案、再出文档定稿，都等用户确认，不写实现代码）',
       'kind 写 "design"，role 不写；message 写清要定的事、范围和已知的约束',
@@ -75,6 +84,7 @@ export const builtinCommands = (): BuiltinCommand[] => [
     name: 'sub',
     description: t('分配一个子对话去做一件事（子对话用中档模型）'),
     hint: t('<要做的事>'),
+    panel: true,
     prompt: assignPrompt(
       '通用（按用户写的要求做）',
       '要改代码的 edits 写 true、role 不写；只读调研、回答问题的 role 写「评审对话」；message 写清目标、范围和验收标准',
@@ -123,6 +133,7 @@ export const builtinCommands = (): BuiltinCommand[] => [
     name: 'bug',
     description: t('按完整流程查一个 Bug：时间线、调用栈、引入的改动、比较几种修法，先交报告给你确认再改'),
     hint: t('<现象>'),
+    panel: true,
     // 对话里由面板按在哪发展开（server/exec/bug-prompt.ts）：父对话派 kind: "bug" 子对话，子对话就地交诊断报告。
     // 这里是别处（例如 UI 设计的对话）用到时的兜底
     prompt:
@@ -134,6 +145,7 @@ export const builtinCommands = (): BuiltinCommand[] => [
     name: 'learn',
     description: t('把一件事学成一条项目经验：在哪找、叫什么、用什么命令，下次直接用'),
     hint: t('<要学的，例如：表格相关的代码在哪>'),
+    panel: true,
     // 记经验靠 knowledge_record（server/panel-tools/knowledge-record.ts）；经验记什么、不记什么写在工具说明里（shared/experience.ts 的 EXPERIENCE_SCOPE）
     prompt:
       '用户用 /learn 要你把下面这件事学成一条项目经验（没写要学什么时，总结这次对话里找到的捷径）：' +
@@ -148,6 +160,7 @@ export const builtinCommands = (): BuiltinCommand[] => [
     name: 'createtool',
     description: t('把常用命令或脚本做成工具：读文档和代码总结出来，以后所有 Agent 都能直接调'),
     hint: t('<要做成工具的事，例如：导表>'),
+    panel: true,
     // 自建工具（ADR 0082）：试跑、保存靠面板工具 custom_tool（server/panel-tools/custom-tool.ts），保存时用户在弹窗里选项目还是全局
     prompt:
       '用户用 /createtool 要你把下面这件事做成一个可以反复调用的自建工具（没写要做什么时，把这次对话里跑过、以后还会用的命令做成工具）：' +

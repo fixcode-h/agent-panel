@@ -36,6 +36,7 @@ const BUILTIN: PrefFamily[] = [
   { id: 'gh-download', key: 'tools:gh-download', label: () => t('GitHub 加速下载的输入'), group: 'other' },
   { id: 'baidu-pan', key: 'tools:baidu-pan', label: () => t('百度网盘下载的显示方式和排序'), group: 'view' },
   { id: 'chat-quotes', key: 'chat-quotes', label: () => t('对话里待发送的引用'), group: 'other' },
+  { id: 'slash-used', key: 'slash-used', label: () => t('「/」菜单里近期用过的命令'), group: 'view' },
   { id: 'task-unread', key: 'task-unread', label: () => t('对话的未读标记'), group: 'other' },
   { id: 'schedule-seen', key: 'schedule-alerts-seen', label: () => t('看过的定时计划提醒'), group: 'other' },
   { id: 'grant-check', prefix: 'grant-check:', label: () => t('授权卡上「本对话不再询问」的勾选'), group: 'other' },

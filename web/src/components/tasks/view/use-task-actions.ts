@@ -93,6 +93,7 @@ export function useTaskActions(c: TaskActionsCtx) {
     // 引入了工作流（行内的工作流卡片）：这条要求点名它，父对话照用户点名的起工作流子对话（ADR 0044）
     const said = withWorkflow(expandQuotes(framed, files.attachments), c.workflows)
     let content = forSend(said, files.attachments.length ? ATTACHMENT_PROMPT : '')
+    c.slash.sent(content)
     if (!files.items.length && c.slash.intercept(content)) return
     // 插件对话类型（插件接口 23）：先交给插件，插件自己处理了就不再发；也可能换掉要发的内容
     const kit = await kitBeforeSend(
