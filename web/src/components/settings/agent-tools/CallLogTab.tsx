@@ -63,24 +63,30 @@ export function CallLogTab() {
   useEffect(() => () => clearTimeout(statsTimer.current), [])
 
   const filtered = !!(f.taskId || f.decision || f.capability || f.q)
-  useToolCallFeed((r: CallRecord) => {
-    if (f.projectId && r.projectId !== f.projectId) return
-    setPage((cur) => {
-      if (!cur) return cur
-      const at = cur.items.findIndex((x) => x.id === r.id)
-      if (at >= 0) return { ...cur, items: cur.items.map((x, i) => (i === at ? r : x)) }
-      if (filtered) return cur
-      const tasks = cur.tasks.some((x) => x.id === r.taskId)
-        ? cur.tasks
-        : [{ id: r.taskId, title: r.taskTitle }, ...cur.tasks]
-      return { ...cur, items: [r, ...cur.items], total: cur.total + 1, tasks }
-    })
-    if (!statsTimer.current)
-      statsTimer.current = setTimeout(() => {
-        statsTimer.current = undefined
-        void loadStats()
-      }, STATS_GAP_MS)
-  })
+  useToolCallFeed(
+    (r: CallRecord) => {
+      if (f.projectId && r.projectId !== f.projectId) return
+      setPage((cur) => {
+        if (!cur) return cur
+        const at = cur.items.findIndex((x) => x.id === r.id)
+        if (at >= 0) return { ...cur, items: cur.items.map((x, i) => (i === at ? r : x)) }
+        if (filtered) return cur
+        const tasks = cur.tasks.some((x) => x.id === r.taskId)
+          ? cur.tasks
+          : [{ id: r.taskId, title: r.taskTitle }, ...cur.tasks]
+        return { ...cur, items: [r, ...cur.items], total: cur.total + 1, tasks }
+      })
+      if (!statsTimer.current)
+        statsTimer.current = setTimeout(() => {
+          statsTimer.current = undefined
+          void loadStats()
+        }, STATS_GAP_MS)
+    },
+    () => {
+      void load(0)
+      void loadStats()
+    },
+  )
 
   const set = (k: keyof Filters) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }))
   const all = (label: string) => ({ value: '', label })

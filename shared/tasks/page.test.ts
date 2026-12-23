@@ -73,6 +73,11 @@ test('版本能对上前缀时给出补发起点，对不上时返回 -1', () =>
   // 条数比现在还多（对话被撤回过）、最后一条不是同一个、格式不对：都发整份
   assert.equal(taskRevOffset(all, taskMessageRev(msgs(12))), -1)
   assert.equal(taskRevOffset(all, `7:m99`), -1)
+  assert.equal(taskRevOffset(all, taskMessageRev(all.slice(0, 7)).replace('m7', 'm99')), -1)
+  // 前面某条在断开期间变过：从最后一条开始补会把它漏掉，也发整份；最后一条自己变了不要紧，本来就会重发
+  const edited = all.map((m, i) => (i === 2 ? { ...m, text: '改长了一些的内容' } : m))
+  assert.equal(taskRevOffset(edited, taskMessageRev(all.slice(0, 7))), -1)
+  assert.equal(taskRevOffset(edited, taskMessageRev(all.slice(0, 3))), 2)
   assert.equal(taskRevOffset(all, '0:'), -1)
   assert.equal(taskRevOffset(all, 'abc'), -1)
   assert.equal(taskRevOffset(all, ''), -1)

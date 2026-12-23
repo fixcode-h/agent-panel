@@ -146,6 +146,15 @@ export const UI_SHARD_COVERS = {
     'web/src/components/tasks/UserActionArrival.tsx',
     'shared/user-action.ts',
   ],
+  // 多标签页：每页只占一条常驻连接，开满了后台的让出、切回来补上
+  '02o-many-tabs': [
+    'web/src/lib/live/page-stream.ts',
+    'web/src/lib/live/task-watch.ts',
+    'web/src/lib/live/events.ts',
+    'web/src/lib/task-stream.ts',
+    'server/page-events.ts',
+    'server/tasks/push/',
+  ],
   // 诊断报告「等你复现」的取证：放到工作区 / 还原、面板自己取日志、自动采集的环境
   '02g-bug-evidence': [
     'web/src/components/tasks/DiagnosisEvidence.tsx',

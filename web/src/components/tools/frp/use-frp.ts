@@ -43,9 +43,11 @@ export function useFrp() {
   )
 
   useEffect(() => {
-    call(C.frp)
-      .then(take)
-      .catch((e) => setError((e as Error).message))
+    const load = () =>
+      call(C.frp)
+        .then(take)
+        .catch((e) => setError((e as Error).message))
+    void load()
     // 部署进度、frpc 状态由服务端推（server/tools/frp/state.ts），不轮询
     const stream = openPageStream()
     stream.on('frp', (e) => {
@@ -55,6 +57,8 @@ export function useFrp() {
         // 坏的一条推送不影响下一条
       }
     })
+    // 断开期间的状态没推到（断线、标签页在后台让出连接），连回来补取
+    stream.onReconnect(load)
     return () => stream.close()
   }, [])
 
