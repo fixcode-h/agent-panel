@@ -107,8 +107,8 @@ export const EN_SUMMARY: Record<string, string> = {
   '跟在每条下面，还是统一放到最后的附录': 'Under each item, or together in an appendix at the end',
   '跟在条目里时，看一条就能看全思路、做法和代码；放附录时正文更短，条目里写「代码见附 N」。':
     'Under the item, one entry shows the approach, the changes and the code together. In the appendix, the body is shorter and items say “code in appendix N”.',
-  跟在条目里: 'Under each item',
-  最后的附录: 'Appendix at the end',
+  跟在条目里: 'Inline',
+  最后的附录: 'Appendix',
   需求带关键代码: 'Key code for requirements',
   关掉时只有修好的问题带代码: 'When off, only fixed issues include code',
   需求写整体思路: 'Approach for requirements',
