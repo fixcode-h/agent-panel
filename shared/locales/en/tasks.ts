@@ -286,8 +286,6 @@ export const EN_TASKS: Record<string, string> = {
   // 暂停、继续
   暂停: 'Pause',
   继续: 'Resume',
-  '暂停任务，之后可以继续': 'Pause the task; you can resume it later',
-  从没完成的地方继续执行: 'Resume from where it left off',
 
   // 对话菜单：激活 / 关闭 Agent
   '激活 Agent': 'Activate Agent',
@@ -560,8 +558,6 @@ export const EN_TASKS: Record<string, string> = {
   返回子对话: 'Back to sub-conversation',
   关闭子对话面板: 'Close the sub-conversation panel',
   复制这次运行的结论: 'Copy the summary of this run',
-  '这次调用没有启动运行。': 'This call did not start a run.',
-  '正在读取这次运行…': 'Loading this run…',
   '{n} 个节点失败': '{n} nodes failed',
   '这次运行还没有节点。': 'This run has no nodes yet.',
   撤回: 'Withdraw',
