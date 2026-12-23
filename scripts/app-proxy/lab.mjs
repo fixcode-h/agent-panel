@@ -109,7 +109,8 @@ export async function startLab({ forward = 'local' } = {}) {
     httpServer((q, s) => {
       const host = q.headers.host ?? ''
       hops.push({ hop: 'site', to: host + q.url, exit })
-      if (q.url === '/generate_204') return void s.writeHead(204).end()
+      // 晚几毫秒回：本机太快，内核量出来是 0 毫秒，它把 0 当成没测到，页面就一直没有延迟
+      if (q.url === '/generate_204') return void setTimeout(() => s.writeHead(204).end(), 5)
       if (q.url === '/slow') {
         // 一直开着的连接：看关掉开关时断不断
         s.writeHead(200, { 'content-type': 'text/plain' })
