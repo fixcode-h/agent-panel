@@ -8,18 +8,23 @@ import { p4Runner, type P4Run } from './p4-split.ts'
 import { p4Esc, p4Unesc } from './vcs/p4-path.ts'
 
 /** 和 Git 的评审差异同一个上限：再长就存文件，提示词里只给路径 */
-const MAX = 60_000
+export const REVIEW_MAX = 60_000
 /** 每处改动前后带的行数：太长时退回更少的上下文 */
-const CONTEXT = 10
-const CONTEXT_SHORT = 3
+export const CONTEXT = 10
+export const CONTEXT_SHORT = 3
 /** 一次 p4 diff 最多带的文件数：命令行长度有限（Windows 上约 32K 字符） */
 const BATCH = 100
 
-/** 差异里改了的文件：p4 diff -du 每个文件以「--- //depot/… 」开头 */
+/**
+ * 差异里看得到内容的文件：p4 diff -du 每个文件以「--- //depot/… 」开头。
+ * 二进制也有这两行文件头，下面只跟一句「(... files differ ...)」，等于没有差异，不算
+ */
 const changedIn = (diff: string) =>
-  [...diff.matchAll(/^--- (\/\/[^\t\n]+?)(?:\t|$)/gm)].map((m) => m[1].replace(/#\d+$/, '').trim())
+  [...diff.matchAll(/^--- (\/\/[^\t\n]+?)(?:\t.*)?\n\+\+\+ .*\n(?!\(\.\.\. files differ)/gm)].map((m) =>
+    m[1].replace(/#\d+$/, '').trim(),
+  )
 
-async function diffOf(run: P4Run, files: string[], context: number) {
+export async function p4DiffOf(run: P4Run, files: string[], context: number) {
   const parts: string[] = []
   for (let i = 0; i < files.length; i += BATCH) {
     // 没打开（没 p4 edit 过）的文件 p4 只在 stderr 说一句，不算出错；新加（p4 add）的文件不在差异里
@@ -29,9 +34,21 @@ async function diffOf(run: P4Run, files: string[], context: number) {
   return parts.join('\n')
 }
 
+/** 改了名的差异两头名字不一样（「--- 老的」「+++ 新的」），新名字也算在差异里 */
+const renamedTo = (diff: string) =>
+  [...diff.matchAll(/^--- \/\/.*\n\+\+\+ ([^\t\n]+).*\n(?!\(\.\.\. files differ)/gm)].map((m) =>
+    m[1].replace(/\\/g, '/'),
+  )
+
+/** 差异里没有的那几个：新加的、删掉的、没打开过的、二进制的 */
+export const p4DiffMisses = (full: string, files: string[]) => {
+  const changed = [...changedIn(full).map(p4Unesc), ...renamedTo(full)]
+  return files.filter((f) => !changed.some((d) => d.endsWith(`/${f}`)))
+}
+
 /**
  * files 是相对项目根的路径（这个对话改过的、或交接单点名的）。没有改动时 stat 为空。
- * P4 没有「快照」：每次评审都给全部改动，snapshot 留空（复看时也就不按增量取）
+ * 这里只给和 have 版本比的整份差异；「上次评审之后又改了什么」靠留底（server/exec/review-kept.ts）
  */
 export async function p4ReviewDiff(
   cwd: string,
@@ -39,14 +56,15 @@ export async function p4ReviewDiff(
   run: P4Run = p4Runner(cwd),
 ): Promise<ReviewDiff & { full: string }> {
   if (!files.length) return { snapshot: '', stat: '', diff: '', full: '' }
-  const full = await diffOf(run, files, CONTEXT)
-  const changed = changedIn(full)
+  const full = await p4DiffOf(run, files, CONTEXT)
   // 差异里没有的（新加的文件、没打开过的文件）也列出来：评审知道它们改过，要看就自己读
-  const rest = files.filter((f) => !changed.some((d) => p4Unesc(d).endsWith(`/${f}`)))
+  const rest = p4DiffMisses(full, files)
   const stat = [
-    ...changed,
-    ...(rest.length ? ['（下面这些不在差异里：新加的文件或没 p4 edit 过的，要看直接读文件）', ...rest] : []),
+    ...changedIn(full),
+    ...(rest.length
+      ? ['（下面这些不在差异里：新加的、删掉的文件、二进制、没 p4 edit 过的，还在的要看直接读文件）', ...rest]
+      : []),
   ].join('\n')
-  const diff = full.length <= MAX ? full : await diffOf(run, files, CONTEXT_SHORT)
-  return { snapshot: '', stat, diff: diff.length <= MAX ? diff : '', full }
+  const diff = full.length <= REVIEW_MAX ? full : await p4DiffOf(run, files, CONTEXT_SHORT)
+  return { snapshot: '', stat, diff: diff.length <= REVIEW_MAX ? diff : '', full }
 }

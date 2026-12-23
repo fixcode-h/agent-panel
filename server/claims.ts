@@ -10,7 +10,6 @@
  */
 import type { Task } from '../shared/schema.ts'
 import { sharesWorkdir } from '../shared/task.ts'
-import { p4Esc, p4Tree } from './vcs/p4-path.ts'
 
 export interface Claim {
   taskId: string
@@ -246,18 +245,14 @@ export function holderState(tk: Pick<Task, 'working' | 'child'> | undefined) {
   return '已停下，改动还没交给父对话验收'
 }
 
-/**
- * P4 共用目录的子对话没写 files 时分哪些：它名下的认领 ∪ 改过的文件。兄弟在同一个 workspace、同一个 default changelist，
- * 不限定就会把兄弟打开的文件一起分走。目录认领按 p4 路径语法写成 dir/...（isDir 由调用方查）
- */
-export function ownP4Files(claims: Claims, child: ClaimTask, isDir: (p: string) => boolean) {
-  if (!holdsClaims(child)) return []
-  const claimed = claims
-    .list(child.parentTaskId)
-    .filter((c) => c.taskId === child.id)
-    .map((c) => (isDir(c.path) ? p4Tree(c.path) : p4Esc(c.path)))
-  return [...new Set([...claimed, ...child.changes.map((c) => p4Esc(normClaimPath(c.path)))])]
-}
+/** 共用目录的子对话名下的认领（文件或目录，相对项目根）：P4 分 changelist 没写 files 时，这些和改过的一起算它的 */
+export const claimedBy = (claims: Claims, child: ClaimTask) =>
+  holdsClaims(child)
+    ? claims
+        .list(child.parentTaskId)
+        .filter((c) => c.taskId === child.id)
+        .map((c) => c.path)
+    : []
 
 /**
  * 面板重启后认领表是空的：按记录里每个还没交出去的共用目录子对话改过的文件补回来

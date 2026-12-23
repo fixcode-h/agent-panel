@@ -6,14 +6,19 @@
  * 记录只到「这一轮」，分不清哪些在评审之前。评审开始时本来就拍了快照（TaskStep.snapshot），和现在比才准。
  * 每轮记录只用来认「是不是这个对话改的」。
  *
- * P4、没有版本管理的项目没有快照，返回 null（说不清），门禁照旧看整份。以后要接上：派评审时在 TaskStep 上记下
- * 这个对话改过的文件各自的内容哈希，在这里和现在的内容比，返回同样的清单，门禁和计划那边不用动。
+ * 不是 git 的项目（P4、SVN、没有版本管理）派评审时记的是留底里的一个标记（ADR 0112），和现在磁盘上的比（../turn/keep/since.ts）。
+ * 两种记法在 sinceReview 这里汇合，返回同样的清单，门禁和计划那边不分是哪种。
  */
 import type { FileChange, Task, TaskStep } from '../../shared/schema.ts'
+import type { ChangedSince } from '../../shared/review/since.ts'
+import type { KeepWhy } from '../../shared/turn/unkept.ts'
 import { placedFiles } from '../attachments.ts'
 import { log } from '../log.ts'
 import { ownFiles } from '../own-changes.ts'
 import { dropSynced, peekTurnFiles } from '../turn/changes.ts'
+import { parseMark } from '../turn/keep/ledger.ts'
+import { keptSince } from '../turn/keep/since.ts'
+import { detectVcs } from '../vcs/detect.ts'
 import { diffNames, gitHead, gitRaw, gitRun, gitSnapshot, REVIEW_SKIP, spansNumstat } from './git.ts'
 
 /** 评审那一步上记的：从哪里比起 */
@@ -23,6 +28,47 @@ export type ReviewMark = Pick<TaskStep, 'snapshot' | 'snapshotHead' | 'startedAt
 export const generatedFile = (file: string) => {
   const name = file.split('/').at(-1) ?? file
   return REVIEW_SKIP.some((p) => (p.startsWith('*') ? name.endsWith(p.slice(1)) : name === p))
+}
+
+/** 看不到增量的原因，写给评审和派评审的对话看 */
+export const WHOLE: Record<KeepWhy, string> = {
+  command: '命令行改的，看不到改之前',
+  binary: '二进制',
+  large: '太大，没有留底',
+  full: '留底满了，没有留底',
+  missed: '改之前没来得及留底',
+}
+
+/** files 是又改了的；lost 是接不上那次评审的原因（退回看整份）；null 是旧记录、git 清掉了快照，照原来的规则 */
+export type SinceReview = { files: ChangedSince[] } | { lost: string } | null
+
+/**
+ * 上次评审之后这个对话又改了什么：git 项目按快照比，别的按留底比。
+ * 一时读不出来（git 出错、P4 忽然连不上）抛错，不能当成「没改过」
+ */
+export async function sinceReview(
+  dir: string,
+  task: Parameters<typeof filesSinceReview>[1],
+  mark: ReviewMark,
+): Promise<SinceReview> {
+  // 按那次记的是哪一种来比，不按目录看着像哪种：.git 在、git 却用不了的（没装、不信任这个目录），派评审时记的是留底；
+  // git 仓库的子目录里放着 .p4ignore 的，记的是 git 快照。按目录分的话这两种每次都「接不上」，重新评审多少次都收不了尾
+  if (!parseMark(mark.snapshot) && (await gitWorks(dir, mark.snapshot))) {
+    const files = await filesSinceReview(dir, task, mark)
+    return files && { files }
+  }
+  const r = await keptSince(task, dir, mark.snapshot, { accepted: task.mergedAt })
+  if ('lost' in r) return r
+  return {
+    files: r.files.map(({ path, add, del, whole }) => ({ path, add, del, ...(whole && { whole: WHOLE[whole] }) })),
+  }
+}
+
+/** 能不能按 git 比。认得出是 git 仓库、那次也拍过快照的不再试：git 一时读不出来要报错，不能退成「接不上」 */
+async function gitWorks(dir: string, snapshot: string) {
+  if (snapshot && (await detectVcs(dir)).vcs === 'git') return true
+  const r = await gitRun(dir, ['rev-parse', '--is-inside-work-tree'])
+  return r.code === 0 && r.stdout.trim() === 'true'
 }
 
 /**

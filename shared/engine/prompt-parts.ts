@@ -188,14 +188,14 @@ ${p4Rules(host)}分好之后调用 submit_merge 请父对话验收（tests 写�
  * 有 p4_split_changelists 时交给面板分，Agent 只写描述
  */
 function p4Rules(host: EngineHost) {
-  const head = `这是 P4 工作区，改文件时面板会先替你 p4 edit、新文件写完替你 p4 add 进 default changelist，不用自己签出，也不用回读确认；只有文件是只读、写不进去时（自动签出被关掉了）才自己 p4 edit / add，限定到具体文件；不管远端有没有更新，直接签出修改，不 sync；只有没法合并的资源（二进制）本地版本落后时，先问用户要不要只更新这个文件再改。p4 diff / status / reconcile / fstat 都要带具体文件或任务目录，不对整个工作区跑（大项目会扫几分钟本地文件）；查改了哪些文件用 p4 opened -c，它只问服务器、不扫本地。把改动放进 pending changelist 时按文件类型分开，不能全留在 default，也不能把几类放进同一个（不要建「[C++/Lua] …」这种）：
+  const head = `这是 P4 工作区，改文件时面板会先替你 p4 edit、新文件写完替你 p4 add 进 default changelist，用补丁或 rm / mv 删掉、改名的替你登记成 p4 delete / p4 move，不用自己签出，也不用回读确认；只有文件是只读、写不进去时（自动签出被关掉了）才自己 p4 edit / add，限定到具体文件；不管远端有没有更新，直接签出修改，不 sync；只有没法合并的资源（二进制）本地版本落后时，先问用户要不要只更新这个文件再改。p4 diff / status / reconcile / fstat 都要带具体文件或任务目录，不对整个工作区跑（大项目会扫几分钟本地文件）；查改了哪些文件用 p4 opened -c，它只问服务器、不扫本地。把改动放进 pending changelist 时按文件类型分开，不能全留在 default，也不能把几类放进同一个（不要建「[C++/Lua] …」这种）：
 - [C++]：.c / .cc / .cpp / .cxx / .h / .hh / .hpp / .inl / .ixx / .mm
 - [XLSX]（表格）：.xlsx / .xlsm / .xlsb / .xls / .csv
 - [Lua]：.lua（只提交源码，不编译成 .luac，也不提交 .luac）
 - [Other]：其余要提交的代码、资源和配置
 ${p4DocsSkip(host.policy?.docs)}${host.vcsStatus ? VCS_STATUS_HINT : ''}`
   if (host.p4Split)
-    return `${head}调用 p4_split_changelists 分：面板按上面的类型建 pending 并挪文件，你只在 descriptions 里给这次有文件的每一类写一句中文描述（25 字以内，只说改了什么，不带标签；超长会被退回）。default 里有不属于这次任务的文件时用 files 只列本次的；已经混在一个 pending 里的用 from 写它的编号拆开。本来就在你已有 pending 里的文件留在原处。看它返回的编号和回读结果，`
+    return `${head}调用 p4_split_changelists 分：面板按上面的类型建 pending 并挪文件，你只在 descriptions 里给这次有文件的每一类写一句中文描述（25 字以内，只说改了什么，不带标签；超长会被退回）。不写 files 时只分这个对话改过的，别的列出来说明是谁的；用户要一起分的才写进 files；已经混在一个 pending 里的用 from 写它的编号拆开。本来就在你已有 pending 里的文件留在原处。看它返回的编号和回读结果，`
   return `${head}只建这次真的有文件的类型；本来就在你（当前用户、当前 client）已有 pending 里的文件留在原 changelist，不挪别人的。新建用 p4 change -i 读 UTF-8 临时文件，再 p4 reopen -c <编号> <文件>；描述只写一行「[类型] 中文短句」（25 字以内，只说改了什么）。用 p4 opened -c <编号> 核对每个文件、p4 describe -s 回读确认描述没有乱码，`
 }
 

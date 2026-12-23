@@ -20,7 +20,7 @@ import { p4Esc, p4Tree } from '../../vcs/p4-path.ts'
 import { p4Why } from '../../vcs/p4-why.ts'
 import { TREE_SKIP, watchTree, type TreeWatch } from '../../watch/tree.ts'
 import { queued } from '../queue.ts'
-import { absKey, relIn } from './ledger.ts'
+import { absKey, commandRan, relIn } from './ledger.ts'
 
 /** 收尾时问 P4 最多等这么久：服务器没响应不能把这一轮的收尾拖住 */
 const P4_WAIT_MS = 8_000
@@ -94,6 +94,7 @@ function wordsOf(command: string, dir: string): string[] {
  */
 export const commandStarts = async (taskId: string, dir: string, command: string, id?: string, also: string[] = []) => {
   if (readOnlyCommand(command)) return
+  await commandRan(taskId)
   // 排队：几条命令一起来时只建一份记录
   await queued(taskId, () => started(taskId, dir, command, id, also), 'keep-commands')
 }
@@ -166,6 +167,12 @@ export function takeCommands(taskId: string) {
   return tr && { tr, end: Date.now() }
 }
 
+/** 只看不收：这一轮到现在为止跑过的命令（评审、收尾时要知道现在改了什么，这一轮还没完） */
+export function peekCommands(taskId: string) {
+  const tr = tracks.get(taskId)
+  return tr && { tr, end: Date.now() }
+}
+
 export interface CommandFile {
   /** 相对项目目录 */
   rel: string
@@ -173,11 +180,14 @@ export interface CommandFile {
   born?: boolean
 }
 
-/** 这一轮的命令改了哪些文件。known：已经有留底的、at 这一刻以后别的对话改过的，不再列。unsure：问不到 P4，可能没列全 */
+/**
+ * 这一轮的命令改了哪些文件。known：已经有留底的、at 这一刻以后别的对话改过的，不再列。
+ * unsure：问不到 P4，可能没列全；cut：这一轮开始时还问得到、现在忽然问不到了（一直问不到的是本机没有能用的 p4，等也没用）
+ */
 export async function commandFiles(
   { tr, end }: NonNullable<ReturnType<typeof takeCommands>>,
   known: (abs: string, at: number) => boolean,
-): Promise<{ files: CommandFile[]; unsure: boolean }> {
+): Promise<{ files: CommandFile[]; unsure: boolean; cut: boolean }> {
   const during = (at: number) => tr.runs.some((r) => at >= r.start - EARLY_MS && at <= (r.end ?? end) + LATE_MS)
   const since = tr.runs[0]?.start ?? end
   const out = new Map<string, CommandFile>()
@@ -221,7 +231,8 @@ export async function commandFiles(
   const uniq: string[] = []
   for (const f of new Map(loose.map((x) => [absKey(x), x])).values()) if (!(await others(f))) uniq.push(f)
   for (const f of now ? await differing(tr, uniq.slice(0, ASK_MAX)) : uniq) await add(f)
-  return { files: [...out.values()].slice(0, COMMAND_FILES_MAX), unsure: tr.p4 && !now }
+  const unsure = tr.p4 && !now
+  return { files: [...out.values()].slice(0, COMMAND_FILES_MAX), unsure, cut: unsure && !!before }
 }
 
 /** 这些没签出的文件里，和 P4 的版本不一样的、P4 还不认识的（.p4ignore 里写了的不算） */

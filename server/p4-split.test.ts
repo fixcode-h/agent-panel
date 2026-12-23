@@ -30,7 +30,10 @@ test('parseZtag：描述里带空行不把一条 describe 记录拆开（已提�
   assert.equal(recs[0].depotFile0, '//depot/main/Game/Content/Hero.uasset')
 })
 
-/** 假的 p4：记下每次调用，按命令返回预设的输出。stuck 是挪不动的文件：真 p4 对它们只打警告、退出码还是 0 */
+/**
+ * 假的 p4：记下每次调用，按命令返回预设的输出。stuck 是挪不动的文件：真 p4 对它们只打警告、退出码还是 0。
+ * 本地路径就是 depot 路径去掉一个斜杠
+ */
 function fakeP4(files: string[], stuck: string[] = []) {
   const calls: { args: string[]; stdin?: string }[] = []
   let next = 100
@@ -46,8 +49,22 @@ function fakeP4(files: string[], stuck: string[] = []) {
       const bad = args.slice(3).filter((f) => stuck.includes(f))
       return { ok: true, out: '', err: bad.map((f) => `${f} - file(s) not opened on this client.`).join('\n') }
     }
-    if (args[1] === 'opened')
-      return { ok: true, out: files.map((f) => `... depotFile ${f}\n... change default\n`).join('\n'), err: '' }
+    if (args[1] === 'opened') {
+      // 分来源：写了文件名的只列那几个，已经挪走的不在了
+      const want = args.slice(4).map((f) => f.replace(/^\/?/, '/'))
+      const gone = calls.flatMap((c) => (c.args[0] === 'reopen' ? c.args.slice(3) : []))
+      const here = files.filter((f) => (!want.length || want.includes(f)) && !gone.includes(f))
+      return { ok: true, out: here.map((f) => `... depotFile ${f}\n... change default\n`).join('\n'), err: '' }
+    }
+    if (args[1] === 'where')
+      return {
+        ok: true,
+        out: args
+          .slice(2)
+          .map((f) => `... depotFile ${f}\n... path ${f.slice(1)}\n`)
+          .join('\n'),
+        err: '',
+      }
     if (args[0] === 'change' && args[1] === '-i') {
       const n = String(next++)
       descs.set(n, /Description:\n\t(.*)\n/.exec(stdin ?? '')?.[1] ?? '')
@@ -117,10 +134,53 @@ test('拆一个混在一起的 pending：挪空后删掉原来的；只有一类
   assert.equal(r.ok, true, r.info)
   assert.ok(p4.calls.some((c) => c.args.join(' ') === 'change -d 1213390'))
 
-  const one = fakeP4(['//g/Source/Slot.cpp'])
-  const r2 = await splitChangelists(one.run, { from: '1213390', descriptions: { 'C++': '描边' } })
+  const one = fakeP4(['//g/Script/slot.lua'])
+  const r2 = await splitChangelists(one.run, { from: '1213390', descriptions: { Lua: '高亮' } })
   assert.equal(r2.ok, true)
+  assert.match(r2.info, /不用拆。\n注意：这些文件不是最新版本/, '不用拆也说现在交不交得了')
   assert.ok(!one.calls.some((c) => c.args[0] === 'change'))
+})
+
+test('没写 files：只分这个对话自己的，剩下的按是谁的列出来；写了 files 照写的分', async () => {
+  const [mine, both, theirs, hand] = ['//g/a.cpp', '//g/both.cpp', '//g/theirs.cpp', '//g/hand.lua']
+  const owner = async () => ({
+    mine: (abs: string) => ['/g/a.cpp', '/g/both.cpp'].includes(abs),
+    other: (abs: string) => (/both|theirs/.test(abs) ? '改界面' : undefined),
+    shared: (abs: string) => (/both/.test(abs) ? '改界面' : undefined),
+  })
+  const moved = (p4: ReturnType<typeof fakeP4>) =>
+    p4.calls.filter((c) => c.args[0] === 'reopen').flatMap((c) => c.args.slice(3))
+  const p4 = fakeP4([mine, both, theirs, hand])
+  const r = await splitChangelists(p4.run, { descriptions: { 'C++': '描边' } }, { owner })
+  assert.equal(r.ok, true, `别人的 Lua 不用写描述 ${r.info}`)
+  assert.deepEqual(moved(p4), [mine, both])
+  assert.match(r.info, /别的对话也改过，一起分进来了：\/\/g\/both\.cpp（「改界面」）/)
+  assert.match(
+    r.info,
+    /default 里还有 2 个不是这个对话改的，没动：\n- 对话「改界面」改过：\/\/g\/theirs\.cpp\n- 不清楚是谁/,
+  )
+
+  // 一个自己的都没有：什么都不动
+  const none = fakeP4([theirs, hand])
+  const n = await splitChangelists(none.run, { descriptions: { 'C++': 'x', Lua: 'y' } }, { owner })
+  assert.equal(n.ok, false)
+  assert.match(n.info, /打开着的 2 个文件都不是这个对话改的，没动/)
+  assert.deepEqual(
+    none.calls.filter((c) => c.args[0] === 'change' || c.args[0] === 'reopen'),
+    [],
+  )
+
+  // 用户要拆的编号里全是他自己打开的：点名了就分，挪空了照样删掉原来的
+  const named = fakeP4([theirs, hand])
+  const input = { from: '7', files: [theirs, hand], descriptions: { 'C++': 'x', Lua: 'y' } }
+  assert.equal((await splitChangelists(named.run, input, { owner })).ok, true)
+  assert.deepEqual(moved(named), [theirs, hand])
+  assert.ok(named.calls.some((c) => c.args.join(' ') === 'change -d 7'))
+  // 还有别人的留在里面：不删
+  const some = fakeP4([mine, theirs])
+  const s = await splitChangelists(some.run, { from: '7', descriptions: { 'C++': 'x' } }, { owner })
+  assert.deepEqual([s.ok, moved(some)], [true, [mine]], '里面混着别的对话的，只有一类也要拆开')
+  assert.ok(!some.calls.some((c) => c.args.join(' ') === 'change -d 7'))
 })
 
 test('项目外文档根里的文件不分、不挪，原样留着并告诉 Agent', async () => {

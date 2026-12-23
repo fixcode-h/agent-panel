@@ -151,7 +151,7 @@ export function briefPart(b: ReviewBrief | undefined) {
 /**
  * 派的是「评审」时，面板把要评审的改动一次带进提示词（ADR 0010、0013）：接着上一轮评审的会话就只带那之后的增量，
  * 上一轮要是跑完、交了结论的才算（没交结论的那次看没看过说不准，拿它的快照比会漏掉一段）；
- * 交接单写了 files 的只取那几个文件（复看时在增量之外再加上它们，不会因此少看）。读不到（不是 git 仓库、git 出错）时不带，评审照它的角色设定自己取 diff
+ * 交接单写了 files 的只取那几个文件（复看时在增量之外再加上它们，不会因此少看）。读不到（没有项目目录、git 出错）时不带，评审照它的角色设定自己取 diff
  */
 export async function reviewPart(host: EngineHost, step: TaskStep, spec: HelperSpec) {
   const agent = host.agents.find((a) => a.id === step.agentId)
@@ -178,23 +178,24 @@ export async function reviewPart(host: EngineHost, step: TaskStep, spec: HelperS
       : brief
   step.snapshot = d.snapshot
   if (d.head) step.snapshotHead = d.head
-  // P4 没有快照（snapshot 为空）：差异是 p4 diff，和工作区的 have 版本比
-  const what = prev
-    ? '上一轮评审之后的增量'
-    : d.snapshot
-      ? base
+  // 不是 git 的项目由取差异的那边说附的是什么：和 have 版本比、和第一次改之前比、接不上上一轮所以给整份（server/exec/review-kept.ts）
+  const what =
+    d.what ??
+    (prev
+      ? '上一轮评审之后的增量'
+      : base
         ? `相对「${base}」的改动（含还没提交的，不只派评审的对话改的）`
-        : '这次的全部改动（和任务开始时比）'
-      : d.stat.startsWith('# 版本管理外')
-        ? '这次改过的版本管理外的文件（和第一次改之前比）'
-        : '这次改过的文件的改动（p4 diff，和工作区的 have 版本比）'
-  if (!d.stat) return [brief, `## 要评审的改动\n${what}：没有改动。`].filter(Boolean).join('\n\n')
+        : d.snapshot
+          ? '这次的全部改动（和任务开始时比）'
+          : '这次改过的版本管理外的文件（和第一次改之前比）')
+  const note = d.note ? `\n${d.note}` : ''
+  if (!d.stat) return [brief, `## 要评审的改动\n${what}：没有改动。${note}`].filter(Boolean).join('\n\n')
   const body = d.diff
     ? `\`\`\`diff\n${d.diff}\n\`\`\``
     : d.file
       ? `差异太长，没有放进来：完整差异在文件 ${d.file}，先读它。`
-      : `差异太长，没有放进来：按上面的文件列表自己取${prev ? `（git diff ${prev.snapshot} -- <文件>，前面那个是上一轮评审时的快照）` : ' diff'}。`
-  const part = `## 要评审的改动\n面板已经取好了${what}，不用再自己取 diff。每处改动前后带几行没改的代码，只是帮你看懂改动接在哪里：**只评以 + / - 开头的行**，上下文里没改的代码不评。锁文件、压缩产物这类生成的文件只在列表里，不用评。\n\n改动文件：\n\`\`\`\n${d.stat}\n\`\`\`\n\n${body}`
+      : `差异太长，没有放进来：按上面的文件列表自己取${prev && !d.what ? `（git diff ${prev.snapshot} -- <文件>，前面那个是上一轮评审时的快照）` : ' diff'}。`
+  const part = `## 要评审的改动\n面板已经取好了${what}，不用再自己取 diff。${note}${note && '\n'}每处改动前后带几行没改的代码，只是帮你看懂改动接在哪里：**只评以 + / - 开头的行**，上下文里没改的代码不评。锁文件、压缩产物这类生成的文件只在列表里，不用评。\n\n改动文件：\n\`\`\`\n${d.stat}\n\`\`\`\n\n${body}`
   // 差异里新增的公开函数和交接单的复用检查对一遍（分析稿 B3）、这次改动的结构事实（新函数、新状态标记）：差异只存成文件时取不到，不标
   return [brief, part, d.semantic, reusePart(d.diff ?? '', spec.review?.reuse), structurePart(d.diff ?? '')]
     .filter(Boolean)

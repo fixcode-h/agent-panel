@@ -70,13 +70,22 @@ await runP4Shard('P4 每轮改动', async (api) => {
           [
             { file: cpp, text: hp },
             made,
-            { run: `p4 edit "${win}" && p4 move "${win}" Source/W2.cpp` },
+            { run: `mv "${win}" Source/W2.cpp` },
             { file: 'Source/W2.cpp', text: 'int a;\r\nint c;\r\n' },
-            { run: `p4 delete "${gone}"` },
+            { run: `rm -f "${gone}"` },
           ],
       { cli },
     )
     allOk(did)
+    // 删掉、改名的也进了待提交，提交以后库里不会还留着老文件
+    assert.deepEqual(me.opened(), {
+      [`Game/${cpp}`]: 'edit',
+      'Game/Script/new.lua': 'add',
+      [`Game/${win}`]: 'move/delete',
+      'Game/Source/W2.cpp': 'move/add',
+      [`Game/${gone}`]: 'delete',
+    })
+    assert.match(did.map((x) => x.notes.join('\n')).join('\n'), /已登记进 P4 的 changelist.*不用再自己 p4 delete/)
     const c = await card(id)
     assert.deepEqual(
       list(c.files),
@@ -90,7 +99,9 @@ await runP4Shard('P4 每轮改动', async (api) => {
     assert.deepEqual(r.task.changes, [], '「更改」里也没有了')
     asBefore(was)
   }
-  step('Claude Code、Codex：一轮里改、新建、删除、改名都在卡片上，看得到差异；撤完一字不差，待提交里什么都不剩')
+  step(
+    'Claude Code、Codex：一轮里改、新建、删除、改名都在卡片上、都登记进待提交，看得到差异；撤完一字不差，待提交里什么都不剩',
+  )
 
   // ---- 撤一个文件；命令行改的、二进制 ----
   {

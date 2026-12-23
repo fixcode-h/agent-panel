@@ -21,12 +21,14 @@ import {
   putBlob,
   readOpen,
   readSpans,
+  writeMark,
   writeOpen,
   writeSpan,
   type Manifest,
   type OpenManifest,
   type P4Was,
   type Snap,
+  type Step,
 } from './store.ts'
 
 /** 还没收的这一轮。files 里每个文件的最后一步是正在记的那一步，to 会跟着改 */
@@ -37,6 +39,8 @@ interface Book extends OpenManifest {
   seen: Map<string, Buffer | null | undefined>
   /** 面板重启后从盘上接回来的，还没有新的一轮开始 */
   revived?: boolean
+  /** 「跑过命令」已经写在盘上了：取过标记以后要重新写一次，时间才晚得过标记 */
+  noted?: boolean
   saving: Promise<void>
 }
 
@@ -80,6 +84,9 @@ export function touchedByOther(abs: string, taskId: string, since = 0) {
   return !!t && t.task !== taskId && (t.at >= since || !waitingOn(abs, taskId).next().done)
 }
 
+/** 最后动它的对话；面板重启前的、没有对话动过的不知道 */
+export const lastTouch = (abs: string) => touches.get(absKey(abs))?.task
+
 export const sameSnap = (a: Snap, b: Snap) =>
   'h' in a && 'h' in b
     ? a.h === b.h
@@ -121,8 +128,8 @@ const fresh = (dir: string, open: boolean): Book => ({
 /** 写回 open.json：一份接一份地写，后写的一定是新的 */
 function persist(taskId: string, b: Book) {
   b.saving = b.saving.then(async () => {
-    const { v, id, dir, at, files, open } = b
-    await writeOpen(taskId, { v, id, dir, at, files, open }).catch((e) =>
+    const { v, id, dir, at, files, open, ran, unsure } = b
+    await writeOpen(taskId, { v, id, dir, at, files, open, ran, unsure }).catch((e) =>
       log.warn('task', '每轮留底写不进数据目录', { task: taskId, error: (e as Error).message }),
     )
   })
@@ -133,12 +140,19 @@ function persist(taskId: string, b: Book) {
 async function bookOf(taskId: string): Promise<Book | undefined> {
   const had = books.get(taskId)
   if (had) return had
-  const r = await readOpen(taskId)
-  if (!r) return undefined
+  const got = await readOpen(taskId)
+  if (!got) return undefined
+  // 重启前跑过的命令改了什么没查成，也没法再查
+  const { ran, ...r } = got
   const b: Book = { ...r, busy: new Set(), seen: new Map(), revived: true, saving: Promise.resolve() }
+  if (ran) b.unsure = later(r.unsure, ran)
   books.set(taskId, b)
   return b
 }
+
+const later = (a: string | undefined, b: string) => (a && a > b ? a : b)
+/** 盘上有要盖掉、要接着留的东西 */
+const dirty = (b: Book) => !!(Object.keys(b.files).length || b.ran || b.unsure)
 
 /**
  * 一轮开始。carry：接着上一轮做，两轮之间节点、子任务改的一起算进来；否则重新记。
@@ -154,8 +168,14 @@ export function openKept(taskId: string, dir: string, carry: boolean) {
     }
     const b = fresh(dir, true)
     books.set(taskId, b)
+    if (!had || !dirty(had)) return
+    // 没人来收的那份（两轮之间节点、子任务改的）不进这一轮的卡片，但「评审之后又改了什么」要看得到：单独存成一段
+    await settle(taskId, had)
+    const left = changedFiles(had.files)
+    if (Object.keys(left).length || had.unsure)
+      await writeSpan(taskId, { v: 1, id: had.id, dir: had.dir, at: had.at, files: left, unsure: had.unsure })
     // 盘上还留着没收的那份：盖掉，不然下次重启会把它当成这一轮接上
-    if (had && Object.keys(had.files).length) await persist(taskId, b)
+    await persist(taskId, b)
   })
 }
 
@@ -167,6 +187,10 @@ function* waitingOn(abs: string, except: string) {
     for (const rel of b.busy) if (absKey(path.join(b.dir, rel)) === k) yield { id, b, rel }
   }
 }
+
+/** 本来就打开着，但那是面板替别的对话（或者上一轮）签出的：也按面板签出的记。两个对话先后都撤了，才收得回去 */
+const panelOpened = (abs: string, p4?: P4Was) =>
+  p4 === 'open' && touches.get(absKey(abs))?.opened ? ('edit' as const) : p4
 
 export interface KeepTarget {
   abs: string
@@ -200,17 +224,17 @@ export function keepBefore(taskId: string, files: KeepTarget[]): Promise<boolean
           const theirs = last && (await takeSnap(w.id, abs).catch(() => undefined))
           if (theirs) last.to = theirs
         }
-      // 本来就打开着，但那是面板替别的对话（或者上一轮）签出的：也按面板签出的记。两个对话先后都撤了，才收得回去
-      const was = p4 === 'open' && touches.get(absKey(abs))?.opened ? 'edit' : p4
+      const was = panelOpened(abs, p4)
       const e = (b.files[rel] ??= { steps: [] })
       // 先被命令删掉、挪走（那时没问 P4）、又写出来的：第二次才知道是面板打开的
       e.p4 ??= was
       const last = e.steps.at(-1)
-      if (!last) e.steps.push({ at: tick(), from: now, to: now })
+      const step = (): Step => ({ at: tick(), from: now, to: now, ...(other ? { other } : {}) })
+      if (!last) e.steps.push(step())
       else if (!sameSnap(last.to, now)) {
         if (!other) last.to = now
-        else if (sameSnap(last.from, last.to)) last.from = last.to = now
-        else e.steps.push({ at: tick(), from: now, to: now })
+        else if (sameSnap(last.from, last.to)) Object.assign(last, { from: now, to: now, other })
+        else e.steps.push(step())
       }
       b.busy.add(rel)
       b.seen.delete(rel)
@@ -222,8 +246,12 @@ export function keepBefore(taskId: string, files: KeepTarget[]): Promise<boolean
   })
 }
 
-/** 工具后：记下改完的内容 */
-export function keepAfter(taskId: string, files: string[]) {
+/** 工具后：记下改完的内容。was 是跑完才知道的「动它之前在 P4 里是什么样」（命令删掉、改名的那些），工具前已经知道的以那时为准 */
+export function keepAfter(
+  taskId: string,
+  files: string[],
+  was: (abs: string) => { p4?: P4Was; cl?: string } = () => ({}),
+) {
   return queued(taskId, async () => {
     const b = files.length ? await bookOf(taskId) : undefined
     if (!b) return files.forEach((abs) => touch(abs, taskId))
@@ -231,14 +259,19 @@ export function keepAfter(taskId: string, files: string[]) {
     for (const abs of files) {
       const r = relIn(b.dir, abs)
       const rel = r && slot(b, r)
-      const last = rel && b.files[rel]?.steps.at(-1)
-      if (!rel || !last) continue
+      const file = rel ? b.files[rel] : undefined
+      const last = file?.steps.at(-1)
+      if (!rel || !file || !last) continue
+      const { p4, cl } = was(abs)
+      const before = panelOpened(abs, p4)
+      if (before) file.p4 ??= before
+      if (cl) file.cl ??= cl
       const now = await takeSnap(taskId, abs).catch((e) => noteFail(taskId, rel, e))
       b.busy.delete(rel)
       if (!now) continue
       const wrote = !sameSnap(last.to, now)
       last.to = now
-      touch(abs, taskId)
+      touch(abs, taskId, before === 'edit' || undefined)
       changed = true
       // 别的对话已经拍过「改之前」、还没写（在等用户批准）：它会在现在这份上改，起点换成现在的，不然撤销它时会把这次的改动带走
       if (wrote)
@@ -247,8 +280,8 @@ export function keepAfter(taskId: string, files: string[]) {
           const wl = step?.at(-1)
           const base = wl && (await takeSnap(w.id, abs).catch(() => undefined))
           if (!base) continue
-          if (sameSnap(wl.from, wl.to)) wl.from = wl.to = base
-          else step!.push({ at: tick(), from: base, to: base })
+          if (sameSnap(wl.from, wl.to)) Object.assign(wl, { from: base, to: base, other: true })
+          else step!.push({ at: tick(), from: base, to: base, other: true })
           void persist(w.id, w.b)
         }
     }
@@ -322,11 +355,14 @@ export function closeKept(taskId: string): Promise<ClosedTurn | undefined> {
     const b = await bookOf(taskId)
     if (!b?.open) return undefined
     await settle(taskId, b)
-    const span: Manifest = { v: 1, id: b.id, dir: b.dir, at: b.at, end: tick(), files: changedFiles(b.files) }
+    const { id, at, unsure } = b
+    const span: Manifest = { v: 1, id, dir: b.dir, at, end: tick(), files: changedFiles(b.files), unsure }
     const next = fresh(b.dir, false)
+    // 命令改了什么还在查：查完（commandsDone）才去掉，这期间重启看得出漏了
+    next.ran = b.ran
     books.set(taskId, next)
-    if (Object.keys(b.files).length) {
-      if (Object.keys(span.files).length) await writeSpan(taskId, span)
+    if (dirty(b)) {
+      if (Object.keys(span.files).length || unsure) await writeSpan(taskId, span)
       await b.saving
       await persist(taskId, next)
     }
@@ -334,44 +370,121 @@ export function closeKept(taskId: string): Promise<ClosedTurn | undefined> {
   })
 }
 
+/** 要跑一条会改东西的命令：先在盘上记一笔。取过标记之后再跑的要重新记，时间才晚得过那个标记 */
+export function commandRan(taskId: string) {
+  return queued(taskId, async () => {
+    const b = await bookOf(taskId)
+    if (!b || b.noted) return
+    b.ran = tick()
+    b.noted = true
+    await persist(taskId, b)
+  })
+}
+
+/** 上一轮的命令改了什么查完、写进那一段了；已经开了新的一轮、又跑过命令的不动 */
+export function commandsDone(taskId: string) {
+  return queued(taskId, async () => {
+    const b = books.get(taskId)
+    if (!b?.ran || b.noted) return
+    delete b.ran
+    await persist(taskId, b)
+  })
+}
+
+/** 这个对话碰它们之前就在 P4 里打开着的（相对 dir）：别的对话或用户先打开的。面板替它签出、加进去过的不算 */
+export function foundOpen(taskId: string, dir: string) {
+  return queued(taskId, async () => {
+    const out = new Set<string>()
+    const own = new Set<string>()
+    const b = await bookOf(taskId)
+    for (const span of [...(await readSpans(taskId)), ...(b ? [b] : [])])
+      if (span.dir === path.resolve(dir))
+        for (const [rel, f] of Object.entries(span.files)) if (f.p4) (f.p4 === 'open' ? out : own).add(rel)
+    for (const rel of own) out.delete(rel)
+    return out
+  })
+}
+
 /** 正在记的是哪一轮：每收一轮就换一个，没在留底返回 undefined。按轮记的东西（P4 里哪些文件签出过）看它换没换 */
 export const keptTurnId = (taskId: string) => books.get(taskId)?.id
 
+const MARK = /^keep:([\w-]+)@(.+)$/
+/** 标记写成 `keep:<对话 id>@<时间>`，存在评审那一步的 snapshot 上；不是这种写法的（git 快照、旧记录）返回 undefined */
+export const parseMark = (mark: string) => {
+  const m = MARK.exec(mark)
+  return m ? { taskId: m[1], at: m[2] } : undefined
+}
+
+/** 正在记的每个文件从这一刻另起一步，后面的改动不再和前面的合在一起。返回现在各是什么样 */
+function restep(b: Book) {
+  const files: Record<string, Snap> = {}
+  for (const [rel, f] of Object.entries(b.files)) {
+    const last = f.steps.at(-1)
+    if (!last) continue
+    if (!sameSnap(last.from, last.to)) f.steps.push({ at: tick(), from: last.to, to: last.to })
+    else last.at = tick()
+    files[rel] = last.to
+  }
+  return files
+}
+
 /**
- * 记一个标记：之后用 keptSince 能取回「这一刻」每个文件的内容（增量评审用：派评审时记一个，下次只看之后新改的）。
- * 做法是每个文件从这里另起一步，后面的改动不再和前面的合在一起
+ * 父对话验收了（at 是记在对话上的那个时间）：之后「验收以后又改了什么」按步子的时间认。
+ * 子对话这一轮可能还没结束，不断开的话它接着改同一个文件会合进验收之前那一步，看着像没改过
  */
-export function markKept(taskId: string): Promise<string | undefined> {
+export function cutKept(taskId: string, at: string) {
+  return queued(taskId, async () => {
+    const b = await bookOf(taskId)
+    if (!b || !Object.keys(b.files).length) return
+    await settle(taskId, b)
+    // 时间戳要晚过 at：同一毫秒里的会被当成验收之前的
+    clock = Math.max(clock, Date.parse(at) || 0)
+    restep(b)
+    await persist(taskId, b)
+  })
+}
+
+/**
+ * 记一个标记：派评审时记下「这一刻」这个对话改过的文件各是什么样，之后只看新改的（./since.ts）。
+ * 正在记的文件从这里另起一步，后面的改动不再和前面的合在一起；more 是另外要记的（以前几轮改过的、命令改的，相对项目目录）。
+ * 和改文件前后的留底排同一条队：拍到一半不会插进来一次改动。这个对话没在留底时返回 undefined
+ */
+export function markKept(taskId: string, vcs = '', more: Iterable<string> = []) {
   return queued(taskId, async () => {
     const b = await bookOf(taskId)
     if (!b) return undefined
     await settle(taskId, b)
     const at = tick()
-    for (const f of Object.values(b.files)) {
-      const last = f.steps.at(-1)
-      if (last && !sameSnap(last.from, last.to)) f.steps.push({ at: tick(), from: last.to, to: last.to })
-      else if (last) last.at = tick()
+    const files = restep(b)
+    b.noted = false
+    for (const f of more) {
+      const rel = slot(b, f)
+      const now = rel in files ? undefined : await takeSnap(taskId, path.join(b.dir, rel))
+      if (now) files[rel] = now
     }
-    if (Object.keys(b.files).length) await persist(taskId, b)
-    return `keep:${taskId}@${at}`
+    await writeMark(taskId, { v: 1, at, dir: b.dir, vcs, files })
+    if (dirty(b)) await persist(taskId, b)
+    return { mark: `keep:${taskId}@${at}`, files: Object.keys(files) }
   })
 }
 
-/** 标记之后这个对话改过的文件，各自在标记那一刻的样子；清掉了、不是标记返回 undefined */
-export async function snapsSince(mark: string): Promise<Map<string, Snap> | undefined> {
-  const m = /^keep:([\w-]+)@(.+)$/.exec(mark)
-  if (!m) return undefined
-  const [, taskId, at] = m
+/** 这个对话在 dir 里、某一刻之后改的每一步，按先后；unsure 是到哪一刻为止说不全。没在留底返回 undefined */
+export function stepsSince(taskId: string, dir: string, at: string) {
   return queued(taskId, async () => {
     const b = await bookOf(taskId)
     if (!b) return undefined
     await settle(taskId, b)
-    const out = new Map<string, Snap>()
-    for (const span of [...(await readSpans(taskId)), { ...b, files: changedFiles(b.files) }])
+    const steps = new Map<string, Step[]>()
+    let unsure: string | undefined
+    const root = path.resolve(dir)
+    for (const span of [...(await readSpans(taskId)), { ...b, files: changedFiles(b.files) }]) {
+      if (span.dir !== root) continue
+      if (span.unsure) unsure = later(unsure, span.unsure)
       for (const [rel, f] of Object.entries(span.files)) {
-        const first = f.steps.find((s) => s.at > at)
-        if (first && !out.has(rel)) out.set(rel, first.from)
+        const after = f.steps.filter((s) => s.at > at)
+        if (after.length) steps.set(rel, [...(steps.get(rel) ?? []), ...after])
       }
-    return out
+    }
+    return { steps, unsure }
   })
 }

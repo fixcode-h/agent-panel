@@ -17,5 +17,7 @@ export const WrapRequest = z.object({
   /** UE 项目：合回去后父对话要接着编译（独立分支里编不了 UE，见 ADR 0004） */
   build: z.boolean().optional(),
   info: z.string().default(''),
+  /** 共用目录、不是 git 的子对话：请求收尾那一刻的标记（留底，ADR 0112）。父对话收的时候看它之后又改没改 */
+  mark: z.string().optional(),
 })
 export type WrapRequest = z.infer<typeof WrapRequest>

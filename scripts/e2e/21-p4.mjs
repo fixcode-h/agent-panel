@@ -61,19 +61,35 @@ await runP4Shard('P4 项目', async (api) => {
 
   // ---- 同一个项目两个对话，各分到自己的 changelist ----
   {
-    const [cpp, lua] = ['Source/Hero.cpp', 'Script/main.lua']
+    const [cpp, header, lua, hand] = ['Source/Hero.cpp', 'Source/Hero.h', 'Script/main.lua', 'Content/Hero.uasset']
+    // 用户自己在 P4V 里打开的，哪个对话都没碰过
+    me.must(['edit', me.at(`Game/${hand}`)])
     const [x, y] = await Promise.all([
-      turn('改血量', [{ file: cpp, text: 'int Hp = 200;\n' }]),
+      // 命令改的也是它自己的
+      turn('改血量', [
+        { file: cpp, text: 'int Hp = 200;\n' },
+        { run: 'f=Source/Hero; p4 edit $f.h && echo "// hp" >> $f.h' },
+      ]),
       turn('改脚本', [{ file: lua, text: 'return 9\n' }], { cli: 'codex' }),
     ])
     allOk([...x.did, ...y.did])
-    assert.deepEqual(me.opened(), { [`Game/${cpp}`]: 'edit', [`Game/${lua}`]: 'edit' })
-    const a = await turn('分 changelist', [split({ 'C++': '血量改成 200' }, [cpp])], { id: x.id })
-    const b = await turn('分 changelist', [split({ Lua: '脚本返回 9' }, [lua])], { id: y.id })
+    // 没写 files：只分自己改过的，别的对话的、用户自己打开的留在原处，说明是谁的
+    const a = await turn('分 changelist', [split({ 'C++': '血量改成 200', Lua: '不该用上' })], { id: x.id })
+    assert.deepEqual([me.opened()[`Game/${lua}`], me.opened()[`Game/${hand}`]], ['edit', 'edit'], say(a.did))
+    assert.match(
+      a.did[0].output,
+      /2 个不是这个对话改的，没动[\s\S]*「改脚本[^」]*」改过：\S*main\.lua[\s\S]*不清楚是谁[^\n]*Hero\.uasset/,
+    )
+    const b = await turn('分 changelist', [split({ Lua: '脚本返回 9' })], { id: y.id })
     allOk([...a.did, ...b.did])
     const now = me.opened()
     const [ca, cb] = [now[`Game/${cpp}`], now[`Game/${lua}`]].map((v) => /^edit@(\d+)$/.exec(v)?.[1])
     assert.ok(ca && cb && ca !== cb, say(now))
+    assert.deepEqual([now[`Game/${header}`], now[`Game/${hand}`]], [`edit@${ca}`, 'edit'])
+    // 都不是自己的：什么都不动，写进 files 才分
+    const none = await turn('再分一次', [split({ 'C++': '不该用上' })], { id: x.id })
+    assert.match(none.did[0].output, /都不是这个对话改的[\s\S]*Hero\.uasset/)
+    assert.deepEqual(me.opened(), now)
     assert.deepEqual([descOf(ca), descOf(cb)], ['[C++] 血量改成 200', '[Lua] 脚本返回 9'])
     // 分好以后接着改：留在自己的 changelist 里，不回到默认的
     allOk((await turn('再改一次', [{ file: cpp, text: 'int Hp = 300;\n' }], { id: x.id })).did)

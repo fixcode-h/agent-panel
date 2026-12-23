@@ -1,8 +1,7 @@
 // 一轮执行交给引擎的「版本管理」类能力（重构文档第 3、5 条：从 createRun 的 start 里拆出来，按 EngineHost 的小接口分组）。
 import type { RealContext } from '../exec/real-context.ts'
-import { statSync } from 'node:fs'
-import path from 'node:path'
-import { holderState, ownP4Files, releaseUnchanged } from '../claims.ts'
+import { holderState, releaseUnchanged } from '../claims.ts'
+import { p4Owner } from './p4-owner.ts'
 import { p4Runner, splitChangelists } from '../p4-split.ts'
 import { projectDocRoot } from '../docs/root.ts'
 import { cherryPickFor } from '../cherry-pick.ts'
@@ -24,12 +23,10 @@ export async function vcsCaps(c: TurnCapsCtx) {
         ? async (input) => {
             // 项目外的文档根里的文件不分（见 shared/doc-root.ts）：分之前现算，项目设置改了下一次就按新的
             const docs = await projectDocRoot(project.path, agents, 'p4')
-            // 共用目录的子对话和兄弟在同一个 workspace、同一个 default changelist：没写 files 时只分它名下的认领和改过的文件，
-            // 否则会把兄弟打开的文件一起分进它的 changelist
-            const isDir = (p: string) => !!statSync(path.join(dir, p), { throwIfNoEntry: false })?.isDirectory()
-            const own = input.files?.length ? [] : ownP4Files(sc.claims, entry.task, isDir)
-            const opts = docs?.outside ? { skipUnder: docs.root } : {}
-            return splitChangelists(p4Runner(dir), own.length ? { ...input, files: own } : input, opts)
+            return splitChangelists(p4Runner(dir), input, {
+              ...(docs?.outside && { skipUnder: docs.root }),
+              owner: () => p4Owner(sc, entry.task, dir),
+            })
           }
         : undefined,
     // 项目设了 cherry-pick 目标的顶层对话：由面板核对后搬，只收这个对话自己的提交 / 改动（用户 2026-10-31 定的强制要求）

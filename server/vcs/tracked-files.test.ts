@@ -4,9 +4,9 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { p4Runner } from '../p4-split.ts'
+import { p4Runner, type P4Run } from '../p4-split.ts'
 import { fakeP4Workspace, noFakeP4 } from './fixtures/fake-p4.ts'
-import { moveTracked, removeTracked } from './tracked-files.ts'
+import { moveTracked, recordOnDisk, removeTracked } from './tracked-files.ts'
 
 test(
   '改名：文件和整个文件夹记成 move，留在原来的变更列表；新位置刚标了删除的、盖掉库里另一个文件的记成「删旧的 + 改新的」',
@@ -60,6 +60,17 @@ test(
     assert.deepEqual([existsSync(ws.at('off.txt')), existsSync(ws.at('on.txt'))], [false, true])
   },
 )
+
+test('磁盘上已经删掉的文件太多：一个都不登记，说有多少个', async () => {
+  const asked: string[] = []
+  const run: P4Run = async (args) => {
+    asked.push(args[1]!)
+    const rec = (i: number) => `... depotFile //d/x/${i}\n... clientFile /none/x/${i}\n... haveRev 1\n`
+    return { ok: true, out: Array.from({ length: 501 }, (_, i) => rec(i)).join('\n'), err: '' }
+  }
+  const r = await recordOnDisk(run, [{ path: '/none/x/1' }], [])
+  assert.deepEqual([r.many, r.deleted, asked], [501, [], ['fstat']])
+})
 
 test('不在 P4 工作区里：只动磁盘，一条 p4 都不跑', { skip: noFakeP4 }, async () => {
   const ws = fakeP4Workspace()

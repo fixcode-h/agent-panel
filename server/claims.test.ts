@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   childFilesInfo,
+  claimedBy,
   createClaims,
   forgetClaims,
   holdTurn,
@@ -9,7 +10,6 @@ import {
   holdsClaims,
   normClaimPath,
   overlaps,
-  ownP4Files,
   rebuildClaims,
   releaseUnchanged,
   scopeOverlaps,
@@ -157,22 +157,15 @@ test('撞了按认领表判：停下等验收的兄弟也算，走独立分支�
   assert.deepEqual(holdTurn(d, kid('完成了', { resolved: true, changes: [{ path: 'z.ts', add: 1, del: 0 }] })), [])
 })
 
-test('换人接手转给接手的，删除 / 归档放掉（父对话整组丢），重启按记录补回，P4 没写 files 时只分自己名下的', () => {
+test('换人接手转给接手的，删除 / 归档放掉（父对话整组丢），重启按记录补回', () => {
   const c = createClaims()
   c.hold('root', { taskId: 'A', title: 'A' }, ['src/a.ts', 'src/dir'])
   assert.equal(c.transfer('root', 'A', { taskId: 'A2', title: 'A（接手）' }), 2)
   assert.equal(c.claim('root', { taskId: 'A2', title: 'A（接手）' }, ['src/dir/x.ts']).granted.length, 1)
   assert.equal(c.claim('root', { taskId: 'B', title: 'B' }, ['src/a.ts']).held[0].by, 'A（接手）')
-  // P4：名下的认领 ∪ 改过的，目录写成 dir/...，兄弟的不带
-  assert.deepEqual(
-    ownP4Files(c, kid('A2', { changes: [{ path: './src/new.ts', add: 1, del: 0 }] }), (p) => p === 'src/dir').sort(),
-    ['src/a.ts', 'src/dir/...', 'src/dir/x.ts', 'src/new.ts'],
-  )
-  // 给它的是 p4 参数的写法：名字里的 @ # 要转义
-  assert.deepEqual(
-    ownP4Files(createClaims(), kid('A2', { changes: [{ path: 'x@1#2.ts', add: 1, del: 0 }] }), () => false),
-    ['x%401%232.ts'],
-  )
+  // P4 分 changelist：只认自己名下的，兄弟的不带；顶层对话没有认领
+  assert.deepEqual(claimedBy(c, kid('A2')).sort(), ['src/a.ts', 'src/dir', 'src/dir/x.ts'])
+  assert.deepEqual(claimedBy(c, kid('A2', { parentTaskId: '' })), [])
   forgetClaims(c, { id: 'A2', parentTaskId: 'root' })
   assert.deepEqual(owners(c), [])
   c.hold('root', { taskId: 'B', title: 'B' }, ['b.ts'])

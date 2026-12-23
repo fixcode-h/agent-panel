@@ -97,13 +97,19 @@ export async function saveBaseline(taskId: string, files: string[]) {
  * 拍过基线的文件现在和基线比：stat 一行一个「路径 | +N -M」，diff 是逐行差异（unified 的样子）。
  * files 给了时只比这几个（相对 cwd 或绝对路径）；没有变化的不列。一个都没变时返回 null
  */
-export async function baselineDiff(taskId: string, cwd: string, files?: string[]) {
+export async function baselineDiff(
+  taskId: string,
+  cwd: string,
+  files?: string[],
+  /** 这几个不要（已经在版本管理或留底的那份里了） */
+  skip: (abs: string) => boolean = () => false,
+) {
   const index = await readIndex(taskId)
   const pick = files?.length ? new Set(files.map((f) => norm(path.resolve(cwd, f)))) : null
   const stats: string[] = []
   const parts: string[] = []
   for (const [file, h] of Object.entries(index)) {
-    if (pick && !pick.has(file)) continue
+    if ((pick && !pick.has(file)) || skip(file)) continue
     const before = await load(taskId, h)
     if (before === undefined) continue
     const now = await readFile(file, 'utf8').catch(() => undefined)
@@ -127,12 +133,27 @@ function shortPath(abs: string, cwd: string) {
   return r && !r.startsWith('..') && !path.isAbsolute(r) ? r : abs
 }
 
+/** covers 里的（all 是项目里全部）不用再列：留底那份给了，复看时还分得清是哪一轮改的 */
+function coveredBy(cwd: string, covers: 'all' | string[] | undefined) {
+  if (!covers) return undefined
+  const root = `${norm(cwd)}/`
+  const has = covers === 'all' ? undefined : new Set(covers.map((f) => norm(path.resolve(cwd, f))))
+  return (abs: string) => (has ? has.has(abs) : abs.startsWith(root))
+}
+
 /**
  * 评审的差异补上版本管理外的文件（real-turn.ts 的 reviewDiff 包一层）：版本管理那份照旧，
  * 基线差异接在后面；版本管理没有差异（或项目没有版本管理）时只有基线这一份也照样交给评审
  */
 export function withBaselineDiff<
-  T extends { snapshot: string; stat: string; diff: string; file?: string; semantic?: string },
+  T extends {
+    snapshot: string
+    stat: string
+    diff: string
+    file?: string
+    semantic?: string
+    covers?: 'all' | string[]
+  },
 >(taskId: string, cwd: string, inner?: (since?: string, files?: string[], base?: string) => Promise<T | null>) {
   return async (
     since?: string,
@@ -140,7 +161,7 @@ export function withBaselineDiff<
     base?: string,
   ): Promise<T | { snapshot: string; stat: string; diff: string } | null> => {
     const d = inner ? await inner(since, files, base) : null
-    const b = await baselineDiff(taskId, cwd, files).catch(() => null)
+    const b = await baselineDiff(taskId, cwd, files, coveredBy(cwd, d?.covers)).catch(() => null)
     if (!b) return d
     const note = '版本管理外的文件（和这个对话第一次改它之前比，不分轮次）'
     const diff =

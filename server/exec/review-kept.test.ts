@@ -1,0 +1,136 @@
+/**
+ * 不是 git 的项目派评审时附的改动（./review-kept.ts）：第一次给全部，复看只给新改的，看不到增量的照实说。
+ * P4 用真的 p4d（没有时跳过那几条），没有版本管理的用普通目录
+ */
+import assert from 'node:assert/strict'
+import { execSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test, { after, before } from 'node:test'
+import type { HookFacts } from '../../shared/hooks/index.ts'
+import type { Task as TaskT, Project } from '../../shared/schema.ts'
+
+process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'ap-review-kept-'))
+// 它会带进服务端模块，数据目录在加载时就定了：静态 import 的话测试数据会写进本机真的那份
+const { noP4, startP4Sample } = await import('../vcs/fixtures/real-p4.ts')
+const { Task } = await import('../../shared/schema.ts')
+const { p4AutoOpen } = await import('../hooks/p4-open.ts')
+const { turnFilesHook } = await import('../hooks/turn-files.ts')
+const { p4Runner } = await import('../p4-split.ts')
+const { saveBaseline, withBaselineDiff } = await import('../vcs/baseline.ts')
+const { dropKept } = await import('../turn/keep/store.ts')
+const { beginKeptTurn } = await import('../turn/keep/turn.ts')
+const { keptReviewDiff } = await import('./review-kept.ts')
+
+let s: Awaited<ReturnType<typeof startP4Sample>>
+before(async () => {
+  if (noP4) return
+  for (const k of Object.keys(process.env)) if (/^P4/i.test(k)) delete process.env[k]
+  s = await startP4Sample()
+  Object.assign(process.env, s.p4.env)
+})
+after(() => s?.p4.stop())
+
+let calls = 0
+async function conv(id: string, dir: string, vcs?: 'p4') {
+  const task: TaskT = Task.parse({
+    ...{ id, title: 't', projectId: 'p', mode: 'chat', status: 'done', createdAt: '', updatedAt: '' },
+  })
+  const project = { id: 'p', path: dir } as Project
+  const p4 = vcs && p4AutoOpen(dir, p4Runner(dir), id)
+  const hook = turnFilesHook({ taskId: id, cwd: dir, p4, commands: true })
+  const run = async (tool: object, work: () => void) => {
+    const facts = { tool: { ...tool, id: `c${++calls}` } } as HookFacts
+    await p4?.before(facts)
+    await hook.before(facts)
+    work()
+    await p4?.after(facts)
+    await hook.after(facts)
+  }
+  await beginKeptTurn(id, dir, false)
+  return {
+    task,
+    edit: async (f: string, text: string | Buffer) => {
+      await run({ kind: 'edit', name: 'Edit', input: {}, path: f, paths: [f] }, () =>
+        writeFileSync(path.join(dir, f), text),
+      )
+      if (!task.changes.some((c) => c.path === f)) task.changes.push({ path: f, add: 1, del: 0 })
+    },
+    sh: (command: string) =>
+      run({ kind: 'shell', name: 'Bash', input: { command }, path: '', paths: [] }, () => {
+        execSync(command, { cwd: dir, stdio: 'pipe' })
+      }),
+    /** 和 real-turn 一样包一层版本管理外的文件 */
+    review: async (since?: string, files?: string[]) =>
+      (await withBaselineDiff(id, dir, (a, b) => keptReviewDiff(task, project, a, b))(since, files)) as Awaited<
+        ReturnType<typeof keptReviewDiff>
+      > & { diff: string },
+  }
+}
+
+test(
+  'P4：第一次和 have 版本比给全部；复看只给评审之后新改的；命令、二进制改的给整份或照实说给不出',
+  { skip: noP4 },
+  async () => {
+    const at = (f: string) => path.join(s.project, f)
+    const c = await conv('r1', s.project, 'p4')
+    s.me.must(['edit', at('Source/Hero.h')])
+    const cpp = readFileSync(at('Source/Hero.cpp'), 'utf8')
+    await c.edit('Source/Hero.cpp', cpp.replace('100', '150'))
+    await c.edit('Source/New.cpp', 'int n;\n')
+    const first = await c.review()
+    assert.match(first.snapshot, /^keep:r1@/)
+    assert.match(first.what!, /p4 diff，和工作区的 have 版本比/)
+    assert.match(first.diff, /^\+int Hp = 150;$/m)
+    assert.match(first.stat, /不在差异里[\s\S]*Source\/New\.cpp/)
+    assert.deepEqual(
+      [(await c.review(first.snapshot)).stat, (await c.review(first.snapshot)).what],
+      ['', '上一轮评审之后的增量'],
+    )
+
+    await c.edit('Source/Hero.cpp', `${cpp.replace('100', '150')}int Mp = 50;\n`)
+    // 脚本改了签出着、评审那时没碰过的；编辑工具换了一张图
+    await c.sh(`node -e "require('fs').appendFileSync(['Source','Hero.h'].join('/'),'// x\\n')"`)
+    await c.edit('Content/Hero.uasset', Buffer.from([0, 1, 2, 3, 0, 9]))
+    const next = await c.review(first.snapshot, ['Source/New.cpp'])
+    assert.equal(
+      next.stat,
+      [
+        'Source/Hero.cpp | +1 -0',
+        'Content/Hero.uasset（二进制，给不出差异，只知道改过）',
+        'Source/Hero.h（命令行改的，看不到改之前，差异里是整份）',
+        'Source/New.cpp（上一轮之后没再改）',
+      ].join('\n'),
+    )
+    assert.match(next.note!, /看不到的在列表里写了原因/)
+    assert.match(next.diff, /^\+int Mp = 50;$/m)
+    assert.doesNotMatch(next.diff, /\+int Hp = 150/, '上一轮看过的不再当成新改的')
+    assert.match(next.diff, /# 看不到增量的几个，是整份（和 have 版本比）[\s\S]*^\+\/\/ x$/m)
+
+    await dropKept('r1')
+    const lost = await c.review(next.snapshot)
+    assert.match(lost.note!, /上一轮评审接不上了：那次评审时留的底已经清掉了/)
+    assert.match(lost.diff, /^\+int Hp = 150;$/m, '退回整份')
+  },
+)
+
+test('没有版本管理：第一次和改之前比，复看只给新改的；版本管理外那一份不再重复列项目里的文件', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ap-review-none-'))
+  writeFileSync(path.join(dir, 'a.lua'), '1\n2\n')
+  const c = await conv('r2', dir)
+  // 面板另外给版本管理外的文件拍的底里也有它们（没有版本管理的项目全都算）
+  await saveBaseline('r2', [path.join(dir, 'a.lua'), path.join(dir, 'b.lua')])
+  await c.edit('a.lua', 'A\n2\n')
+  await c.edit('b.lua', 'b\n')
+  const first = await c.review()
+  assert.equal(first.stat, 'a.lua | +1 -1\nb.lua（新建） | +1 -0')
+  assert.match(first.what!, /第一次改它之前比/)
+  assert.match(first.diff, /^-1\n\+A$/m)
+  assert.equal((await c.review(undefined, ['b.lua'])).stat, 'b.lua（新建） | +1 -0', '交接单点了名的只取那几个')
+  await c.edit('a.lua', 'A\nB\n')
+  const next = await c.review(first.snapshot)
+  assert.equal(next.stat, 'a.lua | +1 -1')
+  assert.match(next.diff, /^-2\n\+B$/m)
+  assert.doesNotMatch(next.diff, /b\.lua/)
+})

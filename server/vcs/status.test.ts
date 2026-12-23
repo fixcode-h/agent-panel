@@ -25,6 +25,16 @@ test('vcs_status 文字：二进制又落后 / 别人开着的排最前并标「
   assert.ok(lines.some((l) => /^- Script\/a\.lua +edit · \+12 −3$/.test(l)))
 })
 
+test('vcs_status 文字：同步过还没 resolve 的写在前面说明下一步，那一行也标出来；没有时一个字不提', () => {
+  const rows = [{ file: 'Script/a.lua', action: 'edit', unresolved: true }, { file: 'Script/b.lua' }]
+  const s = formatVcsStatus({ vcs: 'p4', rows })
+  assert.match(s, /^P4 · 2 个文件，.*，要先 resolve 1\n【要先 resolve】Script\/a\.lua：.*原样告诉用户/)
+  assert.match(s, /\n- Script\/a\.lua +edit · 要先 resolve\n/)
+  assert.doesNotMatch(formatVcsStatus({ vcs: 'p4', rows: rows.slice(1) }), /resolve/)
+  const many = Array.from({ length: 200 }, (_, i) => ({ file: `Script/${'x'.repeat(40)}${i}.lua`, unresolved: true }))
+  assert.ok(formatVcsStatus({ vcs: 'p4', rows: many }).length < 4000)
+})
+
 test('vcs_status 文字：行太多时截断并说还有几个，不超过约 4000 字', () => {
   const rows = Array.from({ length: 300 }, (_, i) => ({
     file: `Some/Long/Path/To/File_${i}_${'x'.repeat(40)}.lua`,

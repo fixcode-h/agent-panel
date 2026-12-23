@@ -8,7 +8,7 @@ import { log } from '../../log.ts'
 import { detectVcs } from '../../vcs/detect.ts'
 import { queued, settled } from '../queue.ts'
 import { commandFiles, takeCommands } from './commands.ts'
-import { absKey, closeKept, openKept, takeSnap, touchedByOther } from './ledger.ts'
+import { absKey, closeKept, commandsDone, openKept, takeSnap, touchedByOther } from './ledger.ts'
 import { missedFiles } from './missed.ts'
 import { keptSpan, spanFiles } from './read.ts'
 import { writeSpan, type Snap } from './store.ts'
@@ -37,17 +37,22 @@ export function endKeptTurn(taskId: string, put: (changes: TurnChanges) => void)
       )
       const cmd = ran
         ? await commandFiles(ran, (abs, at) => had.has(absKey(abs)) || touchedByOther(abs, taskId, at))
-        : { files: [], unsure: false }
+        : { files: [], unsure: false, cut: false }
       const at = new Date().toISOString()
       for (const [rel, f] of Object.entries(missed)) span.files[rel] = f
       for (const { rel, born } of cmd.files) {
         const now = born && (await takeSnap(taskId, path.join(span.dir, rel)).catch(() => undefined))
         const none = (size: number): Snap => ({ why: 'command', size, mtime: 0 })
-        span.files[rel] = { steps: [now ? { at, from: { gone: true }, to: now } : { at, from: none(-1), to: none(0) }] }
+        span.files[rel] = {
+          steps: [now ? { at, from: { gone: true }, to: now, cmd: true } : { at, from: none(-1), to: none(0) }],
+        }
       }
+      // 命令改了什么没查全：以后算「评审之后又改了什么」时不能当成没改（./since.ts）
+      if (cmd.cut) span.unsure = at
+      if (cmd.files.length || Object.keys(missed).length || cmd.cut) await writeSpan(taskId, span)
+      if (ran) await commandsDone(taskId)
       const { files, unkept } = await spanFiles(taskId, span)
       if (!files.length) return
-      if (cmd.files.length || Object.keys(missed).length) await writeSpan(taskId, span)
       put({
         spans: [keptSpan(taskId, span.id)],
         files,

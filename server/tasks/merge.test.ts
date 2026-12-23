@@ -11,7 +11,9 @@ import { setChild } from '../../shared/children/task-child.ts'
  * 运行：npx tsx --test server/tasks/merge.test.ts
  */
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { execSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 // 这个工具包会先把数据目录指到临时目录、清掉外面的 GIT_DIR 等变量、固定中文，再加载 worktree.ts
@@ -27,6 +29,9 @@ const { integrateBranch } = await import('../exec/worktree-integrate.ts')
 const { gitHead, gitSnapshot } = await import('../exec/git.ts')
 const { forwardBuildResult } = await import('./build-results.ts')
 const { beginTurnChanges } = await import('../turn/changes.ts')
+const { beginKeptTurn } = await import('../turn/keep/turn.ts')
+const { markReview } = await import('../turn/keep/since.ts')
+const { turnFilesHook } = await import('../hooks/turn-files.ts')
 const { overrideRequest } = await import('../hooks/overrides.ts')
 const { replies } = await import('../exec/panel-requests.ts')
 const { REVIEW_GATE } = await import('../../shared/hooks/override.ts')
@@ -678,6 +683,153 @@ test('共用目录的子对话：这一轮里刚用命令改完文件、改动�
   await beginTurnChanges(reader.id, repo, [], false)
   const ok = await x.m.submitMerge(reader.id, '', tests, false, handoff)
   assert.equal(ok.ok, true, ok.info)
+})
+
+/** 不是 git 的共用目录里的子对话：改动按留底记，评审记下那一刻的标记（ADR 0112） */
+async function keptKid(id: string) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ap-merge-kept-'))
+  const parent = task({ id: 'root', title: '父对话' })
+  const kid = task({ id, parentTaskId: 'root', title: '共用目录', plans: [plan()] })
+  const x = rig(dir, [parent, kid])
+  x.s.live.set(kid.id, { task: kid, rev: 0 } as never)
+  const hook = turnFilesHook({ taskId: id, cwd: dir, commands: true })
+  const run = async (tool: object, work: () => void) => {
+    const facts = { tool: { id: `${id}-${Math.random()}`, ...tool } } as never
+    await hook.before(facts)
+    work()
+    await hook.after(facts)
+  }
+  await beginKeptTurn(id, dir, false)
+  return {
+    ...x,
+    kid,
+    parent,
+    edit: async (f: string, text: string) => {
+      await run({ kind: 'edit', name: 'Edit', input: {}, path: f, paths: [f] }, () =>
+        writeFileSync(path.join(dir, f), text),
+      )
+      if (!kid.changes.some((c) => c.path === f)) kid.changes.push({ path: f, add: 1, del: 0 })
+    },
+    sh: (command: string) =>
+      run({ kind: 'shell', name: 'Bash', input: { command }, path: '', paths: [] }, () => {
+        execSync(command, { cwd: dir })
+      }),
+    /** 派一次评审、交了通过；over 改这一步记的 */
+    reviewed: async (over: Record<string, unknown> = {}) => {
+      const startedAt = new Date().toISOString()
+      const { mark } = (await markReview(kid, dir))!
+      const step = { ...review(), id: `kid/sub/r${kid.steps.length + 1}`, startedAt, snapshot: mark, ...over }
+      kid.steps.push(TaskStep.parse(step))
+    },
+    wrap: () => x.m.submitMerge(id, '', tests, false, handoff),
+  }
+}
+
+test('不是 git 的共用目录：评审之后没再改直接收；又改了、命令行改了都要接着评审；请求收尾后又改的父对话收不了', async () => {
+  const x = await keptKid('kept-kid')
+  await x.edit('a.lua', '1\n')
+  await x.reviewed()
+  await x.edit('a.lua', '1\n2\n')
+  const no = await x.wrap()
+  assert.equal(no.ok, false, '以前评审过一次就放行，后来再改也没人看')
+  assert.match(no.info, /a\.lua（\+1 -0）/)
+  assert.match(no.info, /resume 写 "kid\/sub\/r1"/)
+  assert.equal(x.kid.plans[0].steps[1].status, 'running')
+  await x.reviewed()
+  await x.sh("node -e \"require('fs').appendFileSync('a.lua','3\\n')\"")
+  assert.match((await x.wrap()).info, /a\.lua（\+1 -0）/, '脚本改了评审过的文件')
+  await x.reviewed()
+  const ok = await x.wrap()
+  assert.equal(ok.ok, true, ok.info)
+  await x.edit('b.lua', '顺手补一笔\n')
+  const late = await x.m.finishChild(x.parent, x.kid.id)
+  assert.equal(late.ok, false)
+  assert.match(late.info, /请求收尾之后又改了 1 个文件[\s\S]*b\.lua/)
+  assert.deepEqual(x.advanced, [])
+  assert.match((await x.wrap()).info, /b\.lua/)
+  await x.reviewed()
+  assert.equal((await x.wrap()).ok, true)
+  assert.equal((await x.m.finishChild(x.parent, x.kid.id)).ok, true)
+})
+
+test('不是 git 的共用目录：只用 sed 改文件的也要评审；接不上那次评审时整份再看，重新看过就能收', async () => {
+  const x = await keptKid('sed-kid')
+  writeFileSync(path.join(await x.s.taskDir(x.kid), 'a.lua'), '1\n')
+  await x.sh('sed -i s/1/2/ a.lua')
+  assert.match((await x.wrap()).info, /还没有真的派过「评审」/)
+  // 旧版面板派的，没有记下那一刻
+  await x.reviewed({ snapshot: '' })
+  const lost = await x.wrap()
+  assert.equal(lost.ok, false)
+  assert.match(lost.info, /说不清：那次评审没有记下当时的内容.*整份再看一次/)
+  assert.match(x.kid.plans[0].steps[1].note, /整份再看一次/)
+  await x.reviewed()
+  const ok = await x.wrap()
+  assert.equal(ok.ok, true, ok.info)
+})
+
+test('不是 git 的共用目录：验收之后在同一轮里又改了，照样要接着评审，命令改的也算', async () => {
+  const accepted = async (id: string) => {
+    const x = await keptKid(id)
+    await x.edit('a.lua', '1\n')
+    await x.reviewed()
+    assert.equal((await x.wrap()).ok, true)
+    assert.equal((await x.m.finishChild(x.parent, x.kid.id)).ok, true)
+    assert.match((await x.wrap()).info, /已请父对话验收/, '没再改的不用再评')
+    return x
+  }
+  // 命令改的要到一轮结束才记进消息：以前这时候收尾被当成「上次验收之后没再改过」
+  const sed = await accepted('after-sed')
+  await sed.sh('sed -i s/1/2/ a.lua')
+  assert.match((await sed.wrap()).info, /a\.lua（\+1 -1）/)
+  // 父对话验收时子对话那一轮还没结束，接着改同一个文件：以前和验收之前的合成一步，看不出又改了
+  const edit = await accepted('after-edit')
+  await edit.edit('a.lua', '1\n2\n')
+  assert.match((await edit.wrap()).info, /a\.lua（\+1 -0）/)
+})
+
+test('不是 git 的共用目录：一时读不出改了什么就先不收，说明原因，不当成没改', async () => {
+  const x = await keptKid('busy-kid')
+  const file = path.join(await x.s.taskDir(x.kid), 'a.lua')
+  await x.edit('a.lua', '1\n')
+  rmSync(file)
+  // 自己指自己的链接：stat 报错，和文件正被别的程序占着一样读不出来
+  symlinkSync(file, file)
+  for (const r of [await x.wrap(), await x.m.finishChild(x.parent, x.kid.id)]) {
+    assert.equal(r.ok, false)
+    assert.match(r.info, /读不出这个对话改了哪些文件（.*ELOOP.*）：稍后再试一次/)
+  }
+})
+
+test('认版本管理的两种办法对不上时（.git 在、git 用不了；git 仓库的子目录里放着 .p4ignore）：评审过的收得了尾，又改了的照样看得出', async () => {
+  const x = await keptKid('odd-git')
+  // 空的 .git：看目录像 git，git 命令却跑不了，改动按留底记（没装 git、不信任这个目录也是这样）
+  mkdirSync(path.join(await x.s.taskDir(x.kid), '.git'))
+  await x.edit('a.lua', '1\n')
+  await x.reviewed()
+  await x.edit('a.lua', '1\n2\n')
+  assert.match((await x.wrap()).info, /a\.lua（\+1 -0）/)
+  await x.reviewed()
+  const kept = await x.wrap()
+  assert.equal(kept.ok, true, kept.info)
+
+  const dir = path.join(project(), 'Game')
+  mkdirSync(dir)
+  writeFileSync(path.join(dir, '.p4ignore'), 'Saved/\n')
+  writeFileSync(path.join(dir, 'a.ts'), '1\n')
+  const at = new Date().toISOString()
+  const step = { ...review(), startedAt: at, snapshot: await gitSnapshot(dir), snapshotHead: await gitHead(dir) }
+  const kid = task({
+    id: 'odd-p4',
+    parentTaskId: 'root',
+    title: '共用目录',
+    plans: [plan()],
+    changes: [{ path: 'a.ts', add: 1, del: 0 }],
+    steps: [step],
+  })
+  const y = rig(dir, [task({ id: 'root', title: '父对话' }), kid])
+  const git = await y.m.submitMerge(kid.id, '', tests, false, handoff)
+  assert.equal(git.ok, true, git.info)
 })
 
 test('UE 共用目录的子对话（用户 2026-11-04 报）：没拿到这次改动的编译通过不能请求验收；父对话漏写 children 时面板按申请补上，结果推回子对话', async () => {

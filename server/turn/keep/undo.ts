@@ -24,6 +24,8 @@ export type UndoResult =
       left?: string[]
       /** 文件写回去了，P4 那边没跟上的原因 */
       note?: string
+      /** 撤完了，但用户同步过别人的新版本、还没 resolve 的：签出留着，提交前要先 resolve */
+      resolve?: string[]
     }
   | { ok: false; conflicts: UndoConflict[] }
 
@@ -135,13 +137,28 @@ function closeOf(history: Manifest[], file: string, content: Buffer | null): Und
   return from.h === hash(content) ? 'add' : undefined
 }
 
+/** 改之前用户自己就打开着的（mine）、中间删掉或挪走过以后 P4 可能不认识了的（readd）：写回去以后也要照原样打开着 */
+function openedOf(
+  history: Manifest[],
+  file: string,
+  p: { content: Buffer | null; close: UndoFile['close']; steps: { step: Step }[] },
+): Pick<UndoFile, 'mine' | 'readd'> {
+  const known = history.flatMap((m) => (m.files[file]?.p4 ? [m.files[file]] : []))
+  if (!known.length || p.content === null) return {}
+  const added = p.close !== 'add' && known.some((f) => f.p4 !== 'edit') && p.steps.some((s) => 'gone' in s.step.to)
+  return {
+    ...(known.every((f) => f.p4 === 'open') ? { mine: true } : {}),
+    ...(added ? { readd: known.flatMap((f) => f.cl ?? []).at(-1) ?? 'default' } : {}),
+  }
+}
+
 export async function undoKept(cwd: string, spans: TreeSpan[], files: string[]): Promise<UndoResult> {
   const root = path.resolve(cwd)
   const loaded = await loadSpans(spans)
   const history = await historyOf(loaded)
   const [first] = loaded
   const before = history.filter((m) => m.owner === first?.owner && m.at < first.span.at)
-  const plans: Plan[] = []
+  const plans: (Plan & { steps: { step: Step }[] })[] = []
   const conflicts: UndoConflict[] = []
   const left: string[] = []
   for (const file of files) {
@@ -159,7 +176,7 @@ export async function undoKept(cwd: string, spans: TreeSpan[], files: string[]):
     const earlier = before.flatMap((m) => (m.files[file]?.steps ?? []).map((step) => ({ step })))
     const r = await undoOne(file, abs, steps, earlier)
     if (typeof r === 'string') conflicts.push({ path: file, reason: r })
-    else plans.push(r)
+    else plans.push({ ...r, steps })
   }
   if (conflicts.length) return { ok: false, conflicts }
   if (!plans.length && left.length) throw new Error(t('这些文件都没有留底，撤不了'))
@@ -168,17 +185,24 @@ export async function undoKept(cwd: string, spans: TreeSpan[], files: string[]):
   for (const p of plans) {
     const { abs, content } = p
     const close = closeOf(history, p.file, content)
+    const open = openedOf(history, p.file, { content, close, steps: p.steps })
     const still = same(await readFile(abs).catch(() => null), content)
     if (!still) todo.push(p)
     // 内容用户自己还原过了，面板替它签出的那一下还在：照样收回去
-    if (!still || close) track.push({ abs, content, close, still })
+    if (!still || close) track.push({ abs, content, close, still, ...open })
   }
   const p4 = track.length ? await p4Undo(root, track) : undefined
   const no = await p4?.before()
   if (no) throw new Error(no)
   for (const p of todo) await restore(p)
-  const note = await p4?.after()
-  return { ok: true, files: plans.map((p) => p.file), ...(left.length ? { left } : {}), ...(note ? { note } : {}) }
+  const { why: note, resolve } = (await p4?.after()) ?? { why: '', resolve: [] }
+  return {
+    ok: true,
+    files: plans.map((p) => p.file),
+    ...(left.length ? { left } : {}),
+    ...(note ? { note } : {}),
+    ...(resolve.length ? { resolve: plans.filter((p) => resolve.includes(p.abs)).map((p) => p.file) } : {}),
+  }
 }
 
 /** 这几段所属的对话的每一轮，按先后 */

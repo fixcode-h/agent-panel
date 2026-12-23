@@ -13,7 +13,7 @@ import { startP4Sample, type P4Result, type P4Ws } from './real-p4.ts'
 /** 面板各处问 fstat 时要的字段（p4-plan.ts、pending-p4.ts、status.ts），录的时候照用 */
 const PLAN = 'clientFile,headAction,headType,headRev,haveRev,action,otherOpen'
 const PENDING =
-  'clientFile,depotFile,action,change,headRev,haveRev,headType,type,otherOpen,otherOpen0,otherOpen1,otherOpen2'
+  'clientFile,depotFile,action,change,headRev,haveRev,unresolved,headType,type,otherOpen,otherOpen0,otherOpen1,otherOpen2'
 
 const TIME = '1766000000'
 
@@ -112,6 +112,11 @@ export async function recordP4(): Promise<Record<string, P4Reply>> {
     rec('describe.pending', ['-ztag', 'describe', '-s', cl])
     rec('describe.submitted', ['-ztag', 'describe', '-s', '4'])
     rec('describe.missing', ['-ztag', 'describe', '-s', '999'])
+    // 同事先提交、我这边同步过：have 已经等于 head，只多一行空的 unresolved；resolve 完换成 resolved
+    mate.must(['edit', p4Esc(mate.at('Game/Script/main - 副本.lua'))])
+    mate.write('Game/Script/main - 副本.lua', 'return 9\n')
+    mate.must(['submit', '-d', '同事改了副本'])
+    rec('sync.opened', ['sync', '-q', g('Script/main - 副本.lua')])
     rec('opened', ['-ztag', 'opened', '-c', cl])
     rec('fstat.opened', ['-ztag', 'fstat', '-Ro', '-T', PENDING, `${p4Esc(project)}/...`])
 

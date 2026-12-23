@@ -16,10 +16,11 @@ import type { TasksScope } from '../../scope.ts'
 import { settleBefore } from '../../helpers.ts'
 import { currentTask, idleTask, readTask } from '../../read.ts'
 
-/** 撤掉之后还要告诉用户的那两样：没有留底没动的、P4 那边没跟上的 */
+/** 撤掉之后还要告诉用户的：没有留底没动的、P4 那边没跟上的、还要先 resolve 的 */
 export const undoRest = (r: UndoRest): UndoRest => ({
   ...(r.left?.length ? { left: r.left } : {}),
   ...(r.note ? { note: r.note } : {}),
+  ...(r.resolve?.length ? { resolve: r.resolve } : {}),
 })
 
 /**

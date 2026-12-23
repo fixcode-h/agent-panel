@@ -73,7 +73,7 @@ export interface VcsHost {
     end(force?: boolean): Promise<{ ok: boolean; info: string }>
   }
   /**
-   * 交给评审的改动（git 仓库才有）：since 是上一轮评审记下的快照，给了就只取那之后的增量；base 是交接单点名的分支或提交，给了就取相对它的全部改动。
+   * 交给评审的改动：since 是上一轮评审记下的那一刻（git 快照，或 P4、SVN、没有版本管理时留底的标记），给了就只取那之后的增量；base 是交接单点名的分支或提交，给了就取相对它的全部改动。
    * 派「评审」时面板一次把差异带进提示词，评审只看代码，不用自己一个回合一个回合地 git diff、读文件（ADR 0010）
    */
   reviewDiff?: (since?: string, files?: string[], base?: string) => Promise<ReviewDiff | null>

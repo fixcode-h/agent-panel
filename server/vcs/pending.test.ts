@@ -13,7 +13,7 @@ import { pendingChanges } from './pending.ts'
 
 const AT = { me: 'D:/P' }
 
-test('P4：按变更列表分组，默认在最前，描述、搁置、落后、二进制都取到', async () => {
+test('P4：按变更列表分组，默认在最前，描述、搁置、落后、要先 resolve、二进制都取到', async () => {
   const calls: string[][] = []
   const run: P4Run = async (args) => {
     calls.push(args)
@@ -40,6 +40,10 @@ test('P4：按变更列表分组，默认在最前，描述、搁置、落后、
     head: 3,
     binary: true,
   })
+  assert.deepEqual(
+    r.groups[0].files.map((f) => f.unresolved),
+    [undefined, true, undefined, undefined],
+  )
   assert.equal(r.groups[1].files[1].action, 'add')
   assert.ok(calls.some((a) => a.includes('fstat') && a.at(-1) === 'D:/P/Game/...'))
   assert.ok(calls.some((a) => a[1] === 'changes' && a.includes('me')))
