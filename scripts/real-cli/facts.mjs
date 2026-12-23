@@ -9,7 +9,7 @@
  * 用法：平时用 check.mjs（和 system-prompt-resume.mjs 一起跑、能自动装 CLI）；单独跑
  *   node scripts/real-cli/facts.mjs claude codex     # 不写就跑找得到的；怎么指定程序见 harness.mjs 开头
  */
-import { appendFileSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { innerKind as kind, realPanel, runClean, toolsOf, versionOf } from './harness.mjs'
@@ -106,7 +106,7 @@ const switchFact = (to, tool) => ({
   check: async ({ panel, call, script }) => {
     const chat = panel.talk({ model: script.model })
     await chat.say('先说一句')
-    script.tool = tool('echo OUT_$((40+2))')
+    script.tools = [tool('echo OUT_$((40+2))')]
     await chat.say('跑一条命令')
     await call('PATCH', `/tasks/${(await chat.task()).id}`, { model: to })
     await panel.setRole('ROLE_V2 按乙做法做事。')
@@ -117,6 +117,46 @@ const switchFact = (to, tool) => ({
     none(lost, (x) => `历史里少了 ${x}`)
     if (!JSON.stringify(r.body).includes('ROLE_V2')) throw new Error('角色设定还是旧的')
     return `${script.model} → ${to}，历史 ${r.history.length} 条`
+  },
+})
+
+/** 不是 git 的项目里要改的几个文件：换行、编码都不是最平常的，撤销要一个字节都不差 */
+const PLAIN = { 'a.txt': 'one\r\ntwo\r\nthree\r\n', 'old.txt': '\ufeffalpha\nbeta\n', 'gone.txt': 'bye\n' }
+/**
+ * 每轮改动靠「动手之前钩子先到」（ADR 0112）：用 CLI 自己的编辑工具在不是 git 的目录里改一轮，
+ * 每个文件都要有留底（没有一个是「没来得及」），撤销后和改之前一字不差。tools(目录) 是依次调的工具，want 是该记上的文件
+ */
+const keepFact = (what, tools, want) => ({
+  what,
+  where:
+    '认不出文件的看 server/hooks/guards-edit.ts 的 editTargets、shared/hooks/ 里怎么读工具参数；钩子没在动手之前到的看 shared/clis/*.json 的 hooks',
+  check: async ({ panel, call, script, tmp }) => {
+    const dir = path.join(tmp, 'plain')
+    mkdirSync(dir)
+    for (const [f, s] of Object.entries(PLAIN)) writeFileSync(path.join(dir, f), s)
+    const { workflowId } = panel.project
+    const plain = { name: '不是 git', description: '', path: dir, categoryId: '', workflowId }
+    const { id: projectId } = await call('POST', '/projects', plain)
+    const chat = panel.talk({ model: script.model, projectId })
+    await chat.say('先说一句')
+    script.tools = tools(dir)
+    await chat.say('改几个文件')
+    const task = await chat.task()
+    const m = task.messages.filter((x) => x.turnChanges).at(-1)
+    const files = m?.turnChanges.files.map((x) => x.path).sort() ?? []
+    const failed = task.messages.flatMap((x) => x.tools ?? []).filter((t) => t.failed)
+    none(failed, () => `工具没做成：${JSON.stringify(failed.map((t) => [t.name, t.label, t.output])).slice(0, 600)}`)
+    if (files.join() !== want.join())
+      throw new Error(`记上的是 ${files.join('、') || '（没有）'}，该是 ${want.join('、')}`)
+    none(m.turnChanges.unkept ?? [], () => `有的没留底：${JSON.stringify(m.turnChanges.unkept)}`)
+    const r = await call('POST', `/tasks/${task.id}/turn-revert`, { msg: m.id })
+    if (!r.ok) throw new Error(`撤不了：${JSON.stringify(r)}`)
+    const now = (f) => (existsSync(path.join(dir, f)) ? readFileSync(path.join(dir, f), 'utf8') : undefined)
+    none(
+      [...want, ...Object.keys(PLAIN)].filter((f) => now(f) !== PLAIN[f]),
+      (x) => `撤完和原来不一样：${x}`,
+    )
+    return `${files.join('、')} 都有留底，撤得回去`
   },
 })
 
@@ -184,6 +224,17 @@ const KINDS = {
         720_000,
       ),
       switchFact('claude-sonnet-5-6', (command) => ({ name: 'Bash', input: { command } })),
+      keepFact(
+        'Edit、Write 动手之前钩子先到，参数里有要改的文件',
+        (dir) => [
+          { name: 'Read', input: { file_path: path.join(dir, 'a.txt') } },
+          { name: 'Edit', input: { file_path: path.join(dir, 'a.txt'), old_string: 'two', new_string: '2' } },
+          { name: 'Read', input: { file_path: path.join(dir, 'old.txt') } },
+          { name: 'Write', input: { file_path: path.join(dir, 'old.txt'), content: 'ALPHA\n' } },
+          { name: 'Write', input: { file_path: path.join(dir, 'new.txt'), content: 'n\n' } },
+        ],
+        ['a.txt', 'new.txt', 'old.txt'],
+      ),
       modelsFact,
     ],
   },
@@ -223,6 +274,33 @@ const KINDS = {
       ),
       // 跨「代码模式」的两档（gpt-5.5 和 gpt-5.6）之间换，Codex 自己先用旧模型压缩一次再接着做，历史只剩摘要，不在这里核
       switchFact('gpt-6.1-sol', (cmd) => ({ name: 'exec_command', input: { cmd } })),
+      keepFact(
+        'apply_patch 动手之前钩子先到，一个补丁里改、改名、删除、新建的文件都在参数里',
+        () => [
+          {
+            name: 'apply_patch',
+            input: [
+              '*** Begin Patch',
+              '*** Update File: a.txt',
+              '@@',
+              ' one',
+              '-two',
+              '+2',
+              '*** Update File: old.txt',
+              '*** Move to: sub/moved.txt',
+              '@@',
+              '-beta',
+              '+BETA',
+              '*** Delete File: gone.txt',
+              '*** Add File: new.txt',
+              '+n',
+              '*** End Patch',
+              '',
+            ].join('\n'),
+          },
+        ],
+        ['a.txt', 'gone.txt', 'new.txt', 'old.txt', 'sub/moved.txt'],
+      ),
       modelsFact,
     ],
   },
@@ -238,12 +316,12 @@ await runShard(
   async (api) => {
     // 接下来 times 次请求报多少用量：报完回到平常的小用量，不然压缩完又满、会一直压下去
     const usage = { input: 0, times: 0 }
-    // 下一次请求让模型调这个工具（只调一次）
-    const script = { model: cli.model, tool: undefined }
+    // 接下来几次请求让模型依次调这几个工具
+    const script = { model: cli.model, tools: [] }
     const panel = await realPanel(api, cli, {
-      reply: () => {
-        const { tool } = script
-        script.tool = undefined
+      reply: (body) => {
+        // 只给对话自己的请求（带着角色设定）：起标题这类辅助请求在别的目录里跑，被它拿走就没人做了
+        const tool = JSON.stringify(body).includes('ROLE_V') && script.tools.shift()
         if (tool) return { tool }
         return usage.times-- > 0 ? { input: usage.input } : {}
       },
