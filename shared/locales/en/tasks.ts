@@ -786,6 +786,8 @@ export const EN_TASKS: Record<string, string> = {
     'Both sides changed these files in this merge: {list}. Git merged them automatically, but you must check each file to be sure no change was overwritten and write the result into the merge conclusion (see the commits below for why the other side changed them).',
   '对话正在执行，等这一轮结束或停止后再归档':
     'The conversation is running. Archive it after this turn ends or after stopping it',
+  '归档的时候对话又开始执行了，没有归档（它的后台命令已经停掉）。等这一轮结束或停止后再归档':
+    'The conversation started running again while it was being archived, so it was not archived (its background commands were stopped). Archive it after this turn ends or after stopping it',
   '读一下这个项目的目录、脚本和配置，按项目的实际情况把「{name}」的参数配好，说明每一项为什么这么填':
     'Read this project\'s folders, scripts and config, then fill in the parameters of "{name}" to fit the project, explaining why for each one',
   必备角色: 'Core roles',

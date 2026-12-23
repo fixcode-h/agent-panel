@@ -8,7 +8,7 @@
     "server/schedules/schedules.ts::schedulesApi": 470,
     "server/summary/index.ts::summaryApi": 330,
     "server/tasks/store.ts::createTaskStore": 520,
-    "server/tasks/index.ts::tasksApi": 780,
+    "server/tasks/index.ts::tasksApi": 760,
     "server/tasks/asks.ts::createAsks": 410,
     "server/tasks/child-messages.ts::createChildMessages": 330,
     "server/tasks/drive.ts::createDrive": 430,
