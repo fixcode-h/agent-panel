@@ -15,8 +15,8 @@ export const EN_GRANTS: Record<string, string> = {
     'With this checked, Allow also allows {rule} automatically for the rest of this conversation without a card (a line is left in the conversation; a new conversation asks again)',
   '门禁 {name} 拦下的操作': 'operations blocked by the gate {name}',
   '插件操作 {name}': 'the plugin operation {name}',
-  '这个对话里的所有命令（危险命令、读凭据另由守卫拦）':
-    'Every command in this conversation (dangerous commands and reading credentials are still checked by their guards)',
+  '这个对话里的所有命令（删整个项目、强制推送这类另由守卫拦）':
+    'Every command in this conversation (deleting the whole project, force pushes and the like are still blocked by guards)',
   所有命令: 'all commands',
   '同一个目录（含子目录）里的文件': 'Files in the same folder (including subfolders)',
   使用工具: 'Using tools',

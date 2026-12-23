@@ -12,9 +12,9 @@ import {
   quickSegment,
   runSegments,
   segHead,
-  stripHeredocs,
   writesFile,
 } from './command-scope.ts'
+import { stripHeredocs } from './shell/parse.ts'
 
 test('拆段：heredoc / here-string 正文去掉，每段只看程序名，快命令单独认出来', () => {
   assert.equal(stripHeredocs("cat > a.md <<'EOF'\nnpm run test:e2e\nEOF\nnpm test"), 'cat > a.md <<EOF\nnpm test')

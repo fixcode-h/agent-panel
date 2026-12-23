@@ -1,0 +1,23 @@
+---
+paths: shared/shell/**, shared/allow-rules.ts, shared/grants/**, server/grants/**, server/hooks/guards.ts, server/hooks/guards-danger.ts, server/hooks/guards-docs.ts, server/hooks/shell-write-targets.ts
+---
+
+# 命令授权和命令守卫
+
+## 命令授权默认放行，只列「必须问」的；勾选框不分程序
+
+- 规则：命令要不要弹卡按「要确认的清单」判断（`shared/shell/risky.ts`：删除、提权、版本管理里收不回的、发布、结束进程、看不出在跑什么），不在清单里的直接放行；不要反过来只放行认得出的只读命令。命令卡上的「本对话不再询问」就是这个对话所有命令（`command:*`），不按程序、子命令、串联段细分，也不因为命令里有变量、括号就不给勾选框。
+- 起因：2ea2fa798 之前按只读白名单放行，for 循环、PowerShell 的 P4 查询每次都弹卡，带 `$` 的命令还没有勾选框；用户 2026-12-21 纠正为「命令勾选就表示当前会话的所有命令不再弹窗」「缩减要权限的命令，必要的才弹窗」。
+- 防线：`server/hooks/command-table.test.ts`、`shared/allow-rules.test.ts`。
+
+## 命令实际在跑什么只认一份：授权卡和守卫都吃 `commandsOf`，不在用的地方写正则
+
+- 规则：要看一条命令会跑哪些程序、推不推送、删什么，用 `shared/shell/` 的 `commandsOf` / `pushes` / `deletionOf`（守卫里用 `shellCommands(facts)`），不对命令原文写 `/git\s+push/` 这类正则：外面套一层括号、`.exe`、全局选项、PowerShell 写法就认不出，提交说明和 heredoc 里的字又会误拦。报来新的漏拦或误弹，先在命令表里加一行（授权卡、推送守卫、危险守卫三个结论一起写），再改认的那一处；平常命令的那几组必须一直全不弹。
+- 起因：9cabf0364 把授权卡改成只问危险命令时，认命令的写法已经有四份，`(git push)`、`git.exe push` 过得了推送守卫，`Remove-Item -Recurse` 删整个项目过得了危险命令守卫，`git commit -m "x; git push"` 反而被拦。
+- 防线：`server/hooks/command-table.test.ts`、`shared/shell/commands.test.ts`。
+
+## 换个入口跑同一件事，要过同一道授权
+
+- 规则：面板给 Agent 的工具里，凡是能跑任意命令的（`run_background` 这类），执行前要过和 CLI 自己跑命令一样的守卫和授权（`server/hooks/dispatch.ts` 的 `commandGuard`、`server/grants/background.ts`），放行规则也共用一个键；用户已经同意的不再问，平常命令不因此多弹卡。
+- 起因：run_background 只过守卫不过授权，`rm -rf dist`、`npm publish` 在 CLI 里要点头，换成交给后台就直接跑了。
+- 防线：`server/orch-mcp.test.ts`、`server/grants/gate.test.ts`「后台命令」。

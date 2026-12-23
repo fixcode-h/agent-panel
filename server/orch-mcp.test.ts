@@ -580,6 +580,22 @@ test('后台命令只收长命令：写文件、快命令拒收；命令先过�
     ],
   )
   assert.ok(guarded.includes('npm run test:e2e'))
+  // 用途、守卫都过了才问授权；用户没同意就不交给面板，原话带回去
+  const asked: string[] = []
+  const strict = {
+    ...o,
+    grantCommand: async (command: string) => {
+      asked.push(command)
+      return /rm -rf/.test(command) ? '【面板】用户没有同意运行这条命令' : ''
+    },
+  } as unknown as Orchestra
+  await callOrchTool(strict, 'run_background', { command: 'npm run build && git push' })
+  assert.deepEqual(asked, [])
+  const refused = await callOrchTool(strict, 'run_background', { command: 'rm -rf dist && npm run build' })
+  assert.match(text(refused), /没有同意/)
+  assert.equal(got.length, 2)
+  await callOrchTool(strict, 'run_background', { command: 'npm run build' })
+  assert.equal(got.length, 3)
 })
 
 /**

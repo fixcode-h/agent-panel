@@ -50,7 +50,7 @@ export const EN_GRANT_NOTES: Record<string, string> = {
   看不出在运行什么: 'cannot tell what it runs',
   删除文件: 'deletes files',
   改系统或结束进程: 'changes the system or ends processes',
-  认不出子命令: 'subcommand not recognized',
+  'git 的 {key} 会运行别的程序': 'git {key} runs another program',
   '{prog} {sub} 做了收不回': '{prog} {sub} cannot be undone',
   '测试步骤，自动允许': 'Test step, auto-allowed',
   '是这个项目的测试步骤命令，自动允许': "One of this project's test step commands, auto-allowed",
@@ -60,6 +60,7 @@ export const EN_GRANT_NOTES: Record<string, string> = {
   你在授权卡上允许了: 'You allowed it on the approval card',
   '整个对话：这个对话里之后 Agent 启动的工作流（你自己点名的工作流不问）':
     'The whole conversation: workflows the Agent starts later in it (workflows you name yourself are never asked)',
+  'Agent 要在后台跑这条命令（{why}）': 'The Agent wants to run this command in the background ({why})',
   'Agent 要启动工作流「{name}」': 'The Agent wants to start the workflow "{name}"',
   '运行标题：{title}': 'Run title: {title}',
   '要做的事：\n{input}': 'What it will do:\n{input}',

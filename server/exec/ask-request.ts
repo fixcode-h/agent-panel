@@ -12,10 +12,10 @@ import { commandNeedle, recordGrant } from '../grants/record.ts'
 type AskEvent = Extract<CliEvent, { type: 'ask' }>
 
 /**
- * 不用人点的请求（server/grants/auto.ts 的自动放行来源：工作流自带、本对话规则、测试步骤、P4 签出、只读的命令和工具、
+ * 不用人点的请求（server/grants/auto.ts 的自动放行来源：工作流自带、本对话规则、测试步骤、只读的工具、不用确认的命令、
  * 权限选的是「跳过所有确认」这类不确认的一档）：直接允许，对话里留一行说明（自动允许的也要看得见，不悄悄放过）。
  * 返回 true 表示已经处理。跳过确认时 CLI 仍会为自带的安全检查发确认（Claude Code 删除工作目录、Windows 路径），
- * 用户选了不确认就不该再弹；真正不可挽回的命令由面板的危险命令守卫在执行前拦下（server/hooks/guards.ts），不靠这张卡
+ * 用户选了不确认就不该再弹；真正不可挽回的命令由面板的危险命令守卫在执行前拦下（server/hooks/guards-danger.ts），不靠这张卡
  */
 export function autoAllowed(
   task: Task,

@@ -4,30 +4,32 @@
 - 职责：一次操作要不要问用户：自动放行来源、统一的授权入口、对话里记下的授权（放行规则、推送授权、从父对话带来的）、放行在对话里怎么显示
 - 源码：`shared/grants/`、`server/grants/`、`shared/allow-rules.ts`、`shared/push-auth.ts`、`server/exec/ask-request.ts`、`web/src/components/tasks/GrantActions.tsx`、`web/src/components/tasks/GrantRulesButton.tsx`
 - 入口：`server/grants/gate.ts`
-- 关键词：授权卡、本对话不再询问、放行规则、自动放行、自动允许、grantGate、autoGrant、task.grants、push:remote、推送授权、子对话继承授权、门禁放行、规则键、GrantVia
-- 更新：2026-12-18
+- 关键词：授权卡、本对话不再询问、放行规则、自动放行、自动允许、grantGate、autoGrant、task.grants、push:remote、推送授权、子对话继承授权、门禁放行、规则键、GrantVia、run_background、后台命令授权、运行命令卡
+- 更新：2026-12-23
 
 为什么这么定见 [ADR 0105](../../adr/0105-grant-gate.md)。授权卡的样子（拒绝 / 允许 + 「本对话不再询问」勾选框）见 `web/src/components/tasks/GrantActions.tsx`。
 
 ## 入口
 
-| 文件                        | 做什么                                                                                                                           |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `server/grants/gate.ts`     | `grantGate`：面板自己发起的授权（插件确认、自建工具、启动工作流、cherry-pick、门禁放行）唯一入口。先问自动放行来源，没命中才弹卡 |
-| `server/grants/auto.ts`     | `autoGrant`：自动放行来源注册表，按登记顺序问，第一个命中的说了算。CLI 的权限请求（`server/exec/ask-request.ts`）也问这份        |
-| `server/grants/record.ts`   | `recordGrant`：放行在对话里留一行记录，并把小标挂到对应的工具卡片上（有调用编号按编号，没有按命令开头 / 标题）                   |
-| `server/grants/passed.ts`   | 门禁放行卡上刚允许的那条命令：CLI 的权限确认紧跟着来时认一次，不弹第二张卡                                                       |
-| `shared/grants/store.ts`    | `task.grants` 的读写：`grantAllowed`、`addGrant`、`removeGrant`、`grantsBefore`（撤回）、`inheritedGrants`、`pushAnswer`         |
-| `shared/grants/kinds.ts`    | 授权类型注册表：规则键的前缀是哪一种授权、卡片上给不给「本对话不再询问」                                                         |
-| `shared/grants/sources.ts`  | 放行来源怎么显示（小标、完整说法、能不能撤销），按 `GrantVia`                                                                    |
-| `shared/allow-rules.ts`     | 从一次请求算规则键（命令按程序和子命令、文件按目录、工具按名字），`ruleText` 给人看的说法                                        |
-| `shared/requests/answer.ts` | 用户在卡片上点了以后：勾着允许的记规则，推送授权卡记 `push:remote`                                                               |
+| 文件                          | 做什么                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `server/grants/gate.ts`       | `grantGate`：面板自己发起的授权（插件确认、自建工具、启动工作流、cherry-pick、门禁放行、后台命令）唯一入口。先问自动放行来源，没命中才弹卡 |
+| `server/grants/background.ts` | `backgroundGrant`：`run_background` 的命令要不要问，和 CLI 自己跑命令同一套判断、同一类卡                                                  |
+| `server/grants/auto.ts`       | `autoGrant`：自动放行来源注册表，按登记顺序问，第一个命中的说了算。CLI 的权限请求（`server/exec/ask-request.ts`）也问这份                  |
+| `server/grants/record.ts`     | `recordGrant`：放行在对话里留一行记录，并把小标挂到对应的工具卡片上（有调用编号按编号，没有按命令开头 / 标题）                             |
+| `server/grants/passed.ts`     | 门禁放行卡上刚允许的那条命令：CLI 的权限确认紧跟着来时认一次，不弹第二张卡                                                                 |
+| `shared/grants/store.ts`      | `task.grants` 的读写：`grantAllowed`、`addGrant`、`removeGrant`、`grantsBefore`（撤回）、`inheritedGrants`、`pushAnswer`                   |
+| `shared/grants/kinds.ts`      | 授权类型注册表：规则键的前缀是哪一种授权、卡片上给不给「本对话不再询问」                                                                   |
+| `shared/grants/sources.ts`    | 放行来源怎么显示（小标、完整说法、能不能撤销），按 `GrantVia`                                                                              |
+| `shared/allow-rules.ts`       | 从一次请求算规则键（命令不分程序、文件按目录、工具按名字），`ruleText` 给人看的说法                                                        |
+| `shared/requests/answer.ts`   | 用户在卡片上点了以后：勾着允许的记规则，推送授权卡记 `push:remote`                                                                         |
 
 ## 数据
 
 对话上只有一个字段 `task.grants.rules`，每条 `{ rule, at, from?, denied? }`：
 
 - `rule`：规则键，前缀见 `shared/grants/kinds.ts`（`command:`、`file:`、`tool:`、`plugin:`、`gate:`、`ctool:`、`workflow:start`、`cherry-pick:start`、`push:remote`）。
+- 比对时文件规则含子目录：放行过 `file:src/`，`src/ui/a.ts` 也不问（`grantAllowed`）；其余的要一字不差。
 - `at`：记下的时间。撤回对话时按它砍：撤回点之后点的授权去掉。迁移来的旧规则没有时间（空串），撤回时按「之后点的」算，重新问。
 - `from: 'parent'`：开子对话时从父对话复制来的。子对话里可以单独撤，不影响父对话；父对话之后新点的不会补给已经开着的子对话。
 - `denied`：记成拒绝的。只有推送授权会记（拒绝过就不再问），不算放行。
@@ -36,7 +38,9 @@
 
 ## 自动放行来源
 
-按顺序：工作流或节点自带的授权（`preset`）→ 这个对话的规则（`rule`）→ 项目测试步骤里的命令（`test`）→ 只把项目里的文件签出或加进 P4（`vcs`）→ 只读的命令，和 CLI 自带的查找、读文件工具（`readonly`）→ 不是要确认的命令（`safe`，`shared/shell/risky.ts`：只有删除、提交 / 回滚、推送、结束进程、看不出在跑什么的才问）→ 门禁放行卡上刚允许的那条（`user`）→ 权限选的是不确认的一档（`mode`）。
+按顺序：工作流或节点自带的授权（`preset`）→ 这个对话的规则（`rule`）→ 项目测试步骤里的命令（`test`）→ CLI 自带的查找、读文件工具（`readonly`）→ 不是要确认的命令（`safe`，`shared/shell/risky.ts`：只有删除、提权、提交 / 回滚、推送、发布、结束进程、看不出在跑什么的才问）→ 门禁放行卡上刚允许的那条（`user`）→ 权限选的是不确认的一档（`mode`）。
+
+`safe` 命中后再由 `safeKind` 定小标写哪一种：只把项目里的文件签出或加进 P4（`vcs`）、整条只读（`readonly`）、其他（`safe`）。这三种只是说法不同，放不放行都只看 `riskyCommand`。
 
 新加一种来源：`GrantVia`（`shared/schema.ts`）加一个值，`server/grants/auto.ts` 的 `SOURCES` 和 `shared/grants/sources.ts` 各加一条。不在调用的地方另写判断。
 
@@ -46,10 +50,12 @@
 
 ## 命令卡
 
-用户 2026-12-21 定：命令默认放行，只有 `riskyCommand` 认出来的才弹卡；命令卡一律带「本对话不再询问」，规则键是 `command:*`，勾上就是这个对话里所有命令都不再问。不再按程序 + 子命令分规则（旧版记下的 `command:git status` 这类照旧认）。
+用户 2026-12-21 定：命令默认放行，只有 `riskyCommand` 认出来的才弹卡；命令卡一律带「本对话不再询问」，规则键是 `command:*`，勾上就是这个对话里所有命令都不再问。不再按程序 + 子命令分规则。旧版记下的 `command:git status` 这类对不上现在的键，留在对话里只当记录显示。
+
+`run_background` 交给后台跑的命令同样要过：装在 `server/exec/run-setup.ts` 的 `grantCommand` 上，`riskyCommand` 认出来的弹同一种命令卡，勾过 `command:*` 或权限选了不确认的一档就不问；平常的编译、测试不弹也不留记录。没同意时工具直接告诉 Agent 命令没有执行。自建工具、插件自己交给后台的命令不走这一步。
 
 ## 边界
 
 - 子对话继承不带推送授权：子对话在独立分支里本来就不能推。
 - 提问（`kind: 'question'`）不走放行规则，只有「我不在」开着时由面板按推荐项替用户选（`server/exec/away-pick.ts`）。
-- 危险命令守卫在执行前拦（`server/hooks/guards.ts`），不靠授权卡；用户要放行走 `request_override`，卡片同样经 `grantGate`。
+- 危险命令守卫在执行前拦（`server/hooks/guards-danger.ts`），不靠授权卡，勾过「本对话不再询问」也拦：只拦删整个项目、家目录、盘符根、面板数据目录，强推，丢掉整个工作区改动这一级；用户要放行走 `request_override`，卡片同样经 `grantGate`。

@@ -4,7 +4,8 @@
  *
  * 用途限定（用户 2026-11-05 定）：后台命令只给要跑很久的命令——编译、测试、打包、安装依赖、下载，
  * 以及不会自己结束的开发服务器、监听（service）。写文件、几秒就完的命令不收（shared/command-scope.ts 的 backgroundMisuse），
- * 命令先过和 CLI 命令工具同一套守卫（Orchestra.guardCommand，见 server/hooks/dispatch.ts 的 commandGuard）
+ * 命令先过和 CLI 命令工具同一套守卫（Orchestra.guardCommand，见 server/hooks/dispatch.ts 的 commandGuard）、
+ * 再过同一道授权（Orchestra.grantCommand，见 server/grants/background.ts）
  */
 import type { Orchestra } from '../../shared/engine/host.ts'
 import { backgroundMisuse, endlessCommand } from '../../shared/command-scope.ts'
@@ -128,7 +129,7 @@ export const BACKGROUND_TOOLS: PanelTool[] = [
   },
 ]
 
-/** run_background：先看用途、再过守卫，然后交给面板在后台跑 */
+/** run_background：先看用途、再过守卫和授权，然后交给面板在后台跑 */
 async function callRunBackground(o: Orchestra, a: ToolArgs, signal?: AbortSignal, ctx?: ToolCallCtx) {
   const command = str(a?.command).trim()
   if (!command) return text('command 是空的：写要执行的命令', true)
@@ -137,6 +138,9 @@ async function callRunBackground(o: Orchestra, a: ToolArgs, signal?: AbortSignal
   if (misuse) return text(`【面板】${misuse}`, true)
   const deny = (await o.guardCommand?.(command)) ?? ''
   if (deny) return text(deny, true)
+  // 和 CLI 自己跑命令一样：删除、推送这类要确认的先问用户（server/grants/background.ts）
+  const refused = (await o.grantCommand?.(command, signal)) ?? ''
+  if (refused) return text(refused, true)
   const r = await o.runBackground(
     {
       command,

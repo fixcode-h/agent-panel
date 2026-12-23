@@ -121,7 +121,7 @@ const DEFS: Omit<BuiltinHook, 'defaultOn'>[] = [
     name: () => t('危险命令守卫'),
     description: () =>
       t(
-        '拦下不可挽回的命令：递归删除根目录、家目录、项目、面板数据目录，原分支上 reset --hard / clean / 撤销整个工作区，强推，删主干分支',
+        '拦下不可挽回的命令：递归删除根目录、家目录、项目、面板数据目录，原分支上 reset --hard / clean / 撤销整个工作区（git、P4 都算），p4 obliterate，强推，删主干分支',
       ),
     tier: 'minimal',
     params: [extraCommands(() => t('另外当成危险命令拦下的命令前缀，一行一个，例如 docker system prune'))],

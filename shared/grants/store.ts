@@ -20,12 +20,31 @@ export const grantRules = (task: GrantTask): string[] => list(task).flatMap((g) 
 /** 记下的那一条（放行的或拒绝的） */
 export const grantOf = (task: GrantTask, rule: string): GrantRule | undefined => list(task).find((g) => g.rule === rule)
 
-/** 这条规则放行着：串联命令的键有几段（\n 连的），每一段都放行过才算 */
+/**
+ * 目录规则（`file:src/`）里的目录：反斜杠换成 /，消掉 `.` 和 `..`（`src/../../x/` 不能混进 `src/`）；
+ * 带盘符的是 Windows 路径，不分大小写。不是目录规则返回空
+ */
+function ruleDir(rule: string): string {
+  if (!/^file:.*[\\/]$/.test(rule)) return ''
+  const out: string[] = []
+  for (const x of rule.slice(5).split(/[\\/]/)) {
+    if (x === '..' && out.length && !/^(\.\.)?$/.test(out.at(-1)!)) out.pop()
+    else if (x !== '.') out.push(x)
+  }
+  const dir = out.join('/')
+  return /^[a-z]:\//i.test(dir) ? dir.toLowerCase() : dir
+}
+
+/**
+ * 这条规则放行着：文件按目录算、含子目录（放行过 `src/`，改 `src/components/` 里的不再问；`src2/` 不算），其余要一模一样。
+ * 串联的键有几段（\n 连的），每一段都放行过才算
+ */
 export function grantAllowed(task: GrantTask, rule: string | undefined): boolean {
   if (!rule) return false
   const have = new Set(grantRules(task))
+  const dirs = [...have].map(ruleDir).filter((d) => d.endsWith('/'))
   const parts = ruleParts(rule)
-  return parts.length > 0 && parts.every((p) => have.has(p))
+  return parts.length > 0 && parts.every((p) => have.has(p) || dirs.some((d) => ruleDir(p).startsWith(d)))
 }
 
 /** 记一条（串联命令按段各记一条）；已经有的换成这次的回答和时间 */
