@@ -50,11 +50,14 @@ export interface MemoryTrend {
 /**
  * 序列是涨还是平：只看最近一段（默认最近 30 分钟、至少 5 分钟）。
  * 太短的窗口里进程刚开始跑，启动期的增长会被当成泄漏；变化不到 5% 且不到 2 MB 算平稳，免得抖动吓人。
+ * 只算面板这次启动以来的点：重启后内存从头开始，和重启前的点比会得出「降了几百 MB」。
  */
 export function memoryTrend(
-  samples: MemorySample[],
+  all: MemorySample[],
   opts: { windowMs?: number; minSpanMs?: number } = {},
 ): MemoryTrend | null {
+  const boot = all[all.length - 1]?.boot
+  const samples = all.filter((s) => s.boot === boot)
   if (samples.length < 2) return null
   const windowMs = opts.windowMs ?? 30 * 60_000
   const minSpanMs = opts.minSpanMs ?? 5 * 60_000
@@ -125,18 +128,24 @@ export function memoryReport(u: MemoryUsage & Partial<Pick<DataUsage, 'dir' | 'k
   const lines: string[] = [
     `面板服务进程（本机 Node）现在的内存：RSS ${formatBytes(m.rss)}，堆 ${formatBytes(m.heapUsed)} / ${formatBytes(m.heapTotal)}，external ${formatBytes(m.external)}（其中 ArrayBuffer ${formatBytes(m.arrayBuffers)}）。`,
     m.child === null
-      ? `子进程（面板拉起的 CLI 等）：${u.child.processes} 个，内存这台机器上读不到（未采集，不是 0，也不是没占用）。`
+      ? `子进程（面板拉起的 CLI 等）：${u.child.processes} 个，内存最近一次没读到（未采集，不是 0，也不是没占用）。`
       : `子进程（面板拉起的 CLI 等）：${u.child.processes} 个，合计 ${formatBytes(m.child)}；两路合计 ${formatBytes(m.rss + m.child)}。`,
     `面板进程已运行 ${formatUptime(u.uptimeMs)}。`,
     `采样：每 ${Math.round(u.sampling.intervalMs / 1000)} 秒一次，保留最近 ${formatUptime(u.sampling.keepMs)}，现在有 ${u.samples.length} 个点${u.samples.length ? `，最早 ${formatSampleTime(u.samples[0].at)}、最近 ${formatSampleTime(m.at)}` : ''}。`,
   ]
+  // 序列能跨面板重启：重启前最后一点单独说（面板是被内存撑爆退出的话，只有它看得出来），不和这次的混着算趋势
+  const before = u.samples.filter((s) => s.boot !== m.boot).at(-1)
+  if (before)
+    lines.push(
+      `这段时间里面板重启过：重启前最后一次采样（${formatSampleTime(before.at)}）RSS ${formatBytes(before.rss)}，子进程 ${before.child === null ? '未采集' : formatBytes(before.child)}；下面的趋势只算重启以后。`,
+    )
   const tr = memoryTrend(u.samples)
   if (tr) {
     lines.push(
       `面板 RSS 趋势：${trendText(tr)}；堆 ${tr.heapDelta >= 0 ? '涨' : '降'}了 ${formatBytes(Math.abs(tr.heapDelta))}；最高 ${formatBytes(tr.peak.rss)}（${formatSampleTime(tr.peak.at)}，当时 ${tr.peak.running} 个任务在执行）。`,
     )
     // 子进程那一堆涨得比面板还多时，问题多半在 CLI 侧（比如长对话、MCP 服务），要单独说
-    const kids = u.samples.filter((s) => s.child !== null)
+    const kids = u.samples.filter((s) => s.boot === m.boot && s.child !== null)
     if (kids.length >= 2) {
       const a = kids[0]
       const b = kids[kids.length - 1]

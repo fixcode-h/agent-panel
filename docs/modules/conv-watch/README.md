@@ -13,7 +13,7 @@
 
 - 加一种条件：`shared/conv-watch/conditions.ts` 的 `CONDITIONS` 加一条（`state` 看现在、`event` 只认登记之后），说法写进 `text.ts` 的 `condLabel`，英文进 `shared/locales/en/conv-watch.ts`。`message_parent` 的 `until` 枚举从注册表取，不用另改。
 - 被等对话的样子只经 `targetView(task, convState)` 得出；服务端的 convState 来自 `liveOf`，不在别处另拼「做完了没」。
-- 登记前的核对（认对象、死锁、件数、马上判一次）是纯函数 `prepareWait`，正式后端和演示后端都先调它。
+- 登记前的核对（认对象、死锁、件数、马上判一次）是纯函数 `prepareWait`。
 - 收口一律走服务的 `settle`：结束这条、放开计划里 `PlanWait` kind `conv` 的那一步、叫醒（工具里还在等的直接交回）。
 
 ## 注意

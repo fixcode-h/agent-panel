@@ -1,8 +1,8 @@
 /**
  * 界面检查分片：对话里「学到经验」的卡片（web/src/components/tasks/LearnedCard.tsx）。
- * 演示的购物车对话在总结后面挂了一张：一条新加、一条并入已有、一条没收下（web/src/lib/demo/demo-experience.ts）。
+ * 预置的购物车对话在总结后面挂了一张：一条新加、一条并入已有、一条没收下（scripts/ui/seed/demo-db.json）。
  * 断言按条展示、悬停出操作、删掉后原地留痕能撤销、停用能恢复、撤回合并后不再标「并入已有」、
- * 「全部经验」打开项目设置的经验页。和其他分片一样自己从头生成演示数据
+ * 「全部经验」打开项目设置的经验页。和其他分片一样自己从头装预置数据
  */
 
 import { runRealShard } from './harness.mjs'

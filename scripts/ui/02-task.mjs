@@ -2,7 +2,7 @@
  * 界面检查分片：任务页（核心）：加载日志、文件面板、运行区子对话、窄窗口运行区、
  * 收发的信 / 后台命令、状态栏与子任务列表、子对话面板、Token 浮层与转成弹窗。
  *
- * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
+ * 和其他分片并行跑：每个分片自己起服务端、开浏览器，预置数据各自从头装（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  * 任务页按主题拆成 02 / 02b / 02c 三片：三片都用 scripts/ui/task-page.mjs 的同一个开场进入，
  * 各片自己重建前置状态，不依赖别的分片先跑过，任意顺序都能跑。
@@ -151,7 +151,7 @@ await runRealShard(import.meta.filename, async (api) => {
   // （用户报「这个运行时间有问题」：等到子对话 / 后台命令时时间就消失了）
   {
     const header = p.locator('header').filter({ has: p.locator('[role="tablist"][aria-label="对话页签"]') })
-    // 购物车对话名下有在等你操作的子对话：演示版补上 childrenNeeds 后和正式版一样，在等什么写成「子对话等你处理」
+    // 购物车对话名下有在等你操作的子对话（childrenNeeds）：在等什么写成「子对话等你处理」
     const pill = header.locator('[title*="子对话等你处理"]').first()
     if (!(await pill.count())) errors.push('状态胶囊：等子对话时悬停提示里没有说明在等什么')
     else {
@@ -274,7 +274,7 @@ await runRealShard(import.meta.filename, async (api) => {
   await check(p, '输入框-等子对话')
   {
     const ph = (await p.locator('#follow-up').first().getAttribute('aria-placeholder')) || ''
-    // 名下有子对话等你处理（演示版和正式版一样带 childrenNeeds）：占位文字先说这件事
+    // 名下有子对话等你处理（childrenNeeds）：占位文字先说这件事
     if (!ph.includes('子对话等你处理'))
       errors.push(`输入框：名下还有子对话在跑时，占位文字要说明在等什么（实际「${ph}」）`)
     if (!ph.includes('可以直接输入要求')) errors.push('输入框：等子对话时要说明还能直接输入要求')
@@ -1028,7 +1028,7 @@ await runRealShard(import.meta.filename, async (api) => {
         sub.status = 'running'
         sub.endedAt = ''
         // 子任务起了一条还在跑的后台命令：运行区要按「子任务 + 命令名」列出来。
-        // 后台命令不属于任务记录：演示库单独一张表（web/src/lib/demo/demo-jobs.ts）
+        // 后台命令不属于任务记录，这里塞的真服务端不认（真在跑的见上面用 backgroundJobs 起的那段）
         db.taskJobs = {
           ...db.taskJobs,
           [parent.id]: [
@@ -1203,7 +1203,7 @@ await runRealShard(import.meta.filename, async (api) => {
           await closed()
         }
         // 行尾的终止按钮只终止，不连带打开窗口（RowShell 的 action 自己 stopPropagation，要保住）。
-        // 注意：演示数据里这个子任务没有真在跑的进程，demo-backend 的 stopHelper 会返回 false 并报错，
+        // 注意：预置数据里这个子任务没有真在跑的进程，终止接口会报错，
         // 所以这一步只验证「点终止不打开窗口」，不验证终止真的生效；行还在，下面「1/3」的计数才成立
         {
           const stopBtn = p
@@ -1220,7 +1220,7 @@ await runRealShard(import.meta.filename, async (api) => {
             await settle(p)
             if (await p.getByRole('dialog').count()) errors.push('运行区：点终止按钮把子任务窗口也打开了')
             await check(p, '子任务-终止按钮不打开窗口')
-            // 演示里的子任务没有真的在跑的进程，终止会弹一句报错 toast；等它自己消失，
+            // 预置的子任务没有真的在跑的进程，终止会弹一句报错 toast；等它自己消失，
             // 不要留给后面的用例（它会盖住右下角的浮条、截图里也多余）
             await p
               .locator('[data-sonner-toast]')
@@ -1237,7 +1237,7 @@ await runRealShard(import.meta.filename, async (api) => {
   }
 
   // 实时更新慢不再挡内容（用户报的：任务数据和消息都画好了，加载面板还盖着等「连接实时更新」）。
-  // 演示版把轮询当作实时更新：执行中的对话第一轮轮询在 700ms 后才发出，内容早就画完了，
+  // 下面把实时更新的登记拖慢两秒：执行中的对话内容早就画完了，实时更新还没连上，
   // 这时面板必须已经收起、对话看得见，实时更新只留在输入框上方的小胶囊里继续连。
   {
     const key = 'agent-panel-demo-v3'
@@ -1265,7 +1265,7 @@ await runRealShard(import.meta.filename, async (api) => {
       await p.route('**/api/tasks/push/open', slowStream)
       await conv.click()
       const pill = p.locator('[data-load-trace-pill]')
-      // 胶囊只在面板收起后、后台步骤还在跑的那一小段里画出来（演示版首轮轮询约 800ms 就回来了）。
+      // 胶囊只在面板收起后、后台步骤还在跑的那一小段里画出来（登记被上面的 slowStream 拖住两秒）。
       // 所以在等到它出现的那一刻就把文案抓进页面变量：之后再单独读 DOM，可能落在它已经卸载之后
       const pillShown = await p
         .waitForFunction(

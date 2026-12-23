@@ -16,12 +16,16 @@ const {
   commandSummary,
   descendants,
   goneFromSnapshot,
+  memoryHistory,
   ownedEntries,
   processSnapshot,
   pushSample,
+  snapshotWithBackoff,
+  startMemorySampler,
   subtree,
   sumRss,
   summarize,
+  takeSample,
   trackedStatus,
 } = await import('./proc-stats.ts')
 
@@ -294,6 +298,60 @@ test('内存历史：新采样按任务分开记，子对话只加自己这一�
   assert.equal(summarize(list, new Set(['p1', 'c1', 'c2']))[0].cli, 200)
   // 一个匹配的任务都没有：0，不是未知
   assert.equal(summarize(list, new Set(['x']))[0].cli, 0)
+})
+
+test('采样：没有登记的 CLI 时不拉系统进程表，只记面板自己', async () => {
+  let asked = 0
+  const snapshot = async () => (asked++, new Map())
+  const idle = await takeSample({ entries: [], snapshot })
+  // 只有 frpc 这类外部进程登记着也算空闲：它们不是编码 Agent，曲线里不算
+  await takeSample({ entries: [entry(5, undefined, { extra: { tag: 'frpc', source: 'frp', title: '' } })], snapshot })
+  assert.equal(asked, 0)
+  assert.equal(idle.unavailable, false)
+  assert.deepEqual(idle.cli, { rss: 0, pids: 0 })
+  assert.ok(idle.server > 0 && idle.self!.heapUsed > 0)
+})
+
+test('采样：系统进程表失败一次下次照样试，连着失败才拉长间隔，恢复后回到正常', async () => {
+  let now = 0
+  let ok = false
+  let asked = 0
+  const take = snapshotWithBackoff(
+    async () => (asked++, ok ? mapOf([1, 0, 1]) : null),
+    () => now,
+  )
+  const at = async (sec: number) => {
+    now = sec * 1000
+    const before = asked
+    const map = await take(30_000)
+    return [asked > before, !!map]
+  }
+  assert.deepEqual(await at(0), [true, false])
+  assert.deepEqual(await at(30), [true, false], '失败一次不拉长间隔')
+  assert.deepEqual(await at(60), [false, false], '连着两次：隔 60 秒')
+  assert.deepEqual(await at(90), [true, false])
+  assert.deepEqual(await at(180), [false, false], '第三次：隔 120 秒')
+  assert.deepEqual(await at(210), [true, false])
+  ok = true
+  assert.deepEqual(await at(1000), [true, true], '一直会再试，不会永远停采')
+  assert.deepEqual(await at(1030), [true, true])
+})
+
+test('改了采样间隔马上按新的排，不等旧间隔到点；停掉以后不再采', async () => {
+  let ms = 600_000
+  const has = async (n: number) => {
+    for (let i = 0; i < 200 && memoryHistory().length < n; i++) await new Promise((r) => setTimeout(r, 10))
+    return memoryHistory().length >= n
+  }
+  const s = startMemorySampler({ intervalMs: async () => ms, entries: () => [] })
+  assert.ok(await has(1), '一启动就采一点')
+  ms = 20
+  s.refresh()
+  assert.ok(await has(3))
+  s.stop()
+  const n = memoryHistory().length
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(memoryHistory().length, n)
 })
 
 test('内存历史：按时间范围裁', () => {

@@ -357,26 +357,29 @@ Pi 启动时会等扩展加载完才读 stdin，拖长会让面板那边看到�
 缺任何一个都上报「面板的工具清单不完整，缺 …」；这项核对只对服务名是 `panel` 或以 `agent-panel` 开头的扩展做，
 UI 设计的服务名是 `design`，它的工具本来就不含这三个。
 
-Pi 1.3 自己也支持 MCP（`~/.pi/agent/mcp.json`，项目里的 `.pi/mcp.json` 要先信任项目），用户自己的 MCP 服务器通过 `mcpStore`
-出现在「MCP 工具」页、写进 Pi 自己的 `mcp.json`。面板的工具仍然走扩展：Pi 的 MCP 工具默认是 `codemode` 暴露（不直接声明给模型），
+Pi 1.3 自己也支持 MCP（`~/.pi/agent/mcp.json`，项目里的 `.pi/mcp.json` 要先信任项目），用户在那里配的 MCP 服务器通过 `mcpStore`
+列在「MCP 工具」页，只读；在面板里装的不写进它，每轮用扩展带过去（见下面的 `mcpStore.inject`）。面板的工具也走扩展：Pi 的 MCP 工具默认是 `codemode` 暴露（不直接声明给模型），
 而项目里的配置受「项目信任」管控，print / json / rpc 模式不会弹信任提示；`-e` 显式加载的扩展不受这两点影响。
 
 ### 手动安装命令 `mcpStore.manual`、类型字段 `mcpStore.typeKey`
 
 设置 →「MCP」插件页的「手动安装」（ADR 0098）按 `mcpStore.manual` 拼一行安装命令：`stdio` 是模板，`{bin}` 换成 CLI 命令、`{name}` 条目名、`{cmd}` 启动命令和参数、`{env}` 每个环境变量按 `env` 模板（`{kv}` = `键=值`）拼好的一串；参数带空格时只用双引号包（cmd、PowerShell、bash 都认）。没有加 MCP 命令的 CLI（Pi）不写，只给配置片段。`typeKey` 是 `stdioType` / `remoteType` 写进条目的字段名，默认 `type`，Command Code 是 `transport`。
 
-### 按项目的 MCP 工具 `mcpStore.inject`
+### 面板里装的 MCP 工具怎么交给 CLI `mcpStore.inject`
 
-「MCP 工具」页的条目可以选「全局」或「按项目生效」（设计稿 Agent侧栏与项目管理重设计 6.2）。全局的照旧写进 `mcpStore.file`，所有项目都加载；
-按项目的存在面板数据目录 `config/mcp-library.json`，只在项目「能力」里打开了它（`project.capabilities.mcp`）的项目里每轮交给 CLI。
-怎么交写在 `mcpStore.inject`，条目的字段名、`type` 和写全局配置时一样（`shared/mcp-library/inject.ts` 的 `mcpServerObject`）：
+在「MCP 工具」页装的条目都存在面板自己的库里（数据目录 `config/mcp-library.json`），启动 CLI 时带过去，不写进 CLI 自己的配置（ADR 0104 三期）。
+条目可以选「全局」或「按项目生效」（设计稿 Agent侧栏与项目管理重设计 6.2）：全局的每轮都带，没有项目的 Chat 也带；
+按项目的只在项目「能力」里打开了它（`project.capabilities.mcp`）的项目里带。
+怎么带写在 `mcpStore.inject`，条目的字段名、`type` 和 CLI 自己配置里的一样（`shared/mcp-library/inject.ts` 的 `mcpServerObject`）：
 
 - `format: "json"`：所有条目合成一段 `{ [key]: { 名字: 条目 } }` 填进 `args` 的 `{json}`，只加一次。Claude Code 用 `--mcp-config {json}`（可以给多次，和面板自己的那份并存）。
 - `format: "toml"`：每个条目的每个字段一组 `args`，`{key}` 是 `key.名字.字段`，`{value}` 是 TOML 写法的值。Codex 用 `-c {key}={value}`。
 - `format: "file"`：CLI 只能从文件读时，把 `content` 写成这一轮临时目录里的 `file`（`{servers}` 换成 `{ 名字: 条目 }` 的 JSON），`args` 的 `{file}` 是它的路径，跑完删。Pi 用它放一个调 `pi.registerMcpServer()` 的扩展，`-e {file}` 带上（ADR 0104 四期）。
 
-没写 `inject` 的 CLI（现在只有 Command Code）对按项目的条目退回全局写入，「MCP 工具」页在条目下注明。
-从全局改成按项目时，能注入的 CLI 的全局配置里只清掉和条目内容一样的那份（面板写的），用户自己在 CLI 里另配的同名工具不动、在页面上标出来。
+没写 `inject` 的 CLI（现在只有 Command Code）没有启动时带的办法，全局的、按项目的条目都退回写进它自己的配置（`mcpStore.file`），
+所以按项目的对它也是所有项目都加载，「MCP 工具」页在条目下注明。
+CLI 自己配置里已有的条目（用户用 `claude mcp add` 之类加的）只读，点「移到面板」才存进库、把能注入的 CLI 配置里那一份删掉。
+保存库里的条目时，能注入的 CLI 的配置里只清掉和条目内容一样的那份（以前的版本写进去的），用户另配的同名工具不动、在页面上标出来。
 和面板、插件这一轮的服务同名的条目不带（`server/exec/invoke.ts` 的 `projectMcpArgs`）。
 
 ### 项目自带的 MCP 自动导入 `mcpStore.projectTable`

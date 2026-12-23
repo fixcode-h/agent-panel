@@ -42,7 +42,7 @@ export function rewoundTask(task: Task, i: number): Task {
 
 /**
  * 从第 i 条（用户消息）分叉出的新对话：带着到这条消息为止的对话（含它的回复），原对话不动。
- * 不含 id、时间和独立分支：后端各自给（正式后端按项目设置开分支，演示没有）
+ * 不含 id、时间和独立分支：由服务端给（按项目设置开分支）
  */
 export function forkedTask(task: Task, i: number, newId: () => string) {
   // 留到下一条用户消息之前：这条消息和它的回复都带上

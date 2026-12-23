@@ -16,7 +16,6 @@
 - 面板要重启（更新、退回）：正在跑的会列给用户，默认等它们做完（`server/update/wait.ts`）；用户不等时 `stopJobsForRestart()` 按 `cancel` 停。重启后自己会接着做、下了一半能续的，另给 `beforeRestart`，免得当成用户不要了。
 - 小工具里分几步做的事（部署、安装）用 `server/tools/step-job.ts` 的 `stepJobs()`，不另写一份：登记、步骤状态、取消、收尾都有，步骤上写 `noCancel` 就从那一步起不给取消。
 - 网页：`useBgJobs()` 拿整份（已排序：跑着的在前）；侧栏底部（小工具页是工具列表底部）的 `BgJobsSidebarStatus` 和「后台任务」弹窗已经接好，别的页面要显示同一份就用这个 hook，不另取。
-- 演示版：web/src/lib/demo/demo-bg-jobs.ts（已删）。
 
 ## 谁在用
 

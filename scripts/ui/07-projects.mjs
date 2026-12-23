@@ -1,7 +1,7 @@
 /**
  * 界面检查分片：项目：侧栏项目下拉、全部项目页排序和拖拽、浅色主题、文件面板、项目设置、AI 初始化、项目教训
  *
- * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
+ * 和其他分片并行跑：每个分片自己起服务端、开浏览器，预置数据各自从头装（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  */
 import assert from 'node:assert/strict'
@@ -238,7 +238,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
     const order1 = await projectCards()
     assert.deepEqual(order1.slice(0, 2), ['运营后台', '商城前台'], `拖拽后顺序不对：${order1.join('、')}`)
     await check(p, '全部项目-拖拽后顺序', ['运营后台', '商城前台'])
-    // 刷新后仍是新顺序（演示版把顺序存在浏览器里，等价于真实服务端写盘）
+    // 刷新后仍是新顺序（读的是服务端存盘后的数据，见 harness.mjs 的 seedBridge）
     const saved = await p.evaluate(() => JSON.parse(localStorage.getItem('agent-panel-demo-v3') ?? '{}'))
     assert.ok(
       saved.projects?.every((x) => typeof x.sortOrder === 'number'),

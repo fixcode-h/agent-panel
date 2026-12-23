@@ -15,7 +15,6 @@ import {
   stageOf,
   childActivity,
   childActivityText,
-  childComplete,
   childDoneDot,
   childSeenLocally,
   childHolds,
@@ -28,7 +27,6 @@ import {
   childStale,
   childWait,
   childWaitText,
-  childWaiting,
   keepAliveBusy,
   keepAliveHolding,
   runRunning,
@@ -102,16 +100,13 @@ test('childHolds：合并完成但计划没做完 / 有提问 / 后台命令在�
     'plan',
     'asking',
   ])
-  assert.equal(childComplete({ plan: { done: 5, total: 7 } }), false)
-  assert.equal(childComplete({ background: 1 }), false)
-  assert.equal(childComplete({ asking: 1 }), false)
+  assert.deepEqual(childHolds({ asking: 1 }), ['asking'])
 })
 
 test('childHolds：计划做完、后台结束、没有问题、已经合回去才彻底完成', () => {
   assert.deepEqual(childHolds({}), [])
-  assert.equal(childComplete({}), true)
   // 计划步骤都做完了（只是还在写总结）不算没做完
-  assert.equal(childComplete({ plan: { done: 7, total: 7 }, background: 0, asking: 0, unmerged: false }), true)
+  assert.deepEqual(childHolds({ plan: { done: 7, total: 7 }, background: 0, asking: 0, unmerged: false }), [])
 })
 
 test('childHoldsOf：从任务上取状态，后台命令数和合并状态由服务端补上', () => {
@@ -168,7 +163,6 @@ test('runRunning：start_plan 启动的工作流运行没跑完就算还在跑',
 
 test('工作流还在跑：不算彻底完成、阶段仍是执行中、任务列表也算执行中', () => {
   assert.deepEqual(childHolds({ workflow: true }), ['workflow'])
-  assert.equal(childComplete({ workflow: true }), false)
   assert.equal(childHoldText(['workflow']), '工作流还没跑完')
   assert.equal(taskStage({ status: 'running', working: false, workflow: true }), 'running')
   assert.equal(taskStage({ status: 'running', working: false, workflow: true, resolved: true }), 'running')
@@ -217,12 +211,7 @@ test('没彻底完成的子对话行首转圈，在等你选择时不转', () =>
   // 已标记解决但分支还没合回：分组上仍是未完成，别一边说未完成一边像做完了
   assert.equal(childStage(kid({ unmerged: true, resolved: true })), 'unfinished')
   assert.equal(childStage(kid({})), 'done')
-  // 在等你：换成提问图标，转圈会把「等你选择」说成「还在跑」
-  assert.equal(childWaiting(kid({ asking: 1 })), true)
-  assert.equal(childWaiting(kid({ requests: 1 })), true)
-  assert.equal(childWaiting(kid({ working: true })), false)
-  // 每种快照该画成哪个图标：转圈就是图标是 running、等你就是图标是 waiting，
-  // 不再逐个写一遍 childSpinning / childWaiting 的期望值（它们就是这里的一行派生，见 task.ts）
+  // 每种快照该画成哪个图标：转圈（childSpinning）就是图标是 running；在等你时是提问图标，转圈会把「等你选择」说成「还在跑」
   const icons: [Partial<ChildEntry>, TaskIcon][] = [
     // 还在干活、计划没做完、后台命令/工作流/派出的子任务还在跑、独立分支没合回：都要转圈
     [{ working: true }, 'running'],
@@ -234,6 +223,7 @@ test('没彻底完成的子对话行首转圈，在等你选择时不转', () =>
     [{ unmerged: true, resolved: true }, 'running'],
     // 在等你：提问优先于「还在跑」
     [{ asking: 1 }, 'waiting'],
+    [{ requests: 1 }, 'waiting'],
     [{ plan: { done: 1, total: 3 }, asking: 1 }, 'waiting'],
     // 做完了、停下了、失败了都不转圈
     [{}, 'done'],
@@ -245,7 +235,6 @@ test('没彻底完成的子对话行首转圈，在等你选择时不转', () =>
     const c = kid(over)
     assert.equal(childIcon(c), icon, `图标不对：${JSON.stringify(c)}`)
     assert.equal(childSpinning(c), icon === 'running')
-    assert.equal(childWaiting(c), icon === 'waiting')
   }
 })
 
@@ -301,9 +290,8 @@ test('childIcon：分组、图标、childHolds 三者同源，已完成 ⇔ 图�
       assert.equal(icon, 'failed')
       assert.notEqual(stage, 'done')
     }
-    // 图标和 childSpinning / childWaiting 也是同一份判定
+    // 图标和 childSpinning 也是同一份判定
     assert.equal(childSpinning(c), icon === 'running')
-    assert.equal(childWaiting(c), icon === 'waiting')
   }
 })
 

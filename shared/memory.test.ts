@@ -26,6 +26,7 @@ const sample = (minutes: number, rss: number, extra: Partial<MemorySample> = {})
   external: 4 * MB,
   arrayBuffers: 2 * MB,
   running: 0,
+  boot: 1,
   child: null,
   ...extra,
 })
@@ -62,6 +63,23 @@ test('趋势：持续上涨判成 up，平稳和回落分开', () => {
 
   const down = [0, 3, 6, 9, 12].map((m) => sample(m, (200 - m * 8) * MB))
   assert.equal(memoryTrend(down)!.trend, 'down')
+})
+
+test('趋势只算面板这次启动以来的点：重启后内存从头开始，不算「降了」', () => {
+  const old = [0, 3, 6, 9].map((m) => sample(m, 900 * MB))
+  const now = [12, 15, 18].map((m) => sample(m, 200 * MB, { boot: 2 }))
+  const tr = memoryTrend([...old, ...now])!
+  assert.equal(tr.trend, 'flat')
+  assert.equal(tr.peak.rss, 200 * MB)
+  const report = memoryReport({
+    memory: now[2],
+    samples: [...old, ...now],
+    sampling: { intervalMs: 30_000, keepMs: 2 * 3600_000 },
+    uptimeMs: 6 * 60_000,
+    child: { processes: 0, bytes: null },
+    scale: { tasks: 1, chats: 0, projects: 0, running: 0 },
+  })
+  assert.match(report, /面板重启过：重启前最后一次采样（.*）RSS 900\.0 MB，子进程 未采集/)
 })
 
 test('趋势：点不够、跨度太短时不乱下结论', () => {

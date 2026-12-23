@@ -13,7 +13,7 @@ import { stillOurs, trackedClis, type TrackedCli } from './orphans.ts'
  * 再把面板登记的 CLI 连同它起的 MCP 服务、shell 一起算进所属对话。
  *
  * 快照是外部命令（Windows 上 CIM 查询要 1~2 秒），所以异步跑、结果缓存几秒：进程面板 5 秒刷新一次、
- * 内存采样 30 秒一次，共用同一份快照，不会一个请求就拉一遍系统进程表。
+ * 内存采样按设置里的间隔（默认 30 秒）一次，共用同一份快照，不会一个请求就拉一遍系统进程表。
  * 取不到（权限、命令不存在、被系统限制）时返回 null，界面显示「未知」，不报错。
  */
 
@@ -344,11 +344,14 @@ export function cleanableClis(o: {
   return { targets, skipped, gone }
 }
 
-// ---- 内存历史：30 秒一点，最多 2000 点（约 16 小时），落盘后重启接着用 ----
+// ---- 内存历史：全面板只有这一套采样（对话的内存曲线、设置 →「数据」的曲线和两处 AI 分析都读它），落盘后重启接着用 ----
 
 export const HISTORY_FILE = path.join(DATA_DIR, 'run', 'memory-history.json')
-export const SAMPLE_INTERVAL_MS = 30_000
+/** 最多留这么多点：默认 30 秒一点约 16 小时 */
 export const HISTORY_CAPACITY = 2000
+
+/** 这个面板进程是什么时候启动的：采样点带上它，曲线和趋势才分得清「内存降了」和「面板重启了」 */
+export const PANEL_BOOT = Math.round(performance.timeOrigin)
 
 /** 一个采样点：面板 server 自己的 RSS，以及各对话（rootTaskId / ownerTaskId）CLI 进程树的 RSS 合计 */
 export type StoredSample = {
@@ -359,6 +362,18 @@ export type StoredSample = {
   tasks?: { taskId: string; rss: number; pids: number }[]
   /** 这一点的系统进程表没取到：各对话的 CLI 内存是「未知」而不是 0 */
   unavailable: boolean
+  /** 面板进程自己的明细（设置 →「数据」用）；2026-12-23 起才有，更早的点没有，设置页跳过它们 */
+  self?: {
+    heapTotal: number
+    heapUsed: number
+    external: number
+    arrayBuffers: number
+    /** 采样这一刻正在执行的任务数 */
+    running: number
+    boot: number
+  }
+  /** 本面板起的全部 CLI（含没有归属的：AI 创建、文档……）的进程树合计；取不到时 rss 是 null */
+  cli?: { rss: number | null; pids: number }
 }
 
 /** 环形缓冲：超了从头丢，数组顺序始终按时间从旧到新 */
@@ -391,6 +406,11 @@ export function saveHistory(list: StoredSample[], file = HISTORY_FILE) {
     log.warn('exec', '内存历史写不进去，这次先只留在内存里', { error: (e as Error).message })
   }
 }
+
+let current: StoredSample[] | null = null // 模块状态：缓存，HISTORY_FILE 的内存份，丢了重读
+
+/** 现在的采样历史：采样在跑时取内存里那份（落盘按 2 分钟节流，读盘会晚一截），否则读盘 */
+export const memoryHistory = () => current ?? loadHistory()
 
 /**
  * 某个对话的曲线：只取这个对话及附属（taskIds 里的任务）的 CLI 内存，面板 server 单独给出。
@@ -437,55 +457,129 @@ function sampleRss(s: StoredSample, ids: Set<string>): number | null {
   return hit ? sum : null
 }
 
-/** 采一次：面板 server 自身 + 每个对话的 CLI 进程树。快照取不到时 catalog 记成未知 */
-export async function takeSample(entries?: TrackedCli[], map?: Map<number, ProcNode> | null): Promise<StoredSample> {
-  const list = entries ?? trackedClis()
-  const snapshot = map === undefined ? await processSnapshot() : map
+/** 采样要算的登记：各个 CLI，不算 frpc、代理内核、编译这类外部进程（它们不属于「编码 Agent」，也没有归属的对话） */
+const sampled = (entries: TrackedCli[]) => entries.filter((e) => e.owner || !e.extra)
+
+/** 本面板起的 CLI 连同它们的子进程合计：和进程面板（processPanel）同一个算法，父子都登记过时同一个 pid 只算一次 */
+function cliTotal(entries: TrackedCli[], map: Map<number, ProcNode> | null): { rss: number | null; pids: number } {
+  const own = entries.filter((e) => e.panelPid === undefined || e.panelPid === process.pid)
+  if (!map) return own.length ? { rss: null, pids: own.length } : { rss: 0, pids: 0 }
+  const pids = new Set<number>()
+  // 比快照还新的进程不在快照里：照样算一个进程，内存下一点才有
+  for (const e of own)
+    for (const pid of map.has(e.pid) ? subtree(e.pid, map) : goneFromSnapshot(e, map) ? [] : [e.pid]) pids.add(pid)
+  return { rss: pids.size ? sumRss(pids, map) : 0, pids: pids.size }
+}
+
+/** 采一次：面板 server 自身 + 每个对话的 CLI 进程树。没有登记的 CLI 时不拉系统进程表（Windows 上每次要起一个 PowerShell） */
+export async function takeSample(
+  o: {
+    entries?: TrackedCli[]
+    running?: number
+    /** 取系统进程表；返回 null 是这次没取到（测试、采样的退避从这里换） */
+    snapshot?: () => Promise<Map<number, ProcNode> | null>
+  } = {},
+): Promise<StoredSample> {
+  const list = sampled(o.entries ?? trackedClis())
+  const snapshot = list.length ? await (o.snapshot ?? processSnapshot)() : new Map<number, ProcNode>()
   const byRoot = snapshot ? aggregateByRoot(list, snapshot) : null
   const byTask = snapshot ? aggregateByTask(list, snapshot) : null
+  const { rss, ...self } = process.memoryUsage()
   return {
     t: Date.now(),
-    server: process.memoryUsage().rss,
+    server: rss,
     roots: byRoot ? [...byRoot].map(([root, v]) => ({ root, rss: v.rss, pids: v.pids })) : [],
     tasks: byTask ? [...byTask].map(([taskId, v]) => ({ taskId, rss: v.rss, pids: v.pids })) : [],
     unavailable: !snapshot,
+    self: { ...self, running: o.running ?? 0, boot: PANEL_BOOT },
+    cli: cliTotal(list, snapshot),
+  }
+}
+
+/** 系统进程表连着取不到时，两次尝试之间最多隔多久 */
+const RETRY_MAX_MS = 10 * 60_000
+
+/**
+ * 取系统进程表的退避：失败一次下一点照样再试（编译把机器跑满时偶尔超时很常见），连着失败才翻倍拉长间隔。
+ * 不能记成「这台机器拿不到」就再也不采：以前那样写，超时一次曲线就断到面板重启
+ */
+export function snapshotWithBackoff(
+  take: () => Promise<Map<number, ProcNode> | null>,
+  now: () => number = Date.now,
+): (intervalMs: number) => Promise<Map<number, ProcNode> | null> {
+  let fails = 0
+  let retryAt = 0
+  return async (intervalMs) => {
+    if (now() < retryAt) return null
+    const map = await take()
+    fails = map ? 0 : fails + 1
+    retryAt = fails > 1 ? now() + Math.min(intervalMs * 2 ** (fails - 1), RETRY_MAX_MS) : 0
+    return map
   }
 }
 
 /**
- * 启动定期采样。每 30 秒一次，落盘按 2 分钟节流（16 小时的历史也就几百 KB，不用每点都写）；
+ * 启动定期采样（整个面板只有这一个定时器）。间隔在设置里改，保存设置后调 refresh() 马上按新的排，
+ * 不等旧间隔到点：从 5 分钟改成 10 秒，页面上写着「每 10 秒」却要等 5 分钟才动，看着像没改成。
+ * 落盘按 2 分钟节流（16 小时的历史也就几百 KB，不用每点都写）；
  * 采样本身是异步的外部命令，不占事件循环，不会卡住 CLI 的输出通道
  */
-export function startMemorySampler(o: { intervalMs?: number; saveEveryMs?: number } = {}) {
-  const intervalMs = o.intervalMs ?? SAMPLE_INTERVAL_MS
+export function startMemorySampler(o: {
+  intervalMs: () => Promise<number>
+  /** 正在执行的任务数 */
+  running?: () => number
+  saveEveryMs?: number
+  /** 测试里换掉登记和系统进程表 */
+  entries?: () => TrackedCli[]
+  snapshot?: () => Promise<Map<number, ProcNode> | null>
+}) {
   const saveEveryMs = o.saveEveryMs ?? 120_000
-  let list = loadHistory()
+  const snapshot = snapshotWithBackoff(o.snapshot ?? processSnapshot)
+  current = loadHistory()
   let lastSave = 0
+  /** 最近一次采样的时间：下一次从这里往后数一个间隔 */
+  let last = 0
   let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const sample = async (intervalMs: number) => {
+    const s = await takeSample({
+      entries: o.entries?.(),
+      running: o.running?.(),
+      snapshot: () => snapshot(intervalMs),
+    })
+    const list = current ?? []
+    // 前一点时间太近（重启、手动触发）就不重复记
+    const prev = list[list.length - 1]
+    if (stopped || (prev && s.t - prev.t < Math.min(5000, intervalMs / 2))) return
+    current = pushSample(list, s)
+    if (Date.now() - lastSave < saveEveryMs) return
+    lastSave = Date.now()
+    saveHistory(current)
+  }
   const tick = async () => {
+    last = Date.now()
+    const intervalMs = await o.intervalMs()
+    await sample(intervalMs).catch((e) => log.warn('exec', '内存采样失败，跳过这一点', { error: (e as Error).message }))
+    last = Date.now()
+    await arm()
+  }
+  const arm = async () => {
+    const intervalMs = await o.intervalMs()
     if (stopped) return
-    try {
-      const sample = await takeSample()
-      // 前一点时间太近（重启、手动触发）就不重复记
-      const prev = list[list.length - 1]
-      if (prev && sample.t - prev.t < Math.min(5000, intervalMs / 2)) return
-      list = pushSample(list, sample)
-      if (Date.now() - lastSave >= saveEveryMs) {
-        lastSave = Date.now()
-        saveHistory(list)
-      }
-    } catch (e) {
-      log.warn('exec', '内存采样失败，跳过这一点', { error: (e as Error).message })
-    }
+    clearTimeout(timer)
+    timer = setTimeout(() => void tick(), Math.max(0, last + intervalMs - Date.now()))
+    timer.unref()
   }
   void tick()
-  const timer = setInterval(() => void tick(), intervalMs)
-  timer.unref()
-  log.info('exec', '内存采样已启动', { intervalMs, 已有: list.length })
-  return () => {
-    stopped = true
-    clearInterval(timer)
-    saveHistory(list)
+  log.info('exec', '内存采样已启动', { 已有: current.length })
+  return {
+    /** 采样间隔改了：按上一次采样的时间重新排 */
+    refresh: () => void arm(),
+    stop: () => {
+      stopped = true
+      clearTimeout(timer)
+      if (current) saveHistory(current)
+    },
   }
 }
 

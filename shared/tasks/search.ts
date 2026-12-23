@@ -5,6 +5,8 @@
  * 两边都不各写一套上限。这里只有纯函数，前端也能 import。
  */
 
+import { askedAt } from '../task.ts'
+
 /** 一次搜索最多扫多少个对话（按最近活动倒序，凑够命中就提前停） */
 export const SEARCH_TASK_BUDGET = 60
 /** 一次搜索最多返回多少条命中（侧栏和命令面板都放得下） */
@@ -85,6 +87,13 @@ export function messageChars(msgs: CountedMessage[]) {
   }
   return n
 }
+
+/**
+ * 对话列表最近一次有内容的时间：谁收到了新消息、谁刚答完。它变了，界面上摆着的搜索结果就可能旧了，
+ * 按它再搜一次（web/src/lib/use-task-search.ts）。不用 updatedAt：执行中一直在变，会变成不停地扫对话文件
+ */
+export const searchFreshness = (tasks: (Parameters<typeof askedAt>[0] & { turnDoneAt?: string })[]) =>
+  tasks.reduce((at, x) => [at, askedAt(x), x.turnDoneAt ?? ''].sort().at(-1)!, '')
 
 /** searchTasks 要的对话：只用到这几项，消息由调用方按需读（服务端从文件读、有缓存） */
 interface Searchable {

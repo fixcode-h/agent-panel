@@ -65,7 +65,7 @@ export function parseDirty(out: string): { files: string[]; more: number } {
   return { files: files.slice(0, ENV_DIRTY_MAX), more: Math.max(0, files.length - ENV_DIRTY_MAX) }
 }
 
-/** 一样都没取到（旧报告、演示里没有宿主）：不出这一节 */
+/** 一样都没取到（旧报告）：不出这一节 */
 export const envEmpty = (e: BugEnv | undefined) =>
   !e || !(e.os || e.node || e.cli || e.model || e.branch || e.commits.length || e.dirty.length || e.lock)
 

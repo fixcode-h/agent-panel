@@ -1,5 +1,5 @@
 /**
- * 设置页要的几份视图：服务端接口调同一份（演示只另给「几条路的状态」，那是本机才有的事实）
+ * 设置页要的几份视图：服务端接口调这一份（「几条路的状态」是本机才有的事实，由服务端另给）
  */
 import { CAPABILITIES } from '../capability-router/capabilities.ts'
 import type { CapabilityId } from '../capability-router/types.ts'
@@ -15,7 +15,7 @@ export const settingsView = (mode: GatewayMode, projects: Record<string, Gateway
 })
 
 /**
- * 改网关设置（服务端和演示共用）：全局模式或某个项目的模式；选的模式没开放时返回原因。
+ * 改网关设置：全局模式或某个项目的模式；选的模式没开放时返回原因。
  * 项目的 mode 为 null 是删掉单独设置、回到跟随全局
  */
 export function patchGatewaySettings<S extends { mode: GatewayMode; projects: Record<string, GatewayMode> }>(

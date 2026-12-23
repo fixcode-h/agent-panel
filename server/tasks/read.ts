@@ -51,7 +51,7 @@ export async function currentTask(sc: Reads, id: string): Promise<Task | null> {
 
 /**
  * 按 id 取任务本身（用量、节点、状态），不读完整对话：执行中的取内存里那份，其余读任务文件。
- * 每秒刷一次的用量统计用它：currentTask 会把 `.messages.json` 读进 full 缓存，
+ * 每秒刷一次的用量统计用它：currentTask 会把 `.messages.jsonl` 读进 full 缓存，
  * 一个奔跑中的任务带几个子对话，每秒就把整棵树的消息全读一遍，还会把用户刚看过的任务挤出缓存。
  */
 export async function metaTask(sc: Reads, id: string): Promise<Task | null> {

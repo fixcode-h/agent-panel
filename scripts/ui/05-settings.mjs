@@ -1,7 +1,7 @@
 /**
  * 界面检查分片：设置：常规、插件页、全局教训、字体、Markdown 样式、风格库、数据和内存曲线、用量统计；英文界面
  *
- * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
+ * 和其他分片并行跑：每个分片自己起服务端、开浏览器，预置数据各自从头装（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  */
 import { pickProject, runRealShard, stickyLeakProblems } from './harness.mjs'
@@ -603,7 +603,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   await p.getByRole('button', { name: '检查占用' }).click()
   // 失效的那一个是指向已经不在的目录的链接（真的独立分支要 git 判定合没合回去，在端到端测试里测）
   await check(p, '设置-数据-清理-检查后', ['worktrees/agent-panel/demo-1', '链接指向的目录已经不在了'])
-  // 内存曲线的采样只在服务端内存里，刚起来的服务只有一两个点，没有更早的可拖（拖动换算在 shared/memory 的单测里）：
+  // 内存曲线：界面检查的服务刚起来、数据目录是新的，只有一两个点，没有更早的可拖（拖动换算在 shared/memory 的单测里）：
   // 这里只看曲线在、没拖动时不出现「回到最新」
   const chart = p.getByRole('img', { name: '面板进程和子进程的内存曲线' })
   await chart.scrollIntoViewIfNeeded()

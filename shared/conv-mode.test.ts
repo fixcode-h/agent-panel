@@ -42,7 +42,7 @@ test('Chat 页没选角色的对话按内置「助手」跑：取设定和引入
   assert.equal(chatRoleFor({ ...chat, projectId: 'p' }, [helper]), undefined, '项目里的「无角色」对话不变')
   assert.equal(chatRoleFor({ ...chat, parentTaskId: 'P' }, [helper]), undefined)
   assert.equal(chatRoleFor({ ...chat, agentId: 'x' }, [helper]), undefined, '选了角色的不换')
-  // 本机没有助手（演示数据、同步失败）：退回无角色，不崩
+  // 本机没有助手（内置角色还没同步好）：退回无角色，不崩
   assert.equal(chatRoleFor(chat, [worker]), undefined)
   assert.equal(emptyRole(chat, [worker]).instructions, '')
   assert.equal(emptyRole(chat, [helper]).instructions, '你是助手')

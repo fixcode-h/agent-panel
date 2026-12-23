@@ -103,7 +103,7 @@ export const LIBRARY_TREE_EXCLUDE_FILES = ['.DS_Store', 'Thumbs.db']
 /**
  * 已知路径的文件树（不知道磁盘上的目录也可以调）：
  * 按路径补出每一级父目录，同层目录排在文件前面、再按名字排，超出上限截断并标 truncated。
- * 自带技能（文件内容在内存里）和演示数据（只在内存里）走这一份，不要各自再写一套排序。
+ * 自带技能（文件内容在内存里）走这一份，不要另写一套排序。
  */
 export function treeFromPaths(files: { path: string; size: number }[]): LibraryTree {
   const dirs = new Set<string>()

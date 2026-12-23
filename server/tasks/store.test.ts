@@ -77,7 +77,7 @@ test('getMeta 只读任务本身，不碰消息文件', async () => {
   const chats = path.join(dir, 'tasks', 'chats')
   write(path.join(chats, 'meta-only.json'), base('meta-only', { usage: { inputTokens: 12 } }))
   // 消息文件故意留成坏的：真去读它就会被当成损坏文件挪走
-  const broken = path.join(chats, 'meta-only.messages.json')
+  const broken = path.join(chats, 'meta-only.messages.jsonl')
   writeFileSync(broken, '{ 坏掉的消息文件', 'utf8')
 
   const store = createTaskStore()
@@ -397,7 +397,7 @@ test('同时在跑的对话超过内存里留的份数：轮流存时照样只�
   }
 })
 
-test('记着的「盘上写到哪」和实际对不上（被改、被删、缩短、换回旧格式、同名重建）：整份重写，不往后追加', async () => {
+test('记着的「盘上写到哪」和实际对不上（被改、被删、缩短、同名重建）：整份重写，不往后追加', async () => {
   const all = [msg('a', '第一条'), msg('b', '第二条'), msg('c', '第三条')]
   const touched: Record<string, (file: string) => void> = {
     删了: (f) => rmSync(f),
@@ -406,10 +406,6 @@ test('记着的「盘上写到哪」和实际对不上（被改、被删、缩�
     一样长但内容变了: (f) => {
       writeFileSync(f, readFileSync(f, 'utf8').replace('第一条', '改过了'))
       utimesSync(f, new Date(), new Date(Date.now() + 5000))
-    },
-    换回旧格式: (f) => {
-      rmSync(f)
-      writeFileSync(f.replace(/\.messages\.jsonl$/, '.messages.json'), JSON.stringify([all[0]]))
     },
   }
   const store = createTaskStore()
@@ -444,7 +440,6 @@ test('记着的「盘上写到哪」和实际对不上（被改、被删、缩�
       touch(chatFile(t.id))
       await store.update(t.id, { ...t, messages: [...all, msg('d', '第四条')] }, { now: true })
       check(t.id, [...all, msg('d', '第四条')], `${what}，消息没变`)
-      assert.ok(!existsSync(chatFile(t.id).replace(/l$/, '')), '旧格式的文件挪走了')
     }
 
   // 被挤出内存、文件又没了：重新打开只剩任务文件里的，接着写要整份写
@@ -530,18 +525,23 @@ test('内存里的完整对话按合计字数限：几个超长对话就把更�
   assert.equal(back?.messages[1].tools[0].output?.length, 6_000_000)
 })
 
+/** 对话文件一行一条消息 */
+const writeChat = (file: string, msgs: object[]) => {
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, msgs.map((m) => JSON.stringify(m) + '\n').join(''))
+}
 /** 一个项目目录下的两条真实对话消息（user + agent） */
 const conversation = (id: string) => [
   { id: `${id}-u`, role: 'user', text: '帮我看一下这个问题', tools: [], at: '2026-10-25T02:55:00.000Z' },
   { id: `${id}-a`, role: 'agent', text: '看完了', tools: [], at: '2026-10-25T02:56:00.000Z' },
 ]
 
-test('只有 .messages.json、没有任务记录：从对话重建任务，列表里出现且内容完整', async () => {
+test('只有对话文件、没有任务记录：从对话重建任务，列表里出现且内容完整', async () => {
   // 断电重启后任务记录丢了、对话文件完好：不能让这个对话从列表里消失
   const project = 'p-rebuild'
   const dirOfProject = path.join(dir, 'tasks', 'projects', project)
   const id = 'only-messages'
-  write(path.join(dirOfProject, `${id}.messages.json`), conversation(id))
+  writeChat(path.join(dirOfProject, `${id}.messages.jsonl`), conversation(id))
   assert.equal(existsSync(path.join(dirOfProject, `${id}.json`)), false, '前提：任务记录不存在')
 
   const list = await createTaskStore().list()
@@ -577,7 +577,7 @@ test('任务记录损坏（全 0 的空洞文件）：从对话重建，坏文�
   const project = 'p-broken-meta'
   const dirOfProject = path.join(dir, 'tasks', 'projects', project)
   const id = 'broken-meta'
-  write(path.join(dirOfProject, `${id}.messages.json`), conversation(id))
+  writeChat(path.join(dirOfProject, `${id}.messages.jsonl`), conversation(id))
   // Windows 断电的典型产物：长度对得上、内容全是 0x00
   writeFileSync(path.join(dirOfProject, `${id}.json`), Buffer.alloc(2048))
 
@@ -598,7 +598,7 @@ test('对话文件也是全 0：不重建、不伪造，留档后不抛错也不
   const dirOfProject = path.join(dir, 'tasks', 'projects', project)
   const id = 'broken-messages'
   mkdirSync(dirOfProject, { recursive: true })
-  writeFileSync(path.join(dirOfProject, `${id}.messages.json`), Buffer.alloc(4096))
+  writeFileSync(path.join(dirOfProject, `${id}.messages.jsonl`), Buffer.alloc(4096))
 
   // 启动不能因为它失败
   const list = await createTaskStore().list()
@@ -611,11 +611,11 @@ test('对话文件也是全 0：不重建、不伪造，留档后不抛错也不
   // 坏对话文件挪进缓存目录留档：下次启动看不到它，不会反复重试
   const cacheDir = path.join(dir, 'broken')
   const backups = readdirSync(cacheDir).filter(
-    (f) => f.startsWith(`${id}.messages.json.broken-`) && !f.endsWith('.broken.json'),
+    (f) => f.startsWith(`${id}.messages.jsonl.broken-`) && !f.endsWith('.broken.json'),
   )
   assert.equal(backups.length, 1)
   assert.equal(readFileSync(path.join(cacheDir, backups[0])).length, 4096)
-  assert.equal(existsSync(path.join(dirOfProject, `${id}.messages.json`)), false)
+  assert.equal(existsSync(path.join(dirOfProject, `${id}.messages.jsonl`)), false)
 
   // 再启动一次：还是没有它，也不会再产生新的留档（不反复重试）
   assert.equal(
@@ -623,18 +623,18 @@ test('对话文件也是全 0：不重建、不伪造，留档后不抛错也不
     undefined,
   )
   assert.equal(
-    readdirSync(cacheDir).filter((f) => f.startsWith(`${id}.messages.json.broken-`) && !f.endsWith('.broken.json'))
+    readdirSync(cacheDir).filter((f) => f.startsWith(`${id}.messages.jsonl.broken-`) && !f.endsWith('.broken.json'))
       .length,
     1,
     '第二次启动不重复归档',
   )
 })
 
-test('对话文件能读成 JSON 但内容不是消息列表：不重建，留档', async () => {
+test('对话文件能读成 JSON 但内容不是消息：不重建，留档', async () => {
   const project = 'p-wrong-shape'
   const dirOfProject = path.join(dir, 'tasks', 'projects', project)
   const id = 'wrong-shape'
-  write(path.join(dirOfProject, `${id}.messages.json`), { steps: [], not: 'messages' })
+  write(path.join(dirOfProject, `${id}.messages.jsonl`), { steps: [], not: 'messages' })
 
   assert.equal(
     (await createTaskStore().list()).find((t) => t.id === id),
@@ -642,7 +642,7 @@ test('对话文件能读成 JSON 但内容不是消息列表：不重建，留�
   )
   assert.equal(existsSync(path.join(dirOfProject, `${id}.json`)), false)
   assert.equal(
-    existsSync(path.join(dirOfProject, `${id}.messages.json`)),
+    existsSync(path.join(dirOfProject, `${id}.messages.jsonl`)),
     false,
     '用不了的文件也留档，免得每次启动重读',
   )
@@ -654,7 +654,7 @@ test('已经有任务记录的不会被重建覆盖', async () => {
   const id = 'keep-meta'
   // 任务记录和对话文件都在，记录里的标题是用户自己改的：重建会把它盖掉
   write(path.join(dirOfProject, `${id}.json`), base(id, { projectId: project, title: '我自己起的名字' }))
-  write(path.join(dirOfProject, `${id}.messages.json`), conversation(id))
+  writeChat(path.join(dirOfProject, `${id}.messages.jsonl`), conversation(id))
 
   const task = (await createTaskStore().list()).find((t) => t.id === id)
   assert.equal(task?.title, '我自己起的名字')
@@ -666,10 +666,10 @@ test('对话文件读不出来（权限 / 占用这类错误）：跳过这一�
   const dirOfProject = path.join(dir, 'tasks', 'projects', project)
   mkdirSync(dirOfProject, { recursive: true })
   // 用一个同名目录顶替文件：readFile 报 EISDIR（不是 ENOENT），模拟「文件在、但读不出来」
-  mkdirSync(path.join(dirOfProject, 'unreadable.messages.json'), { recursive: true })
+  mkdirSync(path.join(dirOfProject, 'unreadable.messages.jsonl'), { recursive: true })
   // 同目录里再放一个正常任务，确认它不受影响
   write(path.join(dirOfProject, 'good.json'), base('good', { projectId: project, title: '正常任务' }))
-  write(path.join(dirOfProject, 'good.messages.json'), conversation('good'))
+  writeChat(path.join(dirOfProject, 'good.messages.jsonl'), conversation('good'))
 
   const store = createTaskStore()
   // 关键：不能因为一个文件读不出来就抛错（抛了的话任务列表整体消失，和这次 bug 的症状一样）
@@ -682,14 +682,14 @@ test('对话文件读不出来（权限 / 占用这类错误）：跳过这一�
   )
   // 没有在原位写出一份 meta，也没把它挪走（下次启动还能再试）
   assert.equal(existsSync(path.join(dirOfProject, 'unreadable.json')), false)
-  assert.ok(existsSync(path.join(dirOfProject, 'unreadable.messages.json')))
+  assert.ok(existsSync(path.join(dirOfProject, 'unreadable.messages.jsonl')))
 })
 
 test('任务记录过不了 schema 且没能留档：本次可见但不覆盖原文件', async () => {
   const project = 'p-keep-broken-meta'
   const dirOfProject = path.join(dir, 'tasks', 'projects', project)
   const id = 'keep-broken'
-  write(path.join(dirOfProject, `${id}.messages.json`), conversation(id))
+  writeChat(path.join(dirOfProject, `${id}.messages.jsonl`), conversation(id))
   // 能读成 JSON、但过不了 Task schema（缺 mode / status 这些必填）
   write(path.join(dirOfProject, `${id}.json`), { id, projectId: project, title: '手改坏了的记录' })
   const metaFile = path.join(dirOfProject, `${id}.json`)

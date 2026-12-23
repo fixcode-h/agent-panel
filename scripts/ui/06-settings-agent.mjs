@@ -1,7 +1,7 @@
 /**
  * 界面检查分片：设置：Agent 的上下文档位、Pi 卸载、插件和「AI 处理」、API 配置、授权、钩子、部署；最小化浮条
  *
- * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
+ * 和其他分片并行跑：每个分片自己起服务端、开浏览器，预置数据各自从头装（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  */
 import { runRealShard } from './harness.mjs'

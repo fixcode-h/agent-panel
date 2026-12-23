@@ -11,11 +11,11 @@ import { Task } from '../../shared/schema.ts'
 import {
   childCounts,
   childFacts,
+  childRunning,
   childStage,
   childStartedAt,
   taskGone,
   taskState,
-  runningChildren,
   sortChildren,
   splitStepJobs,
   taskSummary,
@@ -178,7 +178,7 @@ test('「运行中」列真正在干活的：后台命令还在跑的也算，�
     kid('resolvedRunning', { working: true, resolved: true }),
   ]
   assert.deepEqual(
-    runningChildren(list).map((x) => x.id),
+    list.filter(childRunning).map((x) => x.id),
     ['running', 'background', 'resolvedRunning'],
     '等下一句的、计划没做完等着继续的不算运行中',
   )
@@ -251,7 +251,6 @@ test('子对话计数：在跑又带着没做完计划的，归「执行中」�
     assert.equal(childStage(x), 'running', `${id} 在跑，就算计划没做完也是执行中`)
   }
   assert.equal(childStage(list.find((x) => x.id === 'waiting1')!), 'done', '没在跑、计划做完了的是已完成')
-  assert.equal(runningChildren(list).length, 3)
   // 分子 3（执行中）和浮层「执行中」分组、行内的「执行中」标签是同一批；分母是进程还活着的 5 个
   assert.deepEqual(childCounts(list), { running: 3, total: 5 })
 })

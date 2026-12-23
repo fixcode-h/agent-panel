@@ -1,10 +1,7 @@
-import { existsSync } from 'node:fs'
-import { mkdir, rename, stat } from 'node:fs/promises'
-import path from 'node:path'
+import { stat } from 'node:fs/promises'
 import type { TaskMessage } from '../../shared/schema.ts'
-import { log } from '../log.ts'
-import { DATA_DIR, writeTextAtomic } from '../store.ts'
-import { MSG_JSONL, MSG_LEGACY, appendMessageLines, messagesToJsonl } from './messages-file.ts'
+import { writeTextAtomic } from '../store.ts'
+import { MSG_JSONL, appendMessageLines, messagesToJsonl } from './messages-file.ts'
 
 /**
  * 对话文件怎么写：追加还是整份压实（ADR 0060）。从 server/tasks/store.ts 的 createTaskStore 拆出来，
@@ -101,31 +98,20 @@ export async function writeMessagesFile(w: WriteInput): Promise<MessagesFileStat
   }
   const text = messagesToJsonl(msgs)
   await writeTextAtomic(file, text)
-  // 还留着上一版的整份 `.messages.json`（迁移没转完、导入了旧备份）：JSONL 已经写全了，旧文件挪走
-  await retireLegacyMessages(w.base)
   return snap(Buffer.byteLength(text), 0)
-}
-
-/** 上一版的整份 `.messages.json`：挪进和迁移 0003 同一个备份目录、同样的相对路径（不直接删，万一要退回旧版本） */
-export async function retireLegacyMessages(base: string) {
-  const old = base + MSG_LEGACY
-  if (!existsSync(old)) return
-  const dest = path.join(DATA_DIR, 'backup', '0003-messages-jsonl', path.relative(DATA_DIR, old))
-  await mkdir(path.dirname(dest), { recursive: true }).catch(() => {})
-  await rename(old, dest).catch((e) => log.warn('task', '旧的对话文件没能挪走', { file: old, error: String(e) }))
 }
 
 /**
  * 读到的对话文件记成「盘上现在的样子」，之后才能接着追加。
- * 读的是旧格式、或读到坏行时返回 undefined：下一次整份重写
+ * 读到坏行时返回 undefined：下一次整份重写
  */
 export function stateFromRead(
   key: string,
   cur: { ids: string[]; stamps: string[] },
   count: number,
-  r: { bytes: number; lines: number; bad: number; cleanEnd: boolean; legacy: boolean; mtimeMs?: number },
+  r: { bytes: number; lines: number; bad: number; cleanEnd: boolean; mtimeMs?: number },
 ): MessagesFileState | undefined {
-  if (r.legacy || r.bad) return undefined
+  if (r.bad) return undefined
   // 覆盖记录有多少字节读的时候不细算：按多出来的行数估个比例，只影响下次什么时候压实
   const extra = r.lines > count ? Math.round((r.bytes * (r.lines - count)) / r.lines) : 0
   return {

@@ -34,7 +34,7 @@ import { ProjectProposalSchema, withInitResult } from '../shared/projects/init.t
 import { createCollection, DATA_DIR, ensureDataDir, sweepStaleTmp } from './store.ts'
 import { serveDist, serveIndex } from './static.ts'
 import { sweepTaskInfoOf } from './cleanup.ts'
-import { memorySampler } from './memory.ts'
+import { memorySource, sampleIntervalMs } from './memory.ts'
 import { tasksApi } from './tasks/index.ts'
 import { schedulesApi } from './schedules/schedules.ts'
 import { cleanupDisabledPlugins, initPlugins } from './plugins/index.ts'
@@ -47,7 +47,7 @@ import { initProjectData } from './project-data/index.ts'
 import { isPanelSource } from './panel/source.ts'
 import { detectClis } from './detect.ts'
 import { syncCliAuths } from './accounts.ts'
-import { runMigrations } from './migrations/index.ts'
+import { UPGRADE_FROM, runMigrations } from './migrations/index.ts'
 import { openBrowser, revealDir } from './open.ts'
 import { getLimits, isSharedSkill, listSkills } from './cli/extras.ts'
 import { autoResumeAfterRestart } from './restart-interrupted.ts'
@@ -147,7 +147,7 @@ await recoverImports()
   const m = await runMigrations()
   if (m.tooOld) {
     console.error(
-      `数据目录 ${DATA_DIR} 的数据版本（${m.from}）太老，这个版本已经不能直接升级：请先安装 v0.29.150 以后、这一版之前的任一版本启动一次，再升级到这个版本`,
+      `数据目录 ${DATA_DIR} 的数据版本（${m.from}）太老，这个版本已经不能直接升级：请先安装 ${UPGRADE_FROM} 启动一次，再升级到这个版本`,
     )
     process.exit(1)
   }
@@ -443,6 +443,7 @@ coreRoutes.put('/settings', async (c) => {
   const saved = await saveSettings(p.data)
   // 对话页切走后 CLI 还等多久、没人看的会话留几个：保存后立即生效，不用重启服务
   applyPresenceReclaim(saved)
+  if (saved.memorySampleSeconds !== prev.memorySampleSeconds) memorySampling?.refresh()
   // 命令行环境：工具说明里写的「命令在哪执行」跟着换
   void currentShell().catch(() => {})
   // API / 账号方式或 API 配置变了：立即写进 CLI 自己的配置，不用等到下一次执行
@@ -983,8 +984,8 @@ fsRoutes.post('/fs/mkdir', async (c) => {
   }
 })
 
-// 内存采样：面板自身的进程 + 它拉起的 CLI 子进程，定时记一次留在内存里，数据页的内存曲线和 AI 分析读它
-const memory = memorySampler({
+// 数据页的内存曲线和 AI 分析：读 startMemorySampler 记的那份历史（在下面启动），自己不采样
+const memory = memorySource({
   running: () => tasks.running(),
   scale: async () => {
     const all = await tasks.list()
@@ -995,7 +996,6 @@ const memory = memorySampler({
     }
   },
 })
-memory.start()
 
 const updater = updateApi({
   running: () => tasks.running(),
@@ -1102,8 +1102,8 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
   console.log(`Agent 面板服务已启动: ${url}`)
   log.info('server', '启动', { version: currentVersion(), data: DATA_DIR, log: logFile(), prod, tray, restarted })
   // 作为系统服务登录时自动启动的，不打开浏览器，免得每次开机都弹出来
-  // 内存曲线：30 秒采一点（面板 server + 各对话的 CLI 进程树），落盘后重启接着用
-  stopMemorySampler = startMemorySampler()
+  // 内存曲线：按设置里的间隔采一点（面板 server + 各对话的 CLI 进程树），落盘后重启接着用；全面板只有这一个采样定时器
+  memorySampling = startMemorySampler({ intervalMs: sampleIntervalMs, running: () => tasks.running() })
   // 定时计划：面板进程在跑时才有定时，错过的计划不补跑（见 shared/schedule/index.ts）
   stopSchedules = schedules.start()
   // 回收没人管的独立目录、清掉回收站里过期的对话：启动后跑一次，之后每小时一次（进程退出不用等它）
@@ -1130,8 +1130,8 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
     if (open) console.log(`AGENT_PANEL_OPEN ${url}`)
   } else if (open) openBrowser(url)
 })
-/** 停掉内存采样的定时器，并把这批点写进历史 */
-let stopMemorySampler: (() => void) | undefined // 模块状态：接线，启动时登记
+/** 内存采样：退出时停掉定时器、把这批点写进历史；保存设置后按新的间隔排 */
+let memorySampling: ReturnType<typeof startMemorySampler> | undefined // 模块状态：接线，启动时登记
 /** 停掉定时计划的轮询 */
 let stopSchedules: (() => void) | undefined // 模块状态：接线，启动时登记
 
@@ -1144,7 +1144,7 @@ async function shutdown(code = 0) {
   if (exiting) return process.exit(1)
   exiting = true
   log.info('server', '正在退出，停止正在执行的任务')
-  stopMemorySampler?.()
+  memorySampling?.stop()
   stopSchedules?.()
   server.close()
   await Promise.race([tasks.stopAll(), new Promise((r) => setTimeout(r, 5000))])

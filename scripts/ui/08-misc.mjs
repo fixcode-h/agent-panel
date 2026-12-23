@@ -1,9 +1,9 @@
 /**
  * 界面检查分片：统一的悬停提示、计划面板、工作总结（报告树、提炼、勾选 / 合并 / 编辑、报告卡片、复制菜单）、对话总览（含 Bug 视图）、对话右上角的轮次导航。
  *
- * 这四块各自只有 8~13 步（8 + 9 + 10 + 13 = 40），固定开销（起静态服务 + 开浏览器）就占掉一半：
+ * 这四块各自只有 8~13 步（8 + 9 + 10 + 13 = 40），固定开销（起服务端 + 开浏览器）就占掉一半：
  * 以前是四个分片、四个浏览器，现在合成一片按顺序跑，断言一条不少。
- * 每一块自己开页面（见 harness.mjs 的 page()）：演示数据各在自己的浏览器上下文里，互不影响。
+ * 每一块自己开页面（见 harness.mjs 的 page()），服务端和预置数据是共用的：改了数据的块自己收拾干净。
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -79,7 +79,7 @@ const SUMMARY_ITEMS = [
   },
 ]
 
-// 计划面板在演示版里的数据库键（改完要整页重载才会读到，见下面的用例）
+// 页面里读写预置数据的键（见 harness.mjs 的 seedBridge；改完要整页重载才会读到，见下面的用例）
 const KEY = 'agent-panel-demo-v3'
 
 await runRealShard(import.meta.filename, async ({ base, page, check, errors, settle, api }) => {
@@ -816,7 +816,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
       )
       localStorage.setItem(key, JSON.stringify(db))
     }, KEY)
-    // 演示后端把数据缓存在内存里，只改 localStorage 不重载会被它覆盖回去
+    // 页面上的数据是打开时读的，改完要重载才会重新读
     await p.reload()
     await listView()
 
@@ -868,7 +868,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
       .waitFor({ timeout: 3000 })
       .catch(() => errors.push('启动失败：展开后没有「收起」'))
 
-    // 演示版的「立即执行」和正式后端同一个口径：不改排期，只记下这次启动并清掉上次错误
+    // 「立即执行」不改排期，只记下这次启动并清掉上次错误
     await failedCard.getByRole('button', { name: '立即执行' }).click()
     await failedCard
       .getByText('已启动', { exact: true })
@@ -916,7 +916,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
       .catch(() => errors.push('工作总结：左侧导航里没有入口'))
     await check(p, '工作总结-提炼面板', ['工作总结', '提炼工作总结', '来源', '日期', '项目'])
 
-    // 报告树：演示版预置了几份报告，按日期分组（同一天两份在一个组里），周报在「第 n 周」组里
+    // 报告树：预置数据里有几份报告，按日期分组（同一天两份在一个组里），周报在「第 n 周」组里
     const tree = p.getByRole('region', { name: '工作总结列表' })
     await tree
       .getByRole('group')
@@ -1044,7 +1044,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
       .waitFor({ timeout: 3000 })
       .catch(() => errors.push('工作总结：附加的单子没有显示在条目下'))
     await check(p, '工作总结-采纳')
-    // 切到别的页面再回来，改过的条目还在（存在本机页面状态里；演示版的提炼只在内存，不能整页刷新）
+    // 切到别的页面再回来，改过的条目还在（存在本机页面状态里，所以只切页面、不整页刷新）
     await p.evaluate(() => (location.hash = '#/overview'))
     await p.waitForTimeout(300)
     await p.evaluate(() => (location.hash = '#/summary'))
@@ -1528,7 +1528,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   // 对话右上角每轮一根横杠：悬停弹出那一轮的要求和回复开头，点横杠跳过去并高亮那一根
   {
     // 上一块（Bug 视图）在这个对话下面加了等确认的 Bug 子对话：诊断报告会自己弹出来挡住输入框。
-    // 各块共用一个服务端（演示版是各自的浏览器数据），这里把它们拿掉
+    // 各块共用一个服务端，这里把它们拿掉
     await patchData(api, (db) => {
       db.tasks = db.tasks.filter((t) => !String(t.id).startsWith('bug-'))
     })
@@ -1625,7 +1625,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
       )
       await p.reload()
       const bar = p.getByRole('region', { name: '被面板重启打断的对话' })
-      // 名单是页面加载后另取的（演示后端还带固定延迟），机器忙时会超过 check 默认等的 5 秒
+      // 名单是页面加载后另取的，机器忙时会超过 check 默认等的 5 秒
       await bar.waitFor({ timeout: 15000 }).catch(() => errors.push('重启后继续：首页没有出现提示'))
       await check(p, '首页-重启后全部继续', ['上次面板关闭时有 1 个对话在运行，已经中断', '全部继续', '逐个看'])
       await bar.getByRole('button', { name: '逐个看', exact: true }).click()

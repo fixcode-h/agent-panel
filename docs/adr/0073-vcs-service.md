@@ -14,7 +14,7 @@
 
 1. 新模块 `server/vcs/`，开放给插件（`shared/plugins/host-modules.json`）：
    - `detect.ts`：`detectVcs(dir)`，唯一的判断。P4 配置文件名取两份的并集加环境变量和 `p4 set` 里的 P4CONFIG（进程里只问一次），往上找 12 层，同一层 git → p4 → svn。不跑 `p4 where`。
-   - `run.ts`：`vcsExec('p4' | 'svn', args, cwd)`，唯一起 p4 / svn 进程的地方：设 PWD 和 childEnv、超时、输出上限、每种命令并发最多 8 个、按命令计数（`vcsCallCounts`）。`p4Runner`、`vcsRun` 改成它上面的两种写法，签名不变。git 照旧只走 `server/exec/git.ts`。
+   - `run.ts`：`vcsExec('p4' | 'svn', args, cwd)`，唯一起 p4 / svn 进程的地方：设 PWD 和 childEnv、超时、输出上限、每种命令并发最多 8 个。`p4Runner`、`vcsRun` 改成它上面的两种写法，签名不变。git 照旧只走 `server/exec/git.ts`。
    - `p4-plan.ts`：`p4WritePlan(run, files)` 问一次 `fstat` 算出要 edit / add / 已打开 / 落后的二进制资源；`p4Open(run, 'edit' | 'add', files)` 执行并过滤「已打开、被 .p4ignore 忽略、不归这个 client」这类不算错的报错。规则照用户 2026-11-23 定的：在库里没打开的不论只不只读都签出，已在 pending 里的不动，库里没有 / 已删除 / 本地没有的写完后 add，不 sync，只有落后的二进制资源交给调用方去问。
 2. 调用方：钩子 `server/hooks/p4-open.ts` 用 `p4WritePlan` / `p4Open`；UE 插件保存资源（`ue/server/p4-checkout.ts`）、表格插件保存和换版本（`tables/server/tables/routes.ts` 的 `p4Edit`、`write.ts` 的 `ensureWritable`）改用同一份；UE 插件里所有 p4 / svn / git 调用经 `ue/server/vcs.ts` 走面板的入口。
 3. `server/projects-analyze.ts` 保留 `detectVcs` 的导出，给还没升级的旧版插件用（它一直是开放模块）。

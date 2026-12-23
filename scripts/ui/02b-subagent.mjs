@@ -2,7 +2,7 @@
  * 界面检查分片：任务页的子对话：独立分支环境弹窗、已归档的子对话、子对话面板与文件覆盖、
  * 运行视图、点「解决」收口计划、运行区里的工作流任务。
  *
- * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
+ * 和其他分片并行跑：每个分片自己起服务端、开浏览器，预置数据各自从头装（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  * 任务页按主题拆成 02 / 02b / 02c 三片：三片都用 scripts/ui/task-page.mjs 的同一个开场进入，
  * 各片自己重建前置状态，不依赖别的分片先跑过，任意顺序都能跑。
@@ -885,8 +885,8 @@ await runRealShard(import.meta.filename, async (api) => {
   {
     const key = 'agent-panel-demo-v3'
     const saved = await p.evaluate((k) => localStorage.getItem(k), key)
-    // 用 patchDemoOnce 在重新加载、演示后端还没跑起来之前改：在当前页 evaluate 里改 localStorage 再 reload，
-    // 当前页的演示后端（父对话在跑的模拟执行）会在 reload 之前把内存里的旧数据写回去，改动被盖掉
+    // 用 patchDemoOnce 在重新加载、页面脚本还没跑起来之前改：在当前页 evaluate 里改 localStorage 再 reload，
+    // 当前页还在跑的请求可能在 reload 之前把旧数据写回去，改动被盖掉
     // （子对话还是「已收起」、没有诊断报告，这一段七条断言一起失败，见 docs/lessons/ui-check-demo-data.md）
     await patchDemoOnce(p, 'diagnosis-report', (db) => {
       const parent = db.tasks.find((x) => x.title.includes('购物车右上角'))
@@ -1373,7 +1373,7 @@ await runRealShard(import.meta.filename, async (api) => {
         .getByRole('button', { name: '确认', exact: true })
         .waitFor({ timeout: 5000 })
         .catch(() => errors.push('工作流栏：点「查看结果」没有打开审阅弹窗'))
-      // 演示里「方案」节点交了阶段报告（web/src/lib/demo/demo-stage-report.ts）：按报告分区画，第 2 版在等确认
+      // 演示里「方案」节点交了阶段报告（scripts/ui/seed/stage-reports.json）：按报告分区画，第 2 版在等确认
       await check(p, '工作流栏-查看结果', ['需要你决定', '这次要不要补单测', '第 2 版', '偏离原话', '和你的原话不一致'])
       await p.keyboard.press('Escape')
       // 流程图节点详情底部常驻的阶段报告入口（用户 2026-11-25 要求：确认后也能随时看每一版）

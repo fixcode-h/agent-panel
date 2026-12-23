@@ -34,5 +34,5 @@ export const SummaryLayout = z.object({
 })
 export type SummaryLayout = z.infer<typeof SummaryLayout>
 
-/** 没传设置时（老调用方、演示数据）按默认值拼 */
+/** 没传设置时（老调用方）按默认值拼 */
 export const DEFAULT_SUMMARY_LAYOUT: SummaryLayout = SummaryLayout.parse({})

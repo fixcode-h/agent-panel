@@ -17,9 +17,6 @@ const PARALLEL = 8
 const DEFAULT_TIMEOUT_MS = 60_000
 
 const gates = { p4: createGate(PARALLEL), svn: createGate(PARALLEL) } // 模块状态：运行时
-/** 进程启动以来各命令跑了多少次：排查「谁在反复跑 p4」时看日志里的计数 */
-const counts: Record<VcsCmd, number> = { p4: 0, svn: 0 } // 模块状态：运行时
-export const vcsCallCounts = () => ({ ...counts })
 
 export interface VcsResult {
   ok: boolean
@@ -40,7 +37,6 @@ export interface VcsExecOpts {
 }
 
 export function vcsExec(cmd: VcsCmd, args: string[], cwd: string, o: VcsExecOpts = {}): Promise<VcsResult> {
-  counts[cmd]++
   return gates[cmd](() => runOnce(cmd, args, cwd, o))
 }
 

@@ -10,8 +10,9 @@ import { CACHE_DIR, DATA_DIR, resetCaches } from './store.ts'
 import { MAX_BACKUP_CHARS, exportTooBig, isTooLong, tooBigText } from './backup/export-size.ts'
 import { ImportError, importFiles, importRecords, importsSeen } from './backup/import.ts'
 import { getSettings } from './settings.ts'
-import { MIN_DATA_VERSION, runMigrations } from './migrations/index.ts'
-import type { MemorySampler } from './memory.ts'
+import { tooOldBackup } from './backup/version.ts'
+import { MIN_DATA_VERSION, readDataVersion, runMigrations } from './migrations/index.ts'
+import type { MemorySource } from './memory.ts'
 import { revealDir } from './open.ts'
 import { logDir, logFile } from './log.ts'
 import { closeAll } from './file-index/registry.ts'
@@ -104,6 +105,8 @@ const Backup = z.object({
   app: z.literal('agent-panel'),
   version: z.literal(1),
   exportedAt: z.string(),
+  /** 导出时数据是第几版（data-version.json）；2026-12-23 以前导出的没有，导入时看内容认新旧 */
+  dataVersion: z.number().optional(),
   kinds: z.array(z.enum(DATA_KINDS.map((k) => k.id) as [DataKind, ...DataKind[]])),
   files: z.record(z.string(), z.string()),
   /** 导出时读到一半就没了的文件（任务正在写或刚删）：没放进 files，导出后提示一下 */
@@ -120,7 +123,7 @@ function allowed(rel: string, kinds: DataKind[]) {
   return kinds.some((k) => PATHS[k].some((p) => norm === p || norm.startsWith(p + '/')))
 }
 
-export function dataApi(deps: { running: () => number; memory: MemorySampler; maxBackupChars?: number }) {
+export function dataApi(deps: { running: () => number; memory: MemorySource; maxBackupChars?: number }) {
   const routes = new Hono()
   const running = () => (deps.running() ? t('有任务正在执行，等它们结束后再操作') : '')
   /** 正在导入：换目录的过程中不能再来一次导入或清理 */
@@ -219,6 +222,7 @@ export function dataApi(deps: { running: () => number; memory: MemorySampler; ma
         app: 'agent-panel',
         version: 1,
         exportedAt: new Date().toISOString(),
+        dataVersion: (await readDataVersion()).version,
         kinds,
         files: out,
         ...(skipped.length && { skipped }),
@@ -254,6 +258,8 @@ export function dataApi(deps: { running: () => number; memory: MemorySampler; ma
     for (const rel of Object.keys(fs)) if (rel === 'chats' || rel.startsWith('chats/')) delete fs[rel]
     const bad = Object.keys(fs).find((r) => !allowed(r, kinds))
     if (bad) return c.json({ error: t('数据文件里有不认识的路径：{path}', { path: bad }) }, 400)
+    const old = tooOldBackup(p.data)
+    if (old) return c.json({ error: old }, 400)
     // 没有能导入的类别：什么都不换，也不建一份空的旧数据把真的那几份挤掉
     if (!kinds.length) return c.json({ ok: true, kinds, files: 0, dir: '' })
     // 导出时去掉了隧道 token：导入时沿用本机现有的，免得导入后隧道连不上
@@ -279,8 +285,7 @@ export function dataApi(deps: { running: () => number; memory: MemorySampler; ma
         // 设置里有密钥：和平时一样只给本人读写（0600），导入不能把权限放宽
         mode: (rel) => (rel === 'settings.json' ? 0o600 : undefined),
         blocked: running,
-        // 备份可能是旧版本导出的（备份里不带数据版本）：从最低升级起点（v0.29.150）起把迁移再跑一遍（迁移都是幂等的），
-        // 再让集合重新读。更早导出的备份要先导进一个中间版本的面板
+        // 备份可能是旧版本导出的：从最低升级起点起把迁移再跑一遍（迁移都是幂等的），再让集合重新读。比起点还旧的上面已经拒绝了
         after: async () => {
           const { failed } = await runMigrations({ from: MIN_DATA_VERSION })
           if (failed) throw new Error(t('备份里的旧格式没转换成（{name}）：{error}', failed))
