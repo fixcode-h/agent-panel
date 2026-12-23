@@ -119,8 +119,15 @@ test('运行失败、点继续又失败：每次都给父对话写信；停在�
     new Error('目录没了'),
   )
   await afterTurn(run)
+  // 停在等确认时父对话代答了、接着跑又没走进流程图：父对话刚被告知「会接着往下走」，同样要来信
+  Object.assign(run.flowRun!, { phase: 'confirm', told: '' })
+  failRun(
+    { entry: { task: run }, task: run, prewarm: false, before: 'stopped' } as unknown as SettleCtx,
+    new Error('分支没了'),
+  )
+  await afterTurn(run)
   assert.deepEqual(
-    letters.map((x) => /「实现」执行失败|目录没了/.exec(x)?.[0]),
-    ['「实现」执行失败', '「实现」执行失败', '目录没了'],
+    letters.map((x) => /「实现」执行失败|目录没了|分支没了/.exec(x)?.[0]),
+    ['「实现」执行失败', '「实现」执行失败', '目录没了', '分支没了'],
   )
 })

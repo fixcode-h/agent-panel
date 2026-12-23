@@ -51,9 +51,10 @@ export function failRun(c: SettleCtx, e: unknown) {
     return
   }
   entry.task.status = 'failed'
-  // 工作流运行还没走进流程图就出错（目录建不回来、项目没了）：阶段一起记成失败，父对话才收得到信（见 flow-runs.ts 的 afterTurn）
+  // 工作流运行还没走进流程图就出错（目录建不回来、项目没了）：阶段一起记成失败，父对话才收得到信（见 flow-runs.ts 的 afterTurn）。
+  // 停在等确认的也算：父对话代答时已经被告知「会接着往下走」；节点上的等确认标记还在，再继续时照样回到确认
   const flow = entry.task.flowRun
-  if (flow && (flow.phase === 'running' || flow.phase === 'failed')) [flow.phase, flow.told] = ['failed', '']
+  if (flow && ['running', 'confirm', 'failed'].includes(flow.phase)) [flow.phase, flow.told] = ['failed', '']
   // 还画成在跑的节点、子任务一起收口：不然它们一直转圈、没有输出，终止按钮又说已经结束了
   // 子任务中断并暂停（继续执行时在原记录里接着跑，ADR 0042），工作流节点记失败
   const at = new Date().toISOString()
