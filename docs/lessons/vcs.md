@@ -1,5 +1,5 @@
 ---
-paths: server/vcs/**, server/hooks/p4-open.ts, server/p4-split.ts, server/tasks/p4-owner.ts, server/p4-review-diff.ts, server/cherry-pick.ts, server/exec/vcs-history.ts, server/exec/vcs-run.ts, server/file-index/vcs.ts
+paths: server/vcs/**, server/hooks/p4-open.ts, server/hooks/p4-gone.ts, server/p4-split.ts, server/tasks/p4-owner.ts, server/p4-review-diff.ts, server/cherry-pick.ts, server/exec/vcs-history.ts, server/exec/vcs-run.ts, server/file-index/vcs.ts
 ---
 
 # 版本管理（P4 / SVN）

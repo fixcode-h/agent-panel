@@ -5,6 +5,7 @@
  * - 要写回的文件没签出着（改完已经提交了、面板没赶上签出）：先签出，P4 不让签出（被别人锁住）就整个不撤；删除已经提交了的重新加进去；
  * - 撤完不该有这个文件的：只是本地加进去的取消打开，库里已经有了的记成删除；
  * - 标着删除、改了名的：取消删除，改名那一对拆开，留在原来的变更列表里；
+ * - 只在本地加过、还没提交就被删掉、挪走的：P4 那边已经不认识了，写回去以后加回原来的变更列表；
  * - 是这个对话让它打开的（面板替它签出、加进去、它自己删的），撤完又和改之前一样：收回去，不在待提交里留一个没改动的文件。
  *   之前就打开着的不动；
  * - 用户同步过别人的新版本、还没 resolve 的：照样写回去，签出留着（P4 也不让收），告诉用户提交前要先 resolve，面板不替他合并
@@ -30,6 +31,10 @@ export interface UndoFile {
    * 不写就是用户自己打开的
    */
   close?: 'edit' | 'add'
+  /** 改之前用户自己就打开着的：取消删除以后留着，和库里一样也不收回 */
+  mine?: boolean
+  /** 改之前打开着、中间被删掉或挪走过：P4 不认识它了（本来就只是本地加进去的）就加回这个变更列表 */
+  readd?: string
   /** 磁盘上已经是撤完的样子（用户自己还原过、单独撤过）：不用写，也就不签出，只看要不要收回去 */
   still?: boolean
 }
@@ -57,8 +62,8 @@ export function p4UndoWith(run: P4Run, files: UndoFile[]): P4Undo {
   /** 撤之前没打开着的（撤完和库里一样就该照旧不打开）、标着删除的 */
   const shut = new Set<string>()
   const dropped = new Set<string>()
-  /** 库里也已经删掉了的（删除提交过了）：写回来要重新加进去 */
-  const again: string[] = []
+  /** 库里没有、也没打开着的，写回来要重新加进去（文件 → 变更列表）：删除提交过了、本地加进去的取消打开了 */
+  const again = new Map<string, string>()
   let down = ''
 
   const states = async (list = back) => {
@@ -95,8 +100,9 @@ export function p4UndoWith(run: P4Run, files: UndoFile[]): P4Undo {
         if (f.still) continue
         const x = st.get(absKey(f.abs))
         if (/delete/.test(x?.action ?? '')) dropped.add(f.abs)
+        else if (!x && f.readd) again.set(f.abs, f.readd)
         else if (x && !x.action) {
-          if (/delete/.test(x.headAction ?? '')) again.push(f.abs)
+          if (/delete/.test(x.headAction ?? '')) again.set(f.abs, f.readd ?? 'default')
           else {
             shut.add(f.abs)
             edit.push(f.abs)
@@ -124,8 +130,15 @@ export function p4UndoWith(run: P4Run, files: UndoFile[]): P4Undo {
       if (typeof st === 'string') return { why: [...bad, st].filter(Boolean).join('；'), resolve: [] }
       for (const f of back) if (/delete/.test(st.get(absKey(f.abs))?.action ?? '')) dropped.add(f.abs)
       if (dropped.size) bad.push((await p4Open(run, 'edit', [...dropped])) ?? '')
-      if (again.length) bad.push((await p4Open(run, 'add', again)) ?? '')
-      const same = back.filter((f) => f.close === 'edit' || shut.has(f.abs) || dropped.has(f.abs)).map((f) => f.abs)
+      for (const to of new Set(again.values())) {
+        const list = [...again].filter(([, change]) => change === to).map(([f]) => f)
+        const no = await p4Open(run, 'add', list, to)
+        // 原来那个变更列表这期间提交掉、删掉了：放进默认的
+        bad.push((no && to !== 'default' ? await p4Open(run, 'add', list) : no) ?? '')
+      }
+      const same = back
+        .filter((f) => f.close === 'edit' || shut.has(f.abs) || (dropped.has(f.abs) && !f.mine))
+        .map((f) => f.abs)
       const added = back.filter((f) => f.close === 'add').map((f) => f.abs)
       bad.push(await unopen(same, false), await unopen(added, true))
       const has = (m: typeof st, f: UndoFile) => isUnresolved(m.get(absKey(f.abs)) ?? {})

@@ -3,6 +3,7 @@
  * 本机没有 p4d 时整份跳过并写明原因——那不是测过了。运行：npm run test:p4（没有 p4d 时加 -- --install）
  */
 import assert from 'node:assert/strict'
+import { execSync } from 'node:child_process'
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test, { after, afterEach, before } from 'node:test'
@@ -233,6 +234,27 @@ test(
   },
 )
 
+test('改名换了类型：评审看得到差异；分 changelist 时一对放在新名字那一类，不拆开、不建空的', { skip }, async () => {
+  const { me, project } = s
+  me.submit({ 'Game/Kind/a.txt': 'a\n', 'Game/Kind/b.txt': 'b\n' })
+  assert.equal(await moveTracked(me.at('Game/Kind/a.txt'), me.at('Game/Kind/a.lua')), undefined)
+  me.must(['edit', me.at('Game/Kind/b.txt')])
+  // 改名以后又改了：评审看得到老名字到新名字的差异，新名字不当成「不在差异里」
+  me.write('Game/Kind/a.lua', 'return 1\n')
+  const d = await p4ReviewDiff(project, ['Kind/a.txt', 'Kind/a.lua'])
+  assert.match(d.diff, /^--- .*Kind\/a\.txt\t.*\n\+\+\+ .*Kind\/a\.lua\t.*\n[\s\S]*^\+return 1$/m)
+  assert.doesNotMatch(d.stat, /不在差异里/)
+  const r = await splitChangelists(p4Runner(project), { descriptions: { Lua: '配置改成脚本', Other: '改说明' } })
+  assert.ok(r.ok, r.info)
+  const cl = (d: string) => new RegExp(`- (\\d+)「\\[${d}\\]`).exec(r.info)![1]
+  assert.deepEqual(me.opened(), {
+    'Game/Kind/a.txt': `move/delete@${cl('Lua')}`,
+    'Game/Kind/a.lua': `move/add@${cl('Lua')}`,
+    'Game/Kind/b.txt': `edit@${cl('Other')}`,
+  })
+  assert.match(r.info, /\[Lua\] 配置改成脚本」：2 个文件\n.*\[Other\] 改说明」：1 个文件/)
+})
+
 test('只改大小写：服务器不分大小写时 P4 记不了，说清楚，不会标成删除', { skip }, async () => {
   const c = await startP4({ nocase: true })
   try {
@@ -363,6 +385,67 @@ test('文件索引「只收版本管理里的」：列出工作区同步下来�
   assert.ok(files?.includes('Script/main - 副本.lua'))
   assert.ok(!files?.some((f) => f.startsWith('Saved/')))
 })
+
+test(
+  '命令删掉、挪走：说清登记了哪些、没登记上的为什么；删了又写回来的改记成改动，提交以后库里和磁盘上一样',
+  { skip },
+  async () => {
+    const { p4, me, mate, project } = s
+    me.submit({
+      ...Object.fromEntries(['a', 'b', 'c', 'd'].map((f) => [`Game/Gone/${f}.txt`, `${f}\n`])),
+      'Game/Gone/lock.uasset': Buffer.from([1, 0]),
+    })
+    me.must(['edit', '-t', 'binary+l', me.at('Game/Gone/lock.uasset')])
+    me.must(['submit', '-d', '只能一个人签出'])
+    mate.p4(['sync', '-q'])
+    mate.must(['edit', mate.at('Game/Gone/lock.uasset')])
+    const o = p4AutoOpen(project, p4Runner(project), 'real-gone')
+    const sh = async (command: string) => {
+      const facts = {
+        tool: { kind: 'shell' as const, name: 'Bash', input: { command }, path: '', paths: [], id: command },
+      }
+      assert.equal((await o.before(facts)).deny, undefined)
+      execSync(command, { cwd: project, stdio: 'pipe', env: process.env })
+      return o.after(facts)
+    }
+    assert.equal(
+      await sh('rm -f Gone/a.txt && mv Gone/b.txt Gone/b2.txt'),
+      '【面板】已登记进 P4 的 changelist（本来就打开着的留在原来那个）：删除 Gone/a.txt；改名 Gone/b.txt → Gone/b2.txt。不用再自己 p4 delete / p4 move。',
+    )
+    // 没进过库的、删完马上又生成的：不登记；读一下的命令一条 p4 都不多跑
+    assert.equal(await sh('echo 1 > Gone/new.txt && rm Gone/new.txt && rm -f Gone/c.txt && echo c2 > Gone/c.txt'), '')
+    const n = p4.calls().length
+    assert.equal(await sh('cat Gone/d.txt'), '')
+    assert.equal(p4.calls(n).length, 0)
+    // 下一条命令又写出来的：不改的话提交时库里的照样被删
+    assert.match(
+      await sh('echo a2 > Gone/a.txt'),
+      /标着删除还没提交，又有了新内容，已改记成对原文件的改动.*Gone\/a\.txt/,
+    )
+    // 别人独占着的登记不上，一起删的另一个照样登记
+    assert.match(
+      await sh('rm -f Gone/lock.uasset Gone/d.txt'),
+      /：删除 Gone\/d\.txt。[\s\S]*没能都登记进 P4（.*exclusive file already opened.*）.*原样告诉用户/,
+    )
+    assert.deepEqual(me.opened(), {
+      'Game/Gone/a.txt': 'edit',
+      'Game/Gone/b.txt': 'move/delete',
+      'Game/Gone/b2.txt': 'move/add',
+      'Game/Gone/d.txt': 'delete',
+    })
+    me.must(['submit', '-d', '整理'])
+    assert.deepEqual(
+      ['a', 'b', 'b2', 'd'].map((f) => me.depot(`Game/Gone/${f}.txt`)),
+      ['a2\n', undefined, 'b\n', undefined],
+    )
+    await p4.down()
+    try {
+      assert.match(await sh('rm -f Gone/b2.txt'), /没能都登记进 P4（.*Connect to server failed.*恢复以后/s)
+    } finally {
+      await p4.up()
+    }
+  },
+)
 
 test('服务器停了、收了连接不回话：改文件照常放行并说明没签出，恢复后自动签出又能用', { skip }, async () => {
   const { p4, me, project } = s

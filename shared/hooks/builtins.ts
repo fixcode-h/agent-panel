@@ -277,7 +277,7 @@ const DEFS: Omit<BuiltinHook, 'defaultOn'>[] = [
     name: () => t('P4 改前自动签出'),
     description: () =>
       t(
-        'P4 项目里 Agent 改已有文件前，面板先 p4 edit 进默认 changelist；新建的文件写完后 p4 add 进默认 changelist。已经在你某个 pending 里的文件留在原处，项目外的文件不管',
+        'P4 项目里 Agent 改已有文件前，面板先 p4 edit 进默认 changelist；新建的文件写完后 p4 add，补丁和命令删掉、改名的登记成 p4 delete / p4 move（只改 P4 的记录，不更新也不提交）。已经在你某个 pending 里的文件留在原处，项目外的文件不管',
       ),
     tier: 'minimal',
   },

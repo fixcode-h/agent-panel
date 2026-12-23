@@ -56,8 +56,8 @@ function cli(id: string) {
     await hook.after(facts)
   }
   return {
-    edit: (files: string[], work: () => void) =>
-      run({ kind: 'edit', name: 'Edit', input: {}, path: files[0], paths: files }, work),
+    edit: (files: string[], work: () => void, input: Record<string, unknown> = {}) =>
+      run({ kind: 'edit', name: 'Edit', input, path: files[0], paths: files }, work),
     sh: (command: string, work = () => void execSync(command, { cwd: s.project, stdio: 'pipe', env: process.env })) =>
       run({ kind: 'shell', name: 'Bash', input: { command }, path: '', paths: [] }, work),
   }
@@ -83,10 +83,16 @@ test('改、新建、删除、改名：一轮撤完文件一字不差，待提�
     await edit(['Source/Win.cpp'], () => writeFileSync(at('Source/Win.cpp'), 'int a;\r\nint bb;\r\n'))
     await edit(['Source/New.cpp'], () => writeFileSync(at('Source/New.cpp'), 'int n;\n'))
     // Codex 的补丁：删一个、给一个改名
-    await edit(['Source/Hero.h', 'Script/main.lua', 'Script/boot.lua'], () => {
-      rmSync(at('Source/Hero.h'))
-      renameSync(at('Script/main.lua'), at('Script/boot.lua'))
-    })
+    const patch =
+      '*** Begin Patch\n*** Delete File: Source/Hero.h\n*** Update File: Script/main.lua\n*** Move to: Script/boot.lua\n*** End Patch'
+    await edit(
+      ['Source/Hero.h', 'Script/main.lua', 'Script/boot.lua'],
+      () => {
+        rmSync(at('Source/Hero.h'))
+        renameSync(at('Script/main.lua'), at('Script/boot.lua'))
+      },
+      { command: patch },
+    )
   })
   assert.deepEqual(names(c), [
     'Source/Win.cpp +1 -1',
@@ -99,9 +105,9 @@ test('改、新建、删除、改名：一轮撤完文件一字不差，待提�
   assert.deepEqual(s.me.opened(), {
     'Game/Source/Win.cpp': 'edit',
     'Game/Source/New.cpp': 'add',
-    'Game/Source/Hero.h': 'edit',
-    'Game/Script/main.lua': 'edit',
-    'Game/Script/boot.lua': 'add',
+    'Game/Source/Hero.h': 'delete',
+    'Game/Script/main.lua': 'move/delete',
+    'Game/Script/boot.lua': 'move/add',
   })
   const r = await undoSpans(s.project, c!.spans, list(c))
   assert.deepEqual(r, { ok: true, files: list(c) })
@@ -171,6 +177,73 @@ test('先 rm 再写回同名文件：撤完收回签出，不留一个没改动�
   assert.deepEqual(await undoSpans(s.project, c!.spans, list(c)), { ok: true, files: ['Source/Hero.h'] })
   assert.deepEqual(s.me.opened(), {})
   assert.equal(mode('Source/Hero.h') & 0o222, 0)
+})
+
+test('命令删掉、改名的也登记进 P4；挪整个目录、挪进刚建的目录都认得，撤完和之前一样', { skip }, async () => {
+  s.me.submit({
+    'Game/Old/a.txt': 'a\n',
+    'Game/Old/in/b.txt': 'b\n',
+    'Game/Old/c.txt': 'c\n',
+    'Game/Two/d.txt': 'd\n',
+    'Game/Two/e.txt': 'e\n',
+    'Game/Over/a.txt': 'a\n',
+    'Game/Over/b.txt': 'b\n',
+  })
+  const c = await turn('u10', async ({ sh, edit }) => {
+    await sh('rm -f Source/Hero.h && rm -rf Old/in && echo x > note.txt && rm note.txt')
+    await sh('mkdir -p Sub && mv Script/main.lua Sub/')
+    await sh('mv Old New')
+    // 挪完紧接着又删了一个：不能留一个磁盘上没有的新文件在 P4 里
+    await sh('mv Two Three && rm Three/d.txt')
+    // 盖掉库里的另一个
+    await sh('mv -f Over/a.txt Over/b.txt')
+    // 挪过去的接着改得动：没有留着只读
+    await edit(['New/c.txt'], () => writeFileSync(at('New/c.txt'), 'cc\n'))
+  })
+  assert.deepEqual(s.me.opened(), {
+    'Game/Source/Hero.h': 'delete',
+    'Game/Old/in/b.txt': 'delete',
+    'Game/Script/main.lua': 'move/delete',
+    'Game/Sub/main.lua': 'move/add',
+    'Game/Old/a.txt': 'move/delete',
+    'Game/New/a.txt': 'move/add',
+    'Game/Old/c.txt': 'move/delete',
+    'Game/New/c.txt': 'move/add',
+    'Game/Two/d.txt': 'delete',
+    'Game/Two/e.txt': 'move/delete',
+    'Game/Three/e.txt': 'move/add',
+    'Game/Over/a.txt': 'delete',
+    'Game/Over/b.txt': 'edit',
+  })
+  const r = await undoSpans(s.project, c!.spans, list(c))
+  assert.ok(r.ok && !r.note && !r.left, JSON.stringify(r))
+  assert.deepEqual(s.me.opened(), {})
+  assert.equal(s.me.p4(['reconcile', '-n', at('...')]).out, '')
+  assert.equal(mode('Old/a.txt') & 0o222, 0)
+})
+
+test('用户自己先打开着的、刚加进去的被删掉、挪走：撤完留在原来的变更列表，不替他收回', { skip }, async () => {
+  s.me.submit({ 'Game/Own/open.h': 'h\n', 'Game/Own/main.lua': 'return 1\n' })
+  const num = /Change (\d+)/.exec(s.me.must(['change', '-i'], 'Change: new\nDescription:\n\t在做的事\n'))![1]
+  s.me.must(['edit', '-c', num, at('Own/open.h'), at('Own/main.lua')])
+  writeFileSync(at('Own/main.lua'), '-- 我写的\n')
+  for (const f of ['Own/n1.lua', 'Own/n2.lua']) writeFileSync(at(f), 'n\n')
+  s.me.must(['add', '-c', num, at('Own/n1.lua'), at('Own/n2.lua')])
+  const before = s.me.opened()
+  const c = await turn('u11', async ({ sh }) => {
+    await sh('rm -f Own/open.h Own/n1.lua')
+    await sh('mv Own/main.lua Own/boot.lua && mv Own/n2.lua Own/n3.lua')
+  })
+  assert.deepEqual(s.me.opened(), {
+    'Game/Own/open.h': `delete@${num}`,
+    'Game/Own/main.lua': `move/delete@${num}`,
+    'Game/Own/boot.lua': `move/add@${num}`,
+    'Game/Own/n3.lua': `add@${num}`,
+  })
+  const r = await undoSpans(s.project, c!.spans, list(c))
+  assert.ok(r.ok && !r.note && !r.left, JSON.stringify(r))
+  assert.deepEqual(s.me.opened(), before)
+  assert.equal(readFileSync(at('Own/main.lua'), 'utf8'), '-- 我写的\n')
 })
 
 test('命令里的删除、改名也留了底：rm、p4 delete、p4 move、mv 都撤得回来', { skip }, async () => {

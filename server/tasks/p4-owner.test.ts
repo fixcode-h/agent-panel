@@ -28,7 +28,9 @@ let calls = 0
 async function sed(id: string, file: string, was?: 'edit' | 'open') {
   writeFileSync(at(file), '1\n')
   await beginKeptTurn(id, dir, true)
-  const p4 = { was: () => was } as unknown as NonNullable<Parameters<typeof turnFilesHook>[0]['p4']>
+  const p4 = { was: () => was, change: () => undefined } as unknown as NonNullable<
+    Parameters<typeof turnFilesHook>[0]['p4']
+  >
   const hook = turnFilesHook({ taskId: id, cwd: dir, commands: true, ...(was && { p4 }) })
   const input = { command: `sed -i 's/1/2/' ${file}` }
   const facts = {

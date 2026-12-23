@@ -60,7 +60,15 @@ export type Step = z.infer<typeof Step>
 export const P4Was = z.enum(['edit', 'add', 'open'])
 export type P4Was = z.infer<typeof P4Was>
 
-export const KeptFile = z.object({ steps: z.array(Step), p4: P4Was.optional() })
+export const KeptFile = z.object({
+  steps: z.array(Step),
+  p4: P4Was.optional(),
+  /**
+   * 面板登记它的删除、改名之前，它打开在哪个编号的变更列表里（default 不写）。只在本地加过、还没提交的文件删掉时只能取消打开，
+   * P4 那边什么都不剩，撤销要照着加回原来那个
+   */
+  cl: z.string().optional(),
+})
 export type KeptFile = z.infer<typeof KeptFile>
 
 export const Manifest = z.object({

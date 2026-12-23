@@ -34,9 +34,15 @@ export async function p4DiffOf(run: P4Run, files: string[], context: number) {
   return parts.join('\n')
 }
 
-/** 差异里没有的那几个：新加的、没打开过的、二进制的 */
+/** 改了名的差异两头名字不一样（「--- 老的」「+++ 新的」），新名字也算在差异里 */
+const renamedTo = (diff: string) =>
+  [...diff.matchAll(/^--- \/\/.*\n\+\+\+ ([^\t\n]+).*\n(?!\(\.\.\. files differ)/gm)].map((m) =>
+    m[1].replace(/\\/g, '/'),
+  )
+
+/** 差异里没有的那几个：新加的、删掉的、没打开过的、二进制的 */
 export const p4DiffMisses = (full: string, files: string[]) => {
-  const changed = changedIn(full).map(p4Unesc)
+  const changed = [...changedIn(full).map(p4Unesc), ...renamedTo(full)]
   return files.filter((f) => !changed.some((d) => d.endsWith(`/${f}`)))
 }
 
@@ -55,7 +61,9 @@ export async function p4ReviewDiff(
   const rest = p4DiffMisses(full, files)
   const stat = [
     ...changedIn(full),
-    ...(rest.length ? ['（下面这些不在差异里：新加的文件、二进制、没 p4 edit 过的，要看直接读文件）', ...rest] : []),
+    ...(rest.length
+      ? ['（下面这些不在差异里：新加的、删掉的文件、二进制、没 p4 edit 过的，还在的要看直接读文件）', ...rest]
+      : []),
   ].join('\n')
   const diff = full.length <= REVIEW_MAX ? full : await p4DiffOf(run, files, CONTEXT_SHORT)
   return { snapshot: '', stat, diff: diff.length <= REVIEW_MAX ? diff : '', full }

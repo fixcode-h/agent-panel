@@ -194,7 +194,10 @@ export async function splitChangelists(
   const skipped = new Set(
     all.map((r) => r.depotFile).filter((f) => opts.skipUnder && at(f) && isInside(at(f), opts.skipUnder)),
   )
-  const mine = (f: string) => !owner || (!!at(f) && owner.mine(at(f)))
+  const own = (f: string) => !owner || (!!at(f) && owner.mine(at(f)))
+  // 改名的一对（老名字标着删除、新名字标着新增）P4 只能放在一起，挪一头另一头跟着走：一起算是谁的，按新名字分类
+  const pair = new Map(all.filter((r) => r.movedFile).map((r) => [r.depotFile, r.movedFile]))
+  const mine = (f: string) => own(f) || (pair.has(f) && own(pair.get(f)!))
   const recs = all.filter((r) => !skipped.has(r.depotFile) && mine(r.depotFile))
   const left = all.map((r) => r.depotFile).filter((f) => !skipped.has(f) && !mine(f))
   const leftList = left.length ? leftText(left, (f) => (at(f) ? owner?.other(at(f)) : undefined)) : ''
@@ -218,7 +221,7 @@ export async function splitChangelists(
 
   const groups = new Map<P4Bucket, string[]>()
   for (const r of recs) {
-    const b = p4Bucket(r.depotFile)
+    const b = p4Bucket((r.action === 'move/delete' && pair.get(r.depotFile)) || r.depotFile)
     groups.set(b, [...(groups.get(b) ?? []), r.depotFile])
   }
   const used = P4_BUCKETS.filter((b) => groups.has(b))

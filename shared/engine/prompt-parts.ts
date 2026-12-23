@@ -188,7 +188,7 @@ ${p4Rules(host)}分好之后调用 submit_merge 请父对话验收（tests 写�
  * 有 p4_split_changelists 时交给面板分，Agent 只写描述
  */
 function p4Rules(host: EngineHost) {
-  const head = `这是 P4 工作区，改文件时面板会先替你 p4 edit、新文件写完替你 p4 add 进 default changelist，不用自己签出，也不用回读确认；只有文件是只读、写不进去时（自动签出被关掉了）才自己 p4 edit / add，限定到具体文件；不管远端有没有更新，直接签出修改，不 sync；只有没法合并的资源（二进制）本地版本落后时，先问用户要不要只更新这个文件再改。p4 diff / status / reconcile / fstat 都要带具体文件或任务目录，不对整个工作区跑（大项目会扫几分钟本地文件）；查改了哪些文件用 p4 opened -c，它只问服务器、不扫本地。把改动放进 pending changelist 时按文件类型分开，不能全留在 default，也不能把几类放进同一个（不要建「[C++/Lua] …」这种）：
+  const head = `这是 P4 工作区，改文件时面板会先替你 p4 edit、新文件写完替你 p4 add 进 default changelist，用补丁或 rm / mv 删掉、改名的替你登记成 p4 delete / p4 move，不用自己签出，也不用回读确认；只有文件是只读、写不进去时（自动签出被关掉了）才自己 p4 edit / add，限定到具体文件；不管远端有没有更新，直接签出修改，不 sync；只有没法合并的资源（二进制）本地版本落后时，先问用户要不要只更新这个文件再改。p4 diff / status / reconcile / fstat 都要带具体文件或任务目录，不对整个工作区跑（大项目会扫几分钟本地文件）；查改了哪些文件用 p4 opened -c，它只问服务器、不扫本地。把改动放进 pending changelist 时按文件类型分开，不能全留在 default，也不能把几类放进同一个（不要建「[C++/Lua] …」这种）：
 - [C++]：.c / .cc / .cpp / .cxx / .h / .hh / .hpp / .inl / .ixx / .mm
 - [XLSX]（表格）：.xlsx / .xlsm / .xlsb / .xls / .csv
 - [Lua]：.lua（只提交源码，不编译成 .luac，也不提交 .luac）

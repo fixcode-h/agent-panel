@@ -188,6 +188,10 @@ function* waitingOn(abs: string, except: string) {
   }
 }
 
+/** 本来就打开着，但那是面板替别的对话（或者上一轮）签出的：也按面板签出的记。两个对话先后都撤了，才收得回去 */
+const panelOpened = (abs: string, p4?: P4Was) =>
+  p4 === 'open' && touches.get(absKey(abs))?.opened ? ('edit' as const) : p4
+
 export interface KeepTarget {
   abs: string
   p4?: P4Was
@@ -220,8 +224,7 @@ export function keepBefore(taskId: string, files: KeepTarget[]): Promise<boolean
           const theirs = last && (await takeSnap(w.id, abs).catch(() => undefined))
           if (theirs) last.to = theirs
         }
-      // 本来就打开着，但那是面板替别的对话（或者上一轮）签出的：也按面板签出的记。两个对话先后都撤了，才收得回去
-      const was = p4 === 'open' && touches.get(absKey(abs))?.opened ? 'edit' : p4
+      const was = panelOpened(abs, p4)
       const e = (b.files[rel] ??= { steps: [] })
       // 先被命令删掉、挪走（那时没问 P4）、又写出来的：第二次才知道是面板打开的
       e.p4 ??= was
@@ -243,8 +246,12 @@ export function keepBefore(taskId: string, files: KeepTarget[]): Promise<boolean
   })
 }
 
-/** 工具后：记下改完的内容 */
-export function keepAfter(taskId: string, files: string[]) {
+/** 工具后：记下改完的内容。was 是跑完才知道的「动它之前在 P4 里是什么样」（命令删掉、改名的那些），工具前已经知道的以那时为准 */
+export function keepAfter(
+  taskId: string,
+  files: string[],
+  was: (abs: string) => { p4?: P4Was; cl?: string } = () => ({}),
+) {
   return queued(taskId, async () => {
     const b = files.length ? await bookOf(taskId) : undefined
     if (!b) return files.forEach((abs) => touch(abs, taskId))
@@ -252,14 +259,19 @@ export function keepAfter(taskId: string, files: string[]) {
     for (const abs of files) {
       const r = relIn(b.dir, abs)
       const rel = r && slot(b, r)
-      const last = rel && b.files[rel]?.steps.at(-1)
-      if (!rel || !last) continue
+      const file = rel ? b.files[rel] : undefined
+      const last = file?.steps.at(-1)
+      if (!rel || !file || !last) continue
+      const { p4, cl } = was(abs)
+      const before = panelOpened(abs, p4)
+      if (before) file.p4 ??= before
+      if (cl) file.cl ??= cl
       const now = await takeSnap(taskId, abs).catch((e) => noteFail(taskId, rel, e))
       b.busy.delete(rel)
       if (!now) continue
       const wrote = !sameSnap(last.to, now)
       last.to = now
-      touch(abs, taskId)
+      touch(abs, taskId, before === 'edit' || undefined)
       changed = true
       // 别的对话已经拍过「改之前」、还没写（在等用户批准）：它会在现在这份上改，起点换成现在的，不然撤销它时会把这次的改动带走
       if (wrote)

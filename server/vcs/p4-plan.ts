@@ -49,7 +49,8 @@ export interface P4WritePlan {
   error?: string
 }
 
-const norm = (p: string) => {
+/** 比是不是同一个文件用：正斜杠，Windows 上不分大小写 */
+export const fileKey = (p: string) => {
   const s = path.resolve(p).replace(/\\/g, '/')
   return process.platform === 'win32' ? s.toLowerCase() : s
 }
@@ -77,16 +78,16 @@ export async function p4WritePlan(
   const recs = new Map(
     parseZtag(st.out)
       .filter((r) => r.clientFile)
-      .map((r) => [norm(r.clientFile), r]),
+      .map((r) => [fileKey(r.clientFile), r]),
   )
   const errLines = st.err.split(/\r?\n/).filter((l) => l.trim())
   const real = errLines.filter((l) => !P4_NOT_OURS.test(l) && !NOT_IN_DEPOT.test(l))
   if (!recs.size && real.length) return { ...plan, error: real.map((l) => l.trim()).join('；') }
   for (const f of files) {
-    const r = recs.get(norm(f))
+    const r = recs.get(fileKey(f))
     if (!r) {
       // 报错行里带着这个文件、并且说不归这个 client 管：跳过；其余不在库里的写完后 add
-      const line = errLines.find((l) => lineKey(p4Unesc(l)).includes(norm(f)))
+      const line = errLines.find((l) => lineKey(p4Unesc(l)).includes(fileKey(f)))
       if (!line || !P4_NOT_OURS.test(line)) plan.add.push(f)
       continue
     }
@@ -147,19 +148,25 @@ async function openOnce(run: P4Run, verb: 'edit' | 'add', change: string, files:
 
 /**
  * p4 edit / add 进 default changelist。返回出错原因（没有就是成功）；已打开、被 .p4ignore 忽略、不归这个 client 管的不算错。
- * 标着删除的改记成改动、留在原 changelist；要 add 却在库里的改成签出。files 是本地路径（原样的，不用转义）
+ * 标着删除的改记成改动、留在原 changelist；要 add 却在库里的改成签出。files 是本地路径（原样的，不用转义）。
+ * change 是另外指定的 changelist（撤销时加回原来那个）
  */
-export async function p4Open(run: P4Run, verb: 'edit' | 'add', files: string[]): Promise<string | undefined> {
+export async function p4Open(
+  run: P4Run,
+  verb: 'edit' | 'add',
+  files: string[],
+  change = 'default',
+): Promise<string | undefined> {
   if (!files.length) return undefined
   const local = files.map(p4LocalFile)
-  const bad = await openOnce(run, verb, 'default', local)
+  const bad = await openOnce(run, verb, change, local)
   const left = bad.filter((l) => !P4_DROPPED.test(l) && !IN_DEPOT.test(l))
   if (bad.some((l) => P4_DROPPED.test(l))) left.push(...(await reviveDropped(run, local)))
   if (bad.some((l) => IN_DEPOT.test(l))) {
     const recs = await fstatOf(run, 'headAction,action', local)
     // 标着删除的上面已经处理过；剩下在库里、没打开的才是要改成签出的
     const there = recs.filter((r) => !r.action && !/delete/.test(r.headAction ?? '')).map((r) => r.clientFile)
-    if (there.length) left.push(...(await openOnce(run, 'edit', 'default', there)))
+    if (there.length) left.push(...(await openOnce(run, 'edit', change, there)))
   }
   return [...new Set(left.map((l) => l.trim()))].map(explain).join('；') || undefined
 }

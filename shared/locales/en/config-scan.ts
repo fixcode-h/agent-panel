@@ -41,8 +41,8 @@ export const EN_CONFIG_SCAN: Record<string, string> = {
   '用 npx / uvx 运行没有固定版本的包，每次启动都可能拉到别人新发的代码':
     'Runs an unpinned package with npx / uvx; every start may pull newly published code',
   'P4 改前自动签出': 'Auto check-out in P4',
-  'P4 项目里 Agent 改已有文件前，面板先 p4 edit 进默认 changelist；新建的文件写完后 p4 add 进默认 changelist。已经在你某个 pending 里的文件留在原处，项目外的文件不管':
-    'In P4 projects the panel runs p4 edit into the default changelist before the agent edits an existing file, and p4 add after it writes a new one. Files already in one of your pending changelists stay there; files outside the project are left alone',
+  'P4 项目里 Agent 改已有文件前，面板先 p4 edit 进默认 changelist；新建的文件写完后 p4 add，补丁和命令删掉、改名的登记成 p4 delete / p4 move（只改 P4 的记录，不更新也不提交）。已经在你某个 pending 里的文件留在原处，项目外的文件不管':
+    'In P4 projects the panel runs p4 edit into the default changelist before the agent edits an existing file, and p4 add after it writes a new one. Files deleted or renamed by a patch or a command are recorded as p4 delete / p4 move (P4 records only; the panel never syncs or submits). Files already in one of your pending changelists stay there; files outside the project are left alone',
   版本管理外的文件改前留底: 'Baseline files outside version control',
   'Agent 第一次改版本管理外的文件（项目外的文档、没进库的文件）前，面板先存一份原样；交给评审的差异带上这些文件和原样的对比。只用来看差异，不会拿它还原文件':
     'Before the agent first edits a file outside version control (docs outside the project, files not in the depot), the panel keeps a copy of it; the diff handed to reviewers includes these files compared with that copy. Used only for diffs, never to restore files',

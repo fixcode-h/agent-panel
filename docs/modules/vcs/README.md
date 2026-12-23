@@ -18,7 +18,7 @@
 | `server/vcs/stall.ts`         | 服务器没响应时的短期熔断，只有 run.ts 用：带 `auto: <工作区根>` 的调用（存盘、Agent 改文件前后的自动签出）等到超时一次后，45 秒内直接按连不上返回，到点放一个去试、最多等 8 秒                                                                               |
 | `server/vcs/p4-path.ts`       | 文件路径和 p4 参数的换算：`p4Esc` 转义、`p4Unesc` 还原、`p4Tree` 整个文件夹、`p4Pattern` 可能已经是 p4 写法的                                                                                                                                                |
 | `server/vcs/p4-plan.ts`       | `p4WritePlan` 算出 edit / add / 已打开 / 标着删除的 / 落后资源；`p4Open` 执行 edit / add，返回没办成的原因                                                                                                                                                   |
-| `server/vcs/tracked-files.ts` | `moveTracked(from, to)`、`removeTracked(abs)`：磁盘上改名、删除，同时记成 `p4 move` / `p4 delete`（不提交）；返回没记进 P4 的原因                                                                                                                            |
+| `server/vcs/tracked-files.ts` | `moveTracked(from, to)`、`removeTracked(abs)`：磁盘上改名、删除，同时记成 `p4 move` / `p4 delete`（不提交）；返回没记进 P4 的原因。`recordOnDisk`：磁盘上已经删掉、改好名的只补 P4 记录                                                                      |
 | `server/vcs/pending.ts`       | `pendingChanges(dir)`：dir 下没提交的改动，P4 按变更列表、Git 按已暂存 / 未暂存 / 未跟踪分组（契约 `shared/vcs/pending.ts`）；按版本管理种类登记提供者（`registerPendingProvider`），接 SVN 等只加一个文件（P4 在 `pending-p4.ts`、Git 在 `pending-git.ts`） |
 | `server/vcs/p4-print.ts`      | `p4Print(文件#版本, cwd)`：库里某一版的内容；没有这个文件、这一版，或那一版是删除时是 null，不是空文件                                                                                                                                                       |
 | `server/vcs/p4-resolve.ts`    | 同步过别人的新版本、还没 resolve 的文件怎么认（`fstat` 的 `unresolved`）、给 Agent 的下一步                                                                                                                                                                  |
@@ -28,10 +28,10 @@
 
 ## 谁在用
 
-- 内置钩子 `p4-auto-open`（`server/hooks/p4-open.ts`）：Agent 改文件前后签出。同一轮里签出过的不再问；换了一轮、文件变回只读（撤销、用户在 P4V 里提交或还原过）就重新问。
+- 内置钩子 `p4-auto-open`（`server/hooks/p4-open.ts`）：Agent 改文件前后签出；补丁、命令（rm、mv……）删掉、改名的工具后登记成 `p4 delete` / `p4 move`（`p4-gone.ts`，认命令的在 `shell-moves.ts`），脚本里删的看不出来。同一轮里签出过的不再问；换了一轮、文件变回只读（撤销、用户在 P4V 里提交或还原过）就重新问。
 - 每轮改动的撤销（`server/turn/keep/p4-undo.ts`）：写回文件前后把签出、变更列表、删除和改名一起还原，还没 resolve 的签出留着、告诉用户，见 [ADR 0112](../../adr/0112-kept-turn-changes.md)。
 - 每轮改动里命令行改的文件（`server/turn/keep/commands.ts`）：一轮最多问两次打开着哪些、一次 `reconcile -n`。
-- 按类型分 changelist（`server/p4-split.ts`，面板工具 `p4_split_changelists`）：几个对话、用户自己都在同一个 default 里，没写 `files` 时只分这个对话改过的（`server/tasks/p4-owner.ts`：编辑工具改的、命令改的、子对话名下的认领；以前改过、后来是别的对话在改的不算），剩下的列出来写明哪个对话改过或不清楚。写了 `files` 的照写的分；从编号的分，挪空了才删原来的。
+- 按类型分 changelist（`server/p4-split.ts`，面板工具 `p4_split_changelists`）：几个对话、用户自己都在同一个 default 里，没写 `files` 时只分这个对话改过的（`server/tasks/p4-owner.ts`：编辑工具改的、命令改的、子对话名下的认领；以前改过、后来是别的对话在改的不算），剩下的列出来写明哪个对话改过或不清楚。写了 `files` 的照写的分；从编号的分，挪空了才删原来的。改名的一对 P4 只能放在一起（`reopen` 挪一头另一头跟着走），按新名字分类。
 - UE 插件：`ue/server/vcs.ts`（所有 p4 / svn / git 调用）、`ue/server/p4-checkout.ts`（保存资源前后签出）、`ue/server/detect.ts`。
 - UE 插件：资源页左栏「版本管理」（`ue/server/vcs-pending.ts` 经 `pendingChanges` 取数）。
 - 表格插件：`tables/server/tables/routes.ts` 的 `p4Edit`、`write.ts` 的 `ensureWritable`、`vcs-ops.ts`。
