@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { test, mock } from 'node:test'
-import { FakeSource, installFakes, setHidden } from './test-kit'
+import { FakeSource, installFakes, lifecycle, setHidden } from './test-kit'
 
 installFakes()
 const { openPageStream, onPageConn, pageConn, pageConnGone } = await import('./page-stream')
@@ -49,6 +49,29 @@ test('让出：在前台、或者是刚连上的那个就不理；在后台的�
   more.close()
   p.stop()
   assert.equal(FakeSource.last.readyState, FakeSource.CLOSED, '都撤掉了就关连接')
+})
+
+test('标签页休眠：先关掉连接（休眠了收不到让出信号，会一直占着），醒来就重连；让出过的醒来仍等切回前台', () => {
+  const p = page()
+  FakeSource.last.hello('c1')
+  setHidden(true)
+  lifecycle('freeze')
+  assert.equal(FakeSource.last.readyState, FakeSource.CLOSED)
+  lifecycle('resume')
+  assert.equal(FakeSource.all.length, 2, '还在后台也连回来，通知要它收')
+  FakeSource.last.hello('c2')
+  assert.deepEqual(p.got(), ['c1', '补取', 'c2'])
+
+  FakeSource.last.emit('yield', { keep: 'x' })
+  lifecycle('freeze')
+  lifecycle('resume')
+  assert.equal(FakeSource.all.length, 2)
+  setHidden(false)
+  assert.equal(FakeSource.all.length, 3)
+  p.stop()
+  lifecycle('freeze')
+  lifecycle('resume')
+  assert.equal(FakeSource.all.length, 3, '都撤掉了，醒来不再连')
 })
 
 test('断线：浏览器自己重连的不动它；服务端回了错误状态、或者说没有这条连接，隔一会儿自己重开', () => {

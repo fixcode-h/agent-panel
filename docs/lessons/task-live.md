@@ -14,5 +14,6 @@ paths: shared/live/task-live.ts, shared/live/task-row.ts, server/tasks/live.ts, 
 
 - 规则：页面要服务端主动推的东西挂到 `/api/app/events` 上（服务端 `signalPages` / `addPageFeed` / `sendPage`，页面 `subscribePage` / `openPageStream`），不另开 SSE。浏览器对同一地址最多 6 条 HTTP/1.1 连接、所有标签页共用。只给某个页面看的大包（对话推送）让页面用连接 id 登记，发一包等页面收下再算下一包。
 - 规则：断线重连、在后台让出连接再切回来，中间的推送都丢了：订阅的地方要么每次给整份，要么在 `onReconnect` 里补取。
+- 规则：测「很多标签页」要连休眠的一起测：无头浏览器和 Playwright 里后台标签页的 `document.hidden` 一直是 false、也冻不住，直接用 CDP 开有界面的 Chrome（`Target.activateTarget` 切页、`Page.setWebLifecycleState` 冻结）才和真的一样。
 - 起因：全局事件流第一版单开 `/api/events`，每个页面三条；并掉以后对话推送仍单独占一条，2026-12-23 查出开到第三个对话标签页整个面板卡死。
 - 防线：`scripts/rules-check.mjs` 第 25 条；`node scripts/ui-check.mjs 02o`（开 7 个标签页）。

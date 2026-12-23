@@ -5,7 +5,8 @@
  * 别处不许再 new EventSource（scripts/rules-check.mjs 第 25 条）。
  *
  * 每页一条还是会有开满的时候：页面太多时服务端发 `yield`，在后台的页面关掉自己这条，切回前台马上连回来，
- * 对订阅方来说和断线重连一样（onReconnect 里补取）。
+ * 对订阅方来说和断线重连一样（onReconnect 里补取）。被浏览器休眠的标签页（Edge 的睡眠标签页、手机上的后台页）
+ * 收不到 yield，连接却一直占着，攒够几个新开的标签页照样卡死，所以休眠之前就先关掉，醒来再连。
  */
 type Handler = (e: MessageEvent) => void
 
@@ -18,8 +19,8 @@ let users = 0 // 模块状态：运行时，订阅方的个数
 let conn = '' // 模块状态：运行时，跟着这条连接，断开就清空，重连时 hello 换新的
 /** 断开过、还没重连上：重连上时要让订阅方补取 */
 let lost = false // 模块状态：运行时，跟着这条连接
-/** 在后台让出了连接，等切回前台 */
-let away = false // 模块状态：运行时，切回前台时清掉
+/** 在后台让出了连接，等切回前台（休眠让出的等醒来） */
+let away = false // 模块状态：运行时，连回来时清掉
 let reopen: ReturnType<typeof setTimeout> | undefined // 模块状态：运行时，重开连接的定时器
 /** 事件名 → 订阅方。连接会换（让出、重开），订阅记在这里，换了连接照样收得到 */
 const handlers = new Map<string, Set<Handler>>() // 模块状态：运行时，订阅方自己撤
@@ -68,6 +69,7 @@ function connect() {
     if (document.hidden && (JSON.parse(e.data) as { keep: string }).keep !== conn) giveWay(source)
   })
   for (const event of handlers.keys()) source.addEventListener(event, fire)
+  document.addEventListener('freeze', onFreeze)
 }
 
 /** 这条连接已经不能用了：过一会儿重开一条 */
@@ -88,8 +90,18 @@ function giveWay(source: EventSource) {
   document.addEventListener('visibilitychange', comeBack)
 }
 
+/** 休眠是暂时的（没切回来也可能醒）：醒来就连，不等切回前台，通知还要它收 */
+function onFreeze() {
+  if (!es) return
+  giveWay(es)
+  document.addEventListener('resume', comeBackNow)
+}
+
 function comeBack() {
-  if (document.hidden) return
+  if (!document.hidden) comeBackNow()
+}
+
+function comeBackNow() {
   stay()
   if (users) connect()
 }
@@ -97,6 +109,7 @@ function comeBack() {
 function stay() {
   away = false
   document.removeEventListener('visibilitychange', comeBack)
+  document.removeEventListener('resume', comeBackNow)
 }
 
 /** 当前连接的 id；还没连上是空串 */
@@ -163,6 +176,7 @@ export function openPageStream() {
       lost = false
       clearTimeout(reopen)
       stay()
+      document.removeEventListener('freeze', onFreeze)
     },
   }
 }

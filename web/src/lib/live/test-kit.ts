@@ -40,6 +40,8 @@ export function setHidden(hidden: boolean) {
   doc.hidden = hidden
   doc.dispatchEvent(new Event('visibilitychange'))
 }
+/** 浏览器让标签页休眠 / 醒来 */
+export const lifecycle = (type: 'freeze' | 'resume') => doc.dispatchEvent(new Event(type))
 
 export interface FakeCall {
   path: string
