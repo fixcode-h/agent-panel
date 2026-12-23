@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { readJson, writeJsonAtomic } from '../store.ts'
+import { t } from '../../shared/i18n.ts'
 import type { Migration } from './index.ts'
 
 /**
@@ -24,6 +25,7 @@ export function liftDeploySkills(deploy: Record<string, unknown>, hooks: Record<
 export const deploySkillsAlways: Migration = {
   version: 17,
   name: 'deploy-skills-always',
+  older: () => t('「每个对话都带」的技能：旧版本不带，要重新勾'),
   async run(ctx) {
     const deployFile = path.join(ctx.dataDir, 'config', 'deploy.json')
     const hooksFile = path.join(ctx.dataDir, 'config', 'hooks.json')

@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { AppReleases, AppUpdateBusy, AppUpdateJob, LocalPackageInfo } from '@shared/version'
+import type { AppReleases, AppUpdateBusy, AppUpdateJob, DataChoice, LocalPackageInfo } from '@shared/version'
 import { appContract } from '@shared/api-contract/app'
 import { api, request } from './api'
 import { call } from './api/call'
@@ -143,9 +143,17 @@ export const uploadLocalPackage = (file: Blob) =>
 export const discardLocalPackage = (id: string) =>
   call(appContract.discardLocalPackage, { params: { id } }).catch(() => {})
 
-/** 用检查过的本地安装包更新：和在线更新一样等任务结束、替换、重启，进度也显示在同一处 */
-export async function installLocalPackage(id: string) {
-  await runJob(() => call(appContract.installLocalPackage, { params: { id }, body: {} }))
+/**
+ * 用检查过的本地安装包更新：和在线更新一样等任务结束、替换、重启，进度也显示在同一处。
+ * data：包是读不全现在这份数据的旧版本时，用户选的是只换程序还是连数据一起
+ */
+export async function installLocalPackage(id: string, data?: DataChoice) {
+  await runJob(() => call(appContract.installLocalPackage, { params: { id }, body: { data } }))
+}
+
+/** 下载好的旧版本停在「等你确认」：用户确认了（接着按本地安装包装）或者不装了，都把这次更新收掉 */
+export function closeConfirm() {
+  if (state.job?.status === 'confirm') set({ job: undefined })
 }
 
 /** 开始一次更新并盯到结束：失败时抛出原因，装好后等服务重启成新版本再刷新页面 */
@@ -171,6 +179,8 @@ async function runJob(start: () => Promise<AppUpdateJob>) {
     set({ job })
   }
   if (job.status === 'failed') throw new Error(job.error ?? t('更新失败'))
+  // 停下来等用户确认（UpdateSection 按 job.pkg 弹确认框）：没装，不会重启
+  if (job.status === 'confirm') return
   await waitRestart(job.tag.replace(/^v/, ''))
 }
 
@@ -197,7 +207,7 @@ async function followJob(start: AppUpdateJob) {
     job = next
     set({ job })
   }
-  if (job.status === 'failed') return
+  if (job.status === 'failed' || job.status === 'confirm') return
   // 装好了：服务正在重启，等新版本起来再刷新页面
   await waitRestart(job.tag.replace(/^v/, '')).catch(() => {})
 }
@@ -209,9 +219,9 @@ export async function forceInstallRelease() {
   set({ job: await api.appForceInstall(job.id) })
 }
 
-/** 回到更新前的版本：服务端换回程序文件后重启。force：正在跑的后台任务用户同意停掉 */
-export async function rollbackRelease(force = false) {
-  const { version } = await api.appRollback(force)
+/** 回到更新前的版本：服务端换回程序文件后重启。force：正在跑的后台任务用户同意停掉；data：连不连数据一起 */
+export async function rollbackRelease(o: { force: boolean; data?: DataChoice }) {
+  const { version } = await api.appRollback(o)
   await waitRestart(version)
 }
 

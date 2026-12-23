@@ -22,6 +22,7 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { build } from 'esbuild'
 import { build as viteBuild } from 'vite'
+import { dataVersion } from './lib/data-version.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
@@ -219,6 +220,8 @@ writeFileSync(
       private: true,
       type: 'module',
       description: pkg.description,
+      // 认得到第几版数据：以后从更新的版本退回这一版时，面板靠它说清会看不到什么
+      dataVersion: dataVersion(root),
       engines: { node: '>=22.12' },
       scripts: { start: 'node server.mjs --prod' },
     },

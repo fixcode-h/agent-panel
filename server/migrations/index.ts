@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, readdir, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { DATA_DIR, DATA_FILES, readJson, writeJsonAtomic } from '../store.ts'
+import { BACKUP_ROOT, inSnapshot, listSnapshots, settleSnapshots, takeSnapshot } from '../backup/snapshot.ts'
+import { currentVersion } from '../paths/app.ts'
+import { DATA_DIR, DATA_FILES } from '../store.ts'
 import { flowAsk } from './0014-flow-ask.ts'
 import { cherryPickTargets } from './0015-cherry-pick-targets.ts'
 import { waitAfterWatch } from './0016-wait-after-watch.ts'
@@ -12,6 +14,9 @@ import { commandTimesToRules } from './0020-command-times-to-rules.ts'
 import { frpAutoConnectOff } from './0021-frp-auto-connect-off.ts'
 import { projectSkillsToPanel } from './0022-project-skills-to-panel.ts'
 import { taskGrants } from './0023-task-grants.ts'
+import { markOlderWriter, readDataVersion, writeDataVersion } from './version-file.ts'
+
+export { readDataVersion } from './version-file.ts'
 
 /**
  * 数据目录的一次性迁移（重构文档第 6 条，ADR 见 docs/adr）。
@@ -22,8 +27,11 @@ import { taskGrants } from './0023-task-grants.ts'
  * 规矩：
  * - 迁移按 `NNNN-名字.ts` 放在这个目录，在下面的 MIGRATIONS 里按顺序登记，版本号只增不改。
  * - 每个迁移必须幂等：跑到一半失败（文件被占用、断电）下次启动从头再跑一遍这个版本，导入备份后也会从最低升级起点重跑一遍。
- * - 改任何文件之前先 `ctx.backup(file)`（整份复制）或 `ctx.moveToBackup(file)`（挪走原文件），
- *   备份在 `backup/<NNNN>-<名字>/` 下、保持原来的相对路径。只留最近 BACKUP_KEEP 个版本的备份。
+ * - 跑第一个迁移之前先整份备份一次（server/backup/snapshot.ts），退回旧版本时用它把数据一起换回去。
+ *   新迁移要改的文件不在 SNAPSHOT_PATHS 里就加进去。
+ * - 改任何文件之前照样 `ctx.backup(file)`（整份复制）或 `ctx.moveToBackup(file)`（挪走原文件），
+ *   备份在 `backup/<NNNN>-<名字>/` 下、保持原来的相对路径；整份备份里已经有的不再复制第二遍。只留最近 BACKUP_KEEP 个版本的。
+ * - 每个迁移写 `older`：退回到不认识这一版的程序时用户会少看到什么。
  * - 只保留最近 MIGRATIONS_KEEP 个迁移：更老的删掉后，数据还停在更早版本的安装拒绝直接升级，
  *   提示先装一个中间版本（见 runMigrations 的 tooOld）。
  * - 2026-12-10 用户定最低升级起点 v0.29.150（数据版本 13）：0001–0013 删掉，更早的数据要先装一个
@@ -43,6 +51,11 @@ export interface MigrationCtx {
 export interface Migration {
   version: number
   name: string
+  /**
+   * 退回到不认识这一版数据的旧程序时，用户会看不到什么、哪里要重来（一句话，退回前的确认框和页面提示都用它）。
+   * 写成函数：显示时才取，跟着界面语言走。MIGRATIONS 里的每个都要有（migrations.test.ts 会核对），测试里自己拼的可以不写
+   */
+  older?: () => string
   run(ctx: MigrationCtx): Promise<void>
 }
 
@@ -66,20 +79,8 @@ export const MIN_DATA_VERSION = MIGRATIONS[0].version - 1
 export const UPGRADE_FROM = 'v0.29.150'
 /** 最多保留多少个迁移（超过就删最老的，见上面的规矩）；只是约定，lint 不拦 */
 export const MIGRATIONS_KEEP = 20
-/** 备份目录只留最近几个版本的 */
+/** 逐个文件的备份（整份备份没留成、或不在它范围里的文件）只留最近几个版本的 */
 const BACKUP_KEEP = 3
-
-const VERSION_FILE = 'data-version.json'
-export const BACKUP_ROOT = 'backup'
-
-type VersionFile = { version: number; history: { version: number; name: string; at: string }[] }
-
-export async function readDataVersion(dataDir = DATA_DIR): Promise<VersionFile & { missing?: boolean }> {
-  const raw = (await readJson(path.join(dataDir, VERSION_FILE))) as Partial<VersionFile> | undefined
-  // 没有这个文件：早于版本号的安装（或者新装），记成 0；新装由 runMigrations 按 hasUserData 认出来
-  const version = typeof raw?.version === 'number' && raw.version >= 0 ? Math.floor(raw.version) : 0
-  return { version, history: Array.isArray(raw?.history) ? raw.history : [], ...(raw ? {} : { missing: true }) }
-}
 
 /** 数据目录里有没有用户数据（设置、角色、项目、对话）：没有版本文件、也没有这些的是新装 */
 const hasUserData = (dataDir: string) =>
@@ -115,20 +116,25 @@ export async function runMigrations(
   // 新装：没有可迁的数据，直接记成最新版本（以前是从 0 跑一遍空迁移；0001–0013 删掉后从 0 会被当成太老）
   if (missing && opts.from === undefined && !hasUserData(dataDir)) {
     file.version = latest
-    await writeJsonAtomic(path.join(dataDir, VERSION_FILE), file)
+    await writeDataVersion(dataDir, file)
     return { from: 0, to: latest, ran: [] }
   }
-  const from = opts.from ?? file.version
-  const res: MigrationResult = { from, to: from, ran: [] }
-  if (from > latest) {
-    console.error(
-      `数据目录 ${dataDir} 是更新版本的面板写的（数据版本 ${from}，这个版本只认识到 ${latest}）：不做迁移。` +
-        '旧版本读新格式可能看不到部分对话，建议升级回新版本',
-    )
-    return { ...res, newer: true }
-  }
   const oldest = list[0]?.version ?? 1
+  // 旧程序用过这份数据（没还原备份就退回了旧版本）：它写的是旧格式，从它认得的那一版起重跑
+  const from = opts.from ?? Math.min(file.version, Math.max(file.olderWriter ?? file.version, oldest - 1))
+  const res: MigrationResult = { from, to: from, ran: [] }
+  if (opts.from === undefined && file.version > latest) {
+    console.error(
+      `数据目录 ${dataDir} 是更新版本的面板写的（数据版本 ${file.version}，这个版本只认识到 ${latest}）：不做迁移。` +
+        '旧版本读新格式可能看不到部分对话，建议升级回新版本，或者在页面顶部的提示里还原升级前的备份',
+    )
+    // 接下来写的都是旧格式：记下来，升级回去时从这里起重跑
+    await markOlderWriter(latest, dataDir)
+    return { from: file.version, to: file.version, ran: [], newer: true }
+  }
   if (from < oldest - 1) return { ...res, tooOld: true }
+  // 只在真的要升数据版本时整份备份：导入备份后的重跑，旧数据已经整份留着；旧程序用过之后的重跑，数据还是同一版
+  const whole = opts.from === undefined && file.version < latest && (await wholeBackup(dataDir, file.version, say))
   for (const m of list) {
     if (m.version <= from) continue
     const dir = path.join(dataDir, BACKUP_ROOT, `${pad(m.version)}-${m.name}`)
@@ -136,6 +142,7 @@ export async function runMigrations(
     const ctx: MigrationCtx = {
       dataDir,
       async backup(f) {
+        if (whole && inSnapshot(rel(f))) return
         const dest = path.join(dir, rel(f))
         if (existsSync(dest) || !existsSync(f)) return
         await mkdir(path.dirname(dest), { recursive: true })
@@ -158,14 +165,43 @@ export async function runMigrations(
       console.error(`数据迁移 ${pad(m.version)}-${m.name} 失败，停在版本 ${res.to}，下次启动再试：${error}`)
       return { ...res, failed: { version: m.version, name: m.name, error } }
     }
-    file.version = m.version
-    file.history.push({ version: m.version, name: m.name, at: new Date().toISOString() })
-    await writeJsonAtomic(path.join(dataDir, VERSION_FILE), file)
+    // 旧程序用过之后的重跑：版本号不往回退，跑到一半失败时下次照样从 olderWriter 起
+    file.version = opts.from === undefined ? Math.max(file.version, m.version) : m.version
+    file.history.push({
+      version: m.version,
+      name: m.name,
+      at: new Date().toISOString(),
+      app: currentVersion(),
+      ...(m.older ? { older: m.older() } : {}),
+    })
+    await writeDataVersion(dataDir, file)
     res.to = m.version
     res.ran.push(`${pad(m.version)}-${m.name}`)
   }
+  if (file.olderWriter !== undefined) {
+    delete file.olderWriter // delete-ok: 版本文件，不是 Task
+    await writeDataVersion(dataDir, file)
+  }
   if (res.ran.length) await pruneBackups(dataDir)
+  await settleSnapshots(dataDir).catch((e) => console.error(`整理升级前的备份失败：${(e as Error).message}`))
   return res
+}
+
+/**
+ * 跑迁移之前整份备份一次。上次没迁完的接着迁：沿用那一份，不拿迁了一半的数据再留。
+ * 留不成（磁盘满、文件被占用）照样升级，退回逐个文件备份的老办法；退回旧版本时会说没有能还原的备份
+ */
+async function wholeBackup(dataDir: string, version: number, say: (msg: string) => void) {
+  try {
+    if ((await listSnapshots(dataDir)).some((s) => !s.done && s.dataVersion <= version)) return true
+    say('升级数据格式之前先留一份备份…')
+    const s = await takeSnapshot(version, dataDir)
+    say(`已备份到 ${s.dir}（${s.files} 个文件，${Math.ceil(s.stored / 1024)} KB）`)
+    return true
+  } catch (e) {
+    console.error(`升级前没能整份备份，改成逐个文件留：${(e as Error).message}`)
+    return false
+  }
 }
 
 /** 备份目录只留最近 BACKUP_KEEP 个版本的（目录名开头是版本号） */

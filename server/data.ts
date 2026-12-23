@@ -8,7 +8,8 @@ import { Settings } from '../shared/schema.ts'
 import { migrateRemovedClis } from '../shared/settings.ts'
 import { CACHE_DIR, DATA_DIR, resetCaches } from './store.ts'
 import { MAX_BACKUP_CHARS, exportTooBig, isTooLong, tooBigText } from './backup/export-size.ts'
-import { ImportError, importFiles, importRecords, importsSeen } from './backup/import.ts'
+import { ImportError, importFiles, importRecords, importsSeen, lockData, swappingData } from './backup/import.ts'
+import { versionRoutes } from './backup/routes.ts'
 import { getSettings } from './settings.ts'
 import { tooOldBackup } from './backup/version.ts'
 import { MIN_DATA_VERSION, readDataVersion, runMigrations } from './migrations/index.ts'
@@ -126,9 +127,9 @@ function allowed(rel: string, kinds: DataKind[]) {
 export function dataApi(deps: { running: () => number; memory: MemorySource; maxBackupChars?: number }) {
   const routes = new Hono()
   const running = () => (deps.running() ? t('有任务正在执行，等它们结束后再操作') : '')
-  /** 正在导入：换目录的过程中不能再来一次导入或清理 */
-  let importing = false
-  const busy = () => (importing ? t('正在导入数据，等它完成后再操作') : running())
+  const busy = () => (swappingData() ? t('正在导入数据，等它完成后再操作') : running())
+  // 数据版本、升级前的备份、把换下来的数据换回来
+  routes.route('/', versionRoutes({ running }))
 
   routes.get('/', async (c) => {
     const kinds = await Promise.all(
@@ -238,7 +239,7 @@ export function dataApi(deps: { running: () => number; memory: MemorySource; max
   // 正在换的那次不算「没换回来」，等它换完再说
   routes.get('/imports', async (c) => {
     const items = await importRecords()
-    return c.json({ items: importing ? items.filter((i) => i.state !== 'stuck') : items })
+    return c.json({ items: swappingData() ? items.filter((i) => i.state !== 'stuck') : items })
   })
   routes.post('/imports/seen', async (c) => {
     await importsSeen()
@@ -276,27 +277,26 @@ export function dataApi(deps: { running: () => number; memory: MemorySource; max
     }
     // 上面读设置要等一下，这期间可能又来了一个导入
     if (busy()) return c.json({ error: busy() }, 409)
-    importing = true
     try {
-      const dir = await importFiles({
-        kinds,
-        paths: kinds.flatMap((k) => PATHS[k]),
-        files: fs,
-        // 设置里有密钥：和平时一样只给本人读写（0600），导入不能把权限放宽
-        mode: (rel) => (rel === 'settings.json' ? 0o600 : undefined),
-        blocked: running,
-        // 备份可能是旧版本导出的：从最低升级起点起把迁移再跑一遍（迁移都是幂等的），再让集合重新读。比起点还旧的上面已经拒绝了
-        after: async () => {
-          const { failed } = await runMigrations({ from: MIN_DATA_VERSION })
-          if (failed) throw new Error(t('备份里的旧格式没转换成（{name}）：{error}', failed))
-        },
-      })
+      const dir = await lockData(() =>
+        importFiles({
+          kinds,
+          paths: kinds.flatMap((k) => PATHS[k]),
+          files: fs,
+          // 设置里有密钥：和平时一样只给本人读写（0600），导入不能把权限放宽
+          mode: (rel) => (rel === 'settings.json' ? 0o600 : undefined),
+          blocked: running,
+          // 备份可能是旧版本导出的：从最低升级起点起把迁移再跑一遍（迁移都是幂等的），再让集合重新读。比起点还旧的上面已经拒绝了
+          after: async () => {
+            const { failed } = await runMigrations({ from: MIN_DATA_VERSION })
+            if (failed) throw new Error(t('备份里的旧格式没转换成（{name}）：{error}', failed))
+          },
+        }),
+      )
       return c.json({ ok: true, kinds, files: Object.keys(fs).length, dir })
     } catch (e) {
       if (!(e instanceof ImportError)) throw e
       return c.json({ error: e.message }, e.status)
-    } finally {
-      importing = false
     }
   })
 
