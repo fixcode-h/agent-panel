@@ -196,8 +196,6 @@ export const EN_FRP: Record<string, string> = {
   '下载 frpc 失败：{msg}': 'Downloading frpc failed: {msg}',
   'frpc 已退出（{reason}）': 'frpc exited ({reason})',
   '不支持这个系统：{os} {arch}': "This system isn't supported: {os} {arch}",
-  '下载 frp {version} 失败，试过的来源都不行：{list}。可以在「设置 · 网络与代理 · GitHub 下载来源」里加镜像。':
-    'Downloading frp {version} failed from every source: {list}. You can add a mirror in Settings · Network & proxy · GitHub download sources.',
   '下载的 {name} 校验不通过（SHA256 {got}），已删除。可能被网络或镜像篡改，请换个来源再试。':
     'The downloaded {name} failed verification (SHA256 {got}) and was deleted. It may have been altered by the network or a mirror; try another source.',
   '解压 {name} 失败：{log}': 'Extracting {name} failed: {log}',

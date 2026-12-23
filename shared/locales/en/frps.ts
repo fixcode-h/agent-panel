@@ -57,4 +57,8 @@ export const EN_FRPS: Record<string, string> = {
     'The server did not finish this step within {n} seconds, so it was disconnected: the network may be down or the server stuck, try again later',
   '上传 {n} 秒没有进展，已经断开：检查网络后再试':
     'The upload made no progress for {n} seconds, so it was disconnected: check the network and try again',
+  正在下载: 'Downloading',
+  '正在下载 {n}%': 'Downloading {n}%',
+  '第一次启动要先下载 frpc，下好会自动连上': 'The first start downloads frpc, then connects by itself',
+  '下载 frpc': 'Download frpc',
 }

@@ -15,6 +15,8 @@ export interface FrpcRuntime {
   state: FrpcState
   error: string
   since?: number
+  /** 正在下载 frpc 时的进度，-1 是还不知道多大；不在下载时没有 */
+  percent?: number
   log: string[]
   mappings: Record<string, { ok: boolean; error: string }>
 }
@@ -68,7 +70,13 @@ export async function overview(): Promise<FrpOverview> {
     version: FRP_VERSION,
     packages: packageList(config.deployed.arch || 'x86_64'),
     binDir: BIN_DIR,
-    frpc: { state: frpc.state, error: frpc.error, since: frpc.since, log: frpc.log.slice(-60) },
+    frpc: {
+      state: frpc.state,
+      error: frpc.error,
+      since: frpc.since,
+      percent: frpc.percent,
+      log: frpc.log.slice(-60),
+    },
     mappingStates: frpc.mappings,
     job,
     windows: process.platform === 'win32',

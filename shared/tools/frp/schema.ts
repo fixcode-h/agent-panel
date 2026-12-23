@@ -170,6 +170,8 @@ export const FrpOverview = z.object({
     state: FrpcState,
     error: z.string(),
     since: z.number().optional(),
+    /** 第一次启动正在下载 frpc 时的进度，-1 是还不知道多大；不在下载时没有 */
+    percent: z.number().optional(),
     log: z.array(z.string()),
   }),
   /** 各映射在 frpc 里的状态（按 id） */

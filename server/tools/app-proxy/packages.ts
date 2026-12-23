@@ -1,6 +1,5 @@
 /** 下载代理内核和接管组件的安装包：官方地址按「GitHub 下载来源」走镜像，逐个核对 SHA256 */
 import { existsSync } from 'node:fs'
-import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { t } from '../../../shared/i18n.ts'
 import {
@@ -20,23 +19,15 @@ export const kernelPath = () =>
   OWN || path.join(BIN_DIR, `mihomo-${MIHOMO_VERSION}${process.platform === 'win32' ? '.exe' : ''}`)
 export const kernelReady = () => existsSync(kernelPath())
 
-// 模块状态：会话，正在下载的那一次；几处同时要内核时共用
-let pending: Promise<string> | undefined
-
 /** 有就直接用，没有就下载、核对、解出来 */
-export function ensureKernel(h: FetchBinaryHooks): Promise<string> {
+export async function ensureKernel(h: FetchBinaryHooks): Promise<string> {
   const file = kernelPath()
-  if (existsSync(file)) return Promise.resolve(file)
+  if (existsSync(file)) return file
   const asset = MIHOMO_ASSETS[`${process.platform}-${process.arch}`]
   if (OWN || !asset)
-    return Promise.reject(
-      new Error(t('这个系统（{os}）还没有能用的代理内核', { os: `${process.platform} ${process.arch}` })),
-    )
-  pending ??= mkdir(BIN_DIR, { recursive: true })
-    .then(() => fetchBinary(asset, file, h))
-    .then(() => file)
-    .finally(() => (pending = undefined))
-  return pending
+    throw new Error(t('这个系统（{os}）还没有能用的代理内核', { os: `${process.platform} ${process.arch}` }))
+  await fetchBinary(asset, file, h)
+  return file
 }
 
 export interface CaptureFile extends MsiAsset {

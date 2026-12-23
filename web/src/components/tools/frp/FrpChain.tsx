@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/icon-button'
 import { ChainLink, ChainNode, LinkChain } from '@/components/ui/link-chain'
+import { Progress } from '@/components/ui/progress'
 import { StatusPill, type StatusTone } from '@/components/ui/status-pill'
 import { frpcPill, frpsPill, rdpPill, shortTime } from './frps-view'
 import type { FrpChecks } from './use-frp-checks'
@@ -238,6 +239,7 @@ function ClientNode({ page }: { page: FrpPage }) {
   const on = data.frpc.state === 'running' || data.frpc.state === 'starting'
   // 本机还没有 frpc 时按钮叫「部署客户端」：先下载、核对 frpc 再启动；服务器的「部署」不碰本机（用户 2026-12-11）
   const ready = !!data.packages.find((p) => p.name === 'frpc')?.ready
+  const percent = data.frpc.percent
   return (
     <ChainNode
       icon={Laptop}
@@ -245,7 +247,7 @@ function ClientNode({ page }: { page: FrpPage }) {
       title={t('这台电脑')}
       pill={
         <StatusPill tone={st.tone} spin={data.frpc.state === 'starting'}>
-          {st.label}
+          {percent === undefined ? st.label : percent < 0 ? t('正在下载') : t('正在下载 {n}%', { n: String(percent) })}
         </StatusPill>
       }
       main={`frpc ${data.version}`}
@@ -286,13 +288,27 @@ function ClientNode({ page }: { page: FrpPage }) {
       }
       data-frp-status=""
     >
-      {!on && blocker
-        ? blocker
-        : on
-          ? t('面板退出后 frpc 也停，远程桌面会断开')
-          : ready
-            ? t('点「启动」连上云服务器')
-            : t('还没有 frpc：第一次启动会先下载')}
+      {percent !== undefined ? (
+        <>
+          {t('第一次启动要先下载 frpc，下好会自动连上')}
+          <Progress
+            className="mt-2"
+            value={Math.max(0, percent)}
+            indeterminate={percent < 0}
+            tone="run"
+            size="xs"
+            label={t('下载 frpc')}
+          />
+        </>
+      ) : !on && blocker ? (
+        blocker
+      ) : on ? (
+        t('面板退出后 frpc 也停，远程桌面会断开')
+      ) : ready ? (
+        t('点「启动」连上云服务器')
+      ) : (
+        t('还没有 frpc：第一次启动会先下载')
+      )}
     </ChainNode>
   )
 }
