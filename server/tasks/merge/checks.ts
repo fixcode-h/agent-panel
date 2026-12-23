@@ -6,7 +6,7 @@ import { fixBriefMissing } from '../../../shared/bug/fix-brief.ts'
 import { projectChanges } from '../../exec/file-events.ts'
 import { generatedFile, sinceReview } from '../../exec/review-since.ts'
 import { ownFiles } from '../../own-changes.ts'
-import { keptEditedSince } from './fresh-changes.ts'
+import { editedAfterAccept } from './fresh-changes.ts'
 import { type HandoffInput, handoffMissing, handoffTemplate } from '../../../shared/handoff.ts'
 import {
   reviewGate,
@@ -46,8 +46,9 @@ type Bypass = Omit<ReviewOverrideNote, 'at'>
 /**
  * stop：现在谁也收不了（父对话正在合并、在跑测试），和差什么无关；owed 空的就是都齐了。
  * planMoved：计划里的评审步骤跟着门禁变了（退回进行中），没收成也要存盘
+ * edited：父对话收下以后又改了文件，上次验收不再作数，要它再收一次
  */
-export type WrapCheck = { stop: string } | { owed: WrapOwed[]; bypass?: Bypass; planMoved?: boolean }
+export type WrapCheck = { stop: string } | { owed: WrapOwed[]; bypass?: Bypass; planMoved?: boolean; edited?: boolean }
 
 /** 评审这一项的结论：差什么、放行记录；没再改过文件（covered）、又改了哪些（changed）时计划里的评审步骤要跟着变 */
 interface ReviewCheck {
@@ -78,7 +79,8 @@ export async function checkWrapUp(ctx: MergeCtx, tk: Task, own: boolean, input: 
   // 面板临时目录里的文件不算项目改动（以前被钩子拦下的写入也记进了改动清单，见 exec/file-events.ts）
   const dir = await sc.taskDir(tk)
   const files = projectChanges(tk.changes, dir).map((c) => c.path)
-  const review = await reviewCheck(ctx, tk, own, input)
+  const edited = await editedAgain(tk, dir)
+  const review = await reviewCheck(ctx, tk, own, input, edited)
   const owed: WrapOwed[] = []
   const need = (text: string | false | undefined, more?: Omit<WrapOwed, 'text'>) => {
     if (text) owed.push({ text, ...more })
@@ -129,19 +131,29 @@ export async function checkWrapUp(ctx: MergeCtx, tk: Task, own: boolean, input: 
 
   if (owed.length)
     // 评审完又改了：页面上评审那一步跟着退回进行中，不能门禁说还差、计划里却是完成
-    return { owed, planMoved: !!review.changed && reopenReviewStep(tk, review.changed) }
+    return { owed, planMoved: !!review.changed && reopenReviewStep(tk, review.changed), edited }
   if (review.covered) settleReviewSteps(tk, review.covered)
   // 用户的放行只能用一次：别的都齐了、真的要靠它过门禁时才用掉，不然差一份摘要就得请用户再点一次
   if (review.bypass?.by === 'user') gateDeny(tk, REVIEW_GATE, t('评审门禁'), '', review.bypass.blocked)
-  return { owed, bypass: review.bypass }
+  return { owed, bypass: review.bypass, edited }
 }
+
+/** 父对话收下过，那以后又改了文件（没收下过的不算） */
+const editedAgain = async (tk: Task, dir: string) =>
+  !!tk.mergedAt && (editedSince(tk.messages, tk.mergedAt) || (await editedAfterAccept(tk, dir, tk.mergedAt)))
 
 /**
  * 合回前必须先评审：收尾流程是 改完 → 快速检查 → 评审（计划里的独立步骤） → 按意见改 → 完整测试 → submit_merge，
  * 评审就是一次普通的 spawn_agents，结论从它用 submit_verdict 交的里读（见 shared/review/gate.ts）。
  * 要不要再评看上次评审之后改没改过文件，不看计划换没换（报告 B5）
  */
-async function reviewCheck(ctx: MergeCtx, tk: Task, own: boolean, input: WrapInput): Promise<ReviewCheck> {
+async function reviewCheck(
+  ctx: MergeCtx,
+  tk: Task,
+  own: boolean,
+  input: WrapInput,
+  edited: boolean,
+): Promise<ReviewCheck> {
   const { sc } = ctx
   // 改过文件才要评审：独立分支是 begin_edit 要改文件时才开的，开了就算交付代码；
   // 共用目录看这个对话记下的改动（Git 按差异算，P4 和没有版本管理时按 CLI 报的写文件）。只读排查不用评审。
@@ -149,12 +161,7 @@ async function reviewCheck(ctx: MergeCtx, tk: Task, own: boolean, input: WrapInp
   const idle = !own && !tk.changes.length
   if (idle && !tk.steps.some((s) => s.snapshot)) return {}
   // 合回过一次、之后没再改文件：上次的验收已经覆盖这些改动，不要求为没改代码的一轮再评审（A5）
-  if (
-    tk.mergedAt &&
-    !editedSince(tk.messages, tk.mergedAt) &&
-    !(await keptEditedSince(tk, await sc.taskDir(tk), tk.mergedAt))
-  )
-    return { covered: '上次验收之后没再改过文件，不用再评审' }
+  if (tk.mergedAt && !edited) return { covered: '上次验收之后没再改过文件，不用再评审' }
   // 方案子对话只写用户逐字确认过的文档定稿：定稿本身就是用户审过的，不再要评审步骤（ADR 0095）
   if (tk.child?.design) return {}
   // 全能对话的子对话（shared/parent-modes 的 childReview 是 onRequest）：评审只在用户要时才做，收尾不过评审门禁

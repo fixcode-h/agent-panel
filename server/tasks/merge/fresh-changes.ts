@@ -1,7 +1,7 @@
 import type { Task } from '../../../shared/schema.ts'
-import { taskChanges } from '../../own-changes.ts'
+import { ownFiles, taskChanges } from '../../own-changes.ts'
 import { peekTurnFiles } from '../../turn/changes.ts'
-import { generatedFile, sinceReview } from '../../exec/review-since.ts'
+import { changedSinceAccept, generatedFile, sinceReview } from '../../exec/review-since.ts'
 import type { ChangedSince } from '../../../shared/review/since.ts'
 import { keptEdits, markReview } from '../../turn/keep/since.ts'
 import { isGit } from '../helpers.ts'
@@ -42,13 +42,24 @@ export async function catchUpKept(tk: Task, dir: string): Promise<string> {
 
 /**
  * 上次验收之后又自己动手改过没有。editedSince 看消息：命令改的要到一轮结束才记进去，而 submit_merge 就在这一轮里调用，
- * 验收以后只用 `sed -i` 又改了代码、马上收尾的会被当成没改过。读不出来算改过：接着往下看上次评审，那里会说为什么读不出来
+ * 验收以后只用 `sed -i` 又改了代码、马上收尾的会被当成没改过。git 项目看快照，别的看留底。
+ * 读不出来算改过：接着往下看上次评审，那里会说为什么读不出来
  */
-export const keptEditedSince = (tk: Task, dir: string, at: string) =>
-  keptEdits(tk, dir, at).then(
-    (x) => !!x?.length,
-    () => true,
-  )
+export const editedAfterAccept = (tk: Task, dir: string, at: string): Promise<boolean> =>
+  isGit(dir)
+    .then(async (git) => (git && (await changedSinceAccept(dir, tk))) || !!(await keptEdits(tk, dir, at))?.length)
+    .catch(() => true)
+
+/**
+ * 上次验收之后又用改文件的工具改过没有：一轮结束时看还能不能凭上次验收收口。只认工具调用，不看快照和留底：
+ * 父对话收下以后马上接着在同一个目录里做事，那里面分不清是谁改的，没再改的也会被拦下
+ */
+export const handEditedSince = (tk: Task, dir: string, at: string): boolean => {
+  const later = tk.messages
+    .filter((m) => m.at > at)
+    .map((m) => ({ ...m, turnChanges: undefined, tools: m.tools.filter((x) => !x.failed) }))
+  return [...ownFiles({ messages: later, changes: [] }, dir)].some((f) => !generatedFile(f))
+}
 
 /** 请求收尾的那一刻记个标记。git 项目不记：共用目录里的快照分不清是它改的还是父对话改的，会误拦 */
 export const wrapMark = async (tk: Task, dir: string) =>

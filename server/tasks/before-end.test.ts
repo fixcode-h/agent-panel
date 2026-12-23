@@ -68,6 +68,10 @@ test('计划只剩合回那一步、没列计划但改过文件：该请收尾�
     '',
     '已经合回过',
   )
+  // 没列计划的没有「收尾那步做完了」可看：以前父对话刚收下，同一轮里又被要求再请一次收尾
+  const accepted = { changes: [{ path: 'a.ts', add: 1, del: 0 }], child: { accepted: true } }
+  assert.equal(mergeOwedOf(kid(accepted), false), '', '没列计划、父对话已经收下')
+  assert.equal(mergeOwedOf(kid({ ...accepted, plans: plan('pending') }), false), 'plan-wrap-left', '收下以后又列了新的')
 })
 
 test('预热的进程也装结束前钩子：还没收到用户消息时放行，收到后照常判断', async () => {

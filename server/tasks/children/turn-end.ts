@@ -1,3 +1,4 @@
+import { setChild } from '../../../shared/children/task-child.ts'
 import type { Task } from '../../../shared/schema.ts'
 import { haltedTurn } from '../../../shared/stop-reason.ts'
 import type { TurnInfo } from '../../exec/turn-info.ts'
@@ -20,6 +21,7 @@ import { childReviewOn } from './review-policy.ts'
 import { childCountsOf } from './count.ts'
 import { awaitingAt } from '../awaiting.ts'
 import { letGo } from '../let-stop.ts'
+import { handEditedSince } from '../merge/fresh-changes.ts'
 import { taskLog } from '../log.ts'
 
 /**
@@ -79,7 +81,8 @@ export async function settleChildWorktree(ctx: ChildrenCtx, childId: string, tur
   if (closable(tk) && !halted && !failed) {
     // 诊断流程走到一半的不收：没列计划、临时日志也删干净了的话分支和原分支一样，按完成条件什么都不缺，
     // 用户刚同意根因就被标成完成、删掉目录，父对话以为修好了。用户点「解决」、父对话收下的不经这里或照常收
-    if (tk.child?.accepted || !diagnosisLeft(tk)) {
+    const again = await editedAgain(sc, tk)
+    if (!again && (tk.child?.accepted || !diagnosisLeft(tk))) {
       const { holds } = await advanceChildTo(ctx, childId)
       if (!holds.length) return
     }
@@ -87,6 +90,20 @@ export async function settleChildWorktree(ctx: ChildrenCtx, childId: string, tur
   }
   if (await ctx.drive.nudgePlan(tk, turn)) return
   await reportChild(ctx, childId)
+}
+
+/**
+ * 共用目录的子对话被父对话收下以后又动手改了文件、没再请收尾就停下：上次验收不再作数（清掉标记），照没请收尾的提醒它。
+ * 不看这一眼的话会凭上次验收标完成，又改的没评过、父对话也不知道。独立分支的有没合回去的，git 那边就拦下了
+ */
+async function editedAgain(sc: TasksScope, tk: Task): Promise<boolean> {
+  if (isolated(tk) || !tk.child?.accepted || !tk.mergedAt) return false
+  if (!handEditedSince(tk, await sc.taskDir(tk), tk.mergedAt)) return false
+  await sc.store.edit(tk.id, (now) => {
+    setChild(now, { accepted: undefined })
+    return { child: now.child }
+  })
+  return true
 }
 
 /**
