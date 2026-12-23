@@ -152,7 +152,3 @@ export function pluginMcpItems(
 /** 按项目生效的条目在这个项目里打开了没有 */
 export const itemOn = (item: CapItem, caps: Partial<ProjectCapabilities> | undefined) =>
   item.on ?? (item.scope !== 'project' || !!(item.kind === 'mcp' ? caps?.mcp : caps?.skills)?.includes(item.name))
-
-/** 这个项目实际会带上的：始终、全局、项目自己的都算，按项目的看开关 */
-export const activeItems = (items: CapItem[], caps: Partial<ProjectCapabilities> | undefined) =>
-  items.filter((x) => itemOn(x, caps))

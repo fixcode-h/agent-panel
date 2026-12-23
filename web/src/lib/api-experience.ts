@@ -1,6 +1,5 @@
 import type { ExperienceEdit, ProjectExperience } from '@shared/experience'
 import type { DistillRequest } from '@shared/knowledge/candidate'
-import type { Project } from '@shared/schema'
 import { experienceContract as E } from '@shared/api-contract/experience'
 import { knowledgeContract as K } from '@shared/api-contract/knowledge'
 import type { KnowledgeSkillDraft } from '@shared/knowledge/skill-draft'
@@ -25,13 +24,6 @@ export const experienceApi = {
   hits: (id: string) => call(E.hits, { params: { id } }),
   /** 对话标题栏「立即学经验」：taskId 是顶层对话，学完才回 */
   learnNow: (taskId: string) => call(E.learnNow, { params: { id: taskId }, body: {} }),
-}
-
-/** 收下 / 忽略一条候选的回执：收下的是教训时带上写好的项目（界面换掉项目列表里那一份） */
-export interface CandidateResult {
-  ok: boolean
-  info: string
-  project?: Project
 }
 
 /**

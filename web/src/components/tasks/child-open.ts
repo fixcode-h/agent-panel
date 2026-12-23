@@ -1,5 +1,5 @@
 import { createContext, createElement, useContext, type ReactNode } from 'react'
-import type { Task, ToolUse } from '@shared/schema'
+import type { Task } from '@shared/schema'
 import type { ChildSummary } from './child-line'
 import type { JobTarget } from './JobDialog'
 import type { Letter } from '@/lib/tasks'
@@ -7,9 +7,8 @@ import type { Letter } from '@/lib/tasks'
 /**
  * 面板里的跳转，由父对话的任务页提供：
  * - child：工具条目里点子对话的名字，在右栏打开那个子对话；
- * - runTool：子对话（右栏面板或单独打开）里点「启动工作流」这一行，就地换成那次运行的视图（带返回和输入框）；
  * - runView：运行区里那行「工作流」点了，按运行号打开那次运行的视图。
- * 没有提供时（子对话自己不显示子对话、父对话点运行仍是弹窗口）对应的名字不能点。
+ * 没有提供时（子对话自己不显示子对话）对应的名字不能点。
  * 放在同一个上下文里：任务页的标题栏外面只套一层，不用为了多一个入口再套一层
  */
 export interface PaneNav {
@@ -18,11 +17,9 @@ export interface PaneNav {
   childSummary?: (id: string) => void
   /** 右栏当前打开的子对话：切换下拉用它标出当前项 */
   openChild?: string
-  /** 点「启动工作流」那条工具调用：认回它启动的是第几次运行，打开那次运行的视图 */
-  runTool?: (tool: ToolUse) => void
   /**
-   * 运行区里那行「工作流」点了：按运行号打开这次运行的视图（父对话开右栏，子对话就地换成那次运行的视图）。
-   * 和 runTool 的区别：那个认的是「启动工作流」那条工具调用，这个只要一个运行号（见 web/src/lib/run-row.ts 的 runRow）
+   * 运行区里那行「工作流」点了：按运行号（见 web/src/lib/run-row.ts 的 runRow）打开这次运行的视图，
+   * 父对话开右栏，子对话就地换成那次运行的视图
    */
   runView?: (run: number) => void
   /** runView 的悬停提示：工作流对话里它是切到流程图，不是打开运行页 */
@@ -44,7 +41,6 @@ export const PaneNavCtx = createContext<PaneNav | null>(null)
 
 export const useChildOpen = () => useContext(PaneNavCtx)?.child ?? null
 export const useChildSummaryOpen = () => useContext(PaneNavCtx)?.childSummary ?? null
-export const useRunToolOpen = () => useContext(PaneNavCtx)?.runTool ?? null
 export const useRunViewOpen = () => useContext(PaneNavCtx)?.runView ?? null
 export const useRunViewTip = () => useContext(PaneNavCtx)?.runTip
 export const useJobOpen = () => useContext(PaneNavCtx)?.job ?? null

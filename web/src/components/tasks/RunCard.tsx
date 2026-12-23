@@ -1,18 +1,14 @@
-import { lazy, memo, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { lazy, memo, Suspense, useState, type ReactNode } from 'react'
 import { CircleCheck, CircleX, Loader2, Workflow as WorkflowIcon, X } from 'lucide-react'
-import type { Task, ToolUse } from '@shared/schema'
+import type { Task } from '@shared/schema'
 import { stepMs } from '@shared/task'
 import { topSteps } from '@shared/flow'
-import { api } from '@/lib/api'
 import { useData } from '@/lib/data'
 import { useEscape } from '@/lib/useEscape'
 import { useNow } from '@/lib/useNow'
 import { useStickToBottom } from '@/lib/useStickToBottom'
-import { useTaskStream } from '@/lib/task-stream'
-import { fmtDuration, startedRun } from '@/lib/tasks'
-import { cn } from '@/lib/utils'
+import { fmtDuration } from '@/lib/tasks'
 import { IconButton } from '@/components/ui/icon-button'
-import { Modal, ModalHeader } from '@/components/ui/modal'
 import { FlowStrip, type FlowNode } from '@/components/ui/flow-strip'
 import { StepIcon } from './TaskStatusIcon'
 import { RouteProvider } from './route-context'
@@ -197,7 +193,7 @@ export const RunCard = memo(
 
 /**
  * 这一次运行的内容：主流程每个节点的输出按时间顺排下来，还没开始的节点也列出来，
- * 能看出这次运行还有哪些事。右边面板和对话里打开的窗口用的是同一份，观感和主对话流一致
+ * 能看出这次运行还有哪些事。右栏的运行面板和子对话里的运行视图（RunView）用的是同一份，观感和主对话流一致
  */
 export function RunFlow({ task, run }: { task: Task; run: number }) {
   const { agents } = useData()
@@ -272,83 +268,5 @@ export function RunPanel({
       <RunBody task={task} run={run} tab={tab} onTab={setTab} />
       {footer && <div className="shrink-0 border-t bg-bg px-3 py-3 md:px-4">{footer}</div>}
     </div>
-  )
-}
-
-/**
- * 对话里的「启动工作流」一行点开的窗口：内容和右边这次运行的面板一样（按节点铺开 Agent 的消息、
- * 思考和工具行），但开成窗口，看完关掉就回到对话，不用先挪到右栏
- */
-export function RunDialog({
-  taskId,
-  tool,
-  open,
-  onOpenChange,
-}: {
-  taskId: string
-  /** 这次调用的工具行：用它认回启动的是第几次运行 */
-  tool: ToolUse
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
-  // 工具行拿到的是消息渲染时的任务快照（只有 id）：窗口自己取一次最新的，再跟着推送实时更新
-  const [task, setTask] = useState<Task | null>(null)
-  useEffect(() => {
-    let live = true
-    setTask(null)
-    api
-      .task(taskId)
-      .then((t) => {
-        if (live) setTask(t)
-      })
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [taskId])
-  useTaskStream(taskId, setTask)
-
-  const run = task ? startedRun(task, tool) : undefined
-  const name = run ? task?.runs?.find((r) => r.id === run)?.workflowName || task?.workflowName : ''
-  const state = task && run ? runState(task, run) : 'waiting'
-  const text = (tool.output ?? '').replace(/\s+$/, '')
-  const heading = run ? t('运行 {n}', { n: run }) : t('启动工作流')
-  return (
-    // 和命令行、差异窗口一样用铺满的查看窗口：只看不填，点到外面就关
-    <Modal open={open} onOpenChange={onOpenChange} title={null} size="xl" bare closeOnOutside>
-      <ModalHeader icon={WorkflowIcon} title={heading} meta={name}>
-        {state === 'running' && (
-          <span className="flex shrink-0 items-center gap-1 text-footnote text-accent-text">
-            <Loader2 className="h-3 w-3 animate-spin" />
-            {t('执行中')}
-          </span>
-        )}
-      </ModalHeader>
-      {task === null ? (
-        <p className="mx-auto flex w-full max-w-(--content-w) items-center gap-2 px-4 py-5 text-body text-subtle md:px-6">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {t('正在读取这次运行…')}
-        </p>
-      ) : run ? (
-        <RunFlow task={task} run={run} />
-      ) : (
-        // 没有运行可看（调用失败、还没开始执行）：把原因和这次的输出照原样留着，不换成一句「没有内容」
-        <div className="min-h-0 flex-1 overflow-auto">
-          <div className="mx-auto w-full max-w-(--content-w) px-4 py-5 md:px-6">
-            <p className="mb-2 text-body text-subtle">{t('这次调用没有启动运行。')}</p>
-            {text && (
-              <pre
-                className={cn(
-                  'font-mono text-footnote leading-[1.65] whitespace-pre-wrap [overflow-wrap:anywhere]',
-                  tool.failed ? 'text-danger' : 'text-fg/90',
-                )}
-              >
-                {text}
-              </pre>
-            )}
-          </div>
-        </div>
-      )}
-    </Modal>
   )
 }

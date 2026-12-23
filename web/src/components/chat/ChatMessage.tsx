@@ -56,13 +56,6 @@ export function formatAt(at: string) {
   }
 }
 
-/**
- * 消息操作按钮的样子（和 IconButton size="sm" 一致）：本文件已改用 IconButton，
- * 留着给还在手写按钮的调用方（设计页的对话）
- */
-export const msgAction =
-  'grid h-7 w-7 cursor-pointer place-items-center rounded-md text-subtle transition-colors hover:bg-sel hover:text-fg disabled:cursor-default disabled:opacity-40'
-
 /** 复制按钮：点了显示一下「已复制」 */
 export function CopyButton({
   text,
