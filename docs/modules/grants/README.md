@@ -20,7 +20,7 @@
 | `shared/grants/store.ts`    | `task.grants` 的读写：`grantAllowed`、`addGrant`、`removeGrant`、`grantsBefore`（撤回）、`inheritedGrants`、`pushAnswer`  |
 | `shared/grants/kinds.ts`    | 授权类型注册表：规则键的前缀是哪一种授权、卡片上给不给「本对话不再询问」                                                  |
 | `shared/grants/sources.ts`  | 放行来源怎么显示（小标、完整说法、能不能撤销），按 `GrantVia`                                                             |
-| `shared/allow-rules.ts`     | 从一次请求算规则键（命令按程序和子命令、文件按目录、工具按名字），`ruleText` 给人看的说法                                 |
+| `shared/allow-rules.ts`     | 从一次请求算规则键（命令不分程序、文件按目录、工具按名字），`ruleText` 给人看的说法                                       |
 | `shared/requests/answer.ts` | 用户在卡片上点了以后：勾着允许的记规则，推送授权卡记 `push:remote`                                                        |
 
 ## 数据
@@ -28,6 +28,7 @@
 对话上只有一个字段 `task.grants.rules`，每条 `{ rule, at, from?, denied? }`：
 
 - `rule`：规则键，前缀见 `shared/grants/kinds.ts`（`command:`、`file:`、`tool:`、`plugin:`、`gate:`、`ctool:`、`workflow:start`、`push:remote`）。
+- 比对时文件规则含子目录：放行过 `file:src/`，`src/ui/a.ts` 也不问（`grantAllowed`）；其余的要一字不差。
 - `at`：记下的时间。撤回对话时按它砍：撤回点之后点的授权去掉。迁移来的旧规则没有时间（空串），撤回时按「之后点的」算，重新问。
 - `from: 'parent'`：开子对话时从父对话复制来的。子对话里可以单独撤，不影响父对话；父对话之后新点的不会补给已经开着的子对话。
 - `denied`：记成拒绝的。只有推送授权会记（拒绝过就不再问），不算放行。
@@ -46,7 +47,7 @@
 
 ## 命令卡
 
-用户 2026-12-21 定：命令默认放行，只有 `riskyCommand` 认出来的才弹卡；命令卡一律带「本对话不再询问」，规则键是 `command:*`，勾上就是这个对话里所有命令都不再问。不再按程序 + 子命令分规则（旧版记下的 `command:git status` 这类照旧认）。
+用户 2026-12-21 定：命令默认放行，只有 `riskyCommand` 认出来的才弹卡；命令卡一律带「本对话不再询问」，规则键是 `command:*`，勾上就是这个对话里所有命令都不再问。不再按程序 + 子命令分规则。旧版记下的 `command:git status` 这类对不上现在的键，留在对话里只当记录显示。
 
 ## 边界
 

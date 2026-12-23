@@ -6,8 +6,10 @@ import { t } from './i18n.ts'
  *
  * 命令不再分程序（用户 2026-12-21：「命令勾选就表示当前会话的所有命令不再弹窗」）：以前按程序 + 子命令、串联命令按段记，
  * 带变量、重定向、删除的不给勾选框，结果 for 循环、PowerShell 的查询每次都弹、还没有勾选框。现在每张命令卡都有勾选框，
- * 勾上就是这个对话里所有命令都不再问。删库、泄露凭据这类由危险命令守卫、凭据守卫另外拦（gate:*，默认每次都问）。
- * 复合规则键（换行连起来的几段）是旧版记下的，读的时候照旧按段认。提问、节点确认不走这里
+ * 勾上就是这个对话里所有命令都不再问。勾过也照样拦的只有守卫（gate:*，默认每次都问）：危险命令守卫拦删整个项目、家目录、
+ * 强制推送这类，凭据守卫拦把密钥写进文件；读凭据文件没有守卫拦。
+ * 旧版按程序记的 `command:git status` 已经对不上现在的键，留在对话里只当记录显示，不再放行。
+ * 记下、撤销、比对这些规则在 shared/grants/store.ts。提问、节点确认不走这里
  */
 
 /** 复合规则键里各段之间的分隔（规则键本身不会有换行） */
@@ -22,7 +24,7 @@ export const ALL_COMMANDS = 'command:*'
 /** 命令的规则键：不管是什么命令都是「所有命令」这一类；空命令不给 */
 export const commandRule = (cmd: string): string => (cmd.trim() ? ALL_COMMANDS : '')
 
-/** 文件的规则键：所在目录（以 / 结尾，匹配时含子目录）；只有文件名时按文件本身 */
+/** 文件的规则键：所在目录（以 / 结尾，比对时含子目录，见 store.ts 的 grantAllowed）；只有文件名时按文件本身 */
 export function fileRule(file: string): string {
   const p = file.trim().replace(/\\/g, '/')
   if (!p) return ''
@@ -31,25 +33,6 @@ export function fileRule(file: string): string {
 }
 
 export const toolRule = (name: string) => (name ? `tool:${name}` : '')
-
-/** 请求的规则命中了对话里记下的哪一条：文件规则按目录前缀，其余要一模一样；复合的每段都要命中 */
-export function ruleAllowed(rules: readonly string[], rule: string | undefined): boolean {
-  if (!rule) return false
-  const one = (x: string) => rules.some((r) => r === x || (r.startsWith('file:') && r.endsWith('/') && x.startsWith(r)))
-  return ruleParts(rule).every(one)
-}
-
-/** 记下一条放行规则：复合的每段各记一条，已有的不重复 */
-export const addRule = (rules: readonly string[], rule: string): string[] => [
-  ...rules,
-  ...ruleParts(rule).filter((x, i, a) => !rules.includes(x) && a.indexOf(x) === i),
-]
-
-/** 撤销一条放行规则：复合的每段都撤 */
-export const removeRule = (rules: readonly string[], rule: string): string[] => {
-  const drop = new Set([rule, ...ruleParts(rule)])
-  return rules.filter((r) => !drop.has(r))
-}
 
 /** 规则给人看的说法：按钮「一直允许 …」、自动允许那一行 */
 export function ruleText(rule: string): string {

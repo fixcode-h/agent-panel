@@ -27,6 +27,35 @@ test('放行规则：串联命令按段各记一条、每段都放行过才算�
   assert.deepEqual(grantRules(t), ['command:p4 describe'])
 })
 
+test('放行规则：命令勾一次就是所有命令；文件按目录算、含子目录，名字开头一样的目录和绕出去的路径不算', () => {
+  const t = task()
+  addGrant(t, 'command:*')
+  addGrant(t, 'file:src/')
+  addGrant(t, 'file:C:/Repo/src/')
+  addGrant(t, 'file:README.md')
+  for (const rule of [
+    'command:*',
+    'file:src/',
+    'file:src/components/',
+    'file:src\\components\\ui\\',
+    'file:./src/a/',
+    'file:c:/repo/SRC/ui/',
+    'file:README.md',
+  ])
+    assert.equal(grantAllowed(t, rule), true, rule)
+  for (const rule of [
+    'file:src2/',
+    'file:src/../server/',
+    'file:src/../../etc/',
+    'file:SRC/ui/',
+    'file:C:/Repo/src2/',
+    'file:docs/README.md/',
+    'file:LICENSE',
+    'tool:WebFetch',
+  ])
+    assert.equal(grantAllowed(t, rule), false, rule)
+})
+
 test('撤回：被撤掉那段对话里点的授权去掉，之前点的和父对话带来的保留，没记时间的旧规则重新问', () => {
   const t = task()
   addGrant(t, 'file:src/', { at: '2026-01-01T00:00:00.000Z' })
