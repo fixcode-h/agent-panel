@@ -131,10 +131,11 @@ export interface FileContent {
   eol?: 'lf' | 'crlf'
 }
 
-/** 写文件、新建文件的结果：写完之后的大小 */
+/** 写文件、新建文件的结果：写完之后的大小；untracked 是没记进 P4 时给用户看的一句（文件已经写好，提交前要自己补上） */
 export interface FileWrite {
   path: string
   size: number
+  untracked?: string
 }
 
 /** 一个项目和 git 比的差异；不是 git 仓库或文件没提交过时 git 为 false，用 note 说明原因 */

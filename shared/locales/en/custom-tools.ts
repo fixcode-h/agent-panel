@@ -182,4 +182,6 @@ export const EN_CUSTOM_TOOLS: Record<string, string> = {
   '{info}。{note}': '{info}. {note}',
   '已删除，但没记进 P4，提交前自己在 P4V 里补上：{why}':
     'Deleted, but not recorded in P4. Fix it in P4V before submitting: {why}',
+  '已改名，但没记进 P4，提交前自己在 P4V 里补上：{why}':
+    'Renamed, but not recorded in P4. Fix it in P4V before submitting: {why}',
 }

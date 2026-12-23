@@ -25,7 +25,7 @@ export function McpEditDialog({
       entry={entry}
       data={data}
       clisLabel={t('装进哪些 Agent')}
-      test={api.testProjectMcp}
+      test={(server) => api.testProjectMcp(projectId, server)}
       save={async (server, clis) =>
         onSaved(await api.saveProjectMcp(projectId, entry ? 'update' : 'create', server, clis))
       }

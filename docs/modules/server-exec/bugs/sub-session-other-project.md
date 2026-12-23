@@ -24,14 +24,14 @@ Fork this session into current directory? [y/N] Aborted.
 ## 复现条件
 
 1. 对话在项目目录（`E:\Project\agent-panel`）里跑过几轮，其中派过子任务，子任务各自留下了 Pi 会话（会话文件落在 `~/.pi/agent/sessions/--E--Project-agent-panel--/`，`cwd` 记的是项目目录）。
-2. 对话中途开了独立分支（`begin_edit`），`task.worktree.state = 'active'`，此后每一轮都在 worktree 目录（`C:\Users\17787\.agent-panel\worktrees\<id>`）里执行。
+2. 对话中途开了独立分支（`begin_edit`），`task.worktree.state = 'active'`，此后每一轮都在 worktree 目录（`C:\Users\me\.agent-panel\worktrees\<id>`）里执行。
 3. 再派一个子任务，带 `resume` 接着之前那个子任务的会话，或让那个子任务自己再跑一轮。
 4. Pi 收到 `--session <旧会话 id>`，在当前 cwd（worktree）里按 id 找不到该会话 → 转去全局找 → 找到别的项目的会话 → 打印 `Session found in different project` 并 `promptConfirm` → 非交互模式下读不到回答 → `Aborted.` + `exit(0)`。
 
 命令行可单独复现：
 
 ```bash
-cd "C:/Users/17787/.agent-panel/worktrees/<某任务 id>"
+cd "C:/Users/me/.agent-panel/worktrees/<某任务 id>"
 echo "hi" | pi -p --mode json --session <在主项目目录里开的会话 id>
 # Session found in different project: E:\Project\agent-panel
 # Fork this session into current directory? [y/N] Aborted.

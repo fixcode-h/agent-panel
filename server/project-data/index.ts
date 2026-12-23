@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { t } from '../../shared/i18n.ts'
 import type { Project } from '../../shared/schema.ts'
+import { realOf, realUnder } from '../disk/real-path.ts'
 import { p4Runner } from '../p4-split.ts'
 import { log } from '../log.ts'
 import { DATA_DIR, writeTextAtomic } from '../store.ts'
@@ -62,23 +63,24 @@ export async function projectData(projectId: string, name: string): Promise<Proj
 }
 
 /**
- * 原子写入；在 P4 工作区里按签出规则 edit / add，标着删除又写出来的改记成改动（server/vcs/p4-plan.ts）。
- * P4 出错不挡写入（文件可写时照写），只是没进 changelist：返回原因，调用方带给用户
+ * 写一个文件；在 P4 工作区里按签出规则 edit / add，标着删除又写出来的改记成改动（server/vcs/p4-plan.ts）。
+ * P4 出错不挡写入（文件可写时照写），只是没进 changelist：返回原因，调用方带给用户。
+ * write 是真正落盘的那一步，拿到的是换掉了软链接的位置：要按项目的编码换行写、要留可执行位的自己写，别的用 writeTracked
  */
-export async function writeTracked(file: string, text: string): Promise<string | undefined> {
-  const abs = path.resolve(file)
-  const dir = path.dirname(abs)
-  const vcs = await detectVcs(dir).catch(() => undefined)
+export async function trackWrite(file: string, write: (abs: string) => Promise<void>): Promise<string | undefined> {
+  const want = path.resolve(file)
+  const vcs = await detectVcs(path.dirname(want)).catch(() => undefined)
   if (vcs?.vcs !== 'p4') {
-    await writeTextAtomic(abs, text)
+    await write(await realOf(want))
     return undefined
   }
-  const run = p4Runner(dir, { auto: vcs.root })
+  const abs = await realUnder(vcs.root, want)
+  const run = p4Runner(path.dirname(abs), { auto: vcs.root })
   // 新文件不用先问 P4：写完直接 add，库里已经有的、标着删除的由 p4Open 认出来
   const plan = existsSync(abs) ? await p4WritePlan(run, [abs]) : undefined
   const why = plan ? (plan.error ?? (await p4Open(run, 'edit', plan.edit))) : undefined
   try {
-    await writeTextAtomic(abs, text)
+    await write(abs)
   } catch (e) {
     if (!why) throw e
     // 没签出来的文件是只读的，写不进去多半就是因为这个：两边的原因一起说
@@ -90,6 +92,13 @@ export async function writeTracked(file: string, text: string): Promise<string |
   return failed
 }
 
+/** 同上，原子写入。路径里有软链接的写到它指的文件上：原子写入靠改名，会把链接换成普通文件 */
+export const writeTracked = (file: string, text: string) => trackWrite(file, (abs) => writeTextAtomic(abs, text))
+
 /** 存好了、只是没记进 P4 时给用户看的一句；没有就是空串 */
 export const untrackedText = (why: string | undefined) =>
   why ? t('文件已经写好，但没记进 P4，提交前自己在 P4V 里补上：{why}', { why }) : ''
+
+/** 同上，删掉了、只是没记进 P4 */
+export const undroppedText = (why: string | undefined) =>
+  why ? t('已删除，但没记进 P4，提交前自己在 P4V 里补上：{why}', { why }) : ''

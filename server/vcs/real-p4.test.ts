@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { execSync } from 'node:child_process'
-import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test, { after, afterEach, before } from 'node:test'
 import type { Task } from '../../shared/schema.ts'
@@ -14,6 +14,7 @@ import { trackedFiles } from '../file-index/vcs.ts'
 import { p4AutoOpen, p4AutoOpenIn } from '../hooks/p4-open.ts'
 import { p4ReviewDiff } from '../p4-review-diff.ts'
 import { p4Runner, splitChangelists } from '../p4-split.ts'
+import { createProjectSkill, deleteProjectSkill, writeProjectSkill } from '../projects/skills.ts'
 import { changeStat } from './change-stat.ts'
 import { noP4, startP4, startP4Sample } from './fixtures/real-p4.ts'
 import replies from './fixtures/p4-replies.json' with { type: 'json' }
@@ -266,6 +267,44 @@ test('只改大小写：服务器不分大小写时 P4 记不了，说清楚，�
     await c.stop()
   }
 })
+
+test(
+  '项目技能：没签出的 SKILL.md 改得进去并签出，新建的加进来，删掉的记成删除；技能目录是软链接时记在真实位置',
+  { skip },
+  async () => {
+    const { p4, me, project } = s
+    const body = (d: string) => `---\nname: deploy\ndescription: ${d}\n---\n\n正文\n`
+    const [md, sh] = ['Game/.agents/skills/deploy/SKILL.md', 'Game/.agents/skills/deploy/run.sh']
+    me.submit({ [md]: body('旧的'), [sh]: 'echo 1\n' })
+    // 常见的摆法：Claude Code 的技能目录链到共用的那个
+    mkdirSync(me.at('Game/.claude'), { recursive: true })
+    symlinkSync('../.agents/skills', me.at('Game/.claude/skills'))
+    const save = (repo: string, text: string) => writeProjectSkill(project, repo, 'deploy', text, false)
+    assert.deepEqual(await save('.agents/skills', body('新的')), { dir: '.agents/skills/deploy' })
+    assert.equal(me.read(md).toString(), body('新的'))
+    assert.deepEqual(await createProjectSkill(project, '.claude/skills', 'notes'), { dir: '.claude/skills/notes' })
+    assert.deepEqual(me.opened(), { [md]: 'edit', 'Game/.agents/skills/notes/SKILL.md': 'add' })
+    for (const name of ['deploy', 'notes']) assert.equal(await deleteProjectSkill(project, '.claude/skills', name), '')
+    assert.deepEqual(me.opened(), { [md]: 'delete', [sh]: 'delete' })
+    me.must(['revert', '//...'])
+
+    // 只删链接、不动它指的文件夹
+    rmSync(me.at('Game/.claude/skills'))
+    mkdirSync(me.at('Game/.claude/skills'))
+    symlinkSync('../../.agents/skills/deploy', me.at('Game/.claude/skills/deploy'))
+    assert.equal(await deleteProjectSkill(project, '.claude/skills', 'deploy'), '')
+    assert.deepEqual([existsSync(me.at('Game/.claude/skills/deploy')), existsSync(me.at(md))], [false, true])
+    assert.deepEqual(me.opened(), {})
+
+    // P4 连不上：没签出的照样存得进去（原子写入靠改名），原因带给用户
+    await p4.down()
+    const lost = await save('.agents/skills', body('断线时存的'))
+    assert.match(lost.untracked ?? '', /Connect to server failed/)
+    assert.equal(me.read(md).toString(), body('断线时存的'))
+    assert.match(await deleteProjectSkill(project, '.agents/skills', 'deploy'), /Connect to server failed/)
+    await p4.up()
+  },
+)
 
 test(
   'cherry-pick：已提交的和还没提交的都搬得到另一条分支，目标没有 P4 配置文件时认出工作区并建好；撞上了留冲突标记',

@@ -1,5 +1,5 @@
 import { type ComponentProps, useEffect, useRef, useState } from 'react'
-import { toast } from '@/lib/toast'
+import { toast, toastUntracked } from '@/lib/toast'
 import type { ContentFile, DirLevel, FileTree, NameSearch, SearchMode } from '@shared/files'
 import { api } from '@/lib/api'
 import { type FileBrowser, type FileTreeOps, type LevelState, FileExplorer } from './FileTree'
@@ -20,10 +20,10 @@ interface TreeOpsApi {
     dir: string,
     name: string,
     content?: string,
-  ) => Promise<{ path: string; size: number }>
+  ) => Promise<{ path: string; size: number; untracked?: string }>
   createProjectDir?: (projectId: string, dir: string, name: string) => Promise<{ path: string }>
-  renameProjectFile?: (projectId: string, path: string, name: string) => Promise<{ path: string }>
-  deleteProjectFile?: (projectId: string, path: string) => Promise<{ ok: true }>
+  renameProjectFile?: (projectId: string, path: string, name: string) => Promise<{ path: string; untracked?: string }>
+  deleteProjectFile?: (projectId: string, path: string) => Promise<{ ok: true; untracked?: string }>
 }
 
 /** 相对路径所在的目录，根目录是空字符串 */
@@ -321,6 +321,7 @@ export function useProjectFiles(projectId: string, refreshKey?: string, taskId?:
       ? {
           createFile: async (dir, name, content) => {
             const r = await createProjectFile(projectId, dir, name, content)
+            toastUntracked(r)
             reload(dir)
             return r
           },
@@ -331,11 +332,12 @@ export function useProjectFiles(projectId: string, refreshKey?: string, taskId?:
           },
           rename: async (path, name) => {
             const r = await renameProjectFile(projectId, path, name)
+            toastUntracked(r)
             reload(parentOf(path))
             return r
           },
           remove: async (path) => {
-            await deleteProjectFile(projectId, path)
+            toastUntracked(await deleteProjectFile(projectId, path))
             reload(parentOf(path))
           },
         }

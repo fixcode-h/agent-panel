@@ -22,7 +22,7 @@ import { api } from '@/lib/api'
 import { aiWindowState, analysisRoute, hideAiWindow } from '@/lib/ai-window'
 import { fixHead, fixState } from '@/lib/analysis-report'
 import { useData, useNav, type Route } from '@/lib/data'
-import { toast } from '@/lib/toast'
+import { toast, toastSaved } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { UnifiedDiff } from '@/components/ui/UnifiedDiff'
@@ -232,7 +232,8 @@ export function DiagnosisReport({
       const tried = r.results.filter((x) => fixApplicable(d.fixes[idx[x.index]]))
       const ok = tried.filter((x) => x.ok).length
       const bad = tried.length - ok
-      if (!bad) toast.success(t('已应用 {n} 处修改', { n: ok }))
+      const untracked = r.results.find((x) => x.untracked)?.untracked
+      if (!bad) toastSaved(t('已应用 {n} 处修改', { n: ok }), untracked)
       else if (ok) toast.warning(t('应用了 {ok} 处，{bad} 处没能应用，原因写在各条修复上', { ok, bad }))
       else toast.error(t('一处都没能应用，原因写在各条修复上'))
     } catch (e) {

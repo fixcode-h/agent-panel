@@ -18,6 +18,7 @@ import { outsideScope } from './cli/outside.ts'
 import { McpSaveMode } from '../shared/api-contract/mcp-library.ts'
 import { getSettings } from './settings.ts'
 import { cliSettings } from '../shared/settings.ts'
+import { pageMcp, withStoredSecrets } from './secrets/mcp.ts'
 
 /**
  * 用户装的 MCP 工具（ADR 0104 三期）：在面板里装的存面板自己的库（mcp-library/file.ts），启动 CLI 时带过去；
@@ -497,10 +498,32 @@ export async function testMcp(sv: McpServer, cwd = process.cwd()): Promise<McpTe
 
 /** 请求里的生效方式：只认两个值，别的当没给（保持原来的） */
 const activationOf = (v: unknown): McpActivation | undefined => (v === 'global' || v === 'project' ? v : undefined)
-/** 请求里改之前的条目：读不懂就当没给，只用来认出面板写过的全局配置 */
-const previousOf = (v: unknown): McpServer | undefined => {
+/** 请求里改之前的条目：读不懂、令牌对不上存着的就当没给，只用来认出面板写过的全局配置 */
+const previousOf = (v: unknown, known: McpServer[]): McpServer | undefined => {
   const p = McpServer.safeParse(v)
-  return p.success ? p.data : undefined
+  try {
+    return p.success ? withStoredSecrets(p.data, known) : undefined
+  } catch {
+    // 别处刚换过令牌：界面上那份认不出来，按没给处理，不拦着保存
+    return undefined
+  }
+}
+
+/** 存着的同名条目：面板库里的在前，再是各 CLI 自己配置里的。页面只有令牌的末四位，照它们换回原文 */
+async function storedServers(name: string): Promise<McpServer[]> {
+  const own = managed().map((d) =>
+    readServers(d).then(
+      (all) => all[name],
+      () => undefined,
+    ),
+  )
+  return [(await loadProjectMcp())[name]?.server, ...(await Promise.all(own))].filter((x): x is McpServer => !!x)
+}
+
+/** 页面拿一个条目来测试连接：遮过的令牌换成存着的 */
+export async function testMcpRequest(body: unknown): Promise<McpTestResult> {
+  const sv = parseMcpServer(body)
+  return testMcp(withStoredSecrets(sv, await storedServers(sv.name)))
 }
 
 /** 请求里的 MCP 配置：名字合法、该填的填了 */
@@ -515,7 +538,8 @@ export function parseMcpServer(v: unknown): McpServer {
 
 /** 两个保存接口（/mcp-tools、/project-mcp）共用：核对请求体再存，名字以地址里的为准 */
 export async function saveMcpRequest(name: string, body: any) {
-  const sv = parseMcpServer({ ...body?.server, name })
+  const known = await storedServers(name)
+  const sv = withStoredSecrets(parseMcpServer({ ...body?.server, name }), known)
   const mode = McpSaveMode.safeParse(body?.mode)
   // 不猜：按修改处理会盖掉同名的，按新建处理又会让真的在改的人存不上
   if (!mode.success)
@@ -525,7 +549,7 @@ export async function saveMcpRequest(name: string, body: any) {
   await saveMcpEntry(sv, body.clis ?? [], {
     mode: mode.data,
     activation: activationOf(body.activation),
-    previous: previousOf(body.previous),
+    previous: previousOf(body.previous, known),
   })
 }
 
@@ -541,25 +565,25 @@ export function mcpApi() {
     new Hono()
       .get(
         '/',
-        guard(async (c) => c.json(await mcpOverview())),
+        guard(async (c) => c.json(pageMcp(await mcpOverview()))),
       )
       .post(
         '/test',
-        guard(async (c) => c.json(await testMcp(parseMcpServer(await c.req.json())))),
+        guard(async (c) => c.json(await testMcpRequest(await c.req.json()))),
       )
       // 存进面板库，交给选中的 CLI
       .put(
         '/:name',
         guard(async (c) => {
           await saveMcpRequest(c.req.param('name'), await c.req.json())
-          return c.json(await mcpOverview())
+          return c.json(pageMcp(await mcpOverview()))
         }),
       )
       .delete(
         '/:name',
         guard(async (c) => {
           await deleteMcpEntry(c.req.param('name'))
-          return c.json(await mcpOverview())
+          return c.json(pageMcp(await mcpOverview()))
         }),
       )
       // Agent 自己配置里的条目移到面板库
@@ -567,7 +591,7 @@ export function mcpApi() {
         '/:name/adopt',
         guard(async (c) => {
           await adoptMcpEntry(c.req.param('name'))
-          return c.json(await mcpOverview())
+          return c.json(pageMcp(await mcpOverview()))
         }),
       )
   )

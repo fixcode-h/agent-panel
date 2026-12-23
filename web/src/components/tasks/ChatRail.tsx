@@ -26,7 +26,7 @@ import { componentsSnapshot, subscribeComponents } from '@/lib/appearance'
 import { copyText } from '@/lib/copy-text'
 import { useData } from '@/lib/data'
 import { api } from '@/lib/api'
-import { toast } from '@/lib/toast'
+import { toastSaved } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -199,7 +199,7 @@ function SaveToProject({ code, index, onClose }: { code: ChatCode; index: number
     try {
       const r = await api.saveProjectFile(projectId, dir, name, code.code, overwrite)
       const p = usable.find((x) => x.id === projectId)
-      toast.success(t('已存到「{project}」的 {path}', { project: p?.name ?? '', path: r.path }))
+      toastSaved(t('已存到「{project}」的 {path}', { project: p?.name ?? '', path: r.path }), r.untracked)
       onClose()
     } catch (e) {
       setError((e as Error).message)

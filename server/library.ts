@@ -1,5 +1,18 @@
 import { existsSync } from 'node:fs'
-import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  cp,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises'
 import path from 'node:path'
 import { Hono } from 'hono'
 import { CLIS, getCli, type CliDefinition } from '../shared/clis.ts'
@@ -267,6 +280,16 @@ async function entryOf(cli: string, kind: Kind, name: string, raw: string) {
   return { rel, full }
 }
 
+/**
+ * 面板这份里的文件去掉只读：从 P4 工作区复制来的，没签出的是只读的，这一份归面板管、要能接着改。
+ * 用户把技能链到别处的，那边的文件不动（可能就是 P4 里没签出的）
+ */
+async function unlock(file: string) {
+  const s = await stat(file).catch(() => null)
+  if (!s?.isFile() || s.mode & 0o200) return
+  if (insideDir(await skillRootOf(panelSkillStore()), await skillRootOf(file))) await chmod(file, s.mode | 0o200)
+}
+
 /** 从下向上第一个存在的路径（找不到就返回它自己）；用 lstat 不用 existsSync：后者跟随软链接，断链时报不存在 */
 async function nearestExisting(full: string): Promise<string> {
   let p = full
@@ -336,6 +359,7 @@ export async function writeLibraryEntry(
   const bytes = Buffer.byteLength(content, 'utf8')
   checkSize(bytes)
   await mkdir(path.dirname(e.full), { recursive: true })
+  await unlock(e.full)
   await writeFile(e.full, content, 'utf8')
   clearSlashCache()
   return { path: e.rel, bytes }
@@ -467,6 +491,7 @@ export async function writeLibrary(cli: string, kind: Kind, name: string, conten
   const p = target(cli, kind, name)
   if (create && existsSync(p.file)) throw new Error(t('「{name}」已经有了', { name }))
   await mkdir(path.dirname(p.file), { recursive: true })
+  await unlock(p.file)
   await writeFile(p.file, content, 'utf8')
   clearSlashCache()
 }
@@ -511,8 +536,11 @@ export async function adoptLibrary(cli: string, kind: Kind, name: string, opts: 
     await moveToTrash(kind === 'skill' ? dst.path : dst.file, 'library')
   }
   await mkdir(path.dirname(dst.file), { recursive: true })
-  if (kind === 'skill') await cp(src.path, dst.path, { recursive: true, dereference: true })
-  else await writeFile(dst.file, await convertCommand(src.file, src.d.format, 'md'), 'utf8')
+  if (kind === 'skill') {
+    await cp(src.path, dst.path, { recursive: true, dereference: true })
+    // cp 连只读属性一起带过来
+    for (const e of await readdir(dst.path, { recursive: true })) await unlock(path.join(dst.path, e))
+  } else await writeFile(dst.file, await convertCommand(src.file, src.d.format, 'md'), 'utf8')
   let trash = ''
   if (opts.move)
     trash = await outsideScope(cli, 'library', async () => {

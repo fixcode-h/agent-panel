@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
-import { toast } from '@/lib/toast'
+import { toastSaved } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/segmented'
 
@@ -28,7 +28,7 @@ export function useFileEditing({
   /** 盘上的内容；文件还没读回来时是 undefined */
   content: string | undefined
   /** 保存：force 为 false 时带上打开时的修改时间，被别人改过会抛 409；抛错时把原因显示在标题栏下面 */
-  write: (text: string, force: boolean) => Promise<void>
+  write: (text: string, force: boolean) => Promise<{ untracked?: string }>
   /** 放弃修改后重新读一遍盘上的内容（可能已经被 Agent 改过） */
   reload: () => void
   /** 换了文件时重置（传路径、行号这类能区分一次打开的值） */
@@ -57,10 +57,10 @@ export function useFileEditing({
     setSaving(true)
     setSaveError('')
     try {
-      await write(draft!, force)
+      const { untracked } = await write(draft!, force)
       setDraft(null)
       setConflict(false)
-      toast.success(t('已保存'))
+      toastSaved(t('已保存'), untracked)
     } catch (e) {
       // 被别人改过：不报错，弹确认问要不要覆盖；越界、太大、文件不在了这类错误由后端给原因，原文显示
       if ((e as { status?: number }).status === 409 && !force) setConflict(true)

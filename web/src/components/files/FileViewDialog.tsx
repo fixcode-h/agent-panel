@@ -44,7 +44,7 @@ export type FileView = FileContent & { dir?: string; editable?: boolean }
 export interface FileSource {
   read: (path: string) => Promise<FileView>
   /** 保存；mtime 是打开时读到的修改时间，盘上的对不上时后端回 409。不传这项就只读 */
-  write?: (path: string, content: string, mtime?: string) => Promise<unknown>
+  write?: (path: string, content: string, mtime?: string) => Promise<{ untracked?: string }>
   /** 和 git 比的改动；不传就没有「查看改动」 */
   diff?: (path: string) => Promise<FileDiff>
   /** 图片：给看图浮层的原图地址；空串表示不是图片，按文字读 */
@@ -118,10 +118,11 @@ export function FileViewDialog({
   const ed = useFileEditing({
     content: file?.exists && !file.binary ? file.content : undefined,
     write: async (text, force) => {
-      await write!(file!.path, text, force ? undefined : file!.mtime)
+      const saved = await write!(file!.path, text, force ? undefined : file!.mtime)
       // 保存后重新读一遍：后端可能调整了换行，界面上显示的应该是盘上的真实内容（修改时间也更新，下次保存才不会误报冲突）
       setFile(await source.read(file!.path))
       source.onSaved?.()
+      return saved
     },
     reload: () => target && void load(target.path),
     resetKey: target,
