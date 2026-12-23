@@ -6,8 +6,6 @@ import {
   CircleAlert,
   CircleCheck,
   Download,
-  Eye,
-  EyeOff,
   Loader2,
   Plus,
   PlugZap,
@@ -35,6 +33,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ComboInput, Input, Select } from '@/components/ui/input'
 import { AiFixButton } from '@/components/ui/ai-fix'
+import { ApiKeyField } from './ApiKeyField'
 import { ApiSpeedTest } from './ApiSpeedTest'
 import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -147,7 +146,6 @@ function ApiCard({
   onChange: (p: Partial<ApiConfig>) => void
   onRemove: () => void
 }) {
-  const [show, setShow] = useState(false)
   const [fetching, setFetching] = useState(false)
   const [testing, setTesting] = useState(false)
   const [probe, setProbe] = useState<{ ok: boolean; message: string }>()
@@ -557,31 +555,10 @@ function ApiCard({
                 )}
               </span>
             </label>
-            <label className="flex flex-col gap-1 text-footnote text-subtle sm:col-span-2">
+            <div className="flex flex-col gap-1 text-footnote text-subtle sm:col-span-2">
               {t('密钥')}
-              <span className="flex gap-1.5">
-                <Input
-                  type={show ? 'text' : 'password'}
-                  value={a.apiKey}
-                  onChange={(e) => onChange({ apiKey: e.target.value })}
-                  placeholder="sk-…"
-                  spellCheck={false}
-                  autoComplete="off"
-                  aria-label={t('密钥')}
-                  className="h-9 min-w-0 flex-1 font-mono text-body"
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="h-9 w-9"
-                  aria-label={show ? t('隐藏密钥') : t('显示密钥')}
-                  onClick={() => setShow(!show)}
-                >
-                  {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </Button>
-              </span>
-            </label>
+              <ApiKeyField value={a.apiKey} onChange={(apiKey) => onChange({ apiKey })} />
+            </div>
             {protos.includes('anthropic') && (
               <label className="flex flex-col gap-1 text-footnote text-subtle">
                 {t('密钥的发送方式')}

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Eye, EyeOff } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { Button } from './button'
+import { IconButton } from './icon-button'
 import { Input } from './input'
 
 /**
- * 保密项的输入框（令牌、密钥）和它的编辑状态：插件参数里的 secret（插件接口 18）、账号授权的备用登录信息共用。
+ * 保密项的输入框（令牌、密钥）和它的编辑状态：插件参数里的 secret（插件接口 18）、账号授权的备用登录信息、API 配置的密钥共用。
  * 原文不回到网页：服务端只给「设没设」和末 4 位（不保密的项给原值 value），这里输入新的就是替换，「清除」就是删掉；
  * 不输入时保存不动它（不会因为输入框是空的就把已存的令牌清掉）
  */
@@ -56,14 +58,17 @@ export function useSecretStore(
   }
 }
 
-/** s.label 和 s.placeholder 是已经翻译好的文字 */
+/** s.label 和 s.placeholder 是已经翻译好的文字；reveal：刚输入的能点眼睛核对一遍（已存的原文不在网页上，看不到） */
 export function SecretField({
   s,
   state,
+  reveal,
 }: {
   s: { key: string; label: string; placeholder?: string }
-  state: SecretsState
+  state: Pick<SecretsState, 'hints' | 'patch' | 'edit' | 'clear'>
+  reveal?: boolean
 }) {
+  const [show, setShow] = useState(false)
   const hint = state.hints[s.key]
   const pending = state.patch[s.key]
   const cleared = pending === ''
@@ -77,14 +82,22 @@ export function SecretField({
   return (
     <div className="flex items-center gap-2">
       <Input
-        type="password"
+        type={reveal && show ? 'text' : 'password'}
         autoComplete="off"
+        spellCheck={false}
         aria-label={s.label}
         value={pending ?? ''}
         placeholder={placeholder}
         className="min-w-0 flex-1 font-mono"
         onChange={(e) => state.edit(s.key, e.target.value)}
       />
+      {reveal && !!pending && (
+        <IconButton
+          icon={show ? EyeOff : Eye}
+          label={show ? t('隐藏密钥') : t('显示密钥')}
+          onClick={() => setShow(!show)}
+        />
+      )}
       {hint && !cleared && (
         <Button size="sm" variant="ghost" onClick={() => state.clear(s.key)}>
           {t('清除')}

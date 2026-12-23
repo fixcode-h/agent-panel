@@ -309,6 +309,7 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   await hit(D.memory)
   await hit(D.cleanup)
   await hit(D.imports)
+  await hit(D.version)
   await hit(D.worktrees)
   await hit(D.export, { query: { kinds: 'config' } })
 
@@ -332,6 +333,7 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   await hit(APP.version)
   await hit(APP.releases, { query: { cached: 1 } })
   await hit(APP.installCurrent)
+  await hit(APP.rollbackInfo)
   await hit(APP.interrupted)
   await hit(APP.restartInterrupted)
 

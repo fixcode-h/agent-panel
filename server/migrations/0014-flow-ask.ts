@@ -3,6 +3,7 @@ import path from 'node:path'
 import { liftFlowAsk } from '../../shared/migrations/flow-ask.ts'
 import { MSG_JSONL, appendMessageLines } from '../tasks/messages-file.ts'
 import { taskDirsIn } from './lift-tasks.ts'
+import { t } from '../../shared/i18n.ts'
 import type { Migration } from './index.ts'
 
 /**
@@ -13,6 +14,7 @@ import type { Migration } from './index.ts'
 export const flowAsk: Migration = {
   version: 14,
   name: 'flow-ask',
+  older: () => t('工作流里「待你决定」的提问：旧版本只当普通消息显示，不能在卡片上回答'),
   async run(ctx) {
     let n = 0
     for (const dir of await taskDirsIn(path.join(ctx.dataDir, 'tasks'))) {

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { setAgentAliases, type Agent } from '../shared/schema.ts'
-import { dataPath, writeJsonAtomic } from './store.ts'
+import { dataPath, onReset, writeJsonAtomic } from './store.ts'
 
 /**
  * 被删掉的角色 id → 该转到的角色 id（合并掉的内置角色删掉后登记在这里）。
@@ -13,6 +13,7 @@ const FILE = dataPath('config/agent-aliases.json')
 let current: Record<string, string> = {} // 模块状态：配置副本，重启时重读
 
 export function loadAgentAliases() {
+  current = {}
   try {
     const raw = JSON.parse(readFileSync(FILE, 'utf8')) as unknown
     if (raw && typeof raw === 'object' && !Array.isArray(raw))
@@ -25,6 +26,8 @@ export function loadAgentAliases() {
   }
   setAgentAliases(current)
 }
+// 数据整份换掉（导入、还原备份）后重新读：改写旧 id 的那张表是全局的，不重装就还按换下来的那份改
+onReset(loadAgentAliases)
 
 /** 登记新删掉的角色；以前登记过、指向这次被删掉的角色的，一起改指到新的目标，不会转到一个已经不存在的 id */
 export async function addAgentAliases(map: Record<string, string>) {

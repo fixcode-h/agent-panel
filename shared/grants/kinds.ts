@@ -49,10 +49,11 @@ export const CHERRY_PICK_RULE = 'cherry-pick:start'
 export const gateRule = (gate: string) => (gate.trim() ? `gate:${gate.trim()}` : '')
 
 /**
- * 默认不给「本对话不再询问」的门禁：拦的是删库、泄露凭据这类一次就收不回的事，每次都该让人看一眼。
+ * 默认不给「本对话不再询问」的门禁：拦的是删库、泄露凭据这类一次就收不回的事，每次都该让人看一眼；
+ * 面板接口的放行一直开着，Agent 就能自己把后面的授权卡都点掉。
  * 用户在设置里可以打开（用户的指令优先，ADR 0070）
  */
-const RISKY_GATES = new Set(['danger-guard', 'secret-guard']) // 模块状态：常量，加载后不改
+const RISKY_GATES = new Set(['danger-guard', 'secret-guard', 'panel-port-guard']) // 模块状态：常量，加载后不改
 
 const BASE: GrantKind[] = [
   {

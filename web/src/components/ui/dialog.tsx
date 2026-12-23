@@ -24,6 +24,7 @@ export function ConfirmDialog({
   onOpenChange,
   blocked,
   extra,
+  confirmDisabled,
   resizeKey,
 }: {
   open: boolean
@@ -37,6 +38,8 @@ export function ConfirmDialog({
   blocked?: string
   /** 说明下面的额外内容，例如「以后不再提醒」 */
   extra?: React.ReactNode
+  /** extra 里还有没选的、没读到的：确认按钮留着但先点不了 */
+  confirmDisabled?: boolean
   /** 尺寸记忆的键：默认按「confirm + 标题」区分，同名确认框要各记各的时传它 */
   resizeKey?: string
 }) {
@@ -83,7 +86,7 @@ export function ConfirmDialog({
               {blocked ? t('知道了') : t('取消')}
             </Button>
             {!blocked && (
-              <Button variant="danger" disabled={pending} onClick={confirm}>
+              <Button variant="danger" disabled={pending || confirmDisabled} onClick={confirm}>
                 {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {confirmText}
               </Button>

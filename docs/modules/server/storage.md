@@ -57,15 +57,18 @@
 ## 数据版本号与一次性迁移（ADR 0060）
 
 - 数据目录的 `data-version.json` 记着数据是第几版；`server/index.ts` 在 `ensureDataDir()` 之后调 `runMigrations()`（`server/migrations/index.ts`），依次跑版本号更大的迁移，每跑完一个写回。数据导入（`server/data.ts` 的 `/import`）换上备份后从最低升级起点（`MIN_DATA_VERSION`）重跑一遍，迁移没成就整个换回原来的数据。新装（没有版本文件、也没有设置 / 项目 / 对话）直接记成最新版本。
-- 新迁移：建 `server/migrations/<四位版本号>-<名字>.ts`，导出 `{ version, name, run(ctx) }` 并登记进 `MIGRATIONS`。必须幂等；改文件前 `ctx.backup(file)`，旧文件不要了用 `ctx.moveToBackup(file)`，都落在 `backup/<NNNN>-<名字>/<相对路径>`，只留最近 3 个版本的目录。一个迁移失败：版本号停在它前面，面板照常启动，下次再试。
+- 新迁移：建 `server/migrations/<四位版本号>-<名字>.ts`，导出 `{ version, name, older, run(ctx) }` 并登记进 `MIGRATIONS`。必须幂等；`older` 写一句「不认识这一版的旧程序会看不到什么」，退回确认框和页面提示直接用它；要改的文件不在 `SNAPSHOT_PATHS`（`server/backup/snapshot.ts`）里就加进去，否则退回时换不回去。改文件前照样 `ctx.backup(file)` / `ctx.moveToBackup(file)`，整份备份管不到的才真的落在 `backup/<NNNN>-<名字>/`，只留最近 3 个版本的目录。一个迁移失败：版本号停在它前面，面板照常启动，下次再试。
+- 升级前的整份备份 `backup/data-v<版本>-<时间>/`：`snapshot.json`（数据版本、时间、面板版本、`done`）、当时的 `data-version.json`、`files/<相对路径>.gz`。先写 `.part` 再改名，只有完整的才算数。留最近 5 份、合计最多 2 GB。
+- 退回旧版本：`server/update/data-choice.ts` 认出那个包读得到第几版数据，`server/backup/restore.ts` 的 `dataGap` 算出会缺什么、有没有能用的备份，用户选「只换程序」或「连数据一起」。换程序文件在 `server/update/program-files.ts`，顺序和失败时怎么换回在 `replace.ts`。数据比程序新时 `GET /api/data/version` 带 `newer`，页面顶部由 `web/src/components/layout/DataVersionBanner.tsx` 提示。
 - 最低升级起点 v0.29.150（数据版本 13，用户 2026-12-10 定）：0001–0013 已删，`runMigrations` 对更老的数据（含没有版本文件但有数据的）返回 `tooOld`，启动时提示先装 v0.29.150（`UPGRADE_FROM`）启动一次。现有迁移从 `0014-flow-ask` 起；遍历任务目录的 `taskDirsIn` 在 `lift-tasks.ts`。
-- 回归：`server/migrations/migrations.test.ts`。
+- 回归：`server/migrations/migrations.test.ts`、`server/update/data-choice.test.ts`（跨过一次数据升级再退回，走真的迁移、备份和换程序）。
 
 ## 导入导出备份
 
-- **导入**（`server/backup/import.ts`）不先删：一次导入一个目录 `backup/import-<时间>/`，备份先整份写进里面的 `.new/` 并逐个核对，再逐类改名——现有的挪进这个目录（相对路径不变），`.new/` 里的换上去，最后跑迁移。只换备份里带的几类；旧数据就留在这个目录里，只留最近 3 份，设置 →「数据」→「迁移」列出位置。
+- **导入**（`server/backup/import.ts`）不先删：一次导入一个目录 `backup/import-<时间>/`，备份先整份写进里面的 `.new/` 并逐个核对，再逐类改名——现有的挪进这个目录（相对路径不变），`.new/` 里的换上去，最后跑迁移。只换备份里带的几类；旧数据就留在这个目录里，只留最近 3 份，设置 →「数据」→「迁移」列出位置，可以「换回这份」（`restoreKept`：复制过去、不直接挪，换到一半出错时留着的那份还在）。还原升级前的备份、把换下来的数据换回来也走这一套（`swapData`），`import.json` 的 `why` 记是哪一种；同一时间只换一份（`lockData`）。还留着换下来的数据时，启动时的附件清理（`cleanupUploads`）不删那之前传的附件（`lastSwap`），那份里的对话可能还在用。
+- 换数据不重启面板：内存里留着数据目录里某个文件的副本的模块，都要用 `store.ts` 的 `onReset` 登记怎么丢掉，否则换上之后照旧按老的那份走、下一次保存还会把它写回去（`server/backup/caches.test.ts`）。
 - 做到哪一步记在目录里的 `import.json`（`staging` → `swapping` → `done`）。任何一步失败都倒着改名换回来，`data-version.json` 也一起换回；改名被占用时先重试（`server/disk/busy-retry.ts`）。面板在换到一半时退出，由 `server/index.ts` 在跑迁移之前调的 `recoverImports()` 换回来，界面提示一次（`web/src/components/settings/ImportNotice.tsx`）。还是换不回来就留着标记、说清旧数据在哪、下次启动再试，这期间不让再导入。
-- `backup/` 里还有迁移留的 `<NNNN>-<名字>/`，两边各清各的，按目录名分开。
+- `backup/` 里还有迁移留的 `<NNNN>-<名字>/` 和升级前的整份备份 `data-v…/`，各清各的，按目录名分开。
 - **导出**（`server/backup/export-size.ts`）是一整个 JSON 字符串，V8 一个字符串最多约 5 亿字符（换算成原始数据约 384 MB）：读文件之前先按大小算，装不下回 413，说清楚分几次导出或直接复制数据目录。
 - 导出的备份带着数据版本（`dataVersion`，2026-12-23 起）。**比最低升级起点还旧的备份在动数据之前就拒绝**（`server/backup/version.ts` 的 `tooOldBackup`）：有 `dataVersion` 直接比；以前导出的没写，按「新格式里不可能出现」的痕迹认（`tasks/tasks.json`、`tasks/items/`、只有 `.messages.json` 没有 JSONL 的对话、平铺在任务记录上的旧字段、工作流的 `stages`、测试步骤的 `runInParent`），宁可漏认也不误拦。提示另外下载 v0.29.150、用空的数据目录（`AGENT_PANEL_DATA`）启动，在那里导入、重新导出：直接装回旧版会让它读写现在的数据，新字段被剥掉。提升最低升级起点时，把新删掉的迁移对应的痕迹补进去。
 - 回归：`server/backup/import.test.ts`。

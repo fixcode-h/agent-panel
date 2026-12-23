@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { readJson, writeJsonAtomic } from '../store.ts'
+import { t } from '../../shared/i18n.ts'
 import type { Migration } from './index.ts'
 
 /**
@@ -32,6 +33,7 @@ export function liftImageSettings(s: Record<string, unknown>): string[] {
 export const imageSettingsToPlugins: Migration = {
   version: 18,
   name: 'image-settings-to-plugins',
+  older: () => t('生图设置和原画还原的门槛：旧版本按默认值'),
   async run(ctx) {
     const file = path.join(ctx.dataDir, 'settings.json')
     const s = (await readJson(file).catch(() => undefined)) as Record<string, unknown> | undefined

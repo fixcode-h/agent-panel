@@ -48,6 +48,7 @@ import { invalidateModels, pickPiBuiltin, piBuiltinModels } from './models.ts'
 import { log } from './log.ts'
 import { getSettings, updateSettings } from './settings.ts'
 import { detectApis } from './cli/api-detect.ts'
+import { pageDetected, storedKey } from './secrets/settings.ts'
 import { mergedModelCatalog } from './cli/model-catalog-store.ts'
 import { parseToml } from './mcp-store.ts'
 import { dataPath, inDataDir, writeJsonAtomic, readJson } from './store.ts'
@@ -1233,7 +1234,7 @@ export function accountsApi() {
       // 各个 CLI 自己配置里识别到的 API，页面确认后存进全局 API 列表
       .get(
         '/detected-apis',
-        guard(async (c) => c.json(await detectApis())),
+        guard(async (c) => c.json(pageDetected(await detectApis()))),
       )
       // 把某个 API 当前的设置写进正在用它的 CLI 配置文件（设置页的「一键更新」）
       .post(
@@ -1261,7 +1262,7 @@ export function accountsApi() {
         guard(async (c) => {
           const p = accountsContract.apiModels.body.safeParse(await c.req.json())
           if (!p.success) return c.json({ error: z.prettifyError(p.error) }, 400)
-          return c.json({ models: await fetchApiModels(p.data) })
+          return c.json({ models: await fetchApiModels(await storedKey(p.data)) })
         }),
       )
       // 用一个模型真的跑一次最小请求，确认这个模型是通的（设置页「测试连接」选了模型时走这里）
@@ -1270,7 +1271,7 @@ export function accountsApi() {
         guard(async (c) => {
           const p = accountsContract.apiProbe.body.safeParse(await c.req.json())
           if (!p.success) return c.json({ error: z.prettifyError(p.error) }, 400)
-          return c.json(await probeApiModel(p.data))
+          return c.json(await probeApiModel(await storedKey(p.data)))
         }),
       )
       // 查 API 账户余额（在服务端请求：密钥不发给页面里的第三方地址，也不受跨域限制）
@@ -1279,7 +1280,7 @@ export function accountsApi() {
         guard(async (c) => {
           const p = accountsContract.apiBalance.body.safeParse(await c.req.json())
           if (!p.success) return c.json({ error: z.prettifyError(p.error) }, 400)
-          return c.json(await fetchApiBalance(p.data))
+          return c.json(await fetchApiBalance(await storedKey(p.data)))
         }),
       )
       .post(

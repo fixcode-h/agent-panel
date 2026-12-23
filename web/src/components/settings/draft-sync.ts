@@ -1,5 +1,6 @@
 import { Settings } from '@shared/schema'
 import { diffPatch, mergePatch, sameValue, type SettingsPatch } from '@shared/setting-fields/patch'
+import { knownSecret, mapSecrets, maskSecret } from '@shared/setting-fields/secrets'
 import { draftValue, toSettingsDraft, type SettingsDraft } from '@/components/settings/settings-value'
 
 /**
@@ -69,9 +70,20 @@ function follow(from: unknown, to: unknown, mark: unknown, cur: unknown): [mark:
   return [to, sameValue(mark, cur) ? to : cur]
 }
 
+/**
+ * 服务端回来的密钥只有末四位：这个窗口里刚填的那把还认得出，就接着显示填的原文。
+ * 换成遮过的话，自动保存一回来输入框就变了，正在往后面敲的字会接在圆点后面；关掉设置再打开就只剩末四位
+ */
+const keepTyped = (server: Settings, typed: Settings): Settings =>
+  mapSecrets(server, (v, at) => {
+    const raw = knownSecret(typed, v, at)
+    return raw && maskSecret(raw) === v ? raw : v
+  })
+
 /** 设置变成了 server（别处改的） */
-export function adopt(f: FormState, server: Settings): FormState {
-  if (f.server === server) return f
+export function adopt(f: FormState, next: Settings): FormState {
+  if (f.server === next) return f
+  const server = keepTyped(next, f.server)
   const [from, to] = [toSettingsDraft(f.server), toSettingsDraft(server)]
   if (sameValue(from, to)) return { ...f, server }
   const [mark, cur] = follow(from, to, f.mark, f.cur) as [SettingsDraft, SettingsDraft]

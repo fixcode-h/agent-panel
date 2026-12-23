@@ -12,10 +12,11 @@ test('规则键按前缀归类，用户钩子合成一类', () => {
   assert.equal(gateRule(' '), '')
 })
 
-test('默认都给，删库和凭据两个门禁默认不给；设置里改过的按设置', () => {
+test('默认都给，删库、凭据、面板接口这几个门禁默认不给；设置里改过的按设置', () => {
   assert.equal(rememberOn('gate:read-only-guard', {}), true)
   assert.equal(rememberOn('gate:danger-guard', {}), false)
   assert.equal(rememberOn('gate:secret-guard', undefined), false)
+  assert.equal(rememberOn('gate:panel-port-guard', {}), false)
   assert.equal(rememberOn('gate:danger-guard', { 'gate:danger-guard': true }), true)
   assert.equal(rememberOn('command:npm test', { command: false }), false)
   assert.equal(rememberOn(undefined, {}), false)

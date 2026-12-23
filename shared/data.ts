@@ -192,15 +192,63 @@ export const DataUsage = z.object({
 export type DataUsage = z.infer<typeof DataUsage>
 
 /**
- * 导入备份留下的记录（server/backup/import.ts）：kept 是换下来的旧数据留在哪；
- * recovered 是上次导入没做完面板就退出了、启动时已经换回原样（提示一次）；stuck 是还没能换回来，旧数据仍在 dir 里
+ * 数据为什么被整份换掉：导入备份；退回旧版本时连数据一起还原到升级前；
+ * 数据比程序新时在提示里点了还原；把以前换下来的那份换回来
+ */
+export const SWAP_WHY = ['import', 'rollback', 'restore', 'back'] as const
+export type SwapWhy = (typeof SWAP_WHY)[number]
+
+/**
+ * 整份换数据留下的记录（server/backup/import.ts）：kept 是换下来的旧数据留在哪；
+ * recovered 是上次没换完面板就退出了、启动时已经换回原样（提示一次）；stuck 是还没能换回来，旧数据仍在 dir 里
  */
 export const ImportRecord = z.object({
   dir: z.string(),
   at: z.string(),
   kinds: z.array(z.string()),
   state: z.enum(['kept', 'recovered', 'stuck']),
+  why: z.enum(SWAP_WHY),
   /** stuck 时没能换回来的原因 */
   error: z.string().optional(),
 })
 export type ImportRecord = z.infer<typeof ImportRecord>
+
+/** 数据升级前留的整份备份（server/backup/snapshot.ts）里，退回时能用的那一份 */
+export const SnapshotInfo = z.object({
+  id: z.string(),
+  /** 什么时候留的：这之后的改动和新对话不在里面 */
+  at: z.string(),
+  dataVersion: z.number().int(),
+  /** 哪个面板版本升级数据时留的 */
+  app: z.string(),
+  /** 压缩后占多少 */
+  stored: z.number(),
+})
+export type SnapshotInfo = z.infer<typeof SnapshotInfo>
+
+/** 只认得到某一版数据的程序用现在这份数据会怎样；认得全的没有这一段 */
+export const DataGap = z.object({
+  /** 数据现在是第几版 */
+  current: z.number().int(),
+  /** 那个程序认得到第几版；老包认不出来的没有 */
+  reads: z.number().int().optional(),
+  /** 会看不到什么、哪里要重来，一条一句，新的在前 */
+  lost: z.array(z.string()),
+  /** 能还原的备份；没有时 noBackup 写明原因 */
+  backup: SnapshotInfo.optional(),
+  noBackup: z.string().optional(),
+})
+export type DataGap = z.infer<typeof DataGap>
+
+/** 现在的数据和正在跑的面板对不对得上 */
+export const DataVersionState = z.object({
+  /** 数据是第几版、这个面板认得到第几版 */
+  version: z.number().int(),
+  program: z.number().int(),
+  /** 数据比程序新：把数据升上去的那个面板版本（不知道时为空）和会缺什么 */
+  newer: DataGap.extend({ app: z.string().optional() }).optional(),
+  /** 现有的升级前备份，新的在前；都在 dir 下 */
+  backups: z.array(SnapshotInfo),
+  dir: z.string(),
+})
+export type DataVersionState = z.infer<typeof DataVersionState>

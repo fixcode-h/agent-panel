@@ -47,6 +47,7 @@ import { createSlots } from './slot.ts'
 import { worktreeStatus } from '../exec/worktree-status.ts'
 import { mkdir } from 'node:fs/promises'
 import { cleanupUploads, removeUploads, uploadDirOf } from '../uploads.ts'
+import { lastSwap } from '../backup/import.ts'
 import path from 'node:path'
 import { log } from '../log.ts'
 import { suggestTitle, titleInput } from './title.ts'
@@ -845,6 +846,7 @@ export function tasksApi(deps: {
       const all = await store.list()
       await cleanupUploads(new Set(all.flatMap((t) => [...uploadDirs(t)])), {
         keepNames: new Set(all.flatMap((t) => [...uploadNames(t)])),
+        keepBefore: await lastSwap(),
       })
     },
     /**

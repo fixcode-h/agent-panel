@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { t } from '../../shared/i18n.ts'
 import type { Migration } from './index.ts'
 
 /**
@@ -23,6 +24,7 @@ export function timesToRules(old: unknown): Record<string, Record<string, { runs
 export const commandTimesToRules: Migration = {
   version: 20,
   name: 'command-times-to-rules',
+  older: () => t('「命令在哪跑」学到的记录和你固定的选择：旧版本从头学'),
   async run(ctx) {
     const from = path.join(ctx.dataDir, 'command-times.json')
     const to = path.join(ctx.dataDir, 'command-rules.json')

@@ -1,4 +1,5 @@
 import { liftTaskFiles } from './lift-tasks.ts'
+import { t } from '../../shared/i18n.ts'
 import type { Migration } from './index.ts'
 
 /**
@@ -37,6 +38,7 @@ export function liftWaitAfter(raw: Record<string, unknown>, titles: Map<string, 
 export const waitAfterWatch: Migration = {
   version: 16,
   name: 'wait-after-watch',
+  older: () => t('子对话之间的先后等待：旧版本不认，排队的子对话不会自己开始'),
   async run(ctx) {
     // 第一遍只记标题（返回 false 不写盘），第二遍转换
     const titles = new Map<string, string>()

@@ -1,4 +1,5 @@
 /** 面板自己的版本和 GitHub Releases 上的包：设置里「版本更新」用，服务端共用 */
+import type { DataGap } from './data.ts'
 
 export const REPO = 'fixcode-h/agent-panel'
 
@@ -80,7 +81,8 @@ export interface InterruptedTasks {
 export interface AppUpdateJob {
   id: string
   tag: string
-  status: 'running' | 'done' | 'failed'
+  /** confirm：下载好的旧版本读不全现在的数据，停下来等用户在 pkg 上确认（确认后按本地安装包接着装） */
+  status: 'running' | 'done' | 'failed' | 'confirm'
   /** 当前阶段的说明 */
   phase: string
   received: number
@@ -94,6 +96,17 @@ export interface AppUpdateJob {
   source?: string
   /** 已经放弃的来源和原因，按尝试顺序 */
   attempts?: { source: string; error: string }[]
+  /** status 是 confirm 时：等确认的那个包，和它读不了哪些数据 */
+  pkg?: LocalPackageInfo
+}
+
+/** 换成读不全现在这份数据的旧版本时：keep 只换程序、数据留在现在的样子；restore 连数据一起回到升级前 */
+export type DataChoice = 'keep' | 'restore'
+
+/** 能退回哪个版本（没有时为空），和它读不了哪些数据 */
+export interface RollbackInfo {
+  version: string
+  data?: DataGap
 }
 
 /** 收下并检查过的本地安装包：页面拿它请用户确认，再按 id 安装 */
@@ -102,6 +115,8 @@ export interface LocalPackageInfo {
   version: string
   /** 包对应的系统（win / mac / linux）；早期不分平台的通用包为空 */
   os: string
+  /** 这个版本读不全现在的数据（装的是旧版本）：确认框要写明会看不到什么、给出选择 */
+  data?: DataGap
 }
 
 /**

@@ -9,6 +9,8 @@ import { EN_MCP } from './en/mcp.ts'
 import { EN_MCP_EXTERNAL } from './en/mcp-external.ts'
 import { EN_MCP_CATALOG } from './en/mcp-catalog.ts'
 import { EN_AGENT_TOOLS } from './en/agent-tools.ts'
+import { EN_DATA_VERSION } from './en/data-version.ts'
+import { EN_PANEL_ACCESS } from './en/panel-access.ts'
 import { EN_PROJECT_SKILLS } from './en/project-skills.ts'
 import { EN_AGENT_SKILLS } from './en/agent-skills.ts'
 import { EN_MOUNTS } from './en/mounts.ts'
@@ -167,6 +169,8 @@ export const EN: Record<string, string> = {
   ...EN_MCP_EXTERNAL,
   ...EN_MCP_CATALOG,
   ...EN_AGENT_TOOLS,
+  ...EN_DATA_VERSION,
+  ...EN_PANEL_ACCESS,
   ...EN_PROJECT_SKILLS,
   ...EN_AGENT_SKILLS,
   ...EN_MOUNTS,

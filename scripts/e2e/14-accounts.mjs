@@ -204,6 +204,13 @@ await runShard('账号和 API', async (api) => {
     await assert.rejects(call('POST', '/accounts/api-balance', { name: '中转 A', apiKey: 'sk-test' }), /不支持余额查询/)
     await assert.rejects(call('POST', '/accounts/api-balance', { apiKey: 'sk-test' }), /at name/)
     await assert.rejects(call('POST', '/accounts/api-balance', { name: 'DeepSeek', apiKey: '' }), /先填密钥/)
+    // 设置接口的密钥只给末四位：页面拿着它测试连接，服务端换成存着的那把去请求
+    await call('PATCH', '/settings', {
+      apis: [{ id: 'probe', name: 'OpenAI', baseUrl: apiBase, apiKey: 'sk-test' }],
+    })
+    const [shownApi] = (await call('GET', '/settings')).apis
+    assert.equal(shownApi.apiKey, '••••', '页面拿不到原文')
+    assert.deepEqual((await call('POST', '/accounts/api-models', shownApi)).models, ['m-a', 'm-b'])
     closeApiSrv()
     const apis = [
       {
@@ -232,6 +239,10 @@ await runShard('账号和 API', async (api) => {
       '/settings',
       withAuth({ apis, clis: { codex: { authMode: 'api', apiId: 'ap1' }, claude: { authMode: 'api', apiId: 'ap2' } } }),
     )
+    // 设置页改别的项：列表整个交回去、密钥是遮过的，下面两轮对话带给 CLI 的仍要是原来那把
+    const shownApis = (await call('GET', '/settings')).apis
+    assert.ok(!JSON.stringify(shownApis).includes('sk-relay'), '页面拿不到原文')
+    await call('PATCH', '/settings', { apis: shownApis.map((a) => ({ ...a, maxConcurrent: 5 })) })
     const cm = await call('GET', '/clis/codex/models?refresh=1')
     assert.deepEqual(
       [cm.auth, cm.from, cm.models.map((m) => m.id), cm.models[0].isDefault],
@@ -305,6 +316,8 @@ await runShard('账号和 API', async (api) => {
       label: '第一个对话的 CLI 启动',
     })
     const qb = await slowChat('并发上限 B')
+    // 机器忙时后建的 C 可能先准备好、排到 B 前面：等 B 排上再建 C，下面才能断言先后
+    await waitFor(async () => (await call('GET', `/tasks/${qb.id}`)).apiWait, { label: '第二个对话排队等 API' })
     const qc = await slowChat('并发上限 C')
     const queued = await waitFor(
       async () => {

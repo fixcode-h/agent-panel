@@ -10,7 +10,7 @@ import {
   type CommandVerdict,
 } from '../../shared/command-rules/index.ts'
 import { commandKey, runSegments } from '../../shared/command-scope.ts'
-import { DATA_DIR } from '../store.ts'
+import { DATA_DIR, onReset } from '../store.ts'
 import { log } from '../log.ts'
 
 /**
@@ -26,6 +26,12 @@ const FILE = () => path.join(process.env.AGENT_PANEL_DATA ?? DATA_DIR, 'command-
 type Data = Record<string, Record<string, CommandRule>>
 let data: Data | null = null // 模块状态：会话，跟着进程或连接一起没
 let timer: ReturnType<typeof setTimeout> | null = null
+// 整份数据被换掉（还原升级前的备份）：读过的不作数，攒着没写的也不写了，免得盖掉刚换上的
+onReset(() => {
+  if (timer) clearTimeout(timer)
+  timer = null
+  data = null
+})
 
 function load() {
   if (data) return data

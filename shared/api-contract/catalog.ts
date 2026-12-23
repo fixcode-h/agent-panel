@@ -31,6 +31,7 @@ const NoContent = z.void()
 const ProjectCategoryRow = ProjectCategory.extend({ builtin: z.boolean() })
 
 export const catalogContract = {
+  /** 密钥（API 的密钥、环境变量里的令牌）只给末四位，改的时候没动过的原样交回来就行（shared/setting-fields/secrets.ts） */
   settings: endpoint({ method: 'GET', path: '/settings', res: Settings }),
   /**
    * 改设置：只带改动的字段，服务端合进最新的一份再校验、落盘，返回合好的整份；同时来的几次一个接一个合，都留得下。
