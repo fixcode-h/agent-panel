@@ -5,33 +5,28 @@
  */
 import type { McpOverview, McpServer } from '../../shared/library.ts'
 import type { ProjectMcpDetected } from '../../shared/projects/mcp.ts'
+import { t } from '../../shared/i18n.ts'
 import { hasMask, isMasked, knownValue, maskSecret } from '../../shared/setting-fields/secrets.ts'
-import { secretEnv, SecretLost } from './fields.ts'
+import { SecretLost } from './fields.ts'
+import { isSecretSpot, maskTexts, restoreTexts, secretValue, spotsOf } from './spots.ts'
 
 type Table = Record<string, string>
 
-/** 在设置那套名字之外多认的：Authorization / X-Auth、GITHUB_PAT、DB_PASS。CREDENTIALS 不认，那多半是文件路径 */
-const MORE_NAMES = /(^|_)(AUTHORIZATION|AUTH|PAT|PASS|PASSPHRASE)$/i
-/** `${VAR}`、`${env:VAR}`：引用环境变量，本身不是密钥。`${VAR:-默认值}` 不算，默认值可能就是真的 */
-const REFERENCE = /\$\{(?:\w+:)?\w[\w.-]*\}/g
-
 /**
- * 这一项要不要遮。按名字和内容认、不整列都遮：工具集、日志级别、项目目录这些用户要看着改。
- * 认的办法和设置里 CLI 的环境变量是同一套，请求头的名字（X-Api-Key）换成下划线再认
+ * 环境变量、请求头的这一项要不要遮。按名字和内容认、不整列都遮：工具集、日志级别、项目目录这些用户要看着改。
+ * 值里夹着密钥的（一段 JSON、数据库连接串、带 api_key 的地址）也算
  */
-export function secretField(key: string, value: string): boolean {
-  // 引用换成一个空位再看还剩什么：`${TOKEN}`、`Bearer ${TOKEN}` 去掉以后什么都不剩
-  const literal = value.replace(REFERENCE, ' ')
-  if (!/[\p{L}\p{N}]/u.test(literal.trim().replace(/^(?:Bearer|Basic|Token)$/i, ''))) return false
-  const name = key.replaceAll('-', '_')
-  return /^Bearer\s/i.test(literal) || MORE_NAMES.test(name) || secretEnv(name, literal)
+export const secretField = (key: string, value: string): boolean =>
+  secretValue(key, value) || spotsOf([value]).some((s) => s.value !== value && isSecretSpot(s))
+
+const maskField = (key: string, value: string) => (secretField(key, value) ? maskSecret(value) : value)
+const maskTable = (t: Table): Table => Object.fromEntries(Object.entries(t).map(([k, v]) => [k, maskField(k, v)]))
+
+/** 交给页面的条目：密钥只留末四位，启动命令、参数和地址只遮里面写着密钥的那一段 */
+const pageServer = <T extends McpServer>(s: T): T => {
+  const [command, ...args] = maskTexts([s.command, ...s.args])
+  return { ...s, command, args, url: maskTexts([s.url])[0], env: maskTable(s.env), headers: maskTable(s.headers) }
 }
-
-const maskTable = (t: Table): Table =>
-  Object.fromEntries(Object.entries(t).map(([k, v]) => [k, secretField(k, v) ? maskSecret(v) : v]))
-
-/** 交给页面的条目：密钥只留末四位 */
-const pageServer = <T extends McpServer>(s: T): T => ({ ...s, env: maskTable(s.env), headers: maskTable(s.headers) })
 
 export const pageMcp = <T extends Pick<McpOverview, 'servers'>>(o: T): T => ({
   ...o,
@@ -40,14 +35,20 @@ export const pageMcp = <T extends Pick<McpOverview, 'servers'>>(o: T): T => ({
 
 /** 配置文件里这一条的原文（JSON）：各家字段不一样，每一层都照同一套认；`*_env_var` 写的是变量名，不是值 */
 function maskRaw(raw: string): string {
-  const walk = (o: object): object =>
+  // 最外层是地址、启动命令：和条目里一样只遮写着密钥的那一段；里面的是环境变量、请求头的表，整个值一起遮
+  const part = (key: string, value: string) => {
+    const [masked] = maskTexts([value])
+    return masked === value ? maskField(key, value) : masked
+  }
+  const walk = (o: object, mask = maskField): object =>
     Object.fromEntries(
       Object.entries(o).map(([k, v]) => {
-        if (typeof v === 'string') return [k, !/env_?var$/i.test(k) && secretField(k, v) ? maskSecret(v) : v]
-        return [k, v && typeof v === 'object' && !Array.isArray(v) ? walk(v) : v]
+        if (typeof v === 'string') return [k, /env_?var$/i.test(k) ? v : mask(k, v)]
+        if (Array.isArray(v)) return [k, v.every((x) => typeof x === 'string') ? maskTexts(v) : v]
+        return [k, v && typeof v === 'object' ? walk(v) : v]
       }),
     )
-  return JSON.stringify(walk(JSON.parse(raw)), null, 2)
+  return JSON.stringify(walk(JSON.parse(raw), part), null, 2)
 }
 
 /** 项目里识别到的：条目和原文都要遮，原文在用 AI 排查时会原样带过去 */
@@ -74,5 +75,26 @@ export function withStoredSecrets(sv: McpServer, known: McpServer[]): McpServer 
       }),
     )
   }
-  return { ...sv, env: fill('env'), headers: fill('headers') }
+  const line = (s: McpServer) => [s.command, ...s.args]
+  const [command, ...args] = restoreTexts(line(sv), known.map(line), t('参数'))
+  const [url] = restoreTexts(
+    [sv.url],
+    known.map((k) => [k.url]),
+    t('地址'),
+  )
+  return { ...sv, command, args, url, env: fill('env'), headers: fill('headers') }
+}
+
+/** 连不上的原因会给页面看、记进日志，有的把地址、参数原样带出来（带账号密码的地址 fetch 直接拒绝）：换成遮过的 */
+export function hideMcpSecrets(text: string, sv: McpServer): string {
+  const table = [...Object.entries(sv.env), ...Object.entries(sv.headers)].filter(([k, v]) => secretField(k, v))
+  const spots = [...spotsOf([sv.command, ...sv.args]), ...spotsOf([sv.url])].filter(isSecretSpot)
+  return (
+    [...table.map(([, v]) => v), ...spots.map((s) => s.value)]
+      .map((v) => v.replace(/^(?:Bearer|Basic|Token)\s+/i, ''))
+      // 太短的到处都是，换了反而看不懂报错
+      .filter((v) => v.length > 5)
+      .sort((a, b) => b.length - a.length)
+      .reduce((out, v) => out.replaceAll(v, maskSecret(v)), text)
+  )
 }

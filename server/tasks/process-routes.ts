@@ -12,6 +12,7 @@ import {
   HISTORY_CAPACITY,
   buildSuggestPrompt,
   cleanableClis,
+  commandSummary,
   memoryHistory,
   processSnapshot,
   snapshotSince,
@@ -211,7 +212,7 @@ export function registerProcessRoutes(sc: TasksScope) {
     const rows = await Promise.all(
       targets.map(async (e) => ({
         pid: e.pid,
-        command: e.argv.slice(0, 200),
+        command: commandSummary(e.argv, 200),
         ownerTaskId: e.owner?.taskId ?? '',
         ownerTitle: e.owner?.taskId ? ((await currentTask(sc, e.owner.taskId))?.title ?? '') : '',
         startedAt: e.startedAt,

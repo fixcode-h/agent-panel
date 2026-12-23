@@ -149,6 +149,7 @@ export function McpEntryDialog({
             value={form.args}
             placeholder="-y @modelcontextprotocol/server-filesystem ~/projects"
             hint={t('用空格分开，含空格的参数加引号')}
+            secret
             onChange={(args) => set({ args })}
           />
           <Field
@@ -167,6 +168,7 @@ export function McpEntryDialog({
             label={t('地址')}
             value={form.url}
             placeholder="https://example.com/mcp"
+            secret
             onChange={(url) => set({ url })}
           />
           <Field

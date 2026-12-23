@@ -5,9 +5,11 @@ import { McpStore, type McpProbe } from '../../shared/cli-spec.ts'
 import { makeAlert } from '../../shared/alerts.ts'
 import { t } from '../../shared/i18n.ts'
 import { isPanelMcpUrl } from '../../shared/projects/mcp.ts'
+import type { McpServer } from '../../shared/library.ts'
 import type { Task } from '../../shared/schema.ts'
 import { log } from '../log.ts'
 import { readServerTable } from '../mcp-store.ts'
+import { hideMcpSecrets } from '../secrets/mcp.ts'
 import { taskLog } from '../tasks/log.ts'
 import { systemNote } from './recovery.ts'
 
@@ -23,6 +25,7 @@ import { systemNote } from './recovery.ts'
 
 export interface McpProbeMiss {
   name: string
+  /** 会存进对话、推给页面：里面的令牌只留末四位 */
   url: string
   /** refused：连接被拒或报错；silent：连上了但限定时间内没有回应 */
   kind: 'refused' | 'silent'
@@ -32,7 +35,7 @@ export interface McpProbeMiss {
 /** 读出项目里 CLI 会连的远程 MCP；文件不存在、读不懂都当没有（CLI 自己会报） */
 export async function projectHttpMcp(cwd: string, probe: McpProbe) {
   const store = McpStore.parse({ file: '', format: 'json', key: probe.key })
-  const out: { name: string; url: string; headers: Record<string, string> }[] = []
+  const out: McpServer[] = []
   for (const file of probe.files) {
     const full = path.join(cwd, file)
     if (!existsSync(full)) continue
@@ -40,8 +43,7 @@ export async function projectHttpMcp(cwd: string, probe: McpProbe) {
       const table = JSON.parse(await readFile(full, 'utf8'))?.[probe.key]
       if (!table || typeof table !== 'object' || Array.isArray(table)) continue
       for (const sv of Object.values(readServerTable(table, store)))
-        if (sv.transport === 'http' && sv.url && !isPanelMcpUrl(sv.url))
-          out.push({ name: sv.name, url: sv.url, headers: sv.headers })
+        if (sv.transport === 'http' && sv.url && !isPanelMcpUrl(sv.url)) out.push(sv)
     } catch {
       continue
     }
@@ -88,7 +90,7 @@ export async function probeProjectMcp(cwd: string, probe: McpProbe): Promise<Mcp
   const res = await Promise.all(
     servers.map(async (s) => {
       const miss = await ping(s.url, s.headers, probe.timeoutMs)
-      return miss && { name: s.name, url: s.url, ...miss }
+      return miss && { name: s.name, url: hideMcpSecrets(s.url, s), ...miss, error: hideMcpSecrets(miss.error, s) }
     }),
   )
   return res.filter((x): x is McpProbeMiss => !!x)

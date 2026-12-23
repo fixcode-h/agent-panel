@@ -38,10 +38,12 @@ const { mcpApi } = await import('../mcp-store.ts')
 const { projectMcpApi } = await import('../projects/mcp.ts')
 const { loadProjectMcp } = await import('./file.ts')
 
-/** 远程 MCP：记下每次请求带的 Authorization */
+/** 远程 MCP：记下每次请求带的 Authorization 和请求的地址 */
 const seen: (string | undefined)[] = []
+const asked: (string | undefined)[] = []
 const remote = createServer((req, res) => {
   seen.push(req.headers.authorization)
+  asked.push(req.url)
   let body = ''
   req.on('data', (d) => (body += d))
   req.on('end', () => {
@@ -186,4 +188,86 @@ test('测试连接、导入、移到面板用的都是原来的令牌，不是�
   // 遮过的一次都没写进文件（库、各 Agent 自己的配置）
   assert.doesNotMatch(readFileSync(path.join(root, 'config/mcp-library.json'), 'utf8'), /•/)
   assert.doesNotMatch(readFileSync(path.join(root, '.claude.json'), 'utf8'), /•/)
+})
+
+test('写在启动参数和地址里的令牌也只给末四位：不动就原样留着，拿去连接的是原文，挪错地方的圆点不存', async () => {
+  const LOGIN = 'login-for-test-dd44'
+  const args = [
+    ...['-y', 'some-mcp', '--api-key', 'flag-for-test-ee55', '--log-level=debug', '--token=inline-for-test-ff66'],
+    ...[
+      '--header',
+      'Authorization: Bearer first-for-test-aa77',
+      '--header',
+      'Authorization: Bearer again-for-test-bb88',
+    ],
+    ...['-e', 'GITHUB_PAT=docker-for-test-cc99', `postgresql://app:${LOGIN}@db.example/app`],
+    ...['--config', '{"region":"eu","apiKey":"json-for-test-1a2b"}', 'C:\\Users\\me\\project'],
+  ]
+  const shown = [
+    ...['-y', 'some-mcp', '--api-key', '••••ee55', '--log-level=debug', '--token=••••ff66'],
+    ...['--header', 'Authorization: Bearer ••••aa77', '--header', 'Authorization: Bearer ••••bb88'],
+    ...['-e', 'GITHUB_PAT=••••cc99', `postgresql://app:${'••••dd44'}@db.example/app`],
+    ...['--config', '{"region":"eu","apiKey":"••••1a2b"}', 'C:\\Users\\me\\project'],
+  ]
+  await ask('library', 'PUT', '/args', { mode: 'create', server: { ...blank, args }, clis: ['claude'] })
+  const at = `${url}?mode=all&api_key=fake-query-for-test-3c4d`
+  await ask('library', 'PUT', '/addr', {
+    mode: 'create',
+    server: { ...blank, transport: 'http', command: '', url: at },
+    clis: ['claude'],
+  })
+  // 项目文件里也写着：条目、原文、安全扫描的片段都不带完整的
+  writeFileSync(
+    path.join(dir, '.mcp.json'),
+    JSON.stringify({ mcpServers: { inline: { command: 'npx', args }, linked: { type: 'http', url: at } } }),
+  )
+  for (const where of ['library', 'project'] as const) {
+    const got = await ask(where, 'GET', '/')
+    assert.doesNotMatch(got.text, /for-test/, where)
+    const mine = got.servers.find((s) => s.name === 'args') as unknown as { args: string[] }
+    assert.deepEqual(mine.args, shown, where)
+    const kept = await ask(where, 'PUT', '/args', {
+      mode: 'update',
+      server: { ...mine, command: where },
+      clis: ['claude'],
+      previous: mine,
+    })
+    assert.equal(kept.status, 200, kept.error)
+    assert.deepEqual((await stored('args'))!.args, args, where)
+
+    const addr = got.servers.find((s) => s.name === 'addr') as unknown as { url: string }
+    assert.equal(addr.url, `${url}?mode=all&api_key=••••3c4d`)
+    asked.length = 0
+    assert.equal((await ask(where, 'POST', '/test', addr)).ok, true)
+    assert.deepEqual([...new Set(asked)], ['/mcp?mode=all&api_key=fake-query-for-test-3c4d'], where)
+  }
+  // 连不上时的原因也会给页面看：带账号密码的地址 fetch 直接拒绝，报错里是整个地址
+  const refused = await ask('library', 'POST', '/test', {
+    ...{ ...blank, name: 'login', transport: 'http' },
+    url: url.replace('://', `://app:${LOGIN}@`),
+  })
+  assert.equal(refused.ok, false)
+  assert.match(refused.error!, /••••dd44@127/)
+  assert.doesNotMatch(refused.text, /for-test/)
+
+  // 删掉第一个请求头、中间插一个参数：剩下的还是各自原来那把
+  const save = (more: object) =>
+    ask('library', 'PUT', '/args', { mode: 'update', server: { ...blank, ...more }, clis: ['claude'] })
+  const moved = await save({ args: ['--verbose', ...shown.slice(0, 6), ...shown.slice(8)] })
+  assert.equal(moved.status, 200, moved.error)
+  assert.deepEqual((await stored('args'))!.args, ['--verbose', ...args.slice(0, 6), ...args.slice(8)])
+  // 对不上存着的、改残了的、写进启动命令的：报错，什么都不存
+  const before = await stored('args')
+  for (const bad of [
+    { args: ['--other-key', '••••0000'] },
+    { args: ['--api-key', '••••ee55x'] },
+    { args: ['说明 ••••'] },
+    { command: 'npx ••••ee55x' },
+    { transport: 'http', url: 'https://mcp.example/••••0000' },
+  ]) {
+    const r = await save(bad)
+    assert.equal(r.status, 400, JSON.stringify(bad))
+    assert.match(r.error!, /重新填一遍/)
+    assert.deepEqual(await stored('args'), before)
+  }
 })

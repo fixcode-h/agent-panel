@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import type { MemoryPoint } from '../../shared/schema.ts'
 import { t } from '../../shared/i18n.ts'
 import { log } from '../log.ts'
+import { maskCommandLine } from '../secrets/spots.ts'
 import { DATA_DIR } from '../store.ts'
 import { stillOurs, trackedClis, type TrackedCli } from './orphans.ts'
 
@@ -271,16 +272,15 @@ export function ownedEntries(entries: TrackedCli[], ids: ReadonlySet<string>): T
   return entries.filter((e) => !!e.owner && ids.has(e.owner.taskId))
 }
 
-/** 命令行摘要：MCP 配置和面板临时目录的路径很长，界面上看不出信息，替换掉 */
+/** 命令行摘要：MCP 配置和面板临时目录的路径很长，界面上看不出信息，替换掉；参数里的令牌只留末四位 */
 export function commandSummary(argv: string, max = 140) {
-  const s = argv
-    .replace(/\s+/g, ' ')
-    .trim()
-    // 面板每轮建的临时目录（放桥接脚本、系统提示词），一串随机 id 没有信息量
-    .replace(/(?:[A-Za-z]:\\|\/)[^\s"']*[\\/]cli-run[\\/][^\s"']*/g, '…')
-    // MCP 配置是整段 JSON
-    .replace(/(--mcp-config[= ])\S+/i, '$1…')
-    .replace(/\{"mcpServers":.*/i, '{…}')
+  const s = maskCommandLine(
+    argv
+      .replace(/\s+/g, ' ')
+      .trim()
+      // 面板每轮建的临时目录（放桥接脚本、系统提示词），一串随机 id 没有信息量
+      .replace(/(?:[A-Za-z]:\\|\/)[^\s"']*[\\/]cli-run[\\/][^\s"']*/g, '…'),
+  )
   return s.length > max ? `${s.slice(0, max - 1)}…` : s
 }
 

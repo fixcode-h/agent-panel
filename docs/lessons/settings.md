@@ -45,9 +45,10 @@ paths: server/tasks/**, shared/test-steps.ts, shared/test-steps.test.ts, web/src
 
 - 规则：自动保存的表单里，显示的是遮过的值（密钥末四位）的框，敲一两个字先留在框里，够长或离开才交出去，清空等于没动，删掉只走「清除」（`replacesSecret`、`ApiKeyField`）。以前框里有原文，误敲能删回来；换成遮过的之后同样的手误就是丢密钥。
 - 规则：页面交回来的遮过的值要存成「页面上显示的那一个」，不能只按名字对：改名、对调时名字对上了但已经是另一把（`knownSecret`）。对不上的报错让用户重填，不悄悄当成没改。
-- 规则：新做一处能填令牌的地方（MCP 工具的环境变量、请求头也是），一开始就在接口那一层遮：给页面的过 `maskSecret`，收回来的过 `knownValue` 换回原文，认哪些算密钥用 `server/secrets/fields.ts`；服务端自己用的那份不遮。列表里顺带给的配置原文（`raw`）、交给 AI 排查的上下文也要遮，并说明圆点不是配置写错了。
+- 规则：新做一处能填令牌的地方（MCP 工具的环境变量、请求头、启动参数、地址也是），一开始就在接口那一层遮：给页面的过 `maskSecret`，收回来的过 `knownValue` 换回原文，认哪些算密钥用 `server/secrets/fields.ts`；服务端自己用的那份不遮。列表里顺带给的配置原文（`raw`）、交给 AI 排查的上下文也要遮，并说明圆点不是配置写错了。
+- 规则：遮完列表和编辑框还不算完：放一个独一无二的令牌，把页面收到的所有回应、推送和日志都搜一遍。报错原文、「没有响应」的提示、进程面板的命令行都带过完整的地址和参数。
 - 起因：c243b57fd 把密钥改成只给末四位，框里误敲一个字停 400 毫秒就把存着的盖掉；环境变量 A 改名成已有的 B，存下来的还是 B 原来那把。
-- 防线：`shared/setting-fields/secrets.test.ts`、`server/routes/settings.test.ts`、`server/mcp-library/page-secrets.test.ts`。
+- 防线：`shared/setting-fields/secrets.test.ts`、`server/routes/settings.test.ts`、`server/mcp-library/page-secrets.test.ts`、`server/secrets/spots.test.ts`。
 
 ## 删掉一种模式后，留下的说明和列表按现在真做的事重新写
 

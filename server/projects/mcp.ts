@@ -147,7 +147,11 @@ async function overview(dir: string): Promise<ProjectMcpOverview> {
     d.status = !cur ? 'new' : sameServer(d.server, cur) ? 'same' : 'different'
     // 配置安全扫描：导入就会写进各 CLI 的全局配置，之后所有项目都会启动它，导入前把风险标出来
     const scope = `mcp:${path.resolve(dir)}`
-    const found = await visibleFindings(scanMcpServer(`${d.file}#${d.name}`, d.server, d.raw), scope)
+    const at = `${d.file}#${d.name}`
+    // 片段会给页面看，规则按遮过的查；有没有写进真密钥只能按原文查，那一条自己会打码
+    const [shown] = pageDetectedMcp([d])
+    const secrets = scanMcpServer(at, d.server, d.raw).filter((f) => f.rule === 'secret')
+    const found = await visibleFindings([...secrets, ...scanMcpServer(at, shown.server, shown.raw)], scope)
     if (found.length) Object.assign(d, { scan: found, scanScope: scope })
   }
   return pageMcp({
