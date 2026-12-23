@@ -28,6 +28,8 @@ export interface FakeServer {
   dir: string
   /** 收到过的命令 */
   commands: string[]
+  /** SFTP 传上来的文件，只放内存 */
+  files: Map<string, Buffer>
   /** 命中的命令不回话（登录照常），用来测卡住 */
   hang: RegExp | null
   /** 放一个假命令，同名的直接换掉 */
@@ -62,8 +64,29 @@ export async function fakeServer(o: { password: string; user: 'root' | 'free' | 
     c.on('authentication', (a) =>
       a.method === 'password' && a.password === o.password ? a.accept() : a.reject(['password']),
     )
-    c.on('session', (accept) =>
-      accept().on('exec', (acc, _reject, info) => {
+    c.on('session', (accept) => {
+      const session = accept()
+      session.on('sftp', (acc) => {
+        const f = acc()
+        let name = ''
+        const ok = (id: number) => f.status(id, 0)
+        f.on('OPEN', (id, file) => {
+          name = file
+          fake.files.set(name, Buffer.alloc(0))
+          f.handle(id, Buffer.from('h'))
+        })
+        f.on('WRITE', (id, _h, at, chunk) => {
+          const old = fake.files.get(name)!
+          const now = Buffer.alloc(Math.max(old.length, at + chunk.length))
+          old.copy(now)
+          chunk.copy(now, at)
+          fake.files.set(name, now)
+          ok(id)
+        })
+        f.on('FSETSTAT', ok)
+        f.on('CLOSE', ok)
+      })
+      session.on('exec', (acc, _reject, info) => {
         fake.commands.push(info.command)
         const st = acc()
         if (fake.hang?.test(info.command)) return
@@ -76,14 +99,15 @@ export async function fakeServer(o: { password: string; user: 'root' | 'free' | 
           st.exit(code ?? 1)
           st.end()
         })
-      }),
-    )
+      })
+    })
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   const fake: FakeServer = {
     port: (server.address() as AddressInfo).port,
     dir,
     commands: [],
+    files: new Map(),
     hang: null,
     bin,
     close: async () => {
