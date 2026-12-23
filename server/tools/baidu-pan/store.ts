@@ -23,7 +23,12 @@ export const configNotice = saved.notice
 // 模块状态：配置副本，第一次用时读，改了写回。下载中的任务直接改这一份，不经过 load 给的副本
 let state: Promise<PanState> | undefined
 
-export const panState = (): Promise<PanState> => (state ??= saved.load())
+export const panState = (): Promise<PanState> =>
+  (state ??= saved.load().catch((e) => {
+    // 文件一时读不了（被别的程序占着）不记住，下次再读；记住的话要重启面板才能用
+    state = undefined
+    throw e
+  }))
 
 /** 把内存里的整份写回去；里面有分享链接和提取码，只给自己读 */
 export async function savePanState() {

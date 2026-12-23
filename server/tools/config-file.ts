@@ -6,7 +6,7 @@ import { stat } from 'node:fs/promises'
 import type { z } from 'zod'
 import { t } from '../../shared/i18n.ts'
 import { log } from '../log.ts'
-import { archiveBrokenFile, onReset, readJsonDetailed, writeJsonAtomic, type BrokenJson } from '../store.ts'
+import { archiveBrokenFile, lastBroken, onReset, readJsonDetailed, writeJsonAtomic, type BrokenJson } from '../store.ts'
 
 export interface ToolConfig<T> {
   /** 现在的配置；给的是副本，改它不会改到存着的 */
@@ -30,18 +30,22 @@ export function toolConfig<T>(o: {
   let loaded: Promise<T> | undefined
   let broken: BrokenJson | undefined
   let queue: Promise<unknown> = Promise.resolve()
-  onReset(() => {
-    loaded = undefined
-    broken = undefined
-  })
+  onReset(() => (loaded = undefined))
 
   async function read(): Promise<T> {
     const r = await readJsonDetailed(o.file)
-    if (r.state === 'missing') return o.initial()
+    if (r.state === 'missing') {
+      // 上次坏了挪走、还没重新存过就重启了面板：照样要说，不能像第一次打开一样什么都不提
+      broken = await lastBroken(o.file)
+      return o.initial()
+    }
     let bad = r.state === 'broken' ? r.broken : undefined
     if (!bad) {
       const p = o.schema.safeParse(r.value)
-      if (p.success) return p.data
+      if (p.success) {
+        broken = undefined
+        return p.data
+      }
       const size = (await stat(o.file).catch(() => undefined))?.size ?? 0
       bad = await archiveBrokenFile(o.file, p.error.message.slice(0, 500), size)
     }

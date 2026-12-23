@@ -276,6 +276,26 @@ export async function archiveBrokenFile(
 }
 
 /**
+ * 这个文件最近一次坏掉的留档；没坏过、备份已经被删掉时是 undefined。
+ * 坏文件挪走后原位置是空的，重启面板再读只是「没有文件」：要分清「坏过、还没重新存」和「从来没有」就看留档的说明
+ */
+export async function lastBroken(file: string): Promise<BrokenJson | undefined> {
+  const prefix = `${path.basename(file)}.broken-`
+  let last: (BrokenJson & { stamp: number }) | undefined
+  for (const n of await readdir(BROKEN_DIR).catch(() => [] as string[])) {
+    if (!n.startsWith(prefix) || !n.endsWith('.broken.json')) continue
+    try {
+      const x = JSON.parse(await readFile(path.join(BROKEN_DIR, n), 'utf8'))
+      // 不同工具的配置文件会重名（都叫 config.json），按原路径认
+      if (x.file === file && existsSync(x.backup) && !(last && last.stamp > x.stamp)) last = x
+    } catch {
+      // 说明文件自己读不了：当没有这一份，不影响别的
+    }
+  }
+  return last
+}
+
+/**
  * 读 JSON 文件。文件损坏时挪进缓存目录留档，并告诉调用方「这里原本有个文件、它坏了」。
  *
  * 以前这里直接 return undefined，上层拿不到这个信号：任何一个「文件没了 = 这份数据不存在」的判断

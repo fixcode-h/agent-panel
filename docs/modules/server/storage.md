@@ -21,11 +21,12 @@
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `readJsonDetailed(file)`                | `{ state: 'missing' }` / `{ state: 'ok', value }` / `{ state: 'broken', broken: { file, backup, reason, size } }` |
 | `readJson(file)`                        | 旧签名，返回 `readJsonDetailed().value`（坏文件和不存在都得到 `undefined`），老调用方不用改                       |
-| `archiveBrokenFile(file, reason, size)` | 把文件挪进 `cache/broken/<原文件名>.broken-<时间戳>` 留档，返回同一份 `BrokenJson`（`archived` 说明真的挪走没有） |
+| `archiveBrokenFile(file, reason, size)` | 把文件挪进 `broken/<原文件名>.broken-<时间戳>` 留档，返回同一份 `BrokenJson`（`archived` 说明真的挪走没有）       |
+| `lastBroken(file)`                      | 这个文件最近一次坏掉的留档，按原路径认；没坏过、备份被删了是 `undefined`。重启后靠它分清「坏过」和「从来没有」    |
 
-小工具（frp、程序走代理、百度网盘）各自的配置文件都经 `server/tools/config-file.ts` 的 `toolConfig(...)`：读、zod 校验、解析不了或校验不过就走上面的留档、读改写排队、0600 原子写；坏过又没重新存过时 `notice()` 给一句带备份路径的话，放进各工具概览的 `configNotice`，页面由 `ToolFrame` 的 `notice` 显示。新的小工具配置也用它，不自己 `readFile` + `JSON.parse`。
+小工具（frp、程序走代理、百度网盘）各自的配置文件都经 `server/tools/config-file.ts` 的 `toolConfig(...)`：读、zod 校验、解析不了或校验不过就走上面的留档、读改写排队、0600 原子写；坏过又没重新存过时（中间重启过面板也算）`notice()` 给一句带备份路径的话，放进各工具概览的 `configNotice`，页面由 `ToolFrame` 的 `notice` 显示。新的小工具配置也用它，不自己 `readFile` + `JSON.parse`。
 
-留档约定：坏文件**只挪不改**，原始字节原样保留；旁边另写一份 `<backup>.broken.json` 说明（`file` 原路径、`backup` 备份路径、`reason` 原因、`size` 字节数、`at` 时间、`stamp`）。备份名已被占用时自动往后加序号（`-2`、`-3`…），同一毫秒里归档两次同名文件不会覆盖前一份。`archived: false` 表示文件被别的进程占着没挪动，它还在原位，下次启动会再处理一遍——日志会写明，不让调用方以为已经留档。除了 JSON 解析失败，「能读成 JSON 但内容用不了」的文件（任务记录、对话文件）也走 `archiveBrokenFile`，免得每次启动重读同一个用不了的文件。例外：`server/settings.ts` 的「JSON 能解析但字段不合法」分支仍是自己 `rename` 到 `cache/broken/`、不写 `.broken.json` 说明（那里只求不让每个接口都 500）。`cache/broken/` 是缓存目录，设置里清理缓存会一起删掉。
+留档约定：坏文件**只挪不改**，原始字节原样保留；旁边另写一份 `<backup>.broken.json` 说明（`file` 原路径、`backup` 备份路径、`reason` 原因、`size` 字节数、`at` 时间、`stamp`）。备份名已被占用时自动往后加序号（`-2`、`-3`…），同一毫秒里归档两次同名文件不会覆盖前一份。`archived: false` 表示文件被别的进程占着没挪动，它还在原位，下次启动会再处理一遍——日志会写明，不让调用方以为已经留档。除了 JSON 解析失败，「能读成 JSON 但内容用不了」的文件（任务记录、对话文件）也走 `archiveBrokenFile`，免得每次启动重读同一个用不了的文件。例外：`server/settings.ts` 的「JSON 能解析但字段不合法」分支仍是自己 `rename` 到 `broken/`、不写 `.broken.json` 说明（那里只求不让每个接口都 500）。`broken/` 在数据目录里、不在缓存目录里，设置里清理缓存不会删它。
 
 **任务记录丢失时的自动恢复**：`server/tasks/store.ts` 的 `load()` 在同一次扫描里同时收集 `<id>.json`（任务记录）和对话文件（`<id>.messages.jsonl`，没转换的旧 `<id>.messages.json` 也认），对「有对话、但记录缺失或坏掉」的 id 调 `rebuildMeta()`。
 
@@ -33,7 +34,7 @@
 - **什么时候只留档不重建**：对话文件本身坏了 / 全 0 / 能读成 JSON 但不是消息数组 / 是空数组，或者反推出的记录过不了 schema。这时不写任何任务记录（不伪造、不写半截），把用不了的文件归档并打出带 id 和字节数的日志。归档后下次启动看不到它，因此不会反复重试。空对话不重建一个 0 条消息的空任务（断电后可能出现「记录全 0 + 对话为 `[]`」）。
 - **对话文件读不出来时不拖垮列表**：`rebuildMeta()` 的读取包在 try/catch 里，`EBUSY` / `EPERM` / `EACCES` 这类读错误只跳过这一个任务并打日志，下次启动再试；`all()` 里一次读失败会清掉 `loading`，下一次请求重新读，不让瞬时错误变成永久故障。
 - **原记录没能留档时不覆盖**：`archiveBrokenFile` 返回 `archived: false`（文件被占用）时，重建只让任务本次可见、不写盘，原文件一个字节不动，下次启动再处理。日志也据此区分「已留档」和「没能挪进缓存目录」。
-- **记录过不了 schema 时先留档再重建**：不直接覆盖原文件，原来那份（可能手修一下还能用）保留在 `cache/broken/` 里。
+- **记录过不了 schema 时先留档再重建**：不直接覆盖原文件，原来那份（可能手修一下还能用）保留在 `broken/` 里。
 - **已有任务记录的 id 不会被重建覆盖**（用户自己改过的标题不能被盖掉）。重建写盘失败只打日志，本次启动仍然让它可见，下次启动再试。
 
 **给以后改这块的人**：新增数据文件时用 `writeJsonAtomic`，别直接 `writeFile`；判断「数据不存在」之前先想清楚「文件坏了」和「文件没有」是不是一回事，需要区分就用 `readJsonDetailed`，不要拿 `readJson` 的 `undefined` 同时表示两种含义。

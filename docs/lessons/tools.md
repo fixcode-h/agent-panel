@@ -8,6 +8,7 @@ paths: server/tools/**, shared/tools/**
 
 - 规则：工具自己的配置文件用 `server/tools/config-file.ts`（坏文件留档、读改写排队），推整份状态用 `server/tools/overview-push.ts`（同一时间只算一份、不发旧的），下程序包用 `server/update/fetch-binary.ts`（核对 SHA256、几处同时要只下一次、能取消）。
 - 起因：三个工具各抄一份，漏的地方各不相同：frp、程序走代理的配置坏了悄悄当空的、下次保存盖掉原文件，frp 先算的状态后到、把新的盖掉（e9b920be8、94cd1a0a8、ca239084e 收成一份）。
+- 规则：「坏过、还没处理」这类状态不能只记在内存里：坏文件挪走以后，重启面板读到的是「没有文件」，和第一次打开一样，提示没了、按它挡着的事（不把空名单交给接管组件）也放开了。从留档认（`server/store.ts` 的 `lastBroken`）。
 - 防线：`config-file.test.ts`、`overview-push.test.ts`、`fetch-binary.test.ts`。
 
 ## 在别人机器上做事：有时限、能取消、做完要查结果
