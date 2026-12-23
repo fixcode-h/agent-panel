@@ -1709,6 +1709,16 @@ export function taskBusy(x: TaskFactsInput) {
 }
 
 /**
+ * 这一轮还没停下（自己在说，或者派出的步骤还在做）：这时不能撤文件、撤回消息、分叉。页面和服务端按同一条判断。
+ * 开着对话页时进程一直留着：说完停在等下一句、预热好还没人说话的都没在干活，不算；
+ * 要动对话本身的（撤回）先把它关掉再做。live 是服务端看执行位（刚占上、状态还没改过来的也算在跑）
+ */
+export const midTurn = (
+  t: Pick<Task, 'status' | 'steps'> & Partial<Pick<Task, 'awaitingUser' | 'prewarming'>>,
+  live = t.status === 'running',
+) => (live && !t.awaitingUser && !t.prewarming) || t.steps.some((x) => x.status === 'running')
+
+/**
  * 保活回收判定：这个对话还在运行吗？在运行的不按宽限回收（ADR 0012）。
  * 状态部分就是 convActive（taskFacts）：在跑、在等子任务 / 子对话 / 后台命令 / 工作流、有没回复的提问和请求；
  * 另外这一轮没收尾、在预热也算。后台命令数和名下还在运行的子对话数不在任务数据里，由调用方按运行时情况传。

@@ -19,6 +19,7 @@ import {
 import { toast } from '@/lib/toast'
 import { copyText } from '@/lib/copy-text'
 import type { Task } from '@shared/schema'
+import { midTurn } from '@shared/task'
 import type { FileDiff } from '@shared/files'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
@@ -473,7 +474,7 @@ export function DiffDialog({
   onReverted,
 }: {
   /** 只用到任务的 id、状态和改动列表：工具行里不传整个任务 */
-  task: Pick<Task, 'id' | 'status' | 'changes'>
+  task: Pick<Task, 'id' | 'status' | 'changes'> & Partial<Pick<Task, 'awaitingUser' | 'prewarming' | 'steps'>>
   path?: string | null
   /** 直接给出差异（工具行里的编辑记录）：不取任务级的差异，也没有撤销 */
   diff?: string
@@ -505,7 +506,8 @@ export function DiffDialog({
 
   const text = own ? (diff ?? '') : data && data.path === path ? data.diff : ''
   const ready = own || (!!data && data.path === path)
-  const running = task.status === 'running'
+  // 说完停在等下一句（进程还留着）时没人在改文件，可以撤；服务端按同一条判断（server/tasks/routes/actions/revert.ts）
+  const running = midTurn({ ...task, steps: task.steps ?? [] })
   const shown = own ? (title ?? '') : (path ?? '')
   const revert = async () => {
     try {
@@ -546,7 +548,7 @@ export function DiffDialog({
       onSelect: () => setConfirm(true),
       danger: true,
       disabled: running,
-      title: running ? t('任务正在执行，停下后才能撤销') : t('恢复成任务开始时的样子'),
+      title: running ? t('对话正在执行，等这一轮结束后再撤销') : t('恢复成任务开始时的样子'),
     })
 
   return (

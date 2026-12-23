@@ -6,6 +6,7 @@ import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
 import { createWorktree } from '../../../exec/worktree.ts'
 import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'
 import { convChanges } from '../../../../shared/conv-changes.ts'
+import { midTurn } from '../../../../shared/task.ts'
 import { taskLog } from '../../log.ts'
 import { log } from '../../../log.ts'
 import { settleBefore } from '../../helpers.ts'
@@ -23,6 +24,9 @@ async function idleTask(s: TasksScope, c: Context, chatOnly = true) {
   const id = c.req.param('id')!
   const prev = s.live.get(id)
   await settleBefore(prev)
+  // 开着对话页时说完了进程还留着等下一句：页面上看是停着的，先关掉它，下一轮再续接会话
+  const e = s.live.get(id)
+  if (e && !midTurn(e.task, true)) await s.closeWaiting(id, e)
   if (s.live.has(id)) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
   const task = await s.store.get(id)
   if (!task) return s.bad(c, t('任务不存在'), 404)

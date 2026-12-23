@@ -5,7 +5,7 @@
 import { Fragment } from 'react'
 import { t } from '@shared/i18n'
 import type { Agent, TaskMessage } from '@shared/schema'
-import { deliveryActive } from '@shared/task'
+import { deliveryActive, midTurn } from '@shared/task'
 import { api, type TaskPage } from '@/lib/api'
 import { isAnalysisTask } from '@/lib/analysis-report'
 import { UserMessage } from '@/components/chat/ChatMessage'
@@ -34,7 +34,6 @@ export interface TaskMessagesCtx {
   /** 正在输出的那一轮在全部段里的下标，没有是 -1（见 lib/latest-turn.ts 的 liveTurnIndex） */
   liveTurn: number
   working: boolean
-  running: boolean
   teamNames: Set<string>
   /** 不用角色的对话：署名按 CLI、模型显示 */
   fallback?: ChatRun
@@ -186,7 +185,7 @@ function renderBlock(ctx: TaskMessagesCtx, b: Block, i: number): React.ReactNode
               // 第一条也能撤：等于清空对话重新开始（服务端从头开会话）
               canRewind
               canLesson={ctx.hasProject && !task.imported}
-              running={ctx.running}
+              running={midTurn(task)}
               onRewind={() => ctx.onRewind(m.id)}
               onFork={() => ctx.fork(m.id)}
               onLesson={() => ctx.onLesson(m.text)}

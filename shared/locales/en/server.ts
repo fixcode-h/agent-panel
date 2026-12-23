@@ -424,7 +424,6 @@ export const EN_SERVER: Record<string, string> = {
     'The workflow was deleted; you can only resume with the workflow the task was created with',
   '改名为 {path}': 'renamed to {path}',
   这个文件不在任务的改动里: "This file is not among the task's changes",
-  '任务正在执行，等它停下后再撤销': 'The task is running; revert after it stops',
   '这个文件在任务开始前就有没提交的改动，撤销会一起丢掉，请在编辑器里手动处理':
     'This file had uncommitted changes before the task started, and reverting would discard them too. Please handle it in your editor',
   '撤销失败：{error}': 'Revert failed: {error}',

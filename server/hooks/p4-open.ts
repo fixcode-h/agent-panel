@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import path from 'node:path'
 import type { HookFacts } from '../../shared/hooks/index.ts'
 import { p4Runner, type P4Run } from '../p4-split.ts'
@@ -8,6 +8,7 @@ import { vcsDown } from '../vcs/run.ts'
 import { editTargets } from './guards-edit.ts'
 import { p4ConflictLines, p4Reshuffles, shellWriteTargets } from './shell-write-targets.ts'
 import { taskMap } from '../runtime/task-state.ts'
+import { keptTurnId } from '../turn/keep/ledger.ts'
 import { saveBaseline } from '../vcs/baseline.ts'
 
 /**
@@ -47,8 +48,18 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
     return win ? s.toLowerCase() : s
   }
   const rel = (f: string) => path.relative(cwd, f).replace(/\\/g, '/')
-  // 这次 CLI 调用里已经确认打开过的文件：再改同一个文件不再问 P4
+  // 这一轮里已经确认打开过的文件：再改同一个文件不再问 P4
   const opened = new Set<string>()
+  let turn = keptTurnId(taskId)
+  /**
+   * 还开着：换了一轮、文件又成了只读的都要重新问。对话页开着时几轮共用一个 CLI 进程（钩子也是同一份），
+   * 中间用户撤销了改动、在 P4V 里提交或还原过的话签出已经收回，还当它开着就会写不进去
+   */
+  const stillOpen = (f: string) => {
+    if (!opened.has(key(f))) return false
+    const st = statSync(f, { throwIfNoEntry: false })
+    return !st || !!(st.mode & 0o200)
+  }
   // 工具前还不在库里（新文件、库里已删除、没进过库）的文件：工具后存在了就 add
   const toAdd = new Map<string, string>()
   // 其中在 P4 里标着删除的：add 时会改记成改动，要告诉模型
@@ -74,7 +85,11 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
   }
 
   const before = async (facts: HookFacts): Promise<{ deny?: string; context?: string }> => {
-    const files = targets(facts).filter((f) => !opened.has(key(f)) && !toAdd.has(key(f)))
+    if (turn !== keptTurnId(taskId)) {
+      turn = keptTurnId(taskId)
+      opened.clear()
+    }
+    const files = targets(facts).filter((f) => !stillOpen(f) && !toAdd.has(key(f)))
     if (!files.length) return {}
     const plan = await p4WritePlan(run, files)
     if (plan.error)

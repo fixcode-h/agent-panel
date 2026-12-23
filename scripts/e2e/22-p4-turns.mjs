@@ -175,6 +175,52 @@ await runP4Shard('P4 每轮改动', async (api) => {
   }
   step('两个对话同时改、改到同一个文件：各记各的，撤一个不动另一个；之后又被改过的地方报冲突、不盖掉')
 
+  // ---- 对话页开着：一轮说完进程还留着等下一句 ----
+  {
+    const was = { [cpp]: bytes(cpp), [lua]: bytes(lua) }
+    const idle = async (id) =>
+      waitFor(async () => (await call('GET', `/tasks/${id}`)).awaitingUser, { label: '停在等下一句' })
+    const s = script([{ file: cpp, text: hp }])
+    const { id } = await call('POST', '/tasks', {
+      ...{ projectId: project.id, mode: 'chat', agentId: '', cli: 'claude', askUser: false },
+      prompt: `开着页面 ${s.mark}`,
+    })
+    await post(`${id}/seen`, {})
+    await post(`${id}/presence`, { viewerId: 'e2e-p4-keep', active: true })
+    const one = await card(id)
+    await idle(id)
+    const next = script([{ file: lua, text: 'return 8\n' }])
+    await post(`${id}/messages`, { text: `同一个进程接着改 ${next.mark}` })
+    await waitFor(async () => next.did().length === 1 && (await card(id)).msg !== one.msg, { label: '第二轮记上' })
+    await idle(id)
+    const two = await card(id)
+    assert.deepEqual([list(one.files), list(two.files)], [[`${cpp} +1 -1`], [`${lua} +1 -5`]])
+    const r = await post(`${id}/revert`, { path: cpp })
+    assert.ok(r.ok, say(r))
+    assert.equal(bytes(cpp), was[cpp])
+    assert.ok((await post(`${id}/turn-revert`, { msg: two.msg })).ok)
+    asBefore(was)
+    // 撤销收回了签出：还是这个进程，再改同一个文件要重新签出，不能当它还开着
+    const more = script([{ file: cpp, text: hp }])
+    await post(`${id}/messages`, { text: `撤完再改一次 ${more.mark}` })
+    await waitFor(async () => more.did().length === 1 && (await card(id)).msg !== two.msg, { label: '第三轮记上' })
+    assert.equal(more.did()[0].error, '')
+    assert.deepEqual(me.opened(), { [`Game/${cpp}`]: 'edit' })
+    await idle(id)
+    // 不用先停就能撤回这一句：等着的进程关掉，文件一起回去
+    const { messages } = await call('GET', `/tasks/${id}`)
+    const back = await post(`${id}/rewind`, {
+      messageId: messages.filter((m) => m.role === 'user').at(-1).id,
+      files: true,
+    })
+    assert.ok(back.ok, say(back))
+    assert.match(back.text, /撤完再改一次/)
+    asBefore(was)
+  }
+  step(
+    '对话页开着、进程留着等下一句：同一个进程的几轮各记各的，撤一个文件、撤一轮、撤回一条消息都不用先停，撤完还能接着改',
+  )
+
   // ---- 撤回到一条消息 ----
   {
     const was = { [cpp]: bytes(cpp), 'Script/r.lua': null }

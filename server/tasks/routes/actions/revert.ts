@@ -5,6 +5,7 @@ import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
 import { convChanges, parseScope, scopeChanges } from '../../../../shared/conv-changes.ts'
 import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'
 import type { Task } from '../../../../shared/schema.ts'
+import { midTurn } from '../../../../shared/task.ts'
 import { taskLog } from '../../log.ts'
 import { taskChanges } from '../../../own-changes.ts'
 import { applyFixesInDir } from '../../../files.ts'
@@ -12,6 +13,7 @@ import { FixApplyInput } from '../../../../shared/diagnosis.ts'
 import { t } from '../../../../shared/i18n.ts'
 import { unkeptWhy } from '../../../../shared/turn/unkept.ts'
 import type { TasksScope } from '../../scope.ts'
+import { settleBefore } from '../../helpers.ts'
 import { currentTask, idleTask, readTask } from '../../read.ts'
 
 /** 撤掉之后还要告诉用户的那两样：没有留底没动的、P4 那边没跟上的 */
@@ -78,9 +80,11 @@ export function revertRoutes(s: TasksScope): Hono {
   // 撤销一个文件的改动：恢复成任务开始时的样子
   app.post('/:id/revert', async (c) => {
     const id = c.req.param('id')
-    if (s.live.has(id)) return s.bad(c, t('任务正在执行，等它停下后再撤销'), 409)
-    const tk = await s.store.get(id)
+    // 刚结束、还在落盘的等它收完：页面上已经停了，这时点撤销不该被当成正在执行
+    await settleBefore(s.live.get(id))
+    const tk = await currentTask(s, id)
     if (!tk) return s.bad(c, t('任务不存在'), 404)
+    if (midTurn(tk, s.live.has(id))) return s.bad(c, t('对话正在执行，等这一轮结束后再撤销'), 409)
     if (tk.imported) return s.bad(c, s.READONLY, 409)
     const { path: file } = (await c.req.json().catch(() => ({}))) as { path?: string }
     if (!file || !tk.changes.some((x) => x.path === file)) return s.bad(c, t('这个文件不在任务的改动里'))

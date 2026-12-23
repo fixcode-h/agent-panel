@@ -9,6 +9,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { p4Runner, type P4Run } from '../p4-split.ts'
 import { fakeP4Workspace, noFakeP4 } from '../vcs/fixtures/fake-p4.ts'
+import { closeKept, openKept } from '../turn/keep/ledger.ts'
 import { p4AutoOpen } from './p4-open.ts'
 
 const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-p4-open-'))
@@ -75,6 +76,32 @@ test('改已有文件前 p4 edit 进 default，同一个文件再改不再问 P4
   // 相对路径（Codex 的补丁、sed -i）按项目目录算
   await o.before(edit('Source/b.lua'))
   assert.deepEqual(p4.calls.at(-1), ['edit', '-c', 'default', abs('Source/b.lua')])
+})
+
+test('签出过的文件又被收回去了（撤销、用户在 P4V 里提交）：再改时重新签出，不能一直当它开着', async () => {
+  const p4 = fakeP4(['Source/a.cpp'])
+  const o = p4AutoOpen(dir, p4.run, 'again-task')
+  const f = abs('Source/a.cpp')
+  const edits = () => p4.calls.filter((c) => c[0] === 'edit').length
+  await o.before(edit(f))
+  // 同一轮里被收回：P4 把文件设成只读，看得出来
+  p4.opened.delete(f)
+  chmodSync(f, 0o444)
+  assert.match((await o.before(edit(f))).context ?? '', /已自动 p4 edit/)
+  chmodSync(f, 0o644)
+  assert.equal(edits(), 2)
+  // 两轮之间被收回、文件一直可写的工作区（allwrite）：换了一轮就重新问。对话页开着时几轮共用一个 CLI 进程，钩子也是同一份
+  await openKept('again-task', dir, false)
+  await o.before(edit(f))
+  await o.before(edit(f))
+  await closeKept('again-task')
+  p4.opened.delete(f)
+  await openKept('again-task', dir, false)
+  assert.match((await o.before(edit(f))).context ?? '', /已自动 p4 edit/)
+  assert.equal(edits(), 3)
+  const n = p4.calls.length
+  await o.before(edit(f))
+  assert.equal(p4.calls.length, n, '同一轮里再改不多问')
 })
 
 test('已经在当前 client 某个 pending 里的文件留在原 changelist，不再 edit', async () => {

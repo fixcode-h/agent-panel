@@ -28,6 +28,7 @@ import {
 import path from 'node:path'
 
 const LOG = process.env.FAKE_CLI_LOG
+let calls = 0
 
 const signed = (s, sign) => s.split('\n').map((l) => sign + l)
 
@@ -97,8 +98,9 @@ function codexEvents({ id, changes, run }, done) {
  * emit 把这次调用报给面板（工具行、改动统计）；收尾之前那几步还没开始输出，不报
  */
 async function runSteps(script, steps, agent) {
-  for (const [i, s] of steps.entries()) {
-    const id = `edit-${process.pid}-${i}`
+  for (const s of steps) {
+    // 同一个进程接着跑下一轮时编号也不能重复
+    const id = `edit-${process.pid}-${++calls}`
     const what = ['file', 'patch', 'run', 'panel'].find((k) => s[k])
     const did = { script, kind: agent.kind, [what]: s[what] }
     if (s.panel) {

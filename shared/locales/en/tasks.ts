@@ -523,7 +523,6 @@ export const EN_TASKS: Record<string, string> = {
   '已撤销「{path}」的改动': 'Reverted changes to "{path}"',
   复制命令: 'Copy command',
   命令: 'Command',
-  '任务正在执行，停下后才能撤销': 'The task is running; pause it before reverting',
   恢复成任务开始时的样子: 'Restore to how it was when the task started',
   撤销改动: 'Revert changes',
   '和任务开始时相比没有差异。': 'No differences since the task started.',

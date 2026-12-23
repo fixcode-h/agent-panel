@@ -762,12 +762,13 @@ if (piRpc) {
 }
 
 // 面板保活（对话页开着时一轮结束不关进程）：第一轮交完 result 后置上，之后的 user 消息各算一轮。
-// 后面的轮次只回一句话就交 result，不重放第一轮那套读文件、写文件的动作（界面检查只要这一轮能正常结束）
+// 后面的轮次只回一句话就交 result，不重放第一轮那套读文件、写文件的动作（界面检查只要这一轮能正常结束）；EDITS 清单照做
 let claudeTurnDone = false
 async function claudeNextTurn(text) {
   startTurn(text)
   await presetScript()
   if (text.includes('REJECT_HISTORY')) return rejectHistory()
+  await editScript(text, session, editAgent(out))
   const say = turnReply()
   out({
     type: 'assistant',

@@ -327,6 +327,9 @@ export function closeKept(taskId: string): Promise<ClosedTurn | undefined> {
 /** 这个对话有没有在留底（git 项目、聊天没有）：同步判断，只看内存 */
 export const keeping = (taskId: string) => books.has(taskId)
 
+/** 正在记的是哪一轮：每收一轮就换一个，没在留底返回 undefined。按轮记的东西（P4 里哪些文件签出过）看它换没换 */
+export const keptTurnId = (taskId: string) => books.get(taskId)?.id
+
 /**
  * 记一个标记：之后用 keptSince 能取回「这一刻」每个文件的内容（增量评审用：派评审时记一个，下次只看之后新改的）。
  * 做法是每个文件从这里另起一步，后面的改动不再和前面的合在一起
