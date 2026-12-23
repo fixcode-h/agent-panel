@@ -1,36 +1,21 @@
-import { childReviewOn } from '../children/review-policy.ts'
-import { designGate } from '../../../shared/design-child/index.ts'
-import { editedSince } from '../../../shared/review/edited-since.ts'
 import { setChild } from '../../../shared/children/task-child.ts'
 import { bugOf } from '../../../shared/bug/task-bug.ts'
-import { tempLeftovers } from './temp-leftovers.ts'
-import { coreDefinition } from '../../../shared/builtin/core.ts'
-import { bugRecordDraft, diagnosisGate } from '../../../shared/bug/diagnosis.ts'
-import { fixBriefMd, fixBriefMissing, fixBriefOf, fixBriefPrompt } from '../../../shared/bug/fix-brief.ts'
-import { projectChanges } from '../../exec/file-events.ts'
+import { bugRecordDraft } from '../../../shared/bug/diagnosis.ts'
+import { fixBriefMd, fixBriefOf, fixBriefPrompt } from '../../../shared/bug/fix-brief.ts'
 import { clipWithFile } from '../inbox-file.ts'
 import { randomUUID } from 'node:crypto'
 import { branchCommits, gitNumstat } from '../../exec/git.ts'
-import { type HandoffInput, handoffMissing, handoffTemplate, handoffText } from '../../../shared/handoff.ts'
-import {
-  overrideText,
-  reviewGate,
-  triageText,
-  type ReviewOverride,
-  type TriageItem,
-} from '../../../shared/review/gate.ts'
+import { type HandoffInput, handoffText } from '../../../shared/handoff.ts'
+import { overrideText, triageText, type ReviewOverride, type TriageItem } from '../../../shared/review/gate.ts'
 import { placedFiles } from '../../attachments.ts'
 import { commitWorktree } from '../../exec/worktree.ts'
-import { buildGate } from '../../../shared/build-ask.ts'
-import { activePlan, markChildWrapUp, openWork } from '../../../shared/plan/index.ts'
+import { markChildWrapUp } from '../../../shared/plan/index.ts'
 import { shrinkClaims } from '../../claims.ts'
 import { isolated } from '../helpers.ts'
-import { awaitedJob } from '../../background.ts'
 import type { MergeCtx } from './context.ts'
-import { gateDeny } from '../../hooks/overrides.ts'
-import { REVIEW_GATE } from '../../../shared/hooks/override.ts'
-import { t } from '../../../shared/i18n.ts'
-import { buildSigOf, buildSkip } from './build.ts'
+import { checkWrapUp } from './checks.ts'
+import { owedText } from '../../../shared/children/wrap-owed.ts'
+import { buildSkip } from './build.ts'
 import { catchUpChanges } from './fresh-changes.ts'
 import { recheckWrapUp, wakeTask } from './wake.ts'
 import { wrapRequestLetter } from '../../../shared/prompt/letters/wrap.ts'
@@ -59,133 +44,30 @@ export async function submitMerge(
    */
   override?: ReviewOverride,
 ): Promise<{ ok: boolean; info: string }> {
-  const { sc, merging, mergeNudged } = ctx
+  const { sc, mergeNudged } = ctx
   const entry = sc.live.get(childId)
   const tk = entry?.task ?? (await sc.store.get(childId))
   if (!tk?.parentTaskId) return { ok: false, info: '只有子对话能请父对话收尾' }
   // 共用父对话目录的子对话（P4、没有版本管理、项目设成共用目录）：没有分支要合，但下面的校验一条不少，
-  // 评审、测试、交接、父对话验收是交付的必备步骤，不跟着版本管理方式变（用户 2026-10-31 定的）
+  // 评审、测试、交接、父对话验收是交付的必备步骤，不跟着版本管理方式变（用户 2026-10-31 定的）。查什么在 checks.ts
   const own = isolated(tk)
-  // 合并就是验收：没写跑了什么就不收，免得没验证的改动进了父对话的分支
-  if (!tests)
-    return {
-      ok: false,
-      info: '没有请求收尾：tests 里写上你在独立分支里跑了哪些编译、测试和结果。没跑通就先修好再调用；这次确实不需要测试（只改了文档、注释）时写明原因。',
-    }
-  // 父对话派来的 Bug（ADR 0045）：要有用户确认过的方案，实际改动不超出方案里的文件
-  // 面板临时目录里的文件不算项目改动（以前被钩子拦下的写入也记进了改动清单，见 exec/file-events.ts）
-  const dir = await sc.taskDir(tk)
   // 只在它自己这一轮里补：不在跑时工作区里新冒出来的改动分不清是谁的
-  if (entry) await catchUpChanges(tk, dir)
-  const owned = projectChanges(tk.changes, dir)
-  const diag = diagnosisGate(
-    tk,
-    owned.map((c) => c.path),
-  )
-  if (diag) return { ok: false, info: diag }
-  // 方案子对话（ADR 0095）：文档定稿确认了才收，写的文件不超出定稿
-  const design = designGate(
-    tk,
-    owned.map((c) => c.path),
-  )
-  if (design) return { ok: false, info: design }
-  // [排查-…] 临时代码清掉才收尾（文档里提到这个前缀的不算）：以前只管用户报的 Bug（ADR 0046），
-  // 碰杯测试复盘 A7：普通对话里查问题加的调用栈日志一样进了改动列表，收尾没人提醒、合回去才发现
-  const tempLeft = await tempLeftovers(
-    dir,
-    owned.map((c) => c.path),
-  )
-  if (tempLeft.length)
-    return {
-      ok: false,
-      info: `没有请求收尾：还有 [排查-…] 临时代码没删：\n${tempLeft.join('\n')}\n删掉（确实要留的按项目的日志规范改写、去掉前缀）再收尾。`,
+  if (entry) await catchUpChanges(tk, await sc.taskDir(tk))
+  const checked = await checkWrapUp(ctx, tk, own, { tests, build, handoff, triage, override })
+  if ('stop' in checked) return { ok: false, info: checked.stop }
+  if (checked.owed.length) {
+    const r = owedText(checked.owed, ctx.wrapTold.get(childId))
+    ctx.wrapTold.set(childId, r.told)
+    if (checked.planMoved) {
+      tk.updatedAt = new Date().toISOString()
+      if (entry) entry.rev++
+      await sc.store.update(tk.id, tk)
     }
-  // 后台还在跑的命令多半就是测试：没跑完就不算跑通，合进去后回收分支还会把它掐掉
-  const pending = sc.background.list(childId).filter(awaitedJob)
-  if (pending.length)
-    return {
-      ok: false,
-      info: `没有请求收尾：后台还有命令没跑完（${pending.map((j) => `「${j.name}」`).join('、')}）。等结果推回来、确认通过后再调用 submit_merge。`,
-    }
-  // 合回已完成、父对话在跑范围为 parent 的步骤（ADR 0018 / 0020）：等它跑完，不能重复请求
-  if (sc.parentTesting(childId, tk))
-    return {
-      ok: false,
-      info: '没有请求收尾：你的分支已经合回，父对话正在跑范围为「全量，合并后由父对话跑」的步骤。结果推回来时：通过就自动标完成、删分支；失败按报错修好再调用 submit_merge。',
-    }
-  if (tk.requests.length || tk.child?.parentAsks?.length)
-    return {
-      ok: false,
-      info: '没有请求收尾：还有等用户或父对话回答的提问。等回答回来、按回答处理完再调用 submit_merge。',
-    }
-  const left = openWork(tk)
-  if (left.length)
-    return {
-      ok: false,
-      info: `没有请求收尾：计划还有步骤没做完（${left
-        .slice(0, 5)
-        .map((x) => `${x.id}「${x.title}」`)
-        .join('、')}）。做完并用 set_plan 标完成；确实不做的从计划里删掉并说明原因，再调用 submit_merge。`,
-    }
-  // 合回前必须先评审：收尾流程是 改完 → 快速检查 → 评审（计划里的独立步骤） → 按意见改 → 完整测试 → submit_merge，
-  // 评审就是一次普通的 spawn_agents，结论从它的输出里读（见 shared/review/gate.ts）。
-  // 子任务是按 id 或名字找角色的：用户自己建了同名的「评审」时，派出去的可能是那个，所以名字也认
-  const reviewerName = coreDefinition('reviewer').agent.name
-  // 读不到角色列表时单独说明：兜底成空数组会让门禁报「还没有真的派过评审」，把模型引向重复派评审
-  const known = await sc.deps.agents.list().catch(() => null)
-  if (!known) return { ok: false, info: '没有请求收尾：读取角色列表失败，稍后再试一次。' }
-  // 改过文件才要评审：独立分支是 begin_edit 要改文件时才开的，开了就算交付代码；
-  // 共用目录看这个对话记下的改动（Git 按差异算，P4 和没有版本管理时按 CLI 报的写文件）。只读排查不用评审
-  // 全能对话的子对话（shared/parent-modes 的 childReview 是 onRequest）：评审只在用户要时才做，收尾不过评审门禁
-  // 合回过一次、之后没再改文件：上次的验收已经覆盖这些改动，不要求为没改代码的一轮再评审（A5）
-  const reviewedAlready = !!tk.mergedAt && !editedSince(tk.messages, tk.mergedAt)
-  // 方案子对话只写用户逐字确认过的文档定稿：定稿本身就是用户审过的，不再要评审步骤（ADR 0095）
-  const needReview =
-    (own || tk.changes.length > 0) && !reviewedAlready && !tk.child?.design && (await childReviewOn(sc, tk))
-  const reviewOf = (o?: ReviewOverride) =>
-    needReview &&
-    reviewGate(
-      tk.steps,
-      (id) => known.some((a) => a.id === id && (a.origin === 'builtin:reviewer' || a.name === reviewerName)),
-      activePlan(tk)?.steps ?? [],
-      triage,
-      o,
-    )
-  // 以用户的名义放行（by: user）只认用户在 request_override 卡片上点的（ADR 0070）：以前是执行角色自报，
-  // 门禁真拦下时才去用掉放行，用户没点过就按拦下处理并说清怎么请用户放行
-  const plain = override?.by === 'user' ? reviewOf() : undefined
-  const blockedBy = plain && !plain.ok ? plain.info : ''
-  const userOk = !blockedBy || !gateDeny(tk, REVIEW_GATE, t('评审门禁'), '', blockedBy)
-  const review = override?.by === 'user' ? (userOk ? reviewOf(override) : plain) : reviewOf(override)
-  if (review && !review.ok)
-    return override?.by === 'user' && !userOk
-      ? {
-          ok: false,
-          info: `${review.info}\n\nreview_override 写了 by: "user"，但用户还没在卡片上放行：先调用面板工具 request_override（gate 填 "${REVIEW_GATE}"）请用户确认，同意后再调用 submit_merge。`,
-        }
-      : review
-  // 放行记录的时间由面板记：调用方自报的时间挡不住「先传一个过去的时间」。
-  // 这里只算出来、先不写回任务：后面还有几步校验，被拒时不留下一条没发起过收尾的「已放行」
-  const bypass = review && review.bypass ? { ...review.bypass, at: new Date().toISOString() } : undefined
-  // 只认内存里的 merging：记录上的 merging 可能是合并途中面板重启、或旧版本没清掉留下的
-  if (merging.has(childId)) return { ok: false, info: '父对话正在合并你的分支，等结果推回来。' }
-  // 共用目录的 UE 子对话（ADR 0004）：改了要编译的文件，就要有这次改动的编译通过结果才能请父对话验收。
-  // 面板侧的硬约束：提示词里说了「编译通过再 submit_merge」，模型照样会申请完编译就顺手交收尾，
-  // 交了之后父子两边都以为对方会动，子对话一直停在「待收尾」（用户 2026-11-04 报）
-  if (build && !own) {
-    const gate = buildGate(tk.child?.buildAsk, await buildSigOf(sc, tk))
-    if (gate) return { ok: false, info: gate }
+    return { ok: false, info: r.info }
   }
-  // 交接要点放在最后查：前面几样没满足时先修那些，别让它为了写摘要白跑一趟
-  const missing = handoffMissing(handoff)
-  if (missing.length)
-    return {
-      ok: false,
-      info: `没有请求收尾：handoff 里还缺「${missing.join('、')}」。以后父对话再把消息交给你、上下文又大时，新会话只带这份交接摘要，按下面的模板写（每项写具体路径和结论，不写过程）：\n${handoffTemplate()}`,
-    }
-  // 直接修的用户 Bug（kind: "fix"，分析稿 B2）：要写根因一句，面板出简版报告
-  const noBrief = fixBriefMissing(tk, handoff)
-  if (noBrief) return { ok: false, info: noBrief }
+  ctx.wrapTold.delete(childId)
+  // 放行记录的时间由面板记：调用方自报的时间挡不住「先传一个过去的时间」
+  const bypass = checked.bypass && { ...checked.bypass, at: new Date().toISOString() }
   const parentId = tk.parentTaskId
   const wt = own ? tk.worktree! : undefined
   // 先把现在的改动提交到它自己的分支：之后再改的不在这次合并里

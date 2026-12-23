@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { crc32, deflateSync } from 'node:zlib'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { wrapRequestIds } from './wrap-request.mjs'
-import { cliOutputFile } from './outputs.mjs'
+import { CLI_OUTPUT, cliOutputFile } from './outputs.mjs'
 
 const args = process.argv.slice(2)
 // 角色设定（system prompt）的全文：面板会把长角色说明写成文件、只传 --append-system-prompt-file 路径
@@ -1346,16 +1346,19 @@ function markFile(name) {
   const asked =
     input.includes('SUBMIT_MERGE') && (input.includes('submit_merge') || (!!mergeSeen && existsSync(mergeSeen)))
   if (!beganEdit && !isReviewRole() && (asked || back)) {
-    const review = (instructions) =>
-      // 第一次派评审要带交接单（ADR 0013，缺 goal / checks 面板会拒绝）；这里复看也是新派，同样带上
+    const review = (instructions, resume) =>
       panelCall('spawn_agents', {
         tasks: [
-          {
-            agent: '评审',
-            title: '评审改动',
-            instructions,
-            review: { goal: '写好 child-done.txt', changes: 'child-done.txt — 完成标记', checks: 'npm test：通过' },
-          },
+          resume
+            ? // 复看接着上一次评审的会话，面板只附增量，不用再带交接单
+              { title: '评审改动', instructions, resume }
+            : {
+                agent: '评审',
+                title: '评审改动',
+                instructions,
+                // 第一次派评审要带交接单（ADR 0013，缺 goal / checks 面板会拒绝）
+                review: { goal: '写好 child-done.txt', changes: 'child-done.txt — 完成标记', checks: 'npm test：通过' },
+              },
         ],
       })
     // 评审是计划里的独立步骤：派的时候标等待中，拿回结论后标完成（面板 submit_merge 前会校验这一步）
@@ -1382,12 +1385,22 @@ function markFile(name) {
     if (input.includes('NO_REVIEW_PLAN')) writeFileSync(flag + '-noreview', '1')
     const blocked = existsSync(flag)
     const noReview = existsSync(flag + '-noreview')
-    const merge = async () => {
+    // 父对话收到的信里带着子对话的标题（也有 SUBMIT_MERGE），会跟着走到这里：它没有东西要改，写进项目目录反而挡住合回
+    const lead = path.join(tmpdir(), `fake-cli-lead-${session}`)
+    if (input.includes('finish_child')) writeFileSync(lead, '1')
+    // 评审看的是改完的样子：这一轮要写的文件都赶在派评审之前写好，评审之后再冒出来的会被面板当成「又改了」
+    const work = () => {
+      if (existsSync(lead)) return
       writeFileSync('child-done.txt', 'done\n')
+      writeFileSync(cliOutputFile(kind), CLI_OUTPUT[kind] ?? '')
+      if (kind === 'claude' && input.includes('COMMIT')) commitWork()
+    }
+    const merge = async (extra = {}) => {
       const got = await panelCall('submit_merge', {
         note: '改完了',
         tests: 'npm test 通过',
         handoff: { files: 'child-done.txt — 子对话完成的标记', decisions: '只写一个文件' },
+        ...extra,
       })
       if (process.env.FAKE_CLI_LOG)
         appendFileSync(process.env.FAKE_CLI_LOG + '.merge', JSON.stringify({ kind, cwd: process.cwd(), got }) + '\n')
@@ -1397,6 +1410,7 @@ function markFile(name) {
       // 第一次评审：任务里有 REVIEW_BLOCK 时让它数落出必须改项。标记写在 instructions 里，
       // 因为评审的 input 还带着子对话的原始需求（含 REVIEW_BLOCK），光看整个 input 分不出是哪一次
       // NO_REVIEW_PLAN：计划里只写标题、不标 review，用来验证「计划里缺少评审步骤」那一道
+      work()
       await plan(
         input.includes('NO_REVIEW_PLAN')
           ? [
@@ -1420,9 +1434,14 @@ function markFile(name) {
           process.env.FAKE_CLI_LOG + '.review',
           JSON.stringify({ kind, rejected: rejected.isError === true }) + '\n',
         )
-      // 改完把复看写进计划（独立步骤、同样标 review）再派一次评审
+      // 改完把复看写进计划（独立步骤、同样标 review），照退回时说的接着上一次评审的会话派；
+      // 说不清改没改的项目（P4、没有版本管理）退回时不点名接着哪一次，就重新派一次
+      const said = (rejected.content ?? []).map((c) => c.text ?? '').join('\n')
       await plan(planOf('again'))
-      await review('改完了，再看一遍限定范围的 diff，第一行给验收结论。REVIEW_MARK:pass')
+      await review(
+        '改完了，再看一遍限定范围的 diff，第一行给验收结论。REVIEW_MARK:pass',
+        /resume 写 "([^"]+)"/.exec(said)?.[1],
+      )
     } else {
       if (noReview) {
         // 计划里只有标题、没标 review：先请一次收尾，面板要按「计划里缺少评审步骤」拦下
@@ -1513,6 +1532,15 @@ const endSpecialTurn = async () => {
   if (!rpcMode) process.exit(0)
   await rpcExit
   process.exit(0)
+}
+/** 任务里有 COMMIT：像真的 Agent 一样自己提交一次 */
+function commitWork() {
+  writeFileSync('committed.txt', 'one\ntwo\nthree\n')
+  const g = (...a) => execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@a', ...a], { stdio: 'ignore' })
+  g('add', 'committed.txt')
+  // 父对话收到的信里带着子对话标题（也有 COMMIT），会再走到这里：内容没变时没有东西可提交，git 报错会让假 CLI 整个退出
+  const staged = spawnSync('git', ['diff', '--cached', '--quiet']).status !== 0
+  if (staged) g('commit', '-qm', input.includes('子对话') ? '子对话提交' : 'agent commit')
 }
 // 工作流里只让第一个节点慢（后面的节点带着上游结果，也会含有 SLOW）
 const slow = input.includes('SLOW') && !input.includes('上游节点的结果')
@@ -1658,9 +1686,10 @@ const turnReply = () => {
       ? '\n验收结论：不通过\n🛑 必须改：child-done.txt 只写了一行，补上改了什么。\n[fake-review] fail'
       : '\n验收结论：通过\n💭 建议：提交说明可以再具体一点。\n[fake-review] pass'
     : ''
-  // 评审子任务按约定把验收结论写在第一行：门禁先读首行，长报告被截断时也不会丢结论
+  // 评审子任务按约定把验收结论写在第一行：门禁先读首行，长报告被截断时也不会丢结论。
+  // REVIEW_QUIET：不带给下一轮识别的标记，后面怎么收尾由用例自己一步步发，不让上面的收尾流程接手
   if (review)
-    return `${review.trim()}
+    return `${(roleText.includes('REVIEW_QUIET') ? review.replace(/\n\[fake-review\].*/, '') : review).trim()}
 
 这是 ${kind} 的回复。收到 ${input.length} 个字符的任务描述。`
   // 面板自动询问子对话状态（长时间没有输出）：回复带上标记，端到端测试据此确认它真的收到了
@@ -2105,7 +2134,7 @@ if (kind === 'custom') {
     parameters: { absolute_path: `${process.cwd()}/README.md` },
   })
   out({ type: 'tool_result', timestamp: at, tool_id: 'g1', status: 'success', output: '# README' })
-  writeFileSync(file, 'g\n')
+  writeFileSync(file, CLI_OUTPUT.custom)
   out({
     type: 'tool_use',
     timestamp: at,
@@ -2224,7 +2253,7 @@ if (kind === 'pi') {
     result: { content: [{ type: 'text', text: '# README' }] },
     isError: false,
   })
-  writeFileSync(file, 'p\n')
+  writeFileSync(file, CLI_OUTPUT.pi)
   out({ type: 'tool_execution_start', toolCallId: 'p2', toolName: 'write', args: { path: file, content: 'p\n' } })
   out({
     type: 'tool_execution_end',
@@ -2384,16 +2413,9 @@ if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume'
     },
   })
   out({ type: 'stream_event', event: { type: 'message_delta', usage: { output_tokens: 40 } } })
-  writeFileSync(file, 'line1\nline2\n')
+  writeFileSync(file, CLI_OUTPUT.claude)
   // 任务里有 COMMIT 时像真的 Agent 一样自己提交一次（测试提交后改动仍然统计在内）；评审这种只读子任务不做
-  if (input.includes('COMMIT') && !beganEdit && !isReviewRole()) {
-    writeFileSync('committed.txt', 'one\ntwo\nthree\n')
-    const g = (...a) => execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@a', ...a], { stdio: 'ignore' })
-    g('add', 'committed.txt')
-    // 父对话收到的信里带着子对话标题（也有 COMMIT），会再走到这里：内容没变时没有东西可提交，git 报错会让假 CLI 整个退出
-    const staged = spawnSync('git', ['diff', '--cached', '--quiet']).status !== 0
-    if (staged) g('commit', '-qm', input.includes('子对话') ? '子对话提交' : 'agent commit')
-  }
+  if (input.includes('COMMIT') && !beganEdit && !isReviewRole()) commitWork()
   out({
     type: 'assistant',
     message: {
@@ -2633,7 +2655,7 @@ if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume'
   note('account/rateLimits/updated', {
     rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 2000000000 }, secondary: null },
   })
-  writeFileSync(file, 'a\nb\nc\n')
+  writeFileSync(file, CLI_OUTPUT.codex)
   note('item/completed', {
     item: {
       id: 'f0',
@@ -2728,7 +2750,7 @@ if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume'
     ev({ type: 'thinking_delta', delta: '想想先读哪个文件' })
     ev({ type: 'thinking_end', text: '想想先读哪个文件' })
     ev({ type: 'tool_queued', toolCallId: 'c1', toolName: 'read_file', input: { path: 'README.md' } })
-    writeFileSync(file, 'x\n')
+    writeFileSync(file, CLI_OUTPUT.commandcode)
     ev({ type: 'tool_queued', toolCallId: 'c2', toolName: 'write_file', input: { path: file, content: 'x\n' } })
     ev({
       type: 'model_request_end',

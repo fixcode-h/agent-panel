@@ -42,6 +42,12 @@ export function targetOf(facts: HookFacts | undefined): string {
   return paths.length ? paths.join('\n') : tool.name
 }
 
+/** 用户放行过这个门禁、还没用掉（或选过不再询问）：只看不用，真要靠它过门禁时再调 gateDeny 用掉 */
+export function gateReleased(task: GateTask, gate: string): boolean {
+  const at = grants.get(task.id)?.get(gate)
+  return grantAllowed(task, gateRule(gate)) || (at !== undefined && Date.now() - at <= GRANT_MS)
+}
+
 /** 门禁拦下时要看的对话：id 认放行登记，grants 认「本对话不再询问」（存盘的，重启后照样有效） */
 type GateTask = Pick<Task, 'id'> & Partial<Pick<Task, 'grants'>>
 

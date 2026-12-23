@@ -94,6 +94,8 @@ export interface ConversationHost {
       doing?: string
       /** 在等什么（等用户回答、等后台命令、等子任务）：不是在跑也不是卡住 */
       waiting?: string
+      /** 走到哪一步（shared/children/stage.ts）：诊断第几版、哪些用户确认过、评审、测试、收尾；没什么可说时为空 */
+      stage?: string
       /** 最后有动静的时间：多久没新输出，父对话一眼能看出来 */
       lastActivityAt?: string
       /** 创建时间、是否已经收尾完成：计划按它们对齐等待中的步骤（见 plan.ts 的 linkKids） */

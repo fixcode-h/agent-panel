@@ -167,8 +167,20 @@ export async function gitHead(cwd: string) {
 const OWN_MOVE = /^(commit( \((amend|initial)\))?|revert|cherry-pick): /
 
 /**
+ * 一次合并提交里亲手改的文件：和 git 自动合并的结果比，不一样的就是解冲突（或合并时顺手）改的，自动合上的不算。
+ * 旧版 git（2.35 以前）没有 --remerge-diff，退回「和两边都不一样的文件」，会多算自动合上的那几个，不会漏
+ */
+async function resolvedIn(cwd: string, sha: string): Promise<string[]> {
+  const show = ['--name-only', '--no-renames', '--format=']
+  let r = await git(cwd, 'show', '--remerge-diff', ...show, sha)
+  if (r.code !== 0) r = await git(cwd, 'show', '-c', ...show, sha)
+  return r.stdout.split('\n').filter(Boolean)
+}
+
+/**
  * HEAD 从 from 移到 to 之间，不是在这里亲手提交带进来的文件：拉代码（pull、merge、快进）、切分支、reset 换来的。
- * 按 HEAD 的 reflog 认：since（毫秒）之后每一步移动，提交类的那几步改的文件算自己的，其余移动带来的差异都不算。
+ * 按 HEAD 的 reflog 认：since（毫秒）之后每一步移动，提交类的那几步改的文件算自己的，其余移动带来的差异都不算；
+ * 合并有冲突、解完再提交的那一步，亲手解的文件算自己的（见 resolvedIn）。
  * 读不到 reflog（关掉了、被清了）时认不出来，返回空集合（照旧全算）
  */
 export async function syncedFiles(cwd: string, from: string, to: string, since: number): Promise<Set<string>> {
@@ -189,6 +201,7 @@ export async function syncedFiles(cwd: string, from: string, to: string, since: 
   if (!span.length) return out
   const own = new Set<string>()
   for (let i = 0; i < span.length; i++) {
+    if (span[i].gs.startsWith('commit (merge): ')) for (const p of await resolvedIn(cwd, span[i].sha)) own.add(p)
     if (!OWN_MOVE.test(span[i].gs)) continue
     const prev = rows[i + 1]?.sha
     const r = prev
@@ -378,18 +391,19 @@ export async function reviewDiff(cwd: string, ref: string, since = '', files?: s
   if (!snapshot) return null
   const from = since || (await baseOf(cwd, ref))
   if (!from) return null
+  const head = await gitHead(cwd)
   // 点名了文件却一个都没有：这个对话没改过文件
-  if (files && !files.length) return { snapshot, from, stat: '', diff: '', full: '' }
+  if (files && !files.length) return { snapshot, head, from, stat: '', diff: '', full: '' }
   const scope = files ? ['--', ...files] : ['--', '.']
   const stat = (await git(cwd, 'diff', '--stat=120', from, snapshot, ...scope)).stdout.trim()
-  if (!stat) return { snapshot, from, stat: '', diff: '', full: '' }
+  if (!stat) return { snapshot, head, from, stat: '', diff: '', full: '' }
   const body = [...scope, ...skipSpecs]
   const full = (await git(cwd, 'diff', '--no-color', `-U${REVIEW_CONTEXT}`, from, snapshot, ...body)).stdout
   const diff =
     full.length <= REVIEW_DIFF_MAX
       ? full
       : (await git(cwd, 'diff', '--no-color', `-U${REVIEW_CONTEXT_SHORT}`, from, snapshot, ...body)).stdout
-  return { snapshot, from, stat, diff: diff.length <= REVIEW_DIFF_MAX ? diff : '', full }
+  return { snapshot, head, from, stat, diff: diff.length <= REVIEW_DIFF_MAX ? diff : '', full }
 }
 
 /** 一段改动：from、to 都是 gitSnapshot 记下的树 */

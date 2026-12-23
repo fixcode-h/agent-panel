@@ -23,7 +23,7 @@ import type { CompactTracker } from './compaction.ts'
 import type { ContextUsage } from './usage-record.ts'
 import { noticeRow } from './notice-row.ts'
 import { NOT_RESPONSE, PREWARM_QUIET, continuesOutput } from './event-kinds.ts'
-import { askViaParent } from './child-question.ts'
+import { afterChildNews, askViaParent } from './child-question.ts'
 import { replies } from './panel-requests.ts'
 import { autoAnswered, requestOf } from './ask-request.ts'
 import type { GrantMode } from '../grants/mode.ts'
@@ -88,6 +88,34 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
   const { endTool, emptyTurn, endTurn, turnTools } = d
   const { arm, heard } = watch
   const faults = createFaultWatch({ ctx, task, st, step, agentId })
+  /** 把 CLI 的提问、授权请求弹给用户 */
+  const showAsk = (ev: Extract<CliEvent, { type: 'ask' }>) => {
+    const id = ctx.newId()
+    // 审批卡上点过「一直允许」的同类请求、权限是「跳过所有确认」这类一档：直接允许，留一行说明（ask-request.ts）
+    if (
+      autoAnswered(
+        task,
+        ev,
+        { id, step, agentId, changed: () => ctx.changed(), row: ev.toolId ? toolRows.row(ev.toolId) : undefined },
+        d.mode,
+      )
+    )
+      return ctx.changed(true)
+    asked.push(id)
+    // 用户答完：模型拿到回答重新开始想，按「刚交出去」重新计时，不沿用提问前「输出到一半」的短时限
+    replies.set(
+      id,
+      ev.kind === 'question'
+        ? (r: Parameters<typeof ev.reply>[0]) => {
+            ev.reply(r)
+            arm()
+          }
+        : afterApproval(ev.reply, toolStart),
+    )
+    task.requests.push(requestOf(ev, { id, step, agentId }))
+    // 新的请求马上落盘，侧栏的铃铛和任务页立刻能看到
+    ctx.changed(true)
+  }
   return (ev: CliEvent) => {
     // 有了真正的输出：不算卡住。工具结果交回去、开始一次模型请求后，重新开始等模型的回应
     if (ev.type === 'notice') st.quietBefore = watch.quietMs()
@@ -319,31 +347,10 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         }
         // 子对话开着「提问」：交给父对话，不在子对话里弹给用户（见 askViaParent）
         if (ev.kind === 'question' && task.parentTaskId && ctx.messageParent) return askViaParent(ev, ctx.messageParent)
-        const id = ctx.newId()
-        // 审批卡上点过「一直允许」的同类请求、权限是「跳过所有确认」这类一档：直接允许，留一行说明（ask-request.ts）
-        if (
-          autoAnswered(
-            task,
-            ev,
-            { id, step, agentId, changed: () => ctx.changed(), row: ev.toolId ? toolRows.row(ev.toolId) : undefined },
-            d.mode,
-          )
-        )
-          return ctx.changed(true)
-        asked.push(id)
-        // 用户答完：模型拿到回答重新开始想，按「刚交出去」重新计时，不沿用提问前「输出到一半」的短时限
-        replies.set(
-          id,
-          ev.kind === 'question'
-            ? (r: Parameters<typeof ev.reply>[0]) => {
-                ev.reply(r)
-                arm()
-              }
-            : afterApproval(ev.reply, toolStart),
-        )
-        task.requests.push(requestOf(ev, { id, step, agentId }))
-        // 新的请求马上落盘，侧栏的铃铛和任务页立刻能看到
-        ctx.changed(true)
+        // 父对话还不知道用户刚在子对话里拍过板：先告诉它，别把过时的选项弹给用户（报告 B6）
+        if (ev.kind === 'question' && chat && !op && ctx.childNews)
+          return void afterChildNews(ev, ctx.childNews, () => showAsk(ev), arm)
+        showAsk(ev)
         return
       }
     }

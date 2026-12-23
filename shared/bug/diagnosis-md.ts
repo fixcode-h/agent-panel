@@ -27,6 +27,7 @@ import { recheckMd, recheckTag } from './recheck.ts'
 import { selfChecksMd, selfGapsMd } from './self-check-md.ts'
 import { callTreeMd } from './call-tree-md.ts'
 import { hasViews, structureMd } from './views.ts'
+import { uncheckedTag } from './unchecked.ts'
 import {
   attributionDiffMd,
   codeRefsMd,
@@ -222,7 +223,8 @@ export function diagnosisView(d: Diagnosis, prev?: Diagnosis, opts: DiagnosisVie
     ? {
         ...base,
         ...fixed,
-        tags: [...fixed.tags, ...(re ? [re] : [])],
+        // 没通过核对的胶囊在修复这一步也要留着（fixed.tags 会换掉通用的那几个）
+        tags: [...uncheckedTag(d), ...fixed.tags, ...(re ? [re] : [])],
         attention: [...base.attention, ...fixed.attention].slice(0, 3),
       }
     : base

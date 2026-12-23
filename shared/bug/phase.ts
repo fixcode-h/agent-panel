@@ -9,6 +9,7 @@ import { t } from '../i18n.ts'
 import { stripLineRef } from '../text-match/line-ref.ts'
 import { pastedLog } from './log-watch.ts'
 import { gapsText, selfVerified } from './self-check.ts'
+import { uncheckedNote } from './unchecked.ts'
 
 export const normPath = (p: string) => p.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '')
 
@@ -272,8 +273,11 @@ export const notesList = (notes: DiagnosisNote[]) =>
 const CLEANUP =
   '收尾前把 `[排查-` 前缀的临时日志全部删掉，补排查加的成对 `[排查-P… 开始]` … `[排查-P… 结束]` 整段删（面板会核对）。正式日志：改到的模块已经有日志体系的，按它的写法、级别和前缀在关键分支补上关键值（不打密钥和大段数据），下次出同类问题看日志就能定位；没有日志的模块（纯函数、工具库）不加，在 result 里写一句为什么不加。'
 
-/** 用户的决定交给 AI 的话：按这一版的阶段和用户的选择分别写 */
-export function phaseFeedback(d: Diagnosis): string {
+/** 用户的决定交给 AI 的话：没通过面板核对的一版，把没过的条目一起带回去 */
+export const phaseFeedback = (d: Diagnosis): string => feedbackOf(d) + uncheckedNote(d)
+
+/** 按这一版的阶段和用户的选择分别写 */
+function feedbackOf(d: Diagnosis): string {
   const v = revOf(d)
   const phase = phaseOf(d)
   const overall = d.overall ? `\n\n用户的整体意见：${d.overall}` : ''
