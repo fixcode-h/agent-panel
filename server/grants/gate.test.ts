@@ -96,7 +96,10 @@ test('迁移：allowRules、remotePush 收进 grants，旧字段删掉，重复�
 
 test('后台命令（run_background）和 CLI 自己跑命令同一道授权：平常的不问，要确认的弹命令卡，勾过的不再问', async () => {
   const ctx = setup()
-  const run = (command: string, skipAll = '') => backgroundGrant(ctx, { command, step: '', agentId: 'a', skipAll })
+  let waited = 0
+  const wait = <T>(ask: () => Promise<T>) => (waited++, ask())
+  const run = (command: string, skipAll = '') =>
+    backgroundGrant(ctx, { command, step: '', agentId: 'a', skipAll, wait })
   for (const command of ['npm run build', 'npm test 2>&1 | tail -20', 'Build.bat GameEditor Win64 Development'])
     assert.equal(await run(command), '', command)
   assert.equal(ctx.task.messages.length + ctx.task.requests.length, 0, '平常的命令不弹卡、也不留记录')
@@ -123,4 +126,5 @@ test('后台命令（run_background）和 CLI 自己跑命令同一道授权：�
   assert.equal(await always, '')
   assert.equal(await run('taskkill /IM UnrealEditor.exe /F'), '', '勾过就是所有命令都不问')
   assert.equal(ctx.task.requests.length, 0)
+  assert.equal(waited, 2, '只有真弹了卡的两次让出 API 名额：不用问的让了就要重新排队')
 })

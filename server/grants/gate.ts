@@ -32,6 +32,8 @@ export interface GrantSpec {
   /** 自动放行的小标挂到哪张工具卡片上：认准了的直接给 row，否则按 match 找 */
   match?: GrantMatch
   row?: ToolUse
+  /** 弹了卡、等用户点的时候怎么等（让出 API 名额）；自动放行的不走它：让出再拿回可能要排在别人后面 */
+  wait?: <T>(ask: () => Promise<T>) => Promise<T>
 }
 
 export type GrantOutcome =
@@ -62,20 +64,22 @@ export async function grantGate(ctx: RequestCtx, spec: GrantSpec, own?: Set<stri
     })
     return { allow: true, always: true, via: hit.via, message: '' }
   }
-  const r = await panelRequest(
-    ctx,
-    {
-      step: spec.step,
-      agentId: spec.agentId,
-      kind: spec.kind ?? 'tool',
-      ...(spec.purpose ? { purpose: spec.purpose } : {}),
-      title: spec.title,
-      detail: spec.detail,
-      ...(spec.diff ? { diff: spec.diff } : {}),
-      ...(spec.rule ? { rule: spec.rule, ...(spec.label ? { ruleLabel: spec.label } : {}) } : {}),
-    },
-    own,
-  )
+  const ask = () =>
+    panelRequest(
+      ctx,
+      {
+        step: spec.step,
+        agentId: spec.agentId,
+        kind: spec.kind ?? 'tool',
+        ...(spec.purpose ? { purpose: spec.purpose } : {}),
+        title: spec.title,
+        detail: spec.detail,
+        ...(spec.diff ? { diff: spec.diff } : {}),
+        ...(spec.rule ? { rule: spec.rule, ...(spec.label ? { ruleLabel: spec.label } : {}) } : {}),
+      },
+      own,
+    )
+  const r = await (spec.wait ? spec.wait(ask) : ask())
   const message = r?.message ?? r?.answer ?? ''
   if (!r) return { allow: false, gone: true, message }
   if (!r.allow) return { allow: false, gone: false, message }

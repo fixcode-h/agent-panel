@@ -9,7 +9,7 @@ import { t } from '../../shared/i18n.ts'
 import { riskyCommand } from '../../shared/shell/risky.ts'
 import type { RequestCtx } from '../exec/panel-requests.ts'
 import { clipDetail, oneLine } from '../exec/parsers.ts'
-import { grantGate } from './gate.ts'
+import { grantGate, type GrantSpec } from './gate.ts'
 
 export async function backgroundGrant(
   ctx: RequestCtx,
@@ -19,6 +19,8 @@ export async function backgroundGrant(
     agentId: string
     /** 不确认的那一档权限的名字；不是这一档时为空 */
     skipAll: string
+    /** 见 GrantSpec.wait */
+    wait?: GrantSpec['wait']
   },
 ): Promise<string> {
   const why = riskyCommand(o.command)
@@ -35,6 +37,7 @@ export async function backgroundGrant(
     line: oneLine(o.command),
     command: o.command,
     skipAll: o.skipAll,
+    wait: o.wait,
     match: { kinds: ['other'], label: /run_background/, running: true },
   })
   if (r.allow) return ''

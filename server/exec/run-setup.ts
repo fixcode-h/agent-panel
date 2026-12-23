@@ -184,7 +184,8 @@ export async function prepareLaunch(
   else task.command = argv
   log.info('agent', `启动 ${def.name}`, { task: task.id, step, agent: agent.name, cwd, command: argv.join(' ') })
 
-  // run_background 的命令和 CLI 自己跑的过同一道授权；等用户点的时候让出 API 名额，也不算空闲卡住
+  // run_background 的命令和 CLI 自己跑的过同一道授权；弹了卡等用户点的时候才让出 API 名额（也不算空闲卡住），
+  // 不用问的命令不让：让出再拿回要排在别人后面，编译、测试会晚开始
   const perm = def.permissions.find((p) => p.id === build.permission)
   const skipAll = perm?.autoAllow ? perm.label : ''
   if (composed.orch)
@@ -195,7 +196,8 @@ export async function prepareLaunch(
         changed: ctx.changed,
         signal: signal ? anySignal(ctx.signal, signal) : ctx.signal,
       }
-      return yieldApiSlot(ctx, step, () => backgroundGrant(ask, { command, step, agentId: call.agentId, skipAll }))
+      const wait = <T>(go: () => Promise<T>) => yieldApiSlot(ctx, step, go)
+      return backgroundGrant(ask, { command, step, agentId: call.agentId, skipAll, wait })
     }
 
   return { instructions, input: composed.input, orch: composed.orch, pct, build, env, owner }
