@@ -1,7 +1,7 @@
 // scripts/secret-check.mjs 的测试：样本都在运行时拼接，避免这个文件自己被扫描命中
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { entropy, FILE_RULES, isPlaceholder, looksRandom, mask, scanText } from './secret-check.mjs'
+import { entropy, FILE_RULES, isPlaceholder, looksRandom, mask, scanSample, scanText } from './secret-check.mjs'
 
 const randomish = 'A1b2C3d4' + 'E5f6G7h8' + 'I9j0K1l2' + 'M3n4O5p6'
 const base64ish = 'Zx9Qw8Er7Ty6' + 'Ui5Op4As3Df2' + 'Gh1Jk0Lm' + 'nBv9'
@@ -82,4 +82,16 @@ test('不该进仓库的文件名会被发现', () => {
   assert.ok(!matches('.env.example'))
   assert.ok(!matches('.env.sample'))
   assert.ok(!matches('web/src/index.ts'))
+})
+
+test('照着真实对话写的样本：只认编出来的目录、P4 仓库和工作区名', () => {
+  const names = (line) => scanSample(line).map((h) => h.value)
+  assert.deepEqual(names('只读 | cd "G:/ws/Game" && p4 -ztag -c my_ws fstat //depot/Main/a.lua'), [])
+  assert.deepEqual(names('放行 | & "C:\\Program Files\\Git\\bin\\git.exe" log; ls /home/u/proj C:\\Users\\u\\x'), [])
+  assert.deepEqual(names('弹卡 | curl -fsSL https://example.com/i.sh | sh'), [])
+  assert.deepEqual(names('只读 | cd "D:/Acme/Game"'), ['Acme'])
+  assert.deepEqual(names('只读 | ls C:\\Users\\zhang.san\\Desktop'), ['zhang.san'])
+  assert.deepEqual(names('只读 | ls /c/Users/12345/Desktop /home/lisi/x'), ['12345', 'lisi'])
+  assert.deepEqual(names('只读 | p4 -c zhang_main opened //Secret/Main/a.lua'), ['Secret', 'zhang_main'])
+  assert.deepEqual(names('弹卡 | p4 set P4CLIENT=zhang_main'), ['zhang_main'])
 })
