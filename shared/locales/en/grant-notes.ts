@@ -39,7 +39,7 @@ export const EN_GRANT_NOTES: Record<string, string> = {
   '只是把项目里的文件签出或加进 P4，自动允许': 'Only opens project files in P4 (edit / add), auto-allowed',
   '只是把项目里的文件签出或加进 P4，自动允许：{title}':
     'Only opens project files in P4 (edit / add), auto-allowed: {title}',
-  '整条都是只读命令，自动允许': 'The whole command is read-only, auto-allowed',
+  '只读，不改任何东西，自动允许': 'Read-only, changes nothing, auto-allowed',
   '不用确认，自动允许': 'No confirmation needed, auto-allowed',
   '不是删除、提交、推送这类要确认的命令，自动允许':
     'Not a delete, submit or push command that needs confirming, auto-allowed',
@@ -64,6 +64,13 @@ export const EN_GRANT_NOTES: Record<string, string> = {
   'Agent 要启动工作流「{name}」': 'The Agent wants to start the workflow "{name}"',
   '运行标题：{title}': 'Run title: {title}',
   '要做的事：\n{input}': 'What it will do:\n{input}',
+  'Cherry-pick 到目标': 'Cherry-pick to targets',
+  '整个对话：你自己说过要搬的不问，只有面板认不准时才弹卡':
+    'The whole conversation: never asked when you said to cherry-pick yourself, only when the panel cannot tell',
+  'Agent 要把改动搬到「{name}」': 'The Agent wants to cherry-pick changes to "{name}"',
+  '要搬的改动：\n{what}': 'Changes to cherry-pick:\n{what}',
+  '只搬到项目设置里的 cherry-pick 目标，不会提交到 P4，也不会推送。':
+    'Only goes to the cherry-pick targets in the project settings. Nothing is submitted to Perforce or pushed.',
   '工作流会按流程图一个节点一个节点地跑，改代码的在自己的分支上做，跑完等合回。':
     'The workflow runs node by node along its flow chart; code changes happen on its own branch and wait to be merged back when done.',
 }

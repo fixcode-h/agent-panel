@@ -3,6 +3,7 @@
  * 一个程序一个换算函数，登记在 CONVERTERS 里；认不全的参数不硬换，交回一句「该用什么」的说明，
  * 由 Agent 自己按规范重写（宁可让它自己写，也不给出语义不对的命令）
  */
+import { slsArgs } from './filter-args.ts'
 import { quoteArg, type Word } from './words.ts'
 
 /** 拼一条 rg 用的零件 */
@@ -193,25 +194,29 @@ function listToRg(args: Word[]): Converted {
 /** Select-String -Path / sls：默认不分大小写，-SimpleMatch 是按原文 */
 function slsToRg(args: Word[]): Converted {
   const plan: RgPlan = { files: false, flags: ['-i'], patterns: [], paths: [], globs: [] }
-  const a = vals(args)
-  const pos: string[] = []
+  const words = slsArgs(args)
+  const a = words.map((x) => x.v)
+  const pos: string[][] = []
   for (let i = 0; i < a.length; i++) {
     const low = a[i].toLowerCase()
-    if (low === '-pattern') plan.patterns.push(...(a[++i] ?? '').split(','))
-    else if (low === '-path' || low === '-literalpath') for (const p of (a[++i] ?? '').split(',')) addPath(plan, p)
+    if (low === '-pattern') plan.patterns.push(...(words[++i]?.items ?? []))
+    else if (low === '-path' || low === '-literalpath') for (const p of words[++i]?.items ?? []) addPath(plan, p)
     else if (low === '-simplematch') plan.flags.push('-F')
     else if (low === '-casesensitive') plan.flags = plan.flags.filter((f) => f !== '-i')
-    else if (low === '-list') plan.flags.push('-l')
+    // -Quiet 会打印 True；rg -q 什么都不打印，照抄了会被当成没找到，所以换成列文件名
+    else if (low === '-list' || low === '-quiet') plan.flags.push('-l')
+    else if (low === '-notmatch') plan.flags.push('--invert-match')
+    else if (['-allmatches', '-raw', '-noemphasis'].includes(low)) continue
     else if (low === '-context') {
       const [b, f] = (a[++i] ?? '0').split(',')
       plan.flags.push('-B', b, '-A', f ?? b)
     } else if (low === '-include') plan.globs.push(...(a[++i] ?? '').split(','))
     else if (low === '-erroraction') i++
     else if (/^-/.test(low)) return { hint: `Select-String 的 ${a[i]} 换不成 rg，按搜索规范自己写 rg` }
-    else pos.push(a[i])
+    else pos.push(words[i]!.items)
   }
-  if (!plan.patterns.length && pos.length) plan.patterns.push(pos.shift()!)
-  for (const p of pos) addPath(plan, p)
+  if (!plan.patterns.length) plan.patterns.push(...(pos.shift() ?? []))
+  for (const p of pos.flat()) addPath(plan, p)
   if (!plan.patterns.length) return { hint: '写成 rg -n "词" <模块目录> -g \'*.扩展名\'' }
   return plan
 }

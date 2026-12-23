@@ -10,6 +10,8 @@ import { DATA_DIR } from './store.ts'
 import { p4Runner, parseZtag, type P4Run } from './p4-split.ts'
 import { detectVcs } from './vcs/detect.ts'
 import { p4FileState, p4OpenChecked } from './vcs/p4-open-checked.ts'
+import { ensureP4Config } from './vcs/p4-config-file.ts'
+import { p4WorkspaceOf } from './vcs/p4-workspace.ts'
 import { ownFiles, rel } from './own-changes.ts'
 import { DEFAULT_ASSET_EXTS, isAssetPath } from '../shared/projects/cherry-pick-assets.ts'
 import {
@@ -21,7 +23,9 @@ import {
   type PickLog,
   type PickStop,
 } from './exec/cherry-pick-conflicts.ts'
-import { chooseTargets, pickEach, type PickResult } from './exec/cherry-pick-targets.ts'
+import { staleCompiled, staleNote } from './exec/cherry-pick-compiled.ts'
+import { askedOrAsk, type CherryPickRun, type PickBatch } from './exec/cherry-pick-asked.ts'
+import { chooseTargets, pickEach, type CherryPickArgs, type PickResult } from './exec/cherry-pick-targets.ts'
 
 /**
  * cherry-pick 到项目设置的目标（Git 分支 / P4 目标项目路径），由面板执行（用户 2026-10-31 定的强制要求）：
@@ -37,19 +41,11 @@ import { chooseTargets, pickEach, type PickResult } from './exec/cherry-pick-tar
  *   P4 把冲突标记写进目标文件（已经打开在 pending 里），Agent 就地解掉
  */
 
-export interface CherryPickArgs {
-  /** Git：要搬的提交（这个对话做的） */
-  commits?: string[]
-  /** Git：解完上次停下的代码冲突后接着搬 */
-  resume?: boolean
-  /** P4：要搬的 changelist（pending 或已经 submit 的） */
-  changelist?: string
-  /** 搬到项目设置里的哪几个目标；不写就按顺序搬到全部（见 exec/cherry-pick-targets.ts） */
-  targets?: string[]
-}
-
 /** stopped：Git 停在代码冲突上等 Agent 解（多个目标时后面的先不搬） */
 type Result = PickResult
+
+/** changelist 编号（default 不行：里面可能混着别的改动） */
+const CL_NUMBER = /^\d+$/
 
 const git = (cwd: string, ...args: string[]) => gitRun(cwd, args, { timeoutMs: 60_000 })
 
@@ -78,15 +74,19 @@ export async function cherryPickGit(
     if ((await git(dir, 'status', '--porcelain', '--untracked-files=no')).stdout.trim())
       return {
         ok: false,
-        info: (await picking(dir))
-          ? `目标分支「${target}」检出在 ${dir}，上次 cherry-pick 的冲突还没解完：解完冲突后用 resume: true 再调用 cherry_pick 接着搬。`
-          : `目标分支「${target}」检出在 ${dir}，那里有没提交的改动：请用户先处理掉再 cherry-pick。`,
+        ...((await picking(dir))
+          ? {
+              waiting: true,
+              info: `目标分支「${target}」检出在 ${dir}，上次 cherry-pick 的冲突还没解完：解完冲突后用 resume: true 再调用 cherry_pick 接着搬。`,
+            }
+          : { info: `目标分支「${target}」检出在 ${dir}，那里有没提交的改动：请用户先处理掉再 cherry-pick。` }),
       }
   } else {
     dir = pickDir(root, target)
     if (await picking(dir).catch(() => false))
       return {
         ok: false,
+        waiting: true,
         info: `上次 cherry-pick 到「${target}」的冲突还没解完（目录：${dir}）：解完冲突后用 resume: true 再调用 cherry_pick 接着搬。`,
       }
     await rm(dir, { recursive: true, force: true }).catch(() => {})
@@ -194,6 +194,7 @@ async function resumeGit(root: string, target: string, exts: readonly string[]):
   if (left.length)
     return {
       ok: false,
+      waiting: true,
       info: `这些文件里还有冲突标记（<<<<<<< / >>>>>>>），没有接着搬：\n${left.map((f) => `- ${path.join(dir, f)}`).join('\n')}\n解完冲突、删掉标记后再用 resume: true 调用。`,
     }
   const log: PickLog = { assets: [], empty: [] }
@@ -371,13 +372,33 @@ export async function cherryPickP4(
   exts: readonly string[] = DEFAULT_ASSET_EXTS,
 ): Promise<Result> {
   const cl = changelist.trim()
-  if (!/^\d+$/.test(cl))
+  if (!CL_NUMBER.test(cl))
     return {
       ok: false,
       info: 'changelist 要写这次改动所在的 changelist 编号：还没提交的 pending（default 里可能混着别的改动，先用 p4_split_changelists 分出来），或者已经 submit 的那个。',
     }
   if (!existsSync(target)) return { ok: false, info: `目标项目路径不存在：${target}。请用户到项目设置里重新填。` }
-  const src = p4(root)
+  // 两边各自认工作区：目标目录常常没有 p4config.txt（p4 会拿机器名当工作区名），按根目录找到对应的那个。
+  // 来源认不出来时照原样跑：它是项目自己的目录，读不出 changelist 时下面会报 p4 的原话
+  const from = await p4WorkspaceOf(root, p4)
+  const src = 'error' in from ? p4(root) : from.run
+  const to = await p4WorkspaceOf(target, p4, root)
+  if ('error' in to) return { ok: false, info: `没有 cherry-pick，目标没动：${to.error}` }
+  // 没有 p4config.txt 的替用户建好（用户 2026-12-23）：以后谁在那里直接跑 p4 都认得出工作区
+  const config = await ensureP4Config(to, target, p4(target))
+  const r = await pickChangelist(root, to.dir, cl, src, to.run, exts)
+  return config ? { ...r, info: `${r.info}\n${config}` } : r
+}
+
+/** 两边的工作区都认好以后搬一个 changelist：src / dst 分别在来源、目标的工作区里跑 p4 */
+async function pickChangelist(
+  root: string,
+  target: string,
+  cl: string,
+  src: P4Run,
+  dst: P4Run,
+  exts: readonly string[],
+): Promise<Result> {
   // 先看这个 changelist 是 pending 还是已经 submit：已提交的没有打开的文件，要按提交时的版本取改动
   const head = parseZtag((await src(['-ztag', 'describe', '-s', cl])).out)[0]
   const submitted = head?.status === 'submitted'
@@ -453,7 +474,6 @@ export async function cherryPickP4(
     // 文本文件把冲突标记写进目标文件，交给 Agent 就地解；只有根本搬不了的（读不出版本）才跳过并写明
     // keep：目标工作区没同步过这个文件（not on client），打开前要先 sync -k 记成同步到的版本
     const merged: { rel: string; file: string; conflict: boolean; keep?: number }[] = []
-    const dst = p4(target)
     /** 资源文件冲突时直接用这次的版本覆盖了目标的 */
     const overwritten: string[] = []
     const merge = (theirs: string, base: string, mine: string, rel: string) =>
@@ -536,6 +556,8 @@ export async function cherryPickP4(
     const num = /Change (\d+) created/.exec(made.out)?.[1]
     if (!num) return { ok: false, info: `没能在目标工作区建 changelist：${made.err || made.out}` }
     const done: string[] = []
+    /** 真的搬过去了的（相对路径） */
+    const moved: string[] = []
     const errs: string[] = []
     const conflicts: string[] = []
     for (const m of merged) {
@@ -546,6 +568,7 @@ export async function cherryPickP4(
         continue
       }
       await copyFile(m.file, abs)
+      moved.push(m.rel)
       done.push(`${m.rel}（编辑${m.conflict ? '，有冲突' : ''}）`)
       if (m.conflict) conflicts.push(m.rel)
     }
@@ -562,6 +585,7 @@ export async function cherryPickP4(
       const a = f.exists ? '' : await p4OpenChecked(dst, 'add', num, abs)
       if (a) errs.push(`${f.rel}：${a}`)
       else {
+        moved.push(f.rel)
         done.push(`${f.rel}（${f.exists ? '新增，目标里已有同名文件' : '新增'}${f.conflict ? '，有冲突' : ''}）`)
         if (f.conflict) conflicts.push(f.rel)
       }
@@ -574,18 +598,23 @@ export async function cherryPickP4(
     const lines = (xs: string[]) => xs.map((x) => `- ${x}`).join('\n')
     // 一个都没搬成时把刚建的空 changelist 删掉，不在目标里留一个空壳让人以为搬过了
     const dropped = !done.length && (await dst(['change', '-d', num])).ok
+    const sources = new Map(files.filter((x) => x.action !== 'delete').map((x) => [x.rel, x.mine]))
+    // 打不开、没写进目标的不能说「覆盖了」
+    const covered = overwritten.filter((x) => moved.includes(x))
     return {
       ok: done.length > 0,
+      partial: !!(conflicts.length || fail.length || errs.length),
       info: [
         done.length
           ? `已${submitted ? `把已提交的 changelist ${cl} ` : ''}在目标工作区的 changelist ${num} 里搬好 ${done.length} 个文件：\n${lines(done)}`
           : '',
-        overwritten.length
-          ? `其中 ${overwritten.length} 个资源文件和目标冲突，没有解冲突，直接用这次的版本覆盖了目标：\n${lines(overwritten)}`
+        covered.length
+          ? `其中 ${covered.length} 个资源文件和目标冲突，没有解冲突，直接用这次的版本覆盖了目标：\n${lines(covered)}`
           : '',
         conflicts.length
           ? `其中 ${conflicts.length} 个代码文件有冲突，冲突标记（<<<<<<< target / >>>>>>> mine）已经写在目标文件里（已打开在 changelist ${num}）：\n${lines(conflicts.map((c) => path.join(target, c)))}`
           : '',
+        staleNote(await staleCompiled(target, moved, sources)),
         already.length ? `${already.length} 个目标里已经是这样，不用搬：\n${lines(already)}` : '',
         fail.length ? `跳过 ${fail.length} 个：\n${lines(fail)}` : '',
         errs.length
@@ -603,33 +632,30 @@ export async function cherryPickP4(
   }
 }
 
-/** 用户最近几条消息都算：用户说了「cherry-pick 过去」，Agent 问一句、用户补一句「只要 lua」时，补的那句不用再重复要求 */
-const ASK_WINDOW = 3
-
 /**
- * 用户最近几条消息里有没有要 cherry-pick 的意思（用户 2026-10-31 定的：执不执行由用户说了算，Agent 不能自己发起；
- * 2026-11-03 定的：不要求用户按固定说法回复）：提到 cherry-pick / cp，或者「合 / 搬 / 同步 / 挑 / 移植 / 弄 / 带」过去、到某处，「提 / 拿」过去（「提到」「拿到」是别的意思，不算），
- * 或者点了目标的名字。只看用户自己发的消息：面板推的、父子对话之间传的都不算
+ * 这一批是什么：授权卡上给用户看，也按它记「用户要求过搬这一批」。
+ * 提交按解析出来的完整哈希记：Agent 写 HEAD、分支名时，按原文记会把以后的新提交也当成要求过的。
+ * 编号、提交写错了返回 null：那一次整个不会做，不拿去问用户
  */
-export function userAsked(task: Pick<Task, 'messages'>, target: string | string[]): boolean {
-  const said = task.messages
-    .filter((m) => m.role === 'user' && !m.panel && !m.peer && !m.child)
-    .slice(-ASK_WINDOW)
-    .map((m) => (m.text ?? '').toLowerCase())
-  const names = (Array.isArray(target) ? target : [target])
-    .map((x) => x.split(/[\\/]/).filter(Boolean).at(-1)?.toLowerCase() ?? '')
-    .filter(Boolean)
-  return said.some(
-    (text) =>
-      /cherry[\s-]?pick|\bcp\b|(合并|合|搬|同步|挑|移植|弄|带|放)(到|过去|进)|(提|拿)过去/.test(text) ||
-      names.some((name) => text.includes(name)),
-  )
+async function batchOf(vcs: 'git' | 'p4', dir: string, input: CherryPickArgs): Promise<PickBatch | null> {
+  if (vcs === 'p4') {
+    const id = (input.changelist ?? '').trim()
+    if (!CL_NUMBER.test(id)) return null
+    const desc = parseZtag((await p4Runner(dir)(['-ztag', 'describe', '-s', id])).out)[0]?.desc?.trim() ?? ''
+    return { ids: [`cl:${id}`], what: `changelist ${id}${desc ? `：${desc}` : ''}` }
+  }
+  const commits = (input.commits ?? []).map((c) => c.trim()).filter(Boolean)
+  const found = await Promise.all(commits.map((c) => git(dir, 'show', '-s', '--format=%H%n%h %s', `${c}^{commit}`)))
+  if (!found.length || found.some((r) => r.code !== 0)) return null
+  const rows = found.map((r) => r.stdout.trim().split('\n'))
+  return { ids: rows.map((x) => x[0]!), what: rows.map((x) => x[1] ?? x[0]).join('\n') }
 }
 
 /**
  * 给这一轮的对话接上 cherry_pick：按项目目录的版本管理选 Git / P4，两种都不是时不给工具。
  * dir 是对话的工作目录（独立分支时是 worktree，提交和改过的文件都按它算）；task 取现值，工具调用时读最新的消息。
- * 目标列表和资源文件清单都在调用时现读项目设置：改了设置下一次搬就按新的
+ * 目标列表和资源文件清单都在调用时现读项目设置：改了设置下一次搬就按新的。
+ * 用户没要求过这一批时由 ask 弹授权卡问（exec/cherry-pick-asked.ts）
  */
 export async function cherryPickFor(
   dir: string,
@@ -637,17 +663,12 @@ export async function cherryPickFor(
   targetsNow: () => Promise<string[]>,
   task: () => Task,
   exts: () => Promise<readonly string[]> = async () => DEFAULT_ASSET_EXTS,
-) {
+): Promise<CherryPickRun | undefined> {
   const vcs = (await detectVcs(projectPath).catch(() => null))?.vcs
   if (vcs !== 'git' && vcs !== 'p4') return undefined
-  return async (input: CherryPickArgs): Promise<Result> => {
+  return async (input, ask): Promise<Result> => {
     const all = await targetsNow()
     if (!all.length) return { ok: false, info: '这个项目没有设置 cherry-pick 目标，请用户到项目设置里设。' }
-    if (!userAsked(task(), all))
-      return {
-        ok: false,
-        info: '用户最近没有要求 cherry-pick：这个工具只在用户要求把改动搬到目标时才能用，不能自己发起。需要的话问用户要不要搬过去（不用让用户按固定说法回复，用户说要搬就行）。',
-      }
     const chosen = chooseTargets(all, input.targets)
     if ('info' in chosen) return { ok: false, info: chosen.info }
     let targets = chosen.targets
@@ -659,11 +680,20 @@ export async function cherryPickFor(
         return { ok: false, info: '没有停在冲突上的 cherry-pick，不用 resume：要搬新的提交就写 commits 再调用。' }
       targets = pending
     }
+    // 接着搬是用户已经要求过、停在半路的那次，不再问
+    const batch = vcs === 'git' && input.resume ? null : await batchOf(vcs, dir, input)
+    let note = ''
+    if (batch) {
+      const g = await askedOrAsk(task(), all, targets, batch, ask)
+      if (!g.ok) return g
+      note = g.info
+    }
     const list = await exts()
-    return pickEach(targets, (target) =>
+    const r = await pickEach(targets, (target) =>
       vcs === 'git'
         ? cherryPickGit(dir, target, task(), input.commits ?? [], { exts: list, resume: input.resume })
         : cherryPickP4(dir, target, task(), input.changelist ?? '', p4Runner, list),
     )
+    return note ? { ...r, info: `${note}\n${r.info}` } : r
   }
 }

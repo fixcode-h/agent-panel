@@ -125,3 +125,39 @@ test('在技能目录、CLI 用户目录里翻找技能文件：退回并说技�
   assert.ok(searchSpecDenyText(v).includes('这一轮技能目录'))
   assert.ok(searchSpecPrompt({ excludes: [] }).includes('不在技能目录'))
 })
+
+test('管道里只过滤前一段输出的不算搜索，参数写法换算不出 rg 也一样；给了文件或递归的照常退回', () => {
+  for (const cmd of [
+    // 2026-12-23 导出里被退回的原句
+    `p4 clients -u qimei.hong 2>$null | Select-String -Pattern 'hong_1_1' -CaseSensitive:$false`,
+    `p4 clients | sls 'a' -AllMatches -Encoding utf8`,
+    `p4 clients | Select-String -Pattern:'a b' -NotMatch`,
+    `p4 clients | Select-String -Pattern 'hong_1_1', 'hong_2' -Encoding utf8`,
+    `p4 clients | Select-String -Pattern '-Path:foo' -AllMatches`,
+    `p4 opened | grep -P '\\d+' -A 3`,
+    `p4 opened | grep --line-buffered foo`,
+    `p4 opened | grep --null -e foo`,
+    `tasklist | findstr /b UnrealEditor`,
+  ])
+    assert.deepEqual(check(cmd), [], cmd)
+  for (const cmd of [
+    `echo x | Select-String -Pattern foo -Path Source\\a.cpp -Encoding utf8`,
+    `echo x | Select-String foo Source\\a.cpp -Encoding utf8`,
+    `echo x | grep -P foo Source/a.cpp`,
+    `echo x | grep -rP foo`,
+    `echo x | findstr /b foo a.txt`,
+  ])
+    assert.equal(check(cmd).length, 1, cmd)
+  assert.equal(
+    fixed(`Select-String -Path src\\a.lua -Pattern foo -CaseSensitive:$true -AllMatches`),
+    'rg -n foo src/a.lua'.replace('src/a.lua', 'src\\a.lua'),
+  )
+  assert.equal(fixed(`Select-String -Pattern 'a', 'b' -Path src\\x.lua -Quiet`), `rg -n -i -l -e a -e b src\\x.lua`)
+  // 引号里的逗号是要搜的内容，不是数组分隔；引号外的才是
+  assert.equal(
+    fixed(`Select-String 'SetTimer(Handle, this' Source\\a.cpp`),
+    `rg -n -i 'SetTimer(Handle, this' Source\\a.cpp`,
+  )
+  assert.equal(fixed(`Select-String -Pattern 'Health,' Source\\a.cpp`), `rg -n -i Health, Source\\a.cpp`)
+  assert.equal(fixed(`Select-String 'a', 'b,c' x.lua,y.lua`), `rg -n -i -e a -e b,c x.lua y.lua`)
+})

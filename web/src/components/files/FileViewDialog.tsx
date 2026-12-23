@@ -6,7 +6,6 @@ import type { FileContent, FileDiff } from '@shared/files'
 import { editorUrl } from '@/lib/editor-url'
 import { fmtClock } from '@/lib/tasks'
 import { sizeText, useHighlightedLines, useHljs } from '@/lib/file-highlight'
-import { findHits, hitsByLine, lineOf, lineStarts } from '@/lib/file-search'
 import { isJsonPath } from '@/lib/json-tree'
 import { findCells, isCsvPath, parseCsv } from '@/lib/sheet'
 import { cn } from '@/lib/utils'
@@ -20,6 +19,7 @@ import { FileModeBar, isMarkdownPath, useFileEditing } from './file-edit'
 import { CodeLines } from './CodeLines'
 import { FileSearchBar, useFileSearch } from './FileSearch'
 import { useDomSearch } from './dom-search'
+import { useTextHits } from './use-text-hits'
 import { JsonTree } from './JsonTree'
 import { SheetTable, SheetTabs } from './SheetTable'
 import { firstShownSheet, parseLoc } from './sheet-look'
@@ -173,22 +173,7 @@ export function FileViewDialog({
   // 弹窗自己的搜索：阅读代码和编辑在文字里找，Markdown 阅读和 JSON 树形在画出来的字里找，表格按格子找
   const search = useFileSearch()
   const textSearch = search.open && !!search.query && (codeShown || editing)
-  const hits = useMemo(
-    () => (textSearch ? findHits(editing ? ed.text : body, search.query, search.caseSensitive) : []),
-    [textSearch, editing, ed.text, body, search.query, search.caseSensitive],
-  )
-  const starts = useMemo(() => (textSearch && codeShown ? lineStarts(body) : []), [textSearch, codeShown, body])
-  const hitIndex = Math.min(search.index, Math.max(0, hits.length - 1))
-  const marks = useMemo(
-    () => (textSearch && codeShown ? hitsByLine(hits, starts, hitIndex) : undefined),
-    [textSearch, codeShown, hits, starts, hitIndex],
-  )
-  const currentHit = useMemo(
-    () => (marks && hits[hitIndex] ? { line: lineOf(starts, hits[hitIndex].from), seq: search.seq } : null),
-    // 只在换了当前那一处、按了上一个 / 下一个时滚动，打字改了命中不跳
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [hitIndex, search.seq, !!marks],
-  )
+  const { hits, hitIndex, marks, currentHit } = useTextHits(editing ? ed.text : body, search, textSearch, codeShown)
   const domShown = (mdPreview && !editing) || treeShown
   const domTotal = useDomSearch(
     box,

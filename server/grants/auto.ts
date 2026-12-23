@@ -26,6 +26,8 @@ export interface AutoSpec {
   step: string
   /** 运行命令的请求：命令原文 */
   command?: string
+  /** 只是查找、读文件的工具（CLI 定义里 toolNames.read 那几个） */
+  readOnly?: boolean
   /** 不确认的那一档权限的名字（CLI 定义里 autoAllow 的权限）；不是这一档时为空 */
   skipAll?: string
 }
@@ -89,6 +91,15 @@ const SOURCES: AutoSource[] = [
     check: (task, spec) =>
       (task.testSteps ?? []).some((x) => sameStep(spec.command?.trim() ?? '', x.command))
         ? { via: 'test', label: '', text: t('是这个项目的测试步骤命令，自动允许：{title}', { title: spec.title }) }
+        : undefined,
+  },
+  {
+    // 查找、读文件的工具都不用人点。Agent 用 Glob 看一眼项目外的目录也弹卡的话，没人点就一直等
+    // （用户 2026-12-23 的 cherry-pick 导出里等了两分钟），而同样的事写成 `ls` 命令是直接放行的
+    id: 'readonly',
+    check: (_task, spec) =>
+      spec.readOnly
+        ? { via: 'readonly', label: '', text: t('只是查找、读文件，自动允许：{title}', { title: spec.title }) }
         : undefined,
   },
   {

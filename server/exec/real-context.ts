@@ -1,6 +1,7 @@
 /** 一轮真实执行的宿主上下文：runner、各个拆出去的模块都按它取任务、设置、回调 */
 import type { Agent, CliStatus, Project, Settings, StopReason, Task, Workflow } from '../../shared/schema.ts'
 import type { AgentCall, EngineHost } from '../../shared/engine/host.ts'
+import type { CherryPickRun } from './cherry-pick-asked.ts'
 import type { TurnInfo } from './turn-info.ts'
 
 export interface RealContext {
@@ -66,7 +67,8 @@ export interface RealContext {
   branch?: EngineHost['branch']
   wrapUp?: EngineHost['wrapUp']
   p4Split?: EngineHost['p4Split']
-  cherryPick?: EngineHost['cherryPick']
+  /** 比交给引擎的多一个 ask：认不出用户要没要求过时弹授权卡，由 real-turn 接上 */
+  cherryPick?: CherryPickRun
   submitMerge?: EngineHost['submitMerge']
   isolated?: EngineHost['isolated']
   childReview?: EngineHost['childReview']

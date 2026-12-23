@@ -10,7 +10,6 @@ export function speedMeter(onIdle: () => void) {
   let est = 0
   let real = 0
   let lastAt = 0
-  let genMs = 0
   let tps = 0
   const ratio = () => (est > 50 && real > 0 ? Math.min(3, Math.max(0.5, real / est)) : 1)
   const timer = setInterval(() => {
@@ -27,7 +26,6 @@ export function speedMeter(onIdle: () => void) {
       const gap = lastAt ? now - lastAt : 0
       // 两段输出间隔太久（在跑工具）不算生成时间
       const add = gap < 2000 ? gap : 0
-      genMs += add
       lastAt = now
       est += estTokens(text)
       samples.push([now, est])

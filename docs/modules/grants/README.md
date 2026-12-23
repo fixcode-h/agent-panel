@@ -11,24 +11,24 @@
 
 ## 入口
 
-| 文件                          | 做什么                                                                                                                        |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `server/grants/gate.ts`       | `grantGate`：面板自己发起的授权（插件确认、自建工具、启动工作流、门禁放行、后台命令）唯一入口。先问自动放行来源，没命中才弹卡 |
-| `server/grants/background.ts` | `backgroundGrant`：`run_background` 的命令要不要问，和 CLI 自己跑命令同一套判断、同一类卡                                     |
-| `server/grants/auto.ts`       | `autoGrant`：自动放行来源注册表，按登记顺序问，第一个命中的说了算。CLI 的权限请求（`server/exec/ask-request.ts`）也问这份     |
-| `server/grants/record.ts`     | `recordGrant`：放行在对话里留一行记录，并把小标挂到对应的工具卡片上（有调用编号按编号，没有按命令开头 / 标题）                |
-| `server/grants/passed.ts`     | 门禁放行卡上刚允许的那条命令：CLI 的权限确认紧跟着来时认一次，不弹第二张卡                                                    |
-| `shared/grants/store.ts`      | `task.grants` 的读写：`grantAllowed`、`addGrant`、`removeGrant`、`grantsBefore`（撤回）、`inheritedGrants`、`pushAnswer`      |
-| `shared/grants/kinds.ts`      | 授权类型注册表：规则键的前缀是哪一种授权、卡片上给不给「本对话不再询问」                                                      |
-| `shared/grants/sources.ts`    | 放行来源怎么显示（小标、完整说法、能不能撤销），按 `GrantVia`                                                                 |
-| `shared/allow-rules.ts`       | 从一次请求算规则键（命令不分程序、文件按目录、工具按名字），`ruleText` 给人看的说法                                           |
-| `shared/requests/answer.ts`   | 用户在卡片上点了以后：勾着允许的记规则，推送授权卡记 `push:remote`                                                            |
+| 文件                          | 做什么                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `server/grants/gate.ts`       | `grantGate`：面板自己发起的授权（插件确认、自建工具、启动工作流、cherry-pick、门禁放行、后台命令）唯一入口。先问自动放行来源，没命中才弹卡 |
+| `server/grants/background.ts` | `backgroundGrant`：`run_background` 的命令要不要问，和 CLI 自己跑命令同一套判断、同一类卡                                                  |
+| `server/grants/auto.ts`       | `autoGrant`：自动放行来源注册表，按登记顺序问，第一个命中的说了算。CLI 的权限请求（`server/exec/ask-request.ts`）也问这份                  |
+| `server/grants/record.ts`     | `recordGrant`：放行在对话里留一行记录，并把小标挂到对应的工具卡片上（有调用编号按编号，没有按命令开头 / 标题）                             |
+| `server/grants/passed.ts`     | 门禁放行卡上刚允许的那条命令：CLI 的权限确认紧跟着来时认一次，不弹第二张卡                                                                 |
+| `shared/grants/store.ts`      | `task.grants` 的读写：`grantAllowed`、`addGrant`、`removeGrant`、`grantsBefore`（撤回）、`inheritedGrants`、`pushAnswer`                   |
+| `shared/grants/kinds.ts`      | 授权类型注册表：规则键的前缀是哪一种授权、卡片上给不给「本对话不再询问」                                                                   |
+| `shared/grants/sources.ts`    | 放行来源怎么显示（小标、完整说法、能不能撤销），按 `GrantVia`                                                                              |
+| `shared/allow-rules.ts`       | 从一次请求算规则键（命令不分程序、文件按目录、工具按名字），`ruleText` 给人看的说法                                                        |
+| `shared/requests/answer.ts`   | 用户在卡片上点了以后：勾着允许的记规则，推送授权卡记 `push:remote`                                                                         |
 
 ## 数据
 
 对话上只有一个字段 `task.grants.rules`，每条 `{ rule, at, from?, denied? }`：
 
-- `rule`：规则键，前缀见 `shared/grants/kinds.ts`（`command:`、`file:`、`tool:`、`plugin:`、`gate:`、`ctool:`、`workflow:start`、`push:remote`）。
+- `rule`：规则键，前缀见 `shared/grants/kinds.ts`（`command:`、`file:`、`tool:`、`plugin:`、`gate:`、`ctool:`、`workflow:start`、`cherry-pick:start`、`push:remote`）。
 - 比对时文件规则含子目录：放行过 `file:src/`，`src/ui/a.ts` 也不问（`grantAllowed`）；其余的要一字不差。
 - `at`：记下的时间。撤回对话时按它砍：撤回点之后点的授权去掉。迁移来的旧规则没有时间（空串），撤回时按「之后点的」算，重新问。
 - `from: 'parent'`：开子对话时从父对话复制来的。子对话里可以单独撤，不影响父对话；父对话之后新点的不会补给已经开着的子对话。
@@ -38,7 +38,7 @@
 
 ## 自动放行来源
 
-按顺序：工作流或节点自带的授权（`preset`）→ 这个对话的规则（`rule`）→ 项目测试步骤里的命令（`test`）→ 不是要确认的命令（`safe`，`shared/shell/risky.ts`：只有删除、提权、提交 / 回滚、推送、发布、结束进程、看不出在跑什么的才问）→ 门禁放行卡上刚允许的那条（`user`）→ 权限选的是不确认的一档（`mode`）。
+按顺序：工作流或节点自带的授权（`preset`）→ 这个对话的规则（`rule`）→ 项目测试步骤里的命令（`test`）→ CLI 自带的查找、读文件工具（`readonly`）→ 不是要确认的命令（`safe`，`shared/shell/risky.ts`：只有删除、提权、提交 / 回滚、推送、发布、结束进程、看不出在跑什么的才问）→ 门禁放行卡上刚允许的那条（`user`）→ 权限选的是不确认的一档（`mode`）。
 
 `safe` 命中后再由 `safeKind` 定小标写哪一种：只把项目里的文件签出或加进 P4（`vcs`）、整条只读（`readonly`）、其他（`safe`）。这三种只是说法不同，放不放行都只看 `riskyCommand`。
 

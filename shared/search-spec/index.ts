@@ -5,6 +5,7 @@
 import { segHead } from '../command-scope.ts'
 import { unwrapShell } from '../shell-command.ts'
 import { splitTop, stripHeredocs } from '../shell/parse.ts'
+import { readsPipeOnly } from './filter-args.ts'
 import { parseRg } from './rg-args.ts'
 import { SEARCH_SPEC_RULES, type Scope } from './rules.ts'
 import { CONVERTERS, isPlan, type Converted } from './to-rg.ts'
@@ -75,7 +76,7 @@ function searchHead(seg: string, words: Word[], piped: boolean): { head: string;
   if (['ls', 'dir', 'get-childitem', 'gci'].includes(head) && !recursiveList(head, args)) return undefined
   if (FILTERS.has(head) && piped) {
     const c = CONVERTERS[head](args, head)
-    if (isPlan(c) && !c.paths.length && !c.globs.length) return undefined
+    if (isPlan(c) ? !c.paths.length && !c.globs.length : readsPipeOnly(head, args)) return undefined
   }
   return { head, args }
 }
