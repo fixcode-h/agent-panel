@@ -96,17 +96,20 @@ const semanticOf = (x: Input, files: string[]) =>
 
 /** 全部改动 */
 async function whole(x: Input, snapshot: string): Promise<KeptReviewDiff | null> {
-  const own = x.files ?? x.own
+  // 有留底、现在没差别的是撤回去了：不列给评审，点了名才说
+  const known = await keptNames(x.task.id, x.dir)
   if (x.vcs === 'p4') {
+    // 问不到 P4 时说不清撤没撤，照样全列
+    const left = x.files ? undefined : await keptWhole(x.task, x.dir, x.vcs).catch(() => undefined)
+    const own = x.files ?? x.own.filter((f) => !left || !known.has(f) || left.some((c) => c.path === f))
     const d = await p4ReviewDiff(x.dir, own)
     const what = '这次改过的文件的改动（p4 diff，和工作区的 have 版本比）'
     return keepLongDiff(x.task.id, { ...d, snapshot, what }, d.stat ? await semanticOf(x, own) : '')
   }
   const all = (await keptWhole(x.task, x.dir, x.vcs)) ?? []
   const list = x.files ? all.filter((f) => x.files!.includes(f.path)) : all
-  // 改过、却没有留底的（清掉了、分叉出来的对话）：列出来，让评审直接读文件。有留底、现在没差别的是撤回去了，点了名才列
-  const known = await keptNames(x.task.id, x.dir)
-  const bare = own.filter((f) => !list.some((c) => c.path === f) && (x.files || !known.has(f)))
+  // 改过、却没有留底的（清掉了、分叉出来的对话）：列出来，让评审直接读文件
+  const bare = (x.files ?? x.own).filter((f) => !list.some((c) => c.path === f) && (x.files || !known.has(f)))
   const plain = (f: string) => `${f}（${known.has(f) ? '现在和改之前一样' : '没有留底，直接读文件'}）`
   const { full, diff } = await fitted((n) => keptDiffOf(x.task.id, readable(list), n))
   const stat = [...list.map((f) => line(x.dir, f)), ...bare.map(plain)]
