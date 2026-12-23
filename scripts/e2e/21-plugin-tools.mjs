@@ -125,7 +125,15 @@ await runShard('协调器收起插件工具', async (api) => {
     return [count, deferred]
   }
   assert.deepEqual(await check('parent', lead.id), [2, 1])
-  assert.deepEqual(await check('parent'), [2, 1], '没选角色就是默认的协调器')
+  // 没选角色：和真开对话一样看项目的默认角色，没有默认角色的对话不能分派子对话、什么都不收
+  for (const [id, want] of [
+    ['', 0],
+    [solo.id, 0],
+    [lead.id, 1],
+  ]) {
+    await call('PUT', `/projects/${project.id}`, { ...project, defaultAgentId: id })
+    assert.deepEqual(await check('parent'), [2, want], `项目的默认角色：${id || '没有'}`)
+  }
   assert.deepEqual(await check('parent', solo.id), [2, 0])
   for (const kind of ['child', 'helper', 'node', 'chat']) assert.deepEqual(await check(kind, lead.id), [2, 0], kind)
   step('设置里的自检：只有协调器那一种写着收进 more_tools')

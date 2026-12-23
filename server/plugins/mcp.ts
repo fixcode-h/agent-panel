@@ -5,6 +5,7 @@ import { PLUGIN_FAULT_LEAD } from '../../shared/tool-failures.ts'
 import { log } from '../log.ts'
 import { notePluginEffect } from './effects.ts'
 import { clipPluginResult, saveToHandoff } from './mcp-clip.ts'
+import { withPluginLimit } from './limit.ts'
 import { mcpDispatch, mcpText } from './mcp-endpoint/rpc.ts'
 import { streamWithKeepalive } from './mcp-endpoint/keepalive.ts'
 import { noteMounted } from '../mcp-catalog/last-run.ts'
@@ -93,7 +94,9 @@ export function openPluginMcp(
   const port = Number(process.env.PORT ?? 8787)
   const more: DeferredPluginServer = {
     server,
-    tools: async () => (await tools()).map((tool) => ({ tool, deferred: deferredIn(tool, parentMode) })),
+    // 限时：插件卡住时只少它收起来的那几个，不能让面板自己的工具清单跟着等
+    tools: async () =>
+      (await withPluginLimit('tools', tools)).map((tool) => ({ tool, deferred: deferredIn(tool, parentMode) })),
     call: async (name, args, callId) => {
       if (!sessions.has(token)) return mcpText(`插件的服务 ${server} 已经关掉了，这个工具用不了`, true)
       const out = await handle(s, { id: callId, method: 'tools/call', params: { name, arguments: args } })

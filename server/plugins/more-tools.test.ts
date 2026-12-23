@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import test from 'node:test'
 import { askMcpApi, openAskBridge } from '../ask-mcp.ts'
+import { PLUGIN_LIMITS } from './limit.ts'
 import { openPluginMcp, pluginMcpApi, type McpTool } from './mcp.ts'
 import type { ProxySession } from '../mcp-proxy/session.ts'
 
@@ -220,4 +221,23 @@ test('插件取清单出错：面板自己的工具照常，经 more_tools 调�
   const r = await resultOf(await post(askMcpApi(), at, { jsonrpc: '2.0', id: 1, method: 'tools/call', params }))
   assert.match(r.content[0].text, /插件出错：连不上/)
   s.close()
+})
+
+test('插件取清单一直不返回：到时间就按出错处理，面板自己的工具清单不跟着卡住', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const m = openPluginMcp('ue', 'ue', 't1', () => new Promise(() => {}), undefined, undefined, undefined, 'coordinate')
+  const s = openAskBridge({ ask: () => {}, plugins: [m.more] })
+  const at = `/ask/${s.url.split('/').pop()}`
+  let names: string[] | undefined
+  const list = async () => resultOf(await post(askMcpApi(), at, { jsonrpc: '2.0', id: 1, method: 'tools/list' }))
+  void list().then((r) => (names = r.tools.map((x: Entry) => x.name)))
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r))
+  }
+  await settle()
+  t.mock.timers.tick(PLUGIN_LIMITS.tools)
+  await settle()
+  assert.deepEqual(names, ['ask_user'])
+  s.close()
+  m.close()
 })
