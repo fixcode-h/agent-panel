@@ -10,7 +10,7 @@ import {
 } from '../../../shared/task.ts'
 import type { Task } from '../../../shared/schema.ts'
 import { releaseWorktree } from '../../exec/worktree.ts'
-import { statusUnknownText, worktreeStatus } from '../../exec/worktree-status.ts'
+import { looseText, statusUnknownText, worktreeStatus } from '../../exec/worktree-status.ts'
 import { integrateBranch, type IntegrateResult } from '../../exec/worktree-integrate.ts'
 import { log } from '../../log.ts'
 import { t } from '../../../shared/i18n.ts'
@@ -173,13 +173,16 @@ export async function advanceChildTo(
       }
       return {
         holds: ['unmerged'],
-        info: t(
-          '这个子对话的独立分支还有没合回原分支的改动（{n} 个提交、{d} 个未提交的文件）：先合并或删除分支，再标记完成',
-          {
-            n: st.ahead,
-            d: st.dirty,
-          },
-        ),
+        // 提交停在分离 HEAD 上时再合并一次也合不进去，要先收进分支
+        info: st.loose
+          ? looseText(tk.worktree!, st.loose)
+          : t(
+              '这个子对话的独立分支还有没合回原分支的改动（{n} 个提交、{d} 个未提交的文件）：先合并或删除分支，再标记完成',
+              {
+                n: st.ahead,
+                d: st.dirty,
+              },
+            ),
       }
     }
   }

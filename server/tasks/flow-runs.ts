@@ -304,10 +304,14 @@ export function createFlowRuns(sc: TasksScope) {
     if (action === 'merge') {
       if (f.phase !== 'ready') return bad(`现在还不能合回（${runLine(runEntry(tk)!)}）：做完、待合回时才能合回`)
       if (tk.worktree?.state === 'active') {
-        // 收尾节点会提交；它没提交完的（或者没有收尾节点）在合回前补一次，不然合回去的只是已提交的那部分
-        await commitWorktree(tk.worktree, `工作流运行：${tk.title}`).catch((e) =>
-          log.warn('task', '合回前提交运行分支上的改动失败', { task: tk.id, error: (e as Error).message }),
-        )
+        // 收尾节点会提交；它没提交完的（或者没有收尾节点）在合回前补一次，不然合回去的只是已提交的那部分。
+        // 提交不了就停在这里：接着合完会把目录删掉，没提交进分支的改动跟着丢
+        try {
+          await commitWorktree(tk.worktree, `工作流运行：${tk.title}`)
+        } catch (e) {
+          log.warn('task', '合回前提交运行分支上的改动失败', { task: tk.id, error: (e as Error).message })
+          return bad(`没有合回，目录和分支都留着：${(e as Error).message}`)
+        }
         const r = await sc.integrate(tk, owner)
         if (!r.ok) return bad(r.info)
         await sc.dropWorktree(tk)

@@ -21,7 +21,16 @@ import { type ChildHold, childHoldText } from '../../shared/task.ts'
 import { t } from '../../shared/i18n.ts'
 import { DATA_DIR } from '../store.ts'
 import { gitRun } from './git.ts'
-import { gitRepo, hasBranch, statusUnknownText, worktreeStatus } from './worktree-status.ts'
+import { brokenGitLink, orphanHolds } from './worktree-orphan.ts'
+import {
+  detachedAt,
+  gitRepo,
+  hasBranch,
+  looseCommits,
+  looseText,
+  statusUnknownText,
+  worktreeStatus,
+} from './worktree-status.ts'
 import { log } from '../log.ts'
 import { aroundMerge } from '../turn/changes.ts'
 
@@ -874,7 +883,7 @@ export async function releaseWorktree(repo: string, wt: TaskWorktree, holds: Chi
     log.warn('worktree', '查不出独立分支合没合回，先不回收', { dir: wt.path, branch: wt.branch, error })
     return statusUnknownText(error)
   }
-  if (!st.merged) return childHoldText(['unmerged'])
+  if (!st.merged) return st.loose ? looseText(wt, st.loose) : childHoldText(['unmerged'])
   const problems = await removeWorktree(repo, wt, true)
   if (!problems) return ''
   // 不抛错：调用方（server/tasks/index.ts 的 completeChild）把抛错当成「回收完了」吞掉，失败会被藏起来。
@@ -964,24 +973,6 @@ async function commonGitDir(dir: string): Promise<string> {
   const out =
     (abs.code === 0 ? abs.stdout : '').trim() || (await git(dir, 'rev-parse', '--git-common-dir')).stdout.trim()
   return out ? path.resolve(dir, out) : ''
-}
-
-/**
- * 独立目录的 .git 是不是确实断了：返回残留原因，没断（或判断不了）返回空串。
- * 只认两种：.git 文件里的 gitdir 指向的目录已经不在了；.git 根本不是 gitdir 链接也不是目录
- */
-async function brokenGitLink(dir: string): Promise<string> {
-  const dotGit = path.join(dir, '.git')
-  const st = await lstat(dotGit).catch(() => null)
-  if (!st) return ''
-  if (st.isDirectory()) return ''
-  const text = await readFile(dotGit, 'utf8').catch(() => null)
-  if (text === null) return ''
-  const m = /^gitdir:\s*(.+)$/m.exec(text)
-  if (!m) return '.git 不是有效的 worktree 链接（测试或手动残留）'
-  const target = path.resolve(dir, m[1].trim())
-  const alive = await lstat(target).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : 'unknown'))
-  return alive === null ? '.git 指向的注册目录已经不在了（主仓库挪走或注册被清）' : ''
 }
 
 /** git 登记的工作区：路径 → 分支名（分离 HEAD 时为空）；读不出来时返回 null */
@@ -1100,6 +1091,13 @@ export async function sweepWorktrees(opts: SweepOptions = {}): Promise<SweepResu
         result.kept.push({ dir, taskId, why: info === 'unreadable' ? '读不到任务记录，按在用处理' : '任务还在执行' })
         return
       }
+      // 断链只说明 git 在这个目录里用不了，不说明里面没有东西（主仓库挪走时常常正有没提交的改动）
+      const holds = await orphanHolds(dir, info)
+      if (holds) {
+        log.warn('worktree', '独立目录的 .git 断了，里面还有东西，不清扫', { dir, link: why, why: holds })
+        result.kept.push({ dir, taskId, why: holds })
+        return
+      }
       await drop({ taskId, dir, branch: '', kind: 'orphan', reason: why }, '')
       return
     }
@@ -1155,7 +1153,8 @@ export async function sweepWorktrees(opts: SweepOptions = {}): Promise<SweepResu
       result.kept.push({ dir, taskId, why: '任务还在执行' })
       return
     }
-    const branch = registry.get(key) || named
+    // 停在分离 HEAD 时登记里没有分支名：按任务记录里的分支查，它上面没合回的提交也要算
+    const branch = registry.get(key) || named || info?.branch || ''
     const st = await facts(owner, dir, branch, info?.baseBranch ?? '')
     if (typeof st === 'string') {
       result.kept.push({ dir, taskId, why: `读不出 git 状态，按在用处理（${st}）` })
@@ -1214,13 +1213,24 @@ export async function currentBranch(dir: string) {
   return b === 'HEAD' ? '' : b
 }
 
-/** 独立目录里还没提交的改动提交到任务分支；没有改动返回 false */
+/**
+ * 独立目录里还没提交的改动提交到任务分支；没有改动返回 false。
+ * 目录停在分离 HEAD、上面还有没进分支的东西时抛错：照样提交的话会落在分离的 HEAD 上，
+ * 接着合并的是分支，报了「已合并」却漏掉这些改动，回收目录时一起丢掉
+ */
 export async function commitWorktree(wt: TaskWorktree, message: string) {
   if (!existsSync(wt.path)) return false
+  const detached = await detachedAt(wt.path)
   // add 失败（index.lock、权限、非法路径）时暂存区是空的，后面会被当成「没有改动」，合并却报成功
   const add = await git(wt.path, 'add', '-A')
   if (add.code !== 0) throw fail(add, t('暂存改动失败'))
-  if ((await git(wt.path, 'diff', '--cached', '--quiet')).code === 0) return false
+  const clean = (await git(wt.path, 'diff', '--cached', '--quiet')).code === 0
+  if (detached) {
+    const known: string[] = []
+    for (const b of [wt.branch, wt.baseBranch]) if (b && (await hasBranch(wt.path, b))) known.push(`refs/heads/${b}`)
+    if (!clean || (await looseCommits(wt.path, detached, known))) throw new Error(looseText(wt, detached))
+  }
+  if (clean) return false
   const c = await git(wt.path, ...(await identity(wt.path)), 'commit', '-q', '-m', message)
   if (c.code !== 0) throw fail(c, t('提交改动失败'))
   return true

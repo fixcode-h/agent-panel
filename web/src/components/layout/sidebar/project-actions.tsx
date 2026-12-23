@@ -9,7 +9,7 @@ import { useLiveOf } from '@/lib/live/store'
 import { api } from '@/lib/api'
 import { toast } from '@/lib/toast'
 import { ConfirmDialog } from '@/components/ui/dialog'
-import { riskyOf } from '@/components/tasks/Worktrees'
+import { deleteIdleChats } from '@/lib/worktrees'
 
 /** 菜单项的形状：右键菜单（ContextMenuItem）和「更多」菜单（MenuItem）都能接 */
 type ItemComp = ComponentType<{ onSelect?: () => void; disabled?: boolean; danger?: boolean; children: ReactNode }>
@@ -61,35 +61,43 @@ export function useProjectActions(recent: Task[]) {
     const { project, action } = bulk
     // 确认框开着时可能有对话开始执行了：按确认那一刻的状态重新挑一遍
     const list = idleTasks(project.id)
+    if (action === 'delete') await bulkDelete(project, list)
+    else await bulkArchive(list)
+    setBulk(undefined)
+  }
+  const bulkArchive = async (list: Task[]) => {
     let ok = 0
     let failed = 0
-    let kept = 0
-    for (const tk of list) {
+    for (const tk of list)
       try {
-        if (action === 'delete') {
-          // 有没合并（或没查到合没合）的独立分支的对话不在一键清理里删，免得改动悄悄丢掉；要删就单独删，会先警告
-          const wts = await api.taskWorktrees(tk.id).catch(() => ({ items: [] }))
-          if (riskyOf(wts.items).length) {
-            kept++
-            continue
-          }
-          await api.deleteTask(tk.id)
-          removeTask(tk.id)
-        } else upsertTask(await api.archiveTaskSummary(tk.id, true))
+        upsertTask(await api.archiveTaskSummary(tk.id, true))
         ok++
       } catch {
         failed++
       }
-    }
-    setBulk(undefined)
-    // 正在看的对话被删掉了：回到项目首页
-    if (action === 'delete' && route.page === 'projects' && route.sub && list.some((x) => x.id === route.sub))
-      go({ page: 'projects', id: project.id })
     if (failed) toast.error(t('{ok} 个成功，{failed} 个失败', { ok, failed }))
-    else if (action === 'delete' && kept)
-      toast.success(t('已删除 {n} 个对话，{kept} 个有没合并的独立分支，留着没删', { n: ok, kept }))
-    else if (action === 'delete') toast.success(t('已删除 {n} 个对话', { n: ok }))
     else toast.success(t('已归档 {n} 个对话，可以在筛选里选「已归档」找到', { n: ok }))
+  }
+  const bulkDelete = async (project: Project, list: Task[]) => {
+    const r = await deleteIdleChats(
+      list.map((x) => x.id),
+      { worktrees: api.taskWorktrees, remove: async (id) => (await api.deleteTask(id), removeTask(id)) },
+    )
+    // 正在看的对话被删掉了：回到项目首页
+    if (route.page === 'projects' && route.sub && r.ids.includes(route.sub)) go({ page: 'projects', id: project.id })
+    const ok = r.ids.length
+    if (r.failed) toast.error(t('{ok} 个成功，{failed} 个失败', { ok, failed: r.failed }))
+    // 没查到的单独说一句，带上原因：和「没合并」是两回事，处理办法也不一样
+    if (r.unknown)
+      toast.warning(
+        t('{n} 个对话没查到独立分支合没合并，留着没删：{why}。过一会儿再试，或者单独删除', {
+          n: r.unknown,
+          why: r.why,
+        }),
+      )
+    if (r.unmerged)
+      toast.success(t('已删除 {n} 个对话，{kept} 个有没合并的独立分支，留着没删', { n: ok, kept: r.unmerged }))
+    else if (ok && !r.failed) toast.success(t('已删除 {n} 个对话', { n: ok }))
   }
   const reveal = (p: Project) => {
     if (!p.path) return toast.error(t('这个项目还没有选择本地目录'))

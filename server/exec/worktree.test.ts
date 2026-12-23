@@ -206,20 +206,32 @@ test('守护清理：清一个目录时不动别的 worktree 的依赖', async (
 test('守护清理：git 注册表外的残留目录被清（面板重启、prune 之后留下的）', async () => {
   const repo = project()
   const root = mkdtempSync(path.join(tmp, 'sweep-'))
-  const { dir } = worktreeAt(root, repo, 'orphan1')
+  const { dir, branch } = worktreeAt(root, repo, 'orphan1')
   // 真实残留长这样：注册记录已经被 prune 掉，目录还在，里面的 .git 指向已经不存在的路径
   git(repo, 'worktree', 'remove', '--force', dir)
   mkdirSync(dir, { recursive: true })
   writeFileSync(path.join(dir, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'orphan1')}\n`)
-  writeFileSync(path.join(dir, 'README.md'), '# 残留\n')
+  // 里面的文件和分支上的一样：没有只剩这一份的东西，才当残留清
+  git(repo, '--work-tree', dir, 'checkout', branch, '--', '.')
+  git(repo, 'reset', '-q')
+  // 删到一半的另一种样子：只剩依赖和空目录
+  const deps = path.join(root, 'orphan2')
+  mkdirSync(path.join(deps, 'node_modules', 'dep'), { recursive: true })
+  mkdirSync(path.join(deps, 'src', 'empty'), { recursive: true })
+  writeFileSync(path.join(deps, 'node_modules', 'dep', 'locked.exe'), 'x')
+  writeFileSync(path.join(deps, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'orphan2')}\n`)
   // minAgeMs: 0：测试里刚建出来的目录也要参与判定（真实运行默认 10 分钟内不动）
-  const res = await sweepWorktrees({ root, minAgeMs: 0, taskInfo: async () => doneInfo() })
+  const res = await sweepWorktrees({
+    root,
+    minAgeMs: 0,
+    taskInfo: async (id) => (id === 'orphan1' ? doneInfo({ projectPath: repo, branch }) : null),
+  })
   assert.deepEqual(
     res.removed.map((i) => i.taskId),
-    ['orphan1'],
+    ['orphan1', 'orphan2'],
     '注册表外的残留清掉了',
   )
-  assert.ok(!existsSync(dir), '目录被删掉')
+  assert.ok(!existsSync(dir) && !existsSync(deps), '目录被删掉')
   assert.deepEqual(res.failed, [])
 })
 

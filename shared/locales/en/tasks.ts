@@ -1041,6 +1041,12 @@ export const EN_TASKS: Record<string, string> = {
   '、': ', ',
   '已删除 {n} 个对话，{kept} 个有没合并的独立分支，留着没删':
     'Deleted {n} chat(s); kept {kept} with unmerged separate branches',
+  '{n} 个对话没查到独立分支合没合并，留着没删：{why}。过一会儿再试，或者单独删除':
+    'Kept {n} chat(s): could not tell whether their separate branches are merged ({why}). Try again later, or delete them one by one',
+  '独立分支没删干净：{error}。先关掉占用它的程序，再删一次；也可以手动删掉目录 {dir} 和分支 {branch}':
+    'The separate branch was not fully deleted: {error}. Close whatever is using it and delete it again, or remove the folder {dir} and the branch {branch} yourself',
+  '独立目录现在不在分支「{branch}」上（分离的 HEAD，停在 {sha}），直接合并会漏掉这里的改动。先在 {dir} 里执行 git switch {branch}，再执行 git merge {sha} 把它们收进分支（变基做到一半的先做完），然后重新合并':
+    'The separate folder is not on the branch “{branch}” (detached HEAD at {sha}), so merging now would miss the changes made there. In {dir}, run git switch {branch}, then git merge {sha} to bring them into the branch (finish any rebase in progress first), and merge again',
   未命名: 'Untitled',
   // 子对话进度：在做什么、在等什么、多久没新输出
   '最后活动 {ago}': 'last active {ago}',
