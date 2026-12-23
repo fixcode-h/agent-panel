@@ -15,7 +15,7 @@ import { FRP_SHA256, frpAsset } from '../../../shared/tools/frp/config.ts'
 
 const data = await mkdtemp(path.join(os.tmpdir(), 'agent-panel-frpc-'))
 process.env.AGENT_PANEL_DATA = data
-const { restartFrpc, stopFrpc } = await import('./frpc.ts')
+const { autoStartFrpc, keepFrpcOverRestart, restartFrpc, stopFrpc } = await import('./frpc.ts')
 const { listJobs } = await import('../../jobs/registry.ts')
 const { binPath } = await import('./packages.ts')
 const { overview } = await import('./state.ts')
@@ -82,6 +82,52 @@ test(
       FRP_SHA256[asset.name] = official
       server.closeAllConnections()
       server.close()
+    }
+  },
+)
+
+test(
+  '面板自己重启：之前连着的接回去一次；没开着、普通关掉再开、标记过期的都不连',
+  { skip: process.platform === 'win32', timeout: 30_000 },
+  async () => {
+    const bin = binPath('frpc', process.platform, process.arch)
+    await mkdir(path.dirname(bin), { recursive: true })
+    await writeFile(bin, '#!/bin/bash\necho "login to server success"\nexec sleep 60\n')
+    await chmod(bin, 0o755)
+    await patchConfig((c) => (c.host = '127.0.0.1'))
+    const mark = path.join(data, 'frp', 'resume-after-restart.json')
+    const state = async () => (await overview()).frpc.state
+    const connect = async () => {
+      await restartFrpc()
+      await until(async () => (await state()) === 'running')
+    }
+    /** 新进程起来：旧进程里的 frpc 已经跟着没了 */
+    const boot = async () => {
+      await stopFrpc()
+      await autoStartFrpc()
+      await new Promise((r) => setTimeout(r, 300))
+      return state()
+    }
+    try {
+      await connect()
+      await keepFrpcOverRestart()
+      assert.ok(existsSync(mark))
+      assert.equal(await boot(), 'running', '连着 → 面板自己重启 → 接回去')
+      assert.ok(!existsSync(mark), '标记用过就删')
+
+      assert.equal(await boot(), 'off', '连着 → 普通关掉再开 → 不连')
+
+      await keepFrpcOverRestart()
+      assert.ok(!existsSync(mark))
+      assert.equal(await boot(), 'off', '没连 → 面板自己重启 → 不连')
+
+      await connect()
+      await keepFrpcOverRestart()
+      await writeFile(mark, JSON.stringify({ at: Date.now() - 16 * 60_000 }))
+      assert.equal(await boot(), 'off', '标记过期 → 不连')
+      assert.ok(!existsSync(mark))
+    } finally {
+      await stopFrpc()
     }
   },
 )

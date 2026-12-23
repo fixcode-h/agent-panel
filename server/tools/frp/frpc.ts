@@ -22,6 +22,7 @@ import { startJob, type JobHandle } from '../../jobs/registry.ts'
 import { log } from '../../log.ts'
 import { writeTextAtomic } from '../../store.ts'
 import { BIN_DIR, ensureBinary, localFrpc } from './packages.ts'
+import { markResume, takeResume } from './restart-resume.ts'
 import { frpc, push } from './state.ts'
 import { FRP_DIR, ensureToken, loadConfig } from './store.ts'
 
@@ -221,12 +222,20 @@ export function stopFrpc() {
 }
 
 /**
- * 面板启动时：开着「面板打开时自动连」就连上。不看面板有没有记下部署过——服务器可能是别处装的、
+ * 面板自己更新、重启之前叫它：frpc 开着（连着、断了正在重连）就记下，新进程接着连一次。
+ * 用户关掉面板不走这里，再打开照平时不自己连
+ */
+export const keepFrpcOverRestart = () => markResume(!!abort || !!retryTimer)
+
+/**
+ * 面板启动时：开着「面板打开时自动连」，或者是面板刚自己重启、之前连着的，就连上。不看面板有没有记下部署过——服务器可能是别处装的、
  * 或者记录被清过，本机 frpc 的启停不受远端影响（用户 2026-12-22）；服务器那边没 frps 时 frpc 自己重连
  */
 export async function autoStartFrpc() {
+  const resume = await takeResume()
   const c = await loadConfig().catch(() => null)
-  if (!c?.autoConnect || !c.host) return
+  if (!c?.host || (!c.autoConnect && !resume)) return
+  if (resume) log.info('frp', '面板刚重启完，接着连 frpc')
   void restartFrpc()
 }
 

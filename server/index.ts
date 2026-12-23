@@ -106,7 +106,7 @@ import { orderProjects, projectOrderError, sortProjects } from '../shared/projec
 import { grantCookie, tokenGuard, viaProxy, withToken } from './auth.ts'
 import { isLocalHost, originAllowed } from './hosts.ts'
 import { installLogging, log, logFile } from './log.ts'
-import { autoStartFrpc } from './tools/frp/frpc.ts'
+import { autoStartFrpc, keepFrpcOverRestart } from './tools/frp/frpc.ts'
 import { resumeBaiduPan } from './tools/baidu-pan/queue.ts'
 import { autoStartAppProxy } from './tools/app-proxy/actions.ts'
 import { sweepPanelMcp } from './panel/mcp-files.ts'
@@ -996,8 +996,12 @@ memory.start()
 
 const updater = updateApi({
   running: () => tasks.running(),
-  // server 在下面才创建，重启时一定已经有了
-  restart: () => (process.env.AGENT_PANEL_NO_RESTART ? undefined : restartProcess(() => server.close())),
+  restart: async () => {
+    if (process.env.AGENT_PANEL_NO_RESTART) return
+    await keepFrpcOverRestart()
+    // server 在下面才创建，重启时一定已经有了
+    restartProcess(() => server.close())
+  },
   // 强制更新：先让任务里的 CLI 收尾；设计、文档、模型补全这些不在任务里的也一起结束
   stopAll: async () => {
     await tasks.stopAll({ forUpdate: true })
@@ -1104,7 +1108,7 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
   setInterval(runCleanup, 60 * 60_000).unref()
   // 上次关掉、崩溃时没来得及删的面板 MCP 条目（项目 .mcp.json 里的 agent-panel、panel-xxxx）：启动时清一遍
   void sweepProjectsPanelMcp()
-  // 小工具「远程桌面（frp）」开着「面板打开时自动连」时连上（面板退出时 frpc 跟着停）
+  // 小工具「远程桌面（frp）」开着「面板打开时自动连」，或者面板刚自己重启、之前连着的，就连上（面板退出时 frpc 跟着停）
   void autoStartFrpc()
   // 小工具「百度网盘下载」：上次没下完的、定在夜里下的接着排队
   void resumeBaiduPan()
