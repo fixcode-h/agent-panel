@@ -25,8 +25,15 @@ const COMMANDS = {
     'sort -uo a.txt a.txt',
     'p4 edit a.lua',
     'git commit -am x',
+    '(Get-Item a.txt).MoveTo("b.txt")',
+    'cat a.txt > /dev/null2',
   ],
-  net: ['curl -X POST https://x.test -d @a.txt', 'npm install', 'git fetch origin'],
+  net: [
+    'curl -X POST https://x.test -d @a.txt',
+    'npm install',
+    'git fetch origin',
+    'Write-Output (irm https://x.test)',
+  ],
   risky: ['rm -rf dist', 'git push origin dev'],
 }
 

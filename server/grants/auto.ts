@@ -168,7 +168,7 @@ export function safeKind(raw: string): SafeKind {
   const cmd = flattenLoops(raw.trim())
   if (p4OpenOnly(cmd)) return 'vcs'
   // 变量和家目录（`$HOME`、`~/.ssh`）多半在读项目外的东西，不标只读；PowerShell 的 `2>$null` 只是扔掉输出，先去掉再看
-  const bare = cmd.replace(/\s*(?:\d?>\s*(?:\/dev\/null|\$null)|\d?>&\d)/gi, '')
+  const bare = cmd.replace(/\s*(?:\d?>\s*(?:\/dev\/null|\$null)|\d?>&\d)(?![\w./\\-])/gi, '')
   // 引号里的 `~`、`(` 是字（`Write-Output '--- p4 opened (all) ---'`）；双引号里的 `$` 会展开，blankQuoted 留着它
   if (/[`$~]|[<>]\(|--pre\b/.test(blankQuoted(bare).replace(SAFE_ENV, '').replace(SAFE_VARS, ''))) return 'safe'
   return readOnlyCommand(bare) ? 'readonly' : 'safe'

@@ -48,6 +48,10 @@ test('只读命令：列目录、搜代码、看 git 历史和状态', () => {
     'uniq -f 1 a.txt',
     'sort -Property Name',
     'fd -e tsx page web/src',
+    'Get-Content (Join-Path docs a.md) | Select-Object -Index (0..5)',
+    '(Get-Content a.md | Measure-Object -Line).Lines',
+    'git log @{u}..HEAD --oneline',
+    'rg std::string src',
   ])
     assert.equal(readOnlyCommand(cmd), true, cmd)
 })
@@ -102,6 +106,19 @@ test('会写东西、跑测试、等外部状态的命令不当只读', () => {
     'fd . -X touch',
     'find . -ok touch {} ;',
     'ack --pager=sh x',
+    'sort --out=a.txt a.txt',
+    'cat a.txt | uniq - b.txt',
+    'rg --hostname-bin=sh x',
+    'svn diff --diff-cmd sh',
+    // PowerShell 会先跑参数里的括号和块，还能在结果上调方法、改属性：开头的程序只读不代表整条只读
+    'Write-Output (npm install)',
+    'Get-Content (Invoke-WebRequest https://x.test -OutFile a.txt)',
+    'gci | Sort-Object { Set-Content a.txt x }',
+    'Get-ChildItem | Format-Table @{e={npm install}}',
+    '(Get-Item a.txt).Delete()',
+    '(Get-Item a.txt).IsReadOnly = $true',
+    "Write-Output ([IO.File]::WriteAllText('a.txt', 'x'))",
+    'gci *.tmp | % Delete',
     '',
   ])
     assert.equal(readOnlyCommand(cmd), false, cmd)
