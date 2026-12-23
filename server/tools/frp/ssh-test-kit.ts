@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import ssh2 from 'ssh2'
+import { newKeyPair } from './keygen.ts'
 
 /** 假 sudo：FAKE_SUDO=free 免密；=password 要密码，对了会留凭据缓存。只有真的要密码时才读标准输入，和真的一样 */
 const SUDO = `#!/bin/bash
@@ -56,7 +57,7 @@ export async function fakeServer(o: { password: string; user: 'root' | 'free' | 
     FAKE_PW: o.password,
   }
   const conns = new Set<ssh2.Connection>()
-  const key = ssh2.utils.generateKeyPairSync('ed25519').private
+  const { private: key } = await newKeyPair()
   const server = new ssh2.Server({ hostKeys: [key] }, (c) => {
     conns.add(c)
     c.on('error', () => {})

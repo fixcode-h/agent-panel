@@ -13,6 +13,7 @@ import type { Client } from 'ssh2'
 import { t } from '../../../shared/i18n.ts'
 import { KEY_COMMENT } from '../../../shared/tools/frp/config.ts'
 import type { FrpConfig } from '../../../shared/tools/frp/schema.ts'
+import { newKeyPair } from './keygen.ts'
 import { patchConfig, putSecret, secret } from './store.ts'
 
 export interface SshAuth {
@@ -47,6 +48,11 @@ const RUN_MS = 30_000
 export const INSTALL_MS = 5 * 60_000
 /** 上传多久没有一点进展算卡住 */
 const UPLOAD_STALL_MS = 60_000
+/**
+ * 上传一次排进去几块（每块 32 KB），ssh2 默认 64 块：问服务器还在不在的那句话排在这些数据后面，
+ * 上行只有几十 KB/s 时轮到它要半分多钟，明明还在传就被当成没回应断开了
+ */
+const UPLOAD_CHUNKS = 8
 const KEEPALIVE_MS = 10_000
 const KEEPALIVE_TRIES = 3
 
@@ -279,7 +285,7 @@ export function upload(conn: SshConn, local: string, remote: string) {
   return bounded<void>(conn, UPLOAD_STALL_MS, late, ({ resolve, reject }, alive) => {
     conn.client.sftp((err, sftp) => {
       if (err) return reject(err)
-      sftp.fastPut(local, remote, { step: alive }, (e) => {
+      sftp.fastPut(local, remote, { concurrency: UPLOAD_CHUNKS, step: alive }, (e) => {
         sftp.end()
         if (e) reject(e)
         else resolve()
@@ -290,16 +296,17 @@ export function upload(conn: SshConn, local: string, remote: string) {
 
 /** 生成面板密钥并装进服务器的 authorized_keys（已有就复用），私钥加密存本机 */
 export async function installPanelKey(conn: SshConn) {
-  const { utils } = await import('ssh2')
+  // 只能从 default 取：直接跑源码时 utils 不在具名导出里，取出来是 undefined（打包后的单文件里两种都有）
+  const { default: ssh2 } = await import('ssh2')
   let priv = await secret('sshPrivateKey')
   let pub = ''
   if (priv) {
-    const parsed = utils.parseKey(priv)
+    const parsed = ssh2.utils.parseKey(priv)
     const k = Array.isArray(parsed) ? parsed[0] : parsed
     if (k && !(k instanceof Error)) pub = `${k.type} ${k.getPublicSSH().toString('base64')} ${KEY_COMMENT}`
   }
   if (!pub) {
-    const pair = utils.generateKeyPairSync('ed25519', { comment: KEY_COMMENT })
+    const pair = await newKeyPair(KEY_COMMENT)
     priv = pair.private
     pub = pair.public.trim()
   }

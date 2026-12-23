@@ -11,6 +11,7 @@ import { createServer } from 'node:http'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import ssh2 from 'ssh2'
+import { newKeyPair } from '../../server/tools/frp/keygen.ts'
 import { runRealShard } from './harness.mjs'
 
 const PASSWORD = 'your-password-1'
@@ -18,7 +19,7 @@ const PASSWORD = 'your-password-1'
 /** 假云服务器：root 登录；hang 时查系统的命令不回话 */
 async function fakeSshServer() {
   const it = { hang: false, port: 0, close: () => {} }
-  const key = ssh2.utils.generateKeyPairSync('ed25519').private
+  const { private: key } = await newKeyPair()
   const reply = (cmd, script) => {
     if (cmd === 'id -u') return ['0']
     if (cmd.startsWith('uname')) return it.hang ? null : ['Linux x86_64\nsystemd\n-\nDebian']

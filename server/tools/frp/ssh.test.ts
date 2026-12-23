@@ -2,17 +2,20 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import net, { type AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import ssh2 from 'ssh2'
 import { setLang } from '../../../shared/i18n.ts'
 import { FrpConfig } from '../../../shared/tools/frp/schema.ts'
+import { newKeyPair } from './keygen.ts'
 import { fakeServer, type FakeServer } from './ssh-test-kit.ts'
 
 const data = await mkdtemp(path.join(os.tmpdir(), 'agent-panel-frp-ssh-'))
 process.env.AGENT_PANEL_DATA = data
-const { connectSsh, run, runAsRoot } = await import('./ssh.ts')
+const { connectSsh, installPanelKey, run, runAsRoot, upload } = await import('./ssh.ts')
+const { secret } = await import('./store.ts')
 setLang('zh') // 断言对的是中文原文；服务端模块加载时会按系统语言设一次，所以放在引入之后
 after(() => rm(data, { recursive: true, force: true }))
 
@@ -21,8 +24,12 @@ const skip = process.platform === 'win32'
 /** 带分号：被当成命令时会拆成两条各执行一次；第二条真的会留下一个文件 */
 const PW = 'S3cret;touch leaked-by-password'
 
-const open = (s: FakeServer, password = PW) =>
-  connectSsh(FrpConfig.parse({ host: '127.0.0.1', sshPort: s.port, sshUser: 'ecs-user' }), { password, privateKey: '' })
+const open = (s: Pick<FakeServer, 'port'>, password = PW, keepaliveMs?: number) =>
+  connectSsh(
+    FrpConfig.parse({ host: '127.0.0.1', sshPort: s.port, sshUser: 'ecs-user' }),
+    { password, privateKey: '' },
+    { keepaliveMs },
+  )
 
 for (const user of ['root', 'free', 'password'] as const)
   test(
@@ -94,27 +101,86 @@ test('命令过了时限没回来就断开、报清楚，不会一直等', { ski
   }
 })
 
-test('服务器没了声息（断电、断网，本机收不到通知）：几次问话没回应就断开', { skip, timeout: 20_000 }, async () => {
-  const s = await fakeServer({ password: PW, user: 'root' })
+/** 夹在中间转一层：rate 限上行每秒多少字节；冻住以后两头都收不到东西、连接也不断 */
+async function relay(port: number, rate = Infinity) {
   const socks: net.Socket[] = []
-  // 夹一层转发，冻住以后两头都收不到东西、连接也不断
-  const proxy = net.createServer((a) => {
-    const b = net.connect(s.port, '127.0.0.1')
+  let frozen = false
+  const server = net.createServer((a) => {
+    const b = net.connect(port, '127.0.0.1')
     socks.push(a, b)
     for (const x of [a, b]) x.on('error', () => {})
-    a.pipe(b).pipe(a)
+    a.on('data', (d) => {
+      if (frozen) return
+      b.write(d)
+      if (rate === Infinity) return
+      a.pause()
+      setTimeout(() => a.resume(), (d.length / rate) * 1000)
+    })
+    b.on('data', (d) => !frozen && a.write(d))
   })
-  await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r))
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  return {
+    port: (server.address() as AddressInfo).port,
+    freeze: () => (frozen = true),
+    close: () => {
+      for (const x of socks) x.destroy()
+      server.close()
+    },
+  }
+}
+
+test('服务器没了声息（断电、断网，本机收不到通知）：几次问话没回应就断开', { skip, timeout: 20_000 }, async () => {
+  const s = await fakeServer({ password: PW, user: 'root' })
+  const mid = await relay(s.port)
   try {
-    const c = FrpConfig.parse({ host: '127.0.0.1', sshPort: (proxy.address() as AddressInfo).port, sshUser: 'u' })
-    const conn = await connectSsh(c, { password: PW, privateKey: '' }, { keepaliveMs: 100 })
-    const [a, b] = socks
-    a.unpipe(b)
-    b.unpipe(a)
+    const conn = await open(mid, PW, 100)
+    mid.freeze()
     await assert.rejects(run(conn, 'echo 有人吗'), /没有回应/)
   } finally {
-    for (const x of socks) x.destroy()
-    proxy.close()
+    mid.close()
     await s.close()
   }
+})
+
+test('上传很慢、但一直在传：问话排在数据后面回得晚，不能当成没回应断开', { skip, timeout: 20_000 }, async () => {
+  const s = await fakeServer({ password: PW, user: 'root' })
+  // 0.8 秒没回应就断开；每秒 1 MB，一次排进去 2 MB 的话问话要两秒才轮得到
+  const mid = await relay(s.port, 1_000_000)
+  try {
+    const conn = await open(mid, PW, 200)
+    const file = path.join(data, 'frps')
+    await writeFile(file, Buffer.alloc(2_500_000, 'frps'))
+    await upload(conn, file, '/tmp/frps')
+    assert.equal(s.files.get('/tmp/frps')?.length, 2_500_000)
+    conn.client.end()
+  } finally {
+    mid.close()
+    await s.close()
+  }
+})
+
+test('装面板密钥：公钥写进服务器、私钥存在本机读得回来，再装一次用同一把', { skip }, async () => {
+  const s = await fakeServer({ password: PW, user: 'root' })
+  try {
+    const conn = await open(s)
+    for (let i = 0; i < 2; i++) await installPanelKey(conn)
+    const lines = (await readFile(path.join(s.dir, '.ssh/authorized_keys'), 'utf8')).trim().split('\n')
+    const key = ssh2.utils.parseKey(await secret('sshPrivateKey'))
+    assert.ok(!(key instanceof Error))
+    assert.deepEqual(lines, [`ssh-ed25519 ${key.getPublicSSH().toString('base64')} agent-panel-frp`])
+    conn.client.end()
+  } finally {
+    await s.close()
+  }
+})
+
+test('生成的密钥读不回来就换一把：ssh2 偶尔写出自己也读不了的密钥', async (t) => {
+  const make = ssh2.utils.generateKeyPairSync
+  let n = 0
+  t.mock.method(ssh2.utils, 'generateKeyPairSync', (...a: Parameters<typeof make>) =>
+    n++ ? make(...a) : { private: 'your-private-key', public: '' },
+  )
+  const { private: key } = await newKeyPair('备注')
+  assert.equal(n, 2)
+  assert.ok(!(ssh2.utils.parseKey(key) instanceof Error))
 })
