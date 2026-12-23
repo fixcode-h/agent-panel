@@ -1,5 +1,8 @@
 /**
- * 独立分支在面板上点「合并」以后，父对话的子对话列表马上按合并后的说，不再拿合并之前查的那份 git 结果写「未完成」。
+ * 独立分支在面板上点「合并」（或在别处合回去）以后，对话的状态跟不跟得上：
+ * - 父对话的子对话列表马上按合并后的说，不再拿合并之前查的那份 git 结果写「未完成」；
+ * - 做完了、只差合回时面板重启（或页面离开太久被回收）记成「已中断」的，合回以后按做完显示，和「已合并」的绿勾对得上；
+ *   真的停在半路的、用户自己暂停的照旧。
  * 运行：npx tsx --test server/tasks/branch-merged.test.ts
  */
 import assert from 'node:assert/strict'
@@ -16,7 +19,8 @@ process.env.AGENT_PANEL_DATA = path.join(dir, 'data')
 
 const { createTaskStore } = await import('./store.ts')
 const { tasksApi } = await import('./index.ts')
-const { newTask } = await import('../../shared/task.ts')
+const { childState, newTask } = await import('../../shared/task.ts')
+const { diagnoseTask } = await import('../../shared/tasks/diagnosis.ts')
 const { setLang } = await import('../../shared/i18n.ts')
 const { createWorktree } = await import('../exec/worktree.ts')
 setLang('zh')
@@ -60,10 +64,26 @@ async function kid(id: string, more: object = {}) {
   await add(id, { parentTaskId: 'parent', worktree, turns: [turn('done')], ...more })
   return worktree
 }
+const plan = (last: object) => ({
+  id: 'p1',
+  title: '',
+  createdAt: at,
+  doneAt: '',
+  steps: [
+    { id: 's1', title: '改代码', status: 'done' },
+    { id: 's2', title: '合回父对话的分支', status: 'pending', ...last },
+  ],
+})
 await add('parent', {})
 await kid('kid')
+await kid('stopped', { plans: [plan({ wrapUp: 'merge' })] })
+const byHand = await kid('by-hand')
+await kid('half-turn', { status: 'running', working: true, turns: [turn('running')] })
+await kid('half-plan', { plans: [plan({})] })
+await kid('paused', { status: 'stopped', stopReason: 'user' })
 await store.flushAll()
 
+// 面板重启：上面几个都没人接着做了，落成已停止
 const api = tasksApi({
   agents: { list: async () => [], get: async () => null },
   workflows: { list: async () => [], get: async () => null },
@@ -84,10 +104,40 @@ async function checked(id: string) {
   }
   throw new Error('一直没查到分支状态')
 }
+const status = async (id: string) => {
+  const tk = (await api.get(id))!
+  return [tk.status, tk.stopReason ?? '', diagnoseTask({ ...tk, branch: { baseBranch: 'dev', merged: true } }).headline]
+}
+
 test('合并以后父对话的子对话列表马上跟上：不拿合并之前刚查的那份 git 结果说「没合回」', async () => {
   const id = 'kid'
   assert.equal((await checked(id)).unmerged, true)
   assert.equal((await post(`/${id}/worktree/merge`)).status, 200)
   assert.notEqual((await row(id)).unmerged, true)
   assert.equal((await checked(id)).unmerged, false)
+})
+
+test('重启时停下、只剩合回的子对话：合并以后按做完显示', async () => {
+  assert.deepEqual((await status('stopped')).slice(0, 2), ['stopped', 'restart'])
+  assert.equal((await post('/stopped/worktree/merge')).status, 200)
+  assert.deepEqual(await status('stopped'), ['done', '', '这一轮答完了'])
+  const kidRow = await checked('stopped')
+  assert.equal(childState({ ...kidRow, stopReason: kidRow.stopReason || undefined }), 'done')
+})
+
+test('不经面板合的（父对话自己 git merge）：查分支状态时认出来，同样按做完显示', async () => {
+  git(repo, 'merge', '-q', '--no-edit', byHand.branch)
+  await api.routes.request('/by-hand/worktrees')
+  assert.deepEqual(await status('by-hand'), ['done', '', '这一轮答完了'])
+})
+
+test('停在半路的、计划没做完的、用户自己暂停的：分支合回了也还是已中断', async () => {
+  for (const [id, why] of [
+    ['half-turn', 'restart'],
+    ['half-plan', 'restart'],
+    ['paused', 'user'],
+  ]) {
+    assert.equal((await post(`/${id}/worktree/merge`)).status, 200, id)
+    assert.deepEqual((await status(id)).slice(0, 2), ['stopped', why], id)
+  }
 })

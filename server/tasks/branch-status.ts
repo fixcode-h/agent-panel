@@ -1,4 +1,5 @@
 import type { TaskWorktree } from '../../shared/schema.ts'
+import { settleMerged } from '../../shared/tasks/settle.ts'
 import { worktreeStatus, type WorktreeStatus } from '../exec/worktree-status.ts'
 import type { TasksScope } from './scope.ts'
 import { readTask } from './read.ts'
@@ -23,4 +24,14 @@ export async function branchStatus(
     if ((await readTask(sc, id))?.worktree?.state === 'merged') return undefined
     throw e
   }
+}
+
+/**
+ * git 说分支已经合回去了：面板自己停下、只剩合回的对话改回答完了（见 settleMerged），和「已合并」的绿勾对得上。
+ * 不经面板合的（父对话自己 git merge、用户在终端里合）没有别的地方知道，查分支状态时顺手核对
+ */
+export async function noteMerged(sc: Pick<TasksScope, 'live' | 'store'>, id: string) {
+  if (sc.live.has(id)) return
+  const tk = await readTask(sc, id)
+  if (tk && settleMerged(tk)) await sc.store.update(id, tk)
 }

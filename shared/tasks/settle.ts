@@ -8,7 +8,9 @@
  * 定时找出没人收的矛盾，按同一个写法收口并告诉用户（见 ADR 0033）。
  */
 import type { StopReason, Task, TaskMessage } from '../schema.ts'
-import { endRun as endPlanRun } from '../plan/index.ts'
+import { diagnosisLeft } from '../bug/phase.ts'
+import { endRun as endPlanRun, openPlan } from '../plan/index.ts'
+import { panelStopped } from '../stop-reason.ts'
 import { t } from '../i18n.ts'
 import { reportPending, idleWaitDuration, stopReasonText, waitDuration } from '../task.ts'
 import { pauseUnit } from '../run/stops.ts'
@@ -59,6 +61,20 @@ export function settleStopped(tk: Task, reason: StopReason): Task {
       endPlanRun(next, r.id, false, stopReasonText(reason))
     }
   return next
+}
+
+/**
+ * 独立分支合回去以后，面板当初只因为「还没合回」落成已停止的，改回这一轮答完了；返回改没改。
+ * 不改的话对话页一直写「已中断：面板重启时中断」，和旁边的绿勾「已合并」对不上，父对话的子对话列表也这么写。
+ * 只认真的做完的：停下时一轮正做到一半、有步骤被打断、计划或诊断还没走完的照旧是「已中断」，还要接着做
+ */
+export function settleMerged(tk: Task): boolean {
+  if (tk.status !== 'stopped' || !panelStopped(tk.stopReason)) return false
+  const cut = tk.turns?.at(-1)?.status === 'stopped' || tk.steps.some((s) => s.interrupted)
+  if (cut || openPlan(tk) || diagnosisLeft(tk)) return false
+  tk.status = 'done'
+  tk.stopReason = undefined
+  return true
 }
 
 /**
