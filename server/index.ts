@@ -120,6 +120,7 @@ import { acquireInstanceLock } from './instance-lock.ts'
 import { installHttpGuards, rawUploadAllowed } from './http-guards.ts'
 import { SANDBOX_PREFIX, serveSandbox } from './web-view/sandbox.ts'
 import { cleanupItemTrash, trashItem } from './item-trash.ts'
+import { recoverImports } from './backup/import.ts'
 
 // 更新时旧版本用这个参数试加载新的 server.mjs：模块都能加载就说明这台电脑的 Node 能跑，不动数据、不监听端口
 if (process.argv.includes('--self-check')) process.exit(0)
@@ -139,6 +140,8 @@ if (!instanceLock.ok) {
 process.on('exit', () => instanceLock.release())
 
 ensureDataDir()
+// 上次导入备份换到一半就退出了：先把原来的数据换回来，再迁移、读数据
+await recoverImports()
 // 按数据版本号跑还没跑过的一次性迁移（改之前先备份，见 server/migrations/index.ts）
 {
   const m = await runMigrations()

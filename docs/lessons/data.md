@@ -1,5 +1,5 @@
 ---
-paths: shared/schema.ts, shared/task.ts, shared/data.ts, shared/settings.ts, server/store.ts, server/*store*.ts, server/settings*.ts, server/tasks/**, server/update/**, scripts/package.mjs, web/src/lib/api.ts
+paths: shared/schema.ts, shared/task.ts, shared/data.ts, shared/settings.ts, server/store.ts, server/*store*.ts, server/settings*.ts, server/tasks/**, server/update/**, server/data.ts, server/backup/**, scripts/package.mjs, web/src/lib/api.ts
 ---
 
 # 数据结构、存储、升级兼容和出包
@@ -33,3 +33,9 @@ paths: shared/schema.ts, shared/task.ts, shared/data.ts, shared/settings.ts, ser
 - 规则：schema 里加「记住用户的选择 / 回答」这类状态字段时，同一个提交里要有非测试代码的写入点和断言写入的测试，只加读的地方等于功能没做；分步落地时在提交说明写清还差哪一半。写入落在用户真正做出选择的那一处（如 `answerRequest`），关掉、作废、自动作答都不写。
 - 起因：c5e5c5d8 加了 `Task.remotePush`（「对话记住用户的推送选择」）却一直没有写入点，之后几个提交只加了读，推送授权每轮都按「没回答」算。
 - 防线：`server/exec/panel-requests.test.ts`。
+
+## 整体替换用户数据：先把新的写好核对过再改名换上，旧的留一份
+
+- 规则：导入、恢复、批量重写这类「用新的整份换掉旧的」，不先 `rm` 再写。先写到数据目录里的临时位置、核对过，再改名换上；哪一步失败都能改名换回来；做到哪一步写进一个标记文件，面板中途退出时下次启动按它换回来。换下来的旧数据留几份、告诉用户在哪。一次要拼成一个大字符串的（导出），先算大小再读。
+- 起因：2026-12-23 排查，导入备份先删掉现有数据再逐个写，写到一半失败（文件被占用、磁盘满）旧数据已经没了；数据大于约 384 MB 时导出只报「Invalid string length」。
+- 防线：`server/backup/import.test.ts`（每一步改名都试一遍失败和中途退出）。
