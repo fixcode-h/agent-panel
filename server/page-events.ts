@@ -2,16 +2,13 @@ import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { randomUUID } from 'node:crypto'
 import type { McpToolTitles } from '../shared/mcp-catalog/tool-titles.ts'
-import type { GhDownloadJob } from '../shared/tools/gh-download.ts'
-import type { FrpOverview } from '../shared/tools/frp/schema.ts'
-import type { PanOverview } from '../shared/tools/baidu-pan/schema.ts'
-import type { AppProxyLive, AppProxyOverview } from '../shared/tools/app-proxy/schema.ts'
 import type { FileIndexStatus } from '../shared/file-index/types.ts'
 import type { BgJob } from '../shared/jobs/types.ts'
 import type { CallRecord } from '../shared/tool-gateway/types.ts'
 import type { ProgramOffer } from '../shared/local-programs/defs.ts'
 import type { ChangedResource, ChangedSignal } from '../shared/live/changed.ts'
 import type { PanelFault } from '../shared/live/panel-fault.ts'
+import type { SmallToolSignal } from './tools/registry.ts'
 
 /**
  * 托盘要页面做的事：点图标时把已经打开的面板切到前台（focus），右键「设置」时顺便打开设置（view）。
@@ -25,16 +22,8 @@ export type PageSignal =
   | { type: 'plugin'; plugin: string; event: string; data: unknown }
   /** 别家 MCP 服务的工具显示名有变化（server/mcp-catalog/external-titles.ts），整份推给页面 */
   | { type: 'mcp-titles'; titles: McpToolTitles }
-  /** 小工具「GitHub 加速下载」的下载记录有变化（server/tools/gh-download.ts），整份推给页面 */
-  | { type: 'gh-download'; jobs: GhDownloadJob[] }
-  /** 小工具「远程桌面（frp）」的状态变了（frpc 连上 / 断开、部署进度，server/tools/frp/state.ts），整份推给页面 */
-  | { type: 'frp'; overview: FrpOverview }
-  /** 小工具「百度网盘下载」的状态变了（安装、授权、下载进度，server/tools/baidu-pan/state.ts），整份推给页面 */
-  | { type: 'baidu-pan'; overview: PanOverview }
-  /** 小工具「程序走代理」的状态变了（代理通断、开关、安装进度，server/tools/app-proxy/state.ts），整份推给页面 */
-  | { type: 'app-proxy'; overview: AppProxyOverview }
-  /** 它的连接表，一秒一次，只推给打开着那一页的浏览器（server/tools/app-proxy/live.ts） */
-  | { type: 'app-proxy-live'; live: AppProxyLive }
+  /** 小工具的状态变了，整份推给页面（每个工具推什么见 server/tools/registry.ts） */
+  | SmallToolSignal
   /** 项目文件索引的状态变了（建立进度、建好、出错，server/file-index/registry.ts），项目设置的状态卡跟着变 */
   | { type: 'file-index'; projectId: string; status: FileIndexStatus }
   /** 后台作业有变化（server/jobs/registry.ts），整份推给页面，侧栏底部的作业列表跟着变 */
