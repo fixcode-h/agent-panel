@@ -12,7 +12,7 @@
  * 避免长文本、换行和引号在不同系统的命令行里转义出错。
  */
 import { t } from './i18n.ts'
-import { CliSpec, specToDefinition, type CliSpecInput, type RpcSpecInput } from './cli-spec.ts'
+import { CliSpec, specToDefinition, type CliSpecInput, type ModelSwitch, type RpcSpecInput } from './cli-spec.ts'
 import claude from './clis/claude.json'
 import codex from './clis/codex.json'
 import commandcode from './clis/commandcode.json'
@@ -193,8 +193,8 @@ export interface CliDefinition {
    * 例如 Command Code 的强度是启动参数，续接旧会话时换了强度会接不上。
    */
   effortBoundSession?: boolean
-  /** 会话中途能换模型：换了模型仍然续接原来的会话（例如 Pi，模型是每次启动的参数，会话里可以混用） */
-  modelSwitch?: boolean
+  /** 会话中途能不能换模型：换了模型仍然续接原来的会话，历史里的工具调用和结果都在，见 cli-spec.ts 的 ModelSwitch */
+  modelSwitch?: ModelSwitch
   /**
    * 会话能在别的目录里续接：中途开了独立分支、换了目录也照样 --resume 原来的会话，不用丢掉重开。
    * 例如 Claude Code（2.1.316 实测：会话按 id 全局找，续接后工作目录是这次启动的目录）。
@@ -227,6 +227,8 @@ export interface CliDefinition {
   /** 自动压缩：config 是告诉 CLI token 数（Codex），env 是用环境变量告诉百分比，panel 是面板在一轮结束后压缩 */
   autoCompact: 'config' | 'env' | 'panel'
   autoCompactEnv?: string
+  /** 自家模型（正则）：没亲手选过压缩百分比时，这些模型由 CLI 自己决定什么时候压缩（shared/models/auto-compact.ts） */
+  autoCompactOwn?: string
   /** 会话里认识「/命令」「/Skill」，原样发过去；否则面板展开成普通要求 */
   slash: boolean
   /** 会话里自己就有的内置命令（slash 为 true 时才用到）：面板的同名内置命令原样发过去，不再展开 */

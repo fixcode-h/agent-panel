@@ -14,9 +14,10 @@ export interface RunState {
   /**
    * 当前这一轮从哪开始：保活时一个进程会连着处理好几条用户消息，mine 里堆着前几轮的回复。
    * 判「这一轮什么都没做」只能看这一轮自己的输出，不然前一轮的正文会把后面的空回合盖住，
-   * 用户的消息落进死回合既没回复也没报错。input 是这一轮要处理的要求，空回合重试时重发它
+   * 用户的消息落进死回合既没回复也没报错。input 是这一轮要处理的要求，空回合重试时重发它；
+   * msg 是保活、预热的进程等来的那条消息（进程启动时带着的那一轮没有）：丢会话重开时，之前的对话带到它前面为止
    */
-  turnMark: { from: number; touched: number; input: string }
+  turnMark: { from: number; touched: number; input: string; msg?: TaskMessage }
   /** 这一轮的改动卡片已经拍了起点、还没收口 */
   changesOpen: boolean
   /** 正在往里写输出的那条回复；置 undefined 表示之后的输出另起一条 */

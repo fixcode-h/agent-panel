@@ -26,6 +26,13 @@ function composeDown(args: string[]): boolean {
   return s.sub === 'down' && has(s.args, /^(-v|--volumes)$/)
 }
 
+/**
+ * `p4 set 变量=值` 会写进这台机器的 P4 环境（Windows 上是注册表），连哪个服务器、用哪个工作区会跟着变，要问。
+ * 只有 P4IGNORE 不问：它只是换忽略名单的文件名，而 Agent 习惯在每条查询前面带一句
+ * （2026-12 的真实命令回放里，弹的卡一半是它）。给整台机器或某个服务设的（-s、-S）照旧要问
+ */
+const p4SetAsks = (a: string[]) => a.some((x) => x.includes('=') && (has(a, /^-s/i) || !/^P4IGNORE=/i.test(x)))
+
 /** 各工具收不回的子命令；值是额外条件（参数里有这些才算），没有条件就是这个子命令一律要问 */
 // 模块状态：常量，加载后不改
 const RISKY_SUBS: Record<string, Record<string, ((args: string[]) => boolean) | true>> = {
@@ -64,7 +71,7 @@ const RISKY_SUBS: Record<string, Record<string, ((args: string[]) => boolean) | 
     populate: true,
     move: true,
     passwd: true,
-    set: (a) => has(a, /=/),
+    set: p4SetAsks,
     ...Object.fromEntries(
       ['client', 'workspace', 'change', 'changelist', 'branch', 'label', 'stream', 'user', 'job', 'group'].map((k) => [
         k,

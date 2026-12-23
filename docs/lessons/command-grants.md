@@ -14,7 +14,7 @@ paths: shared/shell/**, shared/allow-rules.ts, shared/grants/**, server/grants/*
 
 - 规则：要看一条命令会跑哪些程序、推不推送、删什么，用 `shared/shell/` 的 `commandsOf` / `pushes` / `deletionOf`（守卫里用 `shellCommands(facts)`），不对命令原文写 `/git\s+push/` 这类正则：外面套一层括号、`.exe`、全局选项、PowerShell 写法就认不出，提交说明和 heredoc 里的字又会误拦。报来新的漏拦或误弹，先在命令表里加一行（授权卡、推送守卫、危险守卫三个结论一起写），再改认的那一处；平常命令的那几组必须一直全不弹。
 - 起因：9cabf0364 把授权卡改成只问危险命令时，认命令的写法已经有四份，`(git push)`、`git.exe push` 过得了推送守卫，`Remove-Item -Recurse` 删整个项目过得了危险命令守卫，`git commit -m "x; git push"` 反而被拦。
-- 防线：`server/hooks/command-table.test.ts`、`shared/shell/commands.test.ts`。
+- 防线：`server/hooks/command-table.test.ts`、`shared/shell/commands.test.ts`；多弹还是少弹用 `node scripts/command-replay.mjs` 拿本机的真实命令前后各跑一次看差别，平时的整条写法锁在 `server/grants/replay.test.ts`。
 
 ## 换个入口跑同一件事，要过同一道授权
 

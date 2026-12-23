@@ -5,7 +5,7 @@ import { REQUEST_TIMEOUT_MS } from './rpc/session.ts'
 import type { Task, TaskMessage } from '../../shared/schema.ts'
 import { fmtDuration } from '../../shared/duration.ts'
 import { getCli } from '../../shared/clis.ts'
-import { isGatewayError } from '../../shared/alerts.ts'
+import { classifyError, isGatewayError } from '../../shared/alerts.ts'
 
 import { t } from '../../shared/i18n.ts'
 import { thrashHint } from './compaction.ts'
@@ -139,6 +139,19 @@ export const isNetError = (detail: string) => NETWORK_ERROR.test(detail) || isGa
  * 面板里没有交互终端，答不了这个问，CLI 直接按 Aborted 退出。撞上了丢掉会话重开
  */
 export const SESSION_OTHER_PROJECT = /Session found in different project|Fork this session into current directory/i
+
+/**
+ * 接口拒绝了会话里的历史，之后每次请求都会失败，只能丢掉会话重开。平时只认得出两种说法（历史里的内容片段缺了、丢了）；
+ * 会话里有别的模型、别的接口留下的历史、接口还没认过它（mixed，见 session-pick.ts）时，任何「请求无效」都算：各家对别家
+ * 留下的思考签名、工具记录报的话不一样，认不全。这时还什么都没做，认错了也只是多重开一次，原始报错照样写进对话
+ */
+export function historyRejected(detail: string, mixed: boolean) {
+  if (/input\.content/i.test(detail) || /text part\b[^\n]*\bnot found/i.test(detail)) return true
+  if (!mixed || !/\b4(00|22)\b|invalid[_ ]request/i.test(detail)) return false
+  // 模型名不对、登录、额度、上下文超长这些也常带着 400，换新会话没有用（超长有自己的裁剪重开）
+  if (/model.{0,30}(not found|does not exist|not supported)|未知的模型/i.test(detail)) return false
+  return ['model', 'cli_exit'].includes(classifyError(detail))
+}
 
 /** 模型不支持调整思考强度：去掉 --effort 重跑一次，并在进程内记住 */
 export const EFFORT_REJECTED =

@@ -17,12 +17,19 @@ type UsageEvent = Extract<CliEvent, { type: 'usage' }>
 const KEEP_SESSIONS = 50
 
 export function turnCost(task: Task, ev: UsageEvent, entry: ModelCatalogEntry | undefined): number {
+  // 别家模型的累计也要记：同一个接口里换模型接着原来的会话，换到 Claude 那一轮报的累计里带着前面几轮
+  const cost = sinceLast(task, ev)
   if (entry && entry.vendor.toLowerCase() !== 'anthropic') return priceCost(entry.price, ev)
-  if (ev.costTotal === undefined || !ev.costSession) return ev.addCost ?? priceCost(entry?.price, ev)
+  return cost ?? ev.addCost ?? priceCost(entry?.price, ev)
+}
+
+/** 会话累计比上次记下的多了多少，并记住这次的累计；CLI 不报累计、第一次见这个会话时是 undefined */
+function sinceLast(task: Task, ev: UsageEvent): number | undefined {
+  if (ev.costTotal === undefined || !ev.costSession) return undefined
   const seen = (task.usage.sessionCost ??= {})
   const before = seen[ev.costSession]
   delete seen[ev.costSession]
   seen[ev.costSession] = Math.max(before ?? 0, ev.costTotal)
   for (const k of Object.keys(seen).slice(0, -KEEP_SESSIONS)) delete seen[k]
-  return before === undefined ? (ev.addCost ?? 0) : Math.max(0, ev.costTotal - before)
+  return before === undefined ? undefined : Math.max(0, ev.costTotal - before)
 }

@@ -117,6 +117,8 @@ export const ContextSnapshot = z.object({
   at: z.string(),
   used: z.number(),
   window: z.number(),
+  /** CLI 说占到多少 token 会自动压缩（它自己定的，没算进面板传的百分比）；没报或关着时没有 */
+  compactAt: z.number().optional(),
   rows: z.array(z.object({ key: z.enum(CONTEXT_KEYS), tokens: z.number() })),
   tools: z.array(Named.extend({ deferred: z.boolean().default(false) })).default([]),
   memory: z.array(z.object({ path: z.string(), tokens: z.number() })).default([]),
@@ -168,10 +170,13 @@ function fromSnapshot(snap: ContextSnapshot, used: number, window: number, pct: 
   const since = used - sum > SINCE_MIN ? used - sum : 0
   // 设置里定了自动压缩百分比时余量按设置算：面板把它交给了 CLI（环境变量 / 配置 / 面板自己压缩），
   // CLI 报的余量是它自己的默认值（Claude Code 固定报三万多），照抄的话「距自动压缩」和设置对不上（用户报过）
+  // 没定百分比、由 CLI 自己决定时按它报的触发点：Claude Code 的 1M 模型约 37 万就压，那三万多只是它自己小窗口里的余量
   const reserve =
     pct > 0
       ? (window * (100 - pct)) / 100
-      : snap.rows.filter((r) => r.key === 'buffer').reduce((n, r) => n + r.tokens, 0)
+      : snap.compactAt
+        ? window - snap.compactAt
+        : snap.rows.filter((r) => r.key === 'buffer').reduce((n, r) => n + r.tokens, 0)
   const buffer = Math.round(Math.max(0, Math.min(reserve, window - sum - since)))
   const total = sum + since
   const order = (k: ContextKey) => CONTEXT_KEYS.indexOf(k)

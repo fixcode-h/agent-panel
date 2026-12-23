@@ -1,4 +1,4 @@
-import type { Task, ToolUse } from '../../shared/schema.ts'
+import type { Task, TaskMessage, ToolUse } from '../../shared/schema.ts'
 import { classifyError } from '../../shared/alerts.ts'
 import { withAttachments } from '../../shared/task.ts'
 import { clip } from '../../shared/text.ts'
@@ -173,6 +173,15 @@ export function clippedTranscript(task: Task, upto: number, budget: number) {
 export function restartCarry(task: Task, upto: number, budget: number) {
   const body = clippedTranscript(task, upto, budget)
   return body ? `## 之前的对话（已按长度裁剪）\n${body}` : ''
+}
+
+/**
+ * 之前的对话带到哪条消息前面为止：这一轮的要求本身在提示里，不重复带。保活、预热的进程看它最近等来的那条，
+ * 不是进程启动时的那条。没有要求的（接着上一圈做的、消息已经不在了）带到最新
+ */
+export function messagesBefore(task: Pick<Task, 'messages'>, ask: TaskMessage | undefined) {
+  const i = ask ? task.messages.indexOf(ask) : -1
+  return i < 0 ? task.messages.length : i
 }
 
 /** 新会话接手旧对话：先压缩上下文，再继续；已经做完的不要重做 */

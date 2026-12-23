@@ -69,6 +69,11 @@ export const HooksSpec = z.object({
   /** 装钩子要加的参数（命令类钩子的配置文件路径），有任何一个命令类事件要装时才加 */
   args: z.array(z.string()).default([]),
   /**
+   * 跟着 args 一起写的固定内容，和各事件的 files 合在一起：钩子配置文件同时也是 CLI 的设置文件时，
+   * 要让面板启动的 CLI 单独生效、又不动用户自己配置的设置写在这里（Claude Code 的 skillOverrides）
+   */
+  files: z.record(z.string(), z.unknown()).default({}),
+  /**
    * 钩子要先「信任」才会跑的 CLI 怎么信任面板自己的钩子：信任随启动参数带过去，不写 CLI 的配置文件（ADR 0104）。
    * 面板用常驻协议的 hooks/list 问出自己那几条（命令里引用了 HOOK_SCRIPT_ENV 的）的键和哈希，
    * 每条按 entry 拼（{key}、{hash} 已带引号），逗号连起来填进 args 的 {entries}
@@ -345,7 +350,7 @@ export function hookInstall(spec: HooksSpec, dir: string, active: HookEventName[
     }
     return { files: each(p.files) as Record<string, unknown>, args: each(p.args) as string[] }
   }
-  const filled = parts.map(own)
+  const filled = [{ files: spec.files, args: [] as string[] }, ...parts.map(own)]
   const merged = new Map<string, unknown>()
   for (const p of filled)
     for (const [k, v] of Object.entries(p.files)) merged.set(k, merged.has(k) ? mergeConfig(merged.get(k), v) : v)

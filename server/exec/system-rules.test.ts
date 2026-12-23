@@ -88,16 +88,13 @@ function conversation(cli: string) {
     const target = await resolveTarget(ctx, call)
     if (target.error !== undefined) throw new Error(target.error)
     const picked = pickSession({
+      ...target,
       task,
+      apis: [],
       sessionKey: 'a1',
-      cwd: projectDir,
       chat: true,
       op: !!o.op,
       prewarm: false,
-      def: target.def,
-      cliId: cli,
-      model: target.model,
-      effort: target.effort,
       retryCarry: '',
     })
     const launch = await prepareLaunch(ctx, call, target, {

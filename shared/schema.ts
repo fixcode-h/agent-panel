@@ -1648,12 +1648,16 @@ export const TaskMessage = z.object({
       end: z.string().default(''),
     })
     .optional(),
-  /** 对话里这条回复用的 CLI、模型和思考强度：对话中途可以换，每条记自己的。fast：这一轮开了快速模式（没开不写） */
+  /**
+   * 对话里这条回复用的 CLI、模型和思考强度：对话中途可以换，每条记自己的。fast：这一轮开了快速模式（没开不写）。
+   * api：走的是设置里哪个接口（id，账号登录是空串），旧记录没有；换模型时看它判断是不是还在同一家
+   */
   run: z
     .object({
       cli: z.string(),
       model: z.string().default(''),
       effort: z.string().default(''),
+      api: z.string().optional(),
       fast: z.boolean().optional(),
     })
     .optional(),

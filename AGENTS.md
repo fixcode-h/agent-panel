@@ -75,6 +75,7 @@ npm run test:affected # 按影响面只跑受本次改动影响的单测（含�
 npm run test:failed  # 只复测上一次还失败的单测文件（e2e / 界面检查加 --failed）；完整输出在 logs/tests/
 npm run test:e2e     # 端到端测试（用 scripts/fake-cli 模拟各个 CLI）
 npm run test:e2e:wsl # 同上，在 WSL 里跑（Windows 开发机上用这个）
+npm run test:real-cli # 真的 Claude Code / Codex 接本地假接口，核对面板依据的上游事实（不花钱；没装加 -- --install pinned）
 node scripts/ui-check.mjs   # 界面检查：自己构建正式版前端，起真服务端 + 假 CLI，分片在 scripts/ui/ 并行跑，截图在 ui-shots/
 npm run build        # 正式版前端
 npm run package      # 出包到 release/

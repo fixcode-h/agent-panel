@@ -157,6 +157,8 @@ test('Claude Code：每轮第一次有输出时就要一次上下文细分，不
     }
   }) as RpcContext['request']
   const a = claudeAdapter({ cwd: '/tmp', input: '第一句', parse: () => [] })
+  a.message(ctx, { type: 'system', subtype: 'session_title_changed' })
+  assert.equal(asked.length, 0, 'init 之前问到的自动压缩触发点还不是真的')
   a.message(ctx, { type: 'system', subtype: 'init' })
   a.message(ctx, { type: 'assistant', message: { content: [] } })
   await new Promise((r) => setTimeout(r, 0))

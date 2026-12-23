@@ -3,6 +3,7 @@ import { useModelName } from '@/lib/model-name'
 import { Loader2, Shrink } from 'lucide-react'
 import { getCli } from '@shared/clis'
 import { contextBreakdown } from '@shared/context-breakdown'
+import { autoCompactPct } from '@shared/models/auto-compact'
 import { t } from '@shared/i18n'
 import type { AgentUsage, SessionInfo, Task } from '@shared/schema'
 import { agentRun, cliSettings, defaultCli } from '@shared/settings'
@@ -66,6 +67,13 @@ export function useSessionContext(task: Task) {
     }
   }, [task.id, cli, stamp, ended])
 
+  const model = cur?.usage.model ?? ''
+  // 和执行时同一处算：没亲手选过百分比、又是 CLI 自家模型时是 0，余量按 CLI 报的画
+  const compactPct = useMemo(() => {
+    if (!settings) return 0
+    const cs = cliSettings(settings, cli)
+    return autoCompactPct(def, cs, model, cs.api)
+  }, [settings, cli, def, model])
   const data = useMemo(
     () =>
       cur?.usage.window
@@ -75,11 +83,11 @@ export function useSessionContext(task: Task) {
             base: def?.context,
             parts: cur.usage.parts,
             files: info ?? undefined,
-            autoCompactPct: settings ? cliSettings(settings, cli).autoCompact : 0,
+            autoCompactPct: compactPct,
             snapshot: cur.usage.snapshot,
           })
         : null,
-    [cur?.usage, def, info, settings, cli],
+    [cur?.usage, def, info, compactPct],
   )
   // 最大的几条工具结果：细分里它们都算在「消息」里，单列出来用户才看得出是谁在占（见 shared/context-big-results.ts）
   const curAgent = cur?.agentId

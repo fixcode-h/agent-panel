@@ -21,6 +21,13 @@ import { versionAtLeast } from './hooks/index.ts'
 import { ChangelogSpec } from './package-changelog.ts'
 import { BuiltinExtensions, LocalPackages, PackageResources } from './package-config.ts'
 
+/**
+ * 会话中途能不能换模型：true 随便换（Pi 自己转换历史），`sameApi` 只在同一个接口里换时接得上，false 接不上。
+ * 接不上的开新会话、带上之前对话的文字
+ */
+export const ModelSwitch = z.union([z.boolean(), z.literal('sameApi')])
+export type ModelSwitch = z.infer<typeof ModelSwitch>
+
 const Tier = z.object({ model: z.string().default(''), effort: z.string().default('') })
 
 /**
@@ -492,7 +499,9 @@ export const CliSpec = z.object({
   /** 界面上的标识色 */
   color: z.string().default('#64748b'),
   /**
-   * CLI 自带的待办 / 计划会被面板解析显示（Claude Code 的 TodoWrite、Codex 的 turn/plan/updated → task.todos）。
+   * CLI 自带的待办 / 计划模型用得上、面板也解析得出（→ task.todos）。
+   * Claude Code、Codex 都不写：Claude Code 2.1.268 起新模型没有 TodoWrite，Codex 默认不再给 update_plan
+   * （2.1.357、0.179.0 实测，scripts/real-cli/facts.mjs 每天核对）；老版本发来的照样解析显示。
    * Chat 模式的提示词按它决定说不说「面板会显示你的待办」：没解析的 CLI（Pi 没有待办工具、Command Code 的不解析）不这么说
    */
   todos: z.boolean().default(false),
@@ -595,8 +604,8 @@ export const CliSpec = z.object({
       keepAlive: z.boolean().default(false),
       /** 压缩上下文：native 走协议（rpc.compact），slash 是发「/compact」，summary 是让它写摘要、下一轮开新会话 */
       compact: z.enum(['native', 'slash', 'summary']).default('summary'),
-      /** 会话中途能换模型（换了模型续接同一个会话，不用开新会话带上对话记录） */
-      modelSwitch: z.boolean().default(false),
+      /** 会话中途能不能换模型（换了模型续接同一个会话，不用开新会话带上对话记录），见 ModelSwitch */
+      modelSwitch: ModelSwitch.default(false),
       /**
        * 会话能在别的目录里续接：中途开了独立分支、换了工作目录也照样续接原来的会话，不用丢掉重开再带对话记录。
        * Claude Code 按会话 id 全局找（2.1.316 实测，续接后工作目录是这次启动的目录）；Pi 会停下来问要不要分叉，不能开
@@ -644,6 +653,11 @@ export const CliSpec = z.object({
       /** 参数规则里会写成参数的手动上限（{contextWindow}、{maxOutput}），面板据此知道这两项能交给 CLI */
       limitArgs: z.array(z.enum(['context', 'maxOutput'])).default([]),
       autoCompactEnv: z.string().default(''),
+      /**
+       * 自家模型的名字（正则，按映射后的真实模型名匹配）：设置里没亲手选过百分比时，这些模型什么时候压缩交给 CLI 自己决定，
+       * 其余模型照面板的默认百分比。CLI 对自家模型有专门的阈值（Claude Code 2.1.334 起 1M 模型约 40 万就压），传了百分比反而推迟
+       */
+      autoCompactOwn: z.string().default(''),
       /** 会话里认识「/命令」和「/Skill」，原样发过去；否则面板展开 */
       slash: z.boolean().default(false),
       /** 会话里自己就有的内置命令（例如 init）：面板的同名内置命令原样发过去，不再展开 */
@@ -682,6 +696,7 @@ export const CliSpec = z.object({
       fork: 'none',
       autoCompact: 'panel',
       autoCompactEnv: '',
+      autoCompactOwn: '',
       slash: false,
       nativeCommands: [],
       limitEnv: {},
@@ -985,6 +1000,7 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
     fork: f.fork,
     autoCompact: f.autoCompact,
     autoCompactEnv: f.autoCompactEnv,
+    autoCompactOwn: f.autoCompactOwn,
     slash: f.slash,
     nativeCommands: f.nativeCommands,
     limitEnv: f.limitEnv,

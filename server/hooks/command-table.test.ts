@@ -103,6 +103,7 @@ p4 -ztag -c ws fstat //depot/Main/...
 p4 reconcile -n ...
 p4 undo -n //depot/a.lua#3
 p4 describe -s 123 | findstr delete
+p4 set P4IGNORE=.p4ignore >/dev/null 2>&1; p4 opened | head -40
 tar czf a.tgz dist && cp a.tgz /tmp/
 mv a.txt b.txt
 rm --help
@@ -181,6 +182,9 @@ const MARKED = String.raw`
 卡 - - | p4 undo //depot/a.lua#3
 卡 - - | p4 -x list.txt delete
 卡 - - | p4 sync
+卡 - - | p4 set P4CLIENT=ws
+卡 - - | p4 set P4IGNORE=.p4ignore P4PORT=x:1666
+卡 - - | p4 set -s P4IGNORE=.p4ignore
 卡 - - | svn commit -m x
 卡 - - | kill 1234
 卡 - - | pkill -f node

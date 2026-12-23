@@ -3,7 +3,7 @@
  * 不套项目对话那一整套：没有授权情况（没有项目就没有推送策略）、搜索排除、工作流、执行方式、子对话、
  * 面板计划、收尾和总结卡（用户 2026-11-01 定：Chat 页不要总结卡）。以前共用一套时 Chat 页读到「调用面板工具 ask_push」
  * 「你是项目对话」，可这些工具和身份都不存在。
- * 计划用 CLI 自带的待办 / 计划（TodoWrite、Codex 的 plan 这类）：只有 CLI 定义写了 todos 的才会被面板解析显示，
+ * 计划用 CLI 自带的待办 / 计划工具：只有 CLI 定义写了 todos 的才说「面板会显示」（现在一个都没写，见 CliSpec.todos），
  * 其余的让模型在回复里列；面板计划只在 Agent 模式。放在单独的文件里：engine.ts 到了行数上限
  */
 import type { EngineHost } from './engine/host.ts'
