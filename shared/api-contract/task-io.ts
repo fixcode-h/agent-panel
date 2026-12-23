@@ -64,9 +64,10 @@ export const taskIoContract = {
         task: TaskRes,
         text: z.string(),
         attachments: z.array(Attachment),
-        // 连文件一起撤时：没有留底没动的、P4 那边没跟上的原因（和 task-actions.ts 的 UndoRest 一样）
+        // 连文件一起撤时：没有留底没动的、P4 那边没跟上的原因、还要先 resolve 的（和 task-actions.ts 的 UndoRest 一样）
         left: z.array(z.string()).optional(),
         note: z.string().optional(),
+        resolve: z.array(z.string()).optional(),
       }),
       Conflicts,
     ]),

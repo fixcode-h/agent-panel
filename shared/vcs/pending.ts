@@ -15,6 +15,8 @@ export const PendingFileSchema = z.object({
   behind: z.boolean().optional(),
   have: z.number().optional(),
   head: z.number().optional(),
+  /** P4：同步到了别人提交的新版本、还没 resolve：这时不算落后，但提交前要先 resolve */
+  unresolved: z.boolean().optional(),
   /** P4：别的 client 也打开着（user@client） */
   others: z.array(z.string()).optional(),
   /** 没法合并的文件（P4 的 headType 是 binary 一类） */

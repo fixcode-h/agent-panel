@@ -304,6 +304,24 @@ test('改完已经提交了再撤：写回去并重新签出，等用户再交�
   s.mate.p4(['revert', '//...'])
 })
 
+test('同事先提交、用户同步过还没 resolve：照样撤得回来，签出留着，说清楚提交前还要先 resolve', { skip }, async () => {
+  const [f, other] = ['Script/both.lua', 'Script/mine.lua']
+  s.me.submit({ [`Game/${f}`]: 'local a = 1\n', [`Game/${other}`]: 'local b = 1\n' })
+  const c = await turn('u9', ({ edit }) =>
+    edit([f, other], () => [f, other].forEach((x) => writeFileSync(at(x), 'local c = 2\n'))),
+  )
+  s.mate.p4(['sync', '-q'])
+  s.mate.submit({ [`Game/${f}`]: '-- 同事\nlocal a = 1\n' }, '同事先提交')
+  s.me.must(['sync', '-q', at(f)])
+  assert.deepEqual(await undoSpans(s.project, c!.spans, list(c)), {
+    ok: true,
+    files: [f, other],
+    resolve: [f],
+  })
+  assert.equal(readFileSync(at(f), 'utf8'), 'local a = 1\n')
+  assert.deepEqual(s.me.opened(), { [`Game/${f}`]: 'edit' })
+})
+
 test('钩子没到：和库里的版本对得上就照样能撤，对不上照实标', { skip }, async () => {
   const c = await turn('u8', () => {
     keepNamed('u8', at('Source/Hero.cpp'))

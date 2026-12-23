@@ -59,7 +59,7 @@
       "fstat",
       "-Ro",
       "-T",
-      "clientFile,depotFile,action,change,headRev,haveRev,headType,type,otherOpen,otherOpen0,otherOpen1,otherOpen2",
+      "clientFile,depotFile,action,change,headRev,haveRev,unresolved,headType,type,otherOpen,otherOpen0,otherOpen1,otherOpen2",
       "{me}/Game/..."
     ],
     "code": 0,
@@ -240,6 +240,12 @@
     "out": "",
     "err": "999 - no such changelist."
   },
+  "sync.opened": {
+    "args": ["sync", "-q", "{me}/Game/Script/main - 副本.lua"],
+    "code": 0,
+    "out": "... //depot/main/Game/Script/main - 副本.lua - must resolve #2 before submitting\n",
+    "err": ""
+  },
   "opened": {
     "args": ["-ztag", "opened", "-c", "5"],
     "code": 0,
@@ -252,11 +258,11 @@
       "fstat",
       "-Ro",
       "-T",
-      "clientFile,depotFile,action,change,headRev,haveRev,headType,type,otherOpen,otherOpen0,otherOpen1,otherOpen2",
+      "clientFile,depotFile,action,change,headRev,haveRev,unresolved,headType,type,otherOpen,otherOpen0,otherOpen1,otherOpen2",
       "{me}/Game/..."
     ],
     "code": 0,
-    "out": "... depotFile //depot/main/Game/Content/Hero.uasset\n... clientFile {me}/Game/Content/Hero.uasset\n... headType binary+l\n... headRev 3\n... haveRev 2\n... action edit\n... change default\n... type binary+l\n\n... depotFile //depot/main/Game/Script/main - 副本.lua\n... clientFile {me}/Game/Script/main - 副本.lua\n... headType text\n... headRev 1\n... haveRev 1\n... action edit\n... change default\n... type text\n\n... depotFile //depot/main/Game/Source/Hero.cpp\n... clientFile {me}/Game/Source/Hero.cpp\n... headType text\n... headRev 1\n... haveRev 1\n... action edit\n... change 5\n... type text\n\n... depotFile //depot/main/Game/Source/Hero.h\n... clientFile {me}/Game/Source/Hero.h\n... headType text\n... headRev 2\n... haveRev 1\n... action edit\n... change default\n... type text\n\n... depotFile //depot/main/Game/Source/New%401.cpp\n... clientFile {me}/Game/Source/New@1.cpp\n... action add\n... change 5\n... type text\n\n... depotFile //depot/main/Game/Source/Win.cpp\n... clientFile {me}/Game/Source/Win.cpp\n... headType text\n... headRev 1\n... haveRev 1\n... action edit\n... change default\n... type text\n\n",
+    "out": "... depotFile //depot/main/Game/Content/Hero.uasset\n... clientFile {me}/Game/Content/Hero.uasset\n... headType binary+l\n... headRev 3\n... haveRev 2\n... action edit\n... change default\n... type binary+l\n\n... depotFile //depot/main/Game/Script/main - 副本.lua\n... clientFile {me}/Game/Script/main - 副本.lua\n... headType text\n... headRev 2\n... haveRev 2\n... action edit\n... change default\n... type text\n... unresolved \n\n... depotFile //depot/main/Game/Source/Hero.cpp\n... clientFile {me}/Game/Source/Hero.cpp\n... headType text\n... headRev 1\n... haveRev 1\n... action edit\n... change 5\n... type text\n\n... depotFile //depot/main/Game/Source/Hero.h\n... clientFile {me}/Game/Source/Hero.h\n... headType text\n... headRev 2\n... haveRev 1\n... action edit\n... change default\n... type text\n\n... depotFile //depot/main/Game/Source/New%401.cpp\n... clientFile {me}/Game/Source/New@1.cpp\n... action add\n... change 5\n... type text\n\n... depotFile //depot/main/Game/Source/Win.cpp\n... clientFile {me}/Game/Source/Win.cpp\n... headType text\n... headRev 1\n... haveRev 1\n... action edit\n... change default\n... type text\n\n",
     "err": ""
   },
   "filelog": {

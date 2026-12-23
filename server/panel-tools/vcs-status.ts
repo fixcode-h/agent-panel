@@ -14,7 +14,7 @@ export const VCS_STATUS: PanelTool = {
     name: 'vcs_status',
     title: '版本管理状态',
     description:
-      '一次列出这个对话改过的文件（P4 还有工作目录下打开着的）：加减行数、和库里最新比是否落后、别人是否也打开着、是否二进制，Git / P4 都行，只读。' +
+      '一次列出这个对话改过的文件（P4 还有工作目录下打开着的）：加减行数、和库里最新比是否落后、P4 里同步过还没 resolve 的、别人是否也打开着、是否二进制，Git / P4 都行，只读。' +
       '提交、分 changelist、收尾交接前先调一次，代替逐个 p4 opened / fstat / diff、git status / diff。' +
       '结果里「要先问用户」的文件（二进制且落后或别人也开着）不要自己覆盖或提交，交给用户决定。Git 的「落后」按上次 fetch 的上游算，面板不 fetch。',
     inputSchema: {

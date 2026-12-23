@@ -6,13 +6,15 @@
  * - 撤完不该有这个文件的：只是本地加进去的取消打开，库里已经有了的记成删除；
  * - 标着删除、改了名的：取消删除，改名那一对拆开，留在原来的变更列表里；
  * - 是这个对话让它打开的（面板替它签出、加进去、它自己删的），撤完又和改之前一样：收回去，不在待提交里留一个没改动的文件。
- *   之前就打开着的不动
+ *   之前就打开着的不动；
+ * - 用户同步过别人的新版本、还没 resolve 的：照样写回去，签出留着（P4 也不让收），告诉用户提交前要先 resolve，面板不替他合并
  */
 import { chmod, stat } from 'node:fs/promises'
 import { p4Runner, parseZtag, type P4Run } from '../../p4-split.ts'
 import { detectVcs } from '../../vcs/detect.ts'
 import { p4Esc } from '../../vcs/p4-path.ts'
 import { p4Open } from '../../vcs/p4-plan.ts'
+import { isUnresolved, UNRESOLVED } from '../../vcs/p4-resolve.ts'
 import { p4Why } from '../../vcs/p4-why.ts'
 import { vcsDown } from '../../vcs/run.ts'
 import { forgetTracked } from '../../vcs/tracked-files.ts'
@@ -39,8 +41,8 @@ const WAIT_MS = 15_000
 export interface P4Undo {
   /** 写文件之前：要写回的先签出。返回不能撤的原因，空串是可以写了 */
   before(): Promise<string>
-  /** 写完之后：删除、改名、签出都收拾好。返回没办成的原因，空串是都好了 */
-  after(): Promise<string>
+  /** 写完之后：删除、改名、签出都收拾好。why 是没办成的原因，空串是都好了；resolve 是还要用户先 resolve 才能提交的 */
+  after(): Promise<{ why: string; resolve: string[] }>
 }
 
 /** dir 不在 P4 工作区里返回 undefined */
@@ -59,11 +61,11 @@ export function p4UndoWith(run: P4Run, files: UndoFile[]): P4Undo {
   const again: string[] = []
   let down = ''
 
-  const states = async () => {
+  const states = async (list = back) => {
     const out = new Map<string, Record<string, string>>()
-    for (let i = 0; i < back.length; i += CHUNK) {
-      const part = back.slice(i, i + CHUNK).map((f) => p4Esc(f.abs))
-      const r = await run(['-ztag', 'fstat', '-T', 'clientFile,action,headAction', ...part])
+    for (let i = 0; i < list.length; i += CHUNK) {
+      const part = list.slice(i, i + CHUNK).map((f) => p4Esc(f.abs))
+      const r = await run(['-ztag', 'fstat', '-T', `clientFile,action,headAction,${UNRESOLVED}`, ...part])
       const recs = parseZtag(r.out).filter((x) => x.clientFile)
       for (const x of recs) out.set(absKey(x.clientFile), x)
       const why = recs.length ? '' : p4Why(r.err)
@@ -113,20 +115,25 @@ export function p4UndoWith(run: P4Run, files: UndoFile[]): P4Undo {
       return t('P4 不让签出，什么都没撤：{reason}', { reason: bad })
     },
     async after() {
-      if (down) return down
+      if (down) return { why: down, resolve: [] }
       const bad: string[] = []
       const gone = files.filter((f) => f.content === null).map((f) => f.abs)
       if (gone.length) bad.push(await forgetTracked(run, gone))
       // 改名的那一对拆开以后原来的名字标着删除：和自己删掉的一样取消删除
       const st = back.length ? await states() : new Map<string, Record<string, string>>()
-      if (typeof st === 'string') return [...bad, st].filter(Boolean).join('；')
+      if (typeof st === 'string') return { why: [...bad, st].filter(Boolean).join('；'), resolve: [] }
       for (const f of back) if (/delete/.test(st.get(absKey(f.abs))?.action ?? '')) dropped.add(f.abs)
       if (dropped.size) bad.push((await p4Open(run, 'edit', [...dropped])) ?? '')
       if (again.length) bad.push((await p4Open(run, 'add', again)) ?? '')
       const same = back.filter((f) => f.close === 'edit' || shut.has(f.abs) || dropped.has(f.abs)).map((f) => f.abs)
       const added = back.filter((f) => f.close === 'add').map((f) => f.abs)
       bad.push(await unopen(same, false), await unopen(added, true))
-      return bad.filter(Boolean).join('；')
+      const has = (m: typeof st, f: UndoFile) => isUnresolved(m.get(absKey(f.abs)) ?? {})
+      // 取消打开的已经不用 resolve 了：平时没有这种文件，一条命令都不多跑
+      const maybe = back.filter((f) => has(st, f))
+      const now = maybe.length ? await states(maybe) : st
+      const resolve = typeof now === 'string' ? maybe : maybe.filter((f) => has(now, f))
+      return { why: bad.filter(Boolean).join('；'), resolve: resolve.map((f) => f.abs) }
     },
   }
 }

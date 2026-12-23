@@ -36,7 +36,7 @@ git 项目的快照：
 | `server/turn/keep/p4-pending.ts`         | 命令、用户动过的文件在 P4 里算不算数：签出着、和库里不一样、不在库里、一样                                              |
 
 - 没有留底的（`TurnChanges.unkept`：命令行改的、二进制、太大、到上限、没赶上）照样列在卡片上，看不到差异，撤销时不动，撤完在 `left` 里告诉用户是哪几个。
-- 撤销的返回（`/revert`、`/turn-revert`、`/conv-revert`、`/rewind`）可能带 `left`（没动的）和 `note`（P4 那边没跟上的原因），页面用 `undo-toast.ts` 弹出来。
+- 撤销的返回（`/revert`、`/turn-revert`、`/conv-revert`、`/rewind`）可能带 `left`（没动的）、`note`（P4 那边没跟上的原因）和 `resolve`（P4 里同步过别人的新版本、还没 resolve 的：已经撤了，签出留着，提交前要用户先 resolve），页面用 `undo-toast.ts` 弹出来。
 - 测试：`server/turn/keep/keep.test.ts`（不起服务器）、`keep-p4.test.ts`（真的 p4d）、`server/tasks/routes/actions/kept.test.ts`（接口）、端到端 `scripts/e2e/22-p4-turns.mjs`。评审之后又改了什么在 `since.test.ts`、`since-p4.test.ts`、`scripts/e2e/23-p4-review.mjs`。
 
 ## 开着对话页时的撤销和撤回

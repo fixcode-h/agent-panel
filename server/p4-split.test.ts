@@ -134,9 +134,10 @@ test('拆一个混在一起的 pending：挪空后删掉原来的；只有一类
   assert.equal(r.ok, true, r.info)
   assert.ok(p4.calls.some((c) => c.args.join(' ') === 'change -d 1213390'))
 
-  const one = fakeP4(['//g/Source/Slot.cpp'])
-  const r2 = await splitChangelists(one.run, { from: '1213390', descriptions: { 'C++': '描边' } })
+  const one = fakeP4(['//g/Script/slot.lua'])
+  const r2 = await splitChangelists(one.run, { from: '1213390', descriptions: { Lua: '高亮' } })
   assert.equal(r2.ok, true)
+  assert.match(r2.info, /不用拆。\n注意：这些文件不是最新版本/, '不用拆也说现在交不交得了')
   assert.ok(!one.calls.some((c) => c.args[0] === 'change'))
 })
 

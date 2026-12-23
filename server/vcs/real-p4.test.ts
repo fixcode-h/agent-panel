@@ -149,6 +149,43 @@ test(
   },
 )
 
+test(
+  '同事先提交、用户同步过：文件不再算落后，但提交前要先 resolve——状态、待提交列表、分 changelist 都说出来；resolve 完就不提了',
+  { skip },
+  async () => {
+    const { me, mate, project } = s
+    me.submit({ 'Game/Source/Both.cpp': 'int a;\n', 'Game/Source/Mine.cpp': 'int b;\n' })
+    const both = me.at('Game/Source/Both.cpp')
+    me.must(['edit', both, me.at('Game/Source/Mine.cpp')])
+    me.write('Game/Source/Both.cpp', 'int a;\nint c;\n')
+    mate.p4(['sync', '-q'])
+    mate.submit({ 'Game/Source/Both.cpp': 'int z;\nint a;\n' }, '同事先提交')
+    me.must(['sync', '-q', both])
+
+    const st = await vcsStatus({ root: project, changes: [] })
+    const row = (f: string) => st.rows.find((x) => x.file === f)
+    assert.deepEqual(
+      ['Source/Both.cpp', 'Source/Mine.cpp'].map((f) => [row(f)?.unresolved, row(f)?.behind]),
+      [
+        [true, undefined],
+        [undefined, undefined],
+      ],
+    )
+    const files = async () => (await p4Pending(project, me.root)).groups.flatMap((g) => g.files)
+    const unresolved = async () => (await files()).filter((f) => f.unresolved).map((f) => path.basename(f.path))
+    assert.deepEqual(await unresolved(), ['Both.cpp'])
+
+    const { ok, info } = await splitChangelists(p4Runner(project), { descriptions: { 'C++': '加体力' } })
+    assert.ok(ok, info)
+    assert.match(info, /还没 resolve[^\n]*Source\/Both\.cpp。/)
+    assert.doesNotMatch(info, /还没 resolve[^\n]*Mine\.cpp|不是最新版本/)
+
+    me.must(['resolve', '-ay', both])
+    assert.deepEqual(await unresolved(), [])
+    assert.equal((await vcsStatus({ root: project, changes: [] })).rows[0]?.unresolved, undefined)
+  },
+)
+
 test('用户设了外部比较工具（P4DIFF、DIFF）时，面板问差异不去打开它', { skip }, async () => {
   const { p4, me, project } = s
   const tool = path.join(p4.base, 'compare.sh')

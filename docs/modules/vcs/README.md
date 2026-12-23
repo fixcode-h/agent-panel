@@ -21,6 +21,7 @@
 | `server/vcs/tracked-files.ts` | `moveTracked(from, to)`、`removeTracked(abs)`：磁盘上改名、删除，同时记成 `p4 move` / `p4 delete`（不提交）；返回没记进 P4 的原因                                                                                                                            |
 | `server/vcs/pending.ts`       | `pendingChanges(dir)`：dir 下没提交的改动，P4 按变更列表、Git 按已暂存 / 未暂存 / 未跟踪分组（契约 `shared/vcs/pending.ts`）；按版本管理种类登记提供者（`registerPendingProvider`），接 SVN 等只加一个文件（P4 在 `pending-p4.ts`、Git 在 `pending-git.ts`） |
 | `server/vcs/p4-print.ts`      | `p4Print(文件#版本, cwd)`：库里某一版的内容；没有这个文件、这一版，或那一版是删除时是 null，不是空文件                                                                                                                                                       |
+| `server/vcs/p4-resolve.ts`    | 同步过别人的新版本、还没 resolve 的文件怎么认（`fstat` 的 `unresolved`）、给 Agent 的下一步                                                                                                                                                                  |
 | `server/vcs/p4-why.ts`        | `p4Why(stderr)`：这条命令是不是真的失败了、一句话原因；「没有打开的文件」「不在库里」是答案，不算失败                                                                                                                                                        |
 
 `server/p4-split.ts` 的 `p4Runner`、`server/exec/vcs-run.ts` 的 `vcsRun` 是 `vcsExec` 上的两种写法（返回行文本 / 失败就抛），签名为了插件兼容保留。git 只走 `server/exec/git.ts`。
@@ -28,7 +29,7 @@
 ## 谁在用
 
 - 内置钩子 `p4-auto-open`（`server/hooks/p4-open.ts`）：Agent 改文件前后签出。同一轮里签出过的不再问；换了一轮、文件变回只读（撤销、用户在 P4V 里提交或还原过）就重新问。
-- 每轮改动的撤销（`server/turn/keep/p4-undo.ts`）：写回文件前后把签出、变更列表、删除和改名一起还原，见 [ADR 0112](../../adr/0112-kept-turn-changes.md)。
+- 每轮改动的撤销（`server/turn/keep/p4-undo.ts`）：写回文件前后把签出、变更列表、删除和改名一起还原，还没 resolve 的签出留着、告诉用户，见 [ADR 0112](../../adr/0112-kept-turn-changes.md)。
 - 每轮改动里命令行改的文件（`server/turn/keep/commands.ts`）：一轮最多问两次打开着哪些、一次 `reconcile -n`。
 - 按类型分 changelist（`server/p4-split.ts`，面板工具 `p4_split_changelists`）：几个对话、用户自己都在同一个 default 里，没写 `files` 时只分这个对话改过的（`server/tasks/p4-owner.ts`：编辑工具改的、命令改的、子对话名下的认领；以前改过、后来是别的对话在改的不算），剩下的列出来写明哪个对话改过或不清楚。写了 `files` 的照写的分；从编号的分，挪空了才删原来的。
 - UE 插件：`ue/server/vcs.ts`（所有 p4 / svn / git 调用）、`ue/server/p4-checkout.ts`（保存资源前后签出）、`ue/server/detect.ts`。
@@ -55,6 +56,7 @@
 - **`-F` 要和 `-ztag` 一起**：`have`、`opened` 这类命令单写 `-F '%path%'` 时一行都不输出、退出码 0。
 - **`p4 diff -du / -ds` 会打开用户的外部比较工具**：设了 P4DIFF（环境变量或 `p4 set`）、P4DIFFUNICODE、DIFF 的机器上都会。`vcsExec` 跑 p4 时把这几个清空，只影响面板自己跑的。
 - **连不上服务器时 stderr 第一行只有 `Perforce client error:`**：原因在后面几行，写给人看用 `p4Why`，不取第一行。
+- **签出着的文件同步过之后就不算「落后」了**：同事先提交、用户 `p4 sync` 到新版本时，本地内容不动，`haveRev` 已经等于 `headRev`，要靠 `fstat` 的 `unresolved` 才知道提交前还得 resolve（还没 resolve 时那条记录里有这个键、值是空的，resolve 完换成 `resolved`；`p4 opened` 里没有）。认法和给 Agent 的下一步都在 `server/vcs/p4-resolve.ts`：`vcs_status`、`p4_split_changelists`、待提交列表（`PendingFile.unresolved`）、撤销都标出来，面板和 Agent 都不替用户 resolve。
 - **「别人也打开着」在 `-ztag fstat` 里是第二层**（`... ... otherOpen0 mate@mate`、`... ... otherOpen 1`）：`parseZtag` 只认一层，读不到。所以改资源前的拦截、`vcs_status`、待提交列表里「别人也开着」一直没有生效；`server/vcs/real-p4.test.ts` 里有一条标着 todo 的用例，修不修等用户定。
 
 ## 用真的 P4 测

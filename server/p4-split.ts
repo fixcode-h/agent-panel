@@ -1,6 +1,7 @@
 import { vcsExec, vcsWhy } from './vcs/run.ts'
 import { isInside } from '../shared/doc-root.ts'
 import { p4Pattern } from './vcs/p4-path.ts'
+import { isUnresolved, RESOLVE_NEXT, UNRESOLVED } from './vcs/p4-resolve.ts'
 
 /**
  * P4 按文件类型分 changelist：C++、表格、Lua、其他各放一个 pending。
@@ -222,8 +223,13 @@ export async function splitChangelists(
   }
   const used = P4_BUCKETS.filter((b) => groups.has(b))
   // 编号的 changelist 本来就只有一类：不用拆，挪来挪去只会换掉用户记住的编号
+  const now = () =>
+    staleFiles(
+      run,
+      recs.map((r) => r.depotFile),
+    )
   if (from !== 'default' && used.length === 1 && !left.length)
-    return { ok: true, info: `changelist ${from} 里只有 [${used[0]}] 的文件，不用拆。` }
+    return { ok: true, info: `changelist ${from} 里只有 [${used[0]}] 的文件，不用拆。${await now()}` }
   const list = used.map((b) => `- [${b}] ${groups.get(b)!.length} 个：${groups.get(b)!.join('、')}`).join('\n')
   const missing = used.filter((b) => !input.descriptions[b]?.trim())
   if (missing.length)
@@ -304,10 +310,7 @@ export async function splitChangelists(
       ? `\n原来的 ${from} 已经挪空，已删除。`
       : `\n原来的 ${from} 已经挪空，但没删掉（${del.err || del.out}），可能还有搁置的文件，留给用户处理。`
   }
-  const stale = await staleFiles(
-    run,
-    recs.map((r) => r.depotFile),
-  )
+  const stale = await now()
   // 两个对话都改过的文件没法拆成两份：是自己改过的就分，说一声里面还有谁的
   const both = recs.flatMap((r) => {
     const title = owner?.shared(at(r.depotFile))
@@ -329,13 +332,19 @@ async function emptied(run: P4Run, change: string) {
 }
 
 /**
- * 不是最新版本的文件（P4V 里带红三角）：工作区落后，提交前要先同步再解决冲突。
- * Agent 不 sync，只把它们列出来交给用户，不当成功悄悄带过（用户反馈过「最新版本」的问题）
+ * 现在还提交不了的文件：不是最新版本的（P4V 里带红三角，工作区落后，要先同步再解决冲突）、同步过还没 resolve 的。
+ * Agent 不 sync、不 resolve，只把它们列出来交给用户，不当成功悄悄带过（用户反馈过「最新版本」的问题）
  */
 async function staleFiles(run: P4Run, files: string[]) {
-  const r = await run(['-ztag', 'fstat', '-T', 'depotFile,haveRev,headRev', ...files])
-  const old = parseZtag(r.out).filter((x) => x.haveRev && x.headRev && Number(x.haveRev) < Number(x.headRev))
-  if (!old.length) return ''
+  const r = await run(['-ztag', 'fstat', '-T', `depotFile,haveRev,headRev,${UNRESOLVED}`, ...files])
+  const recs = parseZtag(r.out)
+  const old = recs.filter((x) => x.haveRev && x.headRev && Number(x.haveRev) < Number(x.headRev))
   const list = old.map((x) => `${x.depotFile}（本地 #${x.haveRev}，最新 #${x.headRev}）`).join('、')
-  return `\n注意：这些文件不是最新版本，提交前要先 sync 并 resolve：${list}。你不 sync，把这句原样告诉用户。`
+  const pend = recs.filter(isUnresolved).map((x) => x.depotFile)
+  return [
+    old.length
+      ? `\n注意：这些文件不是最新版本，提交前要先 sync 并 resolve：${list}。你不 sync，把这句原样告诉用户。`
+      : '',
+    pend.length ? `\n注意：这些文件还没 resolve：${pend.join('、')}。${RESOLVE_NEXT}。` : '',
+  ].join('')
 }

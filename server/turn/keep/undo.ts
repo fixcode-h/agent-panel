@@ -24,6 +24,8 @@ export type UndoResult =
       left?: string[]
       /** 文件写回去了，P4 那边没跟上的原因 */
       note?: string
+      /** 撤完了，但用户同步过别人的新版本、还没 resolve 的：签出留着，提交前要先 resolve */
+      resolve?: string[]
     }
   | { ok: false; conflicts: UndoConflict[] }
 
@@ -177,8 +179,14 @@ export async function undoKept(cwd: string, spans: TreeSpan[], files: string[]):
   const no = await p4?.before()
   if (no) throw new Error(no)
   for (const p of todo) await restore(p)
-  const note = await p4?.after()
-  return { ok: true, files: plans.map((p) => p.file), ...(left.length ? { left } : {}), ...(note ? { note } : {}) }
+  const { why: note, resolve } = (await p4?.after()) ?? { why: '', resolve: [] }
+  return {
+    ok: true,
+    files: plans.map((p) => p.file),
+    ...(left.length ? { left } : {}),
+    ...(note ? { note } : {}),
+    ...(resolve.length ? { resolve: plans.filter((p) => resolve.includes(p.abs)).map((p) => p.file) } : {}),
+  }
 }
 
 /** 这几段所属的对话的每一轮，按先后 */

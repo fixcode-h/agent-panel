@@ -19,6 +19,8 @@ export const EN_TURN_KEEP: Record<string, string> = {
     '{n} files have no backup and were left alone: {files}. To undo them, use your editor or version control.',
   '文件已经写回去了，但 P4 那边没跟上：{reason}。恢复后请在 P4 里看一眼这几个文件的签出状态。':
     'The files were restored, but P4 didn’t follow: {reason}. Once it’s back, check these files’ checkout state in P4.',
+  '{files} 已经撤销，但你同步过别人提交的新版本、还没有 resolve：签出留着，提交前先在 P4V 里 Resolve（用对方的版本或合并）。':
+    '{files}: undone, but you synced a newer version submitted by someone else and haven’t resolved it yet. The checkout is kept; resolve it in P4V before submitting (accept theirs or merge).',
   '撤不干净，文件没有动：{reason}': 'It can’t be undone cleanly, so the file was left alone: {reason}',
   '另有 {n} 个文件没有留底（命令行改的、二进制资源这类），撤回后还是现在的样子。':
     ' Another {n} files have no backup (changed from the command line, binary assets and the like) and stay as they are now.',

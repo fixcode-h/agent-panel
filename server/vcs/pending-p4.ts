@@ -11,12 +11,12 @@ import {
 } from '../../shared/vcs/pending.ts'
 import { p4Runner, parseZtag, type P4Run } from '../p4-split.ts'
 import { p4Tree } from './p4-path.ts'
+import { isUnresolved, UNRESOLVED } from './p4-resolve.ts'
 import { p4Why } from './p4-why.ts'
 
 /** 没法合并的文件类型（p4 的 headType）：和 ./status.ts、./p4-plan.ts 同一条规则 */
 const UNMERGEABLE = /binary|apple|resource/i
-const FIELDS =
-  'clientFile,depotFile,action,change,headRev,haveRev,headType,type,otherOpen,otherOpen0,otherOpen1,otherOpen2'
+const FIELDS = `clientFile,depotFile,action,change,headRev,haveRev,${UNRESOLVED},headType,type,otherOpen,otherOpen0,otherOpen1,otherOpen2`
 
 const slash = (p: string) => p.replace(/\\/g, '/')
 
@@ -78,6 +78,7 @@ function fileOf(r: Record<string, string>): PendingFile {
     ...(head > 0 && have > 0 && have < head && { behind: true, have, head }),
     ...(head > 0 && { head }),
     ...(have > 0 && { have }),
+    ...(isUnresolved(r) && { unresolved: true }),
     ...(n > 0 && { others: n > named.length ? [...named, `等 ${n} 人`] : named }),
     ...(UNMERGEABLE.test(r.headType || r.type || '') && { binary: true }),
   }
