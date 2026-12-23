@@ -47,6 +47,22 @@ await runRealShard(import.meta.filename, async (api) => {
   await want(card.getByText('npm publish'), '拒绝并记住后，另一条命令没有照常弹卡')
   await want(p.locator('[data-grant-badge=denied]'), '同一条命令的工具卡上没有「按你之前的拒绝处理」')
   await check(p, '拒绝并记住-另一条照弹', ['按你之前的拒绝处理', '本对话不再询问'])
+  // 最窄的手机宽度：先截的是命令和小标，「运行命令」要写全；「你拒绝了」那行看得到拒绝的是什么、撤销点得到
+  await p.setViewportSize({ width: 320, height: 800 })
+  await settle(p)
+  const narrow = await p.evaluate((cmd) => {
+    const out = []
+    const verb = document.querySelector('[data-grant-badge=denied]').closest('.group').querySelector('button > span')
+    if (verb.scrollWidth > verb.clientWidth + 1) out.push('工具行的动作名被截成半截')
+    const line = document.querySelector('[data-grant-decision]')
+    const what = [...line.querySelectorAll('span')].findLast((x) => x.textContent.endsWith(cmd))
+    if (what.clientWidth < 100) out.push('「你拒绝了」后面看不到是哪一个')
+    const undo = line.querySelector('button').getBoundingClientRect()
+    if (undo.right > line.getBoundingClientRect().right + 1) out.push('撤销被推出这一行')
+    return out
+  }, CMD)
+  if (narrow.length) errors.push(`拒绝并记住：手机宽度下${narrow.join('、')}`)
+  await p.setViewportSize({ width: 1000, height: 800 })
   await card.getByRole('checkbox').click()
   await want(card.getByText('只管这一次', { exact: false }), '去掉勾后没有写「只管这一次」')
   await btn('拒绝').click()
@@ -85,16 +101,24 @@ await runRealShard(import.meta.filename, async (api) => {
 
   // 子对话授权行：右栏开着、窗口不大时命令也要看得到，不能先被截掉
   const kid = await start(`打包前先把上一次的输出清理干净 ${ask(CMD)}`, { parentTaskId: t.id })
+  await real.call('PATCH', `/tasks/${kid.id}`, {
+    title: '把打包流程里残留的调试符号和上一次的输出全部清理干净再重新出一次包',
+  })
   await open(t)
   const row = p.locator(`[data-child-request="${kid.id}"]`)
   await want(row, '父对话页没有子对话的授权行')
-  await settle(p)
-  const cut = await row.evaluate((el, cmd) => {
-    const over = (x) => x.scrollWidth > x.clientWidth + 1 || x.scrollHeight > x.clientHeight + 1
-    const line = [...el.querySelectorAll('button')].find((x) => x.textContent.includes(cmd))
-    return { cut: !line || [line, ...line.children].some(over), over: el.scrollWidth > el.clientWidth + 1 }
-  }, CMD)
-  if (cut.cut || cut.over) errors.push(`拒绝并记住：子对话授权行里命令被截掉或顶出去了（${JSON.stringify(cut)}）`)
+  // 手机宽度也一样：子对话的名字很长时先截名字
+  for (const width of [420, 1000]) {
+    await p.setViewportSize({ width, height: 800 })
+    await settle(p)
+    const cut = await row.evaluate((el, cmd) => {
+      const over = (x) => x.scrollWidth > x.clientWidth + 1 || x.scrollHeight > x.clientHeight + 1
+      const line = [...el.querySelectorAll('button')].find((x) => x.textContent.includes(cmd))
+      return { cut: !line || [line, ...line.children].some(over), over: el.scrollWidth > el.clientWidth + 1 }
+    }, CMD)
+    if (cut.cut || cut.over)
+      errors.push(`拒绝并记住：${width} 宽时子对话授权行里命令被截掉或顶出去了（${JSON.stringify(cut)}）`)
+  }
   await check(p, '拒绝并记住-子对话授权行', [CMD, '拒绝并记住'])
   await row.locator('[data-grant="deny"]').click()
   await want(row, '子对话授权行点了拒绝没有收起', true)

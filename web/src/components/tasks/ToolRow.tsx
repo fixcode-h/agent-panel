@@ -296,11 +296,12 @@ export function RowShell({
           // 界面检查靠 title 找标题，两个按钮都写会让它量错位置
           aria-label={rowOpen ? openTip : undefined}
           title={rowOpen ? undefined : toggle ? (open ? t('收起') : t('展开')) : undefined}
-          // 动作名一般很短，不让它缩；插件工具没起显示名时这里是整个工具名，手机宽度下比一行还长，要能截断。
-          // 详情左对齐的行（子对话行）按标题 25% 的上限排过版，保持不缩
+          // 动作名不跟着缩：和很长的详情（插件报的进度）、放行小标挤在一行时，先截的是它们，不能把「运行命令」缩成「运…」。
+          // 只封顶：插件工具没起显示名时这里是整个工具名，手机宽度下比一行还长，超过七成才截断。
+          // 详情左对齐的行（子对话行）按标题 25% 的上限排过版，不封顶
           className={cn(
-            'flex items-center gap-2 text-left enabled:cursor-pointer [&>*:first-child]:shrink-0',
-            detailStart ? 'shrink-0' : 'min-w-0',
+            'flex shrink-0 items-center gap-2 text-left enabled:cursor-pointer [&>*:first-child]:shrink-0',
+            !detailStart && 'max-w-[70%]',
           )}
         >
           {glyph}
