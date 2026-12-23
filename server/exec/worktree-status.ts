@@ -35,13 +35,13 @@ function unreadable(cmd: string, r: GitResult, timeoutMs: number) {
 }
 
 /**
- * 分支在本地仓库里还在不在。只有退出码 1 是「没有这个分支」；
- * 仓库读不了、超时（code 是 null）都抛错，不能当成分支没了
+ * 分支在本地仓库里还在不在。只有 git 自己跑完、退出码是 1 才是「没有这个分支」；
+ * 仓库读不了、超时都抛错，不能当成分支没了。超时要单独看 killed：Windows 上被 taskkill 结束的进程退出码也是 1
  */
 export async function hasBranch(repo: string, branch: string, timeoutMs = GIT_TIMEOUT): Promise<boolean> {
   const r = await gitRepo(repo, ['rev-parse', '-q', '--verify', `refs/heads/${branch}`], timeoutMs)
   if (r.code === 0) return true
-  if (r.code === 1) return false
+  if (r.code === 1 && !r.killed) return false
   throw unreadable('rev-parse', r, timeoutMs)
 }
 
@@ -82,8 +82,10 @@ export async function worktreeStatus(repo: string, wt: TaskWorktree, timeoutMs =
   const branch = await hasBranch(repo, wt.branch, timeoutMs)
   let dirty = 0
   if (exists) {
-    // 只读：status 默认会顺手刷新索引并加锁，子对话栏刷新时和 CLI 自己的 git add/commit 抢 index.lock
-    const st = await gitRun(wt.path, ['--no-optional-locks', 'status', '--porcelain'], { timeoutMs })
+    // 只读：status 默认会顺手刷新索引并加锁，子对话栏刷新时和 CLI 自己的 git add/commit 抢 index.lock。
+    // 新文件要写明列出来：大仓库常配 status.showUntrackedFiles=no，照配置走的话子对话新建的文件一个都看不到，会当成干净删掉
+    const args = ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal']
+    const st = await gitRun(wt.path, args, { timeoutMs })
     if (st.code === 0) dirty = st.stdout.split('\n').filter((l) => l.trim()).length
     // 分支没了、目录里的 .git 也没了：上次判过「都合回了」、删到一半剩下的残留（Windows 上文件被占用时常见）。
     // 当成读不出来的话，用户等文件放开后再点完成会一直被拦住。

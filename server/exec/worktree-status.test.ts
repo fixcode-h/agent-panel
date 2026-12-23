@@ -75,13 +75,13 @@ test('git 超时、被杀：不算干净也不算合回', { skip: process.platfo
   const repo = project()
   const wt = await createWorktree(repo, tid(), 'slow')
   work(wt)
-  // 排在 PATH 前面的 git 替身：只拦 status（卡住或者被杀），其余原样交给真的 git
+  // 排在 PATH 前面的 git 替身：只拦一条子命令（卡住或者被杀），其余原样交给真的 git
   const bin = path.join(tmp, 'slow-git')
   const PATH = process.env.PATH
-  const shim = (what: string) =>
+  const shim = (what: string, cmd = 'status') =>
     writeFileSync(
       path.join(bin, 'git'),
-      `#!/bin/sh\ncase " $* " in *" status "*) ${what};; esac\nPATH='${PATH}' exec git "$@"\n`,
+      `#!/bin/sh\ncase " $* " in *" ${cmd} "*) ${what};; esac\nPATH='${PATH}' exec git "$@"\n`,
       { mode: 0o755 },
     )
   mkdirSync(bin)
@@ -89,11 +89,25 @@ test('git 超时、被杀：不算干净也不算合回', { skip: process.platfo
   process.env.PATH = `${bin}${path.delimiter}${PATH}`
   try {
     await assert.rejects(worktreeStatus(repo, wt, 1500), /git status：2 秒没有跑完/)
+    // Windows 上超时是 taskkill 结束的，退出码是 1，和「没有这个分支」一样
+    shim("trap 'exit 1' TERM; sleep 20 & wait", 'rev-parse')
+    await assert.rejects(worktreeStatus(repo, wt, 1500), /git rev-parse：2 秒没有跑完/)
     shim('kill -9 $$')
     await keptWhole(repo, wt)
   } finally {
     process.env.PATH = PATH
   }
+  await removeWorktree(repo, wt, true)
+})
+
+test('用户把 git 配成不列新文件：子对话新建的文件照样算没提交', async () => {
+  const repo = project()
+  const wt = await createWorktree(repo, tid(), 'untracked')
+  git(repo, 'config', 'status.showUntrackedFiles', 'no')
+  work(wt)
+  assert.equal((await worktreeStatus(repo, wt)).dirty, 1)
+  assert.match(await releaseWorktree(repo, wt, []), /还没合回原分支/)
+  assert.ok(existsSync(path.join(wt.path, 'work.txt')))
   await removeWorktree(repo, wt, true)
 })
 
