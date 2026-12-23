@@ -17,14 +17,14 @@ import { ensureBinary } from './packages.ts'
 import { rdpCheck } from './rdp-check.ts'
 import { connectSsh, resolveAuth, revokePanelKey } from './ssh.ts'
 import {
-  beginJob,
+  cancelJob,
   clearJob,
   currentJob,
-  endJob,
   frpc,
   overview,
   push,
   refreshAliyunCli,
+  runJob,
   setFrpsStatus,
   step,
 } from './state.ts'
@@ -43,13 +43,14 @@ async function sshBody(c: Context): Promise<FrpSshBody> {
 
 /** 下载本机要用的两个包：frpc（本机平台）和 frps（服务器架构，没部署过按 amd64） */
 function downloadPackages() {
-  beginJob('download', [
+  const steps = [
     { id: 'frpc', title: t('frpc（本机）') },
     { id: 'frps', title: t('frps（服务器）') },
-  ])
-  void (async () => {
+  ]
+  runJob('download', steps, async (signal) => {
     const c = await loadConfig()
     const hooks = (id: string) => ({
+      signal,
       onPercent: (n: number) => step(id, { percent: n }, false),
       onSource: (label: string) => step(id, { detail: label }),
     })
@@ -57,10 +58,7 @@ function downloadPackages() {
     await ensureBinary('frpc', process.platform, process.arch, hooks('frpc'))
     step('frps', { state: 'run', percent: -1 })
     await ensureBinary('frps', 'linux', c.deployed.arch || 'x86_64', hooks('frps'))
-  })().then(
-    () => endJob(),
-    (e: Error) => endJob(e.message),
-  )
+  })
 }
 
 export function frpApi() {
@@ -209,6 +207,10 @@ export function frpApi() {
   })
   app.post(C.frpClearJob.path, async (c) => {
     if (!currentJob()?.running) clearJob()
+    return c.json(await overview())
+  })
+  app.post(C.frpCancelJob.path, async (c) => {
+    await cancelJob()
     return c.json(await overview())
   })
   return app

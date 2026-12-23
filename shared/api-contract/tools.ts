@@ -100,6 +100,8 @@ export const toolsContract = {
   }),
   /** 本机令牌改用服务器上 frps.toml 里的（换过数据目录、点过「换一个」没同步时，不用改服务器） */
   frpsAdoptToken: endpoint({ method: 'POST', path: '/tools/frp/frps/adopt-token', body: FrpSshBody, res: FrpsStatus }),
+  /** 取消正在跑的部署 / 同步 / 下载：断开服务器连接、停掉下载，作业记成没完成 */
+  frpCancelJob: endpoint({ method: 'POST', path: '/tools/frp/job/cancel', body: Empty, res: FrpOverview }),
   frpClearJob: endpoint({ method: 'POST', path: '/tools/frp/job/clear', body: Empty, res: FrpOverview }),
   /** 百度网盘下载：整份状态（命令行、账号、任务、设置），变化经页面推送 */
   pan: endpoint({ method: 'GET', path: '/tools/baidu-pan', res: PanOverview }),

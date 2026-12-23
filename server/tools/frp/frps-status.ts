@@ -205,10 +205,13 @@ function actionError(action: FrpsAction, out: string) {
   })
 }
 
+/** systemctl 会一直等到服务起停完，停不下来的要等到 systemd 强杀（默认 90 秒） */
+const ACTION_MS = 2 * 60_000
+
 /** 重启 / 停止 / 启动服务器上的 frps，做完再查一遍 */
 export async function frpsAction(action: FrpsAction, password?: string): Promise<FrpsStatus> {
   return withConn(password, async (conn, c) => {
-    const r = await runAsRoot(conn, actionScript(action))
+    const r = await runAsRoot(conn, actionScript(action), { timeoutMs: ACTION_MS })
     log.info('frp', `frps ${action}`, { code: r.code })
     if (r.code !== 0) {
       // 没成也查一遍：页面上的状态和日志要换成新的，不然报着错、卡片还写着「运行中」

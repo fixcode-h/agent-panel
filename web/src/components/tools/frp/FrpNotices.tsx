@@ -22,6 +22,10 @@ export function FrpNotices({ page, frps }: { page: FrpPage; frps: Frps }) {
   const { job, frpc } = data
   // 服务器上确实查到没装时提醒一句：frpc 会一直重连，直到服务器那边装好
   const missing = !!s && !s.error && !s.installed
+  const jobCall = (ep: typeof C.frpClearJob | typeof C.frpCancelJob) =>
+    call(ep, { body: {} })
+      .then(page.setData)
+      .catch((e) => toast.error((e as Error).message))
   const jobName = job && { deploy: t('部署'), sync: t('同步参数'), download: t('下载程序包') }[job.kind]
   return (
     <>
@@ -79,17 +83,12 @@ export function FrpNotices({ page, frps }: { page: FrpPage; frps: Frps }) {
             )
           }
           actions={
-            !job.running && (
-              <IconButton
-                icon={X}
-                size="sm"
-                label={t('收起')}
-                onClick={() =>
-                  void call(C.frpClearJob, { body: {} })
-                    .then(page.setData)
-                    .catch((e) => toast.error((e as Error).message))
-                }
-              />
+            job.running ? (
+              <Button variant="secondary" size="sm" data-frp-job-cancel="" onClick={() => void jobCall(C.frpCancelJob)}>
+                {t('取消')}
+              </Button>
+            ) : (
+              <IconButton icon={X} size="sm" label={t('收起')} onClick={() => void jobCall(C.frpClearJob)} />
             )
           }
           className="last:border-b"

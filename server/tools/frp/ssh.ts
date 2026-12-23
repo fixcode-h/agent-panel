@@ -5,6 +5,7 @@
  * - 主机指纹：第一次连上时记下（SHA256:…），之后对不上直接拒绝，防止连到冒充的服务器把密码交出去。
  * - 非 root 用户的管理命令走 sudo：免密的不送密码；要密码的走 `sudo -k -S`，密码从标准输入给，
  *   不出现在命令行和服务器的进程列表里。
+ * - 不会一直等：命令、上传都有时限，连接每 10 秒问一声服务器还在不在；作业取消时连接直接断开。
  */
 import { createHash } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
@@ -27,7 +28,27 @@ export interface SshConn {
   password: string
   fingerprint: string
   newHostKey: boolean
+  /** 连接断了的原因；还连着是空串 */
+  lost: () => string
+  /** 断开连接并记下原因：之后在这条连接上做什么都报它 */
+  drop: (why: string) => void
 }
+
+export interface ConnectOpts {
+  /** 取消时断开连接，正在跑的命令和上传跟着失败 */
+  signal?: AbortSignal
+  /** 多久没收到服务器的数据就问一声（连着 3 次没回应就断开） */
+  keepaliveMs?: number
+}
+
+/** 命令默认的时限：查状态、看系统这类几秒就该回来 */
+const RUN_MS = 30_000
+/** 装 frps 的脚本：重载 systemd、放行防火墙在慢机器上要一阵子 */
+export const INSTALL_MS = 5 * 60_000
+/** 上传多久没有一点进展算卡住 */
+const UPLOAD_STALL_MS = 60_000
+const KEEPALIVE_MS = 10_000
+const KEEPALIVE_TRIES = 3
 
 /** 按配置的方式拿登录凭据：这次请求带的密码优先，其次记住的密码，再其次面板密钥 */
 export async function resolveAuth(c: FrpConfig, given?: string): Promise<SshAuth> {
@@ -74,15 +95,39 @@ export function sshError(e: Error, c: Pick<FrpConfig, 'host' | 'sshPort'>) {
 }
 
 /** 登录服务器；第一次见到的指纹记进配置 */
-export async function connectSsh(c: FrpConfig, auth: SshAuth): Promise<SshConn> {
+export async function connectSsh(c: FrpConfig, auth: SshAuth, o: ConnectOpts = {}): Promise<SshConn> {
   // 用到时才加载 ssh2：它加载时会做平台相关的初始化，没必要拖慢面板启动
   const { default: ssh2 } = await import('ssh2')
   let seen = ''
   let mismatch: HostKeyChanged | undefined
-  const client = await new Promise<Client>((resolve, reject) => {
-    const cl = new ssh2.Client()
-    cl.on('ready', () => resolve(cl))
-    cl.on('error', (e) => reject(mismatch ?? e))
+  let lost = ''
+  const keepaliveInterval = o.keepaliveMs ?? KEEPALIVE_MS
+  const cl = new ssh2.Client()
+  const drop = (why: string) => {
+    lost ||= why
+    cl.destroy()
+  }
+  await new Promise<void>((resolve, reject) => {
+    const cancel = () => {
+      drop(t('已取消'))
+      reject(new Error(lost))
+    }
+    if (o.signal?.aborted) return cancel()
+    o.signal?.addEventListener('abort', cancel, { once: true })
+    cl.on('ready', () => resolve())
+    cl.on('error', (e: Error & { level?: string }) => {
+      lost ||=
+        e.level === 'client-timeout'
+          ? t('服务器 {n} 秒没有回应，连接断开了：检查网络后再试', {
+              n: String(Math.round((keepaliveInterval * (KEEPALIVE_TRIES + 1)) / 1000)),
+            })
+          : t('和服务器的连接断开了（{msg}）', { msg: e.message })
+      reject(mismatch ?? e)
+    })
+    cl.on('close', () => {
+      lost ||= t('和服务器的连接断开了')
+      o.signal?.removeEventListener('abort', cancel)
+    })
     cl.on('keyboard-interactive', (_n, _i, _l, prompts, finish) => finish(prompts.map(() => auth.password)))
     try {
       cl.connect({
@@ -94,6 +139,9 @@ export async function connectSsh(c: FrpConfig, auth: SshAuth): Promise<SshConn> 
         // 部分镜像只开了 keyboard-interactive：用同一个密码应答
         tryKeyboard: !!auth.password,
         readyTimeout: 20_000,
+        // 对方断电、断网时本机收不到任何通知，只等输出的连接会一直挂着
+        keepaliveInterval,
+        keepaliveCountMax: KEEPALIVE_TRIES,
         hostVerifier: (key: Buffer) => {
           seen = fingerprintOf(key)
           if (c.hostKey && c.hostKey !== seen) {
@@ -110,19 +158,27 @@ export async function connectSsh(c: FrpConfig, auth: SshAuth): Promise<SshConn> 
     throw new Error(sshError(e, c))
   })
   const newHostKey = !c.hostKey
-  if (newHostKey) await patchConfig((x) => (x.hostKey = seen))
   const conn: SshConn = {
-    client,
+    client: cl,
     root: false,
     sudoFree: false,
     password: auth.password,
     fingerprint: seen,
     newHostKey,
+    lost: () => lost,
+    drop,
   }
-  conn.root = (await run(conn, 'id -u')).out.trim() === '0'
-  // -k：别的会话留下的凭据缓存不算免密，部署到一半缓存过期就跑不下去了
-  if (!conn.root) conn.sudoFree = (await run(conn, 'sudo -k -n bash -c true')).code === 0
-  return conn
+  try {
+    if (newHostKey) await patchConfig((x) => (x.hostKey = seen))
+    conn.root = (await run(conn, 'id -u')).out.trim() === '0'
+    // -k：别的会话留下的凭据缓存不算免密，部署到一半缓存过期就跑不下去了
+    if (!conn.root) conn.sudoFree = (await run(conn, 'sudo -k -n bash -c true')).code === 0
+    return conn
+  } catch (e) {
+    // 连接还没交给调用方，没人会关
+    cl.destroy()
+    throw e
+  }
 }
 
 export interface RunOpts {
@@ -130,14 +186,60 @@ export interface RunOpts {
   input?: string
   /** 输出只留最后多少字，默认 8000（部署脚本的报错在末尾）；要读开头的（查 frps 状态）传更大的 */
   keep?: number
+  /** 这么久没跑完就断开连接、报错，默认 30 秒 */
+  timeoutMs?: number
 }
 
 /** 登录密码换成 ***。三个字以内的不换：遮不住什么，反而会把 `BIN=1` 这类要解析的输出改坏 */
 const hide = (conn: SshConn, text: string) => (conn.password.length > 3 ? text.replaceAll(conn.password, '***') : text)
 
+/**
+ * 用这条连接做一件事，ms 内没有结束（或 alive 续上）就断开连接、报 late。
+ * 连接中途断了、作业取消了，报的是断开的原因，不是 ssh2 那句「No response from server」
+ */
+function bounded<T>(
+  conn: SshConn,
+  ms: number,
+  late: () => string,
+  start: (done: { resolve: (v: T) => void; reject: (e: Error) => void }, alive: () => void) => void,
+) {
+  return new Promise<T>((resolve, reject) => {
+    let timer: NodeJS.Timeout | undefined
+    const stop = () => {
+      clearTimeout(timer)
+      conn.client.off('close', gone)
+    }
+    const fail = (e: Error) => {
+      stop()
+      reject(conn.lost() ? new Error(conn.lost()) : e)
+    }
+    const gone = () => fail(new Error(t('和服务器的连接断开了')))
+    const arm = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        stop()
+        conn.drop(late())
+        reject(new Error(conn.lost()))
+      }, ms)
+    }
+    arm()
+    conn.client.on('close', gone)
+    try {
+      start({ resolve: (v) => (stop(), resolve(v)), reject: fail }, arm)
+    } catch (e) {
+      fail(e as Error)
+    }
+  })
+}
+
 /** 在服务器上跑一条命令，返回退出码和输出（标准输出和报错混在一起） */
 export function run(conn: SshConn, cmd: string, o: RunOpts = {}) {
-  return new Promise<{ code: number; out: string }>((resolve, reject) => {
+  const ms = o.timeoutMs ?? RUN_MS
+  const late = () =>
+    t('服务器 {n} 秒没有做完这一步，已经断开：可能是网络断了或服务器卡住了，过一会儿再试', {
+      n: String(Math.round(ms / 1000)),
+    })
+  return bounded<{ code: number; out: string }>(conn, ms, late, ({ resolve, reject }) => {
     conn.client.exec(cmd, (err, stream) => {
       if (err) return reject(err)
       let out = ''
@@ -173,10 +275,11 @@ export async function runAsRoot(conn: SshConn, script: string, o: Omit<RunOpts, 
 }
 
 export function upload(conn: SshConn, local: string, remote: string) {
-  return new Promise<void>((resolve, reject) => {
+  const late = () => t('上传 {n} 秒没有进展，已经断开：检查网络后再试', { n: String(UPLOAD_STALL_MS / 1000) })
+  return bounded<void>(conn, UPLOAD_STALL_MS, late, ({ resolve, reject }, alive) => {
     conn.client.sftp((err, sftp) => {
       if (err) return reject(err)
-      sftp.fastPut(local, remote, (e) => {
+      sftp.fastPut(local, remote, { step: alive }, (e) => {
         sftp.end()
         if (e) reject(e)
         else resolve()

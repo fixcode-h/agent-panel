@@ -3,6 +3,7 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
+import net, { type AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { setLang } from '../../../shared/i18n.ts'
@@ -11,7 +12,7 @@ import { fakeServer, type FakeServer } from './ssh-test-kit.ts'
 
 const data = await mkdtemp(path.join(os.tmpdir(), 'agent-panel-frp-ssh-'))
 process.env.AGENT_PANEL_DATA = data
-const { connectSsh, runAsRoot } = await import('./ssh.ts')
+const { connectSsh, run, runAsRoot } = await import('./ssh.ts')
 setLang('zh') // 断言对的是中文原文；服务端模块加载时会按系统语言设一次，所以放在引入之后
 after(() => rm(data, { recursive: true, force: true }))
 
@@ -76,6 +77,44 @@ test('输出里出现密码就遮掉：分几段到、正好在截断处的也�
     assert.equal(cut.out, '*** 后面')
     conn.client.end()
   } finally {
+    await s.close()
+  }
+})
+
+test('命令过了时限没回来就断开、报清楚，不会一直等', { skip, timeout: 20_000 }, async () => {
+  const s = await fakeServer({ password: PW, user: 'root' })
+  try {
+    const conn = await open(s)
+    s.hang = /卡住/
+    await assert.rejects(run(conn, 'echo 卡住', { timeoutMs: 300 }), /没有做完这一步/)
+    // 连接已经断了，后面的步骤马上失败，不再各等一遍
+    await assert.rejects(run(conn, 'echo 后面的步骤'), /没有做完这一步/)
+  } finally {
+    await s.close()
+  }
+})
+
+test('服务器没了声息（断电、断网，本机收不到通知）：几次问话没回应就断开', { skip, timeout: 20_000 }, async () => {
+  const s = await fakeServer({ password: PW, user: 'root' })
+  const socks: net.Socket[] = []
+  // 夹一层转发，冻住以后两头都收不到东西、连接也不断
+  const proxy = net.createServer((a) => {
+    const b = net.connect(s.port, '127.0.0.1')
+    socks.push(a, b)
+    for (const x of [a, b]) x.on('error', () => {})
+    a.pipe(b).pipe(a)
+  })
+  await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r))
+  try {
+    const c = FrpConfig.parse({ host: '127.0.0.1', sshPort: (proxy.address() as AddressInfo).port, sshUser: 'u' })
+    const conn = await connectSsh(c, { password: PW, privateKey: '' }, { keepaliveMs: 100 })
+    const [a, b] = socks
+    a.unpipe(b)
+    b.unpipe(a)
+    await assert.rejects(run(conn, 'echo 有人吗'), /没有回应/)
+  } finally {
+    for (const x of socks) x.destroy()
+    proxy.close()
     await s.close()
   }
 })

@@ -47,4 +47,14 @@ export const EN_FRPS: Record<string, string> = {
   '服务器返回的状态不完整，点刷新再查一次': 'The server returned an incomplete status; refresh to check again',
   '服务器上的 frps 配置里没有令牌：先部署到服务器':
     'The frps config on the server has no token: deploy to the server first',
+  '已取消。安装脚本已经交给服务器，可能还会跑完：过一会儿点刷新看看服务器上的状态':
+    'Cancelled. The install script was already handed to the server and may still finish: refresh in a moment to check',
+  '服务器 {n} 秒没有回应，连接断开了：检查网络后再试':
+    'The server did not respond for {n} seconds, so the connection was dropped: check the network and try again',
+  '和服务器的连接断开了（{msg}）': 'The connection to the server was lost ({msg})',
+  和服务器的连接断开了: 'The connection to the server was lost',
+  '服务器 {n} 秒没有做完这一步，已经断开：可能是网络断了或服务器卡住了，过一会儿再试':
+    'The server did not finish this step within {n} seconds, so it was disconnected: the network may be down or the server stuck, try again later',
+  '上传 {n} 秒没有进展，已经断开：检查网络后再试':
+    'The upload made no progress for {n} seconds, so it was disconnected: check the network and try again',
 }
