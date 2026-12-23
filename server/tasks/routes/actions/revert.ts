@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { gitNumstat, gitRevertFile } from '../../../exec/git.ts'
 import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
-import { convChanges, parseScope, scopeChanges } from '../../../../shared/conv-changes.ts'
+import { convChanges, earlierSpans, parseScope, scopeChanges } from '../../../../shared/conv-changes.ts'
 import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'
 import type { Task } from '../../../../shared/schema.ts'
 import { taskLog } from '../../log.ts'
@@ -144,6 +144,7 @@ export function revertRoutes(s: TasksScope): Hono {
         dir,
         ch.spans,
         ch.files.map((f) => f.path),
+        earlierSpans(tk.messages, m.id),
       )
     } catch (e) {
       return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))
@@ -173,6 +174,7 @@ export function revertRoutes(s: TasksScope): Hono {
         dir,
         ch.spans,
         ch.files.map((f) => f.path),
+        earlierSpans(tk.messages, ch.turns[0]),
       )
     } catch (e) {
       return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))

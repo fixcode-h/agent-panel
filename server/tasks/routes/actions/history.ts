@@ -5,7 +5,7 @@ import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
 import { settleTurn } from '../../../turn/track.ts'
 import { createWorktree } from '../../../exec/worktree.ts'
 import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'
-import { convChanges } from '../../../../shared/conv-changes.ts'
+import { convChanges, earlierSpans } from '../../../../shared/conv-changes.ts'
 import { taskLog } from '../../log.ts'
 import { log } from '../../../log.ts'
 import { settleBefore, TaskBusyError } from '../../helpers.ts'
@@ -143,6 +143,7 @@ export function historyRoutes(s: TasksScope): Hono {
           dir,
           cut.spans,
           cut.files.map((f) => f.path),
+          earlierSpans(task.messages, cut.turns[0]),
         )
       } catch (e) {
         return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))

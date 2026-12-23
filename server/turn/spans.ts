@@ -52,10 +52,21 @@ export async function spansNameStatus(cwd: string, spans: TreeSpan[], files: str
   return out
 }
 
-/** 撤销几段改动：只撤这几段自己的，之后又改过的保留；有冲突一个都不动 */
-export async function undoSpans(cwd: string, spans: TreeSpan[], files: string[]): Promise<UndoResult> {
+/**
+ * 撤销几段改动：只撤这几段自己的，之后又改过的保留；有冲突一个都不动。
+ * earlier 给出这个对话更早几轮改过某个文件的段（shared/conv-changes.ts 的 earlierSpans）：文件已经回到比它们还早的样子时不再撤。
+ * 留底那份自己查得到更早几轮，用不着它
+ */
+export async function undoSpans(
+  cwd: string,
+  spans: TreeSpan[],
+  files: string[],
+  earlier?: (file: string) => TreeSpan[],
+): Promise<UndoResult> {
   const runs = runsOf(spans)
   if (runs.length > 1)
     throw new Error(t('这些改动一部分记在 git 里、一部分是面板的留底，不能一次撤；切到「这一轮」一轮一轮地撤'))
-  return runs[0]?.kept ? undoKept(cwd, spans, files) : undoTree(cwd, spans, files)
+  return runs[0]?.kept
+    ? undoKept(cwd, spans, files)
+    : undoTree(cwd, spans, files, (f) => earlier?.(f).filter((s) => !isKept(s)) ?? [])
 }
