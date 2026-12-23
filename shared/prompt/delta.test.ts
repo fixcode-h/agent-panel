@@ -8,6 +8,7 @@ import {
   promptDelta,
   promptSections,
   rememberSent,
+  rememberSystem,
 } from './delta.ts'
 import { runConversationTurn } from '../engine/index.ts'
 import { nodeRequests } from '../engine/prompt-parts.ts'
@@ -81,6 +82,16 @@ function checkParagraphDelta() {
     all = rememberSent(all, 'k5', v)
     all = rememberSent(all, 'new', v)
     assert.ok(all.k5 && !all.k6)
+  }
+  // 系统提示词是哪一版由 runner 单独记：这一轮结束时引擎记段落指纹，不能把它冲掉
+  {
+    const system = { session: 's', now: { role: 'a' } }
+    const first = rememberSystem(undefined, 'k', system)
+    assert.equal(first.k.session, '', '段落还没记过：对不上任何会话，下一轮照样发完整提示')
+    const after = rememberSent(first, 'k', { session: 's', hashes: { x: '1' }, turns: 1 })
+    assert.deepEqual(after.k, { session: 's', hashes: { x: '1' }, turns: 1, system })
+    const next = rememberSystem(after, 'k', { session: 's', now: { role: 'b' } })
+    assert.deepEqual([next.k.hashes, next.k.turns, next.k.system?.now], [{ x: '1' }, 1, { role: 'b' }])
   }
 }
 

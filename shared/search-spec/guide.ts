@@ -1,5 +1,5 @@
 /**
- * 搜索规范正文（用户 2026-11-27 定）：每个对话开始时跟角色设定一起放进系统提示词（server/exec/run-setup.ts），
+ * 搜索规范正文（用户 2026-11-27 定）：每个对话开始时跟角色设定一起放进系统提示词（server/exec/system-rules.ts），
  * 守卫（server/hooks/guards.ts 的 searchSpecDeny）按同一份规范检查每条搜索命令，不合规范的直接退回。
  *
  * 按文件类型的写法复用查找的分类（shared/capability-router/find/categories.ts）：类别以 FindLang 为键，

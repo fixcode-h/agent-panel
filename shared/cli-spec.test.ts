@@ -9,7 +9,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { CliSpec, McpSpec, mcpConfig, mcpExtras, packageIdentity } from './cli-spec.ts'
-import { getCli, type BuildOptions } from './clis.ts'
+import { CLIS, getCli, type BuildOptions } from './clis.ts'
 
 const spec = McpSpec.parse({
   args: ['-e', '{dir}/agent-panel-{name}.ts'],
@@ -138,6 +138,23 @@ test('Claude Code、Codex 的配置：权限映射、只留配置类额外参数
   assert.equal(lite[lite.indexOf('--tools') + 1], '')
   assert.match(lite[lite.indexOf('--system-prompt') + 1], /plain text/)
   assert.ok(!lite.includes('--bare') && !d.includes('--tools') && !d.includes('--system-prompt'))
+})
+
+test('旧对话拿到新规则：Claude Code 每次启动重拼系统提示词；只有定死在第一轮的 CLI（Codex）由面板补', () => {
+  const claude = getCli('claude')!
+  const snapshot = (cliVersion?: string) => {
+    const a = claude.buildArgs({ model: '', permission: '', extraArgs: [], resume: 's1', cliVersion })
+    return a.includes('--system-prompt-snapshot') ? a[a.indexOf('--system-prompt-snapshot') + 1] : undefined
+  }
+  // 2.1.267 才有这个参数，更早的版本传了启动就报 unknown option（它们本来就每次重拼）；读不出版本时照传
+  assert.equal(snapshot('2.1.266'), undefined)
+  assert.equal(snapshot('2.1.267'), 'off')
+  assert.equal(snapshot(), 'off')
+  // 补发只给系统提示词改不了的：别的 CLI 误标了会每次改角色都多发一份
+  assert.deepEqual(
+    CLIS.filter((c) => c.systemPromptPinned).map((c) => c.id),
+    ['codex'],
+  )
 })
 
 test('Claude Code 严格隔离：开关开着才加 --setting-sources project,local（不读 ~/.claude 下用户那一层），默认不加', () => {

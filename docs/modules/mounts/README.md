@@ -23,7 +23,7 @@
 - 块的文字和增删在 `shared/mounts/block.ts`（纯函数）：`mountBlock`、`applyMountBlock`、`removeMountBlock`。
 - `server/mounts/index.ts`：`mountRows`（每个 Agent 的状态）、`mountAgent`、`unmountAgent`、`unmountAll`、`isMounted`。状态有五种：没挂、已挂载、被改过、那一段没了、要更新。
 - 哪些 Agent 能挂：CLI 定义里有 `globalDoc` 的。写导入还是写文字看定义里有没有 `globalDocImport`，不按名字分。
-- 面板启动挂载了的 Agent 时，`server/exec/run-setup.ts` 在系统提示词里加 `IN_PANEL_NOTE`。
+- 面板启动挂载了的 Agent 时，`server/exec/system-rules.ts` 在系统提示词里加 `IN_PANEL_NOTE`。
 
 ## 改这里时注意
 

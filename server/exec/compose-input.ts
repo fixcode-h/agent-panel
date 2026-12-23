@@ -22,6 +22,7 @@ import { bugMethodPrompt, bugSlash } from './bug-prompt.ts'
 import { designMethodPrompt } from '../../shared/design-child/method.ts'
 import { launchSkillPush } from '../skills/launch-push.ts'
 import type { RealContext } from './real-context.ts'
+import type { SystemTrack } from './system-rules.ts'
 
 export interface ComposeInputArgs {
   ctx: RealContext
@@ -42,6 +43,10 @@ export interface ComposeInputArgs {
   taskDir: Awaited<ReturnType<typeof taskFiles>>
   /** 执行这一轮的角色 */
   found: Agent
+  /** 系统提示词定死在第一轮的 CLI 续接时要补的规则（system-rules.ts） */
+  system: Pick<SystemTrack, 'patch' | 'used'>
+  /** 只跟这一轮有关的技能说明（用户点名的技能在哪） */
+  skillsNote: string
   /** 开跑时推了一个技能（ADR 0083）：会话栏记下来 */
   onSkillPushed?: (name: string) => void
 }
@@ -91,6 +96,7 @@ export async function composeInput(a: ComposeInputArgs) {
     ? ''
     : await launchSkillPush({ ctx, cwd, params: call.params ?? (step ? {} : task.params), onPushed: a.onSkillPushed })
   if (skillText) input = `${input}\n\n${skillText}`
+  if (a.skillsNote && !op) input = `${input}\n\n${a.skillsNote}`
   // 升级成 Bug 后补带的完整流程只带一次（这一轮是 /bug 时展开里已经带了，一样算带过）
   if (!op && task.bug?.methodPending) task.bug.methodPending = undefined
   // 项目教训：新会话开头带一次（整段不超过 1500 字），其余的执行中由面板按命令、文件、报错推送，或 Agent 用 knowledge_lookup 自己取；
@@ -122,6 +128,11 @@ export async function composeInput(a: ComposeInputArgs) {
     const role = `## 你的角色\n${instructions}\n\n`
     const at = step ? input.indexOf(`\n\n${NODE_PART}\n`) : -1
     input = at < 0 ? role + input : `${input.slice(0, at + 2)}${role}${input.slice(at + 2)}`
+  }
+  // 系统提示词改不了的旧会话（Codex）：角色、全局说明里变了的那几段放在这一轮最前面，没变就一个字都不多
+  if (a.system.patch && !op && !slash?.raw) {
+    input = `${a.system.patch}\n\n${input}`
+    a.system.used()
   }
   if (slash?.raw) input = slash.raw
   const setup = input.length - base.length

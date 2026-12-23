@@ -17,7 +17,7 @@ import { getSettings } from '../settings.ts'
 import { detectClis } from '../detect.ts'
 import { gitHead, gitNumstat } from '../exec/git.ts'
 import { stalledTurn } from '../exec/stall-watch.ts'
-import { deliverWait, steerTask } from '../exec/steering.ts'
+import { deliverWait, recheckWait, steerTask } from '../exec/steering.ts'
 import { runRealTurn } from '../exec/real-turn.ts'
 import { type RealContext } from '../exec/real-context.ts'
 import { makeAlert } from '../../shared/alerts.ts'
@@ -523,7 +523,11 @@ export function createRun(sc: TasksScope) {
       return restartStalled(entry, msg, text, placed, stuck.input)
     }
     // 交给 CLI 的是拷进任务目录的那一份（placed）；记进对话的 msg 仍是用户原来的附件，缩略图从附件目录读
-    const wait = deliverWait(task, msg, placed)
+    // 等着的时候角色、全局说明改过，或者这句话点名了它没带的技能：核对出来按 stale 重开。核对期间进程可能刚好退出、
+    // 执行位已经释放，也当成 stale：再往这个执行位里插话没人处理
+    const checked = recheckWait(task, msg)
+    if (checked) await checked
+    const wait = checked && sc.live.get(task.id) !== entry ? 'stale' : deliverWait(task, msg, placed)
     taskLog(task.id, '交付：等下一句', {
       messageId: msg.id,
       role: msg.role === 'user' && !msg.panel ? undefined : msg.panel || msg.role,

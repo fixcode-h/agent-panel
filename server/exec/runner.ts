@@ -36,7 +36,7 @@ import { ApiSlot } from '../cli/api-slots.ts'
 import { beginTurnChanges, endTurnChanges, settleTurnChanges, summaryMessage } from '../turn/changes.ts'
 import { noteEdit } from '../turn/owners.ts'
 import { touchFiles } from '../file-index/registry.ts'
-import { envStallTimeout, forgetPromptSent, silentTurn } from './retry-policy.ts'
+import { envStallTimeout, silentTurn } from './retry-policy.ts'
 import { anySignal, apiSlots, callApi, inToolWait, slotKey, takeApiSlot } from './api-gate.ts'
 import { speedMeter } from './speed-meter.ts'
 import type { RealContext } from './real-context.ts'
@@ -46,6 +46,7 @@ import { createFileEvents } from './file-events.ts'
 import { createDrafting } from './drafting.ts'
 import { createToolRows } from './tool-rows.ts'
 import { makeStillCurrent } from './still-current.ts'
+import { withRules } from './rules-watch.ts'
 import { newRunState } from './run-state.ts'
 import { createApply } from './run-events.ts'
 import { createWaiting } from './run-wait.ts'
@@ -178,7 +179,7 @@ async function runAgent(
     recoveryNote(cliSwitchedText(task.sessionCli, cliId), true)
   // 角色设定、这一轮的输入、启动参数和启动命令在 run-setup.ts
   const launch = await prepareLaunch(ctx, call, target, { step, chat, op, resume, fork, carry, windowFor })
-  const { instructions, orch, pct, build, env, owner } = launch
+  const { instructions, orch, pct, build, env, owner, system } = launch
   let input = launch.input
   // 节点开始前的改动统计，结束后相减得到这个节点改了什么
   const before = task.changes.map((c) => ({ ...c }))
@@ -284,7 +285,7 @@ async function runAgent(
   const compaction = new CompactTracker(endTool, awaitingCompact(task.messages, agentId, step))
   /** 会话压缩过：作废已发的规则段落和角色记录，告诉调用方别把压缩前的记录写回去 */
   const compacted = () => {
-    forgetPromptSent(task, sessionKey)
+    system.compacted()
     call.onCompacted?.()
   }
   // 这一轮在 CLI 会话里的位置，结束后记在触发它的用户消息上（分叉、撤回用）
@@ -446,7 +447,7 @@ async function runAgent(
     emptyTurn,
     endTurn,
     openChanges,
-    stillCurrent,
+    stillCurrent: withRules(stillCurrent, launch.rules),
     tellNoEffort,
   })
 
@@ -545,7 +546,7 @@ async function runAgent(
           },
         }
       : undefined,
-    onEvent: apply,
+    onEvent: system.onEvent(apply),
     // 会话栏的上下文细分：记下面板交给这个会话的工具和系统提示词（压缩、审查这类操作只挂提问工具，不记）
     onTools: op
       ? undefined

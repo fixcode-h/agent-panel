@@ -200,6 +200,11 @@
       "args": ["--append-system-prompt", "{systemPrompt}"]
     },
     {
+      "args": ["--system-prompt-snapshot", "off"],
+      "minVersion": "2.1.267",
+      "why": "2.1.267 起 Claude Code 默认把会话第一次请求的系统提示词和工具定义记进会话，之后 --resume 原样重发，新传的 --append-system-prompt、改过说明的 MCP 工具要到压缩后才生效：改了角色、全局说明或升级了面板，旧对话还按旧规则做。off 每次启动按现在的重拼（2.1.357 接本地假接口实测：内容没变时系统提示词和工具定义逐字节相同，不影响缓存；变了下一轮就是新的）。更早的版本没有这个参数，本来就每次重拼"
+    },
+    {
       "if": "textOnly",
       "args": ["--tools", "", "--system-prompt", "Reply with plain text only. Do not use any tools."],
       "why": "起标题这类一次性小活只要一行文字：--tools \"\" 关掉全部内置工具，--system-prompt 换掉自带的长系统提示。不这样时每次都带十几个工具定义和自带系统提示，用户实测每次约 10.6k 输入 token；Claude Code 2.1.316 上对比同一句提示，输入从约 27k 降到约 4.7k（剩下的是用户全局配置、插件带进来的内容）。不用 --bare：它不读 OAuth 和钥匙串，订阅账号会登录不上"

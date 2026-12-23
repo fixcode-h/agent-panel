@@ -38,7 +38,7 @@
 技能可以标成「按项目」（Skills 页、自带 Skill 详情页的「生效」一行；按技能名切，同名的自带技能和各 CLI 目录里的同名技能一起切，记在数据目录 `config/skill-activation.json`）：
 
 - 按项目的**不放在共用目录**：自带技能只是记一笔（它本来就只在随包内容里；以前「部署」放进 `~/.agents/skills/<分类>/` 的副本撤掉，只撤和自带一模一样的）；自己的技能从 CLI 用户目录挪进数据目录 `project-skills/<CLI>/<名字>/`，技能库照样能看、能改。安装、部署、执行前补齐都跳过它们。
-- 每轮只给项目「能力」里打开了它（`project.capabilities.skills`）的项目带上，角色点名要用的也带：放进数据目录 `run-skills/<项目>/<CLI>-<指纹>/`，按 CLI 定义的 `runSkills` 交给 CLI（Claude Code `--add-dir`、Codex app-server 的 extraRoots 请求、Pi 和 Command Code `--skill`）；没写 `runSkills` 的 CLI 在提示里列出技能路径。代码在 `server/skills/`。
+- 每轮只给项目「能力」里打开了它（`project.capabilities.skills`）的项目带上，角色点名要用的也带：放进数据目录 `run-skills/<项目>/<CLI>-<指纹>/`，按 CLI 定义的 `runSkills` 交给 CLI（Claude Code `--add-dir`、Codex app-server 的 extraRoots 请求、Pi 和 Command Code `--skill`）；没写 `runSkills` 的 CLI 在提示里列出技能路径。用户在话里点名、角色又没带的，另放一个 `run-skills/` 目录，路径写在这一轮的消息里（`server/exec/system-rules.ts` 的 `turnSkillsNote`）：混在一起放的话目录名每点一次名就变，写着这个目录的系统提示词跟着变。代码在 `server/skills/`。
 - 改回全局时挪回原来的 CLI 用户目录；自带技能不用动。
 
 ## 插件带的技能

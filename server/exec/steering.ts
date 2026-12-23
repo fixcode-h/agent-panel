@@ -49,6 +49,14 @@ export function deliverWait(
 }
 
 /**
+ * 交消息之前核对等着的进程带的规则和技能还是不是现在的（rules-watch.ts），结果由 deliverWait 按 stale 返回。
+ * 没有要核对的返回 undefined：调用方不用等，消息照旧马上交。
+ * 面板自己推的（后台命令的输出这些）不看点没点名技能：里面的技能名不是谁要求用的
+ */
+export const recheckWait = (task: Task, msg: TaskMessage): Promise<void> | undefined =>
+  firstWaiter(task.id)?.recheck?.(msg.panel ? '' : msg.text)
+
+/**
  * CLI 刚停到等下一句上：这一轮里没交出去、排着「这一轮结束后处理」的消息直接交给它。
  * 排着的消息原本要等整次执行结束才接着处理，可保活的进程不会结束——这一轮刚说完、还没停稳时到的
  * 后台命令结果、子对话回报、用户的话就一直排着，对话收不到（用户报过：后台命令结果没回来，对话一直卡着）

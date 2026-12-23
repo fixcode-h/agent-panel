@@ -11,6 +11,7 @@
  * 长上下文里容易被忽略，定期补一份完整的）。
  */
 import { hash53 } from '../hash.ts'
+import type { SystemSent } from './system-sections.ts'
 
 /** 每一轮都要发的段落（按标题行认）：这一轮的消息和随轮次变化的输入，不按指纹省 */
 export const ALWAYS_SECTIONS = [
@@ -35,6 +36,8 @@ export interface PromptSent {
   hashes: Record<string, string>
   /** 上一次发完整提示之后续接了几轮 */
   turns: number
+  /** 会话的系统提示词里是哪一版规则（只有系统提示词定死在第一轮的 CLI 才记，见 system-sections.ts） */
+  system?: SystemSent
 }
 
 export interface PromptSection {
@@ -105,17 +108,28 @@ export function nextSent(parts: string[], session: string, delta: boolean, prev:
 /** 最多记这么多个会话：子任务一个一个会话，一直记下去任务文件会越攒越大；最久没用的先丢（丢了只是下次发完整的） */
 export const MAX_SENT = 40
 
-/** 记下一个会话收到过的段落，放到最后（最近用过）；超过 MAX_SENT 丢最早的 */
+/**
+ * 记下一个会话收到过的段落，放到最后（最近用过）；超过 MAX_SENT 丢最早的。
+ * 系统提示词那份由 runner 另外记（rememberSystem），这里没带就留着原来的
+ */
 export function rememberSent(
   all: Record<string, PromptSent> | undefined,
   key: string,
   value: PromptSent,
 ): Record<string, PromptSent> {
-  const { [key]: _old, ...rest } = all ?? {}
+  const { [key]: old, ...rest } = all ?? {}
   const keys = Object.keys(rest)
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX_SENT + 1))) delete rest[k]
-  return { ...rest, [key]: value }
+  const system = value.system ?? old?.system
+  return { ...rest, [key]: system ? { ...value, system } : value }
 }
+
+/**
+ * 只更新系统提示词那份。段落指纹还没有时（新会话、刚压缩完）放一份空的：
+ * session 为空对不上任何会话，下一轮照样发完整提示
+ */
+export const rememberSystem = (all: Record<string, PromptSent> | undefined, key: string, system: SystemSent) =>
+  rememberSent(all, key, { ...(all?.[key] ?? { session: '', hashes: {}, turns: 0 }), system })
 
 /** 上下文从多大开始、掉到几成以下算「被压缩过」 */
 const SILENT_COMPACT_MIN = 20_000

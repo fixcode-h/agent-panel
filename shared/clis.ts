@@ -150,6 +150,8 @@ export interface CliDefinition {
    * 参数里传路径（`{systemPromptModPath}`）
    */
   systemPromptMod?: boolean
+  /** 会话的系统提示词定死在第一轮，续接时传新的不生效（Codex）：变了的段落由面板补进消息，见 cli-spec.ts */
+  systemPromptPinned?: boolean
   /** 非交互执行的参数（不含任务描述，任务描述走 stdin） */
   buildArgs: (o: BuildOptions) => string[]
   installHint: string
