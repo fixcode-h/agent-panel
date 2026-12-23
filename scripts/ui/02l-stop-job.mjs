@@ -158,7 +158,8 @@ await runRealShard(import.meta.filename, async (api) => {
       .catch(() => errors.push(`后台授权：删 ${name} 没有弹「运行命令」卡`))
   await cardOf('bg-deny')
   await check(p, '后台授权-命令卡', ['Agent 要在后台跑这条命令（删除文件）', '本对话不再询问'])
-  await p.getByRole('button', { name: '拒绝', exact: true }).first().click()
+  // 「本对话不再询问」默认勾着：按钮要写明会记住，不能还是一个「拒绝」（用户 2026-12-23）
+  await p.getByRole('button', { name: '拒绝并记住', exact: true }).first().click()
   await cardOf('bg-allow')
   if (!existsSync(dirs[0])) errors.push('后台授权：点了拒绝，命令还是跑了')
   await p.getByRole('button', { name: '允许', exact: true }).first().click()

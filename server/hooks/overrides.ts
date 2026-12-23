@@ -4,27 +4,18 @@
  * 只在内存里：放行只管这一回合附近的那一次操作，服务重启后 CLI 进程也不在了，不用存盘（Task 上只放要存盘的数据）。
  * 例外是「没做完不收尾」：停在这里不是一次操作，放行管到用户下一次发话，记在 task.grants.released（shared/grants/store.ts）
  */
+import { blockedOf, clearBlocked, noteBlocked, type Blocked } from '../grants/blocked.ts'
 import { clearPassed, notePassed } from '../grants/passed.ts'
 import type { HookFacts } from '../../shared/hooks/index.ts'
-import { grantAllowed, releaseStop } from '../../shared/grants/store.ts'
+import { addGrant, grantAllowed, grantOf, releaseStop, removeGrant } from '../../shared/grants/store.ts'
 import { gateRule } from '../../shared/grants/kinds.ts'
 import type { Task } from '../../shared/schema.ts'
-import { AFTER_GRANT, overrideTip } from '../../shared/hooks/override.ts'
+import { AFTER_GRANT, DENIED_GATE, overrideTip } from '../../shared/hooks/override.ts'
 import { t } from '../../shared/i18n.ts'
 import type { RequestCtx } from '../exec/panel-requests.ts'
-import { grantGate } from '../grants/gate.ts'
+import { deniedSaid, grantGate } from '../grants/gate.ts'
 import { taskLog } from '../tasks/log.ts'
 import { KEEP_GOING } from './keep-going.ts'
-
-interface Blocked {
-  /** 门禁的显示名（卡片标题用） */
-  name: string
-  /** 被拦下的操作：命令原文、要改的文件；收尾门禁没有 */
-  target: string
-  /** 门禁给的原因（不含放行提示） */
-  reason: string
-  at: number
-}
 
 /** 放行「没做完不收尾」以后该做什么：被拦下的不是一次工具调用，没有「重试」可言 */
 const STOP_NOW = '现在直接结束这一轮，不用再调用工具。'
@@ -32,10 +23,8 @@ const STOP_NOW = '现在直接结束这一轮，不用再调用工具。'
 /** 放行有效期：同意后 Agent 马上重试，过了这么久还没用就作废，免得挂着放行到很久以后的另一次操作 */
 const GRANT_MS = 10 * 60_000
 
-// 对话 id → 门禁 → 最近一次拦下的记录 / 用户同意放行的时间
+// 对话 id → 门禁 → 用户同意放行的时间（最近一次拦下了什么在 server/grants/blocked.ts）
 // 模块状态：运行时，钩子和 request_override 共用；重启后作废（CLI 进程也不在了，放行本来就只管眼前这一次）
-const blocked = new Map<string, Map<string, Blocked>>()
-// 模块状态：运行时，同上
 const grants = new Map<string, Map<string, number>>()
 
 const mapOf = <V>(m: Map<string, Map<string, V>>, taskId: string) => {
@@ -78,15 +67,56 @@ export function gateDeny(task: GateTask, gate: string, name: string, target: str
       return ''
     }
   }
-  mapOf(blocked, taskId).set(gate, { name, target, reason, at: Date.now() })
+  noteBlocked(taskId, gate, { name, target, reason })
   return reason + overrideTip(gate)
 }
 
 /** 对话结束、删除时清掉（server 侧调用；漏清也只占一点内存，放行有有效期） */
 export function clearOverrides(taskId: string) {
-  blocked.delete(taskId)
+  clearBlocked(taskId)
   grants.delete(taskId)
   clearPassed(taskId)
+}
+
+/**
+ * 用户拒绝过、选了不再询问的操作（server/grants/denied.ts），后来用户又提起：弹卡问要不要撤掉那条拒绝。
+ * 同意了紧接着的重试不再弹第二张卡（server/grants/passed.ts 按询问的键认）；没有「这一类以后都放行」，卡上不给勾选框
+ */
+async function askAgain(ctx: RequestCtx, b: Blocked & { ask: string }, reason: string, own?: Set<string>) {
+  const r = await grantGate(
+    ctx,
+    {
+      rule: '',
+      label: '',
+      purpose: 'override',
+      title: t('Agent 请求放行：{name}', { name: b.name }),
+      detail: [
+        t('被拦下的操作：\n{target}', { target: b.target.slice(0, 2000) }),
+        b.reason,
+        t('Agent 说你要求的：{reason}', { reason: reason.slice(0, 600) }),
+        t('允许后撤掉那条拒绝，这一次直接放行；之后再遇到会照常问你。'),
+      ].join('\n\n'),
+      step: '',
+      agentId: '',
+    },
+    own,
+  )
+  if (!r.allow && r.gone) return { ok: false, info: '请求作废了（对话被停止）：没有放行。' }
+  const target = b.target.slice(0, 200)
+  clearBlocked(ctx.task.id, DENIED_GATE)
+  if (!r.allow) {
+    // 又拒绝了一次：时间换成现在，用户下次发话之前不再给 Agent 这条路，免得一直弹
+    addGrant(ctx.task, b.ask, { denied: true, label: grantOf(ctx.task, b.ask)?.label ?? target })
+    return { ok: false, info: `用户没有放行${deniedSaid(r)}。不要重试，也不要换个写法绕过去。` }
+  }
+  removeGrant(ctx.task, b.ask)
+  notePassed(ctx.task.id, b.ask)
+  ctx.changed(true)
+  taskLog(ctx.task.id, '用户同意放行之前拒绝过的操作', { target })
+  return {
+    ok: true,
+    info: `用户同意了，之前那条拒绝已经撤掉${r.message ? `（用户补充：${r.message}）` : ''}：现在重试刚才那个操作，一分钟内有效，只放行一次。`,
+  }
 }
 
 /**
@@ -101,7 +131,7 @@ export async function overrideRequest(
   const gate = input.gate.trim()
   // 只有对话自己能请放行（子任务没有这个工具），放行的就是整个对话停在这里
   const stopHere = gate === KEEP_GOING
-  const b = blocked.get(ctx.task.id)?.get(gate)
+  const b = blockedOf(ctx.task.id, gate)
   if (!b)
     return {
       ok: false,
@@ -109,11 +139,14 @@ export async function overrideRequest(
     }
   if (!input.reason.trim())
     return { ok: false, info: 'reason 必填：写用户的原话或怎么要求的，用户要看到你凭什么请求放行。' }
+  if (b.ask) return askAgain(ctx, { ...b, ask: b.ask }, input.reason.trim(), own)
   const r = await grantGate(
     ctx,
     {
       // 同一类 = 同一个门禁（shared/grants/kinds.ts）；卡上给不给「本对话不再询问」由页面按设置决定
       rule: gateRule(gate),
+      // 拒绝只记「这个门禁拦下的这个操作」：详情里 Agent 转述的理由每次措辞不同，不能算进去
+      same: `${gate}\n${b.target}`,
       label: t('「{name}」拦下的操作', { name: b.name }),
       purpose: 'override',
       title: t('Agent 请求放行：{name}', { name: b.name }),
@@ -138,9 +171,9 @@ export async function overrideRequest(
   if (!r.allow)
     return {
       ok: false,
-      info: `用户没有放行${r.message ? `，说：${r.message}` : ''}。按门禁说的做，不要绕开。`,
+      info: `用户没有放行${deniedSaid(r)}。按门禁说的做，不要绕开。`,
     }
-  blocked.get(ctx.task.id)?.delete(gate)
+  clearBlocked(ctx.task.id, gate)
   const extra = AFTER_GRANT[gate] ? ` ${AFTER_GRANT[gate]}` : ''
   // 本对话不再询问：规则记进对话（回答接口的 applyAnswer 也会记，这里再记一次，不依赖回答从哪条路进来）
   if (r.always) {

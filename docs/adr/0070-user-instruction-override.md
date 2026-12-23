@@ -83,3 +83,7 @@
 - 放行期间「改完没验证」也不再拦停下：用户说的是停在这里，再拦一次等于没放行。
 - 子对话被放行停下时，父对话收到说明、不被叫醒。之后又开的一轮里它自己说了卡住（`end_turn` 的 blocked），照常当卡住上报、叫醒父对话。
 - 放行同样管一轮结束后的提醒（[ADR 0049](./0049-hooks-continue-in-turn.md) 2026-12-23 更新）。实现在 `shared/grants/store.ts`（`releaseStop` / `stopReleased` / `endStopRelease`）和 `server/hooks/keep-going.ts`。
+
+## 2026-12-23 更新：用户拒绝过、又提起的操作
+
+授权卡上勾着「本对话不再询问」拒绝过的操作（[ADR 0105](./0105-grant-gate.md) 补充），之后直接按拒绝处理。用户在那之后又发过话时，拒绝说明里同样带 `request_override`，门禁名是 `denied-before`：用户同意就撤掉那条拒绝、放行这一次。用户没发过话就不给，免得 Agent 换张卡接着弹。门禁放行卡自己也能记住拒绝，只管到用户下一次发话。

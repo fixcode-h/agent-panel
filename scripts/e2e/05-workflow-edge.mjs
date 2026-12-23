@@ -180,6 +180,61 @@ await runShard('工作流条件与失败', async (api) => {
   assert.match(d2.message, /自己的判断|不要再提问/, '问题让 CLI 自己选')
   step('提问开关关着：审批照样等用户，问题让 CLI 自己选最合适的做法')
 
+  // ---- 拒绝也认「本对话不再询问」（用户 2026-12-23）：只记住这一个询问，别的命令照弹；撤销后又会弹 ----
+  const NEVER = { allow: false, always: true }
+  const cards = (x) => x.messages.filter((m) => m.grant).map((m) => [m.grant.via, !!m.grant.denied, m.grant.title])
+  ask = await call('POST', '/tasks', {
+    projectId: project.id,
+    mode: 'chat',
+    agentId: B.id,
+    prompt: `ASK_CMD(${JSON.stringify(['rm -rf build', 'rm -rf build', 'rm -rf dist'])})`,
+  })
+  const no1 = await waitReq()
+  assert.match(no1.title, /rm -rf build/)
+  await call('POST', `/tasks/${ask.id}/requests/${no1.id}`, NEVER)
+  const no2 = await waitFor(async () => (await call('GET', `/tasks/${ask.id}`)).requests.find((x) => x.id !== no1.id), {
+    label: '另一条命令的授权卡',
+  })
+  assert.match(no2.title, /rm -rf dist/, '同一条命令没有再弹卡，另一条照常问')
+  await call('POST', `/tasks/${ask.id}/requests/${no2.id}`, { allow: false })
+  ask = await waitDone(ask.id)
+  assert.deepEqual(
+    readLog(log + '.ask')
+      .at(-1)
+      .map((x) => x.decision),
+    ['decline', 'decline', 'decline'],
+  )
+  assert.deepEqual(
+    cards(ask).map(([via, denied]) => [via, denied]),
+    [
+      ['user', true],
+      ['rule', true],
+      ['user', true],
+    ],
+    '没弹卡的那次在对话里留了一行',
+  )
+  const denials = ask.grants.rules
+  assert.equal(denials.length, 1, '没勾着拒绝的那条不记')
+  assert.deepEqual([denials[0].denied, denials[0].label], [true, no1.title])
+  // 撤销后同一条命令重新弹卡
+  await call('PATCH', `/tasks/${ask.id}`, { revokeRule: denials[0].rule })
+  await call('POST', `/tasks/${ask.id}/messages`, { text: `ASK_CMD(${JSON.stringify(['rm -rf build'])})` })
+  const no3 = await waitReq()
+  assert.match(no3.title, /rm -rf build/)
+  await call('POST', `/tasks/${ask.id}/requests/${no3.id}`, { allow: false })
+  await waitDone(ask.id)
+  // Claude Code 的拒绝能带原话：模型看得到是按之前的拒绝处理的；用户又发过话，说明里给它请用户改主意的办法
+  ask = await call('POST', '/tasks', { projectId: project.id, mode: 'chat', agentId: A.id, prompt: 'ASK 拒绝并记住' })
+  await call('POST', `/tasks/${ask.id}/requests/${(await waitReq()).id}`, NEVER)
+  await waitDone(ask.id)
+  await call('POST', `/tasks/${ask.id}/messages`, { text: 'ASK 再来一遍' })
+  ask = await waitDone(ask.id)
+  const again = readLog(log + '.ask').at(-1)[0]
+  assert.equal(again.behavior, 'deny')
+  assert.match(again.message, /拒绝过这一个询问[\s\S]*换个写法/)
+  assert.match(again.message, /request_override（gate 填 "denied-before"/)
+  step('拒绝也认「本对话不再询问」：同一个询问直接按拒绝处理，别的命令照弹，撤销后又会弹（Codex 和 Claude Code）')
+
   // 提问窗口右上角的关闭就是停止：CLI 还卡在等回答，停止接口返回的任务里也不能再带着提问，不然窗口关不掉
   ask = await call('POST', '/tasks', {
     projectId: project.id,

@@ -54,6 +54,8 @@ export interface ChildRequest {
   /** 同一类授权的规则键和说法：行上也给「本对话不再询问」（shared/grants/kinds.ts），记进子对话自己的 grants */
   rule?: string
   ruleLabel?: string
+  /** 「同一个询问」的键（shared/grants/ask-key.ts）：带着它，行上勾着「本对话不再询问」点拒绝也会记住 */
+  ask?: string
 }
 
 /** 说明在行上只用来悬停看，留这么多字够看清命令；完整内容在子对话的确认卡上 */
@@ -71,6 +73,7 @@ export function pendingRequest(tk: Pick<Task, 'requests'>): ChildRequest | undef
     quick: r.kind === 'command' || r.kind === 'file' || r.kind === 'tool',
     ...(r.rule ? { rule: r.rule } : {}),
     ...(r.ruleLabel ? { ruleLabel: r.ruleLabel } : {}),
+    ...(r.ask ? { ask: r.ask } : {}),
   }
 }
 

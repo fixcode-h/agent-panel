@@ -1331,8 +1331,10 @@ export const GrantRule = z.object({
   at: z.string().default(''),
   /** 从哪来：没写是用户在这个对话的授权卡上点的；parent 是开子对话时从父对话带来的 */
   from: z.enum(['parent']).optional(),
-  /** 记的是「拒绝」（只有推送授权会记拒绝：拒绝过就不再问） */
+  /** 记的是「拒绝」：推送授权拒绝过，或者授权卡上勾着「本对话不再询问」点了拒绝（键是这一个询问，shared/grants/ask-key.ts） */
   denied: z.boolean().optional(),
+  /** 拒绝的是哪一个询问（卡片标题）：键是内容指纹，看不出是什么，撤销列表按它写 */
+  label: z.string().optional(),
 })
 export type GrantRule = z.infer<typeof GrantRule>
 export const TaskGrants = z.object({
@@ -1356,7 +1358,7 @@ export const NoteGrant = z.object({
   label: z.string().default(''),
   /** 放行的是什么：命令原文、请求标题 */
   title: z.string().default(''),
-  /** via 为 user：用户拒绝了 */
+  /** 没有放行：via 为 user 是用户拒绝了；via 为 rule 是按用户之前「不再询问」的拒绝处理，没有弹卡 */
   denied: z.boolean().optional(),
   /** via 为 user：用户选了「本对话不再询问」 */
   always: z.boolean().optional(),
@@ -1364,7 +1366,13 @@ export const NoteGrant = z.object({
 export type NoteGrant = z.infer<typeof NoteGrant>
 
 /** 挂在工具卡片上的放行小标：note 是对话里那条放行记录的消息 id（卡片挂上后那条不再单独显示） */
-export const ToolGrant = z.object({ via: GrantVia, label: z.string().default(''), note: z.string() })
+export const ToolGrant = z.object({
+  via: GrantVia,
+  label: z.string().default(''),
+  note: z.string(),
+  /** 不是放行，是按用户之前的拒绝处理的（NoteGrant.denied） */
+  denied: z.boolean().optional(),
+})
 export type ToolGrant = z.infer<typeof ToolGrant>
 
 /** Agent 在一条消息里做的操作：读文件、改文件、跑命令、搜索 */

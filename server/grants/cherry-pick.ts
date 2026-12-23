@@ -8,7 +8,7 @@ import { t } from '../../shared/i18n.ts'
 import { clip } from '../../shared/text.ts'
 import type { AskCherryPick } from '../exec/cherry-pick-asked.ts'
 import type { RequestCtx } from '../exec/panel-requests.ts'
-import { grantGate } from './gate.ts'
+import { deniedSaid, grantGate } from './gate.ts'
 
 export async function cherryPickGrant(
   ctx: RequestCtx,
@@ -42,6 +42,6 @@ export async function cherryPickGrant(
   if (gone) return { ok: false, info: '请求作废了（对话被停止，或这次调用断开了）：没有 cherry-pick，目标没动。' }
   return {
     ok: false,
-    info: `用户没有同意 cherry-pick${r.message ? `，说：${r.message}` : ''}。目标没动；按用户说的做，不要换个说法再调用。`,
+    info: `用户没有同意 cherry-pick${deniedSaid(r)}。目标没动；按用户说的做，不要换个说法再调用。`,
   }
 }

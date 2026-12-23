@@ -9,7 +9,7 @@ import { CLIS, getCli } from '../../shared/clis.ts'
 import { grantRules } from '../../shared/grants/store.ts'
 import type { Task } from '../../shared/schema.ts'
 import { answerRequest } from '../exec/requests.ts'
-import { autoAllowed } from '../exec/ask-request.ts'
+import { autoAnswered } from '../exec/ask-request.ts'
 import type { CliEvent } from '../exec/parsers.ts'
 import { backgroundGrant } from './background.ts'
 import { dispatchedReview, grantMode, type GrantMode } from './mode.ts'
@@ -62,7 +62,7 @@ const taskOf = () =>
 /** CLI 发来一条命令的审批请求：自动放行了没有 */
 function asks(mode: GrantMode, command: string, task = taskOf()): boolean {
   const ev = { type: 'ask', kind: 'command', title: command, detail: '', command, rule: 'command:*', reply: () => {} }
-  return !autoAllowed(task, ev as Extract<CliEvent, { type: 'ask' }>, { id: 'r', step: '', agentId: 'a' }, mode)
+  return !autoAnswered(task, ev as Extract<CliEvent, { type: 'ask' }>, { id: 'r', step: '', agentId: 'a' }, mode)
 }
 
 /** 一类命令的结论必须一致，不一致的写出是哪条 */

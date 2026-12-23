@@ -72,7 +72,7 @@ export function GrantBadgeSpecimen() {
  */
 export function GrantActionsSpecimen() {
   const [picked, setPicked] = useState<GrantChoice | ''>('')
-  const req = { rule: 'command:*', ruleLabel: '' }
+  const req = { rule: 'command:*', ruleLabel: '', ask: 'ask:0' }
   return (
     <div className="flex w-full flex-col gap-3">
       <GrantActions req={req} busy="" onPick={setPicked} />
@@ -85,7 +85,9 @@ export function GrantActionsSpecimen() {
             ? t('选了：只允许这一次')
             : picked === 'deny'
               ? t('选了：拒绝')
-              : t('还没选')}
+              : picked === 'never'
+                ? t('选了：拒绝并记住这一个')
+                : t('还没选')}
       </div>
     </div>
   )

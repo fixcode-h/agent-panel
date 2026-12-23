@@ -1,11 +1,11 @@
 /**
- * 面板替用户放行一次调用时在对话里留的记录（自动允许的也要看得见，不悄悄放过）：
+ * 面板替用户放行一次调用、或者按用户之前的拒绝处理时，在对话里留的记录（不弹卡的也要看得见，不悄悄放过、不悄悄拒绝）：
  * 照旧记一条系统消息（带结构化的 grant，导出、旧版页面照样读得到文案），再把放行小标挂到这次调用的工具卡片上（ToolUse.grant），
  * 对话页看到卡片挂上了就不再单独显示那一行（shared/grants/notes.ts，用户 2026-11-26 选的方案 A）。
  * 面板执行放行时拿不到工具行的编号，按工具类型、命令原文、工具名在最近几条回复里认（和 capability-router/tag-route.ts 同一个办法）；
  * 认不出的那条留在对话里，由页面把连续的合成一行
  */
-import type { NoteGrant, Task, TaskMessage, ToolUse } from '../../shared/schema.ts'
+import type { NoteGrant, Task, TaskMessage, ToolGrant, ToolUse } from '../../shared/schema.ts'
 
 /** 怎么认这次调用的工具行 */
 export interface GrantMatch {
@@ -47,12 +47,20 @@ function rowOf(task: Pick<Task, 'messages'>, step: string, match: GrantMatch): T
   return undefined
 }
 
+/** 挂到工具卡片上的小标：按之前的拒绝处理的要标出来，不能显示成放行 */
+const badgeOf = (grant: NoteGrant, note: string): ToolGrant => ({
+  via: grant.via,
+  label: grant.label,
+  note,
+  ...(grant.denied ? { denied: true } : {}),
+})
+
 /** 挂上了返回 true */
 export function tagGrant(task: Pick<Task, 'messages'>, note: TaskMessage, match: GrantMatch): boolean {
   if (!note.grant) return false
   const row = rowOf(task, note.step, match)
   if (!row) return false
-  row.grant = { via: note.grant.via, label: note.grant.label, note: note.id }
+  row.grant = badgeOf(note.grant, note.id)
   return true
 }
 
@@ -63,7 +71,7 @@ export interface GrantCtx {
 }
 
 /**
- * 记一条放行：系统消息照旧进对话，能认出工具行就挂上小标。工具行通常已经在了（CLI 先报 tool_use 再请求权限）；
+ * 记一条放行（或按之前的拒绝处理，./denied.ts）：系统消息照旧进对话，能认出工具行就挂上小标。工具行通常已经在了（CLI 先报 tool_use 再请求权限）；
  * 个别 CLI 晚一点才报时等一下再认一次，还认不出就算了：那一行留在对话里由页面合并显示
  */
 export function recordGrant(
@@ -92,7 +100,7 @@ export function recordGrant(
   }
   ctx.task.messages.push(note)
   if (o.row && !o.row.grant) {
-    o.row.grant = { via: o.grant.via, label: o.grant.label, note: note.id }
+    o.row.grant = badgeOf(o.grant, note.id)
     ctx.changed()
     return note
   }

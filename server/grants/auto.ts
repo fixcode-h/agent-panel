@@ -27,6 +27,8 @@ export interface AutoSpec {
   step: string
   /** 运行命令的请求：命令原文 */
   command?: string
+  /** 「同一个询问」的键（shared/grants/ask-key.ts）：用户刚在放行卡上撤掉拒绝、允许了这一次的按它认 */
+  ask?: string
   /** 只是查找、读文件的工具（CLI 定义里 toolNames.read 那几个） */
   readOnly?: boolean
   /** 这一轮的权限档位（./mode.ts）：不确认的一档全放行，「只读」这类一档命令只放行只读的；不给就是默认规则 */
@@ -122,7 +124,7 @@ const SOURCES: AutoSource[] = [
     // 排在只读、测试步骤后面：那几种本来就不弹卡，不该把这一次放行用掉
     id: 'user',
     check: (task, spec) =>
-      takePassed(task.id, spec.command)
+      takePassed(task.id, spec.command, spec.ask)
         ? { via: 'user', label: '', text: t('你刚在放行卡上允许过，不再问：{title}', { title: spec.title }) }
         : undefined,
   },

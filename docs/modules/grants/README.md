@@ -1,43 +1,56 @@
 # grants：授权（弹不弹卡、记不记住）
 
 - 状态：documented
-- 职责：一次操作要不要问用户：自动放行来源、统一的授权入口、对话里记下的授权（放行规则、推送授权、从父对话带来的）、放行在对话里怎么显示
+- 职责：一次操作要不要问用户：自动放行来源、统一的授权入口、对话里记下的授权（放行规则、拒绝过不再问的、推送授权、从父对话带来的）、放行和拒绝在对话里怎么显示
 - 源码：`shared/grants/`、`server/grants/`、`shared/allow-rules.ts`、`shared/push-auth.ts`、`server/exec/ask-request.ts`、`web/src/components/tasks/GrantActions.tsx`、`web/src/components/tasks/GrantRulesButton.tsx`
 - 入口：`server/grants/gate.ts`
-- 关键词：授权卡、本对话不再询问、放行规则、自动放行、自动允许、grantGate、autoGrant、task.grants、push:remote、推送授权、子对话继承授权、门禁放行、规则键、GrantVia、run_background、后台命令授权、运行命令卡
+- 关键词：授权卡、本对话不再询问、放行规则、自动放行、自动允许、grantGate、autoGrant、task.grants、push:remote、推送授权、子对话继承授权、门禁放行、规则键、GrantVia、run_background、后台命令授权、运行命令卡、拒绝并记住、按你之前的拒绝处理、同一个询问、askKey、deniedBefore、denied-before
 - 更新：2026-12-23
 
 为什么这么定见 [ADR 0105](../../adr/0105-grant-gate.md)。授权卡的样子（拒绝 / 允许 + 「本对话不再询问」勾选框）见 `web/src/components/tasks/GrantActions.tsx`。
 
 ## 入口
 
-| 文件                          | 做什么                                                                                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `server/grants/gate.ts`       | `grantGate`：面板自己发起的授权（插件确认、自建工具、启动工作流、cherry-pick、门禁放行、后台命令）唯一入口。先问自动放行来源，没命中才弹卡 |
-| `server/grants/background.ts` | `backgroundGrant`：`run_background` 的命令要不要问，和 CLI 自己跑命令同一套判断、同一类卡                                                  |
-| `server/grants/auto.ts`       | `autoGrant`：自动放行来源注册表，按登记顺序问，第一个命中的说了算。CLI 的权限请求（`server/exec/ask-request.ts`）也问这份                  |
-| `server/grants/mode.ts`       | `grantMode`：这一轮选的权限档位怎么影响自动放行（CLI 定义里的 `autoAllow`、`askWrites`），`autoGrant` 和 `backgroundGrant` 都按它判断      |
-| `server/grants/record.ts`     | `recordGrant`：放行在对话里留一行记录，并把小标挂到对应的工具卡片上（有调用编号按编号，没有按命令开头 / 标题）                             |
-| `server/grants/passed.ts`     | 门禁放行卡上刚允许的那条命令：CLI 的权限确认紧跟着来时认一次，不弹第二张卡                                                                 |
-| `shared/grants/store.ts`      | `task.grants` 的读写：`grantAllowed`、`addGrant`、`removeGrant`、`grantsBefore`（撤回）、`inheritedGrants`、`pushAnswer`                   |
-| `shared/grants/kinds.ts`      | 授权类型注册表：规则键的前缀是哪一种授权、卡片上给不给「本对话不再询问」                                                                   |
-| `shared/grants/sources.ts`    | 放行来源怎么显示（小标、完整说法、能不能撤销），按 `GrantVia`                                                                              |
-| `shared/allow-rules.ts`       | 从一次请求算规则键（命令不分程序、文件按目录、工具按名字），`ruleText` 给人看的说法                                                        |
-| `shared/requests/answer.ts`   | 用户在卡片上点了以后：勾着允许的记规则，推送授权卡记 `push:remote`                                                                         |
+| 文件                          | 做什么                                                                                                                                                           |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/grants/gate.ts`       | `grantGate`：面板自己发起的授权（插件确认、自建工具、启动工作流、cherry-pick、门禁放行、后台命令）唯一入口。先看用户拒绝过没有，再问自动放行来源，都没命中才弹卡 |
+| `server/grants/background.ts` | `backgroundGrant`：`run_background` 的命令要不要问，和 CLI 自己跑命令同一套判断、同一类卡                                                                        |
+| `server/grants/auto.ts`       | `autoGrant`：自动放行来源注册表，按登记顺序问，第一个命中的说了算。CLI 的权限请求（`server/exec/ask-request.ts`）也问这份                                        |
+| `server/grants/mode.ts`       | `grantMode`：这一轮选的权限档位怎么影响自动放行（CLI 定义里的 `autoAllow`、`askWrites`），`autoGrant` 和 `backgroundGrant` 都按它判断                            |
+| `server/grants/denied.ts`     | `deniedBefore`：用户拒绝过这一个询问、选了不再询问的，直接按拒绝处理。`grantGate` 和 CLI 的权限请求都先问它，再问 `autoGrant`                                    |
+| `server/grants/record.ts`     | `recordGrant`：放行在对话里留一行记录，并把小标挂到对应的工具卡片上（有调用编号按编号，没有按命令开头 / 标题）                                                   |
+| `server/grants/passed.ts`     | 门禁放行卡上刚允许的那条命令：CLI 的权限确认紧跟着来时认一次，不弹第二张卡                                                                                       |
+| `shared/grants/ask-key.ts`    | `askKey`：「同一个询问」怎么算（记住拒绝用）                                                                                                                     |
+| `shared/grants/store.ts`      | `task.grants` 的读写：`grantAllowed`、`addGrant`、`removeGrant`、`grantsBefore`（撤回）、`inheritedGrants`、`pushAnswer`                                         |
+| `shared/grants/kinds.ts`      | 授权类型注册表：规则键的前缀是哪一种授权、卡片上给不给「本对话不再询问」                                                                                         |
+| `shared/grants/sources.ts`    | 放行来源怎么显示（小标、完整说法、能不能撤销），按 `GrantVia`                                                                                                    |
+| `shared/allow-rules.ts`       | 从一次请求算规则键（命令不分程序、文件按目录、工具按名字），`ruleText` 给人看的说法                                                                              |
+| `shared/requests/answer.ts`   | 用户在卡片上点了以后：勾着允许的记规则，勾着拒绝的记那一个询问，推送授权卡记 `push:remote`                                                                       |
 
 ## 数据
 
-对话上的授权都在 `task.grants` 里。`rules` 是规则，每条 `{ rule, at, from?, denied? }`：
+对话上的授权都在 `task.grants` 里。`rules` 是规则，每条 `{ rule, at, from?, denied?, label? }`：
 
 - `rule`：规则键，前缀见 `shared/grants/kinds.ts`（`command:`、`file:`、`tool:`、`plugin:`、`gate:`、`ctool:`、`workflow:start`、`cherry-pick:start`、`push:remote`）。
 - 比对时文件规则含子目录：放行过 `file:src/`，`src/ui/a.ts` 也不问（`grantAllowed`）；其余的要一字不差。
 - `at`：记下的时间。撤回对话时按它砍：撤回点之后点的授权去掉。迁移来的旧规则没有时间（空串），撤回时按「之后点的」算，重新问。
 - `from: 'parent'`：开子对话时从父对话复制来的。子对话里可以单独撤，不影响父对话；父对话之后新点的不会补给已经开着的子对话。推送授权（`push:remote`）和「没做完不收尾」的放行（`gate:keep-going`）说的只是父对话自己，不复制。
-- `denied`：记成拒绝的。只有推送授权会记（拒绝过就不再问），不算放行。
+- `denied`：记成拒绝的，不算放行：推送授权拒绝过，或者授权卡上勾着「本对话不再询问」点了拒绝（见下面「拒绝也记住」）。后一种的 `rule` 是 `ask:<指纹>`，`label` 写是哪一个询问，撤销列表按它显示。
 
 `released`：用户放行「没做完不收尾」这一次的时间，管到用户自己下一次发话（`stopReleased`；父对话转述时附的用户原话也算），点「继续执行」作废；其余门禁的「放行这一次」只在内存里（`server/hooks/overrides.ts`）。见 [ADR 0070](../../adr/0070-user-instruction-override.md) 2026-12-23 更新。
 
 旧字段 `allowRules`、`remotePush`、`remotePushAt` 由迁移 0023（`server/migrations/0023-task-grants.ts`）收进来。
+
+## 拒绝也记住（用户 2026-12-23）
+
+授权卡勾着「本对话不再询问」点拒绝，同一个询问之后直接按拒绝处理、不弹卡。允许和拒绝的范围不一样：允许按类记（所有命令、同一个目录……），拒绝只记这一个询问，不会把整类操作都拒掉。
+
+- 同一个询问（`askKey`）：运行命令只看命令原文，CLI 自己跑的和 `run_background` 的算同一条；门禁放行卡看是哪个门禁拦了什么；其余要标题、详情、改动都一样。拿不准就多问一次。键在建请求时算好放在 `TaskRequest.ask`；卡上没有勾选框的（没有 `rule`）不记。
+- 先于自动放行：后来又勾了「所有命令都不再问」、换成不确认的权限档位，点名拒绝过的那一个还是拒绝，直到撤销。
+- 看得见：对话里留一行、工具卡片上标「按你之前的拒绝处理」（`via: 'rule'` 加 `denied`）。状态行「放行规则」浮层里允许和拒绝在一处看、逐条撤，撤掉后重新问。
+- 按钮：勾选框默认勾着，随手点「拒绝」不该在不知情时记下，所以勾着时按钮写「拒绝并记住」，勾选框下面一行写明两边各管多大范围；不勾是「拒绝」，只管这一次。
+- 用户又提起（用户的指令优先，ADR 0070）：拒绝之后用户又发过话，回给 Agent 的说明里带 `request_override`（门禁名 `denied-before`），用户在卡片上同意就撤掉那条拒绝并放行这一次；没发过话就只让 Agent 在回复里问。放行卡本身被记住的拒绝只管到用户下一次发话。用户自己的话已经让面板认出来的（点名工作流、说过要 cherry-pick）根本不弹卡，也就不受影响。
+- 撤回对话时和别的规则一样按时间砍，不带给子对话。
 
 ## 自动放行来源
 

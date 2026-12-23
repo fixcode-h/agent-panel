@@ -27,3 +27,9 @@ paths: shared/shell/**, shared/allow-rules.ts, shared/grants/**, server/grants/*
 - 规则：拿只读名单当放行依据时，先问「这个只读程序能不能替别人干活」：PowerShell 会先跑参数里的 `( … )`、`{ … }`，还能在结果上调方法、改属性；程序自己的参数也能写文件或带出别的程序。前者由 `shared/shell/read-only.ts` 的 `hidesWork`（吃 `commandsOf`）管，后者登记进同文件的 `WRITES`。原来只当小标用的判断改成放行依据时，要按放行的标准重新核一遍名单。
 - 起因：1bee5f763 让「只读」档位按原来只管小标的 `safeKind` 放行，`Write-Output (npm install)`、`(Get-Item a.txt).Delete()` 都算整条只读，不弹卡。
 - 防线：`server/exec/redirect.test.ts`「会写东西、跑测试、等外部状态的命令不当只读」、`server/grants/mode.test.ts`。
+
+## 「不再问」记允许按类、记拒绝只记那一个询问；勾着时按钮上写明会记住
+
+- 规则：同一个勾选框两边的后果差得很远：允许记宽一点只是少弹几张卡，拒绝记宽了会把 Agent 后面的活悄悄堵死。所以拒绝按 `shared/grants/ask-key.ts` 的「同一个询问」记（内容一模一样才算），拿不准就多问一次；默认勾着的选项如果对另一个按钮也生效，后果写在那个按钮上，不能只写在悬停说明里。新加一种弹卡的操作走 `grantGate` 就自带；卡片详情里有每次不同的话（Agent 转述的理由）时给 `same`，不然每次都算新的询问。
+- 起因：用户 2026-12-23 同意「拒绝也认『本对话不再询问』」；以前拒绝一条命令后，模型隔几步又请求同一条，用户只能一遍遍点。
+- 防线：`server/grants/denied.test.ts`、`scripts/e2e/05-workflow-edge.mjs`「拒绝也认本对话不再询问」。

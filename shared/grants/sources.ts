@@ -1,5 +1,5 @@
 import { t } from '../i18n.ts'
-import type { GrantVia } from '../schema.ts'
+import type { GrantVia, NoteGrant } from '../schema.ts'
 
 /**
  * 放行来源注册表：对话里工具卡片上的放行小标、合并行、「放行规则」浮层都按这一份显示（用户 2026-11-26 选的方案 A）。
@@ -14,7 +14,7 @@ export interface GrantSource {
   revocable: boolean
 }
 
-export const GRANT_SOURCES: Record<GrantVia, GrantSource> = {
+const GRANT_SOURCES: Record<GrantVia, GrantSource> = {
   rule: {
     badge: () => t('规则放行'),
     long: () => t('按这个对话的放行规则自动允许'),
@@ -56,3 +56,14 @@ export const GRANT_SOURCES: Record<GrantVia, GrantSource> = {
     revocable: true,
   },
 }
+
+/** 没有放行：用户拒绝过这一个询问、选了「本对话不再询问」，面板没再弹卡（server/grants/denied.ts） */
+const DENIED_BEFORE: GrantSource = {
+  badge: () => t('按你之前的拒绝处理'),
+  long: () => t('你拒绝过这一个询问，并选了「本对话不再询问」，没有执行'),
+  revocable: true,
+}
+
+/** 一条放行记录（或工具卡片上的小标）按哪种来源显示 */
+export const grantSource = (g: Pick<NoteGrant, 'via' | 'denied'>): GrantSource =>
+  g.denied ? DENIED_BEFORE : GRANT_SOURCES[g.via]

@@ -25,7 +25,7 @@ import { noticeRow } from './notice-row.ts'
 import { NOT_RESPONSE, PREWARM_QUIET, continuesOutput } from './event-kinds.ts'
 import { askViaParent } from './child-question.ts'
 import { replies } from './panel-requests.ts'
-import { autoAllowed, requestOf } from './ask-request.ts'
+import { autoAnswered, requestOf } from './ask-request.ts'
 import type { GrantMode } from '../grants/mode.ts'
 import type { createStallWatch } from './stall-watch.ts'
 import type { createDrafting } from './drafting.ts'
@@ -315,7 +315,7 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         const id = ctx.newId()
         // 审批卡上点过「一直允许」的同类请求、权限是「跳过所有确认」这类一档：直接允许，留一行说明（ask-request.ts）
         if (
-          autoAllowed(
+          autoAnswered(
             task,
             ev,
             { id, step, agentId, changed: () => ctx.changed(), row: ev.toolId ? toolRows.row(ev.toolId) : undefined },

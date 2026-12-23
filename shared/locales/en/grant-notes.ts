@@ -8,7 +8,16 @@ export const EN_GRANT_NOTES: Record<string, string> = {
   '放行规则 {n} 条': '{n} allow rules',
   '· 自动允许 {n} 次': '· auto-allowed {n}×',
   这个对话的放行规则: 'Allow rules in this conversation',
-  撤销后同一类调用会重新问你: 'After revoking, calls of the same kind ask you again',
+  撤销后会重新问你: 'After revoking you are asked again',
+  '· 拒绝 {n} 条': '· {n} denied',
+  '已撤销，下次会重新问你': 'Revoked. You will be asked next time',
+  没有执行的是: 'Not run',
+  '自动拒绝 {n} 次': 'Auto-denied {n}×',
+  自动拒绝: 'Auto-denied',
+  按你之前的拒绝处理: 'Denied as you chose before',
+  '你拒绝过这一个询问，并选了「本对话不再询问」，没有执行':
+    "You denied this request before and chose Don't ask again, so it did not run",
+  '按你之前的拒绝处理，没有再问你：{title}': 'Denied as you chose before, not asked again: {title}',
   '还没有记下规则：授权卡上点「本对话不再询问」才会记':
     "No rules yet: they are recorded when you choose Don't ask again in this conversation on an approval card",
   最近自动允许的: 'Recently auto-allowed',
@@ -35,6 +44,7 @@ export const EN_GRANT_NOTES: Record<string, string> = {
   '选了：允许，本对话不再询问': "Picked: allow, don't ask again in this conversation",
   '选了：只允许这一次': 'Picked: allow once',
   '选了：拒绝': 'Picked: deny',
+  '选了：拒绝并记住这一个': 'Picked: deny and remember this one',
   还没选: 'Nothing picked yet',
   '只是把项目里的文件签出或加进 P4，自动允许': 'Only opens project files in P4 (edit / add), auto-allowed',
   '只是把项目里的文件签出或加进 P4，自动允许：{title}':

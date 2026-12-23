@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { ruleText } from '@shared/allow-rules'
-import { GRANT_SOURCES } from '@shared/grants/sources'
+import { grantSource } from '@shared/grants/sources'
 import { t } from '@shared/i18n'
-import type { Task, TaskMessage } from '@shared/schema'
+import type { GrantRule, Task, TaskMessage } from '@shared/schema'
 import { ComposerPopover } from '@/components/ui/composer-popover'
 import { RevokeButton } from '@/components/ui/grant-badge'
 import { fmtClock } from '@/lib/tasks'
@@ -16,8 +16,9 @@ const RECENT = 8
 const autoNotes = (task: Pick<Task, 'messages'>) =>
   task.messages.filter((m) => m.role === 'system' && m.grant && m.grant.via !== 'user')
 
-/** 这条规则给人看的说法：对话里点「本对话不再询问」那一行记的，没有就按键名写 */
-function ruleName(task: Pick<Task, 'messages'>, rule: string) {
+/** 这条规则给人看的说法：拒绝的写是哪一个询问，放行的取对话里点「本对话不再询问」那一行记的，没有就按键名写 */
+function ruleName(task: Pick<Task, 'messages'>, { rule, label }: Pick<GrantRule, 'rule' | 'label'>) {
+  if (label) return label
   const from = task.messages.find((m) => m.grant?.rule === rule && m.grant.label)
   return from?.grant?.label || ruleText(rule)
 }
@@ -27,8 +28,8 @@ export const hasGrants = (task: Pick<Task, 'messages' | 'grants'>) =>
   (task.grants?.rules.length ?? 0) > 0 || autoNotes(task).length > 0
 
 /**
- * 输入框上方状态行里的「放行规则」（用户 2026-11-26 选的方案 A 的总入口）：这个对话记下了哪些放行规则、各自自动允许了几次，
- * 能逐条撤销；下面是最近面板替你放行的几次。对话里每次放行只在工具卡片上标一个小标，这里看全貌
+ * 输入框上方状态行里的「放行规则」（用户 2026-11-26 选的方案 A 的总入口）：这个对话记下了哪些放行规则、拒绝过哪些不再问、
+ * 各自自动处理了几次，允许和拒绝在一处看、逐条撤销；下面是最近面板替你放行的几次。对话里每次放行只在工具卡片上标一个小标，这里看全貌
  */
 export function GrantRulesButton({ task }: { task: Task }) {
   const [open, setOpen] = useState(false)
@@ -47,8 +48,10 @@ export function GrantRulesButton({ task }: { task: Task }) {
   // 记成拒绝的（推送授权拒绝过）、从父对话带来的也列出来，各自标明；撤掉后下次需要时重新问
   const kept = task.grants?.rules ?? []
   const rules = kept.map((g) => g.rule)
-  const notes = autoNotes(task)
-  const count = (rule: string) => notes.filter((m) => m.grant?.rule === rule).length
+  const auto = autoNotes(task)
+  const notes = auto.filter((m) => !m.grant?.denied)
+  const no = kept.filter((g) => g.denied).length
+  const count = (rule: string) => auto.filter((m) => m.grant?.rule === rule).length
   const others = notes.filter((m) => !m.grant?.rule || !rules.includes(m.grant.rule))
   return (
     // 不设 relative：弹层以输入框上方整条状态条为基准往上弹（status-dock），左边和输入框对齐，也不被状态条的裁切挡住
@@ -64,9 +67,8 @@ export function GrantRulesButton({ task }: { task: Task }) {
         )}
       >
         <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-success" />
-        <span className="shrink-0 font-medium">
-          {t('放行规则 {n} 条', { n: kept.filter((g) => !g.denied).length })}
-        </span>
+        <span className="shrink-0 font-medium">{t('放行规则 {n} 条', { n: kept.length - no })}</span>
+        {no > 0 && <span className="shrink-0 text-xs text-subtle">{t('· 拒绝 {n} 条', { n: no })}</span>}
         {notes.length > 0 && (
           <span className="shrink-0 text-xs text-subtle">{t('· 自动允许 {n} 次', { n: notes.length })}</span>
         )}
@@ -81,7 +83,7 @@ export function GrantRulesButton({ task }: { task: Task }) {
           <div className="flex shrink-0 items-center gap-2 border-b px-4 pt-3.5 pb-3">
             <ShieldCheck className="h-4 w-4 shrink-0 text-success" />
             <span className="text-body font-medium">{t('这个对话的放行规则')}</span>
-            <span className="ml-auto text-caption text-subtle">{t('撤销后同一类调用会重新问你')}</span>
+            <span className="ml-auto text-caption text-subtle">{t('撤销后会重新问你')}</span>
           </div>
           <div className="flex min-h-0 flex-col overflow-y-auto py-2">
             {rules.length === 0 && (
@@ -89,10 +91,10 @@ export function GrantRulesButton({ task }: { task: Task }) {
                 {t('还没有记下规则：授权卡上点「本对话不再询问」才会记')}
               </span>
             )}
-            {kept.map(({ rule: r, from, denied }) => (
+            {kept.map(({ rule: r, from, denied, label }) => (
               <div key={r} data-grant-rule={r} className="flex min-h-8 min-w-0 items-center gap-2 px-4">
-                <span className="min-w-0 flex-1 truncate text-footnote text-fg" title={r}>
-                  {ruleName(task, r)}
+                <span className="min-w-0 flex-1 truncate text-footnote text-fg" title={label || r}>
+                  {ruleName(task, { rule: r, label })}
                 </span>
                 {denied && (
                   <span className="shrink-0 text-caption text-subtle" data-grant-denied="">
@@ -104,7 +106,7 @@ export function GrantRulesButton({ task }: { task: Task }) {
                     {t('父对话带来的')}
                   </span>
                 )}
-                {!denied && (
+                {(!denied || count(r) > 0) && (
                   <span className="shrink-0 text-caption text-subtle tabular-nums">{t('{n} 次', { n: count(r) })}</span>
                 )}
                 <RevokeButton task={task} rule={r} label={denied ? t('重新问我') : t('撤销')} />
@@ -140,7 +142,7 @@ function RecentRow({ m }: { m: TaskMessage }) {
     <div className="flex min-h-6 min-w-0 items-center gap-2 px-4 text-caption" title={g.title || m.text}>
       <span className="w-16 shrink-0 text-subtle tabular-nums">{fmtClock(m.at)}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-muted">{g.title || m.text}</span>
-      <span className="shrink-0 text-subtle">{GRANT_SOURCES[g.via].badge()}</span>
+      <span className="shrink-0 text-subtle">{grantSource(g).badge()}</span>
     </div>
   )
 }
