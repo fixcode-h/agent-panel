@@ -341,6 +341,15 @@ export const EN_SERVER: Record<string, string> = {
     '{failed} tasks could not be resumed; they may have been deleted or are in a state that cannot resume',
   这次更新已经结束: 'This update has already finished',
   '还在下载，下载完才能强制更新': 'Still downloading; force update is available once the download finishes',
+  '新版本 {version} 已下载，等后台任务（{names}）和所有任务结束后再替换并重启。不想等就到「设置 · 版本更新」点「强制更新」':
+    'Version {version} is downloaded. Files are replaced and the panel restarts after the background jobs ({names}) and all tasks finish. To skip the wait, use "Force update" under Settings · Updates',
+  '后台任务还在跑：{names}。等它们做完，或者确认停掉再退回':
+    'Background jobs are still running: {names}. Wait for them to finish, or confirm stopping them before going back',
+  '正在停下后台任务…': 'Stopping background jobs…',
+  '等待后台任务结束（还有 {n} 个）': 'Waiting for background jobs to finish ({n} left)',
+  '等待任务结束（还有 {n} 个），后台任务还有 {m} 个':
+    'Waiting for tasks to finish ({n} left), plus {m} background jobs',
+  '{names} 等 {n} 个': '{names} and more ({n} in total)',
   '新版本 {version} 已下载，等所有任务结束后再替换并重启':
     'Version {version} downloaded; files will be replaced after all tasks finish',
   '下载速度太慢，连接超时了，请重试': 'The download is too slow and timed out. Please try again.',
@@ -368,8 +377,8 @@ export const EN_SERVER: Record<string, string> = {
   '从源码运行时请用 git 更新，只有发布的包能在这里更新':
     'Running from source: update with git. Only released packages can update here.',
   '正在更新到 {tag}（{phase}），请稍等': 'Updating to {tag} ({phase}), please wait',
-  '新版本已经下载完，正在等任务结束（{phase}）；可以直接强制更新':
-    'The new version is downloaded and waiting for tasks to finish ({phase}); you can force the update',
+  '新版本已经下载完，还在等（{phase}）；可以直接强制更新':
+    'The new version is downloaded and still waiting ({phase}); you can force the update',
   '超过 {n} 分钟没有进展，已作废，重新开始': 'No progress for over {n} minutes, so it was abandoned and restarted',
   '正在更新到 {tag}（{phase}），等它结束再退回':
     'Updating to {tag} ({phase}); wait for it to finish before rolling back',

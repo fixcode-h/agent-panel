@@ -568,8 +568,8 @@ export const EN_TASKS: Record<string, string> = {
   独立分支: 'Separate branch',
   '这个项目有任务正在执行。两个任务同时改一个目录容易互相覆盖，可以打开「独立分支」分开执行。':
     'A task is already running in this project. Two tasks editing one directory can overwrite each other; turn on "Separate branch" to keep them apart.',
-  '新版本已经下载完，等正在执行的任务结束后才会替换并重启；也可以现在强制更新。':
-    'The new version is downloaded; it replaces the current one and restarts after running tasks finish. You can also force the update now.',
+  '新版本已经下载完，等正在执行的任务和后台任务结束后才会替换并重启；也可以现在强制更新。':
+    'The new version is downloaded; it replaces the current one and restarts after running tasks and background jobs finish. You can also force the update now.',
   '已合并到「{branch}」': 'Merged into "{branch}"',
   '合并到「{branch}」': 'Merge into "{branch}"',
   合并: 'Merge',

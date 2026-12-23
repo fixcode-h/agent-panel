@@ -35,7 +35,7 @@
 
 ## 强制更新后：把被打断的任务列进恢复名单
 
-「强制更新」会停掉所有 CLI（`server/update/index.ts` 的 `stopForUpdate`）。停之前先把这一批任务记下来，新版本启动后问用户要不要接着跑：
+更新、退回上一版之前先等正在执行的任务和后台作业都结束（`server/update/wait.ts` 的 `waitIdle`，等的时候页面和托盘写出在等哪些）；「强制更新」不等：先停后台作业（ADR 0075），再停掉所有 CLI（`stopForUpdate`）。停 CLI 之前先把这一批任务记下来，新版本启动后问用户要不要接着跑：
 
 - **记录**：`stopForUpdate` 调 `tasksApi` 的 `interruptedTasks()`（`server/tasks/index.ts`，`server/index.ts` 里接到 `updateApi` 的 `interrupted`），把 `{ id, doing }` 列表写进数据目录的 `cache/interrupted-by-update.json`（`server/interrupted.ts` 的 `recordInterrupted`：每次都覆盖上一次，空名单也写——清掉上次没处理完的旧记录，弹窗只显示当前这次打断要恢复的对话）。`doing` 由 `restartDoing` 生成，按「正在执行的节点标题 → 没做完的计划进度（`计划 6/8`）→ 最后一条要求的第一行」取第一个有的：重启后节点状态会变回 pending，这些只能在停之前存下来。
 - **弹窗**：新版本启动后 `interruptedApi`（`server/interrupted.ts`）提供 `GET /app/interrupted` 和 `POST /app/interrupted/ack`，`web/src/components/layout/UpdateResumeDialog.tsx` 读它、默认全勾选，勾选的逐个调 `POST /tasks/:id/resume`（`server/tasks/routes/conversation/resume.ts` 的 `routes.post('/:id/resume')`，界面侧是 `api.resumeTask`）。读取时再过滤一遍：任务已删除、归档、导入，或者在弹窗出现前就已经跑完的不列。点「稍后再说」或关掉弹窗写 `acknowledged: true`，记录留着但不再自动弹。

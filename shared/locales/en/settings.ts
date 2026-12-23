@@ -361,8 +361,8 @@ export const EN_SETTINGS: Record<string, string> = {
   '正在检查…': 'Checking…',
   已是最新版本: "You're up to date",
   '上次检查 {time}': 'Last checked {time}',
-  '更新会下载 GitHub 上的包，替换程序文件后自动重启；data 目录里的数据会保留。有任务在执行时会先下载，等所有任务结束后再替换。连不上 GitHub 时，可以先下载好安装包，再用「用本地安装包更新」。':
-    'Updating downloads the package from GitHub, replaces the app files and restarts automatically. Data in the data folder is kept. If tasks are running, the download starts right away and the files are replaced after all tasks finish. If GitHub can\'t be reached, download a package first and use "Update from local package".',
+  '更新会下载 GitHub 上的包，替换程序文件后自动重启；data 目录里的数据会保留。有任务在执行、后台任务在跑时会先下载，等它们结束后再替换。连不上 GitHub 时，可以先下载好安装包，再用「用本地安装包更新」。':
+    'Updating downloads the package from GitHub, replaces the app files and restarts automatically. Data in the data folder is kept. If tasks or background jobs are running, the download starts right away and the files are replaced after they finish. If GitHub can\'t be reached, download a package first and use "Update from local package".',
   '这个安装包不能用：{error}': "This package can't be used: {error}",
   '选择已经下载到本机的安装包来更新，连不上 GitHub 时也能用':
     "Pick a package already downloaded to this computer to update. Works even when GitHub can't be reached",
@@ -373,8 +373,15 @@ export const EN_SETTINGS: Record<string, string> = {
   '重新安装 v{version}？': 'Reinstall v{version}?',
   '会用这个较旧的包替换当前程序，然后自动重启。旧版本可能读不懂新版本写的部分数据，建议先备份 data 目录。':
     'This older package will replace the current app, then it restarts automatically. An older version may not understand some data written by the newer one, so back up the data folder first.',
-  '会用这个包替换当前程序，然后自动重启，data 目录里的数据会保留。有任务在执行时，会等所有任务结束后再替换。':
-    'This package will replace the current app, then it restarts automatically. Data in the data folder is kept. If tasks are running, the files are replaced after all tasks finish.',
+  '会用这个包替换当前程序，然后自动重启，data 目录里的数据会保留。有任务在执行、后台任务在跑时，会等它们结束后再替换。':
+    'This package will replace the current app, then it restarts automatically. Data in the data folder is kept. If tasks or background jobs are running, the files are replaced after they finish.',
+  '这些后台任务还在跑，新版本准备好以后会等它们做完再替换并重启；不想等，到时候可以点「强制更新」：':
+    'These background jobs are still running. Once the new version is ready, it waits for them before replacing files and restarting. To skip the wait, use "Force update" then:',
+  '正在等这些后台任务做完：': 'Waiting for these background jobs:',
+  '会先停掉这些正在跑的后台任务，想让它们做完就等会儿再换：':
+    'These running background jobs will be stopped first. To let them finish, switch later:',
+  '也会停掉这些后台任务，没做完的要重新开始：':
+    'These background jobs will be stopped too, and unfinished ones have to be started again:',
   重新安装: 'Reinstall',
   '从源码运行时请用 git 拉取更新；这里可以查看和下载发布的包。':
     'When running from source, pull updates with git. You can still view and download released packages here.',

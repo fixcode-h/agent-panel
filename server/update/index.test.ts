@@ -9,7 +9,8 @@ import { setLang } from '../../shared/i18n.ts'
 const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-update-'))
 process.env.AGENT_PANEL_DATA = dir
 
-const { platformAsset, stopForUpdate, updateApi, parseFeed } = await import('./index.ts')
+const { platformAsset, updateApi, parseFeed } = await import('./index.ts')
+const { stopForUpdate } = await import('./wait.ts')
 
 // 断言的是中文原文，CI 的系统语言是英文。update.ts 的依赖链会引入 lang.ts，
 // 它加载时按系统语言重新设置，所以要在 import 之后再固定

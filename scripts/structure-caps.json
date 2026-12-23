@@ -16,7 +16,7 @@
     "server/tasks/keepalive.ts::createKeepAlive": 400,
     "server/tasks/peer.ts::createPeer": 390,
     "server/tasks/run.ts::createRun": 610,
-    "server/update/index.ts::updateApi": 550,
+    "server/update/index.ts::updateApi": 540,
     "shared/engine/index.ts::runNodeSteps": 370,
     "shared/engine/index.ts::spawn": 330,
     "web/src/components/agents/AgentDetail.tsx::AgentDetail": 940,

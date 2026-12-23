@@ -202,16 +202,16 @@ async function followJob(start: AppUpdateJob) {
   await waitRestart(job.tag.replace(/^v/, '')).catch(() => {})
 }
 
-/** 下载完了但还有任务在执行：中断所有 CLI，马上替换并重启；安装轮询会接着更新进度 */
+/** 下载完了但还有任务、后台任务：停掉它们，马上替换并重启；安装轮询会接着更新进度 */
 export async function forceInstallRelease() {
   const job = state.job
   if (!job) return
   set({ job: await api.appForceInstall(job.id) })
 }
 
-/** 回到更新前的版本：服务端换回程序文件后重启 */
-export async function rollbackRelease() {
-  const { version } = await api.appRollback()
+/** 回到更新前的版本：服务端换回程序文件后重启。force：正在跑的后台任务用户同意停掉 */
+export async function rollbackRelease(force = false) {
+  const { version } = await api.appRollback(force)
   await waitRestart(version)
 }
 

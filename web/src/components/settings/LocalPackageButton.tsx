@@ -6,6 +6,7 @@ import { toast } from '@/lib/toast'
 import { t } from '@shared/i18n'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
+import { JobsBeforeUpdate } from './RunningJobs'
 
 const OS_NAME: Record<string, string> = { win: 'Windows', mac: 'macOS', linux: 'Linux' }
 
@@ -84,11 +85,12 @@ export function LocalPackageButton({ current, disabled }: { current: string; dis
                     '会用这个较旧的包替换当前程序，然后自动重启。旧版本可能读不懂新版本写的部分数据，建议先备份 data 目录。',
                   )
                 : t(
-                    '会用这个包替换当前程序，然后自动重启，data 目录里的数据会保留。有任务在执行时，会等所有任务结束后再替换。',
+                    '会用这个包替换当前程序，然后自动重启，data 目录里的数据会保留。有任务在执行、后台任务在跑时，会等它们结束后再替换。',
                   )}
             </span>
           </span>
         }
+        extra={<JobsBeforeUpdate />}
         confirmText={confirmText}
         onConfirm={() => {
           if (!pkg) return
