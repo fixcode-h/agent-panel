@@ -30,8 +30,16 @@ export const EN_PLUGINS: Record<string, string> = {
   '会停掉它的后台和工具，对话里不再挂它的工具，它带的钩子、测试步骤和「/」命令一起撤掉，它装的没改过的技能也一起删掉。':
     'Its background service and tools stop, conversations no longer get its tools, its hooks, test steps and / commands are withdrawn, and the unedited skills it installed are removed.',
   '删除插件「{name}」？': 'Remove plugin “{name}”?',
-  '插件目录、插件自己的数据和它的参数都会删掉，以后可以从插件市场或压缩包重新安装。面板的其他功能不受影响。':
-    'The plugin folder, its own data and its settings are deleted. You can reinstall it later from the marketplace or a zip. Nothing else in the panel is affected.',
+  '会永久删掉下面这些，没有回收站：': 'The following is deleted permanently; there is no trash:',
+  '插件自己的数据：在插件里做的东西都在这里，例如 UI 设计的设计稿':
+    'The plugin’s own data: everything you made in it, such as your designs in UI Design',
+  '它的参数，和存在本机的令牌、密钥': 'Its settings, plus tokens and keys stored on this machine',
+  '到本机目录的链接（{dir} 里的文件不动）': 'The link to the local folder (files in {dir} are not touched)',
+  '插件包，连同留着退回用的上一版': 'The plugin package, including the previous version kept for rolling back',
+  '以后可以重新链接，但删掉的数据找不回来。面板的其他功能不受影响。':
+    'You can link it again later, but the deleted data cannot be recovered. Nothing else in the panel is affected.',
+  '插件以后可以重新安装，但删掉的数据找不回来。面板的其他功能不受影响。':
+    'You can reinstall the plugin later, but the deleted data cannot be recovered. Nothing else in the panel is affected.',
   '插件给面板加上一组能力（工具、技能、角色、工作流、页面），装在数据目录里，可以随时关掉或删除，删掉后面板其他功能不受影响。':
     'Plugins add a set of capabilities (tools, skills, roles, workflows, pages). They live in the data folder and can be turned off or removed at any time without affecting the rest of the panel.',
   插件仓库: 'Plugin repository',
@@ -48,8 +56,10 @@ export const EN_PLUGINS: Record<string, string> = {
   更新插件: 'Update plugin',
   安装插件: 'Install plugin',
   '作者：{name}': 'Author: {name}',
-  '已经装着 v{v}：会换成这个版本，参数保留。':
-    'v{v} is installed: it will be replaced with this version and its settings kept.',
+  '已经装着 v{v}：会换成这个版本，参数和插件数据都保留。':
+    'v{v} is installed: it will be replaced with this version. Settings and plugin data are kept.',
+  '装着的那一份读不出版本：会换成这个版本，参数和插件数据都保留。':
+    'The installed copy has no readable version: it will be replaced with this version. Settings and plugin data are kept.',
   '这个插件带代码，打开后会在本机以面板的权限运行（读写文件、启动程序、联网）。只安装你信任的来源。':
     'This plugin contains code. Once turned on it runs on this computer with the panel’s permissions (reading and writing files, starting programs, network access). Only install plugins from sources you trust.',
   '角色：{list}': 'Roles: {list}',
@@ -98,8 +108,46 @@ export const EN_PLUGINS: Record<string, string> = {
   // 插件用到的开放模块面板没有（shared/plugins/host-modules-check.ts）
   '「ComfyUI 工作流」插件已下线：面板不再支持本机 ComfyUI，生图改用 GPT 生图插件。请在插件页卸载它':
     'The "ComfyUI workflows" plugin is retired: the panel no longer supports local ComfyUI; use the GPT image plugin for images. Please uninstall it on the Plugins page',
-  '插件要用面板的模块 {list}{more}，这个版本的面板没有开放，请先升级面板':
-    'The plugin needs panel modules {list}{more}, which this panel version does not provide. Please upgrade the panel first',
+  '这个版本的插件太旧：它要用的面板模块 {list}{more} 面板后来去掉了，要升级插件（不是升级面板）':
+    'This plugin version is too old: it uses panel modules {list}{more}, which the panel has since removed. Upgrade the plugin, not the panel',
+  '插件要用的面板模块 {list}{more} 这个面板没有：可能是面板太旧，要升级面板；也可能是插件太旧，要升级插件':
+    'The plugin uses panel modules {list}{more}, which this panel does not have. Either the panel is too old and needs upgrading, or the plugin is',
+  '插件要求更新的面板（插件接口 {api}，当前 {cur}），请先升级面板':
+    'The plugin needs a newer panel (plugin API {api}, this panel has {cur}). Please upgrade the panel first',
+  // 没加载起来的插件：原因、怎么办（server/plugins/broken.ts、web/src/plugins/BrokenCard.tsx、upgrade.ts）
+  '依赖插件 {id} 装着但没加载起来，先处理它': 'Required plugin {id} is installed but did not load; fix that one first',
+  '链接的本机目录 {dir} 里没有 plugin.json：目录可能挪走了，或者还没构建':
+    'The linked local folder {dir} has no plugin.json: it may have been moved, or not built yet',
+  '插件包不完整：里面没有 plugin.json': 'The plugin package is incomplete: it has no plugin.json',
+  '插件包里的 JSON 文件读不出来：{error}': 'A JSON file in the plugin package cannot be read: {error}',
+  没有加载: 'Not loaded',
+  '安装记录丢了，不知道从哪装的': 'Install record is missing; source unknown',
+  '升级插件到 v{v}': 'Upgrade plugin to v{v}',
+  '换成市场里的 v{v}': 'Switch to market v{v}',
+  去升级面板: 'Upgrade the panel',
+  '只是想让它恢复的话不用删：升级、重装都会保留它的数据。':
+    'No need to remove it just to get it working again: upgrading or reinstalling keeps its data.',
+  '没有新版可以升。它的数据还在，确定不要了再删。':
+    'There is no newer version. Its data is still here; remove it only when you are sure you no longer need it.',
+  '升级面板后它会自动恢复，不用重装；数据和参数都还在。':
+    'It comes back by itself once the panel is upgraded; no reinstall needed. Its data and settings are still here.',
+  '升级后数据和参数都保留。': 'Upgrading keeps its data and settings.',
+  '把依赖的插件装上或升级好，它会自动恢复，不用重装；数据和参数都还在。':
+    'Install or upgrade the plugins it requires and it comes back by itself; no reinstall needed. Its data and settings are still here.',
+  '它是从 GitHub 链接包装的：重新包装一次就换上新的，数据和参数都保留。':
+    'It was wrapped from a GitHub link: wrap it again to replace it. Its data and settings are kept.',
+  '插件市场里有新版，可以直接换成它，数据和参数都保留。':
+    'The plugin market has a newer version you can switch to. Its data and settings are kept.',
+  '它链接的是本机目录：在那边更新代码、重新构建，再点「重新链接」。':
+    'It links to a local folder: update and rebuild the code there, then click “Link again”.',
+  // 接在上一句后面，开头的空格是两句之间的
+  '想改用市场里的版本，从下面「可安装」装。': ' To use the market version instead, install it from “Available” below.',
+  '它是用压缩包装的：下载新版压缩包，从「其他方式安装」上传就会换掉旧版，数据和参数都保留。':
+    'It was installed from a zip: download a newer zip and upload it under “Other ways to install” to replace the old version. Its data and settings are kept.',
+  '先点上面的「刷新」看插件有没有新版本，没有就升级面板。数据和参数都还在，不用删。':
+    'Click “Refresh” above to check for a newer plugin version; if there is none, upgrade the panel. Its data and settings are still here, so there is no need to remove it.',
+  '点上面的「刷新」看有没有新版本；还没有就先留着，等插件出新版再升级，数据和参数都还在。':
+    'Click “Refresh” above to check for a newer version. If there is none yet, leave it and upgrade once one is released; its data and settings are still here.',
   ' 等 {n} 个': ' and {n} in total',
   // 退回上一版（web/src/plugins/PluginCard.tsx）
   '已退回 {name} {version}': 'Rolled {name} back to {version}',

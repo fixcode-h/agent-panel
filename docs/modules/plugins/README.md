@@ -4,8 +4,8 @@
 - 职责：插件包的安装、删除、开关、参数，插件服务端和网页部分的加载，插件给 Agent 的 MCP 工具
 - 源码：`server/plugins/`, `shared/plugins/`, `shared/builtin/plugin-content.ts`, `web/src/plugins/`
 - 入口：`server/plugins/index.ts`
-- 关键词：插件、保密项、账号授权、插件接口 19、插件令牌、secret、包装插件、GitHub 链接包装、包装配方、wraps、archify、插件接口 11、插件接口 8、能力目录、MCP 能力、插件市场、安装插件、删除插件、插件更新、升级插件、plugin.json、agent-plugins、Blender 插件、UI 设计插件、视频插件、表格插件、开放模块、插件钩子、插件测试步骤、插件命令、附件认领
-- 更新：2026-11-13
+- 关键词：插件、保密项、账号授权、插件接口 19、插件令牌、secret、包装插件、GitHub 链接包装、包装配方、wraps、archify、插件接口 11、插件接口 8、能力目录、MCP 能力、插件市场、安装插件、删除插件、插件更新、升级插件、没加载起来的插件、插件不兼容、plugin.json、agent-plugins、Blender 插件、UI 设计插件、视频插件、表格插件、开放模块、插件钩子、插件测试步骤、插件命令、附件认领
+- 更新：2026-12-23
 
 ## 职责
 
@@ -43,6 +43,8 @@
 | `server/plugins/contrib.ts`                                                                                     | 插件钩子换成用户钩子的形状交给 `hooks/dispatch.ts`、跑包里的脚本或服务端 `hook()`；插件命令进 `slash.ts`；项目根的 `detect` 探测                                                                                                                                                                                                                      |
 | `web/src/plugins/PluginContributions.tsx`、`PluginTestSteps.tsx`                                                | 插件卡片上「带来：钩子 / 测试步骤 / 命令」；项目设置测试步骤下面的「插件带的测试步骤」（按项目关）；钩子设置里的一组在 `settings/PluginHooksGroup.tsx`                                                                                                                                                                                                |
 | `shared/plugins/host-modules.json`（两张表由 `npm run gen:host-modules` 生成）                                  | 开放给插件直接 import 的面板模块清单（接口 4）；面板侧的表在 `web/src/plugins/host-modules.ts`、`server/plugins/host-modules.ts`，插件仓库 `sdk/` 有副本                                                                                                                                                                                              |
+| `shared/plugins/broken.ts`、`server/plugins/broken.ts`                                                          | 没加载起来的插件：该怎么恢复（`fix`：升级插件 / 升级面板 / 分不清 / 缺依赖 / 已下线 / 包坏了），尽量从清单里读出名字、版本、来源；`PluginRejected` 是校验时知道原因的错误                                                                                                                                                                             |
+| `web/src/plugins/BrokenCard.tsx`、`upgrade.ts`、`RemovePluginDialog.tsx`                                        | 没加载起来的插件的卡片；能升到哪个版本、每种情况怎么说（纯函数，正常的插件也用它算）；和正常卡片共用的删除确认框                                                                                                                                                                                                                                      |
 | `web/src/plugins/BareHost.tsx`                                                                                  | 插件不带外壳的独立页 `#/pbare/<插件>/<页面>/<path>`（接口 4，无头截图用）                                                                                                                                                                                                                                                                             |
 | `server/exec/plugin-run.ts`                                                                                     | 每轮对话问插件要工具（带项目、目录、模式），插件工具的确认卡片（`confirm`）                                                                                                                                                                                                                                                                           |
 | `server/plugins/limit.ts`                                                                                       | 面板调插件代码的统一限时（activate 20 秒、tools 8 秒、status 5 秒、onConfig / stop 10 秒）：插件卡住时按出错处理，不拖住对话和开关插件                                                                                                                                                                                                                |
@@ -55,11 +57,12 @@
 
 - 启动：`ensureProjectWorkflows` 先 `initPlugins`（读包 → `setInstalledPlugins` → 按设置 `setEnabledPlugins` → 启动开着的插件的服务端入口），再装内置模板（开着的插件带的角色和工作流算内置），最后 `cleanupDisabledPlugins`。
 - 安装：`POST /api/plugins/install/{github,zip,dir}` 下载、校验（Release 附件旁有 `<附件>.sha256` 时核对校验和，对不上不装；旧 Release 没有就不核对），返回预览和令牌；预览里带配置安全扫描的发现（`scan`，规则在 `shared/config-scan/`，读文件和忽略记录在 `server/config-scan.ts`），弹窗有高级发现时要勾「我看过了，仍然安装」才能点安装；`POST /install/confirm` 写盘、重读，开着的插件补上新版本多出来的内容。
-- 升级与退回：覆盖安装时旧版挪到 `plugins/.prev/<id>/`（只留一版），新版的 `.install.json` 记 `previousVersion` 交给插件的 `ctx.previousVersion`；`POST /api/plugins/:id/rollback` 把两版对换并重启插件，卡片上的「退回上一版」按钮调它。删除插件时上一版一起删。
+- 升级与退回：覆盖安装时旧版挪到 `plugins/.prev/<id>/`（只留一版），新版的 `.install.json` 记 `previousVersion` 交给插件的 `ctx.previousVersion`；`POST /api/plugins/:id/rollback` 把两版对换并重启插件，卡片上的「退回上一版」按钮调它，上一版这个面板加载不了时不给。删除插件时上一版一起删。
 - 画流程图的插件（UE 插件的 GameTest 流程图）用开放的 `web/src/components/flow/GraphCanvas.tsx`（通用画布、小地图、底部工具条）、`web/src/components/ui/count-badge.tsx`（圆底数字角标）和包 `@xyflow/react`：xyflow 必须和面板共用一份实例，插件不能自己打包一份。
-- 开放模块核对：插件仓库构建时把用到的开放模块写进清单 `hostModules`，`parseManifest` 用 `shared/plugins/host-modules-check.ts` 对照 `host-modules.json`，缺了就拒装、拒启动并写明要升级面板。面板 CI 的 `plugins` job 拉插件仓库 dev 用当前面板构建、冒烟、单测（SDK 副本不一致只提醒）。
+- 没加载起来的插件（ADR 0059 第 22 条）：`listInstalled` 把读不出来、不兼容、依赖没满足的收进 `broken`，列表接口交给网页（不带清单）；卡片的主按钮按 `fix` 和来源给：升级插件、换成市场里的新版、去升级面板、重新链接、重新包装，都走正常的安装确认，数据和参数保留。删除走和正常插件同一个确认框，角色和工作流副本照样清，和面板内置重名的不动。
+- 开放模块核对：插件仓库构建时把用到的开放模块写进清单 `hostModules`，`parseManifest` 用 `shared/plugins/host-modules-check.ts` 对照 `host-modules.json`，缺了就拒装、拒启动。缺的模块在 `host-modules-removed.json`（开放过、后来去掉的，生成时自动记）里，说明插件太旧、要升级插件；从没见过的分不清谁旧，升级插件和升级面板都说。面板 CI 的 `plugins` job 拉插件仓库 dev 用当前面板构建、冒烟、单测（SDK 副本不一致只提醒）。
 - 包装：`POST /api/plugins/wrap/preview` 下载仓库（不执行）、按社区配方或识别结果生成插件包、扫描，返回和其他来源一样的预览（多一段 `wrap`：识别结果、会做什么、生效范围）；确认同样走 `/install/confirm`，写盘前在临时目录里跑白名单安装动作，并把用的配方和扫描记成包里的 `wrap-recipe.json`、`wrap-scan.json` 给以后更新比对。包装插件的更新按 `wrap.track` 查上游，升级走 `wrap/preview` 的 `update`，一键更新跳过权限或扫描有新增的。
-- 更新：`GET /api/plugins/updates` 只读不装，返回有新版本的插件和去哪儿装（`install`）；点「升级」用它调 `/install/github` 拿预览，确认后同安装。装好后 `loadPlugins` 按装着的版本去掉过期的提示。
+- 更新：`GET /api/plugins/updates` 只读不装，返回有新版本的插件和去哪儿装（`install`），没加载起来、换新版有用的（`canUpgradeBroken`）也算；点「升级」用它调 `/install/github` 拿预览，确认后同安装。装好后 `loadPlugins` 按装着的版本去掉过期的提示。
 - 开关、参数：`PUT /api/plugins/:id`。设置页整份保存（`PUT /settings`）不改 `plugins`，免得自动保存盖掉插件页的改动。
 - 开关、参数：`PUT /api/plugins/:id`（开关在「插件」页，参数在「插件参数」页）。设置页整份保存（`PUT /settings`）不改 `plugins`，免得自动保存盖掉插件页的改动。
 - 保密项（接口 18）：参数类型 `secret`（令牌、密钥）不进 `Settings.plugins[id].config`，走 `GET/PUT /api/plugins/:id/secrets`（契约 `shared/api-contract/plugin-secrets.ts`，`server/plugins/secrets-api.ts`），加密存在数据目录 `secrets/`（`server/secrets/store.ts`，AES-256-GCM，密钥同目录 `key`）。网页只拿到设没设和末 4 位（输入框是共用的 `web/src/components/ui/secret-field.tsx`），插件服务端用 `ctx.secrets.get/set`（续期后存新令牌）；不进环境变量模板、不随数据导出，删除插件时一起删。挡的是 Agent 顺手 cat 设置文件和备份外传，挡不住专门来解密的本机进程。

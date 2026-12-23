@@ -18,6 +18,9 @@ import {
   setInstalledPlugins,
 } from '../../shared/plugins/index.ts'
 import { splitByRequires } from '../../shared/plugins/requires.ts'
+import type { PluginManifest } from '../../shared/plugins/types.ts'
+import { BUILTIN_AGENTS } from '../../shared/builtin/agents.ts'
+import { BUILTIN_WORKFLOWS } from '../../shared/builtin/workflows.ts'
 import { removePluginSkills, setPluginSkillSources } from '../bundled-skills.ts'
 import { syncSkillsEverywhere } from '../skills/sync.ts'
 import { clearSlashCache } from '../slash.ts'
@@ -27,7 +30,8 @@ import { DATA_DIR, writeJsonAtomic } from '../store.ts'
 import { pluginConfigChanged, stopPlugin, syncRuntime } from './runtime.ts'
 import { configureProjectGate } from './project-gate.ts'
 import { syncDeclared } from './declared-sync.ts'
-import { listInstalled, removePackage, rollbackPackage, type Installed } from './store.ts'
+import { brokenByRequires, type BrokenEntry } from './broken.ts'
+import { listInstalled, packageDir, removePackage, rollbackPackage, type Installed } from './store.ts'
 import { dropSecrets } from '../secrets/store.ts'
 
 /**
@@ -52,11 +56,12 @@ export interface PluginDeps {
 
 let deps: PluginDeps | undefined // 模块状态：接线，启动时登记
 let installed: Installed[] = [] // 模块状态：会话，跟着进程或连接一起没
-let broken: { id: string; error: string }[] = [] // 模块状态：会话，跟着进程或连接一起没
+let broken: BrokenEntry[] = [] // 模块状态：会话，跟着进程或连接一起没
 
 export const installedList = () => installed
 export const brokenList = () => broken
 export const findInstalled = (id: string) => installed.find((p) => p.manifest.id === id)
+export const findBroken = (id: string) => broken.find((p) => p.id === id)
 
 /** 重读装着的插件，同步到共享层的列表、技能来源和运行中的服务端部分 */
 export async function reloadPlugins() {
@@ -64,9 +69,21 @@ export async function reloadPlugins() {
   // 依赖插件没装、版本太旧的不加载（插件接口 10），和读不出来的一起列在「出错」里，写明缺什么
   const split = splitByRequires(
     r.ok.map((p) => ({ id: p.manifest.id, version: p.manifest.version, requires: p.manifest.requires, p })),
+    r.broken.map((b) => b.id),
   )
   installed = split.ok.map((x) => x.p)
-  broken = [...r.broken, ...[...split.bad].map(([id, error]) => ({ id, error }))]
+  const lacking = r.ok.filter((p) => split.bad.has(p.manifest.id))
+  broken = [
+    ...r.broken,
+    // 安装记录丢了的包，来源兜底成插件目录自己（store.ts）：那不是链接的本机目录，卡片上不能给「重新链接」
+    ...lacking.map((p) =>
+      brokenByRequires(
+        p.manifest,
+        split.bad.get(p.manifest.id)!,
+        p.source.ref === packageDir(p.manifest.id) ? undefined : p.source,
+      ),
+    ),
+  ]
   setInstalledPlugins(installed.map((p) => p.manifest))
   setPluginSkillSources(installed.map((p) => ({ id: p.manifest.id, dir: p.dir, stamp: p.installedAt })))
   const s = await getSettings()
@@ -117,13 +134,25 @@ async function removeContent(keys: ContentKeys, reason: string): Promise<PluginR
 }
 
 /** 插件关掉后要清的：角色、工作流副本和技能 */
-async function turnOff(p: Installed, why: string) {
+async function turnOff(p: Pick<Installed, 'manifest'>, why: string) {
   await stopPlugin(p.manifest.id)
-  const content = await removeContent(pluginKeys(p.manifest), why)
+  const content = await removeContent(ownKeys(p.manifest), why)
   const skills = await removePluginSkills(p.manifest.id)
   // 技能来源变了：对一遍账、清旧副本（装到 Agent 的副本归用户，不跟着卸）
   void syncSkillsEverywhere()
   return { kept: content.kept, skillsKept: skills.kept }
+}
+
+/**
+ * 插件带的角色、工作流的 key，去掉和面板内置重名的：重名的插件加载不了（parseManifest 拒绝），
+ * 删它的时候按 builtin:<key> 去清，会把面板自己的内置角色删掉
+ */
+function ownKeys(m: PluginManifest): ContentKeys {
+  const keys = pluginKeys(m)
+  return {
+    agents: keys.agents.filter((k) => !BUILTIN_AGENTS.some((a) => a.key === k)),
+    workflows: keys.workflows.filter((k) => !BUILTIN_WORKFLOWS.some((w) => w.key === k)),
+  }
 }
 
 async function turnOn(p: Installed) {
@@ -209,9 +238,9 @@ export async function updatePlugin(
   return applyPluginSettings(prev, next)
 }
 
-/** 删除插件：开着的先按关掉处理，再删目录、插件数据和设置里的记录 */
+/** 删除插件：开着的先按关掉处理（没加载起来的只要清单还读得出，也照样清它带进来的副本），再删目录、插件数据和设置里的记录 */
 export async function uninstallPlugin(id: string) {
-  const p = findInstalled(id)
+  const p = withManifest(id)
   let out: { kept: PluginRemoval['kept']; skillsKept: string[] } = { kept: [], skillsKept: [] }
   if (p) out = await turnOff(p, `插件 ${p.manifest.name} 已删除，清掉它的内容`)
   else await stopPlugin(id)
@@ -251,9 +280,15 @@ export async function rollbackPlugin(id: string) {
   log.info('plugin', `插件 ${id} 已退回上一版`, { version: findInstalled(id)?.manifest.version })
 }
 
+/** 装着的插件的清单；没加载起来的、清单还读得出来的也算 */
+function withManifest(id: string): Pick<Installed, 'manifest'> | undefined {
+  const manifest = findBroken(id)?.manifest
+  return findInstalled(id) ?? (manifest && { manifest })
+}
+
 /** 插件页上「关着时会留下什么」：关着的插件按现在的数据算一遍要保留的副本（只算不删） */
 export async function keptPreview(id: string) {
-  const p = findInstalled(id)
+  const p = withManifest(id)
   if (!p || !deps) return []
-  return planPluginRemoval(pluginKeys(p.manifest), await deps.state(), await deps.projects(), await deps.categories())
+  return planPluginRemoval(ownKeys(p.manifest), await deps.state(), await deps.projects(), await deps.categories())
 }
