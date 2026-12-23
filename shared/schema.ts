@@ -2173,7 +2173,8 @@ export const TaskData = z.object({
    * 每个会话已经收到过的提示词段落指纹（键同 sessions，见 shared/prompt/delta.ts）：续接时只发新的和变了的段落。
    * 会话换了、压缩过就作废（runner 在压缩时删掉）。
    * system：系统提示词定死在第一轮的 CLI（Codex），会话里现在是哪一版规则，续接时只补变了的段落
-   * （shared/prompt/system-sections.ts）；以前的版本不认识它，读到会丢掉，只是换回来后第一轮当成没记过
+   * （shared/prompt/system-sections.ts）；以前的版本不认识它，读到会丢掉，只是换回来后第一轮当成没记过。
+   * plugins：这个会话知道哪些插件服务有工具收进了 more_tools，变了就在续接时补一句（shared/plugins/deferred-tools.ts）
    */
   promptSent: z
     .record(
@@ -2189,6 +2190,7 @@ export const TaskData = z.object({
             patched: z.array(z.string()).optional(),
           })
           .optional(),
+        plugins: z.array(z.string()).optional(),
       }),
     )
     .optional(),

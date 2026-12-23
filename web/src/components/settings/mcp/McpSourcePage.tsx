@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Audience, CatalogAction, CatalogServer, CatalogSource, CatalogTool } from '@shared/mcp-catalog/types'
 import { AUDIENCES } from '@shared/mcp-catalog/types'
+import type { ParentModeKey } from '@shared/parent-modes/index'
 import { t } from '@shared/i18n'
 import { Segmented } from '@/components/ui/segmented'
 import { StatusPill } from '@/components/ui/status-pill'
@@ -98,6 +99,18 @@ function groupTools(tools: CatalogTool[], by: GroupBy): [string, CatalogTool[]][
   return [...out]
 }
 
+/** 父对话模式的叫法；插件写了面板不认识的模式时照原样显示 */
+const modeLabel = (mode: string) => {
+  const names: Record<ParentModeKey, string> = { coordinate: t('协调器'), solo: t('全能对话') }
+  return names[mode as ParentModeKey] ?? mode
+}
+
+/** 不直接列出的标出来：面板工具在哪种对话里都收，插件工具只在写明的那几种父对话里收 */
+function deferredTags(x: CatalogTool): string[] | undefined {
+  if (x.deferred) return [t('收进 more_tools')]
+  return x.deferredFor?.map((m) => t('{who}里收进 more_tools', { who: modeLabel(m) }))
+}
+
 function ToolList({ server, by }: { server: CatalogServer; by: GroupBy }) {
   return (
     <div className="flex flex-col gap-5">
@@ -112,7 +125,7 @@ function ToolList({ server, by }: { server: CatalogServer; by: GroupBy }) {
               useWhen={x.guide?.useWhen}
               avoidWhen={x.guide?.avoidWhen}
               effects={x.effects}
-              tags={x.deferred ? [t('收进 more_tools')] : undefined}
+              tags={deferredTags(x)}
               audience={by === 'who' ? undefined : x.audience}
               description={x.description}
               params={x.params}

@@ -9,6 +9,7 @@ import { mcpCatalogContract as C } from '../../shared/api-contract/mcp-catalog.t
 import type { Agent } from '../../shared/schema.ts'
 import { includedAgents } from '../../shared/agents/role.ts'
 import { t } from '../../shared/i18n.ts'
+import { parentModeOf } from '../../shared/parent-modes/index.ts'
 import type { McpCatalog, McpCheckInput, McpCheckResult } from '../../shared/mcp-catalog/types.ts'
 import { mcpOverview } from '../mcp-store.ts'
 import { appCheckRow, appSource, panelCheckRow, panelSource } from './panel.ts'
@@ -17,7 +18,7 @@ import { lastMount } from './last-run.ts'
 
 export interface McpCatalogDeps {
   agents: { list: () => Promise<Agent[]> }
-  projects: { get: (id: string) => Promise<{ path: string } | null> }
+  projects: { get: (id: string) => Promise<{ path: string; defaultAgentId: string } | null> }
   taskTitle: (id: string) => Promise<string>
 }
 
@@ -42,9 +43,10 @@ export async function runCheck(input: McpCheckInput, deps: McpCatalogDeps): Prom
   // 不支持 MCP 的 CLI 一个工具都拿不到：不用往下算
   if (!cli.mcp) return { cli, rows: [], missing: [], ...(lastOut && { last: lastOut }) }
   const agents = await deps.agents.list()
-  const agent = agents.find((a) => a.id === input.agentId)
   const project = input.projectId ? await deps.projects.get(input.projectId) : null
   const kind = input.kind
+  // 没选角色：父对话和真开时一样用项目的默认角色，它是协调器还是全能决定插件工具收不收
+  const agent = agents.find((a) => a.id === (input.agentId || (kind === 'parent' && project?.defaultAgentId)))
   const { sources, actionNames } = await pluginSources()
   const plugins = await pluginCheckRows({
     taskId: '',
@@ -56,6 +58,8 @@ export async function runCheck(input: McpCheckInput, deps: McpCatalogDeps): Prom
     // 自检按设置页选的对象给分类：派出的子任务跟着父对话，工作流节点是 workflow
     kind: kind === 'node' ? 'workflow' : kind === 'helper' ? 'parent' : kind,
     conversation: kind === 'parent' || kind === 'child' || kind === 'chat',
+    // 和真跑时一样：项目里能分派子对话的父对话才有模式（协调器收起一部分插件工具）
+    ...(kind === 'parent' && project && agent?.canDelegate && { parentMode: parentModeOf(agent).key }),
     agentName: agent?.name ?? '',
     skills: agent
       ? [...new Set([...agent.skills, ...includedAgents(agent, agents).flatMap((x) => x.agent.skills)])]

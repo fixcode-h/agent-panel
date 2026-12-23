@@ -18,18 +18,62 @@ import { pluginConfirm } from './plugin-confirm.ts'
 import { userWordsOf } from '../../shared/review/user-words.ts'
 import { systemNote } from './recovery.ts'
 import { pluginProgress } from '../plugins/progress.ts'
+import { deferredChangeNote } from '../../shared/plugins/deferred-tools.ts'
+import { rememberPlugins } from '../../shared/prompt/delta.ts'
+import { TURN_TAKEN } from './event-kinds.ts'
+import type { CliEvent } from './parsers.ts'
 import type { RealContext } from './real-context.ts'
+
+/**
+ * 会话知道哪些插件服务有工具收进了 more_tools（Task.promptSent[会话].plugins）：续接时变了就补一句，并记下现在的样子。
+ * - 在 CLI 收下这一轮时记，不在拼输入时记（和 trackSystem 同一条规矩）：进程没起来、断网自动重跑时那句话没到模型手里，
+ *   记了之后就再也不说，模型照旧名字直接调，只会得到「没有这个工具」；
+ * - 新会话不用补（用法说明本来就是现在这一版），只记；没有收起来的、以前也没记过的一个字不多、什么都不写；
+ * - 这一轮没挂上的服务（插件出错、项目里关掉了）保持原来的记录：没挂上不等于又直接列出了；
+ * - 从中间分叉（撤回重说）：说过的那句可能在被退掉的那几轮里，再说一次
+ */
+export function trackDeferred(o: {
+  task: Pick<RealContext['task'], 'promptSent'>
+  sessionKey: string
+  resume: boolean
+  fork: boolean
+  servers: { name: string; more?: unknown }[]
+}): { note: string; onEvent: (apply: (ev: CliEvent) => void) => (ev: CliEvent) => void } {
+  const { task, sessionKey, servers } = o
+  const before = task.promptSent?.[sessionKey]?.plugins ?? []
+  const now = [
+    ...before.filter((x) => !servers.some((s) => s.name === x)),
+    ...servers.filter((s) => s.more).map((s) => s.name),
+  ]
+  const known = o.fork ? before.filter((x) => !servers.some((s) => s.name === x && s.more)) : before
+  let done = before.length === now.length && now.every((x) => before.includes(x))
+  return {
+    note: o.resume ? deferredChangeNote(known, now) : '',
+    onEvent: (apply) => (ev) => {
+      apply(ev)
+      if (done || !TURN_TAKEN.has(ev.type)) return
+      done = true
+      task.promptSent = rememberPlugins(task.promptSent, sessionKey, now)
+    },
+  }
+}
 
 export async function pluginRunTools(
   ctx: RealContext,
   run: {
     agent: Agent
     resume: boolean
+    /** 从会话中间分叉（撤回重说） */
+    fork: boolean
     cwd: string
     step: string
     agentId: string
     /** 用户直接在聊的对话（不是派出的子任务、工作流节点），见 PluginRun.conversation */
     conversation: boolean
+    /** 父对话模式：这一轮就是能分派子对话的父对话本身时才有，见 PluginRun.parentMode */
+    parentMode?: string
+    /** 会话键（Task.sessions 的键）：记这个会话知道哪些工具收起来了 */
+    sessionKey: string
     /** 这一轮的角色参数（PluginRun.params） */
     params: Record<string, unknown>
   },
@@ -49,6 +93,7 @@ export async function pluginRunTools(
       mode: task.mode,
       kind: convKind(task),
       conversation: run.conversation,
+      ...(run.parentMode && { parentMode: run.parentMode }),
       cwd: run.cwd,
       agentName: run.agent.name,
       skills: [
@@ -89,8 +134,12 @@ export async function pluginRunTools(
     })
     ctx.changed(true)
   }
+  const deferred = trackDeferred({ ...run, task, servers: r.servers })
   return {
     ...r,
+    turnNote: [deferred.note, r.turnNote].filter(Boolean).join('\n\n'),
+    /** 包住这一轮的事件处理：CLI 收下了才记账 */
+    onEvent: deferred.onEvent,
     /** aborted：这一轮是被停掉的（插件的 onEnd 据此决定收不收口） */
     close: (aborted = false) => {
       r.close(aborted)

@@ -266,16 +266,18 @@ interface McpTool {
 
 /**
  * 把这一轮的工具分成直接列出的和收起来的；收起来的不止一个时才加 more_tools，只有一个就照常列出。
- * external 是经面板代理的外部工具（ADR 0085）：也收在 more_tools 后面，有一个就要加入口
+ * external 是经面板代理的外部工具（ADR 0085）：也收在 more_tools 后面，有一个就要加入口。
+ * plugins 是这个对话里收起来的插件工具的介绍（shared/plugins/deferred-tools.ts 的 pluginToolsText），有就要加入口
  */
 export function splitDeferred<T extends McpTool>(
   all: T[],
   external: { server: string; tool: string }[] = [],
   extra: readonly string[] = [],
+  plugins = '',
 ): { listed: (T | McpTool)[]; deferred: T[] } {
   const hidden = (n: string) => DEFERRED_TOOLS.includes(n) || extra.includes(n)
   const deferred = all.filter((t) => hidden(t.name))
-  if (deferred.length < 2 && !external.length) return { listed: all, deferred: [] }
+  if (deferred.length < 2 && !external.length && !plugins) return { listed: all, deferred: [] }
   const hide = deferred.length >= 2
   const listed: (T | McpTool)[] = hide ? all.filter((t) => !hidden(t.name)) : [...all]
   const own = hide
@@ -286,6 +288,7 @@ export function splitDeferred<T extends McpTool>(
     title: '更多面板工具',
     description:
       own +
+      plugins +
       externalToolsText(external) +
       '提示里让你用其中某个、或者确实需要时通过这里调用：先只写 name 看它的用法和参数，再带上 name 和 arguments 调用（没有参数的写 arguments: {}）。',
     inputSchema: {
@@ -300,10 +303,11 @@ export function splitDeferred<T extends McpTool>(
   return { listed, deferred: hide ? deferred : [] }
 }
 
-/** more_tools 的一次调用：没写 arguments 返回用法，写了就交给调用方按名字执行 */
+/** more_tools 的一次调用：没写 arguments 返回用法，写了就交给调用方按名字执行。others 是别处收起来的名字，写错名字时一起列出 */
 export function moreTools(
   deferred: McpTool[],
   a: { name?: unknown; arguments?: unknown },
+  others: string[] = [],
 ): { call: string; args: unknown } | { content: { type: 'text'; text: string }[]; isError?: boolean } {
   const name = typeof a?.name === 'string' ? a.name.trim() : ''
   const tool = deferred.find((t) => t.name === name)
@@ -312,7 +316,7 @@ export function moreTools(
       content: [
         {
           type: 'text',
-          text: `没有这个工具：${name || '（没写 name）'}。可用的：${deferred.map((t) => t.name).join('、')}`,
+          text: `没有这个工具：${name || '（没写 name）'}。可用的：${[...deferred.map((t) => t.name), ...others].join('、')}`,
         },
       ],
       isError: true,
