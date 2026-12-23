@@ -22,3 +22,12 @@ export const CLI_OUTPUT_FILES = CLI_OUTPUT_KINDS.map(cliOutputFile)
 export function clearCliOutputs(dir) {
   for (const f of CLI_OUTPUT_FILES) rmSync(path.join(dir, f), { force: true })
 }
+
+/** 每个假 CLI 往输出文件里写什么：派评审之前要先写成和这一轮结尾一样的内容，不然评审之后再写就成了「又改了」 */
+export const CLI_OUTPUT = {
+  claude: 'line1\nline2\n',
+  codex: 'a\nb\nc\n',
+  commandcode: 'x\n',
+  custom: 'g\n',
+  pi: 'p\n',
+}

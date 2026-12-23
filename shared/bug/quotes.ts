@@ -2,10 +2,12 @@
  * 诊断报告里的原文（设计稿 2026-11-10「诊断报告：取消时清理临时日志，定位用日志原文和代码原文」第 3 节）：
  * Agent 只写「在哪」，原文由面板取；Agent 摘抄的原文，面板按来源逐字核对，对不上就拒收这一版。
  * - 代码（codeRefs）：交报告时读出那几行存进快照，之后回看都是当时的代码；marks.text 要在那一行里逐字出现，
- *   加了临时日志行号偏了几行的，在附近 ±5 行里找到就改过去并告诉 Agent（实跑 F5：高亮到了错的一行）；
+ *   行号偏了的在附近几行、再在整个文件里找到就改过去并告诉 Agent（实跑 F5：高亮到了错的一行），空白、省略号这种写法上的
+ *   出入换成实际的写法（text-fit.ts）；一段太长的裁到标出来的那几行前后；
  * - 用户贴的日志（quotes kind: log）：按「第几份报告上贴的、第几行」取原文；Agent 抄了原文的要对得上（实跑 F7）；
  *   Agent 自己找到、读过的日志文件写 file，按文件的行号取（用户 2026-11-13 报：没地方写，只好塞进描述里，报告上一团乱）；
- * - 命令输出（kind: run）：在这个对话的工具输出里逐字（空白归一）找；
+ * - 命令输出（kind: run）：在这个对话的工具输出里逐字（空白归一）找，搜索命令打的行号前缀不算；
+ * - 之前某一版里核对过的同一处，这次按现在的文件对不上时用那时的原文（日志会轮转、修复会挪行号）；
  * - 构造数据的复现只算推演，不能当排除假设的依据（实跑 F8）。
  * 这里只放纯函数；读文件、取版本管理的 diff 由宿主给（BugSource，server/exec 里接上）
  */
@@ -14,6 +16,7 @@ import { lineDiff, TEMP_LOG } from './cleanup.ts'
 import { phaseOf } from './phase.ts'
 import { fileLead, pastedLog } from './log-watch.ts'
 import { LOG_NEAR, shiftQuote } from './quote-shift.ts'
+import { actualText, fitOutput, locateMark } from './text-fit.ts'
 import { resolveSelfChecks } from './self-check.ts'
 import type { TaskMessage } from '../schema.ts'
 
@@ -45,9 +48,6 @@ export interface BugSource {
 export const MAX_REF_LINES = 30
 /** 一条日志引用最多这么多行 */
 const MAX_QUOTE_LINES = 30
-/** 标记的那一行找不到原文时，往上下各找这么多行（临时日志把行号挤偏了） */
-const NEAR = 5
-
 const linesOf = (s: string) => s.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n')
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
 const short = (s: string, n = 120) => (s.length > n ? `${s.slice(0, n)}…` : s)
@@ -74,7 +74,30 @@ function legacyRef(c: BugCase): CodeRef[] {
   ]
 }
 
-/** 一段代码：核对范围、按 marks.text 校准行号、取快照。出错返回给 Agent 的话 */
+/**
+ * 太长的一段裁到 MAX_REF_LINES 行：留出错的那一行（没标出错就留第一处标记、都没标就留开头）前后，
+ * 裁掉的范围里的标记一起去掉。以前直接退回让它自己裁，标记已经写明了要看哪几行，面板裁和它裁是一回事
+ */
+function clipRef(ref: CodeRef, name: string, notes: string[]) {
+  const size = ref.end - ref.start + 1
+  if (size <= MAX_REF_LINES) return
+  const focus = ref.marks.find((m) => m.level === 'fault') ?? ref.marks[0]
+  const lines = ref.marks.map((m) => m.line)
+  const lo = Math.min(...lines)
+  const hi = Math.max(...lines)
+  // 标记都放得下就把它们放在正中，放不下以出错的那一行为中心
+  const [a, b] = !focus || hi - lo < MAX_REF_LINES ? [lo, hi] : [focus.line, focus.line]
+  const from = focus ? Math.floor((a + b - MAX_REF_LINES + 1) / 2) : ref.start
+  const start = Math.min(Math.max(ref.start, from), ref.end - MAX_REF_LINES + 1)
+  notes.push(
+    `codeRefs 的 ${name}（${ref.file}:${ref.start}-${ref.end}）有 ${size} 行，已裁到第 ${start}-${start + MAX_REF_LINES - 1} 行：一段最多 ${MAX_REF_LINES} 行，调用方要看就另起一段。`,
+  )
+  ref.start = start
+  ref.end = start + MAX_REF_LINES - 1
+  ref.marks = ref.marks.filter((m) => m.line >= ref.start && m.line <= ref.end)
+}
+
+/** 一段代码：按 marks.text 校准行号、核对范围、取快照。出错返回给 Agent 的话 */
 function resolveRef(ref: CodeRef, src: BugSource, notes: string[], now: string): string {
   const name = ref.id || ref.file
   if (!ref.file.trim()) return `codeRefs 的 ${name} 没写 file（相对项目根的路径）。`
@@ -82,49 +105,57 @@ function resolveRef(ref: CodeRef, src: BugSource, notes: string[], now: string):
   if (content === undefined) return `codeRefs 的 ${name}：读不到 ${ref.file}，file 写相对项目根的路径。`
   const lines = linesOf(content)
   if (ref.end < ref.start) ref.end = ref.start
-  if (ref.end - ref.start + 1 > MAX_REF_LINES)
-    return `codeRefs 的 ${name}（${ref.file}:${ref.start}-${ref.end}）超过 ${MAX_REF_LINES} 行：只引用出错的那几行（5~15 行），调用方另起一段。`
-  if (ref.start > lines.length)
-    return `codeRefs 的 ${name}：${ref.file} 只有 ${lines.length} 行，第 ${ref.start} 行不存在。`
-  const has = (n: number, text: string) =>
-    n >= 1 && n <= lines.length && lines[n - 1].includes(text) && !lines[n - 1].includes(TEMP_LOG)
   const deltas: number[] = []
   for (const m of ref.marks) {
     const text = m.text.trim() ? m.text : ''
     if (!text) continue
-    if (has(m.line, text)) {
-      deltas.push(0)
-      continue
-    }
-    let found = 0
-    for (let k = 1; k <= NEAR && !found; k++)
-      found = has(m.line + k, text) ? m.line + k : has(m.line - k, text) ? m.line - k : 0
-    if (!found) {
+    const got = locateMark(lines, m.line, text)
+    if (!got) {
       const at = lines[m.line - 1]
       return `${ref.file}:${m.line} 里没有「${text}」：marks.text 照文件原样写那一行里出错的那几个字${at === undefined ? '' : `（现在第 ${m.line} 行是：${short(at.trim())}）`}。`
     }
-    notes.push(
-      `${ref.file}:${m.line} 里没有「${short(text, 40)}」，第 ${found} 行有，已按第 ${found} 行标出（加了临时日志后行号会偏，按现在的文件写）。`,
-    )
-    deltas.push(found - m.line)
-    m.line = found
+    if (got.line !== m.line)
+      notes.push(
+        `${ref.file}:${m.line} 里没有「${short(text, 40)}」，第 ${got.line} 行有，已按第 ${got.line} 行标出（加了临时日志后行号会偏，按现在的文件写）。`,
+      )
+    // 只差空白、写了省略号：换成那一行里实际的写法，不然标不出来
+    m.text = got.text
+    deltas.push(got.line - m.line)
+    m.line = got.line
   }
-  // 所有带原文的标记都偏了同样几行：整段范围和不带原文的标记一起挪
+  // 带原文的标记都偏了：整段范围按第一处一起挪（带原文的就是它要看的那几行）；偏得一样多时不带原文的标记也跟着挪
   const d = deltas[0]
-  if (deltas.length && d && deltas.every((x) => x === d)) {
-    ref.start += d
-    ref.end += d
-    for (const m of ref.marks) if (!m.text.trim()) m.line += d
+  if (deltas.length && d && deltas.every((x) => x !== 0)) {
+    ref.start = Math.max(1, ref.start + d)
+    ref.end = Math.max(1, ref.end + d)
+    if (deltas.every((x) => x === d)) for (const m of ref.marks) if (!m.text.trim()) m.line += d
   }
+  if (ref.start > lines.length)
+    return `codeRefs 的 ${name}：${ref.file} 只有 ${lines.length} 行，第 ${ref.start} 行不存在。`
   for (const m of ref.marks) {
     if (m.line < ref.start) ref.start = m.line
     if (m.line > ref.end) ref.end = m.line
   }
   ref.start = Math.max(1, ref.start)
   ref.end = Math.min(lines.length, ref.end)
+  clipRef(ref, name, notes)
   ref.snapshot = { text: lines.slice(ref.start - 1, ref.end).join('\n'), at: now }
   return ''
 }
+
+/** 之前某一版里取过快照的同一段（文件、范围一样，标出来的字快照里都有）：现在的文件对不上时用那时的代码 */
+const refBefore = (r: CodeRef, list: Diagnosis[]) =>
+  [...list]
+    .reverse()
+    .flatMap((d) => d.codeRefs)
+    .find(
+      (x) =>
+        !!x.snapshot &&
+        x.file === r.file &&
+        x.start === r.start &&
+        x.end === r.end &&
+        r.marks.every((m) => !m.text.trim() || !!actualText(x.snapshot!.text, m.text)),
+    )
 
 /** 用户在哪一份报告上贴的日志：写了 from 按它找，没写取最近贴过日志的那一份 */
 function logSource(list: Diagnosis[], from: number | undefined, src?: BugSource) {
@@ -181,9 +212,9 @@ function fileLines(file: string, start: number, end: number, src?: BugSource) {
   return { text: lines.slice(start - 1, Math.min(end, lines.length)).join('\n'), total: lines.length }
 }
 
-/** 命令输出：这个对话里所有工具输出（空白归一后逐字找） */
+/** 命令输出：这个对话里所有工具输出 */
 const outputsOf = (messages: TaskMessage[]) =>
-  messages.flatMap((m) => (m.tools ?? []).map((x) => x.output ?? '').filter(Boolean)).map(norm)
+  messages.flatMap((m) => (m.tools ?? []).map((x) => x.output ?? '').filter(Boolean))
 
 /** 这条引用在之前交过的某一版里原样出现过（那时已核对、取过原文） */
 const acceptedBefore = (q: BugQuote, list: Diagnosis[]) =>
@@ -193,6 +224,26 @@ const acceptedBefore = (q: BugQuote, list: Diagnosis[]) =>
       (x) => x.id === q.id && x.kind === q.kind && x.text === q.text && x.file === q.file && x.start === q.start,
     ),
   )
+
+/**
+ * 之前某一版里核对过的同一处（编号、文件、行号一样，这次抄的原文和关键值那时的原文里都有）：现在的文件对不上时用那时的原文。
+ * 实跑 2026-11-25：重写 quotes 时 Q1 原样再写一遍，日志已经轮转、那一行不存在了，连着退回两次
+ */
+const quoteBefore = (q: BugQuote, list: Diagnosis[]) =>
+  [...list]
+    .reverse()
+    .flatMap((d) => d.quotes)
+    .find(
+      (x) =>
+        x.id === q.id &&
+        x.kind === q.kind &&
+        x.file.trim() === q.file.trim() &&
+        !!x.text.trim() &&
+        (q.kind === 'run' || (!!q.start && x.start === q.start && (q.end ?? q.start) === (x.end ?? x.start))) &&
+        (q.kind !== 'run' || !!q.text.trim()) &&
+        (!q.text.trim() || norm(x.text).includes(norm(q.text))) &&
+        q.highlight.every((h) => !h.trim() || !!actualText(x.text, h, true)),
+    )
 
 type QuoteCtx = {
   list: Diagnosis[]
@@ -205,18 +256,30 @@ type QuoteCtx = {
   outputs?: string[]
 }
 
-/** 一条原文引用：命令输出、日志文件、用户贴的日志按来源取原文，对不上返回给 Agent 的话 */
+/** 一条原文引用：按来源取原文；现在的来源对不上、但之前某一版核对过同一处的，用那时的原文 */
 function resolveQuote(q: BugQuote, ctx: QuoteCtx): string {
-  const { list, notes, src } = ctx
   if (!q.id.trim()) return 'quotes 每一条都要写 id（Q1、Q2…），正文和证据链用编号引用。'
   if (q.kind === 'note') return ''
-  if (ctx.carried && acceptedBefore(q, list)) return ''
+  if (ctx.carried && acceptedBefore(q, ctx.list)) return ''
+  const old = quoteBefore(q, ctx.list)
+  const bad = readQuote(q, ctx)
+  if (!bad || !old) return bad
+  Object.assign(q, structuredClone(old))
+  ctx.notes.push(`${q.id} 按现在的来源对不上了，用的是之前那份报告里核对过的原文。`)
+  return ''
+}
+
+/** 命令输出、日志文件、用户贴的日志按来源取原文，对不上返回给 Agent 的话 */
+function readQuote(q: BugQuote, ctx: QuoteCtx): string {
+  const { list, notes, src } = ctx
   if (q.kind === 'run') {
     if (!q.text.trim()) return `${q.id} 是命令输出：text 原样复制实际跑出来的那几行。`
     ctx.outputs ??= outputsOf(ctx.messages)
-    const want = norm(q.text)
-    if (!ctx.outputs.some((o) => o.includes(want)))
+    const got = fitOutput(q.text, ctx.outputs)
+    if (!got)
       return `${q.id} 的原文在这个对话的命令输出里找不到：贴实际跑出来的那几行，不要改写；只是转述就改成 kind: note。`
+    if (got.cut) notes.push(`${q.id} 的结尾和实际输出不一样，已截到对得上的地方。`)
+    q.text = got.text
   } else if (q.file.trim()) {
     const bad = resolveFileQuote(q, notes, src)
     if (bad) return bad
@@ -246,6 +309,8 @@ function resolveQuote(q: BugQuote, ctx: QuoteCtx): string {
     q.text = got
     q.from = s.version
   }
+  // 关键值只差大小写、空白（z= 写成 Z=）：换成原文里的写法
+  q.highlight = q.highlight.map((h) => actualText(q.text, h, true) || h)
   const miss = q.highlight.find((h) => h.trim() && !q.text.includes(h))
   if (!miss) return ''
   return q.kind === 'log' && q.start
@@ -447,7 +512,22 @@ export function resolveSources(
     // 实跑 2026-11-25：修完验证后再出第 2 版方案，修复删掉了临时日志、行号挪了 29 行，
     // 沿用的 C2 按现在的文件对不上，Agent 不传 codeRefs 也照样被退回，连退三次停下
     const keep = carried('codeRefs') && carried('codeRef')
-    const bad = c.codeRefs.map((r) => (keep && r.snapshot ? '' : resolveRef(r, src, notes, ctx.now))).filter(Boolean)
+    const bad = c.codeRefs
+      .map((r) => {
+        if (keep && r.snapshot) return ''
+        const old = refBefore(r, ctx.list)
+        const why = resolveRef(r, src, notes, ctx.now)
+        if (!why) return ''
+        if (!old) {
+          // Agent 自己写的快照不认：到上限原样交给用户看时（unchecked.ts）也不能当成核对过的代码摆出来
+          r.snapshot = undefined
+          return why
+        }
+        Object.assign(r, structuredClone(old), { id: r.id, role: r.role })
+        notes.push(`codeRefs 的 ${r.id || r.file} 按现在的文件对不上了，用的是之前那份报告里核对过的代码。`)
+        return ''
+      })
+      .filter(Boolean)
     // 沿用的那句说一遍就够：它说的是整组
     errors.push(...firstFew(bad, 'codeRefs').map((x, i, all) => (keep && i === all.length - 1 ? x + CARRIED_REF : x)))
   } else for (const r of c.codeRefs) r.snapshot = undefined

@@ -11,6 +11,7 @@ import { recheckTag, recheckVerdict } from './recheck.ts'
 import { selfVerified } from './self-check.ts'
 import { stackTag } from './call-tree-md.ts'
 import { t } from '../i18n.ts'
+import { isUnchecked, uncheckedTag } from './unchecked.ts'
 
 export type CardTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
@@ -228,7 +229,7 @@ function headlineOf(d: Diagnosis, withCause: boolean): string {
 function tagsOf(d: Diagnosis, files: number): DiagnosisCard['tags'] {
   const phase = phaseOf(d)
   const level = { quick: t('快速'), standard: t('标准'), deep: t('深入') }[d.level]
-  const tags: DiagnosisCard['tags'] = [{ text: level, tone: 'neutral' }]
+  const tags: DiagnosisCard['tags'] = [...uncheckedTag(d), { text: level, tone: 'neutral' }]
   if (phase === 'evidence') tags.push({ text: t('根因未证实'), tone: 'warning' })
   else tags.push(d.confirmed ? { text: t('已证实'), tone: 'success' } : { text: t('根因未证实'), tone: 'danger' })
   if (noFixOf(d)) tags.push({ text: t('不用改代码'), tone: 'accent' })
@@ -247,6 +248,7 @@ function tagsOf(d: Diagnosis, files: number): DiagnosisCard['tags'] {
 function attentionOf(d: Diagnosis, list: Diagnosis[] | undefined, changed?: string[]): DiagnosisCard['attention'] {
   const phase = phaseOf(d)
   const out: DiagnosisCard['attention'] = []
+  if (isUnchecked(d)) out.push({ text: t('{n} 处没通过面板核对', { n: d.unchecked!.length }), tone: 'danger' })
   if ((phase === 'plan' || phase === 'fix' || phase === 'verify') && !d.confirmed)
     out.push({ text: t('根因还没用日志或测试证实'), tone: 'danger' })
   const fails = d.result?.impactChecks.filter((x) => !x.output.trim()).length ?? 0

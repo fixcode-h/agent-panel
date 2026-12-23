@@ -115,6 +115,17 @@ export const waitsLong = (name: string) => !!(findTool(name)?.waits ?? dynamicFo
 export const findTool = (name: string) => PANEL_TOOLS.find((t) => t.name === name || t.aliases?.includes(name))
 
 /**
+ * 父对话调完面板工具，名下子对话走到哪一步有变化就在结果后面补一段（报告 B6）：它一轮可以跑很久，
+ * 期间用户在子对话里点了确认，它不知道，接着就按旧的状态给用户列选项、给子对话写信。
+ * 各家 CLI 都会调面板工具，不靠某一家的钩子；取过就算知道了，没变化什么都不加
+ */
+async function withChildNews(o: Orchestra, r: ToolResult): Promise<ToolResult> {
+  if (r.isError || !o.childNews) return r
+  const news = await o.childNews().catch(() => '')
+  return news ? { ...r, content: [...r.content, { type: 'text', text: `【面板附：子对话的最新阶段】\n${news}` }] } : r
+}
+
+/**
  * 执行一个工具调用：不看 when（ask-mcp.ts 只把清单里有的交过来；测试和旧会话会直接按名字调，
  * 用不了的由各工具自己说清楚为什么）
  */
@@ -126,7 +137,7 @@ export async function callOrchTool(
   ctx?: ToolCallCtx,
 ): Promise<ToolResult> {
   const t = findTool(name)
-  if (t) return t.call(o, a, signal, ctx)
+  if (t) return withChildNews(o, await t.call(o, a, signal, ctx))
   const d = dynamicFor(name)
   return d ? d.call(o, name, a, signal) : text(`没有这个工具：${name}`, true)
 }

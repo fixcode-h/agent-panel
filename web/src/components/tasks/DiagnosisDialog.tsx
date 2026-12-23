@@ -25,6 +25,7 @@ import { PROBE_ICON, ProbeForm } from './ProbeForm'
 import { ProbeCancelNote, ProbeLedger, ProbeRecords } from './ProbeLedger'
 import { compareBase, DiagnosisCompare, RedoBadge } from './DiagnosisCompare'
 import { ChatBasis, ChatStale } from './DiagnosisChat'
+import { UncheckedNotice } from './DiagnosisUnchecked'
 
 /**
  * Bug 的诊断报告（ADR 0045）：父对话派来的 Bug，子对话每到一个关口交一版（论证、根因、修复方案、验证），
@@ -389,6 +390,7 @@ export function DiagnosisDialog({
           teamNames,
           (d) => (
             <>
+              <UncheckedNotice d={d} />
               {d === last && (
                 <ChatStale
                   task={task}

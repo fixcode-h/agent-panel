@@ -46,6 +46,7 @@ export interface RealContext {
   workflowCatalog?: EngineHost['workflowCatalog']
   resolveWorkflow?: EngineHost['resolveWorkflow']
   listConversations?: EngineHost['listConversations']
+  childNews?: EngineHost['childNews']
   createConversation?: EngineHost['createConversation']
   sendToConversation?: EngineHost['sendToConversation']
   /** 父子对话之间的通讯和文件认领（见 EngineHost） */
