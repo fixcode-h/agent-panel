@@ -13,7 +13,6 @@ import { CherryPickTarget } from '../CherryPickTarget'
 import { CherryPickAssets } from '../CherryPickAssets'
 import { DirPicker, type useDirInfo } from '../DirPicker'
 import { SearchExcludeField } from './SearchExcludeField'
-import { CodeIndexField } from './CodeIndexField'
 import { FileIndexField } from './FileIndexField'
 import { NameSearchSplit } from './NameSearchSplit'
 import type { SetField, Vcs } from './project-draft'
@@ -177,7 +176,6 @@ export function GeneralPage({
           focus={item === 'file-index'}
         />
         <SearchExcludeField value={draft.searchExclude} onChange={(v) => set('searchExclude', v)} />
-        <CodeIndexField value={draft.codeIndexTools} onChange={(v) => set('codeIndexTools', v)} />
         <NameSearchSplit />
       </FormSection>
 

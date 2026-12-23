@@ -711,7 +711,6 @@ test('在项目里：找文件、找代码只有一句「用面板的 find」，
     searchExclude: ['Saved'],
     fileIndex: async () => ({ text: 'a.ts' }),
     findCode: async () => ({ text: '没有找到。' }),
-    codeIndexTools: [{ server: 'uetovs', tool: 'search_lua', desc: '按名字搜 Lua 函数' }],
     changed: () => {},
     newId: () => 'x',
     runAgent: async (call) => {

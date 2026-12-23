@@ -6,7 +6,7 @@
  * 只在真用到时才问：这个服务 Agent 刚刚调用过，说明配置是用户自己装、CLI 已经在跑的，再起一份只是为了读工具表。
  * 同一个服务一天最多问一次（服务升级后新加的显示名第二天就能看到），碰到缓存里没有的工具时也会重问，但十分钟内不重复。
  *
- * 同一次问到的工具说明第一句、参数表也存进缓存：代码索引工具的提示词（code-index.ts）、IDE 服务的参数规矩（ideMcpLines）
+ * 同一次问到的参数表也存进缓存：IDE 服务的参数规矩（ideMcpLines）
  * 和「参数传错」的工具后提醒（server/hooks/arg-hint.ts）都从这里取，不在提示词里手写别家工具的参数名。
  */
 import path from 'node:path'
@@ -17,7 +17,6 @@ import {
   type McpToolTitle,
 } from '../../shared/mcp-catalog/tool-titles.ts'
 import { isOwnMcpServer } from '../../shared/tool-names.ts'
-import { briefDesc } from '../../shared/mcp-catalog/code-index.ts'
 import { briefParams, parseParams, type KnownServer, type ParamBrief } from '../../shared/mcp-catalog/tool-params.ts'
 import type { McpServer } from '../../shared/library.ts'
 import { CACHE_DIR, readJson, writeJsonAtomic } from '../store.ts'
@@ -37,8 +36,6 @@ interface Entry {
   /** 问到的全部工具名：没起显示名的工具也记下，免得每次用到都当成新工具重问 */
   names: string[]
   tools: Record<string, McpToolTitle>
-  /** 每个工具说明的第一句：认代码索引工具时写进提示词（code-index.ts），旧缓存没有这一项 */
-  descs?: Record<string, string>
   /** 每个工具的参数表（名字、类型、必填，见 shared/mcp-catalog/tool-params.ts）：提示词的参数规矩和「参数传错」提醒照它写，旧缓存没有这一项 */
   params?: Record<string, ParamBrief[]>
 }
@@ -56,7 +53,6 @@ async function load() {
         at: e.at,
         names: Array.isArray(e.names) ? e.names.map(String) : [],
         tools: tools.data.x,
-        ...(e.descs && typeof e.descs === 'object' && { descs: e.descs }),
         ...(e.params && typeof e.params === 'object' && { params: readParams(e.params) }),
       }
   }
@@ -96,16 +92,13 @@ async function refresh(name: string, cwd: string, known?: McpServer) {
     return
   }
   const tools: Record<string, McpToolTitle> = {}
-  const descs: Record<string, string> = {}
   const params: Record<string, ParamBrief[]> = {}
   for (const x of r.tools) {
     if (x.shown) tools[x.name] = x.shown
-    const d = briefDesc(x.description)
-    if (d) descs[x.name] = d
     if (x.params) params[x.name] = briefParams(x.params)
   }
   const all = await load()
-  all[name] = { at: Date.now(), names: r.tools.map((x) => x.name), tools, descs, params }
+  all[name] = { at: Date.now(), names: r.tools.map((x) => x.name), tools, params }
   publish(true)
   await writeJsonAtomic(FILE, all)
 }
@@ -131,17 +124,16 @@ export function noteMcpToolUse(server: string, tool: string, cwd: string) {
 }
 
 /**
- * 缓存里这个服务的工具名、说明和参数表；没问过返回 undefined。
- * fresh 要求参数表也在：只存了名字和说明的旧缓存当过期，项目里的服务下一轮会重问一遍补上参数表
+ * 缓存里这个服务的工具名和参数表；没问过返回 undefined。
+ * fresh 要求参数表也在：只存了名字的旧缓存当过期，项目里的服务下一轮会重问一遍补上参数表
  */
 export async function externalToolsOf(server: string) {
   const e = (await load())[server]
   return (
     e && {
       names: e.names,
-      descs: e.descs ?? {},
       params: e.params ?? {},
-      fresh: Date.now() - e.at < FRESH_MS && !!e.descs && !!e.params,
+      fresh: Date.now() - e.at < FRESH_MS && !!e.params,
     }
   )
 }
@@ -152,8 +144,8 @@ export async function knownExternalServers(): Promise<KnownServer[]> {
 }
 
 /**
- * 项目里装的别家服务还没问过（或缓存过期、是没存说明的旧缓存）时主动去问一遍：
- * 代码索引工具要在 Agent 第一次搜索之前就写进提示词，不能等它用过一次。十分钟内同一个服务不重复问
+ * 项目里装的别家服务还没问过（或缓存过期、是没存参数表的旧缓存）时主动去问一遍：
+ * IDE 服务的参数规矩要在 Agent 第一次调它之前就有，不能等它用过一次。十分钟内同一个服务不重复问
  */
 export async function askExternalTools(server: McpServer, cwd: string) {
   if (isOwnMcpServer(server.name)) return

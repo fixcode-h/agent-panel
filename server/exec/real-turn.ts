@@ -28,7 +28,7 @@ import { reviewScope } from './review-since.ts'
 import { reviewFrom } from './review-base.ts'
 import { saveHandoffFile } from './handoff-file.ts'
 import { searchExcludeOf } from '../../shared/search-exclude.ts'
-import { codeIndexToolsFor, ideMcpServersFor } from '../mcp-catalog/code-index.ts'
+import { askProjectMcp, ideMcpServersFor } from '../mcp-catalog/code-index.ts'
 import { currentTestSteps } from '../../shared/test-steps.ts'
 import { steers, waitChat } from './steering.ts'
 import { t } from '../../shared/i18n.ts'
@@ -140,10 +140,11 @@ export async function runRealTurn(ctx: RealContext) {
     // 项目设置里的搜索排除清单（项目填的 + 内置默认），写进提示词的搜索段
     searchExclude: searchExcludeOf(ctx.project),
     searchInGit: ctx.isGit,
-    // 项目能用的代码索引 MCP 工具：提示词不再列它们（find 由面板路由），这里顺带把各服务的工具表问进缓存，第一次 find 不用现等
-    codeIndexTools: await codeIndexToolsFor(ctx.project, workDirOf(ctx.task, ctx.project)).catch(() => []),
+    // 先把项目里没问过的 MCP 服务问一遍：参数规矩和第一次 find 都从那份缓存取，不用现等。
     // 接了 JetBrains IDE 的 MCP 服务时补上 projectPath 和 execute_tool 的写法（IDE 只认项目目录之内的路径、只认 --参数名 值）
-    ideMcpServers: await ideMcpServersFor(ctx.project, workDirOf(ctx.task, ctx.project)).catch(() => []),
+    ideMcpServers: await askProjectMcp(ctx.project, workDirOf(ctx.task, ctx.project))
+      .then(() => ideMcpServersFor(ctx.project, workDirOf(ctx.task, ctx.project)))
+      .catch(() => []),
     // 项目文件索引（find 工具找文件那一半）：项目开着索引才给
     fileIndex:
       ctx.project?.id && ctx.project.path && fileIndexSettingsOf(ctx.project).enabled
