@@ -20,7 +20,7 @@ const { turnFilesHook } = await import('../hooks/turn-files.ts')
 const { p4Runner } = await import('../p4-split.ts')
 const { saveBaseline, withBaselineDiff } = await import('../vcs/baseline.ts')
 const { dropKept } = await import('../turn/keep/store.ts')
-const { beginKeptTurn } = await import('../turn/keep/turn.ts')
+const { beginKeptTurn, endKeptTurn } = await import('../turn/keep/turn.ts')
 const { keptReviewDiff } = await import('./review-kept.ts')
 
 let s: Awaited<ReturnType<typeof startP4Sample>>
@@ -133,4 +133,19 @@ test('没有版本管理：第一次和改之前比，复看只给新改的；�
   assert.equal(next.stat, 'a.lua | +1 -1')
   assert.match(next.diff, /^-2\n\+B$/m)
   assert.doesNotMatch(next.diff, /b\.lua/)
+})
+
+test('撤回去了的文件不当成「没有留底」让评审去读；交接单点了名的写明和改之前一样', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ap-review-undone-'))
+  for (const f of ['a.lua', 'b.lua']) writeFileSync(path.join(dir, f), '1\n')
+  const c = await conv('r3', dir)
+  await c.edit('a.lua', 'A\n')
+  await c.edit('b.lua', 'B\n')
+  await endKeptTurn('r3', () => {})
+  writeFileSync(path.join(dir, 'b.lua'), '1\n')
+  assert.equal((await c.review()).stat, 'a.lua | +1 -1')
+  assert.equal((await c.review(undefined, ['b.lua'])).stat, 'b.lua（现在和改之前一样）')
+  // 钩子没赶上、分叉出来的那些才没有留底
+  c.task.changes.push({ path: 'c.lua', add: 1, del: 0 })
+  assert.equal((await c.review()).stat, 'a.lua | +1 -1\nc.lua（没有留底，直接读文件）')
 })

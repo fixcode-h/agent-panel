@@ -15,6 +15,7 @@ import { ownFiles, rel as relOf } from '../own-changes.ts'
 import { CONTEXT, CONTEXT_SHORT, p4DiffMisses, p4DiffOf, p4ReviewDiff, REVIEW_MAX } from '../p4-review-diff.ts'
 import { p4Runner } from '../p4-split.ts'
 import { HANDOFF_DIR } from '../store.ts'
+import { keptNames } from '../turn/keep/ledger.ts'
 import { keptDiffOf, keptSince, keptWhole, markReview, type KeptChange } from '../turn/keep/since.ts'
 import { detectVcs } from '../vcs/detect.ts'
 import { claimed, p4Semantic } from './review-semantic.ts'
@@ -103,10 +104,12 @@ async function whole(x: Input, snapshot: string): Promise<KeptReviewDiff | null>
   }
   const all = (await keptWhole(x.task, x.dir, x.vcs)) ?? []
   const list = x.files ? all.filter((f) => x.files!.includes(f.path)) : all
-  // 改过、却没有留底的（清掉了、分叉出来的对话）：列出来，让评审直接读文件
-  const bare = own.filter((f) => !list.some((c) => c.path === f))
+  // 改过、却没有留底的（清掉了、分叉出来的对话）：列出来，让评审直接读文件。有留底、现在没差别的是撤回去了，点了名才列
+  const known = await keptNames(x.task.id, x.dir)
+  const bare = own.filter((f) => !list.some((c) => c.path === f) && (x.files || !known.has(f)))
+  const plain = (f: string) => `${f}（${known.has(f) ? '现在和改之前一样' : '没有留底，直接读文件'}）`
   const { full, diff } = await fitted((n) => keptDiffOf(x.task.id, readable(list), n))
-  const stat = [...list.map((f) => line(x.dir, f)), ...bare.map((f) => `${f}（没有留底，直接读文件）`)]
+  const stat = [...list.map((f) => line(x.dir, f)), ...bare.map(plain)]
   const what = '这次改过的文件的改动（和这个对话第一次改它之前比）'
   const d = await keepLongDiff(x.task.id, { snapshot, what, stat: stat.join('\n'), diff, full })
   return { ...d, covers: readable(list).map((f) => f.path) }

@@ -405,6 +405,15 @@ export function foundOpen(taskId: string, dir: string) {
   })
 }
 
+/** 有留底可比的文件（相对 dir）：撤回去了的也在里面，和「没有留底、说不清改了什么」分得开 */
+export function keptNames(taskId: string, dir: string) {
+  return queued(taskId, async () => {
+    const b = await bookOf(taskId)
+    const all = [...(await readSpans(taskId)), ...(b ? [b] : [])].filter((s) => s.dir === path.resolve(dir))
+    return new Set(all.flatMap((s) => Object.keys(s.files)))
+  })
+}
+
 /** 正在记的是哪一轮：每收一轮就换一个，没在留底返回 undefined。按轮记的东西（P4 里哪些文件签出过）看它换没换 */
 export const keptTurnId = (taskId: string) => books.get(taskId)?.id
 
