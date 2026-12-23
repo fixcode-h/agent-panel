@@ -71,10 +71,11 @@ export function useWorktrees(taskId: string, key: string, enabled = true) {
   return items
 }
 
-/** 页面上用来决定什么时候重新读的指纹：执行状态、这一轮的结束时间、分支状态、名下在跑的子对话数（live） */
+/** 页面上用来决定什么时候重新读的指纹：执行状态、这一轮的结束时间、分支状态、请父对话收尾到哪一步、名下在跑的子对话数（live） */
 export function useWorktreeKey(task: Task) {
   const kids = useLive(task).childrenWorking
-  return `${task.status}:${task.working}:${task.turnDoneAt ?? ''}:${task.worktree?.state ?? ''}:${kids}`
+  const wrap = task.child?.wrapRequest?.state ?? ''
+  return `${task.status}:${task.working}:${task.turnDoneAt ?? ''}:${task.worktree?.state ?? ''}:${wrap}:${kids}`
 }
 
 /** 还没合回原分支、还能处理的 */
@@ -134,7 +135,11 @@ export function useWorktreeActions(rootId: string) {
   const { upsertTask } = useData()
   const [busy, setBusy] = useState('')
   const [removing, setRemoving] = useState<WorktreeItem | null>(null)
-  const done = () => refreshWorktrees(rootId)
+  // 父对话的列表和子对话自己的页面各缓存一份：里面有这个分支的都重新读，不然在一处合完，另一处还说没合回
+  const done = (item: WorktreeItem) => {
+    const same = [...cache].filter(([, items]) => items.some((x) => x.taskId === item.taskId)).map(([id]) => id)
+    return Promise.all([...new Set([rootId, ...same])].map(refreshWorktrees))
+  }
   const merge = async (item: WorktreeItem) => {
     setBusy(item.taskId)
     try {
@@ -160,7 +165,7 @@ export function useWorktreeActions(rootId: string) {
       })
     } finally {
       setBusy('')
-      await done()
+      await done(item)
     }
   }
   const remove = async (item: WorktreeItem) => {
@@ -173,7 +178,7 @@ export function useWorktreeActions(rootId: string) {
     } finally {
       setBusy('')
       setRemoving(null)
-      await done()
+      await done(item)
     }
   }
   const confirm = (

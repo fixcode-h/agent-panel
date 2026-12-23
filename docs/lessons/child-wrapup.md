@@ -36,9 +36,9 @@ paths: server/tasks/merge/**, server/tasks/children/**, server/tasks/run.ts, ser
 
 ## 状态字段是记录不是事实，判据按实际情况算
 
-- 规则：`task.worktree.state` 只记面板自己走过的动作（合并、丢弃），分支被手动删掉或 `submit_build` 合完清掉后它可能还停在 `active`。判「合没合回原分支」在 `worktreeStatus()` 里按 `ahead`/`dirty` 算（分支已经不存在时按 `state` 兜底），`merged`、合并按钮和界面上的数字都从这一个判据出来，不要一处看 `state`、一处看数字。
+- 规则：`task.worktree.state` 只记面板自己走过的动作（合并、丢弃），分支被手动删掉或 `submit_build` 合完清掉后它可能还停在 `active`。判「合没合回原分支」在 `worktreeStatus()` 里按 `ahead`/`dirty` 算（分支已经不存在时按 `state` 兜底），`merged`、合并按钮和界面上的数字都从这一个判据出来，不要一处看 `state`、一处看数字。页面上要说「合没合回」的地方都用 `useWorktrees` 的那一份（会话栏「状态」也是，2026-12-23 以前它只看 `state`，点完「合并」绿勾出来了还写「改动还没合回」）。
 - 起因：分支已经通过 `submit_build` 合进原分支、分支也删了，`state` 还是 `active`，`ahead`/`dirty` 都是 0 却算出 `merged: false`，界面显示「未合并到「…」：」后面空着，还挂着没用的合并按钮。
-- 防线：`server/exec/worktree-merge.test.ts` 的「分支已经删掉时」用例。
+- 防线：`server/exec/worktree-merge.test.ts` 的「分支已经删掉时」用例；`shared/tasks/diagnosis.test.ts` 的「合没合回按 git 查到的说」。
 
 ## git 没读出来不等于「没有」：删东西之前的查询失败要抛错
 

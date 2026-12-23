@@ -1519,6 +1519,7 @@ export const EN_TASKS: Record<string, string> = {
   '只剩合回，在等父对话收尾': 'Only the merge is left; waiting for the parent to wrap up',
   '这一轮结束了，但计划还没做完': 'This turn ended, but the plan is not finished',
   '这一轮结束了，改动还没合回': 'This turn ended, but the changes are not merged back',
+  '这一轮结束了，没查到改动合没合回': 'This turn ended, but could not check whether the changes are merged back',
   '这一轮答完了，在等你的下一句': 'This turn is answered; waiting for your next message',
   这一轮答完了: 'This turn is answered',
   '发消息或点「继续执行」接着做': 'Send a message or click Resume to continue',
