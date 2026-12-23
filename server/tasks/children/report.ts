@@ -1,7 +1,7 @@
 import { setChild } from '../../../shared/children/task-child.ts'
 import { childSelfDrives, childReport, planStalled, type ConvState } from '../../../shared/task.ts'
 import type { Task } from '../../../shared/schema.ts'
-import { diagnosisInFlow } from '../../../shared/bug/phase.ts'
+import { diagnosisInFlow, diagnosisLeft } from '../../../shared/bug/phase.ts'
 import { rejectStop } from '../../../shared/bug/diagnosis.ts'
 import { childStatusLetter, fullSummaryAt, reportNextText } from '../../../shared/prompt/letters/child-report.ts'
 import { saveToHandoff } from '../inbox-file.ts'
@@ -106,7 +106,9 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   const released = free === 'override' && !blockedSinceRelease(tk)
   // 只剩合回却没请收尾：每停一次都要让父对话知道（带第几次），不能按「状态没变」吞掉，见 nextMergeStall。
   // 用户放行停下的不算次数、只报一次：算进去的话，放行到头以后它真不请收尾，次数已经用完、父对话收不到
-  const mergeOnly = r.state === 'unfinished' && !released && !openWork(tk).length
+  // 诊断流程还没走到头的也不是只剩合回：催它收尾会被门禁退回来
+  const bugLeft = diagnosisLeft(tk)
+  const mergeOnly = r.state === 'unfinished' && !released && !bugLeft && !openWork(tk).length
   let stall: MergeStall | undefined
   if (mergeOnly) {
     const plan = activePlan(tk)
@@ -154,8 +156,8 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
             isolated: isolated(tk),
             last: stall!.n >= MERGE_STALL_REPORTS,
           }
-        : r.state === 'unfinished' && diagnosisInFlow(tk)
-          ? { kind: 'diagnosis', id: tk.id, stuck, rejected: rejectStop(tk) }
+        : r.state === 'unfinished' && (bugLeft || diagnosisInFlow(tk))
+          ? { kind: 'diagnosis', id: tk.id, stuck, planless: !openWork(tk).length, rejected: rejectStop(tk) }
           : r.state === 'unfinished'
             ? { kind: 'unfinished', id: tk.id, stuck, off: free === 'off' }
             : r.state === 'stopped' && tk.stopReason === 'user'

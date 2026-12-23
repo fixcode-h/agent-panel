@@ -6,6 +6,7 @@
  */
 import type { BugCase, BugPhase, Diagnosis, DiagnosisNote } from './diagnosis-schema.ts'
 import { t } from '../i18n.ts'
+import type { Task } from '../schema.ts'
 import { stripLineRef } from '../text-match/line-ref.ts'
 import { pastedLog } from './log-watch.ts'
 import { gapsText, selfVerified } from './self-check.ts'
@@ -392,6 +393,21 @@ export function outOfPlan(changed: string[], files: string[]) {
 export const diagnosisInFlow = (tk: { bug?: { diagnoses?: Diagnosis[] } }) => {
   const d = tk.bug?.diagnoses?.at(-1)
   return !!d && d.status !== 'cancelled' && !(d.status === 'approved' && phaseOf(d) === 'verify')
+}
+
+/**
+ * 诊断流程轮到 Agent 接着走（交下一份报告、动手修、去验证），不是在等用户，也没走到头。
+ * 子对话停下来时按它判「做完没有」：没列计划、也没改文件的诊断子对话，计划、后台命令、提问三样都不缺，
+ * 根因刚确认就停下会报成「交付完了」，父对话把计划里等它的那一步标成完成、以为修好了
+ */
+export const diagnosisLeft = (tk: Pick<Task, 'bug'> & Partial<Pick<Task, 'resolved' | 'mergedAt'>>): boolean => {
+  if (tk.bug?.kind !== 'report' || tk.resolved || tk.mergedAt) return false
+  const d = tk.bug.diagnoses?.at(-1)
+  if (!d) return true
+  if (d.status === 'pending' || d.status === 'cancelled') return false
+  // 用户给了验证结果或点了结束就算走到头（和收尾门禁 diagnosisOwed 一致）
+  if (phaseOf(d) === 'verify') return d.status === 'questioned'
+  return !(d.status === 'approved' && (noFixOf(d) || (phaseOf(d) === 'fix' && d.merged)))
 }
 
 /**

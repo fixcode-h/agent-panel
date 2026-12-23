@@ -10,6 +10,7 @@ import { descendantNeeds, ownNeeds, pendingRequest } from './needs.ts'
 import { openPlan } from '../plan/index.ts'
 import type { Task } from '../schema.ts'
 import { designPending } from '../design-child/index.ts'
+import { diagnosisLeft } from '../bug/phase.ts'
 import {
   childActivity,
   childFacts,
@@ -84,6 +85,7 @@ export function childRow(x: Task, env: ChildRowEnv) {
     // 用户报的 Bug（ADR 0046）：查到哪个阶段、五步里的第几步
     bug: bugStage(x) || undefined,
     bugStep: childBugStep(x),
+    bugLeft: diagnosisLeft(x) || undefined,
     // 它派出去的子任务还在跑：结果交回来它还要接着做
     helpers: helpersWorking(x),
     // 计划没做完（如「计划 7/8」）：不算已完成；带上正在做的那一步
