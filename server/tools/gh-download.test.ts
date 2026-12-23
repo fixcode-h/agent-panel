@@ -27,6 +27,17 @@ test(
     const server = createServer((req, res) => {
       open++
       res.on('close', () => open--)
+      const span = /bytes=(\d+)-(\d+)/.exec(req.headers.range ?? '')
+      if (span && req.url!.endsWith('/range.zip')) {
+        // 和 GitHub 一样按 Range 分片给：每片给一半就停住
+        const [from, to] = [Number(span[1]), Number(span[2])]
+        res.writeHead(206, {
+          'Content-Range': `bytes ${from}-${to}/${body.length}`,
+          'Content-Length': to - from + 1,
+        })
+        if (from === to) return res.end('x')
+        return void res.write(body.subarray(from, (from + to) / 2))
+      }
       res.writeHead(200, { 'Content-Length': body.length })
       // 探测大小的请求照常回；取内容的先给一半就停住
       if (req.headers.range) return res.end(body)
@@ -70,6 +81,13 @@ test(
       assert.equal(a.status, 'canceled')
       assert.equal((await pageJob('a.zip')).status, 'cancelled')
       assert.deepEqual(await readdir(out), [], '取消后不留半截文件')
+
+      const c = await start('range.zip')
+      const at = Date.now()
+      await cancelJob(c.id)
+      while (c.status === 'running') await new Promise((ok) => setTimeout(ok, 20))
+      assert.ok(Date.now() - at < 1000, '分片下载也马上停：以前当成断线，隔几秒重试几次才肯停')
+      assert.deepEqual(await readdir(out), [])
 
       const b = await start('b.zip')
       await stopJobsForRestart()

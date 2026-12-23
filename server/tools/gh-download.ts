@@ -105,7 +105,9 @@ async function run(job: GhDownloadJob, sources: ReturnType<typeof pickCandidates
       job.url,
       {
         // 每个来源只带代理回退，不再走 netFetch 的多来源兜底：来源由这里管，卡住时才知道该换谁
-        fetch: (url, init) => netFetchDirect(url, { ...init, signal: anySignal(init?.signal, ac.signal) }),
+        fetch: netFetchDirect,
+        // 要给下载本身，不能只掐断请求：它会当成断线，隔几秒重试几次、再换下一个来源，取消要等三四秒才停
+        signal: ac.signal,
         onSource: (label) => {
           job.source = label
           job.received = 0
@@ -114,7 +116,6 @@ async function run(job: GhDownloadJob, sources: ReturnType<typeof pickCandidates
           push(true)
         },
         onFail: (label, error) => {
-          if (ac.signal.aborted) return
           job.attempts = [...(job.attempts ?? []), { source: label, error }]
           bg.log(t('已换掉 {source}：{error}', { source: label, error }))
           push(true)
@@ -157,11 +158,6 @@ async function run(job: GhDownloadJob, sources: ReturnType<typeof pickCandidates
     aborts.delete(job.id)
     push(true)
   }
-}
-
-/** 两个取消信号合成一个：调用方自己的（换来源时的卡住计时）和用户点的「取消」 */
-function anySignal(a: AbortSignal | null | undefined, b: AbortSignal) {
-  return a ? AbortSignal.any([a, b]) : b
 }
 
 export function ghDownloadApi() {
