@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import HOST_MODULES from './host-modules.json'
 import REMOVED_MODULES from './host-modules-removed.json'
-import { hostModulesProblem, missingHostModules } from './host-modules-check.ts'
+import { hostModulesProblem, missingHostModules, usesHostModule } from './host-modules-check.ts'
 
 const list = { web: ['web/src/lib/api'], server: ['server/log'], serverPackages: ['zod'] }
 
@@ -61,4 +61,12 @@ test('去掉过的模块记在清单旁边：现在开放着的不会还记成�
     )
   // 12 月去掉 ComfyUI、语音输入时删的那些：旧的 UI 设计、视频插件就是缺它们
   for (const k of ['shared/local-image', 'shared/moss']) assert.ok(gone.web.includes(k), k)
+})
+
+test('有没有声明要用某个模块：网页、服务端哪边写了都算；没写 hostModules 的不算', () => {
+  const styles = ['server/styles', 'web/src/components/ui/style-picker']
+  assert.equal(usesHostModule({ hostModules: { server: ['server/log', 'server/styles'] } }, styles), true)
+  assert.equal(usesHostModule({ hostModules: { web: ['web/src/components/ui/style-picker'] } }, styles), true)
+  assert.equal(usesHostModule({ hostModules: { web: ['web/src/lib/api'], server: ['zod'] } }, styles), false)
+  assert.equal(usesHostModule({}, styles), false)
 })

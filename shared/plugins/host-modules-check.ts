@@ -30,6 +30,10 @@ export function missingHostModules(m: Pick<PluginManifest, 'hostModules'>, list:
   return out
 }
 
+/** 插件有没有声明要用这几个开放模块里的任何一个（只有插件用得到的面板功能按它决定露不露面，不按插件名写死） */
+export const usesHostModule = (m: Pick<PluginManifest, 'hostModules'>, modules: string[]) =>
+  modules.some((k) => m.hostModules?.web?.includes(k) || m.hostModules?.server?.includes(k))
+
 /**
  * 缺模块时该升级谁、怎么说：
  * - 缺的里面有面板以前开放过、后来去掉的：插件是照那时的面板构建的，一定是插件旧。以前一律说「请先升级面板」，

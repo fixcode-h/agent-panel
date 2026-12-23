@@ -5,6 +5,7 @@ import { useData } from '@/lib/data'
 import { useModelCatalog } from '@/lib/model-catalog'
 import { Modal } from '@/components/ui/modal'
 import * as pp from '@/plugins/PluginParamsNav'
+import { usePlugins } from '@/plugins/registry'
 import { McpNav, mcpPage, useMcpPages } from '@/components/settings/mcp/McpNav'
 import { SaveIndicator } from '@/components/layout/Detail'
 import { StylesSettings } from '@/components/settings/StylesSettings'
@@ -25,7 +26,7 @@ import { GeneralSection } from '@/components/settings/GeneralSection'
 import { DefaultAgentSection } from '@/components/settings/DefaultAgentSection'
 import { SummarySettingsSection } from '@/components/settings/SummarySettingsSection'
 import { AgentSubNav, SettingsMainNav } from '@/components/settings/SettingsNav'
-import { cliPage, sectionOf, sectionsFor, type Section } from '@/components/settings/settings-sections'
+import { cliPage, sectionOf, sectionShown, sectionsFor, type Section } from '@/components/settings/settings-sections'
 import { generalChecks, type GeneralChecks, type GeneralDraft } from '@/components/settings/general-draft'
 import type { SettingsForm } from '@/components/settings/settings-value'
 import { useSettingsForm, type SetPart } from '@/components/settings/use-settings-form'
@@ -84,7 +85,8 @@ function SettingsBody({
   const cli = useCliDrafts({ draft, setDraft, clis, refreshClis })
   const pluginPages = pp.usePluginParamPages()
   const mcpPages = useMcpPages()
-  const SECTIONS = sectionsFor(cli.ordered, pluginPages, mcpPages)
+  const { rows: plugins } = usePlugins()
+  const SECTIONS = sectionsFor(cli.ordered, pluginPages, mcpPages).filter((s) => sectionShown(s.id, plugins))
   const catalogInfo = useModelCatalog()
 
   const checks = generalChecks(general)
