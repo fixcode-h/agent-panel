@@ -703,8 +703,12 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
       .waitFor({ timeout: 3000 })
       .catch(() => {})
     await settle(p)
-    const afterExpand = await calls()
-    const requested = afterExpand.split(',').filter((x) => x && !beforeExpand.split(',').includes(x))
+    // 逐层往下读，机器忙时深层的请求晚一点才发：等到它为止，最多 5 秒
+    let requested = []
+    for (let i = 0; i < 25 && !requested.includes('Content/Script'); i++) {
+      if (i) await p.waitForTimeout(200)
+      requested = (await calls()).split(',').filter((x) => x && !beforeExpand.split(',').includes(x))
+    }
     // 全部展开是逐层往下读的（FileTree 的 expandAll，有深度和个数上限）：之前没读过的深层目录这时也读了，
     // 而且没有撞到上限的提示。列表是虚拟滚动的，深层的行不一定都在页面里，按发出的请求认
     if (!requested.includes('Content/Script'))

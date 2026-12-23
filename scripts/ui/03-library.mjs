@@ -960,8 +960,11 @@ await runRealShard(
         .getByLabel('内容', { exact: true })
         .waitFor({ timeout: 5000 })
         .catch(() => errors.push('Skill-复制到面板：复制后没有切到面板里能改的那份'))
-      if (!(await p.getByRole('radiogroup', { name: '看哪一份' }).count()))
-        errors.push('Skill-复制到面板：复制后头部没有两份的切换')
+      // 切换条等列表重新读回来才有，比编辑框晚一步：等它出现，不能马上数
+      await p
+        .getByRole('radiogroup', { name: '看哪一份' })
+        .waitFor({ timeout: 5000 })
+        .catch(() => errors.push('Skill-复制到面板：复制后头部没有两份的切换'))
       await check(p, 'Skill-复制到面板')
       // 切回 Claude Code 那份，再「移到面板」：面板里已有同名的，先问；确认后原件没了，只剩面板里的
       await p.getByRole('radiogroup', { name: '看哪一份' }).getByRole('radio', { name: 'Claude Code' }).click()
