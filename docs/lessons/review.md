@@ -24,9 +24,9 @@ paths: shared/engine/review-loop.ts, shared/review/gate.ts, shared/review/since.
 
 ## 要不要再评看评审之后改没改过文件，不看计划换没换、改了几行
 
-- 规则：git 项目的收尾门禁拿评审那一刻的快照（`TaskStep.snapshot`）和现在比（`server/exec/review-since.ts`）：没再改就算评过，换了新计划也一样；又改了就要 `resume` 那次评审看增量，只改了注释、文档、配置值的逐个文件写 `skip`。不设行数阈值，不给「补了断言就不复看」这类例外；说不清（P4、旧记录、快照被清）按老规则看整份，读不出来要报错，都不能当成没改过。拿哪次评审比，只认跑完并交了结论的。门禁、计划里那条评审步骤（`shared/plan/review.ts`）、复看附的差异三处用同一份清单，别各算各的。
-- 起因：门禁原来只看计划步骤的状态和最近一次结论：评审通过后又改了逻辑照样放行，换一份新计划却要从头再评一遍（2026-12-23）。
-- 防线：`server/exec/review-since.test.ts`、`server/tasks/merge.test.ts`、`scripts/e2e/21-review-delta.mjs`。
+- 规则：git 项目的收尾门禁拿评审那一刻的快照（`TaskStep.snapshot`）和现在比（`server/exec/review-since.ts`）：没再改就算评过，换了新计划也一样；又改了就要 `resume` 那次评审看增量，只改了注释、文档、配置值的逐个文件写 `skip`。不设行数阈值，不给「补了断言就不复看」这类例外；说不清（P4、旧记录、快照被清）按老规则看整份，读不出来要报错，都不能当成没改过。快照在不在看 `cat-file --batch-check` 的输出，不认 git 的英文报错（报错跟着系统语言走）。拿哪次评审比，只认跑完并交了结论的；和它同时派的另一份没跑完，不能拿它顶。排除合并带进来的文件时，解冲突亲手改的要留下（提交过的看 `git show --remerge-diff`，没提交的和 `MERGE_HEAD` 比）。门禁、计划里那条评审步骤（`shared/plan/review.ts`）、复看附的差异三处用同一份清单，别各算各的。
+- 起因：门禁原来只看计划步骤的状态和最近一次结论：评审通过后又改了逻辑照样放行，换一份新计划却要从头再评一遍（2026-12-23）。同一天复查：第一版把解冲突时改的逻辑当成「合并带进来的」、把同时派的两份评审当成一份，都会没人看过就放行。
+- 防线：`server/exec/review-since.test.ts`、`server/review-gate.test.ts`、`server/tasks/merge.test.ts`、`scripts/e2e/21-review-delta.mjs`。
 
 ## 只读评审：背景由对话交，边界写成数字
 

@@ -35,15 +35,26 @@ export const reviewDone = (s: TaskStep) => s.status === 'done' && !!verdictOf(s)
 export const lastReviewed = (steps: TaskStep[], isReviewer: (agentId: string) => boolean): TaskStep | undefined =>
   codeReviews(steps, isReviewer).filter(reviewDone).at(-1)
 
-/** 免评说明点的是不是这个文件：模型会写成 ./a.ts、反斜杠，或者只写文件名 */
-function names(id: string, path: string) {
+/**
+ * 免评说明点的是哪个文件：模型会写成 ./a.ts、反斜杠、绝对路径，或者只写文件名。
+ * 只写文件名的要只对得上一个才算：写一条 index.ts 不能把每个目录里的 index.ts 都免掉
+ */
+function named(id: string, files: FileChange[]): string | undefined {
   const x = id.trim().replace(/\\/g, '/').replace(/^\.\//, '')
-  return !!x && (x === path || path.endsWith(`/${x}`))
+  if (!x) return undefined
+  const paths = files.map((f) => f.path)
+  if (paths.includes(x)) return x
+  // 绝对路径：取对得上的最长一个（根目录的 a.md 和 docs/a.md 都是它的结尾）
+  const abs = paths.filter((p) => x.endsWith(`/${p}`)).sort((a, b) => b.length - a.length)[0]
+  const tail = paths.filter((p) => p.endsWith(`/${x}`))
+  return abs ?? (tail.length === 1 ? tail[0] : undefined)
 }
 
 /** 又改了、也没写明免评原因的文件：这些要看增量 */
-export const unreviewed = (files: FileChange[], triage: TriageItem[]): FileChange[] =>
-  files.filter((f) => !triage.some((x) => x.decision === 'skip' && names(x.id, f.path)))
+export function unreviewed(files: FileChange[], triage: TriageItem[]): FileChange[] {
+  const skipped = new Set(triage.filter((x) => x.decision === 'skip').map((x) => named(x.id, files)))
+  return files.filter((f) => !skipped.has(f.path))
+}
 
 /** 退回时、计划备注里列的文件：最多几个，后面写还有几个 */
 export function fileNames(files: FileChange[], max = 8): string {

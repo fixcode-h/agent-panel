@@ -14,7 +14,7 @@ import { placedFiles } from '../attachments.ts'
 import { log } from '../log.ts'
 import { ownFiles } from '../own-changes.ts'
 import { dropSynced, peekTurnFiles } from '../turn/changes.ts'
-import { gitHead, gitRun, gitSnapshot, REVIEW_SKIP, spansNumstat } from './git.ts'
+import { diffNames, gitHead, gitRaw, gitRun, gitSnapshot, REVIEW_SKIP, spansNumstat } from './git.ts'
 
 /** 评审那一步上记的：从哪里比起 */
 export type ReviewMark = Pick<TaskStep, 'snapshot' | 'snapshotHead' | 'startedAt'>
@@ -36,12 +36,11 @@ export async function filesSinceReview(
 ): Promise<FileChange[] | null> {
   const from = mark.snapshot
   if (!from) return null
-  // 快照没有引用指着，过了很久会被 git gc 清掉：没得比，按说不清算。只认 git 明说没有这个对象，超时这类不算
-  const has = await gitRun(dir, ['cat-file', '-e', `${from}^{tree}`])
-  if (has.code !== 0) {
-    if (/Not a valid object name/i.test(has.stderr)) return null
-    throw new Error(has.stderr.trim() || '读不到上次评审时的快照')
-  }
+  // 快照没有引用指着，过了很久会被 git gc 清掉：没得比，按说不清算。只认 git 明说没有这个对象，超时这类不算。
+  // 用 --batch-check 的输出认，不看报错的话：git 的报错跟着系统语言走，中文环境里对不上英文原句就一直「稍后再试」
+  const has = await gitRaw(dir, ['cat-file', '--batch-check'], { input: Buffer.from(`${from}\n`) })
+  if (has.code !== 0) throw new Error(has.stderr.trim() || '读不到上次评审时的快照')
+  if (/ missing\s*$/.test(has.stdout.toString())) return null
   const to = await gitSnapshot(dir, placedFiles(task))
   if (!to) throw new Error('拍不了工作区快照')
   if (to === from) return []
@@ -49,9 +48,21 @@ export async function filesSinceReview(
   // 评审之后合父分支、拉代码带进来的不是它改的；它解决冲突时改到的照样算
   const since = Date.parse(mark.startedAt) || 0
   const head = mark.snapshotHead ?? ''
-  const mine = await dropSynced(dir, all, { head, endHead: await gitHead(dir), from, to, since })
+  const synced = await dropSynced(dir, all, { head, endHead: await gitHead(dir), from, to, since })
+  const mine = await dropMerging(dir, synced, to)
   const allowed = await touched(dir, task, mark)
   return allowed ? mine.filter((f) => allowed.has(f.path)) : mine
+}
+
+/**
+ * 合父分支有冲突、解完只 add 了还没提交：HEAD 没动，合进来的文件全摆在工作区里（dropSynced 认不出来）。
+ * 和要合进来的那边一样的不是它改的，不然一次合并能列出几百个别人的文件要它评
+ */
+async function dropMerging(dir: string, files: FileChange[], to: string): Promise<FileChange[]> {
+  const theirs = files.length ? await gitRun(dir, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']) : undefined
+  if (theirs?.code !== 0) return files
+  const differ = await diffNames(dir, theirs.stdout.trim(), to)
+  return differ ? files.filter((f) => differ.has(f.path)) : files
 }
 
 /**

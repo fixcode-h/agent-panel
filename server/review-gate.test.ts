@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { PlanStep, TaskStep } from '../shared/schema.ts'
 import { applyPlan } from '../shared/plan/index.ts'
 import { overrideInput, reviewGate, triageInput } from '../shared/review/gate.ts'
+import { unreviewed } from '../shared/review/since.ts'
 
 const REVIEWER = 'a-reviewer'
 const isReviewer = (id: string) => id === REVIEWER
@@ -243,7 +244,7 @@ test('评审门禁：知道评审之后改没改过时，没再改就算数、�
   const never = reviewGate([base], isReviewer, [], t, undefined, on([], false))
   assert.match(never.ok === false ? never.text : '', /计划里缺少评审步骤/)
   // 又改了：写了处置也不行，点名文件、给出接着哪一次；后来那次评审没交结论，不算看过
-  const lost = sub({ title: '评审二', status: 'failed' })
+  const lost = sub({ title: '评审二', status: 'failed', startedAt: new Date(5).toISOString() })
   const r = reviewGate([base, lost], isReviewer, planDone, t, undefined, on([file]))
   assert.ok(!r.ok)
   assert.match(r.text, /「评审一」之后又改了 1 个文件.*「评审二」没有交结论.*shared\/a\.ts（\+3 -1）/)
@@ -260,6 +261,31 @@ test('评审门禁：知道评审之后改没改过时，没再改就算数、�
   // 复核方案的评审没看代码，不能当成代码评过了
   const plan = sub({ ...passed, title: '看方案', params: { target: '方案或结论' } })
   assert.match(said(reviewGate([plan], isReviewer, planDone) as { text: string }), /还没有真的派过「评审」/)
+})
+
+test('评审门禁：同时派的两份评审各看各的部分，一份没跑完不能拿另一份顶', () => {
+  const base = sub({ ...passed, title: '评审前端' })
+  const beside = sub({ title: '评审服务端', status: 'failed' })
+  const after = { base, files: [], planned: true }
+  const r = reviewGate([base, beside], isReviewer, planDone, [], undefined, after)
+  assert.match(r.ok === false ? r.text : '', /「评审服务端」没有正常结束/)
+  // 做完之后又派的那次没跑完、代码也没再改：前一次照样算数
+  const later = { ...beside, startedAt: new Date(5).toISOString() }
+  assert.equal(reviewGate([base, later], isReviewer, planDone, [], undefined, after).ok, true)
+})
+
+test('评审门禁：免评说明点到哪个文件要认得准，只写文件名又有重名的不算', () => {
+  const file = (path: string) => ({ path, add: 1, del: 0 })
+  const left = (paths: string[], ...ids: string[]) =>
+    unreviewed(
+      paths.map(file),
+      ids.map((id) => ({ id, decision: 'skip' as const, reason: '只改了注释里的一个错别字' })),
+    ).map((f) => f.path)
+  const both = ['web/index.ts', 'server/index.ts']
+  assert.deepEqual(left(both, 'index.ts'), both, '写一条 index.ts 不能把两个都免掉')
+  assert.deepEqual(left(both, '.\\server\\index.ts'), ['web/index.ts'])
+  assert.deepEqual(left(['docs/a.md', 'a.md'], 'F:/proj/docs/a.md'), ['a.md'], '绝对路径也认')
+  assert.deepEqual(left(['docs/b.md'], 'b.md'), [])
 })
 
 test('评审门禁：拦下时一并给出显式放行通道，但不能自己判「问题不大」', () => {

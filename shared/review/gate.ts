@@ -164,8 +164,11 @@ function changedOwed(
   after: AfterReview,
 ): WrapOwed | undefined {
   const last = codeReviews(steps, isReviewer).at(-1)
-  if (last && (last.status === 'running' || last.status === 'pending')) return reviewOwed(steps, isReviewer, triage)
   const { base } = after
+  const open = last && (last.status === 'running' || last.status === 'pending')
+  // 和上次评审同时派的另一份没跑完、没交结论：两份各看各的部分，跑完的那份代替不了它
+  const beside = last && last !== base && !!base.endedAt && last.startedAt < base.endedAt
+  if (open || beside) return reviewOwed(steps, isReviewer, triage)
   const files = unreviewed(after.files, triage)
   if (!files.length) return triageOwed(base, triage)
   const failed = last && last.id !== base.id ? `（后来派的「${last.title}」没有交结论，不算看过）` : ''

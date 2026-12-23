@@ -64,6 +64,39 @@ test('评审之后提交自己的改动不算又改了；合父分支带进来�
   assert.deepEqual(names(await filesSinceReview(dir, task(own), m)), ['mine.ts', '新文件.ts'])
 })
 
+test('合父分支有冲突：亲手解的那个文件要再看，自动合上的不用；解完没提交也一样', async (t) => {
+  const dir = project()
+  const long = (head: string, tail: string) => `${head}\n${'x\n'.repeat(20)}${tail}\n`
+  put(dir, 'mine.ts', 'export const a = 1\n')
+  put(dir, 'both.ts', long('1', '1'))
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-qm', '起点')
+  const up = `${dir}-up`
+  git(dir, 'worktree', 'add', '-q', '-b', 'up', up)
+  t.after(() => git(dir, 'worktree', 'remove', '--force', up))
+  put(up, 'mine.ts', 'export const a = 3\n')
+  put(up, 'both.ts', long('父', '1'))
+  put(up, 'theirs.ts', 'export const t = 1\n')
+  git(up, 'add', '-A')
+  git(up, 'commit', '-qm', '别人的提交')
+  // 评审之前自己提交过：评审那一刻工作区是干净的，只能从合并提交里认出它解了哪个文件
+  put(dir, 'mine.ts', 'export const a = 2\n')
+  put(dir, 'both.ts', long('1', '子'))
+  git(dir, 'add', '-A')
+  // reflog 的时间只到秒：这次提交往前放，免得和评审挤在同一秒里被当成评审之后的
+  process.env.GIT_COMMITTER_DATE = '2026-01-01T00:00:00Z'
+  git(dir, 'commit', '-qm', '子对话的改动')
+  delete process.env.GIT_COMMITTER_DATE
+  const m = await mark(dir)
+  assert.throws(() => git(dir, 'merge', '-q', '--no-edit', 'up'), '有冲突')
+  put(dir, 'mine.ts', 'export const a = 2 + 3\n')
+  git(dir, 'add', '-A')
+  const merging = names(await filesSinceReview(dir, task(own), m))
+  assert.ok(merging?.includes('mine.ts') && !merging.includes('theirs.ts'), '还没提交：合进来的别人的文件不算')
+  git(dir, 'commit', '-qm', '解冲突')
+  assert.deepEqual(names(await filesSinceReview(dir, task(own), m)), ['mine.ts'])
+})
+
 test('共用目录只认这个对话碰过的；合回过之后只看合回以后碰过的；复看的差异按同一份清单取', async () => {
   const dir = project()
   put(dir, 'a.ts', '1\n')

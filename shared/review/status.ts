@@ -1,4 +1,6 @@
-import type { Agent, Task } from '../schema.ts'
+import type { Agent, Task, TaskMessage, ToolUse } from '../schema.ts'
+import { panelToolIn } from '../panel-tools.ts'
+import { needsFix } from '../plan/index.ts'
 import { editedSince } from './edited-since.ts'
 import { reviewerCheck } from './reviewer.ts'
 import { codeReviews, lastReviewed, reviewDone } from './since.ts'
@@ -15,6 +17,17 @@ import { codeReviews, lastReviewed, reviewDone } from './since.ts'
  */
 export type ReviewStatus = 'none' | 'pending' | 'settled'
 
+/**
+ * 派评审的那条消息里，派完之后又改了文件：几次工具调用中间没说话就都在一条消息里，消息只记开头的时间，
+ * 只按时间看（editedSince）会把评审之后改的当成之前改的
+ */
+function editedAfterSpawn(messages: Pick<TaskMessage, 'role' | 'at' | 'tools'>[], startedAt: string): boolean {
+  const spawns = (x: ToolUse) => panelToolIn(`${x.name ?? ''} ${x.label}`) === 'spawn_agents'
+  const from = messages.filter((m) => m.role === 'agent' && m.at <= startedAt && m.tools.some(spawns))
+  const tools = from.at(-1)?.tools ?? []
+  return tools.slice(tools.findIndex(spawns) + 1).some((x) => x.kind === 'edit')
+}
+
 export function childReviewStatus(
   task: Pick<Task, 'parentTaskId' | 'plans' | 'steps' | 'changes' | 'worktree'> & Partial<Pick<Task, 'messages'>>,
   agents: Pick<Agent, 'id' | 'name' | 'origin'>[],
@@ -25,16 +38,20 @@ export function childReviewStatus(
   const last = codeReviews(task.steps, isReviewer).at(-1)
   // 取最后一份计划，不管它是不是已经整份做完：评审步骤标完成后计划可能刚好全部做完
   const plan = task.plans?.at(-1)
+  const planned = (plan?.steps ?? []).filter((s) => s.review)
   const seen = lastReviewed(task.steps, isReviewer)
+  const messages = task.messages ?? []
   if (
     plan &&
     seen &&
     seen === last &&
     plan.createdAt > seen.endedAt &&
-    !editedSince(task.messages ?? [], seen.startedAt)
+    // 收尾门禁查出又改了、把这一步退回来的（用命令改的文件只有它认得出）
+    !planned.some(needsFix) &&
+    !editedSince(messages, seen.startedAt) &&
+    !editedAfterSpawn(messages, seen.startedAt)
   )
     return 'settled'
-  const planned = (plan?.steps ?? []).filter((s) => s.review)
   if (planned.length) {
     if (planned.some((s) => s.status !== 'done')) return 'pending'
     return last && reviewDone(last) ? 'settled' : 'pending'
