@@ -8,12 +8,16 @@ import path from 'node:path'
 import test from 'node:test'
 import type { Project, Task } from '../../shared/schema.ts'
 import type { TasksScope } from './scope.ts'
+import type { SettleCtx } from './run-settle.ts'
 import { createWorktree, git, project, removeWorktree, tid } from '../exec/worktree-test-kit.ts'
 
 const { createFlowRuns } = await import('./flow-runs.ts')
 const { integrateBranch } = await import('../exec/worktree-integrate.ts')
 const { newTask } = await import('../../shared/task.ts')
 const { FlowRun } = await import('../../shared/tasks/flow-schema.ts')
+const { AgentInput, Workflow } = await import('../../shared/schema.ts')
+const { failRun } = await import('./run-settle.ts')
+const { runEngineTurn } = await import('../../shared/engine/index.ts')
 
 test('合回运行：目录停在分离 HEAD 时不合也不删，收进分支以后照常合回', async () => {
   const repo = project()
@@ -56,4 +60,67 @@ test('合回运行：目录停在分离 HEAD 时不合也不删，收进分支�
   assert.equal((await host.finish(id, 'merge')).ok, true)
   assert.ok(existsSync(path.join(repo, 'work.txt')), '改动合回了')
   assert.equal(existsSync(worktree.path), false)
+})
+
+test('运行失败、点继续又失败：每次都给父对话写信；停在同一次失败上不重写', async () => {
+  const at = '2026-01-01T00:00:00.000Z'
+  const w = Workflow.parse({
+    id: 'wf',
+    name: '规范',
+    createdAt: at,
+    updatedAt: at,
+    mainAgentId: 'm',
+    flows: [
+      {
+        id: 'main',
+        name: '主流程',
+        nodes: [{ id: 'impl', title: '实现', agentId: 'm', instructions: '实现。' }],
+        edges: [
+          { id: 'e1', from: 'start', to: 'impl' },
+          { id: 'e2', from: 'impl', to: 'end' },
+        ],
+      },
+    ],
+  })
+  const conv = (id: string, wf?: typeof w) =>
+    ({ ...newTask({ projectId: 'p1', mode: 'workflow', prompt: id } as never, wf, at, id), id }) as Task
+  const owner = conv('owner')
+  const run: Task = { ...conv('run', w), flowRun: FlowRun.parse({ owner: 'owner' }) }
+  const tasks = new Map([owner, run].map((x) => [x.id, x]))
+  const letters: string[] = []
+  const sc = {
+    live: new Map(),
+    store: { get: async (x: string) => tasks.get(x) ?? null, update: async (_: string, next: Task) => next },
+    wakeTask: async (_owner: string, _run: Task, body: string) => void letters.push(body),
+  } as unknown as TasksScope
+  const { afterTurn } = createFlowRuns(sc)
+  let n = 0
+  const turn = (error: string) =>
+    runEngineTurn({
+      task: run,
+      agents: [{ ...AgentInput.parse({ name: '开发' }), id: 'm', createdAt: at, updatedAt: at }],
+      workflows: [w],
+      workflow: w,
+      prompt: 'run',
+      changed: () => {},
+      newId: () => `id${++n}`,
+      runAgent: async () => ({ ok: false, error }),
+    })
+
+  for (const error of ['接口连不上', '额度用完了']) {
+    await turn(error)
+    assert.equal(run.flowRun?.phase, 'failed')
+    await afterTurn(run)
+    await afterTurn(run)
+  }
+  // 点继续时还没走进流程图就出错（目录建不回来）：也是新的一次失败
+  failRun(
+    { entry: { task: run }, task: run, prewarm: false, before: 'failed' } as unknown as SettleCtx,
+    new Error('目录没了'),
+  )
+  await afterTurn(run)
+  assert.deepEqual(
+    letters.map((x) => /「实现」执行失败|目录没了/.exec(x)?.[0]),
+    ['「实现」执行失败', '「实现」执行失败', '目录没了'],
+  )
 })
