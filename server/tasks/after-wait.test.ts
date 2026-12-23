@@ -343,7 +343,7 @@ test('等额度恢复：读设置、查用量的时候用户自己接手了，�
 
   // 用户自己换了模型，还没发
   const picked = await failed()
-  const own = await run(picked.id, async () => void (await seed.updateMeta(picked.id, { model: 'mine' })))
+  const own = await run(picked.id, async () => void (await seed.edit(picked.id, { model: 'mine' })))
   assert.equal(own.model, 'mine')
   assert.equal(resumed.length, 1, '用户接手的都没有替他继续')
 })

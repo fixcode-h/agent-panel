@@ -24,7 +24,7 @@ paths: shared/schema.ts, shared/task.ts, shared/data.ts, shared/settings.ts, ser
 
 ## 清掉任务上的字段写 undefined，不用 delete
 
-- 规则：要清掉 Task 上的可选字段（`wrapRequest`、`rewind` 这类）时写 `x.field = undefined`，不要 `delete x.field`：只改几个字段的写法（`store.updateMeta`、不带 `messages` 的 `store.update`）是把传入的字段盖上去，删掉的键盖不掉旧值，落盘后还是原样。带完整对话的整份写回会把少了的键一起清掉，但写的时候往往看不出最后走哪条，统一写 undefined。由 `scripts/rules-check.mjs` 拦（确实不是 Task 的对象在行尾写 `delete-ok: 原因`）。
+- 规则：要清掉 Task 上的可选字段（`wrapRequest`、`rewind` 这类）时写 `x.field = undefined`，不要 `delete x.field`：只改几个字段的写法（`store.edit`、不带 `messages` 的 `store.update`）是把传入的字段盖上去，删掉的键盖不掉旧值，落盘后还是原样。带完整对话的整份写回会把少了的键一起清掉，但写的时候往往看不出最后走哪条，统一写 undefined。由 `scripts/rules-check.mjs` 拦（确实不是 Task 的对象在行尾写 `delete-ok: 原因`）。
 - 起因：2026-10-24 用户导出的对话里 7 个已完成的子对话都挂着 `wrapRequest: merging`；叫醒后 submit_merge 一直被拒「父对话正在合并你的分支」（真实 Pi 复现）。
 - 防线：`scripts/real-cli/pi-handoff.mjs` 的「叫醒后再请求收尾」；规则检查第 6 条。
 

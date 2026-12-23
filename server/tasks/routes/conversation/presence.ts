@@ -33,7 +33,7 @@ export function presenceRoutes(s: TasksScope): Hono {
       if (entry) {
         entry.task.turnSeenAt = turnSeenAt
         entry.rev++
-      } else await s.store.updateMeta(id, { turnSeenAt }, { keepUpdatedAt: true })
+      } else await s.store.edit(id, { turnSeenAt }, { keepUpdatedAt: true })
       // 看过之后不再因为未读一直留着 CLI：如果已经没人在看，现在就开始算宽限期
       rescheduleIfUnwatched(id)
       return c.json({ turnSeenAt } satisfies TaskSeenResult)

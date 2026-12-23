@@ -12,8 +12,9 @@ import { createMessagesStates } from './messages-state.ts'
 import { type MessagesFileState, sameOnDisk, stateFromRead, writeMessagesFile } from './messages-write.ts'
 import { MSG_JSONL, MSG_LEGACY, readMessagesFile, statMessagesFile } from './messages-file.ts'
 import { oldMessagesNotice } from './messages-old.ts'
-import { createHeld, currentOf, mergeInto, missingFrom } from './held.ts'
+import { createHeld, currentOf, mergeInto } from './held.ts'
 import { taskMark, type TaskMark } from './task-mark.ts'
+import { createTaskWrites } from './store-write.ts'
 import { archiveBadMeta, rebuildMeta } from './rebuild-meta.ts'
 
 /**
@@ -484,6 +485,18 @@ export function createTaskStore() {
     if (bad.length) throw new Error(bad.map((r) => String((r.reason as Error)?.message ?? r.reason)).join('; '))
   }
 
+  const writes = createTaskWrites({
+    held,
+    loaded: () => metas,
+    all,
+    getFull,
+    isDigest: (messages) => digests.has(messages),
+    note,
+    persist,
+    persistMeta: (t) => queueWrite(t, writeFull),
+    changed,
+  })
+
   return {
     diskSizes,
     flushAll,
@@ -581,71 +594,8 @@ export function createTaskStore() {
     },
     /** 放弃卡住的执行：内存里换成一份拷贝，那一轮手里的对象之后怎么改、怎么写回都不再算数（见 held.ts 的 retire） */
     detach: (task: Task): Task => held.retire(task),
-    /**
-     * 写回：把改动合进内存里那一份，返回的也是它。
-     * keepUpdatedAt：保留原来的列表时间（预热收尾这类）。
-     * now：对话消息立即写，不走 400ms 合并窗口——关键节点（节点开始/结束、提问、任务结束/失败/停止）
-     * 用它，面板被强杀时不会丢最后一段内容；流式输出途中的中间态仍然合并写
-     */
-    async update(
-      id: string,
-      input: TaskData & { updatedAt?: string },
-      opts?: { keepUpdatedAt?: boolean; now?: boolean },
-    ) {
-      // 放弃了的执行（见 held.ts 的 retire）又写回来：新的一轮可能已经开了，不认
-      if (held.isRetired(input)) {
-        log.warn('task', '已经放弃的执行又写回，忽略', { task: id })
-        return held.peek(id) ?? null
-      }
-      const map = metas ?? (await all())
-      // 调用方给了完整对话（执行中的落盘都是）就不用再读旧的：读过的对话只留十几个（见 held.ts），
-      // 同时在跑的对话一多（父对话派出十几个子对话），每次落盘都会把别人挤出去、自己又从磁盘重读一遍对话，
-      // 读文件 + 校验几 MB 的 JSON 一秒几十次，事件循环被占满，整个面板跟着卡
-      const brief = Array.isArray(input.messages) && digests.has(input.messages)
-      if (brief || !Array.isArray(input.messages)) await getFull(id)
-      const old = map.get(id)
-      if (!old) return null
-      // 默认用现在的时间；预热收尾这类要保留原来的列表时间时，用调用方给的值
-      const updatedAt = opts?.keepUpdatedAt ? (input.updatedAt ?? old.updatedAt) : new Date().toISOString()
-      const cur = held.peek(id)
-      const item = cur ?? ({ ...input } as Task)
-      if (cur && brief)
-        mergeInto(cur, { ...input, messages: [...cur.messages, ...missingFrom(cur.messages, input.messages)] })
-      else if (cur && Array.isArray(input.messages)) mergeInto(cur, input)
-      else if (cur) Object.assign(cur, input)
-      const createdAt = item.createdAt ?? old.createdAt
-      Object.assign(item, { id, projectId: old.projectId, createdAt, updatedAt })
-      const mark = note(map, old, item)
-      held.put(item)
-      await persist(item, opts)
-      changed(mark, item)
-      return item
-    },
-    /**
-     * 只改任务本身的几个字段，不读也不写对话文件。
-     *
-     * 打开对话页（`/seen`）这类请求每次都要改一个小字段：走 `update` 要么把几 MB 的对话读一遍再校验
-     * （实测 2MB / 611 条要 91–133ms），要么调用方传一份不完整的 messages 进来、把对话文件覆盖掉。
-     * patch 里不允许带 messages：对话只能经 `update` / 执行器落盘那条路写。
-     */
-    async updateMeta(
-      id: string,
-      patch: Partial<Omit<TaskData, 'messages'>> & { updatedAt?: string },
-      opts?: { keepUpdatedAt?: boolean },
-    ) {
-      const map = await all()
-      const old = map.get(id)
-      if (!old) return null
-      const updatedAt = opts?.keepUpdatedAt ? (patch.updatedAt ?? old.updatedAt) : new Date().toISOString()
-      const item = { ...old, ...patch, id, projectId: old.projectId, updatedAt } as Task
-      const mark = note(map, old, item)
-      // 内存里还留着这份对话（刚读过、正在执行、别处正拿着）时一起改：不然下一次落盘或推送会把旧值带回去
-      const hit = held.peek(id)
-      if (hit) Object.assign(hit, patch, { updatedAt })
-      await queueWrite(item, writeFull)
-      changed(mark, item)
-      return item
-    },
+    // edit（只提交改动，新代码用它）、update（整份写回）：见 store-write.ts
+    ...writes,
     async remove(id: string) {
       const map = await all()
       const meta = map.get(id)

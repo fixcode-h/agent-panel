@@ -88,7 +88,7 @@ test('父对话申请编译的时候给子对话改了名：编译记录记上�
       live: r.live,
       deps: { projects: { get: async () => null } },
       taskDir: async () => {
-        await r.store.updateMeta(kid.id, { title: '用户改的名字', pinned: true })
+        await r.store.edit(kid.id, { title: '用户改的名字', pinned: true })
         return '/tmp'
       },
       background: { occupants: () => [], start: () => ({ ok: true, id: 'job-1' }) },
@@ -125,7 +125,7 @@ test('放弃之前就取出了对话、放弃之后才占执行位：接着现�
   const { value: entry } = r.reserve(early)
   Object.assign(entry.task, { status: 'running', working: true })
   await r.abandon(entry)
-  await r.store.updateMeta(tk.id, { title: '用户改的名字' })
+  await r.store.edit(tk.id, { title: '用户改的名字' })
   const { value: next } = r.reserve(early)
   assert.equal(next.task, await r.get(tk.id))
   assert.equal(next.task.title, '用户改的名字')
