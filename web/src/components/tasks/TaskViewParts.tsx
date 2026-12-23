@@ -10,7 +10,7 @@ import { type ChildWait } from '@shared/task'
 import { helperRunning } from '@shared/tasks/helpers'
 import { api } from '@/lib/api'
 import { useNow } from '@/lib/useNow'
-import { apiQueueWait, fmtDuration, tpsNow } from '@/lib/tasks'
+import { apiQueueWait, fmtDuration, rowTps } from '@/lib/tasks'
 import { useData } from '@/lib/data'
 import { cn } from '@/lib/utils'
 import { ConfirmDialog } from '@/components/ui/dialog'
@@ -363,7 +363,7 @@ export function RunPhase({
   // 对话派出的子任务还没做完：对话停在这里等它们，结果交回后接着回复
   const helpers = task.steps.filter((s) => helperRunning(s) && s.parentId === '@chat')
   // 这一行确实在出 token（同一行右边显示着速度）：就不是「还没开始」，不能标成在排队
-  const streaming = tpsNow(task, agentIds?.every(Boolean) ? agentIds : undefined) > 0
+  const streaming = rowTps(task, agentIds) > 0
   // API 设置的并发上限满了：这一轮排着队，前面的对话或子任务释放了才开始（输入框照样是停止按钮）。
   // 只看「开跑前就排着」的标记：让出名额后拿回的（等子任务、等下一句）这一轮已经跑起来了，
   // 它排的是「交回结果的那一句」而不是「这一轮」，写成排队会和右边的实时速度自相矛盾

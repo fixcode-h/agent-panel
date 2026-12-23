@@ -194,15 +194,21 @@ export function DecisionLine({ m, task }: { m: TaskMessage; task: GrantTask }) {
     <div
       data-grant-decision=""
       title={m.text}
-      className="flex min-h-7 min-w-0 items-center gap-2 py-1 pr-1 pl-2 text-footnote"
+      // 窄的时候（手机、英文界面）标签和撤销换到下一行：挤在一行时先没的是「允许 / 拒绝了什么」，撤销还会被推出屏幕
+      className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 py-1 pr-1 pl-2 text-footnote"
     >
-      <GrantIcon denied={g.denied} className="h-3.5 w-3.5" />
-      <span className="shrink-0 text-fg">{g.denied ? t('你拒绝了') : t('你允许了')}</span>
-      {/* 请求标题多是问句（「运行自建工具「x」？」）：记成结果时去掉问号 */}
-      <span className="min-w-0 truncate text-muted">{g.title.replace(/[？?]\s*$/, '')}</span>
-      {g.always && <RuleChip>{t('本对话不再询问')}</RuleChip>}
-      <span className="flex-1" />
-      {g.always && <RevokeButton task={task} rule={g.rule} label={t('撤销')} />}
+      <span className={cn('flex min-w-0 shrink items-center gap-2', g.always && 'basis-64 grow')}>
+        <GrantIcon denied={g.denied} className="h-3.5 w-3.5" />
+        <span className="shrink-0 text-fg">{g.denied ? t('你拒绝了') : t('你允许了')}</span>
+        {/* 请求标题多是问句（「运行自建工具「x」？」）：记成结果时去掉问号 */}
+        <span className="min-w-0 truncate text-muted">{g.title.replace(/[？?]\s*$/, '')}</span>
+      </span>
+      {g.always && (
+        <span className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-x-2">
+          <RuleChip>{t('本对话不再询问')}</RuleChip>
+          <RevokeButton task={task} rule={g.rule} label={t('撤销')} />
+        </span>
+      )}
     </div>
   )
 }

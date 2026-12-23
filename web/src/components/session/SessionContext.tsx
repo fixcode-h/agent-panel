@@ -74,8 +74,8 @@ export function useSessionContext(task: Task) {
   // 最大的几条工具结果：细分里它们都算在「消息」里，单列出来用户才看得出是谁在占（见 shared/context-big-results.ts）
   const curAgent = cur?.agentId
   const big = useMemo(
-    () => (curAgent !== undefined ? bigToolResults(task.messages, curAgent) : []),
-    [task.messages, curAgent],
+    () => (curAgent !== undefined ? bigToolResults(task.messages, curAgent, task.mode !== 'workflow') : []),
+    [task.messages, curAgent, task.mode],
   )
   return { cur, agent, cli, def, info, data, big }
 }
