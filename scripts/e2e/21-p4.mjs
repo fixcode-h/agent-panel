@@ -1,96 +1,14 @@
 /**
- * 端到端测试分片：P4 项目。用真的 p4d（server/vcs/fixtures/real-p4.ts：临时目录、只听 127.0.0.1，用完删掉），
- * 假 CLI 照真的 Claude Code / Codex 那样改文件（scripts/fake-cli/edits.mjs：先问钩子，只读的写不动）。
+ * 端到端测试分片：P4 项目。真的 p4d 和假 CLI 怎么搭见 ./p4-project.mjs；每轮改动的卡片和撤销在 22-p4-turns.mjs。
  *
  * 本机没有 p4d 时整片跳过、汇总里写明没测；要测：npm run test:p4 -- --install。
  * 和其他分片并行跑：每个分片自己有临时数据目录、假 CLI 日志、端口和服务（见 harness.mjs），互不影响。
  */
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
-import path from 'node:path'
-import { runShard, skipShard } from './harness.mjs'
-import { noP4, startP4Sample } from '../../server/vcs/fixtures/real-p4.ts'
+import { runP4Shard } from './p4-project.mjs'
 
-const NAME = 'P4 项目'
-if (noP4) skipShard(NAME, noP4)
-
-// 本机自己的 P4 设置（P4PORT、P4CLIENT……）不能带进服务：只连这里起的
-for (const k of Object.keys(process.env)) if (/^P4/i.test(k)) delete process.env[k]
-const { p4, me, mate, project: dir } = await startP4Sample()
-const { PATH, P4CONFIG, P4ENVIRO, P4TICKETS } = p4.env
-const env = {
-  ...{ PATH, P4CONFIG, P4ENVIRO, P4TICKETS },
-  // 只让 EDITS 改文件：假 CLI 平时顺手写的那个文件不经过钩子
-  FAKE_NO_OUTPUT_FILE: '1',
-  // 服务器不回话时一条 p4 最多等这么久（平时一分钟）
-  AGENT_PANEL_VCS_TIMEOUT_MS: '5000',
-}
-
-const run = async (api) => {
-  const {
-    call,
-    calls,
-    waitDone,
-    waitFor,
-    waitTask,
-    step,
-    putSettings,
-    createAgents,
-    createWorkflow,
-    log,
-    readLog,
-    tmp,
-  } = api
-  await putSettings()
-  // 工具后的钩子、Codex 的钩子都按 CLI 版本装：假 CLI 默认报 0.0.1，这里报一个两家都够的
-  writeFileSync(`${log}.ver`, '2.1.300')
-  await call('GET', '/clis?refresh=1')
-  const { A, B, C } = await createAgents()
-  const { wf } = await createWorkflow(A, B, C)
-  const project = await call('POST', '/projects', {
-    name: 'P4 项目',
-    description: '',
-    path: dir,
-    categoryId: '',
-    workflowId: wf.id,
-    childIsolation: 'claim',
-  })
-
-  let seq = 0
-  /** 写一份清单，返回任务里的标记和取结果的函数 */
-  const script = (steps, merge) => {
-    const file = path.join(tmp, `edits-${++seq}.json`)
-    writeFileSync(file, JSON.stringify({ steps, merge }))
-    return {
-      mark: `EDITS(${file})`,
-      did: () => readLog(`${log}.did`).filter((x) => x.script === path.basename(file)),
-    }
-  }
-  /** 开一个对话（或在 id 这个对话里接着说），让它照 steps 做，等这一轮结束 */
-  const turn = async (label, steps, { cli = 'claude', id } = {}) => {
-    const s = script(steps)
-    const text = `${label} ${s.mark}`
-    if (id) await call('POST', `/tasks/${id}/messages`, { text })
-    else {
-      const base = { projectId: project.id, mode: 'chat', agentId: '', cli, askUser: false }
-      id = (await call('POST', '/tasks', { ...base, prompt: text })).id
-    }
-    const t = await waitDone(id, 60000)
-    const did = s.did()
-    assert.equal(did.length, steps.length, `${label}：${steps.length} 步都做了 ${JSON.stringify(did)}`)
-    return { t, id, did }
-  }
-  const say = (x) => JSON.stringify(x)
-  const allOk = (did) =>
-    assert.deepEqual(
-      did.filter((x) => x.error || x.deny),
-      [],
-      say(did),
-    )
-  /** 第 i 步里钩子补给模型的话；改 Lua、C++ 时一起带来的代码规范全文去掉 */
-  const notes = (did, i = 0) => did[i].notes.join('\n').replace(/<skill [\s\S]*<\/skill>/, '')
-  /** 两段用例之间把工作区收拾干净：没提交的改动全部还原，新加的文件删掉 */
-  const clean = () => me.p4(['revert', '-w', '//...'])
+await runP4Shard('P4 项目', async (api) => {
+  const { call, calls, waitFor, waitTask, step, p4, me, mate, project, script, turn, say, allOk, notes, clean } = api
   const split = (descriptions, files) => ({ panel: 'p4_split_changelists', args: { descriptions, files } })
   const descOf = (cl) => /^Description:\s+(.*)/m.exec(me.must(['change', '-o', cl]))[1]
 
@@ -301,13 +219,14 @@ const run = async (api) => {
     const last = done.plans.at(-1).steps.at(-1)
     assert.deepEqual([last.wrapUp, last.status], ['p4', 'done'], say(last))
   }
-  // 从头到尾只有上面用户点名的那几条更新、提交：面板自己从不 sync、submit
-  const ran = p4.calls().map((c) => c.find((v) => !v.startsWith('-')))
+  // 从头到尾只有上面用户点名的那几条更新、提交：面板自己从不 sync、submit；reconcile 只问不改（-n，收尾时看命令改了哪些文件）
+  const ran = p4
+    .calls()
+    .filter((c) => !c.includes('-n'))
+    .map((c) => c.find((v) => !v.startsWith('-')))
   assert.deepEqual(
     ran.filter((c) => ['sync', 'submit', 'reconcile'].includes(c)),
     ['submit', 'sync', 'submit'],
   )
   step('子对话在 P4 项目里收尾：评审看得到差异，按类型分进自己的 changelist，父对话验收后完成')
-}
-
-await runShard(NAME, run, { env })
+})

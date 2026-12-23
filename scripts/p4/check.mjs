@@ -117,10 +117,10 @@ const node = (what, list) => {
   const r = spawnSync(process.execPath, list, { cwd: root, stdio: 'inherit' })
   return { what, ok: r.status === 0 }
 }
-const tests = ['server/vcs/real-p4.test.ts', 'server/vcs/fake-p4.test.ts']
+const tests = ['server/vcs/real-p4.test.ts', 'server/vcs/fake-p4.test.ts', 'server/turn/keep/keep-p4.test.ts']
 const done = [
   node('单测', ['node_modules/tsx/dist/cli.mjs', '--test', '--test-reporter=spec', ...tests]),
-  node('端到端', ['scripts/e2e.mjs', '21-p4']),
+  node('端到端', ['scripts/e2e.mjs', '21-p4', '22-p4-turns']),
 ]
 const bad = done.filter((x) => !x.ok).map((x) => x.what)
 const text = `${done.map((x) => `${x.what}：${x.ok ? '通过' : '没过'}`).join('；')}（p4d ${p4Version}）`
