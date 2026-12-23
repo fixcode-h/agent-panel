@@ -33,6 +33,36 @@
     },
     {
       "vendor": "anthropic",
+      "id": "claude-opus-5-6",
+      "label": "Claude Opus 5.6",
+      "type": "opus",
+      "version": "5.6",
+      "protocols": ["anthropic"],
+      "context": 1000000,
+      "maxOutput": 128000,
+      "images": true,
+      "tier": "high",
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "defaultEffort": "medium",
+      "source": "https://platform.claude.com/docs/en/about-claude/models/overview"
+    },
+    {
+      "vendor": "anthropic",
+      "id": "claude-sonnet-5-6",
+      "label": "Claude Sonnet 5.6",
+      "type": "sonnet",
+      "version": "5.6",
+      "protocols": ["anthropic"],
+      "context": 1000000,
+      "maxOutput": 128000,
+      "images": true,
+      "tier": "medium",
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "defaultEffort": "medium",
+      "source": "https://platform.claude.com/docs/en/about-claude/models/overview"
+    },
+    {
+      "vendor": "anthropic",
       "id": "claude-opus-5-5",
       "label": "Claude Opus 5.5",
       "type": "opus",
@@ -165,6 +195,21 @@
       "efforts": [],
       "defaultEffort": "",
       "source": "https://platform.claude.com/docs/en/about-claude/models/overview"
+    },
+    {
+      "vendor": "openai",
+      "id": "gpt-6.3-astra",
+      "label": "GPT-6.3 Astra",
+      "type": "astra",
+      "version": "6.3",
+      "protocols": ["openai-chat", "openai-responses"],
+      "context": 1050000,
+      "maxOutput": 128000,
+      "images": true,
+      "tier": "high",
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "defaultEffort": "high",
+      "source": "https://developers.openai.com/api/docs/models/gpt-6.3-astra"
     },
     {
       "vendor": "openai",
@@ -309,6 +354,21 @@
       "tier": "low",
       "efforts": ["low", "medium", "high", "xhigh", "max"],
       "defaultEffort": "low"
+    },
+    {
+      "vendor": "openai",
+      "id": "gpt-5.5",
+      "label": "GPT-5.5",
+      "type": "general",
+      "version": "5.5",
+      "protocols": ["openai-chat", "openai-responses"],
+      "context": 1050000,
+      "maxOutput": 128000,
+      "images": true,
+      "tier": "medium",
+      "efforts": ["low", "medium", "high", "xhigh"],
+      "defaultEffort": "medium",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.5"
     },
     {
       "vendor": "deepseek",

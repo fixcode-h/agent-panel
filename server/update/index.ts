@@ -1,9 +1,10 @@
 import { Hono } from 'hono'
 import { spawn } from 'node:child_process'
-import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, existsSync, readFileSync } from 'node:fs'
-import { chmod, cp, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { appContract } from '../../shared/api-contract/app.ts'
 import { CACHE_DIR } from '../store.ts'
 import {
   REPO,
@@ -18,22 +19,26 @@ import {
   type AppReleases,
   type AppUpdateBusy,
   type AppUpdateJob,
+  type DataChoice,
   type LocalPackageInfo,
+  type RollbackInfo,
 } from '../../shared/version.ts'
-import { capture } from '../exec/process.ts'
 import { runningJobs as bgJobs, stopJobsForRestart } from '../jobs/registry.ts'
 import { netFetch, netFetchDirect } from '../net.ts'
 import { getSettings } from '../settings.ts'
+import { packageGap } from './data-choice.ts'
 import { downloadRelease } from './fetch-package.ts'
 import { dropStaged, extractPackage, inspectPackage, saveBody, type LocalPackage } from './local.ts'
+import { PREVIOUS, previousVersion, sha256 } from './program-files.ts'
+import { replaceProgram, rollbackProgram } from './replace.ts'
 import { jobNames, restartSoon, waitIdle, type UpdateJob, type WaitDeps } from './wait.ts'
 import { log } from '../log.ts'
-import { moveDir, retryBusy as retry } from '../disk/busy-retry.ts'
 import { t } from '../../shared/i18n.ts'
 import { appDir, currentVersion, packaged } from '../paths/app.ts'
 
 // 包目录、版本号在 server/paths/app.ts：随包内容（server/paths/resources.ts）也按它们放
 export { appDir, currentVersion }
+export { cleanupOldTray } from './program-files.ts'
 
 const API = () => process.env.AGENT_PANEL_RELEASES_URL ?? `https://api.github.com/repos/${REPO}/releases`
 /**
@@ -42,15 +47,8 @@ const API = () => process.env.AGENT_PANEL_RELEASES_URL ?? `https://api.github.co
  */
 const FEED = () => process.env.AGENT_PANEL_RELEASES_FEED_URL ?? `https://github.com/${REPO}/releases.atom`
 
-/** 包里会被替换的文件；data/ 等其他内容不动 */
-const FILES = ['server.mjs', 'package.json', 'start.sh', 'install-service.sh', 'README.md', '使用说明.txt']
 /** 托盘程序约定的「请重启我」退出码，和 scripts/tray/AgentPanel.cs 里的 RestartCode 一致 */
 export const TRAY_RESTART = 75
-/** Windows 托盘启动程序：正在运行时不能覆盖，但可以改名，所以先挪开再放新的 */
-const TRAY_EXE = 'AgentPanel.exe'
-/** 更新前把当前版本整个留在这里：新版本起不来时自动退回，设置里也可以手动回到上一个版本 */
-const PREVIOUS = () => path.join(CACHE_DIR, 'updates', 'previous')
-const VERSION_FILE = 'version.txt'
 /** 上次检查更新的时间和结果 */
 const CACHE_FILE = () => path.join(CACHE_DIR, 'updates', 'releases.json')
 /** 自动检查更新的间隔 */
@@ -202,86 +200,6 @@ function rateLimited(status: number, until: number) {
   )
 }
 
-/** 上一个版本的版本号；没有留下时为空 */
-function previousVersion() {
-  try {
-    return readFileSync(path.join(PREVIOUS(), VERSION_FILE), 'utf8').trim()
-  } catch {
-    return ''
-  }
-}
-
-/** 把当前的程序文件（dist、server.mjs 等，不含数据）复制到 to，记下版本号 */
-async function backup(dir: string, to: string) {
-  await rm(to, { recursive: true, force: true })
-  await mkdir(to, { recursive: true })
-  if (existsSync(path.join(dir, 'dist'))) await cp(path.join(dir, 'dist'), path.join(to, 'dist'), { recursive: true })
-  for (const f of [...FILES, TRAY_EXE]) if (existsSync(path.join(dir, f))) await cp(path.join(dir, f), path.join(to, f))
-  await writeFile(path.join(to, VERSION_FILE), currentVersion())
-}
-
-/** 两个文件内容一样（托盘程序大多数版本没有变化，不用换） */
-async function sameFile(a: string, b: string) {
-  if (!existsSync(a) || !existsSync(b)) return false
-  return (await sha256(a)) === (await sha256(b))
-}
-
-/**
- * 换托盘程序：它正在运行，不能覆盖，但可以改名，所以先挪开再放新的。
- * 托盘重启服务时自己不退出，上次挪开的 AgentPanel.exe.old 可能就是正在运行的那个，删不掉也不能被覆盖，
- * 这时挪到一个新名字（AgentPanel.exe.old-时间），下次启动时再清理
- */
-async function replaceTray(src: string, exe: string) {
-  if (await sameFile(src, exe)) return
-  if (existsSync(exe)) {
-    const old = `${exe}.old`
-    await rm(old, { force: true }).catch(() => {})
-    const moved = existsSync(old) ? `${old}-${Date.now()}` : old
-    await retry(() => rename(exe, moved))
-  }
-  await retry(() => cp(src, exe))
-}
-
-/** 用 src 里的程序文件替换 dir 里的：先放好新的 dist 再换名，data/ 不动 */
-async function apply(src: string, dir: string) {
-  const dist = path.join(dir, 'dist')
-  const next = path.join(dir, 'dist.next')
-  const old = path.join(dir, 'dist.old')
-  await rm(next, { recursive: true, force: true, maxRetries: 5 })
-  await rm(old, { recursive: true, force: true, maxRetries: 5 })
-  await retry(() => cp(path.join(src, 'dist'), next, { recursive: true }))
-  if (existsSync(dist)) await moveDir(dist, old)
-  await moveDir(next, dist)
-  for (const f of FILES) if (existsSync(path.join(src, f))) await retry(() => cp(path.join(src, f), path.join(dir, f)))
-  // 浏览器扩展（UI 设计用网页生图）：浏览器是从这个目录加载的，原地覆盖文件，目录不换
-  if (existsSync(path.join(src, 'extension')))
-    await retry(() => cp(path.join(src, 'extension'), path.join(dir, 'extension'), { recursive: true, force: true }))
-  if (existsSync(path.join(src, TRAY_EXE))) await replaceTray(path.join(src, TRAY_EXE), path.join(dir, TRAY_EXE))
-  // 换成托盘程序后不再需要命令行启动文件
-  if (existsSync(path.join(dir, TRAY_EXE))) await rm(path.join(dir, 'start.cmd'), { force: true }).catch(() => {})
-  for (const sh of ['start.sh', 'install-service.sh'])
-    if (existsSync(path.join(dir, sh))) await chmod(path.join(dir, sh), 0o755).catch(() => {})
-  await rm(old, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
-}
-
-/** 新的 server.mjs 能不能在这台电脑的 Node 上加载：只加载模块就退出，不监听端口 */
-async function selfCheck(dir: string) {
-  const r = await capture(process.execPath, [path.join(dir, 'server.mjs'), '--self-check'], dir, process.env, 60_000)
-  if (r.spawnError || r.code !== 0) {
-    const lines = (r.spawnError ?? r.stderr).trim().split('\n').filter(Boolean)
-    throw new Error(lines.find((l) => /Error/.test(l)) ?? lines.at(-1) ?? t('退出码 {code}', { code: r.code ?? '' }))
-  }
-}
-
-const sha256 = (file: string) =>
-  new Promise<string>((resolve, reject) => {
-    const h = createHash('sha256')
-    createReadStream(file)
-      .on('data', (d) => h.update(d))
-      .on('end', () => resolve(h.digest('hex')))
-      .on('error', reject)
-  })
-
 /** 一个 Release 里的文件 */
 interface Asset {
   name: string
@@ -308,6 +226,9 @@ export function platformAsset(assets: Asset[], platform: string): { url: string;
   const hit = assets.find((a) => a.name === (os === 'win' ? zip : (tar ?? zip)))
   return { url: hit?.browser_download_url ?? '', size: hit?.size ?? 0, zip: zip ?? '' }
 }
+
+const needChoice = (version: string) =>
+  t('v{version} 读不全现在的数据：先在确认框里选只换程序，还是连数据一起回到升级前', { version })
 
 /** 版本更新：对比 GitHub Releases 上的包，下载后替换当前目录里的程序文件并重启 */
 export function updateApi(deps: WaitDeps & { restart: () => unknown }) {
@@ -477,41 +398,32 @@ export function updateApi(deps: WaitDeps & { restart: () => unknown }) {
   }
 
   /**
-   * 用 src 里已经解压好的程序文件替换当前的：在线更新和本地安装包共用。
+   * 用解压好的包替换当前的程序：在线更新和本地安装包共用。
    * 替换会换掉正在运行的程序，有任务在执行、后台作业在跑时先等它们结束（用户可以强制更新，见 wait.ts）；
-   * 替换前把当前版本整个留一份，新版本装不好或加载不了就换回来，data/ 不动
+   * 新版本装不好或加载不了就换回来（见 replace.ts）。choice：那个版本读不全现在的数据时，用户选的是只换程序还是连数据一起
    */
-  async function replaceWith(job: UpdateJob, src: string, onWait?: () => void) {
-    const dir = appDir()
+  async function replaceWith(job: UpdateJob, pkg: LocalPackage, choice?: DataChoice, onWait?: () => void) {
     await waitIdle(job, deps, onWait)
-
-    // 先把当前版本整个留一份，再替换程序文件；中途出错或新版本加载不了就换回来
-    job.phase = t('替换文件')
-    await backup(dir, PREVIOUS())
-    try {
-      await apply(src, dir)
-      job.phase = t('检查新版本')
-      await selfCheck(dir)
-    } catch (e) {
-      log.error('update', '新版本没能装好，退回原来的版本', e)
-      // 退回也失败时要说出来：程序文件可能是新旧混在一起的，不能当作已经退回
-      const back = await apply(PREVIOUS(), dir).then(
-        () => '',
-        (b: Error) => b.message,
-      )
-      if (back)
-        throw new Error(
-          t('新版本没能装好：{error}。退回原来的版本也失败了：{back}。请关掉 Agent 面板后重新解压原来的包', {
-            error: (e as Error).message,
-            back,
-          }),
-        )
-      throw new Error(t('新版本没能装好，已经退回原来的版本：{error}', { error: (e as Error).message }))
-    }
-
+    await replaceProgram({
+      src: pkg.src,
+      gap: await packageGap(pkg.src, pkg.version),
+      choice,
+      blocked: runningNow,
+      phase: (text) => (job.phase = text),
+    })
     job.phase = t('正在重启')
     job.status = 'done'
     restartSoon(deps.restart)
+  }
+  /** 换数据之前再问一次：准备的这会儿可能又有任务开始了 */
+  const runningNow = () => (deps.running() ? t('有任务正在执行，请等它完成或先停止再更新') : '')
+
+  /** 收下一个等用户确认的包；上次选了没装的删掉，一次只留一个 */
+  async function stagePackage(work: string, pkg: LocalPackage): Promise<LocalPackageInfo> {
+    if (staged && staged.work !== work) await dropStaged(staged.work)
+    staged = { id: randomUUID(), work, pkg }
+    const data = await packageGap(pkg.src, pkg.version)
+    return { id: staged.id, version: pkg.version, os: pkg.os ?? '', ...(data ? { data } : {}) }
   }
 
   async function install(job: UpdateJob, rel: AppRelease, onWait?: () => void) {
@@ -558,9 +470,20 @@ export function updateApi(deps: WaitDeps & { restart: () => unknown }) {
       // 2. 解压：只解到临时目录，不动程序文件，任务执行中也可以做；包有问题时不用等任务结束就能报出来
       job.phase = t('解压中')
       const { src } = await extractPackage(file, path.join(work, 'stage'))
-      await replaceWith(job, src, onWait)
+      const pkg: LocalPackage = { src, version: rel.version }
+      // 装的是读不全现在这份数据的旧版本：下载之前看不出来，解开才知道。停下来问用户，
+      // 确认后走本地安装包的那条路接着装，不用再下一遍
+      if (await packageGap(src, rel.version)) {
+        job.pkg = await stagePackage(work, pkg)
+        // 接着装只用解出来的文件，压缩包不用留着占空间
+        await rm(file, { force: true })
+        job.phase = t('等你确认')
+        job.status = 'confirm'
+        return
+      }
+      await replaceWith(job, pkg, undefined, onWait)
     } finally {
-      await rm(work, { recursive: true, force: true }).catch(() => {})
+      if (staged?.work !== work) await rm(work, { recursive: true, force: true }).catch(() => {})
     }
   }
 
@@ -728,12 +651,12 @@ export function updateApi(deps: WaitDeps & { restart: () => unknown }) {
       if (!packaged()) return c.json({ error: t('从源码运行时请用 git 更新，只有发布的包能在这里更新') }, 400)
       const blocked = busyError()
       if (blocked) return c.json({ error: blocked.error, busy: blocked.busy }, 409)
-      // 一次只留一个待装的包：上次选了没装的、面板重启前留下的都清掉
+      // 一次只留一个待装的包：上次选了没装的、面板重启前留下的都清掉（update- 是下载的旧版本停在「等你确认」的）
       staged = undefined
       const updates = path.join(CACHE_DIR, 'updates')
       await mkdir(updates, { recursive: true })
       for (const n of await readdir(updates).catch(() => [] as string[]))
-        if (n.startsWith('local-')) await dropStaged(path.join(updates, n))
+        if (/^(local|update)-/.test(n)) await dropStaged(path.join(updates, n))
       const work = await mkdtemp(path.join(updates, 'local-'))
       try {
         const file = path.join(work, 'package')
@@ -741,20 +664,23 @@ export function updateApi(deps: WaitDeps & { restart: () => unknown }) {
         const pkg = await inspectPackage(file, path.join(work, 'stage'))
         // 解压好就只用解出来的文件，压缩包不用留着占空间
         await rm(file, { force: true })
-        staged = { id: randomUUID(), work, pkg }
         log.info('update', `收到本地安装包 v${pkg.version}`)
-        return c.json({ id: staged.id, version: pkg.version, os: pkg.os ?? '' } satisfies LocalPackageInfo)
+        return c.json(await stagePackage(work, pkg))
       } catch (e) {
         await dropStaged(work)
         log.warn('update', '本地安装包不能用', e)
         return c.json({ error: (e as Error).message }, 400)
       }
     })
-    .post('/local-package/:id/install', (c) => {
+    .post('/local-package/:id/install', async (c) => {
       const pkg = staged?.id === c.req.param('id') ? staged : undefined
       if (!pkg) return c.json({ error: t('这个安装包已经失效，请重新选择') }, 404)
+      const { data: choice } = appContract.installLocalPackage.body.parse(await c.req.json().catch(() => ({})))
+      const gap = choice ? undefined : await packageGap(pkg.pkg.src, pkg.pkg.version)
+      // 确认框里没让用户选过（页面是旧的）：不替他决定
+      if (gap?.lost.length) return c.json({ error: needChoice(pkg.pkg.version), data: gap }, 409)
       const started = startJob(`v${pkg.pkg.version}`, (job) =>
-        replaceWith(job, pkg.pkg.src).finally(() => dropStaged(pkg.work)),
+        replaceWith(job, pkg.pkg, choice).finally(() => dropStaged(pkg.work)),
       )
       if ('error' in started)
         return c.json({ error: started.error, ...(started.busy ? { busy: started.busy } : {}) }, started.status)
@@ -769,6 +695,12 @@ export function updateApi(deps: WaitDeps & { restart: () => unknown }) {
       }
       return c.json({ ok: true })
     })
+    // 回到上一个版本之前先看：它读不读得全现在的数据、能不能连数据一起换回去
+    .get('/rollback', async (c) => {
+      const version = previousVersion()
+      const data = version ? await packageGap(PREVIOUS(), version) : undefined
+      return c.json({ version, ...(data ? { data } : {}) } satisfies RollbackInfo)
+    })
     // 回到上一个版本：和当前版本互换，换完还可以再换回来
     .post('/rollback', async (c) => {
       if (!packaged()) return c.json({ error: t('从源码运行时请用 git 切换版本') }, 400)
@@ -781,26 +713,22 @@ export function updateApi(deps: WaitDeps & { restart: () => unknown }) {
           },
           409,
         )
-      if (deps.running() > 0) return c.json({ error: t('有任务正在执行，请等它完成或先停止再更新') }, 409)
-      const { force } = (await c.req.json().catch(() => ({}))) as { force?: boolean }
-      if (bgJobs().length && !force)
+      if (runningNow()) return c.json({ error: runningNow() }, 409)
+      const body = appContract.rollback.body.parse(await c.req.json().catch(() => ({})))
+      if (bgJobs().length && !body.force)
         return c.json(
           { error: t('后台任务还在跑：{names}。等它们做完，或者确认停掉再退回', { names: jobNames() }) },
           409,
         )
       const version = previousVersion()
       if (!version || !existsSync(path.join(PREVIOUS(), 'dist'))) return c.json({ error: t('没有可以退回的版本') }, 404)
+      const gap = await packageGap(PREVIOUS(), version)
+      if (gap?.lost.length && !body.data) return c.json({ error: needChoice(version), data: gap }, 409)
       await stopJobsForRestart()
-      const dir = appDir()
-      const swap = path.join(CACHE_DIR, 'updates', 'rollback')
       try {
-        await backup(dir, swap)
-        await apply(PREVIOUS(), dir)
-        await rm(PREVIOUS(), { recursive: true, force: true })
-        await rename(swap, PREVIOUS())
+        await rollbackProgram({ gap, choice: body.data, blocked: runningNow })
       } catch (e) {
-        await apply(swap, dir).catch(() => {})
-        await rm(swap, { recursive: true, force: true }).catch(() => {})
+        log.error('update', `退回 v${version} 失败`, e)
         return c.json({ error: t('退回失败：{error}', { error: (e as Error).message }) }, 500)
       }
       restartSoon(deps.restart)
@@ -810,7 +738,10 @@ export function updateApi(deps: WaitDeps & { restart: () => unknown }) {
     // 必须放在 /install/:id 前面，否则会被当成 id 匹配
     .get('/install-current', (c) => {
       const live = runningJobs()[0]
-      return c.json(live ? ({ job: live, stale: isStale(live) } satisfies AppUpdateBusy) : null)
+      if (live) return c.json({ job: live, stale: isStale(live) } satisfies AppUpdateBusy)
+      // 停在「等你确认」的：包还留着，页面刷新后接着问；包已经换掉、丢掉的不算
+      const asking = [...jobs.values()].find((j) => j.status === 'confirm' && j.pkg?.id === staged?.id)
+      return c.json(asking ? ({ job: asking, stale: false } satisfies AppUpdateBusy) : null)
     })
     .get('/install/:id', (c) => {
       const j = jobs.get(c.req.param('id'))
@@ -835,21 +766,6 @@ export type TrayUpdateState = 'checking' | 'downloading' | 'waiting' | 'latest' 
  * 重启：关掉监听，用同样的参数启动新的服务进程（共用当前的终端窗口），然后退出。
  * 新进程起来时端口可能还没释放，它会重试几次（见 index.ts）。
  */
-/** 上次更新时挪开的旧托盘程序：托盘重新启动后就不再占用，可以删掉 */
-export function cleanupOldTray(dir = appDir()) {
-  // 包括换不了名时挪到的 AgentPanel.exe.old-时间；还在运行的那个删不掉，下次再试
-  void readdir(dir)
-    .then((names) =>
-      Promise.all(
-        names
-          .filter((n) => n.startsWith(`${TRAY_EXE}.old`))
-          .map((n) => rm(path.join(dir, n), { force: true }).catch(() => {})),
-      ),
-    )
-    .catch(() => {})
-  void rm(path.join(dir, 'dist.old'), { recursive: true, force: true }).catch(() => {})
-}
-
 export function restartProcess(close: () => void) {
   close()
   // 由托盘程序或系统服务（launchd / systemd，见 install-service.sh）启动时交给它们重启：

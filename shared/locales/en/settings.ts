@@ -303,10 +303,6 @@ export const EN_SETTINGS: Record<string, string> = {
   迁移: 'Migrate',
   '导出成一个文件，在另一台电脑的设置里导入。导入时，文件里包含的每类数据会整体替换掉这里现有的；换下来的旧数据留在数据目录里，只留最近 3 次的。':
     'Export to a file, then import it in Settings on another computer. Each kind of data in the file fully replaces what is here; the data it replaces is kept in the data folder, for the last 3 imports only.',
-  '导入前的旧数据留在这里。要换回去时先退出面板，把里面的内容拷回数据目录；不需要了可以直接删掉。':
-    'The data from before each import is kept here. To go back, quit the panel and copy the contents into the data folder. You can delete these folders when you no longer need them.',
-  '这次导入没做完，原来的数据还没换回来，重启面板会再试一次：{error}':
-    'This import did not finish and your original data has not been put back yet. Restarting the panel tries again: {error}',
   '上次导入数据没做完面板就退出了，已经换回原来的数据。需要的话再导入一次':
     'The panel quit before the last import finished, so your original data was put back. Import again if you still need to.',
   '上次导入数据没做完，原来的数据还没换回来，都在 {dir}。重启面板会再试一次：{error}':
@@ -379,8 +375,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '更新到 v{version}？': 'Update to v{version}?',
   '切换到较旧的 v{version}？': 'Switch to older v{version}?',
   '重新安装 v{version}？': 'Reinstall v{version}?',
-  '会用这个较旧的包替换当前程序，然后自动重启。旧版本可能读不懂新版本写的部分数据，建议先备份 data 目录。':
-    'This older package will replace the current app, then it restarts automatically. An older version may not understand some data written by the newer one, so back up the data folder first.',
   '会用这个包替换当前程序，然后自动重启，data 目录里的数据会保留。有任务在执行、后台任务在跑时，会等它们结束后再替换。':
     'This package will replace the current app, then it restarts automatically. Data in the data folder is kept. If tasks or background jobs are running, the files are replaced after they finish.',
   '这些后台任务还在跑，新版本准备好以后会等它们做完再替换并重启；不想等，到时候可以点「强制更新」：':
@@ -400,8 +394,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '暂时没有读到发布的包。': 'No released packages found yet.',
   '更新到 {tag}？': 'Update to {tag}?',
   '切换到 {tag}？': 'Switch to {tag}?',
-  '会下载这个较旧的包并替换当前程序，然后自动重启。旧版本可能读不懂新版本写的部分数据，建议先备份 data 目录。':
-    'Downloads this older package, replaces the current app and restarts automatically. An older version may not understand some data written by a newer one, so back up the data folder first.',
   '会下载这个包并替换当前程序，然后自动重启。data 目录里的数据会保留。':
     'Downloads this package, replaces the current app and restarts automatically. Data in the data folder is kept.',
   更新: 'Update',
@@ -1565,6 +1557,12 @@ export const EN_SETTINGS: Record<string, string> = {
     "Leave empty to use the agent's own default; Command Code uses 1000.",
   自动压缩: 'Auto compact',
   上下文占到这个比例时压缩: 'Compact when context use reaches this share',
+  每个模型什么时候压缩: 'When each model compacts',
+  '什么时候压缩由 {cli} 自己决定': '{cli} decides when to compact',
+  '{model} 由 {cli} 自己决定': '{model}: decided by {cli}',
+  '{model} 约 {tokens} token（{context} 的 {n}%）': '{model}: about {tokens} tokens ({n}% of {context})',
+  '选「自动」时，{cli} 自家的模型什么时候压缩由它自己决定，其他模型到 {n}% 压缩。选了比例，所有模型都按这个比例。':
+    'With Auto, {cli} decides when to compact for its own models, and other models compact at {n}%. Once you pick a percentage, every model uses it.',
   '对话结束一轮后自动压缩：写一份摘要，下一轮开新会话带上。':
     'After a turn ends, compacts automatically: writes a summary and carries it into a new session next turn.',
   每次调用都追加: 'Appended to every call',

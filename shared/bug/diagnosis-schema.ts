@@ -661,6 +661,8 @@ export const Diagnosis = z.object({
   autoNext: z.boolean().optional(),
   auto: z.boolean().optional(),
   merged: z.boolean().optional(),
+  /** 没通过面板核对的条目（退回时的原话）：连着退回到上限、原样交给用户看的一版才有（shared/bug/unchecked.ts） */
+  unchecked: z.array(z.string().max(4000)).optional().catch(undefined),
 })
 export type Diagnosis = z.infer<typeof Diagnosis>
 

@@ -11,6 +11,13 @@ type ChildRow = Awaited<ReturnType<NonNullable<EngineHost['listConversations']>>
 /** 父对话每轮提示里列出的已完成子对话个数（最近完成的几个），更早的用 list_conversations 查 */
 const RECENT_DONE_CHILDREN = 8
 
+/** 列进提示词的子对话。先记成看过（childNews）再取列表：顺序反过来的话，两步之间变了的那一次就没人告诉它了 */
+export async function listKids(host: Pick<EngineHost, 'listConversations' | 'childNews'>): Promise<ChildRow[]> {
+  if (!host.listConversations) return []
+  await host.childNews?.()
+  return host.listConversations()
+}
+
 /**
  * 「现有子对话」一段。已完成的只列最近几个：子对话越开越多，每一轮都把几十个早就做完的整份列一遍，
  * 父对话判断新消息交给谁时用不上那么早的；要找更早的用 list_conversations。
@@ -25,7 +32,7 @@ export function childrenSection(all: ChildRow[]) {
     ? list
         .map(
           (c) =>
-            `- ${c.id}｜${c.title}｜${c.busy ? '执行中' : c.status}${c.waiting ? `｜${c.waiting}` : ''}：${clip(c.summary, 200) || '（还没有结果）'}`,
+            `- ${c.id}｜${c.title}｜${c.busy ? '执行中' : c.status}${c.waiting ? `｜${c.waiting}` : ''}${c.stage ? `｜阶段：${c.stage}` : ''}：${clip(c.summary, 200) || '（还没有结果）'}`,
         )
         .join('\n')
     : '（还没有子对话）'
@@ -37,12 +44,14 @@ export function childrenSection(all: ChildRow[]) {
  * 「全能」父对话的定位：什么都自己做，只在用户分配时开子对话。
  * 没有子对话时不列子对话、不讲收尾，提示词保持短（原汁原味用 CLI 的意思）
  */
-export async function soloParentParts(host: Pick<EngineHost, 'listConversations' | 'branch'>): Promise<string[]> {
-  const kids = host.listConversations ? await host.listConversations().catch(() => []) : []
+export async function soloParentParts(
+  host: Pick<EngineHost, 'listConversations' | 'childNews' | 'branch'>,
+): Promise<string[]> {
+  const kids = await listKids(host).catch(() => [])
   const where = host.branch ? `你在项目目录的当前分支「${host.branch}」上直接改。` : '你在项目目录里直接改。'
   const position = `## 你的定位：全能主对话
 你是这个项目的主对话，什么都自己做：读代码、写设计文档、改代码、编译、测试、本地提交。${where}推送、PR、合并主干按上面「授权情况」一节做。
-- 这个对话没有工作流，也不派面板的子任务；只读调研、并行查找用你自带的子代理。
+- 这个对话没有工作流，也不派面板的子任务；只读调研、并行查找你有自带的子代理就用它，没有就自己查。
 - 子对话只在用户分配时开：消息里有「用户分配」一节（用户发了 /impl、/review、/sub、/design）时按它用 create_conversation 开；用户用大白话要你交给子对话时照常调用，面板会拦下并说明怎么请用户在卡片上确认。用户没提的不要开。`
   if (!kids.length) return [position]
   const wrap = `## 子对话做完怎么收

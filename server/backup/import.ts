@@ -1,8 +1,9 @@
 /**
- * 导入备份：先把备份整份写到旁边、核对过，再按改名换上，旧数据留一份。
+ * 整份换掉数据（导入备份、退回旧版本时还原升级前的备份、把换下来的那份换回来，见 restore.ts）：
+ * 先把新的整份写到旁边、核对过，再按改名换上，旧数据留一份。
  *
  * 以前是先删掉现有的再一个个写：写到一半失败（磁盘满、文件被占用、面板被关掉）旧数据已经没了，新的又不全。
- * 现在一次导入一个目录 `backup/import-<时间>/`，全程记着做到哪一步（import.json 的 state）：
+ * 现在换一次一个目录 `backup/import-<时间>/`，全程记着做到哪一步（import.json 的 state）：
  *
  *   staging   备份写进里面的 `.new/`，数据目录一个字节没动；这时退出，下次启动删掉就行
  *   swapping  逐类改名：现有的挪进这个目录（保持原来的相对路径），`.new/` 里的换上去；
@@ -16,13 +17,15 @@ import { existsSync } from 'node:fs'
 import { copyFile, lstat, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
-import type { ImportRecord } from '../../shared/data.ts'
+import { SWAP_WHY, type ImportRecord, type SwapWhy } from '../../shared/data.ts'
 import { pad2 } from '../../shared/datetime.ts'
 import { t } from '../../shared/i18n.ts'
 import { isBusyError, retryBusy } from '../disk/busy-retry.ts'
 import { log } from '../log.ts'
-import { BACKUP_ROOT } from '../migrations/index.ts'
+import { VERSION_FILE, readDataVersion } from '../migrations/version-file.ts'
 import { DATA_DIR, readJson, resetCaches, writeJsonAtomic } from '../store.ts'
+import { keepMachineFiles } from './machine-files.ts'
+import { BACKUP_ROOT } from './snapshot.ts'
 
 /** 导入留下的旧数据最多留几份：每份都可能和整个数据目录一样大 */
 const KEEP = 3
@@ -34,7 +37,7 @@ const REPLACED = 'replaced'
 /** 挪走旧的和换上新的之间，别处写盘又建出来的同名目录 */
 const STRAY = 'stray'
 /** 数据版本号：换上之后要重跑迁移，会改它；换回旧数据时也要换回来，手工把旧数据拷回去时也用得上 */
-const VERSION = 'data-version.json'
+const VERSION = VERSION_FILE
 
 const Mark = z.object({
   state: z.enum(['staging', 'swapping', 'done', 'recovered']),
@@ -46,6 +49,8 @@ const Mark = z.object({
   error: z.string().optional(),
   /** 用户看过「上次导入没做完」的提示了 */
   seen: z.boolean().optional(),
+  /** 为什么换：没有的是导入（2026-12-23 以前只有它会用到这里） */
+  why: z.enum(SWAP_WHY).optional(),
 })
 type Mark = z.infer<typeof Mark>
 /** 一次导入：它的目录、数据目录、做到哪一步，和改名用的函数（测试换成会失败的，稳定复现文件被占用） */
@@ -81,21 +86,20 @@ function reason(e: unknown) {
     : msg
 }
 
-async function newJob(dataDir: string, kinds: string[], io: typeof rename): Promise<Job> {
+async function newJob(dataDir: string, kinds: string[], why: SwapWhy, io: typeof rename): Promise<Job> {
   const d = new Date()
   const stamp = `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`
   const base = path.join(dataDir, BACKUP_ROOT, `import-${stamp}`)
   let dir = base
   for (let i = 2; existsSync(dir); i++) dir = `${base}-${i}`
-  const job: Job = { dataDir, dir, mark: { state: 'staging', at: d.toISOString(), kinds, paths: [] }, rename: io }
+  const mark: Mark = { state: 'staging', at: d.toISOString(), kinds, paths: [], why }
+  const job: Job = { dataDir, dir, mark, rename: io }
   await saveMark(job)
   return job
 }
 
-/** 把备份整份写进 `.new/`，再逐个核对大小：写盘没报错但没写全的（网络盘、磁盘满）在这里拦住 */
-async function stage(job: Job, files: Record<string, string>, mode: (rel: string) => number | undefined) {
-  const root = path.join(job.dir, NEW)
-  await mkdir(root, { recursive: true })
+/** 把导出的备份整份写进 root（`.new/`），再逐个核对大小：写盘没报错但没写全的（网络盘、磁盘满）在这里拦住 */
+async function stage(root: string, files: Record<string, string>, mode: (rel: string) => number | undefined) {
   const sizes: [full: string, bytes: number][] = []
   for (const [rel, b64] of Object.entries(files)) {
     const full = path.resolve(root, ...rel.split('/'))
@@ -178,6 +182,19 @@ async function rollback(job: Job) {
 
 const drop = (dir: string) => rm(dir, { recursive: true, force: true, maxRetries: 5 })
 
+/** 正在换数据：换目录的过程中不能再换一次，也不能清理数据。导入、还原、退回版本共用这一把锁 */
+let swapping = false // 模块状态：排队，同一时间只换一份
+export const swappingData = () => swapping
+export async function lockData<T>(fn: () => Promise<T>): Promise<T> {
+  if (swapping) throw new ImportError(t('正在导入数据，等它完成后再操作'), 409)
+  swapping = true
+  try {
+    return await fn()
+  } finally {
+    swapping = false
+  }
+}
+
 /** 所有导入目录和它们的标记，新的在前；认不出标记的（不是面板建的）不管 */
 async function jobs(dataDir: string): Promise<Job[]> {
   const root = path.join(dataDir, BACKUP_ROOT)
@@ -197,24 +214,35 @@ async function prune(dataDir: string) {
     await drop(j.dir).catch((e) => log.warn('data', '多出来的导入旧数据没删掉', { dir: j.dir, error: String(e) }))
 }
 
-export interface ImportOptions {
+export interface SwapOptions {
   dataDir?: string
+  why: SwapWhy
+  /** 界面上列旧数据时写的类别（shared/data.ts 的 DATA_KINDS） */
   kinds: string[]
   /** 要整体替换的路径（相对数据目录，文件或目录） */
   paths: string[]
-  /** 备份里的文件：相对路径（/ 分隔）→ base64 */
-  files: Record<string, string>
-  /** 个别文件的权限（设置里有密钥，只给本人读写） */
-  mode?: (rel: string) => number | undefined
+  /** 把新的整份写进这个目录（保持相对路径）；抛错就什么都没换 */
+  fill: (root: string) => Promise<void>
   /** 换上之前再问一次能不能动：写暂存要一会儿，这期间可能有任务开始了。返回不能动的原因 */
   blocked?: () => string
-  /** 换上之后要做的（跑迁移）：抛错就全部换回 */
+  /** 换上之后要做的（跑迁移、写数据版本）：抛错就全部换回 */
   after?: () => Promise<void>
   rename?: typeof rename
 }
 
-/** 导入一份备份，返回旧数据留在哪个目录；失败抛 ImportError，数据目录是原来的样子 */
-export async function importFiles(o: ImportOptions): Promise<string> {
+export interface ImportOptions extends Omit<SwapOptions, 'why' | 'fill'> {
+  /** 备份里的文件：相对路径（/ 分隔）→ base64 */
+  files: Record<string, string>
+  /** 个别文件的权限（设置里有密钥，只给本人读写） */
+  mode?: (rel: string) => number | undefined
+}
+
+/** 导入一份导出的备份，返回旧数据留在哪个目录 */
+export const importFiles = ({ files, mode, ...o }: ImportOptions) =>
+  swapData({ ...o, why: 'import', fill: (root) => stage(root, files, mode ?? (() => undefined)) })
+
+/** 整份换上，返回旧数据留在哪个目录；失败抛 ImportError，数据目录是原来的样子 */
+export async function swapData(o: SwapOptions): Promise<string> {
   const dataDir = path.resolve(o.dataDir ?? DATA_DIR)
   // 上一次没能换回来的还挂着：这时再换一层，旧数据是哪份就说不清了
   const stuck = (await jobs(dataDir)).find((j) => j.mark.state === 'swapping')
@@ -222,8 +250,11 @@ export async function importFiles(o: ImportOptions): Promise<string> {
     throw new ImportError(t('上次导入没做完，原来的数据还在 {dir}。先重启面板换回来，再导入', { dir: stuck.dir }), 409)
   let job: Job | undefined
   try {
-    job = await newJob(dataDir, o.kinds, o.rename ?? rename)
-    await stage(job, o.files, o.mode ?? (() => undefined))
+    job = await newJob(dataDir, o.kinds, o.why, o.rename ?? rename)
+    const root = path.join(job.dir, NEW)
+    await mkdir(root, { recursive: true })
+    await o.fill(root)
+    await keepMachineFiles(dataDir, root, o.paths, o.why)
     const why = o.blocked?.()
     if (why) throw new ImportError(why, 409)
     const version = path.join(dataDir, VERSION)
@@ -239,7 +270,11 @@ export async function importFiles(o: ImportOptions): Promise<string> {
   } catch (e) {
     if (job) await drop(job.dir).catch(() => {})
     if (e instanceof ImportError) throw e
-    throw new ImportError(t('没有导入，现有的数据没有变：{error}', { error: reason(e) }))
+    throw new ImportError(
+      o.why === 'import'
+        ? t('没有导入，现有的数据没有变：{error}', { error: reason(e) })
+        : t('没有还原，现有的数据没有变：{error}', { error: reason(e) }),
+    )
   }
   try {
     await swap(job)
@@ -267,8 +302,12 @@ async function undo(job: Job, error: string) {
     job.mark.seen = true
     await saveMark(job).catch(() => {})
     await drop(job.dir).catch(() => {})
-    log.warn('data', '导入失败，已换回原来的数据', { error })
-    return new ImportError(t('导入失败，已经换回原来的数据：{error}', { error }))
+    log.warn('data', '换数据失败，已换回原来的数据', { why: job.mark.why, error })
+    return new ImportError(
+      job.mark.why === 'import'
+        ? t('导入失败，已经换回原来的数据：{error}', { error })
+        : t('还原失败，已经换回原来的数据：{error}', { error }),
+    )
   } catch (e) {
     job.mark.error = reason(e)
     await saveMark(job).catch(() => {})
@@ -282,6 +321,33 @@ async function undo(job: Job, error: string) {
     )
   }
 }
+
+/** 已经换好的又不要了（退回旧版本时程序没换成）：把旧的换回来，换上去的那份丢掉。换不回来抛错，下次启动再试 */
+export async function revertSwap(dir: string, dataDir = DATA_DIR) {
+  const job = (await jobs(path.resolve(dataDir))).find((j) => path.resolve(j.dir) === path.resolve(dir))
+  if (job?.mark.state !== 'done') return
+  job.mark.state = 'swapping'
+  await saveMark(job)
+  try {
+    await rollback(job)
+    job.mark.state = 'recovered'
+    job.mark.seen = true
+    await saveMark(job)
+    await drop(job.dir).catch(() => {})
+  } finally {
+    resetCaches()
+  }
+}
+
+/** 换下来留着的一份旧数据：在哪、里面有哪几块、是第几版（没有版本文件的不知道） */
+export async function keptData(dir: string, dataDir = DATA_DIR) {
+  const job = (await jobs(path.resolve(dataDir))).find((j) => path.resolve(j.dir) === path.resolve(dir))
+  if (job?.mark.state !== 'done') return undefined
+  const { missing, version } = await readDataVersion(job.dir)
+  return { dir: job.dir, mark: job.mark, version: missing ? undefined : version }
+}
+/** 留着的那份已经换回来用上了：里面的内容和现在的数据是同一份，不用再留 */
+export const dropKept = (dir: string) => drop(dir)
 
 /**
  * 启动时（跑迁移、读任何数据之前）：上次导入没做完就退出的，换回原样。
@@ -317,9 +383,22 @@ export async function importRecords(dataDir = DATA_DIR): Promise<ImportRecord[]>
     // 原来就是空的（新装的面板上导入）：没有旧数据可留，不列
     m.state === 'staging' || (m.state === 'recovered' && m.seen) || (m.state === 'done' && !m.paths.some((p) => p.had))
       ? []
-      : [{ dir, at: m.at, kinds: m.kinds, state: state[m.state], ...(m.error && { error: m.error }) }],
+      : [
+          {
+            dir,
+            at: m.at,
+            kinds: m.kinds,
+            state: state[m.state],
+            why: m.why ?? 'import',
+            ...(m.error && { error: m.error }),
+          },
+        ],
   )
 }
+
+/** 留着的旧数据里最近一次是什么时候换下来的（毫秒），没有的是 0：在那之前传的附件它可能还在用 */
+export const lastSwap = async (dataDir = DATA_DIR) =>
+  Math.max(0, ...(await importRecords(dataDir)).filter((r) => r.state !== 'recovered').map((r) => Date.parse(r.at)))
 
 /** 「上次导入没做完，已换回」看过了：不再提示 */
 export async function importsSeen(dataDir = DATA_DIR) {

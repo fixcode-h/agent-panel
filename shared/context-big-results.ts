@@ -33,18 +33,24 @@ export function resultChars(tool: { output?: string; outputCut?: { len: number }
 /** 小于这个字数的不列：几百字的结果列出来也不说明什么 */
 const MIN_CHARS = 2000
 
-export function bigToolResults(messages: TaskMessage[], agentId: string, n = 5): BigResult[] {
+/**
+ * agentId 是现在答话的角色，不用角色的对话是空串，也要照着认：当成「不分角色」会把换角色之前别人的结果算进来。
+ * chat：只看对话自己的回复。派出的子任务（带 step）的结果在它自己的会话里，不占对话的上下文，它压缩过也不等于对话压缩过
+ */
+export function bigToolResults(messages: TaskMessage[], agentId: string, chat: boolean, n = 5): BigResult[] {
+  const mine = (m: TaskMessage) => m.role === 'agent' && m.agentId === agentId && !(chat && m.step)
   // 最近一次压缩之后的才在上下文里：压缩那一行可能和之后的工具调用在同一条消息里，按工具算位置
   let from = 0
   let fromTool = 0
   messages.forEach((m, idx) => {
+    if (!mine(m)) return
     m.tools.forEach((x, i) => {
       if (x.kind === 'compact') [from, fromTool] = [idx, i + 1]
     })
   })
   const out: BigResult[] = []
   messages.slice(from).forEach((m, k) => {
-    if (m.role !== 'agent' || (agentId && m.agentId && m.agentId !== agentId)) return
+    if (!mine(m)) return
     m.tools.forEach((x, i) => {
       if (k === 0 && i < fromTool) return
       const chars = resultChars(x)

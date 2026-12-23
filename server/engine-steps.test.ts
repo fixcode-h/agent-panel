@@ -1144,7 +1144,7 @@ test('子任务：派「评审」时面板把改动附进提示词，复看只�
     since.push(s)
     scoped.push(files)
     n++
-    return { snapshot: `tree${n}`, stat: ' a.ts | 2 +-', diff: `@@ 第 ${n} 次的差异 @@` }
+    return { snapshot: `tree${n}`, head: `head${n}`, stat: ' a.ts | 2 +-', diff: `@@ 第 ${n} 次的差异 @@` }
   }
   await runEngineTurn(host)
   assert.deepEqual(since, [undefined, 'tree1'], '复看和上一轮的快照比')
@@ -1161,9 +1161,42 @@ test('子任务：派「评审」时面板把改动附进提示词，复看只�
   assert.match(calls[1].prompt, /上一轮评审之后的增量/)
   assert.match(calls[1].prompt, /第 2 次的差异/)
   assert.deepEqual(
-    task.steps.filter((s) => s.slot === 'sub').map((s) => s.snapshot),
-    ['tree1', 'tree2'],
+    task.steps.filter((s) => s.slot === 'sub').map((s) => [s.snapshot, s.snapshotHead]),
+    [
+      ['tree1', 'head1'],
+      ['tree2', 'head2'],
+    ],
   )
+})
+
+test('子任务：接着的那次评审没交结论，复看从上一次交了结论的比起，不漏掉中间那段', async () => {
+  const w = workflow([{ id: 's1', title: '一步', instructions: '一。' }])
+  const since: (string | undefined)[] = []
+  let runs = 0
+  const { host } = makeHost(w, async (call) => {
+    if (call.step?.id === 'a/step/s1') {
+      const o = call.orch!
+      const review = { goal: '按钮改成蓝色', checks: 'npm run typecheck：通过' }
+      const first = o.spawn([{ title: '评审', instructions: '看改动', agent: '评审', review }]).ids
+      await o.wait(first, 1000)
+      for (const title of ['复看', '再复看']) {
+        const next = o.spawn([{ title, instructions: '处置：R1 已修', resume: first[0] }]).ids
+        await o.wait(next, 1000)
+      }
+      return '一步结果'
+    }
+    // 第二次评审出错，没交结论
+    if (++runs === 2) throw new Error('接口报错')
+    call.orch?.submitVerdict?.({ verdict: 'pass' })
+    return '看完了'
+  })
+  host.agents = [...agents, { ...agent('r', '评审'), origin: 'builtin:reviewer' }]
+  host.reviewDiff = async (s) => {
+    since.push(s)
+    return { snapshot: `tree${since.length}`, stat: ' a.ts | 2 +-', diff: '@@ 差异 @@' }
+  }
+  await runEngineTurn(host)
+  assert.deepEqual(since, [undefined, 'tree1', 'tree1'])
 })
 
 const graph = (nodes: string[], edges: [string, string][]): Workflow =>

@@ -16,15 +16,14 @@ import { compareVersions, minutesUntil, releasesSince, REPO, type AppRelease } f
 import { hhmm, pad2, ymd } from '@shared/datetime'
 import {
   adoptRunningJob,
+  closeConfirm,
   forceInstallRelease,
   installRelease,
   loadCachedReleases,
   loadReleases,
   loadVersion,
-  rollbackRelease,
   useAppUpdate,
 } from '@/lib/app-update'
-import { useBgJobs } from '@/lib/live/bg-jobs'
 import { Markdown } from '@/components/tasks/Markdown'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -36,7 +35,9 @@ import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { LocalPackageButton } from './LocalPackageButton'
+import { LocalPackageDialog } from './LocalPackageDialog'
 import { ReleaseChanges } from './ReleaseChanges'
+import { RollbackDialog } from './RollbackDialog'
 import { JobsBeforeUpdate, RunningJobs } from './RunningJobs'
 
 /** 更新说明里没有 @角色 */
@@ -175,7 +176,6 @@ export function UpdateSection({
   onAutoCheckChange: (on: boolean) => void
 }) {
   const { data, loading, job, restarting } = useAppUpdate()
-  const [bgJobs] = useBgJobs()
   const [confirm, setConfirm] = useState<AppRelease | null>(null)
   const [undo, setUndo] = useState(false)
   const [force, setForce] = useState(false)
@@ -465,7 +465,7 @@ export function UpdateSection({
         description={
           confirm && compareVersions(confirm.version, current) < 0
             ? t(
-                '会下载这个较旧的包并替换当前程序，然后自动重启。旧版本可能读不懂新版本写的部分数据，建议先备份 data 目录。',
+                '会下载这个较旧的包，先核对它读不读得全现在的数据：读得全就替换当前程序并自动重启；读不全会先停下来，写明会看不到什么，由你决定。',
               )
             : t('会下载这个包并替换当前程序，然后自动重启。data 目录里的数据会保留。')
         }
@@ -473,18 +473,12 @@ export function UpdateSection({
         confirmText={confirm && compareVersions(confirm.version, current) > 0 ? t('更新') : t('切换')}
         onConfirm={() => confirm && install(confirm)}
       />
-      <ConfirmDialog
-        open={undo}
-        onOpenChange={setUndo}
-        title={t('回到 v{version}？', { version: data?.previous ?? '' })}
-        description={t('会换回更新前的程序文件，然后自动重启，数据会保留。之后还可以再换回当前版本。')}
-        extra={<RunningJobs stopping>{t('会先停掉这些正在跑的后台任务，想让它们做完就等会儿再换：')}</RunningJobs>}
-        confirmText={t('回到上一个版本')}
-        onConfirm={() => {
-          setUndo(false)
-          // 上面列出来了还点，就是同意停掉
-          rollbackRelease(bgJobs.some((j) => j.status === 'running')).catch((e) => toast.error((e as Error).message))
-        }}
+      <RollbackDialog open={undo} version={data?.previous ?? ''} onOpenChange={setUndo} />
+      {/* 下载下来才发现这个旧版本读不全现在的数据：和本地安装包用同一个确认框 */}
+      <LocalPackageDialog
+        pkg={job?.status === 'confirm' && job.pkg ? { ...job.pkg, name: job.tag } : null}
+        current={current}
+        onClose={closeConfirm}
       />
       <ConfirmDialog
         open={force}

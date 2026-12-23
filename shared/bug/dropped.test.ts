@@ -55,7 +55,7 @@ test('交报告：几组问题一次说完，丢掉的字段排最前面', () =>
   assert.equal(r.ok, false)
   assert.match(r.info, /这一版有 \d+ 处要改，一次改完再交/)
   assert.match(r.info, /1\. 这些字段写了但没收下[\s\S]*quotes：最多 30 条/)
-  assert.match(r.info, /一项只写一个编号（S2），不写范围或箭头/)
+  assert.doesNotMatch(r.info, /一项只写一个编号/, '「S1 → S2」由面板拆开，不拿它退回')
   assert.match(r.info, /第 1 次被退回/)
   assert.match(r.info, /codeRefs 里没有：C1|在 quotes、codeRefs.*里没有：C1/)
 })

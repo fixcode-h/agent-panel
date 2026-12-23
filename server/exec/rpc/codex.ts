@@ -8,7 +8,7 @@ import { createRpcSession, type RpcSession } from './session.ts'
 import type { RpcAdapter, RpcContext } from './types.ts'
 import { unwrapShell } from '../../../shared/shell-command.ts'
 import { asyncQuestions, emitCodexAsk, isAsyncQuestion } from './codex-ask.ts'
-import { collabAgentEvents, phaseOf, wholeMessageEvents } from './codex-items.ts'
+import { collabAgentEvents, mcpRow, phaseOf, wholeMessageEvents } from './codex-items.ts'
 
 const START_TIMEOUT_MS = 60_000
 
@@ -230,6 +230,7 @@ export function codexAdapter(
         detail: String(p.reason ?? ''),
         // 只有「允许写入某个目录」能一直允许（按那个目录）；没说目录的沙箱外修改每次都问
         rule: p.grantRoot ? fileRule(`${String(p.grantRoot).replace(/[\\/]+$/, '')}/`) : undefined,
+        same: p.grantRoot && String(p.grantRoot),
         reply: (r) =>
           decided(ctx, r, () =>
             answer({ decision: legacy ? (r.allow ? 'approved' : 'denied') : r.allow ? 'accept' : 'decline' }),
@@ -252,6 +253,7 @@ export function codexAdapter(
         detail: String(p.reason ?? ''),
         // 同样的额外权限（联网、同一批目录）可以「本对话不再询问」（用户 2026-11-25：漏接的确认卡一并接上）
         rule: toolRule(`sandbox:${[want.network?.enabled ? 'network' : '', ...fsPaths].filter(Boolean).join(',')}`),
+        same: what.join('，'),
         reply: (r) =>
           decided(ctx, r, () => answer(r.allow ? { permissions: want, scope: 'turn' } : { permissions: {} })),
       })
@@ -341,24 +343,7 @@ export function codexAdapter(
           }
         })
       case 'mcpToolCall':
-        return [
-          {
-            type: 'tool',
-            tool: {
-              kind: 'other',
-              name: 'MCP',
-              label: `${item.server ?? 'mcp'} · ${item.tool ?? ''}`,
-              detail: item.error ? t('失败') : '',
-              input: item.arguments ? clipDetail(JSON.stringify(item.arguments, null, 2)) : undefined,
-              output: item.error
-                ? clipDetail(toolText(item.error.message ?? item.error))
-                : item.result
-                  ? clipDetail(toolText(item.result.content ?? item.result))
-                  : undefined,
-              failed: !!item.error || undefined,
-            },
-          },
-        ]
+        return [{ type: 'tool', tool: mcpRow(item) }]
       case 'dynamicToolCall':
         return [
           {

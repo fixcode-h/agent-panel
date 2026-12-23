@@ -5,7 +5,7 @@
 - 源码：`server/app-actions/`、`web/src/lib/ui-actions.ts`
 - 入口：`server/app-actions/index.ts`
 - 关键词：动作表、app_actions、app_do、操控面板、界面动作
-- 更新：2026-10-25
+- 更新：2026-12-23
 
 为什么这么定见 [ADR 0011](../../adr/0011-app-actions-for-agents.md)。这里只写现在怎么工作、怎么加。
 
@@ -39,6 +39,7 @@
 - 不能停、不能删调用者自己和它的父对话。
 - 设置按白名单读写（`VISIBLE_SETTINGS`，只有外观、超时、上限这类字段）；密钥、访问控制、网络地址、可执行路径都不在里面，新字段默认不可见。
 - 不提供推送、建 PR、发布、P4 提交。
+- Agent 只能经 `app_do` 调：它用 `curl` 这类命令访问面板自己的端口（包括 `/api/actions`）会被守卫拦下（`server/hooks/guards-panel-port.ts`，ADR 0011 的 2026-12-23 更新）。`/api/actions` 留给用户自己的脚本。
 
 ## 回归验证
 

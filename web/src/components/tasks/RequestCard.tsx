@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ConfirmReview } from './ConfirmReview'
 import { CustomToolSaveEntry } from './CustomToolSaveCard'
-import { GrantActions } from './GrantActions'
+import { GrantActions, grantReply, type GrantChoice } from './GrantActions'
 import type { Picks } from '@shared/flow/stage-report'
 import { AgentAvatar } from '@/components/agents/AgentAvatar'
 import { QuestionPanel, type PanelQuestion } from '@/components/chat/QuestionPanel'
@@ -107,16 +107,17 @@ export function RequestCard({
   className?: string
 }) {
   const req = requests[0]
-  const [busy, setBusy] = useState('')
+  const [busy, setBusy] = useState<GrantChoice | ''>('')
   if (!req) return null
   const a = agent
   // 推送授权（ask_push）、请用户放行（request_override，ADR 0070）也是「允许 / 拒绝」卡片，换个图标和工具权限请求区分开
   const Icon = req.purpose === 'push' ? CloudUpload : req.purpose === 'override' ? ShieldAlert : ICONS[req.kind]
-  const send = async (key: string, allow: boolean, text?: string, always?: boolean) => {
+  const send = async (pick: GrantChoice) => {
     if (busy) return
-    setBusy(key)
+    setBusy(pick)
     try {
-      await onAnswer(req.id, { allow, answer: text, ...(always ? { always } : {}) })
+      const { allow, always } = grantReply(pick)
+      await onAnswer(req.id, { allow, ...(always ? { always } : {}) })
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -241,16 +242,13 @@ export function RequestCard({
           </span>
         </div>
         {req.detail && (
-          <pre className="max-h-40 overflow-auto rounded-lg bg-field px-3 py-2 font-mono text-footnote leading-relaxed whitespace-pre-wrap text-muted">
+          // 放行卡的最后一句写明允许后会怎样，要不滚动就看得到
+          <pre className="max-h-56 overflow-auto rounded-lg bg-field px-3 py-2 font-mono text-footnote leading-relaxed whitespace-pre-wrap text-muted">
             {req.detail}
           </pre>
         )}
         {req.diff && <RequestDiff diff={req.diff} />}
-        <GrantActions
-          req={req}
-          busy={busy === 'deny' || busy === 'once' || busy === 'always' ? busy : ''}
-          onPick={(c) => send(c, c !== 'deny', undefined, c === 'always')}
-        />
+        <GrantActions req={req} busy={busy} onPick={(c) => void send(c)} />
       </div>
     </div>
   )

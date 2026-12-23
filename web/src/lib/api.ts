@@ -321,7 +321,8 @@ export const api = {
   /** 正在跑的那次更新；没有时是 null */
   appInstallCurrent: () => call(appContract.installCurrent),
   appForceInstall: (id: string) => call(appContract.forceInstall, { params: { id }, body: {} }),
-  appRollback: (force = false) => call(appContract.rollback, { body: { force } }),
+  /** data：旧版本读不全现在的数据时用户选的 */
+  appRollback: (body: BodyOf<typeof appContract.rollback>) => call(appContract.rollback, { body }),
   /** 被上次「强制更新」打断的任务：新版本启动后问用户要不要继续 */
   appInterrupted: () => call(appContract.interrupted),
   /** 处理过了：保留记录，但不再自动弹 */

@@ -24,6 +24,7 @@ import {
   envStallNote,
   envStallTimeout,
   failureHints,
+  historyRejected,
   isNetError,
   silentTurn,
   settleEnvStallNotes,
@@ -138,6 +139,30 @@ test('模型接口拒绝聊天记录：说明换模型后旧会话接不上', ()
   assert.equal(hints.length, 1)
   assert.match(hints[0], /input\.content/)
   assert.match(hints[0], /新建一个对话/)
+})
+
+test('接口不认会话里的历史：换过模型的会话按「请求无效」认，别的原因不能当成历史的问题丢会话', () => {
+  const invalid = [
+    'API Error: 400 messages.5.content.0: thinking blocks cannot be modified',
+    '{"type":"error","error":{"type":"invalid_request_error","message":"The encrypted content could not be verified."}}',
+    'unexpected status 422 Unprocessable Entity: unknown field reasoning_content',
+  ]
+  for (const x of invalid) {
+    assert.equal(historyRejected(x, true), true, x)
+    assert.equal(historyRejected(x, false), false, `一直用同一个模型的会话照实报错：${x}`)
+  }
+  // 换新会话也没用的，照原来的办法处理
+  for (const x of [
+    'API Error: 400 Your credit balance is too low to access the API',
+    'API Error: 400 prompt is too long: 210000 tokens > 200000 maximum',
+    'API Error: 400 model: claude-x not found',
+    'API Error: 401 invalid_request_error: Invalid API key',
+    'unexpected status 502 Bad Gateway',
+    'API Error: 500 Internal server error',
+  ])
+    assert.equal(historyRejected(x, true), false, x)
+  // 说法认得出的，没换过模型也算
+  assert.equal(historyRejected('The request parameter input.content is invalid or missing.', false), true)
 })
 
 test('压缩上下文：写明压缩了多少、现在占上下文窗口多少', () => {

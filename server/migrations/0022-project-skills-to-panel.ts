@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { cp, mkdir, readdir, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
+import { t } from '../../shared/i18n.ts'
 import type { Migration } from './index.ts'
 
 /**
@@ -12,6 +13,7 @@ import type { Migration } from './index.ts'
 export const projectSkillsToPanel: Migration = {
   version: 22,
   name: 'project-skills-to-panel',
+  older: () => t('改成按项目生效的技能：旧版本在原来的位置找不到，用不了'),
   async run(ctx) {
     const from = path.join(ctx.dataDir, 'project-skills')
     if (!existsSync(from)) return

@@ -7,6 +7,7 @@ import type { Agent } from '../../shared/schema.ts'
 import type { BuildOptions, getCli } from '../../shared/clis.ts'
 import type { AgentCall } from '../../shared/engine/host.ts'
 import { agentPermission, type cliSettings } from '../../shared/settings.ts'
+import { autoCompactPct } from '../../shared/models/auto-compact.ts'
 import { limitEnvVars, longContextModel, type ModelLimits } from '../../shared/models/limits.ts'
 import { trustFor } from '../../shared/cli/trust.ts'
 import { pluginArgs } from '../../shared/role-plugins.ts'
@@ -15,6 +16,7 @@ import { UPLOADS_DIR } from '../uploads.ts'
 import { handoffDirOf } from '../store.ts'
 import type { taskFiles } from '../task-files.ts'
 import { noPushEnv } from './no-push.ts'
+import { compactBySummary } from './op-prompts.ts'
 import { childEnv } from './process.ts'
 import { pluginEnvForRun, prependPath } from '../plugins/declared-env.ts'
 import { searchExcludeEnv } from './search-exclude-env.ts'
@@ -50,8 +52,9 @@ export async function launchOptions(a: LaunchArgs) {
   const { ctx, def, cs, agent, model, effort, limits, resume, fork, op, chat, instructions } = a
   const { taskDir, cwd, windowFor, skills } = a
   const { task, settings } = ctx
-  // 自动压缩：Claude Code 用环境变量，Codex 用配置（按上下文窗口换算成 token 数）；Command Code 由面板在一轮结束后压缩
-  const pct = cs.autoCompact
+  // 自动压缩：Claude Code 用环境变量，Codex 用配置（按上下文窗口换算成 token 数）；Command Code 由面板在一轮结束后压缩。
+  // 没亲手选过百分比时，CLI 自家的模型不传、由它自己决定（shared/models/auto-compact.ts）
+  const pct = autoCompactPct(def, cs, model, cs.api)
   const build: BuildOptions = {
     // API 方式下上下文窗口够大时按 CLI 定义加长上下文后缀（Claude Code 的 [1m]）：它认得出的自家模型只认这个，
     // 不看环境变量里的窗口。账号方式不加：账号的模型窗口 CLI 自己知道，有的套餐也用不了 1M，加了反而报错
@@ -66,7 +69,10 @@ export async function launchOptions(a: LaunchArgs) {
     resume,
     fork,
     // 审查走 CLI 自己的审查模式，压缩走协议；其余的已经换成普通的一轮
-    op: (op?.kind === 'compact' ? def.compact : def.review) === 'native' ? op : undefined,
+    op:
+      (op?.kind === 'compact' ? !compactBySummary(def, resume) && def.compact : def.review) === 'native'
+        ? op
+        : undefined,
     systemPrompt: def.systemPromptFlag && instructions ? instructions : undefined,
     // 图片附件拷在对话目录的 attachments/ 下（对话目录在下面一并放行）；其余按原来的绝对路径交给 Agent，
     // 工作目录之外的那些要放行。交接的完整结果在数据目录里，启动前就建好目录并放行（见 handoffDirOf）

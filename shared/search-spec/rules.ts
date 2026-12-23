@@ -37,6 +37,8 @@ export interface Issue {
   advice?: string
   /** 起点本身就不该搜（范围太大、翻程序）：别的规则改好的命令也不拿出来，免得照抄后还在原地搜 */
   noFix?: boolean
+  /** 整条命令只差这一处时不退回，照跑、事后提醒一句（用户 2026-12-23）；还有别的问题就一起退回 */
+  soft?: boolean
 }
 
 export interface SpecRule {
@@ -62,6 +64,15 @@ export const SKILL_ADVICE =
   '要用的技能读提示里写的这一轮技能目录（<技能目录>/<名字>/SKILL.md）：角色带的、用户点名的面板都已放进去；那里没有就是面板没装这个技能，告诉用户，不在磁盘上另找'
 
 const exList = (s: SegCheck) => (s.excludes.length ? `（${s.excludes.join('、')}）` : '')
+
+/** 吞掉报错的几种写法 */
+const HIDE_ERRORS =
+  /\s+(?:2>\s*(?:\/dev\/null|\$null|nul)|-ErrorAction\s+(?:SilentlyContinue|Ignore|0)|-ea\s+(?:SilentlyContinue|Ignore|0)|--no-messages)(?=\s|$)/gi
+/**
+ * 其中只扔掉错误输出的这两种不值得为它多跑一次（回放真实导出，仍会退回的 38 条里 13 条只差这一处）。
+ * `2>nul` 不算：Git Bash 里会真的建一个叫 nul 的文件，Windows 上还不好删
+ */
+const DISCARD_STDERR = /\s+2>\s*(?:\/dev\/null|\$null)(?=\s|$)/gi
 
 export const SEARCH_SPEC_RULES: SpecRule[] = [
   {
@@ -179,12 +190,13 @@ export const SEARCH_SPEC_RULES: SpecRule[] = [
   {
     id: 'hide-errors',
     check: (s) => {
-      const re =
-        /\s+(?:2>\s*(?:\/dev\/null|\$null|nul)|-ErrorAction\s+(?:SilentlyContinue|Ignore|0)|-ea\s+(?:SilentlyContinue|Ignore|0)|--no-messages)(?=\s|$)/gi
-      if (!re.test(s.text)) return undefined
+      const strip = (t: string) => t.replace(HIDE_ERRORS, '')
+      if (strip(s.text) === s.text) return undefined
+      const rest = s.text.replace(DISCARD_STDERR, '')
       return {
         why: '把报错吞掉了：路径写错时看起来像没搜到',
-        patch: (t) => t.replace(re, ''),
+        patch: strip,
+        soft: strip(rest) === rest,
       }
     },
   },

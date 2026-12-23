@@ -2,6 +2,7 @@
 // 用法：node scripts/secret-check.mjs             检查已跟踪 + 未跟踪（不含 .gitignore）的文件
 //       node scripts/secret-check.mjs --staged    只检查暂存的文件，适合放进提交前检查
 //       node scripts/secret-check.mjs <文件...>   只检查给出的文件
+// 照着真实对话写的样本文件（SAMPLE_FILES）另外查有没有留下真实的目录名、P4 仓库和工作区名。
 // 命中时打印文件、行号、规则和脱敏后的片段（只留前几位和后几位），并以非 0 退出。
 // 确实要用示例值：写成 sk-xxxx / your-api-key 这类占位符，或在该行结尾加 secret-check-ok 并说明原因。
 import { execFileSync } from 'node:child_process'
@@ -116,6 +117,40 @@ export const FILE_RULES = [
   { name: 'SSH 私钥或云凭据', re: /(?:^|\/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json)$/ },
 ]
 
+/**
+ * 命令、录像这类「照着真实对话写的样本」：仓库是公开的，里面不能有真实的用户目录、项目目录、P4 仓库和工作区名。
+ * 这里不列要拦哪些名字（列出来本身就泄露了），反过来只认下面这些编出来的，别的都要换掉
+ */
+const SAMPLE_FILES = /^(?:server\/grants\/replay-shapes\.txt|scripts\/e2e\/fixtures\/replay\/.+\.jsonl)$/
+export const SAMPLE_RULES = [
+  {
+    name: '真实的用户目录',
+    re: /(?:^|[^\w.])(?:[A-Za-z]:|\/[a-z]|\/mnt\/[a-z])?[\\/]+(?:Users|home)[\\/]+([^\\/\s"'`]+)/gi,
+    ok: /^(?:u|me|user|demo)$/i,
+  },
+  {
+    name: '真实的盘符目录',
+    re: /(?<![A-Za-z])[A-Za-z]:[\\/]+(?![\\/])([^\\/\s"'`]+)/g,
+    ok: /^(?:ws|work|Users|Program|Windows|UE_5\.4|\*.*)$/i,
+  },
+  { name: '真实的 P4 仓库', re: /(?<!:)\/\/([A-Za-z][\w.-]*)\//g, ok: /^(?:depot|stream)$/ },
+  {
+    name: '真实的 P4 工作区',
+    re: /(?:\bp4 (?:-\S+ )*-c |\bP4CLIENT=)([^\s;|&"']+)/g,
+    ok: /^(?:my_ws|other_ws|ws)$/,
+  },
+]
+
+/** 样本文件里还留着真实名字的地方：{ line, rule, value } */
+export function scanSample(text) {
+  const hits = []
+  text.split('\n').forEach((line, i) => {
+    for (const { name, re, ok } of SAMPLE_RULES)
+      for (const m of line.matchAll(re)) if (!ok.test(m[1])) hits.push({ line: i + 1, rule: name, value: m[1] })
+  })
+  return hits
+}
+
 const git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean)
 const rel = (f) => path.relative(root, path.resolve(f)).replaceAll('\\', '/')
 
@@ -141,6 +176,7 @@ export function checkFiles(names) {
     if (buf.length > MAX_BYTES || isBinary(buf)) continue
     const text = buf.toString('utf8').replace(/\r\n/g, '\n')
     for (const hit of scanText(text, { highEntropy: !NO_ENTROPY.test(name) })) problems.push({ file: name, ...hit })
+    if (SAMPLE_FILES.test(name)) for (const hit of scanSample(text)) problems.push({ file: name, ...hit })
   }
   return problems
 }
@@ -167,6 +203,7 @@ if (isMain) {
         '  - 真实密钥：从代码和提交历史里清掉，并到服务商控制台轮换（旧的视为已泄露）',
         '  - 示例或测试值：改成 sk-xxxx / your-api-key 这类占位符',
         '  - 确实要保留：在该行结尾加 secret-check-ok 并写明原因',
+        '  - 样本里的真实路径、P4 名字：换成编的（G:\\ws\\Game、//depot/、my_ws，见 SAMPLE_RULES）',
       ].join('\n'),
     )
     process.exit(1)

@@ -36,9 +36,9 @@ paths: server/tasks/merge/**, server/tasks/children/**, server/tasks/run.ts, ser
 
 ## 状态字段是记录不是事实，判据按实际情况算
 
-- 规则：`task.worktree.state` 只记面板自己走过的动作（合并、丢弃），分支被手动删掉或 `submit_build` 合完清掉后它可能还停在 `active`。判「合没合回原分支」在 `worktreeStatus()` 里按 `ahead`/`dirty` 算（分支已经不存在时按 `state` 兜底），`merged`、合并按钮和界面上的数字都从这一个判据出来，不要一处看 `state`、一处看数字。
+- 规则：`task.worktree.state` 只记面板自己走过的动作（合并、丢弃），分支被手动删掉或 `submit_build` 合完清掉后它可能还停在 `active`。判「合没合回原分支」在 `worktreeStatus()` 里按 `ahead`/`dirty` 算（分支已经不存在时按 `state` 兜底），`merged`、合并按钮和界面上的数字都从这一个判据出来，不要一处看 `state`、一处看数字。页面上要说「合没合回」的地方都用 `useWorktrees` 的那一份（会话栏「状态」也是，2026-12-23 以前它只看 `state`，点完「合并」绿勾出来了还写「改动还没合回」）。
 - 起因：分支已经通过 `submit_build` 合进原分支、分支也删了，`state` 还是 `active`，`ahead`/`dirty` 都是 0 却算出 `merged: false`，界面显示「未合并到「…」：」后面空着，还挂着没用的合并按钮。
-- 防线：`server/exec/worktree-merge.test.ts` 的「分支已经删掉时」用例。
+- 防线：`server/exec/worktree-merge.test.ts` 的「分支已经删掉时」用例；`shared/tasks/diagnosis.test.ts` 的「合没合回按 git 查到的说」。
 
 ## git 没读出来不等于「没有」：删东西之前的查询失败要抛错
 
@@ -53,3 +53,10 @@ paths: server/tasks/merge/**, server/tasks/children/**, server/tasks/run.ts, ser
 - 规则：一轮进行中调用的面板工具要用改动清单（`task.changes`）做判断时，先补到现在（`server/tasks/merge/fresh-changes.ts` 的 `catchUpChanges`）：清单写文件后隔 1.5 秒才刷新，用命令改的文件要到一轮结束才记上。
 - 起因：2026-12-23 云端 e2e 偶尔失败，加压并行跑才复现：子对话刚开好分支 CLI 就退出，被标成已完成、目录删掉；共用目录的子对话在说最后一句话时被验收，之后一直不标完成、文件认领也不放；两段执行之间父对话误收「已完成」「未完成」；刚合完又收到「还没请你收尾」。共用目录的子对话按评审意见刚改完就调用 submit_merge，清单还是空的，被当成没改过文件，没评审就收了。
 - 防线：`server/tasks/child-turn-end.test.ts`、`server/tasks/child-report.test.ts`、`server/tasks/merge.test.ts`、`server/tasks/worktree-unreadable.test.ts`、`shared/engine/turn.test.ts`。偶发失败先并行加压复现（几份分片同时跑），不要当成用例抖动重跑过去。
+
+## 新加一种「没做完」，收口、上报、列表、会话栏、顶层对话五处一起过
+
+- 规则：给 `childFacts` 加一项「还没做完」的事实（例如 `diagnosisLeft`）时逐处核对：一轮结束的自动收口（`settleChildWorktree`）会不会先把它标完成、删掉目录；上报的去重键（`reportKey`）在它停第二次时变不变，不变就要像「只剩合回」那样数次数、封顶；`childState` 和 `childWord` 是不是读同一个判定；顶层对话也走 `diagnoseTask`，该不该算；没做完的说法是不是还写着「改动还没合回」。
+- 规则：动手时就清掉的提醒（复看派出去清掉「要修」）要有写回来的路：失败、被停掉、没结论都算没办成，重启来不及写回的由下一次检查补上。
+- 起因：0b1b29ca1 只改了上报和列表，独立分支没改文件的诊断子对话照样被标完成，停第二次父对话收不到；a8a842383 只清不写回，复看失败后计划里只剩一条没有说明的「进行中」。
+- 防线：`server/tasks/child-turn-end.test.ts`、`server/tasks/child-report.test.ts`、`shared/tasks/diagnosis.test.ts`、`shared/engine/turn.test.ts`、`shared/plan/review.test.ts`。

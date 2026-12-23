@@ -40,3 +40,10 @@ paths: server/tasks/**, shared/test-steps.ts, shared/test-steps.test.ts, web/src
 - 规则：表单开着时别处改了数据，不要重建整个表单，也不要无视：没动过的项跟着变，正在改的留着（`web/src/components/settings/draft-sync.ts`）。要重新加载页面才能生效的（界面语言）也不自己重新加载，弹提示让用户点：没保存的弹窗会跟着没掉（a27cc87db 让别处改的设置马上推到每个页面以后，换语言会把另一页填到一半的项目设置冲掉）。
 - 起因：10 处都是「页面手上的整份 + 自己的改动」一起提交，开着两个标签页时，旧的那一页随便存一项就把另一页刚改的改回去。为它打过五处补丁（`plugins` 单独保留、`browserLang` 沿用旧值、分区自己保存的字段沿用最新值、装完 CLI 单独取一次命令、Agent 改完设置重建窗口），每处只补一个字段。
 - 防线：`server/routes/settings.test.ts`、`draft-sync.test.ts`、`scripts/ui/05f-settings-tabs.mjs`；接口契约里没有整份提交的那个。
+
+## 停手就存的输入框，原文不在页面上时，敲几个字不能马上算「改了」
+
+- 规则：自动保存的表单里，显示的是遮过的值（密钥末四位）的框，敲一两个字先留在框里，够长或离开才交出去，清空等于没动，删掉只走「清除」（`replacesSecret`、`ApiKeyField`）。以前框里有原文，误敲能删回来；换成遮过的之后同样的手误就是丢密钥。
+- 规则：页面交回来的遮过的值要存成「页面上显示的那一个」，不能只按名字对：改名、对调时名字对上了但已经是另一把（`knownSecret`）。对不上的报错让用户重填，不悄悄当成没改。
+- 起因：c243b57fd 把密钥改成只给末四位，框里误敲一个字停 400 毫秒就把存着的盖掉；环境变量 A 改名成已有的 B，存下来的还是 B 原来那把。
+- 防线：`shared/setting-fields/secrets.test.ts`、`server/routes/settings.test.ts`。

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setLang } from '@shared/i18n'
-import { isBareFileName, isImagePath, linkPaths, parsePath } from '@/lib/file-path'
+import { fileRefHtml, isBareFileName, isImagePath, linkPaths, parsePath } from '@/lib/file-path'
 
 setLang('zh')
 
@@ -45,7 +45,7 @@ test('parsePath / linkPaths：行号范围（:11-12、#L3-L9）也认，标记�
   assert.match(out, /data-path="G:\\P\\Src\\Move.cpp" data-md-line="577"/)
   assert.ok(
     out.includes(
-      '<span class="fr-name">Move</span><span class="fr-ext">.cpp</span><span class="fr-line">:577-588</span>',
+      '<span class="fr-name fr-short">Move</span><span class="fr-ext">.cpp</span><span class="fr-line">:577-588</span>',
     ),
     out,
   )
@@ -134,15 +134,27 @@ test('linkPaths：单独的文件名按行内代码显示，带目录的才是�
 test('linkPaths：链接文字就是文件名时按普通标记画（灰色扩展名、行号照常）', () => {
   const out = linkPaths('<p><a href="src/a_b.lua:42">a_b.lua</a></p>')
   assert.ok(
-    out.includes('<span class="fr-name">a_b</span><span class="fr-ext">.lua</span><span class="fr-line">:42</span>'),
+    out.includes(
+      '<span class="fr-name fr-short">a_b</span><span class="fr-ext">.lua</span><span class="fr-line">:42</span>',
+    ),
     out,
   )
 })
 
+test('fileRefHtml：短文件名带 fr-short，样式不给它留最小宽度：留了会比文字宽，把后面的行号裁掉半截', () => {
+  // cart.ts:20 曾经只露出「cart.ts:2」，行号看着就是错的
+  assert.match(fileRefHtml({ path: 'src/cart.ts', line: 20 }), /<span class="fr-name fr-short">cart<\/span>/)
+  assert.match(fileRefHtml({ path: 'src/shopping-cart.ts', line: 20 }), /<span class="fr-name">shopping-cart<\/span>/)
+  // 链接文字短的一样：[配置](src/a.ts:20) 曾经多宽都只露出「配置:」；文字里带样式的按看得见的字数算
+  const label = (s: string) => fileRefHtml({ path: 'src/a.ts', line: 20 }, { label: s })
+  assert.match(label('配置'), /<span class="fr-name fr-short">配置<\/span>/)
+  assert.match(label('<strong>cfg</strong>'), /<span class="fr-name fr-short"><strong>cfg<\/strong><\/span>/)
+})
+
 test('linkPaths：同一条消息里同名不同路径的，名字前面补上一级目录', () => {
   const out = linkPaths('<p><code>client/Config.ts</code>、<code>server/Config.ts</code>、<code>a/b.ts</code></p>')
-  assert.ok(out.includes('<span class="fr-dim">client/</span><span class="fr-name">Config</span>'))
-  assert.ok(out.includes('<span class="fr-dim">server/</span><span class="fr-name">Config</span>'))
+  assert.ok(out.includes('<span class="fr-dim">client/</span><span class="fr-name fr-short">Config</span>'))
+  assert.ok(out.includes('<span class="fr-dim">server/</span><span class="fr-name fr-short">Config</span>'))
   assert.ok(!out.includes('<span class="fr-dim">a/</span>'), '不重名的不补目录')
 })
 
@@ -153,12 +165,12 @@ test('linkPaths：指向本机文件的 Markdown 链接换成文件标记，显�
   )
   assert.match(
     out,
-    /data-path="src\/App.tsx"><span class="fr-text"><span class="fr-name">入口组件<\/span><\/span><\/span>/,
+    /data-path="src\/App.tsx"><span class="fr-text"><span class="fr-name fr-short">入口组件<\/span><\/span><\/span>/,
   )
   // 链接文字就是路径时按文件名显示
   assert.match(
     out,
-    /data-path="docs\/a.md"><span class="fr-text"><span class="fr-name">a<\/span><span class="fr-ext">.md<\/span>/,
+    /data-path="docs\/a.md"><span class="fr-text"><span class="fr-name fr-short">a<\/span><span class="fr-ext">.md<\/span>/,
   )
   assert.ok(out.includes('<a href="https://example.com/a.ts" target="_blank">网页</a>'))
   assert.ok(out.includes('<a href="#x">锚点</a>'))

@@ -48,6 +48,7 @@ export function ruleText(rule: string): string {
   if (kind === 'plugin') return t('插件操作 {name}', { name: v })
   if (kind === 'workflow') return t('启动工作流')
   if (kind === 'cherry-pick') return t('Cherry-pick 到目标')
+  if (kind === 'ask') return t('拒绝过的一个询问')
   if (kind === 'push') return t('推送到远端并合并主干')
   if (kind === 'ctool') return t('自建工具 {name}', { name: v.replace(/^(project|global):/, '') })
   // Codex 沙箱外的额外权限（rpc/codex.ts）：network 是联网，其余是目录

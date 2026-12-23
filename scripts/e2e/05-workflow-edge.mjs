@@ -117,6 +117,69 @@ await runShard('工作流条件与失败', async (api) => {
   }
   step('对话中途换 CLI：下一轮生效，开新会话并带上之前的对话')
 
+  // ---- 对话中途换模型（同一个接口）：接着原来的会话，读过的文件、命令输出都还在；接口不认旧历史时开新会话重来并说明 ----
+  {
+    let c = await call('POST', '/tasks', {
+      projectId: project.id,
+      mode: 'chat',
+      agentId: '',
+      cli: 'claude',
+      model: 'claude-opus-5-5',
+      prompt: '先看看目录',
+    })
+    c = await waitDone(c.id)
+    /** 发一句话，返回这一句起的那几次 CLI */
+    const say = async (text, open = false) => {
+      const from = calls().length
+      await call('POST', `/tasks/${c.id}/messages`, { text })
+      // 页面开着时进程不退出：等它停在等下一句上
+      const parked = async () => {
+        const x = await call('GET', `/tasks/${c.id}`)
+        return x.awaitingUser && x.messages.at(-1).role === 'agent' ? x : null
+      }
+      c = open ? await waitFor(parked, { timeout: 20000, label: `「${text}」回复完` }) : await waitDone(c.id)
+      return calls().slice(from)
+    }
+    await call('PATCH', `/tasks/${c.id}`, { model: 'claude-sonnet-5-5' })
+    const [kept] = await say('换了模型接着做')
+    assert.equal(kept.args[kept.args.indexOf('--model') + 1], 'claude-sonnet-5-5')
+    assert.ok(kept.args.includes('--resume'), '同一个接口里换模型，接着原来的会话')
+    assert.doesNotMatch(kept.input, /## 之前的对话/, '历史在会话里，不再带文字')
+
+    // 新模型接着旧历史干过活了，做到一半才被接口拒：不是历史的问题，照实报错，会话留着，做了一半的活不从头重来
+    const kid = c.sessions[c.agentId]
+    const once = await say('REJECT_CONTENT 做到一半被拒')
+    assert.equal(once.length, 1, '不自动重来')
+    assert.equal(c.status, 'failed')
+    assert.match(c.messages.at(-1).text, /Content Exists Risk/, '原始报错显示在对话里')
+    assert.equal(c.sessions[c.agentId], kid, '会话还在')
+
+    const rejected =
+      /模型接口拒绝了 Claude Code 这个会话的历史[\s\S]*一起带上了[\s\S]*thinking blocks cannot be modified/
+    const notes = () => c.messages.filter((m) => m.role === 'system' && rejected.test(m.text)).length
+    await call('PATCH', `/tasks/${c.id}`, { model: 'claude-opus-5-5' })
+    let [old, fresh] = await say('REJECT_HISTORY 页面关着时发的')
+    assert.ok(old.args.includes('--resume') && !fresh.args.includes('--resume'), '旧会话被拒后开新会话重来')
+    assert.match(fresh.input, /## 之前的对话[\s\S]*先看看目录[\s\S]*## 现在的要求[\s\S]*页面关着时发的/)
+    assert.equal(c.status, 'done')
+    assert.equal(c.messages.at(-1).role, 'agent', '重来的那一轮回复了')
+    assert.equal(notes(), 1, '对话里写明了为什么开新会话，附原始报错')
+
+    // 页面开着：进程留着等下一句，后面那句才被拒。重来的是被拒的那句，不是进程启动时那句
+    await call('POST', `/tasks/${c.id}/presence`, { viewerId: 'e2e-switch', active: true })
+    await call('PATCH', `/tasks/${c.id}`, { model: 'claude-sonnet-5-5' })
+    await say('ONLY_TALK 页面开着的第一句', true)
+    ;[fresh] = await say('REJECT_HISTORY 页面开着的第二句', true)
+    assert.ok(!fresh.args.includes('--resume'), '留着的进程里被拒，同样开新会话重来')
+    const [past, ask] = fresh.input.split('## 现在的要求')
+    assert.match(past, /页面开着的第一句/)
+    assert.doesNotMatch(past, /页面开着的第二句/, '这一句只在要求里出现，不在之前的对话里再来一遍')
+    assert.match(ask, /## 用户这次的消息\nREJECT_HISTORY 页面开着的第二句/)
+    assert.equal(notes(), 2)
+    await call('POST', `/tasks/${c.id}/presence`, { viewerId: 'e2e-switch', active: false })
+  }
+  step('同一个接口里换模型：接着原来的会话；接口不认旧历史时开新会话重来，对话里写明原因')
+
   // ---- 权限请求：Claude Code 要确认的命令和问题显示在任务上，用户回答后交回 CLI ----
   let ask = await call('POST', '/tasks', {
     projectId: project.id,
@@ -179,6 +242,61 @@ await runShard('工作流条件与失败', async (api) => {
   assert.equal(d2.behavior, 'deny')
   assert.match(d2.message, /自己的判断|不要再提问/, '问题让 CLI 自己选')
   step('提问开关关着：审批照样等用户，问题让 CLI 自己选最合适的做法')
+
+  // ---- 拒绝也认「本对话不再询问」（用户 2026-12-23）：只记住这一个询问，别的命令照弹；撤销后又会弹 ----
+  const NEVER = { allow: false, always: true }
+  const cards = (x) => x.messages.filter((m) => m.grant).map((m) => [m.grant.via, !!m.grant.denied, m.grant.title])
+  ask = await call('POST', '/tasks', {
+    projectId: project.id,
+    mode: 'chat',
+    agentId: B.id,
+    prompt: `ASK_CMD(${JSON.stringify(['rm -rf build', 'rm -rf build', 'rm -rf dist'])})`,
+  })
+  const no1 = await waitReq()
+  assert.match(no1.title, /rm -rf build/)
+  await call('POST', `/tasks/${ask.id}/requests/${no1.id}`, NEVER)
+  const no2 = await waitFor(async () => (await call('GET', `/tasks/${ask.id}`)).requests.find((x) => x.id !== no1.id), {
+    label: '另一条命令的授权卡',
+  })
+  assert.match(no2.title, /rm -rf dist/, '同一条命令没有再弹卡，另一条照常问')
+  await call('POST', `/tasks/${ask.id}/requests/${no2.id}`, { allow: false })
+  ask = await waitDone(ask.id)
+  assert.deepEqual(
+    readLog(log + '.ask')
+      .at(-1)
+      .map((x) => x.decision),
+    ['decline', 'decline', 'decline'],
+  )
+  assert.deepEqual(
+    cards(ask).map(([via, denied]) => [via, denied]),
+    [
+      ['user', true],
+      ['rule', true],
+      ['user', true],
+    ],
+    '没弹卡的那次在对话里留了一行',
+  )
+  const denials = ask.grants.rules
+  assert.equal(denials.length, 1, '没勾着拒绝的那条不记')
+  assert.deepEqual([denials[0].denied, denials[0].label], [true, no1.title])
+  // 撤销后同一条命令重新弹卡
+  await call('PATCH', `/tasks/${ask.id}`, { revokeRule: denials[0].rule })
+  await call('POST', `/tasks/${ask.id}/messages`, { text: `ASK_CMD(${JSON.stringify(['rm -rf build'])})` })
+  const no3 = await waitReq()
+  assert.match(no3.title, /rm -rf build/)
+  await call('POST', `/tasks/${ask.id}/requests/${no3.id}`, { allow: false })
+  await waitDone(ask.id)
+  // Claude Code 的拒绝能带原话：模型看得到是按之前的拒绝处理的；用户又发过话，说明里给它请用户改主意的办法
+  ask = await call('POST', '/tasks', { projectId: project.id, mode: 'chat', agentId: A.id, prompt: 'ASK 拒绝并记住' })
+  await call('POST', `/tasks/${ask.id}/requests/${(await waitReq()).id}`, NEVER)
+  await waitDone(ask.id)
+  await call('POST', `/tasks/${ask.id}/messages`, { text: 'ASK 再来一遍' })
+  ask = await waitDone(ask.id)
+  const again = readLog(log + '.ask').at(-1)[0]
+  assert.equal(again.behavior, 'deny')
+  assert.match(again.message, /拒绝过这一个询问[\s\S]*换个写法/)
+  assert.match(again.message, /request_override（gate 填 "denied-before"/)
+  step('拒绝也认「本对话不再询问」：同一个询问直接按拒绝处理，别的命令照弹，撤销后又会弹（Codex 和 Claude Code）')
 
   // 提问窗口右上角的关闭就是停止：CLI 还卡在等回答，停止接口返回的任务里也不能再带着提问，不然窗口关不掉
   ask = await call('POST', '/tasks', {

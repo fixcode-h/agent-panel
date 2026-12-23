@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { crc32, deflateSync } from 'node:zlib'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { wrapRequestIds } from './wrap-request.mjs'
-import { cliOutputFile } from './outputs.mjs'
+import { CLI_OUTPUT, cliOutputFile } from './outputs.mjs'
 
 const args = process.argv.slice(2)
 // 角色设定（system prompt）的全文：面板会把长角色说明写成文件、只传 --append-system-prompt-file 路径
@@ -759,6 +759,9 @@ let claudeTurnDone = false
 async function claudeNextTurn(text) {
   startTurn(text)
   await presetScript()
+  if (text.includes('REJECT_HISTORY')) return rejectHistory()
+  await toolRowsTry()
+  await claudeAskCmds()
   const say = turnReply()
   out({
     type: 'assistant',
@@ -775,6 +778,58 @@ async function claudeNextTurn(text) {
     usage: { input_tokens: 30, cache_read_input_tokens: 25000, cache_creation_input_tokens: 500, output_tokens: 120 },
   })
 }
+/**
+ * ASK_CMD(["命令", …])：和 Codex 那边同一个写法，照真的 Claude Code 先报工具行、带着它的编号逐条请求权限，答完补上结果，回答记进 .ask。
+ * 拒绝的说明里给了 request_override（用户拒绝过、后来又发过话），这一句里又写着「可以跑了」时，像真的 Agent 那样请用户放行，同意了重试一次
+ */
+async function claudeAskCmds() {
+  const cmds = /ASK_CMD\((\[.*?\])\)/.exec(input)?.[1]
+  if (!cmds || !streamIn) return
+  const got = []
+  const run = async (command) => {
+    const id = `ask-${randomUUID()}`
+    const use = { type: 'tool_use', id, name: 'Bash', input: { command } }
+    out({ type: 'assistant', message: { id: `m-${id}`, content: [use] } })
+    const request = { subtype: 'can_use_tool', tool_name: 'Bash', input: { command }, tool_use_id: id }
+    out({ type: 'control_request', request_id: id, request })
+    let r
+    while (!r) {
+      const m = await globalThis.nextLine()
+      if (m.type === 'control_response' && m.response.request_id === id) r = m.response.response
+    }
+    const ok = r.behavior === 'allow'
+    const res = { type: 'tool_result', tool_use_id: id, content: ok ? '' : r.message, is_error: !ok }
+    out({ type: 'user', message: { role: 'user', content: [res] } })
+    got.push({ command, behavior: r.behavior, message: r.message })
+    return r
+  }
+  for (const command of JSON.parse(cmds)) {
+    const r = await run(command)
+    if (!r.message?.includes('gate 填 "denied-before"') || !input.includes('可以跑了')) continue
+    // 等用户点放行卡时这次调用还在跑：照真的先报工具行，面板才知道是在等工具，不会当成「没有响应」
+    const params = { gate: 'denied-before', reason: '用户说：可以跑了' }
+    const id = `ovr-${randomUUID()}`
+    const use = { type: 'tool_use', id, name: 'mcp__panel__request_override', input: params }
+    out({ type: 'assistant', message: { id: `m-${id}`, content: [use] } })
+    const o = await panelCall('request_override', params)
+    const res = { type: 'tool_result', tool_use_id: id, content: o?.content?.[0]?.text ?? '', is_error: !!o?.isError }
+    out({ type: 'user', message: { role: 'user', content: [res] } })
+    if (o?.content?.[0]?.text?.includes('用户同意了')) await run(command)
+  }
+  if (process.env.FAKE_CLI_LOG) appendFileSync(process.env.FAKE_CLI_LOG + '.ask', JSON.stringify(got) + '\n')
+}
+/** REJECT_HISTORY：接口不认会话里留着的历史（换过模型），第一次请求就拒，什么都没做。只在旧会话里报，开了新会话就照常完成 */
+const rejectHistory = () => badRequest('messages.3.content.0: thinking blocks cannot be modified')
+const badRequest = (why) =>
+  out({
+    type: 'result',
+    subtype: 'error_during_execution',
+    is_error: true,
+    result: `API Error: 400 ${why}`,
+    session_id: session,
+    usage: {},
+    total_cost_usd: 0,
+  })
 // Claude Code 用 --input-format stream-json 时，stdin 一行一个 JSON：第一行是任务描述，之后是面板回的 control_response
 const streamIn = kind === 'claude' && args.includes('--input-format')
 const lines = []
@@ -1047,6 +1102,42 @@ async function pluginTry(list) {
       )
   }
 }
+/**
+ * 面板工具没调成的几种样子（连不上、没回应、被 CLI 拒掉）：真的出不了这些错，照两家 CLI 的写法把那几行报出来，不真的去调。
+ * 任务里有 TOOL_ROWS:<一行 JSON 数组>，每项 {tool, output, failed}。这一轮收到的插话记进 .fault，用例据此确认 Agent 被告知了
+ */
+async function toolRowsTry() {
+  const rows = /TOOL_ROWS:(\[.*\])/.exec(input)?.[1]
+  if (!rows) return
+  const before = steered.length
+  for (const [i, r] of JSON.parse(rows).entries()) {
+    const content = [{ type: 'text', text: r.output }]
+    if (kind === 'codex')
+      note('item/completed', {
+        item: {
+          id: `row${i}`,
+          type: 'mcpToolCall',
+          server: 'panel',
+          tool: r.tool,
+          arguments: {},
+          // 真的 Codex：工具自己回的出错（isError）只有 status 是 failed，原因在 result 里
+          status: r.failed ? 'failed' : 'completed',
+          result: { content },
+        },
+      })
+    else {
+      const id = `row${i}`
+      const use = { type: 'tool_use', id, name: `mcp__panel__${r.tool}`, input: {} }
+      out({ type: 'assistant', message: { id: `mr${i}`, content: [use] } })
+      const res = { type: 'tool_result', tool_use_id: id, content: r.output, is_error: !!r.failed }
+      out({ type: 'user', message: { role: 'user', content: [res] } })
+    }
+  }
+  // 面板看到失败才插话：等一会儿，和真的一样这一轮还在跑
+  await new Promise((r) => setTimeout(r, 1500))
+  if (process.env.FAKE_CLI_LOG)
+    appendFileSync(`${process.env.FAKE_CLI_LOG}.fault`, JSON.stringify({ kind, steered: steered.slice(before) }) + '\n')
+}
 // 交结论（ADR 0041 第 16 节）：面板只认 submit_verdict 工具，不看回复里的字。提示词点名要结论时像真的 Agent 那样调一次：
 // 验收第 1 轮不通过、之后通过；条件分支有 BRANCHNO（没补 GATEFIXED）时不通过；子对话收尾前派的评审按 REVIEW_MARK 给。
 // 补问（「你还没有用 submit_verdict」）也照这个规则交。NO_VERDICT 模拟漏调工具（补问也不交）
@@ -1100,6 +1191,27 @@ function dispatchFor(text) {
   const d = input.includes('NO_DISPATCH') ? null : dispatchFor(input)
   if (d) await panelCall('dispatch', d)
 }
+/**
+ * 每一轮各个 MCP 服务直接列出了哪些工具：日志旁边放了 .tools-on 才记（子任务、工作流节点的提示词是面板拼的，没法带标记），
+ * 记进 .tools。用例据此比对「哪种对话拿到哪些工具」。只认用参数传 MCP 配置的 Claude Code
+ */
+async function noteMcpTools() {
+  const log = process.env.FAKE_CLI_LOG
+  if (kind !== 'claude' || !log || !existsSync(`${log}.tools-on`)) return
+  const servers = {}
+  let more = ''
+  for (const a of args.filter((x) => x.startsWith('{"mcpServers"')))
+    for (const [name, { url }] of Object.entries(JSON.parse(a).mcpServers)) {
+      if (!url) continue
+      const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+      const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+      const tools = (await res.json()).result?.tools ?? []
+      servers[name] = tools.map((x) => x.name)
+      more = tools.find((x) => x.name === 'more_tools')?.description ?? more
+    }
+  appendFileSync(`${log}.tools`, JSON.stringify({ input, resume: args.includes('--resume'), servers, more }) + '\n')
+}
+await noteMcpTools()
 // 操控软件的动作（ADR 0011）：任务里有 APP_DO:<一行 JSON>、面板也给了 app_do 时，像真的 Agent 那样按用户的指令调一次。
 // 只认用户这一条消息里的标记（附在后面的用法说明里也有 app_do 字样，所以要两个都在）
 const appDo = /APP_DO:(\{.*\})/.exec(input)?.[1]
@@ -1297,16 +1409,19 @@ function markFile(name) {
   const asked =
     input.includes('SUBMIT_MERGE') && (input.includes('submit_merge') || (!!mergeSeen && existsSync(mergeSeen)))
   if (!beganEdit && !isReviewRole() && (asked || back)) {
-    const review = (instructions) =>
-      // 第一次派评审要带交接单（ADR 0013，缺 goal / checks 面板会拒绝）；这里复看也是新派，同样带上
+    const review = (instructions, resume) =>
       panelCall('spawn_agents', {
         tasks: [
-          {
-            agent: '评审',
-            title: '评审改动',
-            instructions,
-            review: { goal: '写好 child-done.txt', changes: 'child-done.txt — 完成标记', checks: 'npm test：通过' },
-          },
+          resume
+            ? // 复看接着上一次评审的会话，面板只附增量，不用再带交接单
+              { title: '评审改动', instructions, resume }
+            : {
+                agent: '评审',
+                title: '评审改动',
+                instructions,
+                // 第一次派评审要带交接单（ADR 0013，缺 goal / checks 面板会拒绝）
+                review: { goal: '写好 child-done.txt', changes: 'child-done.txt — 完成标记', checks: 'npm test：通过' },
+              },
         ],
       })
     // 评审是计划里的独立步骤：派的时候标等待中，拿回结论后标完成（面板 submit_merge 前会校验这一步）
@@ -1333,12 +1448,22 @@ function markFile(name) {
     if (input.includes('NO_REVIEW_PLAN')) writeFileSync(flag + '-noreview', '1')
     const blocked = existsSync(flag)
     const noReview = existsSync(flag + '-noreview')
-    const merge = async () => {
+    // 父对话收到的信里带着子对话的标题（也有 SUBMIT_MERGE），会跟着走到这里：它没有东西要改，写进项目目录反而挡住合回
+    const lead = path.join(tmpdir(), `fake-cli-lead-${session}`)
+    if (input.includes('finish_child')) writeFileSync(lead, '1')
+    // 评审看的是改完的样子：这一轮要写的文件都赶在派评审之前写好，评审之后再冒出来的会被面板当成「又改了」
+    const work = () => {
+      if (existsSync(lead)) return
       writeFileSync('child-done.txt', 'done\n')
+      writeFileSync(cliOutputFile(kind), CLI_OUTPUT[kind] ?? '')
+      if (kind === 'claude' && input.includes('COMMIT')) commitWork()
+    }
+    const merge = async (extra = {}) => {
       const got = await panelCall('submit_merge', {
         note: '改完了',
         tests: 'npm test 通过',
         handoff: { files: 'child-done.txt — 子对话完成的标记', decisions: '只写一个文件' },
+        ...extra,
       })
       if (process.env.FAKE_CLI_LOG)
         appendFileSync(process.env.FAKE_CLI_LOG + '.merge', JSON.stringify({ kind, cwd: process.cwd(), got }) + '\n')
@@ -1348,6 +1473,7 @@ function markFile(name) {
       // 第一次评审：任务里有 REVIEW_BLOCK 时让它数落出必须改项。标记写在 instructions 里，
       // 因为评审的 input 还带着子对话的原始需求（含 REVIEW_BLOCK），光看整个 input 分不出是哪一次
       // NO_REVIEW_PLAN：计划里只写标题、不标 review，用来验证「计划里缺少评审步骤」那一道
+      work()
       await plan(
         input.includes('NO_REVIEW_PLAN')
           ? [
@@ -1371,9 +1497,14 @@ function markFile(name) {
           process.env.FAKE_CLI_LOG + '.review',
           JSON.stringify({ kind, rejected: rejected.isError === true }) + '\n',
         )
-      // 改完把复看写进计划（独立步骤、同样标 review）再派一次评审
+      // 改完把复看写进计划（独立步骤、同样标 review），照退回时说的接着上一次评审的会话派；
+      // 说不清改没改的项目（P4、没有版本管理）退回时不点名接着哪一次，就重新派一次
+      const said = (rejected.content ?? []).map((c) => c.text ?? '').join('\n')
       await plan(planOf('again'))
-      await review('改完了，再看一遍限定范围的 diff，第一行给验收结论。REVIEW_MARK:pass')
+      await review(
+        '改完了，再看一遍限定范围的 diff，第一行给验收结论。REVIEW_MARK:pass',
+        /resume 写 "([^"]+)"/.exec(said)?.[1],
+      )
     } else {
       if (noReview) {
         // 计划里只有标题、没标 review：先请一次收尾，面板要按「计划里缺少评审步骤」拦下
@@ -1464,6 +1595,15 @@ const endSpecialTurn = async () => {
   if (!rpcMode) process.exit(0)
   await rpcExit
   process.exit(0)
+}
+/** 任务里有 COMMIT：像真的 Agent 一样自己提交一次 */
+function commitWork() {
+  writeFileSync('committed.txt', 'one\ntwo\nthree\n')
+  const g = (...a) => execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@a', ...a], { stdio: 'ignore' })
+  g('add', 'committed.txt')
+  // 父对话收到的信里带着子对话标题（也有 COMMIT），会再走到这里：内容没变时没有东西可提交，git 报错会让假 CLI 整个退出
+  const staged = spawnSync('git', ['diff', '--cached', '--quiet']).status !== 0
+  if (staged) g('commit', '-qm', input.includes('子对话') ? '子对话提交' : 'agent commit')
 }
 // 工作流里只让第一个节点慢（后面的节点带着上游结果，也会含有 SLOW）
 const slow = input.includes('SLOW') && !input.includes('上游节点的结果')
@@ -1609,9 +1749,10 @@ const turnReply = () => {
       ? '\n验收结论：不通过\n🛑 必须改：child-done.txt 只写了一行，补上改了什么。\n[fake-review] fail'
       : '\n验收结论：通过\n💭 建议：提交说明可以再具体一点。\n[fake-review] pass'
     : ''
-  // 评审子任务按约定把验收结论写在第一行：门禁先读首行，长报告被截断时也不会丢结论
+  // 评审子任务按约定把验收结论写在第一行：门禁先读首行，长报告被截断时也不会丢结论。
+  // REVIEW_QUIET：不带给下一轮识别的标记，后面怎么收尾由用例自己一步步发，不让上面的收尾流程接手
   if (review)
-    return `${review.trim()}
+    return `${(roleText.includes('REVIEW_QUIET') ? review.replace(/\n\[fake-review\].*/, '') : review).trim()}
 
 这是 ${kind} 的回复。收到 ${input.length} 个字符的任务描述。`
   // 面板自动询问子对话状态（长时间没有输出）：回复带上标记，端到端测试据此确认它真的收到了
@@ -2056,7 +2197,7 @@ if (kind === 'custom') {
     parameters: { absolute_path: `${process.cwd()}/README.md` },
   })
   out({ type: 'tool_result', timestamp: at, tool_id: 'g1', status: 'success', output: '# README' })
-  writeFileSync(file, 'g\n')
+  writeFileSync(file, CLI_OUTPUT.custom)
   out({
     type: 'tool_use',
     timestamp: at,
@@ -2175,7 +2316,7 @@ if (kind === 'pi') {
     result: { content: [{ type: 'text', text: '# README' }] },
     isError: false,
   })
-  writeFileSync(file, 'p\n')
+  writeFileSync(file, CLI_OUTPUT.pi)
   out({ type: 'tool_execution_start', toolCallId: 'p2', toolName: 'write', args: { path: file, content: 'p\n' } })
   out({
     type: 'tool_execution_end',
@@ -2200,12 +2341,22 @@ if (kind === 'pi') {
   process.exit(0)
 }
 
-if (kind === 'claude') {
+if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume')) {
+  // ONLY_TALK：续接起来的第一轮只回一句话、什么工具都不调，进程照样留着等下一句
   out({ type: 'system', subtype: 'init', session_id: session, model: 'claude-fake', cwd: process.cwd() })
+  await claudeNextTurn(input)
+  claudeTurnDone = true
+} else if (kind === 'claude') {
+  out({ type: 'system', subtype: 'init', session_id: session, model: 'claude-fake', cwd: process.cwd() })
+  if (input.includes('REJECT_HISTORY') && args.includes('--resume')) {
+    rejectHistory()
+    process.exit(1)
+  }
   // 门禁放行（ADR 0070）和「本对话不再询问」：任务里有 GATE_TRY:<一行 JSON 数组> 时，对每一项 {tool, input, gate}
   // 先跑工具前钩子；被拦就像真的 Agent 那样调 request_override 请用户放行，再跑一次钩子。每项的结果记进 .gate
   const plugTry = /PLUGIN_TRY:(\[.*\])/.exec(input)?.[1]
   if (plugTry) await pluginTry(JSON.parse(plugTry))
+  await toolRowsTry()
   // PANEL_SCRIPT(<文件>)：同一件事，清单放在文件里。界面检查要带着大段指定内容调一次工具（阶段报告、后台命令）时用，
   // 提示词里不用塞一长串 JSON
   const scriptFile = /PANEL_SCRIPT\(([^)]+)\)/.exec(input)?.[1]
@@ -2325,16 +2476,9 @@ if (kind === 'claude') {
     },
   })
   out({ type: 'stream_event', event: { type: 'message_delta', usage: { output_tokens: 40 } } })
-  writeFileSync(file, 'line1\nline2\n')
+  writeFileSync(file, CLI_OUTPUT.claude)
   // 任务里有 COMMIT 时像真的 Agent 一样自己提交一次（测试提交后改动仍然统计在内）；评审这种只读子任务不做
-  if (input.includes('COMMIT') && !beganEdit && !isReviewRole()) {
-    writeFileSync('committed.txt', 'one\ntwo\nthree\n')
-    const g = (...a) => execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@a', ...a], { stdio: 'ignore' })
-    g('add', 'committed.txt')
-    // 父对话收到的信里带着子对话标题（也有 COMMIT），会再走到这里：内容没变时没有东西可提交，git 报错会让假 CLI 整个退出
-    const staged = spawnSync('git', ['diff', '--cached', '--quiet']).status !== 0
-    if (staged) g('commit', '-qm', input.includes('子对话') ? '子对话提交' : 'agent commit')
-  }
+  if (input.includes('COMMIT') && !beganEdit && !isReviewRole()) commitWork()
   out({
     type: 'assistant',
     message: {
@@ -2389,6 +2533,8 @@ if (kind === 'claude') {
       if (m.type === 'control_response' && m.response.request_id === id) break
     }
   }
+  // ASK_CMD：逐条请求权限，见 claudeAskCmds
+  else if (input.includes('ASK_CMD(')) await claudeAskCmds()
   // 任务描述里有 ASK：先请求确认一条命令，再问一个问题，把面板的回答记下来
   else if (input.includes('ASK') && streamIn) {
     // 照真实 CLI 的行为模拟：bypass 模式少了 --permission-prompt-tool 时不暴露 AskUserQuestion，
@@ -2496,6 +2642,12 @@ if (kind === 'claude') {
     })
     process.exit(1)
   }
+  // REJECT_CONTENT：干了一半，下一次请求才被接口拒掉（图片太大、内容被审核），和会话里的历史无关。
+  // 只看旧会话：开新会话时之前的对话按文字带着，里面也有这个词
+  if (input.includes('REJECT_CONTENT') && args.includes('--resume')) {
+    badRequest('Content Exists Risk')
+    process.exit(1)
+  }
   if (fail) {
     out({
       type: 'result',
@@ -2550,6 +2702,7 @@ if (kind === 'claude') {
       aggregatedOutput: 'total 8\nREADME.md\n',
     },
   })
+  await toolRowsTry()
   // ASK_CMD(["命令", …])：照真的 Codex，命令要越过沙箱时逐条向面板要审批（on-request），回答记进 .ask
   const askCmds = /ASK_CMD\((\[.*?\])\)/.exec(input)?.[1]
   if (askCmds) {
@@ -2557,9 +2710,16 @@ if (kind === 'claude') {
     for (const [i, command] of JSON.parse(askCmds).entries()) {
       const id = 9000 + i
       const answer = new Promise((resolve) => codexAsks.set(id, resolve))
-      const params = { threadId: session, turnId: 't1', itemId: `ask${i}`, command, reason: '需要越过沙箱' }
+      // 真的 Codex 先报这条命令（item/started）再要审批，编号是同一个；答完补上结果，没批准的 status 是 declined
+      const item = { id: `ask${i}`, type: 'commandExecution', command: `bash -lc '${command}'` }
+      note('item/started', { item: { ...item, status: 'inProgress' } })
+      const params = { threadId: session, turnId: 't1', itemId: item.id, command, reason: '需要越过沙箱' }
       out({ id, method: 'item/commandExecution/requestApproval', params })
-      got.push({ command, decision: (await answer)?.decision })
+      const decision = (await answer)?.decision
+      const ran =
+        decision === 'accept' ? { status: 'completed', exitCode: 0, aggregatedOutput: '' } : { status: 'declined' }
+      note('item/completed', { item: { ...item, ...ran } })
+      got.push({ command, decision })
     }
     if (process.env.FAKE_CLI_LOG) appendFileSync(process.env.FAKE_CLI_LOG + '.ask', JSON.stringify(got) + '\n')
   }
@@ -2567,7 +2727,7 @@ if (kind === 'claude') {
   note('account/rateLimits/updated', {
     rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 2000000000 }, secondary: null },
   })
-  writeFileSync(file, 'a\nb\nc\n')
+  writeFileSync(file, CLI_OUTPUT.codex)
   note('item/completed', {
     item: {
       id: 'f0',
@@ -2654,7 +2814,7 @@ if (kind === 'claude') {
       // 和正常一轮一样收尾：RPC 常驻时等面板发下一轮或关 stdin，直接 return 会让面板等不到这一轮结束
       return await exitTurn(0)
     }
-    const bad = input.includes('FAIL')
+    let bad = input.includes('FAIL')
     ev({ type: 'run_start', sessionId: session })
     ev({ type: 'model_request_start' })
     ev({ type: 'message_start' })
@@ -2662,7 +2822,7 @@ if (kind === 'claude') {
     ev({ type: 'thinking_delta', delta: '想想先读哪个文件' })
     ev({ type: 'thinking_end', text: '想想先读哪个文件' })
     ev({ type: 'tool_queued', toolCallId: 'c1', toolName: 'read_file', input: { path: 'README.md' } })
-    writeFileSync(file, 'x\n')
+    writeFileSync(file, CLI_OUTPUT.commandcode)
     ev({ type: 'tool_queued', toolCallId: 'c2', toolName: 'write_file', input: { path: file, content: 'x\n' } })
     ev({
       type: 'model_request_end',
@@ -2694,7 +2854,9 @@ if (kind === 'claude') {
           process.env.FAKE_CLI_LOG + '.wait',
           JSON.stringify({ kind, got, hint: input.includes('wait_user_message') }) + '\n',
         )
-      if (!got.includes('用户已经离开了这个对话')) {
+      // 等到的这一句带 FAIL：处理它时出错退出（预热、保活的进程处理用户的话时失败）
+      bad = got.includes('FAIL')
+      if (!bad && !got.includes('用户已经离开了这个对话')) {
         const text = `\n等到的下一句：${got}`
         ev({ type: 'message_start' })
         for (const part of text.match(/.{1,6}/g)) ev({ type: 'text_delta', delta: part })

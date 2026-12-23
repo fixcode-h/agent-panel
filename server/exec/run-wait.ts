@@ -13,11 +13,11 @@ import { log } from '../log.ts'
 import { taskLog } from '../tasks/log.ts'
 import { hasViewer, isWatched } from '../presence.ts'
 import type { RealContext } from './real-context.ts'
-import type { RunState } from './run-state.ts'
+import { endPrewarm, type RunState } from './run-state.ts'
 import { addWaiter, removeWaiter, userWaitSlot, type Waiter } from './waiters.ts'
 import { flushHeld } from './steering.ts'
 import { apiSlots, slotKey, takeApiSlot } from './api-gate.ts'
-import { canKeepAlive, isNetError } from './retry-policy.ts'
+import { canKeepAlive, historyRejected, isNetError } from './retry-policy.ts'
 import { pluginTurnScoped } from '../plugins/task-modes.ts'
 import { bugSlash } from './bug-prompt.ts'
 import type { composeInput } from './compose-input.ts'
@@ -45,6 +45,8 @@ export interface WaitDeps {
   endTurn: () => void
   openChanges: (carry: boolean) => void
   stillCurrent: StillCurrent
+  /** 续接的会话里有别的模型、别的接口留下的历史，接口还没认过（见 session-pick.ts） */
+  mixed: () => boolean
   tellNoEffort: () => void
 }
 
@@ -173,7 +175,7 @@ export function createWaiting(d: WaitDeps) {
             // 只有用户自己的话才按「用户这次的消息」补状态；面板推的（后台命令结果、父对话传话）原样交
             st.fromUser = msg.role === 'user' && !msg.panel && !msg.peer
             // 用户发来第一句：预热结束，之后模型的输出正常记进对话
-            st.prewarmMode = false
+            endPrewarm(st, ctx)
             if (!recorded) task.messages.push(msg)
             // 预热轮里撞上「强度被拒」时没法说（用户还没发话）：第一句到了再补
             tellNoEffort()
@@ -185,7 +187,7 @@ export function createWaiting(d: WaitDeps) {
             st.cur = undefined
             const text = withAttachments(sourceHeader(msg) + msg.text, placed ?? msg.attachments ?? [])
             // 新的一轮从这里算起：空回合判定只看这条消息之后的输出
-            st.turnMark = { from: mine.length, touched: touched.size, input: text }
+            st.turnMark = { from: mine.length, touched: touched.size, input: text, msg }
             st.turnEnded = false
             // 等子任务时插进来的消息：子任务还在改文件，接着算；等下一句时来的是新要求，重新拍起点
             openChanges(helpers)
@@ -254,7 +256,9 @@ export function createWaiting(d: WaitDeps) {
         // 这一轮什么都没收到：不保活，直接让它返回，交给收尾处报错
         if (emptyTurn()) return null
         // 连接断了（含 Claude Code 的输出中断判定，触发后它不自己重试）：不保活，交给收尾处报错并续接会话
-        if (st.result && !st.result.ok && isNetError(st.result.error ?? '')) return null
+        // 接口拒绝了会话的历史：留着这个进程，下一句还是同样被拒，也交给收尾处换新会话重来
+        const failed = st.result && !st.result.ok ? (st.result.error ?? '') : undefined
+        if (failed !== undefined && (isNetError(failed) || historyRejected(failed, d.mixed()))) return null
         st.fromUser = false
         const text = await waitNext(false)
         // 拿到下一句就是新一轮开始了：上一轮模型有没有等过，跟新一轮无关

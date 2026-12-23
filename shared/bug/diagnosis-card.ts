@@ -11,6 +11,7 @@ import { recheckTag, recheckVerdict } from './recheck.ts'
 import { selfVerified } from './self-check.ts'
 import { stackTag } from './call-tree-md.ts'
 import { t } from '../i18n.ts'
+import { isUnchecked, uncheckedTag } from './unchecked.ts'
 
 export type CardTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
@@ -156,8 +157,8 @@ export function nextStep(d: Diagnosis, withCause = false): string {
   return {
     evidence: t('同意加日志，它只在日志计划里的文件加临时日志、不改逻辑；手上已有日志可以直接贴在右边'),
     cause: noFixOf(d)
-      ? t('它查下来不用改代码：同意这个结论，它告诉你怎么处理后收尾；不同意就选中文字标出疑问，点「否决」')
-      : t('同意根因，它开始设计修复方案；不同意就选中文字标出疑问，点「否决」'),
+      ? t('它查下来不用改代码：同意这个结论，它告诉你怎么处理后收尾；不同意就选中文字标出疑问，点「不认同」')
+      : t('同意根因，它开始设计修复方案；不同意就选中文字标出疑问，点「不认同」'),
     plan: withCause ? t('根因和修复方案一起确认，确认了它才开始改代码') : t('确认方案，它才开始改代码'),
     fix: selfVerified(d)
       ? t(
@@ -228,7 +229,7 @@ function headlineOf(d: Diagnosis, withCause: boolean): string {
 function tagsOf(d: Diagnosis, files: number): DiagnosisCard['tags'] {
   const phase = phaseOf(d)
   const level = { quick: t('快速'), standard: t('标准'), deep: t('深入') }[d.level]
-  const tags: DiagnosisCard['tags'] = [{ text: level, tone: 'neutral' }]
+  const tags: DiagnosisCard['tags'] = [...uncheckedTag(d), { text: level, tone: 'neutral' }]
   if (phase === 'evidence') tags.push({ text: t('根因未证实'), tone: 'warning' })
   else tags.push(d.confirmed ? { text: t('已证实'), tone: 'success' } : { text: t('根因未证实'), tone: 'danger' })
   if (noFixOf(d)) tags.push({ text: t('不用改代码'), tone: 'accent' })
@@ -247,6 +248,7 @@ function tagsOf(d: Diagnosis, files: number): DiagnosisCard['tags'] {
 function attentionOf(d: Diagnosis, list: Diagnosis[] | undefined, changed?: string[]): DiagnosisCard['attention'] {
   const phase = phaseOf(d)
   const out: DiagnosisCard['attention'] = []
+  if (isUnchecked(d)) out.push({ text: t('{n} 处没通过面板核对', { n: d.unchecked!.length }), tone: 'danger' })
   if ((phase === 'plan' || phase === 'fix' || phase === 'verify') && !d.confirmed)
     out.push({ text: t('根因还没用日志或测试证实'), tone: 'danger' })
   const fails = d.result?.impactChecks.filter((x) => !x.output.trim()).length ?? 0

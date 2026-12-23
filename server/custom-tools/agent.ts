@@ -18,7 +18,7 @@ import { execute, prepare, type Prepared } from './run.ts'
 import { findTool, listTools, noteRun, saveTool } from './store.ts'
 import { programsHint } from '../../shared/custom-tools/programs.ts'
 import { listPrograms, removeProgram, setProgram } from './programs.ts'
-import { grantGate } from '../grants/gate.ts'
+import { deniedSaid, grantGate } from '../grants/gate.ts'
 
 /** 自建工具授权的规则键：同一个工具（分范围）算一类 */
 export const toolRule = (scope: ToolScope, id: string) => `ctool:${scope}:${id}`
@@ -198,7 +198,7 @@ async function grant(
   if (r.gone) return { allow: false, info: '请求作废了（对话被停止，或这次调用断开了）：没有执行。' }
   return {
     allow: false,
-    info: `用户没有允许运行${r.message ? `，说：${r.message}` : ''}。不要换成自己拼的命令去跑同样的事。`,
+    info: `用户没有允许运行${deniedSaid(r)}。不要换成自己拼的命令去跑同样的事。`,
   }
 }
 

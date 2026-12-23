@@ -179,6 +179,8 @@ test('交诊断报告：记成等用户确认的一版，对话算执行中（�
 
 test('各阶段缺小节、没写要改的文件：不收，说清缺什么；方案要先有用户同意的根因', () => {
   const tk = bugTask()
+  // 这条只看每次退回说了什么，不让它攒到退回上限（到上限的看 unchecked.test.ts）
+  const again = () => (tk.bug!.case!.rejects = undefined)
   assert.match(submitDiagnosis(tk, input({ evidence: '' }), id).info, /根因这一版缺这些小节：evidence（证据链）/)
   assert.match(
     submitDiagnosis(tk, input({ phase: 'cause', confirmed: false }), id).info,
@@ -191,6 +193,7 @@ test('各阶段缺小节、没写要改的文件：不收，说清缺什么；�
   )
   assert.match(submitDiagnosis(tk, input({ phase: 'verify' }), id).info, /还没有用户确认的修复方案/)
   assert.equal(tk.bug?.diagnoses?.length, 0)
+  again()
   agreeCause(tk)
   assert.match(submitDiagnosis(tk, input({ verify: ' ' }), id).info, /修复方案缺这些小节：verify（验证计划）/)
   assert.match(submitDiagnosis(tk, input({ files: [] }), id).info, /files 要写方案里要改的文件/)
@@ -853,15 +856,20 @@ test('论证的日志一次加够（用户 2026-11-06 定）：至少两个假�
   )
 })
 
+// 流程没走到这一步的（没有同意的根因就交标准级别的方案）没有内容能给用户看，到上限还是停下；
+// 内容没过核对的到上限原样交给用户看，见 unchecked.test.ts
+const early = { phase: 'plan', level: 'standard' } as const
+
 test('连续退回（分析稿 B8）：同样的问题连退 3 次停下交给用户；用户再发话重新数，交成功清零', () => {
   const tk = bugTask({ messages: [{ id: 'u1', role: 'user', text: '查一下' }] as Task['messages'] })
-  const bad = () => submitDiagnosis(tk, input({ phase: 'cause', symptom: '' }), id)
+  const bad = () => submitDiagnosis(tk, input(early), id)
   assert.match(bad().info, /这一段第 1 次被退回/)
-  assert.match(bad().info, /这一段第 2 次被退回/)
+  assert.match(bad().info, /这一段第 2 次被退回.*就要停下来等用户/s, '没有内容能给用户看，不能说到上限会交给他')
   const third = bad().info
   assert.match(third, /其中 3 次问题没有变少.*end_turn（outcome: blocked）/s)
   assert.doesNotMatch(third, /能力更强的模型/, '不把面板的核对问题说成模型不行')
-  assert.match(rejectStop(tk) ?? '', /symptom/, '停下时留着最后一次退回的原文')
+  assert.equal(tk.bug!.diagnoses!.length, 0, '没有内容能给用户看：不记成报告')
+  assert.match(rejectStop(tk) ?? '', /还没有用户同意的根因/, '停下时留着最后一次退回的原文')
   assert.deepEqual(
     { ...tk.bug?.case?.rejects, last: undefined },
     { n: 3, total: 3, since: 'u1', run: 3, size: 1, last: undefined },
@@ -891,7 +899,7 @@ test('连续退回：问题比上次少算在往前改，不算打转；一共�
     tk.bug!.case!.rejects!.n = 0 // 假装每次都在往前改
     last = submitDiagnosis(tk, input({ phase: 'cause', symptom: '' }), id).info
   }
-  assert.match(last, /这一段已经被退回 6 次.*end_turn/s)
+  assert.match(last, /这一段已经退回 6 次，面板不再退回：这一版原样交给用户看了/)
 })
 
 // 实跑 2026-11-25：先退「行号不存在」、改了又退「编号对不上」，各一处，被算成「3 次问题没有变少」停下
@@ -904,7 +912,8 @@ test('连续退回：换了一处问题不算同样的问题，从 1 重新数',
   assert.match(b(), /第 3 次被退回，和上次不是同样的问题/)
   assert.equal(tk.bug?.case?.rejects?.n, 1)
   b()
-  assert.match(b(), /其中 3 次问题没有变少.*end_turn/s, '同样的问题连退 3 次照样停')
+  assert.equal(tk.bug!.diagnoses!.length, 0)
+  assert.match(b(), /面板不再退回：这一版原样交给用户看了/, '同样的问题连退 3 次照样停')
 })
 
 test('不用改代码（分析稿 B5）：根因带 noFix，同意后不交方案、只放行删临时日志，没改代码就能收尾', () => {

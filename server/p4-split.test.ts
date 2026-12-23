@@ -42,13 +42,22 @@ test('parseZtag：描述里带空行不把一条 describe 记录拆开（已提�
   assert.equal(recs[0].depotFile0, '//d/src/a.lua')
 })
 
-/** 假的 p4：记下每次调用，按命令返回预设的输出 */
-function fakeP4(files: string[]) {
+/** 假的 p4：记下每次调用，按命令返回预设的输出。stuck 是挪不动的文件：真 p4 对它们只打警告、退出码还是 0 */
+function fakeP4(files: string[], stuck: string[] = []) {
   const calls: { args: string[]; stdin?: string }[] = []
   let next = 100
   const descs = new Map<string, string>()
   const run: P4Run = async (args, stdin) => {
     calls.push({ args, stdin })
+    const into = calls.find((c) => c.args[0] === 'reopen' && c.args[2] === args[3])
+    if (args[1] === 'opened' && into) {
+      const here = into.args.slice(3).filter((f) => !stuck.includes(f))
+      return { ok: true, out: here.map((f) => `... depotFile ${f}\n... change ${args[3]}\n`).join('\n'), err: '' }
+    }
+    if (args[0] === 'reopen') {
+      const bad = args.slice(3).filter((f) => stuck.includes(f))
+      return { ok: true, out: '', err: bad.map((f) => `${f} - file(s) not opened on this client.`).join('\n') }
+    }
     if (args[1] === 'opened')
       return { ok: true, out: files.map((f) => `... depotFile ${f}\n... change default\n`).join('\n'), err: '' }
     if (args[0] === 'change' && args[1] === '-i') {
@@ -155,4 +164,20 @@ test('项目外文档根里的文件不分、不挪，原样留着并告诉 Agen
   const r2 = await splitChangelists(run2, { descriptions: {} }, { skipUnder: '/g/docs' })
   assert.equal(r2.ok, false)
   assert.ok(!only.calls.some((c) => c.args[0] === 'change'))
+})
+
+test('p4 说成功但文件没挪过去：不报分好，点名是哪几个；一个都没进去就删掉刚建的空 changelist', async () => {
+  // p4 reopen 对没打开的文件只打一行警告，退出码是 0：以前会照报「C++：2 个文件」
+  const some = fakeP4(['//g/Source/Slot.cpp', '//g/Source/Slot.h'], ['//g/Source/Slot.h'])
+  const r = await splitChangelists(some.run, { descriptions: { 'C++': '插槽描边' } })
+  assert.equal(r.ok, false)
+  assert.match(r.info, /有 1 个文件没挪进 100.*not opened on this client.*Slot\.h/)
+  assert.ok(!some.calls.some((c) => c.args[0] === 'change' && c.args[1] === '-d'), '里面有文件的 changelist 不删')
+
+  const none = fakeP4(['//g/Source/Slot.cpp', '//g/Script/slot.lua'], ['//g/Script/slot.lua'])
+  const r2 = await splitChangelists(none.run, { descriptions: { 'C++': '插槽描边', Lua: '高亮入口' } })
+  assert.equal(r2.ok, false)
+  assert.match(r2.info, /- 100「\[C\+\+\] 插槽描边」：1 个文件/, '已经分好的那一类照样列出来')
+  assert.match(r2.info, /空的 101 已经删掉/)
+  assert.deepEqual(none.calls.find((c) => c.args[1] === '-d')?.args, ['change', '-d', '101'])
 })

@@ -32,6 +32,7 @@
 
 - 一个工具的定义（名字、说明、参数 schema 的 JSON）不设字数上限（2026-11-30 用户取消了原来的 3000 字上限）。说明只写作用、时机和关键约束。参数的细节放进返回（交错了说清缺什么）或用法查询（`more_tools` 只写 name 时返回用法）。
 - 不常用的面板工具收进 `more_tools`（`DEFERRED_TOOLS`，ADR 0028）。
+- 插件工具平时只有子对话用得上、说明又长的，写 `deferFor: ['coordinate']`：协调器里收进 `more_tools`，别的对话照旧直接列出（ADR 0085 决策 9）。
 - 规范之前已经超了的只许变短：`update_bug_case` 约 14k、`spawn_agents` 约 3.6k。
 - 同一组字段只在一个工具里声明（2026-12-23）：`submit_diagnosis` 原来和 `update_bug_case` 各抄一份档案字段（37 个，约 5600 token），现在只留档案里没有的 `phase`、`whatChanged`、`fromChat`、`answers`，从约 6500 token 降到约 1000；档案字段先记再交，旧会话直接带着字段调的照收。
 - `node scripts/prompt-budget.mjs` 打印各身份直接列出的工具定义占多少 token，只看不拦。
@@ -40,6 +41,7 @@
 ### 4. 返回的内容
 
 - 返回的是 Agent 接着干活要用的，不是日志。成功只回状态和后面要用的 id、路径；失败回原因和去哪里看细节。
+- **会改外部状态的工具，报成功之前回读一次结果**（2026-12-23 补）：建 changelist、挪文件、合并这类，执行完用另一条只读命令核对真的成了，不只看退出码——`p4 edit`、`p4 reopen` 对办不到的文件只打一行警告、退出码是 0。对不上就报没做成、写清差哪几个；核对不了也要照实说，不能当成功。现在的做法：`server/cherry-pick.ts`（fstat 核对打开在新 changelist 里）、`server/p4-split.ts`（`p4 opened -c` 核对都挪进去了）、`server/exec/worktree-integrate.ts`（合并后核对分支在目标的历史里，核对过才回收分支）。`git push`、`git cherry-pick` 的退出码可信，不用再核对。
 - 默认不超过 4000 字。读结构的工具（蓝图伪代码、控件树、属性表）可以到 12000 字，要提供分页、过滤或路径参数，超了截断并写明怎么取后面的。
 - 日志、长列表、文件内容写进文件，只回路径和条数，让 Agent 用 `rg` 按需取。
 - 长任务马上返回编号，结果由面板推回，不让 Agent 轮询。

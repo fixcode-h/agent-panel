@@ -16,6 +16,7 @@ import { HomePage } from '@/pages/HomePage'
 import { ChatPage } from '@/pages/ChatPage'
 import { NoCliBanner } from '@/components/layout/NoCliBanner'
 import { ConnectionBanner } from '@/components/layout/ConnectionBanner'
+import { DataVersionBanner } from '@/components/layout/DataVersionBanner'
 import { CommandPalette, useShortcuts } from '@/components/layout/CommandPalette'
 import { ShortcutsHelp } from '@/components/layout/ShortcutsHelp'
 import { ElementPickHost } from '@/components/chat/ElementPicker'
@@ -273,6 +274,7 @@ export function App() {
             }}
           />
           <ConnectionBanner />
+          <DataVersionBanner />
           <NoCliBanner />
           <div className="flex min-h-0 flex-1 flex-col md:flex-row">
             {/* 最左边的图标栏（功能页、主题、设置），右边是会话侧栏；功能页上会话侧栏让开 */}

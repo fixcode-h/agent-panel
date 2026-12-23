@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Wrench } from 'lucide-react'
+import { SquareTerminal, Wrench } from 'lucide-react'
 import { t } from '@shared/i18n'
 import type { TaskMessage, ToolGrant } from '@shared/schema'
 import { DecisionLine, GrantBadge, GrantRunRow, GrantSection } from '@/components/ui/grant-badge'
@@ -32,12 +32,19 @@ const DECISION: TaskMessage = {
     title: '运行自建工具「导出设计表」？',
   },
 }
+/** 拒绝并记住过的那个询问：同一条命令再来，没弹卡、没执行 */
+const DENIED_NOTE: TaskMessage = {
+  ...note('g3', 'npm publish --tag next'),
+  grant: { via: 'rule', denied: true, rule: 'ask:0', label: '', title: 'npm publish --tag next' },
+}
+const DENIED: ToolGrant = { via: 'rule', denied: true, label: '', note: 'g3' }
 const GRANT: ToolGrant = { via: 'rule', label: '自建工具「导出设计表」', note: 'g1' }
-const TASK = { messages: [DECISION, ...NOTES] }
+const TASK = { messages: [DECISION, ...NOTES, DENIED_NOTE] }
 
-/** 设置 → 组件里「放行小标」示例：你允许了那一行、带小标的工具卡片（下一行点开看怎么放行的）、挂不上卡片时合并的一行 */
+/** 设置 → 组件里「放行小标」示例：你允许了那一行、带小标的工具卡片（下一行点开看怎么放行的）、按之前的拒绝处理的卡片、挂不上卡片时合并的一行 */
 export function GrantBadgeSpecimen() {
   const [open, setOpen] = useState(true)
+  const [deniedOpen, setDeniedOpen] = useState(true)
   const glyph = <Wrench className="h-3.5 w-3.5 text-(--hl-func)" />
   return (
     <div className="proc-list flex w-full flex-col">
@@ -61,7 +68,19 @@ export function GrantBadgeSpecimen() {
       >
         <GrantSection grant={GRANT} task={TASK} />
       </RowShell>
+      <RowShell
+        glyph={<SquareTerminal className="h-3.5 w-3.5 text-danger" />}
+        verb={t('运行命令')}
+        title="npm publish --tag next"
+        tail={<GrantBadge grant={DENIED} />}
+        ms={2}
+        open={deniedOpen}
+        onToggle={() => setDeniedOpen(!deniedOpen)}
+      >
+        <GrantSection grant={DENIED} task={TASK} />
+      </RowShell>
       <GrantRunRow run={NOTES} task={TASK} />
+      <GrantRunRow run={[DENIED_NOTE]} task={TASK} />
     </div>
   )
 }
@@ -72,7 +91,7 @@ export function GrantBadgeSpecimen() {
  */
 export function GrantActionsSpecimen() {
   const [picked, setPicked] = useState<GrantChoice | ''>('')
-  const req = { rule: 'command:*', ruleLabel: '' }
+  const req = { rule: 'command:*', ruleLabel: '', ask: 'ask:0' }
   return (
     <div className="flex w-full flex-col gap-3">
       <GrantActions req={req} busy="" onPick={setPicked} />
@@ -85,7 +104,9 @@ export function GrantActionsSpecimen() {
             ? t('选了：只允许这一次')
             : picked === 'deny'
               ? t('选了：拒绝')
-              : t('还没选')}
+              : picked === 'never'
+                ? t('选了：拒绝并记住这一个')
+                : t('还没选')}
       </div>
     </div>
   )

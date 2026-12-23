@@ -16,7 +16,7 @@ type Rest<F> = F extends (first: never, ...rest: infer R) => unknown ? R : never
 /**
  * 子对话收尾：submit_merge 合回父对话分支（评审门禁、合并时编译）、UE 编译请求、就地微改动、finish_child、父计划里等子对话的那一步。
  * 按 ADR 0018 的阶段分文件，这里只建共享状态（MergeCtx）并接线：
- * - submit.ts：子对话请求收尾（submit_merge 的各道校验、提交到分支、交给父对话）
+ * - submit.ts：子对话请求收尾（提交到分支、交给父对话）；checks.ts：submit_merge 的各道校验，一次查全
  * - integrate.ts：父对话收下（finish_child 的校验、合回、按失败类别退回）；共用目录的验收
  * - after-merge.ts：合回之后（交给父对话测试队列，或 childMerged 收口）
  * - report.ts：收尾上报（限时回话、刷新父计划、提醒清理模块文档）
@@ -28,6 +28,7 @@ export function createMerge(sc: TasksScope) {
     merging: new Set<string>(),
     mergeNudged: new Set<string>(),
     planNudged: new Map<string, string>(),
+    wrapTold: new Map<string, Set<string>>(),
     wrapRecheckMs: Number(process.env.AGENT_PANEL_WRAP_RECHECK_MS) || 60_000,
   }
   /** 面板已经按这个进度推满了（nudgePlan），它还停在原地 */

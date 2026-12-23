@@ -2,7 +2,7 @@ import { t } from '@shared/i18n'
 import type { Task } from '@shared/schema'
 import { SUPPORT_ITEMS, supportTierLabel, supportValueText, type SupportKey } from '@shared/models/support'
 import { SessionDisclosure, SessionDisclosureItem } from './SessionCard'
-import { sessionUsage } from './SessionContext'
+import { sessionUsage } from './session-usage'
 import { MODEL_TIERS } from '@shared/clis'
 
 /**

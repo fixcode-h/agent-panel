@@ -6,16 +6,19 @@
  * 只放纯函数：取行由调用方给（文件按行读、用户贴的日志直接切）
  */
 import type { BugQuote } from './diagnosis-schema.ts'
+import { looseRe } from './text-fit.ts'
 
 /** 往上下各找这么多行：相对行号算错一般差几十行，太远的多半是另一次运行，不挪 */
 export const LOG_NEAR = 2000
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
 
-/** 这段原文对得上 Agent 写的：抄的原文逐字（空白归一）在里面，关键值都在里面 */
-export function quoteFits(q: Pick<BugQuote, 'text' | 'highlight'>, text: string): boolean {
-  if (q.text.trim() && !norm(text).includes(norm(q.text))) return false
-  return q.highlight.every((h) => !h.trim() || text.includes(h))
+/** 这段原文对得上 Agent 写的：抄的原文逐字（空白归一）在里面，关键值都在里面（大小写、空白不计较，要试几千段，正则先建好） */
+function fitter(q: Pick<BugQuote, 'text' | 'highlight'>): (text: string) => boolean {
+  const want = q.text.trim() ? norm(q.text) : ''
+  const keys = q.highlight.filter((h) => h.trim()).map((h) => ({ h, re: looseRe(h, true) }))
+  return (text) =>
+    (!want || norm(text).includes(want)) && keys.every(({ h, re }) => text.includes(h) || !!re?.test(text))
 }
 
 /**
@@ -31,7 +34,8 @@ export function shiftQuote(
 ): boolean {
   const start = q.start ?? 0
   const end = q.end ?? start
-  if (!start || quoteFits(q, current)) return false
+  const fits = fitter(q)
+  if (!start || fits(current)) return false
   if (!q.text.trim() && !q.highlight.some((h) => h.trim())) return false
   const from = Math.max(1, start - LOG_NEAR)
   const window = cut(from, end + LOG_NEAR)
@@ -40,7 +44,7 @@ export function shiftQuote(
   const len = end - start + 1
   const fitsAt = (s: number) => {
     const i = s - from
-    return i >= 0 && i + len <= lines.length && quoteFits(q, lines.slice(i, i + len).join('\n'))
+    return i >= 0 && i + len <= lines.length && fits(lines.slice(i, i + len).join('\n'))
   }
   for (let d = 1; d <= LOG_NEAR; d++)
     for (const s of [start + d, start - d]) {

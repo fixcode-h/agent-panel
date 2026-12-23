@@ -17,3 +17,10 @@ const relayed = (peer: NonNullable<TaskMessage['peer']>, at: string) =>
  */
 export const spokeSince = (msgs: Pick<TaskMessage, 'role' | 'peer' | 'panel' | 'at'>[], at: string) =>
   msgs.some((m) => m.role === 'user' && !m.panel && m.at > at && (!m.peer || relayed(m.peer, at)))
+
+/**
+ * 用户在 at 之后有没有新的话：发过消息，或者在提问卡上答过话。卡片上的回答记成系统消息带 answers，spokeSince 看不到，
+ * 「Agent 用提问卡问、用户答可以」就会当成用户没开过口。只点了关闭、没写回答的不算
+ */
+export const heardSince = (msgs: Pick<TaskMessage, 'role' | 'peer' | 'panel' | 'at' | 'answers'>[], at: string) =>
+  spokeSince(msgs, at) || msgs.some((m) => m.at > at && !!m.answers?.some((a) => a.answer.trim()))

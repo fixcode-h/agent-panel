@@ -144,11 +144,21 @@ const INFO: Record<AlertKind, (detail?: string) => AlertInfo> = {
             '先别在这里发消息。装回 v0.29.295（GitHub Releases 里有），打开这个对话随便发一句，全文会转成新格式，再升级回来就能看到。',
           ),
         }
-      : {
-          title: t('面板出错'),
-          what: t('面板自己在处理这个对话时出了错。'),
-          fix: t('点「继续执行」重试；反复出现请把原始信息复制给开发者，或者点「AI 处理」。'),
-        },
+      : isPanelFault(detail)
+        ? {
+            title: t('可能是面板的问题'),
+            what: t(
+              '面板自己的工具（或插件带的工具）连着几次没调成：抛了异常、连不上、一直没回应，或者整批被 Agent 的程序拒掉。参数写错、按规则退回、编译和测试没过不算在里面。',
+            ),
+            fix: t(
+              '点「导出对话」把文件发给开发者，里面有这几次调用的参数、报错和日志。着急用的话重启面板再试；只是插件的工具坏了，到设置 →「插件」看它的状态。',
+            ),
+          }
+        : {
+            title: t('面板出错'),
+            what: t('面板自己在处理这个对话时出了错。'),
+            fix: t('点「继续执行」重试；反复出现请把原始信息复制给开发者，或者点「AI 处理」。'),
+          },
   review: () => ({
     title: t('验收没有通过'),
     what: t(
@@ -179,6 +189,10 @@ export const REJECT_LEAD = '面板最后一次退回：'
 export const BLOCKED_LEAD = '它说的卡点：'
 /** 打开只剩旧格式对话文件的对话时，那条说明的原始信息开头（server/tasks/messages-old.ts 写） */
 export const OLD_MESSAGES_LEAD = '旧格式的对话文件：'
+
+/** 面板工具连着没调成的那条，原始信息的开头（server/exec/panel-fault.ts 写）：界面按它多给一个导出对话的按钮 */
+export const PANEL_FAULT_ALERT = '连着没调成的面板工具：'
+export const isPanelFault = (detail = '') => detail.startsWith(PANEL_FAULT_ALERT)
 
 export const alertInfo = (kind: AlertKind, detail = ''): AlertInfo => INFO[kind](detail)
 

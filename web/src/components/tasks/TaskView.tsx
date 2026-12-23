@@ -194,7 +194,6 @@ export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, t
     allProjects,
     agents,
     settings,
-    running,
     apply,
     stickToBottom,
   })
@@ -685,7 +684,6 @@ export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, t
                             latestTurn,
                             liveTurn,
                             working,
-                            running,
                             teamNames,
                             fallback: byCli ? chatRun : undefined,
                             firstUser: task.messages.find((m) => m.role === 'user')?.id,

@@ -20,6 +20,7 @@ import {
 } from '../../shared/plan/index.ts'
 import type { PlanWait } from '../../shared/schema.ts'
 import type { WakeBy } from '../../shared/wake.ts'
+import { withStage } from './children/stage-news.ts'
 import type { TasksScope } from './scope.ts'
 import { DIAG_PARENT_RULE, diagnosisInFlow } from '../../shared/bug/phase.ts'
 import { freshTask, readTask } from './read.ts'
@@ -326,6 +327,7 @@ export function createChildMessages(sc: TasksScope) {
     const subject = kind === 'answer' ? message.replace(/：\n/, '：') : message
     const base = parent && kind ? await sc.peerOf(parent, 'parent', kind, subject, failed) : undefined
     const peer = base && said?.length ? { ...base, said } : base
+    const body = kind === 'task' ? await withStage(sc, child, message) : message
     const meta = {
       by,
       // 父对话交代的没叫起来：回话里已经说清了，不替它留着；催促到时会再算
@@ -335,7 +337,7 @@ export function createChildMessages(sc: TasksScope) {
     }
     if (running) {
       // 和人工输入走同一套投递：能交给 CLI 就马上实时送达，交不出去就等这一轮结束后接着处理
-      const how = await sc.wakeConv(id, message, meta)
+      const how = await sc.wakeConv(id, body, meta)
       if (how === 'hold') return notWoken(child, kind, by)
       return {
         ok: true,
@@ -348,7 +350,7 @@ export function createChildMessages(sc: TasksScope) {
     // 限时：子对话上一轮收尾慢（等 CLI 退出、删独立分支）时不能让父对话的工具调用一直挂着——
     // CLI 的工具调用一分钟就超时，父对话以为没送到又重发一遍。过了时限先回话，后面起不来照样在子对话里报警告
     if (kind === 'task') letterGap(id, false)
-    const woke = sc.wakeConv(id, message, meta)
+    const woke = sc.wakeConv(id, body, meta)
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<'late'>((r) => {
       timer = setTimeout(() => r('late'), SEND_WAIT_MS)

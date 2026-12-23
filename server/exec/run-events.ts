@@ -17,19 +17,20 @@ import { log } from '../log.ts'
 import { taskLog } from '../tasks/log.ts'
 import type { CliEvent } from './parsers.ts'
 import type { RealContext } from './real-context.ts'
-import type { RunState } from './run-state.ts'
+import { endPrewarm, type RunState } from './run-state.ts'
 import { dropRetryNotes, settleRetryNotes } from './recovery.ts'
 import type { CompactTracker } from './compaction.ts'
 import type { ContextUsage } from './usage-record.ts'
 import { noticeRow } from './notice-row.ts'
 import { NOT_RESPONSE, PREWARM_QUIET, continuesOutput } from './event-kinds.ts'
-import { askViaParent } from './child-question.ts'
+import { afterChildNews, askViaParent } from './child-question.ts'
 import { replies } from './panel-requests.ts'
-import { autoAllowed, requestOf } from './ask-request.ts'
+import { autoAnswered, requestOf } from './ask-request.ts'
 import type { GrantMode } from '../grants/mode.ts'
 import type { createStallWatch } from './stall-watch.ts'
 import type { createDrafting } from './drafting.ts'
 import type { createToolRows } from './tool-rows.ts'
+import { createFaultWatch } from './panel-fault.ts'
 import type { createFileEvents } from './file-events.ts'
 import type { speedMeter } from './speed-meter.ts'
 import type { resolveModelRun } from './model-run.ts'
@@ -61,7 +62,8 @@ export interface EventDeps {
   toolRows: ReturnType<typeof createToolRows>
   fileEvents: ReturnType<typeof createFileEvents>
   toolStart: Map<ToolUse, number>
-  turn: { id: string; end: string }
+  /** 记下这一轮在会话里的位置（见 runner 的 placeTurn） */
+  placeTurn: () => void
   errors: string[]
   asked: string[]
   newMsg: () => TaskMessage
@@ -82,10 +84,39 @@ export interface EventDeps {
 /** 收一个 CLI 事件：写进对话、用量、会话记录，必要时断开当前回复另起一条 */
 export function createApply(d: EventDeps): (ev: CliEvent) => void {
   const { ctx, task, st, def, cliId, model, entries, sessionKey, cwd, owner, step, agentId, chat, op, turnStart } = d
-  const { watch, drafting, meter, compaction, toolRows, fileEvents, toolStart, turn, errors, asked } = d
+  const { watch, drafting, meter, compaction, toolRows, fileEvents, toolStart, placeTurn, errors, asked } = d
   const { newMsg, streamed, au, cu, windowFor, compacted, refreshChanges, checkRedirect } = d
   const { endTool, emptyTurn, endTurn, turnTools } = d
   const { arm, heard } = watch
+  const faults = createFaultWatch({ ctx, task, st, step, agentId })
+  /** 把 CLI 的提问、授权请求弹给用户 */
+  const showAsk = (ev: Extract<CliEvent, { type: 'ask' }>) => {
+    const id = ctx.newId()
+    // 审批卡上点过「一直允许」的同类请求、权限是「跳过所有确认」这类一档：直接允许，留一行说明（ask-request.ts）
+    if (
+      autoAnswered(
+        task,
+        ev,
+        { id, step, agentId, changed: () => ctx.changed(), row: ev.toolId ? toolRows.row(ev.toolId) : undefined },
+        d.mode,
+      )
+    )
+      return ctx.changed(true)
+    asked.push(id)
+    // 用户答完：模型拿到回答重新开始想，按「刚交出去」重新计时，不沿用提问前「输出到一半」的短时限
+    replies.set(
+      id,
+      ev.kind === 'question'
+        ? (r: Parameters<typeof ev.reply>[0]) => {
+            ev.reply(r)
+            arm()
+          }
+        : afterApproval(ev.reply, toolStart),
+    )
+    task.requests.push(requestOf(ev, { id, step, agentId }))
+    // 新的请求马上落盘，侧栏的铃铛和任务页立刻能看到
+    ctx.changed(true)
+  }
   return (ev: CliEvent) => {
     // 有了真正的输出：不算卡住。工具结果交回去、开始一次模型请求后，重新开始等模型的回应
     if (ev.type === 'notice') st.quietBefore = watch.quietMs()
@@ -108,7 +139,7 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
       clearTimeout(st.redirectTimer)
       st.redirectTimer = undefined
       st.cur = undefined
-      st.prewarmMode = false
+      endPrewarm(st, ctx)
       task.prewarming = false
       task.working = true
       ctx.changed(true)
@@ -176,6 +207,8 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
           if (st.steerPending && !st.redirectTimer) checkRedirect()
         }
         fileEvents.track(ev.tool, ev.file, toolStart.has(ev.tool))
+        // 跑完才报、带着结果来的（Codex 的 MCP 调用）：没有后面那条 tool_result，在这里看
+        if (!ev.id && (ev.tool.failed || ev.tool.output !== undefined)) faults(ev.tool)
         break
       }
       case 'usage': {
@@ -212,14 +245,17 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         // CLI 自己报的上下文细分：会话栏优先按它分块（一轮结束后才到，单独推一次）
         cu().snapshot = ev.snapshot
         // 刚压缩完还不知道整个上下文多大：细分里的总占用就是压缩后的真实大小
-        const fixed = compaction.measured(ev.snapshot.used, ev.snapshot.window || cu().window)
+        // 窗口用模型的：细分里的 window 是 CLI 给自动压缩定的小窗口（Claude Code 对 1M 模型报 40 万）
+        const fixed = compaction.measured(ev.snapshot.used, cu().window || ev.snapshot.window)
         if (fixed) cu().context = ev.snapshot.used
         ctx.changed(fixed)
         break
       }
-      case 'tool_result':
-        toolRows.result(ev)
+      case 'tool_result': {
+        const row = toolRows.result(ev)
+        if (row) faults(row)
         break
+      }
       case 'tool_delta':
         toolRows.delta(ev)
         break
@@ -227,8 +263,9 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         refreshChanges()
         return
       case 'turn':
-        if (ev.id) turn.id = ev.id
-        if (ev.end) turn.end = ev.end
+        if (ev.id) st.turnMark.id = ev.id
+        if (ev.end) st.turnMark.end = ev.end
+        placeTurn()
         return
       case 'limits':
         setLimits(cliId, ev.limits)
@@ -312,31 +349,10 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         }
         // 子对话开着「提问」：交给父对话，不在子对话里弹给用户（见 askViaParent）
         if (ev.kind === 'question' && task.parentTaskId && ctx.messageParent) return askViaParent(ev, ctx.messageParent)
-        const id = ctx.newId()
-        // 审批卡上点过「一直允许」的同类请求、权限是「跳过所有确认」这类一档：直接允许，留一行说明（ask-request.ts）
-        if (
-          autoAllowed(
-            task,
-            ev,
-            { id, step, agentId, changed: () => ctx.changed(), row: ev.toolId ? toolRows.row(ev.toolId) : undefined },
-            d.mode,
-          )
-        )
-          return ctx.changed(true)
-        asked.push(id)
-        // 用户答完：模型拿到回答重新开始想，按「刚交出去」重新计时，不沿用提问前「输出到一半」的短时限
-        replies.set(
-          id,
-          ev.kind === 'question'
-            ? (r: Parameters<typeof ev.reply>[0]) => {
-                ev.reply(r)
-                arm()
-              }
-            : afterApproval(ev.reply, toolStart),
-        )
-        task.requests.push(requestOf(ev, { id, step, agentId }))
-        // 新的请求马上落盘，侧栏的铃铛和任务页立刻能看到
-        ctx.changed(true)
+        // 父对话还不知道用户刚在子对话里拍过板：先告诉它，别把过时的选项弹给用户（报告 B6）
+        if (ev.kind === 'question' && chat && !op && ctx.childNews)
+          return void afterChildNews(ev, ctx.childNews, () => showAsk(ev), arm)
+        showAsk(ev)
         return
       }
     }

@@ -1,4 +1,5 @@
 import { liftTaskFiles } from './lift-tasks.ts'
+import { t } from '../../shared/i18n.ts'
 import type { Migration } from './index.ts'
 
 /**
@@ -19,6 +20,7 @@ export function liftModelOverride(raw: Record<string, unknown>): boolean {
 export const modelOverrideToRun: Migration = {
   version: 19,
   name: 'model-override-to-run',
+  older: () => t('用角色的对话里中途换过的模型：旧版本可能换回角色原来的模型'),
   async run(ctx) {
     const n = await liftTaskFiles(ctx, liftModelOverride)
     if (n) ctx.log(`${n} 个对话里换过的模型并进了对话自己选的模型`)

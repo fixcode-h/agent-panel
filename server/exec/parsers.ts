@@ -6,6 +6,7 @@ import { getCli } from '../../shared/clis.ts'
 import { toolKindOf } from '../../shared/hooks/index.ts'
 import type { OutputSpec } from '../../shared/cli-spec.ts'
 import { isToolLookup, panelToolName, toolLookupLabel } from '../../shared/panel-tools.ts'
+import { pluginCallIn, pluginToolFullName } from '../../shared/plugins/deferred-tools.ts'
 import { clip } from '../../shared/text.ts'
 
 /** 各 CLI 的输出统一成这几种事件 */
@@ -139,6 +140,8 @@ export type CliEvent =
       rule?: string
       /** 运行命令的请求：命令原文。整条都是只读命令、或是项目的测试步骤时面板直接允许（ask-request.ts） */
       command?: string
+      /** 「同一个询问」指什么（shared/grants/ask-key.ts）：详情里有模型写的理由、每次措辞不同时给，不然拒绝并记住也认不出来 */
+      same?: string
       /** 只是查找、读文件的工具（CLI 定义 toolNames.read 里的）：和只读命令一样直接允许，不弹卡（server/grants/auto.ts） */
       readOnly?: boolean
       /** 这次请求对应的工具调用编号（CLI 给了才有）：放行小标按它挂到工具卡片上（server/grants/record.ts） */
@@ -227,6 +230,23 @@ function claudePatch(r: any): string | undefined {
       .map((h) => `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n${(h.lines ?? []).join('\n')}`)
       .join('\n'),
   )
+}
+
+/**
+ * 一次工具调用 → 工具行，补上 id 和完整输入。经 more_tools 调的插件工具（协调器收起来的那些）换成插件工具本身再记，
+ * 和直接调一样显示「ue · ue_set」和它的参数；在这里换是因为输入还没截短，存进对话的那份可能已经不是完整的 JSON
+ */
+function toolEvent(
+  build: (name: string, input: any, cwd: string) => CliEvent,
+  id: unknown,
+  name: string,
+  input: any,
+  cwd: string,
+): CliEvent {
+  const x = pluginCallIn(name, input)
+  if (!x) return detailed(build(name, input, cwd), id, name, input)
+  const full = pluginToolFullName(x)
+  return detailed(otherTool(full, x.args), id, full, x.args)
 }
 
 /** 给工具事件补上 id 和完整输入 */
@@ -569,7 +589,7 @@ export function claudeParser(cwd: string): Parser {
       for (const b of o.message.content ?? []) {
         if (b.type === 'text' && b.text && !streamed.has(id)) out.push({ type: 'text', text: b.text })
         if (b.type === 'tool_use') {
-          out.push(detailed(claudeTool(b.name, b.input, cwd), b.id, b.name, b.input))
+          out.push(toolEvent(claudeTool, b.id, b.name, b.input, cwd))
           if (b.name === 'TodoWrite' && Array.isArray(b.input?.todos))
             out.push({
               type: 'todos',
@@ -827,14 +847,7 @@ export function commandCodeParser(cwd: string): Parser {
       } else if (e.type === 'thinking_end' && !thinking && e.text)
         out.push({ type: 'thinking', text: sep() + e.text, delta: true })
       else if (e.type === 'tool_queued')
-        out.push(
-          detailed(
-            genericTool(String(e.toolName ?? 'tool'), e.input, cwd),
-            e.toolCallId,
-            String(e.toolName ?? ''),
-            e.input,
-          ),
-        )
+        out.push(toolEvent(genericTool, e.toolCallId, String(e.toolName ?? 'tool'), e.input, cwd))
       else if ((e.type === 'tool_completed' || e.type === 'tool_errored') && e.toolCallId)
         out.push({
           type: 'tool_result',
@@ -935,7 +948,7 @@ export function specParser(spec: OutputSpec, cwd: string): Parser {
         case 'tool': {
           const name = str(g('name')) || 'tool'
           const input = g('input') ?? {}
-          const ev = detailed(genericTool(name, input, cwd), g('id'), name, input)
+          const ev = toolEvent(genericTool, g('id'), name, input, cwd)
           // 定义里写了 running 的工具表示调用已开始、结果还没来：界面按它决定是否边跑边显示输出。
           // 不写这个字段的 CLI（结果和调用一起到达）不算还在跑
           if (ev.type === 'tool' && g('running') === true) ev.tool.running = true

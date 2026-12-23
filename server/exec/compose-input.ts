@@ -66,7 +66,7 @@ export async function composeInput(a: ComposeInputArgs) {
     notes.delete(task.id)
     input = `${input}\n\n## 用户在执行中补充的信息\n${pending.join('\n\n')}`
   }
-  if (op?.kind === 'compact') input = def.compact === 'slash' ? '/compact' : SUMMARY_PROMPT
+  if (op?.kind === 'compact') input = def.compact === 'slash' && resume ? '/compact' : SUMMARY_PROMPT
   // 对话里打的「/命令」：展开成普通要求，插件命令这一轮原样只发这一句（见 server/slash.ts 的 slashInput）
   const slash =
     !chat || op

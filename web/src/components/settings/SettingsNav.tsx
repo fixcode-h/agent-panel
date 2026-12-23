@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { NavRow } from '@/components/ui/sidebar'
 import * as pp from '@/plugins/PluginParamsNav'
 import { mcpPage, mcpSub } from '@/components/settings/mcp/McpNav'
+import { SUB_ROW, SUB_WIDE, SubNav, SubNavGroup } from '@/components/settings/SubNav'
 import { SettingsSearchBox } from '@/components/settings/SettingsSearch'
 import { cliPage, type Section } from '@/components/settings/settings-sections'
 import type { SettingsSearch } from '@/components/settings/use-settings-search'
@@ -157,10 +158,7 @@ export function AgentSubNav({
   // 提示挂在 aria-describedby 上：放进按钮里会被算进可访问名称，按名字找这一项就找不到了
   const deployHintId = useId()
   return (
-    <nav
-      aria-label="Agent"
-      className="flex shrink-0 gap-0.5 overflow-x-auto border-b p-2 md:w-[232px] md:flex-col md:overflow-visible md:border-r md:border-b-0 md:p-3 md:pt-6"
-    >
+    <SubNav label="Agent">
       {SECTIONS.filter(cliPage).map((s, i, list) => {
         const on = s.id === cur.id
         const st = s.cli && statusOf(s.cli.id)
@@ -173,16 +171,12 @@ export function AgentSubNav({
         return (
           <div key={s.id} className="contents">
             {firstReady && (
-              <span className="hidden items-center justify-between px-2.5 pt-4 pb-1.5 text-caption font-medium tracking-wide text-subtle md:flex">
+              <SubNavGroup className="items-center justify-between">
                 {t('已接入')}
                 <span className="font-normal tracking-normal text-subtle/70">{t('拖动调整顺序')}</span>
-              </span>
+              </SubNavGroup>
             )}
-            {firstOff && (
-              <span className="hidden px-2.5 pt-4 pb-1.5 text-caption font-medium tracking-wide text-subtle md:flex">
-                {t('未启用')}
-              </span>
-            )}
+            {firstOff && <SubNavGroup>{t('未启用')}</SubNavGroup>}
             <NavRow
               onClick={() => onSection(s.id)}
               on={on}
@@ -207,10 +201,7 @@ export function AgentSubNav({
                 e.preventDefault()
                 moveCli(s.cli.id, at + (e.key === 'ArrowUp' ? -1 : 1))
               }}
-              className={cn(
-                'group w-auto shrink-0 whitespace-nowrap md:w-full',
-                s.cli && dragging === s.cli.id && 'opacity-50',
-              )}
+              className={cn('group', SUB_ROW, s.cli && dragging === s.cli.id && 'opacity-50')}
               icon={
                 s.cli ? (
                   <span className="h-4 w-4 shrink-0 rounded-[4px]" style={{ background: cliColor(s.cli.id) }} />
@@ -233,12 +224,18 @@ export function AgentSubNav({
                     <Badge className={cn('px-1.5 text-micro', on && 'bg-card')}>{t('默认')}</Badge>
                   )}
                   {s.cli && (
-                    <GripVertical className="hidden h-3.5 w-3.5 shrink-0 text-subtle opacity-0 group-hover:opacity-100 md:block" />
+                    <GripVertical
+                      className={cn(
+                        SUB_WIDE.block,
+                        'h-3.5 w-3.5 shrink-0 text-subtle opacity-0 group-hover:opacity-100',
+                      )}
+                    />
                   )}
                   {st && (
                     <span
                       className={cn(
-                        'hidden h-1.5 w-1.5 shrink-0 rounded-full md:block',
+                        SUB_WIDE.block,
+                        'h-1.5 w-1.5 shrink-0 rounded-full',
                         st.installed && st.enabled ? 'bg-success' : 'bg-line-strong',
                       )}
                     />
@@ -254,6 +251,6 @@ export function AgentSubNav({
           </div>
         )
       })}
-    </nav>
+    </SubNav>
   )
 }

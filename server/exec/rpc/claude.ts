@@ -45,8 +45,10 @@ export function claudeAdapter(o: {
       // 这一轮第一次有输出时先要一次细分：没人看着的对话（子对话、后台跑的）回复完就关进程，
       // 结尾那次请求一定落空，会话栏只能退回本地估算，Skill 只列得出项目目录里那几个、MCP 工具只算面板的
       // （2026-11-20 用户看到子对话 Skill 只有 1 个、父对话 34 个）。开头这份里技能、工具、说明文件都是准的，
-      // 之后新增的消息由会话栏记成「上次细分以来」
-      if (!early) {
+      // 之后新增的消息由会话栏记成「上次细分以来」。
+      // 等到 init 之后再要：带 --name 时第一条是 session_title_changed，那时 CLI 还没定好自动压缩的触发点，
+      // 报的是 96.7 万，init 之后才是真的 36.7 万（2.1.357 实测）
+      if (!early && (m.type !== 'system' || m.subtype === 'init')) {
         early = true
         void contextSnapshot(ctx).then((snapshot) => snapshot && ctx.emit({ type: 'context', snapshot }))
       }
@@ -140,6 +142,7 @@ export function claudeContextSnapshot(r: any, at = new Date().toISOString()): Co
     at,
     used,
     window: r.maxTokens,
+    ...(r.isAutoCompactEnabled !== false && r.autoCompactThreshold > 0 ? { compactAt: r.autoCompactThreshold } : {}),
     rows,
     tools: [
       ...list(r.mcpTools).map((x: any) => ({

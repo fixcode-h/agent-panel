@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { DATA_FILES, readJson, writeJsonAtomic } from '../store.ts'
+import { t } from '../../shared/i18n.ts'
 import type { Migration } from './index.ts'
 
 /**
@@ -22,6 +23,7 @@ export function liftCherryPick(p: Record<string, unknown>): boolean {
 export const cherryPickTargets: Migration = {
   version: 15,
   name: 'cherry-pick-targets',
+  older: () => t('项目的 cherry-pick 目标：旧版本当成没设'),
   async run(ctx) {
     const file = path.join(ctx.dataDir, DATA_FILES['projects.json'])
     const list = (await readJson(file).catch(() => undefined)) as Record<string, unknown>[] | undefined

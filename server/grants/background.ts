@@ -10,7 +10,7 @@ import { riskyCommand } from '../../shared/shell/risky.ts'
 import type { RequestCtx } from '../exec/panel-requests.ts'
 import { clipDetail, oneLine } from '../exec/parsers.ts'
 import { safeKind } from './auto.ts'
-import { grantGate, type GrantSpec } from './gate.ts'
+import { deniedSaid, grantGate, type GrantSpec } from './gate.ts'
 import type { GrantMode } from './mode.ts'
 
 export async function backgroundGrant(
@@ -50,5 +50,5 @@ export async function backgroundGrant(
   })
   if (r.allow) return ''
   if (r.gone) return '【面板】请求作废了（对话被停止，或这次调用断开了）：命令没有执行。'
-  return `【面板】用户没有同意运行这条命令，没有执行${r.message ? `。用户说：${r.message}` : ''}。不要换个写法、也不要改用自己的命令工具再跑一遍；按用户说的做，拿不准就问用户。`
+  return `【面板】用户没有同意运行这条命令，没有执行${deniedSaid(r)}。不要换个写法、也不要改用自己的命令工具再跑一遍；按用户说的做，拿不准就问用户。`
 }

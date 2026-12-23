@@ -9,23 +9,15 @@
  *   6. 角色改了又改回去，同时撤回到两次之间：照样按现在的角色做。
  * CLI 升级后系统提示词怎么续接可能变（Claude Code 2.1.265 改过一次），换版本时跑一遍。
  *
- * 不进 CI（要装真 CLI）。用法：
+ * 用法（平时用 check.mjs，和 facts.mjs 一起跑；怎么指定程序见 harness.mjs 开头）：
  *   node scripts/real-cli/system-prompt-resume.mjs claude codex pi     # 不写就跑找得到的
- *   CODEX_BIN=/tmp/codex/…/bin/codex node scripts/real-cli/system-prompt-resume.mjs codex
- * 二进制用 CLAUDE_BIN / CODEX_BIN / PI_BIN 指定，不写就用 PATH 里的。没装 Codex 时取到临时目录，不用全局装：
- *   mkdir -p /tmp/codex && cd /tmp/codex && npm pack @openai/codex@0.179.0-linux-x64 && tar xzf *.tgz
- *   二进制在 package/vendor/x86_64-unknown-linux-musl/bin/codex
- *
- * 每个 CLI 都在干净的环境里跑（只留 PATH 和上面三个变量，用户目录是临时的，key 是假的），
- * 不会用到这台机器上的登录、key 和真实接口。
  */
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { count, innerKind as kind, realPanel, runClean, versionOf } from './harness.mjs'
 
 /** 各个 CLI 的差别：请求里系统提示词、工具、历史消息在哪，改了角色后新的该出现在哪 */
 const messagesApi = {
@@ -37,19 +29,16 @@ const messagesApi = {
 const KINDS = {
   claude: {
     ...messagesApi,
-    bin: process.env.CLAUDE_BIN || 'claude',
     model: 'mock-sonnet',
     mcpArgs: (o) => ['--mcp-config', o.config],
   },
   pi: {
     ...messagesApi,
-    bin: process.env.PI_BIN || 'pi',
     model: 'mock-sonnet',
-    options: { offline: true, codemode: false },
+    settings: { options: { offline: true, codemode: false } },
   },
   codex: {
     protocol: 'openai-responses',
-    bin: process.env.CODEX_BIN || 'codex',
     model: 'mock-gpt',
     // 面板传的 developerInstructions 在开头那几条 developer 消息里。中途的 developer 消息是 Codex 自己追加的
     // （例如这一轮多带了技能），接在历史后面、不动前面的缓存，不算系统提示词
@@ -66,46 +55,10 @@ const KINDS = {
     ],
   },
 }
-const versionOf = (bin) => {
-  try {
-    return execFileSync(bin, ['--version'], { stdio: 'pipe' }).toString().trim()
-  } catch {
-    return ''
-  }
-}
-
-// 外层：每个 CLI 用干净的环境单独起一个自己（runShard 一个进程只跑一次）
-if (!process.env.REAL_CLI_KIND) {
-  const asked = process.argv.slice(2)
-  const wanted = asked.length ? asked : Object.keys(KINDS).filter((k) => versionOf(KINDS[k].bin))
-  const bad = wanted.filter((k) => !KINDS[k] || !versionOf(KINDS[k].bin))
-  if (bad.length || !wanted.length) {
-    console.error(
-      `跑不了 ${bad.join('、') || '（一个 CLI 都没找到）'}：用 CLAUDE_BIN / CODEX_BIN / PI_BIN 指定程序，写法见文件开头`,
-    )
-    process.exit(1)
-  }
-  let failed = 0
-  for (const kind of wanted) {
-    const home = mkdtempSync(path.join(tmpdir(), 'real-cli-home-'))
-    const keep = ['PATH', 'CLAUDE_BIN', 'CODEX_BIN', 'PI_BIN'].filter((k) => process.env[k])
-    const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], {
-      env: {
-        ...Object.fromEntries(keep.map((k) => [k, process.env[k]])),
-        HOME: home,
-        USERPROFILE: home,
-        REAL_CLI_KIND: kind,
-      },
-      stdio: 'inherit',
-    })
-    rmSync(home, { recursive: true, force: true })
-    if (r.status) failed++
-  }
-  process.exit(failed ? 1 : 0)
-}
+// 外层：每个 CLI 用干净的环境单独起一个自己
+if (!kind) process.exit(runClean(fileURLToPath(import.meta.url), Object.keys(KINDS), process.argv.slice(2)) ? 1 : 0)
 
 const PATCH = '以下替换之前的同名规则'
-const count = (s, x) => s.split(x).length - 1
 
 /** 两段长文字从哪里开始不同，各取一小截：整份打出来有几万字 */
 const firstDiff = (now, was) => {
@@ -130,26 +83,13 @@ const sameTools = (now, was, why) => {
 }
 
 const { runShard } = await import('../e2e/harness.mjs')
-const { startEchoModel } = await import('./echo-model.mjs')
 const hash = (s) => createHash('sha1').update(s).digest('hex').slice(0, 10)
-const kind = process.env.REAL_CLI_KIND
 const cli = KINDS[kind]
 
 await runShard(
-  `真实 ${kind} ${versionOf(cli.bin)}：旧对话拿到新规则`,
+  `真实 ${kind} ${versionOf(kind)}：旧对话拿到新规则`,
   async (api) => {
-    const { call, waitFor, step, onExit, projectDir, dataDir, tmp } = api
-    const modelLog = path.join(tmp, 'model.jsonl')
-    const mock = await startEchoModel({ log: modelLog })
-    onExit(mock.close)
-    const requests = () =>
-      existsSync(modelLog)
-        ? readFileSync(modelLog, 'utf8')
-            .trim()
-            .split('\n')
-            .map((l) => JSON.parse(l).body)
-        : []
-
+    const { call, step, tmp } = api
     // 一个会改说明的 MCP 服务：定义从文件读，改文件就等于「装了新版」
     const mcpSpec = path.join(tmp, 'mcp-tool.json')
     const mcpDesc = (text) => writeFileSync(mcpSpec, JSON.stringify({ description: text }))
@@ -175,127 +115,12 @@ createInterface({ input: process.stdin }).on('line', (l) => {
       JSON.stringify({ mcpServers: { demo: { command: process.execPath, args: [mcpFile], env: {} } } }),
     )
 
-    await call('PUT', '/settings', {
-      stepTimeoutMinutes: 5,
-      defaultCli: kind,
-      apis: [
-        {
-          id: 'mock',
-          name: 'Mock',
-          provider: 'mock',
-          protocol: cli.protocol,
-          baseUrl: `http://127.0.0.1:${mock.port}`,
-          apiKey: 'sk-mock',
-          models: [cli.model],
-        },
-      ],
-      clis: {
-        [kind]: {
-          enabled: true,
-          command: cli.bin,
-          defaultModel: cli.model,
-          authMode: 'api',
-          apiId: 'mock',
-          options: cli.options ?? {},
-          extraArgs: cli.mcpArgs?.({ config: mcpConfig, script: mcpFile }) ?? [],
-        },
-      },
-    })
-    // 服务启动后还在后台装自带角色，它们的名单写在 spawn_agents 的说明里：等名单不再变，免得第二轮的工具定义真的变了
-    let roles = -1
-    await waitFor(
-      async () => {
-        const was = roles
-        roles = (await call('GET', '/agents')).length
-        if (was === roles && roles > 0) return true
-        await new Promise((r) => setTimeout(r, 500))
-        return false
-      },
-      { timeout: 30000, label: '自带角色装好' },
-    )
-    const role = (instructions) => ({
-      name: '核对',
-      cli: kind,
-      description: '',
-      model: '',
-      icon: 'bot',
-      categoryId: '',
-      instructions,
-      extraArgs: [],
-      enabled: true,
-    })
-    const agent = await call('POST', '/agents', role('ROLE_V1 按甲做法做事。'))
-    const setRole = (text) => call('PUT', `/agents/${agent.id}`, { ...agent, ...role(text) })
-    const wf = await call('POST', '/workflows', {
-      name: '单步',
-      description: '',
-      mainAgentId: agent.id,
-      members: [],
-      flows: [
-        {
-          id: 'main',
-          name: '主流程',
-          nodes: [{ id: 'n1', title: '做', agentId: '', instructions: '做。', x: 0, y: 0 }],
-          edges: [
-            { id: 'e1', from: 'start', to: 'n1' },
-            { id: 'e2', from: 'n1', to: 'end' },
-          ],
-        },
-      ],
-      entryFlowId: 'main',
-      document: '',
-    })
-    const project = await call('POST', '/projects', {
-      name: '示例',
-      description: '',
-      path: projectDir,
-      categoryId: '',
-      workflowId: wf.id,
-    })
-
-    /** 发一句话，等这一轮跑完，返回这一轮对话自己的那次请求（起标题这类辅助请求没带工具，不算） */
-    let id = ''
-    let n = 0
-    // 页面开着时进程不退出，停在等下一句上才算回复完；没开时等进程结束
-    let kept = false
-    const settled = () =>
-      waitFor(
-        async () => {
-          const t = await call('GET', `/tasks/${id}`)
-          return kept ? t.awaitingUser : t.status !== 'running'
-        },
-        { timeout: 60000, label: kept ? '停在等下一句' : '这一轮结束' },
-      )
-    const watch = (active) => {
-      kept = active
-      return call('POST', `/tasks/${id}/presence`, { viewerId: 'real', active })
-    }
-    // 起过几次 CLI 进程：看得出保活的进程是接着用还是重开了
-    const starts = () =>
-      count(readFileSync(path.join(dataDir, 'tasks/projects', project.id, `${id}.log`), 'utf8'), '对话的 CLI 进程启动')
+    const extraArgs = cli.mcpArgs?.({ config: mcpConfig, script: mcpFile }) ?? []
+    const { setRole, talk } = await realPanel(api, { ...cli, settings: { ...cli.settings, extraArgs } })
+    const { say: send, settled, watch, starts, task } = talk()
     const say = async (text) => {
-      const mark = `第${++n}句`
-      const prompt = `${mark}：${text}`
-      if (id) await call('POST', `/tasks/${id}/messages`, { text: prompt })
-      else id = (await call('POST', '/tasks', { projectId: project.id, mode: 'chat', agentId: agent.id, prompt })).id
-      const body = await waitFor(
-        () => requests().find((b) => b.tools?.length && JSON.stringify(b.messages ?? b.input).includes(mark)),
-        { timeout: 60000, label: `「${mark}」那一轮的请求` },
-      ).catch(async (e) => {
-        const x = await call('GET', `/tasks/${id}`)
-        console.error(JSON.stringify(x.messages.map((m) => [m.role, m.text?.slice(0, 300), m.alert?.detail])))
-        throw e
-      })
-      await settled()
-      const history = body.messages ?? body.input
-      return {
-        system: cli.system(body),
-        tools: JSON.stringify(body.tools),
-        history,
-        // 这一轮交给模型的用户消息（最后一条）
-        last: JSON.stringify(history.filter((m) => m.role === 'user').slice(-1)),
-        all: JSON.stringify(history),
-      }
+      const r = await send(text)
+      return { ...r, system: cli.system(r.body) }
     }
     // 上一轮发过的历史原样还在开头：缓存按前缀匹配，中间改一个字后面全部重算。
     // 只有一段文字的消息，带缓存标记时写成数组、不带时写成字符串，是同一个内容
@@ -380,7 +205,8 @@ createInterface({ input: process.stdin }).on('line', (l) => {
     await say('试试新角色')
     await say('不满意')
     await setRole('ROLE_V3 按丙做法做事。')
-    const cut = (await call('GET', `/tasks/${id}`)).messages.filter((m) => m.role === 'user' && !m.step).at(-1)
+    const { id, messages } = await task()
+    const cut = messages.filter((m) => m.role === 'user' && !m.step).at(-1)
     await call('POST', `/tasks/${id}/rewind`, { messageId: cut.id })
     const back = await say('撤回后重说')
     assert.ok(!back.all.includes('不满意'), '撤回的那句不在了')

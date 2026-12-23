@@ -18,9 +18,9 @@ import { trackFileWrite, trackOutside } from './outside-changes.ts'
 import { effortRejected } from '../models.ts'
 import type { AgentCall, AgentResult } from '../../shared/engine/host.ts'
 
-import { CONTEXT_CARRY_SHARE, MIN_CLIP_TOKENS, restartCarry } from './transcript.ts'
+import { CONTEXT_CARRY_SHARE, MIN_CLIP_TOKENS, messagesBefore, restartCarry } from './transcript.ts'
 import { flowAutoAnswer } from './flow-ask.ts'
-import { cliSwitchedText, systemNote, firstNoEffortTell, noEffortSkippedText } from './recovery.ts'
+import { systemNote, firstNoEffortTell, noEffortSkippedText } from './recovery.ts'
 import { awaitingCompact, CompactTracker, settleCompactRow } from './compaction.ts'
 
 import { invokeCli } from './invoke.ts'
@@ -47,7 +47,7 @@ import { createDrafting } from './drafting.ts'
 import { createToolRows } from './tool-rows.ts'
 import { makeStillCurrent } from './still-current.ts'
 import { withRules } from './rules-watch.ts'
-import { newRunState } from './run-state.ts'
+import { newRunState, turnPlacer } from './run-state.ts'
 import { createApply } from './run-events.ts'
 import { createWaiting } from './run-wait.ts'
 import { afterProcess, finishTurn } from './run-finish.ts'
@@ -135,29 +135,24 @@ async function runAgent(
   const stillCurrent = makeStillCurrent({ task, found, settings, cliId, model, cwd })
   // 这次调用各阶段共享的可变状态，谁读谁写见 run-state.ts。预热期间的输出不记进对话；用户发来第一句后开始正常记
   const st = newRunState(prewarm, call.prompt)
-  // 接哪个会话、要不要带上之前的对话（换了 CLI / 目录、回退、接口拒绝历史）在 session-pick.ts
-  const { resume, fork, carry, asker, rewind } = pickSession({
+  // 接哪个会话、要不要带上之前的对话（换了 CLI / 模型 / 目录、回退、接口拒绝历史）在 session-pick.ts
+  const { resume, fork, carry, asker, rewind, mixed, note } = pickSession({
+    ...target,
     task,
+    apis: settings.apis,
     sessionKey,
-    cwd,
     chat,
-    op: !!op,
+    compact: op?.kind === 'compact',
     prewarm,
-    def,
-    cliId,
-    model,
-    effort,
     retryCarry,
   })
   const windowFor = await windowLookup(cliId, model, limits, cs, entries)
   /** 上下文超长降级时留给旧对话的 token 预算：剩下的给角色设定、提示词和这一轮的要求 */
   const carryBudget = () => Math.max(MIN_CLIP_TOKENS * 2, Math.floor(windowFor(model) * CONTEXT_CARRY_SHARE))
-  /**
-   * 丢会话重开带给新会话的之前的对话，只有对话的普通一轮带：节点用完整提示就够；压缩、审查不带（/compact 前面多了历史
-   * 就不再是斜杠命令）。截到哪：用户发起的一轮截在要求之前（要求在提示里）；接着上一圈做的（call.carry）提示里没有用户的要求，带到最新
-   */
-  const carryUpto = () => (asker && !call.carry ? task.messages.indexOf(asker) : task.messages.length)
-  const carryForRestart = () => (chat && !op ? restartCarry(task, carryUpto(), carryBudget()) : '')
+  // 丢会话重开带给新会话的之前的对话：节点用完整提示就够，审查只看改动，都不带；压缩按它写摘要
+  //（见 compactBySummary）。截在这一轮的要求之前，要求在提示里（见 messagesBefore）
+  const carryUpto = () => messagesBefore(task, st.turnMark.msg ?? (call.carry ? undefined : asker))
+  const carryForRestart = () => (chat && op?.kind !== 'review' ? restartCarry(task, carryUpto(), carryBudget()) : '')
   /**
    * 面板换了做法自动重跑（丢会话重开、去掉思考强度）前在对话里留一行：只写日志就是悄悄重试。不设 transient：
    * 继续执行时不能当状态说明弹掉。预热轮用户还没发话不记（思考强度那条由 tellNoEffort 在第一句到了后补）
@@ -174,9 +169,8 @@ async function runAgent(
     if (firstNoEffortTell(noEffortKey)) recoveryNote(noEffortSkippedText(model, requested))
   }
   tellNoEffort()
-  // 会话是另一个 CLI 的（对话里换了、角色改了）：说一声旧会话不再续用。换了后空闲的对话马上预热，预热轮也要记，不然之后没机会说
-  if (chat && task.sessions[sessionKey] && task.sessionCli && task.sessionCli !== cliId)
-    recoveryNote(cliSwitchedText(task.sessionCli, cliId), true)
+  // 旧会话接不上（换了 CLI、换模型时跨了接口）：说一声。换了后空闲的对话马上预热，预热轮也要记，不然之后没机会说
+  if (note) recoveryNote(note, true)
   // 角色设定、这一轮的输入、启动参数和启动命令在 run-setup.ts
   const launch = await prepareLaunch(ctx, call, target, { step, chat, op, resume, fork, carry, windowFor })
   const { instructions, orch, pct, build, env, owner, mode, system } = launch
@@ -226,7 +220,9 @@ async function runAgent(
       tools: [],
       // 对话中途可以换 CLI 和模型，每条回复记下自己用的
       // 快速模式也记上：开没开、模型支不支持都在启动时定了（launch-options.ts 的 runFast），回复头和导出看得出这一轮是不是快速
-      ...(chat ? { run: { cli: cliId, model, effort, ...(build.options?.fast ? { fast: true } : {}) } } : {}),
+      ...(chat
+        ? { run: { cli: cliId, model, effort, api: cs.api?.id ?? '', ...(build.options?.fast ? { fast: true } : {}) } }
+        : {}),
       at: new Date().toISOString(),
     }
     task.messages.push(st.cur)
@@ -288,8 +284,8 @@ async function runAgent(
     system.compacted()
     call.onCompacted?.()
   }
-  // 这一轮在 CLI 会话里的位置，结束后记在触发它的用户消息上（分叉、撤回用）
-  const turn: { id: string; end: string } = { id: '', end: '' }
+  // 这一轮在 CLI 会话里的位置记在触发它的用户消息上（分叉、撤回用）；留着的进程接连处理好几条，各记各的
+  const placeTurn = turnPlacer({ task, sessionKey, st, asker, op, def })
   // 改了文件就去 git 里重新读一次改动，更改面板边跑边更新；读得太勤会拖慢大仓库，最多一秒半一次
   const refreshChanges = () => {
     if (!ctx.isGit || st.gitTimer || st.gitBusy) return
@@ -342,6 +338,7 @@ async function runAgent(
   const endTurn = () => {
     if (st.turnEnded) return
     st.turnEnded = true
+    placeTurn()
     markTurnDone(task)
     closeChanges()
     ctx.onTurnEnd?.(turnInfo(turnTools(), turnMsgs()))
@@ -410,7 +407,7 @@ async function runAgent(
     toolRows,
     fileEvents,
     toolStart,
-    turn,
+    placeTurn,
     errors,
     asked,
     newMsg,
@@ -448,6 +445,7 @@ async function runAgent(
     endTurn,
     openChanges,
     stillCurrent: withRules(stillCurrent, launch.rules),
+    mixed,
     tellNoEffort,
   })
 
@@ -464,7 +462,7 @@ async function runAgent(
           ctx,
           call,
           // 用户在聊的对话：和下面给「操控软件」工具的条件一样（orch && !orch.helper）
-          { agent, resume, cwd, step, agentId, conversation: !!orch && !orch.helper },
+          { agent, resume, fork, cwd, step, agentId, conversation: !!orch && !orch.helper },
           fileEvents,
         )
       : undefined
@@ -546,7 +544,7 @@ async function runAgent(
           },
         }
       : undefined,
-    onEvent: system.onEvent(apply),
+    onEvent: system.onEvent(plugins?.onEvent(apply) ?? apply),
     // 会话栏的上下文细分：记下面板交给这个会话的工具和系统提示词（压缩、审查这类操作只挂提问工具，不记）
     onTools: op
       ? undefined
@@ -610,9 +608,7 @@ async function runAgent(
   for (const m of mine) if (m.text && m.role === 'agent') texts.push(m.text)
   // 空回合兜底只看最后一轮：保活时前几轮的回复不能把最后一条没人答的消息盖住
   const turnTexts = turnMsgs().flatMap((m) => (m.text && m.role === 'agent' ? [m.text] : []))
-  // 记下这一轮在会话里的位置，分叉、撤回时让 CLI 从这里截断
-  if (asker && task.sessions[sessionKey])
-    asker.turn = { session: task.sessions[sessionKey], id: turn.id, end: turn.end }
+  placeTurn()
   // 被停下、出错的一轮没走到 endTurn：改过的文件照样记上，用户才能撤销做了一半的改动。
   // 等快照拍完再落盘，免得卡片写在落盘之后丢了
   if (!st.prewarmMode) closeChanges()
@@ -671,9 +667,10 @@ async function runAgent(
       cwd,
       chat,
       op,
-      prewarm,
+      prewarm: st.prewarmMode,
       resume: !!resume,
-      prewarmMode: st.prewarmMode,
+      mixed: mixed(),
+      lateInput: st.turnMark.msg && st.turnMark.input,
       result: st.result,
       r,
       errors,
@@ -698,7 +695,8 @@ async function runAgent(
     sessionKey,
     chat,
     op,
-    prewarm,
+    resume,
+    prewarm: st.prewarmMode,
     pct,
     rewind,
     rs,

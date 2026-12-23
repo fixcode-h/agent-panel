@@ -336,6 +336,10 @@ export const EN_SERVER: Record<string, string> = {
   '任务正在执行，请等它完成或先停止': 'The task is running. Wait for it to finish or stop it first.',
   '撤回的时候对话又开始执行了：文件已经退回，对话没有撤回，等这一轮结束再撤一次':
     'The conversation started another turn during the rewind. The files were rolled back but the messages were not. Rewind again when the turn ends',
+  '撤回的时候对话又开始执行了：对话没有撤回，等这一轮结束再撤一次':
+    'The conversation started another turn during the rewind, so nothing was rewound. Rewind again when the turn ends',
+  '{why}。后面开的 {n} 个子对话已经停下、没有归档，要接着做就到子对话里点「继续执行」':
+    '{why}. {n} sub-conversations opened after this message were stopped but not archived. To keep one going, open it and click Resume',
   '这一轮没有正常结束，消息留在对话里，发一条消息或点「继续执行」会处理':
     'This turn did not finish normally. The message is kept in the conversation and will be handled when you send a message or click Continue.',
   任务正在执行: 'The task is running',
@@ -475,7 +479,6 @@ export const EN_SERVER: Record<string, string> = {
   '你追问了「{title}」：{answer}': 'You asked about "{title}": {answer}',
   '「{title}」完成了，看一下结果再继续': '"{title}" is done. Check the result before continuing',
   推送到远端并合并主干: 'Push to remote and merge into the main branch',
-  'Agent 请求放行：{name}': 'Agent asks you to override: {name}',
   '被拦下的操作：\n{target}': 'Blocked operation:\n{target}',
   '门禁的原因：{reason}': 'Why it was blocked: {reason}',
   'Agent 说你要求的：{reason}': 'What the agent says you asked for: {reason}',
@@ -702,6 +705,10 @@ export const EN_SERVER: Record<string, string> = {
   回收站里没有这一项: 'This item is not in the recycle bin',
   '「{name}」已经存在，不需要恢复': '"{name}" already exists; nothing to restore',
   读不到系统进程信息: 'Could not read system process information',
+  '换了模型。这段对话是旧版面板记的，不知道之前走的哪个接口，旧会话不再续用：开了新会话，之前的对话按文字带过去，读过的文件、命令输出要用时会重新看。':
+    'Model switched. This conversation was recorded by an older panel version, so the API it used is unknown and the old session won’t be resumed: a new session was started with the conversation so far carried over as text. Files and command output will be read again when needed.',
+  '换模型时接口也换了（{from} → {to}），{cli} 的旧会话接不上：开了新会话，之前的对话按文字带过去，读过的文件、命令输出要用时会重新看。':
+    'The API changed along with the model ({from} → {to}), so the old {cli} session can’t be resumed: a new session was started with the conversation so far carried over as text. Files and command output will be read again when needed.',
   '已从 {from} 换成 {to}，之前的会话不再续用，之前的对话会带给新会话。':
     'Switched from {from} to {to}. The previous session won’t be resumed; the conversation so far is carried over to the new session.',
   '{cli} 不能用 API': '{cli} cannot use an API',

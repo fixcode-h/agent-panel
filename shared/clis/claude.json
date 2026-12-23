@@ -26,11 +26,19 @@
   },
   "docsUrl": "https://code.claude.com/docs",
   "color": "#c96442",
-  "todos": true,
+  "todos": false,
   "models": [
     {
       "id": "claude-fable-5-2",
       "label": "Claude Fable 5.2"
+    },
+    {
+      "id": "claude-opus-5-6",
+      "label": "Claude Opus 5.6"
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "label": "Claude Sonnet 5.6"
     },
     {
       "id": "claude-opus-5-5",
@@ -233,7 +241,7 @@
         "--disallowedTools",
         "Monitor,DesignSync,Workflow,SendMessage,ListAgents,EnterWorktree,ExitWorktree,EnterPlanMode,ScheduleWakeup,CronCreate,CronList,CronDelete,PushNotification,ReportFindings"
       ],
-      "why": "关掉 Monitor（后台和提醒走面板）。其余几个和面板自己的机制重复、面板里用不上或显示不了，第三方接口下还会被一次全展开进每次请求（实测约 13k token）：Workflow / SendMessage / ListAgents 是 Claude 自己的多 Agent 编排；EnterWorktree / ExitWorktree 会把工作目录换到面板不知道的 worktree，和面板的独立分支冲突；EnterPlanMode 会让模型自己切进只读规划、后面的改动全被挡住，要等用户批准 ExitPlanMode 才放开，用户没想到要批准时这一轮就停在只读里（列计划用不着它：项目对话用面板的计划，Chat 页用 TodoWrite，面板都会显示；要只读规划由用户在权限里选「只读规划」，所以 ExitPlanMode 保留）；ScheduleWakeup / Cron* 的定时挂在 CLI 进程上，进程一停就没了、面板也看不到，后台和定时走面板；PushNotification 发到手机，提醒走面板；DesignSync 同步到 Claude 的设计稿，界面设计走面板的设计页；ReportFindings 只给能渲染它的宿主用，有它时评审结论不再输出成文字，面板里就看不到。NotebookEdit 编辑 ipynb 有用，保留"
+      "why": "关掉 Monitor（后台和提醒走面板）。其余几个和面板自己的机制重复、面板里用不上或显示不了，第三方接口下还会被一次全展开进每次请求（实测约 13k token）：Workflow / SendMessage / ListAgents 是 Claude 自己的多 Agent 编排；EnterWorktree / ExitWorktree 会把工作目录换到面板不知道的 worktree，和面板的独立分支冲突；EnterPlanMode 会让模型自己切进只读规划、后面的改动全被挡住，要等用户批准 ExitPlanMode 才放开，用户没想到要批准时这一轮就停在只读里（列计划用不着它：项目对话用面板的计划，Chat 页写在回复里；要只读规划由用户在权限里选「只读规划」，所以 ExitPlanMode 保留）；ScheduleWakeup / Cron* 的定时挂在 CLI 进程上，进程一停就没了、面板也看不到，后台和定时走面板；PushNotification 发到手机，提醒走面板；DesignSync 同步到 Claude 的设计稿，界面设计走面板的设计页；ReportFindings 只给能渲染它的宿主用，有它时评审结论不再输出成文字，面板里就看不到。NotebookEdit 编辑 ipynb 有用，保留"
     },
     {
       "if": "noEdit",
@@ -267,8 +275,10 @@
     "review": "prompt",
     "fork": "end",
     "resumeAnyDir": true,
+    "modelSwitch": "sameApi",
     "autoCompact": "env",
     "autoCompactEnv": "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+    "autoCompactOwn": "claude|^(opus|sonnet|haiku|fable)(\\[|$)",
     "limitEnv": {
       "context": "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
       "maxOutput": "CLAUDE_CODE_MAX_OUTPUT_TOKENS"
@@ -521,6 +531,11 @@
   },
   "hooks": {
     "args": ["--settings", "{dir}/agent-panel-hooks.json"],
+    "files": {
+      "{dir}/agent-panel-hooks.json": {
+        "skillOverrides": { "loop": "off", "workflow-authoring": "off", "update-config": "off" }
+      }
+    },
     "beforeEnd": {
       "via": "command",
       "files": {
@@ -718,6 +733,9 @@
       "输出中断判定（毫秒）": "Stalled output timeout (ms)",
       "模型输出到一半、这么久收不到任何数据就断开这次请求，面板接回会话续接；不设时 Claude Code 要等 5 分钟，中转网关往往等满它自己的读超时（常见 60 秒）才断开。设得太短，模型正常停顿较久时也会被打断（CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS）": "If no data arrives for this long partway through the model's output, the request is dropped and the panel resumes the session. Without it Claude Code waits 5 minutes, and relay gateways often wait out their own read timeout (commonly 60 seconds) before closing. Too short a value also cuts off models that pause for a while normally (CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS)",
       "不用 Claude Code 自带的记忆": "Turn off Claude Code's built-in memory",
+      "严格隔离": "Strict isolation",
+      "不读你在 Claude Code 里的个人设置": "Ignore your personal Claude Code settings",
+      "打开后面板启动 Claude Code 时加 --setting-sources project,local：不读 ~/.claude 下你自己的 settings.json（钩子、权限）、CLAUDE.md、规则、技能、命令和子 Agent，只用面板带的和项目里的。~/.claude.json 里你自己配的 MCP 服务照常会读（Claude Code 没有只关这一份的参数）。在终端里直接用 Claude Code 不受影响": "When on, the panel starts Claude Code with --setting-sources project,local: your own settings.json (hooks, permissions), CLAUDE.md, rules, skills, commands and subagents under ~/.claude are not read, only what the panel and the project bring. MCP servers you set up in ~/.claude.json are still read (Claude Code has no option to turn off just that file). Using Claude Code directly in a terminal is not affected",
       "Claude Code 的自动记忆按项目目录存，面板在同一个项目里开的所有对话共用，一个对话里的临时约定会带进别的对话。打开时关掉它（CLAUDE_CODE_DISABLE_AUTO_MEMORY=1），要长期记住的写进面板的项目教训": "Claude Code stores its auto memory per project folder, so every conversation the panel opens in the same project shares it and a one-off agreement in one conversation leaks into others. When on, it is turned off (CLAUDE_CODE_DISABLE_AUTO_MEMORY=1) and anything worth keeping long term goes into the panel's project lessons",
       "关闭": "Off",
       "很高": "Extra high",

@@ -64,8 +64,8 @@ test('模型名带协议后缀时按协议优先', () => {
 
 test('厂商初筛不拿别家凑数；opus / sonnet 这类别名按类型匹配', () => {
   assert.equal(matchModel('somevendor/some-new-model'), undefined)
-  assert.equal(matchModel('opus')?.entry.id, 'claude-opus-5-5')
-  assert.equal(matchModel('sonnet')?.entry.id, 'claude-sonnet-5-5')
+  assert.equal(matchModel('opus')?.entry.id, 'claude-opus-5-6')
+  assert.equal(matchModel('sonnet')?.entry.id, 'claude-sonnet-5-6')
 })
 
 test('太老的模型不套新模型的数值', () => {

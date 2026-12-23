@@ -1,5 +1,5 @@
 ---
-paths: server/exec/runner.ts, server/exec/delivery.ts, server/exec/hints.test.ts, server/exec/rpc/**, server/assist.ts, web/src/lib/peer-dedupe.ts, scripts/fake-cli/fake-cli.mjs
+paths: server/exec/runner.ts, server/exec/session-pick.ts, server/exec/run-recover.ts, server/exec/run-state.ts, server/exec/run-wait.ts, shared/restore/rewind.ts, server/exec/retry-policy.ts, server/exec/delivery.ts, server/exec/hints.test.ts, server/exec/rpc/**, server/assist.ts, web/src/lib/peer-dedupe.ts, scripts/fake-cli/fake-cli.mjs
 ---
 
 # 一轮执行怎么收尾
@@ -24,3 +24,16 @@ paths: server/exec/runner.ts, server/exec/delivery.ts, server/exec/hints.test.ts
 - 规则：一轮结束的两个信号（CLI `result`、保活等待 `listen()`）只走 `runner.ts` 的同一个 `endTurn()`，`markTurnDone`、`ctx.onTurnEnd` 各只调一次；用户下条消息或子任务结果交回才复位。`reportChild` 的毫秒级 `turnDoneAt` 挡不住相隔几百毫秒的两次回调；前端 `dedupePeerReports`（相邻、同子对话、同标题同正文、10 秒内，不同来源不合并）只作兜底。
 - 起因：2026-10-24 2 个子对话的同一份汇报各显示两条（同 `peer.id`、同标题同正文，相隔约 0.3 秒），`result` 与 `listen()` 各结束一次。
 - 防线：`scripts/rules-check.mjs` 第 8 条能拦住——剥掉块注释、行注释后数 `server/exec/runner.ts` 的 `markTurnDone(task)`、`ctx.onTurnEnd?.()` 调用，共 2 次（只从 `endTurn()` 一处发出），拆回两处报「实际 4 处」；`scripts/e2e/04-subagents.mjs` 的「保活的子对话跑完一轮」只是行为断言，fake CLI 两次回调只隔约 3ms、reportKey 碰巧去重，拦不住；`web/src/lib/peer-dedupe.test.ts`。
+
+## 按前提猜报错原因的，出错那一刻再核对前提
+
+- 规则：报错文字认不全、靠「这个会话有某种情况」兜底判断原因时（例如会话里有别的模型的历史，就把「请求无效」都当成接口不认历史），前提在出错那一刻现算，不用这一轮开始时算好的；已经有事实说明前提不成立（新模型接着这份历史调过工具）就照实报错。丢会话重来的代价是做过的活从头再做一遍，只在什么都还没做时才能「猜错也只多一次」。
+- 起因：9f5872d90 让换模型续接原会话，`mixed` 只看对话里有没有别的模型，换过一次以后任何 400（图片太大、内容被审核）都会丢掉会话从头重来，做到一半的也一样。
+- 防线：`server/exec/session-pick.test.ts`「新模型接着旧会话调过工具」、`scripts/e2e/05-workflow-edge.mjs` 的 `REJECT_CONTENT`。
+
+## 一个进程连着处理好几句：重来、记位置都按眼下这一句，不按进程启动时那一句
+
+- 规则：留着的、提前启动的进程里，`call.prompt`、`call.prewarm` 说的是启动时那一句。失败后换个做法重跑用 `run-recover.ts` 的 `redo()`，不直接用 `call`；要认「这一句」看 `st.turnMark.msg`，按 id 找它在对话里的那条（排着的消息交出去时是一份拷贝，拿对象比会找不到）。排着等下一轮的（`delivery.how === 'held'`）还没交给 CLI，不算在这一轮里。
+- 规则：会话里被撤掉过的内容还在原会话里。判断「能不能把整个会话接着用」看 `turnBefore` 的 `latest`，它认 `turn.cut` 和后来换没换会话；新加接会话的路时别只看「后面没有别的消息」。
+- 起因：fd9ea1eaf 让每条消息各记位置，评审时发现排着的那句会把上一条的位置占掉；上下文超长、请求没有回应这两种重跑一直答的是进程启动时那一句（2026-12-23）。
+- 防线：`server/exec/run-recover.test.ts`、`shared/restore/rewind.test.ts`。

@@ -112,3 +112,30 @@ test('存好以后：输入框里敲的空格、注释原样留着，不会没�
   // 之后别处改了同一项：已经存好的不算「正在改」，跟着变
   assert.equal(adopt(quiet, merge(server, { userName: '别处改的' })).cur.general.userName, '别处改的')
 })
+
+test('刚填的密钥：存好后服务端只回末四位，这个窗口里照样显示填的那个；别处换了密钥才跟着变', () => {
+  const masked = (s: Settings, tail: string): Settings => ({
+    ...s,
+    apis: s.apis.map((a) => (a.id === 'a' ? { ...a, apiKey: `••••${tail}` } : a)),
+    clis: { ...s.clis, codex: { ...s.clis.codex, env: [{ key: 'X_TOKEN', value: '••••zzzz' }] } },
+  })
+  const typed = 'typed-by-user-1234'
+  let f = type(openForm(start), (d) => {
+    d.form.apis[0].apiKey = typed
+    d.clis.codex.envText = 'X_TOKEN=typed-token-zzzz'
+  })
+  const patch = pendingPatch(f)
+  const server = masked(merge(start, patch), '1234')
+  f = saved(f, f.cur, patch, server)
+  // 换成遮过的话，正在往后面接着敲的字会接在圆点后面
+  assert.equal(f.cur.form.apis[0].apiKey, typed)
+  assert.equal(f.cur.clis.codex.envText, 'X_TOKEN=typed-token-zzzz')
+  assert.deepEqual(pendingPatch(f), {})
+  // 存好后页面自己的那份设置也会推过来，内容一样
+  f = adopt(f, structuredClone(server))
+  assert.equal(f.cur.form.apis[0].apiKey, typed)
+  assert.deepEqual(pendingPatch(f), {})
+  f = adopt(f, masked(server, '9999'))
+  assert.equal(f.cur.form.apis[0].apiKey, '••••9999')
+  assert.deepEqual(pendingPatch(f), {})
+})

@@ -1306,6 +1306,10 @@ export async function commitMerge(target: string, message: string) {
   return (await git(target, 'rev-parse', '--short', 'HEAD')).stdout.trim()
 }
 
+/** 这个分支上的提交是不是都在目标目录现在的 HEAD 里：合并报成功之前核对用，不只看 git commit 的退出码 */
+export const hasMerged = async (target: string, branch: string) =>
+  (await git(target, 'merge-base', '--is-ancestor', `refs/heads/${branch}`, 'HEAD')).code === 0
+
 /** 撤回试合并：目标目录回到合并前的样子 */
 export async function abortMerge(target: string) {
   if ((await git(target, 'merge', '--abort')).code !== 0) await git(target, 'reset', '--merge')

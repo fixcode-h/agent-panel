@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { setLang } from '../../shared/i18n.ts'
 import { getCli } from '../../shared/clis.ts'
 import type { Task } from '../../shared/schema.ts'
-import { autoAllowed } from './ask-request.ts'
+import { autoAnswered } from './ask-request.ts'
 import { autoGrant } from '../grants/auto.ts'
 
 setLang('zh')
@@ -27,19 +27,19 @@ const ask = (kind: 'tool' | 'question') => {
 test('跳过所有确认：CLI 仍发来的确认直接允许并留一行说明，提问照常弹出', () => {
   const task = newTask()
   const tool = ask('tool')
-  assert.equal(autoAllowed(task, tool.ev, meta, SKIP), true)
+  assert.equal(autoAnswered(task, tool.ev, meta, SKIP), true)
   assert.deepEqual(tool.got, [{ allow: true }])
   assert.match(task.messages.at(-1)!.text, /权限是「跳过所有确认」，自动允许：运行命令：rmdir x/)
 
   const q = ask('question')
-  assert.equal(autoAllowed(task, q.ev, meta, SKIP), false)
+  assert.equal(autoAnswered(task, q.ev, meta, SKIP), false)
   assert.equal(q.got.length, 0)
 })
 
 test('其他权限：没有放行规则时照常弹审批卡', () => {
   const task = newTask()
   const tool = ask('tool')
-  assert.equal(autoAllowed(task, tool.ev, meta), false)
+  assert.equal(autoAnswered(task, tool.ev, meta), false)
   assert.equal(tool.got.length, 0)
   assert.equal(task.messages.length, 0)
 })
@@ -149,7 +149,7 @@ test('请求带了工具调用编号：放行小标直接挂到那张卡片上',
     command: 'ls',
     reply: (r: any) => got.push(r),
   } as any
-  assert.equal(autoAllowed(task, ev, { ...meta, row }), true)
+  assert.equal(autoAnswered(task, ev, { ...meta, row }), true)
   assert.equal(row.grant?.via, 'readonly')
   assert.equal(row.grant?.note, 'm1')
 })
@@ -159,9 +159,9 @@ test('只读的查找工具不弹卡，小标挂到正在执行的那一行；�
   const row = { kind: 'search', label: '*p4config* · G:/Project', running: true }
   ;(task.messages as unknown[]).push({ role: 'agent', step: '', tools: [row] })
   const tool = ask('tool')
-  assert.equal(autoAllowed(task, { ...tool.ev, title: '使用工具：Glob *p4config*', readOnly: true }, meta), true)
+  assert.equal(autoAnswered(task, { ...tool.ev, title: '使用工具：Glob *p4config*', readOnly: true }, meta), true)
   assert.deepEqual(tool.got, [{ allow: true }])
   assert.match(task.messages.at(-1)!.text, /只是查找、读文件，自动允许：使用工具：Glob/)
   assert.equal((row as { grant?: { via: string } }).grant?.via, 'readonly')
-  assert.equal(autoAllowed(task, ask('tool').ev, meta), false)
+  assert.equal(autoAnswered(task, ask('tool').ev, meta), false)
 })

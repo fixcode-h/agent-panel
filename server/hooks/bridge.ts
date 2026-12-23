@@ -10,6 +10,7 @@ import {
   type HooksSpec,
 } from '../../shared/hooks/index.ts'
 import { HookEventName, isNotifyEvent } from '../../shared/hooks/defs.ts'
+import { pluginCallIn, pluginToolFullName } from '../../shared/plugins/deferred-tools.ts'
 import { log } from '../log.ts'
 
 /** 这一轮挂在面板工具通道上的钩子：CLI 定义里的装法（输出模板），以及按事件回答的两个函数 */
@@ -40,8 +41,9 @@ export async function answerHook(h: BridgeHook, event: string, native: unknown):
     }
     // 只通知的面板事件由面板自己发，不从 CLI 进来
     if (!h.on || isNotifyEvent(ev.data)) return {}
-    const facts = hookFacts(h.spec, dropped(native, h.spec.dropInput))
+    const { facts, rewrap } = asPluginCall(hookFacts(h.spec, dropped(native, h.spec.dropInput)))
     const a = await h.on(ev.data, facts)
+    if (a.rewrite) a.rewrite = rewrap(a.rewrite)
     const es = h.spec.events[ev.data as keyof HooksSpec['events']]
     if (a.deny && a.reason && ev.data === 'tool.before')
       return { deny: true, reason: a.reason, ...(es?.deny ? { output: fillTpl(es.deny, { reason: a.reason }) } : {}) }
@@ -63,6 +65,23 @@ export async function answerHook(h: BridgeHook, event: string, native: unknown):
   } catch (e) {
     log.warn('agent', '钩子出错，不表态', { event, error: (e as Error).message })
     return {}
+  }
+}
+
+/**
+ * 经 more_tools 调的插件工具（协调器收起来的那些，ADR 0085）换成插件工具本身：插件的钩子按工具名认、守卫和工具网关按插件服务算，
+ * 都和直接调一样，不用各处再拆一次。改写后的输入要装回 more_tools 的样子才交得回去
+ */
+function asPluginCall(facts: HookFacts): {
+  facts: HookFacts
+  rewrap: (input: Record<string, unknown>) => Record<string, unknown>
+} {
+  const x = facts.tool && pluginCallIn(facts.tool.name, facts.tool.input)
+  if (!x) return { facts, rewrap: (input) => input }
+  const { panel: _entry, ...tool } = facts.tool!
+  return {
+    facts: { ...facts, tool: { ...tool, kind: 'any', name: pluginToolFullName(x), input: x.args } },
+    rewrap: (input) => ({ ...facts.tool!.input, arguments: input }),
   }
 }
 

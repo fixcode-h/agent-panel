@@ -15,6 +15,7 @@ import { scopeError } from '../../../../shared/conv-mode.ts'
 import { pluginRoleLocked } from '../../../plugins/task-modes.ts'
 import { removeGrant } from '../../../../shared/grants/store.ts'
 import { readTask } from '../../read.ts'
+import { closeForArchive } from '../../archive.ts'
 import { systemNote, runSwitchedText } from '../../../exec/recovery.ts'
 import { randomUUID } from 'node:crypto'
 
@@ -47,15 +48,16 @@ export function patchRoute(s: TasksScope): Hono {
       s.reportedDone.delete(id)
       s.mergeNudged.delete(id)
     }
-    // 归档：只拦正在执行这一轮的；CLI 只是活着（等下一句、预热）时照样归档，顺手结束这个进程和它名下的子对话
-    if (p.data.archived === true && e) {
-      if (e.task.working) return s.bad(c, t('对话正在执行，等这一轮结束或停止后再归档'), 409)
-      if (!cancelWait(id)) s.stopTask(id, 'archive')
-      else void s.closeChildren(id)
-    }
-    // 归档的对话不再接收结果：后台命令（连同名下子对话的）一起停掉
+    // 归档：只拦正在执行这一轮的；CLI 只是活着（等下一句、预热）时照样归档，顺手结束这个进程、它名下的子对话和后台命令
     if (p.data.archived === true) {
-      await s.endBackground(id)
+      const busy = await closeForArchive(s, id)
+      if (busy === 'before') return s.bad(c, t('对话正在执行，等这一轮结束或停止后再归档'), 409)
+      if (busy)
+        return s.bad(
+          c,
+          t('归档的时候对话又开始执行了，没有归档（它的后台命令已经停掉）。等这一轮结束或停止后再归档'),
+          409,
+        )
       // 归档了就不会再交改动：它名下的认领（它是父对话时整组）放掉
       forgetClaims(s.claims, cur)
     }

@@ -1,5 +1,5 @@
 ---
-paths: server/exec/**, server/merge-build.ts, server/background.ts, shared/panel-tools.ts, scripts/fake-cli/**
+paths: server/exec/**, server/merge-build.ts, server/background.ts, shared/panel-tools.ts, shared/tool-failures.ts, scripts/fake-cli/**
 ---
 
 # 启动 CLI 进程和解析输出
@@ -39,6 +39,18 @@ paths: server/exec/**, server/merge-build.ts, server/background.ts, shared/panel
 - 规则：CLI 在「调用」事件上报的文件改动（Write、Edit 的 `ev.file`）不能当场记进 `task.changes`：被钩子拦下、执行失败的写入没落盘。走 `server/exec/file-events.ts`，有结果要等的挂着、结果成功再记；面板数据目录和系统临时目录里（又不在项目里）的文件不记。按改动清单做门禁的地方（`submit_merge` 的 Bug 核对）同样先用 `projectChanges` 过滤。
 - 起因：2026-11-05 Bug 子对话写面板临时目录的 `build_editor.bat` 被守卫拦下，仍被记成改动，收尾核对说它「不在方案里」反复拒绝，用户只好确认一版多余的方案、再验证一遍。
 - 防线：`server/exec/file-events.test.ts`、`server/hooks/guards.test.ts`（临时目录不按方案拦）。
+
+## 工具失败没失败按协议的状态字段认，不只看有没有 error
+
+- 规则：解析工具结果时，把「调用没成」（协议的 `error`）和「工具自己报出错」（MCP 的 `isError`）都标成 `failed`。Codex 的 `mcpToolCall` 后一种只有 `status: "failed"`，`error` 是 null、原因在 `result` 里。接新 CLI 时拿一个故意回 `isError` 的 MCP 服务试一遍。
+- 起因：Codex 里面板工具报的错一直显示成成功，数失败次数时才发现（2026-12-23）。
+- 防线：`scripts/e2e/20-panel-fault.mjs`（假 Codex 照真的只给 `status`）。
+
+## 从报错原文认「是谁坏了」，看是谁起的头，不看里面有没有某个词
+
+- 规则：`timed out`、`ECONNREFUSED`、`fetch failed` 这些词，CLI 报连不上面板时有，工具报连不上编辑器、P4 服务器时也有。按 CLI 的原话认时锚定开头（`shared/tool-failures.ts` 的 `CLI_LEAD`），新写法在那里加一行，并给「工具自己写的说明」加一条反例。拿「有没有中文」当分界不行：界面是英文时插件的说明整句都是英文，p4、Node 的原文也常直接交回来。
+- 起因：英文界面下编辑器没开时，UE 工具连着失败 3 次会被说成「可能是面板的问题」（74b58f40d，评审时发现）。
+- 防线：`shared/tool-failures.test.ts`「面板故障」。
 
 ## 工具名属于哪一类只认 CLI 定义里的一份
 

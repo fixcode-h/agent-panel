@@ -99,7 +99,7 @@ export async function afterMerged(
     info: [
       `已把子对话「${tk.title}」合回：${r.info}`,
       finished
-        ? '它的计划收尾步骤已标完成，子对话已结束，独立分支和分支已删除。'
+        ? '它的计划收尾步骤已标完成，子对话已结束，独立目录和分支已删除。'
         : `它的计划收尾步骤已标完成；${done ? `还差：${done.info}` : '它这一轮还没结束'}，收口后面板自动结束它并删除独立分支。`,
       req.build
         ? `这是 UE 项目：改动已经进了你的目录，现在调用 request_build 编译（children 写 ["${tk.id}"]），编译结果面板会转给它。`

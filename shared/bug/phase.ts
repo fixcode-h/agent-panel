@@ -6,9 +6,11 @@
  */
 import type { BugCase, BugPhase, Diagnosis, DiagnosisNote } from './diagnosis-schema.ts'
 import { t } from '../i18n.ts'
+import type { Task } from '../schema.ts'
 import { stripLineRef } from '../text-match/line-ref.ts'
 import { pastedLog } from './log-watch.ts'
 import { gapsText, selfVerified } from './self-check.ts'
+import { uncheckedNote } from './unchecked.ts'
 
 export const normPath = (p: string) => p.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '')
 
@@ -272,8 +274,11 @@ export const notesList = (notes: DiagnosisNote[]) =>
 const CLEANUP =
   '收尾前把 `[排查-` 前缀的临时日志全部删掉，补排查加的成对 `[排查-P… 开始]` … `[排查-P… 结束]` 整段删（面板会核对）。正式日志：改到的模块已经有日志体系的，按它的写法、级别和前缀在关键分支补上关键值（不打密钥和大段数据），下次出同类问题看日志就能定位；没有日志的模块（纯函数、工具库）不加，在 result 里写一句为什么不加。'
 
-/** 用户的决定交给 AI 的话：按这一版的阶段和用户的选择分别写 */
-export function phaseFeedback(d: Diagnosis): string {
+/** 用户的决定交给 AI 的话：没通过面板核对的一版，把没过的条目一起带回去 */
+export const phaseFeedback = (d: Diagnosis): string => feedbackOf(d) + uncheckedNote(d)
+
+/** 按这一版的阶段和用户的选择分别写 */
+function feedbackOf(d: Diagnosis): string {
   const v = revOf(d)
   const phase = phaseOf(d)
   const overall = d.overall ? `\n\n用户的整体意见：${d.overall}` : ''
@@ -388,6 +393,26 @@ export function outOfPlan(changed: string[], files: string[]) {
 export const diagnosisInFlow = (tk: { bug?: { diagnoses?: Diagnosis[] } }) => {
   const d = tk.bug?.diagnoses?.at(-1)
   return !!d && d.status !== 'cancelled' && !(d.status === 'approved' && phaseOf(d) === 'verify')
+}
+
+/**
+ * 诊断流程轮到 Agent 接着走（交下一份报告、动手修、去验证），不是在等用户，也没走到头。
+ * 子对话停下来时按它判「做完没有」：没列计划、也没改文件的诊断子对话，计划、后台命令、提问三样都不缺，
+ * 根因刚确认就停下会报成「交付完了」，父对话把计划里等它的那一步标成完成、以为修好了。
+ * 就地查 Bug 的顶层对话不算：没有父对话在等它交付，标题栏、侧栏也不看诊断流程
+ */
+export const diagnosisLeft = (
+  tk: Pick<Task, 'bug'> & Partial<Pick<Task, 'resolved' | 'mergedAt' | 'parentTaskId'>>,
+): boolean => {
+  if (tk.bug?.kind !== 'report' || !tk.parentTaskId || tk.resolved) return false
+  const d = tk.bug.diagnoses?.at(-1)
+  // 合回过的算走到头；合回之后用户说又坏了、又交了新报告的，按新报告看
+  if (tk.mergedAt && !(d && d.at > tk.mergedAt)) return false
+  if (!d) return true
+  if (d.status === 'pending' || d.status === 'cancelled') return false
+  // 用户给了验证结果或点了结束就算走到头（和收尾门禁 diagnosisOwed 一致）
+  if (phaseOf(d) === 'verify') return d.status === 'questioned'
+  return !(d.status === 'approved' && (noFixOf(d) || (phaseOf(d) === 'fix' && d.merged)))
 }
 
 /**

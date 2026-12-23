@@ -67,4 +67,12 @@ export const EN_BUG_AUTO: Record<string, string> = {
     'This command was never run in the conversation, so the panel will not run it',
   找不到对话的工作目录: "Can't find the conversation's working directory",
   '复核出错：{e}': 'Recheck error: {e}',
+  '诊断报告退回了 {k} 次还是没通过面板核对，第 {n} 版原样交给你看：没过的条目列在报告上，你可以照样确认或退回':
+    'The diagnosis report was sent back {k} times and still fails the panel checks. Version {n} is shown to you as is: the failed items are listed on the report, and you can still confirm it or send it back',
+  未通过核对: 'Checks not passed',
+  '{n} 处没通过面板核对': '{n} items failed the panel checks',
+  '退回了几次还是有 {n} 处没过，面板把最后一版原样给你看：下面这几处没有核实过，你可以照样确认，或者退回让它改':
+    'After several rounds {n} items still fail, so the panel shows you the last version as is. The items below are not verified; you can still confirm, or send it back to be fixed',
+  '这一版交给你看的时候还有 {n} 处没过面板的核对，下面这几处没有核实过':
+    'This version still failed {n} panel checks when it was shown to you. The items below are not verified',
 }

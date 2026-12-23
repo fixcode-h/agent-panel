@@ -17,7 +17,7 @@ import {
 import { withModuleBranch } from '../../shared/module-docs.ts'
 import { log } from '../log.ts'
 import { vcsBranchName } from './branch-probe.ts'
-import { dataPath, readJson, writeJsonAtomic } from '../store.ts'
+import { dataPath, onReset, readJson, writeJsonAtomic } from '../store.ts'
 
 /**
  * P4 / SVN 项目外文档的「文档组」（用户 2026-11-05 定的，见 ADR 0052）：
@@ -63,10 +63,11 @@ const BRANCH_ONLY = ['p4change', 'worklog']
 const MOVED = 'MOVED.md'
 
 let cache: Registry | undefined // 模块状态：缓存，丢了重算
-/** 测试用：换了数据目录后重新读 */
+/** 数据整份换掉（导入、还原备份）后重新读；测试换数据目录后也用它 */
 export const resetDocGroups = () => {
   cache = undefined
 }
+onReset(resetDocGroups)
 
 async function load(): Promise<Registry> {
   if (cache) return cache

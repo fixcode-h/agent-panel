@@ -37,6 +37,7 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ContextRing } from '@/components/ui/context-ring'
 import { SessionContextBody, useSessionContext } from '@/components/session/SessionContext'
+import { convUsage } from '@/components/session/session-usage'
 import { Progress } from '@/components/ui/progress'
 import { t } from '@shared/i18n'
 import { withTaskModel } from '@shared/tasks/run'
@@ -197,17 +198,14 @@ function contextLines(
     return rows
   }
   // 对话只看当前在答话的那个 Agent：换过 Agent 的旧记录不再列出来，免得一眼看不出现在用了多少
-  const entries = Object.entries(task.usage.agents)
-  // 子任务（带 step）的回复不算：它们的上下文记在节点上，见 server/exec/usage-record.ts
-  const lastId = [...task.messages].reverse().find((m) => !m.step && m.agentId && task.usage.agents[m.agentId])?.agentId
-  const current = entries.find(([id]) => id === lastId) ?? entries.at(-1)
+  const current = convUsage(task)
   if (!current) return []
-  const [id, u] = current
+  const { agentId: id, usage: u } = current
   const a = byId.get(id)
   return [
     {
       key: id,
-      name: a?.name ?? t('已删除的角色'),
+      name: id ? (a?.name ?? t('已删除的角色')) : t('无角色'),
       icon: a?.icon,
       cli: a?.cli,
       u,

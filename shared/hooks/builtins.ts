@@ -132,7 +132,7 @@ const DEFS: Omit<BuiltinHook, 'defaultOn'>[] = [
     name: () => t('搜索规范'),
     description: () =>
       t(
-        '不按面板搜索规范写的搜索命令直接退回、不执行，并告诉 Agent 按规范该怎么写：只用 rg（grep 搜文件、find、Get-ChildItem -Recurse、Select-String、findstr 这类不认面板的排除配置）；起点不是盘符根、用户目录或项目上层；从项目根搜要带文件类型；不加 -r、--no-ignore、2>/dev/null；不在磁盘上翻找程序。规范正文在每个对话开始时跟角色设定一起交给 Agent；用户要求用别的写法时 Agent 会弹卡请用户放行一次',
+        '不按面板搜索规范写的搜索命令直接退回、不执行，并告诉 Agent 按规范该怎么写：只用 rg（grep 搜文件、find、Get-ChildItem -Recurse、Select-String、findstr 这类不认面板的排除配置）；起点不是盘符根、用户目录或项目上层；从项目根搜要带文件类型；不加 -r、--no-ignore、2>/dev/null（只差 2>/dev/null 一处的照跑，事后提醒一句）；不在磁盘上翻找程序。规范正文在每个对话开始时跟角色设定一起交给 Agent；用户要求用别的写法时 Agent 会弹卡请用户放行一次',
       ),
     tier: 'minimal',
   },
@@ -242,6 +242,16 @@ const DEFS: Omit<BuiltinHook, 'defaultOn'>[] = [
     description: () =>
       t(
         '读写面板自己的源码、数据目录里的设置和对话记录时拒绝，让它照工具返回的说明做；项目本身就是面板仓库时只拦数据目录',
+      ),
+    tier: 'minimal',
+  },
+  {
+    id: 'panel-port-guard',
+    event: 'tool.before',
+    name: () => t('面板接口守卫'),
+    description: () =>
+      t(
+        'Agent 用 curl、Invoke-WebRequest、python -c 这类命令访问面板自己正在用的端口时拒绝，指到对应的面板工具；授权卡和「我不在」只能你自己在页面上点。别的端口、认不准的不拦',
       ),
     tier: 'minimal',
   },

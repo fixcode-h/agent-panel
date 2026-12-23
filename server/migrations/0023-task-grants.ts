@@ -1,4 +1,5 @@
 import { liftTaskFiles } from './lift-tasks.ts'
+import { t } from '../../shared/i18n.ts'
 import type { Migration } from './index.ts'
 
 /**
@@ -30,6 +31,7 @@ export function liftGrants(raw: Record<string, unknown>): boolean {
 export const taskGrants: Migration = {
   version: 23,
   name: 'task-grants',
+  older: () => t('对话里点过的「一直允许」和推送授权：旧版本看不到，会重新问你'),
   async run(ctx) {
     const n = await liftTaskFiles(ctx, liftGrants)
     if (n) ctx.log(`${n} 个对话的放行规则和推送授权收进了 grants`)

@@ -1,7 +1,7 @@
 import { t } from '@shared/i18n'
 import type { Task } from '@shared/schema'
 import { SessionDisclosure, SessionDisclosureItem } from './SessionCard'
-import { sessionUsage } from './SessionContext'
+import { sessionUsage } from './session-usage'
 
 /**
  * 会话栏「环境」里的一行「技能」（ADR 0083）：这一轮开跑时带了哪些技能（角色自带、每个对话都带），

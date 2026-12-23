@@ -786,6 +786,8 @@ export const EN_TASKS: Record<string, string> = {
     'Both sides changed these files in this merge: {list}. Git merged them automatically, but you must check each file to be sure no change was overwritten and write the result into the merge conclusion (see the commits below for why the other side changed them).',
   '对话正在执行，等这一轮结束或停止后再归档':
     'The conversation is running. Archive it after this turn ends or after stopping it',
+  '归档的时候对话又开始执行了，没有归档（它的后台命令已经停掉）。等这一轮结束或停止后再归档':
+    'The conversation started running again while it was being archived, so it was not archived (its background commands were stopped). Archive it after this turn ends or after stopping it',
   '读一下这个项目的目录、脚本和配置，按项目的实际情况把「{name}」的参数配好，说明每一项为什么这么填':
     'Read this project\'s folders, scripts and config, then fill in the parameters of "{name}" to fit the project, explaining why for each one',
   必备角色: 'Core roles',
@@ -1030,7 +1032,7 @@ export const EN_TASKS: Record<string, string> = {
   '对话正在执行，等这一轮结束后再合并': 'The chat is running. Merge after this turn ends',
   '父对话的目录挡住了合并：{why}。处理后再点合并':
     'The parent conversation’s folder blocked the merge: {why}. Sort it out and click Merge again',
-  '合并后提交失败，已撤回：{why}': 'Committing the merge failed and it was rolled back: {why}',
+  '没有合好：{why}': 'The merge did not go through: {why}',
   '对话正在执行，等这一轮结束后再删除独立分支': 'The chat is running. Delete the separate branch after this turn ends',
   '父对话正在合并这个子对话，等结果出来再删除独立分支':
     'The parent conversation is merging this chat. Delete the separate branch after the merge finishes',
@@ -1148,6 +1150,7 @@ export const EN_TASKS: Record<string, string> = {
   '只剩合回，已请你收尾：用 finish_child 合并、标完成、删独立分支':
     'Only the merge back is left and it asked you to wrap up: use finish_child to merge, mark done and delete the branch',
   '交付完了：计划、后台命令、提问都收口了': 'Delivered: plan, background commands and questions are all closed',
+  '诊断流程还没走完，它这一轮先停下了': 'The diagnosis is not finished; it stopped for this turn',
   '：': ': ',
   父对话已经不存在: 'The parent conversation no longer exists',
   // 对话之间收发的消息
@@ -1517,6 +1520,8 @@ export const EN_TASKS: Record<string, string> = {
   '只剩合回，在等父对话收尾': 'Only the merge is left; waiting for the parent to wrap up',
   '这一轮结束了，但计划还没做完': 'This turn ended, but the plan is not finished',
   '这一轮结束了，改动还没合回': 'This turn ended, but the changes are not merged back',
+  '这一轮结束了，没查到改动合没合回': 'This turn ended, but could not check whether the changes are merged back',
+  '这一轮结束了，诊断流程还没走完': 'This turn ended, but the diagnosis is not finished',
   '这一轮答完了，在等你的下一句': 'This turn is answered; waiting for your next message',
   这一轮答完了: 'This turn is answered',
   '发消息或点「继续执行」接着做': 'Send a message or click Resume to continue',

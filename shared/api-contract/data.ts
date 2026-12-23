@@ -8,6 +8,7 @@ import {
   CLEARABLE_KINDS,
   CleanupReport,
   DataUsage,
+  DataVersionState,
   ImportRecord,
   MemoryUsage,
   WorktreeCleanup,
@@ -57,6 +58,22 @@ export const dataContract = {
     path: '/data/imports/seen',
     body: z.object({}),
     res: z.object({ ok: z.boolean() }),
+  }),
+  /** 把以前换下来的那份数据换回来（dir 取自 imports），现在的这份再留下；dir 是新留下的那份在哪 */
+  importsRestore: endpoint({
+    method: 'POST',
+    path: '/data/imports/restore',
+    body: z.object({ dir: z.string().min(1) }),
+    res: Revealed,
+  }),
+  /** 数据和正在跑的面板对不对得上，有哪些升级前的备份 */
+  version: endpoint({ method: 'GET', path: '/data/version', res: DataVersionState }),
+  /** 还原一份升级前的备份（id 取自 version）：程序不换；换下来的数据留在 dir */
+  restore: endpoint({
+    method: 'POST',
+    path: '/data/restore',
+    body: z.object({ id: z.string().min(1) }),
+    res: Revealed,
   }),
 
   /** 清理面板：对话工作目录 Top N + 构建产物（不扫独立分支） */

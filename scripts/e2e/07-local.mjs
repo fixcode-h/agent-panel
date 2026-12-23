@@ -1000,6 +1000,30 @@ await runShard('本机请求与设置', async (api) => {
     const askedDoneAt = w.turnDoneAt
     const askedUpdatedAt = w.updatedAt
 
+    // 预热好的进程处理用户的话时出错：和普通一轮一样写进对话、记成失败，不能悄悄回到预热前的状态
+    let bad = await call('POST', '/tasks', {
+      projectId: project.id,
+      mode: 'chat',
+      agentId: '',
+      cli: 'commandcode',
+      askUser: false,
+      prompt: '普通对话二',
+    })
+    bad = await waitDone(bad.id, 30000)
+    await call('POST', `/tasks/${bad.id}/prewarm`, {})
+    await waitFor(async () => (await call('GET', `/tasks/${bad.id}`)).awaitingUser, {
+      timeout: 20000,
+      label: '预热完停在等下一句（之后要出错）',
+    })
+    await call('POST', `/tasks/${bad.id}/messages`, { text: '预热后这句会 FAIL' })
+    bad = await waitDone(bad.id, 30000)
+    const badAt = bad.messages.findIndex((m) => m.role === 'user' && /预热后这句会/.test(m.text))
+    assert.equal(bad.status, 'failed', '处理用户的话失败了，不能记成已完成')
+    assert.ok(
+      bad.messages.slice(badAt + 1).some((m) => m.error && /模拟的失败/.test(m.text)),
+      '报错写在用户那句话下面',
+    )
+
     // 再预热一次，然后切走：宽限到了结束，不在后台一直占着
     w = await call('POST', `/tasks/${w.id}/prewarm`, {})
     w = await waitFor(

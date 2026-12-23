@@ -24,6 +24,7 @@ import type { SearchHost } from '../host/search.ts'
 import type { FileIndexHost, OrchFileIndex } from '../host/file-index.ts'
 import type { FindCodeHost, OrchFindCode } from '../host/find-code.ts'
 import type { OrchToolRoute, ToolRouteHost } from '../host/tool-route.ts'
+import type { ChildNewsHost, OrchChildNews } from '../host/child-news.ts'
 import type { CustomToolsHost, OrchCustomTools } from '../host/custom-tools.ts'
 import type { OrchVcsStatus, VcsStatusHost } from '../host/vcs-status.ts'
 import type { IdeMcpHost } from '../host/ide-mcp.ts'
@@ -105,6 +106,8 @@ export interface AgentCall {
 /** 交给评审的改动：snapshot 是这一刻的工作区快照（下一轮复看和它比），diff 太长时 diff 为空、完整内容在 file */
 export interface ReviewDiff {
   snapshot: string
+  /** 拍快照时的提交（见 TaskStep.snapshotHead）；没有快照时不给 */
+  head?: string
   stat: string
   diff: string
   file?: string
@@ -193,6 +196,7 @@ export interface Orchestra
     OrchFileIndex,
     OrchFindCode,
     OrchToolRoute,
+    OrchChildNews,
     OrchCustomTools,
     OrchVcsStatus,
     OrchNeeds,
@@ -265,6 +269,7 @@ export interface EngineHost
     FileIndexHost,
     FindCodeHost,
     ToolRouteHost,
+    ChildNewsHost,
     CustomToolsHost,
     ConvWatchHost,
     VcsStatusHost {
@@ -300,7 +305,10 @@ export interface EngineHost
   }
   /** 这一轮是「继续流程」，不是新的要求：停在某个节点结论上的流程从那个节点重新检查后接着走 */
   resume?: boolean
-  /** 预热：打开对话页时后台启动 CLI，不算一轮；失败时回到 prewarmFrom */
+  /**
+   * 预热：打开对话页时后台启动 CLI，不算一轮；失败时回到 prewarmFrom。
+   * 进程收到第一条消息后变成 false（宿主写成 getter 现取）：之后出错、停下都按正式的一轮写给用户
+   */
   prewarm?: boolean
   prewarmFrom?: Task['status']
   /** 预热开始前的 turnDoneAt：结束时没变说明没有处理新消息 */

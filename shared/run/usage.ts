@@ -150,6 +150,16 @@ export function tpsNow(task: Pick<Task, 'usage' | 'status'>, agentIds?: string[]
   return list.reduce((n, [, u]) => n + (u.tps ?? 0), 0)
 }
 
+/**
+ * 对话里一行状态（正在回复、思考中、节点在跑）旁边显示的速度：只算这一行说的那几个角色。
+ * 节点没记是谁做的（交给主角色）时不知道是谁在输出，看全部；不用角色的对话不算这种——它的用量就记在空串名下，
+ * 看全部会把子任务的速度当成它自己在输出，它自己排队等 API 名额时也看不出来
+ */
+export function rowTps(task: Pick<Task, 'usage' | 'status'>, agentIds?: string[]) {
+  const known = agentIds?.every((id) => id || '' in (task.usage?.agents ?? {}))
+  return tpsNow(task, known ? agentIds : undefined)
+}
+
 export type RunUsage = {
   /** 整个运行：父对话 + 所有子对话（含多层）+ 派出的子任务 */
   total: TokenTotals

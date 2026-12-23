@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { NoteGrant, TaskMessage, ToolUse } from '../schema.ts'
-import { grantNotes } from './notes.ts'
+import { grantNotes, grantSummary } from './notes.ts'
 
 const at = '2026-11-26T10:00:00.000Z'
 const note = (id: string, grant: Partial<NoteGrant> = {}, step = ''): TaskMessage => ({
@@ -60,4 +60,23 @@ test('旧消息没有 grant：不归这里管', () => {
   const old: TaskMessage = { ...note('o1'), grant: undefined }
   const v = grantNotes([old])
   assert.equal(v.hidden.size + v.runs.size, 0)
+})
+
+test('「放行规则」入口：允许的和拒绝的分开数；拒绝过又撤销了的不再留一个点开是空的入口', () => {
+  const no = note('n1', { denied: true, rule: 'ask:x' })
+  const rule = (r: string, denied?: boolean) => ({ rule: r, at, ...(denied ? { denied } : {}) })
+  const sum = (messages: TaskMessage[], ...rules: ReturnType<typeof rule>[]) => {
+    const { allowed, denied, autoAllowed, any } = grantSummary({ messages, grants: { rules } })
+    return { allowed, denied, auto: autoAllowed.length, any }
+  }
+  assert.deepEqual(sum([no], rule('ask:x', true)), { allowed: 0, denied: 1, auto: 0, any: true })
+  assert.deepEqual(sum([no, note('n2')], rule('ask:x', true), rule('command:*')), {
+    allowed: 1,
+    denied: 1,
+    auto: 1,
+    any: true,
+  })
+  // 撤销以后，对话里按那条拒绝处理过的记录还在
+  assert.deepEqual(sum([no]), { allowed: 0, denied: 0, auto: 0, any: false })
+  assert.equal(sum([note('n3')]).any, true, '放行过的留着：能回头看替你放行过什么')
 })

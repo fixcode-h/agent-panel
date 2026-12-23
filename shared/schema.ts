@@ -241,8 +241,9 @@ export const defaultAgent = (): Agent => {
  */
 const agentAliases = new Map<string, string>([[LEGACY_DEFAULT_AGENT_ID, '']]) // 模块状态：配置副本，重启时重读
 
-/** 登记被删掉的角色该转到哪个角色：之后读到的工作流、项目、对话里的引用都会改过去 */
+/** 登记被删掉的角色该转到哪个角色（整张表换掉）：之后读到的工作流、项目、对话里的引用都会改过去 */
 export function setAgentAliases(map: Record<string, string>) {
+  for (const from of [...agentAliases.keys()]) if (from !== LEGACY_DEFAULT_AGENT_ID) agentAliases.delete(from)
   for (const [from, to] of Object.entries(map)) if (from && from !== to) agentAliases.set(from, to)
 }
 
@@ -1331,8 +1332,10 @@ export const GrantRule = z.object({
   at: z.string().default(''),
   /** 从哪来：没写是用户在这个对话的授权卡上点的；parent 是开子对话时从父对话带来的 */
   from: z.enum(['parent']).optional(),
-  /** 记的是「拒绝」（只有推送授权会记拒绝：拒绝过就不再问） */
+  /** 记的是「拒绝」：推送授权拒绝过，或者授权卡上勾着「本对话不再询问」点了拒绝（键是这一个询问，shared/grants/ask-key.ts） */
   denied: z.boolean().optional(),
+  /** 拒绝的是哪一个询问（卡片标题）：键是内容指纹，看不出是什么，撤销列表按它写 */
+  label: z.string().optional(),
 })
 export type GrantRule = z.infer<typeof GrantRule>
 export const TaskGrants = z.object({
@@ -1356,7 +1359,7 @@ export const NoteGrant = z.object({
   label: z.string().default(''),
   /** 放行的是什么：命令原文、请求标题 */
   title: z.string().default(''),
-  /** via 为 user：用户拒绝了 */
+  /** 没有放行：via 为 user 是用户拒绝了；via 为 rule 是按用户之前「不再询问」的拒绝处理，没有弹卡 */
   denied: z.boolean().optional(),
   /** via 为 user：用户选了「本对话不再询问」 */
   always: z.boolean().optional(),
@@ -1364,7 +1367,13 @@ export const NoteGrant = z.object({
 export type NoteGrant = z.infer<typeof NoteGrant>
 
 /** 挂在工具卡片上的放行小标：note 是对话里那条放行记录的消息 id（卡片挂上后那条不再单独显示） */
-export const ToolGrant = z.object({ via: GrantVia, label: z.string().default(''), note: z.string() })
+export const ToolGrant = z.object({
+  via: GrantVia,
+  label: z.string().default(''),
+  note: z.string(),
+  /** 不是放行，是按用户之前的拒绝处理的（NoteGrant.denied） */
+  denied: z.boolean().optional(),
+})
 export type ToolGrant = z.infer<typeof ToolGrant>
 
 /** Agent 在一条消息里做的操作：读文件、改文件、跑命令、搜索 */
@@ -1637,14 +1646,20 @@ export const TaskMessage = z.object({
       id: z.string().default(''),
       /** Claude Code 这一轮最后一条回复的 uuid（--resume-session-at 用） */
       end: z.string().default(''),
+      /** 会话里这一轮后面还有撤掉的内容：不能把整个会话接着用（见 shared/restore/rewind.ts 的 turnBefore） */
+      cut: z.boolean().optional(),
     })
     .optional(),
-  /** 对话里这条回复用的 CLI、模型和思考强度：对话中途可以换，每条记自己的。fast：这一轮开了快速模式（没开不写） */
+  /**
+   * 对话里这条回复用的 CLI、模型和思考强度：对话中途可以换，每条记自己的。fast：这一轮开了快速模式（没开不写）。
+   * api：走的是设置里哪个接口（id，账号登录是空串），旧记录没有；换模型时看它判断是不是还在同一家
+   */
   run: z
     .object({
       cli: z.string(),
       model: z.string().default(''),
       effort: z.string().default(''),
+      api: z.string().optional(),
       fast: z.boolean().optional(),
     })
     .optional(),
@@ -1745,6 +1760,8 @@ export const TaskStep = z.object({
   session: z.string().default(''),
   /** 评审开始时工作区的快照（git 树）：接着这个会话复看时，只把这之后的增量交给评审（见 EngineHost.reviewDiff） */
   snapshot: z.string().default(''),
+  /** 拍那份快照时的提交：之后合父分支、拉代码带进来的文件靠它认出来，不算评审之后改的（server/exec/review-since.ts） */
+  snapshotHead: z.string().optional(),
   /** 最近一次启动这个节点的 Agent 用的命令（可执行文件和参数），方便复制出来排查问题 */
   command: z.array(z.string()).default([]),
   /**
@@ -2158,7 +2175,8 @@ export const TaskData = z.object({
    * 每个会话已经收到过的提示词段落指纹（键同 sessions，见 shared/prompt/delta.ts）：续接时只发新的和变了的段落。
    * 会话换了、压缩过就作废（runner 在压缩时删掉）。
    * system：系统提示词定死在第一轮的 CLI（Codex），会话里现在是哪一版规则，续接时只补变了的段落
-   * （shared/prompt/system-sections.ts）；以前的版本不认识它，读到会丢掉，只是换回来后第一轮当成没记过
+   * （shared/prompt/system-sections.ts）；以前的版本不认识它，读到会丢掉，只是换回来后第一轮当成没记过。
+   * plugins：这个会话知道哪些插件服务有工具收进了 more_tools，变了就在续接时补一句（shared/plugins/deferred-tools.ts）
    */
   promptSent: z
     .record(
@@ -2174,6 +2192,7 @@ export const TaskData = z.object({
             patched: z.array(z.string()).optional(),
           })
           .optional(),
+        plugins: z.array(z.string()).optional(),
       }),
     )
     .optional(),
@@ -2367,7 +2386,7 @@ export const RequestAnswer = z.object({
   allow: z.boolean(),
   answer: z.string().max(20000).optional(),
   answers: z.array(z.string().max(20000)).max(20).optional(),
-  /** 允许并且这个对话里一直允许这类（请求的 rule 记进 task.grants，见 shared/allow-rules.ts） */
+  /** 勾着「本对话不再询问」：允许记下这一类（请求的 rule），拒绝只记这一个询问（请求的 ask），见 shared/requests/answer.ts */
   always: z.boolean().optional(),
   /** 工作流节点确认时只是追问（allow 为 false）：回答问题、不改结果，不算一轮修改（见 shared/flow/run.ts 的 noteConfirm） */
   ask: z.boolean().optional(),

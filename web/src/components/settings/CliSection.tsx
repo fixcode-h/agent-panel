@@ -14,13 +14,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { CLIS, MODEL_TIERS, getCli, type CliDefinition, type ModelTier } from '@shared/clis'
-import {
-  AUTO_COMPACT_DEFAULT,
-  type CliInstallJob,
-  type CliModels,
-  type CliUpdate,
-  type CliStatus,
-} from '@shared/schema'
+import { type CliInstallJob, type CliModels, type CliUpdate, type CliStatus } from '@shared/schema'
 import { t } from '@shared/i18n'
 import { PROXY_ENV_EXAMPLE } from '@shared/proxy'
 import {
@@ -53,6 +47,7 @@ import { ModelSelect } from '@/components/agents/ModelSelect'
 import { textToEnv, type CliDraft } from './cli-draft'
 import { CliOutside } from './CliOutside'
 import { Advanced, CopyText, Group, Row } from './parts'
+import { AutoCompactRow } from './AutoCompactRow'
 import { CliAuthPanel } from './CliAuthPanel'
 import { DefaultEnv } from './DefaultEnv'
 import { cliApi, type ApiConfig, type ApiProtocol } from '@shared/accounts'
@@ -829,29 +824,7 @@ export function CliSection({
             )}
           </Row>
         ))}
-        <Row
-          title={t('自动压缩')}
-          desc={t('上下文占到这个比例时压缩')}
-          hint={
-            // 能原地压缩会话的（Pi 走协议压缩）不用开新会话，只有写摘要的才这样说明
-            def.autoCompact === 'panel' && def.compact === 'summary'
-              ? t('对话结束一轮后自动压缩：写一份摘要，下一轮开新会话带上。')
-              : undefined
-          }
-        >
-          <Select
-            aria-label={t('{cli} 自动压缩', { cli: def.name })}
-            value={String(draft.autoCompact)}
-            onChange={(e) => set('autoCompact', Number(e.target.value))}
-            options={[
-              { value: '0', label: t('按 Agent 自己的规则') },
-              ...[50, 60, 70, 80, 90].map((n) => ({
-                value: String(n),
-                label: `${n}%${n === AUTO_COMPACT_DEFAULT ? t('（默认）') : ''}`,
-              })),
-            ]}
-          />
-        </Row>
+        <AutoCompactRow def={def} draft={view} api={apiConfig} onChange={(v) => onChange({ ...draft, ...v })} />
         <DefaultEnv def={def} overrides={draft.envOverrides} onChange={(v) => set('envOverrides', v)} />
         <Row title={t('额外参数')} desc={t('每次调用都追加')} hint={t('角色自己的参数排在后面。')}>
           <Input
@@ -865,7 +838,14 @@ export function CliSection({
         <Row
           title={t('环境变量')}
           desc={t('每行一个 KEY=VALUE，只传给这个 Agent')}
-          hint={t('上面「默认环境变量」里已经有的键，在这里写会并到那一行；这里放自己追加的变量。')}
+          hint={
+            <>
+              <p>{t('上面「默认环境变量」里已经有的键，在这里写会并到那一行；这里放自己追加的变量。')}</p>
+              <p className="pt-1">
+                {t('密钥、令牌这类变量存好后只显示末四位（••••1234），不改那一行就还是原来的值。')}
+              </p>
+            </>
+          }
           stack
         >
           <Textarea
@@ -899,6 +879,7 @@ export function CliSection({
             override={{
               showLimits: draft.showLimits,
               autoCompact: draft.autoCompact,
+              autoCompactSet: draft.autoCompactSet,
               authMode: draft.authMode,
               apiId: draft.apiId,
               apiProtocol: draft.apiProtocol,

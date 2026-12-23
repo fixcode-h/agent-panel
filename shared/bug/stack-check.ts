@@ -2,7 +2,7 @@
  * 调用栈树的核对（设计稿 2026-11-13「诊断报告：关键调用栈」第 4.3 节）：交报告时面板做，不信 Agent 写的。
  * - 结构：编号唯一、parent 存在、出错点至多一个、最多 40 跳；层数不限（用户 2026-11-17 定：按实际调用路径写，不强制合并）；根因、方案这一版必须有入口和出错点；
  * - 编号：每跳挂的 L / H / C / Q、方案的 hops、假设和日志点的 hop 都要对得上；
- * - 位置：读工作区，那一行附近找得到函数名（偏了几行的校准过去），出错点存前后几行快照；
+ * - 位置：读工作区，那一行附近找得到函数名（偏了几行的校准过去），写的是函数里面调下一跳的那一行也算，出错点存前后几行快照；
  * - 报错堆栈：stackFrom.kind = trace 时按常见格式把原文解析成帧，树上每一跳要对上一帧。
  * 只放纯函数；读文件由宿主给（BugSource）
  */
@@ -13,6 +13,8 @@ import { hopTree } from './call-tree.ts'
 export const MAX_HOPS = 40
 /** 行号偏了几行（临时日志挤的、Agent 记错）时往上下找这么多行 */
 const NEAR = 3
+/** 写的是函数里面的一行时，往上这么多行内要有函数名 */
+const BODY = 400
 /** 出错点快照带前后几行 */
 const AROUND = 1
 
@@ -148,11 +150,39 @@ export function checkStack(c: BugCase, src: BugSource | undefined, notes: string
 
 /**
  * 那一行附近（上下 NEAR 行）找 fn：出错点常写的是那一句代码，整句能在附近找到就按整句，不然按函数名里的词找；
- * 找不到返回 0。功能结构图的节点核对（views.ts）也用它
+ * 附近没有时，往上找得到函数名就是写了函数里面的一行（调用下一跳的那一句），行号照原样算对上；
+ * 都没有、整个文件里有的按最近的一处校准。找不到返回 0。功能结构图的节点核对（views.ts）也用它。
+ * 实跑 2026-12-02：18 跳里 11 跳写的是函数里面调下一跳的那一行，离函数头几十行，被当成凭印象写的整份退回
  */
 export function locateLine(lines: string[], line: number, fn: string): number {
   const word = fnWord(fn)
-  return nearestText(lines, line, fn) || (word ? nearest(lines, line, word) : line <= lines.length ? line : 0)
+  if (!word) return nearestText(lines, line, fn) || (line <= lines.length ? line : 0)
+  return (
+    nearestText(lines, line, fn) ||
+    nearest(lines, line, word) ||
+    inBody(lines, line, word) ||
+    anywhere(lines, line, word)
+  )
+}
+
+const wordRe = (word: string) => new RegExp(`(^|[^\\w$])${word.replace(/\$/g, '\\$')}(?![\\w$])`)
+
+/** 往上 BODY 行内有这个函数名：这一行在函数里面 */
+function inBody(lines: string[], line: number, word: string): number {
+  if (line > lines.length) return 0
+  const re = wordRe(word)
+  return lines.slice(Math.max(0, line - 1 - BODY), line - 1).some((l) => re.test(l)) ? line : 0
+}
+
+/** 整个文件里离这一行最近的一处；太短的词到处都有，不认 */
+function anywhere(lines: string[], line: number, word: string): number {
+  if (word.length < 4) return 0
+  const re = wordRe(word)
+  let best = 0
+  lines.forEach((l, i) => {
+    if (re.test(l) && (!best || Math.abs(i + 1 - line) < Math.abs(best - line))) best = i + 1
+  })
+  return best
 }
 
 const squash = (s: string) => s.replace(/\s+/g, '')
@@ -168,7 +198,7 @@ function nearestText(lines: string[], line: number, fn: string): number {
 }
 
 function nearest(lines: string[], line: number, word: string): number {
-  const re = new RegExp(`(^|[^\\w$])${word.replace(/\$/g, '\\$')}(?![\\w$])`)
+  const re = wordRe(word)
   for (let d = 0; d <= NEAR; d++)
     for (const n of d ? [line - d, line + d] : [line])
       if (n >= 1 && n <= lines.length && re.test(lines[n - 1])) return n

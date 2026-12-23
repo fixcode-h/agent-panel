@@ -777,3 +777,31 @@ test('两个子对话改同一段同一行：第二个合并被撤回，冲突�
     await removeWorktree(repo, b, true).catch(() => {})
   }
 })
+
+test('合并提交报成功但子对话的改动没进去：不报合好、说清分支还留着；再合一次就进去了', async () => {
+  const { integrateBranch } = await import('./worktree-integrate.ts')
+  const repo = project()
+  const wt = await createWorktree(repo, tid(), 'lost')
+  writeFileSync(path.join(wt.path, 'b.txt'), 'b\n')
+  git(wt.path, 'add', '-A')
+  git(wt.path, 'commit', '-qm', 'b')
+  // 合并到一半被别的 git 命令撤掉时，留下的是一个不含子对话改动的普通提交，而 git commit 的退出码是 0。
+  // 用提交后的钩子把合并提交换成那样的提交来还原
+  const hook = path.join(repo, '.git', 'hooks', 'post-commit')
+  mkdirSync(path.dirname(hook), { recursive: true })
+  writeFileSync(
+    hook,
+    '#!/bin/sh\ngit -c user.name=t -c user.email=t@t update-ref HEAD "$(git -c user.name=t -c user.email=t@t commit-tree "HEAD^1^{tree}" -p "HEAD^1" -m plain)"\ngit reset -q --hard\n',
+    { mode: 0o755 },
+  )
+  const r = await integrateBranch(repo, wt, '加一个文件')
+  assert.equal(r.ok, false)
+  assert.equal(r.kind, 'error')
+  assert.match(r.info, /不算合好，分支留着没删/)
+  assert.equal(existsSync(path.join(repo, 'b.txt')), false)
+
+  rmSync(hook)
+  const again = await integrateBranch(repo, wt, '加一个文件')
+  assert.equal(again.ok, true, again.info)
+  assert.equal(readFileSync(path.join(repo, 'b.txt'), 'utf8').trim(), 'b')
+})

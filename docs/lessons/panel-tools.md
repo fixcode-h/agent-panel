@@ -1,5 +1,5 @@
 ---
-paths: server/orch-mcp.ts, shared/panel-tools.ts, server/ask-mcp.ts, server/plugins/mcp.ts, server/plugins/mcp-endpoint/keepalive.ts
+paths: server/orch-mcp.ts, shared/panel-tools.ts, server/ask-mcp.ts, server/plugins/mcp.ts, server/plugins/mcp-endpoint/keepalive.ts, server/p4-split.ts, server/cherry-pick.ts, server/exec/worktree-integrate.ts
 ---
 
 # 面板工具按身份裁剪
@@ -55,3 +55,9 @@ paths: server/orch-mcp.ts, shared/panel-tools.ts, server/ask-mcp.ts, server/plug
 - 规则：`PanelTool.hint` 只是给出那一句，拼不拼进用法说明由 `server/orch-hint.ts` 决定；新工具写了 hint 就同时在 orchHint 对应身份的那一段里调用 `h('<工具名>', …)`，并在 `server/orch-mcp.test.ts` 按 IDENTITIES 断言每个该看到的身份都看得到。
 - 起因：5c8f909 起 custom_tool 的清单那一句（项目有哪些自建工具、什么时候用）从没拼进任何对话，用户做的 Lua 检查工具没被用上，Agent 照样自己跑 luac（2026-11-26）。
 - 防线：`server/orch-mcp.test.ts`「自建工具：……的用法说明里都列出项目的自建工具」。
+
+## 会改外部状态的工具，报成功之前回读一次结果
+
+- 规则：建 changelist、挪文件、合并这类工具执行完，用另一条只读命令核对真的成了再报成功；对不上就报没做成、列出差的那几个，核对不了也照实说（ADR 0067 第 4 节）。p4 的退出码不可信：办不到的文件只打警告、退出码 0。
+- 起因：`cherry_pick` 报「搬好了」但目标 changelist 是空的（df82535a）；同一批检查发现 `p4_split_changelists` 只看 `p4 reopen` 的退出码、`finish_child` 合并提交后没核对就回收分支。
+- 防线：`server/cherry-pick.test.ts`、`server/p4-split.test.ts`「p4 说成功但文件没挪过去」、`server/exec/worktree-merge.test.ts`「合并提交报成功但子对话的改动没进去」；新工具人工。

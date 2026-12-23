@@ -15,8 +15,9 @@ paths: shared/clis.ts, shared/clis/**, shared/cli-spec.ts, shared/settings.ts, s
 ## 提示词里说「用你自带的某工具、面板会显示」前，先查每个 CLI 有没有、面板解析没有
 
 - 规则：提示词或内置角色正文要求模型用 CLI 自带的工具（待办、计划、子 Agent），或许诺「面板会显示」，要按 CLI 定义的能力字段（如 `todos`）分别说；角色正文是静态的，写成「有就用、没有就……」，按 CLI 拼的那句放进 engine 拼的提示词。
-- 起因：86dc598c 让 Chat 页对所有 CLI 都说「用自带的待办，面板会显示」，Pi 没有待办工具、Command Code 的待办面板不解析。
-- 防线：`server/orch-mcp.test.ts`「Chat 模式的一轮」。
+- 规则：查「有没有」要连面板自己加的启动参数一起看：CLI 有这个工具，但面板默认关掉了（`shared/clis/codex.json` 的 `noBuiltinAgents`），对模型就是没有。
+- 起因：86dc598c 让 Chat 页对所有 CLI 都说「用自带的待办，面板会显示」，Pi 没有待办工具、Command Code 的待办面板不解析；7d7762623 去掉了待办，同一份角色正文里的「用你自带的子代理」漏了，Codex 默认关着。
+- 防线：`server/orch-mcp.test.ts`「Chat 模式的一轮」、`server/solo-mode.test.ts`「提示里是全能定位」。
 
 ## 面板写回 CLI 自己的配置时，写全 CLI 判断能力要的字段
 

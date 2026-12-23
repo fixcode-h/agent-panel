@@ -9,6 +9,7 @@ const root = mkdtempSync(path.join(tmpdir(), 'agent-panel-migrations-'))
 process.env.AGENT_PANEL_DATA = path.join(root, 'default')
 
 const { runMigrations, readDataVersion, DATA_VERSION, MIGRATIONS, MIN_DATA_VERSION } = await import('./index.ts')
+const { listSnapshots, pickSnapshot, unpackSnapshot } = await import('../backup/snapshot.ts')
 const { parseMessagesJsonl } = await import('../tasks/messages-file.ts')
 
 let n = 0
@@ -101,7 +102,7 @@ test('数据是更新版本写的：一个文件都不动；太老的版本接�
   assert.equal((await runMigrations({ dataDir: old, migrations: list, log: quiet })).tooOld, true)
 })
 
-test('备份只留最近 3 个版本的', async () => {
+test('整份备份管不到的文件逐个留，只留最近 3 个版本的', async () => {
   const d = usedDir()
   const list = [1, 2, 3, 4, 5].map((version) => ({
     version,
@@ -113,7 +114,78 @@ test('备份只留最近 3 个版本的', async () => {
     },
   }))
   await runMigrations({ dataDir: d, migrations: list, log: quiet })
-  assert.deepEqual(readdirSync(path.join(d, 'backup')).sort(), ['0003-m3', '0004-m4', '0005-m5'])
+  const perFile = readdirSync(path.join(d, 'backup')).filter((n) => /^\d{4}-/.test(n))
+  assert.deepEqual(perFile.sort(), ['0003-m3', '0004-m4', '0005-m5'])
+})
+
+/** 只改一个文件的迁移 */
+const touch = (version: number, fail?: () => boolean) => ({
+  version,
+  name: `m${version}`,
+  async run(ctx: { dataDir: string; backup: (f: string) => Promise<void> }) {
+    const f = path.join(ctx.dataDir, 'settings.json')
+    await ctx.backup(f)
+    write(f, { v: version })
+    if (fail?.()) throw new Error('文件被占用')
+  },
+})
+const wholeBackups = (d: string) =>
+  readdirSync(path.join(d, 'backup'))
+    .filter((n) => n.startsWith('data-v'))
+    .sort()
+
+test('升级数据之前整份留一份：在范围里的文件不再逐个留第二遍；附件这类大件不进备份', async () => {
+  const d = usedDir(1)
+  write(path.join(d, 'tasks', 'chats', 'a.json'), task('a'))
+  write(path.join(d, 'tasks', 'files', 'big.bin'), 'x')
+  await runMigrations({ dataDir: d, migrations: [touch(1), touch(2)], log: quiet })
+  assert.equal(wholeBackups(d).length, 1)
+  assert.ok(!existsSync(path.join(d, 'backup', '0002-m2')), '整份备份里已经有了')
+  const [s] = await listSnapshots(d)
+  assert.deepEqual([s.dataVersion, s.done, s.files], [1, true, 2])
+  const to = freshDir()
+  await unpackSnapshot(s, to)
+  assert.deepEqual(json(path.join(to, 'settings.json')), {})
+  assert.equal(json(path.join(to, 'tasks', 'chats', 'a.json')).id, 'a')
+  assert.ok(!existsSync(path.join(to, 'tasks', 'files')))
+  await runMigrations({ dataDir: d, migrations: [touch(1), touch(2)], log: quiet })
+  assert.equal(wholeBackups(d).length, 1, '不升数据版本的启动不留')
+})
+
+test('升级到一半失败、下次接着升：沿用第一次的备份，不拿改了一半的数据再留一份', async () => {
+  const d = usedDir(1)
+  let broken = true
+  const list = [touch(1), touch(2), touch(3, () => broken)]
+  assert.equal((await runMigrations({ dataDir: d, migrations: list, log: quiet })).failed?.version, 3)
+  assert.equal((await readDataVersion(d)).version, 2)
+  broken = false
+  assert.equal((await runMigrations({ dataDir: d, migrations: list, log: quiet })).to, 3)
+  const all = await listSnapshots(d)
+  assert.deepEqual(
+    all.map((s) => [s.dataVersion, s.done]),
+    [[1, true]],
+  )
+  const to = freshDir()
+  await unpackSnapshot(all[0], to)
+  assert.deepEqual(json(path.join(to, 'settings.json')), {}, '是升级之前的样子')
+})
+
+test('整份备份只留最近 5 份；挑给旧程序用的是它读得懂的里面最近的一份', async () => {
+  const d = usedDir(1)
+  for (let v = 2; v <= 8; v++)
+    await runMigrations({
+      dataDir: d,
+      migrations: Array.from({ length: v }, (_, i) => touch(i + 1)),
+      log: quiet,
+    })
+  const all = await listSnapshots(d)
+  assert.deepEqual(all.map((s) => s.dataVersion).sort(), [3, 4, 5, 6, 7], '升级之前的数据版本，最老的两份清掉了')
+  assert.equal(pickSnapshot(all, 5)?.dataVersion, 5)
+  assert.equal(pickSnapshot(all, 2), undefined)
+})
+
+test('每个迁移都写了旧版本会看不到什么：退回确认框和页面提示都靠它', () => {
+  for (const m of MIGRATIONS) assert.ok(m.older?.(), `${m.version}-${m.name} 没写 older`)
 })
 
 test('0014 工作流「待你决定」：挂 panel 警告的旧消息换成能回答的 flowAsk，别的报错不动', async () => {

@@ -8,6 +8,7 @@ import type { Agent, Project, Settings } from '@shared/schema'
 import { dropChip } from '@shared/composer'
 import { agentRun, defaultCli, defaultSettings } from '@shared/settings'
 import { withTaskModel } from '@shared/tasks/run'
+import { taskInTurn } from '@shared/tasks/resting'
 import { api, type TaskPage } from '@/lib/api'
 import { useQuoteTarget } from '@/lib/quote'
 import { toast } from '@/lib/toast'
@@ -22,8 +23,6 @@ export interface TaskComposerCtx {
   allProjects: Project[]
   agents: Agent[]
   settings?: Settings | null
-  /** 任务在跑：压缩、审查这类「/」动作要等它停 */
-  running: boolean
   apply: (t: TaskPage) => void
   stickToBottom: () => void
 }
@@ -74,7 +73,8 @@ export function useTaskComposer(c: TaskComposerCtx) {
     editor: taRef,
     onAction: (a, arg) => {
       if (!task) return
-      if (c.running) return void toast.error(t('任务正在执行，请等它完成或先停止'))
+      // 答完停在等下一句的不算：服务端先关掉留着的进程再压缩、审查
+      if (taskInTurn(task)) return void toast.error(t('任务正在执行，请等它完成或先停止'))
       c.stickToBottom()
       ;(a === 'compact' ? api.compactTask(task.id) : api.reviewTask(task.id, arg))
         .then(c.apply)

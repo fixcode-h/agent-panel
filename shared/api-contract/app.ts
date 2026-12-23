@@ -4,16 +4,19 @@
  */
 import { z } from 'zod'
 import type { AppReleases, AppUpdateBusy, AppUpdateJob, InterruptedTasks } from '../version.ts'
+import { DataGap } from '../data.ts'
 import { endpoint, shaped } from './define.ts'
 
 const Job = z.looseObject({
   id: z.string(),
   tag: z.string(),
-  status: z.enum(['running', 'done', 'failed']),
+  status: z.enum(['running', 'done', 'failed', 'confirm']),
   phase: z.string(),
   received: z.number(),
   total: z.number(),
 })
+/** 旧版本读不全现在的数据时，用户选的：只换程序，还是连数据一起回到升级前 */
+const Choice = z.enum(['keep', 'restore']).optional()
 const UpdateJob = shaped<AppUpdateJob>(Job)
 const Interrupted = shaped<InterruptedTasks>(
   z.looseObject({
@@ -50,11 +53,17 @@ export const appContract = {
     res: shaped<AppUpdateBusy | null>(z.looseObject({ job: Job, stale: z.boolean() }).nullish()),
   }),
   forceInstall: endpoint({ method: 'POST', path: '/app/install/:id/force', body: z.object({}), res: UpdateJob }),
-  /** 有后台作业在跑时不带 force 会回 409（说明是哪几个）；带了就先停掉它们 */
+  /** 能退回哪个版本，和它读不了哪些数据（有就在确认框里写明、让用户选） */
+  rollbackInfo: endpoint({
+    method: 'GET',
+    path: '/app/rollback',
+    res: z.object({ version: z.string(), data: DataGap.optional() }),
+  }),
+  /** 有后台作业在跑时不带 force 会回 409（说明是哪几个）；带了就先停掉它们。旧版本读不全数据、又没带 data 也回 409 */
   rollback: endpoint({
     method: 'POST',
     path: '/app/rollback',
-    body: z.object({ force: z.boolean().optional() }),
+    body: z.object({ force: z.boolean().optional(), data: Choice }),
     res: z.object({ version: z.string() }),
   }),
   // 本地安装包：上传是二进制请求体，不走契约（web/src/lib/app-update.ts 的 uploadLocalPackage）
@@ -68,7 +77,7 @@ export const appContract = {
   installLocalPackage: endpoint({
     method: 'POST',
     path: '/app/local-package/:id/install',
-    body: z.object({}),
+    body: z.object({ data: Choice }),
     res: UpdateJob,
   }),
   /** 被上次「强制更新」打断的任务 */

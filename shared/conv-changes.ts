@@ -58,3 +58,12 @@ export const parseScope = (v: unknown): ChangeScope => (v === 'round' ? 'round' 
 export function scopeChanges(messages: Pick<TaskMessage, 'id' | 'role' | 'turnChanges'>[], scope: ChangeScope) {
   return convChanges(scope === 'round' ? currentRound(messages) : messages)
 }
+
+/**
+ * 卡片先看哪一段（want 是设置里选的）：这一轮只聊了几句、没改文件时先看整个对话。
+ * 这一轮改过、已经撤掉的留在这一轮写「已撤销」：跳去整个对话的话，刚点完撤销卡片又写「这个对话改了 1 个文件」、
+ * 按钮还是「撤销」，看着像没撤成，再点一次会把更早几轮的也撤掉
+ */
+export function firstScope(round: ConvChanges, conv: ConvChanges, want: ChangeScope): ChangeScope {
+  return want === 'round' && !round.files.length && !round.reverted && conv.files.length ? 'conv' : want
+}

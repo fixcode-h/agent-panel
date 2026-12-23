@@ -30,6 +30,8 @@ import { taskCliAlive } from '../exec/process.ts'
 import { upgradeChildToBug } from './bug-upgrade.ts'
 import { dirtyParentBlock, dirtyParentNote } from './dirty-parent.ts'
 import { freshTask } from './read.ts'
+import { createChildNews } from './children/stage-news.ts'
+import { childStage } from '../../shared/children/stage.ts'
 import { peerRelayLetter } from '../../shared/prompt/letters/notice.ts'
 
 /**
@@ -177,6 +179,8 @@ export async function conversationCaps(c: TurnCapsCtx) {
           }
         }
       : undefined,
+    // 名下子对话走到哪一步变了就告诉它一次（报告 B6）：派出去的子任务和子对话自己没有
+    childNews: !task.parentTaskId && task.projectId ? createChildNews(sc, entry.task.id, agents) : undefined,
     listConversations: async () => {
       const kids = await sc.store.childrenOf(entry.task.id)
       // 正在跑的对话用内存里的最新状态（标题只在创建时定，摘要随每一轮更新）
@@ -205,6 +209,7 @@ export async function conversationCaps(c: TurnCapsCtx) {
                 .map((id) => `「${kids.find((x) => x.id === id)?.title ?? id}」`)
                 .join('、')} 之后，它们合回后面板自动启动`
             : childWaitText(childWait(cur, { background: sc.pendingJobs(cur.id), cliAlive: taskCliAlive(cur.id) })),
+          stage: cur.resolved ? '' : childStage(cur, agents).text,
           lastActivityAt: childLastActivity(cur),
           // 面板自动问过状态、还没回复：父对话不用再问一遍，也不用猜它有没有被叫过
           autoAsk: cur.child?.autoAsk,

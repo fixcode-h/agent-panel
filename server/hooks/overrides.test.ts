@@ -40,7 +40,8 @@ test('用户在卡片上同意后放行一次，卡片上是面板记下的操�
   const p = overrideRequest(ctx, { gate: 'danger-guard', reason: '用户说：直接删掉 build 目录' })
   const req = ctx.task.requests[0]
   assert.equal(req.purpose, 'override')
-  assert.match(req.detail, /rm -rf build/)
+  assert.equal(req.title, 'Agent 请求放行：rm -rf build', '标题写明是哪一个：子对话授权行、点完后的记录都只显示标题')
+  assert.match(req.detail, /危险命令守卫.*\nrm -rf build/)
   assert.match(req.detail, /直接删掉 build 目录/)
   replies.get(req.id)!({ allow: true })
   const r = await p

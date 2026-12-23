@@ -23,6 +23,7 @@ import { diagnoseTask, type DiagItem, type DiagTone } from '@shared/tasks/diagno
 import { withLiveFacts } from '@shared/live/task-live'
 import { cn } from '@/lib/utils'
 import { TaskStatusIcon } from '@/components/tasks/TaskStatusIcon'
+import { useWorktreeKey, useWorktrees } from '@/components/tasks/Worktrees'
 import { SessionCard, SessionRow } from './SessionCard'
 
 const KIND_ICON: Record<DiagItem['kind'], LucideIcon> = {
@@ -56,7 +57,13 @@ export function StatusCard({ task, kids = [] }: { task: Task; kids?: (ChildEntry
   const now = useNow(true, 30_000)
   // 运行时的几项（CLI 存活、后台命令、名下子对话计数）只从服务端给的 live 来
   const live = useLive(task)
-  const d = useMemo(() => diagnoseTask(withLiveFacts(task, live), kids, now), [task, live, kids, now])
+  // 子对话的改动合没合回要问 git，和标题栏、状态条的绿勾是同一份结果：点「合并」后两处一起变
+  const isolated = !!task.parentTaskId && task.worktree?.state === 'active'
+  const branch = useWorktrees(task.id, useWorktreeKey(task), isolated)?.find((x) => x.taskId === task.id)
+  const d = useMemo(
+    () => diagnoseTask({ ...withLiveFacts(task, live), branch }, kids, now),
+    [task, live, branch, kids, now],
+  )
   const items = d.items.filter((x) => x.kind !== 'child')
   return (
     <SessionCard id="status" title={t('状态')}>

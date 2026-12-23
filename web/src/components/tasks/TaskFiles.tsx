@@ -15,6 +15,7 @@ import {
 import { toast } from '@/lib/toast'
 import { type OutsideChange, type Task, type TaskStep } from '@shared/schema'
 import { mergeChanges, taskSummary } from '@shared/task'
+import { taskInTurn } from '@shared/tasks/resting'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { useData } from '@/lib/data'
@@ -399,9 +400,7 @@ export function TaskFiles({
               }}
               onOpenOutside={(path) => setTarget({ path, local: true })}
               scoped={!!node}
-              canReview={
-                !node && task.status !== 'running' && !task.simulated && !!files.info?.isGit && changes.length > 0
-              }
+              canReview={!node && !taskInTurn(task) && !task.simulated && !!files.info?.isGit && changes.length > 0}
               reviewing={reviewing}
               onReview={async () => {
                 setReviewing(true)

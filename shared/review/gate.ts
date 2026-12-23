@@ -1,5 +1,7 @@
 import type { PlanStep, TaskStep } from '../schema.ts'
+import type { WrapOwed } from '../children/wrap-owed.ts'
 import { mustIds, verdictOf } from '../submitted.ts'
+import { type AfterReview, codeReviews, fileNames, unreviewed } from './since.ts'
 
 /**
  * 评审门禁：子对话合回父对话分支之前，必须
@@ -12,6 +14,9 @@ import { mustIds, verdictOf } from '../submitted.ts'
  * 以前门禁只认评审的「通过」，执行角色又被要求「不要自己把 🛑 判成不重要」，于是每轮复看都换个角度挑出新的 🛑，
  * 执行逐条打补丁再复看，收尾阶段一直循环。现在门禁只保证每条高级、中级都被看过、有结论和理由，
  * 处置连同收尾请求一起交给父对话（合并就是验收），驳回得没道理的由父对话打回。
+ *
+ * 评审之后有没有再改文件（shared/review/since.ts）决定要不要再评：没再改就不用，换了新计划也一样（前两条不再查）；
+ * 又改了要接着上次评审看这部分，或者只改了注释、文档、配置值时写明免评原因。说不清改没改（P4 等）时照这四条看整份。
  *
  * 前两条读计划（PlanStep.review），后两条读 steps 里 slot 为 sub 的评审子任务——
  * 评审就是一次普通的 spawn_agents，结论写在它的输出里：不另存状态，也不另造一套和现有工具并行的机制。
@@ -36,14 +41,15 @@ export interface ReviewOverrideNote extends ReviewOverride {
   blocked: string
 }
 
-export type ReviewGate = { ok: true; bypass?: Omit<ReviewOverrideNote, 'at'> } | { ok: false; info: string }
+/** 没过：info 说差什么（一两句），how 是怎么做的长说明，then 是这一步做完才查得了的下一步 */
+export type ReviewGate = { ok: true; bypass?: Omit<ReviewOverrideNote, 'at'> } | ({ ok: false } & WrapOwed)
 
 /** 放行理由短于这个字数就当没说：要写清带着什么问题合并，父对话合并时要看 */
 const MIN_OVERRIDE_REASON = 12
 
 /** 理由太短、来源认不出时的拒绝信息：说清差什么，别让它以为已经放行了 */
 export function overrideRejectReason(o: ReviewOverride): string {
-  return `没有请求收尾：review_override 的理由太短（${o.reason.trim().length} 字，至少 ${MIN_OVERRIDE_REASON} 字）。写清用户为什么要求在评审没过时合并、带着的是哪个问题，父对话合并前要看它。`
+  return `review_override 的理由太短（${o.reason.trim().length} 字，至少 ${MIN_OVERRIDE_REASON} 字）。写清用户为什么要求在评审没过时合并、带着的是哪个问题，父对话合并前要看它。`
 }
 
 /** 从工具参数里取放行请求：来源认不出当没传（reason 的字数下限在 reviewGate 里判，失败要说清） */
@@ -56,11 +62,14 @@ export function overrideInput(raw: unknown): ReviewOverride | undefined {
   return { by: by as OverrideBy, reason }
 }
 
-/** 执行角色对一条高级 / 中级意见的处置：fix 核实是真问题并已改；reject 核实不成立；defer 是真问题但这次不改（记已知问题） */
+/**
+ * 执行角色对一条高级 / 中级意见的处置：fix 核实是真问题并已改；reject 核实不成立；defer 是真问题但这次不改（记已知问题）。
+ * skip 不是对意见的处置，是评审之后又改过的文件不用再评的说明（只改了注释、文档、配置值），一个文件一条
+ */
 export interface TriageItem {
-  /** 评审意见的编号（R1、R2…）；评审没编号时写意见的原话摘要 */
+  /** 评审意见的编号（R1、R2…）；评审没编号时写意见的原话摘要；skip 写文件路径 */
   id: string
-  decision: 'fix' | 'reject' | 'defer'
+  decision: 'fix' | 'reject' | 'defer' | 'skip'
   /** 为什么这么处置：怎么核实的（读了哪段代码、跑了什么）、改法或驳回的反例、不改的影响面 */
   reason: string
 }
@@ -69,6 +78,7 @@ export const TRIAGE_DECISIONS: Record<TriageItem['decision'], string> = {
   fix: '已修',
   reject: '不采纳',
   defer: '留作已知问题',
+  skip: '没再评（评审之后改的）',
 }
 
 /** 理由短于这个字数就当没写：「同意」「不改」这种一两个字的处置说明不了怎么核实的 */
@@ -80,7 +90,7 @@ export const REVIEW_TIP = [
   '- 派评审时把这一步标成等待中，拿回结论后标完成；',
   '- 改动由面板附进评审的提示词（git 仓库），instructions 里写清：这次的需求和验收标准（附用户原话，评审要对照它标出超出需求的改动）、父对话划的范围、改到的模块和对应的模块文档路径、已经跑过的检查（命令 + 结果）；',
   '- 评审用 submit_verdict 工具交结论（verdict 写 pass / fail），高级和中级的意见列进 blockers 并标 must: true（带 R1、R2 这样的编号）；面板门禁只认这个工具，不看评审回复里写了什么。',
-  '拿回意见后逐条自己核实再决定修不修（评审的意见是线索，不是结论）；修了要复看时用 spawn_agents 的 resume 接着上一次评审的会话，面板只附增量。最后跑完整测试，调用 submit_merge 时在 review_triage 里写清最近一次评审每条高级、中级的处置。',
+  '拿回意见后逐条自己核实再决定修不修（评审的意见是线索，不是结论）；改了代码就用 spawn_agents 的 resume 接着上一次评审的会话复看，面板只附增量。最后跑完整测试，调用 submit_merge 时在 review_triage 里写清最近一次评审每条高级、中级的处置。',
 ].join('\n')
 
 /** 被拦下时一起给出放行通道：只有用户明确要求才能走，理由和记录都会带给父对话 */
@@ -88,7 +98,19 @@ export const OVERRIDE_TIP =
   '确实要现在合并（用户明确要求「已知问题也合并」）时，在 submit_merge 里传 review_override: { by: "user" 或 "parent", reason }；by 写 "user" 时先调用面板工具 request_override（gate 填 "review-gate"）请用户在卡片上放行，用户点了同意才算数（ADR 0070）：面板把放行记录（谁、什么时候、为什么、原本拦住什么）写在任务上并带给父对话。不要自己判断「问题不大」就放行——理由要写清带着什么问题合并，不是用来走流程的。'
 
 /** 计划里还没有标 review 的步骤 */
-const NO_STEP = `没有请求收尾：计划里缺少评审步骤。执行角色收尾时要把评审单独写进计划（set_plan 里一条主步骤，标题写清是评审，并标 review: true）——放在别的步骤的子步骤里不算：派评审时标等待中，拿回结论后标完成，计划面板上能看到这一步才算数。`
+const NO_STEP =
+  '计划里缺少评审步骤：用 set_plan 单独列一条主步骤，标题写清是评审，并标 review: true（放在别的步骤的子步骤里不算，用户要在计划面板上看到这一步）。'
+
+/** 评审交结论之前没法查的那一步 */
+const AFTER_VERDICT = '评审列的高级、中级意见有没有在 review_triage 里逐条写处置'
+
+/** 逐条处置怎么写 */
+const TRIAGE_HOW =
+  '对每条高级、中级先自己核实（读它指的代码、按它的推导或反例推一遍），再在 review_triage 里写处置：fix（真问题、在这次范围里、已改并验证）、reject（核实不成立，写出反例或代码依据）、defer（真问题但在范围外 / 只在构造的极端数据上成立 / 代价大于收益，写影响面，交接时列为已知问题）。不要评审说什么就改什么，也不要不核实就驳回。'
+
+/** 只改了注释这类不用再评的，怎么写明 */
+const SKIP_HOW =
+  '只改了注释、文档或配置值的文件可以不再评：在 review_triage 里一个文件写一条（id 写路径、decision 写 skip、reason 写改了什么、为什么不影响行为），原因会交给父对话。改了逻辑的不管多少行都要看，不能写 skip。'
 
 export function reviewGate(
   steps: TaskStep[],
@@ -96,85 +118,121 @@ export function reviewGate(
   planSteps: PlanStep[] = [],
   triage: TriageItem[] = [],
   override?: ReviewOverride,
+  /** 上次评审之后又改了什么；不给就是说不清（P4、旧记录），照原来的规则看整份 */
+  after?: AfterReview,
 ): ReviewGate {
-  const fail = gate(steps, isReviewer, planSteps, triage)
-  if (fail.ok) return fail
+  // 计划里那一步和评审子任务各查各的：两样都差时一次说全，不用标完步骤再被告知还没派评审
+  const plan = after ? planOwedAfter(planSteps, after, triage) : planOwed(planSteps)
+  const review = after ? changedOwed(steps, isReviewer, triage, after) : reviewOwed(steps, isReviewer, triage)
+  if (!plan && !review) return { ok: true }
+  const text = [plan, review?.text].filter(Boolean).join('')
   // 本来就能过时不记放行：记录只对应「这次确实绕过了门禁」
-  if (!override) return { ok: false, info: `${fail.info}\n\n${OVERRIDE_TIP}` }
-  if (override.reason.trim().length < MIN_OVERRIDE_REASON) return { ok: false, info: overrideRejectReason(override) }
-  return { ok: true, bypass: { by: override.by, reason: override.reason.trim(), blocked: fail.blocked } }
+  if (!override) {
+    // 计划里连评审步骤都没有的，把整套怎么派评审一起给
+    const how = review?.how ?? (planSteps.some((s) => s.review) ? '' : REVIEW_TIP)
+    return { ok: false, text, how: [how, OVERRIDE_TIP].filter(Boolean).join('\n\n'), then: review?.then }
+  }
+  if (override.reason.trim().length < MIN_OVERRIDE_REASON) return { ok: false, text: overrideRejectReason(override) }
+  // blocked 是留给放行记录的一句话「原本拦住什么」
+  return { ok: true, bypass: { by: override.by, reason: override.reason.trim(), blocked: text.slice(0, 200) } }
 }
 
-/** 门禁本身：放行参数在 reviewGate 里处理，这里只看评审做没做、结论和处置够不够 */
-function gate(
+/** 计划里的评审步骤差什么：没列、没标完成。不止一步时要全部完成：只看第一条会把「第一份已完成、第二份还在等」当成做完了 */
+function planOwed(planSteps: PlanStep[]): string {
+  const planned = planSteps.filter((s) => s.review)
+  if (!planned.length) return NO_STEP
+  const open = planned.find((s) => s.status !== 'done')
+  return open
+    ? `计划里的评审步骤「${open.title}」还没完成（现在是「${open.status}」）：等评审给出结论、你逐条核实处理完，再把这一步标完成。`
+    : ''
+}
+
+/**
+ * 知道评审之后改没改时，计划这边还差什么：没再改的不看计划（新计划里开着的评审步骤由面板标完成），
+ * 但从来没在计划里列过评审的照样要列；又改了的，进行中的计划里要有一条评审步骤，用户才看得到还差这一步
+ */
+function planOwedAfter(planSteps: PlanStep[], after: AfterReview, triage: TriageItem[]): string {
+  const listed = planSteps.some((s) => s.review)
+  return listed || (after.planned && !unreviewed(after.files, triage).length) ? '' : NO_STEP
+}
+
+/** 评审过、之后又改了：接着那次评审只看增量；没再改（或写明了免评原因）就只剩处置要核对 */
+function changedOwed(
   steps: TaskStep[],
   isReviewer: (agentId: string) => boolean,
-  planSteps: PlanStep[],
   triage: TriageItem[],
-): { ok: true } | { ok: false; info: string; blocked: string } {
-  // 不止一步时要全部完成：只看第一条会把「第一份已完成、第二份还在等」当成做完了
-  const planReviews = planSteps.filter((s) => s.review)
-  if (!planReviews.length) return block(`${NO_STEP}\n\n${REVIEW_TIP}`)
-  const open = planReviews.find((s) => s.status !== 'done')
-  if (open)
-    return block(
-      `没有请求收尾：计划里的评审步骤「${open.title}」还没完成（现在是「${open.status}」）。等评审给出结论、你逐条核实处理完，把这一步标完成之后才调用 submit_merge。`,
-    )
-  const reviews = steps.filter((s) => s.slot === 'sub' && !!s.agentId && isReviewer(s.agentId))
-  if (!reviews.length) return block(`没有请求收尾：计划里有评审步骤，但还没有真的派过「评审」。${REVIEW_TIP}`)
-  const last = reviews.at(-1)!
+  after: AfterReview,
+): WrapOwed | undefined {
+  const last = codeReviews(steps, isReviewer).at(-1)
+  const { base } = after
+  const open = last && (last.status === 'running' || last.status === 'pending')
+  // 和上次评审同时派的另一份没跑完、没交结论：两份各看各的部分，跑完的那份代替不了它
+  const beside = last && last !== base && !!base.endedAt && last.startedAt < base.endedAt
+  if (open || beside) return reviewOwed(steps, isReviewer, triage)
+  const files = unreviewed(after.files, triage)
+  if (!files.length) return triageOwed(base, triage)
+  const failed = last && last.id !== base.id ? `（后来派的「${last.title}」没有交结论，不算看过）` : ''
+  const ids = mustIds(base)
+  // 上次留下的意见一起交代清楚，复看才知道哪些该确认
+  const prior = [
+    verdictOf(base) === 'fail' ? '上次的结论是不通过，' : '',
+    ids.length ? `要处置的 ${ids.join('、')} 各是怎么处置的；` : '',
+  ].join('')
+  return {
+    text: `最近一次评审「${base.title}」之后又改了 ${files.length} 个文件，这部分没有评过${failed}：${fileNames(files, 20)}。`,
+    how: `接着上次评审只看这部分：spawn_agents 的 resume 写 "${base.id}"，instructions 写清${prior}这几处改了什么、为什么改。改动文件和差异由面板附上，看过的不用重评；面板说接不上那个会话时再重新派一次完整的。计划里的评审步骤派的时候标等待中，拿回结论再标完成。\n${SKIP_HOW}`,
+    then: AFTER_VERDICT,
+  }
+}
+
+/** 评审本身差什么：没派过、没跑完、没交结论、意见没逐条处置。放行参数在 reviewGate 里处理，这里不看 */
+function reviewOwed(
+  steps: TaskStep[],
+  isReviewer: (agentId: string) => boolean,
+  triage: TriageItem[],
+): WrapOwed | undefined {
+  const last = codeReviews(steps, isReviewer).at(-1)
+  if (!last) return { text: '还没有真的派过「评审」。', how: REVIEW_TIP, then: AFTER_VERDICT }
   if (last.status !== 'done') {
     const why = last.status === 'running' || last.status === 'pending' ? '还没跑完' : '没有正常结束'
-    return block(
-      `没有请求收尾：最近一次评审「${last.title}」${why}。等它给出结论再调用 submit_merge；它失败或被你停掉时重新派一次。`,
-    )
+    return {
+      text: `最近一次评审「${last.title}」${why}：等它给出结论；它失败或被你停掉时重新派一次。`,
+      then: AFTER_VERDICT,
+    }
   }
   // 结论和必须处置的意见只认评审用 submit_verdict 交的（ADR 0041 第 16 节），不看它回复里写了什么字
   const verdict = verdictOf(last)
   if (!verdict)
-    return block(
-      `没有请求收尾：最近一次评审「${last.title}」没有用 submit_verdict 交结论。重新派一次评审（resume 写它的 id），让它交结论后再调用 submit_merge。`,
-    )
-  // 通过也可能带着必须处置的意见（原来的中级）：要逐条处置
-  if (verdict === 'pass' && !mustIds(last).length) return { ok: true }
-  return triageGate(last, triage)
+    return {
+      text: `最近一次评审「${last.title}」没有用 submit_verdict 交结论：重新派一次评审（resume 写它的 id），让它交结论。`,
+      then: AFTER_VERDICT,
+    }
+  return triageOwed(last, triage)
 }
 
-/** 拒绝：blocked 是留给放行记录的一句话「原本拦住什么」（取第一句，去掉固定前缀） */
-function block(info: string): { ok: false; info: string; blocked: string } {
-  return {
-    ok: false,
-    info,
-    blocked: info
-      .split('\n')[0]
-      .replace(/^没有请求收尾：/, '')
-      .slice(0, 200),
-  }
-}
-
-/** 评审列了高级 / 中级：执行角色要对每条写下自己的处置，缺的、理由太短的都列出来 */
-function triageGate(last: TaskStep, triage: TriageItem[]): { ok: true } | { ok: false; info: string; blocked: string } {
-  const how =
-    '对每条高级、中级先自己核实（读它指的代码、按它的推导或反例推一遍），再在 review_triage 里写处置：fix（真问题、在这次范围里、已改并验证）、reject（核实不成立，写出反例或代码依据）、defer（真问题但在范围外 / 只在构造的极端数据上成立 / 代价大于收益，写影响面，交接时列为已知问题）。不要评审说什么就改什么，也不要不核实就驳回。'
-  const valid = triage.filter((x) => x.id.trim() && x.decision in TRIAGE_DECISIONS)
-  const short = valid.filter((x) => x.reason.trim().length < MIN_REASON)
-  if (short.length)
-    return block(
-      `没有请求收尾：review_triage 里 ${short.map((x) => x.id).join('、')} 的理由太短。写清你怎么核实的、为什么这么处置。`,
-    )
+/** 评审列了高级 / 中级（通过也可能带着）：执行角色要对每条写下自己的处置，缺的、理由太短的一起列出来 */
+function triageOwed(last: TaskStep, triage: TriageItem[]): WrapOwed | undefined {
   const ids = mustIds(last)
-  if (!ids.length) {
-    if (valid.length) return { ok: true }
-    return block(
-      `没有请求收尾：最近一次评审「${last.title}」的结论是不通过，你还没写处置。${how}评审没给编号时，id 写那条意见的原话摘要。`,
-    )
-  }
+  const failed = verdictOf(last) === 'fail'
+  // 没有要处置的意见时，多写的处置不挑它长短；免评说明任何时候都要写清
+  const short = triage.filter(
+    (x) => (failed || ids.length > 0 || x.decision === 'skip') && x.reason.trim().length < MIN_REASON,
+  )
+  // 免评说明（skip）不是对意见的处置：写给 R1 也不算
+  const valid = triage.filter((x) => x.id.trim() && x.decision in TRIAGE_DECISIONS && x.decision !== 'skip')
+  const thin = short.length
+    ? `review_triage 里 ${short.map((x) => x.id).join('、')} 的理由太短：写清你怎么核实的、为什么这么处置。`
+    : ''
   const done = new Set(valid.map((x) => x.id.trim().toUpperCase()))
   const missing = ids.filter((id) => !done.has(id.toUpperCase()))
-  if (!missing.length) return { ok: true }
-  return block(
-    `没有请求收尾：最近一次评审「${last.title}」${verdictOf(last) === 'fail' ? '的结论是不通过，' : '交了通过但'}要处置的意见里 ${missing.join('、')} 还没有处置。${how}`,
-  )
+  const why = ids.length
+    ? missing.length &&
+      `最近一次评审「${last.title}」${failed ? '的结论是不通过，' : '交了通过但'}要处置的意见里 ${missing.join('、')} 还没有处置。`
+    : failed &&
+      !valid.length &&
+      `最近一次评审「${last.title}」的结论是不通过，你还没写处置（评审没给编号，id 写那条意见的原话摘要）。`
+  if (!why && !thin) return undefined
+  return { text: [why, thin].filter(Boolean).join(''), how: why ? TRIAGE_HOW : undefined }
 }
 
 /** 放行记录写成给父对话和交接摘要看的几行 */

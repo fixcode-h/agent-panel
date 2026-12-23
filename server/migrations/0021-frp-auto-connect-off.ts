@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { t } from '../../shared/i18n.ts'
 import type { Migration } from './index.ts'
 
 /**
@@ -9,6 +10,7 @@ import type { Migration } from './index.ts'
 export const frpAutoConnectOff: Migration = {
   version: 21,
   name: 'frp-auto-connect-off',
+  older: () => t('远程桌面（frp）打开面板时自动连接：保持关着，旧版本里要用就再打开'),
   async run(ctx) {
     const file = path.join(ctx.dataDir, 'frp', 'config.json')
     const raw = await readFile(file, 'utf8').catch(() => '')

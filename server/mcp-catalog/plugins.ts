@@ -16,6 +16,7 @@ import type {
   ToolEffect,
 } from '../../shared/mcp-catalog/types.ts'
 import { t } from '../../shared/i18n.ts'
+import { deferredIn } from '../../shared/plugins/deferred-tools.ts'
 import { withPluginLimit } from '../plugins/limit.ts'
 import { pluginError, runningPlugins } from '../plugins/runtime.ts'
 import type { McpTool, PluginRun, ServerPlugin } from '../plugins/sdk.ts'
@@ -40,6 +41,7 @@ export function pluginToolRow(m: PluginManifest, x: ToolDef): CatalogTool {
     effects: effectsOf(x),
     description: describeTool(x.description, x.guide),
     params: paramsOf(withIntent(x.inputSchema, x.intent)),
+    ...(x.deferFor?.length && { deferredFor: [...x.deferFor] }),
   }
 }
 
@@ -173,15 +175,21 @@ export async function pluginCheckRows(run: PluginRun): Promise<McpCheckRow[]> {
       }
       for (const s of ans.servers) {
         const tools = await withPluginLimit('tools', async () => s.tools())
+        const deferred = tools.filter((x) => deferredIn(x, run.parentMode)).length
         rows.push({
           source: `plugin:${m.id}`,
           name: m.name,
           server: s.name,
           state: 'on',
           count: tools.length,
-          reason: ans.hint
-            ? t('挂上 {n} 个；新会话开头附用法说明', { n: tools.length })
-            : t('挂上 {n} 个', { n: tools.length }),
+          ...(deferred && { deferred }),
+          reason: [
+            t('挂上 {n} 个', { n: tools.length }),
+            ...(deferred
+              ? [t('直接列出 {a} 个，{b} 个收进 more_tools', { a: tools.length - deferred, b: deferred })]
+              : []),
+            ...(ans.hint ? [t('新会话开头附用法说明')] : []),
+          ].join(t('；')),
         })
       }
     } catch (e) {

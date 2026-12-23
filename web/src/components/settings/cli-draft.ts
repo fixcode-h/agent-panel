@@ -45,6 +45,7 @@ export const toCliDrafts = (s: Settings): Record<string, CliDraft> =>
           envOverrides: env.overrides,
           showLimits: eff.showLimits,
           autoCompact: eff.autoCompact,
+          autoCompactSet: own.autoCompactSet,
           maxTurns: own.maxTurns,
           options: own.options,
           authMode: eff.authMode,

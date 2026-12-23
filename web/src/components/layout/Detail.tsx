@@ -181,9 +181,10 @@ export function SaveIndicator({
     )
   if (status === 'error')
     return (
-      <span className="flex max-w-60 items-center gap-1.5 truncate text-xs text-danger" title={error}>
+      <span className="flex max-w-60 items-center gap-1.5 text-xs text-danger" title={error}>
         <CircleAlert className="h-3.5 w-3.5 shrink-0" />
-        {t('保存失败：{error}', { error })}
+        {/* 省略号要写在装文字的那一层：写在 flex 外层时直接切掉半个字，看不出后面还有 */}
+        <span className="truncate">{t('保存失败：{error}', { error })}</span>
       </span>
     )
   const saving = status === 'pending' || status === 'saving'

@@ -31,6 +31,7 @@ test('最大的工具结果：只看最近一次压缩之后、当前角色的�
       msg('m4', 'a', [tool('cat big.log', 40000)]),
     ],
     'a',
+    true,
   )
   assert.deepEqual(
     list.map((x) => [x.label, x.msg, x.i]),
@@ -40,6 +41,25 @@ test('最大的工具结果：只看最近一次压缩之后、当前角色的�
     ],
   )
   assert.equal(list[0].tokens, Math.round(40000 / 3))
+})
+
+test('不用角色的对话（角色是空串）：换角色之前的、派出的子任务的都不算；子任务压缩过也不等于对话压缩过', () => {
+  const step = (m: TaskMessage) => ({ ...m, step: '@chat/s1' }) as TaskMessage
+  const list = [
+    msg('m0', 'a', [tool('换角色之前的', 90000)]),
+    msg('m1', '', [tool('自己的', 30000)]),
+    step(msg('m2', 'kid', [tool('评审子任务的', 80000)])),
+    step(msg('m3', '', [{ kind: 'compact', label: '压缩' }, tool('子任务也不用角色', 70000)])),
+  ]
+  assert.deepEqual(
+    bigToolResults(list, '', true).map((x) => x.label),
+    ['自己的'],
+  )
+  // 工作流没有「对话自己」：节点的结果就是要看的
+  assert.deepEqual(
+    bigToolResults(list, 'kid', false).map((x) => x.label),
+    ['评审子任务的'],
+  )
 })
 
 test('原本多长：页面收到的省掉了后半段按存盘长度算，存盘时截掉的按结尾写的字数补上', () => {

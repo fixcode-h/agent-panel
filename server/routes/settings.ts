@@ -6,6 +6,7 @@ import { canPatch, mergePatch, SettingsPatch } from '../../shared/setting-fields
 import { syncCliAuths } from '../accounts.ts'
 import { grantCookie } from '../auth.ts'
 import { setPresenceReclaimPolicy } from '../presence.ts'
+import { pageSettings, secretFiller, SecretLost } from '../secrets/settings.ts'
 import { getSettings, updateSettings } from '../settings.ts'
 import { currentShell } from '../shells.ts'
 
@@ -25,12 +26,16 @@ const knownClis = (patch: Record<string, unknown>) =>
 /** 存好之后要跟着动的（启动时才有的东西，由 server/index.ts 接上） */
 type OnSaved = (prev: Settings, saved: Settings) => void
 
-/** 合进最新的一份、按整份校验、落盘；不合法时什么都不存 */
+/** 合进最新的一份、按整份校验、遮过的密钥换回原文、落盘；不合法时什么都不存 */
 async function save(c: Context, patch: Record<string, unknown>, onSaved?: OnSaved) {
-  const done = await updateSettings((cur) => Settings.parse(mergePatch(cur, knownClis(patch)))).catch((e) => {
-    if (e instanceof z.ZodError) return z.prettifyError(e)
-    throw e
-  })
+  const fill = await secretFiller(patch)
+  const done = await updateSettings((cur) => fill(cur, Settings.parse(mergePatch(cur, knownClis(patch))))).catch(
+    (e) => {
+      if (e instanceof z.ZodError) return z.prettifyError(e)
+      if (e instanceof SecretLost) return e.message
+      throw e
+    },
+  )
   if (typeof done === 'string') return c.json({ error: done }, 400)
   const { prev, saved } = done
   // 打开访问令牌的是这个浏览器：给它发 Cookie，免得刚打开就把自己关在外面
@@ -41,13 +46,13 @@ async function save(c: Context, patch: Record<string, unknown>, onSaved?: OnSave
   void currentShell().catch(() => {})
   // API / 账号方式或 API 配置变了：立即写进 CLI 自己的配置，不用等到下一次执行
   await syncCliAuths(prev, saved)
-  return c.json(saved)
+  return c.json(pageSettings(saved))
 }
 
 /** 全局设置（`/api/settings`）。合并规则见 shared/setting-fields/patch.ts，契约在 shared/api-contract/catalog.ts */
 export function settingsApi(onSaved?: OnSaved) {
   const api = new Hono()
-  api.get('/', async (c) => c.json(await getSettings()))
+  api.get('/', async (c) => c.json(pageSettings(await getSettings())))
   api.patch('/', async (c) => {
     const p = SettingsPatch.safeParse(await c.req.json())
     return p.success ? save(c, p.data, onSaved) : c.json({ error: z.prettifyError(p.error) }, 400)
