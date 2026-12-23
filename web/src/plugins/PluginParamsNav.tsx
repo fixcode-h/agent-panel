@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { cn } from '@/lib/utils'
 import { NavRow } from '@/components/ui/sidebar'
+import { SUB_ROW, SUB_WIDE, SubNav, SubNavGroup } from '@/components/settings/SubNav'
 import { pluginIcon } from './icon'
 import { usePlugins } from './registry'
 
@@ -42,13 +43,8 @@ export function PluginParamsNav({
   const { rows, webErrors } = usePlugins()
   const sel = current === PLUGIN_PARAMS ? pages[0]?.id : current
   return (
-    <nav
-      aria-label={t('插件参数')}
-      className="flex shrink-0 gap-0.5 overflow-x-auto border-b p-2 md:w-[232px] md:flex-col md:overflow-visible md:border-r md:border-b-0 md:p-3 md:pt-6"
-    >
-      <span className="hidden px-2.5 pb-1.5 text-caption font-medium tracking-wide text-subtle md:flex">
-        {t('已开启的插件')}
-      </span>
+    <SubNav label={t('插件参数')}>
+      <SubNavGroup className="pt-0">{t('已开启的插件')}</SubNavGroup>
       {pages.map((p) => {
         const on = p.id === sel
         const row = rows.find((r) => pluginParamsId(r.manifest.id) === p.id)
@@ -58,19 +54,19 @@ export function PluginParamsNav({
             key={p.id}
             onClick={() => onSection(p.id)}
             on={on}
-            className="w-auto shrink-0 whitespace-nowrap md:w-full"
+            className={SUB_ROW}
             icon={<p.icon className={cn('h-4 w-4 shrink-0', on && 'text-accent-text')} strokeWidth={2.2} />}
             label={p.label}
             trailing={
               <span
                 title={broken ? t('加载出错') : undefined}
-                className={cn('hidden h-1.5 w-1.5 shrink-0 rounded-full md:block', broken ? 'bg-danger' : 'bg-success')}
+                className={cn(SUB_WIDE.block, 'h-1.5 w-1.5 shrink-0 rounded-full', broken ? 'bg-danger' : 'bg-success')}
               />
             }
           />
         )
       })}
       {!pages.length && <span className="px-2.5 py-1.5 text-body text-subtle">{t('还没有开启的插件')}</span>}
-    </nav>
+    </SubNav>
   )
 }
