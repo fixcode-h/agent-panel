@@ -1,5 +1,5 @@
 ---
-paths: shared/engine/review-loop.ts, shared/review/gate.ts, shared/review/since.ts, server/exec/review-since.ts, server/tasks/merge/checks.ts, server/review-gate.test.ts, shared/builtin/agents.ts, server/orch-mcp.ts, server/exec/git.ts, shared/review/ask.ts, server/tasks/routes/actions/review.ts
+paths: shared/engine/review-loop.ts, shared/review/gate.ts, shared/review/since.ts, server/exec/review-since.ts, server/exec/review-kept.ts, server/turn/keep/since.ts, server/tasks/merge/checks.ts, server/review-gate.test.ts, shared/builtin/agents.ts, server/orch-mcp.ts, server/exec/git.ts, shared/review/ask.ts, server/tasks/routes/actions/review.ts
 ---
 
 # 收尾评审
@@ -33,6 +33,12 @@ paths: shared/engine/review-loop.ts, shared/review/gate.ts, shared/review/since.
 - 规则：收尾门禁里问「改没改过」的地方，读取失败不能 `catch` 成空数组，要么说明原因请它稍后再试，要么当成改过往下查。以评审、验收为界的，界线那一刻把正在记的那一轮断开（`server/turn/keep/ledger.ts` 的 `markKept`、`cutKept`）；消息里的改动要到一轮结束才有，同一轮里收尾的直接看留底。用哪种办法比，看当时记下来的是哪种编号，不按目录再认一遍版本管理。
 - 起因：P4 增量评审第一版：断线时只用 `sed` 改过的子对话被当成没改过文件；验收之后同一轮里又改的直接放行；`.git` 用不了的目录每次都「接不上」，评审多少次都收不了尾（2026-12-23）。
 - 防线：`server/tasks/merge.test.ts`、`server/turn/keep/since-p4.test.ts`。
+
+## 说「没有可审的」「撤回去了」只认和改之前一样，不拿为别的目的筛过的清单反推
+
+- 规则：不是 git 的项目里，文件撤没撤用 `keptUndone`（`server/turn/keep/since.ts`）看。`keptWhole` 给的是「算数的改动」，已经筛掉了脚本新建没 add 的、新生成的二进制，用「不在里面」当「撤回去了」，这些文件就没人看了。没有留底、说不清的算还在；撤销时留下没动的文件（那一轮已经标成撤销过）也还在。页面上能不能审、交给评审哪些文件要用同一份结果，不然会派出空评审。
+- 起因：96c258db5、3c49fa3f2、6a1357c07 按 `keptWhole` 有没有它来判断，只用脚本生成过文件的对话被说成「没改过文件」（2026-12-23 评审查出）。
+- 防线：`server/exec/review-kept.test.ts` 的「脚本新生成的二进制」「脚本新建没 add 的源码」、`server/tasks/routes/actions/review.test.ts` 的「都撤回去了」。
 
 ## 只读评审：背景由对话交，边界写成数字
 
