@@ -427,15 +427,20 @@ test('记着的「盘上写到哪」和实际对不上（被改、被删、缩�
     )
   }
   for (const [how, touch] of Object.entries(touched))
-    for (const out of [false, true]) {
-      const what = `${how}，对话${out ? '已经被挤出内存' : '还在内存里'}`
+    for (const [when, at] of [
+      ['还在内存里', async () => {}],
+      ['已经被挤出内存', evict],
+      // 记着的是读的时候的样子，不是写的时候的
+      ['挤出内存后又打开过', async (id: string) => void (await evict(), await store.get(id))],
+    ] as const) {
+      const what = `${how}，对话${when}`
       const t = await store.create(chat(all))
-      if (out) await evict()
+      await at(t.id)
       touch(chatFile(t.id))
       await store.update(t.id, { ...t, messages: [...all, msg('d', '第四条')] }, { now: true })
       check(t.id, [...all, msg('d', '第四条')], what)
       // 内容没变的那次存盘也要认出来：不然文件一直缺着
-      if (out) await evict()
+      await at(t.id)
       touch(chatFile(t.id))
       await store.update(t.id, { ...t, messages: [...all, msg('d', '第四条')] }, { now: true })
       check(t.id, [...all, msg('d', '第四条')], `${what}，消息没变`)

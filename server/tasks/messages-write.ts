@@ -22,7 +22,7 @@ export type MessagesFileState = {
   bytes: number
   extra: number
   cleanEnd: boolean
-  /** 写完时文件的修改时间；从盘上读来的没有这一项，只比大小 */
+  /** 写完（或读的时候）文件的修改时间；没取到时只比大小 */
   mtimeMs?: number
 }
 
@@ -123,10 +123,18 @@ export function stateFromRead(
   key: string,
   cur: { ids: string[]; stamps: string[] },
   count: number,
-  r: { bytes: number; lines: number; bad: number; cleanEnd: boolean; legacy: boolean },
+  r: { bytes: number; lines: number; bad: number; cleanEnd: boolean; legacy: boolean; mtimeMs?: number },
 ): MessagesFileState | undefined {
   if (r.legacy || r.bad) return undefined
   // 覆盖记录有多少字节读的时候不细算：按多出来的行数估个比例，只影响下次什么时候压实
   const extra = r.lines > count ? Math.round((r.bytes * (r.lines - count)) / r.lines) : 0
-  return { key, ids: [...cur.ids], stamps: [...cur.stamps], bytes: r.bytes, extra, cleanEnd: r.cleanEnd }
+  return {
+    key,
+    ids: [...cur.ids],
+    stamps: [...cur.stamps],
+    bytes: r.bytes,
+    extra,
+    cleanEnd: r.cleanEnd,
+    mtimeMs: r.mtimeMs,
+  }
 }
