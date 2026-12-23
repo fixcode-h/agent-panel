@@ -54,8 +54,8 @@ test('grep / find / Get-ChildItem / Select-String / findstr / ls -R 退回并给
   )
   assert.equal(
     fixed(`grep -c "990001" "Project/a.txt" 2>/dev/null`),
-    `rg -n -c 990001 Project/a.txt`,
-    '重定向不当成路径',
+    `rg -c 990001 Project/a.txt`,
+    '重定向不当成路径；原来没写 -n 的不加',
   )
   assert.equal(fixed(`grep -rn "a(b)" src`), `rg -n 'a\\(b\\)' src`, '基本正则里不带反斜杠的括号是普通字符')
   assert.equal(
@@ -66,8 +66,8 @@ test('grep / find / Get-ChildItem / Select-String / findstr / ls -R 退回并给
   assert.equal(fixed(`ls -R Project/x`), `rg --files Project/x`)
   assert.equal(
     fixed(`Select-String -Path "src\\*.lua" -Pattern "PlaySequence"`),
-    `rg -n -i PlaySequence src -g '*.lua'`,
-    'Select-String 默认不分大小写、路径通配拆成起点和 -g',
+    `rg -n -i --max-depth 1 PlaySequence src -g '*.lua'`,
+    'Select-String 默认不分大小写、路径通配拆成起点和 -g，只搜那一层',
   )
   assert.equal(fixed(`findstr /s /i /c:"Foo Bar" *.cpp`), `rg -n -F -i 'Foo Bar' -g '*.cpp'`)
   assert.equal(fixed(`git grep -n Foo -- src`), `rg -n Foo src`)
@@ -156,15 +156,15 @@ test('管道里只过滤前一段输出的不算搜索，参数写法换算不�
     assert.equal(check(cmd).length, 1, cmd)
   assert.equal(
     fixed(`Select-String -Path src\\a.lua -Pattern foo -CaseSensitive:$true -AllMatches`),
-    'rg -n foo src/a.lua'.replace('src/a.lua', 'src\\a.lua'),
+    `rg -n foo 'src\\a.lua'`,
   )
-  assert.equal(fixed(`Select-String -Pattern 'a', 'b' -Path src\\x.lua -Quiet`), `rg -n -i -l -e a -e b src\\x.lua`)
+  assert.equal(fixed(`Select-String -Pattern 'a', 'b' -Path src\\x.lua -Quiet`), `rg -n -i -l -e a -e b 'src\\x.lua'`)
   // 引号里的逗号是要搜的内容，不是数组分隔；引号外的才是
   assert.equal(
     fixed(`Select-String 'SetTimer(Handle, this' Source\\a.cpp`),
-    `rg -n -i 'SetTimer(Handle, this' Source\\a.cpp`,
+    `rg -n -i 'SetTimer(Handle, this' 'Source\\a.cpp'`,
   )
-  assert.equal(fixed(`Select-String -Pattern 'Health,' Source\\a.cpp`), `rg -n -i Health, Source\\a.cpp`)
+  assert.equal(fixed(`Select-String -Pattern 'Health,' Source\\a.cpp`), `rg -n -i Health, 'Source\\a.cpp'`)
   assert.equal(fixed(`Select-String 'a', 'b,c' x.lua,y.lua`), `rg -n -i -e a -e b,c x.lua y.lua`)
 })
 
@@ -258,4 +258,50 @@ test('改好的命令自己也要合规范；换算不能把意思换反、丢�
   }
   assert.match(check('git grep foo HEAD~1 -- src')[0].advice.join(), /git show/)
   assert.equal(fixed(`fd foo src`), `rg --files src --iglob '*foo*'`)
+})
+
+test('给出的改法照抄就能跑、结果不变（2026-12-23 拿真的 grep、find、rg 逐条比过）', () => {
+  for (const [cmd, want, why] of [
+    // 反斜杠不加引号会被 bash 吃掉：\bfoo\b 成了 bfoob，一条都搜不到还不报错
+    ['grep -rn "\\bfoo\\b" src', "rg -n '\\bfoo\\b' src", '正则里的反斜杠'],
+    ['grep -rn foo "G:\\Game\\Source"', "rg -n foo 'G:\\Game\\Source'", 'Git Bash 里的 Windows 路径'],
+    ['grep -rn foo src --include=\\*.ts', "rg -n foo src -g '*.ts'", '给 shell 看的 \\* 不带进通配'],
+    ['find src -name \\*.ts', "rg --files src -g '*.ts'", ''],
+    ["grep -rn -e '->Foo' src", "rg -n -e '->Foo' src", '- 开头的词不写 -e 会被当成参数'],
+    ['grep -rn --include="*.ts" -- "foo" src', "rg -n foo src -g '*.ts'", '-- 后面再跟 -g 就成了路径'],
+    ['grep -rn -2 foo src', 'rg -n -C 2 foo src', '-2 是前后各两行，不是要搜的词'],
+    ['grep -rnE "struct Foo {" src', "rg -n 'struct Foo \\{' src", 'rg 里单独的 { 是语法错误'],
+    ['grep -rnE "a{2,3}" src', "rg -n 'a{2,3}' src", '重复次数照旧'],
+    ['grep -rn "*.ts" src', "rg -n '\\*.ts' src", '基本正则开头的 * 是普通字符'],
+    ['grep -rn "x[[]" src', "rg -n 'x[\\[]' src", ''],
+    ['grep -rn "[[:space:]]foo" src', "rg -n '[[:space:]]foo' src", ''],
+    ['grep -roh "foo[A-Z]*" src | sort | uniq -c', "rg -o -I 'foo[A-Z]*' src", '多了行号，后面的 uniq 全数错'],
+    ['grep -n foo *.txt', "rg -n --max-depth 1 foo -g '*.txt'", 'shell 展开的通配只有一层，不限层数会扫整个项目'],
+    ['grep -rn foo src/*', "rg -n foo src -g '*'", '展开出目录、又带 -r 的照样往下搜'],
+    ['Select-String -Path src/*.lua -Pattern foo', "rg -n -i --max-depth 1 foo src -g '*.lua'", ''],
+    [
+      'find src -not -path "*/x/*" -name "*.ts"',
+      "rg --files src -g '*.ts' -g '!**/x/**'",
+      '排除写在前面会被 *.ts 又放回来',
+    ],
+    ["find src \\( -name '*.ts' -o -name '*.js' \\)", "rg --files src -g '*.ts' -g '*.js'", '\\( 不是起点'],
+  ])
+    assert.equal(fixed(cmd), want, `${cmd}：${why}`)
+
+  for (const [cmd, why] of [
+    [`rg -rn "foo" src --include='*.ts'`, /rg 不认/],
+    ['grep -rn "\\(a\\)\\1" src', /认不准/],
+    [`grep -rn 'C:\\\\Game' src`, /认不准/],
+    [`find src -name 'a*' -name '*.ts'`, /认不准/],
+  ] as const) {
+    assert.equal(fixed(cmd), undefined, cmd)
+    assert.match(check(cmd)[0].noFixed ?? '', why, cmd)
+  }
+  // 没写 -type f 又没有扩展名的多半在找目录，rg --files 只列文件，照抄会以为没有
+  assert.match(check('find src -name Weapons')[0].advice.join(), /找的是目录就用 ls/)
+  assert.equal(fixed('find src -type f -name Makefile'), 'rg --files src -g Makefile')
+  assert.match(check(`git grep foo -- src ':!src/x'`)[0].advice.join(), /-g '!目录\/'/)
+  // -F 是按原文找，把 \| 换成 | 找的就是另外的字
+  assert.equal(fixed(`rg -F 'a\\|b' src`), undefined)
+  assert.match(check(`rg -F 'a\\|b' src`)[0].advice.join(), /-e A -e B/)
 })

@@ -17,7 +17,9 @@ export interface RgPlan {
   globs: string[]
   /** 不分大小写匹配文件名（Windows 的 Get-ChildItem、find -iname） */
   iglob?: boolean
-  /** 换算出来的范围和原来不一样（目录名里带通配）：只用来检查规范，不拿出来当改法（./copyable.ts） */
+  /** 原命令不带行号（grep 没写 -n）：不加 -n，后面接着 sort | uniq -c、cut 时每行多个行号就全错了 */
+  plain?: boolean
+  /** 换算出来的范围和原来不一样（目录名里带通配、rg 不支持的正则）：只用来检查规范，不拿出来当改法（./copyable.ts） */
   unsure?: boolean
 }
 
@@ -31,9 +33,10 @@ export type Converted = RgPlan | NoPlan
 export const isPlan = (c: Converted): c is RgPlan => 'files' in c
 
 export function renderRg(p: RgPlan): string {
-  const parts = ['rg', ...(p.files ? ['--files'] : ['-n']), ...p.flags]
+  const parts = ['rg', ...(p.files ? ['--files'] : p.plain ? [] : ['-n']), ...p.flags]
   if (!p.files) {
-    if (p.patterns.length === 1) parts.push(quoteArg(p.patterns[0]))
+    // - 开头的词（->Foo）不写 -e 会被当成参数
+    if (p.patterns.length === 1 && !p.patterns[0].startsWith('-')) parts.push(quoteArg(p.patterns[0]))
     else for (const x of p.patterns) parts.push('-e', quoteArg(x))
   }
   parts.push(...p.paths.map(quoteArg))
@@ -44,7 +47,8 @@ export function renderRg(p: RgPlan): string {
 /**
  * grep 的基本正则（不加 -E）里 \| \( \) \{ \} \+ \? 才是元字符、不带反斜杠的是普通字符；rg 正好反过来。
  * 照字面换一遍，模型照着 grep 习惯写的「A\|B」在 rg 里才是「或」。
- * 中间的 $、^ 在 grep 里也是普通字符，在 rg 里是行尾、行首：`'$name'` 不转义就一条都搜不到
+ * 中间的 $、^ 在 grep 里也是普通字符，在 rg 里是行尾、行首：`'$name'` 不转义就一条都搜不到；
+ * 开头的 * 也是普通字符，在 rg 里是语法错误
  */
 export function breToRg(p: string): string {
   let out = ''
@@ -64,10 +68,44 @@ export function breToRg(p: string): string {
     else if (c === '|') out += '[|]'
     else if (c === '$' && !/^(?:$|\\[|)])/.test(p.slice(i + 1))) out += '\\$'
     else if (c === '^' && !/(?:^|\\[|(])$/.test(p.slice(0, i))) out += '\\^'
+    else if (c === '*' && /(?:^|\\[|(])\^?$/.test(p.slice(0, i))) out += '\\*'
     else out += '(){}+?'.includes(c) ? `\\${c}` : c
   }
   return out
 }
+
+/**
+ * grep、PowerShell 认而 rg（Rust 正则）会报语法错误的写法：不是重复次数的 {（`struct Foo {`）、[ ] 里的 [，转义掉。
+ * 反向引用（\1）、前后断言、开头的 * 换不了，返回空
+ */
+export function toRustRegex(p: string): string | undefined {
+  let out = ''
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i]
+    const cls = c === '[' ? /^\[\^?\]?(?:\[:\w+:\]|[^\]])*\]/.exec(p.slice(i))?.[0] : undefined
+    if (cls) {
+      out += c + cls.slice(1).replace(/\\.|\[(?!:\w+:\])/g, (x) => (x === '[' ? '\\[' : x))
+      i += cls.length - 1
+    } else if (c === '\\') {
+      if (/[1-9]/.test(p[i + 1] ?? '')) return undefined
+      out += c + (p[++i] ?? '')
+    } else if ((c === '(' && /^\?<?[=!]/.test(p.slice(i + 1))) || (c === '*' && !i)) return undefined
+    else out += c === '{' && !/^\{\d+(?:,\d*)?\}/.test(p.slice(i)) ? '\\{' : c
+  }
+  return out
+}
+
+/** 把换好的正则放回去；有一个换不了就不拿这条命令当改法 */
+function rustPatterns(plan: RgPlan, from: (p: string) => string = (p) => p) {
+  plan.patterns = plan.patterns.map((p) => {
+    const x = toRustRegex(from(p))
+    if (x === undefined) plan.unsure = true
+    return x ?? p
+  })
+}
+
+/** 没加引号时写成 \*.ts：反斜杠是给 shell 看的，带进 -g 就成了找字面的 *，一个都匹配不上 */
+const globOf = (v: string) => v.replace(/\\([*?[\]{}])/g, '$1')
 
 /** 带通配的路径拆成「目录 + 文件名通配」：Source\*.h → Source、*.h */
 function splitGlobPath(p: string): { dir: string; glob: string } | undefined {
@@ -89,29 +127,50 @@ function addPath(plan: RgPlan, p: string) {
   plan.globs.push(g.glob)
 }
 
+/**
+ * 路径里的通配（src/*.ts）是 shell 在那一层目录里展开的，不往下找；rg 的 -g 每一层都比，不限层数的话
+ * `grep foo *.txt` 照抄改法会把整个项目扫一遍。递归的只有全是「*.扩展名」（展开出来都是文件）时才限
+ */
+function limitDepth(plan: RgPlan, paths: string[], recursive: boolean) {
+  const wild = paths.filter((p) => /[*?]/.test(p))
+  if (wild.length && (!recursive || (wild.length === paths.length && wild.every((p) => /\.\w+$/.test(p)))))
+    plan.flags.push('--max-depth', '1')
+}
+
 const vals = (w: Word[]) => w.map((x) => x.v)
 
 /** grep / egrep / fgrep：-r 去掉（rg 默认递归），--include 换成 -g，基本正则换成 rg 的写法 */
 function grepToRg(args: Word[], head: string): Converted {
   const plan: RgPlan = { files: false, flags: [], patterns: [], paths: [], globs: [] }
   let mode = head === 'egrep' ? 'E' : head === 'fgrep' ? 'F' : 'G'
+  let numbered = false
+  let recursive = false
   const rest: string[] = []
   const a = vals(args)
   for (let i = 0; i < a.length; i++) {
     const w = a[i]
+    if (w === '--') {
+      rest.push(...a.slice(i + 1))
+      break
+    }
+    // grep -3 是前后各带 3 行
+    if (/^-\d+$/.test(w)) {
+      plan.flags.push('-C', w.slice(1))
+      continue
+    }
     const long = /^--([\w-]+)(?:=(.*))?$/.exec(w)
     if (long) {
       const [, name, inline] = long
       const val = () => inline ?? a[++i] ?? ''
-      if (name === 'include') plan.globs.push(val())
-      else if (name === 'exclude') plan.globs.push(`!${val()}`)
-      else if (name === 'exclude-dir') plan.globs.push(`!${val()}/`)
+      if (name === 'line-number') numbered = true
+      else if (name === 'include') plan.globs.push(globOf(val()))
+      else if (name === 'exclude') plan.globs.push(`!${globOf(val())}`)
+      else if (name === 'exclude-dir') plan.globs.push(`!${globOf(val())}/`)
       else if (name === 'regexp') plan.patterns.push(val())
       else if (['ignore-case', 'word-regexp', 'files-with-matches', 'count', 'invert-match'].includes(name))
         plan.flags.push(`--${name}`)
-      else if (
-        ['recursive', 'dereference-recursive', 'line-number', 'no-messages', 'color', 'binary-files'].includes(name)
-      ) {
+      else if (['recursive', 'dereference-recursive'].includes(name)) recursive = true
+      else if (['no-messages', 'color', 'binary-files'].includes(name)) {
         if (name === 'binary-files' && inline === undefined) i++
       } else if (name === 'extended-regexp') mode = 'E'
       else if (name === 'fixed-strings') mode = 'F'
@@ -129,6 +188,8 @@ function grepToRg(args: Word[], head: string): Converted {
           else plan.flags.push(`-${f}`, v)
           break
         }
+        if (f === 'n') numbered = true
+        else if (f === 'r' || f === 'R') recursive = true
         if ('rRnsHI'.includes(f)) continue
         if (f === 'E' || f === 'F' || f === 'G') mode = f
         else if ('iwlcvo'.includes(f)) plan.flags.push(`-${f}`)
@@ -147,7 +208,9 @@ function grepToRg(args: Word[], head: string): Converted {
     plan.patterns.push(p)
   }
   if (mode === 'F') plan.flags.unshift('-F')
-  else if (mode === 'G') plan.patterns = plan.patterns.map(breToRg)
+  else rustPatterns(plan, mode === 'G' ? breToRg : undefined)
+  plan.plain = !numbered
+  limitDepth(plan, rest, recursive)
   for (const p of rest) addPath(plan, p)
   return plan
 }
@@ -157,18 +220,20 @@ function findToRg(args: Word[]): Converted {
   const plan: RgPlan = { files: true, flags: [], patterns: [], paths: [], globs: [] }
   const a = vals(args)
   let i = 0
-  while (i < a.length && !/^[-!(]/.test(a[i])) plan.paths.push(a[i++])
+  while (i < a.length && !/^(?:[-!(]|\\\()/.test(a[i])) plan.paths.push(a[i++])
   let not = false
+  let filesOnly = false
+  let or = false
   for (; i < a.length; i++) {
     const w = a[i]
     if (w === '!' || w === '-not') not = true
     else if (w === '-name' || w === '-iname') {
-      const v = a[++i] ?? '*'
+      const v = globOf(a[++i] ?? '*')
       plan.globs.push(not ? `!${v}` : v)
       not = false
       if (w === '-iname') plan.iglob = true
     } else if (w === '-path' || w === '-ipath' || w === '-wholename') {
-      const v = a[++i] ?? ''
+      const v = globOf(a[++i] ?? '')
       if (!not) return { hint: "find -path 改用 rg --files <目录> -g '<路径通配>'" }
       // find 的 * 跨目录，rg 的 -g 里 * 只管一层：两头的 */、/* 换成 **，不然只排除得掉固定深度的那一层
       plan.globs.push(`!${v.replace(/^\.\//, '').replace(/^\*\//, '**/').replace(/\/\*$/, '/**')}`)
@@ -178,14 +243,24 @@ function findToRg(args: Word[]): Converted {
       const v = a[++i]
       if (v === 'd')
         return { hint: "找目录：用 ls <父目录> 看一层，或 rg --files <目录> -g '*名字*' 从文件路径里看目录" }
+      if (v === 'f') filesOnly = true
     } else if (w === '-print0') plan.flags.push('-0')
-    else if (['-o', '-or', '-print', '(', ')', '\\(', '\\)', '-a', '-and', '-prune'].includes(w)) continue
+    else if (w === '-o' || w === '-or') or = true
+    else if (['-print', '(', ')', '\\(', '\\)', '-a', '-and', '-prune'].includes(w)) continue
     else if (/^-(newer|mtime|mmin|ctime|cmin|atime|newermt)/.test(w))
       return { hint: '找最近改过的文件用版本管理（git status、p4 opened、p4 diff -se），不要按修改时间扫目录树' }
     else if (w === '-exec' || w === '-execdir' || w === '-delete')
       return { hint: "find -exec 拆开：先 rg --files <目录> -g '<名字>' 找到文件，再对找到的文件单独操作" }
     else return { hint: `find 的 ${w} 换不成 rg，按搜索规范用 rg --files <目录> -g '<名字>'` }
   }
+  const named = plan.globs.filter((g) => !g.startsWith('!'))
+  // 没写 -type f、名字又没有扩展名（find . -name Weapons）：多半在找目录，rg --files 只列文件，会显得像没有
+  if (!filesOnly && named.some((g) => !/[.*?[]/.test(g)))
+    return { hint: "找文件写成 rg --files <目录> -g '名字'；找的是目录就用 ls <父目录> 看一层" }
+  // 几个 -name 之间没有 -o 是「都要满足」，rg 的几个 -g 是「满足一个就行」
+  if (named.length > 1 && !or) plan.unsure = true
+  // 排除的放后面：rg 的 -g 后写的算数，排除写在前面会被后面的 *.ts 又放回来
+  plan.globs = [...named, ...plan.globs.filter((g) => g.startsWith('!'))]
   if (!plan.paths.length) plan.paths.push('.')
   if (plan.paths.length === 1 && plan.paths[0] === '.') plan.paths = []
   return plan
@@ -218,10 +293,11 @@ function slsToRg(args: Word[]): Converted {
   const words = slsArgs(args)
   const a = words.map((x) => x.v)
   const pos: string[][] = []
+  const paths: string[] = []
   for (let i = 0; i < a.length; i++) {
     const low = a[i].toLowerCase()
     if (low === '-pattern') plan.patterns.push(...(words[++i]?.items ?? []))
-    else if (low === '-path' || low === '-literalpath') for (const p of words[++i]?.items ?? []) addPath(plan, p)
+    else if (low === '-path' || low === '-literalpath') paths.push(...(words[++i]?.items ?? []))
     else if (low === '-simplematch') plan.flags.push('-F')
     else if (low === '-casesensitive') plan.flags = plan.flags.filter((f) => f !== '-i')
     // -Quiet 会打印 True；rg -q 什么都不打印，照抄了会被当成没找到，所以换成列文件名
@@ -237,7 +313,10 @@ function slsToRg(args: Word[]): Converted {
     else pos.push(words[i]!.items)
   }
   if (!plan.patterns.length) plan.patterns.push(...(pos.shift() ?? []))
-  for (const p of pos.flat()) addPath(plan, p)
+  if (!plan.flags.includes('-F')) rustPatterns(plan)
+  paths.push(...pos.flat())
+  limitDepth(plan, paths, false)
+  for (const p of paths) addPath(plan, p)
   if (!plan.patterns.length) return { hint: '写成 rg -n "词" <模块目录> -g \'*.扩展名\'' }
   return plan
 }
@@ -246,6 +325,7 @@ function slsToRg(args: Word[]): Converted {
 function findstrToRg(args: Word[]): Converted {
   const plan: RgPlan = { files: false, flags: [], patterns: [], paths: [], globs: [] }
   let regex = false
+  let recursive = false
   const pos: string[] = []
   for (const w of vals(args)) {
     const low = w.toLowerCase()
@@ -255,12 +335,16 @@ function findstrToRg(args: Word[]): Converted {
     else if (low === '/r') regex = true
     else if (low === '/m') plan.flags.push('-l')
     else if (low === '/x') plan.flags.push('-x')
-    else if (/^\/[snpl]$/.test(low)) continue
+    else if (low === '/s') recursive = true
+    else if (/^\/[npl]$/.test(low)) continue
     else if (/^\//.test(w)) return { hint: `findstr 的 ${w} 换不成 rg，按搜索规范自己写 rg` }
     else pos.push(w)
   }
   if (!plan.patterns.length) plan.patterns.push(...(pos.shift() ?? '').split(/\s+/).filter(Boolean))
   if (!regex) plan.flags.unshift('-F')
+  // findstr 的正则里 ( ) { } + ? | 都是普通字符，在 rg 里不是
+  else if (plan.patterns.some((p) => /[(){}+?|]/.test(p))) plan.unsure = true
+  if (!recursive) limitDepth(plan, pos, false)
   for (const p of pos) addPath(plan, p)
   return plan
 }
@@ -274,7 +358,10 @@ function gitGrepToRg(args: Word[]): Converted {
     return {
       hint: 'git grep 指定了版本：rg 只搜工作区里的文件；看某个版本用 git show <版本>:<文件>，找改动用 git log -S',
     }
-  for (const w of at < 0 ? [] : args.slice(at + 1)) addPath(plan, w.v)
+  const specs = vals(at < 0 ? [] : args.slice(at + 1))
+  if ([...specs, ...plan.paths].some((p) => p.startsWith(':')))
+    return { hint: "git grep 的 :!、:(…) 路径写法换不成 rg：不搜的目录写成 -g '!目录/'，只搜的写成起点" }
+  for (const p of specs) addPath(plan, p)
   return plan
 }
 

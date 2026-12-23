@@ -13,13 +13,18 @@ const WHY = {
   variable: '里面有变量或命令替换（自己改时变量照旧放在双引号里，单引号里不展开）',
   objects: 'PowerShell 的搜索结果后面接着管道：后面要的是对象，rg 给的是一行行文字，管道后面的也要跟着改',
   redirect: '结果重定向到了文件，换算时会丢',
-  shape: '引号、括号或通配的写法面板认不准',
+  foreign: "里面有 grep 才有的参数，rg 不认（只搜、不搜哪些文件写成 -g '*.扩展名'、-g '!目录/'，-R、--recursive 去掉）",
+  shape: '引号、括号、通配或正则的写法面板认不准',
 } as const
 export type NoCopy = keyof typeof WHY
 export const noCopyText = (k: NoCopy) => WHY[k]
 
 /** 输出是对象、不是文字的搜索命令：后面接了管道就不能只换前面这一段 */
 const OBJECTS = new Set(['get-childitem', 'gci', 'select-string', 'sls']) // 模块状态：常量，加载后不改
+
+/** 照 grep 习惯加在 rg 上的参数：只去掉别的问题，照抄还是报「认不出的参数」 */
+const GREP_ONLY =
+  /^(?:--(?:include|exclude|exclude-dir|exclude-from|recursive|dereference-recursive|extended-regexp|basic-regexp|perl-regexp)(?:=|$)|-R$)/
 
 /** 吞报错、2>&1 和 PowerShell 的常量不算变量、重定向：吞报错由 hide-errors 规则处理，其余换算时去掉也不影响结果 */
 const HARMLESS = /\d?>&\d|\b2>\s*(?:\/dev\/null|\$null|nul)\b|\$(?:true|false|null)\b/gi
@@ -64,15 +69,22 @@ function scan(seg: string, o: { inPlace: boolean; isFind: boolean }): NoCopy | u
 
 /**
  * 这一段为什么不能给改法；能给返回空。
- * parsed：整条命令按引号切得准（shared/shell/parse.ts 的 splitTop）；piped：这一段的输出接给了管道
+ * parsed：整条命令按引号切得准（shared/shell/parse.ts 的 splitTop）；piped：这一段的输出接给了管道；
+ * doubled：原命令里有连着的两个反斜杠，剥外壳时（unwrapShell）已经并成一个。路径少一个没关系，要搜的词就变了意思
  */
-export function noCopy(s: SegCheck, o: { parsed: boolean; piped: boolean }): NoCopy | undefined {
+export function noCopy(s: SegCheck, o: { parsed: boolean; piped: boolean; doubled: boolean }): NoCopy | undefined {
   const hit = scan(s.text, { inPlace: !!s.rg, isFind: s.head === 'find' })
   if (hit === 'variable') return hit
   // 切不准时这一段可能是半截，看出来的括号、引号问题不作数
   if (!o.parsed) return 'unparsed'
   if (hit) return hit
   if (o.piped && (OBJECTS.has(s.head) || s.args.some((a) => /^-recurse$/i.test(a.v)))) return 'objects'
+  if (s.rg && s.args.some((a) => GREP_ONLY.test(a.v))) return 'foreign'
+  if (
+    o.doubled &&
+    (s.rg ?? (s.converted && isPlan(s.converted) ? s.converted : undefined))?.patterns.some((p) => p.includes('\\'))
+  )
+    return 'shape'
   const plan = s.converted && isPlan(s.converted) ? s.converted : undefined
   if (!plan) return undefined
   // 起点里的 {a,b}、[ab]、数组 a,b 和目录名里的通配要 shell 展开，换算后会被当成一个路径

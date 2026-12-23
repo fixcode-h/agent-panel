@@ -166,7 +166,10 @@ export const SEARCH_SPEC_RULES: SpecRule[] = [
   {
     id: 'rg-bre-or',
     check: (s) => {
-      if (!s.rg || s.rg.flags.includes('-F') || !s.rg.patterns.some((p) => p.includes('\\|'))) return undefined
+      if (!s.rg?.patterns.some((p) => p.includes('\\|'))) return undefined
+      // 带 -F 时整个词按原文找，换成 A|B 还是找字面的 |，要拆成几个 -e
+      if (s.rg.flags.includes('-F'))
+        return { why: 'rg -F 按原文找，A\\|B 找的就是这几个字符', advice: '「或」写成几个词：-F -e A -e B' }
       return {
         why: 'rg 里 \\| 是找字面的 |，「或」要写成 A|B',
         patch: (t) => t.replace(/\\\|/g, '|'),

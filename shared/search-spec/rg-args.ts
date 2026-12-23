@@ -75,6 +75,7 @@ export function parseRg(args: Word[]): RgArgs {
       const [, name, inline] = long
       const val = VALUE_LONG.has(name) ? (inline ?? args[++i]?.v ?? '') : ''
       if (name === 'files') out.files = true
+      else if (name === 'fixed-strings') out.flags.push('-F')
       else if (name === 'glob' || name === 'iglob') out.globs.push(val)
       else if (name === 'type') out.typed = true
       else if (name === 'regexp') {
@@ -94,8 +95,9 @@ export function parseRg(args: Word[]): RgArgs {
       }
       for (let k = 0; k < letters.length; k++) {
         const f = letters[k]
-        if (!VALUE_SHORT.has(f)) continue
         const rest = letters.slice(k + 1)
+        if (f === 'F' || (f === 'r' && rest.includes('F'))) out.flags.push('-F')
+        if (!VALUE_SHORT.has(f)) continue
         const v = rest || args[++i]?.v || ''
         if (f === 'r') {
           out.rCluster = w
