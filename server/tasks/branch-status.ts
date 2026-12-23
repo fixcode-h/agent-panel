@@ -28,10 +28,13 @@ export async function branchStatus(
 
 /**
  * git 说分支已经合回去了：面板自己停下、只剩合回的对话改回答完了（见 settleMerged），和「已合并」的绿勾对得上。
- * 不经面板合的（父对话自己 git merge、用户在终端里合）没有别的地方知道，查分支状态时顺手核对
+ * 不经面板合的（父对话自己 git merge、用户在终端里合）没有别的地方知道，查分支状态时顺手核对。返回改没改
  */
-export async function noteMerged(sc: Pick<TasksScope, 'live' | 'store'>, id: string) {
-  if (sc.live.has(id)) return
+export async function noteMerged(sc: Pick<TasksScope, 'live' | 'store'>, id: string): Promise<boolean> {
   const tk = await readTask(sc, id)
-  if (tk && settleMerged(tk)) await sc.store.update(id, tk)
+  // 读的时候可能又开了一轮：「没在跑」要在写回之前看
+  if (!tk || sc.live.has(id) || !settleMerged(tk)) return false
+  // 只是有人打开了页面，不是它有了新动静：时间不动，不然在列表里跳到最前
+  await sc.store.update(id, tk, { keepUpdatedAt: true })
+  return true
 }

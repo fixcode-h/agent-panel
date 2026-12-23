@@ -2,7 +2,7 @@
  * 独立分支在面板上点「合并」（或在别处合回去）以后，对话的状态跟不跟得上：
  * - 父对话的子对话列表马上按合并后的说，不再拿合并之前查的那份 git 结果写「未完成」；
  * - 做完了、只差合回时面板重启（或页面离开太久被回收）记成「已中断」的，合回以后按做完显示，和「已合并」的绿勾对得上；
- *   真的停在半路的、用户自己暂停的照旧。
+ *   真的停在半路的、还没开始做的、又收到新要求的、用户自己暂停的照旧。
  * 运行：npx tsx --test server/tasks/branch-merged.test.ts
  */
 import assert from 'node:assert/strict'
@@ -61,7 +61,7 @@ async function kid(id: string, more: object = {}) {
   writeFileSync(path.join(worktree.path, `${id}.txt`), id)
   git(worktree.path, 'add', '.')
   git(worktree.path, 'commit', '-qm', id)
-  await add(id, { parentTaskId: 'parent', worktree, turns: [turn('done')], ...more })
+  await add(id, { parentTaskId: 'parent', worktree, turns: [turn('done')], turnDoneAt: at, ...more })
   return worktree
 }
 const plan = (last: object) => ({
@@ -80,7 +80,21 @@ await kid('stopped', { plans: [plan({ wrapUp: 'merge' })] })
 // 答完了、进程还留着等下一句时面板突然没了：这一轮还没记成结束
 await kid('waiting', { status: 'running', awaitingUser: true, turnDoneAt: at, turns: [turn('running')] })
 const byHand = await kid('by-hand')
-await kid('half-turn', { status: 'running', working: true, turns: [turn('running')] })
+await kid('half-turn', { status: 'running', working: true, turns: [turn('running')], turnDoneAt: '' })
+// 分支刚开好、第一轮还没记上就重启了：没有任何改动，git 也说「合回了」
+await add('fresh', {
+  parentTaskId: 'parent',
+  worktree: await createWorktree(repo, 'fresh', 'fresh'),
+  status: 'running',
+  turns: [],
+})
+// 上一轮做完以后用户又说了一句，还没交给它就重启了
+await kid('asked-again', {
+  status: 'running',
+  messages: [
+    { id: 'm1', role: 'user', agentId: '', step: '', text: '再改一处', tools: [], at: '2026-10-01T00:05:00.000Z' },
+  ],
+})
 await kid('half-plan', { plans: [plan({})] })
 await kid('paused', { status: 'stopped', stopReason: 'user' })
 await store.flushAll()
@@ -132,13 +146,20 @@ test('重启时停下、只剩合回的子对话：合并以后按做完显示�
 
 test('不经面板合的（父对话自己 git merge）：查分支状态时认出来，同样按做完显示', async () => {
   git(repo, 'merge', '-q', '--no-edit', byHand.branch)
+  const before = (await api.get('by-hand'))!.updatedAt
+  await new Promise((r) => setTimeout(r, 5))
   await api.routes.request('/by-hand/worktrees')
   assert.deepEqual(await status('by-hand'), ['done', '', '这一轮答完了'])
+  // 只是打开了页面，不是它有了新动静：列表里不跳到最前
+  assert.equal((await api.get('by-hand'))!.updatedAt, before)
 })
 
-test('停在半路的、计划没做完的、用户自己暂停的：分支合回了也还是已中断', async () => {
+test('停在半路的、还没开始的、又收到新要求的、计划没做完的、用户自己暂停的：分支合回了也还是已中断', async () => {
+  await api.routes.request('/fresh/worktrees')
+  assert.deepEqual((await status('fresh')).slice(0, 2), ['stopped', 'restart'])
   for (const [id, why] of [
     ['half-turn', 'restart'],
+    ['asked-again', 'restart'],
     ['half-plan', 'restart'],
     ['paused', 'user'],
   ]) {

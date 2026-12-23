@@ -67,13 +67,15 @@ export function settleStopped(tk: Task, reason: StopReason): Task {
  * 独立分支合回去以后，面板当初只因为「还没合回」落成已停止的，改回这一轮答完了；返回改没改。
  * 不改的话对话页一直写「已中断：面板重启时中断」，和旁边的绿勾「已合并」对不上，父对话的子对话列表也这么写。
  * 只认真的做完的：停下时一轮正做到一半、有步骤被打断、计划或诊断还没走完的照旧是「已中断」，还要接着做。
- * 答完了、进程留着等下一句时面板突然没了，那一轮会记成停下的：按有没有答完认（answeredAll），不只看记的状态
+ * 做没做完按最后一条要求答完没有认（answeredAll），不看这一轮记的状态：答完了、进程留着等下一句时面板突然没了，
+ * 那一轮会记成停下的；反过来，分支刚开好第一轮还没记上、上一轮做完以后又收到一句还没处理，分支上没有新改动，
+ * git 同样说「合回了」，活却没做
  */
 export function settleMerged(tk: Task): boolean {
   if (tk.status !== 'stopped' || !panelStopped(tk.stopReason)) return false
   const last = tk.turns?.at(-1)
-  const cut = (last?.status === 'stopped' && !answeredAll(tk, last)) || tk.steps.some((s) => s.interrupted)
-  if (cut || openPlan(tk) || diagnosisLeft(tk)) return false
+  if (!last || !answeredAll(tk, last) || tk.steps.some((s) => s.interrupted)) return false
+  if (openPlan(tk) || diagnosisLeft(tk)) return false
   tk.status = 'done'
   tk.stopReason = undefined
   // 停下时留的「已中断，点继续执行接着做」也过时了
