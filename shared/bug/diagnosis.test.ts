@@ -864,7 +864,7 @@ test('连续退回（分析稿 B8）：同样的问题连退 3 次停下交给�
   const tk = bugTask({ messages: [{ id: 'u1', role: 'user', text: '查一下' }] as Task['messages'] })
   const bad = () => submitDiagnosis(tk, input(early), id)
   assert.match(bad().info, /这一段第 1 次被退回/)
-  assert.match(bad().info, /这一段第 2 次被退回/)
+  assert.match(bad().info, /这一段第 2 次被退回.*就要停下来等用户/s, '没有内容能给用户看，不能说到上限会交给他')
   const third = bad().info
   assert.match(third, /其中 3 次问题没有变少.*end_turn（outcome: blocked）/s)
   assert.doesNotMatch(third, /能力更强的模型/, '不把面板的核对问题说成模型不行')

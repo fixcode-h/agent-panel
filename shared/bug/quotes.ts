@@ -85,9 +85,9 @@ function clipRef(ref: CodeRef, name: string, notes: string[]) {
   const lines = ref.marks.map((m) => m.line)
   const lo = Math.min(...lines)
   const hi = Math.max(...lines)
-  // 标记都放得下就以它们为中心，放不下以出错的那一行为中心
-  const mid = !focus ? 0 : hi - lo < MAX_REF_LINES ? Math.floor((lo + hi) / 2) : focus.line
-  const from = focus ? mid - Math.floor(MAX_REF_LINES / 2) : ref.start
+  // 标记都放得下就把它们放在正中，放不下以出错的那一行为中心
+  const [a, b] = !focus || hi - lo < MAX_REF_LINES ? [lo, hi] : [focus.line, focus.line]
+  const from = focus ? Math.floor((a + b - MAX_REF_LINES + 1) / 2) : ref.start
   const start = Math.min(Math.max(ref.start, from), ref.end - MAX_REF_LINES + 1)
   notes.push(
     `codeRefs 的 ${name}（${ref.file}:${ref.start}-${ref.end}）有 ${size} 行，已裁到第 ${start}-${start + MAX_REF_LINES - 1} 行：一段最多 ${MAX_REF_LINES} 行，调用方要看就另起一段。`,

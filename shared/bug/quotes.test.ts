@@ -71,6 +71,23 @@ test('代码快照：按 marks.text 校准被临时日志挤偏的行号（F5）
   assert.ok(marks.some((m) => m.l === 17 && m.v === 'fault'))
 })
 
+test('一段代码太长：裁到标出来的那几行，放得下的标记一处都不丢；放不下的留出错的那一行', () => {
+  const long: BugSource = { read: () => Array.from({ length: 200 }, (_, i) => `line${i + 1}`).join('\n') }
+  const cut = (marks: { line: number; level?: string }[], start = 1, end = 100) => {
+    const c = base({ codeRefs: [{ id: 'C1', file: 'a.ts', start, end, marks }] })
+    const r = resolveSources(c, ctx({ src: long }))
+    assert.equal(r.error, '')
+    const x = c.codeRefs[0]
+    assert.equal(x.end - x.start + 1, 30)
+    assert.match(r.notes.join('\n'), new RegExp(`已裁到第 ${x.start}-${x.end} 行`))
+    return x.marks.map((m) => m.line)
+  }
+  assert.deepEqual(cut([{ line: 11 }, { line: 40, level: 'fault' }]), [11, 40], '首尾正好隔 30 行')
+  assert.deepEqual(cut([{ line: 12 }, { line: 40, level: 'fault' }]), [12, 40])
+  assert.deepEqual(cut([{ line: 5 }, { line: 90, level: 'fault' }]), [90])
+  assert.deepEqual(cut([]), [])
+})
+
 test('代码原文对不上、读不到文件都拒收', () => {
   const bad = (ref: Record<string, unknown>) =>
     resolveSources(base({ codeRefs: [{ id: 'C1', file: 'src/load.js', start: 14, end: 18, ...ref }] }), ctx()).error

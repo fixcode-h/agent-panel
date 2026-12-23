@@ -222,11 +222,14 @@ export function submitDiagnosis(
   const total = (prev?.total ?? 0) + 1
   const inRun = same ? (prev.run ?? prev.n) + 1 : 1
   bugOf(task).case = { ...base, rejects: { n, total, since, run: inRun, size, last } }
-  if (n < REJECT_MAX && inRun < REJECT_TOTAL)
+  if (n < REJECT_MAX && inRun < REJECT_TOTAL) {
+    // 前一步没确认这类退回没有内容能给用户看，到上限是停下：照实说，免得它以为多交几次就能跳过前一步
+    const end = problems?.length ? '这一版就原样交给用户看，标上没过的条目' : '就要停下来等用户'
     return {
       ...r,
-      info: `${r.info}\n\n（这是这一段第 ${inRun} 次被退回${progress ? '，和上次不是同样的问题，不算原地打转' : ''}；同样的问题连着退回 ${REJECT_MAX} 次、或一共退回 ${REJECT_TOTAL} 次，这一版就原样交给用户看，标上没过的条目。）`,
+      info: `${r.info}\n\n（这是这一段第 ${inRun} 次被退回${progress ? '，和上次不是同样的问题，不算原地打转' : ''}；同样的问题连着退回 ${REJECT_MAX} 次、或一共退回 ${REJECT_TOTAL} 次，${end}。）`,
     }
+  }
   // 到上限：内容能给用户看的，原样记成一份报告交给用户，不再让他只看到一行「没通过核对」
   if (problems?.length) {
     const shown = submitOnce(task, input, newId, now, src, { problems, runs: inRun })
