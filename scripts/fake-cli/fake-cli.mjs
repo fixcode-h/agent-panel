@@ -2319,7 +2319,9 @@ if (kind === 'claude') {
     writeFileSync('committed.txt', 'one\ntwo\nthree\n')
     const g = (...a) => execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@a', ...a], { stdio: 'ignore' })
     g('add', 'committed.txt')
-    g('commit', '-qm', input.includes('子对话') ? '子对话提交' : 'agent commit')
+    // 父对话收到的信里带着子对话标题（也有 COMMIT），会再走到这里：内容没变时没有东西可提交，git 报错会让假 CLI 整个退出
+    const staged = spawnSync('git', ['diff', '--cached', '--quiet']).status !== 0
+    if (staged) g('commit', '-qm', input.includes('子对话') ? '子对话提交' : 'agent commit')
   }
   out({
     type: 'assistant',

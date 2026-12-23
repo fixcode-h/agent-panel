@@ -2307,6 +2307,10 @@ export async function runConversationTurn(host: EngineHost, who: string) {
       if (next) {
         const text = await next
         if (host.halted || !text) break
+        // CLI 报上一轮结束时已经记成「不在执行」，接着干从这里就算执行中：不改回来，处理子任务结果的这一轮
+        // 会被当成停着——页面不转圈、显示「未完成」，还会误报父对话「它没请你收尾」、被当成闲着的回收掉
+        task.working = true
+        host.changed(true)
         prompt = text
         continue
       }
