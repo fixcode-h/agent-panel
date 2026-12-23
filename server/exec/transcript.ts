@@ -180,7 +180,7 @@ export function restartCarry(task: Task, upto: number, budget: number) {
  * 不是进程启动时的那条。没有要求的（接着上一圈做的、消息已经不在了）带到最新
  */
 export function messagesBefore(task: Pick<Task, 'messages'>, ask: TaskMessage | undefined) {
-  const i = ask ? task.messages.indexOf(ask) : -1
+  const i = ask ? task.messages.findIndex((m) => m.id === ask.id) : -1
   return i < 0 ? task.messages.length : i
 }
 

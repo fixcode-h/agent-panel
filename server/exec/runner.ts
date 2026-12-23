@@ -142,7 +142,7 @@ async function runAgent(
     apis: settings.apis,
     sessionKey,
     chat,
-    op: !!op,
+    compact: op?.kind === 'compact',
     prewarm,
     retryCarry,
   })
@@ -285,7 +285,7 @@ async function runAgent(
     call.onCompacted?.()
   }
   // 这一轮在 CLI 会话里的位置记在触发它的用户消息上（分叉、撤回用）；留着的进程接连处理好几条，各记各的
-  const placeTurn = turnPlacer({ task, sessionKey, st, asker, fork: def.fork })
+  const placeTurn = turnPlacer({ task, sessionKey, st, asker, op, def })
   // 改了文件就去 git 里重新读一次改动，更改面板边跑边更新；读得太勤会拖慢大仓库，最多一秒半一次
   const refreshChanges = () => {
     if (!ctx.isGit || st.gitTimer || st.gitBusy) return

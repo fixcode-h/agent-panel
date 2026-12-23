@@ -62,6 +62,7 @@ test('正文没变、之后才记上的也要算：会话位置、送没送到�
     m,
     { ...m, turn: { session: 's', id: '', end: 'e1' } },
     { ...m, turn: { session: 's', id: '', end: 'e2' } },
+    { ...m, turn: { session: 's', id: '', end: 'e2', cut: true } },
     { ...m, delivery: { how: 'held', at: '' } },
     { ...m, delivery: { how: 'lost', at: '' } },
     { ...m, turnChanges: changes },

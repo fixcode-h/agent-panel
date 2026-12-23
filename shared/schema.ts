@@ -1646,6 +1646,8 @@ export const TaskMessage = z.object({
       id: z.string().default(''),
       /** Claude Code 这一轮最后一条回复的 uuid（--resume-session-at 用） */
       end: z.string().default(''),
+      /** 会话里这一轮后面还有撤掉的内容：不能把整个会话接着用（见 shared/restore/rewind.ts 的 turnBefore） */
+      cut: z.boolean().optional(),
     })
     .optional(),
   /**

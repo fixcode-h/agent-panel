@@ -24,22 +24,22 @@ export interface SessionPickInput {
   sessionKey: string
   /** 对话自己的一轮（不属于节点） */
   chat: boolean
-  /** 压缩、审查这类操作 */
-  op: boolean
+  /** 压缩上下文：没有触发它的用户消息（审查有，就是「审查改动」那一条） */
+  compact: boolean
   prewarm: boolean
   /** 接口拒绝了旧会话的历史时，调用方带过来的之前的对话 */
   retryCarry: string
 }
 
 export function pickSession(x: SessionPickInput) {
-  const { task, sessionKey, cwd, chat, op, prewarm, def, cliId, model, effort, retryCarry } = x
+  const { task, sessionKey, cwd, chat, compact, prewarm, def, cliId, model, effort, retryCarry } = x
   const api = x.cs.api?.id ?? ''
   let resume: string | undefined = task.sessions[sessionKey]
   let fork: BuildOptions['fork']
   let carry = ''
   // 触发这一轮的用户消息：结束后在它上面记下这一轮在 CLI 会话里的位置（预热没有触发消息）
   const asker =
-    chat && !op && !prewarm ? [...task.messages].reverse().find((m) => m.role === 'user' && !m.step) : undefined
+    chat && !compact && !prewarm ? [...task.messages].reverse().find((m) => m.role === 'user' && !m.step) : undefined
   const rewind = chat ? task.rewind : undefined
   // 对话中途换了 CLI、（不能中途换模型的 CLI 换了）模型或（不支持中途换强度的 CLI 换了）思考强度：
   // 原来的会话接不上，开新会话把之前的对话带过去。

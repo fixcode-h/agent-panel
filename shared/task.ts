@@ -1877,7 +1877,7 @@ export function delegatePrompt(ask: { from: string; title: string; question: str
  */
 const laterMarks = ({ turn, delivery, turnChanges, alert }: TaskMessage) =>
   [
-    turn && `${turn.session}.${turn.id}.${turn.end}`,
+    turn && `${turn.session}.${turn.id}.${turn.end}${turn.cut ? '.cut' : ''}`,
     delivery?.how,
     turnChanges && `${turnChanges.files.length}${turnChanges.revertedAt ?? ''}`,
     alert?.resolved?.length,

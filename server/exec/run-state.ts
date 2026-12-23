@@ -4,6 +4,7 @@
 // 哪个变量被谁改了只能从头读到尾。现在收进一个显式的对象，拆出去的阶段函数拿到它就知道自己会动哪些状态。
 // 谁读谁写见 docs/modules/server-exec/README.md 的「runAgent 的共享状态」。
 import type { CliDefinition } from '../../shared/clis.ts'
+import type { AgentCall } from '../../shared/engine/host.ts'
 import { markTurn } from '../../shared/restore/rewind.ts'
 import type { Task, TaskMessage } from '../../shared/schema.ts'
 import type { CliControl } from './invoke.ts'
@@ -109,11 +110,16 @@ export function turnPlacer(d: {
   sessionKey: string
   st: RunState
   asker: TaskMessage | undefined
-  fork: CliDefinition['fork']
+  op: AgentCall['op']
+  def: Pick<CliDefinition, 'fork' | 'review'>
 }) {
+  // CLI 自带的审查模式（Codex）报的那一轮能不能拿来截会话没有核实过：只记会话，撤回审查后面的话时按文字带过去；
+  // 撤回审查这一条本身照样从它前一轮截
+  const noCut = d.op?.kind === 'review' && d.def.review === 'native'
   return () => {
     const session = d.task.sessions[d.sessionKey]
     const { msg, id = '', end = '' } = d.st.turnMark
-    if (session) markTurn(d.task.messages, msg ?? d.asker, { session, id, end }, d.fork)
+    const at = noCut ? { session, id: '', end: '' } : { session, id, end }
+    if (session) markTurn(d.task.messages, msg ?? d.asker, at, d.def.fork)
   }
 }
