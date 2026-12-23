@@ -12,6 +12,7 @@ import {
 } from '../exec/git.ts'
 import { log } from '../log.ts'
 import { closeTurn, namedSince, openTurn, peekTurn, splitOwned } from './owners.ts'
+import { queued, settled } from './queue.ts'
 import { taskMap } from '../runtime/task-state.ts'
 
 /**
@@ -80,20 +81,6 @@ function revive(keep: TrackKeep | undefined, dir: string, carry: boolean, ignore
 }
 
 const tracks = taskMap<Track>('turn-changes 每轮改动快照') // 运行时（task-state 登记，对话删掉时跟着清）：每轮改动的快照，重启时那一轮的改动卡片可能不全
-/** 每个对话的操作排队做：结束一轮还在拍快照时下一轮就开始了，起点要等上一轮的终点 */
-const queues = new Map<string, Promise<unknown>>() // 模块状态：排队，丢了没事
-
-function queued<T>(taskId: string, run: () => Promise<T>): Promise<T> {
-  const prev = queues.get(taskId) ?? Promise.resolve()
-  const next = prev.then(run, run)
-  const tail = next.catch(() => undefined)
-  queues.set(taskId, tail)
-  void tail.then(() => {
-    if (queues.get(taskId) === tail) queues.delete(taskId)
-  })
-  return next
-}
-
 const snap = (dir: string, ignore: string[]) =>
   gitSnapshot(dir, ignore).catch((e) => {
     log.warn('task', '拍工作区快照失败', { dir, error: (e as Error).message })
@@ -217,9 +204,7 @@ export async function dropSynced<T extends { path: string }>(
 }
 
 /** 等这个对话还没做完的快照（收尾落盘前调用，免得卡片写在落盘之后丢了） */
-export function settleTurnChanges(taskId: string) {
-  return queues.get(taskId) ?? Promise.resolve()
-}
+export const settleTurnChanges = (taskId: string) => settled(taskId)
 
 /**
  * 别的对话（子对话）的改动合进 dir：合并前后各拍一张，正在这个目录里记改动的对话把合并那一下切掉。
