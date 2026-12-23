@@ -225,6 +225,7 @@ export const UI_SHARD_COVERS = {
     'server/settings.ts',
     'server/routes/settings.ts',
     'web/src/lib/data-load/settings.ts',
+    'web/src/lib/data-load/language.ts',
     'web/src/lib/useAutosave.ts',
     'web/src/components/settings/draft-sync.ts',
     'web/src/components/settings/settings-value.ts',

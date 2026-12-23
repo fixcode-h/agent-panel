@@ -2,7 +2,8 @@
  * 界面检查分片：两个标签页交叉改设置（设置只提交改动的字段，shared/setting-fields/patch.ts）。
  * 以前是整份覆盖保存：另一页手上是旧的一份时，随便改一项就把这一页刚改的设置改回去，没有提示。
  * ① 早就开着的那一页改别的项，不带走这一页刚改的；② 开着的设置窗口跟着别处的改动变；
- * ③ 正在填、还没保存的输入不被冲掉，填完以它为准；④ 恢复默认（删掉一个键）也只删自己那一个。
+ * ③ 正在填、还没保存的输入不被冲掉，填完以它为准；④ 恢复默认（删掉一个键）也只删自己那一个；
+ * ⑤ 别处换了界面语言：开着的页面不自己重新加载（没保存的弹窗会没掉），由用户点提示再换。
  */
 import { runRealShard } from './harness.mjs'
 
@@ -101,4 +102,25 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, api
   if ((await get()).developerMode === before.developerMode)
     errors.push('两个标签页：A 页恢复默认时把 B 页的「开发者模式」改了回去')
   await check(a, '两页交叉改-恢复默认', [])
+
+  // ⑤ B 页项目设置里的名字改到一半，别处（Agent、另一个浏览器）换了界面语言：改到一半的还在，点了提示才重新加载
+  await b.bringToFront()
+  await b.keyboard.press('Escape')
+  await b.locator('[data-sidebar]').getByRole('button', { name: '项目设置' }).first().click()
+  const dialog = b.getByRole('dialog')
+  await dialog.getByRole('button', { name: '常规', exact: true }).click()
+  const name = dialog.locator('input[type=text], input:not([type])').first()
+  await name.fill('改到一半的名字')
+  await api.call('PATCH', '/settings', { language: 'en' })
+  const reload = b.getByRole('button', { name: '重新加载', exact: true })
+  await reload.waitFor({ timeout: 8000 }).catch(() => errors.push('两个标签页：别处换了界面语言，B 页没有提示'))
+  if ((await name.inputValue({ timeout: 1000 }).catch(() => '')) !== '改到一半的名字')
+    errors.push('两个标签页：别处换了界面语言，B 页没保存的项目设置没了')
+  await check(b, '两页交叉改-换语言提示', ['界面语言改了，重新加载后这个页面换成新的语言'])
+  await reload.click()
+  await b
+    .getByRole('button', { name: 'Settings', exact: true })
+    .first()
+    .waitFor({ timeout: 15000 })
+    .catch(() => errors.push('两个标签页：点了「重新加载」，B 页的界面语言没有换'))
 })

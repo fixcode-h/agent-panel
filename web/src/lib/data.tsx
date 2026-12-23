@@ -16,7 +16,7 @@ import { rememberAskUserDefault } from './askUserDefault'
 import { applySavedAppearance } from './appearance'
 import { setCliModes } from './cli-models'
 import { registerCliSpecs } from '@shared/clis'
-import { getLang, isLangAuto, t } from '@shared/i18n'
+import { t } from '@shared/i18n'
 import type { SettingsPatch } from '@shared/setting-fields/patch'
 import { dropLive, useLiveOf } from './live/store'
 import { useServerEvents } from './live/events'
@@ -25,20 +25,7 @@ import { loadInitialData, part } from './data-load/initial'
 import { mergeTasks, upsertRow } from './data-load/task-list'
 import { usePluginContentSync } from './data-load/plugin-content'
 import { useSettingsSync } from './data-load/settings'
-import { local } from '@/lib/prefs'
-
-/** 这个页面加载时用的语言设置（文案在加载时就定了，shared/i18n.ts 读的是同一个键） */
-const loadedLang = local.get('lang') ?? 'auto'
-
-/** 换语言：记在浏览器里（页面加载时就要用），重新加载让所有文案换掉 */
-export function switchLang(setting: string) {
-  if ((local.get('lang') ?? 'auto') !== setting) local.set('lang', setting)
-  // 和加载时用的比，不和浏览器里记的比：同一个浏览器的另一个页面可能已经先记上了新的，这个页面还是旧文案
-  if (setting === loadedLang) return
-  // 浏览器不让存：重新加载还是原来的语言，会没完没了
-  if (local.get('lang') !== setting) return
-  location.reload()
-}
+import { useLangSync } from './data-load/language'
 
 /** 内容区宽度用 CSS 变量，项目首页、任务页、流程视图里的 max-w-(--content-w) 都跟着它 */
 export function applyContentWidth(w: number | undefined) {
@@ -111,24 +98,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (askDefault !== undefined) rememberAskUserDefault(askDefault)
   }, [askDefault])
-  // 设置里的语言和这个页面用的不一样（在别的页面、别的浏览器里改过，或者 Agent 改的）：以设置为准，重新加载换掉文案。
-  // 在后台的页面等切回来再换
-  const language = settings?.language
-  useEffect(() => {
-    if (!settings || !language) return
-    const follow = () => {
-      if (!document.hidden) switchLang(language)
-    }
-    follow()
-    // 「自动」：把这个浏览器识别出的语言告诉服务端，交给 Agent 的回复语言、服务端文案都按它走；
-    // 不报的话服务端只能按系统 locale 猜（和浏览器可能不一样），以前干脆让 Agent 「跟随用户消息」，思考常是英文
-    if (language === 'auto' && isLangAuto() && settings.browserLang !== getLang())
-      void patchSettings({ browserLang: getLang() }).catch(() => {})
-    document.addEventListener('visibilitychange', follow)
-    return () => document.removeEventListener('visibilitychange', follow)
-    // 只在语言设置变化时做：browserLang 变了也报的话，两种语言的浏览器同时开着会互相改来改去
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [language])
+  useLangSync(settings, patchSettings)
   const [tasks, setTasks] = useState<Task[]>([])
   const [tasksLoaded, setTasksLoaded] = useState(false)
 
