@@ -108,3 +108,45 @@ test('子对话状态上报：诊断流程走到一半停下，不能报「交�
   assert.equal((await report(bug({ phase: 'cause', status: 'approved', noFix }))).state, 'done')
   assert.equal((await report(bug({ phase: 'cause', status: 'cancelled' }))).state, 'done')
 })
+
+test('子对话状态上报：合回之后用户说又坏了、又交了新报告，停在半路也算没走完；没有新报告的照旧算完成', async () => {
+  const d = (at: string, over: object) => Diagnosis.parse({ version: 1, at, confirmed: true, ...over })
+  const first = d('2026-12-23T00:00:00.000Z', { phase: 'fix', status: 'approved' })
+  const state = async (diagnoses: Diagnosis[]) => {
+    const x = rig(() => false)
+    Object.assign(x.task, { mergedAt: '2026-12-23T00:10:00.000Z', bug: { kind: 'report', diagnoses } })
+    await x.run()
+    return x.told[0]
+  }
+  assert.equal(await state([first]), 'done')
+  const again = d('2026-12-23T00:20:00.000Z', { version: 2, phase: 'cause', status: 'approved' })
+  assert.equal(await state([first, again]), 'unfinished')
+})
+
+test('子对话状态上报：没列计划的诊断子对话每停一次都报，报满三次为止；诊断往前走了重新数', async () => {
+  const d = (over: object) =>
+    Diagnosis.parse({ version: 1, at: '2026-12-23T00:00:00.000Z', confirmed: true, phase: 'cause', ...over })
+  const x = rig(() => false)
+  const stop = async (n: number) => {
+    x.task.turnDoneAt = `2026-12-23T00:0${n}:00.000Z`
+    await x.run()
+    await x.run()
+    return x.sent.length
+  }
+  x.task.bug = { kind: 'report', diagnoses: [d({ status: 'approved' })] } as Task['bug']
+  // 父对话发消息让它接着走，它又停在同一处：状态和上次一样，吞掉的话父对话那一步永远等下去
+  assert.equal(await stop(1), 1)
+  assert.equal(await stop(2), 2)
+  assert.doesNotMatch(x.sent[1].text, /最后一次转告/)
+  assert.equal(await stop(3), 3)
+  assert.match(x.sent[2].text, /最后一次转告/)
+  // 不封顶就是两边一直互相催
+  assert.equal(await stop(4), 3)
+  // 用户又确认了方案、它没动手就停了：是新的一处，照常报
+  x.task.bug = {
+    kind: 'report',
+    diagnoses: [d({ status: 'approved' }), d({ version: 2, phase: 'plan', status: 'approved' })],
+  } as Task['bug']
+  assert.equal(await stop(5), 4)
+  assert.doesNotMatch(x.sent[3].text, /最后一次转告/)
+})

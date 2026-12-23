@@ -11,6 +11,7 @@
 import { t } from '../i18n.ts'
 import type { Task } from '../schema.ts'
 import {
+  childUnfinished,
   convState,
   convStateText,
   taskFacts,
@@ -120,7 +121,7 @@ export function taskWord(x: TaskFactsInput): StateWord {
  */
 export function childWord(x: ChildEntry & { request?: { kind: Task['requests'][number]['kind'] } }): StateWord {
   const request = x.resolved || x.gone ? undefined : x.request?.kind
-  return stateWord({ ...x, unfinished: !!x.plan && x.plan.done < x.plan.total, request })
+  return stateWord({ ...x, unfinished: childUnfinished(x), request })
 }
 
 /**

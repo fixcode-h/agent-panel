@@ -8,6 +8,7 @@ import { collabEvents } from '../collab-timeline.ts'
 import { setLang } from '../i18n.ts'
 import { Task } from '../schema.ts'
 import { diagnoseTask } from './diagnosis.ts'
+import { Diagnosis } from '../bug/diagnosis-schema.ts'
 import { isPlanNudge } from '../task.ts'
 
 setLang('zh')
@@ -117,4 +118,17 @@ test('协作时间线：父对话交代、面板推它、子对话汇报、用�
     ],
   )
   assert.equal(ev[0].subject, '把接口改了')
+})
+
+test('诊断流程停在半路：子对话说清是诊断没走完、不说改动没合回；就地查的顶层对话照旧说这一轮答完了', () => {
+  const d = Diagnosis.parse({ version: 1, at, confirmed: true, phase: 'cause', status: 'approved' })
+  const bug = { kind: 'report', diagnoses: [d] }
+  const kid = diagnoseTask(task('k', { parentTaskId: 'dad', bug }), [], now)
+  assert.equal(kid.state, 'unfinished')
+  assert.match(kid.headline, /诊断流程还没走完/)
+  assert.doesNotMatch(kid.headline, /合回/)
+  // 顶层对话没有「交付给谁」，也没有要合回的分支：标题栏、侧栏都不算它没做完，这里也不能说两样话
+  const top = diagnoseTask(task('t', { bug }), [], now)
+  assert.equal(top.state, 'done')
+  assert.match(top.headline, /这一轮答完了/)
 })

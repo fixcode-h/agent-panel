@@ -10,6 +10,7 @@ import { test } from 'node:test'
 import { setLang } from '@shared/i18n'
 import { lifeWordFacts } from '@shared/life-next'
 import { Task, type TaskRequest } from '@shared/schema'
+import { childState } from '@shared/task'
 import { diagnoseTask } from '@shared/tasks/diagnosis'
 import { taskWaitText, taskWord, childWord } from '@shared/tasks/word'
 import { liveWord, taskLiveOf } from '@shared/live/task-live'
@@ -189,4 +190,12 @@ test('等结果：说清在等子对话、后台命令；诊断报告等确认�
   assert.equal(report.word, '报告待确认')
   // 诊断报告还在、CLI 又在跑：这时是在执行，不说成等你
   assert.equal(taskWord(build({ ...BASE, diagnosis: true, working: true }).task).word, '执行中')
+})
+
+test('子对话行：诊断流程停在半路也算没做完，短词和列表里的状态按同一条判', () => {
+  const { child } = build(BASE)
+  assert.equal(childWord(child).state, childState(child))
+  const left = { ...child, bugLeft: true }
+  assert.equal(childState(left), 'unfinished')
+  assert.equal(childWord(left).state, 'unfinished')
 })

@@ -27,6 +27,7 @@ import {
   type ChildEntry,
   type ConvState,
 } from '../task.ts'
+import { diagnosisLeft } from '../bug/phase.ts'
 import { helperRunning } from './helpers.ts'
 import { stateWord, type StateWord } from './word.ts'
 
@@ -79,6 +80,8 @@ type DiagTask = Pick<
   archived?: boolean
   deletedAt?: string
   userActions?: Task['userActions']
+  bug?: Task['bug']
+  mergedAt?: string
 }
 
 /** 面板推它接着做计划的那条消息（见 server/tasks/drive.ts 的 nudgePlan）：开头固定 */
@@ -240,10 +243,12 @@ function headlineOf(
       return { headline: t('已中断：{why}', { why: stopReasonText(task.stopReason) }), tone: 'subtle' }
     case 'wrapup':
       return { headline: t('只剩合回，在等父对话收尾'), tone: 'success' }
-    case 'unfinished':
-      return openPlan(task)
-        ? { headline: t('这一轮结束了，但计划还没做完'), tone: 'warning' }
-        : { headline: t('这一轮结束了，改动还没合回'), tone: 'warning' }
+    case 'unfinished': {
+      if (openPlan(task)) return { headline: t('这一轮结束了，但计划还没做完'), tone: 'warning' }
+      // 查 Bug 停在半路的：分支上多半什么都没改，说「改动还没合回」会让人去催它合回
+      const left = diagnosisLeft(task) ? t('这一轮结束了，诊断流程还没走完') : t('这一轮结束了，改动还没合回')
+      return { headline: left, tone: 'warning' }
+    }
     default:
       if (task.resolved) return { headline: t('已完成'), tone: 'success' }
       return task.cliAlive && task.awaitingUser
