@@ -14,7 +14,7 @@ import { commandTimesToRules } from './0020-command-times-to-rules.ts'
 import { frpAutoConnectOff } from './0021-frp-auto-connect-off.ts'
 import { projectSkillsToPanel } from './0022-project-skills-to-panel.ts'
 import { taskGrants } from './0023-task-grants.ts'
-import { markOlderWriter, readDataVersion, writeDataVersion } from './version-file.ts'
+import { markOlderWriter, migrateFrom, readDataVersion, writeDataVersion } from './version-file.ts'
 
 export { readDataVersion } from './version-file.ts'
 
@@ -120,8 +120,7 @@ export async function runMigrations(
     return { from: 0, to: latest, ran: [] }
   }
   const oldest = list[0]?.version ?? 1
-  // 旧程序用过这份数据（没还原备份就退回了旧版本）：它写的是旧格式，从它认得的那一版起重跑
-  const from = opts.from ?? Math.min(file.version, Math.max(file.olderWriter ?? file.version, oldest - 1))
+  const from = opts.from ?? migrateFrom(file, oldest - 1)
   const res: MigrationResult = { from, to: from, ran: [] }
   if (opts.from === undefined && file.version > latest) {
     console.error(

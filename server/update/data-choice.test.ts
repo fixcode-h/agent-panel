@@ -6,7 +6,16 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -26,6 +35,10 @@ const { dataVersion } = await import('../../scripts/lib/data-version.mjs')
 const { updateApi } = await import('./index.ts')
 const { dataApi } = await import('../data.ts')
 const { CACHE_DIR } = await import('../store.ts')
+const { UPLOADS_DIR, cleanupUploads } = await import('../uploads.ts')
+const { restoreSnapshot } = await import('../backup/restore.ts')
+const { listSnapshots } = await import('../backup/snapshot.ts')
+const { lastSwap } = await import('../backup/import.ts')
 setLang('zh')
 
 const OLD = DATA_VERSION - 1
@@ -190,6 +203,65 @@ test('只换程序：数据原地不动；旧版本写的旧格式，更新回�
   assert.equal((await runMigrations({ log: () => {} })).ran.length, 0, '只补一次')
 })
 
+test('只换程序、旧版本里写了旧格式，又在旧版本里还原了备份：更新回来换回那份时，旧格式照样转换', async () => {
+  await upgraded()
+  const p = panel()
+  assert.equal((await p.update('/rollback', { data: 'keep' })).status, 200)
+  write(chat('between'), task('between', { allowRules: ['cmd:ls'] }))
+  // 旧版本页面顶部的「还原备份」：对它来说备份就是当前版本，和 rollback 一样不用迁移
+  await restoreSnapshot((await listSnapshots())[0].id, 'rollback')
+  await runMigrations({ log: () => {} })
+  const [kept] = (await p.data<{ items: ImportRecord[] }>('/imports')).body.items
+  const back = await p.data('/imports/restore', { dir: kept.dir })
+  assert.equal(back.status, 200, back.body.error)
+  assert.equal(json(chat('between')).grants?.rules[0].rule, 'cmd:ls')
+  assert.equal((await readDataVersion()).olderWriter, undefined)
+})
+
+/** 一张传上来的图，days 天前传的 */
+function upload(id: string, days: number) {
+  const file = path.join(UPLOADS_DIR, id, 'shot.png')
+  write(file, id)
+  const at = new Date(Date.now() - days * 86_400_000)
+  utimesSync(path.dirname(file), at, at)
+  return file
+}
+
+test('升级后的对话里的图跟着一起另存：旧程序启动时会清没人用的附件，换回来时图还在', async () => {
+  await upgraded()
+  // 备份是 10 天前升级时留的，之后聊了几天
+  const [snap] = await listSnapshots()
+  write(path.join(snap.dir, 'snapshot.json'), {
+    ...json(path.join(snap.dir, 'snapshot.json')),
+    at: new Date(Date.now() - 10 * 86_400_000).toISOString(),
+  })
+  const before = upload('before-img', 20)
+  const later = upload('after-img', 5)
+  const p = panel()
+  assert.equal((await p.update('/rollback', { data: 'restore' })).status, 200)
+  assert.ok(existsSync(before), '升级前的对话还在用的不动')
+  // 旧程序启动时的清理：只认得它看得到的对话，也不知道有另存的数据
+  await cleanupUploads(new Set([path.dirname(before)]))
+  await runMigrations({ log: () => {} })
+  const [kept] = (await p.data<{ items: ImportRecord[] }>('/imports')).body.items
+  assert.equal((await p.data('/imports/restore', { dir: kept.dir })).status, 200)
+  assert.equal(readFileSync(later, 'utf8'), 'after-img')
+  assert.ok(existsSync(before))
+})
+
+test('留着换下来的数据时，启动时的附件清理不删换下来之前传的：那份里的对话还可能在用', async () => {
+  await upgraded()
+  const image = upload('kept-img', 5)
+  const stray = upload('stray-img', 5)
+  await cleanupUploads(new Set([path.dirname(image)]), { keepBefore: await lastSwap() })
+  assert.ok(existsSync(image) && !existsSync(stray), '没换过数据的照常清')
+  const p = panel()
+  const [snap] = await listSnapshots()
+  assert.equal((await p.data('/restore', { id: snap.id })).status, 200)
+  await cleanupUploads(new Set(), { keepBefore: await lastSwap() })
+  assert.ok(existsSync(image))
+})
+
 test('备份被删掉了：写明原因，不给连数据一起换的选项', async () => {
   await upgraded()
   for (const n of readdirSync(path.join(DATA, 'backup')))
@@ -245,6 +317,11 @@ test('装一个更旧的本地安装包：同样先问；新装的程序起不�
   assert.ok(existsSync(chat('after')), '数据也换回来了')
   assert.equal((await readDataVersion()).version, DATA_VERSION)
   assert.deepEqual((await p.data<{ items: ImportRecord[] }>('/imports')).body.items, [])
+  // 选「只换程序」也一样：旧程序没用上这份数据，下次启动不该把迁移再跑一遍
+  const info2 = (await p.update<LocalPackageInfo>('/local-package', archive('0.9.0', OLD, 'process.exit(1)').body)).body
+  const job2 = (await p.update<AppUpdateJob>(`/local-package/${info2.id}/install`, { data: 'keep' })).body
+  assert.equal((await settled(p, job2.id)).status, 'failed')
+  assert.equal((await readDataVersion()).olderWriter, undefined)
 })
 
 test(

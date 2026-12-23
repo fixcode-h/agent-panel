@@ -2,12 +2,12 @@
  * 程序和数据版本对不上时：算出会缺什么、有没有能还原的备份，以及把备份（或以前换下来的那份数据）换上。
  * 换的过程和导入备份是同一套（import.ts 的 swapData）：先写好核对过再改名，现有的那份留着、还能换回来
  */
-import { copyFile, cp, mkdir } from 'node:fs/promises'
+import { copyFile, cp, mkdir, readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { DataGap, SnapshotInfo } from '../../shared/data.ts'
 import { t } from '../../shared/i18n.ts'
 import { DATA_VERSION, MIGRATIONS, MIN_DATA_VERSION, runMigrations } from '../migrations/index.ts'
-import { VERSION_FILE, readDataVersion, type VersionFile } from '../migrations/version-file.ts'
+import { VERSION_FILE, migrateFrom, readDataVersion, type VersionFile } from '../migrations/version-file.ts'
 import { DATA_DIR } from '../store.ts'
 import { ImportError, dropKept, keptData, swapData } from './import.ts'
 import { listSnapshots, pickSnapshot, SNAPSHOT_KEEP, unpackSnapshot, type Snapshot } from './snapshot.ts'
@@ -65,6 +65,21 @@ export async function dataGap(reads: number | undefined, dataDir = DATA_DIR): Pr
 const KINDS = ['config', 'projects', 'tasks']
 
 /**
+ * 这个时刻以后传的附件（每个一个目录，相对数据目录）：只有那之后的对话在用。
+ * 换成旧程序之后它们不在旧程序看得到的对话里，启动时的附件清理（server/uploads.ts 的 cleanupUploads）
+ * 会当成没人用的删掉，对话换回来时图就没了；所以跟着那些对话一起另存
+ */
+async function uploadsSince(at: string, dataDir: string) {
+  const out: string[] = []
+  for (const d of await readdir(path.join(dataDir, 'uploads')).catch(() => [] as string[])) {
+    const rel = `uploads/${d}`
+    const s = await stat(path.join(dataDir, rel)).catch(() => undefined)
+    if (s && s.mtimeMs > Date.parse(at)) out.push(rel)
+  }
+  return out
+}
+
+/**
  * 还原一份升级前的备份，返回换下来的数据留在哪。
  * rollback：接着要换成旧程序，数据停在备份那一版，由旧程序自己接着用；
  * restore：程序不换，备份比这个程序认得的还旧时顺着迁移升上来
@@ -83,7 +98,8 @@ export async function restoreSnapshot(
     dataDir,
     why,
     kinds: KINDS,
-    paths: snap.paths,
+    // 程序不换的不用另存附件：这个程序清附件时知道还留着换下来的数据
+    paths: why === 'rollback' ? [...snap.paths, ...(await uploadsSince(snap.at, dataDir))] : snap.paths,
     fill: (root) => unpackSnapshot(snap, root),
     blocked: o.blocked,
     after: () => adoptVersion(snap.dir, dataDir, why === 'restore'),
@@ -95,7 +111,11 @@ async function adoptVersion(from: string, dataDir: string, migrate: boolean) {
   await copyFile(path.join(from, VERSION_FILE), path.join(dataDir, VERSION_FILE))
   if (!migrate) return
   // 给了 from 就不会再整份备份一遍：刚换上的这份本来就在备份里
-  const { failed } = await runMigrations({ dataDir, from: (await readDataVersion(dataDir)).version })
+  // 旧程序用过的那份（olderWriter）版本号是新的、内容有旧格式，要从旧程序认得的那一版补起
+  const { failed } = await runMigrations({
+    dataDir,
+    from: migrateFrom(await readDataVersion(dataDir), MIN_DATA_VERSION),
+  })
   if (failed) throw new Error(t('备份里的旧格式没转换成（{name}）：{error}', failed))
 }
 

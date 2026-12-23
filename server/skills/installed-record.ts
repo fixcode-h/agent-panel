@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
-import { dataPath, writeJsonAtomic } from '../store.ts'
+import { dataPath, onReset, writeJsonAtomic } from '../store.ts'
 
 const FILE = () => dataPath('config/bundled-skills-installed.json')
 const InstalledRecord = z.record(z.string(), z.string())
@@ -77,7 +77,8 @@ export async function recordInstalled(name: string, hash: string) {
   cache = next
 }
 
-/** 测试用：换了数据目录后丢掉缓存 */
+/** 数据整份换掉（导入、还原备份）后丢掉缓存；测试换数据目录后也用它 */
 export function resetInstalledRecordCache() {
   cache = null
 }
+onReset(resetInstalledRecordCache)

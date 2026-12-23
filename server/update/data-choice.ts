@@ -52,6 +52,5 @@ export async function switchData(
     return () => revertSwap(dir)
   }
   // 数据留在现在的样子：旧程序接下来写的是旧格式，升级回来时从它认得的那一版起重跑迁移
-  await markOlderWriter(gap.reads ?? MIN_DATA_VERSION)
-  return async () => {}
+  return markOlderWriter(gap.reads ?? MIN_DATA_VERSION)
 }

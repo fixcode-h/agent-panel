@@ -241,8 +241,9 @@ export const defaultAgent = (): Agent => {
  */
 const agentAliases = new Map<string, string>([[LEGACY_DEFAULT_AGENT_ID, '']]) // 模块状态：配置副本，重启时重读
 
-/** 登记被删掉的角色该转到哪个角色：之后读到的工作流、项目、对话里的引用都会改过去 */
+/** 登记被删掉的角色该转到哪个角色（整张表换掉）：之后读到的工作流、项目、对话里的引用都会改过去 */
 export function setAgentAliases(map: Record<string, string>) {
+  for (const from of [...agentAliases.keys()]) if (from !== LEGACY_DEFAULT_AGENT_ID) agentAliases.delete(from)
   for (const [from, to] of Object.entries(map)) if (from && from !== to) agentAliases.set(from, to)
 }
 

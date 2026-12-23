@@ -11,7 +11,7 @@ import {
   type ConfigFinding,
 } from '../shared/config-scan/index.ts'
 import { t } from '../shared/i18n.ts'
-import { DATA_DIR, writeJsonAtomic } from './store.ts'
+import { DATA_DIR, onReset, writeJsonAtomic } from './store.ts'
 
 /**
  * 配置安全扫描的服务端部分（规则在 shared/config-scan/）：读目录里的文本文件、按内容缓存结果、记用户点过「这条没问题」的。
@@ -124,8 +124,9 @@ export function configScanApi() {
   })
 }
 
-/** 测试用：换数据目录后清掉缓存 */
+/** 数据整份换掉（导入、还原备份）后清掉缓存；测试换数据目录后也用它 */
 export const resetConfigScanCache = () => {
   ignored = undefined
   cache.clear()
 }
+onReset(resetConfigScanCache)

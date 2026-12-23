@@ -51,7 +51,8 @@
 
 ## 导入导出备份
 
-- **导入**（`server/backup/import.ts`）不先删：一次导入一个目录 `backup/import-<时间>/`，备份先整份写进里面的 `.new/` 并逐个核对，再逐类改名——现有的挪进这个目录（相对路径不变），`.new/` 里的换上去，最后跑迁移。只换备份里带的几类；旧数据就留在这个目录里，只留最近 3 份，设置 →「数据」→「迁移」列出位置，可以「换回这份」（`restoreKept`：复制过去、不直接挪，换到一半出错时留着的那份还在）。还原升级前的备份、把换下来的数据换回来也走这一套（`swapData`），`import.json` 的 `why` 记是哪一种；同一时间只换一份（`lockData`）。
+- **导入**（`server/backup/import.ts`）不先删：一次导入一个目录 `backup/import-<时间>/`，备份先整份写进里面的 `.new/` 并逐个核对，再逐类改名——现有的挪进这个目录（相对路径不变），`.new/` 里的换上去，最后跑迁移。只换备份里带的几类；旧数据就留在这个目录里，只留最近 3 份，设置 →「数据」→「迁移」列出位置，可以「换回这份」（`restoreKept`：复制过去、不直接挪，换到一半出错时留着的那份还在）。还原升级前的备份、把换下来的数据换回来也走这一套（`swapData`），`import.json` 的 `why` 记是哪一种；同一时间只换一份（`lockData`）。还留着换下来的数据时，启动时的附件清理（`cleanupUploads`）不删那之前传的附件（`lastSwap`），那份里的对话可能还在用。
+- 换数据不重启面板：内存里留着数据目录里某个文件的副本的模块，都要用 `store.ts` 的 `onReset` 登记怎么丢掉，否则换上之后照旧按老的那份走、下一次保存还会把它写回去（`server/backup/caches.test.ts`）。
 - 做到哪一步记在目录里的 `import.json`（`staging` → `swapping` → `done`）。任何一步失败都倒着改名换回来，`data-version.json` 也一起换回；改名被占用时先重试（`server/disk/busy-retry.ts`）。面板在换到一半时退出，由 `server/index.ts` 在跑迁移之前调的 `recoverImports()` 换回来，界面提示一次（`web/src/components/settings/ImportNotice.tsx`）。还是换不回来就留着标记、说清旧数据在哪、下次启动再试，这期间不让再导入。
 - `backup/` 里还有迁移留的 `<NNNN>-<名字>/` 和升级前的整份备份 `data-v…/`，各清各的，按目录名分开。
 - **导出**（`server/backup/export-size.ts`）是一整个 JSON 字符串，V8 一个字符串最多约 5 亿字符（换算成原始数据约 384 MB）：读文件之前先按大小算，装不下回 413，说清楚分几次导出或直接复制数据目录。

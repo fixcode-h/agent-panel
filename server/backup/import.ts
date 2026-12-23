@@ -394,6 +394,10 @@ export async function importRecords(dataDir = DATA_DIR): Promise<ImportRecord[]>
   )
 }
 
+/** 留着的旧数据里最近一次是什么时候换下来的（毫秒），没有的是 0：在那之前传的附件它可能还在用 */
+export const lastSwap = async (dataDir = DATA_DIR) =>
+  Math.max(0, ...(await importRecords(dataDir)).filter((r) => r.state !== 'recovered').map((r) => Date.parse(r.at)))
+
 /** 「上次导入没做完，已换回」看过了：不再提示 */
 export async function importsSeen(dataDir = DATA_DIR) {
   for (const j of await jobs(path.resolve(dataDir)))

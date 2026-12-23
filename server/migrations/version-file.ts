@@ -42,9 +42,14 @@ export async function readDataVersion(dataDir = DATA_DIR): Promise<VersionFile &
 export const writeDataVersion = (dataDir: string, file: VersionFile) =>
   writeJsonAtomic(path.join(dataDir, VERSION_FILE), file)
 
-/** 记下「只认得到 reads 版的旧程序要用（或正在用）这份数据」；已经记着更旧的不改 */
-export async function markOlderWriter(reads: number, dataDir = DATA_DIR) {
+/** 记下「只认得到 reads 版的旧程序要用（或正在用）这份数据」；已经记着更旧的不改。返回撤回的做法（旧程序没换成时） */
+export async function markOlderWriter(reads: number, dataDir = DATA_DIR): Promise<() => Promise<void>> {
   const { missing, ...file } = await readDataVersion(dataDir)
-  if (missing || reads >= file.version || (file.olderWriter ?? Infinity) <= reads) return
+  if (missing || reads >= file.version || (file.olderWriter ?? Infinity) <= reads) return async () => {}
   await writeDataVersion(dataDir, { ...file, olderWriter: reads })
+  return () => writeDataVersion(dataDir, file)
 }
+
+/** 要把迁移补完得从哪一版起：旧程序用过的（见 olderWriter）从它认得的那一版起，最早到 oldest */
+export const migrateFrom = (file: VersionFile, oldest: number) =>
+  Math.min(file.version, Math.max(file.olderWriter ?? file.version, oldest))

@@ -23,7 +23,7 @@ import { expandHome } from '../cli/extras.ts'
 import { noteOutside, outsideScope } from '../cli/outside.ts'
 import { log } from '../log.ts'
 import { getSettings } from '../settings.ts'
-import { dataPath, writeJsonAtomic } from '../store.ts'
+import { dataPath, onReset, writeJsonAtomic } from '../store.ts'
 import { treeHash } from './installed-record.ts'
 import { moveToTrash } from './trash.ts'
 
@@ -62,10 +62,11 @@ async function save(list: Install[]) {
   cache = list
 }
 
-/** 测试用：换了数据目录后丢掉缓存 */
+/** 数据整份换掉（导入、还原备份）后丢掉缓存；测试换数据目录后也用它 */
 export function resetAgentInstallCache() {
   cache = null
 }
+onReset(resetAgentInstallCache)
 
 const checkName = (name: string) => {
   if (!/^[A-Za-z0-9][\w.-]*$/.test(name)) throw new Error(t('技能名不对：{name}', { name }))

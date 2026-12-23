@@ -384,14 +384,17 @@ export function uploadDirOf(file: string) {
  * 清理没有任务在用的附件。不按时间删：老任务还在时它的截图、文件也要留着，继续执行时 Agent 还要读。
  * 刚上传、还没发出去的附件也没有任务引用，所以只删一天以前的。
  * keepNames：消息里只存了 `attachments/名字` 的旧附件，按文件名保住上传目录里的那一份，否则这些旧消息的图会被清掉。
+ * keepBefore：这个时刻（毫秒）以前传的都留着。换下来的数据还留着、能换回来时用（backup/import.ts 的 lastSwap），
+ * 那里面的对话不在 referenced 里，清了它的图换回来就看不到了
  */
 export async function cleanupUploads(
   referenced: Set<string>,
-  opts: { graceMs?: number; keepNames?: Set<string> } = {},
+  opts: { graceMs?: number; keepNames?: Set<string>; keepBefore?: number } = {},
 ) {
   const dirs = await readdir(UPLOADS_DIR).catch(() => [])
   const cutoff = Date.now() - (opts.graceMs ?? 86_400_000)
   const keep = opts.keepNames
+  const keepBefore = opts.keepBefore ?? 0
   for (const d of dirs) {
     const full = path.join(UPLOADS_DIR, d)
     if (referenced.has(full)) continue
@@ -400,7 +403,8 @@ export async function cleanupUploads(
       if (names.some((n) => keep.has(n))) continue
     }
     const s = await stat(full).catch(() => null)
-    if (s && s.mtimeMs < cutoff) await rm(full, { recursive: true, force: true }).catch(() => {})
+    if (s && s.mtimeMs < cutoff && s.mtimeMs > keepBefore)
+      await rm(full, { recursive: true, force: true }).catch(() => {})
   }
 }
 

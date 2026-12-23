@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { DATA_DIR, writeJsonAtomic } from '../store.ts'
+import { DATA_DIR, onReset, writeJsonAtomic } from '../store.ts'
 import { HookDef, HooksData, type HookDefInput, type HookEventName } from '../../shared/hooks/defs.ts'
 import { BUILTIN_HOOKS, tierDefault, type HookTier } from '../../shared/hooks/builtins.ts'
 import { patchSupport, type SupportPatch } from '../../shared/models/support.ts'
@@ -171,5 +171,6 @@ export async function orderHooks(ids: string[]) {
   await save({ ...cur, hooks: [...cur.hooks].sort((a, b) => rank(a.id) - rank(b.id)) })
 }
 
-/** 测试用：换数据目录后清掉缓存 */
+/** 数据整份换掉（导入、还原备份）后清掉缓存；测试换数据目录后也用它 */
 export const resetHooksCache = () => void (cache = undefined)
+onReset(resetHooksCache)

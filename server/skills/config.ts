@@ -7,7 +7,7 @@ import path from 'node:path'
 import type { CliDefinition } from '../../shared/clis.ts'
 import { SkillActivationConfig } from '../../shared/skills/activation.ts'
 import { expandHome } from '../cli/extras.ts'
-import { dataPath, writeJsonAtomic } from '../store.ts'
+import { dataPath, onReset, writeJsonAtomic } from '../store.ts'
 
 const FILE = () => dataPath('config/skill-activation.json')
 
@@ -39,10 +39,11 @@ export async function setProjectSkill(name: string, on: boolean) {
   cache = next
 }
 
-/** 测试用：换了数据目录后丢掉缓存 */
+/** 数据整份换掉（导入、还原备份）后丢掉缓存；测试换数据目录后也用它 */
 export function resetSkillActivationCache() {
   cache = null
 }
+onReset(resetSkillActivationCache)
 
 /** CLI 用户级技能目录（技能库按它读写）：定义里 skills.user 的第一个，走协议列技能的用 rpc.skillsDir */
 export const userSkillDir = (d: CliDefinition) => {
