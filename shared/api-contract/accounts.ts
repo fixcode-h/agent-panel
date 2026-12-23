@@ -28,8 +28,16 @@ const Login = z.looseObject({
   startedAt: z.number(),
 })
 const Ok = z.object({ ok: z.literal(true) })
+/** 页面手上的密钥只有末四位（shared/setting-fields/secrets.ts），服务端按 id 换成存着的那把 */
+const ApiId = { id: z.string().optional() }
 /** 读模型列表、测试连接要的那几项：地址、密钥、协议和认证头（名字只用在报错里） */
-const ApiTarget = ApiConfig.pick({ name: true, protocol: true, baseUrl: true, apiKey: true, authHeader: true })
+const ApiTarget = ApiConfig.pick({
+  name: true,
+  protocol: true,
+  baseUrl: true,
+  apiKey: true,
+  authHeader: true,
+}).extend(ApiId)
 const Name = z.object({ name: z.string().default('') })
 
 export const accountsContract = {
@@ -101,7 +109,7 @@ export const accountsContract = {
   apiBalance: endpoint({
     method: 'POST',
     path: '/accounts/api-balance',
-    body: ApiConfig.pick({ name: true, apiKey: true }),
+    body: ApiConfig.pick({ name: true, apiKey: true }).extend(ApiId),
     res: shaped<ApiBalance>(z.looseObject({ available: z.boolean(), rows: z.array(z.looseObject({})) })),
   }),
   /** 把某个 API 当前的设置写进正在用它的 CLI 配置文件，返回写了哪几个 */

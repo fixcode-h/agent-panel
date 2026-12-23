@@ -4,6 +4,7 @@ import { Check, Loader2, Plus, RefreshCw, ScanSearch } from 'lucide-react'
 import { getCli } from '@shared/clis'
 import { API_PROTOCOL_LABEL, sameApi, type ApiConfig, type DetectedApi } from '@shared/accounts'
 import { t } from '@shared/i18n'
+import { maskSecret } from '@shared/setting-fields/secrets'
 import { api } from '@/lib/api'
 import { cliColor } from '@/lib/cli-style'
 import { Button } from '@/components/ui/button'
@@ -52,8 +53,6 @@ export function toSaved(d: DetectedApi, apis: ApiConfig[]): ApiConfig {
   for (let i = 2; names.has(name); i++) name = `${d.api.name} (${i})`
   return { ...d.api, id: crypto.randomUUID().slice(0, 8), name: name.slice(0, 60) }
 }
-
-const mask = (k: string) => (k.length > 10 ? `${k.slice(0, 5)}…${k.slice(-4)}` : k ? '••••' : '')
 
 /**
  * 在本机 CLI 的配置里识别到的 API：一行一个，确认后才存进全局列表，已经在列表里的标出来，不会重复加、也不覆盖。
@@ -114,7 +113,8 @@ export function DetectedApis({
         </p>
       )}
       {shown.map((d) => {
-        const have = apis.find((a) => sameApi(a, d.api))
+        // 识别到的只带末四位；列表里可能有刚在这个窗口填的原文，遮成一样的再比
+        const have = apis.find((a) => sameApi({ ...a, apiKey: maskSecret(a.apiKey) }, d.api))
         return (
           <div key={`${d.cli}:${d.api.id}`} className="flex items-center gap-3 rounded-lg bg-field/40 px-3 py-2.5">
             <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: cliColor(d.cli) }} />
@@ -126,7 +126,7 @@ export function DetectedApis({
                 </span>
               </span>
               <span className="truncate font-mono text-caption text-muted" title={d.api.baseUrl}>
-                {[d.api.baseUrl || t('默认地址'), mask(d.api.apiKey) || t('没有密钥')].join(' · ')}
+                {[d.api.baseUrl || t('默认地址'), d.api.apiKey || t('没有密钥')].join(' · ')}
                 {d.api.models.length ? ` · ${t('{n} 个模型', { n: d.api.models.length })}` : ''}
               </span>
               <span className="truncate text-caption text-subtle" title={d.source}>

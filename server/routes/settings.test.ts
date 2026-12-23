@@ -114,3 +114,82 @@ test('存好后通知开着的页面；内容没变不通知', async () => {
   assert.deepEqual((await page.next('changed'))?.data, { type: 'changed', what: 'settings' })
   await page.close()
 })
+
+test('密钥只回末四位：改别的项、整份存回去、改名都不丢；填新的才换，清空就是清空', async () => {
+  const key = 'relay-key-for-test-9f31'
+  const token = 'gateway-token-for-test-77aa'
+  const other = 'replaced-elsewhere-0000'
+  await send('PATCH', {
+    apis: [
+      { id: 'r1', name: '中转', baseUrl: 'https://relay.example/v1', apiKey: key, models: ['m'] },
+      { id: 'r2', name: '备用', apiKey: 'short' },
+    ],
+    clis: {
+      codex: {
+        env: [
+          { key: 'MY_AUTH_TOKEN', value: token },
+          { key: 'HTTPS_PROXY', value: `http://u:${'login-word'}@proxy.example:7890` },
+          { key: 'NO_PROXY', value: 'localhost' },
+          { key: 'MAX_OUTPUT_TOKENS', value: '32000' },
+        ],
+      },
+    },
+  })
+  const got = (await send('GET')).body
+  assert.deepEqual(
+    got.apis.map((a) => a.apiKey),
+    ['••••9f31', '••••'],
+  )
+  // 不是密钥的变量照常给原文，用户要看着改
+  assert.deepEqual(
+    got.clis.codex.env.map((e) => e.value),
+    ['••••77aa', '••••7890', 'localhost', '32000'],
+  )
+  assert.doesNotMatch(JSON.stringify(got), /for-test|login-word|short/)
+
+  const secrets = () => {
+    const s = onDisk() as Settings
+    return [...s.apis.map((a) => a.apiKey), ...s.clis.codex.env.map((e) => e.value)]
+  }
+  const kept = secrets()
+  assert.deepEqual(kept.slice(0, 3), [key, 'short', token], '文件里还是原文')
+  // 改 API 的别的字段（列表整个提交，密钥是遮过的）、旧页面整份存回去、变量改名
+  const renamed = got.apis.map((a) => ({ ...a, name: `${a.name} 改名` }))
+  const r = await send('PATCH', { apis: renamed })
+  assert.doesNotMatch(JSON.stringify(r.body), /for-test|login-word|short/, '存好后回的也是遮过的')
+  assert.deepEqual(secrets(), kept)
+  await send('PUT', { ...got, userName: '整份' })
+  assert.deepEqual(secrets(), kept)
+  const env = got.clis.codex.env.map((e) => (e.key === 'MY_AUTH_TOKEN' ? { ...e, key: 'OTHER_TOKEN' } : e))
+  await send('PATCH', { clis: { codex: { env } } })
+  assert.deepEqual(secrets(), kept)
+  // 别的标签页刚换过密钥，这一页手上还是旧的末四位：以存着的为准
+  await send('PATCH', { apis: [{ ...got.apis[0], apiKey: other }, got.apis[1]] })
+  await send('PATCH', { apis: renamed })
+  assert.equal(onDisk().apis[0].apiKey, other)
+  await send('PATCH', { apis: [{ ...got.apis[0], apiKey: '' }, got.apis[1]] })
+  assert.equal(onDisk().apis[0].apiKey, '')
+  // 对不上任何一把（新加的一条带着遮过的密钥）：报错说清楚，什么都不存
+  const before = onDisk()
+  const bad = await send('PATCH', { apis: [{ id: 'nope', name: '抄来的', apiKey: '••••1234' }] })
+  assert.equal(bad.status, 400)
+  assert.match(bad.body.error, /抄来的[\s\S]*重新填/)
+  assert.deepEqual(onDisk(), before)
+})
+
+test('识别到的 API 也只给末四位：存进来时换成本机配置里的原文，还没存就能拿来测试连接', async () => {
+  const { accountsApi } = await import('../accounts.ts')
+  const key = 'detected-key-for-test-5b2e'
+  Object.assign(process.env, { OPENAI_BASE_URL: 'https://found.example/v1', OPENAI_API_KEY: key })
+  const list = (await (await accountsApi().request('/detected-apis')).json()) as {
+    cli: string
+    api: { name: string }
+  }[]
+  assert.doesNotMatch(JSON.stringify(list), /for-test/)
+  const found = list.find((d) => d.cli === 'codex')!.api
+  const add = { ...found, id: 'new1', name: '识别到的' }
+  const { storedKey } = await import('../secrets/settings.ts')
+  assert.equal(((await storedKey(add as never)) as { apiKey: string }).apiKey, key)
+  assert.equal((await send('PATCH', { apis: [add] })).status, 200)
+  assert.equal(onDisk().apis[0].apiKey, key)
+})

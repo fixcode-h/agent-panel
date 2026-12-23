@@ -4,6 +4,7 @@ import { ApiConfig, apiForProtocol, apiProtocols, type ApiProtocol } from '../..
 import { apiBaseUrl } from '../../shared/cli/api-vendors.ts'
 import { t } from '../../shared/i18n.ts'
 import { probeRequest } from '../accounts.ts'
+import { storedKey } from '../secrets/settings.ts'
 import { hasContent, largePrompt, type SpeedRow } from '../../shared/cli/api-speed.ts'
 
 /**
@@ -96,7 +97,7 @@ export function apiSpeedApi() {
     const p = z.object({ api: ApiConfig, model: z.string().trim().default('') }).safeParse(await c.req.json())
     if (!p.success) return c.json({ error: z.prettifyError(p.error) }, 400)
     try {
-      return c.json({ rows: await speedTestApi(p.data.api, p.data.model) })
+      return c.json({ rows: await speedTestApi(await storedKey(p.data.api), p.data.model) })
     } catch (e) {
       return c.json({ error: (e as Error).message }, 400)
     }
