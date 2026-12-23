@@ -38,6 +38,7 @@ import { memorySource, sampleIntervalMs } from './memory.ts'
 import { tasksApi } from './tasks/index.ts'
 import { schedulesApi } from './schedules/schedules.ts'
 import { cleanupDisabledPlugins, initPlugins } from './plugins/index.ts'
+import { skipLegacyMove } from './skills/store-move.ts'
 import { configurePluginTasks } from './plugins/plugin-tasks.ts'
 import { bridgePaired, bundledExtensionVersion, PAIRING_HEADER } from './bridge.ts'
 import { docsApi } from './docs/index.ts'
@@ -155,6 +156,7 @@ const freshInstall = !hasUserData(DATA_DIR)
   }
   if (m.ran.length) log.info('server', '数据迁移完成', { from: m.from, to: m.to, ran: m.ran.join(', ') })
 }
+if (freshInstall) await skipLegacyMove()
 // 删掉的角色该转到哪个：要在读工作流、对话之前装上，读出来的旧引用才会被改写
 loadAgentAliases()
 // 上次面板被强杀（taskkill /F、崩溃）时来不及停的 CLI：按登记文件 + 命令行特征清理，

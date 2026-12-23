@@ -6,7 +6,8 @@
  * - 和面板装进去的一模一样（和这一版一样，或者和安装记录的指纹一样）：从 ~/.agents/skills 删掉；
  * - 用户改过的：那是用户的内容，原样留着，日志里写一笔（「整理 Agent 目录」里能看到、能移走）；
  * - 用户点「装到 Agent」装给 Codex 的（账上有）：也在这个目录里，不是旧版本留下的，不动。
- * 「部署」放在 ~/.agents/skills/<分类>/<名字> 的由「整理 Agent 目录」处理。下线技能的旧副本照旧按指纹清（retireBundled）
+ * 「部署」放在 ~/.agents/skills/<分类>/<名字> 的由「整理 Agent 目录」处理。下线技能的旧副本照旧按指纹清（retireBundled）。
+ * 新装的数据目录不清（skipLegacyMove）：账是空的，那里有的是谁放的说不清
  */
 import { existsSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -26,6 +27,12 @@ async function untouched(e: Entry, dir: string) {
   if (same) return true
   return untouchedHash(e.name, treeHash(found))
 }
+
+/**
+ * 新装的数据目录：没有更早的版本用过它，直接记成清过了。同一台电脑换成空的数据目录时，用户以前点「装到 Agent」装给 Codex 的
+ * 也在那个目录里，这时账还是空的（导入自己的备份才接回来，installsStillHere），照清就把用户装的删了，导入时也对不上
+ */
+export const skipLegacyMove = () => writeJsonAtomic(MARK(), { at: new Date().toISOString(), moved: [], kept: [] })
 
 export async function moveFromLegacyRoot(list: Entry[]) {
   if (existsSync(MARK())) return

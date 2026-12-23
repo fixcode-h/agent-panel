@@ -10,7 +10,7 @@
 ## 职责
 
 随 Agent 面板一起发布的技能。2026-12-16 起（ADR 0104）**原地读随包的那份，不再往别处复制**：出包后解在 `<安装目录>/resources/<版本>/skills/<分类>/<名字>/`（`server/paths/resources.ts`，安装目录写不了时在数据目录 `cache/resources/`），从源码运行时直接读仓库的 `skills/`；插件带的技能读插件包里的目录。每个技能的目录在 `Entry.dir`，只读。
-以前复制到数据目录 `bundled-skills/` 的那份启动时清掉（`server/skills/old-store.ts`：没改过的删掉，改过的进回收站并提示一次）；更早装在 `~/.agents/skills/<名字>` 的旧副本由 `server/skills/store-move.ts` 清一次（没改过的删掉，改过的原样留着）。这些清理由 `server/skills/sync.ts` 在启动和插件变动后排队跑。
+以前复制到数据目录 `bundled-skills/` 的那份启动时清掉（`server/skills/old-store.ts`：没改过的删掉，改过的进回收站并提示一次）；更早装在 `~/.agents/skills/<名字>` 的旧副本由 `server/skills/store-move.ts` 清一次（没改过的删掉，改过的原样留着；新装的数据目录不清：换成空数据目录时账是空的，那里可能有用户以前点「安装到 Agent」装给 Codex 的）。这些清理由 `server/skills/sync.ts` 在启动和插件变动后排队跑。
 **面板不往 Agent 自己的目录写技能**，只有用户在技能详情里点「安装到 Agent…」才装一份出去（见下面「装到 Agent」）。
 
 ## 技能由面板推送（2026-11-26，ADR 0083）

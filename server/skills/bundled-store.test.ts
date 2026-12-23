@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -16,7 +16,7 @@ for (const k of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PI_CODING_AGENT_DIR']) dele
 
 const { entries, legacySharedRoot, listBundled, oldBundledStore } = await import('../bundled-skills.ts')
 const { recordInstalled, treeHash } = await import('./installed-record.ts')
-const { moveFromLegacyRoot } = await import('./store-move.ts')
+const { moveFromLegacyRoot, skipLegacyMove } = await import('./store-move.ts')
 const { adoptInstall } = await import('./agent-install.ts')
 const { cleanupOldStore } = await import('./old-store.ts')
 const { cleanupReport, cleanupSeen } = await import('../cli/outside-cleanup.ts')
@@ -46,6 +46,16 @@ const outside = () =>
     .filter((e) => e.isFile())
     .map((e) => path.relative(home, path.join(e.parentPath, e.name)).split(path.sep).join('/'))
     .filter((p) => !p.startsWith('data/'))
+
+test('新装的数据目录不清 ~/.agents/skills：换空目录之前装给 Codex 的还在那里，账是空的、认不出来', async () => {
+  const legacy = legacySharedRoot()
+  await put(legacy, 'grilling')
+  await skipLegacyMove()
+  await moveFromLegacyRoot(await entries())
+  assert.ok(existsSync(path.join(legacy, 'grilling/SKILL.md')))
+  rmSync(legacy, { recursive: true })
+  rmSync(dataPath('config/bundled-skills-moved.json'))
+})
 
 test('~/.agents/skills 里以前装的：没改过的删掉、改过的原样留着，只清一次', async () => {
   const all = await entries()
