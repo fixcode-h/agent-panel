@@ -10,6 +10,7 @@ import path from 'node:path'
 import { gitRun } from '../exec/git.ts'
 import { p4Runner, parseZtag, type P4Run } from '../p4-split.ts'
 import { p4Esc, p4Tree } from './p4-path.ts'
+import { p4Why } from './p4-why.ts'
 import { p4DiffStat } from './change-stat.ts'
 import { detectVcs } from './detect.ts'
 
@@ -60,11 +61,14 @@ export async function vcsStatus(i: VcsStatusInput): Promise<VcsStatusReport> {
   const want = i.files?.length ? i.files.map((f) => rel(i.root, f)) : i.changes.map((c) => rel(i.root, c.path))
   if (vcs === 'p4') return p4Status(i, want)
   if (vcs === 'git') return gitStatus(i, want)
-  const rows = i.changes
+  return { vcs: 'none', rows: recorded(i, want), note: '这个目录不是 Git / P4 工作区：只列出面板记下的改动。' }
+}
+
+/** 面板自己记下的改动：版本管理问不到时只有这些 */
+const recorded = (i: VcsStatusInput, want: string[]): VcsFileRow[] =>
+  i.changes
     .filter((c) => want.includes(rel(i.root, c.path)))
     .map((c) => ({ file: rel(i.root, c.path), add: c.add, del: c.del }))
-  return { vcs: 'none', rows, note: '这个目录不是 Git / P4 工作区：只列出面板记下的改动。' }
-}
 
 async function p4Status(i: VcsStatusInput, want: string[]): Promise<VcsStatusReport> {
   const run = i.p4 ?? p4Runner(i.root)
@@ -78,8 +82,14 @@ async function p4Status(i: VcsStatusInput, want: string[]): Promise<VcsStatusRep
     p4DiffStat(i.root, run).catch(() => null),
   ])
   const recs = [...parseZtag(named?.out ?? ''), ...parseZtag(opened?.out ?? '')].filter((r) => r.clientFile)
-  if (!recs.length && (named?.err || opened?.err) && !want.length)
-    return { vcs: 'p4', rows: [], note: `问 P4 失败：${(named?.err || opened?.err || '').split('\n')[0]}` }
+  const why = recs.length ? '' : p4Why(named?.err ?? '') || p4Why(opened?.err ?? '')
+  // 没问到不等于不在库里：只列面板记下的改动，写明落没落后不知道
+  if (why)
+    return {
+      vcs: 'p4',
+      rows: recorded(i, want),
+      note: `问 P4 失败：${why}。${want.length ? '上面只是面板记下的改动，不知道有没有落后、别人开没开着。' : ''}`,
+    }
   const byFile = new Map<string, VcsFileRow>()
   for (const r of recs) {
     const file = rel(i.root, r.clientFile)

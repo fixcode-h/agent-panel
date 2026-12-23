@@ -50,7 +50,8 @@ export async function trackedFiles(root: string, vcs: string): Promise<string[] 
     return r.stdout.toString('utf8').split('\0').filter(Boolean)
   }
   if (vcs === 'p4') {
-    const r = await p4Runner(root)(['-F', '%path%', 'have', '...'])
+    // -F 要和 -ztag 一起：不带时 p4 一行都不输出、退出码还是 0，索引就成了空的（2026-12-23）
+    const r = await p4Runner(root)(['-ztag', '-F', '%path%', 'have', '...'])
     if (!r.ok) return undefined
     const base = path.resolve(root)
     return r.out

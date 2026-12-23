@@ -11,6 +11,7 @@ import {
 } from '../../shared/vcs/pending.ts'
 import { p4Runner, parseZtag, type P4Run } from '../p4-split.ts'
 import { p4Tree } from './p4-path.ts'
+import { p4Why } from './p4-why.ts'
 
 /** 没法合并的文件类型（p4 的 headType）：和 ./status.ts、./p4-plan.ts 同一条规则 */
 const UNMERGEABLE = /binary|apple|resource/i
@@ -27,15 +28,15 @@ export async function p4Pending(dir: string, root: string, run: P4Run = p4Runner
       vcs: 'p4',
       root,
       groups: [],
-      note: `问 P4 失败：${(info.err || '找不到这个目录对应的 client').split('\n')[0]}`,
+      note: `问 P4 失败：${p4Why(info.err) || '找不到这个目录对应的 client'}`,
     }
   const [st, ch] = await Promise.all([
     run(['-ztag', 'fstat', '-Ro', '-T', FIELDS, p4Tree(dir)]),
     run(['-ztag', 'changes', '-s', 'pending', '-l', '-c', client]),
   ])
-  // 目录下没有打开的文件时 fstat 回「file(s) not opened on this client」并非零退出：当成空，不报错
-  if (!st.ok && st.err && !/not opened|no such file/i.test(st.err))
-    return { vcs: 'p4', root, label: client, groups: [], note: `问 P4 失败：${st.err.split('\n')[0]}` }
+  // 目录下没有打开的文件时 fstat 在 stderr 说「file(s) not opened on this client」：当成空，不报错
+  const why = p4Why(st.err)
+  if (!st.ok && why) return { vcs: 'p4', root, label: client, groups: [], note: `问 P4 失败：${why}` }
   const descs = new Map<string, { desc: string; shelved: boolean }>()
   for (const c of parseZtag(ch.out))
     if (c.change) descs.set(c.change, { desc: (c.desc ?? '').trim(), shelved: 'shelved' in c })
