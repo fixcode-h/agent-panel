@@ -1,0 +1,80 @@
+/** 本机 frpc 第一次启动要先下载：下载源换成本机的假服务，包里是假的 frpc */
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { resolveSources, toSettingList } from '../../../shared/github-sources/registry.ts'
+import { FRP_SHA256, frpAsset } from '../../../shared/tools/frp/config.ts'
+
+const data = await mkdtemp(path.join(os.tmpdir(), 'agent-panel-frpc-'))
+process.env.AGENT_PANEL_DATA = data
+const { restartFrpc, stopFrpc } = await import('./frpc.ts')
+const { binPath } = await import('./packages.ts')
+const { overview } = await import('./state.ts')
+const { patchConfig } = await import('./store.ts')
+const { saveSettings, getSettings } = await import('../../settings.ts')
+after(() => rm(data, { recursive: true, force: true }))
+
+const until = async (ok: () => boolean | Promise<boolean>) => {
+  while (!(await ok())) await new Promise((r) => setTimeout(r, 20))
+}
+
+test(
+  '第一次启动：下载时有百分比、点停止马上停；再启动能接着下完并连上',
+  {
+    skip: process.platform === 'win32',
+    timeout: 30_000,
+  },
+  async () => {
+    const asset = frpAsset(process.platform, process.arch)!
+    const src = path.join(data, 'src', asset.dir)
+    await mkdir(src, { recursive: true })
+    for (const n of ['frpc', 'frps']) {
+      await writeFile(path.join(src, n), '#!/bin/bash\necho "login to server success"\nexec sleep 60\n')
+      await chmod(path.join(src, n), 0o755)
+    }
+    execFileSync('tar', ['-czf', path.join(data, asset.name), '-C', path.dirname(src), asset.dir])
+    const pkg = await readFile(path.join(data, asset.name))
+    const official = FRP_SHA256[asset.name]
+    FRP_SHA256[asset.name] = createHash('sha256').update(pkg).digest('hex')
+    let hold = true
+    const server = createServer((req, res) => {
+      res.writeHead(200, { 'Content-Length': pkg.length })
+      // 探测大小的请求照常回；取内容的先给一半就停住
+      if (!hold || req.headers.range) return res.end(pkg)
+      res.write(pkg.subarray(0, pkg.length / 2))
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    try {
+      // 只留本机这一个来源，不去碰真的 GitHub
+      const off = toSettingList(resolveSources([]).map((s) => ({ ...s, enabled: false })))
+      const prefix = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+      await saveSettings({ ...(await getSettings()), githubSources: [{ id: 'mirror', enabled: true, prefix }, ...off] })
+      await patchConfig((c) => (c.host = '127.0.0.1'))
+
+      void restartFrpc()
+      await until(async () => (await overview()).frpc.percent! > 0)
+      assert.equal((await overview()).frpc.state, 'starting')
+      await stopFrpc()
+      const o = await overview()
+      assert.deepEqual([o.frpc.state, o.frpc.error, o.frpc.percent], ['off', '', undefined])
+
+      hold = false
+      await restartFrpc()
+      await until(async () => (await overview()).frpc.state === 'running')
+      // 一个包里的两个都留下，部署时不用再下一次
+      assert.ok(existsSync(binPath('frps', process.platform, process.arch)))
+    } finally {
+      await stopFrpc()
+      FRP_SHA256[asset.name] = official
+      server.closeAllConnections()
+      server.close()
+    }
+  },
+)

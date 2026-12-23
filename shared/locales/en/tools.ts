@@ -3,6 +3,10 @@ export const EN_TOOLS: Record<string, string> = {
   小工具: 'Tools',
   搜索工具: 'Search tools',
   '没有符合的工具。': 'No matching tools.',
+  '配置文件坏了，已备份到 {path}。现在用的是空配置，要重新设置一遍。':
+    'The settings file was corrupted and has been backed up to {path}. The tool is using empty settings now, so set it up again.',
+  '配置文件坏了，也没能备份（可能被别的程序占着）：{path}。处理好之前改动存不进去。':
+    'The settings file is corrupted and could not be backed up (another program may be using it): {path}. Changes cannot be saved until this is fixed.',
   'GitHub 加速下载': 'GitHub accelerated download',
   'GitHub 地址': 'GitHub address',
   下载来源: 'Download source',

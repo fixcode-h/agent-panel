@@ -267,11 +267,19 @@ export const UI_SHARD_COVERS = {
   // 弹窗调整大小：只登记专门承载这套逻辑的两个文件；modal.tsx / dialog.tsx 是所有页面都用的
   // 公共外壳，不登记在这里（changed-tests 映射不到会提示跑全量界面检查，宁可多跑）
   '12-modal-resize': ['web/src/lib/modal-size.ts', 'web/src/components/ui/modal-resize.tsx'],
-  // 三个小工具共用外框（frame/）：改它三片都跑
+  // 几个小工具共用外框（frame/）：改它这几片都跑
   '14-frp': [
     'web/src/components/tools/frp/',
     'web/src/components/tools/frame/',
     'web/src/components/ui/link-chain.tsx',
+  ],
+  // 假云服务器：配置坏了、重启失败、部署卡住取消、下载 frpc 时停止
+  '14b-frp-server': [
+    'web/src/components/tools/frp/',
+    'web/src/components/tools/frame/',
+    'server/tools/frp/',
+    'server/tools/config-file.ts',
+    'shared/tools/frp/',
   ],
   '15-baidu-pan': ['web/src/components/tools/baidu-pan/', 'web/src/components/tools/frame/'],
   '16-tools': [

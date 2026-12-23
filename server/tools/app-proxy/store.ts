@@ -11,12 +11,24 @@ import { z } from 'zod'
 import { AppProxyConfig, AppProxyNode } from '../../../shared/tools/app-proxy/schema.ts'
 import { getSecret, setSecret } from '../../secrets/store.ts'
 import { DATA_DIR, writeJsonAtomic } from '../../store.ts'
+import { toolConfig } from '../config-file.ts'
 
 export const APP_PROXY_DIR = path.join(DATA_DIR, 'app-proxy')
 /** 内核的工作目录：节点文件必须在它下面，内核才肯读 */
 export const KERNEL_DIR = path.join(APP_PROXY_DIR, 'kernel')
-const FILE = path.join(APP_PROXY_DIR, 'config.json')
 const NS = 'tool:app-proxy'
+
+/** 文件坏了当成空名单，让用户重新加；接管组件那边的名单还在，程序仍然断着网，不会悄悄直连（actions.ts 的 applyCapture） */
+const config = toolConfig({
+  file: path.join(APP_PROXY_DIR, 'config.json'),
+  schema: AppProxyConfig,
+  scope: 'app-proxy',
+  initial: () => AppProxyConfig.parse({}),
+})
+export const loadConfig = config.load
+/** 改配置：拿到一份副本改，校验过再存。返回新的配置 */
+export const patchConfig = config.patch
+export const configNotice = config.notice
 
 export const subUrlKey = (id: string) => `sub:${id}`
 export const passwordKey = (id: string) => `password:${id}`
@@ -24,43 +36,6 @@ export const secret = (k: string) => getSecret(NS, k)
 export const putSecret = (k: string, v: string) => setSecret(NS, k, v)
 
 export const newId = () => randomBytes(4).toString('hex')
-
-// 模块状态：缓存，丢了从文件读回
-let cached: AppProxyConfig | undefined
-
-export async function loadConfig(): Promise<AppProxyConfig> {
-  if (cached) return cached
-  const raw = await readFile(FILE, 'utf8').catch(() => '')
-  let data: unknown = {}
-  try {
-    data = raw ? JSON.parse(raw) : {}
-  } catch {
-    // 文件写坏了（断电）：当成空名单，让用户重新加；接管组件那边的名单还在，程序仍然断着网，不会悄悄直连
-    data = {}
-  }
-  const p = AppProxyConfig.safeParse(data)
-  cached = p.success ? p.data : AppProxyConfig.parse({})
-  return cached
-}
-
-// 模块状态：排队，同时两次改动读改写会丢一次
-let queue: Promise<unknown> = Promise.resolve()
-
-/** 改配置：拿到一份副本改，校验过再存。返回新的配置 */
-export function patchConfig(fn: (c: AppProxyConfig) => void): Promise<AppProxyConfig> {
-  const run = async () => {
-    const next = structuredClone(await loadConfig())
-    fn(next)
-    const ok = AppProxyConfig.parse(next)
-    await mkdir(APP_PROXY_DIR, { recursive: true })
-    await writeJsonAtomic(FILE, ok, false, 0o600)
-    cached = ok
-    return ok
-  }
-  const p = queue.then(run, run)
-  queue = p.catch(() => {})
-  return p
-}
 
 /** 节点文件相对内核工作目录的路径 */
 export const subFile = (id: string) => `./subs/${id}.yaml`

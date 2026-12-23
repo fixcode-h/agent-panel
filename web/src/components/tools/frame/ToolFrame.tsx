@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react'
+import { CircleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ToolDef } from '../registry'
 
@@ -13,12 +14,15 @@ export const ToolCtx = createContext<ToolDef | null>(null)
  */
 export function ToolFrame({
   status,
+  notice,
   actions,
   className,
   children,
 }: {
   /** 名字右边的状态胶囊 */
   status?: ReactNode
+  /** 标题条下面整宽的一条红字：配置文件坏了这种整页都受影响的事（各工具概览里的 configNotice） */
+  notice?: string
   /** 标题条右端的按钮 */
   actions?: ReactNode
   className?: string
@@ -45,6 +49,17 @@ export function ToolFrame({
         )}
         {actions && <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </header>
+      {notice && (
+        <div
+          className="flex shrink-0 items-start gap-3 border-b bg-danger/8 px-4 py-2.5 text-danger md:px-5"
+          role="alert"
+          data-tool-notice
+        >
+          <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          {/* 里面有备份文件的路径：整段都能选中复制，放不下就在路径中间折行 */}
+          <p className="min-w-0 text-body break-words whitespace-pre-line select-text">{notice}</p>
+        </div>
+      )}
       <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', className)}>{children}</div>
     </main>
   )

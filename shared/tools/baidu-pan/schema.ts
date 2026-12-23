@@ -100,6 +100,8 @@ export const PanOverview = z.object({
   account: PanAccount,
   jobs: z.array(PanJob),
   settings: PanSettings,
+  /** 存任务和设置的文件坏了、已经挪去备份：给用户看的一句话；没坏是空串 */
+  configNotice: z.string(),
   defaultDir: z.string(),
   /** 现在在不在「夜里下」的时段里 */
   nightNow: z.boolean(),

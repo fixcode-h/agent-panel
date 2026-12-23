@@ -23,10 +23,10 @@ import {
   type ProxyStatus,
 } from '../../../shared/tools/app-proxy/schema.ts'
 import { log } from '../../log.ts'
-import { signalPages } from '../../page-events.ts'
 import { writeJsonAtomic } from '../../store.ts'
+import { overviewPusher } from '../overview-push.ts'
 import { kernelReady } from './packages.ts'
-import { APP_PROXY_DIR, loadConfig, readNodes } from './store.ts'
+import { APP_PROXY_DIR, configNotice, loadConfig, readNodes } from './store.ts'
 
 const HOUR = 3_600_000
 
@@ -237,39 +237,38 @@ function proxyStatus(r: ProxyRuntime, enabled: boolean): ProxyStatus {
 
 export async function overview(): Promise<AppProxyOverview> {
   const config = await loadConfig()
-  refreshPrograms(config)
   const nodes: Record<string, AppProxyNode[]> = {}
   for (const p of config.proxies) {
     if (p.kind !== 'sub') continue
     const ms = rt.delays.get(p.id) ?? {}
     nodes[p.id] = (await readNodes(p.id)).map((n) => ({ ...n, ms: ms[n.name] }))
   }
+  const list = await loadEvents()
+  // 要等的都等完了，下面取的内存状态是同一刻的
+  refreshPrograms(config)
+  const broken = configNotice()
   return {
     config,
+    // 没装接管组件时没有谁在拦
+    configNotice:
+      broken && rt.capture.state !== 'missing' ? `${broken}\n${t('原来名单里的程序在重新设置之前一直断网。')}` : broken,
     capture: rt.capture,
     kernel: { name: 'mihomo', version: MIHOMO_VERSION, ready: kernelReady(), ...rt.kernel },
     programs: Object.fromEntries(rt.programs),
     files: Object.fromEntries(rt.files),
     proxies: Object.fromEntries(config.proxies.map((p) => [p.id, proxyStatus(proxyRt(p.id), p.enabled)])),
     nodes,
-    events: (await loadEvents()).slice(0, 200),
+    events: list.slice(0, 200),
     job,
     localProxies: rt.localProxies,
     busy: [...rt.busy],
   }
 }
 
-let pushTimer: NodeJS.Timeout | undefined // 模块状态：会话，合并推送的定时器
 /** 推给打开着的页面：状态变化 60 毫秒内合成一次，下载进度这类高频的 400 毫秒 */
-export function push(now = true) {
-  if (pushTimer && !now) return
-  clearTimeout(pushTimer)
-  pushTimer = setTimeout(
-    () => {
-      pushTimer = undefined
-      void overview().then((o) => signalPages({ type: 'app-proxy', overview: o }))
-    },
-    now ? 60 : 400,
-  )
-  pushTimer.unref?.()
-}
+export const push = overviewPusher({
+  scope: 'app-proxy',
+  make: async () => ({ type: 'app-proxy', overview: await overview() }),
+  soonMs: 60,
+  slowMs: 400,
+})

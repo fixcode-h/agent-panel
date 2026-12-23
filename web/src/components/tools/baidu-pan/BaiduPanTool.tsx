@@ -52,6 +52,7 @@ export function BaiduPanTool() {
   const saveTo = dir ?? data.settings.dir
   return (
     <ToolFrame
+      notice={data.configNotice}
       actions={
         <Button variant="ghost" size="sm" onClick={() => setSpeed(true)}>
           <Gauge className="h-4 w-4" />

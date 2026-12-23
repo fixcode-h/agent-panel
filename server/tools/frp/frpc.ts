@@ -20,14 +20,14 @@ import {
 import { childEnv, runProcess } from '../../exec/process.ts'
 import { log } from '../../log.ts'
 import { writeTextAtomic } from '../../store.ts'
-import { BIN_DIR, ensureBinary } from './packages.ts'
+import { BIN_DIR, ensureBinary, localFrpc } from './packages.ts'
 import { frpc, push } from './state.ts'
 import { FRP_DIR, ensureToken, loadConfig } from './store.ts'
 
 const CONFIG_FILE = path.join(FRP_DIR, 'frpc.toml')
 const BACKOFF = [2000, 5000, 10_000, 30_000]
 
-// 模块状态：会话，正在跑的 frpc 的停止开关；面板退出时进程由 killAllProcesses 统一结束
+// 模块状态：会话，正在跑（或正在下载、马上要跑）的 frpc 的停止开关；面板退出时进程由 killAllProcesses 统一结束
 let abort: AbortController | null = null
 // 模块状态：会话，连续意外退出的次数，连上后清零
 let crashes = 0
@@ -48,7 +48,7 @@ function setState(state: typeof frpc.state, error = '') {
   push()
 }
 
-async function stopNow() {
+function stopNow() {
   clearTimeout(retryTimer)
   retryTimer = undefined
   const a = abort
@@ -65,27 +65,51 @@ function quarantineHint(bin: string, silent: boolean) {
   )
 }
 
-async function startNow() {
-  await stopNow()
-  const c = await loadConfig()
-  const err = configError(c)
-  if (err) return setState('error', err)
-  setState('starting')
-  frpc.mappings = {}
-  let bin: string
+/** 本机没有 frpc 时先下载；ac 是这次启动的停止开关，下载中途也停得下来 */
+async function download(ac: AbortController) {
+  const percent = (n: number) => {
+    // 停掉以后还在路上的进度不写回去
+    if (abort !== ac) return
+    frpc.percent = n
+    push(false)
+  }
+  if (!existsSync(localFrpc())) percent(-1)
   try {
-    bin = await ensureBinary('frpc', process.platform, process.arch, {
-      onPercent: () => {},
+    return await ensureBinary('frpc', process.platform, process.arch, {
+      signal: ac.signal,
+      onPercent: percent,
       onSource: (label) => addLog(t('下载 frpc：{source}', { source: label })),
     })
+  } finally {
+    frpc.percent = undefined
+  }
+}
+
+/** began：状态已经变成「正在连」，后面可能还要下载好几分钟 */
+async function startNow(began: () => void) {
+  stopNow()
+  const err = configError(await loadConfig())
+  if (err) return setState('error', err)
+  const ac = new AbortController()
+  abort = ac
+  frpc.mappings = {}
+  setState('starting')
+  began()
+  let bin: string
+  try {
+    bin = await download(ac)
   } catch (e) {
+    // 下载时点了停止：状态由停止那边写
+    if (abort !== ac) return
+    abort = null
     return setState('error', t('下载 frpc 失败：{msg}', { msg: (e as Error).message }))
   }
+  // 下完再读：下载的几分钟里改过的参数也要用上
+  const c = await loadConfig()
   await mkdir(FRP_DIR, { recursive: true })
   await writeTextAtomic(CONFIG_FILE, frpcConfig(c), 0o600)
   const token = await ensureToken()
-  const ac = new AbortController()
-  abort = ac
+  if (abort !== ac) return
   let output = false
   let fatal = ''
   log.info('frp', '启动 frpc', { server: c.host, mappings: c.mappings.filter((m) => m.enabled).length })
@@ -146,16 +170,34 @@ function serial(fn: () => Promise<unknown>) {
   return p
 }
 
-/** 按当前配置（重新）起 frpc */
-export const restartFrpc = () => serial(startNow)
+/**
+ * 按当前配置（重新）起 frpc：开始连（或开始下载）就返回，后面的进度、出错都写在 frpc 状态上推给页面。
+ * 页面等接口时按钮都是灰的，等到下完才返回的话这几分钟里点不了「停止」
+ */
+export function restartFrpc() {
+  return new Promise<void>((began) => {
+    // 正在下载：不用再排一次，下完才读配置，改过的参数都带得上
+    if (abort && frpc.percent !== undefined) return began()
+    void serial(() => startNow(began))
+      .catch((e: Error) => {
+        log.warn('frp', '启动 frpc 失败', { error: e.message })
+        stopNow()
+        setState('error', e.message)
+      })
+      .finally(began)
+  })
+}
 
-export const stopFrpc = () =>
-  serial(async () => {
+export function stopFrpc() {
+  // 先停再排队：正在下载时排在它后面要等它下完
+  stopNow()
+  return serial(async () => {
     crashes = 0
-    await stopNow()
+    stopNow()
     frpc.mappings = {}
     setState('off')
   })
+}
 
 /**
  * 面板启动时：开着「面板打开时自动连」就连上。不看面板有没有记下部署过——服务器可能是别处装的、

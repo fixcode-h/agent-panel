@@ -198,6 +198,7 @@ export const EN_APP_PROXY: Record<string, string> = {
   接管组件运行中: 'Redirector running',
   接管组件停着: 'Redirector stopped',
   接管组件已装好: 'Redirector installed',
+  '原来名单里的程序在重新设置之前一直断网。': 'Programs from the old list stay offline until you set this up again.',
   接管组件正在启动: 'Redirector starting',
   接管组件出错了: 'Redirector error',
   接管组件没装: 'Redirector not installed',
