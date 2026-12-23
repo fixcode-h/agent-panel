@@ -313,12 +313,18 @@ test('续接只发增量：改动清单变了只重发「本轮该跑的测试�
   h.prewarm = true
   h.prompt = '（预热）'
   delete h.task.promptSent
+  // 停着的时候收到的内容（收件箱）：预热那一刻还没有用户的消息，不取；同一次执行里等来用户的消息时
+  // 标记仍是「预热」（server/exec/real-turn.ts 是定值），那时要取，否则预热过的 CLI 一直看不到它
+  let box = [{ title: '后台命令', text: '测试全过', held: true }]
+  h.takeInbox = () => box.splice(0)
   await runConversationTurn(h, 'exec')
-  h.prewarm = false
   const warm = calls[5]
   assert.match(warm.prompt, /## 计划怎么维护/)
+  assert.doesNotMatch(warm.prompt, /测试全过/)
+  assert.equal(box.length, 1, '预热没取走')
   const first = await warm.nextPrompt!('预热后的第一句')
   assert.match(first, /^## 用户这次的消息\n预热后的第一句/)
+  assert.match(first, /## 停着的时候收到的\n[\s\S]*- 后台命令：测试全过/)
   assert.doesNotMatch(first, /## 计划怎么维护/)
   assert.ok(sentOf(h)?.exec, '预热的会话记下了已发的段落')
 })

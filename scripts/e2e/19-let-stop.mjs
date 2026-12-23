@@ -9,11 +9,11 @@ import assert from 'node:assert/strict'
 import { runShard } from './harness.mjs'
 
 await runShard('停就是停', async (api) => {
-  const { call, sleep, waitFor, calls, step, setupBase } = api
+  const { call, sleep, waitFor, calls, step, setupBase, log, readLog } = api
   const { project } = await setupBase()
   const get = (id) => call('GET', `/tasks/${id}`)
-  const open = (prompt) =>
-    call('POST', '/tasks', { projectId: project.id, mode: 'chat', agentId: '', cli: 'claude', askUser: false, prompt })
+  const open = (prompt, cli = 'claude') =>
+    call('POST', '/tasks', { projectId: project.id, mode: 'chat', agentId: '', cli, askUser: false, prompt })
   /** 面板推它接着做的次数：结束前钩子拦的 + 一轮结束后另开一轮推的 */
   const pushes = (t) => t.messages.filter((m) => m.panel === 'hook' || m.panel === 'nudge').length
   const lines = (t, re) => t.messages.filter((m) => m.role === 'system' && !m.panel && re.test(m.text))
@@ -101,4 +101,24 @@ await runShard('停就是停', async (api) => {
   assert.match(input, /停着的时候收到的[\s\S]*慢测试/, input.slice(0, 600))
   await idle(c.id, '用户发话的这一轮结束')
   step('到用量上限停下：后台命令跑完只记进对话，不再叫起来；用户发话时 Agent 看得到结果')
+
+  // ---- 停着时收到的，预热过的 CLI 也要看得到 ----
+  // 预热先把 CLI 启动好、停在等下一句，用户的话交给同一个进程：这条路不走「开新的一轮」，收件箱要在交这句话时取
+  await budget(1)
+  const d = await open('BG_LONG 跑一条慢命令', 'commandcode')
+  await idle(d.id, '到上限停下（预热用）')
+  await waitFor(async () => (await get(d.id)).messages.some((m) => m.panel === 'background' && /慢测试/.test(m.text)), {
+    label: '后台命令的结果记进对话（预热用）',
+    timeout: 20000,
+  })
+  await budget(0)
+  await call('POST', `/tasks/${d.id}/prewarm`, {})
+  await waitFor(async () => (await get(d.id)).awaitingUser, { label: '预热完停在等下一句', timeout: 20000 })
+  await call('POST', `/tasks/${d.id}/messages`, { text: '预热后问命令结果' })
+  const got = await waitFor(() => readLog(log + '.wait').find((x) => /预热后问命令结果/.test(x.got))?.got, {
+    label: '这句话交给了预热的 CLI',
+    timeout: 20000,
+  })
+  assert.match(got, /停着的时候收到的[\s\S]*慢测试/, got.slice(0, 600))
+  step('预热过的 CLI：用户发话时同样看得到停着时收到的结果')
 })

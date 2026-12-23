@@ -1993,6 +1993,8 @@ async function conversationPrompt(
   inline = false,
   /** 这一轮的角色：角色设定里已经写过的规则不再由面板重复一遍 */
   agent?: Agent,
+  /** 预热时先拼的那一份：还没有用户的消息，收件箱留着（inboxParts） */
+  idle = false,
 ) {
   // 角色设定写着「用 create_conversation 分派」，执行方式又说没有这个能力：两条直接冲突，
   // Agent 要么空等分派、要么自己干又觉得违规。明确以执行方式为准
@@ -2001,7 +2003,7 @@ async function conversationPrompt(
     : ''
   // Chat 模式另起一套（shared/chat-prompt.ts）：没有项目、子对话、工作流和面板计划
   if (kind === 'top' && isChatMode(host.task))
-    return chatConversationPrompt(host, [goalPart(host), rulesPart(host), ...inboxParts(host)])
+    return chatConversationPrompt(host, [goalPart(host), rulesPart(host), ...inboxParts(host, idle)])
   const catalog = host.workflowCatalog?.() ?? []
   const wt = host.task.worktree?.state === 'active' ? host.task.worktree : null
   const parts = [
@@ -2014,7 +2016,7 @@ async function conversationPrompt(
     goalPart(host),
     rulesPart(host),
     searchPart(host),
-    ...inboxParts(host),
+    ...inboxParts(host, idle),
     buildPart(host),
     ...verifyPart(host),
     fixRoutePart(host, coordinator),
@@ -2182,9 +2184,10 @@ export async function runConversationTurn(host: EngineHost, who: string) {
     const inline = coordinator && !!host.inlineEdit && agent?.inlineEdit === 'tiny'
     // 第一轮和保活进程里的下一条必须用同一套参数拼：以前保活那处漏传了 agent，
     // 角色设定里已写过的规则（协调器的分派规则、子对话的提问和完成标准）被发回去，下一轮又宣布作废
-    const buildPrompt = () =>
-      conversationPrompt(host, kind, planning, coordinator, !coordinator && delegatesRole(host, agent), inline, agent)
-    const parts = await buildPrompt()
+    const noDelegate = !coordinator && delegatesRole(host, agent)
+    const buildPrompt = (idle = false) =>
+      conversationPrompt(host, kind, planning, coordinator, noDelegate, inline, agent, idle)
+    const parts = await buildPrompt(host.prewarm)
     const full = parts.join('\n\n')
     // 续接同一个会话时规则段落只发变了的（见 shared/prompt/delta.ts）；回退、预热不省，按完整的发
     const sent = task.promptSent?.[who]

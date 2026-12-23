@@ -16,7 +16,7 @@ test('停着的时候收到的单独一节、和用户的消息一起交；子�
       return got
     },
   } as unknown as EngineHost
-  assert.deepEqual(inboxParts({ ...host, prewarm: true }).filter(Boolean), [])
+  assert.deepEqual(inboxParts(host, true).filter(Boolean), [])
   assert.equal(box.length, 2, '预热时还没有用户的消息，取走就丢了')
   const [kids, held] = inboxParts(host)
   assert.match(kids, /^## 子对话发来的消息\n- 「子对话 A」：做完了\n需要回复的/)

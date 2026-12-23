@@ -230,10 +230,11 @@ export function rulesPart(host: EngineHost) {
 
 /**
  * 上一轮之后收到、还没读的消息：子对话发来的（汇报、提问），以及对话停着的时候面板替它留下的，这一轮一起处理。
- * 预热时不取：那时还没有用户的消息，取走就清掉了，用户真发话时反而看不到（发话时会重新拼一次提示词）
+ * idle（预热时先拼的那一份）不取：那时还没有用户的消息，取走就清掉了，用户真发话时反而看不到。
+ * 不看 host.prewarm：它整次执行都是真的，预热的进程等来用户的消息、重新拼提示词（nextPrompt）时正是要取的时候
  */
-export function inboxParts(host: EngineHost): string[] {
-  const got = host.prewarm ? [] : (host.takeInbox?.() ?? [])
+export function inboxParts(host: EngineHost, idle = false): string[] {
+  const got = idle ? [] : (host.takeInbox?.() ?? [])
   return [
     childrenInbox(
       host,
