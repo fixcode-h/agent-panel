@@ -42,20 +42,25 @@ const CLI_TTL = 60_000
 let aliyunCli: { at: number; v: FrpOverview['aliyunCli'] } | undefined
 // 模块状态：会话，正在查的那一次；查一次要好几秒，打开页面和推送撞在一起时共用它，不各起一遍进程
 let aliyunAsk: Promise<FrpOverview['aliyunCli']> | undefined
-export async function aliyunCliState(): Promise<FrpOverview['aliyunCli']> {
-  if (aliyunCli && Date.now() - aliyunCli.at < CLI_TTL) return aliyunCli.v
-  return (aliyunAsk ??= integrationState('aliyun')
+export function aliyunCliState(): Promise<FrpOverview['aliyunCli']> {
+  if (aliyunCli && Date.now() - aliyunCli.at < CLI_TTL) return Promise.resolve(aliyunCli.v)
+  if (aliyunAsk) return aliyunAsk
+  const ask: Promise<FrpOverview['aliyunCli']> = integrationState('aliyun')
     .catch(() => undefined)
     .then((s) => {
+      // 查到一半又要求重查：手上这份是登录前的，不记、也不给出去，等新的那份
+      if (aliyunAsk !== ask) return aliyunCliState()
       const v = { installed: !!s?.installed, authed: !!s?.authed, account: s?.account ?? '' }
       aliyunCli = { at: Date.now(), v }
       aliyunAsk = undefined
       return v
-    }))
+    })
+  return (aliyunAsk = ask)
 }
-/** 页面打开时重查一次（刚在账号授权里登录完回来） */
+/** 页面打开时重查一次（刚在账号授权里登录完回来）；正在查的那一次可能是登录前开始的，也不共用 */
 export const refreshAliyunCli = () => {
   aliyunCli = undefined
+  aliyunAsk = undefined
 }
 
 export async function overview(): Promise<FrpOverview> {

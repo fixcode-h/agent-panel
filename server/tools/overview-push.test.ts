@@ -1,6 +1,6 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { PageSignal } from '../page-events.ts'
@@ -67,27 +67,33 @@ test('合并推送：同一时间只算一份、过时的不发；一直在变�
   assert.equal(got.at(-1), 99)
 })
 
+/** 假的 aliyun 命令：sts 第几次（$n）怎么回由 body 写；返回被叫过的子命令 */
+async function fakeAliyun(body: string) {
+  const bin = await mkdtemp(path.join(data, 'bin-'))
+  const calls = path.join(bin, 'calls')
+  await writeFile(
+    path.join(bin, 'aliyun'),
+    `#!/bin/bash
+echo "$1" >> ${calls}
+[ "$1" = sts ] || { echo 3.0.0; exit; }
+n=$(grep -c sts ${calls})
+${body}
+echo '{"AccountId":"1","Arn":"acs:ram::1:user/x"}'
+`,
+  )
+  await chmod(path.join(bin, 'aliyun'), 0o755)
+  process.env.PATH = `${bin}:${process.env.PATH}`
+  return async () => (await readFile(calls, 'utf8').catch(() => '')).trim().split('\n')
+}
+
 test(
   'frp：查阿里云登录很慢时，页面最后收到的是现在的状态，查登录只起一遍进程',
   {
     skip: process.platform === 'win32',
   },
   async () => {
-    const bin = path.join(data, 'bin')
-    const calls = path.join(data, 'calls')
-    await mkdir(bin)
     // 头一次要连外网，慢；之后快
-    await writeFile(
-      path.join(bin, 'aliyun'),
-      `#!/bin/bash
-echo "$1" >> ${calls}
-[ "$1" = sts ] || { echo 3.0.0; exit; }
-[ "$(grep -c sts ${calls})" = 1 ] && sleep 1 || sleep 0.1
-echo '{"AccountId":"1","Arn":"acs:ram::1:user/x"}'
-`,
-    )
-    await chmod(path.join(bin, 'aliyun'), 0o755)
-    process.env.PATH = `${bin}:${process.env.PATH}`
+    const calls = await fakeAliyun('[ $n = 1 ] && sleep 1 || sleep 0.1')
     const { pageEventsApi } = await import('../page-events.ts')
     const { frpc, push } = await import('./frp/state.ts')
     const stop = new AbortController()
@@ -114,8 +120,27 @@ echo '{"AccountId":"1","Arn":"acs:ram::1:user/x"}'
     push()
     await wait(1500)
     assert.equal(got.at(-1), 'running')
-    assert.deepEqual((await readFile(calls, 'utf8')).trim().split('\n'), ['version', 'sts'])
+    assert.deepEqual(await calls(), ['version', 'sts'])
     await reader.cancel()
     stop.abort()
+  },
+)
+
+test(
+  'frp：查登录查到一半时登录好了，重查得到的是登录后的，登录前那一次晚回来也不盖掉',
+  {
+    skip: process.platform === 'win32',
+  },
+  async (t) => {
+    const { aliyunCliState, refreshAliyunCli } = await import('./frp/state.ts')
+    // 上一条查到的登录情况过期
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60_000 })
+    const calls = await fakeAliyun('[ $n = 1 ] && { sleep 1; exit 1; }')
+    const before = aliyunCliState()
+    while (!(await calls()).includes('sts')) await wait(20)
+    refreshAliyunCli()
+    assert.equal((await aliyunCliState()).authed, true)
+    assert.equal((await before).authed, true)
+    assert.equal((await aliyunCliState()).authed, true)
   },
 )
