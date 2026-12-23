@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight, CircleAlert, CircleCheck, Download, TriangleAlert } from 'lucide-react'
 import type { Alert } from '@shared/schema'
-import { alertInfo, BLOCKED_LEAD, isPanelFault } from '@shared/alerts'
+import { alertInfo, BLOCKED_LEAD, isPanelFault, PANEL_FAULT_ALERT } from '@shared/alerts'
 import { t } from '@shared/i18n'
 import { cn } from '@/lib/utils'
 import { AiFixButton } from '@/components/ui/ai-fix'
@@ -37,14 +37,18 @@ export function AlertRow({
   const done = !!alert.resolved
   const error = !done && alert.level === 'error'
   const Icon = done ? CircleCheck : error ? CircleAlert : TriangleAlert
-  // 「它说的卡点」就是那一行写的话，不再当原始信息重复一遍（shared/alerts.ts）
-  const detail = alert.detail.startsWith(BLOCKED_LEAD) ? '' : alert.detail.trim()
+  const fault = alert.kind === 'panel' && isPanelFault(alert.detail)
+  const imported = home?.kind === 'task' && !!home.task.imported
+  // 「它说的卡点」就是那一行写的话，不再当原始信息重复一遍（shared/alerts.ts）；
+  // 面板工具故障的开头是给程序认的固定中文，显示时换成界面语言的
+  const detail = alert.detail.startsWith(BLOCKED_LEAD)
+    ? ''
+    : fault
+      ? t('连着没调成的面板工具：') + alert.detail.slice(PANEL_FAULT_ALERT.length).trim()
+      : alert.detail.trim()
   const body = text.trim()
   // 可能是面板的问题：开发者要看这个对话才查得出来，导出直接放在这一行上，不用去标题栏的菜单里找。导入来的只能看，不给
-  const exportId =
-    !done && alert.kind === 'panel' && isPanelFault(alert.detail) && home?.kind === 'task' && !home.task.imported
-      ? home.task.id
-      : ''
+  const exportId = !done && fault && home?.kind === 'task' && !imported ? home.task.id : ''
   const report = [body, detail && detail !== body ? `${t('原始信息：')}\n${detail}` : ''].filter(Boolean).join('\n\n')
   return (
     <div
@@ -55,13 +59,14 @@ export function AlertRow({
         className,
       )}
     >
-      <div className="flex min-w-0 items-center">
+      {/* 窄的时候（手机、英文界面）按钮换到下一行，不压在标题上：basis 是图标、标题和箭头要的宽度 */}
+      <div className="flex min-w-0 flex-wrap items-center">
         <button
           type="button"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
           title={open ? t('收起') : t('点开看原因和怎么办')}
-          className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left"
+          className="group flex min-w-0 shrink grow basis-56 cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left"
         >
           <Icon className={cn('h-3.5 w-3.5 shrink-0', done ? 'text-subtle' : error ? 'text-danger' : 'text-warning')} />
           <span className={cn('shrink-0 font-medium', done ? 'text-muted' : error ? 'text-danger' : 'text-warning')}>
@@ -84,7 +89,7 @@ export function AlertRow({
           <Button
             size="sm"
             variant="secondary"
-            className="mr-1.5 h-6 shrink-0 px-2 text-xs"
+            className="my-1 mr-1.5 ml-auto h-6 shrink-0 px-2 text-xs"
             title={t('连同它分出的子对话一起导出，导入后父子结构能还原')}
             onClick={() => void taskExportActions({ id: exportId }).exportIt()}
           >
@@ -98,7 +103,8 @@ export function AlertRow({
           {body.includes('\n') && <p className="whitespace-pre-wrap text-fg/85 [overflow-wrap:anywhere]">{body}</p>}
           {done && <p className="text-success">{alert.resolved}</p>}
           <Section label={t('这是什么')} text={info.what} />
-          <Section label={t('怎么办')} text={info.fix} />
+          {/* 导入来的没有导出按钮，也不是在这台电脑上坏的：不叫人去点一个找不到的按钮 */}
+          {!(fault && imported) && <Section label={t('怎么办')} text={info.fix} />}
           {detail && detail !== body && (
             <div className="flex flex-col gap-1">
               <span className="font-medium text-muted">{t('原始信息')}</span>

@@ -296,15 +296,27 @@ export function RowShell({
           // 界面检查靠 title 找标题，两个按钮都写会让它量错位置
           aria-label={rowOpen ? openTip : undefined}
           title={rowOpen ? undefined : toggle ? (open ? t('收起') : t('展开')) : undefined}
-          className="flex shrink-0 items-center gap-2 text-left enabled:cursor-pointer"
+          // 动作名一般很短，不让它缩；插件工具没起显示名时这里是整个工具名，手机宽度下比一行还长，要能截断。
+          // 详情左对齐的行（子对话行）按标题 25% 的上限排过版，保持不缩
+          className={cn(
+            'flex items-center gap-2 text-left enabled:cursor-pointer [&>*:first-child]:shrink-0',
+            detailStart ? 'shrink-0' : 'min-w-0',
+          )}
         >
           {glyph}
-          {verb && <span className="text-body font-semibold whitespace-nowrap text-fg">{verb}</span>}
+          {verb && (
+            <span
+              className="min-w-0 truncate text-body font-semibold text-fg"
+              title={typeof verb === 'string' && verb.length > 24 ? verb : undefined}
+            >
+              {verb}
+            </span>
+          )}
           {badge && (
             <span
               className={cn(
                 // 和同行正文按盒子居中对时整体偏低一档，用 chip-lift 提回去（数值在 index.css 定义）
-                'chip-lift rounded-sm px-1.5 py-px font-sans text-caption leading-4',
+                'chip-lift shrink-0 rounded-sm px-1.5 py-px font-sans text-caption leading-4 whitespace-nowrap',
                 badgeClass ?? 'bg-sel text-subtle',
               )}
             >

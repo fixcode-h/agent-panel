@@ -760,6 +760,8 @@ async function claudeNextTurn(text) {
   startTurn(text)
   await presetScript()
   if (text.includes('REJECT_HISTORY')) return rejectHistory()
+  await toolRowsTry()
+  await claudeAskCmds()
   const say = turnReply()
   out({
     type: 'assistant',
@@ -775,6 +777,46 @@ async function claudeNextTurn(text) {
     total_cost_usd: 0.0123,
     usage: { input_tokens: 30, cache_read_input_tokens: 25000, cache_creation_input_tokens: 500, output_tokens: 120 },
   })
+}
+/**
+ * ASK_CMD(["命令", …])：和 Codex 那边同一个写法，照真的 Claude Code 先报工具行、带着它的编号逐条请求权限，答完补上结果，回答记进 .ask。
+ * 拒绝的说明里给了 request_override（用户拒绝过、后来又发过话），这一句里又写着「可以跑了」时，像真的 Agent 那样请用户放行，同意了重试一次
+ */
+async function claudeAskCmds() {
+  const cmds = /ASK_CMD\((\[.*?\])\)/.exec(input)?.[1]
+  if (!cmds || !streamIn) return
+  const got = []
+  const run = async (command) => {
+    const id = `ask-${randomUUID()}`
+    const use = { type: 'tool_use', id, name: 'Bash', input: { command } }
+    out({ type: 'assistant', message: { id: `m-${id}`, content: [use] } })
+    const request = { subtype: 'can_use_tool', tool_name: 'Bash', input: { command }, tool_use_id: id }
+    out({ type: 'control_request', request_id: id, request })
+    let r
+    while (!r) {
+      const m = await globalThis.nextLine()
+      if (m.type === 'control_response' && m.response.request_id === id) r = m.response.response
+    }
+    const ok = r.behavior === 'allow'
+    const res = { type: 'tool_result', tool_use_id: id, content: ok ? '' : r.message, is_error: !ok }
+    out({ type: 'user', message: { role: 'user', content: [res] } })
+    got.push({ command, behavior: r.behavior, message: r.message })
+    return r
+  }
+  for (const command of JSON.parse(cmds)) {
+    const r = await run(command)
+    if (!r.message?.includes('gate 填 "denied-before"') || !input.includes('可以跑了')) continue
+    // 等用户点放行卡时这次调用还在跑：照真的先报工具行，面板才知道是在等工具，不会当成「没有响应」
+    const params = { gate: 'denied-before', reason: '用户说：可以跑了' }
+    const id = `ovr-${randomUUID()}`
+    const use = { type: 'tool_use', id, name: 'mcp__panel__request_override', input: params }
+    out({ type: 'assistant', message: { id: `m-${id}`, content: [use] } })
+    const o = await panelCall('request_override', params)
+    const res = { type: 'tool_result', tool_use_id: id, content: o?.content?.[0]?.text ?? '', is_error: !!o?.isError }
+    out({ type: 'user', message: { role: 'user', content: [res] } })
+    if (o?.content?.[0]?.text?.includes('用户同意了')) await run(command)
+  }
+  if (process.env.FAKE_CLI_LOG) appendFileSync(process.env.FAKE_CLI_LOG + '.ask', JSON.stringify(got) + '\n')
 }
 /** REJECT_HISTORY：接口不认会话里留着的历史（换过模型），第一次请求就拒，什么都没做。只在旧会话里报，开了新会话就照常完成 */
 const rejectHistory = () => badRequest('messages.3.content.0: thinking blocks cannot be modified')
@@ -2470,6 +2512,8 @@ if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume'
       if (m.type === 'control_response' && m.response.request_id === id) break
     }
   }
+  // ASK_CMD：逐条请求权限，见 claudeAskCmds
+  else if (input.includes('ASK_CMD(')) await claudeAskCmds()
   // 任务描述里有 ASK：先请求确认一条命令，再问一个问题，把面板的回答记下来
   else if (input.includes('ASK') && streamIn) {
     // 照真实 CLI 的行为模拟：bypass 模式少了 --permission-prompt-tool 时不暴露 AskUserQuestion，
@@ -2645,9 +2689,16 @@ if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume'
     for (const [i, command] of JSON.parse(askCmds).entries()) {
       const id = 9000 + i
       const answer = new Promise((resolve) => codexAsks.set(id, resolve))
-      const params = { threadId: session, turnId: 't1', itemId: `ask${i}`, command, reason: '需要越过沙箱' }
+      // 真的 Codex 先报这条命令（item/started）再要审批，编号是同一个；答完补上结果，没批准的 status 是 declined
+      const item = { id: `ask${i}`, type: 'commandExecution', command: `bash -lc '${command}'` }
+      note('item/started', { item: { ...item, status: 'inProgress' } })
+      const params = { threadId: session, turnId: 't1', itemId: item.id, command, reason: '需要越过沙箱' }
       out({ id, method: 'item/commandExecution/requestApproval', params })
-      got.push({ command, decision: (await answer)?.decision })
+      const decision = (await answer)?.decision
+      const ran =
+        decision === 'accept' ? { status: 'completed', exitCode: 0, aggregatedOutput: '' } : { status: 'declined' }
+      note('item/completed', { item: { ...item, ...ran } })
+      got.push({ command, decision })
     }
     if (process.env.FAKE_CLI_LOG) appendFileSync(process.env.FAKE_CLI_LOG + '.ask', JSON.stringify(got) + '\n')
   }

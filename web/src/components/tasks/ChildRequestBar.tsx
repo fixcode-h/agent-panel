@@ -80,25 +80,28 @@ export function ChildRequestBar({
           <div
             key={c.id}
             data-child-request={c.id}
-            className="flex h-8 min-w-0 items-center gap-2 rounded-lg bg-warning/10 pr-1 pl-2.5 text-xs"
+            // 放不下就把按钮换到下一行、文字最多两行：挤在一行时先被截掉的是命令，用户看不到要允许的是什么就得点
+            className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-warning/10 py-1 pr-1 pl-2.5 text-xs"
           >
-            <CircleAlert className="h-3.5 w-3.5 shrink-0 text-warning" strokeWidth={2.4} />
-            <button
-              type="button"
-              onClick={() => onOpen(c.id)}
-              // 命令可能很长：行上截断，悬停看完整的标题和说明
-              title={[req?.title, req?.detail].filter(Boolean).join('\n') || c.title}
-              className={cn(
-                'min-w-0 flex-1 cursor-pointer truncate text-left font-medium text-warning hover:underline',
-                req?.kind === 'command' && 'font-mono',
+            <div className="flex min-w-0 shrink grow basis-96 items-center gap-2">
+              <CircleAlert className="h-3.5 w-3.5 shrink-0 text-warning" strokeWidth={2.4} />
+              <button
+                type="button"
+                onClick={() => onOpen(c.id)}
+                // 命令可能很长：两行还放不下就截断，悬停看完整的标题和说明
+                title={[req?.title, req?.detail].filter(Boolean).join('\n') || c.title}
+                className={cn(
+                  'min-w-0 flex-1 cursor-pointer text-left font-medium text-warning hover:underline',
+                  req?.kind === 'command' && 'font-mono',
+                )}
+              >
+                <span className="line-clamp-2 [overflow-wrap:anywhere]">{rowText(c)}</span>
+              </button>
+              {more > 0 && <span className="shrink-0 text-subtle">{t('还有 {n} 个', { n: more })}</span>}
+              {i === shown.length - 1 && rest > 0 && (
+                <span className="shrink-0 text-subtle">{t('另有 {n} 个子对话在等', { n: rest })}</span>
               )}
-            >
-              {rowText(c)}
-            </button>
-            {more > 0 && <span className="shrink-0 text-subtle">{t('还有 {n} 个', { n: more })}</span>}
-            {i === shown.length - 1 && rest > 0 && (
-              <span className="shrink-0 text-subtle">{t('另有 {n} 个子对话在等', { n: rest })}</span>
-            )}
+            </div>
             {req?.quick && onAnswer ? (
               <GrantActions
                 compact
@@ -107,10 +110,10 @@ export function ChildRequestBar({
                 // 别的行在提交时这一行也不能点
                 disabled={!!busy}
                 onPick={(p) => void send(c, p)}
-                className="shrink-0 flex-nowrap"
+                className="ml-auto max-w-full"
               />
             ) : (
-              <Button size="sm" variant="secondary" onClick={() => onOpen(c.id)} className="h-6 px-2 text-xs">
+              <Button size="sm" variant="secondary" onClick={() => onOpen(c.id)} className="ml-auto h-6 px-2 text-xs">
                 {t('去处理')}
               </Button>
             )}

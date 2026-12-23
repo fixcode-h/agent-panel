@@ -6,8 +6,8 @@ export const EN_GRANTS: Record<string, string> = {
   本对话不再询问: "Don't ask again in this conversation",
   '授权卡上只有「拒绝 / 允许」，这里开着的类型多一个「本对话不再询问」勾选框（默认勾上，按类型记住你上次的勾选）。勾着点允许，这个对话里同一类授权之后自动允许、不再弹卡，对话里会留一行记录；不同类的照常问，新对话重新问。勾着点拒绝，只记住那一个询问，别的照常问。':
     "Approval cards only have Deny and Allow. For the kinds turned on here there is also a Don't ask again in this conversation checkbox (checked by default, and it remembers your last choice per kind). Allowing with it checked allows later approvals of the same kind in this conversation automatically without a card, and leaves a line in the conversation; other kinds still ask, and a new conversation asks again. Denying with it checked only remembers that one request; everything else still asks.",
-  '同一类按授权类型算：命令按程序名（git、p4 这类带上子命令，用 ; 或 && 串起来的按段算）、改文件按目录、门禁按是哪一个门禁、插件按插件自己定的类别。':
-    'What counts as the same kind depends on the type: commands by program (with the subcommand for tools like git and p4; commands chained with ; or && count segment by segment), file edits by folder, gates by which gate, plugins by the category the plugin defines.',
+  '同一类按授权类型算：命令是这个对话里的所有命令、改文件按目录、门禁按是哪一个门禁、插件按插件自己定的类别。':
+    'What counts as the same kind depends on the type: for commands it is every command in this conversation, file edits go by folder, gates by which gate, plugins by the category the plugin defines.',
   '同一类：{scope}': 'Same kind: {scope}',
   默认每次都问: 'Asks every time by default',
   '{name}：给「本对话不再询问」': "{name}: offer Don't ask again",
@@ -28,6 +28,7 @@ export const EN_GRANTS: Record<string, string> = {
   '你拒绝了：{title}，你下次发话之前同一个放行请求都直接按拒绝处理':
     'You denied: {title}. The same request is denied until your next message',
   你拒绝过的操作: 'something you denied before',
+  'Agent 请求放行你拒绝过的：{what}': 'Agent asks you to allow what you denied before: {what}',
   '你在这个对话里拒绝过它，并选了「本对话不再询问」。':
     "You denied it earlier in this conversation and chose Don't ask again.",
   '允许后撤掉那条拒绝，这一次直接放行；之后再遇到会照常问你。':
