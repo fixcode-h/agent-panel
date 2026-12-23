@@ -1,10 +1,5 @@
-import { useLive } from '@/lib/live/store'
-import { useMemo } from 'react'
-import { useNow } from '@/lib/useNow'
 import {
   BellRing,
-  CircleAlert,
-  Clock,
   GitMerge,
   Hourglass,
   Info,
@@ -19,12 +14,10 @@ import {
 import { t } from '@shared/i18n'
 import type { Task } from '@shared/schema'
 import type { ChildEntry } from '@shared/task'
-import { diagnoseTask, type DiagItem, type DiagTone } from '@shared/tasks/diagnosis'
-import { withLiveFacts } from '@shared/live/task-live'
+import type { DiagItem, DiagTone } from '@shared/tasks/diagnosis'
 import { cn } from '@/lib/utils'
-import { TaskStatusIcon } from '@/components/tasks/TaskStatusIcon'
-import { useWorktreeKey, useWorktrees } from '@/components/tasks/Worktrees'
 import { SessionCard, SessionRow } from './SessionCard'
+import { StateIcon, useDiagnosis } from './state-icon'
 
 const KIND_ICON: Record<DiagItem['kind'], LucideIcon> = {
   child: MessageSquare,
@@ -52,24 +45,15 @@ const TONE: Record<DiagTone, string> = {
  * 那句话照旧把子对话算进去（「在等 2 个子对话」），但子对话不在这里逐个列：
  * 它们只有一个家，输入框上方的子对话面板（ADR 0034），右栏再列一遍就是两处
  */
-export function StatusCard({ task, kids = [] }: { task: Task; kids?: (ChildEntry & { title: string })[] }) {
-  // 「已 n 分钟没有新输出」「已运行 3 分钟」要跟着走：半分钟刷一次够了
-  const now = useNow(true, 30_000)
-  // 运行时的几项（CLI 存活、后台命令、名下子对话计数）只从服务端给的 live 来
-  const live = useLive(task)
-  // 子对话的改动合没合回要问 git，和标题栏、状态条的绿勾是同一份结果：点「合并」后两处一起变
-  const isolated = !!task.parentTaskId && task.worktree?.state === 'active'
-  const branch = useWorktrees(task.id, useWorktreeKey(task), isolated)?.find((x) => x.taskId === task.id)
-  const d = useMemo(
-    () => diagnoseTask({ ...withLiveFacts(task, live), branch }, kids, now),
-    [task, live, branch, kids, now],
-  )
+export function StatusCard({ task, kids }: { task: Task; kids?: (ChildEntry & { title: string })[] }) {
+  const d = useDiagnosis(task, kids)
   const items = d.items.filter((x) => x.kind !== 'child')
   return (
     <SessionCard id="status" title={t('状态')}>
       <div className="flex items-start gap-2.5 px-0 py-1" data-diagnosis={d.state}>
-        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
-          <HeadIcon state={d.state} task={task} />
+        {/* 图标说的就是旁边这句话，读屏不念两遍 */}
+        <span aria-hidden className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
+          <StateIcon d={d} task={task} />
         </span>
         <p className="min-w-0 flex-1 truncate text-body leading-5 text-fg" title={d.headline}>
           {d.headline}
@@ -102,23 +86,4 @@ export function StatusCard({ task, kids = [] }: { task: Task; kids?: (ChildEntry
       )}
     </SessionCard>
   )
-}
-
-/** 标题行的图标：停住了（计划没做完、改动没合回）用提醒图标，不画成转圈——它其实没在动 */
-function HeadIcon({ state, task }: { state: string; task: Task }) {
-  if (state === 'unfinished') return <CircleAlert className="h-4 w-4 text-warning" />
-  if (state === 'wrapup') return <Clock className="h-4 w-4 text-success" />
-  const icon =
-    state === 'running' || state === 'waiting'
-      ? 'running'
-      : state === 'needs'
-        ? 'waiting'
-        : state === 'failed'
-          ? 'failed'
-          : state === 'stopped'
-            ? task.stopReason && task.stopReason !== 'user'
-              ? 'idle'
-              : 'stopped'
-            : 'done'
-  return <TaskStatusIcon status={task.status} icon={icon} />
 }

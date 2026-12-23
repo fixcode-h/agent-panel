@@ -58,6 +58,10 @@ export const UI_SHARD_COVERS = {
   ],
   '02b-subagent': [
     'web/src/components/tasks/TaskView.tsx',
+    // 子对话自己那一页的标题栏图标，和右边「状态」同一份判断
+    'web/src/components/session/state-icon.tsx',
+    'web/src/components/session/StatusCard.tsx',
+    'web/src/components/tasks/ConversationTabs.tsx',
     // 从 TaskView.tsx 拆出去的栏宽、子对话列表、已读在场、摘要节流、导出：跟着 TaskView 跑同样的分片
     'web/src/components/tasks/task-view-pane.ts',
     'web/src/components/tasks/task-view-children.ts',

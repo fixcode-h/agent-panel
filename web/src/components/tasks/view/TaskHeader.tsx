@@ -27,6 +27,7 @@ import { IconButton } from '@/components/ui/icon-button'
 import { InlineRename } from '@/components/ui/inline-rename'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu'
 import { StatusPill } from '@/components/ui/status-pill'
+import { ChildTitleIcon } from '@/components/session/state-icon'
 import { AnalysisMark } from '../AnalysisMark'
 import { ChildSwitcher } from '../ChildSwitcher'
 import { cliAliveHint, cliTreeAlive } from '../CliAlive'
@@ -102,8 +103,9 @@ export function TaskTitle({
   )
 }
 
-/** 标题前的状态：和侧栏、项目首页同一个判定（taskState） */
+/** 标题前的状态：子对话和会话栏「状态」同一份判断，别的（右栏打开的工作流运行）和侧栏、项目首页同一个判定（taskState） */
 function StatusIcon({ task, live, className }: { task: TaskPage; live?: TaskLive; className: string }) {
+  if (task.parentTaskId) return <ChildTitleIcon task={task} className={className} />
   return (
     <TaskStatusIcon
       status={task.status}
@@ -142,8 +144,7 @@ export function HeaderNav({
       {pane && task.parentTaskId && outerNav?.child && (
         <ChildSwitcher list={outerChildren} current={task.id} onOpen={(id) => outerNav?.child?.(id)} className="ml-1" />
       )}
-      {/* 标题前的状态和侧栏、项目首页同一个判定（taskState）：自己在跑、在等子对话 / 子任务 /
-          后台命令 / 工作流都转圈，有没回复的提问、请求换成提问图标 */}
+      {/* 自己在跑、在等子对话 / 子任务 / 后台命令 / 工作流都转圈，有没回复的提问、请求换成提问图标 */}
       <StatusIcon task={task} live={live} className="ml-1" />
       {title}
       <HeaderBadges task={task} />
