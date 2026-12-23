@@ -31,6 +31,10 @@ test('兜底服务的 C# 改了就要加版本号，不然老用户收不到重�
       `只改了 C# 里的注释、编译出来一样时不用让用户重装：版本号不动，把第 ${NET_GUARD_VERSION} 行换成上面这个哈希。\n` +
       `这个版本号还没合到 main、没有用户装过时也一样，换哈希就行。`,
   )
-  // 重复的哈希是照抄了上一行：版本号加了、源码其实没变，会让用户白重装一次
-  assert.equal(new Set(Object.values(SOURCES)).size, Object.keys(SOURCES).length, 'SOURCES 里有两个版本的哈希一样')
+  // 和上一版一样：版本号加了、源码其实没变，会让用户白重装一次。只和上一版比：退回更早的写法是正常的新版本
+  assert.notEqual(
+    pinned,
+    SOURCES[NET_GUARD_VERSION - 1],
+    `兜底服务的 C# 和第 ${NET_GUARD_VERSION - 1} 版一样，不用加版本号`,
+  )
 })
