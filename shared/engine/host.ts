@@ -300,7 +300,10 @@ export interface EngineHost
   }
   /** 这一轮是「继续流程」，不是新的要求：停在某个节点结论上的流程从那个节点重新检查后接着走 */
   resume?: boolean
-  /** 预热：打开对话页时后台启动 CLI，不算一轮；失败时回到 prewarmFrom */
+  /**
+   * 预热：打开对话页时后台启动 CLI，不算一轮；失败时回到 prewarmFrom。
+   * 进程收到第一条消息后变成 false（宿主写成 getter 现取）：之后出错、停下都按正式的一轮写给用户
+   */
   prewarm?: boolean
   prewarmFrom?: Task['status']
   /** 预热开始前的 turnDoneAt：结束时没变说明没有处理新消息 */

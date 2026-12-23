@@ -5,6 +5,7 @@
 // 谁读谁写见 docs/modules/server-exec/README.md 的「runAgent 的共享状态」。
 import type { TaskMessage } from '../../shared/schema.ts'
 import type { CliControl } from './invoke.ts'
+import type { RealContext } from './real-context.ts'
 import type { CliEvent } from './parsers.ts'
 import type { Steerer } from './steering.ts'
 
@@ -87,4 +88,14 @@ export function newRunState(prewarm: boolean, prompt: string): RunState {
     fromUser: false,
     phase: undefined,
   }
+}
+
+/**
+ * 预热的进程收到了第一条消息：之后的输出记进对话，这次执行也告诉宿主改按正式的一轮收尾——
+ * 处理这句话时出错、被停下、什么都没回，都要写给用户，不能再当成「预热没成」悄悄恢复原状
+ */
+export function endPrewarm(st: RunState, ctx: Pick<RealContext, 'onFirstMessage'>) {
+  if (!st.prewarmMode) return
+  st.prewarmMode = false
+  ctx.onFirstMessage?.()
 }

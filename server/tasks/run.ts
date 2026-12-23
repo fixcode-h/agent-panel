@@ -84,6 +84,8 @@ export function createRun(sc: TasksScope) {
       op: op || undefined,
       prompt: prewarm ? undefined : prompt.trim().slice(0, 80),
     })
+    // 还只是预热着。收到第一条消息后就是正式的一轮：出错、停下照常写给用户，不恢复成预热前的样子
+    let warming = prewarm
     const beforeUpdatedAt = task.updatedAt
     const beforeTurnDoneAt = task.turnDoneAt ?? ''
     // 先标成执行中，接口返回时页面就能开始轮询
@@ -269,7 +271,10 @@ export function createRun(sc: TasksScope) {
         isGit: snapshot !== null,
         op,
         resume,
-        prewarm,
+        get prewarm() {
+          return warming
+        },
+        onFirstMessage: () => (warming = false),
         prewarmFrom: before,
         prewarmTurnDoneAt: beforeTurnDoneAt,
         workflowCatalog: () => (defaultWf ? sc.workflowCatalog(project, allWorkflows, defaultWf) : []),
@@ -302,7 +307,9 @@ export function createRun(sc: TasksScope) {
       sc,
       entry,
       task,
-      prewarm,
+      get prewarm() {
+        return warming
+      },
       before,
       beforeUpdatedAt,
       beforeTurnDoneAt,

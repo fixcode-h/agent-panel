@@ -106,6 +106,7 @@ export interface FinishDeps {
   sessionKey: string
   chat: boolean
   op: AgentCall['op']
+  /** 到结束都还只是预热着：收到过用户的话就是正式的一轮，空回合、没有用量照样要说 */
   prewarm: boolean
   /** 设置里的自动压缩阈值（上下文占用百分比，0 不自动压缩） */
   pct: number | undefined
@@ -221,7 +222,7 @@ export async function finishTurn(d: FinishDeps): Promise<AgentResult> {
       reason: t('上下文占用达到 {n}%，自动压缩', { n: Math.round((u.context / u.window) * 100) }),
     }
     // 压缩也是这一轮里的一次完整调用：环境性重试的计数和留痕要接着传，否则重置后可能再重试一次
-    const c = await rerun({ ...call, op: auto }, keepEnvStall(rs))
+    const c = await rerun({ ...call, prewarm: false, op: auto }, keepEnvStall(rs))
     settleCompactRow(auto, c)
     if (!c.ok && !c.stopped) sysMsg(t('自动压缩失败：{error}', { error: c.error }), true, makeAlert('error', c.error))
   }

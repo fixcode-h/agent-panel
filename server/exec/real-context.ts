@@ -40,6 +40,8 @@ export interface RealContext {
   resume?: boolean
   /** 打开对话页时后台用 --resume 启动，只等下一句 */
   prewarm?: boolean
+  /** 预热的进程收到了第一条消息：prewarm 从这时起变成 false，按正式的一轮收尾 */
+  onFirstMessage?: () => void
   prewarmFrom?: Task['status']
   prewarmTurnDoneAt?: string
   /** 对话 Agent 启动计划、分派子对话用的项目数据（见 EngineHost） */

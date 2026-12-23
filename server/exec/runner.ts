@@ -697,7 +697,7 @@ async function runAgent(
     sessionKey,
     chat,
     op,
-    prewarm,
+    prewarm: st.prewarmMode,
     pct,
     rewind,
     rs,

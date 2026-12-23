@@ -17,7 +17,7 @@ import { log } from '../log.ts'
 import { taskLog } from '../tasks/log.ts'
 import type { CliEvent } from './parsers.ts'
 import type { RealContext } from './real-context.ts'
-import type { RunState } from './run-state.ts'
+import { endPrewarm, type RunState } from './run-state.ts'
 import { dropRetryNotes, settleRetryNotes } from './recovery.ts'
 import type { CompactTracker } from './compaction.ts'
 import type { ContextUsage } from './usage-record.ts'
@@ -110,7 +110,7 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
       clearTimeout(st.redirectTimer)
       st.redirectTimer = undefined
       st.cur = undefined
-      st.prewarmMode = false
+      endPrewarm(st, ctx)
       task.prewarming = false
       task.working = true
       ctx.changed(true)
