@@ -123,6 +123,7 @@ export const EN_ALERTS: Record<string, string> = {
   面板出错: 'Panel error',
   可能是面板的问题: 'May be a panel problem',
   导出对话: 'Export conversation',
+  '连着没调成的面板工具：': 'Panel tools that kept failing: ',
   '面板自己的工具（或插件带的工具）连着几次没调成：抛了异常、连不上、一直没回应，或者整批被 Agent 的程序拒掉。参数写错、按规则退回、编译和测试没过不算在里面。':
     "The panel's own tool (or one from a plugin) failed several times in a row: it threw an error, couldn't be reached, never answered, or the agent program rejected the calls outright. Wrong arguments, calls sent back by a rule, and failed builds or tests are not counted.",
   '点「导出对话」把文件发给开发者，里面有这几次调用的参数、报错和日志。着急用的话重启面板再试；只是插件的工具坏了，到设置 →「插件」看它的状态。':
