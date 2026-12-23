@@ -492,7 +492,9 @@ export const CliSpec = z.object({
   /** 界面上的标识色 */
   color: z.string().default('#64748b'),
   /**
-   * CLI 自带的待办 / 计划会被面板解析显示（Claude Code 的 TodoWrite、Codex 的 turn/plan/updated → task.todos）。
+   * CLI 自带的待办 / 计划模型用得上、面板也解析得出（→ task.todos）。
+   * Claude Code、Codex 都不写：Claude Code 2.1.268 起新模型没有 TodoWrite，Codex 默认不再给 update_plan
+   * （2.1.357、0.179.0 实测，scripts/real-cli/facts.mjs 每天核对）；老版本发来的照样解析显示。
    * Chat 模式的提示词按它决定说不说「面板会显示你的待办」：没解析的 CLI（Pi 没有待办工具、Command Code 的不解析）不这么说
    */
   todos: z.boolean().default(false),

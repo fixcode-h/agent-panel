@@ -9,7 +9,7 @@ import { Progress } from '@/components/ui/progress'
 import { StepIcon } from './TaskStatusIcon'
 
 /**
- * Chat 模式的计划：CLI 自带的待办 / 计划（Claude Code 的 TodoWrite、Codex 的 plan，解析成 task.todos）。
+ * Chat 模式的计划：CLI 自带的待办 / 计划（老版本 Codex 的 plan、Claude Code 老模型的 TodoWrite，解析成 task.todos）。
  * 面板计划只在 Agent 模式（ADR 0038），Chat 页用 CLI 自己的：和面板计划同一个位置、同一种折叠行，点开看全部步骤
  */
 export function TodoButton({ task }: { task: Task }) {
