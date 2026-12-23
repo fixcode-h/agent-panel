@@ -56,8 +56,10 @@ export function useCustomTools(projectId: string | undefined) {
   const copy = (scope: ToolScope, id: string, to: ToolScope, move: boolean) =>
     call(C.copy, { params: { scope, id }, body: { projectId, to, move } })
       .then((r) => {
+        // 全局已有同 id 的一份、而且停用着：存过去仍是停用，移动时项目那份又没了，不说的话工具就悄悄用不了
+        if (r.tool?.off) toast.warning(t('全局原来那份停用着，存过去还是停用；要给 Agent 用，打开它那一行的开关'))
         if (r.untracked) toast.warning(r.untracked)
-        else toast.success(move ? t('已移动') : t('已复制'))
+        else if (!r.tool?.off) toast.success(move ? t('已移动') : t('已复制'))
         changed()
       })
       .catch(toastError)

@@ -107,6 +107,8 @@ export const EN_CUSTOM_TOOLS: Record<string, string> = {
     'Update it (v{a} → v{b}); otherwise ask the agent to use another id',
   '它现在停用着，更新后还是停用；要给 Agent 用，到「MCP 工具」页启用它':
     'It is turned off and stays off after the update; to let agents use it, enable it on the "MCP tools" page',
+  '全局原来那份停用着，存过去还是停用；要给 Agent 用，打开它那一行的开关':
+    'The existing global copy is turned off and stays off. To let agents use it, turn on the switch on its row',
   '命令展开成功（没有执行）': 'Command expanded (not run)',
   展开失败: 'Expansion failed',
   运行成功: 'Run succeeded',

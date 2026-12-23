@@ -133,6 +133,16 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   if ((await p.getByText('Lua 语法检查', { exact: true }).count()) < 2) errors.push('工具：复制到全局后全局那块没有它')
   // 项目里同 id 的盖住全局的
   await check(p, '工具-被盖住', ['被项目里同名的工具盖住了'])
+  // 全局那份停用着再复制一次：还是停用，要说出来，不能只报「已复制」
+  await p.locator('[role="button"]', { hasText: 'Lua 语法检查' }).last().getByRole('switch').click()
+  await check(p, '工具-停用全局那份', ['已停用，Agent 不会再用到它'])
+  await lua.hover()
+  await lua.getByRole('button', { name: '更多操作' }).click()
+  await p.getByRole('menuitem', { name: '复制到全局' }).click()
+  await check(p, '工具-复制到停用的全局', ['全局原来那份停用着，存过去还是停用'])
+  // 同屏的提示有上限、多的要排队：前面几步攒了好几条，不刷新的话后面新弹的等不出来
+  await p.reload()
+  await settle(p)
 
   // 图标栏「MCP 工具」页也列全局的：停用、新建、删除（先确认），项目的不在这里
   await p.evaluate(() => (location.hash = '#/mcp'))

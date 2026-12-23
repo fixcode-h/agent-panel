@@ -60,6 +60,10 @@ test('停用着的全局工具复制到项目：项目里那份是能用的（�
   assert.equal(copied.tool?.off, undefined)
   const names = (await customToolsFor(ctx, { projectId: 'p' }, new Set())).tools?.map((x) => x.name)
   assert.ok(names?.includes('tool_ports'))
+  // 反过来移回全局：全局那份停用着就还是停用，返回里带着标记，页面靠它提醒（项目那份已经没了）
+  const back = await copyTool('p', 'project', 'ports', 'global', true)
+  assert.equal(back.tool?.off, true)
+  assert.equal(await findTool('p', 'ports', 'project'), undefined)
 })
 
 test('Agent 更新停用着的全局工具：保存弹窗标出来，存完还是停用，回执说清现在用不了', async () => {
