@@ -595,7 +595,7 @@ for (const f of files.filter((x) => /^(shared|server|web\/src)\/.*\.tsx?$/.test(
 // 在页面里调 taskState 一类函数会静默算错（以前侧栏、标题、项目首页各自叠字段再算，转圈和提问图标对不上）。
 // 确实要用的行写 `live-ok: 原因`
 {
-  const derive = /\b(taskState|taskBusy|taskActive|taskWaitText|taskDoneDot|taskBusyCount|taskFacts|convState)\(/
+  const derive = /\b(taskState|taskBusy|taskActive|taskWaitText|taskDoneDot|taskFacts|convState)\(/
   for (const f of files) {
     if (!/^web\/src\/.+\.tsx?$/.test(f) || /\.test\.tsx?$/.test(f)) continue
     read(f)

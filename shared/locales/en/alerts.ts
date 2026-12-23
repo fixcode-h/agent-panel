@@ -121,6 +121,11 @@ export const EN_ALERTS: Record<string, string> = {
   '看原始信息里 git 的报错（常见是目录被占用、有未提交的改动），处理后再继续。':
     "Check git's error in the raw details (often a directory in use or uncommitted changes), fix it, then continue.",
   面板出错: 'Panel error',
+  对话是旧格式: 'Conversation in an old format',
+  '这个对话是很早的版本存的（多半是以前导入的旧备份），那种格式这个版本已经读不了，所以看不到 Agent 的回复。全文没有丢，就是下面原始信息里的那个文件。':
+    'This conversation was saved by a very old version (most likely it came from an old backup) in a format this version can no longer read, so the agent replies are missing. Nothing is lost: the full text is in the file shown under the raw details below.',
+  '先别在这里发消息。装回 v0.29.295（GitHub Releases 里有），打开这个对话随便发一句，全文会转成新格式，再升级回来就能看到。':
+    'Do not send messages here yet. Go back to v0.29.295 (available on GitHub Releases), open this conversation and send anything; that converts the full text to the new format. Then upgrade again to see it.',
   '面板自己在处理这个对话时出了错。': 'The panel itself hit an error while handling this conversation.',
   '点「继续执行」重试；反复出现请把原始信息复制给开发者，或者点「AI 处理」。':
     'Click Continue to retry. If it keeps happening, copy the raw details to the developers, or click AI fix.',

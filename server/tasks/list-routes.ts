@@ -133,7 +133,7 @@ export function registerListRoutes(s: TasksScope) {
   /**
    * 搜索用的对话缓存：任务记录没更新过（updatedAt 一样）就直接用上次读到的消息。
    * 边输边搜时每按一个键都要扫最近几十个对话，没有这层缓存每次都得把几十个几 MB 的
-   * `.messages.json` 重新读一遍、再校验一遍。只留最近用到的几个，超出按总字数丢掉最久没用的
+   * `.messages.jsonl` 重新读一遍、再校验一遍。只留最近用到的几个，超出按总字数丢掉最久没用的
    */
   const searchCache = new Map<string, { key: string; messages: TaskMessage[]; chars: number }>()
   let searchCacheChars = 0

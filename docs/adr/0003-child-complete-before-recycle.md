@@ -19,7 +19,7 @@
 
 | 位置                                                              | 现状                                                                                                                                                                                 |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `shared/task.ts` `childHolds` / `childComplete`                   | 一次列全 8 个条件码：working / background / workflow / helpers / plan / asking / requests / unmerged，空数组才算彻底完成                                                             |
+| `shared/task.ts` `childHolds`                                     | 一次列全 8 个条件码：working / background / workflow / helpers / plan / asking / requests / unmerged，空数组才算彻底完成                                                             |
 | `shared/task.ts` `childHoldsOf`                                   | 把任务状态换成 `childHolds` 的入参；后台命令数、合并状态这两样服务端才知道，由调用方补                                                                                               |
 | `shared/task.ts` `runRunning`                                     | 工作流运行还没跑完：以 `task.runs` 最后一条为准（`status === 'running' && !endedAt`），老任务没有运行记录时退回看 `steps`                                                            |
 | `shared/task.ts` `taskStage` / `childStage`                       | 阶段口径：`requests`/`asking` → 需要你处理，`working`/`background`/`workflow`/`helpers` → 执行中，`resolved` 排在这些之后                                                            |

@@ -28,6 +28,10 @@ export const EN_SERVER: Record<string, string> = {
   这类数据不能清理: 'This kind of data can’t be cleared',
   请选择要导出的数据: 'Select data to export',
   '不是 Agent 面板导出的数据文件': 'Not a data file exported from Agent Panel',
+  '这份备份是很早的版本导出的，里面的旧格式这个版本已经转换不了，没有导入，现有的数据没有变。先装 {version}（GitHub Releases 里有），在那个版本里导入这份备份，再重新导出一份，拿新导出的来这里导入。':
+    'This backup was exported by a very old version, in a format this version can no longer convert. Nothing was imported and your current data is unchanged. Install {version} (available on GitHub Releases), import the backup there, export it again, then import the new file here.',
+  '这个对话的全文还是旧格式，这个版本读不了，这里只有你发过的消息':
+    'The full text of this conversation is still in an old format this version cannot read; only your own messages are shown here',
   '数据文件里有不认识的路径：{path}': 'Unrecognized path in data file: {path}',
   '正在导入数据，等它完成后再操作': 'An import is in progress. Try again when it finishes.',
   '备份文件里「{path}」的内容不完整，没有导入，现有的数据没有变':

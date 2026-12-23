@@ -146,7 +146,7 @@ test('导入旧版本的备份：里面带 chats/ 工作目录也照样导入，
     exportedAt: '2025-01-01T00:00:00.000Z',
     kinds: ['tasks'],
     files: {
-      'tasks/tasks.json': Buffer.from('[]').toString('base64'),
+      'tasks/chats/a.json': Buffer.from('{}').toString('base64'),
       // 改动前的「任务记录」把对话工作目录也打进备份了
       'chats/abc/snapshot.html': Buffer.from('<html></html>').toString('base64'),
     },

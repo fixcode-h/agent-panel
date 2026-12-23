@@ -28,13 +28,14 @@
 
 留档约定：坏文件**只挪不改**，原始字节原样保留；旁边另写一份 `<backup>.broken.json` 说明（`file` 原路径、`backup` 备份路径、`reason` 原因、`size` 字节数、`at` 时间、`stamp`）。备份名已被占用时自动往后加序号（`-2`、`-3`…），同一毫秒里归档两次同名文件不会覆盖前一份。`archived: false` 表示文件被别的进程占着没挪动，它还在原位，下次启动会再处理一遍——日志会写明，不让调用方以为已经留档。除了 JSON 解析失败，「能读成 JSON 但内容用不了」的文件（任务记录、对话文件）也走 `archiveBrokenFile`，免得每次启动重读同一个用不了的文件。例外：`server/settings.ts` 的「JSON 能解析但字段不合法」分支仍是自己 `rename` 到 `broken/`、不写 `.broken.json` 说明（那里只求不让每个接口都 500）。`broken/` 在数据目录里、不在缓存目录里，设置里清理缓存不会删它。
 
-**任务记录丢失时的自动恢复**：`server/tasks/store.ts` 的 `load()` 在同一次扫描里同时收集 `<id>.json`（任务记录）和对话文件（`<id>.messages.jsonl`，没转换的旧 `<id>.messages.json` 也认），对「有对话、但记录缺失或坏掉」的 id 调 `rebuildMeta()`。
+**任务记录丢失时的自动恢复**：`server/tasks/store.ts` 的 `load()` 在同一次扫描里同时收集 `<id>.json`（任务记录）和对话文件（`<id>.messages.jsonl`），对「有对话、但记录缺失或坏掉」的 id 调 `rebuildMeta()`。
 
-- **什么时候重建**：对话文件能读出来、且 `TaskMessage.array().safeParse` 通过，反推出的记录也过 `Task.safeParse`。重建出的记录形态固定：`mode: 'chat'`、`status: 'stopped'`、`stopReason: 'restart'`、`simulated: false`、标题取用户第一句（没有用户消息时 `t('恢复的对话')`）、`createdAt` / `updatedAt` 取首尾消息的 `at`、`messages` 只放用户消息、`turnSeenAt` 取最后一条消息（不亮成未读）。写回磁盘后放进内存的 map，下次启动不用再重建。
-- **什么时候只留档不重建**：对话文件本身坏了 / 全 0 / 能读成 JSON 但不是消息数组 / 是空数组，或者反推出的记录过不了 schema。这时不写任何任务记录（不伪造、不写半截），把用不了的文件归档并打出带 id 和字节数的日志。归档后下次启动看不到它，因此不会反复重试。空对话不重建一个 0 条消息的空任务（断电后可能出现「记录全 0 + 对话为 `[]`」）。
+- **什么时候重建**：对话文件至少读得出一条消息，反推出的记录也过 `Task.safeParse`。重建出的记录形态固定：`mode: 'chat'`、`status: 'stopped'`、`stopReason: 'restart'`、`simulated: false`、标题取用户第一句（没有用户消息时 `t('恢复的对话')`）、`createdAt` / `updatedAt` 取首尾消息的 `at`、`messages` 只放用户消息、`turnSeenAt` 取最后一条消息（不亮成未读）。写回磁盘后放进内存的 map，下次启动不用再重建。
+- **什么时候只留档不重建**：对话文件本身坏了 / 全 0 / 能读成 JSON 但不是消息 / 是空的，或者反推出的记录过不了 schema。这时不写任何任务记录（不伪造、不写半截），把用不了的文件归档并打出带 id 和字节数的日志。归档后下次启动看不到它，因此不会反复重试。空对话不重建一个 0 条消息的空任务（断电后可能出现「记录全 0 + 对话文件是空的」）。
 - **对话文件读不出来时不拖垮列表**：`rebuildMeta()` 的读取包在 try/catch 里，`EBUSY` / `EPERM` / `EACCES` 这类读错误只跳过这一个任务并打日志，下次启动再试；`all()` 里一次读失败会清掉 `loading`，下一次请求重新读，不让瞬时错误变成永久故障。
 - **原记录没能留档时不覆盖**：`archiveBrokenFile` 返回 `archived: false`（文件被占用）时，重建只让任务本次可见、不写盘，原文件一个字节不动，下次启动再处理。日志也据此区分「已留档」和「没能挪进缓存目录」。
 - **记录过不了 schema 时先留档再重建**：不直接覆盖原文件，原来那份（可能手修一下还能用）保留在 `broken/` 里。
+- **只剩旧格式 `<id>.messages.json` 的重建不了**：这一版读不了它，日志里写明文件在哪，文件原地不动。
 - **已有任务记录的 id 不会被重建覆盖**（用户自己改过的标题不能被盖掉）。重建写盘失败只打日志，本次启动仍然让它可见，下次启动再试。
 
 **给以后改这块的人**：新增数据文件时用 `writeJsonAtomic`，别直接 `writeFile`；判断「数据不存在」之前先想清楚「文件坏了」和「文件没有」是不是一回事，需要区分就用 `readJsonDetailed`，不要拿 `readJson` 的 `undefined` 同时表示两种含义。
@@ -43,7 +44,7 @@
 
 - 数据目录的 `data-version.json` 记着数据是第几版；`server/index.ts` 在 `ensureDataDir()` 之后调 `runMigrations()`（`server/migrations/index.ts`），依次跑版本号更大的迁移，每跑完一个写回。数据导入（`server/data.ts` 的 `/import`）换上备份后从最低升级起点（`MIN_DATA_VERSION`）重跑一遍，迁移没成就整个换回原来的数据。新装（没有版本文件、也没有设置 / 项目 / 对话）直接记成最新版本。
 - 新迁移：建 `server/migrations/<四位版本号>-<名字>.ts`，导出 `{ version, name, run(ctx) }` 并登记进 `MIGRATIONS`。必须幂等；改文件前 `ctx.backup(file)`，旧文件不要了用 `ctx.moveToBackup(file)`，都落在 `backup/<NNNN>-<名字>/<相对路径>`，只留最近 3 个版本的目录。一个迁移失败：版本号停在它前面，面板照常启动，下次再试。
-- 最低升级起点 v0.29.150（数据版本 13，用户 2026-12-10 定）：0001–0013 已删，`runMigrations` 对更老的数据（含没有版本文件但有数据的）返回 `tooOld`，启动时提示先装一个 v0.29.150 以后的中间版本。现有迁移从 `0014-flow-ask` 起；遍历任务目录的 `taskDirsIn` 在 `lift-tasks.ts`。
+- 最低升级起点 v0.29.150（数据版本 13，用户 2026-12-10 定）：0001–0013 已删，`runMigrations` 对更老的数据（含没有版本文件但有数据的）返回 `tooOld`，启动时提示先装 v0.29.150（`UPGRADE_FROM`）启动一次。现有迁移从 `0014-flow-ask` 起；遍历任务目录的 `taskDirsIn` 在 `lift-tasks.ts`。
 - 回归：`server/migrations/migrations.test.ts`。
 
 ## 导入导出备份
@@ -52,13 +53,14 @@
 - 做到哪一步记在目录里的 `import.json`（`staging` → `swapping` → `done`）。任何一步失败都倒着改名换回来，`data-version.json` 也一起换回；改名被占用时先重试（`server/disk/busy-retry.ts`）。面板在换到一半时退出，由 `server/index.ts` 在跑迁移之前调的 `recoverImports()` 换回来，界面提示一次（`web/src/components/settings/ImportNotice.tsx`）。还是换不回来就留着标记、说清旧数据在哪、下次启动再试，这期间不让再导入。
 - `backup/` 里还有迁移留的 `<NNNN>-<名字>/`，两边各清各的，按目录名分开。
 - **导出**（`server/backup/export-size.ts`）是一整个 JSON 字符串，V8 一个字符串最多约 5 亿字符（换算成原始数据约 384 MB）：读文件之前先按大小算，装不下回 413，说清楚分几次导出或直接复制数据目录。
+- 导出的备份带着数据版本（`dataVersion`，2026-12-23 起）。**比最低升级起点还旧的备份在动数据之前就拒绝**（`server/backup/version.ts` 的 `tooOldBackup`）：有 `dataVersion` 直接比；以前导出的没写，按「新格式里不可能出现」的痕迹认（`tasks/tasks.json`、`tasks/items/`、只有 `.messages.json` 没有 JSONL 的对话、平铺在任务记录上的旧字段、工作流的 `stages`、测试步骤的 `runInParent`），宁可漏认也不误拦。提示先在 v0.29.150 里导入、重新导出。提升最低升级起点时，把新删掉的迁移对应的痕迹补进去。
 - 回归：`server/backup/import.test.ts`。
 
 ## 对话文件：追加写的 JSONL（ADR 0060）
 
 - 格式和读写在 `server/tasks/messages-file.ts`：`<id>.messages.jsonl` 一行一条完整消息，同 id 后出现的盖掉前面的（位置不变）。坏行跳过：只坏最后半行照常；中间坏行先复制一份到 `broken/`。
-- 写在 `server/tasks/store.ts` 的 `writeMessages`：按 `createStampTracker` 的逐条指纹找出新增和改过的消息，盘上是前缀就追加；删过消息、换过顺序、覆盖记录超过 `max(COMPACT_MIN, 有效内容)`、或关键节点（`now`）时超过有效内容一半，就 `writeTextAtomic` 整份压实。盘上状态在 `server/tasks/messages-state.ts`，和内存里留几份完整对话分开留：对话被挤出内存后，最近 10 分钟写过的照样记着（最多 300 个），同时跑很多个对话时不会互相挤成整份重写。写之前用 `sameOnDisk` 核对文件大小和修改时间，被外面改过、删了、换成旧格式，或者不知道盘上什么样时一律整份重写；追加失败也丢掉状态。
-- 还没转换的 `.messages.json`（迁移失败、导入旧备份）照样读得出来；第一次整份写出 JSONL 时把它挪进 `backup/0003-messages-jsonl/`。
+- 写在 `server/tasks/store.ts` 的 `writeMessages`：按 `createStampTracker` 的逐条指纹找出新增和改过的消息，盘上是前缀就追加；删过消息、换过顺序、覆盖记录超过 `max(COMPACT_MIN, 有效内容)`、或关键节点（`now`）时超过有效内容一半，就 `writeTextAtomic` 整份压实。盘上状态在 `server/tasks/messages-state.ts`，和内存里留几份完整对话分开留：对话被挤出内存后，最近 10 分钟写过的照样记着（最多 300 个），同时跑很多个对话时不会互相挤成整份重写。写之前用 `sameOnDisk` 核对文件大小和修改时间，被外面改过、删了，或者不知道盘上什么样时一律整份重写；追加失败也丢掉状态。
+- 更早的整份 `.messages.json` 不再读（转换随最低升级起点删了，2026-12-23 起读写分支也删了）。万一数据目录里还有只剩它的对话（以前导进来的很旧的备份），打开时在最后放一条「对话是旧格式」的错误说明（`server/tasks/messages-old.ts`），写清全文在哪个文件、装回哪个版本能转过来，不当成空对话；旧文件原地不动。
 - 合并窗口（`MSG_GAP`）照旧保留：它省的是指纹计算和写盘次数，追加写之后单次写便宜了，但流式输出一秒几十次的更新还是要合并。
 - 回归：`server/tasks/messages-file.test.ts`、`server/tasks/store.test.ts`。
 

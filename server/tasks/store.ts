@@ -12,6 +12,7 @@ import { DATA_DIR, archiveBrokenFile, onReset, readJsonDetailed, writeJsonAtomic
 import { createMessagesStates } from './messages-state.ts'
 import { type MessagesFileState, sameOnDisk, stateFromRead, writeMessagesFile } from './messages-write.ts'
 import { MSG_JSONL, MSG_LEGACY, readMessagesFile, statMessagesFile } from './messages-file.ts'
+import { oldMessagesNotice } from './messages-old.ts'
 import { messageChars } from '../../shared/tasks/search.ts'
 import { convMode } from '../../shared/conv-mode.ts'
 
@@ -23,7 +24,8 @@ import { convMode } from '../../shared/conv-mode.ts'
  *   tasks/chats/…                                      Chat 模式的聊天（不属于任何项目）
  *
  * 启动时只读第一种（小），列表、侧栏都够用；对话消息在打开任务时才读，读过的留一些在内存里。
- * 更早的存储布局（tasks.json、items/、整份重写的 .messages.json）由 server/migrations 一次性转换，这里不再管。
+ * 更早的存储布局（tasks.json、items/、整份重写的 .messages.json）这一版不认：启动和导入备份时按数据版本拦下（server/migrations、
+ * server/backup/version.ts），万一还留着只有 .messages.json 的对话，打开时说清楚全文在哪（messages-old.ts）。
  */
 export const TASKS_ROOT = path.join(DATA_DIR, 'tasks')
 
@@ -351,9 +353,14 @@ export function createTaskStore() {
       // 让这个对话重新出现在列表里、内容能打开。同一个 load 里做，不另起一次扫描
       const seen = new Set<string>()
       for (const f of names) {
-        const suffix = f.endsWith(MSG_JSONL) ? MSG_JSONL : f.endsWith(MSG_LEGACY) ? MSG_LEGACY : ''
-        if (!suffix) continue
-        const id = f.slice(0, -suffix.length)
+        if (!f.endsWith(MSG_JSONL)) {
+          // 任务记录也没有、只剩旧格式对话文件：读不了就重建不出来，日志里说一声文件在哪（文件原地不动）
+          const old = f.endsWith(MSG_LEGACY) ? f.slice(0, -MSG_LEGACY.length) : ''
+          if (old && !map.has(old) && !names.includes(old + MSG_JSONL))
+            console.error(`任务 ${old} 的任务记录没有了，只剩旧格式的对话文件，这个版本读不了：${path.join(dir, f)}`)
+          continue
+        }
+        const id = f.slice(0, -MSG_JSONL.length)
         if (map.has(id) || seen.has(id)) continue
         seen.add(id)
         if (!safeId(id)) {
@@ -416,11 +423,10 @@ export function createTaskStore() {
       return false
     }
     // 名字是 readdir 时看到的，这中间被别的流程挪走了：没什么可重建的
-    if (res.state === 'missing') return false
+    if (res.state === 'missing' || res.state === 'old') return false
     if (res.state === 'broken') {
       // 坏文件留档：宁可不重建也不伪造内容；挪走后下次启动不会再在目录里看到它，不会反复重试
-      const file = base + (res.legacy ? MSG_LEGACY : MSG_JSONL)
-      const broken = await archiveBrokenFile(file, res.reason, res.bytes)
+      const broken = await archiveBrokenFile(base + MSG_JSONL, res.reason, res.bytes)
       console.error(
         broken.archived
           ? `任务 ${id} 的任务记录已丢失，对话文件也损坏（${res.bytes} 字节），无法恢复：已留档为 ${broken.backup}`
@@ -506,13 +512,13 @@ export function createTaskStore() {
     })
     // 坏了的对话文件先留档：之后的整份重写会把它盖掉
     if (r?.state === 'broken') {
-      const file = msgBaseOf(meta) + (r.legacy ? MSG_LEGACY : MSG_JSONL)
-      const b = await archiveBrokenFile(file, r.reason, r.bytes)
+      const b = await archiveBrokenFile(msgFileOf(meta), r.reason, r.bytes)
       log.warn('task', '对话文件损坏，按任务文件里的用户消息打开', { task: id, backup: b.archived ? b.backup : '' })
     }
     // 消息文件丢了或坏了：至少还有用户发的那些
     const ok = r?.state === 'ok'
     const task = { ...meta, messages: ok ? r.messages : meta.messages }
+    if (r?.state === 'old') task.messages = [...meta.messages, oldMessagesNotice(meta, r.file)]
     // 按读到的内容重新算指纹，不沿用写的时候留的缓存：盘上的可能和当时不一样了。
     // 读不出来、文件没了：不知道盘上什么样，下一次整份重写
     stamps.forget(id)

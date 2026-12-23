@@ -233,3 +233,51 @@ test('算大小时没超、拼起来才超（期间文件又变大了）：同�
   assert.equal(res.status, 413)
   assert.match(((await res.json()) as { error: string }).error, /最多装 384\.0 MB/)
 })
+
+test('比最低升级起点还旧的备份：不导入，说清楚先用哪个版本转一道，现有的数据一个字节不动', async () => {
+  const send = async (files: Record<string, unknown>, dataVersion?: number) => {
+    const res = await app().request('/data/import', {
+      method: 'POST',
+      body: JSON.stringify({
+        app: 'agent-panel',
+        version: 1,
+        exportedAt: '2026-01-01T00:00:00.000Z',
+        ...(dataVersion !== undefined && { dataVersion }),
+        kinds: ['tasks', 'projects', 'config'],
+        files: b64(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, JSON.stringify(v)]))),
+      }),
+    })
+    return { status: res.status, error: ((await res.json()) as { error?: string }).error ?? '' }
+  }
+  const task = { id: 'x', projectId: '', title: '旧', mode: 'chat', status: 'done', createdAt: '', updatedAt: '' }
+  // 以前导出的备份不带数据版本：按「新格式里不可能出现」的痕迹认，每一条对应一个已经删掉的转换
+  const old: Record<string, Record<string, unknown>> = {
+    所有任务一个文件: { 'tasks/tasks.json': [task] },
+    不分项目的布局: { 'tasks/items/x.json': task },
+    整份重写的对话文件: { 'tasks/chats/x.json': task, 'tasks/chats/x.messages.json': [] },
+    平铺的旧字段: { 'tasks/projects/p/x.json': { ...task, queue: ['排队的话'] } },
+    子对话的旧字段: { 'tasks/chats/x.json': { ...task, autoAsk: true } },
+    工作流的阶段: { 'config/workflows.json': [{ id: 'w', stages: [] }] },
+    测试步骤的旧勾选: { 'projects/projects.json': [{ id: 'p', testSteps: [{ name: '单测', runInParent: true }] }] },
+  }
+  for (const [what, files] of Object.entries(old)) {
+    const r = await send(files)
+    assert.equal(r.status, 400, what)
+    assert.match(r.error, /v0\.29\.150.*重新导出/s, what)
+  }
+  // 新导出的备份带着数据版本，直接比
+  assert.equal((await send({ 'tasks/chats/x.json': task }, 12)).status, 400)
+  assert.equal(read('tasks/keep.json'), 'old')
+  assert.equal(read('projects/projects.json'), '[]')
+  assert.ok(!has('backup'), '没有动过任何一类')
+
+  // 不误拦：起点那一版及以后的、对话已经转成 JSONL 只是旧文件没挪走的
+  const chat = { 'tasks/chats/x.json': task, 'tasks/chats/x.messages.json': [], 'tasks/chats/x.messages.jsonl': {} }
+  assert.equal((await send(chat)).error, '')
+  assert.equal((await send({ 'tasks/chats/x.json': task }, 13)).error, '')
+})
+
+test('导出的备份写着数据版本：以后的版本导入时不用猜', async () => {
+  const res = await app().request('/data/export?kinds=tasks')
+  assert.equal(((await res.json()) as { dataVersion?: number }).dataVersion, 999)
+})

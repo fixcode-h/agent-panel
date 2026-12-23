@@ -47,7 +47,7 @@ import { initProjectData } from './project-data/index.ts'
 import { isPanelSource } from './panel/source.ts'
 import { detectClis } from './detect.ts'
 import { syncCliAuths } from './accounts.ts'
-import { runMigrations } from './migrations/index.ts'
+import { UPGRADE_FROM, runMigrations } from './migrations/index.ts'
 import { openBrowser, revealDir } from './open.ts'
 import { getLimits, isSharedSkill, listSkills } from './cli/extras.ts'
 import { autoResumeAfterRestart } from './restart-interrupted.ts'
@@ -147,7 +147,7 @@ await recoverImports()
   const m = await runMigrations()
   if (m.tooOld) {
     console.error(
-      `数据目录 ${DATA_DIR} 的数据版本（${m.from}）太老，这个版本已经不能直接升级：请先安装 v0.29.150 以后、这一版之前的任一版本启动一次，再升级到这个版本`,
+      `数据目录 ${DATA_DIR} 的数据版本（${m.from}）太老，这个版本已经不能直接升级：请先安装 ${UPGRADE_FROM} 启动一次，再升级到这个版本`,
     )
     process.exit(1)
   }

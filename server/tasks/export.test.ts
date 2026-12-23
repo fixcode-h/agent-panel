@@ -9,7 +9,6 @@ import {
   cacheMismatch,
   applyChanges,
   checkExportSize,
-  demoEvolution,
   descendantTotals,
   exportTask,
   exportTaskTree,
@@ -376,7 +375,36 @@ test('分析：报告列出统计、工作流定义和过程；要求里列出�
 })
 
 test('修改建议：解析、对比、应用；不合法的值和找不到的对象标出来，不会应用', () => {
-  const text = `分析完了。\n\n${demoEvolution(analysisPrompt([exportTask(task, [coder])]))}`
+  // 建议里要写的编号都得在分析要求里列出来，Agent 才写得对
+  const prompt = analysisPrompt([exportTask(task, [coder])])
+  assert.match(prompt, /- 工作流 workflowId: w1｜[^\n]*\n {2}- 节点 flowId: main, nodeId: handle｜/)
+  assert.match(prompt, /- Agent agentId: a1｜/)
+  const text = `分析完了。\n\n\`\`\`workflow-evolution\n${JSON.stringify({
+    summary: '把做法写进简介',
+    changes: [
+      { target: 'workflow', workflowId: 'w1', field: 'description', value: '先确认范围再动手', reason: '省时间' },
+      {
+        target: 'node',
+        workflowId: 'w1',
+        flowId: 'main',
+        nodeId: 'handle',
+        field: 'tier',
+        value: 'medium',
+        reason: '',
+      },
+      { target: 'agent', agentId: 'a1', field: 'description', value: '做完逐条对照要求自查', reason: '' },
+    ],
+    issues: [
+      {
+        scope: 'panel',
+        category: '执行引擎',
+        title: '重做时没带上一轮的摘要',
+        detail: '',
+        files: ['shared/engine/index.ts'],
+      },
+      { scope: 'project', category: '商品卡片', title: '价格为空时卡片报错', detail: '', files: [] },
+    ],
+  })}\n\`\`\``
   assert.equal(stripEvolution(text), '分析完了。')
   const evo = parseEvolution(text)!
   assert.equal(evo.changes.length, 3)
