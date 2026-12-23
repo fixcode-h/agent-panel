@@ -4,6 +4,7 @@
  * 撤回时连文件一起撤、停掉之后开的子对话、分叉时开独立分支这些要碰磁盘和进程的，各自在后端做
  */
 import { t } from '../i18n.ts'
+import { endTurn } from '../task.ts'
 import { grantsBefore, PUSH_RULE } from '../grants/store.ts'
 import type { CliDefinition } from '../clis.ts'
 import type { Task, TaskMessage } from '../schema.ts'
@@ -73,6 +74,8 @@ export function rewoundTask(task: Task, i: number): Task {
     // 第一条也能撤：前面没有用户消息时 turnBefore 一轮都不留（through 为空），下一轮开新会话
     rewind: { ...turnBefore(task, i), cut: removed.turn ?? null },
     status: 'done',
+    // 停下的那一轮已经撤掉了，停下的原因也不再成立（留着的进程是撤回时关掉的）
+    stopReason: undefined,
     todos: [],
     plans: task.plans.filter((p) => p.createdAt < removed.at),
     // 在被撤掉的那段对话里点的授权（放行规则、推送授权）跟着撤掉，之前点的保留（shared/grants/store.ts）
@@ -90,6 +93,9 @@ export function forkedTask(task: Task, i: number, newId: () => string) {
   const kept = task.messages.slice(0, next < 0 ? task.messages.length : next)
   const { through, session, latest } = turnBefore(task, next < 0 ? task.messages.length : next)
   const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = task
+  // 原对话可能只是停在等下一句（进程留着、这一轮的账还没结）：新对话没有进程，这些不能照抄过来
+  const turns = task.turns.map((x) => ({ ...x }))
+  for (const x of turns) endTurn(task, x, 'done', Date.parse(task.turnDoneAt || task.updatedAt) || undefined)
   const agents = Object.fromEntries(
     Object.entries(task.usage.agents).map(([k, v]) => [k, { ...v, tps: 0, lastTps: 0, outputTokens: 0, genMs: 0 }]),
   )
@@ -102,8 +108,16 @@ export function forkedTask(task: Task, i: number, newId: () => string) {
     // 下一条用户消息那一轮是丢掉的第一轮：只能分叉到某一轮之前的 CLI 按它截
     rewind: { through, session, latest, cut: next < 0 ? null : (task.messages[next].turn ?? null) },
     status: 'done' as const,
+    stopReason: undefined,
+    working: false,
+    awaitingUser: false,
+    prewarming: false,
+    apiWait: undefined,
+    turns,
     runMs: 0,
     runStartedAt: '',
+    waitStartedAt: '',
+    idleWaitAt: '',
     requests: [],
     todos: [],
     archived: undefined,

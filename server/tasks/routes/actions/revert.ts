@@ -7,6 +7,7 @@ import { taskChanges } from '../../../own-changes.ts'
 import { applyFixesInDir } from '../../../files.ts'
 import { FixApplyInput } from '../../../../shared/diagnosis.ts'
 import { t } from '../../../../shared/i18n.ts'
+import { restingTask } from '../../../../shared/tasks/resting.ts'
 import type { TasksScope } from '../../scope.ts'
 import { currentTask, idleTask, readTask } from '../../read.ts'
 
@@ -59,8 +60,10 @@ export function revertRoutes(s: TasksScope): Hono {
   // 撤销一个文件的改动：恢复成任务开始时的样子
   app.post('/:id/revert', async (c) => {
     const id = c.req.param('id')
-    if (s.live.has(id)) return s.bad(c, t('任务正在执行，等它停下后再撤销'), 409)
-    const tk = await s.store.get(id)
+    // 答完停在等下一句时进程还在，但没人在改文件，可以撤（和下面撤一轮的一样）
+    const e = s.live.get(id)
+    if (e && !restingTask(e.task)) return s.bad(c, t('任务正在执行，等它停下后再撤销'), 409)
+    const tk = await currentTask(s, id)
     if (!tk) return s.bad(c, t('任务不存在'), 404)
     if (tk.imported) return s.bad(c, s.READONLY, 409)
     const { path: file } = (await c.req.json().catch(() => ({}))) as { path?: string }

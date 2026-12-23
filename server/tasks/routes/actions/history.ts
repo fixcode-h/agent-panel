@@ -13,21 +13,38 @@ import type { TasksScope } from '../../scope.ts'
 import type { Live } from '../../types.ts'
 import { forkedTask, rewoundTask, userMessageIndex } from '../../../../shared/restore/rewind.ts'
 import { readTask } from '../../read.ts'
+import { restingTask } from '../../../../shared/tasks/resting.ts'
 import { keepTurn } from '../../slot.ts'
 import { saveReverted } from './revert.ts'
 import { parentModeOf } from '../../../../shared/parent-modes/index.ts'
 
-/** 停着的对话任务（没在执行）：分叉、撤回、压缩、审查都要先停下 */
-async function idleTask(s: TasksScope, c: Context, chatOnly = true) {
+/** 没在执行的对话任务：停着的，或者答完停在等下一句、进程还留着的（restingTask）。分叉、撤回、压缩、审查都要先停下 */
+async function quietTask(s: TasksScope, c: Context, chatOnly = true) {
   const id = c.req.param('id')!
-  const prev = s.live.get(id)
-  await settleBefore(prev)
-  if (s.live.has(id)) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
-  const task = await s.store.get(id)
+  await settleBefore(s.live.get(id))
+  const e = s.live.get(id)
+  if (e && !restingTask(e.task)) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
+  const task = e?.task ?? (await s.store.get(id))
   if (!task) return s.bad(c, t('任务不存在'), 404)
   if (task.imported) return s.bad(c, s.READONLY, 409)
   if (chatOnly && task.mode === 'workflow') return s.bad(c, t('只有对话任务可以这样做'))
   return task
+}
+
+/** 关掉停在等下一句的进程（撤回、压缩、审查要动它的会话）：关的时候又开始执行了返回 false */
+async function closeResting(s: TasksScope, id: string) {
+  const e = s.live.get(id)
+  if (e && restingTask(e.task)) await s.closeWaiting(id, e)
+  return !s.live.has(id)
+}
+
+/** 要占执行位另开一轮的（压缩、审查）：没在执行才行，留着的进程先关掉；下一轮续接同一个会话 */
+async function idleTask(s: TasksScope, c: Context, chatOnly = true) {
+  const task = await quietTask(s, c, chatOnly)
+  if (task instanceof Response || !s.live.has(task.id)) return task
+  if (!(await closeResting(s, task.id))) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
+  // 关进程会收尾落盘，取收完以后的那份
+  return (await s.store.get(task.id)) ?? s.bad(c, t('任务不存在'), 404)
 }
 
 /**
@@ -87,7 +104,7 @@ export function historyRoutes(s: TasksScope): Hono {
    * 第一条也能撤：等于清空对话重新开始（会话从头开）
    */
   app.post('/:id/rewind', async (c) => {
-    const task = await idleTask(s, c)
+    const task = await quietTask(s, c)
     if (task instanceof Response) return task
     const body = (await c.req.json().catch(() => ({}))) as { messageId?: string; files?: boolean }
     const i = userMessageIndex(task, body.messageId)
@@ -126,8 +143,9 @@ export function historyRoutes(s: TasksScope): Hono {
       if (!r.ok) return c.json({ ok: false, conflicts: r.conflicts })
       reverted = r.files
     }
-    // 停子对话之前先看一次：已经又开始执行的，一个子对话都不碰
-    if (s.live.has(task.id)) return busyAgain()
+    // 停在等下一句的先把留着的进程关掉再截（文件撤不干净时走不到这里，什么都没动）。
+    // 停子对话之前做：已经又开始执行的，一个子对话都不碰
+    if (!(await closeResting(s, task.id))) return busyAgain()
     const kids = await stopLaterChildren(s, task.id, removed.at)
     // 对话怎么截、计划和推送授权怎么撤：同一份（shared/restore/rewind.ts）
     const changes = reverted.length ? await taskChanges(dir, rewoundTask(task, i)).catch(() => null) : null
@@ -147,7 +165,7 @@ export function historyRoutes(s: TasksScope): Hono {
 
   // 从某条消息分叉：新建一个对话，带着到这条消息为止的对话（含它的回复），原对话不动
   app.post('/:id/fork', async (c) => {
-    const task = await idleTask(s, c)
+    const task = await quietTask(s, c)
     if (task instanceof Response) return task
     const { messageId } = (await c.req.json().catch(() => ({}))) as { messageId?: string }
     const i = userMessageIndex(task, messageId)
@@ -161,12 +179,9 @@ export function historyRoutes(s: TasksScope): Hono {
 
   // 压缩上下文：让 CLI 把这个对话的会话压缩（不能压缩的 CLI 写一份摘要，下一轮开新会话带上）
   app.post('/:id/compact', async (c) => {
-    const id = c.req.param('id')
-    const e = s.live.get(id)
     // 正在回复：现有的 CLI 都没法不打断这一轮就压缩，等这一轮结束（界面上按钮这时是灰的）
-    if (e?.task.working) return s.bad(c, t('Agent 正在回复，这一轮结束后才能压缩'), 409)
-    // 回复完停在等下一句（保活）：先关掉等着的进程，压缩那一轮再续接会话
-    if (e) await s.closeWaiting(id, e)
+    if (s.live.get(c.req.param('id'))?.task.working) return s.bad(c, t('Agent 正在回复，这一轮结束后才能压缩'), 409)
+    // 回复完停在等下一句（保活）的由 idleTask 先关掉进程，压缩那一轮再续接会话
     const task = await idleTask(s, c)
     if (task instanceof Response) return task
     if (!task.sessions[task.agentId] && !task.rewind) return s.bad(c, t('还没有会话，不需要压缩'))
