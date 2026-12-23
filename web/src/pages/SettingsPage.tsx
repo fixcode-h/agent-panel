@@ -25,7 +25,14 @@ import { GeneralSection } from '@/components/settings/GeneralSection'
 import { DefaultAgentSection } from '@/components/settings/DefaultAgentSection'
 import { SummarySettingsSection } from '@/components/settings/SummarySettingsSection'
 import { AgentSubNav, SettingsMainNav } from '@/components/settings/SettingsNav'
-import { cliPage, sectionOf, sectionShown, sectionsFor, type Section } from '@/components/settings/settings-sections'
+import {
+  cliPage,
+  sectionOf,
+  sectionShown,
+  sectionsFor,
+  showsSaveStatus,
+  type Section,
+} from '@/components/settings/settings-sections'
 import { generalChecks, type GeneralChecks, type GeneralDraft } from '@/components/settings/general-draft'
 import type { SettingsForm } from '@/components/settings/settings-value'
 import { useSettingsForm, type SetPart } from '@/components/settings/use-settings-form'
@@ -138,10 +145,12 @@ function SettingsBody({
                 </span>
               )}
             </h2>
-            <SaveIndicator
-              {...status}
-              invalid={checks.stepTimeoutMinutes.ok ? undefined : t('超时时间需要是 0 到 1440 的整数')}
-            />
+            {showsSaveStatus(cur, status.status, !checks.stepTimeoutMinutes.ok) && (
+              <SaveIndicator
+                {...status}
+                invalid={checks.stepTimeoutMinutes.ok ? undefined : t('超时时间需要是 0 到 1440 的整数')}
+              />
+            )}
             <DialogCloseButton label={t('关闭设置')} />
           </header>
           {/* 页面自己的一级页签先排（PageTabs 渲染进这个槽），再是本页小节导航（见 section-nav.tsx） */}

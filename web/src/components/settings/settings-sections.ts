@@ -32,6 +32,7 @@ import type { CliDefinition } from '@shared/clis'
 import { t } from '@shared/i18n'
 import { usesHostModule } from '@shared/plugins/host-modules-check'
 import type { PluginManifest } from '@shared/plugins/types'
+import type { SaveStatus } from '@/lib/useAutosave'
 import * as pp from '@/plugins/PluginParamsNav'
 
 /** 设置弹窗左栏的一页（从 pages/SettingsPage.tsx 挪出：左栏、二级列表和搜索都按它走） */
@@ -67,6 +68,28 @@ export function sectionShown(
   const modules = PLUGIN_ONLY[id]
   return !modules || plugins.some((r) => r.enabled && usesHostModule(r.manifest, modules))
 }
+
+/** 改动交给设置页一起自动保存的页（SettingsContent 里拿到草稿和 setter 的那几页）；各个 CLI 的页也是 */
+const AUTOSAVED = new Set([
+  'general',
+  'shortcuts',
+  'fonts',
+  'markdown',
+  'components',
+  'motion',
+  'models',
+  'apis',
+  'grants',
+  'network',
+  'usage',
+  'update',
+])
+/**
+ * 右上角要不要写保存状态。插件参数、关于我、说明与技能这些页自己存（有的要点「保存」才生效），
+ * 那里闲着时写「已自动保存」会让人以为没点保存也存上了；存着、没存上照样显示：刚在别的页改完就切过来时也要看得到
+ */
+export const showsSaveStatus = (s: Pick<Section, 'id' | 'cli'>, status: SaveStatus, invalid: boolean) =>
+  invalid || (status !== 'idle' && status !== 'saved') || !!s.cli || AUTOSAVED.has(s.id)
 
 // 左栏按分组列出，组内顺序就是这里的顺序。
 // 2026-11-15 重新分组（用户觉得名称和分类不合理）：外观三页单独成组，记忆、经验、教训归到「记忆与经验」；
