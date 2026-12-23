@@ -29,6 +29,8 @@ export const EN_GRANTS: Record<string, string> = {
     'You denied: {title}. The same request is denied until your next message',
   你拒绝过的操作: 'something you denied before',
   'Agent 请求放行你拒绝过的：{what}': 'Agent asks you to allow what you denied before: {what}',
+  'Agent 请求放行：{what}': 'Agent asks you to allow: {what}',
+  '被「{name}」拦下的操作：\n{target}': 'Blocked by "{name}":\n{target}',
   '你在这个对话里拒绝过它，并选了「本对话不再询问」。':
     "You denied it earlier in this conversation and chose Don't ask again.",
   '允许后撤掉那条拒绝，这一次直接放行；之后再遇到会照常问你。':

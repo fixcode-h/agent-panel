@@ -156,6 +156,11 @@ test('退回上一个版本：先写明会看不到什么；没选怎么处理�
 test('退回时连数据一起回到升级前：升级前的对话是旧格式；更新回来能把升级后的对话换回来', async () => {
   const app = await upgraded()
   const p = panel()
+  // 升级之后往 Codex 装了一个技能；清过一次旧版本放在 ~/.agents/skills 的自带技能
+  const installs = path.join(DATA, 'config', 'agent-installs.json')
+  const moved = path.join(DATA, 'config', 'bundled-skills-moved.json')
+  write(installs, [{ skill: 'demo' }])
+  write(moved, { moved: ['openspec'], kept: [] })
   assert.equal((await p.update('/rollback', { data: 'restore' })).status, 200)
   assert.equal(page(app), '<p>1.0.0</p>')
   assert.deepEqual(json(chat('before')).allowRules, ['cmd:npm test'], '旧程序认得的样子')
@@ -163,8 +168,11 @@ test('退回时连数据一起回到升级前：升级前的对话是旧格式�
   assert.equal(json(path.join(DATA, 'settings.json')).theme, 'old')
   assert.ok(!existsSync(chat('after')), '升级之后新开的对话不在里面')
   assert.equal((await readDataVersion()).version, OLD)
+  assert.equal(json(installs)[0].skill, 'demo', '装出去的还在 Codex 目录里，账本跟着这台电脑走')
+  assert.ok(!existsSync(moved), '旧版本会把自带技能再放回去，更新回来要重新清一次')
 
-  // 旧版本里又开了一个对话，然后更新回来：照常再升一次
+  // 旧版本里又开了一个对话、又装了一个技能，然后更新回来：照常再升一次
+  write(installs, [{ skill: 'demo' }, { skill: 'later' }])
   write(chat('between'), task('between', { allowRules: ['cmd:ls'] }))
   const { ran } = await runMigrations({ log: () => {} })
   assert.equal(ran.length, 1)
@@ -180,6 +188,7 @@ test('退回时连数据一起回到升级前：升级前的对话是旧格式�
   assert.ok(existsSync(chat('after')), '升级之后的对话找回来了')
   assert.equal(json(path.join(DATA, 'settings.json')).theme, 'new')
   assert.equal((await readDataVersion()).version, DATA_VERSION)
+  assert.equal(json(installs).length, 2, '换回来的那份里的账本是旧的，不用它')
   const now = (await p.data<{ items: ImportRecord[] }>('/imports')).body.items
   assert.deepEqual(
     now.map((i) => i.why),

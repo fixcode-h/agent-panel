@@ -4,7 +4,8 @@
  *
  * 启动同步技能时做一次，做完记一个标记文件，之后不再看：
  * - 和面板装进去的一模一样（和这一版一样，或者和安装记录的指纹一样）：从 ~/.agents/skills 删掉；
- * - 用户改过的：那是用户的内容，原样留着，日志里写一笔（「整理 Agent 目录」里能看到、能移走）。
+ * - 用户改过的：那是用户的内容，原样留着，日志里写一笔（「整理 Agent 目录」里能看到、能移走）；
+ * - 用户点「装到 Agent」装给 Codex 的（账上有）：也在这个目录里，不是旧版本留下的，不动。
  * 「部署」放在 ~/.agents/skills/<分类>/<名字> 的由「整理 Agent 目录」处理。下线技能的旧副本照旧按指纹清（retireBundled）
  */
 import { existsSync } from 'node:fs'
@@ -13,6 +14,7 @@ import path from 'node:path'
 import { log } from '../log.ts'
 import { dataPath, writeJsonAtomic } from '../store.ts'
 import { legacySharedRoot, readTree, retireBundled, type Entry } from '../bundled-skills.ts'
+import { isRecorded } from './agent-install.ts'
 import { treeHash, untouchedHash } from './installed-record.ts'
 
 const MARK = () => dataPath('config/bundled-skills-moved.json')
@@ -34,7 +36,7 @@ export async function moveFromLegacyRoot(list: Entry[]) {
     await retireBundled(legacy)
     for (const e of list) {
       const from = path.join(legacy, e.name)
-      if (!existsSync(path.join(from, 'SKILL.md'))) continue
+      if (!existsSync(path.join(from, 'SKILL.md')) || (await isRecorded(from))) continue
       if (await untouched(e, from)) {
         await rm(from, { recursive: true, force: true })
         moved.push(e.name)

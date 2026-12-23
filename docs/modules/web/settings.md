@@ -7,6 +7,7 @@
 ## 职责与实现
 
 - 代码结构（2026-11-12 按分区拆开，重构文档第 13 条）：`web/src/pages/SettingsPage.tsx` 只留布局、`SettingsContent` 里按 `cur.id === 'xxx' && <分区 />` 挂分区（搜索索引靠这个写法判定归页，别改成映射表），和一起自动保存的草稿；分区组件在 `web/src/components/settings/`（`GeneralSection`、`DefaultAgentSection`、`AssistSection`，左栏和 Agent 二级列表在 `SettingsNav.tsx`），各自只拿自己那一块设置和 setter。草稿留在页面上而不是分区里：切到别的页再回来没填完的输入还在、自动保存要一起算差——整份草稿在 `use-settings-form.ts`（结构和换算在 `settings-value.ts` 的 `SettingsDraft`：「常规」的输入原文 `general-draft.ts`、其余各块 `SettingsForm`、CLI 草稿 `cli-draft.ts`），CLI 的开关、顺序和默认 Agent 的操作在 `use-cli-drafts.ts`，搜索在 `use-settings-search.tsx`。项目设置 `ProjectSettingsDialog.tsx` 同理：外壳和 `Body` 只留草稿、分区切换和底栏，各页在 `web/src/components/projects/settings/`（`GeneralPage`、`RolesPage`、`WorkflowsPage`、`TestsPage`、`RecordPages`、`DocsPages`），保存、AI 初始化、说明文件、把 AI 结果填回表单各是一个 `use-*.ts`，入参写明要什么。
+- 二级列表（Agent、MCP、插件参数）共用 `web/src/components/settings/SubNav.tsx`（2026-12-23）：窗口 1200px 以上在内容左边单独占一列，更窄时排在内容上面、一行放不下就换行，手机上横着滚；组名、状态点、拖动把手只在单独占一列时显示。
 - 改设置只提交改了的字段（2026-12-23，以前每处都拿页面手上的整份加自己的改动存，开着两个标签页时旧的那一页随便存一项就把另一页刚改的改回去）：
   - 接口是 `PATCH /settings`，合并规则（对象按键逐层合并、数组和单个值整个替换、`null` 去掉这个键）写在 `shared/setting-fields/patch.ts`，前后端共用这一份的 `mergePatch` / `diffPatch`。服务端在 `server/routes/settings.ts` 拿最新的一份合并、按整份校验、落盘；同时来的几次靠 `server/settings.ts` 的 `updateSettings` 一个接一个算。整份提交的 `PUT /settings` 只留给更新前就开着的页面和测试脚本，照样按合并存。
   - 页面上一律用 `useData().patchSettings(改动)`（`web/src/lib/data-load/settings.ts`）：同一页的几次改动排队发；存好后服务端发「设置变了」（`shared/live/changed.ts` 的 `settings`），别的标签页重新取，取的时候自己有改动在路上就等它落定，不会退回旧值。

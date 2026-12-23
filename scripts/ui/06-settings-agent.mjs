@@ -130,6 +130,28 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   for (let i = 0; i < 30 && (await toolSearch.inputValue()) !== 'false'; i++) await p.waitForTimeout(100)
   if ((await toolSearch.inputValue()) !== 'false')
     errors.push(`设置-CLI-默认环境变量：恢复默认后没有回到定义值（${await toolSearch.inputValue()}）`)
+  // 窗口 900 宽：左栏加二级列表占掉一半以上，内容不能被挤成一个字一行、环境变量的值不能看不见（二级列表改排到上面）
+  await p.setViewportSize({ width: 900, height: 900 })
+  await p.waitForTimeout(300)
+  // 量文字自己占的框：挤到最窄时元素的宽度是 0，按元素量会漏掉
+  const squeezed = await p.getByRole('dialog').evaluate((d) => {
+    const texts = document.createTreeWalker(d, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    const out = []
+    while (texts.nextNode()) {
+      const text = texts.currentNode.textContent.trim()
+      if (text.length < 4) continue
+      range.selectNodeContents(texts.currentNode)
+      const r = range.getBoundingClientRect()
+      if (r.width > 0 && r.width < 24 && r.height > 60) out.push(text.slice(0, 12))
+    }
+    return out
+  })
+  if (squeezed.length) errors.push(`设置-CLI-窄窗口：这些字挤成了一字一行：${squeezed.slice(0, 5).join('、')}`)
+  const envBox = await toolSearch.boundingBox()
+  if (!envBox || envBox.width < 80) errors.push(`设置-CLI-窄窗口：环境变量的输入框只有 ${envBox?.width} 宽，看不到值`)
+  await check(p, '设置-CLI-窄窗口', ['Claude Code'])
+  await p.setViewportSize({ width: 1440, height: 900 })
   // 自由编辑区逐字输入默认键：输入过程中不能移走整行或把后面的字接到上一行，失焦后才并到上面的行
   const extraEnv = p.getByRole('dialog').getByLabel('Claude Code 环境变量')
   await extraEnv.scrollIntoViewIfNeeded()

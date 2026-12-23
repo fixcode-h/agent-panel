@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { NavRow } from '@/components/ui/sidebar'
 import { pluginIcon } from '@/plugins/icon'
 import { usePlugins } from '@/plugins/registry'
+import { SUB_ROW, SUB_WIDE, SubNav, SubNavGroup } from '../SubNav'
 import { useMcpCatalog } from './mcp-store'
 
 /**
@@ -61,19 +62,15 @@ export function McpNav({ current, onSection }: { current: string; onSection: (id
     const n = p.id === mcpPageId(MINE) ? data?.mine : c?.n
     return (
       <div key={p.id} className="contents">
-        {p.group && (
-          <span className="hidden px-2.5 pt-3 pb-1.5 text-caption font-medium tracking-wide text-subtle md:flex">
-            {p.group}
-          </span>
-        )}
+        {p.group && <SubNavGroup className="pt-3">{p.group}</SubNavGroup>}
         <NavRow
           onClick={() => onSection(p.id)}
           on={on}
-          className="w-auto shrink-0 whitespace-nowrap md:w-full"
+          className={SUB_ROW}
           icon={<p.icon className={cn('h-4 w-4 shrink-0', on && 'text-accent-text')} strokeWidth={2.2} />}
           label={p.label}
           trailing={
-            <span className="hidden items-center gap-1.5 md:flex">
+            <span className={cn(SUB_WIDE.flex, 'items-center gap-1.5')}>
               {!!c?.missing && (
                 <span title={t('有工具没写「什么时候用」')} className="h-1.5 w-1.5 rounded-full bg-warning" />
               )}
@@ -86,12 +83,9 @@ export function McpNav({ current, onSection }: { current: string; onSection: (id
     )
   }
   return (
-    <nav
-      aria-label={t('MCP 能力')}
-      className="flex shrink-0 gap-0.5 overflow-x-auto border-b p-2 md:w-[232px] md:flex-col md:overflow-y-auto md:border-r md:border-b-0 md:p-3 md:pt-6"
-    >
+    <SubNav label={t('MCP 能力')}>
       {row({ id: MCP, label: t('总览与自检'), icon: LayoutDashboard })}
       {pages.map(row)}
-    </nav>
+    </SubNav>
   )
 }
