@@ -127,7 +127,7 @@ async function arrived(s: TasksScope, id: string, actionId: string, st: ArrivalS
   await s.store.update(tk.id, tk)
   taskLog(id, '到达条件全部成立，替用户点了完成', { action: actionId })
   await s
-    .wakeConv(id, withScene(r.prompt, st.snapshot, recorded), { panel: 'action' })
+    .wakeConv(id, withScene(r.prompt, st.snapshot, recorded), { panel: 'action', by: 'arrival' })
     .catch(s.alertOn(id, 'delivery', t('条件已经成立，但没能交给它：发一条消息或点「继续执行」会接着处理')))
 }
 

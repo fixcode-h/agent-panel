@@ -28,6 +28,7 @@
 // 22. 页面不自己推对话状态：web/src 里不调用 taskState / taskBusy / taskActive / taskDoneDot 等，改读服务端给的 live
 // 24. 找文件、找代码只有面板的 find 一个入口（ADR 0081）：内置角色、工作流、Skill、提示词里不点名各家查找工具
 // 25. 页面的常驻连接只有一条（ADR 0063）：web/src 里除了 lib/live/page-stream.ts 不许 new EventSource
+// 26. 面板叫醒对话只走 wakeConv（闸门在里面），别处不直接调 followUp（scripts/lib/wake-check.mjs）
 // 确实需要按名字区分时（例如内置适配器内部），在这一行或上一行写 `cli-id-ok: 原因`。
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -657,6 +658,9 @@ for (const f of files) {
         )
     })
 }
+
+// 26. 面板叫醒对话只走 wakeConv（docs/lessons/wake.md）
+errors.push(...(await import('./lib/wake-check.mjs')).wakeErrors(files, read))
 
 if (errors.length) {
   console.error(errors.join('\n'))

@@ -12,7 +12,7 @@ export const INBOX_CHARS = 2000
  * 提示里留开头和全文路径，总长不超过 INBOX_CHARS。原来直接截到 2000 字、不说全文在哪，
  * 子对话的长汇报后半截悄悄丢了（ADR 0041 第 14 节：截断必须留指针）。存不了文件就整段交回
  */
-export function inboxWithFile(taskId: string, m: { title: string; text: string }) {
+export function inboxWithFile<T extends { title: string; text: string }>(taskId: string, m: T): T {
   return m.text.length <= INBOX_CHARS ? m : { ...m, text: clipWithFile(taskId, m.title, m.text, INBOX_CHARS) }
 }
 

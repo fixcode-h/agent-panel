@@ -211,7 +211,8 @@ export function createPeer(s: TasksScope) {
     const held = auto || fix ? await s.holdWake(target, { from: child.id }) : undefined
     if (auto || fix) {
       await s.store.update(parent.id, target).catch(saveFailed)
-      if (!how && !held)
+      // 挡下的也走一遍 wakeConv：它不会开新一轮，只在对话日志里记下没叫、为什么没叫
+      if (!how)
         void s
           .wakeConv(
             parent.id,
@@ -220,7 +221,7 @@ export function createPeer(s: TasksScope) {
               : fix
                 ? fixAskWake(child, text)
                 : `子对话「${child.title}」${suggestion ? '的收尾建议' : '在等你决定'}（在收件箱里，「提问」关着，用户不会回答）。按已有信息选最合理的做法，把「你替它决定了什么、依据、不对怎么改」写清楚，再用 send_to_conversation 交给它（id: ${child.id}）。`,
-            { panel: 'child', peer },
+            { panel: 'child', peer, by: 'child', from: child.id, drop: true },
           )
           .catch((e) => {
             log.warn('task', fix ? '请父对话安排修复时没能开始新的一轮' : '自动交给父对话决定时没能开始新的一轮', {
@@ -277,7 +278,7 @@ export function createPeer(s: TasksScope) {
   /**
    * 子对话还挂着「等父对话安排修复」、父对话却空闲（定时核对发现的，见 state-sweep.ts）：叫起父对话提醒一次，带上当时的报错。
    * messageParent 交出时的叫醒是发出去就不管的：面板重启时丢掉、父对话那一轮没回它，就成了父子互等。
-   * 叫不叫同样过 holdWake；没叫（被挡住、父对话没了）返回 false
+   * 定时核对会反复来问：先自己看一眼该不该叫，不然停着的父对话每次核对都往日志里记一行「没叫」；没叫（被挡住、父对话没了）返回 false
    */
   async function remindParentFix(child: Task): Promise<boolean> {
     const parent = await readTask(s, child.parentTaskId)
@@ -291,11 +292,12 @@ export function createPeer(s: TasksScope) {
           .trim()
           .replace(FIX_HEAD_LINE, '')
       : ''
-    await s.wakeConv(parent.id, fixWaitingWake(child, body), { panel: 'child' }).catch((e) => {
+    const meta = { panel: 'child', by: 'child', drop: true } as const
+    const how = await s.wakeConv(parent.id, fixWaitingWake(child, body), meta).catch((e) => {
       s.alertOn(parent.id, 'delivery', t('子对话还在等你安排修复，面板提醒时没能开一轮来处理'))(e)
       throw e
     })
-    return true
+    return how !== 'hold'
   }
 
   /** 转交给父对话创建的一条子任务：记下是哪个子对话请求的，父对话那一侧要能看到来源 */
@@ -376,20 +378,13 @@ export function createPeer(s: TasksScope) {
     queued.push(held)
     forwards.set(parentId, queued)
     // 唤醒只发一句短提示：请求正文由 attachOrchestra 写成正式记录，两处都发全文会让父对话里出现两条一模一样的请求。
-    // 叫不叫同样过 holdWake：用户停下、用量上限、已中断的父对话不叫，排着的转交等它下一轮开始时再派
-    void (async () => {
-      if (await s.holdWake(parent, { from: child.id })) return
-      await s.wakeConv(
-        parentId,
-        t(
-          '子对话「{from}」把一件子任务交给你创建，面板已经安排派出，具体要求已经交给那个子任务，你不用再派；结果会交回你。',
-          {
-            from: held.fromTitle,
-          },
-        ),
-        { panel: 'child' },
-      )
-    })().catch((e) => {
+    // 用户停下、用量上限、已中断的父对话不叫（wakeConv 里的闸门），排着的转交等它下一轮开始时再派，所以不用替它留着
+    const note = t(
+      '子对话「{from}」把一件子任务交给你创建，面板已经安排派出，具体要求已经交给那个子任务，你不用再派；结果会交回你。',
+      { from: held.fromTitle },
+    )
+    const meta = { panel: 'child', by: 'child', from: child.id, drop: true } as const
+    void s.wakeConv(parentId, note, meta).catch((e) => {
       log.warn('task', '转交的子任务没能交给父对话', { error: (e as Error).message })
       s.alertOn(parentId, 'delivery', t('子对话转交来的子任务没能交给父对话，它下一轮会再派'))(e)
     })

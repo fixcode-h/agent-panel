@@ -13,6 +13,12 @@ export type Live = {
   /** 第一次发出停止的时间（毫秒）：状态诊断按它判断停止是不是拖太久了 */
   stopAt?: number
   abort: AbortController
+  /**
+   * 只是预热着的 CLI（打开对话页时先启动好），还没收到任何消息：预热前的状态。
+   * 叫不叫醒按它判（见 budget.ts 的 holdWake），不算「这一轮还在」——不然停下的对话，用户只是点开看一眼就又能被叫起来。
+   * 收到第一条消息时清掉
+   */
+  prewarmFrom?: Task['status']
   done?: Promise<void>
   rev: number
   /**

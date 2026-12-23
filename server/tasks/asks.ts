@@ -1,19 +1,20 @@
 import { setChild } from '../../shared/children/task-child.ts'
 import { randomUUID } from 'node:crypto'
-import { Task, type DeliveryHow, type TaskMessage } from '../../shared/schema.ts'
+import { Task, type TaskMessage } from '../../shared/schema.ts'
 import { delegatePrompt } from '../../shared/task.ts'
 import { autoAnswerQuestions } from '../exec/requests.ts'
 import { steerTask } from '../exec/steering.ts'
-import { hasHeld, holdForNextTurn } from '../exec/delivery.ts'
+import { noteHeldBy } from '../exec/delivery.ts'
 import type { Live } from './types.ts'
 import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
 import { TaskBusyError } from './helpers.ts'
 import type { TasksScope } from './scope.ts'
 import { freshTask, readTask } from './read.ts'
+import { wakeConv as wakeConvIn } from './wake-conv.ts'
 
 /**
- * 提问和确认：子对话的提问交给父对话或用户、父对话代答、回答落到对应对话；叫醒对话（wakeConv）也在这里。
+ * 提问和确认：子对话的提问交给父对话或用户、父对话代答、回答落到对应对话。
  */
 export function createAsks(s: TasksScope) {
   /**
@@ -109,6 +110,8 @@ export function createAsks(s: TasksScope) {
       const entry = runningConv(parent.id)
       if (entry?.task.status === 'running') {
         const r = await s.deliver(entry, msg, text, [])
+        // 用户点的：排到下一轮时也按用户的操作接着处理，不受叫醒闸门拦
+        if (r.how === 'held') noteHeldBy(parent.id, msg.id, 'user')
         return { ok: true as const, how: r.how }
       }
       if (!entry) break
@@ -117,6 +120,7 @@ export function createAsks(s: TasksScope) {
       if (!s.live.has(parent.id)) break
     }
     try {
+      // follow-up-ok: 用户点「交给父对话决定」，是用户亲手的操作
       await s.followUp(parent.id, { text, attachments: [], panel: 'child' })
       return { ok: true as const, how: 'next' as const }
     } catch (e) {
@@ -136,65 +140,8 @@ export function createAsks(s: TasksScope) {
     return s.live.get(id)
   }
 
-  /**
-   * 面板替别人把一件事交给一个对话（子对话的提问交给父对话决定、计划在等的结果、后台命令的结果……），
-   * 按 runningConv 走和用户发消息同一套交付：
-   * - 正在运行、这一轮还在（执行中、等下一句、预热中）→ deliver：等下一句就直接续上，能插话就插话，收不下就排到这一轮结束后；
-   * - 正在运行、这一轮已经结束还在收尾 → 记进对话、排到下一轮，等它收完；收尾已经过了接着开的那一步就由这里补开；
-   * - 没在运行 → 直接开新一轮。
-   * 这一轮没正常结束（失败、被停止）时排着的会被丢掉：抛错让调用方在对话里留警告。返回这条实际怎么交出去的
-   */
-  async function wakeConv(
-    id: string,
-    text: string,
-    extra: Pick<TaskMessage, 'panel' | 'peer' | 'child' | 'worktree' | 'summaryCards'> = {},
-  ): Promise<DeliveryHow> {
-    for (let i = 0; i < 3; i++) {
-      const entry = runningConv(id)
-      if (!entry) {
-        try {
-          await s.followUp(id, { text, attachments: [], ...extra })
-          return 'next'
-        } catch (e) {
-          // 并发进来的另一条先占了执行位：下一圈按「正在运行」交给它
-          if (!(e instanceof TaskBusyError)) throw e
-          continue
-        }
-      }
-      // 没有 panel 的是一条普通的用户消息（父对话交代给子对话的话）
-      const msg: TaskMessage = {
-        id: randomUUID(),
-        role: extra.panel ? 'system' : 'user',
-        agentId: '',
-        step: '',
-        text,
-        tools: [],
-        ...(extra.panel ? { panel: extra.panel } : {}),
-        ...(extra.peer ? { peer: extra.peer } : {}),
-        ...(extra.child ? { child: extra.child } : {}),
-        ...(extra.worktree ? { worktree: extra.worktree } : {}),
-        ...(extra.summaryCards?.length && { summaryCards: extra.summaryCards }),
-        at: new Date().toISOString(),
-      }
-      if (entry.task.status === 'running') return (await s.deliver(entry, msg, text, [])).how
-      entry.task.messages.push(msg)
-      holdForNextTurn(id, msg)
-      entry.rev++
-      await s.store.update(id, entry.task)
-      await entry.done?.catch(() => {})
-      // 收尾停掉的（stopReason finish）不算没正常结束：排着的这条由收尾后的新一轮接着处理
-      const finished = entry.stop && entry.stopReason === 'finish'
-      if (entry.task.status !== 'done' && !finished && !runningConv(id))
-        throw new Error(t('这一轮没有正常结束，消息留在对话里，发一条消息或点「继续执行」会处理'))
-      if (hasHeld(id) && !runningConv(id))
-        await s.followUp(id).catch((e) => {
-          // 又被别的消息开了新的一轮：排着的这条由那一轮结束后接着处理
-          if (!(e instanceof TaskBusyError)) throw e
-        })
-      return 'held'
-    }
-    throw new TaskBusyError('任务正在执行，请等它完成或先停止')
-  }
+  /** 面板叫醒对话的唯一入口，闸门在里面（见 wake-conv.ts） */
+  const wakeConv: TasksScope['wakeConv'] = (id, text, meta) => wakeConvIn(s, id, text, meta)
 
   /**
    * 「提问」关掉时，父对话里还没人回答的子对话提问（历史卡片）一起交给父对话的 AI 决定：
@@ -231,7 +178,7 @@ export function createAsks(s: TasksScope) {
     // 插不进去（或者没在执行）时按实时交付叫起父对话：停在等下一句、收尾中、预热时 working 是 false 但执行位还占着
     const how = working ? await steerTask(parent, text, msg).catch(() => false) : false
     if (!how)
-      await wakeConv(parent.id, text, { panel: 'child' }).catch((e) => {
+      await wakeConv(parent.id, text, { panel: 'child', by: 'user' }).catch((e) => {
         log.warn('task', '关闭提问时没能开始一轮作答', { error: (e as Error).message })
         s.alertOn(parent.id, 'delivery', t('关掉「提问」后没能开一轮去回答子对话的问题'))(e)
       })

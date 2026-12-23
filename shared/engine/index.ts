@@ -89,7 +89,7 @@ import {
   commonPart,
   editPart,
   goalPart,
-  inboxPart,
+  inboxParts,
   p4Part,
   parentRunsIn,
   planPart,
@@ -2000,7 +2000,8 @@ async function conversationPrompt(
     ? '\n角色设定里用 list_conversations / create_conversation / send_to_conversation 分派子对话的规则这次不适用：这里没有这些工具，按上面的执行方式自己处理，不要假装已经分派。'
     : ''
   // Chat 模式另起一套（shared/chat-prompt.ts）：没有项目、子对话、工作流和面板计划
-  if (kind === 'top' && isChatMode(host.task)) return chatConversationPrompt(host, [goalPart(host), rulesPart(host)])
+  if (kind === 'top' && isChatMode(host.task))
+    return chatConversationPrompt(host, [goalPart(host), rulesPart(host), ...inboxParts(host)])
   const catalog = host.workflowCatalog?.() ?? []
   const wt = host.task.worktree?.state === 'active' ? host.task.worktree : null
   const parts = [
@@ -2013,7 +2014,7 @@ async function conversationPrompt(
     goalPart(host),
     rulesPart(host),
     searchPart(host),
-    inboxPart(host),
+    ...inboxParts(host),
     buildPart(host),
     ...verifyPart(host),
     fixRoutePart(host, coordinator),

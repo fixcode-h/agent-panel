@@ -9,6 +9,8 @@ import { Task, type StopReason } from '../../shared/schema.ts'
 import { createBudget } from './budget.ts'
 import { createPeer } from './peer.ts'
 import type { TasksScope } from './scope.ts'
+import type { Live } from './types.ts'
+import { wakeConv } from './wake-conv.ts'
 
 setLang('zh')
 const at = '2026-10-30T00:00:00.000Z'
@@ -44,11 +46,22 @@ function rig(
     },
     deps: { projects: { get: async () => ({ id: 'p', budget: { tokens, costUsd: 0 } }) } },
     peerOf: async () => void peerOf(),
-    wakeConv: async (id: string, text: string) => void woke.push({ id, text }),
+    completing: new Map(),
+    // 叫醒用真的 wakeConv（闸门在里面），只记下它交出去的
+    followUp: async (id: string, m: { text: string }) => void woke.push({ id, text: m.text }),
+    deliver: async (e: Live, m: { text: string }) => (woke.push({ id: e.task.id, text: m.text }), { how: 'wait' }),
     alertOn: () => () => {},
   } as unknown as TasksScope
   s.holdWake = createBudget(s).holdWake
-  return { ...createPeer(s), map, woke }
+  s.wakeConv = (id, text, meta) => wakeConv(s, id, text, meta)
+  const peer = createPeer(s)
+  // 叫醒是交出去就不等的：等它过完闸门再看叫了没有
+  const messageParent: typeof peer.messageParent = async (...a) => {
+    const out = await peer.messageParent(...a)
+    await new Promise((done) => setTimeout(done, 5))
+    return out
+  }
+  return { ...peer, messageParent, map, woke }
 }
 
 // 请父对话安排修复按 fix 字段判（ADR 0041 第 16 节），正文开头那句只是给父对话看的说明

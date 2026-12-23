@@ -14,7 +14,7 @@
 2. **不加新工具**：`message_parent` 加 `wait`（`targets`、`until`、`mode` all/any、`step`、`plan_step`、`timeout_min`）和 `wait_cancel`；带 `wait` 时消息不交给父对话，`text` 只当原因。工具挂 `waits`，登记后在工具里先等 `convWait.inlineSec` 秒（默认 30），等到了直接当工具结果返回。
 3. **能等谁**：兄弟子对话、自己的子对话、上级。按 id、标题全等、标题包含认，认不准返回候选。等上级的「完成 / 合回 / 停下来」会死锁，登记时拒绝（`blocksAncestor`）；所有在等的记录连成图查环（`graph.ts`）。
 4. **数据只记在等的一方**：`Task.watch.waits`（`shared/conv-watch/schema.ts`），在等的在前、结束的留最近 10 条。被等的一方不写任何东西，「N 个对话在等它」从列表摘要算（`waitersOf`）。计划里被卡住的步骤挂 `PlanWait` kind `conv`，到了退回进行中（`releaseWait`）。对话状态：`ConvFacts.watching` 算「等结果」，短词「等别的对话」。
-5. **叫醒**：`server/tasks/conv-watch.ts` 挂在 `onTaskChange` 上（按被等对话去抖 300 毫秒），另有 60 秒兜底扫（超时、失败宽限期）。到了 / 等不到 / 超时 / 用户跳过或强制都用 `wakeConv` 交一句固定中文（`wakeLetter`），`panel: 'watch'`。对方失败先挂着，`convWait.failGraceMin`（默认 10 分钟）还没恢复才算等不到。默认不超时（`convWait.timeoutMin` 0）。面板重启时从盘上恢复，期间已经到了的马上叫醒。
+5. **叫醒**：`server/tasks/conv-watch.ts` 挂在 `onTaskChange` 上（按被等对话去抖 300 毫秒），另有 60 秒兜底扫（超时、失败宽限期）。到了 / 等不到 / 超时 / 用户跳过或强制都用 `wakeConv` 交一句固定中文（`wakeLetter`），`panel: 'watch'`。对方失败先挂着，`convWait.failGraceMin`（默认 10 分钟）还没恢复才算等不到。默认不超时（`convWait.timeoutMin` 0）。面板重启时从盘上恢复，期间已经到了的马上叫醒。对话自己停着（用户停下、到了用量上限）时等到了也不叫起来，结果留在它的对话和收件箱里；用户在等待条上点的照常叫（`docs/lessons/wake.md`）。
 6. **一个对话同时一件**（`convWait.maxPerConv` 默认 1），一件可以等几个对象。
 7. **用户优先**：等待条（`WaitBar`）上有「打开对方」「已经好了，继续」（`forced`，信里写明以用户为准）、「不等了」（`skipped`）、「取消等待」（不叫醒）。用户在等待中发消息不撤等待，交给 CLI 的内容前面提醒一句；停止对话时它挂的等待一起撤掉。不弹授权卡：只是等，不改东西。
 8. **`after` 并进来**：派单时的 `after` 存成 `then: 'start'`、`by: 'parent'` 的一条等待（迁移 0016 把旧的 `waitAfter` 换过来），判定用同一份条件；启动仍由 `server/tasks/after-deps.ts` 做。

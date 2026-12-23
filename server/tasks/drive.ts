@@ -59,6 +59,14 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
     budget.reset(id)
     warned.delete(id)
   }
+  /** 推一条出去：没送到、被叫醒闸门挡下（整棵树到了用量上限）都返回 false，这条不留着，下次再算 */
+  const push = async (tk: Task, text: string): Promise<boolean> =>
+    tk.parentTaskId
+      ? (await sc.sendToChild(tk.parentTaskId, tk.id, text, 'nudge')).ok
+      : sc.wakeConv(tk.id, text, { panel: 'nudge', by: 'nudge', drop: true }).then(
+          (how) => how !== 'hold',
+          () => false,
+        )
   /** 真推出去时记一次：返回这是这个进度的第几次（从 1 开始），推满了返回 0 */
   const takeNudge = (conv: Task, key: string, max: number): number => {
     const n = budget.take(conv.id, key, max, inputOf(conv))
@@ -201,12 +209,7 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
         const failed = left.find(needsFix)
         const next = failed ?? left.find((s) => s.status === 'running') ?? left[0]
         const text = planNudge({ done: again.p.done, total: again.p.total, failed, next })
-        const ok = again.tk.parentTaskId
-          ? (await sc.sendToChild(again.tk.parentTaskId, again.tk.id, text, 'nudge')).ok
-          : await sc.wakeConv(again.tk.id, text, { panel: 'nudge' }).then(
-              () => true,
-              () => false,
-            )
+        const ok = await push(again.tk, text)
         say({ action: ok ? 'continue' : 'send-failed', nth, max, ...progress })
         if (!ok && conv.parentTaskId) await reportChild(conv.id)
       })().catch((e) => log.warn('task', '推对话接着做计划失败', { task: conv.id, error: (e as Error).message }))
@@ -326,10 +329,7 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
         const text = wrapWaitingNudge(
           again.waiting.map((k) => ({ id: k.id, title: k.title, branch: k.worktree?.state === 'active' })),
         )
-        const ok = await sc.wakeConv(again.tk.id, text, { panel: 'nudge' }).then(
-          () => true,
-          () => false,
-        )
+        const ok = await push(again.tk, text)
         say({ action: ok ? 'continue' : 'send-failed', nth, max, kids: again.waiting.map((k) => k.id) })
       })().catch((e) => log.warn('task', '提醒父对话收尾失败', { task: conv.id, error: (e as Error).message }))
     }, sc.PLAN_NUDGE_MS).unref?.()
@@ -426,12 +426,7 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
         const nth = budget.take(conv.id, key, max, inputOf(tk))
         if (!nth) return
         const text = CHECK_REMINDER
-        const ok = tk.parentTaskId
-          ? (await sc.sendToChild(tk.parentTaskId, tk.id, text, 'nudge')).ok
-          : await sc.wakeConv(tk.id, text, { panel: 'nudge' }).then(
-              () => true,
-              () => false,
-            )
+        const ok = await push(tk, text)
         say({ action: ok ? 'check' : 'send-failed', nth })
         if (!ok && conv.parentTaskId) await reportChild(conv.id)
       })().catch((e) => log.warn('task', '收尾自检失败', { task: conv.id, error: (e as Error).message }))

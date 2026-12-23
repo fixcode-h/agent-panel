@@ -81,5 +81,5 @@ export async function afterTurnCancel(s: Scope, entry: Live) {
     await s.store.update(entry.task.id, entry.task)
     return
   }
-  if (r.message) await s.wakeConv(entry.task.id, r.message)
+  if (r.message) await s.wakeConv(entry.task.id, r.message, { by: 'user' })
 }

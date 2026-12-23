@@ -1,5 +1,6 @@
 import path from 'node:path'
 import type { Attachment, Task, TaskMessage } from '../../shared/schema.ts'
+import type { WakeBy } from '../../shared/wake.ts'
 import { taskMap } from '../runtime/task-state.ts'
 
 /**
@@ -55,6 +56,8 @@ export interface HeldMessage {
   merged?: string[]
   /** 父对话交代任务的信：排在它后面的同类信合进来 */
   letter?: boolean
+  /** 谁叫的（shared/wake.ts 的 WakeBy）：接着处理之前要按它过一遍叫醒闸门；没记的按消息本身认（见 wake-conv.ts） */
+  by?: WakeBy
 }
 
 const held = taskMap<HeldMessage[]>('exec.delivery 排队待交的消息') // 运行时（task-state 登记，对话删掉时跟着清）：排队待交给 CLI 的消息，重启后只剩消息上的交付状态
@@ -134,6 +137,15 @@ export function removeHeld(taskId: string, id: string) {
   const i = list.findIndex((x) => x.id === id)
   if (i >= 0) list.splice(i, 1)
   if (!list.length) held.delete(taskId)
+}
+
+/** 排着的第一条，不取走：接着处理之前先看它该不该叫（见 server/tasks/wake-conv.ts 的 followHeld） */
+export const firstHeld = (taskId: string) => held.get(taskId)?.[0]
+
+/** 给排着的这条记上是谁叫的 */
+export function noteHeldBy(taskId: string, id: string, by: WakeBy) {
+  const q = held.get(taskId)?.find((x) => x.id === id)
+  if (q) q.by = by
 }
 
 export const hasHeld = (taskId: string) => !!held.get(taskId)?.length

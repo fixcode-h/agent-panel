@@ -1,5 +1,6 @@
 /**
- * 端到端测试分片：停就是停（2026-12-23 复查 V1-1）——用户放行 / 关掉「没做完不收尾」以后面板不再推
+ * 端到端测试分片：停就是停（2026-12-23 复查 V1-1、V1-4）——用户放行 / 关掉「没做完不收尾」以后面板不再推，
+ * 到用量上限停下的对话不被后台命令的结果又叫起来
  *
  * 和其他分片并行跑：每个分片自己有临时数据目录、假 CLI 日志、端口和服务（见 harness.mjs），
  * 互不影响。总入口 scripts/e2e.mjs 并行跑全部分片并汇总。
@@ -70,4 +71,34 @@ await runShard('停就是停', async (api) => {
   assert.equal(lines(t, /「没做完不收尾」关着/).length, 1, said(t))
   await call('PUT', '/hooks/builtins/keep-going', { on: true })
   step('关掉「没做完不收尾」：只起一次 CLI，对话里说明是开关关着')
+
+  // ---- 到用量上限停下后，后台命令跑完不把它叫起来 ----
+  const budget = async (tokens) => {
+    const p = (await call('GET', '/projects')).find((x) => x.id === project.id)
+    await call('PUT', `/projects/${project.id}`, { ...p, budget: { tokens, costUsd: 0 } })
+  }
+  await budget(1)
+  const c = await open('BG_LONG 跑一条慢命令')
+  await idle(c.id, '到上限停下')
+  const n1 = calls().length
+  const kept = await waitFor(
+    async () => {
+      const x = await get(c.id)
+      return x.messages.some((m) => m.panel === 'background' && /慢测试/.test(m.text)) ? x : undefined
+    },
+    { label: '后台命令的结果记进对话', timeout: 20000 },
+  )
+  await settle()
+  t = await get(c.id)
+  assert.equal(calls().length, n1, `到上限停下的对话又被叫起来：${said(t)}`)
+  assert.equal(t.status, kept.status)
+  // 用户发话：Agent 看得到停着时收到的结果
+  await budget(0)
+  await call('POST', `/tasks/${c.id}/messages`, { text: '命令跑得怎么样' })
+  await waitFor(() => calls().length > n1, { label: '用户发话后接着做', timeout: 20000 })
+  const input = calls().at(-1).input
+  assert.match(input, /命令跑得怎么样/)
+  assert.match(input, /停着的时候收到的[\s\S]*慢测试/, input.slice(0, 600))
+  await idle(c.id, '用户发话的这一轮结束')
+  step('到用量上限停下：后台命令跑完只记进对话，不再叫起来；用户发话时 Agent 看得到结果')
 })

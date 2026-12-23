@@ -222,7 +222,7 @@ export async function afterTurnRecheck(sc: Scope, taskId: string, newId: () => s
     now.bump()
     await sc.store.update(taskId, now.task)
     // 自动通过：把用户同意时的那段话交给它接着做（面板替用户点的，记成面板的说明，不冒充用户说的话）
-    if (feedback) await sc.wakeConv(taskId, feedback, { panel: 'note' })
+    if (feedback) await sc.wakeConv(taskId, feedback, { panel: 'note', by: 'recheck' })
   } finally {
     running.delete(taskId)
   }

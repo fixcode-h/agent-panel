@@ -140,8 +140,11 @@ export interface ConversationHost {
   peers?: () => Promise<{ id: string; title: string; status: string; busy: boolean; building: string }[]>
   /** 父对话给另一个父对话传话：它正在执行就实时送达，空闲就放进它的收件箱 */
   messagePeer?: (id: string, text: string) => Promise<{ ok: boolean; info: string }>
-  /** 父对话：子对话发来、上一轮之后还没读的消息（读一次就清掉） */
-  takeInbox?: () => { title: string; text: string }[]
+  /**
+   * 上一轮之后还没读的消息（读一次就清掉）：父对话是子对话发来的汇报、提问；
+   * held 的是这个对话停着的时候收到、当时没有叫它起来的（后台命令的结果、等的对话到了……，见 server/tasks/wake-conv.ts）
+   */
+  takeInbox?: () => { title: string; text: string; held?: boolean }[]
   /** 子对话：给父对话发消息（汇报进展、提问）；question 表示需要父对话决定，kind 区分提问和收尾建议 */
   messageParent?: (
     text: string,

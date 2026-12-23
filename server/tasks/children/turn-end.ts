@@ -100,6 +100,8 @@ async function nudgeMerge(ctx: ChildrenCtx, child: Task): Promise<boolean> {
   if (await letGo(sc, child, (data) => taskLog(child.id, '催合回', data))) return false
   sc.mergeNudged.add(child.id)
   const r = await sc.sendToChild(child.parentTaskId, child.id, text, 'build')
+  // 没叫起来（整组对话到了用量上限）：不算提醒过，它下次接着做完时再提醒
+  if (!r.ok) sc.mergeNudged.delete(child.id)
   return r.ok
 }
 

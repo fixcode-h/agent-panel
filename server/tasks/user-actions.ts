@@ -39,7 +39,7 @@ export function userActionRoutes(s: TasksScope): Hono {
     await s.store.update(task.id, task)
     // 交付可能要等这一轮收尾（排到下一轮），不让按钮一直转：后台交，交不出去在对话里留警告
     void s
-      .wakeConv(id, withScene(r.prompt, undefined, recorded), { panel: 'action' })
+      .wakeConv(id, withScene(r.prompt, undefined, recorded), { panel: 'action', by: 'user' })
       .catch(s.alertOn(id, 'delivery', t('没能把你的操作结果交给它，发一条消息或点「继续执行」会接着处理')))
     return c.json(await currentTask(s, id))
   })

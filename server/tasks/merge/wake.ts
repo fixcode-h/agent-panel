@@ -7,7 +7,8 @@ import { readTask } from '../read.ts'
 
 /**
  * 把面板的消息交给一个对话并让它马上处理（按 runningConv 交付，见 wakeConv）；
- * 交不出去（这一轮没正常结束、被别的操作占着）就退回收件箱，它下一轮开始时一起处理
+ * 不该叫的（它停着、到了用量上限）、交不出去的（这一轮没正常结束、被别的操作占着）退回收件箱，它下一轮开始时一起处理。
+ * 马上交到了返回 true
  */
 export async function wakeTask(
   sc: TasksScope,
@@ -19,21 +20,26 @@ export async function wakeTask(
     child?: { id: string; title: string; state: ConvState }
     /** 发件对话：收件方画成一行「接收消息」 */
     peer?: PeerFrom
+    /** 用户亲手点的（把工作流的确认交给父对话决定）：不受叫醒闸门拦 */
+    by?: 'user'
   } = {},
 ): Promise<boolean> {
   try {
-    await sc.wakeConv(id, text, {
+    const how = await sc.wakeConv(id, text, {
+      by: meta.by ?? (meta.peer?.rel === 'peer' ? 'peer' : 'letter'),
+      from: from.id,
+      drop: true,
       panel: meta.panel ?? 'child',
       ...(meta.child && { child: meta.child }),
       ...(meta.peer && { peer: meta.peer }),
     })
-    return true
+    if (how !== 'hold') return true
   } catch (e) {
     log.warn('task', '没能马上交给对话，放进收件箱', { task: id, error: (e as Error).message })
     sc.alertOn(id, 'delivery', t('一条消息没能马上交给这个对话，已放进收件箱'))(e)
-    await sc.noteParent(id, from, text, text, undefined, meta.child, meta.peer)
-    return false
   }
+  await sc.noteParent(id, from, text, text, undefined, meta.child, meta.peer)
+  return false
 }
 
 /** 收尾请求进了收件箱之后的复查：父对话还空着、请求还没处理，就推它一次（见 drive.ts 的 nudgeWrapUp） */

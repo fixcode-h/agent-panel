@@ -26,13 +26,15 @@
 
 ## 数据
 
-对话上只有一个字段 `task.grants.rules`，每条 `{ rule, at, from?, denied? }`：
+对话上的授权都在 `task.grants` 里。`rules` 是规则，每条 `{ rule, at, from?, denied? }`：
 
 - `rule`：规则键，前缀见 `shared/grants/kinds.ts`（`command:`、`file:`、`tool:`、`plugin:`、`gate:`、`ctool:`、`workflow:start`、`cherry-pick:start`、`push:remote`）。
 - 比对时文件规则含子目录：放行过 `file:src/`，`src/ui/a.ts` 也不问（`grantAllowed`）；其余的要一字不差。
 - `at`：记下的时间。撤回对话时按它砍：撤回点之后点的授权去掉。迁移来的旧规则没有时间（空串），撤回时按「之后点的」算，重新问。
 - `from: 'parent'`：开子对话时从父对话复制来的。子对话里可以单独撤，不影响父对话；父对话之后新点的不会补给已经开着的子对话。
 - `denied`：记成拒绝的。只有推送授权会记（拒绝过就不再问），不算放行。
+
+`released`：用户放行「没做完不收尾」这一次的时间，管到用户自己下一次发话（`stopReleased`），点「继续执行」作废；其余门禁的「放行这一次」只在内存里（`server/hooks/overrides.ts`）。见 [ADR 0070](../../adr/0070-user-instruction-override.md) 2026-12-23 更新。
 
 旧字段 `allowRules`、`remotePush`、`remotePushAt` 由迁移 0023（`server/migrations/0023-task-grants.ts`）收进来。
 

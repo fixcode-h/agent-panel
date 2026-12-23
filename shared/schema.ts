@@ -2075,7 +2075,7 @@ export const TaskData = z.object({
   goal: z.string().max(4000).default(''),
   /** 父对话给子对话定的 CLI、模型和思考强度；空表示按执行角色自己的配置 */
   childRun: z.object({ cli: z.string(), model: z.string(), effort: z.string() }).optional(),
-  /** 子对话发给父对话、父对话还没读到的消息：父对话下一轮开始时交给它，读完清空 */
+  /** 子对话发给父对话、父对话还没读到的消息，以及对话停着的时候替它留下的（held）：下一轮开始时交给它，读完清空 */
   inbox: z
     .array(
       z.object({
@@ -2087,6 +2087,8 @@ export const TaskData = z.object({
         mid: z.string().optional(),
         /** 子对话的汇报（不是提问、回答）：只有它会被同一个子对话更新的汇报替换 */
         report: z.boolean().optional(),
+        /** 对话停着的时候收到、面板没有叫它起来，替它留着的（server/tasks/wake-conv.ts）；from 可能为空（面板自己的） */
+        held: z.boolean().optional(),
       }),
     )
     .default([]),

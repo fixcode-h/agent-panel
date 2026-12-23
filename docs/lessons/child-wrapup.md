@@ -12,9 +12,9 @@ paths: server/tasks/merge/**, server/tasks/children/**, server/tasks/run.ts, ser
 
 ## 面板的提醒不能把用户停下的对话又推起来
 
-- 规则：一轮结束时面板推对话接着做（`nudgeMerge`、`nudgePlan` 这类）之前，先看这次是不是被叫停的（`live.stop` / `stopReason`：用户暂停、父对话收尾、归档删除），是就不推；页面切走、闲置回收照常推。
+- 规则：一轮结束时面板推对话接着做（`nudgeMerge`、`nudgePlan` 这类）之前，先看这次是不是被叫停的（`live.stop` / `stopReason`：用户暂停、父对话收尾、归档删除），是就不推；页面切走、闲置回收照常推。用户在卡片上放行过、或关掉了「没做完不收尾」的也不推，只问 `server/hooks/keep-going.ts` 的 `stopFree`（和结束前钩子同一个判断）。
 - 起因：同一次改动里 e2e 保活子对话那段，按了停止后面板的收尾提醒又开了一轮，任务一直停不下来。
-- 防线：e2e `04-subagents`「保活的子对话跑完一轮」。
+- 防线：e2e `04-subagents`「保活的子对话跑完一轮」、`19-let-stop`。
 
 ## 对话的独立分支不推远端，标记完成就删
 

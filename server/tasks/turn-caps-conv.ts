@@ -110,13 +110,12 @@ export async function conversationCaps(c: TurnCapsCtx) {
               .catch((e) => log.warn('task', '推对话接着做计划失败', { task: task.id, error: (e as Error).message }))
           })
         },
-    takeInbox: task.parentTaskId
-      ? undefined
-      : () => {
-          const got = entry.task.inbox
-          entry.task.inbox = []
-          return got.map((m) => inboxWithFile(task.id, m))
-        },
+    // 子对话只取停着的时候替它留下的那些（见 wake-conv.ts）；名下子对话的汇报只有顶层对话处理
+    takeInbox: () => {
+      const got = task.parentTaskId ? entry.task.inbox.filter((m) => m.held) : entry.task.inbox
+      entry.task.inbox = entry.task.inbox.filter((m) => !got.includes(m))
+      return got.map((m) => inboxWithFile(task.id, m))
+    },
     // 主对话跑完测试脚本：名下子对话请它代跑的，按脚本把结论交回去（ADR 0093）
     runVerdict: task.parentTaskId
       ? undefined
@@ -160,10 +159,15 @@ export async function conversationCaps(c: TurnCapsCtx) {
       ? async (id, text) => {
           const peer = (await sc.peerList(entry.task)).find((p) => p.id === id)
           if (!peer) return { ok: false, info: '找不到这个父对话：id 从 list_peers 取，只能联系同一项目里的父对话' }
-          await sc.wakeTask(peer.id, entry.task, peerRelayLetter(entry.task, text), {
+          const sent = await sc.wakeTask(peer.id, entry.task, peerRelayLetter(entry.task, text), {
             peer: await sc.peerOf(entry.task, 'peer', 'chat', text),
           })
-          return { ok: true, info: `已交给父对话「${peer.title}」` }
+          return {
+            ok: true,
+            info: sent
+              ? `已交给父对话「${peer.title}」`
+              : `父对话「${peer.title}」停着，没有叫它起来：这条放进了它的收件箱，它下次继续时会看到。不要等它回话`,
+          }
         }
       : undefined,
     listConversations: async () => {

@@ -42,7 +42,7 @@ export function createJobs(sc: TasksScope) {
       log.info('background', '后台命令的消息已交给子对话', { task: tk.id, job: job.id, how: r.info })
       return
     }
-    const how = await sc.wakeConv(tk.id, text, { panel: 'background' })
+    const how = await sc.wakeConv(tk.id, text, { panel: 'background', by: 'background' })
     log.info('background', '后台命令的消息已交给对话', { task: tk.id, job: job.id, how })
   }
 
