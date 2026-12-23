@@ -17,3 +17,9 @@ paths: shared/bug/diagnosis.ts, shared/bug/dropped.ts, shared/bug/quotes.ts, sha
 - 规则：档案字段不传就是沿用（`mergeCase`），所以沿用的 codeRefs（有快照）和 quotes（之前某一版原样交过）已经核对过，交新一版时不按现在的文件、日志重核——修复会挪行号、日志会轮转，重核只会退回 Agent 改不了的东西（`resolveSources` 的 `given`）。Agent 这一轮自己写的（用 `update_bug_case` 记的、交报告时直接带的，`BugCase.noted`）照常核对。编号对不上而 chain / hypotheses 是沿用的，退回里说清是哪组没传、要按新编号一起重写。连续退回只把原话一样的算「同样的问题」，换了一处问题从 1 重新数，和退回时说的「同样的问题连着退回 3 次」一致。
 - 起因：用户 2026-11-25 导出的 Bug 对话（管家换局部包围盒后仍浮空）：修完验证后出第 2 版方案，沿用的 C2 因删临时日志挪了 29 行、Q1 所在的日志轮转只剩 37340 行，Agent 不传也被退回；「行号不存在」「编号对不上」各一处被算成「3 次问题没有变少」，两次停下等用户。
 - 防线：`shared/bug/quotes.test.ts`「沿用上一版的引用」、`shared/bug/diagnosis.test.ts`「换了一处问题不算同样的问题」。
+
+## 「这一轮写过没有」从用户最近一次给东西算起，不从上一份交成功算起
+
+- 规则：面板替 Agent 记「哪些字段是这一轮写的」（`BugCase.noted`）时，凡是会开始新一轮的事（用户贴来日志）都要把每轮必须重写的那几项（`logPlan`、`collect`）去掉；只在交成功时清空，中间更新过的旧计划会冒充新一轮的。
+- 起因：3b1904fc4 把「要在这次参数里写」换成按 `noted` 判断，加日志时更新过计划的，用户贴日志后不重写也能交上去。
+- 防线：`shared/bug/report-check.test.ts`「日志计划和复现步骤每一轮重新记」。

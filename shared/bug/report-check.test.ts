@@ -158,6 +158,8 @@ test('日志计划和复现步骤每一轮重新记：上一轮的不算；用�
   ok(submitDiagnosis(tk, { phase: 'evidence', answers: [{ id: 1, answer: '这里能分清 H1' }] }, id))
   // 请用户复现、贴了日志：又一轮，logPlan、collect、next 都要重新写
   decide(tk)
+  // 加日志时顺手把计划更新成实际位置：那还是上一轮的计划，不能拿来当新一轮的
+  ok(updateBugCase(tk, { logPlan: EVIDENCE.logPlan, collect: EVIDENCE.collect }))
   ok(requestLogs(tk, { added: ['L1 login.ts:44'] }))
   decide(tk, { approve: false, supply: true, logs: '[排查-登录] L1 3 3' })
   const again = submitDiagnosis(tk, { phase: 'evidence' }, id).info

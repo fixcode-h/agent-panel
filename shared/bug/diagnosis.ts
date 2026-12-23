@@ -579,6 +579,9 @@ export function decideDiagnosis(
     moveDiagnosis(d, 'answered')
     d.logs = logs.slice(0, MAX_LOGS)
     d.logFiles = logFiles
+    // 日志一回来就是新的一轮：加日志时顺手更新过的计划、复现步骤也是上一轮的，再交要重新写（report-check.ts 的 wrote）
+    const draft = task.bug?.case
+    if (draft) draft.noted = draft.noted.filter((k) => k !== 'logPlan' && k !== 'collect')
   } else {
     if (!decision.approve && !notes.length && !decision.overall.trim())
       return { ok: false, error: t('退回要写清哪里有疑问：先标注，或者写整体意见') }
