@@ -1,5 +1,5 @@
 import { setChild } from '../../../shared/children/task-child.ts'
-import { childSelfDrives, childReport, type ConvState } from '../../../shared/task.ts'
+import { childSelfDrives, childReport, planStalled, type ConvState } from '../../../shared/task.ts'
 import type { Task } from '../../../shared/schema.ts'
 import { diagnosisInFlow } from '../../../shared/bug/phase.ts'
 import { rejectStop } from '../../../shared/bug/diagnosis.ts'
@@ -18,7 +18,10 @@ import { childSummaryCards } from '../../../shared/summary/card.ts'
 import { readTask } from '../read.ts'
 import { blockedSinceRelease, stopFree } from '../../hooks/keep-going.ts'
 import type { ChildrenCtx } from './context.ts'
-import { childCountsOf } from './count.ts'
+import { childCountsOf, freshChildCounts } from './count.ts'
+import { turnEndSince } from '../../../shared/end-turn.ts'
+import { awaitingAt } from '../awaiting.ts'
+import { nativeTurns } from './review-policy.ts'
 
 /** 子对话的状态上报给父对话（ADR 0005）：去重的键、那封【子对话状态】信、父计划里等它那一步的说明 */
 
@@ -186,8 +189,11 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
     { id: tk.id, title: tk.title, state: r.state, reason: r.reason, result: summary },
     await sc.peerOf(tk, 'child', 'report', r.why, r.state === 'failed'),
     undefined,
-    // 只有没做完停住的要叫起父对话；失败、中断的重试提示照旧放进收件箱，用户放行它停的也只放收件箱
-    !!next && r.state === 'unfinished' && !released,
+    // 没做完停住的要叫起父对话；做完、失败的只在父对话自己停在一半、等着它的时候叫。
+    // 其余（中断、用户放行它停的）只放进收件箱
+    r.settle === 'hold'
+      ? !!next && r.state === 'unfinished' && !released
+      : r.state !== 'stopped' && (await parentStalled(ctx, tk.parentTaskId)),
     cards,
   )
   // 并进去的阶段汇报、用户的原话已经交出去了，下一封不再重复带。
@@ -206,6 +212,19 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
         .update(tk.id, cur)
         .catch((e) => log.error('task', '清掉已交出的阶段汇报时写盘失败', { task: tk.id, error: (e as Error).message }))
   }
+}
+
+/**
+ * 父对话正停在没做完的计划上，名下已经没有在跑的了，计划里又没有步骤挂着等这个子对话：
+ * 子对话在跑的时候面板不催父对话（那是在等，见 shared/tasks/awaiting.ts），跑完了就得把它叫起来，不然它停在一半没人接。
+ * 用户放行它停的、它自己用 end_turn 交代过的、一轮做完就停的（全能）不叫，信留在收件箱
+ */
+async function parentStalled(ctx: ChildrenCtx, parentId: string): Promise<boolean> {
+  const { sc } = ctx
+  const p = await readTask(sc, parentId)
+  if (!p || !planStalled(p) || turnEndSince(p)) return false
+  if ((await stopFree(p)) || (await nativeTurns(sc, p))) return false
+  return !(await awaitingAt(sc, p, 'plan', (id) => freshChildCounts(ctx, id)))
 }
 
 /** 摘要截掉的全文存进父对话的交接目录，告诉它去哪读（ADR 0041 第 14 节）；存不了就说在子对话里 */

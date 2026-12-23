@@ -337,3 +337,23 @@ test('放行了也照样留空转和卡住的警告（那是告诉用户停在�
   assert.deepEqual(x.sent, [])
   assert.match(lines(tk)[0].text, /卡住了：缺测试账号/)
 })
+
+test('子对话做完时父对话停在一半：叫起来接着做；还有别的在跑、用户放行了、它自己交代过结束的只放收件箱', async () => {
+  const done = () => conv({ parentTaskId: 'top', plans: plan(step('a', 'done')) })
+  const wakes = async (over: Any, kids: Any[] = []) => {
+    const x = setup(done(), kids)
+    Object.assign(await x.sc.store.get('top'), { working: false, awaitingUser: true, ...over })
+    await x.end()
+    assert.match(x.letters[0].text, /已完成/)
+    return x.letters.map((l) => l.wake)
+  }
+  assert.deepEqual(await wakes({}), [true], '它在跑的时候面板没催父对话，做完了没人叫就停在一半')
+  assert.deepEqual(await wakes({}, [conv({ parentTaskId: 'top' })]), [false], '等最后一个做完再叫')
+  const free = conv({ id: 'top' })
+  releaseStop(free as never)
+  assert.deepEqual(await wakes({ grants: free.grants }), [false])
+  const end = [{ outcome: 'blocked', need: '缺测试账号', at: '2026-12-01T00:00:01.000Z' }]
+  assert.deepEqual(await wakes({ turnEnds: end }), [false], '它说了在等用户')
+  assert.deepEqual(await wakes({ plans: plan(step('a', 'done')) }), [false], '计划做完了的不打扰')
+  assert.deepEqual(await wakes({ working: true }), [false], '正在执行的实时交给它，不另开一轮')
+})

@@ -50,6 +50,12 @@ export async function childCountsOf(ctx: ChildrenCtx, parentId: string) {
   }
 }
 
+/** 不用上面那份缓存、现数一遍：子对话刚做完那一下要立刻知道名下还有没有别的在跑，差一秒就把它自己也数进去了 */
+export function freshChildCounts(ctx: ChildrenCtx, parentId: string) {
+  ctx.counts.scan = null
+  return childCountsOf(ctx, parentId)
+}
+
 /** 名下还在运行的子对话数（见 childActive） */
 export async function activeChildren(ctx: ChildrenCtx, parentId: string) {
   return (await childCountsOf(ctx, parentId)).working
