@@ -5,7 +5,7 @@
 - 源码：`scripts/`
 - 入口：`scripts/e2e.mjs`、`scripts/ui-check.mjs`、`scripts/package.mjs`、`scripts/rules-check.mjs`
 - 关键词：出包、规则检查、漏翻检查、教训检索、托盘、发布说明
-- 更新：2026-10-24
+- 更新：2026-12-23
 
 ## 职责
 
@@ -20,7 +20,9 @@
 - 检查：`scripts/rules-check.mjs`（CLI 名字分支、文档路径、教训分片格式、换行和编码等）、`scripts/i18n-check.mjs`（漏翻）、`scripts/lessons.mjs`（按改动文件取教训）、`scripts/knowledge-replay.mjs`（拿数据目录里的历史对话回放教训、经验的推送规则，只读，见 [shared 模块](../shared/README.md)）、`scripts/command-replay.mjs`（拿本机的真实命令回放授权判断，见下面「回归验证」）、`scripts/release-notes.mjs`（整理更新说明）。
 - 代码结构只许变好：`scripts/structure-check.mjs` 量函数长度、平铺目录的新文件、`TaskData` 字段数、`z.preprocess`、`orch-mcp.ts` 里的内联工具、`Orchestra` / `EngineHost` 和 `shared/host/` 里各个小接口的成员数、直接调 git、模块顶层状态、组件读对话运行时字段、`setInterval`，和 `scripts/structure-caps.json` 的基线比；`scripts/rules-check.mjs` 第 21 条调用它。TypeScript 7 没有 JS 版的编译器接口，函数靠 `scripts/lib/code-scan.mjs` 先遮掉字符串、注释、正则再配括号来找。规则见 `docs/lessons/structure.md`。
 - 模块文档一致性：`scripts/lib/doc-modules.mjs` 解析 `docs/MODULE-MAP.md` 的模块表，检查模块表与 `docs/modules/*` 双向对得上（缺文档、模块删了还留目录）；`scripts/rules-check.mjs` 调用它，用例在 `scripts/doc-modules.test.mjs`。
-- 真实 CLI 验证：`scripts/real-cli/` 用本机真实 CLI 跑一遍（不是每次都要跑）。`system-prompt-resume.mjs` 用真的 Claude Code / Codex / Pi 接本地假接口（`echo-model.mjs`，不登录、不花钱、用户目录是临时的），核对改了角色后旧对话拿到的是新规则、没改时系统提示词逐字节相同；这几个 CLI 升级后跑一遍，用法见文件开头。其中 `eval.mjs`（`npm run eval:real`）是真实 API 评测集：6 个固定任务（`eval-tasks.mjs`：改函数、修必现 Bug、父对话拆两个子对话、带评审的改动、需求含糊先问、只读问答）各在一份全新的样例仓库上跑，评测替用户放行权限、回答提问，结果按仓库里的文件和测试判对错，数字用总览「流程」视图同一个口径（`shared/agents/stats.ts`）记推进、交代结束、评审退回、合回失败、等你时长、token 和耗时，写进 `.tmp/eval/*.json`；改内置角色、回合规则、钩子文案前后各跑一次，`--compare 前.json 后.json` 对比。不进 CI。接口用 `EVAL_BASE_URL` / `EVAL_API_KEY` / `EVAL_MODEL` 经面板设置交给 CLI；不给时 CLI 用它自己能找到的账号——云端容器里那就是会话自己的额度（2026-11-11 实测冒烟时就这样跑通了一题），要实跑先给接口。
+- 真 CLI 核对（`npm run test:real-cli`，`scripts/real-cli/check.mjs`）：用真的 Claude Code / Codex 接本地假接口（`echo-model.mjs`，不登录、不花钱、用户目录是临时的、只带 PATH），核对面板做决定时依据的上游事实。`facts.mjs` 一条一条核对：面板的参数下交给模型的自带工具有哪些、有没有待办工具、该关的技能和子 Agent 关不关得掉、到多少 token 压缩、CLI 内置的模型在不在模型目录里；`system-prompt-resume.mjs` 核对改了角色后旧对话拿到的是新规则、没改时系统提示词逐字节相同（这个还支持 Pi）。每条不成立时写清哪条变了、现在什么样、面板里改哪里，最后出一张表。本机没装或不想动本机装的，加 `-- --install pinned`（`versions.json` 里核对过的版本）或 `latest`，装到临时目录。共用的起服务、发消息、读请求在 `harness.mjs`，新的核对往 `facts.mjs` 里那个 CLI 的 `facts` 里加，不另写假接口。
+- 真 CLI 核对在 CI 里是单独的 `.github/workflows/real-cli.yml`：推 `dev` 改到 CLI 定义、启动参数、`scripts/real-cli/` 时用核对过的版本跑，没过只写进运行页摘要和注解、不标红（标红会挂到 `dev` → `main` 的 PR 上挡住不相干的合并）；每天北京时间 5:23 用最新版跑主干，没过标红。都不是必过检查，不影响出包。每天那次红了：按表里写的地方改，改完把 `versions.json` 升到那个版本。
+- 真实模型评测：`eval.mjs`（`npm run eval:real`）是真实 API 评测集：6 个固定任务（`eval-tasks.mjs`：改函数、修必现 Bug、父对话拆两个子对话、带评审的改动、需求含糊先问、只读问答）各在一份全新的样例仓库上跑，评测替用户放行权限、回答提问，结果按仓库里的文件和测试判对错，数字用总览「流程」视图同一个口径（`shared/agents/stats.ts`）记推进、交代结束、评审退回、合回失败、等你时长、token 和耗时，写进 `.tmp/eval/*.json`；改内置角色、回合规则、钩子文案前后各跑一次，`--compare 前.json 后.json` 对比。不进 CI。接口用 `EVAL_BASE_URL` / `EVAL_API_KEY` / `EVAL_MODEL` 经面板设置交给 CLI；不给时 CLI 用它自己能找到的账号——云端容器里那就是会话自己的额度（2026-11-11 实测冒烟时就这样跑通了一题），要实跑先给接口。
 
 ## 入口
 
@@ -48,6 +50,7 @@ Playwright（界面检查）、esbuild（出包）、Node.js 22+。端到端测�
 - 改了界面检查：`node scripts/ui-check.mjs <分片>`，看 `ui-shots/` 里的截图。
 - 改了检查脚本：`npm run lint`；改了出包：`node scripts/package.mjs 0.0.0 --no-archive` 试跑一次。
 - 改了命令授权规则、命令守卫：`npx tsx --test server/grants/replay.test.ts`，样本 `server/grants/replay-shapes.txt` 里一百多条编出来的命令，每条标着该弹卡、退回、只读还是放行。再拿本机的真实命令跑一次 `node scripts/command-replay.mjs`（默认读面板的数据目录，也可以给放导出对话的目录）：输出会弹卡的占多少、为什么弹，和上一次比哪些命令结论变了、多了哪些写法；结果只写在本机的 `.tmp/`。样本里只放编的命令，真实的目录、P4 仓库和工作区名由 `scripts/secret-check.mjs` 的 `SAMPLE_RULES` 拦。
+- 改了 CLI 定义、启动参数，或者升级了 CLI：`npm run test:real-cli`（两个 CLI 一起一分半钟，不花钱）；只看一个加 `-- codex`。
 - 改了发布逻辑：`npx tsx --test scripts/release-publish.test.mjs`（`npm run test:unit` 也会收集 `scripts/**/*.test.mjs`）。单测用假的 `exec` / `sleep` 覆盖 504→重试成功、4xx→不重试、已存在但缺产物→补齐、重试耗尽、查询撞 5xx 这几条路径。
 
 ## 待确认

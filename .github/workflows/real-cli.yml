@@ -1,0 +1,69 @@
+# 真 CLI 核对：用真的 Claude Code / Codex 接本地假接口，核对面板做决定时依据的上游事实
+# （交给模型的工具有哪些、到多少 token 压缩、续接时系统提示词更不更新……），见 scripts/real-cli/check.mjs。
+# 不花模型费用、不用任何密钥。单独一个流程：不是 dev → main 的必过检查，也不影响每天的出包。
+#
+# - 改到 CLI 定义、启动参数这些代码时：用核对过的版本（scripts/real-cli/versions.json）。没过不标红，
+#   只在运行页的摘要和注解里写哪条变了、面板里改哪里——标红会挂到 dev → main 的 PR 上，把不相干的合并也拦下来；
+# - 每天定时：用当天最新版的 CLI，看上游变了什么。没过就标红（会收到 Actions 的失败通知）。定时只跑主干上的这份文件。
+name: 真 CLI 核对
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'shared/clis/**'
+      - 'shared/clis.ts'
+      - 'shared/cli-spec.ts'
+      - 'shared/hooks/**'
+      - 'shared/models/auto-compact.ts'
+      - 'server/exec/invoke.ts'
+      - 'server/exec/launch-options.ts'
+      - 'server/exec/run-setup.ts'
+      - 'server/exec/session-pick.ts'
+      - 'server/exec/system-rules.ts'
+      - 'server/exec/rpc/**'
+      - 'scripts/real-cli/**'
+      - '.github/workflows/real-cli.yml'
+  schedule:
+    # 北京时间每天 5:23，早于 7:37 的出包：上游变了，当天出包前看得到
+    - cron: '23 21 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 用哪个版本的 CLI
+        type: choice
+        options: [latest, pinned]
+        default: latest
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-cli-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.cli }}
+    runs-on: ubuntu-latest
+    # 装 CLI 十几秒、核对一分钟左右；卡住时快速失败
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cli: [claude, codex]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 核对
+        continue-on-error: ${{ github.event_name == 'push' }}
+        env:
+          CLI: ${{ matrix.cli }}
+          VERSION: ${{ github.event_name == 'push' && 'pinned' || inputs.version || 'latest' }}
+        run: npm run test:real-cli -- --install "$VERSION" "$CLI"

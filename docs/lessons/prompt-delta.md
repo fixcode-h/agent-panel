@@ -22,6 +22,6 @@ paths: shared/prompt/delta.ts, shared/engine/index.ts, shared/chat-prompt.ts, se
 ## 进系统提示词的内容不能随用户这句话变；传给 CLI 了不等于旧对话用上了，续接要拿真 CLI 看请求
 
 - 规则：往系统提示词加内容先问「用户换句话说，它变不变」：变的（点名的技能、这一轮的失败说明）放 `turnSkillsNote` 拼进这一轮的消息；段里带的本机路径也不能跟着这句话变。新加的一段在 `server/exec/system-rules.ts` 登记成一个 `section`，路径这类和规则无关的部分用 `mark` 排除出指纹。
-- 规则：文档里写「CLI 每轮都按新传的来」之前，用真 CLI 接本地假接口看它发出去的请求（`scripts/real-cli/system-prompt-resume.mjs`），CLI 升级后重跑：续接、分叉、压缩后各是哪一版写进 ADR 0015 的表。
+- 规则：文档里写「CLI 每轮都按新传的来」之前，用真 CLI 接本地假接口看它发出去的请求（`scripts/real-cli/system-prompt-resume.mjs`，CI 每天用最新版跑，见 `scripts/real-cli/check.mjs`）：续接、分叉、压缩后各是哪一版写进 ADR 0015 的表。
 - 起因：ADR 0015 写着 Claude Code、Codex 每轮都带新角色，2026-12-23 接假接口一看，Codex 一直是第一轮那份，Claude Code 2.1.267 起也改成记在会话里；而点名一个技能就让系统提示词整段变，缓存全部重算。
 - 防线：`server/exec/system-rules.test.ts`（换句话说、点名技能系统提示词逐字节相同）、`server/skills/run-skills.test.ts`；真 CLI 那份不进 CI，靠人工跑。
