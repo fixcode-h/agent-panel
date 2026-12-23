@@ -46,8 +46,9 @@ type Bypass = Omit<ReviewOverrideNote, 'at'>
 /**
  * stop：现在谁也收不了（父对话正在合并、在跑测试），和差什么无关；owed 空的就是都齐了。
  * planMoved：计划里的评审步骤跟着门禁变了（退回进行中），没收成也要存盘
+ * unseen：有改动还没评过
  */
-export type WrapCheck = { stop: string } | { owed: WrapOwed[]; bypass?: Bypass; planMoved?: boolean }
+export type WrapCheck = { stop: string } | { owed: WrapOwed[]; bypass?: Bypass; planMoved?: boolean; unseen?: boolean }
 
 /** 评审这一项的结论：差什么、放行记录；没再改过文件（covered）、又改了哪些（changed）时计划里的评审步骤要跟着变 */
 interface ReviewCheck {
@@ -129,7 +130,7 @@ export async function checkWrapUp(ctx: MergeCtx, tk: Task, own: boolean, input: 
 
   if (owed.length)
     // 评审完又改了：页面上评审那一步跟着退回进行中，不能门禁说还差、计划里却是完成
-    return { owed, planMoved: !!review.changed && reopenReviewStep(tk, review.changed) }
+    return { owed, planMoved: !!review.changed && reopenReviewStep(tk, review.changed), unseen: !!review.owed }
   if (review.covered) settleReviewSteps(tk, review.covered)
   // 用户的放行只能用一次：别的都齐了、真的要靠它过门禁时才用掉，不然差一份摘要就得请用户再点一次
   if (review.bypass?.by === 'user') gateDeny(tk, REVIEW_GATE, t('评审门禁'), '', review.bypass.blocked)

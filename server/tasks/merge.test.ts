@@ -730,11 +730,13 @@ for (const own of [true, false])
       assert.equal((await x.accept()).ok, true)
       const same = await x.wrap()
       assert.equal(same.ok, true, `收下时写明了不用再评的，不再问一遍：${same.info}`)
+      assert.equal(x.kid.child?.accepted, true, '没再改过的，上次验收照旧作数')
       assert.equal((await x.accept()).ok, true)
       x.sh('sed -i s/1/2/ a.lua')
       const no = await x.wrap()
       assert.equal(no.ok, false, '以前当成「上次验收之后没再改过」放行')
       assert.match(no.info, /又改了 1 个文件.*a\.lua（\+1 -1）/)
+      assert.equal(x.kid.child?.accepted, undefined, '退回以后上次验收不再作数：以前这一轮一结束还是凭它标完成')
       await x.reviewed()
       // 原来那份计划收下时已经做完了，看这部分的评审列在新的一份里
       x.kid.plans = [plan()]
@@ -873,6 +875,7 @@ test('不是 git 的共用目录：验收之后在同一轮里又改了，照样
   const sed = await accepted('after-sed')
   await sed.sh('sed -i s/1/2/ a.lua')
   assert.match((await sed.wrap()).info, /a\.lua（\+1 -1）/)
+  assert.equal(sed.kid.child?.accepted, undefined, '退回以后不能凭上次验收标完成')
   // 父对话验收时子对话那一轮还没结束，接着改同一个文件：以前和验收之前的合成一步，看不出又改了
   const edit = await accepted('after-edit')
   await edit.edit('a.lua', '1\n2\n')

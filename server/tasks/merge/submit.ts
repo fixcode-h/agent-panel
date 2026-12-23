@@ -61,7 +61,10 @@ export async function submitMerge(
   if (checked.owed.length) {
     const r = owedText(checked.owed, ctx.wrapTold.get(childId))
     ctx.wrapTold.set(childId, r.told)
-    if (checked.planMoved) {
+    // 父对话收下以后又改了、这部分没评过：上次验收不再作数。不清掉的话这里刚退回，这一轮一结束又凭它标完成（turn-end.ts）
+    const again = !!checked.unseen && !!tk.child?.accepted
+    if (again) setChild(tk, { accepted: undefined })
+    if (checked.planMoved || again) {
       tk.updatedAt = new Date().toISOString()
       if (entry) entry.rev++
       await sc.store.update(tk.id, tk)
