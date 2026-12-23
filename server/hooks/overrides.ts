@@ -49,6 +49,9 @@ export function gateReleased(task: GateTask, gate: string): boolean {
   return grantAllowed(task, gateRule(gate)) || (at !== undefined && Date.now() - at <= GRANT_MS)
 }
 
+/** 卡片标题里写被拦下的是什么：点完以后的记录、「放行规则」、子对话授权行都只显示标题，只写门禁名看不出是哪一个 */
+const what = (target: string) => clip(target, 120, { oneLine: true })
+
 /** 门禁拦下时要看的对话：id 认放行登记，grants 认「本对话不再询问」（存盘的，重启后照样有效） */
 type GateTask = Pick<Task, 'id'> & Partial<Pick<Task, 'grants'>>
 
@@ -89,8 +92,7 @@ async function askAgain(ctx: RequestCtx, b: Blocked & { ask: string }, reason: s
       rule: '',
       label: '',
       purpose: 'override',
-      // 标题写明是哪一个：点完以后对话里只留「你允许了 + 标题」一行，子对话行上也只看得到标题
-      title: t('Agent 请求放行你拒绝过的：{what}', { what: clip(b.target, 120, { oneLine: true }) }),
+      title: t('Agent 请求放行你拒绝过的：{what}', { what: what(b.target) }),
       detail: [
         t('被拦下的操作：\n{target}', { target: b.target.slice(0, 2000) }),
         b.reason,
@@ -150,9 +152,10 @@ export async function overrideRequest(
       same: `${gate}\n${b.target}`,
       label: t('「{name}」拦下的操作', { name: b.name }),
       purpose: 'override',
-      title: t('Agent 请求放行：{name}', { name: b.name }),
+      // 门禁名写在详情里：放标题前面，窄的地方先被截掉的就是命令。拦收尾的门禁（没做完不收尾、评审）没有具体的操作，写门禁名
+      title: t('Agent 请求放行：{what}', { what: b.target ? what(b.target) : b.name }),
       detail: [
-        b.target ? t('被拦下的操作：\n{target}', { target: b.target.slice(0, 2000) }) : '',
+        b.target ? t('被「{name}」拦下的操作：\n{target}', { name: b.name, target: b.target.slice(0, 2000) }) : '',
         t('门禁的原因：{reason}', { reason: b.reason.replace(/^【面板】/, '').slice(0, 600) }),
         t('Agent 说你要求的：{reason}', { reason: input.reason.trim().slice(0, 600) }),
         stopHere

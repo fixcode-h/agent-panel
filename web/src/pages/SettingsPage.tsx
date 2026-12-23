@@ -118,50 +118,53 @@ function SettingsBody({
         onSection={onSection}
       />
 
-      {inCli && !searching && <AgentSubNav sections={SECTIONS} cur={cur} cli={cli} onSection={onSection} />}
+      {/* 二级列表和内容：窗口不够宽时上下排，内容不被两列导航挤窄（分界见 SubNav） */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col min-[1200px]:flex-row">
+        {inCli && !searching && <AgentSubNav sections={SECTIONS} cur={cur} cli={cli} onSection={onSection} />}
 
-      {inPlugin && !searching && <pp.PluginParamsNav pages={pluginPages} current={cur.id} onSection={onSection} />}
+        {inPlugin && !searching && <pp.PluginParamsNav pages={pluginPages} current={cur.id} onSection={onSection} />}
 
-      {mcpPage(cur.id) && !searching && <McpNav current={cur.id} onSection={onSection} />}
+        {mcpPage(cur.id) && !searching && <McpNav current={cur.id} onSection={onSection} />}
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex shrink-0 items-center gap-3 px-5 pt-5 pb-4 md:px-9 md:pt-6">
-          <h2 className="min-w-0 flex-1 truncate font-serif text-title font-semibold tracking-tight">
-            {searching ? t('搜索设置') : cur.label}
-            {searching && hits.length > 0 && (
-              <span className="ml-2.5 font-sans text-body font-normal tracking-normal text-subtle">
-                {t('{n} 项', { n: hits.length })}
-              </span>
-            )}
-          </h2>
-          <SaveIndicator
-            {...status}
-            invalid={checks.stepTimeoutMinutes.ok ? undefined : t('超时时间需要是 0 到 1440 的整数')}
-          />
-          <DialogCloseButton label={t('关闭设置')} />
-        </header>
-        {/* 页面自己的一级页签先排（PageTabs 渲染进这个槽），再是本页小节导航（见 section-nav.tsx） */}
-        {!searching && <PageTabsSlot />}
-        {/* 这一节有多个小节时，标题下面多一条页内导航 */}
-        {!searching && <SectionToc />}
-        {/* 改这里的 pb-12 / px-5 / md:px-9 时要同步 DeploySection 吸底操作栏的偏移，不然栏下面会漏出列表 */}
-        <div
-          ref={setSectionScroll}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-12 [scrollbar-gutter:stable] md:px-9"
-        >
-          {searching && (
-            <SettingsSearchResults
-              groups={search.hitGroups}
-              terms={search.terms}
-              query={search.query}
-              active={search.hit}
-              onActive={search.setHit}
-              onPick={search.pick}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <header className="flex shrink-0 items-center gap-3 px-5 pt-5 pb-4 md:px-9 md:pt-6">
+            <h2 className="min-w-0 flex-1 truncate font-serif text-title font-semibold tracking-tight">
+              {searching ? t('搜索设置') : cur.label}
+              {searching && hits.length > 0 && (
+                <span className="ml-2.5 font-sans text-body font-normal tracking-normal text-subtle">
+                  {t('{n} 项', { n: hits.length })}
+                </span>
+              )}
+            </h2>
+            <SaveIndicator
+              {...status}
+              invalid={checks.stepTimeoutMinutes.ok ? undefined : t('超时时间需要是 0 到 1440 的整数')}
             />
-          )}
-          {/* 搜索时各页照常挂着、只是藏起来：切回来时没保存的输入、读好的数据都还在 */}
-          <div hidden={searching}>
-            <SettingsContent cur={cur} inPlugin={inPlugin} ctx={ctx} />
+            <DialogCloseButton label={t('关闭设置')} />
+          </header>
+          {/* 页面自己的一级页签先排（PageTabs 渲染进这个槽），再是本页小节导航（见 section-nav.tsx） */}
+          {!searching && <PageTabsSlot />}
+          {/* 这一节有多个小节时，标题下面多一条页内导航 */}
+          {!searching && <SectionToc />}
+          {/* 改这里的 pb-12 / px-5 / md:px-9 时要同步 DeploySection 吸底操作栏的偏移，不然栏下面会漏出列表 */}
+          <div
+            ref={setSectionScroll}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-12 [scrollbar-gutter:stable] md:px-9"
+          >
+            {searching && (
+              <SettingsSearchResults
+                groups={search.hitGroups}
+                terms={search.terms}
+                query={search.query}
+                active={search.hit}
+                onActive={search.setHit}
+                onPick={search.pick}
+              />
+            )}
+            {/* 搜索时各页照常挂着、只是藏起来：切回来时没保存的输入、读好的数据都还在 */}
+            <div hidden={searching}>
+              <SettingsContent cur={cur} inPlugin={inPlugin} ctx={ctx} />
+            </div>
           </div>
         </div>
       </div>

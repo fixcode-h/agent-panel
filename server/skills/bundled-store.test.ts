@@ -17,6 +17,7 @@ for (const k of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PI_CODING_AGENT_DIR']) dele
 const { entries, legacySharedRoot, listBundled, oldBundledStore } = await import('../bundled-skills.ts')
 const { recordInstalled, treeHash } = await import('./installed-record.ts')
 const { moveFromLegacyRoot } = await import('./store-move.ts')
+const { adoptInstall } = await import('./agent-install.ts')
 const { cleanupOldStore } = await import('./old-store.ts')
 const { cleanupReport, cleanupSeen } = await import('../cli/outside-cleanup.ts')
 const { prepareRunSkills } = await import('./run-skills.ts')
@@ -51,15 +52,19 @@ test('~/.agents/skills 里以前装的：没改过的删掉、改过的原样留
   const legacy = legacySharedRoot()
   await put(legacy, 'openspec')
   await put(legacy, 'brainstorming', '用户改过的')
+  // 用户点「装到 Agent」装给 Codex 的也在这个目录里：账上有的不是旧版本留下的
+  await put(legacy, 'grilling')
+  await adoptInstall('grilling', 'codex', path.join(legacy, 'grilling'))
   await moveFromLegacyRoot(all)
   assert.ok(!existsSync(path.join(legacy, 'openspec')), '没改过的从用户目录删掉（Codex 这些就不会启动时全读进去）')
   assert.equal(readFileSync(path.join(legacy, 'brainstorming/SKILL.md'), 'utf8'), '用户改过的', '用户的内容原样留着')
   assert.ok(!existsSync(oldBundledStore()), '不再往数据目录复制')
   assert.ok(existsSync(dataPath('config/bundled-skills-moved.json')))
+  assert.ok(existsSync(path.join(legacy, 'grilling/SKILL.md')), '用户装给 Codex 的不删')
   // 做过一次就不再看：之后放进去的不动
-  await put(legacy, 'grilling')
+  await put(legacy, 'openspec')
   await moveFromLegacyRoot(all)
-  assert.ok(existsSync(path.join(legacy, 'grilling/SKILL.md')))
+  assert.ok(existsSync(path.join(legacy, 'openspec/SKILL.md')))
 })
 
 test('自带 Skill：原地读随包的那份，列表、推正文、「/」菜单、每轮带技能都不往别处复制', async () => {

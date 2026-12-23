@@ -254,7 +254,7 @@ export async function swapData(o: SwapOptions): Promise<string> {
     const root = path.join(job.dir, NEW)
     await mkdir(root, { recursive: true })
     await o.fill(root)
-    await keepMachineFiles(dataDir, root, o.paths)
+    await keepMachineFiles(dataDir, root, o.paths, o.why)
     const why = o.blocked?.()
     if (why) throw new ImportError(why, 409)
     const version = path.join(dataDir, VERSION)
