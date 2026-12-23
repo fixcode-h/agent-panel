@@ -644,6 +644,11 @@ export const CliSpec = z.object({
       /** 参数规则里会写成参数的手动上限（{contextWindow}、{maxOutput}），面板据此知道这两项能交给 CLI */
       limitArgs: z.array(z.enum(['context', 'maxOutput'])).default([]),
       autoCompactEnv: z.string().default(''),
+      /**
+       * 自家模型的名字（正则，按映射后的真实模型名匹配）：设置里没亲手选过百分比时，这些模型什么时候压缩交给 CLI 自己决定，
+       * 其余模型照面板的默认百分比。CLI 对自家模型有专门的阈值（Claude Code 2.1.334 起 1M 模型约 40 万就压），传了百分比反而推迟
+       */
+      autoCompactOwn: z.string().default(''),
       /** 会话里认识「/命令」和「/Skill」，原样发过去；否则面板展开 */
       slash: z.boolean().default(false),
       /** 会话里自己就有的内置命令（例如 init）：面板的同名内置命令原样发过去，不再展开 */
@@ -682,6 +687,7 @@ export const CliSpec = z.object({
       fork: 'none',
       autoCompact: 'panel',
       autoCompactEnv: '',
+      autoCompactOwn: '',
       slash: false,
       nativeCommands: [],
       limitEnv: {},
@@ -985,6 +991,7 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
     fork: f.fork,
     autoCompact: f.autoCompact,
     autoCompactEnv: f.autoCompactEnv,
+    autoCompactOwn: f.autoCompactOwn,
     slash: f.slash,
     nativeCommands: f.nativeCommands,
     limitEnv: f.limitEnv,

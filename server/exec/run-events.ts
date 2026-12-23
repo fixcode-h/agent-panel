@@ -212,7 +212,8 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         // CLI 自己报的上下文细分：会话栏优先按它分块（一轮结束后才到，单独推一次）
         cu().snapshot = ev.snapshot
         // 刚压缩完还不知道整个上下文多大：细分里的总占用就是压缩后的真实大小
-        const fixed = compaction.measured(ev.snapshot.used, ev.snapshot.window || cu().window)
+        // 窗口用模型的：细分里的 window 是 CLI 给自动压缩定的小窗口（Claude Code 对 1M 模型报 40 万）
+        const fixed = compaction.measured(ev.snapshot.used, cu().window || ev.snapshot.window)
         if (fixed) cu().context = ev.snapshot.used
         ctx.changed(fixed)
         break

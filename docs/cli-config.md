@@ -102,7 +102,7 @@ Claude Code 的审批和提问都靠控制消息：启动参数 `--permission-pr
 | 权限         | `permissions` / `defaultPermission`    | `CliSettings.permission`                         |
 | 最大回合     | 面板统一项                             | `CliSettings.maxTurns`                           |
 | 开关         | `options`（打开时注入它带的 `env`）    | `CliSettings.options`                            |
-| 自动压缩     | `autoCompact` / `compact` 决定说明文字 | `CliSettings.autoCompact`                        |
+| 自动压缩     | `autoCompact` / `compact` 决定说明文字 | `CliSettings.autoCompact`、`autoCompactSet`      |
 | 默认环境变量 | `env` 的每个键和默认值                 | `CliSettings.env` 里同名的键；值改回默认值时不留 |
 | 额外参数     | `extraArgsKeep` 决定哪些参数保留       | `CliSettings.extraArgs`                          |
 | 环境变量     | `envExample` 只作输入框示例            | `CliSettings.env` 里用户自己加的键               |
@@ -409,6 +409,7 @@ CLI 在自己的全局配置里按项目目录另存的 MCP 写在 `mcpStore.pro
 | `resumeAnyDir` | 会话能在别的目录里续接：中途开了独立分支（`begin_edit`）、换了工作目录仍然续接原来的会话，之前读过的代码和调研都留在会话里、前缀缓存也大多命中；默认按「会话按目录存」处理，换了目录就开新会话带上对话记录。Claude Code 开（2.1.316 实测按会话 id 全局找）；Codex 开（0.177 实测 `thread/resume` 带新 `cwd` 照样接上）；Pi 换了目录会停下来问要不要分叉，不能开 |
 | `fork` | 分叉、撤回对话：`before` 能从任意一轮分叉（每轮记下自己的 id，见 `rpc.turnId`；续接原会话后按 `rpc.fork` 里带 `if: forkBefore` 的动作分叉到那一轮之前，Pi 是 `fork` 命令的 `entryId`）；`turn` 能截到某一轮（Codex，内置适配器用轮次 id）；`end` 能截到某条回复（Claude Code，参数里用 `{forkEnd}`）；`latest` 只能从最后分叉（配合 `fork` 条件的参数）；`none`（默认）带上对话记录开新会话 |
 | `autoCompact` | 自动压缩：`config` 把 token 数写进参数（规则里用 `{autoCompactTokens}`，Codex）；`env` 用环境变量 `autoCompactEnv` 告诉 CLI 百分比；`panel`（默认）面板在一轮结束后压缩 |
+| `autoCompactOwn` | 这个 CLI 自家模型的名字（正则，API 里配了映射时按映射到的模型匹配）。设置里没亲手选过百分比时，自家的模型不传百分比、由 CLI 自己决定，其他模型按默认的 70%。只有 Claude Code 写：它对自家 1M 模型约 37 万就压，传 70% 反而推迟到约 69 万；不认识的模型要到约 97 万才压（2.1.357 实测）。Codex 没写（自家模型照旧按 70% 换算），Pi、Command Code 由面板压缩、用不上 |
 | `review` | 审查改动：`native` 走 CLI 自己的审查模式（Codex，内置适配器）；`prompt`（默认）按审查要求跑一轮 |
 | `limits` | 账号额度：`query` 能经 RPC 主动查（配合 `rpc.limitsQuery`，Codex）；`control` 能经 stream-json 控制协议的 `get_usage` 主动查、执行中也推送（Claude Code，`server/cli/claude-usage.ts`）；`push` 执行时 CLI 才报告；`none`（默认）没有。账号登录时显示在对话 Token 用量卡片底部 |
 | `cost` | CLI 自己报每轮费用（Claude Code、Pi 为 `true`）。`false`（默认，Codex、Command Code）按模型目录里填的单价折算，没填单价就算不了费用：新建对话设费用上限时界面写明「这个模型算不了费用，只有 token 上限生效」 |
@@ -423,7 +424,9 @@ CLI 在自己的全局配置里按项目目录另存的 MCP 写在 `mcpStore.pro
 | `finalAfterTools` | 模型把给用户的最终答复放在这一轮所有工具调用之后（默认 `false`）。开了的话 `end_turn` 之后那段文字照常显示，不当「收尾那句」藏起来（`shared/end-turn.ts` 的 `visibleMessages`）。Codex `true`（GPT 模型过程中说的是 commentary，最终答复在最后、`end_turn` 也在它前面，不开的话整段答复被藏掉，对话看着像说到一半就停了） |
 | `limitFile` | 或者写进 CLI 的配置文件（账号方式下用；API 方式由 `auth.api.modelLimits` 写），只在这一轮里加上、结束后还原：`file`、`at`（`{provider}`、`{model}` 是模型 ID「provider/model」的两段，Pi 是 `providers.{provider}.modelOverrides.{model}`）、`context`、`maxOutput` 是键名 |
 
-设置里「自动压缩上下文」这一项的默认值是 70%（`shared/schema.ts` 的 `AUTO_COMPACT_DEFAULT`），0 表示按 CLI 自己的规则；
+设置里「自动压缩」没亲手选过时是「自动」：定义写了 `autoCompactOwn` 的，自家模型由 CLI 自己决定，其余按 70%（`AUTO_COMPACT_DEFAULT`）；0 表示按 CLI 自己的规则。
+选过没有记在 `CliSettings.autoCompactSet`（旧设置里没有这一项：不是 70 的就是选过的），算法只有 `shared/models/auto-compact.ts` 一处，执行、会话栏、设置页都用它。
+在「环境变量」里自己写了 `autoCompactEnv` 那个变量、又没在下拉里选过的，按写的值。
 老设置里存着的 0 在读取时迁成 70（按 `Settings.defaultsVersion` 只做一次，见 `server/settings.ts`）。
 
 审批：非交互模式下 CLI 不能请用户确认，用权限选项控制它能做什么（例如用 `--approval-mode` 这类启动参数）。

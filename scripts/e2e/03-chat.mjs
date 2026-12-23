@@ -548,7 +548,8 @@ ${prompt}
     '全部工具：在 Pi 默认工具上补搜索，codemode 默认开着并进同一个 --tools',
   )
   assert.ok(!c.args.includes('--exclude-tools'), '全部工具时不去掉任何工具')
-  assert.equal(c.args[c.args.indexOf('--name') + 1], pm.title, '对话标题交给 Pi 当会话名')
+  // 起标题和这一轮同时跑：机器慢时这一轮结束前标题已经换成起好的，启动时交出去的还是原来那个
+  assert.ok(['用 Pi', pm.title].includes(c.args[c.args.indexOf('--name') + 1]), '对话标题交给 Pi 当会话名')
   assert.match(c.input, /^## 用户这次的消息\n用 Pi\n\n/, '任务描述走 RPC 的 prompt 命令')
   const pReply = pm.messages.filter((m) => m.role === 'agent').at(-1)
   assert.match(pReply.text, /这是 pi 的回复/)
@@ -1169,7 +1170,7 @@ ${prompt}
       ...settings,
       clis: {
         ...settings.clis,
-        claude: cli({ defaultModel: 'sonnet', autoCompact: 70 }),
+        claude: cli({ defaultModel: 'sonnet', autoCompact: 70, autoCompactSet: true }),
         codex: cli({ autoCompact: 50 }),
       },
     })
@@ -1183,13 +1184,20 @@ ${prompt}
         .at(-1)
         .args.some((x) => /^model_auto_compact_token_limit=\d+$/.test(x)),
     )
-    await call('PUT', '/settings', settings)
-    // 没改过这一项时按默认值 70%：设置里不写 autoCompact 也要带上阈值
+    // 设置按合并存：开始时那份里没有「亲手选过」这一项，只把它交回去清不掉，要写明 false（设置页选「自动」也是这么存的）
+    await call('PUT', '/settings', {
+      ...settings,
+      clis: { ...settings.clis, claude: { ...settings.clis.claude, autoCompactSet: false } },
+    })
+    // 没亲手选过：Claude 自家的模型不传，由 Claude Code 自己决定；别家的模型按默认的 70%
     const z3 = await chatWith({ cli: 'claude' }, '自动压缩默认值')
     await waitDone(z3.id)
+    assert.equal(calls().at(-1).compactPct, undefined, '自家的模型不传百分比')
+    const z4 = await chatWith({ cli: 'claude', model: 'deepseek-v4-flash' }, '自动压缩默认值')
+    await waitDone(z4.id)
     assert.equal(calls().at(-1).compactPct, '70')
     step(
-      '自动压缩阈值：Claude Code 用 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE，Codex 用 model_auto_compact_token_limit，默认 70%',
+      '自动压缩阈值：Claude Code 用 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE，Codex 用 model_auto_compact_token_limit；没选过时自家模型不传、别家 70%',
     )
   }
 

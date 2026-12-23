@@ -13,6 +13,7 @@ export const INHERITED_NOISE = [
   /^ANTHROPIC_/,
   /^OPENAI_/,
   /^CLAUDE_CODE_/,
+  /^CLAUDE_AUTOCOMPACT_/,
   /^CODEX_/,
   /^OPENROUTER_/,
   /^AGENT_PANEL_(?!(UNIT|E2E|UI)_)/,

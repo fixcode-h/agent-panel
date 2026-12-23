@@ -227,6 +227,8 @@ export interface CliDefinition {
   /** 自动压缩：config 是告诉 CLI token 数（Codex），env 是用环境变量告诉百分比，panel 是面板在一轮结束后压缩 */
   autoCompact: 'config' | 'env' | 'panel'
   autoCompactEnv?: string
+  /** 自家模型（正则）：没亲手选过压缩百分比时，这些模型由 CLI 自己决定什么时候压缩（shared/models/auto-compact.ts） */
+  autoCompactOwn?: string
   /** 会话里认识「/命令」「/Skill」，原样发过去；否则面板展开成普通要求 */
   slash: boolean
   /** 会话里自己就有的内置命令（slash 为 true 时才用到）：面板的同名内置命令原样发过去，不再展开 */

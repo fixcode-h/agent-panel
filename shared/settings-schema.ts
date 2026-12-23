@@ -45,8 +45,8 @@ export const TierSetting = z.preprocess(
 export type TierSetting = z.infer<typeof TierSetting>
 
 /**
- * 上下文占用到多少时自动压缩（百分比）。留 30% 给压缩本身的读写和模型输出，
- * 比等 CLI 自己的阈值更早，长对话不容易压到一半就超窗；用户在设置里可以改回「按 Agent 自己的规则」
+ * 上下文占用到多少时自动压缩（百分比）。留 30% 给压缩本身的读写和模型输出：CLI 不认识的模型它要到快满（1M 里约 97 万）才压。
+ * CLI 自家的模型不用它：Claude Code 自己约 37 万就压，传 70% 反而推迟到约 69 万（2.1.357 实测，shared/models/auto-compact.ts）
  */
 export const AUTO_COMPACT_DEFAULT = 70
 
@@ -78,8 +78,13 @@ export const CliSettings = z.object({
   apiProtocol: z.enum(['', ...API_PROTOCOLS]).default(''),
   /** 在 Token 用量和设置里显示账号额度（5 小时、每周用了多少）；只对账号登录生效，API 方式没有这类额度 */
   showLimits: z.boolean().default(true),
-  /** 上下文占用达到这个百分比时自动压缩（默认 70%，见 AUTO_COMPACT_DEFAULT）；0 表示用 CLI 自己的规则 */
+  /** 上下文占用达到这个百分比时自动压缩；0 表示用 CLI 自己的规则。实际按几成见 autoCompactPct，别直接读 */
   autoCompact: z.number().int().min(0).max(100).default(AUTO_COMPACT_DEFAULT),
+  /**
+   * 上面的百分比是用户在设置里亲手选的。没有就是「自动」：CLI 自家的模型由它自己决定，其余按默认百分比
+   * （shared/models/auto-compact.ts）。不能只看数值：保存设置时默认的 70 也会写进文件，和亲手选的 70 分不开
+   */
+  autoCompactSet: z.boolean().optional(),
   /** 一轮任务最多执行多少回合（模型请求次数）；0 表示用 CLI 自己的默认值（Command Code 是 1000） */
   maxTurns: z.number().int().min(0).max(1000).default(0),
   /** CLI 定义里开关（options）的状态、下拉选项选中的 id；没改过的按定义里的默认值 */

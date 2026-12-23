@@ -1565,6 +1565,10 @@ export const EN_SETTINGS: Record<string, string> = {
     "Leave empty to use the agent's own default; Command Code uses 1000.",
   自动压缩: 'Auto compact',
   上下文占到这个比例时压缩: 'Compact when context use reaches this share',
+  '{model} 由 {cli} 自己决定': '{model}: decided by {cli}',
+  '{model} 约 {tokens} token（{context} 的 {n}%）': '{model}: about {tokens} tokens ({n}% of {context})',
+  '选「自动」时，{cli} 自家的模型什么时候压缩由它自己决定，其他模型到 {n}% 压缩。选了比例，所有模型都按这个比例。':
+    'With Auto, {cli} decides when to compact for its own models, and other models compact at {n}%. Once you pick a percentage, every model uses it.',
   '对话结束一轮后自动压缩：写一份摘要，下一轮开新会话带上。':
     'After a turn ends, compacts automatically: writes a summary and carries it into a new session next turn.',
   每次调用都追加: 'Appended to every call',
