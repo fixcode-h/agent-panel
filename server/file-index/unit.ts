@@ -71,6 +71,13 @@ export class IndexUnit {
   /** 上次整体核对用了多久：定时核对按它拉开间隔，大目录不会一次接一次地核对 */
   verifyMs?: number
   private saveTimer?: ReturnType<typeof setTimeout>
+  /** 一次接一次地写盘；删索引前要等正在写的那次收尾，不然它最后那下改名会把文件放回来 */
+  private saving: Promise<void> = Promise.resolve()
+  /** 索引要删掉（drop）：排着的、正在写的都作废 */
+  private discarded = false
+  /** 正在往表里读的次数（通知、touch、核对）：这时表只新了一半，不写盘（见 scheduleSave、close） */
+  private syncing = 0
+  private stop = new AbortController()
   private listeners = new Set<DeltaListener>()
   private onStatus: () => void
 
@@ -86,16 +93,19 @@ export class IndexUnit {
     this.first = gate ? gate.catch(() => undefined).then(() => this.open()) : this.open()
   }
 
-  /** 第一次可查（读回落盘或第一次建好）；timeoutMs 到了还没好返回 false */
+  /** 已经关掉：不再盯、不再核对、不再写盘；手里还留着它的调用方照样能查，内容停在关掉那一刻 */
+  get closed() {
+    return this.stop.signal.aborted
+  }
+
+  /** 第一次可查（读回落盘或第一次建好）；timeoutMs 到了还没好、或没建好就被关掉了返回 false */
   async ready(timeoutMs = Infinity): Promise<boolean> {
     if (this.state !== 'building') return true
-    if (!Number.isFinite(timeoutMs)) {
-      await this.first
-      return true
-    }
+    const done = this.first.then(() => !(this.closed && this.state === 'building'))
+    if (!Number.isFinite(timeoutMs)) return done
     let t: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<boolean>((r) => (t = setTimeout(() => r(false), timeoutMs)))
-    const ok = await Promise.race([this.first.then(() => true), late])
+    const ok = await Promise.race([done, late])
     clearTimeout(t)
     return ok
   }
@@ -131,14 +141,19 @@ export class IndexUnit {
 
   // ---------- 生命周期 ----------
 
+  /** 排队等别的根、问版本管理、读回落盘都可能要好几秒：每一步回来先看是不是已经关掉了，关掉了就不往下走 */
   private async open() {
+    if (this.closed) return
     const st = await stat(this.root).catch(() => null)
+    if (this.closed) return
     if (!st?.isDirectory()) {
       this.fail(`目录不存在或读不到：${this.root}`)
       return
     }
     this.vcs = (await detectVcs(this.root).catch(() => ({ vcs: 'none' as const }))).vcs
+    if (this.closed) return
     const saved = await loadIndex(this.key, { root: this.root, rules: this.rules }).catch(() => undefined)
+    if (this.closed) return
     if (saved) {
       this.table = saved.table
       this.bytes = saved.bytes
@@ -169,6 +184,7 @@ export class IndexUnit {
   /** 全量建（设计稿 5.5）：另建一份，建好原子换上；建的时候旧的照常回答 */
   build(): Promise<void> {
     const run = (async () => {
+      if (this.closed) return
       const t0 = Date.now()
       // 第一次建（手里没有能用的）直接往当前表里读：边读边能查，建立中查找也能先回读到的部分；
       // 已经有能用的就另建一份、建好再换上，建的时候旧的照常回答
@@ -186,6 +202,7 @@ export class IndexUnit {
           await readTree(fresh, this.root, this.rule, {
             noDelta: true,
             extra: this.extraSkip(),
+            signal: this.stop.signal,
             onProgress: (dirs, files) => {
               this.progress = { dirs, files, ...(expect ? { expect } : {}) }
               if (Date.now() - last > 300) {
@@ -196,9 +213,11 @@ export class IndexUnit {
           })
         }
       } catch (e) {
-        this.fail(`建索引出错：${(e as Error).message}`)
+        if (!this.closed) this.fail(`建索引出错：${(e as Error).message}`)
         return
       }
+      // 半路被关掉：读到一半的不能当成建好的。第一次建的状态留在「建立中」，拿着它的调用方知道只有一部分
+      if (this.closed) return
       this.table = fresh
       this.builtAt = this.verifiedAt = this.changedAt = Date.now()
       this.buildMs = Date.now() - t0
@@ -250,7 +269,7 @@ export class IndexUnit {
   }
 
   private startWatch() {
-    if (this.watcher || !watchOn(this.spec.watch)) return
+    if (this.closed || this.watcher || !watchOn(this.spec.watch)) return
     this.watcher = watchTree(
       this.root,
       (dirs) => {
@@ -274,6 +293,7 @@ export class IndexUnit {
 
   /** 通知漏了（溢出）或监听断了：等安静下来再整体核对一次，溢出一阵只核对一次（理由见 LOST_QUIET_MS） */
   private verifyLater() {
+    if (this.closed) return
     if (this.lostTimer) clearTimeout(this.lostTimer)
     const since = Date.now() - (this.verifiedAt ?? 0)
     const wait = Math.max(LOST_QUIET_MS, (this.verifyMs ?? 0) * LOST_GAP_TIMES - since)
@@ -292,30 +312,49 @@ export class IndexUnit {
     return false
   }
 
-  close() {
+  /**
+   * 关掉。正在建、正在核对的也马上停：以前只关当时开着的监听，建完又重新盯上，而注册表里已经没有它，
+   * 一整棵树的监听和整张表就一直留在后台，直到重启面板。
+   *
+   * 还没写盘的改动写一次。正读到一半时不写：父目录已经是新的、底下的新目录还没读到，写下去以后按目录核对看不出缺了它们；
+   * 盘上留着上次完整的那份，下次读回来核对就补上。discard：索引要删掉，什么都不写
+   */
+  close(discard = false) {
+    const unsaved = !!this.saveTimer && !this.syncing
+    this.stop.abort()
+    if (discard) this.discarded = true
     this.watcher?.close()
     this.watcher = undefined
     if (this.lostTimer) clearTimeout(this.lostTimer)
     this.lostTimer = undefined
-    if (this.saveTimer) {
-      clearTimeout(this.saveTimer)
-      this.saveTimer = undefined
-      void this.save()
-    }
+    if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.saveTimer = undefined
+    if (unsaved && !discard) void this.save(true)
   }
 
   async drop() {
-    this.close()
+    this.close(true)
     this.table = new NameTable()
     this.bytes = 0
+    await this.saving
     await dropIndex(this.key)
+  }
+
+  /** 往表里读的都包在这里面：读完、落定之前不写盘 */
+  private async sync<T>(fn: () => Promise<T>): Promise<T> {
+    this.syncing++
+    try {
+      return await fn()
+    } finally {
+      this.syncing--
+    }
   }
 
   // ---------- 增量 ----------
 
   /** 一批目录重读（系统通知、面板自己写了文件）；不在表里的往上找到在表里的那层再读 */
   async refreshDirs(rels: string[], by: string) {
-    if (this.state === 'building' || this.state === 'error') return
+    if (this.closed || this.state === 'building' || this.state === 'error') return
     if (this.spec.vcsOnly && this.vcs !== 'none' && this.vcs !== 'svn') return
     const start = new Set<string>()
     for (const r0 of rels) {
@@ -325,8 +364,14 @@ export class IndexUnit {
       start.add(r)
     }
     if (!start.size) return
-    const delta = await readTree(this.table, this.root, this.rule, { start: [...start], extra: this.extraSkip() })
-    await this.settle(delta, by)
+    await this.sync(async () => {
+      const delta = await readTree(this.table, this.root, this.rule, {
+        start: [...start],
+        extra: this.extraSkip(),
+        signal: this.stop.signal,
+      })
+      await this.settle(delta, by)
+    })
   }
 
   /** 面板 / Agent / 插件写了这些文件（绝对路径或相对根目录）：同步重读所在目录，返回时索引已经是新的 */
@@ -371,7 +416,8 @@ export class IndexUnit {
     // 磁盘和内存都翻倍，状态也会被先跑完的那次改回「就绪」、后跑的还在核对（用户 2026-11-23 看到两处状态对不上）
     if (!opts.under && this.whole) return this.whole
     const run = (async () => {
-      if (this.state === 'building' || this.state === 'error') return { checked: 0, added: 0, removed: 0 }
+      if (this.closed || this.state === 'building' || this.state === 'error')
+        return { checked: 0, added: 0, removed: 0 }
       if (this.spec.vcsOnly && (this.vcs === 'git' || this.vcs === 'p4')) {
         await this.build()
         return { checked: this.table.size.dirs, added: 0, removed: 0 }
@@ -388,28 +434,35 @@ export class IndexUnit {
         // 两百万文件的工作区这条命令要等到超时（还和别的 p4 排队），进度一直停在 0；sync 增删文件本来就会改目录的
         // 修改时间，按目录核对就能补上，不用版本管理再问一遍（用户 2026-12-03）
         let last = 0
-        const r = await verifyTree(this.table, this.root, this.rule, {
-          under: opts.under,
-          extra: this.extraSkip(),
-          limit: opts.limit,
-          // 整体核对报进度：大目录核对要几十秒，侧栏和状态卡画百分比，不再只转圈
-          onProgress: whole
-            ? (done, total) => {
-                this.progress = { dirs: done, files: 0, expect: total }
-                if (Date.now() - last > 300) {
-                  last = Date.now()
-                  this.onStatus()
+        const r = await this.sync(async () => {
+          const got = await verifyTree(this.table, this.root, this.rule, {
+            under: opts.under,
+            extra: this.extraSkip(),
+            limit: opts.limit,
+            signal: this.stop.signal,
+            // 整体核对报进度：大目录核对要几十秒，侧栏和状态卡画百分比，不再只转圈
+            onProgress: whole
+              ? (done, total) => {
+                  this.progress = { dirs: done, files: 0, expect: total }
+                  if (Date.now() - last > 300) {
+                    last = Date.now()
+                    this.onStatus()
+                  }
                 }
-              }
-            : undefined,
+              : undefined,
+          })
+          await this.settle(got, opts.by)
+          return got
         })
-        await this.settle(r, opts.by)
         return { checked: r.checked, added: r.added.length, removed: r.removed.length }
       } finally {
         // 出错也要回到「就绪」：不然状态一直停在核对中，侧栏一直转
         if (whole) {
-          this.verifiedAt = Date.now()
-          this.verifyMs = Date.now() - t0
+          // 半路被关掉的不算核对过
+          if (!this.closed) {
+            this.verifiedAt = Date.now()
+            this.verifyMs = Date.now() - t0
+          }
           if (this.state === 'verifying') {
             this.state = 'ready'
             this.progress = undefined
@@ -431,6 +484,7 @@ export class IndexUnit {
 
   /** 增删落定：Git 里新出现的被忽略的文件去掉、通知订阅方、排写盘 */
   private async settle(delta: TableDelta, by: string) {
+    if (this.closed) return
     if (this.vcs === 'git' && delta.added.length && !this.spec.vcsOnly) {
       const ign = await gitCheckIgnore(this.root, delta.added).catch(() => new Set<string>())
       if (ign.size) {
@@ -444,7 +498,7 @@ export class IndexUnit {
         delta = { added: delta.added.filter((f) => !ign.has(f)), removed: delta.removed }
       }
     }
-    if (!delta.added.length && !delta.removed.length) return
+    if (this.closed || (!delta.added.length && !delta.removed.length)) return
     this.changedAt = Date.now()
     this.lastBy = by
     for (const cb of this.listeners) {
@@ -459,16 +513,24 @@ export class IndexUnit {
   }
 
   private scheduleSave() {
-    if (this.saveTimer) return
+    if (this.closed || this.saveTimer) return
     this.saveTimer = setTimeout(() => {
       this.saveTimer = undefined
-      void this.save()
+      // 正在核对或重读：这时写下去的是半份（理由见 close），等它读完再写
+      if (this.syncing) this.scheduleSave()
+      else void this.save()
     }, SAVE_DELAY_MS)
     this.saveTimer.unref?.()
   }
 
-  private async save() {
-    if (this.state === 'error') return
+  /** last：关掉时写的最后一次（关掉以后别的都不再写） */
+  private save(last = false) {
+    this.saving = this.saving.then(() => this.write(last))
+    return this.saving
+  }
+
+  private async write(last: boolean) {
+    if (this.state === 'error' || this.discarded || (this.closed && !last)) return
     const size = this.table.size
     this.bytes = await saveIndex(
       this.key,
@@ -485,6 +547,7 @@ export class IndexUnit {
         dirs: size.dirs,
       },
       this.table,
+      () => !this.discarded,
     ).catch((e) => {
       log.warn('file-index', `文件索引写盘失败：${this.root}`, e)
       return this.bytes

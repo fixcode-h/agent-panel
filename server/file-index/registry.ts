@@ -262,10 +262,10 @@ export async function dropUnit(key: string) {
   }
 }
 
-/** 全部停掉（清理全部索引时） */
+/** 全部停掉（清理全部索引时）：盘上的马上要删，没写的改动不再写，不然删完又被写回来 */
 export function closeAll() {
   outerCache.clear()
-  for (const u of units.values()) u.unit.close()
+  for (const u of units.values()) u.unit.close(true)
   units.clear()
   projects.clear()
 }
@@ -319,6 +319,11 @@ export class ProjectIndex {
 
   get building() {
     return this.units.some((u) => u.state === 'building')
+  }
+
+  /** 手里这份已经停了（等的时候项目设置改了、索引被清掉）：还没建好的不会再好，要重新 projectIndex 取 */
+  get closed() {
+    return this.units.some((u) => u.closed)
   }
 
   /** 多久以前核对过（最旧的那个根） */
