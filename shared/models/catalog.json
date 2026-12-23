@@ -198,6 +198,21 @@
     },
     {
       "vendor": "openai",
+      "id": "gpt-6.3-astra",
+      "label": "GPT-6.3 Astra",
+      "type": "astra",
+      "version": "6.3",
+      "protocols": ["openai-chat", "openai-responses"],
+      "context": 1050000,
+      "maxOutput": 128000,
+      "images": true,
+      "tier": "high",
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "defaultEffort": "high",
+      "source": "https://developers.openai.com/api/docs/models/gpt-6.3-astra"
+    },
+    {
+      "vendor": "openai",
       "id": "gpt-6.2-astra",
       "label": "GPT-6.2 Astra",
       "type": "astra",
@@ -339,6 +354,21 @@
       "tier": "low",
       "efforts": ["low", "medium", "high", "xhigh", "max"],
       "defaultEffort": "low"
+    },
+    {
+      "vendor": "openai",
+      "id": "gpt-5.5",
+      "label": "GPT-5.5",
+      "type": "general",
+      "version": "5.5",
+      "protocols": ["openai-chat", "openai-responses"],
+      "context": 1050000,
+      "maxOutput": 128000,
+      "images": true,
+      "tier": "medium",
+      "efforts": ["low", "medium", "high", "xhigh"],
+      "defaultEffort": "medium",
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.5"
     },
     {
       "vendor": "deepseek",

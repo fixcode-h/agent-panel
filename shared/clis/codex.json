@@ -10,6 +10,10 @@
   "modelsRead": true,
   "models": [
     {
+      "id": "gpt-6.3-astra",
+      "label": "GPT-6.3-Astra"
+    },
+    {
       "id": "gpt-6.2-sol",
       "label": "GPT-6.2-Sol"
     },
