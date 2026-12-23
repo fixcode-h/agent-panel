@@ -557,6 +557,49 @@ test('Codex 重试：出错前就在跑的命令继续输出不算接上；没�
   }
 })
 
+test('Codex 的补丁带改名：原来的和新的各报一行，新文件算这个对话改的', async () => {
+  const files: unknown[] = []
+  const rows: unknown[] = []
+  const session = codexAppSession({
+    cwd: CWD,
+    input: '改名',
+    model: '',
+    effort: '',
+    permission: '',
+    extraArgs: [],
+    platform: 'linux',
+    onEvent: (e) => {
+      if (e.type !== 'tool') return
+      rows.push([e.tool.label, e.tool.detail])
+      files.push(e.file)
+    },
+  })
+  session.start({ write: () => {}, end: () => {} })
+  const change = (kind: object) => ({ path: `${CWD}/src/old.ts`, kind, diff: '@@ -1 +1,2 @@\n-a\n+b\n+c\n' })
+  const item = (id: string, kind: object) => ({
+    method: 'item/completed',
+    params: { item: { type: 'fileChange', id, status: 'completed', changes: [change(kind)] } },
+  })
+  for (const m of [
+    ...fixture('codex-app.jsonl').slice(0, 4),
+    item('f1', { type: 'update', move_path: `${CWD}/src/new.ts` }),
+    item('f2', { type: 'update', move_path: null }),
+  ]) {
+    session.handle(m)
+    await tick()
+  }
+  assert.deepEqual(rows, [
+    ['src/old.ts', '改名为 src/new.ts'],
+    ['src/new.ts', '+2 -1'],
+    ['src/old.ts', '+2 -1'],
+  ])
+  assert.deepEqual(files, [
+    { path: 'src/old.ts', add: 0, del: 0 },
+    { path: 'src/new.ts', add: 2, del: 1 },
+    { path: 'src/old.ts', add: 2, del: 1 },
+  ])
+})
+
 test('Codex：命令外面包着的 shell 去掉，只显示真正的命令', () => {
   assert.equal(unwrapShell('/bin/bash -lc "npm test"'), 'npm test')
   assert.equal(unwrapShell(['bash', '-lc', 'ls -la']), 'ls -la')

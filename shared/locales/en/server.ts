@@ -422,6 +422,7 @@ export const EN_SERVER: Record<string, string> = {
   附件已经不在了: 'The attachment no longer exists',
   '工作流已经被删除，只能按任务创建时的工作流继续':
     'The workflow was deleted; you can only resume with the workflow the task was created with',
+  '改名为 {path}': 'renamed to {path}',
   这个文件不在任务的改动里: "This file is not among the task's changes",
   '任务正在执行，等它停下后再撤销': 'The task is running; revert after it stops',
   '项目不是 git 仓库，没法知道改动前的内容，不能自动撤销':
