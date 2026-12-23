@@ -3,8 +3,8 @@ import test from 'node:test'
 import { panelSource, appSource, panelCheckRow, appCheckRow } from './panel.ts'
 import { runCheck } from './index.ts'
 import { withPanelGuides } from './guides.ts'
-import { legacyServers } from './plugins.ts'
-import type { PluginManifest } from '../../shared/plugins/types.ts'
+import { legacyServers, pluginToolRow } from './plugins.ts'
+import { PluginManifest } from '../../shared/plugins/types.ts'
 
 test('能力目录·面板服务：每个工具有声明、说明是补过时机的原文、标出给谁和收进 more_tools 的', () => {
   const src = panelSource()
@@ -61,4 +61,11 @@ test('能力目录·旧插件：几个 MCP 服务合成一块，工具名只列�
     servers[0].tools.map((x) => x.name),
     ['blender_py', 'blender_scene'],
   )
+})
+
+test('插件工具只对协调器收起来的：目录里写明是哪种父对话，别的工具不带', () => {
+  const m = PluginManifest.parse({ id: 'ue', name: 'UE', version: '1.0.0' }) as never
+  const def = { name: 'ue_set', description: '', inputSchema: {} }
+  assert.deepEqual(pluginToolRow(m, { ...def, deferFor: ['coordinate'] }).deferredFor, ['coordinate'])
+  assert.ok(!('deferredFor' in pluginToolRow(m, def)))
 })

@@ -8,6 +8,7 @@ import { collabEvents } from '../collab-timeline.ts'
 import { setLang } from '../i18n.ts'
 import { Task } from '../schema.ts'
 import { diagnoseTask } from './diagnosis.ts'
+import { Diagnosis } from '../bug/diagnosis-schema.ts'
 import { isPlanNudge } from '../task.ts'
 
 setLang('zh')
@@ -117,4 +118,42 @@ test('协作时间线：父对话交代、面板推它、子对话汇报、用�
     ],
   )
   assert.equal(ev[0].subject, '把接口改了')
+})
+
+test('子对话的独立分支：合没合回按 git 查到的说，记录上的 state 合回了也还是 active', () => {
+  const worktree = { path: '/w', branch: 'agent/k', baseBranch: 'main', state: 'active', note: '' }
+  const kid = (extra: Record<string, unknown> = {}) => ({ ...task('k', { parentTaskId: 'p', worktree }), ...extra })
+  const said = (tk: ReturnType<typeof kid>) => {
+    const d = diagnoseTask(tk, [], now)
+    return [d.state, d.headline, d.items.find((x) => x.kind === 'branch')?.text ?? '']
+  }
+  const open = ['unfinished', '这一轮结束了，改动还没合回', '独立分支里的改动还没合回父对话']
+  assert.deepEqual(said(kid()), open, '还没问到 git 时按记录说')
+  assert.deepEqual(said(kid({ branch: { baseBranch: 'main', merged: false } })), open)
+  assert.deepEqual(said(kid({ branch: { baseBranch: 'main', merged: true } })), ['done', '这一轮答完了', ''])
+  // 计划没做完是另一回事：合回了也照说，但不再提分支
+  const planned = {
+    ...kid({ branch: { baseBranch: 'main', merged: true } }),
+    plans: task('x', { plans: [plan(2)] }).plans,
+  }
+  assert.deepEqual(said(planned), ['unfinished', '这一轮结束了，但计划还没做完', ''])
+  // git 没读出来不等于合回了，也不能说成「还没合回」
+  assert.deepEqual(said(kid({ branch: { baseBranch: 'main', merged: false, unreadable: '超时' } })), [
+    'unfinished',
+    '这一轮结束了，没查到改动合没合回',
+    '没查到合没合回「main」：超时',
+  ])
+})
+
+test('诊断流程停在半路：子对话说清是诊断没走完、不说改动没合回；就地查的顶层对话照旧说这一轮答完了', () => {
+  const d = Diagnosis.parse({ version: 1, at, confirmed: true, phase: 'cause', status: 'approved' })
+  const bug = { kind: 'report', diagnoses: [d] }
+  const kid = diagnoseTask(task('k', { parentTaskId: 'dad', bug }), [], now)
+  assert.equal(kid.state, 'unfinished')
+  assert.match(kid.headline, /诊断流程还没走完/)
+  assert.doesNotMatch(kid.headline, /合回/)
+  // 顶层对话没有「交付给谁」，也没有要合回的分支：标题栏、侧栏都不算它没做完，这里也不能说两样话
+  const top = diagnoseTask(task('t', { bug }), [], now)
+  assert.equal(top.state, 'done')
+  assert.match(top.headline, /这一轮答完了/)
 })

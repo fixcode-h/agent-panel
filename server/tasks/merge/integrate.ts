@@ -44,7 +44,7 @@ export async function acceptShared(ctx: MergeCtx, parent: Task, tk: Task): Promi
 /**
  * 收尾一个子对话的实际动作（finish_child，见 ADR 0005）：子对话已经请求收尾（submit_merge），
  * 面板按父对话排队把它的分支合回父对话所在的分支（git 操作是确定的，交给面板做，父对话只决定收不收），
- * 合进去后把它计划里的收尾步骤标完成、按 childFlowOf 收口（结束进程、删独立分支和分支、置完成），
+ * 合进去后把它计划里的收尾步骤标完成、按 childFlowOf 收口（结束进程、删独立目录和分支、置完成），
  * 父对话计划里等它的那一步由 finishChild 收尾后统一刷新。没合进去时按谁能修分：冲突退回给子对话处理，它处理好会再请求；
  * 父对话目录挡路、提交出错留着收尾请求，告诉父对话动什么，处理完再 finish_child。
  * 合并就是验收：没请求收尾（没交验证结果）的不收

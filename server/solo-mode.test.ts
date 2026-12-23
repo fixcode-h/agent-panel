@@ -6,6 +6,7 @@ import { runEngineTurn } from '../shared/engine/index.ts'
 import type { AgentCall, EngineHost } from '../shared/engine/host.ts'
 import { childReviewRequired, parentModeOf, userAssigned } from '../shared/parent-modes/index.ts'
 import { builtinPrompt } from '../shared/commands.ts'
+import { SOLO_AGENTS, SOLO_KEY } from '../shared/builtin/solo-agents.ts'
 
 /**
  * 「全能」主对话（shared/parent-modes 的 solo，用户 2026-11-29 定）：父对话什么都自己做、不开工作流、不派面板子任务，
@@ -68,6 +69,9 @@ test('全能对话：提示里是全能定位、没有统筹的规矩，不派�
   assert.equal(call.orch?.coordinator, true)
   assert.equal(call.orch?.canSpawn, false)
   assert.equal(call.orch?.planning, false)
+  // Codex 默认关着自带的子 Agent（codex.json 的 noBuiltinAgents）：只能说「有就用」，写死了是叫它用没有的工具
+  const role = SOLO_AGENTS.find((a) => a.key === SOLO_KEY)!.agent.instructions
+  for (const s of [call.prompt, role]) assert.match(s, /有自带的子代理[^\n]*没有就自己查/)
 })
 
 test('全能对话：用户没分配时模型自己开子对话被拦下，走放行卡；分配命令或放行过才开', async () => {

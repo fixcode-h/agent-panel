@@ -1,7 +1,7 @@
 import { setChild } from '../../../shared/children/task-child.ts'
 import { childSelfDrives, childReport, planStalled, type ConvState } from '../../../shared/task.ts'
 import type { Task } from '../../../shared/schema.ts'
-import { diagnosisInFlow } from '../../../shared/bug/phase.ts'
+import { diagnosisInFlow, diagnosisLeft } from '../../../shared/bug/phase.ts'
 import { rejectStop } from '../../../shared/bug/diagnosis.ts'
 import { childStatusLetter, fullSummaryAt, reportNextText } from '../../../shared/prompt/letters/child-report.ts'
 import { saveToHandoff } from '../inbox-file.ts'
@@ -104,23 +104,27 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   // 停在没做完的地方是用户放行的（或关掉了「没做完不收尾」）：信里说清，父对话别替用户又把它推起来
   const free = r.state === 'unfinished' ? await stopFree(tk) : ''
   const released = free === 'override' && !blockedSinceRelease(tk)
-  // 只剩合回却没请收尾：每停一次都要让父对话知道（带第几次），不能按「状态没变」吞掉，见 nextMergeStall。
+  // 计划里没有要做的了却停在半路（只剩合回没请收尾、诊断流程没走完）：每停一次都要让父对话知道（带第几次），
+  // 不能按「状态没变」吞掉，见 nextMergeStall。面板不会再推它，吞掉的话父对话交回一次、它再停在同一处，两边就一直等着。
   // 用户放行停下的不算次数、只报一次：算进去的话，放行到头以后它真不请收尾，次数已经用完、父对话收不到
-  const mergeOnly = r.state === 'unfinished' && !released && !openWork(tk).length
+  const bugLeft = diagnosisLeft(tk)
+  const halfway = r.state === 'unfinished' && !released && !openWork(tk).length
+  // 诊断流程还没走到头的不是只剩合回：催它收尾会被门禁退回来
+  const mergeOnly = halfway && !bugLeft
   let stall: MergeStall | undefined
-  if (mergeOnly) {
+  if (halfway) {
     const plan = activePlan(tk)
-    stall = nextMergeStall(
-      mergeStalls.get(childId),
-      plan ? `${plan.id}:${planProgress(tk, plan).done}` : '',
-      tk.turnDoneAt ?? '',
-    )
+    const done = plan ? `${plan.id}:${planProgress(tk, plan).done}` : ''
+    // 诊断往前走了一步（交了新一版、用户确认了）就是新的一处，重新数
+    const d = bugLeft ? tk.bug?.diagnoses?.at(-1) : undefined
+    const at = bugLeft ? `${done}|bug:${d ? `${d.version}:${d.status}` : ''}` : done
+    stall = nextMergeStall(mergeStalls.get(childId), at, tk.turnDoneAt ?? '')
     mergeStalls.set(childId, stall)
     // 报满了：父对话已经被告知最后一次、按那封信去问用户了，不再叫起它来回催
     if (stall.n > MERGE_STALL_REPORTS) return
   } else mergeStalls.delete(childId)
   // 用户放行停下的和它自己停住的是两个结论：进度没变也要各报一次，不然放行到头以后真卡住了父对话不知道
-  const key = reportKey(tk, r.state) + (stall ? `|${stall.n}` : '') + (released ? '|released' : '')
+  const key = reportKey(tk, r.state) + (stall ? `|${stall.key}|${stall.n}` : '') + (released ? '|released' : '')
   if (reportedState.get(childId) === key) return
   reportedState.set(childId, key)
   // 先取最新的回复：task.summary 要等整次执行收尾才更新，这一轮刚报完成（进程还在、或保活等下一句）时
@@ -154,8 +158,15 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
             isolated: isolated(tk),
             last: stall!.n >= MERGE_STALL_REPORTS,
           }
-        : r.state === 'unfinished' && diagnosisInFlow(tk)
-          ? { kind: 'diagnosis', id: tk.id, stuck, rejected: rejectStop(tk) }
+        : r.state === 'unfinished' && (bugLeft || diagnosisInFlow(tk))
+          ? {
+              kind: 'diagnosis',
+              id: tk.id,
+              stuck,
+              planless: !openWork(tk).length,
+              rejected: rejectStop(tk),
+              last: !!stall && stall.n >= MERGE_STALL_REPORTS,
+            }
           : r.state === 'unfinished'
             ? { kind: 'unfinished', id: tk.id, stuck, off: free === 'off' }
             : r.state === 'stopped' && tk.stopReason === 'user'

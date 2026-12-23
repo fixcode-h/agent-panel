@@ -19,6 +19,7 @@ import type { WrapOwed } from '../../../shared/children/wrap-owed.ts'
 import { activePlan, openWork } from '../../../shared/plan/index.ts'
 import { reopenReviewStep, settleReviewSteps } from '../../../shared/plan/review.ts'
 import type { Task } from '../../../shared/schema.ts'
+import { helperRunning } from '../../../shared/tasks/helpers.ts'
 import { awaitedJob } from '../../background.ts'
 import { gateDeny, gateReleased } from '../../hooks/overrides.ts'
 import { REVIEW_GATE } from '../../../shared/hooks/override.ts'
@@ -168,7 +169,9 @@ async function reviewCheck(ctx: MergeCtx, tk: Task, own: boolean, input: WrapInp
         }
       : {}
   const again = after ? unreviewed(after.files, input.triage) : []
-  const changed = again.length ? `评审之后又改了 ${fileNames(again, 5)}，要接着上次评审看这部分` : undefined
+  // 复看正在跑：计划里不再标「要接着看」，派出去时已经清过，这时写回来看完了也没人清
+  const looking = tk.steps.some((s) => helperRunning(s) && isReviewer(s.agentId))
+  const changed = again.length && !looking ? `评审之后又改了 ${fileNames(again, 5)}，要接着上次评审看这部分` : undefined
   const { override } = input
   // 以用户的名义放行（by: user）只认用户在 request_override 卡片上点的（ADR 0070）：以前是执行角色自报
   if (override?.by === 'user' && !gateReleased(tk, REVIEW_GATE)) {

@@ -183,3 +183,13 @@ test('白话结论（用户 2026-12-03 定）：有 gist 用 gist；旧报告取
   assert.match(gistProblem({ gist: '长'.repeat(81) }), /太长了/)
   assert.equal(gistProblem({ gist: '旧包里壁炉缺了 4 个色槽的材质，换色整批失败' }), '')
 })
+
+test('根因页「要你做的」点名的按钮和弹窗底栏一样叫「不认同」', () => {
+  for (const d of [
+    diag({ phase: 'cause' }),
+    diag({ phase: 'cause', noFix: { kind: 'config', how: '把配置改回默认值' } }),
+  ]) {
+    const { todo } = diagnosisCard(d, { list: [d] })
+    assert.match(todo, /点「不认同」/)
+  }
+})

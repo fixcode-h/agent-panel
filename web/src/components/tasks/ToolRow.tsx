@@ -296,15 +296,28 @@ export function RowShell({
           // 界面检查靠 title 找标题，两个按钮都写会让它量错位置
           aria-label={rowOpen ? openTip : undefined}
           title={rowOpen ? undefined : toggle ? (open ? t('收起') : t('展开')) : undefined}
-          className="flex shrink-0 items-center gap-2 text-left enabled:cursor-pointer"
+          // 动作名不跟着缩：和很长的详情（插件报的进度）、放行小标挤在一行时，先截的是它们，不能把「运行命令」缩成「运…」。
+          // 只封顶：插件工具没起显示名时这里是整个工具名，手机宽度下比一行还长，超过七成才截断。
+          // 详情左对齐的行（子对话行）按标题 25% 的上限排过版，不封顶
+          className={cn(
+            'flex shrink-0 items-center gap-2 text-left enabled:cursor-pointer [&>*:first-child]:shrink-0',
+            !detailStart && 'max-w-[70%]',
+          )}
         >
           {glyph}
-          {verb && <span className="text-body font-semibold whitespace-nowrap text-fg">{verb}</span>}
+          {verb && (
+            <span
+              className="min-w-0 truncate text-body font-semibold text-fg"
+              title={typeof verb === 'string' && verb.length > 24 ? verb : undefined}
+            >
+              {verb}
+            </span>
+          )}
           {badge && (
             <span
               className={cn(
                 // 和同行正文按盒子居中对时整体偏低一档，用 chip-lift 提回去（数值在 index.css 定义）
-                'chip-lift rounded-sm px-1.5 py-px font-sans text-caption leading-4',
+                'chip-lift shrink-0 rounded-sm px-1.5 py-px font-sans text-caption leading-4 whitespace-nowrap',
                 badgeClass ?? 'bg-sel text-subtle',
               )}
             >

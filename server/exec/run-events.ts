@@ -17,7 +17,7 @@ import { log } from '../log.ts'
 import { taskLog } from '../tasks/log.ts'
 import type { CliEvent } from './parsers.ts'
 import type { RealContext } from './real-context.ts'
-import type { RunState } from './run-state.ts'
+import { endPrewarm, type RunState } from './run-state.ts'
 import { dropRetryNotes, settleRetryNotes } from './recovery.ts'
 import type { CompactTracker } from './compaction.ts'
 import type { ContextUsage } from './usage-record.ts'
@@ -62,7 +62,8 @@ export interface EventDeps {
   toolRows: ReturnType<typeof createToolRows>
   fileEvents: ReturnType<typeof createFileEvents>
   toolStart: Map<ToolUse, number>
-  turn: { id: string; end: string }
+  /** 记下这一轮在会话里的位置（见 runner 的 placeTurn） */
+  placeTurn: () => void
   errors: string[]
   asked: string[]
   newMsg: () => TaskMessage
@@ -83,7 +84,7 @@ export interface EventDeps {
 /** 收一个 CLI 事件：写进对话、用量、会话记录，必要时断开当前回复另起一条 */
 export function createApply(d: EventDeps): (ev: CliEvent) => void {
   const { ctx, task, st, def, cliId, model, entries, sessionKey, cwd, owner, step, agentId, chat, op, turnStart } = d
-  const { watch, drafting, meter, compaction, toolRows, fileEvents, toolStart, turn, errors, asked } = d
+  const { watch, drafting, meter, compaction, toolRows, fileEvents, toolStart, placeTurn, errors, asked } = d
   const { newMsg, streamed, au, cu, windowFor, compacted, refreshChanges, checkRedirect } = d
   const { endTool, emptyTurn, endTurn, turnTools } = d
   const { arm, heard } = watch
@@ -138,7 +139,7 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
       clearTimeout(st.redirectTimer)
       st.redirectTimer = undefined
       st.cur = undefined
-      st.prewarmMode = false
+      endPrewarm(st, ctx)
       task.prewarming = false
       task.working = true
       ctx.changed(true)
@@ -262,8 +263,9 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         refreshChanges()
         return
       case 'turn':
-        if (ev.id) turn.id = ev.id
-        if (ev.end) turn.end = ev.end
+        if (ev.id) st.turnMark.id = ev.id
+        if (ev.end) st.turnMark.end = ev.end
+        placeTurn()
         return
       case 'limits':
         setLimits(cliId, ev.limits)

@@ -16,6 +16,7 @@ import { UPLOADS_DIR } from '../uploads.ts'
 import { handoffDirOf } from '../store.ts'
 import type { taskFiles } from '../task-files.ts'
 import { noPushEnv } from './no-push.ts'
+import { compactBySummary } from './op-prompts.ts'
 import { childEnv } from './process.ts'
 import { pluginEnvForRun, prependPath } from '../plugins/declared-env.ts'
 import { searchExcludeEnv } from './search-exclude-env.ts'
@@ -68,7 +69,10 @@ export async function launchOptions(a: LaunchArgs) {
     resume,
     fork,
     // 审查走 CLI 自己的审查模式，压缩走协议；其余的已经换成普通的一轮
-    op: (op?.kind === 'compact' ? def.compact : def.review) === 'native' ? op : undefined,
+    op:
+      (op?.kind === 'compact' ? !compactBySummary(def, resume) && def.compact : def.review) === 'native'
+        ? op
+        : undefined,
     systemPrompt: def.systemPromptFlag && instructions ? instructions : undefined,
     // 图片附件拷在对话目录的 attachments/ 下（对话目录在下面一并放行）；其余按原来的绝对路径交给 Agent，
     // 工作目录之外的那些要放行。交接的完整结果在数据目录里，启动前就建好目录并放行（见 handoffDirOf）

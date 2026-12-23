@@ -32,6 +32,7 @@ import { type ChildWait } from './children/activity.ts'
 import { lastFailureKind, transientKind } from './tasks/failure.ts'
 import type { AnalysisKind } from './tasks/task-analysis.ts'
 import { designPending } from './design-child/index.ts'
+import { diagnosisLeft } from './bug/phase.ts'
 
 /** 子对话完成的流转、子对话在做什么 / 等什么、按天分组拆在下面三个文件：从这里原样转出，调用方不用改 */
 export * from './children/flow.ts'
@@ -690,6 +691,8 @@ export function childFacts(
     deletedAt?: Task['deletedAt']
     worktree?: Task['worktree']
     bug?: Task['bug']
+    mergedAt?: Task['mergedAt']
+    parentTaskId?: Task['parentTaskId']
     userActions?: Task['userActions']
     watch?: Task['watch']
   },
@@ -708,7 +711,7 @@ export function childFacts(
     background: x.background,
     workflow: runRunning(task),
     helpers: helpersWorking(task),
-    unfinished: !!openPlan(task),
+    unfinished: !!openPlan(task) || diagnosisLeft(task),
     unmerged: x.unmerged,
     wrapup: !!task.child?.wrapRequest && task.child?.wrapRequest.state !== 'failed',
     stopReason: task.stopReason,
@@ -816,6 +819,7 @@ export function childReport(
           return t('计划还没做完：{list}', {
             list: names(work.map((s) => s.title)),
           })
+        if (diagnosisLeft(task)) return t('诊断流程还没走完，它这一轮先停下了')
         return t('只剩合回父对话的分支，还没请你收尾')
       case 'wrapup':
         // 合回已经做完、面板正在父对话目录里跑勾了「禁止子对话执行」的步骤（见 ADR 0018）：
@@ -1051,6 +1055,8 @@ export interface ChildEntry {
   action?: boolean
   /** 用户报的 Bug（ADR 0046）：查到哪个阶段了（见 bug-diagnosis.ts 的 bugStage），行上写「Bug · 阶段」 */
   bug?: string
+  /** 诊断流程轮到它接着走却停下了（见 bug/phase.ts 的 diagnosisLeft）：是「未完成」，不是做完了 */
+  bugLeft?: boolean
 }
 
 /** 多久没有任何新输出算慢（黄）、算可能卡住（红）：模型一步就要几十秒，阈值留足 */
@@ -1201,8 +1207,12 @@ export function childAutoAskWaiting(x: {
 /** 子对话列表里状态分类的先后：要你处理的在最上面，然后执行中、未完成、做完的、停下的 */
 const stageRank: TaskStage[] = ['you', 'running', 'unfinished', 'done', 'stopped']
 
+/** 子对话这一行的事实里「没做完」怎么算：计划没做完，或者诊断流程停在半路（childState、childWord 共用） */
+export const childUnfinished = (x: Pick<ChildEntry, 'plan' | 'bugLeft'>) =>
+  (!!x.plan && x.plan.done < x.plan.total) || !!x.bugLeft
+
 /** 子对话列表里一行的状态：计划没做完、独立分支没合回、已请收尾都按 convState 一处判（见 ConvState） */
-export const childState = (x: ChildEntry) => convState({ ...x, unfinished: !!x.plan && x.plan.done < x.plan.total })
+export const childState = (x: ChildEntry) => convState({ ...x, unfinished: childUnfinished(x) })
 
 /** 这一条在列表里算哪个阶段：计划没做完、独立分支没合回的不算已完成（见 taskStage） */
 export const childStage = (x: ChildEntry) => stageOf(childState(x))
@@ -1872,6 +1882,18 @@ export function delegatePrompt(ask: { from: string; title: string; question: str
 }
 
 /**
+ * 正文不动、之后才单独记上的几样：这一轮在 CLI 会话里的位置、怎么交给 CLI 的、改动撤销过没有、警告收没收。
+ * 指纹不算它们的话既不落盘也不推给页面：重启后撤回找不到该从哪截、撤销过的改动又显示成没撤
+ */
+const laterMarks = ({ turn, delivery, turnChanges, alert }: TaskMessage) =>
+  [
+    turn && `${turn.session}.${turn.id}.${turn.end}${turn.cut ? '.cut' : ''}`,
+    delivery?.how,
+    turnChanges && `${turnChanges.files.length}${turnChanges.revertedAt ?? ''}`,
+    alert?.resolved?.length,
+  ].join(',')
+
+/**
  * 消息的指纹：文字、思考、工具和工具输出有变化时会变，推送增量时用来判断哪些消息要重发。
  * 提问卡片是否已回答也要算进去，否则在别处答完（父对话里点选、父对话转达）后卡片仍是「待决定」
  *
@@ -1883,7 +1905,7 @@ export function messageStamp(m: TaskMessage, withOutput = true) {
   const ask = m.ask
     ? `ask:${m.ask.by ?? ''}:${m.ask.answer ?? ''}:${m.ask.delegated ? 1 : 0}:${m.ask.delegatedAt ?? ''}:${m.ask.delegatedError ?? ''}`
     : ''
-  return `${m.text.length}|${m.thinking?.length ?? 0}|${m.error ? 1 : 0}|${ask}|${m.tools
+  return `${m.text.length}|${m.thinking?.length ?? 0}|${m.error ? 1 : 0}|${ask}|${laterMarks(m)}|${m.tools
     .map(
       (t) =>
         // 工具输出要带内容指纹：命令输出是按快照替换的，长度可能刚好不变（边跑边刷新的状态行），

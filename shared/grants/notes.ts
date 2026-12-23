@@ -1,4 +1,4 @@
-import type { TaskMessage } from '../schema.ts'
+import type { GrantRule, Task, TaskMessage } from '../schema.ts'
 
 /**
  * 对话里的放行记录（按之前的拒绝处理的也一样）怎么显示（用户 2026-11-26 选的方案 A，B 兜底）：
@@ -50,6 +50,24 @@ export function grantNotes(msgs: readonly TaskMessage[]): GrantNotes {
   const out = { hidden, tagged, runs }
   memo.set(msgs, out)
   return out
+}
+
+export interface GrantSummary {
+  /** 记下的规则里允许的、拒绝的各几条 */
+  allowed: number
+  denied: number
+  /** 面板替你允许过的那几次（按之前的拒绝处理的不算） */
+  autoAllowed: TaskMessage[]
+  /** 有东西可看才显示入口：拒绝过、后来又撤销了的，留在对话里的记录不算，不然点开是空的 */
+  any: boolean
+}
+
+/** 输入框上方「放行规则」入口写什么、显不显示（web GrantRulesButton） */
+export function grantSummary(task: { messages: readonly TaskMessage[]; grants?: Task['grants'] }): GrantSummary {
+  const rules: readonly GrantRule[] = task.grants?.rules ?? []
+  const denied = rules.filter((g) => g.denied).length
+  const autoAllowed = task.messages.filter((m) => auto(m) && !m.grant!.denied)
+  return { allowed: rules.length - denied, denied, autoAllowed, any: rules.length > 0 || autoAllowed.length > 0 }
 }
 
 /** 对话里这条放行记录对应的消息（卡片点开时显示规则来源和完整命令） */

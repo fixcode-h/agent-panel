@@ -108,6 +108,10 @@ await runShard(
     assert.doesNotMatch(seen.input.split('改动文件：').at(-1), /logic\.ts/, '看过的不再带一遍')
     const sid = again.task.sessions[base]
     assert.ok(sid && seen.args.includes(sid), 'CLI 续接的是上次评审的那个会话')
+    // 已经照着去复看了：退回时写的「又改了…要接着看」不能还挂着，不然计划面板一直标着要修、每轮提示都叫它再派一次
+    const watched = again.task.plans.at(-1).steps.find((s) => s.review)
+    assert.equal(watched.status, 'running', '拿回结论后由它自己标完成')
+    assert.equal(watched.note, '')
     step('复看接着上次评审的会话，只收到评审之后改的那个文件')
 
     // ---- 没再改：换了一份新计划，直接收尾，不再要求评审 ----

@@ -126,6 +126,8 @@ import {
 import type { AgentResult, Fail, AgentCall, HelperSpec, HelperBatch, Orchestra, EngineHost } from './host.ts'
 
 import { bindWait, finishStepNow, WRAP_UP } from '../plan/index.ts'
+import { reviewLost, reviewSent, type ReviewMark } from '../plan/review.ts'
+import { reviewDone } from '../review/since.ts'
 import { clearStartWait } from '../conv-watch/index.ts'
 import {
   REVIEW_WRAP_NOTE,
@@ -1745,6 +1747,8 @@ async function runHelper(
   const st = orchState(host)
   const ac = new AbortController()
   const key = rs.helperKey(host.task.id, step.id)
+  /** 评审代码的：派出去时从计划里清掉的「要修」说明 */
+  let asked: ReviewMark[] | undefined
   rs.helperStops.set(key, ac)
   /** 被终止了：记成跳过，原因交回给派它的对话（见 settleHelpers） */
   const stopped = () => {
@@ -1766,6 +1770,8 @@ async function runHelper(
     const role = host.agents.find((a) => a.id === step.agentId)
     const vcs = role?.origin === VCS_ORIGIN
     const reviewing = reviewsCode(role, step.params)
+    if (reviewing) asked = reviewSent(host.task)
+    if (asked?.length) host.changed(true)
     const review = await reviewPart(host, step, spec)
     const parts = [
       // 评审代码只要需求和必须遵守的规则：搜索范围、编译和收尾、授权这些段落是写给要动手的角色的，
@@ -1850,6 +1856,8 @@ async function runHelper(
     host.changed(true)
   } finally {
     rs.helperStops.delete(key)
+    // 复看没看成：计划里评审那一步的「又改了什么、要接着看」写回来。同时派了几份、有一份没看成写回来了，看成的这份再清掉
+    if (asked && (reviewDone(step) ? reviewSent(host.task).length : reviewLost(host.task, asked))) host.changed(true)
   }
 }
 
@@ -2291,12 +2299,13 @@ export async function runConversationTurn(host: EngineHost, who: string) {
       if (!r.ok) {
         // 这一轮 CLI 已经报过完成才被收掉（交付完回收、父对话收尾、闲置回收）不算被打断；用户停下时还有活没干完的除外（见 userCutWork）
         const done = rs.answeredAll(task, turn ?? { startedAt: '' }) && !rs.userCutWork(host)
-        const answered = !!turn && !!r.stopped && (done || rs.finishedStop(host))
+        const answered = !host.prewarm && !!r.stopped && (done || rs.finishedStop(host))
         // 停止原因记进这一轮的结局：面板重启、父对话收尾、用户暂停在报告里要能分开算
         if (turn)
           endTurn(task, turn, answered ? 'done' : r.stopped ? 'stopped' : 'failed', Date.now(), host.stopReason?.())
+        // 还没收到用户的话就没起来：不打扰对话，发消息时再按正常流程报错
         if (host.prewarm) {
-          task.status = r.stopped && !answered ? 'stopped' : (host.prewarmFrom ?? 'done')
+          task.status = r.stopped ? 'stopped' : (host.prewarmFrom ?? 'done')
           return
         }
         return finish(host, r, { answered })

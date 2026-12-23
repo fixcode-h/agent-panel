@@ -12,37 +12,66 @@ import { t } from '../../../../shared/i18n.ts'
 import type { TasksScope } from '../../scope.ts'
 import { forkedTask, rewoundTask, userMessageIndex } from '../../../../shared/restore/rewind.ts'
 import { readTask } from '../../read.ts'
+import { restingTask } from '../../../../shared/tasks/resting.ts'
 import { keepTurn } from '../../slot.ts'
 import { saveReverted } from './revert.ts'
 import { reviewWay } from '../../../../shared/review/ask.ts'
 import { getSettings } from '../../../settings.ts'
 import { planReview } from './review.ts'
 
-/** 停着的对话任务（没在执行）：分叉、撤回、压缩、审查都要先停下 */
-async function idleTask(s: TasksScope, c: Context, chatOnly = true) {
+/** 没在执行的对话任务：停着的，或者答完停在等下一句、进程还留着的（restingTask）。分叉、撤回、压缩、审查都要先停下 */
+async function quietTask(s: TasksScope, c: Context, chatOnly = true) {
   const id = c.req.param('id')!
-  const prev = s.live.get(id)
-  await settleBefore(prev)
-  if (s.live.has(id)) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
-  const task = await s.store.get(id)
+  await settleBefore(s.live.get(id))
+  const e = s.live.get(id)
+  if (e && !restingTask(e.task)) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
+  const task = e?.task ?? (await s.store.get(id))
   if (!task) return s.bad(c, t('任务不存在'), 404)
   if (task.imported) return s.bad(c, s.READONLY, 409)
   if (chatOnly && task.mode === 'workflow') return s.bad(c, t('只有对话任务可以这样做'))
   return task
 }
 
-/** 撤回时：这条消息之后开的子对话停下并归档，返回停了几个 */
-async function dropLaterChildren(s: TasksScope, id: string, at: string) {
+/** 关掉停在等下一句的进程（撤回、压缩、审查要动它的会话）：关的时候又开始执行了返回 false */
+async function closeResting(s: TasksScope, id: string) {
+  const e = s.live.get(id)
+  if (e && restingTask(e.task)) await s.closeWaiting(id, e)
+  return !s.live.has(id)
+}
+
+/** 要占执行位另开一轮的（压缩、审查）：没在执行才行，留着的进程先关掉；下一轮续接同一个会话 */
+async function idleTask(s: TasksScope, c: Context, chatOnly = true) {
+  const task = await quietTask(s, c, chatOnly)
+  if (task instanceof Response || !s.live.has(task.id)) return task
+  if (!(await closeResting(s, task.id))) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
+  // 关进程会收尾落盘，取收完以后的那份
+  return (await s.store.get(task.id)) ?? s.bad(c, t('任务不存在'), 404)
+}
+
+/**
+ * 撤回时停下这条消息之后开的子对话，返回要归档的和真停下了几个。只停不归档：停要等，等的时候这个对话又开始执行就撤不了，
+ * 那时子对话已经归档的话，用户在列表里找不到它们，也不知道是撤回弄的。中途发现又开始执行就不再往下停
+ */
+async function stopLaterChildren(s: TasksScope, id: string, at: string) {
   const kids = (await s.store.list()).filter((x) => x.parentTaskId === id && x.createdAt >= at && !x.archived)
+  let stopped = 0
   for (const k of kids) {
+    if (s.live.has(id)) break
+    if (s.live.has(k.id)) stopped++
     await s.stopTree(k.id, 'parent').catch(() => {})
-    const cur = await readTask(s, k.id)
+  }
+  return { ids: kids.map((k) => k.id), stopped }
+}
+
+/** 对话截好以后把停下的那几个子对话归档 */
+async function archiveChildren(s: TasksScope, ids: string[]) {
+  for (const id of ids) {
+    const cur = await readTask(s, id)
     if (!cur) continue
     cur.archived = true
     cur.updatedAt = new Date().toISOString()
-    await s.store.update(k.id, cur)
+    await s.store.update(id, cur)
   }
-  return kids.length
 }
 
 /**
@@ -76,7 +105,7 @@ export function historyRoutes(s: TasksScope): Hono {
    * 第一条也能撤：等于清空对话重新开始（会话从头开）
    */
   app.post('/:id/rewind', async (c) => {
-    const task = await idleTask(s, c)
+    const task = await quietTask(s, c)
     if (task instanceof Response) return task
     const body = (await c.req.json().catch(() => ({}))) as { messageId?: string; files?: boolean }
     const i = userMessageIndex(task, body.messageId)
@@ -85,11 +114,19 @@ export function historyRoutes(s: TasksScope): Hono {
     const cut = convChanges(task.messages.slice(i))
     let reverted: string[] = []
     let dir = ''
-    /** 等的时候对话又跑起来了：不截了（截的是正在跑的那一轮脚下的对话）。已经退回的文件照实记上，再撤一次才不会当成冲突 */
-    const busyAgain = async () => {
-      if (!reverted.length) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
-      await saveReverted(s, task.id, dir, cut.turns)
-      return s.bad(c, t('撤回的时候对话又开始执行了：文件已经退回，对话没有撤回，等这一轮结束再撤一次'), 409)
+    /**
+     * 等的时候对话又跑起来了：不截了（截的是正在跑的那一轮脚下的对话）。已经退回的文件照实记上，再撤一次才不会当成冲突；
+     * 做掉了哪些（退回文件、停下 n 个子对话）都说清
+     */
+    const busyAgain = async (n = 0) => {
+      if (reverted.length) await saveReverted(s, task.id, dir, cut.turns)
+      const why = reverted.length
+        ? t('撤回的时候对话又开始执行了：文件已经退回，对话没有撤回，等这一轮结束再撤一次')
+        : n
+          ? t('撤回的时候对话又开始执行了：对话没有撤回，等这一轮结束再撤一次')
+          : t('任务正在执行，请等它完成或先停止')
+      const kids = t('{why}。后面开的 {n} 个子对话已经停下、没有归档，要接着做就到子对话里点「继续执行」', { why, n })
+      return s.bad(c, n ? kids : why, 409)
     }
     if (body.files && cut.files.length) {
       dir = await s.taskDir(task)
@@ -106,27 +143,30 @@ export function historyRoutes(s: TasksScope): Hono {
       }
       if (!r.ok) return c.json({ ok: false, conflicts: r.conflicts })
       reverted = r.files
-      if (s.live.has(task.id)) return busyAgain()
     }
-    const kids = await dropLaterChildren(s, task.id, removed.at)
+    // 停在等下一句的先把留着的进程关掉再截（文件撤不干净时走不到这里，什么都没动）。
+    // 停子对话之前做：已经又开始执行的，一个子对话都不碰
+    if (!(await closeResting(s, task.id))) return busyAgain()
+    const kids = await stopLaterChildren(s, task.id, removed.at)
     // 对话怎么截、计划和推送授权怎么撤：同一份（shared/restore/rewind.ts）
     const changes = reverted.length ? await taskChanges(dir, rewoundTask(task, i)).catch(() => null) : null
     // 停子对话、算改动都要等：取现在的那份再截，等的时候改的名、置顶不丢
     const now = await s.store.get(task.id)
     const cur = now ? userMessageIndex(now, body.messageId) : -1
     if (!now || cur < 0) return s.bad(c, t('找不到这条消息'))
-    if (s.live.has(task.id)) return busyAgain()
+    if (s.live.has(task.id)) return busyAgain(kids.stopped)
     const updated = await s.store.update(task.id, { ...rewoundTask(now, cur), ...(changes && { changes }) })
+    await archiveChildren(s, kids.ids)
     taskLog(task.id, '撤回到一条消息', {
       files: reverted.length || undefined,
-      children: kids || undefined,
+      children: kids.ids.length || undefined,
     })
     return c.json({ ok: true, task: updated, text: removed.text, attachments: removed.attachments ?? [] })
   })
 
   // 从某条消息分叉：新建一个对话，带着到这条消息为止的对话（含它的回复），原对话不动
   app.post('/:id/fork', async (c) => {
-    const task = await idleTask(s, c)
+    const task = await quietTask(s, c)
     if (task instanceof Response) return task
     const { messageId } = (await c.req.json().catch(() => ({}))) as { messageId?: string }
     const i = userMessageIndex(task, messageId)
@@ -140,15 +180,14 @@ export function historyRoutes(s: TasksScope): Hono {
 
   // 压缩上下文：让 CLI 把这个对话的会话压缩（不能压缩的 CLI 写一份摘要，下一轮开新会话带上）
   app.post('/:id/compact', async (c) => {
-    const id = c.req.param('id')
-    const e = s.live.get(id)
     // 正在回复：现有的 CLI 都没法不打断这一轮就压缩，等这一轮结束（界面上按钮这时是灰的）
-    if (e?.task.working) return s.bad(c, t('Agent 正在回复，这一轮结束后才能压缩'), 409)
-    // 回复完停在等下一句（保活）：先关掉等着的进程，压缩那一轮再续接会话
-    if (e) await s.closeWaiting(id, e)
+    if (s.live.get(c.req.param('id'))?.task.working) return s.bad(c, t('Agent 正在回复，这一轮结束后才能压缩'), 409)
+    // 回复完停在等下一句（保活）的由 idleTask 先关掉进程，压缩那一轮再续接会话
     const task = await idleTask(s, c)
     if (task instanceof Response) return task
-    if (!task.sessions[task.agentId] && !task.rewind) return s.bad(c, t('还没有会话，不需要压缩'))
+    // 撤回到第一条的清空了对话，也没有可压缩的
+    const talked = task.messages.some((m) => m.role === 'user')
+    if (!talked || (!task.sessions[task.agentId] && !task.rewind)) return s.bad(c, t('还没有会话，不需要压缩'))
     const got = s.reserve(task)
     if (!got.fresh) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
     const entry = got.value
@@ -163,7 +202,8 @@ export function historyRoutes(s: TasksScope): Hono {
 
   // 审查改动：能派子任务的对话派一次「评审」，全能对话开评审子对话，直接用 CLI 的由 CLI 自己审（shared/review/ask.ts）；只审查，不改文件
   app.post('/:id/review', async (c) => {
-    const task = await idleTask(s, c, false)
+    // 停在等下一句的进程先留着：没有可审的、分支名写错就当场说，不为一句报错把它关掉
+    const task = await quietTask(s, c, false)
     if (task instanceof Response) return task
     const body = (await c.req.json().catch(() => ({}))) as { base?: string }
     const agents = await s.deps.agents.list()
@@ -173,6 +213,7 @@ export function historyRoutes(s: TasksScope): Hono {
     const asked = { ...task, askUser: task.askUser && (parent?.askUser ?? true) }
     const plan = await planReview(await s.taskDir(task).catch(() => ''), asked, agents, way, body.base)
     if ('error' in plan) return s.bad(c, plan.error)
+    if (!(await closeResting(s, task.id))) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
     if (!plan.op) {
       // 派评审、开评审子对话：就是替用户发一条消息，完成了的子对话照样重新算进行中（之后可能按意见改）
       try {
@@ -183,8 +224,10 @@ export function historyRoutes(s: TasksScope): Hono {
         throw e
       }
     }
-    // 上面查目录、读设置都等过：取现在这份再占执行位，中间不再等别的，两条「审查」请求不会各启动一遍
-    const got = s.reserve((await readTask(s, task.id)) ?? task)
+    // 上面查目录、关进程都等过：取现在这份再占执行位，中间不再等别的，两条「审查」请求不会各启动一遍
+    const now = await readTask(s, task.id)
+    if (!now) return s.bad(c, t('任务不存在'), 404)
+    const got = s.reserve(now)
     if (!got.fresh) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
     const entry = got.value
     // 没开起来就把这句拿掉：执行位和存储是同一份任务，留着的话对话里会多一句没人处理的「审查改动」

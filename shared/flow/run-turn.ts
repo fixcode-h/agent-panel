@@ -33,7 +33,10 @@ export async function runFlowRunTurn(host: EngineHost, d: FlowRunDeps): Promise<
   }
   const wf = host.workflow
   const flow = taskFlow(task, wf)
-  if (!wf || !flow) return d.finish(host, { ok: false, error: t('找不到这次运行用的工作流，可能已被删除') })
+  if (!wf || !flow) {
+    ;[f.phase, f.told] = ['failed', '']
+    return d.finish(host, { ok: false, error: t('找不到这次运行用的工作流，可能已被删除') })
+  }
 
   // 节点按流程图排好（新建运行时已经排好的不重复加）；运行只有一次，修改、退回都在这次运行里改节点状态
   for (const s of planTask(wf, RUN_NO).steps) if (!task.steps.some((x) => x.id === s.id)) task.steps.push(s)
@@ -56,6 +59,8 @@ export async function runFlowRunTurn(host: EngineHost, d: FlowRunDeps): Promise<
   }
   f.phase = 'running'
   f.pausedBy = undefined
+  // 上一轮的失败写过信了，这一轮再失败是新的一次：不清掉的话父对话收不到第二封，一直以为运行还在跑
+  f.told = ''
   host.changed(true)
 
   // 收尾（评审 → 测试 → 修复）是流程图末尾的一个节点（建运行时接上的，见 flow-run-wrap.ts），和别的节点一起跑

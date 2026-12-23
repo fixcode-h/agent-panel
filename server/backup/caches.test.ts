@@ -79,8 +79,9 @@ test('还原备份、换回旧数据不重启面板：内存里读过的配置�
   assert.deepEqual(await seen(), {
     hooks: ['new'],
     skill: ['new'],
-    installed: 'new',
-    ledger: [false, true],
+    // 记着本机 Agent 目录里装了什么的账本不跟着换（machine-files.ts）
+    installed: 'old',
+    ledger: [true, false],
     findings: ['old'],
     aliases: ['old', 'main'],
     docs: 'new',

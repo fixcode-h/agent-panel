@@ -117,7 +117,10 @@ export async function runRealTurn(ctx: RealContext) {
     prompt: ctx.prompt,
     policy: await taskPolicy(ctx),
     resume: ctx.resume,
-    prewarm: ctx.prewarm,
+    // getter：预热的进程收到第一条消息后就不算预热了，引擎收尾时要看到现在的值
+    get prewarm() {
+      return ctx.prewarm
+    },
     prewarmFrom: ctx.prewarmFrom,
     prewarmTurnDoneAt: ctx.prewarmTurnDoneAt,
     changed: ctx.changed,

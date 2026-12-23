@@ -24,7 +24,7 @@ paths: shared/shell/**, shared/allow-rules.ts, shared/grants/**, server/grants/*
 
 ## 「只读」放行看整条命令实际跑什么，不只看每段开头的程序
 
-- 规则：拿只读名单当放行依据时，先问「这个只读程序能不能替别人干活」：PowerShell 会先跑参数里的 `( … )`、`{ … }`，还能在结果上调方法、改属性；程序自己的参数也能写文件或带出别的程序。前者由 `shared/shell/read-only.ts` 的 `hidesWork`（吃 `commandsOf`）管，后者登记进同文件的 `WRITES`。原来只当小标用的判断改成放行依据时，要按放行的标准重新核一遍名单。
+- 规则：拿只读名单当放行依据时，先问「这个只读程序能不能替别人干活」：PowerShell 会先跑参数里的 `( … )`、`{ … }`，还能在结果上调方法、改属性；程序自己的参数也能写文件或带出别的程序。前者由 `shared/shell/read-only.ts` 的 `hidesWork`（吃 `commandsOf`）管，后者登记进同文件的 `WRITES`。会写文件的短选项按程序登记，不用一个字母通吃：`-o` 在 `sort` 里是输出文件，在 `rg`、`grep` 里是只输出匹配的部分，在 `find` 里是「或者」（以前一律当写文件，「只读」档位下每条都弹卡）。原来只当小标用的判断改成放行依据时，要按放行的标准重新核一遍名单。
 - 起因：1bee5f763 让「只读」档位按原来只管小标的 `safeKind` 放行，`Write-Output (npm install)`、`(Get-Item a.txt).Delete()` 都算整条只读，不弹卡。
 - 防线：`server/exec/redirect.test.ts`「会写东西、跑测试、等外部状态的命令不当只读」、`server/grants/mode.test.ts`。
 

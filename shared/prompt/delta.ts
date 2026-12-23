@@ -39,6 +39,8 @@ export interface PromptSent {
   turns: number
   /** 会话的系统提示词里是哪一版规则（只有系统提示词定死在第一轮的 CLI 才记，见 system-sections.ts） */
   system?: SystemSent
+  /** 会话知道哪些插件服务有工具收进了 more_tools（没有就不记，见 shared/plugins/deferred-tools.ts 的 deferredChangeNote） */
+  plugins?: string[]
 }
 
 export interface PromptSection {
@@ -111,7 +113,7 @@ export const MAX_SENT = 40
 
 /**
  * 记下一个会话收到过的段落，放到最后（最近用过）；超过 MAX_SENT 丢最早的。
- * 系统提示词那份由 runner 另外记（rememberSystem），这里没带就留着原来的
+ * 系统提示词、收起来的插件工具那两份由 runner 另外记（rememberSystem、rememberPlugins），这里没带就留着原来的
  */
 export function rememberSent(
   all: Record<string, PromptSent> | undefined,
@@ -119,18 +121,22 @@ export function rememberSent(
   value: PromptSent,
 ): Record<string, PromptSent> {
   const { [key]: old, ...rest } = all ?? {}
+  const { plugins = old?.plugins, system = old?.system, ...sent } = value
   const keys = Object.keys(rest)
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX_SENT + 1))) delete rest[k]
-  const system = value.system ?? old?.system
-  return { ...rest, [key]: system ? { ...value, system } : value }
+  return { ...rest, [key]: { ...sent, ...(system && { system }), ...(plugins?.length && { plugins }) } }
 }
 
-/**
- * 只更新系统提示词那份。段落指纹还没有时（新会话、刚压缩完）放一份空的：
- * session 为空对不上任何会话，下一轮照样发完整提示
- */
+/** 段落指纹还没有时（新会话、刚压缩完）放的空记录：session 为空对不上任何会话，下一轮照样发完整提示 */
+const blank = (sent: PromptSent | undefined): PromptSent => sent ?? { session: '', hashes: {}, turns: 0 }
+
+/** 只更新系统提示词那份 */
 export const rememberSystem = (all: Record<string, PromptSent> | undefined, key: string, system: SystemSent) =>
-  rememberSent(all, key, { ...(all?.[key] ?? { session: '', hashes: {}, turns: 0 }), system })
+  rememberSent(all, key, { ...blank(all?.[key]), system })
+
+/** 只更新「哪些插件服务有工具收起来了」；空数组是「都直接列出」，清掉记录 */
+export const rememberPlugins = (all: Record<string, PromptSent> | undefined, key: string, plugins: string[]) =>
+  rememberSent(all, key, { ...blank(all?.[key]), plugins })
 
 /** 上下文从多大开始、掉到几成以下算「被压缩过」 */
 const SILENT_COMPACT_MIN = 20_000

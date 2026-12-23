@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getCli } from '../../shared/clis.ts'
 import { Task, TaskMessage, type ToolUse } from '../../shared/schema.ts'
+import { newRunState, turnPlacer } from './run-state.ts'
 import { pickSession } from './session-pick.ts'
 
 const at = '2026-12-01T00:00:00.000Z'
@@ -15,7 +16,11 @@ const apis = [
 type Run = NonNullable<TaskMessage['run']>
 
 /** 之前的回复依次用了 runs，这一轮用 now：接哪个会话 */
-function pick(runs: Partial<Run>[], now: { model: string; api?: string; prewarm?: boolean }, cli = 'claude') {
+function pick(
+  runs: Partial<Run>[],
+  now: { model: string; api?: string; prewarm?: boolean; compact?: boolean },
+  cli = 'claude',
+) {
   const messages = runs.flatMap((r, i) => [
     { id: `u${i}`, role: 'user', agentId: '', step: '', text: `第 ${i + 1} 句`, tools: [], at },
     { id: `a${i}`, role: 'agent', agentId: '', step: '', text: '好', tools: [], at, run: { cli, effort: '', ...r } },
@@ -45,7 +50,7 @@ function pick(runs: Partial<Run>[], now: { model: string; api?: string; prewarm?
       apis,
       sessionKey: 'a1',
       chat: true,
-      op: false,
+      compact: !!now.compact,
       prewarm: !!now.prewarm,
       retryCarry: '',
     })
@@ -110,4 +115,19 @@ test('换模型时接口也换了：开新会话带文字，对话里写从哪�
 test('只换接口、模型没变：照旧续接', () => {
   const r = pick([{ model: 'a', api: 'api-1' }], { model: 'a', api: 'api-2' })
   assert.deepEqual([r.resume, r.note, r.mixed()], ['s1', '', true])
+})
+
+test('「审查改动」也是用户的一句话，要记下它那一轮的位置：不记的话撤回到它会当成旧数据，前面的只能按文字带', () => {
+  const x = pick([{ model: 'a' }], { model: 'a' })
+  assert.equal(x.asker?.id, 'ask')
+  assert.equal(pick([{ model: 'a' }], { model: 'a', compact: true }).asker, undefined, '压缩没有触发它的用户消息')
+  const op = { kind: 'review', target: { type: 'uncommitted' } } as const
+  const mark = (cli: string) => {
+    const st = newRunState(false, '')
+    st.turnMark = { ...st.turnMark, id: 'r1', end: 'e1' }
+    turnPlacer({ task: x.task, sessionKey: 'a1', st, asker: x.asker, op, def: getCli(cli)! })()
+    return x.asker?.turn
+  }
+  assert.deepEqual(mark('codex'), { session: 's1', id: '', end: '' }, 'Codex 自带审查的那一轮能不能截没核实过')
+  assert.equal(mark('claude')?.end, 'e1')
 })

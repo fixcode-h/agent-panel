@@ -92,13 +92,12 @@ export interface RecoverDeps {
   cwd: string
   chat: boolean
   op: AgentCall['op']
+  /** 还在预热（用户还没发话）；收到第一句以后就是正式的一轮，照样自救 */
   prewarm: boolean
   /** 这次续接了已有会话 */
   resume: boolean
   /** 续接的会话里有别的模型、别的接口留下的历史，接口还没认过（见 session-pick.ts）：这时说请求无效，多半是不认它 */
   mixed: boolean
-  /** 预热中（用户还没发话） */
-  prewarmMode: boolean
   /** 保活、预热的进程后来等到的那条消息：call.prompt 里没有它，重开时要按它重拼提示。进程启动时带着的那一轮没有 */
   lateInput: string | undefined
   /** CLI 的结果事件：报了失败原因的在这里 */
@@ -119,12 +118,19 @@ export interface RecoverDeps {
   rerun: (call: AgentCall, rs: RetryState) => Promise<AgentResult>
 }
 
-/** 进程等来的那条消息换新会话重来：启动时的提示里没有它，按完整提示重拼一份 */
-async function freshPrompt(call: AgentCall, text: string) {
+/**
+ * 重跑用的调用。处理的是进程后来等到的那条（late：保活、预热）时，启动时的提示里没有它：照原样重跑答的是启动时那一句，
+ * 预热的还会又停下来等消息，这一句没人答。按完整提示重拼一份，不管接着旧会话还是开新会话都够用
+ */
+async function redoCall(call: AgentCall, late: string | undefined): Promise<AgentCall> {
+  if (late === undefined) return call
   // 旧会话收到过的段落不算数了，不然只会补「变了的」，新会话缺一大半规则
   call.onCompacted?.()
-  return (await call.nextPrompt?.(text)) ?? text
+  return { ...call, prewarm: false, prompt: (await call.nextPrompt?.(late)) ?? late, fresh: undefined }
 }
+
+/** 开新会话重来：对话里没有之前的上下文，用完整提示 */
+const fullCall = (call: AgentCall): AgentCall => ({ ...call, prompt: call.fresh ?? call.prompt })
 
 /** 这一轮失败了：能自救就重跑（返回重跑的结果），不能就返回带完整原因的失败 */
 export async function recoverFailure(d: RecoverDeps): Promise<AgentResult> {
@@ -132,6 +138,7 @@ export async function recoverFailure(d: RecoverDeps): Promise<AgentResult> {
   const { resume, result, r, errors, rs, noEffortKey, compaction, cu, recoveryNote, rerun } = d
   const { carryForRestart, carryUpto, carryBudget } = d
   const { retried, netRetries, netNotes, contextNotes, envStalls, envStallNotes } = rs
+  const redo = () => redoCall(call, d.lateInput)
   const detail = [result?.error, ...errors, stderrTail(r.stderr, 6, def.stderrNoise)].filter(Boolean).join('\n')
   // 自定义接口的模型不支持调整思考强度：记住，去掉强度再跑一次（CLI 启动时就退出，没有实际输出）
   if (effort && !retried && EFFORT_REJECTED.test(detail)) {
@@ -143,9 +150,9 @@ export async function recoverFailure(d: RecoverDeps): Promise<AgentResult> {
     })
     recoveryNote(noEffortRetryText(model, effort, detail))
     // 说过了，重跑那次不再补「这一轮没有传」；预热轮没说，留给第一句到了再补
-    if (!d.prewarmMode) firstNoEffortTell(noEffortKey)
+    if (!prewarm) firstNoEffortTell(noEffortKey)
     // 换参数重跑：续接记录保持默认（这次没有），环境性重试的计数和留痕要接着传
-    return rerun(call, { ...keepEnvStall(rs), retried: true })
+    return rerun(await redo(), { ...keepEnvStall(rs), retried: true })
   }
   // 丢会话重开前留一行（原因、带没带上之前的对话、原始报错）。之前断流续接写的红卡也在这里收口：
   // 会话都没了，后面是新会话重新执行，不能等成功后写成「从中断的地方继续了」
@@ -162,10 +169,7 @@ export async function recoverFailure(d: RecoverDeps): Promise<AgentResult> {
     restartNote(t('{cli} 找不到原来的会话（可能被 CLI 清理了）', { cli: def.name }), !!carry)
     // 新会话没有之前的上下文：节点用完整提示，对话把之前的对话裁剪后带上，不然模型突然全忘了。
     // 断流续接写的红卡已经在 restartNote 里收口，不再往下传（netRetries 照传：续接次数前后合计）
-    return rerun(
-      { ...call, prompt: call.fresh ?? call.prompt },
-      { ...rs, retried: true, retryCarry: carry, netNotes: [] },
-    )
+    return rerun(fullCall(await redo()), { ...rs, retried: true, retryCarry: carry, netNotes: [] })
   }
   // 会话存在别的项目目录里，CLI 要交互确认分叉才继续（Pi 的「Session found in different project」）：
   // 非交互模式拿不到回答，CLI 直接按 Aborted 退出。旧任务没记会话目录时只能碰运气，撞上了就丢掉会话重开一次
@@ -180,16 +184,12 @@ export async function recoverFailure(d: RecoverDeps): Promise<AgentResult> {
     })
     const carry = carryForRestart()
     restartNote(t('{cli} 的会话存在别的项目目录里，面板没法回答它「要不要分叉到当前目录」', { cli: def.name }), !!carry)
-    return rerun(
-      { ...call, prompt: call.fresh ?? call.prompt },
-      { ...rs, retried: true, retryCarry: carry, netNotes: [] },
-    )
+    return rerun(fullCall(await redo()), { ...rs, retried: true, retryCarry: carry, netNotes: [] })
   }
   // 接口拒绝了这条会话的历史（换过模型、网关换了上游，或历史里的内容片段丢了）：
   // 之后每次请求都会失败，丢掉会话重开一次；对话把之前的记录带上，节点用完整提示。
   // 页面开着时进程留着等下一句，后面几句才被拒的（换完第一句碰上额度用完，过一会儿再发）也在这里：按等来的那条重来
-  const late = d.lateInput
-  if ((late !== undefined || (resume && !prewarm)) && !op && !retried && historyRejected(detail, d.mixed)) {
+  if ((d.lateInput !== undefined || (resume && !prewarm)) && !op && !retried && historyRejected(detail, d.mixed)) {
     delete task.sessions[sessionKey]
     delete task.sessionDirs[sessionKey]
     // 按预算裁剪：原来带的是不设上限的整段，重开那次已经算重试过，历史超窗口时不会再降级，直接失败
@@ -200,13 +200,8 @@ export async function recoverFailure(d: RecoverDeps): Promise<AgentResult> {
       detail: detail.slice(0, 500),
     })
     restartNote(t('模型接口拒绝了 {cli} 这个会话的历史（常见于中途换了模型或网关）', { cli: def.name }), !!carry)
-    const again =
-      late !== undefined
-        ? { ...call, prewarm: false, prompt: await freshPrompt(call, late), fresh: undefined }
-        : chat
-          ? call
-          : { ...call, prompt: call.fresh ?? call.prompt }
-    return rerun(again, { ...rs, retried: true, retryCarry: carry, netNotes: [] })
+    const again = await redo()
+    return rerun(chat ? again : fullCall(again), { ...rs, retried: true, retryCarry: carry, netNotes: [] })
   }
   const hints = failureHints(detail, def)
   // 先写进程怎么结束的（退出码、被外部杀掉时的信号）：被 kill -9 时退出码是 null，只看 stderr 会误判原因
@@ -248,7 +243,7 @@ export async function recoverFailure(d: RecoverDeps): Promise<AgentResult> {
       timeoutMs,
     })
     ctx.changed(true)
-    return rerun(call, {
+    return rerun(await redo(), {
       ...rs,
       envStalls: envStalls + 1,
       envStallNotes: [...envStallNotes, { msg: note, base: message }],
@@ -277,12 +272,13 @@ export async function recoverFailure(d: RecoverDeps): Promise<AgentResult> {
     const nextNotes = [...netNotes, { msg: note, base: message, n: netRetries + 1 }]
     log.warn('agent', `${def.name} 连接中断，自动续接第 ${netRetries + 1} 次`, { task: task.id, step, detail })
     ctx.changed(true)
+    const again = await redo()
     return rerun(
       {
-        ...call,
+        ...again,
         // 原来的提示存进 fresh：续接时原会话没了（会话找不到等）会改用 fresh 开新会话，
         // 不存的话发进空会话的是这句「从中断的地方继续」，新会话根本不知道要做什么
-        fresh: call.fresh ?? call.prompt,
+        fresh: again.fresh ?? again.prompt,
         prompt:
           '刚才和模型服务的连接中断了，请从中断的地方继续完成之前的任务，已经做完的不用重做。' +
           '如果是在一次写入很长的文件时断开的，请分几次写：先写前一部分，再分段追加，每次不要太长。',
@@ -311,9 +307,10 @@ export async function recoverFailure(d: RecoverDeps): Promise<AgentResult> {
       detail: detail.slice(0, 500),
     })
     ctx.changed(true)
+    const again = await redo()
     return rerun(
       // 原来的提示存进 fresh：续接时原会话没了会改用它开新会话（和断流续接一样）
-      { ...call, fresh: call.fresh ?? call.prompt, prompt: THRASH_RETRY_PROMPT },
+      { ...again, fresh: again.fresh ?? again.prompt, prompt: THRASH_RETRY_PROMPT },
       { ...rs, retryCarry: '', contextNotes: [...contextNotes, { msg: note, base: message, thrash: true }] },
     )
   }
@@ -382,7 +379,7 @@ export async function recoverFailure(d: RecoverDeps): Promise<AgentResult> {
         detail: detail.slice(0, 500),
       })
       ctx.changed(true)
-      return rerun(call, {
+      return rerun(await redo(), {
         ...rs,
         retried: true,
         retryCarry: carry,

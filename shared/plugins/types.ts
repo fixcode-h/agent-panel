@@ -184,6 +184,9 @@ export type PluginManifest = Omit<z.infer<typeof PluginManifest>, 'agents' | 'wo
  * 23：插件自己的对话（清单 taskModes 固定角色、PluginServerContext.tasks 建对话 / 写说明 / 替用户发话 / 登记作业、
  *    PluginRunTools.onEnd 这一轮结束回调、网页 WebPlugin.conversationKits 给这类对话的输入框加控件）。ADR 0096
  * 24：ConversationKit.Empty：插件对话还没有消息时在消息区放自己的组件（预设示例），fill 把一句话填进输入框不发送。ADR 0096
+ *
+ * 不升版本的可选字段（旧面板不认，效果和没写一样）：McpTool.deferFor + PluginRun.parentMode，
+ * 某些父对话模式（协调器）里工具不直接列出、收进 more_tools。ADR 0085 决策 9
  */
 export const PLUGIN_API = 24
 

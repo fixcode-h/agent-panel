@@ -134,6 +134,7 @@ test('用户后来又提起：给 Agent request_override，用户同意就撤掉
   const no = overrideRequest(ctx, { gate: 'denied-before', reason: '用户说：还是发一版吧' })
   const card = ctx.task.requests[0]
   assert.equal(card.rule, undefined, '放行只有这一次，不给勾选框')
+  assert.equal(card.title, 'Agent 请求放行你拒绝过的：npm publish', '标题写明是哪一个：点完后对话里只留标题')
   assert.match(card.detail, /npm publish[\s\S]*还是发一版吧/)
   answerRequest(ctx.task, card.id, { allow: false }, ctx.newId)
   assert.equal((await no).ok, false)

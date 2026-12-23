@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { ruleText } from '@shared/allow-rules'
+import { grantSummary } from '@shared/grants/notes'
 import { grantSource } from '@shared/grants/sources'
 import { t } from '@shared/i18n'
 import type { GrantRule, Task, TaskMessage } from '@shared/schema'
@@ -23,9 +24,8 @@ function ruleName(task: Pick<Task, 'messages'>, { rule, label }: Pick<GrantRule,
   return from?.grant?.label || ruleText(rule)
 }
 
-/** 有放行规则、或者面板替你放行过时才显示 */
-export const hasGrants = (task: Pick<Task, 'messages' | 'grants'>) =>
-  (task.grants?.rules.length ?? 0) > 0 || autoNotes(task).length > 0
+/** 记着规则（允许的、拒绝的都算）、或者面板替你放行过时才显示 */
+export const hasGrants = (task: Pick<Task, 'messages' | 'grants'>) => grantSummary(task).any
 
 /**
  * 输入框上方状态行里的「放行规则」（用户 2026-11-26 选的方案 A 的总入口）：这个对话记下了哪些放行规则、拒绝过哪些不再问、
@@ -44,13 +44,13 @@ export function GrantRulesButton({ task }: { task: Task }) {
     document.addEventListener('mousedown', down)
     return () => document.removeEventListener('mousedown', down)
   }, [open])
-  if (!hasGrants(task)) return null
+  const sum = grantSummary(task)
+  if (!sum.any) return null
   // 记成拒绝的（推送授权拒绝过）、从父对话带来的也列出来，各自标明；撤掉后下次需要时重新问
   const kept = task.grants?.rules ?? []
   const rules = kept.map((g) => g.rule)
   const auto = autoNotes(task)
-  const notes = auto.filter((m) => !m.grant?.denied)
-  const no = kept.filter((g) => g.denied).length
+  const notes = sum.autoAllowed
   const count = (rule: string) => auto.filter((m) => m.grant?.rule === rule).length
   const others = notes.filter((m) => !m.grant?.rule || !rules.includes(m.grant.rule))
   return (
@@ -67,8 +67,13 @@ export function GrantRulesButton({ task }: { task: Task }) {
         )}
       >
         <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-success" />
-        <span className="shrink-0 font-medium">{t('放行规则 {n} 条', { n: kept.length - no })}</span>
-        {no > 0 && <span className="shrink-0 text-xs text-subtle">{t('· 拒绝 {n} 条', { n: no })}</span>}
+        {/* 只有拒绝、没有允许的规则时不写「0 条」：读着像什么都没记住 */}
+        <span className="shrink-0 font-medium">
+          {sum.allowed > 0 ? t('放行规则 {n} 条', { n: sum.allowed }) : t('放行规则')}
+        </span>
+        {sum.denied > 0 && (
+          <span className="shrink-0 text-xs text-subtle">{t('· 拒绝 {n} 条', { n: sum.denied })}</span>
+        )}
         {notes.length > 0 && (
           <span className="shrink-0 text-xs text-subtle">{t('· 自动允许 {n} 次', { n: notes.length })}</span>
         )}

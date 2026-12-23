@@ -82,6 +82,21 @@ test('换好以后旧数据留在 backup/import-…，只换备份里带的几�
   assert.deepEqual([rec.dir, rec.state, rec.kinds], [r.body.dir, 'kept', ['tasks']])
 })
 
+test('导入别处的备份：记着这台电脑上装了、写了什么的账本沿用本机的，备份里的不要', async () => {
+  const mine = '[{"skill":"demo","agent":"codex","dir":"/home/me/.agents/skills/demo"}]'
+  write('config/agent-installs.json', mine)
+  const other = {
+    'config/agents.json': '["别处的角色"]',
+    'config/agent-installs.json': '[{"skill":"other","agent":"codex","dir":"D:/other"}]',
+    'config/agent-mounts.json': '{"codex":{"file":"D:/other/AGENTS.md"}}',
+  }
+  const r = await post(['config'], b64(other))
+  assert.equal(r.status, 200, r.body.error ?? '')
+  assert.equal(read('config/agents.json'), other['config/agents.json'], '其余配置照旧整体换掉')
+  assert.equal(read('config/agent-installs.json'), mine)
+  assert.ok(!has('config/agent-mounts.json'), '本机没挂载过，不把别处的当成自己的')
+})
+
 test('旧数据只留最近 3 份，迁移的备份不受影响', async () => {
   write('backup/0014-flow-ask/tasks/x.json', 'migration')
   const dirs: string[] = []

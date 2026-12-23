@@ -24,6 +24,7 @@ import { isBusyError, retryBusy } from '../disk/busy-retry.ts'
 import { log } from '../log.ts'
 import { VERSION_FILE, readDataVersion } from '../migrations/version-file.ts'
 import { DATA_DIR, readJson, resetCaches, writeJsonAtomic } from '../store.ts'
+import { keepMachineFiles } from './machine-files.ts'
 import { BACKUP_ROOT } from './snapshot.ts'
 
 /** 导入留下的旧数据最多留几份：每份都可能和整个数据目录一样大 */
@@ -253,6 +254,7 @@ export async function swapData(o: SwapOptions): Promise<string> {
     const root = path.join(job.dir, NEW)
     await mkdir(root, { recursive: true })
     await o.fill(root)
+    await keepMachineFiles(dataDir, root, o.paths)
     const why = o.blocked?.()
     if (why) throw new ImportError(why, 409)
     const version = path.join(dataDir, VERSION)

@@ -1,4 +1,4 @@
-import type { BuildOptions } from '../../shared/clis.ts'
+import type { BuildOptions, CliDefinition } from '../../shared/clis.ts'
 
 /**
  * 审查、压缩这类操作交给 CLI 的提示词（CLI 自己没有对应模式时用）。从 runner.ts 挪出来：runner 只管调度
@@ -21,7 +21,15 @@ export function reviewPrompt(target: Extract<NonNullable<BuildOptions['op']>, { 
   ].join('\n')
 }
 
-/** Command Code 不能压缩会话：请它把对话整理成摘要，下一轮开新会话时带上 */
+/**
+ * 这次压缩是请模型写摘要、下一轮开新会话带上：CLI 不能压缩会话的（Command Code），或者这一轮没有接着旧会话
+ *（撤回后不知道该截在哪、换过 CLI、会话找不到了），之前的对话是按文字带进来的。后一种照样让 CLI 压缩的话，
+ * 压的是一个空会话，带过来的对话没人看，下一轮模型就全忘了
+ */
+export const compactBySummary = (def: Pick<CliDefinition, 'compact'>, resume: string | undefined) =>
+  def.compact === 'summary' || !resume
+
+/** 请模型把对话整理成摘要（compactBySummary），下一轮开新会话时带上 */
 export const SUMMARY_PROMPT =
   '请把我们到目前为止的对话整理成一份摘要，用于在新的会话里继续工作：包括要做的事、已经做了什么（改了哪些文件、关键的决定和原因）、' +
   '还没做完的、需要注意的问题。只输出摘要本身，不要做别的事，也不要修改文件。'

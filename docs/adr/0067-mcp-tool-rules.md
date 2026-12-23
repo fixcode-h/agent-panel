@@ -32,6 +32,7 @@
 
 - 一个工具的定义（名字、说明、参数 schema 的 JSON）不设字数上限（2026-11-30 用户取消了原来的 3000 字上限）。说明只写作用、时机和关键约束。参数的细节放进返回（交错了说清缺什么）或用法查询（`more_tools` 只写 name 时返回用法）。
 - 不常用的面板工具收进 `more_tools`（`DEFERRED_TOOLS`，ADR 0028）。
+- 插件工具平时只有子对话用得上、说明又长的，写 `deferFor: ['coordinate']`：协调器里收进 `more_tools`，别的对话照旧直接列出（ADR 0085 决策 9）。
 - 规范之前已经超了的只许变短：`update_bug_case` 约 14k、`spawn_agents` 约 3.6k。
 - 同一组字段只在一个工具里声明（2026-12-23）：`submit_diagnosis` 原来和 `update_bug_case` 各抄一份档案字段（37 个，约 5600 token），现在只留档案里没有的 `phase`、`whatChanged`、`fromChat`、`answers`，从约 6500 token 降到约 1000；档案字段先记再交，旧会话直接带着字段调的照收。
 - `node scripts/prompt-budget.mjs` 打印各身份直接列出的工具定义占多少 token，只看不拦。

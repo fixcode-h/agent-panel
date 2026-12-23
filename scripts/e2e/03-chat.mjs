@@ -963,6 +963,17 @@ ${prompt}
     let c = calls().at(-1)
     assert.ok(!c.args.includes('--resume'), '压缩后开新会话')
     assert.ok(c.input.includes('之前对话的摘要') && c.input.includes('接着做'), '新会话带上摘要')
+    // 撤回到插话那条：会话里截不到两条中间，留下的对话按文字带。这时压缩不能去压一个空会话，不然前面的全忘了
+    const wedge = a.messages.find((m) => m.role === 'user' && m.text === '顺便看看测试')
+    await call('POST', `/tasks/${a.id}/rewind`, { messageId: wedge.id })
+    await call('POST', `/tasks/${a.id}/compact`)
+    a = await waitDone(a.id)
+    assert.equal(a.status, 'done')
+    c = calls().at(-1)
+    assert.ok(!c.op && /之前的对话[^]*SLOW 插话 codex[^]*整理成一份摘要/.test(c.input), '按带过来的文字写摘要')
+    await call('POST', `/tasks/${a.id}/messages`, { text: '撤回压缩后接着做' })
+    a = await waitDone(a.id)
+    assert.match(calls().at(-1).input, /之前对话的摘要[^]*撤回压缩后接着做/, '下一轮带上摘要')
     step('压缩上下文：Codex 用 thread/compact/start，Claude Code 用 /compact，Command Code 写摘要后开新会话')
 
     // 回复完停在等下一句（保活，status 仍是 running）时也能压缩：先关掉等着的进程再压缩，不报「正在执行」
@@ -1012,6 +1023,80 @@ ${prompt}
       await waitDone(kp.id, 20000)
     }
     step('保活等下一句：内置的 /命令 照样展开；压缩时先关掉等着的进程')
+
+    // 答完停在等下一句（页面开着、进程留着，status 仍是 running）时撤回、分叉：这时没有在执行，不能说「正在执行」。
+    // 一个进程连着处理了好几条，每条都要记下自己在会话里的位置，截的地方才对
+    {
+      const resting = (id, text) =>
+        waitFor(
+          async () => {
+            const x = await call('GET', `/tasks/${id}`)
+            const at = x.messages.findIndex((m) => m.role === 'user' && m.text === text)
+            return x.awaitingUser && !x.working && x.messages.slice(at + 1).some((m) => m.role === 'agent') ? x : null
+          },
+          { label: `「${text}」答完停在等下一句`, timeout: 20000 },
+        )
+      const viewer = 'e2e-rewind-keep'
+      let kr = await call('POST', '/tasks', {
+        projectId: project.id,
+        mode: 'chat',
+        agentId: '',
+        cli: 'claude',
+        askUser: false,
+        prompt: '留着进程问一',
+      })
+      await call('POST', `/tasks/${kr.id}/seen`, {})
+      await call('POST', `/tasks/${kr.id}/presence`, { viewerId: viewer, active: true })
+      await resting(kr.id, '留着进程问一')
+      const started = calls().length
+      for (const text of ['留着进程问二（长一点）', '留着进程问三（再长一点点）']) {
+        await call('POST', `/tasks/${kr.id}/messages`, { text })
+        kr = await resting(kr.id, text)
+      }
+      assert.equal(calls().length, started, '三句都是同一个进程答的')
+      const [k1, k2, k3] = kr.messages.filter((m) => m.role === 'user')
+      assert.ok(k1.turn?.end && k2.turn?.end && k3.turn?.end, '同一个进程处理的每一条都记下了位置')
+      assert.equal(new Set([k1, k2, k3].map((m) => m.turn.end)).size, 3, '各记各的，不是都记成最后一条')
+
+      const kf = await call('POST', `/tasks/${kr.id}/fork`, { messageId: k1.id })
+      assert.ok(!kf.awaitingUser && !kf.working && kf.status === 'done', '分叉出来的是停着的新对话')
+      assert.ok((await call('GET', `/tasks/${kr.id}`)).awaitingUser, '分叉不动原对话，它的进程还留着')
+      await call('POST', `/tasks/${kf.id}/messages`, { text: '分叉着问' })
+      await waitDone(kf.id)
+      const forkedAt = calls().at(-1).args
+      assert.equal(forkedAt[forkedAt.indexOf('--resume-session-at') + 1], k1.turn.end, '从第一条的回复截断')
+
+      const back = await call('POST', `/tasks/${kr.id}/rewind`, { messageId: k3.id })
+      assert.equal(back.text, '留着进程问三（再长一点点）')
+      assert.ok(!back.task.awaitingUser && back.task.status === 'done', '留着的进程先关掉，撤完是停着的')
+      await call('POST', `/tasks/${kr.id}/messages`, { text: '改过的问三' })
+      await resting(kr.id, '改过的问三')
+      const rewoundAt = calls().at(-1).args
+      assert.equal(rewoundAt[rewoundAt.indexOf('--resume-session-at') + 1], k2.turn.end, '接着第二条的回复往下')
+
+      // 审查也一样：先关掉留着的进程再开审查的一轮
+      await call('POST', `/tasks/${kr.id}/review`)
+      await waitFor(
+        async () => calls().at(-1).input?.includes('审查') && !(await call('GET', `/tasks/${kr.id}`)).working,
+        {
+          label: '停在等下一句时开的审查跑完',
+          timeout: 20000,
+        },
+      )
+      // 真的在执行时照旧不行
+      await call('POST', `/tasks/${kr.id}/messages`, { text: 'HANG 这句要跑很久' })
+      await waitFor(async () => (await call('GET', `/tasks/${kr.id}`)).working, { label: '在执行', timeout: 10000 })
+      for (const op of ['rewind', 'fork'])
+        await assert.rejects(
+          call('POST', `/tasks/${kr.id}/${op}`, { messageId: k1.id }),
+          /正在执行/,
+          `执行中不能 ${op}`,
+        )
+      await call('POST', `/tasks/${kr.id}/stop`, {})
+      await call('POST', `/tasks/${kr.id}/presence`, { viewerId: viewer, active: false })
+      await waitDone(kr.id, 20000)
+    }
+    step('答完停在等下一句时撤回、分叉、审查：撤回和审查先关掉留着的进程，分叉不动原对话，截的位置按各条自己的')
 
     // ---- CLI 收下消息后一直没有输出 ----
     // 先在对话里写一行「CLI 没有响应」的警告；再发消息时不再插进卡住的这一轮，而是停掉它、接回会话重开，

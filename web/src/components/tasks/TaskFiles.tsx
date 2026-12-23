@@ -15,6 +15,7 @@ import {
 import { toast } from '@/lib/toast'
 import { type OutsideChange, type Task, type TaskStep } from '@shared/schema'
 import { mergeChanges, taskSummary } from '@shared/task'
+import { taskInTurn } from '@shared/tasks/resting'
 import { reviewWay } from '@shared/review/ask'
 import { defaultSettings } from '@shared/settings'
 import { t } from '@shared/i18n'
@@ -404,7 +405,7 @@ export function TaskFiles({
               scoped={!!node}
               canReview={
                 !node &&
-                task.status !== 'running' &&
+                !taskInTurn(task) &&
                 !task.simulated &&
                 // CLI 自己审只认 git；派评审时差异由面板取，P4 和没有版本管理的项目也行
                 (review !== 'cli' || !!files.info?.isGit) &&

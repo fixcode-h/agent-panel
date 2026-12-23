@@ -762,6 +762,8 @@ async function claudeNextTurn(text) {
   await presetScript()
   if (text.includes('REJECT_HISTORY')) return rejectHistory()
   await askReview(text, panelCall)
+  await toolRowsTry()
+  await claudeAskCmds()
   const say = turnReply()
   out({
     type: 'assistant',
@@ -793,6 +795,46 @@ async function claudeAsk(input) {
     const m = await globalThis.nextLine()
     if (m.type === 'control_response' && m.response.request_id === id) return m.response.response
   }
+}
+/**
+ * ASK_CMD(["命令", …])：和 Codex 那边同一个写法，照真的 Claude Code 先报工具行、带着它的编号逐条请求权限，答完补上结果，回答记进 .ask。
+ * 拒绝的说明里给了 request_override（用户拒绝过、后来又发过话），这一句里又写着「可以跑了」时，像真的 Agent 那样请用户放行，同意了重试一次
+ */
+async function claudeAskCmds() {
+  const cmds = /ASK_CMD\((\[.*?\])\)/.exec(input)?.[1]
+  if (!cmds || !streamIn) return
+  const got = []
+  const run = async (command) => {
+    const id = `ask-${randomUUID()}`
+    const use = { type: 'tool_use', id, name: 'Bash', input: { command } }
+    out({ type: 'assistant', message: { id: `m-${id}`, content: [use] } })
+    const request = { subtype: 'can_use_tool', tool_name: 'Bash', input: { command }, tool_use_id: id }
+    out({ type: 'control_request', request_id: id, request })
+    let r
+    while (!r) {
+      const m = await globalThis.nextLine()
+      if (m.type === 'control_response' && m.response.request_id === id) r = m.response.response
+    }
+    const ok = r.behavior === 'allow'
+    const res = { type: 'tool_result', tool_use_id: id, content: ok ? '' : r.message, is_error: !ok }
+    out({ type: 'user', message: { role: 'user', content: [res] } })
+    got.push({ command, behavior: r.behavior, message: r.message })
+    return r
+  }
+  for (const command of JSON.parse(cmds)) {
+    const r = await run(command)
+    if (!r.message?.includes('gate 填 "denied-before"') || !input.includes('可以跑了')) continue
+    // 等用户点放行卡时这次调用还在跑：照真的先报工具行，面板才知道是在等工具，不会当成「没有响应」
+    const params = { gate: 'denied-before', reason: '用户说：可以跑了' }
+    const id = `ovr-${randomUUID()}`
+    const use = { type: 'tool_use', id, name: 'mcp__panel__request_override', input: params }
+    out({ type: 'assistant', message: { id: `m-${id}`, content: [use] } })
+    const o = await panelCall('request_override', params)
+    const res = { type: 'tool_result', tool_use_id: id, content: o?.content?.[0]?.text ?? '', is_error: !!o?.isError }
+    out({ type: 'user', message: { role: 'user', content: [res] } })
+    if (o?.content?.[0]?.text?.includes('用户同意了')) await run(command)
+  }
+  if (process.env.FAKE_CLI_LOG) appendFileSync(process.env.FAKE_CLI_LOG + '.ask', JSON.stringify(got) + '\n')
 }
 /** REJECT_HISTORY：接口不认会话里留着的历史（换过模型），第一次请求就拒，什么都没做。只在旧会话里报，开了新会话就照常完成 */
 const rejectHistory = () => badRequest('messages.3.content.0: thinking blocks cannot be modified')
@@ -1172,6 +1214,27 @@ function dispatchFor(text) {
   const d = input.includes('NO_DISPATCH') ? null : dispatchFor(input)
   if (d) await panelCall('dispatch', d)
 }
+/**
+ * 每一轮各个 MCP 服务直接列出了哪些工具：日志旁边放了 .tools-on 才记（子任务、工作流节点的提示词是面板拼的，没法带标记），
+ * 记进 .tools。用例据此比对「哪种对话拿到哪些工具」。只认用参数传 MCP 配置的 Claude Code
+ */
+async function noteMcpTools() {
+  const log = process.env.FAKE_CLI_LOG
+  if (kind !== 'claude' || !log || !existsSync(`${log}.tools-on`)) return
+  const servers = {}
+  let more = ''
+  for (const a of args.filter((x) => x.startsWith('{"mcpServers"')))
+    for (const [name, { url }] of Object.entries(JSON.parse(a).mcpServers)) {
+      if (!url) continue
+      const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+      const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+      const tools = (await res.json()).result?.tools ?? []
+      servers[name] = tools.map((x) => x.name)
+      more = tools.find((x) => x.name === 'more_tools')?.description ?? more
+    }
+  appendFileSync(`${log}.tools`, JSON.stringify({ input, resume: args.includes('--resume'), servers, more }) + '\n')
+}
+await noteMcpTools()
 // 操控软件的动作（ADR 0011）：任务里有 APP_DO:<一行 JSON>、面板也给了 app_do 时，像真的 Agent 那样按用户的指令调一次。
 // 只认用户这一条消息里的标记（附在后面的用法说明里也有 app_do 字样，所以要两个都在）
 const appDo = /APP_DO:(\{.*\})/.exec(input)?.[1]
@@ -2486,6 +2549,8 @@ if (kind === 'claude' && ((input.includes('ONLY_TALK') && args.includes('--resum
   else if (/ASK_FILE\(([^)]+)\)/.test(input) && streamIn) {
     await claudeAsk({ questions: JSON.parse(readFileSync(/ASK_FILE\(([^)]+)\)/.exec(input)[1], 'utf8')) })
   }
+  // ASK_CMD：逐条请求权限，见 claudeAskCmds
+  else if (input.includes('ASK_CMD(')) await claudeAskCmds()
   // 任务描述里有 ASK：先请求确认一条命令，再问一个问题，把面板的回答记下来
   else if (input.includes('ASK') && streamIn) {
     // 照真实 CLI 的行为模拟：bypass 模式少了 --permission-prompt-tool 时不暴露 AskUserQuestion，
@@ -2661,9 +2726,16 @@ if (kind === 'claude' && ((input.includes('ONLY_TALK') && args.includes('--resum
     for (const [i, command] of JSON.parse(askCmds).entries()) {
       const id = 9000 + i
       const answer = new Promise((resolve) => codexAsks.set(id, resolve))
-      const params = { threadId: session, turnId: 't1', itemId: `ask${i}`, command, reason: '需要越过沙箱' }
+      // 真的 Codex 先报这条命令（item/started）再要审批，编号是同一个；答完补上结果，没批准的 status 是 declined
+      const item = { id: `ask${i}`, type: 'commandExecution', command: `bash -lc '${command}'` }
+      note('item/started', { item: { ...item, status: 'inProgress' } })
+      const params = { threadId: session, turnId: 't1', itemId: item.id, command, reason: '需要越过沙箱' }
       out({ id, method: 'item/commandExecution/requestApproval', params })
-      got.push({ command, decision: (await answer)?.decision })
+      const decision = (await answer)?.decision
+      const ran =
+        decision === 'accept' ? { status: 'completed', exitCode: 0, aggregatedOutput: '' } : { status: 'declined' }
+      note('item/completed', { item: { ...item, ...ran } })
+      got.push({ command, decision })
     }
     if (process.env.FAKE_CLI_LOG) appendFileSync(process.env.FAKE_CLI_LOG + '.ask', JSON.stringify(got) + '\n')
   }
@@ -2758,7 +2830,7 @@ if (kind === 'claude' && ((input.includes('ONLY_TALK') && args.includes('--resum
       // 和正常一轮一样收尾：RPC 常驻时等面板发下一轮或关 stdin，直接 return 会让面板等不到这一轮结束
       return await exitTurn(0)
     }
-    const bad = input.includes('FAIL')
+    let bad = input.includes('FAIL')
     ev({ type: 'run_start', sessionId: session })
     ev({ type: 'model_request_start' })
     ev({ type: 'message_start' })
@@ -2798,7 +2870,9 @@ if (kind === 'claude' && ((input.includes('ONLY_TALK') && args.includes('--resum
           process.env.FAKE_CLI_LOG + '.wait',
           JSON.stringify({ kind, got, hint: input.includes('wait_user_message') }) + '\n',
         )
-      if (!got.includes('用户已经离开了这个对话')) {
+      // 等到的这一句带 FAIL：处理它时出错退出（预热、保活的进程处理用户的话时失败）
+      bad = got.includes('FAIL')
+      if (!bad && !got.includes('用户已经离开了这个对话')) {
         const text = `\n等到的下一句：${got}`
         ev({ type: 'message_start' })
         for (const part of text.match(/.{1,6}/g)) ev({ type: 'text_delta', delta: part })

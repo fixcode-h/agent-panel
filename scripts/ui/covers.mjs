@@ -174,6 +174,16 @@ export const UI_SHARD_COVERS = {
     'server/grants/background.ts',
     'shared/api-contract/jobs.ts',
   ],
+  // 「拒绝并记住」一整圈（小标、放行规则、放行卡、子对话授权行）和「可能是面板的问题」提示行
+  '02q-grant-deny': [
+    'web/src/components/tasks/GrantActions.tsx',
+    'web/src/components/tasks/GrantRulesButton.tsx',
+    'web/src/components/tasks/ChildRequestBar.tsx',
+    'web/src/components/tasks/AlertRow.tsx',
+    'web/src/components/ui/grant-badge.tsx',
+    'server/grants/denied.ts',
+    'shared/grants/notes.ts',
+  ],
   // 诊断报告的「Agent 亲手验证」「还没验到」、脚本自证合进修复确认（ADR 0092）
   '02m-bug-self-check': [
     'web/src/components/tasks/DiagnosisDialog.tsx',
@@ -216,6 +226,10 @@ export const UI_SHARD_COVERS = {
   ],
   '02d-workflow': [
     'web/src/components/tasks/RunningNow.tsx',
+    // 授权卡勾选记忆、子对话授权行、「放行规则」浮层
+    'web/src/components/tasks/GrantActions.tsx',
+    'web/src/components/tasks/GrantRulesButton.tsx',
+    'web/src/components/tasks/ChildRequestBar.tsx',
     'web/src/components/tasks/RunView.tsx',
     'web/src/components/tasks/Messages.tsx',
     'web/src/components/tasks/TaskView.tsx',

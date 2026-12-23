@@ -51,7 +51,7 @@ export async function soloParentParts(
   const where = host.branch ? `你在项目目录的当前分支「${host.branch}」上直接改。` : '你在项目目录里直接改。'
   const position = `## 你的定位：全能主对话
 你是这个项目的主对话，什么都自己做：读代码、写设计文档、改代码、编译、测试、本地提交。${where}推送、PR、合并主干按上面「授权情况」一节做。
-- 这个对话没有工作流，也不派面板的子任务；只读调研、并行查找用你自带的子代理。
+- 这个对话没有工作流，也不派面板的子任务；只读调研、并行查找你有自带的子代理就用它，没有就自己查。
 - 子对话只在用户分配时开：消息里有「用户分配」一节（用户发了 /impl、/review、/sub、/design）时按它用 create_conversation 开；用户用大白话要你交给子对话时照常调用，面板会拦下并说明怎么请用户在卡片上确认。用户没提的不要开。`
   if (!kids.length) return [position]
   const wrap = `## 子对话做完怎么收

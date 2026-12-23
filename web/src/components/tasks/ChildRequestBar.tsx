@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CircleAlert } from 'lucide-react'
 import { t } from '@shared/i18n'
+import { clip } from '@shared/text'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { stageConfirm, type ChildSummary } from './child-line'
@@ -18,13 +19,17 @@ export function childrenConfirming(kids: ChildSummary[]) {
   return kids.filter((c) => (c.requests || c.childNeeds) && !c.resolved && !c.gone && !stageConfirm(c))
 }
 
+/** 行上的子对话名留多长：名字常有二三十个字，手机宽度下两行全被它占掉，后面的命令一个字都看不到。英文字母窄一半，多留一倍 */
+const shortName = (s: string) => clip(s, /\p{Script=Han}/u.test(s) ? 14 : 28, { oneLine: true })
+
 /** 一行写什么：「子对话「X」等你确认：运行命令：npm test」 */
 function rowText(c: ChildSummary) {
   const req = c.request
   if (!req) return t('子对话「{title}」下面的子对话等你处理', { title: c.title })
+  const title = shortName(c.title)
   return req.kind === 'question'
-    ? t('子对话「{title}」等你回答：{what}', { title: c.title, what: req.title })
-    : t('子对话「{title}」等你确认：{what}', { title: c.title, what: req.title })
+    ? t('子对话「{title}」等你回答：{what}', { title, what: req.title })
+    : t('子对话「{title}」等你确认：{what}', { title, what: req.title })
 }
 
 /**
@@ -80,25 +85,33 @@ export function ChildRequestBar({
           <div
             key={c.id}
             data-child-request={c.id}
-            className="flex h-8 min-w-0 items-center gap-2 rounded-lg bg-warning/10 pr-1 pl-2.5 text-xs"
+            // 放不下就把按钮换到下一行、文字最多两行：挤在一行时先被截掉的是命令，用户看不到要允许的是什么就得点
+            className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-warning/10 py-1 pr-1 pl-2.5 text-xs"
           >
-            <CircleAlert className="h-3.5 w-3.5 shrink-0 text-warning" strokeWidth={2.4} />
-            <button
-              type="button"
-              onClick={() => onOpen(c.id)}
-              // 命令可能很长：行上截断，悬停看完整的标题和说明
-              title={[req?.title, req?.detail].filter(Boolean).join('\n') || c.title}
-              className={cn(
-                'min-w-0 flex-1 cursor-pointer truncate text-left font-medium text-warning hover:underline',
-                req?.kind === 'command' && 'font-mono',
+            <div className="flex min-w-0 shrink grow basis-96 items-center gap-2">
+              <CircleAlert className="h-3.5 w-3.5 shrink-0 text-warning" strokeWidth={2.4} />
+              <button
+                type="button"
+                onClick={() => onOpen(c.id)}
+                // 名字和命令都可能很长：两行还放不下就截断，悬停看完整的名字、标题和说明
+                title={[c.title, req?.title, req?.detail].filter(Boolean).join('\n')}
+                className={cn(
+                  'min-w-0 flex-1 cursor-pointer text-left font-medium text-warning hover:underline',
+                  req?.kind === 'command' && 'font-mono',
+                )}
+              >
+                {/* 命令填满两行再截：按词换行时长路径整个挪到第三行、被省掉，只剩「rm -rf…」看不到删的是什么 */}
+                <span
+                  className={cn('line-clamp-2', req?.kind === 'command' ? 'break-all' : '[overflow-wrap:anywhere]')}
+                >
+                  {rowText(c)}
+                </span>
+              </button>
+              {more > 0 && <span className="shrink-0 text-subtle">{t('还有 {n} 个', { n: more })}</span>}
+              {i === shown.length - 1 && rest > 0 && (
+                <span className="shrink-0 text-subtle">{t('另有 {n} 个子对话在等', { n: rest })}</span>
               )}
-            >
-              {rowText(c)}
-            </button>
-            {more > 0 && <span className="shrink-0 text-subtle">{t('还有 {n} 个', { n: more })}</span>}
-            {i === shown.length - 1 && rest > 0 && (
-              <span className="shrink-0 text-subtle">{t('另有 {n} 个子对话在等', { n: rest })}</span>
-            )}
+            </div>
             {req?.quick && onAnswer ? (
               <GrantActions
                 compact
@@ -107,10 +120,10 @@ export function ChildRequestBar({
                 // 别的行在提交时这一行也不能点
                 disabled={!!busy}
                 onPick={(p) => void send(c, p)}
-                className="shrink-0 flex-nowrap"
+                className="ml-auto max-w-full"
               />
             ) : (
-              <Button size="sm" variant="secondary" onClick={() => onOpen(c.id)} className="h-6 px-2 text-xs">
+              <Button size="sm" variant="secondary" onClick={() => onOpen(c.id)} className="ml-auto h-6 px-2 text-xs">
                 {t('去处理')}
               </Button>
             )}

@@ -3,6 +3,7 @@
  * 从 TaskView.tsx 拆出来（重构文档第 13 条）：开关状态由 TaskView 管（标题栏菜单、消息菜单都会打开它们），这里只画。
  * 挂在页面顶层而不是触发它的那一行里：那一行会随一轮输出完、命令跑完卸载，弹窗跟着没了用户就看不到结果
  */
+import { useEffect } from 'react'
 import { t } from '@shared/i18n'
 import type { Agent, Attachment, Project } from '@shared/schema'
 import { TRASH_RETENTION_DAYS } from '@shared/task'
@@ -65,6 +66,10 @@ export interface TaskDialogsProps {
 
 export function TaskDialogs(p: TaskDialogsProps) {
   const { task, project, state: s, set, apply, working } = p
+  // 问着「停不停」的时候这一轮自己结束了：这次问的就作废，不然发下一句时它又自己弹出来
+  useEffect(() => {
+    if (s.stopAsk && !working) set('stopAsk', false)
+  }, [s.stopAsk, working, set])
   return (
     <>
       <ConfirmDialog

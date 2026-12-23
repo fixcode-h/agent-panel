@@ -7,6 +7,8 @@ import type { ActivateServer, PluginAction, PluginRun, PluginRunTools, ServerPlu
 import { log } from '../log.ts'
 import { withPluginLimit } from './limit.ts'
 import { closePluginMcp, openPluginMcp, type PluginRunHooks, type RunConfirm } from './mcp.ts'
+import type { DeferredPluginServer } from './more-tools.ts'
+import { deferredIn, deferredServerNote } from '../../shared/plugins/deferred-tools.ts'
 import { pluginDataDir, type Installed } from './store.ts'
 import { pluginPages } from './pages.ts'
 import { noteMountError } from '../mcp-catalog/last-run.ts'
@@ -187,13 +189,20 @@ export interface PluginToolError {
   error: string
 }
 
+/** 这一轮有几个工具收进 more_tools。没有父对话模式的对话（子对话、子任务、节点）不收，不用去问 */
+const hiddenTools = async (run: PluginRun, s: PluginRunTools['servers'][number]) =>
+  run.parentMode
+    ? (await withPluginLimit('tools', () => s.tools())).filter((x) => deferredIn(x, run.parentMode)).length
+    : 0
+
 /**
  * 一轮对话开始：问每个开着的插件要不要挂工具，要的开 MCP 会话（令牌只在这一轮有效）。
  * 插件出错、超时不拦对话：这一轮不挂它的工具，错误交回 runner 在对话里写警告行。
  * 各插件同时问（限时见 limit.ts），一个插件慢不叠加到别的插件上
  */
 export async function pluginToolsForRun(run: PluginRun, confirm?: RunConfirm, hooks?: PluginRunHooks) {
-  const servers: { name: string; url: string }[] = []
+  /** more：这个服务有收起来的工具时，面板服务的 more_tools 经它列、查、调 */
+  const servers: { name: string; url: string; more?: DeferredPluginServer }[] = []
   const hints: string[] = []
   const turnNotes: string[] = []
   const closers: (() => void)[] = []
@@ -220,10 +229,14 @@ export async function pluginToolsForRun(run: PluginRun, confirm?: RunConfirm, ho
       const r = ans.value
       if (!r || 'skip' in r) continue
       for (const s of r.servers) {
-        // 服务的作用和用法说明在握手时作为 MCP 的 instructions 交给 CLI（插件接口 8）；读不读由 CLI 决定，hint 照旧接在消息后面
-        const instructions = [s.summary, r.hint].filter(Boolean).join('\n\n')
-        const m = openPluginMcp(id, s.name, run.taskId, s.tools, confirm, hooks, instructions)
-        servers.push({ name: m.name, url: m.url })
+        // 服务的作用和用法说明在握手时作为 MCP 的 instructions 交给 CLI（插件接口 8）；读不读由 CLI 决定，hint 照旧接在消息后面。
+        // 有工具收进 more_tools 的补一句在哪：清单和这里每次起 CLI 都是新的，旧会话接着用时两边一起变
+        const hidden = await hiddenTools(run, s)
+        const instructions = [s.summary, r.hint, hidden && deferredServerNote(s.name, hidden)]
+          .filter(Boolean)
+          .join('\n\n')
+        const m = openPluginMcp(id, s.name, run.taskId, s.tools, confirm, hooks, instructions, run.parentMode)
+        servers.push({ name: m.name, url: m.url, ...(hidden && { more: m.more }) })
         closers.push(m.close)
       }
       if (r.hint) hints.push(r.hint)

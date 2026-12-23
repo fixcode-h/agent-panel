@@ -11,7 +11,7 @@ export const EN_DATA_VERSION: Record<string, string> = {
   看看缺什么: 'See what’s missing',
   现在的版本读不全这份数据: 'This version can’t read all of this data',
   '还原升级前的备份？': 'Restore the backup from before the upgrade?',
-  '下面这些看不到或者要重来：': 'The following is missing or has to be redone:',
+  '现在这个版本看不到、或者要重来的：': "What this version can't show, or that has to be redone:",
   '还原后，设置、项目和对话回到 {time} 数据升级之前的样子，那之后的新对话和改动就看不到了。现在这份会先另存，以后更新回新版，在「设置 → 数据」里能换回来。附件、对话的工作目录和插件数据不动。':
     'Settings, projects and conversations go back to how they were before the data upgrade at {time}. Anything created or changed after that will no longer be visible. The current data is saved first, and you can switch back to it under Settings → Data after updating again. Attachments, conversation working folders and plugin data are not touched.',
   还原备份: 'Restore backup',

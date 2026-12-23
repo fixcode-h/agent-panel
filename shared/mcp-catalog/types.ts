@@ -59,6 +59,8 @@ export const CatalogTool = z.object({
   audience: z.array(Audience).optional(),
   /** 不直接列出、收进 more_tools 的 */
   deferred: z.boolean().optional(),
+  /** 插件工具：只在这几种模式的父对话里收进 more_tools（插件 SDK 的 McpTool.deferFor），别的对话照旧直接列出 */
+  deferredFor: z.array(z.string()).optional(),
 })
 export type CatalogTool = z.infer<typeof CatalogTool>
 
@@ -138,7 +140,7 @@ export const McpCheckRow = z.object({
   state: z.enum(['on', 'off', 'error']),
   /** 挂上几个 */
   count: z.number(),
-  /** 面板服务：收进 more_tools 的个数 */
+  /** 收进 more_tools 的个数 */
   deferred: z.number().optional(),
   /** 不挂的原因、出错原文；挂上时可以是补充说明 */
   reason: z.string(),

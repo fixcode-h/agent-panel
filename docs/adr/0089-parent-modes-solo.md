@@ -19,7 +19,7 @@
 4. **评审只在用户要时**：子对话收尾门禁按父对话的模式判（`server/tasks/children/review-policy.ts` 的 `childReviewOn`，门禁、收尾提示、提醒共用这一个口径）；全能对话的子对话 `submit_merge` 不要求评审步骤。全能对话里点「审查改动」或发 `/review` 开一个只读评审子对话，不在主对话里就地审（别的对话派「评审」子任务，见 [ADR 0013](./0013-review-diff-only-with-brief.md) 的补充）。
 5. **一轮做完就停**：`nudge: native` 时面板不推「接着做」，和终端里直接用 CLI 一样；待办用 CLI 自带的，对话页没有面板计划时显示它（Claude Code、Codex 的新版本已经不给模型待办工具，模型写在回复里，见 [ADR 0038](./0038-chat-roles.md)）。
 6. **钩子只留安全类**：全能对话关掉引导模型怎么干活的内置钩子（续跑、恢复计划、只读身份、搜索规范、先读再改、计划节奏、收尾前验证等），推送、危险命令、凭据、临时文件这些守卫照常；它开出的子对话照常。搜索规范的正文照带，只是不写「不合规范的会被退回」（2026-12-23，[ADR 0087](./0087-search-spec.md) 补充）。
-7. **CLI 自带的子代理**：全能对话保留 Claude Code 的 Task / Agent（只读调研、并行查找），面板的 `spawn_agents` 不给。按 CLI 定义的参数规则 `nativeAgents` 条件走（`shared/clis/claude.json`），不按 CLI 名字写分支。
+7. **CLI 自带的子代理**：全能对话保留 Claude Code 的 Task / Agent（只读调研、并行查找），面板的 `spawn_agents` 不给。按 CLI 定义的参数规则 `nativeAgents` 条件走（`shared/clis/claude.json`），不按 CLI 名字写分支。Codex 自带的多 Agent 按设置「不用 Codex 自带的子 Agent」关着（默认关，全能对话也一样），所以提示词写「有自带的子代理就用它，没有就自己查」（2026-12-23）。
 8. **同批接进来的 Claude Code 新功能**：权限加「自动模式」（`--permission-mode auto`）；对话名同步给 Claude Code（`--name`，2.1.332 起，`minVersion` 拦老版本）。
 
 候选方案：
