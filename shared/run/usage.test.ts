@@ -3,7 +3,17 @@ import test from 'node:test'
 import type { AgentUsage, StepUsage, Task, TaskStep } from '../schema.ts'
 import { contextBreakdown, tokensOfChars } from '../context-breakdown.ts'
 import { getCli } from '../clis.ts'
-import { helperSteps, ownTokens, runTree, runUsage, subtreeTaskIds, tokenCount, tokensOf, tpsNow } from './usage.ts'
+import {
+  helperSteps,
+  ownTokens,
+  rowTps,
+  runTree,
+  runUsage,
+  subtreeTaskIds,
+  tokenCount,
+  tokensOf,
+  tpsNow,
+} from './usage.ts'
 
 /** 节点的用量：只要 token 和费用，上下文那几项给默认值 */
 const u = (inputTokens: number, outputTokens: number, costUsd = 0): StepUsage => ({
@@ -364,4 +374,12 @@ test('速度：对话自己的 Agent 没挂在节点上也算本对话', () => {
   assert.equal(run2.tps, 10)
   assert.equal(run2.subTps, 4)
   assert.equal(run2.runTps, 14)
+})
+
+test('状态行旁边的速度：不用角色的对话只算自己的，子任务在输出时不冒充；节点没记是谁做的才看全部', () => {
+  const plain = task('t', { agents: { '': agent(0), reviewer: agent(40) } })
+  assert.equal(rowTps(plain, ['']), 0)
+  assert.equal(rowTps(plain, ['reviewer']), 40)
+  assert.equal(rowTps(task('w', { agents: { main: agent(12) } }), ['']), 12)
+  assert.equal(rowTps(plain), 40)
 })

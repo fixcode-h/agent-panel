@@ -1,6 +1,6 @@
 import { Zap } from 'lucide-react'
 import type { Task } from '@shared/schema'
-import { fmtTokens, tpsNow } from '@/lib/tasks'
+import { fmtTokens, rowTps } from '@/lib/tasks'
 import { cn } from '@/lib/utils'
 import { t } from '@shared/i18n'
 
@@ -18,8 +18,7 @@ export function LiveStats({
   waiting?: boolean
   className?: string
 }) {
-  // 节点没记录 Agent（交给主 Agent）时不知道是谁在输出，就看全部
-  const tps = tpsNow(task, agentIds?.every(Boolean) ? agentIds : undefined)
+  const tps = rowTps(task, agentIds)
   // 只显示正在输出的速度：没在输出（跑工具、思考、还在等结果）时写「等待中 / 空闲」，
   // 不拿上一次的速度冒充实时
   return (
