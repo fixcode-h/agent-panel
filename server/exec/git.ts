@@ -542,11 +542,67 @@ export interface UndoConflict {
   reason: string
 }
 
+/** 一段改动里一个文件前后的内容 */
+interface FileSpan {
+  before: Buffer | null
+  after: Buffer | null
+}
+
+/** 现在是不是比更早几轮改它之前还早（单独撤一个文件会连着每一轮一起撤）；从近的往远的看，对上就停 */
+async function beforeEarlier(cwd: string, cur: Buffer | null, file: string, earlier: TreeSpan[]) {
+  for (const s of [...earlier].reverse()) {
+    // 太久以前的快照可能已经被 git 清理了：这次又不撤那几轮，看不了就当对不上
+    const was = await blobAt(cwd, s.from, file).catch(() => undefined)
+    if (was !== undefined && sameText(cur, was)) return true
+  }
+  return false
+}
+
+/** 一个文件从现在的样子往回撤，规则见 undoSpans；撤不了返回原因 */
+async function undoFile(
+  cwd: string,
+  file: string,
+  original: Buffer | null,
+  steps: FileSpan[],
+  earlier: TreeSpan[],
+): Promise<{ content: Buffer | null } | string> {
+  let cur = original
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const { before, after } = steps[i]
+    if (sameText(cur, after)) {
+      cur = before
+      continue
+    }
+    // 现在就是哪一段改之前的样子：从那一段起都已经撤过了
+    const undone = steps
+      .slice(0, i + 1)
+      .map((s) => sameText(cur, s.before))
+      .lastIndexOf(true)
+    if (undone >= 0) {
+      i = undone
+      continue
+    }
+    if (await beforeEarlier(cwd, cur, file, earlier)) break
+    // 之后又改过：新建的文件被改了、删掉的文件又建回来了，都没法只撤这一段
+    if (cur === null) return t('这个文件后来被删掉了')
+    if (before === null) return t('这一轮新建的文件后来又被改过')
+    if (after === null) return t('这一轮删掉的文件后来又建了回来')
+    // 三份统一成 LF 再合：换行风格不同会让每一行都算冲突
+    const merged = await mergeText(cwd, toLf(cur), toLf(after), toLf(before))
+    if (!merged) return t('这一轮改过的地方后来又被改过')
+    cur = merged
+  }
+  // 写回时照工作区现在的换行风格
+  return { content: cur && eolLike(cur, original) }
+}
+
 /**
  * 撤销几段改动（一轮对话改的文件）：只撤这几段自己的改动，之后别人（用户、后面几轮）又改的地方保留。
- * 每个文件从现在的内容出发，按从后往前的顺序撤掉每一段：
+ * 规则和不是 git 的项目那份（server/turn/keep/undo.ts）一样。每个文件从现在的内容出发，按从后往前的顺序撤掉每一段：
  * - 现在的内容就是这段改完的样子：直接换回改之前的
- * - 已经是改之前的样子：这段已经撤过了，跳过
+ * - 已经是某一段改之前的样子（先单独撤过这个文件、用户自己还原过）：从那一段起都不用再撤。
+ *   还拿后面的段去合的话，同一处改过两轮的会算成冲突，一个文件都撤不了
+ * - 比更早几轮（earlier，这次不撤的）改它之前还早、或者就是对话开始时的样子：这几段早就不在了，不动
  * - 之后又改过：做三方合并，只撤这段的改动；改到了同一处、或是二进制文件，就算冲突
  * 有任何一个文件冲突时一个都不写，把冲突列出来交给调用方；全部算好再一起写进工作区。
  * 只改工作区的文件，不碰暂存区和提交（Agent 这一轮提交过的话，撤销后会多出没提交的改动）
@@ -555,6 +611,7 @@ export async function undoSpans(
   cwd: string,
   spans: TreeSpan[],
   files: string[],
+  earlier: (file: string) => TreeSpan[] = () => [],
 ): Promise<{ ok: true; files: string[] } | { ok: false; conflicts: UndoConflict[] }> {
   const root = path.resolve(cwd)
   const plan = new Map<string, Buffer | null>()
@@ -565,45 +622,19 @@ export async function undoSpans(
       conflicts.push({ path: file, reason: t('文件不在项目目录里') })
       continue
     }
-    let cur: Buffer | null = await readFile(full).catch((e) => {
+    const now: Buffer | null = await readFile(full).catch((e) => {
       if (e?.code === 'ENOENT') return null
       throw e
     })
-    // 写回时照工作区现在的换行风格
-    const original = cur
-    let bad = ''
-    for (const s of [...spans].reverse()) {
+    const steps: FileSpan[] = []
+    for (const s of spans) {
       if (s.from === s.to) continue
       const [before, after] = await Promise.all([blobAt(cwd, s.from, file), blobAt(cwd, s.to, file)])
-      if (sameText(before, after)) continue
-      if (sameText(cur, after)) {
-        cur = before
-        continue
-      }
-      if (sameText(cur, before)) continue
-      // 之后又改过：新建的文件被改了、删掉的文件又建回来了，都没法只撤这一段
-      if (cur === null) {
-        bad = t('这个文件后来被删掉了')
-        break
-      }
-      if (before === null) {
-        bad = t('这一轮新建的文件后来又被改过')
-        break
-      }
-      if (after === null) {
-        bad = t('这一轮删掉的文件后来又建了回来')
-        break
-      }
-      // 三份统一成 LF 再合：换行风格不同会让每一行都算冲突
-      const merged = await mergeText(cwd, toLf(cur), toLf(after), toLf(before))
-      if (!merged) {
-        bad = t('这一轮改过的地方后来又被改过')
-        break
-      }
-      cur = merged
+      if (!sameText(before, after)) steps.push({ before, after })
     }
-    if (bad) conflicts.push({ path: file, reason: bad })
-    else plan.set(file, cur && eolLike(cur, original))
+    const r = await undoFile(cwd, file, now, steps, earlier(file))
+    if (typeof r === 'string') conflicts.push({ path: file, reason: r })
+    else plan.set(file, r.content)
   }
   if (conflicts.length) return { ok: false, conflicts }
   const done: string[] = []

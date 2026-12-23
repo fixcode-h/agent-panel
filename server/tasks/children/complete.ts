@@ -15,6 +15,7 @@ import { integrateBranch, type IntegrateResult } from '../../exec/worktree-integ
 import { log } from '../../log.ts'
 import { t } from '../../../shared/i18n.ts'
 import { settlePlan } from '../../../shared/plan/index.ts'
+import { settleMerged } from '../../../shared/tasks/settle.ts'
 import { killTree } from '../../exec/process.ts'
 import { killTaskClis } from '../../exec/orphans.ts'
 import { isolated } from '../helpers.ts'
@@ -86,7 +87,10 @@ async function completeChild(sc: TasksScope, childId: string, opened?: Live): Pr
   // 等进程退出、等 git 删目录的时候别处可能改过它，卡住的那一轮还可能被放弃、换了一份（store.detach）：
   // 取现在的，只改完成要改的这几样
   const now = (await readTask(sc, childId)) ?? tk
-  if (wt) now.worktree = { ...wt, state: 'merged', note: wt.baseBranch }
+  if (wt) {
+    now.worktree = { ...wt, state: 'merged', note: wt.baseBranch }
+    settleMerged(now)
+  }
   now.resolved = true
   setChild(now, { wrapRequest: undefined, accepted: undefined })
   now.updatedAt = new Date().toISOString()

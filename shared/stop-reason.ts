@@ -25,6 +25,10 @@ export const StopReason = z.enum([
 ])
 export type StopReason = z.infer<typeof StopReason>
 
+/** 面板自己停下的（重启、页面切走、闲置回收、定时核对收口），没人叫它停：用户暂停、关闭 Agent，父对话停下都不算 */
+export const panelStopped = (reason: StopReason | undefined) =>
+  reason === 'restart' || reason === 'presence' || reason === 'idle' || reason === 'lost'
+
 /**
  * 这一轮是被叫停的（用户暂停、父对话停下、归档、用量上限……），不是做完后收掉进程：
  * 页面切走（presence）、闲置回收（idle）、做完收尾（finish）、用户关掉 Agent 进程（close）时这一轮已经正常结束。

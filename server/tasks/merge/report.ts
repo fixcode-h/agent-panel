@@ -4,6 +4,7 @@ import { hasHeld } from '../../exec/delivery.ts'
 import { log } from '../../log.ts'
 import { t } from '../../../shared/i18n.ts'
 import { refreshChildWait, syncKids, type PlanKid } from '../../../shared/plan/index.ts'
+import { waitPlans } from '../../../shared/plan/wait.ts'
 import { type Task } from '../../../shared/schema.ts'
 import { isolated } from '../helpers.ts'
 import type { TasksScope } from '../scope.ts'
@@ -107,4 +108,24 @@ export async function syncParentPlan(sc: TasksScope, parentId: string, childId: 
   if (pEntry) pEntry.rev++
   await sc.store.update(pTask.id, pTask, { now: true })
   return text
+}
+
+/**
+ * 不经 finish_child 合回的（用户在页面上点「合并」、自己用 git 合）：父计划里还在等它的那一步同样对齐一次。
+ * 子对话已经停着，不会再有一轮结束去上报，不对齐就一直写「还在等它：……还没请你收尾」。
+ * 没有步骤在等它就不动父对话；只改计划、不叫醒父对话，和用户在页面上点合并走 finish_child 那条路时一样
+ */
+export async function alignParentPlan(sc: TasksScope, child: Pick<Task, 'id' | 'parentTaskId'>) {
+  const parentId = child.parentTaskId
+  const parent = parentId ? await readTask(sc, parentId) : null
+  const waiting = waitPlans({ plans: parent?.plans ?? [] }, 'child', child.id).some((p) =>
+    p.steps
+      .flatMap((s) => [s, ...s.children])
+      .some((x) => x.waits.some((w) => w.kind === 'child' && w.ref === child.id && w.state === 'waiting')),
+  )
+  if (!parentId || !waiting) return
+  await syncParentPlan(sc, parentId, child.id).catch((e) => {
+    log.warn('task', '子对话合回后刷新父对话计划失败', { task: parentId, error: (e as Error).message })
+    sc.alertOn(parentId, 'panel', t('收尾子对话后刷新计划失败'))(e)
+  })
 }

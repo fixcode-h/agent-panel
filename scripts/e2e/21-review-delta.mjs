@@ -222,6 +222,21 @@ await runShard(
     assert.match(kidAsk.input, /这次评审收尾时一样算数/)
     await settled(kid.id)
     step('子对话里点审查改动：父对话关着提问时列给用户自己回，不交给父对话的 AI 定')
+
+    // 要求还没交到 CLI 就出错（连不上模型）：对话里只有那句短的，点「重试」要把完整的要求再交一遍，不能只说「接着做」
+    const down = await agent({ name: '连不上', cli: 'commandcode', instructions: '改代码。', canDelegate: true })
+    const lost = await open({ agentId: down.id, prompt: 'ONLY_TALK 先聊两句' })
+    await settled(lost.id)
+    await review(lost.id, { base: 'NETDOWN 只看登录页' })
+    assert.equal((await settled(lost.id)).status, 'failed')
+    const full = () => readLog(log).filter((c) => /## 用户要审查改动[^]*NETDOWN/.test(c.input ?? '')).length
+    const sentBefore = full()
+    assert.ok(sentBefore > 0)
+    await call('POST', `/tasks/${lost.id}/resume`, {})
+    await waitFor(() => full() > sentBefore, { label: '重试带上完整的审查要求', timeout: 20000 })
+    const said = (await settled(lost.id)).messages.filter((m) => m.role === 'user').map((m) => m.text)
+    assert.deepEqual(said, ['ONLY_TALK 先聊两句', '/review NETDOWN 只看登录页'], '对话里还是那句短的，不多一条')
+    step('审查改动没交到 CLI 就出错：点重试重新交完整的要求')
     await call('DELETE', `/tasks/${boss.id}`)
     await call('DELETE', `/tasks/${top.id}`)
     // 计划没做完时面板隔 2 秒推它一次，而假 CLI 每轮都写文件、不算空转，会一直推下去，用例发的消息就撞进那些轮次里。

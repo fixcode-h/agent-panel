@@ -7,6 +7,7 @@ import test from 'node:test'
 import { setLang } from '../../shared/i18n.ts'
 import type { TurnChanges } from '../../shared/schema.ts'
 import type { TurnTrack } from '../../shared/tasks/runtime-schema.ts'
+import { earlierSpans } from '../../shared/conv-changes.ts'
 import { gitSnapshot, spansFileDiff, undoSpans } from '../exec/git.ts'
 import { aroundMerge, beginTurnChanges, endTurnChanges } from './changes.ts'
 import { taskChanges } from '../own-changes.ts'
@@ -104,6 +105,37 @@ test('撤销：之后又改了别的地方的保留，改到同一处的算冲�
   assert.deepEqual(bad.ok ? [] : bad.conflicts.map((x) => x.path), ['a.txt'])
   assert.equal(existsSync(path.join(dir, 'x.txt')), true, '有冲突时一个文件都不动')
   assert.equal(read(dir, 'a.txt'), 'one\ntwo\nthree\nfour!!\nFIVE\n')
+})
+
+test('同一处改过两轮的文件先单独撤过：再撤后一轮、撤整个对话、改过再撤，都不当成冲突', async () => {
+  const dir = repo()
+  const put = async (n: number) =>
+    (await turn('t2c', dir, () => {
+      writeFileSync(path.join(dir, 'a.txt'), `one\nTWO${n}\nthree\nfour\nfive\n`)
+      writeFileSync(path.join(dir, 'b.txt'), `keep${n}\n`)
+      writeFileSync(path.join(dir, 'n.txt'), `${n}\n`)
+    }))!
+  const msgs = [{ id: 'm1', turnChanges: await put(1) }]
+  msgs.push({ id: 'm2', turnChanges: await put(2) })
+  const all = ['a.txt', 'b.txt', 'n.txt']
+  const [one, two] = msgs.map((m) => m.turnChanges.spans)
+  // 单独撤一个文件会一直撤回最初的样子，不标哪几轮撤过
+  assert.ok((await undoSpans(dir, [...one, ...two], ['a.txt', 'n.txt'])).ok)
+  // 卡片默认是「这一轮」：两个单独撤过的比这一轮开始时还早，不动；剩下的只撤这一轮
+  assert.deepEqual(await undoSpans(dir, two, all, earlierSpans(msgs, 'm2')), { ok: true, files: ['b.txt'] })
+  assert.deepEqual([read(dir, 'a.txt'), read(dir, 'b.txt')], ['one\ntwo\nthree\nfour\nfive\n', 'keep1\n'])
+  assert.ok(!existsSync(path.join(dir, 'n.txt')))
+  assert.deepEqual(await undoSpans(dir, [...one, ...two], all), { ok: true, files: ['b.txt'] })
+  assert.equal(read(dir, 'b.txt'), 'keep\n')
+  // 撤掉以后又让 Agent 改了一轮，再撤：前两轮早就不在了，不拿它们去合
+  const three = (await put(3)).spans
+  assert.ok((await undoSpans(dir, [...one, ...two, ...three], all)).ok)
+  assert.equal(read(dir, 'a.txt'), 'one\ntwo\nthree\nfour\nfive\n')
+  assert.ok(!existsSync(path.join(dir, 'n.txt')))
+  // 真的在同一处又改过的照样算冲突
+  const four = (await put(4)).spans
+  writeFileSync(path.join(dir, 'a.txt'), 'one\nmine\nthree\nfour\nfive\n')
+  assert.equal((await undoSpans(dir, four, all, earlierSpans(msgs, 'm2'))).ok, false)
 })
 
 test('接着做的一轮（子任务、工作流交回）接着上一轮的终点算；用户的新一轮重新拍起点', async () => {

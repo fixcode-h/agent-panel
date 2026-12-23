@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { useNow } from '@/lib/useNow'
 import { headStatus } from './head-status'
 import { StatusPill } from '@/components/ui/status-pill'
+import { ChildTitleIcon } from '@/components/session/state-icon'
 import { TabBar, TabItem } from '@/components/ui/tab-bar'
 import { InlineRename } from '@/components/ui/inline-rename'
 import { cliAliveHint, cliTreeAlive } from './CliAlive'
@@ -16,7 +17,7 @@ import { TaskStatusIcon } from './TaskStatusIcon'
 /**
  * 对话页顶上的页签条（照 Proma）：父对话一个页签，不能关；旁边是中间打开的工作流运行，能关
  * （子对话在右栏开页签，不进这一条）。标题栏原来的按钮放在页签条右端（trailing）。
- * 页签的状态图标和侧栏同一处判定：父对话走 taskState，子对话走 childIcon
+ * 页签的状态图标：父对话和侧栏同一处判定（taskState），子对话自己那一页和会话栏「状态」同一份（ChildTitleIcon）
  */
 export function ConversationTabs({
   task,
@@ -85,14 +86,18 @@ export function ConversationTabs({
           title={[task.title, cliAliveHint(live), t('双击重命名')].filter(Boolean).join(' · ')}
           className="basis-[13.5rem]"
           icon={
-            <TaskStatusIcon
-              status={task.status}
-              working={busy}
-              spin={busy}
-              waiting={live.state === 'needs'}
-              label={liveWord(live)}
-              className="h-3.5 w-3.5"
-            />
+            task.parentTaskId ? (
+              <ChildTitleIcon task={task} className="h-3.5 w-3.5" />
+            ) : (
+              <TaskStatusIcon
+                status={task.status}
+                working={busy}
+                spin={busy}
+                waiting={live.state === 'needs'}
+                label={liveWord(live)}
+                className="h-3.5 w-3.5"
+              />
+            )
           }
         >
           {mark && <span className="mr-1.5 inline-flex align-middle">{mark}</span>}

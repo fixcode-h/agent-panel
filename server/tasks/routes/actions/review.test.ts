@@ -9,14 +9,14 @@ import { git, project } from '../../../exec/worktree-test-kit.ts'
 import type { Agent } from '../../../../shared/schema.ts'
 import type { HookFacts } from '../../../../shared/hooks/index.ts'
 
-const { Task } = await import('../../../../shared/schema.ts')
+const { Settings, Task } = await import('../../../../shared/schema.ts')
 const { compareBase, reviewFrom } = await import('../../../exec/review-base.ts')
-const { planReview } = await import('./review.ts')
+const { planReview, reviewAgain } = await import('./review.ts')
 const { turnFilesHook } = await import('../../../hooks/turn-files.ts')
 const { beginKeptTurn } = await import('../../../turn/keep/turn.ts')
-// 留底那几个模块会带进设置，加载时按本机的 LANG 重设了语言
-const { setLang } = await import('../../../../shared/i18n.ts')
-setLang('zh')
+const { saveSettings } = await import('../../../settings.ts')
+// 读设置时会按里面的语言换文案（留底那几个模块也会带进设置）：断言的是中文
+await saveSettings(Settings.parse({ language: 'zh' }))
 
 const boss = { id: 'boss', name: '协调', canDelegate: true } as Agent
 const task = (over: Record<string, unknown> = {}) =>
@@ -149,4 +149,26 @@ test('改完已经合回去、独立分支的目录回收了：点名从它开�
   assert.ok(((await plan(over(start), '重点看 并发')) as { prompt: string }).prompt.includes(`base 写 "${start}"`))
   assert.match(((await plan(over('0'.repeat(40)))) as { error: string }).error, /找不到它开始时的提交/)
   assert.match(((await plan(over(start, 'discarded'))) as { prompt: string }).prompt, /不写 base/)
+})
+
+test('没交到 CLI 就出错、点重试：照对话里那句短的重新展开成完整的要求，和重新点一次一样', async () => {
+  const dir = project()
+  put(dir, 'draft.ts')
+  git(dir, 'branch', 'side')
+  const tk = task(changed)
+  const scope = { taskDir: async () => dir, store: { get: async () => undefined } } as never
+  const reviewer = { id: 'r', name: '评审', origin: 'builtin:reviewer', enabled: true, cli: 'claude' } as Agent
+  const agents = [{ ...boss, cli: 'claude' }, reviewer]
+  const again = (text: string, over = {}, all = agents) => reviewAgain(scope, task({ ...changed, ...over }), all, text)
+  for (const arg of ['', 'side', '只看登录页']) {
+    const first = (await planReview(dir, tk, agents, 'subtask', arg)) as { text: string; prompt: string }
+    assert.deepEqual(await again(first.text), { prompt: first.prompt, op: undefined }, first.text)
+  }
+  // 直接用 CLI 的：照样让 CLI 自己审一轮，不是把那句短的当普通消息发
+  const cli = await again('审查相对 side 的改动', { agentId: '' }, [])
+  assert.deepEqual(cli?.op, { kind: 'review', target: { type: 'base', branch: 'side' } })
+  // 分支没了：不挡重试，原因一起交过去；不是要求审查的不管
+  git(dir, 'branch', '-D', 'side')
+  assert.match((await again('审查相对 side 的改动'))!.prompt, /^审查相对 side 的改动\n.*找不到分支「side」/)
+  assert.equal(await again('把登录页改成中文'), undefined)
 })
