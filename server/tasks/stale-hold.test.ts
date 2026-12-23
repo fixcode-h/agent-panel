@@ -5,7 +5,7 @@
  * 运行：npx tsx --test server/tasks/stale-hold.test.ts
  */
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -21,6 +21,13 @@ const { parentRequestBuild } = await import('./merge/build.ts')
 const { createFlowRuns } = await import('./flow-runs.ts')
 const { createTestRuns } = await import('./test-runs.ts')
 const { childMerged } = await import('./merge/after-merge.ts')
+const { createJobs } = await import('./jobs.ts')
+const { applyDecision } = await import('./diagnosis-decide.ts')
+const { cancelUserActions } = await import('./user-actions.ts')
+const { armArrival } = await import('./user-arrival.ts')
+const { stopPlugin, syncRuntime } = await import('../plugins/runtime.ts')
+const { Diagnosis } = await import('../../shared/bug/diagnosis-schema.ts')
+const { TaskPlan } = await import('../../shared/plan/schema.ts')
 const { steers } = await import('../exec/steering.ts')
 const { FlowRun } = await import('../../shared/tasks/flow-schema.ts')
 const { TaskData, TaskMessage } = await import('../../shared/schema.ts')
@@ -29,6 +36,14 @@ setLang('zh')
 
 const at = '2026-01-01T00:00:00.000Z'
 const msg = (id: string, role: 'user' | 'agent' = 'user') => TaskMessage.parse({ id, role, text: id, at })
+
+/** 一份计划，唯一的一步在等某个结果（后台命令、用户操作） */
+const waitingPlan = (kind: 'background' | 'user', ref: string) =>
+  TaskPlan.parse({
+    id: 'plan-1',
+    createdAt: at,
+    steps: [{ id: 's1', title: '等结果', status: 'waiting', waits: [{ kind, ref }] }],
+  })
 
 function rig() {
   const store = createTaskStore()
@@ -209,4 +224,97 @@ test('工作流运行失败、给父对话写信的时候又接着跑了：信�
   assert.equal(letters.length, 1)
   assert.match(letters[0], /失败/)
   assert.equal(run.flowRun!.told, '')
+})
+
+test('后台命令跑完、记它的耗时的时候那一轮被放弃：等它的那一步照样标完成', async () => {
+  const r = rig()
+  const tk = await r.mk()
+  const { value: entry } = r.reserve(await r.get(tk.id))
+  Object.assign(entry.task, { status: 'running', working: true })
+  const pushed: string[] = []
+  const arrived = new Promise<void>((done) => {
+    const { background } = createJobs({
+      store: r.store,
+      live: r.live,
+      // 不让它做重启后的恢复：和这条用例无关
+      ready: new Promise(() => {}),
+      parentTests: { finishJob: async () => false },
+      recordSelfTestRun: () => r.abandon(entry),
+      alertOn: () => () => {},
+      wakeConv: async (_id: string, text: string) => (pushed.push(text), done(), 'turn'),
+    } as unknown as TasksScope)
+    const job = background.start({
+      taskId: tk.id,
+      name: '单测',
+      command: 'node -e 0',
+      cwd: '',
+      root: tmpdir(),
+      exclusive: false,
+    })
+    assert.ok(job.ok && job.id)
+    entry.task.plans = [waitingPlan('background', job.id)]
+  })
+  await arrived
+  const now = await r.get(tk.id)
+  assert.equal(now.status, 'stopped')
+  assert.equal(now.plans[0].steps[0].status, 'done')
+  assert.match(pushed[0], /等结果/)
+})
+
+test('用户同意诊断报告、查工作目录的时候那一轮被放弃：同意照样记上', async () => {
+  const r = rig()
+  const tk = await r.mk({
+    bug: {
+      kind: 'report',
+      diagnoses: [Diagnosis.parse({ version: 1, at, phase: 'cause', status: 'pending' })],
+    } as never,
+  })
+  const { value: entry } = r.reserve(await r.get(tk.id))
+  const res = await applyDecision(
+    { store: r.store, taskDir: async () => (await r.abandon(entry), '') } as unknown as TasksScope,
+    entry.task,
+    entry,
+    1,
+    { approve: true, notes: [], overall: '', drop: [], revertFix: false },
+  )
+  assert.ok(res.ok)
+  const now = await r.get(tk.id)
+  assert.equal(now.bug?.diagnoses?.[0].status, 'approved')
+  assert.equal(res.task, now, '返回给页面的也是现在这份')
+})
+
+test('停止对话撤掉等用户做的事、等插件停下的时候那一轮被放弃：计划里等它的那一步照样收口', async () => {
+  const r = rig()
+  const dir = mkdtempSync(path.join(tmpdir(), 'stale-hold-plugin-'))
+  writeFileSync(
+    path.join(dir, 'server.mjs'),
+    `export default () => ({ arrival: { by: 'demo', watch: async () => ({ stop: () => globalThis.staleHoldStop() }) } })`,
+  )
+  const manifest = { id: 'demo-arrival', name: '到达判断', version: '1.0.0', api: 22, server: 'server.mjs' }
+  await syncRuntime(
+    [{ dir, installedAt: 'x', manifest } as never],
+    () => true,
+    () => ({}) as never,
+  )
+  const tk = await r.mk({
+    plans: [waitingPlan('user', 'a1')],
+    userActions: [
+      { id: 'a1', title: '进到玩法点', at, status: 'waiting', until: { by: 'demo' }, collect: { kind: 'confirm' } },
+    ] as never,
+  })
+  const { value: entry } = r.reserve(await r.get(tk.id))
+  const sc = {
+    store: r.store,
+    live: r.live,
+    deps: { projects: { get: async () => ({ id: 'p', path: dir }) } },
+  } as unknown as TasksScope
+  await armArrival(sc, tk.id)
+  let stopped = 0
+  Object.assign(globalThis, { staleHoldStop: async () => (stopped++, r.abandon(entry)) })
+  await cancelUserActions(sc, tk.id)
+  await stopPlugin('demo-arrival')
+  assert.equal(stopped, 1, '真的等过插件停下')
+  const now = await r.get(tk.id)
+  assert.equal(now.userActions?.[0].status, 'cancelled')
+  assert.notEqual(now.plans[0].steps[0].status, 'waiting')
 })
