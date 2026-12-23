@@ -25,6 +25,7 @@ const BUILTIN: PrefFamily[] = [
   { id: 'sidebar-days', key: 'sidebar-chat-days', label: () => t('侧栏对话按天分组的展开'), group: 'view' },
   { id: 'sidebar-older', key: 'sidebar-project-older-open', label: () => t('侧栏更早的项目展开'), group: 'view' },
   { id: 'agents-collapsed', key: 'agents.collapsed', label: () => t('角色页折叠的分组'), group: 'view' },
+  { id: 'folded-open', prefix: 'folded-open:', label: () => t('角色页、工作流页「已收起」一组的展开'), group: 'view' },
   { id: 'role-tab', key: 'role-tab', label: () => t('角色详情的页签'), group: 'view' },
   { id: 'run-view', key: 'run-view-tab', label: () => t('运行卡片的页签'), group: 'view' },
   { id: 'schedules-view', key: 'schedules:view', label: () => t('定时计划的视图'), group: 'view' },

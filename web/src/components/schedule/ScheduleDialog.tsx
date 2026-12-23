@@ -74,7 +74,7 @@ export function ScheduleDialog({
   const others = schedules.filter((x) => x.id !== schedule?.id)
   // 「子任务」不再作为可选角色展示，但老计划可能已经选过它：补一项显示名字，
   // 不然 Select 找不到当前项时会把角色 id 直接显示出来，看着像坏数据。保存仍按原值走，用户主动改了才换
-  const pickable = schedulePickable(agents, form.projectId)
+  const pickable = schedulePickable(agents, form.projectId, form.agentId)
   const unpickable =
     form.agentId && !pickable.some((a) => a.id === form.agentId) ? agents.find((a) => a.id === form.agentId) : undefined
 

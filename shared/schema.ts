@@ -141,6 +141,8 @@ export const AgentInput = z.object({
   /** 这个角色执行时额外加载的 CLI 插件来源（见 shared/role-plugins.ts） */
   plugins: RolePlugins,
   enabled: z.boolean().default(true),
+  /** 收起：只是列表里不占位置，照常能用（见 shared/builtin/folded.ts）；放回列表写 false */
+  folded: z.boolean().optional(),
   /** 通用 Agent：工作流里任何 Agent 执行时都可以把子任务派给它（编排工具 spawn_agents 里列出来） */
   common: z.boolean().default(false),
   /** 可以创建子对话、把用户消息分派给子对话（只有项目顶层对话里生效，子对话不能再分派） */
@@ -501,6 +503,8 @@ export const WorkflowFields = z.object({
    * 独立分支里写的测试脚本和代码它看不到）
    */
   inPlace: z.boolean().optional(),
+  /** 收起：只是列表里不占位置，照常能用（见 shared/builtin/folded.ts）；放回列表写 false */
+  folded: z.boolean().optional(),
   /** 从内置模板建出来的工作流记下来源（builtin:<key>），内置工作流列表里据此显示「删除」 */
   origin: z.string().max(80).optional(),
   /**

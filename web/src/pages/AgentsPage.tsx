@@ -6,6 +6,7 @@ import { isCoreAgent, isHelperAgent, listableAgents } from '@shared/builtin/core
 import { type Agent, type AgentInput, type Category, roleLayerDefaults } from '@shared/schema'
 import { roleKind } from '@shared/agents/role'
 import { scopeOf } from '@shared/conv-mode'
+import { unfolded } from '@shared/builtin/folded'
 import { api } from '@/lib/api'
 import { useData, useNav } from '@/lib/data'
 import { cliColor, shortVersion } from '@/lib/cli-style'
@@ -15,6 +16,7 @@ import { StatusDot } from '@/components/ui/badge'
 import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/menu'
 import { GroupHeader, ListEmpty, ListGroup, ListItem, ListPane } from '@/components/layout/ListPane'
 import { DetailEmpty } from '@/components/layout/Detail'
+import { FoldedGroup, unfoldItem, UnfoldMenuItem } from '@/components/layout/FoldedGroup'
 import { AgentAvatar } from '@/components/agents/AgentAvatar'
 import { AgentDetail } from '@/components/agents/AgentDetail'
 import { CategoryHeader } from '@/components/agents/CategoryHeader'
@@ -80,7 +82,9 @@ export function AgentsPage() {
   const routed = listed.find((a) => a.id === route.id)
   const [layer, setLayer] = useState<RoleLayer>(() => (routed ? layerOf(routed) : 'advanced'))
   const inLayer = (a: Agent, l: RoleLayer = layer) => layerOf(a) === l
-  const selected = routed ?? listed.find((a) => inLayer(a)) ?? listed[0]
+  // 没指定打开哪个时先挑没收起的，免得详情开着、列表里却看不到它
+  const pickFirst = (ok: (a: Agent) => boolean) => unfolded(listed).find(ok) ?? listed.find(ok)
+  const selected = routed ?? pickFirst((a) => inLayer(a)) ?? listed[0]
   const selectedLayer = selected ? layerOf(selected) : undefined
   // 选中的角色换了层（跳转过来的、新建的、在详情里改了角色层的）：分页跟过去，不然列表里看不到它
   useEffect(() => {
@@ -111,7 +115,9 @@ export function AgentsPage() {
   const counts = Object.fromEntries(
     ROLE_LAYERS.map((l) => [l, listed.filter((a) => inLayer(a, l) && match(a)).length]),
   ) as Record<RoleLayer, number>
-  const shown = listed.filter((a) => inLayer(a) && match(a))
+  const matched = listed.filter((a) => inLayer(a) && match(a))
+  const shown = unfolded(matched)
+  const foldedList = matched.filter((a) => a.folded)
   // 搜索、按标签筛选时这一页一个都没命中、别的页有：直接翻过去，别让人以为没搜到
   const other = ROLE_LAYERS.find((l) => l !== layer && counts[l] > 0) ?? layer
   const flip = (!!q || !!tag) && !counts[layer] && other !== layer
@@ -183,6 +189,8 @@ export function AgentsPage() {
         starters: [],
         tags: [],
         ...input,
+        // 新建、复制出来的都直接在列表里，不跟着原来那个收起
+        folded: undefined,
         // 副本不再算内置的，免得添加内置工作流时被当成那个内置 Agent
         origin: '',
       })
@@ -216,6 +224,13 @@ export function AgentsPage() {
     })
   }
 
+  // 详情里开着的可能是同一个：重新载入，不然它的草稿下次保存又把收起写回去
+  const unfold = (a: Agent) =>
+    unfoldItem(a, api.updateAgent, (saved) => {
+      setAgents((as) => as.map((x) => (x.id === saved.id ? saved : x)))
+      setRev((r) => r + 1)
+    })
+
   const recheck = async () => {
     setChecking(true)
     await refreshClis()
@@ -248,6 +263,7 @@ export function AgentsPage() {
       trailing={status(a) && <span className="shrink-0">{status(a)}</span>}
       menu={
         <>
+          {a.folded && <UnfoldMenuItem onUnfold={() => unfold(a)} />}
           <ContextMenuItem onSelect={() => duplicate(a)}>
             <Copy className="h-4 w-4" />
             {t('复制一份')}
@@ -313,7 +329,7 @@ export function AgentsPage() {
             onChange={(l) => {
               setLayer(l)
               // 切页时选中这一页的第一个，详情和列表对得上
-              const first = listed.find((a) => inLayer(a, l) && match(a)) ?? listed.find((a) => inLayer(a, l))
+              const first = pickFirst((a) => inLayer(a, l) && match(a)) ?? pickFirst((a) => inLayer(a, l))
               if (first) go({ page: 'agents', id: first.id })
             }}
           />
@@ -397,7 +413,10 @@ export function AgentsPage() {
             </ListGroup>
           )
         })}
-        {!loading && listed.length > 0 && categoryGroups.length === 0 && (
+        <FoldedGroup id="agents" compact count={foldedList.length} filtering={filtering}>
+          {foldedList.map((a) => row(a))}
+        </FoldedGroup>
+        {!loading && listed.length > 0 && categoryGroups.length === 0 && !foldedList.length && (
           <ListEmpty>
             {filtering
               ? t('没有匹配的角色')

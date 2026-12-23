@@ -22,14 +22,17 @@ import { isEventSchedule, ScheduleTrigger, triggerConfigError } from '@shared/sc
 import { api } from '@/lib/api'
 import type { Agent } from '@shared/schema'
 import { listableAgents } from '@shared/builtin/core'
+import { unfolded } from '@shared/builtin/folded'
 import { CHAT_ORIGIN, scopeOf } from '@shared/conv-mode'
 
 /**
  * 计划可选的角色（ADR 0038）：选了项目的只列 Agent 角色，聊天（不属于项目）只列自建的 Chat 角色，
  * 空值在聊天里就是内置「助手」。「子任务」不作为可选角色
  */
-export const schedulePickable = (agents: Agent[], projectId: string) =>
-  listableAgents(agents).filter((a) => scopeOf(a) === (projectId ? 'agent' : 'chat') && a.origin !== CHAT_ORIGIN)
+export const schedulePickable = (agents: Agent[], projectId: string, selected?: string) =>
+  unfolded(listableAgents(agents), selected).filter(
+    (a) => scopeOf(a) === (projectId ? 'agent' : 'chat') && a.origin !== CHAT_ORIGIN,
+  )
 
 /**
  * 计划的编辑表单：编辑弹窗（新建、从列表编辑）和详情面板（直接改）共用这一份——

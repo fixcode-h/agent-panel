@@ -35,6 +35,8 @@ const AGENT_LOCAL_RESET = {
   extraArgs: [],
   origin: '',
   upgrades: undefined,
+  // 收起是本机列表的事：导入的人要一眼看得到它
+  folded: undefined,
 } satisfies Partial<AgentInput>
 
 /** 分享包里不带的本机字段名（单测和文档引用它，避免另抄一份字段清单） */
@@ -63,6 +65,7 @@ export function scrubWorkflow(w: WorkflowShare): WorkflowShare {
     tags: [],
     origin: undefined,
     builtinHash: undefined,
+    folded: undefined,
     mainAgentId: '',
     // 旧版的「团队」字段还在数据里，agentId 是本机 id；现在节点上选 Agent，这个列表只用来读旧数据
     members: x.members.map((m) => ({ ...m, agentId: '' })),
