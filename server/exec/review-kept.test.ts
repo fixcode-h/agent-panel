@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { execSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test, { after, before } from 'node:test'
@@ -165,3 +165,43 @@ test('P4：撤回去了的文件不列进「不在差异里」让评审去读，
   assert.match(all.stat, /Hero\.cpp\n（.*不在差异里.*）\nSource\/New2\.cpp$/)
   assert.match((await c.review(undefined, ['Source/Hero.h'])).stat, /不在差异里.*\nSource\/Hero\.h$/)
 })
+
+/** 一轮收尾：改动记到总结上，和 runner 一样 */
+const endTurn = async (task: TaskT) => {
+  await endKeptTurn(task.id, (turnChanges) =>
+    task.messages.push({ ...{ id: 'm', role: 'agent', at: '', text: '' }, tools: [], turnChanges } as never),
+  )
+  return task.messages.at(-1)!.turnChanges!
+}
+
+test('脚本新生成的二进制不当成撤回去了：第一次评审照样列', async () => {
+  const c = await conv('r5', mkdtempSync(path.join(tmpdir(), 'ap-review-made-')))
+  await c.sh(`node -e "require('fs').writeFileSync(process.argv[1], Buffer.from([80,75,3,4,0]))" Items.xlsx`)
+  await endTurn(c.task)
+  for (const named of [undefined, ['Items.xlsx']])
+    assert.equal((await c.review(undefined, named)).stat, 'Items.xlsx（没有留底，直接读文件）')
+})
+
+test(
+  'P4：脚本新建没 add 的源码照样列；撤了那一轮、脚本改的那个没有留底没动，还给它的差异，不派空评审',
+  { skip: noP4 },
+  async () => {
+    s.me.must(['revert', '//...'])
+    s.me.must(['edit', path.join(s.project, 'Source/Hero.h')])
+    const c = await conv('r6', s.project, 'p4')
+    const cpp = readFileSync(path.join(s.project, 'Source/Hero.cpp'))
+    await c.edit('Source/Hero.cpp', `${cpp}// y\n`)
+    await c.sh(`node -e "require('fs').writeFileSync(process.argv[1], 'int g;')" Source/Gen.h`)
+    await c.sh(`node -e "require('fs').appendFileSync(['Source','Hero.h'].join('/'),'// x\\n')"`)
+    const turn = await endTurn(c.task)
+    assert.match((await c.review()).stat, /不在差异里.*\nSource\/Gen\.h$/)
+    // 撤这一轮：有留底的写回去，没有留底的留着，整轮标成已撤销
+    s.me.must(['revert', path.join(s.project, 'Source/Hero.cpp')])
+    rmSync(path.join(s.project, 'Source/Gen.h'))
+    turn.revertedAt = 'now'
+    c.task.changes = []
+    const left = await c.review()
+    assert.match(left.diff, /^\+\/\/ x$/m)
+    assert.match(left.stat, /^\S*Hero\.h$/, '只剩它')
+  },
+)

@@ -624,8 +624,8 @@ export const EN_SERVER: Record<string, string> = {
     'Nothing to review: there are no uncommitted changes. To review committed work, send “/review branch-name”',
   '这个对话改的已经合回去了，找不到它开始时的提交，看不出改了什么；发「/review 分支名」和分支比':
     "This conversation's changes are already merged and the commit it started from can't be found, so there's no way to tell what it changed. Send “/review branch-name” to compare with a branch",
-  '没有可审查的改动：这个对话自己没改过文件。子对话改的，进那个子对话里点「审查改动」':
-    'Nothing to review: this conversation changed no files itself. For changes made by a sub-conversation, open it and click “Review changes” there',
+  '没有可审查的改动：这个对话自己没改过文件，或者改的都撤回去了。子对话改的，进那个子对话里点「审查改动」':
+    'Nothing to review: this conversation changed no files itself, or all its changes have been undone. For changes made by a sub-conversation, open it and click “Review changes” there',
   审查还没提交的改动: 'Review uncommitted changes',
   '这个 Agent 没有用户级的{kind}目录': 'This agent has no user-level {kind} directory',
   '名字只能用字母、数字、. _ -': 'Names may only use letters, digits, . _ -',

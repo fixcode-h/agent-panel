@@ -405,12 +405,16 @@ export function foundOpen(taskId: string, dir: string) {
   })
 }
 
-/** 有留底可比的文件（相对 dir）：撤回去了的也在里面，和「没有留底、说不清改了什么」分得开 */
-export function keptNames(taskId: string, dir: string) {
+/** 记过的每个文件（相对 dir）在这个对话第一次改它之前是什么样；没在留底、清掉了的不在里面 */
+export function keptFirst(taskId: string, dir: string) {
   return queued(taskId, async () => {
+    const out = new Map<string, Snap>()
     const b = await bookOf(taskId)
-    const all = [...(await readSpans(taskId)), ...(b ? [b] : [])].filter((s) => s.dir === path.resolve(dir))
-    return new Set(all.flatMap((s) => Object.keys(s.files)))
+    for (const span of [...(await readSpans(taskId)), ...(b ? [b] : [])])
+      if (span.dir === path.resolve(dir))
+        for (const [rel, f] of Object.entries(span.files))
+          if (f.steps.length && !out.has(rel)) out.set(rel, f.steps[0].from)
+    return out
   })
 }
 

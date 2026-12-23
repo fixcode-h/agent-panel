@@ -15,8 +15,7 @@ import { ownFiles, rel as relOf } from '../own-changes.ts'
 import { CONTEXT, CONTEXT_SHORT, p4DiffMisses, p4DiffOf, p4ReviewDiff, REVIEW_MAX } from '../p4-review-diff.ts'
 import { p4Runner } from '../p4-split.ts'
 import { HANDOFF_DIR } from '../store.ts'
-import { keptNames } from '../turn/keep/ledger.ts'
-import { keptDiffOf, keptSince, keptWhole, markReview, type KeptChange } from '../turn/keep/since.ts'
+import { keptDiffOf, keptSince, keptUndone, keptWhole, markReview, type KeptChange } from '../turn/keep/since.ts'
 import { detectVcs } from '../vcs/detect.ts'
 import { claimed, p4Semantic } from './review-semantic.ts'
 import { generatedFile, WHOLE } from './review-since.ts'
@@ -96,21 +95,19 @@ const semanticOf = (x: Input, files: string[]) =>
 
 /** 全部改动 */
 async function whole(x: Input, snapshot: string): Promise<KeptReviewDiff | null> {
-  // 有留底、现在没差别的是撤回去了：不列给评审，点了名才说
-  const known = await keptNames(x.task.id, x.dir)
+  // 撤回去了的不列给评审，点了名才说。记过、还在的都算上：撤销那一轮时没有留底、没动的文件不在 own 里，漏了就是一次空评审
+  const undone = await keptUndone(x.task.id, x.dir)
+  const own = x.files ?? [...new Set([...x.own, ...undone.keys()])].filter((f) => !undone.get(f))
   if (x.vcs === 'p4') {
-    // 问不到 P4 时说不清撤没撤，照样全列
-    const left = x.files ? undefined : await keptWhole(x.task, x.dir, x.vcs).catch(() => undefined)
-    const own = x.files ?? x.own.filter((f) => !left || !known.has(f) || left.some((c) => c.path === f))
     const d = await p4ReviewDiff(x.dir, own)
     const what = '这次改过的文件的改动（p4 diff，和工作区的 have 版本比）'
     return keepLongDiff(x.task.id, { ...d, snapshot, what }, d.stat ? await semanticOf(x, own) : '')
   }
-  const all = (await keptWhole(x.task, x.dir, x.vcs)) ?? []
+  const all = await keptWhole(x.task, x.dir, x.vcs)
   const list = x.files ? all.filter((f) => x.files!.includes(f.path)) : all
   // 改过、却没有留底的（清掉了、分叉出来的对话）：列出来，让评审直接读文件
-  const bare = (x.files ?? x.own).filter((f) => !list.some((c) => c.path === f) && (x.files || !known.has(f)))
-  const plain = (f: string) => `${f}（${known.has(f) ? '现在和改之前一样' : '没有留底，直接读文件'}）`
+  const bare = own.filter((f) => !list.some((c) => c.path === f))
+  const plain = (f: string) => `${f}（${undone.get(f) ? '现在和改之前一样' : '没有留底，直接读文件'}）`
   const { full, diff } = await fitted((n) => keptDiffOf(x.task.id, readable(list), n))
   const stat = [...list.map((f) => line(x.dir, f)), ...bare.map(plain)]
   const what = '这次改过的文件的改动（和这个对话第一次改它之前比）'

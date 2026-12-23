@@ -14,6 +14,7 @@ const { compareBase, reviewFrom } = await import('../../../exec/review-base.ts')
 const { planReview, reviewAgain } = await import('./review.ts')
 const { turnFilesHook } = await import('../../../hooks/turn-files.ts')
 const { beginKeptTurn } = await import('../../../turn/keep/turn.ts')
+const { dropKept } = await import('../../../turn/keep/store.ts')
 const { saveSettings } = await import('../../../settings.ts')
 // 读设置时会按里面的语言换文案（留底那几个模块也会带进设置）：断言的是中文
 await saveSettings(Settings.parse({ language: 'zh' }))
@@ -118,10 +119,14 @@ test('不是 git 的项目：改过的都撤回去了就说没有可审的，不
   assert.ok('prompt' in (await plan('u')))
   put(dir, 'a.lua')
   assert.match(((await plan('u', 'now')) as { error: string }).error, /没有可审查的改动/)
-  assert.match(((await plan('u')) as { error: string }).error, /没有可审查的改动/, '一个一个撤的，那一轮没标成已撤销')
+  assert.match(((await plan('u')) as { error: string }).error, /改的都撤回去了/, '一个一个撤的，那一轮没标成已撤销')
   await edit('c\n')
   assert.ok('prompt' in (await plan('u', 'now')))
   assert.ok('prompt' in (await plan('没留底')), '没有留底可看的照消息里记的算')
+  // 归档过、留底清掉了，再打开又聊了一轮：留底是空的，不能说它没改过
+  await dropKept('u')
+  await beginKeptTurn('u', dir, false)
+  assert.ok('prompt' in (await plan('u')))
 })
 
 test('直接用 CLI 和全能对话：照旧走 CLI 的审查、开评审子对话', async () => {

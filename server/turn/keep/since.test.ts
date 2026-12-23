@@ -218,7 +218,7 @@ test('第一次评审：和这个对话第一次改它之前比，没有库里�
   c.put('a.lua', '1\n2\n')
   await c.turn(() => c.edit('a.lua', '1\nB\n'))
   await c.turn(() => c.edit('a.lua', 'A\nB\n'))
-  const all = (await keptWhole(c.task, c.dir, 'none')) ?? []
+  const all = await keptWhole(c.task, c.dir, 'none')
   assert.deepEqual(
     all.map((f) => [f.path, f.add, f.del]),
     [['a.lua', 2, 2]],

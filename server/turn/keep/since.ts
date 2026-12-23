@@ -19,7 +19,7 @@ import { countLines, unifiedDiff } from '../../exec/unified.ts'
 import { ownFiles, rel as relOf } from '../../own-changes.ts'
 import { detectVcs } from '../../vcs/detect.ts'
 import { commandFiles, peekCommands, type CommandFile } from './commands.ts'
-import { markKept, parseMark, sameSnap, stepsSince, takeSnap, touchedByOther } from './ledger.ts'
+import { keptFirst, markKept, parseMark, sameSnap, stepsSince, takeSnap, touchedByOther } from './ledger.ts'
 import { p4Pending } from './p4-pending.ts'
 import { snapBytes } from './read.ts'
 import { readMark, type Snap, type Step } from './store.ts'
@@ -156,11 +156,30 @@ export async function keptSince(task: SinceTask, dir: string, mark: string, o: S
   return changesFrom(task, dir, vcs, { at: later || m.at, then: was.files, accepted: !!later })
 }
 
-/** 这个对话第一次改之前到现在的全部改动：没有库里的版本可比的项目（SVN、没有版本管理）第一次评审看这个。没在留底返回 undefined */
-export async function keptWhole(task: SinceTask, dir: string, vcs: string): Promise<KeptChange[] | undefined> {
+/** 这个对话第一次改之前到现在的全部改动：没有库里的版本可比的项目（SVN、没有版本管理）第一次评审看这个 */
+export async function keptWhole(task: SinceTask, dir: string, vcs: string): Promise<KeptChange[]> {
   await settleKeptTurn(task.id)
   const r = await changesFrom(task, dir, vcs, { at: '', then: {}, accepted: false })
-  return 'files' in r ? r.files : undefined
+  return 'files' in r ? r.files : []
+}
+
+/**
+ * 记过的每个文件是不是已经撤回去了：现在和这个对话第一次改它之前一样。「审查改动」有没有可审的、第一次评审列哪些都看这一份，
+ * 两边各算各的话会派出一次没东西可看的评审。只看「一样」：
+ * - 脚本新建没 add 的源码、生成的表格在 keptWhole 里多半当产物不算，可它们还在，不能说成撤回去了；
+ * - 改之前没留内容的、一时读不了的说不清，算还在；清掉了留底的、分叉出来的不在里面。
+ */
+export async function keptUndone(taskId: string, dir: string): Promise<Map<string, boolean>> {
+  await settleKeptTurn(taskId)
+  const out = new Map<string, boolean>()
+  for (const [rel, was] of await keptFirst(taskId, dir)) {
+    const now = await takeSnap(taskId, path.join(dir, rel)).then(
+      (s) => s ?? { gone: true as const },
+      () => undefined,
+    )
+    out.set(rel, !!now && sameSnap(was, now))
+  }
+  return out
 }
 
 /**
