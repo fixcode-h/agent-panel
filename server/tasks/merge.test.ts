@@ -756,6 +756,27 @@ for (const own of [true, false])
     }
   })
 
+for (const why of ['重新评审过', '写明了不用再评'])
+  test(`git 项目共用目录：父对话收下以后又改、${why}再请收尾，要等父对话再收一次，不凭上次验收自己标完成`, async () => {
+    const x = await gitKid(false)
+    try {
+      x.sh('echo 1 > a.lua && echo 说明 > b.md')
+      await x.reviewed()
+      assert.equal((await x.wrap()).ok, true)
+      assert.equal((await x.accept()).ok, true)
+      if (why === '重新评审过') {
+        x.sh('sed -i s/1/2/ a.lua')
+        await x.reviewed()
+      } else x.sh('echo 又补一句 >> b.md')
+      const ok = await x.wrap(why === '重新评审过' ? [] : ['b.md'])
+      assert.equal(ok.ok, true, ok.info)
+      assert.equal(x.kid.child?.wrapRequest?.state, 'requested')
+      assert.equal(x.kid.child?.accepted, undefined)
+    } finally {
+      await x.cleanup()
+    }
+  })
+
 test('独立分支：请求收尾之后、父对话合并之前又改的不在那次合并里，下一轮再请求时要看这部分', async () => {
   const x = await gitKid(true)
   try {

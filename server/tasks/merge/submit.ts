@@ -58,12 +58,13 @@ export async function submitMerge(
   }
   const checked = await checkWrapUp(ctx, tk, own, { tests, build, handoff, triage, override })
   if ('stop' in checked) return { ok: false, info: checked.stop }
+  // 父对话收下以后又改了：上次验收不再作数，退回的、收下请求的都一样。不清掉的话这一轮一结束又凭它标完成（turn-end.ts）：
+  // 刚退回的没人再看，刚请了收尾的不等父对话再收一次
+  const again = !!checked.edited && !!tk.child?.accepted
+  if (again) setChild(tk, { accepted: undefined })
   if (checked.owed.length) {
     const r = owedText(checked.owed, ctx.wrapTold.get(childId))
     ctx.wrapTold.set(childId, r.told)
-    // 父对话收下以后又改了、这部分没评过：上次验收不再作数。不清掉的话这里刚退回，这一轮一结束又凭它标完成（turn-end.ts）
-    const again = !!checked.unseen && !!tk.child?.accepted
-    if (again) setChild(tk, { accepted: undefined })
     if (checked.planMoved || again) {
       tk.updatedAt = new Date().toISOString()
       if (entry) entry.rev++

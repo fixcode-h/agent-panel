@@ -130,7 +130,8 @@ export function mergeOwedOf(
     const wrapOpen = plan.steps.some((s) => panelWrap(s.wrapUp) && s.status !== 'done')
     return wrapOpen && !openWork(tk).length ? 'plan-wrap-left' : ''
   }
-  return tk.changes.length ? 'changed-no-plan' : ''
+  // 没列计划的没有收尾步骤可看，看收下的标记；收下以后又改了的，一轮结束时再看（server/tasks/children/turn-end.ts）
+  return tk.changes.length && !tk.child?.accepted ? 'changed-no-plan' : ''
 }
 
 /**
