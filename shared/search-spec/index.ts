@@ -36,7 +36,12 @@ export interface SegViolation {
   /** 没给改好的命令时附的正确写法 */
   example?: string
   advice: string[]
+  /** 这一段只差 2>/dev/null（规则标了 soft 的）：整条命令都只差它时放行，见 softOnly */
+  soft: boolean
 }
+
+/** 整条命令只差 2>/dev/null、2>$null 这一处：照跑，事后提醒一句，不退回（用户 2026-12-23） */
+export const softOnly = (v: SegViolation[]) => v.length > 0 && v.every((x) => x.soft)
 
 // 模块状态：常量，加载后不改
 const MOVE = new Set(['cd', 'pushd', 'set-location', 'sl', 'chdir'])
@@ -147,6 +152,7 @@ export function checkSearchCommand(command: string, ctx: SpecCtx): SegViolation[
         passes: (cmd) => splitTop(cmd)?.length === 1 && !inspect(cmd, false, at, ctx)?.issues.length,
       }),
       advice: s.issues.map((i) => i.advice).filter((x): x is string => !!x),
+      soft: s.issues.every((i) => i.soft),
     })
   }
   return out

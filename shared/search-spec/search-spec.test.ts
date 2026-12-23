@@ -5,7 +5,14 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import test from 'node:test'
-import { checkSearchCommand, searchSpecDenyText, searchSpecPrompt, SEARCH_BY_TYPE, type SpecCtx } from './index.ts'
+import {
+  checkSearchCommand,
+  searchSpecDenyText,
+  searchSpecPrompt,
+  SEARCH_BY_TYPE,
+  softOnly,
+  type SpecCtx,
+} from './index.ts'
 import { FIND_LANGS } from '../capability-router/find/types.ts'
 
 const ctx: SpecCtx = {
@@ -99,6 +106,33 @@ test('rg 也要合规范：-r、\\|、--no-ignore、吞报错、项目根不带�
   assert.match(check(`find "/home/u/.vscode/extensions" -maxdepth 5 -iname 'luac*'`)[0].whys.join(), /程序目录/)
 })
 
+test('只差 2>/dev/null 一处的放行（用户 2026-12-23）；还差别的、别的吞报错写法照旧退回', () => {
+  for (const cmd of [
+    'rg -n foo src 2>/dev/null',
+    'rg -n foo src 2> /dev/null | head -20',
+    'rg -n foo src 2>$null',
+    'rg -n "$word" src 2>/dev/null',
+    "cd src && rg --files -g '*.lua' 2>/dev/null; rg -n foo src 2>/dev/null",
+  ]) {
+    assert.ok(softOnly(check(cmd)), cmd)
+  }
+  for (const cmd of [
+    'grep -rn foo src 2>/dev/null',
+    'rg -rn foo src 2>/dev/null',
+    'rg -n foo . 2>/dev/null',
+    'rg -n foo src --no-ignore 2>/dev/null',
+    'rg -n foo src 2>/dev/null; grep -rn bar src',
+    'rg -n foo src --no-messages',
+    'rg -n foo src --no-messages 2>/dev/null',
+    'rg -n foo src 2>nul',
+    'Get-ChildItem src -Recurse -Filter *.lua -ErrorAction SilentlyContinue',
+  ]) {
+    const v = check(cmd)
+    assert.ok(v.length && !softOnly(v), cmd)
+  }
+  assert.equal(softOnly(check('rg -n foo src')), false, '本来就合规范的不算')
+})
+
 test('退回说明：逐段列出问题和改法，最后指回规范', () => {
   const text = searchSpecDenyText(check(`grep -rn foo src && find . -name '*.lua'`))
   assert.match(text, /^【面板】/)
@@ -119,7 +153,10 @@ test('规范正文：每一类文件都有写法，排除目录要写成起点',
   // 守卫没开的对话：规范一条不少，只是不说会被退回
   const loose = searchSpecPrompt({ excludes: ['Saved', 'Intermediate'], git: true, enforced: false })
   assert.doesNotMatch(loose, /退回|强制/)
-  assert.ok(p.includes(loose.slice(loose.indexOf('\n'))), '其余原文一样')
+  // 守卫开着时多一句例外：只差 2>/dev/null 的照跑，不说做不到的「会退回」
+  assert.match(p, /看起来像没搜到（只差前两种的照跑，事后提醒）/)
+  assert.doesNotMatch(loose, /照跑/)
+  assert.ok(p.replace('（只差前两种的照跑，事后提醒）', '').includes(loose.slice(loose.indexOf('\n'))), '其余原文一样')
 })
 
 test('在技能目录、CLI 用户目录里翻找技能文件：退回并说技能在这一轮的技能目录（2026-12-01 实跑）', () => {

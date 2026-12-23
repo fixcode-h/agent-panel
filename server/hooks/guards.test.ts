@@ -10,8 +10,17 @@ import test from 'node:test'
 const data = mkdtempSync(path.join(tmpdir(), 'agent-panel-guards-'))
 process.env.AGENT_PANEL_DATA = data
 
-const { bugDeny, longDeny, pushDeny, searchSpecDeny, secretDeny, testScopeDeny, ueAutomationDeny, worktreeDeny } =
-  await import('./guards.ts')
+const {
+  bugDeny,
+  longDeny,
+  pushDeny,
+  searchHidErrors,
+  searchSpecDeny,
+  secretDeny,
+  testScopeDeny,
+  ueAutomationDeny,
+  worktreeDeny,
+} = await import('./guards.ts')
 const { dangerDeny } = await import('./guards-danger.ts')
 const { BG_LOG_DIR } = await import('../store.ts')
 type Ctx = import('./guards.ts').GuardCtx
@@ -248,6 +257,12 @@ test('搜索规范：不合规范的搜索整条退回并给出 rg 写法，rg �
   assert.match(searchSpecDeny(ctx(), sh('find . -type f | xargs grep -l foo')), /find/)
   for (const cmd of ['rg -n foo src', "rg -n foo . -g '*.lua'", 'ls src', 'git log --oneline | grep fix', 'npm ci'])
     assert.equal(searchSpecDeny(ctx(), sh(cmd)), '', cmd)
+  // 只差 2>/dev/null 的放行、事后提醒；还差别的照旧退回，这一处也一起指出
+  assert.equal(searchSpecDeny(ctx(), sh('rg -n foo src 2>/dev/null')), '')
+  assert.equal(searchHidErrors(ctx(), sh('rg -n foo src 2>/dev/null')), true)
+  assert.match(searchSpecDeny(ctx(), sh('grep -rn foo src 2>/dev/null')), /只用 rg[\s\S]*吞掉/)
+  assert.equal(searchHidErrors(ctx(), sh('grep -rn foo src 2>/dev/null')), false, '会退回的不提醒')
+  assert.equal(searchHidErrors(ctx(), sh('ls src 2>/dev/null')), false, '不是搜索的不管')
   // 长命令守卫不再管搜索
   assert.equal(longDeny(ctx(), sh('grep -rn foo .')), '')
   // 面板交给 Agent 搜的后台日志不按面板数据目录拦，接在管道后面的 rg 读的是前一段的输出，不算从项目根搜

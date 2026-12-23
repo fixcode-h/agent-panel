@@ -89,7 +89,8 @@ export function searchSpecPrompt(i: SpecPromptInput): string {
     '1. rg 默认递归，不写 `-r`（rg 的 -r 是把匹配换成别的文字，会改坏结果）',
     '2. 「或」写 `A|B`，不写 grep 的 `A\\|B`（rg 里那是找字面的 |）；几个词也可以 `-e A -e B`',
     '3. 按原文找、词里有 `( ) [ ] . * + ? $ ^ { }` 时加 `-F`；ID、键名要整词匹配加 `-w`',
-    '4. 不加 `2>/dev/null`、`2>$null`、`--no-messages`、`-ErrorAction SilentlyContinue`：路径写错会被吞掉，看起来像没搜到',
+    // 只差 2>/dev/null 一处的不退回（rules.ts 的 soft）：标题说了「不合规范的会被退回」，这里说清例外，不写做不到的话
+    `4. 不加 \`2>/dev/null\`、\`2>$null\`、\`--no-messages\`、\`-ErrorAction SilentlyContinue\`：路径写错会被吞掉，看起来像没搜到${i.enforced ? '（只差前两种的照跑，事后提醒）' : ''}`,
     '5. 命中多时先 `-l`（只列文件）或 `-c`（每个文件几处）看分布，再缩小起点看内容；接了 `| head` 就记住结果被截过',
     '6. 同一个词在同一范围里搜过、之后没改过那些文件，就用上次的结果，不重复搜',
     '',

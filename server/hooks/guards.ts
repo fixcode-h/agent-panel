@@ -14,7 +14,13 @@ import { pushes } from '../../shared/shell/risky.ts'
 import { gitRestores } from '../../shared/shell/subcommands.ts'
 import type { CommandVerdict } from '../../shared/command-rules/index.ts'
 import { isUeAutomationCommand, isUeBuildCommand } from '../../shared/test-steps.ts'
-import { checkSearchCommand, searchSpecDenyText, type Scope } from '../../shared/search-spec/index.ts'
+import {
+  checkSearchCommand,
+  searchSpecDenyText,
+  softOnly,
+  type Scope,
+  type SegViolation,
+} from '../../shared/search-spec/index.ts'
 import { searchExcludeOf } from '../../shared/search-exclude.ts'
 import { latestDiagnosis } from '../../shared/bug/diagnosis.ts'
 import { outOfPlan, cleaning, editScope, revOf } from '../../shared/bug/phase.ts'
@@ -194,22 +200,31 @@ function slowStep(c: GuardCtx, facts: HookFacts) {
   )
 }
 
-/**
- * 搜索规范（用户 2026-11-27 定：不按面板规范写的搜索全部直接退回，并告诉怎么写）：规范正文和检查规则在 shared/search-spec/，
- * 这里只按真实目录判断起点落在哪。以前的「全项目 grep -r 转后台」「rg -r 拦一下」都并进了规范的规则里
- */
-export function searchSpecDeny(c: GuardCtx, facts: HookFacts): string {
-  if (facts.tool?.kind !== 'shell') return ''
+/** 这条命令里不合搜索规范的地方：退回（searchSpecDeny）和事后提醒（searchHidErrors）按同一份判断 */
+function searchIssues(c: GuardCtx, facts: HookFacts): SegViolation[] {
+  if (facts.tool?.kind !== 'shell') return []
   const cmd = String(facts.tool.input.command ?? '')
   const root = c.project?.path || c.cwd
-  const v = checkSearchCommand(cmd, {
+  return checkSearchCommand(cmd, {
     cwd: c.cwd,
     excludes: searchExcludeOf(c.project ?? undefined),
     resolve: resolveSearchPath,
     scopeOf: (abs) => searchScope(abs, root),
   })
-  return v.length ? searchSpecDenyText(v) : ''
 }
+
+/**
+ * 搜索规范（用户 2026-11-27 定：不按面板规范写的搜索全部直接退回，并告诉怎么写）：规范正文和检查规则在 shared/search-spec/，
+ * 这里只按真实目录判断起点落在哪。以前的「全项目 grep -r 转后台」「rg -r 拦一下」都并进了规范的规则里
+ */
+export function searchSpecDeny(c: GuardCtx, facts: HookFacts): string {
+  const v = searchIssues(c, facts)
+  // 只差 2>/dev/null：为它退回一次就多一次请求，不值得；照跑，工具后提醒一句（tool-after-hints.ts 的 hideErrorsHint）
+  return v.length && !softOnly(v) ? searchSpecDenyText(v) : ''
+}
+
+/** 刚跑完的这条命令是上面放行的那种：搜索只差 2>/dev/null */
+export const searchHidErrors = (c: GuardCtx, facts: HookFacts): boolean => softOnly(searchIssues(c, facts))
 
 /** 按哪种系统算路径：默认是本机；危险命令守卫的单测用它在 Linux 上测 Windows 的路径 */
 export interface PathOs {
