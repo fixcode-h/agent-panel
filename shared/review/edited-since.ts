@@ -7,7 +7,7 @@ import type { TaskMessage } from '../schema.ts'
  * 只认真改文件的调用（kind 为 edit）和每轮记下的改动，光跑命令不算：测试、编译不改代码。
  * 不是 git 的项目里命令改了、没有留底的文件只列在卡片上，同样不算（ADR 0112）：
  * 它们多半是编译、测试的产物，算进来的话验收后跑一次测试又要重新评审。
- * 这一轮还没结束时，命令改的还没记进消息：收尾门禁另外看留底（server/tasks/merge/fresh-changes.ts 的 keptEditedSince）
+ * 这一轮还没结束时，命令改的还没记进消息：收尾门禁另外看快照或留底（server/tasks/merge/fresh-changes.ts 的 editedAfterAccept）
  */
 export function editedSince(messages: Pick<TaskMessage, 'role' | 'at' | 'tools' | 'turnChanges'>[], since: string) {
   return messages.some((m) => {

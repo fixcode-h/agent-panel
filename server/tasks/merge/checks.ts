@@ -6,7 +6,7 @@ import { fixBriefMissing } from '../../../shared/bug/fix-brief.ts'
 import { projectChanges } from '../../exec/file-events.ts'
 import { generatedFile, sinceReview } from '../../exec/review-since.ts'
 import { ownFiles } from '../../own-changes.ts'
-import { keptEditedSince } from './fresh-changes.ts'
+import { editedAfterAccept } from './fresh-changes.ts'
 import { type HandoffInput, handoffMissing, handoffTemplate } from '../../../shared/handoff.ts'
 import {
   reviewGate,
@@ -152,7 +152,7 @@ async function reviewCheck(ctx: MergeCtx, tk: Task, own: boolean, input: WrapInp
   if (
     tk.mergedAt &&
     !editedSince(tk.messages, tk.mergedAt) &&
-    !(await keptEditedSince(tk, await sc.taskDir(tk), tk.mergedAt))
+    !(await editedAfterAccept(tk, await sc.taskDir(tk), tk.mergedAt))
   )
     return { covered: '上次验收之后没再改过文件，不用再评审' }
   // 方案子对话只写用户逐字确认过的文档定稿：定稿本身就是用户审过的，不再要评审步骤（ADR 0095）

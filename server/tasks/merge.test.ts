@@ -23,13 +23,13 @@ import type { TasksScope } from './scope.ts'
 import { fakeEdit } from './store-test-kit.ts'
 
 // 下面这些模块（日志、附件等）加载时会读数据目录：必须在上面的工具包设好 AGENT_PANEL_DATA 之后再加载
-const { Task, TaskStep, PlanStep, TaskPlan, TestStep } = await import('../../shared/schema.ts')
+const { Task, TaskMessage, TaskStep, PlanStep, TaskPlan, TestStep } = await import('../../shared/schema.ts')
 const { createMerge } = await import('./merge/index.ts')
 const { createClaims } = await import('../claims.ts')
 const { integrateBranch } = await import('../exec/worktree-integrate.ts')
 const { gitHead, gitSnapshot } = await import('../exec/git.ts')
 const { forwardBuildResult } = await import('./build-results.ts')
-const { beginTurnChanges } = await import('../turn/changes.ts')
+const { beginTurnChanges, endTurnChanges } = await import('../turn/changes.ts')
 const { beginKeptTurn } = await import('../turn/keep/turn.ts')
 const { markReview } = await import('../turn/keep/since.ts')
 const { turnFilesHook } = await import('../hooks/turn-files.ts')
@@ -685,6 +685,95 @@ test('共用目录的子对话：这一轮里刚用命令改完文件、改动�
   await beginTurnChanges(reader.id, repo, [], false)
   const ok = await x.m.submitMerge(reader.id, '', tests, false, handoff)
   assert.equal(ok.ok, true, ok.info)
+})
+
+/** git 项目里还在一轮里的子对话：命令改的文件要到一轮结束才记进消息。own 是在自己的独立分支里，不然和父对话共用目录 */
+async function gitKid(own: boolean) {
+  const x = await setup({ steps: [], ...(!own && { worktree: undefined }) })
+  const { kid } = x
+  const dir = own ? x.wt.path : x.repo
+  ;(x.s as { taskDir: unknown }).taskDir = async (tk: TaskT) => (tk.id === kid.id ? dir : x.repo)
+  x.s.live.set(kid.id, { task: kid, rev: 0 } as never)
+  await beginTurnChanges(kid.id, dir, [], false)
+  return {
+    ...x,
+    kid,
+    dir,
+    sh: (command: string) => execSync(command, { cwd: dir }),
+    reviewed: async () => {
+      const now = { snapshot: await gitSnapshot(dir), snapshotHead: await gitHead(dir) }
+      const id = `kid/sub/r${kid.steps.length + 1}`
+      kid.steps.push(TaskStep.parse({ ...review(), id, startedAt: new Date().toISOString(), ...now }))
+    },
+    wrap: (skip: string[] = []) =>
+      x.m.submitMerge(
+        kid.id,
+        '',
+        tests,
+        false,
+        handoff,
+        skip.map((f) => ({ id: f, decision: 'skip' as const, reason: '只改了一行说明文字，没动代码' })),
+      ),
+    accept: () => x.m.finishChild(x.parent, kid.id),
+  }
+}
+
+for (const own of [true, false])
+  test(`git 项目${own ? '独立分支' : '共用目录'}：父对话收下以后，同一轮里只用命令又改了代码，照样要接着评审；没再改的不多拦`, async () => {
+    const x = await gitKid(own)
+    try {
+      x.sh('echo 1 > a.lua && echo 说明 > b.md')
+      await x.reviewed()
+      x.sh('echo 又补一句 >> b.md')
+      assert.match((await x.wrap()).info, /b\.md（\+1 -0）/)
+      assert.equal((await x.wrap(['b.md'])).ok, true)
+      assert.equal((await x.accept()).ok, true)
+      const same = await x.wrap()
+      assert.equal(same.ok, true, `收下时写明了不用再评的，不再问一遍：${same.info}`)
+      assert.equal((await x.accept()).ok, true)
+      x.sh('sed -i s/1/2/ a.lua')
+      const no = await x.wrap()
+      assert.equal(no.ok, false, '以前当成「上次验收之后没再改过」放行')
+      assert.match(no.info, /又改了 1 个文件.*a\.lua（\+1 -1）/)
+      await x.reviewed()
+      // 原来那份计划收下时已经做完了，看这部分的评审列在新的一份里
+      x.kid.plans = [plan()]
+      const ok = await x.wrap()
+      assert.equal(ok.ok, true, ok.info)
+      assert.equal((await x.accept()).ok, true)
+      // 暂存区坏了，拍不了快照：不能当成没再改过
+      const index = path.resolve(x.dir, git(x.dir, 'rev-parse', '--git-path', 'index').toString().trim())
+      const good = readFileSync(index)
+      writeFileSync(index, '坏的')
+      const unread = await x.wrap()
+      writeFileSync(index, good)
+      assert.equal(unread.ok, false)
+      assert.match(unread.info, /读不出上次评审之后改了哪些文件/)
+    } finally {
+      await x.cleanup()
+    }
+  })
+
+test('独立分支：请求收尾之后、父对话合并之前又改的不在那次合并里，下一轮再请求时要看这部分', async () => {
+  const x = await gitKid(true)
+  try {
+    x.sh('echo 1 > a.lua')
+    await x.reviewed()
+    assert.equal((await x.wrap()).ok, true)
+    x.sh('sed -i s/1/2/ a.lua')
+    const last = { id: 'm1', role: 'agent' as const, text: '已请父对话收尾', at: new Date().toISOString(), tools: [] }
+    assert.equal((await x.accept()).ok, true)
+    assert.equal(readText(path.join(x.repo, 'a.lua')), '1\n')
+    // 这一轮到这里才结束：改动记在最后那句回复上，它说得比合并早
+    x.kid.messages.push(TaskMessage.parse(last))
+    await endTurnChanges(x.kid.id, (c) => (x.kid.messages.at(-1)!.turnChanges = c))
+    await beginTurnChanges(x.kid.id, x.dir, [], false)
+    const no = await x.wrap()
+    assert.equal(no.ok, false, '以前看着像合回以后没再改过')
+    assert.match(no.info, /a\.lua（\+1 -1）/)
+  } finally {
+    await x.cleanup()
+  }
 })
 
 /** 不是 git 的共用目录里的子对话：改动按留底记，评审记下那一刻的标记（ADR 0112） */

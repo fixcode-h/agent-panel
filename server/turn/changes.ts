@@ -10,6 +10,7 @@ import {
   type PlacedFiles,
   type TreeSpan,
 } from '../exec/git.ts'
+import { t } from '../../shared/i18n.ts'
 import { log } from '../log.ts'
 import { closeTurn, namedSince, openTurn, peekTurn, splitOwned } from './owners.ts'
 import { queued, settled } from './queue.ts'
@@ -53,6 +54,11 @@ interface Track {
   at: number
   /** 这一轮开着还没收：存进任务时重启后要不要接上看它 */
   open: boolean
+  /**
+   * 父对话在这一轮里验收过：前面几段（spans 里的个数）已经收下了，之后的才是又改的。不落盘：
+   * 重启后没有它就从这一轮的开头算，多看一眼，不会漏
+   */
+  accepted?: number
   keep?: TrackKeep
 }
 
@@ -137,6 +143,7 @@ export function endTurnChanges(taskId: string, put: (changes: TurnChanges) => vo
     const first = tr.spans[0]?.from || from
     const spans = [...tr.spans, { from, to }].filter((s) => s.from && s.to && s.from !== s.to)
     tr.spans = []
+    tr.accepted = undefined
     tr.mark = Promise.resolve(to)
     tr.head = Promise.resolve(endHead)
     tr.at = Date.now()
@@ -162,9 +169,17 @@ export function endTurnChanges(taskId: string, put: (changes: TurnChanges) => vo
 /**
  * 这一轮到现在改了哪些文件（相对工作目录），不收这一轮：end_turn 记成做完前补上命令改的文件（验证门禁用，见 server/exec/turn-extra.ts）。
  * 和 endTurnChanges 同一个口径：去掉拉代码带进来的、同目录别的对话改的；起点、终点都不动。
- * 只看当前这一段（接着做的一轮从上一轮的终点算起），更早几段的改动由那几段的工具调用记录兜着
+ * 只看当前这一段（接着做的一轮从上一轮的终点算起），更早几段的改动由那几段的工具调用记录兜着。读不出来的当没有
  */
-export function peekTurnFiles(taskId: string): Promise<string[]> {
+export const peekTurnFiles = (taskId: string): Promise<string[]> => filesNow(taskId).catch(() => [])
+
+/**
+ * 父对话在这一轮里验收过的，验收之后到现在又改了哪些文件；没验收过的和 peekTurnFiles 一样从这一轮的开头算。
+ * 收尾门禁按它决定要不要再评：读不出来要抛错，不能当成没改过
+ */
+export const filesSinceAccept = (taskId: string): Promise<string[]> => filesNow(taskId, true)
+
+function filesNow(taskId: string, afterAccept = false): Promise<string[]> {
   const owner = peekTurn(taskId)
   return queued(taskId, async () => {
     const tr = tracks.get(taskId)
@@ -172,14 +187,36 @@ export function peekTurnFiles(taskId: string): Promise<string[]> {
     const from = await tr.mark
     const head = await tr.head
     const to = await snap(tr.dir, tr.ignore)
-    const spans = [...tr.spans, { from, to }].filter((s) => s.from && s.to && s.from !== s.to)
-    if (!from || !to || !spans.length) return []
-    const all = await spansNumstat(tr.dir, spans).catch(() => [])
+    if (!from || !to) throw new Error(t('读不出改动'))
+    const cut = afterAccept ? tr.spans.slice(tr.accepted ?? 0) : tr.spans
+    const spans = [...cut, { from, to }].filter((s) => s.from && s.to && s.from !== s.to)
+    if (!spans.length) return []
+    const all = await spansNumstat(tr.dir, spans)
     const endHead = await gitHead(tr.dir).catch(() => '')
-    const first = tr.spans[0]?.from || from
+    const first = cut[0]?.from || from
     const own = await dropSynced(tr.dir, all, { head, endHead, from: first, to, since: tr.at }).catch(() => all)
     const { kept } = owner ? splitOwned(own, namedSince(owner)) : { kept: own }
     return kept.map((f) => f.path)
+  })
+}
+
+/**
+ * 父对话验收了：从这一刻断开，之后「又改了什么」只看后面那一段（filesSinceAccept）。
+ * 子对话那一轮常常还没结束，命令改的要到一轮结束才记进消息，不断开就分不清是验收之前还是之后改的。
+ * 不在一轮里的不用管：下一轮开始时会重新拍起点
+ */
+export function cutTurnChanges(taskId: string) {
+  return queued(taskId, async () => {
+    const tr = tracks.get(taskId)
+    if (!tr?.open) return
+    const from = await tr.mark
+    const now = await snap(tr.dir, tr.ignore)
+    // 拍不出来就不断开：照整轮算，多看一眼，不会漏
+    if (!from || !now) return
+    if (from !== now) tr.spans.push({ from, to: now })
+    tr.mark = Promise.resolve(now)
+    tr.accepted = tr.spans.length
+    await persist(tr)
   })
 }
 

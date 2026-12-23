@@ -5,6 +5,7 @@ import { type ChildHold } from '../../../shared/task.ts'
 import { steerTask } from '../../exec/steering.ts'
 import { markChildWrapUp } from '../../../shared/plan/index.ts'
 import { log } from '../../log.ts'
+import { cutTurnChanges } from '../../turn/changes.ts'
 import { cutKept } from '../../turn/keep/ledger.ts'
 import { isolated } from '../helpers.ts'
 import type { IntegrateResult } from '../../exec/worktree-integrate.ts'
@@ -35,6 +36,8 @@ export async function childMerged(
     ...(opts.peer && { peer: opts.peer }),
     at: new Date().toISOString(),
   }
+  // 收下的是现在这个样子，先断开再告诉它：它收到后可能马上接着改。独立分支的看分支上还有什么没合回，用不着断开
+  if (entry && !isolated(entry.task)) await cutTurnChanges(childId)
   const steered = entry?.task.working ? await steerTask(entry.task, text, msg).catch(() => false) : false
   // 交给它要等 CLI 收下，等的时候卡住的那一轮可能被放弃、换了一份：记在现在的那份上，不然合回了却没标记
   const saving = sc.store.edit(childId, (tk) => {
