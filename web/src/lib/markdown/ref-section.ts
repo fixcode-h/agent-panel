@@ -56,3 +56,26 @@ export function refSections(html: string, open: boolean) {
   }
   return html
 }
+
+/** 这一块开头就是这一节的标题：返回它是几级（加粗段落当成四级），不是就返回 0 */
+function sectionLevel(html: string) {
+  const m = new RegExp(HEAD.source).exec(html)
+  return m?.index === 0 && TITLES.has(norm(m[2] ?? m[3] ?? '')) ? Number(m[1] ?? 4) : 0
+}
+
+/**
+ * 正在写的回复按块画（live-blocks.ts）时用：这一节的标题和它下面的几块合成一块再包，前后的块原样返回。
+ * 只认单独成块的标题
+ */
+export function refSectionBlocks(blocks: string[], open: boolean) {
+  for (let i = 0; i < blocks.length; i++) {
+    const level = sectionLevel(blocks[i])
+    if (!level) continue
+    const next = blocks.findIndex((b, k) => k > i && new RegExp(`^<h[1-${level}]>`).test(b))
+    const end = next < 0 ? blocks.length : next
+    const section = blocks.slice(i, end).join('')
+    const wrapped = refSections(section, open)
+    if (wrapped !== section) return [...blocks.slice(0, i), wrapped, ...blocks.slice(end)]
+  }
+  return blocks
+}

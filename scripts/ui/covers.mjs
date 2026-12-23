@@ -155,6 +155,8 @@ export const UI_SHARD_COVERS = {
     'server/page-events.ts',
     'server/tasks/push/',
   ],
+  // 回复边写边显示：选中的文字、点过的折行留得住，写完后和重新打开的一样
+  '02p-live-reply': ['web/src/lib/markdown/live-blocks.ts', 'web/src/lib/markdown/paint.ts'],
   // 诊断报告「等你复现」的取证：放到工作区 / 还原、面板自己取日志、自动采集的环境
   '02g-bug-evidence': [
     'web/src/components/tasks/DiagnosisEvidence.tsx',

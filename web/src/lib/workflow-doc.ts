@@ -1,4 +1,4 @@
-import { marked } from 'marked'
+import { Lexer, marked, Parser, type Token, type TokensList } from 'marked'
 import { mathExtensions } from './md-math'
 
 // 数学公式：先出带原文的占位，渲染组件再懒加载 KaTeX 换成公式（md-math.ts）
@@ -256,7 +256,7 @@ renderer.code = ({ text, lang }) => {
     if (diff) return diff
   }
   let body = escape(text)
-  // 流式输出时每 200ms 整段重新渲染，高亮先跳过；这段输出完再高亮一次，最终效果不变
+  // 流式输出时没写完的那块每 200ms 重画一次，高亮先跳过；回复写完再高亮一次，最终效果不变
   const ready = liveRender ? null : hljs
   try {
     if (ready && name && ready.getLanguage(name))
@@ -284,9 +284,28 @@ renderer.code = ({ text, lang }) => {
   return `<div class="md-code" data-lines="${lines.count}">${codeBar(name || 'text', lines.count)}${pre}</div>`
 }
 
+const MD_OPTIONS = { renderer, async: false, gfm: true, breaks: true } as const
+
 /** 同一套渲染器解析一段 Markdown（文档块里嵌套调用也走它） */
-const parseMd = (doc: string) =>
-  marked.parse(widenDocFences(doc), { renderer, async: false, gfm: true, breaks: true }) as string
+const parseMd = (doc: string) => marked.parse(widenDocFences(doc), MD_OPTIONS) as string
+
+/**
+ * 只切成顶层块、不画，和 parseMd 同一套规则。流式输出按块增量画用（markdown/live-blocks.ts）。
+ * links 是前面的块里已经定义过的引用式链接，后面的块才认得
+ */
+export function lexBlocks(src: string, links: TokensList['links']) {
+  // Lexer 会往选项里补东西，每次给一份新的
+  const lexer = new Lexer({ ...marked.defaults, ...MD_OPTIONS })
+  Object.assign(lexer.tokens.links, links)
+  return lexer.lex(src)
+}
+
+/** 画流式输出中的几块（lexBlocks 切出来的），和 renderDoc 的 live 一个样子 */
+export const renderLiveBlocks = (tokens: Token[], teamNames: Set<string>) =>
+  withMentions(
+    asLive(true, () => Parser.parse(tokens, { ...marked.defaults, ...MD_OPTIONS })),
+    teamNames,
+  )
 
 /**
  * 渲染结果缓存。组件里的 useMemo 挡不住这些：切走再切回、blocks 重算、长对话滚回去重新挂载，
@@ -342,16 +361,24 @@ export function renderDoc(doc: string, teamNames: Set<string>, live = false) {
   return html
 }
 
-function renderUncached(doc: string, teamNames: Set<string>, live: boolean) {
+const renderUncached = (doc: string, teamNames: Set<string>, live: boolean) =>
+  withMentions(
+    asLive(live, () => parseMd(doc)),
+    teamNames,
+  )
+
+function asLive(live: boolean, render: () => string) {
   liveRender = live
-  let html: string
   try {
-    html = parseMd(doc)
+    return render()
   } finally {
     // 解析抛错时也要恢复，不能让后面的渲染一直以为在流式输出
     liveRender = false
   }
-  // 只替换标签之外的文本里的 @提及；代码块和行内代码里的 @ 原样保留
+}
+
+/** 只替换标签之外的文本里的 @提及；代码块和行内代码里的 @ 原样保留 */
+function withMentions(html: string, teamNames: Set<string>) {
   return html.replace(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>)|[^<]+(?=<|$)|<[^>]*>/g, (part, code) =>
     code || part.startsWith('<') ? part : mention(part, teamNames),
   )
