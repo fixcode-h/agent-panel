@@ -9,6 +9,8 @@ import type { ApiConfig } from '../accounts.ts'
 import type { Settings } from '../settings-schema.ts'
 
 const MASK = '••••'
+/** 露末几位 */
+const TAIL = 4
 
 /** 是遮过的，不是原文 */
 export const isMasked = (v: string) => v.startsWith(MASK)
@@ -21,12 +23,14 @@ export function maskSecret(v: string): string {
   const s = v.trim()
   if (!s || isMasked(s)) return s
   // 太短的露四位就等于露了一半
-  return MASK + (s.length > 8 ? s.slice(-4) : '')
+  return MASK + (s.length > 8 ? s.slice(-TAIL) : '')
 }
 
 type WithSecrets = Pick<Settings, 'apis' | 'clis'>
-/** 密钥在哪：哪个 API，或者哪个 CLI 的哪个环境变量 */
-export type SecretAt = { api: Pick<ApiConfig, 'id' | 'name' | 'baseUrl'> } | { cli: string; key: string }
+type EnvVar = { key: string; value: string }
+/** 密钥在哪：哪个 API，或者哪个 CLI 的哪个环境变量（env 是一起交上来的那几个，认改名要用） */
+export type SecretAt =
+  { api: Pick<ApiConfig, 'id' | 'name' | 'baseUrl'> } | { cli: string; key: string; env: readonly EnvVar[] }
 
 /** 把每一处可能是密钥的值过一遍 fn，返回新的一份 */
 export function mapSecrets<T extends WithSecrets>(s: T, fn: (value: string, at: SecretAt) => string): T {
@@ -36,15 +40,32 @@ export function mapSecrets<T extends WithSecrets>(s: T, fn: (value: string, at: 
     clis: Object.fromEntries(
       Object.entries(s.clis).map(([cli, c]) => [
         cli,
-        { ...c, env: c.env.map((e) => ({ ...e, value: fn(e.value, { cli, key: e.key }) })) },
+        { ...c, env: c.env.map((e) => ({ ...e, value: fn(e.value, { cli, key: e.key, env: c.env }) })) },
       ]),
     ),
   }
 }
 
-/** 遮过的 value 在 known 里对应哪个值：API 按 id；环境变量按名字，改了名字的按末四位在同一个 CLI 里找 */
+/**
+ * 遮过的 value 在 known 里对应哪个值：API 按 id；环境变量按名字，名字对上了末四位却不一样的有两种：
+ * 别的变量改名、对调过来的（它原来那个名字上已经不是这一把）用那一把；别处刚换过、这一页还是旧的，以存着的为准
+ */
 export function knownSecret(known: WithSecrets, value: string, at: SecretAt): string | undefined {
+  // 圆点后面多出来的是用户接着敲的，不是遮过的样子：当成没改会悄悄丢掉他敲的
+  if (maskedTail(value).length > TAIL) return undefined
   if ('api' in at) return known.apis.find((x) => x.id === at.api.id)?.apiKey
   const env = known.clis[at.cli]?.env ?? []
-  return (env.find((e) => e.key === at.key) ?? env.find((e) => maskSecret(e.value) === value))?.value
+  const same = env.find((e) => e.key === at.key)
+  if (same && maskSecret(same.value) === value) return same.value
+  const alike = env.filter((e) => maskSecret(e.value) === value)
+  const moved = alike.find((e) => !at.env.some((x) => x.key === e.key && x.value === value))
+  return (moved ?? same ?? alike[0])?.value
 }
+
+/** 存着密钥的框里，敲到多长就当成换新的（多半是粘贴的） */
+const REPLACE_MIN = 8
+/**
+ * 存着密钥的框里敲的字算不算「换成新的」：设置停手就存，敲一个字又删掉，原来那把就没了，网页上也没有原文能改回去。
+ * 所以短的先不算，等离开输入框（left）再说
+ */
+export const replacesSecret = (typed: string, left = false) => typed.trim().length >= (left ? 1 : REPLACE_MIN)

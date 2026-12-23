@@ -177,6 +177,47 @@ test('密钥只回末四位：改别的项、整份存回去、改名都不丢�
   assert.deepEqual(onDisk(), before)
 })
 
+test('环境变量的密钥跟着末四位走：改名、对调之后存的就是页面上显示的那把；别的标签页刚换过的不改回去', async () => {
+  const [one, two, three] = ['env-secret-for-test-1111', 'env-secret-for-test-2222', 'env-secret-for-test-3333']
+  const save = async (env: { key: string; value: string }[]) => {
+    const r = await send('PATCH', { clis: { codex: { env } } })
+    return { status: r.status, raw: (onDisk() as Settings).clis.codex.env.map((e) => [e.key, e.value]) }
+  }
+  const start = [
+    { key: 'A_TOKEN', value: one },
+    { key: 'B_TOKEN', value: two },
+  ]
+  await save(start)
+  // 删掉 B、把 A 改名成 B：名字和存着的 B 一样，但页面上写的是 A 那把
+  assert.deepEqual((await save([{ key: 'B_TOKEN', value: '••••1111' }])).raw, [['B_TOKEN', one]])
+  await save(start)
+  const swapped = [
+    { key: 'A_TOKEN', value: '••••2222' },
+    { key: 'B_TOKEN', value: '••••1111' },
+  ]
+  assert.deepEqual((await save(swapped)).raw, [
+    ['A_TOKEN', two],
+    ['B_TOKEN', one],
+  ])
+  // 两个变量本来是同一把，别的标签页换掉了 A；这一页手上还是旧的，改别的行时不能把 A 改回去
+  await save([
+    { key: 'A_TOKEN', value: three },
+    { key: 'B_TOKEN', value: one },
+  ])
+  const stale = [
+    { key: 'A_TOKEN', value: '••••1111' },
+    { key: 'B_TOKEN', value: '••••1111' },
+    { key: 'NO_PROXY', value: 'localhost' },
+  ]
+  assert.deepEqual((await save(stale)).raw, [
+    ['A_TOKEN', three],
+    ['B_TOKEN', one],
+    ['NO_PROXY', 'localhost'],
+  ])
+  // 在圆点后面接着敲：既不是原来那把也不是新的，不能悄悄当成没改
+  assert.equal((await save([{ key: 'B_TOKEN', value: '••••1111-more' }])).status, 400)
+})
+
 test('识别到的 API 也只给末四位：存进来时换成本机配置里的原文，还没存就能拿来测试连接', async () => {
   const { accountsApi } = await import('../accounts.ts')
   const key = 'detected-key-for-test-5b2e'

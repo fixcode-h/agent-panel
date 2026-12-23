@@ -11,7 +11,8 @@
   - 接口是 `PATCH /settings`，合并规则（对象按键逐层合并、数组和单个值整个替换、`null` 去掉这个键）写在 `shared/setting-fields/patch.ts`，前后端共用这一份的 `mergePatch` / `diffPatch`。服务端在 `server/routes/settings.ts` 拿最新的一份合并、按整份校验、落盘；同时来的几次靠 `server/settings.ts` 的 `updateSettings` 一个接一个算。整份提交的 `PUT /settings` 只留给更新前就开着的页面和测试脚本，照样按合并存。
   - 页面上一律用 `useData().patchSettings(改动)`（`web/src/lib/data-load/settings.ts`）：同一页的几次改动排队发；存好后服务端发「设置变了」（`shared/live/changed.ts` 的 `settings`），别的标签页重新取，取的时候自己有改动在路上就等它落定，不会退回旧值。
   - 设置页的草稿怎么跟着变在 `draft-sync.ts`：自动保存交「上次存好的草稿」和「现在的草稿」的差；别处改的、这里没动过的项跟着变，正在改的留着，保存时覆盖过去。Agent 顺序存的是用户拖过的那份（没拖过是空的），排给人看时才按启停展开。
-  - 密钥只给页面末四位（2026-12-23）：API 的密钥、CLI 环境变量里像密钥的值（按变量名或内容认，代理地址、上限这些照常给原文），`GET` / `PATCH /settings` 和「识别到的 API」一律返回 `••••1234`。存的时候原样交回来就是没改，服务端按 API id、变量名换回存着的原文；对不上的（抄了别处遮过的一串）报错让用户重新填，不把圆点存进去；填新的就换，清空就是清空。格式和对应关系在 `shared/setting-fields/secrets.ts`，哪些变量要遮、换回原文、测试连接用哪把在 `server/secrets/settings.ts`。以后加新的密钥字段，在 `mapSecrets` 里加一处就全覆盖。
+  - 密钥只给页面末四位（2026-12-23）：API 的密钥、CLI 环境变量里像密钥的值（按变量名或内容认，代理地址、上限这些照常给原文），`GET` / `PATCH /settings` 和「识别到的 API」一律返回 `••••1234`。存的时候原样交回来就是没改，服务端按 API id、变量名换回存着的原文（变量改名、对调的按末四位认，页面上显示的是哪把就存哪把）；对不上的（抄了别处遮过的一串）报错让用户重新填，不把圆点存进去；填新的就换，清空就是清空。格式和对应关系在 `shared/setting-fields/secrets.ts`，哪些变量要遮、换回原文、测试连接用哪把在 `server/secrets/settings.ts`。以后加新的密钥字段，在 `mapSecrets` 里加一处就全覆盖。
+    - 存着密钥的框里敲几个字又删掉不算改（`ApiKeyField`、`replacesSecret`）：设置停手就存，当时就交出去的话原来那把没了，页面上也没有原文能改回去。粘贴的、敲够长的马上算，短的等离开输入框。
     - 页面上判断填没填照常看这个字段；要用密钥的事（测试连接、读模型、测速、查余额）把整条 API 交给服务端，由它换成存着的那把。
     - 刚在设置窗口里填的那把，窗口关掉前照样显示原文（`draft-sync.ts` 的 `keepTyped`）：换成遮过的话，自动保存一回来输入框就变了，后面敲的字会接在圆点后面。
     - 服务端自己（起 CLI、插件用开放模块 `server/settings.ts` 的 `getSettings()`）拿到的仍是原文。导出本来就不带密钥（`server/data.ts` 的 `withoutSecrets`），读的是文件，不受影响。
