@@ -8,14 +8,20 @@ import { pageEventsApi, pageOpen, signalPages } from './page-events.ts'
 import { openPage } from './tasks/push/test-kit.ts'
 
 const app = pageEventsApi()
-const open = () => openPage((path, init) => app.request(path.slice(4), init))
+const open = (ua = 'pc') =>
+  openPage((path, init) =>
+    app.request(path.slice(4), { ...init, headers: { ...(init?.headers as object), 'user-agent': ua } }),
+  )
 
-test('开到第 5 个页面：所有页面都收到让出信号，写明刚连上的那个留着；没到时不发', async () => {
+test('同一个浏览器开到第 5 个页面：它的页面都收到让出信号，写明刚连上的那个留着；没到时、别的浏览器打开时不发', async () => {
   const pages = []
   for (let i = 0; i < 4; i++) pages.push(await open())
-  assert.equal(await pages[0].next('yield', 50), null, '4 个页面时不发')
+  const phone = await open('phone')
+  assert.equal(await pages[0].next('yield', 50), null, '电脑 4 个加手机 1 个时不发')
   const last = await open()
   for (const p of [...pages, last]) assert.deepEqual((await p.next('yield'))?.data, { type: 'yield', keep: last.conn })
+  assert.equal(await phone.next('yield', 50), null)
+  await phone.close()
   // 后台的让出以后再开新的，数的是还连着的
   for (const p of pages) await p.close()
   const again = await open()

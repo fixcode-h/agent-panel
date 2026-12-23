@@ -45,7 +45,7 @@ export type PageSignal =
   /** 某一类数据变了，页面里用到的地方重新取（shared/live/changed.ts）；不带数据本身 */
   | ChangedSignal
   /**
-   * 开着的页面太多了，在后台的让出连接、切回前台再连（web/src/lib/live/page-stream.ts）。
+   * 这个浏览器开着的页面太多了，在后台的让出连接、切回前台再连（web/src/lib/live/page-stream.ts）。
    * keep 是刚连上的那个：就算它也在后台也留着，托盘切页面、系统通知总得有一个页面收得到
    */
   | { type: 'yield'; keep: string }
@@ -54,15 +54,18 @@ interface Page {
   push: (s: PageSignal) => void
   /** 写到连接上，页面收下了才返回；数据在返回之前就序列化好 */
   send: (event: string, data: unknown) => Promise<void>
+  /** 哪个浏览器（User-Agent）：连接上限是每个浏览器各算各的，让出连接也按浏览器来 */
+  browser: string
 }
 /** 每条连接一个 id（连上时随 hello 发给页面）：插件、对话推送按它只推给登记过的页面，连接断了按它清掉登记 */
 const pages = new Map<string, Page>() // 模块状态：会话，跟着进程或连接一起没
 const closers = new Set<(conn: string) => void>() // 模块状态：会话，订阅方自己撤
 
 /**
- * 开着的页面到这个数就让后台的让出连接。一个页面只开这一条 SSE（对话的实时推送也在上面，server/tasks/push/），
+ * 同一个浏览器开着的页面到这个数就让后台的让出连接。一个页面只开这一条 SSE（对话的实时推送也在上面，server/tasks/push/），
  * 但浏览器对同一地址最多 6 条 HTTP/1.1 连接、所有标签页共用：开到第 6 个标签页，普通请求就全在排队，整个面板卡死。
- * 留一条给普通请求。服务端分不出哪些页面在同一个浏览器里，按总数算：多让几个后台页面没有坏处，切回去就连上
+ * 留一条给普通请求。按 User-Agent 分浏览器：电脑上开着几个后台标签页时手机再打开面板，不能让电脑那几个全让出去，
+ * 否则电脑上就收不到系统通知了。两台电脑用同一版浏览器时会算到一起，多让几个后台页面，切回去就连上
  */
 const PAGES_FULL = 5
 /**
@@ -152,7 +155,8 @@ export const pageEventsApi = () =>
           }
         }
       }
-      pages.set(conn, { push, send })
+      const browser = c.req.header('user-agent') ?? ''
+      pages.set(conn, { push, send, browser })
       stream.onAbort(() => {
         closed = true
         stop()
@@ -160,7 +164,8 @@ export const pageEventsApi = () =>
       })
       // 连接 id 随 hello 发给页面：EventSource 断线重连会拿到新 id，页面据此重新订阅
       await stream.writeSSE({ event: 'hello', data: JSON.stringify({ conn }) })
-      if (pages.size >= PAGES_FULL) signalPages({ type: 'yield', keep: conn })
+      const same = [...pages].filter(([, p]) => p.browser === browser).map(([id]) => id)
+      if (same.length >= PAGES_FULL) signalPages({ type: 'yield', keep: conn }, same)
       detach = await Promise.all(feeds.map((f) => f(send)))
       // 推送源接上之前页面就关了：onAbort 已经跑过，这里补上收尾
       if (closed) stop()
