@@ -154,6 +154,11 @@ export const RunSkills = z.object({
   subdir: z.string().default(''),
   args: z.array(z.string()).default([]),
   rpc: z.object({ method: z.string(), params: z.unknown() }).optional(),
+  /**
+   * CLI 把收到的技能列进自己的系统提示词（Pi 的 <skills>）：用户点名的技能每句话不一样，交给它系统提示词就跟着变、
+   * 缓存整段重算。true 时点名的不交给 CLI，只在这一轮的消息里写明 SKILL.md 在哪、让它去读
+   */
+  inSystemPrompt: z.boolean().default(false),
 })
 export type RunSkills = z.infer<typeof RunSkills>
 
@@ -570,6 +575,12 @@ export const CliSpec = z.object({
    * 而模型的原生思考主要跟系统提示词走，语言规则放在那里才稳
    */
   systemPromptMod: z.boolean().default(false),
+  /**
+   * 会话的系统提示词定死在第一轮：续接时传新的也不生效，要到压缩后才换（Codex 的 developerInstructions，0.179.0 实测）。
+   * true 时面板按段记指纹，续接时把变了的那几段补进这一轮的消息（shared/prompt/system-sections.ts）。
+   * 不写表示每次启动都按新传的来（Claude Code 靠 --system-prompt-snapshot off，Pi 1.11.0 实测本来就是）
+   */
+  systemPromptPinned: z.boolean().default(false),
   features: z
     .object({
       /** 执行中能插话 */
@@ -943,6 +954,7 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
     systemPromptFlag: !!spec.systemPromptFlag,
     systemPromptFileFlag: spec.systemPromptFileFlag,
     systemPromptMod: spec.systemPromptMod,
+    systemPromptPinned: spec.systemPromptPinned || undefined,
     buildArgs: (o) => {
       // 常驻协议和一次性执行的参数不一样（不能再带 -p / --output-format）
       const rules = spec.protocol === 'rpc' ? (spec.rpcArgs ?? spec.args) : spec.args

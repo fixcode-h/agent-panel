@@ -7,6 +7,8 @@ import type { TurnInfo } from './turn-info.ts'
 export interface RealContext {
   task: Task
   agents: Agent[]
+  /** 现在存着的角色（agents 是这一轮开始时取的）：保活的进程等下一句时用它看角色改没改（rules-watch.ts） */
+  latestAgents?: () => Promise<Agent[]>
   workflows: Workflow[]
   workflow?: Workflow
   project: Project

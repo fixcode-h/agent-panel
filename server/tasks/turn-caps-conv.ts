@@ -5,6 +5,7 @@ import type { TasksScope } from './scope.ts'
 import type { RunVerdict } from '../../shared/bug/run-asks.ts'
 import type { RealContext } from '../exec/real-context.ts'
 import { randomUUID } from 'node:crypto'
+import { withProjectParams } from '../../shared/builtin/core.ts'
 import { afterIds, waitingAfter } from '../../shared/children/after.ts'
 import { afterTurnCleanup } from './bug-cleanup.ts'
 import { afterTurnProbe } from './bug-probe.ts'
@@ -65,6 +66,10 @@ export interface TurnCapsCtx {
 export async function conversationCaps(c: TurnCapsCtx) {
   const { sc, entry, task, project, found, agents, coordinatorRole, spawnChild } = c
   return {
+    latestAgents: async () => {
+      const now = task.projectId ? await sc.deps.projects.get(task.projectId) : undefined
+      return withProjectParams(await sc.deps.agents.list(), now ?? found ?? undefined)
+    },
     // 子对话这一轮真结束的地方收口父对话计划里等它的步骤（进程保活等下一句时 run 不返回，等不到收尾）
     // 顶层对话：计划没做完、也没在等结果就收尾时，面板推它接着做；动了手却没列计划，推它先列计划（见 nudgePlan）。
     // 判断做完没有只看计划，不看回复里的字眼（用户 2026-11-02 定）。Chat 页没动手的那一轮不推

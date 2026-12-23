@@ -13,8 +13,10 @@ export interface Waiter {
   deliver: (msg: TaskMessage, placed?: Attachment[], recorded?: boolean) => void
   /** 用户离开了：结束等待 */
   cancel: () => void
-  /** 输入框里的 CLI/模型/强度还是启动这个进程时的那一套 */
+  /** 输入框里的 CLI/模型/强度还是启动这个进程时的那一套，规则也没变（见 recheck） */
   current: () => boolean
+  /** 交消息之前按现在的角色、全局说明核对一遍，对不上时 current 返回 false（rules-watch.ts）；没有进程在等的不用核对 */
+  recheck?: (text: string) => Promise<void>
 }
 
 const waiters = new Map<string, Set<Waiter>>() // 模块状态：会话，跟着进程或连接一起没

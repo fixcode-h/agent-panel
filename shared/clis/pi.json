@@ -791,7 +791,8 @@
     "docsMode": "first"
   },
   "runSkills": {
-    "args": ["--skill", "{dir}"]
+    "args": ["--skill", "{dir}"],
+    "inSystemPrompt": true
   },
   "skills": {
     "user": ["${PI_CODING_AGENT_DIR:-~/.pi/agent}/skills", "~/.agents/skills"],
