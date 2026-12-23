@@ -240,7 +240,7 @@ export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, t
   useEscape(reportCover, () => setReportCover(false), true)
 
   // 消息流要画的段：待认领、分段、限长、最新一轮和正在输出的一轮（view/use-task-blocks.ts）
-  const { blocks, hidden, latestTurn, liveTurn, endTurn, shownBlocks, jumpToTurn } = useTaskBlocks({
+  const { blocks, hidden, latestTurn, liveTurn, endTurn, changesTurn, shownBlocks, jumpToTurn } = useTaskBlocks({
     task,
     pendingMsgs: act.pendingMsgs,
     working,
@@ -683,6 +683,7 @@ export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, t
                             latestTurn,
                             liveTurn,
                             endTurn,
+                            changesTurn,
                             teamNames,
                             fallback: byCli ? chatRun : undefined,
                             firstUser: task.messages.find((m) => m.role === 'user')?.id,
