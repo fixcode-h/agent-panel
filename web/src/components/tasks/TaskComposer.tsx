@@ -108,7 +108,8 @@ export function TaskComposer({
       : fixed
         ? `new:project:${fixed.id}`
         : 'new:agent'
-  const [prompt, setPrompt] = useDraft(draftKey)
+  const editor = useRef<RichInputHandle>(null)
+  const [prompt, setPrompt] = useDraft(draftKey, editor)
   // 「+」里引入工作流：只有项目里、用的角色能启动工作流时才有这一项；选中的插成输入框里的一张工作流卡片
   const canFlow = !standalone && !!project && canStartFlow(agents, agentId)
   const [busy, setBusy] = useState(false)
@@ -132,7 +133,6 @@ export function TaskComposer({
   }
   // 费用算不算得出来看这一轮实际用的 CLI 和模型（用角色时没手选的跟随角色，useChatRun 已经算好）
   const costRun = chatRun
-  const editor = useRef<RichInputHandle>(null)
   const files = useAttachments(draftKey)
   // 首页点了示例：换掉输入框里的内容并把光标放进去，用户改两句就能发
   useEffect(() => {

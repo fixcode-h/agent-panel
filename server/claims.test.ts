@@ -168,6 +168,11 @@ test('换人接手转给接手的，删除 / 归档放掉（父对话整组丢�
     ownP4Files(c, kid('A2', { changes: [{ path: './src/new.ts', add: 1, del: 0 }] }), (p) => p === 'src/dir').sort(),
     ['src/a.ts', 'src/dir/...', 'src/dir/x.ts', 'src/new.ts'],
   )
+  // 给它的是 p4 参数的写法：名字里的 @ # 要转义
+  assert.deepEqual(
+    ownP4Files(createClaims(), kid('A2', { changes: [{ path: 'x@1#2.ts', add: 1, del: 0 }] }), () => false),
+    ['x%401%232.ts'],
+  )
   forgetClaims(c, { id: 'A2', parentTaskId: 'root' })
   assert.deepEqual(owners(c), [])
   c.hold('root', { taskId: 'B', title: 'B' }, ['b.ts'])

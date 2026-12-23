@@ -275,7 +275,7 @@ async function save(
     )
     ctx.changed()
     return {
-      text: `用户已保存：${saved.tool!.id}「${saved.tool!.name}」存成${scope === 'project' ? '项目工具（跟仓库走，大家共用）' : '全局工具（只在这台电脑）'}，v${saved.tool!.version}，文件 ${saved.file}。之后的对话里它会作为工具 ${directName(saved.tool!.id)} 直接出现在工具清单里（这一轮还没有，现在要跑就用 custom_tool action=run id=${saved.tool!.id}）。用一两句告诉用户就行。`,
+      text: `用户已保存：${saved.tool!.id}「${saved.tool!.name}」存成${scope === 'project' ? '项目工具（跟仓库走，大家共用）' : '全局工具（只在这台电脑）'}，v${saved.tool!.version}，文件 ${saved.file}。之后的对话里它会作为工具 ${directName(saved.tool!.id)} 直接出现在工具清单里（这一轮还没有，现在要跑就用 custom_tool action=run id=${saved.tool!.id}）。用一两句告诉用户就行。${saved.untracked ? `另外把这句原样告诉用户：${saved.untracked}` : ''}`,
     }
   } catch (e) {
     return fail(`保存失败：${(e as Error).message}`)

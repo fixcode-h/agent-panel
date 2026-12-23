@@ -15,7 +15,7 @@ import {
 import { lessonSuggestions } from '../../shared/knowledge/lifecycle.ts'
 import type { Agent, Project } from '../../shared/schema.ts'
 import { missingPaths, readKnowledgeHits } from '../knowledge-hits.ts'
-import { writeTracked } from '../project-data/index.ts'
+import { untrackedText, writeTracked } from '../project-data/index.ts'
 import type { ProjectLessonApi } from '../projects/lesson-routes.ts'
 import { enqueueWrite, loadProjectLessons } from '../projects/lessons.ts'
 import { dropSkillLesson, listKnowledgeSkills, writeKnowledgeSkill } from './skills.ts'
@@ -27,6 +27,8 @@ interface Deps {
 
 /** 只写项目根目录的 AGENTS.md（2026-11-28 用户定）：不碰全局的、不写 CLAUDE.md */
 const agentsFileOf = (p: Project) => (p.path ? path.join(p.path, AGENTS_FILE) : '')
+/** 做成了、只是有一件要用户补的（没记进 P4）：接在后面一起说 */
+const withNote = (info: string, note = '') => (note ? t('{info}。{note}', { info, note }) : info)
 const readText = (file: string) => (file ? readFile(file, 'utf8').catch(() => '') : Promise.resolve(''))
 
 /**
@@ -79,7 +81,8 @@ export function destinationRoutes(app: Hono, lessons: ProjectLessonApi, deps: De
     const r = await lessons.mutate(x.p.id, (ls) =>
       promoteLessons(ls, body.data.lessons, { kind: 'skill', ref: saved.name, at }, hits),
     )
-    return c.json(r.ok ? { ...r, info: t('已写入技能 {name}（{file}）', { name: saved.name, file: saved.file }) } : r)
+    const info = t('已写入技能 {name}（{file}）', { name: saved.name, file: saved.file })
+    return c.json(r.ok ? { ...r, info: withNote(info, saved.untracked) } : r)
   })
 
   app.post('/projects/:id/knowledge/agents-preview', async (c) => {
@@ -103,6 +106,7 @@ export function destinationRoutes(app: Hono, lessons: ProjectLessonApi, deps: De
     if (!body.success) return c.json({ ok: false, info: t('请求格式不对') })
     const picked = pickLessons(x.lessons, body.data.lessonIds)
     if (typeof picked === 'string') return c.json({ ok: false, info: picked })
+    let untracked = ''
     const wrote = await enqueueWrite(file, async () => {
       const pv = agentsPreviewOf(AGENTS_FILE, await readText(file), picked)
       if (pv.over)
@@ -110,7 +114,7 @@ export function destinationRoutes(app: Hono, lessons: ProjectLessonApi, deps: De
           n: pv.rules,
           c: pv.chars,
         })
-      await writeTracked(file, pv.after)
+      untracked = untrackedText(await writeTracked(file, pv.after))
       return ''
     })
     if (wrote) return c.json({ ok: false, info: wrote })
@@ -119,7 +123,8 @@ export function destinationRoutes(app: Hono, lessons: ProjectLessonApi, deps: De
     const r = await lessons.mutate(x.p.id, (ls) =>
       promoteLessons(ls, body.data.lessonIds, { kind: 'agents', ref: AGENTS_FILE, at }, hits),
     )
-    return c.json(r.ok ? { ...r, info: t('已写进项目根目录的 AGENTS.md（{n} 条）', { n: picked.length }) } : r)
+    const info = t('已写进项目根目录的 AGENTS.md（{n} 条）', { n: picked.length })
+    return c.json(r.ok ? { ...r, info: withNote(info, untracked) } : r)
   })
 
   app.post('/projects/:id/knowledge/restore', async (c) => {

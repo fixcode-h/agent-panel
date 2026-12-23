@@ -1,8 +1,10 @@
 // P4 改文件前后的签出规则（server/vcs/p4-plan.ts）：钩子、UE 保存、表格保存共用。用例从 UE 插件的 p4-checkout.test.ts 搬来
 import assert from 'node:assert/strict'
+import { rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { P4Run } from '../p4-split.ts'
+import { p4Runner, type P4Run } from '../p4-split.ts'
+import { fakeP4Workspace, noFakeP4 } from './fixtures/fake-p4.ts'
 import { p4Open, p4WritePlan } from './p4-plan.ts'
 
 const root = path.resolve('/proj')
@@ -89,4 +91,79 @@ test('p4Open：已打开、被忽略不算错；被锁住原样返回', async ()
   const locked: P4Run = async () => ({ ok: false, out: '', err: "x - can't edit exclusive file already opened" })
   assert.match((await p4Open(locked, 'edit', [f('A.uasset')])) ?? '', /exclusive/)
   assert.equal(await p4Open(locked, 'edit', []), undefined)
+})
+
+test(
+  '标着删除又有新内容的改记成改动、留在原变更列表：删掉又建同名、改名后又建原名（新名字变成单纯新增）',
+  { skip: noFakeP4 },
+  async () => {
+    const ws = fakeP4Workspace()
+    const run = p4Runner(ws.root)
+    ws.inDepot('del.txt', 'mv.txt', 'gone.txt')
+    await run(['delete', '-k', '-c', '12', ws.at('del.txt'), ws.at('gone.txt')])
+    await run(['edit', '-c', '34', ws.at('mv.txt')])
+    await run(['move', '-k', ws.at('mv.txt'), ws.at('new%401.txt')])
+    rmSync(ws.at('gone.txt'))
+    const files = [ws.at('del.txt'), ws.at('mv.txt')]
+    const plan = await p4WritePlan(run, files)
+    assert.deepEqual(plan, { edit: files, add: [], opened: [], stale: [], dropped: files })
+    assert.equal(await p4Open(run, 'edit', plan.edit), undefined)
+    const now = { 'gone.txt': 'delete@12', 'del.txt': 'edit@12', 'mv.txt': 'edit@34', 'new@1.txt': 'add@34' }
+    assert.deepEqual(ws.opened(), now)
+    // 新文件写完直接 add 的那条路（没先问过 P4）也认得；本地没有文件的不替用户撤删除
+    await run(['revert', '-k', ws.at('del.txt')])
+    await run(['delete', '-k', '-c', '12', ws.at('del.txt')])
+    assert.match(
+      (await p4Open(run, 'add', [ws.at('del.txt'), ws.at('gone.txt')])) ?? '',
+      /gone\.txt 标着删除，本地也没有/,
+    )
+    assert.deepEqual(ws.opened(), now)
+    // 改名后的那份不在磁盘上（p4 拆开时报 chmod 出错）：老位置照样改记；库里也被别人删掉了的按新文件加回去
+    ws.inDepot('lost.txt', 'late.txt')
+    await run(['edit', ws.at('lost.txt')])
+    await run(['move', '-k', ws.at('lost.txt'), ws.at('lost2.txt')])
+    await run(['delete', '-k', ws.at('late.txt')])
+    ws.patch({ depot: { ...ws.depot(), [ws.at('late.txt')]: 'gone' } })
+    assert.equal(await p4Open(run, 'add', [ws.at('lost.txt'), ws.at('late.txt')]), undefined)
+    assert.deepEqual(ws.opened(), { ...now, 'lost.txt': 'edit', 'lost2.txt': 'add', 'late.txt': 'add' })
+  },
+)
+
+test(
+  'p4 写在 stdout、退出码 0 的「没办成」也认得，原因带出来；库里已有的 add 改成签出，已在别的编号里的留着不算错',
+  { skip: noFakeP4 },
+  async () => {
+    const ws = fakeP4Workspace()
+    const run = p4Runner(ws.root)
+    ws.inDepot('a.txt', 'b.txt')
+    // 本地删掉（没经过 P4）又写了一个
+    assert.equal(await p4Open(run, 'add', [ws.at('a.txt')]), undefined)
+    assert.deepEqual(ws.opened(), { 'a.txt': 'edit' })
+    await run(['edit', '-c', '12', ws.at('b.txt')])
+    assert.equal(await p4Open(run, 'edit', [ws.at('b.txt')]), undefined)
+    const other: P4Run = async () => ({ ok: true, out: "//d/x - can't change from change 16 - use 'reopen'", err: '' })
+    assert.equal(await p4Open(other, 'add', [ws.at('b.txt')]), undefined)
+    const refused: P4Run = async () => ({ ok: true, out: "//d/x - can't add (some reason)", err: '' })
+    assert.match((await p4Open(refused, 'add', [ws.at('b.txt')])) ?? '', /can't add \(some reason\)/)
+    assert.match((await p4Open(run, 'edit', [ws.at('none.txt')])) ?? '', /not on client.*要先 p4 sync/)
+  },
+)
+
+test('名字里带 @ # % * 的：已有文件签得出来，新文件加得进去，库里没有的不会认错', { skip: noFakeP4 }, async () => {
+  const ws = fakeP4Workspace()
+  const run = p4Runner(ws.root)
+  const names = ['x@1.txt', 'x#1.txt', '100%.txt', 'x*1.txt', 'p%40.txt']
+  const old = names.map((n) => `old-${n}`)
+  const fresh = names.map((n) => `new-${n}`)
+  ws.inDepot(...old)
+  for (const n of fresh) writeFileSync(ws.at(n), 'x')
+  const plan = await p4WritePlan(run, [...old, ...fresh].map(ws.at))
+  assert.deepEqual([plan.edit, plan.add], [old.map(ws.at), fresh.map(ws.at)])
+  assert.equal(await p4Open(run, 'edit', plan.edit), undefined)
+  assert.equal(await p4Open(run, 'add', plan.add), undefined)
+  assert.deepEqual(ws.opened(), Object.fromEntries([...old.map((n) => [n, 'edit']), ...fresh.map((n) => [n, 'add'])]))
+  // 插件旧版自己转义好再传进来的：还是这个文件，不会加成另一个
+  await run(['revert', '-k', ws.at('new-x%401.txt')])
+  assert.equal(await p4Open(run, 'add', [ws.at('new-x%401.txt')]), undefined)
+  assert.equal(ws.opened()['new-x@1.txt'], 'add')
 })

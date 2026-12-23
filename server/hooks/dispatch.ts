@@ -66,8 +66,7 @@ import { gateDeny, targetOf } from './overrides.ts'
 import { userHookGate } from '../../shared/hooks/override.ts'
 import { CODE_FILE } from '../../shared/docs-first.ts'
 import { isP4 } from '../tasks/helpers.ts'
-import { p4Runner } from '../p4-split.ts'
-import { p4AutoOpen } from './p4-open.ts'
+import { p4AutoOpenIn } from './p4-open.ts'
 import { baselineHook } from './baseline-hook.ts'
 import { customToolSigs } from '../../shared/custom-tools/match.ts'
 import { listPrograms } from '../custom-tools/programs.ts'
@@ -340,7 +339,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   // P4 改前自动签出（p4-open.ts）：只在 P4 项目里装；只读身份改不了文件，不用装
   const p4 =
     on('p4-auto-open') && who !== 'read-only' && c.project.path && (await isP4(c.project.path))
-      ? p4AutoOpen(c.cwd, p4Runner(c.cwd), c.task.id, on('baseline-outside-vcs'))
+      ? await p4AutoOpenIn(c.cwd, c.task.id, on('baseline-outside-vcs'))
       : undefined
   // 版本管理外的文件改前留底（baseline-hook.ts）：只读身份改不了文件，不用装
   const baseline =

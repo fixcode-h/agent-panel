@@ -92,6 +92,8 @@ export const EN_FILE_INDEX: Record<string, string> = {
   '没有这条作业（可能面板重启过）': 'No such job (the panel may have restarted)',
   这条作业已经结束了: 'This job has already finished',
   这条作业不能取消: 'This job cannot be canceled',
+  '现在不能取消：{why}': 'Cannot be canceled right now: {why}',
+  '没能取消，可以再试一次：{why}': 'Could not cancel it, you can try again: {why}',
   '{n} 个后台任务在跑': '{n} background jobs running',
   后台任务: 'Background jobs',
   清除已结束的: 'Clear finished',

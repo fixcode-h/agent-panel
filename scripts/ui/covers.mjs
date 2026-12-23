@@ -380,6 +380,14 @@ export const UI_SHARD_COVERS = {
     'shared/tools/app-proxy/',
     'scripts/app-proxy/',
   ],
+  // 现写一个小插件装上：对话右栏页签的「带进对话」、插件登记的后台任务取消
+  '19-plugin': [
+    'web/src/plugins/',
+    'web/src/components/chat/draft.ts',
+    'web/src/components/layout/sidebar/BgJobsSidebarStatus.tsx',
+    'server/plugins/',
+    'server/jobs/',
+  ],
 }
 
 /**

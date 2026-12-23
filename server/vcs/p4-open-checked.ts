@@ -5,6 +5,7 @@
  * 所以打开后再 fstat 一次，以 P4 里记的为准。
  */
 import { parseZtag, type P4Run } from '../p4-split.ts'
+import { p4Esc, p4Special } from './p4-path.ts'
 
 /** 目标工作区里一个文件在 P4 里的样子（fstat 一次） */
 export interface P4FileState {
@@ -19,7 +20,9 @@ export interface P4FileState {
 }
 
 export async function p4FileState(run: P4Run, file: string): Promise<P4FileState> {
-  const r = parseZtag((await run(['-ztag', 'fstat', '-T', 'headRev,headAction,haveRev,action,change', file])).out)[0]
+  const r = parseZtag(
+    (await run(['-ztag', 'fstat', '-T', 'headRev,headAction,haveRev,action,change', p4Esc(file)])).out,
+  )[0]
   const deleted = /delete/.test(r?.headAction ?? '')
   return {
     headRev: deleted ? 0 : Number(r?.headRev || 0),
@@ -43,10 +46,12 @@ export async function p4OpenChecked(
   keepRev = 0,
 ): Promise<string> {
   if (keepRev) {
-    const k = await run(['sync', '-k', `${file}#${keepRev}`])
+    const k = await run(['sync', '-k', `${p4Esc(file)}#${keepRev}`])
     if (!k.ok) return `p4 sync -k 失败（${k.err || k.out}）`
   }
-  const r = await run([verb, '-c', change, file])
+  // add 认原样的文件名（带特殊字符要 -f），别的认转义过的
+  const target = verb !== 'add' ? [p4Esc(file)] : p4Special(file) ? ['-f', file] : [file]
+  const r = await run([verb, '-c', change, ...target])
   if (!r.ok) return `p4 ${verb} 失败（${r.err || r.out}）`
   const st = await p4FileState(run, file)
   if (st.action === verb && st.change === change) return ''

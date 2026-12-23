@@ -9,7 +9,7 @@ import {
   type KnowledgeSkillDraft,
 } from '../../shared/knowledge/skill-draft.ts'
 import type { Agent } from '../../shared/schema.ts'
-import { writeTracked } from '../project-data/index.ts'
+import { untrackedText, writeTracked } from '../project-data/index.ts'
 import { enqueueWrite, projectDocBase } from '../projects/lessons.ts'
 import { KNOWLEDGE_DIR, knowledgeBase, type KnowledgeProject } from '../projects/knowledge-place.ts'
 
@@ -52,12 +52,12 @@ export async function listKnowledgeSkills(project: KnowledgeProject, agents: Age
   return out
 }
 
-/** 写一个技能（同名覆盖，来源教训取并集）；返回写好的技能 */
+/** 写一个技能（同名覆盖，来源教训取并集）；返回写好的技能，untracked 是没记进 P4 时给用户看的一句 */
 export async function writeKnowledgeSkill(
   project: KnowledgeProject,
   agents: Agent[],
   draft: KnowledgeSkillDraft,
-): Promise<KnowledgeSkill | string> {
+): Promise<(KnowledgeSkill & { untracked?: string }) | string> {
   const dir = await knowledgeSkillsDir(project, agents)
   if (!dir) return '这个项目没有目录，存不了技能'
   const home = path.join(dir, draft.name)
@@ -73,9 +73,15 @@ export async function writeKnowledgeSkill(
       createdAt: old.success ? old.data.createdAt : now,
       updatedAt: now,
     }
-    await writeTracked(path.join(home, SKILL_MD), renderSkillFile(draft))
-    await writeTracked(path.join(home, META), `${JSON.stringify(meta, null, 2)}\n`)
-    return { ...meta, body: draft.body.trim(), file: shown(project, path.join(home, SKILL_MD)) }
+    const md = await writeTracked(path.join(home, SKILL_MD), renderSkillFile(draft))
+    const json = await writeTracked(path.join(home, META), `${JSON.stringify(meta, null, 2)}\n`)
+    const untracked = untrackedText(md ?? json)
+    return {
+      ...meta,
+      body: draft.body.trim(),
+      file: shown(project, path.join(home, SKILL_MD)),
+      ...(untracked && { untracked }),
+    }
   })
 }
 

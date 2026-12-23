@@ -26,20 +26,24 @@ export function useCustomTools(projectId: string | undefined) {
     const r = await call(C.save, {
       body: { projectId, scope, tool: tool as ToolDraft & { id: string; name: string }, replace, note, by: '' },
     })
+    if (r.untracked) toast.warning(r.untracked)
     reload()
     return r
   }
   const remove = (scope: ToolScope, id: string) =>
     call(C.remove, { params: { scope, id }, query: projectId ? { projectId } : {} })
       .then((r) => {
-        toast.success(r.info || t('已删除'))
+        // info 只在没删成、或删了没记进 P4 时才有：不能当成功提示一闪而过
+        if (r.info) toast.warning(r.info)
+        else toast.success(t('已删除'))
         reload()
       })
       .catch(toastError)
   const copy = (scope: ToolScope, id: string, to: ToolScope, move: boolean) =>
     call(C.copy, { params: { scope, id }, body: { projectId, to, move } })
-      .then(() => {
-        toast.success(move ? t('已移动') : t('已复制'))
+      .then((r) => {
+        if (r.untracked) toast.warning(r.untracked)
+        else toast.success(move ? t('已移动') : t('已复制'))
         reload()
       })
       .catch(toastError)

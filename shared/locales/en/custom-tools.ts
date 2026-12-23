@@ -150,4 +150,10 @@ export const EN_CUSTOM_TOOLS: Record<string, string> = {
   '命令里写的名字，例如 luac': 'The name used in commands, for example luac',
   '用途（可选）': 'Purpose (optional)',
   '记下了程序位置：{name} → {path}': 'Recorded program location: {name} → {path}',
+  // 写文件的统一入口（server/project-data）：文件写好了，P4 那边没记上
+  '文件已经写好，但没记进 P4，提交前自己在 P4V 里补上：{why}':
+    'The file was written, but not recorded in P4. Fix it in P4V before submitting: {why}',
+  '{info}。{note}': '{info}. {note}',
+  '已删除，但没记进 P4，提交前自己在 P4V 里补上：{why}':
+    'Deleted, but not recorded in P4. Fix it in P4V before submitting: {why}',
 }
