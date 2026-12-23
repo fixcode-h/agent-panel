@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { ArrowLeft, Copy, Loader2, MoreHorizontal, Workflow as WorkflowIcon, X } from 'lucide-react'
 import { copyText } from '@/lib/copy-text'
-import type { StepStatus, Task, ToolUse } from '@shared/schema'
+import type { StepStatus, Task } from '@shared/schema'
 import { topSteps } from '@shared/flow'
 import { t } from '@shared/i18n'
 import { useEscape } from '@/lib/useEscape'
@@ -32,7 +32,6 @@ function runName(task: Task, run: number) {
 export function RunView({
   task,
   run,
-  tool,
   onBack,
   onClose,
   footer,
@@ -40,10 +39,8 @@ export function RunView({
 }: {
   /** 子对话自己的任务：运行和节点的输出都在它上面 */
   task: Task
-  /** 第几次运行；认不回来时是 0，按「没有启动运行」显示原因和这次的输出 */
+  /** 第几次运行 */
   run: number
-  /** 「启动工作流」那次调用：认不回运行时用它显示原因和输出 */
-  tool?: ToolUse
   onBack: () => void
   /** 关掉子对话面板本身；不给时不显示 ✕ */
   onClose?: () => void
@@ -55,9 +52,8 @@ export function RunView({
   // Esc 和返回按钮一样回子对话，不关面板
   useEscape(true, onBack)
   const [view, setView] = useRunTab(tab)
-  const state = run > 0 ? runState(task, run) : 'waiting'
-  const title = run > 0 ? runName(task, run) : t('启动工作流')
-  const output = (tool?.output ?? '').replace(/\s+$/, '')
+  const state = runState(task, run)
+  const title = runName(task, run)
   // ⋯ 里的复制：粘到别处能看出是哪个对话、第几次运行、每个节点做到哪
   const copyRun = () => {
     const text = [
@@ -90,10 +86,10 @@ export function RunView({
           <span className="flex min-w-0 items-center gap-1 text-caption text-subtle">
             <span className="min-w-0 truncate">{task.title}</span>
             <span className="shrink-0">›</span>
-            <span className="shrink-0">{run > 0 ? t('第 {n} 次运行', { n: run }) : t('启动工作流')}</span>
+            <span className="shrink-0">{t('第 {n} 次运行', { n: run })}</span>
           </span>
         </span>
-        {run > 0 && <RunTabs tab={view} onTab={setView} />}
+        <RunTabs tab={view} onTab={setView} />
         <Menu>
           <MenuTrigger asChild>
             <IconButton size="sm" label={t('更多操作')}>
@@ -101,12 +97,10 @@ export function RunView({
             </IconButton>
           </MenuTrigger>
           <MenuContent>
-            {run > 0 && (
-              <MenuItem onSelect={copyRun}>
-                <Copy className="h-4 w-4" />
-                {t('复制这次运行的结论')}
-              </MenuItem>
-            )}
+            <MenuItem onSelect={copyRun}>
+              <Copy className="h-4 w-4" />
+              {t('复制这次运行的结论')}
+            </MenuItem>
             {onClose && (
               <MenuItem onSelect={onClose}>
                 <X className="h-4 w-4" />
@@ -117,21 +111,7 @@ export function RunView({
         </Menu>
         {onClose && <IconButton size="sm" icon={X} label={t('关闭子对话面板')} onClick={onClose} />}
       </header>
-      {run > 0 ? (
-        <RunBody task={task} run={run} tab={view} onTab={setView} />
-      ) : (
-        // 没有运行可看（调用失败、还没开始执行）：把原因和这次的输出照原样留着，和运行窗口里一致
-        <div className="min-h-0 flex-1 overflow-auto">
-          <div className="mx-auto w-full max-w-(--content-w) px-4 py-5 md:px-6">
-            <p className="mb-2 text-body text-subtle">{t('这次调用没有启动运行。')}</p>
-            {output && (
-              <pre className="font-mono text-footnote leading-[1.65] whitespace-pre-wrap text-fg/90 [overflow-wrap:anywhere]">
-                {output}
-              </pre>
-            )}
-          </div>
-        </div>
-      )}
+      <RunBody task={task} run={run} tab={view} onTab={setView} />
       {footer && <div className="shrink-0 border-t bg-bg px-3 py-3 md:px-4">{footer}</div>}
     </div>
   )

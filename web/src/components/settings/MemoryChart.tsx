@@ -43,12 +43,18 @@ export function MemoryChart({ samples }: { samples: MemorySample[] }) {
   const max = niceMax(values.length ? Math.max(...values) : 0)
   const x = (at: string) => clamp(((Date.parse(at) - win.from) / CHART_WINDOW_MS) * W, 0, W)
   const y = (v: number) => H - PAD - (v / max) * (H - PAD * 2)
-  // 一条线按采样顺序连起来；中间有「未采集」（null）就断开，不拿 0 顶上
+  // 一条线按采样顺序连起来；中间有「未采集」（null）就断开，不拿 0 顶上；面板重启过也断开，不把两次运行连成一条线
   const lines = (pick: (p: MemorySample) => number | null) => {
     const out: string[] = []
     let cur: string[] = []
+    let boot: number | undefined
     for (const p of win.points) {
       const v = pick(p)
+      if (boot !== undefined && boot !== p.boot) {
+        if (cur.length > 1) out.push(cur.join(' '))
+        cur = []
+      }
+      boot = p.boot
       if (v === null) {
         if (cur.length > 1) out.push(cur.join(' '))
         cur = []

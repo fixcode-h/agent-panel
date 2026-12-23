@@ -102,6 +102,7 @@ import { createEditWorktree } from './edit-worktree.ts'
 import { createChildMessages } from './child-messages.ts'
 import { createFlowRuns, flowRunRoutes } from './flow-runs.ts'
 import { awaitedJob } from '../background.ts'
+import { saveRunning } from './exit-save.ts'
 
 /** 任务接口与执行。执行中的任务放在内存里，按节点落盘，避免流式输出时频繁写文件 */
 export function tasksApi(deps: {
@@ -797,6 +798,8 @@ export function tasksApi(deps: {
     },
     /** 退出前把还在合并窗口里的对话消息写盘（见 task-store 的 flushAll） */
     flush: () => store.flushAll(),
+    /** 面板要因为没接住的错误退出：在跑的对话按内存里最新的样子写盘 */
+    saveRunning: () => saveRunning(live.values(), store),
     /** 服务退出前停掉所有正在跑的 CLI，免得它们在后台继续改项目 */
     async stopAll(opts: { forUpdate?: boolean } = {}) {
       // 先记下这次退出打断了哪些对话（停掉之后就分不出来了）：重启后首页问要不要全部继续。

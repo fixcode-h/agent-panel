@@ -13,6 +13,7 @@ import path from 'node:path'
 import { isInside, norm } from '../../shared/doc-root.ts'
 import { clip } from '../../shared/text.ts'
 import { parseZtag, type P4Run } from '../p4-split.ts'
+import { p4Esc } from './p4-path.ts'
 
 export interface P4Workspace {
   client: string
@@ -120,7 +121,7 @@ async function ownDir(run: P4Run, rec: Rec, dir: string) {
   if (root === 'null') return dir
   if (!garbled(root)) return under(root, dir)
   // 乱码比不出来，问 p4 自己。不管这个目录时退出码也可能是 0，只看它说了什么；没映射到（not in client view）也算在里面
-  const r = await run(['where', path.join(dir, '...')])
+  const r = await run(['where', path.join(p4Esc(dir), '...')])
   return /is not under client's root/i.test(`${r.out}\n${r.err}`) ? '' : dir
 }
 

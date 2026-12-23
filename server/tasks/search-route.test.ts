@@ -13,7 +13,9 @@ const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-task-search-'))
 process.env.AGENT_PANEL_DATA = dir
 process.env.AGENT_PANEL_PRESENCE_GRACE_MS = '500'
 
+const { Hono } = await import('hono')
 const { createTaskStore } = await import('./store.ts')
+const { registerListRoutes } = await import('./list-routes.ts')
 const { tasksApi } = await import('./index.ts')
 const { newTask } = await import('../../shared/task.ts')
 const { TaskMessage } = await import('../../shared/schema.ts')
@@ -114,4 +116,20 @@ test('结果上限不超过 SEARCH_HIT_LIMIT', async () => {
     await make(`search-cap-${i}`, `上限 ${i}`, [{ id: `sc-u${i}`, role: 'user', text: '上限测试里的回收站' }])
   const { hits } = await search(api(), '回收站', 999)
   assert.ok(hits.length <= SEARCH_HIT_LIMIT)
+})
+
+test('正在执行的对话搜内存里那份：刚发的消息、刚说的话还没落盘就搜得到', async () => {
+  const saved = await make('search-live', '在跑的', [{ id: 'sl-u1', role: 'user', text: '第一句' }])
+  // 流式输出最多 3 秒落一次盘，刚发的消息还要等对话文件的合并写窗口：这两条都只在内存里
+  const task = {
+    ...saved,
+    messages: [...saved.messages, msg('sl-u2', 'user', '紫藤花架在哪'), msg('sl-a2', 'agent', '紫藤花架在后院')],
+  }
+  const routes = new Hono()
+  registerListRoutes({ live: new Map([[task.id, { task }]]), store, routes } as never)
+  const { hits } = await search({ routes } as never, '紫藤花架')
+  assert.deepEqual(
+    hits.map((x) => x.messageId),
+    ['sl-u2', 'sl-a2'],
+  )
 })

@@ -99,7 +99,7 @@ test('后台命令（run_background）和 CLI 自己跑命令同一道授权：�
   let waited = 0
   const wait = <T>(ask: () => Promise<T>) => (waited++, ask())
   const run = (command: string, skipAll = '') =>
-    backgroundGrant(ctx, { command, step: '', agentId: 'a', skipAll, wait })
+    backgroundGrant(ctx, { command, step: '', agentId: 'a', mode: { skipAll, askWrites: '' }, wait })
   for (const command of ['npm run build', 'npm test 2>&1 | tail -20', 'Build.bat GameEditor Win64 Development'])
     assert.equal(await run(command), '', command)
   assert.equal(ctx.task.messages.length + ctx.task.requests.length, 0, '平常的命令不弹卡、也不留记录')

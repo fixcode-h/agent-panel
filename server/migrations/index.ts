@@ -21,13 +21,14 @@ import { taskGrants } from './0023-task-grants.ts'
  *
  * 规矩：
  * - 迁移按 `NNNN-名字.ts` 放在这个目录，在下面的 MIGRATIONS 里按顺序登记，版本号只增不改。
- * - 每个迁移必须幂等：跑到一半失败（文件被占用、断电）下次启动从头再跑一遍这个版本，导入旧备份后也会从 0 重跑一遍。
+ * - 每个迁移必须幂等：跑到一半失败（文件被占用、断电）下次启动从头再跑一遍这个版本，导入备份后也会从最低升级起点重跑一遍。
  * - 改任何文件之前先 `ctx.backup(file)`（整份复制）或 `ctx.moveToBackup(file)`（挪走原文件），
  *   备份在 `backup/<NNNN>-<名字>/` 下、保持原来的相对路径。只留最近 BACKUP_KEEP 个版本的备份。
  * - 只保留最近 MIGRATIONS_KEEP 个迁移：更老的删掉后，数据还停在更早版本的安装拒绝直接升级，
  *   提示先装一个中间版本（见 runMigrations 的 tooOld）。
  * - 2026-12-10 用户定最低升级起点 v0.29.150（数据版本 13）：0001–0013 删掉，更早的数据要先装一个
- *   v0.29.150 以后、这一版之前的版本启动一次。导入备份也只保证 v0.29.150 以后导出的（备份里不带版本号，按 MIN_DATA_VERSION 重跑）。
+ *   v0.29.150 以后、这一版之前的版本启动一次。导入备份也只收 v0.29.150 以后导出的：更旧的导入前就拒绝（server/backup/version.ts），
+ *   收下的从 MIN_DATA_VERSION 重跑一遍。
  */
 export interface MigrationCtx {
   dataDir: string
@@ -61,6 +62,8 @@ export const MIGRATIONS: Migration[] = [
 export const DATA_VERSION = MIGRATIONS.at(-1)!.version
 /** 能直接升级的最老数据版本：v0.29.150 的数据版本（再老的拒绝启动，见 runMigrations 的 tooOld） */
 export const MIN_DATA_VERSION = MIGRATIONS[0].version - 1
+/** 更旧的数据先用哪个版本转一道：它的数据版本就是 MIN_DATA_VERSION，0001 起的迁移都还在。改 MIGRATIONS 的起点时一起改 */
+export const UPGRADE_FROM = 'v0.29.150'
 /** 最多保留多少个迁移（超过就删最老的，见上面的规矩）；只是约定，lint 不拦 */
 export const MIGRATIONS_KEEP = 20
 /** 备份目录只留最近几个版本的 */
@@ -97,7 +100,7 @@ export type MigrationResult = {
 const pad = (n: number) => String(n).padStart(4, '0')
 
 /**
- * 依次跑还没跑过的迁移。from 给了就从这个版本重跑（导入旧备份后传 0）。
+ * 依次跑还没跑过的迁移。from 给了就从这个版本重跑（导入备份后传 MIN_DATA_VERSION）。
  * 一个迁移失败就停下、不再跑后面的，版本号停在它之前；不抛错：读数据的地方对没迁完的旧格式还有兜底，
  * 面板照样能起来，下次启动再试
  */

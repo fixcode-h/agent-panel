@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { TaskData, TaskMessage } from '../../shared/schema.ts'
+import { alertInfo } from '../../shared/alerts.ts'
+import { setLang } from '../../shared/i18n.ts'
 
 // 对话文件放在临时数据目录，别碰本机的
 const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-messages-file-'))
@@ -11,6 +13,8 @@ process.env.AGENT_PANEL_DATA = dir
 
 const { parseMessagesJsonl, messagesToJsonl } = await import('./messages-file.ts')
 const { createTaskStore } = await import('./store.ts')
+// 引入服务端代码时按 LANG 定了语言（CI 上是英文），引完再固定成中文，好核对给用户看的原话
+setLang('zh')
 
 const msg = (id: string, text: string) =>
   TaskMessage.parse({ id, role: 'agent', text, at: '2026-11-12T00:00:00.000Z', tools: [] })
@@ -138,8 +142,9 @@ test('重启后接着写：最后半行不会和新追加的行粘在一起', as
   )
 })
 
-test('还没转换的旧 .messages.json：照样读得出来，第一次写时转成 JSONL、旧文件挪进备份', async () => {
+test('只剩更早版本的 .messages.json：打开时说清楚全文在哪，不当成空对话；旧文件原样留着', async () => {
   const chats = path.join(dir, 'tasks', 'chats')
+  // 导进来的很旧的备份就是这样：任务文件里只有用户自己发的几条，回复都在旧格式的对话文件里
   writeFileSync(
     path.join(chats, 'old-conv.json'),
     JSON.stringify({
@@ -149,22 +154,33 @@ test('还没转换的旧 .messages.json：照样读得出来，第一次写时�
       mode: 'chat',
       status: 'done',
       createdAt: '',
-      updatedAt: '',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+      messages: [{ ...msg('u', '问题'), role: 'user' }],
     }),
   )
-  writeFileSync(path.join(chats, 'old-conv.messages.json'), JSON.stringify([msg('a', '旧的一条')]))
+  const file = path.join(chats, 'old-conv.messages.json')
+  const old = JSON.stringify([{ ...msg('u', '问题'), role: 'user' }, msg('a', '旧的回复')])
+  writeFileSync(file, old)
   const store = createTaskStore()
   const t = await store.get('old-conv')
   assert.deepEqual(
-    t?.messages.map((m) => m.text),
-    ['旧的一条'],
+    t?.messages.map((m) => [m.role, m.alert?.kind, m.alert?.level]),
+    [
+      ['user', undefined, undefined],
+      ['system', 'panel', 'error'],
+    ],
   )
+  const detail = t!.messages[1].alert!.detail
+  assert.ok(detail.includes(file), '说清楚全文在哪个文件')
+  // 说明换成「旧格式」那套，不是笼统的「面板出错，点继续执行重试」
+  assert.equal(alertInfo('panel', detail).title, '对话是旧格式')
+  assert.match(alertInfo('panel', detail).fix, /v0\.29\.295/)
+  assert.equal(alertInfo('panel', '别的错误').title, '面板出错')
+  // 有人不管提示接着发：新消息写进 JSONL，旧文件一个字节不动
   await store.update('old-conv', { ...t!, messages: [...t!.messages, msg('b', '新的')] }, { now: true })
   assert.deepEqual(
     parseMessagesJsonl(readFileSync(chatFile('old-conv'), 'utf8')).messages.map((m) => m.id),
-    ['a', 'b'],
+    ['u', 'old-conv-old-messages', 'b'],
   )
-  assert.ok(!readdirSync(chats).includes('old-conv.messages.json'), '旧文件挪走了')
-  const backup = path.join(dir, 'backup', '0003-messages-jsonl', 'tasks', 'chats')
-  assert.ok(readdirSync(backup).includes('old-conv.messages.json'), '旧文件在备份目录里')
+  assert.equal(readFileSync(file, 'utf8'), old)
 })

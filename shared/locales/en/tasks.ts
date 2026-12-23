@@ -286,8 +286,6 @@ export const EN_TASKS: Record<string, string> = {
   // 暂停、继续
   暂停: 'Pause',
   继续: 'Resume',
-  '暂停任务，之后可以继续': 'Pause the task; you can resume it later',
-  从没完成的地方继续执行: 'Resume from where it left off',
 
   // 对话菜单：激活 / 关闭 Agent
   '激活 Agent': 'Activate Agent',
@@ -560,16 +558,14 @@ export const EN_TASKS: Record<string, string> = {
   返回子对话: 'Back to sub-conversation',
   关闭子对话面板: 'Close the sub-conversation panel',
   复制这次运行的结论: 'Copy the summary of this run',
-  '这次调用没有启动运行。': 'This call did not start a run.',
-  '正在读取这次运行…': 'Loading this run…',
   '{n} 个节点失败': '{n} nodes failed',
   '这次运行还没有节点。': 'This run has no nodes yet.',
   撤回: 'Withdraw',
   独立分支: 'Separate branch',
   '这个项目有任务正在执行。两个任务同时改一个目录容易互相覆盖，可以打开「独立分支」分开执行。':
     'A task is already running in this project. Two tasks editing one directory can overwrite each other; turn on "Separate branch" to keep them apart.',
-  '新版本已经下载完，等正在执行的任务结束后才会替换并重启；也可以现在强制更新。':
-    'The new version is downloaded; it replaces the current one and restarts after running tasks finish. You can also force the update now.',
+  '新版本已经下载完，等正在执行的任务和后台任务结束后才会替换并重启；也可以现在强制更新。':
+    'The new version is downloaded; it replaces the current one and restarts after running tasks and background jobs finish. You can also force the update now.',
   '已合并到「{branch}」': 'Merged into "{branch}"',
   '合并到「{branch}」': 'Merge into "{branch}"',
   合并: 'Merge',
@@ -1041,6 +1037,12 @@ export const EN_TASKS: Record<string, string> = {
   '、': ', ',
   '已删除 {n} 个对话，{kept} 个有没合并的独立分支，留着没删':
     'Deleted {n} chat(s); kept {kept} with unmerged separate branches',
+  '{n} 个对话没查到独立分支合没合并，留着没删：{why}。过一会儿再试，或者单独删除':
+    'Kept {n} chat(s): could not tell whether their separate branches are merged ({why}). Try again later, or delete them one by one',
+  '独立分支没删干净：{error}。先关掉占用它的程序，再删一次；也可以手动删掉目录 {dir} 和分支 {branch}':
+    'The separate branch was not fully deleted: {error}. Close whatever is using it and delete it again, or remove the folder {dir} and the branch {branch} yourself',
+  '独立目录现在不在分支「{branch}」上（分离的 HEAD，停在 {sha}），直接合并会漏掉这里的改动。先在 {dir} 里执行 git switch {branch}，再执行 git merge {sha} 把它们收进分支（变基做到一半的先做完；切换前又提交过的，换成新的提交号），然后重新合并':
+    'The separate folder is not on the branch “{branch}” (detached HEAD at {sha}), so merging now would miss the changes made there. In {dir}, run git switch {branch}, then git merge {sha} to bring them into the branch (finish any rebase in progress first; if you commit more before switching, use the new commit instead), and merge again',
   未命名: 'Untitled',
   // 子对话进度：在做什么、在等什么、多久没新输出
   '最后活动 {ago}': 'last active {ago}',
@@ -1097,7 +1099,7 @@ export const EN_TASKS: Record<string, string> = {
   '面板 {v}（不计入）': 'Panel {v} (not included)',
   '进程 {v}': 'Processes {v}',
   会话内存随时间的变化: 'Chat memory over time',
-  '还没有内存采样，30 秒后开始记录': 'No memory samples yet; recording starts in 30 seconds',
+  '还没有内存采样，{s} 秒后开始记录': 'No memory samples yet; recording starts in {s} seconds',
   '每 {s} 秒采样一次': 'Sampled every {s} seconds',
   左右拖动查看更早: 'Drag left or right to see earlier samples',
   // 会话内存的 AI 分析与进程归属

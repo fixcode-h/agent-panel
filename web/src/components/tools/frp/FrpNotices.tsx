@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { PaneSection } from '../frame/ToolFrame'
-import { ToolSteps } from '../frame/ToolSteps'
+import { StopSteps, ToolSteps } from '../frame/ToolSteps'
 import { FrpSyncDiff } from './FrpSyncDiff'
 import { staleLabel } from './frps-view'
 import type { FrpPage } from './use-frp'
@@ -84,9 +84,7 @@ export function FrpNotices({ page, frps }: { page: FrpPage; frps: Frps }) {
           }
           actions={
             job.running ? (
-              <Button variant="secondary" size="sm" data-frp-job-cancel="" onClick={() => void jobCall(C.frpCancelJob)}>
-                {t('取消')}
-              </Button>
+              <StopSteps job={job} onCancel={() => void jobCall(C.frpCancelJob)} />
             ) : (
               <IconButton icon={X} size="sm" label={t('收起')} onClick={() => void jobCall(C.frpClearJob)} />
             )

@@ -511,18 +511,17 @@ test('按级别检查（ADR 0046）：标准级别的根因要变更时间线、
   const bad = submitDiagnosis(tk, input({ level: 'standard' }), id).info
   assert.match(bad, /标准级别的根因还缺：.*kind: change.*consistency/)
   assert.match(bad, /level 降成 quick 并在 levelNote 写理由/)
-  assert.match(submitDiagnosis(tk, standard({ level: 'deep' }), id).info, /hypotheses 至少两个假设/)
+  // 退回时带来的字段已经记进档案，少一项的情况各用一个新对话试
+  const lack = (x: DiagnosisInput) => submitDiagnosis(bugTask(), x, id).info
+  assert.match(lack(standard({ level: 'deep' })), /hypotheses 至少两个假设/)
   assert.match(
-    submitDiagnosis(tk, input({ attribution: undefined }), id).info,
+    lack(input({ attribution: undefined })),
     /attribution 要写版本归因/,
     '找到根因就要写引入点；查不到写 unknown 加说明',
   )
   // 根因评级、提交人（用户 2026-11-10）：等级和把握必填；责任在某次代码改动上的要给出提交或提交人
-  assert.match(submitDiagnosis(tk, standard({ rating: undefined }), id).info, /rating 要写根因评级/)
-  assert.match(
-    submitDiagnosis(tk, standard({ attribution: { category: 'recent', how: 'blame' } }), id).info,
-    /要写引入的那次提交.*提交人/,
-  )
+  assert.match(lack(standard({ rating: undefined })), /rating 要写根因评级/)
+  assert.match(lack(standard({ attribution: { category: 'recent', how: 'blame' } })), /要写引入的那次提交.*提交人/)
   ok(submitDiagnosis(tk, standard({ attribution: { category: 'unknown', how: 'none', note: '仓库没有历史' } }), id))
   ok(decideDiagnosis(tk, 1, yes, id))
   // 根因是快速级别同意的、方案升到标准：档案里还没有影响面和候选方案

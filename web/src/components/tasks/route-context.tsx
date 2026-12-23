@@ -112,9 +112,6 @@ export function useDispatchOpen(): ((d: Dispatch) => boolean) | undefined {
   return live ? (d) => live.state(d).open : undefined
 }
 
-/** 这些消息里的派单（按 key 取对象和分诊） */
-export const useDispatchIndex = () => useContext(Index).byKey
-
 /**
  * 一次工具调用（tool 为 -1 时是派出子任务的那条系统消息）如果是派单，画成派单行；不是就画 fallback。
  * 后台命令、启动工作流这两种没有分诊，照旧画原来的工具行

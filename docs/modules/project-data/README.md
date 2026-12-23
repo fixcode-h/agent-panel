@@ -14,9 +14,9 @@
 - `projectData(projectId, name)`（开放给插件）：
   - `shared`：`文档根/AgentPanel/<name>/`，项目没有文档根时是 `<项目>/docs/AgentPanel/<name>/`；跟着文档提交给团队。
   - `local`：`<数据目录>/project-data/<name>/<项目 id>/`，只在这台机器上。
-  - `write(file, data)`：原子写；文件在 P4 工作区里时先 `p4 edit`（已经在别的 changelist 里的不动），新文件写完 `p4 add`。
+  - `write(file, data)`：原子写；文件在 P4 工作区里时先 `p4 edit`（已经在别的 changelist 里的不动），库里没有的（新文件、本机早就有但没进过库的）写完 `p4 add`，标着删除又写出来的改记成改动。P4 出错不挡写入，返回没记进 P4 的原因（没有就是 `undefined`），调用方要带给用户（`untrackedText(why)` 是现成的一句）。
   - `name` 只许字母数字和 `- _ .`，拼进路径不能跳出目录。
-- `writeTracked(file, text)`：同上的写入规则，单独用。
+- `writeTracked(file, text)`：同上的写入规则，单独用。改名和删除用 `server/vcs/tracked-files.ts`（[vcs](../vcs/README.md)）。
 - `onDocRootChange(fn)`（`server/docs/root-cache.ts`，开放给插件）：项目设置里改了文档根、或重新计算出的文档根和缓存的不一样时回调 `(projectId, root)`；`forgetDocRoots()`（设置里整体改了规则）对每个项目回调 `(id, undefined)`，订阅方下次用时自己重算。返回取消订阅的函数。
 
 ## 谁在用

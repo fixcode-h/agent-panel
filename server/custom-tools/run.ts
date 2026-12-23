@@ -3,7 +3,6 @@
  * 守卫和授权卡由调用方（Agent 的 custom_tool、管理页试运行）在这之前做：人在管理页点试运行不用再弹卡，
  * Agent 调用只在工具设了 confirm 或是草稿试跑时弹卡。完整输出写日志文件，结果只回尾部和报错（ADR 0067）
  */
-import { createWriteStream } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { CustomTool } from '../../shared/custom-tools/schema.ts'
@@ -12,6 +11,7 @@ import { parseErrors, type ToolRunResult } from '../../shared/custom-tools/text.
 import type { ShellKind } from '../../shared/shells.ts'
 import { DATA_DIR } from '../store.ts'
 import { currentShell } from '../shells.ts'
+import { openLogStream } from '../disk/log-stream.ts'
 import { runShell } from '../merge-build.ts'
 import { checkoutWrites } from './checkout.ts'
 import { changeDelta, changeStat } from '../vcs/change-stat.ts'
@@ -71,7 +71,7 @@ export async function execute(
   const before = o.projectRoot ? await changeStat(o.projectRoot).catch(() => null) : null
   await mkdir(TOOL_RUN_DIR, { recursive: true })
   const logFile = path.join(TOOL_RUN_DIR, `${tool.id}-${Date.now()}.log`)
-  const log = createWriteStream(logFile)
+  const log = openLogStream(logFile, tool.name)
   log.write(`# ${tool.name} ${tool.id} v${tool.version}\n# ${p.line}\n# ${p.cwd}\n\n`)
   const lines: string[] = []
   let total = 0
@@ -102,7 +102,8 @@ export async function execute(
       errors: parseErrors(all, tool.output.errorPattern),
       tail: all.slice(-TAIL),
       totalLines: total + err.length,
-      logFile,
+      // 没写全的日志不给 Agent 看：它会照着半份日志下结论
+      ...(log.errored ? {} : { logFile }),
       ...(checkout ? { checkout } : {}),
       ...(changes ? { changes } : {}),
       ...(r.killed === 'timeout' ? { timedOut: true } : {}),

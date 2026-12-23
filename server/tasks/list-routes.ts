@@ -133,7 +133,7 @@ export function registerListRoutes(s: TasksScope) {
   /**
    * 搜索用的对话缓存：任务记录没更新过（updatedAt 一样）就直接用上次读到的消息。
    * 边输边搜时每按一个键都要扫最近几十个对话，没有这层缓存每次都得把几十个几 MB 的
-   * `.messages.json` 重新读一遍、再校验一遍。只留最近用到的几个，超出按总字数丢掉最久没用的
+   * `.messages.jsonl` 重新读一遍、再校验一遍。只留最近用到的几个，超出按总字数丢掉最久没用的
    */
   const searchCache = new Map<string, { key: string; messages: TaskMessage[]; chars: number }>()
   let searchCacheChars = 0
@@ -151,6 +151,10 @@ export function registerListRoutes(s: TasksScope) {
     }
   }
   async function cachedMessages(tk: Task): Promise<TaskMessage[]> {
+    // 在跑的对话搜内存里那份：流式输出最多 3 秒才落一次盘、对话文件还有合并写窗口，
+    // 只读盘的话刚发的消息、Agent 刚说的话要过几百毫秒到几秒才搜得到，而用户往往就是马上去搜
+    const live = s.live.get(tk.id)
+    if (live) return live.task.messages
     // key 用消息文件自己的指纹，不用任务的 updatedAt（消息文件最多晚 400ms 落盘，见 task-store 的 messagesStamp）
     const key = await s.store.messagesStamp(tk.id)
     const hit = searchCache.get(tk.id)

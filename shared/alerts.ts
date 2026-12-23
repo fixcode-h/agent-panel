@@ -133,11 +133,22 @@ const INFO: Record<AlertKind, (detail?: string) => AlertInfo> = {
             fix: t('按它说的补上信息或做完那一步，再发消息让它接着做；不认同就直接告诉它该怎么做。'),
           }
         : unfinishedInfo(),
-  panel: () => ({
-    title: t('面板出错'),
-    what: t('面板自己在处理这个对话时出了错。'),
-    fix: t('点「继续执行」重试；反复出现请把原始信息复制给开发者，或者点「AI 处理」。'),
-  }),
+  panel: (detail) =>
+    detail?.startsWith(OLD_MESSAGES_LEAD)
+      ? {
+          title: t('对话是旧格式'),
+          what: t(
+            '这个对话是很早的版本存的（多半是以前导入的旧备份），那种格式这个版本已经读不了，所以看不到 Agent 的回复。全文没有丢，就是下面原始信息里的那个文件。',
+          ),
+          fix: t(
+            '先别在这里发消息。装回 v0.29.295（GitHub Releases 里有），打开这个对话随便发一句，全文会转成新格式，再升级回来就能看到。',
+          ),
+        }
+      : {
+          title: t('面板出错'),
+          what: t('面板自己在处理这个对话时出了错。'),
+          fix: t('点「继续执行」重试；反复出现请把原始信息复制给开发者，或者点「AI 处理」。'),
+        },
   review: () => ({
     title: t('验收没有通过'),
     what: t(
@@ -166,6 +177,8 @@ const unfinishedInfo = (): AlertInfo => ({
 /** 停下警告的原始信息开头：按它分出「诊断报告被退回」「它说了卡住」两种说法（server/tasks/drive.ts 写） */
 export const REJECT_LEAD = '面板最后一次退回：'
 export const BLOCKED_LEAD = '它说的卡点：'
+/** 打开只剩旧格式对话文件的对话时，那条说明的原始信息开头（server/tasks/messages-old.ts 写） */
+export const OLD_MESSAGES_LEAD = '旧格式的对话文件：'
 
 export const alertInfo = (kind: AlertKind, detail = ''): AlertInfo => INFO[kind](detail)
 

@@ -19,6 +19,7 @@ const NO_TEAM = new Set<string>()
 
 /**
  * 全局说明（AGENTS.md）：面板启动 Agent 时随系统提示词带上，不写进各个 CLI 的用户目录（ADR 0104，以前的「也写进全局文件」开关去掉了）。
+ * 只放用户自己写的：内置的「通用约束」随角色带，没写就是空，占位说明里讲清楚（以前整份预填，存下来就重复带一遍）。
  * 保存时顺手清掉以前写进去的那份，清了什么、留了什么用提示条告诉用户。
  * 以前这里还能勾技能放进 ~/.agents/skills/<分类>/<名字>/，会污染 Agent 自己的目录：
  * 2026-12-06 起去掉（ADR 0100），勾过的技能迁移成「每个对话都带」（迁移 0017），单个技能要装到 Agent 去技能详情里装。
@@ -80,7 +81,7 @@ export function DeploySection() {
     <div className="flex flex-col">
       <p className="text-body leading-relaxed text-subtle">
         {t(
-          '全局说明在面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。技能不在这里部署：面板的技能放在面板自己的目录里，启动 Agent 时交给它，要在面板外用就到「Skills → 自带 Skill」里把单个技能安装到 Agent。',
+          '内置角色都已经带上通用约束，这里只写你自己另外的约定：面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。技能不在这里部署：面板的技能放在面板自己的目录里，启动 Agent 时交给它，要在面板外用就到「Skills → 自带 Skill」里把单个技能安装到 Agent。',
         )}
       </p>
 
@@ -105,9 +106,9 @@ export function DeploySection() {
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={draft.agentsMd === st.template}
-                onClick={() => set({ agentsMd: st.template })}
-                title={t('换回内置的通用约束')}
+                disabled={!draft.agentsMd}
+                onClick={() => set({ agentsMd: '' })}
+                title={t('清空你写的内容，只用角色自带的约束')}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 {t('恢复默认')}
@@ -122,9 +123,9 @@ export function DeploySection() {
             <Optimizer
               title={draft.agentsMd.trim() ? t('用 AI 优化全局说明') : t('用 AI 生成全局说明')}
               hint={t(
-                'Agent 在用户目录里只读运行，只写跨项目都成立的约束，不会改任何文件。结果先给你看，采用后再保存。',
+                'Agent 在用户目录里只读运行，只写跨项目都成立、通用约束没管到的约定，不会改任何文件。结果先给你看，采用后再保存。',
               )}
-              placeholder={t('想怎么写（可以不填），例如：加上 Windows 下的编码注意事项')}
+              placeholder={t('想怎么写（可以不填），例如：注释都用英文写，提交说明带上单号')}
               busyText={t('正在整理…')}
               start={(request, cli) =>
                 api.optimizeGlobalDoc({ content: draft.agentsMd, request, cli, model: '', effort: '' })
@@ -143,7 +144,9 @@ export function DeploySection() {
               onChange={(e) => set({ agentsMd: e.target.value })}
               spellCheck={false}
               aria-label={t('全局说明')}
-              placeholder={t('# 全局约束\n\n写给编码助手看、所有项目都适用的约定：语言、编码、提问方式、安全边界…')}
+              placeholder={t(
+                '可以不写。内置角色都已经自动带上通用约束：语言、提问、命令执行、安全边界等。\n\n这里只写你自己另外的约定，所有项目都适用，例如：\n- 注释和提交说明都用英文写\n- 改完代码先给我看差异，再跑测试',
+              )}
               className="min-h-[320px] flex-1 resize-y rounded-none border-0 bg-transparent px-4 py-3 font-mono text-body leading-[1.65] focus:ring-0"
             />
           ) : (
@@ -151,7 +154,7 @@ export function DeploySection() {
               {draft.agentsMd.trim() ? (
                 <Markdown text={draft.agentsMd} teamNames={NO_TEAM} />
               ) : (
-                <p className="text-body text-subtle">{t('还没有内容')}</p>
+                <p className="text-body text-subtle">{t('你还没写自己的约定，对话只带角色自己的约束')}</p>
               )}
             </div>
           )}

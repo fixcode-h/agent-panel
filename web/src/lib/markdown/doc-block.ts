@@ -10,13 +10,14 @@ export const DOC_LANGS = new Set(['markdown', 'md'])
 /**
  * 包着 mermaid 等代码块的 ```markdown：里面第一个 ``` 会把外层提前关掉，后半截掉出代码块乱成一团。
  * 解析前把这种外层围栏加长到比里面最长的围栏多一个反引号；里面一行裸 ``` 在没有打开的内层时才算外层的结尾。
+ * open：流式输出中，外层的结尾还没写到。先当它一直包到最后，不然里面的内容一会儿在外面、写到结尾又被收进去
  */
-export function widenDocFences(doc: string) {
+export function widenDocFences(doc: string, open = false) {
   if (!/^ {0,3}`{3,}\s*(?:markdown|md)\b/im.test(doc)) return doc
   const lines = doc.split('\n')
   for (let i = 0; i < lines.length; i++) {
-    const open = /^( {0,3})(`{3,})(\s*(?:markdown|md)\b.*)$/i.exec(lines[i])
-    if (!open) continue
+    const head = /^( {0,3})(`{3,})(\s*(?:markdown|md)\b.*)$/i.exec(lines[i])
+    if (!head) continue
     let inner = 0
     let longest = 0
     let end = -1
@@ -31,9 +32,10 @@ export function widenDocFences(doc: string) {
         break
       }
     }
-    if (end < 0 || longest < open[2].length) continue
+    if ((end < 0 && !open) || longest < head[2].length) continue
     const fence = '`'.repeat(longest + 1)
-    lines[i] = `${open[1]}${fence}${open[3]}`
+    lines[i] = `${head[1]}${fence}${head[3]}`
+    if (end < 0) break
     lines[end] = lines[end].replace(/`{3,}/, fence)
     i = end
   }

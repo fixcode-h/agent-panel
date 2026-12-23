@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { copyFile, mkdir, open, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { TaskMessage } from '../../shared/schema.ts'
@@ -16,7 +17,7 @@ import { BROKEN_DIR } from '../store.ts'
  * 崩溃时最后一行可能只写了一半：读的时候丢掉坏行，不让整个对话读不出来。
  */
 export const MSG_JSONL = '.messages.jsonl'
-/** 上一版的整份 JSON 数组文件：迁移（server/migrations/0003）把它转成 JSONL，转换没做完时读它兜底 */
+/** 更早版本的整份 JSON 数组文件：只用来认出来，不再读（转换随最低升级起点 v0.29.150 删了） */
 export const MSG_LEGACY = '.messages.json'
 
 export type ParsedMessages = {
@@ -78,15 +79,14 @@ export function messagesToJsonl(msgs: TaskMessage[]): string {
 
 export type ReadMessagesResult =
   | { state: 'missing' }
-  /** mtimeMs：读之前文件的修改时间（旧格式没有） */
-  | ({ state: 'ok'; bytes: number; legacy: boolean; mtimeMs?: number } & ParsedMessages)
+  /** 只有更早版本的 `.messages.json`（以前导入了很旧的备份）：这一版读不了，调用方要说清楚，不能当成空对话 */
+  | { state: 'old'; file: string }
+  /** mtimeMs：读之前文件的修改时间 */
+  | ({ state: 'ok'; bytes: number; mtimeMs?: number } & ParsedMessages)
   /** 文件在、但一条消息都读不出来（全 0 的空洞文件、内容根本不是对话） */
-  | { state: 'broken'; bytes: number; legacy: boolean; reason: string }
+  | { state: 'broken'; bytes: number; reason: string }
 
-/**
- * 读一个任务的对话：先读 JSONL，没有时读上一版的 `.messages.json`（迁移没跑完、导入了旧备份）。
- * 读不出来的错误（权限、文件被占用）照样抛给调用方。
- */
+/** 读一个任务的对话。读不出来的错误（权限、文件被占用）照样抛给调用方 */
 export async function readMessagesFile(base: string): Promise<ReadMessagesResult> {
   // 修改时间在读之前取：读的时候正好有人在写，记下的就是旧的，之后和盘上对不上、整份重写，不会反过来把没读到的当成读过
   const mtimeMs = (await stat(base + MSG_JSONL).catch(() => null))?.mtimeMs
@@ -98,40 +98,16 @@ export async function readMessagesFile(base: string): Promise<ReadMessagesResult
     const text = jsonl.toString('utf8')
     const parsed = parseMessagesJsonl(text)
     if (!parsed.messages.length && parsed.lines > 0)
-      return { state: 'broken', bytes: jsonl.length, legacy: false, reason: '对话文件里一条消息都读不出来' }
+      return { state: 'broken', bytes: jsonl.length, reason: '对话文件里一条消息都读不出来' }
     // 中间有坏行（不只是最后那半行）：先把原文件复制一份留档再说，之后的整份重写会把坏行丢掉
     if (parsed.bad && !parsed.badOnlyTail) await keepBadCopy(base + MSG_JSONL, parsed.bad)
-    return { state: 'ok', bytes: jsonl.length, legacy: false, mtimeMs, ...parsed }
+    return { state: 'ok', bytes: jsonl.length, mtimeMs, ...parsed }
   }
-  const old = await readFile(base + MSG_LEGACY).catch((e: NodeJS.ErrnoException) => {
-    if (e?.code === 'ENOENT') return null
-    throw e
-  })
-  if (!old) return { state: 'missing' }
-  let value: unknown
-  try {
-    value = JSON.parse(old.toString('utf8'))
-  } catch (e) {
-    return { state: 'broken', bytes: old.length, legacy: true, reason: String((e as Error)?.message ?? e) }
-  }
-  const p = TaskMessage.array().safeParse(value)
-  if (!p.success) return { state: 'broken', bytes: old.length, legacy: true, reason: '对话内容不是一个消息数组' }
-  return {
-    state: 'ok',
-    bytes: old.length,
-    legacy: true,
-    messages: p.data,
-    lines: p.data.length,
-    bad: 0,
-    badOnlyTail: false,
-    cleanEnd: true,
-  }
+  return existsSync(base + MSG_LEGACY) ? { state: 'old', file: base + MSG_LEGACY } : { state: 'missing' }
 }
 
-/** 对话文件当前的大小（先 JSONL，再旧格式）；都没有时为 null */
-export async function statMessagesFile(base: string) {
-  return (await stat(base + MSG_JSONL).catch(() => null)) ?? (await stat(base + MSG_LEGACY).catch(() => null))
-}
+/** 对话文件当前的大小；没有时为 null */
+export const statMessagesFile = (base: string) => stat(base + MSG_JSONL).catch(() => null)
 
 async function keepBadCopy(file: string, bad: number) {
   try {

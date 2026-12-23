@@ -1,4 +1,4 @@
-import { createWriteStream, type WriteStream } from 'node:fs'
+import type { WriteStream } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import net from 'node:net'
 import path from 'node:path'
@@ -8,6 +8,7 @@ import { fillPlaceholders } from '../../shared/plugins/placeholders.ts'
 import type { PluginService } from '../../shared/plugins/runtime-schema.ts'
 import { t } from '../../shared/i18n.ts'
 import { childEnv, exitReason, runProcess } from '../exec/process.ts'
+import { openLogStream } from '../disk/log-stream.ts'
 import { log } from '../log.ts'
 import { signalPages } from '../page-events.ts'
 import { prependPath } from './declared-path.ts'
@@ -123,7 +124,7 @@ async function launch(plugin: string, def: PluginService, k: Known): Promise<Ser
     status: { ...blank(plugin, def.id), state: 'starting', port, log: logFile, startedAt: new Date().toISOString() },
     abort,
     touched: Date.now(),
-    logStream: createWriteStream(logFile, { flags: 'a' }),
+    logStream: openLogStream(logFile, `${plugin} ${def.id}`, { append: true }),
   }
   running.set(key, r)
   publish(r.status)

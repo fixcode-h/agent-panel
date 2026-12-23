@@ -12,6 +12,7 @@ import type { AgentCall, EngineHost, Orchestra } from '../shared/engine/host.ts'
 import { t } from '../shared/i18n.ts'
 import { BUILTIN_AGENTS } from '../shared/builtin/agents.ts'
 import { composeRole } from '../shared/agents/role.ts'
+import { builtinAgentSet } from '../shared/prompt/budget.ts'
 
 /**
  * 多步骤节点：每一步一条 slot=step 的执行记录、一个独立会话，按顺序执行，
@@ -347,6 +348,43 @@ test('终止或抛异常的子任务只收它自己：终止的按「已终止�
     task.messages.some((m) => m.step === bad.id && m.error && m.text.includes('配置文件被占用')),
     '报错显示在子任务里',
   )
+})
+
+test('只对子对话有用的规则只给子对话：协调器、全能和单独对话的角色和提示词里都没有', async () => {
+  const builtin = builtinAgentSet()
+  const seen = async (key: string, sub: boolean) => {
+    const agent = builtin.find((a) => a.id === `builtin:${key}`)!
+    let prompt = ''
+    await runEngineTurn({
+      task: {
+        ...newTask(
+          { projectId: 'p', mode: 'chat', agentId: agent.id, askUser: true, prompt: '改一下' } as never,
+          undefined,
+          '',
+          't',
+        ),
+        id: 't',
+        ...(sub ? { parentTaskId: 'parent', rootTaskId: 'parent' } : {}),
+      } as Task,
+      agents: builtin,
+      workflows: [],
+      prompt: '改一下',
+      policy: { push: 'ask', tools: [] },
+      messageParent: sub ? async () => ({ ok: true, info: '' }) : undefined,
+      changed: () => {},
+      newId: () => 'x',
+      runAgent: async (call) => {
+        prompt ||= call.fresh ?? call.prompt
+        return { ok: true, text: '好了' }
+      },
+    })
+    return `${composeRole(agent, builtin)}\n${prompt}`
+  }
+  const only = [/停下.*先提问/, /收尾建议(?:要|也)交给用户选/, /suggest_next_step/]
+  for (const key of ['orchestrator', 'solo', 'worker', 'developer'])
+    for (const re of only.slice(0, 2)) assert.doesNotMatch(await seen(key, false), re, `顶层的 ${key} 不带`)
+  for (const key of ['worker', 'implementer'])
+    for (const re of only) assert.match(await seen(key, true), re, `子对话 ${key} 照样拿得到`)
 })
 
 test('推送由父对话决定：子对话的提示词不问用户要不要推送，父对话侧仍按授权流程问一次', async () => {

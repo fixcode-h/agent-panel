@@ -20,8 +20,8 @@ const HEIGHT = 150
 const PAD = { left: 8, right: 8, top: 10, bottom: 20 }
 /** 每个点占的宽度：太密就拖动起来看不清，太疏又看不出趋势 */
 const PX_PER_POINT = 3
-/** 和采样间隔一致：30 秒刷一次，刚好接上新点 */
-const REFRESH_MS = 30_000
+/** 采样间隔还没从服务端取到时先按默认的 30 秒刷新 */
+const DEFAULT_INTERVAL_MS = 30_000
 
 /** 上一次「AI 分析」的时间和数据摘要：按对话记在本地，下次打开面板知道什么时候分析过 */
 type LastAnalysis = { at: number; trendText: string }
@@ -56,6 +56,8 @@ const whenLabel = (t: number) =>
 
 export function MemoryChart({ taskId }: { taskId: string }) {
   const [points, setPoints] = useState<MemoryPoint[]>([])
+  /** 采样间隔（设置 →「数据」里改）：刷新跟着它，刚好接上新点 */
+  const [intervalMs, setIntervalMs] = useState(DEFAULT_INTERVAL_MS)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [width, setWidth] = useState(360)
@@ -78,6 +80,7 @@ export function MemoryChart({ taskId }: { taskId: string }) {
         const d = await api.taskMemory(taskId)
         if (!alive) return
         setPoints(d.points)
+        setIntervalMs(d.intervalMs)
         setError('')
       } catch (e) {
         if (alive) setError((e as Error).message)
@@ -86,12 +89,12 @@ export function MemoryChart({ taskId }: { taskId: string }) {
       }
     }
     void load()
-    const timer = setInterval(() => void load(), REFRESH_MS)
+    const timer = setInterval(() => void load(), intervalMs)
     return () => {
       alive = false
       clearInterval(timer)
     }
-  }, [taskId])
+  }, [taskId, intervalMs])
 
   // 宽度跟着面板走：窄窗口时少显示几个点，不出现横向滚动
   useLayoutEffect(() => {
@@ -292,14 +295,14 @@ export function MemoryChart({ taskId }: { taskId: string }) {
 
         {loaded && !points.length && (
           <p className="absolute inset-0 flex items-center justify-center text-footnote text-subtle">
-            {t('还没有内存采样，30 秒后开始记录')}
+            {t('还没有内存采样，{s} 秒后开始记录', { s: Math.round(intervalMs / 1000) })}
           </p>
         )}
       </div>
 
       <div className="mt-0.5 flex items-center justify-between gap-2 text-caption text-subtle">
         <span className="flex flex-wrap items-center gap-x-2">
-          <span>{t('每 {s} 秒采样一次', { s: 30 })}</span>
+          <span>{t('每 {s} 秒采样一次', { s: Math.round(intervalMs / 1000) })}</span>
           {offset > 0 ? (
             <Button variant="link" onClick={() => setOffset(0)}>
               {t('回到最新')}

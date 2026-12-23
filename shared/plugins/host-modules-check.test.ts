@@ -3,7 +3,9 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { hostModulesError, missingHostModules } from './host-modules-check.ts'
+import HOST_MODULES from './host-modules.json'
+import REMOVED_MODULES from './host-modules-removed.json'
+import { hostModulesProblem, missingHostModules } from './host-modules-check.ts'
 
 const list = { web: ['web/src/lib/api'], server: ['server/log'], serverPackages: ['zod'] }
 
@@ -18,9 +20,45 @@ test('旧插件没写 hostModules：不核对', () => {
   assert.deepEqual(missingHostModules({}, list), [])
 })
 
-test('面板没开放的模块：按端列出来，报错写明要升级面板', () => {
-  const miss = missingHostModules({ hostModules: { web: ['web/src/lib/new'], server: ['zod', 'server/new'] } }, list)
-  assert.deepEqual(miss, ['web:web/src/lib/new', 'server:server/new'])
-  assert.match(hostModulesError(miss), /web:web\/src\/lib\/new.*升级面板/)
-  assert.equal(hostModulesError([]), '')
+test('缺的模块面板以前开放过、后来去掉了：说插件太旧，不许叫人去升级面板', () => {
+  const removed = { web: ['web/src/lib/old'], server: ['server/old'] }
+  const miss = missingHostModules(
+    { hostModules: { web: ['web/src/lib/api', 'web/src/lib/old'], server: ['zod', 'server/old'] } },
+    list,
+  )
+  const p = hostModulesProblem(miss, removed)!
+  assert.equal(p.fix, 'plugin')
+  assert.match(p.error, /web:web\/src\/lib\/old、server:server\/old.*要升级插件/)
+  assert.doesNotMatch(p.error, /请先升级面板|面板太旧/)
+})
+
+test('一部分去掉过、一部分没见过：照样是插件旧（两个都有的面板只会更早），只列确实去掉的', () => {
+  const p = hostModulesProblem(
+    missingHostModules({ hostModules: { web: ['web/src/lib/old', 'web/src/lib/x'] } }, list),
+    { web: ['web/src/lib/old'] },
+  )!
+  assert.equal(p.fix, 'plugin')
+  assert.match(p.error, /web:web\/src\/lib\/old/)
+  assert.doesNotMatch(p.error, /lib\/x/)
+})
+
+test('一个都没见过：分不清谁旧，升级面板、升级插件两种都说；多的写个数；不缺就没有问题', () => {
+  const server = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6'].map((x) => `server/${x}`)
+  const p = hostModulesProblem(missingHostModules({ hostModules: { server } }, list), {})!
+  assert.equal(p.fix, 'unsure')
+  assert.match(p.error, /server:server\/n5.*等 6 个.*升级面板.*升级插件/)
+  assert.doesNotMatch(p.error, /n6/)
+  assert.equal(hostModulesProblem([]), undefined)
+})
+
+test('去掉过的模块记在清单旁边：现在开放着的不会还记成「去掉了」（同步靠 gen:host-modules）', () => {
+  const open = HOST_MODULES as Record<string, string[]>
+  const gone = REMOVED_MODULES as Record<string, string[]>
+  for (const side of ['web', 'server'])
+    assert.deepEqual(
+      gone[side].filter((k) => open[side].includes(k) || open[`${side}Packages`].includes(k)),
+      [],
+    )
+  // 12 月去掉 ComfyUI、语音输入时删的那些：旧的 UI 设计、视频插件就是缺它们
+  for (const k of ['shared/local-image', 'shared/moss']) assert.ok(gone.web.includes(k), k)
 })

@@ -435,15 +435,16 @@ export const PANEL_TOOL_GUIDE: Record<PanelToolName, PanelGuide> = {
   // ---- Bug 诊断 ----
   submit_diagnosis: {
     title: '交诊断报告',
-    summary: '用户报的 Bug 每到一个关口交一份报告：论证、根因、修复方案、修复、验证。',
-    useWhen: 'Bug 对话里，每个阶段的结论准备好、需要用户看时',
+    summary: '用户报的 Bug 每到一个关口把档案交成一份报告：论证、根因、修复方案、修复、验证。',
+    useWhen: 'Bug 对话里，这个阶段的字段都用 update_bug_case 记全了、需要用户看时',
+    avoidWhen: '档案还没记全时先调 update_bug_case：档案字段不写在这里',
     group: G.bug,
     effects: ['ask'],
   },
   update_bug_case: {
     title: '记 Bug 档案',
-    summary: '把查到的现象、调用栈、假设、影响面记进档案草稿。',
-    useWhen: 'Bug 对话里，查的过程中随查随记',
+    summary: '把查到的现象、调用栈、假设、影响面记进档案草稿，诊断报告的内容都从这里取。',
+    useWhen: 'Bug 对话里，查的过程中随查随记；每次交诊断报告之前，把这个阶段要的字段一次记全',
     group: G.bug,
     effects: ['read'],
   },

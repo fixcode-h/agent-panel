@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { isInside } from '../../shared/doc-root.ts'
 import { pluginConfig, pluginOn } from '../../shared/plugins/index.ts'
 import type { PluginInfo, PluginSource } from '../../shared/plugins/types.ts'
 import { getSettings } from '../settings.ts'
@@ -26,11 +27,12 @@ import {
   uninstallPlugin,
   updatePlugin,
 } from './manager.ts'
+import { publicBroken } from './broken.ts'
 import { pluginMcpApi } from './mcp.ts'
 import { pluginServicesApi } from './services-api.ts'
 import { pluginSecretsApi } from './secrets-api.ts'
 import { pluginActionsOf, pluginError, pluginStatus, runningPlugin } from './runtime.ts'
-import { linkPackage, packageRoot, parseManifest, writePackage, type Installed } from './store.ts'
+import { linkPackage, packageRoot, parseManifest, PLUGINS_DIR, writePackage, type Installed } from './store.ts'
 import { checkPluginUpdates } from './updates.ts'
 import { dependentsBlock, enableRequires, installRequires } from './requires-install.ts'
 import { readZip } from './zip.ts'
@@ -102,7 +104,7 @@ export function pluginsApi() {
             enabled: pluginOn(s.plugins, p.manifest.id),
             config: pluginConfig(s.plugins, p.manifest.id),
           })),
-          broken: brokenList(),
+          broken: brokenList().map(publicBroken),
           market: DEFAULT_MARKET,
         })
       })
@@ -123,10 +125,15 @@ export function pluginsApi() {
           return c.json(fail(e), 400)
         }
       })
-      // 检查更新：从 GitHub 装的插件和上游比版本，只读不装；升级还是走 /install/github 的预览和确认。
+      // 检查更新：从 GitHub 装的插件（含没加载起来的）和上游比版本，只读不装；升级还是走 /install/github 的预览和确认。
       // 插件目录走市场缓存（插件页的「刷新」先重读了市场），refresh=1 时连缓存一起重读
       .get('/updates', async (c) =>
-        c.json(await checkPluginUpdates(installedList(), { refresh: c.req.query('refresh') === '1' })),
+        c.json(
+          await checkPluginUpdates(installedList(), {
+            refresh: c.req.query('refresh') === '1',
+            broken: brokenList(),
+          }),
+        ),
       )
       .post('/install/github', async (c) => {
         const body = (await c.req.json().catch(() => ({}))) as {
@@ -175,6 +182,12 @@ export function pluginsApi() {
         try {
           if (!body.dir || !existsSync(path.join(dir, 'plugin.json')))
             return c.json({ error: '这个目录里没有 plugin.json' }, 400)
+          // 链接时会先删掉面板里这个插件的包：把面板自己的插件目录链接到自己，包就没了
+          if (isInside(dir, PLUGINS_DIR))
+            return c.json(
+              { error: '这是面板存放插件的目录，不能链接到自己。请选插件源码里构建好的目录（dist/插件名）' },
+              400,
+            )
           const manifest = parseManifest(JSON.parse(await readFile(path.join(dir, 'plugin.json'), 'utf8')))
           return c.json(await stash({ manifest, source: { kind: 'dir', ref: dir }, dir }))
         } catch (e) {

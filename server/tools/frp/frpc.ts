@@ -18,9 +18,11 @@ import {
   frpcMappingOf,
 } from '../../../shared/tools/frp/config.ts'
 import { childEnv, runProcess } from '../../exec/process.ts'
+import { startJob, type JobHandle } from '../../jobs/registry.ts'
 import { log } from '../../log.ts'
 import { writeTextAtomic } from '../../store.ts'
 import { BIN_DIR, ensureBinary, localFrpc } from './packages.ts'
+import { markResume, takeResume } from './restart-resume.ts'
 import { frpc, push } from './state.ts'
 import { FRP_DIR, ensureToken, loadConfig } from './store.ts'
 
@@ -67,19 +69,39 @@ function quarantineHint(bin: string, silent: boolean) {
 
 /** 本机没有 frpc 时先下载；ac 是这次启动的停止开关，下载中途也停得下来 */
 async function download(ac: AbortController) {
+  let bg: JobHandle | undefined
   const percent = (n: number) => {
     // 停掉以后还在路上的进度不写回去
     if (abort !== ac) return
     frpc.percent = n
+    bg?.progress(n < 0 ? { phase: t('下载中') } : { phase: t('下载中'), done: n, total: 100 })
     push(false)
   }
-  if (!existsSync(localFrpc())) percent(-1)
+  if (!existsSync(localFrpc())) {
+    bg = startJob({
+      source: 'panel',
+      tool: 'frp',
+      kind: 'download',
+      title: t('下载 frpc'),
+      // 下过的部分留着，下次接着下
+      cancel: async () => void (await stopFrpc()),
+    })
+    percent(-1)
+  }
   try {
-    return await ensureBinary('frpc', process.platform, process.arch, {
+    const bin = await ensureBinary('frpc', process.platform, process.arch, {
       signal: ac.signal,
       onPercent: percent,
-      onSource: (label) => addLog(t('下载 frpc：{source}', { source: label })),
+      onSource: (label) => {
+        bg?.log(label)
+        addLog(t('下载 frpc：{source}', { source: label }))
+      },
     })
+    bg?.end(true)
+    return bin
+  } catch (e) {
+    bg?.end(ac.signal.aborted ? 'canceled' : false, (e as Error).message)
+    throw e
   } finally {
     frpc.percent = undefined
   }
@@ -200,12 +222,20 @@ export function stopFrpc() {
 }
 
 /**
- * 面板启动时：开着「面板打开时自动连」就连上。不看面板有没有记下部署过——服务器可能是别处装的、
+ * 面板自己更新、重启之前叫它：frpc 开着（连着、断了正在重连）就记下，新进程接着连一次。
+ * 用户关掉面板不走这里，再打开照平时不自己连
+ */
+export const keepFrpcOverRestart = () => markResume(!!abort || !!retryTimer)
+
+/**
+ * 面板启动时：开着「面板打开时自动连」，或者是面板刚自己重启、之前连着的，就连上。不看面板有没有记下部署过——服务器可能是别处装的、
  * 或者记录被清过，本机 frpc 的启停不受远端影响（用户 2026-12-22）；服务器那边没 frps 时 frpc 自己重连
  */
 export async function autoStartFrpc() {
+  const resume = await takeResume()
   const c = await loadConfig().catch(() => null)
-  if (!c?.autoConnect || !c.host) return
+  if (!c?.host || (!c.autoConnect && !resume)) return
+  if (resume) log.info('frp', '面板刚重启完，接着连 frpc')
   void restartFrpc()
 }
 

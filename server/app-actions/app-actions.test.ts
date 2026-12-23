@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { appActions, runAppAction, setActionHost } from './index.ts'
 import { callApi, catalogText, createRegistry, defineAction, type ActionCaller } from './registry.ts'
-import { mergePatch, VISIBLE_SETTINGS } from './settings.ts'
+import { VISIBLE_SETTINGS } from './settings.ts'
 import { Settings } from '../../shared/schema.ts'
 import { PANEL_ACTION_GROUPS } from '../../shared/tool-names.ts'
 import { askMcpApi, openAskBridge } from '../ask-mcp.ts'
@@ -107,19 +107,18 @@ test('不能给自己发消息', async () => {
   assert.equal(r.ok, false)
 })
 
-test('改设置：密钥和访问控制不能改；对象逐层合并；改完让页面刷新', async () => {
-  const cur = { backgroundLimit: 5, apis: [], appearance: { theme: 'dark', fontSize: 14 } }
-  const { calls, ui } = fakeHost({ 'GET /settings': cur, 'PUT /settings': { ...cur, backgroundLimit: 3 } })
+test('改设置：密钥和访问控制不能改；只把要改的字段交给 PATCH', async () => {
+  const saved = { backgroundLimit: 3, apis: [], appearance: { theme: 'light', fontSize: 14 } }
+  const { calls } = fakeHost({ 'PATCH /settings': saved })
   const denied = await runAppAction('settings.set', { patch: { apis: [] } }, child)
   assert.match((denied as { error: string }).error, /不能由 AI 改：apis/)
   const unknown = await runAppAction('settings.set', { patch: { nope: 1 } }, child)
   assert.match((unknown as { error: string }).error, /没有这些设置/)
   const r = await runAppAction('settings.set', { patch: { backgroundLimit: 3, appearance: { theme: 'light' } } }, child)
-  assert.deepEqual(r.ok && r.result, { backgroundLimit: 3, appearance: { theme: 'dark', fontSize: 14 } })
-  const put = calls.find((c) => c.method === 'PUT')!
-  assert.deepEqual(put.body, { backgroundLimit: 3, apis: [], appearance: { theme: 'light', fontSize: 14 } })
-  assert.deepEqual(ui, [{ action: 'reload_settings', args: {} }])
-  assert.deepEqual(mergePatch({ a: [1, 2] }, { a: [3] }), { a: [3] })
+  assert.deepEqual(r.ok && r.result, { backgroundLimit: 3, appearance: { theme: 'light', fontSize: 14 } })
+  assert.deepEqual(calls, [
+    { method: 'PATCH', path: '/settings', body: { backgroundLimit: 3, appearance: { theme: 'light' } } },
+  ])
 })
 
 test('读设置不带密钥类字段', async () => {
@@ -130,7 +129,7 @@ test('读设置不带密钥类字段', async () => {
 
 test('设置是白名单：新加的字段、密钥、可执行路径、网络地址默认 AI 看不到也改不了', async () => {
   const cur = Settings.parse({})
-  fakeHost({ 'GET /settings': cur, 'PUT /settings': cur })
+  fakeHost({ 'GET /settings': cur, 'PATCH /settings': cur })
   const seen = (await runAppAction('settings.get', {}, child)) as { ok: true; result: Record<string, unknown> }
   for (const k of ['plugins', 'shell', 'proxy', 'apis', 'clis']) assert.ok(!(k in seen.result), `${k} 不该给 AI 看`)
   for (const patch of [

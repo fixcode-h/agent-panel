@@ -178,7 +178,7 @@ async function runAgent(
     recoveryNote(cliSwitchedText(task.sessionCli, cliId), true)
   // 角色设定、这一轮的输入、启动参数和启动命令在 run-setup.ts
   const launch = await prepareLaunch(ctx, call, target, { step, chat, op, resume, fork, carry, windowFor })
-  const { instructions, orch, pct, build, env, owner } = launch
+  const { instructions, orch, pct, build, env, owner, mode } = launch
   let input = launch.input
   // 节点开始前的改动统计，结束后相减得到这个节点改了什么
   const before = task.changes.map((c) => ({ ...c }))
@@ -401,7 +401,7 @@ async function runAgent(
     chat,
     op,
     turnStart,
-    permission: build.permission,
+    mode,
     watch,
     drafting,
     meter,

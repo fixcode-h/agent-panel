@@ -5,9 +5,10 @@
 import { segHead } from '../command-scope.ts'
 import { unwrapShell } from '../shell-command.ts'
 import { splitTop, stripHeredocs } from '../shell/parse.ts'
+import { copyExample, noCopy, noCopyText } from './copyable.ts'
 import { readsPipeOnly } from './filter-args.ts'
 import { parseRg } from './rg-args.ts'
-import { SEARCH_SPEC_RULES, type Scope } from './rules.ts'
+import { SEARCH_SPEC_RULES, type Issue, type Scope, type SegCheck } from './rules.ts'
 import { CONVERTERS, isPlan, type Converted } from './to-rg.ts'
 import { splitWords, type Word } from './words.ts'
 
@@ -28,8 +29,12 @@ export interface SegViolation {
   /** 这一段原文 */
   seg: string
   whys: string[]
-  /** 按规范改好的这一段（有能自动改的才有） */
+  /** 按规范改好的这一段：照抄就能跑、再查一遍也合规范的才有 */
   fixed?: string
+  /** 能改、但改好的命令照抄会跑不通或意思变了：为什么不给（./copyable.ts） */
+  noFixed?: string
+  /** 没给改好的命令时附的正确写法 */
+  example?: string
   advice: string[]
 }
 
@@ -81,40 +86,67 @@ function searchHead(seg: string, words: Word[], piped: boolean): { head: string;
   return { head, args }
 }
 
+/** 看一段：不是搜索返回空；是的话连同查出来的问题一起给 */
+function inspect(
+  seg: string,
+  piped: boolean,
+  base: string,
+  ctx: SpecCtx,
+): (SegCheck & { issues: Issue[] }) | undefined {
+  const hit = searchHead(seg, dropRedirects(splitWords(seg)), piped)
+  if (!hit) return undefined
+  const rg = hit.head === 'rg' ? parseRg(hit.args) : undefined
+  const converted: Converted | undefined = rg ? undefined : CONVERTERS[hit.head](hit.args, hit.head)
+  const paths = rg ? rg.paths : converted && isPlan(converted) ? converted.paths : []
+  const scopes = (paths.length ? paths : ['']).map((p) => ctx.scopeOf(p ? ctx.resolve(base, p) : base))
+  const check = { text: seg, head: hit.head, args: hit.args, rg, converted, scopes, excludes: ctx.excludes }
+  return { ...check, issues: SEARCH_SPEC_RULES.map((r) => r.check(check)).filter((x) => !!x) }
+}
+
+/** 改好的命令，或者为什么不给；没有能自动改的（换算不出 rg、起点本身就不该搜）都不写，只剩建议 */
+function fixOf(
+  s: SegCheck & { issues: Issue[] },
+  o: { parsed: boolean; piped: boolean; passes: (cmd: string) => boolean },
+): Pick<SegViolation, 'fixed' | 'noFixed' | 'example'> {
+  if (s.converted && !isPlan(s.converted)) return {}
+  if (s.issues.some((i) => i.noFix) || !s.issues.some((i) => i.patch)) return {}
+  const example = copyExample((s.rg ?? s.converted)?.files ?? false)
+  const why = noCopy(s, o)
+  if (why) return { noFixed: noCopyText(why), example }
+  const fixed = s.issues.reduce((t, i) => i.patch?.(t) ?? t, s.text)
+  // 改好的还要再过一遍规范：换成 rg 了、但起点还是项目根又没写类型，照抄会再被退回一次（要补什么在建议里）
+  return o.passes(fixed) ? { fixed } : { example }
+}
+
 /** 检查一条命令；全合规范返回空数组 */
 export function checkSearchCommand(command: string, ctx: SpecCtx): SegViolation[] {
   const clean = stripHeredocs(unwrapShell(command))
-  const parts = splitTop(clean) ?? clean.split(/\n|&&|\|\||;/).map((text) => ({ text, op: '' as const }))
+  const strict = splitTop(clean)
+  const parts = strict ?? clean.split(/\n|&&|\|\||;/).map((text) => ({ text, op: '' as const }))
   const out: SegViolation[] = []
   let base = ctx.cwd
-  for (const part of parts) {
+  for (const [n, part] of parts.entries()) {
     const seg = part.text.trim()
     if (!seg) continue
-    const words = dropRedirects(splitWords(seg))
-    const h0 = segHead(seg)
-    if (MOVE.has(h0)) {
-      const to = words.slice(1).find((w) => !w.v.startsWith('-'))
+    if (MOVE.has(segHead(seg))) {
+      const to = dropRedirects(splitWords(seg))
+        .slice(1)
+        .find((w) => !w.v.startsWith('-'))
       if (to) base = ctx.resolve(base, to.v)
       continue
     }
-    const hit = searchHead(seg, words, part.op === '|')
-    if (!hit) continue
-    const rg = hit.head === 'rg' ? parseRg(hit.args) : undefined
-    const converted: Converted | undefined = rg ? undefined : CONVERTERS[hit.head](hit.args, hit.head)
-    const paths = rg ? rg.paths : converted && isPlan(converted) ? converted.paths : []
-    const scopes = (paths.length ? paths : ['']).map((p) => ctx.scopeOf(p ? ctx.resolve(base, p) : base))
-    const check = { text: seg, head: hit.head, args: hit.args, rg, converted, scopes, excludes: ctx.excludes }
-    const issues = SEARCH_SPEC_RULES.map((r) => r.check(check)).filter((x) => !!x)
-    if (!issues.length) continue
-    // 换算不出 rg 的（按修改时间找、-exec 这些）只给建议：别的规则修好的半截命令仍然不合规范，不拿出来
-    let fixed = seg
-    if ((!converted || isPlan(converted)) && !issues.some((i) => i.noFix))
-      for (const i of issues) if (i.patch) fixed = i.patch(fixed)
+    const at = base
+    const s = inspect(seg, part.op === '|', at, ctx)
+    if (!s?.issues.length) continue
     out.push({
       seg,
-      whys: issues.map((i) => i.why),
-      ...(fixed !== seg ? { fixed } : {}),
-      advice: issues.map((i) => i.advice).filter((x): x is string => !!x),
+      whys: s.issues.map((i) => i.why),
+      ...fixOf(s, {
+        parsed: !!strict,
+        piped: parts[n + 1]?.op === '|',
+        passes: (cmd) => splitTop(cmd)?.length === 1 && !inspect(cmd, false, at, ctx)?.issues.length,
+      }),
+      advice: s.issues.map((i) => i.advice).filter((x): x is string => !!x),
     })
   }
   return out
@@ -129,7 +161,9 @@ export function searchSpecDenyText(v: SegViolation[]): string {
         `${n + 1}. \`${x.seg.length > 160 ? `${x.seg.slice(0, 160)}…` : x.seg}\``,
         `   问题：${x.whys.join('；')}`,
         ...(x.fixed ? [`   改成：\`${x.fixed}\``] : []),
+        ...(x.noFixed ? [`   没给改好的命令：${x.noFixed}`] : []),
         ...x.advice.map((a) => `   ${a}`),
+        ...(x.example ? [`   照这个写法自己改：\`${x.example}\``] : []),
       ].join('\n'),
     )
   return [

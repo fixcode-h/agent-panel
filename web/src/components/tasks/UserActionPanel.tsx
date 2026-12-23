@@ -38,12 +38,6 @@ export function handBackFor(task: Pick<Task, 'userActions'>): string {
   return a && !detached.has(a.id) ? a.id : ''
 }
 
-/** 输入框要不要画成交回的样子（提醒色边框、「交回给」标签）：跟着点掉 / 挂回刷新 */
-export function useHandBack(task: Pick<Task, 'userActions'>): string {
-  useStoreVersion()
-  return handBackFor(task)
-}
-
 /** 等了多久每半分钟刷新一次：面板上写着「已等 12 分钟」，不能一直停在打开时的数 */
 function useTick(on: boolean) {
   useNow(on, 30_000)

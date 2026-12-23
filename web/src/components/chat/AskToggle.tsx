@@ -4,7 +4,6 @@ import { MessageCircleQuestion } from 'lucide-react'
 import type { TaskRequest } from '@shared/schema'
 import { api } from '@/lib/api'
 import { usePolling } from '@/lib/polling'
-import { useScopedSetting } from '@/lib/useScopedSetting'
 import { askUserDefault } from '@/lib/askUserDefault'
 import { useData } from '@/lib/data'
 import { RequestCard, asksQuestion } from '@/components/tasks/RequestCard'
@@ -151,17 +150,6 @@ function ChildAskDialog({
         </Button>
       </div>
     </Modal>
-  )
-}
-
-/** 每个会话各自记住「提问」开关；新会话按设置里的默认值 */
-export function useAskUser(scope: string) {
-  return useScopedSetting<boolean>(
-    'ask-user',
-    scope,
-    (raw) => raw === '1',
-    (v) => (v ? '1' : '0'),
-    askUserDefault,
   )
 }
 

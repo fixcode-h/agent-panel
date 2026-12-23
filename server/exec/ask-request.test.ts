@@ -14,6 +14,7 @@ import { autoGrant } from '../grants/auto.ts'
 setLang('zh')
 
 const meta = { id: 'm1', step: '', agentId: 'a' }
+const SKIP = { skipAll: '跳过所有确认', askWrites: '' }
 const newTask = () => ({ id: 't', messages: [], grants: { rules: [] }, workflows: [] }) as unknown as Task
 const ask = (kind: 'tool' | 'question') => {
   const got: { allow: boolean }[] = []
@@ -26,12 +27,12 @@ const ask = (kind: 'tool' | 'question') => {
 test('跳过所有确认：CLI 仍发来的确认直接允许并留一行说明，提问照常弹出', () => {
   const task = newTask()
   const tool = ask('tool')
-  assert.equal(autoAllowed(task, tool.ev, meta, '跳过所有确认'), true)
+  assert.equal(autoAllowed(task, tool.ev, meta, SKIP), true)
   assert.deepEqual(tool.got, [{ allow: true }])
   assert.match(task.messages.at(-1)!.text, /权限是「跳过所有确认」，自动允许：运行命令：rmdir x/)
 
   const q = ask('question')
-  assert.equal(autoAllowed(task, q.ev, meta, '跳过所有确认'), false)
+  assert.equal(autoAllowed(task, q.ev, meta, SKIP), false)
   assert.equal(q.got.length, 0)
 })
 

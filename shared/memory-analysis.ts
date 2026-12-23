@@ -224,7 +224,7 @@ export function taskMemoryReport(u: TaskMemoryReportInput) {
       `最近一点（${sampleTime(last.t)}）：会话合计 ${formatBytes(last.total ?? 0)}${cliNote}；面板进程 ${formatBytes(last.server)}（不计入会话合计）。`,
     )
   } else {
-    lines.push('现在还没有读到内存采样：先让面板跑一会儿（30 秒一点）再分析。')
+    lines.push(`现在还没有读到内存采样：先让面板跑一会儿（每 ${Math.round(u.intervalMs / 1000)} 秒一点）再分析。`)
   }
   const tr = taskMemoryTrend(u.points)
   if (tr) {
@@ -285,7 +285,7 @@ export function taskMemoryReport(u: TaskMemoryReportInput) {
   }
   if (u.panel.unavailable) lines.push(`系统进程信息取不到的原因：${u.panel.unavailable}`)
   lines.push(
-    '回答要求：先判断这个会话的内存是否正常（给出结论和依据），再按上面的趋势判断有没有泄漏或堆积迹象（采样间隔 30 秒，短时间抖动不算），然后给能落到文件和做法的优化方案，最后按 P0 / P1 / P2 排一份可优化清单。先只分析和给方案，不要直接改代码。',
+    '回答要求：先判断这个会话的内存是否正常（给出结论和依据），再按上面的趋势判断有没有泄漏或堆积迹象（短时间的抖动不算），然后给能落到文件和做法的优化方案，最后按 P0 / P1 / P2 排一份可优化清单。先只分析和给方案，不要直接改代码。',
   )
   return lines.join('\n')
 }
@@ -299,13 +299,13 @@ export function taskMemoryBrief() {
     '面板是怎么跑的：一个本机 Node 服务进程（server/，Hono，只监听 127.0.0.1）调度本机的编码 CLI（Claude Code、Codex、Pi 等）。每个对话由面板启动一个 CLI 子进程，CLI 还会起 MCP 服务等子进程。面板自己的内存不属于任何一个对话，只单独给出、不计入会话合计；会话合计只算这个对话及它的附属任务（子对话、子任务）起的 CLI 进程树。',
     '上面的数字从哪来（需要时可以按这些路径去看代码和日志）：',
     '- server/tasks/index.ts 的 processPanel：按「当前任务 + 它的全部后代」（shared/run/usage.ts 的 subtreeTaskIds）汇总这个对话及附属任务的进程，每个进程带 ownerTaskId / ownerTitle（归属哪个对话）。',
-    '- server/exec/proc-stats.ts：系统进程表快照、进程树、按任务汇总（aggregateByTask）、30 秒一次的内存历史（summarize 接受一组任务 id，只加这些任务的 CLI）。',
+    '- server/exec/proc-stats.ts：系统进程表快照、进程树、按任务汇总（aggregateByTask）、定时采样的内存历史（间隔在设置里改，默认 30 秒；summarize 接受一组任务 id，只加这些任务的 CLI）。',
     '- web/src/components/tasks/MemoryChart.tsx（会话内存曲线）、ProcessPanel.tsx（进程面板）：界面上的趋势和归属口径。',
     '- 子对话是独立的 Task（shared/schema.ts），各自起 CLI 进程；子对话多、上下文长时，CLI 那一路的内存会明显上涨。',
     '对话的上下文占用记在 Task.usage.agents 里（context / window），上下文越长，CLI 进程的常驻内存通常越高。',
     '请按这个顺序回答：',
     '1. 内存是否正常：结合两路占用、会话规模和运行时长给出「正常 / 偏高 / 异常」的结论和依据。',
-    '2. 有没有泄漏或堆积的迹象：按上面的趋势判断（持续上涨 / 平稳 / 回落 / 锯齿），持续上涨要指出涨在哪一路、哪段时间、可能是什么在堆；采样间隔 30 秒，短时间的抖动不要当成泄漏。',
+    '2. 有没有泄漏或堆积的迹象：按上面的趋势判断（持续上涨 / 平稳 / 回落 / 锯齿），持续上涨要指出涨在哪一路、哪段时间、可能是什么在堆；采样间隔见报告，短时间的抖动不要当成泄漏。',
     '3. 具体优化方案：每条写清楚改哪个文件、怎么改、预期能省多少、有什么风险；能直接动手的写成可以照做的步骤。',
     '4. 按优先级排序的可优化清单：P0 / P1 / P2，每条一句话说收益和改动范围；除了修问题，也列出这个会话内存相关还能优化、扩展的地方。',
     '先只做分析和方案，不要直接改代码，等用户看完同意再动手。',

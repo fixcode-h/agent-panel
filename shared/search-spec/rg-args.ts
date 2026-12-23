@@ -43,6 +43,8 @@ export interface RgArgs extends RgPlan {
   typed: boolean
   /** 短参数串里当成「递归」写的 -r（rg -rn foo）：原样记下这一串，修的时候去掉 r */
   rCluster?: string
+  /** 这个 -r 也可能真的是「替换」（-r '$1'、-rfoo）：去掉它意思就变了，不自动改 */
+  rUnclear?: boolean
   /** 会把排除配置整个放开的参数：--no-ignore*、-u、--hidden、--no-config */
   unignore: string[]
   /** 吞掉报错的参数：--no-messages */
@@ -93,8 +95,16 @@ export function parseRg(args: Word[]): RgArgs {
       for (let k = 0; k < letters.length; k++) {
         const f = letters[k]
         if (!VALUE_SHORT.has(f)) continue
-        if (f === 'r') out.rCluster = w
-        const v = letters.slice(k + 1) || args[++i]?.v || ''
+        const rest = letters.slice(k + 1)
+        const v = rest || args[++i]?.v || ''
+        if (f === 'r') {
+          out.rCluster = w
+          // 照 grep 习惯写的才认得出：-rn 这类后面跟的都是 grep、rg 意思一样的开关；单独的 -r 后面是词或起点
+          const next = args[i + 1]
+          out.rUnclear = rest
+            ? !/^[nilwHEFcoqvxaIRP]*(?:[ABCm]\d*)?$/.test(rest)
+            : !v || /\$[\w{]/.test(v) || ((fromFlag || pos.length > 0) && !!next && !next.v.startsWith('-'))
+        }
         if (f === 'g') out.globs.push(v)
         else if (f === 't') out.typed = true
         else if (f === 'e') {

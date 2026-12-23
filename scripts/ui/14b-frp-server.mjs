@@ -4,7 +4,7 @@
  * 走一遍出问题时的路，每一条以前都是「看着没事」或者「只能重启面板」：
  * - 配置文件坏了：页面最上面写明备份在哪，重新保存后提示消失
  * - 重启 frps 没起来：要报错、带上服务日志，不能弹「frps 已重启」
- * - 部署时服务器不回话：能点「取消」，马上可以再点部署
+ * - 部署时服务器不回话：能点「取消」，马上可以再点部署；侧栏「后台任务」里也看得到、取消得掉
  * - 第一次启动要下载 frpc：看得到百分比，点「停止」马上停
  */
 import { createServer } from 'node:http'
@@ -125,13 +125,23 @@ await runRealShard(
       // 部署卡住：取消后作业停下，按钮马上能再点
       cloud.hang = true
       const deploy = frps.locator('[data-frp-deploy]')
-      const cancel = p.locator('[data-frp-job-cancel]')
+      const cancel = p.locator('[data-frp-job] [data-tool-steps-cancel]')
       for (let i = 0; i < 2; i++) {
         await deploy.click()
         await p.locator('[data-frp-job="deploy"] [data-step="connect"][data-state="run"]').waitFor()
         if (!(await deploy.isDisabled())) errors.push('frp：正在部署时还能再点部署')
-        if (!i) await check(p, 'frp-部署卡住')
-        await cancel.click()
+        // 第一次在工具页取消，第二次从侧栏的「后台任务」取消，两处都要真的停
+        if (!i) {
+          await check(p, 'frp-部署卡住', ['把 frps 部署到服务器'])
+          await cancel.click()
+        } else {
+          await p.getByRole('button', { name: /把 frps 部署到服务器/ }).click()
+          const jobs = p.getByRole('dialog')
+          await check(p, 'frp-部署在后台任务里', ['后台任务', 'SSH 登录服务器', '去工具页'])
+          await jobs.getByRole('button', { name: '取消', exact: true }).click()
+          await jobs.getByText('已取消').first().waitFor()
+          await p.keyboard.press('Escape')
+        }
         await cancel.waitFor({ state: 'detached', timeout: 5000 })
         const { job } = await now()
         if (job.running || job.error !== '已取消') errors.push(`frp：取消后作业是 ${JSON.stringify(job)}`)

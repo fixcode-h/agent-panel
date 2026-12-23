@@ -1,11 +1,11 @@
 /**
  * 界面检查分片：设置：常规、插件页、全局教训、字体、Markdown 样式、风格库、数据和内存曲线、用量统计；英文界面
  *
- * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
+ * 和其他分片并行跑：每个分片自己起服务端、开浏览器，预置数据各自从头装（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  */
 import { pickProject, runRealShard, stickyLeakProblems } from './harness.mjs'
-import { mkdirSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { seedDemo } from './seed/load.mjs'
 
@@ -77,6 +77,8 @@ async function seedSettingsData(api) {
         wrap: 'tt-a1i/archify',
       },
     ),
+    // 装着旧版、没加载起来的那个（seedOldPlugin）：市场里有新版，卡片上给「升级插件」，不再列进「可安装」
+    plugin('old-design', '示例设计', '1.1.0', 'palette', '演示没加载起来的插件怎么恢复。'),
   ]
   writeFileSync(
     path.join(api.dataDir, 'plugin-market-cache.json'),
@@ -88,7 +90,30 @@ async function seedSettingsData(api) {
   )
 }
 
-await runRealShard(import.meta.filename, async ({ base, page, check, errors, settle, sendNew, api }) => {
+/** 一个和面板不兼容的旧插件：用到的面板模块后来去掉了（shared/plugins/host-modules-removed.json），连同它自己的数据 */
+function seedOldPlugin({ dataDir }) {
+  const dir = path.join(dataDir, 'plugins/old-design')
+  mkdirSync(dir, { recursive: true })
+  mkdirSync(path.join(dataDir, 'plugin-data/old-design'), { recursive: true })
+  writeFileSync(
+    path.join(dir, 'plugin.json'),
+    JSON.stringify({
+      id: 'old-design',
+      name: '示例设计',
+      version: '1.0.0',
+      api: 4,
+      icon: 'palette',
+      hostModules: { web: ['shared/moss'] },
+    }),
+  )
+  writeFileSync(
+    path.join(dir, '.install.json'),
+    JSON.stringify({ source: { kind: 'github', ref: 'fixcode-h/agent-plugins', tag: 'old-design-v1.0.0' } }),
+  )
+  writeFileSync(path.join(dataDir, 'plugin-data/old-design/work.json'), '{}')
+}
+
+const shard = async ({ base, page, check, errors, settle, sendNew, api }) => {
   // 全局教训先有一条（从别的项目提取来的）
   await seedDemo(api, (db) => {
     db.globalLessons = [
@@ -158,6 +183,15 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   await check(p, '设置-插件', ['已安装', '可安装', '3 分钟前更新', '其他方式安装', '视频截帧'])
   if ((await p.locator('[data-market-plugin]').count()) !== 5)
     errors.push('设置-插件：可安装里应该列出演示市场的 4 个插件和 Archify 配方')
+  // 没加载起来的插件（架构调整 A7）：说清是插件旧，主按钮是升级、算进「有新版本」；删除要过确认框，取消什么都不动
+  const old = p.locator('[data-plugin-broken="old-design"]')
+  await check(p, '设置-插件-没加载起来', ['没有加载', '这个版本的插件太旧', '升级插件到 v1.1.0', '1 个有新版本'])
+  await old.getByRole('button', { name: '删除' }).click()
+  await check(p, '设置-插件-没加载起来-删除', ['删除插件「示例设计」？', '会永久删掉下面这些，没有回收站：'])
+  await p.getByRole('button', { name: '取消' }).click()
+  await p.getByText('会永久删掉下面这些').waitFor({ state: 'detached', timeout: 5000 })
+  if (!(await old.count()) || !existsSync(path.join(api.dataDir, 'plugin-data/old-design/work.json')))
+    errors.push('设置-插件-没加载起来：取消删除后插件和它的数据应该都还在')
   // 官方包装配方（Archify）列在市场里，标「包装」，没有版本号
   const archify = p.locator('[data-market-plugin="archify"]')
   if (!(await archify.getByText('包装', { exact: true }).count()))
@@ -603,7 +637,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   await p.getByRole('button', { name: '检查占用' }).click()
   // 失效的那一个是指向已经不在的目录的链接（真的独立分支要 git 判定合没合回去，在端到端测试里测）
   await check(p, '设置-数据-清理-检查后', ['worktrees/agent-panel/demo-1', '链接指向的目录已经不在了'])
-  // 内存曲线的采样只在服务端内存里，刚起来的服务只有一两个点，没有更早的可拖（拖动换算在 shared/memory 的单测里）：
+  // 内存曲线：界面检查的服务刚起来、数据目录是新的，只有一两个点，没有更早的可拖（拖动换算在 shared/memory 的单测里）：
   // 这里只看曲线在、没拖动时不出现「回到最新」
   const chart = p.getByRole('img', { name: '面板进程和子进程的内存曲线' })
   await chart.scrollIntoViewIfNeeded()
@@ -913,4 +947,6 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
       .catch(() => {})
     await check(p, '文件面板-英文', ['files read'])
   } else errors.push('英文界面：设置里没有语言选择')
-})
+}
+
+await runRealShard(import.meta.filename, shard, { beforeStart: seedOldPlugin })

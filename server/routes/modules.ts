@@ -68,7 +68,7 @@ import { findInstalled } from '../plugins/manager.ts'
 import { serviceOrigin, touchService } from '../plugins/services.ts'
 import { uploadsApi, uploadsRawApi } from '../uploads.ts'
 import { filesApi } from '../files.ts'
-import type { memorySampler } from '../memory.ts'
+import type { MemorySource } from '../memory.ts'
 import { dataApi } from '../data.ts'
 import { cleanupApi } from '../cleanup.ts'
 import type { updateApi } from '../update/index.ts'
@@ -91,7 +91,7 @@ export interface ModuleDeps {
   tasks: ReturnType<typeof tasksApi>
   schedules: ReturnType<typeof schedulesApi>
   docs: ReturnType<typeof docsApi>
-  memory: ReturnType<typeof memorySampler>
+  memory: MemorySource
   updater: ReturnType<typeof updateApi>
 }
 

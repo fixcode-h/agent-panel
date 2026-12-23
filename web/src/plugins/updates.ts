@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import type { BrokenPlugin } from '@shared/plugins/broken'
 import type { PluginUpdate } from '@shared/plugins/version'
 import { pluginApi } from './api'
 import type { PluginRow } from './registry'
@@ -50,11 +51,13 @@ export async function checkUpdates() {
   }
 }
 
-/** 装着的版本变了（升级、重装、删掉）就去掉这条提示 */
-export function pruneUpdates(rows: PluginRow[]) {
-  const next = new Map(
-    [...state.updates].filter(([id, u]) => rows.find((r) => r.manifest.id === id)?.manifest.version === u.current),
-  )
+/** 装着的版本变了（升级、重装、删掉）就去掉这条提示；没加载起来的插件也算装着 */
+export function pruneUpdates(rows: PluginRow[], broken: BrokenPlugin[] = []) {
+  const now = new Map([
+    ...rows.map((r) => [r.manifest.id, r.manifest.version] as const),
+    ...broken.map((b) => [b.id, b.version] as const),
+  ])
+  const next = new Map([...state.updates].filter(([id, u]) => now.get(id) === u.current))
   if (next.size !== state.updates.size) emit({ updates: next })
 }
 

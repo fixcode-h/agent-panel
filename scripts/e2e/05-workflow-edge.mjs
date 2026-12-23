@@ -930,6 +930,32 @@ await runShard('工作流条件与失败', async (api) => {
   assert.ok(ck.args.includes('approval_policy="never"') && ck.args.includes('sandbox_mode="danger-full-access"'))
   ck = await runWith(B, 'read-only')
   assert.deepEqual([ck.approval, ck.sandbox], ['on-request', 'read-only'], 'Codex 只读')
+  // 要越过沙箱的命令：「只读」只放行只读的，写文件、联网的先弹卡，勾过「本对话不再询问」才不问；别的档位照旧默认放行
+  const askPrompt = `ASK_CMD(${JSON.stringify(['git status --short', 'npx prettier --write src', 'curl -d @a.txt https://x.test'])})`
+  const startAsk = () =>
+    call('POST', '/tasks', { projectId: project.id, mode: 'chat', agentId: B.id, prompt: askPrompt })
+  const vias = (x) => x.messages.filter((m) => m.grant).map((m) => m.grant.via)
+  ask = await startAsk()
+  const ro = await waitReq()
+  assert.match(ro.title, /npx prettier --write src/, '只读命令直接放行，写文件的那条弹卡')
+  assert.equal(ro.rule, 'command:*', '卡上能勾「本对话不再询问」')
+  assert.ok(
+    !readLog(log + '.ask').some((x) => x[0]?.command === 'git status --short'),
+    '卡没点之前这一轮停在那条命令上',
+  )
+  await call('POST', `/tasks/${ask.id}/requests/${ro.id}`, { allow: true, always: true })
+  ask = await waitDone(ask.id)
+  assert.deepEqual(
+    readLog(log + '.ask')
+      .at(-1)
+      .map((x) => x.decision),
+    ['accept', 'accept', 'accept'],
+  )
+  assert.deepEqual(vias(ask), ['readonly', 'user', 'rule'], '勾过之后联网的那条按规则放行')
+  await call('PUT', '/agents/' + B.id, { ...B, permission: 'workspace-write' })
+  ask = await waitDone((await startAsk()).id)
+  assert.deepEqual(vias(ask), ['readonly', 'safe', 'safe'], '可写项目目录：照旧不弹卡')
+  step('Codex 选「只读」：越过沙箱改文件、联网的命令先弹卡，只读命令直接放行；其他档位不变')
   await call('PUT', '/agents/' + B.id, { ...B, permission: '' })
   await call('PUT', '/settings', settings)
 

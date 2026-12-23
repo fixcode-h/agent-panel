@@ -10,7 +10,7 @@ import * as A from './actions.ts'
 import { candidates, iconsOf } from './apps.ts'
 import { lookFiles } from './files.ts'
 import { unwatchLive, watchLive } from './live.ts'
-import { clearJob, overview } from './state.ts'
+import { cancelJob, clearJob, overview } from './state.ts'
 
 interface Schema<T> {
   safeParse: (v: unknown) => { success: true; data: T } | { success: false }
@@ -54,6 +54,7 @@ export function appProxyApi() {
   act(C.appProxyPatch, (b) => A.patchMain(b))
   act(C.appProxyInstall, () => A.install())
   act(C.appProxyUninstall, () => A.uninstall())
+  act(C.appProxyCancelJob, () => cancelJob())
   act(C.appProxyClearJob, () => clearJob())
 
   app.get(C.appProxyApps.path, async (c) => c.json(await candidates()))

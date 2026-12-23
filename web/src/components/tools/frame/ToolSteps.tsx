@@ -1,19 +1,10 @@
 import { Check, Circle, Minus, X } from 'lucide-react'
 import { t } from '@shared/i18n'
+import type { StepJob, ToolStep } from '@shared/tools/step-job'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/status-pill'
-
-export interface ToolStep {
-  id: string
-  title: string
-  state: 'wait' | 'run' | 'ok' | 'fail' | 'skip'
-  detail: string
-  /** 进度百分比，-1 = 不确定 */
-  percent?: number
-  /** 失败时给的处理办法 */
-  hint?: string
-}
 
 /** 工具页里要一阵子的事（部署、安装、下载、连通测试）共用的步骤清单：每步一行，跑着的带进度，失败的带处理办法 */
 export function ToolSteps({ steps, columns }: { steps: ToolStep[]; columns?: boolean }) {
@@ -61,5 +52,20 @@ export function ToolSteps({ steps, columns }: { steps: ToolStep[]; columns?: boo
         </li>
       ))}
     </ol>
+  )
+}
+
+/** 步骤作业在跑时放在标题右边：能停就给「取消」，这一步停不下来就写明原因 */
+export function StopSteps({ job, onCancel }: { job: StepJob; onCancel: () => void }) {
+  if (job.noCancel)
+    return (
+      <span className="min-w-0 text-caption text-subtle" data-tool-steps-locked>
+        {job.noCancel}
+      </span>
+    )
+  return (
+    <Button variant="secondary" size="sm" data-tool-steps-cancel onClick={onCancel}>
+      {t('取消')}
+    </Button>
   )
 }

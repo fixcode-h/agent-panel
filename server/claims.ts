@@ -10,6 +10,7 @@
  */
 import type { Task } from '../shared/schema.ts'
 import { sharesWorkdir } from '../shared/task.ts'
+import { p4Esc, p4Tree } from './vcs/p4-path.ts'
 
 export interface Claim {
   taskId: string
@@ -254,8 +255,8 @@ export function ownP4Files(claims: Claims, child: ClaimTask, isDir: (p: string) 
   const claimed = claims
     .list(child.parentTaskId)
     .filter((c) => c.taskId === child.id)
-    .map((c) => (isDir(c.path) ? `${c.path}/...` : c.path))
-  return [...new Set([...claimed, ...child.changes.map((c) => normClaimPath(c.path))])]
+    .map((c) => (isDir(c.path) ? p4Tree(c.path) : p4Esc(c.path)))
+  return [...new Set([...claimed, ...child.changes.map((c) => p4Esc(normClaimPath(c.path)))])]
 }
 
 /**

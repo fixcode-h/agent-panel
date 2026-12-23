@@ -42,7 +42,9 @@ export async function childMerged(
   markChildWrapUp(tk, 'done', isolated(tk) ? '已合回父对话所在的分支' : '父对话已验收')
   // 收尾请求办完了：合进去之后它就不再是「待收尾」。
   // 写 undefined 不用 delete：store.update 是把传入的字段盖到旧记录上，删掉的键盖不掉旧值
-  setChild(tk, { wrapRequest: undefined })
+  // accepted：现在收不了口的（还在一轮里、后台命令没跑完），之后一轮结束时凭它接着收（turn-end.ts）。
+  // 独立分支看分支合没合回就知道，共用目录没有别的地方记着「已经验收过」
+  setChild(tk, { wrapRequest: undefined, accepted: true })
   tk.updatedAt = new Date().toISOString()
   // 排在它后面的子对话按这个时间判断能不能开始（shared/children/after.ts）
   tk.mergedAt = tk.updatedAt

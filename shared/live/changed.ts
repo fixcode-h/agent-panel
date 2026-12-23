@@ -7,6 +7,8 @@
  * 页面用 web/src/lib/api/use-resource.ts 的 `changed` 选项或 onResourceChanged 订阅。
  */
 export const CHANGED_RESOURCES = {
+  /** 全局设置存了新的（设置页、对话里的 AI、切换账号、装好的 CLI 换了路径、导入数据……） */
+  settings: '全局设置',
   /** 定时计划（config/schedules.json）有写入：到点启动、错过、检查了触发条件、用户改了 */
   schedules: '定时计划',
   /** 父对话名下的工作流运行变了；keys 是父对话 id */

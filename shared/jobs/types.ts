@@ -13,6 +13,8 @@ export const BgJob = z.object({
   source: z.string(),
   /** 属于哪个面板项目（没有就是全局的） */
   projectId: z.string().optional(),
+  /** 哪个小工具起的（#/tools/<id>）：从「后台任务」能点过去看 */
+  tool: z.string().optional(),
   /** 作业种类：build、install、download……（同一来源里分得开就行） */
   kind: z.string(),
   title: z.string(),
@@ -27,6 +29,8 @@ export const BgJob = z.object({
   /** 结束时的说明；失败时是原因 */
   info: z.string().optional(),
   cancelable: z.boolean(),
+  /** 现在为什么停不下来（正在装驱动这类）：代替「取消」显示 */
+  noCancel: z.string().optional(),
   /** 日志有多少行（取日志时用） */
   lines: z.number(),
 })

@@ -4,11 +4,9 @@
  * 子对话自己的右栏（pane）不记也不读。从 TaskView.tsx 拆出来（重构文档第 13 条）
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ToolUse } from '@shared/schema'
 import type { TaskPage } from '@/lib/api'
 import { OPEN_CHILD_EVENT, SHOW_PARENT_EVENT } from '@/lib/ai-window'
 import { ownedRunRow, useOwnedRuns } from '@/lib/owned-runs'
-import { startedRun } from '@/lib/tasks'
 import type { RunTab } from '../RunCard'
 import { sameJson, withLocalSeen, type useChildList } from '../task-view-children'
 import {
@@ -59,9 +57,8 @@ export function useTaskPanes(c: TaskPanesCtx) {
   const [reportCover, setReportCover] = useState(false)
   // 对话里点开的运行卡片：右边看这一次运行的实时输出
   const [openRun, setOpenRun] = useState(() => (pane ? 0 : readPaneRun(taskId)))
-  // 子对话面板里点开的一次运行：在这块面板内换成那次运行的视图（带返回），不另开一栏。
-  // run 为 0 是认不回来是哪次运行（调用失败、还没开始），按「没有启动运行」显示原因
-  const [paneRun, setPaneRun] = useState<{ run: number; tool?: ToolUse; tab?: RunTab } | null>(null)
+  // 子对话面板里点开的一次运行：在这块面板内换成那次运行的视图（带返回），不另开一栏
+  const [paneRun, setPaneRun] = useState<{ run: number; tab?: RunTab } | null>(null)
   const [chatRailOn, setChatRailOn] = useState(() => readStored(CHAT_RAIL_KEY) !== 'closed')
   // 只有来源时右栏默认不开（useChatRail 的 quiet）：点开关看一眼只算这段聊天，不改上面那个全局开关；换对话就复原
   const [chatRailPeek, setChatRailPeek] = useState(false)
@@ -165,8 +162,6 @@ export function useTaskPanes(c: TaskPanesCtx) {
     if (run) setOnParent(false)
     writePaneRun(taskId, run)
   }
-  // 子对话面板里点「启动工作流」这一行：认回它启动的是第几次运行，就地打开那次运行的视图
-  const openPaneRun = (tool: ToolUse) => setPaneRun({ run: task ? (startedRun(task, tool) ?? 0) : 0, tool })
 
   // 记着的子对话已经不在这个父对话下了（被删掉）：回退到文件面板并清掉这条记录
   // 名下工作流运行也在右栏打开（和运行区的工作流卡片共用一份列表）：它们不在子对话列表里，不能当成被删掉
@@ -219,7 +214,6 @@ export function useTaskPanes(c: TaskPanesCtx) {
     childSummaryAt,
     openChildSummary,
     openRunIn,
-    openPaneRun,
     ownedIds,
     ownedRows,
   }

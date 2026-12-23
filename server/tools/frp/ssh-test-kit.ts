@@ -33,6 +33,8 @@ export interface FakeServer {
   files: Map<string, Buffer>
   /** 命中的命令不回话（登录照常），用来测卡住 */
   hang: RegExp | null
+  /** 现在连着几个 */
+  online: () => number
   /** 放一个假命令，同名的直接换掉 */
   bin: (name: string, script: string) => Promise<void>
   close: () => Promise<void>
@@ -110,6 +112,7 @@ export async function fakeServer(o: { password: string; user: 'root' | 'free' | 
     commands: [],
     files: new Map(),
     hang: null,
+    online: () => conns.size,
     bin,
     close: async () => {
       for (const c of conns) c.end()

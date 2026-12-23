@@ -37,6 +37,8 @@ const BUILTIN: Record<string, DraftShow> = {
   message_workflow: { fields: ['text'], labels: briefLabels },
   // 诊断报告整段都要看（用户 2026-11-05 报的就是它像卡死）
   submit_diagnosis: {},
+  // 报告的内容都先记在档案里，一次记一整个阶段要写十几秒：和交报告一样边写边显示
+  update_bug_case: {},
   // CLI 自带的派子代理（Claude Code 的 Task / Agent）
   Task: { fields: ['description', 'prompt'], labels: briefLabels },
   Agent: { fields: ['description', 'prompt'], labels: briefLabels },

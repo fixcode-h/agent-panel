@@ -60,7 +60,8 @@ test('grep / find / Get-ChildItem / Select-String / findstr / ls -R 退回并给
   assert.equal(fixed(`grep -rn "a(b)" src`), `rg -n 'a\\(b\\)' src`, '基本正则里不带反斜杠的括号是普通字符')
   assert.equal(
     fixed(`find Project/Content -iname "*ClinkGlasses*" -not -path "*/ScriptBytecode/*"`),
-    `rg --files Project/Content --iglob '*ClinkGlasses*' -g '!*/ScriptBytecode/*'`,
+    `rg --files Project/Content --iglob '*ClinkGlasses*' -g '!**/ScriptBytecode/**'`,
+    'find 的 * 跨目录，rg 的 * 只管一层',
   )
   assert.equal(fixed(`ls -R Project/x`), `rg --files Project/x`)
   assert.equal(
@@ -109,11 +110,16 @@ test('退回说明：逐段列出问题和改法，最后指回规范', () => {
 
 test('规范正文：每一类文件都有写法，排除目录要写成起点', () => {
   for (const id of FIND_LANGS) assert.ok(SEARCH_BY_TYPE[id].lines.length, id)
-  const p = searchSpecPrompt({ excludes: ['Saved', 'Intermediate'], git: true })
+  const p = searchSpecPrompt({ excludes: ['Saved', 'Intermediate'], git: true, enforced: true })
   assert.match(p, /## 搜索规范/)
   assert.match(p, /排除目录里（Saved、Intermediate）时[^\n]*明确写成起点/)
   assert.match(p, /\.gitignore/)
   assert.match(p, /Lua[\s\S]*C\+\+[\s\S]*配置、数据/)
+  assert.match(p, /直接退回/)
+  // 守卫没开的对话：规范一条不少，只是不说会被退回
+  const loose = searchSpecPrompt({ excludes: ['Saved', 'Intermediate'], git: true, enforced: false })
+  assert.doesNotMatch(loose, /退回|强制/)
+  assert.ok(p.includes(loose.slice(loose.indexOf('\n'))), '其余原文一样')
 })
 
 test('在技能目录、CLI 用户目录里翻找技能文件：退回并说技能在这一轮的技能目录（2026-12-01 实跑）', () => {
@@ -123,7 +129,7 @@ test('在技能目录、CLI 用户目录里翻找技能文件：退回并说技�
   assert.equal(v.length, 2)
   assert.ok(v.every((x) => x.whys.some((w) => w.includes('技能'))))
   assert.ok(searchSpecDenyText(v).includes('这一轮技能目录'))
-  assert.ok(searchSpecPrompt({ excludes: [] }).includes('不在技能目录'))
+  assert.ok(searchSpecPrompt({ excludes: [], enforced: true }).includes('不在技能目录'))
 })
 
 test('管道里只过滤前一段输出的不算搜索，参数写法换算不出 rg 也一样；给了文件或递归的照常退回', () => {
@@ -160,4 +166,96 @@ test('管道里只过滤前一段输出的不算搜索，参数写法换算不�
   )
   assert.equal(fixed(`Select-String -Pattern 'Health,' Source\\a.cpp`), `rg -n -i Health, Source\\a.cpp`)
   assert.equal(fixed(`Select-String 'a', 'b,c' x.lua,y.lua`), `rg -n -i -e a -e b,c x.lua y.lua`)
+})
+
+/**
+ * 「改成：……」Agent 多半照抄：变量换成单引号就成了找字面的 $f，PowerShell 管道后面拿不到对象。
+ * 照抄会跑不通或意思变了的都不给，只说规则、原因和写法示例（退回本身不放宽）
+ */
+const NO_COPY: Record<string, string[]> = {
+  变量或命令替换: [
+    `grep -rn "$name" src`,
+    `grep -rn "\${name}Ctrl" src`,
+    `grep -rn "$(cat words.txt)" src`,
+    'grep -rn `cat words.txt` src',
+    `Get-ChildItem -Path $dst -Recurse -Filter *.lua`,
+    `Get-ChildItem -Path "$root/src" -Recurse -Filter *.lua`,
+    `findstr /s foo %SRC%\\*.lua`,
+    `rg -rn "$name" src`,
+    `rg -n "$name" src 2>/dev/null`,
+  ],
+  结果后面接着管道: [
+    `Get-ChildItem src -Recurse -Filter *.lua | Select-Object FullName`,
+    `gci src -Recurse | Select-String foo`,
+    `ls src -Recurse -Filter *.lua | Where-Object { $_.Length -gt 10 } | ForEach-Object { $_.FullName }`,
+    `Select-String -Path src/*.lua -Pattern foo | ForEach-Object { $_.Path }`,
+  ],
+  '没配对的引号|认不准|重定向': [
+    `grep -rn "foo src`,
+    `echo $(date); grep -rn foo src`,
+    `cat <<EOF > a.txt\nfoo\nEOF\ngrep -rn foo src`,
+    `bash -lc "grep -rn \\"foo bar\\" src"`,
+    `(cd src && grep -rn foo lib)`,
+    `Get-ChildItem -Recurse "src\\" -Filter "*.lua"`,
+    `rg -n A\\|B src`,
+    `grep -rn foo\\|bar src`,
+    `grep -rn foo ~/other/src`,
+    `grep -rn foo src/{a,b}`,
+    `find src/*/lib -name x.lua`,
+    `grep -rn foo src > out.txt`,
+  ],
+}
+
+test('照抄会跑不通的命令不给「改成」：照样退回，说清原因并附写法示例', () => {
+  for (const [why, cmds] of Object.entries(NO_COPY))
+    for (const cmd of cmds) {
+      const v = check(cmd)
+      assert.equal(v.length, 1, `照样退回：${cmd}`)
+      assert.equal(v[0].fixed, undefined, cmd)
+      assert.match(v[0].noFixed ?? '', new RegExp(why), cmd)
+      assert.match(v[0].example ?? '', /^rg (-n|--files) /, cmd)
+      const text = searchSpecDenyText(v)
+      assert.doesNotMatch(text, /改成：/, cmd)
+      assert.match(text, /没给改好的命令：[^\n]+\n(.*\n)*? {3}照这个写法自己改：`rg /, cmd)
+    }
+  // 单引号里的 $、正则结尾的 $、PowerShell 的 $null / $true 都不是变量；纯文字的管道换了程序照样能接
+  for (const [cmd, want] of [
+    [`grep -rn '$name' src`, `rg -n '\\$name' src`],
+    [`grep -rn '^a$\\|b^c[$|^]' src`, `rg -n '^a$|b\\^c[$|^]' src`],
+    [`grep -rhn "foo$" src`, `rg -n -I 'foo$' src`],
+    [`grep -rn "\\$name" src`, `rg -n '\\$name' src`],
+    [`grep -rn foo src 2>$null | Select-Object -First 5`, `rg -n foo src`],
+    [`grep -rn "a|b;c" src 2>&1 | head`, `rg -n 'a[|]b;c' src`],
+    [`rg -n "$" src/{a,b} 2>/dev/null`, `rg -n "$" src/{a,b}`],
+  ])
+    assert.equal(fixed(cmd), want, cmd)
+})
+
+test('改好的命令自己也要合规范；换算不能把意思换反、丢掉参数', () => {
+  // 换成 rg 了但起点还是项目根、又没写类型：照抄会再被退回一次，只说要补什么
+  const root = check('grep -rn foo .')[0]
+  assert.equal(root.fixed, undefined)
+  assert.match(root.advice.join(), /加上文件类型/)
+  assert.match(root.example ?? '', /模块目录/)
+
+  assert.equal(fixed(`find src -not -name '*.lua' -type f`), `rg --files src -g '!*.lua'`, '-not 不能丢')
+  assert.equal(
+    fixed(`find src -name '*.lua' -print0 | xargs -0 wc -l`),
+    `rg --files -0 src -g '*.lua'`,
+    '后面的 xargs -0 要 \\0 分隔',
+  )
+  // -r 真的是「替换」时去掉它就变了；照 grep 习惯写的 -rE 里 -E 在 rg 里是编码，一起去掉
+  for (const cmd of [`rg -o 'x(\\d+)' -r '$1' src`, `rg -rfoo bar src`, `rg foo -r bar src`]) {
+    assert.equal(fixed(cmd), undefined, cmd)
+    assert.match(check(cmd)[0].advice.join(), /--replace/, cmd)
+  }
+  assert.equal(fixed(`rg -rnE "a|b" src`), `rg -n "a|b" src`)
+  assert.equal(fixed(`rg foo -r src`), `rg foo src`)
+  // 选项不逐个认的程序、带版本的 git grep 只给写法
+  for (const cmd of [`fd -e lua foo src`, `fd 'foo.*' src`, `ag -G '\\.lua$' foo src`, `tree -L 2 src`]) {
+    assert.equal(fixed(cmd), undefined, cmd)
+    assert.match(check(cmd)[0].advice.join(), /rg /, cmd)
+  }
+  assert.match(check('git grep foo HEAD~1 -- src')[0].advice.join(), /git show/)
+  assert.equal(fixed(`fd foo src`), `rg --files src --iglob '*foo*'`)
 })

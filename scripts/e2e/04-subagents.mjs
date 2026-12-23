@@ -361,7 +361,12 @@ await runShard('子对话与计划', async (api) => {
     assert.equal(editLog.at(-1).cwd, project.path, '开分支前在原目录里')
     // 分支目录里做完一轮没调用 submit_merge：面板催它一次合回去（这一句也是在分支目录里的一轮）
     const nudges = (x) => x.messages.filter((m) => m.panel === 'build' && m.text.includes('没合回父对话分支'))
-    wtKid = await waitTask(wtKid.id, (x) => nudges(x).length > 0 && !x.working)
+    // 要等到催的那一轮真的回复完：只看「催过了、没在执行」会停在那一轮启动之前，后面合并完它才写输出文件，分支又成了有改动
+    const answered = (x) => {
+      const at = x.messages.indexOf(nudges(x)[0])
+      return at >= 0 && x.messages.slice(at).some((m) => m.role === 'agent')
+    }
+    wtKid = await waitTask(wtKid.id, (x) => answered(x) && !x.working)
     const wtCall = calls().find((c) => c.cwd === wtKid.worktree?.path && c.resume)
     assert.ok(wtCall, '开分支后在分支目录里接着原来的会话')
     assert.ok(!(wtCall.input ?? '').includes('之前的对话'), '接上了会话就不再带之前的对话')
@@ -406,7 +411,9 @@ await runShard('子对话与计划', async (api) => {
     })
     assert.equal(early.status, 409, '有没合并的改动时不标记完成')
     assert.match((await early.json()).error, /先合并或删除分支/)
-    // 催合并那条消息会让子对话再跑一轮：要从它这一轮结束、合并成功才停，中途被正在执行的回合挡住就再试
+    // 催合并那条消息会让子对话再跑一轮：等它跑完、把结果报给父对话再合并。
+    // 抢在那一轮收口的时候合并，收口看到「都合回去了」会直接标完成、删目录，下面就看不到留着的分支了
+    await waitTask(wtParent.id, (p) => p.messages.some((m) => m.child?.id === wtKid.id), 20000)
     const merged = await mergeTask(wtKid.id, { label: '子对话这一轮结束后合并' })
     assert.ok(!existsSync(path.join(project.path, staleOutputs[1])), '合并前清掉了分支里没有的残留输出文件')
     assert.equal(merged.task.worktree.state, 'active', '合并后分支留着，对话还能接着改')
@@ -959,6 +966,11 @@ await runShard('子对话与计划', async (api) => {
       assert.match(reviews[0].output, /^验收结论：不通过/, '第一次评审的第一行就是结论（长报告被截断也读得到）')
       assert.match(reviews[0].output, /🛑/, '后面列出必须改项')
       assert.match(reviews[1].output, /^验收结论：通过/, '复看的第一行是通过')
+      const letters = (await call('GET', `/tasks/${wtParent.id}`)).messages.filter((m) => m.child?.id === reviewKid.id)
+      assert.ok(
+        !letters.some((m) => m.text.includes('还没请你收尾')),
+        '处理评审结果的那一轮算执行中：它正要请收尾，不能先跟父对话说它没请',
+      )
       // 评审是计划里的独立步骤：用户能在计划面板上看到这一步和它的状态
       const planSteps = closed.plans?.at(-1)?.steps ?? []
       const planReviews = planSteps.filter((s) => s.review)
@@ -1079,20 +1091,30 @@ await runShard('子对话与计划', async (api) => {
     // 反向保护：同一个「计划没做完」的子对话走父对话收尾（finish_child）仍然被拦住——
     // 这条路径不传 fromUser，不能把真没做完的工作也当成做完
     const finishMarks = () => readLog(log + '.finish').filter((x) => x.via === 'marker' && x.id === solveKid.id)
-    await call('POST', `/tasks/${solveParent.id}/messages`, {
-      text: `FINISH_CHILD:${solveKid.id} 收尾这个子对话`,
-    })
-    const mark = await waitFor(() => finishMarks().at(-1), {
-      timeout: 20000,
-      label: '父对话调用 finish_child 的记录',
-      describe: () => {
-        const got = calls().filter((c) => (c.input ?? '').includes('FINISH_CHILD'))
-        const last = got.at(-1)
-        return last
-          ? `带标记的 input 尾段：${String(last.input).slice(-260)}`
-          : `没有任何一次调用带 FINISH_CHILD（最近一次调用 ${String(calls().at(-1)?.input ?? '').slice(-160)}）`
-      },
-    })
+    const tryFinish = async () => {
+      const n = finishMarks().length
+      await waitDone(solveParent.id, 20000)
+      await call('POST', `/tasks/${solveParent.id}/messages`, {
+        text: `FINISH_CHILD:${solveKid.id} 收尾这个子对话`,
+      })
+      return waitFor(() => finishMarks()[n], {
+        timeout: 20000,
+        label: '父对话调用 finish_child 的记录',
+        describe: () => {
+          const got = calls().filter((c) => (c.input ?? '').includes('FINISH_CHILD'))
+          const last = got.at(-1)
+          return last
+            ? `带标记的 input 尾段：${String(last.input).slice(-260)}`
+            : `没有任何一次调用带 FINISH_CHILD（最近一次调用 ${String(calls().at(-1)?.input ?? '').slice(-160)}）`
+        },
+      })
+    }
+    let mark = await tryFinish()
+    // 面板会推这个子对话接着做计划：正好撞上它在跑的那一轮时，先被「这一轮还在执行」拦下。这里要看的是计划那一道，等它停下再试
+    for (let i = 0; i < 5 && JSON.stringify(mark.got).includes('这一轮还在执行'); i++) {
+      await waitTask(solveKid.id, (x) => !x.working)
+      mark = await tryFinish()
+    }
     assert.equal(mark.got?.isError, true, '计划没做完时父对话收尾仍被拦')
     // 只认「计划」这一步拦的：包装文案对任何 hold 都写「还没做完」，收窄到 childHoldText(['plan']) 那句
     assert.match(JSON.stringify(mark.got), /计划还没做完/, '拦住的原因说清是「计划还没做完」')
@@ -1148,6 +1170,9 @@ await runShard('子对话与计划', async (api) => {
     // 以前只有独立分支有 submit_merge，共用目录的子对话改完计划一收就算完成，评审门禁根本走不到（用户 2026-10-31 报的 P4 场景）
     {
       clearCliOutputs(project.path)
+      // 前面的子对话合回来的同名文件已经在仓库里：假 CLI 再写一样的内容等于没改，没改文件的收尾本来就不要求评审，测不到这道门禁
+      gitIn(project.path, 'rm', '-q', 'child-done.txt', 'review-fixed.txt')
+      gitIn(project.path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', '清掉前面留下的文件')
       const mergesBefore = readLog(log + '.merge').length
       const sharedParent = await waitDone(
         (
@@ -1169,6 +1194,7 @@ await runShard('子对话与计划', async (api) => {
       })
       const closed = await waitTask(kid.id, (x) => x.resolved, 40000)
       assert.equal(closed.worktree, null, '前提：共用目录的子对话没有独立分支')
+      assert.ok(closed.changes.length, '前提：它真的改了文件（没改文件的收尾不要求评审）')
       const merges = readLog(log + '.merge').slice(mergesBefore)
       assert.ok(
         merges.some((x) => x.got.isError && /评审/.test(JSON.stringify(x.got))),

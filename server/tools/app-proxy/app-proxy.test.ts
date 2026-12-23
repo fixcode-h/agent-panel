@@ -32,6 +32,7 @@ const { guardErrorText, parseGuardStatus, setupErrorText } = await import('./cap
 const { logMessage } = await import('./kernel-process.ts')
 const { parseUsage, subTitle } = await import('./subscription.ts')
 const { stopKernel } = await import('./kernel.ts')
+const { listJobs } = await import('../../jobs/registry.ts')
 setLang('zh') // 断言对的是中文原文；服务端模块加载时会按系统语言设一次，所以放在引入之后
 const app = appProxyApi()
 
@@ -243,4 +244,22 @@ test('内核日志行的正文', () => {
   assert.deepEqual(logMessage('time="x" level=info msg="a \\"b\\" c"'), { level: 'info', msg: 'a "b" c' })
   assert.deepEqual(logMessage('level=warning msg=plain'), { level: 'warning', msg: 'plain' })
   assert.equal(logMessage('别的输出'), null)
+})
+
+// 放最后：卸完接管组件就没了
+test('卸驱动中途不给取消，写明原因；后台任务里看得到，卸完收起', { timeout: 20_000 }, async () => {
+  const a = await call('POST', '/uninstall', {})
+  assert.equal(a.status, 200, a.data.error)
+  const bg = listJobs().at(-1)!
+  const why = '正在装或卸驱动，中途停不下来'
+  assert.deepEqual([bg.title, bg.tool, bg.status], ['卸载接管组件', 'app-proxy', 'running'])
+  const live = (await call('GET', '')).data
+  assert.equal(live.job?.noCancel, why)
+  assert.deepEqual([bg.cancelable, bg.noCancel], [false, why])
+  const no = await call('POST', '/job/cancel', {})
+  assert.deepEqual([no.status, no.data.error], [400, why])
+  while (bg.status === 'running') await new Promise((r) => setTimeout(r, 20))
+  assert.equal(bg.status, 'done')
+  const end = (await call('GET', '')).data
+  assert.deepEqual([end.job, end.capture.state], [null, 'missing'])
 })

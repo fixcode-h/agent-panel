@@ -2,7 +2,7 @@
  * 界面检查分片：小工具页的公共外框和「GitHub 加速下载」，连真服务端
  *
  * 拦住用户 2026-12-22 报的「右边很大的空位置」：每个工具都要铺到窗口右边和底边，分栏能拖、记得住，
- * 窄屏不横向溢出。再把下载走一遍：贴地址 → 点名来源 → 下到本机 → 取消 → 重来 → 移除 → 清空。
+ * 窄屏不横向溢出。再把下载走一遍：贴地址 → 点名来源 → 下到本机 → 取消 → 重来 → 从侧栏「后台任务」点回来、取消 → 移除 → 清空。
  * 来源用本机起的假镜像（设置里的镜像前缀），别的来源都关掉，不出网
  */
 import { existsSync, readFileSync } from 'node:fs'
@@ -104,7 +104,25 @@ try {
       if (await row('done').count()) errors.push('加速下载：「没下成」页签里还有下完的')
       await row('cancelled').getByRole('button', { name: '重新下载' }).click()
       await tab('下载中').click()
-      await row('running').getByRole('button', { name: '取消' }).click()
+      await row('running').waitFor()
+      // 在别的页面上也看得到：侧栏底部有这一条，点开看日志、点回工具页、取消
+      await p.goto(`${base}#/tools/frp`)
+      await p.locator('[data-tool-frame="frp"]').waitFor()
+      const side = p.getByRole('button', { name: /下载 slow\.zip/ })
+      await side.click()
+      const jobs = p.getByRole('dialog')
+      await check(p, '加速下载-后台任务', ['后台任务', '下载 slow.zip', '下载来源：镜像前缀', '去工具页'])
+      await jobs.getByRole('button', { name: '去工具页' }).click()
+      await jobs.waitFor({ state: 'detached' })
+      await p.locator('[data-tool-frame="gh-download"]').waitFor()
+      await side.click()
+      await jobs.getByRole('button', { name: '取消', exact: true }).click()
+      await jobs.getByText('已取消').first().waitFor()
+      await p.keyboard.press('Escape')
+      // 弹窗里的那几行也叫这个名字：先等弹窗关掉
+      await jobs.waitFor({ state: 'detached' })
+      await side.waitFor({ state: 'detached' })
+      if (existsSync(path.join(home, 'Downloads/slow.zip.part'))) errors.push('加速下载：取消后还留着半截文件')
       await tab('全部').click()
       await row('cancelled').first().waitFor()
 

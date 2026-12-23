@@ -7,6 +7,12 @@ export async function newKeyPair(comment = '') {
   const { default: ssh2 } = await import('ssh2')
   for (;;) {
     const pair = ssh2.utils.generateKeyPairSync('ed25519', { comment })
-    if (!(ssh2.utils.parseKey(pair.private) instanceof Error)) return pair
+    if (await readableKey(pair.private)) return pair
   }
+}
+
+/** 这把私钥 ssh2 读不读得了：读不了的拿去登录，连带着给的密码也不试就直接报错 */
+export async function readableKey(key: string) {
+  const { default: ssh2 } = await import('ssh2')
+  return !(ssh2.utils.parseKey(key) instanceof Error)
 }

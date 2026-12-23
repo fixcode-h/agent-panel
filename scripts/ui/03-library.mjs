@@ -1,7 +1,7 @@
 /**
  * 界面检查分片：工作流、内置工作流、新建任务的 Agent 开关、AI 分析执行结果、角色、Skills、MCP
  *
- * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
+ * 和其他分片并行跑：每个分片自己起服务端、开浏览器，预置数据各自从头装（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  */
 import { createHash } from 'node:crypto'

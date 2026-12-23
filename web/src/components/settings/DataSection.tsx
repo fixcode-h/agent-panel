@@ -34,7 +34,7 @@ export function DataSection() {
   const [clearing, setClearing] = useState<ClearableKind | null>(null)
   // 对话占用里删掉的进了回收站，换个 key 让回收站重新读
   const [trashKey, setTrashKey] = useState(0)
-  const { settings, setSettings } = useData()
+  const { settings, patchSettings } = useData()
   /** 内存采样定时刷新失败的原因：显示出来，不悄悄一直重试 */
   const [memoryError, setMemoryError] = useState('')
   /** 刷新一次就换一个值：定时刷新的 effect 依赖它，点「刷新占用」能重新开始（失败后定时器已经停了） */
@@ -92,7 +92,7 @@ export function DataSection() {
   const saveInterval = async (seconds: number) => {
     if (!settings || seconds === settings.memorySampleSeconds) return
     try {
-      setSettings(await api.saveSettings({ ...settings, memorySampleSeconds: seconds }))
+      await patchSettings({ memorySampleSeconds: seconds })
       await load()
     } catch (e) {
       toast.error((e as Error).message)
@@ -310,7 +310,7 @@ export function DataSection() {
         )}
         <p className="text-body leading-relaxed text-subtle">
           {t(
-            '「面板」是面板服务这个本机 Node 进程自己的内存，「进程」是它拉起的编码 Agent（运行中的任务）合计占用；读不到时显示「未采集」，不会当成 0。曲线按上面的间隔记点、保留最近两小时，在曲线上按住右键左右拖动可以往前看，拖到最右边回到最新。',
+            '「面板」是面板服务这个本机 Node 进程自己的内存，「进程」是它拉起的编码 Agent 连同它们起的 MCP 服务、命令行合计占用；读不到时显示「未采集」，不会当成 0。曲线按上面的间隔记点、保留最近两小时，在曲线上按住右键左右拖动可以往前看，拖到最右边回到最新。',
           )}
         </p>
         <KeepAliveList />

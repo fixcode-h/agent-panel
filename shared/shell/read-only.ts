@@ -1,11 +1,13 @@
 /**
  * 一条命令是不是只读的（跑完就结束，不改文件、不等外部状态）。在用的三处：
- * - 自动放行的小标（server/grants/auto.ts 的 safeKind）；要不要弹卡由 ./risky.ts 定，不看这里；
+ * - 自动放行（server/grants/auto.ts 的 safeKind）：平常只决定小标，要不要弹卡由 ./risky.ts 定；权限选了「只读」的那一档
+ *   （CLI 定义的 askWrites）只放行这里认得出的，所以能写文件、能带出别的命令的选项要在 WRITES 里挡掉；
  * - 这一轮动没动手（server/exec/turn-info.ts）；
  * - 插话时要不要停下正在跑的命令（server/exec/redirect.ts，只读的等它跑完）。
  * 只读不能只看程序名：git、p4、svn、gh 要看子命令和参数，所以规则写在这里，不进 ./traits/ 的名单。
  * 认不出来的一律当不是
  */
+import { commandsOf } from './commands.ts'
 import { blankQuoted, splitTop } from './parse.ts'
 import { subcommandOf, type Sub } from './subcommands.ts'
 import { hasTrait } from './traits/index.ts'
@@ -259,6 +261,25 @@ const READ_ONLY_GH: Record<string, string[]> = {
 /** 这些出现在任何位置都说明命令会写盘或者会派生新的命令，一律不当只读 */
 const WRITE_HINTS = ['>', '-delete', '-exec', '-execdir', '-fprint', '-fls', '--write', '--fix', '--output', '-o ']
 
+/** 程序本身只读、但带了这些参数就会写文件或跑别的程序的（选项能和值、别的短选项连着写：`sort -uo out`、`sort -oout`） */
+// 模块状态：常量，加载后不改
+const WRITES: Record<string, (args: string[]) => boolean> = {
+  // 列出 GNU sort 能连写的短选项：`sort -Property Name`（PowerShell 的别名）不是 -o
+  // GNU 的长选项能只写开头几个字母（`--out=x`、`--comp=sh`）
+  sort: (a) => a.some((x) => /^(-[bcCdfghiMmnRrsuVz]*o|--(o|comp)|\/o$)/i.test(x)),
+  tree: (a) => a.some((x) => /^-[a-zA-Z]*o/.test(x)),
+  // uniq 的第二个文件名是输出文件（单独的 - 是从输入读，也占一个）；-f / -s / -w 带一个数字
+  uniq: (a) => a.filter((x, i) => !/^-./.test(x) && !/^-[fsw]$/.test(a[i - 1] ?? '')).length > 1,
+  // -x / -X 对每个结果跑一条命令；-e tsx 是扩展名
+  fd: (a) => a.some((x, i) => /^-[a-df-zA-Z]*[xX]/.test(x) && !/^-e$/.test(a[i - 1] ?? '')),
+  find: (a) => a.some((x) => /^-ok(dir)?$/.test(x)),
+  file: (a) => a.some((x) => /^(-[a-zA-Z]*C|--compile)/.test(x)),
+  ag: (a) => a.some((x) => x.startsWith('--pager')),
+  ack: (a) => a.some((x) => x.startsWith('--pager')),
+  rg: (a) => a.some((x) => x.startsWith('--hostname-bin')),
+  svn: (a) => a.some((x) => /^--(diff-cmd|diff3-cmd|editor-cmd|config-)/.test(x)),
+}
+
 /**
  * 只给这条命令里的程序看、设了也不会让后面换一个程序去跑的环境变量。PATH、P4DIFF、P4EDITOR、NODE_OPTIONS 这类会，不在里面；
  * P4PASSWD 是凭据，也不在里面
@@ -288,6 +309,11 @@ function skipSafeEnv(words: readonly string[]): number {
   return i
 }
 
+/** 不带参数就能调的、会改东西的方法：`gci *.tmp | % Delete` 和取属性的 `% FullName` 写法一样 */
+// 模块状态：常量，加载后不改
+const MUTATORS =
+  /^(delete|kill|create\w*|append\w*|open\w*|encrypt|decrypt|close\w*|dispose|stop|start|pause|continue)$/i
+
 /**
  * PowerShell 的 ForEach-Object / Where-Object：脚本块里能藏任意命令，所以只认「只取属性、只做比较」的
  * （`% { $_.FullName }`、`Where-Object { $_.Name -like '*.luac' }`、`Where-Object Name -like '*.luac'`）：
@@ -312,7 +338,7 @@ function safeFilter(rest: string): boolean {
           w,
         ) ||
         /^(''|""|\d+(\.\d+)?)$/.test(w) ||
-        (!block && i === 0 && /^\w+(\.\w+)*$/.test(w)),
+        (!block && i === 0 && /^\w+(\.\w+)*$/.test(w) && !MUTATORS.test(w)),
     )
   )
 }
@@ -346,7 +372,7 @@ function readOnlyPart(part: string): boolean {
     const verbs = READ_ONLY_GH[(rest[0] ?? '').toLowerCase()]
     return !!verbs?.includes((rest[1] ?? '').toLowerCase()) && !rest.some((a) => /^(--watch|-w|--web)$/.test(a))
   }
-  if (SHORT_WAIT_HEADS.includes(head)) return false
+  if (SHORT_WAIT_HEADS.includes(head) || WRITES[head]?.(rest)) return false
   if (head === 'git') {
     const sub = plainSub('git', rest)
     const hit = sub && READ_ONLY_GIT.find((x) => x.cmd === sub.sub)
@@ -354,6 +380,19 @@ function readOnlyPart(part: string): boolean {
   }
   if (head === 'svn') return READ_ONLY_SVN.includes((rest[0] ?? '').toLowerCase())
   return READ_ONLY_HEADS.includes(head)
+}
+
+/**
+ * 藏在参数里的活：PowerShell 会先跑参数里的 `( … )`、`{ … }`（`Write-Output (npm install)`），还能在结果上调方法、
+ * 改属性（`(Get-Item a).Delete()`、`(Get-Item a).IsReadOnly = $true`），只看每段开头的程序名全是只读的。
+ * 调方法、改属性一律不算只读；括号里跑哪些程序由 ./commands.ts 认，每条也得是只读的。
+ * 不像程序名的（`0..5`、`$_.Length`）是值，不看；`@{u}`、`${x}` 是 git 的写法和变量名，先去掉
+ */
+function hidesWork(command: string): boolean {
+  if (/[\w)\]](\.|::)\w+\(|\)(\.\w+)+\s*[-+*/]?=/.test(blankQuoted(command))) return true
+  return commandsOf(command.replace(/[$@]\{[\w-]+\}/g, '')).some(
+    (c) => !!c.opaque || (!c.guess && /^[a-z][\w.-]*$/i.test(c.prog) && !readOnlyPart(c.text)),
+  )
 }
 
 /**
@@ -367,5 +406,5 @@ export function readOnlyCommand(command: string): boolean {
   const parts = splitTop(text)
   if (!parts?.length) return false
   // 单独的 & 是放后台：不会「跑完就结束」
-  return parts.every((p) => p.op !== '&' && readOnlyPart(p.text))
+  return parts.every((p) => p.op !== '&' && readOnlyPart(p.text)) && !hidesWork(text)
 }

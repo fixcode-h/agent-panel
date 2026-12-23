@@ -110,6 +110,13 @@ export function FrpServerSection({ page }: { page: FrpPage }) {
           ]}
         />
         <span className="text-caption text-subtle">{AUTH_HINT[draft.auth]()}</span>
+        {draft.auth === 'panelKey' && data.secrets.panelKeyBad && (
+          <p className="text-caption text-warning" data-frp-key-bad="">
+            {t(
+              '本机存着的面板密钥是坏的，登不上服务器（旧版生成密钥时偶尔会写坏，现在生成后会核对）：输入一次服务器密码重新部署，会换一把新的',
+            )}
+          </p>
+        )}
         <div className="flex items-center gap-2">
           <Input
             type="password"

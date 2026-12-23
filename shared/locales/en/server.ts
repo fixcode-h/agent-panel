@@ -1,6 +1,7 @@
 /** 英文词典的一部分，键是中文原文 */
 export const EN_SERVER: Record<string, string> = {
   请求格式不对: 'Invalid request',
+  '没有这些设置，或者不能从这里改：{keys}': 'Unknown settings, or not changeable here: {keys}',
   // 生成 Agent / 工作流
   '格式不对，已让 Agent 修正。': 'Output was malformed; asked the agent to fix it.',
   已停止: 'Stopped',
@@ -28,6 +29,10 @@ export const EN_SERVER: Record<string, string> = {
   这类数据不能清理: 'This kind of data can’t be cleared',
   请选择要导出的数据: 'Select data to export',
   '不是 Agent 面板导出的数据文件': 'Not a data file exported from Agent Panel',
+  '这份备份是很早的版本导出的，里面的旧格式这个版本已经转换不了，没有导入，现有的数据没有变。先退出面板，另外下载 {version}（GitHub Releases 里有），把环境变量 AGENT_PANEL_DATA 指到一个空文件夹再启动它（别让它用现在的数据目录，旧版本会把新数据存坏），在那里导入这份备份、重新导出一份，再回到这个版本导入新导出的那份。':
+    'This backup was exported by a very old version, in a format this version can no longer convert. Nothing was imported and your current data is unchanged. Quit the panel, download {version} separately (available on GitHub Releases), and start it with the AGENT_PANEL_DATA environment variable set to an empty folder (do not let it use your current data folder: the old version would damage newer data). Import the backup there, export it again, then come back to this version and import the new file.',
+  '这个对话的全文还是旧格式，这个版本读不了，这里只有你发过的消息':
+    'The full text of this conversation is still in an old format this version cannot read; only your own messages are shown here',
   '数据文件里有不认识的路径：{path}': 'Unrecognized path in data file: {path}',
   '正在导入数据，等它完成后再操作': 'An import is in progress. Try again when it finishes.',
   '备份文件里「{path}」的内容不完整，没有导入，现有的数据没有变':
@@ -359,6 +364,15 @@ export const EN_SERVER: Record<string, string> = {
     '{failed} tasks could not be resumed; they may have been deleted or are in a state that cannot resume',
   这次更新已经结束: 'This update has already finished',
   '还在下载，下载完才能强制更新': 'Still downloading; force update is available once the download finishes',
+  '新版本 {version} 已下载，等后台任务（{names}）和所有任务结束后再替换并重启。不想等就到「设置 · 版本更新」点「强制更新」':
+    'Version {version} is downloaded. Files are replaced and the panel restarts after the background jobs ({names}) and all tasks finish. To skip the wait, use "Force update" under Settings · Updates',
+  '后台任务还在跑：{names}。等它们做完，或者确认停掉再退回':
+    'Background jobs are still running: {names}. Wait for them to finish, or confirm stopping them before going back',
+  '正在停下后台任务…': 'Stopping background jobs…',
+  '等待后台任务结束（还有 {n} 个）': 'Waiting for background jobs to finish ({n} left)',
+  '等待任务结束（还有 {n} 个），后台任务还有 {m} 个':
+    'Waiting for tasks to finish ({n} left), plus {m} background jobs',
+  '{names} 等 {n} 个': '{names} and more ({n} in total)',
   '新版本 {version} 已下载，等所有任务结束后再替换并重启':
     'Version {version} downloaded; files will be replaced after all tasks finish',
   '下载速度太慢，连接超时了，请重试': 'The download is too slow and timed out. Please try again.',
@@ -386,8 +400,8 @@ export const EN_SERVER: Record<string, string> = {
   '从源码运行时请用 git 更新，只有发布的包能在这里更新':
     'Running from source: update with git. Only released packages can update here.',
   '正在更新到 {tag}（{phase}），请稍等': 'Updating to {tag} ({phase}), please wait',
-  '新版本已经下载完，正在等任务结束（{phase}）；可以直接强制更新':
-    'The new version is downloaded and waiting for tasks to finish ({phase}); you can force the update',
+  '新版本已经下载完，还在等（{phase}）；可以直接强制更新':
+    'The new version is downloaded and still waiting ({phase}); you can force the update',
   '超过 {n} 分钟没有进展，已作废，重新开始': 'No progress for over {n} minutes, so it was abandoned and restarted',
   '正在更新到 {tag}（{phase}），等它结束再退回':
     'Updating to {tag} ({phase}); wait for it to finish before rolling back',

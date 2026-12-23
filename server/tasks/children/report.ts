@@ -15,7 +15,7 @@ import { isolated } from '../helpers.ts'
 import type { TasksScope } from '../scope.ts'
 import { letterResult } from '../../../shared/children/letter.ts'
 import { childSummaryCards } from '../../../shared/summary/card.ts'
-import { readTask } from '../read.ts'
+import { readTask, turnAgain } from '../read.ts'
 import type { ChildrenCtx } from './context.ts'
 import { childCountsOf } from './count.ts'
 
@@ -45,7 +45,7 @@ export const reportKey = (tk: Task, state: ConvState) => {
  * - 已完成：那一步标完成；失败、中断：那一步退回进行中，都发一条状态
  */
 export async function reportChild(ctx: ChildrenCtx, childId: string) {
-  const { sc, mergeStalls, reportedState } = ctx
+  const { sc, mergeStalls, reportedState, completing } = ctx
   // 面板正在退出：每个对话都在被停下，这时报「已中断」会在父对话里刷一串、还可能把父对话叫起来；
   // 重启后由恢复流程统一接着做（见 restartUnfinished / 父对话继续时连带恢复子对话）
   if (sc.shuttingDown) return
@@ -57,22 +57,26 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   void sc
     .releaseAfter(tk.parentTaskId)
     .catch((e) => log.warn('task', '检查排在后面的子对话失败', { task: tk.id, error: (e as Error).message }))
-  // 父对话正在合并：合并结果出来时再报，这时报「待收尾」「未完成」会让父对话误判
-  if (sc.merging.has(childId)) return
+  // 父对话正在合并、面板正在收口（停进程、删独立分支的目录）：结果出来时由那边报，这时报「待收尾」「未完成」会让父对话误判
+  const closing = () => sc.merging.has(childId) || completing.has(childId)
+  if (closing()) return
+  const { mergedAt, resolved } = tk
   const jobs = sc.background
     .list(childId)
     .filter((j) => j.state === 'queued' || j.state === 'running')
     .map((j) => j.name)
   // 这一轮结束后还要接着做：排队的要求、面板交过来的消息、刚开好独立分支马上在分支目录里接着做的
-  const more = sc.startQueue.has(childId) || hasHeld(childId)
+  const queued = sc.startQueue.has(childId) || hasHeld(childId)
   const project = isolated(tk) ? await sc.deps.projects.get(tk.projectId) : null
-  const facts = {
-    background: jobs,
-    more,
-    unmerged: await sc.childUnmerged(tk, project ?? null),
-    // 它下面的孙对话在等用户：报「等你处理」并说清是它的子对话，父对话不会当成它卡住了去催
-    childNeeds: (await childCountsOf(ctx, tk.id)).needs,
-  }
+  const unmerged = await sc.childUnmerged(tk, project ?? null)
+  // 它下面的孙对话在等用户：报「等你处理」并说清是它的子对话，父对话不会当成它卡住了去催
+  const childNeeds = (await childCountsOf(ctx, tk.id)).needs
+  // 查 git 的这段时间里父对话正好把它合回、收口了：查到的「没合回」已经过时（目录正在删，读不出来也算没合回），
+  // 照着报就成了刚收完又说「还没请你收尾」，父对话被叫起来白跑一轮
+  const now = await readTask(sc, childId)
+  if (closing() || now?.mergedAt !== mergedAt || !!now?.resolved !== !!resolved) return
+  // 排着的消息可能在上面这几步里已经被取走、新的一轮正在启动：最后再看一次，不拿旧的那份报「已完成」
+  const facts = { background: jobs, more: queued || turnAgain(sc, tk), unmerged, childNeeds }
   const r = childReport(tk, facts)
   // 给父对话 AI 的那封信固定用中文（提示词不翻译）：界面切成英文时 r.why 是英文，混进去就成了半中半英（复查报告 A3）。
   // 界面上的状态和原因按结构存在消息的 child 上，由页面按当时的语言画，不再从信的正文里解析

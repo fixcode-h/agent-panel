@@ -16,22 +16,11 @@ import { adoptServerToken, checkFrps, frpsAction } from './frps-status.ts'
 import { ensureBinary } from './packages.ts'
 import { rdpCheck } from './rdp-check.ts'
 import { connectSsh, resolveAuth, revokePanelKey } from './ssh.ts'
-import {
-  cancelJob,
-  clearJob,
-  currentJob,
-  frpc,
-  overview,
-  push,
-  refreshAliyunCli,
-  runJob,
-  setFrpsStatus,
-  step,
-} from './state.ts'
+import { cancelJob, clearJob, frpc, overview, push, refreshAliyunCli, runJob, setFrpsStatus, step } from './state.ts'
 import { applySave, loadConfig, newToken, patchConfig } from './store.ts'
 
 const fail = (c: Context, e: unknown) => {
-  const msg = (e as Error).message === 'busy' ? t('上一个部署 / 同步还没做完') : (e as Error).message || String(e)
+  const msg = (e as Error).message || String(e)
   log.warn('frp', '操作失败', { path: c.req.path, error: msg })
   return c.json({ error: msg }, 400)
 }
@@ -206,7 +195,7 @@ export function frpApi() {
     }
   })
   app.post(C.frpClearJob.path, async (c) => {
-    if (!currentJob()?.running) clearJob()
+    clearJob()
     return c.json(await overview())
   })
   app.post(C.frpCancelJob.path, async (c) => {

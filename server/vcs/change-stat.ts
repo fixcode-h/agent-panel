@@ -9,6 +9,7 @@
 import { gitNumstat } from '../exec/git.ts'
 import { p4Runner, type P4Run } from '../p4-split.ts'
 import { detectVcs } from './detect.ts'
+import { p4Tree } from './p4-path.ts'
 import type { ChangeDelta } from '../../shared/vcs/change-summary.ts'
 
 /** 文件 → 相对基线（git 的 HEAD、P4 库里的版本）增加 / 删除的行数 */
@@ -61,7 +62,7 @@ export async function changeStat(root: string, run?: P4Run): Promise<ChangeStat 
 /** 已知是 P4 工作区时直接问（vcs_status 已经判过版本管理，不再判一次） */
 export async function p4DiffStat(root: string, run: P4Run): Promise<ChangeStat | null> {
   // 只比当前 client 打开着的文件（签出后被改的）；没签出就被改的 P4 看不到，这类由改前签出钩子兜
-  const r = await run(['diff', '-ds', `${root.replace(/[\\/]+$/, '')}/...`])
+  const r = await run(['diff', '-ds', p4Tree(root)])
   if (!r.ok && !r.out.trim()) return null
   return parseP4DiffSummary(r.out)
 }

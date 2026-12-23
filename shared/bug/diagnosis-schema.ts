@@ -711,6 +711,11 @@ export const BugCase = z.object({
     .max(20)
     .optional()
     .catch(undefined),
+  /**
+   * 上一份交成功以后写过的字段名（面板记，Agent 不写）：交成功清空。档案跨轮次沿用，靠它分清哪些是这一轮写的——
+   * 日志计划、复现步骤要这一轮重新写，代码和日志引用只核对这一轮写的（report-check.ts、quotes.ts 的 given）
+   */
+  noted: z.array(z.string()).catch([]).default([]),
   updatedAt: z.string().optional(),
 })
 export type BugCase = z.infer<typeof BugCase>

@@ -18,11 +18,14 @@ import { panState, savePanState } from './store.ts'
 const KEEP = 100
 /** 百度说「还有别的转存在跑」时隔多久再试（官方文档写约 5 分钟） */
 const BUSY_MS = 5 * 60_000
+/** 面板要重启时整队先停这么久：不在正要关掉的时候又开起来；没重启成的话，过了这阵接着排 */
+const HOLD_MS = 60_000
 /** 定时器最长隔这么久醒一次：电脑睡眠、改系统时间后，一次睡到底会错过时段 */
 const MAX_NAP_MS = 10 * 60_000
 
 const running = new Map<string, AbortController>() // 模块状态：会话，正在跑的任务的取消开关
 let timer: NodeJS.Timeout | undefined // 模块状态：会话，等夜里或等百度空出来的定时器
+let holdUntil = 0 // 模块状态：会话，面板要重启，这之前不开新的
 
 const active = (j: PanJob) => j.status === 'saving' || j.status === 'downloading'
 
@@ -43,6 +46,7 @@ export async function kick() {
   const now = new Date()
   const waiting = jobs.filter((j) => j.status === 'waiting' && !running.has(j.id))
   if (!waiting.length) return
+  if (now.getTime() < holdUntil) return nap(holdUntil - now.getTime())
   const acc = currentAccount()
   // 没登录时整队停着，登录后会再叫一次；只是没连上百度的，过一会儿自己再查
   if (acc.state !== 'in') {
@@ -71,12 +75,25 @@ function nap(ms: number, recheck = false) {
 
 async function run(job: PanJob) {
   const ac = new AbortController()
+  let restarting = false
   running.set(job.id, ac)
   job.error = undefined
   job.notBefore = undefined
   job.startedAt ??= Date.now()
   // 侧栏底部的后台任务里也能看到、能取消（ADR 0075）
-  const bg = startJob({ source: 'panel', kind: 'download', title: job.title, cancel: () => ac.abort() })
+  const bg = startJob({
+    source: 'panel',
+    tool: 'baidu-pan',
+    kind: 'download',
+    title: job.title,
+    cancel: () => ac.abort(),
+    // 任务是存盘的，重启后会接着排：当成取消的话就再也不下了
+    beforeRestart: () => {
+      restarting = true
+      holdUntil = Date.now() + HOLD_MS
+      ac.abort()
+    },
+  })
   const phase = () => (job.status === 'saving' ? t('转存到网盘') : t('下载中'))
   try {
     await runJob(job, {
@@ -92,7 +109,8 @@ async function run(job: PanJob) {
     bg.end(true)
   } catch (e) {
     const msg = (e as Error).message || String(e)
-    if (ac.signal.aborted) {
+    if (restarting) job.status = 'waiting'
+    else if (ac.signal.aborted) {
       job.status = 'cancelled'
       job.endedAt = Date.now()
     } else if (e instanceof PanCliError && e.kind === 'auth') {
@@ -109,7 +127,7 @@ async function run(job: PanJob) {
       job.endedAt = Date.now()
       log.warn('baidu-pan', '下载失败', { job: job.id, error: msg })
     }
-    bg.end(false, job.error)
+    bg.end(ac.signal.aborted ? 'canceled' : false, job.error)
   } finally {
     running.delete(job.id)
     await changed()

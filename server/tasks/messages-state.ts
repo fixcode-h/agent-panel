@@ -36,7 +36,7 @@ export function createMessagesStates(o: {
     get: (id: string) => states.get(id),
     /** 上次写盘：合并窗口按它算 */
     lastWrite: (id: string) => writes.get(id),
-    /** 从盘上读到的样子；undefined 是「不知道」（文件没了、旧格式、有坏行、追加失败），下一次整份重写 */
+    /** 从盘上读到的样子；undefined 是「不知道」（文件没了、有坏行、追加失败），下一次整份重写 */
     know(id: string, st: MessagesFileState | undefined) {
       if (st) states.set(id, st)
       else states.delete(id)

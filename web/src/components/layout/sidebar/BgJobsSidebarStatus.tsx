@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, CircleSlash, Loader2, XCircle } from 'lucide-react'
+import { ArrowRight, CheckCircle2, CircleSlash, Loader2, XCircle } from 'lucide-react'
 import { bgJobsContract as C } from '@shared/api-contract/bg-jobs'
 import type { BgJob } from '@shared/jobs/types'
 import { t } from '@shared/i18n'
 import { timeAgo } from '@shared/children/activity'
 import { call } from '@/lib/api/call'
-import { useBgJobs } from '@/lib/live/bg-jobs'
+import { jobProgress, useBgJobs } from '@/lib/live/bg-jobs'
+import { useNav } from '@/lib/data'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { BackgroundStatus } from '@/components/ui/background-status'
@@ -26,7 +27,7 @@ export function BgJobsSidebarStatus() {
       {running.length > 0 && (
         <BackgroundStatus
           label={running.length === 1 ? running[0].title : t('{n} 个后台任务在跑', { n: running.length })}
-          detail={running.length === 1 ? progressText(running[0]) : undefined}
+          detail={running.length === 1 ? jobProgress(running[0]) : undefined}
           value={running.length === 1 ? running[0].done : undefined}
           max={running.length === 1 ? running[0].total : undefined}
           onClick={() => setOpen(true)}
@@ -36,9 +37,6 @@ export function BgJobsSidebarStatus() {
     </>
   )
 }
-
-const progressText = (j: BgJob) =>
-  j.total ? `${Math.min(100, Math.round(((j.done ?? 0) / j.total) * 100))}%` : (j.phase ?? '')
 
 function StatusIcon({ job }: { job: BgJob }) {
   if (job.status === 'running') return <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
@@ -58,6 +56,7 @@ export function BgJobsDialog({
   jobs: BgJob[]
 }) {
   const [sel, setSel] = useState<string>()
+  const { go } = useNav()
   const cur = jobs.find((j) => j.id === sel) ?? jobs[0]
   const cancel = async (j: BgJob) => {
     try {
@@ -96,9 +95,7 @@ export function BgJobsDialog({
                 <span className="truncate pl-5.5 text-caption text-subtle">
                   {[
                     j.source === 'panel' ? '' : j.source,
-                    j.status === 'running'
-                      ? progressText(j)
-                      : timeAgo(new Date(j.endedAt ?? j.startedAt).toISOString()),
+                    j.status === 'running' ? jobProgress(j) : timeAgo(new Date(j.endedAt ?? j.startedAt).toISOString()),
                   ]
                     .filter(Boolean)
                     .join(' · ')}
@@ -111,7 +108,16 @@ export function BgJobsDialog({
               </Button>
             )}
           </div>
-          {cur && <JobDetail job={cur} onCancel={() => cancel(cur)} />}
+          {cur && (
+            <JobDetail
+              job={cur}
+              onCancel={() => cancel(cur)}
+              onGo={() => {
+                onOpenChange(false)
+                go({ page: 'tools', id: cur.tool })
+              }}
+            />
+          )}
         </div>
       ) : (
         <p className="py-10 text-center text-footnote text-subtle">{t('没有后台任务')}</p>
@@ -120,7 +126,7 @@ export function BgJobsDialog({
   )
 }
 
-function JobDetail({ job, onCancel }: { job: BgJob; onCancel: () => void }) {
+function JobDetail({ job, onCancel, onGo }: { job: BgJob; onCancel: () => void; onGo: () => void }) {
   const [lines, setLines] = useState<string[]>([])
   const next = useRef(0)
   const box = useRef<HTMLPreElement>(null)
@@ -161,12 +167,19 @@ function JobDetail({ job, onCancel }: { job: BgJob; onCancel: () => void }) {
         ) : (
           <StatusPill tone="ok">{t('完成')}</StatusPill>
         )}
+        {job.tool && (
+          <Button variant="ghost" size="sm" onClick={onGo}>
+            {t('去工具页')}
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Button>
+        )}
         {job.cancelable && (
           <Button variant="secondary" size="sm" onClick={onCancel}>
             {t('取消')}
           </Button>
         )}
       </div>
+      {job.noCancel && <p className="text-footnote text-subtle">{job.noCancel}</p>}
       {job.info && <p className={cn('text-footnote', job.status === 'failed' && 'text-danger')}>{job.info}</p>}
       <pre
         ref={box}

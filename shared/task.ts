@@ -926,9 +926,6 @@ export function childHolds(x: {
   return holds
 }
 
-/** 子对话彻底完成了：可以标完成、回收独立分支 */
-export const childComplete = (x: Parameters<typeof childHolds>[0]) => childHolds(x).length === 0
-
 /**
  * 工作流运行还在跑：最近一次运行（task.runs 最后一条）还没结束。
  * 「启动工作流」这个工具调用一下子就会返回，运行本身在它后面接着跑，只看这一轮跑没跑会把还在跑的工作流当成结束。
@@ -1480,9 +1477,6 @@ export function taskSettled(
   return convState(childFacts(tk, { unmerged: tk.worktree?.state === 'active' })) === 'done'
 }
 
-/** 行首换成「等你选择」的图标：有提问 / 待确认，真在等你拍板（失败还是用失败的图标） */
-export const childWaiting = (x: ChildEntry) => childIcon(x) === 'waiting'
-
 /**
  * 子对话这会儿真的在干活：这一轮在跑、后台命令还在跑，或者工作流运行没完（进程活着等下一句不算）。
  * 界面上的转圈、行内「执行中」、「运行中」汇总都用它，别只看 working：
@@ -1490,17 +1484,6 @@ export const childWaiting = (x: ChildEntry) => childIcon(x) === 'waiting'
  */
 export const childRunning = (x: Pick<ChildEntry, 'working' | 'background' | 'workflow' | 'helpers'>) =>
   !!x.working || !!x.background || !!x.workflow || !!x.helpers
-
-/**
- * 浮层「运行中」只列真正在干活（working 或后台命令还在跑）的子对话：进程活着但在等下一句的，
- * 在它自己页面上是「等待你的下一条消息」，混进来就会被当成还在跑；
- * 反过来，已标记解决但还在跑的也要列出来——「已完成」不能盖住还在跑。
- * 已收起（归档 / 独立分支被删掉）的一律不列：它的任务记录还在 store 里、working 也可能还写着在跑，
- * 但用户已经把它删了（见 taskGone）
- */
-export function runningChildren<T extends ChildEntry>(list: T[]): T[] {
-  return list.filter((x) => !x.gone && childRunning(x))
-}
 
 /**
  * 子对话栏上的计数：分子是「还在进行」的数量，分母是进程还活着的子对话数。
@@ -1714,14 +1697,6 @@ export const taskActive = (x: TaskFactsInput) => convActive(taskState(x))
 export function taskBusy(x: TaskFactsInput) {
   const s = taskState(x)
   return s === 'running' || s === 'waiting'
-}
-
-/**
- * 列表里「执行中」的条数：侧栏项目名的「N 个执行中」、标签页标题的 (n) 都读这个，
- * 行首图标也是同一个判定（taskBusy）——以前标题只看 working，两行在转圈却写「1 个执行中」。
- */
-export function taskBusyCount(list: Parameters<typeof taskBusy>[0][]): number {
-  return list.filter((t) => taskBusy(t)).length
 }
 
 /**

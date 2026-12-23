@@ -1,0 +1,24 @@
+{
+  "web": [
+    "shared/comfy-chain",
+    "shared/comfy-layout",
+    "shared/comfy-templates",
+    "shared/local-image",
+    "shared/local-prompts",
+    "shared/moss",
+    "shared/restore/thresholds",
+    "shared/style/rules-text",
+    "web/src/components/comfy/ComfyGraphView",
+    "web/src/components/comfy/ComfyQueuePanel",
+    "web/src/components/comfy/ComfyWeb",
+    "web/src/components/settings/LocalImageSection"
+  ],
+  "server": [
+    "server/comfy",
+    "shared/local-image",
+    "shared/local-prompts",
+    "shared/moss",
+    "shared/restore/thresholds",
+    "shared/style/rules-text"
+  ]
+}

@@ -421,11 +421,11 @@ export async function runShard(shardName, fn, opts = {}) {
     ...extra,
   })
   const putSettings = async () => {
-    const settings = {
+    // 返回存好后的整份：服务端按合并存，分片改过几项之后拿这份再存一次才能全部还原（只带两项的话别的项不会动）
+    const settings = await call('PUT', '/settings', {
       stepTimeoutMinutes: 5,
       clis: { claude: cli({ defaultModel: 'sonnet' }), codex: cli(), commandcode: cli(), pi: cli() },
-    }
-    await call('PUT', '/settings', settings)
+    })
     return { cli, settings }
   }
   /** 建一个 Agent：分片要自己造 Agent（例如能分派子对话的统筹）时也用它 */

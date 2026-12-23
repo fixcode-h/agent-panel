@@ -41,8 +41,15 @@ export function registerWorktreeRoutes(s: TasksScope) {
     return parent ? (await taskDir(parent)) || project.path : project.path
   }
 
-  /** 正在动手（不是停在等下一句）的对话不能动它的独立分支，免得 Agent 还在往里写 */
-  const busyWith = (id: string) => !!s.live.get(id)?.task.working
+  /**
+   * 正在动手（不是停在等下一句）的对话不能动它的独立分支，免得 Agent 还在往里写。
+   * 占住了执行位、还在启动的也算（done 还没赋值，见 index.ts 的 reserve）：working 要等启动时才标上，
+   * 这一小段里合并、删除都放得过去，删了的话新一轮就在一个没了的目录里开工
+   */
+  const busyWith = (id: string) => {
+    const entry = s.live.get(id)
+    return !!entry && (!!entry.task.working || !entry.done)
+  }
 
   /**
    * 这个对话和它名下子对话的独立分支，带上 git 里的实际情况（有没有合进原分支、几个提交没合、几个文件没提交）。
@@ -173,6 +180,12 @@ export function registerWorktreeRoutes(s: TasksScope) {
     }
   })
 
+  /**
+   * 删到一半的独立分支（目录被占用、分支在别处检出着）当时合没合回：对话 id → 合回了没有。
+   * 分支可能已经先删掉了，再点一次时查不出来，会把「丢弃」说成「已合并」。面板重启就忘掉，按那时查到的算
+   */
+  const halfDropped = new Map<string, boolean>()
+
   /** 删除独立分支：连目录和分支一起删；还没合并的改动就丢了（界面上先确认过） */
   s.routes.post('/:id/worktree/discard', async (c) => {
     const id = c.req.param('id')!
@@ -186,7 +199,7 @@ export function registerWorktreeRoutes(s: TasksScope) {
     if (!project) return s.bad(c, t('任务所属的项目已经不存在'))
     const wt = tk.worktree!
     const st = await worktreeStatus(project.path, wt).catch(() => null)
-    const into = st?.merged ? wt.baseBranch : ''
+    const merged = halfDropped.get(id) ?? !!st?.merged
     // 对话还停在等下一句：先结束这一轮，CLI 的工作目录马上就没了；下一轮按原目录开新会话
     const entry = s.live.get(id)
     if (entry) {
@@ -199,18 +212,33 @@ export function registerWorktreeRoutes(s: TasksScope) {
     if (canceledTest && tk.parentTaskId) s.background.stopOne(tk.parentTaskId, canceledTest)
     // 后台命令跑在这个目录里：先停掉并等进程退出，目录删掉后它的结果也没意义了
     await s.background.stop(id)
-    try {
-      await removeWorktree(project.path, wt, true)
-    } catch (e) {
-      return s.bad(c, (e as Error).message, 409)
+    // 没删干净就不能标「已删除」：界面上再也没有入口处理，目录和分支却还占着。原因交给用户，处理完再点一次接着删
+    const left = await removeWorktree(project.path, wt, true).catch((e: Error) => e.message)
+    if (left) {
+      halfDropped.set(id, merged)
+      log.warn('task', '删除独立分支没删干净', { task: id, dir: wt.path, branch: wt.branch, error: left })
+      return s.bad(
+        c,
+        t('独立分支没删干净：{error}。先关掉占用它的程序，再删一次；也可以手动删掉目录 {dir} 和分支 {branch}', {
+          error: left,
+          dir: wt.path,
+          branch: wt.branch,
+        }),
+        409,
+      )
     }
+    halfDropped.delete(id)
     const cur = (await s.store.get(id)) ?? tk
     // 分支丢弃后没有「合回」这一步了：收尾请求和父对话测试的状态一并清掉，按普通「没有分支可合」的路径收尾。
     // 四种状态里任何一个留着都会让后面某条收尾入口按旧状态说话（评审 R3 / R4）
     if (cur.child?.wrapRequest) setChild(cur, { wrapRequest: undefined })
     // 计划里的收尾步骤也要收口：它停在「已合回，等父对话跑测试」，不收的话 plan hold 会一直拦住完成（评审 R2）
     markWrapUp(cur, 'merge', 'done', '独立分支已删除，不需要合回')
-    const next = { ...wt, state: st?.merged ? ('merged' as const) : ('discarded' as const), note: into }
+    const next = {
+      ...wt,
+      state: merged ? ('merged' as const) : ('discarded' as const),
+      note: merged ? wt.baseBranch : '',
+    }
     // 内存里那份任务副本也要一起改：current()、列表摘要（idle）和子对话栏（/children）读的都是它，
     // 只写 store 的话接口还会按旧的 active 算（gone 一直是 false，运行区和计数继续挂着），
     // 而且下一次 PATCH 会拿旧 worktree 把 store 里的 discarded 写回去

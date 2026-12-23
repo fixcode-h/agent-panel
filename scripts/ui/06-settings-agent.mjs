@@ -1,7 +1,7 @@
 /**
  * 界面检查分片：设置：Agent 的上下文档位、Pi 卸载、插件和「AI 处理」、API 配置、授权、钩子、部署；最小化浮条
  *
- * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
+ * 和其他分片并行跑：每个分片自己起服务端、开浏览器，预置数据各自从头装（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  */
 import { runRealShard } from './harness.mjs'
@@ -398,7 +398,10 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   if (await p.getByRole('switch', { name: '也写进 Agent 的全局文件' }).count())
     errors.push('部署：不该再有「也写进 Agent 的全局文件」开关')
   if (await p.getByRole('button', { name: '部署', exact: true }).count()) errors.push('部署：不该再有「部署」按钮')
-  await p.getByRole('textbox', { name: '全局说明' }).fill('# 全局约束\n\n界面检查改的一行\n')
+  // 没写过就是空的，不预填内置约束（预填的点一下保存就存了一份，每个对话带两遍）
+  const globalDoc = p.getByRole('textbox', { name: '全局说明' })
+  if (await globalDoc.inputValue()) errors.push('部署：没写过全局说明时应该是空的')
+  await globalDoc.fill('- 界面检查写的一行\n')
   await p.getByRole('button', { name: '保存', exact: true }).last().click()
   await p
     .getByText('已保存')

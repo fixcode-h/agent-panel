@@ -49,7 +49,7 @@ export function resolveSpec(spec, fromFile) {
  * 源码里 import / require 了哪些模块。除了写死的字符串，还标出「有解析不了的写法」
  * （动态 import 变量、require 变量）：那种情况下我们说不出它依赖谁，只能让调用方保守处理。
  *
- * 语句级的 import 要求从行首开始：演示数据和提示词里常有一整段示例代码（`"import X from './pages/Home'"`），
+ * 语句级的 import 要求从行首开始：样例数据和提示词里常有一整段示例代码（`"import X from './pages/Home'"`），
  * 那些示例里的 import 不是真依赖，按行首判断能挡住它们，又不用引入完整的 parser。
  */
 export function parseImports(code) {

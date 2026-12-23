@@ -7,7 +7,6 @@ import { classifyError } from '../alerts.ts'
 import type { Task } from '../schema.ts'
 import {
   advanceChild,
-  childComplete,
   childFlowAt,
   childFlowOf,
   childFlowSteps,
@@ -105,11 +104,9 @@ test('子分支都合进父分支就算完成：推送、远端、父分支上�
   // ChildFlowState 里根本没有与推送相关的字段：unmerged 只来自「子分支还有没合回父分支的提交」
   const idle = { working: false, plan: { done: 3, total: 3 }, background: 0, asking: 0, requests: 0, unmerged: false }
   assert.deepEqual(childHolds(idle), [], '合回父分支就是做完了，没有别的条件')
-  assert.equal(childComplete(idle), true)
   assert.equal(childFlowAt(idle), 'complete', '流转也直接走到置完成')
   // 反例：只差合并这一条
   assert.deepEqual(childHolds({ ...idle, unmerged: true }), ['unmerged'])
-  assert.equal(childComplete({ ...idle, unmerged: true }), false)
 })
 
 test('卡住的原因只说本地合并：所有文案里都没有推送、远端字样', () => {
@@ -247,7 +244,6 @@ test('合回了但父对话测试没跑完：停在 pending，不能标完成、
   assert.equal(childFlowAt(idle), 'complete')
   const waiting = { ...idle, parentTest: true }
   assert.deepEqual(childHolds(waiting), ['parentTest'], 'parentTest 要真的变成 hold，不能只是字段')
-  assert.equal(childComplete(waiting), false, '父对话测试没跑完不能标完成')
   assert.equal(childFlowAt(waiting), 'pending', '流转停在 pending，不能跳到 complete')
   // 测试通过后 childMerged 先清 wrapRequest 再走这一趟，parentTest 为 false，不会自锁
   assert.equal(childFlowAt({ ...waiting, parentTest: false }), 'complete')
@@ -310,7 +306,7 @@ test('被叫停的一轮不在结束时收口成完成：父对话停下、用�
     assert.equal(haltedTurn(r), false, String(r))
   // 刚建好就被父对话一起停下：没有计划、分支上没有改动，按完成条件看什么都不缺——所以收口前必须先认「被叫停」
   const fresh = { status: 'stopped' as const, working: false, requests: [], plans: [], steps: [] }
-  assert.equal(childComplete(childFlowOf(fresh, { merged: true })), true)
+  assert.deepEqual(childHolds(childFlowOf(fresh, { merged: true })), [])
   assert.equal(childReport({ ...fresh, stopReason: 'parent', resolved: false }).state, 'stopped')
 })
 

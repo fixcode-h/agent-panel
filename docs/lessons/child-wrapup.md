@@ -42,6 +42,14 @@ paths: server/tasks/merge/**, server/tasks/children/**, server/tasks/run.ts, ser
 
 ## git 没读出来不等于「没有」：删东西之前的查询失败要抛错
 
-- 规则：决定删目录、删分支、标完成的 git 查询，退出码不对（含超时的 `null`）一律抛错，不拿 0、空字符串、「分支不在」顶替；`rev-parse --verify` 只有退出码 1 才是没有这个分支，而且要先看 `killed`：Windows 上超时是 taskkill 结束的，退出码也是 1。`status` 写明 `--untracked-files`，不照用户的 `status.showUntrackedFiles` 走，否则新建的文件一个都看不到。主仓库的查询走 `worktree-status.ts` 的 `gitRepo`。调用方接住后保留东西、把原因显示给用户，也不改已有的完成状态。
-- 起因：2026-12-23 代码检查时用真仓库复现，索引写坏或 `git status` 超时时 `worktreeStatus` 得出 `merged: true`，收尾把没提交的改动连目录一起删；定时清扫那一路早就单独修过，这一路没跟着改。
-- 防线：`server/exec/worktree-status.test.ts`、`server/tasks/worktree-unreadable.test.ts`。
+- 规则：决定删目录、删分支、标完成的 git 查询，退出码不对（含超时的 `null`）一律抛错，不拿 0、空字符串、「分支不在」顶替；`rev-parse --verify` 只有退出码 1 才是没有这个分支，而且要先看 `killed`：Windows 上超时是 taskkill 结束的，退出码也是 1。`status` 写明 `--untracked-files`，不照用户的 `status.showUntrackedFiles` 走，否则新建的文件一个都看不到。主仓库的查询走 `worktree-status.ts` 的 `gitRepo`。调用方接住后保留东西、把原因显示给用户，也不改已有的完成状态。查到了也要看查的是不是全部：目录停在分离 HEAD 时，提交不在分支上，只数分支会漏；.git 断了只说明 git 用不了，不说明目录里没东西。删除函数返回的「没删掉的原因」要有人看，不能一律当删掉了。只为看清状态的步骤不改暂存区：变基停在冲突上时先 `git add -A` 再判断，会把没解决的冲突标成已解决（21505b98e）。
+- 起因：2026-12-23 代码检查时用真仓库复现，索引写坏或 `git status` 超时时 `worktreeStatus` 得出 `merged: true`，收尾把没提交的改动连目录一起删；定时清扫那一路早就单独修过，这一路没跟着改。同一天复查又找到几处同类的：分离 HEAD 上的提交被当成没有新提交、主仓库挪走后断链的目录直接删、「删除独立分支」没删掉也标已删除、一键删除对话查不到就当没有独立分支。
+- 防线：`server/exec/worktree-status.test.ts`、`server/tasks/worktree-unreadable.test.ts`、`server/tasks/flow-finish.test.ts`、`web/src/lib/worktrees.test.ts`。
+
+## 「停下了」「合回了」都不等于「做完了」：收口前先看是不是又开工了、是不是失败了、验收记没记下来
+
+- 规则：一轮结束后的收口、上报要查 git、读盘，等结果回来时常常已经接着做了：用 `server/tasks/read.ts` 的 `turnAgain` 再看一次，执行位占住了还在启动也算忙（只看 `working` 会漏掉启动那一段）。子任务交回结果、接着交给 CLI 的那段也要标 `working`。执行失败的不自动收口：刚开好分支、一行没改就失败时，分支和原分支一样，按 git 看就是「合回了」。父对话收下时子对话还在一轮里的，要存一个标记（`task.child.accepted`）等它说完再收：独立分支能靠 git 认出来，共用目录没有别的地方记着。
+- 规则：上报时正在合并、正在收口（`completing`）的，或者查 git 这段时间里已经收完的，不报：目录删到一半时 git 读不出来，会按「没合回」算。
+- 规则：一轮进行中调用的面板工具要用改动清单（`task.changes`）做判断时，先补到现在（`server/tasks/merge/fresh-changes.ts` 的 `catchUpChanges`）：清单写文件后隔 1.5 秒才刷新，用命令改的文件要到一轮结束才记上。
+- 起因：2026-12-23 云端 e2e 偶尔失败，加压并行跑才复现：子对话刚开好分支 CLI 就退出，被标成已完成、目录删掉；共用目录的子对话在说最后一句话时被验收，之后一直不标完成、文件认领也不放；两段执行之间父对话误收「已完成」「未完成」；刚合完又收到「还没请你收尾」。共用目录的子对话按评审意见刚改完就调用 submit_merge，清单还是空的，被当成没改过文件，没评审就收了。
+- 防线：`server/tasks/child-turn-end.test.ts`、`server/tasks/child-report.test.ts`、`server/tasks/merge.test.ts`、`server/tasks/worktree-unreadable.test.ts`、`shared/engine/turn.test.ts`。偶发失败先并行加压复现（几份分片同时跑），不要当成用例抖动重跑过去。

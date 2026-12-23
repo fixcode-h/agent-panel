@@ -35,6 +35,12 @@ test('依赖：链上有一环缺了，后面依赖它的也不加载，并写�
     ['d'],
   )
   assert.match(bad.get('b')!, /缺少依赖插件 c/)
-  assert.match(bad.get('a')!, /缺少依赖插件 b/)
+  // b 装着、只是自己没加载起来：说「缺少」会让人去重装 b
+  assert.match(bad.get('a')!, /依赖插件 b 装着但没加载起来/)
   assert.deepEqual(dependentsOf('b', [{ id: 'a', requires: { b: '1' } }, { id: 'd' }]), ['a'])
+})
+
+test('依赖：要的插件装着但清单读不出来（不兼容被拒），说「没加载起来」而不是「缺少」', () => {
+  const { bad } = splitByRequires([{ id: 'a', version: '1.0.0', requires: { comfy: '>=1.0.0' } }], ['comfy'])
+  assert.match(bad.get('a')!, /依赖插件 comfy 装着但没加载起来/)
 })

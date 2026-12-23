@@ -1,5 +1,6 @@
 import { commandsOf } from '../../shared/shell/commands.ts'
 import type { Sub } from '../../shared/shell/subcommands.ts'
+import { p4Unesc } from '../vcs/p4-path.ts'
 
 /**
  * 命令行里要改的版本管理文件（给 P4 改前签出钩子用）：Edit 类工具以外，Agent 也常在命令行里改文件——
@@ -33,7 +34,8 @@ function p4EditFiles({ sub, args }: Sub): string[] {
     }
     // depot 路径（//depot/...）和通配符交给 P4 自己，不归钩子算；带变量的看不出是哪个文件
     if (a.startsWith('//') || /[*?$`]|\.\.\./.test(a)) continue
-    out.push(a)
+    // p4 的参数里 %40 是文件名里的 @：换回磁盘上的名字
+    out.push(p4Unesc(a))
   }
   return out
 }
@@ -49,6 +51,12 @@ export function shellWriteTargets(command: string): string[] {
     }
   return [...new Set(out)]
 }
+
+/** 会让已经打开的文件变样的 p4 命令：删除、改名、取消、提交……跑过以后「这个文件打开过了」的记忆不算数，再改要重新问 */
+export const p4Reshuffles = (command: string) =>
+  commandsOf(command).some(
+    (x) => x.prog === 'p4' && /^(delete|move|rename|revert|submit|reconcile|rec|clean|sync)$/.test(x.sub?.sub ?? ''),
+  )
 
 /** p4 输出里说「本地不是最新」「别人也打开着」的文件（工具后兜底：钩子之前没拦到时补一句） */
 export function p4ConflictLines(output: string): string[] {

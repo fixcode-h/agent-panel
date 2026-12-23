@@ -533,11 +533,11 @@ export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, t
         cards={!task.parentTaskId}
         web={{ taskId: pane ? (task.parentTaskId ?? task.id) : task.id, projectId: task.projectId }}
       >
-        {/* 子对话（右栏面板或单独打开）里点「启动工作流」：就地换成这次运行的视图，下面带着输入框 */}
+        {/* 子对话（右栏面板或单独打开）自己不显示子对话，不给打开子对话的入口 */}
         <PaneNavCtx.Provider
           value={
             pane || task.parentTaskId
-              ? { runTool: panes.openPaneRun, ...runNav, ...bug.nav, openChild, job: openJob }
+              ? { ...runNav, ...bug.nav, openChild, job: openJob }
               : {
                   child: panes.openChildRow,
                   childSummary: panes.openChildSummary,
@@ -778,7 +778,6 @@ export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, t
                   <RunView
                     task={task}
                     run={paneRun.run}
-                    tool={paneRun.tool}
                     tab={paneRun.tab}
                     onBack={() => panes.setPaneRun(null)}
                     onClose={onClose}

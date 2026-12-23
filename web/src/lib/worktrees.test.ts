@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorktreeItem } from './api'
-import { groupWorktrees, orderWorktrees } from './worktrees'
+import { deleteIdleChats, groupWorktrees, orderWorktrees } from './worktrees'
 
 const item = (
   taskId: string,
@@ -105,4 +105,30 @@ test('创建时间相同时按 taskId 兜底，顺序稳定且不改动入参', 
     list.map((x) => x.taskId),
     ['b', 'a'],
   )
+})
+
+test('一键删除：没查到独立分支合没合并的留着并带上原因，不当成没有独立分支删掉', async () => {
+  const at = '2026-01-01T10:00:00.000Z'
+  const answers: Record<string, WorktreeItem[] | Error> = {
+    plain: [],
+    merged: [{ ...item('merged', false, at), merged: true }],
+    ahead: [{ ...item('ahead', false, at), ahead: 1 }],
+    gitfail: [{ ...item('gitfail', false, at), unreadable: 'git status：60 秒没有跑完' }],
+    neterr: new Error('面板没有响应'),
+    locked: [],
+  }
+  const removed: string[] = []
+  const r = await deleteIdleChats(Object.keys(answers), {
+    worktrees: async (id) => {
+      const a = answers[id]
+      if (a instanceof Error) throw a
+      return { items: a }
+    },
+    remove: async (id) => {
+      if (id === 'locked') throw new Error('删不掉')
+      removed.push(id)
+    },
+  })
+  assert.deepEqual(removed, ['plain', 'merged'])
+  assert.deepEqual(r, { ids: removed, failed: 1, unmerged: 1, unknown: 2, why: 'git status：60 秒没有跑完' })
 })

@@ -10,6 +10,7 @@ import { OutsideCleanupNotice } from '@/components/library/agent-install/Outside
 import { ImportNotice } from '@/components/settings/ImportNotice'
 import { useScheduleAlerts } from '@/lib/schedule-alerts'
 import { useAppProxyAlerts } from '@/components/tools/app-proxy/alerts'
+import { usePanelFaults } from '@/lib/live/panel-faults'
 import { ProjectsPage } from '@/pages/ProjectsPage'
 import { HomePage } from '@/pages/HomePage'
 import { ChatPage } from '@/pages/ChatPage'
@@ -25,8 +26,7 @@ import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { GlobalHintHost } from '@/components/ui/hint'
 import { TaskDock } from '@/components/tasks/TaskDock'
 import { useAiWindowValue } from '@/lib/ai-window'
-import { settingsReloaded, str, useUiActions } from '@/lib/ui-actions'
-import { api } from '@/lib/api'
+import { str, useUiActions } from '@/lib/ui-actions'
 import { cn } from '@/lib/utils'
 import { loadPlugins, usePluginPages } from '@/plugins/registry'
 import { KeptPluginPages, useKeptPageShown } from '@/plugins/kept-pages'
@@ -151,6 +151,7 @@ function TaskWatcher() {
   useTaskDoneUnread(tasks, viewing)
   useScheduleAlerts()
   useAppProxyAlerts()
+  usePanelFaults()
   useTaskNotifications(tasks, (t) =>
     go(t.projectId ? { page: 'projects', id: t.projectId, sub: t.id } : { page: 'chat', id: t.id }),
   )
@@ -163,7 +164,6 @@ function TaskWatcher() {
  */
 function UiActions({ reopenProject }: { reopenProject: (id: string, section?: string, item?: string) => void }) {
   const { go, openSettings } = useNav()
-  const { setSettings } = useData()
   useUiActions({
     navigate: (a) => {
       const page = str(a.page)
@@ -174,14 +174,6 @@ function UiActions({ reopenProject }: { reopenProject: (id: string, section?: st
       const id = str(a.id)
       if (id) reopenProject(id, str(a.section), str(a.item))
     },
-    reload_settings: () =>
-      void api
-        .settings()
-        .then((fresh) => {
-          setSettings(fresh)
-          settingsReloaded()
-        })
-        .catch(() => {}),
   })
   return null
 }

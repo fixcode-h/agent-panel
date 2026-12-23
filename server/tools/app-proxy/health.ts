@@ -35,16 +35,12 @@ onKernelLog((_level, msg) => {
 })
 
 const q = encodeURIComponent
-const delay = (name: string, timeout = 6000) =>
-  kernel<{ delay: number }>(
-    'GET',
-    `/proxies/${q(name)}/delay?url=${q(TEST_URL)}&timeout=${timeout}`,
-    undefined,
-    timeout + 2000,
-  ).then(
+const measure = (path: string, timeout = 6000) =>
+  kernel<{ delay: number }>('GET', `${path}?url=${q(TEST_URL)}&timeout=${timeout}`, undefined, timeout + 2000).then(
     (r) => r.delay,
     () => null,
   )
+const delay = (name: string) => measure(`/proxies/${q(name)}/delay`)
 
 /** 测一个订阅的全部节点；结果也让「自动挑最快」用上 */
 export async function testNodes(id: string) {
@@ -62,7 +58,8 @@ export async function testNodes(id: string) {
 /** 只测一个节点，别的节点的结果留着 */
 export async function testNode(id: string, name: string) {
   if (!(await readNodes(id)).some((n) => n.name === name)) throw new Error(t('订阅里已经没有这个节点了'))
-  const ms = await delay(name)
+  // 节点在订阅名下，内核的 /proxies 里没有它：照 delay() 那样测会回「找不到」，好好的节点显示成没测到
+  const ms = await measure(`/providers/proxies/${q(id)}/${q(name)}/healthcheck`)
   rt.delays.set(id, { ...rt.delays.get(id), [name]: ms })
   push()
 }

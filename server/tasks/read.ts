@@ -50,8 +50,18 @@ export async function currentTask(sc: Reads, id: string): Promise<Task | null> {
 }
 
 /**
+ * 手里这份（task）说这一轮说完了，其实已经又开工了：执行位已经占住、还在启动（done 还没赋值，working 也还没标上），
+ * 或者内存里换成了新的一轮。一轮结束后的收口、上报要查 git、读盘，等这些回来时常常已经接着做了：
+ * 照旧的那份说，父对话会收到「已完成」「未完成」，独立目录还可能被当成交付完了删掉。这种时候都等新的一轮结束再说
+ */
+export function turnAgain(sc: Pick<TasksScope, 'live'>, task: Task): boolean {
+  const e = sc.live.get(task.id)
+  return !!e && (!e.done || (e.task !== task && !!e.task.working))
+}
+
+/**
  * 按 id 取任务本身（用量、节点、状态），不读完整对话：执行中的取内存里那份，其余读任务文件。
- * 每秒刷一次的用量统计用它：currentTask 会把 `.messages.json` 读进 full 缓存，
+ * 每秒刷一次的用量统计用它：currentTask 会把 `.messages.jsonl` 读进 full 缓存，
  * 一个奔跑中的任务带几个子对话，每秒就把整棵树的消息全读一遍，还会把用户刚看过的任务挤出缓存。
  */
 export async function metaTask(sc: Reads, id: string): Promise<Task | null> {

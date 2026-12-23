@@ -21,7 +21,8 @@ import {
   type HooksData,
   commandSegments,
 } from '../../shared/hooks/defs.ts'
-import { BUILTIN_HOOKS, builtinList, builtinNumber, builtinOn } from '../../shared/hooks/builtins.ts'
+import { BUILTIN_HOOKS, builtinList, builtinNumber } from '../../shared/hooks/builtins.ts'
+import { builtinEnabled } from './enabled.ts'
 import { activePlan, planNowText, planProgress } from '../../shared/plan/index.ts'
 import { childReviewStatus } from '../../shared/review/status.ts'
 import { isChatMode } from '../../shared/conv-mode.ts'
@@ -66,8 +67,7 @@ import { gateDeny, targetOf } from './overrides.ts'
 import { userHookGate } from '../../shared/hooks/override.ts'
 import { CODE_FILE } from '../../shared/docs-first.ts'
 import { isP4 } from '../tasks/helpers.ts'
-import { p4Runner } from '../p4-split.ts'
-import { p4AutoOpen } from './p4-open.ts'
+import { p4AutoOpenIn } from './p4-open.ts'
 import { baselineHook } from './baseline-hook.ts'
 import { customToolSigs } from '../../shared/custom-tools/match.ts'
 import { listPrograms } from '../custom-tools/programs.ts'
@@ -273,18 +273,9 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   const data: HooksData = await readHooks()
   // 工具网关（ADR 0084）：开着时每次工具调用都过它、记一条；关着时为空，下面照旧
   const gw = gatewayForCall(c, data)
-  // 开关可以按项目单独设（覆盖全局，见 hook-builtins.ts）；弱模型的扶持只在落到全局档位时往严里推
+  // 开关可以按项目单独设（覆盖全局），父对话模式关掉的、弱模型的扶持都算在里面（./enabled.ts，提示词也问同一份）
   const sup = c.support
-  // 全能对话（shared/parent-modes）关掉引导模型怎么干活的钩子，只留安全类守卫；它派出的子任务、子对话照常
-  const soloOff = c.task.parentTaskId || c.call.orch.helper ? [] : parentModeOf(c.agent).hooksOff
-  const on = (id: string) =>
-    !soloOff.includes(id) &&
-    builtinOn(
-      data,
-      BUILTIN_HOOKS.find((h) => h.id === id)!,
-      c.project.id,
-      sup?.hookTier,
-    )
+  const on = builtinEnabled(c, data, sup?.hookTier)
   // 一次最多推几条：按档位的「情境推送条数」，不少于面板默认
   const pushLimit = Math.max(PUSH_RULES.maxItems, sup?.pushItems ?? 0)
   const who = identity(c)
@@ -340,7 +331,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   // P4 改前自动签出（p4-open.ts）：只在 P4 项目里装；只读身份改不了文件，不用装
   const p4 =
     on('p4-auto-open') && who !== 'read-only' && c.project.path && (await isP4(c.project.path))
-      ? p4AutoOpen(c.cwd, p4Runner(c.cwd), c.task.id, on('baseline-outside-vcs'))
+      ? await p4AutoOpenIn(c.cwd, c.task.id, on('baseline-outside-vcs'))
       : undefined
   // 版本管理外的文件改前留底（baseline-hook.ts）：只读身份改不了文件，不用装
   const baseline =

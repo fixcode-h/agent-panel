@@ -47,7 +47,6 @@
 - 跑（`server/tool-gateway/takeover/`）：`index.ts` 查 find（4 秒时限）→ `panelExtras` 取范围内的声明和原命令按原文搜不到的；改写时 `script.ts` 把那段写成 `<临时目录>/agent-panel-takeover/<id>.mjs`，命令换成 `node "<脚本>"; <原命令>`，回答带 `rewrite`（`server/hooks/bridge.ts` 按模板翻成 Claude Code 的 `updatedInput`）；代答时 `original.ts` 照原样跑原命令，回答是 `deny` + 「结果（面板）」开头的全文。
 - 任何一步出错、超时、拿不准都放行，记 `takeoverWhy`（出错另记 `error`）。
 - 记录：`decision` 是真实决定（rewrite / serve），`rewritten` 改写后的输入，`route` 走过的路（`from` 是原调用）；`ms` 不含查找和跑原命令的时间，那部分在 `route.ms`。被接管的那张卡片也挂路由小标（`tag-route.ts` 对带 `from` 的按输入原文认行）。
-- 演示：web/src/lib/demo/demo-takeover.ts（已删） 用同一份 `planTakeover` / `panelExtras` / `rewriteCommand` 算。
 - 测试：`shared/tool-gateway/takeover.test.ts`（命令解析、并集、选改写还是代答）、`server/tool-gateway/takeover/takeover.test.ts`（接进网关、钩子输出、放行和出错）。
 
 ## 查找按类型分流
@@ -70,7 +69,7 @@
 
 - 内存：每个项目最近 500 条；`recentCalls(projectId?)` 新的在前。
 - 磁盘：`<数据目录>/logs/tool-calls/<YYYY-MM-DD>.jsonl`，一行 `{"t":"call",…}` 或 `{"t":"done","id",…}`，只追加，留 14 天。写不进去后本次运行不再试，只记日志。
-- 推送：`signalPages({ type: 'tool-call', call })`；页面用 `web/src/lib/live/tool-calls.ts` 的 `useToolCallFeed`，演示版发 `agent-panel:tool-call` 事件。
+- 推送：`signalPages({ type: 'tool-call', call })`；页面用 `web/src/lib/live/tool-calls.ts` 的 `useToolCallFeed`。
 
 外部 MCP 工具记 `mcp: { server, tool, proxied? }`：经面板代理的（Agent 经 `more_tools` 写「服务/工具」调的，ADR 0085）在认调用时先由 `proxiedCallOf`（`shared/mcp-proxy/names.ts`）换成真正的服务和工具，`kind` 是 `mcp`、能力表按外部工具认；代理那一侧见 [mcp-proxy](../mcp-proxy/README.md)。
 
@@ -85,7 +84,6 @@
 - `gateway.ts` 在原来的回答和推算之后调 `server/tool-gateway/verify/index.ts` 的 `before`：改文件时按校验工具的 `role.paths` 记进这一批（`shared/tool-gateway/verify/batch.ts`）；下一个不是改文件的调用前整批取走、每个工具跑一次（`verify/run.ts`，走 `server/custom-tools/run.ts` 的 prepare + execute，整次限时 45 秒），报错写成补充说明（`shared/tool-gateway/verify/text.ts` 的 `verifyNote`），通过时为空。每次跑记一行 `CallRecord.verify`（`verify/record.ts`）。
 - 收尾前：`dispatch.ts` 把收尾前判断交给 `gw.wrapEnd`，还有没查的改动先跑，有报错拦下收尾。
 - 改道模式：`shared/tool-gateway/verify/plan.ts` 的 `takeoverPlan` 定 serve（改用自建工具跑，拒绝说明开头「结果（面板）」）还是 redirect（说明改用哪个工具）；只管 verify、apply 两个能力，find 的改写 / 代答是改道模式的通用部分，另做。
-- 演示：web/src/lib/demo/demo-tool-gateway.ts（已删） 用同一份批次和记录逻辑，检查结果写死。
 
 ## 工具卡片的路由小标
 

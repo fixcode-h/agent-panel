@@ -3,18 +3,19 @@ import {
   useContext,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react'
-import { ensureHljs, hljsReady, renderDoc } from '@/lib/workflow-doc'
+import { ensureHljs, hljsReady } from '@/lib/workflow-doc'
 import { cn } from '@/lib/utils'
 import { copyText } from '@/lib/copy-text'
 import { t } from '@shared/i18n'
 import { openWebTab, useWebHost } from '@/lib/web-view/tabs'
-import { splitSummaryCards, unfenceSummaries, type SummaryCard } from '@shared/summary/card'
-import { isBareFileName, linkPaths } from '@/lib/file-path'
+import type { SummaryCard } from '@shared/summary/card'
+import { isBareFileName } from '@/lib/file-path'
 import { stripLineRef } from '@shared/text-match/line-ref'
 import { useFileOpen } from './FileDialog'
 import { targetOf, useFileRef } from '@/components/files/FileRefLayer'
@@ -23,8 +24,8 @@ import { toast } from '@/lib/toast'
 import { useMdTables } from './md-table-layer'
 import { useStructureViews } from './structure-views'
 import { useHtmlCards } from './html-card-layer'
-import { htmlCardSlots } from '@/lib/markdown/html-cards'
-import { refSections } from '@/lib/markdown/ref-section'
+import { paintMd, type Painted } from '@/lib/markdown/paint'
+import { cardHtml, LiveReply, replyHtml, type ReplyOpts } from '@/lib/markdown/reply-html'
 import { compValue } from '@shared/component-style'
 import { componentsSnapshot, subscribeComponents } from '@/lib/appearance'
 import '@/components/ui/call-tree.css'
@@ -106,42 +107,6 @@ async function getMermaid() {
   return mermaid
 }
 
-const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
-
-/**
- * 总结卡（shared/summary/card.ts）：类型标签 + 一句话结论在顶上，字段名一列对齐、内容一列，
- * 一眼扫下来就是「原因 / 修复 / 验证」。字段内容仍按 Markdown 渲染（行内代码、路径、链接照常可点）
- */
-function cardHtml(card: SummaryCard, teamNames: Set<string>, live?: boolean, act?: boolean, jump?: boolean) {
-  const rows = card.fields
-    .map((f) => {
-      const empty = /^(无|没有|none|n\/a)[。.]?$/i.test(f.text.trim())
-      // 「要你处理」：可以一键交给当前对话的 Agent；流式输出还没写完时不放，免得发出去半截
-      const handle =
-        act && !live && !empty && f.key === 'needs'
-          ? `<button type="button" class="md-card-act" data-needs="${escape(f.text)}" data-card="${escape(card.title)}" title="${escape(t('交给当前对话的 Agent 处理'))}">${escape(t('处理'))}</button>`
-          : ''
-      return `<div class="md-card-row"${f.key ? ` data-key="${f.key}"` : ''}${empty ? ' data-empty' : ''}><dt>${escape(f.label)}${handle}</dt><dd>${renderDoc(f.text, teamNames, live)}</dd></div>`
-    })
-    .join('')
-  const title = renderDoc(card.title, teamNames, live)
-  // 父对话写子对话的结果：标题点了在右栏打开那个子对话、滚到它的详细总结。不在父对话页里（导出、预览）就只是文字
-  const head =
-    card.child && jump
-      ? `<button type="button" class="md-card-title md-card-link" data-child-summary="${escape(card.child)}" title="${escape(t('打开子对话，看详细总结'))}">${title}<span class="md-card-go" aria-hidden="true">›</span></button>`
-      : `<span class="md-card-title">${title}</span>`
-  return `<section class="md-card" data-kind="${card.kind}"${rows ? '' : ' data-bare'}><header class="md-card-head"><span class="md-card-kind">${escape(card.label)}</span>${head}</header>${rows ? `<dl class="md-card-rows">${rows}</dl>` : ''}</section>`
-}
-
-/** 回复里有总结卡时分段渲染：卡片画成卡片，其余照常 */
-function renderReply(text: string, teamNames: Set<string>, live?: boolean, act?: boolean, jump?: boolean) {
-  const segs = splitSummaryCards(text)
-  if (segs.length === 1 && 'md' in segs[0]) return renderDoc(text, teamNames, live)
-  return segs
-    .map((s) => ('md' in s ? renderDoc(s.md, teamNames, live) : cardHtml(s.card, teamNames, live, act, jump)))
-    .join('')
-}
-
 /**
  * 父对话里由面板自动画出的子对话总结卡（见 TaskMessage.summaryCards）：只有类型和结论，
  * 点标题打开子对话的详细总结。和回复里的卡片共用 cardHtml，样式一致
@@ -176,7 +141,7 @@ export function SummaryCardView({ card }: { card: SummaryCard }) {
 export function Markdown({
   text,
   teamNames,
-  live,
+  live: writing,
   compact,
   className,
 }: {
@@ -198,8 +163,9 @@ export function Markdown({
   const cards = useContext(SummaryCardsCtx)
   const openSummary = useChildSummaryOpen()
   const canJump = !!openSummary
-  // 流式输出每 200ms 换一次文字：解析放到低优先级，输入和滚动不被长回复卡住
-  const deferred = useDeferredValue(text)
+  // 流式输出每 200ms 换一次文字：解析放到低优先级，输入和滚动不被长回复卡住。
+  // 写没写完和文字一起推后：分开的话写完那一刻会先拿旧的文字整段画一遍，再拿新的画一遍
+  const { text: shown, live } = useDeferredValue(useMemo(() => ({ text, live: !!writing }), [text, writing]))
   const [ready, setReady] = useState(() => hljsReady())
   useEffect(() => {
     if (ready) return
@@ -212,17 +178,23 @@ export function Markdown({
   // 「涉及的代码」卡片默认展开还是折叠：设置 → 组件里的微调（web/src/lib/markdown/ref-section.ts）
   const comp = useSyncExternalStore(subscribeComponents, componentsSnapshot)
   const refsOpen = compValue(comp, 'refSection', 'open') !== false
+  // 正在写的按块增量画，写完了的块不重算
+  const [writer] = useState(() => new LiveReply())
   const html = useMemo(() => {
     // 高亮库加载完（ready 变了）要重算一次，否则代码块一直是没有颜色的原文
     void ready
-    const h = cards
-      ? renderReply(deferred, teamNames, live, canAct, canJump)
-      : renderDoc(unfenceSummaries(deferred), teamNames, live)
-    if (!canOpen) return refSections(h, refsOpen)
+    const o: ReplyOpts = { teamNames, cards, act: canAct, jump: canJump, link: canOpen, refsOpen }
     // 任务页里回复停下后，HTML 文件换成 HTML 卡片（占位在这里放，卡片由 useHtmlCards 挂上）
-    const linked = refSections(linkPaths(h), refsOpen)
-    return refs && !live ? htmlCardSlots(linked) : linked
-  }, [deferred, teamNames, canOpen, live, ready, canAct, cards, canJump, refs, refsOpen])
+    return live ? writer.update(shown, o) : replyHtml(shown, o, !!refs)
+  }, [shown, teamNames, canOpen, live, ready, canAct, cards, canJump, refs, refsOpen, writer])
+
+  // 第一次的内容由 React 写进去，之后自己改：只动不一样的地方，选中的文字和点开的状态才留得住（paint.ts）。
+  // 要排在下面那些找节点的 effect 前面
+  const [first] = useState(() => ({ __html: typeof html === 'string' ? html : '' }))
+  const painted = useRef<Painted | null>(typeof html === 'string' ? { html, nodes: [] } : null)
+  useLayoutEffect(() => {
+    if (ref.current) painted.current = paintMd(ref.current, painted.current, html)
+  }, [html])
 
   useEffect(() => {
     const root = ref.current
@@ -405,7 +377,7 @@ export function Markdown({
           }
         }}
         className={cn('chat-md [overflow-wrap:anywhere]', compact && 'chat-md-compact', className)}
-        dangerouslySetInnerHTML={{ __html: html }}
+        dangerouslySetInnerHTML={first}
       />
       {tables.layer}
       {htmlCards}

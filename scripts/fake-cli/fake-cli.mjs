@@ -148,19 +148,22 @@ let appResume = ''
 // 让 COMMIT、BEGIN_EDIT 这些场景标记照样认得出（以前换目录是开新会话带上之前的对话，标记在 input 里）
 let appMoved = ''
 let appCwd = ''
-const codexThreadsFile = () => `${process.env.FAKE_CLI_LOG ?? path.join(tmpdir(), 'fake-codex')}.codex-threads.json`
-const codexThreads = () => (existsSync(codexThreadsFile()) ? JSON.parse(readFileSync(codexThreadsFile(), 'utf8')) : {})
+// 一个会话一个文件：几个对话同时跑时合记在一份里会互相盖掉，还会读到别人写了一半的内容
+const codexThreadFile = (thread) =>
+  `${process.env.FAKE_CLI_LOG ?? path.join(tmpdir(), 'fake-codex')}.codex-thread-${thread}.json`
+const codexThread = (thread) => {
+  const file = codexThreadFile(thread)
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined
+}
 /** 续接的会话换了目录时返回它第一轮的原话，没换（或是新会话）返回空 */
 function codexThreadMoved(thread, cwd) {
-  const t = thread && codexThreads()[thread]
+  const t = thread && codexThread(thread)
   return t && cwd && t.cwd !== cwd ? t.first : ''
 }
 /** 记下这个会话的目录和第一轮原话，换了目录续接时把原话补在本轮前面 */
 function codexTurnInput(text) {
-  const all = codexThreads()
-  const prev = all[appThread]
-  all[appThread] = { cwd: appCwd || process.cwd(), first: prev?.first ?? text }
-  writeFileSync(codexThreadsFile(), JSON.stringify(all))
+  const first = codexThread(appThread)?.first ?? text
+  writeFileSync(codexThreadFile(appThread), JSON.stringify({ cwd: appCwd || process.cwd(), first }))
   return appMoved ? `${appMoved}\n\n${text}` : text
 }
 let developer = ''
@@ -281,6 +284,8 @@ function claudeHookLoop(reply) {
  * 万一还收到 config/batchWrite，记进 <FAKE_CLI_LOG>.trust，用例据此确认面板没有再写配置
  */
 const codexTrusted = new Set()
+/** Codex 向面板发的审批请求（ASK_CMD），按请求 id 等回答 */
+const codexAsks = new Map()
 for (let i = 0; i < args.length; i++) {
   if (args[i] !== '-c' || !/^hooks\.state=/.test(args[i + 1] ?? '')) continue
   for (const m of args[i + 1].matchAll(/("(?:[^"\\]|\\.)*")=\{trusted_hash=("(?:[^"\\]|\\.)*")\}/g)) {
@@ -501,7 +506,7 @@ if (args[0] === 'app-server') {
           } else if (m.method === 'turn/interrupt') {
             interrupted = true
             console.log(JSON.stringify({ id: m.id, result: {} }))
-          }
+          } else if (!m.method && codexAsks.has(m.id)) codexAsks.get(m.id)(m.result)
         }
       })()
       break
@@ -1103,7 +1108,10 @@ if (appDo && input.includes('app_do')) await panelCall('app_do', JSON.parse(appD
 const findArgs = /FIND:(\{.*?\})(?:\s|$)/.exec(input)?.[1]
 if (findArgs) await panelCall('find', JSON.parse(findArgs))
 // Bug 子对话交诊断报告（ADR 0045）：任务里有 SUBMIT_DIAGNOSIS:<一行 JSON> 时交一份。
-// 不看输入里有没有工具说明：续接的会话只重发变了的规则，工具说明头一轮给过就不再带（ADR 0027 / 0028）
+// 不看输入里有没有工具说明：续接的会话只重发变了的规则，工具说明头一轮给过就不再带（ADR 0027 / 0028）。
+// 另有 UPDATE_BUG_CASE:<一行 JSON>：先记档案再交，和提示词要求的顺序一样
+const bugCase = /UPDATE_BUG_CASE:(\{.*\})/.exec(input)?.[1]
+if (bugCase) await panelCall('update_bug_case', JSON.parse(bugCase))
 const diagnosis = /SUBMIT_DIAGNOSIS:(\{.*\})/.exec(input)?.[1]
 if (diagnosis) await panelCall('submit_diagnosis', JSON.parse(diagnosis))
 let beganEdit = false
@@ -1266,6 +1274,15 @@ if (input.includes('SPAWN_MANY_CHILDREN') && input.includes('create_conversation
   for (let i = 1; i <= 6; i++)
     await panelCall('create_conversation', { title: `子对话 ${i}`, message: `SLOW_LONG 子对话 ${i} 的任务` })
 }
+/**
+ * 跨轮次记一笔用的文件：放在这一次测试自己的日志旁边，跟着测试目录一起清掉。
+ * 以前放系统临时目录、名字又只带项目目录名（都叫 project）：上一次测试留下的标记会让这一次走成另一条路，
+ * 本机一直是过的，云端干净机器上每次都不过。
+ * 用函数声明：前面的顶层代码先执行，const 那时还没初始化
+ */
+function markFile(name) {
+  return `${process.env.FAKE_CLI_LOG ?? path.join(tmpdir(), 'fake-cli')}.mark-${name}`
+}
 // 子对话做完：任务里有 SUBMIT_MERGE、面板给了 submit_merge 时，像真的 Agent 一样先派「评审」（完整测试之前），
 // 最新一次评审通过之后才请父对话收尾；REVIEW_BLOCK 时第一次评审给 🛑，要先被面板拦下、改完复看才合回去
 {
@@ -1275,7 +1292,7 @@ if (input.includes('SPAWN_MANY_CHILDREN') && input.includes('create_conversation
   // 续接的会话只重发变了的规则、面板工具也按需给（ADR 0027 / 0028）：submit_merge 的说明头一轮给过，
   // 之后这一轮的输入里不一定还有。真 CLI 靠续接的会话记得有这个工具，假 CLI 按会话记一笔，
   // 否则「修好了再合一次」这种续接轮次时有时没有工具说明，用例时好时坏
-  const mergeSeen = session ? path.join(tmpdir(), `fake-cli-merge-tool-${session}`) : ''
+  const mergeSeen = session ? markFile(`merge-tool-${session}`) : ''
   if (mergeSeen && input.includes('submit_merge')) writeFileSync(mergeSeen, '1')
   const asked =
     input.includes('SUBMIT_MERGE') && (input.includes('submit_merge') || (!!mergeSeen && existsSync(mergeSeen)))
@@ -1310,8 +1327,8 @@ if (input.includes('SPAWN_MANY_CHILDREN') && input.includes('create_conversation
       if (stage === 'again') return [code, first, fix, { title: '复看评审', status: 'waiting', review: true }]
       return blocked ? [code, first, fix, again, test] : [code, first, test]
     }
-    // 交回结果那一轮没有用户原话：这次是不是 🛑 场景、计划里要不要故意漏标 review，都记在临时目录的文件里（按工作目录区分）
-    const flag = path.join(tmpdir(), `fake-review-${path.basename(process.cwd())}`)
+    // 交回结果那一轮没有用户原话：这次是不是 🛑 场景、计划里要不要故意漏标 review，都记在文件里（按工作目录区分）
+    const flag = markFile(`review-${path.basename(process.cwd())}`)
     if (input.includes('REVIEW_BLOCK')) writeFileSync(flag, '1')
     if (input.includes('NO_REVIEW_PLAN')) writeFileSync(flag + '-noreview', '1')
     const blocked = existsSync(flag)
@@ -2314,7 +2331,9 @@ if (kind === 'claude') {
     writeFileSync('committed.txt', 'one\ntwo\nthree\n')
     const g = (...a) => execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@a', ...a], { stdio: 'ignore' })
     g('add', 'committed.txt')
-    g('commit', '-qm', input.includes('子对话') ? '子对话提交' : 'agent commit')
+    // 父对话收到的信里带着子对话标题（也有 COMMIT），会再走到这里：内容没变时没有东西可提交，git 报错会让假 CLI 整个退出
+    const staged = spawnSync('git', ['diff', '--cached', '--quiet']).status !== 0
+    if (staged) g('commit', '-qm', input.includes('子对话') ? '子对话提交' : 'agent commit')
   }
   out({
     type: 'assistant',
@@ -2531,6 +2550,19 @@ if (kind === 'claude') {
       aggregatedOutput: 'total 8\nREADME.md\n',
     },
   })
+  // ASK_CMD(["命令", …])：照真的 Codex，命令要越过沙箱时逐条向面板要审批（on-request），回答记进 .ask
+  const askCmds = /ASK_CMD\((\[.*?\])\)/.exec(input)?.[1]
+  if (askCmds) {
+    const got = []
+    for (const [i, command] of JSON.parse(askCmds).entries()) {
+      const id = 9000 + i
+      const answer = new Promise((resolve) => codexAsks.set(id, resolve))
+      const params = { threadId: session, turnId: 't1', itemId: `ask${i}`, command, reason: '需要越过沙箱' }
+      out({ id, method: 'item/commandExecution/requestApproval', params })
+      got.push({ command, decision: (await answer)?.decision })
+    }
+    if (process.env.FAKE_CLI_LOG) appendFileSync(process.env.FAKE_CLI_LOG + '.ask', JSON.stringify(got) + '\n')
+  }
   note('turn/diff/updated', { diff: '' })
   note('account/rateLimits/updated', {
     rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 2000000000 }, secondary: null },
@@ -2569,7 +2601,7 @@ if (kind === 'claude') {
   // RPC 常驻时同一进程可以接着跑下一轮（面板保活复用）。返回 true 表示进程要退出
   const commandTurn = async () => {
     // NETFAIL：像真的 Command Code 一样连接中途断开，退出码 6；NETDOWN 每次都断（续接也断）
-    const downMark = path.join(tmpdir(), `fake-netdown-${session}`)
+    const downMark = markFile(`netdown-${session}`)
     if (input.includes('NETDOWN')) writeFileSync(downMark, '')
     if (existsSync(downMark) || (input.includes('NETFAIL') && resumeIdx < 0)) {
       process.stderr.write(

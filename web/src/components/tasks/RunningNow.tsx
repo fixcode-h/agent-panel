@@ -148,7 +148,7 @@ function childMs(
   now: number,
 ) {
   const start = k.startedAt ? Date.parse(k.startedAt) : 0
-  // 没有开始时间（旧数据、演示数据）就不显示，别从 1970 算起
+  // 没有开始时间（旧数据）就不显示，别从 1970 算起
   if (!start) return undefined
   const waiting = !k.working || !!k.requests || !!k.asking
   const end = waiting && k.updatedAt ? Date.parse(k.updatedAt) : now

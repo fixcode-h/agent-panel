@@ -234,13 +234,22 @@ jobs:
           $out = & $csc /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 `
             /win32icon:scripts\tray\app.ico /out:build\tray\AgentPanel.exe `
             /lib:"$wpf" /r:System.Windows.Forms.dll /r:System.Drawing.dll `
-            /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll scripts\tray\AgentPanel.cs 2>&1
+            /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll scripts\tray\AgentPanel.cs scripts\tray\ExitPolicy.cs 2>&1
           $code = $LASTEXITCODE
           # 编译信息写成注解，在检查结果页面直接能看到
           foreach ($l in $out) { if ("$l" -match 'error') { Write-Output "::error::$l" } else { Write-Output "$l" } }
           if ($code -ne 0) { exit $code }
           Get-Item build/tray/AgentPanel.exe | Format-List Name, Length
-      # 在 Windows 上真的跑一遍：托盘程序启动服务、第二次双击直接退出、托盘程序结束后服务跟着结束
+      - name: 托盘自测（服务退出后拉起、重启还是弹窗）
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $test = Join-Path $env:RUNNER_TEMP 'ExitPolicyTest.exe'
+          & $csc /nologo /codepage:65001 /out:"$test" scripts\tray\ExitPolicy.cs scripts\tray\test\ExitPolicyTest.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $test
+          if ($LASTEXITCODE -ne 0) { Write-Output '::error::托盘自测没过'; exit 1 }
+      # 在 Windows 上真的跑一遍：托盘程序启动服务、服务异常退出后自动拉起、第二次双击直接退出、托盘程序结束后服务跟着结束
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -266,6 +275,19 @@ jobs:
           if (Test-Path $log) { Get-Content $log }
           if (-not $ok) { Write-Output '::error::托盘程序没有启动服务'; exit 1 }
           if (-not (& $server)) { Write-Output '::error::没有找到服务进程'; exit 1 }
+          $old = @(& $server).ProcessId
+          Stop-Process -Id $old -Force
+          $back = $false
+          for ($i = 0; $i -lt 60 -and -not $back; $i++) {
+            Start-Sleep 1
+            $now = @(& $server).ProcessId | Where-Object { $old -notcontains $_ }
+            if ($now) { try { $back = (Invoke-WebRequest http://127.0.0.1:8787/ -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch {} }
+          }
+          if (-not $back) {
+            if (Test-Path $log) { Get-Content $log }
+            Write-Output '::error::服务异常退出后托盘程序没有自动拉起'
+            exit 1
+          }
           $p2 = Start-Process -FilePath $exe -PassThru
           if (-not $p2.WaitForExit(15000)) { Write-Output '::error::再次启动时没有直接退出'; exit 1 }
           Stop-Process -Id $p.Id -Force

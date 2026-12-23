@@ -16,8 +16,9 @@ import {
   type TaskContext,
 } from '../../shared/memory-analysis.ts'
 import { runTree, subtreeTaskIds } from '../../shared/run/usage.ts'
-import { SAMPLE_INTERVAL_MS, loadHistory, summarize, type StoredSample } from '../exec/proc-stats.ts'
+import { HISTORY_CAPACITY, memoryHistory, summarize, type StoredSample } from '../exec/proc-stats.ts'
 import { registerFixTopic } from '../fix.ts'
+import { sampleIntervalMs } from '../memory.ts'
 
 /**
  * 会话内存的 AI 分析：把「这个会话的采样序列 + 进程面板的两路占用 + 任务树规模 + 上下文占用」
@@ -52,7 +53,7 @@ export function taskMemoryApi(deps: {
   /** 这个会话的进程面板（含两路占用和每行的归属），和界面上的进程列表同源 */
   panel(id: string): Promise<TaskProcesses | null>
   projects: { get(id: string): Promise<{ name: string; path: string } | null> }
-  /** 采样历史（测试里换一份；正常用法是 server/exec/proc-stats.ts 落的盘） */
+  /** 采样历史（测试里换一份；正常用法是 server/exec/proc-stats.ts 的采样历史） */
   history?: () => StoredSample[]
 }) {
   const routes = new Hono()
@@ -65,8 +66,9 @@ export function taskMemoryApi(deps: {
     try {
       const panel = await deps.panel(id)
       const all = await deps.tasks.list()
+      const intervalMs = await sampleIntervalMs()
       // 和进程面板、内存曲线用同一份历史、同一个子树口径：当前对话 + 它下面的子对话
-      const points = summarize((deps.history ?? loadHistory)(), subtreeTaskIds(all, tk.id)).slice(-MAX_POINTS)
+      const points = summarize((deps.history ?? memoryHistory)(), subtreeTaskIds(all, tk.id)).slice(-MAX_POINTS)
       const tree = runTree(tk, all)
       const kids = tree.filter((x) => x.id !== tk.id)
       const running = tree.filter((x) => x.status === 'running').length
@@ -82,7 +84,7 @@ export function taskMemoryApi(deps: {
         task: { title: tk.title, mode: tk.mode, status: tk.status },
         project: project ? { name: project.name, path: project.path } : null,
         points,
-        intervalMs: SAMPLE_INTERVAL_MS,
+        intervalMs,
         panel: {
           cliMemory: panel?.cliMemory ?? null,
           serverMemory: panel?.serverMemory ?? 0,
@@ -94,7 +96,7 @@ export function taskMemoryApi(deps: {
       })
       const body: TaskMemoryAnalysis = {
         sampledAt: Date.now(),
-        intervalMs: SAMPLE_INTERVAL_MS,
+        intervalMs,
         report: clipReport(report),
         ask: TASK_MEMORY_ASK,
         cwd: project?.path ?? '',
@@ -124,13 +126,13 @@ export function taskMemoryApi(deps: {
  * 采样和归属的数字由界面在 FixInput.context 里带上（那是这次会话的真实数据，topic 拿不到任务 id）。
  */
 registerFixTopic(TASK_MEMORY_TOPIC, {
-  context: () => {
+  context: async () => {
     const heap = getHeapStatistics()
     return [
       taskMemoryBrief(),
       '',
       `运行环境：Node ${process.version}（V8 堆上限 ${formatBytes(heap.heap_size_limit)}），${platform()} ${release()} ${arch()}，${cpus().length} 核，物理内存 ${formatBytes(totalmem())}。`,
-      `内存采样：每 ${Math.round(SAMPLE_INTERVAL_MS / 1000)} 秒一次，保留约 16 小时；交付给这次分析的报告由面板按当前会话现算，没有写死的数字。`,
+      `内存采样：每 ${Math.round((await sampleIntervalMs()) / 1000)} 秒一次（设置里可改），保留最近 ${HISTORY_CAPACITY} 个点；交付给这次分析的报告由面板按当前会话现算，没有写死的数字。`,
       `相关目录：项目路径写在报告里；找不到项目时用用户目录 ${homedir()}。`,
     ].join('\n')
   },

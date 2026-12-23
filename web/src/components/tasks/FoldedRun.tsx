@@ -25,7 +25,16 @@ import { usePlugins } from '@/plugins/registry'
 import { pickToolCard } from '@/plugins/tool-cards'
 import { dedupePeerReports } from '@/lib/peer-dedupe'
 import { ReplyFrame } from '@/components/chat/ChatMessage'
-import { AgentMessage, inlineEntry, lastIndex, Msgs, RunningFooter, StickyAuthor, type Author } from './Messages'
+import {
+  AgentMessage,
+  inlineEntry,
+  lastIndex,
+  Msgs,
+  RunningFooter,
+  StickyAuthor,
+  useMsgRows,
+  type Author,
+} from './Messages'
 import { NoteMessage } from './SystemNote'
 import { ToolRow } from './ToolRow'
 import { runningTools } from './RunningNow'
@@ -120,6 +129,7 @@ export function FoldedRun({
   const { agents } = useData()
   const authorOf = useAgentAuthor(task)
   const same = { task, teamNames, author, command }
+  const flat = useMsgRows({ msgs, ...same, live, hideAuthor, stickyAuthor })
   // 子对话、子任务做完了也不折（staysOut）；没有派单上下文的地方（工作流节点、设计页）照旧都折
   const layout = live
     ? undefined
@@ -129,7 +139,8 @@ export function FoldedRun({
   if (!layout || layout.flat || !folds.length)
     return (
       <>
-        <Msgs msgs={msgs} {...same} live={live} hideAuthor={hideAuthor} stickyAuthor={stickyAuthor} />
+        {flat.head}
+        {flat.rows}
         {running}
       </>
     )
@@ -188,9 +199,10 @@ export function FoldedRun({
       )
     }
     if (it.kind === 'agent') {
+      // key 和铺开时（useMsgRows）一样：写完折叠起来的时候，留在外面的这段话不重新挂载
       const node = (
-        <Fragment key={`a${n}`}>
-          <AgentMessage m={it.msg} {...same} hideAuthor={noName} compact={named} />
+        <Fragment key={it.msg.id}>
+          <AgentMessage key={it.msg.id} m={it.msg} {...same} hideAuthor={noName} compact={named} />
           {routesOf([it.msg.id])}
         </Fragment>
       )
@@ -379,19 +391,12 @@ export function ChatReply({
   )
   // 正文比回复头缩进一格（reply-body）：图标在最左，名字、正文、下面的复制按钮在同一条竖线上
   // 吸顶头要跨过后面的用户消息时放在回复体外面（hoistSticky），由 TaskView 的分组容器当粘性包含块
-  if (live)
-    return (
-      <>
-        {hoistedAuthor && <StickyAuthor author={hoistedAuthor} />}
-        <div className="reply-body flex flex-col gap-2">{body}</div>
-      </>
-    )
   const replies = list.map(replyText).filter((x, i) => list[i].role === 'agent' && x.trim())
   const text = replies.map((x) => x.trim()).join('\n\n')
   return (
     <>
       {hoistedAuthor && <StickyAuthor author={hoistedAuthor} />}
-      <ReplyFrame text={text} at={list.at(-1)?.at} actions={actions} always={last}>
+      <ReplyFrame text={text} at={list.at(-1)?.at} actions={actions} always={last} live={live}>
         <div className="reply-body flex flex-col gap-2">{body}</div>
       </ReplyFrame>
     </>
