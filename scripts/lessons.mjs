@@ -1,7 +1,10 @@
 // 按要改的文件取出相关的项目教训（docs/lessons/*.md），只输出命中的分片，省得每次通读。
-// 用法：node scripts/lessons.mjs                 按 git 里未提交的改动取
-//       node scripts/lessons.mjs <文件> [...]     按给出的文件取（还没动手时用）
-//       node scripts/lessons.mjs --list           只列每个分片的标题
+// 默认一条一行：编号、标题、规则的第一句。教训只增不减，以前直接吐全文，查一个热门文件一次两万多字（2026-12-23 改）。
+// 用法：node scripts/lessons.mjs                 按 git 里未提交的改动列
+//       node scripts/lessons.mjs <文件> [...]     按给出的文件列（还没动手时用）
+//       node scripts/lessons.mjs data#3 ui#12     看这几条的全文（编号就是上面列出来的）
+//       node scripts/lessons.mjs --full [文件...]  命中的全部给全文
+//       node scripts/lessons.mjs --list           全部分片，只列标题
 import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
@@ -41,21 +44,82 @@ export function readShards() {
     })
 }
 
+/** 一个分片里的各条：编号从 1 起（按文件里的顺序），text 是这一条的全文 */
+export const lessonsOf = (shard) =>
+  shard.body
+    .split(/^(?=## )/m)
+    .filter((b) => b.startsWith('## '))
+    .map((b, i) => ({
+      id: `${shard.name.replace(/\.md$/, '')}#${i + 1}`,
+      title: b.slice(3).split('\n', 1)[0].trim(),
+      rule: firstSentence(b.match(/^- 规则：(.+)$/m)?.[1] ?? ''),
+      text: b.trim(),
+    }))
+
+/** 规则的第一句：到第一个句号或分号为止，太长就截断 */
+const RULE_MAX = 80
+function firstSentence(s) {
+  const one = s.split(/(?<=[。；])/)[0].replace(/[。；]$/, '')
+  return one.length > RULE_MAX ? `${one.slice(0, RULE_MAX - 1)}…` : one
+}
+
+/** 命中得太多（一次改了一大片）时连那一句也不带，只列标题，要看哪条再按编号展开 */
+const BRIEF_MAX = 60
+
+/** 默认输出：一个分片一段，一条一行 */
+export function briefText(shards) {
+  const all = shards.map((s) => ({ s, items: lessonsOf(s) }))
+  const total = all.reduce((n, x) => n + x.items.length, 0)
+  const withRule = total <= BRIEF_MAX
+  return [
+    `${total} 条相关的教训，每条只写了${withRule ? '标题和规则的第一句' : '标题'}。和这次改动沾边的看全文再动手：node scripts/lessons.mjs <编号...>（例如 ${all[0].items[0].id}）`,
+    ...all.map(({ s, items }) =>
+      [
+        `\ndocs/lessons/${s.name}`,
+        ...items.map((x) => `- ${x.id} ${x.title}${withRule && x.rule ? ` — ${x.rule}` : ''}`),
+      ].join('\n'),
+    ),
+  ].join('\n')
+}
+
+/** 编号的写法：分片名#第几条（分片名带不带 .md 都认） */
+const ID = /^([\w-]+)(?:\.md)?#(\d+)$/
+
+/** 按编号取全文；没有这一条的单独说 */
+export function fullText(ids, shards) {
+  const byId = new Map(shards.flatMap(lessonsOf).map((x) => [x.id, x]))
+  return ids
+    .map((raw) => {
+      const id = raw.replace(ID, '$1#$2')
+      const x = byId.get(id)
+      return x
+        ? `<!-- docs/lessons/${id.split('#')[0]}.md -->\n${x.text}`
+        : `没有 ${raw} 这一条：先不带编号跑一遍看有哪些。`
+    })
+    .join('\n\n')
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
-  const args = process.argv.slice(2)
+  const full = process.argv.includes('--full')
+  const args = process.argv.slice(2).filter((a) => a !== '--full')
   const shards = readShards()
 
   if (args.includes('--list')) {
     for (const s of shards) {
-      const titles = [...s.body.matchAll(/^## (.+)$/gm)].map((x) => x[1])
       console.log(`docs/lessons/${s.name}`)
-      for (const t of titles) console.log(`  - ${t}`)
+      for (const x of lessonsOf(s)) console.log(`  - ${x.id} ${x.title}`)
     }
     process.exit(0)
   }
+  const ids = args.filter((a) => ID.test(a))
+  if (ids.length) {
+    console.log(fullText(ids, shards))
+    if (ids.length === args.length) process.exit(0)
+    console.log('')
+  }
 
-  let files = args.map((f) => path.relative(root, path.resolve(f)).replaceAll('\\', '/'))
+  let files = args.filter((a) => !ID.test(a)).map((f) => path.relative(root, path.resolve(f)).replaceAll('\\', '/'))
   if (!files.length) {
     const out = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root, encoding: 'utf8' })
     files = out
@@ -73,5 +137,6 @@ if (isMain) {
     console.log(`这些文件没有对应的教训（${files.length} 个文件）。`)
     process.exit(0)
   }
-  for (const s of hit) console.log(`<!-- docs/lessons/${s.name} -->\n${s.body}\n`)
+  if (full) for (const s of hit) console.log(`<!-- docs/lessons/${s.name} -->\n${s.body}\n`)
+  else console.log(briefText(hit))
 }

@@ -16,11 +16,11 @@ export const KNOWLEDGE_LOOKUP: PanelTool = {
     name: 'knowledge_lookup',
     title: '查项目知识',
     description:
-      '查这个项目的教训（以前返工过、被纠正过的规则）和经验（某类东西在哪、叫法对照、命令、验证方法）。动手改文件前传 files 取管这些文件的教训；要全项目搜索或试命令前传 query（用户的说法和代码里的叫法都行）；传 id 取那一条的全文。什么都不传列出全部标题。',
+      '查这个项目的教训（以前返工过、被纠正过的规则）和经验（某类东西在哪、叫法对照、命令、验证方法）。动手改文件前传 files 取管这些文件的教训；要全项目搜索或试命令前传 query（用户的说法和代码里的叫法都行）；命中多时只给最相关的几条全文、其余列标题，看中的把 id 传给 query 再看（几个 id 空格分开）。什么都不传列出全部标题。',
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: '关键词，空格分开；或一条教训 / 经验的 id' },
+        query: { type: 'string', description: '关键词，空格分开；或教训的 id（可以几个）、一条经验的 id' },
         files: { type: 'array', items: { type: 'string' }, description: '要看或要改的文件、目录，相对项目根' },
         tags: { type: 'array', items: { type: 'string' }, description: '教训标签，带其中任一个的' },
       },

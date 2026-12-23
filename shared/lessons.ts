@@ -17,9 +17,15 @@ const FULL_BUDGET_NO_TOOL = 6000
 const GLOBAL_BUDGET = 2000
 /** 标题最多列多少条，再多只报个数 */
 const MAX_TITLES = 60
-/** knowledge_lookup 一次返回的全文预算：命中再多也只给最相关的这些，其余列标题，免得一次吐出几十万字 */
-const FIND_BUDGET = 8000
-const FIND_GLOBAL_BUDGET = 3000
+/**
+ * knowledge_lookup 一次返回的预算：命中再多也只给最相关的几条全文，其余列标题，看中哪条再按 id 展开（一次能写几个 id）。
+ * 2026-12-23 从 8000 / 3000 / 60 条收小：教训只增不减，查一个热门文件一次吐出一万五千字，而最相关的那几条才用得上
+ */
+const FIND_BUDGET = 2500
+const FIND_GLOBAL_BUDGET = 800
+const FIND_TITLES = 30
+/** 标题后面最多写几处范围：范围写了一长串目录的，一行标题比正文还长 */
+const TITLE_PATHS = 3
 /** 每条最多几个标签、每个多长 */
 export const MAX_TAGS = 5
 export const MAX_TAG_LEN = 20
@@ -142,12 +148,17 @@ export function findLessons(
       .filter(Boolean)
       .join('\n\n')
   }
-  const hasQ = queryMatcher(q)
+  // query 里写的全是 id 时一次取几条（列出来的标题带着 id，看中几条就写几个）；否则几个词都要出现
+  const words = q.split(/\s+/).filter(Boolean)
+  const ids = new Set(on.map((l) => l.id).filter((id) => words.includes(id)))
+  const byId = words.length > 0 && words.every((w) => ids.has(w))
+  const match = queryMatcher(q)
+  const hasQ = (l: ProjectLesson | GlobalLesson) => (byId ? ids.has(l.id) : match(lessonHaystack(l)))
   const rank = <T extends ProjectLesson | GlobalLesson>(ls: T[]) => {
     const out: { l: T; score: number }[] = []
     for (const l of ls) {
       if (tags.length && !('tags' in l && l.tags.some((x) => tags.includes(x.toLowerCase())))) continue
-      if (q && !hasQ(lessonHaystack(l))) continue
+      if (q && !hasQ(l)) continue
       const score = list.length ? matchScore(l, list) : 1
       if (score) out.push({ l, score })
     }
@@ -161,14 +172,20 @@ export function findLessons(
   const full = pick(hit, FIND_BUDGET, true)
   const gfull = pick(ghit, FIND_GLOBAL_BUDGET, false)
   if (full.length) onHit?.(full.map((l) => l.id))
-  const more = (n: number) => `另有 ${n} 条相关的，只列标题（要看全文时把 id 或关键词传给 query）：`
+  // 按文件查到的不写范围：都管着这些文件，再写一遍只占地方
+  const rest = (ls: (ProjectLesson | GlobalLesson)[], withId: boolean) =>
+    titles(list.length ? ls.map((l) => ({ ...l, paths: [] })) : ls, withId, FIND_TITLES)
+  const more = (n: number, withId: boolean) =>
+    `另有 ${n} 条相关的，只列标题。${withId ? '和这次要做的沾边的，把 id 写进 query 看全文（几个 id 用空格分开）' : '要看全文把标题里的词写进 query'}：`
   return [
     full.map((l) => lessonText(l, true)).join('\n\n'),
-    hit.length > full.length ? `${more(hit.length - full.length)}\n${titles(hit.slice(full.length), true)}` : '',
+    hit.length > full.length ? `${more(hit.length - full.length, true)}\n${rest(hit.slice(full.length), true)}` : '',
     ghit.length
       ? `## 全局教训（优先级低于上面的项目教训，冲突时以项目教训为准）\n${gfull.map((l) => lessonText(l)).join('\n\n')}`
       : '',
-    ghit.length > gfull.length ? `${more(ghit.length - gfull.length)}\n${titles(ghit.slice(gfull.length))}` : '',
+    ghit.length > gfull.length
+      ? `${more(ghit.length - gfull.length, false)}\n${rest(ghit.slice(gfull.length), false)}`
+      : '',
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -181,14 +198,15 @@ const tagLine = (tc: [string, number][], max = MAX_TAG_HINT) =>
     .join('、')}${tc.length > max ? ` 等 ${tc.length} 个` : ''}`
 
 const titleLine = (l: ProjectLesson | GlobalLesson, withId = false) =>
-  `- ${l.title}${l.paths.length ? `（${l.paths.join('、')}）` : ''}${'tags' in l && l.tags.length ? ` ${l.tags.map((x) => `#${x}`).join(' ')}` : ''}${withId ? `〔id: ${l.id}〕` : ''}`
+  `- ${l.title}${l.paths.length ? `（${pathsBrief(l.paths)}）` : ''}${'tags' in l && l.tags.length ? ` ${l.tags.map((x) => `#${x}`).join(' ')}` : ''}${withId ? `〔id: ${l.id}〕` : ''}`
 
-const titles = (ls: (ProjectLesson | GlobalLesson)[], withId = false) =>
+const pathsBrief = (paths: string[]) =>
+  paths.slice(0, TITLE_PATHS).join('、') + (paths.length > TITLE_PATHS ? ` 等 ${paths.length} 处` : '')
+
+const titles = (ls: (ProjectLesson | GlobalLesson)[], withId = false, max = MAX_TITLES) =>
   [
-    ...ls.slice(0, MAX_TITLES).map((l) => titleLine(l, withId)),
-    ls.length > MAX_TITLES
-      ? `- 另有 ${ls.length - MAX_TITLES} 条${withId ? '（用 knowledge_lookup 的 query 或 tags 查）' : ''}`
-      : '',
+    ...ls.slice(0, max).map((l) => titleLine(l, withId)),
+    ls.length > max ? `- 另有 ${ls.length - max} 条${withId ? '（用 knowledge_lookup 的 query 或 tags 查）' : ''}` : '',
   ]
     .filter(Boolean)
     .join('\n')

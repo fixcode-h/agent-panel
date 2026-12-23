@@ -88,15 +88,24 @@ test('提示有预算：有工具时整段不超过 1500 字，条目再多也�
 
 test('project_lessons 有预算：命中再多也只给最相关的全文，其余列标题', () => {
   const ls = [
-    ...Array.from({ length: 300 }, (_, i) => lesson(`宽规则 ${i}`, ['src/**'], { rule: '说明'.repeat(100) })),
+    ...Array.from({ length: 300 }, (_, i) =>
+      lesson(`宽规则 ${i}`, ['src/**'], { id: `w${i}`, rule: '说明'.repeat(100) }),
+    ),
     lesson('最具体的', ['src/pay/wechat.ts']),
     lesson('目录里的', ['src/pay/*.ts']),
   ]
   const hit = findLessons(ls, ['src/pay/wechat.ts'])
-  assert.ok(hit.length < 16000, `结果太长：${hit.length}`)
+  // 以前上限写的是 16000 字：热门文件一查就是一万多字，还没动手就占掉一大块上下文（2026-12-23）
+  assert.ok(hit.length < 5000, `结果太长：${hit.length}`)
   assert.ok(hit.indexOf('### 最具体的') < hit.indexOf('### 目录里的'), '写死的文件排在 * 前面')
   assert.ok(hit.indexOf('### 目录里的') < hit.indexOf('### 宽规则 0'), '* 排在 ** 前面')
   assert.match(hit, /另有 \d+ 条相关的/)
+  // 列出来的带 id：一次写几个 id 就把这几条的全文都给出来
+  const both = findLessons(ls, [], [], { query: 'w7 w250' })
+  assert.deepEqual(both.match(/^### .+?(?=（)/gm), ['### 宽规则 7', '### 宽规则 250'])
+  // 一条管一长串目录的，标题后面只写前几处
+  const wide = lesson('管很多地方', ['a/**', 'b/**', 'c/**', 'd/**'])
+  assert.match(findLessons([wide], []), /（a\/\*\*、b\/\*\*、c\/\*\* 等 4 处）/)
 })
 
 test('project_lessons：按关键词、标签、id 查', () => {

@@ -7,7 +7,7 @@
 ## 开工前
 
 1. **切到 `dev`**：`git switch dev`（本地没有就 `git switch -c dev origin/dev`），`git status --short --branch` 确认在 `dev` 上再动手。
-2. **查教训**：想好要改哪些文件，跑 `node scripts/lessons.mjs <文件...>`，只输出和这些文件相关的踩坑记录；拿不准就 `--list` 看标题。
+2. **查教训**：想好要改哪些文件，跑 `node scripts/lessons.mjs <文件...>`，列出和这些文件相关的踩坑记录（一条一行：编号、标题、规则的第一句）；和这次改动沾边的，再 `node scripts/lessons.mjs <编号...>` 看全文。
 3. **读专题文档**：按下面的文档地图，只读这次用得上的。
 
 ## 项目
@@ -93,7 +93,7 @@ npm run format       # 格式化（配置在 config/.prettierrc.json；只格式
    - `test:affected` 按 import 依赖算影响面：动到高风险区或影响面过宽时它自己会改跑全量单测，按它的结论来，不自己缩回增量；它列出的界面分片和「必须跑 e2e」也要照跑。
    - 不主动跑全量 `test:unit` / `test:e2e` / `ui-check`；推送后 CI 失败时，用 `npm run test:failed`、`npm run test:e2e -- --failed`、`node scripts/ui-check.mjs <分片>` 只复测失败的部分。
 3. 改了提示词或文案，搜一下测试里有没有断言原句。
-4. `node scripts/lessons.mjs` 对照这次改动的相关教训。
+4. `node scripts/lessons.mjs` 列出这次改动的相关教训，逐条对一遍，拿不准的按编号看全文。
 
 ## 被纠正之后
 
