@@ -10,7 +10,7 @@ export interface Word {
   commas?: number[]
 }
 
-/** 单引号原样；双引号里只认 \" 和 \\；引号外的反斜杠原样保留（Windows 路径） */
+/** 单引号原样；双引号里只认 \"、\\ 和 \$；引号外的反斜杠原样保留（Windows 路径） */
 export function splitWords(seg: string): Word[] {
   const out: Word[] = []
   let cur = ''
@@ -29,7 +29,7 @@ export function splitWords(seg: string): Word[] {
     const c = seg[i]
     if (q) {
       if (c === q) q = ''
-      else if (q === '"' && c === '\\' && (seg[i + 1] === '"' || seg[i + 1] === '\\')) cur += seg[++i]
+      else if (q === '"' && c === '\\' && /["\\$]/.test(seg[i + 1] ?? '')) cur += seg[++i]
       else cur += c
       continue
     }

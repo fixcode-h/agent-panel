@@ -140,9 +140,12 @@ export const SEARCH_SPEC_RULES: SpecRule[] = [
     check: (s) => {
       const c = s.rg?.rCluster
       if (!c) return undefined
-      const short = c.replace('r', '')
+      const why = `rg 默认递归，${c} 里的 -r 是「把匹配换成后面的文字」，结果会被改坏`
+      if (s.rg?.rUnclear) return { why, advice: "只是要递归就删掉它；真要替换输出里的文字写成 --replace '<文字>'" }
+      // grep 的 -E、-R 在 rg 里是另外的意思（-E 是编码），一起去掉
+      const short = c.replace(/[rRE]/g, '')
       return {
-        why: `rg 默认递归，${c} 里的 -r 是「把匹配换成后面的文字」，结果会被改坏`,
+        why,
         patch: (t) =>
           t.replace(new RegExp(`(^|\\s)${c.replace(/[-.]/g, '\\$&')}(?=\\s|$)`), short === '-' ? '' : `$1${short}`),
       }

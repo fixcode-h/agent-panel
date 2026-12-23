@@ -759,17 +759,19 @@ export const EN_SETTINGS: Record<string, string> = {
   '{files} 是以前部署后又改过的，没有删，需要的话自己处理':
     '{files} were edited after being deployed and were not removed; handle them yourself if needed',
   '全局说明（AGENTS.md）': 'Global instructions (AGENTS.md)',
-  换回内置的通用约束: 'Restore the built-in common rules',
+  '清空你写的内容，只用角色自带的约束': 'Clear what you wrote and use only the rules the roles carry',
+  '你还没写自己的约定，对话只带角色自己的约束':
+    'You have not written any conventions yet. Conversations carry only the rules of their role',
   '用 AI 优化全局说明': 'Optimize global instructions with AI',
   '用 AI 生成全局说明': 'Generate global instructions with AI',
-  'Agent 在用户目录里只读运行，只写跨项目都成立的约束，不会改任何文件。结果先给你看，采用后再保存。':
-    'The agent runs read-only in your home folder and writes only rules that hold across projects. It changes no files. Review the result, then save it if you use it.',
-  '想怎么写（可以不填），例如：加上 Windows 下的编码注意事项':
-    'What you want (optional), e.g. add encoding notes for Windows',
+  'Agent 在用户目录里只读运行，只写跨项目都成立、通用约束没管到的约定，不会改任何文件。结果先给你看，采用后再保存。':
+    'The agent runs read-only in your home folder and writes only conventions that hold across projects and are not covered by the common rules. It changes no files. Review the result, then save it if you use it.',
+  '想怎么写（可以不填），例如：注释都用英文写，提交说明带上单号':
+    'What you want (optional), e.g. write comments in English, put the ticket number in commit messages',
   '正在整理…': 'Working…',
   全局说明: 'Global instructions',
-  '# 全局约束\n\n写给编码助手看、所有项目都适用的约定：语言、编码、提问方式、安全边界…':
-    '# Global rules\n\nRules for coding assistants that apply to every project: language, encoding, how to ask, safety limits…',
+  '可以不写。内置角色都已经自动带上通用约束：语言、提问、命令执行、安全边界等。\n\n这里只写你自己另外的约定，所有项目都适用，例如：\n- 注释和提交说明都用英文写\n- 改完代码先给我看差异，再跑测试':
+    'Optional. The built-in roles already carry the common rules: language, asking questions, running commands, safety limits and more.\n\nWrite only your own extra conventions here. They apply to every project, for example:\n- Write comments and commit messages in English\n- Show me the diff before running the tests',
   全选: 'Select all',
   全不选: 'Select none',
   部署: 'Deploy',
