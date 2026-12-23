@@ -1,5 +1,4 @@
 /** 真实执行一轮：调度交给执行引擎（shared/engine/index.ts），调用 Agent 时经 runner 启动对应 CLI。从 runner.ts 拆出 */
-import { HANDOFF_DIR } from '../store.ts'
 import { bugSource, workDirOf } from './bug-source.ts'
 import { bugWho, collectBugEnv } from './bug-env.ts'
 import { docRootOf, lookupModuleDocs, moduleIndexText } from '../module-map.ts'
@@ -18,8 +17,6 @@ import { detectVcs } from '../vcs/detect.ts'
 import { gatedRunAgent } from './runner.ts'
 import { listIntegrations } from '../integrations.ts'
 import { log } from '../log.ts'
-import { mkdir, writeFile } from 'node:fs/promises'
-import path from 'node:path'
 import { placedFiles } from '../attachments.ts'
 import { projectDocRoot } from '../docs/root.ts'
 import { projectFormat } from '../file-format.ts'
@@ -32,9 +29,9 @@ import { codeIndexToolsFor, ideMcpServersFor } from '../mcp-catalog/code-index.t
 import { currentTestSteps } from '../../shared/test-steps.ts'
 import { steers, waitChat } from './steering.ts'
 import { t } from '../../shared/i18n.ts'
-import { ownFiles, taskChanges } from '../own-changes.ts'
-import { p4ReviewDiff } from '../p4-review-diff.ts'
-import { gitSemantic, p4Semantic } from './review-semantic.ts'
+import { taskChanges } from '../own-changes.ts'
+import { keepLongDiff, keptReviewDiff } from './review-kept.ts'
+import { gitSemantic } from './review-semantic.ts'
 import { yieldApiSlot } from './api-gate.ts'
 import { fileIndexRun } from '../file-index/agent-tool.ts'
 import { findCodeRun } from '../capability-router/find/run.ts'
@@ -77,25 +74,8 @@ async function taskPolicy(ctx: RealContext): Promise<EngineHost['policy']> {
   }
 }
 
-/** 评审差异太长时把完整差异存进交接目录，提示词里只给文件列表和路径 */
-async function keepLongDiff(
-  taskId: string,
-  d: { snapshot: string; head?: string; stat: string; diff: string; full: string },
-  semantic = '',
-) {
-  const kept = { snapshot: d.snapshot, head: d.head, stat: d.stat, semantic }
-  if (d.diff || !d.full) return { ...kept, diff: d.diff }
-  const dir = path.join(HANDOFF_DIR, taskId)
-  await mkdir(dir, { recursive: true })
-  const file = path.join(dir, `review-${d.snapshot.slice(0, 12) || Date.now()}.diff`)
-  await writeFile(file, d.full)
-  return { ...kept, diff: '', file }
-}
-
 /** 真实执行一轮：调度交给执行引擎，调用 Agent 时启动对应 CLI */
 export async function runRealTurn(ctx: RealContext) {
-  // P4 工作区由面板取 p4 diff 交给评审（Git 走快照差异，其余只列文件）
-  const vcs = ctx.isGit || !ctx.project.path ? undefined : (await detectVcs(ctx.project.path).catch(() => null))?.vcs
   ctx.task.simulated = false
   // ADR 0020：这一轮的计划提醒（滞后 / 新输入没跟着改）由 engine 的 planPart 写进提示词；
   // 服务端在这里留一条日志，方便事后确认「到底提醒过没有」。新输入的提醒只算一次：
@@ -339,18 +319,9 @@ export async function runRealTurn(ctx: RealContext) {
                 : ''
             return keepLongDiff(ctx.task.id, d, semantic)
           }
-        : vcs === 'p4'
-          ? // P4 没有快照，说不清上一轮评审之后改了什么：每次都给整份（以后怎么接上见 server/exec/review-since.ts）
-            async (_since, files) => {
-              const own = files ?? [...ownFiles(ctx.task, ctx.project.path)]
-              const d = await p4ReviewDiff(ctx.project.path, own)
-              const semantic = d.stat
-                ? await p4Semantic(ctx.project.path, own, ctx.project).catch(
-                    (e: unknown) => `## 二进制文件的语义差异\n整理出错：${(e as Error).message}`,
-                  )
-                : ''
-              return keepLongDiff(ctx.task.id, d, semantic)
-            }
+        : ctx.project.path
+          ? // P4、SVN、没有版本管理：第一次给全部，复看按留底给增量
+            (since, files) => keptReviewDiff(ctx.task, ctx.project, since, files)
           : undefined,
     ),
     saveHandoff: (step, text) => saveHandoffFile(ctx.task.id, step, text),

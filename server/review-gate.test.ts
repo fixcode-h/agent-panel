@@ -263,6 +263,21 @@ test('评审门禁：知道评审之后改没改过时，没再改就算数、�
   assert.match(said(reviewGate([plan], isReviewer, planDone) as { text: string }), /还没有真的派过「评审」/)
 })
 
+test('评审门禁：接不上那次评审就整份再看，不当成没改；看不到增量的文件写明原因', () => {
+  const base = sub({ ...passed, title: '评审一' })
+  const on = (over: object) => ({ base, files: [], planned: true, ...over })
+  const r = reviewGate([base], isReviewer, planDone, [], undefined, on({ lost: '那次评审时留的底已经清掉了' }))
+  assert.ok(!r.ok)
+  assert.match(r.text, /「评审一」之后又改了什么说不清：那次评审时留的底已经清掉了。这次要整份再看一次/)
+  assert.ok(said(r).includes(`resume 写 "${base.id}"`))
+  assert.doesNotMatch(said(r), /decision 写 skip/, '不知道改了哪些文件，没有免评可写')
+  const fresh = reviewGate([base], isReviewer, [], [], undefined, on({ lost: '换了目录' }))
+  assert.match(fresh.ok ? '' : fresh.text, /计划里缺少评审步骤/, '要再看一次就要在新计划里列出来')
+  const files = [{ path: 'Hero.h', add: 0, del: 0, whole: '命令行改的，看不到改之前' }]
+  const cmd = reviewGate([base], isReviewer, planDone, [], undefined, on({ files }))
+  assert.match(cmd.ok ? '' : cmd.text, /又改了 1 个文件.*Hero\.h（命令行改的，看不到改之前）/)
+})
+
 test('评审门禁：同时派的两份评审各看各的部分，一份没跑完不能拿另一份顶', () => {
   const base = sub({ ...passed, title: '评审前端' })
   const beside = sub({ title: '评审服务端', status: 'failed' })

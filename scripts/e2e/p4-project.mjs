@@ -1,5 +1,5 @@
 /**
- * P4 项目的端到端分片共用的那一半（21-p4、22-p4-turns）：起一个真的 p4d（server/vcs/fixtures/real-p4.ts：临时目录、
+ * P4 项目的端到端分片共用的那一半（21-p4、22-p4-turns、23-p4-review）：起一个真的 p4d（server/vcs/fixtures/real-p4.ts：临时目录、
  * 只听 127.0.0.1，用完删掉），建一个项目，让假 CLI 照真的 Claude Code / Codex 那样改文件（scripts/fake-cli/edits.mjs：
  * 先问钩子，只读的写不动）。本机没有 p4d 时整片跳过、汇总里写明没测
  */

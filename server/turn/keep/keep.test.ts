@@ -22,7 +22,7 @@ const { forgetTask } = await import('../../runtime/task-state.ts')
 const { spansFileDiff, spansNameStatus, undoSpans } = await import('../spans.ts')
 const { commandEnds, commandStarts, takeCommands } = await import('./commands.ts')
 const { turnFilesHook } = await import('../../hooks/turn-files.ts')
-const { keepAfter, keepBefore, keepNamed, markKept, snapsSince } = await import('./ledger.ts')
+const { keepAfter, keepBefore, keepNamed, markKept, stepsSince } = await import('./ledger.ts')
 const { keptBefore, snapBytes } = await import('./read.ts')
 const { getBlob, KEEP_DAYS, keepDir, putBlob, sweepKept } = await import('./store.ts')
 const { beginKeptTurn, endKeptTurn } = await import('./turn.ts')
@@ -360,17 +360,18 @@ test('标记：取得回那一刻的内容，之后没动过的不在里面', as
   )
   await beginKeptTurn('m1', dir, false)
   await edit('m1', dir, ['a.txt'], () => write(dir, 'a.txt', '3\n'))
-  const mark = (await markKept('m1'))!
+  const { mark } = (await markKept('m1'))!
   assert.match(mark, /^keep:m1@/)
-  assert.equal((await snapsSince(mark))!.size, 0)
+  const since = async () => (await stepsSince('m1', dir, mark.replace('keep:m1@', '')))!.steps
+  assert.equal((await since()).size, 0)
   await edit('m1', dir, ['a.txt', 'c.txt'], () => (write(dir, 'a.txt', '4\n'), write(dir, 'c.txt', '2\n')))
   let turnChanges: TurnChanges | undefined
   await endKeptTurn('m1', (c) => (turnChanges = c))
   await turn('m1', dir, () => edit('m1', dir, ['a.txt'], () => write(dir, 'a.txt', '5\n')))
-  const at = (await snapsSince(mark))!
+  const at = await since()
   assert.deepEqual([...at.keys()].sort(), ['a.txt', 'c.txt'])
-  assert.equal((await snapBytes('m1', at.get('a.txt')!))!.toString(), '3\n')
-  assert.equal((await snapBytes('m1', at.get('c.txt')!))!.toString(), '1\n')
+  assert.equal((await snapBytes('m1', at.get('a.txt')![0].from))!.toString(), '3\n')
+  assert.equal((await snapBytes('m1', at.get('c.txt')![0].from))!.toString(), '1\n')
   // 标记把这一轮切成两步，撤这一轮仍然回到这一轮之前
   write(dir, 'a.txt', '4\n')
   assert.ok((await undoSpans(dir, turnChanges!.spans, ['a.txt'])).ok)

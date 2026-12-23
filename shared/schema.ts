@@ -1768,7 +1768,10 @@ export const TaskStep = z.object({
    * 复看的评审不用把文档和代码从头再读一遍。空的就用自己的 id（旧数据和新开的子任务都是这样）
    */
   session: z.string().default(''),
-  /** 评审开始时工作区的快照（git 树）：接着这个会话复看时，只把这之后的增量交给评审（见 EngineHost.reviewDiff） */
+  /**
+   * 评审开始的那一刻：git 项目是工作区快照（git 树），别的是留底的标记 `keep:<对话 id>@<时间>`（ADR 0112）。
+   * 接着这个会话复看时，只把这之后的增量交给评审（见 EngineHost.reviewDiff）
+   */
   snapshot: z.string().default(''),
   /** 拍那份快照时的提交：之后合父分支、拉代码带进来的文件靠它认出来，不算评审之后改的（server/exec/review-since.ts） */
   snapshotHead: z.string().optional(),

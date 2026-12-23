@@ -16,7 +16,7 @@ import type { MergeCtx } from './context.ts'
 import { checkWrapUp } from './checks.ts'
 import { owedText } from '../../../shared/children/wrap-owed.ts'
 import { buildSkip } from './build.ts'
-import { catchUpChanges } from './fresh-changes.ts'
+import { catchUpChanges, wrapMark } from './fresh-changes.ts'
 import { recheckWrapUp, wakeTask } from './wake.ts'
 import { wrapRequestLetter } from '../../../shared/prompt/letters/wrap.ts'
 
@@ -109,7 +109,10 @@ export async function submitMerge(
   const files = [...new Set([...Object.keys(changed ?? {}), ...tk.changes.map((c) => c.path)])]
   const noBuild = build ? await buildSkip(sc, tk, files) : ''
   if (noBuild) build = false
-  setChild(tk, { wrapRequest: { state: 'requested', at, note, tests, ...(build && { build }), info: '' } })
+  const mark = wt ? undefined : await wrapMark(tk, await sc.taskDir(tk))
+  setChild(tk, {
+    wrapRequest: { state: 'requested', at, note, tests, ...(build && { build }), info: '', ...(mark && { mark }) },
+  })
   // 简版报告：不用用户确认，在子对话里记一行能展开回看（再次收尾时换成最新的）
   if (tk.bug?.kind === 'fix') {
     const brief = (bugOf(tk).fixBrief = fixBriefOf(handoff, note, tests, files, at))

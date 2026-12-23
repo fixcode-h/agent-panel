@@ -26,16 +26,18 @@ git 项目的快照：
 | 文件                                     | 做什么                                                                                                                  |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `server/hooks/turn-files.ts`             | 工具前后钩子：编辑工具点名的文件、命令里看得出要动的文件，改之前留底                                                    |
-| `server/turn/keep/ledger.ts`             | 正在记的这一轮：每个文件的首尾、几个对话轮流改时分成几步；`markKept` / `snapsSince` 给增量评审用                        |
+| `server/turn/keep/ledger.ts`             | 正在记的这一轮：每个文件的首尾、几个对话轮流改时分成几步；评审取标记（`markKept`）、标记之后的每一步（`stepsSince`）    |
 | `server/turn/keep/store.ts`              | 存在 `<数据目录>/tasks/files/<对话 id>/turn-files/`，上限（单个 2 MB、一个对话 64 MB）和清理（归档 1 天、没动过 30 天） |
 | `server/turn/keep/commands.ts`           | 命令行改了哪些文件：P4 里打开着的、命令里写着的路径、目录监听（只有 P4，Windows / macOS）                               |
 | `server/turn/keep/missed.ts`             | 钩子没到时的退路：看到调用时读下来的内容和 P4 库里的一字不差才信                                                        |
 | `server/turn/keep/undo.ts`、`p4-undo.ts` | 撤销：三方合并、按字节写回、P4 的签出和变更列表跟着回去                                                                 |
 | `server/turn/keep/read.ts`               | 差异、行数、某一轮之前的内容（`keptBefore`）                                                                            |
+| `server/turn/keep/since.ts`              | 某次评审之后这个对话又改了什么（`markReview` / `keptSince`），收尾门禁和复看的差异都用它                                |
+| `server/turn/keep/p4-pending.ts`         | 命令、用户动过的文件在 P4 里算不算数：签出着、和库里不一样、不在库里、一样                                              |
 
 - 没有留底的（`TurnChanges.unkept`：命令行改的、二进制、太大、到上限、没赶上）照样列在卡片上，看不到差异，撤销时不动，撤完在 `left` 里告诉用户是哪几个。
 - 撤销的返回（`/revert`、`/turn-revert`、`/conv-revert`、`/rewind`）可能带 `left`（没动的）和 `note`（P4 那边没跟上的原因），页面用 `undo-toast.ts` 弹出来。
-- 测试：`server/turn/keep/keep.test.ts`（不起服务器）、`keep-p4.test.ts`（真的 p4d）、`server/tasks/routes/actions/kept.test.ts`（接口）、端到端 `scripts/e2e/22-p4-turns.mjs`。
+- 测试：`server/turn/keep/keep.test.ts`（不起服务器）、`keep-p4.test.ts`（真的 p4d）、`server/tasks/routes/actions/kept.test.ts`（接口）、端到端 `scripts/e2e/22-p4-turns.mjs`。评审之后又改了什么在 `since.test.ts`、`since-p4.test.ts`、`scripts/e2e/23-p4-review.mjs`。
 
 ## 开着对话页时的撤销和撤回
 

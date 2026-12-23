@@ -103,9 +103,16 @@ export interface AgentCall {
   beforeEnd?: (input: BeforeEndInput) => Promise<BeforeEndDecision>
 }
 
-/** 交给评审的改动：snapshot 是这一刻的工作区快照（下一轮复看和它比），diff 太长时 diff 为空、完整内容在 file */
+/**
+ * 交给评审的改动：snapshot 是这一刻的样子（git 项目是工作区快照，别的是留底的标记），下一轮复看和它比；
+ * diff 太长时 diff 为空、完整内容在 file
+ */
 export interface ReviewDiff {
   snapshot: string
+  /** 附的是什么（接在「面板已经取好了」后面）；git 项目不写，由 reviewPart 按有没有上一轮来说 */
+  what?: string
+  /** 要多说一句的：上一轮接不上了为什么、哪些看不到增量 */
+  note?: string
   /** 拍快照时的提交（见 TaskStep.snapshotHead）；没有快照时不给 */
   head?: string
   stat: string

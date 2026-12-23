@@ -1533,7 +1533,7 @@ function markFile(name) {
           JSON.stringify({ kind, rejected: rejected.isError === true }) + '\n',
         )
       // 改完把复看写进计划（独立步骤、同样标 review），照退回时说的接着上一次评审的会话派；
-      // 说不清改没改的项目（P4、没有版本管理）退回时不点名接着哪一次，就重新派一次
+      // 退回时没点名接着哪一次的（评审没交结论），就重新派一次
       const said = (rejected.content ?? []).map((c) => c.text ?? '').join('\n')
       await plan(planOf('again'))
       await review(

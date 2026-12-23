@@ -7,10 +7,16 @@ import test from 'node:test'
 // 工具包先把数据目录指到临时目录、固定中文，再加载别的模块
 import { git, project } from '../../../exec/worktree-test-kit.ts'
 import type { Agent } from '../../../../shared/schema.ts'
+import type { HookFacts } from '../../../../shared/hooks/index.ts'
 
 const { Task } = await import('../../../../shared/schema.ts')
 const { compareBase, reviewFrom } = await import('../../../exec/review-base.ts')
 const { planReview } = await import('./review.ts')
+const { turnFilesHook } = await import('../../../hooks/turn-files.ts')
+const { beginKeptTurn } = await import('../../../turn/keep/turn.ts')
+// 留底那几个模块会带进设置，加载时按本机的 LANG 重设了语言
+const { setLang } = await import('../../../../shared/i18n.ts')
+setLang('zh')
 
 const boss = { id: 'boss', name: '协调', canDelegate: true } as Agent
 const task = (over: Record<string, unknown> = {}) =>
@@ -67,6 +73,21 @@ test('不是 git 的项目：对话自己改过文件照样能派评审，和分
   assert.ok('prompt' in (await plan(changed)))
   assert.match(((await plan(changed, 'dev')) as { error: string }).error, /不是 git 仓库，没法和分支比/)
   assert.match(((await plan()) as { error: string }).error, /进那个子对话里点「审查改动」/)
+})
+
+test('不是 git 的项目：只用 sed 改过代码、清单是空的，照样审得了，不说「没改过文件」', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ap-review-sed-'))
+  put(dir, 'a.lua')
+  await beginKeptTurn('t', dir, false)
+  const hook = turnFilesHook({ taskId: 't', cwd: dir, commands: true })
+  const facts = {
+    tool: { kind: 'shell', name: 'Bash', id: 'c1', input: { command: `sed -i 's/a/b/' a.lua` }, path: '', paths: [] },
+  } as unknown as HookFacts
+  await hook.before(facts)
+  writeFileSync(path.join(dir, 'a.lua'), 'b.lua\n')
+  await hook.after(facts)
+  const got = (await planReview(dir, task(), [boss], 'subtask')) as { text: string }
+  assert.equal(got.text, '审查这个对话改过的文件')
 })
 
 test('直接用 CLI 和全能对话：照旧走 CLI 的审查、开评审子对话', async () => {

@@ -6,6 +6,8 @@ import { reviewAskPrompt, type ReviewScope, type ReviewWay } from '../../../../s
 import { gitNumstat } from '../../../exec/git.ts'
 import { saidTarget } from '../../../exec/review-slash.ts'
 import { compareBase } from '../../../exec/review-base.ts'
+import { ownFiles } from '../../../own-changes.ts'
+import { keptEdits } from '../../../turn/keep/since.ts'
 
 /** 像分支名、标签或提交号的（HEAD~1、feature/login、v1.2）：找不到就说找不到，别的当成一句要求。空的也算 */
 const BRANCH_LIKE = /^[\w./@^~#+-]*$/
@@ -19,6 +21,9 @@ type ReviewPlan = { text: string; prompt?: string; op?: RealContext['op'] } | { 
  * 那个提交在这边找不到了（换了分支、历史改写过）返回 lost，比出来的不是它的改动，不能拿去评审
  */
 async function defaultScope(dir: string, task: Task, open: Record<string, string> | null) {
+  // 不是 git 的：清单只记 CLI 报的写文件，只用命令改过代码的看每轮记录和留底，不然会说「没改过文件」
+  if (!open && dir && (ownFiles(task, dir).size || (await keptEdits(task, dir).catch(() => [])).length))
+    return { kind: 'own' as const }
   if (!task.changes.length) return open && Object.keys(open).length ? { kind: 'uncommitted' as const } : undefined
   const wt = task.worktree
   if (!wt || wt.state === 'discarded' || existsSync(wt.path)) return { kind: 'own' as const }

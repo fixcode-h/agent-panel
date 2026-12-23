@@ -5,6 +5,7 @@
  *     blobs/<前两位>/<sha256>.gz   内容，一样的只存一份
  *     open.json                    还没收的这一轮（改一次写一次：面板中途退出也不丢）
  *     spans/<段 id>.json           收好的一轮：哪些文件、改之前改之后各是哪份内容
+ *     marks/<时间>.json            评审开始的那一刻，这个对话改过的文件各是哪份内容（./since.ts）
  *
  * 不放用户的项目里。对话彻底删掉时跟着对话目录一起删；归档的、很久没动的由 sweepKept 清（server/index.ts 每小时一次）
  */
@@ -41,7 +42,15 @@ export const Snap = z.union([
 export type Snap = z.infer<typeof Snap>
 
 /** 连着的几次改动合成一步；中间别的对话动过、评审取过标记（ledger.ts 的 markKept）才另起一步。at 在一个对话里不重复、只增 */
-export const Step = z.object({ at: z.string(), from: Snap, to: Snap })
+export const Step = z.object({
+  at: z.string(),
+  from: Snap,
+  to: Snap,
+  /** 和上一步之间的空档是别的对话改的：算「评审之后又改了什么」时不能算到这个对话头上 */
+  other: z.literal(true).optional(),
+  /** 命令新建的（改之前确实没有，所以两头都有内容）：不是用编辑工具写的 */
+  cmd: z.literal(true).optional(),
+})
 export type Step = z.infer<typeof Step>
 
 /**
@@ -62,11 +71,27 @@ export const Manifest = z.object({
   end: z.string().optional(),
   /** 键是相对 dir 的路径，正斜杠 */
   files: z.record(z.string(), KeptFile),
+  /** 到这个时间为止跑过的命令改了什么没查全（面板中途重启、P4 忽然连不上）：在它之前的标记，之后又改了什么说不清 */
+  unsure: z.string().optional(),
 })
 export type Manifest = z.infer<typeof Manifest>
-/** 还没收的这一轮：open 是这一轮还在跑（重启后接着记），没开着的是两轮之间节点、子任务改的，等接着做的那一轮来收 */
-export const OpenManifest = Manifest.extend({ open: z.boolean() })
+/**
+ * 还没收的这一轮：open 是这一轮还在跑（重启后接着记），没开着的是两轮之间节点、子任务改的，等接着做的那一轮来收。
+ * ran：跑过会改东西的命令、改了什么还没查（查完就去掉）。跑过哪些只在内存里，重启后看到它就知道漏了一段
+ */
+export const OpenManifest = Manifest.extend({ open: z.boolean(), ran: z.string().optional() })
 export type OpenManifest = z.infer<typeof OpenManifest>
+
+/** 派评审时记的标记：那一刻这个对话改过的文件各是什么样 */
+export const MarkManifest = z.object({
+  v: z.literal(1),
+  at: z.string(),
+  dir: z.string(),
+  /** 当时归哪种版本管理：后来换了就接不上 */
+  vcs: z.string(),
+  files: z.record(z.string(), Snap),
+})
+export type MarkManifest = z.infer<typeof MarkManifest>
 
 /** 对话 id 从改动记录里读出来（可能是导入的、改过的数据）：不是普通的名字就不去碰磁盘 */
 const safe = (id: string) => /^[\w-]+$/.test(id)
@@ -147,6 +172,12 @@ export const writeOpen = (taskId: string, m: OpenManifest) => writeWhole(openFil
 export const writeSpan = (taskId: string, m: Manifest) => writeWhole(spanFile(taskId, m.id), JSON.stringify(m))
 export const readSpan = (taskId: string, id: string) =>
   safe(id) ? readJson(spanFile(taskId, id), Manifest) : Promise.resolve(undefined)
+
+/** 标记按时间命名（一个对话里不重复）；冒号在 Windows 上不能当文件名 */
+const markFile = (taskId: string, at: string) =>
+  path.join(keepDir(taskId), 'marks', `${at.replace(/[^\w-]/g, '-')}.json`)
+export const writeMark = (taskId: string, m: MarkManifest) => writeWhole(markFile(taskId, m.at), JSON.stringify(m))
+export const readMark = (taskId: string, at: string) => readJson(markFile(taskId, at), MarkManifest)
 
 /** 一个对话收好的每一轮，按先后 */
 export async function readSpans(taskId: string): Promise<Manifest[]> {

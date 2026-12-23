@@ -3,12 +3,14 @@ import { type Task } from '../../../shared/schema.ts'
 import { type ChildHold } from '../../../shared/task.ts'
 import { t } from '../../../shared/i18n.ts'
 import { editedSince } from '../../../shared/review/edited-since.ts'
+import { fileNames } from '../../../shared/review/since.ts'
 import { markWrapUp, openWork } from '../../../shared/plan/index.ts'
 import { isolated } from '../helpers.ts'
 import type { IntegrateResult } from '../../exec/worktree-integrate.ts'
 import { freshTask, readTask } from '../read.ts'
 import type { FinishResult, MergeCtx } from './context.ts'
 import { afterMerged, childMerged } from './after-merge.ts'
+import { catchUpKept, changedAfterWrap } from './fresh-changes.ts'
 import { PARENT_ACCEPTED_LETTER, parentMergeFailedLetter } from '../../../shared/prompt/letters/wrap.ts'
 
 /**
@@ -20,12 +22,21 @@ export async function acceptShared(ctx: MergeCtx, parent: Task, tk: Task): Promi
   const { sc } = ctx
   // 收下过、之后没再改文件的（子对话又被问了几句话）：不用它再请求一遍，直接收口
   const before = !!tk.mergedAt && !editedSince(tk.messages, tk.mergedAt)
+  const dir = await sc.taskDir(tk)
+  // 只用 sed、rm 改过文件的，清单里没有：补上才看得出它改过
+  if (!before) await catchUpKept(tk, dir)
   if (tk.changes.length && tk.child?.wrapRequest?.state !== 'requested' && !before)
     return {
       ok: false,
       info: `子对话「${tk.title}」${openWork(tk).length ? `还没做完：${t('计划还没做完')}。它` : ''}改了 ${tk.changes.length} 个文件，还没请求收尾：它和你共用目录，没有分支要合，但评审、验证和交接一样要做，要它先做完再调用 submit_merge。需要催它就用 send_to_conversation。`,
     }
   const accepted = tk.child?.wrapRequest?.state === 'requested'
+  const again = accepted ? await changedAfterWrap(tk, dir) : []
+  if (again.length)
+    return {
+      ok: false,
+      info: `子对话「${tk.title}」请求收尾之后又改了 ${again.length} 个文件，这部分没有评审、没有验证过：${fileNames(again)}。先不收：用 send_to_conversation 让它接着上次评审看这部分、重跑验证，再调用 submit_merge。`,
+    }
   // 没改文件、也没请求过的（只读排查）：不替它把收尾标完成，条件都满足才收口，免得计划没做完也被收掉一步
   const r = !accepted
     ? await sc.advanceChildTo(tk.id, { quiet: true })

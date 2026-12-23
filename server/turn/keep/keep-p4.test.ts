@@ -12,9 +12,10 @@ import test, { after, afterEach, before } from 'node:test'
 import { setLang } from '../../../shared/i18n.ts'
 import type { HookFacts } from '../../../shared/hooks/index.ts'
 import type { TurnChanges } from '../../../shared/schema.ts'
-import { noP4, startP4Sample } from '../../vcs/fixtures/real-p4.ts'
 
 process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'ap-keep-p4-'))
+// 它会带进服务端模块，数据目录在加载时就定了：静态 import 的话测试数据会写进本机真的那份
+const { noP4, startP4Sample } = await import('../../vcs/fixtures/real-p4.ts')
 const { p4AutoOpen } = await import('../../hooks/p4-open.ts')
 const { turnFilesHook } = await import('../../hooks/turn-files.ts')
 const { p4Runner } = await import('../../p4-split.ts')

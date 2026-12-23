@@ -64,7 +64,7 @@
 npm run test:p4 -- --install   # 第一次：从 Perforce 官方站点下 p4 和 p4d 到 .tmp/p4（核对 SHA256），再跑单测和端到端
 npm run test:p4                # 之后
 npx tsx --test server/vcs/real-p4.test.ts server/turn/keep/keep-p4.test.ts   # 只跑单测
-node scripts/e2e.mjs 21-p4 22-p4-turns        # 只跑端到端分片
+node scripts/e2e.mjs 21-p4 22-p4-turns 23-p4-review   # 只跑端到端分片
 npm run test:p4 -- --record    # 重录 server/vcs/fixtures/p4-replies.json
 ```
 
@@ -91,7 +91,7 @@ test('……', { skip: noP4 }, async () => {
 ```
 
 - 样例（`P4_SAMPLE`）有 C++、Lua、假的 `.uasset`（二进制）、名字带中文和 `@ # %` 的、名字带「 - 」的、CRLF 的、一个不设只读的。要空库自己搭用 `startP4()` + `p4.workspace(名字)`；`{ nocase: true }` 是不分大小写的服务器（Windows 上的 p4d 都是）。
-- 被测的代码跑 p4 时要用 `p4.env` 里的 PATH 和 P4 变量：单测参照 `real-p4.test.ts` 开头的 `before`（先去掉本机自己的 P4 设置），端到端用 `scripts/e2e/p4-project.mjs` 的 `runP4Shard`（起 p4d、建项目、让假 CLI 照清单改文件），参照 `21-p4.mjs`（签出、断线、收尾）和 `22-p4-turns.mjs`（每轮改动、撤销）。`p4.calls()` 是它跑过的命令，看有没有多跑、跑没跑不该跑的（sync、submit）。
+- 被测的代码跑 p4 时要用 `p4.env` 里的 PATH 和 P4 变量：单测参照 `real-p4.test.ts` 开头的 `before`（先去掉本机自己的 P4 设置），要写数据目录的先设 `AGENT_PANEL_DATA` 再 `await import` 这个工具（它会带进服务端模块，静态 import 的话测试数据会写进本机真的数据目录，2026-12-23 踩过）；端到端用 `scripts/e2e/p4-project.mjs` 的 `runP4Shard`（起 p4d、建项目、让假 CLI 照清单改文件），参照 `21-p4.mjs`（签出、断线、收尾）、`22-p4-turns.mjs`（每轮改动、撤销）和 `23-p4-review.mjs`（评审只看增量）。`p4.calls()` 是它跑过的命令，看有没有多跑、跑没跑不该跑的（sync、submit）。
 - 服务器的毛病：`p4.down()` / `up()`（马上报连不上）、`hang()` / `resume()`（收了连接不回话，要等到超时；端到端里用 `AGENT_PANEL_VCS_TIMEOUT_MS` 缩短）、`slow(毫秒)`（每条命令都慢）。
 - 端到端里让假 CLI 照真的 Claude Code / Codex 改文件（先问钩子，只读的写不动）：任务里写 `EDITS(<清单文件>)`，写法见 `scripts/fake-cli/edits.mjs` 开头。
 

@@ -16,7 +16,7 @@ import { type AfterReview, codeReviews, fileNames, unreviewed } from './since.ts
  * 处置连同收尾请求一起交给父对话（合并就是验收），驳回得没道理的由父对话打回。
  *
  * 评审之后有没有再改文件（shared/review/since.ts）决定要不要再评：没再改就不用，换了新计划也一样（前两条不再查）；
- * 又改了要接着上次评审看这部分，或者只改了注释、文档、配置值时写明免评原因。说不清改没改（P4 等）时照这四条看整份。
+ * 又改了要接着上次评审看这部分，或者只改了注释、文档、配置值时写明免评原因。接不上上次评审的（留底清掉了）整份再看一次。
  *
  * 前两条读计划（PlanStep.review），后两条读 steps 里 slot 为 sub 的评审子任务——
  * 评审就是一次普通的 spawn_agents，结论写在它的输出里：不另存状态，也不另造一套和现有工具并行的机制。
@@ -88,7 +88,7 @@ const MIN_REASON = 8
 export const REVIEW_TIP = [
   '收尾前先派一次「评审」（spawn_agents 的 agent 写「评审」），并在计划里单独列出「评审本次改动」这一步（标 review: true）：',
   '- 派评审时把这一步标成等待中，拿回结论后标完成；',
-  '- 改动由面板附进评审的提示词（git 仓库），instructions 里写清：这次的需求和验收标准（附用户原话，评审要对照它标出超出需求的改动）、父对话划的范围、改到的模块和对应的模块文档路径、已经跑过的检查（命令 + 结果）；',
+  '- 改动由面板附进评审的提示词，instructions 里写清：这次的需求和验收标准（附用户原话，评审要对照它标出超出需求的改动）、父对话划的范围、改到的模块和对应的模块文档路径、已经跑过的检查（命令 + 结果）；',
   '- 评审用 submit_verdict 工具交结论（verdict 写 pass / fail），高级和中级的意见列进 blockers 并标 must: true（带 R1、R2 这样的编号）；面板门禁只认这个工具，不看评审回复里写了什么。',
   '拿回意见后逐条自己核实再决定修不修（评审的意见是线索，不是结论）；改了代码就用 spawn_agents 的 resume 接着上一次评审的会话复看，面板只附增量。最后跑完整测试，调用 submit_merge 时在 review_triage 里写清最近一次评审每条高级、中级的处置。',
 ].join('\n')
@@ -110,7 +110,7 @@ const TRIAGE_HOW =
 
 /** 只改了注释这类不用再评的，怎么写明 */
 const SKIP_HOW =
-  '只改了注释、文档或配置值的文件可以不再评：在 review_triage 里一个文件写一条（id 写路径、decision 写 skip、reason 写改了什么、为什么不影响行为），原因会交给父对话。改了逻辑的不管多少行都要看，不能写 skip。'
+  '只改了注释、文档或配置值的文件，命令生成的产物（测试报告、日志），可以不再评：在 review_triage 里一个文件写一条（id 写路径、decision 写 skip、reason 写改了什么、为什么不影响行为），原因会交给父对话。改了逻辑的不管多少行都要看，不能写 skip。'
 
 export function reviewGate(
   steps: TaskStep[],
@@ -118,7 +118,7 @@ export function reviewGate(
   planSteps: PlanStep[] = [],
   triage: TriageItem[] = [],
   override?: ReviewOverride,
-  /** 上次评审之后又改了什么；不给就是说不清（P4、旧记录），照原来的规则看整份 */
+  /** 上次评审之后又改了什么；不给就是没评过，或者旧记录没有快照，照原来的规则看整份 */
   after?: AfterReview,
 ): ReviewGate {
   // 计划里那一步和评审子任务各查各的：两样都差时一次说全，不用标完步骤再被告知还没派评审
@@ -153,7 +153,7 @@ function planOwed(planSteps: PlanStep[]): string {
  */
 function planOwedAfter(planSteps: PlanStep[], after: AfterReview, triage: TriageItem[]): string {
   const listed = planSteps.some((s) => s.review)
-  return listed || (after.planned && !unreviewed(after.files, triage).length) ? '' : NO_STEP
+  return listed || (after.planned && !after.lost && !unreviewed(after.files, triage).length) ? '' : NO_STEP
 }
 
 /** 评审过、之后又改了：接着那次评审只看增量；没再改（或写明了免评原因）就只剩处置要核对 */
@@ -170,7 +170,7 @@ function changedOwed(
   const beside = last && last !== base && !!base.endedAt && last.startedAt < base.endedAt
   if (open || beside) return reviewOwed(steps, isReviewer, triage)
   const files = unreviewed(after.files, triage)
-  if (!files.length) return triageOwed(base, triage)
+  if (!after.lost && !files.length) return triageOwed(base, triage)
   const failed = last && last.id !== base.id ? `（后来派的「${last.title}」没有交结论，不算看过）` : ''
   const ids = mustIds(base)
   // 上次留下的意见一起交代清楚，复看才知道哪些该确认
@@ -178,9 +178,15 @@ function changedOwed(
     verdictOf(base) === 'fail' ? '上次的结论是不通过，' : '',
     ids.length ? `要处置的 ${ids.join('、')} 各是怎么处置的；` : '',
   ].join('')
+  if (after.lost)
+    return {
+      text: `最近一次评审「${base.title}」之后又改了什么说不清：${after.lost}。这次要整份再看一次${failed}。`,
+      how: `用 spawn_agents 的 resume 写 "${base.id}" 接着上次评审（面板说接不上那个会话时重新派一次），instructions 写清${prior}那之后你又改了什么。面板会附上全部改动。计划里的评审步骤派的时候标等待中，拿回结论再标完成。`,
+      then: AFTER_VERDICT,
+    }
   return {
     text: `最近一次评审「${base.title}」之后又改了 ${files.length} 个文件，这部分没有评过${failed}：${fileNames(files, 20)}。`,
-    how: `接着上次评审只看这部分：spawn_agents 的 resume 写 "${base.id}"，instructions 写清${prior}这几处改了什么、为什么改。改动文件和差异由面板附上，看过的不用重评；面板说接不上那个会话时再重新派一次完整的。计划里的评审步骤派的时候标等待中，拿回结论再标完成。\n${SKIP_HOW}`,
+    how: `接着上次评审只看这部分：spawn_agents 的 resume 写 "${base.id}"，instructions 写清${prior}这几处改了什么、为什么改。改动文件和差异由面板附上（看不到增量的几个文件附整份），看过的不用重评；面板说接不上那个会话时再重新派一次完整的。计划里的评审步骤派的时候标等待中，拿回结论再标完成。\n${SKIP_HOW}`,
     then: AFTER_VERDICT,
   }
 }

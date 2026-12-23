@@ -1207,7 +1207,7 @@ test('子任务：接着的那次评审没交结论，复看从上一次交了�
   const w = workflow([{ id: 's1', title: '一步', instructions: '一。' }])
   const since: (string | undefined)[] = []
   let runs = 0
-  const { host } = makeHost(w, async (call) => {
+  const { host, log } = makeHost(w, async (call) => {
     if (call.step?.id === 'a/step/s1') {
       const o = call.orch!
       const review = { goal: '按钮改成蓝色', checks: 'npm run typecheck：通过' }
@@ -1227,10 +1227,15 @@ test('子任务：接着的那次评审没交结论，复看从上一次交了�
   host.agents = [...agents, { ...agent('r', '评审'), origin: 'builtin:reviewer' }]
   host.reviewDiff = async (s) => {
     since.push(s)
-    return { snapshot: `tree${since.length}`, stat: ' a.ts | 2 +-', diff: '@@ 差异 @@' }
+    // 不是 git 的项目自己说附的是什么（接不上上一轮时是整份），不能照「有上一轮」写成增量
+    const whole = since.length === 3 && { what: '这次改过的文件的改动', note: '上一轮评审接不上了：留底清掉了。' }
+    return { snapshot: `tree${since.length}`, stat: ' a.ts | 2 +-', diff: '@@ 差异 @@', ...whole }
   }
   await runEngineTurn(host)
   assert.deepEqual(since, [undefined, 'tree1', 'tree1'])
+  const last = log.filter((c) => c.step?.slot === 'sub').at(-1)!.prompt
+  assert.match(last, /面板已经取好了这次改过的文件的改动，不用再自己取 diff。\n上一轮评审接不上了：留底清掉了。/)
+  assert.doesNotMatch(last, /上一轮评审之后的增量/)
 })
 
 const graph = (nodes: string[], edges: [string, string][]): Workflow =>
