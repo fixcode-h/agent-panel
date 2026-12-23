@@ -15,7 +15,7 @@ export const PendingFileSchema = z.object({
   behind: z.boolean().optional(),
   have: z.number().optional(),
   head: z.number().optional(),
-  /** P4：同步到了别人提交的新版本、还没 resolve：这时不算落后，但提交前要先 resolve */
+  /** P4：同步到了别人提交的新版本、还没 resolve，提交前要先 resolve；之后别人又提交一版时和 behind 同时有 */
   unresolved: z.boolean().optional(),
   /** P4：别的 client 也打开着（user@client） */
   others: z.array(z.string()).optional(),
