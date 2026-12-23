@@ -43,6 +43,7 @@ import { inlineBytes } from '../../shared/attachment-view.ts'
 import { CHATS_DIR } from '../store.ts'
 import { taskAttachDir } from '../task-files.ts'
 import { createTaskStore } from './store.ts'
+import { createSlots } from './slot.ts'
 import { worktreeStatus } from '../exec/worktree-status.ts'
 import { mkdir } from 'node:fs/promises'
 import { cleanupUploads, removeUploads, uploadDirOf } from '../uploads.ts'
@@ -53,7 +54,6 @@ import { t } from '../../shared/i18n.ts'
 import { subjectLine } from '../../shared/peer-message.ts'
 import type { AlertKind } from '../../shared/schema.ts'
 import { createClaims, forgetClaims } from '../claims.ts'
-import { releaseIfSame, reserveOnce } from '../slots.ts'
 import { killTree } from '../exec/process.ts'
 import { reapSettledTaskClis } from '../exec/orphans.ts'
 import { registerFileRoutes } from './files-routes.ts'
@@ -329,19 +329,7 @@ export function tasksApi(deps: {
   setPresenceBusy((id) => keepAliveBusy(id))
   /** 服务正在退出：不再接着处理这一轮结束后要处理的消息 */
   let shuttingDown = false
-  /**
-   * 同步占住任务的执行位：检查和占住是同一步，避免两次请求在 await 的间隙里各自启动一遍。
-   * 已经在执行时返回已有的那一份（fresh 为 false），由调用方决定复用还是返回 409，不能覆盖
-   */
-  const reserve = (task: Task) =>
-    reserveOnce(live, task.id, (): Live => {
-      // 面板放弃这份执行时（进程没了、停不下来，见 keepalive.ts 的 abandonLive）让 done 也跟着结束
-      let abandon = () => {}
-      const abandoned = new Promise<void>((r) => (abandon = r))
-      return { task: structuredClone(task), stop: false, abort: new AbortController(), rev: 0, abandon, abandoned }
-    })
-  /** 只释放自己的执行位：旧的一轮收尾时不能把新的一轮删掉 */
-  const release = (entry: Live) => releaseIfSame(live, entry.task.id, entry)
+  const { reserve, release } = createSlots(live, store)
 
   // 服务重启时，之前没跑完的任务标记为已停止（见 server/tasks/startup.ts）。
   // 对外暴露成 ready：读取「被更新打断的任务」时要等这一步做完，否则还会读到 running

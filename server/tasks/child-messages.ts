@@ -145,8 +145,8 @@ export function createChildMessages(sc: TasksScope) {
     // 父对话正在执行：实时交给它；交不了的记进收件箱，父对话下一轮开始时一起处理
     const entry = sc.live.get(parent.id)
     const how = entry?.task.working ? await steerTask(entry.task, text, msg).catch(() => false) : false
-    // 写进「现在」的那一份：上面读的是磁盘上的旧对象，等待期间父对话可能已经开始执行（执行器拿的是一份拷贝），
-    // 再往旧对象里写、拿旧对象落盘，收件箱这条会被执行器下一次落盘盖掉，父对话永远收不到这个子对话的回报
+    // 写进「现在」的那一份：等的时候父对话可能停下、又开始执行，卡住被面板放弃的那一份已经不算数了，
+    // 写进去父对话永远收不到这个子对话的回报
     const target = freshTask(sc, parent)
     if (!how) {
       // 同一个子对话的汇报父对话还没读，新的来了就替换掉旧的：收件箱里每个子对话只留最新一封，

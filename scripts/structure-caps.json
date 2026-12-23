@@ -7,7 +7,7 @@
     "server/exec/runner.ts::runAgent": 610,
     "server/schedules/schedules.ts::schedulesApi": 470,
     "server/summary/index.ts::summaryApi": 330,
-    "server/tasks/store.ts::createTaskStore": 590,
+    "server/tasks/store.ts::createTaskStore": 520,
     "server/tasks/index.ts::tasksApi": 780,
     "server/tasks/asks.ts::createAsks": 410,
     "server/tasks/child-messages.ts::createChildMessages": 330,

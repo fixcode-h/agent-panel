@@ -8,6 +8,7 @@ import { t } from '../../shared/i18n.ts'
 import { openRunAsk, runAskPrompt, settleRunAsk, type RunVerdict } from '../../shared/bug/run-asks.ts'
 import type { TaskMessage } from '../../shared/schema.ts'
 import { taskLog } from './log.ts'
+import { freshTask, readTask } from './read.ts'
 import type { TasksScope } from './scope.ts'
 
 export async function deliverRunVerdict(s: TasksScope, parentId: string, v: RunVerdict): Promise<number> {
@@ -15,10 +16,12 @@ export async function deliverRunVerdict(s: TasksScope, parentId: string, v: RunV
   const kids = (await s.store.list()).filter((x) => x.parentTaskId === parentId && !x.deletedAt)
   let n = 0
   for (const k of kids) {
+    if (!openRunAsk(freshTask(s, k).bug, v.scenario)) continue
+    // 列表里那份只有用户说的话，要往对话里加东西得取完整的
+    const tk = await readTask(s, k.id)
+    const ask = openRunAsk(tk?.bug, v.scenario)
+    if (!tk || !ask) continue
     const e = s.live.get(k.id)
-    const tk = e?.task ?? k
-    const ask = openRunAsk(tk.bug, v.scenario)
-    if (!ask) continue
     const at = new Date().toISOString()
     const output = settleRunAsk(ask, v, at)
     // 和子对话自己调工具的结果同形：诊断报告的 quotes（kind: run）在 TaskMessage.tools[].output 里逐字核对

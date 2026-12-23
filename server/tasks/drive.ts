@@ -369,6 +369,8 @@ export function createDrive(
     // 结束前钩子已经在这一轮里问过（ADR 0049）：它放行的，一轮结束后不再问一遍
     if (asked && conv.messages.some((m) => m.panel === 'hook' && m.at >= asked.at)) return false
     const say = (data: Record<string, unknown>) => taskLog(conv.id, '收尾自检', { ...data, acts: turn.acts })
+    // 等一会儿再推时要认出「又结束了一轮」：conv 和到时候取到的是同一个对象，现在就记下来才比得出
+    const endedAt = conv.turnDoneAt
     const planned = (tk: Task) => {
       const last = tk.plans?.at(-1)
       const at = last ? [last.createdAt, last.updatedAt ?? '', last.doneAt].sort().at(-1)! : ''
@@ -385,7 +387,7 @@ export function createDrive(
       // 停稳的才推：进程结束了，或者停在保活上等下一句；这期间用户发了消息、开了新一轮就不推
       if (settled && !(tk.status === 'done' || reclaimed(tk) || (tk.status === 'running' && tk.awaitingUser)))
         return `status:${tk.status}`
-      if (settled && tk.turnDoneAt !== conv.turnDoneAt) return 'new-turn'
+      if (settled && tk.turnDoneAt !== endedAt) return 'new-turn'
       if (userWaiting(tk)) return 'asking'
       if (hasHeld(tk.id) || sc.startQueue.has(tk.id)) return 'input-queued'
       if (tk.child?.wrapRequest && tk.child?.wrapRequest.state !== 'failed') return 'wrap'

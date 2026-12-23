@@ -142,30 +142,26 @@ export function registerWorktreeRoutes(s: TasksScope) {
       log.info('task', '合并了独立分支', { task: id, branch: wt.branch, into, overlap })
       // 同一个文件两边都改过时，git 可能自动合上、不报冲突：在对话里留一条，用户才知道要核对内容
       if (overlap.length) {
-        // 任务可能还在 live 里（保活等下一句）：current() 优先读内存那份，
-        // 只写 store 的话界面读不到这条提醒，引擎下一次落盘还会把它盖掉
-        const entry = s.live.get(id)
-        const base = entry?.task ?? (await s.store.get(id)) ?? tk
+        // 合并等了好几步 git：取现在的那份再加，合的时候用户说的话、改的名不丢
+        const base = (await readTask(s, id)) ?? tk
         const note =
           t(
             '这次合并里两边都改了这些文件：{list}。git 已经自动合并，但必须逐文件核对有没有盖掉对方的改动，把核对结论写进合并结论（对方为什么这么改见下面的提交记录）。',
             { list: overlap.join('、') },
           ) + (sides ? `\n\n${mergeSidesText(sides)}` : '')
-        const messages = [
-          ...base.messages,
-          {
-            id: randomUUID(),
-            role: 'system',
-            agentId: '',
-            step: '',
-            text: note,
-            tools: [],
-            at: new Date().toISOString(),
-          },
-        ] as Task['messages']
-        if (entry) entry.task.messages = messages
+        base.messages.push({
+          id: randomUUID(),
+          role: 'system',
+          agentId: '',
+          step: '',
+          text: note,
+          tools: [],
+          at: new Date().toISOString(),
+        })
+        const entry = s.live.get(id)
+        if (entry) entry.rev++
         // 这条提醒是合并后马上要看的：不走 400ms 的消息写盘节流，否则紧接着的刷新（和 e2e）读不到它
-        await s.store.update(id, { ...base, messages }, { now: true })
+        await s.store.update(id, base, { now: true })
       }
       return c.json({ task: await currentTask(s, id), into, overlap, sides })
     } catch (e) {
@@ -221,25 +217,16 @@ export function registerWorktreeRoutes(s: TasksScope) {
       )
     }
     halfDropped.delete(id)
-    const cur = (await s.store.get(id)) ?? tk
+    const cur = (await readTask(s, id)) ?? tk
     // 分支丢弃后没有「合回」这一步了：收尾请求和父对话测试的状态一并清掉，按普通「没有分支可合」的路径收尾。
     // 四种状态里任何一个留着都会让后面某条收尾入口按旧状态说话（评审 R3 / R4）
     if (cur.child?.wrapRequest) setChild(cur, { wrapRequest: undefined })
     // 计划里的收尾步骤也要收口：它停在「已合回，等父对话跑测试」，不收的话 plan hold 会一直拦住完成（评审 R2）
     markWrapUp(cur, 'merge', 'done', '独立分支已删除，不需要合回')
-    const next = {
-      ...wt,
-      state: merged ? ('merged' as const) : ('discarded' as const),
-      note: merged ? wt.baseBranch : '',
-    }
-    // 内存里那份任务副本也要一起改：current()、列表摘要（idle）和子对话栏（/children）读的都是它，
-    // 只写 store 的话接口还会按旧的 active 算（gone 一直是 false，运行区和计数继续挂着），
-    // 而且下一次 PATCH 会拿旧 worktree 把 store 里的 discarded 写回去
-    if (entry) {
-      entry.task.worktree = next
-      entry.rev++
-    }
-    return c.json(await s.store.update(id, { ...cur, worktree: next }))
+    cur.worktree = { ...wt, state: merged ? 'merged' : 'discarded', note: merged ? wt.baseBranch : '' }
+    const now = s.live.get(id)
+    if (now) now.rev++
+    return c.json(await s.store.update(id, cur))
   })
 
   /** 删除对话时，没合并的独立分支一起清掉（只在永久删除时调用，进回收站时目录还留着，见 enterTrash） */

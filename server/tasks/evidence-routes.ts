@@ -93,11 +93,13 @@ export function evidenceRoutes(s: TasksScope): Hono {
     if (body.data.action === 'start') return c.json(await startWatch(where, dirs, body.data.confirm))
     const got = await fetchWatch(where, dirs, body.data.confirm)
     // 取到了就记一条复现记录（设计稿 N3）：报告、清单按它对上「哪一次复现打出来了哪几处」
-    if (got.ok) {
-      addRepro(bugOf(task), got, new Date().toISOString())
-      const entry = s.live.get(task.id)
+    // 读日志要等：记之前取现在的，等的时候它可能又跑了一轮、改了诊断
+    const now = await readTask(s, task.id)
+    if (got.ok && now) {
+      addRepro(bugOf(now), got, new Date().toISOString())
+      const entry = s.live.get(now.id)
       if (entry) entry.rev++
-      await s.store.update(task.id, task)
+      await s.store.update(now.id, now)
     }
     return c.json(got)
   })

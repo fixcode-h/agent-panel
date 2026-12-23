@@ -8,7 +8,26 @@ import { applyFixesInDir } from '../../../files.ts'
 import { FixApplyInput } from '../../../../shared/diagnosis.ts'
 import { t } from '../../../../shared/i18n.ts'
 import type { TasksScope } from '../../scope.ts'
-import { currentTask } from '../../read.ts'
+import { currentTask, idleTask, readTask } from '../../read.ts'
+
+/**
+ * 文件撤完之后记进对话：重算改动，turns 是撤掉的那几轮、标上「已撤销」。
+ * 撤文件、重算都要等 git，等的时候用户可能又说了话、改了名：取现在的那份，只改这两样
+ */
+export async function saveReverted(s: TasksScope, id: string, dir: string, turns: string[] = []) {
+  const at = new Date().toISOString()
+  const before = await readTask(s, id)
+  for (const m of before?.messages ?? [])
+    if (m.turnChanges && turns.includes(m.id)) m.turnChanges = { ...m.turnChanges, revertedAt: at }
+  const changes = before && (await taskChanges(dir, before).catch(() => null))
+  const tk = await readTask(s, id)
+  if (!tk) return null
+  if (changes) tk.changes = changes
+  const entry = s.live.get(id)
+  if (entry) entry.rev++
+  const saved = await s.store.update(id, tk, { now: true })
+  return saved && idleTask(s, saved)
+}
 
 /** 改文件的操作：应用排查结论的修复，撤销一个文件、一轮、整个对话的改动 */
 export function revertRoutes(s: TasksScope): Hono {
@@ -56,8 +75,7 @@ export function revertRoutes(s: TasksScope): Hono {
     } catch (e) {
       return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))
     }
-    const changes = (await taskChanges(dir, tk).catch(() => null)) ?? tk.changes
-    return c.json(await s.store.update(id, { ...tk, changes }))
+    return c.json(await saveReverted(s, id, dir))
   })
 
   // 撤销一轮的改动（总结下面「已更改 N 个文件」的撤销）：只撤这一轮自己改的，之后用户或后面几轮又改的保留；
@@ -89,18 +107,7 @@ export function revertRoutes(s: TasksScope): Hono {
     }
     if (!r.ok) return c.json({ ok: false, conflicts: r.conflicts })
     taskLog(id, '撤销了一轮的改动', { message: m.id, files: r.files.length })
-    // 对话可能还在内存里（保活）：改内存那份，引擎下一次落盘才不会把撤销标记盖掉
-    const at = new Date().toISOString()
-    const live = s.live.get(id)?.task
-    for (const x of [live, tk]) {
-      const lm = x?.messages.find((y) => y.id === m.id)
-      if (lm?.turnChanges) lm.turnChanges = { ...lm.turnChanges, revertedAt: at }
-    }
-    const base = live ?? tk
-    const changes = (await taskChanges(dir, base).catch(() => null)) ?? base.changes
-    if (live) live.changes = changes
-    const saved = await s.store.update(id, { ...base, changes }, { now: true })
-    return c.json({ ok: true, task: saved, files: r.files })
+    return c.json({ ok: true, task: await saveReverted(s, id, dir, [m.id]), files: r.files })
   })
 
   // 撤销整个对话的改动（对话停下后最后面那张改动卡片的撤销）：各轮从后往前一起撤，规则和撤一轮相同——
@@ -134,16 +141,7 @@ export function revertRoutes(s: TasksScope): Hono {
       turns: ch.turns.length,
       files: r.files.length,
     })
-    const at = new Date().toISOString()
-    const live = s.live.get(id)?.task
-    for (const x of [live, tk])
-      for (const lm of x?.messages ?? [])
-        if (lm.turnChanges && ch.turns.includes(lm.id)) lm.turnChanges = { ...lm.turnChanges, revertedAt: at }
-    const base = live ?? tk
-    const changes = (await taskChanges(dir, base).catch(() => null)) ?? base.changes
-    if (live) live.changes = changes
-    const saved = await s.store.update(id, { ...base, changes }, { now: true })
-    return c.json({ ok: true, task: saved, files: r.files })
+    return c.json({ ok: true, task: await saveReverted(s, id, dir, ch.turns), files: r.files })
   })
   return app
 }

@@ -48,7 +48,10 @@ function rig(stopAt: number) {
     closeChildren: async () => {},
     noteStop: () => {},
     release: (e: Live) => live.get(e.task.id) === e && live.delete(e.task.id),
-    store: { update: async (_id: string, tk: Task) => void saved.push(structuredClone(tk)) },
+    store: {
+      detach: (tk: Task) => structuredClone(tk),
+      update: async (_id: string, tk: Task) => void saved.push(structuredClone(tk)),
+    },
     reportToParent: async () => {},
     followUp: async () => {},
     alertOn: () => () => {},
@@ -220,6 +223,7 @@ test('停父对话：在等子任务的子对话按「随父对话停」收口�
     store: {
       list: async () => tasks,
       get: async (id: string) => tasks.find((x) => x.id === id),
+      detach: (tk: Task) => structuredClone(tk),
       update: async (_id: string, tk: Task) => void saved.push(structuredClone(tk)),
     },
     reportToParent: async () => {},

@@ -14,7 +14,7 @@ import { stepRun } from '../step-run.ts'
 import { log } from '../log.ts'
 import { markWrapUp } from '../../shared/plan/index.ts'
 import type { TasksScope } from './scope.ts'
-import { currentTask, freshTask } from './read.ts'
+import { currentTask, readTask } from './read.ts'
 import {
   PARENT_TEST_NONE_LETTER,
   parentTestFailedLetter,
@@ -201,7 +201,8 @@ export function createTestRuns(sc: TasksScope) {
   async function recoverParentTests() {
     for (const raw of await sc.store.list()) {
       if (raw.archived || raw.child?.wrapRequest?.state !== 'testing') continue
-      const tk = freshTask(sc, raw)
+      const tk = await readTask(sc, raw.id)
+      if (!tk) continue
       if (!tk.parentTaskId) {
         setChild(tk, { wrapRequest: undefined })
         await sc.store.update(tk.id, tk)

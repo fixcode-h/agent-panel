@@ -12,6 +12,8 @@ import { t } from '../../../../shared/i18n.ts'
 import type { TasksScope } from '../../scope.ts'
 import { forkedTask, rewoundTask, userMessageIndex } from '../../../../shared/restore/rewind.ts'
 import { readTask } from '../../read.ts'
+import { keepTurn } from '../../slot.ts'
+import { saveReverted } from './revert.ts'
 import { parentModeOf } from '../../../../shared/parent-modes/index.ts'
 
 /** 停着的对话任务（没在执行）：分叉、撤回、压缩、审查都要先停下 */
@@ -80,8 +82,15 @@ export function historyRoutes(s: TasksScope): Hono {
     const removed = task.messages[i]
     const cut = convChanges(task.messages.slice(i))
     let reverted: string[] = []
+    let dir = ''
+    /** 等的时候对话又跑起来了：不截了（截的是正在跑的那一轮脚下的对话）。已经退回的文件照实记上，再撤一次才不会当成冲突 */
+    const busyAgain = async () => {
+      if (!reverted.length) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
+      await saveReverted(s, task.id, dir, cut.turns)
+      return s.bad(c, t('撤回的时候对话又开始执行了：文件已经退回，对话没有撤回，等这一轮结束再撤一次'), 409)
+    }
     if (body.files && cut.files.length) {
-      const dir = await s.taskDir(task)
+      dir = await s.taskDir(task)
       if (!dir) return s.bad(c, t('任务没有工作目录'), 404)
       let r: Awaited<ReturnType<typeof undoSpans>>
       try {
@@ -95,13 +104,17 @@ export function historyRoutes(s: TasksScope): Hono {
       }
       if (!r.ok) return c.json({ ok: false, conflicts: r.conflicts })
       reverted = r.files
+      if (s.live.has(task.id)) return busyAgain()
     }
     const kids = await dropLaterChildren(s, task.id, removed.at)
-    const dir = reverted.length ? await s.taskDir(task) : ''
     // 对话怎么截、计划和推送授权怎么撤：同一份（shared/restore/rewind.ts）
-    const base = rewoundTask(task, i)
-    const changes = dir ? ((await taskChanges(dir, base).catch(() => null)) ?? base.changes) : base.changes
-    const updated = await s.store.update(task.id, { ...base, changes })
+    const changes = reverted.length ? await taskChanges(dir, rewoundTask(task, i)).catch(() => null) : null
+    // 停子对话、算改动都要等：取现在的那份再截，等的时候改的名、置顶不丢
+    const now = await s.store.get(task.id)
+    const cur = now ? userMessageIndex(now, body.messageId) : -1
+    if (!now || cur < 0) return s.bad(c, t('找不到这条消息'))
+    if (s.live.has(task.id)) return busyAgain()
+    const updated = await s.store.update(task.id, { ...rewoundTask(now, cur), ...(changes && { changes }) })
     taskLog(task.id, '撤回到一条消息', {
       files: reverted.length || undefined,
       children: kids || undefined,
@@ -156,47 +169,31 @@ export function historyRoutes(s: TasksScope): Hono {
     const entry = got.value
     const body = (await c.req.json().catch(() => ({}))) as { base?: string }
     const agents = await s.deps.agents.list()
-    // 全能对话（shared/parent-modes）：审查是用户分配的一个评审子对话（中档模型、只读），不在主对话里就地审查。
-    // 按用户打的「/review」当普通消息发，展开成「用户分配」一节（shared/commands.ts），主对话据此开子对话
-    if (parentModeOf(agents.find((a) => a.id === entry.task.agentId)).delegate === 'explicit') {
-      const said = `/review${body.base ? ` ${body.base}` : ''}`
-      entry.task.messages.push({
-        id: randomUUID(),
-        role: 'user',
-        agentId: '',
-        step: '',
-        text: said,
-        tools: [],
-        at: new Date().toISOString(),
-      })
+    // 没开起来就把这句拿掉：执行位和存储是同一份任务，留着的话对话里会多一句没人处理的「审查改动」
+    const run = async (text: string, op?: Parameters<typeof s.start>[4]) => {
+      const undo = keepTurn(entry.task, [])
+      const own = randomUUID()
+      const at = new Date().toISOString()
+      entry.task.messages.push({ id: own, role: 'user', agentId: '', step: '', text, tools: [], at })
       try {
-        return c.json(await s.start(entry, said, false, agents))
+        return c.json(await s.start(entry, text, false, agents, op))
       } catch (e) {
+        undo([own])
         s.release(entry)
         throw e
       }
     }
+    // 全能对话（shared/parent-modes）：审查是用户分配的一个评审子对话（中档模型、只读），不在主对话里就地审查。
+    // 按用户打的「/review」当普通消息发，展开成「用户分配」一节（shared/commands.ts），主对话据此开子对话
+    if (parentModeOf(agents.find((a) => a.id === entry.task.agentId)).delegate === 'explicit')
+      return run(`/review${body.base ? ` ${body.base}` : ''}`)
     const target = body.base ? { type: 'base' as const, branch: body.base } : { type: 'uncommitted' as const }
     if (!(await s.taskDir(task)) || (await gitNumstat(await s.taskDir(task), '').catch(() => null)) === null) {
       s.release(entry)
       return s.bad(c, t('项目不是 git 仓库，没法审查改动'))
     }
     const text = body.base ? t('审查相对 {branch} 的改动', { branch: body.base }) : t('审查还没提交的改动')
-    entry.task.messages.push({
-      id: randomUUID(),
-      role: 'user',
-      agentId: '',
-      step: '',
-      text,
-      tools: [],
-      at: new Date().toISOString(),
-    })
-    try {
-      return c.json(await s.start(entry, text, false, agents, { kind: 'review', target }))
-    } catch (e) {
-      s.release(entry)
-      throw e
-    }
+    return run(text, { kind: 'review', target })
   })
   return app
 }

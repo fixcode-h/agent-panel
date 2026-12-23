@@ -41,10 +41,6 @@ export function patchRoute(s: TasksScope): Hono {
       // 不再因为「计划没做完」返回 409（父对话收尾、一轮结束收口仍按原样拦，见 advanceChildTo）
       const { holds, info } = await s.advanceChildTo(id, { fromUser: true })
       if (holds.length) return s.bad(c, info || childHoldText(holds), 409)
-      Object.assign(cur, {
-        resolved: true,
-        worktree: ((await readTask(s, id)) ?? cur).worktree,
-      })
     }
     // 取消完成：再完成一次时该重新上报父对话
     if (p.data.resolved === false && cur.parentTaskId) {
@@ -88,13 +84,15 @@ export function patchRoute(s: TasksScope): Hono {
       const agent = t.agentId ? agents?.find((a) => a.id === t.agentId) : { ...defaultAgent(), id: '' }
       return agent && settings ? agentRun(withTaskModel(agent, t), settings) : undefined
     }
-    const beforeRun = runOf(cur)
+    // 上面收子对话、停后台命令、读设置都要等，等的时候它可能又跑了一轮：取现在的那份，从这里到改完中间不再等别的
+    const task = await readTask(s, id)
+    if (!task) return s.bad(c, t('任务不存在'), 404)
+    const beforeRun = runOf(task)
     // 换 CLI 前记下会话是哪个 CLI 的（以前的任务没记），下一轮才知道要开新会话
-    if (p.data.cli !== undefined && !cur.sessionCli && cur.sessions[cur.agentId]) {
-      const agent = cur.agentId ? agents?.find((a) => a.id === cur.agentId) : { ...defaultAgent(), id: '' }
-      if (agent && settings) cur.sessionCli = agentRun(withTaskModel(agent, cur), settings).cli
+    if (p.data.cli !== undefined && !task.sessionCli && task.sessions[task.agentId]) {
+      const agent = task.agentId ? agents?.find((a) => a.id === task.agentId) : { ...defaultAgent(), id: '' }
+      if (agent && settings) task.sessionCli = agentRun(withTaskModel(agent, task), settings).cli
     }
-    const task = cur
     const { childRun, applyChildAsk, revokeRule, ...rest } = p.data
     // 「提问」联动（见 shared/children/ask.ts）：按钮关父对话时已有子对话一起关，右键菜单改的是「之后新建」的默认值，
     // 勾上时再按用户选的「应用到已创建」决定已有的要不要一起开。先算出结论，下面一起应用
@@ -128,12 +126,6 @@ export function patchRoute(s: TasksScope): Hono {
         ? { session: '', through: null, latest: false, summary: history }
         : { session: '', through: null, latest: false }
     }
-    if (askEffect.askUser !== undefined) await s.applyAskUser(task, askEffect.askUser, !!e?.task.working)
-    // 右键菜单选了「应用到已创建的子对话」才改已有的（引擎按各自的 askUser 判断，界面靠推送和定时刷新跟着变）
-    if (askEffect.existingChildren !== undefined) await s.applyChildAskUser(task, askEffect.existingChildren)
-    // 执行中的任务平时按节点落盘，改名这类操作要马上写下去，否则重启后会丢。
-    // 只改置顶时不动列表时间：置顶只是标记，不该让这条聊天在别处（最近活动、未读）显得「刚更新过」
-    const onlyPin = Object.keys(p.data).every((k) => k === 'pinned')
     const afterRun = touchesRun ? runOf(task) : undefined
     // 换了 CLI：旧 CLI 列的待办不会再有人更新，清掉，不然一直显示上一个 CLI 的进度
     if (beforeRun && afterRun && beforeRun.cli !== afterRun.cli) task.todos = []
@@ -141,6 +133,12 @@ export function patchRoute(s: TasksScope): Hono {
     // 不然回头看对话分不清哪几轮是哪个模型答的
     const switched = beforeRun && afterRun && !agentChanged ? runSwitchedText(beforeRun, afterRun) : ''
     if (switched) task.messages.push(systemNote(randomUUID(), '', '', switched))
+    if (askEffect.askUser !== undefined) await s.applyAskUser(task, askEffect.askUser, !!s.live.get(id)?.task.working)
+    // 右键菜单选了「应用到已创建的子对话」才改已有的（引擎按各自的 askUser 判断，界面靠推送和定时刷新跟着变）
+    if (askEffect.existingChildren !== undefined) await s.applyChildAskUser(task, askEffect.existingChildren)
+    // 执行中的任务平时按节点落盘，改名这类操作要马上写下去，否则重启后会丢。
+    // 只改置顶时不动列表时间：置顶只是标记，不该让这条聊天在别处（最近活动、未读）显得「刚更新过」
+    const onlyPin = Object.keys(p.data).every((k) => k === 'pinned')
     await s.store.update(id, task, onlyPin ? { keepUpdatedAt: true } : undefined)
     if (!touchesRun) return c.json(task)
     const runChanged =
@@ -151,26 +149,31 @@ export function patchRoute(s: TasksScope): Hono {
     if (!runChanged) return c.json(task)
     // 正在回复这一轮、或者在等派出的子任务（它们跑在这个进程的这一轮里）：不能现在换进程；
     // 这一轮结束时 start 的收尾、下一条消息交付时都会按新的选择重开
-    if (e?.task.working || (e && helpersWorking(e.task))) return c.json(task)
+    // （看现在的执行位：改设置要等，刚才没在跑的这时可能已经开了新的一轮）
+    const run = s.live.get(id)
+    if (run?.task.working || (run && helpersWorking(run.task))) return c.json(task)
     // 空闲的常驻 CLI：让它结束，按新的选择重新预热，命令和上下文不再显示旧 CLI
-    if (e) {
-      e.restart = true
-      const canceled = cancelWait(id)
-      if (!canceled) s.stopTask(id, 'switch')
-      if (!e.done) return c.json(task)
-      await e.done
-      // 子对话不跟着重启：它们有自己的 CLI 和模型，还在跑的被杀就是误杀
-      // 这一轮结束后要处理的消息由收尾的 followUp 用新的选择接着跑，不要在这里和它抢执行位
-      if (s.live.has(id)) return c.json(s.live.get(id)!.task)
-      if (!canceled) task.status = 'done'
+    let stopped = false
+    if (run) {
+      run.restart = true
+      stopped = !cancelWait(id)
+      if (stopped) s.stopTask(id, 'switch')
+      if (!run.done) return c.json(task)
+      await run.done
     }
-    task.command = []
-    delete task.usage.agents[task.agentId]
-    task.working = false
-    task.awaitingUser = false
-    task.prewarming = false
-    await s.store.update(id, task)
-    return c.json(await s.prewarmChat(task, true))
+    // 子对话不跟着重启：它们有自己的 CLI 和模型，还在跑的被杀就是误杀
+    // 这一轮结束后要处理的消息由收尾的 followUp 用新的选择接着跑，不要在这里和它抢执行位
+    const now = await s.store.get(id)
+    const again = s.live.get(id)
+    if (again || !now) return c.json(again?.task ?? task)
+    if (stopped) now.status = 'done'
+    now.command = []
+    delete now.usage.agents[now.agentId]
+    now.working = false
+    now.awaitingUser = false
+    now.prewarming = false
+    await s.store.update(id, now)
+    return c.json(await s.prewarmChat(now, true))
   })
   return app
 }

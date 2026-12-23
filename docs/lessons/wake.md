@@ -7,7 +7,7 @@ paths: shared/wake.ts, server/tasks/peer.ts, server/tasks/child-messages.ts, ser
 ## 叫不叫醒只走一个函数：holdWake / wakeHold
 
 - 规则：面板替别人叫醒一个对话（子对话上报、提问 / 修复请求、转交子任务、交回子对话、定时提醒）之前一律过 `holdWake`（规则只写在 `shared/wake.ts` 的 `wakeHold`）：用户亲手停下（含执行位上刚按停止）、因用量上限停下、核对收成 `lost`、整棵树已超限（`budget.ts` 的 `overBudget` 现算：空闲的父对话不会被记成 budget）、发件的子对话自己正在停 → 不叫，只进收件箱；上级交代（`fromAbove`）只看超限。新加叫醒入口不要再手写 `stopReason === 'user'`；用户自己发的消息走 followUp，不经过这里。
-- 规则：叫醒前写进父对话的收件箱、消息用执行位那份（`live.get(id)?.task ?? 读盘的`），落盘也用它；叫醒文案直接带上报错正文，不只说「在收件箱里」。
+- 规则：叫醒前写进父对话的收件箱、消息用 `readTask` 现取的那份，落盘也用它（等过之后要重新取，见 `task-record.md`）；叫醒文案直接带上报错正文，不只说「在收件箱里」。
 - 起因：复核 2bb92363 发现 noteParent、messageParent 各写一份守卫且只认 `user`：预算停下、`lost` 的父对话被子对话上报叫起来空转，超限后父子来回叫；messageParent 写进读盘的旧对象，修复请求被执行器盖掉。
 - 防线：`shared/wake.test.ts`、`server/tasks/peer.test.ts`、`server/tasks/child-messages.test.ts`。
 

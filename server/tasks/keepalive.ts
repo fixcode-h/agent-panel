@@ -108,7 +108,7 @@ export function createKeepAlive(s: TasksScope) {
    * 用在「进程已经没了引擎还没收完」「收尾卡住等不到」这两类：以前执行位一直占着，
    * 父对话再把任务交给这个子对话时消息被交进这份已经没人在跑的执行里，子对话一直停在「等待模型」，
    * 用户停止再继续，新的一轮也不知道那条任务（用户报过）。
-   * 之后引擎就算收完了也不再写盘（Live.orphaned），不会盖掉新的一轮
+   * 之后引擎就算收完了也不再写盘（Live.orphaned）；它手里的任务对象也换下来（store.detach），再怎么改都碰不到新的一轮
    */
   async function abandonLive(id: string, e: Live, reason: StopReason, why: string): Promise<boolean> {
     if (s.live.get(id) !== e || e.orphaned) return false
@@ -119,7 +119,7 @@ export function createKeepAlive(s: TasksScope) {
     cancelWait(id)
     const killed = await killTaskClis(id, (pid) => void killTreeDeep(pid)).catch(() => [] as number[])
     const how = e.stopReason ?? reason
-    const tk = e.task
+    const tk = s.store.detach(e.task)
     // 收尾结束的（finish）这一轮已经答完：按正常结束落，排着的消息由收尾后的新一轮接着处理；
     // 别的按停止落（和启动迁移、页面回收同一份写法），排着的消息标成没送出去，用户知道要重发
     if (how === 'finish') {

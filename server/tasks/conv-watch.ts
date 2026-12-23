@@ -243,7 +243,7 @@ export function createConvWatch(
         : []
     },
   })
-  const off = onTaskChange((_old, next) => poke(cx, next.id))
+  const off = onTaskChange((_old, _now, next) => poke(cx, next.id))
   let timer: ReturnType<typeof setInterval> | undefined
   void sc.ready.then(async () => {
     if (sc.shuttingDown) return
