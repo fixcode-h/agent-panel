@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { convChanges, scopeChanges } from './conv-changes.ts'
+import { convChanges, firstScope, scopeChanges } from './conv-changes.ts'
 
 const turn = (id: string, files: { path: string; add: number; del: number }[], revertedAt?: string) => ({
   id,
@@ -71,4 +71,21 @@ test('改动卡片的范围：这一轮只算用户最后一次发话以后的�
     scopeChanges(msgs, 'conv').files.map((f) => f.path),
     ['old.ts', 'new.ts'],
   )
+})
+
+test('改动卡片先看哪一段：这一轮只聊天时看整个对话，这一轮的刚撤掉时留在这一轮写「已撤销」', () => {
+  const user = (id: string) => ({ id, role: 'user' as const })
+  const agent = (id: string, path?: string, revertedAt?: string) => ({
+    id,
+    role: 'agent' as const,
+    ...(path && { turnChanges: { spans: [], files: [{ path, add: 1, del: 0 }], ...(revertedAt && { revertedAt }) } }),
+  })
+  const first = (last: ReturnType<typeof agent>, want: 'round' | 'conv' = 'round') => {
+    const msgs = [user('u1'), agent('a1', 'old.ts'), user('u2'), last]
+    return firstScope(scopeChanges(msgs, 'round'), scopeChanges(msgs, 'conv'), want)
+  }
+  assert.equal(first(agent('a2', 'new.ts')), 'round')
+  assert.equal(first(agent('a2')), 'conv')
+  assert.equal(first(agent('a2', 'new.ts', '2026-01-01T00:00:00Z')), 'round')
+  assert.equal(first(agent('a2', 'new.ts', '2026-01-01T00:00:00Z'), 'conv'), 'conv')
 })

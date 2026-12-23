@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { List, ListTree, Loader2, TriangleAlert } from 'lucide-react'
 import type { FileChange, Task, TaskMessage } from '@shared/schema'
-import { convChanges, scopeChanges, type ChangeScope, type ConvChanges } from '@shared/conv-changes'
+import { convChanges, firstScope, scopeChanges, type ChangeScope, type ConvChanges } from '@shared/conv-changes'
 import { compValue } from '@shared/component-style'
 import { probeFiles } from '@shared/bug/probe'
 import { taskSummary } from '@shared/task'
@@ -48,9 +48,7 @@ export function ConvChangesCard({
   const want = (compValue(style, 'changesCard', 'scope') as ChangeScope) === 'conv' ? 'conv' : 'round'
   const [picked, setPicked] = useState<ChangeScope | null>(null)
   // 默认那一段没改文件（这一轮只聊了几句）时先显示另一段，用户点过就照点的
-  const scope: ChangeScope = same
-    ? 'conv'
-    : (picked ?? (want === 'round' && !round.files.length && conv.files.length ? 'conv' : want))
+  const scope: ChangeScope = same ? 'conv' : (picked ?? firstScope(round, conv, want))
   const ch = scope === 'round' ? round : conv
   const first = Number(compValue(style, 'changesCard', 'first')) || 3
   const added = useAddedFiles(task.id, ch)
