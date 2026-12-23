@@ -8,9 +8,8 @@ import { cn } from '@/lib/utils'
 import { t } from '@shared/i18n'
 import { chipMarker, commandChip, type ChipKind } from '@shared/composer'
 import { builtinCommands } from '@shared/commands'
-import { customToolsContract } from '@shared/api-contract/custom-tools'
-import { TOOL_COMMAND_PREFIX, usable } from '@shared/custom-tools/text'
-import { call } from '@/lib/api/call'
+import { TOOL_COMMAND_PREFIX } from '@shared/custom-tools/text'
+import { loadUsableTools } from '@/components/projects/caps/tools/slash-tools'
 import type { RichInputHandle } from './RichInput'
 import { useMenuBox } from './useMenuBox'
 import { ComposerPopover } from '@/components/ui/composer-popover'
@@ -70,23 +69,15 @@ function loadCommands(cli: string, projectId: string) {
   return list
 }
 
-// 自建工具（ADR 0082）：同一个项目一分钟内用缓存，和 CLI 命令一样只在开始输入「/」时读
-// 模块状态：按项目缓存的读取结果（Promise），过期或失败时删掉重读
-const toolCache = new Map<string, { at: number; list: Promise<Item[]> }>()
-function loadTools(projectId: string) {
-  const hit = toolCache.get(projectId)
-  if (hit && Date.now() - hit.at < 60_000) return hit.list
-  const list = call(customToolsContract.list, { query: projectId ? { projectId } : {} }).then((r) =>
-    usable(r.entries).map((e): Item => ({
+/** 自建工具（ADR 0082）的菜单项，缓存在 slash-tools.ts */
+const loadTools = (projectId: string) =>
+  loadUsableTools(projectId).then((list) =>
+    list.map((e): Item => ({
       name: `${TOOL_COMMAND_PREFIX}${e.tool!.id}`,
       description: `${e.tool!.name} · ${e.tool!.useWhen || e.tool!.summary}`,
       group: 'tool',
     })),
   )
-  toolCache.set(projectId, { at: Date.now(), list })
-  list.catch(() => toolCache.delete(projectId))
-  return list
-}
 
 /**
  * 输入「/」弹出命令菜单：内置命令（分常用和更多，见 slash-groups.ts）、CLI 自己带的命令、Skill，随选的 CLI 变化。

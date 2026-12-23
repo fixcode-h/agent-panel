@@ -143,6 +143,8 @@ export async function saveTool(input: {
   const old = existsSync(file) ? CustomTool.safeParse(JSON.parse(await readFile(file, 'utf8').catch(() => '{}'))) : null
   if (old && !input.replace) throw new Error(`已经有 id 为 ${tool.id} 的工具了：选「更新它」或换一个 id`)
   const prev = old?.success ? old.data : undefined
+  // 停用只管这台电脑上的全局工具：带进项目会让所有人都用不了，还没有地方能开回来
+  if (input.scope === 'project') delete tool.off
   const next = nextVersion(tool, prev, { by: input.by, note: input.note, now: new Date().toISOString() })
   const text = JSON.stringify(next, null, 2) + '\n'
   let untracked = ''
@@ -150,6 +152,16 @@ export async function saveTool(input: {
     untracked = untrackedText(await (await projectData(input.projectId!, 'Tools')).write(file, text))
   else await writeTextAtomic(file, text)
   return { scope: input.scope, file, tool: next, ...(untracked && { untracked }) }
+}
+
+/** 停用、重新启用一个全局工具：只改这一个标记，不算新版本 */
+export async function setToolOff(id: string, off: boolean): Promise<ToolSaved> {
+  const e = await findTool(undefined, id, 'global')
+  if (!e?.tool) throw new Error(t('没有这个工具：{id}', { id }))
+  const { off: _old, ...rest } = e.tool
+  const tool: CustomTool = off ? { ...rest, off } : rest
+  await writeTextAtomic(e.file, JSON.stringify(tool, null, 2) + '\n')
+  return { scope: 'global', file: e.file, tool }
 }
 
 /** 删除：项目工具在 P4 工作区里同时标记删除（由用户决定什么时候提交），别处直接删文件 */

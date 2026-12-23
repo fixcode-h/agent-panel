@@ -7,8 +7,7 @@
  * 程序名：命令第一个词的文件名（去掉 .exe 这类后缀）；第一个词是解释器（python、node、cmd、powershell……）时取它跑的脚本文件名。
  * 拿不准的（第一个词是占位符、只用面板写出的 {{script}}）不认，宁可漏提醒也不乱提醒
  */
-import type { CustomTool, ToolEffect, ToolEntry, ToolRole } from './schema.ts'
-import { usable } from './text.ts'
+import { usable, type CustomTool, type ToolEffect, type ToolEntry, type ToolRole } from './schema.ts'
 import { programName } from '../shell/parse.ts'
 import { hasTrait } from '../shell/traits/index.ts'
 
