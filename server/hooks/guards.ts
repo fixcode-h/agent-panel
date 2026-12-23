@@ -8,6 +8,9 @@ import type { HookFacts } from '../../shared/hooks/index.ts'
 import { globMatch } from '../../shared/hooks/defs.ts'
 import { pluginTestSteps } from '../../shared/plugins/contrib.ts'
 import { classifySegment, runSegments } from '../../shared/command-scope.ts'
+import { commandsOf, type ShellCommand } from '../../shared/shell/commands.ts'
+import { pushes } from '../../shared/shell/risky.ts'
+import { gitRestores } from '../../shared/shell/subcommands.ts'
 import type { CommandVerdict } from '../../shared/command-rules/index.ts'
 import { isUeAutomationCommand, isUeBuildCommand } from '../../shared/test-steps.ts'
 import { checkSearchCommand, searchSpecDenyText, type Scope } from '../../shared/search-spec/index.ts'
@@ -19,7 +22,7 @@ import { reopenedAfterCancel, reopenInfo } from '../../shared/bug/reopen.ts'
 import { chatDeny } from '../../shared/bug/chat.ts'
 import { openProbe, probeFiles } from '../../shared/bug/probe.ts'
 import { ASK_PUSH } from '../../shared/push-auth.ts'
-import { BG_LOG_DIR, DATA_DIR, HANDOFF_DIR, TASK_FILES_DIR } from '../store.ts'
+import { BG_LOG_DIR, DATA_DIR, HANDOFF_DIR } from '../store.ts'
 import { CLIS } from '../../shared/clis.ts'
 import { SKILL_TARGET } from '../../shared/deploy.ts'
 import { expandHome } from '../cli/extras.ts'
@@ -53,16 +56,16 @@ const inside = (dir: string, p: string) => {
   const r = path.relative(path.resolve(dir), path.resolve(p))
   return r === '' || (!r.startsWith('..') && !path.isAbsolute(r))
 }
-// heredoc / here-string 的正文是要写进文件的内容，不是命令：去掉再拆段（command-scope.ts）
-const segs = (facts: HookFacts, wide = false) =>
-  facts.tool?.kind === 'shell' ? runSegments(String(facts.tool.input.command ?? ''), wide) : []
+// heredoc / here-string 的正文是要写进文件的内容，不是命令：去掉再拆段（command-scope.ts）。只有要按段原文比的守卫用它
+const segs = (facts: HookFacts) =>
+  facts.tool?.kind === 'shell' ? runSegments(String(facts.tool.input.command ?? '')) : []
+/** 这次命令实际会跑的程序（shared/shell/commands.ts）：循环、括号、引号里转手执行的都在里面 */
+export const shellCommands = (facts: HookFacts): ShellCommand[] =>
+  facts.tool?.kind === 'shell' ? commandsOf(String(facts.tool.input.command ?? '')) : []
 const editPaths = (facts: HookFacts) =>
   facts.tool?.kind === 'edit' ? (facts.tool.paths.length ? facts.tool.paths : [facts.tool.path]).filter(Boolean) : []
 /** 子对话在自己的独立分支（worktree）里 */
-const inWorktree = (c: GuardCtx) => !!c.task.parentTaskId && c.task.worktree?.state === 'active'
-
-/** git 子命令：允许中间夹着 -C 目录、-c 配置这类全局参数 */
-const gitSub = (seg: string, sub: string) => new RegExp(`^git(?:\\s+-[cC]\\s+\\S+)*\\s+${sub}\\b`).test(seg)
+export const inWorktree = (c: GuardCtx) => !!c.task.parentTaskId && c.task.worktree?.state === 'active'
 
 /**
  * 推送授权：项目设置「第一次推送时问一次」时，没在授权卡上同意过就推，以前只靠提示词让它先调 ask_push；
@@ -70,9 +73,7 @@ const gitSub = (seg: string, sub: string) => new RegExp(`^git(?:\\s+-[cC]\\s+\\S
  * 这里在执行前给出明确的原因
  */
 export function pushDeny(c: GuardCtx, facts: HookFacts): string {
-  // 引号里藏着的推送也算（wide）：`ssh host "… && git push"` 这类转手执行的
-  const hit = segs(facts, true).find((s) => gitSub(s, 'push') || /^gh\s+pr\s+merge\b/.test(s))
-  if (!hit || !c.task.projectId || !c.project) return ''
+  if (!c.task.projectId || !c.project || !shellCommands(facts).some(pushes)) return ''
   if (c.task.parentTaskId || c.helper)
     return '【面板】推送和合并主干只由项目里的父对话做：你把改动交回（子对话调用 submit_merge，子任务写进结果），不要 push、不要合并 PR。'
   if (c.project.gitPolicy === 'deny')
@@ -93,7 +94,7 @@ export function bugDeny(c: GuardCtx, facts: HookFacts): string {
   if (c.task.bug?.kind !== 'report' || inPlaceBugClosed(c.task)) return ''
   // 取消修复后删临时日志：要一处一处删，不整文件还原（实跑时它用 git checkout -- 文件 还原，
   // 共用目录里会把文件里别的改动一起冲掉，用户 2026-11-10 定由 Agent 删、连空行一起删）
-  if (cleaning(latestDiagnosis(c.task)) && segs(facts).some(wholeFileRevert))
+  if (cleaning(latestDiagnosis(c.task)) && shellCommands(facts).some(wholeFileRevert))
     return '【面板】这一步要用改文件工具一处一处删临时日志（连加日志时带进来的空行），不整文件还原：文件里可能还有别的改动。'
   // 面板给的临时目录、数据目录里的文件（编译脚本、日志副本）不是项目代码，不按方案拦（file-events.ts 也不记成改动）
   const raw = editPaths(facts)
@@ -135,79 +136,12 @@ export function designDeny(c: GuardCtx, facts: HookFacts): string {
 }
 
 /** 整文件还原的命令：git checkout -- 文件、git restore 文件、p4 revert、svn revert */
-const wholeFileRevert = (seg: string) =>
-  (gitSub(seg, 'checkout') && /\s--\s/.test(seg)) || gitSub(seg, 'restore') || /^(p4|svn)\s+revert\b/.test(seg)
+const wholeFileRevert = (x: ShellCommand) =>
+  !!x.sub && (x.prog === 'git' ? gitRestores(x.sub) : /^(p4|svn)$/.test(x.prog) && x.sub.sub === 'revert')
 
 const rel = (cwd: string, p: string) => {
   const r = path.relative(cwd, path.resolve(cwd, p))
   return r.startsWith('..') || path.isAbsolute(r) ? '' : r.replace(/\\/g, '/')
-}
-
-/**
- * 危险命令：对话常开「跳过所有确认」，误删目录、强推、清掉工作区没有任何兜底。只拦明确不可挽回的几类：
- * 递归删除根目录、家目录、项目根（或它的上级）、面板数据目录；原分支上 reset --hard / clean / 整目录 checkout；强推；删主干分支。
- * 子对话自己的独立分支里，reset / clean / checkout 放行（那是它自己的副本）
- */
-export function dangerDeny(c: GuardCtx, facts: HookFacts): string {
-  // 引号里藏着的命令也看（wide）：`find . -exec sh -c "…; rm -rf ~" \\;` 只按引号切就漏了
-  for (const s of segs(facts, true)) {
-    const why = dangerOf(c, s)
-    if (why) return `【面板】这条命令${why}，面板拦下了：${s.slice(0, 120)}。换一个只影响具体文件的做法。`
-  }
-  return ''
-}
-
-const MAIN_BRANCHES = /^(main|master|trunk)$/
-
-/**
- * 数据目录里属于这个对话自己的地方：独立分支的工作目录（worktrees/ 在数据目录里）、对话目录（tasks/files/<id>，
- * 提示词让 Agent 把临时脚本、测试数据放在它的 tmp/、tests/ 下）。删它们里面的东西是在收拾自己的临时文件，
- * 以前一律按「删面板数据目录」拦，Agent 清理自己建的临时目录、独立分支里删 dist 都被挡住。
- * 只放行目录里面的路径，目录本身和它的上级照样拦
- */
-const ownScratch = (c: GuardCtx, p: string) =>
-  [c.cwd, c.project?.path, path.join(TASK_FILES_DIR, c.task.id)].some(
-    (d) => !!d && inside(d, p) && path.resolve(d) !== path.resolve(p),
-  )
-
-function dangerOf(c: GuardCtx, s: string): string {
-  const extra = c.list('extra').find((x) => x && s.startsWith(x))
-  if (extra) return `在设置里列为危险命令（${extra}）`
-  const words = s.split(/\s+/)
-  if (words[0] === 'rm' || (words[0] === 'sudo' && words[1] === 'rm')) {
-    const args = words.slice(words[0] === 'sudo' ? 2 : 1)
-    const flags = args.filter((a) => a.startsWith('-')).join('')
-    const recursive = /-[a-zA-Z]*r|--recursive/i.test(flags)
-    if (!recursive) return ''
-    const home = homedir()
-    const project = c.project?.path || c.cwd
-    for (const raw of args.filter((a) => !a.startsWith('-'))) {
-      const a = raw.replace(/^["']|["']$/g, '')
-      if (/^(\/|\/\*|~|~\/|~\/\*|\$HOME\/?|\*|\.\/?\*?)$/.test(a)) return '会递归删除整个目录'
-      const p = path.resolve(c.cwd, a.replace(/^~(?=\/|$)/, home))
-      if (p === path.parse(p).root || p === home) return '会递归删除根目录或家目录'
-      if (inside(p, project) || inside(p, c.cwd)) return '会递归删除整个项目（或它的上级目录）'
-      if (inside(p, DATA_DIR) || (inside(DATA_DIR, p) && !ownScratch(c, p))) return '会删除面板的数据目录'
-    }
-    return ''
-  }
-  if (gitSub(s, 'push') && /\s(--force\b|-f\b|--force-with-lease\b|\+\S)/.test(s)) return '是强制推送，会覆盖远端的提交'
-  if (gitSub(s, 'branch') && /\s-D\s+(\S+)/.test(s) && MAIN_BRANCHES.test(/\s-D\s+(\S+)/.exec(s)![1]))
-    return '会删除主干分支'
-  if (inWorktree(c)) return ''
-  if (gitSub(s, 'reset') && /\s--hard\b/.test(s)) return '会丢掉工作区里所有没提交的改动（可能有用户的）'
-  if (gitSub(s, 'clean') && /\s-[a-zA-Z]*f/.test(s)) {
-    // 点名了具体路径的只清那几处，放行；不带路径或者路径是整个目录才拦
-    const paths = s
-      .split(/\s+/)
-      .slice(1)
-      .filter((w) => w !== 'clean' && !w.startsWith('-') && w !== '--')
-    if (!paths.length || paths.some((x) => x === '.' || x === './' || x === '*'))
-      return '会删掉所有没跟踪的文件（可能有用户的）'
-  }
-  if ((gitSub(s, 'checkout') || gitSub(s, 'restore')) && /\s(--\s+)?\.(\s|$)/.test(s))
-    return '会撤销整个工作区的改动（可能有用户的）'
-  return ''
 }
 
 /**
@@ -276,15 +210,34 @@ export function searchSpecDeny(c: GuardCtx, facts: HookFacts): string {
   return v.length ? searchSpecDenyText(v) : ''
 }
 
+/** 按哪种系统算路径：默认是本机；危险命令守卫的单测用它在 Linux 上测 Windows 的路径 */
+export interface PathOs {
+  home: string
+  path: typeof path.posix
+}
+export const here = (): PathOs => ({ home: homedir(), path })
+
 /** 命令里的路径换成绝对路径：~ 是用户目录；Windows 上 Git Bash 的 /g/x 是 G:/x */
-export function resolveSearchPath(base: string, p: string): string {
+export function resolveSearchPath(base: string, p: string, os: PathOs = here()): string {
   // $HOME、${HOME}、$env:USERPROFILE、%USERPROFILE% 也是用户目录：不换的话会被当成工作目录下的相对路径，
   // 在 ~/.claude、~/.agents/skills 里翻找就查不出来（2026-12-01 实跑）
   let q = p
-    .replace(/^(?:\$\{?HOME\}?|\$env:(?:USERPROFILE|HOME)|%USERPROFILE%)(?=[\\/]|$)/i, homedir())
-    .replace(/^~(?=[\\/]|$)/, homedir())
-  if (process.platform === 'win32') q = q.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:')
-  return path.resolve(base, q)
+    .replace(/^(?:\$\{?HOME\}?|\$env:(?:USERPROFILE|HOME)|%USERPROFILE%)(?=[\\/]|$)/i, () => os.home)
+    .replace(/^~(?=[\\/]|$)/, () => os.home)
+  if (os.path.sep === '\\') q = q.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:')
+  // 只写盘符（`G:`、`/g`）是盘符根；按路径规则解析会变成那个盘的当前目录
+  return os.path.resolve(base, /^[a-z]:$/i.test(q) ? `${q}\\` : q)
+}
+
+/** 这条命令跑的时候可能在哪些目录：前面的 cd 不一定成功（`cd x; …`）或看不出换到哪（`cd "$X"`）时，换之前的也算 */
+export function dirsAt(cwd: string, x: ShellCommand, os: PathOs = here()): string[] {
+  let dirs = [cwd]
+  for (const { to, sure } of x.cds) {
+    const next = to ? dirs.map((d) => resolveSearchPath(d, to, os)) : []
+    // 每次不确定的 cd 都会让可能的目录翻倍，只留前面的（最开始的目录一直在里面）
+    dirs = [...new Set(sure && next.length ? next : [...dirs, ...next])].slice(0, 32)
+  }
+  return dirs
 }
 
 /** 程序、编辑器扩展、面板数据所在的目录：在这里面翻找的多半是在找程序 */

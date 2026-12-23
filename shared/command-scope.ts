@@ -12,21 +12,11 @@
 import type { CommandVerdict } from './command-rules/index.ts'
 import { commandSegments } from './hooks/defs.ts'
 import { unwrapShell } from './shell-command.ts'
-import { programName } from './shell/parse.ts'
+import { programName, stripHeredocs } from './shell/parse.ts'
 
-/**
- * 去掉 heredoc（`<<EOF` / `<<-'EOF'` / `<<"EOF"`）和 PowerShell here-string（`@' … '@`、`@" … "@`）的正文，
- * 只留起头那一行。正文里写的是要写进文件或喂给程序的内容，里面出现「npm run test:e2e」「git push」不代表要跑它们
- */
-export function stripHeredocs(cmd: string): string {
-  return cmd
-    .replace(/<<-?\s*(['"]?)([A-Za-z_][\w-]*)\1([^\n]*)\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g, '<<$2$3')
-    .replace(/@(['"])\r?\n[\s\S]*?\r?\n\1@/g, "@''@")
-}
-
-/** 按段拆开、去掉 heredoc 正文后的命令段（外壳 cmd /c、bash -lc 这类先剥掉）。wide 见 commandSegments：拦删除、推送、改文件的守卫用 */
-export function runSegments(cmd: string, wide = false): string[] {
-  return commandSegments(stripHeredocs(unwrapShell(cmd)), wide)
+/** 按段拆开、去掉 heredoc 正文后的命令段（外壳 cmd /c、bash -lc 这类先剥掉） */
+export function runSegments(cmd: string): string[] {
+  return commandSegments(stripHeredocs(unwrapShell(cmd)))
 }
 
 /** 一段命令前面不算「程序」的部分：环境变量赋值、sudo / env / time / nohup / command 这类转手的前缀 */

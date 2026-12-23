@@ -1,5 +1,5 @@
 ---
-paths: server/asks.ts, server/custom-tools/agent.ts, shared/custom-tools/expand.ts, server/exec/panel-requests.ts, shared/push-auth.ts, web/src/components/chat/QuestionPanel.tsx, web/src/components/tasks/ChildAskCard.tsx, web/src/components/tasks/RequestCard.tsx, scripts/ui/02c-element-pick.mjs, server/exec/rpc/codex-ask.ts, shared/shell/risky.ts, shared/allow-rules.ts, server/grants/auto.ts
+paths: server/asks.ts, server/custom-tools/agent.ts, shared/custom-tools/expand.ts, server/exec/panel-requests.ts, shared/push-auth.ts, web/src/components/chat/QuestionPanel.tsx, web/src/components/tasks/ChildAskCard.tsx, web/src/components/tasks/RequestCard.tsx, scripts/ui/02c-element-pick.mjs, server/exec/rpc/codex-ask.ts
 ---
 
 # 提问窗口
@@ -27,9 +27,3 @@ paths: server/asks.ts, server/custom-tools/agent.ts, shared/custom-tools/expand.
 - 规则：用户审过并保存的能力（自建工具这类）默认和普通工具调用一样直接跑，不按「会改文件」「影响外部」自动弹卡；需要每次过目的给一个按项开的开关（默认关），保存弹窗和管理页都能改。Agent 刚拼、用户还没看过的（草稿试跑）才默认问。
 - 起因：自建工具一期按影响弹卡（ADR 0082），用户 2026-11-26 问「为何调用自建工具弹这个窗口，默认调用不就好了」，改成 `confirm` 字段默认关。
 - 防线：`shared/custom-tools/custom-tools.test.ts`（needsConfirm）、界面检查 `scripts/ui/07b-custom-tools.mjs`。
-
-## 命令授权默认放行，只列「必须问」的；勾选框不分程序
-
-- 规则：命令要不要弹卡按「要确认的清单」判断（`shared/shell/risky.ts`：删除、提权、版本管理里收不回的、发布、结束进程、看不出在跑什么），不在清单里的直接放行；不要反过来只放行认得出的只读命令。命令卡上的「本对话不再询问」就是这个对话所有命令（`command:*`），不按程序、子命令、串联段细分，也不因为命令里有变量、括号就不给勾选框。
-- 起因：2ea2fa798 之前按只读白名单放行，for 循环、PowerShell 的 P4 查询每次都弹卡，带 `$` 的命令还没有勾选框；用户 2026-12-21 纠正为「命令勾选就表示当前会话的所有命令不再弹窗」「缩减要权限的命令，必要的才弹窗」。
-- 防线：`shared/shell/risky.test.ts`、`shared/allow-rules.test.ts`。

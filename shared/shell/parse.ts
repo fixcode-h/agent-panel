@@ -3,7 +3,8 @@
  * 以前切段有九处各写一遍，大多是一个不看引号的正则：`rg "A|B"` 会在引号里的 | 处切开，`git commit -m "a; b"` 被当成两条命令。
  * - splitTop：严格的。只在引号外的 &&、||、;、|、& 和换行处切，记下每段前面的连接符和位置；
  *   认不准的（反引号、$( )、heredoc、没配对的引号）返回 undefined，调用方按「不认识」处理（不放行、不改写）。
- * - shellParts：宽松的。只要各段的文字；认不准时退回不看引号的切法（守卫、钩子匹配这类「宁可多切」的用它）。
+ * - shellParts：宽松的。只要各段的文字；认不准时退回不看引号的切法（钩子匹配、长命令守卫这类「宁可多切」的用它）。
+ * 要知道「真正在跑哪些程序」（授权卡、推送和危险命令守卫）用 ./commands.ts 的 commandsOf，不在这里切。
  * 哪些程序是解释器、哪些是删除、哪些只读，登记在 ./traits/，不在用的地方各列一份名单
  */
 
@@ -64,57 +65,25 @@ export function splitTop(command: string): ShellPart[] | undefined {
   return parts.filter((p) => p.text)
 }
 
-/** 不看引号的切法：引号里的 `;`、`|` 也切。只有「宁可多看几段」的地方用（见 shellParts 的 wide） */
-const looseParts = (command: string) =>
+/**
+ * 去掉 heredoc（`<<EOF` / `<<-'EOF'` / `<<"EOF"`）和 PowerShell here-string（`@' … '@`、`@" … "@`）的正文，
+ * 只留起头那一行。正文里写的是要写进文件或喂给程序的内容，里面出现「npm run test:e2e」「git push」不代表要跑它们
+ */
+export function stripHeredocs(cmd: string): string {
+  return cmd
+    .replace(/<<-?\s*(['"]?)([A-Za-z_][\w-]*)\1([^\n]*)\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g, '<<$2$3')
+    .replace(/@(['"])\r?\n[\s\S]*?\r?\n\1@/g, "@''@")
+}
+
+/** 不看引号的切法：引号里的 `;`、`|` 也切。只有「宁可多看几段」的地方用（shellParts 认不准时、./lex.ts 配不上引号时） */
+export const looseParts = (command: string) =>
   command
     .split(/&&|\|\||;|\||\n/)
     .map((x) => x.trim())
     .filter(Boolean)
 
-/**
- * 各段的文字。认不准（见 splitTop）时退回不看引号的切法。
- * wide：两种切法的段都要（去重）。拦危险操作的守卫用：`find . -exec sh -c "…; rm -rf ~" \\;`、`ssh host "…; git push -f"`
- * 把命令藏在引号里交给别的程序跑，只按引号切就看不到里面那一段；多出来的段只会让守卫多看几眼，不会漏
- */
-export function shellParts(command: string, wide = false): string[] {
-  const strict = splitTop(command)?.map((p) => p.text)
-  if (!strict) return looseParts(command)
-  if (!wide) return strict
-  return [...new Set([...strict, ...looseParts(command)])]
-}
-
-/** 一段命令按空白切成词：引号里的空白不切，引号本身去掉（`-m "a b"` 是两个词）。没配对的引号按到结尾算 */
-export function shellWords(text: string): string[] {
-  const words: string[] = []
-  let cur = ''
-  let has = false
-  let quote = ''
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    if (quote) {
-      if (c === quote) quote = ''
-      else cur += c
-      continue
-    }
-    if (c === '"' || c === "'") {
-      quote = c
-      has = true
-    } else if (/\s/.test(c)) {
-      if (cur || has) words.push(cur)
-      cur = ''
-      has = false
-    } else cur += c
-  }
-  if (cur || has) words.push(cur)
-  return words
-}
-
-/** 开头的环境变量赋值（FOO=1 npm test）不算程序名：返回第一个不是赋值的词的位置 */
-export function skipEnv(words: readonly string[]): number {
-  let i = 0
-  while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])) i++
-  return i
-}
+/** 各段的文字。认不准（见 splitTop）时退回不看引号的切法 */
+export const shellParts = (command: string): string[] => splitTop(command)?.map((p) => p.text) ?? looseParts(command)
 
 /** 程序名：去掉引号、目录和 Windows 的可执行后缀，小写（`"C:\\Tools\\P4.EXE"` → p4） */
 export function programName(word: string | undefined): string {

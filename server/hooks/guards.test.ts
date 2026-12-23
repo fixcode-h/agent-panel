@@ -10,17 +10,9 @@ import test from 'node:test'
 const data = mkdtempSync(path.join(tmpdir(), 'agent-panel-guards-'))
 process.env.AGENT_PANEL_DATA = data
 
-const {
-  bugDeny,
-  dangerDeny,
-  longDeny,
-  pushDeny,
-  searchSpecDeny,
-  secretDeny,
-  testScopeDeny,
-  ueAutomationDeny,
-  worktreeDeny,
-} = await import('./guards.ts')
+const { bugDeny, longDeny, pushDeny, searchSpecDeny, secretDeny, testScopeDeny, ueAutomationDeny, worktreeDeny } =
+  await import('./guards.ts')
+const { dangerDeny } = await import('./guards-danger.ts')
 const { BG_LOG_DIR } = await import('../store.ts')
 type Ctx = import('./guards.ts').GuardCtx
 
@@ -139,7 +131,10 @@ test('危险命令：递归删根、家、项目，原分支上清工作区，�
     assert.equal(dangerDeny(ctx(), sh(c)), '', c)
   const wt = ctx({ task: { parentTaskId: 'par', worktree: { path: proj, state: 'active' } as never } })
   assert.equal(dangerDeny(wt, sh('git reset --hard HEAD')), '', '子对话自己的分支里放行')
-  assert.ok(dangerDeny(ctx({ list: () => ['docker system prune'] }), sh('docker system prune -a')), '设置里加的也拦')
+  assert.ok(
+    dangerDeny(ctx({ list: () => ['docker system prune'] }), sh('cd web && (docker system prune -a)')),
+    '设置里加的也拦',
+  )
   // 数据目录里属于这个对话自己的地方：对话目录下的临时目录、数据目录里的独立分支目录，里面的东西可以删
   const own = path.join(data, 'tasks', 'files', 't')
   assert.equal(dangerDeny(ctx(), sh(`rm -rf ${own}/tmp/probe`)), '', '对话目录里自己的临时目录')
@@ -312,6 +307,9 @@ test('取消后删临时日志：不许整文件还原，一处一处删', () =>
   assert.match(bugDeny(ctx({ task }), sh('git checkout -- src/a.ts')), /一处一处删/)
   assert.match(bugDeny(ctx({ task }), sh('git restore src/a.ts')), /一处一处删/)
   assert.match(bugDeny(ctx({ task }), sh('p4 revert src/a.ts')), /一处一处删/)
+  assert.match(bugDeny(ctx({ task }), sh('for f in a b; do p4 -c ws revert "$f"; done')), /一处一处删/)
+  assert.match(bugDeny(ctx({ task }), sh('git checkout src/a.ts')), /一处一处删/, '不写 -- 也是还原文件')
+  assert.equal(bugDeny(ctx({ task }), sh('git checkout dev && git restore --staged src/a.ts')), '', '没动文件内容')
   assert.doesNotMatch(bugDeny(ctx({ task }), sh('git status')), /一处一处删/)
 })
 

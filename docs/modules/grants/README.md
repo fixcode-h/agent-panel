@@ -52,4 +52,4 @@
 
 - 子对话继承不带推送授权：子对话在独立分支里本来就不能推。
 - 提问（`kind: 'question'`）不走放行规则，只有「我不在」开着时由面板按推荐项替用户选（`server/exec/away-pick.ts`）。
-- 危险命令守卫在执行前拦（`server/hooks/guards.ts`），不靠授权卡；用户要放行走 `request_override`，卡片同样经 `grantGate`。
+- 危险命令守卫在执行前拦（`server/hooks/guards-danger.ts`），不靠授权卡，勾过「本对话不再询问」也拦：只拦删整个项目、家目录、盘符根、面板数据目录，强推，丢掉整个工作区改动这一级；用户要放行走 `request_override`，卡片同样经 `grantGate`。

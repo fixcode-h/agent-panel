@@ -9,6 +9,7 @@ test('p4 edit / open 的文件参数：跳过开关和开关的值、depot 路�
     'b c.lua',
   ])
   assert.deepEqual(shellWriteTargets('p4 opened a.xlsx'), [])
+  assert.deepEqual(shellWriteTargets('if (Test-Path a.lua) { p4.exe edit a.lua "$other" }'), ['a.lua'])
 })
 
 test('带写动作时点名的资源文件算要改；只读不算', () => {
