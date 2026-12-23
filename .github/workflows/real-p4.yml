@@ -1,0 +1,68 @@
+# 真 P4 测试：在 CI 机器上起一个真的 p4d（只听本机、临时数据），跑面板在 P4 项目里的单测和端到端分片，
+# 见 scripts/p4/check.mjs 和 docs/modules/vcs/README.md「用真的 P4 测」。单独一个流程：平时的「检查」里没有 p4d，
+# 那几条会写明「跳过」；这里不是合主干的必过检查，也不影响出包。
+#
+# - 改到 P4 相关代码时跑。p4d 的版本是固定的，不会因为上游更新变红，所以测试没过就标红：就是这次改坏的。
+#   从 Perforce 站点下载不成不算：和这次提交没关系，只在运行页的摘要和注解里写明「没有测」；
+# - 每天定时跑主干：改动没碰到上面这些路径、却影响了 P4 项目的，一天之内看得到。这时下载不成也标红，免得一直没测还没人知道。
+name: 真 P4 测试
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'server/vcs/**'
+      - 'server/p4-*.ts'
+      - 'server/cherry-pick*.ts'
+      - 'server/hooks/**'
+      - 'server/exec/vcs-*.ts'
+      - 'server/exec/review-*.ts'
+      - 'server/file-index/vcs.ts'
+      - 'server/panel-tools/vcs*.ts'
+      - 'server/tasks/turn-caps-vcs.ts'
+      - 'shared/vcs/**'
+      - 'shared/hooks/**'
+      - 'scripts/p4/**'
+      - 'scripts/e2e/21-p4.mjs'
+      - 'scripts/e2e/harness.mjs'
+      - 'scripts/fake-cli/**'
+      - '.github/workflows/real-p4.yml'
+  schedule:
+    # 北京时间每天 5:41，和真 CLI 核对错开，早于 7:37 的出包
+    - cron: '41 21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-p4-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  p4:
+    name: 真 P4 测试
+    runs-on: ubuntu-latest
+    # 下载几秒、测试两三分钟；卡住时快速失败
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # p4、p4d 约 45 MB，版本在 scripts/p4/check.mjs 里定：下过就留着，站点偶尔不通也照样能测
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tmp/p4
+          key: p4d-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/p4/check.mjs') }}
+      - name: 装 p4d
+        id: install
+        continue-on-error: ${{ github.event_name == 'push' }}
+        run: npm run test:p4 -- --install-only
+      - name: 测试
+        if: steps.install.outcome == 'success'
+        run: npm run test:p4
