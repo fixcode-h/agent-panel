@@ -154,6 +154,8 @@ export type FrpsAction = z.infer<typeof FrpsAction>
 
 export const FrpOverview = z.object({
   config: FrpConfig,
+  /** 配置文件坏了、已经挪去备份：给用户看的一句话；没坏是空串 */
+  configNotice: z.string(),
   secrets: z.object({
     password: z.boolean(),
     panelKey: z.boolean(),

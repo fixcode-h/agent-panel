@@ -60,6 +60,7 @@ function Main({ page, o }: { page: AppProxyPage; o: AppProxyOverview }) {
     // 整页都用自己的右键菜单：行、线路、连接各有各的，其余空白处给「添加…」
     <div className="contents" onContextMenu={(e) => rootMenu(e, x)}>
       <ToolFrame
+        notice={o.configNotice}
         status={<StatusPill tone={head.tone}>{head.text}</StatusPill>}
         actions={
           <>

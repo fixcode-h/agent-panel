@@ -7,7 +7,7 @@ import type { FrpJob, FrpOverview, FrpStep, FrpcState, FrpsStatus } from '../../
 import { integrationState } from '../../integrations.ts'
 import { signalPages } from '../../page-events.ts'
 import { BIN_DIR, packageList } from './packages.ts'
-import { loadConfig, secretFlags } from './store.ts'
+import { configNotice, loadConfig, secretFlags } from './store.ts'
 
 /** frpc 的运行状态：进程跟着面板，重启面板从 off 开始 */
 export interface FrpcRuntime {
@@ -51,6 +51,7 @@ export async function overview(): Promise<FrpOverview> {
   const config = await loadConfig()
   return {
     config,
+    configNotice: configNotice(),
     secrets: await secretFlags(),
     version: FRP_VERSION,
     packages: packageList(config.deployed.arch || 'x86_64'),

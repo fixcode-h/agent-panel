@@ -26,7 +26,7 @@ import { log } from '../../log.ts'
 import { signalPages } from '../../page-events.ts'
 import { writeJsonAtomic } from '../../store.ts'
 import { kernelReady } from './packages.ts'
-import { APP_PROXY_DIR, loadConfig, readNodes } from './store.ts'
+import { APP_PROXY_DIR, configNotice, loadConfig, readNodes } from './store.ts'
 
 const HOUR = 3_600_000
 
@@ -244,8 +244,12 @@ export async function overview(): Promise<AppProxyOverview> {
     const ms = rt.delays.get(p.id) ?? {}
     nodes[p.id] = (await readNodes(p.id)).map((n) => ({ ...n, ms: ms[n.name] }))
   }
+  const broken = configNotice()
   return {
     config,
+    // 没装接管组件时没有谁在拦
+    configNotice:
+      broken && rt.capture.state !== 'missing' ? `${broken}\n${t('原来名单里的程序在重新设置之前一直断网。')}` : broken,
     capture: rt.capture,
     kernel: { name: 'mihomo', version: MIHOMO_VERSION, ready: kernelReady(), ...rt.kernel },
     programs: Object.fromEntries(rt.programs),

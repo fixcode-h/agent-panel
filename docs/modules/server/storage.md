@@ -23,6 +23,8 @@
 | `readJson(file)`                        | 旧签名，返回 `readJsonDetailed().value`（坏文件和不存在都得到 `undefined`），老调用方不用改                       |
 | `archiveBrokenFile(file, reason, size)` | 把文件挪进 `cache/broken/<原文件名>.broken-<时间戳>` 留档，返回同一份 `BrokenJson`（`archived` 说明真的挪走没有） |
 
+小工具（frp、程序走代理、百度网盘）各自的配置文件都经 `server/tools/config-file.ts` 的 `toolConfig(...)`：读、zod 校验、解析不了或校验不过就走上面的留档、读改写排队、0600 原子写；坏过又没重新存过时 `notice()` 给一句带备份路径的话，放进各工具概览的 `configNotice`，页面由 `ToolFrame` 的 `notice` 显示。新的小工具配置也用它，不自己 `readFile` + `JSON.parse`。
+
 留档约定：坏文件**只挪不改**，原始字节原样保留；旁边另写一份 `<backup>.broken.json` 说明（`file` 原路径、`backup` 备份路径、`reason` 原因、`size` 字节数、`at` 时间、`stamp`）。备份名已被占用时自动往后加序号（`-2`、`-3`…），同一毫秒里归档两次同名文件不会覆盖前一份。`archived: false` 表示文件被别的进程占着没挪动，它还在原位，下次启动会再处理一遍——日志会写明，不让调用方以为已经留档。除了 JSON 解析失败，「能读成 JSON 但内容用不了」的文件（任务记录、对话文件）也走 `archiveBrokenFile`，免得每次启动重读同一个用不了的文件。例外：`server/settings.ts` 的「JSON 能解析但字段不合法」分支仍是自己 `rename` 到 `cache/broken/`、不写 `.broken.json` 说明（那里只求不让每个接口都 500）。`cache/broken/` 是缓存目录，设置里清理缓存会一起删掉。
 
 **任务记录丢失时的自动恢复**：`server/tasks/store.ts` 的 `load()` 在同一次扫描里同时收集 `<id>.json`（任务记录）和对话文件（`<id>.messages.jsonl`，没转换的旧 `<id>.messages.json` 也认），对「有对话、但记录缺失或坏掉」的 id 调 `rebuildMeta()`。

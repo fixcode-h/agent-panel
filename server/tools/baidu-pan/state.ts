@@ -10,7 +10,7 @@ import type { PanAccount, PanOverview } from '../../../shared/tools/baidu-pan/sc
 import { signalPages } from '../../page-events.ts'
 import { defaultDownloadDir } from '../gh-download.ts'
 import { bdpan, cliState, runBdpan } from './cli.ts'
-import { panState } from './store.ts'
+import { configNotice, panState } from './store.ts'
 
 const EMPTY: PanAccount = { state: 'checking', authUrl: '', name: '', vip: 'unknown', quota: null, message: '' }
 // 模块状态：会话，最近一次查到的登录情况；重启后重查
@@ -32,6 +32,7 @@ export async function overview(freshCli = false): Promise<PanOverview> {
     account,
     jobs: [...s.jobs].sort((a, b) => b.createdAt - a.createdAt),
     settings: s.settings,
+    configNotice: configNotice(),
     defaultDir: defaultDownloadDir() || homedir(),
     nightNow: inNight(new Date(), s.settings.night),
   }
