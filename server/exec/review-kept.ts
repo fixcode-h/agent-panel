@@ -101,7 +101,7 @@ async function whole(x: Input, snapshot: string): Promise<KeptReviewDiff | null>
     const what = '这次改过的文件的改动（p4 diff，和工作区的 have 版本比）'
     return keepLongDiff(x.task.id, { ...d, snapshot, what }, d.stat ? await semanticOf(x, own) : '')
   }
-  const all = await keptWhole(x.task, x.dir, x.vcs)
+  const all = (await keptWhole(x.task, x.dir, x.vcs)) ?? []
   const list = x.files ? all.filter((f) => x.files!.includes(f.path)) : all
   // 改过、却没有留底的（清掉了、分叉出来的对话）：列出来，让评审直接读文件
   const bare = own.filter((f) => !list.some((c) => c.path === f))

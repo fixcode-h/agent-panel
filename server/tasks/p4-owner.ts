@@ -22,7 +22,7 @@ export async function p4Owner(
   const own = new Set<string>()
   for (const f of ownFiles(me, dir)) own.add(absKey(path.join(dir, f)))
   // 命令改的（sed、脚本、p4 add 进来的）更改清单里没有；这一轮还没结束的也在这里
-  for (const f of await keptWhole(me, dir, 'p4')) own.add(absKey(path.join(dir, f.path)))
+  for (const f of (await keptWhole(me, dir, 'p4')) ?? []) own.add(absKey(path.join(dir, f.path)))
   // 子对话名下的认领：可能是整个目录，还没改过的也是它的
   const claimed = claimedBy(sc.claims, me).map((p) => absKey(path.join(dir, p)))
 

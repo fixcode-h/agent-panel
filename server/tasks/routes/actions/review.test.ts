@@ -90,6 +90,40 @@ test('不是 git 的项目：只用 sed 改过代码、清单是空的，照样�
   assert.equal(got.text, '审查这个对话改过的文件')
 })
 
+test('不是 git 的项目：改过的都撤回去了就说没有可审的，不白派一次；撤了又改的、留底清掉的照样审', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ap-review-undone-'))
+  put(dir, 'a.lua')
+  await beginKeptTurn('u', dir, false)
+  const hook = turnFilesHook({ taskId: 'u', cwd: dir, commands: true })
+  const file = path.join(dir, 'a.lua')
+  const edit = async (text: string) => {
+    const facts = {
+      tool: { kind: 'edit', name: 'Edit', id: text, input: { file_path: file }, path: file, paths: [file] },
+    } as unknown as HookFacts
+    await hook.before(facts)
+    writeFileSync(file, text)
+    await hook.after(facts)
+  }
+  await edit('b\n')
+  // 撤销以后改文件的那次工具调用还留在消息里
+  const turn = (revertedAt?: string) => ({
+    id: 'm',
+    role: 'agent',
+    at: '',
+    tools: [{ id: 'x', name: 'Edit', kind: 'edit', label: 'a.lua' }],
+    turnChanges: { spans: [], files: [{ path: 'a.lua', add: 1, del: 1 }], revertedAt },
+  })
+  const plan = (id: string, revertedAt?: string) =>
+    planReview(dir, task({ id, messages: [turn(revertedAt)] }), [boss], 'subtask')
+  assert.ok('prompt' in (await plan('u')))
+  put(dir, 'a.lua')
+  assert.match(((await plan('u', 'now')) as { error: string }).error, /没有可审查的改动/)
+  assert.match(((await plan('u')) as { error: string }).error, /没有可审查的改动/, '一个一个撤的，那一轮没标成已撤销')
+  await edit('c\n')
+  assert.ok('prompt' in (await plan('u', 'now')))
+  assert.ok('prompt' in (await plan('没留底')), '没有留底可看的照消息里记的算')
+})
+
 test('直接用 CLI 和全能对话：照旧走 CLI 的审查、开评审子对话', async () => {
   const dir = project()
   assert.match(((await planReview(dir, task(), [], 'cli')) as { error: string }).error, /没有还没提交的/, '不白跑一轮')

@@ -156,11 +156,11 @@ export async function keptSince(task: SinceTask, dir: string, mark: string, o: S
   return changesFrom(task, dir, vcs, { at: later || m.at, then: was.files, accepted: !!later })
 }
 
-/** 这个对话第一次改之前到现在的全部改动：没有库里的版本可比的项目（SVN、没有版本管理）第一次评审看这个 */
-export async function keptWhole(task: SinceTask, dir: string, vcs: string): Promise<KeptChange[]> {
+/** 这个对话第一次改之前到现在的全部改动：没有库里的版本可比的项目（SVN、没有版本管理）第一次评审看这个。没在留底返回 undefined */
+export async function keptWhole(task: SinceTask, dir: string, vcs: string): Promise<KeptChange[] | undefined> {
   await settleKeptTurn(task.id)
   const r = await changesFrom(task, dir, vcs, { at: '', then: {}, accepted: false })
-  return 'files' in r ? r.files : []
+  return 'files' in r ? r.files : undefined
 }
 
 /**
