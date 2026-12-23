@@ -1105,7 +1105,10 @@ if (appDo && input.includes('app_do')) await panelCall('app_do', JSON.parse(appD
 const findArgs = /FIND:(\{.*?\})(?:\s|$)/.exec(input)?.[1]
 if (findArgs) await panelCall('find', JSON.parse(findArgs))
 // Bug 子对话交诊断报告（ADR 0045）：任务里有 SUBMIT_DIAGNOSIS:<一行 JSON> 时交一份。
-// 不看输入里有没有工具说明：续接的会话只重发变了的规则，工具说明头一轮给过就不再带（ADR 0027 / 0028）
+// 不看输入里有没有工具说明：续接的会话只重发变了的规则，工具说明头一轮给过就不再带（ADR 0027 / 0028）。
+// 另有 UPDATE_BUG_CASE:<一行 JSON>：先记档案再交，和提示词要求的顺序一样
+const bugCase = /UPDATE_BUG_CASE:(\{.*\})/.exec(input)?.[1]
+if (bugCase) await panelCall('update_bug_case', JSON.parse(bugCase))
 const diagnosis = /SUBMIT_DIAGNOSIS:(\{.*\})/.exec(input)?.[1]
 if (diagnosis) await panelCall('submit_diagnosis', JSON.parse(diagnosis))
 let beganEdit = false

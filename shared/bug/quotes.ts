@@ -55,7 +55,7 @@ const short = (s: string, n = 120) => (s.length > n ? `${s.slice(0, n)}…` : s)
 /** 已证实的结论里不该出现的猜测词（设计稿 4.3）：只提醒，不拒收 */
 const VAGUE = ['可能', '应该是', '估计', '大概', '似乎', '也许', '或许']
 
-export type Resolved = { error: string; notes: string[] }
+export type Resolved = { errors: string[]; notes: string[] }
 
 /** 只有旧写法 codeRef 时换成一段 codeRefs（有宿主能取快照时才换，没快照的照旧走工作区现读） */
 function legacyRef(c: BugCase): CodeRef[] {
@@ -194,62 +194,74 @@ const acceptedBefore = (q: BugQuote, list: Diagnosis[]) =>
     ),
   )
 
-function resolveQuotes(
-  c: BugCase,
-  list: Diagnosis[],
-  messages: TaskMessage[],
-  notes: string[],
-  src?: BugSource,
-  carried = false,
-): string {
-  let outputs: string[] | undefined
-  for (const q of c.quotes) {
-    if (!q.id.trim()) return 'quotes 每一条都要写 id（Q1、Q2…），正文和证据链用编号引用。'
-    if (q.kind === 'note') continue
-    if (carried && acceptedBefore(q, list)) continue
-    if (q.kind === 'run') {
-      if (!q.text.trim()) return `${q.id} 是命令输出：text 原样复制实际跑出来的那几行。`
-      outputs ??= outputsOf(messages)
-      const want = norm(q.text)
-      if (!outputs.some((o) => o.includes(want)))
-        return `${q.id} 的原文在这个对话的命令输出里找不到：贴实际跑出来的那几行，不要改写；只是转述就改成 kind: note。`
-    } else if (q.file.trim()) {
-      const bad = resolveFileQuote(q, notes, src)
-      if (bad) return bad
-    } else {
-      const s = logSource(list, q.from, src)
-      if (!s)
-        return `${q.id}：${q.from ? `第 ${q.from} 份报告上` : '之前'}没有用户贴的日志。引用日志写 from（用户在第几份报告上贴的，报告 #n）和 start~end 行号。`
-      const lines = linesOf(s.text)
-      if (!q.start) {
-        // 只抄了原文：按第一行在日志里找位置
-        const first = norm(linesOf(q.text.trim())[0] ?? '')
-        const at = first ? lines.findIndex((l) => norm(l).includes(first)) : -1
-        if (at < 0)
-          return `${q.id} 写的原文在第 ${s.version} 份报告的日志里找不到：写 start~end 行号，或从日志里原样复制，不要删改。`
-        q.start = at + 1
-        q.end = at + linesOf(q.text.trim()).length
-      }
-      q.end = Math.max(q.start, q.end ?? q.start)
-      if (q.start > lines.length)
-        return `${q.id}：第 ${s.version} 份报告的日志只有 ${lines.length} 行，第 ${q.start} 行不存在。`
-      if (q.end - q.start + 1 > MAX_QUOTE_LINES) return `${q.id} 超过 ${MAX_QUOTE_LINES} 行：只引用说明问题的那几行。`
-      const cut = (a: number, b: number) => lines.slice(a - 1, Math.min(b, lines.length)).join('\n')
-      if (shiftQuote(q, cut(q.start, q.end), cut, notes)) q.end = Math.min(q.end!, lines.length)
-      const got = cut(q.start, q.end!)
-      if (q.text.trim() && !norm(got).includes(norm(q.text)))
-        return `${q.id} 写的原文和用户贴的日志第 ${q.start}~${q.end} 行对不上：从日志里原样复制，不要删改、不要用 … 截断（那几行是：${short(norm(got), 200)}）。`
-      q.text = got
-      q.from = s.version
-    }
-    const miss = q.highlight.find((h) => h.trim() && !q.text.includes(h))
-    if (miss)
-      return q.kind === 'log' && q.start
-        ? `${q.id} 的原文里没有「${short(miss, 40)}」（第 ${q.start}~${q.end} 行，附近 ${LOG_NEAR} 行里也找不到对得上的一段）：highlight 写原文里逐字出现的关键值；行号写整个文件的行号（sed -n 'a,bp' | rg -n 打出的是相对行号）。`
-        : `${q.id} 的原文里没有「${short(miss, 40)}」：highlight 写原文里逐字出现的关键值。`
-  }
-  return ''
+type QuoteCtx = {
+  list: Diagnosis[]
+  messages: TaskMessage[]
+  notes: string[]
+  src?: BugSource
+  /** quotes 这一轮没写、是档案里沿用的 */
+  carried: boolean
+  /** 这个对话里的命令输出：引用了 kind: run 才取一次 */
+  outputs?: string[]
 }
+
+/** 一条原文引用：命令输出、日志文件、用户贴的日志按来源取原文，对不上返回给 Agent 的话 */
+function resolveQuote(q: BugQuote, ctx: QuoteCtx): string {
+  const { list, notes, src } = ctx
+  if (!q.id.trim()) return 'quotes 每一条都要写 id（Q1、Q2…），正文和证据链用编号引用。'
+  if (q.kind === 'note') return ''
+  if (ctx.carried && acceptedBefore(q, list)) return ''
+  if (q.kind === 'run') {
+    if (!q.text.trim()) return `${q.id} 是命令输出：text 原样复制实际跑出来的那几行。`
+    ctx.outputs ??= outputsOf(ctx.messages)
+    const want = norm(q.text)
+    if (!ctx.outputs.some((o) => o.includes(want)))
+      return `${q.id} 的原文在这个对话的命令输出里找不到：贴实际跑出来的那几行，不要改写；只是转述就改成 kind: note。`
+  } else if (q.file.trim()) {
+    const bad = resolveFileQuote(q, notes, src)
+    if (bad) return bad
+  } else {
+    const s = logSource(list, q.from, src)
+    if (!s)
+      return `${q.id}：${q.from ? `第 ${q.from} 份报告上` : '之前'}没有用户贴的日志。引用日志写 from（用户在第几份报告上贴的，报告 #n）和 start~end 行号。`
+    const lines = linesOf(s.text)
+    if (!q.start) {
+      // 只抄了原文：按第一行在日志里找位置
+      const first = norm(linesOf(q.text.trim())[0] ?? '')
+      const at = first ? lines.findIndex((l) => norm(l).includes(first)) : -1
+      if (at < 0)
+        return `${q.id} 写的原文在第 ${s.version} 份报告的日志里找不到：写 start~end 行号，或从日志里原样复制，不要删改。`
+      q.start = at + 1
+      q.end = at + linesOf(q.text.trim()).length
+    }
+    q.end = Math.max(q.start, q.end ?? q.start)
+    if (q.start > lines.length)
+      return `${q.id}：第 ${s.version} 份报告的日志只有 ${lines.length} 行，第 ${q.start} 行不存在。`
+    if (q.end - q.start + 1 > MAX_QUOTE_LINES) return `${q.id} 超过 ${MAX_QUOTE_LINES} 行：只引用说明问题的那几行。`
+    const cut = (a: number, b: number) => lines.slice(a - 1, Math.min(b, lines.length)).join('\n')
+    if (shiftQuote(q, cut(q.start, q.end), cut, notes)) q.end = Math.min(q.end!, lines.length)
+    const got = cut(q.start, q.end!)
+    if (q.text.trim() && !norm(got).includes(norm(q.text)))
+      return `${q.id} 写的原文和用户贴的日志第 ${q.start}~${q.end} 行对不上：从日志里原样复制，不要删改、不要用 … 截断（那几行是：${short(norm(got), 200)}）。`
+    q.text = got
+    q.from = s.version
+  }
+  const miss = q.highlight.find((h) => h.trim() && !q.text.includes(h))
+  if (!miss) return ''
+  return q.kind === 'log' && q.start
+    ? `${q.id} 的原文里没有「${short(miss, 40)}」（第 ${q.start}~${q.end} 行，附近 ${LOG_NEAR} 行里也找不到对得上的一段）：highlight 写原文里逐字出现的关键值；行号写整个文件的行号（sed -n 'a,bp' | rg -n 打出的是相对行号）。`
+    : `${q.id} 的原文里没有「${short(miss, 40)}」：highlight 写原文里逐字出现的关键值。`
+}
+
+/** 同一组（codeRefs、quotes）里对不上的最多列几条：每条都带着现在的原文，全列会很长 */
+const MAX_LIST = 6
+const firstFew = (bad: string[], group: string) =>
+  bad.length > MAX_LIST
+    ? [
+        ...bad.slice(0, MAX_LIST),
+        `${group} 里另外还有 ${bad.length - MAX_LIST} 条也对不上：照上面的办法整组核对一遍再写。`,
+      ]
+    : bad
 
 /** 沿用的 codeRefs 没有快照、按现在的文件又对不上时补一句：不传不等于去掉 */
 const CARRIED_REF =
@@ -416,11 +428,13 @@ export function resolveSources(
     phase: string
     src?: BugSource
     now: string
-    /** 这次工具参数里写了的档案字段；没给时当全写了（单测、导入）。没写的是档案里沿用上一版的 */
+    /** 这一轮写了的档案字段（update_bug_case 记的、交报告时直接带的）；没给时当全写了（单测、导入）。没写的是沿用上一版的 */
     given?: ReadonlySet<string>
   },
 ): Resolved {
   const notes: string[] = []
+  // 对不上的全列出来，不碰到第一处就停：改一处退一次，几处就要来回好几轮
+  const errors: string[] = []
   const src = ctx.src
   const carried = (k: string) => !!ctx.given && !ctx.given.has(k)
   if (ctx.phase === 'fix' || ctx.phase === 'verify') {
@@ -433,26 +447,28 @@ export function resolveSources(
     // 实跑 2026-11-25：修完验证后再出第 2 版方案，修复删掉了临时日志、行号挪了 29 行，
     // 沿用的 C2 按现在的文件对不上，Agent 不传 codeRefs 也照样被退回，连退三次停下
     const keep = carried('codeRefs') && carried('codeRef')
-    for (const r of c.codeRefs) {
-      if (keep && r.snapshot) continue
-      const bad = resolveRef(r, src, notes, ctx.now)
-      if (bad) return { error: keep ? `${bad}${CARRIED_REF}` : bad, notes }
-    }
+    const bad = c.codeRefs.map((r) => (keep && r.snapshot ? '' : resolveRef(r, src, notes, ctx.now))).filter(Boolean)
+    // 沿用的那句说一遍就够：它说的是整组
+    errors.push(...firstFew(bad, 'codeRefs').map((x, i, all) => (keep && i === all.length - 1 ? x + CARRIED_REF : x)))
   } else for (const r of c.codeRefs) r.snapshot = undefined
   // 沿用的日志引用同理：早先某一版里原样交过（已核对）的不再按现在的日志文件重核（日志会轮转、被覆盖）
-  const q = resolveQuotes(c, ctx.list, ctx.messages, notes, src, carried('quotes'))
-  if (q) return { error: q, notes }
+  const qctx: QuoteCtx = { list: ctx.list, messages: ctx.messages, notes, src, carried: carried('quotes') }
+  const badQuotes = c.quotes.map((q) => resolveQuote(q, qctx)).filter(Boolean)
+  errors.push(...firstFew(badQuotes, 'quotes'))
   const refs = refsProblem(c)
-  if (refs) return { error: refs + carriedRefsHint(c, carried), notes }
-  // 自证（ADR 0092）：引用的原文上面已核对过，这里核关键值、取测试报告的结论和环境
-  const self = resolveSelfChecks(c, { list: ctx.list, messages: ctx.messages, carried: carried('selfChecks') }, notes)
-  if (self) return { error: self, notes }
+  if (refs) errors.push(refs + carriedRefsHint(c, carried))
+  // 自证（ADR 0092）：核关键值、取测试报告的结论和环境。原文自己就没核过时不查：查出来的都是它连带的
+  const self =
+    !badQuotes.length &&
+    resolveSelfChecks(c, { list: ctx.list, messages: ctx.messages, carried: carried('selfChecks') }, notes)
+  if (self) errors.push(self)
+  if (errors.length) return { errors, notes }
   if (c.attribution) {
     c.attribution.diff = (src && attributionDiff(c, src)) || undefined
     verifyAuthor(c.attribution, src)
   }
   notes.push(...reminders(c, ctx.phase))
-  return { error: '', notes }
+  return { errors, notes }
 }
 
 /** 日志计划的一处在用户贴的日志里出现了几次、第一次在哪一行（设计稿 3.2 的命中表） */

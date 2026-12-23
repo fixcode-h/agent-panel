@@ -3,7 +3,7 @@ import test from 'node:test'
 import { setLang } from '../i18n.ts'
 import { Diagnosis } from './diagnosis-schema.ts'
 import { diagnosisCard, gistOf } from './diagnosis-card.ts'
-import { gistProblem } from './diagnosis.ts'
+import { gistProblem } from './report-check.ts'
 import { diagnosisMarkdown, diagnosisView } from './diagnosis-md.ts'
 
 /** 诊断报告按步骤排（用户 2026-11-07 确认的设计稿「诊断报告各步骤内容」）：决策卡、这一步要审的、收起的依据和背景 */

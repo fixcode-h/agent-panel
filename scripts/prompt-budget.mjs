@@ -5,8 +5,11 @@
  * 做法照 structure-caps.json：只许变短。变长了 lint 失败——先想想能不能把新规则做成情境规则（shared/hooks/situational.ts），
  * 到用的那一刻再推；确实要加，用 --update --grow 放宽，并在提交说明里写明为什么。
  *
+ * 另外打印各身份（父对话、子对话、子任务、节点、Chat）直接列出的面板工具定义占多少 token：它们和提示词一样每次请求都在
+ * 上下文里。只打印不拦——工具说明不设字数上限（用户 2026-11-30，ADR 0067），列出来是为了看得见谁占得多、有没有重复。
+ *
  * 用法：
- *   node scripts/prompt-budget.mjs            # 打印每种情况的字数、token 和基线
+ *   node scripts/prompt-budget.mjs            # 打印每种情况的字数、token 和基线，以及各身份的工具定义
  *   node scripts/prompt-budget.mjs --check    # 有超出基线的（或基线里没有的新情况）就失败（npm run lint 跑这个）
  *   node scripts/prompt-budget.mjs --update   # 变短的收紧基线，新情况加进去；变长的不放宽
  *   node scripts/prompt-budget.mjs --update --grow   # 连变长的也按现在的写进基线（提交说明里写原因）
@@ -49,6 +52,17 @@ if (!args.includes('--check')) {
   for (const c of cases)
     console.log(
       `${String(c.chars).padStart(6)} 字 ${String(c.tokens).padStart(6)} tok  / ${String(base[c.id] ?? '-').padStart(6)}  ${c.id}`,
+    )
+  // 只在手动看的时候取：lint 跑的 --check 不拦它，也就不用加载整张工具注册表
+  const { panelToolCosts } = await tsImport('../server/mcp-catalog/panel.ts', import.meta.url)
+  const who = { parent: '父对话', child: '子对话', helper: '子任务', node: '工作流节点', chat: 'Chat 对话' }
+  console.log('\n各身份的工具定义（能力全开时直接列出的面板工具；真实对话是它的子集，收进 more_tools 的不算）')
+  for (const a of panelToolCosts())
+    console.log(
+      `${String(a.tokens).padStart(6)} tok ${String(a.tools.length).padStart(3)} 个  ${who[a.kind]}：${a.tools
+        .slice(0, 6)
+        .map((x) => `${x.name} ${x.tokens}`)
+        .join('、')}${a.tools.length > 6 ? '……' : ''}`,
     )
 }
 for (const c of over)

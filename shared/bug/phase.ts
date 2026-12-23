@@ -300,7 +300,7 @@ ${notesList(d.notes) || '（没有逐条标注，见整体意见）'}${ask}
 - 说得不对：代码不改，answers 写 stance: disagree，用事实反驳：引用代码行、测试输出、日志原文或文档，说清为什么现在这样是对的，不只说「没问题」。
 - 只是没看明白：answers 写 stance: explained 解释清楚。
 - 补充信息：对照改动重新判断，answers 写 stance: used，说明用在哪、要不要因此改代码。
-处理完重新交 phase: fix（面板记成第 ${v} 版的小版本）：changes 按现在的代码写每个改了的文件改了什么、为什么，面板会重新取 diff。用户确认修复之前不做验证、不收尾。`
+处理完重新交 phase: fix（面板记成第 ${v} 版的小版本）：改了代码的先用 update_bug_case 把 changes 按现在的代码重记（每个改了的文件改了什么、为什么），面板会重新取 diff。用户确认修复之前不做验证、不收尾。`
   if (d.status === 'questioned' && d.intent === 'reject') {
     const back =
       phase === 'cause'
@@ -311,7 +311,7 @@ ${notesList(d.notes) || '（没有逐条标注，见整体意见）'}${ask}
     return `${back}
 ${notesList(d.notes) || '（没有逐条标注，见整体意见）'}${ask}
 
-answers 按编号逐条回应用户的标注（查了什么、结论、补了什么证据或改了哪一节；补充信息写 stance: used，说明用在哪、对结论有没有影响）。只处理被问到的几条，别的小节照抄上一版，不要整份重写。`
+answers 按编号逐条回应用户的标注（查了什么、结论、补了什么证据或改了哪一节；补充信息写 stance: used，说明用在哪、对结论有没有影响）。只处理被问到的几条：改了的小节用 update_bug_case 记，别的档案里都留着，不用重写。`
   }
   // 提问、补充（用户 2026-11-13 定）：用户没有否定结论，要它据此重新出一版给用户再评估
   if (d.status === 'questioned')
@@ -322,15 +322,15 @@ ${notesList(d.notes) || '（没有逐条标注，见整体意见）'}${ask}
 - 改方案：按意见改，或说明为什么不改。
 - 补充信息：当成新证据，对照现在的结论重新评估：不影响结论写清为什么；影响了就按新证据改。
 - 结论不变（或只是补全）：再交同一阶段 phase: ${phase}，面板记成第 ${v} 版的小版本（${v}.1、${v}.2…）；补充推翻了结论（根因不成立、方案要换）：回到更早的阶段交，面板记成第 ${v + 1} 版。${backHint(phase, v)}
-answers 按编号逐条回应每一条标注（补充信息写 stance: used，说明用在哪一节、对结论有没有影响），whatChanged 写这一版改了哪几节。只处理被问到的几条，别的小节照抄上一版，不要整份重写。`
+answers 按编号逐条回应每一条标注（补充信息写 stance: used，说明用在哪一节、对结论有没有影响），whatChanged 写这一版改了哪几节。只处理被问到的几条：改了的小节用 update_bug_case 记，别的档案里都留着，不用重写。`
   if (d.status === 'answered') {
     if (phase === 'verify')
       return `用户按第 ${v} 版的验证步骤复现了，给了结果。只分析这一段日志，对照「看到什么算修好了」：
 - 没问题：用 update_bug_case 的 result 记下验证结果，${CLEANUP}然后请父对话收尾（submit_merge）。
 - 还有问题：不在这次修法上接着改，把修法和失败证据写进「已排除」，回到论证交 phase: evidence，或重新出方案交 phase: plan（面板记成第 ${v + 1} 版）。${overall}${logs}${files}`
     return `用户按第 ${v} 版的日志计划复现了，给了日志。只分析这一段（不混进以前的日志），对照「每种结果说明什么」更新假设表：
-- 证据链三环齐了、根因证实：交 phase: cause（confirmed: true），写清证据链和每条现象怎么解释。
-- 还没定论：再交一轮 phase: evidence（还是第 ${v} 版）。next 写清这一轮的日志看到了什么、为什么没能定论（路标停在哪一跳、哪些假设排除了）、新假设从哪来；把假设表更新全，再按「论证的日志一次加够」把这条新路径上的分叉和路标一次补齐，不只补一两处。上一轮的临时日志先留着，最后一起删。${overall}${logs}${files}`
+- 证据链三环齐了、根因证实：用 update_bug_case 一次记全根因要的字段（confirmed: true、证据链、每条现象怎么解释、引入点、评级），再交 phase: cause。
+- 还没定论：再交一轮 phase: evidence（还是第 ${v} 版）。next 写清这一轮的日志看到了什么、为什么没能定论（路标停在哪一跳、哪些假设排除了）、新假设从哪来；把假设表更新全，再按「论证的日志一次加够」把这条新路径上的分叉和路标一次补齐，不只补一两处（logPlan、collect 每一轮都重新记）。上一轮的临时日志先留着，最后一起删。${overall}${logs}${files}`
   }
   // approved
   if (phase === 'evidence')
@@ -344,12 +344,12 @@ answers 按编号逐条回应每一条标注（补充信息写 stance: used，�
 - ${CLEANUP}
 - 然后请父对话收尾（submit_merge），tests 写「不用改代码，没有要跑的测试」。${notes}${overall}`
   if (phase === 'cause')
-    return `用户同意了第 ${v} 版的根因。现在设计修复方案，交 phase: plan：影响面、至少两个有实质区别的修法和五项比较、选定和理由、要改的文件、验证计划；模块已有日志体系的，修改处要留哪些正式日志也写进方案。用户确认之前不改文件。${notes}${overall}`
+    return `用户同意了第 ${v} 版的根因。现在设计修复方案，用 update_bug_case 记全再交 phase: plan：影响面、至少两个有实质区别的修法和五项比较、选定和理由、要改的文件、验证计划；模块已有日志体系的，修改处要留哪些正式日志也写进方案。用户确认之前不改文件。${notes}${overall}`
   if (phase === 'plan')
     return `用户确认了第 ${v} 版的修复方案，按它修：
 - 先写改前失败的测试（没法自动化的写成可重复的手工步骤），再按方案改。
 - 只改方案里的文件：${d.files.map((f) => `\`${f}\``).join('、') || '（见方案）'}（补测试、回写文档、翻译不算）。要改别的文件，先重新交 phase: plan 写明为什么（换掉确认过的方案，面板记成第 ${v + 1} 版），等用户确认。
-- 修完交 phase: fix 请用户看代码：changes 一个文件一项（含测试），what 写改了什么、why 写为什么这么改（这处改动怎么解决根因、为什么这样写），面板会取实际 diff 和它对上给用户看。用户确认修复之后才做验证。
+- 修完先用 update_bug_case 把 changes 改记成实际改了的（一个文件一项，含测试），再交 phase: fix 请用户看代码：what 写改了什么、why 写为什么这么改（这处改动怎么解决根因、为什么这样写），面板会取实际 diff 和它对上给用户看。用户确认修复之后才做验证。
 - 能在现场自己验证的（编辑器、PIE 里观察或跑测试脚本、单测），自己验，每一条用 update_bug_case 的 selfChecks 记下（method 写真实流程 flow / 构造故障 inject / 直接调接口 direct / 测试脚本 script，refs 引用 quotes 里那次输出的原文）。有测试脚本的：改代码之前先跑一次（期望失败，verdict: red），修完再跑（verdict: green）。改前红、改后绿的脚本自证加上影响面都有验证记录，用户确认修复就同时算验证通过。
 - 复现用例能自动跑的：交 fix 之前先用 update_bug_case 的 result 记下 commands（能在项目根直接跑的命令原文，你在这个对话里跑过、改后通过的那几条）、reproBefore / reproAfter、regressionTests。面板在这一轮结束后把 commands 在改前的代码和现在的代码上各跑一次；改前失败、改后通过的，用户确认修复就同时算验证通过，不用再单独交验证。
 - 改完自测不过：不要在这次修法上接着改，把修法和失败证据写进「已排除」，回到论证重新交报告。${notes}${overall}`
@@ -362,7 +362,7 @@ answers 按编号逐条回应每一条标注（补充信息写 stance: used，�
     const gaps = gapsText(d)
     return `用户确认了第 ${v} 版的修复，现在验证：
 - 先补齐你自己能补的：跑回归测试（确认改前失败、改后通过）和方案里影响面逐条的验证，用 update_bug_case 的 result 记下（regressionTests、impactChecks、reproBefore / reproAfter；能直接跑的回归测试命令写进 commands，面板会复核）；能在现场亲手验的（编辑器、PIE、测试脚本）记进 selfChecks。${gaps ? `面板算出的还没验到：${gaps}。` : ''}
-- 剩下只有用户能补的缺口再交 phase: verify：collect 只写缺口要用户做的（怎么到那里、做哪几步、看到什么算修好了），已经验过的不要再请用户复现；要用户先把环境准备好（进到玩法点、开 PIE）可以用 request_user_action（collect.kind: confirm，写上 until 让面板判断到没到）请他，到了再自己验。
+- 剩下只有用户能补的缺口再交 phase: verify：先用 update_bug_case 重新记 collect，collect 只写缺口要用户做的（怎么到那里、做哪几步、看到什么算修好了），已经验过的不要再请用户复现；要用户先把环境准备好（进到玩法点、开 PIE）可以用 request_user_action（collect.kind: confirm，写上 until 让面板判断到没到）请他，到了再自己验。
 - 验证时发现还要改代码：改好后重新交 phase: fix 请用户再看一次，不直接交验证；验证不过、修法本身不对：把修法和失败证据写进「已排除」，回到论证或重新出方案（面板记成第 ${v + 1} 版）。${notes}${overall}`
   }
   const gaps = gapsText(d)

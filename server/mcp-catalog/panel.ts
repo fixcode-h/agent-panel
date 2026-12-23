@@ -3,6 +3,7 @@
  * 工具定义、给不给的条件都取注册表里同一份（server/panel-tools/registry.ts），说明按声明拼好（./guides.ts），
  * 所以这里列出的就是 Agent 拿到的原文。
  */
+import { estimateTokens } from '../../shared/mcp-catalog/cost.ts'
 import { describeTool, paramsOf } from '../../shared/mcp-catalog/describe.ts'
 import {
   APP_ATTACH,
@@ -27,6 +28,7 @@ import { appActions } from '../app-actions/index.ts'
 import { groupOf, type AppAction } from '../app-actions/registry.ts'
 import { PANEL_TOOLS } from '../panel-tools/registry.ts'
 import { AUDIENCE_REPS, EXTRA_AUDIENCE } from './audiences.ts'
+import { withPanelGuides } from './guides.ts'
 
 type Def = { name: string; title?: string; description: string; inputSchema: unknown }
 
@@ -53,6 +55,22 @@ function toolsFor(kind: Audience): Def[] {
   const o = AUDIENCE_REPS[kind]
   const reg = PANEL_TOOLS.filter((x) => x.def && x.when(o)).map((x) => x.def!(o))
   return [...EXTRA.filter((x) => EXTRA_AUDIENCE[x.name]?.includes(kind)), ...reg]
+}
+
+/**
+ * 每类对话直接列出的面板工具，定义（名字、补了使用时机的说明、参数 schema 的 JSON）各占多少 token，从大到小；
+ * 收进 more_tools 的不算。scripts/prompt-budget.mjs 打印它：工具定义每次请求都在上下文里，和提示词一样要看得见
+ */
+export function panelToolCosts(): { kind: Audience; tokens: number; tools: { name: string; tokens: number }[] }[] {
+  return AUDIENCES.map((kind) => {
+    const tools = splitDeferred(withPanelGuides(toolsFor(kind)))
+      .listed.map(({ name, description, inputSchema }) => ({
+        name,
+        tokens: estimateTokens(JSON.stringify({ name, description, inputSchema })),
+      }))
+      .sort((a, b) => b.tokens - a.tokens)
+    return { kind, tokens: tools.reduce((n, x) => n + x.tokens, 0), tools }
+  })
 }
 
 /** agent-panel 服务：每个工具一行，同名的几份（request_build 父对话、子对话两份）合成一行 */
