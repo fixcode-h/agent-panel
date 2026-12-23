@@ -24,6 +24,8 @@ const FLAT_DIRS = ['server', 'shared', 'web/src/lib']
 const LIVE_RE =
   /\.(?:working|cliAlive|awaitingUser|prewarming|childrenWorking|childrenCli|childrenNeeds)\b|\btask\??\.status\s*[!=]==/g
 const GIT_RE = /\(\s*'git'\s*,/g
+/** 把整份任务交给对话记录写回（server/tasks/store-write.ts 的 update）；计划任务的 store 是另一种存储，不算 */
+const TASK_WRITE_RE = /\bstore\s*\.update\(/g
 /** 模块顶层的可变状态：let，或者 const x = new Map / Set / WeakMap / WeakSet */
 const STATE_RE = /^(?:export )?(?:let |const [\w$]+(?:\s*:[^=]+)?\s*=\s*new (?:Map|Set|WeakMap|WeakSet)\b)/
 
@@ -70,6 +72,7 @@ export function measure(root) {
     orchInlineTools: 0,
     hostMembers: {},
     gitCalls: {},
+    taskWrites: {},
     moduleState: {},
     uiLiveFields: {},
     intervals: {},
@@ -117,6 +120,12 @@ export function measure(root) {
       if (n) m.gitCalls[f] = n
     }
 
+    // 改对话记录只提交要改的字段（store.edit）：拿着旧的一份整份写回，会把等的时候别人改的盖掉
+    if (f.startsWith('server/') && !f.startsWith('server/schedules/')) {
+      const n = (code.match(TASK_WRITE_RE) ?? []).length
+      if (n) m.taskWrites[f] = n
+    }
+
     // 模块级可变状态：顶层的 let、new Map / Set；写明「模块状态：缓存 / 运行时」的不算
     if (/^(shared|server)\//.test(f)) {
       let n = 0
@@ -161,6 +170,8 @@ export function measure(root) {
 const CAPPED_MAPS = {
   gitCalls: (f, n, cap) =>
     `${f}：直接调 git ${n} 处（基线 ${cap}）。git 只经 server/exec/git.ts 调（固定带 core.quotepath=off、windowsHide、超时），缺的操作加进那个文件`,
+  taskWrites: (f, n, cap) =>
+    `${f}：把整份任务交给 store.update 写回 ${n} 处（基线 ${cap}）。改用 store.edit(id, (task) => ({ 要改的字段 }))：回调拿到的一定是现在的那份、当场改完，等的时候别人改的名、置顶、说的话不会被盖掉；不看现在的值就直接给字段 store.edit(id, { 字段 })（docs/lessons/task-record.md）`,
   moduleState: (f, n, cap) =>
     `${f}：顶层可变状态 ${n} 个（基线 ${cap}）。运行时状态收进注入的对象；确实要放在模块顶层时，在那一行或上一行写「// 模块状态：缓存，丢了没事」或「// 模块状态：运行时，<谁负责、重启后怎么办>」`,
   uiLiveFields: (f, n, cap) =>
