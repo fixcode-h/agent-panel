@@ -68,10 +68,12 @@ test('撤回：被撤掉那段对话里点的授权去掉，之前点的和父�
   )
 })
 
-test('子对话继承：带放行着的规则并标成父对话带来的，推送授权和记成拒绝的不带', () => {
+test('子对话继承：带放行着的规则并标成父对话带来的，推送授权、父对话自己「停在半路不催」和记成拒绝的不带', () => {
   const t = task()
   addGrant(t, 'command:p4 describe')
   addGrant(t, PUSH_RULE)
+  addGrant(t, 'gate:keep-going')
+  addGrant(t, 'gate:doc-guard', { denied: true })
   const child = { grants: inheritedGrants(t, '2026-02-01T00:00:00.000Z') }
   assert.deepEqual(child.grants.rules, [
     { rule: 'command:p4 describe', at: '2026-02-01T00:00:00.000Z', from: 'parent' },

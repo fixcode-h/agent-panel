@@ -16,7 +16,7 @@ import type { TasksScope } from '../scope.ts'
 import { letterResult } from '../../../shared/children/letter.ts'
 import { childSummaryCards } from '../../../shared/summary/card.ts'
 import { readTask } from '../read.ts'
-import { stopFree } from '../../hooks/keep-going.ts'
+import { blockedSinceRelease, stopFree } from '../../hooks/keep-going.ts'
 import type { ChildrenCtx } from './context.ts'
 import { childCountsOf } from './count.ts'
 
@@ -94,8 +94,12 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   if (r.state === 'stopped' && tk.stopReason === 'replaced') return
   // 还没开始、在等前置子对话合回：父对话派它时就知道，不报「已中断」
   if (r.state === 'stopped' && tk.stopReason === 'after') return
-  // 只剩合回却没请收尾：每停一次都要让父对话知道（带第几次），不能按「状态没变」吞掉，见 nextMergeStall
-  const mergeOnly = r.state === 'unfinished' && !openWork(tk).length
+  // 停在没做完的地方是用户放行的（或关掉了「没做完不收尾」）：信里说清，父对话别替用户又把它推起来
+  const free = r.state === 'unfinished' ? await stopFree(tk) : ''
+  const released = free === 'override' && !blockedSinceRelease(tk)
+  // 只剩合回却没请收尾：每停一次都要让父对话知道（带第几次），不能按「状态没变」吞掉，见 nextMergeStall。
+  // 用户放行停下的不算次数、只报一次：算进去的话，放行到头以后它真不请收尾，次数已经用完、父对话收不到
+  const mergeOnly = r.state === 'unfinished' && !released && !openWork(tk).length
   let stall: MergeStall | undefined
   if (mergeOnly) {
     const plan = activePlan(tk)
@@ -108,7 +112,8 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
     // 报满了：父对话已经被告知最后一次、按那封信去问用户了，不再叫起它来回催
     if (stall.n > MERGE_STALL_REPORTS) return
   } else mergeStalls.delete(childId)
-  const key = reportKey(tk, r.state) + (stall ? `|${stall.n}` : '')
+  // 用户放行停下的和它自己停住的是两个结论：进度没变也要各报一次，不然放行到头以后真卡住了父对话不知道
+  const key = reportKey(tk, r.state) + (stall ? `|${stall.n}` : '') + (released ? '|released' : '')
   if (reportedState.get(childId) === key) return
   reportedState.set(childId, key)
   // 先取最新的回复：task.summary 要等整次执行收尾才更新，这一轮刚报完成（进程还在、或保活等下一句）时
@@ -131,10 +136,8 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   const stops = stall ? stall.n + (sc.mergeNudged.has(tk.id) ? 1 : 0) : 0
   // 面板提醒不限次数（2026-11-05）：停在这里是它说了卡住、或者连着几次提醒都没动手（空转保护）
   const stuck = sc.stuckAfterNudge(tk)
-  // 停在没做完的地方是用户放行的（或关掉了「没做完不收尾」）：信里说清，父对话别替用户又把它推起来
-  const free = r.state === 'unfinished' ? await stopFree(tk) : ''
   const next = reportNextText(
-    free === 'override'
+    released
       ? { kind: 'user-released' }
       : mergeOnly
         ? {
@@ -184,7 +187,7 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
     await sc.peerOf(tk, 'child', 'report', r.why, r.state === 'failed'),
     undefined,
     // 只有没做完停住的要叫起父对话；失败、中断的重试提示照旧放进收件箱，用户放行它停的也只放收件箱
-    !!next && r.state === 'unfinished' && free !== 'override',
+    !!next && r.state === 'unfinished' && !released,
     cards,
   )
   // 并进去的阶段汇报、用户的原话已经交出去了，下一封不再重复带。

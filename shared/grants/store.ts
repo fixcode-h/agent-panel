@@ -7,11 +7,18 @@
 import { ruleParts } from '../allow-rules.ts'
 import type { GrantRule, Task } from '../schema.ts'
 import { spokeSince } from '../tasks/own-words.ts'
+import { gateRule } from './kinds.ts'
 
 type GrantTask = Partial<Pick<Task, 'grants'>>
 
 /** 推送授权的规则键：整个对话算一类，回答允许、拒绝都记（拒绝的带 denied） */
 export const PUSH_RULE = 'push:remote'
+
+/** 放行「没做完不收尾」勾了「本对话不再询问」的规则键（server/hooks/keep-going.ts） */
+export const STOP_RULE = gateRule('keep-going')
+
+/** 说的只是这一个对话的规则：开子对话时不带过去 */
+const OWN_RULES = new Set([PUSH_RULE, STOP_RULE]) // 模块状态：常量，加载后不改
 
 const list = (task: GrantTask): GrantRule[] => task.grants?.rules ?? []
 
@@ -108,11 +115,12 @@ export const grantsBefore = (task: GrantTask, cutAt: string): Task['grants'] => 
 
 /**
  * 开子对话时带过去的授权（用户 2026-12-18：子对话继承父对话放行过的规则）：父对话当时放行着的规则复制一份、标成 from parent，
- * 子对话里能看到、能单独撤。推送授权不带（子对话不碰远端），记成拒绝的也不带
+ * 子对话里能看到、能单独撤。推送授权不带（子对话不碰远端），记成拒绝的也不带。
+ * 「停在半路不催」也不带：说的是父对话自己，带过去以后子对话做到一半就停、父对话也不会被叫醒，两边一起停住
  */
 export const inheritedGrants = (parent: GrantTask, at = new Date().toISOString()): Task['grants'] => ({
   rules: list(parent)
-    .filter((g) => !g.denied && g.rule !== PUSH_RULE)
+    .filter((g) => !g.denied && !OWN_RULES.has(g.rule))
     .map((g) => ({ rule: g.rule, at, from: 'parent' as const })),
 })
 

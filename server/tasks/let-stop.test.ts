@@ -124,6 +124,20 @@ test('放行「这一次」：管到用户自己下一次发话；父对话来�
   tk.messages.push({ id: 'x1', role: 'user', peer: letter, tools: [], text: '再改一处', at: later })
   tk.messages.push({ id: 'x2', role: 'system', panel: 'background', tools: [], text: '命令跑完了', at: later })
   assert.equal(stopReleased(tk as never), true, '父对话的 AI、后台结果不是用户发话')
+  // 父对话转述时附了用户原话（send_to_conversation 的 quote）：用户在父对话里叫它接着做，就是发过话了；附的是放行之前说的不算
+  const quoted = (when: string) => [
+    ...tk.messages,
+    {
+      id: 'q',
+      role: 'user',
+      tools: [],
+      text: '接着做',
+      at: later,
+      peer: { ...letter, said: [{ id: 'w', at: when, text: '接着做' }] },
+    },
+  ]
+  assert.equal(stopReleased({ ...tk, messages: quoted('2026-12-01T12:00:00.000Z') } as never), true)
+  assert.equal(stopReleased({ ...tk, messages: quoted(later) } as never), false)
   // 授权卡上记别的规则不能把放行冲掉
   addGrant(tk as never, 'cmd:git status')
   assert.equal(stopReleased(tk as never), true)
@@ -211,6 +225,23 @@ test('放行以后另外三条提醒也不推：没列计划的收尾自检、�
   assert.equal(xc.letters.length, 1)
   assert.equal(xc.letters[0].wake, false)
   assert.match(xc.letters[0].text, /用户知道它没做完，在它的对话里点了放行/)
+  // 后台结果又开了几轮、每轮都停在这里：同一个结论只报一次，也不占「催合回」的次数
+  for (const i of [1, 2, 3, 4]) {
+    c.turnDoneAt = `2026-12-01T00:0${i}:00.000Z`
+    await xc.end()
+  }
+  assert.equal(xc.letters.length, 1)
+  xc.sc.mergeNudged.add(c.id)
+  await new Promise((r) => setTimeout(r, 5))
+  say(c)
+  await new Promise((r) => setTimeout(r, 10))
+  await xc.end()
+  assert.match(
+    xc.letters[1].text,
+    /这是它第 2 次停在这里没请收尾/,
+    '用户发话以后它真的不请收尾：照常从头数、告诉父对话',
+  )
+  assert.equal(xc.letters[1].wake, true)
 })
 
 test('子对话做到一半被放行停下：父对话收到说明但不被叫醒；关掉开关的照常叫醒父对话，信里不说「提醒过它」', async () => {
@@ -236,6 +267,34 @@ test('子对话做到一半被放行停下：父对话收到说明但不被叫�
   assert.match(xb.letters[0].text, /用户在设置里关掉了「没做完不收尾」，面板没有催它/)
   assert.doesNotMatch(xb.letters[0].text, /提醒过它/)
 })
+
+for (const how of ['这一次', '本对话不再询问'] as const)
+  test(`放行（${how}）停下以后又开了一轮，它自己说了卡住：照常当卡住告诉父对话并叫醒，不说成用户放行的`, async () => {
+    const tk = conv({ parentTaskId: 'top' })
+    const x = setup(tk)
+    if (how === '这一次') releaseStop(tk as never)
+    else addGrant(tk as never, 'gate:keep-going')
+    // 放行的那一轮里交代卡住：用户看着它停的，仍按放行说
+    tk.turnEnds = [{ outcome: 'blocked', need: '先停在这里', at: new Date().toISOString() }]
+    await x.end()
+    assert.deepEqual(
+      x.letters.map((l) => l.wake),
+      [false],
+    )
+    // 之后父对话又交代了一件事，进度没变，它缺东西做不下去
+    const next = (ms: number) => new Date(Date.now() + ms).toISOString()
+    const peer = { rel: 'parent', kind: 'task', id: 'top', title: '' }
+    tk.messages.push({ id: 'p1', role: 'user', peer, tools: [], text: '换个写法再试', at: next(5) })
+    tk.turnEnds.push({ outcome: 'blocked', need: '缺测试账号', at: next(10) })
+    await x.end()
+    assert.deepEqual(x.sent, [], '放行还管用：不推它')
+    assert.deepEqual(
+      x.letters.map((l) => l.wake),
+      [false, true],
+    )
+    assert.match(x.letters[1].text, /它说了卡住/)
+    assert.doesNotMatch(x.letters[1].text, /点了放行/)
+  })
 
 test('结束前钩子这一轮已经为同一个进度拦过、它还是停了：不另开一轮推，留警告；进度变了、来了新输入照推', async () => {
   const tk = conv({ parentTaskId: 'top' })
