@@ -28,7 +28,7 @@ export function wrapRequestLetter(l: WrapRequestLetter): string {
 ${wt ? `它在独立分支 ${wt.branch} 里的验证` : '它和你共用目录（改动已经在你的目录里，没有分支要合），它的验证'}：${l.tests}${l.noBuild ? `\n合回后不用编译：${l.noBuild}` : ''}${l.note ? `\n它的说明：${l.note}` : ''}${l.triage ? `\n它对评审意见的处置（评审只出意见，采不采纳是它核实后定的；驳回或留作已知问题的理由站不住时打回给它）：\n${l.triage}\n` : ''}${l.fixBrief ? `\n${l.fixBrief}` : ''}${l.record ? `\n这是用户报的 Bug。收下它（finish_child）之后：${BUG_RECORD_ASK}下面是 Bug 记录的草稿（用户同意写时派「文档」原样附上，不用它再从对话里摘）：\n${l.record}` : ''}${l.bypass ? `\n⚠️ 它这次的收尾用了**显式放行**：评审门禁被绕过，记录如下（谁、什么时候、为什么、原本拦住什么）——用户要求带着这个问题先合并，你如果觉得理由站不住，打回给它或者直接问用户：\n${l.bypass}\n` : ''}
 ${
   wt
-    ? `请你收尾：调用 finish_child（id ${l.id}），面板把它的分支合回「${wt.baseBranch || '你所在的分支'}」、把它计划里的收尾步骤标完成、结束它并删除独立分支和分支。`
+    ? `请你收尾：调用 finish_child（id ${l.id}），面板把它的分支合回「${wt.baseBranch || '你所在的分支'}」、把它计划里的收尾步骤标完成、结束它并删除独立目录和分支。`
     : `请你验收：核对它的验证和改动，没问题就调用 finish_child（id ${l.id}），面板把它计划里的收尾步骤标完成、结束它。`
 }验证不够、你看出问题时不要收，用 send_to_conversation 把要补的交回给它。`
 }
