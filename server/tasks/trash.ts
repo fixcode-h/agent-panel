@@ -52,7 +52,7 @@ export function createTrash(s: TasksScope) {
     forgetNotes(tk.id)
     // 等后台命令的进程真正退出：进程还占着目录时，过期清理在 Windows 上删不掉
     await s.endBackground(tk.id)
-    await s.store.updateMeta(tk.id, { deletedAt: new Date().toISOString() })
+    await s.store.edit(tk.id, { deletedAt: new Date().toISOString() })
     // 认领跟着放：从回收站恢复不补，它下一轮结束时按改过的文件自然记回去
     forgetClaims(s.claims, tk)
   }
@@ -95,13 +95,13 @@ export function createTrash(s: TasksScope) {
     const cleared = task.worktree?.state === 'active' && !existsSync(task.worktree.path)
     // 父对话恢复时，跟着它一起进回收站的子对话也一起回来
     const kids = (await s.store.list()).filter((x) => x.parentTaskId === id && taskDeleted(x))
-    await s.store.updateMeta(id, {
+    await s.store.edit(id, {
       deletedAt: undefined,
       // 停下来的原因留成「删除时结束」：它确实是删除时结束的，比「已暂停 / 归档时结束」准确
       stopReason: 'delete' as const,
       ...(cleared ? { worktree: null } : {}),
     })
-    for (const k of kids) await s.store.updateMeta(k.id, { deletedAt: undefined })
+    for (const k of kids) await s.store.edit(k.id, { deletedAt: undefined })
     return c.json({ worktreeCleared: cleared })
   })
 
@@ -109,7 +109,7 @@ export function createTrash(s: TasksScope) {
   async function restoreTasks(ids: string[]) {
     for (const id of ids) {
       const tk = await s.store.peek(id)
-      if (tk && taskDeleted(tk)) await s.store.updateMeta(id, { deletedAt: undefined, stopReason: 'delete' as const })
+      if (tk && taskDeleted(tk)) await s.store.edit(id, { deletedAt: undefined, stopReason: 'delete' as const })
     }
   }
 

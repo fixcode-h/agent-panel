@@ -22,7 +22,7 @@ import { t } from '../../shared/i18n.ts'
 import { settleWait, waitNote } from '../../shared/plan/index.ts'
 import type { TasksScope } from './scope.ts'
 import { forwardBuildResult } from './build-results.ts'
-import { readTask } from './read.ts'
+import { freshTask, readTask } from './read.ts'
 import { createPendingRegistry } from '../pending/registry.ts'
 import { createPendingWaits } from '../pending/waits.ts'
 import { stopPluginJobs } from '../plugins/plugin-tasks.ts'
@@ -93,8 +93,8 @@ export function createJobs(sc: TasksScope) {
           })
         )
           return
-        const tk = await readTask(sc, job.taskId)
-        if (!tk || tk.archived) {
+        const found = await readTask(sc, job.taskId)
+        if (!found || found.archived) {
           log.warn('background', '后台命令跑完了，但发起的对话已经不在或已归档，结果没有推回', {
             task: job.taskId,
             job: job.id,
@@ -107,6 +107,8 @@ export function createJobs(sc: TasksScope) {
           .catch((e) =>
             log.warn('task', '记测试步骤耗时失败', { task: job.taskId, job: job.id, error: (e as Error).message }),
           )
+        // 记耗时要写盘：等的时候那一轮可能被放弃（换了一份），换成现在的那份再改，不然等它的那一步一直等下去
+        const tk = freshTask(sc, found)
         // 计划里有步骤在等这条命令：成功标完成、失败退回进行中，推回的结果点名先处理这一步
         const hit = settleWait(tk, 'background', job.id, job.state === 'done')
         // 子任务起的命令：结果照常推回这个对话，但要写清是哪个子任务起的，否则父对话看到一条命令不知道来源

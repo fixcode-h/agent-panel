@@ -56,7 +56,7 @@ export async function autoArchive(s: ArchiveScope) {
     await s.endBackground(id)
     // 停的时候它或它的子对话又开始执行了：不归档，下一次再看
     if (family.some((x) => alive(x.id))) continue
-    await s.store.updateMeta(id, { archived: true }, { keepUpdatedAt: true })
+    await s.store.edit(id, { archived: true }, { keepUpdatedAt: true })
     const tk = family.find((x) => x.id === id)
     if (tk) forgetClaims(s.claims, tk)
     done++

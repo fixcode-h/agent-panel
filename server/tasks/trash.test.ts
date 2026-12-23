@@ -106,7 +106,7 @@ test('过期清理：超过 7 天的已删除对话被物理删除，没过期�
   await t.routes.request('/trash-expired', { method: 'DELETE' })
   await t.routes.request('/trash-fresh', { method: 'DELETE' })
   // 造一条 7 天前删的（保留期刚好走完）
-  await store.updateMeta('trash-expired', {
+  await store.edit('trash-expired', {
     deletedAt: new Date(Date.now() - TRASH_RETENTION_DAYS * DAY_MS).toISOString(),
   })
 

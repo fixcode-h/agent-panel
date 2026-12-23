@@ -104,13 +104,13 @@ test('/presence 只判在不在：不改对话文件，任务不存在时 404', 
   assert.equal(missing.status, 404)
 })
 
-test('updateMeta：内存里读过的完整对话跟着更新，不会把旧值再写回去', async () => {
+test('edit 直接给字段：内存里读过的完整对话跟着更新，不会把旧值再写回去', async () => {
   await make('meta-full-cache')
   const read = createTaskStore()
   // 先读一次完整对话，把它放进 full 缓存
   const full = (await read.get('meta-full-cache'))!
   assert.equal(full.messages.length, 2)
-  await read.updateMeta('meta-full-cache', { turnSeenAt: at }, { keepUpdatedAt: true })
+  await read.edit('meta-full-cache', { turnSeenAt: at }, { keepUpdatedAt: true })
   const again = (await read.get('meta-full-cache'))!
   assert.equal(again.turnSeenAt, at, '缓存里那份也跟着改了')
   assert.equal(again.messages.length, 2, '对话没有被任务文件里那几条用户消息顶掉')

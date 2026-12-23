@@ -36,6 +36,8 @@ export function currentOf(task: Task): Task {
   return now
 }
 
+export type Held = ReturnType<typeof createHeld>
+
 export function createHeld(o: { evicted: (id: string) => void }) {
   /** 最近用过的在后面 */
   const full = new Map<string, Task>()

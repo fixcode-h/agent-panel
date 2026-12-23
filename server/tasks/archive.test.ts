@@ -46,7 +46,7 @@ function rig() {
     const t = await store.create(
       TaskData.parse({ projectId: '', title: '旧对话', mode: 'chat', status: 'done', ...over }),
     )
-    await store.updateMeta(t.id, { updatedAt: old }, { keepUpdatedAt: true })
+    await store.edit(t.id, { updatedAt: old }, { keepUpdatedAt: true })
     return t.id
   }
   /** 用户又发了一条：占到执行位、开始执行 */
@@ -89,7 +89,7 @@ test('自动归档：停的时候又开始执行的、排队等归档时刚用�
   r.during.set(a, async () => {
     await r.talk(a)
     // 等 a 的时候，用户在 b 里聊了一轮、已经结束了
-    await r.s.store.updateMeta(b, { title: '刚用过' })
+    await r.s.store.edit(b, { title: '刚用过' })
   })
   r.during.set(d, async () => void (await r.talk(kid)))
   await autoArchive(r.s)

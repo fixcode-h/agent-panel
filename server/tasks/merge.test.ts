@@ -20,6 +20,7 @@ import test from 'node:test'
 import { createWorktree, git, project, removeWorktree, tid } from '../exec/worktree-test-kit.ts'
 import type { Task as TaskT } from '../../shared/schema.ts'
 import type { TasksScope } from './scope.ts'
+import { fakeEdit } from './store-test-kit.ts'
 
 // 下面这些模块（日志、附件等）加载时会读数据目录：必须在上面的工具包设好 AGENT_PANEL_DATA 之后再加载
 const { Task, TaskStep, PlanStep, TaskPlan, TestStep } = await import('../../shared/schema.ts')
@@ -90,6 +91,7 @@ function rig(repo: string, tasks: TaskT[]) {
       get: async (id: string) => map.get(id) ?? null,
       list: async () => [...map.values()],
       update: async (id: string, tk: TaskT) => void map.set(id, tk),
+      edit: fakeEdit((id) => map.get(id)),
     },
     background: {
       list: () => jobs,
