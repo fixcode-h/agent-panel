@@ -62,11 +62,13 @@ interface Frame {
   redir: string
   /** 在几层 case 里：分支的模式（`start)`）不是命令 */
   cases: number
+  /** 在 `[[ … ]]` 里：`=~ ^(rm|kill)$` 的括号是正则，不是命令 */
+  test: boolean
 }
 
 const newStmt = (op: Joiner): Stmt => ({ op, words: [], text: '', nested: [], redirects: [] })
 const newCur = (s: string, esc: boolean): Cur => ({ s, i: 0, esc, bad: false, docs: [], depth: 0 })
-const newFrame = (from: number): Frame => ({ out: [], cur: newStmt(''), from, redir: '', cases: 0 })
+const newFrame = (from: number): Frame => ({ out: [], cur: newStmt(''), from, redir: '', cases: 0, test: false })
 
 function add(f: Frame, text: string, quoted: boolean) {
   const w = (f.word ??= { v: '', quoteAt: -1, bare: false })
@@ -90,6 +92,7 @@ function endWord(c: Cur, f: Frame) {
     f.cur.words = []
   }
   if (w.v === 'esac' && words.length === 1 && f.cases) f.cases--
+  if (w.bare && /^(\[\[|\]\])$/.test(w.v)) f.test = w.v === '[['
 }
 
 function endStmt(c: Cur, f: Frame, op: Joiner) {
@@ -111,7 +114,10 @@ function skipPattern(c: Cur) {
   if (m) c.i += m[0].length
 }
 
-/** 嵌着的一组：开头的 lead（`$(`、`{`……）还没读；整组原文算进当前的词，免得里面的空格把词切开。data：里面是数据，不是命令 */
+/**
+ * 嵌着的一组：开头的 lead（`$(`、`{`……）还没读；整组原文算进当前的词，免得里面的空格把词切开。
+ * data：里面是几个字，不是命令；字里的 `$( )` 照样会执行
+ */
 function group(c: Cur, f: Frame, end: ')' | '}', lead: string, o: { quoted?: boolean; data?: boolean } = {}) {
   const from = c.i
   c.i += lead.length
@@ -119,7 +125,8 @@ function group(c: Cur, f: Frame, end: ')' | '}', lead: string, o: { quoted?: boo
     c.depth++
     const body = list(c, end)
     c.depth--
-    if (body.length && !o.data) f.cur.nested.push(body)
+    if (o.data) f.cur.nested.push(...body.flatMap((x) => x.nested))
+    else if (body.length) f.cur.nested.push(body)
   }
   add(f, c.s.slice(from, c.i), !!o.quoted)
 }
@@ -335,8 +342,8 @@ function list(c: Cur, end: '' | ')' | '}'): Stmt[] {
       c.i += next === '\r' ? 3 : 2
     else if (ch === '`') backtick(c, f, false)
     else if (ch === '$') dollar(c, f, false)
-    // bash 的数组 `files=(a b)`：里面是几个字，不是命令
-    else if (ch === '(') group(c, f, ')', '(', { data: /^[A-Za-z_]\w*\+?=$/.test(f.word?.v ?? '') })
+    // bash 的数组 `files=(a b)`、`[[ ]]` 里的正则：里面是几个字，不是命令
+    else if (ch === '(') group(c, f, ')', '(', { data: f.test || /^[A-Za-z_]\w*\+?=$/.test(f.word?.v ?? '') })
     else if (ch === '{' && next !== '}') group(c, f, '}', '{')
     else if (ch === '<' || ch === '>') angle(c, f)
     else if (ch === '&' && next === '>') {

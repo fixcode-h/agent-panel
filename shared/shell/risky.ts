@@ -131,8 +131,9 @@ export function pushes(c: ShellCommand): boolean {
 }
 
 /** 结束进程、停服务、改注册表：查询的那几种（reg query、sc query、kill -0）不算 */
-function changesSystem({ prog, args }: ShellCommand): boolean {
-  if (prog === 'kill') return args.length > 0 && !/^-(0|l|L|-list)$/.test(args[0])
+function changesSystem({ prog, args, more }: ShellCommand): boolean {
+  // PowerShell 的 `Get-Process x | kill`：要结束谁从管道来
+  if (prog === 'kill') return args.length ? !/^-(0|l|L|-list)$/.test(args[0]) : more
   if (prog === 'reg') return /^(add|delete|import|restore|load|unload|copy)$/i.test(args[0] ?? '')
   // sc 前面可以写机器名（`sc \\server stop x`）；PowerShell 的 sc 是 Set-Content，后面跟的是文件
   if (prog === 'sc')

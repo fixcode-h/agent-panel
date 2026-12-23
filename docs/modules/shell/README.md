@@ -24,7 +24,7 @@
 
 ## 用哪一个
 
-- 要知道「真正在跑什么」的，都用 `commandsOf`：授权卡（`risky.ts`）、推送守卫和丢改动守卫（`server/hooks/guards.ts`）、危险命令守卫（`server/hooks/guards-danger.ts`）、删文档守卫（`guards-docs.ts`）、命令改了哪些文件（`shell-write-targets.ts`）。守卫里用 `shellCommands(facts)` 取，同一次调用只读一遍。
+- 要知道「真正在跑什么」的，都用 `commandsOf`：授权卡（`risky.ts`）、推送守卫和丢改动守卫（`server/hooks/guards.ts`）、危险命令守卫（`server/hooks/guards-danger.ts`）、删文档守卫（`guards-docs.ts`）、命令改了哪些文件（`shell-write-targets.ts`）。守卫里用 `shellCommands(facts)` 取。
 - 要按段改写、要知道段和段怎么连的（搜索改道）：`splitTop`，返回 undefined 就不动原命令。
 - 要判断只读、P4 签出的（`read-only.ts`、`server/grants/auto.ts` 的 `safeKind`）：`splitTop`，返回 undefined 就当不是。
 - 按段比命令开头的（钩子匹配、技能触发、知识匹配、长命令转后台）：`commandSegments` / `runSegments`（`shared/hooks/defs.ts`、`shared/command-scope.ts`，先剥 `cmd /c`、`bash -lc` 这类外壳和 heredoc 正文，再调 `shellParts`）。
@@ -51,7 +51,7 @@
 ## 边界
 
 - `commandsOf` 不展开变量、不看文件系统：`rm -rf "$DIR"` 只知道删的是 `$DIR`。`$HOME`、`$PWD`、`$env:USERPROFILE`、`%CD%` 这几个由危险命令守卫认。
-- 换目录只在 `cd x && …` 时算一定成功；`cd x; …`、`cd x || …` 按「可能没换成」算，守卫两种情况都看。
+- 换目录在 `cd x && …` 时算一定成功；`cd x; …`、`cd x || …` 按「可能没换成」算，守卫两种情况都看。例外：`cd x; …` 是这一串的第一句、目录在磁盘上也确实在时算换成了（PowerShell 5 没有 `&&`，`cd Saved; Remove-Item * -Recurse` 是平常写法）。
 - `docker exec`、`tmux send-keys` 这类引号里的命令标 `guess`：守卫会看，授权卡不为它弹。
 - 一条命令最多往里读 12 层、300 段，换过的目录最多记 20 个；超出的按已经读到的判断。
 - `splitTop` 遇到反引号、`$( )`、heredoc、没配对的引号一律返回 undefined，不猜。

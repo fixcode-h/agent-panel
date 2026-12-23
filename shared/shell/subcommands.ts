@@ -56,14 +56,20 @@ export function subcommandOf(prog: string, args: readonly string[]): Sub | undef
  * 其余的（core.quotepath、user.name、color.ui……）只改输出和参数，不影响子命令做的事
  */
 const GIT_EXEC_KEY =
-  /^(alias\..+|pager\..+|core\.(pager|editor|sshcommand|fsmonitor|hookspath|askpass|gitproxy)|sequence\.editor|interactive\.difffilter|diff\.(external|.+\.(command|textconv))|(difftool|mergetool|man|browser)\..+\.cmd|merge\..+\.driver|filter\..+\.(clean|smudge|process)|credential(\..+)?\.helper|gpg(\..+)?\.program|remote\..+\.(uploadpack|receivepack|vcs)|uploadpack\.packobjectshook|submodule\..+\.update|trailer\..+\.(command|cmd)|sendemail\..*cmd|include(if\..+)?\.path|init\.templatedir|protocol\..*allow)$/i
+  /^(alias\..+|pager\..+|core\.(pager|editor|sshcommand|fsmonitor|hookspath|askpass|gitproxy)|sequence\.editor|interactive\.difffilter|diff\.(external|.+\.(command|textconv))|(difftool|mergetool|man|browser)\..+\.cmd|merge\..+\.driver|filter\..+\.(clean|smudge|process)|credential(\..+)?\.helper|gpg(\..+)?\.program|remote\..+\.(uploadpack|receivepack|vcs)|uploadpack\.packobjectshook|submodule\..+\.update|trailer\..+\.(command|cmd)|sendemail\..*cmd|include(if\..+)?\.path|init\.templatedir|protocol\.(ext\.)?allow)$/i
 
-/** 这次 git 用 `-c` / `--config-env` 设了哪个能执行别的程序的键（没有为空） */
-export const gitExecKey = (s: Sub): string =>
-  s.globals
-    .filter(([k]) => k === '-c' || k === '--config-env')
-    .map(([, v]) => v.split('=')[0])
-    .find((k) => GIT_EXEC_KEY.test(k)) ?? ''
+/** 关掉这一项，或者换成什么也不做的程序：`credential.helper=`、`core.fsmonitor=false`、`core.pager=cat`、`core.editor=true` */
+const GIT_NOOP_VALUE = /^(|true|false|cat|:|\/dev\/null)$/
+
+/** 这次 git 用 `-c` / `--config-env` 设了哪个会去执行别的程序的键（没有为空） */
+export const gitExecKey = (s: Sub): string => {
+  for (const [k, v] of s.globals) {
+    if (k !== '-c' && k !== '--config-env') continue
+    const key = v.split('=')[0]
+    if (GIT_EXEC_KEY.test(key) && !(k === '-c' && GIT_NOOP_VALUE.test(v.slice(key.length + 1)))) return key
+  }
+  return ''
+}
 
 /** git 别名里直接写的 shell 命令（`-c alias.x='!rm -rf y'`） */
 export const gitAliasShell = (s: Sub): string[] =>

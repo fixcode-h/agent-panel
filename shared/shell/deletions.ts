@@ -2,7 +2,7 @@
  * 一条命令在删什么：rm、rd /s、del、Remove-Item、find -delete、robocopy /MIR、git rm、p4 delete……各写法只在这里认一次。
  * 授权卡（./risky.ts）只看「是不是在删」，危险命令守卫看删的范围，删文档守卫看删了哪些路径（server/hooks/）
  */
-import { listedWhole, type ShellCommand } from './commands.ts'
+import { listedWhole, topOnly, type ShellCommand } from './commands.ts'
 import { hasTrait } from './traits/index.ts'
 
 export interface Deletion {
@@ -28,8 +28,10 @@ const VCS_DELETE: Record<string, RegExp> = {
 const CMD_SWITCH = /^(\/[sqfpa](:[\w-]*)?)+$/i
 /** rm 的短选项（可以连写）；别的 `-xxx` 按 PowerShell 的参数名看 */
 const RM_FLAGS = /^-[rRfivdIPx]+$/
-/** PowerShell 里带一个值、值不是要删的东西的参数（`-ErrorAction SilentlyContinue`） */
-const PS_VALUE = /^-(ea|ev|wa|wv|ov|ob|error\w+|warning\w+|information\w+|out\w+|stream|credential|p4client)$/i
+/** PowerShell 里带一个值、值不是要删的东西的参数（`-ErrorAction SilentlyContinue`、`-Exclude *.md`） */
+const PS_VALUE = /^-(ea|ev|wa|wv|ov|ob|error\w+|warning\w+|information\w+|out\w+|exc\w*|stream|credential|p4client)$/i
+/** PowerShell 用冒号连着写的参数：`-Path:G:\x`、`-Recurse:$true`、`-Confirm:$false` */
+const PS_COLON = /^(-[a-z]+):(.*)$/i
 /** 只删目录里符合条件的那些：不是删整个目录 */
 const PS_FILTER = /^-(i(n\w*)?|fil\w*)$/i
 
@@ -44,11 +46,14 @@ const split = (a: string) =>
         .filter(Boolean)
     : [a]
 
-/** 前面管道列出来的整个目录（`Get-ChildItem x | Remove-Item`、`find . | xargs rm`）：删的是目录里的全部 */
+/** 目录里的全部：`x` → `x/*` */
+const allIn = (dir: string) => `${dir.replace(/[\\/]$/, '') || dir}/*`
+
+/** 前面列出来的整个目录（`Get-ChildItem x | Remove-Item`、`find . | xargs rm`、`find . -exec rm {} +`）：删的是目录里的全部 */
 function fromList(c: ShellCommand): Deletion {
   const all = c.from && listedWhole(c.from)
-  const deep = c.from?.prog === 'find' || !!c.from?.args.some((a) => /^-re?c?/i.test(a))
-  return { targets: all ? all.map((d) => `${d.replace(/[\\/]$/, '') || d}/*`) : [], recursive: !!all && deep }
+  const deep = c.from?.prog === 'find' ? !topOnly(c.from) : !!c.from?.args.some((a) => /^-re?c?/i.test(a))
+  return { targets: (all ?? []).map(allIn), recursive: !!all && deep }
 }
 
 function plain(c: ShellCommand): Deletion | undefined {
@@ -56,11 +61,15 @@ function plain(c: ShellCommand): Deletion | undefined {
   let recursive = false
   const o: { partial?: true } = {}
   const cmdStyle = /^(rd|rmdir|del|erase)$/.test(c.prog)
-  for (let i = 0; i < c.args.length; i++) {
-    const a = c.args[i]
+  const args = c.args.flatMap((a) => {
+    const m = PS_COLON.exec(a)
+    return m ? (/^\$false$/i.test(m[2]) ? [] : /^(\$true)?$/i.test(m[2]) ? [m[1]] : [m[1], m[2]]) : [a]
+  })
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
     if (cmdStyle && CMD_SWITCH.test(a)) recursive ||= /\/s/i.test(a)
     else if (a === '--') {
-      targets.push(...c.args.slice(i + 1))
+      targets.push(...args.slice(i + 1))
       break
     } else if (RM_FLAGS.test(a)) recursive ||= /r/i.test(a)
     else if (/^(--recursive|-re(c\w*)?)$/i.test(a)) recursive = true
@@ -82,7 +91,9 @@ function plain(c: ShellCommand): Deletion | undefined {
 /** 这条命令在删什么；不是删除返回 undefined */
 export function deletionOf(c: ShellCommand): Deletion | undefined {
   if (hasTrait(c.prog, 'delete')) return plain(c)
-  if (c.prog === 'find' && c.args.includes('-delete')) return { targets: listedWhole(c) ?? [], recursive: true }
+  // 写成目录里的全部：`cd dist && find . -delete` 清的是 dist，不能和直接写 `.` 一样一律当成删整个目录
+  if (c.prog === 'find' && c.args.includes('-delete'))
+    return { targets: (listedWhole(c) ?? []).map(allIn), recursive: !topOnly(c) }
   // /MIR、/PURGE：目标目录里多出来的全删掉
   if (c.prog === 'robocopy' && c.args.some((a) => /^\/(mir|purge)$/i.test(a)))
     return { targets: c.args.filter((a) => !/^\/\w+(:|$)/.test(a)).slice(1, 2), recursive: true }

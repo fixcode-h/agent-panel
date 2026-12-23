@@ -20,6 +20,11 @@ export interface Cd {
   to: string
   /** 一定换成功了才会跑到后面（`cd x && …`）；`cd x; …` 里 cd 失败后面照跑 */
   sure: boolean
+  /**
+   * 一定跑到过（是这一串的第一句，后面用 `;` 或换行接着）：只要目录在，就换成功了。
+   * PowerShell 5 没有 `&&`，`cd Saved; Remove-Item * -Recurse` 是平常写法，不能都当成可能删到项目根
+   */
+  ran?: boolean
 }
 
 export interface ShellCommand {
@@ -119,6 +124,9 @@ const TEXT_ARGS = new Set([
   ...['grep', 'egrep', 'fgrep', 'rg', 'ag', 'sed', 'awk', 'gawk', 'jq', 'findstr', 'select-string', 'sls'],
 ])
 
+/** PowerShell switch 的分支（`'rm' { … }`）：带引号的是要比的字，不是程序；块里的命令已经单独读过 */
+const isCase = (words: Word[]) => words[0]?.quoteAt === 0 && !words[0].bare && /^\{[\s\S]*\s/.test(words[1]?.v ?? '')
+
 const isGroup = (w: Word) => w.quoteAt !== 0 && /^[@$<>]?[({]|^`/.test(w.v)
 
 /** 这一句前面的赋值、控制词、整组的括号跳过，剩下的从真正的程序名开始 */
@@ -142,6 +150,8 @@ function skipLead(words: Word[]): Word[] {
       const at = w.findIndex((x) => x.v.toLowerCase() === 'do')
       w = at < 0 ? [] : w.slice(at + 1)
     } else if (isGroup(w[0])) w = LEAD.has(w[1]?.v.toLowerCase() ?? '') ? w.slice(1) : []
+    // PowerShell 的块、函数开头的 `param($a)`：后面同一行就是命令
+    else if (quoteAt !== 0 && /^param(\(|$)/.test(low)) w = w.slice(low === 'param' ? 2 : 1)
     // cmd 的 `@命令`（不回显）
     else if (/^@[A-Za-z]/.test(v)) w = [{ ...w[0], v: v.slice(1) }, ...w.slice(1)]
     else break
@@ -174,9 +184,13 @@ function skipOptions(words: Word[], values: string): Word[] {
 const vals = (words: Word[]) => words.map((w) => w.v)
 const deeper = (ctx: Ctx, over: Partial<Ctx> = {}): Ctx => ({ ...ctx, depth: ctx.depth + 1, ...over })
 
-/** 一段文字当命令再读一遍；读得太多就停下，当成看不出在跑什么 */
-function text(s: string, ctx: Ctx): ShellCommand[] {
-  if (ctx.left.n-- > 0) return walk(statements(s), ctx)
+/** 一段文字当命令再读一遍；读得太多就停下，当成看不出在跑什么。input：喂给它第一句的正文（`ssh 主机 'bash -s' <<EOF`） */
+function text(s: string, ctx: Ctx, input?: string): ShellCommand[] {
+  if (ctx.left.n-- > 0) {
+    const list = statements(s)
+    if (input !== undefined && list.length) list[0].input ??= input
+    return walk(list, ctx)
+  }
   const st: Stmt = { op: '', words: [], text: s, nested: [], redirects: [] }
   return [make('', [], { st, ctx }, { opaque: 'dynamic' })]
 }
@@ -228,7 +242,10 @@ function posixShell(prog: string, words: Word[], s: Step): ShellCommand[] {
     else if (!v.startsWith('-') && !v.startsWith('+'))
       return [make(prog, vals(words), s, /^<\(|^\/dev\/(stdin|fd)/.test(v) ? { opaque: 'dynamic' } : {})]
   }
-  return s.st.redirects.some((r) => r.op === '<') ? [make(prog, vals(words), s)] : fromInput(prog, vals(words), s)
+  const file = s.st.redirects.find((r) => r.op === '<')?.to
+  if (file === undefined) return fromInput(prog, vals(words), s)
+  // `bash < <(curl …)` 和 `curl … | bash` 一样
+  return [make(prog, vals(words), s, file.startsWith('<(') ? { opaque: 'input' } : {})]
 }
 
 /** cmd /c 后面整串是命令；cmd 会先去掉最外面的一层引号（`cmd /c ""C:\a b\git.exe" push"`） */
@@ -262,7 +279,7 @@ function powershell(prog: string, words: Word[], s: Step): ShellCommand[] {
 /** ssh 主机 命令…：ssh 把后面的词用空格连起来交给远端的 shell，远端跑的同样要看 */
 function ssh(words: Word[], s: Step): ShellCommand[] {
   const rest = skipOptions(words, '-b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w').slice(1)
-  if (rest.length) return text(vals(rest).join(' '), deeper(s.ctx))
+  if (rest.length) return text(vals(rest).join(' '), deeper(s.ctx), s.st.input)
   return s.st.input !== undefined ? text(s.st.input, deeper(s.ctx)) : [make('ssh', vals(words), s)]
 }
 
@@ -280,24 +297,26 @@ function startProcess(words: Word[], s: Step): ShellCommand[] {
   return text(`"${words[at].v}" ${rest}`, deeper(s.ctx, { elevated, from: undefined }))
 }
 
-/** find：自己（-delete 按删除算），加上每个 -exec 后面的命令。`{}` 是找到的文件：没有筛选条件时就是整个起点 */
+/** find：自己（-delete 按删除算），加上每个 -exec 后面的命令；`{}` 是找到的文件，和从管道接过来的一样看 from */
 function find(words: Word[], s: Step): ShellCommand[] {
   const self = make('find', vals(words), s)
   const out = [self]
-  const whole = listedWhole(self)
   for (let i = 0; i < words.length; i++) {
     if (!/^-(exec|execdir|ok|okdir)$/.test(words[i].v)) continue
-    const end = words.findIndex((w, j) => j > i && /^(;|\+|\\+;?)$/.test(w.v))
-    const cmd = words.slice(i + 1, end < 0 ? undefined : end)
-    const real = whole ? cmd.flatMap((w) => (w.v === '{}' ? whole.map((v) => ({ ...w, v })) : [w])) : cmd
-    out.push(...exec(real, { st: s.st, ctx: deeper(s.ctx, { from: undefined }) }))
+    const at = words.findIndex((w, j) => j > i && /^(;|\+|\\+;?)$/.test(w.v))
+    const end = at < 0 ? words.length : at
+    out.push(...exec(words.slice(i + 1, end), { st: s.st, ctx: deeper(s.ctx, { from: self }) }))
+    i = end
   }
   return out
 }
 
-/** find 里把范围缩小的条件：有它就不是「整个起点」 */
+/** find 里把范围缩小的条件：有它就不是「整个起点」。`-type l` 这类只挑链接的也算（见 listedWhole） */
 const FIND_FILTER =
-  /^-(i?name|i?path|i?wholename|i?regex|newer\w*|[mac](time|min)|size|empty|user|group|perm|maxdepth|links|inum|samefile)$/
+  /^-(i?name|i?path|i?wholename|i?regex|newer\w*|[mac](time|min)|size|empty|user|group|perm|links|inum|samefile)$/
+
+/** find 只列了最上面几层：不带 -r 的 rm 删不到目录里面，`-exec rm -rf {} +` 照样是全删 */
+export const topOnly = (c: ShellCommand) => c.prog === 'find' && c.args.includes('-maxdepth')
 
 /**
  * 只是把一个目录整个列出来的命令（`find .`、`ls`、`Get-ChildItem x -Recurse`）：返回列的是哪些目录。
@@ -308,7 +327,10 @@ export function listedWhole(c: ShellCommand): string[] | undefined {
     const at = c.args.findIndex((a) => /^[-(!\\]/.test(a))
     const starts = at < 0 ? c.args : c.args.slice(0, at)
     const filtered = c.args.some(
-      (a, i) => FIND_FILTER.test(a) && !/^(!|-not)$/.test(c.args[i - 1] ?? '') && c.args[i + 1] !== '*',
+      (a, i) =>
+        (FIND_FILTER.test(a) || (/^-x?type$/.test(a) && !/[fd]/.test(c.args[i + 1] ?? ''))) &&
+        !/^(!|-not)$/.test(c.args[i - 1] ?? '') &&
+        c.args[i + 1] !== '*',
     )
     return filtered ? undefined : starts.length ? starts : ['.']
   }
@@ -383,6 +405,7 @@ function splitSwitch(words: Word[]): Word[] {
 /** 一句命令剥开外壳，得到真正在跑的程序 */
 function exec(words: Word[], s: Step): ShellCommand[] {
   let w = splitSwitch(skipLead(words))
+  if (isCase(w)) return []
   let ctx = s.ctx
   for (let n = 0; n < 12 && w.length; n++) {
     const prog = programName(w[0].v)
@@ -432,6 +455,8 @@ function cdTarget(c: ShellCommand): string | undefined {
   const to = c.args.filter((a) => !/^(\/d|-(path|literalpath|p|l|stackname)|--)$/i.test(a))[0]
   // `cd` 不带参数：bash 回家目录
   if (to === undefined) return c.prog === 'cd' ? '~' : ''
+  // cmd 的变量（`cd /d %ROOT%`、`%~dp0`）同样看不出换到哪
+  if (/%~|%(?!(USERPROFILE|CD)%)\w+%/i.test(to)) return ''
   return /^-$|\$(?!HOME\b|\{HOME\}|env:(USERPROFILE|HOME)\b)|`/i.test(to) ? '' : to
 }
 
@@ -441,7 +466,10 @@ function walk(list: Stmt[], outer: Ctx): ShellCommand[] {
   let last: ShellCommand | undefined
   for (const st of list) {
     // 不是用 && 接着的：前面的 cd 可能没成功
-    if (cds.some((x) => x.sure) && st.op !== '&&' && st.op !== '|') cds = cds.map((x) => ({ ...x, sure: false }))
+    if (st.op && st.op !== '&&' && st.op !== '|' && cds.some((x) => x.sure || x.ran)) {
+      const next = st.op === ';' || st.op === '\n'
+      cds = cds.map((x) => ({ to: x.to, sure: false, ...(next && x.ran ? { ran: true } : {}) }))
+    }
     const from = st.op === '|' ? last : st === list[0] ? outer.from : undefined
     const ctx: Ctx = { ...outer, cds, from }
     // 套得太深的不再往里读，当成看不出在跑什么
@@ -452,7 +480,9 @@ function walk(list: Stmt[], outer: Ctx): ShellCommand[] {
     // 只有括号的一句（`(cat a) | sh`）当成「前面有东西」
     last = cmds[0] ?? (st.nested.length ? make('', [], { st, ctx }) : last)
     const cd = cmds.length === 1 ? cdTarget(cmds[0]) : undefined
-    if (cd !== undefined) cds = [...cds.slice(1 - MAX_CDS), { to: cd, sure: true }]
+    // `if cd x`、`cmd /c "cd x"` 这种不是自己打头的不算一定跑到
+    const ran = st === list[0] && !!st.words[0] && programName(st.words[0].v) === cmds[0]?.prog
+    if (cd !== undefined) cds = [...cds.slice(1 - MAX_CDS), { to: cd, sure: true, ...(ran ? { ran } : {}) }]
     else if (/^(popd|pop-location)$/.test(cmds[0]?.prog ?? '')) cds = cds.slice(0, -1)
   }
   return out

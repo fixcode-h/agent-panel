@@ -2,7 +2,7 @@
  * 第四期的内置守卫（ADR 0049）：每个守卫只看工具、命令、路径和任务 / 项目的状态，拦住时说清原因。运行：npm run test:unit
  */
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -118,6 +118,24 @@ test('危险命令：递归删根、家、项目，原分支上清工作区，�
     assert.ok(dangerDeny(ctx(), sh(c)), c)
   for (const c of ['git reset --hard HEAD', 'git clean -fd', 'git checkout -- .', 'git restore .'])
     assert.ok(dangerDeny(ctx(), sh(c)), c)
+  // `cd x; 删 *`：换目录可能没成功，照样拦，但要说清是哪种情况、怎么写才行
+  assert.match(dangerDeny(ctx(), sh('cd dist; rm -rf *')), /换目录没成功时会递归删除整个项目.*把目录写进要删的路径/)
+  assert.doesNotMatch(dangerDeny(ctx(), sh('cd ..; rm -rf *')), /没成功/)
+  // 目录确实在、cd 一定跑到了，就换得成：PowerShell 5 没有 &&，只能这么写
+  mkdirSync(path.join(data, 'p', 'Saved'), { recursive: true })
+  const here = ctx({ cwd: path.join(data, 'p'), project: { path: path.join(data, 'p') } })
+  for (const c of ['cd Saved; Remove-Item * -Recurse', 'cd Saved\nrm -rf *', 'Set-Location Saved; if ($?) { rm -r * }'])
+    assert.equal(dangerDeny(here, sh(c)), '', c)
+  for (const c of [
+    'cd None; rm -rf *',
+    'cd Saved & rm -rf *',
+    'cd Saved || rm -rf *',
+    'cd Saved; cd ..; rm -rf *',
+    'if cd None; then ls; fi; rm -rf *',
+    'test -d x && cd Saved; rm -rf *',
+    'cmd /c "cd Saved"; rm -rf *',
+  ])
+    assert.ok(dangerDeny(here, sh(c)), c)
   assert.ok(dangerDeny(ctx(), sh('git push --force origin dev')))
   assert.ok(dangerDeny(ctx(), sh('git branch -D main')))
   for (const c of [

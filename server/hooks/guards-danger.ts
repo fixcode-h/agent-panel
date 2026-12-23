@@ -73,7 +73,9 @@ function dangerOf(c: GuardCtx, x: ShellCommand, os: PathOs): string {
     const dirs = dirsAt(c.cwd, x, os)
     for (const target of del.targets) {
       const why = wipes(c, target, dirs, os)
-      if (why) return why
+      if (!why) continue
+      // `cd Saved; Remove-Item * -Recurse`：换过去了没事，没换成就删了整个项目。说清楚，Agent 才知道要把目录写进路径
+      return wipes(c, target, dirs.slice(-1), os) ? why : `在前面换目录没成功时${why}（把目录写进要删的路径就不拦）`
     }
   }
   if (!x.sub) return ''
