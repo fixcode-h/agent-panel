@@ -141,7 +141,7 @@ export function historyRoutes(s: TasksScope): Hono {
           dir,
           cut.spans,
           cut.files.map((f) => f.path),
-          earlierSpans(task.messages, cut.turns[0]),
+          earlierSpans(task.messages, cut.turns[0], task.baseRef),
         )
       } catch (e) {
         return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))

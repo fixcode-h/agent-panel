@@ -144,7 +144,7 @@ export function revertRoutes(s: TasksScope): Hono {
         dir,
         ch.spans,
         ch.files.map((f) => f.path),
-        earlierSpans(tk.messages, m.id),
+        earlierSpans(tk.messages, m.id, tk.baseRef),
       )
     } catch (e) {
       return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))
@@ -174,7 +174,7 @@ export function revertRoutes(s: TasksScope): Hono {
         dir,
         ch.spans,
         ch.files.map((f) => f.path),
-        earlierSpans(tk.messages, ch.turns[0]),
+        earlierSpans(tk.messages, ch.turns[0], tk.baseRef),
       )
     } catch (e) {
       return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))

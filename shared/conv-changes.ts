@@ -119,12 +119,14 @@ export function scopeChanges(messages: Pick<TaskMessage, 'id' | 'role' | 'turnCh
 
 /**
  * 某一轮（turn 是它的总结消息）之前，这个对话改过某个文件的段，撤销过的几轮也算。撤一轮时要看：
- * 单独撤一个文件会一直撤回对话开始时，之后再撤这一轮，它已经比这一轮开始时还早，不能当成「后来又被改过」
+ * 单独撤一个文件会一直撤回对话开始时，之后再撤这一轮，它已经比这一轮开始时还早，不能当成「后来又被改过」。
+ * base 是对话开始时的提交（Task.baseRef）：开始以后用户、别的对话先改过它，那个样子和哪一轮改之前都对不上，要另外算上
  */
-export function earlierSpans(messages: Pick<TaskMessage, 'id' | 'turnChanges'>[], turn: string) {
+export function earlierSpans(messages: Pick<TaskMessage, 'id' | 'turnChanges'>[], turn: string, base = '') {
   const at = messages.findIndex((m) => m.id === turn)
   const before = messages.slice(0, Math.max(at, 0)).flatMap((m) => m.turnChanges ?? [])
-  return (file: string) => before.flatMap((c) => (c.files.some((f) => f.path === file) ? c.spans : []))
+  const start = base ? [{ from: base, to: base }] : []
+  return (file: string) => [...start, ...before.flatMap((c) => (c.files.some((f) => f.path === file) ? c.spans : []))]
 }
 
 /**

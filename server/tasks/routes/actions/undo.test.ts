@@ -68,7 +68,8 @@ test('答完停在等下一句、进程还留着：三个撤销都放行（这�
   assert.deepEqual(await ask(resting), [400, 404, 404])
 })
 
-test('git 项目：同一处改过两轮的文件先单独撤掉，再撤这一轮、撤整个对话都撤得了', async () => {
+/** git 项目里的一个对话：每一轮 Agent 把两个文件改成 n；user 是这一轮开始之前用户自己把它们改成的样子 */
+async function gitConv(rounds: { n: number; user?: number }[]) {
   const dir = mkdtempSync(path.join(tmpdir(), 'undo-repo-'))
   const git = (...a: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' }).trim()
@@ -80,11 +81,12 @@ test('git 项目：同一处改过两轮的文件先单独撤掉，再撤这一�
   git('commit', '-qm', 'init')
   const at = '2026-01-01T00:00:00.000Z'
   const messages = []
-  for (const n of [1, 2]) {
+  for (const { n, user } of rounds) {
+    if (user !== undefined) put(user)
     let got: TurnChanges | undefined
-    await beginTurnChanges('two', dir, [], false)
+    await beginTurnChanges(dir, dir, [], false)
     put(n)
-    await endTurnChanges('two', (c) => (got = c))
+    await endTurnChanges(dir, (c) => (got = c))
     messages.push(TaskMessage.parse({ id: `u${n}`, role: 'user', text: `${n}`, at }))
     messages.push(TaskMessage.parse({ id: `a${n}`, role: 'agent', text: `${n}`, at, turnChanges: got }))
   }
@@ -110,10 +112,27 @@ test('git 项目：同一处改过两轮的文件先单独撤掉，再撤这一�
       ok?: boolean
       files?: string[]
     }
+  return { post, now }
+}
+
+test('git 项目：同一处改过两轮的文件先单独撤掉，再撤这一轮、撤整个对话都撤得了', async () => {
+  const { post, now } = await gitConv([{ n: 1 }, { n: 2 }])
   assert.equal((await post('revert', { path: 'a.txt' })).ok, true)
   assert.equal(now(), '0,2')
   const round = await post('conv-revert', { scope: 'round' })
   assert.deepEqual([round.ok, round.files, now()], [true, ['b.txt'], '0,1'])
   assert.equal((await post('conv-revert', {})).ok, true)
   assert.equal(now(), '0,0')
+})
+
+test('git 项目：对话开始以后用户自己先改过、Agent 再改的文件，单独撤掉以后同样不挡着撤这一轮、撤整个对话', async () => {
+  // 单独撤一个文件回到对话开始时（0），比 Agent 哪一轮改它之前都早（用户改成了 5）
+  for (const body of [{ scope: 'round' }, {}, { msg: 'a1' }]) {
+    const { post, now } = await gitConv([{ user: 5, n: 1 }])
+    assert.equal((await post('revert', { path: 'a.txt' })).ok, true)
+    assert.equal(now(), '0,1')
+    const r = await post('msg' in body ? 'turn-revert' : 'conv-revert', body)
+    // 另一个只撤 Agent 改的，用户的 5 留着
+    assert.deepEqual([r.ok, r.files, now()], [true, ['b.txt'], '0,5'], JSON.stringify(body))
+  }
 })
