@@ -85,7 +85,7 @@ export function recentCalls(projectId?: string): CallRecord[] {
 }
 
 /**
- * 这几个对话的调用记录（导出任务时带上，复盘看改道情况）：读 since 那天起的落盘记录，补上工具后那一行，
+ * 这几个对话的调用记录（导出任务时带上，复盘看它调了什么、哪些被拒绝）：读 since 那天起的落盘记录，补上工具后那一行，
  * 再并上内存里还没落盘的。最多 max 条，按时间排
  */
 export async function callsOfTasks(ids: Set<string>, since: number, max = 3000): Promise<CallRecord[]> {

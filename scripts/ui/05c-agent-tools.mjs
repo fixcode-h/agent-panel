@@ -1,9 +1,9 @@
 /**
  * 界面检查分片：设置 →「Agent 工具」→「技能」（ADR 0083）：技能目录按来源分组、搜索、开关自动推送，
  * 详情里改条件、「每个对话都带」、恢复默认、最近推送；
- * 工具路由、调用记录页签（ADR 0084；第二期的改道模式、改写的那一行），对话页卡片上实际走的路（含被改道的 rg）和会话栏「技能」。
- * 调用记录、技能推送只在服务端内存里：开头让一个对话真的过一遍网关（改两个 Lua、跑一条 rg，项目设成改道），
- * 记录、推送、改完自动校验、改写都是面板自己算出来的。
+ * 工具路由、调用记录页签（ADR 0084），对话页查找卡片上实际走的路和会话栏「技能」。
+ * 调用记录、技能推送只在服务端内存里：开头让一个对话真的过一遍网关（面板 find 查一次、改两个 Lua、跑一条 rg），
+ * 记录、推送、改完自动校验、走的路都是面板自己算出来的。
  */
 import { runRealShard } from './harness.mjs'
 import { seedDemo } from './seed/load.mjs'
@@ -16,7 +16,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, api
     projectId: 'demo-17',
     agentId: db.agents.find((a) => a.cli === 'claude').id,
     title: '背包出售按钮没反应',
-    mode: 'enforce',
+    panel: [{ tool: 'find', args: { action: 'symbol', query: 'OnSellAll', lang: 'lua' } }],
     calls: [
       edit('Content/Script/UI/Shop.lua'),
       edit('Content/Script/UI/Bag.lua'),
@@ -78,25 +78,18 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, api
   await p.waitForTimeout(400)
   if ((await p.getByRole('tab', { name: '工具路由', selected: true }).count()) !== 1)
     errors.push('设置-Agent工具：点本页小节后一级页签不在了或换了页')
-  // 改道（ADR 0084 第二期）能选了：选上后说明换成改道的，再换回观察（默认）
-  await p.getByRole('combobox', { name: '网关模式' }).click()
-  await p.getByRole('option', { name: '改道', exact: true }).click()
-  await check(p, '设置-Agent工具-改道模式', ['结果是面板和原命令的并集'])
-  await p.getByRole('combobox', { name: '网关模式' }).click()
-  await p.getByRole('option', { name: '观察（只记录）' }).click()
-  // 按项目设网关模式（2026-11-26）：选了项目才有这一行，单独设成改道后再换回跟随全局
-  await check(p, '设置-Agent工具-项目模式', ['这个项目的模式', '改道能接'])
-  await p.getByRole('combobox', { name: '这个项目的模式' }).click()
-  await p.getByRole('option', { name: '改道', exact: true }).click()
+  // 记不记工具调用是一个开关：关掉存得下，再打开（后面的调用记录要靠它）
+  const record = p.getByRole('switch', { name: '记录工具调用' })
+  await record.click()
   await p.waitForTimeout(200)
-  if (!(await p.getByRole('combobox', { name: '这个项目的模式' }).textContent())?.includes('改道'))
-    errors.push('设置-Agent工具：这个项目的模式选了改道没有存下')
-  await p.getByRole('combobox', { name: '这个项目的模式' }).click()
-  await p.getByRole('option', { name: '跟随全局' }).click()
-  if (!(await p.locator('[data-takeover="claude"] >> text=改写').count()))
-    errors.push('设置-Agent工具：各 CLI 那一组没列出 Claude Code 的接管能力')
+  if ((await api.call('GET', '/tool-gateway/settings')).enabled !== false)
+    errors.push('设置-Agent工具：关掉「记录工具调用」没有存下')
+  await record.click()
+  await p.waitForTimeout(200)
+  if (!(await p.locator('[data-mcp-only="claude"]').count()))
+    errors.push('设置-Agent工具：各 CLI 那一组没列出 Claude Code 能不能只用面板的 MCP')
   await p.getByRole('tab', { name: '调用记录' }).click()
-  await check(p, '设置-Agent工具-调用记录', ['网关自身耗时', '实际走的', '面板改走 find'])
+  await check(p, '设置-Agent工具-调用记录', ['网关自身耗时', '实际走的', 'rg -n "OnSellAll"'])
   // 改完 Lua 面板自动检查的那一行（ADR 0086）：点开看查了哪些文件
   const verifyRow = p.getByText('校验 · lua-check · 1 处报错').first()
   if (!(await verifyRow.count())) errors.push('调用记录：没有改完 Lua 自动校验的那一行')
@@ -104,11 +97,9 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, api
     await verifyRow.click()
     await check(p, '设置-Agent工具-校验行', ['面板自己跑（改完自动校验）', '2 个文件', 'Content/Script/UI/Shop.lua'])
   }
-  // 被改写的那一行点开：改写成什么、面板走过的路
+  // 搜索命令照常执行，只记一条、归到查找；点开看完整输入
   await p.locator('tr', { hasText: 'rg -n "OnSellAll"' }).first().click()
-  // 这一行在表格最下面：滚到展开的详情，截图里才看得到改写和路由
-  await p.getByText('面板把 rg -n').first().scrollIntoViewIfNeeded()
-  await check(p, '设置-Agent工具-改写详情', ['改写成', 'agent-panel-takeover', '面板把 rg -n'])
+  await check(p, '设置-Agent工具-搜索命令详情', ['原调用', '能力 '])
   await p.keyboard.press('Escape')
 
   await p.getByText('背包出售按钮没反应').first().click()
@@ -119,8 +110,6 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, api
     .first()
     .waitFor({ timeout: 5000 })
     .catch(() => errors.push('对话页：查找卡片上没有实际走的路'))
-  if (!(await p.locator('[data-route-badge]', { hasText: '面板改走 find' }).count()))
-    errors.push('对话页：被改道的 rg 卡片上没有「面板改走 find」')
   const skills = p.locator('[data-session-skills]')
   await skills.locator('button').first().click()
   await check(p, '对话-会话栏技能', ['推过', 'lua-code-style'])

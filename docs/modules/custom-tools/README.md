@@ -39,7 +39,7 @@
 
 - `role: { kind: 'verify' | 'build', paths, replaces, arg?, listFile }`，可选，编辑抽屉「用途」页（`RoleTab.tsx`）能改，列表行上有「校验」「编译」徽标。
 - verify：工具网关在 Agent 改完对得上 `paths` 的文件、去做别的事时自己跑它（`server/tool-gateway/verify/`），只推报错；必须 `effect: read`，`draftProblems` 会拦。改过的文件填进 `arg`（不写用第一个 path 参数），`listFile` 写成清单一次跑完。
-- `replaces`：`customToolSigs` 收进 `CustomToolSig.replaces`，网关改道时 Agent 跑这些程序改走这个工具，观察模式下情境规则 `custom-tool-instead` 也认它。
+- `replaces`：`customToolSigs` 收进 `CustomToolSig.replaces`，Agent 自己跑这些程序时情境规则 `custom-tool-instead` 提醒它改用这个工具（只提醒，不拦、不替它跑）。
 - build：能力「改动生效」的一条路，UE 编译命令在没挂 `request_build` 的对话里改用它。
 
 ## 程序位置（locate，2026-11-26）

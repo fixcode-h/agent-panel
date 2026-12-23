@@ -25,7 +25,7 @@
 - **每个能用的自建工具各自列成一个工具 `tool_<id>`**（`-` 换成 `_`，`shared/custom-tools/direct.ts`）：title 是中文名，说明写做什么、什么时候用 / 别用、代替哪些程序；inputSchema 按参数定义生成（类型、选项、范围、默认值，`additionalProperties: false`），**有默认值的参数不算必填**，参数全有默认值的工具不填参数一步调用。
 - 执行和 `custom_tool action=run` 是同一条路（`server/panel-tools/custom-tool.ts` 的 `callCustom` → `server/custom-tools/agent.ts` 的 `runOne`）：参数校验、守卫、「运行前先问我」、P4 签出、长任务放后台都不变。
 - 面板工具注册表多一类「动态工具」（`DynamicTools`，`server/panel-tools/registry.ts` 的 `DYNAMIC_TOOLS`）：按这一轮的数据生成定义、按名字认执行；自建工具是第一个来源。它们是用户自己做给 Agent 用的，不计入 ADR 0067 面板工具的个数上限，但直接列出最多 12 个（按最近用过排，和提示词清单同一份），名字超过 40 字的不列（CLI 拼上 `mcp__<服务名>__` 后 API 限 64 字）；没列出的照旧 `custom_tool action=run`。
-- `custom_tool` 留作管理入口：list / show、跑没列出的、test / save 做新工具、locate 登记程序。提示词清单、情境规则「改用自建工具」、改道代答都改成写 `tool_<id>`，并带「清单里没有这个名字时用 custom_tool action=run」的兜底。
+- `custom_tool` 留作管理入口：list / show、跑没列出的、test / save 做新工具、locate 登记程序。提示词清单、情境规则「改用自建工具」都改成写 `tool_<id>`，并带「清单里没有这个名字时用 custom_tool action=run」的兜底。
 - 识别：带面板服务名前缀的 `tool_<id>`（`mcp__panel__tool_x`）在 `panelToolName` 里认作 `custom_tool`，显示（对话里写工具的中文名）、钩子分类、能力路由都按同一个面板工具算；裸名字 `tool_xxx` 不认（可能是别家 CLI 自己的工具）。
 - 这一轮新保存的工具下一轮起出现在清单里（清单在这一轮开始时算好）；保存回执里说明这一点。
 

@@ -38,7 +38,6 @@ import {
   hookInstall,
   HOOK_EVENTS_ENV,
   supportedEvents,
-  hooksForVersion,
   versionAtLeast,
   type BeforeEndDecision,
   type BeforeEndInput,
@@ -280,8 +279,7 @@ export async function invokeCli(o: {
     : [...(o.beforeEnd ? (['turn.beforeEnd'] as const) : []), ...(o.onHook ? (o.hookEvents ?? []) : [])].filter((e) =>
         can.includes(e),
       )
-  // 事件装上了、但某项输出（改写）要更新的版本时，按本机版本去掉那一项，面板不交出 CLI 不认的输出
-  const hookSpec = hookActive.length ? hooksForVersion(def.hooks, knownVersion(def.id)) : undefined
+  const hookSpec = hookActive.length ? def.hooks : undefined
   const servers = def.mcp ? [...(o.mcp ?? [])] : []
   // 外部 MCP 服务改由面板代理（ADR 0085）：算好这一轮哪些代理、哪些照旧直接挂；算不出来照旧
   const proxy = def.mcp && o.orch ? await proxyForRun(def, proxyOpts(o, servers)) : undefined

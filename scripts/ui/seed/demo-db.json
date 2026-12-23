@@ -4673,57 +4673,6 @@
             "at": "2026-12-18T03:48:46.874Z"
           },
           {
-            "id": "demo-find-rerouted",
-            "role": "agent",
-            "agentId": "demo-10",
-            "step": "",
-            "text": "",
-            "tools": [
-              {
-                "kind": "run",
-                "label": "rg -n \"OnSellAll\" Content/Script",
-                "detail": "",
-                "input": "rg -n \"OnSellAll\" Content/Script",
-                "output": "[面板 find · idea · lua_code + 面板按文本找]\n声明：\nContent/Script/UI/BagPanel.lua:212: function BagPanel:OnSellAll()\n原命令按原文搜不到、面板另外找到 1 处：\nContent/Script/UI/ShopPanel.lua:41: Bag:Call(\"On\" .. action)\n\nContent/Script/UI/BagPanel.lua:88:    self.BtnSell.OnClicked:Add(self, self.OnSellAll)\nContent/Script/UI/BagPanel.lua:212:function BagPanel:OnSellAll()",
-                "ms": 240,
-                "route": {
-                  "capability": "find",
-                  "served": [
-                    {
-                      "source": "ue:idea.lua_code",
-                      "label": "idea · lua_code",
-                      "via": "mcp"
-                    },
-                    {
-                      "source": "panel.text",
-                      "label": "面板按文本找",
-                      "via": "panel"
-                    }
-                  ],
-                  "steps": [
-                    {
-                      "source": "ue:idea.lua_code",
-                      "label": "idea · lua_code",
-                      "via": "mcp",
-                      "outcome": "used",
-                      "ms": 140
-                    },
-                    {
-                      "source": "panel.text",
-                      "label": "面板按文本找",
-                      "via": "panel",
-                      "outcome": "used",
-                      "ms": 38
-                    }
-                  ],
-                  "ms": 182,
-                  "from": "rg -n \"OnSellAll\" Content/Script"
-                }
-              }
-            ],
-            "at": "2026-12-18T03:48:46.874Z"
-          },
-          {
             "id": "demo-c9e3bb67-26f3-420c-9519-fcc8647da59b-report",
             "role": "system",
             "agentId": "",

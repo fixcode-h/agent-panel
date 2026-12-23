@@ -2,7 +2,7 @@
 
 状态：已接受 · 2026-11-27
 
-- 关系：接着 [0081 能力路由](./0081-capability-router.md)（面板的 find）和 [0084 工具网关](./0084-tool-gateway.md)（查找接管）；取代 [0006](./0006-background-commands-supervised.md) 里「全项目 grep -r 转后台」那一条和长命令守卫里的「rg -r 拦一下」。
+- 关系：接着 [0081 能力路由](./0081-capability-router.md)（面板的 find）和 [0084 工具网关](./0084-tool-gateway.md)（查找接管 2026-12-23 已删，搜索规范不靠它、照常退回）；取代 [0006](./0006-background-commands-supervised.md) 里「全项目 grep -r 转后台」那一条和长命令守卫里的「rg -r 拦一下」。
 - 设计稿：项目文件 `designs/规范Agent查找命令-设计稿.md`。
 
 ## 背景

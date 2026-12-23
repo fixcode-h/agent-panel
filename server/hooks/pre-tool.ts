@@ -6,7 +6,7 @@ import type { HookAnswer, HookFacts } from '../../shared/hooks/index.ts'
  * - 一个阶段返回 deny：后面的都不跑，这次调用被拒绝（被拒绝的调用不会执行，推送、签出、留底都白做）；
  * - 返回 context：攒起来，全部放行后按 rank 从小到大拼成补给模型的说明（rank 只管说明的先后，不管执行顺序）；
  * - 什么都不返回：只做了副作用（拍快照、留底）。
- * 外面一层是工具网关（server/tool-gateway/gateway.ts 的 wrap）：它先认调用、再调这条管线，管线放行后才按需改道、校验、记调用记录。
+ * 外面一层是工具网关（server/tool-gateway/gateway.ts 的 wrap）：它先认调用、再调这条管线，管线放行后才自动校验、记调用记录。
  * 管线阶段的完整顺序见 docs/modules/server/pre-tool-pipeline.md。
  */
 export interface PreToolStage {

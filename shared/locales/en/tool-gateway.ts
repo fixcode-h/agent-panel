@@ -23,11 +23,6 @@ export const EN_TOOL_GATEWAY: Record<string, string> = {
   '再看 {n} 条': 'Show {n} more',
   '最近 {n} 次': 'Last {n}',
   还没有调用: 'No calls yet',
-  '最近 {n} 次工具调用里，面板各种决定的次数（观察模式下只有放行和拒绝）':
-    'How often the panel made each decision in the last {n} tool calls (in observe mode only pass and deny)',
-  '能改道（观察中）': 'Reroutable (observing)',
-  '打开改道后会改走别的路的调用：按能力表推算，观察模式下没有真的改':
-    'Calls that would take another route once rerouting is on: inferred from the capability table, nothing is changed in observe mode',
   推了技能: 'Skills pushed',
   '共 {n} token': '{n} tokens total',
   '这些调用前后面板新推的技能次数和估算的 token，按对话合计':
@@ -39,41 +34,40 @@ export const EN_TOOL_GATEWAY: Record<string, string> = {
   网关自身耗时: 'Gateway overhead',
   '中位 {n}ms': 'median {n}ms',
   'P95 {p}ms · 最慢 {m}ms': 'P95 {p}ms · slowest {m}ms',
-  '网关自己多花的时间：认调用、推算改道、记录，不含守卫和钩子。整个工具前回答中位 {h}ms、P95 {hp}ms。最慢一次：{slow}':
-    'Time the gateway itself adds: classifying, inferring routes and recording, excluding guards and hooks. The whole pre-tool answer: median {h}ms, P95 {hp}ms. Slowest: {slow}',
   'Agent 调的': 'Agent called',
-  '实际走的 / 会改到哪': 'Taken / would route to',
   推的技能: 'Skills pushed',
   网关出错: 'Gateway error',
   '{n} 段': '{n} segments',
   '能力 {name}': 'Capability {name}',
   原调用: 'Original call',
   认成: 'Classified as',
-  会改到: 'Would route to',
   '{name} {n} 字': '{name} {n} chars',
   '{name} {n} token': '{name} {n} tokens',
   '网关 {g} · 工具前 {h} · 执行 {d}': 'gateway {g} · pre-tool {h} · run {d}',
   '{msg}（已放行）': '{msg} (passed through)',
   用不了: 'Unavailable',
-  还没接上: 'Not connected yet',
   支持: 'Supported',
   不支持: 'Not supported',
   没实测: 'Not tested',
-  '所有 Agent 的工具调用都先过面板。同一件事有几条路时，面板按下面的顺序和各条路现在的状态选；选不准的原样放行，出错也放行。':
-    'Every agent tool call goes through the panel first. When there are several routes for the same job, the panel picks by the order below and each route’s current state; anything it is unsure about passes through unchanged, and so do errors.',
   网关: 'Gateway',
-  改道: 'Rerouting',
+  实际走的: 'Where it ran',
+  'Agent 的工具调用都先过面板：照常执行，面板只记下来。查找、校验有几条路可走时，按下面的顺序挑现在能用的。':
+    'Agent tool calls pass through the panel first: they run as usual and the panel only records them. When find or verify has several routes, the panel takes the first one below that is available right now.',
+  记录工具调用: 'Record tool calls',
+  '每次调用都记进「调用记录」，改完对得上的文件后面板自己跑校验；关掉后两样都没有':
+    'Every call goes into the call log, and after matching files are edited the panel runs the checks itself; turning this off stops both',
+  '最近的调用里归它 {n} 次': '{n} recent calls belong to it',
+  '最近 {n} 次工具调用里，放行和被守卫、钩子拒绝的次数':
+    'How many of the last {n} tool calls went through and how many were denied by a guard or hook',
+  '网关自己多花的时间：认调用、记录，不含守卫和钩子。整个工具前回答中位 {h}ms、P95 {hp}ms。最慢一次：{slow}':
+    'Time the gateway itself adds: classifying and recording, excluding guards and hooks. The whole pre-tool answer: median {h}ms, P95 {hp}ms. Slowest: {slow}',
+  '一条回复里发几个工具调用：{v}': 'Several tool calls in one reply: {v}',
+  '只用面板的 MCP': "Panel's MCP only",
   看哪个项目的路: 'Show routes for project',
   查找的几条路按项目接的服务和插件算: 'Find routes depend on the services and plugins connected to the project',
   不选项目: 'No project',
-  '第 {n} 期改道': 'Rerouting in phase {n}',
-  '接管：': 'Takes over:',
-  '最近的调用里归它 {n} 次，打开改道后能改走 {m} 次':
-    '{n} recent calls belong to it; {m} could be rerouted once rerouting is on',
   选一个项目看这个能力的几条路: 'Pick a project to see the routes for this capability',
   '各 CLI 能做到哪一步': 'What each CLI supports',
-  代答: 'Serve',
-  改用: 'Redirect',
   读文件: 'Read file',
   检查: 'Lint',
   版本管理: 'Version control',
@@ -86,34 +80,18 @@ export const EN_TOOL_GATEWAY: Record<string, string> = {
   用了: 'Used',
   没查到: 'Nothing found',
   都没查到: 'Nothing found anywhere',
-  '面板把 {from} 改走 {cap}': 'The panel rerouted {from} to {cap}',
   面板按顺序试了这几条路: 'The panel tried these routes in order',
-  '找文件、找符号、查引用。结果是「索引 + 原命令」的并集，不会比原命令少。':
-    'Find files, symbols and references. Results are the union of “index + original command”, never fewer than the original command.',
+  '找文件、找符号、查引用。Agent 调面板的 find 时，按下面的顺序挑现在能用的路。':
+    "Find files, symbols and references. When the agent calls the panel's find, it takes the first route below that is available right now.",
+  '改完对得上的文件后面板自己跑检查，只把报错推给 Agent。':
+    'After matching files are edited the panel runs the checks itself and pushes only the errors to the agent.',
   校验: 'Verify',
-  '改完对得上的文件后面板自己跑检查，只把报错推给 Agent；Agent 自己跑同类命令时也改走这里。':
-    'After matching files are edited the panel runs the checks itself and pushes only the errors to the agent; when the agent runs a similar command it is rerouted here too.',
-  自建工具里程序名相同的命令: 'Commands with the same program as a custom tool',
   读资源: 'Read asset',
-  '读 .uasset / .umap：编辑器开着在编辑器里读，没开时不开编辑器读文件。':
-    'Read .uasset / .umap: through the editor when it is open, otherwise from the file without opening the editor.',
   改动生效: 'Apply changes',
-  '不经过网关：不记录，也不算能改到哪': 'Bypass the gateway: nothing is recorded or inferred',
-  '观察（只记录）': 'Observe (record only)',
-  '只记录「能改到哪」，不真的改；看过调用记录再打开':
-    'Only records where calls could be rerouted, without changing them; review the call log before turning it on',
   面板按文本找: 'Panel text search',
-  这个模式还没开放: 'This mode is not available yet',
   '面板按文本找（兜底）': 'Panel text search (fallback)',
   项目没开文件索引: 'File index is off for this project',
   '自建工具 · {name}': 'Custom tool · {name}',
-  '第 {n} 期接上': 'Connected in phase {n}',
-  这个项目的模式: 'Mode for this project',
-  '这个项目最近还没有搜索类的调用，攒一阵再看改道能接多少':
-    'No search calls in this project yet; check back later to see how many rerouting would take',
-  '最近 {n} 次搜索里改道能接 {m} 次，可以给这个项目打开改道了':
-    'Rerouting could take {m} of the last {n} searches; you can turn on rerouting for this project',
-  '最近 {n} 次搜索里改道能接 {m} 次': 'Rerouting could take {m} of the last {n} searches',
   '外部服务（VS / IDEA）': 'External services (VS / IDEA)',
   面板按文本补: 'Panel text search fills in',
   '文件索引 + rg': 'File index + rg',

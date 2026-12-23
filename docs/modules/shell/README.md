@@ -25,7 +25,7 @@
 ## 用哪一个
 
 - 要知道「真正在跑什么」的，都用 `commandsOf`：授权卡（`risky.ts`）、推送守卫和丢改动守卫（`server/hooks/guards.ts`）、危险命令守卫（`server/hooks/guards-danger.ts`）、删文档守卫（`guards-docs.ts`）、命令改了哪些文件（`shell-write-targets.ts`）。守卫里用 `shellCommands(facts)` 取。
-- 要按段改写、要知道段和段怎么连的（搜索改道）：`splitTop`，返回 undefined 就不动原命令。
+- 要知道段和段怎么连的、认不准就不动的（搜索规范给改好的写法）：`splitTop`，返回 undefined 就不给。
 - 要判断只读、P4 签出的（`read-only.ts`、`server/grants/auto.ts` 的 `safeKind`）：`splitTop`，返回 undefined 就当不是。
 - 按段比命令开头的（钩子匹配、技能触发、知识匹配、长命令转后台）：`commandSegments` / `runSegments`（`shared/hooks/defs.ts`、`shared/command-scope.ts`，先剥 `cmd /c`、`bash -lc` 这类外壳和 heredoc 正文，再调 `shellParts`）。
 

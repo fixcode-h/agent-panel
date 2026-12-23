@@ -142,30 +142,28 @@ export async function backgroundJobs(api, { projectId, agentId, jobs }) {
 }
 
 /**
- * 让一个对话真的过一遍工具网关：假 CLI 按清单逐个跑工具前钩子（GATE_FILE），调用记录、技能推送、改完自动校验、
- * 改道都是面板自己算出来的。calls: [{ tool, input, show?, result? }]，show 的在对话里有工具卡片。
- * mode 给了就先把这个项目的网关设成它，跑完恢复成跟随全局。返回跑完的对话
+ * 让一个对话真的过一遍工具网关：假 CLI 按清单逐个跑工具前钩子（GATE_FILE），调用记录、技能推送、改完自动校验
+ * 都是面板自己算出来的。calls: [{ tool, input, show?, result? }]，show 的在对话里有工具卡片；
+ * panel: [{ tool, args }] 是先真的去调的面板工具（PANEL_SCRIPT），卡片上实际走的路由面板自己挂。返回跑完的对话
  */
-export async function gatewayCalls(api, { projectId, agentId, title, calls, mode }) {
+export async function gatewayCalls(api, { projectId, agentId, title, calls, panel = [] }) {
   const file = path.join(api.tmp, `ui-gate-${++seq}.json`)
   writeFileSync(file, JSON.stringify(calls.map((c) => ({ gate: 'ui', ...c }))))
-  const setMode = (m) => api.call('PUT', '/tool-gateway/settings', { project: { id: projectId, mode: m } })
-  if (mode) await setMode(mode)
+  const panelFile = path.join(api.tmp, `ui-gate-panel-${seq}.json`)
+  writeFileSync(panelFile, JSON.stringify(panel))
   const task = await api.call('POST', '/tasks', {
     projectId,
     mode: 'agent',
     agentId,
-    prompt: `${title} GATE_FILE(${file})`,
+    prompt: `${title} PANEL_SCRIPT(${panelFile}) GATE_FILE(${file})`,
   })
-  const done = await api.waitFor(
+  return api.waitFor(
     async () => {
       const t = await api.call('GET', `/tasks/${task.id}`)
       return t.status === 'running' ? null : t
     },
     { label: `「${title}」过完网关`, timeout: 60000 },
   )
-  if (mode) await setMode(null)
-  return done
 }
 
 /**

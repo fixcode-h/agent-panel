@@ -11,8 +11,8 @@
 import type { CAPABILITY_IDS } from '../tool-gateway/types.ts'
 
 /**
- * 现在有的能力：查找是第一个；校验、读资源、改动生效先登记「接管哪些调用」（shared/capability-router/capabilities.ts），
- * 工具网关的观察模式按它推算能改到哪，真正的路第三、四期再接（设计稿「技能与自建工具按情境加载」6.2）
+ * 现在有的能力：查找有几条路可走（这里的能力路由）；校验是改完文件后面板自己跑的自建工具（ADR 0086）；
+ * 读资源、改动生效只用来给调用记录归类（shared/capability-router/capabilities.ts）
  */
 export type CapabilityId = (typeof CAPABILITY_IDS)[number]
 
@@ -38,7 +38,7 @@ export interface RouteLogEntry {
   capability: CapabilityId
   projectId: string
   taskId?: string
-  /** 入口：面板工具（find）还是接管了哪条命令（第二期） */
+  /** 入口：从哪个面板工具来（find） */
   entry: string
   /** 一句话说清要什么，例如「Lua 引用 OnSellAll」 */
   what: string

@@ -1,12 +1,9 @@
 /**
- * 校验、改道交给 Agent 的说明（ADR 0086）：改完自动跑的结果、代答时的结果、改用哪个工具。都是提示词，不翻译；
+ * 校验交给 Agent 的说明（ADR 0086）：改完自动跑的结果。是提示词，不翻译；
  * 长度按 ADR 0067（默认不超过 4000 字）。没报错时自动校验什么都不说（用户 2026-11-26 定：没报错不打扰）
  */
 import { clipText, type ToolRunResult } from '../../custom-tools/text.ts'
-import { callHint } from '../../custom-tools/direct.ts'
-import type { ClaimCtx } from '../../capability-router/capabilities.ts'
 import type { VerifyRun } from './types.ts'
-import { SERVED_HEAD } from '../takeover-spec.ts'
 
 /** 一次校验跑完：记录里的那份 + 给 Agent 看的报错和尾部 */
 export interface VerifyOutput {
@@ -54,33 +51,4 @@ export function verifyNote(outs: VerifyOutput[]): string {
       .join('')}`,
     4000,
   )
-}
-
-/**
- * 改道代答：Agent 自己跑的命令由面板改用自建工具跑了，结果放在拒绝说明里，开头只写「结果（面板）」（设计稿 5.2）。
- * 顺带把这个工具什么时候用、怎么调写给 Agent（用户 2026-11-26 提）：只说「以后用它」时 Agent 记不住参数，下次照样拼 luac
- */
-export function serveText(command: string, outs: VerifyOutput[], how: { useWhen?: string; arg?: string } = {}): string {
-  const r = outs[0]?.run
-  const id = r?.tool ?? ''
-  const call = callHint(id, how.arg ? `{"${how.arg}": "<要查的文件>"}` : '')
-  const when = how.useWhen ? `（${how.useWhen.slice(0, 80)}）` : ''
-  const head = `${SERVED_HEAD}：你要跑的 ${command.trim().slice(0, 200)} 由面板改用项目的${r ? who(r) : '自建工具'}跑了，不用再跑原命令。以后遇到同样的事${when}直接调 ${call}，改完对得上的文件面板也会自动跑它。`
-  const body = outs.map((o) =>
-    o.run.outcome === 'ok' ? `查了 ${o.run.files.join('、') || '项目'}：通过，没有报错。` : oneNote(o),
-  )
-  return clipText(`${head}\n${body.join('\n\n')}`, 4000)
-}
-
-/** 改用：不执行原命令，说明改用哪个工具、参数怎么填（设计稿 5.2 的 redirect） */
-export function redirectText(to: string, ctx: Pick<ClaimCtx, 'build' | 'customTools'>, command: string): string {
-  const cmd = command.trim().slice(0, 200)
-  if (to === 'request_build')
-    return ctx.build === 'child'
-      ? `【面板】UE 的编译不在子对话里自己跑（${cmd}）：改用 request_build 向父对话申请编译，note 写改了哪些模块和文件、需要编哪个目标、做过哪些检查；编译结果面板会推回来。`
-      : `【面板】UE 的编译交给面板（${cmd}）：改用 request_build，note 写为什么编译、包含哪些改动，替子对话编时 children 写它们的 id。面板按编译目录排队、同一目录同时只编一次，结果推回来；不要自己跑 Build.bat / UBT。`
-  const id = to.startsWith('custom_tool:') ? to.slice('custom_tool:'.length) : to
-  const t = ctx.customTools.find((x) => x.id === id)
-  const arg = t?.fileParam ? `{"${t.fileParam}": "<文件>"}` : ''
-  return `【面板】这件事项目做成了自建工具「${t?.name ?? id}」（${id}），面板没有替你跑原命令（${cmd}）：改用 ${callHint(id, arg)}；设了「运行前先问我」的工具会先请用户授权。`
 }

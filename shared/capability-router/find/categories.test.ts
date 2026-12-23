@@ -4,8 +4,6 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseGrepTool } from '../../tool-gateway/search-args.ts'
-import { findRequestOfSearch } from '../../tool-gateway/takeover.ts'
 import { categoryOf, findCategory } from './categories.ts'
 import { findRequestOf, missingLang } from './request.ts'
 
@@ -23,21 +21,6 @@ test('引擎目录（工作目录外的绝对路径）算 C++；脚本目录算 
   assert.equal(categoryOf({ query: 'Foo', exts: [], dirs: ['Content/Script/UI'] }), 'lua')
   assert.equal(categoryOf({ query: 'A::B', exts: [], dirs: [] }), 'cpp')
   assert.equal(categoryOf({ query: 'A:B', exts: [], dirs: [] }), 'lua')
-})
-
-test('截图里的 Grep glob=*.json：归其他文件，只走面板', () => {
-  const s = parseGrepTool({ pattern: 'TriggerPatrolNextPointGroup', path: 'Designer/ExcelTool', glob: '*.json' })!
-  const req = findRequestOfSearch(s, ['Designer/ExcelTool'])
-  assert.equal(req.lang, 'data')
-  assert.equal(findCategory(req.lang).order, 'panel')
-  // **/*.lua、*.{h,cpp} 这类通配也认得出扩展名
-  const lua = parseGrepTool({ pattern: 'Foo', glob: '**/*.lua' })!
-  assert.equal(findRequestOfSearch(lua, []).lang, 'lua')
-  const cpp = parseGrepTool({ pattern: 'Foo', glob: '*.{h,cpp}' })!
-  assert.equal(findRequestOfSearch(cpp, []).lang, 'cpp')
-  // 搜单个文件按它的扩展名
-  const one = parseGrepTool({ pattern: 'Foo', path: 'Config/DefaultGame.ini' })!
-  assert.equal(findRequestOfSearch(one, ['Config/DefaultGame.ini']).lang, 'data')
 })
 
 test('find 工具：lang 可以写 data；include / members 看不出时按 C++', () => {

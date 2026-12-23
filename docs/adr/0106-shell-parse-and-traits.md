@@ -3,7 +3,7 @@
 状态：已接受（用户 2026-12-18 定「按推荐的来」） · 2026-12-18
 
 - 影响范围：`shared/shell/`（新）、`shared/allow-rules.ts`、`shared/hooks/defs.ts`（`commandSegments`）、`shared/command-scope.ts`、`server/exec/redirect.ts`、`server/grants/auto.ts`、`server/hooks/guards*.ts`、`shared/knowledge/capture.ts`、`shared/custom-tools/match.ts`、`server/exec/rpc/claude.ts`。
-- 关系：接着 ADR 0105（授权入口）、ADR 0084（搜索改道，`splitTop` 原来在 tool-gateway 目录下的 shell-split 文件里，这次搬过来）。模块说明见 `docs/modules/shell/README.md`。
+- 关系：接着 ADR 0105（授权入口）、ADR 0084（搜索改道，2026-12-23 已删；`splitTop` 原来在 tool-gateway 目录下的 shell-split 文件里，这次搬过来）。模块说明见 `docs/modules/shell/README.md`。
 - 设计稿：「授权体系优化与重构设计」（2026-12-18）第 4.2 节，对应问题 A7、B2、B3。
 
 ## 背景

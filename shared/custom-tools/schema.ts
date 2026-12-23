@@ -71,11 +71,11 @@ export const ToolOutput = z.object({
 })
 
 /**
- * 工具在能力路由里的用途（ADR 0086）：不写就照旧只在工具表里、由 Agent 自己调。
- * - verify：能力「校验」的一条路。Agent 改了对得上 paths 的文件、去做别的事时面板自己跑它，只把报错推回去；
+ * 工具的用途（ADR 0086）：不写就照旧只在工具表里、由 Agent 自己调。
+ * - verify：校验。Agent 改了对得上 paths 的文件、去做别的事时面板自己跑它，只把报错推回去；
  *   要求只读（effect: read），因为面板自己跑、不弹授权卡；
- * - build：能力「改动生效」的一条路（项目自己的编译脚本），Agent 自己拼编译命令时指到它。
- * replaces：Agent 自己跑这些程序（如 luac）时，改道模式下改走这个工具；观察模式只记「会改到哪」
+ * - build：项目自己的编译脚本，调用记录里归到「改动生效」。
+ * replaces：Agent 自己跑这些程序（如 luac）时，提醒它改用这个工具（情境规则 custom-tool-instead），命令照常执行
  */
 export const ToolRole = z.object({
   kind: z.enum(['verify', 'build']),

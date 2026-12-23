@@ -116,7 +116,7 @@ export function categoryOf(seg: string): CommandCategory | undefined {
   return COMMAND_CATEGORY_DEFS.find((d) => d.match(s))?.id
 }
 
-/** cd 这类只是换目录的段：认类别时跳过它（`cd web && rg foo` 的类别是 search，段数照样是 2，不改道） */
+/** cd 这类只是换目录的段：认类别时跳过它（`cd web && rg foo` 的类别是 search，段数照样是 2） */
 const MOVE = /^(?:cd|pushd|popd|set-location|sl)$/
 
 /** 整条命令认出来的样子：段数按管道、&&、; 拆（heredoc 正文不算），类别按第一个不是换目录的段 */

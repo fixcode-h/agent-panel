@@ -38,7 +38,7 @@ const { values: opt } = parseArgs({
     out: { type: 'string', default: '' },
     compare: { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
-    // 工具网关模式（off / observe / enforce）：不给就用面板默认
+    // 工具网关记不记调用（on / off）：不给就用面板默认（记）
     gateway: { type: 'string', default: '' },
   },
   allowPositionals: true,
@@ -187,7 +187,7 @@ await call('PUT', '/settings', {
     },
   },
 })
-if (opt.gateway) await call('PUT', '/tool-gateway/settings', { mode: opt.gateway })
+if (opt.gateway) await call('PUT', '/tool-gateway/settings', { enabled: opt.gateway !== 'off' })
 // 自带工作流是服务起来后在后台装的：等它装上，最多一分钟
 let general
 for (let i = 0; i < 120 && !general; i++) {
@@ -340,7 +340,7 @@ async function runTask(task) {
     ms: Date.now() - started,
     // 技能、自建工具有没有用上（只看工具调用记录）
     ...(task.needsTasks ? { use: skillStats(full) } : {}),
-    // 工具网关记下的这一题（决定、改道、耗时分位、校验）
+    // 工具网关记下的这一题（决定、耗时分位、校验）
     gw: gatewayStats(dataDir, project.id),
     briefs,
   }
