@@ -42,4 +42,15 @@ test('合回之后只跑命令、读文件不算改过；改了文件才算', ()
   })
   assert.equal(editedSince([kept('out.log')], since), false)
   assert.equal(editedSince([kept('out.log', 'a.cpp')], since), true)
+  // 一轮中间收下的：只看收下以后的那一段，总结说得比收下早也一样
+  const crossed = (at: string, files: string[]) => ({
+    ...msg(at, 'run'),
+    turnChanges: {
+      spans: [],
+      files: [{ path: 'a', add: 1, del: 0 }],
+      accepted: { at: since, tree: 't', files },
+    },
+  })
+  assert.equal(editedSince([crossed('2026-11-30T08:10:00.000Z', [])], since), false, '收下的那部分又算了一遍')
+  assert.equal(editedSince([crossed('2026-11-30T07:59:00.000Z', ['a'])], since), true, '收下以后命令改的漏掉了')
 })

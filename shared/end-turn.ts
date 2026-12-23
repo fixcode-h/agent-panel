@@ -7,6 +7,7 @@ import { stepApplies } from './test-steps.ts'
 import { doneEvidence, gateFiles, verifyGateError, type GateStep, type TurnExtra } from './done-evidence.ts'
 import { phaseOf, revOf } from './bug/phase.ts'
 import { getCli } from './clis.ts'
+import { editedSince } from './review/edited-since.ts'
 
 /**
  * 一轮怎么结束（设计稿 docs/openspec/changes/end-check-signal/design-v2.md）：
@@ -117,7 +118,8 @@ export function idleReminders(msgs: Pick<TaskMessage, 'role' | 'panel' | 'tools'
  * 已经请过、已经提醒过（nudged）、被收下的不算；返回原因，不该拦返回空。只看计划和改动清单，不跑 git
  */
 export function mergeOwedOf(
-  tk: Pick<Task, 'parentTaskId' | 'resolved' | 'child' | 'plans' | 'steps' | 'changes'>,
+  tk: Pick<Task, 'parentTaskId' | 'resolved' | 'child' | 'plans' | 'steps' | 'changes'> &
+    Partial<Pick<Task, 'messages'>>,
   nudged: boolean,
 ): string {
   if (!tk.parentTaskId || tk.resolved || tk.child?.wrapRequest || nudged) return ''
@@ -131,7 +133,10 @@ export function mergeOwedOf(
     return wrapOpen && !openWork(tk).length ? 'plan-wrap-left' : ''
   }
   // 没列计划的没有收尾步骤可看，看收下的标记；收下以后又改了的，一轮结束时再看（server/tasks/children/turn-end.ts）
-  return tk.changes.length && !tk.child?.accepted ? 'changed-no-plan' : ''
+  if (!tk.changes.length || tk.child?.accepted) return ''
+  // 完成以后又被叫起来、只回答了几句话的不算：以前交付过的改动还在清单里（shared/children/unaccepted.ts 的 settledAt）
+  const since = tk.child?.settledAt
+  return since && tk.messages && !editedSince(tk.messages, since) ? '' : 'changed-no-plan'
 }
 
 /**

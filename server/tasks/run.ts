@@ -33,6 +33,7 @@ import { TaskBusyError, isolated, wrapUpFrom, wrapUpProbe } from './helpers.ts'
 import type { TasksScope } from './scope.ts'
 import { createSpawnChild } from './spawn-child.ts'
 import { dropWrapRequest } from './children/wrap-request.ts'
+import { reopenChild } from '../../shared/children/unaccepted.ts'
 import { conversationCaps, type TurnCapsCtx } from './turn-caps-conv.ts'
 import { failRun, settleRun, type SettleCtx } from './run-settle.ts'
 import { vcsCaps } from './turn-caps-vcs.ts'
@@ -436,7 +437,7 @@ export function createRun(sc: TasksScope) {
       dropEndNotes(next)
       // 已完成的子对话又被继续：重新算进行中，这次的改动要再合一次才算完成
       if (next.parentTaskId && next.resolved) {
-        next.resolved = false
+        reopenChild(next)
         // 一律用 --resume 接回原会话，不管上下文多大（用户 2026-10-31 定的，取代 ADR 0007 的「上下文大就开新会话带摘要」）
         // 又要接着做：再完成一次时该重新上报父对话
         sc.reportedDone.delete(id)
@@ -501,7 +502,7 @@ export function createRun(sc: TasksScope) {
     // 已标完成的子对话 CLI 还停在等下一句时（例如完成和这条消息撞在一起，进程还没收掉），消息直接交给它接着做：
     // 不清掉完成标记的话它明明在跑，界面和父对话看到的还是「已完成」，做完也不会再上报（reportedDone 挡着）
     if (task.parentTaskId && task.resolved && !msg.panel) {
-      task.resolved = false
+      reopenChild(task)
       sc.reportedDone.delete(task.id)
       sc.reportedState.delete(task.id)
       sc.mergeNudged.delete(task.id)

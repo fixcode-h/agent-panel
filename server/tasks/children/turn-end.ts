@@ -21,7 +21,8 @@ import { childReviewOn } from './review-policy.ts'
 import { childCountsOf } from './count.ts'
 import { awaitingAt } from '../awaiting.ts'
 import { letGo } from '../let-stop.ts'
-import { handEditedSince } from '../merge/fresh-changes.ts'
+import { unacceptedFiles } from '../../../shared/children/unaccepted.ts'
+import { noteUnaccepted } from './unaccepted.ts'
 import { taskLog } from '../log.ts'
 
 /**
@@ -54,9 +55,12 @@ export function settleChildTurn(ctx: ChildrenCtx, child: Task, turn?: TurnInfo) 
     return
   }
   void (async () => {
+    // 共用目录的先数还有几个改过的文件没被父对话收下：提醒不提醒、状态是不是「未完成」都看它
+    await noteUnaccepted(sc, child.id)
+    const now = (await readTask(sc, child.id)) ?? child
     // 共用目录的子对话（P4、没有版本管理）改完没请收尾：和独立分支一样提醒一次，评审、验收不因版本管理方式省掉
-    if (!isolated(child) && !hasHeld(child.id) && !child.resolved && (await nudgeMerge(ctx, child))) return
-    if (await ctx.drive.nudgePlan(child, turn)) return
+    if (!isolated(now) && !hasHeld(now.id) && !now.resolved && (await nudgeMerge(ctx, now))) return
+    if (await ctx.drive.nudgePlan(now, turn)) return
     await reportChild(ctx, child.id)
   })().catch((e) => {
     log.warn('task', '子对话状态上报失败', { task: child.id, error: (e as Error).message })
@@ -70,6 +74,7 @@ export function settleChildTurn(ctx: ChildrenCtx, child: Task, turn?: TurnInfo) 
  */
 export async function settleChildWorktree(ctx: ChildrenCtx, childId: string, turn?: TurnInfo) {
   const { sc } = ctx
+  await noteUnaccepted(sc, childId)
   const tk = await readTask(sc, childId)
   if (!tk?.parentTaskId) return
   // 被叫停的（父对话停下、用户暂停……）只上报现在的状态（已中断），不在这时收口成完成、删独立分支：
@@ -97,8 +102,7 @@ export async function settleChildWorktree(ctx: ChildrenCtx, childId: string, tur
  * 不看这一眼的话会凭上次验收标完成，又改的没评过、父对话也不知道。独立分支的有没合回去的，git 那边就拦下了
  */
 async function editedAgain(sc: TasksScope, tk: Task): Promise<boolean> {
-  if (isolated(tk) || !tk.child?.accepted || !tk.mergedAt) return false
-  if (!handEditedSince(tk, await sc.taskDir(tk), tk.mergedAt)) return false
+  if (!tk.child?.accepted || !unacceptedFiles(tk)) return false
   await sc.store.edit(tk.id, (now) => {
     setChild(now, { accepted: undefined })
     return { child: now.child }
@@ -150,15 +154,17 @@ async function mergeText(sc: TasksScope, child: Task): Promise<string> {
 
 /**
  * 共用目录的子对话（P4、没有版本管理、项目设成共用目录）改过文件却没请父对话验收：提醒它评审、验证后调用 submit_merge。
- * 计划里还挂着收尾（P4 分 changelist、请验收），或者没列计划但改了文件，都算没交付完；都没有返回空
+ * 计划里还挂着收尾（P4 分 changelist、请验收），或者没列计划但有改过的文件没被收下（unaccepted.ts 数的），都算没交付完；
+ * 都没有返回空：收下以后只回答了几句话的不再催
  */
 async function sharedText(sc: TasksScope, child: Task): Promise<string> {
   const plan = activePlan(child)
   const wrapOpen = !!plan?.steps.some((s) => panelWrap(s.wrapUp) && s.status !== 'done')
   // 列了计划的看收尾那一步还挂着没有（只读排查也要 submit_merge 交结果，评审只在改过文件时要求）；没列计划的看改没改文件
-  if (plan ? !wrapOpen : !child.changes.length) return ''
+  const left = unacceptedFiles(child)
+  if (plan ? !wrapOpen : !left) return ''
   return deliverOwedNudge(
-    child.changes.length,
+    left || child.changes.length,
     !!plan?.steps.some((s) => s.wrapUp === 'p4' && s.status !== 'done'),
     await childReviewOn(sc, child),
   )
