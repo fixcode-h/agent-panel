@@ -1,0 +1,95 @@
+/**
+ * 上次评审之后这个对话改了哪些文件（报告 B5，2026-12-23）。收尾门禁按它决定要不要再评（shared/review/since.ts），
+ * 复看时也按它取增量的差异（real-turn.ts 的 reviewDiff），两边是同一份清单。
+ *
+ * 不用每轮改动记录（TaskMessage.turnChanges）直接加起来：一轮里先改文件、再派评审、拿到意见又改是常事，
+ * 记录只到「这一轮」，分不清哪些在评审之前。评审开始时本来就拍了快照（TaskStep.snapshot），和现在比才准。
+ * 每轮记录只用来认「是不是这个对话改的」。
+ *
+ * P4、没有版本管理的项目没有快照，返回 null（说不清），门禁照旧看整份。以后要接上：派评审时在 TaskStep 上记下
+ * 这个对话改过的文件各自的内容哈希，在这里和现在的内容比，返回同样的清单，门禁和计划那边不用动。
+ */
+import type { FileChange, Task, TaskStep } from '../../shared/schema.ts'
+import { placedFiles } from '../attachments.ts'
+import { log } from '../log.ts'
+import { ownFiles } from '../own-changes.ts'
+import { dropSynced, peekTurnFiles } from '../turn/changes.ts'
+import { gitHead, gitRun, gitSnapshot, REVIEW_SKIP, spansNumstat } from './git.ts'
+
+/** 评审那一步上记的：从哪里比起 */
+export type ReviewMark = Pick<TaskStep, 'snapshot' | 'snapshotHead' | 'startedAt'>
+
+/** 锁文件、压缩产物这类生成的文件：评审本来就不看（见 REVIEW_SKIP），只改了它们不用再评 */
+export const generatedFile = (file: string) => {
+  const name = file.split('/').at(-1) ?? file
+  return REVIEW_SKIP.some((p) => (p.startsWith('*') ? name.endsWith(p.slice(1)) : name === p))
+}
+
+/**
+ * dir 是这个对话干活的目录（独立分支的目录，或和父对话共用的项目目录）。
+ * 返回 null：说不清（没有快照，或快照已经被 git 清理掉）；git 一时读不出来则抛错，不能当成「没改过」
+ */
+export async function filesSinceReview(
+  dir: string,
+  task: Pick<Task, 'id' | 'messages' | 'changes' | 'worktree' | 'mergedAt' | 'placedAttachments'>,
+  mark: ReviewMark,
+): Promise<FileChange[] | null> {
+  const from = mark.snapshot
+  if (!from) return null
+  // 快照没有引用指着，过了很久会被 git gc 清掉：没得比，按说不清算。只认 git 明说没有这个对象，超时这类不算
+  const has = await gitRun(dir, ['cat-file', '-e', `${from}^{tree}`])
+  if (has.code !== 0) {
+    if (/Not a valid object name/i.test(has.stderr)) return null
+    throw new Error(has.stderr.trim() || '读不到上次评审时的快照')
+  }
+  const to = await gitSnapshot(dir, placedFiles(task))
+  if (!to) throw new Error('拍不了工作区快照')
+  if (to === from) return []
+  const all = await spansNumstat(dir, [{ from, to }])
+  // 评审之后合父分支、拉代码带进来的不是它改的；它解决冲突时改到的照样算
+  const since = Date.parse(mark.startedAt) || 0
+  const head = mark.snapshotHead ?? ''
+  const mine = await dropSynced(dir, all, { head, endHead: await gitHead(dir), from, to, since })
+  const allowed = await touched(dir, task, mark)
+  return allowed ? mine.filter((f) => allowed.has(f.path)) : mine
+}
+
+/**
+ * 只认这个对话碰过的文件；返回 null 就是目录里的都算它的（自己的独立分支）。
+ * - 合回过父对话、之后又接着改：合回之前的已经验收过，而且新分支是从父对话最新的提交开的，只看合回之后碰过的；
+ * - 和父对话共用目录：别的对话也在这里改，只看自己碰过的
+ */
+async function touched(
+  dir: string,
+  task: Parameters<typeof filesSinceReview>[1],
+  mark: ReviewMark,
+): Promise<Set<string> | null> {
+  const merged = task.mergedAt && task.mergedAt > mark.startedAt ? task.mergedAt : ''
+  if (!merged && task.worktree?.state === 'active') return null
+  const own = merged
+    ? ownFiles({ messages: task.messages.filter((m) => m.at > merged), changes: [] }, dir)
+    : ownFiles(task, dir)
+  // 这一轮还没结束：跑命令改的文件还没记进消息
+  for (const f of await peekTurnFiles(task.id)) own.add(f)
+  return own
+}
+
+/**
+ * 复看的差异取哪些文件：since 是上一轮评审的快照，只取那之后这个对话改过的；交接单点名的（files）一并带上，
+ * 但不拿它缩小范围：漏在外面的那几个文件下一次就当看过了。返回 undefined 就是不限定（说不清是谁改的，宁可多看）
+ */
+export async function reviewScope(
+  dir: string,
+  task: Task,
+  since: string,
+  files?: string[],
+): Promise<string[] | undefined> {
+  const mark = task.steps.filter((s) => s.snapshot === since).at(-1)
+  const changed = mark
+    ? await filesSinceReview(dir, task, mark).catch((e: Error) => {
+        log.warn('task', '认不出评审之后是谁改的文件，差异不限定范围', { task: task.id, error: e.message })
+        return null
+      })
+    : null
+  return changed ? [...new Set([...changed.map((f) => f.path), ...(files ?? [])])] : undefined
+}

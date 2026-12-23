@@ -230,6 +230,38 @@ test('评审门禁：计划里没有评审步骤、也没派过评审，一次�
   assert.match(thin.text, /R2 还没有处置.*R1 的理由太短/)
 })
 
+test('评审门禁：知道评审之后改没改过时，没再改就算数、又改了要看增量，后来没交结论的那次不算看过', () => {
+  const base = sub({ ...sv('fail', ['R1']), title: '评审一' })
+  const t = [{ id: 'R1', decision: 'reject' as const, reason: '前提不对：调用方已经判过空（shared/a.ts:20）' }]
+  const file = { path: 'shared/a.ts', add: 3, del: 1 }
+  const on = (files: (typeof file)[], planned = true) => ({ base, files, planned })
+  // 没再改：换了一份没有评审步骤的新计划、新计划里评审还开着，都不用再评；要处置的照样要写
+  assert.equal(reviewGate([base], isReviewer, [], t, undefined, on([])).ok, true)
+  assert.equal(reviewGate([base], isReviewer, [reviewStep({ status: 'pending' })], t, undefined, on([])).ok, true)
+  assert.equal(reviewGate([base], isReviewer, planDone, [], undefined, on([])).ok, false)
+  // 从来没在计划里列过评审步骤：照样要列，用户在计划面板上要看得到
+  const never = reviewGate([base], isReviewer, [], t, undefined, on([], false))
+  assert.match(never.ok === false ? never.text : '', /计划里缺少评审步骤/)
+  // 又改了：写了处置也不行，点名文件、给出接着哪一次；后来那次评审没交结论，不算看过
+  const lost = sub({ title: '评审二', status: 'failed' })
+  const r = reviewGate([base, lost], isReviewer, planDone, t, undefined, on([file]))
+  assert.ok(!r.ok)
+  assert.match(r.text, /「评审一」之后又改了 1 个文件.*「评审二」没有交结论.*shared\/a\.ts（\+3 -1）/)
+  assert.ok(said(r).includes(`resume 写 "${base.id}"`))
+  assert.match(said(r), /结论是不通过，要处置的 R1/, '复看要知道上次留下了什么')
+  // 免评说明：点到文件、写清原因才算；拿它顶替对意见的处置不算
+  const skip = (id: string, reason: string) => ({ id, decision: 'skip' as const, reason })
+  const ok = [...t, skip('a.ts', '只改了注释里的一个错别字')]
+  assert.equal(reviewGate([base], isReviewer, planDone, ok, undefined, on([file])).ok, true)
+  const thin = reviewGate([base], isReviewer, planDone, [...t, skip('a.ts', '小改')], undefined, on([file]))
+  assert.match(thin.ok === false ? thin.text : '', /a\.ts 的理由太短/)
+  const swap = reviewGate([base], isReviewer, planDone, [skip('R1', '只是个小问题，不用处理')], undefined, on([]))
+  assert.match(swap.ok === false ? swap.text : '', /R1 还没有处置/)
+  // 复核方案的评审没看代码，不能当成代码评过了
+  const plan = sub({ ...passed, title: '看方案', params: { target: '方案或结论' } })
+  assert.match(said(reviewGate([plan], isReviewer, planDone) as { text: string }), /还没有真的派过「评审」/)
+})
+
 test('评审门禁：拦下时一并给出显式放行通道，但不能自己判「问题不大」', () => {
   const r = reviewGate([sub(blocked)], isReviewer, planDone)
   assert.equal(r.ok, false)

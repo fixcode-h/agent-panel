@@ -41,3 +41,23 @@ test('改了代码：评审步骤没完成、评审没交结论都算没修完�
   // 评审只在用户要时才做的子对话，用户要了、计划里列了评审：一样等它做完
   assert.equal(childReviewStatus(task({ changes, plans: plan('running') }), agents, false), 'pending')
 })
+
+test('评审做完以后换了新计划：之后没再改文件就不用再等评审，又改了要等', () => {
+  const at = (n: number) => `2026-12-23T00:0${n}:00.000Z`
+  const steps = [
+    { slot: 'sub', agentId: 'rev', status: 'done', submitted: { verdict: 'pass' }, startedAt: at(1), endedAt: at(2) },
+  ]
+  const next = (list: unknown[]) => [{ id: 'p2', createdAt: at(3), steps: list }]
+  const base = { changes: [{}], steps } as unknown as Partial<T>
+  const open = [{ id: 's1', title: '评审本次改动', status: 'pending', review: true }]
+  for (const list of [open, []])
+    assert.equal(
+      childReviewStatus(task({ ...base, plans: next(list) as unknown as Task['plans'] }), agents, true),
+      'settled',
+    )
+  const messages = [{ role: 'agent', at: at(4), tools: [{ kind: 'edit' }] }] as unknown as Task['messages']
+  assert.equal(
+    childReviewStatus(task({ ...base, plans: next(open) as unknown as Task['plans'], messages }), agents, true),
+    'pending',
+  )
+})

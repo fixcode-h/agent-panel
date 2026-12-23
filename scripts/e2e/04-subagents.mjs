@@ -125,14 +125,15 @@ await runShard('子对话与计划', async (api) => {
     })
     waiting = await waitDone(waiting.id, 20000)
     assert.ok((await call('GET', `/tasks/${waiting.id}`)).plans?.length, '计划留在没做完的状态')
+    // 用 SLOW_LONG：SLOW 只跑 2.4 秒，和下面的等待一样长，机器忙时子对话先做完、父对话被叫醒，用例就判错了
     const busyKid = await call('POST', '/tasks', {
       projectId: project.id,
       mode: 'chat',
       agentId: B.id,
       parentTaskId: waiting.id,
-      prompt: 'SLOW 子对话在跑，父对话在等',
+      prompt: 'SLOW_LONG 子对话在跑，父对话在等',
     })
-    await waitFor(() => calls().some((c) => c.input.includes('SLOW 子对话在跑，父对话在等')), {
+    await waitFor(() => calls().some((c) => c.input.includes('SLOW_LONG 子对话在跑，父对话在等')), {
       label: '子对话开始执行',
     })
     // 创建子对话不会叫醒父对话（createTask 只 start 子对话，不发 noteParent），这里防的只是“上一轮还没落完”的收尾窗口

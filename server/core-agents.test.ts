@@ -364,9 +364,11 @@ test('执行角色：评审写进计划单独成步，收尾顺序是改完→�
   assert.match(section, /最多复看 2 轮/, '复看有上限')
   assert.match(section, /review_triage/, 'submit_merge 带处置')
   assert.match(section, /模块文档/, '收尾前同步模块文档')
-  // 评审提速（2026-10-24 那次三轮评审 20 分钟）：通过后不为改变行为的 💭 再评审一轮；局部修复靠断言不复看；交检查命令给评审复用
+  // 评审提速（2026-10-24 那次三轮评审 20 分钟）：通过后不为改变行为的 💭 再评审一轮；交检查命令给评审复用。
+  // 局部修复不再免复看（报告 B5）：接着上次的会话只看增量，代价很小，漏掉的是评审后又改出来的错
   assert.match(section, /会改变行为、布局或逻辑的低级和建议都不在这一轮落/, '通过后不为建议再开一轮')
-  assert.match(section, /亲手确认改前失败改后通过的，不复看/, '局部修复不复看')
+  assert.match(section, /评审之后又改了代码（按意见修的也算，不管几行）就要复看，没再改就不用再评，换了新计划也一样/)
+  assert.match(section, /只改了注释、文档或配置值的文件不用复看，在 review_triage 里逐个文件写 skip 和原因/)
   assert.match(section, /checks 写已经跑过的检查「命令 \+ 结果」/, '把跑过的检查交给评审当证据')
   assert.match(section, /submit_merge/, '最后才 submit_merge')
 })

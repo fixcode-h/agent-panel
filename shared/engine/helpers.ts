@@ -14,6 +14,7 @@ import { changeSummary } from '../vcs/change-summary.ts'
 import { REVIEW_SOFT_LIMIT_MIN } from '../review/limits.ts'
 import { userWordsPart } from '../review/user-words.ts'
 import { reusePart } from '../review/reuse.ts'
+import { reviewDone } from '../review/since.ts'
 import { structurePart } from '../review/structure.ts'
 import type { HelperSpec, ReviewBrief, HelperReport, HelperBatch, EngineHost } from './host.ts'
 import { activePlan, settleWait } from '../plan/index.ts'
@@ -148,8 +149,9 @@ export function briefPart(b: ReviewBrief | undefined) {
 }
 
 /**
- * 派的是「评审」时，面板把要评审的改动一次带进提示词（ADR 0010、0013）：接着上一轮评审的会话就只带那之后的增量；
- * 交接单写了 files 的只取那几个文件。读不到（不是 git 仓库、git 出错）时不带，评审照它的角色设定自己取 diff
+ * 派的是「评审」时，面板把要评审的改动一次带进提示词（ADR 0010、0013）：接着上一轮评审的会话就只带那之后的增量，
+ * 上一轮要是跑完、交了结论的才算（没交结论的那次看没看过说不准，拿它的快照比会漏掉一段）；
+ * 交接单写了 files 的只取那几个文件（复看时在增量之外再加上它们，不会因此少看）。读不到（不是 git 仓库、git 出错）时不带，评审照它的角色设定自己取 diff
  */
 export async function reviewPart(host: EngineHost, step: TaskStep, spec: HelperSpec) {
   const agent = host.agents.find((a) => a.id === step.agentId)
@@ -162,12 +164,13 @@ export async function reviewPart(host: EngineHost, step: TaskStep, spec: HelperS
     return [brief, changedFilesPart(host.task.changes.map((c) => c.path))].filter(Boolean).join('\n\n')
   const key = step.session || ''
   const prev = key
-    ? host.task.steps.filter((s) => s !== step && (s.session || s.id) === key && s.snapshot).at(-1)
+    ? host.task.steps.filter((s) => s !== step && (s.session || s.id) === key && s.snapshot && reviewDone(s)).at(-1)
     : undefined
   const files = (spec.review?.files ?? []).map((f) => f.trim()).filter(Boolean)
   const d = await host.reviewDiff(prev?.snapshot, files.length ? files : undefined).catch(() => null)
   if (!d) return brief
   step.snapshot = d.snapshot
+  if (d.head) step.snapshotHead = d.head
   // P4 没有快照（snapshot 为空）：差异是 p4 diff，和工作区的 have 版本比
   const what = prev
     ? '上一轮评审之后的增量'
@@ -181,7 +184,7 @@ export async function reviewPart(host: EngineHost, step: TaskStep, spec: HelperS
     ? `\`\`\`diff\n${d.diff}\n\`\`\``
     : d.file
       ? `差异太长，没有放进来：完整差异在文件 ${d.file}，先读它。`
-      : '差异太长，没有放进来：按上面的文件列表自己取 diff。'
+      : `差异太长，没有放进来：按上面的文件列表自己取${prev ? `（git diff ${prev.snapshot} -- <文件>，前面那个是上一轮评审时的快照）` : ' diff'}。`
   const part = `## 要评审的改动\n面板已经取好了${what}，不用再自己取 diff。每处改动前后带几行没改的代码，只是帮你看懂改动接在哪里：**只评以 + / - 开头的行**，上下文里没改的代码不评。锁文件、压缩产物这类生成的文件只在列表里，不用评。\n\n改动文件：\n\`\`\`\n${d.stat}\n\`\`\`\n\n${body}`
   // 差异里新增的公开函数和交接单的复用检查对一遍（分析稿 B3）、这次改动的结构事实（新函数、新状态标记）：差异只存成文件时取不到，不标
   return [brief, part, d.semantic, reusePart(d.diff ?? '', spec.review?.reuse), structurePart(d.diff ?? '')]

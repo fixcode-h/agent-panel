@@ -55,6 +55,11 @@ export async function submitMerge(
   if (checked.owed.length) {
     const r = owedText(checked.owed, ctx.wrapTold.get(childId))
     ctx.wrapTold.set(childId, r.told)
+    if (checked.planMoved) {
+      tk.updatedAt = new Date().toISOString()
+      if (entry) entry.rev++
+      await sc.store.update(tk.id, tk)
+    }
     return { ok: false, info: r.info }
   }
   ctx.wrapTold.delete(childId)

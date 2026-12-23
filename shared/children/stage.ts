@@ -7,6 +7,7 @@
 import type { Agent, Task } from '../schema.ts'
 import { causeAgreed, fixApproved, noFixOf, PHASE_TEXT, phaseOf, planApproved, verOf } from '../bug/phase.ts'
 import { STAGE_TEXT } from '../design-child/index.ts'
+import { needsFix } from '../plan/index.ts'
 import { reviewerCheck, reviewSteps } from '../review/reviewer.ts'
 import { verdictOf } from '../submitted.ts'
 
@@ -88,6 +89,8 @@ function reviewLine(tk: Pick<Task, 'steps' | 'plans'>, agents: Pick<Agent, 'id' 
   if (last.status === 'running' || last.status === 'pending') return '评审进行中'
   const verdict = verdictOf(last)
   if (last.status !== 'done' || !verdict) return '评审没跑完'
+  // 收尾门禁查出评审之后又改了文件，把这一步退回来了（shared/plan/review.ts）
+  if (planned.some(needsFix)) return '评审之后又改了文件，要接着看这部分'
   if (planned.some((s) => s.status !== 'done')) return '评审给了结论，在处理意见'
   return '评审做完'
 }

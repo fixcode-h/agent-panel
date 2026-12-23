@@ -40,6 +40,11 @@ test('评审、测试、收尾走到哪；用户拍板的那部分单独给，�
   assert.equal(text({ ...plan('running'), steps: [step({ status: 'running' })] }), '评审进行中')
   const done = step({ status: 'done', submitted: { verdict: 'pass' } })
   assert.equal(text({ ...plan('running'), steps: [done] }), '评审给了结论，在处理意见')
+  // 收尾门禁查出评审之后又改了文件：那一步退回进行中，父对话看到的不能还是「在处理意见」
+  const back = { ...plan('running'), steps: [done] }
+  const again = back.plans[0].steps[0] as Record<string, unknown>
+  again.note = '需要修复：评审之后又改了 a.ts（+1 -0）'
+  assert.equal(text(back), '评审之后又改了文件，要接着看这部分')
   const s = childStage(
     tk({
       ...plan('done'),

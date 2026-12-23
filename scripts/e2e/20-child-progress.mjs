@@ -27,8 +27,10 @@ await runShard('子对话进度', async (api) => {
   // ---- 父对话手上的子对话阶段是新的 ----
   const top = await waitDone((await open({ agentId: lead.id, prompt: '父对话等 bug', askUser: true })).id, 20000)
   const kid = await waitDone((await open({ parentTaskId: top.id, prompt: '子对话先做点别的' })).id, 20000)
+  await settled(top.id, kid.id)
   await call('POST', `/tasks/${kid.id}/messages`, { text: '/bug 角标偶尔不刷新' })
   await waitDone(kid.id, 20000)
+  await settled(top.id, kid.id)
   const report = {
     symptom: '角标偶尔不刷新',
     gist: '数量按旧值算，少加了一次',
@@ -59,6 +61,7 @@ await runShard('子对话进度', async (api) => {
   const pending = () => get(kid.id).then((x) => (x.bug?.diagnoses?.at(-1)?.status === 'pending' ? x : undefined))
   await waitFor(pending, { label: '根因在等用户确认', timeout: 20000 })
   await waitDone(kid.id, 20000)
+  await settled(top.id, kid.id)
 
   // 父对话这一轮开始时根因还没确认；它先请求确认一条命令（ASK 的第一步），用户趁这时去子对话里点了确认
   await call('POST', `/tasks/${top.id}/messages`, { text: '列个选项问我 ASK' })

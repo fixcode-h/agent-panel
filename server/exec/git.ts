@@ -378,18 +378,19 @@ export async function reviewDiff(cwd: string, ref: string, since = '', files?: s
   if (!snapshot) return null
   const from = since || (await baseOf(cwd, ref))
   if (!from) return null
+  const head = await gitHead(cwd)
   // 点名了文件却一个都没有：这个对话没改过文件
-  if (files && !files.length) return { snapshot, from, stat: '', diff: '', full: '' }
+  if (files && !files.length) return { snapshot, head, from, stat: '', diff: '', full: '' }
   const scope = files ? ['--', ...files] : ['--', '.']
   const stat = (await git(cwd, 'diff', '--stat=120', from, snapshot, ...scope)).stdout.trim()
-  if (!stat) return { snapshot, from, stat: '', diff: '', full: '' }
+  if (!stat) return { snapshot, head, from, stat: '', diff: '', full: '' }
   const body = [...scope, ...skipSpecs]
   const full = (await git(cwd, 'diff', '--no-color', `-U${REVIEW_CONTEXT}`, from, snapshot, ...body)).stdout
   const diff =
     full.length <= REVIEW_DIFF_MAX
       ? full
       : (await git(cwd, 'diff', '--no-color', `-U${REVIEW_CONTEXT_SHORT}`, from, snapshot, ...body)).stdout
-  return { snapshot, from, stat, diff: diff.length <= REVIEW_DIFF_MAX ? diff : '', full }
+  return { snapshot, head, from, stat, diff: diff.length <= REVIEW_DIFF_MAX ? diff : '', full }
 }
 
 /** 一段改动：from、to 都是 gitSnapshot 记下的树 */

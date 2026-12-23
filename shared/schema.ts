@@ -1745,6 +1745,8 @@ export const TaskStep = z.object({
   session: z.string().default(''),
   /** 评审开始时工作区的快照（git 树）：接着这个会话复看时，只把这之后的增量交给评审（见 EngineHost.reviewDiff） */
   snapshot: z.string().default(''),
+  /** 拍那份快照时的提交：之后合父分支、拉代码带进来的文件靠它认出来，不算评审之后改的（server/exec/review-since.ts） */
+  snapshotHead: z.string().optional(),
   /** 最近一次启动这个节点的 Agent 用的命令（可执行文件和参数），方便复制出来排查问题 */
   command: z.array(z.string()).default([]),
   /**

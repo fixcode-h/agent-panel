@@ -24,6 +24,7 @@ import { placedFiles } from '../attachments.ts'
 import { projectDocRoot } from '../docs/root.ts'
 import { projectFormat } from '../file-format.ts'
 import { gitHasRemote, reviewDiff } from './git.ts'
+import { reviewScope } from './review-since.ts'
 import { saveHandoffFile } from './handoff-file.ts'
 import { searchExcludeOf } from '../../shared/search-exclude.ts'
 import { codeIndexToolsFor, ideMcpServersFor } from '../mcp-catalog/code-index.ts'
@@ -78,15 +79,16 @@ async function taskPolicy(ctx: RealContext): Promise<EngineHost['policy']> {
 /** 评审差异太长时把完整差异存进交接目录，提示词里只给文件列表和路径 */
 async function keepLongDiff(
   taskId: string,
-  d: { snapshot: string; stat: string; diff: string; full: string },
+  d: { snapshot: string; head?: string; stat: string; diff: string; full: string },
   semantic = '',
 ) {
-  if (d.diff || !d.full) return { snapshot: d.snapshot, stat: d.stat, diff: d.diff, semantic }
+  const kept = { snapshot: d.snapshot, head: d.head, stat: d.stat, semantic }
+  if (d.diff || !d.full) return { ...kept, diff: d.diff }
   const dir = path.join(HANDOFF_DIR, taskId)
   await mkdir(dir, { recursive: true })
   const file = path.join(dir, `review-${d.snapshot.slice(0, 12) || Date.now()}.diff`)
   await writeFile(file, d.full)
-  return { snapshot: d.snapshot, stat: d.stat, diff: '', file, semantic }
+  return { ...kept, diff: '', file }
 }
 
 /** 真实执行一轮：调度交给执行引擎，调用 Agent 时启动对应 CLI */
@@ -312,11 +314,9 @@ export async function runRealTurn(ctx: RealContext) {
       ctx.isGit
         ? async (since, files) => {
             // 没点名文件时只取这个对话改过的（和「更改」面板一致）：对话开始前就没提交的改动不算它的，不交给评审
-            const own =
-              files ??
-              (since
-                ? undefined
-                : (await taskChanges(ctx.project.path, ctx.task).catch(() => null))?.map((c) => c.path))
+            const own = since
+              ? await reviewScope(ctx.project.path, ctx.task, since, files)
+              : (files ?? (await taskChanges(ctx.project.path, ctx.task).catch(() => null))?.map((c) => c.path))
             const d = await reviewDiff(ctx.project.path, ctx.task.baseRef, since, own, placedFiles(ctx.task))
             if (!d) return null
             // 二进制文件（表格、插件认领的扩展名）换成语义差异；整理出错只少这一节，不拦评审
@@ -329,7 +329,8 @@ export async function runRealTurn(ctx: RealContext) {
             return keepLongDiff(ctx.task.id, d, semantic)
           }
         : vcs === 'p4'
-          ? async (_since, files) => {
+          ? // P4 没有快照，说不清上一轮评审之后改了什么：每次都给整份（以后怎么接上见 server/exec/review-since.ts）
+            async (_since, files) => {
               const own = files ?? [...ownFiles(ctx.task, ctx.project.path)]
               const d = await p4ReviewDiff(ctx.project.path, own)
               const semantic = d.stat

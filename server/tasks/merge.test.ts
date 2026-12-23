@@ -24,6 +24,7 @@ const { Task, TaskStep, PlanStep, TaskPlan, TestStep } = await import('../../sha
 const { createMerge } = await import('./merge/index.ts')
 const { createClaims } = await import('../claims.ts')
 const { integrateBranch } = await import('../exec/worktree-integrate.ts')
+const { gitHead, gitSnapshot } = await import('../exec/git.ts')
 const { forwardBuildResult } = await import('./build-results.ts')
 const { overrideRequest } = await import('../hooks/overrides.ts')
 const { replies } = await import('../exec/panel-requests.ts')
@@ -209,6 +210,104 @@ test('submit_merge：同时差几件时一次列全，按先做哪个排；做�
     assert.doesNotMatch(again.info, /收尾前先派一次「评审」/)
     assert.match(again.info, /做法和上次退回时写的一样/)
     assert.equal(x.map.get(x.kid.id)!.child?.wrapRequest, undefined)
+  } finally {
+    await x.cleanup()
+  }
+})
+
+/** 评审跑完的那一刻：把分支目录现在的样子记成它的快照（真实流程里由派评审时的 reviewDiff 记，见 shared/engine/helpers.ts） */
+async function reviewedNow(x: Awaited<ReturnType<typeof setup>>, over: Record<string, unknown> = {}) {
+  ;(x.s as { taskDir: unknown }).taskDir = async (tk: TaskT) => tk.worktree?.path ?? x.repo
+  const kid = x.map.get(x.kid.id)!
+  kid.steps = [
+    TaskStep.parse({
+      ...review(),
+      startedAt: new Date().toISOString(),
+      snapshot: await gitSnapshot(x.wt.path),
+      snapshotHead: await gitHead(x.wt.path),
+      ...over,
+    }),
+  ]
+  return kid
+}
+
+test('submit_merge：评审之后没再改文件就不用再评，换了一份新计划也一样，新计划里还开着的评审步骤由面板标完成', async () => {
+  const x = await setup()
+  try {
+    writeFileSync(path.join(x.wt.path, 'b.txt'), '1\n')
+    const kid = await reviewedNow(x)
+    // 评审做完、那份计划收了，换了一份新的：里面又列了一条评审步骤
+    kid.plans = [
+      { ...plan(), doneAt: at },
+      TaskPlan.parse({
+        id: 'plan-2',
+        createdAt: at,
+        steps: [
+          { id: '1', title: '跑完整测试', status: 'done' },
+          { id: '2', title: '评审本次改动', status: 'pending', review: true },
+          { id: '9', title: '合回', status: 'pending', wrapUp: 'merge' },
+        ],
+      }),
+    ]
+    const ok = await x.m.submitMerge(kid.id, '', tests, false, handoff)
+    assert.equal(ok.ok, true, ok.info)
+    const step = x.map.get(kid.id)!.plans.at(-1)!.steps[1]
+    assert.equal(step.status, 'done', '页面上不能留着一条没做的评审')
+    assert.match(step.note, /没再改/)
+  } finally {
+    await x.cleanup()
+  }
+})
+
+test('submit_merge：评审之后又改了文件就要接着上次评审看这部分，计划里的评审步骤退回进行中；看过增量才收', async () => {
+  const x = await setup()
+  try {
+    writeFileSync(path.join(x.wt.path, 'b.txt'), '1\n')
+    const kid = await reviewedNow(x)
+    writeFileSync(path.join(x.wt.path, 'c.ts'), 'export const c = 1\n')
+    const no = await x.m.submitMerge(kid.id, '', tests, false, handoff)
+    assert.equal(no.ok, false, '评审完又改了逻辑，面板要发现')
+    assert.match(no.info, /c\.ts/)
+    assert.doesNotMatch(no.info, /b\.txt（/, '评审看过的不再列')
+    assert.match(no.info, /resume 写 "kid\/sub\/r1"/, '接着上次评审的会话，不另起一个')
+    const step = x.map.get(kid.id)!.plans[0].steps[1]
+    assert.equal(step.status, 'running', '页面上评审那一步跟着退回进行中')
+    assert.match(step.note, /评审之后又改了/)
+    // 看过增量：最近一次评审的快照就是现在的样子
+    kid.steps.push(
+      TaskStep.parse({
+        ...review(),
+        id: 'kid/sub/r2',
+        session: 'kid/sub/r1',
+        title: '复看',
+        startedAt: new Date().toISOString(),
+        snapshot: await gitSnapshot(x.wt.path),
+        snapshotHead: await gitHead(x.wt.path),
+      }),
+    )
+    const ok = await x.m.submitMerge(kid.id, '', tests, false, handoff)
+    assert.equal(ok.ok, true, ok.info)
+    assert.equal(x.map.get(kid.id)!.plans[0].steps[1].status, 'done')
+  } finally {
+    await x.cleanup()
+  }
+})
+
+test('submit_merge：评审之后只改了注释或配置值，在处置里逐个文件写明原因就不用再评，原因交给父对话', async () => {
+  const x = await setup()
+  try {
+    const kid = await reviewedNow(x)
+    writeFileSync(path.join(x.wt.path, 'c.ts'), '// 说明\nexport const c = 1\n')
+    writeFileSync(path.join(x.wt.path, 'd.ts'), 'export const LIMIT = 30\n')
+    const skip = (id: string, reason: string) => ({ id, decision: 'skip' as const, reason })
+    const half = await x.m.submitMerge(kid.id, '', tests, false, handoff, [skip('c.ts', '只补了一行注释，没动代码')])
+    assert.equal(half.ok, false)
+    assert.match(half.info, /d\.ts/)
+    assert.doesNotMatch(half.info, /c\.ts（/, '写明原因的不再列')
+    const all = [skip('c.ts', '只补了一行注释，没动代码'), skip('./d.ts', '只把上限的值从 20 调到 30')]
+    const ok = await x.m.submitMerge(kid.id, '', tests, false, handoff, all)
+    assert.equal(ok.ok, true, ok.info)
+    assert.match(x.woke[0].text, /c\.ts：没再评.*只补了一行注释/)
   } finally {
     await x.cleanup()
   }

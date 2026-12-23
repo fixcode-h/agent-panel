@@ -1,5 +1,5 @@
 ---
-paths: shared/engine/review-loop.ts, shared/review/gate.ts, server/review-gate.test.ts, shared/builtin/agents.ts, server/orch-mcp.ts, server/exec/git.ts
+paths: shared/engine/review-loop.ts, shared/review/gate.ts, shared/review/since.ts, server/exec/review-since.ts, server/tasks/merge/checks.ts, server/review-gate.test.ts, shared/builtin/agents.ts, server/orch-mcp.ts, server/exec/git.ts
 ---
 
 # 收尾评审
@@ -18,9 +18,15 @@ paths: shared/engine/review-loop.ts, shared/review/gate.ts, server/review-gate.t
 
 ## 评审花的是回合数：通过就收尾，别为建议再开一轮，评审只看代码
 
-- 规则：意见分高级 / 中级 / 低级 / 建议：高级、中级逐条处置；评审通过后只顺手改不改变行为的低级，改行为 / 布局的低级和建议记进交接的「遗留和后续」。局部修复补了断言、亲手确认改前失败改后通过的不复看。评审只做代码层面的审查（用户要求）：不跑测试、不搭测试环境、不写测试或复现脚本，改动由面板一次附进提示词（`reviewDiff`，复看只附增量），怀疑从代码推导写成失败场景，复现交给执行者；所以它的结论不当真，执行者对每条要改的意见重新评估真假、级别和改法再动手（[ADR 0010](../adr/0010-review-code-only.md)）。
+- 规则：意见分高级 / 中级 / 低级 / 建议：高级、中级逐条处置；评审通过后只顺手改不改变行为的低级，改行为 / 布局的低级和建议记进交接的「遗留和后续」。评审只做代码层面的审查（用户要求）：不跑测试、不搭测试环境、不写测试或复现脚本，改动由面板一次附进提示词（`reviewDiff`，复看只附增量），怀疑从代码推导写成失败场景，复现交给执行者；所以它的结论不当真，执行者对每条要改的意见重新评估真假、级别和改法再动手（[ADR 0010](../adr/0010-review-code-only.md)）。
 - 起因：2026-10-24「状态栏拆三行」第 1 轮已通过，执行去落 5 条 💭，其中一条（+N 移进卡片容器）改出窄屏被裁的 🛑，又多两轮；三轮共 20 分钟，工具本身只用了约 4 分钟，其余是评审每轮重跑 typecheck / lint / 演示构建 / 界面检查、摸索本机 Playwright 路径的来回。
 - 防线：`server/core-agents.test.ts`（执行、评审的提示词）。
+
+## 要不要再评看评审之后改没改过文件，不看计划换没换、改了几行
+
+- 规则：git 项目的收尾门禁拿评审那一刻的快照（`TaskStep.snapshot`）和现在比（`server/exec/review-since.ts`）：没再改就算评过，换了新计划也一样；又改了就要 `resume` 那次评审看增量，只改了注释、文档、配置值的逐个文件写 `skip`。不设行数阈值，不给「补了断言就不复看」这类例外；说不清（P4、旧记录、快照被清）按老规则看整份，读不出来要报错，都不能当成没改过。拿哪次评审比，只认跑完并交了结论的。门禁、计划里那条评审步骤（`shared/plan/review.ts`）、复看附的差异三处用同一份清单，别各算各的。
+- 起因：门禁原来只看计划步骤的状态和最近一次结论：评审通过后又改了逻辑照样放行，换一份新计划却要从头再评一遍（2026-12-23）。
+- 防线：`server/exec/review-since.test.ts`、`server/tasks/merge.test.ts`、`scripts/e2e/21-review-delta.mjs`。
 
 ## 只读评审：背景由对话交，边界写成数字
 

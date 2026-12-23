@@ -1,10 +1,10 @@
 import { designGate } from '../../../shared/design-child/index.ts'
 import { editedSince } from '../../../shared/review/edited-since.ts'
 import { tempLeftovers } from './temp-leftovers.ts'
-import { coreDefinition } from '../../../shared/builtin/core.ts'
 import { diagnosisOwed } from '../../../shared/bug/diagnosis.ts'
 import { fixBriefMissing } from '../../../shared/bug/fix-brief.ts'
 import { projectChanges } from '../../exec/file-events.ts'
+import { filesSinceReview, generatedFile } from '../../exec/review-since.ts'
 import { type HandoffInput, handoffMissing, handoffTemplate } from '../../../shared/handoff.ts'
 import {
   reviewGate,
@@ -12,9 +12,12 @@ import {
   type ReviewOverrideNote,
   type TriageItem,
 } from '../../../shared/review/gate.ts'
+import { reviewerCheck } from '../../../shared/review/reviewer.ts'
+import { type AfterReview, fileNames, lastReviewed, unreviewed } from '../../../shared/review/since.ts'
 import { buildGate } from '../../../shared/build-ask.ts'
 import type { WrapOwed } from '../../../shared/children/wrap-owed.ts'
 import { activePlan, openWork } from '../../../shared/plan/index.ts'
+import { reopenReviewStep, settleReviewSteps } from '../../../shared/plan/review.ts'
 import type { Task } from '../../../shared/schema.ts'
 import { awaitedJob } from '../../background.ts'
 import { gateDeny, gateReleased } from '../../hooks/overrides.ts'
@@ -22,6 +25,7 @@ import { REVIEW_GATE } from '../../../shared/hooks/override.ts'
 import { t } from '../../../shared/i18n.ts'
 import { childReviewOn } from '../children/review-policy.ts'
 import type { MergeCtx } from './context.ts'
+import type { TasksScope } from '../scope.ts'
 import { buildSigOf } from './build.ts'
 
 /** submit_merge 带来的、要核对的那几样 */
@@ -36,8 +40,21 @@ export interface WrapInput {
 
 type Bypass = Omit<ReviewOverrideNote, 'at'>
 
-/** stop：现在谁也收不了（父对话正在合并、在跑测试），和差什么无关；owed 空的就是都齐了 */
-export type WrapCheck = { stop: string } | { owed: WrapOwed[]; bypass?: Bypass }
+/**
+ * stop：现在谁也收不了（父对话正在合并、在跑测试），和差什么无关；owed 空的就是都齐了。
+ * planMoved：计划里的评审步骤跟着门禁变了（退回进行中），没收成也要存盘
+ */
+export type WrapCheck = { stop: string } | { owed: WrapOwed[]; bypass?: Bypass; planMoved?: boolean }
+
+/** 评审这一项的结论：差什么、放行记录；没再改过文件（covered）、又改了哪些（changed）时计划里的评审步骤要跟着变 */
+interface ReviewCheck {
+  owed?: WrapOwed
+  bypass?: Bypass
+  /** 上次评审（或验收）之后没再改过文件：计划里还开着的评审步骤不用再做，值是写进那一步备注的说明 */
+  covered?: string
+  /** 评审之后又改了、还没看过：值是写进计划里评审步骤备注的说明 */
+  changed?: string
+}
 
 /**
  * 子对话能不能请父对话收尾：把能查的一次查完，按「先做哪个」排（报告 B4，2026-12-23）。
@@ -70,8 +87,8 @@ export async function checkWrapUp(ctx: MergeCtx, tk: Task, own: boolean, input: 
   need(designGate(tk, files))
   if (tk.requests.length || tk.child?.parentAsks?.length)
     need('还有等用户或父对话回答的提问。等回答回来、按回答处理完。')
-  // 评审那一步没标完成的由评审门禁说（连着怎么派评审），这里不重复列
-  const left = openWork(tk).filter((x) => !(review.owed && x.review))
+  // 评审那一步没标完成的由评审门禁说（连着怎么派评审），这里不重复列；上次评审还算数的，收下时由面板标完成
+  const left = openWork(tk).filter((x) => !((review.owed || review.covered) && x.review))
   if (left.length)
     need(
       `计划还有步骤没做完（${left
@@ -107,7 +124,10 @@ export async function checkWrapUp(ctx: MergeCtx, tk: Task, own: boolean, input: 
   // 直接修的用户 Bug（kind: "fix"，分析稿 B2）：要写根因一句，面板出简版报告
   need(fixBriefMissing(tk, input.handoff))
 
-  if (owed.length) return { owed }
+  if (owed.length)
+    // 评审完又改了：页面上评审那一步跟着退回进行中，不能门禁说还差、计划里却是完成
+    return { owed, planMoved: !!review.changed && reopenReviewStep(tk, review.changed) }
+  if (review.covered) settleReviewSteps(tk, review.covered)
   // 用户的放行只能用一次：别的都齐了、真的要靠它过门禁时才用掉，不然差一份摘要就得请用户再点一次
   if (review.bypass?.by === 'user') gateDeny(tk, REVIEW_GATE, t('评审门禁'), '', review.bypass.blocked)
   return { owed, bypass: review.bypass }
@@ -115,20 +135,16 @@ export async function checkWrapUp(ctx: MergeCtx, tk: Task, own: boolean, input: 
 
 /**
  * 合回前必须先评审：收尾流程是 改完 → 快速检查 → 评审（计划里的独立步骤） → 按意见改 → 完整测试 → submit_merge，
- * 评审就是一次普通的 spawn_agents，结论从它用 submit_verdict 交的里读（见 shared/review/gate.ts）
+ * 评审就是一次普通的 spawn_agents，结论从它用 submit_verdict 交的里读（见 shared/review/gate.ts）。
+ * 要不要再评看上次评审之后改没改过文件，不看计划换没换（报告 B5）
  */
-async function reviewCheck(
-  ctx: MergeCtx,
-  tk: Task,
-  own: boolean,
-  input: WrapInput,
-): Promise<{ owed?: WrapOwed; bypass?: Bypass }> {
+async function reviewCheck(ctx: MergeCtx, tk: Task, own: boolean, input: WrapInput): Promise<ReviewCheck> {
   const { sc } = ctx
   // 改过文件才要评审：独立分支是 begin_edit 要改文件时才开的，开了就算交付代码；
   // 共用目录看这个对话记下的改动（Git 按差异算，P4 和没有版本管理时按 CLI 报的写文件）。只读排查不用评审
   if (!own && !tk.changes.length) return {}
   // 合回过一次、之后没再改文件：上次的验收已经覆盖这些改动，不要求为没改代码的一轮再评审（A5）
-  if (tk.mergedAt && !editedSince(tk.messages, tk.mergedAt)) return {}
+  if (tk.mergedAt && !editedSince(tk.messages, tk.mergedAt)) return { covered: '上次验收之后没再改过文件，不用再评审' }
   // 方案子对话只写用户逐字确认过的文档定稿：定稿本身就是用户审过的，不再要评审步骤（ADR 0095）
   if (tk.child?.design) return {}
   // 全能对话的子对话（shared/parent-modes 的 childReview 是 onRequest）：评审只在用户要时才做，收尾不过评审门禁
@@ -136,13 +152,23 @@ async function reviewCheck(
   // 读不到角色列表时单独说明：兜底成空数组会让门禁报「还没有真的派过评审」，把模型引向重复派评审
   const known = await sc.deps.agents.list().catch(() => null)
   if (!known) return { owed: { text: '读取角色列表失败，查不了评审：稍后再试一次。' } }
-  // 子任务是按 id 或名字找角色的：用户自己建了同名的「评审」时，派出去的可能是那个，所以名字也认
-  const name = coreDefinition('reviewer').agent.name
-  const isReviewer = (id: string) =>
-    known.some((a) => a.id === id && (a.origin === 'builtin:reviewer' || a.name === name))
-  const gate = (o?: ReviewOverride) => reviewGate(tk.steps, isReviewer, activePlan(tk)?.steps ?? [], input.triage, o)
+  const isReviewer = reviewerCheck(known)
+  const after = await afterReview(sc, tk, isReviewer)
+  if (after && 'error' in after)
+    return { owed: { text: `读不出上次评审之后改了哪些文件（${after.error}）：稍后再试一次。` } }
+  const gate = (o?: ReviewOverride) =>
+    reviewGate(tk.steps, isReviewer, activePlan(tk)?.steps ?? [], input.triage, o, after)
   const plain = gate()
-  if (plain.ok) return {}
+  if (plain.ok)
+    return after
+      ? {
+          covered: after.files.length
+            ? '评审之后只有写明了不用再评的小改（注释、文档、配置值），没有再派评审'
+            : '上次评审之后没再改过文件，不用再评',
+        }
+      : {}
+  const again = after ? unreviewed(after.files, input.triage) : []
+  const changed = again.length ? `评审之后又改了 ${fileNames(again, 5)}，要接着上次评审看这部分` : undefined
   const { override } = input
   // 以用户的名义放行（by: user）只认用户在 request_override 卡片上点的（ADR 0070）：以前是执行角色自报
   if (override?.by === 'user' && !gateReleased(tk, REVIEW_GATE)) {
@@ -153,8 +179,30 @@ async function reviewCheck(
         ...plain,
         text: `${plain.text}review_override 写了 by: "user"，但用户还没在卡片上放行：先调用面板工具 request_override（gate 填 "${REVIEW_GATE}"）请用户确认，同意后再调用 submit_merge。`,
       },
+      changed,
     }
   }
   const r = override ? gate(override) : plain
-  return r.ok ? { bypass: r.bypass } : { owed: r }
+  return r.ok ? { bypass: r.bypass } : { owed: r, changed }
+}
+
+/** 上次评审之后又改了什么；没评过、说不清（P4、没有版本管理、旧记录）时不给，门禁照旧看整份 */
+async function afterReview(
+  sc: TasksScope,
+  tk: Task,
+  isReviewer: (id: string) => boolean,
+): Promise<AfterReview | { error: string } | undefined> {
+  const base = lastReviewed(tk.steps, isReviewer)
+  if (!base) return undefined
+  try {
+    const files = await filesSinceReview(await sc.taskDir(tk), tk, base)
+    if (!files) return undefined
+    return {
+      base,
+      files: files.filter((f) => !generatedFile(f.path)),
+      planned: !!tk.plans?.some((p) => p.steps.some((s) => s.review)),
+    }
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
 }
