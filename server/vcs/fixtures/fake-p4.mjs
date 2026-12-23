@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 假的 p4（单测用，server/vcs/fixtures/fake-p4.ts 放到 PATH 里）：只认签出、改名、删除用到的几条命令，回的话照真的 p4 2025.1 抄
-// （can't … 写在 stdout、退出码 0；add 认原样的文件名，别的命令认转义过的）。
+// （can't … 写在 stdout、退出码 0；add 认原样的文件名，别的命令认转义过的）。server/vcs/real-p4.test.ts 拿同一串命令和真的逐字对照：
+// 在这里加一种回法，就在那串命令里加一步，别凭印象写。
 // 状态在 FAKE_P4_STATE 指的 JSON 里：{ root, down, hang, nocase, depot: { 本地路径: 1，最新一版是删除的写 'gone' }, opened: { 本地路径: { action, change, from, to } }, calls }
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -45,6 +46,21 @@ const match = (raw) => {
   return [...new Set([...Object.keys(depot), ...Object.keys(opened)])].filter((x) => x.startsWith(dir))
 }
 
+/** 已经打开着的再开一次：同一种动作说 currently opened；要换变更列表、换动作都不肯 */
+const opens = { edit: /^edit$/, add: /add$/, delete: /^delete$/ }
+function already(f, o) {
+  if (!opens[verb].test(o.action))
+    say(
+      `${depotOf(f)} - can't ${verb} (already opened for ${o.action})` +
+        (verb === 'add' && depot[f] ? `\n... ${depotOf(f)} - warning: add of existing file` : ''),
+    )
+  else if (o.change !== change)
+    say(
+      `${depotOf(f)} - can't change from ${o.change === 'default' ? 'default change' : `change ${o.change}`} - use 'reopen'`,
+    )
+  else say(`${depotOf(f)}#1 - currently opened for ${o.action}`)
+}
+
 /** 每条命令对一个文件做什么；raw 是参数原文 */
 const verbs = {
   fstat(f, o) {
@@ -55,14 +71,16 @@ const verbs = {
       ...(other ? [`... movedFile ${depotOf(other)}`] : []),
       `... clientFile ${f}`,
       ...(depot[f] ? [`... headAction ${depot[f] === 'gone' ? 'delete' : 'add'}`, '... headType text'] : []),
-      ...(depot[f] ? ['... headRev 1', '... haveRev 1'] : []),
+      ...(depot[f] ? ['... headRev 1'] : []),
+      // 改名来的：have 是原来那个文件的
+      ...(depot[f] || o?.from ? ['... haveRev 1'] : []),
       ...(o ? [`... action ${o.action}`, `... change ${o.change}`] : []),
     ]
     say([...all.filter((l) => fields.includes(l.split(' ')[1])), ''].join('\n'))
   },
   edit(f, o) {
+    if (o) return already(f, o)
     if (!depot[f]) return err(`${f} - file(s) not on client.`)
-    if (o) return say(`${depotOf(f)} - can't edit (already opened for ${o.action})`)
     opened[f] = { action: 'edit', change }
     if (existsSync(f)) chmodSync(f, 0o644)
     say(`${depotOf(f)}#1 - opened for edit`)
@@ -81,7 +99,7 @@ const verbs = {
         err(`chmod: ${f}: No such file or directory`)
         process.exitCode = 1
       }
-    } else if (o) say(`${depotOf(f)} - can't add (already opened for ${o.action})`)
+    } else if (o) already(f, o)
     else if (depot[f] === 1) say(`${depotOf(f)} - can't add existing file`)
     else {
       opened[f] = { action: 'add', change }
@@ -90,13 +108,20 @@ const verbs = {
   },
   revert(f, o) {
     if (!o) return err(`${f} - file(s) not opened on this client.`)
+    // -a 只退没改过的（inDepot 放进来的内容是 old），别的一声不吭
+    if (flags.has('-a') && !(o.action === 'edit' && readFileSync(f, 'utf8') === 'old')) return
     if (o.to) return say(`${depotOf(f)}#1 - has been moved, not reverted`)
-    if (o.from) delete opened[o.from]
+    // 新加的取消时说的是 abandoned
+    const done = o.action === 'add' ? 'abandoned' : flags.has('-k') ? 'cleared' : 'reverted'
+    if (o.from) {
+      delete opened[o.from]
+      say(`${depotOf(o.from)}#1 - was move/delete, ${done}`)
+    }
     delete opened[f]
-    say(`${depotOf(f)}#1 - was ${o.action}, cleared`)
+    say(`${depotOf(f)}#${depot[f] ? 1 : 'none'} - was ${o.action}, ${done}`)
   },
   delete(f, o) {
-    if (o) return say(`${depotOf(f)} - can't delete (already opened for ${o.action})`)
+    if (o) return already(f, o)
     if (!depot[f]) return err(`${f} - file(s) not on client.`)
     opened[f] = { action: 'delete', change }
     say(`${depotOf(f)}#1 - opened for delete`)
@@ -124,9 +149,18 @@ function move(fromSpec, toSpec) {
   }
 }
 
-if (verb === 'move') move(...files)
-else
-  for (const f of files.flatMap(match))
-    if (f.startsWith(`${root}/`)) verbs[verb](f, opened[f])
-    else err(`Path '${f}' is not under client's root '${root}'.`)
+if (verb === 'move') {
+  if (match(files[0]).some((f) => opened[f])) move(...files)
+  else err(`${files[0]} - file(s) not opened on this client.`)
+} else
+  for (const raw of files) {
+    const hit = match(raw)
+    if (!hit.length) err(`${raw} - ${verb === 'fstat' ? 'no such file(s)' : 'file(s) not opened on this client'}.`)
+    for (const f of hit)
+      if (f.startsWith(`${root}/`)) verbs[verb](f, opened[f])
+      else {
+        err(`Path '${f}' is not under client's root '${root}'.`)
+        process.exitCode = 1
+      }
+  }
 save()

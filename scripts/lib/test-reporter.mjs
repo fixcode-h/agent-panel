@@ -31,7 +31,10 @@ export default async function* reporter(source) {
       file: d.file ?? '',
       nesting: d.nesting ?? 0,
       ms: d.details?.duration_ms ?? 0,
-      skip: !!d.skip,
+      // 写了原因的是字符串：汇总里列出来，跳过不能看着像测过了
+      skip: d.skip || false,
+      // 标着 todo 的失败是已知没修的，node 自己也不算它失败
+      todo: !!d.todo,
       // suite 是 describe：不算一条用例；subtestsFailed 是「里面有子用例失败」，详情在子用例那条
       suite: d.details?.type === 'suite',
       ...(ev.type === 'test:fail' && {

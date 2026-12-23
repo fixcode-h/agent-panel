@@ -43,6 +43,8 @@ function fakeP4(
         const rv = revs[path.relative(dir, f)] ?? { type: 'text', have: 3, head: 3 }
         out.push(`... clientFile ${f}`, '... headAction edit', `... headType ${rv.type}`)
         out.push(`... headRev ${rv.head}`, `... haveRev ${rv.have}`)
+        // 真的 p4 不是这么写的：它在第二层（`... ... otherOpen 1`，见 vcs/fixtures/p4-replies.json 的 fstat），parseZtag 读不出来，
+        // 所以「别人也打开着」实际从没拦过。要不要修在等用户答复（vcs/real-p4.test.ts 里标着 todo），定了一起换
         if (rv.others) out.push(`... otherOpen0 someone@ws`, `... otherOpen ${rv.others}`)
         if (opened.has(f)) out.push(`... action edit`)
         out.push('')

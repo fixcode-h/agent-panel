@@ -62,11 +62,10 @@ const fake = (dir: string, w: World) => {
           : undefined
       const name = opt('-c') ?? cfg ?? w.current ?? HOST
       const c = w.clients.find((x) => x.client === name)
-      // 真的 p4 这时退出码也是 0
       if (cmd === 'where')
         return isInside(dir, c?.at ?? '')
           ? ok(`//depot/... //${name}/... ${dir}`)
-          : { ok: true, out: '', err: `Path '${args.at(-1)}' is not under client's root '${c?.root}'.` }
+          : { ok: false, out: '', err: `Path '${args.at(-1)}' is not under client's root '${c?.root}'.` }
       if (cmd === 'info')
         return ok(
           `... userName me\n... clientName ${c ? name : '*unknown*'}\n${c ? `... clientRoot ${c.root}\n` : ''}... clientHost ${HOST}`,

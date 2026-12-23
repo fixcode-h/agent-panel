@@ -45,7 +45,7 @@ export const relFile = (root, file) => (file ? path.relative(root, file).split(p
 export function summarize(events, root) {
   const files = new Map()
   const of = (file) => {
-    if (!files.has(file)) files.set(file, { file, tests: 0, failed: 0, ms: 0, failures: [], slow: [] })
+    if (!files.has(file)) files.set(file, { file, tests: 0, failed: 0, ms: 0, failures: [], slow: [], skipped: [] })
     return files.get(file)
   }
   for (const e of events) {
@@ -54,7 +54,8 @@ export function summarize(events, root) {
     if (e.nesting === 0) f.ms += e.ms
     if (!e.suite) f.tests++
     // 外层 describe / 带子用例的 test 失败只是「里面有子用例失败」：详情在子用例那条，这里不重复列
-    if (!e.ok && !e.skip && !e.wrapper && !e.suite) {
+    if (e.skip) f.skipped.push(typeof e.skip === 'string' ? e.skip : '')
+    if (!e.ok && !e.skip && !e.todo && !e.wrapper && !e.suite) {
       f.failed++
       f.failures.push({ name: e.name, error: e.error ?? '' })
     }
@@ -85,6 +86,19 @@ export function failureText(file, f) {
   const body = lines.slice(0, FAILURE_LINES).map((l) => `    ${l}`)
   if (lines.length > FAILURE_LINES) body.push(`    …（还有 ${lines.length - FAILURE_LINES} 行，见完整日志）`)
   return [`✗ ${file} › ${f.name}`, ...body].join('\n')
+}
+
+/** 写了原因的跳过，按原因合并：一行一个「哪些文件、几条、为什么」 */
+export function skipLines(summary) {
+  const by = new Map()
+  for (const f of summary)
+    for (const why of f.skipped.filter(Boolean)) {
+      const x = by.get(why) ?? { n: 0, files: new Set() }
+      x.n++
+      x.files.add(f.file)
+      by.set(why, x)
+    }
+  return [...by].map(([why, x]) => `  ${x.n} 条（${[...x.files].join('、')}）：${why}`)
 }
 
 /** 最慢的几个文件 */
