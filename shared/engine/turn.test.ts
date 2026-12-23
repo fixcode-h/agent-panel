@@ -109,13 +109,17 @@ test('派出子任务后：这一轮停下等结果，子任务交回后结果�
   let release!: (r: AgentResult) => void
   const helperDone = new Promise<AgentResult>((r) => (release = r))
   const states: string[] = []
+  let busy: boolean | undefined
   const { task, host, calls } = makeHost(
     async (call) => {
       if (calls.length === 1) {
         const r = call.orch!.spawn([{ title: '查代码', instructions: '查一下登录页', agent: '执行' }])
         assert.equal(r.ids.length, 1, r.error ?? '')
+        // 真的 CLI 报这一轮结束时执行器会记成「不在执行」（server/exec/run-events.ts）
+        task.working = false
         return { ok: true, text: '已经派人去查了' }
       }
+      busy = task.working
       return { ok: true, text: '根据结果改好了' }
     },
     {
@@ -137,6 +141,7 @@ test('派出子任务后：这一轮停下等结果，子任务交回后结果�
   release({ ok: true, text: '登录页在 web/login.tsx' })
   await run
   assert.equal(calls.length, 2)
+  assert.equal(busy, true, '处理子任务结果的这一轮算执行中：不然会被当成停着，误报「未完成」、被回收')
   // 第二圈是子任务交回的结果，接在同一个会话上，不是重新发规则
   assert.equal(calls[1].carry, true)
   assert.equal(calls[1].sessionKey, 'w')
