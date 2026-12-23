@@ -48,10 +48,13 @@ export function ConvChangesCard({
   const same = round.turns.join() === conv.turns.join()
   const want = (compValue(style, 'changesCard', 'scope') as ChangeScope) === 'conv' ? 'conv' : 'round'
   const [picked, setPicked] = useState<ChangeScope | null>(null)
+  // 撤销成功后先在本地标上（按撤的是哪一段记）：对话页的完整任务靠推送刷新，不等它回来卡片就该显示「已撤销」；
+  // 推送回来那一段就没有文件了，也还停在这一段，不跳去另一段
+  const [done, setDone] = useState<ChangeScope | null>(null)
   // 默认那一段没改文件（这一轮只聊了几句）时先显示另一段，用户点过就照点的
   const scope: ChangeScope = same
     ? 'conv'
-    : (picked ?? (want === 'round' && !round.files.length && conv.files.length ? 'conv' : want))
+    : (picked ?? done ?? (want === 'round' && !round.files.length && conv.files.length ? 'conv' : want))
   const ch = scope === 'round' ? round : conv
   // 没有留底的（命令行改的、二进制……，不是 git 的项目才有）：照样列出来，标明撤不了
   const unkept = new Map(ch.unkept.map((u) => [u.path, unkeptWhy(u.why)]))
@@ -71,10 +74,8 @@ export function ConvChangesCard({
   const [open, setOpen] = useState<string | null>(null)
   const [confirm, setConfirm] = useState(false)
   const [conflicts, setConflicts] = useState<{ path: string; reason: string }[]>([])
-  // 撤销成功后先在本地标上（按撤的是哪一段记）：对话页的完整任务靠推送刷新，不等它回来卡片就该显示「已撤销」
-  const [done, setDone] = useState<ChangeScope | null>(null)
   const files = ch.files
-  // 全部撤销过（或刚撤完）：卡片变灰、写「已撤销」，文件还列着方便回看是哪些
+  // 全部撤销过（或刚撤完）：卡片变灰、写「已撤销」
   const reverted = done === scope || done === 'conv' || (!files.length && ch.reverted > 0)
   if (!conv.files.length && !conv.reverted && !done) return null
   const isRound = scope === 'round' && !same

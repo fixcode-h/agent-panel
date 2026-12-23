@@ -1883,7 +1883,11 @@ export function messageStamp(m: TaskMessage, withOutput = true) {
   const ask = m.ask
     ? `ask:${m.ask.by ?? ''}:${m.ask.answer ?? ''}:${m.ask.delegated ? 1 : 0}:${m.ask.delegatedAt ?? ''}:${m.ask.delegatedError ?? ''}`
     : ''
-  return `${m.text.length}|${m.thinking?.length ?? 0}|${m.error ? 1 : 0}|${ask}|${m.tools
+  // 这一轮的改动是收尾时才补上的，那时这条消息别的内容早就推过、写过盘了：
+  // 不算的话改动卡片有时不出来，重启后卡片、「已撤销」都会丢（推送和落盘都按指纹认变没变）
+  const tc = m.turnChanges
+  const changes = tc ? `turn:${tc.spans.at(-1)?.to ?? ''}:${tc.files.length}:${tc.revertedAt ?? ''}` : ''
+  return `${m.text.length}|${m.thinking?.length ?? 0}|${m.error ? 1 : 0}|${ask}|${changes}|${m.tools
     .map(
       (t) =>
         // 工具输出要带内容指纹：命令输出是按快照替换的，长度可能刚好不变（边跑边刷新的状态行），

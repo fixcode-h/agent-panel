@@ -120,6 +120,9 @@ test('撤一轮：只撤这一轮的，没有留底的告诉用户没动；「�
   assert.equal(read('turn', 'a.txt'), 'ONE\n2\n3\n4\n5\n6\n7\n8\n')
   assert.deepEqual(listed(r.body.task), ['a.txt +1 -1', 'new.txt +1 -0', 'gen.txt +0 -0'])
   assert.equal((await post('/turn/turn-revert', { msg: 'a2' })).status, 409, '撤过的不能再撤')
+  await app.flush()
+  const saved = (await createTaskStore().get('turn'))!.messages.find((m) => m.id === 'a2')
+  assert.ok(saved?.turnChanges?.revertedAt, '重启后还记得撤过')
 })
 
 test('撤回到一条消息并还原文件：后面的轮次一起撤，对话截到那条，没有留底的照实说', async () => {

@@ -54,3 +54,13 @@ test('没有提问的消息指纹不受影响，普通消息输出变化照样�
   } as unknown as TaskMessage
   assert.notEqual(messageStamp(a), messageStamp(b))
 })
+
+test('这一轮的改动补上、标成已撤销后指纹要变：不然改动卡片推不到页面，重启后也丢了', () => {
+  const plain = { ...ask(), ask: undefined } as unknown as TaskMessage
+  const spans = [{ from: 'a', to: 'b' }]
+  const turnChanges = { spans, files: [{ path: 'a.ts', add: 1, del: 0 }] }
+  const done = { ...plain, turnChanges } as TaskMessage
+  assert.notEqual(messageStamp(plain), messageStamp(done))
+  const undone = { ...plain, turnChanges: { ...turnChanges, revertedAt: '2026-10-22T00:00:00.000Z' } } as TaskMessage
+  assert.notEqual(messageStamp(done), messageStamp(undone))
+})
