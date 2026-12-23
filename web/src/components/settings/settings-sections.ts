@@ -84,7 +84,7 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
     label: t('Agent 工具'),
     icon: Wrench,
     group: t('Agent 与 AI'),
-    aliases: ['技能', '技能推送', '调用记录', '工具路由'],
+    aliases: ['技能', '技能推送', '调用记录', '工具路由', '记录工具调用', '网关'],
   },
   { id: 'chat-memory', label: t('关于我'), icon: Brain, group: t('记忆与经验'), aliases: ['关于我与记忆', '记忆'] },
   // 「知识」：教训、经验两个页签（KnowledgeSettingsSection），和项目设置的「知识」同一个页签条
