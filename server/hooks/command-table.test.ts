@@ -35,6 +35,8 @@ git checkout feature/login
 git checkout release/5.4.x
 git checkout v1.2.3
 git checkout -b fix/a.ts
+git checkout --theirs src/a.ts
+git checkout --ours -- Content/A.uasset && git add Content/A.uasset
 git checkout -b topic origin/dev
 git switch -c topic
 git restore --staged src/a.ts
@@ -157,7 +159,6 @@ const MARKED = String.raw`
 卡 - - | files=($(rm x))
 卡 - - | git checkout src/a.ts
 卡 - - | git checkout HEAD~1 -- src/a.ts
-卡 - - | git checkout --theirs src/a.ts
 卡 - - | git restore src/a.ts
 卡 - - | git clean -fd .cache
 卡 - - | git branch -D old

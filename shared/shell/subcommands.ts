@@ -111,6 +111,8 @@ export function gitRestores({ sub, args }: Sub): boolean {
  * 像路径的才算，`git checkout feature/x` 这种切分支不算（用户很烦切分支也弹卡）
  */
 function checkoutRestores(args: readonly string[]): boolean {
+  // 解冲突时选一边（`git checkout --theirs a.uasset`）：冲突里的文件本来就要二选一，搬改动时一次要选好多个，不问
+  if (args.some((a) => /^--(ours|theirs)$/.test(a))) return false
   if (args.includes('--')) return args.indexOf('--') < args.length - 1
   if (args.some((a) => /^(-b|-B|-t|--track|--orphan|--detach|-d|--guess|--no-guess)$|^--track=/.test(a))) return false
   if (args.some((a) => /^(-p|--patch|--pathspec-from-file)/.test(a))) return true
