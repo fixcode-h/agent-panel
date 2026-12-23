@@ -20,6 +20,7 @@ import { settleBefore } from '../../helpers.ts'
 import { keepTurn } from '../../slot.ts'
 import { pausedHelpers } from '../../../../shared/run/stops.ts'
 import { reviewAgain } from '../actions/review.ts'
+import { closeMergedKids } from './merged-kids.ts'
 
 /** 结束工作流，和失败或停止后的「继续执行」（连带拉起一起被打断的子对话） */
 export function resumeRoutes(s: TasksScope): Hono {
@@ -254,7 +255,7 @@ async function resumeKids(
     stopped.filter((k) => !reportPending(k)),
   )
   const kids = sorted.resume
-  notes.push(...kidsSkipNote(sorted.userStopped, sorted.skipped))
+  notes.push(...kidsSkipNote(sorted.userStopped, sorted.skipped), ...(await closeMergedKids(s, parent)))
   const agents = await s.deps.agents.list()
   const titles: string[] = []
   const failed: KidFailure[] = []

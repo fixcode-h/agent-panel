@@ -17,6 +17,7 @@ import { isolated } from './helpers.ts'
 import type { TasksScope } from './scope.ts'
 import { currentTask, freshTask, readTask } from './read.ts'
 import { branchStatus, noteMerged } from './branch-status.ts'
+import { alignParentPlan } from './merge/report.ts'
 
 /**
  * 对话的工作目录和独立分支：取目录、列出 / 合并 / 丢弃独立分支、删除对话时清理分支。
@@ -76,7 +77,7 @@ export function registerWorktreeRoutes(s: TasksScope) {
                 return null
               })
             : null
-        if (st?.merged) await noteMerged(s, x.id)
+        if (st?.merged && (await noteMerged(s, x.id))) await alignParentPlan(s, x)
         // 查的时候刚好被回收了：按现在的记录说
         if (st === undefined) wt = (await readTask(s, x.id))?.worktree ?? wt
         return {
@@ -179,6 +180,7 @@ export function registerWorktreeRoutes(s: TasksScope) {
       // 没有提醒也写一次：更新时间变了，父对话的子对话列表才不再用合并之前那份 git 结果写「未完成」（children-routes.ts）。
       // 提醒是合并后马上要看的：不走 400ms 的消息写盘节流，否则紧接着的刷新（和 e2e）读不到它
       await s.store.update(id, base, { now: true })
+      await alignParentPlan(s, base)
       return c.json({ task: await currentTask(s, id), into, overlap, sides })
     } catch (e) {
       return c.json({ error: (e as Error).message, conflict: !!(e as { conflict?: boolean }).conflict }, 409)

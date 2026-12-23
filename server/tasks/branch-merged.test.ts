@@ -2,7 +2,8 @@
  * 独立分支在面板上点「合并」（或在别处合回去）以后，对话的状态跟不跟得上：
  * - 父对话的子对话列表马上按合并后的说，不再拿合并之前查的那份 git 结果写「未完成」；
  * - 做完了、只差合回时面板重启（或页面离开太久被回收）记成「已中断」的，合回以后按做完显示，和「已合并」的绿勾对得上；
- *   真的停在半路的、还没开始做的、又收到新要求的、用户自己暂停的照旧。
+ *   真的停在半路的、还没开始做的、又收到新要求的、用户自己暂停的照旧；
+ * - 父对话计划里等它的那一步一起收口：它不会再被拉起来跑一轮，没有别的地方替它说「做完了」。
  * 运行：npx tsx --test server/tasks/branch-merged.test.ts
  */
 import assert from 'node:assert/strict'
@@ -74,7 +75,24 @@ const plan = (last: object) => ({
     { id: 's2', title: '合回父对话的分支', status: 'pending', ...last },
   ],
 })
-await add('parent', {})
+const waiting = (ref: string) => ({
+  id: `w-${ref}`,
+  title: `等 ${ref}`,
+  status: 'waiting',
+  note: '还在等它：未完成：只剩合回父对话的分支，还没请你收尾',
+  waits: [{ kind: 'child', ref, title: ref, at, state: 'waiting' }],
+})
+await add('parent', {
+  plans: [
+    {
+      id: 'p1',
+      title: '',
+      createdAt: at,
+      doneAt: '',
+      steps: [...['stopped', 'by-hand', 'half-turn'].map(waiting), { id: 'next', title: '汇总', status: 'pending' }],
+    },
+  ],
+})
 await kid('kid')
 await kid('stopped', { plans: [plan({ wrapUp: 'merge' })] })
 // 答完了、进程还留着等下一句时面板突然没了：这一轮还没记成结束
@@ -152,6 +170,16 @@ test('不经面板合的（父对话自己 git merge）：查分支状态时认�
   assert.deepEqual(await status('by-hand'), ['done', '', '这一轮答完了'])
   // 只是打开了页面，不是它有了新动静：列表里不跳到最前
   assert.equal((await api.get('by-hand'))!.updatedAt, before)
+})
+
+test('父对话计划里等它的那一步跟着收口，不会一直写「还没请你收尾」；还没做完的照旧等着', async () => {
+  const steps = (await api.get('parent'))!.plans!.at(-1)!.steps.map((s) => [s.id, s.status])
+  assert.deepEqual(steps, [
+    ['w-stopped', 'done'],
+    ['w-by-hand', 'done'],
+    ['w-half-turn', 'waiting'],
+    ['next', 'pending'],
+  ])
 })
 
 test('停在半路的、还没开始的、又收到新要求的、计划没做完的、用户自己暂停的：分支合回了也还是已中断', async () => {
