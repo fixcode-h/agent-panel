@@ -4,11 +4,13 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { fakeP4Workspace, noFakeP4 } from '../vcs/fixtures/fake-p4.ts'
 
 process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'ctool-host-'))
 const { initProjectData } = await import('../project-data/index.ts')
 const { projectTools, spawnProjectTool } = await import('./host.ts')
-const { GLOBAL_TOOLS_DIR } = await import('./store.ts')
+const { GLOBAL_TOOLS_DIR, removeTool, saveTool } = await import('./store.ts')
+const { checkoutWrites } = await import('./checkout.ts')
 
 const tool = (id: string, extra: Record<string, unknown> = {}) =>
   JSON.stringify({ id, name: `工具 ${id}`, run: { command: 'echo {{filelist}}' }, ...extra })
@@ -64,3 +66,27 @@ test('项目工具跑完通知订阅的插件，全局工具不通知，退订�
   noteProjectToolRun('p1', 'lua-inc', { ok: false, ms: 10 })
   assert.deepEqual(got, ['p1:lua-inc:true'])
 })
+
+test(
+  'P4 工作区里：删掉的项目工具又存一次记成改动，没记上时带一句说明；工具要写的文件名带 @ 也签得出来',
+  { skip: noFakeP4 },
+  async () => {
+    const ws = fakeP4Workspace()
+    initProjectData({
+      getProject: async (id) => (id === 'p4' ? ({ id, path: ws.root } as never) : undefined),
+      docRoot: async () => undefined,
+    })
+    const rel = 'docs/AgentPanel/Tools/gen.json'
+    ws.inDepot(rel, 'out/icon@2x.txt')
+    const draft = { id: 'gen', name: '生成', run: { command: 'echo' } } as never
+    assert.deepEqual(await removeTool('p4', 'project', 'gen'), { ok: true, info: '' })
+    assert.equal(ws.opened()[rel], 'delete')
+    assert.equal((await saveTool({ projectId: 'p4', scope: 'project', draft, replace: false })).untracked, undefined)
+    assert.equal(ws.opened()[rel], 'edit')
+    assert.equal(await checkoutWrites(ws.root, ['out/icon@2x.txt']), 'P4 已签出 1 个文件到默认 changelist')
+    ws.patch({ down: true })
+    const saved = await saveTool({ projectId: 'p4', scope: 'project', draft, replace: true })
+    assert.match(saved.untracked ?? '', /P4.*Connect to server failed/)
+    assert.match((await removeTool('p4', 'project', 'gen')).info, /P4.*Connect to server failed/)
+  },
+)

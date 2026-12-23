@@ -11,9 +11,9 @@ import { CustomTool, nextVersion, TOOL_ID, type ToolEntry, type ToolScope } from
 import type { ToolSaved } from '../../shared/api-contract/custom-tools.ts'
 import { draftProblems } from '../../shared/custom-tools/expand.ts'
 import { DATA_DIR, writeTextAtomic } from '../store.ts'
+import { t } from '../../shared/i18n.ts'
 import { projectData, untrackedText } from '../project-data/index.ts'
-import { detectVcs } from '../vcs/detect.ts'
-import { p4Runner } from '../p4-split.ts'
+import { removeTracked } from '../vcs/tracked-files.ts'
 
 export const GLOBAL_TOOLS_DIR = path.join(DATA_DIR, 'tools')
 
@@ -152,17 +152,14 @@ export async function saveTool(input: {
   return { scope: input.scope, file, tool: next, ...(untracked && { untracked }) }
 }
 
-/** 删除：项目工具在 P4 工作区里标记删除（进默认 changelist，由用户决定什么时候提交），别处直接删文件 */
+/** 删除：项目工具在 P4 工作区里同时标记删除（由用户决定什么时候提交），别处直接删文件 */
 export async function removeTool(projectId: string | undefined, scope: ToolScope, id: string) {
   if (!TOOL_ID.test(id)) return { ok: false, info: `id 不对：${id}` }
   const file = path.join(await dirOf(scope, projectId), `${id}.json`)
   if (!existsSync(file)) return { ok: false, info: `没有这个工具：${id}` }
   if (scope === 'project') {
-    const vcs = await detectVcs(path.dirname(file)).catch(() => undefined)
-    if (vcs?.vcs === 'p4') {
-      const r = await p4Runner(path.dirname(file))(['delete', '-c', 'default', file])
-      if (r.ok && !existsSync(file)) return { ok: true, info: '已在 P4 里标记删除（默认 changelist）' }
-    }
+    const why = await removeTracked(file)
+    return { ok: true, info: why ? t('已删除，但没记进 P4，提交前自己在 P4V 里补上：{why}', { why }) : '' }
   }
   await rm(file, { force: true })
   return { ok: true, info: '' }
@@ -181,6 +178,6 @@ export async function copyTool(
   const { version: _v, history: _h, ...draft } = src.tool
   const exists = await findTool(projectId, id, to)
   const saved = await saveTool({ projectId, scope: to, draft, replace: !!exists, by: src.tool.createdBy })
-  if (move) await removeTool(projectId, from, id)
-  return saved
+  const gone = move ? (await removeTool(projectId, from, id)).info : ''
+  return gone ? { ...saved, untracked: [saved.untracked, gone].filter(Boolean).join('；') } : saved
 }

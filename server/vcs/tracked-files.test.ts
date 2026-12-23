@@ -1,0 +1,63 @@
+// 改名、删除的统一入口（server/vcs/tracked-files.ts）：磁盘上照做，P4 里记成 move / delete；没记上时返回原因
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { p4Runner } from '../p4-split.ts'
+import { fakeP4Workspace, noFakeP4 } from './fixtures/fake-p4.ts'
+import { moveTracked, removeTracked } from './tracked-files.ts'
+
+test(
+  '改名：文件和整个文件夹记成 move，留在原来的变更列表；新位置刚标了删除的记成「删旧的 + 改新的」',
+  { skip: noFakeP4 },
+  async () => {
+    const ws = fakeP4Workspace()
+    const run = p4Runner(ws.root)
+    ws.inDepot('a@1.txt', 'd/x.txt', 'd/y.txt', 'from.txt', 'to.txt')
+    assert.equal(await moveTracked(ws.at('a@1.txt'), ws.at('b@1.txt')), undefined)
+    await run(['edit', '-c', '12', ws.at('d/x.txt')])
+    assert.equal(await moveTracked(ws.at('d'), ws.at('e')), undefined)
+    assert.equal(await removeTracked(ws.at('to.txt')), undefined)
+    assert.equal(await moveTracked(ws.at('from.txt'), ws.at('to.txt')), undefined)
+    assert.deepEqual(ws.opened(), {
+      'a@1.txt': 'move/delete',
+      'b@1.txt': 'move/add',
+      'd/x.txt': 'move/delete@12',
+      'e/x.txt': 'move/add@12',
+      'd/y.txt': 'move/delete',
+      'e/y.txt': 'move/add',
+      'from.txt': 'delete',
+      'to.txt': 'edit',
+    })
+    assert.deepEqual([existsSync(ws.at('d')), readFileSync(ws.at('e/x.txt'), 'utf8')], [false, 'old'])
+  },
+)
+
+test(
+  '删除：库里的标删除，只在本地加过的取消就行，改名来的删掉原来那个；P4 连不上时磁盘照做、返回原因',
+  { skip: noFakeP4 },
+  async () => {
+    const ws = fakeP4Workspace()
+    const run = p4Runner(ws.root)
+    ws.inDepot('a.txt', 'm.txt', 'off.txt', 'off2.txt')
+    writeFileSync(ws.at('new.txt'), 'x')
+    await run(['add', ws.at('new.txt')])
+    await moveTracked(ws.at('m.txt'), ws.at('m2.txt'))
+    for (const f of ['a.txt', 'new.txt', 'm2.txt']) assert.equal(await removeTracked(ws.at(f)), undefined)
+    assert.deepEqual(ws.opened(), { 'a.txt': 'delete', 'm.txt': 'delete' })
+    ws.patch({ down: true })
+    assert.match((await removeTracked(ws.at('off.txt'))) ?? '', /Connect to server failed/)
+    assert.match((await moveTracked(ws.at('off2.txt'), ws.at('on.txt'))) ?? '', /Connect to server failed/)
+    assert.deepEqual([existsSync(ws.at('off.txt')), existsSync(ws.at('on.txt'))], [false, true])
+  },
+)
+
+test('不在 P4 工作区里：只动磁盘，一条 p4 都不跑', { skip: noFakeP4 }, async () => {
+  const ws = fakeP4Workspace()
+  const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-no-p4-'))
+  writeFileSync(path.join(dir, 'a'), 'x')
+  assert.equal(await moveTracked(path.join(dir, 'a'), path.join(dir, 'b')), undefined)
+  assert.equal(await removeTracked(path.join(dir, 'b')), undefined)
+  assert.deepEqual([existsSync(path.join(dir, 'a')), existsSync(path.join(dir, 'b')), ws.count()], [false, false, 0])
+})

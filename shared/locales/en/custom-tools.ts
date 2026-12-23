@@ -154,4 +154,6 @@ export const EN_CUSTOM_TOOLS: Record<string, string> = {
   '文件已经写好，但没记进 P4，提交前自己在 P4V 里补上：{why}':
     'The file was written, but not recorded in P4. Fix it in P4V before submitting: {why}',
   '{info}。{note}': '{info}. {note}',
+  '已删除，但没记进 P4，提交前自己在 P4V 里补上：{why}':
+    'Deleted, but not recorded in P4. Fix it in P4V before submitting: {why}',
 }

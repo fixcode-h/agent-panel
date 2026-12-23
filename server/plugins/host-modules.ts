@@ -45,6 +45,7 @@ import * as serverVcsP4Path from '../vcs/p4-path.ts'
 import * as serverVcsP4Plan from '../vcs/p4-plan.ts'
 import * as serverVcsPending from '../vcs/pending.ts'
 import * as serverVcsRun from '../vcs/run.ts'
+import * as serverVcsTrackedFiles from '../vcs/tracked-files.ts'
 import * as serverWatchDir from '../watch/dir.ts'
 import * as serverWatchFiles from '../watch/files.ts'
 import * as serverWatchTree from '../watch/tree.ts'
@@ -131,6 +132,7 @@ export const SERVER_HOST_MODULES: Record<string, object> = {
   'server/vcs/p4-plan': serverVcsP4Plan,
   'server/vcs/pending': serverVcsPending,
   'server/vcs/run': serverVcsRun,
+  'server/vcs/tracked-files': serverVcsTrackedFiles,
   'server/watch/dir': serverWatchDir,
   'server/watch/files': serverWatchFiles,
   'server/watch/tree': serverWatchTree,

@@ -168,6 +168,7 @@
     "server/vcs/p4-plan",
     "server/vcs/pending",
     "server/vcs/run",
+    "server/vcs/tracked-files",
     "server/watch/dir",
     "server/watch/files",
     "server/watch/tree",
