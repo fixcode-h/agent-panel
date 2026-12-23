@@ -7,6 +7,7 @@
 import { spawn } from 'node:child_process'
 import { childEnv } from '../exec/process.ts'
 import { createGate } from '../slots.ts'
+import { createStall } from './stall.ts'
 
 export type VcsCmd = 'p4' | 'svn'
 
@@ -16,6 +17,8 @@ export const VCS_MAX_BYTES = 64 * 1024 * 1024
 const PARALLEL = 8
 const DEFAULT_TIMEOUT_MS = 60_000
 
+/** 顺带跑的命令刚超时过就先不等（./stall.ts） */
+const stall = createStall() // 模块状态：缓存，丢了重算
 const gates = { p4: createGate(PARALLEL), svn: createGate(PARALLEL) } // 模块状态：运行时
 /** 进程启动以来各命令跑了多少次：排查「谁在反复跑 p4」时看日志里的计数 */
 const counts: Record<VcsCmd, number> = { p4: 0, svn: 0 } // 模块状态：运行时
@@ -31,17 +34,45 @@ export interface VcsResult {
   timedOut?: boolean
   /** 输出超过 maxBytes 被截断并结束了进程 */
   tooLarge?: boolean
+  /** 服务器刚才没有响应，这次没跑：还有多少毫秒再试 */
+  stalled?: number
 }
 
 export interface VcsExecOpts {
   stdin?: string
   timeoutMs?: number
   maxBytes?: number
+  /**
+   * 顺带跑的（存盘、Agent 改文件前后的自动签出）写工作区根：服务器刚等到超时过就不再等，马上按连不上返回。
+   * 用户自己点的（刷新历史、提交）不写，照常等满
+   */
+  auto?: string
 }
 
 export function vcsExec(cmd: VcsCmd, args: string[], cwd: string, o: VcsExecOpts = {}): Promise<VcsResult> {
+  // 排到了才看：排队的时候前面的可能刚好超时
+  return gates[cmd](() => (o.auto ? runAuto(cmd, args, cwd, o, o.auto) : runCounted(cmd, args, cwd, o)))
+}
+
+async function runCounted(cmd: VcsCmd, args: string[], cwd: string, o: VcsExecOpts) {
   counts[cmd]++
-  return gates[cmd](() => runOnce(cmd, args, cwd, o))
+  // Windows 上有的起不来（spawn UNKNOWN）是直接抛的，不走 error 事件：也按起不来算，不让存盘跟着失败
+  const r = await runOnce(cmd, args, cwd, o).catch((e: Error): VcsResult => {
+    return { ok: false, code: null, stdout: Buffer.alloc(0), stderr: '', spawnError: e.message }
+  })
+  // p4 set 只读本机设置、不连服务器，跑通了说明不了什么
+  if (r.ok && args[0] !== 'set') stall.alive(cwd)
+  return r
+}
+
+async function runAuto(cmd: VcsCmd, args: string[], cwd: string, o: VcsExecOpts, root: string): Promise<VcsResult> {
+  const { wait, limit } = stall.check(root)
+  if (wait) return { ok: false, code: null, stdout: Buffer.alloc(0), stderr: '', stalled: wait }
+  const timeoutMs = Math.min(o.timeoutMs ?? DEFAULT_TIMEOUT_MS, limit ?? Infinity)
+  const started = Date.now()
+  const r = await runCounted(cmd, args, cwd, { ...o, timeoutMs })
+  stall.settle(root, { timedOut: r.timedOut, stderr: r.stderr, ms: Date.now() - started })
+  return r
 }
 
 function runOnce(cmd: VcsCmd, args: string[], cwd: string, o: VcsExecOpts): Promise<VcsResult> {
@@ -97,10 +128,17 @@ function runOnce(cmd: VcsCmd, args: string[], cwd: string, o: VcsExecOpts): Prom
   })
 }
 
+/** vcsWhy 那一句（或 p4 自己的报错）说的是服务器连不上、没有响应：现在再试也没用，过一会儿再说 */
+export const vcsDown = (why: string) =>
+  /没有响应|超时没有结束|connect to server failed|tcp (?:connect|receive|send)/i.test(why)
+
 /** 失败时给人看的一句原因：命令自己的 stderr 优先 */
 export function vcsWhy(cmd: VcsCmd, args: string[], r: VcsResult) {
+  const sub = (args[0] === '-ztag' ? args[1] : args[0]) ?? ''
   if (r.spawnError) return `${cmd} 启动失败：${r.spawnError}`
-  if (r.timedOut) return `${cmd} ${args[0] ?? ''}：超时没有结束`
-  if (r.tooLarge) return `${cmd} ${args[0] ?? ''}：输出太大`
-  return `${cmd} ${args[0] ?? ''}：${r.stderr.trim() || `退出码 ${r.code}`}`
+  if (r.stalled)
+    return `${cmd} ${sub}：服务器刚才一直没有响应，先不等了，约 ${Math.ceil(r.stalled / 1000)} 秒后自动再试`
+  if (r.timedOut) return `${cmd} ${sub}：超时没有结束`
+  if (r.tooLarge) return `${cmd} ${sub}：输出太大`
+  return `${cmd} ${sub}：${r.stderr.trim() || `退出码 ${r.code}`}`
 }

@@ -22,7 +22,7 @@ export const p4Spec = (root: string, pattern: string) =>
 export async function checkoutWrites(root: string, writes: string[]): Promise<string> {
   const vcs = await detectVcs(root).catch(() => undefined)
   if (vcs?.vcs !== 'p4' || !writes.length) return ''
-  const run = p4Runner(root)
+  const run = p4Runner(root, { auto: vcs.root })
   const r = await run(['edit', '-c', 'default', ...writes.map((w) => p4Spec(root, w))])
   const opened = r.out.split('\n').filter((l) => /opened for edit/i.test(l)).length
   // 通配里没有文件、有文件标着删除都正常：这里还不知道工具会写哪几个

@@ -73,7 +73,7 @@ export async function writeTracked(file: string, text: string): Promise<string |
     await writeTextAtomic(abs, text)
     return undefined
   }
-  const run = p4Runner(dir)
+  const run = p4Runner(dir, { auto: vcs.root })
   // 新文件不用先问 P4：写完直接 add，库里已经有的、标着删除的由 p4Open 认出来
   const plan = existsSync(abs) ? await p4WritePlan(run, [abs]) : undefined
   const why = plan ? (plan.error ?? (await p4Open(run, 'edit', plan.edit))) : undefined

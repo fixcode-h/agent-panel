@@ -1,10 +1,10 @@
 # vcs：版本管理服务
 
 - 状态：documented
-- 职责：判断目录归哪种版本管理、跑 p4 / svn（设 PWD、限流、计数）、P4 改文件前后的签出规则；面板和插件共用
+- 职责：判断目录归哪种版本管理、跑 p4 / svn（设 PWD、限流、计数、服务器没响应时短期不再等）、P4 改文件前后的签出规则；面板和插件共用
 - 源码：`server/vcs/`
 - 入口：`server/vcs/detect.ts`、`server/vcs/run.ts`、`server/vcs/p4-plan.ts`、`server/vcs/p4-path.ts`、`server/vcs/pending.ts`
-- 关键词：版本管理、detectVcs、p4 edit、p4 add、签出、changelist、P4CONFIG、vcsExec、p4WritePlan、p4Esc、文件名带 @、pendingChanges、待提交、已暂存
+- 关键词：版本管理、detectVcs、p4 edit、p4 add、签出、changelist、P4CONFIG、vcsExec、p4WritePlan、p4Esc、文件名带 @、服务器没响应、pendingChanges、待提交、已暂存
 - 更新：2026-12-23
 
 为什么这么定见 [ADR 0073](../../adr/0073-vcs-service.md)。
@@ -14,7 +14,8 @@
 | 文件                    | 做什么                                                                                                                                                                                                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `server/vcs/detect.ts`  | `detectVcs(dir)`：往上找 `.git` / P4 配置文件 / `.svn`，同一层 git → p4 → svn，最多 12 层，不跑 `p4 where`                                                                                                                                                   |
-| `server/vcs/run.ts`     | `vcsExec(cmd, args, cwd)`：唯一起 p4 / svn 的地方；`vcsWhy` 拼失败原因；`vcsCallCounts` 看调用次数                                                                                                                                                           |
+| `server/vcs/run.ts`     | `vcsExec(cmd, args, cwd)`：唯一起 p4 / svn 的地方；`vcsWhy` 拼失败原因、`vcsDown` 认「服务器连不上」；`vcsCallCounts` 看调用次数                                                                                                                             |
+| `server/vcs/stall.ts`   | 服务器没响应时的短期熔断，只有 run.ts 用：带 `auto: <工作区根>` 的调用（存盘、Agent 改文件前后的自动签出）等到超时一次后，45 秒内直接按连不上返回，到点放一个去试、最多等 8 秒                                                                               |
 | `server/vcs/p4-path.ts` | 文件路径和 p4 参数的换算：`p4Esc` 转义、`p4Unesc` 还原、`p4Tree` 整个文件夹、`p4Pattern` 可能已经是 p4 写法的                                                                                                                                                |
 | `server/vcs/p4-plan.ts` | `p4WritePlan` 算出 edit / add / 已打开 / 标着删除的 / 落后资源；`p4Open` 执行 edit / add，返回没办成的原因                                                                                                                                                   |
 | `server/vcs/pending.ts` | `pendingChanges(dir)`：dir 下没提交的改动，P4 按变更列表、Git 按已暂存 / 未暂存 / 未跟踪分组（契约 `shared/vcs/pending.ts`）；按版本管理种类登记提供者（`registerPendingProvider`），接 SVN 等只加一个文件（P4 在 `pending-p4.ts`、Git 在 `pending-git.ts`） |
@@ -33,6 +34,7 @@
 - 判断版本管理用 `detectVcs`，不要自己往上找配置文件。
 - 要改 P4 里的文件：`p4WritePlan` → 有 `stale` 先问用户（Agent 发起的改动）→ `p4Open(run, 'edit', plan.edit)` → 写 → `p4Open(run, 'add', plan.add)`。写项目数据直接用 `writeTracked`（[project-data](../project-data/README.md)），不自己拼这几步。
 - `p4Open`、`writeTracked` 返回的原因要带给用户或 Agent：文件已经写好了，不说的话提交时才发现漏了。
+- 顺带跑、用户没在等结果的 p4 给 `p4Runner(cwd, { auto: 工作区根 })`；用户自己点的（刷新、提交、历史）不给，照常等满，跑通了会顺便解除熔断。
 - 插件里 import `@panel/server/vcs/...`（开放模块）；不照面板布局放文件的插件（UE）在 `panel-modules.d.ts` 里声明类型，并且在函数里动态 import，免得纯逻辑单测要拉起面板。
 
 ## P4 的几个坑（用 2025.1 的 p4d 试过）

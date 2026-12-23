@@ -197,6 +197,12 @@ test('P4 拒绝签出（独占锁、没登录）时原样告诉模型，不当�
     (await p4AutoOpen(dir, down).before(edit(abs('Source/a.cpp')))).context ?? '',
     /P4 自动签出没成功.*P4PASSWD/,
   )
+  // 服务器没响应：让它照常改、别自己反复跑 p4 去等
+  const slow: P4Run = async () => ({ ok: false, out: '', err: 'p4 fstat：超时没有结束' })
+  assert.match(
+    (await p4AutoOpen(dir, slow).before(edit(abs('Source/a.cpp')))).context ?? '',
+    /连不上（p4 fstat：超时没有结束）.*没签出：Source\/a\.cpp.*照常改/,
+  )
 })
 
 test(

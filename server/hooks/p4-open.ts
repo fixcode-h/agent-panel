@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { HookFacts } from '../../shared/hooks/index.ts'
-import type { P4Run } from '../p4-split.ts'
+import { p4Runner, type P4Run } from '../p4-split.ts'
+import { detectVcs } from '../vcs/detect.ts'
 import { p4Open, p4WritePlan } from '../vcs/p4-plan.ts'
+import { vcsDown } from '../vcs/run.ts'
 import { editTargets } from './guards-edit.ts'
 import { p4ConflictLines, p4Reshuffles, shellWriteTargets } from './shell-write-targets.ts'
 import { taskMap } from '../runtime/task-state.ts'
@@ -26,6 +28,11 @@ export interface P4AutoOpen {
 
 // 运行时（task-state 登记，对话删掉时跟着清）：每个对话问过「要不要先更新」的资源，同一个文件只拦一次；重启后最多再问一次
 const asked = taskMap<Set<string>>('hooks.p4-open 问过要不要更新的资源')
+
+/** 对话执行目录里的一份（钩子分发用）：服务器刚超时过就不让每次改文件都等满（server/vcs/stall.ts） */
+export async function p4AutoOpenIn(cwd: string, taskId: string, baseline: boolean) {
+  return p4AutoOpen(cwd, p4Runner(cwd, { auto: (await detectVcs(cwd)).root }), taskId, baseline)
+}
 
 /** baseline：改不在库里的已有文件前先留底（内置钩子 baseline-outside-vcs 开着时，server/vcs/baseline.ts） */
 export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = false): P4AutoOpen {
@@ -66,7 +73,9 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
     const plan = await p4WritePlan(run, files)
     if (plan.error)
       return {
-        context: `【面板】P4 自动签出没成功（${said('fstat', plan.error)}）：先自己 p4 edit / add 要改的文件进 default changelist，失败原因原样告诉用户。`,
+        context: vcsDown(plan.error)
+          ? `【面板】P4 服务器现在连不上（${said('fstat', plan.error)}），这次没签出：${files.map(rel).join('、')}。文件可写就照常改，不要反复自己跑 p4 去等；恢复以后再把没签出的 p4 edit / add 进 default changelist，并告诉用户。`
+          : `【面板】P4 自动签出没成功（${said('fstat', plan.error)}）：先自己 p4 edit / add 要改的文件进 default changelist，失败原因原样告诉用户。`,
       }
     for (const f of plan.dropped ?? []) dropped.add(key(f))
     for (const f of plan.opened) opened.add(key(f))
