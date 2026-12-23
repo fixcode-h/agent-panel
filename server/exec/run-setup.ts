@@ -18,6 +18,7 @@ import { promptUserNameRules } from '../../shared/prompt-lang.ts'
 import type { AgentCall } from '../../shared/engine/host.ts'
 import { t } from '../../shared/i18n.ts'
 import { readHooks } from '../hooks/store.ts'
+import { searchGuardOn } from '../hooks/enabled.ts'
 import { alwaysSkills } from '../../shared/skills/catalog.ts'
 import { noteSkillUsage } from '../../shared/skills/usage.ts'
 import { agentUsage } from './usage-record.ts'
@@ -121,8 +122,10 @@ export async function prepareLaunch(
   // 回复语言规则不在这里拼：invokeCli 统一放进系统提示词（见 prompt-lang-inject.ts）。
   // 设置里的「称呼」也跟角色设定一起走：没有系统提示词参数的 CLI 改了称呼时角色段的哈希变了，会补发一次
   const taskDir = await taskFiles(task.id) // 对话目录：截图和临时文件放这里，规则进系统提示词（见 task-files.ts）
-  // 搜索规范跟角色设定一起在对话开始时交给 Agent（像 AGENTS.md 一样，用户 2026-11-27）：守卫按同一份规范退回不合规范的搜索
-  const searchSpec = searchSpecPrompt({ excludes: searchExcludeOf(ctx.project), git: ctx.isGit })
+  // 搜索规范跟角色设定一起在对话开始时交给 Agent（像 AGENTS.md 一样，用户 2026-11-27）：守卫按同一份规范退回不合规范的搜索，
+  // 守卫没开的对话（全能、设置里关掉）只说规范，不说会被退回
+  const enforced = await searchGuardOn({ task, agent, project: ctx.project, call, def })
+  const searchSpec = searchSpecPrompt({ excludes: searchExcludeOf(ctx.project), git: ctx.isGit, enforced })
   const instructions = [
     // 设置 →「部署」的全局说明：默认不写进 CLI 的目录，每次启动随系统提示词带上（放最前，各角色共用的前缀能命中缓存）
     await globalDocFor(cliId),

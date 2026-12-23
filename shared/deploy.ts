@@ -12,7 +12,7 @@ import { promptLangRules, promptLangWord } from './prompt-lang.ts'
 export const SKILL_TARGET = '~/.agents/skills'
 
 export const DeployConfig = z.object({
-  /** 全局说明的正文；技能清单在部署时自动加在后面 */
+  /** 全局说明的正文，只有用户自己写的（内置的通用约束随角色带，没写就是空） */
   agentsMd: z.string().max(DOC_MAX).default(''),
   /** 要部署的自带 Skill；默认一个都不选 */
   skills: z.array(z.string()).default([]),
@@ -39,10 +39,8 @@ export interface DeployTarget {
 }
 
 export interface DeployState {
-  /** 保存过的配置；没保存过时全局说明是 template */
+  /** 保存过的配置；全局说明没写过就是空 */
   config: DeployConfig
-  /** 默认的全局说明（内置的通用约束） */
-  template: string
   /** ~/.agents/skills 的完整路径 */
   skillRoot: string
   skills: DeploySkill[]
@@ -83,7 +81,7 @@ export const DeployRun = DeployConfig.extend({
 })
 export type DeployRun = z.infer<typeof DeployRun>
 
-/** 默认的全局说明：内置 Agent 都引入的「通用约束」 */
+/** 以前预填进全局说明的整份内置约束：现在只用来认出旧数据里没改过的那份（server/docs/own-global-doc.ts） */
 export const deployTemplate = () =>
   `# 全局约束\n\n${BUILTIN_AGENTS.find((a) => a.key === 'rules')?.agent.instructions ?? ''}\n`
 
@@ -112,23 +110,33 @@ export const GlobalDocOptimize = z.object({
 })
 export type GlobalDocOptimize = z.infer<typeof GlobalDocOptimize>
 
+/** 内置约束已经管到的几节：写全局说明时不用再写 */
+const coveredByRules = () =>
+  (BUILTIN_AGENTS.find((a) => a.key === 'rules')?.agent.instructions.match(/^## .+$/gm) ?? [])
+    .map((h) => h.slice(3).trim())
+    .join('、')
+
 /** AI 生成或优化全局说明的提示词（回复语言跟随面板设置） */
 export function globalDocPrompt(input: GlobalDocOptimize, clis: string[]) {
   const has = input.content.trim()
   return [
-    `你在帮忙${has ? '优化' : '写'}一份全局说明文件 AGENTS.md。${clis.length ? `它会被部署到 ${clis.join('、')} 的用户目录，` : ''}在所有项目里每次启动时读入，作为通用的工作约定。`,
+    `你在帮忙${has ? '优化' : '写'}一份全局说明文件 AGENTS.md。面板启动${clis.length ? ` ${clis.join('、')} ` : '编码助手'}时把它随系统提示词带上，在所有项目里都适用，写的是用户自己的工作约定。`,
     // 语言规则接在第一段之后：识别这类提示的地方按第一句开头匹配
     promptLangRules(),
     '',
     '要求：',
-    '- 只写跨项目都成立的常驻约束：语言、文件编码、提问方式、命令执行、执行纪律、安全边界等；不写某个项目的命令、目录和技术栈。',
-    '- 写给编码助手看：简洁、具体、能照着做，不写空话；用二级标题分节。',
-    // 文件里“语言”那一节的约定本身也要跟着设置走，否则英文界面下要求写中文会很奇怪
+    `- 面板的内置角色都已经带上通用约束，管了这几节：${coveredByRules()}。它们不用再写；用户的要求和它们不一样时，照用户的写清楚。`,
+    '- 只写跨项目都成立的约定，不写某个项目的命令、目录和技术栈。',
+    '- 写给编码助手看：简洁、具体、能照着做，不写空话；内容多时用二级标题分节，只有几条就直接列。',
+    // 界面是英文时要求写中文会很奇怪，写成什么语言跟着设置走
     has ? '- 保留原文里仍然正确、有用的内容和原来的语言。' : `- 用${promptLangWord()}写。`,
-    '- 其中的「语言」一节写：回复正文和思考过程都用同一种语言，代码、标识符、命令、日志和报错原文保持原样不翻译。',
-    '- 技能清单由部署时自动附在文件末尾，不要自己写技能列表，也不要写「先加载某个总路由技能」这类编排规则。',
+    '- 不写技能清单（面板另外交给编码助手），也不写「先加载某个总路由技能」这类编排规则。',
     '- 不要修改任何文件，只在回答里给出结果。',
-    input.request ? `- 用户的要求：${input.request}` : '',
+    input.request
+      ? `- 用户的要求：${input.request}`
+      : has
+        ? ''
+        : '- 用户没说要求：只给两三条常见的例子让他改，不编造他的习惯。',
     '',
     '回答的格式：先用一两句话说明写了或改了什么，然后把完整的文件内容放在一个 ```markdown 代码块里（只放一个代码块，内容是完整文件，不是片段）。',
     has ? '\n当前的内容：\n<<<文件开始\n' + input.content + '\n文件结束>>>' : '',

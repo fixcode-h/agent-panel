@@ -7,8 +7,8 @@
 import { BUILTIN_AGENTS } from '../builtin/agents.ts'
 import { scanPanelTools } from '../skills/portability.ts'
 
-/** 整节都是面板里的做法（工具怎么选、回合怎么结束、技能从哪来） */
-const DROP_SECTIONS: readonly string[] = ['工具选择', '回合怎么推进', '技能来源']
+/** 整节都是面板里的做法（工具怎么选、回合怎么结束） */
+const DROP_SECTIONS: readonly string[] = ['工具选择', '回合怎么推进']
 /** 行里出现这些就是面板里的做法 */
 const PANEL_WORD = /面板|「涉及的代码」|授权卡|子对话|父对话|子 Agent|子任务|工作流|MCP|「授权情况」|「版本控制」角色/
 /** 丢掉面板的行之后，这几节补在节首的通用说法 */

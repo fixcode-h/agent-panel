@@ -1,6 +1,7 @@
 /**
  * 搜索规范正文（用户 2026-11-27 定）：每个对话开始时跟角色设定一起放进系统提示词（server/exec/run-setup.ts），
- * 守卫（server/hooks/guards.ts 的 searchSpecDeny）按同一份规范检查每条搜索命令，不合规范的直接退回。
+ * 守卫（server/hooks/guards.ts 的 searchSpecDeny）按同一份规范检查每条搜索命令，不合规范的直接退回；
+ * 守卫没开的对话（全能、设置里关掉）规范照带，不写「会被退回」（开没开由 server/hooks/enabled.ts 算好传进来）。
  *
  * 按文件类型的写法复用查找的分类（shared/capability-router/find/categories.ts）：类别以 FindLang 为键，
  * 加了新类别这里不补一段会编译不过。发给 Agent 的提示词，不翻译
@@ -47,7 +48,7 @@ export const SEARCH_BY_TYPE: Record<FindLang, { title: string; lines: string[] }
 
 const ORDER: FindLang[] = ['lua', 'cpp', 'data', 'other']
 
-/** 规范里会被退回的程序：给提示词和退回说明共用一句 */
+/** 规范里不用的程序（守卫开着时会被退回） */
 export const NOT_ALLOWED =
   'grep（搜文件时）、find、Get-ChildItem -Recurse、Select-String -Path、findstr、dir /s、ls -R、tree、git grep、fd、ag'
 
@@ -56,6 +57,8 @@ export interface SpecPromptInput {
   excludes: string[]
   /** 工作目录是 Git 仓库：rg 还会跳过 .gitignore 里的 */
   git?: boolean
+  /** 这个对话的搜索守卫开着：不合规范的真的会被退回 */
+  enforced: boolean
 }
 
 /** 交给 Agent 的完整规范 */
@@ -65,7 +68,7 @@ export function searchSpecPrompt(i: SpecPromptInput): string {
     .filter(Boolean)
     .join('、')
   return [
-    '## 搜索规范（面板强制：不合规范的搜索命令会被直接退回，不执行）',
+    i.enforced ? '## 搜索规范（面板强制：不合规范的搜索命令会被直接退回，不执行）' : '## 搜索规范',
     `按内容找、按名字找文件都只用 rg。面板给 rg 配好了跳过 ${skip}；别的程序都不认这份配置，大目录会把产物、缓存全扫一遍。`,
     '',
     '### 一、写法',
@@ -92,7 +95,6 @@ export function searchSpecPrompt(i: SpecPromptInput): string {
     '',
     '### 四、按文件类型',
     ...ORDER.flatMap((id) => [`- ${SEARCH_BY_TYPE[id].title}`, ...SEARCH_BY_TYPE[id].lines.map((l) => `  - ${l}`)]),
-    '',
-    '用户明确要求用别的写法时，被退回后按退回说明请用户放行。',
+    ...(i.enforced ? ['', '用户明确要求用别的写法时，被退回后按退回说明请用户放行。'] : []),
   ].join('\n')
 }

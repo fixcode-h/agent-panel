@@ -71,6 +71,8 @@ export interface BuildHost {
      * 父对话是 parent（面板自动跑、结果直接回传子对话）。只有 Git 项目、这些步骤真的生效时才传
      */
     parentRun?: 'child' | 'parent'
+    /** 项目目录里有 .uproject：没配测试步骤时带上 UE 的验证规则 */
+    ueProject?: boolean
     /**
      * 这次任务实际改了哪些文件（服务端从 git 改动统计来）：有它就在提示词里直接给出「本轮该跑哪几条 + 命令」，
      * 不再只给规则让 Agent 自己筛

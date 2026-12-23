@@ -10,7 +10,7 @@ import type { TurnCapsCtx } from './turn-caps-conv.ts'
 
 /** 编译、测试和后台命令的能力：UE 编译占位、测试验收、run_background */
 export async function buildCaps(c: TurnCapsCtx) {
-  const { sc, entry, task, project, found, dir, ueRole } = c
+  const { sc, entry, task, project, found, dir, ueRole, ueProject } = c
   return {
     ueBuild:
       ueRole === 'child'
@@ -27,6 +27,7 @@ export async function buildCaps(c: TurnCapsCtx) {
             platform: process.platform,
             wslDistro: found.wslDistro,
             scaled: found.scaledVerify,
+            ueProject,
             // 这次任务实际改了哪些文件：服务端算好「本轮该跑哪几条 + 命令」再交给模型，不靠它自己筛。
             // getter 现取：runner 在这一轮里会刷新 task.changes，保活的下一条消息要按新的改动清单算
             get changedFiles() {
