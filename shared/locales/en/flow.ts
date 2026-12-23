@@ -42,7 +42,7 @@ export const EN_FLOW: Record<string, string> = {
   这个节点做什么: 'What this node does',
   '按顺序执行，上一步的输出作为下一步的输入': 'Runs in order; each step receives the previous step’s output',
   执行步骤: 'Steps',
-  '共 {n} 步': '{n} steps',
+  '共 {n} 步': '{n} {n|step|steps}',
   步骤标题: 'Step title',
   删除这一步: 'Delete this step',
   收起这一步: 'Collapse this step',
@@ -282,7 +282,7 @@ export const EN_FLOW: Record<string, string> = {
   // 流程图编辑器：撤销重做、画布工具条、在项目里运行
   节点里的步骤: 'Steps in this node',
   耗时和用量: 'Time and usage',
-  '还有 {n} 步': '{n} more steps',
+  '还有 {n} 步': '{n} more {n|step|steps}',
   在项目里运行: 'Run in project',
   画布工具: 'Canvas tools',
   平移: 'Pan',

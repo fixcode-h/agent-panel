@@ -1,21 +1,44 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { gitNumstat, gitRevertFile, undoSpans } from '../../../exec/git.ts'
-import { parseScope, scopeChanges } from '../../../../shared/conv-changes.ts'
+import { gitNumstat, gitRevertFile } from '../../../exec/git.ts'
+import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
+import { convChanges, earlierSpans, parseScope, scopeChanges } from '../../../../shared/conv-changes.ts'
+import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'
+import type { Task } from '../../../../shared/schema.ts'
 import { taskLog } from '../../log.ts'
 import { taskChanges } from '../../../own-changes.ts'
 import { applyFixesInDir } from '../../../files.ts'
 import { FixApplyInput } from '../../../../shared/diagnosis.ts'
 import { t } from '../../../../shared/i18n.ts'
-import { restingTask } from '../../../../shared/tasks/resting.ts'
+import { taskInTurn, restingTask } from '../../../../shared/tasks/resting.ts'
+import { unkeptWhy } from '../../../../shared/turn/unkept.ts'
 import type { TasksScope } from '../../scope.ts'
+import { settleBefore } from '../../helpers.ts'
 import { currentTask, idleTask, readTask } from '../../read.ts'
 
+/** 撤掉之后还要告诉用户的：没有留底没动的、P4 那边没跟上的、还要先 resolve 的 */
+export const undoRest = (r: UndoRest): UndoRest => ({
+  ...(r.left?.length ? { left: r.left } : {}),
+  ...(r.note ? { note: r.note } : {}),
+  ...(r.resolve?.length ? { resolve: r.resolve } : {}),
+})
+
 /**
- * 文件撤完之后记进对话：重算改动，turns 是撤掉的那几轮、标上「已撤销」。
+ * 不是 git 的项目没有差异可以重算「更改」清单：撤掉的文件按还没撤的几轮改，一轮都不剩的去掉。
+ * tk 是标好「已撤销」、截好对话之后的样子；only 是单独撤的一个文件，它在还算数的几轮里都撤完了，
+ * 只剩撤销过的那几轮里没有留底、没动过的
+ */
+export function changesAfterUndo(tk: Pick<Task, 'messages' | 'changes'>, undone: string[], only = false) {
+  const left = only ? tk.messages.filter((m) => m.turnChanges?.revertedAt) : tk.messages
+  const rest = new Map(convChanges(left).files.map((f) => [f.path, f]))
+  return tk.changes.flatMap((c) => (undone.includes(c.path) ? (rest.get(c.path) ?? []) : [c]))
+}
+
+/**
+ * 文件撤完之后记进对话：重算改动，turns 是撤掉的那几轮、标上「已撤销」，undone 是撤掉的文件。
  * 撤文件、重算都要等 git，等的时候用户可能又说了话、改了名：取现在的那份，只改这两样
  */
-export async function saveReverted(s: TasksScope, id: string, dir: string, turns: string[] = []) {
+export async function saveReverted(s: TasksScope, id: string, dir: string, turns: string[], undone: string[]) {
   const at = new Date().toISOString()
   const before = await readTask(s, id)
   for (const m of before?.messages ?? [])
@@ -23,11 +46,28 @@ export async function saveReverted(s: TasksScope, id: string, dir: string, turns
   const changes = before && (await taskChanges(dir, before).catch(() => null))
   const tk = await readTask(s, id)
   if (!tk) return null
-  if (changes) tk.changes = changes
+  tk.changes = changes ?? changesAfterUndo(tk, undone, !turns.length)
   const entry = s.live.get(id)
   if (entry) entry.rev++
   const saved = await s.store.update(id, tk, { now: true })
   return saved && idleTask(s, saved)
+}
+
+/**
+ * 现在能不能撤这个对话改的文件，撤一个文件、一轮、整个对话共用这一份，和页面上按钮灰不灰（taskInTurn）、撤回是同一个口径：
+ * 答完停在等下一句时进程还在，但没人在改文件，可以撤；正在回复、停下等子任务、派出的步骤还在跑的会抢着写同一批文件，不行
+ */
+async function undoTask(s: TasksScope, c: Context): Promise<Task | Response> {
+  const id = c.req.param('id')!
+  // 刚结束、还在落盘的等它收完：页面上已经停了，这时点撤销不该被当成正在执行
+  await settleBefore(s.live.get(id))
+  const e = s.live.get(id)
+  const tk = await currentTask(s, id)
+  if (!tk) return s.bad(c, t('任务不存在'), 404)
+  if (tk.imported) return s.bad(c, s.READONLY, 409)
+  // 占着执行位、状态还没改过来的也算在执行
+  if ((e && !restingTask(e.task)) || taskInTurn(tk)) return s.bad(c, t('对话正在执行，等这一轮结束后再撤销'), 409)
+  return tk
 }
 
 /** 改文件的操作：应用排查结论的修复，撤销一个文件、一轮、整个对话的改动 */
@@ -59,82 +99,83 @@ export function revertRoutes(s: TasksScope): Hono {
 
   // 撤销一个文件的改动：恢复成任务开始时的样子
   app.post('/:id/revert', async (c) => {
-    const id = c.req.param('id')
-    // 答完停在等下一句时进程还在，但没人在改文件，可以撤（和下面撤一轮的一样）
-    const e = s.live.get(id)
-    if (e && !restingTask(e.task)) return s.bad(c, t('任务正在执行，等它停下后再撤销'), 409)
-    const tk = await currentTask(s, id)
-    if (!tk) return s.bad(c, t('任务不存在'), 404)
-    if (tk.imported) return s.bad(c, s.READONLY, 409)
+    const tk = await undoTask(s, c)
+    if (tk instanceof Response) return tk
+    const id = tk.id
     const { path: file } = (await c.req.json().catch(() => ({}))) as { path?: string }
     if (!file || !tk.changes.some((x) => x.path === file)) return s.bad(c, t('这个文件不在任务的改动里'))
     const dir = await s.taskDir(tk)
-    if (!dir || (await gitNumstat(dir, tk.baseRef).catch(() => null)) === null)
-      return s.bad(c, t('项目不是 git 仓库，没法知道改动前的内容，不能自动撤销'))
-    if (file in tk.baseline)
-      return s.bad(c, t('这个文件在任务开始前就有没提交的改动，撤销会一起丢掉，请在编辑器里手动处理'))
+    if (!dir) return s.bad(c, t('任务没有工作目录'), 404)
+    let r: UndoResult = { ok: true, files: [file] }
     try {
-      await gitRevertFile(dir, tk.baseRef, file)
+      if ((await gitNumstat(dir, tk.baseRef).catch(() => null)) === null) {
+        // 不是 git 的项目：按每一轮的留底撤（ADR 0112），用户自己之后又改的地方保留
+        const ch = convChanges(tk.messages)
+        const why = ch.unkept.find((x) => x.path === file)?.why
+        if (why) return s.bad(c, unkeptWhy(why))
+        if (!ch.turns.length || !ch.files.some((x) => x.path === file))
+          return s.bad(c, t('项目不是 git 仓库，这个对话也没有给它留底，没法知道改动前的内容，不能自动撤销'))
+        r = await undoSpans(dir, ch.spans, [file])
+        if (!r.ok) return c.json(r)
+      } else if (file in tk.baseline)
+        return s.bad(c, t('这个文件在任务开始前就有没提交的改动，撤销会一起丢掉，请在编辑器里手动处理'))
+      else await gitRevertFile(dir, tk.baseRef, file)
     } catch (e) {
       return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))
     }
-    return c.json(await saveReverted(s, id, dir))
+    return c.json({ ok: true, task: await saveReverted(s, id, dir, [], [file]), files: [file], ...undoRest(r) })
   })
 
   // 撤销一轮的改动（总结下面「已更改 N 个文件」的撤销）：只撤这一轮自己改的，之后用户或后面几轮又改的保留；
   // 有文件撤不干净（同一处后来又改过）时一个都不动，把冲突的文件和原因交回页面
   app.post('/:id/turn-revert', async (c) => {
-    const id = c.req.param('id')
     const { msg } = (await c.req.json().catch(() => ({}))) as { msg?: string }
-    const tk = await currentTask(s, id)
-    if (!tk) return s.bad(c, t('任务不存在'), 404)
-    if (tk.imported) return s.bad(c, s.READONLY, 409)
-    // 保活等下一句时进程还在，但这时没人在改文件，可以撤；正在回复、子任务或工作流节点还在跑时会和它们抢着写同一批文件
-    if (tk.working || tk.steps.some((x) => x.status === 'running'))
-      return s.bad(c, t('对话正在执行，等这一轮结束后再撤销'), 409)
+    const tk = await undoTask(s, c)
+    if (tk instanceof Response) return tk
+    const id = tk.id
     const m = tk.messages.find((x) => x.id === msg)
     const ch = m?.turnChanges
     if (!m || !ch) return s.bad(c, t('这一轮没有记下改动'), 404)
     if (ch.revertedAt) return s.bad(c, t('这一轮的改动已经撤销过了'), 409)
     const dir = await s.taskDir(tk)
     if (!dir) return s.bad(c, t('任务没有工作目录'), 404)
-    let r: Awaited<ReturnType<typeof undoSpans>>
+    let r: UndoResult
     try {
       r = await undoSpans(
         dir,
         ch.spans,
         ch.files.map((f) => f.path),
+        earlierSpans(tk.messages, m.id, tk.baseRef),
       )
     } catch (e) {
       return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))
     }
     if (!r.ok) return c.json({ ok: false, conflicts: r.conflicts })
     taskLog(id, '撤销了一轮的改动', { message: m.id, files: r.files.length })
-    return c.json({ ok: true, task: await saveReverted(s, id, dir, [m.id]), files: r.files })
+    const task = await saveReverted(s, id, dir, [m.id], r.files)
+    return c.json({ ok: true, task, files: r.files, ...undoRest(r) })
   })
 
   // 撤销整个对话的改动（对话停下后最后面那张改动卡片的撤销）：各轮从后往前一起撤，规则和撤一轮相同——
   // 之后用户自己又改的保留，有文件撤不干净时一个都不动，把冲突交回页面
   app.post('/:id/conv-revert', async (c) => {
-    const id = c.req.param('id')
-    const tk = await currentTask(s, id)
-    if (!tk) return s.bad(c, t('任务不存在'), 404)
-    if (tk.imported) return s.bad(c, s.READONLY, 409)
-    if (tk.working || tk.steps.some((x) => x.status === 'running'))
-      return s.bad(c, t('对话正在执行，等这一轮结束后再撤销'), 409)
+    const tk = await undoTask(s, c)
+    if (tk instanceof Response) return tk
+    const id = tk.id
     // scope=round：改动卡片切在「这一轮」时的「撤销这一轮」，只撤用户最后一次发话以后的几轮
     const { scope } = (await c.req.json().catch(() => ({}))) as { scope?: unknown }
     const round = parseScope(scope) === 'round'
     const ch = scopeChanges(tk.messages, round ? 'round' : 'conv')
-    if (!ch.files.length) return s.bad(c, round ? t('这一轮没有要撤销的改动') : t('这个对话没有要撤销的改动'), 404)
+    if (!ch.turns.length) return s.bad(c, round ? t('这一轮没有要撤销的改动') : t('这个对话没有要撤销的改动'), 404)
     const dir = await s.taskDir(tk)
     if (!dir) return s.bad(c, t('任务没有工作目录'), 404)
-    let r: Awaited<ReturnType<typeof undoSpans>>
+    let r: UndoResult
     try {
       r = await undoSpans(
         dir,
         ch.spans,
         ch.files.map((f) => f.path),
+        earlierSpans(tk.messages, ch.turns[0], tk.baseRef),
       )
     } catch (e) {
       return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))
@@ -144,7 +185,8 @@ export function revertRoutes(s: TasksScope): Hono {
       turns: ch.turns.length,
       files: r.files.length,
     })
-    return c.json({ ok: true, task: await saveReverted(s, id, dir, ch.turns), files: r.files })
+    const task = await saveReverted(s, id, dir, ch.turns, r.files)
+    return c.json({ ok: true, task, files: r.files, ...undoRest(r) })
   })
   return app
 }

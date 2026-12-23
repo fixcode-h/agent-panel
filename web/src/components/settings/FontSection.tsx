@@ -64,7 +64,8 @@ function PaletteCard({ id, on, onPick }: { id: Palette; on: boolean; onPick: () 
 /**
  * 滑块一行：拖动时立即生效（applyLocalAppearance），保存交给设置页的自动保存。
  * 滑块和数值读自己的状态，跟手；往上交给设置页每帧最多一次，拖一下不会每一格都重渲染整个设置页。
- * 「恢复默认」一直占着位置（在默认值时隐藏）：按钮出现、消失时滑块不会被挤着左右跳（用户反馈调的时候闪一下）
+ * 「恢复默认」一直占着位置（在默认值时隐藏）：按钮出现、消失时滑块不会被挤着左右跳（用户反馈调的时候闪一下）。
+ * 英文的按钮更长，一行放不下时缩滑块，不把整页撑出横向滚动条
  */
 export function Slider({
   label,
@@ -103,7 +104,7 @@ export function Slider({
     })
   }
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex min-w-0 items-center gap-3">
       <input
         type="range"
         min={min}
@@ -112,7 +113,7 @@ export function Slider({
         value={local}
         aria-label={label}
         onChange={(e) => change(Number(e.target.value))}
-        className="w-40 cursor-pointer accent-[var(--color-accent)]"
+        className="w-40 min-w-16 sm:min-w-24 cursor-pointer accent-[var(--color-accent)]"
       />
       <span className="w-16 font-mono text-body text-muted tabular-nums">{format(local)}</span>
       <Button
@@ -301,7 +302,7 @@ export function FontSection({ value, onChange }: { value: Appearance; onChange: 
           <p className="mt-2 text-prose">
             {t('Agent 面板按工作流调度本机的编码 Agent。')} The quick brown fox jumps over the lazy dog.
           </p>
-          <pre className="mt-2 rounded-md bg-field px-3 py-2 font-mono text-footnote">
+          <pre className="mt-2 overflow-x-auto rounded-md bg-field px-3 py-2 font-mono text-footnote">
             {'const ok = a => b !== c && x >= 0 // 0O 1lI 中文注释'}
           </pre>
         </Card>

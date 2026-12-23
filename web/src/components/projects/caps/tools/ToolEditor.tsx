@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import type { CustomTool, ToolEntry, ToolParam } from '@shared/custom-tools/schema'
-import { draftProblems } from '@shared/custom-tools/expand'
+import type { CustomTool, ToolParam, ToolScope } from '@shared/custom-tools/schema'
 import type { ToolRunRes } from '@shared/api-contract/custom-tools'
 import { t } from '@shared/i18n'
 import { Badge } from '@/components/ui/badge'
@@ -14,26 +13,31 @@ import { Sheet } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { paramArgs, paramDefaults, ToolParamForm, type ParamValues } from '@/components/ui/tool-param-form'
 import { ToolRunResult } from '@/components/ui/tool-run-result'
+import { useData } from '@/lib/data'
 import { toast, toastError } from '@/lib/toast'
 import type { CustomTools } from './use-custom-tools'
+import { saveProblems } from './blank-tool'
 import { RoleTab } from './RoleTab'
 
 type Tab = 'basic' | 'run' | 'effect' | 'role' | 'history' | 'try'
 
 /**
  * 自建工具的编辑抽屉（ADR 0082，效果图 5）：基本 / 运行和参数 / 影响和输出 / 用途（ADR 0086）/ 版本 / 试运行。
- * 保存直接写回原来的范围（版本 +1）；id 是 Agent 调用的名字，改了等于换了个工具，所以这里不让改
+ * 保存直接写回原来的范围（版本 +1）；id 是 Agent 调用的名字，改了等于换了个工具，所以只在新建时能填。
+ * 新建（creating）用同一个抽屉：tool 传空白的，没有「版本」页，保存时不许盖掉同 id 的
  */
 export function ToolEditor({
-  entry,
+  scope,
   tool,
   ct,
+  creating = false,
   startTab,
   onClose,
 }: {
-  entry: ToolEntry
+  scope: ToolScope
   tool: CustomTool
   ct: CustomTools
+  creating?: boolean
   startTab?: 'try'
   onClose: () => void
 }) {
@@ -42,15 +46,17 @@ export function ToolEditor({
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const dirty = JSON.stringify(d) !== JSON.stringify(tool)
-  const problems = draftProblems(d)
+  const problems = saveProblems(d, creating ? ct.data?.entries.filter((e) => e.scope === scope) : undefined)
   const set = <K extends keyof CustomTool>(k: K, v: CustomTool[K]) => setD((x) => ({ ...x, [k]: v }))
   const setRun = <K extends keyof CustomTool['run']>(k: K, v: CustomTool['run'][K]) =>
     setD((x) => ({ ...x, run: { ...x.run, [k]: v } }))
   const save = () => {
     setBusy(true)
-    ct.save(entry.scope, d, true, note)
+    ct.save(scope, d, !creating, note)
       .then((r) => {
-        toast.success(t('已保存为 v{n}', { n: r.tool?.version ?? '' }))
+        toast.success(
+          creating ? t('已新建，从下一轮对话起 Agent 能用它') : t('已保存为 v{n}', { n: r.tool?.version ?? '' }),
+        )
         onClose()
       })
       .catch(toastError)
@@ -60,10 +66,13 @@ export function ToolEditor({
     <Sheet
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t('{name} · {where}', { name: tool.name, where: entry.scope === 'project' ? t('项目') : t('全局') })}
+      title={t('{name} · {where}', {
+        name: creating ? t('新建工具') : tool.name,
+        where: scope === 'project' ? t('项目') : t('全局'),
+      })}
       width="min(680px, 100%)"
       footer={
-        <div className="flex items-center gap-2">
+        <div className="flex w-full min-w-0 items-center gap-2">
           {problems.length > 0 && <span className="truncate text-footnote text-danger">{problems[0]}</span>}
           <Button variant="secondary" className="ml-auto" onClick={onClose}>
             {t('取消')}
@@ -85,16 +94,16 @@ export function ToolEditor({
             { id: 'run', label: t('运行和参数') },
             { id: 'effect', label: t('影响和输出') },
             { id: 'role', label: t('用途') },
-            { id: 'history', label: t('版本') },
+            ...(creating ? [] : [{ id: 'history' as const, label: t('版本') }]),
             { id: 'try', label: t('试运行') },
           ]}
         />
-        {tab === 'basic' && <BasicTab d={d} set={set} note={note} setNote={setNote} />}
+        {tab === 'basic' && <BasicTab d={d} set={set} note={note} setNote={setNote} creating={creating} />}
         {tab === 'run' && <RunTab d={d} setRun={setRun} set={set} />}
         {tab === 'effect' && <EffectTab d={d} set={set} />}
         {tab === 'role' && <RoleTab d={d} set={(v) => set('role', v)} />}
         {tab === 'history' && <HistoryTab tool={tool} />}
-        {tab === 'try' && <TryTab entry={entry} d={d} dirty={dirty} ct={ct} />}
+        {tab === 'try' && <TryTab scope={scope} d={d} dirty={dirty} ct={ct} />}
       </div>
     </Sheet>
   )
@@ -107,11 +116,13 @@ function BasicTab({
   set,
   note,
   setNote,
+  creating,
 }: {
   d: CustomTool
   set: SetFn
   note: string
   setNote: (s: string) => void
+  creating: boolean
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -120,7 +131,13 @@ function BasicTab({
           <Input value={d.name} onChange={(e) => set('name', e.target.value)} />
         </Field>
         <Field label={t('id')} hint={t('Agent 调用时用的名字，保存后不能改')}>
-          <Input value={d.id} disabled className="font-mono" />
+          <Input
+            value={d.id}
+            disabled={!creating}
+            className="font-mono"
+            placeholder="export-tables"
+            onChange={(e) => set('id', e.target.value.trim())}
+          />
         </Field>
       </div>
       <Field label={t('说明')}>
@@ -135,9 +152,11 @@ function BasicTab({
       <Field label={t('标签')}>
         <ChipListInput value={d.tags} onChange={(v) => set('tags', v)} label={t('标签')} placeholder={t('回车添加')} />
       </Field>
-      <Field label={t('这一版改了什么')} hint={t('写进版本记录，可以不填')}>
-        <Input value={note} onChange={(e) => setNote(e.target.value)} />
-      </Field>
+      {!creating && (
+        <Field label={t('这一版改了什么')} hint={t('写进版本记录，可以不填')}>
+          <Input value={note} onChange={(e) => setNote(e.target.value)} />
+        </Field>
+      )}
     </div>
   )
 }
@@ -407,21 +426,36 @@ function HistoryTab({ tool }: { tool: CustomTool }) {
   )
 }
 
-function TryTab({ entry, d, dirty, ct }: { entry: ToolEntry; d: CustomTool; dirty: boolean; ct: CustomTools }) {
+function TryTab({ scope, d, dirty, ct }: { scope: ToolScope; d: CustomTool; dirty: boolean; ct: CustomTools }) {
+  // 「MCP 工具」页不在任何项目里：命令多半用到 {{projectRoot}}，要能选一个项目试
+  const { projects } = useData()
+  const [projectId, setProjectId] = useState(ct.projectId ?? '')
   const [values, setValues] = useState<ParamValues>(() => paramDefaults(d.params))
   const [res, setRes] = useState<ToolRunRes & { dryRun: boolean }>()
   const [busy, setBusy] = useState(false)
   const go = (dryRun: boolean) => {
     setBusy(true)
     // 改了没保存时按改过的草稿跑，方便边改边试
-    const target = dirty ? { draft: d } : { scope: entry.scope, id: d.id }
-    ct.run({ ...target, args: paramArgs(values), dryRun })
+    const target = dirty ? { draft: d } : { scope, id: d.id }
+    ct.run({ ...target, projectId: projectId || undefined, args: paramArgs(values), dryRun })
       .then((r) => setRes({ ...r, dryRun }))
       .catch(toastError)
       .finally(() => setBusy(false))
   }
   return (
     <div className="flex flex-col gap-3">
+      {!ct.projectId && (
+        <Field label={t('在哪个项目里试')}>
+          <Select
+            value={projectId}
+            onChange={(e) => setProjectId(e.target.value)}
+            options={[
+              { value: '', label: t('不选项目') },
+              ...projects.filter((p) => p.path).map((p) => ({ value: p.id, label: p.name })),
+            ]}
+          />
+        </Field>
+      )}
       <ToolParamForm params={d.params} values={values} onChange={setValues} />
       <div className="flex items-center gap-2">
         <Button variant="secondary" onClick={() => go(true)} disabled={busy}>
@@ -431,7 +465,11 @@ function TryTab({ entry, d, dirty, ct }: { entry: ToolEntry; d: CustomTool; dirt
           {busy ? t('运行中…') : t('运行')}
         </Button>
         <span className="text-footnote text-subtle">
-          {dirty ? t('按没保存的改动跑') : t('在项目目录里真的执行，会改文件的会真的改')}
+          {dirty
+            ? t('按没保存的改动跑')
+            : projectId
+              ? t('在项目目录里真的执行，会改文件的会真的改')
+              : t('没选项目：在面板自己的目录里真的执行，用到项目目录的命令会报错')}
         </span>
       </div>
       {res && <ToolRunResult ok={res.ok} line={res.line} text={res.text} output={res.output} dryRun={res.dryRun} />}

@@ -3,6 +3,8 @@
  * 索引由 scripts/lib/settings-index.mjs 在构建时从源码抽出，界面在 web/src/components/settings/SettingsSearch.tsx。
  */
 
+import { fillText } from '@shared/i18n'
+
 /** 索引里的一项：都是中文原文（t() 的键），section 是左栏那一页的 id（`@cli` 表示各个 CLI 的页） */
 export interface SettingsEntry {
   section: string
@@ -50,7 +52,7 @@ export function searchSettings(items: SettingsItem[], query: string): SettingsIt
 
 /** 文案里的 {变量}：知道的换成值，不知道的换成省略号（索引里没有运行时的值） */
 export function fillVars(s: string, vars: Record<string, string>): string {
-  return s.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? '…')
+  return fillText(s, (k) => vars[k] ?? '…')
 }
 
 /** 把文字按命中的词切成几段，hit 的段要标出来；多个词重叠的区间合并 */

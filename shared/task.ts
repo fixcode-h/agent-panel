@@ -309,6 +309,7 @@ export function endRun(
 type TurnHost = Timed & {
   usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number }
   turns: TaskTurn[]
+  sessionCli?: string
   messages?: { role: string; at?: string; tools?: { output?: string }[] }[]
 }
 
@@ -368,6 +369,17 @@ export function endTurn(
   const end = turnEndOf(status, reason)
   Object.assign(turn, turnStats(task, turn, now), { status, endedAt: new Date(now).toISOString() }, end ? { end } : {})
   if (turn.sources) turn.sources.tools = toolChars(task, turn)
+  // 启动时已经记了（noteTurnCli）；没有启动这一步的按会话是哪个 CLI 的算
+  if (!turn.cli && task.sessionCli) turn.cli = task.sessionCli
+}
+
+/**
+ * 启动 CLI 时记下这一轮用的是哪个。不能等结束时看 Task.sessionCli：它要会话开起来才换，
+ * 换了 CLI 而新的那个没起来（没装、没登录）时还是上一个，这一轮会算到上一个头上
+ */
+export function noteTurnCli(task: { turns?: TaskTurn[] }, cli: string) {
+  const turn = task.turns?.at(-1)
+  if (turn?.status === 'running') turn.cli = cli
 }
 
 /**
@@ -1882,15 +1894,18 @@ export function delegatePrompt(ask: { from: string; title: string; question: str
 }
 
 /**
- * 正文不动、之后才单独记上的几样：这一轮在 CLI 会话里的位置、怎么交给 CLI 的、改动撤销过没有、警告收没收。
- * 指纹不算它们的话既不落盘也不推给页面：重启后撤回找不到该从哪截、撤销过的改动又显示成没撤
+ * 正文不动、之后才单独记上的几样：这一轮在 CLI 会话里的位置、怎么交给 CLI 的、改动撤销过没有、警告收没收、
+ * 工作流的「待你决定」答了没有、子对话的汇报被新的取代没有。
+ * 指纹不算它们的话既不落盘也不推给页面：重启后撤回找不到该从哪截、撤销过的改动又显示成没撤、答过的又来问
  */
-const laterMarks = ({ turn, delivery, turnChanges, alert }: TaskMessage) =>
+const laterMarks = ({ turn, delivery, turnChanges, alert, flowAsk, peer }: TaskMessage) =>
   [
     turn && `${turn.session}.${turn.id}.${turn.end}${turn.cut ? '.cut' : ''}`,
     delivery?.how,
     turnChanges && `${turnChanges.files.length}${turnChanges.revertedAt ?? ''}`,
     alert?.resolved?.length,
+    flowAsk?.answeredAt,
+    peer?.superseded && 1,
   ].join(',')
 
 /**

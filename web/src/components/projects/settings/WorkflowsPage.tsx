@@ -2,6 +2,8 @@ import { Plus, Sparkles, Workflow as WorkflowIcon, X } from 'lucide-react'
 import type { ParamValue, ProjectInput, Workflow } from '@shared/schema'
 import { derivedParams, agentParamGroups } from '@shared/agents/params'
 import { exposesForVcs } from '@shared/doc-root'
+import { unfolded } from '@shared/builtin/folded'
+import { FoldedNote } from '@/components/layout/FoldedGroup'
 import { t } from '@shared/i18n'
 import { useData } from '@/lib/data'
 import { Button } from '@/components/ui/button'
@@ -68,7 +70,8 @@ export function WorkflowsPage({
   const inProjectCat = workflows.filter((w) => projectCat && w.categoryId === projectCat.id)
   const defaultChoices = (inProjectCat.length ? inProjectCat : workflows).filter((w, i, list) => list.indexOf(w) === i)
   if (own && !defaultChoices.includes(own)) defaultChoices.unshift(own)
-  const addable = workflows.filter((w) => w.id !== active?.id && !draft.workflowIds.includes(w.id))
+  const canAdd = workflows.filter((w) => w.id !== active?.id && !draft.workflowIds.includes(w.id))
+  const addable = unfolded(canAdd)
   const hasAgentParams = (w: (typeof workflows)[number]) => {
     const { derived, groups } = paramsFor(w)
     return groups.some((g) => derived.some((d) => d.agents.some((a) => a.id === g.agentId)))
@@ -173,7 +176,7 @@ export function WorkflowsPage({
         <span className="text-xs text-subtle">{t('{n} 个', { n: optionalWorkflows.length })}</span>
         <Popover>
           <PopoverTrigger asChild>
-            <Button size="sm" variant="secondary" className="ml-auto" disabled={!addable.length}>
+            <Button size="sm" variant="secondary" className="ml-auto" disabled={!canAdd.length}>
               <Plus className="h-3.5 w-3.5" />
               {t('添加可选工作流')}
             </Button>
@@ -193,6 +196,7 @@ export function WorkflowsPage({
                   </span>
                 </PopoverClose>
               ))}
+              <FoldedNote hidden={canAdd.length - addable.length} />
             </div>
           </PopoverContent>
         </Popover>

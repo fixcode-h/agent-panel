@@ -13,7 +13,6 @@ import type { AskReply, CliEvent } from '../exec/parsers.ts'
 import type { RpcContext } from '../exec/rpc/types.ts'
 
 process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'agent-panel-denied-'))
-setLang('zh')
 
 const { addGrant, grantRules, removeGrant } = await import('../../shared/grants/store.ts')
 const { autoAnswered, requestOf } = await import('../exec/ask-request.ts')
@@ -23,6 +22,8 @@ const { answerRequest } = await import('../exec/requests.ts')
 const { gateDeny, overrideRequest } = await import('../hooks/overrides.ts')
 const { backgroundGrant } = await import('./background.ts')
 const { grantGate } = await import('./gate.ts')
+// 上面带起 server/lang.ts，界面语言跟着这台机器走；下面按中文核对
+setLang('zh')
 
 function setup(id: string) {
   const task = { id, mode: 'chat', workflows: [], steps: [], messages: [], requests: [], grants: { rules: [] } }

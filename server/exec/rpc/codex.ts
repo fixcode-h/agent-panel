@@ -1,6 +1,7 @@
 import { commandRule, fileRule, toolRule } from '../../../shared/allow-rules.ts'
 import path from 'node:path'
 import type { BuildOptions } from '../../../shared/clis.ts'
+import type { ToolUse } from '../../../shared/schema.ts'
 import { t } from '../../../shared/i18n.ts'
 import { forgetHookTrust, panelHooks } from './hook-trust.ts'
 import { clipDetail, codexLimits, codexUsage, oneLine, toolText, type AskReply, type CliEvent } from '../parsers.ts'
@@ -325,22 +326,26 @@ export function codexAdapter(
         ]
       }
       case 'fileChange':
-        return (item.changes ?? []).map((c: any): CliEvent => {
+        return (item.changes ?? []).flatMap((c: any): CliEvent[] => {
           const p = rel(o.cwd, c.path)
           const { add, del } = diffStat(c.diff)
           const kind = { add: t('新建'), delete: t('删除'), update: t('修改') }[c.kind?.type as string] ?? ''
-          return {
+          const failed = item.status === 'failed' || item.status === 'declined' || undefined
+          // 补丁里带改名（*** Move to）：原来的和新的各是一个文件，都要报，不然新文件不算这个对话改的
+          const to = c.kind?.move_path ? rel(o.cwd, String(c.kind.move_path)) : ''
+          const row = (label: string, more: Partial<ToolUse>, n: { add: number; del: number }): CliEvent => ({
             type: 'tool',
-            tool: {
-              kind: 'edit',
-              name: c.kind?.type === 'add' ? t('写入') : c.kind?.type === 'delete' ? t('删除') : undefined,
-              label: p,
-              detail: add || del ? `+${add} -${del}` : kind,
-              input: c.diff ? clipDetail(String(c.diff)) : undefined,
-              failed: item.status === 'failed' || item.status === 'declined' || undefined,
-            },
-            file: { path: p, add, del },
-          }
+            tool: { kind: 'edit', label, detail: n.add || n.del ? `+${n.add} -${n.del}` : kind, failed, ...more },
+            file: { path: label, ...n },
+          })
+          const input = c.diff ? clipDetail(String(c.diff)) : undefined
+          if (to && to !== p)
+            return [
+              row(p, { detail: t('改名为 {path}', { path: to }) }, { add: 0, del: 0 }),
+              row(to, { input }, { add, del }),
+            ]
+          const name = c.kind?.type === 'add' ? t('写入') : c.kind?.type === 'delete' ? t('删除') : undefined
+          return [row(p, { name, input }, { add, del })]
         })
       case 'mcpToolCall':
         return [{ type: 'tool', tool: mcpRow(item) }]

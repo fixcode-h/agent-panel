@@ -2,14 +2,11 @@
  * 自建工具交给 Agent 的文字：提示词里那一行清单、list / show 的结果、一次运行的结果。
  * 都是提示词，不翻译；长度按 ADR 0067（默认不超过 4000 字）
  */
-import { type CustomTool, type ToolEntry } from './schema.ts'
+import { isOff, usable, type CustomTool, type ToolEntry } from './schema.ts'
 import { callHint, directEntries, directName } from './direct.ts'
 
 const EFFECT: Record<CustomTool['effect'], string> = { read: '只读', write: '会改文件', external: '影响外部' }
 const SCOPE = { project: '项目', global: '全局' } as const
-
-/** 能用的工具：读得进来、没被项目里同 id 的盖住 */
-export const usable = (entries: ToolEntry[]) => entries.filter((e) => e.tool && !e.shadowed)
 
 const paramBrief = (t: CustomTool) =>
   t.params.length
@@ -28,7 +25,7 @@ export function hintText(entries: ToolEntry[]): string {
   let size = 0
   for (const e of directEntries(entries)) {
     const t = e.tool!
-    // 顶替哪些程序也写上（ADR 0086）：Agent 一开始就知道该用它而不是自己拼 luac，不用等面板代答一次才知道
+    // 顶替哪些程序也写上（ADR 0086）：Agent 一开始就知道该用它而不是自己拼 luac
     const rep = t.role?.replaces.length ? `，代替 ${t.role.replaces.join('、')}` : ''
     const l = `${directName(t.id)}（${t.name}${rep}）：${(t.useWhen || t.summary).slice(0, 50)}`
     if (size + l.length > 600) break
@@ -49,12 +46,13 @@ export function hintText(entries: ToolEntry[]): string {
 export function listText(entries: ToolEntry[], query = ''): string {
   const q = query.trim().toLowerCase()
   const bad = entries.filter((e) => e.error)
+  const off = entries.filter((e) => isOff(e) && !e.shadowed)
   const hits = usable(entries).filter((e) => {
     if (!q) return true
     const t = e.tool!
     return [t.id, t.name, t.summary, t.useWhen, ...t.tags].join(' ').toLowerCase().includes(q)
   })
-  if (!hits.length && !bad.length)
+  if (!hits.length && !bad.length && !off.length)
     return q
       ? `没有和「${query}」相关的自建工具。可以用 /createtool 把要做的事做成工具。`
       : '还没有自建工具。用户可以用 /createtool 把常用命令做成工具。'
@@ -63,6 +61,9 @@ export function listText(entries: ToolEntry[], query = ''): string {
     return `- ${t.id}「${t.name}」[${SCOPE[e.scope]} · ${EFFECT[t.effect]} · v${t.version}] ${t.useWhen || t.summary}｜参数：${paramBrief(t)}`
   })
   if (bad.length) lines.push(`（${bad.length} 个工具文件读不进来，用户在「技能与 MCP → 工具」里能看到原因）`)
+  // 停用的也说一声：不说的话 Agent 会以为没有，又做一个一样的
+  if (off.length)
+    lines.push(`（用户停用了、现在不能用：${off.map((e) => `${e.tool!.id}「${e.tool!.name}」`).join('、')}）`)
   return clipText(lines.join('\n'), 4000)
 }
 

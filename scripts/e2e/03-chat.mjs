@@ -25,6 +25,7 @@ await runShard('对话与续接', async (api) => {
     readLog,
     step,
     cli,
+    git,
     setupBase,
   } = api
   const { project, B, C, settings } = await setupBase()
@@ -992,6 +993,19 @@ ${prompt}
         kp = await call('GET', `/tasks/${kp.id}`)
       }
       assert.ok(kp.awaitingUser && !kp.working, '第一轮回复完停在等下一句上')
+      // 留着的进程收到的「/命令」：以前原样交过去（只有 13 个字），CLI 不认识面板的内置命令
+      await call('POST', `/tasks/${kp.id}/messages`, { text: '/explain 登录流程' })
+      const got = await waitFor(
+        async () => {
+          const x = await call('GET', `/tasks/${kp.id}`)
+          const last = x.messages.at(-1)
+          return x.awaitingUser && !x.working && last.role === 'agent' && x.messages.at(-2)?.role === 'user'
+            ? last
+            : null
+        },
+        { label: '保活里的 /explain 答完', timeout: 20000 },
+      )
+      assert.ok(Number(/收到 (\d+) 个字符/.exec(got.text)?.[1]) > 100, `交给 CLI 的是展开后的要求：${got.text}`)
       const before = calls().length
       await call('POST', `/tasks/${kp.id}/compact`)
       kp = await waitFor(
@@ -1008,7 +1022,7 @@ ${prompt}
       await call('POST', `/tasks/${kp.id}/presence`, { viewerId: 'e2e-compact-keep', active: false })
       await waitDone(kp.id, 20000)
     }
-    step('保活等下一句时压缩：先关掉等着的进程再压缩')
+    step('保活等下一句：内置的 /命令 照样展开；压缩时先关掉等着的进程')
 
     // 答完停在等下一句（页面开着、进程留着，status 仍是 running）时撤回、分叉：这时没有在执行，不能说「正在执行」。
     // 一个进程连着处理了好几条，每条都要记下自己在会话里的位置，截的地方才对
@@ -1126,9 +1140,11 @@ ${prompt}
     assert.equal(c.op, 'review')
     assert.deepEqual(c.reviewTarget, { type: 'uncommittedChanges' })
     assert.equal(a.messages.at(-1).text, '审查结论：没有发现问题。', '只显示审查结论')
-    await call('POST', `/tasks/${b.id}/review`, { base: 'main' })
+    // 要比的分支得真有：没有的当场报错，不白跑一轮（21 分片里测）
+    git('branch', 'review-base')
+    await call('POST', `/tasks/${b.id}/review`, { base: 'review-base' })
     b = await waitDone(b.id)
-    assert.ok(calls().at(-1).input.includes('请审查当前分支相对 main 的改动'))
+    assert.ok(calls().at(-1).input.includes('请审查当前分支相对 review-base 的改动'))
     step('审查改动：Codex 用审查模式，其他 CLI 按审查的要求跑一轮')
 
     // ---- 分叉、撤回 ----

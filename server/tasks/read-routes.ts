@@ -13,7 +13,6 @@ import {
 } from '../../shared/tasks/export.ts'
 import { exportEnv, exportLogs, exportPending } from './export-extras.ts'
 import { callsOfTasks } from '../tool-gateway/call-log.ts'
-import { takeoverSummary } from '../../shared/tool-gateway/stats.ts'
 import { runTree } from '../../shared/run/usage.ts'
 import type { TasksScope } from './scope.ts'
 import { currentTask } from './read.ts'
@@ -115,9 +114,9 @@ export function registerReadRoutes(s: TasksScope) {
       const ids = runTree(root, await s.store.list()).map((x) => x.id)
       const tree = (await Promise.all(ids.map((x) => (x === id ? root : s.store.get(x))))).filter((x): x is Task => !!x)
       const bundle = exportTaskTree(root, tree, await s.deps.agents.list(), c.req.query('app') ?? '')
-      // 带上这棵树的网关调用记录：复盘时能看出改道了多少、观察模式下会改道多少（复盘 2026-11-26 P1-13）
+      // 带上这棵树的网关调用记录：复盘时看每次工具调用谁拒绝的、推了什么、用了多久
       const calls = await callsOfTasks(new Set(ids), Date.parse(root.createdAt) || 0).catch(() => [])
-      if (calls.length) bundle.gateway = { summary: takeoverSummary(calls), calls: redactDeep(calls) }
+      if (calls.length) bundle.gateway = { calls: redactDeep(calls) }
       // 排查用的附带信息：运行环境和各对话的日志末尾（export-extras.ts）
       bundle.env = exportEnv(tree)
       const logs = await exportLogs(root, tree).catch(() => [])

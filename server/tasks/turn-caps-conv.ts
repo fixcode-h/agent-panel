@@ -2,7 +2,6 @@
 import type { Agent, Project, Settings, Task } from '../../shared/schema.ts'
 import type { Live } from './types.ts'
 import type { TasksScope } from './scope.ts'
-import type { RunVerdict } from '../../shared/bug/run-asks.ts'
 import type { RealContext } from '../exec/real-context.ts'
 import { randomUUID } from 'node:crypto'
 import { withProjectParams } from '../../shared/builtin/core.ts'
@@ -12,7 +11,6 @@ import { afterTurnProbe } from './bug-probe.ts'
 import { afterTurnCancel } from './diagnosis-decide.ts'
 import { recheckAfterTurn } from './bug-recheck.ts'
 import { armArrival } from './user-arrival.ts'
-import { deliverRunVerdict } from './run-asks.ts'
 import {
   childActivity,
   childActivityText,
@@ -125,10 +123,6 @@ export async function conversationCaps(c: TurnCapsCtx) {
       entry.task.inbox = entry.task.inbox.filter((m) => !got.includes(m))
       return got.map((m) => inboxWithFile(task.id, m))
     },
-    // 主对话跑完测试脚本：名下子对话请它代跑的，按脚本把结论交回去（ADR 0093）
-    runVerdict: task.parentTaskId
-      ? undefined
-      : (v: RunVerdict) => deliverRunVerdict(sc, task.id, v).then(() => undefined),
     messageParent: task.parentTaskId
       ? (text, question, options, kind, fix) => sc.messageParent(entry.task, text, question, options, kind, fix)
       : undefined,

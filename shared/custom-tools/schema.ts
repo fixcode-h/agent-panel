@@ -71,11 +71,11 @@ export const ToolOutput = z.object({
 })
 
 /**
- * 工具在能力路由里的用途（ADR 0086）：不写就照旧只在工具表里、由 Agent 自己调。
- * - verify：能力「校验」的一条路。Agent 改了对得上 paths 的文件、去做别的事时面板自己跑它，只把报错推回去；
+ * 工具的用途（ADR 0086）：不写就照旧只在工具表里、由 Agent 自己调。
+ * - verify：校验。Agent 改了对得上 paths 的文件、去做别的事时面板自己跑它，只把报错推回去；
  *   要求只读（effect: read），因为面板自己跑、不弹授权卡；
- * - build：能力「改动生效」的一条路（项目自己的编译脚本），Agent 自己拼编译命令时指到它。
- * replaces：Agent 自己跑这些程序（如 luac）时，改道模式下改走这个工具；观察模式只记「会改到哪」
+ * - build：项目自己的编译脚本，调用记录里归到「改动生效」。
+ * replaces：Agent 自己跑这些程序（如 luac）时，提醒它改用这个工具（情境规则 custom-tool-instead），命令照常执行
  */
 export const ToolRole = z.object({
   kind: z.enum(['verify', 'build']),
@@ -123,6 +123,11 @@ export const CustomTool = z.object({
   capability: z.string().optional(),
   /** 在能力路由里的用途（校验、编译）；可选字段，旧文件没有它照常读 */
   role: ToolRole.optional(),
+  /**
+   * 用户停用了：不进 Agent 的工具清单、提示词和「/」菜单，面板也不自己跑它，文件留着、随时能再启用。
+   * 只对全局工具有意义（只在这台电脑上）；项目工具是团队共用的文件，不在那里替所有人关，存进项目时去掉
+   */
+  off: z.boolean().optional(),
   /** 从哪些文件总结出来的（相对项目根） */
   sources: z.array(z.string()).default([]),
   version: z.number().int().min(1).default(1),
@@ -153,6 +158,11 @@ export const ToolEntry = z.object({
   last: z.object({ at: z.string(), ok: z.boolean(), ms: z.number(), summary: z.string().default('') }).optional(),
 })
 export type ToolEntry = z.infer<typeof ToolEntry>
+
+/** 被用户停用了（只有全局工具能停用） */
+export const isOff = (e: ToolEntry) => e.scope === 'global' && !!e.tool?.off
+/** 能用的工具：读得进来、没被项目里同 id 的盖住、没停用 */
+export const usable = (entries: ToolEntry[]) => entries.filter((e) => e.tool && !e.shadowed && !isOff(e))
 
 /** 版本记录最多留几个 */
 export const HISTORY_KEEP = 5

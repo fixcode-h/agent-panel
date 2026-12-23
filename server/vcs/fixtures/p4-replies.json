@@ -1,0 +1,370 @@
+{
+  "set.config": {
+    "args": ["set", "-q", "P4CONFIG"],
+    "code": 0,
+    "out": "P4CONFIG=.p4config\n",
+    "err": ""
+  },
+  "set": {
+    "args": ["set", "-q"],
+    "code": 0,
+    "out": "P4CLIENT=me\nP4CONFIG=.p4config\nP4ENVIRO={base}/home/.p4enviro\nP4PORT=127.0.0.1:1666\nP4TICKETS={base}/home/.p4tickets\nP4USER=me\nP4_127.0.0.1:1666_CHARSET=none\n",
+    "err": ""
+  },
+  "info": {
+    "args": ["-ztag", "info"],
+    "code": 0,
+    "out": "... userName me\n... clientName me\n... clientRoot {me}\n... clientLock none\n... clientCwd {me}\n... clientHost devbox\n... clientCase sensitive\n... peerAddress -\n... clientAddress -\n... serverAddress -\n... serverRoot {base}/db\n... serverDate -\n... tzoffset -\n... serverUptime -\n... serverVersion P4D/LINUX26X86_64/2025.1/0 (2025/01/01)\n... serverServices standard\n... serverLicense none\n... caseHandling sensitive\n... allowStreamSpecInteg 1\n... parentViewDefault inheritAll\n... unloadSupport disabled\n... extensionsSupport enabled\n",
+    "err": ""
+  },
+  "info.no-client": {
+    "args": ["-c", "nobody", "-ztag", "info"],
+    "code": 0,
+    "out": "... userName me\n... clientName *unknown*\n... clientCwd {me}\n... clientHost devbox\n... clientCase sensitive\n... peerAddress -\n... clientAddress -\n... serverAddress -\n... serverRoot {base}/db\n... serverDate -\n... tzoffset -\n... serverUptime -\n... serverVersion P4D/LINUX26X86_64/2025.1/0 (2025/01/01)\n... serverServices standard\n... serverLicense none\n... caseHandling sensitive\n... allowStreamSpecInteg 1\n... parentViewDefault inheritAll\n... unloadSupport disabled\n... extensionsSupport enabled\n",
+    "err": ""
+  },
+  "clients": {
+    "args": ["-ztag", "clients", "-u", "me"],
+    "code": 0,
+    "out": "... client me\n... Update 1766000000\n... Access 1766000000\n... Owner me\n... Options noallwrite noclobber nocompress unlocked nomodtime normdir noaltsync\n... SubmitOptions submitunchanged\n... LineEnd local\n... Root {me}\n... Host \n... Type writeable\n... Backup enable\n... Description \n\n",
+    "err": ""
+  },
+  "client.no-stream": {
+    "args": ["-F", "%Stream%", "-ztag", "client", "-o"],
+    "code": 0,
+    "out": "",
+    "err": ""
+  },
+  "where.dir": {
+    "args": ["-ztag", "where", "{me}/Game/..."],
+    "code": 0,
+    "out": "... depotFile //depot/main/Game/...\n... clientFile //me/Game/...\n... path {me}/Game/...\n\n",
+    "err": ""
+  },
+  "where.outside": {
+    "args": ["where", "{base}/elsewhere/..."],
+    "code": 1,
+    "out": "",
+    "err": "Path '{base}/elsewhere/...' is not under client's root '{me}'."
+  },
+  "opened.none": {
+    "args": ["-ztag", "opened", "-c", "default"],
+    "code": 0,
+    "out": "",
+    "err": ""
+  },
+  "fstat.none-opened": {
+    "args": [
+      "-ztag",
+      "fstat",
+      "-Ro",
+      "-T",
+      "clientFile,depotFile,action,change,headRev,haveRev,unresolved,headType,type,otherOpen,otherOpen0,otherOpen1,otherOpen2",
+      "{me}/Game/..."
+    ],
+    "code": 0,
+    "out": "",
+    "err": "{me}/Game/... - file(s) not opened on this client."
+  },
+  "have": {
+    "args": ["-F", "%path%", "-ztag", "have", "{me}/Game/Script/..."],
+    "code": 0,
+    "out": "{me}/Game/Script/main - 副本.lua\n{me}/Game/Script/main.lua\n",
+    "err": ""
+  },
+  "have.no-ztag": {
+    "args": ["-F", "%path%", "have", "{me}/Game/Script/..."],
+    "code": 0,
+    "out": "",
+    "err": ""
+  },
+  "edit": {
+    "args": ["edit", "-c", "default", "{me}/Game/Source/Hero.cpp"],
+    "code": 0,
+    "out": "//depot/main/Game/Source/Hero.cpp#1 - opened for edit\n",
+    "err": ""
+  },
+  "edit.already": {
+    "args": ["edit", "-c", "default", "{me}/Game/Source/Hero.cpp"],
+    "code": 0,
+    "out": "//depot/main/Game/Source/Hero.cpp#1 - currently opened for edit\n",
+    "err": ""
+  },
+  "edit.missing": {
+    "args": ["edit", "-c", "default", "{me}/Game/None.cpp"],
+    "code": 0,
+    "out": "",
+    "err": "{me}/Game/None.cpp - file(s) not on client."
+  },
+  "edit.others": {
+    "args": ["edit", "-c", "default", "{me}/Game/Source/Hero.h"],
+    "code": 0,
+    "out": "//depot/main/Game/Source/Hero.h#1 - opened for edit\n... //depot/main/Game/Source/Hero.h - also opened by mate@mate\n",
+    "err": ""
+  },
+  "add.wildcards": {
+    "args": ["add", "-c", "default", "{me}/Game/Source/New@1.cpp"],
+    "code": 1,
+    "out": "",
+    "err": "The file named '{me}/Game/Source/New@1.cpp' contains wildcards [@#%*].\nCan't add filenames with wildcards [@#%*] in them.\nUse -f option to force add."
+  },
+  "add": {
+    "args": ["add", "-f", "-c", "default", "{me}/Game/Source/New@1.cpp"],
+    "code": 0,
+    "out": "//depot/main/Game/Source/New%401.cpp#1 - opened for add\n",
+    "err": ""
+  },
+  "add.already": {
+    "args": ["add", "-f", "-c", "default", "{me}/Game/Source/New@1.cpp"],
+    "code": 0,
+    "out": "//depot/main/Game/Source/New%401.cpp#1 - currently opened for add\n",
+    "err": ""
+  },
+  "add.existing": {
+    "args": ["add", "-c", "default", "{me}/Game/Script/main.lua"],
+    "code": 0,
+    "out": "//depot/main/Game/Script/main.lua - can't add existing file\n",
+    "err": ""
+  },
+  "edit.locked": {
+    "args": ["edit", "-c", "default", "{me}/Game/Content/Hero.uasset"],
+    "code": 0,
+    "out": "... //depot/main/Game/Content/Hero.uasset - also opened by mate@mate\n",
+    "err": "//depot/main/Game/Content/Hero.uasset - can't edit exclusive file already opened for edit"
+  },
+  "fstat": {
+    "args": [
+      "-ztag",
+      "fstat",
+      "-T",
+      "clientFile,headAction,headType,headRev,haveRev,action,otherOpen",
+      "{me}/Game/Source/Hero.cpp",
+      "{me}/Game/Source/Hero.h",
+      "{me}/Game/Script/main.lua",
+      "{me}/Game/Content/Hero.uasset",
+      "{me}/Game/None.cpp",
+      "{base}/elsewhere/a.cpp"
+    ],
+    "code": 1,
+    "out": "... clientFile {me}/Game/Source/Hero.cpp\n... headAction add\n... headType text\n... headRev 1\n... haveRev 1\n... action edit\n\n... clientFile {me}/Game/Source/Hero.h\n... headAction edit\n... headType text\n... headRev 2\n... haveRev 1\n... action edit\n\n... clientFile {me}/Game/Script/main.lua\n... headAction add\n... headType text\n... headRev 1\n... haveRev 1\n\n... clientFile {me}/Game/Content/Hero.uasset\n... headAction edit\n... headType binary+l\n... headRev 2\n... haveRev 2\n... ... otherOpen 1\n\n",
+    "err": "{me}/Game/None.cpp - no such file(s).\nPath '{base}/elsewhere/a.cpp' is not under client's root '{me}'."
+  },
+  "fstat.behind": {
+    "args": [
+      "-ztag",
+      "fstat",
+      "-T",
+      "clientFile,headAction,headType,headRev,haveRev,action,otherOpen",
+      "{me}/Game/Content/Hero.uasset"
+    ],
+    "code": 0,
+    "out": "... clientFile {me}/Game/Content/Hero.uasset\n... headAction edit\n... headType binary+l\n... headRev 3\n... haveRev 2\n\n",
+    "err": ""
+  },
+  "edit.behind": {
+    "args": ["edit", "-c", "default", "{me}/Game/Content/Hero.uasset"],
+    "code": 0,
+    "out": "//depot/main/Game/Content/Hero.uasset#2 - opened for edit\n... //depot/main/Game/Content/Hero.uasset - must sync/resolve #3 before submitting\n",
+    "err": ""
+  },
+  "diff": {
+    "args": [
+      "diff",
+      "-du10",
+      "{me}/Game/Source/Hero.cpp",
+      "{me}/Game/Source/Win.cpp",
+      "{me}/Game/Content/Hero.uasset",
+      "{me}/Game/Source/New%401.cpp"
+    ],
+    "code": 0,
+    "out": "--- //depot/main/Game/Source/Hero.cpp\t2026-12-01 10:00:00.000000000 0000\n+++ {me}/Game/Source/Hero.cpp\t2026-12-01 10:00:00.000000000 0000\n@@ -1,4 +1,5 @@\n #include \"Hero.h\"\n \n-int Hp = 100;\n+int Hp = 120;\n int Mp = 50;\n+int Sp = 30;\n--- //depot/main/Game/Source/Win.cpp\t2026-12-01 10:00:00.000000000 0000\n+++ {me}/Game/Source/Win.cpp\t2026-12-01 10:00:00.000000000 0000\n@@ -1,2 +1,2 @@\n int a;\r\n-int b;\r\n+int c;\r\n--- //depot/main/Game/Content/Hero.uasset\t2026-12-01 10:00:00.000000000 0000\n+++ {me}/Game/Content/Hero.uasset\t2026-12-01 10:00:00.000000000 0000\n",
+    "err": "{me}/Game/Source/New%401.cpp - file(s) not opened for edit."
+  },
+  "diff.summary": {
+    "args": ["diff", "-ds", "{me}/Game/..."],
+    "code": 0,
+    "out": "==== //depot/main/Game/Content/Hero.uasset#2 - {me}/Game/Content/Hero.uasset ==== (binary+l)\n==== //depot/main/Game/Script/main - 副本.lua#1 - {me}/Game/Script/main - 副本.lua ====\nadd 0 chunks 0 lines\ndeleted 0 chunks 0 lines\nchanged 1 chunks 1 / 1 lines\n==== //depot/main/Game/Source/Hero.cpp#1 - {me}/Game/Source/Hero.cpp ====\nadd 1 chunks 1 lines\ndeleted 0 chunks 0 lines\nchanged 1 chunks 1 / 1 lines\n==== //depot/main/Game/Source/Hero.h#1 - {me}/Game/Source/Hero.h ====\n==== //depot/main/Game/Source/Win.cpp#1 - {me}/Game/Source/Win.cpp ====\nadd 0 chunks 0 lines\ndeleted 0 chunks 0 lines\nchanged 1 chunks 1 / 1 lines\n",
+    "err": ""
+  },
+  "change.new": {
+    "args": ["change", "-i"],
+    "code": 0,
+    "out": "Change 5 created.\n",
+    "err": ""
+  },
+  "reopen": {
+    "args": ["reopen", "-c", "5", "{me}/Game/Source/Hero.cpp", "{me}/Game/Source/New%401.cpp"],
+    "code": 0,
+    "out": "//depot/main/Game/Source/Hero.cpp#1 - reopened; change 5\n//depot/main/Game/Source/New%401.cpp#1 - reopened; change 5\n",
+    "err": ""
+  },
+  "reopen.not-opened": {
+    "args": ["reopen", "-c", "5", "{me}/Game/Script/main.lua"],
+    "code": 0,
+    "out": "",
+    "err": "{me}/Game/Script/main.lua - file(s) not opened on this client."
+  },
+  "change.delete-in-use": {
+    "args": ["change", "-d", "5"],
+    "code": 0,
+    "out": "Change 5 has 2 open file(s) associated with it and can't be deleted.\n",
+    "err": ""
+  },
+  "change.delete": {
+    "args": ["change", "-d", "6"],
+    "code": 0,
+    "out": "Change 6 deleted.\n",
+    "err": ""
+  },
+  "changes": {
+    "args": ["-ztag", "changes", "-s", "pending", "-l", "-c", "me"],
+    "code": 0,
+    "out": "... change 5\n... time 1766000000\n... user me\n... client me\n... status pending\n... changeType public\n... shelved \n... desc [C++] 血量上限\n\n第二段：说明\n\n\n",
+    "err": ""
+  },
+  "describe.pending": {
+    "args": ["-ztag", "describe", "-s", "5"],
+    "code": 0,
+    "out": "... change 5\n... user me\n... client me\n... time 1766000000\n... desc [C++] 血量上限\n\n第二段：说明\n\n... status pending\n... changeType public\n... shelved \n... depotFile0 //depot/main/Game/Source/Hero.cpp\n... action0 edit\n... type0 text\n... rev0 1\n... depotFile1 //depot/main/Game/Source/New%401.cpp\n... action1 add\n... type1 text\n... rev1 1\n\n",
+    "err": ""
+  },
+  "describe.submitted": {
+    "args": ["-ztag", "describe", "-s", "4"],
+    "code": 0,
+    "out": "... change 4\n... user mate\n... client mate\n... time 1766000000\n... desc 同事改了资源\n\n第二段：说明\n\n... status submitted\n... changeType public\n... path //depot/main/Game/Content/*\n... depotFile0 //depot/main/Game/Content/Hero.uasset\n... action0 edit\n... type0 binary+l\n... rev0 3\n... fileSize0 3\n... digest0 4E02906FC02E0502B4371C1AB1C794E0\n\n",
+    "err": ""
+  },
+  "describe.missing": {
+    "args": ["-ztag", "describe", "-s", "999"],
+    "code": 0,
+    "out": "",
+    "err": "999 - no such changelist."
+  },
+  "sync.opened": {
+    "args": ["sync", "-q", "{me}/Game/Script/main - 副本.lua"],
+    "code": 0,
+    "out": "... //depot/main/Game/Script/main - 副本.lua - must resolve #2 before submitting\n",
+    "err": ""
+  },
+  "opened": {
+    "args": ["-ztag", "opened", "-c", "5"],
+    "code": 0,
+    "out": "... depotFile //depot/main/Game/Source/Hero.cpp\n... clientFile //me/Game/Source/Hero.cpp\n... rev 1\n... haveRev 1\n... action edit\n... change 5\n... type text\n... user me\n... client me\n\n... depotFile //depot/main/Game/Source/New%401.cpp\n... clientFile //me/Game/Source/New%401.cpp\n... rev 1\n... haveRev none\n... action add\n... change 5\n... type text\n... user me\n... client me\n\n",
+    "err": ""
+  },
+  "fstat.opened": {
+    "args": [
+      "-ztag",
+      "fstat",
+      "-Ro",
+      "-T",
+      "clientFile,depotFile,action,change,headRev,haveRev,unresolved,headType,type,otherOpen,otherOpen0,otherOpen1,otherOpen2",
+      "{me}/Game/..."
+    ],
+    "code": 0,
+    "out": "... depotFile //depot/main/Game/Content/Hero.uasset\n... clientFile {me}/Game/Content/Hero.uasset\n... headType binary+l\n... headRev 3\n... haveRev 2\n... action edit\n... change default\n... type binary+l\n\n... depotFile //depot/main/Game/Script/main - 副本.lua\n... clientFile {me}/Game/Script/main - 副本.lua\n... headType text\n... headRev 2\n... haveRev 2\n... action edit\n... change default\n... type text\n... unresolved \n\n... depotFile //depot/main/Game/Source/Hero.cpp\n... clientFile {me}/Game/Source/Hero.cpp\n... headType text\n... headRev 1\n... haveRev 1\n... action edit\n... change 5\n... type text\n\n... depotFile //depot/main/Game/Source/Hero.h\n... clientFile {me}/Game/Source/Hero.h\n... headType text\n... headRev 2\n... haveRev 1\n... action edit\n... change default\n... type text\n\n... depotFile //depot/main/Game/Source/New%401.cpp\n... clientFile {me}/Game/Source/New@1.cpp\n... action add\n... change 5\n... type text\n\n... depotFile //depot/main/Game/Source/Win.cpp\n... clientFile {me}/Game/Source/Win.cpp\n... headType text\n... headRev 1\n... haveRev 1\n... action edit\n... change default\n... type text\n\n",
+    "err": ""
+  },
+  "filelog": {
+    "args": ["-ztag", "filelog", "-m", "40", "-l", "{me}/Game/Content/Hero.uasset"],
+    "code": 0,
+    "out": "... depotFile //depot/main/Game/Content/Hero.uasset\n... rev0 3\n... change0 4\n... action0 edit\n... type0 binary+l\n... time0 1766000000\n... user0 mate\n... client0 mate\n... fileSize0 3\n... digest0 4E02906FC02E0502B4371C1AB1C794E0\n... desc0 同事改了资源\n\n第二段：说明\n\n... rev1 2\n... change1 3\n... action1 edit\n... type1 binary+l\n... time1 1766000000\n... user1 mate\n... client1 mate\n... fileSize1 16\n... digest1 5C5F1CAC54E9744C45C726C36AE5D80E\n... desc1 资源改成只能一个人签出\n... rev2 1\n... change2 1\n... action2 add\n... type2 binary\n... time2 1766000000\n... user2 me\n... client2 me\n... fileSize2 16\n... digest2 5C5F1CAC54E9744C45C726C36AE5D80E\n... desc2 样例文件\n\n\n",
+    "err": ""
+  },
+  "print": {
+    "args": ["print", "-q", "{me}/Game/Source/Hero.cpp#have"],
+    "code": 0,
+    "out": "#include \"Hero.h\"\n\nint Hp = 100;\nint Mp = 50;\n",
+    "err": ""
+  },
+  "print.no-revision": {
+    "args": ["print", "-q", "{me}/Game/Source/Hero.cpp#9"],
+    "code": 0,
+    "out": "",
+    "err": "{me}/Game/Source/Hero.cpp#9 - no file(s) at that revision."
+  },
+  "print.not-on-client": {
+    "args": ["print", "-q", "{me}/Game/Source/New%401.cpp#have"],
+    "code": 0,
+    "out": "",
+    "err": "{me}/Game/Source/New%401.cpp#have - file(s) not on client."
+  },
+  "print.no-file": {
+    "args": ["print", "-q", "{me}/Game/None.cpp#1"],
+    "code": 0,
+    "out": "",
+    "err": "{me}/Game/None.cpp#1 - no such file(s)."
+  },
+  "print.outside": {
+    "args": ["print", "-q", "{base}/elsewhere/a.cpp#have"],
+    "code": 1,
+    "out": "",
+    "err": "Path '{base}/elsewhere/a.cpp' is not under client's root '{me}'."
+  },
+  "delete": {
+    "args": ["delete", "-k", "-c", "5", "{me}/Game/Script/main.lua"],
+    "code": 0,
+    "out": "//depot/main/Game/Script/main.lua#1 - opened for delete\n",
+    "err": ""
+  },
+  "add.marked-delete": {
+    "args": ["add", "-c", "default", "{me}/Game/Script/main.lua"],
+    "code": 0,
+    "out": "//depot/main/Game/Script/main.lua - can't add (already opened for delete)\n... //depot/main/Game/Script/main.lua - warning: add of existing file\n",
+    "err": ""
+  },
+  "edit.marked-delete": {
+    "args": ["edit", "-c", "default", "{me}/Game/Script/main.lua"],
+    "code": 0,
+    "out": "//depot/main/Game/Script/main.lua - can't edit (already opened for delete)\n",
+    "err": ""
+  },
+  "move": {
+    "args": ["move", "-k", "{me}/Game/Source/Hero.cpp", "{me}/Game/Source/Boss.cpp"],
+    "code": 0,
+    "out": "//depot/main/Game/Source/Boss.cpp#1 - moved from //depot/main/Game/Source/Hero.cpp#1\n",
+    "err": ""
+  },
+  "move.over": {
+    "args": ["move", "-k", "{me}/Game/Source/Boss.cpp", "{me}/Game/Source/Win.cpp"],
+    "code": 0,
+    "out": "//depot/main/Game/Source/Win.cpp - can't move to an existing file\n",
+    "err": ""
+  },
+  "fstat.moved": {
+    "args": ["-ztag", "fstat", "-T", "depotFile,movedFile,clientFile,haveRev,action,change", "{me}/Game/Source/..."],
+    "code": 0,
+    "out": "... depotFile //depot/main/Game/Source/Boss.cpp\n... movedFile //depot/main/Game/Source/Hero.cpp\n... clientFile {me}/Game/Source/Boss.cpp\n... haveRev 1\n... action move/add\n... change 5\n\n... depotFile //depot/main/Game/Source/Hero.cpp\n... movedFile //depot/main/Game/Source/Boss.cpp\n... clientFile {me}/Game/Source/Hero.cpp\n... haveRev 1\n... action move/delete\n... change 5\n\n... depotFile //depot/main/Game/Source/Hero.h\n... clientFile {me}/Game/Source/Hero.h\n... haveRev 1\n... action edit\n... change default\n\n... depotFile //depot/main/Game/Source/New%401.cpp\n... clientFile {me}/Game/Source/New@1.cpp\n... action add\n... change 5\n\n... depotFile //depot/main/Game/Source/Win.cpp\n... clientFile {me}/Game/Source/Win.cpp\n... haveRev 1\n... action edit\n... change default\n\n",
+    "err": ""
+  },
+  "revert": {
+    "args": ["revert", "-k", "{me}/Game/Script/main.lua"],
+    "code": 0,
+    "out": "//depot/main/Game/Script/main.lua#1 - was delete, cleared\n",
+    "err": ""
+  },
+  "revert.not-opened": {
+    "args": ["revert", "-k", "{me}/Game/Script/main.lua"],
+    "code": 0,
+    "out": "",
+    "err": "{me}/Game/Script/main.lua - file(s) not opened on this client."
+  },
+  "sync.record-only": {
+    "args": ["sync", "-k", "{me}/Game/Content/Hero.uasset#3"],
+    "code": 0,
+    "out": "//depot/main/Game/Content/Hero.uasset#3 - is opened and not being changed\n... //depot/main/Game/Content/Hero.uasset - must resolve #3 before submitting\n",
+    "err": ""
+  },
+  "client.stream": {
+    "args": ["-F", "%Stream%", "-ztag", "client", "-o"],
+    "code": 0,
+    "out": "//game/dev\n",
+    "err": ""
+  },
+  "down": {
+    "args": ["-ztag", "info"],
+    "code": 1,
+    "out": "",
+    "err": "Perforce client error:\n\tConnect to server failed; check $P4PORT.\n\tTCP connect to 127.0.0.1:1666 failed.\n\tconnect: 127.0.0.1:1666: Connection refused"
+  }
+}

@@ -76,6 +76,7 @@ export const TaskRequest = z.object({
             version: z.number(),
             why: z.string(),
             sameId: z.boolean(),
+            off: z.boolean().optional(),
           }),
         )
         .default([]),

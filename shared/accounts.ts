@@ -277,7 +277,6 @@ export const sameApi = (a: Pick<ApiConfig, 'baseUrl' | 'apiKey'>, b: typeof a) =
  * 清理时也不要求密钥对得上（值只是引用，不是密钥）。早期版本也用过这个名字，判断方式相同。
  */
 export const PANEL_KEY_ENV = 'AGENT_PANEL_API_KEY'
-export const LEGACY_PANEL_KEY = PANEL_KEY_ENV
 /** 配置里的值是 $NAME、${NAME} 或 NAME 时取出名字 */
 const KEY_REF = /^\$?\{?(\w+)\}?$/
 /** 配置里的密钥是不是面板的环境变量引用（见 PANEL_KEY_ENV） */

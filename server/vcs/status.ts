@@ -10,6 +10,8 @@ import path from 'node:path'
 import { gitRun } from '../exec/git.ts'
 import { p4Runner, parseZtag, type P4Run } from '../p4-split.ts'
 import { p4Esc, p4Tree } from './p4-path.ts'
+import { isUnresolved, RESOLVE_NEXT, UNRESOLVED } from './p4-resolve.ts'
+import { p4Why } from './p4-why.ts'
 import { p4DiffStat } from './change-stat.ts'
 import { detectVcs } from './detect.ts'
 
@@ -27,6 +29,8 @@ export interface VcsFileRow {
   behind?: boolean
   have?: number
   head?: number
+  /** P4：同步过别人的新版本、还没 resolve（./p4-resolve.ts）；这时不算落后，但提交不了 */
+  unresolved?: boolean
   /** 别的 client 也打开着（P4 的 otherOpen：user@client） */
   others?: string[]
   binary?: boolean
@@ -60,15 +64,18 @@ export async function vcsStatus(i: VcsStatusInput): Promise<VcsStatusReport> {
   const want = i.files?.length ? i.files.map((f) => rel(i.root, f)) : i.changes.map((c) => rel(i.root, c.path))
   if (vcs === 'p4') return p4Status(i, want)
   if (vcs === 'git') return gitStatus(i, want)
-  const rows = i.changes
+  return { vcs: 'none', rows: recorded(i, want), note: '这个目录不是 Git / P4 工作区：只列出面板记下的改动。' }
+}
+
+/** 面板自己记下的改动：版本管理问不到时只有这些 */
+const recorded = (i: VcsStatusInput, want: string[]): VcsFileRow[] =>
+  i.changes
     .filter((c) => want.includes(rel(i.root, c.path)))
     .map((c) => ({ file: rel(i.root, c.path), add: c.add, del: c.del }))
-  return { vcs: 'none', rows, note: '这个目录不是 Git / P4 工作区：只列出面板记下的改动。' }
-}
 
 async function p4Status(i: VcsStatusInput, want: string[]): Promise<VcsStatusReport> {
   const run = i.p4 ?? p4Runner(i.root)
-  const fields = 'clientFile,action,headType,headRev,haveRev,otherOpen,otherOpen0,otherOpen1,otherOpen2'
+  const fields = `clientFile,action,headType,headRev,haveRev,${UNRESOLVED},otherOpen,otherOpen0,otherOpen1,otherOpen2`
   const dir = p4Tree(i.root)
   const abs = want.map((f) => p4Esc(path.resolve(i.root, f)))
   // 点名的文件问一次；没点名时再问这个目录下打开着的（-Ro）：对话自己签出却还没改的也要列出来
@@ -78,8 +85,14 @@ async function p4Status(i: VcsStatusInput, want: string[]): Promise<VcsStatusRep
     p4DiffStat(i.root, run).catch(() => null),
   ])
   const recs = [...parseZtag(named?.out ?? ''), ...parseZtag(opened?.out ?? '')].filter((r) => r.clientFile)
-  if (!recs.length && (named?.err || opened?.err) && !want.length)
-    return { vcs: 'p4', rows: [], note: `问 P4 失败：${(named?.err || opened?.err || '').split('\n')[0]}` }
+  const why = recs.length ? '' : p4Why(named?.err ?? '') || p4Why(opened?.err ?? '')
+  // 没问到不等于不在库里：只列面板记下的改动，写明落没落后不知道
+  if (why)
+    return {
+      vcs: 'p4',
+      rows: recorded(i, want),
+      note: `问 P4 失败：${why}。${want.length ? '上面只是面板记下的改动，不知道有没有落后、别人开没开着。' : ''}`,
+    }
   const byFile = new Map<string, VcsFileRow>()
   for (const r of recs) {
     const file = rel(i.root, r.clientFile)
@@ -91,6 +104,7 @@ async function p4Status(i: VcsStatusInput, want: string[]): Promise<VcsStatusRep
       file,
       ...(r.action && { action: r.action }),
       ...(head > 0 && have < head && { behind: true, have, head }),
+      ...(isUnresolved(r) && { unresolved: true }),
       ...(Number(r.otherOpen || 0) > 0 && { others: more > 0 ? [...others, `等 ${Number(r.otherOpen)} 人`] : others }),
       ...(UNMERGEABLE.test(r.headType ?? '') && { binary: true }),
     })
@@ -145,6 +159,9 @@ async function gitStatus(i: VcsStatusInput, want: string[]): Promise<VcsStatusRe
   }
 }
 
+/** 「要先 resolve」那一行最多列几个文件名：用户一次同步可能带出几十个，下面每行还会标 */
+const RESOLVE_SHOWN = 10
+
 /** 交给 Agent 的文字：要先问用户的排最前，其余按改动量；默认最多 60 行，返回不超过约 4000 字 */
 export function formatVcsStatus(r: VcsStatusReport, limit = 60): string {
   if (!r.rows.length) return [`${label(r.vcs)}：没有要看的文件。`, r.note].filter(Boolean).join('\n')
@@ -157,6 +174,7 @@ export function formatVcsStatus(r: VcsStatusReport, limit = 60): string {
     `落后 ${count((x) => !!x.behind)}`,
     r.vcs === 'p4' ? `别人也开着 ${count((x) => !!x.others?.length)}` : '',
     `二进制 ${count((x) => !!x.binary)}`,
+    count((x) => !!x.unresolved) ? `要先 resolve ${count((x) => !!x.unresolved)}` : '',
   ]
     .filter(Boolean)
     .join('，')
@@ -165,6 +183,11 @@ export function formatVcsStatus(r: VcsStatusReport, limit = 60): string {
   if (warn.length)
     out.push(
       `【要先问用户】${warn.map((x) => x.file).join('、')}：没法合并的文件落后于库里或别人也开着，提交前请用户决定保留哪边，不要自己覆盖。`,
+    )
+  const pend = rows.filter((x) => x.unresolved).map((x) => x.file)
+  if (pend.length)
+    out.push(
+      `【要先 resolve】${pend.slice(0, RESOLVE_SHOWN).join('、')}${pend.length > RESOLVE_SHOWN ? ` 等 ${pend.length} 个` : ''}：${RESOLVE_NEXT}。`,
     )
   let used = out.join('\n').length
   let shown = 0
@@ -194,6 +217,7 @@ function describeRow(x: VcsFileRow) {
     x.action ?? '',
     x.add !== undefined || x.del !== undefined ? `+${x.add ?? 0} −${x.del ?? 0}` : '',
     x.behind ? (x.head ? `落后：本地 #${x.have} / 库里 #${x.head}` : '落后于上游') : '',
+    x.unresolved ? '要先 resolve' : '',
     x.others?.length ? `别人也开着：${x.others.join('、')}` : '',
     x.binary ? '二进制' : '',
   ].filter(Boolean)

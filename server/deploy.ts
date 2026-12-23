@@ -22,7 +22,6 @@ import {
   SKILL_TARGET,
   type DeployResult,
   type DeployState,
-  type SkillUpdates,
 } from '../shared/deploy.ts'
 import { expandHome } from './cli/extras.ts'
 import type { CleanupItem } from '../shared/cli/outside-cleanup.ts'
@@ -69,14 +68,6 @@ async function state(): Promise<DeployState> {
     .filter((d) => cliSettings(settings, d.id).enabled)
     .map((d) => ({ cli: d.id, name: d.name }))
   return { config, skillRoot: skillRoot(), skills: [], targets }
-}
-
-/**
- * 自带技能要不要手动更新：不用了——数据目录里的自动装、总是最新，部署也不再放技能（用户定 2026-12-06，ADR 0100）。
- * 接口留着给旧页面，永远是空的
- */
-export async function skillUpdates(_picked?: string[]): Promise<SkillUpdates> {
-  return { shared: [], deployed: [] }
 }
 
 /**
@@ -162,7 +153,6 @@ export function deployApi(deps: {
   }
   return new Hono()
     .get('/', async (c) => c.json(await state()))
-    .get('/updates', async (c) => c.json(await skillUpdates()))
     .put('/', async (c) => {
       try {
         await save(await c.req.json())

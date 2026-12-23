@@ -255,7 +255,7 @@ export const EN_FRP: Record<string, string> = {
   连不上云服务器: 'Cannot reach the server',
   没检查过: 'Not checked',
   '{n} 项要处理': '{n} to fix',
-  '{n} 条建议': '{n} suggestions',
+  '{n} 条建议': '{n} {n|suggestion|suggestions}',
   可以连: 'Ready',
   别的电脑: 'Other computer',
   这台电脑: 'This computer',

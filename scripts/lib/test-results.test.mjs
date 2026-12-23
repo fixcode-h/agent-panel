@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EVENT_PREFIX } from './test-reporter.mjs'
-import { FAILURE_LINES, classifyAttempts, failedFiles, failureText, parseEvents, summarize } from './test-results.mjs'
+import {
+  FAILURE_LINES,
+  classifyAttempts,
+  failedFiles,
+  failureText,
+  parseEvents,
+  skipLines,
+  summarize,
+} from './test-results.mjs'
 import { retryShards } from './shard-retry.mjs'
 
 const ev = (o) => `${EVENT_PREFIX}${JSON.stringify({ nesting: 0, ms: 1, skip: false, suite: false, ...o })}`
@@ -23,6 +31,22 @@ test('汇总：按文件数用例、失败和耗时；describe 和「子用例�
   assert.deepEqual([a.tests, a.failed, a.ms, a.slow.length], [2, 0, 2505, 1])
   assert.deepEqual([b.tests, b.failed, b.failures.map((x) => x.name)], [1, 1, ['b1']])
   assert.deepEqual(failedFiles(s), ['server/b.test.ts'])
+})
+
+test('汇总：标着 todo 的失败不算失败；跳过的按原因合并，写明哪些文件、几条', () => {
+  const s = summarize(
+    parseEvents(
+      [
+        ev({ ok: false, name: '已知没修', file: '/r/server/a.test.ts', todo: true, error: 'x' }),
+        ev({ ok: true, name: 'p1', file: '/r/server/a.test.ts', skip: '没有 p4d' }),
+        ev({ ok: true, name: 'p2', file: '/r/server/b.test.ts', skip: '没有 p4d' }),
+        ev({ ok: true, name: '没写原因', file: '/r/server/b.test.ts', skip: true }),
+      ].join('\n'),
+    ),
+    '/r',
+  )
+  assert.deepEqual(failedFiles(s), [])
+  assert.deepEqual(skipLines(s), ['  2 条（server/a.test.ts、server/b.test.ts）：没有 p4d'])
 })
 
 test('汇总：文件整个加载失败时按文件路径归到那个文件', () => {

@@ -1481,4 +1481,40 @@ await runRealShard(import.meta.filename, async (api) => {
       }
     }
   }
+
+  // 子对话自己那一页：标题栏图标和右边「状态」是同一份判断。以前计划没做完的标题栏画绿勾，旁边却是黄色提示。
+  // 用新开的页面：前面的用例把会话栏收起来过
+  const kidPage = await page({ width: 1440, height: 900 })
+  for (const [name, icon, resolved] of [
+    ['计划没做完', 'circle-alert', false],
+    ['做完了', 'circle-check', true],
+  ]) {
+    let kid
+    await patchData(api.api, (db) => {
+      kid = db.tasks.find((x) => x.title === '核对通知时序')
+      const steps = ['done', resolved ? 'done' : 'pending'].map((status, i) => ({
+        id: `s${i}`,
+        title: `步骤${i}`,
+        status,
+      }))
+      kid.plans = [{ id: 'p1', title: '', createdAt: kid.createdAt, doneAt: resolved ? kid.updatedAt : '', steps }]
+      Object.assign(kid, { status: 'done', working: false, resolved })
+    })
+    await kidPage.goto(`${base}#/projects/${encodeURIComponent(kid.projectId)}/${encodeURIComponent(kid.id)}`)
+    await kidPage.reload()
+    const tab = kidPage.getByRole('tablist', { name: '对话页签' }).getByRole('tab', { name: kid.title })
+    await tab.waitFor({ timeout: 10000 }).catch(() => errors.push('子对话状态：没打开子对话自己那一页'))
+    const said = await kidPage
+      .locator('[data-diagnosis]')
+      .first()
+      .innerText({ timeout: 5000 })
+      .catch(() => '')
+    const label = await tab
+      .locator(`svg.lucide-${icon}`)
+      .getAttribute('aria-label', { timeout: 3000 })
+      .catch(() => null)
+    if (!label || label !== said.trim())
+      errors.push(`子对话状态：${name}时标题栏图标和右边「状态」对不上（图标说明「${label}」，状态「${said}」）`)
+    await check(kidPage, `子对话状态-${name}`, [kid.title])
+  }
 })

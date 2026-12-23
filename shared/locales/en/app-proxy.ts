@@ -83,7 +83,7 @@ export const EN_APP_PROXY: Record<string, string> = {
   '没接管，它在直接上网': 'Not redirected; it is going online directly',
   新的连接都被拦下: 'New connections are blocked',
   '{n} 条连接，带上它启动的程序': '{n} connections, including programs it starts',
-  '{n} 条连接': '{n} connections',
+  '{n} 条连接': '{n} {n|connection|connections}',
   出不去: "Can't get out",
   已接管: 'Redirected',
   订阅节点: 'Subscription node',

@@ -85,7 +85,8 @@ const writers: [string, (s: Store, id: string) => Promise<unknown>][] = [
       await s.update(id, { ...(await get(s, id)), pinned: true })
     },
   ],
-  ['只改几个字段', (s, id) => s.updateMeta(id, { title: '新标题', pinned: true })],
+  ['只改几个字段', (s, id) => s.edit(id, { title: '新标题', pinned: true })],
+  ['看着现在的样子只提交改动', (s, id) => s.edit(id, (x) => ({ title: '新标题', pinned: !x.pinned }))],
 ]
 
 for (const evicted of [false, true])
@@ -113,6 +114,59 @@ for (const evicted of [false, true])
       }
     })
 
+for (const evicted of [false, true])
+  test(`等完别的事再用 edit 写${evicted ? '（中间被挤出内存）' : ''}：等的时候改的名、置顶、说的话都在，手里只有一份拷贝也一样`, async () => {
+    const s = createTaskStore()
+    const { id } = await mk(s, { messages: [msg('u1'), msg('a1', 'agent')] })
+    // 纠正过状态的（read.ts 的 idleTask）、展开过的就是这样一份拷贝：整份写回会把下面别人改的全盖掉
+    const hand = { ...(await get(s, id)) }
+    const back = (async () => {
+      await wait(40)
+      return s.edit(hand.id, (now) => ({
+        inbox: [...now.inbox, inbox('慢的那次')],
+        messages: [...now.messages.map((m) => (m.id === 'a1' ? { ...m, text: '改过的回复' } : m)), msg('a2', 'agent')],
+      }))
+    })()
+    await wait(5)
+    await s.edit(id, { title: '新标题' })
+    await s.edit(id, (x) => ({ pinned: true, messages: [...x.messages, msg('u2')] }))
+    if (evicted) await evict(s)
+    assert.equal((await back)!.title, '新标题')
+    for (const r of [await get(s, id), await reread(s, id)]) {
+      assert.equal(r.title, '新标题')
+      assert.equal(r.pinned, true)
+      assert.equal(r.inbox.length, 1)
+      assert.deepEqual(
+        r.messages.map((m) => m.text),
+        ['u1', '改过的回复', 'u2', 'a2'],
+      )
+    }
+  })
+
+test('edit：在内存里的调用完当场就改好；看过说不用改的不写；要等的回调、整份任务传不进来', async () => {
+  const s = createTaskStore()
+  const { id } = await mk(s, { pinned: true })
+  const tk = await get(s, id)
+  const saving = s.edit(id, () => ({ title: '当场', pinned: undefined }))
+  assert.equal(tk.title, '当场')
+  assert.equal(await saving, tk)
+  assert.equal((await reread(s, id)).pinned, undefined)
+  const at = tk.updatedAt
+  await wait(2)
+  assert.equal(await s.edit(id, () => null), null)
+  assert.equal((await s.peek(id))!.updatedAt, at)
+  assert.equal(await s.edit('没有这个', () => ({ title: 'x' })), null)
+  const wrong = () => [
+    // @ts-expect-error 等的时候别人又会改：要等的先等完，把结果带进来
+    s.edit(id, async () => ({ title: 'x' })),
+    // @ts-expect-error 整份交进来就又是整份写回了：只写改了的字段
+    s.edit(id, (now) => ({ ...now, title: 'x' })),
+    // @ts-expect-error 直接给字段时不读对话，消息要在回调里改
+    s.edit(id, { messages: [] }),
+  ]
+  assert.equal(typeof wrong, 'function')
+})
+
 test('同时读同一个没在内存里的对话：拿到的是同一份，各自改了都不丢', async () => {
   const first = createTaskStore()
   const { id } = await mk(first)
@@ -134,7 +188,7 @@ test('从盘上读对话的时候改了名：读回来的是改过的', async ()
   await first.flushAll()
   const s = createTaskStore()
   await s.list()
-  const [got] = await Promise.all([get(s, id), s.updateMeta(id, { title: '读的时候改的' })])
+  const [got] = await Promise.all([get(s, id), s.edit(id, { title: '读的时候改的' })])
   assert.equal(got.title, '读的时候改的')
   got.pinned = true
   await s.update(id, got)

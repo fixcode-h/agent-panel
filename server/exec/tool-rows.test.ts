@@ -5,7 +5,7 @@ import { createToolRows } from './tool-rows.ts'
 
 test('工具真正开始跑时（工具前钩子）重新计时：排在前一个调用后面等的时间不算进耗时', () => {
   const toolStart = new Map<ToolUse, number>()
-  const rows = createToolRows(() => {}, '', toolStart)
+  const rows = createToolRows(() => {}, toolStart)
   const read = { kind: 'read', label: 'a.lua' } as ToolUse
   rows.added('toolu_1', read)
   toolStart.set(read, 1000)

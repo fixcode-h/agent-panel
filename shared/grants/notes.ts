@@ -69,6 +69,3 @@ export function grantSummary(task: { messages: readonly TaskMessage[]; grants?: 
   const autoAllowed = task.messages.filter((m) => auto(m) && !m.grant!.denied)
   return { allowed: rules.length - denied, denied, autoAllowed, any: rules.length > 0 || autoAllowed.length > 0 }
 }
-
-/** 对话里这条放行记录对应的消息（卡片点开时显示规则来源和完整命令） */
-export const grantNote = (msgs: readonly TaskMessage[], id: string) => msgs.find((m) => m.id === id && m.grant)

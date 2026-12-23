@@ -136,7 +136,7 @@ export const EN_SCHEDULE: Record<string, string> = {
   请选择执行时间: 'Pick a time to run',
   计划不存在: 'Plan not found',
   // 执行上限（token / 时长）
-  '{n} token': '{n} tokens',
+  '{n} token': '{n} {n|token|tokens}',
   '{n} 分钟': '{n} min',
   '{n} 小时': '{n} h',
   时长: 'Duration',

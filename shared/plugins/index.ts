@@ -67,19 +67,11 @@ export function setEnabledPlugins(plugins: PluginsSetting | undefined) {
   lastSetting = plugins
   enabled = new Set(installed.filter((p) => pluginOn(plugins, p.id)).map((p) => p.id))
 }
-/** 装的插件变了：按上次的设置重算哪些开着 */
-export function refreshEnabledPlugins() {
-  setEnabledPlugins(lastSetting)
-}
 
 export const pluginEnabled = (id: string) => enabled.has(id)
 /** 开着的插件现在的参数（按上次拿到的设置算）：插件测试步骤换 {config.xxx} 用 */
 export const activePluginConfig = (id: string) => pluginConfig(lastSetting, id)
 export const activePlugins = () => installed.filter((p) => enabled.has(p.id))
-
-/** 这个内置角色 / 工作流 key 是哪个插件带来的 */
-export const agentPlugin = (key: string) => installed.find((p) => p.agents.some((a) => a.key === key))
-export const workflowPlugin = (key: string) => installed.find((p) => p.workflows.some((w) => w.key === key))
 
 /** 装着的插件（不论开没开）的技能触发说明：已经装着的技能照样要说清什么时候用 */
 export const pluginSkillGuide = (name: string) => installed.find((p) => p.skillGuide[name])?.skillGuide[name]

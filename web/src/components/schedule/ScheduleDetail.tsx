@@ -108,7 +108,7 @@ export function ScheduleDetail({
   const date = form.atLocal.slice(0, 10)
   const time = form.atLocal.slice(11, 16)
   // 「子任务」不再作为可选角色展示，但老计划可能已经选过它：补一项显示名字（和编辑弹窗同一口径）
-  const pickable = schedulePickable(agents, form.projectId)
+  const pickable = schedulePickable(agents, form.projectId, form.agentId)
   const unpickable =
     form.agentId && !pickable.some((a) => a.id === form.agentId) ? agents.find((a) => a.id === form.agentId) : undefined
   const projectName = projects.find((p) => p.id === s.projectId)?.name ?? ''

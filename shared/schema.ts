@@ -28,6 +28,7 @@ import { FileFormat } from './settings-schema.ts'
 import { ProjectCapabilities } from './projects/capabilities.ts'
 import { FileIndexSettings } from './file-index/types.ts'
 import { ToolRoute } from './capability-router/tool-route.ts'
+import { Unkept } from './turn/unkept.ts'
 
 /** 全局设置（含文件格式、外观、CLI 设置）拆在 settings-schema.ts，进程面板的结构拆在 process-schema.ts：从这里原样转出，引用处不用改 */
 export * from './settings-schema.ts'
@@ -141,6 +142,8 @@ export const AgentInput = z.object({
   /** 这个角色执行时额外加载的 CLI 插件来源（见 shared/role-plugins.ts） */
   plugins: RolePlugins,
   enabled: z.boolean().default(true),
+  /** 收起：只是列表里不占位置，照常能用（见 shared/builtin/folded.ts）；放回列表写 false */
+  folded: z.boolean().optional(),
   /** 通用 Agent：工作流里任何 Agent 执行时都可以把子任务派给它（编排工具 spawn_agents 里列出来） */
   common: z.boolean().default(false),
   /** 可以创建子对话、把用户消息分派给子对话（只有项目顶层对话里生效，子对话不能再分派） */
@@ -501,6 +504,8 @@ export const WorkflowFields = z.object({
    * 独立分支里写的测试脚本和代码它看不到）
    */
   inPlace: z.boolean().optional(),
+  /** 收起：只是列表里不占位置，照常能用（见 shared/builtin/folded.ts）；放回列表写 false */
+  folded: z.boolean().optional(),
   /** 从内置模板建出来的工作流记下来源（builtin:<key>），内置工作流列表里据此显示「删除」 */
   origin: z.string().max(80).optional(),
   /**
@@ -966,11 +971,6 @@ const ProjectFields = z.object({
    * 没设时只用内置默认清单（和 fileFormat 一样是可选的：旧数据和直接拼 Project 字面量的地方不用补）
    */
   searchExclude: z.array(z.string().trim().min(1).max(120)).max(60).optional(),
-  /**
-   * 代码索引 MCP 工具，写成「服务名/工具名」（例如 uetovs/search_lua）：Agent 找代码时先用它们再 rg。
-   * 没设或为空时面板按项目里装的 MCP 服务自动认（server/mcp-catalog/code-index.ts）
-   */
-  codeIndexTools: z.array(z.string().trim().min(1).max(160)).max(30).optional(),
   /** 项目文件索引（只记文件名，见 shared/file-index/）：没写时按默认值（开、按磁盘 + 排除目录收、收插件报的外部目录） */
   fileIndex: FileIndexSettings.partial().optional(),
   /** 每个 CLI 信不信任项目里它的配置（ADR 0050，见 shared/cli/trust.ts）；没写就跟随 CLI 自己的决定 */
@@ -1519,7 +1519,8 @@ export type OutsideChange = z.infer<typeof OutsideChange>
 
 /**
  * 一轮对话改了哪些文件（总结下面的「已更改 N 个文件」，见 server/turn/changes.ts）：
- * spans 是 git 快照树的起止（中间被子对话合并隔开时有几段），撤销时只撤这几段自己的改动。
+ * spans 是 git 快照树的起止（中间被子对话合并隔开时有几段），撤销时只撤这几段自己的改动；
+ * 不是 git 的项目里是面板留底的编号（`keep:<对话>/<段>`，见 server/turn/keep/），两种都经 server/turn/spans.ts 读。
  * revertedAt 是撤销的时间：撤过的卡片只显示「已撤销」，不能再撤
  */
 export const TurnChanges = z.object({
@@ -1527,6 +1528,10 @@ export const TurnChanges = z.object({
   files: z.array(FileChange),
   /** 剔除掉的同目录别的对话改的文件（server/turn/owners.ts）：卡片上说明一句，免得用户以为漏记了 */
   others: z.array(z.string()).optional(),
+  /** 列在 files 里、但没有留底撤不了的（命令行改的、二进制……）：只有不是 git 的项目会有（ADR 0112） */
+  unkept: z.array(Unkept).optional(),
+  /** 问不到 P4，命令行改的文件可能没列全 */
+  unsure: z.boolean().optional(),
   revertedAt: z.string().optional(),
 })
 export type TurnChanges = z.infer<typeof TurnChanges>
@@ -1758,7 +1763,10 @@ export const TaskStep = z.object({
    * 复看的评审不用把文档和代码从头再读一遍。空的就用自己的 id（旧数据和新开的子任务都是这样）
    */
   session: z.string().default(''),
-  /** 评审开始时工作区的快照（git 树）：接着这个会话复看时，只把这之后的增量交给评审（见 EngineHost.reviewDiff） */
+  /**
+   * 评审开始的那一刻：git 项目是工作区快照（git 树），别的是留底的标记 `keep:<对话 id>@<时间>`（ADR 0112）。
+   * 接着这个会话复看时，只把这之后的增量交给评审（见 EngineHost.reviewDiff）
+   */
   snapshot: z.string().default(''),
   /** 拍那份快照时的提交：之后合父分支、拉代码带进来的文件靠它认出来，不算评审之后改的（server/exec/review-since.ts） */
   snapshotHead: z.string().optional(),
@@ -1826,6 +1834,8 @@ export const TaskTurn = z.object({
   }),
   /** 怎么结束的：旧记录没有这个字段，按原因没记录处理（见 TurnEnd） */
   end: TurnEnd.optional(),
+  /** 这一轮用的 CLI：对话中途可以换，启动时记下来给用量页「按 CLI」用；旧记录没有，按对话最后用的那个算 */
+  cli: z.string().optional(),
   /** 结束时算好的这一轮用量和等待时间 */
   inputTokens: z.number().default(0),
   outputTokens: z.number().default(0),

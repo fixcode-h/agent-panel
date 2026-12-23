@@ -8,11 +8,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import type { Task } from '../../shared/schema.ts'
+import { fakeEdit } from './store-test-kit.ts'
 
 const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-turn-end-'))
 process.env.AGENT_PANEL_DATA = path.join(dir, 'data')
 
 const { newTask } = await import('../../shared/task.ts')
+const { TaskMessage } = await import('../../shared/schema.ts')
 const { Diagnosis } = await import('../../shared/bug/diagnosis-schema.ts')
 const { createWorktree } = await import('../exec/worktree.ts')
 const { createChildren } = await import('./children/index.ts')
@@ -46,6 +48,7 @@ function rig(more: object) {
     store: {
       get: async (id: string) => (id === 'kid' ? task : null),
       update: async () => {},
+      edit: fakeEdit((id) => (id === 'kid' ? task : null)),
       list: async () => [task],
     },
     deps: { projects: { get: async () => ({ id: 'p1', name: '项目', path: repo }) } },
@@ -64,6 +67,7 @@ function rig(more: object) {
     keepDoneChild: async () => false,
     endLive: async (id: string) => void live.delete(id),
     peerOf: async () => undefined,
+    taskDir: async () => repo,
     noteParent: async (...a: unknown[]) => void told.push((a[5] as { state: string }).state),
     alertOn: () => (e: Error) => void told.push(String(e.stack)),
   }
@@ -105,6 +109,44 @@ test('共用目录的子对话还在一轮里就被父对话收下：这一轮�
   await y.until(() => y.told.length > 0)
   assert.equal(y.told.length, 1)
   assert.ok(!y.task.resolved)
+})
+
+test('共用目录的子对话被收下以后又动手改了、没再请收尾就停下：不凭上次验收标完成，提醒它再请父对话验收', async () => {
+  const run = async (tool: object, early = false) => {
+    const x = rig({ status: 'running', working: true, changes: [{ path: 'a.ts', status: 'M', add: 1, del: 0 }] })
+    x.live.set('kid', { task: x.task, rev: 0, done: Promise.resolve() })
+    const asked: string[] = []
+    x.sc.mergeNudged.clear()
+    Object.assign(x.sc.deps, { agents: { list: async () => [] } })
+    Object.assign(x.sc, {
+      sendToChild: async (_: string, __: string, text: string) => (asked.push(text), { ok: true }),
+    })
+    const say = () =>
+      x.task.messages.push(TaskMessage.parse({ id: 'm1', role: 'agent', at: new Date().toISOString(), tools: [tool] }))
+    if (early) say()
+    await new Promise((r) => setTimeout(r, 5))
+    await childMerged({ sc: x.sc } as never, 'kid', '已验收', { quiet: true })
+    await new Promise((r) => setTimeout(r, 5))
+    if (!early) say()
+    x.task.working = false
+    x.kids.settleChildTurn(x.task)
+    await x.until(() => !!x.task.resolved || asked.length > 0 || x.told.length > 0)
+    return { ...x, asked }
+  }
+  const again = await run({ kind: 'edit', label: 'a.ts' })
+  assert.ok(!again.task.resolved, '以前直接标完成，又改的没人看')
+  assert.equal(again.task.child?.accepted, undefined)
+  assert.match(again.asked[0] ?? '', /还没请父对话验收/)
+  // 验收之前改的、之后只跑了命令、改的是项目外面的临时文件、没改成的：照常收口
+  for (const ok of [
+    await run({ kind: 'edit', label: 'a.ts' }, true),
+    await run({ kind: 'run', label: 'npm test' }),
+    await run({ kind: 'edit', label: 'a.ts', failed: true }),
+    await run({ kind: 'edit', label: path.join(tmpdir(), 'note.md') }),
+  ]) {
+    assert.equal(ok.task.resolved, true)
+    assert.deepEqual(ok.asked, [])
+  }
 })
 
 test('独立分支里没有改动、诊断流程还没走完就停下：报未完成，不自己标完成、不删目录；走到头的照常收口', async () => {

@@ -2,6 +2,7 @@ import { RotateCcw } from 'lucide-react'
 import { type Agent, type AgentInput, type AgentMount } from '@shared/schema'
 import { roleKind } from '@shared/agents/role'
 import { listableAgents } from '@shared/builtin/core'
+import { unfolded } from '@shared/builtin/folded'
 import { t } from '@shared/i18n'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -32,7 +33,7 @@ export function CapabilityFields({
 }) {
   const kind = roleKind(draft)
   // 能挂的：启用的基本角色，不是自己、还没挂（「子任务」是兜底角色，不作为可选能力；Chat 角色不能挂）
-  const mountable = listableAgents(agents).filter(
+  const mountable = unfolded(listableAgents(agents)).filter(
     (a) =>
       a.id !== self.id &&
       roleKind(a) === 'basic' &&

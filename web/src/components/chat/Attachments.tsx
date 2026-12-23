@@ -30,6 +30,8 @@ import {
 } from '@shared/attachment-view'
 import type { DesignKind, SavedStyle } from '@shared/style-types'
 import { entryFlow, topoOrder } from '@shared/flow'
+import { unfolded } from '@shared/builtin/folded'
+import { FoldedNote } from '@/components/layout/FoldedGroup'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useData, useTasks } from '@/lib/data'
@@ -929,6 +931,7 @@ export function AttachMenu({
 /** 引入工作流时选工作流：每项标出节点数和是否就绪；选中的插成输入框里的一张卡片，不要了按退格删掉 */
 function WorkflowList({ onBack, onPick }: { onBack: () => void; onPick: (w: { id: string; name: string }) => void }) {
   const { workflows, agents, clis } = useData()
+  const listed = unfolded(workflows)
   return (
     <div className="flex flex-col">
       <div className="flex items-center gap-1 border-b px-1.5 py-1.5">
@@ -936,7 +939,7 @@ function WorkflowList({ onBack, onPick }: { onBack: () => void; onPick: (w: { id
         <span className="px-1 text-body">{t('引入工作流')}</span>
       </div>
       <div className="max-h-80 overflow-y-auto p-1">
-        {workflows.map((w) => {
+        {listed.map((w) => {
           const ready = isReady(workflowChecks(w, agents, clis, workflows))
           return (
             <button key={w.id} type="button" className={menuItem} onClick={() => onPick(w)}>
@@ -953,6 +956,7 @@ function WorkflowList({ onBack, onPick }: { onBack: () => void; onPick: (w: { id
             </button>
           )
         })}
+        <FoldedNote hidden={workflows.length - listed.length} />
         {workflows.length === 0 && (
           <p className="px-2.5 py-2 text-xs text-subtle">{t('还没有工作流，先去工作流页面创建')}</p>
         )}

@@ -38,7 +38,7 @@
 
 | 接口 / 工具                                    | 作用                                                        |
 | ---------------------------------------------- | ----------------------------------------------------------- |
-| `knowledge_lookup` { query, files, tags, id }  | 查教训和经验，最相关的全文在前                              |
+| `knowledge_lookup` { query, files, tags, id }  | 查教训和经验，最相关的几条给全文、其余列标题，按 id 展开    |
 | `knowledge_record` { kind, …, episode }        | 记一条；带 episode 时面板补上命令和报错指纹                 |
 | `GET /projects/:id/knowledge`                  | 候选、没配上的查询、对教训的建议（`KnowledgeStateView`）    |
 | `POST /projects/:id/knowledge/candidates/:cid` | 收下 / 忽略一条候选                                         |

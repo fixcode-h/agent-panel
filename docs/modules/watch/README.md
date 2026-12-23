@@ -11,13 +11,13 @@
 
 ## 入口
 
-| 文件                    | 做什么                                                                                                     |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `server/watch/dir.ts`   | `watchDir(dir, on)`：唯一调 `fs.watch` 的地方，一个目录一个监听、订阅者共用；`openDirWatches()` 看开了几个 |
-| `server/watch/files.ts` | `watchFiles(files, onChange)`：盯几个文件，停手 300 毫秒比修改时间，一次保存只回调一次                     |
-| `server/watch/tree.ts`  | `watchTree(root, on)`：整棵树；Windows / macOS 递归，Linux 逐目录（最多 2000 个）                          |
-| `server/memo/index.ts`  | `createMemo(...)`：在途去重、失败不记、`ttlMs`、`watch` 依赖文件；`memoStats` / `clearMemos`               |
-| `server/memo/api.ts`    | `/api/memo`：设置 →「数据」的「内存缓存」一节                                                              |
+| 文件                    | 做什么                                                                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `server/watch/dir.ts`   | `watchDir(dir, on)`：唯一调 `fs.watch` 的地方，一个目录一个监听、订阅者共用；`openDirWatches()` 看开了几个                                 |
+| `server/watch/files.ts` | `watchFiles(files, onChange)`：盯几个文件，停手 300 毫秒比修改时间，一次保存只回调一次                                                     |
+| `server/watch/tree.ts`  | `watchTree(root, on)`：整棵树；Windows / macOS 递归，Linux 逐目录（最多 2000 个）                                                          |
+| `server/memo/index.ts`  | `createMemo(...)`：在途去重、失败不记、`ttlMs`、`watch` 依赖文件；`label` 是设置里显示的名字（不给显示登记名）；`memoStats` / `clearMemos` |
+| `server/memo/api.ts`    | `/api/memo`：设置 →「数据」的「内存缓存」一节                                                                                              |
 
 ## 谁在用
 

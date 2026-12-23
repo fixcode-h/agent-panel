@@ -37,3 +37,25 @@ export function liveTurnIndex<B extends { kind: string }>(
   }
   return -1
 }
+
+/**
+ * 停下来以后收尾的是哪一轮：改动卡片、本轮产出、「重新生成」挂在它下面。是最后一段，或者后面只跟着面板自己写的说明。
+ *
+ * 以前只认「最后一段」：面板重启时中断、没拿到用量这类说明自成一段排在回复后面，那一轮就不算最后一轮了，
+ * 改动卡片整张不见，也就没处撤销。用户又说了话的不算：那是下一轮的事
+ */
+export function endTurnIndex<B extends { kind: string }>(blocks: B[], isNote: (b: B) => boolean): number {
+  let i = blocks.length - 1
+  while (i >= 0 && blocks[i].kind === 'msg' && isNote(blocks[i])) i--
+  return i >= 0 && blocks[i].kind === 'turn' ? i : -1
+}
+
+/**
+ * 停下来以后改动卡片挂在哪一轮下面，多数时候就是收尾的那一轮。用户又说了一句、Agent 一句没回就报错（没装、额度用完、断网）
+ * 或者被停下时，卡片挂在前面那一轮下面：它改过的文件还在，卡片不见了就没处撤销。
+ * isOver 判断最后那条消息是不是已经了结了（面板写的说明、没送出去的、停下后没人回的）；刚发出去的不算，那是下一轮的事
+ */
+export function changesTurnIndex<B extends { kind: string }>(blocks: B[], isOver: (b: B) => boolean): number {
+  const tail = blocks.at(-1)
+  return tail?.kind === 'msg' && !isOver(tail) ? -1 : latestTurnIndex(blocks)
+}

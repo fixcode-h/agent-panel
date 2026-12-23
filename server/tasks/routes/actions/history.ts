@@ -1,22 +1,24 @@
 import { Hono, type Context } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { Task } from '../../../../shared/schema.ts'
-import { gitNumstat, undoSpans } from '../../../exec/git.ts'
+import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
+import { settleTurn } from '../../../turn/track.ts'
 import { createWorktree } from '../../../exec/worktree.ts'
-import { convChanges } from '../../../../shared/conv-changes.ts'
+import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'
+import { convChanges, earlierSpans } from '../../../../shared/conv-changes.ts'
 import { taskLog } from '../../log.ts'
 import { log } from '../../../log.ts'
-import { settleBefore } from '../../helpers.ts'
+import { settleBefore, TaskBusyError } from '../../helpers.ts'
 import { taskChanges } from '../../../own-changes.ts'
 import { t } from '../../../../shared/i18n.ts'
 import type { TasksScope } from '../../scope.ts'
-import type { Live } from '../../types.ts'
 import { forkedTask, rewoundTask, userMessageIndex } from '../../../../shared/restore/rewind.ts'
 import { readTask } from '../../read.ts'
 import { restingTask } from '../../../../shared/tasks/resting.ts'
 import { keepTurn } from '../../slot.ts'
-import { saveReverted } from './revert.ts'
-import { parentModeOf } from '../../../../shared/parent-modes/index.ts'
+import { changesAfterUndo, saveReverted, undoRest } from './revert.ts'
+import { planTaskReview } from './review.ts'
+import { trackDirect } from '../conversation/track.ts'
 
 /** 没在执行的对话任务：停着的，或者答完停在等下一句、进程还留着的（restingTask）。分叉、撤回、压缩、审查都要先停下 */
 async function quietTask(s: TasksScope, c: Context, chatOnly = true) {
@@ -107,18 +109,21 @@ export function historyRoutes(s: TasksScope): Hono {
     const task = await quietTask(s, c)
     if (task instanceof Response) return task
     const body = (await c.req.json().catch(() => ({}))) as { messageId?: string; files?: boolean }
+    // 刚答完时这一轮的改动还在收尾（P4 要问服务器，慢的时候好几秒）：等它记上再算要撤哪些，不然最后一轮改的文件会漏
+    if (body.files) await settleTurn(task.id)
     const i = userMessageIndex(task, body.messageId)
     if (i < 0) return s.bad(c, t('找不到这条消息'))
     const removed = task.messages[i]
     const cut = convChanges(task.messages.slice(i))
     let reverted: string[] = []
+    let rest: UndoRest = {}
     let dir = ''
     /**
      * 等的时候对话又跑起来了：不截了（截的是正在跑的那一轮脚下的对话）。已经退回的文件照实记上，再撤一次才不会当成冲突；
      * 做掉了哪些（退回文件、停下 n 个子对话）都说清
      */
     const busyAgain = async (n = 0) => {
-      if (reverted.length) await saveReverted(s, task.id, dir, cut.turns)
+      if (reverted.length) await saveReverted(s, task.id, dir, cut.turns, reverted)
       const why = reverted.length
         ? t('撤回的时候对话又开始执行了：文件已经退回，对话没有撤回，等这一轮结束再撤一次')
         : n
@@ -127,21 +132,23 @@ export function historyRoutes(s: TasksScope): Hono {
       const kids = t('{why}。后面开的 {n} 个子对话已经停下、没有归档，要接着做就到子对话里点「继续执行」', { why, n })
       return s.bad(c, n ? kids : why, 409)
     }
-    if (body.files && cut.files.length) {
+    if (body.files && cut.turns.length) {
       dir = await s.taskDir(task)
       if (!dir) return s.bad(c, t('任务没有工作目录'), 404)
-      let r: Awaited<ReturnType<typeof undoSpans>>
+      let r: UndoResult
       try {
         r = await undoSpans(
           dir,
           cut.spans,
           cut.files.map((f) => f.path),
+          earlierSpans(task.messages, cut.turns[0], task.baseRef),
         )
       } catch (e) {
         return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))
       }
       if (!r.ok) return c.json({ ok: false, conflicts: r.conflicts })
       reverted = r.files
+      rest = undoRest(r)
     }
     // 停在等下一句的先把留着的进程关掉再截（文件撤不干净时走不到这里，什么都没动）。
     // 停子对话之前做：已经又开始执行的，一个子对话都不碰
@@ -154,13 +161,18 @@ export function historyRoutes(s: TasksScope): Hono {
     const cur = now ? userMessageIndex(now, body.messageId) : -1
     if (!now || cur < 0) return s.bad(c, t('找不到这条消息'))
     if (s.live.has(task.id)) return busyAgain(kids.stopped)
-    const updated = await s.store.update(task.id, { ...rewoundTask(now, cur), ...(changes && { changes }) })
+    const cutTask = rewoundTask(now, cur)
+    // 不是 git 的项目没有差异可以重算：按撤掉的文件改「更改」清单
+    const updated = await s.store.update(task.id, {
+      ...cutTask,
+      changes: changes ?? changesAfterUndo(cutTask, reverted),
+    })
     await archiveChildren(s, kids.ids)
     taskLog(task.id, '撤回到一条消息', {
       files: reverted.length || undefined,
       children: kids.ids.length || undefined,
     })
-    return c.json({ ok: true, task: updated, text: removed.text, attachments: removed.attachments ?? [] })
+    return c.json({ ok: true, task: updated, text: removed.text, attachments: removed.attachments ?? [], ...rest })
   })
 
   // 从某条消息分叉：新建一个对话，带着到这条消息为止的对话（含它的回复），原对话不动
@@ -199,50 +211,46 @@ export function historyRoutes(s: TasksScope): Hono {
     }
   })
 
-  // 审查改动：Codex 用自己的审查模式，其他 CLI 按审查的要求跑一轮；只审查，不改文件
+  // 审查改动：能派子任务的对话派一次「评审」，全能对话开评审子对话，直接用 CLI 的由 CLI 自己审（shared/review/ask.ts）；只审查，不改文件
   app.post('/:id/review', async (c) => {
-    const task = await idleTask(s, c, false)
+    // 停在等下一句的进程先留着：没有可审的、分支名写错就当场说，不为一句报错把它关掉
+    const task = await quietTask(s, c, false)
     if (task instanceof Response) return task
-    // 占执行位放在检查目录这些 await 之前：两条「审查」请求不会各自通过检查再各启动一遍
-    const got = s.reserve(task)
+    const body = (await c.req.json().catch(() => ({}))) as { base?: string }
+    const agents = await s.deps.agents.list()
+    const plan = await planTaskReview(s, task, agents, body.base)
+    if ('error' in plan) return s.bad(c, plan.error)
+    if (!(await closeResting(s, task.id))) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
+    if (!plan.op) {
+      // 派评审、开评审子对话：就是替用户发一条消息，完成了的子对话照样重新算进行中（之后可能按意见改）。
+      // 和用户自己发的一样挂到父对话的计划上：不挂的话父对话不知道它又动起来了，采纳后改的也没人等着收
+      if (task.parentTaskId) await trackDirect(s, task, plan.text)
+      try {
+        // follow-up-ok: 用户自己点的「审查改动」
+        return c.json(await s.followUp(task.id, { text: plan.text, attachments: [], prompt: plan.prompt }))
+      } catch (e) {
+        if (e instanceof TaskBusyError) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
+        throw e
+      }
+    }
+    // 上面查目录、关进程都等过：取现在这份再占执行位，中间不再等别的，两条「审查」请求不会各启动一遍
+    const now = await readTask(s, task.id)
+    if (!now) return s.bad(c, t('任务不存在'), 404)
+    const got = s.reserve(now)
     if (!got.fresh) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
+    const entry = got.value
+    // 没开起来就把这句拿掉：执行位和存储是同一份任务，留着的话对话里会多一句没人处理的「审查改动」
+    const undo = keepTurn(entry.task, [])
+    const own = randomUUID()
+    const at = new Date().toISOString()
+    entry.task.messages.push({ id: own, role: 'user', agentId: '', step: '', text: plan.text, tools: [], at })
     try {
-      return await reviewTurn(s, c, got.value)
+      return c.json(await s.start(entry, plan.text, false, agents, plan.op))
     } catch (e) {
-      s.release(got.value)
+      undo([own])
+      s.release(entry)
       throw e
     }
   })
   return app
-}
-
-/** 占到执行位以后开审查的一轮：哪一步抛错都由上面让出执行位，不然对话一直显示正在执行 */
-async function reviewTurn(s: TasksScope, c: Context, entry: Live) {
-  const { task } = entry
-  const body = (await c.req.json().catch(() => ({}))) as { base?: string }
-  const agents = await s.deps.agents.list()
-  // 没开起来就把这句拿掉：执行位和存储是同一份任务，留着的话对话里会多一句没人处理的「审查改动」
-  const run = async (text: string, op?: Parameters<typeof s.start>[4]) => {
-    const undo = keepTurn(task, [])
-    const own = randomUUID()
-    const at = new Date().toISOString()
-    task.messages.push({ id: own, role: 'user', agentId: '', step: '', text, tools: [], at })
-    try {
-      return c.json(await s.start(entry, text, false, agents, op))
-    } catch (e) {
-      undo([own])
-      throw e
-    }
-  }
-  // 全能对话（shared/parent-modes）：审查是用户分配的一个评审子对话（中档模型、只读），不在主对话里就地审查。
-  // 按用户打的「/review」当普通消息发，展开成「用户分配」一节（shared/commands.ts），主对话据此开子对话
-  if (parentModeOf(agents.find((a) => a.id === task.agentId)).delegate === 'explicit')
-    return run(`/review${body.base ? ` ${body.base}` : ''}`)
-  const target = body.base ? { type: 'base' as const, branch: body.base } : { type: 'uncommitted' as const }
-  if (!(await s.taskDir(task)) || (await gitNumstat(await s.taskDir(task), '').catch(() => null)) === null) {
-    s.release(entry)
-    return s.bad(c, t('项目不是 git 仓库，没法审查改动'))
-  }
-  const text = body.base ? t('审查相对 {branch} 的改动', { branch: body.base }) : t('审查还没提交的改动')
-  return run(text, { kind: 'review', target })
 }

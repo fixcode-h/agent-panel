@@ -726,7 +726,6 @@ export const api = {
   optimizeDoc: (projectId: string, input: DocOptimizeInput) =>
     call(PD.optimize, { params: { projectId }, body: input }),
   deployState: () => call(DP.state),
-  skillUpdates: () => call(DP.updates),
   saveDeploy: (c: DeployConfig) => call(DP.save, { body: c }),
   runDeploy: (r: DeployRun) => call(DP.run, { body: r }),
   optimizeGlobalDoc: (input: GlobalDocOptimize) => call(DP.optimize, { body: input }),

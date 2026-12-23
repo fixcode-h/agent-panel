@@ -250,8 +250,12 @@ export function TierTable({
             className="grid grid-cols-1 gap-2 border-b px-3.5 py-3 last:border-b-0 sm:grid-cols-[120px_1fr_170px] sm:items-center sm:gap-x-3"
           >
             <span className="flex items-center gap-2">
-              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-accent-soft text-xs font-semibold text-accent-text">
-                {tr.label}
+              {/* 旁边就写着「高档」：小方块里只放第一个字，英文的 Medium 整个放进来会压到后面的字 */}
+              <span
+                aria-hidden
+                className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-accent-soft text-xs font-semibold text-accent-text"
+              >
+                {tr.label.slice(0, 1)}
               </span>
               <span className="flex min-w-0 flex-col">
                 <span className="text-body">{t('{tier}档', { tier: tr.label })}</span>

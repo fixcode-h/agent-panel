@@ -1,5 +1,5 @@
 /**
- * 自建工具的管理接口（ADR 0082）：「技能与 MCP」页的「工具」页签用。试运行和 Agent 调用走同一套校验、守卫前的展开和签出；
+ * 自建工具的管理接口（ADR 0082）：「技能与 MCP」页的「工具」页签和图标栏「MCP 工具」页用。试运行和 Agent 调用走同一套校验、守卫前的展开和签出；
  * 人在页面上点的不弹授权卡
  */
 import { Hono } from 'hono'
@@ -9,7 +9,7 @@ import { draftProblems } from '../../shared/custom-tools/expand.ts'
 import { runText } from '../../shared/custom-tools/text.ts'
 import { t } from '../../shared/i18n.ts'
 import { projectOf } from '../project-data/index.ts'
-import { copyTool, findTool, GLOBAL_TOOLS_DIR, listTools, noteRun, removeTool, saveTool } from './store.ts'
+import { copyTool, findTool, GLOBAL_TOOLS_DIR, listTools, noteRun, removeTool, saveTool, setToolOff } from './store.ts'
 import { execute, prepare } from './run.ts'
 import { listPrograms, PROGRAMS_FILE, removeProgram, setProgram } from './programs.ts'
 
@@ -40,6 +40,15 @@ export function customToolsApi() {
           by: body.data.by || t('我'),
         }),
       )
+    } catch (e) {
+      return c.json({ error: (e as Error).message }, 400)
+    }
+  })
+  app.patch(C.setOff.path, async (c) => {
+    const body = C.setOff.body.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: t('参数不对') }, 400)
+    try {
+      return c.json(await setToolOff(c.req.param('id'), body.data.off))
     } catch (e) {
       return c.json({ error: (e as Error).message }, 400)
     }

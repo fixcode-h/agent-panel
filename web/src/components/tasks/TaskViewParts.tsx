@@ -191,10 +191,10 @@ export const sameFallback = (a?: ChatRun, b?: ChatRun) =>
   a === b || (!!a && !!b && a.cli === b.cli && a.model === b.model && a.effort === b.effort)
 export const ChatTurn = memo(ChatTurnInner, (a, b) => {
   if (!sameMsgs(a.msgs, b.msgs)) return false
-  if (a.live !== b.live || a.last !== b.last || a.latest !== b.latest) return false
+  if (a.live !== b.live || a.last !== b.last || a.latest !== b.latest || a.changes !== b.changes) return false
   if (a.teamNames !== b.teamNames || a.command !== b.command || !sameFallback(a.fallback, b.fallback)) return false
   if (a.task === b.task) return true
-  if (b.live || b.last || b.latest || !a.task || !b.task) return false
+  if (b.live || b.last || b.latest || b.changes || !a.task || !b.task) return false
   return (
     a.task.id === b.task.id &&
     a.task.status === b.task.status &&
@@ -209,6 +209,7 @@ export function ChatTurnInner({
   teamNames,
   live,
   last,
+  changes,
   latest,
   fallback,
   command,
@@ -219,6 +220,8 @@ export function ChatTurnInner({
   teamNames: Set<string>
   live: boolean
   last: boolean
+  /** 改动卡片挂在这一轮下面（见 lib/latest-turn.ts 的 changesTurnIndex） */
+  changes?: boolean
   /** 回复下面那排按钮里追加的（最后一轮的「重新生成」） */
   actions?: React.ReactNode
   /** 对话里的最新一轮（和父对话在不在跑无关）：运行区的子对话、后台命令按它列 */
@@ -239,6 +242,7 @@ export function ChatTurnInner({
       teamNames={teamNames}
       live={live}
       last={last}
+      changes={changes}
       latest={latest}
       fold
       // 项目对话里吸顶署名由消息列表渲染到回复体外面，好让它跨过后面的用户消息一直保持

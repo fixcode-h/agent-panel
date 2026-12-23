@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -350,18 +350,36 @@ async function unsyncedHead(dst: P4Run, file: string, out: string) {
 }
 
 /**
- * 三方合并进 theirs（目标文件的副本）：面板自己合（server/exec/merge3.ts），不借 git——P4 项目里不该跑 git，
+ * 三方合并 theirs（目标里现在的内容）写到 out：面板自己合（server/exec/merge3.ts），不借 git——P4 项目里不该跑 git，
  * 二进制文件（.uasset 等）也没法按行合。只有一边改过时直接取改过的那边；两边都改过（冲突）时
  * 资源文件和二进制不写冲突标记（会把文件写坏），直接用这次的版本覆盖，返回 overwrite（用户 2026-11-19 定）
  */
-async function mergeOrOverwrite(theirs: string, base: string, mine: string, asset: boolean) {
+async function mergeOrOverwrite(theirs: string, out: string, base: string, mine: string, asset: boolean) {
   const r = merge3(await readFile(theirs), await readFile(base), await readFile(mine))
-  if (r.kind === 'binary' || (asset && r.kind === 'conflict')) {
-    await copyFile(mine, theirs)
-    return 'overwrite'
+  const overwrite = r.kind === 'binary' || (asset && r.kind === 'conflict')
+  await writeFile(out, overwrite ? await readFile(mine) : r.out)
+  return overwrite ? 'overwrite' : r.kind
+}
+
+/**
+ * 把搬好的内容写进目标，写不进去返回原因（目录没权限、文件被占用）：前面几个文件已经搬过去了，一个写不进不能让整次只剩一句报错。
+ * p4 print 取出来的文件是只读的，copyFile 会连只读一起带过去，搬完就改不动了：
+ * 已经有的按内容写、属性不动；新加的带上可执行位，是只读的再放开写
+ */
+async function putContent(from: string, to: string): Promise<string> {
+  try {
+    if (existsSync(to)) {
+      await writeFile(to, await readFile(from))
+      return ''
+    }
+    await mkdir(path.dirname(to), { recursive: true })
+    await copyFile(from, to)
+    const { mode } = await stat(from)
+    if (!(mode & 0o200)) await chmod(to, mode | 0o200)
+    return ''
+  } catch (e) {
+    return `写不进去（${(e as Error).message}）`
   }
-  await writeFile(theirs, r.out)
-  return r.kind
 }
 
 export async function cherryPickP4(
@@ -477,8 +495,8 @@ async function pickChangelist(
     const merged: { rel: string; file: string; conflict: boolean; keep?: number }[] = []
     /** 资源文件冲突时直接用这次的版本覆盖了目标的 */
     const overwritten: string[] = []
-    const merge = (theirs: string, base: string, mine: string, rel: string) =>
-      mergeOrOverwrite(theirs, base, mine, isAssetPath(rel, exts))
+    const merge = (theirs: string, out: string, base: string, mine: string, rel: string) =>
+      mergeOrOverwrite(theirs, out, base, mine, isAssetPath(rel, exts))
     /** 目标里已经和这次改完一样的文件：不打开、不算搬过 */
     const already: string[] = []
     const sameAs = async (a: string, b: string) => (await readFile(a)).equals(await readFile(b))
@@ -502,8 +520,7 @@ async function pickChangelist(
         fail.push(`${f.rel}：${unsynced}`)
         continue
       }
-      await copyFile(unsynced?.file ?? there, theirs)
-      const r = await merge(theirs, f.base, f.mine, f.rel)
+      const r = await merge(unsynced?.file ?? there, theirs, f.base, f.mine, f.rel)
       if (unsynced) {
         // 没同步过的文件按库里最新版合：本地文件只认两种——就是那一版（没动过），或者已经是合完的样子
         // （以前 p4 edit 被拒却当成搬好了，内容写进了本地、没进 changelist）；别的情况分不清该以谁为准
@@ -532,9 +549,8 @@ async function pickChangelist(
       }
       const theirs = path.join(work, `${i}.add-target`)
       const empty = path.join(work, `${i}.empty`)
-      await copyFile(there, theirs)
       await writeFile(empty, '')
-      const r = await merge(theirs, empty, f.mine, f.rel)
+      const r = await merge(there, theirs, empty, f.mine, f.rel)
       if (await sameAs(theirs, there)) already.push(f.rel)
       else {
         if (r === 'overwrite') overwritten.push(f.rel)
@@ -561,6 +577,8 @@ async function pickChangelist(
     const moved: string[] = []
     const errs: string[] = []
     const conflicts: string[] = []
+    /** 打开了却没写进去的：再搬一次会被「已经打开在别的 changelist」挡住，先说清怎么办 */
+    const leftOpen = `；它已经打开在 changelist ${num} 里，原因解决以后先在目标工作区 revert 它，再搬一次`
     for (const m of merged) {
       const abs = path.join(target, m.rel)
       const e = await p4OpenChecked(dst, 'edit', num, abs, m.keep)
@@ -568,22 +586,25 @@ async function pickChangelist(
         errs.push(`${m.rel}：${e}`)
         continue
       }
-      await copyFile(m.file, abs)
+      const bad = await putContent(m.file, abs)
+      if (bad) {
+        errs.push(`${m.rel}：${bad}${leftOpen}`)
+        continue
+      }
       moved.push(m.rel)
       done.push(`${m.rel}（编辑${m.conflict ? '，有冲突' : ''}）`)
       if (m.conflict) conflicts.push(m.rel)
     }
     for (const f of adds) {
       const abs = path.join(target, f.rel)
-      await mkdir(path.dirname(abs), { recursive: true })
       // 目标里本来就有（受版本管理）的要先 edit 才能写
       const open = f.exists ? await p4OpenChecked(dst, 'edit', num, abs) : ''
       if (open) {
         errs.push(`${f.rel}：${open}`)
         continue
       }
-      await copyFile(f.file, abs)
-      const a = f.exists ? '' : await p4OpenChecked(dst, 'add', num, abs)
+      const bad = await putContent(f.file, abs)
+      const a = bad ? bad + (f.exists ? leftOpen : '') : f.exists ? '' : await p4OpenChecked(dst, 'add', num, abs)
       if (a) errs.push(`${f.rel}：${a}`)
       else {
         moved.push(f.rel)

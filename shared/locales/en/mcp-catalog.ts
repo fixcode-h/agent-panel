@@ -21,8 +21,8 @@ export const EN_MCP_CATALOG: Record<string, string> = {
     "{cli} doesn't support MCP: such conversations get no panel or plugin tools.",
   '{name} 有 {n} 个工具没写「什么时候用」，Agent 只能从原文里猜；升级插件后会补上。':
     '{name} has {n} tools without "when to use", so the agent has to guess from the description; updating the plugin fixes this.',
-  '{n} 个工具': '{n} tools',
-  '{n} 个面板动作': '{n} app actions',
+  '{n} 个工具': '{n} {n|tool|tools}',
+  '{n} 个面板动作': '{n} app {n|action|actions}',
   '上一次真实对话「{title}」拿到 {n} 个工具{err}。': 'The last real conversation "{title}" got {n} tools{err}.',
   上下留白: 'Vertical padding',
   不可撤回: 'Irreversible',

@@ -16,9 +16,15 @@ const Empty = z.object({})
 /** 交给父对话决定时到底叫没叫起来：没叫起来时卡片上要把原因显示给用户 */
 export type ChildAskNudge = { ok: true; how: string } | { ok: false; error: string }
 
+/** 撤掉之后还要告诉用户的：left 是没有留底、没动的文件；note 是文件写回去了、P4 那边没跟上的原因；resolve 是 P4 里还要先 resolve 才能提交的 */
+export interface UndoRest {
+  left?: string[]
+  note?: string
+  resolve?: string[]
+}
 /** 撤销的结果：撤掉了哪些文件，或者哪些文件撤不干净 */
 export type RevertResult =
-  { ok: true; task: Task; files: string[] } | { ok: false; conflicts: { path: string; reason: string }[] }
+  ({ ok: true; task: Task; files: string[] } & UndoRest) | { ok: false; conflicts: { path: string; reason: string }[] }
 const Reverted = shaped<RevertResult>(z.looseObject({ ok: z.boolean() }))
 
 export const taskActionsContract = {
@@ -61,7 +67,7 @@ export const taskActionsContract = {
     method: 'POST',
     path: '/tasks/:id/revert',
     body: z.object({ path: z.string() }),
-    res: TaskRes,
+    res: Reverted,
   }),
   isolate: endpoint({ method: 'POST', path: '/tasks/:id/isolate', body: Empty, res: TaskRes }),
   mergeWorktree: endpoint({

@@ -524,3 +524,41 @@ test('派出去的「文档」：文档照写，提交被拒绝', async () => {
   assert.match(c.reason!, /不要提交/)
   assert.ok(!(await docs.onHook!('tool.before', shell('git status'))).deny)
 })
+
+test('不是 git 的项目：改文件、跑命令前后都问面板留底；被守卫拒绝的不留', async () => {
+  resetHooksCache()
+  const { beginKeptTurn, endKeptTurn } = await import('../turn/keep/turn.ts')
+  const keep = mkdtempSync(path.join(tmpdir(), 'agent-panel-hooks-keep-'))
+  const file = path.join(keep, 'a.ts')
+  writeFileSync(file, 'one\n')
+  const base = { ...ctx({ task: task({ id: 'keep1' }) }), cwd: keep, keepTurns: true }
+  const opts = await hookOptions(base)
+  for (const event of ['tool.before', 'tool.after'] as const) {
+    assert.ok(opts.hookEvents?.includes(event))
+    for (const kind of ['edit', 'shell'] as const) assert.ok(opts.hookTools?.[event]?.includes(kind), event)
+  }
+  await beginKeptTurn('keep1', keep, false)
+  const call = { tool: { ...edit(file).tool, id: 'c1' } }
+  assert.ok(!(await opts.onHook!('tool.before', call)).deny)
+  writeFileSync(file, 'one\ntwo\n')
+  await opts.onHook!('tool.after', call)
+  let got: unknown
+  await endKeptTurn('keep1', (c) => (got = c.files))
+  assert.deepEqual(got, [{ path: 'a.ts', add: 1, del: 0 }])
+  // 只读角色改文件被拒绝：没发生的改动不占这一轮的留底，之后别人改了这个文件也不算它的
+  const ro = await hookOptions({
+    ...base,
+    ...ctx({ origin: 'builtin:explorer', task: task({ id: 'keep1' }) }),
+    cwd: keep,
+  })
+  got = undefined
+  await beginKeptTurn('keep1', keep, false)
+  assert.equal((await ro.onHook!('tool.before', call)).deny, true)
+  writeFileSync(file, 'someone else\n')
+  await ro.onHook!('tool.after', call)
+  await endKeptTurn('keep1', (c) => (got = c.files))
+  assert.equal(got, undefined)
+  // 没开这个开关的（git 项目）不会因为它多装工具后的钩子
+  const plain = await hookOptions({ ...base, keepTurns: false })
+  assert.ok((plain.hookTools?.['tool.after']?.length ?? 0) < (opts.hookTools?.['tool.after']?.length ?? 0))
+})

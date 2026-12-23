@@ -40,7 +40,7 @@ export const EN_BAIDU_PAN: Record<string, string> = {
   等重新授权: 'Needs authorization',
   等百度空出来: 'Waiting for Baidu',
   '百度命令行没报进度，下完才知道': "Baidu's command line reports no progress for this one",
-  '共 {n} 项': '{n} items',
+  '共 {n} 项': '{n} {n|item|items}',
   去百度网盘下: 'Open Baidu Netdisk',
   现在就下: 'Download now',
   '查不到登录状态：{error}': 'Could not check sign-in: {error}',

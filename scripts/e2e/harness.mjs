@@ -41,6 +41,17 @@ export const PNG_1PX = Buffer.from(
 )
 
 /**
+ * 这个分片要的东西本机没有（例如真的 p4d）：报「跳过」和原因，不起服务、按成功退出。
+ * 总入口的汇总里单列出来，不能看着像测过了
+ */
+export function skipShard(shardName, why) {
+  console.log(`[${shardName}] 跳过，这次没有测：${why}`)
+  const out = process.env.AGENT_PANEL_E2E_TIMINGS
+  if (out) writeFileSync(out, JSON.stringify({ shard: shardName, skipped: why, total: 0, steps: [], top: [] }))
+  process.exit(0)
+}
+
+/**
  * 跑一个分片：fn(api) 里写这个分片的断言。
  * 看门狗、失败退出、收尾都在这里统一处理，各分片不用自己管。
  */

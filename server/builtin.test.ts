@@ -29,6 +29,7 @@ import {
   workflowFingerprint,
   type BuiltinOps,
 } from '../shared/builtin/install.ts'
+import { foldingOps, unfolded } from '../shared/builtin/folded.ts'
 import { coreDefinition, keepParamValues, upgradeParamDefaults } from '../shared/builtin/core.ts'
 import { CategoryInput, TagInput } from '../shared/schema.ts'
 import { retireBundled } from './bundled-skills.ts'
@@ -484,6 +485,32 @@ function memoryOps() {
   }
   return { ops, updated }
 }
+
+test('新装时收起 OpenSpec 工作流和四个用得少的角色：照样装好、照样启用，之后启动不改；不是新装的一个都不收起', async () => {
+  const empty = { agents: [], categories: [], tags: [], workflows: [] }
+  const fold = (r: { state: { agents: Agent[]; workflows: Workflow[] } }) =>
+    [...r.state.agents, ...r.state.workflows]
+      .filter((x) => x.folded)
+      .map((x) => x.origin)
+      .sort()
+  const { ops } = memoryOps()
+  const first = await seedProjectWorkflows(empty, foldingOps(ops))
+  const want = ['builtin:developer', 'builtin:i18n', 'builtin:openspec', 'builtin:spec', 'builtin:uiqa']
+  assert.deepEqual(fold(first), want)
+  // 只是列表里不显示：没停用，工作流节点、挂载照样指着它们
+  assert.ok(first.state.agents.every((a) => a.enabled))
+  const developer = first.state.agents.find((a) => a.origin === 'builtin:developer')!
+  assert.ok(
+    first.state.workflows.some((w) => w.flows.some((f) => f.nodes.some((n) => n.agentId === developer.id))),
+    '收起的「开发」还在工作流的节点上',
+  )
+  const again = await seedProjectWorkflows(first.state, ops, first.seeded)
+  assert.deepEqual(fold(again), want, '之后每次启动的同步不改它')
+  assert.deepEqual(fold(await seedProjectWorkflows(empty, memoryOps().ops)), [])
+  // 选择列表：收起的不列，已经选中的那个照列
+  assert.ok(!unfolded(first.state.agents).some((a) => a.folded))
+  assert.ok(unfolded(first.state.agents, developer.id).includes(developer))
+})
 
 test('自带工作流默认全部加入：装过一次的删掉后不再装回来，「通用项目」「UE 项目」缺了就补', async () => {
   const { ops } = memoryOps()

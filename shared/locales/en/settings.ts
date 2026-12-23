@@ -64,7 +64,7 @@ export const EN_SETTINGS: Record<string, string> = {
   '超时（秒）': 'Timeout (s)',
   加一条步骤: 'Add a step',
   'WSL 发行版': 'WSL distro',
-  '{n} 个参数': '{n} parameters',
+  '{n} 个参数': '{n} {n|parameter|parameters}',
   必须填: 'Required',
   '同时影响 {names}': 'Also affects {names}',
   步骤名不能为空: 'Step name is required',
@@ -138,11 +138,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '和全局设置不同时，在这里单独指定': 'Override the global setting here',
   跟随全局设置: 'Follow the global setting',
   搜索时跳过的目录: 'Folders skipped when searching',
-  代码索引工具: 'Code index tools',
-  '服务名/工具名': 'server/tool',
-  'Agent 找函数、类、GM 命令这类代码时，先用这些 MCP 工具按符号查，查不到才用 rg 搜目录。留空时面板按项目里装的 MCP 服务自动认出 search_lua、search_symbols 这类工具；认错或漏了再在这里指定，指定后只用这里的。':
-    "When the agent looks for functions, classes, GM commands and similar code, it queries these MCP tools by symbol first and only falls back to rg when they find nothing. Leave empty to let the panel detect tools like search_lua and search_symbols from the project's MCP servers; list tools here only if detection is wrong or misses one — once listed, only these are used.",
-  '例如 uetovs/search_lua，回车添加': 'e.g. uetovs/search_lua, press Enter to add',
   相对项目根: 'Relative to the project root',
   '目录名，回车添加': 'Folder name, press Enter to add',
   '填入 UE 排除清单': 'Fill in the UE exclusion list',
@@ -296,7 +291,7 @@ export const EN_SETTINGS: Record<string, string> = {
   面板内存分析: 'Panel memory analysis',
   '「面板」是面板服务这个本机 Node 进程自己的内存，「进程」是它拉起的编码 Agent 连同它们起的 MCP 服务、命令行合计占用；读不到时显示「未采集」，不会当成 0。曲线按上面的间隔记点、保留最近两小时，在曲线上按住右键左右拖动可以往前看，拖到最右边回到最新。':
     'Panel is the memory of the Node process running the panel itself; Processes is the combined memory of the coding agents it launched, including the MCP servers and commands they started. When it cannot be read it shows "not collected" instead of 0. Samples are taken at the interval above and kept for two hours; right-drag the chart to look further back, drag to the rightmost edge to return to the latest.',
-  '{n} 个文件': '{n} files',
+  '{n} 个文件': '{n} {n|file|files}',
   清理: 'Clear',
   '已清理{name}': 'Cleared {name}',
   '清理{name}？': 'Clear {name}?',
@@ -427,7 +422,7 @@ export const EN_SETTINGS: Record<string, string> = {
   '打开后，只有用启动时显示的地址（带 token）打开过的浏览器能访问面板，本机的其他程序不能直接调用接口。这个浏览器会自动获得授权。':
     "When on, only browsers that opened the address shown at startup (with the token) can use the panel, and other programs on this computer can't call the API directly. This browser is authorized automatically.",
   运行日志: 'Logs',
-  '{n} 个文件 · {size}': '{n} files · {size}',
+  '{n} 个文件 · {size}': '{n} {n|file|files} · {size}',
   '报错和关键操作都记在这里。每次启动写一个新文件，单个文件超过 5 MB 换下一个，只保留最近 30 个。遇到问题时把最新的日志文件发出来就能查原因。':
     'Errors and key events are recorded here. Each launch writes a new file, a new one starts after 5 MB, and only the latest 30 are kept. When something goes wrong, send the newest log file to find the cause.',
   网络与代理: 'Network & proxy',
@@ -553,7 +548,7 @@ export const EN_SETTINGS: Record<string, string> = {
   '还没有适用的 API': 'No compatible API yet',
   '管理 API': 'Manage APIs',
   默认地址: 'default address',
-  '{n} 个模型': '{n} models',
+  '{n} 个模型': '{n} {n|model|models}',
   还没有模型: 'No models yet',
   '还没有填模型，去 API 配置里添加': 'No models yet; add some in the API settings',
   '还没选 API，现在会按 Agent 自己的登录运行': "No API chosen; it runs with the agent's own sign-in for now",
@@ -667,7 +662,7 @@ export const EN_SETTINGS: Record<string, string> = {
   '这个技能只有 SKILL.md，还没有附加文件。': 'This skill only has SKILL.md — no extra files yet.',
   '在左边的文件树里点一个文件，就能看内容和改它。': 'Click a file in the tree on the left to view and edit it.',
   '{n} KB': '{n} KB',
-  '{n} 字节': '{n} bytes',
+  '{n} 字节': '{n} {n|byte|bytes}',
   未保存: 'Unsaved',
   种类: 'Type',
   搜索名字和说明: 'Search names and descriptions',
@@ -1087,6 +1082,13 @@ export const EN_SETTINGS: Record<string, string> = {
   按项目: 'By project',
   按对话: 'By conversation',
   按角色: 'By role',
+  '按 CLI': 'By CLI',
+  '近 60 天': 'Last 60 days',
+  近一年: 'Last year',
+  时间范围: 'Time range',
+  子任务和节点: 'Subtasks & steps',
+  '子任务和流程节点另外数次数，它们的 token 算在派出它们的那一轮里。以前中途换过 CLI 的对话，各轮都按最后用的那个算。':
+    'Subtasks and workflow steps are counted separately; their tokens belong to the turn that started them. In older conversations that switched CLI midway, every turn counts toward the last CLI used.',
   没用角色: 'No role',
   项目已删除: 'Project deleted',
   不属于项目: 'No project',
@@ -1263,8 +1265,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '和推荐值不同的设置（{n} 项）': 'Settings that differ from the recommendation ({n})',
   '项目设置改过之后和分析报告的推荐不一样了：可以单项应用，应用后点「确认」保存。':
     'These project settings no longer match the analysis report. Apply them one by one, then click Confirm to save.',
-  '{n} 个自带技能可以更新': '{n} bundled skills can be updated',
-  '{n} 项部署内容有更新，需要重新部署': '{n} deployed items have updates; redeploy to sync',
   '全部推荐都已和当前设置一致，点「确认」保存': 'All recommendations match the current settings; click Confirm to save',
   没有需要调整的设置: 'No settings need changing',
   全部应用: 'Apply all',
@@ -1286,7 +1286,7 @@ export const EN_SETTINGS: Record<string, string> = {
   抓取界面元素: 'Pick UI element',
   '抓取界面元素：{key} 开始或退出，{button}抓取页面上的元素，Esc 退出':
     'Pick UI element: {key} to start or stop, {button} to pick an element on the page, Esc to cancel',
-  退出抓取: 'to exit',
+  退出抓取: 'Exit picking',
   '{button}抓取元素，左键、右键照常可用': '{button} to pick an element; the left and right buttons keep working',
   中键: 'Middle button',
   左键: 'Left button',
@@ -1318,7 +1318,7 @@ export const EN_SETTINGS: Record<string, string> = {
     'Leave this empty when the scope is "Full suite, the parent runs it after merge": the parent runs the full suite after merging and does not filter by these globs.',
   // 设置 →「数据」→ 回收站
   回收站: 'Trash',
-  '{n} 个对话': '{n} conversations',
+  '{n} 个对话': '{n} {n|conversation|conversations}',
   '删除的对话先进回收站，{days} 天后自动永久删除。恢复后能接着对话；永久删除会清掉对话内容、附件和独立分支。':
     'Deleted conversations go to the trash first and are permanently removed after {days} days. Restored conversations can be continued; deleting permanently removes the messages, attachments and the isolated branch.',
   回收站是空的: 'The trash is empty',
@@ -1697,7 +1697,6 @@ export const EN_SETTINGS: Record<string, string> = {
   任务完成通知: 'Task done notifications',
   页面在后台时弹出系统通知: 'Shows a system notification when the page is in the background',
   '需要浏览器允许通知。': 'The browser must allow notifications.',
-  '计划 Webhook': 'Schedule webhook',
   只允许带令牌打开过的浏览器访问: 'Only browsers that opened the tokenized URL can connect',
   '输入框多一个「抓取界面元素」按钮': 'Adds a “Pick UI element” button to the input box',
   '也可以按快捷键开启抓取：抓取期间左键、右键照常可用，用设置里的鼠标键（默认中键）点选面板界面上的元素，它的源码位置、组件、文字和样式会作为引用放进输入框，发给 AI 修改面板自己的代码。Esc 退出。':

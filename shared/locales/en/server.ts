@@ -117,7 +117,7 @@ export const EN_SERVER: Record<string, string> = {
   打开网页: 'Open web page',
   待办: 'Todos',
   更新待办清单: 'Update todo list',
-  '{n} 项': '{n} items',
+  '{n} 项': '{n} {n|item|items}',
   '第 {a}–{b} 行': 'lines {a}–{b}',
   '从第 {a} 行': 'from line {a}',
   '前 {n} 行': 'first {n} lines',
@@ -426,10 +426,8 @@ export const EN_SERVER: Record<string, string> = {
   附件已经不在了: 'The attachment no longer exists',
   '工作流已经被删除，只能按任务创建时的工作流继续':
     'The workflow was deleted; you can only resume with the workflow the task was created with',
+  '改名为 {path}': 'renamed to {path}',
   这个文件不在任务的改动里: "This file is not among the task's changes",
-  '任务正在执行，等它停下后再撤销': 'The task is running; revert after it stops',
-  '项目不是 git 仓库，没法知道改动前的内容，不能自动撤销':
-    'The project is not a git repository, so the original content is unknown and the change cannot be reverted automatically',
   '这个文件在任务开始前就有没提交的改动，撤销会一起丢掉，请在编辑器里手动处理':
     'This file had uncommitted changes before the task started, and reverting would discard them too. Please handle it in your editor',
   '撤销失败：{error}': 'Revert failed: {error}',
@@ -616,6 +614,18 @@ export const EN_SERVER: Record<string, string> = {
   '还没有会话，不需要压缩': 'No session yet, nothing to compact',
   '项目不是 git 仓库，没法审查改动': "The project isn't a git repository, so changes can't be reviewed",
   '审查相对 {branch} 的改动': 'Review changes against {branch}',
+  审查这个对话改过的文件: 'Review the files changed in this conversation',
+  '找不到分支「{branch}」': "Can't find the branch “{branch}”",
+  '项目不是 git 仓库，没法和分支比；不写分支名就审查这个对话改过的文件':
+    "The project isn't a git repository, so there's no branch to compare with. Leave out the branch name to review the files changed in this conversation",
+  '没有可审查的改动：这个对话没改过文件，工作区里也没有还没提交的。要看已经提交的，发「/review 分支名」':
+    'Nothing to review: this conversation changed no files and there are no uncommitted changes. To review committed work, send “/review branch-name”',
+  '没有可审查的改动：工作区里没有还没提交的。要看已经提交的，发「/review 分支名」':
+    'Nothing to review: there are no uncommitted changes. To review committed work, send “/review branch-name”',
+  '这个对话改的已经合回去了，找不到它开始时的提交，看不出改了什么；发「/review 分支名」和分支比':
+    "This conversation's changes are already merged and the commit it started from can't be found, so there's no way to tell what it changed. Send “/review branch-name” to compare with a branch",
+  '没有可审查的改动：这个对话自己没改过文件，或者改的都撤回去了。子对话改的，进那个子对话里点「审查改动」':
+    'Nothing to review: this conversation changed no files itself, or all its changes have been undone. For changes made by a sub-conversation, open it and click “Review changes” there',
   审查还没提交的改动: 'Review uncommitted changes',
   '这个 Agent 没有用户级的{kind}目录': 'This agent has no user-level {kind} directory',
   '名字只能用字母、数字、. _ -': 'Names may only use letters, digits, . _ -',

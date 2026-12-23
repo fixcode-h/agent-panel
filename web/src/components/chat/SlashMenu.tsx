@@ -1,18 +1,19 @@
-import { useCallback, useEffect, useState } from 'react'
-import { BookOpen, Hammer, Loader2, SquareSlash, Terminal } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { BookOpen, ChevronRight, Hammer, Loader2, SquareSlash, Terminal } from 'lucide-react'
 import type { SlashCommand } from '@shared/schema'
 import { getCli } from '@shared/clis'
 import { api } from '@/lib/api'
+import { local } from '@/lib/prefs'
 import { cn } from '@/lib/utils'
 import { t } from '@shared/i18n'
 import { chipMarker, commandChip, type ChipKind } from '@shared/composer'
 import { builtinCommands } from '@shared/commands'
-import { customToolsContract } from '@shared/api-contract/custom-tools'
-import { TOOL_COMMAND_PREFIX, usable } from '@shared/custom-tools/text'
-import { call } from '@/lib/api/call'
+import { TOOL_COMMAND_PREFIX } from '@shared/custom-tools/text'
+import { loadUsableTools } from '@/components/projects/caps/tools/slash-tools'
 import type { RichInputHandle } from './RichInput'
 import { useMenuBox } from './useMenuBox'
 import { ComposerPopover } from '@/components/ui/composer-popover'
+import { noteUsed, recentNames, slashRows, type SlashItem as Item, type SlashUsed } from './slash-groups'
 
 /** 面板自己执行的命令：不发给 CLI，直接调对应的操作 */
 export type SlashAction = 'compact' | 'review'
@@ -23,14 +24,9 @@ export type SlashAction = 'compact' | 'review'
  */
 export type SlashScope = 'task' | 'new' | 'skills'
 
-interface Item {
-  name: string
-  description: string
-  group: 'builtin' | 'command' | 'skill' | 'tool'
-  hint?: string
-  source?: string
-  action?: SlashAction
-}
+/** 近期用过的内置命令记在本机（lib/prefs/builtin.ts 登记过） */
+const USED_KEY = 'slash-used'
+const readUsed = () => local.json<SlashUsed | null>(USED_KEY, null) ?? {}
 
 /** 光标前面正在敲的「/命令」：在文字里的起点和已经敲进去的内容 */
 function slashQuery(text: string, caret: number) {
@@ -51,7 +47,14 @@ function builtins(scope: SlashScope): Item[] {
   if (scope === 'skills') return []
   return builtinCommands()
     .filter((x) => scope === 'task' || !x.action)
-    .map((x) => ({ name: x.name, description: x.description, hint: x.hint, group: 'builtin', action: x.action }))
+    .map((x) => ({
+      name: x.name,
+      description: x.description,
+      hint: x.hint,
+      group: 'builtin',
+      action: x.action,
+      panel: x.panel,
+    }))
 }
 
 // CLI 的命令和 Skill 读一次要起进程（Codex），同一个 CLI 和项目一分钟内用缓存
@@ -66,26 +69,18 @@ function loadCommands(cli: string, projectId: string) {
   return list
 }
 
-// 自建工具（ADR 0082）：同一个项目一分钟内用缓存，和 CLI 命令一样只在开始输入「/」时读
-// 模块状态：按项目缓存的读取结果（Promise），过期或失败时删掉重读
-const toolCache = new Map<string, { at: number; list: Promise<Item[]> }>()
-function loadTools(projectId: string) {
-  const hit = toolCache.get(projectId)
-  if (hit && Date.now() - hit.at < 60_000) return hit.list
-  const list = call(customToolsContract.list, { query: projectId ? { projectId } : {} }).then((r) =>
-    usable(r.entries).map((e): Item => ({
+/** 自建工具（ADR 0082）的菜单项，缓存在 slash-tools.ts */
+const loadTools = (projectId: string) =>
+  loadUsableTools(projectId).then((list) =>
+    list.map((e): Item => ({
       name: `${TOOL_COMMAND_PREFIX}${e.tool!.id}`,
       description: `${e.tool!.name} · ${e.tool!.useWhen || e.tool!.summary}`,
       group: 'tool',
     })),
   )
-  toolCache.set(projectId, { at: Date.now(), list })
-  list.catch(() => toolCache.delete(projectId))
-  return list
-}
 
 /**
- * 输入「/」弹出命令菜单：内置命令、CLI 自己带的命令、Skill，随选的 CLI 变化。
+ * 输入「/」弹出命令菜单：内置命令（分常用和更多，见 slash-groups.ts）、CLI 自己带的命令、Skill，随选的 CLI 变化。
  * 选中后在光标处插入一张行内卡片（面板执行的命令直接执行），发送时由 forSend 把「/名字」提到要求
  * 最前面，再由服务端按 CLI 展开。
  */
@@ -111,6 +106,8 @@ export function useSlashMenu({
   const [tools, setTools] = useState<Item[]>([])
   const [active, setActive] = useState(0)
   const [closed, setClosed] = useState(false)
+  // 「更多」展开着没有：只管这一次打开，关掉菜单就收回去
+  const [expanded, setExpanded] = useState(false)
 
   /** 光标前面正在敲「/命令」时才是在输命令 */
   const sync = useCallback(() => {
@@ -143,8 +140,7 @@ export function useSlashMenu({
   const kw = (query ?? '').toLowerCase()
   // 自定义命令和内置命令同名时发出去用的是自定义的（服务端先找 CLI 和「所有 Agent」的命令），菜单里只留它
   const own = new Set((cmds ?? []).map((c) => c.name))
-  const all: Item[] = [
-    ...builtins(scope).filter((x) => x.action || !own.has(x.name)),
+  const others: Item[] = [
     ...(cmds ?? []).map((c): Item => ({
       name: c.name,
       description: c.description,
@@ -154,11 +150,16 @@ export function useSlashMenu({
     })),
     ...tools,
   ]
-  const items = all
-    .filter((x) => x.name.toLowerCase().includes(kw))
-    // 名字开头就对上的排在前面，同组的保持原来的顺序
-    .sort((a, b) => Number(!a.name.toLowerCase().startsWith(kw)) - Number(!b.name.toLowerCase().startsWith(kw)))
-    .slice(0, 80)
+  // 开始打「/」时读一次就够：发送会把输入框清空，下次打「/」读到的就是新的
+  const typing = query !== null
+  const recent = useMemo(() => (typing ? recentNames(readUsed(), Date.now()) : new Set<string>()), [typing])
+  const items = slashRows({
+    builtin: builtins(scope).filter((x) => x.action || !own.has(x.name)),
+    others,
+    kw,
+    recent,
+    expanded,
+  })
   const open = !!cli && query !== null && !closed && (items.length > 0 || cmds === null)
 
   // 菜单的滚动和高度：选中项跟着 ↑↓ 滚进可视区，矮窗口时压短（见 useMenuBox）
@@ -172,7 +173,21 @@ export function useSlashMenu({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [kw, cli])
 
+  useEffect(() => {
+    if (!open) setExpanded(false)
+  }, [open])
+  // 展开后把「更多」这一组滚到顶上：选中的位置没变，useMenuBox 不会再滚，不管的话展开的命令都在菜单底下看不见
+  useEffect(() => {
+    const el = box.current
+    const rest = expanded && el?.querySelector<HTMLElement>('[data-group="rest"]')
+    if (rest) el!.scrollTop = rest.offsetTop
+    // box 是稳定的 ref，不用进依赖
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [expanded])
+
   const pick = (x: Item) => {
+    // 「更多」那一行：就地展开，菜单不关；选中的位置不动，正好停在展开后的第一条上
+    if (x.group === 'more') return setExpanded(true)
     const el = editor.current
     const v = el?.text() ?? ''
     const caret = el?.caret() ?? v.length
@@ -212,24 +227,37 @@ export function useSlashMenu({
     return false
   }
 
+  /** 这句话要发出去了：开头是内置命令的记一次，下次打「/」它就在「常用」里 */
+  const sent = (v: string) => {
+    const next = noteUsed(readUsed(), v, Date.now())
+    if (next) local.setJson(USED_KEY, next)
+  }
+
   /** 发送前：是面板执行的命令（/compact、/review 分支）就直接执行，返回 true 表示不用再发 */
   const intercept = (v: string) => {
     // 选的是 CLI 自己的同名命令（行内卡片）时按命令发，不要当成面板的压缩 / 审查
     if (commandChip(editor.current?.text() ?? '') || scope !== 'task' || !onAction) return false
-    const m = /^\/(compact|review)(?:\s+(\S+))?\s*$/.exec(v.trim())
+    // /review 后面写一句话（带空格的也算）和写分支名走同一条路：谁来审、问谁定都由服务端按这个对话算（server/tasks/routes/actions/review.ts）
+    const m = /^\/(compact|review)(?:\s+([\s\S]+))?$/.exec(v.trim())
     if (!m) return false
     if (m[1] === 'compact' && m[2]) return false
-    onAction(m[1] as SlashAction, m[2] ?? '')
+    // 先清再执行：没执行成时 onAction 会把这句放回输入框
     setText('')
+    onAction(m[1] as SlashAction, m[2] ?? '')
     return true
   }
 
-  const groups: { id: Item['group']; label: string; icon: typeof Terminal }[] = [
-    { id: 'builtin', label: t('内置命令'), icon: SquareSlash },
-    { id: 'command', label: t('自定义命令'), icon: Terminal },
-    { id: 'skill', label: t('Skill'), icon: BookOpen },
-    { id: 'tool', label: t('自建工具'), icon: Hammer },
-  ]
+  const groups: Record<Item['group'], { label: string; icon: typeof Terminal }> = {
+    // 还没打字时内置命令分「常用」和「更多」；打了字是在全部里找，合成一组
+    builtin: { label: kw ? t('内置命令') : t('常用命令'), icon: SquareSlash },
+    rest: { label: t('更多命令'), icon: SquareSlash },
+    more: { label: '', icon: ChevronRight },
+    command: { label: t('自定义命令'), icon: Terminal },
+    skill: { label: t('Skill'), icon: BookOpen },
+    tool: { label: t('自建工具'), icon: Hammer },
+  }
+  // 组的先后也跟着 items 走（slashRows 已经把同一组的排在一起）：↑↓ 按 items 的顺序选，两边各排各的就会跨组乱跳
+  const order = [...new Set(items.map((x) => x.group))]
   const menu = open ? (
     <ComposerPopover ref={box} role="listbox" aria-label={t('命令')} stretch scroll>
       <div className="flex items-center gap-2 px-2.5 pt-1.5 pb-1 text-caption text-subtle">
@@ -237,12 +265,12 @@ export function useSlashMenu({
         <span>{t('↑↓ 选择，回车确认')}</span>
         {cmds === null && <Loader2 className="ml-auto h-3 w-3 animate-spin" />}
       </div>
-      {groups.map((g) => {
-        const list = items.filter((x) => x.group === g.id)
-        if (!list.length) return null
+      {order.map((id) => {
+        const g = groups[id]
+        const list = items.filter((x) => x.group === id)
         return (
-          <div key={g.id}>
-            <div className="px-2.5 pt-2 pb-0.5 text-caption font-medium text-subtle">{g.label}</div>
+          <div key={id} data-group={id}>
+            {g.label && <div className="px-2.5 pt-2 pb-0.5 text-caption font-medium text-subtle">{g.label}</div>}
             {list.map((x) => {
               const i = items.indexOf(x)
               return (
@@ -263,7 +291,11 @@ export function useSlashMenu({
                   )}
                 >
                   <g.icon className="h-3.5 w-3.5 shrink-0 text-subtle" />
-                  <span className="shrink-0 font-mono text-fg">/{x.name}</span>
+                  {x.group === 'more' ? (
+                    <span className="shrink-0">{t('更多命令')}</span>
+                  ) : (
+                    <span className="shrink-0 font-mono text-fg">/{x.name}</span>
+                  )}
                   {x.hint && <span className="shrink-0 font-mono text-caption text-subtle">{x.hint}</span>}
                   <span className="min-w-0 flex-1 truncate text-footnote text-subtle">{x.description}</span>
                   {x.source && (
@@ -283,5 +315,5 @@ export function useSlashMenu({
     </ComposerPopover>
   ) : null
 
-  return { sync, onKeyDown, menu, intercept }
+  return { sync, onKeyDown, menu, intercept, sent }
 }

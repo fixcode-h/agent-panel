@@ -16,9 +16,6 @@ type RunTask = Pick<Task, 'id' | 'title' | 'status' | 'steps' | 'runSeq' | 'flow
 /** 运行一次只跑一遍流程图（第 1 次运行）：之后的修改、退回都在同一次运行里改节点状态 */
 export const RUN_NO = 1
 
-/** 是不是工作流运行（父对话 start_workflow 起的那种任务） */
-export const isFlowRun = (t: Pick<Task, 'flowRun'>): t is Pick<Task, 'flowRun'> & { flowRun: FlowRun } => !!t.flowRun
-
 /** 结束了的阶段：不会再自己往下跑，也不接收补充要求 */
 export const RUN_ENDED: readonly FlowRunPhase[] = ['done', 'discarded', 'cancelled']
 

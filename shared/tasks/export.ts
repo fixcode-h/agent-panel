@@ -658,8 +658,8 @@ export const TaskExport = z.object({
   agents: z.array(Agent).default([]),
   /** 导出时算好的统计，分析时不用再算；导入时会重新算 */
   stats: z.unknown().optional(),
-  /** 工具网关的调用记录和改道汇总（复盘看改道情况用，ADR 0084）；导入时不用 */
-  gateway: z.object({ summary: z.unknown(), calls: z.array(z.unknown()) }).optional(),
+  /** 工具网关的调用记录（复盘用，ADR 0084）；导入时不用。2026-12-23 以前的包里还有一份改道汇总（summary），不认 */
+  gateway: z.object({ calls: z.array(z.unknown()) }).optional(),
   // 排查用的附带信息（运行环境、日志末尾、没跑完的操作）：字段在 ./export-extras.ts
   ...ExportExtras,
 })

@@ -11,7 +11,6 @@ import {
   HOOK_SCRIPT,
   HOOK_SCRIPT_ENV,
   supportedEvents,
-  hooksForVersion,
   versionAtLeast,
   HOOK_URL_ENV,
 } from './index.ts'
@@ -130,10 +129,10 @@ test('Codex：钩子写成 -c 参数，命令引用转发脚本的环境变量�
 test('Codex 用 shell 跑 apply_patch 也算改文件，文件路径从补丁头里取', () => {
   const spec = getCli('codex')!.hooks!
   const patch =
-    "apply_patch <<'P'\n*** Begin Patch\n*** Add File: a.txt\n+x\n*** Update File: src/b.ts\n*** End Patch\nP"
+    "apply_patch <<'P'\n*** Begin Patch\n*** Add File: a.txt\n+x\n*** Update File: src/b.ts\n*** Move to: src/c.ts\n*** End Patch\nP"
   const f = hookFacts(spec, { tool_name: 'Bash', tool_input: { command: patch } })
   assert.equal(f.tool?.kind, 'edit')
-  assert.deepEqual(f.tool?.paths, ['a.txt', 'src/b.ts'])
+  assert.deepEqual(f.tool?.paths, ['a.txt', 'src/b.ts', 'src/c.ts'], '改名的去处也是要改的文件')
   assert.equal(hookFacts(spec, { tool_name: 'Bash', tool_input: { command: 'ls' } }).tool?.kind, 'shell')
 })
 
@@ -228,16 +227,6 @@ test('版本门槛：本机版本比实测过的老就不装，读不到版本�
   assert.equal(supportedEvents(getCli('codex')!.hooks, 'codex-cli 0.129.0').length, 4)
   assert.equal(supportedEvents(getCli('codex')!.hooks, 'codex-cli 0.163.0').length, 4)
   assert.ok(!supportedEvents(getCli('pi')!.hooks, '1.4.9').includes('turn.beforeEnd'))
-})
-
-test('按版本去掉还不认的输出：Codex 0.131 以前不认改写，事件照装、改写模板去掉，读不到版本照原样', () => {
-  const spec = getCli('codex')!.hooks!
-  assert.equal(hooksForVersion(spec, 'codex-cli 0.130.0').events['tool.before']?.rewrite, undefined)
-  assert.ok(hooksForVersion(spec, 'codex-cli 0.130.0').events['tool.before']?.deny, '拒绝照常')
-  assert.ok(hooksForVersion(spec, 'codex-cli 0.130.0').events['tool.before']?.context, '补说明照常')
-  assert.ok(hooksForVersion(spec, 'codex-cli 0.131.0').events['tool.before']?.rewrite)
-  assert.ok(hooksForVersion(spec, undefined).events['tool.before']?.rewrite)
-  assert.equal(hooksForVersion(undefined, '1.0.0'), undefined)
 })
 
 test('工具过滤：内置守卫只关心改文件和跑命令时，Claude Code 的工具前 / 工具后只对这几个工具名触发', () => {

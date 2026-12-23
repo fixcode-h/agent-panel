@@ -73,7 +73,7 @@ export const EN_SUMMARY: Record<string, string> = {
   '这些项目在这段时间没有对话，已跳过：{names}':
     'These projects had no conversations in this period and were skipped: {names}',
   提炼结果: 'Extracted items',
-  '{n} 份报告': '{n} reports',
+  '{n} 份报告': '{n} {n|report|reports}',
   '这段时间的记录里没有可写进报告的需求或 Bug。':
     'Nothing in this period counts as a requirement or bug for the report.',
   '这段时间没有可提炼的内容。': 'Nothing to extract in this period.',
@@ -107,8 +107,8 @@ export const EN_SUMMARY: Record<string, string> = {
   '跟在每条下面，还是统一放到最后的附录': 'Under each item, or together in an appendix at the end',
   '跟在条目里时，看一条就能看全思路、做法和代码；放附录时正文更短，条目里写「代码见附 N」。':
     'Under the item, one entry shows the approach, the changes and the code together. In the appendix, the body is shorter and items say “code in appendix N”.',
-  跟在条目里: 'Under each item',
-  最后的附录: 'Appendix at the end',
+  跟在条目里: 'Inline',
+  最后的附录: 'Appendix',
   需求带关键代码: 'Key code for requirements',
   关掉时只有修好的问题带代码: 'When off, only fixed issues include code',
   需求写整体思路: 'Approach for requirements',
@@ -151,7 +151,7 @@ export const EN_SUMMARY: Record<string, string> = {
   保存报告: 'Save report',
   问题: 'Issue',
   '共 {n} 行': '{n} lines in total',
-  '还有 {n} 行': '{n} more lines',
+  '还有 {n} 行': '{n} more {n|line|lines}',
   进展: 'Progress',
   '合并自：{days}': 'Merged from: {days}',
   '合并 {n} 条': '{n} merged',

@@ -14,6 +14,7 @@ import { t } from '../../shared/i18n.ts'
 import { log } from '../log.ts'
 import { taskMap } from '../runtime/task-state.ts'
 import { previewCleanup, snapshotLogBase, snapshotPre } from './bug-cleanup.ts'
+import { currentOf } from './held.ts'
 import type { TasksScope } from './scope.ts'
 import type { Live } from './types.ts'
 
@@ -29,20 +30,22 @@ export const queueCancel = (taskId: string, version: number, decision: Decide) =
 /** 记下决定并执行随之而来的动作；返回要交给子对话的话（页面带上用户附的文件再发） */
 export async function applyDecision(
   s: Scope,
-  task: Task,
+  given: Task,
   entry: Live | undefined,
   version: number,
   decision: Decide,
 ): Promise<{ ok: true; task: Task; message: string } | { ok: false; error: string }> {
-  const dir = await s.taskDir(task).catch(() => '')
+  const dir = await s.taskDir(given).catch(() => '')
   // 取消：服务端自己查临时日志（不信页面传的），有就先叫它删；用户勾的新文件只认查出来的那几个
   let cleanup
   if (decision.cancel) {
-    const p = await previewCleanup(task, dir)
+    const p = await previewCleanup(given, dir)
     const drop = decision.drop.filter((f) => p.created.includes(f))
     const files = [...new Set(p.found.map((x) => x.file))]
-    cleanup = { found: p.found, drop, revertFix: decision.revertFix, pre: await snapshotPre(task, dir, files) }
+    cleanup = { found: p.found, drop, revertFix: decision.revertFix, pre: await snapshotPre(given, dir, files) }
   }
+  // 查目录、拍快照的时候那一轮可能被放弃（换了一份）：决定记在现在的那份上，不然页面说成了、其实没记下
+  const task = currentOf(given)
   const r = decideDiagnosis(task, version, decision, randomUUID, undefined, cleanup)
   if (!r.ok) return r
   const d = task.bug?.diagnoses?.find((x) => x.version === version)

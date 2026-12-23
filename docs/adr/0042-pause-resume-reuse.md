@@ -83,7 +83,7 @@
 - 第 1 期：`childReport` 按 `stopEnds`（`archive`、`delete`、`replaced`、`lost`）结算失败，其余停下继续等；`resumeKids` 递归、拉起后 `rearmKidWait`；用户直接继续子对话时 `rearmInParent`。
 - 第 2 期：`shared/run/stops.ts` 的 `pauseUnit` / `cancelUnit`；引擎收尾（`finish`）、子任务被停 / 被叫停 / 被终止、`settleStopped`、`dropInterrupted` 都走它们。停的时候还有子任务在跑就不算答完（不再把在跑的子任务记成完成）；收口时清掉所有步骤和对话的排队标记。
 - 第 3 期：被打断的子任务由面板在原记录、原会话里接着跑——不另加一套重跑逻辑，对话这一轮是「继续执行」时，引擎在调用 CLI 之前用 `spawn_agents` 带 `resume` 的同一条路径把它们拉起（`resumePausedHelpers`），接不上的原因写进这一轮的提示。不做成设置：用户明确要求复用，默认就是这样。`/resume` 把「继续计划」（拉起了谁、没拉起谁、哪些子任务接着跑）写进对话日志，「状态」诊断里看得到。没有单独抽 `planResume` 纯函数：拉起子对话的分类已经在 `sortStoppedKids`，子任务就是 `pausedHelpers`，再包一层只是转手。
-- 第 4 期：会话接得上（有会话 id）时续接提示不再附「原来的要求」；runner 收到新会话 id 替换旧的时记「换了新会话」（前后 id），诊断里看得出换过几次会话。没有新增 `sessionGen` 字段，日志足够。
+- 第 4 期：会话接得上（有会话 id）时续接提示不再附「原来的要求」（例外：「审查改动」那一轮一点没动就出错的，重新展开成完整要求附上，见 [ADR 0013](./0013-review-diff-only-with-brief.md) 的补充，2026-12-23）；runner 收到新会话 id 替换旧的时记「换了新会话」（前后 id），诊断里看得出换过几次会话。没有新增 `sessionGen` 字段，日志足够。
 
 - 面板重启后自动继续：加设置「重启后自动继续」（`Settings.resumeAfterRestart`），默认关。打开后启动迁移做完，`autoResumeAfterRestart` 按首页「全部继续」同一份名单、同一个继续接口逐个拉起，全部拉起才确认；拉不起来的留在首页提示里。
 - 对话自己的 CLI 失败（不是停止）时还在跑的子任务：`pauseHelper` 中断它的 CLI（中断原因带暂停标记，runHelper 据此按暂停收、不按终止记跳过），记成暂停，继续时在原记录里接着跑；以前只记失败、不中断，它跑完又把自己写成完成。引擎抛异常的收口（`server/tasks/run.ts`）同样处理。工作流节点照旧记失败。

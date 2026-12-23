@@ -6,11 +6,15 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { grantRules } from '../../shared/grants/store.ts'
+import { addGrant, grantRules } from '../../shared/grants/store.ts'
+import { setLang } from '../../shared/i18n.ts'
 
 process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'agent-panel-overrides-'))
 
 const { gateDeny, overrideRequest, targetOf } = await import('./overrides.ts')
+const { updateSettings } = await import('../settings.ts')
+// settings.ts 带起 server/lang.ts，界面语言跟着这台机器走；下面按中文核对
+setLang('zh')
 const { replies } = await import('../exec/panel-requests.ts')
 const { autoGrant } = await import('../grants/auto.ts')
 type Task = import('../../shared/schema.ts').Task
@@ -94,4 +98,52 @@ test('本对话不再询问：规则记进对话，同一个门禁之后都不�
     assert.equal(gateDeny(ctx.task, 'read-only-guard', '只读身份守卫', 'b.ts', '【面板】只读角色不能改文件'), '')
   assert.notEqual(gateDeny(ctx.task, 'danger-guard', '危险命令守卫', 'rm -rf x', '【面板】会删目录'), '')
   assert.notEqual(gateDeny({ id: 't5' }, 'read-only-guard', '只读身份守卫', 'b.ts', '【面板】只读角色不能改文件'), '')
+})
+
+test('卡上写的管多大范围跟着有没有勾选框走：没有勾选框的不提它，设置里打开了才提', async () => {
+  const card = async (id: string, gate: string) => {
+    const ctx = ctxOf(id)
+    gateDeny(ctx.task, gate, '某个守卫', 'rm -rf build', '【面板】会删目录')
+    const p = overrideRequest(ctx, { gate, reason: '用户说：删掉' })
+    const req = ctx.task.requests[0]
+    replies.get(req.id)!({ allow: false })
+    await p
+    return req.detail
+  }
+  // 危险命令、凭据、面板接口三个守卫默认不给「本对话不再询问」
+  for (const gate of ['danger-guard', 'secret-guard', 'panel-port-guard']) {
+    const d = await card(`t6-${gate}`, gate)
+    assert.doesNotMatch(d, /不再询问/, gate)
+    assert.match(d, /只放行这一次/, gate)
+  }
+  assert.match(await card('t6-ro', 'read-only-guard'), /不勾「本对话不再询问」只放行这一次/)
+  await updateSettings((s) => ({
+    ...s,
+    language: 'zh' as const,
+    grantRemember: { 'gate:danger-guard': true, 'gate:keep-going': false },
+  }))
+  assert.match(await card('t6-on', 'danger-guard'), /不勾「本对话不再询问」只放行这一次/)
+  const stop = await card('t6-stop', 'keep-going')
+  assert.doesNotMatch(stop, /不再询问/)
+  assert.match(stop, /放行到你下一次发话/)
+})
+
+test('用户没放行时回给 Agent 的话：后面接的句号不重复，按之前的拒绝处理时也一样', async () => {
+  const ctx = ctxOf('t7')
+  ctx.task.messages = []
+  const ask = async (gate: string, message?: string, always?: boolean) => {
+    gateDeny(ctx.task, gate, '某个守卫', 'a.ts', '【面板】不能改文件')
+    const p = overrideRequest(ctx, { gate, reason: '用户说：直接改' })
+    const req = ctx.task.requests[0]
+    if (req) {
+      if (always) addGrant(ctx.task, req.ask!, { denied: true, label: req.title })
+      replies.get(req.id)!({ allow: false, message })
+    }
+    return (await p).info
+  }
+  assert.equal(await ask('read-only-guard', '先别改。'), '用户没有放行，说：先别改。按门禁说的做，不要绕开。')
+  assert.equal(await ask('read-only-guard', undefined, true), '用户没有放行。按门禁说的做，不要绕开。')
+  const again = await ask('read-only-guard')
+  assert.match(again, /没有再弹卡/)
+  assert.doesNotMatch(again, /。）。|。。/)
 })

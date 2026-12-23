@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { formatVcsStatus, vcsStatus, type VcsStatusReport } from './status.ts'
 import { gitRun } from '../exec/git.ts'
+import type { P4Run } from '../p4-split.ts'
+import { p4Reply } from './fixtures/p4-replies.ts'
 
 test('vcs_status 文字：二进制又落后 / 别人开着的排最前并标「要先问用户」，计数对得上', () => {
   const r: VcsStatusReport = {
@@ -23,6 +25,16 @@ test('vcs_status 文字：二进制又落后 / 别人开着的排最前并标「
   assert.ok(lines.some((l) => /^- Script\/a\.lua +edit · \+12 −3$/.test(l)))
 })
 
+test('vcs_status 文字：同步过还没 resolve 的写在前面说明下一步，那一行也标出来；没有时一个字不提', () => {
+  const rows = [{ file: 'Script/a.lua', action: 'edit', unresolved: true }, { file: 'Script/b.lua' }]
+  const s = formatVcsStatus({ vcs: 'p4', rows })
+  assert.match(s, /^P4 · 2 个文件，.*，要先 resolve 1\n【要先 resolve】Script\/a\.lua：.*原样告诉用户/)
+  assert.match(s, /\n- Script\/a\.lua +edit · 要先 resolve\n/)
+  assert.doesNotMatch(formatVcsStatus({ vcs: 'p4', rows: rows.slice(1) }), /resolve/)
+  const many = Array.from({ length: 200 }, (_, i) => ({ file: `Script/${'x'.repeat(40)}${i}.lua`, unresolved: true }))
+  assert.ok(formatVcsStatus({ vcs: 'p4', rows: many }).length < 4000)
+})
+
 test('vcs_status 文字：行太多时截断并说还有几个，不超过约 4000 字', () => {
   const rows = Array.from({ length: 300 }, (_, i) => ({
     file: `Some/Long/Path/To/File_${i}_${'x'.repeat(40)}.lua`,
@@ -34,49 +46,41 @@ test('vcs_status 文字：行太多时截断并说还有几个，不超过约 40
   assert.match(s, /还有 \d+ 个没列出：用 files 点名要看的。/)
 })
 
-test('P4：点名的文件问 fstat，没点名时再问工作目录下打开着的，落后、别人开着、二进制、加减行数都取到', async () => {
-  const root = path.join(tmpdir(), 'p4ws')
+test('P4：点名的文件问 fstat，没点名时再问工作目录下打开着的；落后、二进制、加减行数都取到，p4 不认识的照样列一行', async () => {
+  const me = path.join(tmpdir(), 'p4ws')
   const calls: string[][] = []
-  const run = async (args: string[]) => {
+  const run: P4Run = async (args) => {
     calls.push(args)
-    if (args.includes('fstat') && args.includes('-Ro'))
-      return {
-        ok: true,
-        out: `... clientFile ${root}/Data/b.xlsx\n... action edit\n... headType binary+l\n... headRev 5\n... haveRev 3\n... otherOpen 1\n... otherOpen0 alice@ws`,
-        err: '',
-      }
-    if (args.includes('fstat'))
-      return {
-        ok: true,
-        out: `... clientFile ${root}/Script/a.lua\n... action edit\n... headType text\n... headRev 2\n... haveRev 2`,
-        err: '',
-      }
-    if (args[0] === 'diff')
-      return {
-        ok: true,
-        out: `==== //d/Script/a.lua#2 - ${root}/Script/a.lua ====\nadd 1 chunks 4 lines\ndeleted 0 chunks 0 lines\nchanged 0 chunks 0 / 0 lines`,
-        err: '',
-      }
-    return { ok: false, out: '', err: '' }
+    if (args.includes('fstat')) return p4Reply(args.includes('-Ro') ? 'fstat.opened' : 'fstat', { me })
+    return p4Reply('diff.summary', { me })
   }
   // 不是真的 P4 工作区：直接测 P4 那一支，detectVcs 判不出来时会走「没有版本管理」
   const { p4StatusForTest } = await import('./status.ts')
-  const r = await p4StatusForTest({ root, changes: [{ path: 'Script/a.lua', add: 1, del: 0 }], p4: run })
-  const b = r.rows.find((x) => x.file === 'Data/b.xlsx')
-  assert.deepEqual(b, {
-    file: 'Data/b.xlsx',
+  const changes = ['Source/Hero.cpp', 'None.cpp'].map((f) => ({ path: f, add: 9, del: 9 }))
+  const r = await p4StatusForTest({ root: path.join(me, 'Game'), changes, p4: run })
+  const row = (f: string) => r.rows.find((x) => x.file === f)
+  assert.deepEqual(row('Content/Hero.uasset'), {
+    file: 'Content/Hero.uasset',
     action: 'edit',
     behind: true,
-    have: 3,
-    head: 5,
-    others: ['alice@ws'],
+    have: 2,
+    head: 3,
     binary: true,
   })
-  assert.deepEqual(
-    r.rows.find((x) => x.file === 'Script/a.lua'),
-    { file: 'Script/a.lua', action: 'edit', add: 4, del: 0 },
-  )
+  assert.deepEqual(row('Source/Hero.cpp'), { file: 'Source/Hero.cpp', action: 'edit', add: 2, del: 1 })
+  assert.deepEqual(row('None.cpp'), { file: 'None.cpp', action: 'not in depot', add: 9, del: 9 })
+  assert.ok(row('Source/New@1.cpp'), '库路径里转义过的名字按原样列')
   assert.ok(calls.some((c) => c.includes('-Ro')))
+})
+
+test('P4 连不上：只列面板记下的改动、写明原因，不把它们说成「不在库里」；没有打开的文件不算失败', async () => {
+  const { p4StatusForTest } = await import('./status.ts')
+  const changes = [{ path: 'Source/Hero.cpp', add: 2, del: 1 }]
+  const down = await p4StatusForTest({ root: '/me/Game', changes, p4: async () => p4Reply('down') })
+  assert.deepEqual(down.rows, [{ file: 'Source/Hero.cpp', add: 2, del: 1 }])
+  assert.match(down.note ?? '', /^问 P4 失败：.*Connect to server failed.*落后/)
+  const none = await p4StatusForTest({ root: '/me/Game', changes: [], p4: async () => p4Reply('fstat.none-opened') })
+  assert.deepEqual(none, { vcs: 'p4', rows: [] })
 })
 
 test('Git：列出这个对话的改动、新文件、二进制；没有上游时写明不比远端', async () => {

@@ -369,9 +369,6 @@ function mcpServers(files: RepoFile[], repoName: string): Detected[] {
   }))
 }
 
-/** 「怎么用」技能：命令行工具没有自己的技能时生成一份（见 generate.ts） */
-export const CLI_SKILL = 'usage'
-
 /** 当前机器对应的 Release 附件：名字里带系统和架构 */
 export function pickAsset(assets: ReleaseInfo['assets'], platform = process.platform, arch = process.arch) {
   const os = { win32: /win(?:dows)?|msvc|\.exe$/i, darwin: /darwin|mac(?:os)?|apple/i, linux: /linux/i }[

@@ -4,7 +4,7 @@
  */
 import { z } from 'zod'
 import { DeployConfig, DeployRun, GlobalDocOptimize } from '../deploy.ts'
-import type { DeployResult, DeployState, SkillUpdates } from '../deploy.ts'
+import type { DeployResult, DeployState } from '../deploy.ts'
 import type { DocGroupView } from '../doc-root.ts'
 import { DocOptimizeInput, type DocJob, type ProjectDoc, type ProjectDocs } from '../docs.ts'
 import { endpoint, shaped } from './define.ts'
@@ -52,8 +52,6 @@ export const projectDocsContract = {
 
 export const deployContract = {
   state: endpoint({ method: 'GET', path: '/deploy', res: State }),
-  /** 自带 Skill 有没有新版本 */
-  updates: endpoint({ method: 'GET', path: '/deploy/updates', res: shaped<SkillUpdates>(z.looseObject({})) }),
   save: endpoint({ method: 'PUT', path: '/deploy', body: DeployConfig, res: State }),
   run: endpoint({
     method: 'POST',

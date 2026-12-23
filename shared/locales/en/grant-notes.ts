@@ -5,7 +5,7 @@ export const EN_GRANT_NOTES: Record<string, string> = {
   '小标写字（关掉只留图标）': 'Show text on the badge (off: icon only)',
   合并的放行记录一开始展开: 'Expand merged auto-allow rows by default',
   放行规则: 'Allow rules',
-  '放行规则 {n} 条': '{n} allow rules',
+  '放行规则 {n} 条': '{n} allow {n|rule|rules}',
   '· 自动允许 {n} 次': '· auto-allowed {n}×',
   这个对话的放行规则: 'Allow rules in this conversation',
   撤销后会重新问你: 'After revoking you are asked again',

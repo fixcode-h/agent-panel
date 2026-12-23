@@ -15,7 +15,7 @@ export const EN_TURN_SCOPE: Record<string, string> = {
   '撤销这一轮的改动？': 'Undo this turn’s changes?',
   '{n} 个文件会恢复成这一轮改之前的样子，这一轮新建的文件会被删除；更早几轮的改动、你或其他对话之后在这些文件里的改动会保留。改到同一处时不会撤销，会列出冲突。':
     '{n} files go back to how they were before this turn, and files created this turn are deleted. Changes from earlier turns, and later edits by you or other chats, are kept. Where the same spot was changed again, nothing is undone and the conflicts are listed.',
-  '{n} 个可浏览的地址': '{n} browsable addresses',
+  '{n} 个可浏览的地址': '{n} browsable {n|address|addresses}',
   改动的范围: 'Range of changes',
   '这一轮 {n}': 'This turn {n}',
   '整个对话 {n}': 'Whole chat {n}',

@@ -83,7 +83,7 @@ export const MIGRATIONS_KEEP = 20
 const BACKUP_KEEP = 3
 
 /** 数据目录里有没有用户数据（设置、角色、项目、对话）：没有版本文件、也没有这些的是新装 */
-const hasUserData = (dataDir: string) =>
+export const hasUserData = (dataDir: string) =>
   [...Object.values(DATA_FILES), 'projects', 'chats', 'tasks'].some((f) => existsSync(path.join(dataDir, f)))
 
 export type MigrationResult = {

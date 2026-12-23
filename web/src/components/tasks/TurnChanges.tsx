@@ -5,7 +5,9 @@ import { convChanges, firstScope, scopeChanges, type ChangeScope, type ConvChang
 import { compValue } from '@shared/component-style'
 import { probeFiles } from '@shared/bug/probe'
 import { taskSummary } from '@shared/task'
+import { taskInTurn } from '@shared/tasks/resting'
 import { t } from '@shared/i18n'
+import { unkeptWhy, type Unkept } from '@shared/turn/unkept'
 import { api } from '@/lib/api'
 import { componentsSnapshot, subscribeComponents } from '@/lib/appearance'
 import { useData } from '@/lib/data'
@@ -18,6 +20,7 @@ import { Segmented } from '@/components/ui/segmented'
 import { ChangesCard, ChangesCardNote } from '@/components/ui/changes-card'
 import { ChangesTree } from './ChangesTree'
 import { DiffShell } from './DiffDialog'
+import { undoToast } from './undo-toast'
 
 /**
  * 改动卡片（外形见 web/src/components/ui/changes-card.tsx，数据见 shared/conv-changes.ts，每一轮的记录见 server/turn/changes.ts）：
@@ -34,12 +37,12 @@ export function ConvChangesCard({
   task,
   tag,
 }: {
-  task: Pick<Task, 'id' | 'working' | 'messages' | 'bug'>
+  task: Pick<Task, 'id' | 'status' | 'messages' | 'bug'> &
+    Partial<Pick<Task, 'working' | 'awaitingUser' | 'prewarming' | 'steps'>>
   tag?: (path: string) => ReactNode
 }) {
   // 不给 tag 时：Bug 模式里补排查动过、还没撤掉的文件标「排查」（shared/bug/probe.ts 的 probeFiles），一眼分得出哪些是临时的
   const probed = new Set(probeFiles(task.bug))
-  const tagOf = tag ?? (probed.size ? (p: string) => (probed.has(p) ? <ProbeTag /> : null) : undefined)
   const style = useSyncExternalStore(subscribeComponents, componentsSnapshot)
   const conv = convChanges(task.messages)
   const round = scopeChanges(task.messages, 'round')
@@ -47,9 +50,20 @@ export function ConvChangesCard({
   const same = round.turns.join() === conv.turns.join()
   const want = (compValue(style, 'changesCard', 'scope') as ChangeScope) === 'conv' ? 'conv' : 'round'
   const [picked, setPicked] = useState<ChangeScope | null>(null)
+  // 撤销成功后先在本地标上（按撤的是哪一段记）：对话页的完整任务靠推送刷新，不等它回来卡片就该显示「已撤销」；
+  // 推送回来那一段就没有文件了，也还停在这一段，不跳去另一段
+  const [done, setDone] = useState<ChangeScope | null>(null)
   // 默认那一段没改文件（这一轮只聊了几句）时先显示另一段，用户点过就照点的
-  const scope: ChangeScope = same ? 'conv' : (picked ?? firstScope(round, conv, want))
+  const scope: ChangeScope = same ? 'conv' : (picked ?? done ?? firstScope(round, conv, want))
   const ch = scope === 'round' ? round : conv
+  // 没有留底的（命令行改的、二进制……，不是 git 的项目才有）：照样列出来，标明撤不了
+  const unkept = new Map(ch.unkept.map((u) => [u.path, unkeptWhy(u.why)]))
+  const tagOf = (p: string) => (
+    <>
+      {tag ? tag(p) : probed.has(p) && <ProbeTag />}
+      {unkept.has(p) && <UnkeptTag why={unkept.get(p)!} />}
+    </>
+  )
   const first = Number(compValue(style, 'changesCard', 'first')) || 3
   const added = useAddedFiles(task.id, ch)
   const { upsertTask } = useData()
@@ -60,13 +74,14 @@ export function ConvChangesCard({
   const [open, setOpen] = useState<string | null>(null)
   const [confirm, setConfirm] = useState(false)
   const [conflicts, setConflicts] = useState<{ path: string; reason: string }[]>([])
-  // 撤销成功后先在本地标上（按撤的是哪一段记）：对话页的完整任务靠推送刷新，不等它回来卡片就该显示「已撤销」
-  const [done, setDone] = useState<ChangeScope | null>(null)
   const files = ch.files
-  // 全部撤销过（或刚撤完）：卡片变灰、写「已撤销」，文件还列着方便回看是哪些
+  // 全部撤销过（或刚撤完）：卡片变灰、写「已撤销」
   const reverted = done === scope || done === 'conv' || (!files.length && ch.reverted > 0)
   if (!conv.files.length && !conv.reverted && !done) return null
   const isRound = scope === 'round' && !same
+  const undoable = files.length - unkept.size
+  // 和「编辑并重发」「撤销改动」同一份判断：这一轮说完了，派出的步骤还在跑也不能撤，它们还在写文件
+  const busy = taskInTurn(task)
 
   const revert = async () => {
     try {
@@ -77,9 +92,10 @@ export function ConvChangesCard({
         return
       }
       setConflicts([])
-      setDone(isRound ? 'round' : 'conv')
+      // 还有没动的文件：卡片接着列它们，不整张写成「已撤销」
+      if (!r.left?.length) setDone(isRound ? 'round' : 'conv')
       upsertTask(taskSummary(r.task))
-      toast.success(isRound ? t('已撤销这一轮的改动') : t('已撤销这个对话的改动'))
+      undoToast(isRound ? t('已撤销这一轮的改动') : t('已撤销这个对话的改动'), r)
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -112,7 +128,7 @@ export function ConvChangesCard({
               conv: conv.files.length,
             }
       }
-      files={files.map((f) => ({ ...f, added: added.has(f.path) }))}
+      files={files.map((f) => ({ ...f, added: added.has(f.path), unknown: unkept.has(f.path) }))}
       first={first}
       all={all}
       onAll={() => setAll(!all)}
@@ -122,12 +138,14 @@ export function ConvChangesCard({
       tag={tagOf}
       revert={{
         label: isRound ? t('撤销这一轮') : t('撤销'),
-        title: task.working
+        title: busy
           ? t('对话正在执行，等这一轮结束后再撤销')
-          : isRound
-            ? t('撤销这一轮改的所有文件')
-            : t('撤销这个对话改的所有文件'),
-        disabled: task.working,
+          : !undoable
+            ? t('这些文件都没有留底，撤不了')
+            : isRound
+              ? t('撤销这一轮改的所有文件')
+              : t('撤销这个对话改的所有文件'),
+        disabled: busy || !undoable,
         onClick: () => setConfirm(true),
       }}
       footer={
@@ -147,6 +165,14 @@ export function ConvChangesCard({
             <ChangesCardNote title={ch.others.join('\n')}>
               {t('另有 {n} 个文件是同目录里别的对话改的，没有算进来，撤销时也不会动', { n: ch.others.length })}
             </ChangesCardNote>
+          )}
+          {!reverted && unkept.size > 0 && (
+            <ChangesCardNote title={[...unkept].map(([p, why]) => `${p} · ${why}`).join('\n')}>
+              {t('{n} 个文件没有留底（命令行改的、二进制资源这类），看不到差异，撤销时不会动', { n: unkept.size })}
+            </ChangesCardNote>
+          )}
+          {!reverted && ch.unsure && (
+            <ChangesCardNote>{t('当时问不到 P4，命令行改的文件可能没有列全')}</ChangesCardNote>
           )}
         </>
       }
@@ -168,6 +194,7 @@ export function ConvChangesCard({
       <TurnDiffDialog
         load={(p) => api.convDiff(task.id, p, isRound ? 'round' : 'conv')}
         files={files}
+        unkept={ch.unkept}
         path={open}
         onPath={setOpen}
       />
@@ -176,15 +203,15 @@ export function ConvChangesCard({
         onOpenChange={setConfirm}
         title={isRound ? t('撤销这一轮的改动？') : t('撤销这个对话的改动？')}
         description={
-          isRound
+          (isRound
             ? t(
                 '{n} 个文件会恢复成这一轮改之前的样子，这一轮新建的文件会被删除；更早几轮的改动、你或其他对话之后在这些文件里的改动会保留。改到同一处时不会撤销，会列出冲突。',
-                { n: files.length },
+                { n: undoable },
               )
             : t(
                 '{n} 个文件会恢复成这个对话改之前的样子，对话里新建的文件会被删除；你或其他对话之后在这些文件里的改动会保留。改到同一处时不会撤销，会列出冲突。',
-                { n: files.length },
-              )
+                { n: undoable },
+              )) + (unkept.size ? t('另外 {n} 个没有留底的文件不会动。', { n: unkept.size }) : '')
         }
         confirmText={t('撤销')}
         onConfirm={revert}
@@ -201,6 +228,15 @@ function ProbeTag() {
       title={t('补排查加的临时代码，修好收尾或不修了时会一起删掉')}
     >
       {t('排查')}
+    </span>
+  )
+}
+
+/** 文件行上的「没有留底」标签：照样列出来，但撤不了；悬停写清是哪种原因 */
+function UnkeptTag({ why }: { why: string }) {
+  return (
+    <span className="shrink-0 rounded-(--c-badge-radius) bg-field px-1.5 text-xs text-muted" title={why}>
+      {t('没有留底')}
     </span>
   )
 }
@@ -250,12 +286,15 @@ const EMPTY = new Set<string>()
 function TurnDiffDialog({
   load,
   files,
+  unkept,
   path,
   onPath,
 }: {
   /** 取一个文件的差异：整个对话的改动按各轮先后拼起来（见 server/tasks/files-routes.ts 的 conv-diff） */
   load: (path: string) => Promise<{ path: string; diff: string }>
   files: FileChange[]
+  /** 没有留底的：没有差异可看，写清为什么 */
+  unkept: Unkept[]
   path: string | null
   onPath: (path: string | null) => void
 }) {
@@ -280,7 +319,9 @@ function TurnDiffDialog({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [path])
   const ready = !!data && data.path === path
-  const stat = changes.files.find((f) => f.path === path)
+  const why = unkept.find((u) => u.path === path)?.why
+  const unknown = new Set(unkept.map((u) => u.path))
+  const stat = why ? undefined : changes.files.find((f) => f.path === path)
   const toggle = (p: string) =>
     setCollapsed((s) => {
       const next = new Set(s)
@@ -321,6 +362,7 @@ function TurnDiffDialog({
                   collapsed={collapsed}
                   onToggle={toggle}
                   selected={path ?? undefined}
+                  unknown={unknown}
                 />
               ) : (
                 changes.files.map((f) => {
@@ -339,8 +381,12 @@ function TurnDiffDialog({
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0 text-subtle" />
                       <span className="min-w-0 flex-1 truncate text-muted">{f.path}</span>
-                      <span className="shrink-0 text-success">+{f.add}</span>
-                      <span className="w-8 shrink-0 text-right text-danger">{f.del ? `-${f.del}` : ''}</span>
+                      {!unknown.has(f.path) && (
+                        <>
+                          <span className="shrink-0 text-success">+{f.add}</span>
+                          <span className="w-8 shrink-0 text-right text-danger">{f.del ? `-${f.del}` : ''}</span>
+                        </>
+                      )}
                     </button>
                   )
                 })
@@ -366,7 +412,9 @@ function TurnDiffDialog({
                   {t('正在读取差异…')}
                 </div>
               ) : (
-                <p className="p-6 text-body text-subtle">{t('这个文件没有文字差异（可能是二进制文件）。')}</p>
+                <p className="p-6 text-body text-subtle">
+                  {why ? unkeptWhy(why) : t('这个文件没有文字差异（可能是二进制文件）。')}
+                </p>
               )
             }
           />

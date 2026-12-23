@@ -1,0 +1,45 @@
+{
+  "0.29": {
+    "web": [
+      "shared/browser-ext",
+      "shared/display-rules/registry",
+      "shared/fix",
+      "shared/motion/registry",
+      "shared/pinyin",
+      "web/src/components/chat/Attachments",
+      "web/src/components/chat/ChatComposer",
+      "web/src/components/chat/ConversationShell",
+      "web/src/components/chat/FloatAbove",
+      "web/src/components/chat/RichInput",
+      "web/src/components/chat/SlashMenu",
+      "web/src/components/files/HeaderRuleEditor",
+      "web/src/components/layout/SidebarTasks",
+      "web/src/components/tasks/ChatModelPicker",
+      "web/src/components/tasks/FoldedRun",
+      "web/src/components/tasks/Messages",
+      "web/src/components/tasks/RequestCard",
+      "web/src/components/tasks/SystemNote",
+      "web/src/components/tasks/TaskComposer",
+      "web/src/components/tasks/TaskView",
+      "web/src/components/ui/style-picker",
+      "web/src/lib/cli-models",
+      "web/src/lib/motion/index",
+      "web/src/lib/polling",
+      "web/src/lib/task-unread",
+      "web/src/plugins/registry"
+    ],
+    "server": [
+      "server/attachments",
+      "server/exec/retry-policy",
+      "server/mcp-library/cli-entry",
+      "server/plugins/mcp-endpoint/rpc",
+      "server/projects-analyze",
+      "server/skills/cli-install",
+      "server/slash",
+      "shared/browser-ext",
+      "shared/cli-spec",
+      "shared/fix",
+      "shared/pinyin"
+    ]
+  }
+}

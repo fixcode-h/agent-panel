@@ -382,7 +382,7 @@ function PlanWindow({ task, plan, kids }: { task: Task; plan: TaskPlan; kids?: W
               className="ml-auto shrink-0 rounded-sm bg-sel px-1.5 py-px"
               title={t('上一份计划没做完就结束了，这是新开的一份')}
             >
-              {t('重建')}
+              {t('已重建')}
             </span>
           )}
         </div>

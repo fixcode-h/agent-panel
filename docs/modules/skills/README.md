@@ -10,7 +10,7 @@
 ## 职责
 
 随 Agent 面板一起发布的技能。2026-12-16 起（ADR 0104）**原地读随包的那份，不再往别处复制**：出包后解在 `<安装目录>/resources/<版本>/skills/<分类>/<名字>/`（`server/paths/resources.ts`，安装目录写不了时在数据目录 `cache/resources/`），从源码运行时直接读仓库的 `skills/`；插件带的技能读插件包里的目录。每个技能的目录在 `Entry.dir`，只读。
-以前复制到数据目录 `bundled-skills/` 的那份启动时清掉（`server/skills/old-store.ts`：没改过的删掉，改过的进回收站并提示一次）；更早装在 `~/.agents/skills/<名字>` 的旧副本由 `server/skills/store-move.ts` 清一次（没改过的删掉，改过的原样留着）。这些清理由 `server/skills/sync.ts` 在启动和插件变动后排队跑。
+以前复制到数据目录 `bundled-skills/` 的那份启动时清掉（`server/skills/old-store.ts`：没改过的删掉，改过的进回收站并提示一次）；更早装在 `~/.agents/skills/<名字>` 的旧副本由 `server/skills/store-move.ts` 清一次（没改过的删掉，改过的原样留着；新装的数据目录不清：换成空数据目录时账是空的，那里可能有用户以前点「安装到 Agent」装给 Codex 的）。这些清理由 `server/skills/sync.ts` 在启动和插件变动后排队跑。
 **面板不往 Agent 自己的目录写技能**，只有用户在技能详情里点「安装到 Agent…」才装一份出去（见下面「装到 Agent」）。
 
 ## 技能由面板推送（2026-11-26，ADR 0083）
@@ -50,7 +50,7 @@
 
 - **关联度**（ADR 0107 改过）：每个技能的 SKILL.md frontmatter 写 `compatibility`（一句话）和 `metadata.agent-panel`：`standalone` 通用正文、离开面板也能用；`needs-tools` 主体靠插件的工具（原来叫 `panel-only`，旧写法照认），`metadata.agent-panel-tools` 列依赖的工具。`enhanced` 只留给还没拆分的技能（用户自己的、第三方的、旧版插件带的）。读和推断在 `shared/skills/portability.ts`。新加技能必须写。
 - **通用正文和面板补充**（2026-12-18，ADR 0107）：`SKILL.md` 和子文件只写任何 Agent 都能照做的规则；面板的工具、授权卡、子对话、面板怎么拦写在同目录的 `panel.md`，长的子文件放 `panel/`。面板交给自己的对话时把 `panel.md` 接在正文前面（`shared/skills/panel-part.ts` 的 `withPanelPart`，用在 `server/skills/skill-body.ts`、`server/bundled-skills.ts` 的 `writeSkill`、`server/slash.ts`）；装出去的副本不带（`withoutPanelPart`）。`shared/skills/portability.test.ts` 核对通用正文里不出现面板工具名（名单取 `PANEL_TOOL_NAMES`）。`systematic-debugging` 由 `shared/builtin/bug-method.ts` 生成三个文件：`SKILL.md`、`panel.md`、`panel/full-flow.md`。
-- **装到 Agent**：详情页「安装到 Agent…」弹窗（`web/src/components/library/agent-install/`，开放给插件），接口契约 `shared/api-contract/agent-skills.ts`，服务端 `server/skills/agent-install.ts`。目录走 CLI 定义的 `skills.install`，没有就 `skills.user[0]`（`shared/skills/agent-dirs.ts`）。装出去的记在 `config/agent-installs.json`，没改过的自动更新，覆盖和卸载前挪进 `trash/agent-skills/`。needs-tools 的不给装；副本不带面板补充，还没拆分的 enhanced 技能照旧在副本开头加「不在面板里时」的说明。
+- **装到 Agent**：详情页「安装到 Agent…」弹窗（`web/src/components/library/agent-install/`，开放给插件），接口契约 `shared/api-contract/agent-skills.ts`，服务端 `server/skills/agent-install.ts`。目录走 CLI 定义的 `skills.install`，没有就 `skills.user[0]`（`shared/skills/agent-dirs.ts`）。装出去的记在 `config/agent-installs.json`，面板不自动更新、不自动卸载（ADR 0104），覆盖和卸载前挪进 `trash/agent-skills/`。详情页那一行只列账上的（`recorded`）；装过以后停用、删掉的 Agent 也列（`off`），写「已停用」、照样能卸载。needs-tools 的不给装；副本不带面板补充，还没拆分的 enhanced 技能照旧在副本开头加「不在面板里时」的说明。
 - **整理 Agent 目录**：`server/skills/agent-cleanup.ts` 扫各 CLI 的读取目录和 `~/.agents/skills`（含部署时的分类子目录），分「面板放的没改过 / 改过 / 你自己装的」，移走进回收站、你装的转成记账。
 - **回收站**：`server/skills/trash.ts`，`trash/<种类>/<日期>/<名字>`，保留 30 天。
 - **旧接口**：`server/skills/cli-install.ts`（`installSkillToCli`）还开放给插件，目录走同一个注册表、装完记账；新插件直接用共用弹窗。

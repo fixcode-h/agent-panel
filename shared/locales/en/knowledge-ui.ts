@@ -22,7 +22,7 @@ export const EN_KNOWLEDGE_UI: Record<string, string> = {
   忽略: 'Dismiss',
   收下为教训: 'Accept as lesson',
   收下为经验: 'Accept as experience',
-  '{n} 次': '{n} times',
+  '{n} 次': '{n} {n|time|times}',
   // 提炼页
   面板改进建议: 'Panel improvement ideas',
   '从反复推送、反复被违反的条目里找出该由面板自己改进的地方，写成建议清单。':

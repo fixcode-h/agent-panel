@@ -310,7 +310,7 @@ export interface TasksScope {
     question: boolean,
     options?: string[],
     kind?: AskKind,
-    fix?: boolean | 'run',
+    fix?: boolean,
   ) => Promise<{
     ok: boolean
     info: string

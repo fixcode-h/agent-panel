@@ -1,6 +1,6 @@
 /**
  * 界面检查分片：自建工具（ADR 0082）。「技能与 MCP → 工具」页签的列表、编辑抽屉（改名保存、用途、试运行）、行尾菜单复制到全局，
- * 「程序位置」一块（登记、改、删、名字不对的报错），「/」菜单里的「自建工具」一组，以及 /createtool 在对话里弹出的保存弹窗（选项目、保存后卡片消失）
+ * 「MCP 工具」页的全局工具（停用、新建、删除），「程序位置」一块（登记、改、删、名字不对的报错），「/」菜单里的「自建工具」一组，以及 /createtool 在对话里弹出的保存弹窗（选项目、保存后卡片消失）
  */
 import { runRealShard } from './harness.mjs'
 import { writeFileSync } from 'node:fs'
@@ -66,8 +66,10 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   await p.getByRole('dialog').getByRole('button', { name: '保存', exact: true }).click()
   await check(p, '工具-程序位置-改路径', ['tools/luac54'])
   await progs.getByRole('button', { name: '删掉 texconv2' }).click()
-  await settle(p)
-  if (await progs.getByText('texconv2', { exact: true }).count()) errors.push('程序位置：删掉后还在列表里')
+  await progs
+    .getByText('texconv2', { exact: true })
+    .waitFor({ state: 'detached', timeout: 5000 })
+    .catch(() => errors.push('程序位置：删掉后还在列表里'))
   // 顶上的搜索框也筛程序位置
   await p.getByPlaceholder('搜索能力').fill('Exporter')
   if (await progs.getByText('luac', { exact: true }).count()) errors.push('程序位置：搜 Exporter 不该还列 luac')
@@ -131,13 +133,51 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   if ((await p.getByText('Lua 语法检查', { exact: true }).count()) < 2) errors.push('工具：复制到全局后全局那块没有它')
   // 项目里同 id 的盖住全局的
   await check(p, '工具-被盖住', ['被项目里同名的工具盖住了'])
+  // 全局那份停用着再复制一次：还是停用，要说出来，不能只报「已复制」
+  await p.locator('[role="button"]', { hasText: 'Lua 语法检查' }).last().getByRole('switch').click()
+  await check(p, '工具-停用全局那份', ['已停用，Agent 不会再用到它'])
+  await lua.hover()
+  await lua.getByRole('button', { name: '更多操作' }).click()
+  await p.getByRole('menuitem', { name: '复制到全局' }).click()
+  await check(p, '工具-复制到停用的全局', ['全局原来那份停用着，存过去还是停用'])
+  // 同屏的提示有上限、多的要排队：前面几步攒了好几条，不刷新的话后面新弹的等不出来
+  await p.reload()
+  await settle(p)
 
-  // 「/」菜单：自建工具一组
+  // 图标栏「MCP 工具」页也列全局的：停用、新建、删除（先确认），项目的不在这里
+  await p.evaluate(() => (location.hash = '#/mcp'))
+  await check(p, 'MCP页-自建工具', ['自建工具', '查端口占用', '只在本机，所有项目可用'])
+  if (await p.getByText('项目的工具', { exact: true }).count()) errors.push('MCP 页：不该列项目的工具')
+  const globalRow = (name) => p.locator('[role="button"]', { hasText: name }).first()
+  await globalRow('查端口占用').getByRole('switch').click()
+  await check(p, 'MCP页-停用', ['已停用，Agent 不会再用到它'])
+  if (await p.getByRole('dialog').count()) errors.push('MCP 页：点开关不该打开编辑抽屉')
+  await p.getByRole('button', { name: '新建工具' }).click()
+  const make = p.getByRole('dialog')
+  await make.getByLabel('中文名').fill('清缓存')
+  await make.getByLabel(/^id/).fill('clean-cache')
+  await make.getByRole('radio', { name: '运行和参数' }).click()
+  await make.getByLabel(/^命令模板/).fill('echo clean')
+  await make.getByRole('radio', { name: '试运行' }).click()
+  await check(p, 'MCP页-新建', ['新建工具 · 全局', '在哪个项目里试'])
+  await make.getByRole('button', { name: '保存', exact: true }).click()
+  await check(p, 'MCP页-新建后', ['已新建，从下一轮对话起 Agent 能用它', 'clean-cache'])
+  await globalRow('清缓存').click({ button: 'right' })
+  await p.getByRole('menuitem', { name: '删除' }).click()
+  await check(p, 'MCP页-删除', ['删除「清缓存」？', '没有回收站'])
+  await p.getByRole('button', { name: '删除', exact: true }).click()
+  await p
+    .getByText('clean-cache', { exact: true })
+    .waitFor({ state: 'detached', timeout: 5000 })
+    .catch(() => errors.push('MCP 页：删掉后还在列表里'))
+
+  // 「/」菜单：自建工具一组；停用的不列
   await p.goto(base)
   await settle(p)
   await p.locator('#task-prompt').click()
   await p.keyboard.type('/tool')
   await check(p, '工具-斜杠菜单', ['自建工具', 'tool:export-tables'])
+  if (await p.getByText('查端口占用', { exact: false }).count()) errors.push('工具：停用的全局工具不该在「/」菜单里')
   await p.keyboard.press('Escape')
   await p.locator('#task-prompt').press('Control+a')
   await p.keyboard.press('Backspace')

@@ -23,8 +23,6 @@ const G = {
   app: '操控软件',
   old: '只认调用的旧工具',
 }
-/** 只认调用、不再列出的旧工具的组名（目录里不显示它们） */
-export const OLD_GROUP = G.old
 
 export const PANEL_TOOL_GUIDE: Record<PanelToolName, PanelGuide> = {
   // ---- 分派与协作 ----
@@ -298,7 +296,8 @@ export const PANEL_TOOL_GUIDE: Record<PanelToolName, PanelGuide> = {
   },
   vcs_status: {
     title: '版本管理状态',
-    summary: '一次列出这个对话改过和打开着的文件：加减行数、和库里最新比落没落后、别人是不是也开着、是不是二进制。',
+    summary:
+      '一次列出这个对话改过和打开着的文件：加减行数、和库里最新比落没落后、P4 里还要不要先 resolve、别人是不是也开着、是不是二进制。',
     useWhen:
       '提交、分 changelist、收尾交接前，或要确认改动有没有和别人冲突时先调一次，代替逐个 p4 opened / fstat / diff、git status / diff',
     avoidWhen: '要看某个文件改了什么内容直接用 git diff / p4 diff；分 changelist 用 p4_split_changelists',

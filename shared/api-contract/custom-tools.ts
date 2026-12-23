@@ -1,5 +1,5 @@
 /**
- * 自建工具（ADR 0082）的接口契约：管理页列出、保存、删除、复制到另一个范围、试运行。
+ * 自建工具（ADR 0082）的接口契约：管理页列出、保存、停用、删除、复制到另一个范围、试运行。
  * Agent 那边走面板工具 custom_tool，不走这些接口
  */
 import { z } from 'zod'
@@ -62,6 +62,13 @@ export const customToolsContract = {
     method: 'DELETE',
     path: '/custom-tools/:scope/:id',
     res: z.object({ ok: z.boolean(), info: z.string().default('') }),
+  }),
+  /** 停用、重新启用：只有全局工具有（项目工具是团队共用的文件） */
+  setOff: endpoint({
+    method: 'PATCH',
+    path: '/custom-tools/global/:id',
+    body: z.object({ off: z.boolean() }),
+    res: ToolSaved,
   }),
   /** 复制到另一个范围（move 时删掉原来的） */
   copy: endpoint({

@@ -58,6 +58,10 @@ export const UI_SHARD_COVERS = {
   ],
   '02b-subagent': [
     'web/src/components/tasks/TaskView.tsx',
+    // 子对话自己那一页的标题栏图标，和右边「状态」同一份判断
+    'web/src/components/session/state-icon.tsx',
+    'web/src/components/session/StatusCard.tsx',
+    'web/src/components/tasks/ConversationTabs.tsx',
     // 从 TaskView.tsx 拆出去的栏宽、子对话列表、已读在场、摘要节流、导出：跟着 TaskView 跑同样的分片
     'web/src/components/tasks/task-view-pane.ts',
     'web/src/components/tasks/task-view-children.ts',
@@ -268,7 +272,11 @@ export const UI_SHARD_COVERS = {
     'shared/api-contract/agent-tools.ts',
   ],
   // 自建工具（ADR 0082、0086）：「技能与 MCP → 工具」页签、编辑抽屉（含用途页）、保存弹窗
-  '07b-custom-tools': ['web/src/components/projects/caps/tools/', 'web/src/components/tasks/CustomToolSaveCard.tsx'],
+  '07b-custom-tools': [
+    'web/src/components/projects/caps/tools/',
+    'web/src/components/tasks/CustomToolSaveCard.tsx',
+    'web/src/pages/McpPage.tsx',
+  ],
   // 设置「MCP」：总览、检查 Agent 能拿到什么、面板自带服务的工具列表、你装的 MCP（ADR 0064）
   '05b-mcp': [
     'web/src/components/settings/mcp/',
@@ -377,6 +385,7 @@ export const UI_SHARD_COVERS = {
   '16-tools': [
     'web/src/pages/ToolsPage.tsx',
     'web/src/components/tools/registry.tsx',
+    'server/tools/registry.ts',
     'web/src/components/tools/frame/',
     'web/src/components/tools/gh-download/',
     'web/src/components/ui/split-pane.tsx',

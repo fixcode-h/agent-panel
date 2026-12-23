@@ -12,10 +12,12 @@ import path from 'node:path'
 import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
 import { markWrapUp } from '../../shared/plan/index.ts'
+import { settleMerged } from '../../shared/tasks/settle.ts'
 import { isolated } from './helpers.ts'
 import type { TasksScope } from './scope.ts'
 import { currentTask, freshTask, readTask } from './read.ts'
-import { branchStatus } from './branch-status.ts'
+import { branchStatus, noteMerged } from './branch-status.ts'
+import { alignParentPlan } from './merge/report.ts'
 
 /**
  * 对话的工作目录和独立分支：取目录、列出 / 合并 / 丢弃独立分支、删除对话时清理分支。
@@ -75,6 +77,7 @@ export function registerWorktreeRoutes(s: TasksScope) {
                 return null
               })
             : null
+        if (st?.merged && (await noteMerged(s, x.id))) await alignParentPlan(s, x)
         // 查的时候刚好被回收了：按现在的记录说
         if (st === undefined) wt = (await readTask(s, x.id))?.worktree ?? wt
         return {
@@ -150,10 +153,13 @@ export function registerWorktreeRoutes(s: TasksScope) {
         true,
       )
       log.info('task', '合并了独立分支', { task: id, branch: wt.branch, into, overlap })
+      // 合并等了好几步 git：取现在的那份再改，合的时候用户说的话、改的名不丢
+      const base = (await readTask(s, id)) ?? tk
+      // 计划里「合回」那一步办完了；面板重启、页面切走时停下、只剩合回的，按做完算
+      markWrapUp(base, 'merge', 'done', `已合回「${into}」`)
+      settleMerged(base)
       // 同一个文件两边都改过时，git 可能自动合上、不报冲突：在对话里留一条，用户才知道要核对内容
       if (overlap.length) {
-        // 合并等了好几步 git：取现在的那份再加，合的时候用户说的话、改的名不丢
-        const base = (await readTask(s, id)) ?? tk
         const note =
           t(
             '这次合并里两边都改了这些文件：{list}。git 已经自动合并，但必须逐文件核对有没有盖掉对方的改动，把核对结论写进合并结论（对方为什么这么改见下面的提交记录）。',
@@ -168,11 +174,13 @@ export function registerWorktreeRoutes(s: TasksScope) {
           tools: [],
           at: new Date().toISOString(),
         })
-        const entry = s.live.get(id)
-        if (entry) entry.rev++
-        // 这条提醒是合并后马上要看的：不走 400ms 的消息写盘节流，否则紧接着的刷新（和 e2e）读不到它
-        await s.store.update(id, base, { now: true })
       }
+      const entry = s.live.get(id)
+      if (entry) entry.rev++
+      // 没有提醒也写一次：更新时间变了，父对话的子对话列表才不再用合并之前那份 git 结果写「未完成」（children-routes.ts）。
+      // 提醒是合并后马上要看的：不走 400ms 的消息写盘节流，否则紧接着的刷新（和 e2e）读不到它
+      await s.store.update(id, base, { now: true })
+      await alignParentPlan(s, base)
       return c.json({ task: await currentTask(s, id), into, overlap, sides })
     } catch (e) {
       return c.json({ error: (e as Error).message, conflict: !!(e as { conflict?: boolean }).conflict }, 409)

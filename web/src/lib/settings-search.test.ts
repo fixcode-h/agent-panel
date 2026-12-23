@@ -63,4 +63,6 @@ test('设置搜索：说明里命中的词离开头太远时从它前面截', ()
 
 test('设置搜索：文案里的变量知道的填值，不知道的写省略号', () => {
   assert.equal(fillVars('{cli} 的模型，最多 {n} 次', { cli: 'Codex' }), 'Codex 的模型，最多 … 次')
+  // 英文按数量选词的写法：没有运行时的数，按复数写
+  assert.equal(fillVars('up to {n} {n|file|files}', {}), 'up to … files')
 })

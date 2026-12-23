@@ -1,13 +1,15 @@
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import path from 'node:path'
 import type { HookFacts } from '../../shared/hooks/index.ts'
 import { p4Runner, type P4Run } from '../p4-split.ts'
 import { detectVcs } from '../vcs/detect.ts'
-import { p4Open, p4WritePlan } from '../vcs/p4-plan.ts'
+import { fileKey, p4Open, p4WritePlan } from '../vcs/p4-plan.ts'
 import { vcsDown } from '../vcs/run.ts'
 import { editTargets } from './guards-edit.ts'
+import { goneNote, mayGo, recordGone, type MayGo } from './p4-gone.ts'
 import { p4ConflictLines, p4Reshuffles, shellWriteTargets } from './shell-write-targets.ts'
 import { taskMap } from '../runtime/task-state.ts'
+import { keptTurnId } from '../turn/keep/ledger.ts'
 import { saveBaseline } from '../vcs/baseline.ts'
 
 /**
@@ -17,17 +19,30 @@ import { saveBaseline } from '../vcs/baseline.ts'
  * 文件可写（allwrite 的 client、手动去掉过只读）时就悄悄改了，改动不在任何 changelist 里，提交时漏掉（用户 2026-11-23 报）。
  * 签出规则在 server/vcs/p4-plan.ts（UE 保存资源、表格保存用同一份）。必须照做的规则交给面板执行（docs/lessons/plan.md）：已经在当前 client 某个 pending 里的文件不动，留在原 changelist。
  * 标了删除还没提交、又写出来的文件改记成对它的改动（p4Open 里做），并告诉模型：不管的话提交时新内容会丢（2026-12-23）。
+ * 删掉、改名的写完后登记成 p4 delete / p4 move（./p4-gone.ts）。
  * 不管远端有没有更新、不 sync（用户 2026-11-23 定）；只有二进制资源（没法合并）本地版本落后时拦一次，让 Agent 先问用户要不要只更新这个文件
  */
 export interface P4AutoOpen {
   /** 工具前：签出要改的已有文件。deny 是拦下的原因（落后的二进制资源），context 是要补给模型的一句话 */
   before: (facts: HookFacts) => Promise<{ deny?: string; context?: string }>
-  /** 工具后：工具前还不在库里的文件现在写出来了，p4 add */
+  /** 工具后：工具前还不在库里的文件现在写出来了，p4 add；删掉、改名的登记进去 */
   after: (facts: HookFacts) => Promise<string>
+  /**
+   * 工具前刚问过的这个文件，在面板动它之前在 P4 里是什么样（每轮留底撤销时照着还原，server/turn/keep/）：
+   * edit 是刚替它签出的，add 是不在库里、写完要加进去的，open 是本来就打开着。只回一次，之后再问都是 open。
+   * 命令删掉、改名的工具后才问得到
+   */
+  was: (abs: string) => 'edit' | 'add' | 'open' | undefined
+  /** 登记删除、改名之前它打开在哪个编号的 changelist 里；default、没打开着的是 undefined */
+  change: (abs: string) => string | undefined
 }
 
 // 运行时（task-state 登记，对话删掉时跟着清）：每个对话问过「要不要先更新」的资源，同一个文件只拦一次；重启后最多再问一次
 const asked = taskMap<Set<string>>('hooks.p4-open 问过要不要更新的资源')
+
+// 运行时（task-state 登记，对话删掉时跟着清）：替每个对话登记过删除、改名的老位置（键是 fileKey）。后来命令又在那里写出文件的要改记成改动，
+// 不然提交时库里的文件照样被删、新内容只留在本机；重启后只剩改文件工具写的认得出（写之前会问 P4）
+const goneBy = taskMap<Map<string, string>>('hooks.p4-open 登记过删除的文件')
 
 /** 对话执行目录里的一份（钩子分发用）：服务器刚超时过就不让每次改文件都等满（server/vcs/stall.ts） */
 export async function p4AutoOpenIn(cwd: string, taskId: string, baseline: boolean) {
@@ -36,18 +51,28 @@ export async function p4AutoOpenIn(cwd: string, taskId: string, baseline: boolea
 
 /** baseline：改不在库里的已有文件前先留底（内置钩子 baseline-outside-vcs 开着时，server/vcs/baseline.ts） */
 export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = false): P4AutoOpen {
-  const win = process.platform === 'win32'
-  const key = (p: string) => {
-    const s = path.resolve(p).replace(/\\/g, '/')
-    return win ? s.toLowerCase() : s
-  }
+  const key = fileKey
   const rel = (f: string) => path.relative(cwd, f).replace(/\\/g, '/')
-  // 这次 CLI 调用里已经确认打开过的文件：再改同一个文件不再问 P4
+  // 这一轮里已经确认打开过的文件：再改同一个文件不再问 P4
   const opened = new Set<string>()
+  let turn = keptTurnId(taskId)
+  /**
+   * 还开着：换了一轮、文件又成了只读的都要重新问。对话页开着时几轮共用一个 CLI 进程（钩子也是同一份），
+   * 中间用户撤销了改动、在 P4V 里提交或还原过的话签出已经收回，还当它开着就会写不进去
+   */
+  const stillOpen = (f: string) => {
+    if (!opened.has(key(f))) return false
+    const st = statSync(f, { throwIfNoEntry: false })
+    return !st || !!(st.mode & 0o200)
+  }
   // 工具前还不在库里（新文件、库里已删除、没进过库）的文件：工具后存在了就 add
   const toAdd = new Map<string, string>()
   // 其中在 P4 里标着删除的：add 时会改记成改动，要告诉模型
   const dropped = new Set<string>()
+  const states = new Map<string, 'edit' | 'add' | 'open'>()
+  const changes = new Map<string, string>()
+  // 每次调用可能删掉、改名的文件：工具前记下，工具后看磁盘
+  const going = new Map<string, MayGo>()
 
   /** 这次要改的、在项目目录里的文件（绝对路径）；项目外的（项目外文档根、系统临时目录）和项目的 .tmp/ 不管 */
   const targets = (facts: HookFacts) => {
@@ -68,7 +93,15 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
   }
 
   const before = async (facts: HookFacts): Promise<{ deny?: string; context?: string }> => {
-    const files = targets(facts).filter((f) => !opened.has(key(f)) && !toAdd.has(key(f)))
+    if (turn !== keptTurnId(taskId)) {
+      turn = keptTurnId(taskId)
+      opened.clear()
+      changes.clear()
+    }
+    const all = targets(facts)
+    const may = await mayGo(cwd, facts, all)
+    if (may) going.set(facts.tool?.id ?? '', may)
+    const files = all.filter((f) => !stillOpen(f) && !toAdd.has(key(f)))
     if (!files.length) return {}
     const plan = await p4WritePlan(run, files)
     if (plan.error)
@@ -80,6 +113,8 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
     for (const f of plan.dropped ?? []) dropped.add(key(f))
     for (const f of plan.opened) opened.add(key(f))
     for (const f of plan.add) toAdd.set(key(f), f)
+    for (const f of [...plan.opened, ...(plan.dropped ?? [])]) states.set(key(f), 'open')
+    for (const f of plan.add) if (!dropped.has(key(f))) states.set(key(f), 'add')
     // 不在库里但已经存在的文件（没进过 P4 的文档、配置）：没有 have 版本可比，改前留底给评审出差异
     const loose = baseline ? plan.add.filter((f) => existsSync(f)) : []
     if (loose.length) await saveBaseline(taskId, loose).catch(() => {})
@@ -102,6 +137,7 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
       }
     for (const f of plan.edit) opened.add(key(f))
     const back = plan.edit.filter((f) => dropped.delete(key(f)))
+    for (const f of plan.edit) states.set(key(f), back.includes(f) ? 'open' : 'edit')
     const fresh = plan.edit.filter((f) => !back.includes(f))
     return {
       context: [
@@ -129,6 +165,7 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
       asked.set(taskId, mine)
       note = `【面板】P4 说这些文件本地不是最新或别人也打开着：${lines.join('；')}。如果是没法合并的资源（表格、UE 资源、图片），先别改，问用户是先只 sync 这几个文件、等别人提交，还是直接改。`
     }
+    note = [note, await settleGone(facts)].filter(Boolean).join('\n')
     const files = targets(facts)
       .map((f) => toAdd.get(key(f)))
       .filter((f): f is string => !!f && existsSync(f))
@@ -147,7 +184,53 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
     return [note, back.length && revived(back)].filter(Boolean).join('\n')
   }
 
-  return { before, after }
+  /** 磁盘上没了的、改了名的登记进 P4；登记过删除、又被命令写出来的改记成改动。返回要补给模型的话 */
+  const settleGone = async (facts: HookFacts) => {
+    const id = facts.tool?.id ?? ''
+    const may = going.get(id)
+    going.delete(id)
+    const r = may && (await recordGone(run, cwd, may))
+    const mine = goneBy.get(taskId) ?? new Map<string, string>()
+    for (const { file, action, change } of r?.was ?? []) {
+      states.set(key(file), action ? 'open' : 'edit')
+      if (/^\d+$/.test(change) && action) changes.set(key(file), change)
+    }
+    for (const f of [...(r?.deleted ?? []), ...(r?.moved.map((m) => m.from) ?? [])]) {
+      opened.delete(key(f))
+      mine.set(key(f), f)
+    }
+    for (const { to } of r?.moved ?? []) {
+      if (!states.has(key(to))) states.set(key(to), 'add')
+      opened.add(key(to))
+      toAdd.delete(key(to))
+      mine.delete(key(to))
+    }
+    if (mine.size) goneBy.set(taskId, mine)
+    // 改文件工具这次写的由 after 照 toAdd 处理，这里只管命令写出来的
+    const named = new Set(targets(facts).map(key))
+    const written = [...mine.values()].filter((f) => existsSync(f))
+    for (const f of written) mine.delete(key(f))
+    const again = written.filter((f) => !(named.has(key(f)) && toAdd.has(key(f))))
+    const back = again.length ? ((await p4WritePlan(run, again)).dropped ?? []) : []
+    const bad = await p4Open(run, 'add', back)
+    return [
+      r && goneNote(r, rel),
+      back.length &&
+        (bad
+          ? `【面板】${back.map(rel).join('、')} 在 P4 里标着删除，又有了新内容，没能改记成改动（${said('add', bad)}）：不处理的话提交时库里的文件会被删掉，告诉用户。`
+          : revived(back)),
+    ]
+      .filter(Boolean)
+      .join('\n')
+  }
+
+  const was = (abs: string) => {
+    const st = states.get(key(abs))
+    if (st) states.set(key(abs), 'open')
+    return st
+  }
+
+  return { before, after, was, change: (abs) => changes.get(key(abs)) }
 }
 
 /** 失败原因前面写明是哪条命令；统一入口给的（超时、起不来）自己已经带了 */

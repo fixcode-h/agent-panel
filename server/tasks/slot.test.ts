@@ -39,7 +39,7 @@ test('执行中别处改了几个字段：这一轮落盘不会盖回去', async
   const r = await rig()
   const { value: entry } = r.reserve(await get(r))
   entry.task.status = 'running'
-  await r.store.updateMeta(r.id, { pinned: true, title: '用户改名' })
+  await r.store.edit(r.id, { pinned: true, title: '用户改名' })
   entry.task.messages.push(msg('a1', 'agent'))
   await r.store.update(r.id, entry.task)
   for (const x of [entry.task, await get(r), await reread(r)]) {
@@ -123,7 +123,7 @@ test('没开起来的一轮：执行中的标记还原，自己加的消息拿�
   Object.assign(tk, { status: 'running', working: true, runStartedAt: '2026-01-02T00:00:00.000Z' })
   // 等的时候别处记进来一条，还改了名
   tk.messages.push(msg('other', 'system'))
-  await r.store.updateMeta(r.id, { title: '用户改名' })
+  await r.store.edit(r.id, { title: '用户改名' })
   undoRun()
   undoTurn(['mine'])
   assert.deepEqual(

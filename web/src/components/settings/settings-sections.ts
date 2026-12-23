@@ -30,6 +30,9 @@ import {
 } from 'lucide-react'
 import type { CliDefinition } from '@shared/clis'
 import { t } from '@shared/i18n'
+import { usesHostModule } from '@shared/plugins/host-modules-check'
+import type { PluginManifest } from '@shared/plugins/types'
+import type { SaveStatus } from '@/lib/useAutosave'
 import * as pp from '@/plugins/PluginParamsNav'
 
 /** 设置弹窗左栏的一页（从 pages/SettingsPage.tsx 挪出：左栏、二级列表和搜索都按它走） */
@@ -43,6 +46,50 @@ export interface Section {
   /** 旧名或常用叫法（中文原文）：设置搜索按它也能命中这一页，改名后搜旧名不落空 */
   aliases?: string[]
 }
+
+/**
+ * 只有插件用得到的页（id → 它背后的开放模块）：有开着的插件声明要用其中任一个才列出来，没有就不占位置。
+ * 数据不动（风格库照旧在 styles.json），装上要用的插件就又看得到。以后有同类的页在这里加一行
+ */
+export const PLUGIN_ONLY: Record<string, string[]> = {
+  styles: [
+    'server/styles',
+    'shared/styles',
+    'shared/style-types',
+    'web/src/components/ui/style-picker',
+    'web/src/components/ui/style-thumb',
+  ],
+}
+/** 这一页现在要不要列出来 */
+export function sectionShown(
+  id: string,
+  plugins: { enabled: boolean; manifest: Pick<PluginManifest, 'hostModules'> }[],
+) {
+  const modules = PLUGIN_ONLY[id]
+  return !modules || plugins.some((r) => r.enabled && usesHostModule(r.manifest, modules))
+}
+
+/** 改动交给设置页一起自动保存的页（SettingsContent 里拿到草稿和 setter 的那几页）；各个 CLI 的页也是 */
+const AUTOSAVED = new Set([
+  'general',
+  'shortcuts',
+  'fonts',
+  'markdown',
+  'components',
+  'motion',
+  'models',
+  'apis',
+  'grants',
+  'network',
+  'usage',
+  'update',
+])
+/**
+ * 右上角要不要写保存状态。插件参数、关于我、说明与技能这些页自己存（有的要点「保存」才生效），
+ * 那里闲着时写「已自动保存」会让人以为没点保存也存上了；存着、没存上照样显示：刚在别的页改完就切过来时也要看得到
+ */
+export const showsSaveStatus = (s: Pick<Section, 'id' | 'cli'>, status: SaveStatus, invalid: boolean) =>
+  invalid || (status !== 'idle' && status !== 'saved') || !!s.cli || AUTOSAVED.has(s.id)
 
 // 左栏按分组列出，组内顺序就是这里的顺序。
 // 2026-11-15 重新分组（用户觉得名称和分类不合理）：外观三页单独成组，记忆、经验、教训归到「记忆与经验」；
@@ -66,7 +113,7 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   { id: 'mounts', label: t('挂载到 Agent'), icon: Link2, aliases: ['挂载', '桌面版 Codex', '共用技能'] },
   { id: 'apis', label: t('API 配置'), icon: KeyRound },
   ...clis.map((c) => ({ id: `cli:${c.id}`, label: c.name, cli: c })),
-  { id: 'hooks', label: t('钩子'), icon: Webhook, group: t('Agent 与 AI') },
+  { id: 'hooks', label: t('钩子'), icon: Webhook, group: t('Agent 与 AI'), aliases: ['计划 Webhook'] },
   // 所有授权卡按类型给不给「本对话不再询问」（shared/grants/kinds.ts）
   {
     id: 'grants',
@@ -84,7 +131,7 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
     label: t('Agent 工具'),
     icon: Wrench,
     group: t('Agent 与 AI'),
-    aliases: ['技能', '技能推送', '调用记录', '工具路由'],
+    aliases: ['技能', '技能推送', '调用记录', '工具路由', '记录工具调用', '网关'],
   },
   { id: 'chat-memory', label: t('关于我'), icon: Brain, group: t('记忆与经验'), aliases: ['关于我与记忆', '记忆'] },
   // 「知识」：教训、经验两个页签（KnowledgeSettingsSection），和项目设置的「知识」同一个页签条

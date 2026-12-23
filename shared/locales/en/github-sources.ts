@@ -58,8 +58,6 @@ export const EN_GITHUB_SOURCES: Record<string, string> = {
   官方: 'Official',
   '开了「用国内镜像」的功能先从镜像站取，取不到再回官方站；没开的只从官方站取。':
     'Features with "Use mirrors in China" turned on download from the mirror first and fall back to the official site; the others only use the official site.',
-  '语音输入的识别库、UE 插件的文字识别（OCR）': 'Speech input runtime, OCR in the UE plugin',
-  '语音输入、本机生图的模型': 'Models for speech input and local image generation',
-  '本机生图的 Python 依赖': 'Python dependencies for local image generation',
+  'UE 插件的文字识别（OCR）': 'OCR in the UE plugin',
   '视频插件的 FFmpeg': 'FFmpeg for the video plugin',
 }

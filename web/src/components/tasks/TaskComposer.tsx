@@ -192,6 +192,7 @@ export function TaskComposer({
     const text = files.prepare(prompt)
     if (text === null) return
     setBusy(true)
+    slash.sent(forSend(text))
     try {
       onCreated(
         await api.sendMessage(id, forSend(text, files.attachments.length ? ATTACHMENT_PROMPT : ''), files.attachments),
@@ -211,6 +212,7 @@ export function TaskComposer({
     const text = files.prepare(prompt)
     if (text === null) return
     setBusy(true)
+    slash.sent(forSend(text))
     try {
       if (project) local.set('last-project', project.id)
       // 引入了工作流（行内的工作流卡片）：第一条要求点名它，由这个父对话启动（ADR 0044）

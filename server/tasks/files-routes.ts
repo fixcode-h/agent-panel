@@ -1,6 +1,6 @@
 import { type Context } from 'hono'
-import { gitFileDiff, gitNumstat, spansFileDiff } from '../exec/git.ts'
-import { parseScope, scopeChanges } from '../../shared/conv-changes.ts'
+import { gitFileDiff, gitNumstat } from '../exec/git.ts'
+import { convChanges, parseScope, scopeChanges } from '../../shared/conv-changes.ts'
 import { uploadFileOf } from '../uploads.ts'
 import {
   listDir,
@@ -18,11 +18,13 @@ import { getSettings } from '../settings.ts'
 import path from 'node:path'
 import { sessionInfo } from '../session-bar.ts'
 import { t } from '../../shared/i18n.ts'
+import { unkeptWhy } from '../../shared/turn/unkept.ts'
 import type { TasksScope } from './scope.ts'
 import { currentTask } from './read.ts'
 import { z } from 'zod'
 import { turnOutputsContract } from '../../shared/api-contract/turn-outputs.ts'
 import { turnOutputs } from '../turn/outputs.ts'
+import { spansFileDiff } from '../turn/spans.ts'
 
 /**
  * 要改的文件相对任务目录的路径：Agent 输出里常写绝对路径，落在任务目录里面的换成相对路径交给 writeInDir
@@ -52,11 +54,19 @@ export function registerFileRoutes(s: TasksScope) {
       const diff = await gitFileDiff(dir, tk.baseRef, file)
       return c.json({ path: file, dir, diff, git: true, before: file in tk.baseline })
     }
+    // 不是 git，但每一轮都有留底（ADR 0112）：按各轮的留底拼，还能单独撤销。正在回复的那一轮还没收，照旧看工具给的改动
+    const ch = convChanges(tk.messages)
+    const why = ch.unkept.find((x) => x.path === file)?.why
+    if (!tk.imported && dir && !tk.working && !why && ch.turns.length && ch.files.some((x) => x.path === file)) {
+      const diff = await spansFileDiff(dir, ch.spans, file).catch(() => '')
+      if (diff) return c.json({ path: file, dir, diff, git: false, before: false, kept: true })
+    }
     const patches = tk.messages
       .flatMap((m) => m.tools)
       .filter((x) => x.kind === 'edit' && x.label === file && x.input)
       .map((x) => x.input!)
-    return c.json({ path: file, dir, diff: patches.join('\n'), git: false, before: false })
+    const note = why && { note: unkeptWhy(why) }
+    return c.json({ path: file, dir, diff: patches.join('\n'), git: false, before: false, ...note })
   })
 
   // 一轮改动里一个文件的差异（总结下面的改动卡片点开文件）：只看这一轮自己的改动

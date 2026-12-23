@@ -8,8 +8,8 @@ import { Switch } from '@/components/ui/switch'
 type Kind = ToolRole['kind'] | ''
 
 /**
- * 编辑抽屉的「用途」页（ADR 0086）：工具在能力路由里管什么——校验（改完对得上的文件面板自己跑、只推报错）、
- * 编译（UE 编译命令改用它），以及它能顶替哪些程序（Agent 自己跑 luac 时改道到这里）。不选就是普通工具
+ * 编辑抽屉的「用途」页（ADR 0086）：校验（改完对得上的文件面板自己跑、只推报错）、编译（项目自己的编译脚本），
+ * 以及它能顶替哪些程序（Agent 自己跑 luac 时提醒它改用这个）。不选就是普通工具
  */
 export function RoleTab({ d, set }: { d: CustomTool; set: (role: CustomTool['role']) => void }) {
   const r = d.role
@@ -17,7 +17,7 @@ export function RoleTab({ d, set }: { d: CustomTool; set: (role: CustomTool['rol
   const pathParams = d.params.filter((p) => p.type === 'path' || p.type === 'string')
   return (
     <div className="flex flex-col gap-3">
-      <Field label={t('用途')} hint={t('校验和编译会接进工具路由：面板按它自动检查、改道')}>
+      <Field label={t('用途')} hint={t('选了校验，Agent 改完文件后面板自己跑它')}>
         <Select
           value={r?.kind ?? ''}
           onChange={(e) => {
@@ -31,7 +31,7 @@ export function RoleTab({ d, set }: { d: CustomTool; set: (role: CustomTool['rol
           options={[
             { value: '', label: t('普通工具（由 Agent 自己调）') },
             { value: 'verify', label: t('校验：改完对得上的文件后面板自己跑') },
-            { value: 'build', label: t('编译：Agent 自己拼编译命令时改用它') },
+            { value: 'build', label: t('编译：项目自己的编译脚本') },
           ]}
         />
       </Field>
@@ -73,7 +73,7 @@ export function RoleTab({ d, set }: { d: CustomTool; set: (role: CustomTool['rol
         </>
       )}
       {r && (
-        <Field label={t('顶替的程序')} hint={t('Agent 自己跑这些程序时，改道模式下改走这个工具；只写程序名，如 luac')}>
+        <Field label={t('顶替的程序')} hint={t('Agent 自己跑这些程序时，提醒它改用这个工具；只写程序名，如 luac')}>
           <ChipListInput
             value={r.replaces}
             onChange={(v) => patch({ replaces: v.map((x) => x.trim().toLowerCase()) })}

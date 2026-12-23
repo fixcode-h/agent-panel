@@ -5,6 +5,7 @@ import { useData } from '@/lib/data'
 import { useModelCatalog } from '@/lib/model-catalog'
 import { Modal } from '@/components/ui/modal'
 import * as pp from '@/plugins/PluginParamsNav'
+import { usePlugins } from '@/plugins/registry'
 import { McpNav, mcpPage, useMcpPages } from '@/components/settings/mcp/McpNav'
 import { SaveIndicator } from '@/components/layout/Detail'
 import { StylesSettings } from '@/components/settings/StylesSettings'
@@ -17,7 +18,6 @@ import { UiStateSection } from '@/components/settings/UiStateSection'
 import { ShortcutsSection } from '@/components/settings/ShortcutsSection'
 import { ProjectCategoryList } from '@/components/projects/ProjectCategoryList'
 import { DialogCloseButton } from '@/components/ui/dialog-nav'
-import { deployedUpdateHint, useSkillUpdates } from '@/lib/skill-updates'
 import { PageTabsSlot, SectionToc, setSectionScroll } from '@/components/settings/section-nav'
 import { SettingsSearchResults } from '@/components/settings/SettingsSearch'
 import { CliSection } from '@/components/settings/CliSection'
@@ -25,7 +25,14 @@ import { GeneralSection } from '@/components/settings/GeneralSection'
 import { DefaultAgentSection } from '@/components/settings/DefaultAgentSection'
 import { SummarySettingsSection } from '@/components/settings/SummarySettingsSection'
 import { AgentSubNav, SettingsMainNav } from '@/components/settings/SettingsNav'
-import { cliPage, sectionOf, sectionsFor, type Section } from '@/components/settings/settings-sections'
+import {
+  cliPage,
+  sectionOf,
+  sectionShown,
+  sectionsFor,
+  showsSaveStatus,
+  type Section,
+} from '@/components/settings/settings-sections'
 import { generalChecks, type GeneralChecks, type GeneralDraft } from '@/components/settings/general-draft'
 import type { SettingsForm } from '@/components/settings/settings-value'
 import { useSettingsForm, type SetPart } from '@/components/settings/use-settings-form'
@@ -84,7 +91,8 @@ function SettingsBody({
   const cli = useCliDrafts({ draft, setDraft, clis, refreshClis })
   const pluginPages = pp.usePluginParamPages()
   const mcpPages = useMcpPages()
-  const SECTIONS = sectionsFor(cli.ordered, pluginPages, mcpPages)
+  const { rows: plugins } = usePlugins()
+  const SECTIONS = sectionsFor(cli.ordered, pluginPages, mcpPages).filter((s) => sectionShown(s.id, plugins))
   const catalogInfo = useModelCatalog()
 
   const checks = generalChecks(general)
@@ -92,8 +100,6 @@ function SettingsBody({
   const cur = SECTIONS.find((s) => s.id === sectionOf(section)) ?? SECTIONS[0]
   const inCli = cliPage(cur)
   const inPlugin = pp.pluginParamsPage(cur.id)
-  // 「部署」那份和这一版不同时，左栏的「Agent」和二级列表的「部署」都亮点（侧栏「设置」读同一份派生值）
-  const deployDot = deployedUpdateHint(useSkillUpdates())
   const search = useSettingsSearch({ sections: SECTIONS, defCli: cli.defCli, onSection })
   const { searching, hits } = search
   const ctx: SectionCtx = {
@@ -118,15 +124,12 @@ function SettingsBody({
         inPlugin={inPlugin}
         search={search}
         pluginPages={pluginPages}
-        deployDot={deployDot}
         onSection={onSection}
       />
 
       {/* 二级列表和内容：窗口不够宽时上下排，内容不被两列导航挤窄（分界见 SubNav） */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col min-[1200px]:flex-row">
-        {inCli && !searching && (
-          <AgentSubNav sections={SECTIONS} cur={cur} cli={cli} deployDot={deployDot} onSection={onSection} />
-        )}
+        {inCli && !searching && <AgentSubNav sections={SECTIONS} cur={cur} cli={cli} onSection={onSection} />}
 
         {inPlugin && !searching && <pp.PluginParamsNav pages={pluginPages} current={cur.id} onSection={onSection} />}
 
@@ -142,10 +145,12 @@ function SettingsBody({
                 </span>
               )}
             </h2>
-            <SaveIndicator
-              {...status}
-              invalid={checks.stepTimeoutMinutes.ok ? undefined : t('超时时间需要是 0 到 1440 的整数')}
-            />
+            {showsSaveStatus(cur, status.status, !checks.stepTimeoutMinutes.ok) && (
+              <SaveIndicator
+                {...status}
+                invalid={checks.stepTimeoutMinutes.ok ? undefined : t('超时时间需要是 0 到 1440 的整数')}
+              />
+            )}
             <DialogCloseButton label={t('关闭设置')} />
           </header>
           {/* 页面自己的一级页签先排（PageTabs 渲染进这个槽），再是本页小节导航（见 section-nav.tsx） */}

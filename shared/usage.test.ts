@@ -11,6 +11,7 @@ import {
   sumBuckets,
   usageLabel,
   usagePeriod,
+  usageReport,
   usageSamples,
   UsageQuery,
   type UsageGrain,
@@ -525,4 +526,59 @@ test('按角色分组：按每轮的角色归桶，轮次没记时取对话的�
   assert.equal(byRole.buckets[0].tasks, 2)
   assert.equal(byRole.total.inputTokens, byTime.total.inputTokens)
   assert.equal(byRole.total.turns, byTime.total.turns)
+  assert.equal(byRole.total.tasks, 3, '换过角色的对话在两行里都有，合计只算一条')
+})
+
+test('按 CLI 分组：近 60 天的对话数、轮数、子任务和节点数，没用过的列 0', () => {
+  const day = (n: number, h = 9) => new Date(2026, 9, 20 - n, h)
+  const step = (startedAt: string, command: string[]) => ({ id: `n${startedAt}`, startedAt, command })
+  const tasks = [
+    // 新记录每轮自己带 CLI：中途从 Pi 换到 Claude Code，各算各的
+    {
+      ...projectTask('a', 'p1', '改造', [
+        { ...turn(day(2), 100, 10), cli: 'pi' },
+        { ...turn(day(1), 40, 4), cli: 'claude' },
+      ]),
+      sessionCli: 'claude',
+    },
+    // 旧记录没有：按对话实际用过的算，不看对话上后来改选的
+    { ...projectTask('b', 'p1', '文档', [turn(day(3), 30, 3)]), sessionCli: 'claude', cli: 'codex' },
+    // 对话用 Claude Code、派出去的子任务用 Pi：子任务单独数，不加轮数和 token。没启动过的节点不算
+    {
+      ...projectTask('c', 'p1', '修复', [turn(day(4), 20, 2)]),
+      sessionCli: 'claude',
+      steps: [
+        step(day(4).toISOString(), ['C:\\tools\\pi.cmd', '--mode', 'rpc']),
+        step('', []),
+        step(day(4).toISOString(), []),
+      ],
+    },
+    // 59 天前还在 60 天里（含今天），60 天前就不在了
+    { ...projectTask('d', '', '早', [turn(day(59), 5, 1), turn(day(60), 7, 1)]), sessionCli: 'codex' },
+    projectTask('e', '', '更早的版本', [turn(day(5), 1, 0)]),
+  ] as unknown as Task[]
+  const clis = [
+    { id: 'claude', command: 'claude' },
+    { id: 'commandcode', command: 'cmdc' },
+    { id: 'pi', command: 'pi' },
+  ]
+  const report = (count: number, groupBy: 'cli' | 'time') =>
+    usageReport(tasks, { grain: 'day', count, groupBy, clis }, now)
+  const r = report(60, 'cli')
+  const row = (key: string) => {
+    const b = r.buckets.find((x) => x.key === key)
+    return b && [b.tasks, b.turns, b.steps ?? 0]
+  }
+  assert.deepEqual(row('claude'), [3, 3, 0])
+  assert.deepEqual(row('pi'), [2, 1, 1], '一条对话自己用过，另一条派出的子任务用过')
+  assert.deepEqual(row('codex'), [1, 1, 0])
+  assert.deepEqual(row(''), [1, 1, 0], '什么都没记下来的归到「没有记录」')
+  assert.deepEqual(row('commandcode'), [0, 0, 0])
+  // 换分组不改合计：子任务和节点不混进轮数
+  const byTime = report(60, 'time')
+  assert.equal(r.total.inputTokens, byTime.total.inputTokens)
+  assert.equal(r.total.turns, byTime.total.turns)
+  assert.equal(r.total.steps, 1)
+  assert.equal(r.total.tasks, 5, '几个 CLI 都用过的对话合计里只算一条，和按对话数出来的一样')
+  assert.equal(byTime.total.steps, undefined)
 })

@@ -1,11 +1,12 @@
 /**
  * 国内镜像（注册表，可统一能力盘点第 11 项，开放给插件）：同一份文件在官方站和国内镜像站的地址对照。
  *
- * 为什么要有：npm、Hugging Face、ffmpeg 这类下载以前各写一份镜像地址（语音、本机生图、UE 的 OCR、视频插件的 ffmpeg），
+ * 为什么要有：npm、ffmpeg 这类下载以前各写一份镜像地址（UE 的 OCR、视频插件的 ffmpeg），
  * 地址写错一处、镜像站换域名都要改好几处。现在地址只在这里，调用方按自己的「用国内镜像」开关取候选地址，
  * 依次试（下载失败换下一个）。GitHub 上的文件另有「GitHub 下载来源」（shared/github-sources），这里只管 GitHub 以外的站。
  *
  * 加一种：在 MIRRORS 里加一项，official / mirror 是同一路径前面的那段；设置 →「网络与代理」会列出来。
+ * 没有功能在用的就删掉，列表是给用户看「会往哪些站发请求」的（Hugging Face、PyPI 随语音输入、本机生图一起没用了，2026-12-23 删）。
  */
 import { t } from '../i18n.ts'
 
@@ -25,21 +26,7 @@ export const MIRRORS = [
     label: 'npm',
     official: 'https://registry.npmjs.org',
     mirror: 'https://registry.npmmirror.com',
-    usedBy: () => t('语音输入的识别库、UE 插件的文字识别（OCR）'),
-  },
-  {
-    id: 'huggingface',
-    label: 'Hugging Face',
-    official: 'https://huggingface.co',
-    mirror: 'https://hf-mirror.com',
-    usedBy: () => t('语音输入、本机生图的模型'),
-  },
-  {
-    id: 'pypi',
-    label: 'PyPI',
-    official: 'https://pypi.org/simple',
-    mirror: 'https://pypi.tuna.tsinghua.edu.cn/simple',
-    usedBy: () => t('本机生图的 Python 依赖'),
+    usedBy: () => t('UE 插件的文字识别（OCR）'),
   },
   {
     // ffmpeg-static 的各平台单文件：官方在 GitHub Release，npmmirror 的二进制镜像同路径

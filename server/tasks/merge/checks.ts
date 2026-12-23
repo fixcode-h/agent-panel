@@ -4,7 +4,9 @@ import { tempLeftovers } from './temp-leftovers.ts'
 import { diagnosisOwed } from '../../../shared/bug/diagnosis.ts'
 import { fixBriefMissing } from '../../../shared/bug/fix-brief.ts'
 import { projectChanges } from '../../exec/file-events.ts'
-import { filesSinceReview, generatedFile } from '../../exec/review-since.ts'
+import { generatedFile, sinceReview } from '../../exec/review-since.ts'
+import { ownFiles } from '../../own-changes.ts'
+import { editedAfterAccept } from './fresh-changes.ts'
 import { type HandoffInput, handoffMissing, handoffTemplate } from '../../../shared/handoff.ts'
 import {
   reviewGate,
@@ -44,8 +46,9 @@ type Bypass = Omit<ReviewOverrideNote, 'at'>
 /**
  * stop：现在谁也收不了（父对话正在合并、在跑测试），和差什么无关；owed 空的就是都齐了。
  * planMoved：计划里的评审步骤跟着门禁变了（退回进行中），没收成也要存盘
+ * edited：父对话收下以后又改了文件，上次验收不再作数，要它再收一次
  */
-export type WrapCheck = { stop: string } | { owed: WrapOwed[]; bypass?: Bypass; planMoved?: boolean }
+export type WrapCheck = { stop: string } | { owed: WrapOwed[]; bypass?: Bypass; planMoved?: boolean; edited?: boolean }
 
 /** 评审这一项的结论：差什么、放行记录；没再改过文件（covered）、又改了哪些（changed）时计划里的评审步骤要跟着变 */
 interface ReviewCheck {
@@ -76,7 +79,8 @@ export async function checkWrapUp(ctx: MergeCtx, tk: Task, own: boolean, input: 
   // 面板临时目录里的文件不算项目改动（以前被钩子拦下的写入也记进了改动清单，见 exec/file-events.ts）
   const dir = await sc.taskDir(tk)
   const files = projectChanges(tk.changes, dir).map((c) => c.path)
-  const review = await reviewCheck(ctx, tk, own, input)
+  const edited = await editedAgain(tk, dir)
+  const review = await reviewCheck(ctx, tk, own, input, edited)
   const owed: WrapOwed[] = []
   const need = (text: string | false | undefined, more?: Omit<WrapOwed, 'text'>) => {
     if (text) owed.push({ text, ...more })
@@ -127,25 +131,37 @@ export async function checkWrapUp(ctx: MergeCtx, tk: Task, own: boolean, input: 
 
   if (owed.length)
     // 评审完又改了：页面上评审那一步跟着退回进行中，不能门禁说还差、计划里却是完成
-    return { owed, planMoved: !!review.changed && reopenReviewStep(tk, review.changed) }
+    return { owed, planMoved: !!review.changed && reopenReviewStep(tk, review.changed), edited }
   if (review.covered) settleReviewSteps(tk, review.covered)
   // 用户的放行只能用一次：别的都齐了、真的要靠它过门禁时才用掉，不然差一份摘要就得请用户再点一次
   if (review.bypass?.by === 'user') gateDeny(tk, REVIEW_GATE, t('评审门禁'), '', review.bypass.blocked)
-  return { owed, bypass: review.bypass }
+  return { owed, bypass: review.bypass, edited }
 }
+
+/** 父对话收下过，那以后又改了文件（没收下过的不算） */
+const editedAgain = async (tk: Task, dir: string) =>
+  !!tk.mergedAt && (editedSince(tk.messages, tk.mergedAt) || (await editedAfterAccept(tk, dir, tk.mergedAt)))
 
 /**
  * 合回前必须先评审：收尾流程是 改完 → 快速检查 → 评审（计划里的独立步骤） → 按意见改 → 完整测试 → submit_merge，
  * 评审就是一次普通的 spawn_agents，结论从它用 submit_verdict 交的里读（见 shared/review/gate.ts）。
  * 要不要再评看上次评审之后改没改过文件，不看计划换没换（报告 B5）
  */
-async function reviewCheck(ctx: MergeCtx, tk: Task, own: boolean, input: WrapInput): Promise<ReviewCheck> {
+async function reviewCheck(
+  ctx: MergeCtx,
+  tk: Task,
+  own: boolean,
+  input: WrapInput,
+  edited: boolean,
+): Promise<ReviewCheck> {
   const { sc } = ctx
   // 改过文件才要评审：独立分支是 begin_edit 要改文件时才开的，开了就算交付代码；
-  // 共用目录看这个对话记下的改动（Git 按差异算，P4 和没有版本管理时按 CLI 报的写文件）。只读排查不用评审
-  if (!own && !tk.changes.length) return {}
+  // 共用目录看这个对话记下的改动（Git 按差异算，P4 和没有版本管理时按 CLI 报的写文件）。只读排查不用评审。
+  // 评过一次的接着往下看：清单里没有命令行改的，只用 sed、脚本改代码的对话，评审之后又改了也要看得出来
+  const idle = !own && !tk.changes.length
+  if (idle && !tk.steps.some((s) => s.snapshot)) return {}
   // 合回过一次、之后没再改文件：上次的验收已经覆盖这些改动，不要求为没改代码的一轮再评审（A5）
-  if (tk.mergedAt && !editedSince(tk.messages, tk.mergedAt)) return { covered: '上次验收之后没再改过文件，不用再评审' }
+  if (tk.mergedAt && !edited) return { covered: '上次验收之后没再改过文件，不用再评审' }
   // 方案子对话只写用户逐字确认过的文档定稿：定稿本身就是用户审过的，不再要评审步骤（ADR 0095）
   if (tk.child?.design) return {}
   // 全能对话的子对话（shared/parent-modes 的 childReview 是 onRequest）：评审只在用户要时才做，收尾不过评审门禁
@@ -155,6 +171,10 @@ async function reviewCheck(ctx: MergeCtx, tk: Task, own: boolean, input: WrapInp
   if (!known) return { owed: { text: '读取角色列表失败，查不了评审：稍后再试一次。' } }
   const isReviewer = reviewerCheck(known)
   const after = await afterReview(sc, tk, isReviewer)
+  // 清单是空的、又没再动过：和从没改过文件一样，不看评审。接不上那次评审时看它有没有改过（每轮的记录里列着命令改的）
+  const moved = async () =>
+    !!after && ('error' in after || !!after.files.length || (!!after.lost && !!ownFiles(tk, await sc.taskDir(tk)).size))
+  if (idle && !(await moved())) return {}
   if (after && 'error' in after)
     return { owed: { text: `读不出上次评审之后改了哪些文件（${after.error}）：稍后再试一次。` } }
   const gate = (o?: ReviewOverride) =>
@@ -171,7 +191,10 @@ async function reviewCheck(ctx: MergeCtx, tk: Task, own: boolean, input: WrapInp
   const again = after ? unreviewed(after.files, input.triage) : []
   // 复看正在跑：计划里不再标「要接着看」，派出去时已经清过，这时写回来看完了也没人清
   const looking = tk.steps.some((s) => helperRunning(s) && isReviewer(s.agentId))
-  const changed = again.length && !looking ? `评审之后又改了 ${fileNames(again, 5)}，要接着上次评审看这部分` : undefined
+  const what = after?.lost
+    ? `说不清评审之后又改了什么（${after.lost}），要整份再看一次`
+    : again.length && `评审之后又改了 ${fileNames(again, 5)}，要接着上次评审看这部分`
+  const changed = (!looking && what) || undefined
   const { override } = input
   // 以用户的名义放行（by: user）只认用户在 request_override 卡片上点的（ADR 0070）：以前是执行角色自报
   if (override?.by === 'user' && !gateReleased(tk, REVIEW_GATE)) {
@@ -189,7 +212,7 @@ async function reviewCheck(ctx: MergeCtx, tk: Task, own: boolean, input: WrapInp
   return r.ok ? { bypass: r.bypass } : { owed: r, changed }
 }
 
-/** 上次评审之后又改了什么；没评过、说不清（P4、没有版本管理、旧记录）时不给，门禁照旧看整份 */
+/** 上次评审之后又改了什么；没评过、git 项目的旧记录没有快照时不给，门禁照原来的规则看 */
 async function afterReview(
   sc: TasksScope,
   tk: Task,
@@ -198,11 +221,12 @@ async function afterReview(
   const base = lastReviewed(tk.steps, isReviewer)
   if (!base) return undefined
   try {
-    const files = await filesSinceReview(await sc.taskDir(tk), tk, base)
-    if (!files) return undefined
+    const r = await sinceReview(await sc.taskDir(tk), tk, base)
+    if (!r) return undefined
     return {
       base,
-      files: files.filter((f) => !generatedFile(f.path)),
+      files: 'files' in r ? r.files.filter((f) => !generatedFile(f.path)) : [],
+      ...('lost' in r && { lost: r.lost }),
       planned: !!tk.plans?.some((p) => p.steps.some((s) => s.review)),
     }
   } catch (e) {

@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { latestTurnIndex, liveTurnIndex } from './latest-turn.ts'
+import { changesTurnIndex, endTurnIndex, latestTurnIndex, liveTurnIndex } from './latest-turn.ts'
 
 const turn = { kind: 'turn' }
 const msg = { kind: 'msg' }
@@ -81,4 +81,33 @@ test('在输出的一轮：中间隔着别的段就停', () => {
     liveTurnIndex([turn, run], true, () => true),
     -1,
   )
+})
+
+const note = { kind: 'msg', system: true }
+const isNote = (b: { kind: string; system?: boolean }) => !!b.system
+
+test('收尾的一轮：后面只跟着面板写的说明（面板重启时中断、没拿到用量）时还是它，改动卡片不消失', () => {
+  assert.equal(endTurnIndex([msg, turn], isNote), 1)
+  assert.equal(endTurnIndex([msg, turn, note, note], isNote), 1)
+})
+
+test('收尾的一轮：用户又说了话、中间隔着别的段、只有说明时都没有', () => {
+  assert.equal(endTurnIndex([msg, turn, msg], isNote), -1)
+  assert.equal(endTurnIndex([msg, turn, msg, note], isNote), -1)
+  assert.equal(endTurnIndex([turn, steps, note], isNote), -1)
+  assert.equal(endTurnIndex([note], isNote), -1)
+  assert.equal(endTurnIndex([], isNote), -1)
+})
+
+test('改动卡片挂在哪一轮：用户又说了一句、CLI 没起来就报错时还挂在前面那一轮，不然没处撤销', () => {
+  assert.equal(changesTurnIndex([msg, turn], isNote), 1)
+  assert.equal(changesTurnIndex([msg, turn, note], isNote), 1)
+  assert.equal(changesTurnIndex([msg, turn, msg, note], isNote), 1)
+  assert.equal(changesTurnIndex([msg, turn, msg, note, msg, note], isNote), 1)
+  // 刚发出去、还没回复的是下一轮的事；中间隔着别的段、从没回复过的没有
+  assert.equal(changesTurnIndex([msg, turn, msg], isNote), -1)
+  assert.equal(changesTurnIndex([msg, turn, msg, note, msg], isNote), -1)
+  assert.equal(changesTurnIndex([turn, steps, note], isNote), -1)
+  assert.equal(changesTurnIndex([msg, note], isNote), -1)
+  assert.equal(changesTurnIndex([], isNote), -1)
 })

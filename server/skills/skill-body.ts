@@ -4,6 +4,7 @@
  *
  * 读过的放进派生缓存（ADR 0074），一分钟后重读：一个对话里同一技能只推一次，缓存只是省掉并发对话重复读盘
  */
+import { t } from '../../shared/i18n.ts'
 import { PANEL_FILE, withPanelPart } from '../../shared/skills/panel-part.ts'
 import { skillBodyOf } from '../../shared/skills/push-text.ts'
 import { entries, readTree } from '../bundled-skills.ts'
@@ -37,7 +38,12 @@ async function load(name: string): Promise<SkillBody | null> {
   return e ? fromDir(name, e.dir) : null
 }
 
-const bodies = createMemo<string, SkillBody | null>({ name: 'skills.push-body', load, ttlMs: 60_000 })
+const bodies = createMemo<string, SkillBody | null>({
+  name: 'skills.push-body',
+  label: () => t('推给 Agent 的技能正文'),
+  load,
+  ttlMs: 60_000,
+})
 
 /** 这个技能的正文；不是面板认得的技能（自带的、开着的插件的）时为空 */
 export const skillBody = (name: string) => bodies.get(name)

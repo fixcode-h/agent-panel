@@ -14,8 +14,12 @@ import { crc32, deflateSync } from 'node:zlib'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { wrapRequestIds } from './wrap-request.mjs'
 import { CLI_OUTPUT, cliOutputFile } from './outputs.mjs'
+import { askQuestions, askReport, askReview, askSummary, askVerdict, isAskReview } from './review-ask.mjs'
+import { editScript, editsBeforeMerge } from './edits.mjs'
 
 const args = process.argv.slice(2)
+// FAKE_NO_OUTPUT_FILE：不写输出文件、收尾用的完成标记这些。它们不经过钩子直接落盘，P4 项目里只有 EDITS 照真的 CLI 那样改文件（./edits.mjs）
+const writesOutput = !process.env.FAKE_NO_OUTPUT_FILE
 // 角色设定（system prompt）的全文：面板会把长角色说明写成文件、只传 --append-system-prompt-file 路径
 // （Windows 命令行长度上限），这时读文件内容；认角色（评审等）时和 args 一起看
 const promptFileArg = args[args.indexOf('--append-system-prompt-file') + 1]
@@ -344,6 +348,13 @@ function codexHookLoop(reply) {
   }
   return last
 }
+/** 改文件的几步（./edits.mjs）要的：这家 CLI 的钩子、面板工具；emit 是把工具调用报出去 */
+const editAgent = (emit) => ({
+  kind,
+  hook: kind === 'codex' ? codexRunHook : claudeRunHook,
+  panel: panelCall,
+  emit,
+})
 /** 面板推来的收尾提醒（server/tasks/drive.ts 的 nudgeWrapUp）里点名的子对话 */
 const WRAP_NUDGE = /【面板】这些子对话已经请你收尾/
 const nudgeIds = (text) =>
@@ -754,20 +765,25 @@ if (piRpc) {
 }
 
 // 面板保活（对话页开着时一轮结束不关进程）：第一轮交完 result 后置上，之后的 user 消息各算一轮。
-// 后面的轮次只回一句话就交 result，不重放第一轮那套读文件、写文件的动作（界面检查只要这一轮能正常结束）
+// 后面的轮次只回一句话就交 result，不重放第一轮那套读文件、写文件的动作（界面检查只要这一轮能正常结束）；EDITS 清单照做
 let claudeTurnDone = false
 async function claudeNextTurn(text) {
   startTurn(text)
   await presetScript()
   if (text.includes('REJECT_HISTORY')) return rejectHistory()
+  await askReview(text, panelCall)
   await toolRowsTry()
   await claudeAskCmds()
+  await editScript(text, session, editAgent(out))
   const say = turnReply()
   out({
     type: 'assistant',
     uuid: `u-${session}-next-${text.length}`,
     message: { id: `mn${text.length}`, content: [{ type: 'text', text: say }] },
   })
+  // 先把意见列出来再问，和真的一样：用户要对着上面的内容选
+  const ask = askQuestions(text)
+  if (ask && args.includes('--permission-prompt-tool')) await claudeAsk(ask)
   out({
     type: 'result',
     subtype: 'success',
@@ -777,6 +793,19 @@ async function claudeNextTurn(text) {
     total_cost_usd: 0.0123,
     usage: { input_tokens: 30, cache_read_input_tokens: 25000, cache_creation_input_tokens: 500, output_tokens: 120 },
   })
+}
+/** 用提问工具问用户，等到面板回了答案再往下走 */
+async function claudeAsk(input) {
+  const id = randomUUID()
+  out({
+    type: 'control_request',
+    request_id: id,
+    request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input },
+  })
+  for (;;) {
+    const m = await globalThis.nextLine()
+    if (m.type === 'control_response' && m.response.request_id === id) return m.response.response
+  }
 }
 /**
  * ASK_CMD(["命令", …])：和 Codex 那边同一个写法，照真的 Claude Code 先报工具行、带着它的编号逐条请求权限，答完补上结果，回答记进 .ask。
@@ -1156,10 +1185,13 @@ async function toolRowsTry() {
       : input.includes('submit_verdict 工具交验收结论')
         ? input.includes('第 1 轮验收')
         : input.includes('BRANCHNO') && !input.includes('GATEFIXED')
-    await panelCall('submit_verdict', {
-      verdict: fail ? 'fail' : 'pass',
-      blockers: fail ? [{ id: 'R1', text: 'child-done.txt 只写了一行，补上改了什么', must: true }] : [],
-    })
+    await panelCall(
+      'submit_verdict',
+      askVerdict(roleAll) ?? {
+        verdict: fail ? 'fail' : 'pass',
+        blockers: fail ? [{ id: 'R1', text: 'child-done.txt 只写了一行，补上改了什么', must: true }] : [],
+      },
+    )
   }
 }
 // 子任务卡住（HELPER_FREEZE_ONCE 只出现在子任务的指令里）：一个字都不回，像网关把模型请求吞了、进程却活着。
@@ -1173,6 +1205,8 @@ if (
   input.includes('你还没有用 submit_result')
 )
   await panelCall('submit_result', { state: 'done', summary: '做完了。' })
+// 用户点了「审查改动」：派一次评审（Claude Code 的在 claudeNextTurn 里派）
+if (kind !== 'claude') await askReview(input, panelCall)
 // 主 Agent 交决定（ADR 0041 第 16 节）：面板只认 dispatch 工具。对话的第一条要求起一次运行；评估节点时
 // 节点说明里有 MAINREWORK 时第一次评估退回，有 MAINDELEGATE:<工作流 id> 时第一次评估委派给它，有分支时按 BRANCHNO 选。
 // 补问（「你还没有用 dispatch」）也照这个规则交；NO_DISPATCH 模拟漏交
@@ -1453,12 +1487,13 @@ function markFile(name) {
     if (input.includes('finish_child')) writeFileSync(lead, '1')
     // 评审看的是改完的样子：这一轮要写的文件都赶在派评审之前写好，评审之后再冒出来的会被面板当成「又改了」
     const work = () => {
-      if (existsSync(lead)) return
+      if (existsSync(lead) || !writesOutput) return
       writeFileSync('child-done.txt', 'done\n')
       writeFileSync(cliOutputFile(kind), CLI_OUTPUT[kind] ?? '')
       if (kind === 'claude' && input.includes('COMMIT')) commitWork()
     }
     const merge = async (extra = {}) => {
+      await editsBeforeMerge(session, editAgent())
       const got = await panelCall('submit_merge', {
         note: '改完了',
         tests: 'npm test 通过',
@@ -1498,7 +1533,7 @@ function markFile(name) {
           JSON.stringify({ kind, rejected: rejected.isError === true }) + '\n',
         )
       // 改完把复看写进计划（独立步骤、同样标 review），照退回时说的接着上一次评审的会话派；
-      // 说不清改没改的项目（P4、没有版本管理）退回时不点名接着哪一次，就重新派一次
+      // 退回时没点名接着哪一次的（评审没交结论），就重新派一次
       const said = (rejected.content ?? []).map((c) => c.text ?? '').join('\n')
       await plan(planOf('again'))
       await review(
@@ -1708,6 +1743,8 @@ const turnReply = () => {
   if (preset !== null) return preset
   const evolution = evolutionReply()
   if (evolution !== null) return evolution
+  const reviewed = askSummary(input)
+  if (reviewed !== null) return reviewed
   if (input.startsWith('你是「Agent 面板」里的配置助手')) return assistText()
   // FAKE_EMPTY：只回一句「我先…」就收尾（复现模型只报准备语、不调工具）。
   // 用来测面板照常收尾、不再按文字猜「没做完」去催；连工具都不发（emptyTurn），否则这条回复就不只是一句话。
@@ -1743,6 +1780,7 @@ const turnReply = () => {
   // 结尾的 [fake-review] pass/fail 是给下一轮识别用的：它会把这段输出作为子任务结果交回给派它的子对话。
   // 角色设定走 CLI 的 system prompt（在 args 或 systemText 里，不在 input），所以拼起来看才认得出来它是评审
   const roleText = [input, ...args, systemText].join('\n')
+  if (roleText.includes('你负责独立评审') && askReport(roleText)) return askReport(roleText)
   const mark = [...roleText.matchAll(/REVIEW_MARK:(pass|fail)/g)].at(-1)?.[1] ?? 'pass'
   const review = roleText.includes('你负责独立评审')
     ? mark === 'fail'
@@ -2341,8 +2379,8 @@ if (kind === 'pi') {
   process.exit(0)
 }
 
-if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume')) {
-  // ONLY_TALK：续接起来的第一轮只回一句话、什么工具都不调，进程照样留着等下一句
+if (kind === 'claude' && ((input.includes('ONLY_TALK') && args.includes('--resume')) || isAskReview(input))) {
+  // ONLY_TALK：续接起来的第一轮只回一句话、什么工具都不调，进程照样留着等下一句。用户点「审查改动」的那两轮也只派评审、说话和提问，不改文件
   out({ type: 'system', subtype: 'init', session_id: session, model: 'claude-fake', cwd: process.cwd() })
   await claudeNextTurn(input)
   claudeTurnDone = true
@@ -2476,23 +2514,25 @@ if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume'
     },
   })
   out({ type: 'stream_event', event: { type: 'message_delta', usage: { output_tokens: 40 } } })
-  writeFileSync(file, CLI_OUTPUT.claude)
+  if (writesOutput) writeFileSync(file, CLI_OUTPUT.claude)
+  await editScript(input, session, editAgent(out))
   // 任务里有 COMMIT 时像真的 Agent 一样自己提交一次（测试提交后改动仍然统计在内）；评审这种只读子任务不做
   if (input.includes('COMMIT') && !beganEdit && !isReviewRole()) commitWork()
-  out({
-    type: 'assistant',
-    message: {
-      id: 'm1',
-      content: [
-        {
-          type: 'tool_use',
-          id: 't2',
-          name: 'Write',
-          input: { file_path: `${process.cwd()}/${file}`, content: 'line1\nline2\n' },
-        },
-      ],
-    },
-  })
+  if (writesOutput)
+    out({
+      type: 'assistant',
+      message: {
+        id: 'm1',
+        content: [
+          {
+            type: 'tool_use',
+            id: 't2',
+            name: 'Write',
+            input: { file_path: `${process.cwd()}/${file}`, content: 'line1\nline2\n' },
+          },
+        ],
+      },
+    })
   // 任务描述里有 ASK_ALWAYS：连着请求改同一个目录里的两个文件（审批卡带 diff、第一次点「一直允许」后第二次自动允许）
   if (input.includes('ASK_ALWAYS') && streamIn) {
     const asked = []
@@ -2521,17 +2561,7 @@ if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume'
   }
   // ASK_FILE(<文件>)：只问文件里那几个问题（AskUserQuestion 的 questions），不带审批。界面检查看提问窗口用
   else if (/ASK_FILE\(([^)]+)\)/.test(input) && streamIn) {
-    const id = randomUUID()
-    const questions = JSON.parse(readFileSync(/ASK_FILE\(([^)]+)\)/.exec(input)[1], 'utf8'))
-    out({
-      type: 'control_request',
-      request_id: id,
-      request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: { questions } },
-    })
-    for (;;) {
-      const m = await globalThis.nextLine()
-      if (m.type === 'control_response' && m.response.request_id === id) break
-    }
+    await claudeAsk({ questions: JSON.parse(readFileSync(/ASK_FILE\(([^)]+)\)/.exec(input)[1], 'utf8')) })
   }
   // ASK_CMD：逐条请求权限，见 claudeAskCmds
   else if (input.includes('ASK_CMD(')) await claudeAskCmds()
@@ -2727,15 +2757,22 @@ if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume'
   note('account/rateLimits/updated', {
     rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 2000000000 }, secondary: null },
   })
-  writeFileSync(file, CLI_OUTPUT.codex)
-  note('item/completed', {
-    item: {
-      id: 'f0',
-      type: 'fileChange',
-      changes: [{ path: `${process.cwd()}/${file}`, kind: { type: 'add' }, diff: '+a\n+b\n+c\n' }],
-      status: 'completed',
-    },
-  })
+  if (writesOutput) {
+    writeFileSync(file, CLI_OUTPUT.codex)
+    note('item/completed', {
+      item: {
+        id: 'f0',
+        type: 'fileChange',
+        changes: [{ path: `${process.cwd()}/${file}`, kind: { type: 'add' }, diff: '+a\n+b\n+c\n' }],
+        status: 'completed',
+      },
+    })
+  }
+  await editScript(
+    input,
+    session,
+    editAgent((e) => note(e.method, e.params)),
+  )
   note('item/started', { item: { id: 'a0', type: 'agentMessage', text: '' } })
   for (const part of reply.match(/.{1,6}/g)) note('item/agentMessage/delta', { itemId: 'a0', delta: part })
   note('item/completed', { item: { id: 'a0', type: 'agentMessage', text: reply } })

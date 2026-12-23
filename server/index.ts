@@ -38,6 +38,7 @@ import { memorySource, sampleIntervalMs } from './memory.ts'
 import { tasksApi } from './tasks/index.ts'
 import { schedulesApi } from './schedules/schedules.ts'
 import { cleanupDisabledPlugins, initPlugins } from './plugins/index.ts'
+import { skipLegacyMove } from './skills/store-move.ts'
 import { configurePluginTasks } from './plugins/plugin-tasks.ts'
 import { bridgePaired, bundledExtensionVersion, PAIRING_HEADER } from './bridge.ts'
 import { docsApi } from './docs/index.ts'
@@ -46,7 +47,7 @@ import { cachedDocRoot } from './docs/root-cache.ts'
 import { initProjectData } from './project-data/index.ts'
 import { isPanelSource } from './panel/source.ts'
 import { detectClis } from './detect.ts'
-import { UPGRADE_FROM, runMigrations } from './migrations/index.ts'
+import { UPGRADE_FROM, hasUserData, runMigrations } from './migrations/index.ts'
 import { openBrowser, revealDir } from './open.ts'
 import { getLimits, isSharedSkill, listSkills } from './cli/extras.ts'
 import { autoResumeAfterRestart } from './restart-interrupted.ts'
@@ -63,6 +64,7 @@ import { GlobalLessons } from '../shared/schema.ts'
 import { cycleText, includeCycle } from '../shared/agents/role.ts'
 import { inspectDir, listDir, makeDir, resolvePath } from './fs.ts'
 import { gitBranches, gitCheckout } from './exec/git.ts'
+import { sweepKept } from './turn/keep/store.ts'
 import { sweepWorktrees } from './exec/worktree.ts'
 import { killAllProcesses, killTree } from './exec/process.ts'
 import { cleanStaleCliProcesses } from './exec/orphans.ts'
@@ -97,6 +99,7 @@ import {
   seedProjectWorkflows,
   type BuiltinOps,
 } from '../shared/builtin/install.ts'
+import { foldingOps } from '../shared/builtin/folded.ts'
 import { loadSeededWorkflows, saveSeededWorkflows } from './builtin-seeded.ts'
 import { addAgentAliases, backupRemovedAgents, loadAgentAliases } from './agent-aliases.ts'
 import { analyzeProject } from './projects-analyze.ts'
@@ -106,9 +109,7 @@ import { tokenGuard, viaProxy, withToken } from './auth.ts'
 import { isLocalHost, originAllowed } from './hosts.ts'
 import { installLogging, log, logFile } from './log.ts'
 import { installCrashGuard, onFatalExit } from './runtime/crash-guard.ts'
-import { autoStartFrpc, keepFrpcOverRestart } from './tools/frp/frpc.ts'
-import { resumeBaiduPan } from './tools/baidu-pan/queue.ts'
-import { autoStartAppProxy } from './tools/app-proxy/actions.ts'
+import { smallToolsBeforeRestart, startSmallTools } from './tools/registry.ts'
 import { sweepPanelMcp } from './panel/mcp-files.ts'
 import { existsSync } from 'node:fs'
 import { projectLessons, readGlobalLessons, writeGlobalLessons } from './lessons.ts'
@@ -142,6 +143,8 @@ process.on('exit', () => instanceLock.release())
 ensureDataDir()
 // 上次导入备份换到一半就退出了：先把原来的数据换回来，再迁移、读数据
 await recoverImports()
+/** 新装（数据目录里还没有设置、角色、项目、对话）：要在下面任何一处写数据之前看 */
+const freshInstall = !hasUserData(DATA_DIR)
 // 按数据版本号跑还没跑过的一次性迁移（改之前先备份，见 server/migrations/index.ts）
 {
   const m = await runMigrations()
@@ -153,6 +156,7 @@ await recoverImports()
   }
   if (m.ran.length) log.info('server', '数据迁移完成', { from: m.from, to: m.to, ran: m.ran.join(', ') })
 }
+if (freshInstall) await skipLegacyMove()
 // 删掉的角色该转到哪个：要在读工作流、对话之前装上，读出来的旧引用才会被改写
 loadAgentAliases()
 // 上次面板被强杀（taskkill /F、崩溃）时来不及停的 CLI：按登记文件 + 命令行特征清理，
@@ -244,7 +248,9 @@ async function ensureProjectWorkflows() {
   })
   await removeLegacyDefaultAgent()
   const before = await loadSeededWorkflows()
-  const seeded = await seedProjectWorkflows(await builtinState(), builtinOps, before)
+  // 新装时用得少的几个建出来就是收起的；已经在用的人列表不变
+  const ops = freshInstall ? foldingOps(builtinOps) : builtinOps
+  const seeded = await seedProjectWorkflows(await builtinState(), ops, before)
   if (seeded.seeded.join() !== before.join()) await saveSeededWorkflows(seeded.seeded)
   if (seeded.created.length) log.info('workflow', '已安装自带工作流', { list: seeded.created.map((w) => w.name) })
   if (seeded.updated.length) log.info('workflow', '已升级旧的内置工作流', { list: seeded.updated.map((w) => w.name) })
@@ -254,7 +260,7 @@ async function ensureProjectWorkflows() {
   await pruneMerged()
   await cleanupDisabledPlugins()
   // 已有「通用项目」时不会重新 build 工作流，协调 Agent / 任务 Agent 可能还没建出来
-  const projectAgents = await ensureProjectAgents(await builtinState(), builtinOps)
+  const projectAgents = await ensureProjectAgents(await builtinState(), ops)
   if (projectAgents.created.length)
     log.info('agent', '已安装必备角色', { list: projectAgents.created.map((a) => a.name) })
   if (projectAgents.synced.length)
@@ -841,6 +847,8 @@ function runCleanup() {
     .reapSettledClis()
     .catch((e: Error) => log.warn('exec', '兜底回收已收口任务的 CLI 出错', { error: e.message }))
   void sweepStaleWorktrees()
+  // 不是 git 的项目每轮改动的留底（ADR 0112）
+  void sweepKept(tasks).catch((e: Error) => log.warn('tasks', '清理每轮留底出错', { error: e.message }))
 }
 
 /**
@@ -973,7 +981,7 @@ const updater = updateApi({
   running: () => tasks.running(),
   restart: async () => {
     if (process.env.AGENT_PANEL_NO_RESTART) return
-    await keepFrpcOverRestart()
+    await smallToolsBeforeRestart()
     // server 在下面才创建，重启时一定已经有了
     restartProcess(() => server.close())
   },
@@ -1090,12 +1098,8 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
   setInterval(runCleanup, 60 * 60_000).unref()
   // 上次关掉、崩溃时没来得及删的面板 MCP 条目（项目 .mcp.json 里的 agent-panel、panel-xxxx）：启动时清一遍
   void sweepProjectsPanelMcp()
-  // 小工具「远程桌面（frp）」开着「面板打开时自动连」，或者面板刚自己重启、之前连着的，就连上（面板退出时 frpc 跟着停）
-  void autoStartFrpc()
-  // 小工具「百度网盘下载」：上次没下完的、定在夜里下的接着排队
-  void resumeBaiduPan()
-  // 小工具「程序走代理」：名单里有程序时起代理内核；内核没起来之前这些程序连不上网，不会直接出去
-  void autoStartAppProxy()
+  // 小工具：frpc 自动连上、没下完的网盘任务接着排队、程序走代理起内核（server/tools/registry.ts）
+  startSmallTools()
   // 上次崩溃时写到一半的 JSON 临时文件：不清的话数据目录里会越积越多
   void sweepStaleTmp().then(
     (files) => files.length && log.info('server', '清掉了上次留下的临时文件', { files: files.length }),

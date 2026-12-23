@@ -1,16 +1,15 @@
 ---
-paths: shared/engine/prompt-parts.ts, shared/capability-router/find/**, server/capability-router/find/**, server/tool-gateway/takeover/**, shared/mcp-catalog/code-index.ts, shared/mcp-catalog/tool-params.ts, server/hooks/tool-after-hints.ts, server/mcp-catalog/code-index.ts, server/mcp-catalog/external-titles.ts, skills/project/**
+paths: shared/engine/prompt-parts.ts, shared/capability-router/find/**, server/capability-router/find/**, shared/mcp-catalog/code-index.ts, shared/mcp-catalog/tool-params.ts, server/hooks/tool-after-hints.ts, server/mcp-catalog/code-index.ts, server/mcp-catalog/external-titles.ts, skills/project/**
 ---
 
-# 找代码的提示词（MCP 优先）
+# 找代码的提示词
 
-## 有专门的 MCP 工具就先用，找代码的规则只写一处
+## 找代码只写「用面板的 find」，不点名各家工具
 
-- 规则：给 Agent 的提示词不能只教 rg / grep。通用约束「工具选择」写明先用专门的 MCP 工具，只看得到名字的先加载说明；找代码的具体顺序（代码索引 MCP → 带排除的 rg → find）只写在引擎注入的「搜索（这个项目）」一节（`shared/engine/prompt-parts.ts` 的 `searchPart`），角色、Skill 里只引用它，不另写一份 rg 用法。项目接的索引工具由 `server/mcp-catalog/code-index.ts` 认出来，把服务名和工具名写进那一节，项目设置「代码索引工具」可手动指定。
+- 规则：给 Agent 的提示词、角色、Skill 里找文件、找代码只写「用面板的 find」（ADR 0081，`shared/engine/prompt-parts.ts` 的 `searchPart`），走 VS、IDEA 还是文本由面板定；新接一家的查找工具在插件的 `findSources` 里登记，不改提示词，也不让用户在设置里手填工具名。
+- 规则：提示词换了写法、不再用某份数据时，同一个提交里把只为它存在的设置项、拼文字的函数和登记表一起删掉。项目设置的「代码索引工具」在改成 find 之后填什么都不起作用，还写着「指定后只用这里的」，留到 2026-12-23 才删。
 - 起因：2026-11-14 用户报协调器查 GM 无效时先 grep 整个目录（还失败一次），追问后用 UEToVS 的 `search_lua` 一下就定位；C++ 也一样。搜索规则散在 7 处、都只写 rg，UEToVS 的工具名从没出现在提示词里，Claude Code 还把 MCP 工具延迟加载。
-- 规则：常见服务的代码查找工具（UEToVS、JetBrains IDE、EmmyLua 的 `lua_code`）按用途登记在 `shared/mcp-catalog/code-tools.ts`，名字正则只给陌生服务兜底；新认一个工具只加一行，不再改正则（2026-11-21：正则认不出 `get_members`、`suggest_include`、`lua_code`，写 C++ 时「看签名」「该 include 哪个头」从没进过提示词）。
-- 规则：一个工具兼管两类事（`lua_code` 既找声明又查引用）时，用 `also` 在另一组里再列一行、写那一类的用法；只列在「找」一组时，Agent 找调用点想不到它，会在 search 之后再全文 grep 一遍（2026-11-23 用户截图）。查引用的写法是「有结果就直接用、不再 grep 核对；返回空或已经看到动态调用才 rg 并说明原因」，不做硬拦截；写成「怀疑是动态调用才 rg」时 haiku 实跑 3 次里 2 次照样再 grep 一遍「排除动态调用」。
-- 防线：`server/engine-steps.test.ts`「搜索一节先列代码索引 MCP 工具」、`shared/mcp-catalog/code-index.test.ts`。（含按用途分组）
+- 防线：`scripts/rules-check.mjs` 第 24 条、`server/engine-steps.test.ts`「在项目里：找文件、找代码只有一句……」。
 
 ## 别家工具的参数名不手写进提示词，从探测到的参数表生成
 
@@ -27,14 +26,8 @@ paths: shared/engine/prompt-parts.ts, shared/capability-router/find/**, server/c
 ## 能力路由按目标类别选路，不一条路挨个试到底
 
 - 规则：查找按目标类别走（`shared/capability-router/find/categories.ts`）：项目和引擎的 C++ 先问 VS、Lua 先问 IDEA，给了扩展名但不是代码的（json、ini、csv……）只走面板（文件索引 + rg），看不出类型的先走面板、没查到才问外部服务。新能力有几条路时同样先按目标认类别再排路，不把所有外部服务挨个试一遍。
-- 起因：2026-11-27 用户截图：Grep `glob=*.json` 被改道成 find 后先调了 `uetovs·find_references` 和 `idea·lua_code` 才走面板，白等一秒多；当时语言推不出（other）就把外部路都试一遍。
+- 起因：2026-11-27 用户截图：查一个只在 `*.json` 里的词，find 先调了 `uetovs·find_references` 和 `idea·lua_code` 才走面板，白等一秒多；当时语言推不出（other）就把外部路都试一遍。
 - 防线：`shared/capability-router/find/categories.test.ts`、`server/capability-router/find/order.test.ts`。
-
-## 代答结果走钩子拒绝，CLI 会标成出错
-
-- 规则：面板代答（拒绝说明里带结果）的开头统一用 `SERVED_HEAD`；CLI 加的拒绝前缀登记在 CLI 定义 `takeover.denyMark`，工具行按 `servedResult` 去掉前缀、不标红。
-- 起因：同一张截图里 OUT 显示成红色「PreToolUse:Grep hook error: 结果（面板）…」。
-- 防线：`shared/tool-gateway/served-result.test.ts`。
 
 ## 用户点名的技能面板带上，翻技能目录的搜索退回
 

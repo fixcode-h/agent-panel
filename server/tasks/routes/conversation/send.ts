@@ -12,6 +12,7 @@ import { RULE_CMD, TaskBusyError } from '../../helpers.ts'
 import { BUG_CMD } from '../../../../shared/builtin/bug-method.ts'
 import { bugInPlace, inPlaceBugClosed } from '../../../../shared/bug/in-place.ts'
 import { currentTask } from '../../read.ts'
+import { trackDirect } from './track.ts'
 import { markFlowAsk } from '../../../../shared/flow/ask.ts'
 
 /**
@@ -83,10 +84,10 @@ export function sendRoute(s: TasksScope): Hono {
             : t('对话正在回复，等这一轮结束或先停止，再发 /bug'),
           409,
         )
-      // 在跑的以内存里那份为准（s.current 拿到的就是它），落盘也落它，不拿旧的盖新的
+      // cur 可能是纠正过状态的一份拷贝（currentTask），取出来以后又等过角色：存盘只提交这个标记，
+      // 等的时候改的名、说的话不盖掉。cur 上也标，下面几步还要看它
+      await s.store.edit(id, (tk) => ({ bug: { ...tk.bug, kind: 'report' } }))
       cur.bug = { ...cur.bug, kind: 'report' }
-      if (live && live.task !== cur) live.task.bug = { ...live.task.bug, kind: 'report' }
-      await s.store.update(id, live?.task ?? cur)
       taskLog(id, '面板命令', { cmd: '/bug', mark: 'bug' })
     }
     // 用户直接进子对话回复，就当作回答了它挂在父对话里的提问（不打断这次发送）；别的对话发来的不算用户的回答
@@ -96,12 +97,7 @@ export function sendRoute(s: TasksScope): Hono {
         .catch((e) =>
           log.warn('task', '回答子对话时没能收起父对话的提问卡片', { task: id, error: (e as Error).message }),
         )
-    // 用户直接给子对话发消息：父对话计划里挂上等它，做完的状态才会报到父对话并叫起它（不打断这次发送）
-    if (cur?.parentTaskId && !peer)
-      await s.trackUserToChild(cur, text, via === cur.parentTaskId).catch((e) => {
-        log.warn('task', '用户直接发给子对话的要求没能登记到父对话', { task: id, error: (e as Error).message })
-        s.alertOn(id, 'delivery', t('这条消息没能登记到父对话的计划里，做完后父对话可能收不到状态'))(e)
-      })
+    if (cur?.parentTaskId && !peer) await trackDirect(s, cur, text, via === cur.parentTaskId)
     // 交回「等你操作」：先收口那件事，交给 CLI 的内容前面加一句说明，对话里显示的还是用户的原文
     const handBack = userAction && !peer ? await returnUserAction(s, id, userAction, text, attachments) : ''
     // 在等别的对话时用户发消息：等待不撤，交给 CLI 的内容前面提醒一句（ADR 0099）

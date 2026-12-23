@@ -20,6 +20,9 @@ import { apiSlots, slotKey, takeApiSlot } from './api-gate.ts'
 import { canKeepAlive, historyRejected, isNetError } from './retry-policy.ts'
 import { pluginTurnScoped } from '../plugins/task-modes.ts'
 import { bugSlash } from './bug-prompt.ts'
+import { panelSlash } from './review-slash.ts'
+import { nextSlash } from '../slash.ts'
+import { trustFor } from '../../shared/cli/trust.ts'
 import type { composeInput } from './compose-input.ts'
 import type { StillCurrent } from './rules-watch.ts'
 import { hasHeld } from './delivery.ts'
@@ -227,14 +230,19 @@ export function createWaiting(d: WaitDeps) {
   /**
    * 交给 CLI 的用户下一条消息（保活、模型自己调 wait_user_message 两条路一样）：以前原样交给 CLI，
    * 计划进度、子对话发来的消息、改动清单、授权变化都带不进去，也没有「## 用户这次的消息」标题。
-   * 交给调用方按当前状态补上变了的段落（见 shared/prompt/delta.ts）；子任务结果、/命令照旧原样
+   * 交给调用方按当前状态补上变了的段落（见 shared/prompt/delta.ts）；子任务结果、CLI 自己的 /命令照旧原样
    */
   const withState = async (text: string | null) => {
     // /bug 面板自己展开，原样交过去 Claude Code 会当成它自己的同名命令
     const bug = text !== null && st.fromUser ? bugSlash(text, task, !!call.orch?.coordinator) : undefined
     if (bug) return bug
-    if (text === null || !st.fromUser || !call.nextPrompt || text.trim().startsWith('/')) return text
-    return call.nextPrompt(text).catch((e) => {
+    const next = call.nextPrompt
+    if (text === null || !st.fromUser || !next) return text
+    const slash = { cli: def.id, cwd: ctx.project.path, native: def.slash, trust: trustFor(def, ctx.project) }
+    const asked = text.trim().startsWith('/')
+      ? nextSlash(text, { ...slash, builtin: panelSlash(ctx, call.orch) }, next)
+      : next(text)
+    return asked.catch((e) => {
       // 拼不出带状态的提示时退回原文照常交给 CLI（用户的话不能丢），但要留日志，不悄悄吞掉
       log.warn('task', '下一条消息没能补上当前状态，按原文交给 CLI', { task: task.id, error: (e as Error).message })
       return text

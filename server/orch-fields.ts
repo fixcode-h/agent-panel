@@ -32,6 +32,7 @@ export function briefOf(v: unknown): HelperSpec['review'] {
     focus: s('focus'),
     context: s('context'),
     ...(files.length ? { files } : {}),
+    ...(s('base') ? { base: s('base')!.trim() } : {}),
     ...(reuse.length ? { reuse } : {}),
   }
 }
@@ -114,6 +115,11 @@ export const reviewField = () => ({
       type: 'array',
       items: { type: 'string' },
       description: '要评审的文件（相对项目根）：只取这些文件的差异；不写取这个对话改过的全部文件',
+    },
+    base: {
+      type: 'string',
+      description:
+        '和哪个分支或提交比（只有 git 仓库能用）：写 HEAD 看还没提交的改动，写分支名看相对它的改动，都不只看这个对话改过的文件。收尾前的评审不写：那要看这个对话的全部改动',
     },
     reuse: {
       type: 'array',

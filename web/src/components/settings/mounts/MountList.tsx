@@ -91,7 +91,8 @@ export function MountList() {
                   aria-expanded={shown}
                   aria-label={t('看写进去的那一段：{name}', { name: row.name })}
                   onClick={() => setOpen(shown ? open.filter((x) => x !== row.cli) : [...open, row.cli])}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  // 给个起步宽度：放不下时后面的说明和按钮换到下一行，不把名字压到叠在一起
+                  className="flex min-w-0 flex-1 basis-44 items-center gap-2 text-left"
                 >
                   <ChevronRight
                     className={cn('h-3.5 w-3.5 shrink-0 text-subtle transition-transform', shown && 'rotate-90')}

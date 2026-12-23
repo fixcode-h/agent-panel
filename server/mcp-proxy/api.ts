@@ -1,6 +1,6 @@
 /**
  * 外部服务代理的接口（契约 shared/api-contract/mcp-proxy.ts）：「给 Agent 的工具」和代理开关。
- * 开关存在钩子设置的 gateway 段里（和网关模式一起导出、备份）
+ * 开关存在钩子设置的 gateway 段里（和网关开关一起导出、备份）
  */
 import { Hono } from 'hono'
 import { mcpProxyContract as P } from '../../shared/api-contract/mcp-proxy.ts'

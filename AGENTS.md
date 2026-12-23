@@ -7,7 +7,7 @@
 ## 开工前
 
 1. **切到 `dev`**：`git switch dev`（本地没有就 `git switch -c dev origin/dev`），`git status --short --branch` 确认在 `dev` 上再动手。
-2. **查教训**：想好要改哪些文件，跑 `node scripts/lessons.mjs <文件...>`，只输出和这些文件相关的踩坑记录；拿不准就 `--list` 看标题。
+2. **查教训**：想好要改哪些文件，跑 `node scripts/lessons.mjs <文件...>`，列出和这些文件相关的踩坑记录（一条一行：编号、标题、规则的第一句）；和这次改动沾边的，再 `node scripts/lessons.mjs <编号...>` 看全文。
 3. **读专题文档**：按下面的文档地图，只读这次用得上的。
 
 ## 项目
@@ -34,6 +34,7 @@
   - `server/`、`shared/`、`web/src/lib/` 顶层不再加文件，新文件放进所属模块的子目录。
   - Task 上只放要存盘的数据：运行时状态不加成字段，某个功能专属的字段收进这个功能的子对象。界面上的对话状态只从 `convState` 派生。
   - 一类事只走一个入口：git 走 `server/exec/git.ts`，面板工具一个工具一个文件，不在用的地方另写一份包装。
+  - 改对话记录用 `store.edit(id, (task) => ({ 要改的字段 }))` 只提交改动，不再把整份任务传给 `store.update`。
   - 改数据格式写一次性迁移，不加 `z.preprocess` 读时迁移。
   - 新接口在 `shared/` 写 zod 契约。
   - 前端要实时数据用推送，不加轮询。
@@ -76,6 +77,7 @@ npm run test:failed  # 只复测上一次还失败的单测文件（e2e / 界面
 npm run test:e2e     # 端到端测试（用 scripts/fake-cli 模拟各个 CLI）
 npm run test:e2e:wsl # 同上，在 WSL 里跑（Windows 开发机上用这个）
 npm run test:real-cli # 真的 Claude Code / Codex 接本地假接口，核对面板依据的上游事实（不花钱；没装加 -- --install pinned）
+npm run test:p4      # 在本机临时起的真 P4 服务器上跑 P4 的单测和端到端（没装 p4d 加 -- --install；改了 P4 相关代码时跑）
 node scripts/ui-check.mjs   # 界面检查：自己构建正式版前端，起真服务端 + 假 CLI，分片在 scripts/ui/ 并行跑，截图在 ui-shots/
 npm run build        # 正式版前端
 npm run package      # 出包到 release/
@@ -93,7 +95,7 @@ npm run format       # 格式化（配置在 config/.prettierrc.json；只格式
    - `test:affected` 按 import 依赖算影响面：动到高风险区或影响面过宽时它自己会改跑全量单测，按它的结论来，不自己缩回增量；它列出的界面分片和「必须跑 e2e」也要照跑。
    - 不主动跑全量 `test:unit` / `test:e2e` / `ui-check`；推送后 CI 失败时，用 `npm run test:failed`、`npm run test:e2e -- --failed`、`node scripts/ui-check.mjs <分片>` 只复测失败的部分。
 3. 改了提示词或文案，搜一下测试里有没有断言原句。
-4. `node scripts/lessons.mjs` 对照这次改动的相关教训。
+4. `node scripts/lessons.mjs` 列出这次改动的相关教训，逐条对一遍，拿不准的按编号看全文。
 
 ## 被纠正之后
 

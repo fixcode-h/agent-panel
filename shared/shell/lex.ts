@@ -1,7 +1,7 @@
 /**
  * 把一条命令读成「一句一句」：引号、转义、heredoc、注释、括号和花括号都认，`$( )`、反引号、`( )`、`{ }` 里的命令单独成一组。
  * 一份读法同时照顾 bash、PowerShell、cmd（用户在 Windows 上三种都会碰到）：不是完整的语法分析，只回答「会跑哪几句」。
- * 谁包着谁、真正的程序是哪个在 ./commands.ts；严格的切段（搜索改道、只读判断，认不准就不动）仍在 ./parse.ts 的 splitTop
+ * 谁包着谁、真正的程序是哪个在 ./commands.ts；严格的切段（搜索规范、只读判断，认不准就不动）仍在 ./parse.ts 的 splitTop
  */
 
 import { looseParts, stripHeredocs } from './parse.ts'

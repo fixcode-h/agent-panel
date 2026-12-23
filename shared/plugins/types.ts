@@ -179,8 +179,8 @@ export type PluginManifest = Omit<z.infer<typeof PluginManifest>, 'agents' | 'wo
  *    标 inPlace 直接在父对话目录里跑（不开独立分支）。设计稿：UE 写完代码自动测试
  * 21：ServerPlugin.findSources：插件登记别家 MCP 工具（VS 的 UEToVS、IDEA 的 lua_code）当查找的路，
  *    面板的 find 工具按语言挑路、自己去调，Agent 不再直接用这些工具。ADR 0081 能力路由
- * 22：ServerPlugin.arrival（request_user_action 的 until 交给插件判断到了没有、录一段）、McpCallContext.askParent
- *    （子对话把跑测试脚本这类事交给主对话）、verified.scenario / run。ADR 0093
+ * 22：ServerPlugin.arrival（request_user_action 的 until 交给插件判断到了没有、录一段）。ADR 0093
+ *    （同一版加的 McpCallContext.askParent、verified.scenario / run 2026-12-23 去掉了，见 shared/plugins/outdated.ts）
  * 23：插件自己的对话（清单 taskModes 固定角色、PluginServerContext.tasks 建对话 / 写说明 / 替用户发话 / 登记作业、
  *    PluginRunTools.onEnd 这一轮结束回调、网页 WebPlugin.conversationKits 给这类对话的输入框加控件）。ADR 0096
  * 24：ConversationKit.Empty：插件对话还没有消息时在消息区放自己的组件（预设示例），fill 把一句话填进输入框不发送。ADR 0096

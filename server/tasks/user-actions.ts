@@ -61,11 +61,12 @@ export async function cancelUserActions(s: TasksScope, id: string) {
   for (const tid of subtreeTaskIds(all, id)) {
     const first = s.live.get(tid)?.task ?? all.find((x) => x.id === tid)
     if (!first || !pendingAction(first)) continue
+    // 先等插件停下再取：取到之后一口气改完写回。等的时候那一轮可能被放弃（换了一份），改在旧的那份上计划就收不了口
+    await stopArrival(tid)
     const e = s.live.get(tid)
     const tk = e?.task ?? (await s.store.get(tid))
     const a = tk && cancelAction(tk, CANCEL_STOPPED())
     if (!tk || !a) continue
-    await stopArrival(tid)
     settleWait(tk, 'user', a.id, false)
     tk.updatedAt = new Date().toISOString()
     if (e) e.rev++

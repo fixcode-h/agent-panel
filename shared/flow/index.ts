@@ -422,13 +422,6 @@ export function flowUnfinished(task: FlowTask, w: Workflow | undefined): boolean
   return !tops.length || tops.some((s) => s.status !== 'done' && s.status !== 'skipped') || !!blockedStep(task, flow)
 }
 
-/** 让停住的流程接着走：停住的节点重新执行（重新检查），被跳过的节点由流程重新判断；主 Agent 一直在，不用动 */
-export function reopenFlow(task: { steps: TaskStep[] }, step: TaskStep) {
-  step.status = 'pending'
-  step.branch = ''
-  step.verdict = ''
-  step.endedAt = ''
-}
 /** 某个节点下面的直接子节点 */
 export const childSteps = (task: { steps: TaskStep[] }, id: string) => task.steps.filter((s) => s.parentId === id)
 /** 某个节点的所有后代 */

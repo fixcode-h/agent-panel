@@ -11,7 +11,6 @@ import { hookOptions } from '../hooks/dispatch.ts'
 import { changesSince, mergeChanges, ownedChanges, stepUsage } from '../../shared/task.ts'
 
 import { effectiveTimeoutMinutes } from '../../shared/schedule/index.ts'
-import { placedFiles } from '../attachments.ts'
 import { taskChanges } from '../own-changes.ts'
 import { trackFileWrite, trackOutside } from './outside-changes.ts'
 
@@ -33,8 +32,7 @@ import { taskLog } from '../tasks/log.ts'
 import { agentUsage, contextUsage, ownContext } from './usage-record.ts'
 import { seenWhileWatched } from '../presence.ts'
 import { ApiSlot } from '../cli/api-slots.ts'
-import { beginTurnChanges, endTurnChanges, settleTurnChanges, summaryMessage } from '../turn/changes.ts'
-import { noteEdit } from '../turn/owners.ts'
+import { trackTurns } from '../turn/track.ts'
 import { touchFiles } from '../file-index/registry.ts'
 import { envStallTimeout, silentTurn } from './retry-policy.ts'
 import { anySignal, apiSlots, callApi, inToolWait, slotKey, takeApiSlot } from './api-gate.ts'
@@ -182,32 +180,8 @@ async function runAgent(
   const mine: TaskMessage[] = []
   const turnMsgs = () => mine.slice(st.turnMark.from)
   const turnTools = () => turnMsgs().reduce((n, m) => n + m.tools.length, 0)
-  // 这一轮改了哪些文件，记在这一轮的总结上（见 server/turn/changes.ts）：只有对话自己的轮次记，子任务、节点不记
-  const trackChanges = chat && !op && ctx.isGit
-  const openChanges = (carry: boolean) => {
-    if (!trackChanges) return
-    st.changesOpen = true
-    // 起点存进任务（A10）：面板重启后进行中的那一轮接着这个起点算
-    void beginTurnChanges(task.id, cwd, placedFiles(task), carry, {
-      saved: task.turnTrack,
-      save: (rec) => {
-        task.turnTrack = rec
-        ctx.changed()
-      },
-    })
-  }
-  const closeChanges = () => {
-    if (!st.changesOpen) return
-    st.changesOpen = false
-    // 这一刻的消息就是这一轮的：快照要一会儿，等它的时候下一轮可能已经开始往 mine 里加了
-    const msgs = turnMsgs()
-    void endTurnChanges(task.id, (c) => {
-      const m = summaryMessage(msgs)
-      if (!m) return
-      m.turnChanges = c
-      ctx.changed(true)
-    })
-  }
+  // 这一轮改了哪些文件，记在这一轮的总结上（server/turn/track.ts）：只有对话自己的轮次记，子任务、节点不记
+  const track = trackTurns({ ctx, task, cwd, own: chat && !op, st, turnMsgs })
   const texts: string[] = []
   const errors: string[] = []
   const newMsg = () => {
@@ -253,8 +227,7 @@ async function runAgent(
       if (!ctx.isGit) trackFileWrite(task, owner, cwd, file)
       refreshChanges()
     },
-    // 同目录别的对话算每轮改动时要知道这个文件是谁改的（server/turn/owners.ts）
-    (file) => noteEdit(task.id, cwd, file, task.parentTaskId || undefined),
+    track.named,
   )
   // 还没跑完的工具调用什么时候开始的：结果到了算耗时
   const toolStart = new Map<ToolUse, number>()
@@ -275,7 +248,7 @@ async function runAgent(
       noteCommandRun(task.projectId, x.input ?? x.label, { ms: x.ms, chars: x.output.length })
   }
   // 按调用 id 找工具行，补晚到的结果和边跑边来的输出（tool-rows.ts）
-  const toolRows = createToolRows(endTool, def.takeover?.denyMark, toolStart)
+  const toolRows = createToolRows(endTool, toolStart)
   // 刚压缩完、还不知道压缩后多大：下一次报告上下文用量时补到这次压缩的工具调用上
   // 压缩那一行：一开始就转圈，压缩完成换成前后大小；不知道压缩后多大时等用量或细分补上
   const compaction = new CompactTracker(endTool, awaitingCompact(task.messages, agentId, step))
@@ -340,7 +313,7 @@ async function runAgent(
     st.turnEnded = true
     placeTurn()
     markTurnDone(task)
-    closeChanges()
+    track.close()
     ctx.onTurnEnd?.(turnInfo(turnTools(), turnMsgs()))
   }
   const watch = createStallWatch({
@@ -443,7 +416,7 @@ async function runAgent(
     arm,
     emptyTurn,
     endTurn,
-    openChanges,
+    openChanges: track.open,
     stillCurrent: withRules(stillCurrent, launch.rules),
     mixed,
     tellNoEffort,
@@ -451,7 +424,7 @@ async function runAgent(
 
   if (!st.prewarmMode) arm()
   // 总结下面的改动卡片从这里算起：用户的新要求重新拍起点，子任务、计划交回的结果接着上一圈的终点
-  if (trackChanges && !st.prewarmMode) openChanges(!!call.carry)
+  if (!st.prewarmMode) track.open(!!call.carry)
   // 时长上限有两个来源：设置里的单步时限、计划带的时长上限。取小的那个，谁先到都停；
   // 停的时候要说清是哪个上限到的（见 effectiveTimeoutMinutes）
   const cap = effectiveTimeoutMinutes(settings.stepTimeoutMinutes, task.budget?.minutes ?? 0)
@@ -508,6 +481,7 @@ async function runAgent(
     mark: hookMark({ ctx, task, st, agentId, step }),
     changed: () => ctx.changed(),
     support,
+    keepTurns: track.keep,
     toolStarted: toolRows.started,
   })
   const r = await invokeCli({
@@ -610,9 +584,9 @@ async function runAgent(
   const turnTexts = turnMsgs().flatMap((m) => (m.text && m.role === 'agent' ? [m.text] : []))
   placeTurn()
   // 被停下、出错的一轮没走到 endTurn：改过的文件照样记上，用户才能撤销做了一半的改动。
-  // 等快照拍完再落盘，免得卡片写在落盘之后丢了
-  if (!st.prewarmMode) closeChanges()
-  if (trackChanges) await settleTurnChanges(task.id)
+  // 等收尾做完再落盘，免得卡片写在落盘之后丢了
+  if (!st.prewarmMode) track.close()
+  await track.settle()
   if (ctx.isGit) {
     const changes = await taskChanges(cwd, task, touched).catch(() => null)
     if (changes) {

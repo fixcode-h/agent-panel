@@ -22,6 +22,8 @@ on:
       - 'server/exec/session-pick.ts'
       - 'server/exec/system-rules.ts'
       - 'server/exec/rpc/**'
+      - 'server/hooks/turn-files.ts'
+      - 'server/hooks/guards-edit.ts'
       - 'scripts/real-cli/**'
       - '.github/workflows/real-cli.yml'
   schedule:

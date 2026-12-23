@@ -32,7 +32,7 @@ export const P4_SPLIT: PanelTool = {
           type: 'array',
           items: { type: 'string' },
           description:
-            '只分这些文件（本地路径或 depot 路径）；不写分来源里的全部文件。default 里有别的改动时用它只列本次任务的',
+            '只分这些文件（本地路径或 depot 路径）。不写就只分这个对话改过的，剩下的不动、列出来说明是哪个对话改的或不清楚；用户要一起分的（例如他自己打开的）写进来',
         },
       },
       required: ['descriptions'],

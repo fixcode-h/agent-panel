@@ -1,6 +1,6 @@
 /**
  * 查找能力（能力路由的第一个能力）：找符号、引用、大纲、成员、头文件、任意文本。按名字找文件仍由文件索引直接答（file_index 的老路）。
- * 请求不管从面板工具 find 来、还是（第二期）从接管的 rg / grep 来，都先翻成 FindRequest
+ * 面板工具 find 的参数先翻成 FindRequest（./request.ts）
  */
 
 export const FIND_KINDS = ['symbol', 'refs', 'outline', 'members', 'include', 'text'] as const

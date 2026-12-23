@@ -55,7 +55,7 @@ test('没有提问的消息指纹不受影响，普通消息输出变化照样�
   assert.notEqual(messageStamp(a), messageStamp(b))
 })
 
-test('正文没变、之后才记上的也要算：会话位置、送没送到、撤没撤销、警告收没收，不然重启后就没了', () => {
+test('正文没变、之后才记上的也要算：会话位置、送没送到、撤没撤销、警告收没收、待你决定答了没、汇报被取代没有，不然重启后就没了', () => {
   const m = { id: 'm3', role: 'user', agentId: '', step: '', text: '改一下', tools: [], at: '' } as TaskMessage
   const changes = { spans: [], files: [], add: 0, del: 0 } as unknown as NonNullable<TaskMessage['turnChanges']>
   const seen = [
@@ -69,7 +69,21 @@ test('正文没变、之后才记上的也要算：会话位置、送没送到�
     { ...m, turnChanges: { ...changes, revertedAt: '2026-12-23T00:00:00.000Z' } },
     { ...m, alert: { level: 'warn', kind: 'network', title: '', detail: '' } },
     { ...m, alert: { level: 'warn', kind: 'network', title: '', detail: '', resolved: '好了' } },
+    { ...m, flowAsk: { questions: [] } },
+    { ...m, flowAsk: { questions: [], answer: '选甲', answeredAt: '2026-12-23T00:00:00.000Z' } },
+    { ...m, peer: { id: 'kid', title: '子对话' } },
+    { ...m, peer: { id: 'kid', title: '子对话', superseded: true } },
   ].map((x) => messageStamp(x as TaskMessage))
-  // 警告本身是跟着消息一起记的，和正文同时出现，不用单独认
-  assert.equal(new Set(seen).size, seen.length - 1)
+  // 警告、待你决定的问题、发件人本身是跟着消息一起记的，和正文同时出现，不用单独认
+  assert.equal(new Set(seen).size, seen.length - 3)
+})
+
+test('这一轮的改动补上、标成已撤销后指纹要变：不然改动卡片推不到页面，重启后也丢了', () => {
+  const plain = { ...ask(), ask: undefined } as unknown as TaskMessage
+  const spans = [{ from: 'a', to: 'b' }]
+  const turnChanges = { spans, files: [{ path: 'a.ts', add: 1, del: 0 }] }
+  const done = { ...plain, turnChanges } as TaskMessage
+  assert.notEqual(messageStamp(plain), messageStamp(done))
+  const undone = { ...plain, turnChanges: { ...turnChanges, revertedAt: '2026-10-22T00:00:00.000Z' } } as TaskMessage
+  assert.notEqual(messageStamp(done), messageStamp(undone))
 })

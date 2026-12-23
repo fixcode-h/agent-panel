@@ -26,15 +26,17 @@ import type { Block } from '../task-blocks'
 
 export interface TaskMessagesCtx {
   task: TaskPage
-  /** 已经画出来的那几段（前面 hidden 段先不画），和全部段数 */
+  /** 已经画出来的那几段（前面 hidden 段先不画） */
   shown: Block[]
   hidden: number
-  total: number
   /** 最新的一轮在全部段里的下标（见 lib/latest-turn.ts） */
   latestTurn: number
   /** 正在输出的那一轮在全部段里的下标，没有是 -1（见 lib/latest-turn.ts 的 liveTurnIndex） */
   liveTurn: number
-  working: boolean
+  /** 停下来以后收尾的那一轮在全部段里的下标，还在跑、没有是 -1（见 lib/latest-turn.ts 的 endTurnIndex） */
+  endTurn: number
+  /** 停下来以后改动卡片挂在哪一轮下面，没有是 -1（见 lib/latest-turn.ts 的 changesTurnIndex） */
+  changesTurn: number
   teamNames: Set<string>
   /** 不用角色的对话：署名按 CLI、模型显示 */
   fallback?: ChatRun
@@ -83,7 +85,7 @@ export function TaskMessages({ ctx }: { ctx: TaskMessagesCtx }) {
 }
 
 function renderBlock(ctx: TaskMessagesCtx, b: Block, i: number): React.ReactNode {
-  const { task, hidden, total, working, apply } = ctx
+  const { task, hidden, apply } = ctx
   if (b.kind === 'turn')
     return (
       <ChatTurn
@@ -92,7 +94,8 @@ function renderBlock(ctx: TaskMessagesCtx, b: Block, i: number): React.ReactNode
         task={task}
         teamNames={ctx.teamNames}
         live={i + hidden === ctx.liveTurn}
-        last={!working && i + hidden === total - 1}
+        last={i + hidden === ctx.endTurn}
+        changes={i + hidden === ctx.changesTurn}
         // 最新的一轮：和 last 分开，子对话列表按它列（父对话自己还在跑时也要列，
         // 刚发出的用户消息排在后面时也算）
         latest={i + hidden === ctx.latestTurn}
@@ -100,7 +103,7 @@ function renderBlock(ctx: TaskMessagesCtx, b: Block, i: number): React.ReactNode
         command={task.command}
         actions={
           // 最后一条回复下面：重新生成（撤回最后一条消息和这一轮改的文件，再原样发一次）
-          task.mode !== 'workflow' && !task.imported && !taskInTurn(task) && !working && i + hidden === total - 1 ? (
+          task.mode !== 'workflow' && !task.imported && !taskInTurn(task) && i + hidden === ctx.endTurn ? (
             <RegenerateButton
               task={task}
               onRewound={apply}

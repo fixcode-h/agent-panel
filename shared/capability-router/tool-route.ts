@@ -5,8 +5,7 @@
  * 为什么存在 ToolUse 上（AGENTS.md「Task 上只放要存盘的数据」）：它是这次调用的事实记录，和 knowledge 一样事后回看要用，
  * 重开页面、重启面板后还得在；不是运行时状态。只放显示要的几样，原始路由记录另在 logs/ 里（server/capability-router/log.ts）。
  *
- * 现在只有面板的 find 工具写它（能力路由的结果、找文件走文件索引）；以后工具网关改写 / 代答的调用也写同一个字段，
- * 用 from 写原来要调的（「面板改走 find · lua_code」）。观察模式下网关只推算、不改，不写这个字段，推算结果只在调用记录里
+ * 写它的有两处：面板的 find 工具（能力路由的结果、找文件走文件索引），经面板代理的外部工具（more_tools，ADR 0085）
  */
 import { z } from 'zod'
 
@@ -35,7 +34,5 @@ export const ToolRoute = z.object({
   ),
   /** 整次路由多久（毫秒） */
   ms: z.number().optional(),
-  /** 网关改写 / 代答时，Agent 原来要调的（例如「rg -n Foo」）；Agent 直接调面板工具时没有 */
-  from: z.string().optional(),
 })
 export type ToolRoute = z.infer<typeof ToolRoute>
