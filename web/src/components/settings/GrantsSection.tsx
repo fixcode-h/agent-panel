@@ -33,6 +33,11 @@ export function GrantsSection({ value, onChange }: { value: Prefs; onChange: (v:
   const changed = Object.keys(value).length
   return (
     <>
+      <p className="pt-2 pb-1 text-body leading-relaxed text-subtle">
+        {t(
+          '授权卡防的是误操作，不是安全隔离：Agent 用你的账号在这台电脑上跑，能做的事和你自己一样多，不放心的项目和模型不要交给它。',
+        )}
+      </p>
       <Group title={t('授权卡')}>
         <Row
           title={t('本对话不再询问')}

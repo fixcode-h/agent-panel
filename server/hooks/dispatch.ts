@@ -56,6 +56,7 @@ import { dangerDeny } from './guards-danger.ts'
 import { bigOutputHint, bigReadDeny } from './guards-context.ts'
 import { skillRereadGuard } from './skill-reread.ts'
 import { panelFilesDeny } from './guards-panel.ts'
+import { panelPortDeny } from './guards-panel-port.ts'
 import { snapshotBeforeEdit } from '../tasks/bug-probe.ts'
 import { checkConfigDeny, readBeforeEditDeny } from './guards-edit.ts'
 import { sharedDocDeleteDeny } from './guards-docs.ts'
@@ -375,6 +376,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
     ['shared-doc-guard', (_g, f) => sharedDocDeleteDeny(sharedDocs, c.cwd, f)],
     ['secret-guard', secretDeny],
     ['panel-files-guard', (_g, f) => panelFilesDeny({ cwd: c.cwd, projectPath: c.project.path }, f)],
+    ['panel-port-guard', (_g, f) => panelPortDeny(f)],
     ['temp-file-guard', (g, f) => tempFileDeny(c, f, g.list('allow'))],
     // 借鉴 ECC 的两个（严格档）：放在最后，前面的守卫说了不许改的不必再提醒先读
     ['check-config-guard', (g, f) => checkConfigDeny(c.cwd, c.task.id, g.list('extra'), f)],

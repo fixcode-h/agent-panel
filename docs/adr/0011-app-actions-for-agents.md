@@ -1,6 +1,6 @@
 # ADR 0011：Agent 操控软件一律走「动作注册表」，对 Agent 只暴露两个 MCP 工具
 
-状态：已接受（定了就不换：以后加能力只加动作，不再讨论 CLI 还是 MCP） · 2026-10-24
+状态：已接受（定了就不换：以后加能力只加动作，不再讨论 CLI 还是 MCP；2026-12-23 起拦下 Agent 用命令直接调接口，见文末） · 2026-10-24
 
 - 取代：[ADR 0001](./0001-ai-operate-panel-mcp-or-cli.md) 里「每个操作一个 `panel_*` 工具」的形态；0001 选 MCP 的结论保留
 - 影响范围：新增 `server/app-actions/`（注册表、各组动作、HTTP 入口）、`web/src/lib/ui-actions.ts`；改动 `server/ask-mcp.ts`（挂两个工具）、`server/exec/invoke.ts`、`server/exec/runner.ts`（把调用者传进去）、`server/page-events.ts`（多一种推给页面的信号）、`server/tasks/index.ts`（补「停全部子任务」「停后台命令」两个接口）、`server/index.ts`（接上宿主）
@@ -156,3 +156,14 @@ defineAction({
 
 1. **要不要给子任务（helper）也挂只读动作**：倾向不挂，先不挂；真有需要再按级别放开。
 2. **HTTP 入口要不要配一个命令行薄壳**：等真有「脚本里调」的需求再做，只调 `/api/actions`。
+
+## 2026-12-23 更新：Agent 用命令访问面板自己的端口会被拦
+
+面板的接口只听本机、默认不要令牌，所以本机任何程序都能调：Agent 一条 `curl` 就能打开「我不在」、替用户点掉授权卡，绕过动作表里「密钥、访问控制不提供」的白名单。加一个内置守卫 `panel-port-guard`（`server/hooks/guards-panel-port.ts`），命令里明写着访问面板正在用的端口就拒绝，按访问的是什么指路：授权卡、提问、「我不在」只能用户自己点；别的指到 `app_actions` / `app_do`。
+
+- 拦的写法：`curl`、`wget`、`Invoke-WebRequest` / `irm`、`python -c` / `node -e` 这类直接跑的代码、PowerShell 调 .NET；地址认 `localhost`、`127.0.0.1`、`[::1]`、本机名，认同一条命令里先存进变量再拼的。`run_background` 和自建工具的命令过同一套守卫。
+- 不拦的：别的端口（从源码起的面板、项目自己的服务）、别的机器上跑的（`ssh`）、跑脚本文件、只是提到网址。认不准就放过，误拦比漏拦更烦人。
+- 面板交给 Agent 的回调不受影响：MCP、钩子、权限回答由 CLI 进程自己请求 `/api/mcp/…`，插件的 MCP 走 `/api/plugins/mcp/…`，都不经过命令工具；这两段路径写在命令里也放行。
+- 用户确实要求时照旧走 `request_override`（[ADR 0070](./0070-user-instruction-override.md)）。这一类默认不给「本对话不再询问」：一直开着，Agent 就能自己点掉后面的授权卡。
+- 防的是误操作和图省事，不是安全隔离：同一个账号下的程序总有别的办法。设置 →「授权卡」里写明了这一点。真的隔离要靠单独的系统账号或沙箱，现在不做。
+- 没选「接口要求页面带令牌」：令牌要么在页面里、要么在数据目录里，同一个账号下都读得到，只是多绕一步，却会弄坏脚本、托盘和浏览器扩展。

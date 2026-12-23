@@ -246,6 +246,16 @@ const DEFS: Omit<BuiltinHook, 'defaultOn'>[] = [
     tier: 'minimal',
   },
   {
+    id: 'panel-port-guard',
+    event: 'tool.before',
+    name: () => t('面板接口守卫'),
+    description: () =>
+      t(
+        'Agent 用 curl、Invoke-WebRequest、python -c 这类命令访问面板自己正在用的端口时拒绝，指到对应的面板工具；授权卡和「我不在」只能你自己在页面上点。别的端口、认不准的不拦',
+      ),
+    tier: 'minimal',
+  },
+  {
     id: 'temp-file-guard',
     event: 'tool.before',
     name: () => t('临时文件位置守卫'),
