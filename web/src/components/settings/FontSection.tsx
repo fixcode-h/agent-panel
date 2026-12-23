@@ -113,7 +113,7 @@ export function Slider({
         value={local}
         aria-label={label}
         onChange={(e) => change(Number(e.target.value))}
-        className="w-40 min-w-24 cursor-pointer accent-[var(--color-accent)]"
+        className="w-40 min-w-16 sm:min-w-24 cursor-pointer accent-[var(--color-accent)]"
       />
       <span className="w-16 font-mono text-body text-muted tabular-nums">{format(local)}</span>
       <Button
@@ -302,7 +302,7 @@ export function FontSection({ value, onChange }: { value: Appearance; onChange: 
           <p className="mt-2 text-prose">
             {t('Agent 面板按工作流调度本机的编码 Agent。')} The quick brown fox jumps over the lazy dog.
           </p>
-          <pre className="mt-2 rounded-md bg-field px-3 py-2 font-mono text-footnote">
+          <pre className="mt-2 overflow-x-auto rounded-md bg-field px-3 py-2 font-mono text-footnote">
             {'const ok = a => b !== c && x >= 0 // 0O 1lI 中文注释'}
           </pre>
         </Card>

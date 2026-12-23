@@ -297,6 +297,16 @@ const shard = async ({ base, page, check, errors, settle, sendNew, api }) => {
     errors.push('设置：左栏还有「语音」')
   await p.getByRole('button', { name: '主题与字体', exact: true }).click()
   await check(p, '设置-外观', ['配色', 'Claude Code（默认）', 'Claude', '中性', 'Maple Mono NL', '字间距', '空格宽度'])
+  // 手机宽度：代码预览那一行自己滚，不把整页撑出横向滚动条
+  const wide = p.viewportSize()
+  await p.setViewportSize({ width: 390, height: 844 })
+  await settle(p)
+  const over = await p.evaluate(() => {
+    const box = document.querySelector('[data-settings-dialog] .overscroll-contain.px-5')
+    return box ? box.scrollWidth - box.clientWidth : -1
+  })
+  if (over) errors.push(`设置-外观：手机宽度下内容区横向多出 ${over}px`)
+  await p.setViewportSize(wide)
   // 换配色：html 上挂 data-palette，主按钮颜色跟着变；默认的「Claude Code」挂 code，只有「Claude」配色不挂属性
   await p.getByRole('radio', { name: '中性' }).click()
   if ((await p.evaluate(() => document.documentElement.dataset.palette)) !== 'neutral')
