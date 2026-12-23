@@ -6,8 +6,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { newTask, taskMessageRev } from '../../../shared/task.ts'
-import { TaskMessage, type Task } from '../../../shared/schema.ts'
-import type { TaskPush } from '../../../shared/live/task-push.ts'
+import { TaskMessage, TaskStep, type Task } from '../../../shared/schema.ts'
+import { applyTaskPatch, type TaskMetaChange, type TaskPush } from '../../../shared/live/task-push.ts'
 import { pageEventsApi } from '../../page-events.ts'
 import type { TasksScope } from '../scope.ts'
 import { createTaskPush } from './index.ts'
@@ -139,6 +139,47 @@ test('页面收得慢：路上最多一个包，攒下的变化合成一包，�
   ac.abort()
   release!()
   await done
+})
+
+test('任务本身只推变了的：文字变时不带子任务和计划，子任务只带变了的那几个，合起来和对话一致', async () => {
+  const { scope, live, edit } = setup('a')
+  const { open } = server(scope)
+  const step = (id: string, output = '') =>
+    TaskStep.parse({ id, title: id, agentId: 'x', status: 'running', prompt: '要求'.repeat(500), output })
+  edit('a', (t) => ((t.steps = [step('s1'), step('s2')]), (t.mergedAt = at)))
+  const page = await open()
+  await page.watch('a')
+  // 页面手上那份：照网页的合法一包包合上去
+  let view = full(await page.push()).task as Task
+  /** 改一下、收一包、合上去，要和服务端现在的一模一样 */
+  const after = async (fn: (t: Task) => void) => {
+    edit('a', fn)
+    const p = patch(await page.push())
+    view = applyTaskPatch(view, p)
+    assert.deepEqual(view, JSON.parse(JSON.stringify({ ...live.get('a')!.task, live: { state: 'running' } })))
+    return p.change!
+  }
+  const steps = (c: TaskMetaChange) => c.steps.map((x) => x.id)
+
+  let c = await after((t) => ((t.messages[1].text += '接着说'), (t.updatedAt = '2026-10-01T02:00:01.000Z')))
+  assert.deepEqual([Object.keys(c.set), c.unset, steps(c)], [['updatedAt'], [], []])
+  c = await after((t) => (delete t.mergedAt, void (t.steps[1].output = '做完了')))
+  assert.deepEqual([Object.keys(c.set), c.unset, steps(c)], [[], ['mergedAt'], ['s2']])
+  c = await after((t) => void t.steps.push(step('s3')))
+  assert.deepEqual([Object.keys(c.set), steps(c)], [[], ['s3']])
+  // 中间去掉一个：按 id 补不出「没了」，整份重发
+  c = await after((t) => void t.steps.splice(0, 1))
+  assert.deepEqual([Object.keys(c.set), steps(c)], [['steps'], []])
+
+  // 断开期间字段去掉了、子任务变了：重新登记的第一包带整份任务，页面不会留着旧的
+  edit('a', (t) => void (t.mergedAt = at))
+  view = applyTaskPatch(view, patch(await page.push()))
+  await page.unwatch()
+  edit('a', (t) => (delete t.mergedAt, void (t.steps[0].output = '断开时做完的')))
+  await page.watch('a', 'w2', taskMessageRev(live.get('a')!.task.messages))
+  view = applyTaskPatch(view, patch(await page.push('w2')))
+  assert.deepEqual([view.mergedAt, view.steps.map((x) => x.output)], [undefined, ['断开时做完的', '']])
+  await page.close()
 })
 
 test('断线重连：前面的消息没变只补最后一条起的；断开期间前面那条变过就发整份', async () => {

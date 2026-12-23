@@ -9,6 +9,7 @@ import { readFileSync, existsSync } from 'node:fs'
 
 import path from 'node:path'
 import { openPage } from '../../server/tasks/push/test-kit.ts'
+import { applyTaskPatch } from '../../shared/live/task-push.ts'
 import { runShard } from './harness.mjs'
 
 await runShard('工作流任务', async (api) => {
@@ -106,14 +107,8 @@ await runShard('工作流任务', async (api) => {
       if (p.kind === 'full') view = p.task
       else if (p.kind === 'patch') {
         patches++
-        const msgs = view.messages.slice()
-        for (const m of p.messages) {
-          const k = msgs.findIndex((x) => x.id === m.id)
-          if (k >= 0) msgs[k] = m
-          else msgs.push(m)
-        }
-        view = { ...p.meta, messages: msgs }
-        assert.equal(msgs.length, p.total)
+        view = applyTaskPatch(view, p)
+        assert.equal(view.messages.length, p.total)
       }
       if (view && view.status !== 'running') break
     }

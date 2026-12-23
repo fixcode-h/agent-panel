@@ -1,10 +1,11 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Task, TaskMessage } from '../../../shared/schema.ts'
 import { liteMessages, messageStamp, taskMessageRev, taskRevOffset } from '../../../shared/task.ts'
-import type { TaskPush } from '../../../shared/live/task-push.ts'
+import type { TaskPush, TaskPushMeta } from '../../../shared/live/task-push.ts'
 import type { TasksScope } from '../scope.ts'
 import type { TaskWithLive } from '../live.ts'
 import { currentTask } from '../read.ts'
+import { metaChange, seeMeta, type MetaSeen } from './meta.ts'
 
 /** 执行中多久看一次有没有变化 */
 const BUSY_MS = 200
@@ -27,7 +28,8 @@ interface PushState {
    */
   shapes: Map<string, string>
   verifiedAt: number
-  meta: string
+  /** 任务本身（不含消息） */
+  meta: MetaSeen
   /** 上次比较时的键：没变就什么都不算（见 keyOf） */
   seen: string
 }
@@ -37,7 +39,7 @@ const newState = (): PushState => ({
   stamps: new Map(),
   shapes: new Map(),
   verifiedAt: 0,
-  meta: '',
+  meta: { fields: new Map(), steps: [] },
   seen: '',
 })
 
@@ -61,9 +63,9 @@ async function idleSame(s: TasksScope, id: string, st: PushState) {
 }
 
 /** 记下「页面手上现在是这些消息」 */
-function remember(st: PushState, messages: TaskMessage[], meta: string) {
+function remember(st: PushState, messages: TaskMessage[], meta: TaskPushMeta) {
   st.sent = true
-  st.meta = meta
+  st.meta = seeMeta(meta)
   st.stamps = new Map(messages.map((x) => [x.id, messageStamp(x)]))
   st.shapes = new Map(messages.map((x) => [x.id, messageStamp(x, false)]))
 }
@@ -90,8 +92,7 @@ function changedMessages(st: PushState, messages: TaskMessage[]) {
  * 等发送完再记指纹的话，页面收得慢时发送途中的变化会被当成已经推过，再也不补
  */
 function nextPacket(st: PushState, t: TaskWithLive, rev: string): TaskPush | null {
-  const { messages, ...rest } = t
-  const meta = JSON.stringify(rest)
+  const { messages, ...meta } = t
   // 版本按「推给页面的样子」算，不按现在的内容算：核对还没轮到的变化，页面手上就是旧的
   const version = () => taskMessageRev(messages, (m) => st.stamps.get(m.id) ?? '')
   if (!st.sent) {
@@ -100,7 +101,7 @@ function nextPacket(st: PushState, t: TaskWithLive, rev: string): TaskPush | nul
     const offset = taskRevOffset(messages, rev)
     remember(st, messages, meta)
     if (offset >= 0)
-      return { kind: 'patch', rev: version(), meta: rest, messages: messages.slice(offset), total: messages.length }
+      return { kind: 'patch', rev: version(), meta, messages: messages.slice(offset), total: messages.length }
     return { kind: 'full', rev: version(), task: { ...t, messages: liteMessages(messages) } }
   }
   // 有消息被删掉（返工时重跑的节点）就整个重发，其余情况只发新增和变化的消息。
@@ -111,9 +112,15 @@ function nextPacket(st: PushState, t: TaskWithLive, rev: string): TaskPush | nul
     return { kind: 'full', rev: version(), task: { ...t, messages: liteMessages(messages) } }
   }
   const changed = changedMessages(st, messages)
-  if (!changed.length && meta === st.meta) return null
-  st.meta = meta
-  return { kind: 'patch', rev: version(), meta: rest, messages: changed, total: messages.length }
+  const change = metaChange(st.meta, meta)
+  if (!changed.length && !change) return null
+  return {
+    kind: 'patch',
+    rev: version(),
+    change: change ?? { set: {}, unset: [], steps: [] },
+    messages: changed,
+    total: messages.length,
+  }
 }
 
 /**

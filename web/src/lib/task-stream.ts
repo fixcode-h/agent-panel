@@ -1,30 +1,9 @@
 import { useEffect, useRef } from 'react'
 import type { Task } from '@shared/schema'
-import type { TaskPatchPush } from '@shared/live/task-push'
+import { applyTaskPatch } from '@shared/live/task-push'
 import { t } from '@shared/i18n'
-import { takeLive } from './live/store'
+import { putLive, takeLive } from './live/store'
 import { watchTask } from './live/task-watch'
-
-/** 把推送来的增量合到当前任务上：任务本身整体替换，消息按 id 替换或追加 */
-export function mergePatch(task: Task, p: Pick<TaskPatchPush, 'meta' | 'messages'>): Task {
-  const messages = task.messages.slice()
-  // 流式输出时增量几乎都是最后一两条：先从尾部找，找不到再建全量索引。
-  // 以前每个增量（每 200ms 一次）都给全部消息建一次 Map，长对话里白白 O(全部消息)
-  const ix: { map?: Map<string, number> } = {}
-  const find = (id: string) => {
-    for (let i = messages.length - 1, n = 0; i >= 0 && n < 8; i--, n++) if (messages[i].id === id) return i
-    ix.map ??= new Map(messages.map((m, i) => [m.id, i]))
-    return ix.map.get(id)
-  }
-  for (const m of p.messages) {
-    const i = find(m.id)
-    if (i === undefined) {
-      ix.map?.set(m.id, messages.length)
-      messages.push(m)
-    } else messages[i] = m
-  }
-  return { ...p.meta, messages } as Task
-}
 
 /**
  * 跟着任务的实时变化：服务端推送增量（走页面事件流那一条连接，见 ./live/task-watch.ts 和 server/tasks/push/），
@@ -65,7 +44,11 @@ export function useTaskStream(
         else {
           // 没有基线、或者合完条数对不上（漏了一段）：重新要一份整的
           if (!last || last.id !== taskId) return false
-          next = mergePatch(last, { ...p, meta: takeLive(p.meta) })
+          if (p.change) {
+            const { live, ...set } = p.change.set
+            putLive(taskId, live)
+            next = applyTaskPatch(last, { change: { ...p.change, set }, messages: p.messages })
+          } else next = applyTaskPatch(last, { meta: takeLive(p.meta), messages: p.messages })
           if (next.messages.length !== p.total) return false
         }
         // 首包可能是整份也可能是增量（带 rev 登记时服务端只补发增量）：两种都算连上了
