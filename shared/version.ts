@@ -85,7 +85,7 @@ export interface AppUpdateJob {
   phase: string
   received: number
   total: number
-  /** 下载完了，在等正在执行的任务结束；这时可以强制更新 */
+  /** 下载完了，在等正在执行的任务、后台作业结束；这时可以强制更新 */
   waiting?: boolean
   /** 最近一次有进展的时间（ISO）：判断卡住了没有用 */
   updatedAt?: string

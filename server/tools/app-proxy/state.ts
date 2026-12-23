@@ -14,7 +14,6 @@ import {
   type AppProxyJob,
   type AppProxyNode,
   type AppProxyOverview,
-  type AppProxyStep,
   type CaptureStatus,
   type ExitInfo,
   type ProgramFile,
@@ -25,6 +24,7 @@ import {
 import { log } from '../../log.ts'
 import { writeJsonAtomic } from '../../store.ts'
 import { overviewPusher } from '../overview-push.ts'
+import { stepJobs } from '../step-job.ts'
 import { kernelReady } from './packages.ts'
 import { APP_PROXY_DIR, configNotice, loadConfig, readNodes } from './store.ts'
 
@@ -178,42 +178,20 @@ export function duration(ms: number) {
 
 // —— 作业 ——
 
-let job: AppProxyJob | null = null // 模块状态：会话，同一时间只跑一个安装 / 卸载
-export const currentJob = () => job
-
-export function beginJob(kind: AppProxyJob['kind'], steps: Pick<AppProxyStep, 'id' | 'title'>[]) {
-  if (job?.running) throw new Error(t('上一次安装还没做完'))
-  job = { kind, steps: steps.map((s) => ({ ...s, state: 'wait', detail: '' })), running: true, error: '' }
-  push()
-}
-
-/** 改一步的状态；进入 run 时把前面还在 run 的标成 ok */
-export function step(id: string, patch: Partial<AppProxyStep>, now = true) {
-  const s = job?.steps.find((x) => x.id === id)
-  if (!job || !s) return
-  if (patch.state === 'run') for (const x of job.steps) if (x !== s && x.state === 'run') x.state = 'ok'
-  Object.assign(s, patch)
-  push(now)
-}
-
-export function endJob(error = '') {
-  if (!job) return
-  job.running = false
-  job.error = error
-  for (const s of job.steps) {
-    if (s.state === 'run') s.state = error ? 'fail' : 'ok'
-    if (error && s.state === 'wait') s.state = 'skip'
-  }
-  // 装好了就收起来：页面上直接显示组件的状态
-  if (!error) job = null
-  push()
-}
-
-export function clearJob() {
-  if (job?.running) return
-  job = null
-  push()
-}
+/** 装 / 卸接管组件：同一时间只跑一个。装好了就收起来，页面上直接显示组件的状态 */
+export const {
+  current: currentJob,
+  run: runJob,
+  step,
+  cancel: cancelJob,
+  clear: clearJob,
+} = stepJobs<AppProxyJob['kind']>({
+  tool: 'app-proxy',
+  title: (kind) => ({ install: t('安装接管组件'), uninstall: t('卸载接管组件') })[kind],
+  busy: () => t('上一次安装还没做完'),
+  push: (now) => push(now),
+  dropDone: true,
+})
 
 // —— 概览 ——
 
@@ -259,7 +237,7 @@ export async function overview(): Promise<AppProxyOverview> {
     proxies: Object.fromEntries(config.proxies.map((p) => [p.id, proxyStatus(proxyRt(p.id), p.enabled)])),
     nodes,
     events: list.slice(0, 200),
-    job,
+    job: currentJob(),
     localProxies: rt.localProxies,
     busy: [...rt.busy],
   }

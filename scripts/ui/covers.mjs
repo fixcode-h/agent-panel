@@ -299,6 +299,14 @@ export const UI_SHARD_COVERS = {
     'web/src/components/ui/split-pane.tsx',
     'web/src/components/ui/download-row.tsx',
   ],
+  // 有后台任务在跑时更新面板：等它们、列出来、不等就停掉；退回也一样
+  '18-update-jobs': [
+    'web/src/components/settings/RunningJobs.tsx',
+    'web/src/components/settings/UpdateSection.tsx',
+    'web/src/lib/app-update.ts',
+    'server/update/',
+    'server/jobs/',
+  ],
   // 真的代理内核 + 本机假链路：服务端的开关、断线、换线路也在这一片里从端口真发请求核对
   '17-app-proxy': [
     'web/src/components/tools/app-proxy/',

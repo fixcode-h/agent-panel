@@ -151,7 +151,10 @@ export function ListPane({
       >
         {children}
       </div>
-      {footer && <div className={cn('border-t px-4', compact ? 'pt-2.5 pb-3' : 'pt-3 pb-4')}>{footer}</div>}
+      {/* 底部放的可能是「有事才出现」的一条（后台任务）：没东西时连分隔线一起收掉 */}
+      {footer && (
+        <div className={cn('border-t px-4 empty:hidden', compact ? 'pt-2.5 pb-3' : 'pt-3 pb-4')}>{footer}</div>
+      )}
     </ResizablePane>
   )
 }

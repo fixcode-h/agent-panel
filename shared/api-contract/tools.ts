@@ -146,6 +146,12 @@ export const toolsContract = {
     path: '/tools/app-proxy/uninstall',
     res: AppProxyOverview,
   }),
+  /** 取消正在装的（还在下载时）：装驱动那几步停不下来，回 400 和原因 */
+  appProxyCancelJob: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/job/cancel',
+    res: AppProxyOverview,
+  }),
   appProxyClearJob: endpoint({
     method: 'POST',
     path: '/tools/app-proxy/job/clear',

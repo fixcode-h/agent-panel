@@ -96,6 +96,7 @@ export const EN_FILE_INDEX: Record<string, string> = {
   后台任务: 'Background jobs',
   清除已结束的: 'Clear finished',
   没有后台任务: 'No background jobs',
+  去工具页: 'Open tool',
   还没有日志: 'No log yet',
   '结束后 {n} 秒还没退出': 'Still running {n}s after being stopped',
   没有对上的: 'No matches',

@@ -386,6 +386,8 @@ export const EN_APP_PROXY: Record<string, string> = {
   '填的内容不对，检查一下': "Something isn't filled in correctly; check it",
   '{why}，已断网': '{why}; offline',
   '恢复了，断网 {time}': 'Back online after {time}',
+  '已经交给 Windows 在装或卸驱动，中途停不下来，等它做完':
+    "Windows is installing or removing the driver now and it can't be stopped midway; wait for it to finish",
   上一次安装还没做完: "The previous installation hasn't finished",
   '机场返回 HTTP {n}，地址可能过期了': 'The provider returned HTTP {n}; the URL may have expired',
   '返回的内容太大，不像是订阅': 'The response is too large to be a subscription',

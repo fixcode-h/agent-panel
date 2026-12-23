@@ -50,10 +50,11 @@ export const appContract = {
     res: shaped<AppUpdateBusy | null>(z.looseObject({ job: Job, stale: z.boolean() }).nullish()),
   }),
   forceInstall: endpoint({ method: 'POST', path: '/app/install/:id/force', body: z.object({}), res: UpdateJob }),
+  /** 有后台作业在跑时不带 force 会回 409（说明是哪几个）；带了就先停掉它们 */
   rollback: endpoint({
     method: 'POST',
     path: '/app/rollback',
-    body: z.object({}),
+    body: z.object({ force: z.boolean().optional() }),
     res: z.object({ version: z.string() }),
   }),
   // 本地安装包：上传是二进制请求体，不走契约（web/src/lib/app-update.ts 的 uploadLocalPackage）

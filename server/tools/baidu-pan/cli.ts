@@ -82,7 +82,13 @@ export async function installCli(changed: () => void) {
   const pkg = installerPkg()
   if (!pkg) throw new Error(t('百度没有出这个系统的安装器：{os} {arch}', { os: process.platform, arch: process.arch }))
   const ac = new AbortController()
-  const job = startJob({ source: 'panel', kind: 'install', title: t('安装百度网盘命令行'), cancel: () => ac.abort() })
+  const job = startJob({
+    source: 'panel',
+    tool: 'baidu-pan',
+    kind: 'install',
+    title: t('安装百度网盘命令行'),
+    cancel: () => ac.abort(),
+  })
   const step = (name: string, percent: number) => {
     installing = { step: name, percent }
     job.progress({ phase: name, ...(percent >= 0 ? { done: percent, total: 100 } : {}) })

@@ -14,8 +14,8 @@ import { fakeServer, type FakeServer } from './ssh-test-kit.ts'
 
 const data = await mkdtemp(path.join(os.tmpdir(), 'agent-panel-frp-ssh-'))
 process.env.AGENT_PANEL_DATA = data
-const { connectSsh, installPanelKey, run, runAsRoot, upload } = await import('./ssh.ts')
-const { secret } = await import('./store.ts')
+const { connectSsh, installPanelKey, resolveAuth, run, runAsRoot, upload } = await import('./ssh.ts')
+const { putSecret, secret, secretFlags } = await import('./store.ts')
 setLang('zh') // 断言对的是中文原文；服务端模块加载时会按系统语言设一次，所以放在引入之后
 after(() => rm(data, { recursive: true, force: true }))
 
@@ -183,4 +183,29 @@ test('生成的密钥读不回来就换一把：ssh2 偶尔写出自己也读不
   const { private: key } = await newKeyPair('备注')
   assert.equal(n, 2)
   assert.ok(!(ssh2.utils.parseKey(key) instanceof Error))
+})
+
+test('存着的面板密钥是坏的就当没有：说清要重新部署；给了密码登得上，再装换成一把好的', { skip }, async () => {
+  const s = await fakeServer({ password: PW, user: 'root' })
+  try {
+    // 照旧版那样生成，直到碰上一把 ssh2 自己都读不了的（约三百把里有一把）
+    let bad = ''
+    do bad = ssh2.utils.generateKeyPairSync('ed25519').private
+    while (!(ssh2.utils.parseKey(bad) instanceof Error))
+    await putSecret('sshPrivateKey', bad)
+    const c = FrpConfig.parse({ host: '127.0.0.1', sshPort: s.port, sshUser: 'root', auth: 'panelKey' })
+    const flags = await secretFlags()
+    assert.deepEqual([flags.panelKey, flags.panelKeyBad], [false, true])
+    await assert.rejects(resolveAuth(c, ''), /面板密钥是坏的.*输入一次服务器密码重新部署/)
+    const auth = await resolveAuth(c, PW)
+    assert.equal(auth.privateKey, '')
+    const conn = await connectSsh(c, auth)
+    await installPanelKey(conn)
+    conn.client.end()
+    const now = await secretFlags()
+    assert.deepEqual([now.panelKey, now.panelKeyBad], [true, false])
+    assert.ok(!(ssh2.utils.parseKey((await resolveAuth(c, '')).privateKey) instanceof Error))
+  } finally {
+    await s.close()
+  }
 })

@@ -3,6 +3,7 @@ import { t } from '@shared/i18n'
 import { useNav } from '@/lib/data'
 import { cn } from '@/lib/utils'
 import { ListEmpty, ListItem, ListPane } from '@/components/layout/ListPane'
+import { BgJobsSidebarStatus } from '@/components/layout/sidebar/BgJobsSidebarStatus'
 import { ToolCtx, ToolFrame } from '@/components/tools/frame/ToolFrame'
 import { TOOLS, type ToolBadge, type ToolDef } from '@/components/tools/registry'
 
@@ -36,6 +37,8 @@ export function ToolsPage() {
         query={query}
         onQuery={setQuery}
         placeholder={t('搜索工具')}
+        // 会话侧栏在这一页让开了，它底部的后台任务那一条跟到这里：下载、部署多半就是从这一页开始的
+        footer={<BgJobsSidebarStatus />}
       >
         {!list.length ? (
           <ListEmpty>{t('没有符合的工具。')}</ListEmpty>

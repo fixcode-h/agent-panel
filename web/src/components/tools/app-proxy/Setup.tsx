@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/menu'
-import { ToolSteps } from '../frame/ToolSteps'
+import { StopSteps, ToolSteps } from '../frame/ToolSteps'
 import { Notice } from './bits'
 import { pageActions, type AppProxyPage } from './use-app-proxy'
 
@@ -22,9 +22,13 @@ export function SetupJob({ page, job, className }: { page: AppProxyPage; job: Ap
     >
       <div className="flex items-center gap-2">
         <h3 className="text-body font-semibold">{job.kind === 'install' ? t('安装接管组件') : t('卸载接管组件')}</h3>
-        {!job.running && (
-          <IconButton icon={X} label={t('收起')} className="ml-auto" onClick={() => void act.clearJob()} />
-        )}
+        <span className="ml-auto flex min-w-0 items-center">
+          {job.running ? (
+            <StopSteps job={job} onCancel={() => void act.cancelJob()} />
+          ) : (
+            <IconButton icon={X} label={t('收起')} onClick={() => void act.clearJob()} />
+          )}
+        </span>
       </div>
       <ToolSteps steps={job.steps} columns />
       {!job.running && job.error && (
