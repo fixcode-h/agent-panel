@@ -35,6 +35,7 @@ import {
   failedFiles,
   failureText,
   parseEvents,
+  skipLines,
   slowest,
   summarize,
 } from './lib/test-results.mjs'
@@ -241,6 +242,8 @@ if (flakyAll.length)
   console.log(
     `\n[unit] ⚠ 抖动（第一次失败、重跑通过）：${flakyAll.join('、')}\n  这些文件的断言依赖时序或共享状态，要改成不靠真实等待的写法，不要靠重跑兜着。`,
   )
+const skipped = skipLines(allSummary)
+if (skipped.length) console.log(`\n[unit] 跳过，这次没有测：\n${skipped.join('\n')}`)
 const slow = allSummary.flatMap((f) => f.slow.map((x) => ({ ...x, file: f.file })))
 if (slow.length)
   console.log(

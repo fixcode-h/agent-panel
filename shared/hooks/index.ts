@@ -414,13 +414,15 @@ export function hookFacts(spec: HooksSpec, native: unknown): HookFacts {
   const cmd = typeof input.command === 'string' ? input.command.trim() : ''
   if (kind === 'shell' && spec.editCommands.some((c) => cmd.startsWith(c))) kind = 'edit'
   const field = spec.toolFields.path.map((k) => input[k]).find((v) => typeof v === 'string') as string | undefined
-  // 补丁（apply_patch）没有单独的路径参数：从补丁头「*** Add/Update/Delete File: 路径」里取
+  // 补丁（apply_patch）没有单独的路径参数：从补丁头「*** Add/Update/Delete File: 路径」里取；改名的新名字在下一行「*** Move to: 路径」，它也是要写的文件
   const paths = field
     ? [field]
     : kind === 'edit'
       ? Object.values(input)
           .filter((v): v is string => typeof v === 'string')
-          .flatMap((v) => [...v.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => m[1].trim()))
+          .flatMap((v) =>
+            [...v.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm)].map((m) => m[1].trim()),
+          )
       : []
   // 面板自己的工具（各家前缀不一样，见 panel-tools.ts）：类别记成 panel，用户钩子按去掉前缀的名字匹配
   const panel = panelToolName(name)

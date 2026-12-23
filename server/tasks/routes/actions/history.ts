@@ -1,8 +1,10 @@
 import { Hono, type Context } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { Task } from '../../../../shared/schema.ts'
-import { undoSpans } from '../../../exec/git.ts'
+import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
+import { settleTurn } from '../../../turn/track.ts'
 import { createWorktree } from '../../../exec/worktree.ts'
+import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'
 import { convChanges } from '../../../../shared/conv-changes.ts'
 import { taskLog } from '../../log.ts'
 import { log } from '../../../log.ts'
@@ -14,7 +16,7 @@ import { forkedTask, rewoundTask, userMessageIndex } from '../../../../shared/re
 import { readTask } from '../../read.ts'
 import { restingTask } from '../../../../shared/tasks/resting.ts'
 import { keepTurn } from '../../slot.ts'
-import { saveReverted } from './revert.ts'
+import { changesAfterUndo, saveReverted, undoRest } from './revert.ts'
 import { reviewWay } from '../../../../shared/review/ask.ts'
 import { getSettings } from '../../../settings.ts'
 import { planReview } from './review.ts'
@@ -109,18 +111,21 @@ export function historyRoutes(s: TasksScope): Hono {
     const task = await quietTask(s, c)
     if (task instanceof Response) return task
     const body = (await c.req.json().catch(() => ({}))) as { messageId?: string; files?: boolean }
+    // 刚答完时这一轮的改动还在收尾（P4 要问服务器，慢的时候好几秒）：等它记上再算要撤哪些，不然最后一轮改的文件会漏
+    if (body.files) await settleTurn(task.id)
     const i = userMessageIndex(task, body.messageId)
     if (i < 0) return s.bad(c, t('找不到这条消息'))
     const removed = task.messages[i]
     const cut = convChanges(task.messages.slice(i))
     let reverted: string[] = []
+    let rest: UndoRest = {}
     let dir = ''
     /**
      * 等的时候对话又跑起来了：不截了（截的是正在跑的那一轮脚下的对话）。已经退回的文件照实记上，再撤一次才不会当成冲突；
      * 做掉了哪些（退回文件、停下 n 个子对话）都说清
      */
     const busyAgain = async (n = 0) => {
-      if (reverted.length) await saveReverted(s, task.id, dir, cut.turns)
+      if (reverted.length) await saveReverted(s, task.id, dir, cut.turns, reverted)
       const why = reverted.length
         ? t('撤回的时候对话又开始执行了：文件已经退回，对话没有撤回，等这一轮结束再撤一次')
         : n
@@ -129,10 +134,10 @@ export function historyRoutes(s: TasksScope): Hono {
       const kids = t('{why}。后面开的 {n} 个子对话已经停下、没有归档，要接着做就到子对话里点「继续执行」', { why, n })
       return s.bad(c, n ? kids : why, 409)
     }
-    if (body.files && cut.files.length) {
+    if (body.files && cut.turns.length) {
       dir = await s.taskDir(task)
       if (!dir) return s.bad(c, t('任务没有工作目录'), 404)
-      let r: Awaited<ReturnType<typeof undoSpans>>
+      let r: UndoResult
       try {
         r = await undoSpans(
           dir,
@@ -144,6 +149,7 @@ export function historyRoutes(s: TasksScope): Hono {
       }
       if (!r.ok) return c.json({ ok: false, conflicts: r.conflicts })
       reverted = r.files
+      rest = undoRest(r)
     }
     // 停在等下一句的先把留着的进程关掉再截（文件撤不干净时走不到这里，什么都没动）。
     // 停子对话之前做：已经又开始执行的，一个子对话都不碰
@@ -156,13 +162,18 @@ export function historyRoutes(s: TasksScope): Hono {
     const cur = now ? userMessageIndex(now, body.messageId) : -1
     if (!now || cur < 0) return s.bad(c, t('找不到这条消息'))
     if (s.live.has(task.id)) return busyAgain(kids.stopped)
-    const updated = await s.store.update(task.id, { ...rewoundTask(now, cur), ...(changes && { changes }) })
+    const cutTask = rewoundTask(now, cur)
+    // 不是 git 的项目没有差异可以重算：按撤掉的文件改「更改」清单
+    const updated = await s.store.update(task.id, {
+      ...cutTask,
+      changes: changes ?? changesAfterUndo(cutTask, reverted),
+    })
     await archiveChildren(s, kids.ids)
     taskLog(task.id, '撤回到一条消息', {
       files: reverted.length || undefined,
       children: kids.ids.length || undefined,
     })
-    return c.json({ ok: true, task: updated, text: removed.text, attachments: removed.attachments ?? [] })
+    return c.json({ ok: true, task: updated, text: removed.text, attachments: removed.attachments ?? [], ...rest })
   })
 
   // 从某条消息分叉：新建一个对话，带着到这条消息为止的对话（含它的回复），原对话不动

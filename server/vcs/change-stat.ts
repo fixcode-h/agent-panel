@@ -20,7 +20,8 @@ export function parseP4DiffSummary(out: string): ChangeStat {
   const stat: ChangeStat = new Map()
   let cur: { add: number; del: number } | undefined
   for (const line of out.split(/\r?\n/)) {
-    const head = /^==== .+? - (.+?) ====/.exec(line)
+    // 从版本号后面的「 - 」分开：文件名里自己也会带「 - 」（Windows 上复制出来的「main - 副本.lua」）
+    const head = /^==== .+?#\d+ - (.+?) ====/.exec(line)
     if (head) {
       cur = { add: 0, del: 0 }
       stat.set(head[1].trim(), cur)

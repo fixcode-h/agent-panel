@@ -9,7 +9,7 @@ import { semanticSection, lineDiffText, type SemanticPart } from '../../shared/r
 import type { Project } from '../../shared/schema.ts'
 import { textifierFor } from '../plugins/runtime.ts'
 import { blobAt, gitRun } from './git.ts'
-import { vcsRun } from './vcs-run.ts'
+import { p4Print } from '../vcs/p4-print.ts'
 import { p4Esc } from '../vcs/p4-path.ts'
 
 /** 一次评审最多整理这么多个二进制文件：一次改几百张表时只看前面的，其余评审按文件列表自己看 */
@@ -88,17 +88,10 @@ export async function gitSemantic(
   )
 }
 
-/** p4 print 说没有这一版（新加的文件、不在 client 里）：当作改动前没有这个文件 */
-const P4_MISSING = /no such file|not on client|not in client view|file\(s\) not/i
-
-/** P4：改动前是工作区的 have 版本（p4 print），改动后是磁盘上的文件 */
+/** P4：改动前是工作区的 have 版本（新加的文件没有，p4Print 给 null），改动后是磁盘上的文件 */
 export async function p4Semantic(cwd: string, files: string[], project: SemanticProject) {
   if (!files.some(claimed)) return ''
-  const old: Load = (f) =>
-    vcsRun('p4', ['print', '-q', `${p4Esc(f)}#have`], cwd).catch((e: unknown) => {
-      if (P4_MISSING.test(errText(e))) return null
-      throw e
-    })
+  const old: Load = (f) => p4Print(`${p4Esc(f)}#have`, cwd)
   const next: Load = (f) => readFile(path.join(cwd, f)).catch(() => null)
   return semanticFor(files, cwd, project, old, next)
 }

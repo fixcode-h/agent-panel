@@ -63,6 +63,7 @@ import { GlobalLessons } from '../shared/schema.ts'
 import { cycleText, includeCycle } from '../shared/agents/role.ts'
 import { inspectDir, listDir, makeDir, resolvePath } from './fs.ts'
 import { gitBranches, gitCheckout } from './exec/git.ts'
+import { sweepKept } from './turn/keep/store.ts'
 import { sweepWorktrees } from './exec/worktree.ts'
 import { killAllProcesses, killTree } from './exec/process.ts'
 import { cleanStaleCliProcesses } from './exec/orphans.ts'
@@ -844,6 +845,8 @@ function runCleanup() {
     .reapSettledClis()
     .catch((e: Error) => log.warn('exec', '兜底回收已收口任务的 CLI 出错', { error: e.message }))
   void sweepStaleWorktrees()
+  // 不是 git 的项目每轮改动的留底（ADR 0112）
+  void sweepKept(tasks).catch((e: Error) => log.warn('tasks', '清理每轮留底出错', { error: e.message }))
 }
 
 /**

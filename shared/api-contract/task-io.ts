@@ -59,7 +59,15 @@ export const taskIoContract = {
     path: '/tasks/:id/rewind',
     body: z.object({ messageId: z.string(), files: z.boolean() }),
     res: z.union([
-      z.object({ ok: z.literal(true), task: TaskRes, text: z.string(), attachments: z.array(Attachment) }),
+      z.object({
+        ok: z.literal(true),
+        task: TaskRes,
+        text: z.string(),
+        attachments: z.array(Attachment),
+        // 连文件一起撤时：没有留底没动的、P4 那边没跟上的原因（和 task-actions.ts 的 UndoRest 一样）
+        left: z.array(z.string()).optional(),
+        note: z.string().optional(),
+      }),
       Conflicts,
     ]),
   }),

@@ -20,6 +20,7 @@ const { createTaskStore } = await import('./store.ts')
 const { tasksApi } = await import('./index.ts')
 const { createQuotaResume } = await import('./quota-resume.ts')
 const { historyRoutes } = await import('./routes/actions/history.ts')
+const { revertRoutes } = await import('./routes/actions/revert.ts')
 const { newTask } = await import('../../shared/task.ts')
 const { TaskData, TaskMessage } = await import('../../shared/schema.ts')
 const { Settings } = await import('../../shared/settings-schema.ts')
@@ -96,6 +97,12 @@ const changed = (repo: string) => {
 const reverted = await conv('undo-edit', changed)
 await conv('rewind-edit', changed)
 const running = await conv('rewind-busy', changed)
+await conv('rewind-open', changed)
+const closing = await conv('revert-closing', (repo) => ({
+  ...changed(repo),
+  baseRef: git(repo, 'rev-parse', 'HEAD~1'),
+  changes: [{ path: 'a.txt', add: 1, del: 1 }],
+}))
 await conv('model-edit')
 await conv('solve-parent')
 await conv('solve-kid', () => ({ projectId: 'solve-parent', parentTaskId: 'solve-parent' }))
@@ -369,4 +376,55 @@ test('撤回时又开始执行：对话不截，已经退回的文件照实记�
   live.clear()
   assert.equal((await rewind()).status, 200)
   assert.deepEqual(ids(await now()), ['u1', 'a1'])
+})
+
+test('开着对话页、说完停在等下一句（进程还留着）：能撤回，先把等着的进程关掉；这一轮还在跑就不行', async () => {
+  const live = new Map()
+  const closed: string[] = []
+  const routes = historyRoutes({
+    store: seed,
+    live,
+    taskDir: async () => repos.get('rewind-open'),
+    closeWaiting: async (id: string) => void (closed.push(id), live.delete(id)),
+    bad: (c: Context, error: string, status = 400) => c.json({ error }, status as 400),
+  } as never)
+  const rewind = () =>
+    routes.request('/rewind-open/rewind', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ messageId: 'u2', files: true }),
+    })
+  const task = (await seed.get('rewind-open'))!
+  const at = (more: object) => live.set('rewind-open', { task: { ...task, status: 'running', ...more }, stop: false })
+  at({ working: true })
+  assert.match(await errorOf(await rewind()), /正在执行/)
+  // 自己说完了，派出去的步骤还在改文件
+  at({ awaitingUser: true, steps: [{ id: 's', status: 'running' }] })
+  assert.match(await errorOf(await rewind()), /正在执行/)
+  assert.deepEqual(closed, [])
+  at({ awaitingUser: true })
+  assert.equal((await rewind()).status, 200)
+  assert.deepEqual(closed, ['rewind-open'])
+  assert.deepEqual(ids((await seed.get('rewind-open'))!), ['u1', 'a1'])
+  assert.equal(readFileSync(path.join(repos.get('rewind-open')!, 'a.txt'), 'utf8'), '一\n')
+})
+
+test('这一轮已经结束、执行位还没让出来（在落盘）时撤一个文件：等它收完再撤，不当成正在执行拒掉', async () => {
+  const live = new Map()
+  const task = (await seed.get('revert-closing'))!
+  const done = new Promise<void>((r) => setTimeout(() => (live.delete(task.id), r()), 50))
+  live.set(task.id, { task, stop: false, done })
+  const routes = revertRoutes({
+    store: seed,
+    live,
+    taskDir: async () => closing,
+    bad: (c: Context, error: string, status = 400) => c.json({ error }, status as 400),
+  } as never)
+  const r = await routes.request(`/${task.id}/revert`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'a.txt' }),
+  })
+  assert.equal(r.status, 200, await r.clone().text())
+  assert.equal(readFileSync(path.join(closing, 'a.txt'), 'utf8'), '一\n')
 })

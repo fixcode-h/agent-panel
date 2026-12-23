@@ -523,7 +523,6 @@ export const EN_TASKS: Record<string, string> = {
   '已撤销「{path}」的改动': 'Reverted changes to "{path}"',
   复制命令: 'Copy command',
   命令: 'Command',
-  '任务正在执行，停下后才能撤销': 'The task is running; pause it before reverting',
   恢复成任务开始时的样子: 'Restore to how it was when the task started',
   撤销改动: 'Revert changes',
   '和任务开始时相比没有差异。': 'No differences since the task started.',
@@ -1922,8 +1921,6 @@ export const EN_TASKS: Record<string, string> = {
     "{n} files can't be reverted cleanly, so nothing was changed: {files}. These places were changed again later; resolve them in your editor.",
   '这条消息和之后的对话会去掉，内容放回输入框，改了可以再发。Agent 会从这条之前接着聊；这期间建的计划作废、开的子对话停下并归档。':
     'This message and everything after it will be removed, and its text goes back into the input box so you can edit and resend it. The agent continues from before this message; plans made since then are dropped, and sub-conversations started since then are stopped and archived.',
-  '这条消息和之后的对话会去掉，内容放回输入框，改了可以再发。Agent 会从这条之前接着聊；这期间建的计划作废、开的子对话停下并归档。这几轮没有改过文件。':
-    'This message and everything after it will be removed, and its text goes back into the input box so you can edit and resend it. The agent continues from before this message; plans made since then are dropped, and sub-conversations started since then are stopped and archived. No files were changed in these turns.',
   '同时撤销这几轮改的 {n} 个文件': 'Also revert the {n} files changed in these turns',
   '文件恢复成这条消息之前的样子，这几轮新建的文件会删掉；之后你或别的对话在这些文件里的改动会保留。改到同一处时什么都不撤，会列出冲突。':
     'Files go back to how they were before this message, and files created in these turns are deleted; later changes by you or other conversations in these files are kept. Where the same spot was changed, nothing is reverted and the conflicts are listed.',

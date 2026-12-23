@@ -73,3 +73,13 @@ test('正文没变、之后才记上的也要算：会话位置、送没送到�
   // 警告本身是跟着消息一起记的，和正文同时出现，不用单独认
   assert.equal(new Set(seen).size, seen.length - 1)
 })
+
+test('这一轮的改动补上、标成已撤销后指纹要变：不然改动卡片推不到页面，重启后也丢了', () => {
+  const plain = { ...ask(), ask: undefined } as unknown as TaskMessage
+  const spans = [{ from: 'a', to: 'b' }]
+  const turnChanges = { spans, files: [{ path: 'a.ts', add: 1, del: 0 }] }
+  const done = { ...plain, turnChanges } as TaskMessage
+  assert.notEqual(messageStamp(plain), messageStamp(done))
+  const undone = { ...plain, turnChanges: { ...turnChanges, revertedAt: '2026-10-22T00:00:00.000Z' } } as TaskMessage
+  assert.notEqual(messageStamp(done), messageStamp(undone))
+})

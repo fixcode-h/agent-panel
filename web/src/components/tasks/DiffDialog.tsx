@@ -36,6 +36,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu'
 import { DIFF_GUTTER, DIFF_HUNK, DIFF_TONE } from '@/components/ui/diff-tone'
 import { UnifiedDiff } from '@/components/ui/UnifiedDiff'
 import { hunkLabel } from '@/lib/diff-html'
+import { undoToast } from './undo-toast'
 import { diffStats, inlineDiff, numbered, sideBySide, type InlinePart, type Row } from './diff-rows'
 
 type Diff = Awaited<ReturnType<typeof api.taskDiff>>
@@ -473,7 +474,7 @@ export function DiffDialog({
   onReverted,
 }: {
   /** 只用到任务的 id、状态和改动列表：工具行里不传整个任务 */
-  task: Pick<Task, 'id' | 'status' | 'changes'>
+  task: Pick<Task, 'id' | 'status' | 'changes'> & Partial<Pick<Task, 'awaitingUser' | 'prewarming' | 'steps'>>
   path?: string | null
   /** 直接给出差异（工具行里的编辑记录）：不取任务级的差异，也没有撤销 */
   diff?: string
@@ -505,13 +506,16 @@ export function DiffDialog({
 
   const text = own ? (diff ?? '') : data && data.path === path ? data.diff : ''
   const ready = own || (!!data && data.path === path)
+  // 说完停在等下一句（进程还留着）时没人在改文件，可以撤；服务端按同一条判断（server/tasks/routes/actions/revert.ts）
   const running = taskInTurn(task)
   const shown = own ? (title ?? '') : (path ?? '')
   const revert = async () => {
     try {
-      onReverted(await api.revertFile(task.id, path!))
-      toast.success(t('已撤销「{path}」的改动', { path: path! }))
+      const r = await api.revertFile(task.id, path!)
       setConfirm(false)
+      if (!r.ok) return void toast.error(t('撤不干净，文件没有动：{reason}', { reason: r.conflicts[0]?.reason ?? '' }))
+      onReverted(r.task)
+      undoToast(t('已撤销「{path}」的改动', { path: path! }), r)
       onOpenChange(false)
     } catch (e) {
       toast.error((e as Error).message)
@@ -537,14 +541,14 @@ export function DiffDialog({
       icon: <Code2 className="h-4 w-4" />,
       onSelect: () => window.open(editorUrl(data.dir, path)),
     })
-  if (!own && data?.git)
+  if (!own && (data?.git || data?.kept))
     menu.push({
       label: t('撤销改动'),
       icon: <Undo2 className="h-4 w-4" />,
       onSelect: () => setConfirm(true),
       danger: true,
       disabled: running,
-      title: running ? t('任务正在执行，停下后才能撤销') : t('恢复成任务开始时的样子'),
+      title: running ? t('对话正在执行，等这一轮结束后再撤销') : t('恢复成任务开始时的样子'),
     })
 
   return (
@@ -562,7 +566,8 @@ export function DiffDialog({
         <DiffShell
           path={shown}
           diff={text}
-          stats={stamp ? { add: stamp.add, del: stamp.del } : undefined}
+          // 按留底拼的差异直接数它自己的行数：列表上的可能是工具调用报的（见 shared/conv-changes.ts 的 recordedCounts）
+          stats={stamp && !data?.kept ? { add: stamp.add, del: stamp.del } : undefined}
           files={own ? undefined : files}
           onNavigate={own ? undefined : onPathChange}
           menu={menu}
@@ -582,13 +587,16 @@ export function DiffDialog({
                   ? t('这次修改没有给出改动内容。')
                   : data?.git
                     ? t('和任务开始时相比没有差异。')
-                    : t('项目不是 git 仓库，Agent 也没有给出这个文件的改动内容。')}
+                    : data?.note || t('项目不是 git 仓库，Agent 也没有给出这个文件的改动内容。')}
               </div>
             )
           }
           note={
             !own && data && !data.git && text.trim()
-              ? t('项目不是 git 仓库：这里是 Agent 每次修改这个文件时给出的改动，按时间先后排列。')
+              ? data.kept
+                ? t('项目不是 git 仓库：这里是这个对话每一轮对它的改动，按时间先后排列。')
+                : t('项目不是 git 仓库：这里是 Agent 每次修改这个文件时给出的改动，按时间先后排列。') +
+                  (data.note ? ` ${data.note}` : '')
               : undefined
           }
         />

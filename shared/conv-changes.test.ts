@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { convChanges, firstScope, scopeChanges } from './conv-changes.ts'
+import { convChanges, firstScope, recordedCounts, scopeChanges } from './conv-changes.ts'
 
 const turn = (id: string, files: { path: string; add: number; del: number }[], revertedAt?: string) => ({
   id,
@@ -88,4 +88,49 @@ test('改动卡片先看哪一段：这一轮只聊天时看整个对话，这�
   assert.equal(first(agent('a2')), 'conv')
   assert.equal(first(agent('a2', 'new.ts', '2026-01-01T00:00:00Z')), 'round')
   assert.equal(first(agent('a2', 'new.ts', '2026-01-01T00:00:00Z'), 'conv'), 'conv')
+})
+
+test('没有留底的文件：带到整个对话上；那一轮撤销过也还列着，因为撤销没动它', () => {
+  const m1 = turn('m1', [
+    { path: 'a.ts', add: 1, del: 0 },
+    { path: 'gen.ts', add: 0, del: 0 },
+  ])
+  Object.assign(m1.turnChanges, { unkept: [{ path: 'gen.ts', why: 'command' }], unsure: true })
+  const ch = convChanges([m1] as never)
+  assert.deepEqual(ch.unkept, [{ path: 'gen.ts', why: 'command' }])
+  assert.equal(ch.unsure, true)
+  Object.assign(m1.turnChanges, { revertedAt: '2026-01-01T00:00:00Z' })
+  const after = convChanges([m1] as never)
+  assert.deepEqual(
+    after.files.map((f) => f.path),
+    ['gen.ts'],
+    '撤掉的不列，没动的还列',
+  )
+  assert.deepEqual([after.unkept.length, after.turns, after.reverted, after.unsure], [1, [], 1, false])
+  // 撤完以后 Agent 又用编辑工具改了它：这一次有留底，撤得掉，不能还写着「没有留底」、把撤销按钮变灰
+  const again = convChanges([m1, turn('m2', [{ path: 'gen.ts', add: 2, del: 1 }])] as never)
+  assert.deepEqual([again.unkept, again.files.map((f) => `${f.path} ${f.add}/${f.del}`)], [[], ['gen.ts 2/1']])
+})
+
+test('「更改」清单的行数：有留底的换成实际的，没记录的轮次改过的、没有留底的照旧；git 项目不动', () => {
+  const edit = (...labels: string[]) => labels.map((label) => ({ kind: 'edit', label }))
+  const user = { role: 'user', tools: [] }
+  const kept = turn('m2', [
+    { path: 'a.ts', add: 1, del: 1 },
+    { path: 'b.ts', add: 2, del: 0 },
+    { path: 'x.bin', add: 0, del: 0 },
+  ])
+  kept.turnChanges.spans = [{ from: 'keep:t/1', to: 'keep:t/1#end' }]
+  Object.assign(kept.turnChanges, { unkept: [{ path: 'x.bin', why: 'binary' }] })
+  const agent = (m: object, tools: object[] = []) => ({ role: 'agent', tools, ...m })
+  const changes = ['a.ts', 'b.ts', 'x.bin'].map((path) => ({ path, add: 9, del: 9 }))
+  const counts = (messages: object[]) =>
+    recordedCounts({ changes, messages } as never).map((c) => `${c.path} ${c.add}/${c.del}`)
+  const now = [user, agent({ id: 'm1' }, edit('a.ts')), agent(kept, edit('b.ts'))]
+  assert.deepEqual(counts(now), ['a.ts 1/1', 'b.ts 2/0', 'x.bin 9/9'])
+  // 更早的一轮（升级前）、正在跑的一轮改过 a.ts，还没有记录
+  assert.deepEqual(counts([user, agent({ id: 'm0' }, edit('a.ts')), ...now])[0], 'a.ts 9/9')
+  assert.deepEqual(counts([...now, user, agent({ id: 'm3' }, edit('a.ts'))])[0], 'a.ts 9/9')
+  kept.turnChanges.spans = [{ from: 'abc', to: 'def' }]
+  assert.deepEqual(counts(now)[0], 'a.ts 9/9')
 })

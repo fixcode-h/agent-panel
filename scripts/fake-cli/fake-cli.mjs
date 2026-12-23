@@ -15,8 +15,11 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { wrapRequestIds } from './wrap-request.mjs'
 import { CLI_OUTPUT, cliOutputFile } from './outputs.mjs'
 import { askQuestions, askReport, askReview, askSummary, askVerdict, isAskReview } from './review-ask.mjs'
+import { editScript, editsBeforeMerge } from './edits.mjs'
 
 const args = process.argv.slice(2)
+// FAKE_NO_OUTPUT_FILE：不写输出文件、收尾用的完成标记这些。它们不经过钩子直接落盘，P4 项目里只有 EDITS 照真的 CLI 那样改文件（./edits.mjs）
+const writesOutput = !process.env.FAKE_NO_OUTPUT_FILE
 // 角色设定（system prompt）的全文：面板会把长角色说明写成文件、只传 --append-system-prompt-file 路径
 // （Windows 命令行长度上限），这时读文件内容；认角色（评审等）时和 args 一起看
 const promptFileArg = args[args.indexOf('--append-system-prompt-file') + 1]
@@ -345,6 +348,13 @@ function codexHookLoop(reply) {
   }
   return last
 }
+/** 改文件的几步（./edits.mjs）要的：这家 CLI 的钩子、面板工具；emit 是把工具调用报出去 */
+const editAgent = (emit) => ({
+  kind,
+  hook: kind === 'codex' ? codexRunHook : claudeRunHook,
+  panel: panelCall,
+  emit,
+})
 /** 面板推来的收尾提醒（server/tasks/drive.ts 的 nudgeWrapUp）里点名的子对话 */
 const WRAP_NUDGE = /【面板】这些子对话已经请你收尾/
 const nudgeIds = (text) =>
@@ -755,7 +765,7 @@ if (piRpc) {
 }
 
 // 面板保活（对话页开着时一轮结束不关进程）：第一轮交完 result 后置上，之后的 user 消息各算一轮。
-// 后面的轮次只回一句话就交 result，不重放第一轮那套读文件、写文件的动作（界面检查只要这一轮能正常结束）
+// 后面的轮次只回一句话就交 result，不重放第一轮那套读文件、写文件的动作（界面检查只要这一轮能正常结束）；EDITS 清单照做
 let claudeTurnDone = false
 async function claudeNextTurn(text) {
   startTurn(text)
@@ -764,6 +774,7 @@ async function claudeNextTurn(text) {
   await askReview(text, panelCall)
   await toolRowsTry()
   await claudeAskCmds()
+  await editScript(text, session, editAgent(out))
   const say = turnReply()
   out({
     type: 'assistant',
@@ -1476,12 +1487,13 @@ function markFile(name) {
     if (input.includes('finish_child')) writeFileSync(lead, '1')
     // 评审看的是改完的样子：这一轮要写的文件都赶在派评审之前写好，评审之后再冒出来的会被面板当成「又改了」
     const work = () => {
-      if (existsSync(lead)) return
+      if (existsSync(lead) || !writesOutput) return
       writeFileSync('child-done.txt', 'done\n')
       writeFileSync(cliOutputFile(kind), CLI_OUTPUT[kind] ?? '')
       if (kind === 'claude' && input.includes('COMMIT')) commitWork()
     }
     const merge = async (extra = {}) => {
+      await editsBeforeMerge(session, editAgent())
       const got = await panelCall('submit_merge', {
         note: '改完了',
         tests: 'npm test 通过',
@@ -2502,23 +2514,25 @@ if (kind === 'claude' && ((input.includes('ONLY_TALK') && args.includes('--resum
     },
   })
   out({ type: 'stream_event', event: { type: 'message_delta', usage: { output_tokens: 40 } } })
-  writeFileSync(file, CLI_OUTPUT.claude)
+  if (writesOutput) writeFileSync(file, CLI_OUTPUT.claude)
+  await editScript(input, session, editAgent(out))
   // 任务里有 COMMIT 时像真的 Agent 一样自己提交一次（测试提交后改动仍然统计在内）；评审这种只读子任务不做
   if (input.includes('COMMIT') && !beganEdit && !isReviewRole()) commitWork()
-  out({
-    type: 'assistant',
-    message: {
-      id: 'm1',
-      content: [
-        {
-          type: 'tool_use',
-          id: 't2',
-          name: 'Write',
-          input: { file_path: `${process.cwd()}/${file}`, content: 'line1\nline2\n' },
-        },
-      ],
-    },
-  })
+  if (writesOutput)
+    out({
+      type: 'assistant',
+      message: {
+        id: 'm1',
+        content: [
+          {
+            type: 'tool_use',
+            id: 't2',
+            name: 'Write',
+            input: { file_path: `${process.cwd()}/${file}`, content: 'line1\nline2\n' },
+          },
+        ],
+      },
+    })
   // 任务描述里有 ASK_ALWAYS：连着请求改同一个目录里的两个文件（审批卡带 diff、第一次点「一直允许」后第二次自动允许）
   if (input.includes('ASK_ALWAYS') && streamIn) {
     const asked = []
@@ -2743,15 +2757,22 @@ if (kind === 'claude' && ((input.includes('ONLY_TALK') && args.includes('--resum
   note('account/rateLimits/updated', {
     rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 2000000000 }, secondary: null },
   })
-  writeFileSync(file, CLI_OUTPUT.codex)
-  note('item/completed', {
-    item: {
-      id: 'f0',
-      type: 'fileChange',
-      changes: [{ path: `${process.cwd()}/${file}`, kind: { type: 'add' }, diff: '+a\n+b\n+c\n' }],
-      status: 'completed',
-    },
-  })
+  if (writesOutput) {
+    writeFileSync(file, CLI_OUTPUT.codex)
+    note('item/completed', {
+      item: {
+        id: 'f0',
+        type: 'fileChange',
+        changes: [{ path: `${process.cwd()}/${file}`, kind: { type: 'add' }, diff: '+a\n+b\n+c\n' }],
+        status: 'completed',
+      },
+    })
+  }
+  await editScript(
+    input,
+    session,
+    editAgent((e) => note(e.method, e.params)),
+  )
   note('item/started', { item: { id: 'a0', type: 'agentMessage', text: '' } })
   for (const part of reply.match(/.{1,6}/g)) note('item/agentMessage/delta', { itemId: 'a0', delta: part })
   note('item/completed', { item: { id: 'a0', type: 'agentMessage', text: reply } })

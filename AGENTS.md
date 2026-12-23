@@ -76,6 +76,7 @@ npm run test:failed  # 只复测上一次还失败的单测文件（e2e / 界面
 npm run test:e2e     # 端到端测试（用 scripts/fake-cli 模拟各个 CLI）
 npm run test:e2e:wsl # 同上，在 WSL 里跑（Windows 开发机上用这个）
 npm run test:real-cli # 真的 Claude Code / Codex 接本地假接口，核对面板依据的上游事实（不花钱；没装加 -- --install pinned）
+npm run test:p4      # 在本机临时起的真 P4 服务器上跑 P4 的单测和端到端（没装 p4d 加 -- --install；改了 P4 相关代码时跑）
 node scripts/ui-check.mjs   # 界面检查：自己构建正式版前端，起真服务端 + 假 CLI，分片在 scripts/ui/ 并行跑，截图在 ui-shots/
 npm run build        # 正式版前端
 npm run package      # 出包到 release/

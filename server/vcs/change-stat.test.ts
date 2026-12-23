@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { changeDelta, parseP4DiffSummary } from './change-stat.ts'
+import { p4Reply } from './fixtures/p4-replies.ts'
 import { bigDeletes, changeSummary } from '../../shared/vcs/change-summary.ts'
 
 const P4_OUT = [
@@ -15,7 +16,15 @@ const P4_OUT = [
   'changed 0 chunks 0 / 0 lines',
 ].join('\n')
 
-test('p4 diff -ds：changed 的旧行算删、新行算加', () => {
+test('p4 diff -ds：changed 的旧行算删、新行算加；文件名里有「 - 」的、二进制的、打开了没改的都认得出是哪个文件', () => {
+  const real = parseP4DiffSummary(p4Reply('diff.summary', { me: '/w' }).out)
+  assert.deepEqual(Object.fromEntries(real), {
+    '/w/Game/Content/Hero.uasset': { add: 0, del: 0 },
+    '/w/Game/Script/main - 副本.lua': { add: 1, del: 1 },
+    '/w/Game/Source/Hero.cpp': { add: 2, del: 1 },
+    '/w/Game/Source/Hero.h': { add: 0, del: 0 },
+    '/w/Game/Source/Win.cpp': { add: 1, del: 1 },
+  })
   const s = parseP4DiffSummary(P4_OUT)
   assert.deepEqual(s.get('D:\\P\\Script\\DBConfigIntermediate.lua'), { add: 8, del: 79864 })
   assert.deepEqual(s.get('D:\\P\\Script\\DataEnumTypeConfig.lua'), { add: 12, del: 0 })

@@ -69,6 +69,15 @@ console.log(concurrencyLine('[e2e]', conc))
 if (removed.length) console.log(cleanedLine('[e2e]', removed))
 console.log('')
 
+/** 分片写下的计时和跳过原因（harness.mjs）；没写、写坏了是 null */
+const timingOf = (file) => {
+  try {
+    return JSON.parse(readFileSync(path.join(timingDir, file.replace(/\.mjs$/, '.json')), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
 /** 跑一个分片，收集它的全部输出（成功时只打印摘要，失败时原样打印） */
 const runShard = (file) =>
   new Promise((resolve) => {
@@ -114,8 +123,11 @@ const worker = async () => {
     process.stdout.write(`▶ [${i + 1}/${shards.length}] 开始：${name}\n`)
     const r = await runShard(file)
     results.push(r)
+    const skip = r.code === 0 && timingOf(file)?.skipped
     process.stdout.write(
-      `${r.code === 0 ? '✓' : '✗'} [${i + 1}/${shards.length}] ${name}（${fmtDuration(r.ms)}）${r.code === 0 ? '' : `失败，退出码 ${r.code}`}\n`,
+      skip
+        ? `- [${i + 1}/${shards.length}] ${name}：跳过，没有测\n`
+        : `${r.code === 0 ? '✓' : '✗'} [${i + 1}/${shards.length}] ${name}（${fmtDuration(r.ms)}）${r.code === 0 ? '' : `失败，退出码 ${r.code}`}\n`,
     )
   }
 }
@@ -138,15 +150,16 @@ if (retried.flaky.length)
   )
 
 const elapsed = Date.now() - startedAt
+const skipped = []
 console.log(`\n══════ 汇总（总 ${fmtDuration(elapsed)}）══════`)
 for (const r of results) {
-  const timing = (() => {
-    try {
-      return JSON.parse(readFileSync(path.join(timingDir, r.file.replace(/\.mjs$/, '.json')), 'utf8'))
-    } catch {
-      return null
-    }
-  })()
+  const timing = timingOf(r.file)
+  // 本机缺东西没测的（harness.mjs 的 skipShard）：不打勾，写明原因
+  if (r.code === 0 && timing?.skipped) {
+    skipped.push(r.name)
+    console.log(`- ${r.name.padEnd(16)} 跳过，这次没有测：${timing.skipped}`)
+    continue
+  }
   const steps = timing ? `，${timing.steps.length} 步` : ''
   console.log(`${r.code === 0 ? '✓' : '✗'} ${r.name.padEnd(16)} ${fmtDuration(r.ms).padStart(8)}${steps}`)
   // 成功时打印每步耗时（默认只打最慢的 3 步，--verbose 打全部），失败时原样打印全部输出方便定位
@@ -165,12 +178,8 @@ for (const r of results) {
 // 各分片耗时合成一份文件，方便和上一次运行对比（内容与提交无关，已在 .gitignore 里）
 const steps = []
 for (const r of results) {
-  try {
-    const timing = JSON.parse(readFileSync(path.join(timingDir, r.file.replace(/\.mjs$/, '.json')), 'utf8'))
-    steps.push({ shard: r.name, total: timing.total, steps: timing.steps })
-  } catch {
-    // 不是合法的 JSON：按没有处理
-  }
+  const timing = timingOf(r.file)
+  if (timing) steps.push({ shard: r.name, total: timing.total, steps: timing.steps })
 }
 try {
   writeFileSync(
@@ -191,5 +200,5 @@ if (failed.length) {
   console.error(`改完后只复测失败的分片：npm run test:e2e -- --failed`)
   process.exit(1)
 }
-console.log('\n全部通过')
+console.log(skipped.length ? `\n跑了的都通过；跳过、没有测：${skipped.join('、')}` : '\n全部通过')
 process.exit(0)

@@ -8,6 +8,7 @@ import { t } from '../../shared/i18n.ts'
 import { childEnv } from './process.ts'
 import { vcsRun } from './vcs-run.ts'
 import { VCS_MAX_BYTES } from '../vcs/run.ts'
+import { p4Print } from '../vcs/p4-print.ts'
 import { gitRaw } from './git.ts'
 import { detectVcs } from '../vcs/detect.ts'
 import { parseZtag } from '../p4-split.ts'
@@ -125,7 +126,7 @@ export async function fileAt(dir: string, rel: string, rev: string): Promise<Buf
   const { vcs } = await detectVcs(dir)
   try {
     if (vcs === 'git') return await lfsSmudge(dir, rel, await gitVcs(['show', `${rev}:./${rel}`], dir))
-    if (vcs === 'p4') return await vcsRun('p4', ['print', '-q', `${p4Esc(path.join(dir, rel))}${rev}`], dir)
+    if (vcs === 'p4') return await p4Print(`${p4Esc(path.join(dir, rel))}${rev}`, dir)
     if (vcs === 'svn') return await vcsRun('svn', ['cat', '-r', rev, `./${rel}`], dir)
   } catch (e) {
     const msg = (e as Error).message

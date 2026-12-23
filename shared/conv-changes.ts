@@ -1,4 +1,5 @@
 import type { FileChange, TaskMessage, TurnChanges } from './schema.ts'
+import { isKept, type Unkept } from './turn/unkept.ts'
 import { currentRound } from './turn-outputs/pick.ts'
 
 /**
@@ -6,7 +7,7 @@ import { currentRound } from './turn-outputs/pick.ts'
  * 对话停下来以后，最后面那张「这个对话改了 N 个文件」卡片读它（以前每一轮总结下面各挂一张，用户要只看整个对话的）。
  *
  * 撤销过的那几轮不算；同一个文件在几轮里都改过时增删行数相加。spans 按先后拼起来，
- * 看差异、撤销都按这串 spans 走（server/exec/git.ts 的 spansFileDiff / undoSpans 本来就支持多段）
+ * 看差异、撤销都按这串 spans 走（server/turn/spans.ts 的 spansFileDiff / undoSpans 本来就支持多段）
  */
 export interface ConvChanges {
   spans: TurnChanges['spans']
@@ -20,6 +21,14 @@ export interface ConvChanges {
    * 别的轮里这个对话自己也改过的不列：它已经在 files 里了
    */
   others: string[]
+  /**
+   * files 里没有留底、撤销时不会动的（命令行改的、二进制……，不是 git 的项目才有，ADR 0112）。
+   * 撤销过的那几轮里的也在：它们还是改过的样子，不能因为那一轮标了「已撤销」就从卡片上消失；
+   * 之后又改过它、有留底的不列——撤销时会动，写成「没有留底」就说反了
+   */
+  unkept: Unkept[]
+  /** 有一轮问不到 P4：命令行改的文件可能没列全 */
+  unsure: boolean
 }
 
 export function convChanges(messages: Pick<TaskMessage, 'id' | 'turnChanges'>[]): ConvChanges {
@@ -27,14 +36,19 @@ export function convChanges(messages: Pick<TaskMessage, 'id' | 'turnChanges'>[])
   const files = new Map<string, FileChange>()
   const turns: string[] = []
   const others = new Set<string>()
+  const unkept = new Map<string, Unkept>()
+  const stayed = new Map<string, Unkept>()
   let reverted = 0
+  let unsure = false
   for (const m of messages) {
     const ch = m.turnChanges
     if (!ch?.files.length) continue
+    for (const u of ch.unkept ?? []) (ch.revertedAt ? stayed : unkept).set(u.path, u)
     if (ch.revertedAt) {
       reverted++
       continue
     }
+    unsure ||= !!ch.unsure
     turns.push(m.id)
     spans.push(...ch.spans)
     for (const p of ch.others ?? []) others.add(p)
@@ -44,7 +58,51 @@ export function convChanges(messages: Pick<TaskMessage, 'id' | 'turnChanges'>[])
       else files.set(f.path, { ...f })
     }
   }
-  return { spans, files: [...files.values()], turns, reverted, others: [...others].filter((p) => !files.has(p)) }
+  for (const [path, u] of stayed)
+    if (!files.has(path)) {
+      files.set(path, { path, add: 0, del: 0 })
+      unkept.set(path, u)
+    }
+  return {
+    spans,
+    files: [...files.values()],
+    turns,
+    reverted,
+    others: [...others].filter((p) => !files.has(p)),
+    unkept: [...unkept.values()],
+    unsure,
+  }
+}
+
+/**
+ * 「更改」清单里的增删行数换成每轮记下的实际行数。不是 git 的项目里清单上的数是把编辑工具的参数加起来的：
+ * 改一行、参数里带着前后几行，就算成好几行，和同一页上的改动卡片对不上。
+ * 只换每次改动都有记录的文件：以前的对话、正在跑的这一轮还没有记录，照旧
+ */
+export function recordedCounts(task: {
+  changes: FileChange[]
+  messages: Pick<TaskMessage, 'id' | 'role' | 'turnChanges' | 'tools'>[]
+}): FileChange[] {
+  const ch = convChanges(task.messages)
+  if (!ch.spans.some(isKept)) return task.changes
+  const known = new Map(ch.files.map((f) => [f.path, f]))
+  for (const u of ch.unkept) known.delete(u.path)
+  // 一轮的记录挂在它最后的总结上：到下一次用户发话还没等到记录的，这一轮改过的文件就不换
+  let open: string[] = []
+  const flush = () => {
+    for (const p of open) known.delete(p)
+    open = []
+  }
+  for (const m of task.messages) {
+    if (m.role === 'user') flush()
+    for (const x of m.tools) if (x.kind === 'edit') open.push(x.label)
+    if (m.turnChanges) open = []
+  }
+  flush()
+  return task.changes.map((c) => {
+    const f = known.get(c.path)
+    return f ? { ...c, add: f.add, del: f.del } : c
+  })
 }
 
 /**

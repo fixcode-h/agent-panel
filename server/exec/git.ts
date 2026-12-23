@@ -268,7 +268,7 @@ export async function gitCheckout(cwd: string, branch: string) {
   if (r.code !== 0) throw new Error(r.stderr.trim() || r.stdout.trim() || t('切换分支失败'))
 }
 
-const MAX_DIFF = 400_000
+export const MAX_DIFF = 400_000
 
 /** 起点：任务开始时的提交还在就用它，否则用当前提交 */
 async function baseOf(cwd: string, ref: string) {

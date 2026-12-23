@@ -129,10 +129,10 @@ test('Codex：钩子写成 -c 参数，命令引用转发脚本的环境变量�
 test('Codex 用 shell 跑 apply_patch 也算改文件，文件路径从补丁头里取', () => {
   const spec = getCli('codex')!.hooks!
   const patch =
-    "apply_patch <<'P'\n*** Begin Patch\n*** Add File: a.txt\n+x\n*** Update File: src/b.ts\n*** End Patch\nP"
+    "apply_patch <<'P'\n*** Begin Patch\n*** Add File: a.txt\n+x\n*** Update File: src/b.ts\n*** Move to: src/c.ts\n*** End Patch\nP"
   const f = hookFacts(spec, { tool_name: 'Bash', tool_input: { command: patch } })
   assert.equal(f.tool?.kind, 'edit')
-  assert.deepEqual(f.tool?.paths, ['a.txt', 'src/b.ts'])
+  assert.deepEqual(f.tool?.paths, ['a.txt', 'src/b.ts', 'src/c.ts'], '改名的去处也是要改的文件')
   assert.equal(hookFacts(spec, { tool_name: 'Bash', tool_input: { command: 'ls' } }).tool?.kind, 'shell')
 })
 

@@ -28,6 +28,7 @@ import { FileFormat } from './settings-schema.ts'
 import { ProjectCapabilities } from './projects/capabilities.ts'
 import { FileIndexSettings } from './file-index/types.ts'
 import { ToolRoute } from './capability-router/tool-route.ts'
+import { Unkept } from './turn/unkept.ts'
 
 /** 全局设置（含文件格式、外观、CLI 设置）拆在 settings-schema.ts，进程面板的结构拆在 process-schema.ts：从这里原样转出，引用处不用改 */
 export * from './settings-schema.ts'
@@ -1523,7 +1524,8 @@ export type OutsideChange = z.infer<typeof OutsideChange>
 
 /**
  * 一轮对话改了哪些文件（总结下面的「已更改 N 个文件」，见 server/turn/changes.ts）：
- * spans 是 git 快照树的起止（中间被子对话合并隔开时有几段），撤销时只撤这几段自己的改动。
+ * spans 是 git 快照树的起止（中间被子对话合并隔开时有几段），撤销时只撤这几段自己的改动；
+ * 不是 git 的项目里是面板留底的编号（`keep:<对话>/<段>`，见 server/turn/keep/），两种都经 server/turn/spans.ts 读。
  * revertedAt 是撤销的时间：撤过的卡片只显示「已撤销」，不能再撤
  */
 export const TurnChanges = z.object({
@@ -1531,6 +1533,10 @@ export const TurnChanges = z.object({
   files: z.array(FileChange),
   /** 剔除掉的同目录别的对话改的文件（server/turn/owners.ts）：卡片上说明一句，免得用户以为漏记了 */
   others: z.array(z.string()).optional(),
+  /** 列在 files 里、但没有留底撤不了的（命令行改的、二进制……）：只有不是 git 的项目会有（ADR 0112） */
+  unkept: z.array(Unkept).optional(),
+  /** 问不到 P4，命令行改的文件可能没列全 */
+  unsure: z.boolean().optional(),
   revertedAt: z.string().optional(),
 })
 export type TurnChanges = z.infer<typeof TurnChanges>

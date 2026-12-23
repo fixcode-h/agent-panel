@@ -6,6 +6,8 @@
  * 内容按字节处理（latin1 一字节一个字符），编码、换行符、结尾有没有换行都原样保留
  */
 
+import { lineMatches } from './line-match.ts'
+
 export type Merge3 =
   | { kind: 'clean'; out: Buffer }
   | { kind: 'conflict'; out: Buffer; conflicts: number }
@@ -28,78 +30,10 @@ function lines(b: Buffer): string[] {
   return out
 }
 
-/**
- * Myers 差分：返回 a[i] 和 b[j] 对上的行（i、j 都递增）。
- * 先去掉两头相同的部分，中间只保存每一步用到的那段 V（总量是改动数的平方，不按文件长度算）
- */
-function matches(a: string[], b: string[]): [number, number][] {
-  let pre = 0
-  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++
-  let suf = 0
-  while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++
-  const head: [number, number][] = Array.from({ length: pre }, (_, i) => [i, i])
-  const tail: [number, number][] = Array.from({ length: suf }, (_, i) => [a.length - suf + i, b.length - suf + i])
-  const A = a.slice(pre, a.length - suf)
-  const B = b.slice(pre, b.length - suf)
-  const n = A.length
-  const m = B.length
-  if (!n || !m) return [...head, ...tail]
-  const max = n + m
-  // trace[d] 存第 d 步结束时 k ∈ [-d, d] 的最远 x（下标 k + d）
-  const trace: Int32Array[] = []
-  let v = new Int32Array(3)
-  v[1] = 0
-  let found = -1
-  for (let d = 0; d <= max && found < 0; d++) {
-    const cur = new Int32Array(2 * d + 1)
-    const get = (k: number) => (k < -(d - 1) || k > d - 1 ? -1 : v[k + d - 1])
-    for (let k = -d; k <= d; k += 2) {
-      let x = d === 0 ? 0 : k === -d || (k !== d && get(k - 1) < get(k + 1)) ? get(k + 1) : get(k - 1) + 1
-      let y = x - k
-      while (x < n && y < m && A[x] === B[y]) {
-        x++
-        y++
-      }
-      cur[k + d] = x
-      if (x >= n && y >= m) found = d
-    }
-    trace.push(cur)
-    v = cur
-  }
-  // 从终点往回走，收集对角线上的行
-  const mid: [number, number][] = []
-  let x = n
-  let y = m
-  for (let d = found; d > 0; d--) {
-    const prev = trace[d - 1]
-    const k = x - y
-    const at = (kk: number) => (kk < -(d - 1) || kk > d - 1 ? -1 : prev[kk + d - 1])
-    const down = k === -d || (k !== d && at(k - 1) < at(k + 1))
-    const pk = down ? k + 1 : k - 1
-    const px = at(pk)
-    const py = px - pk
-    const sx = down ? px : px + 1
-    while (x > sx && y > sx - k) {
-      x--
-      y--
-      mid.push([x + pre, y + pre])
-    }
-    x = px
-    y = py
-  }
-  while (x > 0 && y > 0) {
-    x--
-    y--
-    mid.push([x + pre, y + pre])
-  }
-  mid.reverse()
-  return [...head, ...mid, ...tail]
-}
-
 /** base 每一行在另一边对上的行号，没对上是 -1 */
 function mapOf(base: string[], other: string[]) {
   const map = new Int32Array(base.length).fill(-1)
-  for (const [i, j] of matches(base, other)) map[i] = j
+  for (const [i, j] of lineMatches(base, other)) map[i] = j
   return map
 }
 

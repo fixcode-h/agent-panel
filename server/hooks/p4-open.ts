@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import path from 'node:path'
 import type { HookFacts } from '../../shared/hooks/index.ts'
 import { p4Runner, type P4Run } from '../p4-split.ts'
@@ -8,6 +8,7 @@ import { vcsDown } from '../vcs/run.ts'
 import { editTargets } from './guards-edit.ts'
 import { p4ConflictLines, p4Reshuffles, shellWriteTargets } from './shell-write-targets.ts'
 import { taskMap } from '../runtime/task-state.ts'
+import { keptTurnId } from '../turn/keep/ledger.ts'
 import { saveBaseline } from '../vcs/baseline.ts'
 
 /**
@@ -24,6 +25,11 @@ export interface P4AutoOpen {
   before: (facts: HookFacts) => Promise<{ deny?: string; context?: string }>
   /** 工具后：工具前还不在库里的文件现在写出来了，p4 add */
   after: (facts: HookFacts) => Promise<string>
+  /**
+   * 工具前刚问过的这个文件，在面板动它之前在 P4 里是什么样（每轮留底撤销时照着还原，server/turn/keep/）：
+   * edit 是刚替它签出的，add 是不在库里、写完要加进去的，open 是本来就打开着。只回一次，之后再问都是 open
+   */
+  was: (abs: string) => 'edit' | 'add' | 'open' | undefined
 }
 
 // 运行时（task-state 登记，对话删掉时跟着清）：每个对话问过「要不要先更新」的资源，同一个文件只拦一次；重启后最多再问一次
@@ -42,12 +48,23 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
     return win ? s.toLowerCase() : s
   }
   const rel = (f: string) => path.relative(cwd, f).replace(/\\/g, '/')
-  // 这次 CLI 调用里已经确认打开过的文件：再改同一个文件不再问 P4
+  // 这一轮里已经确认打开过的文件：再改同一个文件不再问 P4
   const opened = new Set<string>()
+  let turn = keptTurnId(taskId)
+  /**
+   * 还开着：换了一轮、文件又成了只读的都要重新问。对话页开着时几轮共用一个 CLI 进程（钩子也是同一份），
+   * 中间用户撤销了改动、在 P4V 里提交或还原过的话签出已经收回，还当它开着就会写不进去
+   */
+  const stillOpen = (f: string) => {
+    if (!opened.has(key(f))) return false
+    const st = statSync(f, { throwIfNoEntry: false })
+    return !st || !!(st.mode & 0o200)
+  }
   // 工具前还不在库里（新文件、库里已删除、没进过库）的文件：工具后存在了就 add
   const toAdd = new Map<string, string>()
   // 其中在 P4 里标着删除的：add 时会改记成改动，要告诉模型
   const dropped = new Set<string>()
+  const states = new Map<string, 'edit' | 'add' | 'open'>()
 
   /** 这次要改的、在项目目录里的文件（绝对路径）；项目外的（项目外文档根、系统临时目录）和项目的 .tmp/ 不管 */
   const targets = (facts: HookFacts) => {
@@ -68,7 +85,11 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
   }
 
   const before = async (facts: HookFacts): Promise<{ deny?: string; context?: string }> => {
-    const files = targets(facts).filter((f) => !opened.has(key(f)) && !toAdd.has(key(f)))
+    if (turn !== keptTurnId(taskId)) {
+      turn = keptTurnId(taskId)
+      opened.clear()
+    }
+    const files = targets(facts).filter((f) => !stillOpen(f) && !toAdd.has(key(f)))
     if (!files.length) return {}
     const plan = await p4WritePlan(run, files)
     if (plan.error)
@@ -80,6 +101,8 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
     for (const f of plan.dropped ?? []) dropped.add(key(f))
     for (const f of plan.opened) opened.add(key(f))
     for (const f of plan.add) toAdd.set(key(f), f)
+    for (const f of [...plan.opened, ...(plan.dropped ?? [])]) states.set(key(f), 'open')
+    for (const f of plan.add) if (!dropped.has(key(f))) states.set(key(f), 'add')
     // 不在库里但已经存在的文件（没进过 P4 的文档、配置）：没有 have 版本可比，改前留底给评审出差异
     const loose = baseline ? plan.add.filter((f) => existsSync(f)) : []
     if (loose.length) await saveBaseline(taskId, loose).catch(() => {})
@@ -102,6 +125,7 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
       }
     for (const f of plan.edit) opened.add(key(f))
     const back = plan.edit.filter((f) => dropped.delete(key(f)))
+    for (const f of plan.edit) states.set(key(f), back.includes(f) ? 'open' : 'edit')
     const fresh = plan.edit.filter((f) => !back.includes(f))
     return {
       context: [
@@ -147,7 +171,13 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
     return [note, back.length && revived(back)].filter(Boolean).join('\n')
   }
 
-  return { before, after }
+  const was = (abs: string) => {
+    const st = states.get(key(abs))
+    if (st) states.set(key(abs), 'open')
+    return st
+  }
+
+  return { before, after, was }
 }
 
 /** 失败原因前面写明是哪条命令；统一入口给的（超时、起不来）自己已经带了 */

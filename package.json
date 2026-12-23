@@ -29,6 +29,7 @@
     "test:failed": "node scripts/unit-tests.mjs --failed",
     "test:affected": "node scripts/changed-tests.mjs --run",
     "test:real-cli": "node scripts/real-cli/check.mjs",
+    "test:p4": "node scripts/p4/check.mjs",
     "eval:real": "node --import tsx scripts/real-cli/eval.mjs",
     "test:coverage": "tsx --test --experimental-test-coverage \"server/**/*.test.ts\" \"shared/**/*.test.ts\" \"web/src/**/*.test.ts\"",
     "package": "node scripts/package.mjs"

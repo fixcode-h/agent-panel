@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { type OutsideChange, type Task, type TaskStep } from '@shared/schema'
+import { recordedCounts } from '@shared/conv-changes'
 import { mergeChanges, taskSummary } from '@shared/task'
 import { taskInTurn } from '@shared/tasks/resting'
 import { reviewWay } from '@shared/review/ask'
@@ -195,7 +196,7 @@ export function TaskFiles({
         )
         return out
       })()
-    : task.changes
+    : recordedCounts(task)
   // 项目根之外写过的文件：没有 git 快照，只列出来看；看单个节点时只认项目内的改动
   const outside: OutsideChange[] = node ? [] : (task.outsideChanges ?? [])
   const total = changes.length + outside.length
