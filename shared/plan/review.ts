@@ -4,7 +4,7 @@
  * 也不能门禁说又改了要再看、页面上评审那一步却是完成。
  */
 import type { PlanTask } from './index.ts'
-import { activePlan, finishStepNow, FIX_PREFIX, isSettled, setStatus } from './index.ts'
+import { activePlan, finishStepNow, FIX_PREFIX, isSettled, needsFix, setStatus } from './index.ts'
 
 /** 上次评审还算数：进行中的计划里没做完的评审步骤标完成，备注写明为什么没有再派。返回有没有改动 */
 export function settleReviewSteps(task: PlanTask, note: string, now = new Date().toISOString()): boolean {
@@ -24,6 +24,22 @@ export function reopenReviewStep(task: PlanTask, why: string, now = new Date().t
   if (!plan || !last || steps.some((s) => !isSettled(s.status))) return false
   setStatus(last, 'running', now)
   last.note = `${FIX_PREFIX}${why}`.slice(0, 300)
+  plan.updatedAt = now
+  return true
+}
+
+/**
+ * 评审已经派出去了：评审步骤上「需要修复：又改了…要接着看」说的事已经在做，把这句清掉，状态不动（拿回结论后由 Agent 标完成）。
+ * 不清的话复看通过了计划面板还标着要修，每轮提示也一直叫它「先查清原因、修好后重做」，它会再派一次。返回有没有改动
+ */
+export function reviewSent(task: PlanTask, now = new Date().toISOString()): boolean {
+  const plan = activePlan(task)
+  const asked = (plan?.steps ?? []).filter((s) => s.review && needsFix(s))
+  if (!plan || !asked.length) return false
+  for (const s of asked) {
+    s.note = ''
+    s.updatedAt = now
+  }
   plan.updatedAt = now
   return true
 }
