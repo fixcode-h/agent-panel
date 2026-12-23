@@ -11,48 +11,10 @@ import { RichInput, type RichInputHandle } from './RichInput'
 import { useComposerChips } from './composer-chips'
 import { ElementPickButton } from './ElementPicker'
 import { useTabScroll } from '@/components/ui/use-tab-scroll'
-import { local } from '@/lib/prefs'
+import { appendDraft, presetDraft, useDraft } from './draft'
 
-const DRAFT = 'chat-draft:'
-
-/**
- * 输入框里还没发出去的内容：每个对话各自记住，切到别的对话再回来还在（刷新页面也在），发出去后清空。
- * 行内卡片（Skill、图片）也是文字的一部分，按原样存着。
- */
-/** 从别处预先写好某个输入框的草稿（Chat「在项目里继续」把话放进项目的新建输入框）；存不了时什么都不做 */
-export function presetDraft(key: string, text: string) {
-  local.set(DRAFT + key, text)
-}
-
-/** 在某个输入框的草稿后面接一段（插件「发给对话」）：已有内容时空一行再接；存不了时什么都不做 */
-export function appendDraft(key: string, text: string) {
-  const old = local.get(DRAFT + key) ?? ''
-  local.set(DRAFT + key, old.trim() ? `${old.replace(/\s+$/, '')}\n\n${text}` : text)
-}
-
-export function useDraft(key: string) {
-  const read = (k: string) => {
-    if (!k) return ''
-    try {
-      return local.get(DRAFT + k) ?? ''
-    } catch {
-      return ''
-    }
-  }
-  const [state, setState] = useState(() => ({ key, text: read(key) }))
-  // 同一个输入框换了对话：换成那个对话的草稿
-  const cur = state.key === key ? state : { key, text: read(key) }
-  if (cur !== state) setState(cur)
-  const set = useCallback(
-    (v: string) => {
-      setState({ key, text: v })
-      if (v) local.set(DRAFT + key, v)
-      else local.remove(DRAFT + key)
-    },
-    [key],
-  )
-  return [cur.text, set] as const
-}
+// 草稿在 ./draft.ts；这几个照旧从这里导出：ChatComposer 是开放给插件的模块，导出就是插件的接口
+export { appendDraft, presetDraft, useDraft }
 
 export function ChatComposer({
   value,
@@ -150,7 +112,7 @@ export function ChatComposer({
   const own = useRef<RichInputHandle>(null)
   const editor = taRef ?? own
   const sm = size === 'sm'
-  const [draft, setDraft] = useDraft(draftKey ?? '')
+  const [draft, setDraft] = useDraft(draftKey ?? '', editor)
   const controlled = value !== undefined
   const text = controlled ? value : draft
   const change = useCallback(
