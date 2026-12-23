@@ -29,6 +29,9 @@ export function AutoCompactRow({
   const entries = useModelCatalog()?.entries
   const cs = { ...draft, env: textToEnv(draft.envText) }
   const own = !!def.autoCompactOwn
+  // 没选比例时说「占到这个比例」对不上：自动按模型看，按 Agent 自己的规则就没有数可列
+  const auto = own && !autoCompactChosen(draft)
+  const byAgent = !auto && !draft.autoCompact
   // 三档里用到的模型，去掉重复的（没填的档位跟随默认模型）
   const used = new Map<string, number>()
   for (const { id } of MODEL_TIERS) {
@@ -47,12 +50,17 @@ export function AutoCompactRow({
       title={t('自动压缩')}
       desc={
         <>
-          {t('上下文占到这个比例时压缩')}
-          {[...used].map(([model, context]) => (
-            <span key={model} className="block text-footnote">
-              {about(model, context)}
-            </span>
-          ))}
+          {byAgent
+            ? t('什么时候压缩由 {cli} 自己决定', { cli: def.name })
+            : auto
+              ? t('每个模型什么时候压缩')
+              : t('上下文占到这个比例时压缩')}
+          {!byAgent &&
+            [...used].map(([model, context]) => (
+              <span key={model} className="block text-footnote">
+                {about(model, context)}
+              </span>
+            ))}
         </>
       }
       hint={
@@ -69,7 +77,7 @@ export function AutoCompactRow({
     >
       <Select
         aria-label={t('{cli} 自动压缩', { cli: def.name })}
-        value={own && !autoCompactChosen(draft) ? 'auto' : String(draft.autoCompact)}
+        value={auto ? 'auto' : String(draft.autoCompact)}
         onChange={(e) =>
           onChange(
             e.target.value === 'auto'
