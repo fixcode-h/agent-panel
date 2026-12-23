@@ -737,9 +737,11 @@ await runShard('子对话运行与监管', async (api) => {
       projectId: project.id,
       mode: 'chat',
       agentId: B.id,
-      prompt: 'SLOW 父对话中断后继续',
+      prompt: 'SLOW_LONG 父对话中断后继续',
     })
-    await waitFor(() => calls().some((c) => c.input.includes('SLOW 父对话中断后继续')), { label: '父对话开始执行' })
+    await waitFor(() => calls().some((c) => c.input.includes('SLOW_LONG 父对话中断后继续')), {
+      label: '父对话开始执行',
+    })
     // 已经交付的子对话（停在等下一句）和用户单独停掉的子对话：父对话停止时不改它们的状态，继续时也不拉（实测报告问题 3）
     const doneKid = await call('POST', '/tasks', {
       projectId: project.id,
@@ -760,9 +762,9 @@ await runShard('子对话运行与监管', async (api) => {
       mode: 'chat',
       agentId: B.id,
       parentTaskId: rp.id,
-      prompt: 'SLOW 被用户叫停的子对话',
+      prompt: 'SLOW_LONG 被用户叫停的子对话',
     })
-    await waitFor(() => calls().some((c) => c.input.includes('SLOW 被用户叫停的子对话')), {
+    await waitFor(() => calls().some((c) => c.input.includes('SLOW_LONG 被用户叫停的子对话')), {
       label: '要被用户单独停掉的子对话开始执行',
     })
     await call('POST', `/tasks/${pausedKid.id}/stop`)
@@ -778,9 +780,11 @@ await runShard('子对话运行与监管', async (api) => {
       mode: 'chat',
       agentId: B.id,
       parentTaskId: rp.id,
-      prompt: 'SLOW 被连带中断的子对话',
+      prompt: 'SLOW_LONG 被连带中断的子对话',
     })
-    await waitFor(() => calls().some((c) => c.input.includes('SLOW 被连带中断的子对话')), { label: '子对话开始执行' })
+    await waitFor(() => calls().some((c) => c.input.includes('SLOW_LONG 被连带中断的子对话')), {
+      label: '子对话开始执行',
+    })
     await call('POST', `/tasks/${rp.id}/stop`)
     await waitFor(
       async () => {
@@ -831,7 +835,7 @@ await runShard('子对话运行与监管', async (api) => {
         (c) =>
           c.input.includes('面板说明：上一轮') &&
           (c.input.includes('原来的要求：\nA 交付完的子对话') ||
-            c.input.includes('原来的要求：\nSLOW 被用户叫停的子对话')),
+            c.input.includes('原来的要求：\nSLOW_LONG 被用户叫停的子对话')),
       )
     assert.equal(relaunched.length, 0, '已交付的、用户单独停掉的子对话都不被拉起来')
     assert.equal((await call('GET', `/tasks/${pausedKid.id}`)).status, 'stopped', '用户停掉的子对话还停着')

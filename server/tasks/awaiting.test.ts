@@ -66,7 +66,7 @@ async function both(tk: Any, x: { jobs?: Any[]; kids?: Any[] } = {}) {
   const sent: string[] = []
   const all = [tk, ...(x.kids ?? [])]
   const sc: any = {
-    live: new Map([[tk.id, { task: tk, rev: 0 }]]),
+    live: new Map([[tk.id, { task: tk, rev: 0, done: Promise.resolve() }]]),
     startQueue: new Map(),
     merging: new Set(),
     mergeNudged: new Set(),
@@ -95,7 +95,14 @@ async function both(tk: Any, x: { jobs?: Any[]; kids?: Any[] } = {}) {
   // 上报父对话不是这里要看的（它要一整套 scope）：起不来只会记日志
   if (tk.parentTaskId)
     settleChildTurn(
-      { sc, drive, counts: { scan: null }, mergeStalls: new Map(), reportedState: new Map() } as any,
+      {
+        sc,
+        drive,
+        counts: { scan: null },
+        mergeStalls: new Map(),
+        reportedState: new Map(),
+        completing: new Map(),
+      } as any,
       tk as never,
       turn,
     )

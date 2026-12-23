@@ -44,6 +44,11 @@ paths: scripts/e2e/**, scripts/e2e.mjs, scripts/fake-cli/**, server/exec/worktre
 - 起因：出包 CI `07-local`「预热完停在等下一句」偶发超时（PR #227），dev 上同一提交是过的。
 - 防线：`fake-cli.mjs` 的 `panelMcpUrl`。
 
+## 假 CLI 跨轮次的标记写在这次测试自己的日志旁边，不写系统临时目录
+
+- 规则：要跨轮次记一笔时用 `fake-cli.mjs` 的 `markFile(名字)`，它跟着测试目录一起清。本机一直过、云端每次都不过时，先换一个空的 `TMPDIR` 跑一遍（`TMPDIR=<空目录> npm run test:e2e -- 04 --no-retry`）。写文件的场景要断言「真的改了文件」：前面的用例合回过同名同内容的文件时，再写一遍等于没改。
+- 起因：2026-12-23 `04-subagents`「共用目录也过评审门禁」云端连着两次不过、本机一直过。标记按项目目录名区分，而测试项目都叫 `project`，本机临时目录里留着上一次的「故意漏写评审」标记，走了另一条也会被拦的路；真正要测的那条其实没拦住（见 [child-wrapup.md](child-wrapup.md) 的「收口前」一条）。
+
 ## 契约和钩子定义链上的 shared 文件不 import 带 JSON 的模块
 
 - 规则：e2e 17 用纯 node 加载 `shared/api-contract/` 的探查，链上的文件（`shared/hooks/defs.ts` 这类）只要有一个 import 了会连带 `import x from './*.json'` 的模块（`shared/models/catalog.ts`、`shared/clis.ts`），整个分片就报 `ERR_IMPORT_ATTRIBUTE_MISSING`。要用里面的常量（档位名之类）就在自己文件里写一份或只 `import type`；改了契约链上的 import 后本地跑一次 `node scripts/e2e.mjs 17-contracts`。

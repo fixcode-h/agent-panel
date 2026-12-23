@@ -1991,6 +1991,11 @@ export const TaskChild = z.object({
   design: TaskDesign.optional(),
   /** 子对话请父对话收尾的记录（ADR 0005，见 wrap-request-schema.ts） */
   wrapRequest: WrapRequest.optional(),
+  /**
+   * 父对话已经收下（合回、共用目录的验收），这个子对话还没收口：这一轮没说完，或者还有后台命令、计划没做完。
+   * 之后每轮结束时凭它收口；完成了、又有新的要求时清掉
+   */
+  accepted: z.boolean().optional(),
   buildAsk: BuildAsk.optional(), // UE 子对话申请的编译和结果（见 build-ask.ts），结果按它推回子对话
   /**
    * 子对话的交接摘要（见 ADR 0007）：submit_merge 时按模板写的关键信息加上面板补的 git 事实。

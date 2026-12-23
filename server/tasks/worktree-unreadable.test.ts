@@ -113,6 +113,40 @@ test('删除独立分支没删干净：说清原因、不标已删除，处理�
   assert.equal(existsSync(mine.path), false)
 })
 
+test('子对话的新一轮刚占住执行位、还没标成执行中：合并、删除独立分支、点解决都先拦下，目录不动', async () => {
+  const busy = await createWorktree(real, 'wt-busy', '马上开工的')
+  await add('wt-busy', { mode: 'chat', parentTaskId: 'wt-parent', projectId: 'p2', worktree: busy })
+  // 启动前要取一次角色列表：卡在这里，就是「消息已经记进对话、还没标成执行中」的那一段
+  let asked = () => {}
+  const starting = new Promise<void>((r) => (asked = r))
+  let stop = (_: Error) => {}
+  const gate = new Promise<never>((_, reject) => (stop = reject))
+  gate.catch(() => {})
+  const slow = tasksApi({
+    agents: { ...empty, list: () => (asked(), gate) },
+    workflows: empty,
+    projectCategories: empty,
+    projects: { list: async () => [], get: async () => ({ id: 'p2', name: '项目', path: real }) },
+  } as never)
+  const send = (method: string, path: string, body: object = {}) =>
+    slow.routes.request(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const post = (what: string, body: object = {}) => send('POST', `/wt-busy/${what}`, body)
+  const sent = post('messages', { text: '接着做' })
+  await starting
+  for (const what of ['merge', 'discard']) {
+    const r = await post(`worktree/${what}`)
+    assert.equal(r.status, 409, what)
+    assert.match(((await r.json()) as { error: string }).error, /对话正在执行/)
+  }
+  assert.equal((await send('PATCH', '/wt-busy', { resolved: true })).status, 409)
+  assert.ok(existsSync(busy.path))
+  // 这一轮没开起来：执行位放掉，又能删了
+  stop(new Error('测试到此为止'))
+  await sent
+  assert.equal((await post('worktree/discard')).status, 200)
+  assert.equal(existsSync(busy.path), false)
+})
+
 test('项目里已经没有 git 仓库了：独立目录删掉就算删干净，不会永远删不掉', async () => {
   const r = await app.routes.request('/wt-done/worktree/discard', { method: 'POST', body: '{}' })
   assert.equal(r.status, 200)

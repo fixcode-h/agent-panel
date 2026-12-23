@@ -2,6 +2,7 @@ import { setChild } from '../../../shared/children/task-child.ts'
 import { type Task } from '../../../shared/schema.ts'
 import { type ChildHold } from '../../../shared/task.ts'
 import { t } from '../../../shared/i18n.ts'
+import { editedSince } from '../../../shared/review/edited-since.ts'
 import { markWrapUp, openWork } from '../../../shared/plan/index.ts'
 import { isolated } from '../helpers.ts'
 import type { IntegrateResult } from '../../exec/worktree-integrate.ts'
@@ -17,7 +18,9 @@ import { PARENT_ACCEPTED_LETTER, parentMergeFailedLetter } from '../../../shared
  */
 export async function acceptShared(ctx: MergeCtx, parent: Task, tk: Task): Promise<{ ok: boolean; info: string }> {
   const { sc } = ctx
-  if (tk.changes.length && tk.child?.wrapRequest?.state !== 'requested')
+  // 收下过、之后没再改文件的（子对话又被问了几句话）：不用它再请求一遍，直接收口
+  const before = !!tk.mergedAt && !editedSince(tk.messages, tk.mergedAt)
+  if (tk.changes.length && tk.child?.wrapRequest?.state !== 'requested' && !before)
     return {
       ok: false,
       info: `子对话「${tk.title}」${openWork(tk).length ? `还没做完：${t('计划还没做完')}。它` : ''}改了 ${tk.changes.length} 个文件，还没请求收尾：它和你共用目录，没有分支要合，但评审、验证和交接一样要做，要它先做完再调用 submit_merge。需要催它就用 send_to_conversation。`,

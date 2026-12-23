@@ -66,7 +66,7 @@ function setup(tk: Any, kids: Any[] = []) {
   const get = async (id: string) => all.find((t) => t.id === id) ?? null
   const planNudged = new Map<string, string>()
   const sc: any = {
-    live: new Map([[tk.id, { task: tk, rev: 0 }]]),
+    live: new Map([[tk.id, { task: tk, rev: 0, done: Promise.resolve() }]]),
     startQueue: new Map(),
     merging: new Set(),
     mergeNudged: new Set(),
@@ -91,7 +91,14 @@ function setup(tk: Any, kids: Any[] = []) {
     reportChild: async (id) => void reported.push(id),
     kidsBusy: async () => ({ working: 0, runs: 0 }),
   })
-  const ctx: any = { sc, drive, counts: { scan: null }, mergeStalls: new Map(), reportedState: new Map() }
+  const ctx: any = {
+    sc,
+    drive,
+    counts: { scan: null },
+    mergeStalls: new Map(),
+    reportedState: new Map(),
+    completing: new Map(),
+  }
   const turn = { since: at, tools: 4, acts: 4 } as any
   /** 走一遍一轮结束后那条路，等提醒真发出去的那一下 */
   const end = async () => {
