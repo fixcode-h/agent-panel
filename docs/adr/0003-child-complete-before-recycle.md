@@ -17,18 +17,18 @@
 
 ## 事实核对
 
-| 位置                                                              | 现状                                                                                                                      |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `shared/task.ts` `childHolds` / `childComplete`                   | 一次列全 8 个条件码：working / background / workflow / helpers / plan / asking / requests / unmerged，空数组才算彻底完成  |
-| `shared/task.ts` `childHoldsOf`                                   | 把任务状态换成 `childHolds` 的入参；后台命令数、合并状态这两样服务端才知道，由调用方补                                    |
-| `shared/task.ts` `runRunning`                                     | 工作流运行还没跑完：以 `task.runs` 最后一条为准（`status === 'running' && !endedAt`），老任务没有运行记录时退回看 `steps` |
-| `shared/task.ts` `taskStage` / `childStage`                       | 阶段口径：`requests`/`asking` → 需要你处理，`working`/`background`/`workflow`/`helpers` → 执行中，`resolved` 排在这些之后 |
-| `shared/task.ts` `childRunning` / `taskBusy`                      | 转圈和「运行中」汇总的口径，都已按上一条带上后台命令、工作流运行和派出的子任务                                            |
-| `server/tasks/index.ts` `releaseChild`                            | 唯一的回收点：`worktreeStatus` 说没合就拒绝；`childHoldsOf` 非空就原样保留并返回原因                                      |
-| `server/tasks/index.ts` `childMerged`                             | 合并成功只写一条面板消息（分支状态），不再置 `resolved`、不再删目录                                                       |
-| `server/tasks/index.ts` `settleChildTurn` / `settleChildWorktree` | 一轮结束收口；后台命令结束的回调、PATCH 手动标记完成也都收敛到 `releaseChild`                                             |
-| `server/exec/worktree.ts` `releaseWorktree`                       | 删之前再核一次 `worktreeStatus().merged`：删了找不回来，不能只靠调用方记得传对                                            |
-| `POST /:id/worktree/discard`、`DELETE /:id`                       | 用户显式「删除独立分支 / 丢弃」和删任务仍直接 `removeWorktree(..., true)`，这些是用户主动要求删，不设门禁                 |
+| 位置                                                              | 现状                                                                                                                                                                                 |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `shared/task.ts` `childHolds` / `childComplete`                   | 一次列全 8 个条件码：working / background / workflow / helpers / plan / asking / requests / unmerged，空数组才算彻底完成                                                             |
+| `shared/task.ts` `childHoldsOf`                                   | 把任务状态换成 `childHolds` 的入参；后台命令数、合并状态这两样服务端才知道，由调用方补                                                                                               |
+| `shared/task.ts` `runRunning`                                     | 工作流运行还没跑完：以 `task.runs` 最后一条为准（`status === 'running' && !endedAt`），老任务没有运行记录时退回看 `steps`                                                            |
+| `shared/task.ts` `taskStage` / `childStage`                       | 阶段口径：`requests`/`asking` → 需要你处理，`working`/`background`/`workflow`/`helpers` → 执行中，`resolved` 排在这些之后                                                            |
+| `shared/task.ts` `childRunning` / `taskBusy`                      | 转圈和「运行中」汇总的口径，都已按上一条带上后台命令、工作流运行和派出的子任务                                                                                                       |
+| `server/tasks/index.ts` `releaseChild`                            | 唯一的回收点：`worktreeStatus` 说没合就拒绝；`childHoldsOf` 非空就原样保留并返回原因                                                                                                 |
+| `server/tasks/index.ts` `childMerged`                             | 合并成功只写一条面板消息（分支状态），不再置 `resolved`、不再删目录                                                                                                                  |
+| `server/tasks/index.ts` `settleChildTurn` / `settleChildWorktree` | 一轮结束收口；后台命令结束的回调、PATCH 手动标记完成也都收敛到 `releaseChild`                                                                                                        |
+| `server/exec/worktree.ts` `releaseWorktree`                       | 删之前再核一次 `worktreeStatus().merged`：删了找不回来，不能只靠调用方记得传对；git 没读出来（报错、超时）就抛错，按「不知道」保留目录并说明原因（`server/exec/worktree-status.ts`） |
+| `POST /:id/worktree/discard`、`DELETE /:id`                       | 用户显式「删除独立分支 / 丢弃」和删任务仍直接 `removeWorktree(..., true)`，这些是用户主动要求删，不设门禁                                                                            |
 
 ## 决策
 
@@ -44,7 +44,7 @@
 4. 派出去的子任务都交回结果了；
 5. 计划做完（`shared/plan/index.ts` 的 `openPlan` 为空）；
 6. 没有待用户回答的提问、没有待确认的请求；
-7. 已经合回父对话分支——按 git 现查（`worktreeStatus`），不信任务上记的 `worktree.state`。
+7. 已经合回父对话分支——按 git 现查（`worktreeStatus`），不信任务上记的 `worktree.state`；git 没读出来不算合回，也不把已经完成的改回未完成。
 
 触发点都走 `releaseChild`：合并成功、一轮结束（`settleChildTurn` → `settleChildWorktree`）、后台命令结束回调、手动 PATCH `resolved`。条件不满足就保留目录和分支，并把原因显示在分支状态行（「已在「dev」里，独立分支先留着：后台命令还没跑完」），不静默保留也不静默删除。全部满足时先结束等下一句的 CLI、停掉后台命令，再删目录和分支，最后才 `resolved = true`。
 

@@ -986,8 +986,15 @@ export const EN_TASKS: Record<string, string> = {
   还有等你回答的提问: 'Questions are waiting for your answer',
   还有等你确认的请求: 'Requests are waiting for your confirmation',
   独立分支还没合回原分支: 'The separate branch is not merged back yet',
-  '查不到这个子对话独立分支的状态（git 没读出来）：先确认分支已经合并，再标记完成':
-    'Cannot read the state of this sub-chat’s separate branch (git failed). Make sure the branch is merged, then mark it complete',
+  '查不出独立分支合没合回原分支（{error}）：目录和分支都留着，没有标完成。过一会儿再标记完成；一直查不出来时，先确认改动都合回去了，再删除独立分支':
+    'Cannot tell whether the separate branch is merged ({error}). Its folder and branch are kept and the chat is not marked complete. Try again in a moment; if it keeps failing, make sure the changes are merged, then delete the separate branch',
+  '{n} 秒没有跑完': 'did not finish in {n} s',
+  没查到合没合并: 'Merge state unknown',
+  '没查到合没合回「{branch}」：{why}': 'Could not check whether it is merged into “{branch}”: {why}',
+  '没查到这个分支的改动合没合回「{branch}」，没合的改动删除后会丢掉。原因：{why}':
+    'Could not check whether this branch is merged into “{branch}”. Deleting it loses any unmerged changes. Reason: {why}',
+  '有 {n} 个独立分支没合并，或没查到合没合并：删除后跟着对话进回收站，永久删除时才一起清掉':
+    '{n} separate branch(es) are not merged, or could not be checked: they move to the trash with the conversation and are removed only on permanent deletion',
   '用户点了「解决」：先停掉还在跑的子任务再收口':
     'The user clicked Resolve: stopping still-running subtasks before wrapping up',
   '这些子任务还没停下来：{list}。等它们结束再点「解决」':
