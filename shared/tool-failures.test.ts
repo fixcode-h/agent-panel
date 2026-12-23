@@ -170,6 +170,13 @@ test('面板故障：工具抛异常、连不上、超时、被 CLI 拒掉才算
     '编译没通过：LINK : fatal error LNK1104，等链接器超时后退出（timed out）',
     '没有请求收尾：计划还有步骤没做完',
     '连不上编辑器：connect ECONNREFUSED 127.0.0.1:1',
+    // 界面是英文时插件的说明整句没有中文；有的直接把连外部程序的原文交回来：都是用户那边的程序没开，不是面板连不上
+    "Can't connect to the bridge of UE process 1234 (port 30010): connect ECONNREFUSED 127.0.0.1:30010",
+    "Can't connect to the bridge of UE process 1234 (port 30010): fetch failed",
+    'connect ECONNREFUSED 127.0.0.1:1666',
+    'lark-cli timed out',
+    'Screenshot timed out: the game window is minimized',
+    'p4 opened：Perforce client error:\n\tConnect to server failed; check $P4PORT.\n\tconnect: 127.0.0.1:1666: Connection refused',
     '',
   ])
     assert.equal(own(out), undefined, out)

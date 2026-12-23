@@ -124,7 +124,7 @@ export function registerWorktreeRoutes(s: TasksScope) {
           r.kind === 'conflict' || !r.kind
             ? r.info
             : r.kind === 'error'
-              ? t('合并后提交失败，已撤回：{why}', { why })
+              ? t('没有合好：{why}', { why })
               : t('父对话的目录挡住了合并：{why}。处理后再点合并', { why })
         return c.json({ error, conflict: r.kind === 'conflict' }, 409)
       }

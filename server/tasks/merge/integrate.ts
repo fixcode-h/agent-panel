@@ -94,7 +94,7 @@ export async function finishChildStep(ctx: MergeCtx, parent: Task, childId: stri
   // 把要动什么写给父对话，它处理完直接再 finish_child；要子对话改的由父对话 send_to_conversation 交回
   if (!r.ok && r.kind && r.kind !== 'conflict') {
     const cur = await setReq({ ...req, state: 'requested', info: r.info })
-    const what = r.kind === 'error' ? '合并后提交出错' : '父对话的目录挡住了合并'
+    const what = r.kind === 'error' ? '合并没有做成' : '父对话的目录挡住了合并'
     markWrapUp(cur, 'merge', 'waiting', `${what}，等父对话处理：${r.why ?? r.info.split('\n')[0]}`)
     await sc.store.update(cur.id, cur)
     // 不 reportedState.delete、不 sendToChild：子对话这边什么都不用做，叫醒它开新一轮反而会清掉收尾请求（run.ts）
@@ -102,7 +102,7 @@ export async function finishChildStep(ctx: MergeCtx, parent: Task, childId: stri
       ok: false,
       kind: r.kind,
       why: r.why,
-      info: `没能合回子对话「${tk.title}」，${r.kind === 'error' ? '提交这一步出错，已撤回' : '原因在你的目录，不在子对话'}：\n${r.info}\n收尾请求还留着，不用找子对话、它也不会再请求：处理完直接再调用 finish_child（id ${tk.id}）。`,
+      info: `没能合回子对话「${tk.title}」，${r.kind === 'error' ? '出在合并这一步，不在子对话' : '原因在你的目录，不在子对话'}：\n${r.info}\n收尾请求还留着，不用找子对话、它也不会再请求：处理完直接再调用 finish_child（id ${tk.id}）。`,
     }
   }
   if (!r.ok) {

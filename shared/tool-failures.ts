@@ -140,8 +140,8 @@ export interface PanelFault {
 /**
  * 面板故障的写法（用户 2026-12-23）：面板的工具没能把活干完，而且不是 Agent、用户或项目的原因。只有对上这张表的才算，
  * 别的失败（参数写错、守卫按规则退回、用户拒绝、编译或测试没过、工具自己写明了原因）都不算，免得把正常的退回说成面板坏了。
- * 分两种来源：面板写的（中文，带固定开头），和 CLI 报的（英文原文，cli: true）。CLI 那几条只认开头没有中文的：
- * 插件自己写的「连不上编辑器：ECONNREFUSED」说的是用户的软件没开，不是面板连不上。一种写法一行，新版 CLI 换了说法在这里加
+ * 分两种来源：面板写的（中文，带固定开头），和 CLI 报的（英文原文，cli: true）。CLI 那几条只认 CLI 自己起的头（CLI_LEAD）：
+ * 插件写的「连不上编辑器：ECONNREFUSED」说的是用户的软件没开，不是面板连不上。一种写法一行，新版 CLI 换了说法在这里加
  */
 const PANEL_FAULT_RULES: { scope: PanelFault['scope']; cli?: boolean; re: RegExp }[] = [
   { scope: 'tool', re: new RegExp(`^(?:${PANEL_FAULT_LEAD}|${PLUGIN_FAULT_LEAD})`) },
@@ -166,6 +166,14 @@ const PANEL_FAULT_RULES: { scope: PanelFault['scope']; cli?: boolean; re: RegExp
   },
 ]
 
+/**
+ * CLI 报「这次调用没成」时怎么起头。只看里面有没有 timed out、ECONNREFUSED 不够：界面是英文时插件的说明整句没有中文
+ * （`Can't connect to the bridge of UE process …: connect ECONNREFUSED …`），有的直接把 p4、Node 的原文交回来（`connect ECONNREFUSED …`），
+ * 编辑器没开、P4 服务器连不上就会被说成面板坏了。CLI 自己说的不带是哪个外部程序，Bun 的错误码在最前面、后面跟冒号
+ */
+const CLI_LEAD =
+  /^(?:MCP (?:server|error)\b|tool call error\b|the operation timed out|timed out awaiting\b|E(?:CONN[A-Z]+|PIPE):|unable to connect\. |fetch failed\b|socket hang up\b|error sending request\b|error POSTing\b|streamable HTTP error\b|transport\b|user (?:rejected|cancell?ed) MCP\b|Claude requested permissions\b|permission to use\b)/i
+
 /** 只看开头这么多字：故障的说法都在最前面，后面可能带着调用参数 */
 const FAULT_HEAD = 400
 const CJK = /[\u4e00-\u9fff]/
@@ -178,8 +186,8 @@ export function panelFault(tool: ToolUse): PanelFault | undefined {
   const text = (tool.output ?? '').replace(/^\s*(?:<tool_use_error>\s*)?(?:Error:\s*)*/i, '').slice(0, FAULT_HEAD)
   // 参数错也可能是抛出来的（zod 校验没过）：照参数错算
   if (!own || !text || argErrorIn(text)) return undefined
-  const cjk = CJK.test(text)
-  const hit = PANEL_FAULT_RULES.find((r) => !(r.cli && cjk) && r.re.test(text))
+  const cli = CLI_LEAD.test(text) && !CJK.test(text)
+  const hit = PANEL_FAULT_RULES.find((r) => (!r.cli || cli) && r.re.test(text))
   return hit && { ...own, scope: hit.scope }
 }
 
