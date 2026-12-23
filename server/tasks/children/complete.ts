@@ -10,7 +10,7 @@ import {
 } from '../../../shared/task.ts'
 import type { Task } from '../../../shared/schema.ts'
 import { releaseWorktree } from '../../exec/worktree.ts'
-import { looseText, statusUnknownText, worktreeStatus } from '../../exec/worktree-status.ts'
+import { looseText, statusUnknownText } from '../../exec/worktree-status.ts'
 import { integrateBranch, type IntegrateResult } from '../../exec/worktree-integrate.ts'
 import { log } from '../../log.ts'
 import { t } from '../../../shared/i18n.ts'
@@ -18,6 +18,7 @@ import { settlePlan } from '../../../shared/plan/index.ts'
 import { killTree } from '../../exec/process.ts'
 import { killTaskClis } from '../../exec/orphans.ts'
 import { isolated } from '../helpers.ts'
+import { branchStatus } from '../branch-status.ts'
 import { readTask } from '../read.ts'
 import type { TasksScope } from '../scope.ts'
 import type { Live } from '../types.ts'
@@ -165,17 +166,17 @@ export async function advanceChildTo(
     // 合没合回去要问 git：分支被删、目录被手动清理过时任务上记的 state 不可信
     let error = project ? '' : t('任务所属的项目已经不存在')
     const st = project
-      ? await worktreeStatus(project.path, tk.worktree!).catch((e: Error) => {
+      ? await branchStatus(sc, childId, project.path, tk.worktree!).catch((e: Error) => {
           error = e.message
           log.warn('task', '查不出子对话的独立分支合没合回', { task: childId, error })
           return null
         })
       : null
     // git 没读出来就是不知道：不标完成也不删，但也不把已经完成的改回未完成（一次超时不该让父对话再收一遍）
-    if (!st) return { holds: ['unmerged'], info: statusUnknownText(error) }
+    if (st === null) return { holds: ['unmerged'], info: statusUnknownText(error) }
     // 问 git 要等：取现在的再改
     tk = (await readTask(sc, childId)) ?? tk
-    if (!st.merged) {
+    if (st && !st.merged) {
       // 分支上还有没合回原分支的改动：不能标完成，也不能删（删了改动就没了）
       if (tk.resolved) {
         tk.resolved = false

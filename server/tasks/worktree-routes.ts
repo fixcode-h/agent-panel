@@ -15,6 +15,7 @@ import { markWrapUp } from '../../shared/plan/index.ts'
 import { isolated } from './helpers.ts'
 import type { TasksScope } from './scope.ts'
 import { currentTask, freshTask, readTask } from './read.ts'
+import { branchStatus } from './branch-status.ts'
 
 /**
  * 对话的工作目录和独立分支：取目录、列出 / 合并 / 丢弃独立分支、删除对话时清理分支。
@@ -57,16 +58,18 @@ export function registerWorktreeRoutes(s: TasksScope) {
     const list = [tk, ...kids].filter((x) => x.worktree)
     const items = await Promise.all(
       list.map(async (x) => {
-        const wt = x.worktree!
+        let wt = x.worktree!
         // 查不出来（git 报错、超时）不当成已合并，也不让整个列表失败：这一行带上原因，界面照实说
         let unreadable = ''
         const st =
           project && wt.state === 'active'
-            ? await worktreeStatus(project.path, wt).catch((e: Error) => {
+            ? await branchStatus(s, x.id, project.path, wt).catch((e: Error) => {
                 unreadable = e.message
                 return null
               })
             : null
+        // 查的时候刚好被回收了：按现在的记录说
+        if (st === undefined) wt = (await readTask(s, x.id))?.worktree ?? wt
         return {
           taskId: x.id,
           title: x.title,
