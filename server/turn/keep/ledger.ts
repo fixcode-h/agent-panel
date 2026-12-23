@@ -84,6 +84,9 @@ export function touchedByOther(abs: string, taskId: string, since = 0) {
   return !!t && t.task !== taskId && (t.at >= since || !waitingOn(abs, taskId).next().done)
 }
 
+/** 最后动它的对话；面板重启前的、没有对话动过的不知道 */
+export const lastTouch = (abs: string) => touches.get(absKey(abs))?.task
+
 export const sameSnap = (a: Snap, b: Snap) =>
   'h' in a && 'h' in b
     ? a.h === b.h
@@ -373,6 +376,20 @@ export function commandsDone(taskId: string) {
     if (!b?.ran || b.noted) return
     delete b.ran
     await persist(taskId, b)
+  })
+}
+
+/** 这个对话碰它们之前就在 P4 里打开着的（相对 dir）：别的对话或用户先打开的。面板替它签出、加进去过的不算 */
+export function foundOpen(taskId: string, dir: string) {
+  return queued(taskId, async () => {
+    const out = new Set<string>()
+    const own = new Set<string>()
+    const b = await bookOf(taskId)
+    for (const span of [...(await readSpans(taskId)), ...(b ? [b] : [])])
+      if (span.dir === path.resolve(dir))
+        for (const [rel, f] of Object.entries(span.files)) if (f.p4) (f.p4 === 'open' ? out : own).add(rel)
+    for (const rel of own) out.delete(rel)
+    return out
   })
 }
 
