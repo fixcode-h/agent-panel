@@ -30,7 +30,7 @@ export function createAfterDeps(sc: TasksScope) {
       const k = await sc.store.get(kid.id)
       if (!k || !waitingAfter(k)) return { ok: false, info: `子对话「${kid.title}」已经不在等前置了` }
       const project = await sc.deps.projects.get(k.projectId)
-      if (!project) return { ok: false, info: '找不到子对话所在的项目' }
+      if (!project) return { ok: false, info: '找不到子对话所在的项目', lost: true }
       const agents = withProjectParams(await sc.deps.agents.list(), project)
       const first = k.messages.find((m) => m.role === 'user')?.text ?? ''
       clearStartWait(k)
@@ -65,10 +65,16 @@ export function createAfterDeps(sc: TasksScope) {
       if (!waitingAfter(k) || taskDeleted(k) || k.archived || sc.live.has(k.id)) continue
       const d = afterDecision(afterIds(k), (id) => kids.find((x) => x.id === id))
       if (d.start) {
-        await launch(k).catch((e) => {
+        const failed = (e: unknown) => {
           log.error('task', '启动排在后面的子对话失败', { task: k.id, error: (e as Error).message })
           sc.alertOn(parentId, 'panel', t('启动排在后面的子对话时出错'), 'error')(e)
-        })
+        }
+        const r = await launch(k).catch(failed)
+        // 项目没了：每次有子对话收尾都会再扫到它，只说一次
+        if (r?.lost && !told.has(`${k.id}\nproject`)) {
+          told.add(`${k.id}\nproject`)
+          failed(new Error(t('子对话「{name}」所在的项目已经不存在', { name: k.title })))
+        }
         continue
       }
       const fresh = d.bad.filter((b) => !told.has(`${k.id}\n${b.id}\n${b.why}`))

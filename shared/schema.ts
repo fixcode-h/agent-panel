@@ -2228,7 +2228,10 @@ export const TaskData = z.object({
    * 以及父对话派单时排在别的子对话之后（create_conversation 的 after，then: start；以前是 waitAfter，迁移 0016）
    */
   watch: TaskWatch.optional(),
-  /** 改动合回父对话所在的分支（共用目录是父对话验收）的时间：排在它后面的子对话按它判断能不能开始 */
+  /**
+   * 改动合回父对话所在的分支（共用目录是父对话验收）的时间：排在它后面的子对话按它判断能不能开始。
+   * 用户在页面上点「合并」、自己用 git 合回的，做完了才记（server/tasks/merge/merged-back.ts）
+   */
   mergedAt: z.string().optional(),
   /**
    * 对话分叉或撤回后，下一轮从哪里接着：session 里保留到 through 这一轮（含），之后的丢掉；

@@ -1,0 +1,86 @@
+import type { Task } from '../../../shared/schema.ts'
+import { childFacts, convState } from '../../../shared/task.ts'
+import { markWrapUp } from '../../../shared/plan/index.ts'
+import { settleMerged } from '../../../shared/tasks/settle.ts'
+import { t } from '../../../shared/i18n.ts'
+import { hasHeld } from '../../exec/delivery.ts'
+import { log } from '../../log.ts'
+import { isolated } from '../helpers.ts'
+import { idleTask, readTask, turnAgain } from '../read.ts'
+import type { TasksScope } from '../scope.ts'
+import { alignParentPlan } from './report.ts'
+
+/**
+ * 独立分支不经 finish_child 合回去以后面板要跟上的事：用户在页面上点「合并」（worktree-routes.ts），
+ * 或者父对话、用户自己 git merge、面板查分支状态时才认出来的，两处都走 afterBranchMerged。
+ *
+ * 做完、停着的子对话不会再有一轮结束去收口，不在这里放行的话，排在它后面的子对话（create_conversation 的 after）
+ * 和等它「合回」的对话要一直等到父对话停下再继续（routes/conversation/merged-kids.ts）才开始。
+ * 只放行，不收口、不删分支：合完用户可能接着在里面改，收口照旧留给父对话继续的时候。
+ */
+
+/**
+ * 除了合回，别的都做完了：没有又开工、排着下一句，计划、诊断、后台命令、子任务、提问、确认也都收了。
+ * 还差别的先不记合回时间：它自己接着做完时，一轮结束的收口（children/turn-end.ts）会记完成、放行
+ */
+const allDone = (sc: TasksScope, tk: Task) =>
+  !turnAgain(sc, tk) &&
+  !sc.startQueue.has(tk.id) &&
+  !hasHeld(tk.id) &&
+  convState(childFacts(idleTask(sc, tk), { background: sc.pendingJobs(tk.id) })) === 'done'
+
+/**
+ * 把「已经合回去了」记到对话上，返回改没改、是不是可以放行等它的（做完的子对话）：
+ * - 面板自己停下、只剩合回的改回答完了（settleMerged），和「已合并」的绿勾对得上；
+ * - 计划里只剩「合回」那一步的标完成：自己用 git 合的没有别的地方替它标；
+ * - 做完的子对话记合回时间（Task.mergedAt）：等它的对话按这个时间判断（shared/children/after.ts、shared/conv-watch）。
+ * by 是 page（刚在页面上合的）时每次都记新的时间；是 git（查分支状态时认出来）时，做完最近一轮以后记过的不再记，
+ * 不然每次打开页面都算又合了一次
+ */
+async function noteMerged(sc: TasksScope, id: string, by: 'page' | 'git') {
+  let ready = false
+  const saved = await sc.store.edit(
+    id,
+    (tk) => {
+      // 问 git、合并都等过一阵：又开了一轮、收口删掉了分支的，不拿刚才的结果改它。
+      // 「没在跑」要在写回之前看，所以都在这里判
+      if (!isolated(tk)) return null
+      // 先在副本上标「合回」那一步：别的没做完时不能动，还没提交过改动的分支 git 也说「合回了」
+      const next: Task = { ...tk, plans: structuredClone(tk.plans) }
+      const wrapped = markWrapUp(next, 'merge', 'done', `已合回「${tk.worktree!.baseBranch}」`)
+      const settled = !sc.live.has(id) && settleMerged(next)
+      ready = !!tk.parentTaskId && !tk.resolved && allDone(sc, next)
+      const mark = ready && (by === 'page' || !tk.mergedAt || tk.mergedAt < (tk.turnDoneAt ?? ''))
+      if (!settled && !mark) return null
+      return {
+        status: next.status,
+        stopReason: next.stopReason,
+        messages: next.messages,
+        ...(wrapped && { plans: next.plans }),
+        ...(mark && { mergedAt: new Date().toISOString() }),
+      }
+    },
+    // 只是有人打开了页面、点了合并，不是它有了新动静：时间不动，不然在列表里跳到最前
+    { keepUpdatedAt: true },
+  )
+  const entry = sc.live.get(id)
+  if (saved && entry) entry.rev++
+  return { changed: !!saved, ready }
+}
+
+/** 分支合回去了：记到对话上，父计划里等它的那一步对齐，排在它后面的子对话马上开始 */
+export async function afterBranchMerged(sc: TasksScope, id: string, by: 'page' | 'git') {
+  const { changed, ready } = await noteMerged(sc, id, by)
+  // 查出来的没有新变化：上次认出来时都做过了，不在每次打开页面时重来
+  if (by === 'git' && !changed) return
+  const child = await readTask(sc, id)
+  if (!child?.parentTaskId) return
+  const parentId = child.parentTaskId
+  await alignParentPlan(sc, child)
+  // 不等启动完：页面在等合并的结果。启动过的不会再启动一次（after-deps.ts 的 launch 启动前再核对）
+  if (ready)
+    void sc.releaseAfter(parentId).catch((e) => {
+      log.error('task', '启动排在后面的子对话失败', { task: id, error: (e as Error).message })
+      sc.alertOn(parentId, 'panel', t('启动排在后面的子对话时出错'), 'error')(e)
+    })
+}

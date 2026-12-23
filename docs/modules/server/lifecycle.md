@@ -15,7 +15,7 @@
 - 判据是 `shared/task.ts` 的 `restartInterrupted`，走 `childSpinning` / `childState`，和图标、分组、计数是同一处，不另写一套「算不算在跑」；
 - 「待收尾」（`wrapRequest.state` 不是 `failed`，即 `requested` / `merging`）不落静止：它等的是父对话合并，不靠 CLI 进程，重启后照样能收。
 - 只因为「独立分支还没合回」停下的，分支合回以后改回 `done`（`settleMerged`，2026-12-23）：点「合并」、收尾置完成（`completeChild`）时改，不经面板合的在查分支状态（`GET /tasks/:id/worktrees`）时认出来。只改面板自己停下的（`panelStopped`：重启、页面切走、闲置回收、核对收口）、最后一条要求答完了（按 `answeredAll` 认，不看那一轮记的状态：进程留着等下一句时面板突然没了的算答完，第一轮还没记上、又收到一句没处理的不算）、计划和诊断都走完的，停下时留的「已中断」说明一起去掉；停在半路的、用户暂停的照旧「已中断」。打开页面认出来的不动 `updatedAt`，列表不会跳。
-  改成 `done` 以后父对话继续时不再拉起它，所以另外两处要接上：父计划里等它的那一步当场对齐（`alignParentPlan`，只改计划、不叫醒父对话）；父对话继续时把已经合回的收口成完成、放行排在它后面的子对话（`closeMergedKids`，`server/tasks/routes/conversation/merged-kids.ts`）。回归：`server/tasks/branch-merged.test.ts`、`server/tasks/routes/conversation/merged-kids.test.ts`。
+  改成 `done` 以后父对话继续时不再拉起它，所以合回的那一刻要接上（`server/tasks/merge/merged-back.ts` 的 `afterBranchMerged`，点「合并」和查分支状态认出合回两处都走它）：父计划里等它的那一步当场对齐（`alignParentPlan`，只改计划、不叫醒父对话）；除了合回什么都不差的（计划、诊断、后台命令、子任务、提问都收了，也没有又开工）记 `mergedAt`，排在它后面的子对话马上启动、等它「合回」的对话马上被叫醒，还差别的不记，等它自己做完那一轮收口时再放行。这时不收口、不删分支，用户可能接着在里面改；收口留给父对话继续的时候（`closeMergedKids`，`server/tasks/routes/conversation/merged-kids.ts`），排在后面的已经启动过，不会再启动一次。回归：`server/tasks/branch-merged.test.ts`、`server/tasks/merge/merged-back.test.ts`、`server/tasks/routes/conversation/merged-kids.test.ts`。
 
 落成已停止后 `convState` 返回 `stopped`（`convStateText` 是「已中断」），`stopReason` 是 `restart` 不是 `user`，图标是 `idle`，行上写 `stopReasonText`（「面板重启时中断」）而不是「已暂停」；发消息才会回到 running。回归：`server/tasks/restart.test.ts`（计划没做完、独立分支没合回两条要在旧实现上先确认失败）。起因和完整排查见 [bugs/restart-child-still-running.md](bugs/restart-child-still-running.md)。
 
