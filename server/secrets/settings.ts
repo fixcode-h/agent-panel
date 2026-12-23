@@ -41,7 +41,7 @@ function detectedKey(list: DetectedApi[], masked: string, api: KeyOwner): string
 /** 遮过的密钥对不上存着的任何一个：是用户能处理的事，接口按 400 回，写清重新填哪一个 */
 export class SecretLost extends Error {
   constructor(name: string) {
-    super(t('「{name}」的密钥只有末四位，对不上存着的任何一个：请重新填一遍密钥', { name }))
+    super(t('请重新填一遍「{name}」的密钥：现在只有末四位，对不上存着的任何一个', { name }))
   }
 }
 

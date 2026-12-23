@@ -10,6 +10,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { CliSpec, McpSpec, mcpConfig, mcpExtras, packageIdentity } from './cli-spec.ts'
 import { CLIS, getCli, type BuildOptions } from './clis.ts'
+import { EN } from './locales/en.ts'
 
 const spec = McpSpec.parse({
   args: ['-e', '{dir}/agent-panel-{name}.ts'],
@@ -208,7 +209,7 @@ test('插件来源去掉版本号再比：装的是带版本的、带 ref 的，
   assert.equal(packageIdentity('../local-pkg'), '../local-pkg')
 })
 
-test('推荐的插件：Pi 第一项是联网搜索插件；每个 CLI 推荐里的文案、默认环境变量的中文名都有英文', () => {
+test('推荐的插件：Pi 第一项是联网搜索插件；每个 CLI 推荐里的文案、默认环境变量的中文名、设置里的开关都有英文', () => {
   const pi = getCli('pi')!
   assert.equal(pi.packages?.recommended[0]?.source, 'npm:pi-web-access', '面板不自己做联网搜索，Pi 靠插件联网')
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'clis')
@@ -225,6 +226,10 @@ test('推荐的插件：Pi 第一项是联网搜索插件；每个 CLI 推荐里
       assert.ok(note?.label, `${f}：env.${key} 要在 envNotes 里写中文名和说明`)
       for (const text of [note.label, note.hint].filter(Boolean)) assert.ok(en[text], `${f}：「${text}」没有英文`)
     }
+    // 设置里的开关和下拉选项：typecheck 的漏翻检查只看代码里的 t()，看不到 JSON 里的
+    for (const o of spec.options)
+      for (const text of [o.label, o.desc, o.hint, ...o.choices.map((c) => c.label)])
+        if (/\p{Script=Han}/u.test(text)) assert.ok(en[text] ?? EN[text], `${f}：「${text}」没有英文`)
   }
 })
 

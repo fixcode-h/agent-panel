@@ -61,7 +61,7 @@ export function DataVersionBanner() {
         open={asking}
         onOpenChange={setAsking}
         title={back ? t('还原升级前的备份？') : t('现在的版本读不全这份数据')}
-        description={t('下面这些看不到或者要重来：')}
+        description={t('现在这个版本看不到、或者要重来的：')}
         blocked={gap.noBackup}
         extra={
           <div className="flex flex-col gap-2.5 text-body">

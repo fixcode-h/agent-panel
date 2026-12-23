@@ -6,6 +6,8 @@ import test from 'node:test'
 import { FlowRun } from '../shared/tasks/flow-schema.ts'
 import { AgentInput, Workflow, type Agent, type Task } from '../shared/schema.ts'
 import { newTask } from '../shared/task.ts'
+import { CHAT_AGENTS } from '../shared/builtin/chat-agents.ts'
+import { SOLO_AGENTS } from '../shared/builtin/solo-agents.ts'
 import { chatModePart } from '../shared/chat-prompt.ts'
 import { getCli } from '../shared/clis.ts'
 import { runEngineTurn } from '../shared/engine/index.ts'
@@ -1359,6 +1361,8 @@ test('Chat 模式的一轮：提示词另起一套，不带项目对话的授权
   // CLI 定义写了 todos 的才说面板会显示；Claude Code、Codex 的新版本都没有待办工具，说了模型也用不上
   assert.match(chatModePart(true), /面板会把它显示/)
   assert.deepEqual([getCli('claude')?.todos, getCli('codex')?.todos], [undefined, undefined])
+  for (const a of [...CHAT_AGENTS, ...SOLO_AGENTS])
+    assert.doesNotMatch(a.agent.instructions, /TodoWrite|update_plan|用你自带的待办/)
   assert.doesNotMatch(
     chat.prompt,
     /## 授权情况|ask_push|项目对话|start_plan|start_workflow|create_conversation|## 执行方式|## 执行计划/,
