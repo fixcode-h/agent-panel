@@ -80,9 +80,18 @@ export function flowAskTarget(task: Pick<Task, 'steps' | 'flowRun'>, step: strin
 }
 
 /** 把这条「待你决定」标成已回答；找不到或已经答过返回 false */
-export function markFlowAsk(task: Pick<Task, 'messages'>, id: string, answer: string, at: string): boolean {
+export function markFlowAsk(
+  task: Pick<Task, 'messages'>,
+  id: string,
+  answer: string,
+  at: string,
+  redo?: FlowAsk['redo'],
+): boolean {
   const m = task.messages.find((x) => x.id === id)
   if (!m?.flowAsk || m.flowAsk.answer) return false
-  m.flowAsk = { ...m.flowAsk, answer, answeredAt: at }
+  m.flowAsk = { ...m.flowAsk, answer, answeredAt: at, ...(redo ? { redo } : {}) }
   return true
 }
+
+/** 还没回答的「待你决定」：收起来的节点、流程图上的节点按它提醒，不能折没了 */
+export const openFlowAsks = (msgs: TaskMessage[]) => msgs.filter((m) => m.flowAsk && !m.flowAsk.answer)

@@ -27,7 +27,11 @@ export async function runFlowRunTurn(host: EngineHost, d: FlowRunDeps): Promise<
   // 结束了的运行不再往下跑（界面上输入框已经灰掉；直接调接口发来的话没有地方交）
   if (RUN_ENDED.includes(f.phase) || f.phase === 'ready') {
     task.status = 'done'
-    d.system(host, t('这次运行已经结束了，要再做一次请从父对话发起'), '', false, true)
+    // 直接运行的没有父对话：在流程图里选中节点就能退回重跑（node-message.ts）
+    const again = f.owner
+      ? t('这次运行已经结束了，要再做一次请从父对话发起')
+      : t('这次运行已经结束了，要再做一次请在流程图里选中节点，退回到它重跑')
+    d.system(host, again, '', false, true)
     host.changed(true)
     return
   }

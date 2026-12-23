@@ -45,7 +45,7 @@ function runs(msgs: TaskMessage[]) {
 /**
  * 节点派出的子任务（spawn_agents）和对话里的子任务一样：节点输出里只留派单行（状态 + 点开看过程），
  * 子任务自己的过程不再铺进节点。几个子任务并行时消息交错，按段分组会把同一个子任务拆成好几张卡片。
- * 只收起有派单记录（spawned）的子任务，旧数据里对不上的照旧显示
+ * 只收起有派单记录（spawned）的子任务，旧数据里对不上的照旧显示；子任务提的「待你决定」要人回答，不跟着收
  */
 export function hideSpawned(task: Task, msgs: TaskMessage[]) {
   const ids = new Set(task.messages.flatMap((m) => m.spawned ?? []))
@@ -54,7 +54,7 @@ export function hideSpawned(task: Task, msgs: TaskMessage[]) {
     for (const id of ids) if (step === id || step.startsWith(`${id}/`)) return true
     return false
   }
-  return msgs.filter((m) => !mine(m.step))
+  return msgs.filter((m) => (m.flowAsk && !m.flowAsk.answer) || !mine(m.step))
 }
 
 /** 消息对象都没换（流式增量只替换变了的那几条） */
@@ -215,6 +215,8 @@ export const StepSection = memo(
     a.teamNames === b.teamNames &&
     a.task.id === b.task.id &&
     a.task.status === b.task.status &&
+    // 运行停下以后「待你决定」的说法和按钮不一样
+    a.task.flowRun?.phase === b.task.flowRun?.phase &&
     sameMsgs(a.msgs, b.msgs) &&
     stepSig(a.task, a.rootId) === stepSig(b.task, b.rootId),
 )

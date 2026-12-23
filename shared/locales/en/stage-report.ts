@@ -54,6 +54,46 @@ export const EN_STAGE_REPORT: Record<string, string> = {
   先不回答: 'Not now',
   '提问关着，流程没有停下等你：能收回的事 Agent 先按自己的判断做，收不回的先不做、写进报告交给你定。回答后会交给它接着调整。':
     'Questions are off, so the workflow did not stop for you: the agent decides what can be undone on its own, leaves anything irreversible undone and puts it in the report for you. Your answer is sent to it so it can adjust.',
+  '待你决定 {n}': 'For you to decide: {n}',
+  // 运行停下以后才回答「待你决定」（shared/flow/ask-again.ts、server/tasks/flow-ask.ts）
+  '待你决定 · 已按你的选择重跑': 'For you to decide · rerunning with your choice',
+  '待你决定 · 已交给发起它的对话': 'For you to decide · handed to the chat that started it',
+  再做一次: 'Do it again',
+  按这个选择再做一次: 'Do it again with this choice',
+  选好后复制: 'Choose and copy',
+  复制问题和选择: 'Copy question and choice',
+  问题和你的选择已复制: 'Question and your choice copied',
+  '已发给发起它的对话「{title}」，由它接着做': 'Sent to the chat that started it, "{title}"; it takes over from here',
+  '这次运行失败停下了，回答不会再改它的结果。':
+    'This run stopped on a failure; an answer no longer changes its result. ',
+  '这次运行已经做完、等合回，回答不会再改它的结果。':
+    'This run has finished and is waiting to be merged; an answer no longer changes its result. ',
+  '这次运行已经终止，回答不会再改它的结果。': 'This run was cancelled; an answer no longer changes its result. ',
+  '这次运行的改动已经放弃，回答不会再改它的结果。':
+    'The changes of this run were discarded; an answer no longer changes its result. ',
+  '这次运行已经结束，回答不会再改它的结果。': 'This run has ended; an answer no longer changes its result. ',
+  '「再做一次」会带着你的选择退回到「{node}」重跑，之后的节点也会重跑。':
+    '"Do it again" sends the run back to "{node}" with your choice; later nodes rerun too.',
+  '「再做一次」会把问题和你的选择发给发起它的对话「{title}」，由它用原来的工作流再做一次。':
+    '"Do it again" sends the question and your choice to the chat that started it, "{title}", which runs the same workflow again.',
+  '「再做一次」会把问题和你的选择发给发起它的对话「{title}」，由它把这次运行退回到「{node}」重跑。':
+    '"Do it again" sends the question and your choice to the chat that started it, "{title}", which sends this run back to "{node}".',
+  '它用的工作流已经删除，不能照着重跑：「再做一次」会把问题和你的选择发给发起它的对话「{title}」，由它直接按你的选择做。':
+    'Its workflow has been deleted, so it cannot be run again as before: "Do it again" sends the question and your choice to the chat that started it, "{title}", which applies your choice directly.',
+  '它用的工作流已经删除，没法重跑：要按你的选择做，新建一个对话，把问题和你的选择发过去':
+    'Its workflow has been deleted, so it cannot run again. To apply your choice, start a new chat and send it the question and your choice',
+  '发起它的对话已经删除，没有地方接着做：从回收站恢复它再来选，或者新建一个对话，把问题和你的选择发过去':
+    'The chat that started it has been deleted, so nothing can take over. Restore it from the trash and choose again, or start a new chat and send it the question and your choice',
+  '这是旧版的工作流任务，不能再执行：要按你的选择做，新建一个对话，把问题和你的选择发过去':
+    'This is an old-style workflow task that can no longer run. To apply your choice, start a new chat and send it the question and your choice',
+  '这是导入的记录，只能看：要按你的选择做，新建一个对话，把问题和你的选择发过去':
+    'This is an imported record, view only. To apply your choice, start a new chat and send it the question and your choice',
+  '这次运行的记录已经删除，回答交不过去：要按你的选择做，新建一个对话，把问题和你的选择发过去':
+    'The record of this run has been deleted, so the answer has nowhere to go. To apply your choice, start a new chat and send it the question and your choice',
+  '找不到这个问题，刷新一下页面再看': 'This question was not found; refresh the page and look again',
+  '这次运行又接着跑了，不用再做一次：直接回答就行，会交给它接着调整':
+    'This run is running again, so there is no need to do it again: just answer and it will adjust',
+  这个问题已经回答过了: 'This question has already been answered',
   '上一步没有选「{label}」的项，这一步不用做。':
     'Nothing was set to "{label}" in the previous step, so this step is skipped.',
   // 需求原话对照表（web/src/components/tasks/RunNeeds.tsx）

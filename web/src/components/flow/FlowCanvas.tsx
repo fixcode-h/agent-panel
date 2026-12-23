@@ -21,7 +21,7 @@ import {
 import '@xyflow/react/dist/style.css'
 import { AutoFit } from './auto-fit'
 import { CanvasMiniMap } from './GraphCanvas'
-import { CircleStop, Play, UserCheck, Workflow as WorkflowIcon } from 'lucide-react'
+import { CircleStop, MessageCircleQuestion, Play, UserCheck, Workflow as WorkflowIcon } from 'lucide-react'
 import type { Agent, Flow, StepStatus } from '@shared/schema'
 import { t } from '@shared/i18n'
 import { wouldCycle } from '@shared/flow'
@@ -53,6 +53,8 @@ export interface NodeView {
   loose?: boolean
   /** 完成后等用户确认 */
   confirm?: boolean
+  /** 运行视图：节点里还有几个没回答的「待你决定」 */
+  asks?: number
   /** 节点里有几步执行者 */
   count?: number
   /** 多步节点的各步：卡片里逐行列出，运行视图里带上每一步的状态 */
@@ -122,7 +124,7 @@ const CardNode = memo(function CardNode({ data, selected }: NodeProps<Node<CardD
   const tinted = !!(st && st.card && v.status !== 'skipped')
   const block = tinted ? 'bg-card/85' : 'bg-sel/55'
   // 底部一行只有耗时和 token 时，照设计稿耗时靠左、token 靠右
-  const statsOnly = !!stats && v.hooks.length === 0 && !v.confirm
+  const statsOnly = !!stats && v.hooks.length === 0 && !v.confirm && !v.asks
   return (
     <div
       className={cn(
@@ -233,7 +235,7 @@ const CardNode = memo(function CardNode({ data, selected }: NodeProps<Node<CardD
       )}
       {/* 底部一行：挂载的流程、等我确认，运行视图里再在右边写耗时和 token（颜色跟着状态：完成绿、运行中青）。
           耗时和挂载流程放同一行，旧的流程图按原来的行距排好的，加了这一行也不会上下叠在一起 */}
-      {(v.hooks.length > 0 || v.confirm || stats) && (
+      {(v.hooks.length > 0 || v.confirm || !!v.asks || stats) && (
         <div className="mt-auto flex flex-wrap items-center gap-1">
           {v.hooks.map((h) => (
             <span
@@ -255,6 +257,13 @@ const CardNode = memo(function CardNode({ data, selected }: NodeProps<Node<CardD
             <span className="inline-flex h-[1.125rem] items-center gap-1 rounded-md bg-warning/12 px-1.5 text-caption text-warning">
               <UserCheck className="h-3 w-3" />
               {t('等我确认')}
+            </span>
+          )}
+          {/* 没回答的「待你决定」在节点里面：图上标出来，不用一个个点开找 */}
+          {!!v.asks && (
+            <span className="inline-flex h-[1.125rem] items-center gap-1 rounded-md bg-warning/12 px-1.5 text-caption text-warning">
+              <MessageCircleQuestion className="h-3 w-3" />
+              {v.asks > 1 ? t('待你决定 {n}', { n: v.asks }) : t('待你决定')}
             </span>
           )}
           {stats && (

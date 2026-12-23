@@ -14,6 +14,7 @@ import {
   Workflow as WorkflowIcon,
 } from 'lucide-react'
 import type { Task, TaskMessage, TaskStep } from '@shared/schema'
+import { openFlowAsks } from '@shared/flow/ask'
 import { stepTree, topSteps } from '@shared/flow'
 import { t } from '@shared/i18n'
 import { useData } from '@/lib/data'
@@ -25,6 +26,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { Collapse } from '@/components/ui/collapse'
 import { StatusPill } from '@/components/ui/status-pill'
+import { FlowAskCard } from '../FlowAskCard'
 import { StepIcon } from '../TaskStatusIcon'
 import { StepSection } from '../StepSection'
 import { ToolRow } from '../ToolRow'
@@ -40,7 +42,8 @@ const cardSig = (task: Task, s: TaskStep) =>
       (x) =>
         `${x.id}:${x.status}:${x.verdict}:${x.endedAt}:${x.awaitConfirm ? 1 : 0}:${x.submitted?.at ?? ''}:${x.changes.length}`,
     )
-    .join('|') + `|${s.title}|${task.status}`
+    // 运行的阶段也算：停下以后「待你决定」的说法和按钮不一样
+    .join('|') + `|${s.title}|${task.status}|${task.flowRun?.phase ?? ''}`
 
 export function RunStepCards({
   task,
@@ -214,6 +217,8 @@ function StepCardBase({ task, step, msgs, last, open, teamNames, onToggle, onSte
   const time = stepDuration(step, now)
   const summary = working ? latestText(msgs) : stepSummary(step, msgs)
   const tools = working && !open ? liveTools(msgs) : []
+  // 收起来的节点里还有没回答的「待你决定」：直接摆在卡片上，不用展开才知道
+  const asks = open ? [] : openFlowAsks(msgs)
   const flowBtn = onStep && <MiniAction icon={WorkflowIcon} label={t('在流程图里看')} onClick={() => onStep(step.id)} />
   return (
     <li className="flex gap-3" data-step-card={step.id}>
@@ -261,6 +266,9 @@ function StepCardBase({ task, step, msgs, last, open, teamNames, onToggle, onSte
                 ))}
               </div>
             )}
+            {asks.map((m) => (
+              <FlowAskCard key={m.id} m={m} task={task} />
+            ))}
             <div className="flex min-w-0 items-center gap-2">
               <div className="min-w-0 flex-1">
                 <Outputs task={task} step={step} onStep={onStep} />

@@ -9,6 +9,7 @@ import { t } from '@shared/i18n'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { Num, OptionRow, QuestionHead } from './QuestionParts'
+import { keepQuestionDraft, questionDraft, type Answer } from './question-draft'
 
 /** 问题里的 @名字 只是普通文字时不当成提及高亮 */
 const NO_NAMES = new Set<string>()
@@ -22,14 +23,6 @@ export interface PanelQuestion {
   multiSelect?: boolean
   /** 推荐第几个选项（从 0 数）；没有时认 label 末尾的「（推荐）」 */
   recommended?: number
-}
-
-interface Answer {
-  picked: number[]
-  /** 自己输入的 */
-  text: string
-  /** 选中了「自己输入」 */
-  own: boolean
 }
 
 const empty = (): Answer => ({ picked: [], text: '', own: false })
@@ -52,6 +45,9 @@ export function QuestionPanel({
   who,
   teamNames,
   extra,
+  submitLabel,
+  note,
+  draftKey,
   className,
 }: {
   questions: PanelQuestion[]
@@ -72,25 +68,40 @@ export function QuestionPanel({
   teamNames?: Set<string>
   /** 左下角一个次要按钮（任务对话的「这需要我去操作」）；不给就没有 */
   extra?: { label: string; title?: string; onClick: () => unknown }
+  /** 提交按钮的说法：交上去不只是回答时写清会做什么；不给是「提交回答」 */
+  submitLabel?: string
+  /** 按钮上面的一段说明（提交会发生什么、刚才为什么没交上去） */
+  note?: string
+  /** 会被重新挂载的地方给：没提交的选择按它留着，挂回来接着选（question-draft.ts） */
+  draftKey?: string
   className?: string
 }) {
   const user = useUserName()
   const n = questions.length
-  const [at, setAt] = useState(0)
-  const [answers, setAnswers] = useState<Answer[]>(() => questions.map(empty))
+  // 上次没提交就被重新挂载的：接着选
+  const [kept] = useState(() => (draftKey ? questionDraft(draftKey) : undefined))
+  const [at, setAt] = useState(kept?.at ?? 0)
+  const [answers, setAnswers] = useState<Answer[]>(() => kept?.answers ?? questions.map(empty))
   const [busy, setBusy] = useState(false)
   const [closing, setClosing] = useState(false)
   const own = useRef<HTMLInputElement>(null)
   const box = useRef<HTMLDivElement>(null)
   // 换了一组问题（下一个请求）：从头开始
   const key = questions.map((q) => q.question).join('\n')
+  const shown = useRef(kept ? key : '')
   useEffect(() => {
+    // 接着选的不重置，也不抢焦点：用户可能正在输入框里打字
+    if (shown.current === key) return
+    shown.current = key
     setAt(0)
     setAnswers(questions.map(empty))
     box.current?.focus({ preventScroll: true })
     // 只在问题变了时重置
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
+  useEffect(() => {
+    if (draftKey) keepQuestionDraft(draftKey, { at, answers })
+  }, [draftKey, at, answers])
   const q = questions[Math.min(at, n - 1)]
   const a = answers[at] ?? empty()
   const last = at === n - 1
@@ -257,6 +268,7 @@ export function QuestionPanel({
           <Num n={q.options.length + 1} />
         </label>
       </div>
+      {note && <p className="px-2.5 text-xs leading-relaxed text-muted [overflow-wrap:anywhere]">{note}</p>}
       <div className="flex items-center gap-2">
         {extra && (
           <Button
@@ -295,7 +307,7 @@ export function QuestionPanel({
           title={last && !all ? t('还有问题没回答') : undefined}
         >
           {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          {last ? (n > 1 ? t('提交 {n} 个回答', { n }) : t('提交回答')) : t('下一题')}
+          {last ? (submitLabel ?? (n > 1 ? t('提交 {n} 个回答', { n }) : t('提交回答'))) : t('下一题')}
         </Button>
       </div>
     </div>

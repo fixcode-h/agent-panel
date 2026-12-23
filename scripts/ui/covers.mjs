@@ -188,6 +188,15 @@ export const UI_SHARD_COVERS = {
     'server/grants/denied.ts',
     'shared/grants/notes.ts',
   ],
+  // 工作流停下以后再回答节点留下的「待你决定」：说法、选择留得住、退回重跑或交给发起它的对话
+  '02r-flow-ask': [
+    'web/src/components/tasks/FlowAskCard.tsx',
+    'web/src/components/chat/QuestionPanel.tsx',
+    'web/src/components/chat/question-draft.ts',
+    'server/tasks/flow-ask.ts',
+    'shared/flow/ask-again.ts',
+    'shared/flow/ask.ts',
+  ],
   // 诊断报告的「Agent 亲手验证」「还没验到」、脚本自证合进修复确认（ADR 0092）
   '02m-bug-self-check': [
     'web/src/components/tasks/DiagnosisDialog.tsx',

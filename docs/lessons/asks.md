@@ -1,5 +1,5 @@
 ---
-paths: server/asks.ts, server/custom-tools/agent.ts, shared/custom-tools/expand.ts, server/exec/panel-requests.ts, shared/push-auth.ts, web/src/components/chat/QuestionPanel.tsx, web/src/components/tasks/ChildAskCard.tsx, web/src/components/tasks/RequestCard.tsx, scripts/ui/02c-element-pick.mjs, server/exec/rpc/codex-ask.ts
+paths: server/asks.ts, server/custom-tools/agent.ts, shared/custom-tools/expand.ts, server/exec/panel-requests.ts, shared/push-auth.ts, web/src/components/chat/QuestionPanel.tsx, web/src/components/tasks/ChildAskCard.tsx, web/src/components/tasks/RequestCard.tsx, scripts/ui/02c-element-pick.mjs, server/exec/rpc/codex-ask.ts, web/src/components/tasks/FlowAskCard.tsx, web/src/components/chat/question-draft.ts, server/tasks/flow-ask.ts, shared/flow/ask-again.ts
 ---
 
 # 提问窗口
@@ -27,3 +27,9 @@ paths: server/asks.ts, server/custom-tools/agent.ts, shared/custom-tools/expand.
 - 规则：用户审过并保存的能力（自建工具这类）默认和普通工具调用一样直接跑，不按「会改文件」「影响外部」自动弹卡；需要每次过目的给一个按项开的开关（默认关），保存弹窗和管理页都能改。Agent 刚拼、用户还没看过的（草稿试跑）才默认问。
 - 起因：自建工具一期按影响弹卡（ADR 0082），用户 2026-11-26 问「为何调用自建工具弹这个窗口，默认调用不就好了」，改成 `confirm` 字段默认关。
 - 防线：`shared/custom-tools/custom-tools.test.ts`（needsConfirm）、界面检查 `scripts/ui/07b-custom-tools.mjs`。
+
+## 用户的选择交出去了才标成已回答；等回答的那一方没了，写清原因并给一条能接着做的路
+
+- 规则：回答要交给别的执行单元（节点、子对话）时，先按服务端当时的状态看它还收不收，收不了就返回照实的原因、不动「已回答」；重跑、再起一次这类贵的动作先占住标记防止点两次，交接失败再改回来。卡片和服务端用同一份判定（「待你决定」是 `shared/flow/ask-again.ts` 的 `flowAskRoute`），不各写一份条件。嵌在对话里的 `QuestionPanel` 传 `draftKey`：运行状态变了、切视图会重挂它，没提交的选择要留得住。
+- 起因：「待你决定」做成能直接回答的卡片时（2026-12 初）先标已回答再交，运行已经结束时只回一句「这次运行已经结束了」，用户的选择白点；2026-12-23 改掉。
+- 防线：`server/tasks/flow-ask.test.ts`、`shared/flow/ask-again.test.ts`、`scripts/ui/02r-flow-ask.mjs`。
