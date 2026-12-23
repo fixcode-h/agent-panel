@@ -456,7 +456,7 @@ export function createTaskStore() {
       updatedAt: messages[messages.length - 1]?.at || mtime.toISOString(),
       // 任务记录里只放用户消息，完整对话在消息文件里
       messages: users,
-      // 这是真实数据，按演示数据画出来会误导用户
+      // 这是真实数据；schema 的默认值是「模拟出来的」，不写会在标题旁标成模拟数据
       simulated: false,
       // 重建出来的对话先当已看过，不要升级成一片未读红点
       turnSeenAt: messages[messages.length - 1]?.at ?? '',

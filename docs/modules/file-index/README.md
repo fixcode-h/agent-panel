@@ -13,7 +13,7 @@
 
 | 文件                                | 做什么                                                                                                                         |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `shared/file-index/table.ts`        | `NameTable`：目录表 + 文件名，`find` / `list` / `glob` / 落盘行；演示后端也用它                                                |
+| `shared/file-index/table.ts`        | `NameTable`：目录表 + 文件名，`find` / `list` / `glob` / 落盘行                                                                |
 | `shared/file-index/rules.ts`        | 排除规则：目录名任意层、带斜杠的按路径通配，Windows 不分大小写                                                                 |
 | `shared/file-index/types.ts`        | 项目设置 `FileIndexSettings`（默认值）、状态、查询结果                                                                         |
 | `server/file-index/registry.ts`     | 按项目算根清单（项目、文档根、额外目录、插件报的），同根共用 `IndexUnit`，空闲卸下，推状态                                     |

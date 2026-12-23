@@ -48,7 +48,7 @@ const clean = (xs: string[]) => [
 /**
  * 建子对话之前的检查。返回 block 时不建，把它原样交给协调器；返回 note 时把它接在派单后面；
  * info 接在建好后给协调器的返回里（Bug 并行派文档的说明）。
- * 没有查文档的宿主（演示、测试）、没写 modules、角色关了「先建文档」时什么都不做
+ * 没有查文档的宿主（测试）、没写 modules、角色关了「先建文档」时什么都不做
  */
 export async function docsFirst(
   input: DocsFirstInput,

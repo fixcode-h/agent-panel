@@ -1,7 +1,7 @@
 /**
  * 界面检查分片：输入框：斜杠命令、行内技能和图片卡片、引入会话、发出去的图片消息、对话里的路径、手机宽度
  *
- * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
+ * 和其他分片并行跑：每个分片自己起服务端、开浏览器，预置数据各自从头装（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -907,7 +907,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
 
     // 页面上没有输入框时也能抓（记忆库页就在这）：抓到后没处放，写进剪贴板并提示。
     // 库页没有抓取按钮可等，上面刚确认过 settings 已到位
-    // 等这个页面自己加载完（演示版预置了 skill 列表）
+    // 等这个页面自己加载完（预置数据里有 skill 列表）
     await d.getByText('commit-message').first().waitFor({ timeout: 10000 })
     await d.locator('body').click({ position: { x: 5, y: 5 } })
     await d.keyboard.press('Backquote')

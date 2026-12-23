@@ -3,7 +3,7 @@
  * `tool_<id>`，参数 schema 按工具的参数定义生成，Agent 像调内置工具一样一步填参数执行，不用先 custom_tool list / show。
  * 以前都挤在通用入口 custom_tool（action + id + args）里，模型看不到参数，总是 list → show → run 三步，
  * 弱模型还会因此去翻目录找程序。执行仍走 custom_tool action=run 同一条路（server/custom-tools/agent.ts 的 runOne）。
- * 前后端和演示共用：名字换算、清单、说明都在这里，提示词和面板的提醒按 callHint 写调用方式
+ * 前后端共用：名字换算、清单、说明都在这里，提示词和面板的提醒按 callHint 写调用方式
  */
 import type { CustomTool, ToolEntry, ToolParam } from './schema.ts'
 

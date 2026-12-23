@@ -1,7 +1,7 @@
 /**
  * 界面检查分片：设置：常规、插件页、全局教训、字体、Markdown 样式、风格库、数据和内存曲线、用量统计；英文界面
  *
- * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
+ * 和其他分片并行跑：每个分片自己起服务端、开浏览器，预置数据各自从头装（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  */
 import { pickProject, runRealShard, stickyLeakProblems } from './harness.mjs'

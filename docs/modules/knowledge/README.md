@@ -31,7 +31,7 @@
 | `server/hooks/knowledge-capture.ts`                            | 当场捕获（失败后改对）和反馈（帮上 / 推了还犯 / 漏推）                                                  |
 | `shared/knowledge/destination.ts`                              | 去处判定（钩子 → 停用 → 技能 → AGENTS.md）、标已沉淀、恢复、沉淀后又犯的计数                            |
 | `shared/knowledge/skill-draft.ts`、`agents-block.ts`           | 技能草稿和 SKILL.md 读写；AGENTS.md 里面板那一段的读写和上限                                            |
-| `shared/knowledge/destination-view.ts`                         | 去处接口的共用逻辑：正式后端和演示后端都调                                                              |
+| `shared/knowledge/destination-view.ts`                         | 去处接口的共用逻辑                                                                                      |
 | `server/knowledge/destination-routes.ts`、`skills.ts`          | 去处接口（契约 `shared/api-contract/knowledge.ts`）、技能文件读写                                       |
 | `server/knowledge/distill-routes.ts`                           | 提炼：面板改进建议、补没配上的查询（开对话）；教训转钩子（并标已沉淀）                                  |
 | `web/src/components/projects/knowledge/`                       | 项目设置「知识」：页签注册表 `knowledge-tabs.tsx`、去处页、技能草稿、AGENTS.md 预览、候选、提炼         |

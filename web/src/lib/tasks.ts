@@ -220,7 +220,7 @@ function rawCommand(tool: ToolUse) {
   }
 }
 
-/** 后台命令行上的名字：调用方给的名字，没有就用命令第一行（老记录、演示数据可能没有名字） */
+/** 后台命令行上的名字：调用方给的名字，没有就用命令第一行（老记录可能没有名字） */
 export const jobLabel = (job: Pick<TaskJob, 'name' | 'command'>) =>
   firstLine(job.name) || firstLine(job.command) || t('后台命令')
 

@@ -1,5 +1,5 @@
 /**
- * 保存和删除前的检查：服务端的模拟后端共用，两边的规则和提示一致。
+ * 保存和删除前的检查：服务端的接口都调这一份，规则和提示一致。
  */
 import { RESERVED_STEP_IDS, findRefCycle, nodeSteps } from './flow/index.ts'
 import { END, START, type Project, type ProjectCategory, type Workflow, type WorkflowInput } from './schema.ts'

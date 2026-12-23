@@ -15,7 +15,7 @@
 
 - 内容由 `composeSharedDoc`（`shared/shared-doc/compose.ts`）拼：开头的说明、通用约定、技能索引。
 - 通用约定存 `config/shared-doc.json` 的 `body`；没写过时用 `sharedRulesTemplate()`（`shared/shared-doc/rules.ts` 从内置「通用约束」筛）。要改默认筛掉什么，改 `DROP_SECTIONS` 和 `PANEL_WORD`。
-- 技能行由 `sharedSkillRow`（`shared/shared-doc/skill-row.ts`）算，正式后端和演示后端共用。来源：用户的全局技能、自带技能、开着的插件带的技能；能不能列只看关联度。
+- 技能行由 `sharedSkillRow`（`shared/shared-doc/skill-row.ts`）算。来源：用户的全局技能、自带技能、开着的插件带的技能；能不能列只看关联度。
 - 重新生成的时机：`server/skills/sync.ts` 末尾（启动、插件变动）、技能库有写操作之后（`server/library.ts` 的中间件）、保存这一页。都走 `refreshSharedDoc()` 排队，内容没变不写。
 
 **挂载**

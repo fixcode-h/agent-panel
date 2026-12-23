@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DIRS = ['web/src', 'shared', 'server']
-// 演示数据、给 Agent 的提示词是内容不是界面，不翻
+// 给 Agent 的提示词是内容不是界面，不翻
 const SKIP = /locales\/|shared\/assist\.ts/
 
 const files = []
