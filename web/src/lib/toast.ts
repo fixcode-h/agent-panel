@@ -90,3 +90,8 @@ export const toastError = (e: unknown) => {
  */
 export const toastSaved = (done: string, untracked: string | undefined) =>
   untracked ? toast.warning(untracked) : toast.success(done)
+
+/** 平时不提示成功的操作（文件树里新建、改名）：只在没记进 P4 时说一声 */
+export const toastUntracked = (r: { untracked?: string }) => {
+  if (r.untracked) toast.warning(r.untracked)
+}

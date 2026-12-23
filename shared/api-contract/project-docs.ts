@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { DeployConfig, DeployRun, GlobalDocOptimize } from '../deploy.ts'
 import type { DeployResult, DeployState } from '../deploy.ts'
 import type { DocGroupView } from '../doc-root.ts'
-import { DocOptimizeInput, type DocJob, type ProjectDoc, type ProjectDocs } from '../docs.ts'
+import { DocOptimizeInput, type DocJob, type ProjectDocs, type ProjectDocSaved } from '../docs.ts'
 import { endpoint, shaped } from './define.ts'
 
 const DocShape = z.looseObject({ path: z.string(), exists: z.boolean(), content: z.string() })
@@ -31,7 +31,7 @@ export const projectDocsContract = {
     method: 'PUT',
     path: '/project-docs/:projectId',
     body: z.object({ path: z.string(), content: z.string() }),
-    res: shaped<ProjectDoc>(DocShape),
+    res: shaped<ProjectDocSaved>(DocShape),
   }),
   /** P4 / SVN 各分支共用的文档根（文档放在项目外时才有，别的项目是 null） */
   docGroup: endpoint({

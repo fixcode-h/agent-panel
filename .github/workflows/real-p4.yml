@@ -21,6 +21,8 @@ on:
       - 'server/panel-tools/vcs*.ts'
       - 'server/project-data/**'
       - 'server/projects/skills.ts'
+      - 'server/files.ts'
+      - 'server/docs/index.ts'
       - 'server/tasks/turn-caps-vcs.ts'
       - 'server/turn/**'
       - 'shared/vcs/**'

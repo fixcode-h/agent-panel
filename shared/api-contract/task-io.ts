@@ -42,7 +42,7 @@ export const taskIoContract = {
     method: 'PUT',
     path: '/tasks/:id/file',
     body: z.object({ path: z.string(), content: z.string(), mtime: z.string().optional() }),
-    res: z.object({ path: z.string(), size: z.number() }),
+    res: z.object({ path: z.string(), size: z.number(), untracked: z.string().optional() }),
   }),
   /** 排查结论的「应用这 N 处修改」：逐条按原文替换，每条给出结果 */
   applyFixes: endpoint({

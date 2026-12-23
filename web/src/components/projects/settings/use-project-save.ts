@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { toast } from '@/lib/toast'
+import { toast, toastUntracked } from '@/lib/toast'
 import type { Project, ProjectInput, Workflow } from '@shared/schema'
 import type { ProjectProposal } from '@shared/projects/init'
 import type { DocFile } from '@shared/docs'
@@ -75,7 +75,7 @@ export function useProjectSave({
       }
       if (project) {
         // 说明文件先存：写到项目目录里，失败时项目设置也不算保存成功，改动还留在弹窗里
-        for (const [f, c] of changedDocs) await api.saveProjectDoc(project.id, f, c)
+        for (const [f, c] of changedDocs) toastUntracked(await api.saveProjectDoc(project.id, f, c))
         // 带着当前 project.updatedAt 保存：期间别处改过（应用了推荐、角色记了教训）就 409；刷新后重试用的就是最新版本
         const saved = await api.updateProject(project.id, input, project.updatedAt)
         setProjects((ps) => ps.map((p) => (p.id === saved.id ? saved : p)))
