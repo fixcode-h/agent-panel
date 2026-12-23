@@ -116,12 +116,18 @@ export function GrantSection({ grant, task }: { grant: ToolGrant; task: GrantTas
   return (
     <div data-grant-section="" className="flex flex-col gap-1 px-3 py-2 font-sans text-caption">
       <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-subtle">
-        <GrantIcon denied={grant.denied} className="h-3 w-3" />
-        <span>{src.long(grant.label)}</span>
+        {/* 图标和说明是一块：窄的时候一起换行，图标不单独占一行 */}
+        <span className="flex min-w-0 items-start gap-1.5">
+          <GrantIcon denied={grant.denied} className="mt-0.5 h-3 w-3" />
+          <span className="min-w-0">{src.long(grant.label)}</span>
+        </span>
         {grant.via === 'rule' && grant.label && <RuleChip>{grant.label}</RuleChip>}
         {origin && <span>{t('· {time} 你点的「本对话不再询问」', { time: fmtClock(origin.at) })}</span>}
-        <span className="flex-1" />
-        {src.revocable && <RevokeButton task={task} rule={g?.rule} label={grant.denied ? t('重新问我') : undefined} />}
+        <span className="ml-auto">
+          {src.revocable && (
+            <RevokeButton task={task} rule={g?.rule} label={grant.denied ? t('重新问我') : undefined} />
+          )}
+        </span>
       </span>
       {g?.title && (
         <span className="flex min-w-0 items-start gap-2 pl-4.5 text-subtle">

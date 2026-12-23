@@ -12,6 +12,7 @@ import { gateRule } from '../../shared/grants/kinds.ts'
 import type { Task } from '../../shared/schema.ts'
 import { AFTER_GRANT, DENIED_GATE, overrideTip } from '../../shared/hooks/override.ts'
 import { t } from '../../shared/i18n.ts'
+import { clip } from '../../shared/text.ts'
 import type { RequestCtx } from '../exec/panel-requests.ts'
 import { deniedSaid, grantGate } from '../grants/gate.ts'
 import { taskLog } from '../tasks/log.ts'
@@ -89,7 +90,8 @@ async function askAgain(ctx: RequestCtx, b: Blocked & { ask: string }, reason: s
       rule: '',
       label: '',
       purpose: 'override',
-      title: t('Agent 请求放行：{name}', { name: b.name }),
+      // 标题写明是哪一个：点完以后对话里只留「你允许了 + 标题」一行，子对话行上也只看得到标题
+      title: t('Agent 请求放行你拒绝过的：{what}', { what: clip(b.target, 120, { oneLine: true }) }),
       detail: [
         t('被拦下的操作：\n{target}', { target: b.target.slice(0, 2000) }),
         b.reason,
