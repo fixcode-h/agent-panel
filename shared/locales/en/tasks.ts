@@ -1097,7 +1097,7 @@ export const EN_TASKS: Record<string, string> = {
   '面板 {v}（不计入）': 'Panel {v} (not included)',
   '进程 {v}': 'Processes {v}',
   会话内存随时间的变化: 'Chat memory over time',
-  '还没有内存采样，30 秒后开始记录': 'No memory samples yet; recording starts in 30 seconds',
+  '还没有内存采样，{s} 秒后开始记录': 'No memory samples yet; recording starts in {s} seconds',
   '每 {s} 秒采样一次': 'Sampled every {s} seconds',
   左右拖动查看更早: 'Drag left or right to see earlier samples',
   // 会话内存的 AI 分析与进程归属

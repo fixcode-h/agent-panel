@@ -9,7 +9,8 @@ const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-memory-'))
 process.env.AGENT_PANEL_DATA = dir
 
 const { Hono } = await import('hono')
-const { memorySampler, childMemory } = await import('./memory.ts')
+const { memorySource } = await import('./memory.ts')
+const { HISTORY_FILE, PANEL_BOOT, memoryHistory, startMemorySampler, summarize } = await import('./exec/proc-stats.ts')
 const { dataApi, readBackupFiles } = await import('./data.ts')
 const { MemoryUsage, DataUsage, DATA_KINDS } = await import('../shared/data.ts')
 
@@ -20,6 +21,7 @@ const SAMPLE = {
   heapUsed: 64e6,
   external: 4e6,
   arrayBuffers: 2e6,
+  boot: 1,
   running: 1,
   child: 300e6,
 }
@@ -31,36 +33,54 @@ const snapshot = MemoryUsage.parse({
   child: { processes: 1, bytes: 300e6 },
   scale: { tasks: 2, chats: 1, projects: 1, running: 1 },
 })
-const fake = {
-  start: () => {},
-  stop: () => {},
-  sample: async () => SAMPLE,
-  snapshot: async () => snapshot,
-}
+const fake = { snapshot: async () => snapshot }
 const app = () => new Hono().route('/data', dataApi({ running: () => 0, memory: fake }))
 
-test('采样器按间隔真的采多次：每个点的时间和数值都是新的快照', async () => {
-  const sampler = memorySampler(
-    { running: () => 1, scale: async () => ({ tasks: 3, chats: 1, projects: 1 }) },
-    { intervalMs: async () => 30 },
-  )
-  sampler.start()
-  await new Promise((r) => setTimeout(r, 140))
+const scale = async () => ({ tasks: 3, chats: 1, projects: 1 })
+const waitFor = async (ok: () => boolean) => {
+  for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 10))
+}
+
+test('全面板一份采样：设置页和对话进程面板对同一批进程的数字一致，旧格式的历史不碍事', async () => {
+  // 旧版本落的盘：没有面板自己的堆、external，设置页跳过它，对话的曲线照样能读
+  mkdirSync(path.dirname(HISTORY_FILE), { recursive: true })
+  const old = { t: Date.now() - 60_000, server: 1, roots: [{ root: 'r', rss: 7, pids: 1 }], unavailable: false }
+  writeFileSync(HISTORY_FILE, JSON.stringify({ samples: [old] }))
+  // 一个 CLI 外壳（2 MB）加它起的 MCP 服务（200 MB），再有一个没有归属的 CLI；frpc 这类外部进程不算
+  const cli = (pid: number, extra = {}) => ({ pid, argv: '', cwd: '', startedAt: 1, panelPid: process.pid, ...extra })
+  const node = (pid: number, ppid: number, rss: number) => [pid, { pid, ppid, rss, argv: '', startedAt: null }] as const
+  const sampler = startMemorySampler({
+    intervalMs: async () => 30,
+    running: () => 1,
+    entries: () => [
+      cli(10, { owner: { taskId: 't', rootTaskId: 't', title: '' } }),
+      cli(20),
+      cli(30, { extra: { tag: 'frpc', source: 'frp', title: '' } }),
+    ],
+    snapshot: async () => new Map([node(10, 1, 2e6), node(11, 10, 200e6), node(20, 1, 5e6), node(30, 1, 90e6)]),
+  })
+  const source = memorySource({ running: () => 1, scale })
+  await waitFor(() => memoryHistory().length >= 3)
   sampler.stop()
-  const u = await sampler.snapshot()
-  assert.ok(u.samples.length >= 2, `只采到 ${u.samples.length} 个点，定时器没在跑`)
-  assert.equal(new Set(u.samples.map((s) => s.at)).size, u.samples.length, '每个点的时间都不一样')
-  assert.equal(u.memory.at, u.samples[u.samples.length - 1].at, '最新值就是序列的最后一个')
-  assert.ok(u.memory.rss > 0, 'RSS 是真实读取的，不会是 0')
+  const u = MemoryUsage.parse(await source.snapshot())
+  const task = summarize(memoryHistory(), ['t'])
+  assert.equal(task.at(-1)!.cli, 202e6, '进程面板：外壳 + MCP 服务')
+  assert.deepEqual(u.child, { processes: 3, bytes: 207e6 }, '设置页：同一批进程，再加没有归属的那个 CLI')
+  assert.equal(task[0].t, old.t, '旧格式的点还在对话曲线里')
+  assert.ok(u.samples.length >= 2 && u.samples.every((s) => s.rss > 1), '设置页跳过旧格式的点，只有新采的')
   assert.equal(u.memory.running, 1, '采样时带上正在执行的任务数')
+  assert.ok(u.memory.heapUsed > 0 && u.memory.boot === PANEL_BOOT)
   assert.equal(u.scale.tasks, 3)
   assert.equal(u.sampling.intervalMs, 30_000, '没改设置时是默认 30 秒')
-  // 结构由 zod 校验，字段少一个会炸
-  MemoryUsage.parse(u)
 })
 
-test('没有子进程时子进程内存是 0（真的没有），不是读不到', async () => {
-  assert.equal(await childMemory([]), 0)
+test('历史里只有重启前的点：现采一个，不把重启前的数字当成现在的', async () => {
+  const self = { heapTotal: 1, heapUsed: 1, external: 1, arrayBuffers: 1, running: 9, boot: 1 }
+  const before = { t: Date.now() - 60_000, server: 5, roots: [], unavailable: false, self, cli: { rss: 0, pids: 0 } }
+  const u = await memorySource({ running: () => 0, scale, history: () => [before] }).snapshot()
+  assert.equal(u.samples.length, 2)
+  assert.equal(u.samples[0].rss, 5, '重启前的点留在曲线里')
+  assert.ok(u.memory.rss > 5 && u.memory.running === 0)
 })
 
 test('内存曲线接口只返回采样这块，不遍历数据目录', async () => {

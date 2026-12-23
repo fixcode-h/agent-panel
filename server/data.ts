@@ -11,7 +11,7 @@ import { MAX_BACKUP_CHARS, exportTooBig, isTooLong, tooBigText } from './backup/
 import { ImportError, importFiles, importRecords, importsSeen } from './backup/import.ts'
 import { getSettings } from './settings.ts'
 import { MIN_DATA_VERSION, runMigrations } from './migrations/index.ts'
-import type { MemorySampler } from './memory.ts'
+import type { MemorySource } from './memory.ts'
 import { revealDir } from './open.ts'
 import { logDir, logFile } from './log.ts'
 import { closeAll } from './file-index/registry.ts'
@@ -120,7 +120,7 @@ function allowed(rel: string, kinds: DataKind[]) {
   return kinds.some((k) => PATHS[k].some((p) => norm === p || norm.startsWith(p + '/')))
 }
 
-export function dataApi(deps: { running: () => number; memory: MemorySampler; maxBackupChars?: number }) {
+export function dataApi(deps: { running: () => number; memory: MemorySource; maxBackupChars?: number }) {
   const routes = new Hono()
   const running = () => (deps.running() ? t('有任务正在执行，等它们结束后再操作') : '')
   /** 正在导入：换目录的过程中不能再来一次导入或清理 */

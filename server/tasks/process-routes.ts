@@ -10,14 +10,14 @@ import { childEnv, isProcessAlive, killTree } from '../exec/process.ts'
 import { trackedClis, untrackCliProcess } from '../exec/orphans.ts'
 import {
   HISTORY_CAPACITY,
-  SAMPLE_INTERVAL_MS,
   buildSuggestPrompt,
   cleanableClis,
-  snapshotSince,
-  loadHistory,
+  memoryHistory,
   processSnapshot,
+  snapshotSince,
   summarize,
 } from '../exec/proc-stats.ts'
+import { sampleIntervalMs } from '../memory.ts'
 import { extractJson } from '../../shared/assist.ts'
 import { invokeCli } from '../exec/invoke.ts'
 import { tmpdir } from 'node:os'
@@ -324,10 +324,10 @@ export function registerProcessRoutes(sc: TasksScope) {
     if (!tk) return sc.bad(c, t('任务不存在'), 404)
     const from = Number(c.req.query('from') ?? '')
     const to = Number(c.req.query('to') ?? '')
-    const points = summarize(loadHistory(), await sc.subtreeIdsOf(tk), {
+    const points = summarize(memoryHistory(), await sc.subtreeIdsOf(tk), {
       from: Number.isFinite(from) && from > 0 ? from : undefined,
       to: Number.isFinite(to) && to > 0 ? to : undefined,
     })
-    return c.json({ sampledAt: Date.now(), intervalMs: SAMPLE_INTERVAL_MS, capacity: HISTORY_CAPACITY, points })
+    return c.json({ sampledAt: Date.now(), intervalMs: await sampleIntervalMs(), capacity: HISTORY_CAPACITY, points })
   })
 }
