@@ -201,6 +201,7 @@ test('门禁放行卡勾着拒绝：理由换个说法也不再弹，用户再�
   answerRequest(ctx.task, ctx.task.requests[0].id, NEVER, ctx.newId)
   assert.equal((await first).ok, false)
   assert.match(ctx.task.messages.at(-1)!.text, /你下次发话之前/, '对话里写的范围和实际管到的一致')
+  assert.match(ctx.task.grants.rules[0].label!, /src\/a\.ts$/, '同一个门禁拒绝过几个操作时，「放行规则」里分得清')
   block()
   const again = await overrideRequest(ctx, { gate: 'read-only-guard', reason: '用户确实要改' })
   assert.match(again.info, /没有再弹卡/)

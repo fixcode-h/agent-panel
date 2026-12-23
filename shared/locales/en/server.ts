@@ -479,7 +479,6 @@ export const EN_SERVER: Record<string, string> = {
   '你追问了「{title}」：{answer}': 'You asked about "{title}": {answer}',
   '「{title}」完成了，看一下结果再继续': '"{title}" is done. Check the result before continuing',
   推送到远端并合并主干: 'Push to remote and merge into the main branch',
-  'Agent 请求放行：{name}': 'Agent asks you to override: {name}',
   '被拦下的操作：\n{target}': 'Blocked operation:\n{target}',
   '门禁的原因：{reason}': 'Why it was blocked: {reason}',
   'Agent 说你要求的：{reason}': 'What the agent says you asked for: {reason}',
