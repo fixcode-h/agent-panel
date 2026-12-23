@@ -21,6 +21,7 @@ const { tasksApi } = await import('./index.ts')
 const { createQuotaResume } = await import('./quota-resume.ts')
 const { historyRoutes } = await import('./routes/actions/history.ts')
 const { revertRoutes } = await import('./routes/actions/revert.ts')
+const { sendRoute } = await import('./routes/conversation/send.ts')
 const { newTask } = await import('../../shared/task.ts')
 const { TaskData, TaskMessage } = await import('../../shared/schema.ts')
 const { Settings } = await import('../../shared/settings-schema.ts')
@@ -104,6 +105,8 @@ const closing = await conv('revert-closing', (repo) => ({
   changes: [{ path: 'a.txt', add: 1, del: 1 }],
 }))
 await conv('model-edit')
+// 上次没收好：记录还写着执行中，其实没在跑。读出来是一份纠正过状态的拷贝（read.ts 的 idleTask）
+await conv('bug-orphan', () => ({ status: 'running' }))
 await conv('solve-parent')
 await conv('solve-kid', () => ({ projectId: 'solve-parent', parentTaskId: 'solve-parent' }))
 await seed.flushAll()
@@ -220,6 +223,45 @@ test('换模型、读角色的时候改了名、置顶、又说了话：都在�
   assert.equal(tk.title, '用户改的名字')
   assert.equal(tk.pinned, true)
   assert.ok(ids(tk).includes('u2'))
+})
+
+test('发 /bug、读角色的时候改了名、置顶、记进新消息：标成了 Bug，这些都在', async () => {
+  const live = new Map()
+  const routes = sendRoute({
+    store: seed,
+    live,
+    deps: {
+      agents: {
+        list: async () => {
+          await door.pass()
+          return []
+        },
+      },
+    },
+    settleAskFromChild: async () => {},
+    convWatch: { userNote: () => '' },
+    runningConv: () => undefined,
+    followUp: async (id: string) => (await seed.get(id))!,
+    bad: (c: Context, error: string, status = 400) => c.json({ error }, status as 400),
+  } as never)
+  const r = await between(
+    () =>
+      routes.request('/bug-orphan/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: '/bug 一点就崩' }),
+      }),
+    async () => {
+      await seed.edit('bug-orphan', { title: '用户改的名字' })
+      await seed.edit('bug-orphan', (x) => ({ pinned: true, messages: [...x.messages, msg('u2', 'user')] }))
+    },
+  )
+  assert.equal(r.status, 200, await r.clone().text())
+  const tk = (await seed.get('bug-orphan'))!
+  assert.equal(tk.bug?.kind, 'report')
+  assert.equal(tk.title, '用户改的名字')
+  assert.equal(tk.pinned, true)
+  assert.deepEqual(ids(tk), ['u1', 'a1', 'u2'])
 })
 
 test('点「解决」、上报父对话的时候用户又交代了一句：正在跑的这一轮不会又标成已完成', async () => {

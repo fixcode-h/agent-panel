@@ -84,10 +84,10 @@ export function sendRoute(s: TasksScope): Hono {
             : t('对话正在回复，等这一轮结束或先停止，再发 /bug'),
           409,
         )
-      // 在跑的以内存里那份为准（s.current 拿到的就是它），落盘也落它，不拿旧的盖新的
+      // cur 可能是纠正过状态的一份拷贝（currentTask），取出来以后又等过角色：存盘只提交这个标记，
+      // 等的时候改的名、说的话不盖掉。cur 上也标，下面几步还要看它
+      await s.store.edit(id, (tk) => ({ bug: { ...tk.bug, kind: 'report' } }))
       cur.bug = { ...cur.bug, kind: 'report' }
-      if (live && live.task !== cur) live.task.bug = { ...live.task.bug, kind: 'report' }
-      await s.store.update(id, live?.task ?? cur)
       taskLog(id, '面板命令', { cmd: '/bug', mark: 'bug' })
     }
     // 用户直接进子对话回复，就当作回答了它挂在父对话里的提问（不打断这次发送）；别的对话发来的不算用户的回答

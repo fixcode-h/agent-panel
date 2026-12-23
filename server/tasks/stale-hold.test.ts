@@ -19,6 +19,9 @@ const { createSlots } = await import('./slot.ts')
 const { createChildMessages } = await import('./child-messages.ts')
 const { parentRequestBuild } = await import('./merge/build.ts')
 const { createFlowRuns } = await import('./flow-runs.ts')
+const { createTestRuns } = await import('./test-runs.ts')
+const { childMerged } = await import('./merge/after-merge.ts')
+const { steers } = await import('../exec/steering.ts')
 const { FlowRun } = await import('../../shared/tasks/flow-schema.ts')
 const { TaskData, TaskMessage } = await import('../../shared/schema.ts')
 const { setLang } = await import('../../shared/i18n.ts')
@@ -104,6 +107,58 @@ test('父对话申请编译的时候给子对话改了名：编译记录记上�
   assert.equal(now.child?.buildAsk?.state, 'building')
   assert.equal(now.title, '用户改的名字')
   assert.equal(now.pinned, true)
+})
+
+test('子对话合回了、把结果交给它的时候它卡住的那一轮被放弃：合回标记照样记上，接着收口', async () => {
+  const r = rig()
+  const parent = await r.mk()
+  const kid = await r.mk({
+    parentTaskId: parent.id,
+    child: { wrapRequest: { state: 'merging', at, note: '', info: '' } } as never,
+  })
+  const { value: entry } = r.reserve(await r.get(kid.id))
+  Object.assign(entry.task, { status: 'running', working: true })
+  // 插话要等 CLI 收下：等的时候面板放弃了这一轮，话也没收下
+  const steer = async () => (await r.abandon(entry), false)
+  steers.set(kid.id, new Set([{ step: '', agentId: '', steer, accepted: () => {} }]))
+  const advanced: string[] = []
+  const sc = {
+    store: r.store,
+    live: r.live,
+    releaseAfter: async () => {},
+    advanceChildTo: async (id: string) => (advanced.push(id), { holds: [], info: '' }),
+  } as unknown as TasksScope
+  await childMerged({ sc } as never, kid.id, '已合回原分支', { quiet: true })
+  steers.delete(kid.id)
+  const now = await r.get(kid.id)
+  assert.ok(now.mergedAt, '记成合回了')
+  assert.equal(now.child?.wrapRequest, undefined)
+  assert.ok(now.messages.some((m) => m.text === '已合回原分支'))
+  assert.deepEqual(advanced, [kid.id], '那一轮已经没了：现在就收口，不等它结束')
+})
+
+test('合回之后要等父对话跑测试，读项目设置的时候子对话那一轮被放弃：照样记成在等测试', async () => {
+  const r = rig()
+  const parent = await r.mk()
+  const kid = await r.mk({
+    parentTaskId: parent.id,
+    child: { wrapRequest: { state: 'merging', at, note: '', info: '' } } as never,
+  })
+  const { value: entry } = r.reserve(await r.get(kid.id))
+  await r.abandon(entry)
+  const queued: string[] = []
+  const runs = createTestRuns({
+    store: r.store,
+    live: r.live,
+    deps: { projects: { get: async () => null } },
+    background: { start: (x: { name: string }) => (queued.push(x.name), { ok: true, id: 'job-1' }) },
+    taskDir: async () => '/tmp',
+  } as unknown as TasksScope)
+  const step = { id: 's1', name: '全量单测', command: 'npm test', cwd: '', timeoutSec: 0, env: [] }
+  await runs.startParentTests(entry.task, [step as never])
+  assert.equal((await r.get(kid.id)).child?.wrapRequest?.state, 'testing')
+  await new Promise((done) => setTimeout(done, 20))
+  assert.equal(queued.length, 1)
 })
 
 test('永久删除以后，卡住的那一轮才被放弃、又有人占执行位：不会又读得出来', async () => {

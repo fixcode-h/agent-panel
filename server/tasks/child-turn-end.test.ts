@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import type { Task } from '../../shared/schema.ts'
+import { fakeEdit } from './store-test-kit.ts'
 
 const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-turn-end-'))
 process.env.AGENT_PANEL_DATA = path.join(dir, 'data')
@@ -46,6 +47,7 @@ function rig(more: object) {
     store: {
       get: async (id: string) => (id === 'kid' ? task : null),
       update: async () => {},
+      edit: fakeEdit((id) => (id === 'kid' ? task : null)),
       list: async () => [task],
     },
     deps: { projects: { get: async () => ({ id: 'p1', name: '项目', path: repo }) } },

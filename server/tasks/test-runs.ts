@@ -144,15 +144,18 @@ export function createTestRuns(sc: TasksScope) {
    * 不调用 childMerged：那一步会把计划里的收尾标完成、清掉 wrapRequest、收口删分支——
    * 父对话测试没通过之前，这些都不能做
    */
-  async function startParentTests(tk: Task, steps: TestStep[]) {
-    if (!tk.parentTaskId || !tk.child?.wrapRequest) return
-    setChild(tk, { wrapRequest: { ...tk.child?.wrapRequest, state: 'testing', info: '' } })
-    markWrapUp(tk, 'merge', 'waiting', `已合回，等父对话跑测试：${steps.map((s) => s.name).join('、')}`)
-    tk.updatedAt = new Date().toISOString()
-    const entry = sc.live.get(tk.id)
+  async function startParentTests(child: Task, steps: TestStep[]) {
+    // 调用方取出它以后合过分支、读过项目，那一轮可能已经被放弃、换了一份：按 id 记在现在的那份上
+    const saving = sc.store.edit(child.id, (tk) => {
+      if (!tk.parentTaskId || !tk.child?.wrapRequest) return null
+      setChild(tk, { wrapRequest: { ...tk.child.wrapRequest, state: 'testing', info: '' } })
+      markWrapUp(tk, 'merge', 'waiting', `已合回，等父对话跑测试：${steps.map((s) => s.name).join('、')}`)
+      return { child: tk.child, plans: tk.plans }
+    })
+    const entry = sc.live.get(child.id)
     if (entry) entry.rev++
-    await sc.store.update(tk.id, tk)
-    parentTests.enqueue({ parentId: tk.parentTaskId, childId: tk.id, childTitle: tk.title, steps })
+    const tk = await saving
+    if (tk) parentTests.enqueue({ parentId: tk.parentTaskId, childId: tk.id, childTitle: tk.title, steps })
   }
 
   /**

@@ -23,8 +23,6 @@ export async function childMerged(
 ): Promise<{ holds: ChildHold[]; info: string } | undefined> {
   const { sc } = ctx
   const entry = sc.live.get(childId)
-  const tk = entry?.task ?? (await sc.store.get(childId))
-  if (!tk) return undefined
   const msg: TaskMessage = {
     id: randomUUID(),
     role: 'system',
@@ -37,25 +35,28 @@ export async function childMerged(
     at: new Date().toISOString(),
   }
   const steered = entry?.task.working ? await steerTask(entry.task, text, msg).catch(() => false) : false
-  if (!steered) tk.messages.push(msg)
-  // 计划最后一步的收尾（合回、验收）由面板标完成：计划做完才走得到完成那一步
-  markChildWrapUp(tk, 'done', isolated(tk) ? '已合回父对话所在的分支' : '父对话已验收')
-  // 收尾请求办完了：合进去之后它就不再是「待收尾」。
-  // 写 undefined 不用 delete：store.update 是把传入的字段盖到旧记录上，删掉的键盖不掉旧值
-  // accepted：现在收不了口的（还在一轮里、后台命令没跑完），之后一轮结束时凭它接着收（turn-end.ts）。
-  // 独立分支看分支合没合回就知道，共用目录没有别的地方记着「已经验收过」
-  setChild(tk, { wrapRequest: undefined, accepted: true })
-  tk.updatedAt = new Date().toISOString()
-  // 排在它后面的子对话按这个时间判断能不能开始（shared/children/after.ts）
-  tk.mergedAt = tk.updatedAt
-  if (entry) entry.rev++
-  await sc.store.update(tk.id, tk)
+  // 交给它要等 CLI 收下，等的时候卡住的那一轮可能被放弃、换了一份：记在现在的那份上，不然合回了却没标记
+  const saving = sc.store.edit(childId, (tk) => {
+    // 计划最后一步的收尾（合回、验收）由面板标完成：计划做完才走得到完成那一步
+    markChildWrapUp(tk, 'done', isolated(tk) ? '已合回父对话所在的分支' : '父对话已验收')
+    // 收尾请求办完了：合进去之后它就不再是「待收尾」（要清掉的写 undefined，不用 delete）。
+    // accepted：现在收不了口的（还在一轮里、后台命令没跑完），之后一轮结束时凭它接着收（turn-end.ts）。
+    // 独立分支看分支合没合回就知道，共用目录没有别的地方记着「已经验收过」
+    setChild(tk, { wrapRequest: undefined, accepted: true })
+    if (!steered) tk.messages.push(msg)
+    // mergedAt：排在它后面的子对话按这个时间判断能不能开始（shared/children/after.ts）
+    return { plans: tk.plans, child: tk.child, messages: tk.messages, mergedAt: new Date().toISOString() }
+  })
+  const now = sc.live.get(childId)
+  if (now) now.rev++
+  const tk = await saving
+  if (!tk) return undefined
   // 父对话的分支现在已经带着它的提交：排在它后面的子对话可以开始了，独立分支从这里开
   if (tk.parentTaskId)
     void sc
       .releaseAfter(tk.parentTaskId)
       .catch((e) => log.warn('task', '启动排在后面的子对话失败', { task: tk.id, error: (e as Error).message }))
-  if (entry?.task.working) return undefined
+  if (sc.live.get(childId)?.task.working) return undefined
   return sc.advanceChildTo(childId, opts)
 }
 
