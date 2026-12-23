@@ -48,8 +48,11 @@ test('停下时挂着的等待随这一轮结束', () => {
     steps: [],
     usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 50 },
     turns: [],
+    sessionCli: 'claude',
   }
   const turn = beginTurn(task, 't1', '再加一个按钮\n细节……', 'a1', ms(5))
+  // 这一轮换了 CLI：会话跑起来才知道，结束时记下实际用的
+  task.sessionCli = 'pi'
   assert.equal(turn.title, '再加一个按钮')
   task.usage = { inputTokens: 400, outputTokens: 30, cacheReadTokens: 290 }
   // 执行中的一轮按现在的累计减去开始时的
@@ -66,6 +69,7 @@ test('停下时挂着的等待随这一轮结束', () => {
   assert.equal(turn.status, 'stopped')
   assert.equal(turn.inputTokens, 300)
   assert.equal(turn.waitMs, 4000)
+  assert.equal(turn.cli, 'pi')
 })
 
 test('答完等下一句的时间不算执行，单独累加，不混进「等你确认/提问」', () => {

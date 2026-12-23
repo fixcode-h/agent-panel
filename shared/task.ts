@@ -308,6 +308,7 @@ export function endRun(
 type TurnHost = Timed & {
   usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number }
   turns: TaskTurn[]
+  sessionCli?: string
   messages?: { role: string; at?: string; tools?: { output?: string }[] }[]
 }
 
@@ -367,6 +368,8 @@ export function endTurn(
   const end = turnEndOf(status, reason)
   Object.assign(turn, turnStats(task, turn, now), { status, endedAt: new Date(now).toISOString() }, end ? { end } : {})
   if (turn.sources) turn.sources.tools = toolChars(task, turn)
+  // 会话是哪个 CLI 的，跑起来以后才定（见 Task.sessionCli），所以结束时记，不在 beginTurn 记
+  if (task.sessionCli) turn.cli = task.sessionCli
 }
 
 /**

@@ -1,6 +1,7 @@
 import { t } from './i18n.ts'
 import { pad2, ymd } from './datetime.ts'
 import type { Task } from './schema.ts'
+import { programName } from './shell/parse.ts'
 
 /**
  * 用量统计：把每个任务各轮执行（`Task.turns`）的 token 按本地时间归到天 / 周 / 月，聚合成表格。
@@ -23,15 +24,16 @@ export const USAGE_GRAINS = [
 export type UsageGrain = (typeof USAGE_GRAINS)[number]['id']
 
 /**
- * 分组方式：按时间（天 / 周 / 月）/ 按项目 / 按对话。
- * 三种分组用同一个时间窗口和同一份样本，token 与费用的合计一致；只有桶的 key 不同。
- * 「按时间」里再按粒度切；另外两种不看粒度，按整段窗口汇总（页面固定取近一年）。
+ * 分组方式：按时间（天 / 周 / 月）/ 按项目 / 按对话 / 按角色 / 按 CLI。
+ * 几种分组用同一个时间窗口和同一份样本，token 与费用的合计一致；只有桶的 key 不同。
+ * 「按时间」里再按粒度切；其余几种不看粒度，按整段窗口汇总（页面上选近 60 天或近一年，见 USAGE_RANGES）。
  */
 export const USAGE_GROUPS = [
   { id: 'time', label: t('按时间') },
   { id: 'project', label: t('按项目') },
   { id: 'task', label: t('按对话') },
   { id: 'role', label: t('按角色') },
+  { id: 'cli', label: t('按 CLI') },
 ] as const
 export type UsageGroup = (typeof USAGE_GROUPS)[number]['id']
 
@@ -45,6 +47,12 @@ export function usageCount(grain: UsageGrain) {
  * 三个视图都用这一份按天数据：切粒度不用重新请求，合计按天相加（口径和接口给的合计一致）。
  */
 export const USAGE_LOOKBACK_DAYS = 366
+
+/** 分组视图能选的时间范围（天）。默认近一年；近 60 天看的是「最近还在不在用」某个 CLI、某个角色 */
+export const USAGE_RANGES = [
+  { days: 60, label: t('近 60 天') },
+  { days: USAGE_LOOKBACK_DAYS, label: t('近一年') },
+] as const
 
 /** 一次查询：哪个粒度、看多少个桶（含当前这个桶，往前数）、按什么分组；参数来自 URL，认不出来时用默认值 */
 export const UsageQuery = {
@@ -65,6 +73,10 @@ export type UsageSample = {
   title?: string
   /** 这一轮用的角色（按角色分组用）；轮次没记时取对话的角色，都没有是空串（直接选 Agent 的聊天） */
   agentId?: string
+  /** 这一轮用的 CLI（按 CLI 分组用）；查不出来是空串 */
+  cli?: string
+  /** 这一条是流程节点或子任务，不是一轮对话：只在按 CLI 分组时给，数次数用，token 都是 0（见 stepSamples） */
+  step?: boolean
   /** 这一轮的开始时间（ISO），按它的本地日期归桶 */
   at: string
   inputTokens: number
@@ -120,7 +132,7 @@ export const DEEPSEEK_PEAK_WINDOW: PeakWindow = {
 
 /** 一个桶（一天 / 一周 / 一个月；分组时是一个项目 / 一条对话） */
 export type UsageBucket = TokenTotals & {
-  /** 桶的标识：时间和周是桶第一天的日期 2026-10-20，月是 2026-10；分组时是项目 id / 对话 id / 角色 id */
+  /** 桶的标识：时间和周是桶第一天的日期 2026-10-20，月是 2026-10；分组时是项目 id / 对话 id / 角色 id / CLI id */
   key: string
   /** 桶的第一天（本地时间的零点，ISO）；前端用它格式化标签。分组时为空串（没有时间含义） */
   start: string
@@ -131,6 +143,8 @@ export type UsageBucket = TokenTotals & {
   turns: number
   /** 这一桶里有几轮不同的任务 */
   tasks: number
+  /** 这一桶里跑了几个流程节点和子任务；只有按 CLI 分组时有 */
+  steps?: number
   /** 落在高峰时段的那部分，已经包含在上面四项里，不另外相加 */
   peak: TokenTotals
   /** 落在空闲（优惠）时段的那部分，已经包含在上面四项里，不另外相加 */
@@ -141,7 +155,7 @@ export type UsageTotal = Omit<UsageBucket, 'key' | 'start'>
 
 export type UsageReport = {
   grain: UsageGrain
-  /** 按什么分组：time / project / task */
+  /** 按什么分组：time / project / task / role / cli */
   groupBy: UsageGroup
   /** 统计范围的第一天（含）和最后一天的次日（不含），本地时间 */
   from: string
@@ -268,10 +282,11 @@ export function usageLabel(bucket: Pick<UsageBucket, 'start'>, grain: UsageGrain
 /**
  * 一个任务拆成按时间归桶的样本：每轮一条。
  * 旧任务没有 turns 时返回空（对不上时间，整条不计入）；轮次里 token 为 0 的照样算一轮。
- * projectId / title 只有分组时才用，取不到时按空值处理（旧数据、测试里的精简任务）。
+ * projectId / title / cli 只有分组时才用，取不到时按空值处理（旧数据、测试里的精简任务）。
  */
 export function usageSamples(
-  task: Pick<Task, 'id' | 'turns' | 'usage'> & Partial<Pick<Task, 'projectId' | 'title' | 'agentId'>>,
+  task: Pick<Task, 'id' | 'turns' | 'usage'> &
+    Partial<Pick<Task, 'projectId' | 'title' | 'agentId' | 'cli' | 'sessionCli'>>,
 ): UsageSample[] {
   const turns = (task.turns ?? []).filter((x) => x.startedAt && !Number.isNaN(Date.parse(x.startedAt)))
   if (!turns.length) return []
@@ -281,6 +296,8 @@ export function usageSamples(
   const parts = whole > 0 ? weights.map((w) => w / whole) : weights.map(() => 0)
   let spentCost = 0
   let spentWrite = 0
+  // 以前的轮次没记 CLI：按对话实际用过的那个算，再没有才看对话上选的
+  const cli = task.sessionCli || task.cli || ''
   return turns.map((x, i) => {
     const last = i === turns.length - 1
     // 最后一份取余数：分摊下来加起来正好是任务累计，不会多出或漏掉零头
@@ -299,6 +316,7 @@ export function usageSamples(
       projectId: task.projectId ?? '',
       title: task.title?.trim() || '',
       agentId: x.agentId || task.agentId || '',
+      cli: x.cli || cli,
       at: x.startedAt,
       inputTokens: num(x.inputTokens),
       outputTokens: num(x.outputTokens),
@@ -307,6 +325,28 @@ export function usageSamples(
       costUsd: cost,
     }
   })
+}
+
+/** 有哪些 CLI、各自的可执行文件名：由服务端传进来，这个模块不引 CLI 定义（引它的脚本不经打包直接跑，读不了那边的 JSON） */
+export type UsageCli = { id: string; command: string }
+
+/**
+ * 流程节点和子任务，一个一条，只用来数「按 CLI」的次数：角色可以单独指定 CLI，
+ * 只数对话的轮次会漏掉「对话用 Claude Code、派出去的子任务用 Pi」这种用法。
+ * token 记 0：派出它的那一轮已经把它们算进去了，再加就重复。没真的启动过的不算。
+ * 节点没单独记 CLI，从启动命令认：可执行文件在设置里改成了别的名字时认不出来，归到「没有记录」
+ */
+export function stepSamples(task: Pick<Task, 'id' | 'steps'>, clis: readonly UsageCli[]): UsageSample[] {
+  return (task.steps ?? [])
+    .filter((s) => s.command?.length && !Number.isNaN(Date.parse(s.startedAt)))
+    .map((s) => ({
+      taskId: task.id,
+      cli: clis.find((c) => c.command === programName(s.command[0]))?.id ?? '',
+      step: true,
+      at: s.startedAt,
+      ...noTokens(),
+      costUsd: 0,
+    }))
 }
 
 const emptyBucket = (grain: UsageGrain, start: Date): UsageBucket => ({
@@ -372,7 +412,7 @@ export function inPeak(at: string | Date, window: PeakWindow = DEEPSEEK_PEAK_WIN
  */
 export function aggregateUsage(
   samples: UsageSample[],
-  query: { grain: UsageGrain; count: number; groupBy?: UsageGroup },
+  query: { grain: UsageGrain; count: number; groupBy?: UsageGroup; clis?: readonly UsageCli[] },
   now: Date = new Date(),
   /** 判定峰谷用的时段定义；接口固定用官方那一套 */
   peakWindow: PeakWindow = DEEPSEEK_PEAK_WINDOW,
@@ -383,8 +423,8 @@ export function aggregateUsage(
   const latest = periodStart(grain, now)
   const from = shiftPeriod(grain, latest, -(count - 1))
   const to = shiftPeriod(grain, latest, 1)
-  // 按项目 / 对话分组：同样的窗口和样本，只换桶的归属；合计与按时间分组一致
-  if (groupBy !== 'time') return aggregateGroups(samples, { grain, groupBy, from, to }, peakWindow)
+  // 按项目 / 对话 / 角色 / CLI 分组：同样的窗口和样本，只换桶的归属；合计与按时间分组一致
+  if (groupBy !== 'time') return aggregateGroups(samples, { grain, groupBy, from, to, clis: query.clis }, peakWindow)
   const buckets: UsageBucket[] = []
   const index = new Map<string, UsageBucket>()
   for (let i = 0; i < count; i++) {
@@ -425,15 +465,23 @@ export function aggregateUsage(
   }
 }
 
+/** 一条样本归到哪个桶。角色和 CLI 按轮次算：同一个对话中途换过时，各轮落在各自的桶里 */
+function groupKey(groupBy: Exclude<UsageGroup, 'time'>, s: UsageSample) {
+  if (groupBy === 'project') return s.projectId ?? ''
+  if (groupBy === 'role') return s.agentId ?? ''
+  if (groupBy === 'cli') return s.cli ?? ''
+  return s.taskId
+}
+
 /**
- * 按项目 / 对话 / 角色汇总：桶的 key 是项目 id（空串表示不属于项目）、对话 id 或角色 id（空串表示没用角色），
- * 按 token 总量从多到少排。
+ * 按项目 / 对话 / 角色 / CLI 汇总：桶的 key 是项目 id（空串表示不属于项目）、对话 id、角色 id（空串表示没用角色）
+ * 或 CLI id（空串表示没记录），按 token 总量从多到少排。
  * 窗口和按时间分组用同一段（同一个 from / to），所以四项 token、费用、轮数的合计完全一致；
- * 按项目和对话分组时同一个对话只落在一个桶里，任务数等于去重后的对话数；按角色分组时换过角色的对话会在几个桶里各算一次。
+ * 按项目和对话分组时同一个对话只落在一个桶里，任务数等于去重后的对话数；按角色、按 CLI 分组时中途换过的对话会在几个桶里各算一次。
  */
 function aggregateGroups(
   samples: UsageSample[],
-  q: { grain: UsageGrain; groupBy: Exclude<UsageGroup, 'time'>; from: Date; to: Date },
+  q: { grain: UsageGrain; groupBy: Exclude<UsageGroup, 'time'>; from: Date; to: Date; clis?: readonly UsageCli[] },
   peakWindow: PeakWindow,
 ): UsageReport {
   const fromMs = q.from.getTime()
@@ -444,8 +492,7 @@ function aggregateGroups(
   for (const s of samples) {
     const at = new Date(s.at)
     if (Number.isNaN(at.getTime()) || at.getTime() < fromMs || at.getTime() >= toMs) continue
-    // 按角色分组按轮次算：同一个对话换过角色时，各轮落在各自角色的桶里
-    const key = q.groupBy === 'project' ? (s.projectId ?? '') : q.groupBy === 'role' ? (s.agentId ?? '') : s.taskId
+    const key = groupKey(q.groupBy, s)
     if (q.groupBy === 'task' && !key) continue
     let b = index.get(key)
     if (!b) {
@@ -464,7 +511,8 @@ function aggregateGroups(
     b.cacheReadTokens += num(s.cacheReadTokens)
     b.cacheWriteTokens += num(s.cacheWriteTokens)
     b.costUsd += num(s.costUsd)
-    b.turns += 1
+    if (s.step) b.steps = (b.steps ?? 0) + 1
+    else b.turns += 1
     const tier = inPeak(at, peakWindow) ? b.peak : b.offPeak
     tier.inputTokens += num(s.inputTokens)
     tier.outputTokens += num(s.outputTokens)
@@ -475,9 +523,17 @@ function aggregateGroups(
     ids.add(s.taskId)
   }
   for (const [b, ids] of seen) b.tasks = ids.size
-  // 用量多的在前；一样多时按 key 排，两次请求的顺序稳定
+  // 没用过的 CLI 也列一行 0：看得出是真的没用，不是漏统计了
+  if (q.groupBy === 'cli')
+    for (const c of q.clis ?? [])
+      if (!index.has(c.id)) buckets.push({ ...emptyBucket(q.grain, q.from), key: c.id, start: '', steps: 0 })
+  // 用量多的在前；一样多时按次数、再按 key 排，两次请求的顺序稳定
+  const runs = (b: UsageBucket) => b.turns + (b.steps ?? 0)
   buckets.sort(
-    (a, b) => b.inputTokens + b.outputTokens - (a.inputTokens + a.outputTokens) || a.key.localeCompare(b.key),
+    (a, b) =>
+      b.inputTokens + b.outputTokens - (a.inputTokens + a.outputTokens) ||
+      runs(b) - runs(a) ||
+      a.key.localeCompare(b.key),
   )
   return {
     grain: q.grain,
@@ -513,6 +569,7 @@ export function sumBuckets(buckets: UsageBucket[]): UsageTotal {
     total.costUsd += b.costUsd
     total.turns += b.turns
     total.tasks += b.tasks
+    if (b.steps !== undefined) total.steps = (total.steps ?? 0) + b.steps
     for (const tier of ['peak', 'offPeak'] as const) {
       total[tier].inputTokens += b[tier].inputTokens
       total[tier].outputTokens += b[tier].outputTokens
@@ -526,9 +583,13 @@ export function sumBuckets(buckets: UsageBucket[]): UsageTotal {
 /** 任务列表 → 样本 → 报表，服务端一次调用就够 */
 export function usageReport(
   tasks: Task[],
-  query: { grain: UsageGrain; count: number; groupBy?: UsageGroup },
+  /** clis：按 CLI 分组时要，认节点用的是哪个、把没用过的也列出来 */
+  query: { grain: UsageGrain; count: number; groupBy?: UsageGroup; clis?: readonly UsageCli[] },
   now: Date = new Date(),
   peakWindow: PeakWindow = DEEPSEEK_PEAK_WINDOW,
 ) {
-  return aggregateUsage(tasks.flatMap(usageSamples), query, now, peakWindow)
+  const samples = tasks.flatMap(usageSamples)
+  // 节点和子任务只在按 CLI 时数：别的分组只看轮次，混进来会让轮数对不上
+  if (query.groupBy === 'cli') samples.push(...tasks.flatMap((x) => stepSamples(x, query.clis ?? [])))
+  return aggregateUsage(samples, query, now, peakWindow)
 }

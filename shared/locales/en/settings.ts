@@ -1087,6 +1087,13 @@ export const EN_SETTINGS: Record<string, string> = {
   按项目: 'By project',
   按对话: 'By conversation',
   按角色: 'By role',
+  '按 CLI': 'By CLI',
+  '近 60 天': 'Last 60 days',
+  近一年: 'Last year',
+  时间范围: 'Time range',
+  子任务和节点: 'Subtasks & steps',
+  '子任务和流程节点另外数次数，它们的 token 算在派出它们的那一轮里。以前中途换过 CLI 的对话，各轮都按最后用的那个算。':
+    'Subtasks and workflow steps are counted separately; their tokens belong to the turn that started them. In older conversations that switched CLI midway, every turn counts toward the last CLI used.',
   没用角色: 'No role',
   项目已删除: 'Project deleted',
   不属于项目: 'No project',
