@@ -21,6 +21,14 @@ import { PANEL_SUMMARY } from '../shared/mcp-catalog/panel-guides.ts'
 import { answerHook, type BridgeHook } from './hooks/bridge.ts'
 import { proxiedTools, type ProxySession } from './mcp-proxy/session.ts'
 import { serveProxied } from './mcp-proxy/serve.ts'
+import {
+  deferredEntry,
+  deferredPluginTools,
+  moreCallId,
+  servePluginTool,
+  type DeferredPluginServer,
+} from './plugins/more-tools.ts'
+import { pluginToolsText } from '../shared/plugins/deferred-tools.ts'
 
 /** 这一轮的清单里三件核心编排工具都在：Pi 桥接据此核对清单完整 */
 export const orchCore = (orch: { name: string }[]) => ORCH_CORE_TOOLS.every((n) => orch.some((x) => x.name === n))
@@ -50,6 +58,9 @@ export type Ask = (ev: AskEvent) => void
  */
 const LONG_TOOLS = ['ask_user', 'wait_user_message']
 const isLong = (name: unknown) => typeof name === 'string' && (LONG_TOOLS.includes(name) || waitsLong(name))
+/** 经 more_tools 真的调一次（不是查用法）、这一轮又有插件服务：可能是插件工具，会弹授权卡等用户，和直接调一样要带心跳 */
+const maybePlugin = (s: { plugins?: unknown[] }, p: any) =>
+  !!s.plugins?.length && p?.name === MORE_TOOLS && p.arguments?.arguments !== undefined
 
 // 模块状态：会话，跟着进程或连接一起没
 const sessions = new Map<
@@ -68,6 +79,8 @@ const sessions = new Map<
     hook?: BridgeHook
     /** 外部服务代理（ADR 0085）：代理的外部工具收在 more_tools 后面 */
     proxy?: ProxySession
+    /** 这一轮挂上的插件服务：父对话模式下收起来的工具经 more_tools 列、查、调 */
+    plugins?: DeferredPluginServer[]
     pending: Set<(r: AskReply) => void>
   }
 >()
@@ -237,6 +250,10 @@ const alwaysLoad = <T extends object>(t: T) => ({
 })
 
 async function handle(s: NonNullable<ReturnType<typeof sessions.get>>, msg: any, signal?: AbortSignal) {
+  // CLI 取消某次调用：经 more_tools 调的插件工具跟着取消（直接调时由插件自己的会话收这条通知）
+  if (msg?.method === 'notifications/cancelled')
+    for (const p of s.plugins ?? [])
+      p.cancel(moreCallId(msg.params?.requestId), String(msg.params?.reason ?? '调用被取消'))
   if (msg?.id === undefined || msg?.id === null) return undefined
   const reply = (result: unknown) => ({ jsonrpc: '2.0', id: msg.id, result })
   const orch = s.orch ? orchTools(s.orch) : []
@@ -251,7 +268,15 @@ async function handle(s: NonNullable<ReturnType<typeof sessions.get>>, msg: any,
   // 不常用的工具不直接列出，收进 more_tools（见 shared/panel-tools.ts 的 DEFERRED_TOOLS）：
   // 工具说明每个会话都要整份带着，父对话一次二十多个、上万字，大多数一轮都用不到
   // 父对话模式额外收起来的（全能对话平时用不到的管子对话工具，shared/parent-modes 的 deferTools）
-  const { listed: tools, deferred } = splitDeferred(all, s.proxy ? proxiedTools(s.proxy) : [], s.orch?.deferTools)
+  // 插件工具要去问插件，只在取清单和经 more_tools 调时才取
+  const wantsPlugins = msg.method === 'tools/list' || msg.params?.name === MORE_TOOLS
+  const plugin = wantsPlugins ? await deferredPluginTools(s.plugins) : []
+  const { listed: tools, deferred } = splitDeferred(
+    all,
+    s.proxy ? proxiedTools(s.proxy) : [],
+    s.orch?.deferTools,
+    pluginToolsText(plugin),
+  )
   const call = async (name: string, args: any): Promise<unknown> => {
     if (name === TOOL.name && s.ask) return callAsk(s, args)
     if (name === NOTES_TOOL.name && s.notes) return callNotes(s)
@@ -284,9 +309,10 @@ async function handle(s: NonNullable<ReturnType<typeof sessions.get>>, msg: any,
       return reply({})
     case 'tools/list':
       // 会话栏的上下文细分按这份算 MCP 工具占了多少（见 shared/context-breakdown.ts）
-      s.onTools?.(tools.map(toolChars), deferred.map(toolChars))
+      s.onTools?.(tools.map(toolChars), [...deferred, ...plugin.map(deferredEntry)].map(toolChars))
       // 设置 →「MCP」的总览显示上一次真实对话挂上了几个（只有对话才带调用者）
-      if (s.app) noteMounted(s.app.taskId, 'agent-panel', tools.length + deferred.length - (deferred.length ? 1 : 0))
+      if (s.app)
+        noteMounted(s.app.taskId, 'agent-panel', tools.filter((x) => x.name !== MORE_TOOLS).length + deferred.length)
       return reply({ tools: tools.map(alwaysLoad) })
     case 'tools/call': {
       const name = String(msg.params?.name ?? '')
@@ -303,21 +329,19 @@ async function handle(s: NonNullable<ReturnType<typeof sessions.get>>, msg: any,
           }
         }
       }
-      // 经 more_tools 调代理的外部工具（ADR 0085）：由代理回答，不是的交回面板自己的 more_tools
-      const px =
-        name === MORE_TOOLS
-          ? serveProxied(
-              s.proxy,
-              deferred.map((t) => t.name),
-              args,
-              signal,
-              s.orch?.noteRoute,
-            )
-          : undefined
-      if (px) return reply(await px)
-      if (name === MORE_TOOLS && deferred.length) {
-        const r = moreTools(deferred, args)
-        return reply('call' in r ? await safe(r.call, r.args) : r)
+      if (name === MORE_TOOLS) {
+        // 经 more_tools 调收起来的插件工具、代理的外部工具（ADR 0085）：各自回答，都不是的交回面板自己的 more_tools
+        const mine = deferred.some((x) => x.name === args.name)
+        const fromPlugin = mine ? undefined : await servePluginTool(s.plugins, args, msg.id, signal)
+        if (fromPlugin) return reply(fromPlugin)
+        const plugins = [...new Set(plugin.map((x) => `${x.server}/`))]
+        const own = [...deferred.map((t) => t.name), ...plugins]
+        const px = serveProxied(s.proxy, own, args, signal, s.orch?.noteRoute)
+        if (px) return reply(await px)
+        if (own.length) {
+          const r = moreTools(deferred, args, plugins)
+          return reply('call' in r ? await safe(r.call, r.args) : r)
+        }
       }
       // 收起来的工具直接按名字调也照样执行：保活的旧进程、记住了工具名的模型都会这么调
       return reply(await safe(name, args))
@@ -342,6 +366,7 @@ export function openAskBridge(o: {
   onTools?: (listed: ToolChars[], deferred: ToolChars[]) => void
   hook?: BridgeHook
   proxy?: ProxySession
+  plugins?: DeferredPluginServer[]
 }) {
   const token = randomUUID()
   const s = { ...o, pending: new Set<(r: AskReply) => void>() }
@@ -365,7 +390,7 @@ export function askMcpApi() {
       const msgs = Array.isArray(body) ? body : [body]
       // 提问、等下一句都可能很久：HTTP 客户端（undici 的 bodyTimeout、Node 的 http 客户端）会因为长时间没有数据
       // 断开请求，所以这些用流式响应，等待期间定期写心跳，有结果后再写回去
-      if (msgs.some((m) => m?.method === 'tools/call' && isLong(m?.params?.name)))
+      if (msgs.some((m) => m?.method === 'tools/call' && (isLong(m?.params?.name) || maybePlugin(s, m?.params))))
         // CLI 断开（工具超时、进程被停）：wait_results 不再把结果算成已取走，留给下一次或节点结束时交回
         return streamWithKeepalive(c, msgs, (signal) => Promise.all(msgs.map((m) => handle(s, m, signal))))
       const out = Array.isArray(body)

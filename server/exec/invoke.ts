@@ -21,6 +21,7 @@ import { applyConfigFiles, merge, openAskBridge, type Ask } from '../ask-mcp.ts'
 import { APP_HINT } from '../app-actions/mcp.ts'
 import { claimPanelName, sweepPanelMcp } from '../panel/mcp-files.ts'
 import { proxyForRun } from '../mcp-proxy/launch.ts'
+import type { DeferredPluginServer } from '../plugins/more-tools.ts'
 import type { ActionCaller } from '../app-actions/registry.ts'
 import type { Orchestra } from '../../shared/engine/host.ts'
 import { supportedEffort } from '../models.ts'
@@ -182,8 +183,8 @@ export async function invokeCli(o: {
   waited?: () => boolean
   /** 随这一轮一起给模型看的图片（本机路径）：Codex 用 localImage，Claude Code 把图片放进消息里 */
   images?: string[]
-  /** 这一轮额外交给 CLI 的其他 MCP 服务；CLI 定义里没写怎么接 MCP 时忽略 */
-  mcp?: { name: string; url: string }[]
+  /** 这一轮额外交给 CLI 的其他 MCP 服务；CLI 定义里没写怎么接 MCP 时忽略。more：有工具收进面板的 more_tools 时经它代调 */
+  mcp?: { name: string; url: string; more?: DeferredPluginServer }[]
   /**
    * 项目「能力」里打开了的、全局 MCP 库里按项目生效的条目（server/mcp-library/run.ts）：
    * 只交给条目选了的、CLI 定义写了 mcpStore.inject 的 CLI，其余 CLI 是退回全局写入的，这里不再带
@@ -308,6 +309,7 @@ export async function invokeCli(o: {
       ...(o.onTools ? { onTools: o.onTools } : {}),
       ...(hookSpec ? { hook: { spec: hookSpec, beforeEnd: o.beforeEnd, on: o.onHook } } : {}),
       ...(proxy?.session ? { proxy: proxy.session } : {}),
+      plugins: (o.mcp ?? []).flatMap((x) => x.more ?? []),
     })
     // 钩子命令、Command Code 的 mod 从环境变量取转发地址（Pi 的扩展用 {url}/hook）
     // 写在扩展里的钩子（Pi、Command Code）按 HOOK_EVENTS_ENV 决定问哪些事件

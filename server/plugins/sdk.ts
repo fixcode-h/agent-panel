@@ -206,6 +206,13 @@ export interface McpTool {
    * 不写不限时（编译这类本来就慢的工具由插件自己判断），取消照样生效
    */
   timeoutSec?: number
+  /**
+   * 在这几种模式的父对话里不直接列出（值同 PluginRun.parentMode，协调器是 'coordinate'）：收进面板的 more_tools，
+   * 名字和 guide 里的作用照样看得到，要用时经它调用，守卫、确认卡、进度都和直接调一样。平时用不上、说明又长的工具写上，
+   * 协调器每次请求少带一大截。别的对话照旧直接列出；旧面板不认这个字段，全部直接列出。
+   * 用法说明（hint）里别叫 Agent 直接调收起来的工具：按 run.parentMode 判断该怎么说
+   */
+  deferFor?: readonly string[]
 }
 
 /** 一轮对话的信息：插件据此决定给不给工具、给哪些 */
@@ -231,6 +238,11 @@ export interface PluginRun {
    * 和面板自己的「操控软件」工具同一个条件：只想给对话挂的工具（例如视频截帧）按它判断，不要按 mode 猜
    */
   conversation?: boolean
+  /**
+   * 父对话模式：'coordinate'（协调器，只统筹不动手）、'solo'（全能，什么都自己做）。只在这一轮就是能分派子对话的父对话本身时有；
+   * 子对话、派出的子任务、工作流节点、Chat 没有。有这个字段的面板就认 McpTool.deferFor；旧面板没有
+   */
+  parentMode?: string
   /** 角色名、角色（含引入的角色）用到的技能 */
   agentName: string
   skills: string[]

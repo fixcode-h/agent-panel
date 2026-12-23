@@ -9,6 +9,7 @@ import { mcpCatalogContract as C } from '../../shared/api-contract/mcp-catalog.t
 import type { Agent } from '../../shared/schema.ts'
 import { includedAgents } from '../../shared/agents/role.ts'
 import { t } from '../../shared/i18n.ts'
+import { parentModeOf } from '../../shared/parent-modes/index.ts'
 import type { McpCatalog, McpCheckInput, McpCheckResult } from '../../shared/mcp-catalog/types.ts'
 import { mcpOverview } from '../mcp-store.ts'
 import { appCheckRow, appSource, panelCheckRow, panelSource } from './panel.ts'
@@ -56,6 +57,10 @@ export async function runCheck(input: McpCheckInput, deps: McpCatalogDeps): Prom
     // 自检按设置页选的对象给分类：派出的子任务跟着父对话，工作流节点是 workflow
     kind: kind === 'node' ? 'workflow' : kind === 'helper' ? 'parent' : kind,
     conversation: kind === 'parent' || kind === 'child' || kind === 'chat',
+    // 和真跑时一样：项目里能分派子对话的父对话才有模式（协调器收起一部分插件工具）；没选角色就是默认的协调器
+    ...(kind === 'parent' &&
+      input.projectId &&
+      (!agent || agent.canDelegate) && { parentMode: parentModeOf(agent).key }),
     agentName: agent?.name ?? '',
     skills: agent
       ? [...new Set([...agent.skills, ...includedAgents(agent, agents).flatMap((x) => x.agent.skills)])]

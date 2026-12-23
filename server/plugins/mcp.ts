@@ -8,6 +8,8 @@ import { clipPluginResult, saveToHandoff } from './mcp-clip.ts'
 import { mcpDispatch, mcpText } from './mcp-endpoint/rpc.ts'
 import { streamWithKeepalive } from './mcp-endpoint/keepalive.ts'
 import { noteMounted } from '../mcp-catalog/last-run.ts'
+import { deferredIn } from '../../shared/plugins/deferred-tools.ts'
+import type { DeferredPluginServer } from './more-tools.ts'
 
 /**
  * 插件给 Agent 的 MCP 工具（Streamable HTTP，ADR 0059）。和设计工具、原来的 Blender 工具一样：
@@ -57,6 +59,8 @@ interface Session {
   running: Map<string, AbortController>
   /** 握手时交给 CLI 的服务级说明（插件接口 8） */
   instructions?: string
+  /** 父对话模式（PluginRun.parentMode）：写了 deferFor 的工具按它收进 more_tools，不直接列出 */
+  parentMode?: string
 }
 
 const sessions = new Map<string, Session>() // 模块状态：会话，跟着进程或连接一起没
@@ -68,7 +72,11 @@ function endSession(token: string) {
   for (const c of s?.running.values() ?? []) c.abort(new Error('这一轮已经结束了'))
 }
 
-/** 开一个会话：返回给 CLI 的服务名和地址；这一轮结束时 close */
+/**
+ * 开一个会话：返回给 CLI 的服务名和地址；这一轮结束时 close。
+ * more 是给面板服务的 more_tools 用的入口：收起来的工具经它列、查、调，走的就是下面 handle 同一条路
+ * （守卫、确认卡、进度、改动记录、结果截短），和 CLI 直接调没有差别
+ */
 export function openPluginMcp(
   pluginId: string,
   server: string,
@@ -77,14 +85,27 @@ export function openPluginMcp(
   confirm?: RunConfirm,
   hooks?: PluginRunHooks,
   instructions?: string,
+  parentMode?: string,
 ) {
   const token = randomUUID()
-  sessions.set(token, { pluginId, server, taskId, tools, confirm, hooks, running: new Map(), instructions })
+  const s: Session = { pluginId, server, taskId, tools, confirm, hooks, running: new Map(), instructions, parentMode }
+  sessions.set(token, s)
   const port = Number(process.env.PORT ?? 8787)
+  const more: DeferredPluginServer = {
+    server,
+    tools: async () => (await tools()).map((tool) => ({ tool, deferred: deferredIn(tool, parentMode) })),
+    call: async (name, args, callId) => {
+      if (!sessions.has(token)) return mcpText(`插件的服务 ${server} 已经关掉了，这个工具用不了`, true)
+      const out = await handle(s, { id: callId, method: 'tools/call', params: { name, arguments: args } })
+      return out!.result as McpResult
+    },
+    cancel: (callId, reason) => s.running.get(callId)?.abort(new Error(reason)),
+  }
   return {
     name: server,
     url: `http://127.0.0.1:${port}/api/plugins/mcp/${token}`,
     close: () => endSession(token),
+    more,
   }
 }
 
@@ -176,10 +197,17 @@ const brokenCode = (e: unknown) =>
 
 /** 一条 JSON-RPC 请求；通知（没有 id）返回 undefined。协议分发和面板外的入口共用（mcp-endpoint/rpc.ts），这里只管这一轮的会话 */
 function handle(s: Session, msg: any) {
+  // 清单里不列收进 more_tools 的；直接按名字调它们照样执行（记住了名字的模型、保活的旧进程会这么调），所以只在 tools/list 时筛
+  const listing = msg?.method === 'tools/list'
+  let mounted = 0
   return mcpDispatch(msg, {
     serverInfo: { name: `agent-panel-${s.server}`, version: '1.0.0' },
     instructions: s.instructions,
-    list: s.tools,
+    list: async () => {
+      const all = await s.tools()
+      mounted = all.length
+      return listing ? all.filter((x) => !deferredIn(x, s.parentMode)) : all
+    },
     // CLI 取消某次调用（MCP 的 notifications/cancelled，用户在 CLI 里打断时会发）：那次调用的 signal 触发
     cancel: (id, reason) => s.running.get(id)?.abort(new Error(reason)),
     call: async (tool, args, callId) => {
@@ -203,8 +231,8 @@ function handle(s: Session, msg: any) {
       }
     },
   }).then((out) => {
-    // 设置 →「MCP」的总览里显示上一次真实对话挂上了几个
-    if (msg?.method === 'tools/list') noteMounted(s.taskId, s.server, ((out?.result as any)?.tools ?? []).length)
+    // 设置 →「MCP」的总览里显示上一次真实对话挂上了几个（收进 more_tools 的也算，和面板自己的服务一个算法）
+    if (listing) noteMounted(s.taskId, s.server, mounted)
     return out
   })
 }

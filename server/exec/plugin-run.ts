@@ -18,7 +18,30 @@ import { pluginConfirm } from './plugin-confirm.ts'
 import { userWordsOf } from '../../shared/review/user-words.ts'
 import { systemNote } from './recovery.ts'
 import { pluginProgress } from '../plugins/progress.ts'
+import { deferredChangeNote } from '../../shared/plugins/deferred-tools.ts'
+import { rememberPlugins } from '../../shared/prompt/delta.ts'
 import type { RealContext } from './real-context.ts'
+
+/**
+ * 这个会话里收起工具的插件服务和上次说的不一样了：续接时补一句，并记下现在的样子。
+ * 新会话不用补（用法说明本来就是现在这一版），只记；没有收起来的、以前也没记过的一个字不多、什么都不写。
+ * 这一轮没挂上的服务（插件出错、项目里关掉了）保持原来的记录：没挂上不等于又直接列出了
+ */
+export function deferredNote(
+  task: Pick<RealContext['task'], 'promptSent'>,
+  sessionKey: string,
+  resume: boolean,
+  servers: { name: string; more?: unknown }[],
+): string {
+  const before = task.promptSent?.[sessionKey]?.plugins ?? []
+  const now = [
+    ...before.filter((x) => !servers.some((s) => s.name === x)),
+    ...servers.filter((s) => s.more).map((s) => s.name),
+  ]
+  if (before.length !== now.length || now.some((x) => !before.includes(x)))
+    task.promptSent = rememberPlugins(task.promptSent, sessionKey, now)
+  return resume ? deferredChangeNote(before, now) : ''
+}
 
 export async function pluginRunTools(
   ctx: RealContext,
@@ -30,6 +53,10 @@ export async function pluginRunTools(
     agentId: string
     /** 用户直接在聊的对话（不是派出的子任务、工作流节点），见 PluginRun.conversation */
     conversation: boolean
+    /** 父对话模式：这一轮就是能分派子对话的父对话本身时才有，见 PluginRun.parentMode */
+    parentMode?: string
+    /** 会话键（Task.sessions 的键）：记这个会话知道哪些工具收起来了 */
+    sessionKey: string
     /** 这一轮的角色参数（PluginRun.params） */
     params: Record<string, unknown>
   },
@@ -49,6 +76,7 @@ export async function pluginRunTools(
       mode: task.mode,
       kind: convKind(task),
       conversation: run.conversation,
+      ...(run.parentMode && { parentMode: run.parentMode }),
       cwd: run.cwd,
       agentName: run.agent.name,
       skills: [
@@ -89,8 +117,10 @@ export async function pluginRunTools(
     })
     ctx.changed(true)
   }
+  const moved = deferredNote(task, run.sessionKey, run.resume, r.servers)
   return {
     ...r,
+    turnNote: [moved, r.turnNote].filter(Boolean).join('\n\n'),
     /** aborted：这一轮是被停掉的（插件的 onEnd 据此决定收不收口） */
     close: (aborted = false) => {
       r.close(aborted)

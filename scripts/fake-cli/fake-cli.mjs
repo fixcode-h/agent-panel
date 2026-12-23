@@ -1149,6 +1149,27 @@ function dispatchFor(text) {
   const d = input.includes('NO_DISPATCH') ? null : dispatchFor(input)
   if (d) await panelCall('dispatch', d)
 }
+/**
+ * 每一轮各个 MCP 服务直接列出了哪些工具：日志旁边放了 .tools-on 才记（子任务、工作流节点的提示词是面板拼的，没法带标记），
+ * 记进 .tools。用例据此比对「哪种对话拿到哪些工具」。只认用参数传 MCP 配置的 Claude Code
+ */
+async function noteMcpTools() {
+  const log = process.env.FAKE_CLI_LOG
+  if (kind !== 'claude' || !log || !existsSync(`${log}.tools-on`)) return
+  const servers = {}
+  let more = ''
+  for (const a of args.filter((x) => x.startsWith('{"mcpServers"')))
+    for (const [name, { url }] of Object.entries(JSON.parse(a).mcpServers)) {
+      if (!url) continue
+      const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+      const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+      const tools = (await res.json()).result?.tools ?? []
+      servers[name] = tools.map((x) => x.name)
+      more = tools.find((x) => x.name === 'more_tools')?.description ?? more
+    }
+  appendFileSync(`${log}.tools`, JSON.stringify({ input, resume: args.includes('--resume'), servers, more }) + '\n')
+}
+await noteMcpTools()
 // 操控软件的动作（ADR 0011）：任务里有 APP_DO:<一行 JSON>、面板也给了 app_do 时，像真的 Agent 那样按用户的指令调一次。
 // 只认用户这一条消息里的标记（附在后面的用法说明里也有 app_do 字样，所以要两个都在）
 const appDo = /APP_DO:(\{.*\})/.exec(input)?.[1]
