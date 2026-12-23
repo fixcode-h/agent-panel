@@ -1106,7 +1106,9 @@ await runShard('工作流条件与失败', async (api) => {
     ['截图.png'],
   )
   assert.equal(tAtt.messages[0].text, '看看这张图', '附件不写进消息正文')
-  const kAtt = calls().at(-1)
+  // 按这句话找，不取最后一次：前面的对话可能还有收尾的调用在后面到，偶尔会取错
+  const callOf = (text) => calls().findLast((c) => c.input.includes(text))
+  const kAtt = callOf('看看这张图')
   // 用户发来的图片拷进对话目录的 attachments/，交给 Agent 的是那里的绝对路径
   const convDir = path.join(dataDir, 'tasks', 'files', tAtt.id)
   const shotInConv = path.join(convDir, 'attachments', '截图.png')
@@ -1133,7 +1135,7 @@ await runShard('工作流条件与失败', async (api) => {
     attachments: [doc],
   })
   tDoc = await waitDone(tDoc.id)
-  const kDoc = calls().at(-1)
+  const kDoc = callOf('按这个改')
   const docSection = kDoc.input.slice(kDoc.input.indexOf('## 附件'))
   assert.ok(docSection.includes(`- 需求.txt：${doc.path}`), `交给 Agent 的是原来的绝对路径：${docSection}`)
   assert.ok(!docSection.includes('attachments/需求.txt'), '不给相对路径')
