@@ -71,7 +71,7 @@ export class IndexUnit {
   /** 上次整体核对用了多久：定时核对按它拉开间隔，大目录不会一次接一次地核对 */
   verifyMs?: number
   private saveTimer?: ReturnType<typeof setTimeout>
-  /** 一次接一次地写盘；删索引前要等正在写的那次收尾，不然它最后那下改名会把文件放回来 */
+  /** 一次接一次地写盘；最后一次收尾了没有（close 返回它） */
   private saving: Promise<void> = Promise.resolve()
   /** 索引要删掉（drop）：排着的、正在写的都作废 */
   private discarded = false
@@ -316,10 +316,12 @@ export class IndexUnit {
    * 关掉。正在建、正在核对的也马上停：以前只关当时开着的监听，建完又重新盯上，而注册表里已经没有它，
    * 一整棵树的监听和整张表就一直留在后台，直到重启面板。
    *
-   * 还没写盘的改动写一次。正读到一半时不写：父目录已经是新的、底下的新目录还没读到，写下去以后按目录核对看不出缺了它们；
-   * 盘上留着上次完整的那份，下次读回来核对就补上。discard：索引要删掉，什么都不写
+   * 还没写盘的改动写一次。正读到一半时不写：底下的新目录还没读到、Git 忽略的还没去掉；
+   * 盘上留着上次完整的那份，下次读回来核对就补上。discard：索引要删掉，什么都不写。
+   *
+   * 返回手上的写盘收尾了的时候：要删盘上文件的等它，不然它的临时文件、最后那下改名会和删除撞上
    */
-  close(discard = false) {
+  close(discard = false): Promise<void> {
     const unsaved = !!this.saveTimer && !this.syncing
     this.stop.abort()
     if (discard) this.discarded = true
@@ -330,13 +332,14 @@ export class IndexUnit {
     if (this.saveTimer) clearTimeout(this.saveTimer)
     this.saveTimer = undefined
     if (unsaved && !discard) void this.save(true)
+    return this.saving
   }
 
   async drop() {
-    this.close(true)
+    const idle = this.close(true)
     this.table = new NameTable()
     this.bytes = 0
-    await this.saving
+    await idle
     await dropIndex(this.key)
   }
 

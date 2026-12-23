@@ -1,6 +1,6 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -23,8 +23,10 @@ for (const f of [
 
 const { initFileIndex, projectIndex, statusOf, touchFiles, closeAll } = await import('./registry.ts')
 const { fileIndexRun } = await import('./agent-tool.ts')
-const { listIndexFiles } = await import('./store.ts')
+const { INDEX_DIR, listIndexFiles } = await import('./store.ts')
 const { IndexUnit, unitKey } = await import('./unit.ts')
+const { verifyTree } = await import('./walk.ts')
+const { skipRule } = await import('../../shared/file-index/rules.ts')
 
 const base = { id: 'p1', name: '测试', path: root, searchExclude: ['Saved'] }
 let project = base as never
@@ -39,8 +41,8 @@ initFileIndex({
   push: (id, s) => pushes.push(`${id}:${s.state}`),
 })
 
-after(() => {
-  closeAll()
+after(async () => {
+  await closeAll()
   rmSync(root, { recursive: true, force: true })
   rmSync(data, { recursive: true, force: true })
 })
@@ -215,6 +217,18 @@ test('关掉时正在建、在读回、在核对：马上停下，不再盯，�
   await e.ready()
   await stopped(e)
   assert.equal(e.verifiedAt, at)
+
+  // 停得快：每 500 个目录报一次进度，第一次报的时候停掉，后面的目录不再逐个 stat（手上那几个收尾时还各报一次 500）
+  const stop = new AbortController()
+  const steps: number[] = []
+  await verifyTree(e.table, big, skipRule([], false), {
+    signal: stop.signal,
+    onProgress: (done) => {
+      steps.push(done)
+      stop.abort()
+    },
+  })
+  assert.deepEqual([...new Set(steps)], [500, e.table.size.dirs], '停掉以后还接着核对')
 })
 
 test('关掉时正读到一半：不把半份写进盘，下次读回来核对能补全；删掉的不再写回来', async () => {
@@ -241,10 +255,27 @@ test('关掉时正读到一半：不把半份写进盘，下次读回来核对�
   await b.drop()
   await new Promise((r) => setTimeout(r, 200))
   assert.equal(await saved(), undefined, '删掉的索引又被写回来了')
+
+  // 刚建好、正在写盘时删掉
+  const c = unit()
+  await until(() => c.state === 'ready', '建好了')
+  await c.drop()
+  await c.idle()
+  await new Promise((r) => setTimeout(r, 200))
+  assert.equal(await saved(), undefined, '正在写的那份又放回来了')
+
+  // 清理全部：等正在写的收尾了才算停完，接着删目录才不会和它撞上
+  await closeAll()
+  project = { ...base, path: big } as never
+  const { key } = (await projectIndex('p1'))!.units[0]
+  const left = () => readdirSync(INDEX_DIR).filter((f) => f.startsWith(key))
+  await until(() => left().length, '开始写盘了')
+  await closeAll()
+  assert.ok(!left().some((f) => f.endsWith('.tmp')), '停完以后还有没写完的')
 })
 
 test('Agent 等索引建立时改了排除目录：换成新的那份接着等，不在停掉的那份上等满时间', async () => {
-  closeAll()
+  await closeAll()
   project = { ...base, path: big, searchExclude: ['new'] } as never
   const run = fileIndexRun({ projectId: 'p1', projectPath: big, workDir: big, exclude: ['new'] })
   const old = (await projectIndex('p1'))!

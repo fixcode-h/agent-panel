@@ -183,7 +183,7 @@ export function dataApi(deps: { running: () => number; memory: MemorySampler }) 
     // 清理项目时任务记录也一起清掉，否则任务挂在不存在的项目下
     const kinds: DataKind[] = k === 'projects' ? ['projects', 'tasks'] : [k]
     // 在用的索引先停掉，免得清完又被存盘写回来
-    if (k === 'file-index') closeAll()
+    if (k === 'file-index') await closeAll()
     for (const kind of kinds)
       for (const p of PATHS[kind]) await rm(path.join(DATA_DIR, p), { recursive: true, force: true })
     if (k === 'cache') await mkdir(CACHE_DIR, { recursive: true })
