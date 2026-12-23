@@ -2000,6 +2000,10 @@ body,
   flex: 0 1 auto;
   min-width: min(3em, 100%);
 }
+/* 短名字（cart.ts）本来就不到 3em：照样留的话多出来的宽度把后面挤出去，「:20」只露出「:2」 */
+.file-ref .fr-name.fr-short {
+  min-width: 0;
+}
 .file-ref .fr-dim {
   flex: 0 100 auto;
 }

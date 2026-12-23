@@ -631,6 +631,15 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
     if (!narrow) errors.push('路径可点：表格里的长文件名没有变成文件标记')
     else if (!narrow.oneLine || !narrow.cut || !narrow.extShown)
       errors.push(`路径可点：窄处的文件标记没有一行缩略显示（${JSON.stringify(narrow)}）`)
+    // 短文件名：行号要整个露出来（以前 cart.ts:20 只露出「:2」，看着是另一行）
+    const tail = await mdPath
+      .filter({ hasText: 'App.tsx:7' })
+      .first()
+      .evaluate((el) => {
+        const right = (q) => el.querySelector(q).getBoundingClientRect().right
+        return Math.round((right('.fr-line') - right('.fr-text')) * 10) / 10
+      })
+    if (tail > 0.5) errors.push(`路径可点：短文件名后面的行号被裁掉了 ${tail} 像素`)
     // 悬停：卡片里有完整路径和单击会做什么
     await mdPath.filter({ hasText: 'App.tsx:7' }).first().hover()
     const card = p.locator('[data-file-card]')
