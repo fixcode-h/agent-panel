@@ -982,6 +982,19 @@ ${prompt}
         kp = await call('GET', `/tasks/${kp.id}`)
       }
       assert.ok(kp.awaitingUser && !kp.working, '第一轮回复完停在等下一句上')
+      // 留着的进程收到的「/命令」：以前原样交过去（只有 13 个字），CLI 不认识面板的内置命令
+      await call('POST', `/tasks/${kp.id}/messages`, { text: '/explain 登录流程' })
+      const got = await waitFor(
+        async () => {
+          const x = await call('GET', `/tasks/${kp.id}`)
+          const last = x.messages.at(-1)
+          return x.awaitingUser && !x.working && last.role === 'agent' && x.messages.at(-2)?.role === 'user'
+            ? last
+            : null
+        },
+        { label: '保活里的 /explain 答完', timeout: 20000 },
+      )
+      assert.ok(Number(/收到 (\d+) 个字符/.exec(got.text)?.[1]) > 100, `交给 CLI 的是展开后的要求：${got.text}`)
       const before = calls().length
       await call('POST', `/tasks/${kp.id}/compact`)
       kp = await waitFor(
@@ -998,7 +1011,7 @@ ${prompt}
       await call('POST', `/tasks/${kp.id}/presence`, { viewerId: 'e2e-compact-keep', active: false })
       await waitDone(kp.id, 20000)
     }
-    step('保活等下一句时压缩：先关掉等着的进程再压缩')
+    step('保活等下一句：内置的 /命令 照样展开；压缩时先关掉等着的进程')
 
     // ---- CLI 收下消息后一直没有输出 ----
     // 先在对话里写一行「CLI 没有响应」的警告；再发消息时不再插进卡住的这一轮，而是停掉它、接回会话重开，

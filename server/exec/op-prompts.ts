@@ -34,7 +34,7 @@ export const saidTarget = (text: string) => ({
  * 当普通消息发出去的「/review …」（后面写了一句话、从别处发来的）展开成什么；页面上的 /review 和按钮走 POST /tasks/:id/review。
  * 返回 undefined 用通用的那份：全能对话按用户分配开评审子对话（shared/commands.ts）
  */
-export function reviewSlash(
+function reviewSlash(
   args: string,
   { task, agents, settings }: Pick<RealContext, 'task' | 'agents' | 'settings'>,
   orch?: Pick<Orchestra, 'coordinator'>,
@@ -47,6 +47,11 @@ export function reviewSlash(
     : { kind: task.changes.length ? ('own' as const) : ('uncommitted' as const) }
   return reviewAskPrompt(task, agents, scope, !!orch.coordinator)
 }
+
+/** 按对话不同写法不一样的内置命令（见 server/slash.ts 的 BuiltinOf）：新开一轮和留着的进程收到下一句都用它 */
+export const panelSlash =
+  (ctx: Parameters<typeof reviewSlash>[1], orch?: Pick<Orchestra, 'coordinator'>) => (name: string, args: string) =>
+    name === 'review' ? reviewSlash(args, ctx, orch) : undefined
 
 /** Command Code 不能压缩会话：请它把对话整理成摘要，下一轮开新会话时带上 */
 export const SUMMARY_PROMPT =

@@ -221,9 +221,29 @@ export async function slashInput(
   const name = /^\/([^\s/]+)/.exec(prompt.trim())?.[1] ?? ''
   if (!o.bug && (await all(o.cli, o.cwd, o.trust).catch(() => [])).some((x) => x.native && x.name === name))
     return { input, raw: prompt.trim() }
+  const expanded = o.bug ?? (await expandSlash(prompt, o.cli, o.cwd, o.native, o.trust, o.builtin))
+  return { input: placeExpanded(input, prompt, expanded) ?? input }
+}
+
+/** 把对话提示里用户的原话换成展开后的要求；没展开、或提示里没有这句原话时返回空 */
+function placeExpanded(input: string, prompt: string, expanded: string): string | undefined {
   const head = '## 用户这次的消息\n'
   const at = input.indexOf(head + prompt)
-  const expanded = o.bug ?? (await expandSlash(prompt, o.cli, o.cwd, o.native, o.trust, o.builtin))
-  if (at < 0 || expanded === prompt) return { input }
-  return { input: `${input.slice(0, at + head.length)}${expanded}${input.slice(at + head.length + prompt.length)}` }
+  if (at < 0 || expanded === prompt) return undefined
+  return `${input.slice(0, at + head.length)}${expanded}${input.slice(at + head.length + prompt.length)}`
+}
+
+/**
+ * 页面开着时 CLI 回复完不退出、等着下一句：这句是「/命令」时交给它什么。
+ * 面板的内置命令、「所有 Agent」的命令、自建工具 CLI 都不认识，和新开一轮一样展开（以前原样交过去，Claude Code 只回一句没有这个命令）；
+ * CLI 自己认得的照旧原样交：要整句就是那条命令它才认。next 按对话现在的状态拼这一句的提示
+ */
+export async function nextSlash(
+  text: string,
+  o: { cli: string; cwd: string; native: boolean; trust?: TrustChoice; builtin?: BuiltinOf },
+  next: (text: string) => Promise<string>,
+): Promise<string> {
+  const expanded = await expandSlash(text, o.cli, o.cwd, o.native, o.trust, o.builtin)
+  if (expanded === text) return text
+  return placeExpanded(await next(text), text, expanded) ?? expanded
 }

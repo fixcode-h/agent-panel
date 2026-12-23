@@ -17,7 +17,7 @@ import { orchHint } from '../orch-mcp.ts'
 import { readGlobalLessons } from '../lessons.ts'
 import type { taskFiles } from '../task-files.ts'
 import { notes } from './steering.ts'
-import { SUMMARY_PROMPT, reviewPrompt, reviewSlash } from './op-prompts.ts'
+import { SUMMARY_PROMPT, panelSlash, reviewPrompt } from './op-prompts.ts'
 import { bugMethodPrompt, bugSlash } from './bug-prompt.ts'
 import { designMethodPrompt } from '../../shared/design-child/method.ts'
 import { launchSkillPush } from '../skills/launch-push.ts'
@@ -77,7 +77,7 @@ export async function composeInput(a: ComposeInputArgs) {
           native: def.slash && !carry,
           trust: trustFor(def, ctx.project),
           bug: bugSlash(ctx.prompt, task, !!call.orch?.coordinator),
-          builtin: (name, args) => (name === 'review' ? reviewSlash(args, ctx, call.orch) : undefined),
+          builtin: panelSlash(ctx, call.orch),
         })
   if (slash) input = slash.input
   if (carry) input = `${carry}\n\n## 现在的要求\n${input}`
