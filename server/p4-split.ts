@@ -1,4 +1,4 @@
-import { vcsExec, vcsWhy } from './vcs/run.ts'
+import { vcsDown, vcsExec, vcsWhy } from './vcs/run.ts'
 import { isInside } from '../shared/doc-root.ts'
 import { p4Pattern } from './vcs/p4-path.ts'
 import { p4Why } from './vcs/p4-why.ts'
@@ -138,15 +138,29 @@ async function notMoved(run: P4Run, change: string, files: string[]): Promise<st
 /** 命令行长度有限（Windows 上约 32K 字符），一次最多问这么多个 */
 const WHERE_BATCH = 100
 
-/** depot 路径 → 本地路径；p4 where 问不到的不在里面 */
+/** depot 路径 → 本地路径；不在工作区映射里的不在里面。P4 出错时返回原因 */
 async function localPaths(run: P4Run, depotFiles: string[]) {
   const out = new Map<string, string>()
   for (let i = 0; i < depotFiles.length; i += WHERE_BATCH) {
     const r = await run(['-ztag', 'where', ...depotFiles.slice(i, i + WHERE_BATCH)])
-    for (const x of parseZtag(r.out)) if (x.depotFile && x.path) out.set(x.depotFile, x.path)
+    const recs = parseZtag(r.out).filter((x) => x.depotFile && x.path)
+    for (const x of recs) out.set(x.depotFile, x.path)
+    const why = recs.length ? '' : p4Why(r.err)
+    if (why) return why
   }
   return out
 }
+
+/**
+ * 问 P4 时出错了：照实说，不说成「没有打开的文件」，也不说成「不是这个对话改的」。那样 Agent 会以为自己没改过，或者跑去重新签出。
+ * 连不上的等恢复就行；编号不存在、没登录这类等也没用，要照 p4 的原话处理
+ */
+const askFailed = (why: string) => ({
+  ok: false,
+  info: vcsDown(why)
+    ? `问不到 P4 现在打开着哪些文件，一个都没分：${why}。不是没改过：等 P4 恢复了照原样再调用一次，一直连不上就告诉用户。`
+    : `p4 报错，查不了打开着哪些文件，一个都没分：${why}。from、files 写错了就改对再调用；没登录、没权限这类原样告诉用户。`,
+})
 
 /** 列文件名最多几个：别的对话打开着几百个资源时不能把结果撑满 */
 const LEFT_SHOWN = 10
@@ -182,13 +196,9 @@ export async function splitChangelists(
   const opened = await run(['-ztag', 'opened', '-c', from, ...files])
   // 没有打开的文件时 p4 把「file(s) not opened」写在 stderr、退出码不一定是 0
   const all = parseZtag(opened.out).filter((r) => r.depotFile)
-  // 连不上、超时也是一个文件都没有：照实说问不到。说成「没有打开的文件」的话，Agent 会以为自己没改过，或者跑去重新签出
+  // 连不上、超时、编号不存在也是一个文件都没有
   const why = all.length ? '' : p4Why(opened.err)
-  if (why)
-    return {
-      ok: false,
-      info: `问不到 P4 现在打开着哪些文件，一个都没分：${why}。不是没改过：等 P4 恢复了照原样再调用一次，一直连不上就告诉用户。`,
-    }
+  if (why) return askFailed(why)
   const owner = files.length || !all.length ? undefined : await opts.owner?.()
   // 问不到本地路径的：不挑进文档根（不能因为查不到就漏分），也不当成这个对话的
   const local =
@@ -198,6 +208,7 @@ export async function splitChangelists(
           all.map((r) => r.depotFile),
         )
       : new Map<string, string>()
+  if (typeof local === 'string') return askFailed(local)
   const at = (f: string) => local.get(f) ?? ''
   const skipped = new Set(
     all.map((r) => r.depotFile).filter((f) => opts.skipUnder && at(f) && isInside(at(f), opts.skipUnder)),
