@@ -53,7 +53,7 @@
 - 做到哪一步记在目录里的 `import.json`（`staging` → `swapping` → `done`）。任何一步失败都倒着改名换回来，`data-version.json` 也一起换回；改名被占用时先重试（`server/disk/busy-retry.ts`）。面板在换到一半时退出，由 `server/index.ts` 在跑迁移之前调的 `recoverImports()` 换回来，界面提示一次（`web/src/components/settings/ImportNotice.tsx`）。还是换不回来就留着标记、说清旧数据在哪、下次启动再试，这期间不让再导入。
 - `backup/` 里还有迁移留的 `<NNNN>-<名字>/`，两边各清各的，按目录名分开。
 - **导出**（`server/backup/export-size.ts`）是一整个 JSON 字符串，V8 一个字符串最多约 5 亿字符（换算成原始数据约 384 MB）：读文件之前先按大小算，装不下回 413，说清楚分几次导出或直接复制数据目录。
-- 导出的备份带着数据版本（`dataVersion`，2026-12-23 起）。**比最低升级起点还旧的备份在动数据之前就拒绝**（`server/backup/version.ts` 的 `tooOldBackup`）：有 `dataVersion` 直接比；以前导出的没写，按「新格式里不可能出现」的痕迹认（`tasks/tasks.json`、`tasks/items/`、只有 `.messages.json` 没有 JSONL 的对话、平铺在任务记录上的旧字段、工作流的 `stages`、测试步骤的 `runInParent`），宁可漏认也不误拦。提示先在 v0.29.150 里导入、重新导出。提升最低升级起点时，把新删掉的迁移对应的痕迹补进去。
+- 导出的备份带着数据版本（`dataVersion`，2026-12-23 起）。**比最低升级起点还旧的备份在动数据之前就拒绝**（`server/backup/version.ts` 的 `tooOldBackup`）：有 `dataVersion` 直接比；以前导出的没写，按「新格式里不可能出现」的痕迹认（`tasks/tasks.json`、`tasks/items/`、只有 `.messages.json` 没有 JSONL 的对话、平铺在任务记录上的旧字段、工作流的 `stages`、测试步骤的 `runInParent`），宁可漏认也不误拦。提示另外下载 v0.29.150、用空的数据目录（`AGENT_PANEL_DATA`）启动，在那里导入、重新导出：直接装回旧版会让它读写现在的数据，新字段被剥掉。提升最低升级起点时，把新删掉的迁移对应的痕迹补进去。
 - 回归：`server/backup/import.test.ts`。
 
 ## 对话文件：追加写的 JSONL（ADR 0060）

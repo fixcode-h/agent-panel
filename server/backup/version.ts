@@ -59,7 +59,7 @@ export function tooOldBackup(b: { dataVersion?: number; files: Record<string, st
       : b.dataVersion < MIN_DATA_VERSION
   if (!old) return ''
   return t(
-    '这份备份是很早的版本导出的，里面的旧格式这个版本已经转换不了，没有导入，现有的数据没有变。先装 {version}（GitHub Releases 里有），在那个版本里导入这份备份，再重新导出一份，拿新导出的来这里导入。',
+    '这份备份是很早的版本导出的，里面的旧格式这个版本已经转换不了，没有导入，现有的数据没有变。先退出面板，另外下载 {version}（GitHub Releases 里有），把环境变量 AGENT_PANEL_DATA 指到一个空文件夹再启动它（别让它用现在的数据目录，旧版本会把新数据存坏），在那里导入这份备份、重新导出一份，再回到这个版本导入新导出的那份。',
     { version: UPGRADE_FROM },
   )
 }
