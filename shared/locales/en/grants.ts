@@ -33,6 +33,8 @@ export const EN_GRANTS: Record<string, string> = {
     'Sub-conversations the agent wants to open in this conversation (ones you assign with /impl, /review, /sub or /design are not asked)',
   '不勾「本对话不再询问」只放行这一次；勾着允许，之后这个对话里这个门禁都不再拦。':
     "Without Don't ask again checked this is allowed once; allowing with it checked stops this gate from blocking for the rest of this conversation.",
+  '不勾「本对话不再询问」放行到你下一次发话：这之前面板不再拦它停下、也不再催它；勾着允许，之后这个对话里都不再拦、不再催。':
+    "Without Don't ask again checked this holds until your next message: until then the panel neither stops it from ending nor pushes it on. Allowing with it checked makes that last for the rest of this conversation.",
   '「{name}」拦下的操作': 'operations blocked by "{name}"',
   运行方式: 'How it runs',
   直接在父对话的目录里改: "Edit directly in the parent conversation's folder",

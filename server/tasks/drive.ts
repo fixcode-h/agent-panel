@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { userWaiting, planStalled, runRunning, taskDeleted, wrapUpPending } from '../../shared/task.ts'
+import { planStalled, taskDeleted } from '../../shared/task.ts'
 import type { Task } from '../../shared/schema.ts'
-import { helpersWorking } from '../../shared/tasks/helpers.ts'
 import { isChatMode, nudgeMax } from '../../shared/conv-mode.ts'
 import { idleReminders, SPIN_MAX, turnEndSince } from '../../shared/end-turn.ts'
 import { CHECK_REMINDER, planNudge } from '../../shared/prompt/letters/nudge.ts'
@@ -10,14 +9,16 @@ import { taskLog } from './log.ts'
 import { BLOCKED_LEAD, makeAlert, REJECT_LEAD } from '../../shared/alerts.ts'
 import { rejectStop } from '../../shared/bug/diagnosis.ts'
 import type { TurnInfo } from '../exec/turn-info.ts'
-import { hasHeld } from '../exec/delivery.ts'
 import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
 import { activePlan, needsFix, planProgress, openWork } from '../../shared/plan/index.ts'
 import type { TasksScope } from './scope.ts'
 import { createBeforeEnd } from './before-end.ts'
-import { awaitedJob } from '../background.ts'
-import { freshTask, readTask } from './read.ts'
+import { awaitingAt, wrapKey, wrapWaiting, type KidsBusy } from './awaiting.ts'
+import { freeWhy, stopFree } from '../hooks/keep-going.ts'
+import { letGo } from './let-stop.ts'
+import { askedThisTurn } from './turn-judge.ts'
+import { readTask } from './read.ts'
 import { wrapWaitingNudge } from '../../shared/prompt/letters/wrap.ts'
 import { nativeTurns } from './children/review-policy.ts'
 
@@ -32,11 +33,8 @@ const PLAN_ACTS = 3
  * 顶层对话和子对话共用；每个判断写进对话日志（「计划推进」「收尾自检」），次数账本见 shared/drive.ts 的 DriveBudget。
  * 从 children.ts 拆出来：那个文件快到行数上限，而且自驱属于对话自己，不是子对话生命周期的一部分
  */
-export function createDrive(
-  sc: TasksScope,
-  deps: { reportChild: (id: string) => Promise<void>; activeChildren: (id: string) => Promise<number> },
-) {
-  const { reportChild, activeChildren } = deps
+export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) => Promise<void>; kidsBusy: KidsBusy }) {
+  const { reportChild, kidsBusy } = deps
   /**
    * 推对话「接着做」的次数账本：Agent 模式不限次数（用户 2026-11-05 定），只计数给状态诊断看；
    * 收住靠 end_turn 交代结束和空转保护（settledByEnd）。Chat 页的对话仍只推一次（见 shared/conv-mode.ts、ADR 0037）
@@ -123,22 +121,13 @@ export function createDrive(
     if (!activePlan(conv)) return turn ? nudgeNoPlan(conv, turn) : false
     // Agent 模式不限次数，Chat 模式仍是 1（见 shared/conv-mode.ts 的 nudgeMax）
     const max = nudgeMax(conv)
-    /** settled：这一轮已经停稳（进程结束，或者停在保活上等下一句）；刚结束那一下 CLI 还没停到等待上，不看这一项 */
     const stalled = async (settled: boolean) => {
       const tk = await readTask(sc, conv.id)
       if (!tk || tk.imported || taskDeleted(tk)) return 'gone'
       if (!planStalled(tk)) return stallSkip(tk)
-      // 已经停下、失败的不推；页面切走、闲置回收的保活进程是正常说完的一轮，照常推（同 nudgeMerge）
-      if (haltedBy(tk)) return `halted:${haltedBy(tk)}`
-      if (tk.status === 'failed' || (tk.status === 'stopped' && !reclaimed(tk))) return `status:${tk.status}`
-      // 正常说完的一轮：进程结束了（done），或者还停在保活上等下一句（这时 status 仍是 running）。
-      // 失败、被停下的不推：那是出错了或用户让它停，要让用户看到再决定
-      if (settled && !(tk.status === 'done' || reclaimed(tk) || (tk.status === 'running' && tk.awaitingUser)))
-        return tk.working ? 'working' : `status:${tk.status}`
-      // 等用户回答、等确认、还有排队要处理的消息、后台命令还在跑：不是停住了
-      if (userWaiting(tk)) return 'asking'
-      if (hasHeld(tk.id) || sc.startQueue.has(tk.id)) return 'input-queued'
-      if (sc.background.list(tk.id).some(awaitedJob)) return 'background'
+      // 没正常停下来、或者在等会推回来的结果（shared/tasks/awaiting.ts）：不是停住了
+      const why = unsettled(tk, settled) || (await awaitingAt(sc, tk, 'plan', kidsBusy))
+      if (why) return why
       const plan = activePlan(tk)!
       return { tk, plan, p: planProgress(tk, plan), key: planProgressKey(plan) }
     }
@@ -149,7 +138,15 @@ export function createDrive(
       return false
     }
     const progress = { done: now.p.done, total: now.p.total, key: shortKey(now.key) }
-    const can = budget.can(conv.id, now.key, max, inputOf(now.tk))
+    if (await letGo(sc, now.tk, say, progress)) {
+      // 子对话停在这里是结论：先记上，上报父对话时才不会被「没推满不报」的守卫吞掉（理由同下面推满的那一支）
+      if (conv.parentTaskId) sc.planNudged.set(conv.id, now.key)
+      return false
+    }
+    // 钩子这一轮已经为同一个进度拦过、它还是停了：再另开一轮是重复催，和推满了一样留给用户
+    const can = askedThisTurn(now.tk, now.key, turn?.since)
+      ? 'hook-asked'
+      : budget.can(conv.id, now.key, max, inputOf(now.tk))
     if (can !== 'ok') {
       const reason = can
       say({ action: 'stuck', reason, ...progress, max })
@@ -186,6 +183,12 @@ export function createDrive(
           say({ action: 'reevaluate', reason: 'progress-changed', ...progress })
           if (!(await nudgePlan(again.tk)) && conv.parentTaskId) await reportChild(conv.id)
           return
+        }
+        // 等停稳的这一会儿用户放行了、关掉了
+        if (await letGo(sc, again.tk, say, progress)) {
+          if (!conv.parentTaskId) return
+          sc.planNudged.set(conv.id, now.key)
+          return await reportChild(conv.id)
         }
         const nth = takeNudge(again.tk, now.key, max)
         if (!nth) {
@@ -229,6 +232,19 @@ export function createDrive(
     return why && why !== 'presence' && why !== 'idle' ? why : ''
   }
 
+  /**
+   * 这一轮没有正常停下来、不能推的原因（三条提醒共用），正常停下了返回空。
+   * settled：这一轮已经停稳（进程结束，或者停在保活上等下一句）；刚结束那一下 CLI 还没停到等待上，不看这一项。
+   * 失败、被停下的不推：那是出错了或用户让它停，要让用户看到再决定；页面切走、闲置回收的是正常说完的一轮，照常推
+   */
+  const unsettled = (tk: Task, settled: boolean): string => {
+    if (haltedBy(tk)) return `halted:${haltedBy(tk)}`
+    if (tk.status === 'failed' || (tk.status === 'stopped' && !reclaimed(tk))) return `status:${tk.status}`
+    if (settled && !(tk.status === 'done' || reclaimed(tk) || (tk.status === 'running' && tk.awaitingUser)))
+      return tk.working ? 'working' : `status:${tk.status}`
+    return ''
+  }
+
   /** planStalled 不成立时写进日志的原因：只为排查，判定本身仍以 planStalled 为准 */
   function stallSkip(tk: Task): string {
     if (tk.working) return 'working'
@@ -266,31 +282,25 @@ export function createDrive(
       const tk = await readTask(sc, conv.id)
       if (!tk || tk.imported || taskDeleted(tk)) return 'gone'
       if (tk.working) return 'working'
-      if (haltedBy(tk)) return `halted:${haltedBy(tk)}`
-      if (tk.status === 'failed' || (tk.status === 'stopped' && !reclaimed(tk))) return `status:${tk.status}`
-      if (settled && !(tk.status === 'done' || reclaimed(tk) || (tk.status === 'running' && tk.awaitingUser)))
-        return `status:${tk.status}`
-      if (userWaiting(tk, false)) return 'asking'
-      if (hasHeld(tk.id) || sc.startQueue.has(tk.id)) return 'input-queued'
-      // 父对话自己还有后台命令在跑（多半是替子对话申请的编译）：结果回来会开新的一轮，到时再提醒。
+      // 父对话自己还有后台命令在跑（多半是替子对话申请的编译）也算在等：结果回来会开新的一轮，到时再提醒。
       // 编译期间就催它收尾，它只能回「等编译结果」，次数白白用掉，编译出了结果反而不再提醒（用户 2026-11-04 报）
-      if (sc.background.list(tk.id).some(awaitedJob)) return 'background'
-      const kids = (await sc.store.list()).filter((k) => k.parentTaskId === tk.id).map((k) => freshTask(sc, k))
-      // 正在合并的、父对话已经交回了话（排着等它开新一轮）的不算没处理
-      const waiting = wrapUpPending(kids).filter(
-        (k) => !sc.merging.has(k.id) && !hasHeld(k.id) && !sc.startQueue.has(k.id),
-      )
+      const why = unsettled(tk, settled) || (await awaitingAt(sc, tk, 'wrap-up', kidsBusy))
+      if (why) return why
+      const waiting = await wrapWaiting(sc, tk)
       if (!waiting.length) return 'none-pending'
-      return { tk, waiting, key: `wrap:${waiting.map((k) => `${k.id}@${k.child?.wrapRequest!.at}`).join(',')}` }
+      return { tk, waiting, key: wrapKey(waiting) }
     }
     const now = await stalled(false)
     if (typeof now === 'string') {
       if (now !== 'none-pending') say({ action: 'none', reason: now })
       return false
     }
-    const can = budget.can(conv.id, now.key, max, inputOf(now.tk))
+    const kids = now.waiting.map((k) => k.id)
+    if (await letGo(sc, now.tk, say, { kids })) return false
+    // 钩子为这几个收尾请求拦过、它还是停了：不再另开一轮催；钩子判过之后新来的请求键不一样，照常推
+    const can = askedThisTurn(now.tk, now.key) ? 'hook-asked' : budget.can(conv.id, now.key, max, inputOf(now.tk))
     if (can !== 'ok') {
-      say({ action: 'stuck', reason: can, max, kids: now.waiting.map((k) => k.id) })
+      say({ action: 'stuck', reason: can, max, kids })
       await warnStopped(
         conv.id,
         now.key,
@@ -307,6 +317,7 @@ export function createDrive(
           say({ action: 'cancel', reason: again })
           return
         }
+        if (await letGo(sc, again.tk, say)) return
         const nth = budget.take(conv.id, again.key, max, inputOf(again.tk))
         if (!nth) {
           say({ action: 'stuck', reason: 'exhausted', max })
@@ -380,17 +391,15 @@ export function createDrive(
       if (tk.working) return 'working'
       if (tk.resolved) return 'resolved'
       if (activePlan(tk) || planned(tk)) return 'planned'
-      if (haltedBy(tk)) return `halted:${haltedBy(tk)}`
-      if (tk.status === 'failed' || (tk.status === 'stopped' && !reclaimed(tk))) return `status:${tk.status}`
-      // 停稳的才推：进程结束了，或者停在保活上等下一句；这期间用户发了消息、开了新一轮就不推
-      if (settled && !(tk.status === 'done' || reclaimed(tk) || (tk.status === 'running' && tk.awaitingUser)))
-        return `status:${tk.status}`
+      const why = unsettled(tk, settled)
+      if (why) return why
+      // 这期间用户发了消息、开了新一轮就不推
       if (settled && tk.turnDoneAt !== conv.turnDoneAt) return 'new-turn'
-      if (userWaiting(tk)) return 'asking'
-      if (hasHeld(tk.id) || sc.startQueue.has(tk.id)) return 'input-queued'
-      if (tk.child?.wrapRequest && tk.child?.wrapRequest.state !== 'failed') return 'wrap'
-      if (sc.pendingJobs(tk.id) || helpersWorking(tk) || runRunning(tk) || (await activeChildren(tk.id)))
-        return 'waiting'
+      const waits = await awaitingAt(sc, tk, 'no-plan', kidsBusy)
+      if (waits) return waits
+      // 用户放行过、关掉了「没做完不收尾」：没有计划就说不出还差什么，只记日志、不在对话里留一行（不然关掉后每轮都多一行）
+      const free = await stopFree(tk)
+      if (free) return freeWhy(free)
       return tk
     }
     const first = await stalled(false)
@@ -431,7 +440,7 @@ export function createDrive(
   }
 
   // 结束前钩子（ADR 0049）：同一套判断、同一个账本，在 CLI 结束这一轮之前就拦住（见 before-end.ts）
-  const beforeEnd = createBeforeEnd(sc, { budget, inputOf, haltedBy, activeChildren })
+  const beforeEnd = createBeforeEnd(sc, { budget, inputOf, haltedBy, kidsBusy })
 
   return {
     nudgePlan,

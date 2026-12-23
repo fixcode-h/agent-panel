@@ -6,6 +6,7 @@
  */
 import { ruleParts } from '../allow-rules.ts'
 import type { GrantRule, Task } from '../schema.ts'
+import { spokeSince } from '../tasks/own-words.ts'
 
 type GrantTask = Partial<Pick<Task, 'grants'>>
 
@@ -58,6 +59,7 @@ export function addGrant(
   if (!parts.length) return
   const rest = list(task).filter((g) => !parts.includes(g.rule))
   task.grants = {
+    ...task.grants,
     rules: [
       ...rest,
       ...parts.map((p): GrantRule => ({
@@ -73,7 +75,27 @@ export function addGrant(
 /** 撤销一条（串联命令的键按段撤） */
 export function removeGrant(task: Pick<Task, 'grants'>, rule: string) {
   const parts = new Set(ruleParts(rule))
-  task.grants = { rules: list(task).filter((g) => !parts.has(g.rule)) }
+  task.grants = { ...task.grants, rules: list(task).filter((g) => !parts.has(g.rule)) }
+}
+
+/**
+ * 用户放行了「没做完不收尾」这一次（ADR 0070）：按触发它的那条用户输入算，到用户下一次发话之前都有效。
+ * 不能像别的门禁那样用一次就作废：停下来不是一个操作，放行后面板还有结束前钩子、一轮结束后的提醒、
+ * 后台结果开的下一轮好几个地方会再推，以前放行 4 次又被推了 5 次。存盘：面板重启后也不该又推起来
+ */
+export function releaseStop(task: Pick<Task, 'grants'>, at = new Date().toISOString()) {
+  task.grants = { rules: list(task), released: at }
+}
+
+/** 上面那次放行还管不管用：之后用户没再发过话 */
+export function stopReleased(task: GrantTask & Partial<Pick<Task, 'messages'>>): boolean {
+  const at = task.grants?.released
+  return !!at && !spokeSince(task.messages ?? [], at)
+}
+
+/** 用户点「继续执行」：就是要它接着做，放行作废（继续不加新消息，stopReleased 看不出来） */
+export function endStopRelease(task: Pick<Task, 'grants'>) {
+  if (task.grants?.released) task.grants = { rules: list(task) }
 }
 
 /**

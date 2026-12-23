@@ -63,6 +63,7 @@ import { taskMap } from '../runtime/task-state.ts'
 import { argHint, ideProjectHint, loopHint, type ArgHintDeps } from './tool-after-hints.ts'
 import { externalToolsOf, knownExternalServers } from '../mcp-catalog/external-titles.ts'
 import { gateDeny, targetOf } from './overrides.ts'
+import { freeWhy, KEEP_GOING, stopFree } from './keep-going.ts'
 import { userHookGate } from '../../shared/hooks/override.ts'
 import { CODE_FILE } from '../../shared/docs-first.ts'
 import { isP4 } from '../tasks/helpers.ts'
@@ -529,17 +530,24 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   }
 
   const endOff = off.has('turn.beforeEnd')
-  const builtinEnd = on('keep-going') && !endOff ? c.call.beforeEnd : undefined
+  const builtinEnd = on(KEEP_GOING) && !endOff ? c.call.beforeEnd : undefined
   const userEnd = !endOff && mine('turn.beforeEnd').length > 0
   // 改完没验证：只给对话（有结束前判断的调用），Chat 页一问一答不拦
   const verifyEnd = !endOff && on('verify-before-end') && !!c.call.beforeEnd && !isChatMode(c.task)
+  // 用户放行过它停在这里（或关掉了开关）：和一轮结束后的提醒问同一个判断（keep-going.ts），不进内置判断，不记次数。
+  // 子任务的「交了结果再结束」不看它：放行的是对话停不停，子任务没交结果，派它的对话就什么都拿不到
+  const freeToStop = async () => (builtinEnd && !c.call.orch?.helper ? await stopFree(c.task) : '')
   const beforeEnd =
     builtinEnd || userEnd || verifyEnd
       ? async (input: BeforeEndInput): Promise<BeforeEndDecision> => {
-          let d: BeforeEndDecision = builtinEnd
-            ? await builtinEnd({ ...input, steer: on('steer-handoff') })
-            : { block: false, why: 'builtin-off' }
-          if (!d.block && verifyEnd) {
+          const free = await freeToStop()
+          if (free) taskLog(c.task.id, '结束前钩子：放行', { why: freeWhy(free) })
+          let d: BeforeEndDecision =
+            builtinEnd && !free
+              ? await builtinEnd({ ...input, steer: on('steer-handoff') })
+              : { block: false, why: free ? freeWhy(free) : 'builtin-off' }
+          // 点了放行就是让它现在结束：验证门禁也不再拦（用户自己写的钩子有自己的放行，照问）
+          if (!d.block && verifyEnd && free !== 'override') {
             const asked = unverifiedEdit(c.task)
             if (asked && verified.get(c.task.id) !== asked) {
               verified.set(c.task.id, asked)
@@ -557,7 +565,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
             if (u.block) d = { block: true, reason: u.block, why: 'user-hook' }
           }
           // 收尾门禁也能请用户放行（ADR 0070）：用户要先停、不用验证时，点了放行这一次就让它结束
-          const endGate = d.why === 'verify' ? 'verify-before-end' : d.why === 'user-hook' ? '' : 'keep-going'
+          const endGate = d.why === 'verify' ? 'verify-before-end' : d.why === 'user-hook' ? '' : KEEP_GOING
           if (d.block && d.reason && endGate) {
             const reason = gated(endGate, undefined, d.reason)
             d = reason ? { ...d, reason } : { block: false, why: 'override' }
@@ -567,7 +575,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
             // 拦住后 CLI 马上带着说明发下一次请求：首包从这里算（cli-trace），不然只算出零点几秒
             traceCli(c.task.id, c.call.step?.id ?? '', { type: 'sent' })
             if (d.why !== 'user-hook' && d.why !== 'verify')
-              noteBuiltin('keep-going', 'turn.beforeEnd', 'block', d.reason)
+              noteBuiltin(KEEP_GOING, 'turn.beforeEnd', 'block', d.reason)
           }
           return d
         }

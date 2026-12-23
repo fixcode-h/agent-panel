@@ -6,3 +6,13 @@ import type { TaskMessage } from '../schema.ts'
  * 所以凡是「用户说过什么」的地方（轮次导航、评审附原话、引用原话、插话待处理）都走这一个判断
  */
 export const isOwnWords = (m: TaskMessage) => m.role === 'user' && !m.peer && !m.panel && !!m.text.trim()
+
+/**
+ * 用户在 at 之后又发过话：自己发的（只带附件的也算），或者在父对话的卡片上替这个子对话回答了提问。
+ * 父对话的 AI、别的对话发来的信和面板推的结果不算：放行「没做完不收尾」这一次，管到用户自己下一次发话
+ */
+export const spokeSince = (msgs: Pick<TaskMessage, 'role' | 'peer' | 'panel' | 'at'>[], at: string) =>
+  msgs.some(
+    (m) =>
+      m.role === 'user' && !m.panel && m.at > at && (!m.peer || (m.peer.rel === 'parent' && m.peer.kind === 'answer')),
+  )

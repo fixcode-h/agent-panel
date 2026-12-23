@@ -4,6 +4,10 @@ export const EN_HOOKS: Record<string, string> = {
   脚本不能为空: 'Script is required',
   地址不对: 'Invalid URL',
   没做完不收尾: "Don't stop half-done",
+  '按你的放行停在这里，面板不再催它：要接着做就发一条消息':
+    "Stopped here because you allowed it, so the panel won't push it on. Send a message to continue.",
+  '「没做完不收尾」关着，面板没有催它接着做：要接着做就发一条消息':
+    '"Don\'t stop half-done" is off, so the panel didn\'t push it on. Send a message to continue.',
   插话要有着落: 'Follow up on mid-run messages',
   '名下派过子对话的父对话，执行中收到用户插话后既没转给子对话（send_to_conversation 带上这条的 quote），也没在 end_turn 里交代是自己的事，就要结束时，拦一次问清楚（只问一次，随「没做完不收尾」一起生效）':
     'When a parent conversation that has delegated to child conversations gets a message from the user mid-run, and is about to stop without forwarding it to a child (send_to_conversation with that message in quote) or saying in end_turn that it was meant for itself, stop it once and ask (only once; works together with "Don\'t stop half-done")',

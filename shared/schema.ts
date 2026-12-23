@@ -1335,7 +1335,11 @@ export const GrantRule = z.object({
   denied: z.boolean().optional(),
 })
 export type GrantRule = z.infer<typeof GrantRule>
-export const TaskGrants = z.object({ rules: z.array(GrantRule).default([]) })
+export const TaskGrants = z.object({
+  rules: z.array(GrantRule).default([]),
+  /** 用户放行「没做完不收尾」这一次的时间：管到用户下一次发话（shared/grants/store.ts 的 stopReleased） */
+  released: z.string().optional(),
+})
 
 export const GrantVia = z.enum(['rule', 'preset', 'readonly', 'test', 'vcs', 'safe', 'mode', 'user'])
 export type GrantVia = z.infer<typeof GrantVia>

@@ -5,6 +5,7 @@ import { blockedStep, taskFlow, taskWorkflows } from '../../../../shared/flow/in
 import { taskSnapshot } from '../../../../shared/builtin/default.ts'
 import { exposeSlots } from '../../../../shared/expose.ts'
 import { settleWait } from '../../../../shared/plan/index.ts'
+import { endStopRelease } from '../../../../shared/grants/store.ts'
 import { kidsSkipNote, rearmKidWait, resumeNote, sortStoppedKids } from '../../../../shared/resume-kids.ts'
 import { closeFlow, reportPending, dropEndNotes, taskDeleted, withAttachments } from '../../../../shared/task.ts'
 import { withTaskModel, retryModelPatch } from '../../../../shared/tasks/run.ts'
@@ -101,6 +102,8 @@ export function resumeRoutes(s: TasksScope): Hono {
         }
       }
       dropEndNotes(entry.task)
+      // 以前放行过「先停在这里」的：点继续就是要它接着做
+      endStopRelease(entry.task)
       if (fresh) {
         const project = task.projectId ? await s.deps.projects.get(task.projectId) : null
         const params = project ? s.paramsOf(project, fresh.id) : {}

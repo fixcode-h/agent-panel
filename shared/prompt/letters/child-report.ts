@@ -10,16 +10,21 @@ export type ReportNext =
   | { kind: 'merge-only'; stops: number; nudged: boolean; isolated: boolean; last: boolean }
   /** 未完成且在走 Bug 诊断：stuck 是提醒过还停在原地 */
   | { kind: 'diagnosis'; id: string; stuck: boolean; rejected?: string }
-  | { kind: 'unfinished'; id: string; stuck: boolean }
+  /** off：用户在设置里关掉了「没做完不收尾」，面板没有催过它 */
+  | { kind: 'unfinished'; id: string; stuck: boolean; off?: boolean }
+  /** 用户在它的对话里点了放行，让它先停在没做完的地方 */
+  | { kind: 'user-released' }
   /** 用户亲手停的 */
   | { kind: 'user-stopped' }
   /** 失败、中断，可以交回重试 */
   | { kind: 'retry'; id: string }
 
-const nudgeText = (stuck: boolean) =>
-  stuck
-    ? '面板按它自己的计划提醒过它，它说了卡住或者连着几次都没动手，仍停在这里'
-    : '它这一轮结束了，计划里有步骤还挂着等待，但它没有在跑的子任务、子对话或后台命令，面板不会再推它'
+const nudgeText = (stuck: boolean, off = false) =>
+  off
+    ? '用户在设置里关掉了「没做完不收尾」，面板没有催它，它停在这里'
+    : stuck
+      ? '面板按它自己的计划提醒过它，它说了卡住或者连着几次都没动手，仍停在这里'
+      : '它这一轮结束了，计划里有步骤还挂着等待，但它没有在跑的子任务、子对话或后台命令，面板不会再推它'
 
 /** 【子对话状态】里的「下一步」，带开头的换行；没有时为空串 */
 export function reportNextText(n: ReportNext | null): string {
@@ -41,7 +46,10 @@ export function reportNextText(n: ReportNext | null): string {
         return `\n它交的诊断报告被面板核对退回了好几次，停下来了。面板最后一次退回的原文：\n${n.rejected}\n下一步：请用户去它的对话里看一眼，用户发「继续」它会照原文改好再交；你要转交意见就指出卡在原文的哪一条，不要另列报告要求。${DIAG_PARENT_RULE}不要另建子对话重做。`
       return `\n下一步：${nudgeText(n.stuck)}。${DIAG_PARENT_RULE}要补的事实、你自己的意见可以用 send_to_conversation 交给它（id ${n.id}），写明是你的意见；不要另建子对话重做。`
     case 'unfinished':
-      return `\n下一步：${nudgeText(n.stuck)}，看上面的结果判断卡在哪：缺信息就回答它，方向不对就改要求，都用 send_to_conversation 交回这个子对话（id ${n.id}），写清新的要求或答案；不要只发「继续」（它会自己接着做，催也没用），也不要另建一个子对话重做。确实做不下去就告诉用户。`
+      return `\n下一步：${nudgeText(n.stuck, n.off)}，看上面的结果判断卡在哪：缺信息就回答它，方向不对就改要求，都用 send_to_conversation 交回这个子对话（id ${n.id}），写清新的要求或答案；不要只发「继续」（它会自己接着做，催也没用），也不要另建一个子对话重做。确实做不下去就告诉用户。`
+    case 'user-released':
+      // 放行就是「先停在这里」：父对话照「未完成」的说法马上交回去，用户的放行等于没点
+      return '\n下一步：用户知道它没做完，在它的对话里点了放行让它先停在这里，不是卡住也不是失败。不要自动交回、催它、重派或另建子对话重做；计划里等它的那一步继续等，用户要它接着做时会自己去说，或者交代你再交给它。'
     case 'user-stopped':
       // 用户亲手停的是「先别动」，不是失败：实测里父对话把它当成中断去交回重试，用户停它的意思就没了
       return '\n下一步：这是用户自己停掉的，不是失败。不要自动交回、重派或另建子对话重做；计划里等它的那一步继续等，用户要它接着做时会自己继续，或者交代你再交给它。'

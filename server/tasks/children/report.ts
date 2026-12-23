@@ -16,6 +16,7 @@ import type { TasksScope } from '../scope.ts'
 import { letterResult } from '../../../shared/children/letter.ts'
 import { childSummaryCards } from '../../../shared/summary/card.ts'
 import { readTask } from '../read.ts'
+import { stopFree } from '../../hooks/keep-going.ts'
 import type { ChildrenCtx } from './context.ts'
 import { childCountsOf } from './count.ts'
 
@@ -130,24 +131,28 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   const stops = stall ? stall.n + (sc.mergeNudged.has(tk.id) ? 1 : 0) : 0
   // 面板提醒不限次数（2026-11-05）：停在这里是它说了卡住、或者连着几次提醒都没动手（空转保护）
   const stuck = sc.stuckAfterNudge(tk)
+  // 停在没做完的地方是用户放行的（或关掉了「没做完不收尾」）：信里说清，父对话别替用户又把它推起来
+  const free = r.state === 'unfinished' ? await stopFree(tk) : ''
   const next = reportNextText(
-    mergeOnly
-      ? {
-          kind: 'merge-only',
-          stops,
-          nudged: sc.mergeNudged.has(tk.id),
-          isolated: isolated(tk),
-          last: stall!.n >= MERGE_STALL_REPORTS,
-        }
-      : r.state === 'unfinished' && diagnosisInFlow(tk)
-        ? { kind: 'diagnosis', id: tk.id, stuck, rejected: rejectStop(tk) }
-        : r.state === 'unfinished'
-          ? { kind: 'unfinished', id: tk.id, stuck }
-          : r.state === 'stopped' && tk.stopReason === 'user'
-            ? { kind: 'user-stopped' }
-            : r.state === 'failed' || r.state === 'stopped'
-              ? { kind: 'retry', id: tk.id }
-              : null,
+    free === 'override'
+      ? { kind: 'user-released' }
+      : mergeOnly
+        ? {
+            kind: 'merge-only',
+            stops,
+            nudged: sc.mergeNudged.has(tk.id),
+            isolated: isolated(tk),
+            last: stall!.n >= MERGE_STALL_REPORTS,
+          }
+        : r.state === 'unfinished' && diagnosisInFlow(tk)
+          ? { kind: 'diagnosis', id: tk.id, stuck, rejected: rejectStop(tk) }
+          : r.state === 'unfinished'
+            ? { kind: 'unfinished', id: tk.id, stuck, off: free === 'off' }
+            : r.state === 'stopped' && tk.stopReason === 'user'
+              ? { kind: 'user-stopped' }
+              : r.state === 'failed' || r.state === 'stopped'
+                ? { kind: 'retry', id: tk.id }
+                : null,
   )
   // 中断、失败：没做完的步骤和最后一条要求一起交回（A6），父对话接着派或换人时不用再问一遍
   const broke = r.state === 'stopped' || r.state === 'failed'
@@ -178,8 +183,8 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
     { id: tk.id, title: tk.title, state: r.state, reason: r.reason, result: summary },
     await sc.peerOf(tk, 'child', 'report', r.why, r.state === 'failed'),
     undefined,
-    // 只有「只剩合回却没请收尾」要叫起父对话；失败、中断的重试提示照旧放进收件箱
-    !!next && r.state === 'unfinished',
+    // 只有没做完停住的要叫起父对话；失败、中断的重试提示照旧放进收件箱，用户放行它停的也只放收件箱
+    !!next && r.state === 'unfinished' && free !== 'override',
     cards,
   )
   // 并进去的阶段汇报、用户的原话已经交出去了，下一封不再重复带。

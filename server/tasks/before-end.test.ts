@@ -80,7 +80,7 @@ test('预热的进程也装结束前钩子：还没收到用户消息时放行�
     budget: {} as never,
     inputOf: () => '',
     haltedBy: () => 'user',
-    activeChildren: async () => 0,
+    kidsBusy: async () => ({ working: 0, runs: 0 }),
   })
   assert.deepEqual(await decide('c1', {}), { block: false, why: 'prewarm' })
   // 收到消息后 runner 清掉 prewarming：不再按预热放行（这里被「用户叫停」挡下，说明走到了正常判断）
@@ -126,7 +126,7 @@ test('没列计划：收尾自检问过以后又调工具接着做、没交代�
     budget: { take: () => 1 } as never,
     inputOf: () => 'in',
     haltedBy: () => '',
-    activeChildren: async () => 0,
+    kidsBusy: async () => ({ working: 0, runs: 0 }),
   })
   // 问过以后只回了话：不再问
   task.messages.push(msg('agent'))
@@ -172,7 +172,7 @@ test('没列计划：问过以后跑的是没登记类别的命令工具也算�
     budget: { take: () => 1 } as never,
     inputOf: () => 'in',
     haltedBy: () => '',
-    activeChildren: async () => 0,
+    kidsBusy: async () => ({ working: 0, runs: 0 }),
   })
   // 问过以后只查了一下面板状态：不是接着做，不再问
   task.messages.push(msg('agent', [{ kind: 'other', name: 'MCP', label: 'panel · get_status' }]))
@@ -217,7 +217,7 @@ test('没列计划、还没问过：只调了一两个工具就要结束，也�
     budget: { take: () => 1 } as never,
     inputOf: () => 'in',
     haltedBy: () => '',
-    activeChildren: async () => 0,
+    kidsBusy: async () => ({ working: 0, runs: 0 }),
   })
   const r = await decide('c4', {})
   assert.equal(r.block, true)
