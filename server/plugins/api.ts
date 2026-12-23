@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { isInside } from '../../shared/doc-root.ts'
 import { pluginConfig, pluginOn } from '../../shared/plugins/index.ts'
 import type { PluginInfo, PluginSource } from '../../shared/plugins/types.ts'
 import { getSettings } from '../settings.ts'
@@ -31,7 +32,7 @@ import { pluginMcpApi } from './mcp.ts'
 import { pluginServicesApi } from './services-api.ts'
 import { pluginSecretsApi } from './secrets-api.ts'
 import { pluginActionsOf, pluginError, pluginStatus, runningPlugin } from './runtime.ts'
-import { linkPackage, packageRoot, parseManifest, writePackage, type Installed } from './store.ts'
+import { linkPackage, packageRoot, parseManifest, PLUGINS_DIR, writePackage, type Installed } from './store.ts'
 import { checkPluginUpdates } from './updates.ts'
 import { dependentsBlock, enableRequires, installRequires } from './requires-install.ts'
 import { readZip } from './zip.ts'
@@ -181,6 +182,12 @@ export function pluginsApi() {
         try {
           if (!body.dir || !existsSync(path.join(dir, 'plugin.json')))
             return c.json({ error: '这个目录里没有 plugin.json' }, 400)
+          // 链接时会先删掉面板里这个插件的包：把面板自己的插件目录链接到自己，包就没了
+          if (isInside(dir, PLUGINS_DIR))
+            return c.json(
+              { error: '这是面板存放插件的目录，不能链接到自己。请选插件源码里构建好的目录（dist/插件名）' },
+              400,
+            )
           const manifest = parseManifest(JSON.parse(await readFile(path.join(dir, 'plugin.json'), 'utf8')))
           return c.json(await stash({ manifest, source: { kind: 'dir', ref: dir }, dir }))
         } catch (e) {

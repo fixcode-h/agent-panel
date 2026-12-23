@@ -190,6 +190,19 @@ test('清单读不出来的：市场里有就能换上一份好的；安装记�
   )
 })
 
+test('把面板自己的插件目录当本机目录链接：拒绝，包还在', async () => {
+  put({ id: 'lost', name: '示例', version: '1.0.0', api: 10 }, null)
+  await reloadPlugins()
+  const r = await app.request('/api/plugins/install/dir', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ dir: dir('plugins', 'lost') }),
+  })
+  assert.equal(r.status, 400)
+  assert.match(((await r.json()) as { error: string }).error, /不能链接到自己/)
+  assert.ok(existsSync(dir('plugins', 'lost', 'plugin.json')))
+})
+
 test('链接的本机目录：来源写明是哪个目录；目录挪走了说清楚；删除只去掉链接，目录里的文件不动', async () => {
   const linked = mkdtempSync(path.join(tmpdir(), 'agent-panel-plugin-linked-'))
   writeFileSync(path.join(linked, 'plugin.json'), JSON.stringify(old()))

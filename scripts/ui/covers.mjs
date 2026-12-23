@@ -237,7 +237,13 @@ export const UI_SHARD_COVERS = {
     'web/src/pages/McpPage.tsx',
   ],
   '04-design': ['web/src/plugins/PluginPage.tsx', 'web/src/components/ai-window/', 'web/src/App.tsx'],
-  '05-settings': ['web/src/components/settings/', 'web/src/components/usage/', 'web/src/pages/SettingsPage.tsx'],
+  '05-settings': [
+    'web/src/components/settings/',
+    'web/src/components/usage/',
+    'web/src/pages/SettingsPage.tsx',
+    // 设置「插件」页的卡片、升级和删除
+    'web/src/plugins/',
+  ],
   // 设置「Agent 工具」（ADR 0083）：页签、技能目录和详情
   '05c-agent-tools': [
     'web/src/components/settings/agent-tools/',
