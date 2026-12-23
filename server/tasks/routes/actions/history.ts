@@ -1,12 +1,12 @@
 import { Hono, type Context } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { Task } from '../../../../shared/schema.ts'
-import { gitNumstat, undoSpans } from '../../../exec/git.ts'
+import { undoSpans } from '../../../exec/git.ts'
 import { createWorktree } from '../../../exec/worktree.ts'
 import { convChanges } from '../../../../shared/conv-changes.ts'
 import { taskLog } from '../../log.ts'
 import { log } from '../../../log.ts'
-import { settleBefore } from '../../helpers.ts'
+import { settleBefore, TaskBusyError } from '../../helpers.ts'
 import { taskChanges } from '../../../own-changes.ts'
 import { t } from '../../../../shared/i18n.ts'
 import type { TasksScope } from '../../scope.ts'
@@ -14,7 +14,9 @@ import { forkedTask, rewoundTask, userMessageIndex } from '../../../../shared/re
 import { readTask } from '../../read.ts'
 import { keepTurn } from '../../slot.ts'
 import { saveReverted } from './revert.ts'
-import { parentModeOf } from '../../../../shared/parent-modes/index.ts'
+import { reviewWay } from '../../../../shared/review/ask.ts'
+import { getSettings } from '../../../settings.ts'
+import { planReview } from './review.ts'
 
 /** 停着的对话任务（没在执行）：分叉、撤回、压缩、审查都要先停下 */
 async function idleTask(s: TasksScope, c: Context, chatOnly = true) {
@@ -159,41 +161,44 @@ export function historyRoutes(s: TasksScope): Hono {
     }
   })
 
-  // 审查改动：Codex 用自己的审查模式，其他 CLI 按审查的要求跑一轮；只审查，不改文件
+  // 审查改动：能派子任务的对话派一次「评审」，全能对话开评审子对话，直接用 CLI 的由 CLI 自己审（shared/review/ask.ts）；只审查，不改文件
   app.post('/:id/review', async (c) => {
     const task = await idleTask(s, c, false)
     if (task instanceof Response) return task
-    // 占执行位放在检查目录这些 await 之前：两条「审查」请求不会各自通过检查再各启动一遍
-    const got = s.reserve(task)
-    if (!got.fresh) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
-    const entry = got.value
     const body = (await c.req.json().catch(() => ({}))) as { base?: string }
     const agents = await s.deps.agents.list()
-    // 没开起来就把这句拿掉：执行位和存储是同一份任务，留着的话对话里会多一句没人处理的「审查改动」
-    const run = async (text: string, op?: Parameters<typeof s.start>[4]) => {
-      const undo = keepTurn(entry.task, [])
-      const own = randomUUID()
-      const at = new Date().toISOString()
-      entry.task.messages.push({ id: own, role: 'user', agentId: '', step: '', text, tools: [], at })
+    const way = reviewWay(task, agents, await getSettings())
+    // 子对话的提问先到父对话：父对话的「提问」关着就由它的 AI 答，到不了用户。这次是用户自己点的，要他来定，那就不用提问工具
+    const parent = task.parentTaskId ? await s.store.get(task.parentTaskId) : undefined
+    const asked = { ...task, askUser: task.askUser && (parent?.askUser ?? true) }
+    const plan = await planReview(await s.taskDir(task).catch(() => ''), asked, agents, way, body.base)
+    if ('error' in plan) return s.bad(c, plan.error)
+    if (!plan.op) {
+      // 派评审、开评审子对话：就是替用户发一条消息，完成了的子对话照样重新算进行中（之后可能按意见改）
       try {
-        return c.json(await s.start(entry, text, false, agents, op))
+        // follow-up-ok: 用户自己点的「审查改动」
+        return c.json(await s.followUp(task.id, { text: plan.text, attachments: [], prompt: plan.prompt }))
       } catch (e) {
-        undo([own])
-        s.release(entry)
+        if (e instanceof TaskBusyError) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
         throw e
       }
     }
-    // 全能对话（shared/parent-modes）：审查是用户分配的一个评审子对话（中档模型、只读），不在主对话里就地审查。
-    // 按用户打的「/review」当普通消息发，展开成「用户分配」一节（shared/commands.ts），主对话据此开子对话
-    if (parentModeOf(agents.find((a) => a.id === entry.task.agentId)).delegate === 'explicit')
-      return run(`/review${body.base ? ` ${body.base}` : ''}`)
-    const target = body.base ? { type: 'base' as const, branch: body.base } : { type: 'uncommitted' as const }
-    if (!(await s.taskDir(task)) || (await gitNumstat(await s.taskDir(task), '').catch(() => null)) === null) {
+    // 上面查目录、读设置都等过：取现在这份再占执行位，中间不再等别的，两条「审查」请求不会各启动一遍
+    const got = s.reserve((await readTask(s, task.id)) ?? task)
+    if (!got.fresh) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
+    const entry = got.value
+    // 没开起来就把这句拿掉：执行位和存储是同一份任务，留着的话对话里会多一句没人处理的「审查改动」
+    const undo = keepTurn(entry.task, [])
+    const own = randomUUID()
+    const at = new Date().toISOString()
+    entry.task.messages.push({ id: own, role: 'user', agentId: '', step: '', text: plan.text, tools: [], at })
+    try {
+      return c.json(await s.start(entry, plan.text, false, agents, plan.op))
+    } catch (e) {
+      undo([own])
       s.release(entry)
-      return s.bad(c, t('项目不是 git 仓库，没法审查改动'))
+      throw e
     }
-    const text = body.base ? t('审查相对 {branch} 的改动', { branch: body.base }) : t('审查还没提交的改动')
-    return run(text, { kind: 'review', target })
   })
   return app
 }

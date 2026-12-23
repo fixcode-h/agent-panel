@@ -613,6 +613,14 @@ export const EN_SERVER: Record<string, string> = {
   '还没有会话，不需要压缩': 'No session yet, nothing to compact',
   '项目不是 git 仓库，没法审查改动': "The project isn't a git repository, so changes can't be reviewed",
   '审查相对 {branch} 的改动': 'Review changes against {branch}',
+  审查这个对话改过的文件: 'Review the files changed in this conversation',
+  '找不到分支「{branch}」': "Can't find the branch “{branch}”",
+  '项目不是 git 仓库，没法和分支比；不写分支名就审查这个对话改过的文件':
+    "The project isn't a git repository, so there's no branch to compare with. Leave out the branch name to review the files changed in this conversation",
+  '没有可审查的改动：这个对话没改过文件，工作区里也没有还没提交的。要看已经提交的，发「/review 分支名」':
+    'Nothing to review: this conversation changed no files and there are no uncommitted changes. To review committed work, send “/review branch-name”',
+  '没有可审查的改动：这个对话自己没改过文件。子对话改的，进那个子对话里点「审查改动」':
+    'Nothing to review: this conversation changed no files itself. For changes made by a sub-conversation, open it and click “Review changes” there',
   审查还没提交的改动: 'Review uncommitted changes',
   '这个 Agent 没有用户级的{kind}目录': 'This agent has no user-level {kind} directory',
   '名字只能用字母、数字、. _ -': 'Names may only use letters, digits, . _ -',

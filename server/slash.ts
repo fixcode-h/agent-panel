@@ -165,6 +165,9 @@ export async function listCommands(cli: string, cwd: string, trust?: TrustChoice
   return (await all(cli, cwd, trust)).map(({ path: _p, panel: _x, native: _n, ...c }) => c)
 }
 
+/** 按对话不同写法不一样的内置命令（/review 看能不能派子任务），由调用方展开；返回空就用通用的那份 */
+type BuiltinOf = (name: string, args: string) => string | undefined
+
 /**
  * 发给 CLI 之前展开「/命令 参数」。native：CLI 自己认识这些命令（Claude Code、而且是会话开头的原样文字）。
  * 顺序：CLI 自己的命令和 Skill →「所有 Agent」的命令 → 面板的内置命令；都不是的「/xxx」原样发出，当普通文字。
@@ -175,6 +178,7 @@ export async function expandSlash(
   cwd: string,
   native: boolean,
   trust?: TrustChoice,
+  builtin?: BuiltinOf,
 ): Promise<string> {
   const m = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/.exec(text.trim())
   if (!m) return text
@@ -184,7 +188,7 @@ export async function expandSlash(
   const c = (await all(cli, cwd, trust).catch(() => [])).find((x) => x.name === name)
   // 「/」菜单里的自建工具（ADR 0082）：不是 CLI 的命令，展开成让 Agent 用 custom_tool 跑它
   if (!c && name.startsWith(TOOL_COMMAND_PREFIX)) return toolCommandPrompt(name.slice(TOOL_COMMAND_PREFIX.length), args)
-  if (!c) return builtinPrompt(name, args) || text
+  if (!c) return builtin?.(name, args) || builtinPrompt(name, args) || text
   if (c.native || (native && !c.panel)) return text
   if (c.kind === 'skill') {
     // 说明直接放进要求里：Skill 多在工作目录外，CLI 不一定有权限去读；目录也告诉它，里面的脚本、参考文件需要时再读
@@ -211,7 +215,7 @@ export async function expandSlash(
 export async function slashInput(
   input: string,
   prompt: string,
-  o: { cli: string; cwd: string; native: boolean; trust?: TrustChoice; bug?: string },
+  o: { cli: string; cwd: string; native: boolean; trust?: TrustChoice; bug?: string; builtin?: BuiltinOf },
 ): Promise<{ input: string; raw?: string }> {
   if (!prompt.trim().startsWith('/')) return { input }
   const name = /^\/([^\s/]+)/.exec(prompt.trim())?.[1] ?? ''
@@ -219,7 +223,7 @@ export async function slashInput(
     return { input, raw: prompt.trim() }
   const head = '## 用户这次的消息\n'
   const at = input.indexOf(head + prompt)
-  const expanded = o.bug ?? (await expandSlash(prompt, o.cli, o.cwd, o.native, o.trust))
+  const expanded = o.bug ?? (await expandSlash(prompt, o.cli, o.cwd, o.native, o.trust, o.builtin))
   if (at < 0 || expanded === prompt) return { input }
   return { input: `${input.slice(0, at + head.length)}${expanded}${input.slice(at + head.length + prompt.length)}` }
 }

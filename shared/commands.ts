@@ -50,11 +50,11 @@ export const builtinCommands = (): BuiltinCommand[] => [
   },
   {
     name: 'review',
-    description: t('审查还没提交的改动；后面跟分支名就审查相对这个分支的改动'),
+    description: t('审查这次的改动，只提意见不改文件；后面跟分支名就审查相对这个分支的改动'),
     hint: t('[分支]'),
     panel: true,
     action: 'review',
-    // 全能对话里不就地审查，按用户分配开一个只读的评审子对话（server/tasks/routes/actions/history.ts）
+    // 这一段只给全能对话：按用户分配开一个只读的评审子对话。别的对话派一次「评审」或让 CLI 自己审（shared/review/ask.ts）
     prompt: assignPrompt(
       '评审（只读评审子对话，不改文件）',
       'role 写「评审对话」，message 写清评审范围（没写就是还没提交的改动；写了分支名就是相对这个分支的改动）和要重点看的地方',

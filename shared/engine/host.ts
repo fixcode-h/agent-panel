@@ -156,6 +156,8 @@ export interface ReviewBrief {
   context?: string
   /** 要评审的文件（相对项目根）：只取这些文件的差异；不写取这个对话改过的全部文件 */
   files?: string[]
+  /** 和哪个分支或提交比（HEAD 就是还没提交的改动）：写了取工作区相对它的全部改动，不只这个对话改过的；只有 git 仓库能用 */
+  base?: string
   /** 新增公开函数的复用检查（shared/review/reuse.ts）：加了什么、看了哪里、为什么不用现成的 */
   reuse?: ReuseCheck[]
 }

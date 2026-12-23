@@ -25,6 +25,7 @@ await runShard('对话与续接', async (api) => {
     readLog,
     step,
     cli,
+    git,
     setupBase,
   } = api
   const { project, B, C, settings } = await setupBase()
@@ -1041,9 +1042,11 @@ ${prompt}
     assert.equal(c.op, 'review')
     assert.deepEqual(c.reviewTarget, { type: 'uncommittedChanges' })
     assert.equal(a.messages.at(-1).text, '审查结论：没有发现问题。', '只显示审查结论')
-    await call('POST', `/tasks/${b.id}/review`, { base: 'main' })
+    // 要比的分支得真有：没有的当场报错，不白跑一轮（21 分片里测）
+    git('branch', 'review-base')
+    await call('POST', `/tasks/${b.id}/review`, { base: 'review-base' })
     b = await waitDone(b.id)
-    assert.ok(calls().at(-1).input.includes('请审查当前分支相对 main 的改动'))
+    assert.ok(calls().at(-1).input.includes('请审查当前分支相对 review-base 的改动'))
     step('审查改动：Codex 用审查模式，其他 CLI 按审查的要求跑一轮')
 
     // ---- 分叉、撤回 ----

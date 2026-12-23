@@ -1169,6 +1169,40 @@ test('子任务：派「评审」时面板把改动附进提示词，复看只�
   )
 })
 
+test('子任务：评审交接单点名和哪个分支比，复看还是只看上一轮之后的；取不到差异写明让它自己取', async () => {
+  const w = workflow([{ id: 's1', title: '一步', instructions: '一。' }])
+  const { host, log } = makeHost(w, async (call) => {
+    if (call.step?.id === 'a/step/s1') {
+      const o = call.orch!
+      const brief = { goal: '登录改版', checks: '没跑' }
+      const spec = { title: '评审', instructions: '看改动', agent: '评审' }
+      const first = o.spawn([{ ...spec, review: { ...brief, base: 'dev' } }]).ids
+      await o.wait(first, 1000)
+      await o.wait(o.spawn([{ title: '复看', instructions: 'R1 已修', resume: first[0] }]).ids, 1000)
+      await o.wait(o.spawn([{ ...spec, review: { ...brief, base: 'gone' } }]).ids, 1000)
+      return '一步结果'
+    }
+    call.orch?.submitVerdict?.({ verdict: 'pass' })
+    return '看完了'
+  })
+  host.agents = [...agents, { ...agent('r', '评审'), origin: 'builtin:reviewer' }]
+  const asked: unknown[][] = []
+  host.reviewDiff = async (since, files, base) => {
+    asked.push([since, files, base])
+    return base === 'gone' ? null : { snapshot: 'tree1', stat: ' a.ts | 2 +-', diff: '@@ 差异 @@' }
+  }
+  await runEngineTurn(host)
+  assert.deepEqual(asked, [
+    [undefined, undefined, 'dev'],
+    ['tree1', undefined, undefined],
+    [undefined, undefined, 'gone'],
+  ])
+  const prompts = log.filter((c) => c.step?.slot === 'sub').map((c) => c.prompt)
+  assert.match(prompts[0], /相对「dev」的改动（含还没提交的，不只派评审的对话改的）/)
+  assert.match(prompts[1], /上一轮评审之后的增量/)
+  assert.match(prompts[2], /取不出相对「gone」的差异/)
+})
+
 test('子任务：接着的那次评审没交结论，复看从上一次交了结论的比起，不漏掉中间那段', async () => {
   const w = workflow([{ id: 's1', title: '一步', instructions: '一。' }])
   const since: (string | undefined)[] = []

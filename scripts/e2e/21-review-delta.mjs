@@ -14,7 +14,7 @@ import { runShard } from './harness.mjs'
 await runShard(
   '评审只看增量',
   async (api) => {
-    const { call, sleep, waitFor, waitDone, step, setupBase, log, readLog } = api
+    const { call, sleep, waitFor, waitDone, step, setupBase, log, readLog, git } = api
     const { project, B, agent } = await setupBase()
     const { id: _id, createdAt: _c, updatedAt: _u, ...projectInput } = project
     await call('PUT', `/projects/${project.id}`, { ...projectInput, childIsolation: 'worktree' })
@@ -138,6 +138,64 @@ await runShard(
     assert.equal(last.status, 'done', '新计划里那条评审不会一直挂着没做')
     assert.match(last.note, /没再改过文件/)
     step('评审之后没再改：换了新计划也直接收尾，新计划里的评审步骤由面板标完成')
+
+    // ---- 用户点「审查改动」：协调器派一次评审，意见带编号，逐条请用户定 ----
+    const review = (id, body = {}) => call('POST', `/tasks/${id}/review`, body)
+    const boss = await open({ agentId: coder.id, prompt: '登录这块交给你', askUser: true })
+    await settled(boss.id)
+    const before = (await get(boss.id)).messages.length
+    await assert.rejects(review(boss.id, { base: 'no-such-branch' }), /找不到分支「no-such-branch」/)
+    assert.equal((await get(boss.id)).messages.length, before, '分支名写错当场说，不白跑一轮')
+    git('branch', 'before-login', 'HEAD~1')
+    await review(boss.id, { base: 'before-login' })
+    const asked = await waitFor(
+      async () => {
+        const t = await get(boss.id)
+        return t.requests.length ? t : null
+      },
+      { label: '评审回来、逐条问用户', timeout: 60000 },
+    )
+    const sent = asked.messages.slice(before).filter((m) => m.role === 'user')
+    assert.equal(sent[0].text, '审查相对 before-login 的改动', '对话里只显示一句短的')
+    const [judged] = reviews(asked)
+    assert.deepEqual(
+      [judged.submitted.verdict, judged.submitted.blockers.map((b) => b.id)],
+      ['fail', ['R1', 'R2']],
+      '结论走 submit_verdict，每条有编号',
+    )
+    const letter = readLog(log)
+      .filter((c) => (c.input ?? '').includes('相对「before-login」的改动'))
+      .at(-1)
+    assert.match(letter?.input ?? '', /logic\.ts/, '评审收到相对那个分支的差异，不用派它的人自己去取')
+    assert.deepEqual(
+      asked.requests[0].questions.map((q) => [q.header, q.options.map((o) => o.label ?? o)]),
+      [
+        ['R1', ['采纳', '驳回', '先记下，这次不改']],
+        ['R2', ['采纳', '驳回', '先记下，这次不改']],
+      ],
+    )
+    await call('POST', `/tasks/${boss.id}/requests/${asked.requests[0].id}`, { allow: true, answers: ['采纳', '驳回'] })
+    const told = (await settled(boss.id)).messages.find((m) => m.answers?.length)
+    assert.deepEqual(
+      told.answers.map((x) => x.answer),
+      ['采纳', '驳回'],
+    )
+    step('审查改动：协调器派一次评审，意见带 R 编号，逐条问用户采纳还是驳回；分支名写错当场说')
+
+    // 子对话的提问先到父对话：父对话关着「提问」就由它的 AI 答，用户点的这次评审不能变成 AI 替他定
+    const kid = await open({ agentId: coder.id, parentTaskId: top.id, prompt: 'ONLY_TALK 看一眼登录页', askUser: true })
+    await settled(kid.id)
+    assert.equal((await get(top.id)).askUser, false)
+    writeFileSync(path.join(project.path, 'left.ts'), 'export const c = 3\n')
+    await review(kid.id)
+    const kidAsk = await waitFor(
+      () => readLog(log).find((c) => (c.input ?? '').includes('## 用户要审查改动') && c.input.includes('不要提问')),
+      { label: '子对话收到要求', timeout: 20000 },
+    )
+    assert.match(kidAsk.input, /这次评审收尾时一样算数/)
+    await settled(kid.id)
+    step('子对话里点审查改动：父对话关着提问时列给用户自己回，不交给父对话的 AI 定')
+    await call('DELETE', `/tasks/${boss.id}`)
     await call('DELETE', `/tasks/${top.id}`)
     // 计划没做完时面板隔 2 秒推它一次，而假 CLI 每轮都写文件、不算空转，会一直推下去，用例发的消息就撞进那些轮次里。
     // 这一片只看评审门禁，不测推计划（在 09 分片）

@@ -76,8 +76,8 @@ export const EN_DESIGN: Record<string, string> = {
     "The selected conversation is attached as a transcript. The AI uses it as reference and won't redo the requests in it.",
   '压缩上下文：把之前的对话压成摘要，腾出上下文':
     'Compact context: summarize the conversation so far to free up context',
-  '审查还没提交的改动；后面跟分支名就审查相对这个分支的改动':
-    'Review uncommitted changes; add a branch name to review changes against that branch',
+  '审查这次的改动，只提意见不改文件；后面跟分支名就审查相对这个分支的改动':
+    'Review the changes. Comments only, no files are changed; add a branch name to review changes against that branch',
   '[分支]': '[branch]',
   '分配一个子对话按设计文档落实代码（子对话用中档模型）':
     'Assign a sub-conversation to implement a design doc (it uses the medium model)',

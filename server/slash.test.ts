@@ -85,3 +85,18 @@ test('AI 创建命令：校验 front matter、命令名不和内置的重名', (
   assert.ok(resolveProposal('command', { name: 'a', content: '没有 front matter' }, ctx).error)
   assert.ok(resolveProposal('command', { name: 'a', content: '---\ndescription: x\n---\n' }, ctx).error)
 })
+
+test('按对话写法不同的内置命令由调用方展开：用户自己有同名命令时还是用他的', async () => {
+  const builtin = (name: string, args: string) => (name === 'review' ? `派评审：${args}` : undefined)
+  assert.equal(await expandSlash('/review dev', 'claude', '', true, undefined, builtin), '派评审：dev')
+  assert.match(await expandSlash('/explain 登录', 'claude', '', true, undefined, builtin), /登录/)
+  await writeLibrary(
+    ALL_AGENTS,
+    'command',
+    'review',
+    '---\ndescription: 我的审查\n---\n按我的清单审查 $ARGUMENTS\n',
+    true,
+  )
+  const mine = await expandSlash('/review dev', 'claude', '', true, undefined, builtin)
+  assert.match(mine, /按我的清单审查 dev/)
+})

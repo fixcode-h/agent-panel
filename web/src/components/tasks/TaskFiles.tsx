@@ -15,6 +15,8 @@ import {
 import { toast } from '@/lib/toast'
 import { type OutsideChange, type Task, type TaskStep } from '@shared/schema'
 import { mergeChanges, taskSummary } from '@shared/task'
+import { reviewWay } from '@shared/review/ask'
+import { defaultSettings } from '@shared/settings'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { useData } from '@/lib/data'
@@ -123,7 +125,8 @@ export function TaskFiles({
   /** 停靠到右栏的诊断报告（分析稿 U7）：多一个可关的页签，报告由任务页顶层用 Portal 画进来 */
   report?: DiagnosisRail | null
 }) {
-  const { upsertTask } = useData()
+  const { upsertTask, agents, settings } = useData()
+  const review = reviewWay(task, agents, settings ?? defaultSettings())
   // 插件给的页签（ADR 0059，例如模型设计的「模型」）：标了 home 的默认停在它上面，建模时要盯的是模型，不是文件
   const pluginTabs = useTaskTabs(task)
   const home = pluginTabs.find((x) => x.home)?.id ?? 'files'
@@ -400,7 +403,17 @@ export function TaskFiles({
               onOpenOutside={(path) => setTarget({ path, local: true })}
               scoped={!!node}
               canReview={
-                !node && task.status !== 'running' && !task.simulated && !!files.info?.isGit && changes.length > 0
+                !node &&
+                task.status !== 'running' &&
+                !task.simulated &&
+                // CLI 自己审只认 git；派评审时差异由面板取，P4 和没有版本管理的项目也行
+                (review !== 'cli' || !!files.info?.isGit) &&
+                changes.length > 0
+              }
+              reviewHint={
+                review === 'subtask'
+                  ? t('派一次独立评审看这些改动，只提意见不改文件；意见带编号，由你逐条定采纳还是驳回')
+                  : t('让 Agent 审查还没提交的改动，只列问题，不改文件')
               }
               reviewing={reviewing}
               onReview={async () => {
@@ -452,7 +465,7 @@ export function TaskFiles({
 /**
  * 「改动」Tab 的内容：只列改过的文件（标记 + 路径 + 增删行数），点开在中间的差异窗口里看；
  * 项目根之外写过的文件单独一组，只列路径、点开看内容（没有 git 快照，不做差异和撤销）。
- * 底部可以让 CLI 审查还没提交的改动
+ * 底部可以审查这些改动（谁来审见 shared/review/ask.ts）
  */
 function ChangesList({
   changes,
@@ -464,6 +477,7 @@ function ChangesList({
   onOpenOutside,
   scoped,
   canReview,
+  reviewHint,
   reviewing,
   onReview,
 }: {
@@ -479,6 +493,7 @@ function ChangesList({
   /** 看的是流程图里选中的节点，不是整个任务 */
   scoped: boolean
   canReview: boolean
+  reviewHint: string
   reviewing: boolean
   onReview: () => void
 }) {
@@ -580,7 +595,7 @@ function ChangesList({
             type="button"
             onClick={onReview}
             disabled={reviewing}
-            title={t('让 Agent 审查还没提交的改动，只列问题，不改文件')}
+            title={reviewHint}
             className={cn(menuItem, 'text-xs')}
           >
             {reviewing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ScanSearch className="h-3.5 w-3.5" />}
