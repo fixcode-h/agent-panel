@@ -5,7 +5,7 @@ import { getCli } from '@shared/clis'
 import { contextBreakdown } from '@shared/context-breakdown'
 import { autoCompactPct } from '@shared/models/auto-compact'
 import { t } from '@shared/i18n'
-import type { AgentUsage, SessionInfo, Task } from '@shared/schema'
+import type { SessionInfo, Task } from '@shared/schema'
 import { agentRun, cliSettings, defaultCli } from '@shared/settings'
 import { withTaskModel } from '@shared/tasks/run'
 import { api } from '@/lib/api'
@@ -16,27 +16,8 @@ import { useData } from '@/lib/data'
 import type { ContextBreakdown } from '@shared/context-breakdown'
 import { ContextHead, ContextLegend } from './ContextUsage'
 import { bigToolResults } from '@shared/context-big-results'
+import { sessionUsage } from './session-usage'
 import { SessionDisclosure, SessionDisclosureItem } from './SessionCard'
-
-/**
- * 这个对话现在是谁在答话、它的上下文用量：对话按自己最后一条回复的角色（和输入框下的上下文圆环同一口径），
- * 工作流按最近开始的、报过窗口的节点
- */
-export function sessionUsage(task: Task): { agentId: string; usage: AgentUsage } | null {
-  const agents = task.usage.agents
-  let id = ''
-  if (task.mode === 'workflow') {
-    id =
-      [...task.steps]
-        .filter((s) => s.usage?.window && agents[s.agentId])
-        .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]?.agentId ?? ''
-  } else {
-    // 只看对话自己的回复：派出的子任务（带 step）的回复也在 messages 里，算上的话会话栏在对话和子任务之间来回跳
-    id = [...task.messages].reverse().find((m) => !m.step && m.agentId && agents[m.agentId])?.agentId ?? ''
-  }
-  if (!id) id = Object.keys(agents).at(-1) ?? ''
-  return id && agents[id] ? { agentId: id, usage: agents[id] } : null
-}
 
 /**
  * 会话栏「上下文」那一块的取数：当前答话的角色、它用的 CLI、对话目录信息和细分。
