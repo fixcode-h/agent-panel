@@ -25,7 +25,7 @@ export function RunningJobs({ children, stopping }: { children: React.ReactNode;
             <span className="flex min-w-0 items-center gap-2">
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
               <span className="min-w-0 flex-1 truncate">{j.title}</span>
-              <span className="shrink-0 text-caption text-subtle">{jobProgress(j)}</span>
+              <span className="max-w-[45%] shrink-0 truncate text-caption text-subtle">{jobProgress(j)}</span>
             </span>
             {stopping && j.noCancel && <span className="pl-5.5 text-caption text-warning">{j.noCancel}</span>}
           </li>
