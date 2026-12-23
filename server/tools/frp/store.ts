@@ -11,6 +11,7 @@ import { getSecret, setSecret } from '../../secrets/store.ts'
 import { FrpConfig, type FrpConfigSave } from '../../../shared/tools/frp/schema.ts'
 import { defaultMappings } from '../../../shared/tools/frp/config.ts'
 import { toolConfig } from '../config-file.ts'
+import { readableKey } from './keygen.ts'
 
 export const FRP_DIR = path.join(DATA_DIR, 'frp')
 const NS = 'tool:frp'
@@ -34,6 +35,20 @@ export type SecretKey = 'sshPassword' | 'sshPrivateKey' | 'frpToken' | 'aliyunSe
 
 export const secret = (k: SecretKey) => getSecret(NS, k)
 export const putSecret = (k: SecretKey, v: string) => setSecret(NS, k, v)
+
+// 模块状态：缓存，上次核对过的面板密钥；整份状态推得很频繁，不用每次都解析一遍
+let checked = { key: '', ok: true }
+
+/**
+ * 存着的面板密钥。以前生成时没核对，约三百把里有一把是坏的（keygen.ts）：当成没有，用户输密码才登得上、
+ * 能重新装一把；bad 让页面说清为什么又要输密码
+ */
+export async function panelKey(): Promise<{ key: string; bad: boolean }> {
+  const key = await secret('sshPrivateKey')
+  if (!key) return { key, bad: false }
+  if (checked.key !== key) checked = { key, ok: await readableKey(key) }
+  return checked.ok ? { key, bad: false } : { key: '', bad: true }
+}
 
 /** frp 令牌：没有就生成一个（48 位十六进制） */
 export async function ensureToken() {
@@ -79,9 +94,15 @@ const tail4 = (s: string) => (s.length > 8 ? s.slice(-4) : s ? '••••' : 
 export async function secretFlags() {
   const [pw, key, tok, ali] = await Promise.all([
     secret('sshPassword'),
-    secret('sshPrivateKey'),
+    panelKey(),
     secret('frpToken'),
     secret('aliyunSecret'),
   ])
-  return { password: !!pw, panelKey: !!key, tokenTail: tail4(tok), aliyunSecretTail: tail4(ali) }
+  return {
+    password: !!pw,
+    panelKey: !!key.key,
+    panelKeyBad: key.bad,
+    tokenTail: tail4(tok),
+    aliyunSecretTail: tail4(ali),
+  }
 }

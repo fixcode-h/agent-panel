@@ -14,7 +14,7 @@ import { t } from '../../../shared/i18n.ts'
 import { KEY_COMMENT } from '../../../shared/tools/frp/config.ts'
 import type { FrpConfig } from '../../../shared/tools/frp/schema.ts'
 import { newKeyPair } from './keygen.ts'
-import { patchConfig, putSecret, secret } from './store.ts'
+import { panelKey, patchConfig, putSecret, secret } from './store.ts'
 
 export interface SshAuth {
   password: string
@@ -59,12 +59,16 @@ const KEEPALIVE_TRIES = 3
 /** 按配置的方式拿登录凭据：这次请求带的密码优先，其次记住的密码，再其次面板密钥 */
 export async function resolveAuth(c: FrpConfig, given?: string): Promise<SshAuth> {
   const password = given || (c.auth === 'savedPassword' ? await secret('sshPassword') : '')
-  const privateKey = c.auth === 'panelKey' ? await secret('sshPrivateKey') : ''
+  const { key: privateKey, bad } = c.auth === 'panelKey' ? await panelKey() : { key: '', bad: false }
   if (!password && !privateKey)
     throw new Error(
-      c.auth === 'panelKey'
-        ? t('面板密钥丢了（本机加密区里没有）：输入一次服务器密码重新部署，会重新装一把密钥')
-        : t('要登录服务器，请输入密码'),
+      c.auth !== 'panelKey'
+        ? t('要登录服务器，请输入密码')
+        : bad
+          ? t(
+              '本机存着的面板密钥是坏的，登不上服务器（旧版生成密钥时偶尔会写坏，现在生成后会核对）：输入一次服务器密码重新部署，会换一把新的',
+            )
+          : t('面板密钥丢了（本机加密区里没有）：输入一次服务器密码重新部署，会重新装一把密钥'),
     )
   return { password, privateKey }
 }
@@ -298,7 +302,8 @@ export function upload(conn: SshConn, local: string, remote: string) {
 export async function installPanelKey(conn: SshConn) {
   // 只能从 default 取：直接跑源码时 utils 不在具名导出里，取出来是 undefined（打包后的单文件里两种都有）
   const { default: ssh2 } = await import('ssh2')
-  let priv = await secret('sshPrivateKey')
+  // 存着的是坏的就当没有，下面换一把
+  let { key: priv } = await panelKey()
   let pub = ''
   if (priv) {
     const parsed = ssh2.utils.parseKey(priv)

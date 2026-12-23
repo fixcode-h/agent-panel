@@ -159,6 +159,8 @@ export const FrpOverview = z.object({
   secrets: z.object({
     password: z.boolean(),
     panelKey: z.boolean(),
+    /** 存着一把读不了的面板密钥（旧版生成时写坏的），当成没有 */
+    panelKeyBad: z.boolean(),
     /** frp 令牌末 4 位；空 = 还没生成 */
     tokenTail: z.string(),
     aliyunSecretTail: z.string(),

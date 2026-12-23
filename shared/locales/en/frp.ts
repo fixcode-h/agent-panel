@@ -233,6 +233,8 @@ export const EN_FRP: Record<string, string> = {
   '要登录服务器，请输入密码': 'Enter the password to log in to the server',
   '服务器的指纹变了（记下的是 {expected}，这次是 {got}）：服务器重装过系统，或者有人冒充这台服务器。确认是自己重装的，点「信任新指纹」再试。':
     'The server\'s fingerprint changed (recorded {expected}, got {got}): the server was reinstalled, or someone is impersonating it. If you reinstalled it yourself, click "Trust new fingerprint" and try again.',
+  '本机存着的面板密钥是坏的，登不上服务器（旧版生成密钥时偶尔会写坏，现在生成后会核对）：输入一次服务器密码重新部署，会换一把新的':
+    "The panel key stored on this computer is damaged and can't log in to the server (older versions sometimes wrote a bad key; new ones are checked after they are made): enter the server password once and redeploy to replace it",
   'SSH 登录失败：用户名或密码不对（{msg}）': 'SSH login failed: wrong user name or password ({msg})',
   '连不上 {server}:{port}：请确认 IP 正确，并在阿里云安全组里放行 SSH 端口（{msg}）':
     "Can't reach {server}:{port}: check the IP and allow the SSH port in the Alibaba Cloud security group ({msg})",
