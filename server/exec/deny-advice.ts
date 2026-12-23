@@ -22,6 +22,15 @@ const denied = taskMap<Map<string, number>>('exec.deny-advice 拒绝次数') // 
 /** 认「同一个操作」：卡片标题里就是命令原文 / 文件路径 / 工具名；详情里有 CLI 写的理由，每次措辞可能不同，不算进去 */
 const keyOf = (req: Pick<TaskRequest, 'kind' | 'title'>) => `${req.kind}\n${req.title.replace(/\s+/g, ' ').trim()}`
 
+/**
+ * 用户拒绝过标题以 name 结尾的请求（工具授权卡的标题就是「使用工具：<工具名>」），之后也没再允许。
+ * 面板工具连着失败时用（./panel-fault.ts）：Codex 里用户点拒绝和 CLI 自己拒掉，工具结果是同一句话
+ */
+export const refusedTitle = (task: Pick<Task, 'id' | 'grants'>, name: string) =>
+  [...(denied.get(task.id)?.keys() ?? [])].some((k) => k.endsWith(name)) ||
+  // 勾着「本对话不再询问」拒绝的存了盘，重启后计数没了也认得出
+  (task.grants?.rules ?? []).some((g) => g.denied && !!g.label?.endsWith(name))
+
 /** 提示词发给 Agent，不翻译 */
 const FIRST =
   '不要用同样或等价的命令重试，也不要换个写法绕过这次拒绝；确实需要这一步的话，直接问用户为什么不行、要怎么做。'

@@ -5,6 +5,7 @@ import {
   NO_PROBES,
   addProbes,
   argErrorIn,
+  panelFault,
   probeKind,
   probeTotal,
   toolFailures,
@@ -130,4 +131,57 @@ test('参数传错：MCP 工具报未知参数、缺必填、zod 校验失败算
   assert.equal(probeKind(tool({ failed: true, exitCode: 1, output: '"code": "invalid_type"' })), undefined)
   assert.equal(argErrorIn('Found 3 symbols'), '')
   assert.equal(argErrorIn("unexpected keyword argument 'scope'"), '多余参数')
+})
+
+test('面板故障：工具抛异常、连不上、超时、被 CLI 拒掉才算，业务上的失败和别家的工具不算', () => {
+  const own = (output: string, over: Partial<ToolUse> = {}) =>
+    panelFault(tool({ kind: 'other', name: 'MCP', label: 'panel · find', failed: true, output, ...over }))
+  // 自己抛的：只说明这一个工具有问题
+  assert.equal(own('面板出错，这一步没有做成：EACCES: permission denied, open /data/x.json')?.scope, 'tool')
+  assert.equal(own('插件出错，这一步没有做成：Cannot read properties of undefined')?.scope, 'tool')
+  assert.equal(own('工具 demo_run 超过 30 秒没有完成，已取消')?.scope, 'tool')
+  // CLI 报的：说的是整个服务。前六条是真 CLI 连一个故意出错的 MCP 服务时的原话（2026-12-23 实测）
+  for (const out of [
+    'Error POSTing to endpoint: {"jsonrpc":"2.0","id":null,"error":{"code":-32001,"message":"这一轮已经结束了"}}',
+    'ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true`',
+    'ECONNREFUSED: Unable to connect. Is the computer able to access the url?',
+    'MCP server "panel" tool "find" timed out after 3s',
+    'tool call error: tool call failed for `panel/find`\n\nCaused by:\n    timed out awaiting tools/call after 3s',
+    'tool call error: tool call failed for `panel/find`\n\nCaused by:\n    0: Transport send error: Transport [x] error',
+    'The operation timed out.',
+    'MCP error -32001: Request timed out',
+    '<tool_use_error>Error: MCP error -32000: Connection closed</tool_use_error>',
+    'MCP server "panel" tool "find" sent no response or progress for 300s; aborting. If this server is configured…',
+    'error sending request for url (http://127.0.0.1:8787/api/ask/mcp/x)',
+    'Streamable HTTP error: Error POSTing to endpoint (HTTP 502)',
+    'user rejected MCP tool call',
+    "Claude requested permissions to use mcp__panel__find, but you haven't granted it yet.",
+    '{"jsonrpc":"2.0","id":null,"error":{"code":-32001,"message":"这一轮已经结束了"}}',
+  ])
+    assert.equal(own(out)?.scope, 'server', out)
+
+  // 参数写错、守卫退回、用户拒绝、编译测试没过、工具自己写明的原因：不是面板的问题
+  for (const out of [
+    '参数不对：action 写错了',
+    '面板出错，这一步没有做成：[{"code":"invalid_type","path":["steps"]}]',
+    'MCP error -32602: Invalid arguments for tool find',
+    '【面板】这个对话是只读身份，不能改文件',
+    '用户拒绝了这个操作\n不要用同样或等价的命令重试',
+    '编译没通过：LINK : fatal error LNK1104，等链接器超时后退出（timed out）',
+    '没有请求收尾：计划还有步骤没做完',
+    '连不上编辑器：connect ECONNREFUSED 127.0.0.1:1',
+    '',
+  ])
+    assert.equal(own(out), undefined, out)
+  // 没标失败的、别家 MCP 服务的、CLI 自己的命令：不归这里管
+  assert.equal(own('The operation timed out.', { failed: undefined }), undefined)
+  assert.equal(own('The operation timed out.', { label: 'notion · search' }), undefined)
+  assert.equal(own('The operation timed out.', { kind: 'run', name: undefined, label: 'curl panel/find' }), undefined)
+  // 经 more_tools 调的按真正的那个工具算；转给别家服务的不算面板的
+  const more = (name: string) => ({
+    label: 'panel · more_tools',
+    input: JSON.stringify({ name, arguments: {} }),
+  })
+  assert.equal(own('The operation timed out.', more('list_peers'))?.tool, 'list_peers')
+  assert.equal(own('The operation timed out.', more('notion__search')), undefined)
 })

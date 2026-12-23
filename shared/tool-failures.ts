@@ -7,7 +7,9 @@
  *
  * 探路失败仍然是失败调用的一部分：`failed` 含它，不另算一次调用，报告里写成「失败 N 次（其中探路 M 次）」。
  */
+import { MORE_TOOLS, unwrapMoreTools } from './panel-tools.ts'
 import type { ToolUse } from './schema.ts'
+import { isOwnMcpServer } from './tool-names.ts'
 
 export type ProbeKind = 'tool' | 'arg' | 'path' | 'command'
 
@@ -110,6 +112,75 @@ export function probeKind(tool: ToolUse): ProbeKind | undefined {
   if (!tool.failed) return undefined
   const text = textOf(tool)
   return PROBE_RULES.find((r) => r.match(tool, text))?.kind
+}
+
+/** 面板工具里没人接住的异常，交回给 Agent 时的开头（server/ask-mcp.ts）；下面的 PANEL_FAULT_RULES 按它认 */
+export const PANEL_FAULT_LEAD = '面板出错，这一步没有做成：'
+/** 同上，插件工具的代码抛的（server/plugins/mcp.ts）。插件自己写明原因抛的 Error 是业务上的失败，不带这个开头 */
+export const PLUGIN_FAULT_LEAD = '插件出错，这一步没有做成：'
+
+/** 这次调用是不是面板自己的工具（调度服务、装着的插件）：拆出服务名和工具名；别家的 MCP 服务、CLI 自己的工具返回 undefined */
+export function ownToolOf(tool: ToolUse): { server: string; tool: string } | undefined {
+  if (tool.kind !== 'other' || tool.name !== 'MCP') return undefined
+  const [server, name] = tool.label.split(' · ')
+  if (!name || !isOwnMcpServer(server)) return undefined
+  if (name !== MORE_TOOLS) return { server, tool: name }
+  // 经 more_tools 调的按真正的那个工具算；它转给别家服务的（ADR 0085）不是面板的工具，坏了不赖面板
+  const inner = unwrapMoreTools(tool.input ?? '')
+  return inner && { server, tool: inner.name }
+}
+
+export interface PanelFault {
+  server: string
+  tool: string
+  /** 坏的是哪一层：tool 只有这个工具（它的代码抛了异常），server 是整个服务（连不上、没回应、被 CLI 拒掉） */
+  scope: 'tool' | 'server'
+}
+
+/**
+ * 面板故障的写法（用户 2026-12-23）：面板的工具没能把活干完，而且不是 Agent、用户或项目的原因。只有对上这张表的才算，
+ * 别的失败（参数写错、守卫按规则退回、用户拒绝、编译或测试没过、工具自己写明了原因）都不算，免得把正常的退回说成面板坏了。
+ * 分两种来源：面板写的（中文，带固定开头），和 CLI 报的（英文原文，cli: true）。CLI 那几条只认开头没有中文的：
+ * 插件自己写的「连不上编辑器：ECONNREFUSED」说的是用户的软件没开，不是面板连不上。一种写法一行，新版 CLI 换了说法在这里加
+ */
+const PANEL_FAULT_RULES: { scope: PanelFault['scope']; cli?: boolean; re: RegExp }[] = [
+  { scope: 'tool', re: new RegExp(`^(?:${PANEL_FAULT_LEAD}|${PLUGIN_FAULT_LEAD})`) },
+  // 插件工具声明的时限到了（server/plugins/mcp.ts）
+  { scope: 'tool', re: /^工具 \S+ 超过 \d+ 秒没有完成，已取消/ },
+  // 对话还在跑，插件的会话却已经作废（server/plugins/mcp.ts 的 404）
+  { scope: 'server', re: /-32001\D{0,40}这一轮已经结束了/ },
+  // 没回应：Claude Code、Codex 等不到结果掐断的几种说法
+  { scope: 'server', cli: true, re: /\btimed? ?out\b|sent no response or progress|deadline has elapsed/i },
+  // 连不上：Node / Bun 的 fetch、MCP SDK、Codex 的 rmcp
+  {
+    scope: 'server',
+    cli: true,
+    re: /\bE(?:CONNREFUSED|CONNRESET|PIPE)\b|socket hang up|fetch failed|unable to connect|error sending request|connection (?:closed|refused|reset|error)|transport (?:closed|(?:send )?error)|(?:server|client)\b.{0,60}\bnot connected|streamable http error|MCP error -3200[01]\b/i,
+  },
+  // 被 CLI 拒掉、没问到用户：2026-12-18 Codex 把面板的 5 次调用全拒了（docs/lessons/asks.md）。
+  // 用户在授权卡上点的拒绝，Codex 回的也是这句，由调用方按卡片记录排除（server/hooks/tool-after-hints.ts）
+  {
+    scope: 'server',
+    cli: true,
+    re: /user (?:rejected|cancell?ed) MCP tool call|requested permissions to use \S+, but you haven't granted|permission to use \S+ has been (?:auto-)?denied/i,
+  },
+]
+
+/** 只看开头这么多字：故障的说法都在最前面，后面可能带着调用参数 */
+const FAULT_HEAD = 400
+const CJK = /[\u4e00-\u9fff]/
+
+/** 这次失败是不是面板自己的问题，是的话坏在哪一层；一处判断，两家 CLI 共用（server/hooks/tool-after-hints.ts 的 panelFaultHint） */
+export function panelFault(tool: ToolUse): PanelFault | undefined {
+  if (!tool.failed) return undefined
+  const own = ownToolOf(tool)
+  // CLI 报错的外壳去掉：<tool_use_error>、Error:
+  const text = (tool.output ?? '').replace(/^\s*(?:<tool_use_error>\s*)?(?:Error:\s*)*/i, '').slice(0, FAULT_HEAD)
+  // 参数错也可能是抛出来的（zod 校验没过）：照参数错算
+  if (!own || !text || argErrorIn(text)) return undefined
+  const cjk = CJK.test(text)
+  const hit = PANEL_FAULT_RULES.find((r) => !(r.cli && cjk) && r.re.test(text))
+  return hit && { ...own, scope: hit.scope }
 }
 
 /** 一组工具调用：总数、失败数、探路分类，一次遍历算完 */

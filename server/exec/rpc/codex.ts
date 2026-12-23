@@ -8,7 +8,7 @@ import { createRpcSession, type RpcSession } from './session.ts'
 import type { RpcAdapter, RpcContext } from './types.ts'
 import { unwrapShell } from '../../../shared/shell-command.ts'
 import { asyncQuestions, emitCodexAsk, isAsyncQuestion } from './codex-ask.ts'
-import { collabAgentEvents, phaseOf, wholeMessageEvents } from './codex-items.ts'
+import { collabAgentEvents, mcpRow, phaseOf, wholeMessageEvents } from './codex-items.ts'
 
 const START_TIMEOUT_MS = 60_000
 
@@ -341,24 +341,7 @@ export function codexAdapter(
           }
         })
       case 'mcpToolCall':
-        return [
-          {
-            type: 'tool',
-            tool: {
-              kind: 'other',
-              name: 'MCP',
-              label: `${item.server ?? 'mcp'} · ${item.tool ?? ''}`,
-              detail: item.error ? t('失败') : '',
-              input: item.arguments ? clipDetail(JSON.stringify(item.arguments, null, 2)) : undefined,
-              output: item.error
-                ? clipDetail(toolText(item.error.message ?? item.error))
-                : item.result
-                  ? clipDetail(toolText(item.result.content ?? item.result))
-                  : undefined,
-              failed: !!item.error || undefined,
-            },
-          },
-        ]
+        return [{ type: 'tool', tool: mcpRow(item) }]
       case 'dynamicToolCall':
         return [
           {

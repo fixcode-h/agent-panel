@@ -236,3 +236,28 @@ test('CLI 断开这次调用：授权卡收到取消信号、跟着作废', asyn
   assert.equal(cardSignal?.aborted, true, '卡片的信号跟着取消')
   m.close()
 })
+
+test('插件工具的代码自己出错：带「插件出错」开头，和插件写明原因抛的 Error 分得开', async () => {
+  const m = openPluginMcp('demo', 'demo', 'task-broken', () => [
+    {
+      name: 'why',
+      description: '',
+      inputSchema: {},
+      call: async () => Promise.reject(new Error('编辑器没开：先打开它')),
+    },
+    {
+      name: 'bug',
+      description: '',
+      inputSchema: {},
+      call: async (a) => ({ content: [{ type: 'text', text: (a.missing as { x: string }).x }] }),
+    },
+  ])
+  const text = async (name: string) => {
+    const r = await call(m.url, name)
+    assert.equal(r.isError, true)
+    return (r.content as { text: string }[])[0].text
+  }
+  assert.equal(await text('why'), '编辑器没开：先打开它')
+  assert.match(await text('bug'), /^插件出错，这一步没有做成：.*undefined/)
+  m.close()
+})

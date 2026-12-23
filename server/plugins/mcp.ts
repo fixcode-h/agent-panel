@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { randomUUID } from 'node:crypto'
 import type { McpCallContext, McpResult, McpTool, PluginConfirm, PluginConfirmResult } from './sdk.ts'
+import { PLUGIN_FAULT_LEAD } from '../../shared/tool-failures.ts'
 import { log } from '../log.ts'
 import { notePluginEffect } from './effects.ts'
 import { clipPluginResult, saveToHandoff } from './mcp-clip.ts'
@@ -166,6 +167,13 @@ async function callTool(s: Session, tool: McpTool, args: Record<string, unknown>
   }
 }
 
+/**
+ * 插件代码自己出的错（读了不存在的字段、fetch 没接住），不是插件写明原因抛的 Error：带上固定开头，Agent 不会当成自己参数写错，
+ * 连着几次时面板也认得出是插件的问题（shared/tool-failures.ts 的 panelFault）。SyntaxError 不算：多半是用户的 JSON 写坏了
+ */
+const brokenCode = (e: unknown) =>
+  !(e instanceof Error) || e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError
+
 /** 一条 JSON-RPC 请求；通知（没有 id）返回 undefined。协议分发和面板外的入口共用（mcp-endpoint/rpc.ts），这里只管这一轮的会话 */
 function handle(s: Session, msg: any) {
   return mcpDispatch(msg, {
@@ -191,7 +199,7 @@ function handle(s: Session, msg: any) {
         // 插件工具出错原样交给 Agent（不悄悄重试），日志里也记一笔方便排查；验证类工具出错按没通过记
         log.warn('plugin', `插件工具出错：${s.pluginId}/${name}`, { error: (e as Error).message })
         settle(s, tool, { isError: true })
-        return mcpText((e as Error).message, true)
+        return mcpText(`${brokenCode(e) ? PLUGIN_FAULT_LEAD : ''}${(e as Error)?.message ?? String(e)}`, true)
       }
     },
   }).then((out) => {

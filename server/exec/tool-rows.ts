@@ -49,6 +49,7 @@ export function createToolRows(endTool: (x: ToolUse) => void, denyMark = '', too
       t.startedAt = now
       return true
     },
+    /** 返回补上结果的那一行：调用方接着看它是不是面板工具又没调成 */
     result(ev: Extract<CliEvent, { type: 'tool_result' }>) {
       // 工具的输出晚于调用到达，补到对应的那一行上
       const t = toolsById.get(ev.id)
@@ -64,6 +65,7 @@ export function createToolRows(endTool: (x: ToolUse) => void, denyMark = '', too
         delete t.running
         endTool(t)
       }
+      return t
     },
     delta(ev: Extract<CliEvent, { type: 'tool_delta' }>) {
       const t = toolsById.get(ev.id)

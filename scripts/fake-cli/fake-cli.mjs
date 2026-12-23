@@ -1044,6 +1044,42 @@ async function pluginTry(list) {
       )
   }
 }
+/**
+ * 面板工具没调成的几种样子（连不上、没回应、被 CLI 拒掉）：真的出不了这些错，照两家 CLI 的写法把那几行报出来，不真的去调。
+ * 任务里有 TOOL_ROWS:<一行 JSON 数组>，每项 {tool, output, failed}。这一轮收到的插话记进 .fault，用例据此确认 Agent 被告知了
+ */
+async function toolRowsTry() {
+  const rows = /TOOL_ROWS:(\[.*\])/.exec(input)?.[1]
+  if (!rows) return
+  const before = steered.length
+  for (const [i, r] of JSON.parse(rows).entries()) {
+    const content = [{ type: 'text', text: r.output }]
+    if (kind === 'codex')
+      note('item/completed', {
+        item: {
+          id: `row${i}`,
+          type: 'mcpToolCall',
+          server: 'panel',
+          tool: r.tool,
+          arguments: {},
+          // 真的 Codex：工具自己回的出错（isError）只有 status 是 failed，原因在 result 里
+          status: r.failed ? 'failed' : 'completed',
+          result: { content },
+        },
+      })
+    else {
+      const id = `row${i}`
+      const use = { type: 'tool_use', id, name: `mcp__panel__${r.tool}`, input: {} }
+      out({ type: 'assistant', message: { id: `mr${i}`, content: [use] } })
+      const res = { type: 'tool_result', tool_use_id: id, content: r.output, is_error: !!r.failed }
+      out({ type: 'user', message: { role: 'user', content: [res] } })
+    }
+  }
+  // 面板看到失败才插话：等一会儿，和真的一样这一轮还在跑
+  await new Promise((r) => setTimeout(r, 1500))
+  if (process.env.FAKE_CLI_LOG)
+    appendFileSync(`${process.env.FAKE_CLI_LOG}.fault`, JSON.stringify({ kind, steered: steered.slice(before) }) + '\n')
+}
 // 交结论（ADR 0041 第 16 节）：面板只认 submit_verdict 工具，不看回复里的字。提示词点名要结论时像真的 Agent 那样调一次：
 // 验收第 1 轮不通过、之后通过；条件分支有 BRANCHNO（没补 GATEFIXED）时不通过；子对话收尾前派的评审按 REVIEW_MARK 给。
 // 补问（「你还没有用 submit_verdict」）也照这个规则交。NO_VERDICT 模拟漏调工具（补问也不交）
@@ -2194,6 +2230,7 @@ if (kind === 'claude') {
   // 先跑工具前钩子；被拦就像真的 Agent 那样调 request_override 请用户放行，再跑一次钩子。每项的结果记进 .gate
   const plugTry = /PLUGIN_TRY:(\[.*\])/.exec(input)?.[1]
   if (plugTry) await pluginTry(JSON.parse(plugTry))
+  await toolRowsTry()
   // PANEL_SCRIPT(<文件>)：同一件事，清单放在文件里。界面检查要带着大段指定内容调一次工具（阶段报告、后台命令）时用，
   // 提示词里不用塞一长串 JSON
   const scriptFile = /PANEL_SCRIPT\(([^)]+)\)/.exec(input)?.[1]
@@ -2538,6 +2575,7 @@ if (kind === 'claude') {
       aggregatedOutput: 'total 8\nREADME.md\n',
     },
   })
+  await toolRowsTry()
   // ASK_CMD(["命令", …])：照真的 Codex，命令要越过沙箱时逐条向面板要审批（on-request），回答记进 .ask
   const askCmds = /ASK_CMD\((\[.*?\])\)/.exec(input)?.[1]
   if (askCmds) {

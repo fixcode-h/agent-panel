@@ -40,6 +40,12 @@ paths: server/exec/**, server/merge-build.ts, server/background.ts, shared/panel
 - 起因：2026-11-05 Bug 子对话写面板临时目录的 `build_editor.bat` 被守卫拦下，仍被记成改动，收尾核对说它「不在方案里」反复拒绝，用户只好确认一版多余的方案、再验证一遍。
 - 防线：`server/exec/file-events.test.ts`、`server/hooks/guards.test.ts`（临时目录不按方案拦）。
 
+## 工具失败没失败按协议的状态字段认，不只看有没有 error
+
+- 规则：解析工具结果时，把「调用没成」（协议的 `error`）和「工具自己报出错」（MCP 的 `isError`）都标成 `failed`。Codex 的 `mcpToolCall` 后一种只有 `status: "failed"`，`error` 是 null、原因在 `result` 里。接新 CLI 时拿一个故意回 `isError` 的 MCP 服务试一遍。
+- 起因：Codex 里面板工具报的错一直显示成成功，数失败次数时才发现（2026-12-23）。
+- 防线：`scripts/e2e/20-panel-fault.mjs`（假 Codex 照真的只给 `status`）。
+
 ## 工具名属于哪一类只认 CLI 定义里的一份
 
 - 规则：哪个工具名是跑命令、改文件、读文件，只从 CLI 定义的 `hooks.toolNames` 取（`shared/hooks/index.ts` 的 `toolKindOf`），解析层、审批卡、钩子都不另写名单；判断「问过以后有没有接着做」用 `shared/end-turn.ts` 的 `isCliTool`（面板工具以外都算），不按类别清单数；「做了多少」用 `isActTool`（跑命令、改文件，更新待办不算）。CLI 新出的工具只改定义一处。
