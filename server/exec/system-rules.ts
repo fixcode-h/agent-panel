@@ -79,10 +79,18 @@ export async function ruleSections(o: RuleSource): Promise<SystemSection[]> {
 }
 
 /** 这次启动交给 CLI 的系统提示词（不含语言规则：invokeCli 统一补） */
-export async function systemRules(o: RuleSource & { project: Project; git: boolean; dirRule: string }) {
+export async function systemRules(
+  o: RuleSource & {
+    project: Project
+    git: boolean
+    /** 搜索守卫这次真的会拦吗（server/hooks/enabled.ts）：没开就不写「会被退回」 */
+    enforced: boolean
+    dirRule: string
+  },
+) {
   const { def } = o
   // 搜索规范跟角色设定一起在对话开始时交给 Agent（像 AGENTS.md 一样，用户 2026-11-27）：守卫按同一份规范退回不合规范的搜索
-  const searchSpec = searchSpecPrompt({ excludes: searchExcludeOf(o.project), git: o.git })
+  const searchSpec = searchSpecPrompt({ excludes: searchExcludeOf(o.project), git: o.git, enforced: o.enforced })
   const sections = await ruleSections(o)
   // 没有系统提示词参数的 CLI 不放进角色段：接在新会话任务描述的后面（compose-input.ts），角色段只放角色
   if (def.systemPromptFlag) sections.push(section('search', searchSpec), section('dir', o.dirRule))

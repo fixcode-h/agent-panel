@@ -82,7 +82,8 @@ function conversation(cli: string) {
       sessionKey: 'a1',
       prompt: `## 用户这次的消息\n${text}`,
       ...(o.fresh ? { fresh: o.fresh } : {}),
-      ...(o.op ? { op: { kind: o.op } } : {}),
+      // 平时的一轮都挂着编排工具（守卫靠它装），压缩这类操作不挂
+      ...(o.op ? { op: { kind: o.op } } : { orch: { helper: false } }),
     } as Parameters<typeof resolveTarget>[1]
     const target = await resolveTarget(ctx, call)
     if (target.error !== undefined) throw new Error(target.error)

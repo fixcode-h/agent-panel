@@ -53,11 +53,12 @@ export function splitWords(seg: string): Word[] {
 
 /**
  * 拼回命令里的一个参数：只有字母数字和路径符号的原样写，别的用单引号包（bash 和 PowerShell 都按原文读单引号）；
- * 本身带单引号的改用双引号
+ * 本身带单引号的改用双引号。反斜杠也要包：bash（含 Windows 上的 Git Bash）会吃掉没加引号的，
+ * `\bfoo\b` 成了 bfoob、`Source\UI` 成了 SourceUI，一条都搜不到
  */
 export function quoteArg(v: string): string {
   // * ? 不在原样写的范围里：不加引号会被 shell 先展开成文件名
-  if (/^[\w./:\\@%+=,-]+$/.test(v) && !/^[-]/.test(v)) return v
+  if (/^[\w./:@%+=,-]+$/.test(v) && !/^[-]/.test(v)) return v
   if (!v.includes("'")) return `'${v}'`
   return `"${v.replace(/(["\\$`])/g, '\\$1')}"`
 }

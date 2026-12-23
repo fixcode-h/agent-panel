@@ -106,7 +106,7 @@ function inspect(
 /** 改好的命令，或者为什么不给；没有能自动改的（换算不出 rg、起点本身就不该搜）都不写，只剩建议 */
 function fixOf(
   s: SegCheck & { issues: Issue[] },
-  o: { parsed: boolean; piped: boolean; passes: (cmd: string) => boolean },
+  o: Parameters<typeof noCopy>[1] & { passes: (cmd: string) => boolean },
 ): Pick<SegViolation, 'fixed' | 'noFixed' | 'example'> {
   if (s.converted && !isPlan(s.converted)) return {}
   if (s.issues.some((i) => i.noFix) || !s.issues.some((i) => i.patch)) return {}
@@ -144,6 +144,7 @@ export function checkSearchCommand(command: string, ctx: SpecCtx): SegViolation[
       ...fixOf(s, {
         parsed: !!strict,
         piped: parts[n + 1]?.op === '|',
+        doubled: command.includes('\\\\'),
         passes: (cmd) => splitTop(cmd)?.length === 1 && !inspect(cmd, false, at, ctx)?.issues.length,
       }),
       advice: s.issues.map((i) => i.advice).filter((x): x is string => !!x),

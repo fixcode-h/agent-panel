@@ -239,7 +239,7 @@ test('长命令转后台：UE 编译打包、整份装依赖放前台时拒绝�
 })
 
 test('搜索规范：不合规范的搜索整条退回并给出 rg 写法，rg 也要合规范（用户 2026-11-27）', () => {
-  assert.match(searchSpecDeny(ctx(), sh(`grep -rl "Win-UE5" "${proj}" --include="*.ini"`)), /改成：`rg -n/)
+  assert.match(searchSpecDeny(ctx(), sh(`grep -rl "Win-UE5" "${proj}" --include="*.ini"`)), /改成：`rg -l/)
   assert.match(searchSpecDeny(ctx(), sh('grep -rn foo src')), /rg -n foo src/, '子目录的 grep 也退回')
   assert.match(searchSpecDeny(ctx(), sh(`rg -n foo ${path.dirname(proj)}`)), /范围太大/, '项目根的上层')
   assert.match(searchSpecDeny(ctx(), sh(`rg -n foo ${homedir()}`)), /范围太大/, '用户目录')
