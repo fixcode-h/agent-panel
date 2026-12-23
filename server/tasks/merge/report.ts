@@ -80,9 +80,6 @@ export async function planKids(sc: TasksScope, parentId: string): Promise<PlanKi
 }
 
 export async function syncParentPlan(sc: TasksScope, parentId: string, childId: string): Promise<string> {
-  const pEntry = sc.live.get(parentId)
-  const pTask = pEntry?.task ?? (await sc.store.get(parentId))
-  if (!pTask) return ''
   const tk = await readTask(sc, childId)
   let report: ReturnType<typeof childReport> | undefined
   if (tk?.parentTaskId === parentId) {
@@ -97,11 +94,16 @@ export async function syncParentPlan(sc: TasksScope, parentId: string, childId: 
       unmerged: await sc.childUnmerged(tk, project ?? null),
     })
   }
+  const kids = await planKids(sc, parentId)
+  // 要等的（问 git 合没合、读子对话）都等完了再取父对话，取到就改、就写：等的时候它可能又跑了一轮、改了计划
+  const pTask = await readTask(sc, parentId)
+  if (!pTask) return ''
   const text = refreshChildWait(pTask, { id: childId, title: tk?.title ?? childId }, report)
   // 顺带把计划和名下所有子对话对齐：别的步骤等的子对话早就完成了、或者 Agent 只在备注里写了「等 xxx」也一起收口
-  syncKids(pTask, await planKids(sc, parentId))
+  syncKids(pTask, kids)
   // 计划没变也写一次：rev 变了界面才会重取，保证每次收尾后看到的都是最新的计划
   pTask.updatedAt = new Date().toISOString()
+  const pEntry = sc.live.get(parentId)
   if (pEntry) pEntry.rev++
   await sc.store.update(pTask.id, pTask, { now: true })
   return text

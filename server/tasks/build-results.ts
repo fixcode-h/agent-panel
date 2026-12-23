@@ -5,7 +5,7 @@ import { settleBuildJob } from '../../shared/build-ask.ts'
 import { t } from '../../shared/i18n.ts'
 import { log } from '../log.ts'
 import type { TasksScope } from './scope.ts'
-import { freshTask } from './read.ts'
+import { readTask } from './read.ts'
 import {
   buildPassedParentLine,
   buildPassedWaitingLetter,
@@ -27,11 +27,12 @@ export async function forwardBuildResult(
   job: { id: string; state: string; taskId: string },
   result: string,
 ): Promise<string> {
-  const kids = (await sc.store.list())
-    .filter((k) => k.child?.buildAsk?.state === 'building' && k.child?.buildAsk.jobs.includes(job.id))
-    .map((k) => freshTask(sc, k))
+  const waits = (k: Task) => k.child?.buildAsk?.state === 'building' && k.child.buildAsk.jobs.includes(job.id)
   const tail: string[] = []
-  for (const kid of kids) {
+  for (const k of (await sc.store.list()).filter(waits)) {
+    // 列表里那份只有用户说的话，下面要往对话里加东西，取完整的
+    const kid = await readTask(sc, k.id)
+    if (!kid || !waits(kid)) continue
     const ok = job.state === 'done'
     const r = settleBuildJob(
       kid.child!.buildAsk!,

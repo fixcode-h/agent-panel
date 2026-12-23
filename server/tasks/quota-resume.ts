@@ -46,6 +46,16 @@ export function createQuotaResume(s: TasksScope) {
       at: new Date().toISOString(),
     })
 
+  /**
+   * 还停在失败上、没人接手的那份：读设置、查用量要等，等的时候用户可能已经自己接着做了（发消息、重试、换模型）
+   * 或者删了。每次要写之前都从这里取，取到就马上改、马上写，中间不再等别的
+   */
+  async function failedNow(id: string) {
+    const task = await s.store.get(id)
+    if (s.shuttingDown || s.live.has(id) || !task || taskDeleted(task) || task.status !== 'failed') return null
+    return task
+  }
+
   /** 走「继续执行」同一个接口；没拉起来时把原因写进对话（错误一律显示给用户） */
   async function resume(id: string) {
     const res = await s.routes.request(`/${id}/resume`, {
@@ -76,11 +86,10 @@ export function createQuotaResume(s: TasksScope) {
 
   async function fire(id: string, until: string) {
     timers.delete(id)
-    if (s.shuttingDown || s.live.has(id)) return
-    const task = await s.store.get(id)
-    // 用户已经自己接着做了（重试、发了消息、换了模型）或者删了：这次等待作废
-    if (!task || taskDeleted(task) || task.status !== 'failed' || task.quotaResume?.until !== until) return
     const settings = QuotaResumeSettings.parse((await getSettings()).quotaResume ?? {})
+    const task = await failedNow(id)
+    // 用户已经自己接着做了（重试、发了消息、换了模型）或者删了：这次等待作废
+    if (!task || task.quotaResume?.until !== until) return
     task.quotaResume = { ...task.quotaResume, until: undefined }
     if (!settings.waitReset) {
       note(task, t('到了预计恢复的时间，但「到点自动继续」已经关了，没有自动继续'))
@@ -103,18 +112,23 @@ export function createQuotaResume(s: TasksScope) {
 
   /** 对话这一轮失败收尾后调用：不是额度 / 限流、设置没开，什么都不做 */
   async function afterFail(id: string) {
-    if (s.shuttingDown || s.live.has(id)) return
-    const task = await s.store.get(id)
-    if (!task || taskDeleted(task) || task.mode === 'workflow' || task.status !== 'failed' || task.imported) return
-    const fail = quotaFailure(task.messages)
-    if (!fail) return
+    const before = await failedNow(id)
+    if (!before || before.mode === 'workflow' || before.imported || !quotaFailure(before.messages)) return
+    // 失败那一刻是哪条要求、选的哪个角色和模型：before 之后会跟着变（内存里同一份），现在就记下来
+    const asOf = (tk: Task) => [lastInputId(tk.messages), tk.agentId, tk.cli, tk.model].join('\n')
+    const failedAs = asOf(before)
     const all = await getSettings()
     const settings = QuotaResumeSettings.parse(all.quotaResume ?? {})
     const agents = await s.deps.agents.list()
-    const agent = task.agentId ? agents.find((a) => a.id === task.agentId) : { ...defaultAgent(), id: '' }
-    if (!agent) return
-    const run = agentRun(withTaskModel(agent, task), all)
+    const agent = before.agentId ? agents.find((a) => a.id === before.agentId) : { ...defaultAgent(), id: '' }
+    const run = agent && agentRun(withTaskModel(agent, before), all)
+    if (!run) return
     const current = { cli: run.cli, model: run.model }
+    const limits = await getLimits(current.cli).catch(() => null)
+    // 查用量要联网：回来时再看一次，用户已经接手的（又跑起来了、说了别的、自己换了模型）不再替他决定
+    const task = await failedNow(id)
+    const fail = task && quotaFailure(task.messages)
+    if (!fail || asOf(task) !== failedAs) return
     const now = Date.now()
     const plan = planQuotaResume({
       settings,
@@ -123,7 +137,7 @@ export function createQuotaResume(s: TasksScope) {
       current,
       input: lastInputId(task.messages),
       state: task.quotaResume,
-      limits: await getLimits(current.cli).catch(() => null),
+      limits,
       now,
       // 停用的 CLI 不换；用角色的对话也能换 CLI（只改这个对话，角色本身不动）
       usable: (f) => !!getCli(f.cli) && cliSettings(all, f.cli).enabled,

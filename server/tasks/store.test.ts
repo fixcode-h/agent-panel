@@ -14,6 +14,8 @@ import {
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { TaskData, TaskMessage, type Task } from '../../shared/schema.ts'
 
 // 任务记录放在临时数据目录，别碰本机的
@@ -31,6 +33,17 @@ const { parseMessagesJsonl } = await import('./messages-file.ts')
 const { createMessagesStates } = await import('./messages-state.ts')
 /** 读盘上的对话文件（JSONL，按 id 归并） */
 const conv = (file: string) => parseMessagesJsonl(readFileSync(file, 'utf8')).messages
+
+setFlagsFromString('--expose-gc')
+const gc = runInNewContext('gc') as () => void
+/**
+ * 真的放掉：被挤出内存的对话只要还有人拿着就还是同一份（见 held.ts），没人拿着了、垃圾回收过才要从盘上重读。
+ * 要测「从盘上重读」的，测试自己也不能拿着那个对象（只留 id），再跑一次回收
+ */
+async function collect() {
+  await new Promise((r) => setTimeout(r, 0))
+  gc()
+}
 
 /** 等落盘：写文件是真实 I/O（fsync + rename），慢盘上耗时不定，只能轮询；到点报出等的是什么 */
 async function until(cond: () => boolean, what: string, ms = PERSIST_WAIT_TIMEOUT_MS) {
@@ -196,6 +209,8 @@ test('落盘：消息变了才重写消息文件，新增/替换/返工删除都
       messages: [msg('a', '第一条', '输出 1'), msg('b', '第二条')],
     }),
   )
+  // 写回不换对象，created 会跟着变：后面要拿「一开始那两条」比，先记下来
+  const first = [...created.messages]
   const file = path.join(dir, 'tasks', 'chats', `${created.id}.messages.jsonl`)
   // 立即落盘（关键节点就这样调）：不走 400ms 合并窗口，断言才能直接看文件
   const before = readFileSync(file, 'utf8')
@@ -229,7 +244,7 @@ test('落盘：消息变了才重写消息文件，新增/替换/返工删除都
   assert.equal(ids(readFileSync(file, 'utf8')).at(-1)?.text, '第三条，接着写', `等了 ${waited}ms 仍未落地`)
 
   // 返工删消息：回到两条
-  await store.update(created.id, { ...created, messages: created.messages }, { now: true })
+  await store.update(created.id, { ...created, messages: first }, { now: true })
   assert.deepEqual(
     ids(readFileSync(file, 'utf8')).map((x) => x.id),
     ['a', 'b'],
@@ -411,6 +426,7 @@ test('记着的「盘上写到哪」和实际对不上（被改、被删、缩�
   const store = createTaskStore()
   const evict = async () => {
     for (let i = 0; i < 13; i++) await store.create(chat([msg('o', '别的')]))
+    await collect()
   }
   const check = (id: string, want: TaskMessage[], what: string) => {
     const got = parseMessagesJsonl(readFileSync(chatFile(id), 'utf8'))
@@ -430,34 +446,34 @@ test('记着的「盘上写到哪」和实际对不上（被改、被删、缩�
       ['挤出内存后又打开过', async (id: string) => void (await evict(), await store.get(id))],
     ] as const) {
       const what = `${how}，对话${when}`
-      const t = await store.create(chat(all))
-      await at(t.id)
-      touch(chatFile(t.id))
-      await store.update(t.id, { ...t, messages: [...all, msg('d', '第四条')] }, { now: true })
-      check(t.id, [...all, msg('d', '第四条')], what)
+      const id = await store.create(chat(all)).then((x) => x.id)
+      await at(id)
+      touch(chatFile(id))
+      await store.update(id, chat([...all, msg('d', '第四条')]), { now: true })
+      check(id, [...all, msg('d', '第四条')], what)
       // 内容没变的那次存盘也要认出来：不然文件一直缺着
-      await at(t.id)
-      touch(chatFile(t.id))
-      await store.update(t.id, { ...t, messages: [...all, msg('d', '第四条')] }, { now: true })
-      check(t.id, [...all, msg('d', '第四条')], `${what}，消息没变`)
+      await at(id)
+      touch(chatFile(id))
+      await store.update(id, chat([...all, msg('d', '第四条')]), { now: true })
+      check(id, [...all, msg('d', '第四条')], `${what}，消息没变`)
     }
 
   // 被挤出内存、文件又没了：重新打开只剩任务文件里的，接着写要整份写
   const u = { ...msg('u', '做事'), role: 'user' as const }
-  const t = await store.create(chat([u, ...all]))
+  const id = await store.create(chat([u, ...all])).then((x) => x.id)
   await evict()
-  rmSync(chatFile(t.id))
+  rmSync(chatFile(id))
   assert.deepEqual(
-    (await store.get(t.id))?.messages.map((m) => m.id),
+    (await store.get(id))?.messages.map((m) => m.id),
     ['u'],
   )
-  await store.update(t.id, { ...t, messages: [u] }, { now: true })
-  check(t.id, [u], '重新打开时文件没了')
+  await store.update(id, (await store.get(id))!, { now: true })
+  check(id, [u], '重新打开时文件没了')
 
   // 删掉的对话用同一个 id 再建（恢复备份、导入）
-  await store.remove(t.id)
-  await store.create(chat(all, t.id) as never)
-  check(t.id, all, '同一个 id 再建')
+  await store.remove(id)
+  await store.create(chat(all, id) as never)
+  check(id, all, '同一个 id 再建')
 })
 
 test('「盘上写到哪」只留最近写过的：超过份数、隔太久的从最早写的丢起，在内存里的不动', () => {
@@ -490,8 +506,9 @@ test('「盘上写到哪」只留最近写过的：超过份数、隔太久的�
 test('内存里的完整对话按合计字数限：几个超长对话就把更早的挤出去，读回来内容不变', async () => {
   const store = createTaskStore()
   const big = 'x'.repeat(6_000_000)
-  const make = (title: string) =>
-    store.create({
+  // 只交回 id：测试自己拿着对象的话，它就一直算在内存里
+  const make = async (title: string) => {
+    const made = await store.create({
       projectId: '',
       title,
       mode: 'chat',
@@ -505,23 +522,26 @@ test('内存里的完整对话按合计字数限：几个超长对话就把更�
         { id: 'a', role: 'agent', text: '', tools: [{ kind: 'run', label: 'ls', output: big }], at: '' },
       ],
     } as never)
+    assert.equal(messageChars(made.messages), 6_000_000 + 2 + 2)
+    return made.id
+  }
   const a = await make('a')
   const b = await make('b')
   const c = await make('c')
-  assert.equal(messageChars(c.messages), 6_000_000 + 2 + 2)
+  await collect()
   // 三个合计 1800 万字符，超过上限：最久没用的 a 不再留在内存里，getMeta 只剩任务文件里的用户消息
   assert.deepEqual(
-    (await store.getMeta(a.id))?.messages.map((m) => m.id),
+    (await store.getMeta(a))?.messages.map((m) => m.id),
     ['u'],
   )
   assert.deepEqual(
-    (await store.getMeta(c.id))?.messages.map((m) => m.id),
+    (await store.getMeta(c))?.messages.map((m) => m.id),
     ['u', 'a'],
     '最近用的留着',
   )
-  assert.equal((await store.getMeta(b.id))?.messages.length, 2, '最近两个总是留着')
+  assert.equal((await store.getMeta(b))?.messages.length, 2, '最近两个总是留着')
   // 从磁盘读回来的还是完整的
-  const back = await store.get(a.id)
+  const back = await store.get(a)
   assert.equal(back?.messages[1].tools[0].output?.length, 6_000_000)
 })
 

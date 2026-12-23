@@ -17,6 +17,7 @@ import { log } from '../../../log.ts'
 import { t } from '../../../../shared/i18n.ts'
 import type { TasksScope } from '../../scope.ts'
 import { settleBefore } from '../../helpers.ts'
+import { keepTurn } from '../../slot.ts'
 import { pausedHelpers } from '../../../../shared/run/stops.ts'
 
 /** 结束工作流，和失败或停止后的「继续执行」（连带拉起一起被打断的子对话） */
@@ -49,6 +50,17 @@ export function resumeRoutes(s: TasksScope): Hono {
     const got = s.reserve(task)
     if (!got.fresh) return s.bad(c, t('任务正在执行'), 409)
     const entry = got.value
+    // 没能接着跑时放回去的：上一轮留下的「已中断」说明、换的模型、换的工作流
+    const undo = keepTurn(entry.task, [
+      'cli',
+      'model',
+      'effort',
+      'workflows',
+      'skillSlots',
+      'workflowName',
+      'testSteps',
+      'platform',
+    ])
     const users = task.messages.filter((m) => m.role === 'user' && !m.step)
     try {
       // 停在某个节点结论上的工作流（例如前置检查不通过）也能继续：从那个节点重新检查
@@ -97,6 +109,7 @@ export function resumeRoutes(s: TasksScope): Hono {
       if (latest && task.workflowId) {
         fresh = (await s.deps.workflows.get(task.workflowId)) ?? undefined
         if (!fresh) {
+          undo()
           s.release(entry)
           return s.bad(c, t('工作流已经被删除，只能按任务创建时的工作流继续'))
         }
@@ -142,6 +155,7 @@ export function resumeRoutes(s: TasksScope): Hono {
       const agents = await s.deps.agents.list()
       return c.json(await withoutStoppedJobs(entry.task, () => s.start(entry, prompt, false, agents, undefined, true)))
     } catch (e) {
+      undo()
       s.release(entry)
       throw e
     }
@@ -239,6 +253,7 @@ async function resumeKids(
     if (!kid) continue
     const got = s.reserve(kid)
     if (!got.fresh) continue
+    const undo = keepTurn(kid, [])
     try {
       dropEndNotes(got.value.task)
       const users = kid.messages.filter((m) => m.role === 'user' && !m.step)
@@ -251,6 +266,7 @@ async function resumeKids(
       if (rearmKidWait(parent, kid.id)) taskLog(parentId, '连带拉起的子对话接着做，计划恢复等它', { kid: kid.id })
       log.info('task', '父对话继续执行，连带拉起被打断的子对话', { parent: parentId, task: kid.id })
     } catch (e) {
+      undo()
       s.release(got.value)
       // 起不来要报出来：父对话据此决定另建子对话接手（见 resumeNote 和分派规则）
       log.error('task', '父对话继续执行时子对话没能拉起来', {

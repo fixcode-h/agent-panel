@@ -217,7 +217,7 @@ for (const f of files) {
     errors.push(`${f} 把拷进任务目录的附件（placed）记进了对话：对话里要存上传目录的原路径，placed 只给 CLI`)
 }
 
-// 6. 清掉任务字段写 undefined：store.update 把传入的字段盖到旧记录上，delete 掉的键盖不掉旧值
+// 6. 清掉任务字段写 undefined：只改几个字段的写回是盖到旧记录上，delete 掉的键盖不掉旧值
 // （见 docs/lessons/data.md「清掉任务上的字段写 undefined」）
 for (const f of files) {
   if (!/^server\/.+\.ts$/.test(f) || /\.test\.ts$/.test(f)) continue

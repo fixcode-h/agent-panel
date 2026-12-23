@@ -39,6 +39,7 @@ import { vcsCaps } from './turn-caps-vcs.ts'
 import { buildCaps } from './turn-caps-build.ts'
 import { knowledgeCaps } from './turn-caps-knowledge.ts'
 import { readTask } from './read.ts'
+import { keepRunState, keepTurn } from './slot.ts'
 
 /**
  * 对话的执行：开始一轮（拼角色、项目、工作流、CLI 上下文，接 Orchestra 和面板工具）、接着说（followUp）、消息交付（插话 / 交给正在跑的 CLI / 排到这一轮结束后）、卡住重开。
@@ -53,7 +54,19 @@ const freshChance = (m: { panel?: unknown; child?: unknown; peer?: { rel: string
 export function createRun(sc: TasksScope) {
   const { checkCollisions, spawnChild, spawnChildOf } = createSpawnChild(sc)
 
-  async function start(
+  /** 开始一轮。没开起来（项目、设置读不出来）时把「执行中」还原、让出执行位，再把错误抛给调用方 */
+  async function start(...args: Parameters<typeof begin>) {
+    const undo = keepRunState(args[0].task)
+    try {
+      return await begin(...args)
+    } catch (e) {
+      undo()
+      sc.release(args[0])
+      throw e
+    }
+  }
+
+  async function begin(
     entry: Live,
     prompt: string,
     first: boolean,
@@ -93,10 +106,7 @@ export function createRun(sc: TasksScope) {
     const [settings, found] = await Promise.all([
       getSettings(),
       task.projectId ? sc.deps.projects.get(task.projectId) : sc.chatWorkspace(task.id),
-    ]).catch((e) => {
-      sc.release(entry)
-      throw e
-    })
+    ])
     // 项目里给必备角色填的参数当作这个项目里的默认值（对话、节点、派出去的子 Agent 都按它）
     agents = withProjectParams(agents, found ?? undefined)
     if (task.projectId) await sc.ensureChildWorktree(entry, found)
@@ -122,7 +132,7 @@ export function createRun(sc: TasksScope) {
     } else if (found && dir && dir !== found.path) project = { ...found, path: dir }
     const parentTask = task.parentTaskId ? ((await readTask(sc, task.parentTaskId)) ?? undefined) : undefined
     // 全局规则、目标存在谁身上：顶层对话是自己，子对话是父对话。父对话在执行位上时那份最新（落盘的可能还没写），
-    // 不在时取存储里已有的内存副本（/rule、改目标都会写回存储），都没有才用这一轮开始时读的
+    // 不在时取存储里已经读进内存的那份（/rule、改目标都会写回存储），都没有才用这一轮开始时读的
     const ruleOwner = () =>
       task.parentTaskId
         ? (sc.live.get(task.parentTaskId)?.task ?? sc.store.known(task.parentTaskId) ?? parentTask)
@@ -364,9 +374,10 @@ export function createRun(sc: TasksScope) {
     }
     const entry = got.value
     const next = entry.task
+    const undo = keepTurn(next, ['resolved', 'child', 'todos'])
     let m = msg
+    const q = m ? undefined : takeHeld(id)
     if (!m) {
-      const q = takeHeld(id)
       if (!q) {
         sc.release(entry)
         return next
@@ -439,25 +450,14 @@ export function createRun(sc: TasksScope) {
     }
     // 附件拷进这个对话的对话目录，交给 Agent 的是这一份（对话里显示、导出仍用原来的那份）
     const placed = m.placed ?? (await sc.placeInTask(next, m.attachments))
-    if (!m.recorded) next.messages.push(newMessage())
+    const message = m.recorded ? undefined : newMessage()
+    if (message) next.messages.push(message)
     taskLog(id, '新开一轮', {
       messageId: m.messageId,
       recorded: m.recorded || undefined,
       panel: m.panel,
       delivery: how,
     })
-    // start 一进去就把任务标成执行中（status / working / 速度 / runStartedAt，见它的开头）。
-    // 失败时执行位已经释放，落盘前要把这些恢复回去，不然任务会停在「执行中」却没有进程在跑
-    const usage = next.usage.agents[next.agentId]
-    const beforeRun = {
-      status: next.status,
-      working: next.working,
-      awaitingUser: next.awaitingUser,
-      prewarming: next.prewarming,
-      runStartedAt: next.runStartedAt,
-      tps: usage?.tps,
-      lastTps: usage?.lastTps,
-    }
     try {
       return await start(
         entry,
@@ -467,23 +467,13 @@ export function createRun(sc: TasksScope) {
       )
     } catch (e) {
       taskLog(id, '新开一轮启动失败', { messageId: m.messageId, error: e as Error })
-      // 启动失败：这条消息没交给 CLI，别让对话里一直写着「已交给 CLI」；
-      // 同时把 start 标上的执行中状态恢复过来（执行位已经释放，留着它就自相矛盾）
-      next.status = beforeRun.status
-      next.working = beforeRun.working
-      next.awaitingUser = beforeRun.awaitingUser
-      next.prewarming = beforeRun.prewarming
-      next.runStartedAt = beforeRun.runStartedAt
-      const active = next.usage.agents[next.agentId]
-      if (active && beforeRun.tps !== undefined && beforeRun.lastTps !== undefined) {
-        active.tps = beforeRun.tps
-        active.lastTps = beforeRun.lastTps
-      }
+      // 启动失败：这条消息没交给 CLI，别让对话里一直写着「已交给 CLI」「接着处理」（执行中的状态 start 自己还原）
       const mine = next.messages.find((x) => x.id === (m.messageId ?? '') && x.delivery)
-      if (mine) {
-        mine.delivery = { how: 'lost', at: new Date().toISOString() }
-        await sc.store.update(id, next).catch(() => {})
-      }
+      if (mine) mine.delivery = { how: 'lost', at: new Date().toISOString() }
+      if (q) markHeld(next.messages, [q], 'lost')
+      if (mine || q) await sc.store.update(id, next).catch(() => {})
+      // 面板替别人说的：调用方会报错或者重试，对话里不留半截（留着的话重试一次就多一条）
+      else undo(message && [message.id])
       sc.release(entry)
       throw e
     }

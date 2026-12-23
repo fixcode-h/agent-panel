@@ -3,8 +3,7 @@ import { existsSync } from 'node:fs'
 import { readdir, stat, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { Task, TaskMessage, type TaskData } from '../../shared/schema.ts'
-import { t } from '../../shared/i18n.ts'
-import { messageStamp, taskTitle } from '../../shared/task.ts'
+import { messageStamp } from '../../shared/task.ts'
 import { NOT_STORED_FIELDS } from '../../shared/live/task-live.ts'
 import { log } from '../log.ts'
 import { removeTaskLog, setTaskLogPath } from './log.ts'
@@ -13,8 +12,9 @@ import { createMessagesStates } from './messages-state.ts'
 import { type MessagesFileState, sameOnDisk, stateFromRead, writeMessagesFile } from './messages-write.ts'
 import { MSG_JSONL, MSG_LEGACY, readMessagesFile, statMessagesFile } from './messages-file.ts'
 import { oldMessagesNotice } from './messages-old.ts'
-import { messageChars } from '../../shared/tasks/search.ts'
-import { convMode } from '../../shared/conv-mode.ts'
+import { createHeld, mergeInto, missingFrom } from './held.ts'
+import { taskMark, type TaskMark } from './task-mark.ts'
+import { archiveBadMeta, rebuildMeta } from './rebuild-meta.ts'
 
 /**
  * 任务按项目分目录存，每个任务两个文件：
@@ -49,16 +49,6 @@ function stored(t: Task): Task {
   for (const k of [...NOT_STORED_FIELDS, 'live']) delete out[k] // delete-ok: 写盘用的副本，不经 store.update 合并
   return out as Task
 }
-
-/** 读过对话的任务最多留这么多个在内存里（正在执行的另外由执行器拿着） */
-const KEEP_FULL = 12
-/**
- * 留在内存里的对话合计最多这么多字符（正文、思考、工具的输入输出）。只按个数限的话，
- * 十几个带大段工具输出的长对话（每个几百万字符）能占上百 MB，打开过一遍就一直挂着；
- * 超了先丢最久没用的，最近用的两个总是留着（刚打开的那个马上还要用）。中文字符在内存里两个字节，约 32 MB
- */
-const KEEP_CHARS = 16_000_000
-const KEEP_MIN = 2
 
 /** 每个任务的指纹缓存：跟上一次算的时候比，只重算变了的那几条消息 */
 type StampCache = {
@@ -151,36 +141,44 @@ export function messageGap(lastWriteMs: number) {
 }
 
 /**
- * 任务记录：任务本身全部读进内存，对话消息按需读。写入按任务串行化、原子写；
- * 消息没变时只重写小的任务文件。旧格式第一次读时转换，原文件挪到缓存目录备份。
- */
-/**
- * 任务每次落盘时前后两份状态的监听（ADR 0049 第三期：面板事件 task.* 的钩子从这里比出来，见 server/hooks/notify.ts）。
+ * 任务每次落盘的监听（ADR 0049 第三期：面板事件 task.* 的钩子从这里比出来，见 server/hooks/notify.ts）。
+ * old、now 是上一次和这一次写回时记下的要点（见 task-mark.ts），不是前后两个对象：内存里只有一份，
+ * 旧对象已经是新的样子；next 是现在的样子，等写盘的时候可能又变了，比前后只看 old、now。
  * 只给不改数据的旁观者用：回调同步调用、不等它，回调里出错也不影响落盘
  */
-type TaskChange = (old: Task | null, next: Task) => void
+type TaskChange = (old: TaskMark | null, now: TaskMark, next: Task) => void
 const changeListeners = new Set<TaskChange>() // 模块状态：会话，跟着进程或连接一起没
 export function onTaskChange(cb: TaskChange) {
   changeListeners.add(cb)
   return () => changeListeners.delete(cb)
 }
-function changed(old: Task | null, next: Task) {
+function changed(m: { old: TaskMark | null; now: TaskMark }, next: Task) {
   for (const cb of changeListeners)
     try {
-      cb(old, next)
+      cb(m.old, m.now, next)
     } catch {
       // 回调自己出的错不该影响调用方
     }
 }
 
+/**
+ * 任务记录：任务本身全部读进内存，对话消息按需读。写入按任务串行化、原子写；消息没变时只重写小的任务文件。
+ *
+ * 同一个对话读进内存后始终是同一份对象（见 held.ts）：get、update 给的、执行位上拿着的都是它，写回是把改动合进去，不换对象。
+ * 所以手里那份隔了多久都是最新的，写回去不会盖掉别人的改动；反过来，不能拿它当「改之前的样子」，要比较先自己记下来
+ */
 export function createTaskStore() {
   let metas: Map<string, Task> | null = null
   let loading: Promise<Map<string, Task>> | null = null
-  /** 已经读了对话的任务（最近用过的在后面） */
-  const full = new Map<string, Task>()
-  /** full 里每个任务的对话字符数（messageChars）和合计 */
-  const sizes = new Map<string, number>()
-  let fullChars = 0
+  /** 已经读了对话的任务，每个对话只有一份 */
+  const held = createHeld({ evicted: (id) => disk.evicted(id) })
+  /**
+   * 列表里那份任务的消息数组：只有用户说的话（见 head）。按数组认，展开成新对象也认得出。
+   * 有人拿它整份写回时不能当成完整对话，不然 Agent 说的话全没了
+   */
+  const digests = new WeakSet<TaskMessage[]>()
+  /** 上一次写回（或刚读进来）时的要点，给 changed 比前后用 */
+  const marks = new Map<string, TaskMark>()
   /** 消息指纹的增量缓存，按任务一份 */
   const stamps = createStampTracker()
   const writing = new Map<string, Promise<void>>()
@@ -191,7 +189,7 @@ export function createTaskStore() {
    * 每个对话的对话文件现在在盘上是什么样：没变就不写、变了决定追加哪几行、什么时候压实。
    * 不知道（刚启动没读过、很久没写过、读到坏行）时下一次整份重写，不往后追加
    */
-  const disk = createMessagesStates({ stamps, busy: (id) => full.has(id) || msgTimers.has(id) })
+  const disk = createMessagesStates({ stamps, busy: (id) => held.keeps(id) || msgTimers.has(id) })
   /**
    * 父对话 → 子对话 id 的索引：找子对话不再每次把全部对话过一遍（每轮结束、停止、合并都要找）。
    * 只存 id、取的时候从 metas 拿最新的那份；父子关系变了（新建、删除、改了 parentTaskId）就整份作废，下次用到时重建
@@ -202,9 +200,8 @@ export function createTaskStore() {
     dropKidsIndex()
     metas = null
     loading = null
-    full.clear()
-    sizes.clear()
-    fullChars = 0
+    held.clear()
+    marks.clear()
     disk.clear()
     for (const timer of msgTimers.values()) clearTimeout(timer)
     msgTimers.clear()
@@ -218,9 +215,15 @@ export function createTaskStore() {
   // 对话专属日志和对话文件放在一起（见 task-log.ts）：按 id 找它属于哪个项目目录，内存里没有的不写
   const logFileOf = (t: { id: string; projectId: string }) => path.join(dirOf(t.projectId), `${t.id}.log`)
   setTaskLogPath((id) => {
-    const t = full.get(id) ?? metas?.get(id)
+    const t = held.peek(id) ?? metas?.get(id)
     return t ? logFileOf(t) : undefined
   })
+
+  /** 列表里那份：记下它的消息数组只是摘要 */
+  function digest(t: Task): Task {
+    digests.add(t.messages)
+    return t
+  }
 
   async function writeFull(t: Task) {
     await writeJsonAtomic(fileOf(t), stored(head(t)))
@@ -379,114 +382,13 @@ export function createTaskStore() {
     return map
   }
 
-  /**
-   * 能读成 JSON、但过不了任务 schema 的记录：先留档再当「读不出来」处理。
-   * 不留档的话，从对话反推的记录会直接把它盖掉：原来那份（可能手修一下还能用）就没了。
-   * 返回是否真的留档了：没留档（文件被占着）时调用方不能再往同一个路径写。
-   */
-  async function archiveBadMeta(file: string, name: string) {
-    const size = (await stat(file).catch(() => null))?.size ?? 0
-    const broken = await archiveBrokenFile(file, '任务记录格式不对', size)
-    console.error(
-      broken.archived
-        ? `任务记录格式不对，已留档为 ${broken.backup}（按对话内容重建）：${name}`
-        : `任务记录格式不对，没能挪进留档目录：${name}`,
-    )
-    return broken.archived
-  }
-
-  /**
-   * 从对话文件反推缺失的任务记录（meta），写盘后放进 map。
-   * 返回是否真的重建了。
-   *
-   * 宁可不重建也不写半截：对话文件本身坏了 / 不是一个消息数组时，把它当作坏文件留档、打日志，
-   * 不伪造内容；反推出的记录过不了 schema 校验时也只打日志。
-   * 坏文件被挪走后下次启动不会再在目录里看到它，所以不会反复重试。
-   *
-   * keepExisting：原来的 meta 还在原位（没能留档）时为 true，这时只让它本次可见、不写盘，
-   * 不能拿新记录覆盖原来那份可能手修还能用的。
-   */
-  async function rebuildMeta(
-    dir: string,
-    projectId: string,
-    id: string,
-    map: Map<string, Task>,
-    keepExisting = false,
-  ): Promise<boolean> {
-    const base = path.join(dir, id)
-    let res: Awaited<ReturnType<typeof readMessagesFile>>
-    try {
-      res = await readMessagesFile(base)
-    } catch (err) {
-      // 文件被杀软 / 索引服务占着（EBUSY / EPERM）或权限不对：这一个任务跳过，不能让整个任务列表崩掉
-      console.error(`任务 ${id} 的对话文件读不出来，这次跳过（下次启动会再试）：${String(err)}`)
-      return false
-    }
-    // 名字是 readdir 时看到的，这中间被别的流程挪走了：没什么可重建的
-    if (res.state === 'missing' || res.state === 'old') return false
-    if (res.state === 'broken') {
-      // 坏文件留档：宁可不重建也不伪造内容；挪走后下次启动不会再在目录里看到它，不会反复重试
-      const broken = await archiveBrokenFile(base + MSG_JSONL, res.reason, res.bytes)
-      console.error(
-        broken.archived
-          ? `任务 ${id} 的任务记录已丢失，对话文件也损坏（${res.bytes} 字节），无法恢复：已留档为 ${broken.backup}`
-          : `任务 ${id} 的任务记录已丢失，对话文件也损坏（${res.bytes} 字节），无法恢复（也没能挪进留档目录）`,
-      )
-      return false
-    }
-    const messages = res.messages
-    // 空对话没有可恢复的内容：不造一个 0 条消息的空任务（断电后正好可能留下「meta 全 0 + messages 为 []」）
-    if (!messages.length) {
-      console.error(`任务 ${id} 的任务记录已丢失，对话文件是空的，没有可恢复的内容`)
-      return false
-    }
-    const mtime = new Date()
-    const users = messages.filter((m) => m.role === 'user')
-    const original = Task.safeParse({
-      id,
-      projectId,
-      // 标题用用户自己写的第一句，没有用户消息时给个能认出来的占位
-      title: (users[0] && taskTitle(users[0].text)) || t('恢复的对话'),
-      // 工作流快照、节点、运行记录都在丢掉的记录里，只能按对话恢复；在项目里的是 Agent 模式的对话
-      mode: convMode({ projectId }),
-      // 记录丢了就不知道它当时在干什么：启动后当作被重启打断的旧对话，让用户可以继续
-      status: 'stopped',
-      stopReason: 'restart',
-      createdAt: messages[0]?.at || mtime.toISOString(),
-      updatedAt: messages[messages.length - 1]?.at || mtime.toISOString(),
-      // 任务记录里只放用户消息，完整对话在消息文件里
-      messages: users,
-      // 这是真实数据；schema 的默认值是「模拟出来的」，不写会在标题旁标成模拟数据
-      simulated: false,
-      // 重建出来的对话先当已看过，不要升级成一片未读红点
-      turnSeenAt: messages[messages.length - 1]?.at ?? '',
-    })
-    if (!original.success) {
-      console.error(`任务 ${id} 的任务记录已丢失，按对话反推的记录不合法，不重建：${original.error.message}`)
-      return false
-    }
-    if (keepExisting) {
-      // 原来的 meta 没能留档、还在原位：这次只让它出现在列表里，不写盘，下次启动再处理那份原文件
-      map.set(original.data.id, head(original.data))
-      console.error(`任务 ${id} 已按对话内容恢复（原记录还在原位、没能留档，本次不覆盖）`)
-      return true
-    }
-    try {
-      // 写回扫描时的那个目录：不按 projectId 重新算路径，免得目录名不规范时写错地方
-      await writeJsonAtomic(path.join(dir, `${id}.json`), head(original.data))
-    } catch (err) {
-      // 写不下去也让它本次启动可见：用户至少能把对话打开、导出，下次启动还会再试一次重建
-      console.error(`任务 ${id} 的任务记录重建后写盘失败（本次仍可使用）：${String(err)}`)
-    }
-    map.set(original.data.id, head(original.data))
-    console.error(`任务记录丢失，已从对话内容恢复：${original.data.id}（${original.data.title}）`)
-    return true
-  }
-
   async function all() {
     if (metas) return metas
     loading ??= load().then(
-      (m) => (metas = m),
+      (m) => {
+        for (const t of m.values()) digest(t)
+        return (metas = m)
+      },
       (err) => {
         // 一次瞬时读错误（文件被杀软占着之类）不能变成永久故障：清掉 loading，下一次请求重新读
         loading = null
@@ -498,27 +400,29 @@ export function createTaskStore() {
 
   /** 完整任务（带全部消息）；读过的放进内存，超出数量时丢掉最久没用的 */
   async function getFull(id: string): Promise<Task | null> {
-    const hit = full.get(id)
-    if (hit) {
-      full.delete(id)
-      full.set(id, hit)
-      return hit
-    }
-    const meta = (await all()).get(id)
-    if (!meta) return null
-    const r = await readMessagesFile(msgBaseOf(meta)).catch((e) => {
+    const hit = held.use(id)
+    if (hit) return hit
+    const map = await all()
+    const before = map.get(id)
+    if (!before) return null
+    const r = await readMessagesFile(msgBaseOf(before)).catch((e) => {
       log.warn('task', '对话文件读不出来', { task: id, error: String(e) })
       return null
     })
     // 坏了的对话文件先留档：之后的整份重写会把它盖掉
     if (r?.state === 'broken') {
-      const b = await archiveBrokenFile(msgFileOf(meta), r.reason, r.bytes)
+      const b = await archiveBrokenFile(msgFileOf(before), r.reason, r.bytes)
       log.warn('task', '对话文件损坏，按任务文件里的用户消息打开', { task: id, backup: b.archived ? b.backup : '' })
     }
-    // 消息文件丢了或坏了：至少还有用户发的那些
+    // 读盘的时候别处可能也读好了一份（用它，不能出现两份），或者改过字段、把它删了（按现在的来）
+    const raced = held.use(id)
+    if (raced) return raced
+    const meta = map.get(id)
+    if (!meta) return null
+    // 消息文件丢了或坏了：至少还有用户发的那些（复制一份，列表那份的数组不能拿来往里加）
     const ok = r?.state === 'ok'
-    const task = { ...meta, messages: ok ? r.messages : meta.messages }
-    if (r?.state === 'old') task.messages = [...meta.messages, oldMessagesNotice(meta, r.file)]
+    const task = { ...meta, messages: ok ? r.messages : [...meta.messages] }
+    if (r?.state === 'old') task.messages.push(oldMessagesNotice(meta, r.file))
     // 按读到的内容重新算指纹，不沿用写的时候留的缓存：盘上的可能和当时不一样了。
     // 读不出来、文件没了：不知道盘上什么样，下一次整份重写
     stamps.forget(id)
@@ -526,27 +430,18 @@ export function createTaskStore() {
       id,
       ok ? stateFromRead(stamps.stamp(id, task.messages), stamps.detail(id)!, task.messages.length, r) : undefined,
     )
-    remember(task)
+    held.put(task)
+    if (!marks.has(id)) marks.set(id, taskMark(task))
     return task
   }
 
-  function drop(id: string) {
-    full.delete(id)
-    fullChars -= sizes.get(id) ?? 0
-    sizes.delete(id)
-  }
-
-  function remember(task: Task) {
-    drop(task.id)
-    full.set(task.id, task)
-    const n = messageChars(task.messages)
-    sizes.set(task.id, n)
-    fullChars += n
-    while (full.size > KEEP_FULL || (fullChars > KEEP_CHARS && full.size > KEEP_MIN)) {
-      const old = full.keys().next().value!
-      drop(old)
-      disk.evicted(old)
-    }
+  /** 列表那份换成最新的，返回上一次和这一次写回时的要点 */
+  function note(map: Map<string, Task>, old: Task, item: Task) {
+    const mark = { old: marks.get(item.id) ?? taskMark(old), now: taskMark(item) }
+    marks.set(item.id, mark.now)
+    map.set(item.id, digest(head(item)))
+    if (item.parentTaskId !== old.parentTaskId) dropKidsIndex()
+    return mark
   }
 
   function persist(task: Task, opts?: { now?: boolean }) {
@@ -647,16 +542,16 @@ export function createTaskStore() {
      * 每秒都在刷的用量统计用它——用 getFull 会把整棵树每个任务的对话都读进内存，还会把打开过的任务挤出 full 缓存
      */
     async getMeta(id: string): Promise<Task | null> {
-      const hit = full.get(id)
-      if (hit) return hit
-      return (await all()).get(id) ?? null
+      return held.peek(id) ?? (await all()).get(id) ?? null
     },
     async create(input: TaskData & { id?: string }) {
       const now = new Date().toISOString()
-      const item = { ...input, id: input.id ?? randomUUID(), createdAt: now, updatedAt: now } as Task
-      ;(await all()).set(item.id, head(item))
+      // 复制一份：分叉、派子对话时传进来的草稿里，会话、计划这些还是原对话的对象，不复制的话新对话一跑就改到原来那个
+      const item = structuredClone({ ...input, id: input.id ?? randomUUID(), createdAt: now, updatedAt: now }) as Task
+      ;(await all()).set(item.id, digest(head(item)))
       if (item.parentTaskId) dropKidsIndex()
-      remember(item)
+      held.put(item)
+      marks.set(item.id, taskMark(item))
       await persist(item)
       return item
     },
@@ -669,9 +564,22 @@ export function createTaskStore() {
      * 只给必须同步判断的路径用（转交子任务前确认父对话在不在，见 ADR 0019）；拿到的是内存副本，不要改它
      */
     known(id: string): Task | null {
-      return full.get(id) ?? metas?.get(id) ?? null
+      return held.peek(id) ?? metas?.get(id) ?? null
     },
     /**
+     * 开始执行时拿这个对话在内存里的那一份（同步）：执行位和存储用同一个对象，这一轮改的和别处改的不会互相盖。
+     * 传进来的是一份拷贝时（盘上残留「执行中」被纠正过的）把它合进去，以调用方看到的为准
+     */
+    own(task: Task): Task {
+      const cur = held.use(task.id)
+      if (cur) mergeInto(cur, digests.has(task.messages) ? { ...task, messages: cur.messages } : task)
+      else held.put(task)
+      return cur ?? task
+    },
+    /** 放弃卡住的执行：内存里换成一份拷贝，那一轮手里的对象之后怎么改、怎么写回都不再算数（见 held.ts 的 retire） */
+    detach: (task: Task): Task => held.retire(task),
+    /**
+     * 写回：把改动合进内存里那一份，返回的也是它。
      * keepUpdatedAt：保留原来的列表时间（预热收尾这类）。
      * now：对话消息立即写，不走 400ms 合并窗口——关键节点（节点开始/结束、提问、任务结束/失败/停止）
      * 用它，面板被强杀时不会丢最后一段内容；流式输出途中的中间态仍然合并写
@@ -681,19 +589,33 @@ export function createTaskStore() {
       input: TaskData & { updatedAt?: string },
       opts?: { keepUpdatedAt?: boolean; now?: boolean },
     ) {
-      // 调用方给了完整对话（执行中的落盘都是）就不用再读旧的：读过的对话只留 KEEP_FULL 个，
+      // 放弃了的执行（见 held.ts 的 retire）又写回来：新的一轮可能已经开了，不认
+      if (held.isRetired(input)) {
+        log.warn('task', '已经放弃的执行又写回，忽略', { task: id })
+        return held.peek(id) ?? null
+      }
+      const map = metas ?? (await all())
+      // 调用方给了完整对话（执行中的落盘都是）就不用再读旧的：读过的对话只留十几个（见 held.ts），
       // 同时在跑的对话一多（父对话派出十几个子对话），每次落盘都会把别人挤出去、自己又从磁盘重读一遍对话，
       // 读文件 + 校验几 MB 的 JSON 一秒几十次，事件循环被占满，整个面板跟着卡
-      const old = Array.isArray(input.messages) ? (await all()).get(id) : await getFull(id)
+      const brief = Array.isArray(input.messages) && digests.has(input.messages)
+      if (brief || !Array.isArray(input.messages)) await getFull(id)
+      const old = map.get(id)
       if (!old) return null
       // 默认用现在的时间；预热收尾这类要保留原来的列表时间时，用调用方给的值
       const updatedAt = opts?.keepUpdatedAt ? (input.updatedAt ?? old.updatedAt) : new Date().toISOString()
-      const item = { ...old, ...input, id, projectId: old.projectId, updatedAt } as Task
-      ;(await all()).set(id, head(item))
-      if (item.parentTaskId !== old.parentTaskId) dropKidsIndex()
-      remember(item)
+      const cur = held.peek(id)
+      const item = cur ?? ({ ...input } as Task)
+      if (cur && brief)
+        mergeInto(cur, { ...input, messages: [...cur.messages, ...missingFrom(cur.messages, input.messages)] })
+      else if (cur && Array.isArray(input.messages)) mergeInto(cur, input)
+      else if (cur) Object.assign(cur, input)
+      const createdAt = item.createdAt ?? old.createdAt
+      Object.assign(item, { id, projectId: old.projectId, createdAt, updatedAt })
+      const mark = note(map, old, item)
+      held.put(item)
       await persist(item, opts)
-      changed(old, item)
+      changed(mark, item)
       return item
     },
     /**
@@ -713,13 +635,12 @@ export function createTaskStore() {
       if (!old) return null
       const updatedAt = opts?.keepUpdatedAt ? (patch.updatedAt ?? old.updatedAt) : new Date().toISOString()
       const item = { ...old, ...patch, id, projectId: old.projectId, updatedAt } as Task
-      map.set(id, head(item))
-      if (item.parentTaskId !== old.parentTaskId) dropKidsIndex()
-      // 内存里还留着这份对话（刚读过、正在执行）时一起改：不然下一次落盘或推送会把旧值带回去
-      const hit = full.get(id)
+      const mark = note(map, old, item)
+      // 内存里还留着这份对话（刚读过、正在执行、别处正拿着）时一起改：不然下一次落盘或推送会把旧值带回去
+      const hit = held.peek(id)
       if (hit) Object.assign(hit, patch, { updatedAt })
       await queueWrite(item, writeFull)
-      changed(old, item)
+      changed(mark, item)
       return item
     },
     async remove(id: string) {
@@ -728,7 +649,8 @@ export function createTaskStore() {
       if (!meta) return false
       map.delete(id)
       dropKidsIndex()
-      drop(id)
+      held.forget(id)
+      marks.delete(id)
       // 窗口里还等着写的那份一起丢掉，不能删完又被定时器写回来
       const timer = msgTimers.get(id)
       if (timer) clearTimeout(timer)

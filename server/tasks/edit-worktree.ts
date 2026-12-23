@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { Task, type Project } from '../../shared/schema.ts'
+import { Task, type Project, type TaskWorktree } from '../../shared/schema.ts'
 import { gitHead, gitNumstat } from '../exec/git.ts'
 import { makeAlert } from '../../shared/alerts.ts'
 import { holdForNextTurn } from '../exec/delivery.ts'
@@ -14,25 +14,35 @@ import { isolated } from './helpers.ts'
 import type { TasksScope } from './scope.ts'
 import { freshTask } from './read.ts'
 
+/** 建好了、还没记到对话上的独立分支：base 是从哪个目录开的，fields 是要一次写进对话的几个字段 */
+export interface PreparedWorktree {
+  base: string
+  fields: { worktree: TaskWorktree } & Pick<Task, 'wantsWorktree' | 'baseRef' | 'baseline'>
+}
+
 /**
- * 从对话现在的目录开独立分支（开不了时返回原因）。改动从分支开出的那一刻算起：原目录里别人没提交的改动不算这个对话的。
+ * 从对话现在的目录建出独立分支（建不了时返回原因）。改动从分支开出的那一刻算起：原目录里别人没提交的改动不算这个对话的。
+ * 只建、不改对话：建分支要等 git 好几步，等的时候对话可能又跑起来了，由调用方核对过再一次写上，不让别人读到写了一半的。
  * 单独导出：用户在共用目录的提醒上点「这个对话开独立分支」（shared-dir-routes.ts）走的是同一段
  */
-export async function openTaskWorktree(s: Pick<TasksScope, 'taskDir'>, tk: Task): Promise<string> {
+export async function prepareWorktree(
+  s: Pick<TasksScope, 'taskDir'>,
+  tk: Task,
+): Promise<PreparedWorktree | { error: string }> {
   const base = await s.taskDir({ ...tk, worktree: null })
+  let worktree: TaskWorktree
   try {
-    tk.worktree = await createWorktree(base, tk.id, tk.title)
+    worktree = await createWorktree(base, tk.id, tk.title)
   } catch (e) {
     log.warn('task', '开独立分支失败', { task: tk.id, error: (e as Error).message })
-    return (e as Error).message
+    return { error: (e as Error).message }
   }
-  tk.wantsWorktree = false
   // 父对话目录里还没提交的模块文档（开子对话前「文档」写的，第 7 条）一起带进分支：算进基线，不算这个对话的改动，
   // 收尾时随它的提交一起合回
-  if (tk.parentTaskId) await carryModuleDocs(base, tk.worktree.path).catch(() => [])
-  tk.baseRef = await gitHead(tk.worktree.path).catch(() => tk.baseRef)
-  tk.baseline = (await gitNumstat(tk.worktree.path, tk.baseRef, placedFiles(tk)).catch(() => null)) ?? {}
-  return ''
+  if (tk.parentTaskId) await carryModuleDocs(base, worktree.path).catch(() => [])
+  const baseRef = await gitHead(worktree.path).catch(() => tk.baseRef)
+  const baseline = (await gitNumstat(worktree.path, baseRef, placedFiles(tk)).catch(() => null)) ?? {}
+  return { base, fields: { worktree, wantsWorktree: false, baseRef, baseline } }
 }
 
 /**
@@ -148,7 +158,13 @@ export function createEditWorktree(s: TasksScope) {
     await s.store.update(tk.id, entry.task)
   }
 
-  const openWorktree = (tk: Task) => openTaskWorktree(s, tk)
+  /** 执行位上的对话自己开（begin_edit、开工前）：这一轮就是它在等，建好直接记上 */
+  async function openWorktree(tk: Task): Promise<string> {
+    const r = await prepareWorktree(s, tk)
+    if ('error' in r) return r.error
+    Object.assign(tk, r.fields)
+    return ''
+  }
 
   /** 还在执行或正在启动的子对话 */
   async function busyChildren(parentId: string) {

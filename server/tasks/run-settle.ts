@@ -91,7 +91,7 @@ export async function settleRun(c: SettleCtx) {
   entry.task.awaitingUser = false
   entry.task.prewarming = false
   // 排队等 API 名额的标记在 runner 里拿到或停止时就去掉；这里兜底，免得停下的对话还显示在排队
-  // 写 undefined、不用 delete：落盘按字段合并，delete 掉的字段在盘上还留着，停止时排队标记已经落过盘就清不掉
+  // 清字段统一写 undefined、不用 delete（见 docs/lessons/data.md）
   entry.task.apiWait = undefined
   for (const s of entry.task.steps) s.apiWait = undefined
   // 预热收尾要把原来的列表时间写回去，不能让它变成现在
@@ -133,6 +133,8 @@ export async function settleRun(c: SettleCtx) {
     await flush(keepTime, true)
     await sc.reportToParent(entry.task)
   } else await flush(keepTime, true)
+  // 让出执行位之后别处随时可能开新的一轮，它改的是同一份任务：这一轮怎么结束的先记下来
+  const ended = entry.task.status
   // 只删自己的执行位：这一轮收尾时如果已经有新的一轮占住了，不能把它删掉
   sc.release(entry)
   // 工作流运行这一轮收完：等决定、待合回、完成时给父对话写信（放执行位之后：父对话收信马上合回、退回时不会撞上）
@@ -147,7 +149,7 @@ export async function settleRun(c: SettleCtx) {
   if (!prewarm && !entry.task.parentTaskId && entry.task.projectId) void sc.learnExperience(task.id)
   // 这一轮顺利完成：执行中收不下的消息，马上开始新一轮接着处理；失败或暂停时消息留在对话里等用户决定
   // 收尾停掉的（父对话 finish_child、用户点解决：stopReason finish）不是出错：收尾时交来的新任务照样接着处理
-  const endedOk = entry.task.status === 'done' || (entry.stop && entry.stopReason === 'finish')
+  const endedOk = ended === 'done' || (entry.stop && entry.stopReason === 'finish')
   if (endedOk && hasHeld(task.id) && !sc.shuttingDown) {
     // 这一轮跑着的时候对话被删了（进了回收站或彻底删掉）：排着的消息没有对话可接，直接丢掉，不当成故障报
     const cur = await sc.store.peek(task.id)
@@ -178,10 +180,10 @@ export async function settleRun(c: SettleCtx) {
     }
   }
   // 额度用完 / 被限流失败：按设置换备用模型或等到点继续（默认关；每一步都在对话里写一行）
-  if (!prewarm && entry.task.mode !== 'workflow' && entry.task.status === 'failed' && !sc.shuttingDown)
+  if (!prewarm && entry.task.mode !== 'workflow' && ended === 'failed' && !sc.shuttingDown)
     void sc.quotaAfterFail(task.id)
   // 没在等下一轮时按新的选择直接预热，下一条消息不会再交给旧 CLI；
   // PATCH 自己负责的重启不要在这里重复做
-  if (switchedRun && !entry.restart && entry.task.status === 'done' && !hasHeld(task.id) && !sc.shuttingDown)
+  if (switchedRun && !entry.restart && ended === 'done' && !hasHeld(task.id) && !sc.shuttingDown)
     void sc.prewarmChat(entry.task, true).catch((e) => console.error(`按新的选择预热失败：${(e as Error).message}`))
 }

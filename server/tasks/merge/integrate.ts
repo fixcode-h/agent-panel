@@ -73,8 +73,9 @@ export async function finishChildStep(ctx: MergeCtx, parent: Task, childId: stri
   const req = tk.child?.wrapRequest
   merging.add(childId)
   const setReq = async (next: NonNullable<Task['child']>['wrapRequest']) => {
+    // 合并要好几分钟，中间子对话可能停过、重开过：按 id 取现在的那份
+    const cur = (await readTask(sc, childId)) ?? tk
     const entry = sc.live.get(childId)
-    const cur = entry?.task ?? tk
     setChild(cur, { wrapRequest: next })
     cur.updatedAt = new Date().toISOString()
     if (entry) entry.rev++

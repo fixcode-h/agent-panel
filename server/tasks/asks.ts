@@ -224,8 +224,9 @@ export function createAsks(s: TasksScope) {
     const kids = (await s.store.list()).filter((k) => k.parentTaskId === parent.id && !k.imported)
     for (const kid of kids) {
       const entry = s.live.get(kid.id)
-      const child = entry?.task ?? kid
-      if (child.askUser === on) continue
+      // 列表里那份只有用户说的话，要改先取完整的
+      const child = await readTask(s, kid.id)
+      if (!child || child.askUser === on) continue
       child.askUser = on
       await applyAskUser(child, on, !!entry?.task.working)
       // 执行中平时按节点落盘，这里要马上写下去，刷新或重启后引擎仍按新设置走

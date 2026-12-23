@@ -8,16 +8,17 @@ import { findRelapse, markRelapse, observingUntil, relapseInfo, relapseNote } fr
 import { log } from '../log.ts'
 import { taskLog } from './log.ts'
 import type { TasksScope } from './scope.ts'
-import { freshTask } from './read.ts'
+import { freshTask, readTask } from './read.ts'
 
 export async function linkRelapse(
   sc: Pick<TasksScope, 'live' | 'store'>,
   fresh: { id: string; title: string; projectId: string; text: string },
 ): Promise<{ origId: string; note: string; info: string } | undefined> {
   try {
-    // 在跑的以内存里那份为准，落盘也落它
+    // 在跑的以内存里那份为准；要在对话里留一行，找到以后取完整的（列表里那份只有用户说的话）
     const all = (await sc.store.list()).map((x) => freshTask(sc, x))
-    const orig = findRelapse(all, fresh)
+    const hit = findRelapse(all, fresh)
+    const orig = hit && (await readTask(sc, hit.id))
     const until = orig && observingUntil(orig)
     if (!orig || !until) return undefined
     markRelapse(orig, fresh, randomUUID())
