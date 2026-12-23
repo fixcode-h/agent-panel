@@ -53,6 +53,8 @@ export const lessonsOf = (shard) =>
       id: `${shard.name.replace(/\.md$/, '')}#${i + 1}`,
       title: b.slice(3).split('\n', 1)[0].trim(),
       rule: firstSentence(b.match(/^- 规则：(.+)$/m)?.[1] ?? ''),
+      // 一条标题下写了好几条规则的（task-export 有 11 条），只露第一条时要说还有，不然看着像已经看全了
+      more: Math.max(0, (b.match(/^- 规则：/gm) ?? []).length - 1),
       text: b.trim(),
     }))
 
@@ -76,7 +78,10 @@ export function briefText(shards) {
     ...all.map(({ s, items }) =>
       [
         `\ndocs/lessons/${s.name}`,
-        ...items.map((x) => `- ${x.id} ${x.title}${withRule && x.rule ? ` — ${x.rule}` : ''}`),
+        ...items.map(
+          (x) =>
+            `- ${x.id} ${x.title}${withRule && x.rule ? ` — ${x.rule}` : ''}${x.more ? `（另有 ${x.more} 条规则）` : ''}`,
+        ),
       ].join('\n'),
     ),
   ].join('\n')

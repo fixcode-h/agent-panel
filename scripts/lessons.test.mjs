@@ -18,6 +18,7 @@ const shard = {
     '## 迁移只跑一次',
     '',
     `- 规则：${'很长'.repeat(60)}。`,
+    '- 规则：第二条。',
   ].join('\n'),
 }
 
@@ -26,7 +27,7 @@ test('默认一条一行：编号、标题、规则第一句；起因不带；�
   assert.match(out, /^2 条相关的教训/)
   assert.ok(out.includes('- data#1 先写临时文件再改名 — 存盘走 writeTextAtomic\n'))
   assert.ok(!out.includes('断电'))
-  assert.match(out, /- data#2 迁移只跑一次 — (很长)+.?…$/)
+  assert.match(out, /- data#2 迁移只跑一次 — (很长)+.?…（另有 1 条规则）$/, '只露第一条时说还有')
 })
 
 test('按编号给全文，带不带 .md 都认；没有的编号说一声', () => {

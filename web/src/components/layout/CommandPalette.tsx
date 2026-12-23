@@ -40,6 +40,8 @@ type Item = {
   icon?: LucideIcon
   status?: React.ReactNode
   keys?: string
+  /** 收起的角色、工作流（shared/builtin/folded.ts）：没输入时不列，搜得到 */
+  folded?: boolean
   run: () => void
 }
 
@@ -116,6 +118,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         label: a.scope === 'chat' ? `${a.name} · ${t('Chat 角色')}` : a.name,
         sub: a.description,
         icon: Bot,
+        folded: a.folded,
         run: () => go({ page: 'agents', id: a.id }),
       })),
       ...workflows.map((w) => ({
@@ -124,6 +127,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         label: w.name,
         sub: w.description,
         icon: WorkflowIcon,
+        folded: w.folded,
         run: () => go({ page: 'workflows', id: w.id }),
       })),
     ]
@@ -159,6 +163,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       ]
     const per = new Map<string, number>()
     return items.filter((x) => {
+      if (x.folded) return false
       const n = (per.get(x.group) ?? 0) + 1
       per.set(x.group, n)
       return n <= 6
