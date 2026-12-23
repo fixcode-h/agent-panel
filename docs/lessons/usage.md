@@ -1,5 +1,5 @@
 ---
-paths: shared/run/usage.ts, server/exec/run-cost.ts, server/run-usage.ts, server/exec/parsers.ts, server/exec/parsers.test.ts, web/src/lib/tasks.ts, web/src/lib/useRunUsage.ts, web/src/components/tasks/TaskMeta.tsx, web/src/components/tasks/LiveStats.tsx
+paths: shared/run/usage.ts, shared/usage.ts, server/exec/run-cost.ts, server/run-usage.ts, server/exec/parsers.ts, server/exec/parsers.test.ts, web/src/lib/tasks.ts, web/src/lib/useRunUsage.ts, web/src/components/tasks/TaskMeta.tsx, web/src/components/tasks/LiveStats.tsx
 ---
 
 # 用量和速度的统计口径
@@ -22,3 +22,9 @@ paths: shared/run/usage.ts, server/exec/run-cost.ts, server/run-usage.ts, server
 - 规则：会话累计每一轮都记，这一轮不按 CLI 的数算钱（别家模型）也要记，否则换回 Claude 的那一轮会把前面几轮的虚报累计整个算进去。算法只在 `server/exec/run-cost.ts`。
 - 起因：9f5872d90 换模型接着原来的会话以后，别家模型那几轮在 `turnCost` 开头就返回、没记累计。
 - 防线：`server/exec/run-cost.test.ts`「同一个会话里从别家模型换到 Claude」。
+
+## 按「谁跑的」汇总：启动时就记是谁，合计的对话数另外去重
+
+- 规则：一轮是哪个 CLI、哪个角色跑的，在启动那一步记（`noteTurnCli`），不等结束时去看「现在的会话是谁的」：没启动成功的那一轮，会话还是上一个的。一个对话会落进几行的汇总（按角色、按 CLI），合计的对话数从对话 id 去重得出，不拿各行相加；token、费用、轮数每份只属于一行，可以相加。
+- 起因：b7b261b37 加「按 CLI」时在结束时看 `sessionCli`，换到没装好的 CLI 那一轮算在上一个头上；合计直接用各行相加，换过 CLI 的对话被数了两次。
+- 防线：`shared/usage.test.ts` 按角色、按 CLI 用例里的合计对话数；`server/tasks/time.test.ts`「换了 CLI 但新的没起来」；`scripts/e2e/07-local.mjs` 找不到命令那一段。

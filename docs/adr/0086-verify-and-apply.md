@@ -1,6 +1,6 @@
 # ADR 0086：校验和改动生效接进工具网关（第三期）
 
-状态：已接受 · 2026-11-26
+状态：已接受 · 2026-11-26；**决策 3 的 serve / redirect 和决策 4（UE 编译改用 `request_build`）2026-12-23 起已被取代**：它们只在改道模式下跑，改道模式从没开过，跟着[查找接管一起删了](./0084-tool-gateway.md#更新查找接管和改道模式删掉2026-12-23用户同意)。改完自动校验（决策 1、2）照旧。
 
 - 关系：接着 [0084 工具网关](./0084-tool-gateway.md)（能力表 verify、apply 两行第一期只推算，这里接上真的路）和 [0082 自建工具](./0082-custom-tools.md)（自建工具加 `role` 字段）。改道模式的通用部分（`enforce` 打开、CLI 定义 `takeover`、find 的改写 / 代答）另做（并行在做的「find 接管 + 改道模式」），这里只是「校验」「改动生效」两个能力的那条路。
 - 设计稿：`designs/技能与自建工具按情境加载-设计稿.md` 第 6.2 节 verify / apply 两行、第 8 节、9.4、第 10 节第三期。
@@ -34,12 +34,12 @@
    - **超时、工具本身起不来照实写**：整次限时 45 秒（钩子 70 秒超时留余量），超过就停、写「还没校验完」；程序找不到（spawn 出错、shell 退出码 127 / 9009）、参数填不上写「检查工具本身的问题，不是你的代码，告诉用户去修」。都进调用记录，不悄悄算通过；
    - 调用记录里单独记一行（`CallRecord.verify`，`shared/tool-gateway/verify/record.ts`），设置页显示「校验 · lua-check · 1 处报错 / 通过 / 超时 / 没跑起来」，点开看文件、原因、日志；触发它的那次调用的 `pushes` 记一条 `verify:<id>`；
    - 执行走自建工具同一个入口（`prepare` + `execute`），按文件一个个跑最多 10 个，`listFile` 的一次跑完。
-   - 观察和改道模式都跑：它只补说明、不改 Agent 的调用；网关关着时不跑。
-3. **replaces 是能力 verify 的一条路**：`customToolSigs` 把 `role.replaces` 收进 `CustomToolSig`，同时记 `effect`、文件参数、有没有填不上的必填参数。判定在 shared（`shared/capability-router/verify-apply.ts` 的 `verifyClaims`、`shared/tool-gateway/verify/plan.ts` 的 `takeoverPlan`）：
+   - 只补说明、不改 Agent 的调用；设置里关掉「记录工具调用」时不跑。
+3. **replaces 是能力 verify 的一条路**：`customToolSigs` 把 `role.replaces` 收进 `CustomToolSig`，同时记 `effect`、文件参数、有没有填不上的必填参数。（已删，只剩最后一条的提醒）：
    - 只读、参数填得上（命令里找得到对得上 `paths` 的文件）的 → **serve**：改道模式下面板改用自建工具跑，结果放进拒绝说明，开头「结果（面板）」；这一批里归它的改动顺手一起查；工具起不来时放行原命令、把原因补给 Agent（网关出错放行）；
    - 会改文件、参数填不上的 → **redirect**：不执行，说明改用 `custom_tool action=run id=…`、文件填哪个参数。会改文件的要过授权卡，路由不能绕过确认（设计稿 6.1）；
-   - 观察模式只记 `wouldRoute`，情境规则 `custom-tool-instead` 留作这时的提醒（它的 `customToolFor` 也认 `replaces`）。
-4. **apply 最小版**（`applyClaims`）：认 `Build.bat` / UBT / RunUAT / msbuild / devenv 这类 UE 编译命令，这一轮挂了 `request_build`（`ClaimCtx.build`，取自 `orch.ueBuild`）时 **redirect** 到它，说明按父 / 子对话写清 note、children 怎么填；没挂时改用项目里 `role=build` 的自建工具；Agent 跑 `role=build` 工具自己的程序也指到它。**编译一律只改用、不代答**：要排队、可能几分钟，不能在钩子回答里替它等完。项目自己的编译脚本常也叫 build.bat，挂了 `request_build` 时 UE 编译它优先。
+   - 情境规则 `custom-tool-instead` 提醒改用自建工具（它的 `customToolFor` 也认 `replaces`）。
+4. **apply 最小版**（已删；现在能力表只把这些命令归到「改动生效」，不改也不拦）：认 `Build.bat` / UBT / RunUAT / msbuild / devenv 这类 UE 编译命令，这一轮挂了 `request_build`（`ClaimCtx.build`，取自 `orch.ueBuild`）时 **redirect** 到它，说明按父 / 子对话写清 note、children 怎么填；没挂时改用项目里 `role=build` 的自建工具；Agent 跑 `role=build` 工具自己的程序也指到它。**编译一律只改用、不代答**：要排队、可能几分钟，不能在钩子回答里替它等完。项目自己的编译脚本常也叫 build.bat，挂了 `request_build` 时 UE 编译它优先。
 5. **Live Coding、VS 编译、Lua 热重载这些路留给插件接口 22（第四期）**：它们要按编辑器 / VS 的状态挑，状态在 UE、IDEA 插件里，等插件接口 22 把 `findSources` 推广成通用的 `providers` 再登记成 apply 的路；这一期 apply 的说明写清楚。
 6. 网关里只留调用：`gateway.ts` 在原来的回答和推算之后交给 `openVerify(...).before`，收尾前判断由 `dispatch.ts` 交给 `gw.wrapEnd`。校验自己用的时间不算进网关的 `ms`（那是网关自己的开销，统计页单独看）。
 
@@ -54,6 +54,5 @@
 ## 影响
 
 - 网关开着（默认观察）时，项目里有 `role=verify` 的工具就会在改完对得上的文件后自动跑；没有这类工具什么都不变。
-- `WouldRoute.to` 的自建工具写成 `custom_tool:<id>`（以前是中文名），调用记录和设置页的「几条路」都按 id 对。
 - 演示版：调用记录里有一行「改完 Lua 面板自动检查」（web/src/lib/demo/demo-tool-gateway.ts（已删），批次和记录用 shared 的同一份逻辑），自建工具「Lua 语法检查」标了 `role=verify`。
-- 测试：`shared/tool-gateway/verify/verify.test.ts`（一批的记法、replaces 的真实命令样本、redirect 的说明、只推报错）、`server/tool-gateway/verify/verify.test.ts`（真起进程：同批不重复、没报错不打扰、超时和起不来、改道代答、收尾前补跑）。界面检查 `07b-custom-tools`（用途页）、`05c-agent-tools`（校验行）。
+- 测试：`shared/tool-gateway/verify/verify.test.ts`（一批的记法、replaces 的真实命令样本、只推报错）、`server/tool-gateway/verify/verify.test.ts`（真起进程：同批不重复、没报错不打扰、超时和起不来、Agent 自己跑 luac 照常放行、收尾前补跑）。界面检查 `07b-custom-tools`（用途页）、`05c-agent-tools`（校验行）。

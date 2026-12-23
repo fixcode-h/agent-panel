@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono'
 import type { Task } from '../shared/schema.ts'
+import { CLIS } from '../shared/clis.ts'
 import { UsageQuery, usageReport } from '../shared/usage.ts'
 
 /**
@@ -18,7 +19,7 @@ export function usageApi(deps: {
     const count = UsageQuery.count(c.req.query('count'), grain)
     const groupBy = UsageQuery.group(c.req.query('groupBy'))
     try {
-      return c.json(usageReport(await deps.tasks.list(), { grain, count, groupBy }))
+      return c.json(usageReport(await deps.tasks.list(), { grain, count, groupBy, clis: CLIS }))
     } catch (e) {
       return bad(c, (e as Error).message)
     }

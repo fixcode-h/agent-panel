@@ -66,7 +66,7 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   { id: 'mounts', label: t('挂载到 Agent'), icon: Link2, aliases: ['挂载', '桌面版 Codex', '共用技能'] },
   { id: 'apis', label: t('API 配置'), icon: KeyRound },
   ...clis.map((c) => ({ id: `cli:${c.id}`, label: c.name, cli: c })),
-  { id: 'hooks', label: t('钩子'), icon: Webhook, group: t('Agent 与 AI') },
+  { id: 'hooks', label: t('钩子'), icon: Webhook, group: t('Agent 与 AI'), aliases: ['计划 Webhook'] },
   // 所有授权卡按类型给不给「本对话不再询问」（shared/grants/kinds.ts）
   {
     id: 'grants',
@@ -84,7 +84,7 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
     label: t('Agent 工具'),
     icon: Wrench,
     group: t('Agent 与 AI'),
-    aliases: ['技能', '技能推送', '调用记录', '工具路由'],
+    aliases: ['技能', '技能推送', '调用记录', '工具路由', '记录工具调用', '网关'],
   },
   { id: 'chat-memory', label: t('关于我'), icon: Brain, group: t('记忆与经验'), aliases: ['关于我与记忆', '记忆'] },
   // 「知识」：教训、经验两个页签（KnowledgeSettingsSection），和项目设置的「知识」同一个页签条

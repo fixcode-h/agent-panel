@@ -107,9 +107,6 @@ export const STRUCTURE_LANGS: StructureLang[] = [
 
 export const structureLangFor = (path: string) => STRUCTURE_LANGS.find((r) => r.file.test(path))
 
-/** 所有能认结构的文件（给检查表的 file 用） */
-export const STRUCTURE_FILES = new RegExp(STRUCTURE_LANGS.map((r) => r.file.source).join('|'), 'i')
-
 const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))]
 
 /** 这些行里定义的函数名（按出现顺序、去重） */

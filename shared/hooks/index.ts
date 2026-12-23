@@ -49,18 +49,6 @@ export const EventSpec = z.object({
   deny: z.unknown().optional(),
   /** 补给模型的一段说明（{text}）；没有这一项表示这个事件不能补说明 */
   context: z.unknown().optional(),
-  /**
-   * 换掉工具输入后照常执行时 CLI 要的输出（tool.before，工具网关的「改写」，ADR 0084 第二期）：
-   * 值正好是 "{input}" 的那一项换成改写后的整份输入，{text} 换成同时补给模型的说明。没有这一项表示这个 CLI 不能改写
-   */
-  rewrite: z.unknown().optional(),
-  /**
-   * 上面几项输出各自要的最低版本：比事件的 minVersion 晚才支持的写在这里（Codex 0.131 起才认 updatedInput，
-   * 之前整段输出不认、照原命令跑）。本机版本更老时面板当成没有这一项（hooksForVersion），事件照装
-   */
-  since: z
-    .object({ deny: z.string().optional(), context: z.string().optional(), rewrite: z.string().optional() })
-    .default({}),
   why: z.string().default(''),
 })
 export type EventSpec = z.infer<typeof EventSpec>
@@ -102,7 +90,7 @@ export const HooksSpec = z.object({
   toolNames: z.record(z.string(), z.array(z.string())).default({}),
   /**
    * toolNames.read 里其实是「搜索」的那几个（Claude Code 的 Grep / Glob 这类）：工具网关按它认 CLI 自带的搜索，
-   * 记进能力 find 的接管范围（shared/tool-gateway/classify.ts）。没写的 CLI 自带搜索当普通读文件
+   * 在调用记录里归到「查找」（shared/tool-gateway/classify.ts）。没写的 CLI 自带搜索当普通读文件
    */
   searchTools: z.array(z.string()).default([]),
   /** 以这些开头的 shell 命令算改文件（Codex 的模型有时用 shell 跑 apply_patch，钩子收到的工具名是 Bash） */
@@ -189,8 +177,6 @@ export interface HookAnswer {
   deny?: boolean
   reason?: string
   context?: string
-  /** 工具前：换成这份输入后照常执行（工具网关改写，CLI 定义里有 rewrite 模板时才交得出去） */
-  rewrite?: Record<string, unknown>
 }
 
 /** 放行：不表态 */
@@ -219,15 +205,8 @@ export const HOOK_TIMEOUT_MS = 5000
 /** 转发脚本最多等面板这么久：用户钩子的超时上限 60 秒再留一点余量 */
 export const FORWARD_TIMEOUT_MS = 65_000
 
-/**
- * 按模板填 {reason} / {text}：模板里的字符串原样替换，对象、数组逐层替换。
- * 值正好是 "{input}" 的换成 vars.input 这个对象（改写后的工具输入，不能当字符串拼）
- */
-export function fillTpl(
-  tpl: unknown,
-  vars: { reason?: string; text?: string; event?: string; input?: Record<string, unknown> },
-): unknown {
-  if (tpl === '{input}' && vars.input) return vars.input
+/** 按模板填 {reason} / {text}：模板里的字符串原样替换，对象、数组逐层替换 */
+export function fillTpl(tpl: unknown, vars: { reason?: string; text?: string; event?: string }): unknown {
   if (typeof tpl === 'string')
     return tpl
       .replace(/\{reason\}/g, () => vars.reason ?? '')
@@ -269,24 +248,6 @@ export function supportedEvents(spec: HooksSpec | undefined, version?: string): 
       (k) => spec.events[k] && versionAtLeast(version, spec.events[k]!.minVersion),
     ),
   ]
-}
-
-/**
- * 按本机版本去掉还不支持的输出模板（EventSpec.since）：面板据此不交改写、不补说明，退回别的做法。
- * 读不到版本时照原样（和 versionAtLeast 一样当成够）
- */
-export function hooksForVersion<T extends HooksSpec | undefined>(spec: T, version?: string): T {
-  if (!spec) return spec
-  const events = Object.fromEntries(
-    Object.entries(spec.events).map(([k, e]) => {
-      if (!e) return [k, e]
-      const out = { ...e }
-      for (const [what, min] of Object.entries(e.since ?? {}))
-        if (min && !versionAtLeast(version, min)) delete out[what as 'deny' | 'context' | 'rewrite']
-      return [k, out]
-    }),
-  )
-  return { ...spec, events } as T
 }
 
 /** 同一个配置文件的几段合在一起：对象逐层合并，数组接在一起（几个事件各自往 hooks 下面加自己的那一项） */

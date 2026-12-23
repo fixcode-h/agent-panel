@@ -42,7 +42,7 @@ test('关着时不开网关；开着时工具前、工具后都装，所有类�
   assert.deepEqual(gw.tools({ 'tool.before': ['shell'] }), { 'tool.before': ['shell', 'any'], 'tool.after': ['any'] })
 })
 
-test('回答原样返回；谁拒绝的、补了哪些说明、推了哪些技能记进记录；改道只推算', async () => {
+test('回答原样返回；谁拒绝的、补了哪些说明、推了哪些技能记进记录', async () => {
   clearCalls()
   const gw = openGateway(ctx())!
   const denyAnswer = { deny: true, reason: '不许推 main' }
@@ -67,8 +67,7 @@ test('回答原样返回；谁拒绝的、补了哪些说明、推了哪些技�
   const [rg, push] = recentCalls('p1')
   assert.equal(push.decision, 'deny')
   assert.equal(push.denyBy, 'builtin:push-guard')
-  assert.equal(rg.decision, 'pass', '观察模式下实际决定还是放行')
-  assert.deepEqual(rg.wouldRoute, { capability: 'find', decision: 'rewrite', to: 'find', by: 'rg' })
+  assert.deepEqual([rg.decision, rg.capability], ['pass', 'find'])
   assert.deepEqual(rg.pushes, [{ id: 'builtin:knowledge', chars: '这一块的教训……'.length }])
   assert.deepEqual(rg.skills, [{ skill: 'lua-code-style', chars: 2400, tokens: 1700 }])
   assert.ok(rg.ms >= 0 && rg.hookMs! >= rg.ms, '网关自身耗时不超过整个工具前回答')
@@ -97,7 +96,7 @@ test('网关出错放行：认不出调用、项目事实取不到都照样返�
     await noClaim.wrap(async () => answer)('tool.before', facts('Bash', { command: 'luac -p a.lua' })),
     answer,
   )
-  assert.equal(recentCalls('p1')[0].capability, 'verify', '取不到项目事实时按没有自建工具推算')
+  assert.equal(recentCalls('p1')[0].capability, 'verify', '取不到项目事实时按没有自建工具认')
   // 别的事件不经网关
   let seen = ''
   await boom.wrap(async (e) => ((seen = e), {}))('turn.end' as never, {})

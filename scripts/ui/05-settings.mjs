@@ -782,6 +782,17 @@ const shard = async ({ base, page, check, errors, settle, sendNew, api }) => {
     if ((await usageTable.locator('tbody tr').count()) === 0) errors.push('用量统计：按对话分组没有行')
     await check(p, '设置-用量统计-按对话', ['合计', '费用', '按对话'])
 
+    // 按 CLI、近 60 天：看某个 CLI 最近还在不在用。没用过的也要列一行，不然分不清是没用还是漏了
+    await groupSwitch.getByRole('radio', { name: '按 CLI' }).click()
+    await p.getByRole('radiogroup', { name: '时间范围' }).getByRole('radio', { name: '近 60 天' }).click()
+    const cliRow = (name) => usageTable.locator('tbody tr').filter({ hasText: name })
+    await cliRow('Pi')
+      .first()
+      .waitFor({ timeout: 5000 })
+      .catch(() => errors.push('用量统计：按 CLI 分组没有列出没用过的 CLI'))
+    if (!(await cliRow('Claude Code').count())) errors.push('用量统计：按 CLI 分组没有 Claude Code 这一行')
+    await check(p, '设置-用量统计-按 CLI', ['合计', '对话', '轮数', '子任务和节点'])
+
     // 切回按时间：粒度选择器和区间选择器都回来，落到当前区间
     await groupSwitch.getByRole('radio', { name: '按时间' }).click()
     await p

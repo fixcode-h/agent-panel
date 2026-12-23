@@ -812,7 +812,7 @@ export const CliSpec = z.object({
   trust: CliTrust.optional(),
   /** 钩子（ADR 0049）：结束前怎么问面板（见 shared/hooks/index.ts）；不写表示这个 CLI 只用一轮结束后的提醒兜底 */
   hooks: HooksSpec.optional(),
-  /** 工具网关能接管到哪一步（改写、代答、关自带工具、只用面板的 MCP，见 shared/tool-gateway/takeover-spec.ts）；没实测的按保守值 */
+  /** 能不能只挂面板的 MCP 服务（外部服务经面板代理时用，见 shared/tool-gateway/takeover-spec.ts）；没实测的按不能 */
   takeover: CliTakeover.default(DEFAULT_TAKEOVER),
   /** 用户自己装的 MCP 工具存在哪个配置文件里；不写时面板不管这个 CLI 的 MCP 工具 */
   mcpStore: McpStore.optional(),

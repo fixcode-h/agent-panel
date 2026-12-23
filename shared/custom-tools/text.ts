@@ -28,7 +28,7 @@ export function hintText(entries: ToolEntry[]): string {
   let size = 0
   for (const e of directEntries(entries)) {
     const t = e.tool!
-    // 顶替哪些程序也写上（ADR 0086）：Agent 一开始就知道该用它而不是自己拼 luac，不用等面板代答一次才知道
+    // 顶替哪些程序也写上（ADR 0086）：Agent 一开始就知道该用它而不是自己拼 luac
     const rep = t.role?.replaces.length ? `，代替 ${t.role.replaces.join('、')}` : ''
     const l = `${directName(t.id)}（${t.name}${rep}）：${(t.useWhen || t.summary).slice(0, 50)}`
     if (size + l.length > 600) break

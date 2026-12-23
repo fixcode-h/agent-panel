@@ -309,6 +309,7 @@ export function endRun(
 type TurnHost = Timed & {
   usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number }
   turns: TaskTurn[]
+  sessionCli?: string
   messages?: { role: string; at?: string; tools?: { output?: string }[] }[]
 }
 
@@ -368,6 +369,17 @@ export function endTurn(
   const end = turnEndOf(status, reason)
   Object.assign(turn, turnStats(task, turn, now), { status, endedAt: new Date(now).toISOString() }, end ? { end } : {})
   if (turn.sources) turn.sources.tools = toolChars(task, turn)
+  // 启动时已经记了（noteTurnCli）；没有启动这一步的按会话是哪个 CLI 的算
+  if (!turn.cli && task.sessionCli) turn.cli = task.sessionCli
+}
+
+/**
+ * 启动 CLI 时记下这一轮用的是哪个。不能等结束时看 Task.sessionCli：它要会话开起来才换，
+ * 换了 CLI 而新的那个没起来（没装、没登录）时还是上一个，这一轮会算到上一个头上
+ */
+export function noteTurnCli(task: { turns?: TaskTurn[] }, cli: string) {
+  const turn = task.turns?.at(-1)
+  if (turn?.status === 'running') turn.cli = cli
 }
 
 /**

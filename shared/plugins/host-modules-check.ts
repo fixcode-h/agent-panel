@@ -1,6 +1,7 @@
 import { t } from '../i18n.ts'
 import type { BrokenFix } from './broken.ts'
 import HOST_MODULES from './host-modules.json'
+import DEPRECATED_MODULES from './host-modules-deprecated.json'
 import REMOVED_MODULES from './host-modules-removed.json'
 import type { PluginManifest } from './types.ts'
 
@@ -28,6 +29,29 @@ export function missingHostModules(m: Pick<PluginManifest, 'hostModules'>, list:
   for (const side of ['web', 'server'] as Side[])
     for (const key of m.hostModules?.[side] ?? []) if (!has(list, side, key)) out.push({ side, key })
   return out
+}
+
+/**
+ * 准备去掉的开放模块：没有官方插件在用，但用户自己写的插件可能在用，所以先照常开放、只在插件卡片上提醒，
+ * 至少隔一个次版本再从清单里删。按「从哪个次版本开始标的」分组，另放一个文件：清单本身在插件仓库有副本、要逐字一致
+ */
+const DEPRECATED: ModuleLists[] = Object.values(DEPRECATED_MODULES)
+
+/** 这个插件用到了准备去掉的开放模块吗：用到就返回给用户看的说明，没用到返回空串。只提醒，不拦安装、不影响加载 */
+export function deprecatedModulesNote(m: Pick<PluginManifest, 'hostModules'>, lists: ModuleLists[] = DEPRECATED) {
+  const used = (['web', 'server'] as Side[]).flatMap((side) =>
+    (m.hostModules?.[side] ?? []).filter((key) => lists.some((l) => l[side]?.includes(key))),
+  )
+  // 网页和服务端都用同一个模块时只说一次
+  const keys = [...new Set(used)]
+  if (!keys.length) return ''
+  return t(
+    '用到了面板准备去掉的模块 {list}{more}：现在照常能用，以后去掉了会加载不了。有新版就先升级；自己写的插件要换掉它们',
+    {
+      list: keys.slice(0, 5).join(t('、')),
+      more: keys.length > 5 ? t(' 等 {n} 个', { n: keys.length }) : '',
+    },
+  )
 }
 
 /**

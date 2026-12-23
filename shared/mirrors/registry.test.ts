@@ -8,8 +8,11 @@ test('镜像：开着时镜像在前、官方兜底；关着只给官方；完�
     'https://registry.npmjs.org/a/-/a-1.tgz',
   ])
   assert.deepEqual(mirrorUrls('npm', '/a', false), ['https://registry.npmjs.org/a'])
-  assert.equal(mirrorUrl('huggingface', 'x/resolve/main/m.onnx', true), 'https://hf-mirror.com/x/resolve/main/m.onnx')
-  assert.equal(toMirror('huggingface', 'https://huggingface.co/x/y', true), 'https://hf-mirror.com/x/y')
-  assert.equal(toMirror('huggingface', 'https://example.com/x', true), 'https://example.com/x')
-  assert.equal(toMirror('huggingface', 'https://huggingface.co/x/y', false), 'https://huggingface.co/x/y')
+  assert.equal(
+    mirrorUrl('ffmpeg-static', 'b6.0/ffmpeg-linux-x64.gz', true),
+    'https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.0/ffmpeg-linux-x64.gz',
+  )
+  assert.equal(toMirror('npm', 'https://registry.npmjs.org/x', true), 'https://registry.npmmirror.com/x')
+  assert.equal(toMirror('npm', 'https://example.com/x', true), 'https://example.com/x')
+  assert.equal(toMirror('npm', 'https://registry.npmjs.org/x', false), 'https://registry.npmjs.org/x')
 })

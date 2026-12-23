@@ -24,8 +24,6 @@ export function noteBlocked(taskId: string, gate: string, b: Blocked) {
 
 export const blockedOf = (taskId: string, gate: string): Blocked | undefined => blocked.get(taskId)?.get(gate)
 
-/** 不给 gate 就是整个对话的都清掉 */
-export function clearBlocked(taskId: string, gate?: string) {
-  if (gate === undefined) blocked.delete(taskId)
-  else blocked.get(taskId)?.delete(gate)
+export function clearBlocked(taskId: string, gate: string) {
+  blocked.get(taskId)?.delete(gate)
 }

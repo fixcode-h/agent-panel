@@ -7,7 +7,7 @@ import { t } from '../i18n.ts'
  * 界面上只有一个转圈就像卡死了，所以边写边把内容显示出来。别的工具（更新计划、读写文件、跑命令……）不用看写的过程，
  * 「正在写」那一行只转圈计时，不推内容。
  *
- * 只认这里登记的：内置的写在 BUILTIN，插件或以后的面板工具用 registerDraftTool 加。
+ * 只认 SHOWN 里登记的：以后的工具要显示就在里面加一行。
  * fields 只显示这几个顶层字段（其余字段写的时候不显示），labels 把字段名换成界面上的叫法（任意一层的同名字段都换）
  */
 export type DraftShow = {
@@ -27,7 +27,7 @@ const briefLabels = (): Record<string, string> => ({
   tasks: t('子任务'),
 })
 
-const BUILTIN: Record<string, DraftShow> = {
+const SHOWN: Record<string, DraftShow> = {
   // 面板的子对话、子任务、工作流
   create_conversation: { fields: ['title', 'message'], labels: briefLabels },
   send_to_conversation: { fields: ['message'], labels: briefLabels },
@@ -44,13 +44,6 @@ const BUILTIN: Record<string, DraftShow> = {
   Agent: { fields: ['description', 'prompt'], labels: briefLabels },
 }
 
-const extra = new Map<string, DraftShow>() // 模块状态：插件登记的，进程内一直有效
-
-/** 插件、以后的面板工具登记「写入参时实时显示」：name 是不带 mcp__服务名__ 前缀的工具名 */
-export function registerDraftTool(name: string, show: DraftShow) {
-  extra.set(name, show)
-}
-
 /** MCP 工具在 CLI 里叫 mcp__服务名__工具名：按工具名查 */
 export function bareToolName(tool: string): string {
   if (!tool.startsWith('mcp__')) return tool
@@ -60,6 +53,5 @@ export function bareToolName(tool: string): string {
 
 /** 这个工具写入参时要不要实时显示；不用显示的返回 undefined */
 export function draftShow(tool: string): DraftShow | undefined {
-  const name = bareToolName(tool)
-  return extra.get(name) ?? BUILTIN[name]
+  return SHOWN[bareToolName(tool)]
 }

@@ -23,8 +23,6 @@ const G = {
   app: '操控软件',
   old: '只认调用的旧工具',
 }
-/** 只认调用、不再列出的旧工具的组名（目录里不显示它们） */
-export const OLD_GROUP = G.old
 
 export const PANEL_TOOL_GUIDE: Record<PanelToolName, PanelGuide> = {
   // ---- 分派与协作 ----

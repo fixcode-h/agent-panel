@@ -1,6 +1,6 @@
 /**
- * 网关上的改完自动校验和改道接管（ADR 0086）：真起进程跑校验工具（node 脚本），核对一批改完只跑一次、同批不重复、
- * 只推报错、没报错不打扰、超时和起不来写清楚；改道模式下 luac 改用自建工具代答、UE 编译改用 request_build；收尾前补跑。
+ * 网关上的改完自动校验（ADR 0086）：真起进程跑校验工具（node 脚本），核对一批改完只跑一次、同批不重复、
+ * 只推报错、没报错不打扰、超时和起不来写清楚；Agent 自己跑 luac 照常执行；收尾前补跑。
  * 运行：npm run test:unit
  */
 import assert from 'node:assert/strict'
@@ -35,16 +35,15 @@ const tool = (id: string, command: string, over: Record<string, unknown> = {}) =
   })
 const LUA = tool('lua-check', 'node {{script}} {{file}}')
 
-const gateway = (mode: 'observe' | 'enforce', tools = [LUA], budgetSec?: number) =>
+const gateway = (tools = [LUA], budgetSec?: number) =>
   openGateway({
-    mode,
+    mode: 'observe',
     task: { id: 't1', title: '对话' },
     projectId: 'p1',
     cliId: 'claude',
     spec: { searchTools: ['Grep'] },
     claimCtx: async () => ({
       customTools: customToolSigs(tools.map((t) => ({ scope: 'project' as const, file: '', tool: t }))),
-      build: 'parent' as const,
     }),
     verify: {
       where: { projectId: 'p1', root },
@@ -61,11 +60,11 @@ const bash = (command: string) => ({
 const read = (file: string) => ({
   tool: { kind: 'read' as const, name: 'Read', input: { file_path: file }, path: file, paths: [file] },
 })
-const verifyRows = () => recentCalls('p1').filter((r) => r.verify?.trigger === 'auto')
+const verifyRows = () => recentCalls('p1').filter((r) => r.verify)
 
 test('改完一批：去做别的事时跑一次，只推报错；同一批不重复；没报错不打扰', async () => {
   clearCalls()
-  const on = gateway('observe').wrap(async () => ({}))
+  const on = gateway().wrap(async () => ({}))
   // 连着改两个 Lua、一个 C++：改的时候不跑
   assert.deepEqual(await on('tool.before', edit(path.join(root, 'UI/bad.lua'))), {})
   assert.deepEqual(await on('tool.before', edit('UI/Shop.lua')), {})
@@ -97,7 +96,7 @@ test('改完一批：去做别的事时跑一次，只推报错；同一批不�
 
 test('超时、工具起不来：写进说明和调用记录，不悄悄算通过', async () => {
   clearCalls()
-  const slow = gateway('observe', [LUA], 2).wrap(async () => ({}))
+  const slow = gateway([LUA], 2).wrap(async () => ({}))
   await slow('tool.before', edit('UI/slow.lua'))
   const a = await slow('tool.before', bash('git status'))
   assert.match(a.context ?? '', /超过限时，面板已停下：这批改动还没校验完/)
@@ -105,7 +104,7 @@ test('超时、工具起不来：写进说明和调用记录，不悄悄算通�
   assert.equal(verifyRows()[0].failed, true)
 
   const missing = tool('lua-check', 'definitely-missing-lua-checker-xyz {{file}}')
-  const gone = gateway('observe', [missing]).wrap(async () => ({}))
+  const gone = gateway([missing]).wrap(async () => ({}))
   await gone('tool.before', edit('UI/Shop.lua'))
   const b = await gone('tool.before', bash('git status'))
   assert.match(b.context ?? '', /没跑起来：程序找不到/)
@@ -113,36 +112,18 @@ test('超时、工具起不来：写进说明和调用记录，不悄悄算通�
   assert.equal(verifyRows()[0].verify?.outcome, 'spawn')
 })
 
-test('改道：luac 改用自建工具代答、UE 编译改用 request_build；观察模式只记会改到哪', async () => {
+test('Agent 自己跑 luac：照常执行，只记一条、归到校验', async () => {
   clearCalls()
-  const enforce = gateway('enforce').wrap(async () => ({ context: '原来的补充说明' }))
-  const served = await enforce('tool.before', bash('luac -p UI/bad.lua'))
-  assert.equal(served.deny, true)
-  assert.match(served.reason ?? '', /^结果（面板）：你要跑的 luac -p UI\/bad\.lua 由面板改用项目的自建工具「Lua 检查」/)
-  assert.match(served.reason ?? '', /UI\/bad\.lua:42: end expected/)
-  const rec = recentCalls('p1')[0]
-  assert.deepEqual(
-    [rec.decision, rec.verify?.trigger, rec.wouldRoute?.to],
-    ['serve', 'replaces', 'custom_tool:lua-check'],
-  )
-
-  const built = await enforce(
-    'tool.before',
-    bash('"D:/UE_5.4/Engine/Build/BatchFiles/Build.bat" ShopEditor Win64 Development'),
-  )
-  assert.equal(built.deny, true)
-  assert.match(built.reason ?? '', /改用 request_build/)
-  assert.equal(recentCalls('p1')[0].decision, 'redirect')
-
-  const observe = gateway('observe').wrap(async () => ({}))
-  assert.deepEqual(await observe('tool.before', bash('luac -p UI/bad.lua')), {})
-  const o = recentCalls('p1')[0]
-  assert.deepEqual([o.decision, o.wouldRoute?.decision], ['pass', 'serve'])
+  const on = gateway().wrap(async () => ({}))
+  assert.deepEqual(await on('tool.before', bash('luac -p UI/bad.lua')), {})
+  const r = recentCalls('p1')
+  assert.equal(r.length, 1)
+  assert.deepEqual([r[0].decision, r[0].capability, r[0].verify], ['pass', 'verify', undefined])
 })
 
 test('收尾前还有没查的改动：先跑，有报错拦下收尾并交回报错；查过的不再拦', async () => {
   clearCalls()
-  const gw = gateway('observe')
+  const gw = gateway()
   const on = gw.wrap(async () => ({}))
   const marks: string[] = []
   const end = gw.wrapEnd(

@@ -5,7 +5,6 @@
  * 写法：不带斜杠的是目录名，任意一层同名都跳（`Saved`）；带斜杠的按相对根目录的路径通配（`Plugins/*\/Intermediate`，
  * `*` 不跨层、`**` 跨层）。Windows 上不分大小写（NTFS 本来就不分），别处按原样比
  */
-import { searchExcludeOf } from '../search-exclude.ts'
 
 /**
  * 永远不收：版本库自己的目录，World Partition 一个 Actor 一个文件的目录（成千上万个哈希名，搜不到有用的东西，
@@ -55,11 +54,6 @@ export function skipRule(exclude: string[], ci: boolean): SkipRule {
     else names.add(ci ? item.toLowerCase() : item)
   }
   return { names, paths, ci }
-}
-
-/** 项目根用的规则：项目的 searchExclude 加内置默认 */
-export function projectSkipRule(project: { searchExclude?: string[] } | undefined, ci: boolean) {
-  return skipRule(searchExcludeOf(project), ci)
 }
 
 /** 这个子目录跳不跳：name 是这一层的名字，rel 是相对根目录的路径（/ 分隔） */

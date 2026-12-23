@@ -5,7 +5,6 @@ import { t } from '@shared/i18n'
 import { useNav } from '@/lib/data'
 import { cn } from '@/lib/utils'
 import { useAppUpdate } from '@/lib/app-update'
-import { deployedUpdateHint, sharedUpdateHint, useSkillUpdates } from '@/lib/skill-updates'
 import { HomeIcon, PanelIcon, type NavIcon } from './rail-icons'
 import { toggleActivityBar, useActivityBarWide } from './rail-expanded'
 import { usePluginPages } from '@/plugins/registry'
@@ -91,7 +90,6 @@ export function ActivityBar({ dark, onToggleTheme }: { dark: boolean; onToggleTh
   const coverProject = covered ? route.project : undefined
   const appUpdate = useAppUpdate().data
   const update = appUpdate?.packaged ? appUpdate.update : undefined
-  const skillUpd = useSkillUpdates()
   // 按项目的插件页（插件接口 9）在侧栏「项目工具」里，图标栏只放通用入口
   const pages = usePluginPages().filter((p) => p.scope !== 'project')
   const wide = useActivityBarWide()
@@ -123,14 +121,7 @@ export function ActivityBar({ dark, onToggleTheme }: { dark: boolean; onToggleTh
       )}
       <span aria-hidden className={sep} />
       {NAV.map((n) => (
-        <Item
-          key={n.id}
-          icon={n.icon}
-          label={n.label}
-          on={route.page === n.id}
-          dot={n.id === 'library' ? sharedUpdateHint(skillUpd) : undefined}
-          onClick={() => go({ page: n.id })}
-        />
+        <Item key={n.id} icon={n.icon} label={n.label} on={route.page === n.id} onClick={() => go({ page: n.id })} />
       ))}
       {/* 插件的整页（插件接口 2）：和通用功能页隔开另起一组，插件关掉或删掉后这一组就没了 */}
       {pages.length > 0 && <span aria-hidden className={sep} />}
@@ -147,7 +138,7 @@ export function ActivityBar({ dark, onToggleTheme }: { dark: boolean; onToggleTh
       <Item
         icon={Settings}
         label={t('设置')}
-        dot={update ? t('有新版本') : deployedUpdateHint(skillUpd)}
+        dot={update ? t('有新版本') : undefined}
         onClick={() => openSettings(update ? 'update' : undefined)}
       />
     </nav>

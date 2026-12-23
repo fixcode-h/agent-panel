@@ -1,8 +1,8 @@
 # ADR 0093：等你操作带到达条件，子对话请主对话代跑测试脚本
 
-状态：已接受 · 2026-12-02
+状态：已接受 · 2026-12-02（决策第 3、4 条「请主对话代跑」2026-12-23 已删除，见文末）
 
-- 影响范围：`shared/user-action.ts`（`until`、`arrival`、`recording`）、`server/plugins/sdk.ts`（`ServerPlugin.arrival`、`McpCallContext.askParent`、`verified.scenario` / `run`，插件接口 22）、`server/plugins/arrival.ts`（新增）、`server/tasks/user-arrival.ts`（新增）、`server/tasks/user-action-settle.ts`（从 `user-actions.ts` 拆出）、`server/tasks/user-actions.ts`、`server/tasks/turn-caps-conv.ts`、`shared/bug/run-asks.ts`（新增）、`shared/bug/task-bug.ts`（`runAsks`）、`server/tasks/run-asks.ts`（新增）、`server/tasks/peer.ts`（`messageParent` 的 `fix: 'run'`）、`server/plugins/mcp.ts`、`server/exec/plugin-run.ts`、`server/exec/run-setup.ts`、`server/panel-tools/user-action-tool.ts`、`web/src/components/tasks/UserActionArrival.tsx`（新增）
+- 影响范围：`shared/user-action.ts`（`until`、`arrival`、`recording`）、`server/plugins/sdk.ts`（`ServerPlugin.arrival`、`McpCallContext.askParent`、`verified.scenario` / `run`，插件接口 22）、`server/plugins/arrival.ts`（新增）、`server/tasks/user-arrival.ts`（新增）、`server/tasks/user-action-settle.ts`（从 `user-actions.ts` 拆出）、`server/tasks/user-actions.ts`、`server/tasks/turn-caps-conv.ts`、`run-asks.ts`（shared 和 server 各一份，2026-12-23 已删）、`shared/bug/task-bug.ts`、`server/tasks/peer.ts`、`server/plugins/mcp.ts`、`server/exec/plugin-run.ts`、`server/exec/run-setup.ts`、`server/panel-tools/user-action-tool.ts`、`web/src/components/tasks/UserActionArrival.tsx`（新增）
 - 承接：ADR 0092 的「后果」（设计稿第 8 节二、三期）
 - 设计稿：项目文件 `designs/Bug模式自验证与GameTest-设计稿.md`（用户 2026-12-02 确认第 7 节全按推荐，第 2、3 条就是这里的两件事）
 
@@ -31,3 +31,11 @@ ADR 0092 之后 Agent 能请用户「进到玩法点」再自己验，但到没�
 ## 2026-12-03 更新：测试改成在子对话跑
 
 用户 2026-12-03 改了主意：「父对话不应该能跑测试流程，让子对话跑」。UE 插件 0.86.0 起反过来：父对话（kind=parent）调 `ue_gametest run / step` 被拒并提示交给子对话（`send_to_conversation` / `create_conversation`），子对话、派出的子任务、Bug 对话、工作流直接跑（插件 `ue/server/uekit/gt-parent.ts`）。本 ADR 的「子对话请主对话代跑」那一半不再有插件调用；`McpCallContext.askParent`、`runAsks` 和交回逻辑先留着，兼容还没升级的 UE 插件，旧版插件都升级后可以删掉。Bug 模式提示词里「子对话跑不了测试脚本」的说法已经去掉。到达条件（`until`）那一半不变。
+
+## 2026-12-23 更新：代跑那一半删掉了
+
+决策第 3、4 条（`ctx.askParent`、`runAsks`、把结论写回子对话）整条删除：历史上只有 UE 插件 0.85.0 到 0.85.2 调用过，0.86.0 起测试在子对话里跑，留着只会被误当成现行规则。旧数据里的 `bug.runAsks` 读进来时丢掉，不迁移。
+
+还装着 UE 插件 0.85 的人：插件照常加载、别的功能不受影响，插件卡片上写「先升级插件」（`shared/plugins/outdated.ts`）；子对话里它再请父对话代跑时，拿到的是一句「先升级插件」（`server/plugins/mcp.ts` 留着的 `askParent` 只回这句话），不会报「不是函数」。SDK 里 `askParent`、`ParentAsk` 的类型标了 `@deprecated`，`verified.scenario` / `run` 面板不再读，插件不用改。
+
+到达条件（`until`、`ServerPlugin.arrival`）那一半不变。

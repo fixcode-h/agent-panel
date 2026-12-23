@@ -38,8 +38,8 @@ export interface McpResult {
     name?: string
     files?: string[]
     /**
-     * 跑的是哪份测试脚本、哪一次（插件接口 22，ADR 0093）：子对话请主对话跑的脚本（McpCallContext.askParent），
-     * 主对话跑完时面板按 scenario 对上请求，把结论自动记进子对话的自证
+     * 跑的是哪份测试脚本、哪一次（插件接口 22）。面板不再读：以前靠它把主对话代跑的结论交回子对话，
+     * 2026-12-23 去掉了（ADR 0093）；字段留着，还在带它的插件不用改
      */
     scenario?: string
     run?: string
@@ -147,15 +147,13 @@ export interface McpCallContext {
    */
   background?: (job: BackgroundJob) => Promise<{ ok: boolean; info: string }>
   /**
-   * 子对话把一件只能主对话做的事交给主对话（插件接口 22，ADR 0093）：例如子对话不能跑测试脚本，
-   * 就把「请主对话跑哪份、期望改前失败还是改后通过、为什么」交上去，主对话收到一条要它处理的消息。
-   * 带 scenario 时面板记下这条请求，主对话跑了这份脚本（结果里 verified.scenario 对得上）后把结论记成子对话的一条自证、叫醒子对话。
-   * 只有子对话有这个函数；把返回的 info 原样放进工具结果
+   * @deprecated 子对话把事情交给主对话（插件接口 22）2026-12-23 去掉了（ADR 0093）：只有 UE 插件 0.85 用过，0.86 起子对话自己跑测试。
+   * 现在调它只会得到 { ok: false, info: 请先升级插件 }，留着是让还没升级的插件拿到这句话，而不是报「不是函数」
    */
   askParent?: (req: ParentAsk) => Promise<{ ok: boolean; info: string }>
 }
 
-/** 子对话交给主对话的一件事（McpCallContext.askParent） */
+/** @deprecated 见 McpCallContext.askParent */
 export interface ParentAsk {
   /** 交给主对话的话：要做什么、怎么做（例如「ue_gametest action=run scenario=…」） */
   text: string

@@ -47,3 +47,9 @@ paths: server/tasks/**, shared/test-steps.ts, shared/test-steps.test.ts, web/src
 - 规则：页面交回来的遮过的值要存成「页面上显示的那一个」，不能只按名字对：改名、对调时名字对上了但已经是另一把（`knownSecret`）。对不上的报错让用户重填，不悄悄当成没改。
 - 起因：c243b57fd 把密钥改成只给末四位，框里误敲一个字停 400 毫秒就把存着的盖掉；环境变量 A 改名成已有的 B，存下来的还是 B 原来那把。
 - 防线：`shared/setting-fields/secrets.test.ts`、`server/routes/settings.test.ts`。
+
+## 删掉一种模式后，留下的说明和列表按现在真做的事重新写
+
+- 规则：页面上的话和列表是按几种模式一起写的，删掉其中一种时逐句对代码：哪句只在删掉的模式里成立，哪个列表列的是「删掉的模式会用到的」。列「会自动做什么」的列表和真正去做的那段代码用同一个判断函数，不各写一份条件。
+- 起因：266d1ef0b 删掉查找改道后，「工具路由」写着「改完对得上的文件后面板自己跑检查」，下面却列着所有自建工具（导表、查端口也在内），真会自己跑的只有标了「校验」的只读工具。
+- 防线：`server/tool-gateway/routes-state.test.ts`；判断只在 `shared/tool-gateway/verify/batch.ts` 的 `runsAfterEdit`。说明文字靠人工。

@@ -1,13 +1,13 @@
 /**
- * 模块地图的读写（ADR 0048）：扫 `<DOC_ROOT>/modules/<模块>/README.md` 的元数据头，重写 `<DOC_ROOT>/MODULE-MAP.md` 里的模块表。
- * 纯逻辑在 shared/module-docs.ts；这里只管文件。用户的项目不需要自带生成脚本：「文档」写完模块文档后由面板调它。
+ * 读用户项目的模块文档（ADR 0048）：扫 `<DOC_ROOT>/modules/<模块>/README.md` 的元数据头，给协调器列索引、查有没有过时的。
+ * 纯逻辑在 shared/module-docs.ts；这里只管文件，不改写用户的 MODULE-MAP.md（原因见 moduleIndexText）。
  */
 import { existsSync } from 'node:fs'
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Agent } from '../shared/schema.ts'
 import { projectDocRoot } from './docs/root.ts'
-import { parseModuleDoc, withModuleTable, type ModuleDoc } from '../shared/module-docs.ts'
+import { parseModuleDoc, type ModuleDoc } from '../shared/module-docs.ts'
 import { CODE_FILE, SMALL_PROJECT_FILES } from '../shared/docs-first.ts'
 import { gitRun } from './exec/git.ts'
 import { indexedFiles } from './file-index/name-search.ts'
@@ -64,21 +64,6 @@ export async function readModuleDocs(docRoot: string): Promise<ModuleDoc[]> {
     if (doc) out.push(doc)
   }
   return out
-}
-
-/**
- * 按模块文档重新生成地图里的模块表。没有 modules/ 目录、也没有地图时什么都不做；
- * 返回 changed 表示改写了文件（内容一样就不写，重复调用不产生改动）
- */
-export async function syncModuleMap(docRoot: string): Promise<{ changed: boolean; file: string; modules: number }> {
-  const file = path.join(docRoot, 'MODULE-MAP.md')
-  const docs = await readModuleDocs(docRoot)
-  const before = await readFile(file, 'utf8').catch(() => '')
-  if (!docs.length && !before) return { changed: false, file, modules: 0 }
-  const next = withModuleTable(before, docs)
-  if (next === before.replace(/\r\n/g, '\n')) return { changed: false, file, modules: docs.length }
-  await writeFile(file, next, 'utf8')
-  return { changed: true, file, modules: docs.length }
 }
 
 /**

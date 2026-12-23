@@ -377,6 +377,7 @@ export const UI_SHARD_COVERS = {
   '16-tools': [
     'web/src/pages/ToolsPage.tsx',
     'web/src/components/tools/registry.tsx',
+    'server/tools/registry.ts',
     'web/src/components/tools/frame/',
     'web/src/components/tools/gh-download/',
     'web/src/components/ui/split-pane.tsx',

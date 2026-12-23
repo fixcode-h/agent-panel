@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { getCli } from '../../shared/clis.ts'
-import type { HookAnswer, HookFacts } from '../../shared/hooks/index.ts'
+import type { HookFacts } from '../../shared/hooks/index.ts'
 import { setInstalledPlugins } from '../../shared/plugins/index.ts'
 import { PluginManifest } from '../../shared/plugins/types.ts'
 import { nextSent, rememberSent, rememberSystem } from '../../shared/prompt/delta.ts'
@@ -54,10 +54,10 @@ test('工具行：只查用法、面板自己的工具照旧显示 more_tools �
     assert.equal(mcpRow({ server: 'panel', tool: 'more_tools', arguments: input }).label, 'panel · more_tools')
 })
 
-test('钩子：经 more_tools 调的插件工具按插件工具本身交给守卫和插件的钩子，改写的输入装回去', async () => {
+test('钩子：经 more_tools 调的插件工具按插件工具本身交给守卫和插件的钩子', async () => {
   let got: HookFacts['tool']
-  const ask = (input: unknown, answer: HookAnswer = {}) =>
-    answerHook({ spec: getCli('claude')!.hooks!, on: async (_e, f) => ((got = f.tool), answer) }, 'tool.before', {
+  const ask = (input: unknown) =>
+    answerHook({ spec: getCli('claude')!.hooks!, on: async (_e, f) => ((got = f.tool), {}) }, 'tool.before', {
       hook_event_name: 'PreToolUse',
       tool_name: 'mcp__panel__more_tools',
       tool_input: input,
@@ -70,8 +70,6 @@ test('钩子：经 more_tools 调的插件工具按插件工具本身交给守�
   assert.equal(got?.panel, undefined)
   assert.equal(got?.id, 'c1')
   assert.deepEqual(got?.input, { code: 'print(1)' })
-  const r = await ask(small, { rewrite: { code: 'print(2)' } })
-  assert.deepEqual(r.rewrite, { name: 'ue/ue_lua', arguments: { code: 'print(2)' } })
   // 面板自己收起来的工具不动
   await ask({ name: 'list_peers', arguments: {} })
   assert.equal(got?.panel, 'more_tools')

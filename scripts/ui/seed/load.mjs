@@ -231,7 +231,7 @@ function writeProjectFiles(dir) {
   }
 }
 
-/** 几个 Lua 脚本：工具网关改道（面板的查找补声明）、改完自动校验要真的有文件可找可查 */
+/** 几个 Lua 脚本：面板的查找、改完自动校验要真的有文件可找可查 */
 function writeLua(dir) {
   // 导表工具试运行真的会跑它
   mkdirSync(path.join(dir, 'tools'), { recursive: true })

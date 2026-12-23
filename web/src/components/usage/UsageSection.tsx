@@ -5,6 +5,7 @@ import {
   USAGE_GRAINS,
   USAGE_GROUPS,
   USAGE_LOOKBACK_DAYS,
+  USAGE_RANGES,
   dayKey,
   formatTokens,
   isCurrentPeriod,
@@ -19,6 +20,7 @@ import {
   type UsageReport,
   type UsageTotal,
 } from '@shared/usage'
+import { getCli } from '@shared/clis'
 import {
   DEFAULT_PRICING_MODEL,
   PRICING_MODELS,
@@ -47,6 +49,14 @@ const num = (n: number) => Math.round(n).toLocaleString()
 const EMPTY_TOTAL = sumBuckets([])
 
 const WEEKDAY = [t('周日'), t('周一'), t('周二'), t('周三'), t('周四'), t('周五'), t('周六')]
+
+/** 分组视图里被汇总的是什么：说明文字和表格第一列的表头用 */
+const GROUP_NOUN: Record<Exclude<UsageGroup, 'time'>, string> = {
+  project: t('项目'),
+  task: t('对话'),
+  role: t('角色'),
+  cli: 'CLI',
+}
 
 /** 表格里的日期：10月23日 周五；窄屏只留日期，免得把轮数列挤出去 */
 function Day({ day }: { day: Date }) {
@@ -79,13 +89,22 @@ function Stat({ label, value }: { label: string; value: number }) {
   )
 }
 
+/** 次数一列（对话、子任务和节点、轮数）的单元格，窄屏收起来 */
+function Count({ value, className }: { value: number; className?: string }) {
+  return (
+    <td className={cn('hidden px-2.5 text-right font-mono tabular-nums sm:table-cell', className)} title={num(value)}>
+      {formatTokens(value)}
+    </td>
+  )
+}
+
 /**
- * 按项目 / 对话分组的明细表：第一列是名字，不带时间列（分组桶没有时间含义）。
+ * 按项目 / 对话 / 角色 / CLI 分组的明细表：第一列是名字，不带时间列（分组桶没有时间含义）。
  * 其余列和合计与按时间视图完全一致：同一份聚合、同一个计价函数，费用不会出现第二套口径。
  */
 function GroupedTable({
   rows,
-  nameLabel,
+  group,
   nameOf,
   model,
   currency,
@@ -93,8 +112,7 @@ function GroupedTable({
   cost,
 }: {
   rows: UsageBucket[]
-  /** 第一列的表头：项目 / 对话 */
-  nameLabel: string
+  group: Exclude<UsageGroup, 'time'>
   nameOf: (b: UsageBucket) => string
   model: PricingModel | undefined
   currency: Currency
@@ -106,17 +124,24 @@ function GroupedTable({
     const v = usageCost(b, model, b)
     return v === null ? <span className="text-subtle">{t('未配置单价')}</span> : formatMoney(v, currency)
   }
+  // 按对话分组时一行就是一条对话，不用再数；子任务和节点只有按 CLI 时才数（见 shared/usage.ts 的 stepSamples）
+  const showTasks = group !== 'task'
+  const showSteps = group === 'cli'
   return (
     <table className="w-full text-footnote [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
       <thead>
         <tr className="sticky top-0 z-10 border-b bg-card text-left text-caption text-subtle">
-          <th className="px-2.5 py-2 font-medium">{nameLabel}</th>
+          <th className="px-2.5 py-2 font-medium">{GROUP_NOUN[group]}</th>
           <th className="px-2.5 py-2 text-right font-medium">{t('输入')}</th>
           <th className="px-2.5 py-2 text-right font-medium">{t('输出')}</th>
           <th className="hidden px-2.5 py-2 text-right font-medium sm:table-cell">{t('缓存命中')}</th>
           <th className="hidden px-2.5 py-2 text-right font-medium sm:table-cell">{t('缓存写入')}</th>
           <th className="px-2.5 py-2 text-right font-medium whitespace-nowrap">{t('费用')}</th>
+          {showTasks && <th className="hidden px-2.5 py-2 text-right font-medium sm:table-cell">{t('对话')}</th>}
           <th className="hidden px-2.5 py-2 text-right font-medium sm:table-cell whitespace-nowrap">{t('轮数')}</th>
+          {showSteps && (
+            <th className="hidden px-2.5 py-2 text-right font-medium sm:table-cell">{t('子任务和节点')}</th>
+          )}
         </tr>
       </thead>
       <tbody>
@@ -140,9 +165,9 @@ function GroupedTable({
               {formatTokens(b.cacheWriteTokens)}
             </td>
             <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">{money(b)}</td>
-            <td className="hidden px-2.5 py-1.5 text-right font-mono tabular-nums sm:table-cell" title={num(b.turns)}>
-              {formatTokens(b.turns)}
-            </td>
+            {showTasks && <Count value={b.tasks} className="py-1.5" />}
+            <Count value={b.turns} className="py-1.5" />
+            {showSteps && <Count value={b.steps ?? 0} className="py-1.5" />}
           </tr>
         ))}
       </tbody>
@@ -170,9 +195,9 @@ function GroupedTable({
           <td className="px-2.5 py-2 text-right font-mono tabular-nums">
             {cost === null ? <span className="text-subtle">{t('未配置单价')}</span> : formatMoney(cost, currency)}
           </td>
-          <td className="hidden px-2.5 py-2 text-right font-mono tabular-nums sm:table-cell" title={num(total.turns)}>
-            {formatTokens(total.turns)}
-          </td>
+          {showTasks && <Count value={total.tasks} className="py-2" />}
+          <Count value={total.turns} className="py-2" />
+          {showSteps && <Count value={total.steps ?? 0} className="py-2" />}
         </tr>
       </tfoot>
     </table>
@@ -191,8 +216,8 @@ function GroupedTable({
  * 费用按「计价模型」的官方单价折算（`shared/pricing.ts`）；CLI 自己上报的 costUsd 只作对照，
  * 不参与合计，避免两个都叫「费用」的数字混在一起。
  *
- * 分组（按时间 / 按项目 / 按对话）只换桶的归属：用同一个窗口和同一份样本，
- * token、费用、轮数的合计跟按时间视图一致；按项目 / 对话时不看时间粒度，固定汇总近一年。
+ * 分组（按时间 / 按项目 / 按对话 / 按角色 / 按 CLI）只换桶的归属：用同一个窗口和同一份样本，
+ * token、费用、轮数的合计跟按时间视图一致；后四种不看时间粒度，汇总近 60 天或近一年（默认近一年）。
  */
 export function UsageSection({
   pricingModel: pricingId,
@@ -203,8 +228,10 @@ export function UsageSection({
   onPricingModel: (id: string) => void
 }) {
   const { projects, agents } = useData()
-  /** 分组方式：时间（可以再切天 / 周 / 月）/ 项目 / 对话 / 角色 */
+  /** 分组方式：时间（可以再切天 / 周 / 月）/ 项目 / 对话 / 角色 / CLI */
   const [group, setGroup] = useState<UsageGroup>('time')
+  /** 分组视图汇总最近多少天 */
+  const [range, setRange] = useState<number>(USAGE_LOOKBACK_DAYS)
   const [grain, setGrain] = useState<UsageGrain>('day')
   /** 当前区间的第一天；按天是那天，按周是周一，按月是一号 */
   const [anchor, setAnchor] = useState<Date>(() => new Date())
@@ -228,7 +255,7 @@ export function UsageSection({
       .tokenUsage(
         group === 'time'
           ? { grain: 'day', count: USAGE_LOOKBACK_DAYS }
-          : { grain: 'day', count: USAGE_LOOKBACK_DAYS, groupBy: group },
+          : { grain: 'day', count: range, groupBy: group },
       )
       .then((r) => {
         if (dead) return
@@ -241,7 +268,7 @@ export function UsageSection({
     return () => {
       dead = true
     }
-  }, [tick, group])
+  }, [tick, group, range])
 
   /** 当前分组对应的报表：分组切换后在途请求回来前先当作加载中，不拿上一个分组的数据顶替 */
   const groupReport = grouped?.groupBy === group ? grouped : undefined
@@ -298,7 +325,7 @@ export function UsageSection({
   const offPeakCost = tierCost(total.offPeak, model, 'offPeak')
   /** 一档的 token 量（输入 + 输出，和表格口径一致） */
   const tierTokens = (x: { inputTokens: number; outputTokens: number }) => x.inputTokens + x.outputTokens
-  /** 分组视图的范围（按项目和对话固定汇总近一年，对应 USAGE_LOOKBACK_DAYS）：取分组报表自己的 from / to */
+  /** 分组视图的范围：取分组报表自己的 from / to */
   const groupRange = groupReport
     ? t('{from} 至 {to}', {
         from: dayKey(new Date(groupReport.from)),
@@ -307,7 +334,7 @@ export function UsageSection({
     : ''
   const shown = group === 'time' ? periodLabel(selected) : groupRange
   const groupRows = groupReport?.buckets ?? []
-  /** 分组桶的名字：项目名（被删或不属于项目时写清） / 对话标题 / 角色名（被删或没用角色时写清） */
+  /** 分组桶的名字：项目名（被删或不属于项目时写清） / 对话标题 / 角色名（被删或没用角色时写清） / CLI 名（没记录时写清） */
   const groupName = (b: UsageBucket) =>
     group === 'project'
       ? b.key
@@ -317,9 +344,13 @@ export function UsageSection({
         ? b.key
           ? (agents.find((a) => a.id === b.key)?.name ?? t('角色已删除'))
           : t('没用角色')
-        : b.label?.trim() || t('未命名对话')
-  /** 汇总卡片里的任务数：按对话分组时每个桶就是一条对话 */
-  const taskStatLabel = group === 'task' ? t('对话') : t('任务')
+        : group === 'cli'
+          ? b.key
+            ? (getCli(b.key)?.name ?? b.key)
+            : t('没有记录')
+          : b.label?.trim() || t('未命名对话')
+  /** 汇总卡片里的任务数：分组视图的表格里写的是「对话」，这里跟着写 */
+  const taskStatLabel = group === 'time' ? t('任务') : t('对话')
   // 已经在当前区间（今天 / 本周 / 本月）时没什么可重置的，按钮不显示
   const onCurrent = isCurrentPeriod(grain, selected.start, today0)
   const fellBack = fallback && !picked && !onCurrent && rows.length > 0
@@ -348,7 +379,7 @@ export function UsageSection({
     setFallback(false)
   }
   /**
-   * 换分组：按项目 / 对话不看时间粒度，固定汇总近一年；切回按时间时回到当前区间。
+   * 换分组：按时间以外的几种不看时间粒度，汇总选中的近 60 天 / 近一年；切回按时间时回到当前区间。
    * 先置 loading：新的分组报表还没回来时不能拿上一个分组的数据顶上。
    */
   const changeGroup = (g: UsageGroup) => {
@@ -462,6 +493,14 @@ export function UsageSection({
             )}
           </>
         )}
+        {group !== 'time' && (
+          <Segmented
+            label={t('时间范围')}
+            value={String(range)}
+            onChange={(v) => setRange(Number(v))}
+            options={USAGE_RANGES.map((r) => ({ id: String(r.days), label: r.label }))}
+          />
+        )}
         <div className="ml-auto flex items-center gap-1.5">
           <Select
             aria-label={t('计价模型')}
@@ -492,10 +531,17 @@ export function UsageSection({
           : t(
               '按{group}汇总{range}的用量：token、费用和轮数的口径与按时间视图一致，都按同一段窗口统计。输入含缓存命中和缓存写入的部分。',
               {
-                group: group === 'project' ? t('项目') : group === 'role' ? t('角色') : t('对话'),
+                group: GROUP_NOUN[group],
                 range: groupRange,
               },
             )}
+        {group === 'cli' && (
+          <span className="block">
+            {t(
+              '子任务和流程节点另外数次数，它们的 token 算在派出它们的那一轮里。以前中途换过 CLI 的对话，各轮都按最后用的那个算。',
+            )}
+          </span>
+        )}
       </p>
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-subtle">
         {group === 'time' && (
@@ -734,7 +780,7 @@ export function UsageSection({
         ) : (
           <GroupedTable
             rows={groupRows}
-            nameLabel={group === 'project' ? t('项目') : group === 'role' ? t('角色') : t('对话')}
+            group={group}
             nameOf={groupName}
             model={model}
             currency={currency}

@@ -1,6 +1,6 @@
 /**
  * 真实评测里看工具网关（ADR 0084）：读数据目录 logs/tool-calls/*.jsonl，按项目算这一题的调用数、各决定数、
- * 能改道的次数、网关自身和整个钩子的耗时分位、面板自己跑了几次校验。只看面板记下的调用，不看模型回复文字。
+ * 网关自身和整个钩子的耗时分位、面板自己跑了几次校验。只看面板记下的调用，不看模型回复文字。
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -31,7 +31,6 @@ export function gatewayStats(dataDir, projectId) {
   return {
     calls: all.length,
     decisions,
-    wouldRoute: all.filter((r) => r.wouldRoute).length,
     // Agent 自己在命令行里搜（rg / grep / find）和用面板 find 的次数
     shellSearch: shell.filter((r) => r.category === 'search').length,
     panelFind: all.filter((r) => r.capability === 'find' && r.kind !== 'shell').length,

@@ -3,8 +3,8 @@ import { MIRRORS } from '@shared/mirrors/registry'
 import { Group, Row } from './parts'
 
 /**
- * 设置「网络与代理」里的「国内镜像」：GitHub 以外的下载（npm、Hugging Face、PyPI、ffmpeg）各自的官方站和镜像站，
- * 列表来自注册表（shared/mirrors/registry.ts）。用不用镜像由各功能自己的开关决定（语音输入、本机生图、视频的 FFmpeg），
+ * 设置「网络与代理」里的「国内镜像」：GitHub 以外的下载（npm、ffmpeg）各自的官方站和镜像站，
+ * 列表来自注册表（shared/mirrors/registry.ts）。用不用镜像由各功能自己的开关决定（例如视频的 FFmpeg），
  * 这里只把地址列在一处，用户知道会往哪些站发请求
  */
 export function MirrorsGroup() {

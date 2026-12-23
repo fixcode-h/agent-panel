@@ -12,7 +12,6 @@ export const EN_CLI_MORE: Record<string, string> = {
   '本机 {cli} {version}：{list}，更新 {cli} 后才会启用':
     '{cli} {version} is installed: {list}. Update {cli} to turn them on',
   '{what}要 {min} 以上': '{what} need {min} or later',
-  钩子改写命令: 'Command rewriting in hooks',
   月下载: 'Monthly downloads',
   周下载: 'Weekly downloads',
   最近发布: 'Recently published',

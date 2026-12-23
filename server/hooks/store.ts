@@ -53,19 +53,13 @@ export async function setBuiltin(id: string, on: boolean, defaultOn?: boolean) {
   await save({ ...cur, builtins })
 }
 
-/** 工具网关的模式（ADR 0084）：enforce 还没开放，接口那一层拦 */
+/** 工具网关开不开（ADR 0084） */
 export async function setGatewayMode(mode: GatewayMode) {
   const cur = await readHooks()
   await save({ ...cur, gateway: { ...cur.gateway, mode } })
 }
 
-/** 整份换掉网关设置（全局模式和按项目的模式一起，见 patchGatewaySettings） */
-export async function saveGateway(gateway: HooksData['gateway']) {
-  const cur = await readHooks()
-  await save({ ...cur, gateway })
-}
-
-/** 外部 MCP 服务代理的开关（ADR 0085），和网关模式存在一起 */
+/** 外部 MCP 服务代理的开关（ADR 0085），和网关开关存在一起 */
 export async function setMcpProxy(on: boolean) {
   const cur = await readHooks()
   await save({ ...cur, gateway: { ...cur.gateway, mcpProxy: on } })

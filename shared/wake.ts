@@ -29,7 +29,6 @@ export const WAKE_BY = {
   watch: '等的对话',
   arrival: '到达条件',
   recheck: '诊断复核',
-  'parent-run': '主对话代跑的测试',
   nudge: '面板催它接着做',
 } as const
 export type WakeBy = keyof typeof WAKE_BY

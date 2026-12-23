@@ -77,6 +77,7 @@
 
 - 约定（`server/routes/module.ts`）：一组接口是 `{ prefix, app }`，`app` 是返回的 Hono 子应用；`mountModules` 按清单顺序 `app.route`。新接口写成返回 Hono 的工厂，在 `server/routes/modules.ts` 对应的段里登记一行，不在 `server/index.ts` 里直接 `app.route`。
 - 清单分三段（`toolModules`、`workModules`、`systemModules`），和 `server/index.ts` 自己写的三组（`coreRoutes` 设置 / CLI 配置、`catalogRoutes` CLI 额度 / 角色 / 工作流 / 项目、`fsRoutes` 本地目录）在文件末尾一张 `mountModules` 清单里交错挂，顺序和以前一行行挂的完全一样：Hono 按登记顺序匹配，同前缀的几组（`/clis`、`/tasks`、`/app`）和中间件（`/tasks/*` 的 live 包装）换了位置会改变谁先接住请求。改清单后用「导入 server/index.ts、按顺序打印 `app.routes` 的方法和路径」比一遍前后是否一致。
+- 「小工具」页的几个工具（ADR 0102、0110、0111）在服务端只登记在 `server/tools/registry.ts` 一处：接口、面板启动后接着做的事、面板自己重启前要记下的事、推给页面的事件（`SmallToolSignal`）。加工具时这里加一项、网页的 `web/src/components/tools/registry.tsx` 加一项，不用再改 `server/index.ts`、`server/routes/extras.ts`、`server/page-events.ts`；两张表的 `id` 和契约路径 `/tools/<id>` 用同一个，漏了由 `server/tools/registry.test.ts` 报出来。
 - `server/tasks/` 里同样：各组写成 `xxxRoutes(s: TasksScope): Hono`，`tasksApi` 按原顺序 `routes.route('/', …)`。还在往 `s.routes` 上直接注册的：`registerListRoutes`（同时建出 `startMemoryGuard`）、`registerChildrenRoutes`（`childUnmerged`、`gitGate`）、`registerWorktreeRoutes`（`dropWorktree`、`taskDir`、`worktreeHome`）、`registerFileRoutes`（`readableDir`）——要先把这些小工具和路由分开；`registerProcessRoutes`、`registerReadRoutes` 能机械改，和并行的接口契约改动错开后再改。
 
 ## 对话进程的生命周期：停止、保活、回收、续接

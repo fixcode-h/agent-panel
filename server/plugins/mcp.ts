@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { randomUUID } from 'node:crypto'
 import type { McpCallContext, McpResult, McpTool, PluginConfirm, PluginConfirmResult } from './sdk.ts'
 import { PLUGIN_FAULT_LEAD } from '../../shared/tool-failures.ts'
+import { retiredAskParent } from '../../shared/plugins/outdated.ts'
 import { log } from '../log.ts'
 import { notePluginEffect } from './effects.ts'
 import { clipPluginResult, saveToHandoff } from './mcp-clip.ts'
@@ -37,10 +38,6 @@ export interface PluginRunHooks {
   background?: McpCallContext['background']
   /** 用户在这个对话里亲口说过的话（ctx.userWords，插件接口 17） */
   userWords?: McpCallContext['userWords']
-  /** 子对话把只能主对话做的事交上去（ctx.askParent，插件接口 22） */
-  askParent?: McpCallContext['askParent']
-  /** 验证结果带着测试脚本（verified.scenario，插件接口 22）：交回请主对话代跑的子对话 */
-  verifiedScenario?: (v: { scenario: string; passed: boolean; run?: string; name?: string }) => void
 }
 
 /**
@@ -129,14 +126,6 @@ function safeTargets(tool: McpTool, args: Record<string, unknown>) {
 /** 调用结束：按声明记下改了什么、验证得怎么样（effects.ts），改了的文件交给 runner 记成这一轮的改动 */
 function settle(s: Session, tool: McpTool, r: Pick<McpResult, 'isError' | 'changed' | 'verified'>) {
   if (!tool.effect || tool.effect === 'read' || !s.hooks) return
-  const sc = r.verified?.scenario
-  if (tool.effect === 'verify' && typeof sc === 'string' && sc.trim())
-    s.hooks.verifiedScenario?.({
-      scenario: sc.trim(),
-      passed: !r.isError && !!r.verified?.passed,
-      ...(r.verified?.run && { run: String(r.verified.run) }),
-      ...(r.verified?.name && { name: String(r.verified.name) }),
-    })
   const files = notePluginEffect(s.taskId, s.hooks.cwd, s.server, tool, r)
   if (files.length) s.hooks.changed?.(files)
 }
@@ -181,7 +170,7 @@ async function callTool(s: Session, tool: McpTool, args: Record<string, unknown>
         }),
         ...(s.hooks?.background && { background: s.hooks.background }),
         ...(s.hooks?.userWords && { userWords: s.hooks.userWords }),
-        ...(s.hooks?.askParent && { askParent: s.hooks.askParent }),
+        askParent: async () => ({ ok: false, info: retiredAskParent(s.pluginId) }),
       }),
       stopped,
     ])

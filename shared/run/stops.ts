@@ -1,6 +1,5 @@
 import type { EngineHost, Orchestra } from '../engine/host.ts'
 import type { Task, TaskStep } from '../schema.ts'
-import { clip } from '../text.ts'
 import { pauseStep } from '../task.ts'
 
 /*
@@ -43,30 +42,8 @@ export function stopPlan(taskId: string, why: string) {
   return true
 }
 
-/** 父对话终止名下子对话的工作流（stop_workflow）：只认自己的子对话 */
-export function stopChildPlan(parentId: string, id: string, why: string) {
-  const cur = planStops.get(id.trim())
-  if (!cur || cur.host.task.parentTaskId !== parentId) return { ok: false, info: `子对话 ${id} 现在没有在跑的工作流` }
-  if (!stopPlan(id.trim(), why)) return { ok: false, info: `子对话 ${id} 的工作流已经结束了` }
-  return {
-    ok: true,
-    info: `已终止子对话 ${id} 的工作流。它会收到「工作流被终止」和这次运行改了哪些文件，由它决定保留还是清理，处理完照常报状态。`,
-  }
-}
-
 /** 工作流节点调用 CLI 时带上的信号：终止这次运行时结束正在跑的节点 */
 export const planSignal = (host: EngineHost) => planStops.get(host.task.id)?.ac.signal
-
-/**
- * 工作流被终止后交回对话的话：改动留不留由对话决定（用户 2026-10-30 定的），
- * 面板不自动撤回，免得把对话还想要的半成品、或者运行前就有的改动一起抹掉
- */
-export function stoppedPlanText(s: { why: string; changes: string }) {
-  return `### 工作流被终止
-原因：${s.why}
-${s.changes ? `这次运行改动了这些文件（和运行开始时比）：\n${clip(s.changes, 4000)}` : '这次运行没有留下文件改动（或这里不是 git 仓库，看不出改动）。'}
-由你决定这些改动怎么处理：还用得上就保留并说明接下来怎么接着做；不要了就只撤回这次运行改的文件（改过的 git checkout -- <文件>，新加的删掉），运行开始前已有的改动不要动。处理完告诉用户你保留了什么、清理了什么，并更新计划里这一步（不再跑就标跳过并写明原因）。`
-}
 
 /*
  * 被打断的子任务（pending + interrupted）怎么接着做：从 engine.ts 拆出来的两条规则。

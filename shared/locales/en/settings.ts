@@ -1087,6 +1087,13 @@ export const EN_SETTINGS: Record<string, string> = {
   按项目: 'By project',
   按对话: 'By conversation',
   按角色: 'By role',
+  '按 CLI': 'By CLI',
+  '近 60 天': 'Last 60 days',
+  近一年: 'Last year',
+  时间范围: 'Time range',
+  子任务和节点: 'Subtasks & steps',
+  '子任务和流程节点另外数次数，它们的 token 算在派出它们的那一轮里。以前中途换过 CLI 的对话，各轮都按最后用的那个算。':
+    'Subtasks and workflow steps are counted separately; their tokens belong to the turn that started them. In older conversations that switched CLI midway, every turn counts toward the last CLI used.',
   没用角色: 'No role',
   项目已删除: 'Project deleted',
   不属于项目: 'No project',
@@ -1263,8 +1270,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '和推荐值不同的设置（{n} 项）': 'Settings that differ from the recommendation ({n})',
   '项目设置改过之后和分析报告的推荐不一样了：可以单项应用，应用后点「确认」保存。':
     'These project settings no longer match the analysis report. Apply them one by one, then click Confirm to save.',
-  '{n} 个自带技能可以更新': '{n} bundled skills can be updated',
-  '{n} 项部署内容有更新，需要重新部署': '{n} deployed items have updates; redeploy to sync',
   '全部推荐都已和当前设置一致，点「确认」保存': 'All recommendations match the current settings; click Confirm to save',
   没有需要调整的设置: 'No settings need changing',
   全部应用: 'Apply all',
@@ -1697,7 +1702,6 @@ export const EN_SETTINGS: Record<string, string> = {
   任务完成通知: 'Task done notifications',
   页面在后台时弹出系统通知: 'Shows a system notification when the page is in the background',
   '需要浏览器允许通知。': 'The browser must allow notifications.',
-  '计划 Webhook': 'Schedule webhook',
   只允许带令牌打开过的浏览器访问: 'Only browsers that opened the tokenized URL can connect',
   '输入框多一个「抓取界面元素」按钮': 'Adds a “Pick UI element” button to the input box',
   '也可以按快捷键开启抓取：抓取期间左键、右键照常可用，用设置里的鼠标键（默认中键）点选面板界面上的元素，它的源码位置、组件、文字和样式会作为引用放进输入框，发给 AI 修改面板自己的代码。Esc 退出。':

@@ -30,8 +30,8 @@ export interface ToolDef {
 }
 
 /**
- * 小工具注册表：加一个工具就在这里加一项（界面放 web/src/components/tools/<工具>/ 目录，
- * 服务端接口放 server/tools/<工具>.ts，契约写进 shared/api-contract/tools.ts），页面和导航不用改
+ * 小工具注册表：加一个工具就在这里加一项（界面放 web/src/components/tools/<工具>/ 目录），页面和导航不用改；
+ * 服务端那一半（接口、启动、推给页面的事件）在 server/tools/registry.ts 登记，契约写进 shared/api-contract/tools.ts
  */
 export const TOOLS: ToolDef[] = [
   {

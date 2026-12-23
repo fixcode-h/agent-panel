@@ -6,7 +6,15 @@
  * 跑的时候又改了的文件进下一批。只看工具调用的类别和路径，不看回复文字（ADR 0041、0049）。
  * 纯函数 + 显式的状态对象：服务端网关用同一份
  */
+import type { CustomTool } from '../../custom-tools/schema.ts'
 import { globRe } from '../../text-match/index.ts'
+
+/**
+ * 改完文件后面板会不会自己跑这个自建工具：标了「校验」、只读的才跑（会改东西的要过授权卡，面板不替 Agent 跑）。
+ * 设置「工具路由」列「校验」的几条路也按它：不然导表、查端口这些工具会显示成改完就自己跑
+ */
+export const runsAfterEdit = (t: Pick<CustomTool, 'role' | 'effect'>) =>
+  t.role?.kind === 'verify' && t.effect === 'read'
 
 /** 一个校验工具管哪些文件 */
 export interface VerifyTarget {

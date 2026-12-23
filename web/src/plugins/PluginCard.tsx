@@ -10,6 +10,8 @@ import {
   Undo2,
 } from 'lucide-react'
 import { t } from '@shared/i18n'
+import { deprecatedModulesNote } from '@shared/plugins/host-modules-check'
+import { outdatedPluginNote } from '@shared/plugins/outdated'
 import { useNav } from '@/lib/data'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
@@ -45,6 +47,8 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
   const entry = useMarketEntry(row)
   const upgrade = useUpgrade(row)
   const bulkError = useBulkError(m.id)
+  const deprecated = deprecatedModulesNote(m)
+  const outdated = outdatedPluginNote(m)
   const homepage =
     entry?.homepage || m.homepage || (row.source.kind === 'github' ? `https://github.com/${row.source.ref}` : '')
   // 重新安装：市场里的按插件 id 装市场当前版本；单个插件的仓库按装时的分支和子目录；本机目录重新链接；压缩包没有来源可重装
@@ -150,6 +154,8 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
         </a>
       )}
       <PluginContributions manifest={m} />
+      {outdated && <p className="text-xs [overflow-wrap:anywhere] text-warning">{outdated}</p>}
+      {deprecated && <p className="text-xs [overflow-wrap:anywhere] text-warning">{deprecated}</p>}
       {error && <p className="text-xs break-all text-danger">{error}</p>}
       {bulkError && <p className="text-xs break-all text-danger">{bulkError}</p>}
       {!!kept.length && (

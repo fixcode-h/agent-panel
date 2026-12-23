@@ -4,6 +4,8 @@
  * （重构设计 2026-12-18 第四期）。以前加一个模块要改三处（清单 + 两张表），靠单测对账；现在只改清单再跑：
  *   node scripts/gen-host-modules.mjs          重写两张表，从清单里删掉的模块顺带记进 host-modules-removed.json
  *   node scripts/gen-host-modules.mjs --check  只核对（npm run lint 会跑），对不上就失败
+ * 准备去掉的模块先写进 host-modules-deprecated.json（用到的插件卡片上会提醒），至少隔一个次版本再从清单里删；
+ * 删的时候从那边一起去掉，--check 会核对。
  * 两张表必须是静态 import：打包工具要靠它知道哪些模块进包。
  */
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -13,6 +15,7 @@ const list = JSON.parse(readFileSync('shared/plugins/host-modules.json', 'utf8')
 const WEB_TABLE = 'web/src/plugins/host-modules.ts'
 const SERVER_TABLE = 'server/plugins/host-modules.ts'
 const REMOVED = 'shared/plugins/host-modules-removed.json'
+const DEPRECATED = 'shared/plugins/host-modules-deprecated.json'
 const HEAD = '// 生成物，不要手改：改 shared/plugins/host-modules.json 后跑 node scripts/gen-host-modules.mjs\n'
 
 /** 路径变成变量名：server/exec/find-command → serverExecFindCommand */
@@ -120,6 +123,15 @@ const out = [
   [WEB_TABLE, web()],
   [SERVER_TABLE, server()],
 ].map(([file, text]) => [file, format(file, text)])
+
+// 标了「准备去掉」的必须还开放着：删了模块忘了从这边去掉，或者写错路径，提醒就永远对不上
+const stray = Object.values(JSON.parse(readFileSync(DEPRECATED, 'utf8'))).flatMap((d) =>
+  ['web', 'server'].flatMap((k) => (d[k] ?? []).filter((x) => !list[k].includes(x))),
+)
+if (stray.length) {
+  console.error(`${DEPRECATED} 里这些模块已经不在开放清单里：${[...new Set(stray)].join('、')}。从那边一起去掉`)
+  process.exit(1)
+}
 
 if (process.argv.includes('--check')) {
   const stale = out.filter(([file, text]) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== text).map(([f]) => f)

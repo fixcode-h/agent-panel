@@ -1,5 +1,5 @@
 /**
- * 面板替 Agent 跑一次校验工具（ADR 0086）：改完自动跑、改道代答都走这里。执行走自建工具同一个入口
+ * 面板替 Agent 跑一次校验工具（ADR 0086）：改完自动跑、收尾前补跑都走这里。执行走自建工具同一个入口
  * （server/custom-tools/run.ts 的 prepare + execute：参数校验、按 shell 转义、起进程、写日志），不另写一份。
  *
  * 在工具前的钩子回答里跑：CLI 等钩子回答最多 70 秒（CLI 定义的 hooks 超时），所以整次限时 VERIFY_BUDGET_SEC，
@@ -12,7 +12,7 @@ import path from 'node:path'
 import type { CustomTool, ToolScope } from '../../../shared/custom-tools/schema.ts'
 import { fileParamOf } from '../../../shared/custom-tools/match.ts'
 import type { ToolRunResult } from '../../../shared/custom-tools/text.ts'
-import type { VerifyOutcome, VerifyRun } from '../../../shared/tool-gateway/verify/types.ts'
+import type { VerifyOutcome } from '../../../shared/tool-gateway/verify/types.ts'
 import type { VerifyOutput } from '../../../shared/tool-gateway/verify/text.ts'
 import { execute, prepare } from '../../custom-tools/run.ts'
 import { noteRun } from '../../custom-tools/store.ts'
@@ -79,7 +79,6 @@ function outcomeOf(acc: Acc, errors: number): VerifyOutcome {
 export async function runVerify(
   t: VerifyTool,
   files: string[],
-  trigger: VerifyRun['trigger'],
   w: VerifyWhere,
   budgetSec = VERIFY_BUDGET_SEC,
 ): Promise<VerifyOutput> {
@@ -133,7 +132,6 @@ export async function runVerify(
   })
   return {
     run: {
-      trigger,
       tool: t.tool.id,
       name: t.tool.name,
       files,

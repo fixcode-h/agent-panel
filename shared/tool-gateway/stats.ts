@@ -1,14 +1,13 @@
 /**
  * 调用记录的统计和筛选：服务端接口调这一份。
  *
- * 口径（设置「调用记录」页四张卡片）：
+ * 口径（设置「调用记录」页的统计卡）：
  * - 各决定数：最近 N 条（按时间倒序取）里每种实际决定各几次；
- * - 能改道：有 wouldRoute 的条数和占比（观察模式下只推算，没有真的改）；
  * - 推了技能：这 N 条里新推的技能次数、字数和 token，按对话合计；
  * - 本可以并行：标了 serial 的条数（判定见 isSerial）
  */
 import { z } from 'zod'
-import { CAPABILITY_IDS, GATEWAY_DECISIONS, type CallRecord } from './types.ts'
+import { GATEWAY_DECISIONS, type CallRecord } from './types.ts'
 
 /**
  * 本可以并行：同一轮（同一次 CLI 调用）里，这一次和上一次都是只读调用，且上一次已经执行完（收到工具后）
@@ -32,8 +31,6 @@ export const GatewayStats = z.object({
   /** 实际有几条 */
   total: z.number(),
   byDecision: Count,
-  routable: z.number(),
-  byCapability: Count,
   readOnly: z.number(),
   serial: z.number(),
   skills: z.object({
@@ -46,12 +43,7 @@ export const GatewayStats = z.object({
   }),
   errors: z.number(),
   /**
-   * 改道就绪度：搜索类调用里，改道模式会改写或代答的有多少（观察模式记 wouldTakeover，改道模式记实际的决定）。
-   * 够多（ready）时界面提示可以给这个项目打开改道（用户 2026-11-26 定：统计达标后提示按项目打开）
-   */
-  takeover: z.object({ searches: z.number(), would: z.number(), ready: z.boolean() }),
-  /**
-   * 网关自己多花的时间（毫秒；认调用 + 推算改道 + 记录，不含守卫、推送、用户钩子）：平均、中位数、P95、最慢一次（是哪条调用）。
+   * 网关自己多花的时间（毫秒；认调用 + 记录，不含守卫、推送、用户钩子）：平均、中位数、P95、最慢一次（是哪条调用）。
    * hook 是整个工具前回答（守卫、钩子、网关合计）的中位数和 P95，两个对着看才知道网关占了多少
    */
   ms: z.object({
@@ -65,9 +57,6 @@ export const GatewayStats = z.object({
 })
 export type GatewayStats = z.infer<typeof GatewayStats>
 
-/** 观察到这么多次搜索、其中这么大比例改道能接，就算可以打开改道了 */
-export const TAKEOVER_READY = { searches: 50, share: 0.3 }
-
 const round2 = (n: number) => Math.round(n * 100) / 100
 /** 排好序的数取分位（最近秩）；空的为 0 */
 const quantile = (sorted: number[], q: number) =>
@@ -77,23 +66,12 @@ const quantile = (sorted: number[], q: number) =>
 export function gatewayStats(records: CallRecord[], n: number): GatewayStats {
   const list = records.slice(0, n)
   const byDecision: Record<string, number> = Object.fromEntries(GATEWAY_DECISIONS.map((d) => [d, 0]))
-  const byCapability: Record<string, number> = Object.fromEntries(CAPABILITY_IDS.map((c) => [c, 0]))
   const tasks = new Map<string, { taskId: string; title: string; count: number; chars: number; tokens: number }>()
-  let routable = 0
   let readOnly = 0
   let serial = 0
   let errors = 0
-  let searches = 0
-  let would = 0
   for (const r of list) {
-    const tk = r.wouldTakeover ?? (r.decision === 'rewrite' || r.decision === 'serve' ? r.decision : undefined)
-    if (tk || r.takeoverWhy) searches++
-    if (tk === 'rewrite' || tk === 'serve') would++
     byDecision[r.decision]++
-    if (r.wouldRoute) {
-      routable++
-      byCapability[r.wouldRoute.capability]++
-    }
     if (r.readOnly) readOnly++
     if (r.serial) serial++
     if (r.error) errors++
@@ -113,8 +91,6 @@ export function gatewayStats(records: CallRecord[], n: number): GatewayStats {
     window: n,
     total: list.length,
     byDecision,
-    routable,
-    byCapability,
     readOnly,
     serial,
     skills: {
@@ -124,11 +100,6 @@ export function gatewayStats(records: CallRecord[], n: number): GatewayStats {
       byTask,
     },
     errors,
-    takeover: {
-      searches,
-      would,
-      ready: searches >= TAKEOVER_READY.searches && would / searches >= TAKEOVER_READY.share,
-    },
     ms: {
       avg: ms.length ? round2(ms.reduce((a, x) => a + x, 0) / ms.length) : 0,
       median: round2(quantile(ms, 0.5)),
@@ -157,30 +128,10 @@ export function filterCalls(records: CallRecord[], o: CallQuery): { items: CallR
     (r) =>
       (!o.taskId || r.taskId === o.taskId) &&
       (!o.decision || r.decision === o.decision) &&
-      (!o.capability || r.capability === o.capability || r.wouldRoute?.capability === o.capability) &&
+      (!o.capability || r.capability === o.capability) &&
       (!q || `${r.tool} ${r.summary}`.toLowerCase().includes(q)),
   )
   const offset = Math.max(0, o.offset ?? 0)
   const limit = Math.min(200, Math.max(1, o.limit ?? 50))
   return { items: hit.slice(offset, offset + limit), total: hit.length }
-}
-
-/**
- * 改道情况汇总（导出任务时带上）：实际怎么决定的、观察模式下改道会怎么做、放行都因为什么。
- * 观察模式攒一阵看这份，「会改写 / 代答」占得多、放行原因里没有大块拿不准的，就可以按项目打开改道
- */
-export function takeoverSummary(records: CallRecord[]) {
-  const count = (keys: (string | undefined)[]) => {
-    const out: Record<string, number> = {}
-    for (const k of keys) if (k) out[k] = (out[k] ?? 0) + 1
-    return out
-  }
-  return {
-    total: records.length,
-    decision: count(records.map((r) => r.decision)),
-    wouldTakeover: count(records.map((r) => r.wouldTakeover)),
-    passWhy: count(
-      records.map((r) => (r.decision === 'pass' || r.wouldTakeover === 'pass' ? r.takeoverWhy : undefined)),
-    ),
-  }
 }

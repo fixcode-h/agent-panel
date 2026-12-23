@@ -1,4 +1,4 @@
-/** 等你操作的到达条件、子对话请主对话代跑测试脚本（ADR 0093） */
+/** 等你操作的到达条件（ADR 0093） */
 export const EN_BUG_ARRIVAL: Record<string, string> = {
   到了的条件: 'Arrival conditions',
   判断不了: "Can't check",
@@ -14,12 +14,6 @@ export const EN_BUG_ARRIVAL: Record<string, string> = {
   这个项目没有打开能判断条件的插件: "This project hasn't turned on a plugin that can check the conditions",
   '插件判断条件出错：{error}': 'The plugin failed to check the conditions: {error}',
   '没有能判断「{by}」条件的插件在运行': 'No running plugin can check "{by}" conditions',
-  '子对话请你跑测试脚本，但没能开一轮来处理，请求在收件箱里':
-    "A child conversation asked you to run a test script, but a new turn couldn't start; the request is in the inbox",
-  '主对话替它跑了测试脚本 {scenario}：{result}': 'The main conversation ran test script {scenario} for it: {result}',
-  主对话代跑: 'Run by the main conversation',
-  '主对话跑完了测试脚本，但没能叫醒这个对话：发一条消息让它接着做':
-    "The main conversation finished the test script but couldn't wake this conversation: send a message to continue",
   '对话不在项目里，没法判断条件': "This conversation isn't in a project, so the conditions can't be checked",
   '条件已经成立，但没能交给它：发一条消息或点「继续执行」会接着处理':
     'The conditions are met, but it couldn\'t be handed over: send a message or click "Continue"',

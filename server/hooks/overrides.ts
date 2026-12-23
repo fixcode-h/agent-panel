@@ -5,7 +5,7 @@
  * 例外是「没做完不收尾」：停在这里不是一次操作，放行管到用户下一次发话，记在 task.grants.released（shared/grants/store.ts）
  */
 import { blockedOf, clearBlocked, noteBlocked, type Blocked } from '../grants/blocked.ts'
-import { clearPassed, notePassed } from '../grants/passed.ts'
+import { notePassed } from '../grants/passed.ts'
 import type { HookFacts } from '../../shared/hooks/index.ts'
 import { addGrant, grantAllowed, grantOf, releaseStop, removeGrant } from '../../shared/grants/store.ts'
 import { gateRule } from '../../shared/grants/kinds.ts'
@@ -76,13 +76,6 @@ export function gateDeny(task: GateTask, gate: string, name: string, target: str
   }
   noteBlocked(taskId, gate, { name, target, reason })
   return reason + overrideTip(gate)
-}
-
-/** 对话结束、删除时清掉（server 侧调用；漏清也只占一点内存，放行有有效期） */
-export function clearOverrides(taskId: string) {
-  clearBlocked(taskId)
-  grants.delete(taskId)
-  clearPassed(taskId)
 }
 
 /**

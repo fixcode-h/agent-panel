@@ -1,10 +1,8 @@
 /**
  * 工具网关（ADR 0084）：套在钩子回答（server/hooks/dispatch.ts 的 onHook）外面，每次工具前 / 工具后都过这里：
- * 认调用（shared/tool-gateway/classify.ts）→ 交给原来的守卫、推送、用户钩子（照旧决定拒绝还是放行）→
- * 推算打开改道会改到哪（shared/tool-gateway/decide.ts）→ 记一条调用记录（./call-log.ts）。
+ * 认调用（shared/tool-gateway/classify.ts）→ 交给原来的守卫、推送、用户钩子（照旧决定拒绝还是放行）→ 记一条调用记录（./call-log.ts）。
+ * 回给 CLI 的就是原来那一份回答，只多一样：改完对得上的文件后面板自己跑检查，把报错补进这次的说明（ADR 0086，./verify/）。
  *
- * 观察模式（默认）：回给 CLI 的是原来那一份回答，网关不改道。例外是校验（ADR 0086，./verify/）：改完对得上的文件后面板自己跑检查、
- * 把报错补进这次的说明。改道模式（第二期）多两步：查找接管（./takeover/）和校验接管 luac、编译命令。
  * 网关自己出错一律放行（原回答照样返回），记一条 error。
  * 一次 CLI 调用（一轮）开一个网关：同一轮里的调用才比「本可以并行」，工具前和工具后按工具名 + 输入配对
  */
@@ -13,17 +11,15 @@ import { randomUUID } from 'node:crypto'
 import type { HookAnswer, HookFacts, HookToolScope, HooksSpec } from '../../shared/hooks/index.ts'
 import type { HookEventName } from '../../shared/hooks/defs.ts'
 import { callSummary, classifyCall, readOnlyCall } from '../../shared/tool-gateway/classify.ts'
-import { decide } from '../../shared/tool-gateway/decide.ts'
 import { proxiedCallOf } from '../../shared/mcp-proxy/names.ts'
 import { isSerial } from '../../shared/tool-gateway/stats.ts'
 import type { CallRecord, GatewayMode, ToolCall } from '../../shared/tool-gateway/types.ts'
-import type { ClaimCtx } from '../../shared/capability-router/capabilities.ts'
+import { capabilityOf, type ClaimCtx } from '../../shared/capability-router/capabilities.ts'
 import { skillPushes } from '../skills/push-ledger.ts'
 import { log } from '../log.ts'
 import { addCall, callDone, lastInTurn } from './call-log.ts'
 import { withSink, type CallSink } from './sink.ts'
 import { openVerify, type VerifyDeps, type VerifyGate } from './verify/index.ts'
-import { enforceTakeover, wouldTakeover, type TakeoverDeps } from './takeover/index.ts'
 
 type OnHook = (event: HookEventName, facts: HookFacts) => Promise<HookAnswer>
 
@@ -33,14 +29,12 @@ export interface GatewayCtx {
   projectId: string
   cliId: string
   spec?: Pick<HooksSpec, 'searchTools'>
-  /** 推算用的项目事实（自建工具的程序名）；第一次用到时才取 */
+  /** 认归哪个能力用的项目事实（自建工具的程序名）；第一次用到时才取 */
   claimCtx: () => Promise<ClaimCtx>
   /** 不是 mcp__ 写法的 MCP 工具名按已知服务认 */
   resolveMcp?: (name: string, input: Record<string, unknown>) => Promise<{ server: string; tool: string } | undefined>
-  /** 改完自动校验、改道接管 luac / 编译（ADR 0086，./verify/）；不给时不做 */
+  /** 改完自动校验（ADR 0086，./verify/）；不给时不做 */
   verify?: VerifyDeps
-  /** 改道模式下查找接管要的（ADR 0084 第二期）；没有查找的路时也给，接管自己判断放行 */
-  takeover?: TakeoverDeps
 }
 
 const INPUT_MAX = 2000
@@ -72,7 +66,6 @@ export function openGateway(c: GatewayCtx): Gateway | undefined {
   let claim: Promise<ClaimCtx> | undefined
   const verify = c.verify
     ? openVerify({
-        mode: c.mode,
         deps: c.verify,
         base: () => ({ projectId: c.projectId, taskId: c.task.id, taskTitle: c.task.title, turn, cli: c.cliId }),
       })
@@ -94,7 +87,7 @@ export function openGateway(c: GatewayCtx): Gateway | undefined {
     const skillsBefore = skillPushes(c.task.id).length
     try {
       call = await classify(facts)
-      // 取不到项目事实（自建工具表读不出来）时按没有算，不让整轮的推算都失败
+      // 取不到项目事实（自建工具表读不出来）时按没有算，不让整轮的记录都失败
       claim ??= c.claimCtx().catch(() => ({ customTools: [] }))
     } catch (e) {
       error = (e as Error).message
@@ -106,13 +99,10 @@ export function openGateway(c: GatewayCtx): Gateway | undefined {
     let out = answer
     try {
       const denied = !!answer.deny
-      const d = call ? decide(call, await claim!, denied) : { decision: denied ? ('deny' as const) : ('pass' as const) }
-      // 校验和改动生效（ADR 0086）：改完自动跑检查只补说明；改道模式下接管 luac、编译命令。它自己用时不算网关的 ms
+      const capability = call ? capabilityOf(call, await claim!) : undefined
+      // 改完自动校验（ADR 0086）：只补说明。它自己用时不算网关的 ms
       const t3 = performance.now()
-      const v =
-        call && verify
-          ? await verify.before({ call, denied, route: d.wouldRoute, claim: await claim!, answer })
-          : undefined
+      const v = call && verify ? await verify.before({ call, denied, answer }) : undefined
       const t4 = performance.now()
       if (v) out = v.answer
       if (v?.pushes.length) sink.pushes.push(...v.pushes)
@@ -136,9 +126,8 @@ export function openGateway(c: GatewayCtx): Gateway | undefined {
         ...(call?.kind === 'mcp' && call.server ? { mcp: mcpOf(call) } : {}),
         ...(call?.command?.category ? { category: call.command.category } : {}),
         ...(call?.command ? { segments: call.command.segments } : {}),
-        ...d,
-        ...(v?.decision ? { decision: v.decision } : {}),
-        ...(v?.verify ? { verify: v.verify } : {}),
+        ...(capability ? { capability } : {}),
+        decision: denied ? 'deny' : 'pass',
         ...(denied && sink.denyBy ? { denyBy: sink.denyBy } : {}),
         ...(sink.pushes.length ? { pushes: sink.pushes } : {}),
         ...(skills.length ? { skills } : {}),
@@ -147,24 +136,12 @@ export function openGateway(c: GatewayCtx): Gateway | undefined {
         ...(error ? { error } : {}),
       }
       if (isSerial(lastInTurn(c.projectId, turn), r)) r.serial = true
-      // 改道模式：查找接管（搜索命令、自带的按内容搜）。校验已经接管了这次（luac 改走自建工具）就不再接；它自己兜住所有错误
-      let tk = 0
-      let pendingInput = facts.tool!.input
-      if (c.mode === 'observe' && call && !denied && c.takeover && !v?.decision) wouldTakeover(r, call, c.takeover)
-      if (c.mode === 'enforce' && call && !denied && c.takeover && !v?.decision) {
-        const t5 = performance.now()
-        const x = await enforceTakeover(c.takeover, call, out)
-        tk = performance.now() - t5
-        Object.assign(r, x.patch)
-        out = x.answer
-        pendingInput = x.input ?? pendingInput
-      }
-      // ms：网关自己（认调用、推算、记录；校验、接管去查、跑原命令的时间不算）；hookMs：整个工具前回答（守卫、推送、用户钩子加网关）
-      r.ms = round2(own0 + performance.now() - t2 - (t4 - t3) - tk)
+      // ms：网关自己（认调用、记录；校验的时间不算）；hookMs：整个工具前回答（守卫、推送、用户钩子加网关）
+      r.ms = round2(own0 + performance.now() - t2 - (t4 - t3))
       r.hookMs = round2(performance.now() - t0)
-      // 被拒绝、被代答的不会执行，等不到工具后；改写的按改写后的输入配对（CLI 工具后报的是它真正跑的那份）
-      if (!out.deny) {
-        const k = keyOf(facts.tool!.name, pendingInput)
+      // 被拒绝的不会执行，等不到工具后
+      if (!denied) {
+        const k = keyOf(facts.tool!.name, facts.tool!.input)
         pending.set(k, [...(pending.get(k) ?? []), r])
       }
       addCall(r)

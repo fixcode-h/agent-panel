@@ -120,13 +120,6 @@ export const FileIndexFindQuery = z.object({
 })
 export type FileIndexFindQuery = z.infer<typeof FileIndexFindQuery>
 
-/** 推给页面的事件：状态变了（建立进度、就绪、增删） */
-export interface FileIndexSignal {
-  type: 'file-index'
-  projectId: string
-  status: FileIndexStatus
-}
-
 /** 分页：items 已排好序 */
 export function fileIndexPage(
   items: string[],

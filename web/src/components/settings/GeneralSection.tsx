@@ -4,7 +4,6 @@ import { type Settings, CONTENT_MAX, CONTENT_WIDTH } from '@shared/schema'
 import { applyContentWidth } from '@/lib/data'
 import { switchLang } from '@/lib/data-load/language'
 import { LANGS, autoLangLabel, t } from '@shared/i18n'
-import { WEBHOOK_MAX_ATTEMPTS } from '@shared/schedule'
 import { notifyEnabled, notifySupported, setNotify } from '@/lib/notify'
 import { hotkeyLabel } from '@/lib/hotkey'
 import { pickButtonLabel } from '@/lib/element-pick'
@@ -435,18 +434,6 @@ function GeneralNotifyGroup({
             if (on && !ok) toast.error(t('浏览器没有允许通知，可以在地址栏左侧的网站设置里打开'))
           }}
         />
-      </Row>
-      <Row
-        title={t('计划 Webhook')}
-        desc={t('已并入「钩子」')}
-        hint={t(
-          '在「钩子」里新建一个「计划任务跑完」事件的 HTTP 钩子：计划成功启动、启动失败、错过或上游没成功时 POST 结果，失败最多重试 {n} 次。以前填的地址已经自动迁过去了。',
-          { n: WEBHOOK_MAX_ATTEMPTS },
-        )}
-      >
-        <Button size="sm" variant="secondary" onClick={() => onSection('hooks')}>
-          {t('去钩子')}
-        </Button>
       </Row>
       <Row
         title={t('访问令牌')}

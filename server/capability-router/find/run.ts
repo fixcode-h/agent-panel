@@ -26,8 +26,6 @@ export function findCodeRun(opts: {
   projectPath: string
   workDir: string
   taskId?: string
-  /** 入口：记录里显示（find 工具、第二期接管的 rg） */
-  entry?: string
   /** 项目开着文件索引时，没有 rg 也能逐个读索引里的文件兜底 */
   indexOn: boolean
   /** 按文本找时排除的目录（项目设置 + 默认产物目录，searchExcludeOf）：交给 rg */
@@ -61,7 +59,7 @@ export function findCodeRun(opts: {
         capability: 'find',
         projectId: opts.projectId,
         ...(opts.taskId && { taskId: opts.taskId }),
-        entry: opts.entry ?? 'find',
+        entry: 'find',
         what: describeFind(req),
         req,
         sources: order,
@@ -88,7 +86,6 @@ export function findCodeRun(opts: {
       return {
         text: formatHits(hits, req, notes),
         route: toolRouteOf('find', order as RouteSource<never, unknown>[], r),
-        hits,
       }
     } catch (e) {
       return { text: `查找出错：${(e as Error).message}`, error: true }

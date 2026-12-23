@@ -34,8 +34,6 @@ export const TrashItemRow = z.object({
 })
 export type TrashItemRow = z.infer<typeof TrashItemRow>
 
-const Kind = TrashItemRow.shape.kind
-
 export const trashContract = {
   /** 删对话：进回收站，保留期内能恢复 */
   deleteTask: endpoint({ method: 'DELETE', path: '/tasks/:id', res: z.void() }),
@@ -58,5 +56,3 @@ export const trashContract = {
   }),
   purgeItem: endpoint({ method: 'DELETE', path: '/trash/items/:kind/:id', res: z.void() }),
 }
-/** 路径参数 kind 只能是这几种 */
-export type TrashKind = z.infer<typeof Kind>

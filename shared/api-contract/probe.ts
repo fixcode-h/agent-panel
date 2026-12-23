@@ -257,8 +257,8 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   await hit(TG.calls, { query: { limit: 5 } })
   await hit(TG.stats, { query: { n: 50 } })
   await hit(TG.capabilities)
-  const gw = (await hit(TG.settings)) as { mode: 'off' | 'observe' | 'enforce' }
-  await hit(TG.setSettings, { body: { mode: gw.mode } })
+  const gw = (await hit(TG.settings)) as { enabled: boolean }
+  await hit(TG.setSettings, { body: { enabled: gw.enabled } })
   // 外部服务代理：给 Agent 的工具（不带项目），开关原样存回去
   const px = (await hit(MP.exposure)) as { enabled: boolean }
   await hit(MP.setSettings, { body: { enabled: px.enabled } })

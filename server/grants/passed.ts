@@ -32,7 +32,3 @@ export function takePassed(taskId: string | undefined, ...targets: (string | und
   passed.delete(taskId)
   return true
 }
-
-export function clearPassed(taskId: string) {
-  passed.delete(taskId)
-}

@@ -95,7 +95,7 @@ export type ScheduleInput = z.infer<typeof ScheduleInput>
 
 /**
  * Webhook 投递失败最多试几次（含第一次）：有上限，不会无限重试。
- * 重试逻辑在 server/webhook.ts，界面上说明「最多试几次」也用这个值，不各写一个数字
+ * 投递在 server/hooks/notify.ts
  */
 export const WEBHOOK_MAX_ATTEMPTS = 3
 

@@ -106,9 +106,7 @@ import { tokenGuard, viaProxy, withToken } from './auth.ts'
 import { isLocalHost, originAllowed } from './hosts.ts'
 import { installLogging, log, logFile } from './log.ts'
 import { installCrashGuard, onFatalExit } from './runtime/crash-guard.ts'
-import { autoStartFrpc, keepFrpcOverRestart } from './tools/frp/frpc.ts'
-import { resumeBaiduPan } from './tools/baidu-pan/queue.ts'
-import { autoStartAppProxy } from './tools/app-proxy/actions.ts'
+import { smallToolsBeforeRestart, startSmallTools } from './tools/registry.ts'
 import { sweepPanelMcp } from './panel/mcp-files.ts'
 import { existsSync } from 'node:fs'
 import { projectLessons, readGlobalLessons, writeGlobalLessons } from './lessons.ts'
@@ -973,7 +971,7 @@ const updater = updateApi({
   running: () => tasks.running(),
   restart: async () => {
     if (process.env.AGENT_PANEL_NO_RESTART) return
-    await keepFrpcOverRestart()
+    await smallToolsBeforeRestart()
     // server 在下面才创建，重启时一定已经有了
     restartProcess(() => server.close())
   },
@@ -1090,12 +1088,8 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
   setInterval(runCleanup, 60 * 60_000).unref()
   // 上次关掉、崩溃时没来得及删的面板 MCP 条目（项目 .mcp.json 里的 agent-panel、panel-xxxx）：启动时清一遍
   void sweepProjectsPanelMcp()
-  // 小工具「远程桌面（frp）」开着「面板打开时自动连」，或者面板刚自己重启、之前连着的，就连上（面板退出时 frpc 跟着停）
-  void autoStartFrpc()
-  // 小工具「百度网盘下载」：上次没下完的、定在夜里下的接着排队
-  void resumeBaiduPan()
-  // 小工具「程序走代理」：名单里有程序时起代理内核；内核没起来之前这些程序连不上网，不会直接出去
-  void autoStartAppProxy()
+  // 小工具：frpc 自动连上、没下完的网盘任务接着排队、程序走代理起内核（server/tools/registry.ts）
+  startSmallTools()
   // 上次崩溃时写到一半的 JSON 临时文件：不清的话数据目录里会越积越多
   void sweepStaleTmp().then(
     (files) => files.length && log.info('server', '清掉了上次留下的临时文件', { files: files.length }),
