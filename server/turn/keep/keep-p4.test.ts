@@ -43,7 +43,7 @@ afterEach(async () => {
 })
 
 let calls = 0
-/** 一次 CLI 调用：自动签出和留底用同一份。返回跑一次改文件工具、一条命令的函数 */
+/** 一次 CLI 调用：自动签出和留底用同一份。返回跑一次改文件工具、一条命令的函数，结果是自动签出补给模型的话 */
 function cli(id: string) {
   const p4 = p4AutoOpen(s.project, p4Runner(s.project), id)
   const hook = turnFilesHook({ taskId: id, cwd: s.project, p4, commands: true })
@@ -52,8 +52,9 @@ function cli(id: string) {
     await p4.before(facts)
     await hook.before(facts)
     work()
-    await p4.after(facts)
+    const said = await p4.after(facts)
     await hook.after(facts)
+    return JSON.stringify(said ?? '')
   }
   return {
     edit: (files: string[], work: () => void, input: Record<string, unknown> = {}) =>
@@ -63,7 +64,7 @@ function cli(id: string) {
   }
 }
 type Cli = ReturnType<typeof cli>
-async function turn(id: string, work: (c: Cli) => void | Promise<void>, c = cli(id)) {
+async function turn(id: string, work: (c: Cli) => unknown, c = cli(id)) {
   let got: TurnChanges | undefined
   await beginKeptTurn(id, s.project, false)
   await work(c)
@@ -221,6 +222,40 @@ test('命令删掉、改名的也登记进 P4；挪整个目录、挪进刚建�
   assert.equal(s.me.p4(['reconcile', '-n', at('...')]).out, '')
   assert.equal(mode('Old/a.txt') & 0o222, 0)
 })
+
+test(
+  '挪到 P4 忽略的位置（备份、日志）：只登记删除，不把忽略的文件加进去；本来就忽略着进库的照样是改名',
+  { skip },
+  async (t) => {
+    s.me.submit({
+      'Game/Bak/a@1.txt': 'a\n',
+      'Game/Bak/in/b.txt': 'b\n',
+      'Game/Bak/in/keep.txt': 'k\n',
+      'Game/x.log': 'x\n',
+    })
+    // 设好以后才忽略：x.log 是有意放进库的
+    writeFileSync(at('.p4ignore'), '*.log\nSaved/\n*.bak\n')
+    process.env.P4IGNORE = '.p4ignore'
+    t.after(() => void delete process.env.P4IGNORE)
+    const c = await turn('u12', async ({ sh }) => {
+      assert.match(await sh('mv Bak/a@1.txt Bak/a@1.txt.bak'), /登记.*删除 Bak\/a@1\.txt。.*a@1\.txt\.bak 是 P4 忽略的/)
+      await sh('mkdir -p Saved && mv Bak/in Saved/in')
+      await sh('mv x.log y.log')
+    })
+    assert.deepEqual(s.me.opened(), {
+      'Game/Bak/a@1.txt': 'delete',
+      'Game/Bak/in/b.txt': 'delete',
+      'Game/Bak/in/keep.txt': 'delete',
+      'Game/x.log': 'move/delete',
+      'Game/y.log': 'move/add',
+    })
+    assert.ok(existsSync(at('Bak/a@1.txt.bak')) && existsSync(at('Saved/in/b.txt')), '磁盘上的不动')
+    const r = await undoSpans(s.project, c!.spans, list(c))
+    assert.ok(r.ok && !r.note, JSON.stringify(r))
+    assert.deepEqual(s.me.opened(), {})
+    assert.equal(readFileSync(at('Bak/a@1.txt'), 'utf8'), 'a\n')
+  },
+)
 
 test('用户自己先打开着的、刚加进去的被删掉、挪走：撤完留在原来的变更列表，不替他收回', { skip }, async () => {
   s.me.submit({ 'Game/Own/open.h': 'h\n', 'Game/Own/main.lua': 'return 1\n' })

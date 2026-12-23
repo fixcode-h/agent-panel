@@ -181,6 +181,8 @@ export interface Recorded {
   deleted: string[]
   moved: { from: string; to: string }[]
   was: { file: string; action: string; change: string }[]
+  /** 挪到了 P4 忽略的位置（.p4ignore）、只登记了删除的，这是新位置。它们的老位置在 deleted 里 */
+  ignored: string[]
   /** 太多了没登记，这是文件数 */
   many?: number
   /** 没办成的原因，没有就是空串 */
@@ -188,15 +190,31 @@ export interface Recorded {
 }
 
 /**
+ * 挪到 P4 忽略的位置去了的（`mv x.log.txt Saved/`、备份成 *.bak），返回新位置的键。p4 add 不收忽略的文件，p4 move 却照收：
+ * 登记成改名就把一份备份、日志提交给大家了。老位置本来就是忽略的（硬加进库的）不算，人家就是要它在库里
+ */
+async function intoIgnored(run: P4Run, pairs: { from: string; to: string }[]) {
+  const hit = new Set<string>()
+  for (let i = 0; i < pairs.length; i += CHUNK / 2) {
+    const part = pairs.slice(i, i + CHUNK / 2)
+    // 要的是本地路径原样，不是转义过的。服务器太旧、问不到就当没有忽略的
+    const r = await run(['ignores', '-i', ...part.flatMap((p) => [p.to, p.from])])
+    const list = new Set(lines(r.out).flatMap((l) => (l.endsWith(' ignored') ? [fileKey(l.slice(0, -8))] : [])))
+    for (const p of part) if (list.has(fileKey(p.to)) && !list.has(fileKey(p.from))) hit.add(fileKey(p.to))
+  }
+  return hit
+}
+
+/**
  * 磁盘上已经删掉（gone，dir 是整个目录）、改好名（moves）的，在 P4 里跟着登记：没签出过的先签出再记成改名；打开着的留在原来的变更列表里。
- * P4 不认识的（没进过库、也没 add 的）什么都不做
+ * 挪到 P4 忽略的位置去的只登记删除。P4 不认识的（没进过库、也没 add 的）什么都不做
  */
 export async function recordOnDisk(
   run: P4Run,
   gone: { path: string; dir?: boolean }[],
   moves: DiskMove[],
 ): Promise<Recorded> {
-  const out: Recorded = { deleted: [], moved: [], was: [], error: '' }
+  const out: Recorded = { deleted: [], moved: [], was: [], ignored: [], error: '' }
   // 整个目录没了的只问一次目录，不一个个文件问
   const tops = new Map(gone.map((g) => [goneTop(g.path), !!g.dir || goneTop(g.path) !== g.path]))
   const specs = [
@@ -234,14 +252,14 @@ export async function recordOnDisk(
   // p4 move 只认打开着的文件；磁盘上已经是新名字了，签出也只改记录（-k）
   const closed = moving.flatMap((m) => m.files.filter((f) => !f.action).map((f) => p4Esc(f.file)))
   bad.push(await cmd(run, ['edit', '-k', '-c', 'default'], closed))
+  const pairsOf = (m: (typeof moving)[number]) =>
+    m.files.map((f) => ({ from: f.file, to: m.dir ? path.join(m.to, path.relative(m.from, f.file)) : m.to }))
+  const ignored = await intoIgnored(run, moving.flatMap(pairsOf))
   for (const m of moving) {
     const failed = await recordMove(run, m.from, m.to, m.dir)
-    const pairs = m.files.map((f) => ({
-      from: f.file,
-      to: m.dir ? path.join(m.to, path.relative(m.from, f.file)) : m.to,
-    }))
+    const pairs = pairsOf(m)
     // 目录挪完、同一条命令又删掉了里面几个的：新位置没有的只算删了老的，不留一个磁盘上没有的新文件，不然整个 changelist 交不上去
-    const lost = failed ? [] : pairs.filter((p) => !existsSync(p.to))
+    const lost = failed ? [] : pairs.filter((p) => !existsSync(p.to) || ignored.has(fileKey(p.to)))
     bad.push(
       failed,
       lost.length
@@ -252,6 +270,7 @@ export async function recordOnDisk(
         : '',
     )
     out.deleted.push(...lost.map((p) => p.from))
+    out.ignored.push(...lost.filter((p) => ignored.has(fileKey(p.to))).map((p) => p.to))
     if (!failed) out.moved.push(...pairs.filter((p) => !lost.includes(p)))
     // 没签出过的文件是只读的，挪过去还是：已经打开着了，和 p4 自己改名一样去掉只读，不然接着改写不进去
     for (const { to } of failed ? [] : pairs) {

@@ -67,6 +67,8 @@ export function goneNote(r: Recorded, rel: (f: string) => string): string {
   return [
     done.length &&
       `【面板】已登记进 P4 的 changelist（本来就打开着的留在原来那个）：${done.join('；')}。不用再自己 p4 delete / p4 move。`,
+    r.ignored.length &&
+      `【面板】${some(r.ignored.map(rel))} 是 P4 忽略的（.p4ignore），没有加进去，只登记了删掉原来的。要让它进库就告诉用户。`,
     r.many &&
       `【面板】这次删掉、挪走了 ${r.many} 个 P4 里的文件，太多了没有自动登记：自己用 p4 delete -k <目录>/... 或 p4 move -k 登记进 default changelist（-k 只改记录，文件已经不在了）。`,
     r.error &&
