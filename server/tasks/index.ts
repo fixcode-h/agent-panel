@@ -79,6 +79,7 @@ import { userActionRoutes } from './user-actions.ts'
 import { createConvWatch } from './conv-watch.ts'
 import { registerListRoutes } from './list-routes.ts'
 import { createTaskFeed } from './page-feed.ts'
+import { createTaskPush } from './push/index.ts'
 import { sharedDirRoutes } from './shared-dir-routes.ts'
 import { createIdleAsk } from './idle-ask.ts'
 import { createBudget } from './budget.ts'
@@ -701,6 +702,7 @@ export function tasksApi(deps: {
   routes.route('/', userActionRoutes(scope))
   routes.route('/', convWatch.routes())
   registerReadRoutes(scope)
+  routes.route('/', createTaskPush(scope).routes)
   routes.route('/', conversationRoutes(scope))
   const prewarmChat = (task: Task, force?: boolean): Promise<Task> => prewarmChatIn(scope, task, force)
   const createTask = (input: NewTaskInput, raw: unknown): ReturnType<typeof createTaskIn> =>

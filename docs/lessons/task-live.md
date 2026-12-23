@@ -1,5 +1,5 @@
 ---
-paths: shared/live/task-live.ts, server/tasks/live.ts, server/tasks/page-feed.ts, web/src/lib/live/store.ts, web/src/lib/live/events.ts, web/src/lib/live/page-stream.ts, server/page-events.ts
+paths: shared/live/task-live.ts, server/tasks/live.ts, server/tasks/page-feed.ts, web/src/lib/live/store.ts, web/src/lib/live/events.ts, web/src/lib/live/page-stream.ts, server/page-events.ts, server/tasks/push/**, web/src/lib/live/task-watch.ts, web/src/lib/task-stream.ts
 ---
 
 # 对话的运行时状态（TaskLive）和全局事件流
@@ -12,6 +12,7 @@ paths: shared/live/task-live.ts, server/tasks/live.ts, server/tasks/page-feed.ts
 
 ## 页面的常驻连接只开一条
 
-- 规则：页面要服务端主动推的东西挂到 `/api/app/events` 上（服务端 `addPageFeed`，页面 `openPageStream`），不另开 SSE。浏览器对同一地址最多 6 条 HTTP/1.1 连接，多一条常驻连接，多开一个标签页普通请求就开始排队。
-- 起因：全局事件流第一版单开 `/api/events`，算上托盘信号和对话实时推送每个页面三条。
-- 防线：人工。
+- 规则：页面要服务端主动推的东西挂到 `/api/app/events` 上（服务端 `signalPages` / `addPageFeed` / `sendPage`，页面 `subscribePage` / `openPageStream`），不另开 SSE。浏览器对同一地址最多 6 条 HTTP/1.1 连接、所有标签页共用。只给某个页面看的大包（对话推送）让页面用连接 id 登记，发一包等页面收下再算下一包。
+- 规则：断线重连、在后台让出连接再切回来，中间的推送都丢了：订阅的地方要么每次给整份，要么在 `onReconnect` 里补取。
+- 起因：全局事件流第一版单开 `/api/events`，每个页面三条；并掉以后对话推送仍单独占一条，2026-12-23 查出开到第三个对话标签页整个面板卡死。
+- 防线：`scripts/rules-check.mjs` 第 25 条；`node scripts/ui-check.mjs 02o`（开 7 个标签页）。

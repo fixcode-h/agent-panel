@@ -173,7 +173,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     // 启动时取一次
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  // 列表和顶层对话的 live 由全局事件流推过来（server/tasks/events-routes.ts）：服务端发现变了才拉列表，
+  // 列表和顶层对话的 live 由全局事件流推过来（server/tasks/page-feed.ts）：服务端发现变了才拉列表，
   // 进程退出、后台命令结束这类不改任务本身的变化也能马上到
   const { down } = useServerEvents(() => void reloadTasks())
   // 事件流连不上（远程代理断开没有后端）时退回旧做法：有还在运行的任务就定期拉列表。

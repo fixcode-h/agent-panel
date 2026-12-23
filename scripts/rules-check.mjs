@@ -27,6 +27,7 @@
 // 21. 代码结构只许变好：函数长度、平铺目录、Task 字段、读时迁移、内联工具、大接口、git 包装、模块状态、界面拼状态、轮询（scripts/structure-check.mjs）
 // 22. 页面不自己推对话状态：web/src 里不调用 taskState / taskBusy / taskActive / taskDoneDot 等，改读服务端给的 live
 // 24. 找文件、找代码只有面板的 find 一个入口（ADR 0081）：内置角色、工作流、Skill、提示词里不点名各家查找工具
+// 25. 页面的常驻连接只有一条（ADR 0063）：web/src 里除了 lib/live/page-stream.ts 不许 new EventSource
 // 确实需要按名字区分时（例如内置适配器内部），在这一行或上一行写 `cli-id-ok: 原因`。
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -640,6 +641,21 @@ for (const f of files.filter((x) => /^(shared|server|web\/src)\/.*\.tsx?$/.test(
           )
       })
   }
+}
+
+// 25. 页面的常驻连接只有一条（docs/lessons/task-live.md，ADR 0063）：浏览器对同一地址最多 6 条 HTTP/1.1 连接、
+// 所有标签页共用。以前每个对话页另开一条，开到第三个标签页所有接口都在排队，整个面板卡死。
+// 要服务端推的东西挂到页面事件流上（subscribePage / openPageStream，服务端 signalPages / sendPage）
+for (const f of files) {
+  if (!/^web\/src\/.+\.tsx?$/.test(f) || f === 'web/src/lib/live/page-stream.ts') continue
+  read(f)
+    .split('\n')
+    .forEach((l, i) => {
+      if (/\bnew (?:\w+\.)?EventSource\(/.test(l))
+        errors.push(
+          `${f}:${i + 1} 另开了一条常驻连接，多开几个标签页面板会卡死；改用 web/src/lib/live/page-stream.ts 的 subscribePage / openPageStream（ADR 0063）：${l.trim()}`,
+        )
+    })
 }
 
 if (errors.length) {

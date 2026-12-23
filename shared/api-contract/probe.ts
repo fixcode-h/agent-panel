@@ -44,6 +44,7 @@ import { commandRulesContract as CR } from './command-rules.ts'
 import { mountsContract as MT } from './mounts.ts'
 import { sharedDocContract as SD } from './shared-doc.ts'
 import { toolsContract as TL } from './tools.ts'
+import { taskPushContract as TP } from './task-push.ts'
 
 /** 发一个请求、拿回解析好的 JSON（204 时是 undefined）；失败直接抛 */
 export type ProbeFetch = (method: string, url: string, body?: unknown) => Promise<unknown>
@@ -132,6 +133,9 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   if (parent) await hit(T.page, { params: { id: parent }, query: { limit: 40 } })
   // 撤销一条不存在的放行规则：什么都不改，只看返回形状
   if (parent) await hit(T.revokeRule, { params: { id: parent }, body: { revokeRule: 'contract:probe' } })
+  // 实时推送的登记和撤销：连接 id 是编的，两个都回 ok: false，不会真的开始推
+  await hit(TP.open, { body: { conn: 'contract-probe', sub: 'a', task: parent || 'none', rev: '' } })
+  await hit(TP.close, { body: { conn: 'contract-probe', sub: 'a' } })
 
   // 回收站：删一个顶层对话、列出来、再恢复
   const first = projects[0]

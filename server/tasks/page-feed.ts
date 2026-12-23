@@ -40,8 +40,7 @@ interface Snapshot {
  * 断线时 EventSource 会自己重连，重连上的第一包带全部 live，页面再重新拉一次列表兜底（见 web/src/lib/live/events.ts）
  */
 export function createTaskFeed(s: TasksScope): PageFeed {
-  type Send = Parameters<PageFeed>[0]
-  const conns = new Set<Send>()
+  const conns = new Set<Outbox>()
   let last: Snapshot | null = null
   let timer: ReturnType<typeof setInterval> | null = null
   let ticking = false
@@ -85,7 +84,7 @@ export function createTaskFeed(s: TasksScope): PageFeed {
       if (!prev) return
       const changed: Record<string, TaskLive> = {}
       for (const [id, l] of now.lives) if (prev.lives.get(id) !== l) changed[id] = JSON.parse(l) as TaskLive
-      const events: [string, unknown][] = []
+      const events: FeedEvent[] = []
       if (now.list !== prev.list) events.push(['tasks', {}])
       if (Object.keys(changed).length) events.push(['live', changed])
       // 运行没了（删掉、换了父对话）也算变：两边的父对话都要重取
@@ -97,8 +96,8 @@ export function createTaskFeed(s: TasksScope): PageFeed {
       if (now.bugs !== prev.bugs) note({ type: 'changed', what: 'bugs' })
       const parents = dueParents(prev.kids, now.kids)
       if (parents.length) note({ type: 'changed', what: 'children', keys: parents })
-      if (!events.length) return
-      await Promise.all([...conns].map((send) => Promise.all(events.map(([e, d]) => send(e, d))).catch(() => {})))
+      // 不等页面收下：对话的大包也走这条连接，一个页面收得慢会让所有页面的列表都停在那里
+      for (const c of conns) c.put(events)
     } catch (e) {
       log.warn('events', '全局事件流比较失败', { error: (e as Error).message })
     } finally {
@@ -133,11 +132,12 @@ export function createTaskFeed(s: TasksScope): PageFeed {
     const lives: Record<string, TaskLive> = {}
     for (const [id, l] of now.lives) lives[id] = JSON.parse(l) as TaskLive
     await send('live', lives).catch(() => {})
-    conns.add(send)
+    const box = outbox(send)
+    conns.add(box)
     timer ??= setInterval(() => void tick(), EVENTS_TICK_MS)
     timer.unref?.()
     return () => {
-      conns.delete(send)
+      conns.delete(box)
       if (!conns.size && timer) {
         clearInterval(timer)
         timer = null
@@ -145,6 +145,48 @@ export function createTaskFeed(s: TasksScope): PageFeed {
       }
     }
   }
+}
+
+type FeedEvent = [event: string, data: unknown]
+interface Outbox {
+  put: (events: FeedEvent[]) => void
+}
+
+/**
+ * 一个页面的待发箱：上一批页面还没收下时，后来的合进同一批（live 按对话取最新的、同一类 changed 的 key 并起来），
+ * 收得慢的页面不会越攒越多，也不拖住别的页面
+ */
+function outbox(send: Parameters<PageFeed>[0]): Outbox {
+  let next = new Map<string, FeedEvent>()
+  let busy = false
+  async function drain() {
+    busy = true
+    while (next.size) {
+      const batch = next
+      next = new Map()
+      await Promise.all([...batch.values()].map(([e, d]) => send(e, d))).catch(() => {})
+    }
+    busy = false
+  }
+  return {
+    put(events) {
+      for (const [event, data] of events) {
+        const key = event === 'changed' ? `changed:${(data as ChangedSignal).what}` : event
+        const old = next.get(key)?.[1]
+        next.set(key, [event, old ? mergeEvent(event, old, data) : data])
+      }
+      if (!busy && next.size) void drain()
+    },
+  }
+}
+
+function mergeEvent(event: string, old: unknown, now: unknown) {
+  if (event === 'live') return { ...(old as object), ...(now as object) }
+  if (event !== 'changed') return now
+  const [a, b] = [old as ChangedSignal, now as ChangedSignal]
+  // 有一边没限定 key 就是整类都要重取
+  if (!a.keys || !b.keys) return { type: b.type, what: b.what }
+  return { ...b, keys: [...new Set([...a.keys, ...b.keys])] }
 }
 
 /** 列表里一行的指纹：这些变了侧栏就要重新拉列表（标题、状态、归档、置顶、更新时间……） */

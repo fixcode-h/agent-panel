@@ -1,5 +1,5 @@
 /**
- * 对话页的数据：打开时 GET 一份（只取最近一段消息）、拿到再建 SSE、往前翻页、记已读和在场、打开过程的加载日志，
+ * 对话页的数据：打开时 GET 一份（只取最近一段消息）、拿到再接实时推送、往前翻页、记已读和在场、打开过程的加载日志，
  * 以及从搜索结果点进来时定位到那条消息。从 TaskView.tsx 拆出来（重构文档第 13 条）：
  * 页面只拿 task、apply 和加载日志，怎么取、怎么合并都在这里
  */
@@ -40,18 +40,18 @@ export function useTaskLoad(c: TaskLoadCtx) {
   const traceRenderFor = useRef('')
   // 正在往前翻更早的消息（首屏只取了最近一段），按钮上有个进行中的状态
   const [earlierLoading, setEarlierLoading] = useState(false)
-  // 打开对话时先 GET 一份（首屏只取最近一段），拿到它再建 SSE：有整份的版本时带上它，
+  // 打开对话时先 GET 一份（首屏只取最近一段），拿到它再接实时推送：有整份的版本时带上它，
   // 首包就只补发增量；null 表示这一轮还没拿到第一份（GET 还没回来 / 刚换对话）
   const [streamBoot, setStreamBoot] = useState<{ rev: string; task: TaskPage | null } | null>(null)
   // 全局列表的摘要节流（task-view-summary.ts）：lastTask 是手上最新的一份，truncated 记着是不是只有最近一段
   const { lastTask, truncated, summaryTimer, pushSummary } = useSummaryPush(c.tasks, c.upsertTask)
   const apply = (raw: TaskPage) => {
     // 数据到手，开始画：渲染这一步从这一刻算到两帧画完（含 React 把消息挂进 DOM 的时间）。
-    // 两条路都会经过这里（GET 与 SSE 首包谁先到都可能），所以起始点记在这，不记在某一条请求的 then 里；
+    // 两条路都会经过这里（GET 与推送的首包谁先到都可能），所以起始点记在这，不记在某一条请求的 then 里；
     // 已经记过完成的不再改（startStep 对非 waiting 的步骤原样返回）
     trace.start('render')
     // 运行时状态（live）在 api 层、实时推送里已经取下放进 live/store.ts，这里只换任务记录（见 web/src/lib/live/store.ts）。
-    // 分页信息（messageTotal / messageHasMore）跟着这次那份：转截断了就该能翻页，SSE 整份到了就该收起来
+    // 分页信息（messageTotal / messageHasMore）跟着这次那份：转截断了就该能翻页，推送来整份就该收起来
     const next = raw
     setTask(next)
     // 从「只有一段」恢复到整份：侧栏摘要要立刻换回第一条用户消息，不等 1 秒节流
@@ -60,7 +60,7 @@ export function useTaskLoad(c: TaskLoadCtx) {
     pushSummary(next, wasTruncated)
   }
   // 服务端还没给的最早那段（见 OPEN_MESSAGE_LIMIT）：往前翻一页，接在现在的对话前面。
-  // 只用它自己那一页的消息，以手上那份为准拼：翻页期间 SSE 可能又推了新消息
+  // 只用它自己那一页的消息，以手上那份为准拼：翻页期间推送可能又推了新消息
   const loadEarlier = async () => {
     const cur = lastTask.current
     const first = cur?.messages[0]?.id
@@ -122,7 +122,7 @@ export function useTaskLoad(c: TaskLoadCtx) {
     trace.reset()
     setTraceHidden(false)
     traceRenderFor.current = ''
-    // 换了对话：先不建 SSE，等这一条的 GET 回来（避免拿上一条的版本去连）
+    // 换了对话：先不接实时推送，等这一条的 GET 回来（避免拿上一条的版本去登记）
     setStreamBoot(null)
     truncated.current = false
     trace.start('task')
@@ -131,9 +131,9 @@ export function useTaskLoad(c: TaskLoadCtx) {
       .task(taskId, { limit: OPEN_MESSAGE_LIMIT })
       .then((raw) => {
         trace.finish('task')
-        // SSE 首包可能先到（例如重连过），它带的是整份对话：不能再用只取了最近一段的这份盖回去
+        // 推送的首包可能先到（例如重连过），它带的是整份对话：不能再用只取了最近一段的这份盖回去
         if ((lastTask.current?.messages.length ?? 0) <= raw.messages.length) apply(raw)
-        // 拿到第一份再建 SSE：整份都在这一份里时带上版本（服务端首包只补发增量），
+        // 拿到第一份再接实时推送：整份都在这一份里时带上版本（服务端首包只补发增量），
         // 并把这一份作为合并增量的基线
         setStreamBoot({ rev: raw.messageRev ?? '', task: lastTask.current ?? raw })
       })
@@ -142,7 +142,7 @@ export function useTaskLoad(c: TaskLoadCtx) {
         trace.fail('task', (e as Error).message)
         trace.abort()
         toast.error((e as Error).message)
-        // GET 失败时照旧连 SSE：没有基线也没有版本，服务端会发整份
+        // GET 失败时照旧接实时推送：没有基线也没有版本，服务端会发整份
         setStreamBoot({ rev: '', task: null })
       })
     // 换任务时取一次

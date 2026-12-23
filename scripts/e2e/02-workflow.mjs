@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
 
 import path from 'node:path'
+import { openPage } from '../../server/tasks/push/test-kit.ts'
 import { runShard } from './harness.mjs'
 
 await runShard('工作流任务', async (api) => {
@@ -85,7 +86,7 @@ await runShard('工作流任务', async (api) => {
   )
   step('工作流任务：按连线执行，输出、工具、改动（排除任务前的改动）、用量都正确')
 
-  // 列表只给摘要；任务页靠推送（SSE）拿增量，合起来和完整任务一致
+  // 列表只给摘要；任务页靠推送（页面事件流）拿增量，合起来和完整任务一致
   const summary = (await call('GET', '/tasks')).find((x) => x.id === t.id)
   assert.equal(summary.messages.length, 1, '列表里只有第一条要求')
   assert.ok(
@@ -94,44 +95,29 @@ await runShard('工作流任务', async (api) => {
   )
   {
     const live = await call('POST', '/tasks', { projectId: project.id, mode: 'workflow', prompt: '推送测试' })
-    const res = await fetch(`${base}/tasks/${live.id}/events`)
-    const reader = res.body.getReader()
-    const dec = new TextDecoder()
-    let buf = ''
+    const page = await openPage((url, init) => fetch(`${base}${url}`, init))
+    assert.equal((await page.watch(live.id)).ok, true)
     let view = null
     let patches = 0
     const t0 = Date.now()
     while (Date.now() - t0 < 20000) {
-      const { value, done } = await reader.read()
-      if (done) break
-      buf += dec.decode(value, { stream: true })
-      let i
-      while ((i = buf.indexOf('\n\n')) >= 0) {
-        const block = buf.slice(0, i)
-        buf = buf.slice(i + 2)
-        const ev = /^event: (.*)$/m.exec(block)?.[1]
-        const data = block
-          .split('\n')
-          .filter((l) => l.startsWith('data: '))
-          .map((l) => l.slice(6))
-          .join('\n')
-        if (ev === 'full') view = JSON.parse(data)
-        else if (ev === 'patch') {
-          patches++
-          const p = JSON.parse(data)
-          const msgs = view.messages.slice()
-          for (const m of p.messages) {
-            const k = msgs.findIndex((x) => x.id === m.id)
-            if (k >= 0) msgs[k] = m
-            else msgs.push(m)
-          }
-          view = { ...p.meta, messages: msgs }
-          assert.equal(msgs.length, p.total)
+      const p = await page.push('a', 20000)
+      if (!p) break
+      if (p.kind === 'full') view = p.task
+      else if (p.kind === 'patch') {
+        patches++
+        const msgs = view.messages.slice()
+        for (const m of p.messages) {
+          const k = msgs.findIndex((x) => x.id === m.id)
+          if (k >= 0) msgs[k] = m
+          else msgs.push(m)
         }
+        view = { ...p.meta, messages: msgs }
+        assert.equal(msgs.length, p.total)
       }
       if (view && view.status !== 'running') break
     }
-    await reader.cancel()
+    await page.close()
     assert.ok(patches > 0, '执行过程中推送了增量')
     const final = await call('GET', `/tasks/${live.id}`)
     assert.equal(view.status, final.status)

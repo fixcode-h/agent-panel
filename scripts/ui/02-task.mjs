@@ -1257,12 +1257,12 @@ await runRealShard(import.meta.filename, async (api) => {
     )
       errors.push('任务-实时更新不挡内容：演示数据没生成出来（找不到对话列表项）')
     else {
-      // 真服务端的实时更新一下就连上了：把这条连接拖慢两秒，才看得到「内容已经画好、实时更新还在连」那一段
+      // 真服务端的实时更新一下就连上了：把登记（POST /tasks/push/open）拖慢两秒，才看得到「内容已经画好、实时更新还在连」那一段
       const slowStream = async (route) => {
         await new Promise((r) => setTimeout(r, 2000))
         await route.continue().catch(() => {})
       }
-      await p.route('**/api/tasks/*/events*', slowStream)
+      await p.route('**/api/tasks/push/open', slowStream)
       await conv.click()
       const pill = p.locator('[data-load-trace-pill]')
       // 胶囊只在面板收起后、后台步骤还在跑的那一小段里画出来（演示版首轮轮询约 800ms 就回来了）。
@@ -1283,7 +1283,7 @@ await runRealShard(import.meta.filename, async (api) => {
           () => false,
         )
       const pillText = pillShown ? await p.evaluate(() => window.__loadTracePill ?? '') : ''
-      await p.unroute('**/api/tasks/*/events*', slowStream)
+      await p.unroute('**/api/tasks/push/open', slowStream)
       // 胶囊出现要求面板已经收起；这里再单独确认一次，面板因为其它原因停在屏幕上时也要报出来
       if (await p.locator('[data-load-trace]').count())
         errors.push('任务-实时更新不挡内容：实时更新还没回来，加载面板就一直盖着')

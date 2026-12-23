@@ -25,7 +25,7 @@ export function useServerEvents(onTasks: () => void) {
       return
     }
     const es = openPageStream()
-    let lostAt = 0
+    let lost = false
     let timer: ReturnType<typeof setTimeout> | undefined
     es.on('live', (e) => {
       const lives = JSON.parse(e.data) as Record<string, TaskLive>
@@ -35,13 +35,14 @@ export function useServerEvents(onTasks: () => void) {
     es.on('open', () => {
       clearTimeout(timer)
       setDown(false)
-      // 断开后重连上：断开期间的列表变化补一次（第一次连上时列表刚取过，不重复）
-      if (lostAt) cb.current()
-      lostAt = 0
+      lost = false
     })
+    // 断开后（断线、在后台让出连接）重连上：断开期间的列表变化补一次，第一次连上时列表刚取过，不重复。
+    // 顶层对话的 live 不用补取，连上的第一包就带着全部
+    es.onReconnect(() => cb.current())
     es.on('error', () => {
-      if (lostAt) return
-      lostAt = Date.now()
+      if (lost) return
+      lost = true
       clearTimeout(timer)
       timer = setTimeout(() => setDown(true), FALLBACK_AFTER_MS)
     })
