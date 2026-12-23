@@ -3,17 +3,19 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promise
 import path from 'node:path'
 import { BUILTIN_AGENTS } from '../../shared/builtin/agents.ts'
 import { BUILTIN_WORKFLOWS } from '../../shared/builtin/workflows.ts'
-import { extendDict } from '../../shared/i18n.ts'
+import { extendDict, t } from '../../shared/i18n.ts'
+import { PluginRejected } from '../../shared/plugins/broken.ts'
 import {
   PLUGIN_API,
   PluginManifest,
   PluginSource,
   type PluginManifest as Manifest,
 } from '../../shared/plugins/types.ts'
-import { hostModulesError, missingHostModules } from '../../shared/plugins/host-modules-check.ts'
+import { hostModulesProblem, missingHostModules } from '../../shared/plugins/host-modules-check.ts'
 import { retiredPluginNote } from '../../shared/plugins/retired.ts'
 import { usesApi11 } from '../../shared/plugins/runtime-schema.ts'
 import { DATA_DIR } from '../store.ts'
+import { describeBroken, type BrokenEntry } from './broken.ts'
 import { safeRel, type ZipEntry } from './zip.ts'
 
 /**
@@ -23,6 +25,8 @@ import { safeRel, type ZipEntry } from './zip.ts'
  */
 export const PLUGINS_DIR = path.join(DATA_DIR, 'plugins')
 export const pluginDataDir = (id: string) => path.join(DATA_DIR, 'plugin-data', id)
+/** 插件包的目录（链接本机目录的不在这里） */
+export const packageDir = (id: string) => path.join(PLUGINS_DIR, id)
 const RECORD = '.install.json'
 const linkFile = (id: string) => path.join(PLUGINS_DIR, `${id}.link.json`)
 /**
@@ -44,11 +48,11 @@ export interface Installed {
   rollback: string
 }
 
-/** 上一版的版本号：目录在、清单读得出来才算能退回 */
+/** 上一版的版本号：目录在、清单读得出来、这个面板还能加载才算能退回（从不兼容的旧版升上来的，退回去又用不了） */
 async function prevVersion(id: string) {
   const raw = await readFile(path.join(prevDir(id), 'plugin.json'), 'utf8').catch(() => '')
   try {
-    return raw ? String(JSON.parse(raw).version ?? '') : ''
+    return raw ? parseManifest(JSON.parse(raw)).version : ''
   } catch {
     return ''
   }
@@ -70,16 +74,22 @@ const RESERVED = ['market', 'install', 'mcp', 'core', 'panel']
 
 /** 清单校验：格式、接口版本、和核心内置模板的 key 撞没撞（插件的副本按 builtin:<key> 认，撞了会互相覆盖） */
 export function parseManifest(raw: unknown): Manifest {
+  // 接口版本先看：更新的插件清单里可能有这个面板不认识的写法，先报「格式不对」会让人以为是插件坏了
+  const api = Number((raw as { api?: unknown } | null)?.api)
+  if (api > PLUGIN_API)
+    throw new PluginRejected(
+      'panel',
+      t('插件要求更新的面板（插件接口 {api}，当前 {cur}），请先升级面板', { api, cur: PLUGIN_API }),
+    )
   const p = PluginManifest.safeParse(raw)
   if (!p.success)
     throw new Error(`plugin.json 格式不对：${p.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('；')}`)
   const m = p.data as unknown as Manifest
   if (RESERVED.includes(m.id)) throw new Error(`插件 id 不能用 ${m.id}`)
   const retired = retiredPluginNote(m.id)
-  if (retired) throw new Error(retired)
-  if (m.api > PLUGIN_API) throw new Error(`插件要求更新的面板（插件接口 ${m.api}，当前 ${PLUGIN_API}），请先升级面板`)
-  const missing = hostModulesError(missingHostModules(m))
-  if (missing) throw new Error(missing)
+  if (retired) throw new PluginRejected('retired', retired)
+  const missing = hostModulesProblem(missingHostModules(m))
+  if (missing) throw new PluginRejected(missing.fix, missing.error)
   const agentHit = m.agents.find((a) => BUILTIN_AGENTS.some((b) => b.key === a.key))
   if (agentHit) throw new Error(`插件的角色 key「${agentHit.key}」和面板内置角色重名`)
   const wfHit = m.workflows.find((w) => BUILTIN_WORKFLOWS.some((b) => b.key === w.key))
@@ -129,26 +139,30 @@ async function readPackage(dir: string): Promise<Manifest> {
   return m
 }
 
-/** 列出装着的插件；读不出来的（目录坏了、清单不对）放进 broken，插件页上提示可以删 */
+/** 列出装着的插件；读不出来的（目录坏了、清单不对、和这个面板不兼容）放进 broken，带上怎么恢复给插件页用 */
 export async function listInstalled() {
   const ok: Installed[] = []
-  const broken: { id: string; error: string }[] = []
+  const broken: BrokenEntry[] = []
   const names = await readdir(PLUGINS_DIR, { withFileTypes: true }).catch(() => [])
   for (const e of names) {
     let dir = ''
     let rec: { source: PluginSource; installedAt: string; previousVersion?: string }
+    // 安装记录里写的来源；记录丢了为空（rec.source 兜底成插件目录自己，不能拿它当「链接的本机目录」）
+    let source: PluginSource | undefined
     let id = e.name
     try {
       if (e.isFile() && e.name.endsWith('.link.json')) {
         id = e.name.slice(0, -'.link.json'.length)
         const link = JSON.parse(await readFile(path.join(PLUGINS_DIR, e.name), 'utf8'))
         dir = String(link.dir)
-        rec = { source: PluginSource.parse(link.source), installedAt: String(link.installedAt) }
+        source = PluginSource.parse(link.source)
+        rec = { source, installedAt: String(link.installedAt) }
       } else if (e.isDirectory() && !e.name.includes('.')) {
         dir = path.join(PLUGINS_DIR, e.name)
         const r = JSON.parse(await readFile(path.join(dir, RECORD), 'utf8').catch(() => '{}'))
+        source = PluginSource.safeParse(r.source).data
         rec = {
-          source: PluginSource.safeParse(r.source).data ?? { kind: 'dir', ref: dir },
+          source: source ?? { kind: 'dir', ref: dir },
           installedAt: String(r.installedAt ?? ''),
           previousVersion: typeof r.previousVersion === 'string' ? r.previousVersion : '',
         }
@@ -164,7 +178,7 @@ export async function listInstalled() {
         skills: await skillNames(dir),
       })
     } catch (err) {
-      broken.push({ id, error: (err as Error).message })
+      broken.push(await describeBroken(id, err, dir, source))
     }
   }
   return { ok, broken }

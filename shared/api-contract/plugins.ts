@@ -6,6 +6,7 @@
  */
 import { z } from 'zod'
 import type { ConfigFinding } from '../config-scan/index.ts'
+import type { BrokenPlugin } from '../plugins/broken.ts'
 import type { PluginConfig, PluginInfo, PluginManifest, PluginSource } from '../plugins/types.ts'
 import type { PluginUpdate } from '../plugins/version.ts'
 import { endpoint, shaped } from './define.ts'
@@ -48,7 +49,8 @@ export interface InstallPreview {
   token: string
   manifest: PluginManifest
   hasCode: boolean
-  installed: { version: string; source: PluginSource } | null
+  /** 换掉的那一份；没加载起来的插件也算，它的版本可能读不出来（空）、安装记录可能丢了（没有 source） */
+  installed: { version: string; source?: PluginSource } | null
   /** 配置安全扫描的发现（老的服务端没有）；scanScope 是点「这条没问题」时记的范围 */
   scan?: ConfigFinding[]
   scanScope?: string
@@ -75,14 +77,23 @@ const Preview = shaped<InstallPreview>(
 const Kept = z.looseObject({ kept: z.array(z.looseObject({})), skillsKept: z.array(z.string()) })
 
 export const pluginsContract = {
-  /** 装着的插件、清单读不出来的、最后用的市场仓库 */
+  /** 装着的插件、装着但没加载起来的（带怎么恢复）、最后用的市场仓库 */
   list: endpoint({
     method: 'GET',
     path: '/plugins',
-    res: shaped<{ plugins: PluginRow[]; broken: { id: string; error: string }[]; market: string }>(
+    res: shaped<{ plugins: PluginRow[]; broken: BrokenPlugin[]; market: string }>(
       z.looseObject({
         plugins: z.array(z.looseObject({ manifest: z.looseObject({ id: z.string() }), enabled: z.boolean() })),
-        broken: z.array(z.looseObject({ id: z.string(), error: z.string() })),
+        broken: z.array(
+          z.looseObject({
+            id: z.string(),
+            name: z.string(),
+            version: z.string(),
+            icon: z.string(),
+            error: z.string(),
+            fix: z.string(),
+          }),
+        ),
         market: z.string(),
       }),
     ),

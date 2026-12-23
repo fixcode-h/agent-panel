@@ -26,6 +26,7 @@ import {
   uninstallPlugin,
   updatePlugin,
 } from './manager.ts'
+import { publicBroken } from './broken.ts'
 import { pluginMcpApi } from './mcp.ts'
 import { pluginServicesApi } from './services-api.ts'
 import { pluginSecretsApi } from './secrets-api.ts'
@@ -102,7 +103,7 @@ export function pluginsApi() {
             enabled: pluginOn(s.plugins, p.manifest.id),
             config: pluginConfig(s.plugins, p.manifest.id),
           })),
-          broken: brokenList(),
+          broken: brokenList().map(publicBroken),
           market: DEFAULT_MARKET,
         })
       })
@@ -123,10 +124,15 @@ export function pluginsApi() {
           return c.json(fail(e), 400)
         }
       })
-      // 检查更新：从 GitHub 装的插件和上游比版本，只读不装；升级还是走 /install/github 的预览和确认。
+      // 检查更新：从 GitHub 装的插件（含没加载起来的）和上游比版本，只读不装；升级还是走 /install/github 的预览和确认。
       // 插件目录走市场缓存（插件页的「刷新」先重读了市场），refresh=1 时连缓存一起重读
       .get('/updates', async (c) =>
-        c.json(await checkPluginUpdates(installedList(), { refresh: c.req.query('refresh') === '1' })),
+        c.json(
+          await checkPluginUpdates(installedList(), {
+            refresh: c.req.query('refresh') === '1',
+            broken: brokenList(),
+          }),
+        ),
       )
       .post('/install/github', async (c) => {
         const body = (await c.req.json().catch(() => ({}))) as {

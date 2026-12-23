@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { ConfigFinding } from '../../shared/config-scan/index.ts'
 import type { PluginManifest, PluginSource } from '../../shared/plugins/types.ts'
 import { scanBuffers, scanPath, visibleFindings } from '../config-scan.ts'
-import { findInstalled } from './manager.ts'
+import { findBroken, findInstalled } from './manager.ts'
 import { requiresPlan } from './requires-install.ts'
 import type { ZipEntry } from './zip.ts'
 
@@ -41,6 +41,8 @@ export async function stash(p: Omit<Pending, 'at'>, extraFindings: ConfigFinding
   const token = randomUUID()
   pending.set(token, { ...p, at: Date.now() })
   const cur = findInstalled(p.manifest.id)
+  // 装着但没加载起来的也是「更新」：弹窗写明换掉哪个版本、数据和参数保留，不说成新装
+  const broken = findBroken(p.manifest.id)
   const scope = `plugin:${p.manifest.id}`
   const scan = p.dir
     ? await scanPath(p.dir, scope)
@@ -61,7 +63,11 @@ export async function stash(p: Omit<Pending, 'at'>, extraFindings: ConfigFinding
     requires: await requiresPlan(p.manifest, p.source),
     manifest: p.manifest,
     hasCode: !!(p.manifest.server || p.manifest.web || p.manifest.hooks.some((h) => h.script)),
-    installed: cur ? { version: cur.manifest.version, source: cur.source } : null,
+    installed: cur
+      ? { version: cur.manifest.version, source: cur.source }
+      : broken
+        ? { version: broken.version, source: broken.source }
+        : null,
     scan,
     scanScope: scope,
   }
