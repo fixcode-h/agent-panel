@@ -102,6 +102,7 @@
   "modelsFrom": "codex",
   "readOnlyPermission": "read-only",
   "systemPromptFlag": true,
+  "systemPromptPinned": true,
   "protocol": "rpc",
   "args": [
     {

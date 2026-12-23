@@ -38,6 +38,6 @@ paths: shared/engine/prompt-parts.ts, shared/capability-router/find/**, server/c
 
 ## 用户点名的技能面板带上，翻技能目录的搜索退回
 
-- 规则：用户（或对话目标、工作流节点）在话里点名的技能，只要面板放得进技能目录（自带、开着的插件、按项目的、`~/.agents/skills` 里的），就放进这一轮的技能目录并在提示里说路径（`skillsNamedIn` + `prepareRunSkills` 的 `named`）。在 `~/.agents/skills`、各 CLI 的用户目录（CLI 定义 `auth.home`）、`run-skills` 里搜的命令按搜索规范 `skill-dir` 退回，说技能在这一轮的技能目录、没有就告诉用户；`$HOME`、`$env:USERPROFILE`、`%USERPROFILE%` 按用户目录换算。
+- 规则：用户（或对话目标、工作流节点）在话里点名的技能，只要面板放得进技能目录（自带、开着的插件、按项目的、`~/.agents/skills` 里的），就给它另放一个技能目录，并在这一轮的消息里说路径（不进系统提示词，`skillsNamedIn` + `prepareRunSkills` 的 `named`）。在 `~/.agents/skills`、各 CLI 的用户目录（CLI 定义 `auth.home`）、`run-skills` 里搜的命令按搜索规范 `skill-dir` 退回，说技能在这一轮的技能目录、没有就告诉用户；`$HOME`、`$env:USERPROFILE`、`%USERPROFILE%` 按用户目录换算。
 - 起因：2026-12-01 实跑（碰杯三份 GameTest 脚本）：用户说「按新技能 ue-gametest-verify 重写」，角色没带这两个 UE 插件技能，Agent 照「<技能目录>/<名字>/SKILL.md」猜路径读失败，接着 6 次 rg 在 `$HOME/.agents/skills`、`~/.claude`（连会话记录）、项目里翻 SKILL.md；`$HOME` 没换算，守卫当成工作目录下的相对路径放过了。
 - 防线：`shared/skills/activation.test.ts`、`server/skills/run-skills.test.ts`、`shared/search-spec/search-spec.test.ts`。

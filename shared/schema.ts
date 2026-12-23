@@ -2146,17 +2146,30 @@ export const TaskData = z.object({
   sessions: z.record(z.string(), z.string()).default({}).transform(moveSessions),
   /**
    * 每个会话最后一次带上的角色设定的指纹（键同 sessions）：没有系统提示词参数的 CLI 只在第一轮带角色，
-   * 续接时角色变了就补发新版（见 server/exec/runner.ts）
+   * 续接时角色变了就补发新版（见 server/exec/compose-input.ts）
    */
   roleHashes: z.record(z.string(), z.string()).optional(),
   /**
    * 每个会话已经收到过的提示词段落指纹（键同 sessions，见 shared/prompt/delta.ts）：续接时只发新的和变了的段落。
-   * 会话换了、压缩过就作废（runner 在压缩时删掉）
+   * 会话换了、压缩过就作废（runner 在压缩时删掉）。
+   * system：系统提示词定死在第一轮的 CLI（Codex），会话里现在是哪一版规则，续接时只补变了的段落
+   * （shared/prompt/system-sections.ts）；以前的版本不认识它，读到会丢掉，只是换回来后第一轮当成没记过
    */
   promptSent: z
     .record(
       z.string(),
-      z.object({ session: z.string(), hashes: z.record(z.string(), z.string()), turns: z.number().default(0) }),
+      z.object({
+        session: z.string(),
+        hashes: z.record(z.string(), z.string()),
+        turns: z.number().default(0),
+        system: z
+          .object({
+            session: z.string(),
+            now: z.record(z.string(), z.string()),
+            first: z.record(z.string(), z.string()).optional(),
+          })
+          .optional(),
+      }),
     )
     .optional(),
   /** 对话的会话是哪个 CLI 的：对话中途换了 CLI 时，下一轮开新会话，把之前的对话带过去 */

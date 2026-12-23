@@ -2,19 +2,16 @@
 // resolveTarget 定下这次用哪个角色、哪个 CLI、哪个模型和目录（不能跑就给出原因），
 // prepareLaunch 拼角色设定、这一轮的输入和启动参数，并把启动命令记到任务 / 节点上。
 // 这两步只读任务和设置、不碰 RunState，失败也不会留下半截状态。
-import { searchSpecPrompt } from '../../shared/search-spec/index.ts'
-import { searchExcludeOf } from '../../shared/search-exclude.ts'
 import { stat } from 'node:fs/promises'
 import { aliasAgent } from '../../shared/schema.ts'
 import { getCli } from '../../shared/clis.ts'
 import { knownVersion } from '../detect.ts'
 import { agentRun, cliSettings, defaultCli } from '../../shared/settings.ts'
 import { withTaskModel } from '../../shared/tasks/run.ts'
-import { composeRole, nodeAgentRun, roleSkillNames } from '../../shared/agents/role.ts'
+import { nodeAgentRun, roleSkillNames } from '../../shared/agents/role.ts'
 import { fillSkills } from '../../shared/expose.ts'
-import { RETIRED_SKILLS, withSkillDir } from '../../shared/skill-guide.ts'
+import { RETIRED_SKILLS } from '../../shared/skill-guide.ts'
 import { turnRole } from '../../shared/conv-mode.ts'
-import { promptUserNameRules } from '../../shared/prompt-lang.ts'
 import type { AgentCall } from '../../shared/engine/host.ts'
 import { t } from '../../shared/i18n.ts'
 import { readHooks } from '../hooks/store.ts'
@@ -39,14 +36,13 @@ import { anySignal, yieldApiSlot } from './api-gate.ts'
 import { backgroundGrant } from '../grants/background.ts'
 import { dispatchedReview, grantMode } from '../grants/mode.ts'
 import { makeAlert } from '../../shared/alerts.ts'
-import { placeableSkillNames, prepareRunSkills, type RunSkills } from '../skills/run-skills.ts'
+import { NO_SKILLS, placeableSkillNames, prepareRunSkills, type RunSkills } from '../skills/run-skills.ts'
 import { skillsNamedIn } from '../../shared/skills/activation.ts'
 import { projectMcpForRun } from '../mcp-library/run.ts'
 import { pluginMcpForRun } from '../plugins/declared-mcp.ts'
 import type { createFileEvents } from './file-events.ts'
-import { globalDocFor } from '../deploy.ts'
-import { isMounted } from '../mounts/index.ts'
-import { IN_PANEL_NOTE } from '../../shared/mounts/block.ts'
+import { systemRules, trackSystem, turnSkillsNote } from './system-rules.ts'
+import { watchRules } from './rules-watch.ts'
 
 /** 定下这次调用的角色、CLI、目录和模型；不能跑时给出写给用户的原因 */
 export async function resolveTarget(ctx: RealContext, call: AgentCall) {
@@ -110,35 +106,34 @@ export async function prepareLaunch(
   // 会话栏「环境 → 技能」：这一轮带的（对话自己的会话；子任务的不记在角色那一条上）
   const skillUse = step ? undefined : agentUsage(task, call.agentId, model, windowFor(model))
   noteSkillUsage(skillUse, { carried: skills.names })
-  const role = [
-    withSkillDir(
-      composeRole(agent, ctx.agents, call.params ?? (step ? {} : task.params), task.skillSlots).trim(),
-      skills.dir,
-    ),
-    skills.note,
-  ]
-    .filter(Boolean)
-    .join('\n\n')
-  // 回复语言规则不在这里拼：invokeCli 统一放进系统提示词（见 prompt-lang-inject.ts）。
-  // 设置里的「称呼」也跟角色设定一起走：没有系统提示词参数的 CLI 改了称呼时角色段的哈希变了，会补发一次
   const taskDir = await taskFiles(task.id) // 对话目录：截图和临时文件放这里，规则进系统提示词（见 task-files.ts）
-  // 搜索规范跟角色设定一起在对话开始时交给 Agent（像 AGENTS.md 一样，用户 2026-11-27）：守卫按同一份规范退回不合规范的搜索，
-  // 守卫没开的对话（全能、设置里关掉）只说规范，不说会被退回
+  // 搜索守卫没开的对话（全能、设置里关掉）只说规范，不说会被退回
   const enforced = await searchGuardOn({ task, agent, project: ctx.project, call, def })
-  const searchSpec = searchSpecPrompt({ excludes: searchExcludeOf(ctx.project), git: ctx.isGit, enforced })
-  const instructions = [
-    // 设置 →「部署」的全局说明：默认不写进 CLI 的目录，每次启动随系统提示词带上（放最前，各角色共用的前缀能命中缓存）
-    await globalDocFor(cliId),
-    // 用户把面板挂到了这个 Agent 上（ADR 0108）：它的全局说明里有一段指到面板目录的指引，那是给面板外用的，这里叫它跳过
-    (await isMounted(cliId)) ? IN_PANEL_NOTE : '',
-    role,
-    promptUserNameRules(settings.userName),
-    // 没有系统提示词参数的 CLI 不放进角色段：接在新会话任务描述的后面（compose-input.ts），角色段只放角色
-    def.systemPromptFlag ? searchSpec : '',
-    def.systemPromptFlag ? taskDir.rule : '',
-  ]
-    .filter(Boolean)
-    .join('\n\n')
+  // 系统提示词由哪几段拼成见 system-rules.ts；回复语言规则由 invokeCli 统一补（prompt-lang-inject.ts）
+  const source = { def, task, call }
+  const { sections, searchSpec, instructions } = await systemRules({
+    ...source,
+    agent,
+    agents: ctx.agents,
+    settings,
+    skills,
+    project: ctx.project,
+    git: ctx.isGit,
+    enforced,
+    dirRule: taskDir.rule,
+  })
+  // 系统提示词定死在第一轮的 CLI（Codex）：续接时补变了的段落，记下会话里现在是哪一版
+  const system = trackSystem({ task, sessionKey: call.sessionKey, def, sections, resume, fork: !!fork })
+  // 保活的进程等下一句时，看这些规则还是不是现在的
+  const rules = watchRules({
+    active: chat && !op,
+    task,
+    roleId: found.id,
+    source,
+    settings,
+    skills,
+    agents: ctx.latestAgents ?? (async () => ctx.agents),
+  })
   // 这一轮交给 CLI 的输入（补充、/命令、带过去的对话、编排说明、教训、角色设定）在 compose-input.ts 里拼
   const composed = await composeInput({
     ctx,
@@ -154,6 +149,8 @@ export async function prepareLaunch(
     searchSpec,
     taskDir,
     found,
+    system,
+    skillsNote: turnSkillsNote({ skills, call, resume: !!resume, said: ctx.prompt }),
     onSkillPushed: (name) => noteSkillUsage(skillUse, { pushed: [name] }),
   })
   // 启动参数和环境变量（自动压缩、上下文上限、放行的目录这些）在 launch-options.ts
@@ -204,7 +201,7 @@ export async function prepareLaunch(
       return backgroundGrant(ask, { command, step, agentId: call.agentId, mode, wait })
     }
 
-  return { instructions, input: composed.input, orch: composed.orch, pct, build, env, owner, mode }
+  return { instructions, input: composed.input, orch: composed.orch, pct, build, env, owner, mode, system, rules }
 }
 
 /**
@@ -217,7 +214,7 @@ async function launchSkills(
   want: { roleSkills: string[]; always: string[]; named: string[] },
   step: string,
   agentId: string,
-): Promise<RunSkills> {
+): Promise<RunSkills & { failed?: string }> {
   try {
     return await prepareRunSkills({
       def,
@@ -233,7 +230,7 @@ async function launchSkills(
     ctx.changed(true)
     // 也告诉 Agent：不然它以为技能都在，照着技能目录去找、找不到才发现（复盘 P1-5 子任务 h2）
     const note = `【面板】这一轮要带的技能没能准备好（${(err as Error).message}），技能目录里可能没有它们；要用到技能里的做法时先告诉用户，不要自己猜。`
-    return { names: [], args: [], note, dir: '' }
+    return { ...NO_SKILLS, failed: note }
   }
 }
 

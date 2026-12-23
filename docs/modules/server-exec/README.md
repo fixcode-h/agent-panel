@@ -9,7 +9,7 @@
 
 ## 职责
 
-- 调用 CLI：按 `shared/clis` 里的定义拼参数、传任务、续接会话、选模型和思考强度（`server/exec/invoke.ts`、`server/exec/runner.ts`）。Agent 的回复语言规则也在这里交给 CLI：有系统提示词参数的（Claude Code、Codex、Pi）跟角色说明一起放进系统提示词，Command Code 用 `server/exec/prompt-lang-mod.ts` 生成的 `--mod` 追加，其余写在任务描述里并在末尾再提醒一次；细节见 [cli-config.md](../../cli-config.md) 的「回复语言」。「提到文件写完整路径」的规则（`shared/prompt/paths.ts`，用户 2026-11-06 定的：回复里只写文件名时面板拼到项目根下打不开，面板不替 Agent 拼路径或按文件名查找）跟对话目录的规则（`server/task-files.ts`）一起进系统提示词或新会话第一轮，每轮末尾的语言提醒后面再提醒一句。
+- 调用 CLI：按 `shared/clis` 里的定义拼参数、传任务、续接会话、选模型和思考强度（`server/exec/invoke.ts`、`server/exec/runner.ts`）。Agent 的回复语言规则也在这里交给 CLI：有系统提示词参数的（Claude Code、Codex、Pi）跟角色说明一起放进系统提示词，Command Code 用 `server/exec/prompt-lang-mod.ts` 生成的 `--mod` 追加，其余写在任务描述里并在末尾再提醒一次；细节见 [cli-config.md](../../cli-config.md) 的「回复语言」。改了角色、全局说明这类规则，旧对话下一轮就按新的做、没改就逐字节不变，各 CLI 怎么做到见 [ADR 0015](../../adr/0015-builtin-roles-follow-definition.md) 决策 3。「提到文件写完整路径」的规则（`shared/prompt/paths.ts`，用户 2026-11-06 定的：回复里只写文件名时面板拼到项目根下打不开，面板不替 Agent 拼路径或按文件名查找）跟对话目录的规则（`server/task-files.ts`）一起进系统提示词或新会话第一轮，每轮末尾的语言提醒后面再提醒一句。
 - 进程管理：启动、结束整个进程树（Windows 用 `taskkill /T /F`）、超时和孤儿进程回收、进程占用统计（`server/exec/process.ts`、`server/exec/orphans.ts`、`server/exec/proc-stats.ts`）。不是 CLI 对话的外部进程（UE 编译、Lua 编译……）走 `server/exec/tracked.ts` 的 `spawnTracked` / `stopTree`（开放给插件，ADR 0076）：一样进孤儿登记，按登记时的 `tag` 认进程。
 - 找本机命令：`server/exec/find-command.ts` 的 `findCommand`（开放给插件）。面板进程的 PATH 常和用户终端不同（托盘启动、装完没重启、npm 全局目录不在 PATH），依次找 PATH → Windows 注册表新 PATH → npm 全局目录 → 常见安装目录；`exclude` 跳过插件自己的同名拦截垫片。插件要调本机工具时先用它找，不要只按 PATH 起进程。
 - 进程登记按面板实例分账：每个实例一份 `cli-pids/<面板 pid>.json`，实例退出（`killAllProcesses` → `clearTrackedClis`）只删自己那份，启动清理（`cleanStaleCliProcesses`）只收「那份文件的面板 pid 已经不在了」的登记，不碰另一个还活着的实例正在用的 CLI。以前所有实例共用一份 `cli-pids.json`、退出时清空整份，一个测试面板退出就把正常在用的面板的登记全清了；那份文件又是读-改-写，两个实例同时登记会互相覆盖，丢掉的条目在面板被强杀后再也没有线索回收。判断「那个面板还活着」除了 pid 在，还要求命令行像面板服务（`looksLikePanelServer`）：pid 被无关进程复用时按遗留清理，不会永久跳过。
@@ -72,24 +72,26 @@
 
 `server/exec/real-turn.ts` 的 `runRealTurn` 是一轮真实执行的入口（把宿主能力交给 `shared/engine/index.ts`），调用 Agent 时经 `runner.ts` 的 `gatedRunAgent` 启动 CLI。`runner.ts` 只留一次 CLI 调用本身（`runAgent`：拼参数、收事件、写消息、保活等下一句），周边按功能拆在：
 
-| 文件                    | 内容                                                                                                                                                  |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `real-context.ts`       | `RealContext`：一轮执行的宿主上下文                                                                                                                   |
-| `steering.ts`           | 执行中的补充（插话、`read_user_notes`、留给下一个节点；带 `node` 时只插给流程图里点名的那个节点）、`deliverWait` 交消息给等下一句的进程、`cancelWait` |
-| `waiters.ts`            | 等下一句 / 等子任务的登记和摘除（每个等待只摘自己，见 `bugs/keepalive-double-wait.md`）                                                               |
-| `requests.ts`           | CLI 的提问和授权请求：自动作答、作废、回答后交回                                                                                                      |
-| `api-gate.ts`           | API 并发名额：拿名额、排队标记、等别人时让出再拿回                                                                                                    |
-| `retry-policy.ts`       | 断线续接、环境性卡住重试的次数和判定，`failureHints`                                                                                                  |
-| `speed-meter.ts`        | 实时输出速度                                                                                                                                          |
-| `search-exclude-env.ts` | 搜索排除写成 ripgrep 配置交给 CLI                                                                                                                     |
-| `handoff-file.ts`       | 交接内容存成文件                                                                                                                                      |
-| `run-state.ts`          | `RunState`：`runAgent` 一次调用里各阶段共享的可变状态（见下面「runAgent 的共享状态」）                                                                |
-| `run-setup.ts`          | 开跑前的准备：`resolveTarget` 定角色 / CLI / 目录 / 模型，`prepareLaunch` 拼输入和启动参数，`attachPlugins`                                           |
-| `run-events.ts`         | `createApply`：收 CLI 的流式事件，写消息、思考、用量、改动                                                                                            |
-| `run-steer.ts`          | `createSteering`：插话的登记、到点停下长命令、延迟取走的补充                                                                                          |
-| `run-wait.ts`           | `createWaiting`：保活等下一句（`waitUser`）和等子任务                                                                                                 |
-| `run-finish.ts`         | `afterProcess`：CLI 进程结束后的清理；`finishTurn`：空回合、用量提示、压缩和自动压缩                                                                  |
-| `run-recover.ts`        | `recoverFailure`：失败后的各种重跑（断线、上下文满、环境卡住、会话续不上），`RetryState` 跨重跑带着走                                                 |
+| 文件                    | 内容                                                                                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `real-context.ts`       | `RealContext`：一轮执行的宿主上下文                                                                                                                                    |
+| `steering.ts`           | 执行中的补充（插话、`read_user_notes`、留给下一个节点；带 `node` 时只插给流程图里点名的那个节点）、`deliverWait` 交消息给等下一句的进程、`cancelWait`                  |
+| `waiters.ts`            | 等下一句 / 等子任务的登记和摘除（每个等待只摘自己，见 `bugs/keepalive-double-wait.md`）                                                                                |
+| `requests.ts`           | CLI 的提问和授权请求：自动作答、作废、回答后交回                                                                                                                       |
+| `api-gate.ts`           | API 并发名额：拿名额、排队标记、等别人时让出再拿回                                                                                                                     |
+| `retry-policy.ts`       | 断线续接、环境性卡住重试的次数和判定，`failureHints`                                                                                                                   |
+| `speed-meter.ts`        | 实时输出速度                                                                                                                                                           |
+| `search-exclude-env.ts` | 搜索排除写成 ripgrep 配置交给 CLI                                                                                                                                      |
+| `handoff-file.ts`       | 交接内容存成文件                                                                                                                                                       |
+| `run-state.ts`          | `RunState`：`runAgent` 一次调用里各阶段共享的可变状态（见下面「runAgent 的共享状态」）                                                                                 |
+| `run-setup.ts`          | 开跑前的准备：`resolveTarget` 定角色 / CLI / 目录 / 模型，`prepareLaunch` 拼输入和启动参数，`attachPlugins`                                                            |
+| `system-rules.ts`       | 系统提示词由哪几段拼成、每段的指纹；`turnSkillsNote` 是只跟这一轮有关、进消息的技能说明；`trackSystem` 给系统提示词定死在第一轮的 CLI 补变了的段落、记下会话里是哪一版 |
+| `rules-watch.ts`        | 等下一句的进程交消息前按现在的角色、全局说明、称呼重拼一遍比一比，变了或点名了没带的技能就让它退出、按续接重开                                                         |
+| `run-events.ts`         | `createApply`：收 CLI 的流式事件，写消息、思考、用量、改动                                                                                                             |
+| `run-steer.ts`          | `createSteering`：插话的登记、到点停下长命令、延迟取走的补充                                                                                                           |
+| `run-wait.ts`           | `createWaiting`：保活等下一句（`waitUser`）和等子任务                                                                                                                  |
+| `run-finish.ts`         | `afterProcess`：CLI 进程结束后的清理；`finishTurn`：空回合、用量提示、压缩和自动压缩                                                                                   |
+| `run-recover.ts`        | `recoverFailure`：失败后的各种重跑（断线、上下文满、环境卡住、会话续不上），`RetryState` 跨重跑带着走                                                                  |
 
 ## 依赖
 

@@ -19,6 +19,7 @@ const { adoptLibrary, deleteLibrary, listLibrary, readLibrary, writeLibrary } = 
 const { readOutsideLedger } = await import('../cli/outside.ts')
 const { ALL_AGENTS } = await import('../../shared/commands.ts')
 const { getCli } = await import('../../shared/clis.ts')
+const { namedSkillsNote } = await import('../../shared/skills/activation.ts')
 
 const skillMd = (name: string, desc: string) => `---\nname: ${name}\ndescription: ${desc}\n---\n正文\n`
 
@@ -206,7 +207,12 @@ test('插件带的技能不再每轮带上：只进技能目录（由面板推�
     named: ['archify'],
   })
   assert.ok(n.names.includes('archify'))
-  assert.match(n.note, /用户点名的技能 `archify`/)
+  assert.deepEqual(
+    n.named.map((x) => x.name),
+    ['archify'],
+  )
+  assert.ok(existsSync(path.join(n.named[0].dir, 'archify/SKILL.md')))
+  assert.match(namedSkillsNote(n.named), /用户点名的技能 `archify`（`.*\/archify\/SKILL\.md`）/)
 
   // 「/」菜单里也有它，由面板展开
   const cmds = await pluginSkillCommands()
@@ -221,4 +227,44 @@ test('插件带的技能不再每轮带上：只进技能目录（由面板推�
   // 关掉插件：就不算了
   setEnabledPlugins({ archify: { enabled: false }, ue: { enabled: true } } as never)
   assert.deepEqual(await pluginSkillsFor({ capabilities: {} }), [])
+})
+
+test('点名技能不动系统提示词用到的内容：目录、说明和没点名时一样，点名的另放一个目录', async () => {
+  const want = { projectId: 'p4', opened: [], roleSkills: ['grilling'], always: ['coding-standards'] }
+  assert.ok(getCli('pi')!.runSkills?.inSystemPrompt, 'Pi 1.11.0 实测')
+  for (const id of ['claude', 'codex', 'pi', 'commandcode']) {
+    const def = getCli(id)!
+    const plain = await prepareRunSkills({ def, ...want })
+    const named = await prepareRunSkills({ def, ...want, named: ['brainstorming'] })
+    // 角色设定里写着技能目录、系统提示词里带着 note：用户这句话点了谁都不能让它们变（变一次缓存就整段重算）
+    assert.equal(named.dir, plain.dir, id)
+    assert.equal(named.note, plain.note, id)
+    assert.equal(named.noteOf, plain.noteOf, id)
+    assert.deepEqual(plain.named, [], id)
+    assert.ok(named.names.includes('brainstorming'), id)
+    const [p] = named.named
+    assert.notEqual(p.dir, named.dir, id)
+    assert.ok(existsSync(path.join(p.dir, 'brainstorming/SKILL.md')), id)
+    // Pi 把收到的技能列进自己的系统提示词：点名的不交给它，只在消息里写路径
+    if (def.runSkills?.inSystemPrompt) {
+      assert.deepEqual(named.args, plain.args, id)
+      continue
+    }
+    // 其余的两个目录都交给 CLI：参数各来一遍，走协议的数组里两项
+    if (def.runSkills?.rpc) {
+      const { params } = named.rpc as { params: { extraRoots: string[] } }
+      assert.deepEqual(
+        params.extraRoots.map((x) => x.replaceAll('\\', '/')),
+        [named.dir, p.dir],
+        id,
+      )
+    } else {
+      assert.deepEqual(named.args.slice(0, plain.args.length), plain.args, id)
+      assert.equal(named.args.length, plain.args.length * 2, id)
+      assert.equal(named.args[plain.args.length], plain.args[0], id)
+    }
+  }
+  // 点名的已经在带的技能里（用户自己的全局技能）：不另放，说明指到原来的目录
+  const mine = await prepareRunSkills({ def: getCli('claude')!, ...want, always: [], named: ['grilling'] })
+  assert.deepEqual(mine.named, [], '角色自带的：角色设定里已经写了在哪')
 })

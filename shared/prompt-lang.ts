@@ -101,8 +101,8 @@ export const VERDICT_LINE = {
 /**
  * 「怎么称呼用户」一节：设置里填了「称呼」才有，跟角色设定一起放（系统提示词或会话第一轮的角色段）。
  * 以前称呼只用在界面标签上（提问卡片「需要X回答」），Agent 不知道，回复和提问里仍写「你」「用户」（用户报的问题）。
- * 和语言规则一样每次拼提示词时现算：改了称呼，系统提示词下一轮就是新的；没有系统提示词参数的 CLI
- * 靠角色段的哈希变化补发（server/exec/runner.ts 的 roleStale）
+ * 和语言规则一样每次拼提示词时现算：改了称呼，系统提示词下一轮就是新的（Codex 由 server/exec/system-rules.ts 补发这一段）；
+ * 没有系统提示词参数的 CLI 靠角色段的哈希变化补发（server/exec/compose-input.ts 的 roleStale）
  */
 export function promptUserNameRules(name: string | undefined, lang: Lang = getLang()): string {
   const n = name?.trim()
