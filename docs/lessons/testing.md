@@ -38,7 +38,7 @@ e2e 和假 CLI 在 [e2e.md](./e2e.md)，界面检查在 [ui-check.md](./ui-check
 
 ## 测试数量和耗时要可见，涨了写清原因
 
-- 规则：看两处——`test:unit` 的分批汇总（计时批 / 并发批各自条数和耗时）、`ui-timings.json`（界面检查分片耗时的快照，不提交）；涨了写一句原因。机器防护是 `rules-check.mjs` 第 14 条（分片要被 `SHARD_FILE` 收录、截图前缀认得出来，见 [ui-check.md](./ui-check.md)）和第 4b 条（文本文件不许含裸 NUL，否则 grep 跳过整份文件）——两条管的事不同，别混说。
+- 规则：看两处——`test:unit` 的分批汇总（计时批 / 并发批各自条数和耗时）、`ui-timings.json`（界面检查分片耗时的快照，不提交）；涨了写一句原因。机器防护是 `rules-check.mjs` 第 14 条（分片要被 `SHARD_FILE` 收录、截图前缀认得出来，见 [ui-check.md](./ui-check.md)）、第 14c 条（分片都登记进 `covers.mjs`）和第 4b 条（文本文件不许含裸 NUL，否则 grep 跳过整份文件）——几条管的事不同，别混说。
 - 起因：分片文件、`covers.mjs` 登记和文档三处曾经对不上（2d7daabe、af32cff0）。
 - 防线：`npm run lint`。
 

@@ -22,7 +22,6 @@ import { lastFailedShards, retryShards, saveShardResults } from './lib/shard-ret
 import { writeFlakyReport } from './lib/flaky-report.mjs'
 import { concurrencyLine, suggestConcurrency } from './lib/concurrency.mjs'
 import { cleanTestEnv, cleanedLine } from './lib/test-env.mjs'
-import { UI_SHARD_COVERS } from './ui/covers.mjs'
 import { fileURLToPath } from 'node:url'
 import { buildFrontend } from './lib/real-site.mjs'
 
@@ -103,23 +102,6 @@ const readTiming = (file) => {
   } catch {
     return null
   }
-}
-
-/**
- * scripts/ui/covers.mjs 登记的分片要和真实分片文件对上：
- * 新加一片忘了登记，改了它断言的源码时 changed-tests 映射不到，会被当成「没覆盖」而漏跑；
- * 改名后旧登记残留，它以为那一页还有检查。
- * 只提示不失败：加片和补映射可以分两次提交，别为了让检查通过先凑一行假映射。
- */
-const registered = new Set(Object.keys(UI_SHARD_COVERS))
-const unregistered = allShards.map((f) => f.replace(/\.mjs$/, '')).filter((name) => !registered.has(name))
-const stale = [...registered].filter((name) => !allShards.includes(`${name}.mjs`))
-if (unregistered.length || stale.length) {
-  console.log('提示：界面检查分片和 scripts/ui/covers.mjs 的登记对不上（不影响本次结果）')
-  if (unregistered.length)
-    console.log(`  没登记：${unregistered.join('、')}（改到它们的源码时映射不出来，会漏跑这一片）`)
-  if (stale.length) console.log(`  登记了但已经没有这个文件：${stale.join('、')}`)
-  console.log('')
 }
 
 console.log(`界面检查：${shards.length} 个分片，最多同时跑 ${limit} 个`)

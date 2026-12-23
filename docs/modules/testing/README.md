@@ -51,7 +51,7 @@ e2e 分片只按目录归属（`scripts/e2e/` 下被总入口收集的 `NN-*.mjs
 ## 分片结构
 
 - 端到端：`scripts/e2e/01-settings.mjs` 到 `scripts/e2e/14-accounts.mjs`（当前 13 个分片，编号 01–08、10–14，没有 09）；总入口按 `^\d+-.*\.mjs$` 收集，可传前缀只跑部分（`npm run test:e2e -- 03 07`）。
-- 界面检查：`scripts/ui/01-composer.mjs` 到 `10-toast`（12 个分片，任务页拆成 `02` / `02b` / `02c` / `02d`）；分片覆盖的源码前缀登记在 `scripts/ui/covers.mjs`。两层校验不同：分片文件能否被 `scripts/ui-check.mjs` 的 `SHARD_FILE` 收录、截图前缀能否认得出是**硬门禁**（`scripts/rules-check.mjs` 第 14 条，对不上 `npm run lint` 失败）；`covers.mjs` 的登记对不上只打一句提示、不影响本次结果（有意保留，允许加片和补映射分两次提交，代价是改到对应源码时增量选择映射不出来）。
+- 界面检查：`scripts/ui/` 下以数字开头的分片（任务页按主题拆成 `02`、`02b`、`02c`……）；分片覆盖的源码前缀登记在 `scripts/ui/covers.mjs`。两样都是**硬门禁**，对不上 `npm run lint` 失败：分片文件要能被 `scripts/ui-check.mjs` 的 `SHARD_FILE` 收录、截图前缀认得出（`scripts/rules-check.mjs` 第 14 条）；每个分片都要登记在 `covers.mjs`，登记的分片和源码都要还在（第 14c 条，2026-12-23 起；以前只在跑界面检查时打一句提示，攒到五片没登记，改到它们的源码时增量选择映射不出来）。
 - 两者都是「一个分片一个进程」：自己的服务、浏览器、临时数据目录，分片之间不能有依赖。
 
 ## 怎么跑
@@ -79,7 +79,7 @@ e2e 分片只按目录归属（`scripts/e2e/` 下被总入口收集的 `NN-*.mjs
 3. **写验证命令**：新用例所属的入口（单测 / e2e / 界面）就是它的验证命令；界面检查每次自己构建前端。
 4. **断言不依赖语言**：用 `t()` 或语言无关标识，不写死中文（教训 `lmvq64pdbulcy`）。
 5. **加了就写理由**：净新增用例时提交说明写「测试预算:」一句话（覆盖了什么、为什么现有用例覆盖不到）；能合进已有用例的先合；不能因为「跑得慢」删测试。
-6. **加 e2e 分片**：场景放 `scripts/e2e/` 下的 NN-主题.mjs，调 `runShard()`；临时目录、端口、服务、看门狗都在 `harness.mjs` 的 `setupBase()` 里，别在分片里自己起服务或写死端口。加界面分片还要登记 `scripts/ui/covers.mjs`。
+6. **加 e2e 分片**：场景放 `scripts/e2e/` 下的 NN-主题.mjs，调 `runShard()`；临时目录、端口、服务、看门狗都在 `harness.mjs` 的 `setupBase()` 里，别在分片里自己起服务或写死端口。加界面分片还要登记 `scripts/ui/covers.mjs`（没登记 `npm run lint` 会失败）。
 
 ## 回放录像
 
