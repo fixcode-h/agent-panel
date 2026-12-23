@@ -6,7 +6,7 @@ import { FRP_VERSION } from '../../../shared/tools/frp/config.ts'
 import type { FrpJob, FrpOverview, FrpStep, FrpcState, FrpsStatus } from '../../../shared/tools/frp/schema.ts'
 import { integrationState } from '../../integrations.ts'
 import { log } from '../../log.ts'
-import { signalPages } from '../../page-events.ts'
+import { overviewPusher } from '../overview-push.ts'
 import { BIN_DIR, packageList } from './packages.ts'
 import { configNotice, loadConfig, secretFlags } from './store.ts'
 
@@ -38,12 +38,18 @@ export const setFrpsStatus = (v: FrpsStatus | null) => {
 const CLI_TTL = 60_000
 // 模块状态：缓存，丢了重查；推送很频繁（进度每 400 毫秒），不能每次都起 aliyun 进程查登录
 let aliyunCli: { at: number; v: FrpOverview['aliyunCli'] } | undefined
+// 模块状态：会话，正在查的那一次；查一次要好几秒，打开页面和推送撞在一起时共用它，不各起一遍进程
+let aliyunAsk: Promise<FrpOverview['aliyunCli']> | undefined
 export async function aliyunCliState(): Promise<FrpOverview['aliyunCli']> {
   if (aliyunCli && Date.now() - aliyunCli.at < CLI_TTL) return aliyunCli.v
-  const s = await integrationState('aliyun').catch(() => undefined)
-  const v = { installed: !!s?.installed, authed: !!s?.authed, account: s?.account ?? '' }
-  aliyunCli = { at: Date.now(), v }
-  return v
+  return (aliyunAsk ??= integrationState('aliyun')
+    .catch(() => undefined)
+    .then((s) => {
+      const v = { installed: !!s?.installed, authed: !!s?.authed, account: s?.account ?? '' }
+      aliyunCli = { at: Date.now(), v }
+      aliyunAsk = undefined
+      return v
+    }))
 }
 /** 页面打开时重查一次（刚在账号授权里登录完回来） */
 export const refreshAliyunCli = () => {
@@ -51,11 +57,14 @@ export const refreshAliyunCli = () => {
 }
 
 export async function overview(): Promise<FrpOverview> {
+  // 查阿里云登录可能要好几秒，先等它；后面取 frpc、作业的状态时不再等，给出去的才是现在的
+  const cli = await aliyunCliState()
+  const secrets = await secretFlags()
   const config = await loadConfig()
   return {
     config,
     configNotice: configNotice(),
-    secrets: await secretFlags(),
+    secrets,
     version: FRP_VERSION,
     packages: packageList(config.deployed.arch || 'x86_64'),
     binDir: BIN_DIR,
@@ -63,29 +72,18 @@ export async function overview(): Promise<FrpOverview> {
     mappingStates: frpc.mappings,
     job,
     windows: process.platform === 'win32',
-    aliyunCli: await aliyunCliState(),
+    aliyunCli: cli,
     frps: frpsLast,
   }
 }
 
-// 模块状态：会话，节流推送的定时器
-let pushTimer: NodeJS.Timeout | undefined
 /** 推给打开着的页面：状态变化马上推，进度这类高频的按 400 毫秒合并 */
-export function push(now = true) {
-  const send = () => void overview().then((o) => signalPages({ type: 'frp', overview: o }))
-  if (now) {
-    if (pushTimer) clearTimeout(pushTimer)
-    pushTimer = undefined
-    send()
-    return
-  }
-  if (pushTimer) return
-  pushTimer = setTimeout(() => {
-    pushTimer = undefined
-    send()
-  }, 400)
-  pushTimer.unref?.()
-}
+export const push = overviewPusher({
+  scope: 'frp',
+  make: async () => ({ type: 'frp', overview: await overview() }),
+  soonMs: 0,
+  slowMs: 400,
+})
 
 /**
  * 跑一个作业：已经有在跑的就报错（部署和同步不能同时改服务器）。马上返回，出错写在作业上（页面显示），不抛给调用方。

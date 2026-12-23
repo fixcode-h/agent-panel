@@ -7,8 +7,8 @@ import { t } from '../../../shared/i18n.ts'
 import { inNight } from '../../../shared/tools/baidu-pan/night.ts'
 import { PanCliError, readLogin, readQuota, readWhoami } from '../../../shared/tools/baidu-pan/output.ts'
 import type { PanAccount, PanOverview } from '../../../shared/tools/baidu-pan/schema.ts'
-import { signalPages } from '../../page-events.ts'
 import { defaultDownloadDir } from '../gh-download.ts'
+import { overviewPusher } from '../overview-push.ts'
 import { bdpan, cliState, runBdpan } from './cli.ts'
 import { configNotice, panState } from './store.ts'
 
@@ -26,9 +26,11 @@ export function setAccount(patch: Partial<PanAccount>) {
 }
 
 export async function overview(freshCli = false): Promise<PanOverview> {
+  // 查命令行要起进程，先等它；后面取账号、任务时不再等
+  const cli = await cliState(freshCli)
   const s = await panState()
   return {
-    cli: await cliState(freshCli),
+    cli,
     account,
     jobs: [...s.jobs].sort((a, b) => b.createdAt - a.createdAt),
     settings: s.settings,
@@ -38,23 +40,13 @@ export async function overview(freshCli = false): Promise<PanOverview> {
   }
 }
 
-let pushTimer: NodeJS.Timeout | undefined // 模块状态：会话，节流推送的定时器
 /** 推给打开着的页面：状态变化马上推，下载进度按 500 毫秒合并 */
-export function push(now = true) {
-  const send = () => void overview().then((o) => signalPages({ type: 'baidu-pan', overview: o }))
-  if (now) {
-    if (pushTimer) clearTimeout(pushTimer)
-    pushTimer = undefined
-    send()
-    return
-  }
-  if (pushTimer) return
-  pushTimer = setTimeout(() => {
-    pushTimer = undefined
-    send()
-  }, 500)
-  pushTimer.unref?.()
-}
+export const push = overviewPusher({
+  scope: 'baidu-pan',
+  make: async () => ({ type: 'baidu-pan', overview: await overview() }),
+  soonMs: 0,
+  slowMs: 500,
+})
 
 /** 查登录着谁、什么会员、容量。查容量失败不影响登录状态 */
 export async function checkAccount(force = false) {
