@@ -30,6 +30,8 @@ import {
 } from 'lucide-react'
 import type { CliDefinition } from '@shared/clis'
 import { t } from '@shared/i18n'
+import { usesHostModule } from '@shared/plugins/host-modules-check'
+import type { PluginManifest } from '@shared/plugins/types'
 import * as pp from '@/plugins/PluginParamsNav'
 
 /** 设置弹窗左栏的一页（从 pages/SettingsPage.tsx 挪出：左栏、二级列表和搜索都按它走） */
@@ -42,6 +44,28 @@ export interface Section {
   group?: string
   /** 旧名或常用叫法（中文原文）：设置搜索按它也能命中这一页，改名后搜旧名不落空 */
   aliases?: string[]
+}
+
+/**
+ * 只有插件用得到的页（id → 它背后的开放模块）：有开着的插件声明要用其中任一个才列出来，没有就不占位置。
+ * 数据不动（风格库照旧在 styles.json），装上要用的插件就又看得到。以后有同类的页在这里加一行
+ */
+export const PLUGIN_ONLY: Record<string, string[]> = {
+  styles: [
+    'server/styles',
+    'shared/styles',
+    'shared/style-types',
+    'web/src/components/ui/style-picker',
+    'web/src/components/ui/style-thumb',
+  ],
+}
+/** 这一页现在要不要列出来 */
+export function sectionShown(
+  id: string,
+  plugins: { enabled: boolean; manifest: Pick<PluginManifest, 'hostModules'> }[],
+) {
+  const modules = PLUGIN_ONLY[id]
+  return !modules || plugins.some((r) => r.enabled && usesHostModule(r.manifest, modules))
 }
 
 // 左栏按分组列出，组内顺序就是这里的顺序。

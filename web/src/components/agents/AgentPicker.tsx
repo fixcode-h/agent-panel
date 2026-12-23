@@ -9,6 +9,8 @@ import { useAgentView } from '@/lib/agent-view'
 import { t } from '@shared/i18n'
 import { listableAgents } from '@shared/builtin/core'
 import { scopeOf, type RoleScope } from '@shared/conv-mode'
+import { unfolded } from '@shared/builtin/folded'
+import { FoldedNote } from '@/components/layout/FoldedGroup'
 
 /** 从已有 Agent 中选一个，按分类分组，可搜索；只列一类角色（ADR 0038：Agent 角色和 Chat 角色各自只在对应模式用） */
 export function AgentPicker({
@@ -45,9 +47,11 @@ export function AgentPicker({
   const { modelOf } = useAgentView()
   const { agents, categories } = useData()
   const [q, setQ] = useState('')
-  const pool = listableAgents(agents).filter(
+  const all = listableAgents(agents).filter(
     (a) => scopeOf(a) === scope && !exclude.includes(a.id) && a.name.toLowerCase().includes(q.trim().toLowerCase()),
   )
+  // 收起的只在搜名字时列出来（shared/builtin/folded.ts）
+  const pool = q.trim() ? all : unfolded(all, selected)
   const groups = [
     ...categories.filter((c) => c.scope !== 'workflow').map((c) => ({ id: c.id, name: c.name })),
     { id: '', name: t('未分类') },
@@ -95,7 +99,8 @@ export function AgentPicker({
               ))}
             </div>
           ))}
-          {groups.length === 0 && (
+          <FoldedNote search hidden={all.length - pool.length} />
+          {groups.length === 0 && all.length === pool.length && (
             <p className="px-2.5 py-3 text-xs text-subtle">{t('没有可选的角色，先去角色页面创建')}</p>
           )}
         </div>

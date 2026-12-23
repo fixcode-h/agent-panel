@@ -5,7 +5,7 @@
  * 弱模型还会因此去翻目录找程序。执行仍走 custom_tool action=run 同一条路（server/custom-tools/agent.ts 的 runOne）。
  * 前后端共用：名字换算、清单、说明都在这里，提示词和面板的提醒按 callHint 写调用方式
  */
-import type { CustomTool, ToolEntry, ToolParam } from './schema.ts'
+import { usable, type CustomTool, type ToolEntry, type ToolParam } from './schema.ts'
 
 /** 工具名前缀：和面板自己的工具、插件的 ue_ / blender_ 不撞名 */
 export const DIRECT_PREFIX = 'tool_'
@@ -43,8 +43,8 @@ const NAME_MAX = 40
 
 /** 直接列出的那几个工具：能用的、名字放得下、按最近用过排（提示词清单同一份），最多 DIRECT_MAX 个 */
 export function directEntries(entries: ToolEntry[]): ToolEntry[] {
-  return entries
-    .filter((e) => e.tool && !e.shadowed && directName(e.tool.id).length <= NAME_MAX)
+  return usable(entries)
+    .filter((e) => directName(e.tool!.id).length <= NAME_MAX)
     .sort((a, b) => (b.last?.at ?? '').localeCompare(a.last?.at ?? ''))
     .slice(0, DIRECT_MAX)
 }

@@ -6,12 +6,17 @@ AI 助手在这个仓库里返工过的地方，整理成**下次改到同一块
 ## 怎么用
 
 ```bash
-node scripts/lessons.mjs                    # 按当前改动（git 未提交的文件）输出相关的教训
-node scripts/lessons.mjs shared/clis/pi.json server/models.ts   # 按要改的文件输出
-node scripts/lessons.mjs --list             # 只列每条的标题，几百个字
+node scripts/lessons.mjs                    # 按当前改动（git 未提交的文件）列出相关的教训
+node scripts/lessons.mjs shared/clis/pi.json server/models.ts   # 按要改的文件列
+node scripts/lessons.mjs data#3 ui#12       # 看这几条的全文（编号是上面列出来的）
+node scripts/lessons.mjs --full <文件...>    # 命中的全部给全文，很长
+node scripts/lessons.mjs --list             # 所有分片，只列标题
 ```
 
-- **动手前**：想好要改哪些文件，先跑第二条；拿不准就 `--list` 扫一眼标题，点名读相关的那个分片。
+默认一条一行：编号、标题、规则的第一句；一次命中超过 60 条时只列标题。以前直接吐全文，教训只增不减，
+查 `server/tasks/store.ts` 一次两万多字，还没动手就占掉一大块上下文（2026-12-23 改）。
+
+- **动手前**：想好要改哪些文件，先跑第二条，扫一遍；和这次改动沾边的按编号看全文（一次可以给几个）。
 - **提交前**：再跑一次第一条，对照自己的改动看有没有踩中。
 - 不用整目录通读。分片按 `paths` 命中，没命中的分片和你这次的改动无关。
 
@@ -37,6 +42,7 @@ node scripts/lessons.mjs --list             # 只列每条的标题，几百个�
 
 - 写成**通用规则**，具体事件只作起因。例：不写「Command Code 的强度要写进 commandcode.json」，
   写「CLI 才有的行为做成 CliSpec 字段，所有 CLI 按字段走」——下一个新 CLI 才用得上。
+- 默认只看得到标题和规则的第一句：标题写清该怎么做，规则的第一句就能照做，细节往后放。
 - 每条不超过 6 行；分片大小不设上限（用户 2026-11-19 定），但只和某个模块有关的条目仍放进 `paths` 更窄的分片。
 - 分片开头的 `paths` 写它管哪些文件（逗号分隔的 glob，`**` 跨目录）。新增分片时选「改这些文件的人一定要知道」的范围，别写 `**`。
 - 新的一条先找 `paths` 最窄、又能覆盖它的那个分片放；没有合适的就按功能模块新开一个，不往宽范围的分片里堆。

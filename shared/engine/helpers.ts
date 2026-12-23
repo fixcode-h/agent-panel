@@ -167,15 +167,24 @@ export async function reviewPart(host: EngineHost, step: TaskStep, spec: HelperS
     ? host.task.steps.filter((s) => s !== step && (s.session || s.id) === key && s.snapshot && reviewDone(s)).at(-1)
     : undefined
   const files = (spec.review?.files ?? []).map((f) => f.trim()).filter(Boolean)
-  const d = await host.reviewDiff(prev?.snapshot, files.length ? files : undefined).catch(() => null)
-  if (!d) return brief
+  // 复看只看增量：第一次点名和哪个分支比，之后也是和上一轮评审时比
+  const base = prev ? undefined : spec.review?.base
+  const d = await host.reviewDiff(prev?.snapshot, files.length ? files : undefined, base).catch(() => null)
+  if (!d)
+    return base
+      ? [brief, `## 要评审的改动\n面板取不出相对「${base}」的差异（没有这个分支，或不是 git 仓库）：自己用只读命令取。`]
+          .filter(Boolean)
+          .join('\n\n')
+      : brief
   step.snapshot = d.snapshot
   if (d.head) step.snapshotHead = d.head
   // P4 没有快照（snapshot 为空）：差异是 p4 diff，和工作区的 have 版本比
   const what = prev
     ? '上一轮评审之后的增量'
     : d.snapshot
-      ? '这次的全部改动（和任务开始时比）'
+      ? base
+        ? `相对「${base}」的改动（含还没提交的，不只派评审的对话改的）`
+        : '这次的全部改动（和任务开始时比）'
       : d.stat.startsWith('# 版本管理外')
         ? '这次改过的版本管理外的文件（和第一次改之前比）'
         : '这次改过的文件的改动（p4 diff，和工作区的 have 版本比）'

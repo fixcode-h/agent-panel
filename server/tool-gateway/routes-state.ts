@@ -6,7 +6,7 @@
 import { t } from '../../shared/i18n.ts'
 import type { CapabilityId } from '../../shared/capability-router/types.ts'
 import type { CapabilityView } from '../../shared/api-contract/tool-gateway.ts'
-import { usable } from '../../shared/custom-tools/text.ts'
+import { usable } from '../../shared/custom-tools/schema.ts'
 import { runsAfterEdit } from '../../shared/tool-gateway/verify/batch.ts'
 import { pluginFindSources } from '../plugins/find-sources.ts'
 import { routeServers } from '../capability-router/servers.ts'

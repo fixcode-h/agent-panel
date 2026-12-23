@@ -9,8 +9,26 @@ export const EN_CUSTOM_TOOLS: Record<string, string> = {
   '没有符合筛选的工具。': 'No tools match the filter.',
   '还没有项目工具。在对话里输入 /createtool <要做的事>，Agent 会读文档和脚本做成工具，存的时候选「项目」。':
     'No project tools yet. Type /createtool <task> in a conversation; the agent reads the docs and scripts and turns it into a tool. Choose "Project" when saving.',
-  '还没有全局工具。/createtool 做出来的工具存的时候选「全局」就会在这里。':
-    'No global tools yet. Tools made with /createtool show up here when you choose "Global" when saving.',
+  '还没有全局工具。点「新建工具」自己写一条命令；或者在对话里输入 /createtool <要做的事> 让 Agent 做，存的时候选「全局」。':
+    'No global tools yet. Click "New tool" to write a command yourself, or type /createtool <task> in a conversation, let the agent build it and choose "Global" when saving.',
+  新建工具: 'New tool',
+  '把常用的命令做成 Agent 能直接调的工具，所有项目的对话都能用。只给某个项目用的在它的「技能与 MCP」页里，跟着项目走。':
+    'Turn commands you use often into tools agents can call directly, in every project. Tools for a single project live on its "Skills & MCP" page and travel with the project.',
+  '会从项目的文档目录里删掉这个工具，提交后团队里的人也用不到它。':
+    "Removes this tool from the project's docs folder. Once you commit that, your team loses it too.",
+  '会从这台电脑上删掉这个工具和它的版本记录，没有回收站。只是暂时不用可以停用。':
+    'Removes this tool and its version history from this computer; there is no trash. To stop using it for now, turn it off instead.',
+  '已新建，从下一轮对话起 Agent 能用它': 'Created. Agents can use it from the next turn on',
+  '已停用，Agent 不会再用到它': 'Turned off. Agents will no longer use it',
+  在哪个项目里试: 'Try it in',
+  '没选项目：在面板自己的目录里真的执行，用到项目目录的命令会报错':
+    "No project selected: it really runs, in the panel's own folder. Commands that need the project folder will fail",
+  还没写中文名: 'Enter a display name',
+  'id 要写成小写字母、数字和 -，以字母开头，至少两个字':
+    'The id must be lowercase letters, digits and -, start with a letter and have at least two characters',
+  '已经有 id 为 {id} 的工具了，换一个': 'A tool with the id {id} already exists; choose another',
+  '还没写命令：在「运行和参数」里填': 'Enter the command under "Command & parameters"',
+  '没有这个工具：{id}': 'No such tool: {id}',
   读不进来: 'Unreadable',
   试运行: 'Try it',
   '复制到{where}': 'Copy to {where}',

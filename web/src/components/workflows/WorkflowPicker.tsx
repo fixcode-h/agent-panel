@@ -1,4 +1,6 @@
+import { unfolded } from '@shared/builtin/folded'
 import { subAgentIds } from '@shared/flow'
+import { FoldedNote } from '@/components/layout/FoldedGroup'
 import { Check, ChevronDown, Workflow as WorkflowIcon } from 'lucide-react'
 import { useData } from '@/lib/data'
 import { t } from '@shared/i18n'
@@ -18,6 +20,7 @@ export function WorkflowPicker({
   emptyLabel: string
 }) {
   const { workflows, agents, clis } = useData()
+  const listed = unfolded(workflows, value)
   const current = workflows.find((w) => w.id === value)
   const mainName = (id: string) => agents.find((a) => a.id === id)?.name ?? t('直接用 Agent')
   return (
@@ -33,7 +36,7 @@ export function WorkflowPicker({
             <span className="flex-1 text-muted">{emptyLabel}</span>
             {!value && <Check className="h-4 w-4 text-accent-text" />}
           </PopoverClose>
-          {workflows.map((w) => (
+          {listed.map((w) => (
             <PopoverClose key={w.id} className={menuItem} onClick={() => onChange(w.id)}>
               <span
                 title={isReady(workflowChecks(w, agents, clis, workflows)) ? t('就绪') : t('未就绪')}
@@ -51,6 +54,7 @@ export function WorkflowPicker({
               {w.id === value && <Check className="h-4 w-4 text-accent-text" />}
             </PopoverClose>
           ))}
+          <FoldedNote hidden={workflows.length - listed.length} />
           {workflows.length === 0 && (
             <p className="px-2.5 py-2 text-xs text-subtle">{t('还没有工作流，先去工作流页面创建')}</p>
           )}

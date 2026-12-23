@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import HOST_MODULES from './host-modules.json'
 import REMOVED_MODULES from './host-modules-removed.json'
-import { deprecatedModulesNote, hostModulesProblem, missingHostModules } from './host-modules-check.ts'
+import { deprecatedModulesNote, hostModulesProblem, missingHostModules, usesHostModule } from './host-modules-check.ts'
 
 const list = { web: ['web/src/lib/api'], server: ['server/log'], serverPackages: ['zod'] }
 
@@ -74,4 +74,12 @@ test('用到准备去掉的模块：只提醒，照常能装；没用到、没�
   const m = { hostModules: { web: ['web/src/components/chat/ConversationShell'], server: ['server/slash'] } }
   assert.match(deprecatedModulesNote(m), /ConversationShell、server\/slash/)
   assert.deepEqual(missingHostModules(m), [])
+})
+
+test('有没有声明要用某个模块：网页、服务端哪边写了都算；没写 hostModules 的不算', () => {
+  const styles = ['server/styles', 'web/src/components/ui/style-picker']
+  assert.equal(usesHostModule({ hostModules: { server: ['server/log', 'server/styles'] } }, styles), true)
+  assert.equal(usesHostModule({ hostModules: { web: ['web/src/components/ui/style-picker'] } }, styles), true)
+  assert.equal(usesHostModule({ hostModules: { web: ['web/src/lib/api'], server: ['zod'] } }, styles), false)
+  assert.equal(usesHostModule({}, styles), false)
 })

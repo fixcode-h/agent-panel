@@ -1,9 +1,15 @@
 import { t } from '@shared/i18n'
 import { PageFrame } from '@/components/library/parts'
 import { McpTools } from '@/components/library/mcp/McpTools'
+import { CustomToolsBlock } from '@/components/projects/caps/tools/CustomToolsBlock'
+import { useCustomTools } from '@/components/projects/caps/tools/use-custom-tools'
 
-/** 图标栏的「MCP 工具」页：列表和增删改在 McpTools（设置 →「MCP」→「你装的 MCP」也用它）。2026-12-10 曾并进设置只留跳转，12-11 用户要求放回图标栏整页 */
+/**
+ * 图标栏的「MCP 工具」页：列表和增删改在 McpTools（设置 →「MCP」→「你装的 MCP」也用它）。2026-12-10 曾并进设置只留跳转，12-11 用户要求放回图标栏整页。
+ * 下面接着列全局的自建工具（ADR 0082）：它们也经面板的 MCP 交给 Agent，和项目「技能与 MCP → 工具」是同一套组件
+ */
 export function McpPage() {
+  const ct = useCustomTools(undefined)
   return (
     <McpTools
       frame={(add, body) => (
@@ -15,6 +21,9 @@ export function McpPage() {
           actions={add}
         >
           {body}
+          <div className="mt-4 flex flex-col gap-3 border-t pt-6">
+            <CustomToolsBlock ct={ct} q="" inProject={false} />
+          </div>
         </PageFrame>
       )}
     />

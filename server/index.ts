@@ -46,7 +46,7 @@ import { cachedDocRoot } from './docs/root-cache.ts'
 import { initProjectData } from './project-data/index.ts'
 import { isPanelSource } from './panel/source.ts'
 import { detectClis } from './detect.ts'
-import { UPGRADE_FROM, runMigrations } from './migrations/index.ts'
+import { UPGRADE_FROM, hasUserData, runMigrations } from './migrations/index.ts'
 import { openBrowser, revealDir } from './open.ts'
 import { getLimits, isSharedSkill, listSkills } from './cli/extras.ts'
 import { autoResumeAfterRestart } from './restart-interrupted.ts'
@@ -97,6 +97,7 @@ import {
   seedProjectWorkflows,
   type BuiltinOps,
 } from '../shared/builtin/install.ts'
+import { foldingOps } from '../shared/builtin/folded.ts'
 import { loadSeededWorkflows, saveSeededWorkflows } from './builtin-seeded.ts'
 import { addAgentAliases, backupRemovedAgents, loadAgentAliases } from './agent-aliases.ts'
 import { analyzeProject } from './projects-analyze.ts'
@@ -140,6 +141,8 @@ process.on('exit', () => instanceLock.release())
 ensureDataDir()
 // 上次导入备份换到一半就退出了：先把原来的数据换回来，再迁移、读数据
 await recoverImports()
+/** 新装（数据目录里还没有设置、角色、项目、对话）：要在下面任何一处写数据之前看 */
+const freshInstall = !hasUserData(DATA_DIR)
 // 按数据版本号跑还没跑过的一次性迁移（改之前先备份，见 server/migrations/index.ts）
 {
   const m = await runMigrations()
@@ -242,7 +245,9 @@ async function ensureProjectWorkflows() {
   })
   await removeLegacyDefaultAgent()
   const before = await loadSeededWorkflows()
-  const seeded = await seedProjectWorkflows(await builtinState(), builtinOps, before)
+  // 新装时用得少的几个建出来就是收起的；已经在用的人列表不变
+  const ops = freshInstall ? foldingOps(builtinOps) : builtinOps
+  const seeded = await seedProjectWorkflows(await builtinState(), ops, before)
   if (seeded.seeded.join() !== before.join()) await saveSeededWorkflows(seeded.seeded)
   if (seeded.created.length) log.info('workflow', '已安装自带工作流', { list: seeded.created.map((w) => w.name) })
   if (seeded.updated.length) log.info('workflow', '已升级旧的内置工作流', { list: seeded.updated.map((w) => w.name) })
@@ -252,7 +257,7 @@ async function ensureProjectWorkflows() {
   await pruneMerged()
   await cleanupDisabledPlugins()
   // 已有「通用项目」时不会重新 build 工作流，协调 Agent / 任务 Agent 可能还没建出来
-  const projectAgents = await ensureProjectAgents(await builtinState(), builtinOps)
+  const projectAgents = await ensureProjectAgents(await builtinState(), ops)
   if (projectAgents.created.length)
     log.info('agent', '已安装必备角色', { list: projectAgents.created.map((a) => a.name) })
   if (projectAgents.synced.length)

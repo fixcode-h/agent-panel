@@ -5,6 +5,7 @@ import type { Category, Workflow, WorkflowInput } from '@shared/schema'
 import { t } from '@shared/i18n'
 import { newFlow, subAgentIds } from '@shared/flow'
 import { isDefaultWorkflow } from '@shared/builtin/default'
+import { unfolded } from '@shared/builtin/folded'
 import { api } from '@/lib/api'
 import { exportWorkflow } from '@/lib/transfer'
 import { useShareImport } from '@/lib/useShareImport'
@@ -18,6 +19,7 @@ import { GroupHeader, ListEmpty, ListGroup, ListItem, ListPane } from '@/compone
 import { CategoryHeader } from '@/components/agents/CategoryHeader'
 import { TagFilter, TagList } from '@/components/tags/Tags'
 import { DetailEmpty } from '@/components/layout/Detail'
+import { FoldedGroup, unfoldItem, UnfoldMenuItem } from '@/components/layout/FoldedGroup'
 import { WorkflowDetail } from '@/components/workflows/WorkflowDetail'
 import { AssistDialog } from '@/components/assist/LazyAssistDialog'
 import { BuiltinDialog } from '@/components/workflows/BuiltinDialog'
@@ -35,7 +37,7 @@ export function WorkflowsPage() {
   const [builtin, setBuiltin] = useState(false)
   const [rev, setRev] = useState(0)
 
-  const selected = workflows.find((w) => w.id === route.id) ?? workflows[0]
+  const selected = workflows.find((w) => w.id === route.id) ?? unfolded(workflows)[0] ?? workflows[0]
   useEffect(() => {
     if (!loading && selected && route.id !== selected.id) go({ page: 'workflows', id: selected.id })
     // 地址里的 id 不存在（例如已删除）时也要换成第一个；go 每次渲染都是新的，不放进依赖
@@ -44,11 +46,13 @@ export function WorkflowsPage() {
 
   const q = query.trim().toLowerCase()
   const tagNames = (ids: string[]) => ids.map((id) => tags.find((x) => x.id === id)?.name ?? '').join(' ')
-  const list = workflows.filter(
+  const matched = workflows.filter(
     (w) =>
       (!tag || w.tags.includes(tag)) &&
       (!q || `${w.name}${w.description}${tagNames(w.tags)}`.toLowerCase().includes(q)),
   )
+  const list = unfolded(matched)
+  const foldedList = matched.filter((w) => w.folded)
   // 按分类分组；分类删掉后残留的 id 归到「未分类」
   const known = new Set(categories.map((c) => c.id))
   // 自带的「默认」工作流单独放在最上面的「默认」分类，不跟着用户的分类走
@@ -60,7 +64,10 @@ export function WorkflowsPage() {
         items: list.filter((w) => !isDefaultWorkflow(w.id) && (known.has(w.categoryId) ? w.categoryId : '') === g.id),
       }),
     ),
-  ].filter((g) => g.items.length || (!q && !tag && g.category))
+  ].filter(
+    // 空分类照样列着（可以往里新建）；只是因为里面的都收起了才空的不列，不然像是东西丢了
+    (g) => g.items.length || (!q && !tag && g.category && !foldedList.some((w) => w.categoryId === g.id)),
+  )
   const nameOf = (id: string) => agents.find((a) => a.id === id)?.name
 
   const create = async (input: Partial<WorkflowInput> = {}) => {
@@ -77,6 +84,8 @@ export function WorkflowsPage() {
         categoryId: selected?.categoryId ?? '',
         tags: [],
         ...input,
+        // 新建、复制出来的都直接在列表里，不跟着原来那个收起
+        folded: undefined,
       })
       setWorkflows((ws) => [...ws, w])
       setQuery('')
@@ -85,6 +94,13 @@ export function WorkflowsPage() {
       toast.error((e as Error).message)
     }
   }
+
+  // 详情里开着的可能是同一个：重新载入，不然它的草稿下次保存又把收起写回去
+  const unfold = (w: Workflow) =>
+    unfoldItem(w, api.updateWorkflow, (saved) => {
+      setWorkflows((ws) => ws.map((x) => (x.id === saved.id ? saved : x)))
+      setRev((r) => r + 1)
+    })
 
   const file = useRef<HTMLInputElement>(null)
   // 导入：格式和指纹在 importShare 里校验，同名时弹「覆盖 / 另存为副本」
@@ -111,6 +127,62 @@ export function WorkflowsPage() {
     const { id, createdAt, updatedAt, origin, ...rest } = w
     create({ ...rest, name: t('{name} 副本', { name: w.name }) })
   }
+
+  // 列表的一行：分类组和「已收起」共用
+  const row = (w: Workflow) => (
+    <ListItem
+      key={w.id}
+      selected={w.id === selected?.id}
+      onClick={() => go({ page: 'workflows', id: w.id })}
+      leading={
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text">
+          <WorkflowIcon className="h-[18px] w-[18px]" strokeWidth={2.2} />
+        </span>
+      }
+      title={w.name}
+      monoSubtitle={false}
+      subtitle={`${nameOf(w.mainAgentId) ?? t('直接用 Agent')} · ${t('{n} 个子角色', { n: subAgentIds(w).length })}`}
+      tags={w.tags.length ? <TagList ids={w.tags} /> : undefined}
+      // 只有一个点时看不出是什么意思（像是「连上了没有」），带上文字
+      trailing={
+        <span className="shrink-0">
+          {isReady(workflowChecks(w, agents, clis, workflows)) ? (
+            <StatusDot tone="success" label={t('就绪')} />
+          ) : (
+            <StatusDot tone="warning" label={t('未就绪')} />
+          )}
+        </span>
+      }
+      menu={
+        <>
+          {w.folded && <UnfoldMenuItem onUnfold={() => unfold(w)} />}
+          <ContextMenuItem onSelect={() => duplicate(w)}>
+            <Copy className="h-4 w-4" />
+            {t('复制一份')}
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => exportWorkflow(w, agents)}>
+            <Download className="h-4 w-4" />
+            {t('导出')}
+          </ContextMenuItem>
+          {!isDefaultWorkflow(w.id) && (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                danger
+                onSelect={() => {
+                  go({ page: 'workflows', id: w.id })
+                  setDelReq({ id: w.id, at: Date.now() })
+                }}
+              >
+                <Trash2 className="h-4 w-4" />
+                {t('删除')}
+              </ContextMenuItem>
+            </>
+          )}
+        </>
+      }
+    />
+  )
 
   return (
     <>
@@ -176,63 +248,14 @@ export function WorkflowsPage() {
               )
             }
           >
-            {g.items.map((w) => (
-              <ListItem
-                key={w.id}
-                selected={w.id === selected?.id}
-                onClick={() => go({ page: 'workflows', id: w.id })}
-                leading={
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text">
-                    <WorkflowIcon className="h-[18px] w-[18px]" strokeWidth={2.2} />
-                  </span>
-                }
-                title={w.name}
-                monoSubtitle={false}
-                subtitle={`${nameOf(w.mainAgentId) ?? t('直接用 Agent')} · ${t('{n} 个子角色', { n: subAgentIds(w).length })}`}
-                tags={w.tags.length ? <TagList ids={w.tags} /> : undefined}
-                // 只有一个点时看不出是什么意思（像是「连上了没有」），带上文字
-                trailing={
-                  <span className="shrink-0">
-                    {isReady(workflowChecks(w, agents, clis, workflows)) ? (
-                      <StatusDot tone="success" label={t('就绪')} />
-                    ) : (
-                      <StatusDot tone="warning" label={t('未就绪')} />
-                    )}
-                  </span>
-                }
-                menu={
-                  <>
-                    <ContextMenuItem onSelect={() => duplicate(w)}>
-                      <Copy className="h-4 w-4" />
-                      {t('复制一份')}
-                    </ContextMenuItem>
-                    <ContextMenuItem onSelect={() => exportWorkflow(w, agents)}>
-                      <Download className="h-4 w-4" />
-                      {t('导出')}
-                    </ContextMenuItem>
-                    {!isDefaultWorkflow(w.id) && (
-                      <>
-                        <ContextMenuSeparator />
-                        <ContextMenuItem
-                          danger
-                          onSelect={() => {
-                            go({ page: 'workflows', id: w.id })
-                            setDelReq({ id: w.id, at: Date.now() })
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                          {t('删除')}
-                        </ContextMenuItem>
-                      </>
-                    )}
-                  </>
-                }
-              />
-            ))}
+            {g.items.map((w) => row(w))}
             {g.items.length === 0 && <p className="px-2.5 pb-1 text-xs text-subtle">{t('这个分类还没有工作流')}</p>}
           </ListGroup>
         ))}
-        {!loading && workflows.length > 0 && list.length === 0 && <ListEmpty>{t('没有匹配的工作流')}</ListEmpty>}
+        <FoldedGroup id="workflows" count={foldedList.length} filtering={!!q || !!tag}>
+          {foldedList.map((w) => row(w))}
+        </FoldedGroup>
+        {!loading && workflows.length > 0 && matched.length === 0 && <ListEmpty>{t('没有匹配的工作流')}</ListEmpty>}
         {/* 只剩自带的「默认」工作流时（自带工作流都被删掉了）提示可以重新添加：推荐下一步时只会推荐已有的 */}
         {!loading && !query && !tag && workflows.every((w) => isDefaultWorkflow(w.id)) && (
           <ListEmpty>

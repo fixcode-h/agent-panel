@@ -5,7 +5,7 @@
  * - save：弹保存弹窗（purpose 'custom-tool'），等用户选存到项目还是全局、撞了已有的更新还是另存。
  * 交给 Agent 的文字是提示词，不翻译；对话里留给人看的记录用 t()
  */
-import { CustomTool, INLINE_MAX_SEC, type ToolEntry, type ToolScope } from '../../shared/custom-tools/schema.ts'
+import { CustomTool, INLINE_MAX_SEC, isOff, type ToolEntry, type ToolScope } from '../../shared/custom-tools/schema.ts'
 import { draftProblems, needsConfirm, showValue } from '../../shared/custom-tools/expand.ts'
 import { findDups } from '../../shared/custom-tools/dup.ts'
 import { directName, directTools } from '../../shared/custom-tools/direct.ts'
@@ -66,6 +66,11 @@ async function dispatch(
     if (!req.id) return fail('要写 id：先用 action=list 看有哪些工具')
     const e = await findTool(where.projectId, req.id)
     if (!e?.tool) return fail(`没有 id 为 ${req.id} 的自建工具。用 action=list 看有哪些`)
+    // 这一轮开始后才停用的，清单里还有它：也拦下，说清是用户关的
+    if (isOff(e))
+      return fail(
+        `用户停用了自建工具 ${req.id}「${e.tool.name}」，没有执行。换别的办法做；非它不可就告诉用户到「MCP 工具」页重新启用。`,
+      )
     if (req.action === 'show') return { text: showText(e) }
     return runOne(ctx, where, own, e.tool, e.scope, req.args, c, false)
   }

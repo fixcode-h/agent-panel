@@ -1,0 +1,131 @@
+/** 「审查改动」审什么、从哪里比起（planReview、review-base.ts）：真仓库上跑。运行：npx tsx --test server/tasks/routes/actions/review.test.ts */
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+// 工具包先把数据目录指到临时目录、固定中文，再加载别的模块
+import { git, project } from '../../../exec/worktree-test-kit.ts'
+import type { Agent } from '../../../../shared/schema.ts'
+
+const { Task } = await import('../../../../shared/schema.ts')
+const { compareBase, reviewFrom } = await import('../../../exec/review-base.ts')
+const { planReview } = await import('./review.ts')
+
+const boss = { id: 'boss', name: '协调', canDelegate: true } as Agent
+const task = (over: Record<string, unknown> = {}) =>
+  Task.parse({
+    id: 't',
+    title: 't',
+    projectId: 'p',
+    mode: 'agent',
+    agentId: 'boss',
+    status: 'done',
+    createdAt: '',
+    updatedAt: '',
+    ...over,
+  })
+const changed = { changes: [{ path: 'a.ts', add: 1, del: 0 }] }
+const head = (dir: string) => git(dir, 'rev-parse', 'HEAD').toString().trim()
+const put = (dir: string, file: string) => writeFileSync(path.join(dir, file), `${file}\n`)
+const commit = (dir: string, file: string) => {
+  put(dir, file)
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-qm', file)
+  return head(dir)
+}
+
+test('派评审：看对话自己的改动，没有就看还没提交的，都没有当场说', async () => {
+  const dir = project()
+  const plan = (over = {}, branch = '') => planReview(dir, task(over), [boss], 'subtask', branch)
+  assert.match(((await plan()) as { error: string }).error, /没有可审查的改动.*\/review 分支名/)
+  const own = (await plan(changed)) as { text: string; prompt: string }
+  assert.equal(own.text, '审查这个对话改过的文件')
+  assert.match(own.prompt, /## 用户要审查改动/)
+  put(dir, 'draft.ts')
+  const open = (await plan()) as { text: string; prompt: string }
+  assert.equal(open.text, '审查还没提交的改动')
+  assert.match(open.prompt, /base 写 "HEAD"/)
+  git(dir, 'branch', 'side')
+  assert.match(((await plan({}, 'side')) as { prompt: string }).prompt, /base 写 "side"/)
+  assert.deepEqual(await plan(changed, 'nope'), { error: '找不到分支「nope」' })
+  // 后面写的是一句要求，不是分支名：照原话交给评审，不说找不到分支
+  const said = (await plan(changed, '只看登录页')) as { text: string; prompt: string }
+  assert.equal(said.text, '/review 只看登录页')
+  assert.match(said.prompt, /照用户写的「只看登录页」/)
+  git(dir, 'branch', '登录改版')
+  assert.match(
+    ((await plan(changed, '登录改版')) as { prompt: string }).prompt,
+    /base 写 "登录改版"/,
+    '中文分支名照样认',
+  )
+})
+
+test('不是 git 的项目：对话自己改过文件照样能派评审，和分支比就说清楚做不到', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ap-review-ask-'))
+  const plan = (over = {}, branch = '') => planReview(dir, task(over), [boss], 'subtask', branch)
+  assert.ok('prompt' in (await plan(changed)))
+  assert.match(((await plan(changed, 'dev')) as { error: string }).error, /不是 git 仓库，没法和分支比/)
+  assert.match(((await plan()) as { error: string }).error, /进那个子对话里点「审查改动」/)
+})
+
+test('直接用 CLI 和全能对话：照旧走 CLI 的审查、开评审子对话', async () => {
+  const dir = project()
+  assert.match(((await planReview(dir, task(), [], 'cli')) as { error: string }).error, /没有还没提交的/, '不白跑一轮')
+  put(dir, 'draft.ts')
+  assert.deepEqual(await planReview(dir, task(), [], 'cli'), {
+    text: '审查还没提交的改动',
+    op: { kind: 'review', target: { type: 'uncommitted' } },
+  })
+  git(dir, 'branch', 'side')
+  assert.deepEqual(await planReview(dir, task(), [], 'cli', 'side'), {
+    text: '审查相对 side 的改动',
+    op: { kind: 'review', target: { type: 'base', branch: 'side' } },
+  })
+  const said = (await planReview(dir, task(), [], 'cli', '重点看 并发')) as { op: { target: { type: string } } }
+  assert.equal(said.op.target.type, 'custom')
+  assert.deepEqual(await planReview('', task(), [], 'cli'), { error: '项目不是 git 仓库，没法审查改动' })
+  assert.deepEqual(
+    await planReview('', task(), [], 'cli', '看看上面那段 SQL 有没有问题'),
+    { text: '/review 看看上面那段 SQL 有没有问题' },
+    'Chat 页写了要审什么的照写的审，不拿「不是 git」拦',
+  )
+  assert.deepEqual(await planReview(dir, task(), [], 'child', 'side'), { text: '/review side' })
+})
+
+test('和分支比：从分叉点比起，对方后来的提交不算；子对话的评审不能比它自己的改动看得少', async (t) => {
+  const dir = project()
+  const start = head(dir)
+  const up = `${dir}-up`
+  git(dir, 'worktree', 'add', '-q', '-b', 'up', up)
+  t.after(() => git(dir, 'worktree', 'remove', '--force', up))
+  commit(up, 'theirs.ts')
+  const mine = commit(dir, 'mine.ts')
+  assert.equal(await compareBase(dir, 'up'), start)
+  assert.equal(await compareBase(dir, 'HEAD'), mine)
+  assert.equal(await compareBase(dir, 'nope'), '')
+  assert.equal(await compareBase(dir, '--all'), '', '横杠开头的不交给 git')
+  assert.equal(await reviewFrom(dir, 'HEAD'), mine, '主对话照写的比')
+  assert.equal(await reviewFrom(dir, 'HEAD', start), start, '子对话提交过的也要看到')
+  assert.equal(await reviewFrom(dir, 'up', mine), start, '写的范围更大就用写的')
+  assert.equal(await reviewFrom(dir, 'nope', start), '', '认不出的不悄悄换成别的范围')
+})
+
+test('改完已经合回去、独立分支的目录回收了：点名从它开始时的提交比，不然重建出来的分支上「没有改动」', async () => {
+  const dir = project()
+  const start = head(dir)
+  commit(dir, 'a.ts')
+  commit(dir, 'others.ts')
+  const over = (baseRef: string, state = 'merged') => ({
+    ...changed,
+    baseRef,
+    worktree: { path: `${dir}-gone`, branch: 'x', baseBranch: 'master', state },
+  })
+  const plan = (o: object, arg = '') => planReview(dir, task(o as Record<string, unknown>), [boss], 'subtask', arg)
+  const got = (await plan(over(start))) as { text: string; prompt: string }
+  assert.equal(got.text, '审查这个对话改过的文件')
+  assert.ok(got.prompt.includes(`base 写 "${start}"、files 写 ["a.ts"]`), got.prompt)
+  assert.ok(((await plan(over(start), '重点看 并发')) as { prompt: string }).prompt.includes(`base 写 "${start}"`))
+  assert.match(((await plan(over('0'.repeat(40)))) as { error: string }).error, /找不到它开始时的提交/)
+  assert.match(((await plan(over(start, 'discarded'))) as { prompt: string }).prompt, /不写 base/)
+})

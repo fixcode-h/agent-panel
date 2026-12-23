@@ -165,6 +165,9 @@ export async function listCommands(cli: string, cwd: string, trust?: TrustChoice
   return (await all(cli, cwd, trust)).map(({ path: _p, panel: _x, native: _n, ...c }) => c)
 }
 
+/** 按对话不同写法不一样的内置命令（/review 看能不能派子任务），由调用方展开；返回空就用通用的那份 */
+type BuiltinOf = (name: string, args: string) => string | undefined
+
 /**
  * 发给 CLI 之前展开「/命令 参数」。native：CLI 自己认识这些命令（Claude Code、而且是会话开头的原样文字）。
  * 顺序：CLI 自己的命令和 Skill →「所有 Agent」的命令 → 面板的内置命令；都不是的「/xxx」原样发出，当普通文字。
@@ -175,6 +178,7 @@ export async function expandSlash(
   cwd: string,
   native: boolean,
   trust?: TrustChoice,
+  builtin?: BuiltinOf,
 ): Promise<string> {
   const m = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/.exec(text.trim())
   if (!m) return text
@@ -184,7 +188,7 @@ export async function expandSlash(
   const c = (await all(cli, cwd, trust).catch(() => [])).find((x) => x.name === name)
   // 「/」菜单里的自建工具（ADR 0082）：不是 CLI 的命令，展开成让 Agent 用 custom_tool 跑它
   if (!c && name.startsWith(TOOL_COMMAND_PREFIX)) return toolCommandPrompt(name.slice(TOOL_COMMAND_PREFIX.length), args)
-  if (!c) return builtinPrompt(name, args) || text
+  if (!c) return builtin?.(name, args) || builtinPrompt(name, args) || text
   if (c.native || (native && !c.panel)) return text
   if (c.kind === 'skill') {
     // 说明直接放进要求里：Skill 多在工作目录外，CLI 不一定有权限去读；目录也告诉它，里面的脚本、参考文件需要时再读
@@ -211,15 +215,35 @@ export async function expandSlash(
 export async function slashInput(
   input: string,
   prompt: string,
-  o: { cli: string; cwd: string; native: boolean; trust?: TrustChoice; bug?: string },
+  o: { cli: string; cwd: string; native: boolean; trust?: TrustChoice; bug?: string; builtin?: BuiltinOf },
 ): Promise<{ input: string; raw?: string }> {
   if (!prompt.trim().startsWith('/')) return { input }
   const name = /^\/([^\s/]+)/.exec(prompt.trim())?.[1] ?? ''
   if (!o.bug && (await all(o.cli, o.cwd, o.trust).catch(() => [])).some((x) => x.native && x.name === name))
     return { input, raw: prompt.trim() }
+  const expanded = o.bug ?? (await expandSlash(prompt, o.cli, o.cwd, o.native, o.trust, o.builtin))
+  return { input: placeExpanded(input, prompt, expanded) ?? input }
+}
+
+/** 把对话提示里用户的原话换成展开后的要求；没展开、或提示里没有这句原话时返回空 */
+function placeExpanded(input: string, prompt: string, expanded: string): string | undefined {
   const head = '## 用户这次的消息\n'
   const at = input.indexOf(head + prompt)
-  const expanded = o.bug ?? (await expandSlash(prompt, o.cli, o.cwd, o.native, o.trust))
-  if (at < 0 || expanded === prompt) return { input }
-  return { input: `${input.slice(0, at + head.length)}${expanded}${input.slice(at + head.length + prompt.length)}` }
+  if (at < 0 || expanded === prompt) return undefined
+  return `${input.slice(0, at + head.length)}${expanded}${input.slice(at + head.length + prompt.length)}`
+}
+
+/**
+ * 页面开着时 CLI 回复完不退出、等着下一句：这句是「/命令」时交给它什么。
+ * 面板的内置命令、「所有 Agent」的命令、自建工具 CLI 都不认识，和新开一轮一样展开（以前原样交过去，Claude Code 只回一句没有这个命令）；
+ * CLI 自己认得的照旧原样交：要整句就是那条命令它才认。next 按对话现在的状态拼这一句的提示
+ */
+export async function nextSlash(
+  text: string,
+  o: { cli: string; cwd: string; native: boolean; trust?: TrustChoice; builtin?: BuiltinOf },
+  next: (text: string) => Promise<string>,
+): Promise<string> {
+  const expanded = await expandSlash(text, o.cli, o.cwd, o.native, o.trust, o.builtin)
+  if (expanded === text) return text
+  return placeExpanded(await next(text), text, expanded) ?? expanded
 }

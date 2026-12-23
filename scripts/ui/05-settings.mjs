@@ -113,6 +113,25 @@ function seedOldPlugin({ dataDir }) {
   writeFileSync(path.join(dataDir, 'plugin-data/old-design/work.json'), '{}')
 }
 
+/** 一个声明要用风格库的插件（清单里的 hostModules，真的由插件构建脚本写）：有它，设置里才列「风格库」 */
+function seedStylePlugin({ dataDir }) {
+  const dir = path.join(dataDir, 'plugins/style-demo')
+  // 英文界面会读它的词典
+  mkdirSync(path.join(dir, 'locales'), { recursive: true })
+  writeFileSync(path.join(dir, 'locales/en.json'), JSON.stringify({ 示例画风: 'Sample style' }))
+  writeFileSync(
+    path.join(dir, 'plugin.json'),
+    JSON.stringify({
+      id: 'style-demo',
+      name: '示例画风',
+      version: '1.0.0',
+      api: 4,
+      icon: 'palette',
+      hostModules: { server: ['server/styles'] },
+    }),
+  )
+}
+
 const shard = async ({ base, page, check, errors, settle, sendNew, api }) => {
   // 全局教训先有一条（从别的项目提取来的）
   await seedDemo(api, (db) => {
@@ -142,6 +161,8 @@ const shard = async ({ base, page, check, errors, settle, sendNew, api }) => {
   })
   seedCleanup(api)
   await seedSettingsData(api)
+  // 预置数据会把插件开关一起换掉，放在它后面开
+  await api.call('PUT', '/plugins/style-demo', { enabled: true })
   const p = await page({ width: 1440, height: 900 })
   await p.goto(base)
   await p.getByRole('button', { name: '设置' }).first().click()
@@ -960,4 +981,9 @@ const shard = async ({ base, page, check, errors, settle, sendNew, api }) => {
   } else errors.push('英文界面：设置里没有语言选择')
 }
 
-await runRealShard(import.meta.filename, shard, { beforeStart: seedOldPlugin })
+await runRealShard(import.meta.filename, shard, {
+  beforeStart: (ctx) => {
+    seedOldPlugin(ctx)
+    seedStylePlugin(ctx)
+  },
+})

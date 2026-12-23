@@ -104,7 +104,14 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
     errors.push(`Chat 页：输入框占位没写明一问一答（${await hint()}）`)
   await p.locator('#task-prompt').fill('/')
   await p.locator('#task-prompt').press('End')
-  await check(p, '斜杠命令', ['/init', '/commit', 'frontend-design'])
+  // 刚打「/」只列常用的（会用到面板功能的、近期用过的），其余收成「更多命令」一行，选中按回车就地展开
+  await check(p, '斜杠命令', ['/bug', '/createtool', '更多命令', 'frontend-design'])
+  const option = (name) => p.getByRole('listbox', { name: '命令' }).getByText(name, { exact: true })
+  if (await option('/refactor').count()) errors.push('斜杠命令：没展开「更多命令」就列出了 /refactor')
+  for (let i = 0; i < 20 && !(await p.locator('[aria-selected="true"]', { hasText: '更多命令' }).count()); i++)
+    await p.locator('#task-prompt').press('ArrowDown')
+  await p.locator('#task-prompt').press('Enter') // send-ready-ok: 是在菜单里选中一行，不是发送
+  await check(p, '斜杠命令-更多', ['/init', '/commit', '/refactor'])
   // 菜单限高后超出的部分靠滚动看：按 ↓ 时选中项要跟着滚进菜单可视区，不能被裁在菜单外面
   const picked = () =>
     p.evaluate(() => {
@@ -153,6 +160,12 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
       errors.push('斜杠命令-矮窗口：选中项不在菜单可视区里')
   }
   await p.setViewportSize({ width: 1440, height: 900 })
+  // 收在「更多」里的，打字就能搜到
+  await p.locator('#task-prompt').fill('/refac')
+  await p.locator('#task-prompt').press('End')
+  await option('/refactor')
+    .waitFor({ timeout: 3000 })
+    .catch(() => errors.push('斜杠命令：打字搜不到收在「更多」里的命令'))
   // 选中后是文字原位的一张卡片；光标停在它后面，按一次退格整张删掉
   await p.locator('#task-prompt').fill('前 ')
   await p.locator('#task-prompt').pressSequentially('/frontend-design')

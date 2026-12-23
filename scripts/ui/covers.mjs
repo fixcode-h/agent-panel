@@ -268,7 +268,11 @@ export const UI_SHARD_COVERS = {
     'shared/api-contract/agent-tools.ts',
   ],
   // 自建工具（ADR 0082、0086）：「技能与 MCP → 工具」页签、编辑抽屉（含用途页）、保存弹窗
-  '07b-custom-tools': ['web/src/components/projects/caps/tools/', 'web/src/components/tasks/CustomToolSaveCard.tsx'],
+  '07b-custom-tools': [
+    'web/src/components/projects/caps/tools/',
+    'web/src/components/tasks/CustomToolSaveCard.tsx',
+    'web/src/pages/McpPage.tsx',
+  ],
   // 设置「MCP」：总览、检查 Agent 能拿到什么、面板自带服务的工具列表、你装的 MCP（ADR 0064）
   '05b-mcp': [
     'web/src/components/settings/mcp/',

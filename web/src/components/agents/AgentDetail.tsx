@@ -50,6 +50,7 @@ import { Field, FieldSizeContext, FormSection, Input, Select } from '@/component
 import { Switch } from '@/components/ui/switch'
 import { Segmented } from '@/components/ui/segmented'
 import { Checkbox } from '@/components/ui/checkbox'
+import { FoldedBadge, UnfoldButton } from '@/components/layout/FoldedGroup'
 import { Detail, DetailHeader, DetailTabs, IssueBar } from '@/components/layout/Detail'
 import { exportAgent } from '@/lib/transfer'
 import { AgentAvatar } from './AgentAvatar'
@@ -340,6 +341,7 @@ export function AgentDetail({
                   </Badge>
                   {locked && !core && <Badge tone="accent">{t('内置')}</Badge>}
                   {draft.common && <Badge tone="accent">{t('通用')}</Badge>}
+                  {draft.folded && <FoldedBadge />}
                   {/* 就绪不标：一切正常不占位置，有问题由下面的提示条说 */}
                   {!draft.enabled && <StatusDot tone="muted" label={t('已停用')} />}
                 </>
@@ -348,6 +350,7 @@ export function AgentDetail({
               save={{ ...save, invalid: valid ? undefined : t('名称为空，未保存') }}
               actions={
                 <>
+                  {draft.folded && <UnfoldButton size="sm" onUnfold={() => set('folded', false)} />}
                   {!core && (
                     <label className="flex h-8 cursor-pointer items-center gap-2 px-1.5 text-body text-muted">
                       <Switch checked={draft.enabled} onCheckedChange={(v) => set('enabled', v)} />

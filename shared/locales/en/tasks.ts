@@ -603,6 +603,8 @@ export const EN_TASKS: Record<string, string> = {
   '压缩后 {after}': 'After {after}',
   '让 Agent 审查还没提交的改动，只列问题，不改文件':
     'Have the agent review uncommitted changes. It only lists issues and changes no files',
+  '派一次独立评审看这些改动，只提意见不改文件；意见带编号，由你逐条定采纳还是驳回':
+    'Have an independent reviewer look at these changes. It only comments and changes no files; findings are numbered, and you accept or reject each one',
   审查改动: 'Review changes',
   已分叉成新的对话: 'Forked into a new chat',
   从这里分叉: 'Fork from here',

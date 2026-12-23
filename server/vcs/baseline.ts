@@ -133,12 +133,13 @@ function shortPath(abs: string, cwd: string) {
  */
 export function withBaselineDiff<
   T extends { snapshot: string; stat: string; diff: string; file?: string; semantic?: string },
->(taskId: string, cwd: string, inner?: (since?: string, files?: string[]) => Promise<T | null>) {
+>(taskId: string, cwd: string, inner?: (since?: string, files?: string[], base?: string) => Promise<T | null>) {
   return async (
     since?: string,
     files?: string[],
+    base?: string,
   ): Promise<T | { snapshot: string; stat: string; diff: string } | null> => {
-    const d = inner ? await inner(since, files) : null
+    const d = inner ? await inner(since, files, base) : null
     const b = await baselineDiff(taskId, cwd, files).catch(() => null)
     if (!b) return d
     const note = '版本管理外的文件（和这个对话第一次改它之前比，不分轮次）'

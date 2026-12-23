@@ -31,6 +31,10 @@ export function missingHostModules(m: Pick<PluginManifest, 'hostModules'>, list:
   return out
 }
 
+/** 插件有没有声明要用这几个开放模块里的任何一个（只有插件用得到的面板功能按它决定露不露面，不按插件名写死） */
+export const usesHostModule = (m: Pick<PluginManifest, 'hostModules'>, modules: string[]) =>
+  modules.some((k) => m.hostModules?.web?.includes(k) || m.hostModules?.server?.includes(k))
+
 /**
  * 准备去掉的开放模块：没有官方插件在用，但用户自己写的插件可能在用，所以先照常开放、只在插件卡片上提醒，
  * 至少隔一个次版本再从清单里删。按「从哪个次版本开始标的」分组，另放一个文件：清单本身在插件仓库有副本、要逐字一致

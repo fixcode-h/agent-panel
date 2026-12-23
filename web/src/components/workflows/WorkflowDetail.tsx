@@ -30,6 +30,7 @@ import { Field, FormSection, Input, Select } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
 import { EmptyPanel } from '@/components/ui/empty-panel'
 import { Detail, DetailHeader, DetailTabs } from '@/components/layout/Detail'
+import { UnfoldButton } from '@/components/layout/FoldedGroup'
 import { ReadinessCard } from '@/components/layout/ReadinessCard'
 import { AgentAvatar } from '@/components/agents/AgentAvatar'
 import { TeamEditor } from './TeamEditor'
@@ -146,6 +147,7 @@ export function WorkflowDetail({
             save={{ ...save, invalid: valid ? undefined : t('名称为空，未保存') }}
             actions={
               <>
+                {draft.folded && <UnfoldButton onUnfold={() => set('folded', false)} />}
                 <Button
                   variant="secondary"
                   disabled={!runs.length}

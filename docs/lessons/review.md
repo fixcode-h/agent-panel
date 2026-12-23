@@ -1,5 +1,5 @@
 ---
-paths: shared/engine/review-loop.ts, shared/review/gate.ts, shared/review/since.ts, server/exec/review-since.ts, server/tasks/merge/checks.ts, server/review-gate.test.ts, shared/builtin/agents.ts, server/orch-mcp.ts, server/exec/git.ts
+paths: shared/engine/review-loop.ts, shared/review/gate.ts, shared/review/since.ts, server/exec/review-since.ts, server/tasks/merge/checks.ts, server/review-gate.test.ts, shared/builtin/agents.ts, server/orch-mcp.ts, server/exec/git.ts, shared/review/ask.ts, server/tasks/routes/actions/review.ts
 ---
 
 # 收尾评审
@@ -39,3 +39,9 @@ paths: shared/engine/review-loop.ts, shared/review/gate.ts, shared/review/since.
 - 规则：工作流节点的验收循环只走 `shared/engine/review-loop.ts`：返工提示和停下提示都带 `submit_verdict` 交的 blockers 原文（必须改 / 建议分开），不能只转验收 Agent 回复里的文字（回执叫它别在回复里重复结论）；轮次只数必须改的问题没比上一轮少的，另有 maxRounds 两倍的总兜底；到上限用 `reviewLimit` 弹卡让用户选按现状通过 / 再改一轮，不直接按失败停下；重新执行没通过的节点用 `carriedFeedback` 带上最后一轮意见。门禁角色的不通过只认出口门禁，其余写成建议。
 - 起因：2026-11-25 用户导出的「碰杯玩法」任务：「写规范」被规范门禁连退 3 轮停下，必须改的问题 6 → 3 → 1 一直在收敛，节点却每轮都说「F7–F9 原文没看到」，最后一轮的意见在重跑时也丢了。
 - 防线：`shared/engine/review-loop.test.ts`、`scripts/e2e/05-workflow-edge.mjs`（轮数用完弹卡、两种选择）。
+
+## 替用户开一轮的按钮，把对话的每种状态都走一遍，尤其是「已经合回去」和「名下有父对话」
+
+- 规则：按钮、命令替用户发一条消息时（审查、重试这类），先列出对话会停在哪些状态再写：正常停着、答完留着进程、独立分支在用、已经合回去（目录回收了，再开一轮会重建分支并把 `baseRef` 换成新的起点，「这个对话的改动」变成空的）、分支丢弃了、是别人的子对话（要走 `trackDirect` 挂到父对话的计划上）。评审收到「没有改动」会给出「没问题」，比报错更误导人，拿不到差异就当场说。
+- 起因：9292ecd06 把「审查改动」改成派评审，只测了还没合回的子对话：合回去的点了，评审收到「没有改动」。
+- 防线：`scripts/e2e/21-review-delta.mjs` 的「已经合回去的子对话点审查改动」、`server/tasks/routes/actions/review.test.ts`。

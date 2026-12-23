@@ -6,8 +6,8 @@ import { useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { Agent, Project, Settings } from '@shared/schema'
 import { dropChip } from '@shared/composer'
-import { agentRun, defaultCli, defaultSettings } from '@shared/settings'
-import { withTaskModel } from '@shared/tasks/run'
+import { defaultCli, defaultSettings } from '@shared/settings'
+import { chatCliOf } from '@shared/tasks/chat-cli'
 import { taskInTurn } from '@shared/tasks/resting'
 import { api, type TaskPage } from '@/lib/api'
 import { useQuoteTarget } from '@/lib/quote'
@@ -53,16 +53,18 @@ export function useTaskComposer(c: TaskComposerCtx) {
     })
   })
   const [dropOver, setDropOver] = useState(false)
-  // 「/」菜单：对话任务按现在用的 CLI 列命令和 Skill；工作流的节点都用默认 CLI，按它列，发出去时展开成普通的要求
-  const slashAgent = !!task && task.mode !== 'workflow' ? c.agents.find((a) => a.id === task.agentId) : undefined
-  const slashCli =
-    task?.mode === 'workflow'
-      ? defaultCli(settings ?? defaultSettings())
-      : slashAgent && task
-        ? agentRun(withTaskModel(slashAgent, task), settings ?? defaultSettings()).cli
-        : task
-          ? defaultCli(settings ?? defaultSettings())
-          : ''
+  // 「/」菜单：对话任务按下一轮实际用的 CLI 列命令和 Skill（没用角色、自己选了 CLI 的也是）；
+  // 工作流的节点都用默认 CLI，按它列，发出去时展开成普通的要求
+  const set = settings ?? defaultSettings()
+  const slashCli = !task
+    ? ''
+    : task.mode === 'workflow'
+      ? defaultCli(set)
+      : chatCliOf(
+          task,
+          c.agents.find((a) => a.id === task.agentId),
+          set,
+        )
   const slash = useSlashMenu({
     cli: slashCli,
     projectId: project?.id,
@@ -74,11 +76,16 @@ export function useTaskComposer(c: TaskComposerCtx) {
     onAction: (a, arg) => {
       if (!task) return
       // 答完停在等下一句的不算：服务端先关掉留着的进程再压缩、审查
-      if (taskInTurn(task)) return void toast.error(t('任务正在执行，请等它完成或先停止'))
+      const failed = (why: string) => {
+        toast.error(why)
+        // 后面写了要求的放回输入框：分支名写错、正在执行时不用重打。这时又写了别的就不盖
+        if (arg && !taRef.current?.text().trim()) taRef.current?.setText(`/${a} ${arg}`)
+      }
+      if (taskInTurn(task)) return failed(t('任务正在执行，请等它完成或先停止'))
       c.stickToBottom()
       ;(a === 'compact' ? api.compactTask(task.id) : api.reviewTask(task.id, arg))
         .then(c.apply)
-        .catch((e) => toast.error((e as Error).message))
+        .catch((e) => failed((e as Error).message))
     },
   })
   return { draftEmpty, setDraftEmpty, taRef, files, mention, dropArea, setDropArea, dropOver, setDropOver, slash }

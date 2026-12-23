@@ -123,6 +123,11 @@ export const CustomTool = z.object({
   capability: z.string().optional(),
   /** 在能力路由里的用途（校验、编译）；可选字段，旧文件没有它照常读 */
   role: ToolRole.optional(),
+  /**
+   * 用户停用了：不进 Agent 的工具清单、提示词和「/」菜单，面板也不自己跑它，文件留着、随时能再启用。
+   * 只对全局工具有意义（只在这台电脑上）；项目工具是团队共用的文件，不在那里替所有人关，存进项目时去掉
+   */
+  off: z.boolean().optional(),
   /** 从哪些文件总结出来的（相对项目根） */
   sources: z.array(z.string()).default([]),
   version: z.number().int().min(1).default(1),
@@ -153,6 +158,11 @@ export const ToolEntry = z.object({
   last: z.object({ at: z.string(), ok: z.boolean(), ms: z.number(), summary: z.string().default('') }).optional(),
 })
 export type ToolEntry = z.infer<typeof ToolEntry>
+
+/** 被用户停用了（只有全局工具能停用） */
+export const isOff = (e: ToolEntry) => e.scope === 'global' && !!e.tool?.off
+/** 能用的工具：读得进来、没被项目里同 id 的盖住、没停用 */
+export const usable = (entries: ToolEntry[]) => entries.filter((e) => e.tool && !e.shadowed && !isOff(e))
 
 /** 版本记录最多留几个 */
 export const HISTORY_KEEP = 5

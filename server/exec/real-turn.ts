@@ -25,6 +25,7 @@ import { projectDocRoot } from '../docs/root.ts'
 import { projectFormat } from '../file-format.ts'
 import { gitHasRemote, reviewDiff } from './git.ts'
 import { reviewScope } from './review-since.ts'
+import { reviewFrom } from './review-base.ts'
 import { saveHandoffFile } from './handoff-file.ts'
 import { searchExcludeOf } from '../../shared/search-exclude.ts'
 import { codeIndexToolsFor, ideMcpServersFor } from '../mcp-catalog/code-index.ts'
@@ -315,12 +316,19 @@ export async function runRealTurn(ctx: RealContext) {
       ctx.task.id,
       ctx.project.path,
       ctx.isGit
-        ? async (since, files) => {
+        ? async (since, files, base) => {
+            // 点名了和哪个分支比（用户发「/review 分支」、看还没提交的改动）：取全部改动，不只这个对话改过的
+            const start = ctx.task.parentTaskId ? ctx.task.baseRef : ''
+            const from = !since && base ? await reviewFrom(ctx.project.path, base, start) : since
+            if (base && !from) return null
             // 没点名文件时只取这个对话改过的（和「更改」面板一致）：对话开始前就没提交的改动不算它的，不交给评审
             const own = since
               ? await reviewScope(ctx.project.path, ctx.task, since, files)
-              : (files ?? (await taskChanges(ctx.project.path, ctx.task).catch(() => null))?.map((c) => c.path))
-            const d = await reviewDiff(ctx.project.path, ctx.task.baseRef, since, own, placedFiles(ctx.task))
+              : (files ??
+                (from
+                  ? undefined
+                  : (await taskChanges(ctx.project.path, ctx.task).catch(() => null))?.map((c) => c.path)))
+            const d = await reviewDiff(ctx.project.path, ctx.task.baseRef, from, own, placedFiles(ctx.task))
             if (!d) return null
             // 二进制文件（表格、插件认领的扩展名）换成语义差异；整理出错只少这一节，不拦评审
             const semantic =

@@ -247,6 +247,14 @@ export const EN_AGENTS: Record<string, string> = {
   最小化: 'Minimize',
   关闭并终止生成: 'Close and stop generating',
   必备: 'Core',
+  已收起: 'Hidden',
+  放回列表: 'Show in lists',
+  '收起的不在各处的选择列表里显示；工作流、技能和派活用到它时照常能用':
+    'Hidden items are left out of pickers. Workflows, skills and task assignments that use them still work.',
+  '还有 {n} 个收起的，搜名字能找到': '{n} hidden: search by name to find them',
+  '还有 {n} 个收起的，在工作流页放回列表后这里能选':
+    '{n} hidden: show them in lists on the Workflows page to pick them here',
+  '角色页、工作流页「已收起」一组的展开': 'Expanded state of the Hidden group on the Roles and Workflows pages',
   '必备角色 · {use}': 'Core role · {use}',
   '这里改的是所有项目的默认取值；某个项目要不一样，在项目设置的「必备角色」里单独改。':
     "These are the defaults for all projects. To use different values in one project, change them under Core roles in that project's settings.",
