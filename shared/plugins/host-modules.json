@@ -164,6 +164,7 @@
     "server/task-files",
     "server/uploads",
     "server/vcs/detect",
+    "server/vcs/p4-path",
     "server/vcs/p4-plan",
     "server/vcs/pending",
     "server/vcs/run",

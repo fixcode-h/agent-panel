@@ -4,7 +4,7 @@ import type { HookFacts } from '../../shared/hooks/index.ts'
 import type { P4Run } from '../p4-split.ts'
 import { p4Open, p4WritePlan } from '../vcs/p4-plan.ts'
 import { editTargets } from './guards-edit.ts'
-import { p4ConflictLines, shellWriteTargets } from './shell-write-targets.ts'
+import { p4ConflictLines, p4Reshuffles, shellWriteTargets } from './shell-write-targets.ts'
 import { taskMap } from '../runtime/task-state.ts'
 import { saveBaseline } from '../vcs/baseline.ts'
 
@@ -14,6 +14,7 @@ import { saveBaseline } from '../vcs/baseline.ts'
  * 以前只写在提示词里（「修改前先 p4 edit / add」），模型常常直接改：P4 工作区文件是只读的话 CLI 改不动，
  * 文件可写（allwrite 的 client、手动去掉过只读）时就悄悄改了，改动不在任何 changelist 里，提交时漏掉（用户 2026-11-23 报）。
  * 签出规则在 server/vcs/p4-plan.ts（UE 保存资源、表格保存用同一份）。必须照做的规则交给面板执行（docs/lessons/plan.md）：已经在当前 client 某个 pending 里的文件不动，留在原 changelist。
+ * 标了删除还没提交、又写出来的文件改记成对它的改动（p4Open 里做），并告诉模型：不管的话提交时新内容会丢（2026-12-23）。
  * 不管远端有没有更新、不 sync（用户 2026-11-23 定）；只有二进制资源（没法合并）本地版本落后时拦一次，让 Agent 先问用户要不要只更新这个文件
  */
 export interface P4AutoOpen {
@@ -38,6 +39,8 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
   const opened = new Set<string>()
   // 工具前还不在库里（新文件、库里已删除、没进过库）的文件：工具后存在了就 add
   const toAdd = new Map<string, string>()
+  // 其中在 P4 里标着删除的：add 时会改记成改动，要告诉模型
+  const dropped = new Set<string>()
 
   /** 这次要改的、在项目目录里的文件（绝对路径）；项目外的（项目外文档根、系统临时目录）和项目的 .tmp/ 不管 */
   const targets = (facts: HookFacts) => {
@@ -63,8 +66,9 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
     const plan = await p4WritePlan(run, files)
     if (plan.error)
       return {
-        context: `【面板】P4 自动签出没成功（p4 fstat：${plan.error}）：先自己 p4 edit / add 要改的文件进 default changelist，失败原因原样告诉用户。`,
+        context: `【面板】P4 自动签出没成功（${said('fstat', plan.error)}）：先自己 p4 edit / add 要改的文件进 default changelist，失败原因原样告诉用户。`,
       }
+    for (const f of plan.dropped ?? []) dropped.add(key(f))
     for (const f of plan.opened) opened.add(key(f))
     for (const f of plan.add) toAdd.set(key(f), f)
     // 不在库里但已经存在的文件（没进过 P4 的文档、配置）：没有 have 版本可比，改前留底给评审出差异
@@ -85,17 +89,29 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
     const bad = await p4Open(run, 'edit', plan.edit)
     if (bad)
       return {
-        context: `【面板】P4 自动签出失败（p4 edit：${bad}）：被别人独占锁住或没权限时不要强改，把这个文件记成阻塞并告诉用户；其他原因先自己 p4 edit 再改。`,
+        context: `【面板】P4 自动签出失败（${said('edit', bad)}）：被别人独占锁住或没权限时不要强改，把这个文件记成阻塞并告诉用户；其他原因先自己 p4 edit 再改。`,
       }
     for (const f of plan.edit) opened.add(key(f))
+    const back = plan.edit.filter((f) => dropped.delete(key(f)))
+    const fresh = plan.edit.filter((f) => !back.includes(f))
     return {
-      context: `【面板】已自动 p4 edit 进 default changelist：${plan.edit.map(rel).join('、')}（不用再手动 edit）。`,
+      context: [
+        fresh.length &&
+          `【面板】已自动 p4 edit 进 default changelist：${fresh.map(rel).join('、')}（不用再手动 edit）。`,
+        back.length && revived(back),
+      ]
+        .filter(Boolean)
+        .join('\n'),
     }
   }
+
+  const revived = (files: string[]) =>
+    `【面板】这些文件在 P4 里标着删除还没提交，又有了新内容，已改记成对原文件的改动（留在原来的 changelist）：${files.map(rel).join('、')}。不要再 p4 delete 它们，除非用户就是要删。`
 
   const after = async (facts: HookFacts) => {
     // 兜底：命令行里自己 p4 edit 的、钩子之前没认出来的，P4 报了「不是最新 / 别人打开着」就补一句（同一对话同一行只补一次）
     const out = facts.tool?.kind === 'shell' ? (facts.tool.result?.output ?? '') : ''
+    if (facts.tool?.kind === 'shell' && p4Reshuffles(String(facts.tool.input.command ?? ''))) opened.clear()
     const mine = asked.get(taskId) ?? new Set<string>()
     const lines = p4ConflictLines(out).filter((l) => !mine.has(l))
     let note = ''
@@ -113,16 +129,20 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
     if (bad)
       return [
         note,
-        `【面板】新文件自动 p4 add 失败（${bad}）：先自己 p4 add 进 default changelist，失败原因原样告诉用户。`,
+        `【面板】新文件自动 p4 add 失败（${said('add', bad)}）：先自己 p4 add 进 default changelist，失败原因原样告诉用户。`,
       ]
         .filter(Boolean)
         .join('\n')
     for (const f of files) opened.add(key(f))
-    return note
+    const back = files.filter((f) => dropped.delete(key(f)))
+    return [note, back.length && revived(back)].filter(Boolean).join('\n')
   }
 
   return { before, after }
 }
+
+/** 失败原因前面写明是哪条命令；统一入口给的（超时、起不来）自己已经带了 */
+const said = (verb: string, why: string) => (why.startsWith('p4 ') ? why : `p4 ${verb}：${why}`)
 
 /** 拦下原因里每个文件的一句说明：落后几版、几个人打开着 */
 function staleWhy(s: { have: number; head: number; others?: number }) {

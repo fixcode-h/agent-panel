@@ -8,9 +8,10 @@ import { existsSync } from 'node:fs'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { CustomTool, nextVersion, TOOL_ID, type ToolEntry, type ToolScope } from '../../shared/custom-tools/schema.ts'
+import type { ToolSaved } from '../../shared/api-contract/custom-tools.ts'
 import { draftProblems } from '../../shared/custom-tools/expand.ts'
 import { DATA_DIR, writeTextAtomic } from '../store.ts'
-import { projectData } from '../project-data/index.ts'
+import { projectData, untrackedText } from '../project-data/index.ts'
 import { detectVcs } from '../vcs/detect.ts'
 import { p4Runner } from '../p4-split.ts'
 
@@ -127,7 +128,7 @@ export async function saveTool(input: {
   replace: boolean
   note?: string
   by?: string
-}): Promise<ToolEntry> {
+}): Promise<ToolSaved> {
   const parsed = CustomTool.safeParse({ ...input.draft, version: 1, history: [] })
   if (!parsed.success)
     throw new Error(
@@ -144,9 +145,11 @@ export async function saveTool(input: {
   const prev = old?.success ? old.data : undefined
   const next = nextVersion(tool, prev, { by: input.by, note: input.note, now: new Date().toISOString() })
   const text = JSON.stringify(next, null, 2) + '\n'
-  if (input.scope === 'project') await (await projectData(input.projectId!, 'Tools')).write(file, text)
+  let untracked = ''
+  if (input.scope === 'project')
+    untracked = untrackedText(await (await projectData(input.projectId!, 'Tools')).write(file, text))
   else await writeTextAtomic(file, text)
-  return { scope: input.scope, file, tool: next }
+  return { scope: input.scope, file, tool: next, ...(untracked && { untracked }) }
 }
 
 /** 删除：项目工具在 P4 工作区里标记删除（进默认 changelist，由用户决定什么时候提交），别处直接删文件 */

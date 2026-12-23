@@ -5,12 +5,14 @@
 import path from 'node:path'
 import { detectVcs } from '../vcs/detect.ts'
 import { p4Runner } from '../p4-split.ts'
+import { p4Esc, p4Pattern } from '../vcs/p4-path.ts'
+import { P4_DROPPED, p4Refusals } from '../vcs/p4-plan.ts'
 
-/** 项目相对的通配 → P4 的文件规格：** 是任意层（...），* 不跨目录 */
+/** 项目相对的通配 → P4 的文件规格：** 是任意层（...），* 不跨目录，别的特殊字符转义 */
 export const p4Spec = (root: string, pattern: string) =>
   path.join(
-    root,
-    pattern
+    p4Esc(root),
+    p4Pattern(pattern)
       .replace(/\\/g, '/')
       .replace(/\/?\*\*\/?$/, '/...')
       .replace(/\*\*\//g, '.../'),
@@ -23,9 +25,8 @@ export async function checkoutWrites(root: string, writes: string[]): Promise<st
   const run = p4Runner(root)
   const r = await run(['edit', '-c', 'default', ...writes.map((w) => p4Spec(root, w))])
   const opened = r.out.split('\n').filter((l) => /opened for edit/i.test(l)).length
-  const bad = r.err
-    .split(/\r?\n/)
-    .filter((l) => l.trim() && !/currently opened|file\(s\) not on client|no such file|not in client view/i.test(l))
+  // 通配里没有文件、有文件标着删除都正常：这里还不知道工具会写哪几个
+  const bad = p4Refusals('edit', r).filter((l) => !/not on client|no such file/i.test(l) && !P4_DROPPED.test(l))
   if (bad.length)
     return `P4 签出没完全成功：${bad.slice(0, 3).join('；')}（工具照常跑了，没签出的文件写不进去时会报错）`
   return opened ? `P4 已签出 ${opened} 个文件到默认 changelist` : ''

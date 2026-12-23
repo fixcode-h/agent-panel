@@ -1,5 +1,6 @@
 import { vcsExec, vcsWhy } from './vcs/run.ts'
 import { isInside } from '../shared/doc-root.ts'
+import { p4Pattern } from './vcs/p4-path.ts'
 
 /**
  * P4 按文件类型分 changelist：C++、表格、Lua、其他各放一个 pending。
@@ -127,7 +128,7 @@ export async function splitChangelists(
   const from = (input.from ?? '').trim() || 'default'
   if (from !== 'default' && !/^\d+$/.test(from))
     return { ok: false, info: `from 写 default 或 pending changelist 的编号，不是「${from}」` }
-  const files = (input.files ?? []).map((f) => f.trim()).filter(Boolean)
+  const files = (input.files ?? []).map((f) => p4Pattern(f.trim())).filter(Boolean)
   const opened = await run(['-ztag', 'opened', '-c', from, ...files])
   // 没有打开的文件时 p4 把「file(s) not opened」写在 stderr、退出码不一定是 0
   const all = parseZtag(opened.out).filter((r) => r.depotFile)

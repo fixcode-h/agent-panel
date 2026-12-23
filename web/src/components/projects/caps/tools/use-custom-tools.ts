@@ -26,6 +26,7 @@ export function useCustomTools(projectId: string | undefined) {
     const r = await call(C.save, {
       body: { projectId, scope, tool: tool as ToolDraft & { id: string; name: string }, replace, note, by: '' },
     })
+    if (r.untracked) toast.warning(r.untracked)
     reload()
     return r
   }
@@ -38,8 +39,9 @@ export function useCustomTools(projectId: string | undefined) {
       .catch(toastError)
   const copy = (scope: ToolScope, id: string, to: ToolScope, move: boolean) =>
     call(C.copy, { params: { scope, id }, body: { projectId, to, move } })
-      .then(() => {
-        toast.success(move ? t('已移动') : t('已复制'))
+      .then((r) => {
+        if (r.untracked) toast.warning(r.untracked)
+        else toast.success(move ? t('已移动') : t('已复制'))
         reload()
       })
       .catch(toastError)

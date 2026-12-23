@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import { t } from '../../shared/i18n.ts'
 import type { Project } from '../../shared/schema.ts'
 import { p4Runner } from '../p4-split.ts'
+import { log } from '../log.ts'
 import { DATA_DIR, writeTextAtomic } from '../store.ts'
 import { detectVcs } from '../vcs/detect.ts'
 import { p4Open, p4WritePlan } from '../vcs/p4-plan.ts'
@@ -13,6 +15,7 @@ import { p4Open, p4WritePlan } from '../vcs/p4-plan.ts'
  * - write：原子写入（先写临时文件再改名）；文件在 P4 工作区里时先 p4 edit（已经在别的 changelist 里的不动），
  *   新文件写完 p4 add——和 Agent 改文件的 p4-auto-open 钩子、UE 保存资源同一份签出规则（server/vcs/p4-plan.ts）。
  *   文档根在 P4 外（项目外层的本地目录）时 p4 说「不在 client 里」，什么都不做。
+ *   没记进 P4 时文件照写，原因返回给调用方（也记日志）：不说的话保存看着成功了，提交时才发现漏了
  * 以前 UE、表格各定各的位置、各写一份原子写入，插件写文件时也不知道 P4 的规则。
  */
 
@@ -41,8 +44,8 @@ export interface ProjectData {
   shared: string
   /** 本机目录：<数据目录>/project-data/<名字>/<项目 id> */
   local: string
-  /** 原子写一个文件（文本或 JSON），P4 工作区里先签出、新文件写完 add */
-  write: (file: string, data: string | object) => Promise<void>
+  /** 原子写一个文件（文本或 JSON），P4 工作区里先签出、新文件写完 add；返回没记进 P4 的原因（没有就是成功） */
+  write: (file: string, data: string | object) => Promise<string | undefined>
 }
 
 export async function projectData(projectId: string, name: string): Promise<ProjectData> {
@@ -58,16 +61,35 @@ export async function projectData(projectId: string, name: string): Promise<Proj
   }
 }
 
-/** 原子写入；在 P4 工作区里按签出规则 edit / add。P4 出错不挡写入（文件可写时照写），只是没进 changelist */
-export async function writeTracked(file: string, text: string) {
+/**
+ * 原子写入；在 P4 工作区里按签出规则 edit / add，标着删除又写出来的改记成改动（server/vcs/p4-plan.ts）。
+ * P4 出错不挡写入（文件可写时照写），只是没进 changelist：返回原因，调用方带给用户
+ */
+export async function writeTracked(file: string, text: string): Promise<string | undefined> {
   const abs = path.resolve(file)
-  const vcs = await detectVcs(path.dirname(abs)).catch(() => undefined)
-  const run = vcs?.vcs === 'p4' ? p4Runner(path.dirname(abs)) : undefined
-  const isNew = !existsSync(abs)
-  if (run && !isNew) {
-    const plan = await p4WritePlan(run, [abs]).catch(() => undefined)
-    if (plan?.edit.length) await p4Open(run, 'edit', plan.edit).catch(() => undefined)
+  const dir = path.dirname(abs)
+  const vcs = await detectVcs(dir).catch(() => undefined)
+  if (vcs?.vcs !== 'p4') {
+    await writeTextAtomic(abs, text)
+    return undefined
   }
-  await writeTextAtomic(abs, text)
-  if (run && isNew) await p4Open(run, 'add', [abs]).catch(() => undefined)
+  const run = p4Runner(dir)
+  // 新文件不用先问 P4：写完直接 add，库里已经有的、标着删除的由 p4Open 认出来
+  const plan = existsSync(abs) ? await p4WritePlan(run, [abs]) : undefined
+  const why = plan ? (plan.error ?? (await p4Open(run, 'edit', plan.edit))) : undefined
+  try {
+    await writeTextAtomic(abs, text)
+  } catch (e) {
+    if (!why) throw e
+    // 没签出来的文件是只读的，写不进去多半就是因为这个：两边的原因一起说
+    const err = e as NodeJS.ErrnoException
+    throw Object.assign(new Error(`${err.message}（P4 没签出来：${why}）`, { cause: e }), { code: err.code })
+  }
+  const failed = why ?? (await p4Open(run, 'add', plan ? plan.add : [abs]))
+  if (failed) log.warn('vcs', '存好了，但没记进 P4', { file: abs, why: failed })
+  return failed
 }
+
+/** 存好了、只是没记进 P4 时给用户看的一句；没有就是空串 */
+export const untrackedText = (why: string | undefined) =>
+  why ? t('文件已经写好，但没记进 P4，提交前自己在 P4V 里补上：{why}', { why }) : ''
