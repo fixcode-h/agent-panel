@@ -5,6 +5,7 @@ import { type ChildHold } from '../../../shared/task.ts'
 import { steerTask } from '../../exec/steering.ts'
 import { markChildWrapUp } from '../../../shared/plan/index.ts'
 import { log } from '../../log.ts'
+import { cutKept } from '../../turn/keep/ledger.ts'
 import { isolated } from '../helpers.ts'
 import type { IntegrateResult } from '../../exec/worktree-integrate.ts'
 import type { FinishResult, MergeCtx } from './context.ts'
@@ -50,6 +51,10 @@ export async function childMerged(
   tk.mergedAt = tk.updatedAt
   if (entry) entry.rev++
   await sc.store.update(tk.id, tk)
+  // 不是 git 的项目：验收以后又改了什么按留底里每一步的时间认，这一轮没结束的从这里断开
+  await cutKept(tk.id, tk.mergedAt).catch((e) =>
+    log.warn('task', '验收时没断开留底', { task: tk.id, error: (e as Error).message }),
+  )
   // 父对话的分支现在已经带着它的提交：排在它后面的子对话可以开始了，独立分支从这里开
   if (tk.parentTaskId)
     void sc

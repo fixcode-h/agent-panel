@@ -8,7 +8,8 @@
  * - 评审时已经改过的文件，之后被脚本、sed、用户又动了：评审那一刻的样子留着，同样看得到增量；
  * - 别的文件被命令改了：不知道改之前什么样，whole 写原因，整份再看。P4 里只算签出着的、和库里不一样的，
  *   没 add 的新文件多半是编译、测试的产物，加进 P4 才算；SVN、没有版本管理的分不出来，看得到的都算；
- * - 别的对话在同一个目录里改的不算；改了又改回评审时那样的不算；P4 里已经提交、同步过，和库里一样了的不算。
+ * - 别的对话在同一个目录里改的不算；改了又改回评审时那样的不算；P4 里已经提交、同步过，和库里一样了的不算，
+ *   没提交、直接还原掉的（p4 revert）算：评审看过的那段代码没有了。
  * 接不上的（留底清掉了、对话分叉出来的、面板中途重启漏了一段命令）返回 lost 和原因：退回看整份，不能当成没改
  */
 import path from 'node:path'
@@ -48,10 +49,9 @@ export type KeptSince = { files: KeptChange[]; blind?: boolean } | { lost: strin
 /** 这一轮还没完：命令改了什么还没记进消息，现在查一次 */
 async function commandsNow(taskId: string) {
   const ran = peekCommands(taskId)
-  return ran
-    ? commandFiles(ran, (abs, at) => touchedByOther(abs, taskId, at))
-    : { files: [], unsure: false, cut: false }
+  return ran ? commandFiles(ran, (abs, at) => touchedByOther(abs, taskId, at)) : NO_COMMANDS
 }
+const NO_COMMANDS: Awaited<ReturnType<typeof commandFiles>> = { files: [], unsure: false, cut: false }
 
 /** 编辑工具写过的文件（相对 dir）：新建了没 add 的也是它的代码，不按「命令产物」筛掉 */
 function handmade(task: SinceTask, dir: string) {
@@ -66,13 +66,13 @@ const product = (pieces: Piece[]) => pieces.length > 0 && pieces.every((p) => 'g
 
 /**
  * 不是编辑工具改的那些里哪些算数。P4 里签出着的、和库里不一样的算，没 add 的新文件不算（编辑工具写的除外），
- * 提交过、同步过、和库里一样了的也不算；不是 P4 的、问不到的都算
+ * since 之后提交过、同步过、和库里一样了的也不算（把改动退回去了的算）；不是 P4 的、问不到的都算
  */
-async function countable(dir: string, vcs: string, files: string[], hand?: Set<string>) {
-  const st = vcs === 'p4' && files.length ? await p4Pending(dir, files) : undefined
+async function countable(dir: string, vcs: string, files: string[], hand?: Set<string>, since = 0) {
+  const st = vcs === 'p4' && files.length ? await p4Pending(dir, files, since) : undefined
   return (rel: string) => {
     const s = st?.get(rel)
-    return !st || s === 'opened' || s === 'differs' || (s === 'unknown' && !!hand?.has(rel))
+    return !st || s === 'opened' || s === 'differs' || s === 'back' || (s === 'unknown' && !!hand?.has(rel))
   }
 }
 
@@ -164,25 +164,28 @@ export async function keptWhole(task: SinceTask, dir: string, vcs: string): Prom
 }
 
 /**
- * 编辑工具以外、但改之前留了底的那些（`sed -i`、rm、mv）：「更改」清单靠 CLI 报的写文件记，没有它们。
- * 收尾时补进清单，只用命令改代码的子对话才一样要评审；命令顺带改了、没有留底的分不清是不是产物，不补
+ * 这个对话自己动手改的（编辑工具、命令里看得出动哪个文件的 `sed -i`、rm、mv），since 之后的。命令顺带改了、没有留底的
+ * 分不清是不是产物，不算，所以也不用去问命令改了什么：P4 忽然连不上、面板中途重启都答得出来。没在留底返回 undefined。
+ * 「更改」清单靠 CLI 报的写文件记，没有命令改的；这一轮还没结束时消息里也还没有它们，收尾时都看这里
  */
-export async function keptEdits(task: SinceTask, dir: string): Promise<KeptChange[]> {
+export async function keptEdits(task: SinceTask, dir: string, since = ''): Promise<KeptChange[] | undefined> {
+  await settleKeptTurn(task.id)
   const { vcs } = await detectVcs(dir).catch(() => ({ vcs: 'none' }))
-  const had = new Set(task.changes.map((c) => c.path))
-  return vcs === 'git' ? [] : (await keptWhole(task, dir, vcs)).filter((f) => !f.loose && !had.has(f.path))
+  const r = await changesFrom(task, dir, vcs, { at: since, then: {}, accepted: false, own: true })
+  return 'files' in r ? r.files.filter((f) => !f.loose) : undefined
 }
 
 async function changesFrom(
   task: SinceTask,
   dir: string,
   vcs: string,
-  o: { at: string; then: Record<string, Snap>; accepted: boolean },
+  /** own：只看它自己动手改的，不查命令顺带改了什么 */
+  o: { at: string; then: Record<string, Snap>; accepted: boolean; own?: true },
 ): Promise<KeptSince> {
   const kept = await stepsSince(task.id, dir, o.at)
   if (!kept) return { lost: LOST.gone }
-  if (o.at && kept.unsure && kept.unsure > o.at) return { lost: LOST.restart }
-  const cmd = await commandsNow(task.id)
+  if (!o.own && o.at && kept.unsure && kept.unsure > o.at) return { lost: LOST.restart }
+  const cmd = o.own ? NO_COMMANDS : await commandsNow(task.id)
   if (cmd.cut) throw new Error('问不到 P4 现在签出着哪些文件')
   const since = Date.parse(o.at) || 0
   // 读不了（被别的程序占着）就抛错，不能当成没改；原来的文件换成了目录算没有了
@@ -219,7 +222,7 @@ async function changesFrom(
   }
 
   const doubtful = [...loose].filter(([rel, p]) => (p.length || blank.has(rel)) && !product(p)).map(([rel]) => rel)
-  const counts = await countable(dir, vcs, doubtful, hand)
+  const counts = await countable(dir, vcs, doubtful, hand, since)
   const files: KeptChange[] = []
   for (const [rel, pieces] of tool) if (pieces.length) files.push(await changeOf(task.id, rel, pieces))
   for (const rel of doubtful) {

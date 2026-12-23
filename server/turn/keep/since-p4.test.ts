@@ -17,7 +17,7 @@ const { noP4, startP4Sample } = await import('../../vcs/fixtures/real-p4.ts')
 const { p4AutoOpen } = await import('../../hooks/p4-open.ts')
 const { turnFilesHook } = await import('../../hooks/turn-files.ts')
 const { p4Runner } = await import('../../p4-split.ts')
-const { keptDiffOf, keptSince, markReview } = await import('./since.ts')
+const { keptDiffOf, keptEdits, keptSince, markReview } = await import('./since.ts')
 const { beginKeptTurn, endKeptTurn } = await import('./turn.ts')
 
 const skip = noP4
@@ -142,4 +142,25 @@ test('这一轮中途 P4 忽然连不上：报错请它稍后再试，不当成�
   const blind = await c.since(again)
   await s.p4.up()
   assert.deepEqual(blind, ['c.log +1 -0'])
+})
+
+test('评审过的改动又被还原掉了：要再看，评审看过的那段代码没有了；断线时只用命令改的照样认得出', { skip }, async () => {
+  const c = conv('p4')
+  await c.turn(() => c.edit(HERO, (x) => `${x}// 评审过的\n`))
+  // P4 的提交时间只精确到秒：等过这一秒，样例里那一版才算得上比评审早
+  await new Promise((r) => setTimeout(r, 1100))
+  const { mark } = await c.mark()
+  await c.turn(() => c.sh(`p4 revert ${HERO}`))
+  assert.deepEqual(await c.since(mark), [`${HERO} +0 -1`])
+
+  const d = conv('p5')
+  await beginKeptTurn('p5', s.project, false)
+  await d.sh(`chmod u+w Source/Hero.h && sed -i 's/Hp/Mp/' Source/Hero.h`)
+  await s.p4.down()
+  const files = await keptEdits(d.task, s.project).finally(() => s.p4.up())
+  assert.deepEqual(
+    files?.map((f) => f.path),
+    ['Source/Hero.h'],
+    '以前问不到 P4 就当成没改过文件，收尾不要求评审',
+  )
 })

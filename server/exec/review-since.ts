@@ -16,6 +16,7 @@ import { placedFiles } from '../attachments.ts'
 import { log } from '../log.ts'
 import { ownFiles } from '../own-changes.ts'
 import { dropSynced, peekTurnFiles } from '../turn/changes.ts'
+import { parseMark } from '../turn/keep/ledger.ts'
 import { keptSince } from '../turn/keep/since.ts'
 import { detectVcs } from '../vcs/detect.ts'
 import { diffNames, gitHead, gitRaw, gitRun, gitSnapshot, REVIEW_SKIP, spansNumstat } from './git.ts'
@@ -50,9 +51,9 @@ export async function sinceReview(
   task: Parameters<typeof filesSinceReview>[1],
   mark: ReviewMark,
 ): Promise<SinceReview> {
-  if ((await detectVcs(dir)).vcs === 'git') {
-    // 那次评审时还不是 git 项目：留底的标记不是 git 对象，比不了
-    if (mark.snapshot.startsWith('keep:')) return { lost: '那次评审之后项目换了版本管理' }
+  // 按那次记的是哪一种来比，不按目录看着像哪种：.git 在、git 却用不了的（没装、不信任这个目录），派评审时记的是留底；
+  // git 仓库的子目录里放着 .p4ignore 的，记的是 git 快照。按目录分的话这两种每次都「接不上」，重新评审多少次都收不了尾
+  if (!parseMark(mark.snapshot) && (await gitWorks(dir, mark.snapshot))) {
     const files = await filesSinceReview(dir, task, mark)
     return files && { files }
   }
@@ -61,6 +62,13 @@ export async function sinceReview(
   return {
     files: r.files.map(({ path, add, del, whole }) => ({ path, add, del, ...(whole && { whole: WHOLE[whole] }) })),
   }
+}
+
+/** 能不能按 git 比。认得出是 git 仓库、那次也拍过快照的不再试：git 一时读不出来要报错，不能退成「接不上」 */
+async function gitWorks(dir: string, snapshot: string) {
+  if (snapshot && (await detectVcs(dir)).vcs === 'git') return true
+  const r = await gitRun(dir, ['rev-parse', '--is-inside-work-tree'])
+  return r.code === 0 && r.stdout.trim() === 'true'
 }
 
 /**

@@ -6,6 +6,7 @@ import { fixBriefMissing } from '../../../shared/bug/fix-brief.ts'
 import { projectChanges } from '../../exec/file-events.ts'
 import { generatedFile, sinceReview } from '../../exec/review-since.ts'
 import { ownFiles } from '../../own-changes.ts'
+import { keptEditedSince } from './fresh-changes.ts'
 import { type HandoffInput, handoffMissing, handoffTemplate } from '../../../shared/handoff.ts'
 import {
   reviewGate,
@@ -148,7 +149,12 @@ async function reviewCheck(ctx: MergeCtx, tk: Task, own: boolean, input: WrapInp
   const idle = !own && !tk.changes.length
   if (idle && !tk.steps.some((s) => s.snapshot)) return {}
   // 合回过一次、之后没再改文件：上次的验收已经覆盖这些改动，不要求为没改代码的一轮再评审（A5）
-  if (tk.mergedAt && !editedSince(tk.messages, tk.mergedAt)) return { covered: '上次验收之后没再改过文件，不用再评审' }
+  if (
+    tk.mergedAt &&
+    !editedSince(tk.messages, tk.mergedAt) &&
+    !(await keptEditedSince(tk, await sc.taskDir(tk), tk.mergedAt))
+  )
+    return { covered: '上次验收之后没再改过文件，不用再评审' }
   // 方案子对话只写用户逐字确认过的文档定稿：定稿本身就是用户审过的，不再要评审步骤（ADR 0095）
   if (tk.child?.design) return {}
   // 全能对话的子对话（shared/parent-modes 的 childReview 是 onRequest）：评审只在用户要时才做，收尾不过评审门禁

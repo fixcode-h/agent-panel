@@ -12,7 +12,7 @@ import { setChild } from '../../shared/children/task-child.ts'
  */
 import assert from 'node:assert/strict'
 import { execSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -766,6 +766,70 @@ test('不是 git 的共用目录：只用 sed 改文件的也要评审；接不�
   await x.reviewed()
   const ok = await x.wrap()
   assert.equal(ok.ok, true, ok.info)
+})
+
+test('不是 git 的共用目录：验收之后在同一轮里又改了，照样要接着评审，命令改的也算', async () => {
+  const accepted = async (id: string) => {
+    const x = await keptKid(id)
+    await x.edit('a.lua', '1\n')
+    await x.reviewed()
+    assert.equal((await x.wrap()).ok, true)
+    assert.equal((await x.m.finishChild(x.parent, x.kid.id)).ok, true)
+    assert.match((await x.wrap()).info, /已请父对话验收/, '没再改的不用再评')
+    return x
+  }
+  // 命令改的要到一轮结束才记进消息：以前这时候收尾被当成「上次验收之后没再改过」
+  const sed = await accepted('after-sed')
+  await sed.sh('sed -i s/1/2/ a.lua')
+  assert.match((await sed.wrap()).info, /a\.lua（\+1 -1）/)
+  // 父对话验收时子对话那一轮还没结束，接着改同一个文件：以前和验收之前的合成一步，看不出又改了
+  const edit = await accepted('after-edit')
+  await edit.edit('a.lua', '1\n2\n')
+  assert.match((await edit.wrap()).info, /a\.lua（\+1 -0）/)
+})
+
+test('不是 git 的共用目录：一时读不出改了什么就先不收，说明原因，不当成没改', async () => {
+  const x = await keptKid('busy-kid')
+  const file = path.join(await x.s.taskDir(x.kid), 'a.lua')
+  await x.edit('a.lua', '1\n')
+  rmSync(file)
+  // 自己指自己的链接：stat 报错，和文件正被别的程序占着一样读不出来
+  symlinkSync(file, file)
+  for (const r of [await x.wrap(), await x.m.finishChild(x.parent, x.kid.id)]) {
+    assert.equal(r.ok, false)
+    assert.match(r.info, /读不出这个对话改了哪些文件（.*ELOOP.*）：稍后再试一次/)
+  }
+})
+
+test('认版本管理的两种办法对不上时（.git 在、git 用不了；git 仓库的子目录里放着 .p4ignore）：评审过的收得了尾，又改了的照样看得出', async () => {
+  const x = await keptKid('odd-git')
+  // 空的 .git：看目录像 git，git 命令却跑不了，改动按留底记（没装 git、不信任这个目录也是这样）
+  mkdirSync(path.join(await x.s.taskDir(x.kid), '.git'))
+  await x.edit('a.lua', '1\n')
+  await x.reviewed()
+  await x.edit('a.lua', '1\n2\n')
+  assert.match((await x.wrap()).info, /a\.lua（\+1 -0）/)
+  await x.reviewed()
+  const kept = await x.wrap()
+  assert.equal(kept.ok, true, kept.info)
+
+  const dir = path.join(project(), 'Game')
+  mkdirSync(dir)
+  writeFileSync(path.join(dir, '.p4ignore'), 'Saved/\n')
+  writeFileSync(path.join(dir, 'a.ts'), '1\n')
+  const at = new Date().toISOString()
+  const step = { ...review(), startedAt: at, snapshot: await gitSnapshot(dir), snapshotHead: await gitHead(dir) }
+  const kid = task({
+    id: 'odd-p4',
+    parentTaskId: 'root',
+    title: '共用目录',
+    plans: [plan()],
+    changes: [{ path: 'a.ts', add: 1, del: 0 }],
+    steps: [step],
+  })
+  const y = rig(dir, [task({ id: 'root', title: '父对话' }), kid])
+  const git = await y.m.submitMerge(kid.id, '', tests, false, handoff)
+  assert.equal(git.ok, true, git.info)
 })
 
 test('UE 共用目录的子对话（用户 2026-11-04 报）：没拿到这次改动的编译通过不能请求验收；父对话漏写 children 时面板按申请补上，结果推回子对话', async () => {

@@ -28,6 +28,12 @@ paths: shared/engine/review-loop.ts, shared/review/gate.ts, shared/review/since.
 - 起因：门禁原来只看计划步骤的状态和最近一次结论：评审通过后又改了逻辑照样放行，换一份新计划却要从头再评一遍（2026-12-23）。同一天复查：第一版把解冲突时改的逻辑当成「合并带进来的」、把同时派的两份评审当成一份，都会没人看过就放行。
 - 防线：`server/exec/review-since.test.ts`、`server/review-gate.test.ts`、`server/tasks/merge.test.ts`、`scripts/e2e/21-review-delta.mjs`；不是 git 的在 `server/turn/keep/since.test.ts`、`since-p4.test.ts`、`server/exec/review-kept.test.ts`、`scripts/e2e/23-p4-review.mjs`。
 
+## 判断「又改了没有」：读不出来算改过，分界的那一刻要把正在记的断开
+
+- 规则：收尾门禁里问「改没改过」的地方，读取失败不能 `catch` 成空数组，要么说明原因请它稍后再试，要么当成改过往下查。以评审、验收为界的，界线那一刻把正在记的那一轮断开（`server/turn/keep/ledger.ts` 的 `markKept`、`cutKept`）；消息里的改动要到一轮结束才有，同一轮里收尾的直接看留底。用哪种办法比，看当时记下来的是哪种编号，不按目录再认一遍版本管理。
+- 起因：P4 增量评审第一版：断线时只用 `sed` 改过的子对话被当成没改过文件；验收之后同一轮里又改的直接放行；`.git` 用不了的目录每次都「接不上」，评审多少次都收不了尾（2026-12-23）。
+- 防线：`server/tasks/merge.test.ts`、`server/turn/keep/since-p4.test.ts`。
+
 ## 只读评审：背景由对话交，边界写成数字
 
 - 规则：评审只评改动的行；需求、改动、检查结果由派它的对话写进交接单 `review`（第一次 `goal`、`checks` 必填），读代码次数、时限放 `shared/review/limits.ts`，差异只取该评的文件、不带整个函数，提示词开头不带搜索排除、编译收尾这些写给动手角色的段落（[ADR 0013](../adr/0013-review-diff-only-with-brief.md)）。

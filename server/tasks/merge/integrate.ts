@@ -24,7 +24,8 @@ export async function acceptShared(ctx: MergeCtx, parent: Task, tk: Task): Promi
   const before = !!tk.mergedAt && !editedSince(tk.messages, tk.mergedAt)
   const dir = await sc.taskDir(tk)
   // 只用 sed、rm 改过文件的，清单里没有：补上才看得出它改过
-  if (!before) await catchUpKept(tk, dir)
+  const unread = before ? '' : await catchUpKept(tk, dir)
+  if (unread) return { ok: false, info: `子对话「${tk.title}」先不收：${unread}` }
   if (tk.changes.length && tk.child?.wrapRequest?.state !== 'requested' && !before)
     return {
       ok: false,

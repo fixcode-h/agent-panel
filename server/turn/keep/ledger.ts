@@ -415,6 +415,35 @@ export const parseMark = (mark: string) => {
   return m ? { taskId: m[1], at: m[2] } : undefined
 }
 
+/** 正在记的每个文件从这一刻另起一步，后面的改动不再和前面的合在一起。返回现在各是什么样 */
+function restep(b: Book) {
+  const files: Record<string, Snap> = {}
+  for (const [rel, f] of Object.entries(b.files)) {
+    const last = f.steps.at(-1)
+    if (!last) continue
+    if (!sameSnap(last.from, last.to)) f.steps.push({ at: tick(), from: last.to, to: last.to })
+    else last.at = tick()
+    files[rel] = last.to
+  }
+  return files
+}
+
+/**
+ * 父对话验收了（at 是记在对话上的那个时间）：之后「验收以后又改了什么」按步子的时间认。
+ * 子对话这一轮可能还没结束，不断开的话它接着改同一个文件会合进验收之前那一步，看着像没改过
+ */
+export function cutKept(taskId: string, at: string) {
+  return queued(taskId, async () => {
+    const b = await bookOf(taskId)
+    if (!b || !Object.keys(b.files).length) return
+    await settle(taskId, b)
+    // 时间戳要晚过 at：同一毫秒里的会被当成验收之前的
+    clock = Math.max(clock, Date.parse(at) || 0)
+    restep(b)
+    await persist(taskId, b)
+  })
+}
+
 /**
  * 记一个标记：派评审时记下「这一刻」这个对话改过的文件各是什么样，之后只看新改的（./since.ts）。
  * 正在记的文件从这里另起一步，后面的改动不再和前面的合在一起；more 是另外要记的（以前几轮改过的、命令改的，相对项目目录）。
@@ -426,14 +455,7 @@ export function markKept(taskId: string, vcs = '', more: Iterable<string> = []) 
     if (!b) return undefined
     await settle(taskId, b)
     const at = tick()
-    const files: Record<string, Snap> = {}
-    for (const [rel, f] of Object.entries(b.files)) {
-      const last = f.steps.at(-1)
-      if (!last) continue
-      if (!sameSnap(last.from, last.to)) f.steps.push({ at: tick(), from: last.to, to: last.to })
-      else last.at = tick()
-      files[rel] = last.to
-    }
+    const files = restep(b)
     b.noted = false
     for (const f of more) {
       const rel = slot(b, f)
