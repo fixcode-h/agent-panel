@@ -18,8 +18,13 @@ export async function buildSigOf(sc: TasksScope, tk: Task) {
   return buildSig(tk.changes.filter((c) => buildStepsFor(steps, [c.path]).length))
 }
 
-/** 改了子对话的编译记录：在跑的改内存里那份（rev++ 让它落盘），没在跑的直接写盘 */
-export async function saveBuildAsk(sc: TasksScope, tk: Task, ask: BuildAsk) {
+/**
+ * 改了子对话的编译记录：在跑的改内存里那份（rev++ 让它落盘），没在跑的直接写盘。
+ * 按 id 现取：调用方手里常是列表里的一行，中间又查了目录、起了命令，整行写回会把这期间改的名、交的收尾盖掉
+ */
+export async function saveBuildAsk(sc: TasksScope, id: string, ask: BuildAsk) {
+  const tk = await readTask(sc, id)
+  if (!tk) return
   setChild(tk, { buildAsk: ask })
   const entry = sc.live.get(tk.id)
   if (entry) entry.rev++
@@ -69,7 +74,7 @@ export async function childRequestBuild(
   )
   if (skip) return { ok: true, info: `没有申请编译：${skip}` }
   // 记下申请（会落盘）：父对话漏写 children 时面板按它补上，结果按它推回，submit_merge 也按它核对（见 shared/build-ask.ts）
-  await saveBuildAsk(sc, child, {
+  await saveBuildAsk(sc, child.id, {
     state: 'asked',
     at: new Date().toISOString(),
     note,
@@ -119,7 +124,7 @@ export async function parentRequestBuild(
   if (!custom && !steps.length) {
     // 不用编译也是结果：记成通过，它们的 submit_merge 核对能过
     for (const tk of all.filter((x) => to.includes(x.id)))
-      await saveBuildAsk(sc, tk, {
+      await saveBuildAsk(sc, tk.id, {
         state: 'passed',
         at: new Date().toISOString(),
         note: tk.child?.buildAsk?.note ?? note,
@@ -164,7 +169,7 @@ export async function parentRequestBuild(
   }
   // 结果也推给申请的子对话：记在它们的任务上（会落盘），编译跑完按这份记录推回（server/tasks/jobs.ts）
   for (const tk of all.filter((x) => to.includes(x.id)))
-    await saveBuildAsk(sc, tk, {
+    await saveBuildAsk(sc, tk.id, {
       state: 'building',
       at: new Date().toISOString(),
       note: tk.child?.buildAsk?.note ?? note,

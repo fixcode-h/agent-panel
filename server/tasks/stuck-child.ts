@@ -16,7 +16,7 @@ import {
 import type { Task } from '../../shared/schema.ts'
 import type { Live } from './types.ts'
 import type { TasksScope } from './scope.ts'
-import { readTask } from './read.ts'
+import { freshTask, readTask } from './read.ts'
 import { childReplacedLetter, stuckRestartLetter } from '../../shared/prompt/letters/notice.ts'
 
 /**
@@ -193,7 +193,7 @@ export function createStuckChild(s: TasksScope) {
         why,
       )
       const p = s.live.get(parent.id)
-      const target = p?.task ?? parent
+      const target = freshTask(s, parent)
       if (rebindChildWait(target, id, r.id, title)) {
         target.updatedAt = new Date().toISOString()
         if (p) p.rev++

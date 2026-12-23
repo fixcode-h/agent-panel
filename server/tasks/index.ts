@@ -317,14 +317,15 @@ export function tasksApi(deps: {
     // 而「继续执行」只在 stopped 时出现——用户看到「继续会重新拉起」却没有入口（用户报的现象）。
     // 引擎收尾可能把状态改回 done（这一轮做完了），所以有执行位时要等它收完再看一眼
     cancelWait(id)
+    const busy = (x: string) => live.has(x)
     const entry = live.get(id)
     // 有执行位的一律等它收尾完再看：刚 reserve、还在启动（done 还没赋值）的窗口里拿旧快照写回，
     // 会把正在启动的一轮覆盖成已停止；收尾完再判一次，计划没做完的才落静止
     if (entry) {
-      if (entry.done) void entry.done.then(() => settleReclaimed(store, id, 'presence')).catch(() => {})
+      if (entry.done) void entry.done.then(() => settleReclaimed(store, id, 'presence', busy)).catch(() => {})
       return
     }
-    void settleReclaimed(store, id, 'presence')
+    void settleReclaimed(store, id, 'presence', busy)
   })
   // 宽限到达时先问这一句：还在跑的对话不按「离开多久」回收（见 keepAliveBusy）
   setPresenceBusy((id) => keepAliveBusy(id))
@@ -334,7 +335,7 @@ export function tasksApi(deps: {
 
   // 服务重启时，之前没跑完的任务标记为已停止（见 server/tasks/startup.ts）。
   // 对外暴露成 ready：读取「被更新打断的任务」时要等这一步做完，否则还会读到 running
-  const ready = migrateOnStart(store, claims)
+  const ready = migrateOnStart(store, claims, live)
 
   /**
    * 强制更新、面板退出要记下哪些任务（重启后问用户要不要继续）：只记这次真正被打断的——

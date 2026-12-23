@@ -16,8 +16,20 @@ type Store = Pick<ReturnType<typeof createTaskStore>, 'list' | 'get' | 'update'>
  * 服务重启时的迁移：之前没跑完的任务标记为已停止；正在跑的节点记为被打断，继续执行时续接它的会话。
  * tasksApi 把它的结果暴露成 ready：读取「被更新打断的任务」时要等这一步做完，否则还会读到 running。
  */
-export async function migrateOnStart(store: Store, claims?: ReturnType<typeof createClaims>): Promise<string[]> {
+export async function migrateOnStart(
+  store: Store,
+  claims?: ReturnType<typeof createClaims>,
+  live?: { has(id: string): boolean },
+): Promise<string[]> {
   const all = await store.list()
+  /**
+   * 取一个要收的对话。服务不等这里做完就开始接请求：开着的页面一重连就会预热、发消息，那是真的在跑，
+   * 不是重启前留下的，收成「已中断」、清掉「执行中」会写到正在跑的这一轮上
+   */
+  const idle = async (id: string) => {
+    const task = await store.get(id)
+    return live?.has(id) ? null : task
+  }
   // 重启前还在执行的（上次没正常退出，退出时没来得及记下名单）：首页据此问要不要全部继续（见 restart-interrupted.ts）
   const crashed: string[] = []
   // 刚启动时内存里一条排队的消息都没有：落盘里还写着「这一轮结束后处理」的已经没人处理了（界面又按 working
@@ -33,14 +45,14 @@ export async function migrateOnStart(store: Store, claims?: ReturnType<typeof cr
   // 进了回收站的对话不在这里处理：用户已经把它删了，恢复后不该带着一条「已中断，点继续执行」
   // 诊断报告在等用户确认的（ADR 0045）：等的是用户不是 CLI，重启不算打断，回到等确认、不写「已中断」
   for (const meta of all.filter((x) => diagnosisWaiting(x) && x.status === 'running' && !taskDeleted(x))) {
-    const task = await store.get(meta.id)
+    const task = await idle(meta.id)
     if (task) await store.update(task.id, rewaitDiagnosis(task), { keepUpdatedAt: true })
   }
   for (const meta of all.filter(
     (x) => (x.status === 'running' || restartInterrupted(x)) && !diagnosisWaiting(x) && !taskDeleted(x),
   )) {
     // 列表里只有用户消息，改之前取完整的
-    const task = await store.get(meta.id)
+    const task = await idle(meta.id)
     if (!task) continue
     // 面板重启、服务退出打断的，不是用户按的暂停：界面要说清原因。结算口径见 settleStopped
     // 和退出时记名单同一个口径（restartUnfinished）：停在等下一句、计划也做完了的不算在运行
@@ -76,7 +88,7 @@ export async function migrateOnStart(store: Store, claims?: ReturnType<typeof cr
   // 不清掉的话清理（cleanup.ts 的 chatBusy、sweepTaskInfoOf）永远当它在用，回收判定也会把它算进去
   for (const meta of await store.list())
     if (meta.working === true || meta.awaitingUser === true || meta.prewarming === true) {
-      const task = await store.get(meta.id)
+      const task = await idle(meta.id)
       if (!task) continue
       await store.update(
         task.id,
@@ -91,7 +103,7 @@ export async function migrateOnStart(store: Store, claims?: ReturnType<typeof cr
   for (const meta of await store.list()) {
     if (taskDeleted(meta)) continue
     if (!meta.messages.some(lostHeld) && !lostWaits({ plans: structuredClone(meta.plans), steps: meta.steps })) continue
-    const task = await store.get(meta.id)
+    const task = await idle(meta.id)
     if (!task) continue
     lostWaits(task)
     await store.update(task.id, { ...task, messages: markLost(task.messages) }, { keepUpdatedAt: true })
@@ -105,7 +117,7 @@ export async function migrateOnStart(store: Store, claims?: ReturnType<typeof cr
   for (const meta of await store.list()) {
     if (taskDeleted(meta)) continue
     if (!meta.steps.some((x) => x.slot === 'sub' && x.status === 'running') && !meta.requests.some(dead)) continue
-    const task = await store.get(meta.id)
+    const task = await idle(meta.id)
     if (!task) continue
     const hit = task.steps.filter((x) => x.slot === 'sub' && x.status === 'running')
     for (const x of hit) pauseUnit(x, Date.parse(task.updatedAt))

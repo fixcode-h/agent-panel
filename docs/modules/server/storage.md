@@ -47,12 +47,12 @@
 - **`server/tasks/held.ts`**：最近用过的 12 份（合计 1600 万字符）一直留着；被挤出去的留弱引用，还有人拿着就接着给同一份，没人拿着才放掉、下次读盘。
 - **`store.update`**：把传进来的合进内存那一份、返回的也是它，不换对象。带完整对话的是整份写回，少了的键就是清掉了；不带 `messages` 的只盖传进来的几个字段；列表里拿到的摘要（只有用户消息）写回时不会把完整对话截短。`updateMeta` 同样改到内存那一份。
 - **执行位（`server/tasks/slot.ts`）**：`reserve` 用 `store.own` 拿内存里那一份，不再拷贝，开始一轮也不用整份复制几 MB 的对话。占住以后没开起来，用 `keepRunState` / `keepTurn` 把改过的几个字段还原。
-- **放弃卡住的执行（`store.detach`）**：唯一换对象的地方。那一轮的引擎可能过一会儿才回过神来接着改，所以内存里换成拷贝，原来那个作废，再写回会被忽略并记一行日志。
+- **放弃卡住的执行（`store.detach`）**：唯一换对象的地方。那一轮的引擎可能过一会儿才回过神来接着改，所以内存里换成拷贝，原来那个作废，再写回会被忽略并记一行日志。放弃之前就取出了对话、正等着别的事的地方，用 `freshTask`（`server/tasks/read.ts`）顺着 `held.ts` 的 `currentOf` 换到现在的那份；`store.own` 占执行位时也换。对话已经永久删除的不放回内存。
 - **前后比较**：上一次写回的对象到下一次已经变了，`onTaskChange` 给的「之前」是 `TaskMark`（`server/tasks/task-mark.ts`）：完成时间、状态、待确认数、收尾请求、做完的步骤这几样普通值。
 
 写接口时照 [task-record 教训](../../lessons/task-record.md)：等过之后用 `readTask` 再取一次，只改自己的字段。剩下的调用点逐步换成只提交改动是下一步，没做。
 
-- 回归：`server/tasks/store-same.test.ts`（同一份、挤出去找回、摘要写回、清字段）、`slot.test.ts`、`after-wait.test.ts`（七处接口等的时候又被改）、`scripts/e2e/16-shared-dir.mjs`。
+- 回归：`server/tasks/store-same.test.ts`（同一份、挤出去找回、摘要写回、清字段）、`slot.test.ts`、`after-wait.test.ts`（各接口等的时候又被改）、`stale-hold.test.ts`（手里那份已经作废或过时）、`scripts/e2e/16-shared-dir.mjs`。
 
 ## 数据版本号与一次性迁移（ADR 0060）
 

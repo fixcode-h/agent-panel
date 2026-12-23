@@ -194,3 +194,17 @@ test('migrateOnStart：诊断报告还在等用户确认的子对话（保活着
   assert.deepEqual(crashed, ['other'], '不进重启后的继续名单：等的是用户，不该拉起 CLI')
   assert.equal(store.map.get('other')!.status, 'stopped')
 })
+
+test('migrateOnStart：收到它之前页面已经重连、又开始执行的对话不动，别的照常收', async () => {
+  const steps = [{ id: 'st1', title: '子任务', slot: 'sub', status: 'running' }]
+  const store = memStore([
+    task('again', { status: 'running', working: true, prewarming: true, steps }),
+    task('left', { status: 'running', working: true }),
+  ])
+  const crashed = await migrateOnStart(store, undefined, new Set(['again']))
+  const tk = store.map.get('again')!
+  assert.deepEqual([tk.status, tk.working, tk.prewarming, tk.steps[0].status], ['running', true, true, 'running'])
+  assert.equal(tk.messages.length, 0, '不写「已中断」的说明')
+  assert.deepEqual(crashed, ['left'])
+  assert.equal(store.map.get('left')!.status, 'stopped')
+})

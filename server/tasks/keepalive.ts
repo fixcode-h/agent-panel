@@ -407,7 +407,7 @@ export function createKeepAlive(s: TasksScope) {
   async function closeWaiting(id: string, e: Live) {
     await endLive(id, e, 'close')
     // 计划没做完、落盘还写着执行中的，和页面宽限回收一样收口成已停止，界面不会一直转圈
-    if (!s.live.has(id)) await settleReclaimed(s.store, id, 'close')
+    await settleReclaimed(s.store, id, 'close', (x) => s.live.has(x))
   }
 
   return {
