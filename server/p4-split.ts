@@ -1,6 +1,7 @@
 import { vcsExec, vcsWhy } from './vcs/run.ts'
 import { isInside } from '../shared/doc-root.ts'
 import { p4Pattern } from './vcs/p4-path.ts'
+import { p4Why } from './vcs/p4-why.ts'
 import { isUnresolved, RESOLVE_NEXT, UNRESOLVED } from './vcs/p4-resolve.ts'
 
 /**
@@ -181,6 +182,13 @@ export async function splitChangelists(
   const opened = await run(['-ztag', 'opened', '-c', from, ...files])
   // 没有打开的文件时 p4 把「file(s) not opened」写在 stderr、退出码不一定是 0
   const all = parseZtag(opened.out).filter((r) => r.depotFile)
+  // 连不上、超时也是一个文件都没有：照实说问不到。说成「没有打开的文件」的话，Agent 会以为自己没改过，或者跑去重新签出
+  const why = all.length ? '' : p4Why(opened.err)
+  if (why)
+    return {
+      ok: false,
+      info: `问不到 P4 现在打开着哪些文件，一个都没分：${why}。不是没改过：等 P4 恢复了照原样再调用一次，一直连不上就告诉用户。`,
+    }
   const owner = files.length || !all.length ? undefined : await opts.owner?.()
   // 问不到本地路径的：不挑进文档根（不能因为查不到就漏分），也不当成这个对话的
   const local =

@@ -31,7 +31,7 @@
 - 内置钩子 `p4-auto-open`（`server/hooks/p4-open.ts`）：Agent 改文件前后签出；补丁、命令（rm、mv……）删掉、改名的工具后登记成 `p4 delete` / `p4 move`（`p4-gone.ts`，认命令的在 `shell-moves.ts`），脚本里删的看不出来。同一轮里签出过的不再问；换了一轮、文件变回只读（撤销、用户在 P4V 里提交或还原过）就重新问。
 - 每轮改动的撤销（`server/turn/keep/p4-undo.ts`）：写回文件前后把签出、变更列表、删除和改名一起还原，还没 resolve 的签出留着、告诉用户，见 [ADR 0112](../../adr/0112-kept-turn-changes.md)。
 - 每轮改动里命令行改的文件（`server/turn/keep/commands.ts`）：一轮最多问两次打开着哪些、一次 `reconcile -n`。
-- 按类型分 changelist（`server/p4-split.ts`，面板工具 `p4_split_changelists`）：几个对话、用户自己都在同一个 default 里，没写 `files` 时只分这个对话改过的（`server/tasks/p4-owner.ts`：编辑工具改的、命令改的、子对话名下的认领；以前改过、后来是别的对话在改的不算），剩下的列出来写明哪个对话改过或不清楚。写了 `files` 的照写的分；从编号的分，挪空了才删原来的。改名的一对 P4 只能放在一起（`reopen` 挪一头另一头跟着走），按新名字分类。
+- 按类型分 changelist（`server/p4-split.ts`，面板工具 `p4_split_changelists`）：几个对话、用户自己都在同一个 default 里，没写 `files` 时只分这个对话改过的（`server/tasks/p4-owner.ts`：编辑工具改的、命令改的、子对话名下的认领；以前改过、后来是别的对话在改的不算），剩下的列出来写明哪个对话改过或不清楚。写了 `files` 的照写的分；从编号的分，挪空了才删原来的。改名的一对 P4 只能放在一起（`reopen` 挪一头另一头跟着走），按新名字分类。P4 连不上、超时时说「问不到、一个都没分」，不说成没有打开的文件。
 - UE 插件：`ue/server/vcs.ts`（所有 p4 / svn / git 调用）、`ue/server/p4-checkout.ts`（保存资源前后签出）、`ue/server/detect.ts`。
 - UE 插件：资源页左栏「版本管理」（`ue/server/vcs-pending.ts` 经 `pendingChanges` 取数）。
 - 表格插件：`tables/server/tables/routes.ts` 的 `p4Edit`、`write.ts` 的 `ensureWritable`、`vcs-ops.ts`。

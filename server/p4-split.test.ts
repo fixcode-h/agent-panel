@@ -229,3 +229,15 @@ test('p4 说成功但文件没挪过去：不报分好，点名是哪几个；�
   assert.match(r2.info, /空的 101 已经删掉/)
   assert.deepEqual(none.calls.find((c) => c.args[1] === '-d')?.args, ['change', '-d', '101'])
 })
+
+test('P4 连不上、超时：照实说问不到、一个都没分，不说成没有打开的文件；真没有打开的才让它先签出', async () => {
+  for (const err of [p4Reply('down').err, 'p4 opened：超时没有结束']) {
+    const r = await splitChangelists(async () => ({ ok: false, out: '', err }), { descriptions: { 'C++': '改血量' } })
+    assert.equal(r.ok, false)
+    assert.match(r.info, /问不到 P4.*(Connect to server failed|超时没有结束).*不是没改过.*恢复/)
+    assert.doesNotMatch(r.info, /没有打开的文件|p4 edit/)
+  }
+  const none = { ok: true, out: '', err: 'Source/A.cpp - file(s) not opened in default changelist.' }
+  const r = await splitChangelists(async () => none, { descriptions: {} })
+  assert.match(r.info, /里没有打开的文件.*先用 p4 edit/)
+})
