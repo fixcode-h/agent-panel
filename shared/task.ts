@@ -692,6 +692,7 @@ export function childFacts(
     worktree?: Task['worktree']
     bug?: Task['bug']
     mergedAt?: Task['mergedAt']
+    parentTaskId?: Task['parentTaskId']
     userActions?: Task['userActions']
     watch?: Task['watch']
   },
@@ -1206,9 +1207,12 @@ export function childAutoAskWaiting(x: {
 /** 子对话列表里状态分类的先后：要你处理的在最上面，然后执行中、未完成、做完的、停下的 */
 const stageRank: TaskStage[] = ['you', 'running', 'unfinished', 'done', 'stopped']
 
+/** 子对话这一行的事实里「没做完」怎么算：计划没做完，或者诊断流程停在半路（childState、childWord 共用） */
+export const childUnfinished = (x: Pick<ChildEntry, 'plan' | 'bugLeft'>) =>
+  (!!x.plan && x.plan.done < x.plan.total) || !!x.bugLeft
+
 /** 子对话列表里一行的状态：计划没做完、独立分支没合回、已请收尾都按 convState 一处判（见 ConvState） */
-export const childState = (x: ChildEntry) =>
-  convState({ ...x, unfinished: (!!x.plan && x.plan.done < x.plan.total) || !!x.bugLeft })
+export const childState = (x: ChildEntry) => convState({ ...x, unfinished: childUnfinished(x) })
 
 /** 这一条在列表里算哪个阶段：计划没做完、独立分支没合回的不算已完成（见 taskStage） */
 export const childStage = (x: ChildEntry) => stageOf(childState(x))

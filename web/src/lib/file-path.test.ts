@@ -145,6 +145,10 @@ test('fileRefHtml：短文件名带 fr-short，样式不给它留最小宽度：
   // cart.ts:20 曾经只露出「cart.ts:2」，行号看着就是错的
   assert.match(fileRefHtml({ path: 'src/cart.ts', line: 20 }), /<span class="fr-name fr-short">cart<\/span>/)
   assert.match(fileRefHtml({ path: 'src/shopping-cart.ts', line: 20 }), /<span class="fr-name">shopping-cart<\/span>/)
+  // 链接文字短的一样：[配置](src/a.ts:20) 曾经多宽都只露出「配置:」；文字里带样式的按看得见的字数算
+  const label = (s: string) => fileRefHtml({ path: 'src/a.ts', line: 20 }, { label: s })
+  assert.match(label('配置'), /<span class="fr-name fr-short">配置<\/span>/)
+  assert.match(label('<strong>cfg</strong>'), /<span class="fr-name fr-short"><strong>cfg<\/strong><\/span>/)
 })
 
 test('linkPaths：同一条消息里同名不同路径的，名字前面补上一级目录', () => {
@@ -161,7 +165,7 @@ test('linkPaths：指向本机文件的 Markdown 链接换成文件标记，显�
   )
   assert.match(
     out,
-    /data-path="src\/App.tsx"><span class="fr-text"><span class="fr-name">入口组件<\/span><\/span><\/span>/,
+    /data-path="src\/App.tsx"><span class="fr-text"><span class="fr-name fr-short">入口组件<\/span><\/span><\/span>/,
   )
   // 链接文字就是路径时按文件名显示
   assert.match(

@@ -13,6 +13,7 @@ const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-turn-end-'))
 process.env.AGENT_PANEL_DATA = path.join(dir, 'data')
 
 const { newTask } = await import('../../shared/task.ts')
+const { Diagnosis } = await import('../../shared/bug/diagnosis-schema.ts')
 const { createWorktree } = await import('../exec/worktree.ts')
 const { createChildren } = await import('./children/index.ts')
 const { childMerged } = await import('./merge/after-merge.ts')
@@ -104,4 +105,25 @@ test('共用目录的子对话还在一轮里就被父对话收下：这一轮�
   await y.until(() => y.told.length > 0)
   assert.equal(y.told.length, 1)
   assert.ok(!y.task.resolved)
+})
+
+test('独立分支里没有改动、诊断流程还没走完就停下：报未完成，不自己标完成、不删目录；走到头的照常收口', async () => {
+  const at = new Date().toISOString()
+  const report = (over: object) =>
+    ({ kind: 'report', diagnoses: [Diagnosis.parse({ version: 1, at, confirmed: true, ...over })] }) as Task['bug']
+  // 根因刚确认，临时日志还没加（或已经删干净）：分支和原分支一样，看着就像合回去了
+  const wt = await createWorktree(repo, 'bug', '查一半的')
+  const x = rig({ worktree: wt, bug: report({ phase: 'cause', status: 'approved' }) })
+  x.kids.settleChildTurn(x.task)
+  await x.until(() => x.told.length > 0)
+  assert.deepEqual(x.told, ['unfinished'])
+  assert.ok(!x.task.resolved)
+  assert.ok(existsSync(wt.path))
+
+  // 查下来不用改代码、用户同意了：没有要合的，照旧自己收口
+  const noFix = { kind: 'config', how: '把开关打开' }
+  const y = rig({ worktree: wt, bug: report({ phase: 'cause', status: 'approved', noFix }) })
+  y.kids.settleChildTurn(y.task)
+  await y.until(() => !!y.task.resolved)
+  assert.equal(y.task.resolved, true)
 })

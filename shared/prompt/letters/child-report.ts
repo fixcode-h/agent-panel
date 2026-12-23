@@ -9,7 +9,16 @@ export type ReportNext =
   /** 只剩合回却没请收尾：stops 是第几次停在这里，last 是面板最后一次转告 */
   | { kind: 'merge-only'; stops: number; nudged: boolean; isolated: boolean; last: boolean }
   /** 未完成且在走 Bug 诊断：stuck 是提醒过还停在原地 */
-  | { kind: 'diagnosis'; id: string; stuck: boolean; /** 没有开着的计划步骤 */ planless?: boolean; rejected?: string }
+  | {
+      kind: 'diagnosis'
+      id: string
+      stuck: boolean
+      /** 没有开着的计划步骤 */
+      planless?: boolean
+      rejected?: string
+      /** 在同一处停了好几次：面板最后一次转告 */
+      last?: boolean
+    }
   /** off：用户在设置里关掉了「没做完不收尾」，面板没有催过它 */
   | { kind: 'unfinished'; id: string; stuck: boolean; off?: boolean }
   /** 用户在它的对话里点了放行，让它先停在没做完的地方 */
@@ -44,7 +53,7 @@ export function reportNextText(n: ReportNext | null): string {
       // 不要泛泛地再列一遍报告要有哪些小节（实跑 2026-11-18：问题都在格式和编号上，列小节没用）
       if (n.rejected)
         return `\n它交的诊断报告被面板核对退回了好几次，停下来了。面板最后一次退回的原文：\n${n.rejected}\n下一步：请用户去它的对话里看一眼，用户发「继续」它会照原文改好再交；你要转交意见就指出卡在原文的哪一条，不要另列报告要求。${DIAG_PARENT_RULE}不要另建子对话重做。`
-      return `\n下一步：${n.planless && !n.stuck ? '它这一轮结束了，诊断流程停在半路，面板不会再推它；它说了什么看「最近的结果」' : nudgeText(n.stuck)}。${DIAG_PARENT_RULE}要补的事实、你自己的意见可以用 send_to_conversation 交给它（id ${n.id}），写明是你的意见；不要另建子对话重做。`
+      return `\n下一步：${n.planless && !n.stuck ? '它这一轮结束了，诊断流程停在半路，面板不会再推它；它说了什么看「最近的结果」' : nudgeText(n.stuck)}。${DIAG_PARENT_RULE}要补的事实、你自己的意见可以用 send_to_conversation 交给它（id ${n.id}），写明是你的意见；不要另建子对话重做。${n.last ? '这是面板最后一次转告：交回后它仍停在这里，就停下来告诉用户它的诊断停在哪一步、为什么没往下走，由用户决定，不要再来回催。' : ''}`
     case 'unfinished':
       return `\n下一步：${nudgeText(n.stuck, n.off)}，看上面的结果判断卡在哪：缺信息就回答它，方向不对就改要求，都用 send_to_conversation 交回这个子对话（id ${n.id}），写清新的要求或答案；不要只发「继续」（它会自己接着做，催也没用），也不要另建一个子对话重做。确实做不下去就告诉用户。`
     case 'user-released':

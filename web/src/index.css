@@ -2004,8 +2004,9 @@ body,
 .file-ref .fr-name.fr-short {
   min-width: 0;
 }
+/* 比例要悬殊到名字一点都不缩：只差 100 倍时名字会被挤掉零点几像素，够让 cart 变成「c…」 */
 .file-ref .fr-dim {
-  flex: 0 100 auto;
+  flex: 0 100000 auto;
 }
 .file-ref .fr-ext,
 .file-ref .fr-line {

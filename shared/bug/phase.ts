@@ -398,11 +398,16 @@ export const diagnosisInFlow = (tk: { bug?: { diagnoses?: Diagnosis[] } }) => {
 /**
  * 诊断流程轮到 Agent 接着走（交下一份报告、动手修、去验证），不是在等用户，也没走到头。
  * 子对话停下来时按它判「做完没有」：没列计划、也没改文件的诊断子对话，计划、后台命令、提问三样都不缺，
- * 根因刚确认就停下会报成「交付完了」，父对话把计划里等它的那一步标成完成、以为修好了
+ * 根因刚确认就停下会报成「交付完了」，父对话把计划里等它的那一步标成完成、以为修好了。
+ * 就地查 Bug 的顶层对话不算：没有父对话在等它交付，标题栏、侧栏也不看诊断流程
  */
-export const diagnosisLeft = (tk: Pick<Task, 'bug'> & Partial<Pick<Task, 'resolved' | 'mergedAt'>>): boolean => {
-  if (tk.bug?.kind !== 'report' || tk.resolved || tk.mergedAt) return false
+export const diagnosisLeft = (
+  tk: Pick<Task, 'bug'> & Partial<Pick<Task, 'resolved' | 'mergedAt' | 'parentTaskId'>>,
+): boolean => {
+  if (tk.bug?.kind !== 'report' || !tk.parentTaskId || tk.resolved) return false
   const d = tk.bug.diagnoses?.at(-1)
+  // 合回过的算走到头；合回之后用户说又坏了、又交了新报告的，按新报告看
+  if (tk.mergedAt && !(d && d.at > tk.mergedAt)) return false
   if (!d) return true
   if (d.status === 'pending' || d.status === 'cancelled') return false
   // 用户给了验证结果或点了结束就算走到头（和收尾门禁 diagnosisOwed 一致）

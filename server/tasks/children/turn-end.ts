@@ -8,6 +8,7 @@ import { log } from '../../log.ts'
 import { t } from '../../../shared/i18n.ts'
 import { activePlan, openWork } from '../../../shared/plan/index.ts'
 import { panelWrap } from '../../../shared/wrap-up.ts'
+import { diagnosisLeft } from '../../../shared/bug/phase.ts'
 import { isolated } from '../helpers.ts'
 import type { TasksScope } from '../scope.ts'
 import { readTask, turnAgain } from '../read.ts'
@@ -76,8 +77,12 @@ export async function settleChildWorktree(ctx: ChildrenCtx, childId: string, tur
   // 执行失败的也一样：刚开好分支、一行没改就失败时，分支和原分支一样，看着就像合回去了。父对话收下之后才失败的照常收
   const failed = tk.status === 'failed' && !tk.child?.accepted
   if (closable(tk) && !halted && !failed) {
-    const { holds } = await advanceChildTo(ctx, childId)
-    if (!holds.length) return
+    // 诊断流程走到一半的不收：没列计划、临时日志也删干净了的话分支和原分支一样，按完成条件什么都不缺，
+    // 用户刚同意根因就被标成完成、删掉目录，父对话以为修好了。用户点「解决」、父对话收下的不经这里或照常收
+    if (tk.child?.accepted || !diagnosisLeft(tk)) {
+      const { holds } = await advanceChildTo(ctx, childId)
+      if (!holds.length) return
+    }
     if (await nudgeMerge(ctx, tk)) return
   }
   if (await ctx.drive.nudgePlan(tk, turn)) return

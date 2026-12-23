@@ -4,6 +4,8 @@ import { runEngineTurn } from './index.ts'
 import type { AgentCall, AgentResult, EngineHost } from './host.ts'
 import { AgentInput, type Agent, type StopReason, type Task } from '../schema.ts'
 import { newTask } from '../task.ts'
+import { applyPlan } from '../plan/index.ts'
+import { reopenReviewStep } from '../plan/review.ts'
 
 /**
  * 引擎一轮对话的直接单测（A9）：以前这几条路径只靠 e2e 和 server 侧的集成用例间接兜着，
@@ -150,4 +152,48 @@ test('派出子任务后：这一轮停下等结果，子任务交回后结果�
   assert.equal(task.turns.length, 1, '等结果、交回结果都算同一轮')
   assert.equal(task.turns[0].status, 'done')
   assert.equal(task.status, 'done')
+})
+
+test('复看派出去后清掉「要修」；没看成（失败、被停掉、没交结论）就写回来，看完交了结论的不再挂着', async () => {
+  /** 复看按 r 收场，返回收场后计划里评审那一步的状态和备注，以及跑着的时候的备注 */
+  const after = async (r: (call: AgentCall) => AgentResult) => {
+    let during = ''
+    const { task, host, calls } = makeHost(
+      async (call) => {
+        if (calls.length === 1) {
+          const review = { goal: '改登录页', checks: 'npm test：通过' }
+          const x = call.orch!.spawn([{ title: '复看', instructions: '看新改的', agent: '评审', review } as never])
+          assert.equal(x.ids.length, 1, x.error ?? '')
+        }
+        return { ok: true, text: '好' }
+      },
+      {
+        helper: async (call) => {
+          during = task.plans[0].steps[1].note
+          return r(call)
+        },
+      },
+    )
+    host.agents.push(agent('rev', '评审', { origin: 'builtin:reviewer' }))
+    applyPlan(task, {
+      steps: [
+        { title: '改逻辑', status: 'done' },
+        { title: '评审本次改动', status: 'done', review: true },
+        { title: '跑完整测试', status: 'pending' },
+      ],
+    })
+    assert.ok(reopenReviewStep(task, '评审之后又改了 a.ts'))
+    await runEngineTurn(host)
+    const { status, note } = task.plans[0].steps[1]
+    return { during, status, note }
+  }
+  const asked = { during: '', status: 'running', note: '需要修复：评审之后又改了 a.ts' }
+  assert.deepEqual(await after(() => ({ ok: false, error: 'CLI 退出码 1' })), asked)
+  assert.deepEqual(await after(() => ({ ok: false, stopped: true, error: '' })), asked)
+  assert.deepEqual(await after(() => ({ ok: true, text: '看完了' })), asked)
+  const passed = await after((call) => {
+    call.step!.submitted = { verdict: 'pass', blockers: [], summary: '', left: '', at: '2026-12-23T00:00:00.000Z' }
+    return { ok: true, text: '看完了' }
+  })
+  assert.deepEqual(passed, { ...asked, note: '' })
 })

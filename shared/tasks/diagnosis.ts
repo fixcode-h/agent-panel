@@ -27,6 +27,7 @@ import {
   type ChildEntry,
   type ConvState,
 } from '../task.ts'
+import { diagnosisLeft } from '../bug/phase.ts'
 import { helperRunning } from './helpers.ts'
 import { stateWord, type StateWord } from './word.ts'
 
@@ -81,6 +82,8 @@ type DiagTask = Pick<
   userActions?: Task['userActions']
   /** 问过 git 的独立分支情况（页面从 /worktrees 拿）：记录上的 state 只写面板走过的动作，合回了也常常还是 active */
   branch?: { baseBranch: string; merged: boolean; unreadable?: string }
+  bug?: Task['bug']
+  mergedAt?: string
 }
 
 /** 面板推它接着做计划的那条消息（见 server/tasks/drive.ts 的 nudgePlan）：开头固定 */
@@ -255,11 +258,13 @@ function headlineOf(
       return { headline: t('已中断：{why}', { why: stopReasonText(task.stopReason) }), tone: 'subtle' }
     case 'wrapup':
       return { headline: t('只剩合回，在等父对话收尾'), tone: 'success' }
-    case 'unfinished':
+    case 'unfinished': {
       if (openPlan(task)) return { headline: t('这一轮结束了，但计划还没做完'), tone: 'warning' }
-      return task.branch?.unreadable
-        ? { headline: t('这一轮结束了，没查到改动合没合回'), tone: 'warning' }
-        : { headline: t('这一轮结束了，改动还没合回'), tone: 'warning' }
+      // 查 Bug 停在半路的：分支上多半什么都没改，说「改动还没合回」会让人去催它合回
+      if (diagnosisLeft(task)) return { headline: t('这一轮结束了，诊断流程还没走完'), tone: 'warning' }
+      const left = task.branch?.unreadable ? t('这一轮结束了，没查到改动合没合回') : t('这一轮结束了，改动还没合回')
+      return { headline: left, tone: 'warning' }
+    }
     default:
       if (task.resolved) return { headline: t('已完成'), tone: 'success' }
       return task.cliAlive && task.awaitingUser
