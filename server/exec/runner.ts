@@ -47,7 +47,7 @@ import { createDrafting } from './drafting.ts'
 import { createToolRows } from './tool-rows.ts'
 import { makeStillCurrent } from './still-current.ts'
 import { withRules } from './rules-watch.ts'
-import { newRunState } from './run-state.ts'
+import { newRunState, turnPlacer } from './run-state.ts'
 import { createApply } from './run-events.ts'
 import { createWaiting } from './run-wait.ts'
 import { afterProcess, finishTurn } from './run-finish.ts'
@@ -284,8 +284,8 @@ async function runAgent(
     system.compacted()
     call.onCompacted?.()
   }
-  // 这一轮在 CLI 会话里的位置，结束后记在触发它的用户消息上（分叉、撤回用）
-  const turn: { id: string; end: string } = { id: '', end: '' }
+  // 这一轮在 CLI 会话里的位置记在触发它的用户消息上（分叉、撤回用）；留着的进程接连处理好几条，各记各的
+  const placeTurn = turnPlacer({ task, sessionKey, st, asker, fork: def.fork })
   // 改了文件就去 git 里重新读一次改动，更改面板边跑边更新；读得太勤会拖慢大仓库，最多一秒半一次
   const refreshChanges = () => {
     if (!ctx.isGit || st.gitTimer || st.gitBusy) return
@@ -338,6 +338,7 @@ async function runAgent(
   const endTurn = () => {
     if (st.turnEnded) return
     st.turnEnded = true
+    placeTurn()
     markTurnDone(task)
     closeChanges()
     ctx.onTurnEnd?.(turnInfo(turnTools(), turnMsgs()))
@@ -406,7 +407,7 @@ async function runAgent(
     toolRows,
     fileEvents,
     toolStart,
-    turn,
+    placeTurn,
     errors,
     asked,
     newMsg,
@@ -607,9 +608,7 @@ async function runAgent(
   for (const m of mine) if (m.text && m.role === 'agent') texts.push(m.text)
   // 空回合兜底只看最后一轮：保活时前几轮的回复不能把最后一条没人答的消息盖住
   const turnTexts = turnMsgs().flatMap((m) => (m.text && m.role === 'agent' ? [m.text] : []))
-  // 记下这一轮在会话里的位置，分叉、撤回时让 CLI 从这里截断
-  if (asker && task.sessions[sessionKey])
-    asker.turn = { session: task.sessions[sessionKey], id: turn.id, end: turn.end }
+  placeTurn()
   // 被停下、出错的一轮没走到 endTurn：改过的文件照样记上，用户才能撤销做了一半的改动。
   // 等快照拍完再落盘，免得卡片写在落盘之后丢了
   if (!st.prewarmMode) closeChanges()

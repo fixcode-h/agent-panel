@@ -45,7 +45,7 @@
 | 字段                                    | 写                                                  | 读                                      |
 | --------------------------------------- | --------------------------------------------------- | --------------------------------------- |
 | `prewarmMode`                           | run-events、run-wait                                | run-events、run-wait、runner            |
-| `turnMark`                              | run-wait                                            | run-finish、run-wait、runner            |
+| `turnMark`                              | run-events、run-wait                                | run-finish、run-wait、runner            |
 | `changesOpen`                           | runner                                              | runner                                  |
 | `cur`                                   | run-events、run-finish、run-steer、run-wait、runner | 同左                                    |
 | `result`                                | run-events                                          | run-events、run-wait、runner            |

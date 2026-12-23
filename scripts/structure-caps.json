@@ -4,7 +4,7 @@
     "server/assist.ts::assistApi": 360,
     "server/background.ts::createBackground": 530,
     "server/exec/rpc/codex.ts::codexAdapter": 560,
-    "server/exec/runner.ts::runAgent": 610,
+    "server/exec/runner.ts::runAgent": 608,
     "server/schedules/schedules.ts::schedulesApi": 470,
     "server/summary/index.ts::summaryApi": 330,
     "server/tasks/store.ts::createTaskStore": 520,

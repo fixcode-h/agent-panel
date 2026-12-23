@@ -5,16 +5,56 @@
  */
 import { t } from '../i18n.ts'
 import { grantsBefore, PUSH_RULE } from '../grants/store.ts'
-import type { Task } from '../schema.ts'
+import type { CliDefinition } from '../clis.ts'
+import type { Task, TaskMessage } from '../schema.ts'
 
 /** 用户亲手发的那条消息在第几条（工作流节点里的不算）；找不到返回 -1 */
 export const userMessageIndex = (task: Pick<Task, 'messages'>, messageId: string | undefined) =>
   task.messages.findIndex((m) => m.id === messageId && m.role === 'user' && !m.step)
 
-/** 第 i 条用户消息之前（不含）最近一条用户消息的那一轮，没有时为 null；latest：那一轮是会话的最后一轮 */
+type TurnAt = NonNullable<TaskMessage['turn']>
+const asks = (m: TaskMessage) => m.role === 'user' && !m.step
+
+/**
+ * 把这一轮在 CLI 会话里的位置记到触发它的用户消息上。from 是这一轮从哪条开始：进程启动时带着的那条，或者留着的进程后来等到的那条。
+ * 留着的进程会连着处理好几条，要各记各的：以前只在进程结束时给第一条记一次、记的还是最后一条的结尾，
+ * 撤回以后模型不是还记得撤掉的话，就是前面的也全忘了。
+ * - 中途插话进来的和前一条在同一轮里，CLI 截不到两条中间：能用的位置只记在一条上，其余的只记会话，撤回到插话时按文字带过去；
+ * - 面板消息（后台命令的结果）引出的一轮接在上一条用户消息后面，算在它那里；
+ * - before（Pi）的 id 是这一轮开头那句话的，要丢掉这句时截到它之前：归最早的一条，记过就不换成后面的
+ */
+export function markTurn(
+  messages: TaskMessage[],
+  from: TaskMessage | undefined,
+  at: TurnAt,
+  fork: CliDefinition['fork'],
+) {
+  const start = from ? messages.indexOf(from) : -1
+  if (start < 0) return
+  const bare = { session: at.session, id: '', end: '' }
+  const mine = messages.slice(start).filter(asks)
+  const last = mine.at(-1) ?? messages.slice(0, start).reverse().find(asks)
+  if (!last) return
+  if (fork !== 'before') {
+    for (const m of mine) m.turn = { ...bare }
+    last.turn = { ...at }
+    return
+  }
+  const known = (m: TaskMessage) => (m.turn?.session === at.session ? m.turn.id : '')
+  if (!mine.length) last.turn = { ...bare, id: known(last) }
+  mine.forEach((m, k) => (m.turn = { ...bare, id: k ? '' : known(m) || at.id }))
+}
+
+/**
+ * 第 i 条用户消息之前（不含）最近一条用户消息的那一轮，没有时为 null（留下的对话按文字带给新会话）；
+ * latest：那一轮是会话的最后一轮
+ */
 export function turnBefore(task: Pick<Task, 'messages'>, i: number) {
-  const prev = [...task.messages.slice(0, i)].reverse().find((m) => m.role === 'user' && !m.step)
-  if (!prev?.turn) return { through: null, session: '', latest: false }
+  const prev = task.messages.slice(0, i).reverse().find(asks)
+  // 答过却没记位置的，是旧版本里和前面几条共用一个进程的（见 markTurn）：前一条记的可能是它们后面的结尾，信不过
+  const cut = task.messages[i]
+  const unsure = !!cut && !cut.turn && task.messages.slice(i + 1).some((m) => m.role === 'agent' && !m.step)
+  if (!prev?.turn || unsure) return { through: null, session: '', latest: false }
   const th = prev.turn
   const at = task.messages.indexOf(prev)
   const latest = !task.messages.slice(at + 1).some((m) => m.turn?.session === th.session)

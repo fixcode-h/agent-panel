@@ -3,7 +3,9 @@
 // 以前这些是 runAgent 闭包里的二十几个 `let`，内层函数（收事件、等下一句、插话、收尾）各自读写，
 // 哪个变量被谁改了只能从头读到尾。现在收进一个显式的对象，拆出去的阶段函数拿到它就知道自己会动哪些状态。
 // 谁读谁写见 docs/modules/server-exec/README.md 的「runAgent 的共享状态」。
-import type { TaskMessage } from '../../shared/schema.ts'
+import type { CliDefinition } from '../../shared/clis.ts'
+import { markTurn } from '../../shared/restore/rewind.ts'
+import type { Task, TaskMessage } from '../../shared/schema.ts'
 import type { CliControl } from './invoke.ts'
 import type { RealContext } from './real-context.ts'
 import type { CliEvent } from './parsers.ts'
@@ -16,9 +18,10 @@ export interface RunState {
    * 当前这一轮从哪开始：保活时一个进程会连着处理好几条用户消息，mine 里堆着前几轮的回复。
    * 判「这一轮什么都没做」只能看这一轮自己的输出，不然前一轮的正文会把后面的空回合盖住，
    * 用户的消息落进死回合既没回复也没报错。input 是这一轮要处理的要求，空回合重试时重发它；
-   * msg 是保活、预热的进程等来的那条消息（进程启动时带着的那一轮没有）：丢会话重开时，之前的对话带到它前面为止
+   * msg 是保活、预热的进程等来的那条消息（进程启动时带着的那一轮没有）：丢会话重开时，之前的对话带到它前面为止。
+   * id、end 是 CLI 报的这一轮在会话里的位置，记到触发它的消息上（分叉、撤回用，见 shared/restore/rewind.ts 的 markTurn）
    */
-  turnMark: { from: number; touched: number; input: string; msg?: TaskMessage }
+  turnMark: { from: number; touched: number; input: string; msg?: TaskMessage; id?: string; end?: string }
   /** 这一轮的改动卡片已经拍了起点、还没收口 */
   changesOpen: boolean
   /** 正在往里写输出的那条回复；置 undefined 表示之后的输出另起一条 */
@@ -98,4 +101,19 @@ export function endPrewarm(st: RunState, ctx: Pick<RealContext, 'onFirstMessage'
   if (!st.prewarmMode) return
   st.prewarmMode = false
   ctx.onFirstMessage?.()
+}
+
+/** 把正在处理的这一轮在 CLI 会话里的位置记到触发它的消息上：等来的那条，没有就是进程启动时带着的 asker */
+export function turnPlacer(d: {
+  task: Task
+  sessionKey: string
+  st: RunState
+  asker: TaskMessage | undefined
+  fork: CliDefinition['fork']
+}) {
+  return () => {
+    const session = d.task.sessions[d.sessionKey]
+    const { msg, id = '', end = '' } = d.st.turnMark
+    if (session) markTurn(d.task.messages, msg ?? d.asker, { session, id, end }, d.fork)
+  }
 }

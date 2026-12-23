@@ -69,10 +69,10 @@ export function pickSession(x: SessionPickInput) {
     else if (th && def.fork === 'before' && rewind?.cut?.id && rewind.cut.session === th.session)
       [resume, fork] = [th.session, { before: rewind.cut.id }]
     else if (th && rewind?.latest && def.fork !== 'none') [resume, fork] = [th.session, {}]
-    else if (th) {
-      // CLI 截不了会话：开新会话，把留下的对话（这条要求之前的）带上
+    else {
+      // CLI 截不了会话，或者不知道该截在哪：开新会话，把留下的对话（这条要求之前的）带上；撤到第一条的没有要带的
       const upto = asker ? task.messages.indexOf(asker) : task.messages.length
-      carry = carryPrompt(task, upto)
+      if (task.messages.slice(0, upto).some((m) => m.role === 'user' && !m.step)) carry = carryPrompt(task, upto)
     }
   }
   // 续接的会话里有别的模型（或接口）留下的历史：接口可能不认，报请求无效时按「拒绝了历史」退回带文字重开。
