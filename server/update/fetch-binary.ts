@@ -12,6 +12,7 @@ import { pipeline } from 'node:stream/promises'
 import { t } from '../../shared/i18n.ts'
 import type { BinaryAsset } from '../../shared/integrations.ts'
 import { downloadCandidates } from '../../shared/tools/gh-download.ts'
+import { retryBusy } from '../disk/busy-retry.ts'
 import { abortError, abortable } from '../exec/abortable.ts'
 import { capture } from '../exec/process.ts'
 import { netFetchDirect } from '../net.ts'
@@ -176,7 +177,8 @@ export const fetchFiles = (a: Package, files: { entry: string; dest: string }[],
         // 先放到旁边再改名：换掉旧版本时不会留下半个文件
         await copyFile(inner, `${dest}.new`)
         if (process.platform !== 'win32') await chmod(`${dest}.new`, 0o755)
-        await rename(`${dest}.new`, dest)
+        // 刚放好的程序常被杀毒软件打开扫一遍（frpc 尤其多），这时改名会报被占用，等一会儿再试
+        await retryBusy(() => rename(`${dest}.new`, dest))
       }
     } finally {
       await rm(work, { recursive: true, force: true })
