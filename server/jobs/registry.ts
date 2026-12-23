@@ -5,7 +5,9 @@
  *
  * 状态有变化就推一次整份（停手 200 毫秒合并），页面不轮询。日志在内存里留最近 MAX_LINES 行，按行号增量取
  */
+import { t } from '../../shared/i18n.ts'
 import type { BgJob, BgJobLog } from '../../shared/jobs/types.ts'
+import { log } from '../log.ts'
 import { signalPages } from '../page-events.ts'
 
 const MAX_LINES = 4000
@@ -166,16 +168,31 @@ export function jobLog(id: string, from = 0): BgJobLog | undefined {
   }
 }
 
-/** 取消：返回说明（成功或为什么不行） */
+/** 取消。不行时 info 是给用户看的一句中文（会原样弹出来，插件也直接用）：没停下来的可以再点一次 */
 export async function cancelJob(id: string): Promise<{ ok: boolean; info: string }> {
   const e = jobs.get(id)
-  if (!e) return { ok: false, info: 'not-found' }
-  if (e.job.status !== 'running') return { ok: false, info: 'ended' }
-  if (!e.cancel) return { ok: false, info: 'not-cancelable' }
+  if (!e) return { ok: false, info: t('没有这条作业（可能面板重启过）') }
+  if (e.job.status !== 'running') return { ok: false, info: t('这条作业已经结束了') }
+  if (!e.cancel)
+    return {
+      ok: false,
+      info: e.job.noCancel ? t('现在不能取消：{why}', { why: e.job.noCancel }) : t('这条作业不能取消'),
+    }
   e.canceled = true
   e.job.cancelable = false
   changed()
-  await e.cancel()
+  try {
+    await e.cancel()
+  } catch (err) {
+    // 停的时候出错（结束不了进程、连不上服务器）：它还在跑，不能记成已取消，「取消」也要还给用户
+    if (e.job.status === 'running') {
+      e.canceled = false
+      e.job.cancelable = !!e.cancel
+      changed()
+    }
+    log.warn('jobs', '取消后台任务失败', { id, title: e.job.title, error: (err as Error).message })
+    return { ok: false, info: t('没能取消，可以再试一次：{why}', { why: (err as Error).message }) }
+  }
   return { ok: true, info: '' }
 }
 

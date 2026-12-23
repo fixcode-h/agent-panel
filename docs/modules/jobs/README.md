@@ -12,6 +12,7 @@
 ## 怎么用
 
 - 服务端（面板或插件经开放模块）：`const job = startJob({ source: 'ue', projectId, kind: 'build', title, cancel })`，跑的时候 `job.log(...)`、`job.progress({ phase, done, total })`，结束 `job.end(ok, info)`。取消时面板调 `cancel`，调用方照常 `end`，状态会记成已取消；在自己页面上取消的用 `end('canceled')`。小工具起的写上 `tool`，「后台任务」里能点过去。
+- 取消不了时 `cancelJob` 返回的 `info` 是给用户看的一句话（没有这条、已经结束、现在不能停的原因），页面和插件直接显示。`cancel` 抛错（结束不了进程）时作业还算在跑，「取消」还能再点。
 - 做到一半停不下来：`job.cancelable(undefined, 原因)`，界面写原因代替「取消」；又能停了再给一个取消函数。
 - 面板要重启（更新、退回）：正在跑的会列给用户，默认等它们做完（`server/update/wait.ts`）；用户不等时 `stopJobsForRestart()` 按 `cancel` 停。重启后自己会接着做、下了一半能续的，另给 `beforeRestart`，免得当成用户不要了。
 - 小工具里分几步做的事（部署、安装）用 `server/tools/step-job.ts` 的 `stepJobs()`，不另写一份：登记、步骤状态、取消、收尾都有，步骤上写 `noCancel` 就从那一步起不给取消。
