@@ -525,6 +525,8 @@ export const CliSpec = z.object({
         hint: z.string().default(''),
         /** 选了这一档时 CLI 仍然发来的确认请求由面板直接允许（见 PermissionOption.autoAllow） */
         autoAllow: z.boolean().optional(),
+        /** 选了这一档时命令只有认得出是只读的才自动放行，别的照常弹卡（见 PermissionOption.askWrites） */
+        askWrites: z.boolean().optional(),
       }),
     )
     .min(1),
@@ -935,6 +937,7 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
       label: tr(p.label),
       hint: tr(p.hint),
       ...(p.autoAllow ? { autoAllow: true } : {}),
+      ...(p.askWrites ? { askWrites: true } : {}),
     })),
     defaultPermission: spec.defaultPermission ?? spec.permissions[0].id,
     systemPromptFlag: !!spec.systemPromptFlag,

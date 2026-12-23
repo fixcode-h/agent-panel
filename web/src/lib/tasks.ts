@@ -452,7 +452,8 @@ export function panelTool(tool: ToolUse): ToolUse | null | undefined {
         { evidence: t('交论证'), cause: t('交根因'), plan: t('交修复方案'), fix: t('交修复'), verify: t('请你验证') }[
           a.phase as 'evidence'
         ] ?? t('交诊断报告'),
-        firstLine(a.rootCause) || firstLine(a.symptom),
+        // 根因、现象先记在档案里（update_bug_case），这里只剩这一份改了什么；旧对话直接写在这里的照样显示
+        firstLine(a.rootCause) || firstLine(a.symptom) || firstLine(a.whatChanged),
         'other',
         text(a.fix),
       )

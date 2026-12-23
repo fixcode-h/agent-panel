@@ -83,12 +83,13 @@
     {
       "id": "workspace-write",
       "label": "可写项目目录",
-      "hint": "沙箱内运行，可以改项目目录里的文件；需要越过沙箱时在任务页上请你确认"
+      "hint": "沙箱内运行，可以改项目目录里的文件；要越过沙箱时，改沙箱外的文件和删除、推送、发布这类命令会请你确认，其余命令直接放行"
     },
     {
       "id": "read-only",
       "label": "只读",
-      "hint": "只能读文件和跑只读命令"
+      "hint": "沙箱里只能读文件；要越过沙箱时，只读命令直接放行，改文件、联网和别的命令都先请你确认（派出去的评审照默认规则，不多问）",
+      "askWrites": true
     },
     {
       "id": "danger-full-access",
@@ -438,8 +439,8 @@
       "最高": "Max",
       "Codex 每次启动读 AGENTS.md，同目录有 AGENTS.override.md 时用它代替。AGENTS.md 和「项目说明」是同一个文件。": "Codex reads AGENTS.md on every start, or AGENTS.override.md instead when it exists. AGENTS.md is the same file as Project notes.",
       "可写项目目录": "Workspace write",
-      "沙箱内运行，可以改项目目录里的文件；需要越过沙箱时在任务页上请你确认": "Runs in a sandbox and can edit files in the project directory; leaving the sandbox is confirmed on the task page",
-      "只能读文件和跑只读命令": "Can only read files and run read-only commands",
+      "沙箱内运行，可以改项目目录里的文件；要越过沙箱时，改沙箱外的文件和删除、推送、发布这类命令会请你确认，其余命令直接放行": "Runs in a sandbox and can edit files in the project directory. When it needs to leave the sandbox, editing files outside it and commands such as deleting, pushing or publishing ask you first; other commands are allowed",
+      "沙箱里只能读文件；要越过沙箱时，只读命令直接放行，改文件、联网和别的命令都先请你确认（派出去的评审照默认规则，不多问）": "The sandbox only allows reading files. When it needs to leave the sandbox, read-only commands are allowed; editing files, using the network and any other command ask you first (dispatched reviews follow the default rules and do not ask more)",
       "完全访问": "Full access",
       "不使用沙箱、不确认，只在信任的项目里用": "No sandbox, no confirmations. Use only in trusted projects"
     }

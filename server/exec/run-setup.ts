@@ -36,6 +36,7 @@ import type { RunVerdict } from '../../shared/bug/run-asks.ts'
 import { systemNote } from './recovery.ts'
 import { anySignal, yieldApiSlot } from './api-gate.ts'
 import { backgroundGrant } from '../grants/background.ts'
+import { dispatchedReview, grantMode } from '../grants/mode.ts'
 import { makeAlert } from '../../shared/alerts.ts'
 import { placeableSkillNames, prepareRunSkills, type RunSkills } from '../skills/run-skills.ts'
 import { skillsNamedIn } from '../../shared/skills/activation.ts'
@@ -186,8 +187,8 @@ export async function prepareLaunch(
 
   // run_background 的命令和 CLI 自己跑的过同一道授权；弹了卡等用户点的时候才让出 API 名额（也不算空闲卡住），
   // 不用问的命令不让：让出再拿回要排在别人后面，编译、测试会晚开始
-  const perm = def.permissions.find((p) => p.id === build.permission)
-  const skipAll = perm?.autoAllow ? perm.label : ''
+  const review = dispatchedReview(agent.origin, { step, parentTaskId: task.parentTaskId })
+  const mode = grantMode(def, build.permission, review)
   if (composed.orch)
     composed.orch.grantCommand = (command, signal) => {
       const ask = {
@@ -197,10 +198,10 @@ export async function prepareLaunch(
         signal: signal ? anySignal(ctx.signal, signal) : ctx.signal,
       }
       const wait = <T>(go: () => Promise<T>) => yieldApiSlot(ctx, step, go)
-      return backgroundGrant(ask, { command, step, agentId: call.agentId, skipAll, wait })
+      return backgroundGrant(ask, { command, step, agentId: call.agentId, mode, wait })
     }
 
-  return { instructions, input: composed.input, orch: composed.orch, pct, build, env, owner }
+  return { instructions, input: composed.input, orch: composed.orch, pct, build, env, owner, mode }
 }
 
 /**

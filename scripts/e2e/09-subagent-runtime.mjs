@@ -1014,8 +1014,6 @@ await runShard('子对话运行与监管', async (api) => {
     await waitDone(kid.id, 20000)
     step('/bug 发给子对话：标成用户报的 Bug，按完整查找流程展开')
 
-    // 交了诊断报告、停在等用户确认：这一轮已经说完，CLI 不在跑。以前点停止碰不到它，状态还是完成，
-    // 报告又让它一直算在运行，停止按钮一直在、点了没变化（用户报过）
     const diag = {
       symptom: '购物车角标偶尔不刷新',
       repro: 'npm test -- badge.test.ts：并发更新用例失败',
@@ -1045,6 +1043,39 @@ await runShard('子对话运行与监管', async (api) => {
       },
       rating: { tier: 'mid', percent: 90, why: '并发更新没用函数式写法' },
     }
+    // 先记档案、再交（submit_diagnosis 的参数表里没有档案字段）：漏记的一次列全、写明先调哪个工具，补一次就收
+    const { gist, rating, ...rest } = diag
+    const noteThenSubmit = (fields) =>
+      call('POST', `/tasks/${kid.id}/messages`, {
+        text: `UPDATE_BUG_CASE:${JSON.stringify(fields)}\nSUBMIT_DIAGNOSIS:{"phase":"cause"}`,
+      })
+    const submits = () => readLog(log + '.panel').filter((x) => x.name === 'submit_diagnosis')
+    const before = submits().length
+    await noteThenSubmit(rest)
+    await waitFor(async () => submits().length > before, { timeout: 20000, label: '交了一次报告' })
+    const back = submits().at(-1)
+    assert.ok(back.isError, '漏记了两个字段：退回')
+    assert.match(back.text, /gist[\s\S]*rating[\s\S]*下一步：先调一次 update_bug_case/)
+    const missed = await waitDone(kid.id, 20000)
+    assert.equal(missed.bug.diagnoses?.length ?? 0, 0)
+    assert.equal(missed.bug.case.rootCause, diag.rootCause, '记过的留在档案里')
+    await noteThenSubmit({ gist, rating })
+    const caused = await waitFor(
+      async () => {
+        const x = await call('GET', `/tasks/${kid.id}`)
+        return !x.working && x.bug?.diagnoses?.at(-1)?.status === 'pending' ? x : null
+      },
+      { timeout: 20000, label: '补齐后交上了根因' },
+    )
+    assert.equal(submits().length, before + 2, '只来回了一次')
+    assert.equal(caused.bug.diagnoses[0].phase, 'cause')
+    assert.equal(caused.bug.diagnoses[0].rootCause, diag.rootCause, '报告的内容取自档案')
+    await call('POST', `/tasks/${kid.id}/diagnosis/1`, { approve: true, notes: [], overall: '' })
+    step('Bug 档案先记再交：漏记的一次列全，补一次就交上根因')
+
+    // 交了诊断报告、停在等用户确认：这一轮已经说完，CLI 不在跑。以前点停止碰不到它，状态还是完成，
+    // 报告又让它一直算在运行，停止按钮一直在、点了没变化（用户报过）。
+    // 这一份不写阶段、把档案字段直接带在 submit_diagnosis 里：旧会话还会这么调，照样收
     await call('POST', `/tasks/${kid.id}/messages`, {
       text: `SUBMIT_DIAGNOSIS:${JSON.stringify(diag)}`,
     })
@@ -1055,6 +1086,7 @@ await runShard('子对话运行与监管', async (api) => {
       },
       { timeout: 20000, label: '交了诊断报告、停在等确认' },
     )
+    assert.equal(asked.bug.diagnoses.at(-1).phase, 'plan', '根因同意过，按修复方案收')
     assert.notEqual(asked.status, 'stopped', '交完报告这一轮是正常说完的')
     const stopped = await call('POST', `/tasks/${kid.id}/stop`)
     assert.equal(stopped.status, 'stopped', '等确认时点停止：对话落成已停止，停止按钮变回来')

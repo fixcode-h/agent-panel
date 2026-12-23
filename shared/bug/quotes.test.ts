@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setLang } from '../i18n.ts'
 import { BugCase, Diagnosis } from './diagnosis-schema.ts'
-import { fixDiffs, logHits, outcomeMatches, resolveSources, type BugSource } from './quotes.ts'
+import { fixDiffs, logHits, outcomeMatches, resolveSources as resolve, type BugSource } from './quotes.ts'
 import { codeRefMd, hitsMd, outcomesMd, quoteMd } from './quotes-md.ts'
 import type { TaskMessage } from '../schema.ts'
 
@@ -26,6 +26,11 @@ const src: BugSource = {
     '@@ -15,2 +15,2 @@\n-    shipping: Number(o.shipping),\n+    shipping: o.shipping ?? 0,\n@@ -40 +40 @@\n-x\n+y',
 }
 const now = '2026-11-10T00:00:00Z'
+/** 多数用例只看有没有对不上的、说了什么：几条合成一段来断言 */
+const resolveSources = (...a: Parameters<typeof resolve>) => {
+  const { errors, notes } = resolve(...a)
+  return { error: errors.join('\n'), errors, notes }
+}
 const base = (over: Record<string, unknown>) =>
   BugCase.parse({ symptom: '应付 10812', rootCause: 'shipping 是字符串', confirmed: true, ...over })
 const ctx = (over: Partial<Parameters<typeof resolveSources>[1]> = {}) => ({

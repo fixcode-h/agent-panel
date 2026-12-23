@@ -23,10 +23,15 @@ test('开始写工具调用时记下、入参实时转成文字，调用到了�
   assert.ok(cur(), '写入参、用量这些事件不打断')
   d.see({ type: 'tool', tool: { kind: 'other', label: '', detail: '' } })
   assert.equal(cur(), undefined)
+  // 报告的内容先记在档案里：记档案一样边写边显示，不然写一整个阶段时像卡死了
+  d.see({ type: 'gen', text: '', tool: 'mcp__panel__update_bug_case' })
+  d.see({ type: 'gen', text: '{"symptom":"转圈"' })
+  assert.equal(cur()?.text, 'symptom：转圈')
+  d.clear()
   d.see({ type: 'gen', text: '', tool: 'Write' })
   d.clear()
   assert.equal(cur(), undefined, '这一轮结束（进程退出）也去掉')
-  assert.equal(n, 4)
+  assert.equal(n, 6)
 })
 
 test('只有登记过的工具推写到哪了：更新计划只转圈，开子对话只显示标题和任务说明', () => {
