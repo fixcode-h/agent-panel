@@ -23,7 +23,8 @@ export function exportTooBig(list: KindFiles[], dir: string, max = MAX_BACKUP_CH
   return total > max ? tooBigText(list, dir, max) : ''
 }
 
-function tooBigText(list: KindFiles[], dir: string, max: number) {
+/** 说清多大、装得下多少、怎么办；算大小时没超、真拼起来才超的（期间文件又写大了）也用这一句 */
+export function tooBigText(list: KindFiles[], dir: string, max = MAX_BACKUP_CHARS) {
   const label = (k: DataKind) => DATA_KINDS.find((x) => x.id === k)!.label
   const kinds = list
     .map((k) => ({ label: label(k.kind), bytes: k.files.reduce((n, f) => n + f.size, 0) }))
@@ -45,7 +46,7 @@ function tooBigText(list: KindFiles[], dir: string, max: number) {
   )
 }
 
-/** 是不是「字符串太长」：算完大小到真正拼起来之间文件又变大了，和算出来的那句说法一样 */
+/** 是不是「字符串太长」：单个文件转 base64、整份拼成 JSON 都可能抛 */
 export const isTooLong = (e: unknown) =>
   (e instanceof RangeError && /string length/i.test(e.message)) ||
   (e as NodeJS.ErrnoException)?.code === 'ERR_STRING_TOO_LONG'

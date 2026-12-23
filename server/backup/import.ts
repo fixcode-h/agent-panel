@@ -160,8 +160,11 @@ async function rollback(job: Job) {
   for (const p of [...job.mark.paths].reverse()) {
     const old = path.join(job.dir, p.rel)
     if (await exists(old)) {
-      await retryBusy(() => setAside(job, p.rel, REPLACED))
-      await retryBusy(() => job.rename(old, path.join(job.dataDir, p.rel)))
+      // 两步一起重试（和 swap 一样）：等占用的那几秒里别处可能又写盘建出同名目录，只重试改名会一直失败
+      await retryBusy(async () => {
+        await setAside(job, p.rel, REPLACED)
+        await job.rename(old, path.join(job.dataDir, p.rel))
+      })
       continue
     }
     // 原来没有这一类、备份里带来的：挪开就是原样。挪开过一次的不再挪，那之后数据目录里的是用户新写的

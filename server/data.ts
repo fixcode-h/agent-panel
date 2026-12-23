@@ -7,7 +7,7 @@ import { dataContract } from '../shared/api-contract/data.ts'
 import { Settings } from '../shared/schema.ts'
 import { migrateRemovedClis } from '../shared/settings.ts'
 import { CACHE_DIR, DATA_DIR, resetCaches } from './store.ts'
-import { MAX_BACKUP_CHARS, exportTooBig, isTooLong } from './backup/export-size.ts'
+import { MAX_BACKUP_CHARS, exportTooBig, isTooLong, tooBigText } from './backup/export-size.ts'
 import { ImportError, importFiles, importRecords, importsSeen } from './backup/import.ts'
 import { getSettings } from './settings.ts'
 import { MIN_DATA_VERSION, runMigrations } from './migrations/index.ts'
@@ -205,28 +205,29 @@ export function dataApi(deps: { running: () => number; memory: MemorySampler; ma
     const max = deps.maxBackupChars ?? MAX_BACKUP_CHARS
     const big = exportTooBig(list, DATA_DIR, max)
     if (big) return c.json({ error: big }, 413)
-    const { files: out, skipped } = await readBackupFiles(list.flatMap((k) => k.files.map((f) => f.rel)))
-    if (out['settings.json']) {
-      const clean = withoutSecrets(out['settings.json'])
-      if (clean) out['settings.json'] = clean
-      else {
-        delete out['settings.json']
-        skipped.push('settings.json')
-      }
-    }
-    const backup: z.infer<typeof Backup> = {
-      app: 'agent-panel',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      kinds,
-      files: out,
-      ...(skipped.length && { skipped }),
-    }
     try {
+      const { files: out, skipped } = await readBackupFiles(list.flatMap((k) => k.files.map((f) => f.rel)))
+      if (out['settings.json']) {
+        const clean = withoutSecrets(out['settings.json'])
+        if (clean) out['settings.json'] = clean
+        else {
+          delete out['settings.json']
+          skipped.push('settings.json')
+        }
+      }
+      const backup: z.infer<typeof Backup> = {
+        app: 'agent-panel',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        kinds,
+        files: out,
+        ...(skipped.length && { skipped }),
+      }
       return c.json(backup)
     } catch (e) {
+      // 算完大小到真正拼起来之间文件又变大了：说法和上面算出来的一样
       if (!isTooLong(e)) throw e
-      return c.json({ error: exportTooBig(list, DATA_DIR, 0) }, 413)
+      return c.json({ error: tooBigText(list, DATA_DIR) }, 413)
     }
   })
 

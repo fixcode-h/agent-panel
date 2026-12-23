@@ -184,6 +184,21 @@ test('换不回来时旧数据留着、说清在哪，换回来之前不让再�
   untouched()
 })
 
+test('换回原样时被占用、等的那会儿别处又写出同名目录：挪开它接着换，不卡在一半', async () => {
+  let tries = 0
+  const io = (async (from: string, to: string) => {
+    if (from.includes('.new')) throw new Error('disk error')
+    if (to === path.join(dir, 'tasks') && ++tries === 1) {
+      write('tasks/stray.json', 'written meanwhile')
+      throw Object.assign(new Error('locked'), { code: 'EPERM' })
+    }
+    return rename(from, to)
+  }) as typeof rename
+  await assert.rejects(importFiles({ ...both, rename: io }), /已经换回原来的数据：disk error/)
+  assert.equal(tries, 2)
+  untouched()
+})
+
 test('写暂存的时候有任务开始了：不换', async () => {
   let n = 0
   // 接口开头问两次，写完暂存换上之前再问一次
@@ -205,4 +220,16 @@ test('要导出的数据一个文件装不下：说清楚多大、怎么办，�
   assert.match((await get('tasks', 3500)).body.error!, /直接复制整个数据目录/)
   assert.equal((await get('uploads', 3500)).status, 200)
   assert.equal((await get('tasks,uploads', 8000)).status, 200)
+})
+
+test('算大小时没超、拼起来才超（期间文件又变大了）：同一句说明，上限写对', async (t) => {
+  const real = JSON.stringify
+  // 真造几百 MB 太慢：拼整份备份那一下照 V8 的样子抛
+  t.mock.method(JSON, 'stringify', (...a: Parameters<typeof real>) => {
+    if ((a[0] as { app?: string } | null)?.app === 'agent-panel') throw new RangeError('Invalid string length')
+    return real(...a)
+  })
+  const res = await app().request('/data/export?kinds=tasks,uploads')
+  assert.equal(res.status, 413)
+  assert.match(((await res.json()) as { error: string }).error, /最多装 384\.0 MB/)
 })
