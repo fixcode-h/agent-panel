@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { TaskMessage } from '@shared/schema'
 import { deliveryActive, deliveryStatus } from '@shared/task'
 import type { TaskPage } from '@/lib/api'
-import { latestTurnIndex, liveTurnIndex } from '@/lib/latest-turn'
+import { endTurnIndex, latestTurnIndex, liveTurnIndex } from '@/lib/latest-turn'
 import { ANCHOR_RETRY_MS, ANCHOR_TRIES, jumpToMessage } from '@/lib/message-anchor'
 import { blockMsgIds, toBlocks } from '../task-blocks'
 import { BLOCK_LIMIT } from '../task-view-pane'
@@ -57,6 +57,11 @@ export function useTaskBlocks({ task, pendingMsgs, working, limit, setLimit }: T
       }),
     [blocks, working, shownTask],
   )
+  // 停下来以后收尾的一轮：改动卡片、本轮产出、「重新生成」挂在它下面；后面跟着面板写的说明时还是它
+  const endTurn = useMemo(
+    () => (working ? -1 : endTurnIndex(blocks, (b) => b.kind === 'msg' && b.m.role === 'system')),
+    [blocks, working],
+  )
   const shownBlocks = useMemo(() => blocks.slice(hidden), [blocks, hidden])
   // 轮次目录点一条：那一轮在更早没画出来的段里时先显示出来，画好后再按消息标记滚过去（见 message-anchor）
   const jumpToTurn = (msgId: string) => {
@@ -69,5 +74,5 @@ export function useTaskBlocks({ task, pendingMsgs, working, limit, setLimit }: T
     }
     requestAnimationFrame(attempt)
   }
-  return { blocks, hidden, latestTurn, liveTurn, shownBlocks, jumpToTurn }
+  return { blocks, hidden, latestTurn, liveTurn, endTurn, shownBlocks, jumpToTurn }
 }

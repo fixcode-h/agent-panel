@@ -37,3 +37,15 @@ export function liveTurnIndex<B extends { kind: string }>(
   }
   return -1
 }
+
+/**
+ * 停下来以后收尾的是哪一轮：改动卡片、本轮产出、「重新生成」挂在它下面。是最后一段，或者后面只跟着面板自己写的说明。
+ *
+ * 以前只认「最后一段」：面板重启时中断、没拿到用量这类说明自成一段排在回复后面，那一轮就不算最后一轮了，
+ * 改动卡片整张不见，也就没处撤销。用户又说了话的不算：那是下一轮的事
+ */
+export function endTurnIndex<B extends { kind: string }>(blocks: B[], isNote: (b: B) => boolean): number {
+  let i = blocks.length - 1
+  while (i >= 0 && blocks[i].kind === 'msg' && isNote(blocks[i])) i--
+  return i >= 0 && blocks[i].kind === 'turn' ? i : -1
+}
