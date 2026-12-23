@@ -112,6 +112,12 @@ if (args.includes('--record')) {
   process.exit(0)
 }
 
+// 真的过了，但只读文件那一半等于没测：2026-12-23 本机全绿、CI 上 cherry-pick 才写不进只读的副本
+if (process.getuid?.() === 0)
+  console.warn(
+    '现在是 root：只读文件拦不住写入，P4 没签出的文件「写不动」的问题测不出来。换个普通用户再跑一遍（做法见 docs/modules/vcs/README.md）',
+  )
+
 const node = (what, list) => {
   console.log(`\n── ${what} ──`)
   const r = spawnSync(process.execPath, list, { cwd: root, stdio: 'inherit' })

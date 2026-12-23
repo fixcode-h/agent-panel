@@ -34,6 +34,9 @@ export async function runP4Shard(name, fn) {
     FAKE_NO_OUTPUT_FILE: '1',
     // 服务器不回话时一条 p4 最多等这么久（平时一分钟）
     AGENT_PANEL_VCS_TIMEOUT_MS: '5000',
+    // 计划没做完时面板过两秒会自己推一句。用例两步之间也差不多停这么久，撞上时下一句成了插话，假 CLI 不照插话里的清单做，
+    // 用例就一直等到超时。这几片不测它，关掉（21-review-delta 也是）
+    AGENT_PANEL_PLAN_NUDGE_MS: '600000',
   }
 
   const run = async (api) => {

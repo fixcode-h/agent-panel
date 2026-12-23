@@ -433,6 +433,8 @@ test('同事先提交、用户同步过还没 resolve：照样撤得回来，签
 test('钩子没到：和库里的版本对得上就照样能撤，对不上照实标', { skip }, async () => {
   const c = await turn('u8', () => {
     keepNamed('u8', at('Source/Hero.cpp'))
+    // 没签出的是只读的，工具自己去掉只读再写
+    for (const f of ['Source/Hero.cpp', 'Source/Win.cpp']) chmodSync(at(f), 0o644)
     writeFileSync(at('Source/Hero.cpp'), 'int Hp = 8;\n')
     // 看到调用的时候已经写了一半
     writeFileSync(at('Source/Win.cpp'), 'int q;\r\n')
