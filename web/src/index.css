@@ -975,6 +975,10 @@ body,
     word-spacing: normal;
     text-autospace: no-autospace;
   }
+  /* 收窄空格是给等宽的界面字体用的；大标题的衬线字体空格本来就窄，再收就连成一个词（Worksummary） */
+  .font-serif {
+    word-spacing: normal;
+  }
   * {
     @apply border-line;
   }
