@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -15,7 +15,8 @@ const { setSkillActivation } = await import('./activation.ts')
 const { placeableSkillNames, prepareRunSkills } = await import('./run-skills.ts')
 const { isProjectSkill, panelSkillStore } = await import('./config.ts')
 const { oldBundledStore } = await import('../bundled-skills.ts')
-const { adoptLibrary, deleteLibrary, listLibrary, readLibrary, writeLibrary } = await import('../library.ts')
+const { adoptLibrary, deleteLibrary, listLibrary, readLibrary, writeLibrary, writeLibraryEntry } =
+  await import('../library.ts')
 const { readOutsideLedger } = await import('../cli/outside.ts')
 const { ALL_AGENTS } = await import('../../shared/commands.ts')
 const { getCli } = await import('../../shared/clis.ts')
@@ -91,6 +92,23 @@ test('收进面板：复制留着原件，移过去原件进回收站并记外�
   assert.match((await readLibrary(ALL_AGENTS, 'command', 'hello')).content, /说你好/)
   await setSkillActivation({ name: 'my-skill', activation: 'project' })
   await deleteLibrary(ALL_AGENTS, 'skill', 'adopt-me')
+})
+
+test('收进面板：原件在 P4 里没签出、是只读的，收进来的能接着改；以前收进来只读的存的时候也去掉只读', async () => {
+  const dir = path.join(home, '.claude/skills/from-p4')
+  mkdirSync(path.join(dir, 'scripts'), { recursive: true })
+  writeFileSync(path.join(dir, 'SKILL.md'), skillMd('from-p4', 'P4 里的'), { mode: 0o444 })
+  writeFileSync(path.join(dir, 'scripts/run.sh'), '#!/bin/sh\n', { mode: 0o555 })
+  await adoptLibrary('claude', 'skill', 'from-p4', { move: false, overwrite: false })
+  // 看权限位，不看写不写得进去：测试常用 root 跑，只读拦不住它
+  const mode = (f: string) => statSync(path.join(panelSkillStore(), 'from-p4', f)).mode & 0o777
+  assert.equal(mode('SKILL.md') & 0o200, 0o200)
+  if (process.platform !== 'win32') assert.equal(mode('scripts/run.sh'), 0o755, '可执行位还在')
+  for (const f of ['SKILL.md', 'scripts/run.sh']) chmodSync(path.join(panelSkillStore(), 'from-p4', f), 0o444)
+  await writeLibrary(ALL_AGENTS, 'skill', 'from-p4', skillMd('from-p4', '改过'), false)
+  await writeLibraryEntry(ALL_AGENTS, 'skill', 'from-p4', 'scripts/run.sh', 'echo 1\n')
+  assert.deepEqual([mode('SKILL.md') & 0o200, mode('scripts/run.sh') & 0o200], [0o200, 0o200])
+  await deleteLibrary(ALL_AGENTS, 'skill', 'from-p4')
 })
 
 test('每轮带技能：按 CLI 定义给参数或协议请求，没有 runSkills 的在提示里列路径', async () => {

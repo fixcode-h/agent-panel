@@ -19,6 +19,8 @@ on:
       - 'server/exec/review-*.ts'
       - 'server/file-index/vcs.ts'
       - 'server/panel-tools/vcs*.ts'
+      - 'server/project-data/**'
+      - 'server/projects/skills.ts'
       - 'server/tasks/turn-caps-vcs.ts'
       - 'server/turn/**'
       - 'shared/vcs/**'

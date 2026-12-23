@@ -71,6 +71,8 @@ export const libraryContract = {
 
 /** 项目里的一个技能：哪个项目、放在哪个目录、名字 */
 const ProjectSkill = z.object({ projectId: z.string(), repo: z.string(), name: z.string() })
+/** 磁盘上做好了、只是没记进 P4 时给用户看的一句（提交前要自己补上） */
+const untracked = z.string().optional()
 
 export const projectSkillsContract = {
   /** 查询参数 projectId */
@@ -87,14 +89,14 @@ export const projectSkillsContract = {
     method: 'PUT',
     path: '/project-skills/file',
     body: ProjectSkill.extend({ content: z.string() }),
-    res: z.object({ ok: z.boolean(), dir: z.string() }),
+    res: z.object({ ok: z.boolean(), dir: z.string(), untracked }),
   }),
   create: endpoint({
     method: 'POST',
     path: '/project-skills',
     body: ProjectSkill.extend({ description: z.string().optional() }),
-    res: z.looseObject({ dir: z.string() }),
+    res: z.looseObject({ dir: z.string(), untracked }),
   }),
   /** 查询参数 projectId、repo、name */
-  remove: endpoint({ method: 'DELETE', path: '/project-skills/file', res: Ok }),
+  remove: endpoint({ method: 'DELETE', path: '/project-skills/file', res: Ok.extend({ untracked }) }),
 }

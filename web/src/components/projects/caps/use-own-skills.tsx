@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { toast } from '@/lib/toast'
+import { toast, toastSaved } from '@/lib/toast'
 import type { ProjectSkill, ProjectSkillsView } from '@shared/projects/skills'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
@@ -93,10 +93,10 @@ export function useOwnSkills(projectId: string, onChanged: () => void) {
           projectId={projectId}
           view={view}
           onClose={() => setCreating(false)}
-          onDone={(dir) => {
+          onDone={({ dir, untracked }) => {
             setCreating(false)
             reload()
-            toast.success(t('已创建 {dir}，接着改里面的 SKILL.md', { dir }))
+            toastSaved(t('已创建 {dir}，接着改里面的 SKILL.md', { dir }), untracked)
           }}
         />
       )}
@@ -125,13 +125,13 @@ export function useOwnSkills(projectId: string, onChanged: () => void) {
           subject={{ name: optimizing.skill.name, content: optimizing.content }}
           onApply={async (p) => {
             if (p.kind !== 'skill') return
-            await api.saveProjectSkill({
+            const r = await api.saveProjectSkill({
               projectId,
               repo: optimizing.skill.source,
               name: optimizing.skill.name,
               content: p.content,
             })
-            toast.success(t('已更新 {dir}/SKILL.md', { dir: optimizing.skill.dir }))
+            toastSaved(t('已更新 {dir}/SKILL.md', { dir: optimizing.skill.dir }), r.untracked)
             setOptimizing(null)
             reload()
           }}
@@ -143,7 +143,7 @@ export function useOwnSkills(projectId: string, onChanged: () => void) {
           title={t('删除 Skill「{name}」', { name: removing.name })}
           description={
             <span>
-              {t('会删掉项目里的整个文件夹 {dir}（包括里面的脚本等文件），删了要去 Git 里找回来。', {
+              {t('会删掉项目里的整个文件夹 {dir}（包括里面的脚本等文件），删了要去 Git 或 P4 里找回来。', {
                 dir: removing.dir,
               })}
             </span>
@@ -151,8 +151,8 @@ export function useOwnSkills(projectId: string, onChanged: () => void) {
           onOpenChange={(o) => !o && setRemoving(null)}
           onConfirm={async () => {
             try {
-              await api.deleteProjectSkill(projectId, removing.source, removing.name)
-              toast.success(t('已删除 {dir}', { dir: removing.dir }))
+              const r = await api.deleteProjectSkill(projectId, removing.source, removing.name)
+              toastSaved(t('已删除 {dir}', { dir: removing.dir }), r.untracked)
               setRemoving(null)
               reload()
             } catch (e) {

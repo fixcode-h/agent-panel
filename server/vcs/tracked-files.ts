@@ -7,8 +7,9 @@
  * P4 没记上时返回原因给调用方带给用户：不说的话改名看着成功了，提交时才发现库里还是旧的
  */
 import { existsSync } from 'node:fs'
-import { chmod, readdir, rename, rm, stat } from 'node:fs/promises'
+import { chmod, lstat, readdir, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { realUnder } from '../disk/real-path.ts'
 import { log } from '../log.ts'
 import { p4Runner, parseZtag, type P4Run } from '../p4-split.ts'
 import { detectVcs } from './detect.ts'
@@ -107,11 +108,11 @@ async function recordMove(run: P4Run, from: string, to: string, dir: boolean) {
   return why(bad)
 }
 
-/** 不在 P4 工作区里返回 undefined。在上一级目录里跑：abs 自己可能马上要改名、删掉 */
-async function p4In(abs: string): Promise<P4Run | undefined> {
+/** 不在 P4 工作区里返回 undefined。在上一级目录里跑：abs 自己可能马上要改名、删掉。root 是工作区根 */
+async function p4In(abs: string): Promise<{ run: P4Run; root: string } | undefined> {
   const cwd = path.dirname(abs)
   const vcs = await detectVcs(cwd).catch(() => undefined)
-  return vcs?.vcs === 'p4' ? p4Runner(cwd) : undefined
+  return vcs?.vcs === 'p4' ? { run: p4Runner(cwd), root: vcs.root } : undefined
 }
 
 function said(what: string, file: string, reason: string) {
@@ -123,7 +124,7 @@ function said(what: string, file: string, reason: string) {
 /** 改名或移动一个文件 / 文件夹（to 的上级目录要在）。返回没记进 P4 的原因（磁盘上已经改好了）；磁盘上改不了抛错 */
 export async function moveTracked(from: string, to: string): Promise<string | undefined> {
   const dir = (await stat(from)).isDirectory()
-  const run = await p4In(from)
+  const run = (await p4In(from))?.run
   if (!run) {
     await rename(from, to)
     return undefined
@@ -144,13 +145,16 @@ export async function moveTracked(from: string, to: string): Promise<string | un
   return said('改名', to, why([st.error, checkout, st.files.length ? await recordMove(run, from, to, dir) : '']))
 }
 
-/** 删一个文件 / 文件夹（连同里面的全部）。返回没记进 P4 的原因；磁盘上删不掉抛错 */
+/** 删一个文件 / 文件夹（连同里面的全部），软链接只删链接自己。返回没记进 P4 的原因；磁盘上删不掉抛错 */
 export async function removeTracked(abs: string): Promise<string | undefined> {
-  const dir = (await stat(abs)).isDirectory()
-  const run = await p4In(abs)
-  const st = run ? await knownFiles(run, [spec(abs, dir)]) : undefined
-  await rm(abs, { recursive: dir })
-  return said('删除', abs, why([st?.error, run && st?.files.length ? await dropFiles(run, st.files) : '']))
+  const dir = (await lstat(abs)).isDirectory()
+  const p4 = await p4In(abs)
+  // 上级目录是软链接的（`.claude/skills` 链到 `.agents/skills`），P4 只认真实位置
+  const at = p4 && path.join(await realUnder(p4.root, path.dirname(abs)), path.basename(abs))
+  const st = p4 && at ? await knownFiles(p4.run, [spec(at, dir)]) : undefined
+  // 链到目录的链接（Windows 上还有联接点）也要 recursive 才删得掉，Node 不会跟进去
+  await rm(abs, { recursive: true })
+  return said('删除', abs, why([st?.error, p4 && st?.files.length ? await dropFiles(p4.run, st.files) : '']))
 }
 
 /**

@@ -36,6 +36,7 @@ import type {
   SearchMode,
 } from '../shared/files.ts'
 import { gitFileDiff, gitRun } from './exec/git.ts'
+import { realOf } from './disk/real-path.ts'
 import { projectFormat, writeTextFile } from './file-format.ts'
 import { getSettings } from './settings.ts'
 import { resolvePath } from './fs.ts'
@@ -209,19 +210,6 @@ function inside(root: string, full: string) {
   const r = path.relative(root, full)
   // 只有真正的上级目录才算越界；..foo 这种名字是项目里的普通文件
   return r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r)
-}
-
-/**
- * 真实路径。目标还不存在（新建文件、目录）时没法直接 realpath：
- * 先对最近的已存在祖先做 realpath，再把剩下那几段拼回去。
- */
-async function realOf(full: string): Promise<string> {
-  const real = await realpath(full).catch(() => null)
-  if (real) return real
-  const parent = path.dirname(full)
-  // 到盘符根或 / 还解析不了，说明上面已经没有能解析的目录了
-  if (parent === full) return full
-  return path.join(await realOf(parent), path.basename(full))
 }
 
 /**
