@@ -2357,7 +2357,7 @@ export const RequestAnswer = z.object({
   allow: z.boolean(),
   answer: z.string().max(20000).optional(),
   answers: z.array(z.string().max(20000)).max(20).optional(),
-  /** 允许并且这个对话里一直允许这类（请求的 rule 记进 task.grants，见 shared/allow-rules.ts） */
+  /** 勾着「本对话不再询问」：允许记下这一类（请求的 rule），拒绝只记这一个询问（请求的 ask），见 shared/requests/answer.ts */
   always: z.boolean().optional(),
   /** 工作流节点确认时只是追问（allow 为 false）：回答问题、不改结果，不算一轮修改（见 shared/flow/run.ts 的 noteConfirm） */
   ask: z.boolean().optional(),

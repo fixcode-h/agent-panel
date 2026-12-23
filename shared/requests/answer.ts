@@ -58,6 +58,9 @@ export function answerText(task: Pick<Task, 'steps'>, req: TaskRequest, r: Reque
         ? t('你让 Agent 再改：{answer}', { answer: r.answer.trim() })
         : t('你取消了：{title}', { title: req.title })
   if (!r.allow && denied) return denied
+  // 门禁放行卡的拒绝只管到用户下一次发话（server/grants/denied.ts）：写「之后都」的话，用户自己再提起时又弹会以为没记住
+  if (!r.allow && r.always && req.ask && req.purpose === 'override')
+    return t('你拒绝了：{title}，你下次发话之前同一个放行请求都直接按拒绝处理', { title: req.title })
   if (!r.allow)
     return r.always && req.ask
       ? t('你拒绝了：{title}，这个对话里同一个询问之后都直接按拒绝处理', { title: req.title })

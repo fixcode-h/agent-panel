@@ -230,6 +230,7 @@ export function codexAdapter(
         detail: String(p.reason ?? ''),
         // 只有「允许写入某个目录」能一直允许（按那个目录）；没说目录的沙箱外修改每次都问
         rule: p.grantRoot ? fileRule(`${String(p.grantRoot).replace(/[\\/]+$/, '')}/`) : undefined,
+        same: p.grantRoot && String(p.grantRoot),
         reply: (r) =>
           decided(ctx, r, () =>
             answer({ decision: legacy ? (r.allow ? 'approved' : 'denied') : r.allow ? 'accept' : 'decline' }),
@@ -252,6 +253,7 @@ export function codexAdapter(
         detail: String(p.reason ?? ''),
         // 同样的额外权限（联网、同一批目录）可以「本对话不再询问」（用户 2026-11-25：漏接的确认卡一并接上）
         rule: toolRule(`sandbox:${[want.network?.enabled ? 'network' : '', ...fsPaths].filter(Boolean).join(',')}`),
+        same: what.join('，'),
         reply: (r) =>
           decided(ctx, r, () => answer(r.allow ? { permissions: want, scope: 'turn' } : { permissions: {} })),
       })

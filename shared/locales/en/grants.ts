@@ -25,6 +25,8 @@ export const EN_GRANTS: Record<string, string> = {
   拒绝过的一个询问: 'a request you denied',
   '你拒绝了：{title}，这个对话里同一个询问之后都直接按拒绝处理':
     'You denied: {title}. The same request is denied from now on in this conversation',
+  '你拒绝了：{title}，你下次发话之前同一个放行请求都直接按拒绝处理':
+    'You denied: {title}. The same request is denied until your next message',
   你拒绝过的操作: 'something you denied before',
   '你在这个对话里拒绝过它，并选了「本对话不再询问」。':
     "You denied it earlier in this conversation and chose Don't ask again.",

@@ -9,7 +9,8 @@ import path from 'node:path'
 import test from 'node:test'
 import { setLang } from '../../shared/i18n.ts'
 import type { Task, ToolUse } from '../../shared/schema.ts'
-import type { AskReply } from '../exec/parsers.ts'
+import type { AskReply, CliEvent } from '../exec/parsers.ts'
+import type { RpcContext } from '../exec/rpc/types.ts'
 
 process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'agent-panel-denied-'))
 setLang('zh')
@@ -17,6 +18,7 @@ setLang('zh')
 const { addGrant, grantRules, removeGrant } = await import('../../shared/grants/store.ts')
 const { autoAnswered, requestOf } = await import('../exec/ask-request.ts')
 const { replies } = await import('../exec/panel-requests.ts')
+const { codexAdapter } = await import('../exec/rpc/codex.ts')
 const { answerRequest } = await import('../exec/requests.ts')
 const { gateDeny, overrideRequest } = await import('../hooks/overrides.ts')
 const { backgroundGrant } = await import('./background.ts')
@@ -146,6 +148,50 @@ test('用户后来又提起：给 Agent request_override，用户同意就撤掉
   assert.equal(cliAsk(ctx, 'npm publish').card, true, '放行只有一次，之后照常问')
 })
 
+test('Agent 用提问卡问了用户、用户答可以：和发消息一样算又提起；没回答的不算', async () => {
+  const ctx = setup('d7')
+  cliAsk(ctx, 'npm publish', NEVER)
+  /** 弹一张提问卡，用户这样回答 */
+  const asked = async (answer: AskReply) => {
+    await tick()
+    const meta = { id: ctx.newId(), step: '', agentId: 'a' }
+    const ev = { type: 'ask' as const, kind: 'question' as const, title: '要发版吗', detail: '', reply: () => {} }
+    ctx.task.requests.push(requestOf(ev, meta))
+    replies.set(meta.id, ev.reply)
+    answerRequest(ctx.task, meta.id, answer, ctx.newId)
+    await tick()
+  }
+  await asked({ allow: false })
+  assert.doesNotMatch(cliAsk(ctx, 'npm publish').got[0].advice!, /request_override/, '用户关掉了提问，没有新的话')
+  await asked({ allow: true, answer: '可以，发吧' })
+  assert.match(cliAsk(ctx, 'npm publish').got[0].advice!, /request_override（gate 填 "denied-before"/)
+  const yes = overrideRequest(ctx, { gate: 'denied-before', reason: '用户答：可以，发吧' })
+  answerRequest(ctx.task, ctx.task.requests[0].id, { allow: true }, ctx.newId)
+  assert.equal((await yes).ok, true)
+  assert.equal(cliAsk(ctx, 'npm publish').got[0].allow, true)
+})
+
+test('Codex 要写沙箱外的目录、要额外权限：理由每次换说法也算同一个询问，换了目录照常问', () => {
+  const ctx = setup('d8')
+  const events: CliEvent[] = []
+  const io = { emit: (e: CliEvent) => events.push(e), send: () => {} } as unknown as RpcContext
+  const codex = codexAdapter({ cwd: '/work', input: '', parse: () => [] } as unknown as Parameters<
+    typeof codexAdapter
+  >[0])
+  const ask = (method: string, params: object, answer?: AskReply) => {
+    codex.request!(io, { id: 9, method, params })
+    return cliAsk(ctx, '', answer, { command: undefined, ...events.at(-1), reply: () => {} }).card
+  }
+  const dir = 'item/fileChange/requestApproval'
+  assert.equal(ask(dir, { grantRoot: '/out', reason: '要写产物' }, NEVER), true)
+  assert.equal(ask(dir, { grantRoot: '/out', reason: '构建结果放那边' }), false)
+  assert.equal(ask(dir, { grantRoot: '/etc', reason: '要写产物' }), true)
+  const more = 'item/permissions/requestApproval'
+  assert.equal(ask(more, { permissions: { network: { enabled: true } }, reason: '装依赖' }, NEVER), true)
+  assert.equal(ask(more, { permissions: { network: { enabled: true } }, reason: '下载包' }), false)
+  assert.equal(ask(more, { permissions: { fileSystem: { write: ['/out'] } }, reason: '装依赖' }), true)
+})
+
 test('门禁放行卡勾着拒绝：理由换个说法也不再弹，用户再发话就重新问', async () => {
   const ctx = setup('d5')
   const block = () => gateDeny(ctx.task, 'read-only-guard', '只读守卫', 'src/a.ts', '【面板】只读')
@@ -153,6 +199,7 @@ test('门禁放行卡勾着拒绝：理由换个说法也不再弹，用户再�
   const first = overrideRequest(ctx, { gate: 'read-only-guard', reason: '用户说改' })
   answerRequest(ctx.task, ctx.task.requests[0].id, NEVER, ctx.newId)
   assert.equal((await first).ok, false)
+  assert.match(ctx.task.messages.at(-1)!.text, /你下次发话之前/, '对话里写的范围和实际管到的一致')
   block()
   const again = await overrideRequest(ctx, { gate: 'read-only-guard', reason: '用户确实要改' })
   assert.match(again.info, /没有再弹卡/)

@@ -3,14 +3,14 @@
  * 不再弹卡。CLI 的权限请求（server/exec/ask-request.ts）和面板自己发起的授权（./gate.ts）都先问这里，再看有没有自动放行：
  * 用户点名拒绝过的这一个，比「所有命令都不再问」「跳过所有确认」这类笼统的放行具体，不能被它们盖过去。
  *
- * 用户的指令优先（ADR 0070）：用户在拒绝之后又发过话，这次可能就是他要的，回给 Agent 的说明里带上 request_override，
+ * 用户的指令优先（ADR 0070）：用户在拒绝之后又发过话（发消息或者答了提问卡），这次可能就是他要的，回给 Agent 的说明里带上 request_override，
  * 用户在卡片上同意就撤掉那条拒绝并放行这一次。没发过话就是 Agent 自己又来要，不给这条路，免得换张卡接着弹
  */
 import { deniedAsk, removeGrant } from '../../shared/grants/store.ts'
 import { DENIED_GATE, overrideTip } from '../../shared/hooks/override.ts'
 import { t } from '../../shared/i18n.ts'
 import type { Task, TaskRequest } from '../../shared/schema.ts'
-import { spokeSince } from '../../shared/tasks/own-words.ts'
+import { heardSince } from '../../shared/tasks/own-words.ts'
 import { taskLog } from '../tasks/log.ts'
 import { noteBlocked } from './blocked.ts'
 import { hasPassed } from './passed.ts'
@@ -44,7 +44,7 @@ export function deniedBefore(
     drop()
     return undefined
   }
-  const spoke = spokeSince(task.messages ?? [], g.at)
+  const spoke = heardSince(task.messages ?? [], g.at)
   // 放行卡（request_override）本身就是「用户要的」那条路：拒绝只管到用户下一次发话，之后照常弹，不然用户改了主意也没处点
   if (spec.purpose === 'override') {
     if (!spoke) return OVERRIDE_DENIED
