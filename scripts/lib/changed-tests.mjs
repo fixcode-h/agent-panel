@@ -71,6 +71,30 @@ export const HIGH_RISK_AREAS = [
   { dir: 'shared/builtin/', why: '内置角色与工作流模板' },
 ]
 
+/**
+ * 看过、确认只加载**仓库外**代码的动态 import：依赖图说不出它加载谁，但能肯定不是图里的文件，不算「算不出来」。
+ *
+ * 不登记的话，凡是（间接）被这两处依赖的文件一改就判全量，服务端和网页的公共代码几乎都在里面：
+ * 2026-12-23 逐个模拟 2,429 个源文件，一改就跑全量单测的有 1,318 个（54%），放过这两处后剩 298 个（12%，
+ * 都是高风险区和影响面过宽的）。为什么不会漏：
+ * - 加载的是装好的插件包（数据目录 `plugins/<id>/` 或「链接本机目录」指到的 `dist/<id>`），是插件仓库自己构建的产物，
+ *   源码不在 shared/、server/、web/src/、scripts/ 里，改仓库里任何文件都不会经这条边影响到它们；
+ * - 反过来插件用到的面板模块，在 host-modules.ts 里是一条条写死的 import，照常在图里；
+ * - 插件自己的改动由插件仓库的检查和面板 CI 的插件检查兜底；推到 dev 的 CI 每次都跑全量单测、e2e 和界面检查。
+ *
+ * 只按文件放过：`code` 是那一处的原文，单测核对文件里除了它没有别的动态 import，后来新加的一处不会跟着被放过
+ */
+export const OUTSIDE_IMPORTS = {
+  'server/plugins/runtime.ts': {
+    loads: '插件包的服务端入口（plugin.json 的 server）',
+    code: 'import(\n    `${pathToFileURL(entry).href}?v=',
+  },
+  'web/src/plugins/registry.ts': {
+    loads: '插件包的网页入口（/api/plugins/<id>/files/ 下的地址）',
+    code: 'import(/* @vite-ignore */ row.webUrl)',
+  },
+}
+
 /** 改动文件落在哪个高风险区（没命中返回空） */
 export function highRiskOf(file) {
   const f = norm(file)
@@ -286,9 +310,9 @@ export function planChangedTests({ changed, testFiles, sourceFiles, covers = {},
   }
 
   // 图算不出来：非测试文件里有解析失败的 import 或非字面量的动态 import，说明依赖关系可能漏了
-  const gaps = [...graph.unresolved, ...graph.opaque.map((o) => ({ from: o.from, spec: '' }))].filter(
-    (g) => !TEST_FILE.test(g.from),
-  )
+  // （登记过只加载仓库外代码的那几处不算，见 OUTSIDE_IMPORTS）
+  const opaque = graph.opaque.filter((o) => !(o.from in OUTSIDE_IMPORTS)).map((o) => ({ from: o.from, spec: '' }))
+  const gaps = [...graph.unresolved, ...opaque].filter((g) => !TEST_FILE.test(g.from))
   const changedKeys = new Set(codeChanged.map((f) => moduleKey(f)))
   const relevantGaps = gaps.filter((g) => has(closure, g.from) || (g.spec && changedKeys.has(moduleKey(g.spec))))
   if (relevantGaps.length)

@@ -341,7 +341,11 @@ export async function runRealTurn(ctx: RealContext) {
           : undefined,
     ),
     saveHandoff: (step, text) => saveHandoffFile(ctx.task.id, step, text),
-  }).finally(() => dropOwnRequests(ctx.task, ownAsks))
+    // 两边同名的能力一个都不能漏接：EngineHost 上多数是可选字段，漏一行照样编译得过、单测也过，
+    // 只是工具和提示词悄悄没了（2026-12-23 试过一次删掉 44 行都没有报错）。加了这行，漏接在类型检查时就报缺哪个
+  } satisfies EngineHost & Record<keyof RealContext & keyof EngineHost, unknown>).finally(() =>
+    dropOwnRequests(ctx.task, ownAsks),
+  )
   if (noticedInput && plan) {
     plan.inputNotedAt = noticedInput
     ctx.changed()

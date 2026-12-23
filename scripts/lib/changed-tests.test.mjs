@@ -4,9 +4,13 @@
  * 这些用例钉住的是子对话只跑受影响部分、不漏跑的口径。
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import {
+  OUTSIDE_IMPORTS,
   importsOf,
   moduleKey,
   parseImports,
@@ -270,6 +274,50 @@ test('无关文件里的解析失败不影响结论：只有影响面里的解�
   })
   assert.equal(plan.full.tests.required, false)
   assert.equal(plan.graph.unresolved, 1, '图里仍然记着这条，只是它不在影响面里')
+})
+
+test('加载插件包的两处动态 import 不算「算不出来」：普通服务端文件跑增量，高风险文件照样全量', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+  const loader = 'const mod = await import(\n    `${pathToFileURL(entry).href}?v=1`)\n'
+  // 登记的那一处依赖普通文件；another.ts 用了没登记的动态 import
+  const sources = {
+    'server/plugins/runtime.ts': `import { log } from '../log.ts'\n${loader}`,
+    'server/log.ts': 'export const log = 1\n',
+    'server/log.test.ts': "import { log } from './log.ts'\n",
+    'server/exec/runner.ts': "import '../plugins/runtime.ts'\n",
+    'server/exec/runner.test.ts': "import './runner.ts'\n",
+    'server/another.ts': `import { x } from './x.ts'\n${loader}`,
+    'server/x.ts': 'export const x = 1\n',
+    'server/x.test.ts': "import './x.ts'\n",
+  }
+  const plan = (file) =>
+    planChangedTests({
+      changed: [file],
+      testFiles: Object.keys(sources).filter((f) => f.endsWith('.test.ts')),
+      sourceFiles: Object.keys(sources),
+      covers,
+      imports: parsed(sources),
+    })
+  const ordinary = plan('server/log.ts')
+  assert.equal(ordinary.full.tests.required, false, '普通服务端文件不触发全量')
+  assert.deepEqual(ordinary.tests, ['server/exec/runner.test.ts', 'server/log.test.ts'], '间接依赖的测试照样跑')
+  assert.deepEqual(
+    plan('server/exec/runner.ts').full.tests.reasons.map((r) => r.code),
+    ['high-risk'],
+    '高风险区照样全量',
+  )
+  assert.deepEqual(
+    plan('server/x.ts').full.tests.reasons.map((r) => r.code),
+    ['graph-gap'],
+    '没登记的动态 import 照样按算不出来处理',
+  )
+  // 登记的是哪一处：真实文件里还在，并且除了它没有别的动态 import（后来新加的不会跟着被放过）
+  for (const [file, { code }] of Object.entries(OUTSIDE_IMPORTS)) {
+    const text = readFileSync(path.join(root, file), 'utf8').replaceAll('\r\n', '\n')
+    assert.ok(text.includes(code), `${file} 里登记的那一处不在了：改了写法就同步改 OUTSIDE_IMPORTS`)
+    assert.equal(parseImports(text).opaque, true, file)
+    assert.equal(parseImports(text.replace(code, 'load(')).opaque, false, `${file} 里多了没登记的动态 import`)
+  }
 })
 
 test('影响面过宽时建议全量；总量太小（1 个测试）不看比例', () => {
