@@ -6,7 +6,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { grantRules } from '../../shared/grants/store.ts'
+import { addGrant, grantRules } from '../../shared/grants/store.ts'
 import { setLang } from '../../shared/i18n.ts'
 
 process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'agent-panel-overrides-'))
@@ -126,4 +126,24 @@ test('卡上写的管多大范围跟着有没有勾选框走：没有勾选框�
   const stop = await card('t6-stop', 'keep-going')
   assert.doesNotMatch(stop, /不再询问/)
   assert.match(stop, /放行到你下一次发话/)
+})
+
+test('用户没放行时回给 Agent 的话：后面接的句号不重复，按之前的拒绝处理时也一样', async () => {
+  const ctx = ctxOf('t7')
+  ctx.task.messages = []
+  const ask = async (gate: string, message?: string, always?: boolean) => {
+    gateDeny(ctx.task, gate, '某个守卫', 'a.ts', '【面板】不能改文件')
+    const p = overrideRequest(ctx, { gate, reason: '用户说：直接改' })
+    const req = ctx.task.requests[0]
+    if (req) {
+      if (always) addGrant(ctx.task, req.ask!, { denied: true, label: req.title })
+      replies.get(req.id)!({ allow: false, message })
+    }
+    return (await p).info
+  }
+  assert.equal(await ask('read-only-guard', '先别改。'), '用户没有放行，说：先别改。按门禁说的做，不要绕开。')
+  assert.equal(await ask('read-only-guard', undefined, true), '用户没有放行。按门禁说的做，不要绕开。')
+  const again = await ask('read-only-guard')
+  assert.match(again, /没有再弹卡/)
+  assert.doesNotMatch(again, /。）。|。。/)
 })

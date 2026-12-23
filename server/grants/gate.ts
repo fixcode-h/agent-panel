@@ -51,8 +51,11 @@ export type GrantOutcome =
   | { allow: false; gone: false; message: string; before: true }
 
 /** 没放行时接在「用户没有同意 X」后面的一段：用户这次说的话，或者「是按之前的拒绝处理的」；各调用方都用它，别把面板的说明写成用户说的 */
-export const deniedSaid = (r: { message: string; before?: true }) =>
-  !r.message ? '' : r.before ? `（${r.message}）` : `，说：${r.message}`
+export function deniedSaid(r: { message: string; before?: true }): string {
+  // 各调用方后面都接句号：这段话自己结尾的句号去掉，不然成了「（……等用户回话。）。」
+  const said = r.message.trim().replace(/[。.]+$/, '')
+  return !said ? '' : r.before ? `（${said}）` : `，说：${said}`
+}
 
 export async function grantGate(ctx: RequestCtx, spec: GrantSpec, own?: Set<string>): Promise<GrantOutcome> {
   const { task } = ctx
