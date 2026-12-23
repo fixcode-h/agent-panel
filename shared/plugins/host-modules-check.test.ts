@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import HOST_MODULES from './host-modules.json'
 import REMOVED_MODULES from './host-modules-removed.json'
-import { hostModulesProblem, missingHostModules } from './host-modules-check.ts'
+import { deprecatedModulesNote, hostModulesProblem, missingHostModules } from './host-modules-check.ts'
 
 const list = { web: ['web/src/lib/api'], server: ['server/log'], serverPackages: ['zod'] }
 
@@ -61,4 +61,17 @@ test('去掉过的模块记在清单旁边：现在开放着的不会还记成�
     )
   // 12 月去掉 ComfyUI、语音输入时删的那些：旧的 UI 设计、视频插件就是缺它们
   for (const k of ['shared/local-image', 'shared/moss']) assert.ok(gone.web.includes(k), k)
+})
+
+test('用到准备去掉的模块：只提醒，照常能装；没用到、没写 hostModules 的不提醒', () => {
+  const lists = [{ web: ['web/a', 'shared/both'], server: ['shared/both'] }]
+  const note = (web: string[], server: string[] = []) => deprecatedModulesNote({ hostModules: { web, server } }, lists)
+  assert.match(note(['web/a', 'web/ok']), /准备去掉的模块 web\/a：/)
+  assert.equal(note(['shared/both'], ['shared/both']).split('shared/both').length - 1, 1, '两端都用同一个只说一次')
+  assert.equal(note(['web/ok'], ['web/a']), '', '按端认')
+  assert.equal(deprecatedModulesNote({}, lists), '')
+  // 真的清单：标了的还开放着，用到它的插件不会被拒装
+  const m = { hostModules: { web: ['web/src/components/chat/ConversationShell'], server: ['server/slash'] } }
+  assert.match(deprecatedModulesNote(m), /ConversationShell、server\/slash/)
+  assert.deepEqual(missingHostModules(m), [])
 })

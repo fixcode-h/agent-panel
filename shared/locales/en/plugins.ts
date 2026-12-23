@@ -108,6 +108,8 @@ export const EN_PLUGINS: Record<string, string> = {
   // 插件用到的开放模块面板没有（shared/plugins/host-modules-check.ts）
   '「ComfyUI 工作流」插件已下线：面板不再支持本机 ComfyUI，生图改用 GPT 生图插件。请在插件页卸载它':
     'The "ComfyUI workflows" plugin is retired: the panel no longer supports local ComfyUI; use the GPT image plugin for images. Please uninstall it on the Plugins page',
+  '用到了面板准备去掉的模块 {list}{more}：现在照常能用，以后去掉了会加载不了。有新版就先升级；自己写的插件要换掉它们':
+    'Uses panel modules that are going away: {list}{more}. It still works for now but will fail to load once they are removed. Upgrade if there is a newer version; if you wrote this plugin, stop using them',
   '这个版本的插件太旧：它要用的面板模块 {list}{more} 面板后来去掉了，要升级插件（不是升级面板）':
     'This plugin version is too old: it uses panel modules {list}{more}, which the panel has since removed. Upgrade the plugin, not the panel',
   '插件要用的面板模块 {list}{more} 这个面板没有：可能是面板太旧，要升级面板；也可能是插件太旧，要升级插件':

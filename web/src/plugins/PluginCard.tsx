@@ -10,6 +10,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { t } from '@shared/i18n'
+import { deprecatedModulesNote } from '@shared/plugins/host-modules-check'
 import { outdatedPluginNote } from '@shared/plugins/outdated'
 import { useNav } from '@/lib/data'
 import { toast } from '@/lib/toast'
@@ -46,6 +47,7 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
   const entry = useMarketEntry(row)
   const upgrade = useUpgrade(row)
   const bulkError = useBulkError(m.id)
+  const deprecated = deprecatedModulesNote(m)
   const outdated = outdatedPluginNote(m)
   const homepage =
     entry?.homepage || m.homepage || (row.source.kind === 'github' ? `https://github.com/${row.source.ref}` : '')
@@ -153,6 +155,7 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
       )}
       <PluginContributions manifest={m} />
       {outdated && <p className="text-xs [overflow-wrap:anywhere] text-warning">{outdated}</p>}
+      {deprecated && <p className="text-xs [overflow-wrap:anywhere] text-warning">{deprecated}</p>}
       {error && <p className="text-xs break-all text-danger">{error}</p>}
       {bulkError && <p className="text-xs break-all text-danger">{bulkError}</p>}
       {!!kept.length && (
