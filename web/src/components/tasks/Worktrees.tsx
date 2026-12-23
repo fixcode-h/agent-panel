@@ -30,7 +30,7 @@ import {
 } from '@/components/ui/menu'
 import { cn } from '@/lib/utils'
 import { copyText } from '@/lib/copy-text'
-import { groupWorktrees } from '@/lib/worktrees'
+import { groupWorktrees, needsMerge, pending, riskyOf } from '@/lib/worktrees'
 import { t } from '@shared/i18n'
 import { childHoldText } from '@shared/task'
 
@@ -77,19 +77,10 @@ export function useWorktreeKey(task: Task) {
   return `${task.status}:${task.working}:${task.turnDoneAt ?? ''}:${task.worktree?.state ?? ''}:${kids}`
 }
 
-/** 还有东西没合回原分支：分支上有原分支没有的提交，或者目录里有没提交的改动。两边都为 0 时没有可合的东西 */
-const pending = (x: WorktreeItem) => x.ahead > 0 || x.dirty > 0
-
-/** 需要合并（界面才给合并按钮）：分支还在、状态还是 active、并且真有东西没合回去 */
-export const needsMerge = (x: WorktreeItem) => x.state === 'active' && !x.merged && pending(x)
-
 /** 还没合回原分支、还能处理的 */
 /** 独立分支这会儿能不能直接合并 / 删除：还开着、这一轮没在动手（状态条的分支项按它出按钮） */
 export const worktreeIdle = (x: WorktreeItem) => x.state === 'active' && !x.working
 export const unmergedOf = (items: WorktreeItem[] | undefined) => (items ?? []).filter(needsMerge)
-/** 删之前要提醒的：还没合回去的，和没查到合没合的（不知道就按可能没合算） */
-export const riskyOf = (items: WorktreeItem[] | undefined) =>
-  (items ?? []).filter((x) => x.state === 'active' && (needsMerge(x) || !!x.unreadable))
 
 /** 绿色的勾：改动都在原分支里了；感叹号：还有没合并的 */
 export function WorktreeMark({ item, className }: { item: WorktreeItem; className?: string }) {

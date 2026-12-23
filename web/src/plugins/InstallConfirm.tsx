@@ -80,7 +80,9 @@ export function InstallConfirm({ preview, onClose }: { preview?: InstallPreview;
           </div>
           {preview.installed && (
             <p className="text-body text-muted">
-              {t('已经装着 v{v}：会换成这个版本，参数保留。', { v: preview.installed.version })}
+              {preview.installed.version
+                ? t('已经装着 v{v}：会换成这个版本，参数和插件数据都保留。', { v: preview.installed.version })
+                : t('装着的那一份读不出版本：会换成这个版本，参数和插件数据都保留。')}
             </p>
           )}
           {!!preview.requires?.length && (

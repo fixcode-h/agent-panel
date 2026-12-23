@@ -304,6 +304,7 @@ export function verifyPart(host: EngineHost): string[] {
     wslDistro: v.wslDistro,
     scaled: v.scaled,
     parentRun: v.parentRun,
+    ueProject: v.ueProject,
     changedFiles: v.changedFiles,
   })
   // 收尾总结里的耗时统计：只对独立分支的子对话提，它才是写收尾总结的那个。

@@ -232,6 +232,7 @@ export function createRun(sc: TasksScope) {
         dir,
         rootId,
         coordinatorRole,
+        ueProject,
         ueRole,
         startAgent,
         changed,

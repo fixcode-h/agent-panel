@@ -21,7 +21,7 @@ export function ExposureGroup({ projectId }: { projectId: string }) {
       .then(setView)
       .catch((e: Error) => setError(e.message))
   }, [projectId])
-  // 开关先跟着点击变：等接口回来再变的话，回来前连点第二下算的还是旧值，两次都存成「关」（2026-11-26 演示版实测）。
+  // 开关先跟着点击变：等接口回来再变的话，回来前连点第二下算的还是旧值，两次都存成「关」（2026-11-26 实测）。
   // 只认最后一次点击的回答，前面的回来晚了也不覆盖
   const seq = useRef(0)
   const toggle = (enabled: boolean) => {

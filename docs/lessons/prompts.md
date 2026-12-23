@@ -38,7 +38,7 @@ paths: shared/builtin/**, shared/engine/index.ts, server/tasks/run.ts, shared/as
 
 - 规则：语言这类「自动」设置，面板自己先解析成确定的值（语言以浏览器识别结果为准，页面回报给服务端存进 `Settings.browserLang`），再按这个值给 Agent 发固定规则；不要把「自动 / 跟随用户消息」这种要模型自己判断的说法写进提示词。服务端拿不到浏览器信息时才退回系统 locale。
 - 起因：0428362 把「自动」改成 `auto-zh` / `auto-en`（「按用户消息的语言回复和思考」），界面已经认出简体中文，模型的思考过程仍常是英文；用户 2026-11-07 要求按识别出的语言发。
-- 防线：`server/prompt-lang.test.ts`、`server/settings-browser-lang.test.ts`。
+- 防线：`server/prompt-lang.test.ts`、`server/routes/settings.test.ts`。
 
 ## 「谁来做」只写一处，转交类的说法要点名工具和对话
 
@@ -77,3 +77,9 @@ paths: shared/builtin/**, shared/engine/index.ts, server/tasks/run.ts, shared/as
 - 规则：要求 Agent 写成某种样子之前，先确认面板渲染得出来：Markdown 里的原始 HTML（`<details>` 这类）会被转义，要折叠块就在渲染层按标题认出来包（`web/src/lib/markdown/ref-section.ts`）；效果图里画的块必须是实现里真有的，不手写面板画不出来的 HTML。
 - 起因：第一版效果图手写了 `<details>` 折叠块和提示条，实现只改了提示词，用户对照问「为什么跟参考图区别这么大」。
 - 防线：`web/src/lib/markdown/ref-section.test.ts`、`scripts/ui/05-settings.mjs` 的「设置-组件-涉及的代码」；写法本身人工。
+
+## 公共约束只写谁都用得上的，按身份、项目不同的由引擎按条件给
+
+- 规则：内置「通用约束」每个角色都引入，只有子对话、只有 UE 项目才用得上的规则不写进去，由引擎按这一轮的身份和项目拼（`shared/engine/index.ts` 的子对话分支、`verifyParts` 的 `ueProject`）。机制换了（技能不再装进 CLI 目录、全局说明不再部署）时，把提示词里讲旧机制的话一起删掉。
+- 起因：2026-12-23 核对：没配测试步骤的 Node 项目也带着 650 字的 UE 编译和 GameTest 规则；协调器带着两节子对话规则；「技能来源」还让模型去读部署时才有的技能清单。
+- 防线：`server/engine-steps.test.ts`「只对子对话有用的规则只给子对话」、`shared/test-steps.test.ts`「没配测试步骤」、`scripts/e2e/08-test-steps.mjs`、提示词预算。

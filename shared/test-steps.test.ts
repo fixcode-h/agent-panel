@@ -137,6 +137,19 @@ test('没写适用范围的步骤在提示词里说明总是执行，而不是�
   assert.doesNotMatch(full, /小改动/)
 })
 
+test('没配测试步骤：UE 的编译和游戏测试规则只给 UE 项目', () => {
+  const o = { platform: 'win32', scaled: true }
+  const plain = verifyBlock([], o)
+  assert.match(plain, /没有配置测试步骤[^\n]*不要编命令/)
+  assert.doesNotMatch(plain, /UE|GameTest|gametest/)
+  // 步骤都停用了和没配一样
+  assert.doesNotMatch(verifyBlock([step([], { enabled: false })], o), /GameTest/)
+  assert.match(verifyBlock([], { ...o, ueProject: true }), /UE 项目的验证：编译通过就算完成/)
+  // 配了 UE 编译步骤的照旧按步骤认
+  const ue = defaultTestSteps('ue', { windows: true })
+  assert.match(verifyBlock(ue, o), /UE 项目的验证/)
+})
+
 test('默认步骤按技术栈带上适用范围：改 Build.cs / .uproject 也要重编，只改资源和文档不编', () => {
   const ue = defaultTestSteps('ue', { windows: true })
   const build = byId(ue, 'ue-build')

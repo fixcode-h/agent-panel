@@ -61,6 +61,6 @@ export function analysisHome(
 export const rootIdOf = (tk: Pick<Task, 'id' | 'parentTaskId' | 'rootTaskId'>) =>
   tk.parentTaskId ? tk.rootTaskId || tk.parentTaskId : tk.id
 
-/** 分析对话用的角色：必备角色「排查分析」；没装上（旧数据、演示）时返回空，按不用角色开 */
+/** 分析对话用的角色：必备角色「排查分析」；没装上（旧数据）时返回空，按不用角色开 */
 export const analyzerId = (agents: Pick<Agent, 'id' | 'origin' | 'enabled'>[]) =>
   agents.find((a) => a.origin === 'builtin:analyzer' && a.enabled)?.id ?? ''

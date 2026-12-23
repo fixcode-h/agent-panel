@@ -14,6 +14,7 @@ after(() => rmSync(root, { recursive: true, force: true }))
 const { inspectPackage, packageOs, osOf } = await import('./local.ts')
 const { updateApi } = await import('./index.ts')
 const { rawUploadAllowed } = await import('../http-guards.ts')
+const { startJob } = await import('../jobs/registry.ts')
 // 断言的是中文原文；依赖链里的 lang.ts 会按系统语言重设，import 之后再固定
 setLang('zh')
 
@@ -122,11 +123,12 @@ const upload = (routes: { request: (p: string, init?: RequestInit) => Response |
     body: readFileSync(file),
   })
 
-test('上传本地安装包：检查通过后确认安装，有任务时先等，替换程序文件、保留 data，然后重启', async () => {
+test('上传本地安装包：检查通过后确认安装，有任务、后台作业时先等，替换程序文件、保留 data，然后重启', async () => {
   const app = makeAppDir()
   process.env.AGENT_PANEL_APP_DIR = app
   let running = 1
   let restarted = 0
+  const bg = startJob({ source: 'panel', kind: 'deploy', title: '把 frps 部署到服务器' })
   try {
     const { api: routes } = updateApi({
       running: () => running,
@@ -159,8 +161,17 @@ test('上传本地安装包：检查通过后确认安装，有任务时先等�
     assert.equal(waiting.waiting, true, '有任务在执行时要先等它们结束')
     assert.equal(readFileSync(path.join(app, 'dist', 'index.html'), 'utf8'), '<p>old</p>')
 
-    // 任务结束后替换、自检、重启
+    assert.equal(waiting.phase, '等待任务结束（还有 1 个），后台任务还有 1 个')
+
+    // 任务都结束了、后台作业还在跑：接着等
     running = 0
+    await new Promise((r) => setTimeout(r, 1500))
+    const still: any = await (await routes.request(`/install/${job.id}`)).json()
+    assert.deepEqual([still.waiting, still.phase], [true, '等待后台任务结束（还有 1 个）'])
+    assert.equal(readFileSync(path.join(app, 'dist', 'index.html'), 'utf8'), '<p>old</p>')
+
+    // 都结束后替换、自检、重启
+    bg.end(true)
     let done: any
     for (let i = 0; i < 100; i++) {
       await new Promise((r) => setTimeout(r, 100))
@@ -180,6 +191,63 @@ test('上传本地安装包：检查通过后确认安装，有任务时先等�
       body: '{}',
     })
     assert.equal(again.status, 404)
+  } finally {
+    delete process.env.AGENT_PANEL_APP_DIR
+  }
+})
+
+test('不等了：强制更新、退回上一版都先把后台作业停好再动；退回没确认过就列出来不动', { timeout: 30_000 }, async () => {
+  const app = makeAppDir()
+  process.env.AGENT_PANEL_APP_DIR = app
+  const order: string[] = []
+  const deploying = (title: string) => {
+    const h = startJob({
+      source: 'panel',
+      kind: 'deploy',
+      title,
+      cancel: () => {
+        order.push(`停下：${title}`)
+        h.end(false, '已取消')
+      },
+    })
+  }
+  const page = () => readFileSync(path.join(app, 'dist', 'index.html'), 'utf8')
+  const until = async (ok: () => unknown) => {
+    while (!(await ok())) await new Promise((r) => setTimeout(r, 50))
+  }
+  try {
+    const { api: routes } = updateApi({
+      running: () => 0,
+      restart: () => order.push('重启'),
+      stopAll: async () => void order.push('停任务'),
+      interrupted: () => [],
+    })
+    const post = (url: string, body: object = {}) =>
+      routes.request(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    const suffix = process.platform === 'darwin' ? '-mac' : process.platform === 'win32' ? '' : '-linux'
+    const info: any = await (await upload(routes, makePackage('9.9.2', { suffix }))).json()
+    deploying('部署')
+    const job: any = await (await post(`/local-package/${info.id}/install`)).json()
+    const now = async (): Promise<any> => (await routes.request(`/install/${job.id}`)).json()
+    await until(async () => (await now()).waiting)
+    assert.equal((await post(`/install/${job.id}/force`)).status, 200)
+    await until(() => order.includes('重启'))
+    assert.deepEqual(order, ['停下：部署', '停任务', '重启'])
+    assert.equal(page(), '<p>9.9.2</p>')
+
+    order.length = 0
+    deploying('下载')
+    const no = await post('/rollback')
+    assert.equal(no.status, 409)
+    assert.match(((await no.json()) as any).error, /后台任务还在跑：下载/)
+    assert.deepEqual([order, page()], [[], '<p>9.9.2</p>'])
+    assert.equal((await post('/rollback', { force: true })).status, 200)
+    await until(() => order.includes('重启'))
+    assert.deepEqual([order, page()], [['停下：下载', '重启'], '<p>old</p>'])
   } finally {
     delete process.env.AGENT_PANEL_APP_DIR
   }

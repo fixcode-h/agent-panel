@@ -35,7 +35,7 @@
 
 1. 先在 `server/hooks/command-table.test.ts` 的命令表里加一行：命令、授权卡弹不弹、推送守卫拦不拦、危险守卫拦不拦。平常命令加进 `PLAIN` / `PLAIN_WIN`，那里的一律断言三样都不拦。
 2. 再改对应的一处：外壳没剥开改 `commands.ts` 的 `WRAPPERS`；子命令认错改 `subcommands.ts`；删除命令漏了改 `deletions.ts`；要不要问改 `risky.ts` 的 `RISKY_SUBS`。
-3. 命令默认放行（用户 2026-12-21），认不出的不问。要加一种「要问」的，先确认它真的收不回或会影响项目外。
+3. 命令默认放行（用户 2026-12-21），认不出的不问；权限选了「只读」的档位反过来，只放行 `read-only.ts` 认得出的（用户 2026-12-23，见 [授权模块](../grants/README.md)）。要加一种「要问」的，先确认它真的收不回或会影响项目外。
 
 危险命令守卫只拦「删项目根、家目录、盘符根、面板数据目录、整个工作区」这一级，勾过「本对话不再询问」也拦；删项目里的普通子目录只弹授权卡。
 
@@ -43,7 +43,7 @@
 
 - 新的解释器、删除命令：加进 `traits/index.ts` 对应特征的名单，一处就够。知识捕获、自建工具匹配、文档守卫都读它；删除命令的参数写法特别的，再在 `deletions.ts` 里说明怎么读。
 - 新的带子命令的工具：在 `subcommands.ts` 登记它带值的全局选项。
-- 新的只读命令：加进 `read-only.ts`。带子命令的工具照 git / p4 / gh 的样子列出只读的子命令。
+- 新的只读命令：加进 `read-only.ts`；程序只读、但有参数能写文件或带出别的命令的（`sort -o`、`fd -x`），在同一个文件的 `WRITES` 里挡掉，「只读」档位靠它把关。PowerShell 会先跑参数里的 `( … )`、`{ … }`，还能在结果上调方法（`Write-Output (npm install)`、`(Get-Item a).Delete()`），由同文件的 `hidesWork` 用 `commandsOf` 看里面跑什么。带子命令的工具照 git / p4 / gh 的样子列出只读的子命令。
 - 判断「有没有重定向、变量、括号」只看引号外（`blankQuoted`）：`Write-Output '--- p4 opened (all) ---'` 的括号是字。双引号里出现 `\"` 认不准 bash 还是 PowerShell，整条不藏。
 - 中性的一段（`envSetPart`）：只设 P4IGNORE / P4CLIENT 这类无害环境变量，不影响整条是不是只读；PATH、P4DIFF、P4EDITOR 这类会换掉后面程序的不算。
 - for 循环（`for p in 字面量…; do …; done`）判断只读前先用 `loops.ts` 的 `flattenLoops` 摊平成循环体的几段、循环变量换成普通的词；列表里带变量、`~`、命令替换，或者嵌套、while、if 的，原样返回、不算只读。

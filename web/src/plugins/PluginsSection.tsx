@@ -1,21 +1,21 @@
 import { useEffect, useState } from 'react'
-import { ArrowUpCircle, Loader2, ShieldAlert } from 'lucide-react'
+import { ArrowUpCircle, Loader2 } from 'lucide-react'
 import { t } from '@shared/i18n'
-import { toast } from '@/lib/toast'
+import type { BrokenPlugin } from '@shared/plugins/broken'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { EmptyPanel } from '@/components/ui/empty-panel'
 import { Group } from '@/components/settings/parts'
-import { pluginApi, type InstallPreview } from './api'
+import type { InstallPreview } from './api'
+import { BrokenCard } from './BrokenCard'
 import { InstallConfirm } from './InstallConfirm'
 import { MarketBar } from './MarketBar'
 import { MarketTile } from './MarketTile'
 import { PluginCard } from './PluginCard'
-import { upgradeFor } from './PluginUpdates'
 import { openMarket, useMarket } from './market'
 import { loadPlugins, usePlugins, type PluginRow } from './registry'
 import { usePluginUpdates } from './updates'
 import { updateAll, useUpdatingAll } from './update-all'
+import { brokenUpgradeFor, listedAsAvailable, upgradableRow, upgradeFor } from './upgrade'
 import { WrapDialog } from './WrapDialog'
 
 /**
@@ -30,7 +30,7 @@ export function PluginsSection() {
   const [preview, setPreview] = useState<InstallPreview>()
   useEffect(() => void loadPlugins().catch(() => {}), [])
   useEffect(() => void openMarket(), [])
-  const available = (result?.plugins ?? []).filter((e) => !rows.some((r) => r.manifest.id === e.id))
+  const available = result ? (result.plugins ?? []).filter((e) => listedAsAvailable(e, rows, broken, result)) : []
   return (
     <>
       <p className="text-body leading-relaxed text-subtle">
@@ -40,16 +40,16 @@ export function PluginsSection() {
       </p>
       <MarketBar onPreview={setPreview} />
       <WrapDialog />
-      <Group title={t('已安装')} plain aside={<InstalledAside rows={rows} n={rows.length + broken.length} />}>
+      <Group title={t('已安装')} plain aside={<InstalledAside rows={rows} broken={broken} />}>
         {!loaded ? (
           <p className="text-body text-subtle">{t('读取中…')}</p>
         ) : rows.length + broken.length ? (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {rows.map((r) => (
               <PluginCard key={r.manifest.id} row={r} onPreview={setPreview} />
             ))}
             {broken.map((b) => (
-              <BrokenCard key={b.id} id={b.id} error={b.error} />
+              <BrokenCard key={b.id} broken={b} onPreview={setPreview} />
             ))}
           </div>
         ) : (
@@ -72,11 +72,11 @@ export function PluginsSection() {
         ) : result.unchecked ? (
           <p className="pl-1 text-body text-subtle">{t('还没读取插件市场，点上面的「刷新」从 GitHub 读取。')}</p>
         ) : result.plugins === null ? (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <MarketTile repo={result.repo} onPreview={setPreview} />
           </div>
         ) : available.length ? (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {available.map((e) => (
               <MarketTile key={e.id} repo={result.repo} entry={e} onPreview={setPreview} />
             ))}
@@ -93,15 +93,18 @@ export function PluginsSection() {
   )
 }
 
-/** 「已安装」标题后面：个数，有新版本时写几个 */
-function InstalledAside({ rows, n }: { rows: PluginRow[]; n: number }) {
+/** 「已安装」标题后面：个数，有新版本时写几个（没加载起来的也算，它们最需要更新） */
+function InstalledAside({ rows, broken }: { rows: PluginRow[]; broken: BrokenPlugin[] }) {
   const { updates } = usePluginUpdates()
   const { result } = useMarket()
-  const list = rows.flatMap((r) => upgradeFor(r, updates, result) ?? [])
+  const list = [
+    ...rows.flatMap((r) => upgradeFor(upgradableRow(r), updates, result) ?? []),
+    ...broken.flatMap((b) => brokenUpgradeFor(b, updates, result) ?? []),
+  ]
   const running = useUpdatingAll()
   return (
     <>
-      <span>· {n}</span>
+      <span>· {rows.length + broken.length}</span>
       {!!list.length && (
         <span className="font-normal text-accent-text">· {t('{n} 个有新版本', { n: list.length })}</span>
       )}
@@ -119,34 +122,5 @@ function InstalledAside({ rows, n }: { rows: PluginRow[]; n: number }) {
         </Button>
       )}
     </>
-  )
-}
-
-/** 读不出来的插件（目录坏了、清单不对、要求更新的面板）：只能删 */
-function BrokenCard({ id, error }: { id: string; error: string }) {
-  return (
-    <Card padding="md" className="flex flex-col gap-2">
-      <div className="flex items-start gap-3">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-danger/10 text-danger">
-          <ShieldAlert className="h-4.5 w-4.5" />
-        </span>
-        <p className="min-w-0 flex-1 pt-1.5 text-prose font-semibold">{id}</p>
-      </div>
-      <p className="text-xs break-all text-danger">{error}</p>
-      <div className="mt-auto pt-1">
-        <Button
-          size="sm"
-          variant="danger-outline"
-          onClick={() =>
-            void pluginApi
-              .remove(id)
-              .then(() => loadPlugins())
-              .catch((e: Error) => toast.error(e.message))
-          }
-        >
-          {t('删除')}
-        </Button>
-      </div>
-    </Card>
   )
 }

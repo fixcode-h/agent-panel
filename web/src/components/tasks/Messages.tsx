@@ -556,22 +556,7 @@ export function inlineEntry(m: TaskMessage, task: Task | undefined, teamNames: S
 const transparent = (m: TaskMessage) =>
   !!m.panel || !!m.peer || !!m.spawned?.length || (m.role === 'system' && !!m.grant)
 
-/** 一串消息按顺序显示；同一个 Agent 连续的消息只显示一次头像和名字 */
-export function Msgs({
-  msgs,
-  task,
-  teamNames,
-  live,
-  slot,
-  slotKey,
-  author,
-  command,
-  compactFirst,
-  hideAuthor,
-  stickyAuthor,
-  lead,
-  tail,
-}: {
+interface MsgsProps {
   msgs: TaskMessage[]
   task?: Task
   teamNames: Set<string>
@@ -591,9 +576,42 @@ export function Msgs({
   stickyAuthor?: boolean
   /** 放在所有消息前面、署名栏后面的一行（第一条不是 Agent 消息时的折叠开关） */
   lead?: React.ReactNode
-  /** 放在所有消息后面（运行区挂在总结下面，不是插在回复中间） */
+  /** 放在所有消息后面 */
   tail?: React.ReactNode
-}) {
+}
+
+/** 一串消息按顺序显示；同一个 Agent 连续的消息只显示一次头像和名字 */
+export function Msgs(props: MsgsProps) {
+  const { head, rows } = useMsgRows(props)
+  return (
+    <>
+      {head}
+      {props.lead && <div className="min-w-0">{props.lead}</div>}
+      {rows}
+      {/* 运行区挂在总结下面，不是插在回复中间 */}
+      {props.tail}
+    </>
+  )
+}
+
+/**
+ * Msgs 画的那些行，一条消息一行、key 是消息 id，外加吸顶的名字行。
+ * 单独给出来：一轮写完、过程收成折叠条时，FoldedRun 用同样的 key 接着画，
+ * 留在外面的那段话还是原来的节点，不用重画，选中的文字也还在
+ */
+export function useMsgRows({
+  msgs,
+  task,
+  teamNames,
+  live,
+  slot,
+  slotKey,
+  author,
+  command,
+  compactFirst,
+  hideAuthor,
+  stickyAuthor,
+}: Omit<MsgsProps, 'lead' | 'tail'>) {
   const lastAgent = lastIndex(msgs, (m) => m.role === 'agent')
   const firstAgent = msgs.findIndex((m) => m.role === 'agent')
   const { agents } = useData()
@@ -626,20 +644,16 @@ export function Msgs({
       />
     )
   }
-  return (
-    <>
-      {sticky && <StickyAuthor author={{ ...authorOf(sticky, firstMsg), command }} />}
-      {lead && <div className="min-w-0">{lead}</div>}
-      {msgs.map((m, k) => (
-        // 这条消息发起的分诊紧接在它后面；总包一层 Fragment，分诊出现时正在输出的消息不会被重新挂载
-        <Fragment key={m.id}>
-          {msgNode(m, k)}
-          {routes.has(m.id) && <InlineRoutes msgId={m.id} />}
-        </Fragment>
-      ))}
-      {tail}
-    </>
-  )
+  return {
+    head: sticky && <StickyAuthor author={{ ...authorOf(sticky, firstMsg), command }} />,
+    rows: msgs.map((m, k) => (
+      // 这条消息发起的分诊紧接在它后面；总包一层 Fragment，分诊出现时正在输出的消息不会被重新挂载
+      <Fragment key={m.id}>
+        {msgNode(m, k)}
+        {routes.has(m.id) && <InlineRoutes msgId={m.id} />}
+      </Fragment>
+    )),
+  }
 }
 
 /** 还在跑的行前面的转圈图标：和后台命令、子对话用同一套外观 */

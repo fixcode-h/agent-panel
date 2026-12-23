@@ -13,6 +13,8 @@
  * 和其他分片并行跑：每个分片自己有临时数据目录、假 CLI 日志、端口和服务（见 harness.mjs）。
  */
 import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
 
 import { runShard } from './harness.mjs'
 
@@ -164,4 +166,35 @@ await runShard('测试步骤筛选', async (api) => {
   // 「{{else}}从项目根按顺序跑完整的步骤」矛盾
   assert.match(prompt, /不按改动清单筛/, '整体类节点要能看出来不筛')
   assert.match(prompt, /发布前验证、整体验收这类节点存在的意义就是不筛/)
+
+  // 对话的提示词只说这个对话用得上的：项目没配测试步骤时，目录里有 .uproject 才带 UE 的验证规则；
+  // 搜索规范谁都带，「会被直接退回」只写给守卫真开着的对话（全能对话关着）
+  const agents = await call('GET', '/agents')
+  const idOf = (key) => agents.find((a) => a.origin === `builtin:${key}`).id
+  for (const [ue, key] of [
+    [false, 'worker'],
+    [true, 'solo'],
+  ]) {
+    const dir = path.join(projectDir, '..', `plain-${key}`)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, ue ? 'Game.uproject' : 'README.md'), '{}\n')
+    const p = await call('POST', '/projects', {
+      name: key,
+      description: '',
+      path: dir,
+      categoryId: '',
+      workflowId: wf.id,
+      childIsolation: 'claim',
+      testSteps: [],
+    })
+    const words = `没配步骤的对话 ${key}`
+    const t = await call('POST', '/tasks', { projectId: p.id, mode: 'chat', agentId: idOf(key), prompt: words })
+    assert.equal((await waitDone(t.id)).status, 'done')
+    const c = calls().findLast((x) => x.input?.includes(words) && x.system)
+    assert.match(c.input, /项目还没有配置测试步骤/)
+    assert.equal(/UE 项目的验证/.test(c.input), ue, `UE 的验证规则：${key}`)
+    assert.match(c.system, /## 搜索规范/)
+    assert.equal(/不合规范的搜索命令会被直接退回/.test(c.system), key === 'worker', `会被退回：${key}`)
+  }
+  step('对话的提示词只说用得上的规则')
 })

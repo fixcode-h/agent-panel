@@ -20,6 +20,7 @@ import {
   Workflow,
   WorkflowInput,
 } from '../schema.ts'
+import { SettingsPatch } from '../setting-fields/patch.ts'
 import { Settings } from '../settings-schema.ts'
 import { endpoint } from './define.ts'
 
@@ -31,7 +32,15 @@ const ProjectCategoryRow = ProjectCategory.extend({ builtin: z.boolean() })
 
 export const catalogContract = {
   settings: endpoint({ method: 'GET', path: '/settings', res: Settings }),
-  saveSettings: endpoint({ method: 'PUT', path: '/settings', body: Settings, res: Settings }),
+  /**
+   * 改设置：只带改动的字段，服务端合进最新的一份再校验、落盘，返回合好的整份；同时来的几次一个接一个合，都留得下。
+   * 对象按键逐层合并，数组和单个值整个替换，值写 null 是去掉这个键（表里去掉一条、固定的字段回到默认值）；
+   * 不认得的字段报错。插件的开关和参数不在这里改（`PUT /plugins/:id`）。规则和类型见 shared/setting-fields/patch.ts。
+   *
+   * 存好后经页面事件流发 `changed: settings`（shared/live/changed.ts），别的标签页重新取一次。
+   * `PUT /settings`（整份提交）只留给更新前就开着的旧页面和测试脚本，同样按上面的规则合并，新代码不要用
+   */
+  patchSettings: endpoint({ method: 'PATCH', path: '/settings', body: SettingsPatch, res: Settings }),
 
   categories: endpoint({ method: 'GET', path: '/categories', res: z.array(Category) }),
   createCategory: endpoint({ method: 'POST', path: '/categories', body: CategoryInput, res: Category }),

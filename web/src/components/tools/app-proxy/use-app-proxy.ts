@@ -100,6 +100,7 @@ export function pageActions({ run, flip }: AppProxyPage) {
     install: () => run('install', () => call(C.appProxyInstall)),
     uninstall: () => run('install', () => call(C.appProxyUninstall)),
     clearJob: () => run('job', () => call(C.appProxyClearJob)),
+    cancelJob: () => run('job', () => call(C.appProxyCancelJob)),
   }
 }
 

@@ -10,6 +10,7 @@ import { DATA_DIR } from './store.ts'
 import { p4Runner, parseZtag, type P4Run } from './p4-split.ts'
 import { detectVcs } from './vcs/detect.ts'
 import { p4FileState, p4OpenChecked } from './vcs/p4-open-checked.ts'
+import { p4Esc, p4Unesc } from './vcs/p4-path.ts'
 import { ensureP4Config } from './vcs/p4-config-file.ts'
 import { p4WorkspaceOf } from './vcs/p4-workspace.ts'
 import { ownFiles, rel } from './own-changes.ts'
@@ -297,7 +298,7 @@ function streamMapper(root: string, src: P4Run) {
   let layout: Promise<{ depth: number; sub: string } | null> | undefined
   const readLayout = async () => {
     const stream = parseZtag((await src(['-ztag', 'client', '-o'])).out)[0]?.Stream ?? ''
-    const proj = parseZtag((await src(['-ztag', 'where', path.join(root, '...')])).out)[0]?.depotFile ?? ''
+    const proj = parseZtag((await src(['-ztag', 'where', path.join(p4Esc(root), '...')])).out)[0]?.depotFile ?? ''
     if (!stream || !proj.startsWith(`${stream}/`)) return null
     // 项目在流里的子目录：//depot/Dev/Game/... → /Game；项目就是流根时是空串
     const sub = proj.slice(stream.length).replace(/\/\.\.\.$/, '')
@@ -312,7 +313,7 @@ function streamMapper(root: string, src: P4Run) {
     if (!l) return { local: '', rel: '' }
     const rest = `/${depot.split('/').slice(l.depth).join('/')}`
     if (l.sub && !rest.startsWith(`${l.sub}/`)) return { local: '', rel: '' }
-    const p = rest.slice(l.sub.length + 1)
+    const p = p4Unesc(rest.slice(l.sub.length + 1))
     return { local: '', rel: p }
   }
 }
@@ -342,7 +343,7 @@ const UNSYNCED_DIFFERS =
 async function unsyncedHead(dst: P4Run, file: string, out: string) {
   const st = await p4FileState(dst, file)
   if (st.action || st.haveRev || !st.headRev) return null
-  const got = await dst(['print', '-q', '-o', out, `${file}#${st.headRev}`])
+  const got = await dst(['print', '-q', '-o', out, `${p4Esc(file)}#${st.headRev}`])
   if (!got.ok || !existsSync(out))
     return `目标工作区没同步过这个文件，也读不出库里的最新版（${got.err || 'p4 print 没有输出'}）`
   return { file: out, rev: st.headRev }

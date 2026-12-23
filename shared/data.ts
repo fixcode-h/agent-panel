@@ -80,10 +80,12 @@ export const MemorySample = z.object({
   external: z.number(),
   /** Buffer、TypedArray 的底层内存（算在 external 里）：大文件、图片、日志缓冲堆在这里 */
   arrayBuffers: z.number(),
+  /** 采的时候是哪一次启动的面板（启动时刻，epoch ms）：重启前后的点分开画、分开算趋势 */
+  boot: z.number(),
   /** 采样这一刻正在执行的任务数：曲线涨的那段时间是不是在跑任务，一眼能对上 */
   running: z.number().int(),
   /**
-   * 采样这一刻面板拉起的子进程（CLI 等）合计内存。
+   * 采样这一刻面板拉起的 CLI 连同它们起的子进程（MCP 服务、命令行）合计内存，和对话的进程面板同一个算法。
    * 这台机器上读不到时是 null（界面显示「未采集」），不能写成 0：0 会被当成真的没占用
    */
   child: z.number().nullable(),
@@ -108,8 +110,8 @@ export const MemoryUsage = z.object({
   /** 面板进程启动到现在（毫秒） */
   uptimeMs: z.number(),
   /**
-   * 面板启动的 CLI 子进程（运行中的任务、检测命令等）。
-   * Windows 上不引依赖读不到它们的内存，bytes 是 null，界面显示「—」而不是 0：0 会被当成真的没占用
+   * 面板启动的 CLI 和它们起的子进程：最近一次采样时有几个、合计多少内存。
+   * 系统进程表没取到时 bytes 是 null，界面显示「未采集」而不是 0：0 会被当成真的没占用
    */
   child: z.object({ processes: z.number().int(), bytes: z.number().nullable() }),
   /** 面板现在的规模：内存数值跟这些数量比才有意义 */

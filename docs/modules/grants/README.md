@@ -16,6 +16,7 @@
 | `server/grants/gate.ts`       | `grantGate`：面板自己发起的授权（插件确认、自建工具、启动工作流、cherry-pick、门禁放行、后台命令）唯一入口。先问自动放行来源，没命中才弹卡 |
 | `server/grants/background.ts` | `backgroundGrant`：`run_background` 的命令要不要问，和 CLI 自己跑命令同一套判断、同一类卡                                                  |
 | `server/grants/auto.ts`       | `autoGrant`：自动放行来源注册表，按登记顺序问，第一个命中的说了算。CLI 的权限请求（`server/exec/ask-request.ts`）也问这份                  |
+| `server/grants/mode.ts`       | `grantMode`：这一轮选的权限档位怎么影响自动放行（CLI 定义里的 `autoAllow`、`askWrites`），`autoGrant` 和 `backgroundGrant` 都按它判断      |
 | `server/grants/record.ts`     | `recordGrant`：放行在对话里留一行记录，并把小标挂到对应的工具卡片上（有调用编号按编号，没有按命令开头 / 标题）                             |
 | `server/grants/passed.ts`     | 门禁放行卡上刚允许的那条命令：CLI 的权限确认紧跟着来时认一次，不弹第二张卡                                                                 |
 | `shared/grants/store.ts`      | `task.grants` 的读写：`grantAllowed`、`addGrant`、`removeGrant`、`grantsBefore`（撤回）、`inheritedGrants`、`pushAnswer`                   |
@@ -42,7 +43,15 @@
 
 按顺序：工作流或节点自带的授权（`preset`）→ 这个对话的规则（`rule`）→ 项目测试步骤里的命令（`test`）→ CLI 自带的查找、读文件工具（`readonly`）→ 不是要确认的命令（`safe`，`shared/shell/risky.ts`：只有删除、提权、提交 / 回滚、推送、发布、结束进程、看不出在跑什么的才问）→ 门禁放行卡上刚允许的那条（`user`）→ 权限选的是不确认的一档（`mode`）。
 
-`safe` 命中后再由 `safeKind` 定小标写哪一种：只把项目里的文件签出或加进 P4（`vcs`）、整条只读（`readonly`）、其他（`safe`）。这三种只是说法不同，放不放行都只看 `riskyCommand`。
+`safe` 命中后再由 `safeKind` 定小标写哪一种：只把项目里的文件签出或加进 P4（`vcs`）、整条只读（`readonly`）、其他（`safe`）。平常这三种只是说法不同，放不放行都只看 `riskyCommand`；只有下面的「只读」档位例外。
+
+### 「只读」档位（用户 2026-12-23）
+
+CLI 定义里标了 `askWrites` 的权限档位（现在只有 Codex 的「只读」）收紧 `safe` 这一种来源：命令要是 `safeKind` 认出的 `readonly` 才放行，改文件、联网、别的认不出的都弹卡，卡上照样能勾「本对话不再询问」。其余来源（工作流自带、本对话规则、测试步骤、门禁放行）不变。以前不看档位，选了「只读」的 Codex 申请越过沙箱跑 `npx prettier --write`、`curl -X POST` 都被自动同意，用户一张卡都看不到。
+
+- 交给 `run_background` 的命令由面板执行、不在 CLI 的沙箱里，这一档同样只放行只读的，不然换个入口就绕过去了。
+- 派出去的评审（评审子任务、全能对话开的评审子对话，`dispatchedReview`）照默认规则，不多弹卡；评审角色改文件、提交另有只读身份守卫拦。
+- 别的档位都不标，包括 Claude Code 的「逐项确认」：给它们收紧，循环、PowerShell 查询又会每条弹卡（用户 2026-12-21 要去掉的那种）。每个 CLI 每一档的结论在 `server/grants/mode.test.ts` 的表里，加档位时补一行。
 
 新加一种来源：`GrantVia`（`shared/schema.ts`）加一个值，`server/grants/auto.ts` 的 `SOURCES` 和 `shared/grants/sources.ts` 各加一条。不在调用的地方另写判断。
 
@@ -52,9 +61,9 @@
 
 ## 命令卡
 
-用户 2026-12-21 定：命令默认放行，只有 `riskyCommand` 认出来的才弹卡；命令卡一律带「本对话不再询问」，规则键是 `command:*`，勾上就是这个对话里所有命令都不再问。不再按程序 + 子命令分规则。旧版记下的 `command:git status` 这类对不上现在的键，留在对话里只当记录显示。
+用户 2026-12-21 定：命令默认放行，只有 `riskyCommand` 认出来的才弹卡（「只读」档位例外，见上面）；命令卡一律带「本对话不再询问」，规则键是 `command:*`，勾上就是这个对话里所有命令都不再问。不再按程序 + 子命令分规则。旧版记下的 `command:git status` 这类对不上现在的键，留在对话里只当记录显示。
 
-`run_background` 交给后台跑的命令同样要过：装在 `server/exec/run-setup.ts` 的 `grantCommand` 上，`riskyCommand` 认出来的弹同一种命令卡，勾过 `command:*` 或权限选了不确认的一档就不问；平常的编译、测试不弹也不留记录。没同意时工具直接告诉 Agent 命令没有执行。自建工具、插件自己交给后台的命令不走这一步。
+`run_background` 交给后台跑的命令同样要过：装在 `server/exec/run-setup.ts` 的 `grantCommand` 上，`riskyCommand` 认出来的弹同一种命令卡，勾过 `command:*` 或权限选了不确认的一档就不问；平常的编译、测试不弹也不留记录（「只读」档位要弹）。没同意时工具直接告诉 Agent 命令没有执行。自建工具、插件自己交给后台的命令不走这一步。
 
 ## 边界
 

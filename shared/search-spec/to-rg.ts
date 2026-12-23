@@ -17,6 +17,8 @@ export interface RgPlan {
   globs: string[]
   /** 不分大小写匹配文件名（Windows 的 Get-ChildItem、find -iname） */
   iglob?: boolean
+  /** 换算出来的范围和原来不一样（目录名里带通配）：只用来检查规范，不拿出来当改法（./copyable.ts） */
+  unsure?: boolean
 }
 
 /** 换不了时：直接给 Agent 看的一句「改用什么」 */
@@ -41,17 +43,28 @@ export function renderRg(p: RgPlan): string {
 
 /**
  * grep 的基本正则（不加 -E）里 \| \( \) \{ \} \+ \? 才是元字符、不带反斜杠的是普通字符；rg 正好反过来。
- * 照字面换一遍，模型照着 grep 习惯写的「A\|B」在 rg 里才是「或」
+ * 照字面换一遍，模型照着 grep 习惯写的「A\|B」在 rg 里才是「或」。
+ * 中间的 $、^ 在 grep 里也是普通字符，在 rg 里是行尾、行首：`'$name'` 不转义就一条都搜不到
  */
 export function breToRg(p: string): string {
   let out = ''
   for (let i = 0; i < p.length; i++) {
     const c = p[i]
-    if (c === '\\' && i + 1 < p.length) {
+    const cls = c === '[' ? /^\[\^?\]?[^\]]*\]/.exec(p.slice(i))?.[0] : undefined
+    if (cls) {
+      // [ ] 里的符号本来就是普通字符，整段照抄
+      out += cls
+      i += cls.length - 1
+    } else if (c === '\\' && i + 1 < p.length) {
       const n = p[i + 1]
       out += '|(){}+?'.includes(n) ? n : c + n
       i++
-    } else out += '|(){}+?'.includes(c) ? `\\${c}` : c
+    }
+    // 字面的 | 写成 [|]：写成 \| 会被「rg 里 \| 不是或」那条再退回一次
+    else if (c === '|') out += '[|]'
+    else if (c === '$' && !/^(?:$|\\[|)])/.test(p.slice(i + 1))) out += '\\$'
+    else if (c === '^' && !/(?:^|\\[|(])$/.test(p.slice(0, i))) out += '\\^'
+    else out += '(){}+?'.includes(c) ? `\\${c}` : c
   }
   return out
 }
@@ -70,6 +83,8 @@ function splitGlobPath(p: string): { dir: string; glob: string } | undefined {
 function addPath(plan: RgPlan, p: string) {
   const g = splitGlobPath(p)
   if (!g) return plan.paths.push(p)
+  // src/*/x.lua 换成 -g '*/x.lua' 时 rg 按工作目录比，搜到的不是那几个文件
+  if (g.glob.includes('/')) plan.unsure = true
   if (g.dir !== '.' || plan.paths.length) plan.paths.push(g.dir)
   plan.globs.push(g.glob)
 }
@@ -114,9 +129,11 @@ function grepToRg(args: Word[], head: string): Converted {
           else plan.flags.push(`-${f}`, v)
           break
         }
-        if ('rRnsHhI'.includes(f)) continue
+        if ('rRnsHI'.includes(f)) continue
         if (f === 'E' || f === 'F' || f === 'G') mode = f
         else if ('iwlcvo'.includes(f)) plan.flags.push(`-${f}`)
+        // 不写文件名：rg 里是 -I（-h 是帮助）
+        else if (f === 'h') plan.flags.push('-I')
         else if (f === 'P') return { hint: 'grep -P 的正则改用 rg 写（rg 默认就是 Perl 风格的正则，复杂的加 -P）' }
         else return { hint: `grep 的 -${f} 换不成 rg，按搜索规范自己写 rg` }
       }
@@ -146,19 +163,23 @@ function findToRg(args: Word[]): Converted {
     const w = a[i]
     if (w === '!' || w === '-not') not = true
     else if (w === '-name' || w === '-iname') {
-      plan.globs.push(a[++i] ?? '*')
+      const v = a[++i] ?? '*'
+      plan.globs.push(not ? `!${v}` : v)
+      not = false
       if (w === '-iname') plan.iglob = true
     } else if (w === '-path' || w === '-ipath' || w === '-wholename') {
       const v = a[++i] ?? ''
       if (!not) return { hint: "find -path 改用 rg --files <目录> -g '<路径通配>'" }
-      plan.globs.push(`!${v.replace(/^\.\//, '')}`)
+      // find 的 * 跨目录，rg 的 -g 里 * 只管一层：两头的 */、/* 换成 **，不然只排除得掉固定深度的那一层
+      plan.globs.push(`!${v.replace(/^\.\//, '').replace(/^\*\//, '**/').replace(/\/\*$/, '/**')}`)
       not = false
     } else if (w === '-maxdepth') plan.flags.push('--max-depth', a[++i] ?? '1')
     else if (w === '-type') {
       const v = a[++i]
       if (v === 'd')
         return { hint: "找目录：用 ls <父目录> 看一层，或 rg --files <目录> -g '*名字*' 从文件路径里看目录" }
-    } else if (['-o', '-or', '-print', '-print0', '(', ')', '\\(', '\\)', '-a', '-and', '-prune'].includes(w)) continue
+    } else if (w === '-print0') plan.flags.push('-0')
+    else if (['-o', '-or', '-print', '(', ')', '\\(', '\\)', '-a', '-and', '-prune'].includes(w)) continue
     else if (/^-(newer|mtime|mmin|ctime|cmin|atime|newermt)/.test(w))
       return { hint: '找最近改过的文件用版本管理（git status、p4 opened、p4 diff -se），不要按修改时间扫目录树' }
     else if (w === '-exec' || w === '-execdir' || w === '-delete')
@@ -244,27 +265,36 @@ function findstrToRg(args: Word[]): Converted {
   return plan
 }
 
-/** git grep：参数和 grep 差不多，路径写在 -- 后面 */
+/** git grep：参数和 grep 差不多，路径写在 -- 后面；-- 前面多出来的是版本（HEAD~1、提交号），rg 搜不了历史 */
 function gitGrepToRg(args: Word[]): Converted {
-  return grepToRg(
-    args.filter((w) => w.v !== '--'),
-    'grep',
-  )
+  const at = args.findIndex((w) => w.v === '--')
+  const plan = grepToRg(at < 0 ? args : args.slice(0, at), 'grep')
+  if (!isPlan(plan)) return plan
+  if (at >= 0 ? plan.paths.length : plan.paths.some((p) => /^HEAD\b|[~^]\d*$|^[0-9a-f]{7,40}$/.test(p)))
+    return {
+      hint: 'git grep 指定了版本：rg 只搜工作区里的文件；看某个版本用 git show <版本>:<文件>，找改动用 git log -S',
+    }
+  for (const w of at < 0 ? [] : args.slice(at + 1)) addPath(plan, w.v)
+  return plan
 }
 
-/** fd / ag / ack / tree */
+/** fd / ag / ack / tree 的选项各不相同，不逐个认：带了选项就只说怎么写，不然选项的值会被当成要搜的词、起点 */
+const flagged = (args: Word[]) => args.some((w) => !w.quoted && /^[-/][A-Za-z-]/.test(w.v) && !/^\/.*\//.test(w.v))
 function fdToRg(args: Word[]): Converted {
-  const a = vals(args).filter((w) => !w.startsWith('-'))
+  const a = vals(args)
+  // fd 的词是正则，-g 是通配：带元字符的换不了
+  if (flagged(args) || /[\\.*+?^$()[\]{}|]/.test(a[0] ?? ''))
+    return { hint: "按名字找文件写成 rg --files <目录> -g '*名字*'，按扩展名写成 -g '*.扩展名'" }
   return { files: true, flags: [], patterns: [], paths: a.slice(1), globs: a[0] ? [`*${a[0]}*`] : [], iglob: true }
 }
 function agToRg(args: Word[]): Converted {
-  const a = vals(args).filter((w) => !w.startsWith('-'))
-  if (!a.length) return { hint: '写成 rg -n "词" <模块目录>' }
+  const a = vals(args)
+  if (!a.length || flagged(args)) return { hint: '写成 rg -n "词" <模块目录> -g \'*.扩展名\'' }
   return { files: false, flags: [], patterns: [a[0]], paths: a.slice(1), globs: [] }
 }
 function treeToRg(args: Word[]): Converted {
-  const a = vals(args).filter((w) => !/^[-/]/.test(w))
-  return { files: true, flags: [], patterns: [], paths: a, globs: [] }
+  if (flagged(args)) return { hint: '看一层用 ls <目录>，列整棵用 rg --files <目录>，限层数加 --max-depth' }
+  return { files: true, flags: [], patterns: [], paths: vals(args), globs: [] }
 }
 
 /** 程序名（segHead 的结果）→ 换算函数；git grep 由调用方按子命令认 */

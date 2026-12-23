@@ -2,7 +2,7 @@
 /**
  * 开放给插件的面板模块：清单只在 shared/plugins/host-modules.json 写一次，网页和服务端的两张「路径 → 模块」表由这里生成
  * （重构设计 2026-12-18 第四期）。以前加一个模块要改三处（清单 + 两张表），靠单测对账；现在只改清单再跑：
- *   node scripts/gen-host-modules.mjs          重写两张表
+ *   node scripts/gen-host-modules.mjs          重写两张表，从清单里删掉的模块顺带记进 host-modules-removed.json
  *   node scripts/gen-host-modules.mjs --check  只核对（npm run lint 会跑），对不上就失败
  * 两张表必须是静态 import：打包工具要靠它知道哪些模块进包。
  */
@@ -10,6 +10,9 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 
 const list = JSON.parse(readFileSync('shared/plugins/host-modules.json', 'utf8'))
+const WEB_TABLE = 'web/src/plugins/host-modules.ts'
+const SERVER_TABLE = 'server/plugins/host-modules.ts'
+const REMOVED = 'shared/plugins/host-modules-removed.json'
 const HEAD = '// 生成物，不要手改：改 shared/plugins/host-modules.json 后跑 node scripts/gen-host-modules.mjs\n'
 
 /** 路径变成变量名：server/exec/find-command → serverExecFindCommand */
@@ -88,9 +91,34 @@ const format = (file, text) =>
     shell: process.platform === 'win32',
   })
 
+/** 现有的表里有哪些模块：'路径': 或者 zod: / zod, 这样的一行一个 */
+const keysIn = (file) =>
+  [
+    ...readFileSync(file, 'utf8')
+      .split(/_HOST_MODULES: Record<.*= \{\r?\n/)[1]
+      .split(/\r?\n\}/)[0]
+      .matchAll(/^ {2}(?:'([^']+)'|(\w+))[:,]/gm),
+  ].map((m) => m[1] ?? m[2])
+
+/**
+ * 从清单里删掉的模块记进 host-modules-removed.json：还在用它的旧插件会被拒载，面板靠这份记录说「插件太旧，升级插件」
+ * 而不是「先升级面板」（shared/plugins/host-modules-check.ts）。重新生成时拿旧表和新清单比，漏不了；重新开放的从里面去掉。
+ */
+function removed() {
+  const old = JSON.parse(readFileSync(REMOVED, 'utf8'))
+  const side = (k, table) => {
+    const open = new Set([...list[k], ...list[`${k}Packages`]])
+    const gone = keysIn(table).filter((x) => !open.has(x))
+    return [...new Set([...old[k], ...gone])].filter((x) => !open.has(x)).sort()
+  }
+  return JSON.stringify({ web: side('web', WEB_TABLE), server: side('server', SERVER_TABLE) })
+}
+
 const out = [
-  ['web/src/plugins/host-modules.ts', web()],
-  ['server/plugins/host-modules.ts', server()],
+  // 要拿现有的表比出删了哪些，排在重写表之前
+  [REMOVED, removed()],
+  [WEB_TABLE, web()],
+  [SERVER_TABLE, server()],
 ].map(([file, text]) => [file, format(file, text)])
 
 if (process.argv.includes('--check')) {

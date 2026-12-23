@@ -56,13 +56,6 @@ export function formatAt(at: string) {
   }
 }
 
-/**
- * 消息操作按钮的样子（和 IconButton size="sm" 一致）：本文件已改用 IconButton，
- * 留着给还在手写按钮的调用方（设计页的对话）
- */
-export const msgAction =
-  'grid h-7 w-7 cursor-pointer place-items-center rounded-md text-subtle transition-colors hover:bg-sel hover:text-fg disabled:cursor-default disabled:opacity-40'
-
 /** 复制按钮：点了显示一下「已复制」 */
 export function CopyButton({
   text,
@@ -325,11 +318,14 @@ export function ReplyFrame({
   text,
   at,
   actions,
+  live,
   children,
 }: {
   text: string
   at?: string
   actions?: React.ReactNode
+  /** 还在写：先不出下面那行。外层照样是这一层，写完时里面的回复不用重新挂载 */
+  live?: boolean
   /** 兼容调用方：操作一直显示，不再需要这个开关 */
   always?: boolean
   children: React.ReactNode
@@ -338,9 +334,11 @@ export function ReplyFrame({
     <div className="group/msg flex flex-col gap-1">
       {children}
       {/* 复制图标和缩进的回复正文（32px）对齐：减去按钮自己的内边距 6px */}
-      <div className="pl-[26px]">
-        <MessageMeta text={text} at={at} actions={actions} />
-      </div>
+      {!live && (
+        <div className="pl-[26px]">
+          <MessageMeta text={text} at={at} actions={actions} />
+        </div>
+      )}
     </div>
   )
 }

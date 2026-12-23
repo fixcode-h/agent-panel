@@ -35,6 +35,7 @@ process.env.AGENT_PANEL_DATA = path.join(tmp, 'data')
 // 依赖位置由 DATA_DIR 决定，必须在上面设置之后再加载
 export const {
   branchesOverlap,
+  commitWorktree,
   createWorktree,
   ensureWorktree,
   ensureWorktreeDeps,

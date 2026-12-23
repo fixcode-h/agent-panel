@@ -7,12 +7,14 @@ export type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error'
 /**
  * 编辑后自动保存：停止输入 400ms 后保存；组件卸载（切换到别的条目）时立即保存未提交的改动。
  * `valid` 为 false 时不保存（例如名称为空）。
+ * value 本身就是「还没存的改动」时传 `none`（没有改动时的样子）：和它一样就是存好了；不传时和上次存的那份比。
  */
-export function useAutosave<T>(value: T, save: (v: T) => Promise<unknown>, valid: boolean) {
+export function useAutosave<T>(value: T, save: (v: T) => Promise<unknown>, valid: boolean, none?: T) {
   const [status, setStatus] = useState<SaveStatus>('idle')
   const [error, setError] = useState('')
   const serialized = JSON.stringify(value)
-  const baseline = useRef(serialized)
+  const fixed = useRef(none !== undefined)
+  const baseline = useRef(none === undefined ? serialized : JSON.stringify(none))
   const latest = useRef({ value, save, valid, serialized })
   latest.current = { value, save, valid, serialized }
 
@@ -21,7 +23,7 @@ export function useAutosave<T>(value: T, save: (v: T) => Promise<unknown>, valid
     setStatus('saving')
     try {
       await save(value)
-      baseline.current = serialized
+      if (!fixed.current) baseline.current = serialized
       setStatus('saved')
       setError('')
     } catch (e) {

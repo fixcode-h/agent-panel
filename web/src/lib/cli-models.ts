@@ -65,6 +65,12 @@ export function loadCliModels(id: string, refresh = false, mode = modes.get(id))
   return p
 }
 
+/** 存着的登录方式、用的 API 变了：这个页面读过它的列表就重读，没读过的用到时自然会读 */
+export function reloadCliModels(id: string, mode: CliMode) {
+  if ([...cache.keys(), ...pending.keys()].some((k) => k.startsWith(`${id}|`)))
+    void loadCliModels(id, true, mode).catch(() => {})
+}
+
 /** 提前读好另一种登录方式的列表，切换时不用等（已经读过的不重读） */
 export function preloadCliModels(id: string, mode: CliMode) {
   if (!cache.has(keyOf(id, mode))) loadCliModels(id, false, mode).catch(() => {})

@@ -11,27 +11,18 @@
  */
 import { bugOf } from './task-bug.ts'
 import type { Task, TaskMessage } from '../schema.ts'
-import {
-  BugCase,
-  BugCollect,
-  type BugLevel,
-  type CleanupState,
-  type Diagnosis,
-  type DiagnosisNote,
-} from './diagnosis-schema.ts'
-import { cleanupPrompt, TEMP_LOG } from './cleanup.ts'
+import { BugCase, BugCollect, type CleanupState, type Diagnosis, type DiagnosisNote } from './diagnosis-schema.ts'
+import { cleanupPrompt } from './cleanup.ts'
 import { editPatch, fixFilesOf } from './fix.ts'
 import { fixDiffs, resolveSources, type BugSource } from './quotes.ts'
-import { checkStack, matchTrace, stackProblem } from './stack-check.ts'
-import { checkViews, viewsProblem } from './views.ts'
+import { checkStack, matchTrace } from './stack-check.ts'
+import { checkViews } from './views.ts'
 import { droppedFields } from './dropped.ts'
+import { checkReport, draftLeft, joinProblems, nextCall } from './report-check.ts'
 import {
-  causeAgreed,
   closedOrCleaning,
   causeInPlan,
   evidenceFiles,
-  inputPhase,
-  lastFix,
   lastPlan,
   logFilesOf,
   nextRev,
@@ -64,8 +55,9 @@ type DiagTask = Pick<Task, 'bug' | 'messages' | 'changes'> & Partial<Pick<Task, 
 export type DiagnosisInput = Record<string, unknown>
 
 /** 档案里能写的字段：只认这些，别的键忽略 */
-// rejects 是面板记的退回次数，不让 Agent 写
-const CASE_KEYS = Object.keys(BugCase.shape).filter((k) => k !== 'updatedAt' && k !== 'rejects')
+// 退回次数、这一轮记过哪些字段、更新时间是面板记的，不让 Agent 写
+const PANEL_KEYS = ['updatedAt', 'rejects', 'noted']
+const CASE_KEYS = Object.keys(BugCase.shape).filter((k) => !PANEL_KEYS.includes(k))
 
 /** 原始参数里写了的档案字段（没写的不动草稿里已有的） */
 const picked = (input: DiagnosisInput) =>
@@ -79,6 +71,13 @@ const mergeCase = (task: Pick<Task, 'bug'>, input: DiagnosisInput) => {
   // noFix 传 {}（how 是空的）就是去掉：之前判成不用改代码、后来发现要改
   if (c.noFix && !c.noFix.how.trim() && !c.noFix.steps?.length) c.noFix = undefined
   return c
+}
+
+/** 把这次写的字段记进草稿，并记下写过哪几个（noted）：交成功之前它们都算「这一轮写的」 */
+const noteCase = (task: Pick<Task, 'bug'>, input: DiagnosisInput, now: string) => {
+  const c = mergeCase(task, input)
+  const noted = [...new Set([...c.noted, ...Object.keys(picked(input))])]
+  return (bugOf(task).case = { ...c, noted, updatedAt: now })
 }
 
 const answersOf = (input: DiagnosisInput) =>
@@ -99,235 +98,6 @@ export const pendingDiagnosis = (task: Pick<Task, 'bug'>) => {
 
 /** 影响面按名字对：忽略空白和大小写 */
 const norm = (v: string) => v.replace(/\s+/g, '').toLowerCase()
-
-const LEVEL_TEXT: Record<BugLevel, string> = {
-  quick: '快速',
-  standard: '标准',
-  deep: '深入',
-}
-
-/** 责任在某次代码改动上的几类：要给出提交和提交人 */
-const BLAME_BY_CHANGE = ['current', 'recent', 'legacy']
-
-const ATTRIBUTION_NEED =
-  'attribution 要写版本归因：引入点（提交 / CL / rev、作者、日期、标题）、怎么确定的（how）和责任类别（category）；查不到写 category: unknown，note 写试过什么、还缺什么。'
-
-/**
- * 论证的假设表：至少两个（含已排除的，只列一个就是只盯眼前那一处），待验证的要有编号，好和日志计划对上。
- * 用户 2026-11-06 报一个 Bug 来回加了七八轮日志，每轮一两处：一轮要把所有待验证的假设都覆盖到
- */
-function hypothesisLack(c: BugCase): string[] {
-  if (c.hypotheses.length < 2)
-    return ['hypotheses 至少两个候选假设（沿调用栈每个能让结果走偏的分叉都想一遍，已排除的也列上并写依据）']
-  if (c.hypotheses.some((h) => h.status === 'open' && !h.id.trim()))
-    return ['hypotheses 里待验证的假设要写 id（H1、H2…），日志计划按编号对上']
-  if (!c.hypotheses.some((h) => h.status === 'open'))
-    return ['hypotheses 里没有待验证的假设：都排除或证实了就不用再加日志，交 phase: cause；还有怀疑的标 open']
-  return []
-}
-
-/** 日志计划的 hypothesis 里写的编号：「H1、H2」「H1：单位混用」都认 */
-const idsIn = (s: string) => s.toUpperCase().split(/[\s,，、/;；:：]+/)
-
-/** 待验证、但日志计划里没有一处写它编号的假设 */
-const uncovered = (c: BugCase) =>
-  c.hypotheses
-    .filter((h) => h.status === 'open' && h.id.trim())
-    .map((h) => h.id.trim())
-    .filter((id) => !c.logPlan.some((l) => idsIn(l.hypothesis).includes(id.toUpperCase())))
-
-/** 上一版是用户按日志计划复现、贴回了日志的论证：再交论证就是又一轮，next 要写这一轮的（和上一版一样算没写） */
-const againAfterLogs = (list: Diagnosis[]) => {
-  const prev = list.at(-1)
-  return !!prev && phaseOf(prev) === 'evidence' && prev.status === 'answered'
-}
-
-/** 论证：日志计划、复现步骤、每种结果说明什么；logPlan、collect 要在这一次里写（每轮的日志不一样，不能沿用上一轮） */
-function evidenceProblem(c: BugCase, input: DiagnosisInput, list: Diagnosis[]): string {
-  const lack: string[] = []
-  if (!c.symptom.trim()) lack.push('symptom（现象）')
-  lack.push(...hypothesisLack(c))
-  if (input.logPlan === undefined || !c.logPlan.length)
-    lack.push('logPlan（这一轮要加的临时日志，每处写 file、print、hypothesis）')
-  else {
-    if (c.logPlan.some((l) => !l.file.trim() || !l.print.trim() || !l.hypothesis.trim()))
-      lack.push('logPlan 每一处都要写 file（加在哪）、print（打什么）和 hypothesis（对应的假设编号，或「路标」）')
-    // 实跑 F9：print 写成了描述，打出来的日志和计划对不上，命中表也算不出来
-    const loose = c.logPlan.filter((l) => l.print.trim() && !l.print.includes(TEMP_LOG)).map((l) => l.id || l.file)
-    if (loose.length)
-      lack.push(
-        `logPlan 的 print 写要加的那一行语句原文，以 [排查-<主题>] L<n> 开头（${loose.join('、')} 没有）：面板按前缀和编号在用户贴的日志里数出现了几次`,
-      )
-    const bare = uncovered(c)
-    if (bare.length)
-      lack.push(
-        `这几个待验证的假设没有日志能判真假：${bare.join('、')}（logPlan 的 hypothesis 写上编号；一轮就把每个假设都覆盖到，不留到下一轮）`,
-      )
-  }
-  if (againAfterLogs(list) && (!c.next.trim() || c.next.trim() === list.at(-1)!.next.trim()))
-    lack.push('next（又一轮论证：上一轮的日志看到了什么、为什么没能定论、新假设从哪来）')
-  if (input.collect === undefined || !c.collect?.steps.length) lack.push('collect.steps（怎么复现）')
-  // 实跑 F10：outcomes 空着、expect 写「见 outcomes」也放过了，用户复现完不知道怎么对
-  if ((c.collect?.outcomes.length ?? 0) < 2)
-    lack.push('collect.outcomes 至少两项（每种结果说明什么：看到 A 是哪个假设、看到 B 是哪个；能核对的写 match）')
-  return lack.length
-    ? `论证这一版还缺：${lack.join('；')}。还没定论就按这个交，用户同意后加日志、复现；根因已经证实就交 phase: cause。`
-    : ''
-}
-
-/**
- * 一句白话结论（用户 2026-12-03 定：报告第一句要让人一读就懂）：根因那一版必填，不带代码名、不写长句。
- * 只查写法，不评内容
- */
-export function gistProblem(c: Pick<BugCase, 'gist'>): string {
-  const g = c.gist.trim()
-  if (!g)
-    return 'gist 要写一句白话结论（60 字以内）：不写代码名、资源名、标志位，读完就知道哪坏了、为什么坏、用户看到什么。例：「旧客户端包里壁炉缺了 4 个色槽的材质，换色整批失败，所以颜色不变、按钮也选不上。」技术细节留在 rootCause 和 chain。'
-  if (g.includes('`'))
-    return 'gist 是给人一读就懂的白话结论，不放反引号里的代码名、资源名：把它们换成说法（「壁炉的 4 个色槽」「换色函数」），具体名字写进 rootCause 和 chain 的 sub。'
-  if ([...g].length > 80)
-    return `gist 写了 ${[...g].length} 个字，太长了：只留一句（60 字以内），哪坏了、为什么坏、用户看到什么；细节写进 rootCause 和 chain。`
-  return ''
-}
-
-/** 根因：证据链三环、引入点；标准以上要变更时间线和一致性，深入要两个假设 */
-function causeProblem(c: BugCase): string {
-  const need: [string, boolean][] = [
-    ['symptom（现象）', !!c.symptom.trim()],
-    ['stack（调用栈树）', !!c.stack.length],
-    ['evidence（证据链）', !!c.evidence.trim()],
-    ['rootCause（根因）', !!c.rootCause.trim()],
-  ]
-  const empty = need.filter(([, ok]) => !ok).map(([label]) => label)
-  if (empty.length) return `根因这一版缺这些小节：${empty.join('、')}。`
-  if (!c.confirmed)
-    return '根因还没证实（confirmed 是 false）：交 phase: evidence，写这一轮要加的日志，用户复现贴日志后再分析。'
-  const gist = gistProblem(c)
-  if (gist) return gist
-  const a = c.attribution
-  if (!a || (a.category === 'unknown' && !a.note.trim())) return ATTRIBUTION_NEED
-  // 是代码改动引入的就要说清是谁提交的（用户 2026-11-10 定）；Git 里写了提交号面板会自己取，这里只拦两样都没有的
-  if (BLAME_BY_CHANGE.includes(a.category) && !a.change.trim() && !a.author.trim())
-    return 'attribution 的责任类别是代码改动（current / recent / legacy），要写引入的那次提交（change：提交号 / CL / rev）和提交人（author，照版本记录原文）；项目没有版本管理、查不到就把 category 写成 unknown，note 写试过什么。'
-  if (!c.rating)
-    return 'rating 要写根因评级：tier（low 低级：粗心疏漏；mid 中级：逻辑和边界；high 高级：设计、并发、跨模块）和 percent（对根因的把握，0–100 的整数），why 用一句话说依据。'
-  const full = c.level !== 'quick'
-  const lack: string[] = []
-  if (full && !c.timeline.some((x) => x.kind === 'change'))
-    lack.push('timeline 里至少一条 kind: change 的变更时间线（从以前好过到现在变了什么）')
-  if (full && !c.consistency.length) lack.push('consistency（根因怎么解释现象的每一条）')
-  if (c.level === 'deep' && c.hypotheses.length < 2)
-    lack.push('hypotheses 至少两个假设（已证实 / 已排除 / 待验证，各自依据）')
-  return lack.length
-    ? `${LEVEL_TEXT[c.level]}级别的根因还缺：${lack.join('；')}。觉得这个 Bug 没这么复杂，可以把 level 降成 quick 并在 levelNote 写理由（用户审阅时看得到）。`
-    : ''
-}
-
-/** 修复方案：先有用户同意的根因；修法、文件、验证计划；标准以上要影响面和两个方案 */
-function planProblem(c: BugCase, list: Diagnosis[]): string {
-  // 快速级别可以把根因和方案合成一版交：根因那一节照样要齐、要证实，用户确认这一版就同时同意了根因
-  if (!causeAgreed(list) && c.level !== 'quick')
-    return '还没有用户同意的根因：先交 phase: cause（论证还没定论交 phase: evidence），用户同意根因后再交修复方案。快速级别（必现、读代码就能定、改一个文件）可以把 level 写成 quick，根因和修复方案合成一版交 phase: plan。'
-  if (!causeAgreed(list)) {
-    const cause = causeProblem(c)
-    if (cause) return `快速级别把根因和修复方案合成一版交，根因那一节也要齐：${cause}`
-  }
-  const need: [string, boolean][] = [
-    ['fix 或 options + chosen（修复方案）', !!c.fix.trim() || !!c.chosen?.id],
-    ['verify（验证计划）', !!c.verify.trim()],
-  ]
-  const empty = need.filter(([, ok]) => !ok).map(([label]) => label)
-  if (empty.length) return `修复方案缺这些小节：${empty.join('、')}。`
-  if (!c.files.map(normPath).filter(Boolean).length)
-    return 'files 要写方案里要改的文件（相对项目根）：确认后只放行这些文件，收尾时实际改动也按它核对。'
-  const full = c.level !== 'quick'
-  const lack: string[] = []
-  if (full && !c.impact.length) lack.push('impact（影响面：每条写怎么受影响、怎么验证）')
-  if (full && c.options.length < 2) lack.push('options 至少两个有实质区别的修法（五项比较）')
-  if (c.options.length && !c.options.some((o) => o.id && o.id === c.chosen?.id))
-    lack.push('chosen.id 要对上 options 里的一个方案')
-  if (c.options.length && !c.chosen?.why.trim()) lack.push('chosen.why（为什么选它）')
-  if (c.options.length >= 2 && !c.chosen?.whyNotOthers.trim()) lack.push('chosen.whyNotOthers（为什么不选别的）')
-  if (c.options.length === 1 && !c.chosen?.whyNotOthers.trim())
-    lack.push('chosen.whyNotOthers（只有一个方案时写为什么没有别的合理修法）')
-  return lack.length
-    ? `${LEVEL_TEXT[c.level]}级别的修复方案还缺：${lack.join('；')}。觉得这个 Bug 没这么复杂，可以把 level 降成 quick 并在 levelNote 写理由（用户审阅时看得到）。`
-    : ''
-}
-
-/** 修复：先有确认过的方案；changes 一个文件一项，写改了什么、为什么（实际改了哪些文件交报告时按 diff 核对） */
-function fixProblem(c: BugCase, list: Diagnosis[]): string {
-  if (!planApproved(list)) return '还没有用户确认的修复方案：先交 phase: plan，用户确认之后再改代码、交修复。'
-  if (!c.changes.length)
-    return 'changes 要写这次实际改了的每个文件（含测试）：what 改了什么，why 为什么这么改，用户对着代码看。'
-  const bad = c.changes
-    .filter((x) => !x.file.trim() || !x.what.trim() || !x.why.trim())
-    .map((x) => x.file || '（没写 file）')
-  if (bad.length)
-    return `changes 里这几项缺 file、what 或 why：${bad.join('、')}。每个改了的文件都写清改了什么、为什么这么改。`
-  return ''
-}
-
-/** 验证：先有用户确认过的修复；写清用户怎么验证；修完的结果要先记进档案 */
-function verifyProblem(c: BugCase, list: Diagnosis[], input: DiagnosisInput): string {
-  if (!planApproved(list)) return '还没有用户确认的修复方案：先交 phase: plan，用户确认、修完之后再交验证。'
-  if (!fixApproved(list))
-    return lastFix(list)?.status === 'pending'
-      ? `第 ${revOf(lastFix(list)!)} 版的修复还在等用户确认，不要交验证：结束这一轮，等用户看完代码。`
-      : '修完要先交 phase: fix 请用户看改了哪些代码、为什么这么改，用户确认修复之后再交验证。'
-  const lack: string[] = []
-  if (input.collect === undefined || !c.collect?.steps.length) lack.push('collect.steps（用户怎么复现验证）')
-  if (!c.collect?.expect.trim() && !c.collect?.outcomes.length) lack.push('collect.outcomes（看到什么算修好了）')
-  if (!c.result?.regressionTests.length)
-    lack.push(
-      '先用 update_bug_case 的 result 记下修完的结果（regressionTests 回归测试、impactChecks 影响面逐条的验证）',
-    )
-  return lack.length ? `验证这一版还缺：${lack.join('；')}。` : ''
-}
-
-/**
- * 交上来的报告缺什么；没问题返回空串。按阶段、按级别查（ADR 0046 第 8 条）：只查结构齐不齐，内容对不对靠用户确认和评审
- */
-export function diagnosisProblem(
-  c: BugCase,
-  list: Diagnosis[],
-  answers: { id: number; answer: string }[] = [],
-  input: DiagnosisInput = {},
-  /** 按用户在对话里说的更新（shared/bug/chat.ts）：可以顶掉还在等确认的上一份 */
-  fromChat = false,
-): string {
-  const prev = list.at(-1)
-  if (prev?.status === 'pending' && !fromChat)
-    return prev.awaiting
-      ? `第 ${revOf(prev)} 版的日志已经加好、在等用户复现贴日志，不要再交：结束这一轮，等用户的日志。`
-      : `第 ${revOf(prev)} 版还在等用户确认，不要重复交：结束这一轮，等确认结果交回给你。`
-  const phase = inputPhase(input, c, list)
-  // 调用栈树的结构和编号（stack-check.ts）：根因、方案这一版必须有入口和出错点，只写 location 不算
-  const bad =
-    stackProblem(c, phase) ||
-    // 功能结构（时序图、类图、架构页，views.ts）：图的种类、节点名、默认页签有没有内容
-    viewsProblem(c) ||
-    (phase === 'evidence'
-      ? evidenceProblem(c, input, list)
-      : phase === 'cause'
-        ? causeProblem(c)
-        : phase === 'plan'
-          ? planProblem(c, list)
-          : phase === 'fix'
-            ? fixProblem(c, list)
-            : verifyProblem(c, list, input))
-  if (bad) return bad
-  if (prev?.status === 'questioned') {
-    const answered = new Set(answers.map((a) => a.id))
-    // 补充信息也要回应（用户 2026-11-13 定）：写用在哪、对结论有没有影响，不能只「用进报告」悄悄带过
-    const left = prev.notes.filter((n) => !answered.has(n.id)).map((n) => n.id)
-    // 整体意见算编号 0（摸底报告第 2 条）：只认用户在报告上写的，父对话发来的话不在这里，不能拿来顶替
-    if (prev.overall.trim() && !answered.has(0)) left.unshift(0)
-    if (left.length)
-      return `用户对第 ${revOf(prev)} 版的这几条意见还没回应：${left.map((x) => (x ? x : '0（整体意见）')).join('、')}。answers 里按编号逐条写：查了什么、结论、补了什么证据或改了哪一节；补充信息写 stance: used，说明用在哪、对结论有没有影响。只回应用户在报告上写的，父对话发来的话不算用户的意见。`
-  }
-  return ''
-}
 
 /** 查到哪个阶段了（ADR 0046）：按报告和草稿推算，父对话的子对话行上显示 */
 export function bugStage(task: Pick<Task, 'bug'>): string {
@@ -359,17 +129,13 @@ export function bugStage(task: Pick<Task, 'bug'>): string {
   return t('立案')
 }
 
-/** 草稿还缺什么才能交报告：按推出来的阶段查，交报告前还有的写给 Agent 看 */
-const draftLeft = (c: BugCase, list: Diagnosis[]) => {
-  const prev = list.at(-1)
-  const base = prev?.status === 'pending' ? list.slice(0, -1) : list
-  const phase = inputPhase({}, c, base)
-  // 草稿阶段只看结构：logPlan、collect 交报告时再写
-  const p = diagnosisProblem(c, base, [], { phase, logPlan: c.logPlan, collect: c.collect })
-  return p
-    ? `按现在的档案下一版是「${PHASE_TEXT[phase]}」，交之前还要补：${p}`
-    : `下一版「${PHASE_TEXT[phase]}」需要的都齐了。`
-}
+/** 方案确认之后记档案的返回：接下来还要记什么、什么时候交哪个阶段 */
+const afterPlan = (c: BugCase, list: Diagnosis[]) =>
+  !fixApproved(list)
+    ? '方案已确认：修完把 changes 改记成实际改了的每个文件（含测试；what 改了什么、why 为什么这么改），用 result 记下复现用例改前改后、影响面逐条的验证（area 对上报告里的影响面）、回归测试，现场亲手验的记进 selfChecks，记全了再交 phase: fix。'
+    : c.result
+      ? '修复结果已记下：还有只有用户能补的验证，先用 collect 记下这些缺口怎么做、看到什么算修好了，再交 phase: verify。'
+      : '修复已确认：用 result 记下影响面逐条的验证（area 对上报告里的影响面）和回归测试，现场亲手验的记进 selfChecks。'
 
 /**
  * update_bug_case：往档案草稿里记（传哪个字段就换掉哪个字段，数组整组传）。
@@ -394,28 +160,14 @@ export function updateBugCase(
   // 写了却会被 schema 丢掉的字段：不记，免得把档案里原来那一组也冲成空的
   const dropped = droppedFields(BugCase.shape, picked(input))
   if (dropped) return { ok: false, info: dropped }
-  const draft = (bugOf(task).case = { ...mergeCase(task, input), updatedAt: now })
+  const draft = noteCase(task, input, now)
   const list = task.bug?.diagnoses ?? []
-  const tail = planApproved(list)
-    ? draft.result
-      ? '修复结果已记下：还有只有用户能补的验证就交 phase: verify（collect 只写这些缺口怎么做、看到什么算修好了）。'
-      : '方案已确认：修完用 result 记下复现用例改前改后、影响面逐条的验证（area 对上报告里的影响面）、回归测试，现场亲手验的记进 selfChecks。'
-    : draftLeft(draft, list)
+  const tail = planApproved(list) ? afterPlan(draft, list) : draftLeft(draft, list)
   return {
     ok: true,
     info: `已记进档案：${keys.join('、')}。现在在「${bugStage(task)}」。${tail}`,
   }
 }
-
-/**
- * 交一版报告：草稿合上这次交的内容，按阶段、级别检查后冻结成新的一版，上一版作废，等用户（不跟「提问」开关走）。
- * 返回给 Agent 的话；不合格时 ok 为 false、什么都不改
- */
-/** 一次退回里有几处问题：编号列出来，让 Agent 一次改完 */
-const joinProblems = (xs: string[]) =>
-  xs.length === 1
-    ? xs[0]
-    : `这一版有 ${xs.length} 处要改，一次改完再交：\n${xs.map((x, i) => `${i + 1}. ${x}`).join('\n')}`
 
 /** 同一段（用户最近一条消息以来）原地打转几次就停下来交给用户（分析稿 B8） */
 export const REJECT_MAX = 3
@@ -435,7 +187,7 @@ export function submitDiagnosis(
   now = new Date().toISOString(),
   src?: BugSource,
 ): { ok: boolean; info: string; version?: number } {
-  const { problems, ...r } = submitOnce(task, input, newId, now, src)
+  const { problems, core, ...r } = submitOnce(task, input, newId, now, src)
   const closed = task.bug?.diagnoses?.at(-1)?.status === 'cancelled' && !reopenedAfterCancel(task)
   if (!(task.bug?.kind === 'report') || closed) return r
   const since = [...task.messages].reverse().find((m) => m.role === 'user' && !m.panel)?.id ?? ''
@@ -450,7 +202,8 @@ export function submitDiagnosis(
   // 问题比上一次少、或换了一处问题：在往前改，不算打转（第一次退回总算一次）。
   // 实跑 2026-11-25：先退「行号不存在」、改了又退「编号对不上」，各一处，被算成三次没变少停下；
   // 退回时说的是「同样的问题连着退回 3 次」，只有原话一样才算同样的问题
-  const last = r.info.slice(0, 4000)
+  // 比的是问题本身：末尾那句「下一步调哪个工具」随这次带了什么会变，不算
+  const last = (core ?? r.info).slice(0, 4000)
   const fewer = same && prev.size !== undefined && size < prev.size
   const changed = same && !!prev.last && prev.last !== last
   const progress = fewer || changed
@@ -500,13 +253,36 @@ function recheckNotes(d: Diagnosis, messages: TaskMessage[]): string[] {
   ]
 }
 
+/**
+ * 修复、验证这一版的实际改动：每个文件和对话开始时比的 diff（去掉临时日志），面板取、不让 Agent 抄；
+ * 改了的文件都要在 changes 里写为什么（用户对着代码看原因），取不到 diff（没有宿主）时不核对；
+ * 不是 git 的工程拼 Agent 改文件时记下的改动，拼不出来的文件不算「没改」
+ */
+const fixFilesNow = (task: DiagTask, phase: string, src?: BugSource) =>
+  (phase === 'fix' || phase === 'verify') && src
+    ? fixFilesOf(
+        // 在独立分支里时加上分支目录里现查的：这一轮用命令写的、中途换到分支后写的都算上。
+        // 共用目录不查：那里没提交的改动可能是用户自己的，不能算成这次的修复
+        [
+          ...(task.changes ?? []).map((x) => x.path),
+          ...(task.worktree?.state === 'active' ? (src.changed?.() ?? []) : []),
+        ],
+        src,
+        (file) => editPatch(task.messages, file),
+      )
+    : { files: [], blind: 0 }
+
+/**
+ * 交一版报告：草稿合上这次交的内容，按阶段、级别检查后冻结成新的一版，上一版作废，等用户（不跟「提问」开关走）。
+ * 返回给 Agent 的话；不合格时 ok 为 false、不产生新的一版，只把这次直接写的档案字段记进草稿
+ */
 function submitOnce(
   task: DiagTask,
   input: DiagnosisInput,
   newId: () => string,
   now: string,
   src?: BugSource,
-): { ok: boolean; info: string; version?: number; problems?: number } {
+): { ok: boolean; info: string; version?: number; problems?: number; core?: string } {
   if (!(task.bug?.kind === 'report'))
     return {
       ok: false,
@@ -522,59 +298,56 @@ function submitOnce(
   // 按对话更新（用户 2026-11-13 定）：核对上一份之后用户在对话里说过话，原话由面板取
   const chat = chatOf(task, input, list)
   if (chat && 'error' in chat) return { ok: false, info: chat.error }
-  const bad = diagnosisProblem(c, list, answers, input, chatReplaces(prev, chat))
-  // 上一版还在等用户：只说这一句，别的不用核对
-  if (bad && prev?.status === 'pending' && !chatReplaces(prev, chat)) return { ok: false, info: bad }
-  const phase = inputPhase(input, c, list)
-  // 原文：代码取快照、日志和命令输出逐字核对（bug-quotes.ts），对不上拒收，Agent 照原文重交
+  const { phase, stop, lack, answers: owed } = checkReport(c, list, answers, input, chatReplaces(prev, chat))
+  // 上一版还在等用户：只说这一句，别的不用核对，也不动草稿
+  if (stop && prev?.status === 'pending' && !chatReplaces(prev, chat)) return { ok: false, info: stop }
+  /**
+   * 退回：直接写在 submit_diagnosis 里的档案字段（旧会话的写法）先记进档案，补了缺的再交时不用整份重写；
+   * 会被 schema 丢掉的不记，免得冲掉原来那一组
+   */
+  const carried = Object.entries(picked(input)).filter(([k, v]) => !droppedFields(BugCase.shape, { [k]: v }))
+  const reject = (problems: string[], next = '') => {
+    if (carried.length) noteCase(task, Object.fromEntries(carried), now)
+    const core = joinProblems(problems)
+    return { ok: false, info: next ? `${core}\n\n${next}` : core, core, problems: problems.length }
+  }
+  if (stop) return reject([stop], carried.length ? '这次写的档案字段已经记进档案，之后不用再写。' : '')
+  const { files: fixFiles, blind } = fixFilesNow(task, phase, src)
+  if (phase === 'fix' && src?.diff && !fixFiles.length && !blind)
+    return reject(['还没有改任何代码（临时日志不算）：按确认的方案改完再交 phase: fix。'])
+  const named = new Set(c.changes.map((x) => normPath(x.file)))
+  const unsaid = phase === 'fix' && src?.diff ? fixFiles.map((f) => f.file).filter((f) => !named.has(f)) : []
+  // 原文：代码取快照、日志和命令输出逐字核对（bug-quotes.ts），对不上拒收，Agent 照原文重交。
+  // 这一轮用 update_bug_case 记过的和这次直接带来的一样算「这次写的」，照常核对；别的是沿用上一版的
   const sources = resolveSources(c, {
     list,
     messages: task.messages,
     phase,
     src,
     now,
-    given: new Set(Object.keys(input)),
+    given: new Set([...Object.keys(input), ...c.noted]),
   })
   // 调用栈每一跳按工作区核对位置、出错点取快照，有报错堆栈时逐帧对上（stack-check.ts）
   const stackBad =
     checkStack(c, src, sources.notes, phase) || matchTrace(c, phase) || checkViews(c, src, sources.notes, phase)
   // 几组核对的问题一次说完（实跑 2026-11-18：每次只报第一处，三处小问题各退一次，三次用完报告没交上去）；
   // 写了却被 schema 丢掉的字段放最前面，后面编号对不上多半是它连带的（dropped.ts）
-  const problems = [droppedFields(BugCase.shape, picked(input)), bad, sources.error, stackBad].filter(Boolean)
-  if (problems.length) return { ok: false, info: joinProblems(problems), problems: problems.length }
-  // 修复这一版的实际改动：每个文件和对话开始时比的 diff（去掉临时日志），面板取、不让 Agent 抄；
-  // 改了的文件都要在 changes 里写为什么（用户对着代码看原因），取不到 diff（没有宿主）时不核对；
-  // 不是 git 的工程拼 Agent 改文件时记下的改动，拼不出来的文件不算「没改」
-  const { files: fixFiles, blind } =
-    (phase === 'fix' || phase === 'verify') && src
-      ? fixFilesOf(
-          // 在独立分支里时加上分支目录里现查的：这一轮用命令写的、中途换到分支后写的都算上。
-          // 共用目录不查：那里没提交的改动可能是用户自己的，不能算成这次的修复
-          [
-            ...(task.changes ?? []).map((x) => x.path),
-            ...(task.worktree?.state === 'active' ? (src.changed?.() ?? []) : []),
-          ],
-          src,
-          (file) => editPatch(task.messages, file),
-        )
-      : { files: [], blind: 0 }
-  if (phase === 'fix' && src?.diff) {
-    if (!fixFiles.length && !blind)
-      return { ok: false, info: '还没有改任何代码（临时日志不算）：按确认的方案改完再交 phase: fix。' }
-    const said = new Set(c.changes.map((x) => normPath(x.file)))
-    const left = fixFiles.map((f) => f.file).filter((f) => !said.has(f))
-    if (left.length)
-      return {
-        ok: false,
-        info: `这些文件改了，changes 里没写：${left.join('、')}。每个改了的文件写一项 what（改了什么）和 why（为什么这么改）；不该改的先改回去。`,
-      }
-  }
+  const inCase = [
+    droppedFields(BugCase.shape, picked(input)),
+    ...lack.map((x) => x.full),
+    unsaid.length &&
+      `这些文件改了，changes 里没写：${unsaid.join('、')}。每个改了的文件写一项 what（改了什么）和 why（为什么这么改）；不该改的先改回去。`,
+    ...sources.errors,
+    stackBad,
+  ].filter((x): x is string => !!x)
+  if (inCase.length || owed)
+    return reject([...inCase, ...(owed ? [owed] : [])], nextCall(phase, c, inCase.length > 0, input))
   // 用户的决定（取消、同意、贴了日志）留着：那是用户做过的事，不是被新一版顶掉的
   // 先按上一份的状态算第几版（提问后回退算补充，见 nextRev），再把它标成被取代
   const { rev, overturned, back } = nextRev(list, phase)
   if (prev && (prev.status === 'pending' || prev.status === 'questioned')) moveDiagnosis(prev, 'superseded')
   const version = (prev?.version ?? 0) + 1
-  const { result, updatedAt: _u, rejects: _r, ...body } = c
+  const { result, updatedAt: _u, rejects: _r, noted: _n, ...body } = c
   const files =
     phase === 'evidence'
       ? evidenceFiles(c)
@@ -608,8 +381,8 @@ function submitOnce(
   }
   const diags = (bugOf(task).diagnoses ??= [])
   diags.push(d)
-  // 草稿留着：下一版从它改起，用户只问了几条时别的小节不用重写
-  bugOf(task).case = { ...c, updatedAt: now }
+  // 草稿留着：下一版从它改起，用户只问了几条时别的小节不用重写；下一轮重新数哪些字段是新写的
+  bugOf(task).case = { ...c, noted: [], updatedAt: now }
   // 带了对话原话：对话里记一行；用户在对话里确认过的直接记为确认，交给它的话和用户点同意时同一段，不用等用户
   const said = chat ? applyChat(d, chat, diags, now) : undefined
   if (said) task.messages.push(diagnosisMessage(newId(), version, said.line, now))
@@ -694,6 +467,8 @@ export function requestLogs(
   moveDiagnosis(d, 'pending')
   d.awaiting = { at: now, added: added.slice(0, 50), collect }
   d.collect = collect
+  // 档案里也换成这一份：用户只是提问、按同一轮重出时沿用档案里的复现步骤
+  if (task.bug.case) task.bug.case = { ...task.bug.case, collect }
   return {
     ok: true,
     info: `已请用户按第 ${revOf(d)} 版的日志计划复现（报告 #${d.version}）。现在结束这一轮回复，等用户贴日志；日志会作为新消息交给你。`,
@@ -804,6 +579,9 @@ export function decideDiagnosis(
     moveDiagnosis(d, 'answered')
     d.logs = logs.slice(0, MAX_LOGS)
     d.logFiles = logFiles
+    // 日志一回来就是新的一轮：加日志时顺手更新过的计划、复现步骤也是上一轮的，再交要重新写（report-check.ts 的 wrote）
+    const draft = task.bug?.case
+    if (draft) draft.noted = draft.noted.filter((k) => k !== 'logPlan' && k !== 'collect')
   } else {
     if (!decision.approve && !notes.length && !decision.overall.trim())
       return { ok: false, error: t('退回要写清哪里有疑问：先标注，或者写整体意见') }

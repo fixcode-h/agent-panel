@@ -16,23 +16,19 @@ import {
 import { CLIS, MODEL_TIERS, getCli, type CliDefinition, type ModelTier } from '@shared/clis'
 import {
   AUTO_COMPACT_DEFAULT,
-  CliSettings,
   type CliInstallJob,
   type CliModels,
   type CliUpdate,
   type CliStatus,
-  type Settings,
 } from '@shared/schema'
 import { t } from '@shared/i18n'
 import { PROXY_ENV_EXAMPLE } from '@shared/proxy'
 import {
   accountModelId,
-  cliSettings,
   defaultCli,
   mergeCliEnv,
   optionValue,
   readCliEnvText,
-  splitCliEnv,
   tierFallback,
   tierOf,
 } from '@shared/settings'
@@ -43,7 +39,7 @@ import { cliColor, cliDefaultModel, defaultEffortOptions, effortValue, modelEffo
 import { useCliDef, useCliModels } from '@/lib/cli-models'
 import { lookupModel, refreshModelCatalog, useModelCatalog } from '@/lib/model-catalog'
 import { clearInstallJob, startInstall, useInstallJob } from '@/lib/cli-install'
-import { cn, joinArgs, splitArgs } from '@/lib/utils'
+import { cn, splitArgs } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input, Select, Textarea } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -54,6 +50,7 @@ import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
 import { Card } from '@/components/ui/card'
 import { ModelSelect } from '@/components/agents/ModelSelect'
+import { textToEnv, type CliDraft } from './cli-draft'
 import { CliOutside } from './CliOutside'
 import { Advanced, CopyText, Group, Row } from './parts'
 import { CliAuthPanel } from './CliAuthPanel'
@@ -65,23 +62,6 @@ import { CliPackages } from './CliPackages'
 import { CliVersionHint } from './CliVersionHint'
 import { CliConfigSettings } from './CliConfigSettings'
 import { InstallLog } from './CliInstallLog'
-
-export const envToText = (env: CliSettings['env']) => env.map((e) => `${e.key}=${e.value}`).join('\n')
-export const textToEnv = (text: string) =>
-  text
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('#') && l.includes('='))
-    .map((l) => ({ key: l.slice(0, l.indexOf('=')).trim(), value: l.slice(l.indexOf('=') + 1) }))
-
-/** 编辑中的 CLI 设置：参数和环境变量先按文本编辑，保存时再解析 */
-export interface CliDraft extends Omit<CliSettings, 'extraArgs' | 'env'> {
-  args: string
-  /** 用户自己追加的环境变量（不含 CLI 定义里已有的键） */
-  envText: string
-  /** CLI 定义自带的环境变量里改过的值：键和定义里的同名，保存时写进 CliSettings.env 覆盖定义值 */
-  envOverrides: Record<string, string>
-}
 
 /**
  * 安装 / 更新 / 卸载：在本机用 npm 执行，页面上显示进度和输出。
@@ -1008,39 +988,6 @@ export function CliSection({
     </>
   )
 }
-
-export const toDraft = (s: Settings): Record<string, CliDraft> =>
-  Object.fromEntries(
-    CLIS.map((c) => {
-      const raw = s.clis[c.id]
-      const eff = cliSettings(s, c.id)
-      const own = CliSettings.parse(raw ?? {})
-      // 定义自带的环境变量单独编辑（改过的值存成同名覆盖），自由编辑区只放用户自己加的键
-      const env = splitCliEnv(c.env, own.env)
-      return [
-        c.id,
-        {
-          enabled: eff.enabled,
-          command: raw?.command ?? '',
-          defaultModel: eff.defaultModel,
-          defaultEffort: eff.defaultEffort,
-          tiers: CliSettings.shape.tiers.parse(raw?.tiers),
-          permission: eff.permission,
-          // 用户自己写的：API 模式和 CLI 定义自带的环境变量、参数不算（保存时会写回设置里）
-          args: joinArgs(own.extraArgs),
-          envText: envToText(env.extra),
-          envOverrides: env.overrides,
-          showLimits: eff.showLimits,
-          autoCompact: eff.autoCompact,
-          maxTurns: own.maxTurns,
-          options: own.options,
-          authMode: eff.authMode,
-          apiId: eff.apiId,
-          apiProtocol: eff.apiProtocol,
-        },
-      ]
-    }),
-  )
 
 /** 会跳过确认、不受沙箱限制的权限档，说明文字标成警告色 */
 export const DANGER_PERMS = ['bypassPermissions', 'danger-full-access', 'yolo']

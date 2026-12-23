@@ -5,7 +5,8 @@
 import { connect } from 'node:net'
 import { t } from '../../../shared/i18n.ts'
 import { REMOTE_SERVICE, configError, rdpMapping } from '../../../shared/tools/frp/config.ts'
-import type { FrpConfig, FrpStep } from '../../../shared/tools/frp/schema.ts'
+import type { FrpConfig } from '../../../shared/tools/frp/schema.ts'
+import type { ToolStep } from '../../../shared/tools/step-job.ts'
 import { connectSsh, resolveAuth, run } from './ssh.ts'
 import { frpc } from './state.ts'
 import { loadConfig } from './store.ts'
@@ -36,10 +37,10 @@ export const RDP_HELLO = Buffer.from('030000130ee000000000000100080003000000', '
 
 const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code ?? (e as Error).message
 
-export async function connTest(password?: string): Promise<FrpStep[]> {
+export async function connTest(password?: string): Promise<ToolStep[]> {
   const c = await loadConfig()
   const rdp = rdpMapping(c)
-  const steps: FrpStep[] = [
+  const steps: ToolStep[] = [
     { id: 'config', title: t('配置'), state: 'wait', detail: '' },
     { id: 'local', title: t('本机远程桌面在听'), state: 'wait', detail: '' },
     { id: 'ssh', title: t('SSH 登录服务器，frps 在运行'), state: 'wait', detail: '' },
@@ -122,7 +123,7 @@ export async function connTest(password?: string): Promise<FrpStep[]> {
 }
 
 /** SSH 上去看 frps：没保存密码又没给时跳过，不当失败。返回服务器上是不是在听 frpc 端口 */
-async function serverSide(c: FrpConfig, password: string | undefined, s: FrpStep): Promise<boolean | undefined> {
+async function serverSide(c: FrpConfig, password: string | undefined, s: ToolStep): Promise<boolean | undefined> {
   let auth
   try {
     auth = await resolveAuth(c, password)

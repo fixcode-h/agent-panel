@@ -26,8 +26,6 @@ const queuedCancel = taskMap<{ version: number; decision: Decide }>('diagnosis-c
 export const queueCancel = (taskId: string, version: number, decision: Decide) =>
   queuedCancel.set(taskId, { version, decision })
 
-export const cancelQueued = (taskId: string) => queuedCancel.has(taskId)
-
 /** 记下决定并执行随之而来的动作；返回要交给子对话的话（页面带上用户附的文件再发） */
 export async function applyDecision(
   s: Scope,

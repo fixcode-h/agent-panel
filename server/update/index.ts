@@ -21,11 +21,12 @@ import {
   type LocalPackageInfo,
 } from '../../shared/version.ts'
 import { capture } from '../exec/process.ts'
-import { recordInterrupted, type InterruptedEntry } from '../interrupted.ts'
+import { runningJobs as bgJobs, stopJobsForRestart } from '../jobs/registry.ts'
 import { netFetch, netFetchDirect } from '../net.ts'
 import { getSettings } from '../settings.ts'
 import { downloadRelease } from './fetch-package.ts'
 import { dropStaged, extractPackage, inspectPackage, saveBody, type LocalPackage } from './local.ts'
+import { jobNames, restartSoon, waitIdle, type UpdateJob, type WaitDeps } from './wait.ts'
 import { log } from '../log.ts'
 import { moveDir, retryBusy as retry } from '../disk/busy-retry.ts'
 import { t } from '../../shared/i18n.ts'
@@ -308,33 +309,8 @@ export function platformAsset(assets: Asset[], platform: string): { url: string;
   return { url: hit?.browser_download_url ?? '', size: hit?.size ?? 0, zip: zip ?? '' }
 }
 
-/**
- * 强制更新：先记下被打断的任务再停 CLI，新版本启动后据此问用户要不要继续。
- * 记录失败也照常停：最多丢一次「接着跑」的提示，不能因为写文件失败就不更新
- */
-export async function stopForUpdate(
-  job: { phase: string },
-  deps: {
-    interrupted: () => InterruptedEntry[] | Promise<InterruptedEntry[]>
-    stopAll: () => Promise<void>
-  },
-) {
-  job.phase = t('正在停止正在执行的任务…')
-  // 名单可能要从任务文件里读（见 tasksApi 的 interruptedTasks）：读不出来也照常停 CLI
-  const list = await Promise.resolve(deps.interrupted()).catch(() => [] as InterruptedEntry[])
-  await recordInterrupted(list).catch((e) => log.warn('update', '记录被打断的任务失败', e))
-  await deps.stopAll()
-}
-
 /** 版本更新：对比 GitHub Releases 上的包，下载后替换当前目录里的程序文件并重启 */
-export function updateApi(deps: {
-  running: () => number
-  restart: () => void
-  /** 停掉所有正在执行的 CLI：用户点「强制更新」时用 */
-  stopAll: () => Promise<void>
-  /** 正在执行的任务和它正在做的节点：强制更新打断它们之前记下来 */
-  interrupted: () => InterruptedEntry[] | Promise<InterruptedEntry[]>
-}) {
+export function updateApi(deps: WaitDeps & { restart: () => unknown }) {
   // 上次检查的结果存在缓存目录里，重启面板也记得，不会每次打开都去问 GitHub
   let cache: ReleasesCache | undefined = readCache()
   /**
@@ -350,8 +326,7 @@ export function updateApi(deps: {
     await mkdir(path.dirname(CACHE_FILE()), { recursive: true })
     await writeFile(CACHE_FILE(), JSON.stringify(next)).catch((e) => log.warn('update', '记录检查结果失败', e))
   }
-  /** force：用户点了「强制更新」，停掉正在执行的任务后不再等 */
-  const jobs = new Map<string, AppUpdateJob & { force?: boolean }>()
+  const jobs = new Map<string, UpdateJob>()
   /** 收下并检查过、等用户确认安装的本地安装包；work 是它的临时目录 */
   let staged: { id: string; work: string; pkg: LocalPackage } | undefined
 
@@ -369,8 +344,7 @@ export function updateApi(deps: {
       .filter((j) => j.status === 'running')
       .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
 
-  const isStale = (job: AppUpdateJob & { force?: boolean }) =>
-    Date.now() - Date.parse(job.updatedAt ?? '') > STALE_UPDATE_MS
+  const isStale = (job: UpdateJob) => Date.now() - Date.parse(job.updatedAt ?? '') > STALE_UPDATE_MS
 
   /**
    * 版本号大的在前，同号按发布时间：几个提交连着推时出包有快有慢，按发布时间排会把 0.28.997 排到 0.28.999 上面
@@ -504,30 +478,12 @@ export function updateApi(deps: {
 
   /**
    * 用 src 里已经解压好的程序文件替换当前的：在线更新和本地安装包共用。
-   * 替换会换掉正在运行的程序，有任务在执行时先等它们结束（用户可以强制更新）；
+   * 替换会换掉正在运行的程序，有任务在执行、后台作业在跑时先等它们结束（用户可以强制更新，见 wait.ts）；
    * 替换前把当前版本整个留一份，新版本装不好或加载不了就换回来，data/ 不动
    */
-  async function replaceWith(job: AppUpdateJob & { force?: boolean }, src: string, onWait?: () => void) {
+  async function replaceWith(job: UpdateJob, src: string, onWait?: () => void) {
     const dir = appDir()
-    let running = deps.running()
-    if (running > 0) {
-      onWait?.()
-      job.waiting = true
-      touch(job)
-      while (running > 0) {
-        // 用户点了「强制更新」：中断所有正在执行的 CLI，不再等它们自然结束
-        if (job.force) {
-          await stopForUpdate(job, deps)
-          break
-        }
-        job.phase = t('等待任务结束（还有 {n} 个）', { n: running })
-        // 等任务结束也算有进展：任务数在变、用户还在看着，这段时间不能算卡住
-        touch(job)
-        await new Promise((r) => setTimeout(r, 1000))
-        running = deps.running()
-      }
-      job.waiting = false
-    }
+    await waitIdle(job, deps, onWait)
 
     // 先把当前版本整个留一份，再替换程序文件；中途出错或新版本加载不了就换回来
     job.phase = t('替换文件')
@@ -555,11 +511,10 @@ export function updateApi(deps: {
 
     job.phase = t('正在重启')
     job.status = 'done'
-    // 留时间让页面拿到「完成」，再重启
-    setTimeout(() => deps.restart(), 800)
+    restartSoon(deps.restart)
   }
 
-  async function install(job: AppUpdateJob & { force?: boolean }, rel: AppRelease, onWait?: () => void) {
+  async function install(job: UpdateJob, rel: AppRelease, onWait?: () => void) {
     // 下载的包放在数据目录的缓存里，设置的「数据」里能看到占用、可以清理
     await mkdir(path.join(CACHE_DIR, 'updates'), { recursive: true })
     const work = await mkdtemp(path.join(CACHE_DIR, 'updates', 'update-'))
@@ -624,7 +579,7 @@ export function updateApi(deps: {
     if (live && !isStale(live))
       return {
         error: live.waiting
-          ? t('新版本已经下载完，正在等任务结束（{phase}）；可以直接强制更新', { phase: live.phase })
+          ? t('新版本已经下载完，还在等（{phase}）；可以直接强制更新', { phase: live.phase })
           : t('正在更新到 {tag}（{phase}），请稍等', { tag: live.tag, phase: live.phase }),
         status: 409,
         busy: { job: live, stale: false },
@@ -634,7 +589,7 @@ export function updateApi(deps: {
   /** 开始一次更新：run 负责拿到程序文件并交给 replaceWith。在线更新和本地安装包共用 */
   function startJob(
     tag: string,
-    run: (job: AppUpdateJob & { force?: boolean }) => Promise<void>,
+    run: (job: UpdateJob) => Promise<void>,
   ): { job: AppUpdateJob; done: Promise<void> } | { error: string; status: 400 | 409; busy?: AppUpdateBusy } {
     if (!packaged()) return { error: t('从源码运行时请用 git 更新，只有发布的包能在这里更新'), status: 400 }
     const blocked = busyError()
@@ -694,7 +649,15 @@ export function updateApi(deps: {
         }),
       )
     const started = startInstall(rel, () =>
-      report('waiting', t('新版本 {version} 已下载，等所有任务结束后再替换并重启', { version: rel.version })),
+      report(
+        'waiting',
+        bgJobs().length
+          ? t(
+              '新版本 {version} 已下载，等后台任务（{names}）和所有任务结束后再替换并重启。不想等就到「设置 · 版本更新」点「强制更新」',
+              { version: rel.version, names: jobNames() },
+            )
+          : t('新版本 {version} 已下载，等所有任务结束后再替换并重启', { version: rel.version }),
+      ),
     )
     if ('error' in started)
       return report(
@@ -760,7 +723,7 @@ export function updateApi(deps: {
       return c.json(started.job, 201)
     })
     // 本地安装包（离线、连不上 GitHub 时用）：先收下、解压、检查格式和平台，告诉页面包里是哪个版本；
-    // 用户确认后再走和在线更新一样的替换流程（有任务在执行时先等）。请求体就是安装包本身
+    // 用户确认后再走和在线更新一样的替换流程（有任务、后台作业时先等）。请求体就是安装包本身
     .post('/local-package', async (c) => {
       if (!packaged()) return c.json({ error: t('从源码运行时请用 git 更新，只有发布的包能在这里更新') }, 400)
       const blocked = busyError()
@@ -819,8 +782,15 @@ export function updateApi(deps: {
           409,
         )
       if (deps.running() > 0) return c.json({ error: t('有任务正在执行，请等它完成或先停止再更新') }, 409)
+      const { force } = (await c.req.json().catch(() => ({}))) as { force?: boolean }
+      if (bgJobs().length && !force)
+        return c.json(
+          { error: t('后台任务还在跑：{names}。等它们做完，或者确认停掉再退回', { names: jobNames() }) },
+          409,
+        )
       const version = previousVersion()
       if (!version || !existsSync(path.join(PREVIOUS(), 'dist'))) return c.json({ error: t('没有可以退回的版本') }, 404)
+      await stopJobsForRestart()
       const dir = appDir()
       const swap = path.join(CACHE_DIR, 'updates', 'rollback')
       try {
@@ -833,7 +803,7 @@ export function updateApi(deps: {
         await rm(swap, { recursive: true, force: true }).catch(() => {})
         return c.json({ error: t('退回失败：{error}', { error: (e as Error).message }) }, 500)
       }
-      setTimeout(() => deps.restart(), 800)
+      restartSoon(deps.restart)
       return c.json({ version })
     })
     // 当前正在跑的那次更新：页面刷新后 job 丢了，靠它把进度条和「强制更新」接回来。
@@ -846,7 +816,7 @@ export function updateApi(deps: {
       const j = jobs.get(c.req.param('id'))
       return j ? c.json(j) : c.json({ error: t('找不到这次更新') }, 404)
     })
-    // 下载完了但还有任务在执行：中断所有 CLI，马上替换并重启
+    // 下载完了但还有任务、后台作业：停掉它们，马上替换并重启
     .post('/install/:id/force', (c) => {
       const j = jobs.get(c.req.param('id'))
       if (!j) return c.json({ error: t('找不到这次更新') }, 404)

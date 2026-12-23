@@ -93,11 +93,6 @@ export async function saveBaseline(taskId: string, files: string[]) {
   if (changed) await writeIndex(taskId, index)
 }
 
-/** 拍过基线的文件（绝对路径） */
-export async function baselineFiles(taskId: string) {
-  return Object.keys(await readIndex(taskId))
-}
-
 /**
  * 拍过基线的文件现在和基线比：stat 一行一个「路径 | +N -M」，diff 是逐行差异（unified 的样子）。
  * files 给了时只比这几个（相对 cwd 或绝对路径）；没有变化的不列。一个都没变时返回 null

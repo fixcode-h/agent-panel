@@ -13,14 +13,15 @@ import {
   tableRowsOriginal,
   toTsv,
 } from '@/lib/markdown/table'
+import type { MdHtml } from '@/lib/markdown/paint'
 import { MenuItem, PointMenu } from '@/components/ui/menu'
 import { MdTableDialog } from './MdTableDialog'
 
 /**
  * 回复里 Markdown 表格的交互（分析稿第 28、29 条）：表格是渲染出来的 HTML，点击由 Markdown.tsx 委托到 onClick，
- * 这里管复制菜单（TSV / Markdown）、全屏弹窗和点表头排序。流式输出时 HTML 每 200ms 换一次，不排序（排了也会被冲掉）
+ * 这里管复制菜单（TSV / Markdown）、全屏弹窗和点表头排序。流式输出时不排序：正在写的表格还在长行，排过序的行和新来的 HTML 对不上
  */
-export function useMdTables(root: React.RefObject<HTMLDivElement | null>, html: string, live?: boolean) {
+export function useMdTables(root: React.RefObject<HTMLDivElement | null>, html: MdHtml, live?: boolean) {
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; box: HTMLElement } | null>(null)
   const [full, setFull] = useState<{ rows: string[][]; src: string } | null>(null)
 

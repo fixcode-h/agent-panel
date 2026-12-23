@@ -32,7 +32,9 @@
 
 - 一个工具的定义（名字、说明、参数 schema 的 JSON）不设字数上限（2026-11-30 用户取消了原来的 3000 字上限）。说明只写作用、时机和关键约束。参数的细节放进返回（交错了说清缺什么）或用法查询（`more_tools` 只写 name 时返回用法）。
 - 不常用的面板工具收进 `more_tools`（`DEFERRED_TOOLS`，ADR 0028）。
-- 规范之前已经超了的只许变短：`submit_diagnosis` 约 15k、`update_bug_case` 约 14k、`spawn_agents` 约 3.6k。前两个只在 Bug 对话里给，但仍是面板工具里最占上下文的，下一步要瘦身。
+- 规范之前已经超了的只许变短：`update_bug_case` 约 14k、`spawn_agents` 约 3.6k。
+- 同一组字段只在一个工具里声明（2026-12-23）：`submit_diagnosis` 原来和 `update_bug_case` 各抄一份档案字段（37 个，约 5600 token），现在只留档案里没有的 `phase`、`whatChanged`、`fromChat`、`answers`，从约 6500 token 降到约 1000；档案字段先记再交，旧会话直接带着字段调的照收。
+- `node scripts/prompt-budget.mjs` 打印各身份直接列出的工具定义占多少 token，只看不拦。
 - 面板各类对话拿到的工具个数也设了上限（父对话 42、子对话 30、子任务 13、工作流节点 23、Chat 4；含 ADR 0066 保留一个版本的四个教训、经验旧名字，删掉时跟着减）。
 
 ### 4. 返回的内容
@@ -74,7 +76,7 @@
 | 面板 · 后台与编译   | `run_background`、`check_background`、`stop_background`、`request_build`、`list_peers`、`message_peer`                                                                                                                               | 保留；`request_build` 的结果按上面第 4 条精简                                                                  |
 | 面板 · 改动与版本   | `begin_edit`、`begin_inline_edit`、`end_inline_edit`、`use_capability`、`p4_split_changelists`、`cherry_pick`、`ask_push`                                                                                                            | 保留                                                                                                           |
 | 面板 · 知识         | `knowledge_lookup`、`knowledge_record`、`remember`；旧名字 `project_lessons`、`record_lesson`、`project_experience`、`record_experience`                                                                                             | 保留：ADR 0066 已把教训和经验合成一个查、一个记的入口，四个旧名字收进 `more_tools` 留一个版本，之后删掉        |
-| 面板 · Bug          | `submit_diagnosis`、`update_bug_case`、`request_logs`                                                                                                                                                                                | 保留；前两个定义超长，下一步瘦身                                                                               |
+| 面板 · Bug          | `submit_diagnosis`、`update_bug_case`、`request_logs`                                                                                                                                                                                | 保留；`submit_diagnosis` 已瘦身（2026-12-23），档案字段只在 `update_bug_case` 里声明                           |
 | 面板 · 提问与软件   | `ask_user`、`read_user_notes`、`wait_user_message`、`request_user_action`、`app_actions`、`app_do`                                                                                                                                   | 保留                                                                                                           |
 | 面板 · 只认调用     | `start_plan`、`submit_build`（`submit_merge` 的旧名）、`dispatch`                                                                                                                                                                    | 不列出，只给老会话说清改用哪个                                                                                 |
 | 面板 · 清理         | `close_run`                                                                                                                                                                                                                          | 从 `DEFERRED_TOOLS` 去掉：早就没有这个工具了，名字只留着认历史记录                                             |

@@ -5,6 +5,7 @@
  * 加密存 server/secrets（命名空间 tool:app-proxy），网页只拿到「设没设」。
  */
 import { z } from 'zod'
+import { stepJobOf } from '../step-job.ts'
 
 const Port = z.number().int().min(1).max(65535)
 const Id = z.string().regex(/^[a-z0-9]{1,16}$/)
@@ -163,22 +164,7 @@ export const AppProxyEvent = z.object({
 })
 export type AppProxyEvent = z.infer<typeof AppProxyEvent>
 
-export const AppProxyStep = z.object({
-  id: z.string(),
-  title: z.string(),
-  state: z.enum(['wait', 'run', 'ok', 'fail', 'skip']),
-  detail: z.string().default(''),
-  /** 0–100，-1 = 不知道总大小 */
-  percent: z.number().optional(),
-})
-export type AppProxyStep = z.infer<typeof AppProxyStep>
-
-export const AppProxyJob = z.object({
-  kind: z.enum(['install', 'uninstall']),
-  steps: z.array(AppProxyStep),
-  running: z.boolean(),
-  error: z.string(),
-})
+export const AppProxyJob = stepJobOf(['install', 'uninstall'])
 export type AppProxyJob = z.infer<typeof AppProxyJob>
 
 /** 接管组件：把名单里的程序的连接转进内核 */

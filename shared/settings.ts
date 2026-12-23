@@ -142,7 +142,7 @@ export function accountModelId(def: CliDefinition | undefined, api: ApiConfig | 
 
 /**
  * 设置里没填可执行文件时用哪个命令：服务端注册（server/cli/source.ts 的 nativeCommand），
- * 装了原生版的 CLI 返回原生版的完整路径，优先于 PATH 里的同名命令；网页和演示没有注册，用定义里的命令
+ * 装了原生版的 CLI 返回原生版的完整路径，优先于 PATH 里的同名命令；网页没有注册，用定义里的命令
  */
 // 模块状态：运行时，服务端启动时注册一次；没注册时按定义里的命令
 let defaultCommand: ((cliId: string) => string | undefined) | undefined

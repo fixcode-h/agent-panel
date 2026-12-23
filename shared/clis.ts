@@ -29,6 +29,12 @@ export interface PermissionOption {
    * 例如 Claude Code 跳过确认后，删除工作目录、Windows 路径这类自带安全检查仍会要确认
    */
   autoAllow?: boolean
+  /**
+   * 选了这一档时，CLI 发来的命令只有认得出是只读的才自动放行，改文件、联网、别的认不出的都先问用户。
+   * 其余档位是「默认放行，只有删除、推送这类才问」（用户 2026-12-21）；特意选了「只读」的人不会想到命令能越过沙箱改文件（用户 2026-12-23）。
+   * 怎么用见 server/grants/mode.ts
+   */
+  askWrites?: boolean
 }
 
 export interface BuildOptions {

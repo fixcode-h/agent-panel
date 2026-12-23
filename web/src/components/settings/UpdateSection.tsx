@@ -24,6 +24,7 @@ import {
   rollbackRelease,
   useAppUpdate,
 } from '@/lib/app-update'
+import { useBgJobs } from '@/lib/live/bg-jobs'
 import { Markdown } from '@/components/tasks/Markdown'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -36,6 +37,7 @@ import { Card } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { LocalPackageButton } from './LocalPackageButton'
 import { ReleaseChanges } from './ReleaseChanges'
+import { JobsBeforeUpdate, RunningJobs } from './RunningJobs'
 
 /** 更新说明里没有 @角色 */
 const NO_TEAM = new Set<string>()
@@ -173,6 +175,7 @@ export function UpdateSection({
   onAutoCheckChange: (on: boolean) => void
 }) {
   const { data, loading, job, restarting } = useAppUpdate()
+  const [bgJobs] = useBgJobs()
   const [confirm, setConfirm] = useState<AppRelease | null>(null)
   const [undo, setUndo] = useState(false)
   const [force, setForce] = useState(false)
@@ -275,15 +278,18 @@ export function UpdateSection({
               </p>
             )}
             {!restarting && job?.waiting && (
-              // 下载完了却还有任务在执行：不用一个个去停，直接中断所有 CLI 立刻更新
+              // 下载完了却还有任务、后台任务：不用一个个去停，直接停掉立刻更新
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <span className="mr-auto text-xs text-subtle">
-                  {t('新版本已经下载完，等正在执行的任务结束后才会替换并重启；也可以现在强制更新。')}
+                  {t('新版本已经下载完，等正在执行的任务和后台任务结束后才会替换并重启；也可以现在强制更新。')}
                 </span>
                 <Button size="sm" variant="secondary" onClick={() => setForce(true)}>
                   <Zap className="h-3.5 w-3.5" />
                   {t('强制更新')}
                 </Button>
+                <div className="w-full">
+                  <RunningJobs>{t('正在等这些后台任务做完：')}</RunningJobs>
+                </div>
               </div>
             )}
           </div>
@@ -402,7 +408,7 @@ export function UpdateSection({
         <p className="text-xs leading-relaxed text-subtle">
           {canInstall
             ? t(
-                '更新会下载 GitHub 上的包，替换程序文件后自动重启；data 目录里的数据会保留。有任务在执行时会先下载，等所有任务结束后再替换。连不上 GitHub 时，可以先下载好安装包，再用「用本地安装包更新」。',
+                '更新会下载 GitHub 上的包，替换程序文件后自动重启；data 目录里的数据会保留。有任务在执行、后台任务在跑时会先下载，等它们结束后再替换。连不上 GitHub 时，可以先下载好安装包，再用「用本地安装包更新」。',
               )
             : t('从源码运行时请用 git 拉取更新；这里可以查看和下载发布的包。')}
           {current.includes('-dev') && ' ' + t('当前是预览版，会提示所有更新的包；正式版只提示正式版。')}
@@ -463,6 +469,7 @@ export function UpdateSection({
               )
             : t('会下载这个包并替换当前程序，然后自动重启。data 目录里的数据会保留。')
         }
+        extra={<JobsBeforeUpdate />}
         confirmText={confirm && compareVersions(confirm.version, current) > 0 ? t('更新') : t('切换')}
         onConfirm={() => confirm && install(confirm)}
       />
@@ -471,10 +478,12 @@ export function UpdateSection({
         onOpenChange={setUndo}
         title={t('回到 v{version}？', { version: data?.previous ?? '' })}
         description={t('会换回更新前的程序文件，然后自动重启，数据会保留。之后还可以再换回当前版本。')}
+        extra={<RunningJobs stopping>{t('会先停掉这些正在跑的后台任务，想让它们做完就等会儿再换：')}</RunningJobs>}
         confirmText={t('回到上一个版本')}
         onConfirm={() => {
           setUndo(false)
-          rollbackRelease().catch((e) => toast.error((e as Error).message))
+          // 上面列出来了还点，就是同意停掉
+          rollbackRelease(bgJobs.some((j) => j.status === 'running')).catch((e) => toast.error((e as Error).message))
         }}
       />
       <ConfirmDialog
@@ -484,6 +493,7 @@ export function UpdateSection({
         description={t(
           '会中断所有正在执行的 Agent 对话，没做完的内容可能丢失；然后马上替换程序文件并重启，data 目录里的数据会保留。',
         )}
+        extra={<RunningJobs stopping>{t('也会停掉这些后台任务，没做完的要重新开始：')}</RunningJobs>}
         confirmText={t('强制更新')}
         onConfirm={() => {
           setForce(false)

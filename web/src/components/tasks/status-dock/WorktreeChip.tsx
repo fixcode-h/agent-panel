@@ -2,10 +2,10 @@ import { ArrowRight, GitBranch, GitMerge, Loader2, Trash2 } from 'lucide-react'
 import { t } from '@shared/i18n'
 import type { Task } from '@shared/schema'
 import { cn } from '@/lib/utils'
+import { needsMerge } from '@/lib/worktrees'
 import { Button } from '@/components/ui/button'
 import {
   WorktreeMark,
-  needsMerge,
   useWorktreeActions,
   useWorktrees,
   useWorktreeKey,

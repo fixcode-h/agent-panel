@@ -127,7 +127,7 @@ export interface FileIndexSignal {
   status: FileIndexStatus
 }
 
-/** 分页（服务端和演示共用）：items 已排好序 */
+/** 分页：items 已排好序 */
 export function fileIndexPage(
   items: string[],
   offset: number,

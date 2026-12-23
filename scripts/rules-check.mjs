@@ -18,6 +18,7 @@
 // 13. 「完成未看」的橙点只读 liveDoneDot / liveDot：组件里不自己比 turnDoneAt / turnSeenAt
 // 14. `scripts/ui/` 下的分片必须能被总入口收录、截图前缀认得出（新分片否则静默不跑）
 // 14b. 界面检查里新建对话按回车发出走 harness 的 sendNew：直接按回车会赶在 CLI 列表读到前被吞掉（例外写 `send-ready-ok: 原因`）
+// 14c. 每个界面检查分片都登记在 scripts/ui/covers.mjs，登记的分片和源码都还在
 // 15. 大文件只许变小：超过 scripts/file-caps.json 里的上限就失败
 // 16. 界面上的中文要走 t()：JSX 文字节点里直接写中文会在英文界面里露出来
 // 17. 不给 process.env 整个赋值：换成普通对象后再设 HOME 等变量，os.homedir() 和子进程都读不到
@@ -37,6 +38,7 @@ import { fileURLToPath } from 'node:url'
 import { globToRegExp, readShards } from './lessons.mjs'
 import { checkModuleDocsInRoot } from './lib/doc-modules.mjs'
 import { checkBugIndexesInRoot } from './lib/doc-bugs.mjs'
+import { UI_SHARD_COVERS } from './ui/covers.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // 只要普通文件：子仓库 plugins/（agent-plugins）在 ls-files 里是一个目录条目，读它会 EISDIR；它的代码归插件仓库自己检查
@@ -440,6 +442,22 @@ else {
   }
 }
 
+// 14c. 每个分片都要登记在 scripts/ui/covers.mjs：没登记的，改了它断言的源码时 changed-tests 映射不到，这一片就漏跑，
+// 坏了要等推上去 CI 才知道。登记的分片改名删掉了、登记的源码挪走了也要跟着改，不然以为那一页还有检查。
+// 以前只在跑界面检查时打一行提示，没人看，攒到五片没登记（2026-12-23）
+{
+  const shards = new Set(uiShards.map((f) => path.posix.basename(f, '.mjs')))
+  for (const name of shards)
+    if (!Object.hasOwn(UI_SHARD_COVERS, name))
+      errors.push(`scripts/ui/${name}.mjs：没有登记进 scripts/ui/covers.mjs，写上它断言了哪些源码`)
+  for (const [name, covers] of Object.entries(UI_SHARD_COVERS)) {
+    if (!shards.has(name)) errors.push(`scripts/ui/covers.mjs：登记了「${name}」，但已经没有这个分片文件`)
+    for (const p of covers)
+      if (!files.some((f) => (p.endsWith('/') ? f.startsWith(p) : f === p)))
+        errors.push(`scripts/ui/covers.mjs：「${name}」登记的源码不在了：${p}`)
+  }
+}
+
 // 14b. 新建对话的输入框（#task-prompt）按回车发出，要先等发送按钮可用：CLI 列表是页面打开后另外异步读的，
 // 读到之前回车什么都不做，CI 机器慢时对话页打不开、后面整段断言全挂（见 docs/lessons/ui-check.md）。统一走 harness 的 sendNew
 for (const f of uiShards) {
@@ -596,7 +614,7 @@ for (const f of files.filter((x) => /^(shared|server|web\/src)\/.*\.tsx?$/.test(
 // 在页面里调 taskState 一类函数会静默算错（以前侧栏、标题、项目首页各自叠字段再算，转圈和提问图标对不上）。
 // 确实要用的行写 `live-ok: 原因`
 {
-  const derive = /\b(taskState|taskBusy|taskActive|taskWaitText|taskDoneDot|taskBusyCount|taskFacts|convState)\(/
+  const derive = /\b(taskState|taskBusy|taskActive|taskWaitText|taskDoneDot|taskFacts|convState)\(/
   for (const f of files) {
     if (!/^web\/src\/.+\.tsx?$/.test(f) || /\.test\.tsx?$/.test(f)) continue
     read(f)

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useNav } from '@/lib/data'
+import type { MdHtml } from '@/lib/markdown/paint'
 import { usePlugins } from '@/plugins/registry'
 import { openWrap, useWrapRequest } from '@/plugins/wrap-state'
 
@@ -53,7 +54,7 @@ function openNode(panel: HTMLElement, target: Element): boolean {
  * 架构页没画时按 Archify 装没装、开没开显示不同的说明，「安装 Archify」直接弹包装弹窗（不离开报告）。
  * 返回点击处理（是这里的点击就处理掉并返回 true）和包装弹窗那一层
  */
-export function useStructureViews(root: React.RefObject<HTMLDivElement | null>, html: string) {
+export function useStructureViews(root: React.RefObject<HTMLDivElement | null>, html: MdHtml) {
   const { rows } = usePlugins()
   const { openSettings } = useNav()
   const wrapReq = useWrapRequest()

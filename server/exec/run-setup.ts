@@ -18,6 +18,7 @@ import { promptUserNameRules } from '../../shared/prompt-lang.ts'
 import type { AgentCall } from '../../shared/engine/host.ts'
 import { t } from '../../shared/i18n.ts'
 import { readHooks } from '../hooks/store.ts'
+import { searchGuardOn } from '../hooks/enabled.ts'
 import { alwaysSkills } from '../../shared/skills/catalog.ts'
 import { noteSkillUsage } from '../../shared/skills/usage.ts'
 import { agentUsage } from './usage-record.ts'
@@ -36,6 +37,7 @@ import type { RunVerdict } from '../../shared/bug/run-asks.ts'
 import { systemNote } from './recovery.ts'
 import { anySignal, yieldApiSlot } from './api-gate.ts'
 import { backgroundGrant } from '../grants/background.ts'
+import { dispatchedReview, grantMode } from '../grants/mode.ts'
 import { makeAlert } from '../../shared/alerts.ts'
 import { placeableSkillNames, prepareRunSkills, type RunSkills } from '../skills/run-skills.ts'
 import { skillsNamedIn } from '../../shared/skills/activation.ts'
@@ -120,8 +122,10 @@ export async function prepareLaunch(
   // 回复语言规则不在这里拼：invokeCli 统一放进系统提示词（见 prompt-lang-inject.ts）。
   // 设置里的「称呼」也跟角色设定一起走：没有系统提示词参数的 CLI 改了称呼时角色段的哈希变了，会补发一次
   const taskDir = await taskFiles(task.id) // 对话目录：截图和临时文件放这里，规则进系统提示词（见 task-files.ts）
-  // 搜索规范跟角色设定一起在对话开始时交给 Agent（像 AGENTS.md 一样，用户 2026-11-27）：守卫按同一份规范退回不合规范的搜索
-  const searchSpec = searchSpecPrompt({ excludes: searchExcludeOf(ctx.project), git: ctx.isGit })
+  // 搜索规范跟角色设定一起在对话开始时交给 Agent（像 AGENTS.md 一样，用户 2026-11-27）：守卫按同一份规范退回不合规范的搜索，
+  // 守卫没开的对话（全能、设置里关掉）只说规范，不说会被退回
+  const enforced = await searchGuardOn({ task, agent, project: ctx.project, call, def })
+  const searchSpec = searchSpecPrompt({ excludes: searchExcludeOf(ctx.project), git: ctx.isGit, enforced })
   const instructions = [
     // 设置 →「部署」的全局说明：默认不写进 CLI 的目录，每次启动随系统提示词带上（放最前，各角色共用的前缀能命中缓存）
     await globalDocFor(cliId),
@@ -186,8 +190,8 @@ export async function prepareLaunch(
 
   // run_background 的命令和 CLI 自己跑的过同一道授权；弹了卡等用户点的时候才让出 API 名额（也不算空闲卡住），
   // 不用问的命令不让：让出再拿回要排在别人后面，编译、测试会晚开始
-  const perm = def.permissions.find((p) => p.id === build.permission)
-  const skipAll = perm?.autoAllow ? perm.label : ''
+  const review = dispatchedReview(agent.origin, { step, parentTaskId: task.parentTaskId })
+  const mode = grantMode(def, build.permission, review)
   if (composed.orch)
     composed.orch.grantCommand = (command, signal) => {
       const ask = {
@@ -197,10 +201,10 @@ export async function prepareLaunch(
         signal: signal ? anySignal(ctx.signal, signal) : ctx.signal,
       }
       const wait = <T>(go: () => Promise<T>) => yieldApiSlot(ctx, step, go)
-      return backgroundGrant(ask, { command, step, agentId: call.agentId, skipAll, wait })
+      return backgroundGrant(ask, { command, step, agentId: call.agentId, mode, wait })
     }
 
-  return { instructions, input: composed.input, orch: composed.orch, pct, build, env, owner }
+  return { instructions, input: composed.input, orch: composed.orch, pct, build, env, owner, mode }
 }
 
 /**

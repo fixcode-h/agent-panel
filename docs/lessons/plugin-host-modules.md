@@ -1,5 +1,5 @@
 ---
-paths: shared/plugins/host-modules.json, server/image.ts, server/exec/invoke.ts, shared/assist.ts, shared/cli-spec.ts, server/mcp-catalog/**
+paths: shared/plugins/host-modules.json, shared/plugins/host-modules-removed.json, server/image.ts, server/exec/invoke.ts, shared/assist.ts, shared/cli-spec.ts, server/mcp-catalog/**
 ---
 
 # 插件开放模块的导出
@@ -21,3 +21,9 @@ paths: shared/plugins/host-modules.json, server/image.ts, server/exec/invoke.ts,
 - 规则：要给插件开放一个面板模块，只在 `shared/plugins/host-modules.json` 加一行，然后跑 `npm run gen:host-modules`。`web/src/plugins/host-modules.ts` 和 `server/plugins/host-modules.ts` 是生成物，不手改。插件仓库 `sdk/host-modules.json` 的副本照旧要同步。
 - 起因：2026-12-18 重构四期。以前清单和两张「路径 → 模块」表三处手写，靠单测对账，加模块时常漏一处。
 - 防线：`npm run lint` 里的 `node scripts/gen-host-modules.mjs --check`；`server/plugins/host-modules.test.ts`。
+
+## 去掉一个开放模块：先看插件仓库还用不用，去掉的记录别删
+
+- 规则：从 `host-modules.json` 删一行后照样跑 `npm run gen:host-modules`，它会把删掉的键记进 `shared/plugins/host-modules-removed.json`，一起提交。用户手上的旧版插件靠这份记录被认成「插件太旧，升级插件」；没有它只能说「可能是面板旧，也可能是插件旧」。写不兼容的提示前先想清楚是哪一边旧，分不清就两边都说。
+- 起因：2026-12 去掉了一批开放模块，还在用它们的旧插件被拒绝加载时写的是「需要更新的面板」，方向反了，卡片上又只有「删除」（架构调整 A7）。
+- 防线：`npm run lint` 里的 `node scripts/gen-host-modules.mjs --check`；`shared/plugins/host-modules-check.test.ts`、`server/plugins/broken.test.ts`。

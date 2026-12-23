@@ -1,9 +1,8 @@
 import type { PeerKind, Task, TaskJob, TaskMessage, TaskStatus, TaskStep, ToolUse } from '@shared/schema'
-import { SLOT_LABEL, topSteps } from '@shared/flow'
+import { SLOT_LABEL } from '@shared/flow'
 import { t, uiLocale } from '@shared/i18n'
 import { stepMs, timeAgo } from '@shared/task'
 import { fmtDuration } from '@shared/duration'
-import { cacheHitRate } from '@shared/tasks/export'
 import { tokenCount, type RunUsage } from '@shared/run/usage'
 import {
   panelToolIn,
@@ -102,9 +101,6 @@ export function tokenGroups(
     { key: 'sub', tokens: tokenCount(run.sub), tps: run.subTps },
   ]
 }
-
-/** 缓存命中率：输入里命中缓存的比例 */
-export const cacheRate = (task: Task) => cacheHitRate(task.usage)
 
 /** 某个节点的执行情况：操作次数、改动文件数、当前在做什么、输出；deep 时包括开始、验收、结束等子节点 */
 export function stepActivity(task: Task, id: string, deep = false) {
@@ -220,7 +216,7 @@ function rawCommand(tool: ToolUse) {
   }
 }
 
-/** 后台命令行上的名字：调用方给的名字，没有就用命令第一行（老记录、演示数据可能没有名字） */
+/** 后台命令行上的名字：调用方给的名字，没有就用命令第一行（老记录可能没有名字） */
 export const jobLabel = (job: Pick<TaskJob, 'name' | 'command'>) =>
   firstLine(job.name) || firstLine(job.command) || t('后台命令')
 
@@ -238,8 +234,6 @@ export interface ToolView {
   jobs?: string[]
   /** 交出去的后台命令还有没拿到结果的：这一行一直转圈，不显示成完成（结果由面板接在输出后面） */
   waiting?: boolean
-  /** 这次调用启动了一次工作流：点标题打开这次运行的对话，不是一段文本 */
-  startsRun?: boolean
   /** 交诊断报告（ADR 0045）：交的是第几版；那一版还在等用户确认时这一行一直转圈、给「查看报告」 */
   diagnosis?: number
   /** 给另一个对话发消息（交给子对话、回报父对话、给其他父对话传话）：画成一行「发送消息」 */
@@ -308,7 +302,6 @@ export function toolView(tool: ToolUse): ToolView | null {
     const jobs = name === 'request_build' ? ids : undefined
     // 交出去的命令还没拿到结果：不管那一刻的调用记的是什么，这一行都算在跑
     const waiting = ids.length > 0 && bgPendingIds(tool.output ?? '').length > 0
-    const startsRun = name === 'start_plan' || name === 'run_workflow'
     const diagnosis =
       name === 'submit_diagnosis' || name === 'request_logs'
         ? // 按「报告 #n」（交报告的顺序号）认；旧输出只有「第 n 版」，那时两者一样
@@ -327,7 +320,6 @@ export function toolView(tool: ToolUse): ToolView | null {
       ...(job && { job }),
       ...(jobs?.length && { jobs }),
       ...(waiting && { waiting }),
-      ...(startsRun && { startsRun }),
       ...(diagnosis && { diagnosis }),
       ...(learned && { learned }),
     }
@@ -382,35 +374,6 @@ export function groupTools(tools: ToolUse[]): ToolUse[][] {
 }
 
 /**
- * 「启动工作流」这一行启动的是第几次运行：调用之后第一条属于运行节点的消息，那个节点的 runId 就是这次运行。
- * 工具调用没有自己的 id，只能按交给它的内容（input，跑完了再加上输出）认回同一次调用；
- * 认不回来（调用失败、还没开始执行）时返回 undefined，界面按「没有运行」显示原因
- */
-export function startedRun(task: Task, tool: ToolUse): number | undefined {
-  const input = (tool.input ?? '').trim()
-  const output = (tool.output ?? '').trim()
-  const call = (t: ToolUse) => {
-    const v = toolView(t)
-    if (!v?.startsRun) return false
-    if ((v.tool.input ?? '').trim() !== input) return false
-    // 输出认得出来时一并比：同一段要求在同一个对话里跑过两次，靠它分成两次
-    const got = (v.tool.output ?? '').trim()
-    return !output || !got || got === output
-  }
-  const at = task.messages.findIndex((m) => m.tools.some(call))
-  if (at < 0) return undefined
-  const runs = [...new Set(task.steps.map((s) => s.runId))].filter((r) => r >= 1).sort((a, b) => a - b)
-  for (const m of task.messages.slice(at + 1)) {
-    // 再往后又启动了一次工作流：那是另一件事，说明这一条没有跑起来
-    if (m.tools.some((t) => toolView(t)?.startsRun)) return undefined
-    if (!m.step) continue
-    const run = runs.find((r) => topSteps(task, r).some((s) => m.step === s.id || m.step.startsWith(`${s.id}/`)))
-    if (run !== undefined) return run
-  }
-  return undefined
-}
-
-/**
  * 面板工具在对话里怎么显示：说做了什么（新建子对话 + 子对话名字），不显示 MCP 服务名和原始工具名。
  * 展开时看的是正文（交给子对话的消息、回报的内容），不是一段 JSON。
  * 返回 undefined 表示不是面板工具，照常显示；null 表示不用显示（派出的子任务另有自己的一行）
@@ -452,7 +415,8 @@ export function panelTool(tool: ToolUse): ToolUse | null | undefined {
         { evidence: t('交论证'), cause: t('交根因'), plan: t('交修复方案'), fix: t('交修复'), verify: t('请你验证') }[
           a.phase as 'evidence'
         ] ?? t('交诊断报告'),
-        firstLine(a.rootCause) || firstLine(a.symptom),
+        // 根因、现象先记在档案里（update_bug_case），这里只剩这一份改了什么；旧对话直接写在这里的照样显示
+        firstLine(a.rootCause) || firstLine(a.symptom) || firstLine(a.whatChanged),
         'other',
         text(a.fix),
       )

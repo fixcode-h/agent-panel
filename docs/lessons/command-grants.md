@@ -6,9 +6,9 @@ paths: shared/shell/**, shared/allow-rules.ts, shared/grants/**, server/grants/*
 
 ## 命令授权默认放行，只列「必须问」的；勾选框不分程序
 
-- 规则：命令要不要弹卡按「要确认的清单」判断（`shared/shell/risky.ts`：删除、提权、版本管理里收不回的、发布、结束进程、看不出在跑什么），不在清单里的直接放行；不要反过来只放行认得出的只读命令。命令卡上的「本对话不再询问」就是这个对话所有命令（`command:*`），不按程序、子命令、串联段细分，也不因为命令里有变量、括号就不给勾选框。
+- 规则：命令要不要弹卡按「要确认的清单」判断（`shared/shell/risky.ts`：删除、提权、版本管理里收不回的、发布、结束进程、看不出在跑什么），不在清单里的直接放行；不要反过来只放行认得出的只读命令。唯一的例外是用户特意选的「只读」档位（CLI 定义的 `askWrites`，用户 2026-12-23）：那一档只放行认得出的只读命令，别的档位不许跟着收紧。命令卡上的「本对话不再询问」就是这个对话所有命令（`command:*`），不按程序、子命令、串联段细分，也不因为命令里有变量、括号就不给勾选框。
 - 起因：2ea2fa798 之前按只读白名单放行，for 循环、PowerShell 的 P4 查询每次都弹卡，带 `$` 的命令还没有勾选框；用户 2026-12-21 纠正为「命令勾选就表示当前会话的所有命令不再弹窗」「缩减要权限的命令，必要的才弹窗」。
-- 防线：`server/hooks/command-table.test.ts`、`shared/allow-rules.test.ts`。
+- 防线：`server/hooks/command-table.test.ts`、`shared/allow-rules.test.ts`、`server/grants/mode.test.ts`（每个 CLI 每一档弹不弹卡）。
 
 ## 命令实际在跑什么只认一份：授权卡和守卫都吃 `commandsOf`，不在用的地方写正则
 
@@ -21,3 +21,9 @@ paths: shared/shell/**, shared/allow-rules.ts, shared/grants/**, server/grants/*
 - 规则：面板给 Agent 的工具里，凡是能跑任意命令的（`run_background` 这类），执行前要过和 CLI 自己跑命令一样的守卫和授权（`server/hooks/dispatch.ts` 的 `commandGuard`、`server/grants/background.ts`），放行规则也共用一个键；用户已经同意的不再问，平常命令不因此多弹卡。
 - 起因：run_background 只过守卫不过授权，`rm -rf dist`、`npm publish` 在 CLI 里要点头，换成交给后台就直接跑了。
 - 防线：`server/orch-mcp.test.ts`、`server/grants/gate.test.ts`「后台命令」。
+
+## 「只读」放行看整条命令实际跑什么，不只看每段开头的程序
+
+- 规则：拿只读名单当放行依据时，先问「这个只读程序能不能替别人干活」：PowerShell 会先跑参数里的 `( … )`、`{ … }`，还能在结果上调方法、改属性；程序自己的参数也能写文件或带出别的程序。前者由 `shared/shell/read-only.ts` 的 `hidesWork`（吃 `commandsOf`）管，后者登记进同文件的 `WRITES`。原来只当小标用的判断改成放行依据时，要按放行的标准重新核一遍名单。
+- 起因：1bee5f763 让「只读」档位按原来只管小标的 `safeKind` 放行，`Write-Output (npm install)`、`(Get-Item a.txt).Delete()` 都算整条只读，不弹卡。
+- 防线：`server/exec/redirect.test.ts`「会写东西、跑测试、等外部状态的命令不当只读」、`server/grants/mode.test.ts`。

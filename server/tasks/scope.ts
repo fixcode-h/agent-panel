@@ -9,6 +9,7 @@ import type {
   ProjectCategory,
   PeerFrom,
   PeerKind,
+  TestStep,
   Workflow,
   AlertKind,
 } from '../../shared/schema.ts'
@@ -299,69 +300,7 @@ export interface TasksScope {
   integrate: (tk: Task, parent: Task) => Promise<IntegrateResult>
   lastReply: (task: Task) => string
   live: Map<string, Live>
-  liveAgents: {
-    name: string
-    description: string
-    cli: string
-    model: string
-    effort: string
-    categoryId: string
-    icon: string
-    instructions: string
-    includes: string[]
-    params: {
-      key: string
-      label: string
-      type: 'number' | 'select' | 'multi' | 'bool' | 'text'
-      options: string[]
-      ask: boolean
-      description: string
-      default?: string | number | boolean | string[] | undefined
-      when?:
-        | {
-            key: string
-            values: string[]
-            not: boolean
-          }
-        | undefined
-      optionsBy?:
-        | {
-            key: string
-            map: Record<string, string[]>
-          }
-        | undefined
-    }[]
-    skills: string[]
-    starters: string[]
-    tags: string[]
-    permission: string
-    extraArgs: string[]
-    enabled: boolean
-    common: boolean
-    canDelegate: boolean
-    canPlan: boolean
-    runIn: 'any' | 'parent'
-    when: string
-    modes: ('inline' | 'subtask')[]
-    independent: boolean
-    mounts: {
-      agentId: string
-      mode: 'parent' | 'inline' | 'subtask' | 'auto'
-      preload: boolean
-      rule: string
-      params: Record<string, string | number | boolean | string[]>
-    }[]
-    inlineEdit: 'off' | 'tiny'
-    parentMode: 'coordinate' | 'solo'
-    capsSet: boolean
-    origin: string
-    id: string
-    createdAt: string
-    updatedAt: string
-    kind?: 'basic' | 'advanced' | undefined
-    mountsCustom?: boolean | undefined
-    upgrades?: string[] | undefined
-  }[]
+  liveAgents: Agent[]
   mergeLock: <T>(rootId: string, fn: () => Promise<T>) => Promise<T>
   mergeNudged: Set<string>
   merging: Set<string>
@@ -495,71 +434,7 @@ export interface TasksScope {
   recordSelfTestRun: (job: import('../background.ts').BgJob) => Promise<void>
   recordWorktreeError: (tk: Task, error: string) => void
   recoverParentTests: () => Promise<void>
-  refreshAgents: () => Promise<
-    {
-      name: string
-      description: string
-      cli: string
-      model: string
-      effort: string
-      categoryId: string
-      icon: string
-      instructions: string
-      includes: string[]
-      params: {
-        key: string
-        label: string
-        type: 'number' | 'select' | 'multi' | 'bool' | 'text'
-        options: string[]
-        ask: boolean
-        description: string
-        default?: string | number | boolean | string[] | undefined
-        when?:
-          | {
-              key: string
-              values: string[]
-              not: boolean
-            }
-          | undefined
-        optionsBy?:
-          | {
-              key: string
-              map: Record<string, string[]>
-            }
-          | undefined
-      }[]
-      skills: string[]
-      starters: string[]
-      tags: string[]
-      permission: string
-      extraArgs: string[]
-      enabled: boolean
-      common: boolean
-      canDelegate: boolean
-      canPlan: boolean
-      runIn: 'any' | 'parent'
-      when: string
-      modes: ('inline' | 'subtask')[]
-      independent: boolean
-      mounts: {
-        agentId: string
-        mode: 'parent' | 'inline' | 'subtask' | 'auto'
-        preload: boolean
-        rule: string
-        params: Record<string, string | number | boolean | string[]>
-      }[]
-      inlineEdit: 'off' | 'tiny'
-      parentMode: 'coordinate' | 'solo'
-      capsSet: boolean
-      origin: string
-      id: string
-      createdAt: string
-      updatedAt: string
-      kind?: 'basic' | 'advanced' | undefined
-      mountsCustom?: boolean | undefined
-      upgrades?: string[] | undefined
-    }[]
-  >
+  refreshAgents: () => Promise<Agent[]>
   release: (entry: Live) => void
   /** 扫父对话名下排在别的子对话之后的：前置都合回就启动，等不到的告诉父对话（见 tasks/after-deps.ts） */
   releaseAfter: (parentId: string) => Promise<void>
@@ -642,7 +517,7 @@ export interface TasksScope {
   startChild: (sub: Task, message: string, agents: Agent[]) => Promise<void>
   /** 父对话给还在等前置的子对话交消息：现在就启动它（见 tasks/after-deps.ts） */
   startAfterNow: (parent: Task, child: Task, text: string) => Promise<{ ok: boolean; info: string }>
-  startParentTests: (tk: Task, steps: import('../../shared/schema.ts').TestStep[]) => Promise<void>
+  startParentTests: (tk: Task, steps: TestStep[]) => Promise<void>
   startQueue: Set<string>
   stopTask: (id: string, reason: import('../../shared/schema.ts').StopReason) => void
   store: ReturnType<typeof createTaskStore>
@@ -667,84 +542,8 @@ export interface TasksScope {
     },
   ) => Promise<string>
   testOpts: (project: Project) => {
-    agents: {
-      name: string
-      description: string
-      cli: string
-      model: string
-      effort: string
-      categoryId: string
-      icon: string
-      instructions: string
-      includes: string[]
-      params: {
-        key: string
-        label: string
-        type: 'number' | 'select' | 'multi' | 'bool' | 'text'
-        options: string[]
-        ask: boolean
-        description: string
-        default?: string | number | boolean | string[] | undefined
-        when?:
-          | {
-              key: string
-              values: string[]
-              not: boolean
-            }
-          | undefined
-        optionsBy?:
-          | {
-              key: string
-              map: Record<string, string[]>
-            }
-          | undefined
-      }[]
-      skills: string[]
-      starters: string[]
-      tags: string[]
-      permission: string
-      extraArgs: string[]
-      enabled: boolean
-      common: boolean
-      canDelegate: boolean
-      canPlan: boolean
-      runIn: 'any' | 'parent'
-      when: string
-      modes: ('inline' | 'subtask')[]
-      independent: boolean
-      mounts: {
-        agentId: string
-        mode: 'parent' | 'inline' | 'subtask' | 'auto'
-        preload: boolean
-        rule: string
-        params: Record<string, string | number | boolean | string[]>
-      }[]
-      inlineEdit: 'off' | 'tiny'
-      parentMode: 'coordinate' | 'solo'
-      capsSet: boolean
-      origin: string
-      id: string
-      createdAt: string
-      updatedAt: string
-      kind?: 'basic' | 'advanced' | undefined
-      mountsCustom?: boolean | undefined
-      upgrades?: string[] | undefined
-    }[]
-    testSteps: {
-      name: string
-      command: string
-      env: 'auto' | 'wsl' | 'powershell' | 'cmd' | 'bash'
-      cwd: string
-      when: string
-      appliesTo: string[]
-      scope: 'parent' | 'always' | 'changed'
-      timeoutSec: number
-      note: string
-      enabled: boolean
-      merge: boolean
-      quick: boolean
-      id: string
-    }[]
+    agents: Agent[]
+    testSteps: TestStep[]
     platform: NodeJS.Platform
     wslDistro: string
   }

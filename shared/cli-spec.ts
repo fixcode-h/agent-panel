@@ -525,6 +525,8 @@ export const CliSpec = z.object({
         hint: z.string().default(''),
         /** 选了这一档时 CLI 仍然发来的确认请求由面板直接允许（见 PermissionOption.autoAllow） */
         autoAllow: z.boolean().optional(),
+        /** 选了这一档时命令只有认得出是只读的才自动放行，别的照常弹卡（见 PermissionOption.askWrites） */
+        askWrites: z.boolean().optional(),
       }),
     )
     .min(1),
@@ -685,7 +687,7 @@ export const CliSpec = z.object({
   docs: z.array(z.string().regex(/^(?!\/)(?!.*\.\.)[\w.\-/]+$/, '只能是项目目录里的相对路径')).default(['AGENTS.md']),
   /** 项目设置里说明文件那一页的说明 */
   docsNote: z.string().default(''),
-  /** 用户目录里的全局说明文件（~ 开头，可以用 ${ENV:-默认值}），设置的「部署」页往这里写 */
+  /** 用户目录里的全局说明文件（~ 开头，可以用 ${ENV:-默认值}），「挂载到 Agent」往这里写一个标记块（ADR 0108） */
   globalDoc: z.string().default(''),
   /** 全局说明里把另一个文件并进来的写法，{path} 换成路径；有它「挂载到 Agent」用导入，没有用文字指路 */
   globalDocImport: z.string().default(''),
@@ -935,6 +937,7 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
       label: tr(p.label),
       hint: tr(p.hint),
       ...(p.autoAllow ? { autoAllow: true } : {}),
+      ...(p.askWrites ? { askWrites: true } : {}),
     })),
     defaultPermission: spec.defaultPermission ?? spec.permissions[0].id,
     systemPromptFlag: !!spec.systemPromptFlag,

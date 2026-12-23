@@ -31,7 +31,7 @@ test('子任务列表：开始时间相同时按派出序号倒序，旧数据�
     sortHelpers(same).map((s) => s.id),
     ['@chat/sub/h3', '@chat/sub/h2', '@chat/sub/h1'],
   )
-  // 旧记录、演示数据里 startedAt 可能是空的：全部为空时同样按派出序号倒序，不会退回成派出的先后
+  // 旧记录里 startedAt 可能是空的：全部为空时同样按派出序号倒序，不会退回成派出的先后
   const empty = [h('@chat/sub/h1', 'done'), h('@chat/sub/h2', 'done')]
   assert.deepEqual(
     sortHelpers(empty).map((s) => s.id),

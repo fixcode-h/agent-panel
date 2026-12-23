@@ -13,6 +13,7 @@ import { t } from '../../../../shared/i18n.ts'
 import { buildProxifyreConfig, matchPath } from '../../../../shared/tools/app-proxy/capture-config.ts'
 import { PROXIFYRE_VERSION } from '../../../../shared/tools/app-proxy/packages.ts'
 import type { AppProxyConfig, CaptureStatus } from '../../../../shared/tools/app-proxy/schema.ts'
+import { abortError } from '../../../exec/abortable.ts'
 import { runPowerShell } from '../../../exec/powershell.ts'
 import { capture } from '../../../exec/process.ts'
 import { log } from '../../../log.ts'
@@ -20,7 +21,8 @@ import { ensureKernel, fetchCaptureFiles, kernelPath } from '../packages.ts'
 import { APP_PROXY_DIR } from '../store.ts'
 import { NET_GUARD_CS, NET_GUARD_VERSION } from './net-guard-source.ts'
 import { INSTALL_PS, RUN_AS_PS, UNINSTALL_PS } from './setup-scripts.ts'
-import type { CaptureEngine, StepPatch } from './types.ts'
+import type { StepDef, StepPatch } from '../../step-job.ts'
+import type { CaptureEngine } from './types.ts'
 
 const GUARD_DIR = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'AgentPanel', 'NetGuard')
 const INPUT_DIR = path.join(process.env.ProgramData ?? 'C:\\ProgramData', 'AgentPanel', 'app-proxy')
@@ -161,14 +163,16 @@ export function setupErrorText(e: string) {
   return e
 }
 
-async function install(step: StepPatch) {
+async function install(step: StepPatch, signal: AbortSignal) {
   step('kernel', { state: 'run' })
   await ensureKernel({
+    signal,
     onPercent: (percent) => step('kernel', { percent }, false),
     onSource: (detail) => step('kernel', { detail }),
   })
   step('download', { state: 'run' })
   const files = await fetchCaptureFiles((id) => ({
+    signal,
     onPercent: (percent) => step('download', { percent }, false),
     onSource: (label) => step('download', { detail: `${id === 'driver' ? 'WinpkFilter' : 'ProxiFyre'} · ${label}` }),
   }))
@@ -195,6 +199,8 @@ async function install(step: StepPatch) {
       vcUrl: `https://aka.ms/vs/17/release/vc_redist.${process.arch === 'arm64' ? 'arm64' : 'x64'}.exe`,
     }),
   )
+  // 再往下就停不下来了：下载刚完时点的取消还来得及
+  if (signal.aborted) throw abortError(signal)
   step('admin', { state: 'run', detail: t('在弹出的 Windows 确认框里点「是」') })
   await elevated('install', INSTALL_PS, step)
   lastApplied = ''
@@ -269,26 +275,33 @@ function startWatch() {
   watcher.on('error', stopWatch)
 }
 
+/** 这几步由提权的脚本一口气做完：普通权限的面板停不掉它，断在装驱动的半路上网还可能出问题，所以不给取消 */
+const byWindows = (steps: StepDef[]) =>
+  steps.map((s) => ({ ...s, noCancel: t('已经交给 Windows 在装或卸驱动，中途停不下来，等它做完') }))
+
 export const windowsCapture: CaptureEngine = {
   id: 'windows',
   supported: () => process.platform === 'win32' && (process.arch === 'x64' || process.arch === 'arm64'),
   installSteps: () => [
     { id: 'kernel', title: t('下载代理内核 mihomo') },
     { id: 'download', title: t('下载接管组件和驱动') },
-    { id: 'admin', title: t('管理员确认') },
-    { id: 'runtime', title: t('检查微软运行库') },
-    { id: 'driver', title: t('安装驱动 WinpkFilter') },
-    { id: 'proxifyre', title: t('安装接管组件 ProxiFyre') },
-    { id: 'guard', title: t('安装防火墙兜底服务') },
-    { id: 'start', title: t('启动') },
+    ...byWindows([
+      { id: 'admin', title: t('管理员确认') },
+      { id: 'runtime', title: t('检查微软运行库') },
+      { id: 'driver', title: t('安装驱动 WinpkFilter') },
+      { id: 'proxifyre', title: t('安装接管组件 ProxiFyre') },
+      { id: 'guard', title: t('安装防火墙兜底服务') },
+      { id: 'start', title: t('启动') },
+    ]),
   ],
-  uninstallSteps: () => [
-    { id: 'admin', title: t('管理员确认') },
-    { id: 'guard', title: t('去掉防火墙规则和兜底服务') },
-    { id: 'proxifyre', title: t('卸载接管组件 ProxiFyre') },
-    { id: 'driver', title: t('卸载驱动 WinpkFilter') },
-    { id: 'clean', title: t('清理文件') },
-  ],
+  uninstallSteps: () =>
+    byWindows([
+      { id: 'admin', title: t('管理员确认') },
+      { id: 'guard', title: t('去掉防火墙规则和兜底服务') },
+      { id: 'proxifyre', title: t('卸载接管组件 ProxiFyre') },
+      { id: 'driver', title: t('卸载驱动 WinpkFilter') },
+      { id: 'clean', title: t('清理文件') },
+    ]),
   status,
   install,
   uninstall: async (step) => {

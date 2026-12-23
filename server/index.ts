@@ -34,7 +34,7 @@ import { ProjectProposalSchema, withInitResult } from '../shared/projects/init.t
 import { createCollection, DATA_DIR, ensureDataDir, sweepStaleTmp } from './store.ts'
 import { serveDist, serveIndex } from './static.ts'
 import { sweepTaskInfoOf } from './cleanup.ts'
-import { memorySampler } from './memory.ts'
+import { memorySource, sampleIntervalMs } from './memory.ts'
 import { tasksApi } from './tasks/index.ts'
 import { schedulesApi } from './schedules/schedules.ts'
 import { cleanupDisabledPlugins, initPlugins } from './plugins/index.ts'
@@ -46,8 +46,7 @@ import { cachedDocRoot } from './docs/root-cache.ts'
 import { initProjectData } from './project-data/index.ts'
 import { isPanelSource } from './panel/source.ts'
 import { detectClis } from './detect.ts'
-import { syncCliAuths } from './accounts.ts'
-import { runMigrations } from './migrations/index.ts'
+import { UPGRADE_FROM, runMigrations } from './migrations/index.ts'
 import { openBrowser, revealDir } from './open.ts'
 import { getLimits, isSharedSkill, listSkills } from './cli/extras.ts'
 import { autoResumeAfterRestart } from './restart-interrupted.ts'
@@ -58,9 +57,9 @@ import { pluginIndexRoots } from './plugins/file-roots.ts'
 import { installMcpToolTitles } from './mcp-catalog/external-titles.ts'
 import { setActionHost } from './app-actions/index.ts'
 import { callApi } from './app-actions/registry.ts'
-import { getSettings, saveSettings } from './settings.ts'
-import { setPresenceReclaimPolicy } from './presence.ts'
-import { GlobalLessons, Settings } from '../shared/schema.ts'
+import { getSettings } from './settings.ts'
+import { applyPresenceReclaim, settingsApi } from './routes/settings.ts'
+import { GlobalLessons } from '../shared/schema.ts'
 import { cycleText, includeCycle } from '../shared/agents/role.ts'
 import { inspectDir, listDir, makeDir, resolvePath } from './fs.ts'
 import { gitBranches, gitCheckout } from './exec/git.ts'
@@ -103,15 +102,15 @@ import { addAgentAliases, backupRemovedAgents, loadAgentAliases } from './agent-
 import { analyzeProject } from './projects-analyze.ts'
 import { detectVcs } from './vcs/detect.ts'
 import { orderProjects, projectOrderError, sortProjects } from '../shared/projects/order.ts'
-import { grantCookie, tokenGuard, viaProxy, withToken } from './auth.ts'
+import { tokenGuard, viaProxy, withToken } from './auth.ts'
 import { isLocalHost, originAllowed } from './hosts.ts'
 import { installLogging, log, logFile } from './log.ts'
-import { autoStartFrpc } from './tools/frp/frpc.ts'
+import { installCrashGuard, onFatalExit } from './runtime/crash-guard.ts'
+import { autoStartFrpc, keepFrpcOverRestart } from './tools/frp/frpc.ts'
 import { resumeBaiduPan } from './tools/baidu-pan/queue.ts'
 import { autoStartAppProxy } from './tools/app-proxy/actions.ts'
 import { sweepPanelMcp } from './panel/mcp-files.ts'
 import { existsSync } from 'node:fs'
-import { currentShell } from './shells.ts'
 import { projectLessons, readGlobalLessons, writeGlobalLessons } from './lessons.ts'
 import { loadProjectLessons, projectWithLessons } from './projects/lessons.ts'
 import { projectLessonRoutes } from './projects/lesson-routes.ts'
@@ -125,6 +124,7 @@ import { recoverImports } from './backup/import.ts'
 // 更新时旧版本用这个参数试加载新的 server.mjs：模块都能加载就说明这台电脑的 Node 能跑，不动数据、不监听端口
 if (process.argv.includes('--self-check')) process.exit(0)
 installLogging()
+installCrashGuard()
 
 // 单实例：同一个数据目录只能有一个面板，必须在任何迁移、读数据之前拿到（见 instance-lock.ts）。
 // 更新后重启的新进程要等旧进程退出，多等一会儿
@@ -147,7 +147,7 @@ await recoverImports()
   const m = await runMigrations()
   if (m.tooOld) {
     console.error(
-      `数据目录 ${DATA_DIR} 的数据版本（${m.from}）太老，这个版本已经不能直接升级：请先安装 v0.29.150 以后、这一版之前的任一版本启动一次，再升级到这个版本`,
+      `数据目录 ${DATA_DIR} 的数据版本（${m.from}）太老，这个版本已经不能直接升级：请先安装 ${UPGRADE_FROM} 启动一次，再升级到这个版本`,
     )
     process.exit(1)
   }
@@ -423,33 +423,6 @@ async function parseWorkflow(body: unknown, selfId = '') {
 // 本文件里直接写的几组接口：先登记在各自的子应用上，最后按清单和 server/routes/modules.ts 的各段一起挂（见文件末尾的 mountModules）
 const coreRoutes = new Hono()
 coreRoutes.get('/health', (c) => c.json({ ok: true, instance: process.env.AGENT_PANEL_INSTANCE ?? '' }))
-// ---- 设置 ----
-/** 回收策略跟着设置走：宽限、总开关；保存后立即生效，不用重启服务 */
-const applyPresenceReclaim = (s: Awaited<ReturnType<typeof getSettings>>) =>
-  setPresenceReclaimPolicy({
-    enabled: s.reclaimIdleCli,
-    graceMs: s.presenceGraceMinutes * 60_000,
-  })
-coreRoutes.get('/settings', async (c) => c.json(await getSettings()))
-coreRoutes.put('/settings', async (c) => {
-  const p = Settings.safeParse(await c.req.json())
-  if (!p.success) return bad(c, z.prettifyError(p.error))
-  for (const id of Object.keys(p.data.clis)) if (!getCli(id)) delete p.data.clis[id]
-  // 打开访问令牌的是这个浏览器：先给它发 Cookie，免得刚打开就把自己关在外面
-  if (p.data.requireToken) grantCookie(c)
-  const prev = await getSettings()
-  // 插件的开关和参数走插件接口（要装、清内容），设置页整份保存时不改它们
-  p.data.plugins = prev.plugins
-  const saved = await saveSettings(p.data)
-  // 对话页切走后 CLI 还等多久、没人看的会话留几个：保存后立即生效，不用重启服务
-  applyPresenceReclaim(saved)
-  // 命令行环境：工具说明里写的「命令在哪执行」跟着换
-  void currentShell().catch(() => {})
-  // API / 账号方式或 API 配置变了：立即写进 CLI 自己的配置，不用等到下一次执行
-  await syncCliAuths(prev, saved)
-  return c.json(saved)
-})
-
 // 用户在数据目录里加的 CLI 配置：页面拿去注册；改了配置文件后可以重新读
 coreRoutes.get('/clis/specs', (c) => c.json(userClis()))
 coreRoutes.post('/clis/specs/reveal', async (c) => {
@@ -983,8 +956,8 @@ fsRoutes.post('/fs/mkdir', async (c) => {
   }
 })
 
-// 内存采样：面板自身的进程 + 它拉起的 CLI 子进程，定时记一次留在内存里，数据页的内存曲线和 AI 分析读它
-const memory = memorySampler({
+// 数据页的内存曲线和 AI 分析：读 startMemorySampler 记的那份历史（在下面启动），自己不采样
+const memory = memorySource({
   running: () => tasks.running(),
   scale: async () => {
     const all = await tasks.list()
@@ -995,12 +968,15 @@ const memory = memorySampler({
     }
   },
 })
-memory.start()
 
 const updater = updateApi({
   running: () => tasks.running(),
-  // server 在下面才创建，重启时一定已经有了
-  restart: () => (process.env.AGENT_PANEL_NO_RESTART ? undefined : restartProcess(() => server.close())),
+  restart: async () => {
+    if (process.env.AGENT_PANEL_NO_RESTART) return
+    await keepFrpcOverRestart()
+    // server 在下面才创建，重启时一定已经有了
+    restartProcess(() => server.close())
+  },
   // 强制更新：先让任务里的 CLI 收尾；设计、文档、模型补全这些不在任务里的也一起结束
   stopAll: async () => {
     await tasks.stopAll({ forUpdate: true })
@@ -1021,6 +997,13 @@ configurePluginTasks({
 // 顺序就是以前一行行 app.route / app.get 的顺序，Hono 按登记顺序匹配，不能调换
 mountModules(app, [
   { prefix: '/', app: coreRoutes },
+  {
+    prefix: '/settings',
+    // 采样间隔改了马上按新的排，不等上一个间隔走完
+    app: settingsApi((prev, saved) => {
+      if (saved.memorySampleSeconds !== prev.memorySampleSeconds) memorySampling?.refresh()
+    }),
+  },
   ...toolModules({ projects, agents }),
   { prefix: '/', app: catalogRoutes },
   ...workModules({ agents, categories, workflows, projects, summaries, lessonDrafts, tasks, schedules, docs }),
@@ -1098,8 +1081,8 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
   console.log(`Agent 面板服务已启动: ${url}`)
   log.info('server', '启动', { version: currentVersion(), data: DATA_DIR, log: logFile(), prod, tray, restarted })
   // 作为系统服务登录时自动启动的，不打开浏览器，免得每次开机都弹出来
-  // 内存曲线：30 秒采一点（面板 server + 各对话的 CLI 进程树），落盘后重启接着用
-  stopMemorySampler = startMemorySampler()
+  // 内存曲线：按设置里的间隔采一点（面板 server + 各对话的 CLI 进程树），落盘后重启接着用；全面板只有这一个采样定时器
+  memorySampling = startMemorySampler({ intervalMs: sampleIntervalMs, running: () => tasks.running() })
   // 定时计划：面板进程在跑时才有定时，错过的计划不补跑（见 shared/schedule/index.ts）
   stopSchedules = schedules.start()
   // 回收没人管的独立目录、清掉回收站里过期的对话：启动后跑一次，之后每小时一次（进程退出不用等它）
@@ -1107,7 +1090,7 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
   setInterval(runCleanup, 60 * 60_000).unref()
   // 上次关掉、崩溃时没来得及删的面板 MCP 条目（项目 .mcp.json 里的 agent-panel、panel-xxxx）：启动时清一遍
   void sweepProjectsPanelMcp()
-  // 小工具「远程桌面（frp）」开着「面板打开时自动连」时连上（面板退出时 frpc 跟着停）
+  // 小工具「远程桌面（frp）」开着「面板打开时自动连」，或者面板刚自己重启、之前连着的，就连上（面板退出时 frpc 跟着停）
   void autoStartFrpc()
   // 小工具「百度网盘下载」：上次没下完的、定在夜里下的接着排队
   void resumeBaiduPan()
@@ -1126,8 +1109,8 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
     if (open) console.log(`AGENT_PANEL_OPEN ${url}`)
   } else if (open) openBrowser(url)
 })
-/** 停掉内存采样的定时器，并把这批点写进历史 */
-let stopMemorySampler: (() => void) | undefined // 模块状态：接线，启动时登记
+/** 内存采样：退出时停掉定时器、把这批点写进历史；保存设置后按新的间隔排 */
+let memorySampling: ReturnType<typeof startMemorySampler> | undefined // 模块状态：接线，启动时登记
 /** 停掉定时计划的轮询 */
 let stopSchedules: (() => void) | undefined // 模块状态：接线，启动时登记
 
@@ -1140,7 +1123,7 @@ async function shutdown(code = 0) {
   if (exiting) return process.exit(1)
   exiting = true
   log.info('server', '正在退出，停止正在执行的任务')
-  stopMemorySampler?.()
+  memorySampling?.stop()
   stopSchedules?.()
   server.close()
   await Promise.race([tasks.stopAll(), new Promise((r) => setTimeout(r, 5000))])
@@ -1153,6 +1136,19 @@ async function shutdown(code = 0) {
   ])
   process.exit(code)
 }
+// 没接住的程序错误要退出时的收拾，限时由 crash-guard 管
+onFatalExit({
+  save: () => tasks.saveRunning(),
+  stop: async () => {
+    // 正常退出走到一半出的错：stopAll 已经在跑，再调一次会把「被打断的对话」名单冲成空的
+    if (exiting) return
+    exiting = true
+    stopSchedules?.()
+    server.close()
+    await tasks.stopAll()
+  },
+  kill: killAllProcesses,
+})
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => void shutdown())
 if (tray) {
   cleanupOldTray()

@@ -34,7 +34,6 @@
 
 - 插件的按钮要跑一条命令时，不在插件里另配命令行，绑一个项目工具：`server/custom-tools/host.ts` 的 `projectTools` 给下拉选、`spawnProjectTool` 起进程（例：UE 插件 Lua 页的增量编译、全编译，2026-11-26）。只认项目工具，全局的只在本机、同事那边找不到。
 - 新的「存到项目还是全局」的东西用 `ScopePicker`；要按参数定义出表单用 `ToolParamForm`。
-- 演示后端 web/src/lib/demo/demo-custom-tools.ts（已删） 调 shared 里同一份校验和展开，命令不真的执行。
 
 ## 用途 role（ADR 0086）
 
@@ -49,4 +48,4 @@
 - Agent 找到后调 `custom_tool action=locate program=<名字> path=<完整路径>` 登记；只写 program 是查，`forget=true` 删。人在「技能与 MCP → 工具」的「程序位置」一块看、改、删、自己登记（`ProgramPathsBlock.tsx`）。
 - 存 `<数据目录>/program-paths.json`，按项目 id 分组：路径只在这台电脑上，不进项目文档、不进仓库。登记时查文件在不在，列出时文件不在了的标 `missing`、不再推给 Agent。
 - 用到它的两处：`customToolsFor` 的提示词那一行末尾带上 `programsHint`（每个对话开头都看得到）；情境规则 `program-located`（`shared/hooks/situational.ts`）在 Agent 又用 find / where / Get-ChildItem 找已登记的程序时直接给路径。
-- 纯逻辑（登记覆盖、上限、检查、认「在找程序」的命令）在 `shared/custom-tools/programs.ts`，服务端 `server/custom-tools/programs.ts` 和演示后端 `demo-program-paths.ts` 共用。
+- 纯逻辑（登记覆盖、上限、检查、认「在找程序」的命令）在 `shared/custom-tools/programs.ts`，服务端在 `server/custom-tools/programs.ts`。

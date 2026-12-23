@@ -52,6 +52,8 @@ export interface TurnCapsCtx {
   rootId: string
   /** 项目里用分派角色的顶层对话 */
   coordinatorRole: boolean
+  /** 项目目录里有 .uproject */
+  ueProject: boolean
   /** UE 项目里编译归谁 */
   ueRole: 'child' | 'parent' | undefined
   startAgent: Agent | undefined

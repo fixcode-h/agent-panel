@@ -11,6 +11,7 @@
  *
  * 新增分片或分片多了检查范围时**同步改这张表**：改了脚本自己也要跑对应分片，
  * changed-tests 对 scripts/ui/*.mjs 的改动按分片编号直接映射。
+ * 有分片没登记、登记的分片或源码已经不在了，lint 会失败（scripts/rules-check.mjs 第 14c 条）。
  */
 export const UI_SHARD_COVERS = {
   '01-composer': [
@@ -132,6 +133,47 @@ export const UI_SHARD_COVERS = {
     'shared/bug/auto.ts',
     'shared/bug/diagnosis-card.ts',
   ],
+  // 诊断报告跟上对话：按对话交的新版、依据的原话、「不是这个意思」撤回、「可能没跟上」的提示
+  '02i-bug-chat': [
+    'web/src/components/tasks/DiagnosisDialog.tsx',
+    'web/src/components/tasks/DiagnosisChat.tsx',
+    'web/src/components/tasks/BugReportCard.tsx',
+    'web/src/components/ui/chat-quotes.tsx',
+    'shared/bug/chat.ts',
+    'shared/bug/diagnosis-card.ts',
+  ],
+  // Bug 的补排查：动作条、表单、临时排查改动清单、右栏记录、不修了的确认框
+  '02j-bug-probe': [
+    'web/src/components/tasks/DiagnosisDialog.tsx',
+    'web/src/components/tasks/ReviewDialog.tsx',
+    'web/src/components/tasks/BugActionBar.tsx',
+    'web/src/components/tasks/ProbeForm.tsx',
+    'web/src/components/tasks/ProbeLedger.tsx',
+    'shared/bug/probe.ts',
+    'shared/bug/probe-schema.ts',
+    'shared/bug/probe-start.ts',
+  ],
+  // 诊断报告的「功能结构」页签（时序图、类图、调用栈、架构页）、图的全屏查看、「安装 Archify」弹出的包装弹窗
+  '02k-bug-structure': [
+    'web/src/components/tasks/DiagnosisDialog.tsx',
+    'web/src/components/tasks/structure-views.tsx',
+    'web/src/lib/markdown/structure.ts',
+    'web/src/lib/markdown/call-tree.ts',
+    'web/src/lib/mermaid-fx.ts',
+    'web/src/plugins/WrapDialog.tsx',
+    'shared/bug/views.ts',
+    'shared/bug/call-tree.ts',
+  ],
+  // 后台命令的「终止」（运行区、工具行、命令行窗口）和交给后台前的「运行命令」授权卡
+  '02l-stop-job': [
+    'web/src/components/tasks/StopJobsButton.tsx',
+    'web/src/components/tasks/RunningNow.tsx',
+    'web/src/components/tasks/JobDialog.tsx',
+    'web/src/components/tasks/ToolRow.tsx',
+    'web/src/components/tasks/GrantActions.tsx',
+    'server/grants/background.ts',
+    'shared/api-contract/jobs.ts',
+  ],
   // 诊断报告的「Agent 亲手验证」「还没验到」、脚本自证合进修复确认（ADR 0092）
   '02m-bug-self-check': [
     'web/src/components/tasks/DiagnosisDialog.tsx',
@@ -155,6 +197,8 @@ export const UI_SHARD_COVERS = {
     'server/page-events.ts',
     'server/tasks/push/',
   ],
+  // 回复边写边显示：选中的文字、点过的折行留得住，写完后和重新打开的一样
+  '02p-live-reply': ['web/src/lib/markdown/live-blocks.ts', 'web/src/lib/markdown/paint.ts'],
   // 诊断报告「等你复现」的取证：放到工作区 / 还原、面板自己取日志、自动采集的环境
   '02g-bug-evidence': [
     'web/src/components/tasks/DiagnosisEvidence.tsx',
@@ -195,7 +239,13 @@ export const UI_SHARD_COVERS = {
     'web/src/pages/McpPage.tsx',
   ],
   '04-design': ['web/src/plugins/PluginPage.tsx', 'web/src/components/ai-window/', 'web/src/App.tsx'],
-  '05-settings': ['web/src/components/settings/', 'web/src/components/usage/', 'web/src/pages/SettingsPage.tsx'],
+  '05-settings': [
+    'web/src/components/settings/',
+    'web/src/components/usage/',
+    'web/src/pages/SettingsPage.tsx',
+    // 设置「插件」页的卡片、升级和删除
+    'web/src/plugins/',
+  ],
   // 设置「Agent 工具」（ADR 0083）：页签、技能目录和详情
   '05c-agent-tools': [
     'web/src/components/settings/agent-tools/',
@@ -205,6 +255,13 @@ export const UI_SHARD_COVERS = {
   ],
   // 自建工具（ADR 0082、0086）：「技能与 MCP → 工具」页签、编辑抽屉（含用途页）、保存弹窗
   '07b-custom-tools': ['web/src/components/projects/caps/tools/', 'web/src/components/tasks/CustomToolSaveCard.tsx'],
+  // 设置「MCP」：总览、检查 Agent 能拿到什么、面板自带服务的工具列表、你装的 MCP（ADR 0064）
+  '05b-mcp': [
+    'web/src/components/settings/mcp/',
+    'web/src/components/settings/CapabilitySpecimen.tsx',
+    'shared/mcp-catalog/',
+    'shared/mcp-library/',
+  ],
   // 设置「工具路由」的「给 Agent 的工具」、对话里代理的外部工具（ADR 0085）
   '05d-mcp-proxy': [
     'web/src/components/settings/agent-tools/ExposureGroup.tsx',
@@ -218,6 +275,18 @@ export const UI_SHARD_COVERS = {
     'shared/shared-doc/',
     'shared/api-contract/mounts.ts',
     'shared/api-contract/shared-doc.ts',
+  ],
+  // 两个标签页交叉改设置：只提交改动的字段、别处改了跟着变、正在填的不冲掉
+  '05f-settings-tabs': [
+    'shared/setting-fields/',
+    'server/settings.ts',
+    'server/routes/settings.ts',
+    'web/src/lib/data-load/settings.ts',
+    'web/src/lib/data-load/language.ts',
+    'web/src/lib/useAutosave.ts',
+    'web/src/components/settings/draft-sync.ts',
+    'web/src/components/settings/settings-value.ts',
+    'web/src/components/settings/use-settings-form.ts',
   ],
   '06-settings-agent': [
     'web/src/components/settings/',
@@ -234,7 +303,7 @@ export const UI_SHARD_COVERS = {
     'web/src/pages/ProjectsPage.tsx',
     'web/src/pages/HomePage.tsx',
   ],
-  // 四个小题合成一片：各自只有 8~13 步，固定开销（静态服务 + 浏览器）占掉一半。
+  // 四个小题合成一片：各自只有 8~13 步，固定开销（服务端 + 浏览器）占掉一半。
   // 四个分片原来各自断言的源码都登记在它名下，改哪一个都跑这一片
   '08-misc': [
     'web/src/components/ui/hint.tsx',
@@ -299,6 +368,14 @@ export const UI_SHARD_COVERS = {
     'web/src/components/ui/split-pane.tsx',
     'web/src/components/ui/download-row.tsx',
   ],
+  // 有后台任务在跑时更新面板：等它们、列出来、不等就停掉；退回也一样
+  '18-update-jobs': [
+    'web/src/components/settings/RunningJobs.tsx',
+    'web/src/components/settings/UpdateSection.tsx',
+    'web/src/lib/app-update.ts',
+    'server/update/',
+    'server/jobs/',
+  ],
   // 真的代理内核 + 本机假链路：服务端的开关、断线、换线路也在这一片里从端口真发请求核对
   '17-app-proxy': [
     'web/src/components/tools/app-proxy/',
@@ -316,6 +393,14 @@ export const UI_SHARD_COVERS = {
     'server/tools/app-proxy/',
     'shared/tools/app-proxy/',
     'scripts/app-proxy/',
+  ],
+  // 现写一个小插件装上：对话右栏页签的「带进对话」、插件登记的后台任务取消
+  '19-plugin': [
+    'web/src/plugins/',
+    'web/src/components/chat/draft.ts',
+    'web/src/components/layout/sidebar/BgJobsSidebarStatus.tsx',
+    'server/plugins/',
+    'server/jobs/',
   ],
 }
 

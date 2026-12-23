@@ -10,6 +10,7 @@ import {
   type PendingGroup,
 } from '../../shared/vcs/pending.ts'
 import { p4Runner, parseZtag, type P4Run } from '../p4-split.ts'
+import { p4Tree } from './p4-path.ts'
 
 /** 没法合并的文件类型（p4 的 headType）：和 ./status.ts、./p4-plan.ts 同一条规则 */
 const UNMERGEABLE = /binary|apple|resource/i
@@ -29,7 +30,7 @@ export async function p4Pending(dir: string, root: string, run: P4Run = p4Runner
       note: `问 P4 失败：${(info.err || '找不到这个目录对应的 client').split('\n')[0]}`,
     }
   const [st, ch] = await Promise.all([
-    run(['-ztag', 'fstat', '-Ro', '-T', FIELDS, `${dir.replace(/\/+$/, '')}/...`]),
+    run(['-ztag', 'fstat', '-Ro', '-T', FIELDS, p4Tree(dir)]),
     run(['-ztag', 'changes', '-s', 'pending', '-l', '-c', client]),
   ])
   // 目录下没有打开的文件时 fstat 回「file(s) not opened on this client」并非零退出：当成空，不报错

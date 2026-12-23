@@ -117,7 +117,7 @@ export const tasksContract = {
   }),
   /**
    * 方案子对话的确认（ADR 0095）：确认或带意见退回等确认的那一版，返回交给子对话的话（页面再作为消息发过去）。
-   * 会改任务，契约探查不走它（演示数据里也没有等确认的方案）；逻辑由 shared/design-child/index.test.ts 测
+   * 会改任务，契约探查不走它（预置数据里也没有等确认的方案）；逻辑由 shared/design-child/index.test.ts 测
    */
   decideDesign: endpoint({
     method: 'POST',

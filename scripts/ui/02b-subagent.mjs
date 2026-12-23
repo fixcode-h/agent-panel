@@ -2,7 +2,7 @@
  * 界面检查分片：任务页的子对话：独立分支环境弹窗、已归档的子对话、子对话面板与文件覆盖、
  * 运行视图、点「解决」收口计划、运行区里的工作流任务。
  *
- * 和其他分片并行跑：每个分片自己起静态服务、开浏览器，演示数据各自从头生成（见 harness.mjs）。
+ * 和其他分片并行跑：每个分片自己起服务端、开浏览器，预置数据各自从头装（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
  * 任务页按主题拆成 02 / 02b / 02c 三片：三片都用 scripts/ui/task-page.mjs 的同一个开场进入，
  * 各片自己重建前置状态，不依赖别的分片先跑过，任意顺序都能跑。
@@ -363,12 +363,12 @@ await runRealShard(import.meta.filename, async (api) => {
     })
   }
 
-  // 子对话里点「启动工作流」：在子对话这块面板内换成那次运行的视图，标题栏左边能返回子对话，
+  // 子对话里点运行卡片：在子对话这块面板内换成那次运行的视图，标题栏左边能返回子对话，
   // 右边是 ⋯ 和 ✕（✕ 关掉子对话面板本身，和返回不一样），返回后子对话原样回来
   {
     const key = 'agent-panel-demo-v3'
     const saved = await readData(api.api)
-    // 演示数据里没有子对话：照父对话里的工作流任务造一个，并补一条「启动工作流」的调用
+    // 演示数据里没有子对话：照父对话里的工作流任务造一个，并补一条旧的「启动工作流」调用（工具早已停用，旧对话里还有）
     await patchData(api.api, (db) => {
       const parent = db.tasks.find((x) => x.title.includes('购物车右上角'))
       const wf = db.tasks.find(
@@ -382,8 +382,10 @@ await runRealShard(import.meta.filename, async (api) => {
         parentTaskId: parent.id,
         rootTaskId: parent.id,
         title: '子对话：到货提醒',
+        // 照的是工作流运行，造的是自己跑过工作流的旧子对话：是普通对话，没有运行的归属
+        mode: parent.mode,
+        agentId: parent.agentId,
       })
-      // 照的是工作流运行，造的是子对话：去掉运行的归属，不然按运行画、没有对话里那行「启动工作流」
       delete child.flowRun
       child.messages.splice(1, 0, {
         id: 'demo-child-tool',
@@ -399,7 +401,7 @@ await runRealShard(import.meta.filename, async (api) => {
             label: '',
             detail: '',
             input: JSON.stringify({ input: '给商品详情页加「到货提醒」' }),
-            output: '',
+            output: '工作流跑完了：到货提醒已经加上',
             ms: 1200,
           },
         ],
@@ -425,8 +427,8 @@ await runRealShard(import.meta.filename, async (api) => {
         .waitFor({ timeout: 10000 })
         .catch(() => errors.push('子对话：重新加载后右栏页签条上没有「到货提醒」页签'))
       await p
-        .locator('button[title="打开这次运行的对话"]')
-        .first()
+        .locator('[data-child-view]')
+        .getByRole('button', { name: /第 1 次运行/ })
         .waitFor({ timeout: 5000 })
         .catch(() => {})
     }
@@ -594,10 +596,22 @@ await runRealShard(import.meta.filename, async (api) => {
       await check(p, '子对话-对话进程-子树')
       await p.keyboard.press('Escape')
     }
-    const runTitle = p.locator('button[title="打开这次运行的对话"]')
-    if (!(await runTitle.count())) errors.push('子对话：工作流那几行没有「打开这次运行的对话」的入口')
-    // 点「启动工作流」这一行：面板内换成这次运行的视图，不是把内容铺在子对话里
-    await runTitle.first().click()
+    const runCard = p.locator('[data-child-view]').getByRole('button', { name: /第 1 次运行/ })
+    // 旧的「启动工作流」那一行是普通工具行：点标题打开看要求和输出的窗口，不再打开运行
+    {
+      const row = p.locator('[data-child-view]').getByRole('button', { name: '给商品详情页加「到货提醒」' }).first()
+      await row.click({ timeout: 5000 }).catch(() => errors.push('旧的启动工作流：子对话里没有这一行'))
+      const win = p.getByRole('dialog').filter({ hasText: '工作流跑完了：到货提醒已经加上' })
+      await win.waitFor({ timeout: 5000 }).catch(() => errors.push('旧的启动工作流：点开没有显示这次的输出'))
+      if (await p.getByRole('button', { name: '返回子对话' }).count())
+        errors.push('旧的启动工作流：不该再把子对话换成运行视图')
+      await check(p, '子对话-旧的启动工作流')
+      await p.keyboard.press('Escape')
+      await win.waitFor({ state: 'detached', timeout: 3000 }).catch(() => errors.push('旧的启动工作流：窗口关不掉'))
+    }
+    if (!(await runCard.count())) errors.push('子对话：没有这次运行的卡片')
+    // 点运行卡片：面板内换成这次运行的视图，不是把内容铺在子对话里
+    await runCard.click()
     await check(p, '子对话-运行视图', ['子对话：到货提醒', '第 1 次运行'])
     // 运行页能切到流程图（ADR 0044）：标题栏的「输出 / 流程图」切换，流程图页画这次运行的节点，再切回输出
     {
@@ -655,9 +669,9 @@ await runRealShard(import.meta.filename, async (api) => {
     await check(p, '子对话-返回', ['子对话：到货提醒'])
     if (await p.getByRole('button', { name: '返回子对话' }).count())
       errors.push('子对话运行视图：点了返回，运行的视图还在')
-    // 这一次运行的卡片也进同一个视图
-    await runTitle.last().click()
-    await check(p, '子对话-运行视图-卡片')
+    // 返回后还能再打开
+    await runCard.click()
+    await check(p, '子对话-运行视图-再打开', ['第 1 次运行'])
     // ✕：关掉子对话面板本身，回到父对话的文件面板
     await p.getByRole('button', { name: '关闭子对话面板' }).click()
     await p
@@ -885,8 +899,8 @@ await runRealShard(import.meta.filename, async (api) => {
   {
     const key = 'agent-panel-demo-v3'
     const saved = await p.evaluate((k) => localStorage.getItem(k), key)
-    // 用 patchDemoOnce 在重新加载、演示后端还没跑起来之前改：在当前页 evaluate 里改 localStorage 再 reload，
-    // 当前页的演示后端（父对话在跑的模拟执行）会在 reload 之前把内存里的旧数据写回去，改动被盖掉
+    // 用 patchDemoOnce 在重新加载、页面脚本还没跑起来之前改：在当前页 evaluate 里改 localStorage 再 reload，
+    // 当前页还在跑的请求可能在 reload 之前把旧数据写回去，改动被盖掉
     // （子对话还是「已收起」、没有诊断报告，这一段七条断言一起失败，见 docs/lessons/ui-check-demo-data.md）
     await patchDemoOnce(p, 'diagnosis-report', (db) => {
       const parent = db.tasks.find((x) => x.title.includes('购物车右上角'))
@@ -1373,7 +1387,7 @@ await runRealShard(import.meta.filename, async (api) => {
         .getByRole('button', { name: '确认', exact: true })
         .waitFor({ timeout: 5000 })
         .catch(() => errors.push('工作流栏：点「查看结果」没有打开审阅弹窗'))
-      // 演示里「方案」节点交了阶段报告（web/src/lib/demo/demo-stage-report.ts）：按报告分区画，第 2 版在等确认
+      // 演示里「方案」节点交了阶段报告（scripts/ui/seed/stage-reports.json）：按报告分区画，第 2 版在等确认
       await check(p, '工作流栏-查看结果', ['需要你决定', '这次要不要补单测', '第 2 版', '偏离原话', '和你的原话不一致'])
       await p.keyboard.press('Escape')
       // 流程图节点详情底部常驻的阶段报告入口（用户 2026-11-25 要求：确认后也能随时看每一版）

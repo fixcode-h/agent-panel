@@ -21,7 +21,16 @@ import { type ChildHold, childHoldText } from '../../shared/task.ts'
 import { t } from '../../shared/i18n.ts'
 import { DATA_DIR } from '../store.ts'
 import { gitRun } from './git.ts'
-import { gitRepo, hasBranch, statusUnknownText, worktreeStatus } from './worktree-status.ts'
+import { brokenGitLink, orphanHolds } from './worktree-orphan.ts'
+import {
+  detachedAt,
+  gitRepo,
+  hasBranch,
+  looseCommits,
+  looseText,
+  statusUnknownText,
+  worktreeStatus,
+} from './worktree-status.ts'
 import { log } from '../log.ts'
 import { aroundMerge } from '../turn/changes.ts'
 
@@ -828,6 +837,12 @@ async function wipe(dir: string): Promise<string> {
   return problems.join('；')
 }
 
+/** 这个目录或往上某一层里有没有 git 仓库。只看 .git 在不在、不问 git：它报错时分不清是仓库没了还是这次没读出来 */
+function hasRepo(dir: string): boolean {
+  const up = path.dirname(dir)
+  return existsSync(path.join(dir, '.git')) || (up !== dir && hasRepo(up))
+}
+
 /**
  * 删掉独立目录；force 时连分支一起删（丢弃），否则分支已经合并，用 -d 删。
  * 返回没删掉的原因（空字符串表示目录和分支都清干净了）。git 报错不一定真失败：
@@ -851,8 +866,9 @@ export async function removeWorktree(repo: string, wt: TaskWorktree, force: bool
         problems.push(`删分支 ${wt.branch}：${(b.stderr || b.stdout).trim().split('\n').slice(-2).join(' ')}`)
     }
   } catch (e) {
-    // 查不出分支还在不在：不能当成删干净了
-    problems.push(`删分支 ${wt.branch}：${(e as Error).message}`)
+    // 查不出分支还在不在：不能当成删干净了。项目里已经没有 git 仓库的例外：没有地方放这个分支，
+    // 照报的话用户手动删光了也过不去，这个独立分支永远删不掉
+    if (hasRepo(repo)) problems.push(`删分支 ${wt.branch}：${(e as Error).message}`)
   }
   return problems.join('；')
 }
@@ -874,7 +890,7 @@ export async function releaseWorktree(repo: string, wt: TaskWorktree, holds: Chi
     log.warn('worktree', '查不出独立分支合没合回，先不回收', { dir: wt.path, branch: wt.branch, error })
     return statusUnknownText(error)
   }
-  if (!st.merged) return childHoldText(['unmerged'])
+  if (!st.merged) return st.loose ? looseText(wt, st.loose) : childHoldText(['unmerged'])
   const problems = await removeWorktree(repo, wt, true)
   if (!problems) return ''
   // 不抛错：调用方（server/tasks/index.ts 的 completeChild）把抛错当成「回收完了」吞掉，失败会被藏起来。
@@ -964,24 +980,6 @@ async function commonGitDir(dir: string): Promise<string> {
   const out =
     (abs.code === 0 ? abs.stdout : '').trim() || (await git(dir, 'rev-parse', '--git-common-dir')).stdout.trim()
   return out ? path.resolve(dir, out) : ''
-}
-
-/**
- * 独立目录的 .git 是不是确实断了：返回残留原因，没断（或判断不了）返回空串。
- * 只认两种：.git 文件里的 gitdir 指向的目录已经不在了；.git 根本不是 gitdir 链接也不是目录
- */
-async function brokenGitLink(dir: string): Promise<string> {
-  const dotGit = path.join(dir, '.git')
-  const st = await lstat(dotGit).catch(() => null)
-  if (!st) return ''
-  if (st.isDirectory()) return ''
-  const text = await readFile(dotGit, 'utf8').catch(() => null)
-  if (text === null) return ''
-  const m = /^gitdir:\s*(.+)$/m.exec(text)
-  if (!m) return '.git 不是有效的 worktree 链接（测试或手动残留）'
-  const target = path.resolve(dir, m[1].trim())
-  const alive = await lstat(target).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : 'unknown'))
-  return alive === null ? '.git 指向的注册目录已经不在了（主仓库挪走或注册被清）' : ''
 }
 
 /** git 登记的工作区：路径 → 分支名（分离 HEAD 时为空）；读不出来时返回 null */
@@ -1100,6 +1098,13 @@ export async function sweepWorktrees(opts: SweepOptions = {}): Promise<SweepResu
         result.kept.push({ dir, taskId, why: info === 'unreadable' ? '读不到任务记录，按在用处理' : '任务还在执行' })
         return
       }
+      // 断链只说明 git 在这个目录里用不了，不说明里面没有东西（主仓库挪走时常常正有没提交的改动）
+      const holds = await orphanHolds(dir, info)
+      if (holds) {
+        log.warn('worktree', '独立目录的 .git 断了，里面还有东西，不清扫', { dir, link: why, why: holds })
+        result.kept.push({ dir, taskId, why: holds })
+        return
+      }
       await drop({ taskId, dir, branch: '', kind: 'orphan', reason: why }, '')
       return
     }
@@ -1155,7 +1160,8 @@ export async function sweepWorktrees(opts: SweepOptions = {}): Promise<SweepResu
       result.kept.push({ dir, taskId, why: '任务还在执行' })
       return
     }
-    const branch = registry.get(key) || named
+    // 停在分离 HEAD 时登记里没有分支名：按任务记录里的分支查，它上面没合回的提交也要算
+    const branch = registry.get(key) || named || info?.branch || ''
     const st = await facts(owner, dir, branch, info?.baseBranch ?? '')
     if (typeof st === 'string') {
       result.kept.push({ dir, taskId, why: `读不出 git 状态，按在用处理（${st}）` })
@@ -1214,9 +1220,24 @@ export async function currentBranch(dir: string) {
   return b === 'HEAD' ? '' : b
 }
 
-/** 独立目录里还没提交的改动提交到任务分支；没有改动返回 false */
+/**
+ * 独立目录里还没提交的改动提交到任务分支；没有改动返回 false。
+ * 目录停在分离 HEAD、上面还有没进分支的东西时抛错：照样提交的话会落在分离的 HEAD 上，
+ * 接着合并的是分支，报了「已合并」却漏掉这些改动，回收目录时一起丢掉
+ */
 export async function commitWorktree(wt: TaskWorktree, message: string) {
   if (!existsSync(wt.path)) return false
+  const detached = await detachedAt(wt.path)
+  if (detached) {
+    // 只看不动：变基做到一半时先 add -A 会把还没解决的冲突标成已解决，接着做完就把冲突标记提交进去了；
+    // 留在暂存区里也会挡住提示里让做的 git merge
+    const st = await git(wt.path, '--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal')
+    if (st.code !== 0) throw fail(st, t('提交改动失败'))
+    const known: string[] = []
+    for (const b of [wt.branch, wt.baseBranch]) if (b && (await hasBranch(wt.path, b))) known.push(`refs/heads/${b}`)
+    if (st.stdout.trim() || (await looseCommits(wt.path, detached, known))) throw new Error(looseText(wt, detached))
+    return false
+  }
   // add 失败（index.lock、权限、非法路径）时暂存区是空的，后面会被当成「没有改动」，合并却报成功
   const add = await git(wt.path, 'add', '-A')
   if (add.code !== 0) throw fail(add, t('暂存改动失败'))

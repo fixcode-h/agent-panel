@@ -1,5 +1,6 @@
 import { vcsExec, vcsWhy } from './vcs/run.ts'
 import { isInside } from '../shared/doc-root.ts'
+import { p4Pattern } from './vcs/p4-path.ts'
 
 /**
  * P4 按文件类型分 changelist：C++、表格、Lua、其他各放一个 pending。
@@ -31,13 +32,14 @@ export function p4Bucket(file: string): P4Bucket {
 export type P4Run = (args: string[], stdin?: string) => Promise<{ ok: boolean; out: string; err: string }>
 
 /**
- * 在项目目录里跑 p4：走版本管理服务的统一入口（server/vcs/run.ts，设 PWD、限流、计数）
+ * 在项目目录里跑 p4：走版本管理服务的统一入口（server/vcs/run.ts，设 PWD、限流、计数）。
+ * 顺带跑的（存盘、改文件前后的自动签出）带 auto（工作区根）：服务器刚超时过就不再等
  */
-export function p4Runner(cwd: string): P4Run {
+export function p4Runner(cwd: string, o: { auto?: string } = {}): P4Run {
   return async (args, stdin) => {
-    const r = await vcsExec('p4', args, cwd, { stdin })
+    const r = await vcsExec('p4', args, cwd, { ...o, stdin })
     const out = r.stdout.toString('utf8').replace(/\r\n/g, '\n').replace(/\n$/, '')
-    const err = r.spawnError || r.timedOut ? vcsWhy('p4', args, r) : r.stderr.trim()
+    const err = r.spawnError || r.timedOut || r.stalled ? vcsWhy('p4', args, r) : r.stderr.trim()
     return { ok: r.ok, out, err }
   }
 }
@@ -127,7 +129,7 @@ export async function splitChangelists(
   const from = (input.from ?? '').trim() || 'default'
   if (from !== 'default' && !/^\d+$/.test(from))
     return { ok: false, info: `from 写 default 或 pending changelist 的编号，不是「${from}」` }
-  const files = (input.files ?? []).map((f) => f.trim()).filter(Boolean)
+  const files = (input.files ?? []).map((f) => p4Pattern(f.trim())).filter(Boolean)
   const opened = await run(['-ztag', 'opened', '-c', from, ...files])
   // 没有打开的文件时 p4 把「file(s) not opened」写在 stderr、退出码不一定是 0
   const all = parseZtag(opened.out).filter((r) => r.depotFile)

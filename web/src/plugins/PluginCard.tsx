@@ -21,39 +21,16 @@ import { IconButton } from '@/components/ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/menu'
 import { Switch } from '@/components/ui/switch'
 import { pluginApi, type InstallPreview, type KeptItem, type RemovalPreview } from './api'
-import { UpgradeButton, useBulkError, useMarketEntry } from './PluginUpdates'
+import { UpgradeButton, useBulkError, useMarketEntry, useUpgrade } from './PluginUpdates'
 import { PluginContributions } from './PluginContributions'
 import { pluginIcon } from './icon'
 import { pluginParamsId } from './PluginParamsNav'
 import { loadPlugins, usePlugins, type PluginRow } from './registry'
+import { KeptList, loadRemoval, RemovalSummary, RemovePluginDialog } from './RemovePluginDialog'
+import { sourceLabel } from './source-label'
 import { openWrap } from './wrap-state'
 
 export { pluginIcon }
-
-/** 来源的一行说明：GitHub 仓库、上传的文件、本机目录 */
-export function sourceLabel(row: Pick<PluginRow, 'source' | 'manifest'>) {
-  const s = row.source
-  // 包装插件：上游仓库固定在哪个提交（ADR 0068）
-  const w = row.manifest.wrap
-  if (w) return `${w.repo}@${w.commit.slice(0, 7)}`
-  if (s.kind === 'github') return `GitHub · ${s.ref}${s.tag && s.tag !== 'HEAD' ? ` @ ${s.tag}` : ''}`
-  if (s.kind === 'zip') return t('压缩包 · {name}', { name: s.ref })
-  return t('本机目录 · {dir}', { dir: s.ref })
-}
-
-/** 关掉、删除后留下的副本（改过的、还在用的） */
-function KeptList({ kept }: { kept: KeptItem[] }) {
-  if (!kept.length) return null
-  return (
-    <ul className="mt-1 flex flex-col gap-0.5 text-xs text-subtle">
-      {kept.map((k) => (
-        <li key={k.id}>
-          {k.kind === 'workflow' ? t('工作流') : t('角色')}「{k.name}」：{k.why}
-        </li>
-      ))}
-    </ul>
-  )
-}
 
 export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p: InstallPreview) => void }) {
   const { webErrors } = usePlugins()
@@ -66,7 +43,8 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
   const Icon = pluginIcon(m.icon)
   const error = row.error || webErrors.get(m.id) || ''
   const entry = useMarketEntry(row)
-  const bulkError = useBulkError(row)
+  const upgrade = useUpgrade(row)
+  const bulkError = useBulkError(m.id)
   const homepage =
     entry?.homepage || m.homepage || (row.source.kind === 'github' ? `https://github.com/${row.source.ref}` : '')
   // 重新安装：市场里的按插件 id 装市场当前版本；单个插件的仓库按装时的分支和子目录；本机目录重新链接；压缩包没有来源可重装
@@ -90,13 +68,10 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
     }
   }
 
-  const ask = (what: 'off' | 'delete') => {
+  const askOff = () => {
     setPreview(undefined)
-    setAsking(what)
-    void pluginApi
-      .removal(m.id)
-      .then(setPreview)
-      .catch(() => setPreview({ workflows: [], agents: [], kept: [] }))
+    setAsking('off')
+    void loadRemoval(m.id).then(setPreview)
   }
   const toggle = async (on: boolean) => {
     setBusy(true)
@@ -109,19 +84,6 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
       toast.error((e as Error).message)
     } finally {
       setBusy(false)
-    }
-  }
-  const remove = async () => {
-    try {
-      const r = await pluginApi.remove(m.id)
-      await loadPlugins()
-      toast.success(
-        r.kept.length
-          ? t('已删除插件 {name}，保留了 {n} 个改过或在用的副本', { name: m.name, n: r.kept.length })
-          : t('已删除插件 {name}', { name: m.name }),
-      )
-    } catch (e) {
-      toast.error((e as Error).message)
     }
   }
   // 退回上一版（升级后有问题时）：服务端换回旧包、重启插件，这里重读列表
@@ -138,25 +100,6 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
       setBusy(false)
     }
   }
-  const removalText = (p?: RemovalPreview) =>
-    !p ? (
-      <span className="text-subtle">{t('正在统计会清掉的内容…')}</span>
-    ) : (
-      <div className="flex flex-col gap-1">
-        {p.workflows.length + p.agents.length ? (
-          <span>
-            {t('会删掉没改过、没人用的副本（先备份）：{list}', {
-              list: [...p.workflows, ...p.agents].join(t('、')),
-            })}
-          </span>
-        ) : (
-          <span>{t('本机没有要清掉的角色和工作流副本。')}</span>
-        )}
-        {!!p.kept.length && <span>{t('下面这些会保留：')}</span>}
-        <KeptList kept={p.kept} />
-      </div>
-    )
-
   return (
     <Card padding="md" className="flex flex-col gap-2" data-plugin-card={m.id}>
       <div className="flex items-start gap-3">
@@ -180,8 +123,8 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
             )}
             {row.hasCode && <Badge tone="warning">{t('含代码')}</Badge>}
           </div>
-          <p className="truncate text-xs text-subtle" title={sourceLabel(row)}>
-            {sourceLabel(row)}
+          <p className="truncate text-xs text-subtle" title={sourceLabel(row.source, m.wrap)}>
+            {sourceLabel(row.source, m.wrap)}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -190,7 +133,7 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
             checked={row.enabled}
             disabled={busy}
             aria-label={row.enabled ? t('关掉插件 {name}', { name: m.name }) : t('打开插件 {name}', { name: m.name })}
-            onCheckedChange={(on) => (on ? void toggle(true) : ask('off'))}
+            onCheckedChange={(on) => (on ? void toggle(true) : askOff())}
           />
         </div>
       </div>
@@ -216,7 +159,7 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
         </div>
       )}
       <div className="mt-auto flex items-center gap-1 pt-1">
-        <UpgradeButton row={row} onPreview={onPreview} />
+        <UpgradeButton id={m.id} version={m.version} upgrade={upgrade} onPreview={onPreview} />
         {/* 参数和运行状态在设置 →「插件参数」里按插件分页配置，卡片上只留入口 */}
         {row.enabled && (
           <Button size="sm" variant="ghost" onClick={() => openSettings(pluginParamsId(m.id))}>
@@ -259,7 +202,7 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
               </MenuItem>
             )}
             {(row.rollback || m.wrap || (reinstallFrom && onPreview) || homepage) && <MenuSeparator />}
-            <MenuItem danger onSelect={() => ask('delete')}>
+            <MenuItem danger onSelect={() => setAsking('delete')}>
               <Trash2 className="h-3.5 w-3.5" />
               {t('删除插件')}
             </MenuItem>
@@ -278,7 +221,7 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
                 '会停掉它的后台和工具，对话里不再挂它的工具，它带的钩子、测试步骤和「/」命令一起撤掉，它装的没改过的技能也一起删掉。',
               )}
             </span>
-            {removalText(preview)}
+            <RemovalSummary preview={preview} />
           </div>
         }
         onConfirm={async () => {
@@ -300,24 +243,12 @@ export function PluginCard({ row, onPreview }: { row: PluginRow; onPreview?: (p:
           await rollback()
         }}
       />
-      <ConfirmDialog
+      <RemovePluginDialog
+        id={m.id}
+        name={m.name}
+        source={row.source}
         open={asking === 'delete'}
-        onOpenChange={(o) => !o && setAsking(undefined)}
-        title={t('删除插件「{name}」？', { name: m.name })}
-        description={
-          <div className="flex flex-col gap-2">
-            <span>
-              {t(
-                '插件目录、插件自己的数据和它的参数都会删掉，以后可以从插件市场或压缩包重新安装。面板的其他功能不受影响。',
-              )}
-            </span>
-            {removalText(preview)}
-          </div>
-        }
-        onConfirm={async () => {
-          setAsking(undefined)
-          await remove()
-        }}
+        onClose={() => setAsking(undefined)}
       />
     </Card>
   )

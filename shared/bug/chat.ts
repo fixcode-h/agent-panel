@@ -125,7 +125,7 @@ export function chatOf(
   return { said, confirm: want.confirm }
 }
 
-/** 等用户确认的上一份，用户在对话里说过话、它要按对话更新时可以顶掉（diagnosisProblem 的「不要重复交」放行） */
+/** 等用户确认的上一份，用户在对话里说过话、它要按对话更新时可以顶掉（report-check.ts 的「不要重复交」放行） */
 export const chatReplaces = (prev: Diagnosis | undefined, chat: ChatPick | undefined) =>
   !!chat && prev?.status === 'pending'
 
@@ -160,8 +160,8 @@ const quoteLines = (said: ChatQuote[]) =>
 
 /** 「按对话更新」怎么交：提示词、拦截说法、用户点按钮交过去的话共用 */
 const HOW = `按现在的实际情况交新的一版 submit_diagnosis，带上 fromChat（面板会附上用户的原话，你不用抄）：
-- 方案换了（用户在对话里改了修法、范围）：交 phase: plan，照常写全候选比较、选定和理由、要改的文件、影响面和验证。
-- 已经照新的做法改完了：先交 phase: plan，再交 phase: fix（changes 写每个改了的文件改了什么、为什么），面板取实际 diff。
+- 方案换了（用户在对话里改了修法、范围）：先用 update_bug_case 把候选比较、选定和理由、要改的文件、影响面和验证照常记全，再交 phase: plan。
+- 已经照新的做法改完了：先交 phase: plan，再用 update_bug_case 把 changes 记成每个改了的文件改了什么、为什么，交 phase: fix，面板取实际 diff。
 - 用户在对话里明确让你照这个改、或者说了已经修好了：fromChat 写 { confirm: true }，面板记为用户确认，交完不用结束这一轮，接着往下做；用户还没定的不带 confirm，交完结束这一轮等用户在报告上确认。`
 
 /**

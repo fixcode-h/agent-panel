@@ -46,7 +46,7 @@ import { capture, childEnv, runProcess, withFakeTty } from './exec/process.ts'
 import { invalidateClis } from './detect.ts'
 import { invalidateModels, pickPiBuiltin, piBuiltinModels } from './models.ts'
 import { log } from './log.ts'
-import { getSettings, saveSettings } from './settings.ts'
+import { getSettings, updateSettings } from './settings.ts'
 import { detectApis } from './cli/api-detect.ts'
 import { mergedModelCatalog } from './cli/model-catalog-store.ts'
 import { parseToml } from './mcp-store.ts'
@@ -254,10 +254,10 @@ async function loadSlots(cli: string, idx: Index) {
 async function setAccountMode(cli: string) {
   const s = await getSettings()
   if (s.clis[cli]?.authMode === 'account') return
-  await saveSettings({
-    ...s,
-    clis: { ...s.clis, [cli]: CliSettings.parse({ ...(s.clis[cli] ?? {}), authMode: 'account' }) },
-  })
+  await updateSettings((cur) => ({
+    ...cur,
+    clis: { ...cur.clis, [cli]: CliSettings.parse({ ...(cur.clis[cli] ?? {}), authMode: 'account' }) },
+  }))
 }
 
 async function envOf(cli: string) {

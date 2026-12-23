@@ -3,6 +3,7 @@ import * as React from 'react'
 import * as ReactDOM from 'react-dom'
 import * as jsxRuntime from 'react/jsx-runtime'
 import { extendDict, getLang } from '@shared/i18n'
+import type { BrokenPlugin } from '@shared/plugins/broken'
 import { setEnabledPlugins, setInstalledPlugins, setPluginActions } from '@shared/plugins/index'
 import { taskPlugin } from '@shared/task'
 import type { Task } from '@shared/schema'
@@ -35,7 +36,8 @@ export type { PluginRow }
 
 interface State {
   rows: PluginRow[]
-  broken: { id: string; error: string }[]
+  /** 装着但没加载起来的，带怎么恢复（shared/plugins/broken.ts） */
+  broken: BrokenPlugin[]
   market: string
   web: Map<string, WebPlugin>
   /** 网页入口加载出错 */
@@ -125,7 +127,7 @@ export async function loadPlugins() {
     }
   }
   emit({ rows: r.plugins, broken: r.broken, market: r.market, web, webErrors, loaded: true })
-  pruneUpdates(r.plugins)
+  pruneUpdates(r.plugins, r.broken)
 }
 
 /** 开着的插件登记的整页（图标栏里的格子）：带上插件 id，地址 #/plugin/<插件>/<页面> */

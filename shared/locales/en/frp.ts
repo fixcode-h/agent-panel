@@ -224,12 +224,17 @@ export const EN_FRP: Record<string, string> = {
   登录账号要设密码: 'The login account needs a password',
   '空密码的账号 Windows 默认不许远程登录；用这台电脑的 Windows 账号和密码连':
     "By default Windows doesn't allow remote login for accounts without a password; connect with this computer's Windows account and password",
+  '把 frps 部署到服务器': 'Deploy frps to the server',
+  '同步 frps 参数': 'Sync frps settings',
+  '下载 frp 程序包': 'Download the frp package',
   '上一个部署 / 同步还没做完': "The previous deploy or sync hasn't finished",
   'frpc（本机）': 'frpc (this computer)',
   'frps（服务器）': 'frps (server)',
   配置格式不对: 'Invalid configuration',
   '面板密钥丢了（本机加密区里没有）：输入一次服务器密码重新部署，会重新装一把密钥':
     "The panel key is missing from this computer's encrypted store: enter the server password and redeploy to install a new key",
+  '本机存着的面板密钥是坏的，登不上服务器（旧版生成密钥时偶尔会写坏，现在生成后会核对）：输入一次服务器密码重新部署，会换一把新的':
+    "The panel key stored on this computer is damaged and can't log in to the server (older versions sometimes wrote a bad key; new ones are checked after they are made): enter the server password once and redeploy to replace it",
   '要登录服务器，请输入密码': 'Enter the password to log in to the server',
   '服务器的指纹变了（记下的是 {expected}，这次是 {got}）：服务器重装过系统，或者有人冒充这台服务器。确认是自己重装的，点「信任新指纹」再试。':
     'The server\'s fingerprint changed (recorded {expected}, got {got}): the server was reinstalled, or someone is impersonating it. If you reinstalled it yourself, click "Trust new fingerprint" and try again.',

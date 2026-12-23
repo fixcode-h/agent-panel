@@ -44,7 +44,8 @@ export function BackgroundStatus({
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
         )}
         <span className={cn('min-w-0 flex-1 truncate', error && 'text-danger')}>{label}</span>
-        {detail && <span className="shrink-0 font-mono text-caption text-subtle">{detail}</span>}
+        {/* 限宽：步骤名（「装成系统服务、写配置……」）比侧栏还宽，不限的话标题被挤得一个字不剩 */}
+        {detail && <span className="max-w-[45%] shrink-0 truncate font-mono text-caption text-subtle">{detail}</span>}
       </span>
       {!error && (
         <Progress

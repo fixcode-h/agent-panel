@@ -38,7 +38,8 @@ const base = `agent-panel-${started.getFullYear()}${pad(started.getMonth() + 1)}
 let part = 1 // 模块状态：会话，跟着进程或连接一起没
 let size = 0
 let file = '' // 模块状态：会话，跟着进程或连接一起没
-let broken = false // 模块状态：会话，跟着进程或连接一起没
+/** 写失败之后歇到什么时候再试 */
+let retryAt = 0 // 模块状态：会话，跟着进程或连接一起没
 
 /** 当前写的日志文件；还没写过时为空 */
 export const logFile = () => file
@@ -91,7 +92,7 @@ function open() {
 }
 
 function write(line: string) {
-  if (broken) return
+  if (Date.now() < retryAt) return
   try {
     if (!file) open()
     else if (size > MAX_FILE) {
@@ -101,8 +102,9 @@ function write(line: string) {
     appendFileSync(file, line)
     size += Buffer.byteLength(line)
   } catch {
-    // 日志写不进去（磁盘满、没权限）不能影响程序本身，之后也不再试
-    broken = true
+    // 日志写不进去（磁盘满、没权限）不能影响程序本身。面板不因此退出，一开就是好几天：
+    // 歇一分钟再试，不然磁盘腾出来之后也一直没有日志
+    retryAt = Date.now() + 60_000
   }
 }
 
@@ -143,15 +145,9 @@ export const log = {
   error: (scope: string, msg: string, data?: unknown) => emit('ERROR', scope, msg, data),
 }
 
-/** 对方已经关闭的管道 / 连接上的写入失败：只影响这一条流，不该让整个服务退出 */
-export function isBrokenWrite(e: unknown) {
-  const x = e as NodeJS.ErrnoException | undefined
-  return x?.syscall === 'write' && ['EOF', 'EPIPE', 'ECONNRESET'].includes(x.code ?? '')
-}
-
 /**
- * 服务端启动时调用一次：console 的输出也抄一份进日志（照常打印到终端），
- * 没接住的异常和 Promise 拒绝都记下来。
+ * 服务端启动时调用一次：console 的输出也抄一份进日志（照常打印到终端），退出时记退出码。
+ * 没接住的异常见 runtime/crash-guard.ts
  */
 export function installLogging() {
   const wrap = (level: Level, orig: (...a: unknown[]) => void) =>
@@ -166,19 +162,5 @@ export function installLogging() {
   console.warn = wrap('WARN', console.warn)
   console.error = wrap('ERROR', console.error)
 
-  process.on('uncaughtException', (e) => {
-    // 往已经退出的子进程的输入（或断开的管道、套接字）写东西没挂 error 处理时，错误会冒到这里。
-    // 对方已经没了，这次写本来就没意义，流自己也销毁了：记下来接着跑，不让一处疏漏把整个面板带崩
-    // （Windows 上管道断开报 write EOF，其他系统是 EPIPE）
-    if (isBrokenWrite(e)) {
-      emit('ERROR', 'process', '往已经关闭的管道或连接写入失败（已忽略，服务继续运行）', e)
-      return
-    }
-    emit('ERROR', 'process', '未处理的异常，程序退出', e)
-    process.stderr.write(`${e.stack ?? e}\n`)
-    process.exit(1)
-  })
-  // 漏掉的 Promise 拒绝只记下来，不让整个服务因为一处疏漏退出
-  process.on('unhandledRejection', (e) => emit('ERROR', 'process', '未处理的 Promise 拒绝', e))
   process.on('exit', (code) => emit('INFO', 'process', `进程退出，退出码 ${code}`))
 }

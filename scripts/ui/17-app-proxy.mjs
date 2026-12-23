@@ -51,6 +51,19 @@ await runRealShard(
     await settle(p)
     await check(p, '程序走代理-第一次', ['装接管组件', '会弹一次管理员确认', '只有选进来的程序走代理'])
     await button('安装').click()
+    // 下载时能取消；取消后再试一次，到了装驱动这一步就停不下来，写明原因、不给取消
+    const setup = p.locator('[data-app-proxy-job]')
+    await setup.locator('[data-tool-steps-cancel]').click()
+    await setup.getByText('已取消').waitFor({ timeout: 5000 })
+    if ((await overview()).capture.state !== 'missing') errors.push('程序走代理：取消安装后组件还是装上了')
+    await button('再试一次').click()
+    await setup.locator('[data-step="driver"][data-state="run"]').waitFor({ timeout: 10000 })
+    await check(p, '程序走代理-装驱动停不下来', ['中途停不下来'])
+    if (await setup.locator('[data-tool-steps-cancel]').count()) errors.push('程序走代理：正在装驱动还给取消')
+    await p.getByRole('button', { name: /安装接管组件/ }).click()
+    await dialog().getByText('中途停不下来').waitFor()
+    if (await button('取消', dialog()).count()) errors.push('后台任务：正在装驱动还给取消')
+    await p.keyboard.press('Escape')
     await p.locator('[data-app-proxy-step="2-now"]').waitFor({ timeout: 20000 })
 
     await p.getByRole('textbox', { name: '订阅地址' }).fill('https://127.0.0.1:1/none')
@@ -253,6 +266,8 @@ await runRealShard(
       AGENT_PANEL_MIHOMO: await testKernel(),
       AGENT_PANEL_APP_CAPTURE: 'fake',
       AGENT_PANEL_FAKE_APPS: fakeApps().file,
+      // 每步慢一点，赶得上点取消、看得到停不下来的那一步
+      AGENT_PANEL_APP_CAPTURE_STEP_MS: '3000',
     },
   },
 )

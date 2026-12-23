@@ -67,6 +67,11 @@ try {
     assert.ok(!JSON.stringify(o).includes('token=lab'), '订阅地址漏到页面了')
   })
   const sub = (await overview()).config.proxies[0].id
+  await step('只测一个节点：好的有延迟，内核里能按名字找到它', async () => {
+    await A.checkNow(sub, NODES[1])
+    const node = (await overview()).nodes[sub].find((n) => n.name === NODES[1])
+    assert.ok(node.ms > 0, JSON.stringify(node))
+  })
   const files = ['a.exe', 'b.exe'].map((f) => path.join(data, f))
   for (const f of files) writeFileSync(f, '')
   await step('加两个程序：走订阅节点出去', async () => {

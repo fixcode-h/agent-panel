@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { BugCase } from '../../shared/bug/diagnosis-schema.ts'
 import type { Orchestra } from '../../shared/engine/host.ts'
 import { PANEL_TOOL_NAMES } from '../../shared/panel-tools.ts'
 import { AUDIENCE_REPS } from '../mcp-catalog/audiences.ts'
+import { panelToolCosts } from '../mcp-catalog/panel.ts'
 import { callOrchTool, findTool, orchTools, PANEL_TOOLS, toolHint, waitsLong } from './registry.ts'
 
 const ok = () => ({ ok: true, info: '' })
@@ -86,6 +88,28 @@ test('MCP 工具规范：面板工具的名字、个数不超规范（ADR 0067�
       assert.match(d.name, /^[a-z][a-z0-9_]{2,29}$/, `${d.name}：工具名用小写下划线，不超过 30 个字符`)
     }
   }
+})
+
+// 两个工具的参数表原来各带一整份档案字段：37 个一字不差，每次请求多占约 5600 token（2026-12-23）
+test('Bug 档案字段只在 update_bug_case 里声明：submit_diagnosis 只留档案里没有的几项，档案里能写的都有地方写', () => {
+  const props = (name: string) => {
+    const def = findTool(name)!.def!(ALL) as { inputSchema: { properties: object; additionalProperties?: boolean } }
+    assert.notEqual(def.inputSchema.additionalProperties, false, '旧会话直接带着档案字段调的照收')
+    return Object.keys(def.inputSchema.properties)
+  }
+  assert.deepEqual(props('submit_diagnosis'), ['phase', 'whatChanged', 'fromChat', 'answers'])
+  // 面板自己记的不给 Agent 写
+  const panel = ['rejects', 'noted', 'updatedAt', 'relapseOf', 'relapses']
+  const writable = Object.keys(BugCase.shape).filter((k) => !panel.includes(k))
+  assert.deepEqual(props('update_bug_case').sort(), writable.sort())
+  // scripts/prompt-budget.mjs 打印的数从这里来
+  const child = panelToolCosts().find((x) => x.kind === 'child')!
+  const cost = (name: string) => child.tools.find((x) => x.name === name)!.tokens
+  assert.ok(cost('submit_diagnosis') < cost('update_bug_case') / 4)
+  assert.equal(
+    child.tokens,
+    child.tools.reduce((n, x) => n + x.tokens, 0),
+  )
 })
 
 test('自建工具各自列成 tool_<id>：跟在面板工具后面，按名字执行时走 custom_tool 的运行，等待照 custom_tool', async () => {

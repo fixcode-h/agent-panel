@@ -154,6 +154,9 @@ export const EN_APP: Record<string, string> = {
     'This project was changed elsewhere. It has been refreshed — click "Confirm" again to save.',
   '项目在别处被修改过，请刷新页面后再保存': 'This project was changed elsewhere. Refresh the page, then save again.',
   '项目设置 · {name}': 'Project settings · {name}',
+  // 界面语言在别的标签页改了（web/src/lib/data-load/language.ts）
+  '界面语言改了，重新加载后这个页面换成新的语言':
+    'The interface language was changed. Reload this page to switch to it.',
   'Cherry-pick 目标': 'Cherry-pick targets',
   目标项目路径: 'Target project paths',
   'P4 项目：填要 cherry-pick 过去的分支在本机的项目目录（目标工作区里的同一个项目），可以加多个。让 Agent 搬时说搬到哪几个，没说就按顺序搬到全部。':
