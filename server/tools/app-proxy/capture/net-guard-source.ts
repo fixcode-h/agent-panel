@@ -1,7 +1,7 @@
 /**
  * 兜底服务的源码（C# 5，核对网卡的一段在 net-guard-check-source.ts）：安装时在用户电脑上用系统自带的 csc 编译，不随面板带编译好的程序。
  * 放成字符串是因为服务端打成单个文件，带不了旁边的资源。改了它要把 NET_GUARD_VERSION 加 1，
- * 面板据此提示重新安装；真机行为由 .github/workflows/app-proxy-windows.yml 在 Windows 上跑。
+ * 面板据此提示重新安装（net-guard-source.test.ts 钉着每个版本的源码哈希，忘了加会失败）；真机行为由 .github/workflows/app-proxy-windows.yml 在 Windows 上跑。
  */
 import { NET_GUARD_CHECK_CS } from './net-guard-check-source.ts'
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { skipRule } from '../../shared/file-index/rules.ts'
@@ -19,6 +19,26 @@ test('核对一棵子树只取这棵（按层、取够就停），不把全部�
     t.setDir('B', 0, [], [])
     const r = await verifyTree(t, root, rule, { under: 'A', limit: 1 })
     assert.equal(r.checked, 1, '只核对 A 自己这一层')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('盘上是半份（写盘写到一半时读进来的新目录没写上）：父目录的修改时间对得上也能补齐', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'fi-walk-'))
+  try {
+    mkdirSync(path.join(root, 'New', 'Sub'), { recursive: true })
+    writeFileSync(path.join(root, 'New', 'Sub', 'x.txt'), '')
+    const half = () => {
+      const t = new NameTable()
+      t.setDir('', statSync(root).mtimeMs, [], ['New'])
+      return t
+    }
+    const t = half()
+    assert.deepEqual((await verifyTree(t, root, rule)).added, ['New/Sub/x.txt'])
+    assert.equal(t.has('New/Sub/x.txt'), 'file')
+    // 只取一层的要马上回答，不等整棵子树读完
+    assert.deepEqual((await verifyTree(half(), root, rule, { limit: 1 })).added, [])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

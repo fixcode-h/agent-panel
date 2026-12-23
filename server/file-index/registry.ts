@@ -176,7 +176,7 @@ function release(projectId: string) {
     if (!u) continue
     u.users.delete(projectId)
     if (!u.users.size) {
-      u.unit.close()
+      void u.unit.close()
       units.delete(k)
     }
   }
@@ -262,12 +262,13 @@ export async function dropUnit(key: string) {
   }
 }
 
-/** 全部停掉（清理全部索引时） */
-export function closeAll() {
+/** 全部停掉（清理全部索引时）：盘上的马上要删，没写的改动不再写，正在写的等它收尾，不然删完又被写回来 */
+export async function closeAll() {
   outerCache.clear()
-  for (const u of units.values()) u.unit.close()
+  const idle = [...units.values()].map((u) => u.unit.close(true))
   units.clear()
   projects.clear()
+  await Promise.all(idle)
 }
 
 /** 面板自己写了文件（文件面板、Agent 的改文件工具、插件）：所有覆盖这些路径的索引马上重读所在目录 */
@@ -319,6 +320,11 @@ export class ProjectIndex {
 
   get building() {
     return this.units.some((u) => u.state === 'building')
+  }
+
+  /** 手里这份已经停了（等的时候项目设置改了、索引被清掉）：还没建好的不会再好，要重新 projectIndex 取 */
+  get closed() {
+    return this.units.some((u) => u.closed)
   }
 
   /** 多久以前核对过（最旧的那个根） */

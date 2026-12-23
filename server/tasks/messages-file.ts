@@ -78,7 +78,8 @@ export function messagesToJsonl(msgs: TaskMessage[]): string {
 
 export type ReadMessagesResult =
   | { state: 'missing' }
-  | ({ state: 'ok'; bytes: number; legacy: boolean } & ParsedMessages)
+  /** mtimeMs：读之前文件的修改时间（旧格式没有） */
+  | ({ state: 'ok'; bytes: number; legacy: boolean; mtimeMs?: number } & ParsedMessages)
   /** 文件在、但一条消息都读不出来（全 0 的空洞文件、内容根本不是对话） */
   | { state: 'broken'; bytes: number; legacy: boolean; reason: string }
 
@@ -87,6 +88,8 @@ export type ReadMessagesResult =
  * 读不出来的错误（权限、文件被占用）照样抛给调用方。
  */
 export async function readMessagesFile(base: string): Promise<ReadMessagesResult> {
+  // 修改时间在读之前取：读的时候正好有人在写，记下的就是旧的，之后和盘上对不上、整份重写，不会反过来把没读到的当成读过
+  const mtimeMs = (await stat(base + MSG_JSONL).catch(() => null))?.mtimeMs
   const jsonl = await readFile(base + MSG_JSONL).catch((e: NodeJS.ErrnoException) => {
     if (e?.code === 'ENOENT') return null
     throw e
@@ -98,7 +101,7 @@ export async function readMessagesFile(base: string): Promise<ReadMessagesResult
       return { state: 'broken', bytes: jsonl.length, legacy: false, reason: '对话文件里一条消息都读不出来' }
     // 中间有坏行（不只是最后那半行）：先把原文件复制一份留档再说，之后的整份重写会把坏行丢掉
     if (parsed.bad && !parsed.badOnlyTail) await keepBadCopy(base + MSG_JSONL, parsed.bad)
-    return { state: 'ok', bytes: jsonl.length, legacy: false, ...parsed }
+    return { state: 'ok', bytes: jsonl.length, legacy: false, mtimeMs, ...parsed }
   }
   const old = await readFile(base + MSG_LEGACY).catch((e: NodeJS.ErrnoException) => {
     if (e?.code === 'ENOENT') return null
