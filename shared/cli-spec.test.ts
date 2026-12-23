@@ -84,6 +84,11 @@ test('Claude Code、Codex 的配置：权限映射、只留配置类额外参数
   assert.ok(!c.includes('--foo') && !c.includes('说明'))
   assert.ok(codex.buildArgs(o({})).includes('sandbox_mode="workspace-write"'))
   assert.ok(codex.buildArgs(o({ permission: 'read-only' })).includes('approval_policy="on-request"'))
+  // 关掉自带子 Agent：老开关管不着 gpt-5.6 以后的模型，要再写一项配置；认不得这一项的老版本不写，写了起不来
+  const agents = (cliVersion: string) =>
+    codex.buildArgs(o({ cliVersion, options: { noBuiltinAgents: true } })).filter((x) => /agent/.test(x))
+  assert.deepEqual(agents('codex-cli 0.179.0'), ['multi_agent', 'agents.enabled=false'])
+  assert.deepEqual(agents('codex-cli 0.129.0'), ['multi_agent'])
 
   const claude = getCli('claude')!
   const a = claude.buildArgs(

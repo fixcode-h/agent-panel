@@ -167,6 +167,12 @@
       "if": "opt.noBuiltinAgents",
       "args": ["--disable", "multi_agent"],
       "why": "关掉 Codex 自带的多 Agent：它派出的子 Agent 面板看不到，统一用面板的子任务（0.177 里 multi_agent 默认开）"
+    },
+    {
+      "if": "opt.noBuiltinAgents",
+      "minVersion": "0.165.0",
+      "args": ["-c", "agents.enabled=false"],
+      "why": "gpt-5.6 以后的模型自己选用新版多 Agent，上面那个开关管不着，要在配置里关（0.179.0 实测：不加时 spawn_agent、wait_agent 等 6 个工具照样交给模型）。更早的版本没有这一项，写了会启动即报错"
     }
   ],
   "extraArgsKeep": ["-c", "--config", "--enable", "--disable"],
@@ -416,7 +422,7 @@
       "id": "noBuiltinAgents",
       "label": "不用 Codex 自带的子 Agent",
       "desc": "派子任务统一走面板",
-      "hint": "Codex 自带的多 Agent（spawn_agent）派出的子 Agent 面板看不到它在做什么，也不算进对话的用量和改动。打开时关掉它（--disable multi_agent），派子任务用面板的子任务和子对话",
+      "hint": "Codex 自带的多 Agent（spawn_agent）派出的子 Agent 面板看不到它在做什么，也不算进对话的用量和改动。打开时关掉它（--disable multi_agent、agents.enabled=false），派子任务用面板的子任务和子对话",
       "default": true
     }
   ],
