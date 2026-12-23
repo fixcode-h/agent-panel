@@ -1,7 +1,7 @@
 import type { CliDefinition } from '@shared/clis'
 import { GlobalLessonsSection } from '@/components/projects/Lessons'
 import { GLOBAL_KNOWLEDGE_TABS, KnowledgeTabBar } from '@/components/projects/knowledge/knowledge-tabs'
-import type { CliDraft } from './CliSection'
+import type { CliDraft } from './cli-draft'
 import { ExperienceSection } from './ExperienceSection'
 import { PageTabs } from './section-nav'
 

@@ -5,10 +5,12 @@ import { CLIS } from '../shared/clis.ts'
 import { defaultSettings, migrateRemovedClis, migrateSettingsDefaults } from '../shared/settings.ts'
 
 import { BROKEN_DIR, dataPath, onReset, readJson, writeJsonAtomic } from './store.ts'
+import { resourceChanged } from './page-events.ts'
 import { applyServerLang } from './lang.ts'
 import { setApiLimits } from './cli/api-slots.ts'
 import { setEnabledPlugins } from '../shared/plugins/index.ts'
 import { setPanelCliDir } from '../shared/accounts.ts'
+import { sameValue } from '../shared/setting-fields/patch.ts'
 
 // CLI 定义里写 {panelDir} 的配置文件（Pi 的模型表和扩展，ADR 0104 四期）落在面板自己的数据目录，不进 CLI 的目录。
 // 放在这里：所有算 CLI 启动参数的地方都先读设置
@@ -16,18 +18,35 @@ setPanelCliDir(dataPath('cli-config'))
 
 const FILE = dataPath('settings.json')
 let cache: Settings | null = null // 模块状态：缓存，丢了重算
-onReset(() => (cache = null))
+let loading: Promise<Settings> | null = null // 模块状态：缓存，正在读的那一次，读完清掉
+onReset(() => {
+  cache = null
+  loading = null
+  // 导入、清空数据之后文件换过了：开着的页面重新取
+  resourceChanged('settings')
+})
 
 /** 已经读过的设置（没读过时 null）：同步的地方用，例如判断等下一句的进程还配不配得上现在的设置 */
 export const loadedSettings = () => cache
 
+/**
+ * 同时来的几次共用一次读文件：各读各的话，先读完的那个刚改了设置，后读完的又把改之前的内容放回内存，那次改动就丢了
+ */
 export async function getSettings(): Promise<Settings> {
   if (cache) return cache
-  const raw = await readJson(FILE)
-  if (raw === undefined) {
-    cache = freshSettings()
-    return cache
+  const mine = (loading ??= load())
+  try {
+    const s = await mine
+    if (loading === mine) cache ??= s
+    return cache ?? s
+  } finally {
+    if (loading === mine) loading = null
   }
+}
+
+async function load(): Promise<Settings> {
+  const raw = await readJson(FILE)
+  if (raw === undefined) return freshSettings()
   // 旧版本存过的 Gemini 协议 / Gemini CLI 必须在 safeParse 之前清掉：协议枚举里已经没有 gemini，
   // 留着会让整份设置被当成损坏文件重置（迁移见 shared/settings.ts）
   const removedDirty = migrateRemovedClis(raw)
@@ -43,10 +62,9 @@ export async function getSettings(): Promise<Settings> {
         console.warn(`设置项的默认值没能写回设置文件，按新默认值继续运行：${(e as Error).message}`),
       )
     }
-    cache = s
     setApiLimits(s.apis)
     setEnabledPlugins(s.plugins)
-    return cache
+    return s
   }
   // JSON 没坏但字段不合法（手动改错、旧版本留下的值）：不能让每个依赖设置的接口都一直 500。
   // 备份原文件，按默认设置继续跑，用户可以从备份里找回原来填的内容
@@ -54,8 +72,7 @@ export async function getSettings(): Promise<Settings> {
   await mkdir(path.dirname(backup), { recursive: true }).catch(() => {})
   await rename(FILE, backup).catch(() => {})
   console.error(`设置文件内容不合法，已备份为 ${backup}，按默认设置处理：${parsed.error.message}`)
-  cache = freshSettings()
-  return cache
+  return freshSettings()
 }
 
 /**
@@ -73,13 +90,25 @@ function freshSettings(): Settings {
 
 let writing: Promise<void> = Promise.resolve() // 模块状态：排队，丢了没事
 
-/** 连续保存时串行写，后一次总是覆盖前一次 */
+/**
+ * 改设置都走这里：在最新的一份上算出新的一份再存。「读」和「存」之间没有 await，
+ * 同时来的几次改动（两个标签页、切换账号、装插件）一个接一个算，谁也不盖掉谁。
+ * change 不改传进来的对象；它抛错就什么都不存。返回改之前和改之后的
+ */
+export async function updateSettings(change: (cur: Settings) => Settings) {
+  const read = await getSettings()
+  // 等上面这一步的工夫别的改动可能已经存了，以内存里现在的为准
+  const prev = cache ?? read
+  const saved = await saveSettings(change(prev))
+  return { prev, saved }
+}
+
+/** 整份换掉，连续保存时串行写。改其中几项用 updateSettings，别自己先读一份再整份存回来 */
 export async function saveSettings(s: Settings) {
   // 用户保存过一次就视为已按新版默认值迁移：之后显式选回旧默认值（例如自动压缩的「按 Agent 自己的规则」）
   // 不会再被 getSettings 的迁移改掉
   s.defaultsVersion = SETTINGS_DEFAULTS_VERSION
-  // 设置页保存时不带浏览器识别出的语言（那是页面另外回报的），沿用已有的，免得「自动」又退回系统语言
-  s.browserLang ??= cache?.browserLang
+  const same = !!cache && sameValue(cache, s)
   cache = s
   setEnabledPlugins(s.plugins)
   applyServerLang(s.language, s.browserLang)
@@ -89,5 +118,7 @@ export async function saveSettings(s: Settings) {
   const next = writing.catch(() => {}).then(() => writeJsonAtomic(FILE, s, false, 0o600))
   writing = next
   await next
+  // 开着的页面重新取一次（发起改动的那一页也会收到，内容一样就不动）
+  if (!same) resourceChanged('settings')
   return s
 }

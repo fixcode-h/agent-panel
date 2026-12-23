@@ -34,7 +34,7 @@ export function DataSection() {
   const [clearing, setClearing] = useState<ClearableKind | null>(null)
   // 对话占用里删掉的进了回收站，换个 key 让回收站重新读
   const [trashKey, setTrashKey] = useState(0)
-  const { settings, setSettings } = useData()
+  const { settings, patchSettings } = useData()
   /** 内存采样定时刷新失败的原因：显示出来，不悄悄一直重试 */
   const [memoryError, setMemoryError] = useState('')
   /** 刷新一次就换一个值：定时刷新的 effect 依赖它，点「刷新占用」能重新开始（失败后定时器已经停了） */
@@ -92,7 +92,7 @@ export function DataSection() {
   const saveInterval = async (seconds: number) => {
     if (!settings || seconds === settings.memorySampleSeconds) return
     try {
-      setSettings(await api.saveSettings({ ...settings, memorySampleSeconds: seconds }))
+      await patchSettings({ memorySampleSeconds: seconds })
       await load()
     } catch (e) {
       toast.error((e as Error).message)

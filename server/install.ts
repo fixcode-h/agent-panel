@@ -8,7 +8,7 @@ import { detectClis, invalidateClis } from './detect.ts'
 import { invalidateModels } from './models.ts'
 import { capture, childEnv, exitReason, runProcess, type ProcessResult } from './exec/process.ts'
 import { brewName, forgetNativeCommand, nativeOf, NPM, npmCommandPath, resolveCommand } from './cli/source.ts'
-import { getSettings, saveSettings } from './settings.ts'
+import { updateSettings } from './settings.ts'
 import { cliSettings } from '../shared/settings.ts'
 import { rm } from 'node:fs/promises'
 import { t } from '../shared/i18n.ts'
@@ -233,9 +233,10 @@ export function installApi() {
       const npmPath = await npmCommandPath(status.command)
       const v = npmPath ? await capture(npmPath, ['--version'], homedir(), childEnv([]), 10_000) : undefined
       if (npmPath && v?.code === 0 && newer(v.stdout, status.version)) {
-        const settings = await getSettings()
-        const cs = cliSettings(settings, job.cli)
-        await saveSettings({ ...settings, clis: { ...settings.clis, [job.cli]: { ...cs, command: npmPath } } })
+        await updateSettings((s) => ({
+          ...s,
+          clis: { ...s.clis, [job.cli]: { ...cliSettings(s, job.cli), command: npmPath } },
+        }))
         job.note = t('PATH 里先找到的是 {path}（{version}），已改用 npm 安装的 {npm}。', {
           path: status.path ?? status.command,
           version: semver(status.version)?.join('.') ?? t('旧版本'),

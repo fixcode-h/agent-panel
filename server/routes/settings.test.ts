@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import type { Settings } from '../../shared/schema.ts'
+
+// 设置按合并存：只带改动的字段，服务端拿最新的一份合。以前是整份覆盖，开着两个页面时后存的把先存的改回去
+const dir = mkdtempSync(path.join(tmpdir(), 'agent-panel-settings-patch-'))
+process.env.AGENT_PANEL_DATA = dir
+process.env.LANG = 'en_US.UTF-8'
+const file = path.join(dir, 'settings.json')
+const onDisk = () => JSON.parse(readFileSync(file, 'utf8'))
+writeFileSync(
+  file,
+  JSON.stringify({
+    defaultsVersion: 5,
+    userName: '原来的名字',
+    clis: { codex: { enabled: true, options: { fast: true } }, claude: { defaultModel: 'sonnet' } },
+    plugins: { tables: { enabled: true, config: { path: 'x' } } },
+  }),
+)
+
+const { settingsApi } = await import('./settings.ts')
+const { updateSettings } = await import('../settings.ts')
+const { pageEventsApi } = await import('../page-events.ts')
+const { openPage } = await import('../tasks/push/test-kit.ts')
+const { getLang } = await import('../../shared/i18n.ts')
+const { replyLang } = await import('../../shared/prompt-lang.ts')
+
+const api = settingsApi()
+const send = async (method: string, body?: unknown) => {
+  const res = await api.request('/', {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  return { status: res.status, body: (await res.json()) as Settings & { error: string } }
+}
+
+test('同时来的几次改动都留着（服务刚启动、设置还没读进内存时也是），文件里也是', async () => {
+  const all = await Promise.all([
+    send('PATCH', { userName: '小明' }),
+    send('PATCH', { appearance: { fontSize: 15 } }),
+    send('PATCH', { clis: { codex: { enabled: false } } }),
+    updateSettings((s) => ({ ...s, openBrowser: false })),
+  ])
+  assert.ok(all.slice(0, 3).every((r) => (r as { status: number }).status === 200))
+  const s = onDisk()
+  assert.deepEqual([s.userName, s.appearance.fontSize, s.openBrowser], ['小明', 15, false])
+  assert.equal(s.clis.codex.enabled, false)
+  assert.equal(s.clis.codex.options.fast, true, '同一个 CLI 的别的设置不动')
+  assert.equal(s.clis.claude.defaultModel, 'sonnet', '别的 CLI 不动')
+  assert.deepEqual((await send('GET')).body, s)
+})
+
+test('不认得的字段、不能从这里改的字段、不合法的值：报错，什么都不存', async () => {
+  const before = onDisk()
+  for (const [patch, why] of [
+    [{ userName: '小红', nope: 1 }, /nope/],
+    [{ plugins: { tables: { enabled: false } } }, /plugins/],
+    [{ userName: '小红', openBrowser: 'yes' }, /openBrowser/],
+  ] as const) {
+    const r = await send('PATCH', patch)
+    assert.equal(r.status, 400)
+    assert.match(r.body.error, why)
+  }
+  assert.deepEqual(onDisk(), before)
+})
+
+test('null 去掉一条、恢复默认；表里不认得的 CLI 不存', async () => {
+  const r = await send('PATCH', { userName: null, clis: { claude: null, 'no-such-cli': { enabled: true } } })
+  assert.equal(r.body.userName, '')
+  assert.deepEqual(Object.keys(r.body.clis), ['codex'])
+})
+
+test('页面回报的浏览器语言：别的设置怎么存都不丢，交给 Agent 的回复语言也不变', async () => {
+  await send('PATCH', { browserLang: 'zh' })
+  assert.equal(getLang(), 'zh')
+  await send('PATCH', { userName: '小明' })
+  const { browserLang: _drop, ...old } = onDisk()
+  const saved = await send('PUT', { ...old, userName: '小红' })
+  assert.deepEqual([saved.body.browserLang, onDisk().browserLang, replyLang()], ['zh', 'zh', 'zh'])
+})
+
+test('整份提交的旧写法（更新前就开着的页面）：没带的不动，插件的开关不跟着变', async () => {
+  await send('PATCH', { backgroundLimit: 5 })
+  const r = await send('PUT', { userName: '旧页面', plugins: {}, defaultsVersion: 1, removedLongAgo: 1 })
+  assert.equal(r.status, 200)
+  assert.deepEqual([r.body.userName, r.body.backgroundLimit, r.body.defaultsVersion], ['旧页面', 5, 5])
+  assert.equal(r.body.plugins.tables?.enabled, true)
+  assert.equal('removedLongAgo' in r.body, false)
+})
+
+test('存好后通知开着的页面；内容没变不通知', async () => {
+  const events = pageEventsApi()
+  const page = await openPage((p, init) => events.request(p.slice(4), init))
+  await send('PATCH', { userName: '通知' })
+  assert.deepEqual((await page.next('changed'))?.data, { type: 'changed', what: 'settings' })
+  await send('PATCH', { userName: '通知' })
+  assert.equal(await page.next('changed', 50), null)
+  await page.close()
+})

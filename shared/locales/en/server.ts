@@ -1,6 +1,7 @@
 /** 英文词典的一部分，键是中文原文 */
 export const EN_SERVER: Record<string, string> = {
   请求格式不对: 'Invalid request',
+  '没有这些设置，或者不能从这里改：{keys}': 'Unknown settings, or not changeable here: {keys}',
   // 生成 Agent / 工作流
   '格式不对，已让 Agent 修正。': 'Output was malformed; asked the agent to fix it.',
   已停止: 'Stopped',

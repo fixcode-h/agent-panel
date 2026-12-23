@@ -1,10 +1,10 @@
-import type { CliSettings, Settings } from '@shared/schema'
-import { mergeCliEnv } from '@shared/settings'
-import { splitArgs } from '@/lib/utils'
-import { textToEnv, type toDraft } from '@/components/settings/CliSection'
-import { generalValues, type GeneralChecks, type GeneralDraft } from '@/components/settings/general-draft'
+import type { Settings } from '@shared/schema'
+import { CLIS } from '@shared/clis'
+import { defaultCli, orderClis } from '@shared/settings'
+import { cliDraftValue, toCliDrafts, type CliDraft } from '@/components/settings/cli-draft'
+import { generalChecks, generalValues, toGeneralDraft, type GeneralDraft } from '@/components/settings/general-draft'
 
-/** 设置页上由各分区编辑、一起自动保存的几块（「常规」和 CLI 草稿另算，见 GeneralDraft、useCliDrafts） */
+/** 设置页上由各分区编辑、一起自动保存的几块（「常规」和 CLI 草稿另算，见 GeneralDraft、CliDraft） */
 export type SettingsForm = Pick<
   Settings,
   | 'elementPicker'
@@ -19,89 +19,43 @@ export type SettingsForm = Pick<
   | 'usagePricingModel'
 >
 
-export const toSettingsForm = (initial: Settings): SettingsForm => ({
-  elementPicker: initial.elementPicker,
-  proxy: initial.proxy,
-  networkProxyEnabled: initial.networkProxyEnabled,
-  githubSources: initial.githubSources,
-  autoCheckUpdates: initial.autoCheckUpdates,
-  grantRemember: initial.grantRemember,
-  appearance: initial.appearance,
-  apis: initial.apis,
-  modelCatalog: initial.modelCatalog,
+const toSettingsForm = (s: Settings): SettingsForm => ({
+  elementPicker: s.elementPicker,
+  proxy: s.proxy,
+  networkProxyEnabled: s.networkProxyEnabled,
+  githubSources: s.githubSources,
+  autoCheckUpdates: s.autoCheckUpdates,
+  grantRemember: s.grantRemember,
+  appearance: s.appearance,
+  apis: s.apis,
+  modelCatalog: s.modelCatalog,
   // 用量统计的计价模型（存在设置里，跟着自动保存）
-  usagePricingModel: initial.usagePricingModel,
+  usagePricingModel: s.usagePricingModel,
 })
 
-const tier = (x: CliSettings['tiers']['high']) => ({ ...x, model: x.model.trim() })
-
-/**
- * 把各分区的草稿拼回一整份设置，交给自动保存（从 pages/SettingsPage.tsx 挪出）。
- * 别的地方自己保存的字段（额度恢复、经验、保活……）沿用打开时或最新的值，不在这里改。
- */
-export function buildSettings({
-  initial,
-  live,
-  general: g,
-  checks: c,
-  form,
-  cli,
-}: {
-  initial: Settings
-  /** 页面上最新的设置（自己保存的分区写进去的） */
-  live: Settings | null | undefined
+/** 整个设置页的草稿。别的地方自己保存的字段（额度恢复、经验、保活……）不在这里 */
+export interface SettingsDraft {
   general: GeneralDraft
-  checks: GeneralChecks
   form: SettingsForm
-  cli: { cliOrder: string[]; defCli: string; drafts: ReturnType<typeof toDraft> }
-}): Settings {
-  return {
-    // 「常规」页一项一个输入框 / 开关的那些：有哪些、怎么取值都按 shared/setting-fields/general.ts 的登记
-    ...generalValues(g, c, initial),
-    defaultsVersion: initial.defaultsVersion,
-    plugins: initial.plugins,
-    elementPicker: form.elementPicker,
-    proxy: form.proxy.trim(),
-    networkProxyEnabled: form.networkProxyEnabled,
-    githubSources: form.githubSources,
-    autoCheckUpdates: form.autoCheckUpdates,
-    appearance: form.appearance,
-    cliOrder: cli.cliOrder,
-    grantRemember: form.grantRemember,
-    // 在设置 →「数据」的保活列表里改，这里沿用原来的值
-    lowMemoryReleasePercent: initial.lowMemoryReleasePercent,
-    convWait: live?.convWait ?? initial.convWait, // ConvWaitGroup 自己保存，同上
-    summary: live?.summary ?? initial.summary, // SummarySettingsSection 自己保存，同上
-    quotaResume: live?.quotaResume ?? initial.quotaResume, // QuotaResumeGroup 自己保存：带上最新的，别把旧值写回去
-    // 内存采样间隔在设置 →「数据」里改，这里沿用原来的值
-    memorySampleSeconds: initial.memorySampleSeconds,
-    experience: initial.experience, // 在设置 →「经验」里改（ExperienceSection 自己保存）
-    defaultCli: cli.defCli,
-    clis: Object.fromEntries(
-      Object.entries(cli.drafts).map(([id, d]) => [
-        id,
-        {
-          enabled: d.enabled,
-          command: d.command.trim(),
-          defaultModel: d.defaultModel.trim(),
-          defaultEffort: d.defaultEffort,
-          tiers: { high: tier(d.tiers.high), medium: tier(d.tiers.medium), low: tier(d.tiers.low) },
-          permission: d.permission,
-          extraArgs: splitArgs(d.args),
-          // 定义自带的环境变量改过的值存成同名覆盖，和自由添加的合成一份（同名以覆盖为准）
-          env: mergeCliEnv(textToEnv(d.envText), d.envOverrides),
-          showLimits: d.showLimits,
-          autoCompact: d.autoCompact,
-          maxTurns: d.maxTurns,
-          options: d.options,
-          authMode: d.authMode,
-          apiId: d.apiId,
-          apiProtocol: d.apiProtocol,
-        },
-      ]),
-    ),
-    apis: form.apis,
-    modelCatalog: form.modelCatalog,
-    usagePricingModel: form.usagePricingModel,
-  }
+  clis: Record<string, CliDraft>
+  cliOrder: string[]
+  defCli: string
 }
+
+export const toSettingsDraft = (s: Settings): SettingsDraft => ({
+  general: toGeneralDraft(s),
+  form: toSettingsForm(s),
+  clis: toCliDrafts(s),
+  cliOrder: orderClis(CLIS, s.cliOrder, (c) => s.clis[c.id]?.enabled !== false).map((c) => c.id),
+  defCli: defaultCli(s),
+})
+
+/** 草稿对应的设置，只有设置页管的字段。数字项填错时用 saved 里存着的值（见 generalValues） */
+export const draftValue = (d: SettingsDraft, saved: Settings): Partial<Settings> => ({
+  ...generalValues(d.general, generalChecks(d.general), saved),
+  ...d.form,
+  proxy: d.form.proxy.trim(),
+  clis: Object.fromEntries(Object.entries(d.clis).map(([id, c]) => [id, cliDraftValue(c)])),
+  cliOrder: d.cliOrder,
+  defaultCli: d.defCli,
+})

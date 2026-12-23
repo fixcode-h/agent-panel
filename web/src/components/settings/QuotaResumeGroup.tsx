@@ -4,7 +4,6 @@ import { CLIS } from '@shared/clis'
 import { t } from '@shared/i18n'
 import { QuotaResumeSettings, fallbackKey, type QuotaFallback } from '@shared/quota-resume'
 import { orderClis } from '@shared/settings'
-import { api } from '@/lib/api'
 import { useData } from '@/lib/data'
 import { useCliDef } from '@/lib/cli-models'
 import { useModelName } from '@/lib/model-name'
@@ -17,16 +16,15 @@ import { Group, Row } from './parts'
 
 /**
  * 设置 →「常规」里的「额度用完或限流」一组（Agent 模式扩展 1，规则在 shared/quota-resume.ts）：
- * 到点自动继续、按备用顺序换模型，两项都默认关。直接存 settings.quotaResume（自己保存，设置页的自动保存带上最新值）
+ * 到点自动继续、按备用顺序换模型，两项都默认关。自己保存 settings.quotaResume，只提交改的这几项
  */
 export function QuotaResumeGroup() {
-  const { settings, setSettings } = useData()
+  const { settings, patchSettings } = useData()
   const cfg = QuotaResumeSettings.parse(settings?.quotaResume ?? {})
   const modelName = useModelName()
   const save = async (patch: Partial<QuotaResumeSettings>) => {
-    if (!settings) return
     try {
-      setSettings(await api.saveSettings({ ...settings, quotaResume: { ...cfg, ...patch } }))
+      await patchSettings({ quotaResume: patch })
     } catch (e) {
       toast.error((e as Error).message)
     }

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { t } from '@shared/i18n'
 import { ConvWaitSetting } from '@shared/settings-schema'
-import { api } from '@/lib/api'
 import { useData } from '@/lib/data'
 import { toast } from '@/lib/toast'
 import { Group, NumberField, Row } from './parts'
@@ -17,19 +16,21 @@ const RANGE: Record<Key, [number, number]> = {
 
 /**
  * 设置 →「常规」里的「对话等待」一组（ADR 0099，子对话用 message_parent 的 wait 等别的对话）。
- * 自己保存 settings.convWait：填的数合法就存，设置页的自动保存带上最新值（settings-value.ts）
+ * 自己保存 settings.convWait：填的数合法就存，只提交改的这一项
  */
 export function ConvWaitGroup() {
-  const { settings, setSettings } = useData()
+  const { settings, patchSettings } = useData()
   const cfg = ConvWaitSetting.parse(settings?.convWait ?? {})
+  /** 正在填、还没存好的：存好就去掉，照设置里的显示（别的页面改了才跟得上） */
   const [draft, setDraft] = useState<Partial<Record<Key, string>>>({})
   const valueOf = (k: Key) => draft[k] ?? String(cfg[k])
   const ok = (k: Key, v: string) => /^\d+$/.test(v) && +v >= RANGE[k][0] && +v <= RANGE[k][1]
   const change = async (k: Key, v: string) => {
     setDraft((d) => ({ ...d, [k]: v }))
-    if (!settings || !ok(k, v) || +v === cfg[k]) return
+    if (!ok(k, v)) return
     try {
-      setSettings(await api.saveSettings({ ...settings, convWait: { ...cfg, [k]: +v } }))
+      await patchSettings({ convWait: { [k]: +v } })
+      setDraft((d) => (d[k] === v ? { ...d, [k]: undefined } : d))
     } catch (e) {
       toast.error((e as Error).message)
     }

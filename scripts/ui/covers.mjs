@@ -219,6 +219,17 @@ export const UI_SHARD_COVERS = {
     'shared/api-contract/mounts.ts',
     'shared/api-contract/shared-doc.ts',
   ],
+  // 两个标签页交叉改设置：只提交改动的字段、别处改了跟着变、正在填的不冲掉
+  '05f-settings-tabs': [
+    'shared/setting-fields/',
+    'server/settings.ts',
+    'server/routes/settings.ts',
+    'web/src/lib/data-load/settings.ts',
+    'web/src/lib/useAutosave.ts',
+    'web/src/components/settings/draft-sync.ts',
+    'web/src/components/settings/settings-value.ts',
+    'web/src/components/settings/use-settings-form.ts',
+  ],
   '06-settings-agent': [
     'web/src/components/settings/',
     'web/src/components/ai-window/',

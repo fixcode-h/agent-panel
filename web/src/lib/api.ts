@@ -12,7 +12,6 @@ import type {
   ProjectInput,
   GlobalLesson,
   ProjectLesson,
-  Settings,
   NewTaskInput,
   Task,
   TaskPatch,
@@ -38,6 +37,7 @@ import type { ClearableKind, DataKind } from '@shared/data'
 import type { UsageGrain, UsageGroup } from '@shared/usage'
 import { t } from '@shared/i18n'
 import { catalogContract } from '@shared/api-contract/catalog'
+import type { SettingsPatch } from '@shared/setting-fields/patch'
 import { tasksContract } from '@shared/api-contract/tasks'
 import { projectsContract } from '@shared/api-contract/projects'
 import { trashContract } from '@shared/api-contract/trash'
@@ -141,7 +141,8 @@ export type { UserClis } from '@shared/api-contract/clis'
 
 export const api = {
   settings: () => call(catalogContract.settings),
-  saveSettings: (s: Settings) => call(catalogContract.saveSettings, { body: s }),
+  /** 只传改了的字段。页面里别直接用，用 useData().patchSettings：排好队、改完更新页面手上那份 */
+  patchSettings: (p: SettingsPatch) => call(catalogContract.patchSettings, { body: p }),
   shells: (fresh = false) => call(C.shells, { query: { fresh: fresh ? 1 : undefined } }),
 
   /** 外部 CLI 的授权：检测、浏览器授权、token 授权、退出 */
