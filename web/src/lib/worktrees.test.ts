@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorktreeItem } from './api'
-import { deleteIdleChats, groupWorktrees, orderWorktrees } from './worktrees'
+import { createReloader, deleteIdleChats, groupWorktrees, orderWorktrees } from './worktrees'
 
 const item = (
   taskId: string,
@@ -131,4 +131,27 @@ test('一键删除：没查到独立分支合没合并的留着并带上原因�
   })
   assert.deepEqual(removed, ['plain', 'merged'])
   assert.deepEqual(r, { ids: removed, failed: 1, unmerged: 1, unknown: 2, why: 'git status：60 秒没有跑完' })
+})
+
+test('重新读独立分支：为同一件事的共用一次；正在读的是合并之前开始的，合完以后要再读一次', async () => {
+  const calls: (() => void)[] = []
+  let merged = false
+  let shown: boolean | undefined
+  const reload = createReloader(async () => {
+    const seen = merged
+    await new Promise<void>((r) => calls.push(r))
+    shown = seen
+  })
+  const first = [reload('t', 'k1'), reload('t', 'k1')]
+  assert.equal(calls.length, 1)
+  merged = true
+  const after = [reload('t', 'k2'), reload('t', 'k3')]
+  calls[0]()
+  await Promise.all(first)
+  assert.equal(shown, false)
+  await new Promise((r) => setTimeout(r))
+  assert.equal(calls.length, 2, '等着的几处合成一次')
+  calls[1]()
+  await Promise.all(after)
+  assert.equal(shown, true)
 })
