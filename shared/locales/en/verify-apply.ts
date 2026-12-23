@@ -22,7 +22,7 @@ export const EN_VERIFY_APPLY: Record<string, string> = {
     'When the agent runs one of these programs itself, it is reminded to use this tool. Program names only, such as luac',
   '{n} 个文件：{files}': '{n} files: {files}',
   '日志 {file}': 'log {file}',
-  '{n} 处报错': '{n} errors',
+  '{n} 处报错': '{n} {n|error|errors}',
   没通过: 'failed',
   没跑起来: "couldn't start",
   '校验 · {tool} · {result}': 'Check · {tool} · {result}',

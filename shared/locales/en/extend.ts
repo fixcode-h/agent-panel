@@ -104,7 +104,7 @@ export const EN_EXTEND: Record<string, string> = {
   '自带的工作流启动时已经全部加入，用到的角色也随之建好；删掉的可以在这里重新添加。角色引用的自带 Skill 在执行时自动装进 Agent。':
     'All bundled workflows are added at startup, together with the roles they use; any you delete can be added back here. Bundled skills those roles reference are installed into the agent automatically when they run.',
   已添加: 'Added',
-  '{n} 步': '{n} steps',
+  '{n} 步': '{n} {n|step|steps}',
   '将新建 {n} 个角色': 'will create {n} role(s)',
   '自带 Skill': 'Bundled skills',
   从内置工作流添加: 'Add from built-in workflows',

@@ -24,7 +24,7 @@ export const EN_SHEETS: Record<string, string> = {
   自动列宽上限: 'Max auto column width',
   鲜艳: 'Vivid',
   '相对项目目录，或绝对路径': 'Relative to the project folder, or an absolute path',
-  '{n} 个表格': '{n} tables',
+  '{n} 个表格': '{n} {n|table|tables}',
   '找不到这个目录：{full}': 'Folder not found: {full}',
   项目目录: 'Project folder',
   未配置表头: 'No header set',

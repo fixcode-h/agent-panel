@@ -81,7 +81,7 @@ function Tokens({ value }: { value: number }) {
 function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div className="min-w-0">
-      <div className="text-caption text-subtle">{label}</div>
+      <div className="text-caption whitespace-nowrap text-subtle">{label}</div>
       <div className="truncate font-mono text-body tabular-nums" title={num(value)}>
         {formatTokens(value)}
       </div>
@@ -627,7 +627,7 @@ export function UsageSection({
               </div>
             )}
           </div>
-          <div className="grid flex-1 basis-[420px] grid-cols-3 gap-x-6 gap-y-2 sm:grid-cols-6">
+          <div className="grid flex-1 basis-[420px] grid-cols-3 gap-x-6 gap-y-2 sm:grid-cols-[repeat(6,auto)]">
             <Stat label={t('输入')} value={total.inputTokens} />
             <Stat label={t('输出')} value={total.outputTokens} />
             <Stat label={t('缓存命中')} value={total.cacheReadTokens} />

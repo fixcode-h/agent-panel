@@ -16,7 +16,7 @@ export const EN_SHEET: Record<string, string> = {
   最小值: 'Min',
   最大值: 'Max',
   按值: 'By value',
-  '{n} 个不同的值': '{n} distinct values',
+  '{n} 个不同的值': '{n} distinct {n|value|values}',
   搜索值: 'Search values',
   没有匹配的值: 'No matching values',
   '只列出最常见的 {n} 个值，其余的用条件筛选。':

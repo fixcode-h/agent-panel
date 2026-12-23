@@ -117,7 +117,7 @@ export const EN_SERVER: Record<string, string> = {
   打开网页: 'Open web page',
   待办: 'Todos',
   更新待办清单: 'Update todo list',
-  '{n} 项': '{n} items',
+  '{n} 项': '{n} {n|item|items}',
   '第 {a}–{b} 行': 'lines {a}–{b}',
   '从第 {a} 行': 'from line {a}',
   '前 {n} 行': 'first {n} lines',

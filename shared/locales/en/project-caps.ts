@@ -50,7 +50,7 @@ export const EN_PROJECT_CAPS: Record<string, string> = {
   搜索能力: 'Search capabilities',
   项目自己的: "Project's own",
   '{n} 项 · 在项目目录里': "{n} · in the project's folder",
-  '{n} 项': '{n} items',
+  '{n} 项': '{n} {n|item|items}',
   '项目目录里还没有技能和 MCP 配置。': "The project's folder has no skills or MCP configs yet.",
   从全局继承: 'Inherited from global',
   '全局 Skills': 'Global Skills',

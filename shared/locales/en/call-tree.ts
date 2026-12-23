@@ -4,7 +4,7 @@ export const EN_CALL_TREE: Record<string, string> = {
   调用栈树: 'Call tree',
   调用路径和日志点: 'Call path and log points',
   改在调用栈的哪里: 'Where each option changes the call stack',
-  '{n} 跳': '{n} hops',
+  '{n} 跳': '{n} {n|hop|hops}',
   '{id} 打出来了': '{id} was printed',
   '{id} 该打没打': '{id} should have printed but did not',
   '{id} 还没复现': '{id} not reproduced yet',

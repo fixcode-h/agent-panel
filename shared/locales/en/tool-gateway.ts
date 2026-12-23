@@ -37,7 +37,7 @@ export const EN_TOOL_GATEWAY: Record<string, string> = {
   'Agent 调的': 'Agent called',
   推的技能: 'Skills pushed',
   网关出错: 'Gateway error',
-  '{n} 段': '{n} segments',
+  '{n} 段': '{n} {n|segment|segments}',
   '能力 {name}': 'Capability {name}',
   原调用: 'Original call',
   认成: 'Classified as',

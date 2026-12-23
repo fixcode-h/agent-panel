@@ -32,7 +32,7 @@ export const EN_CLI_MORE: Record<string, string> = {
     'Plugins run inside the {cli} process and can do anything your account can. Review its source before installing: {url}',
   '{n}/月': '{n}/mo',
   '{n}/周': '{n}/wk',
-  '被依赖 {n}': '{n} dependents',
+  '被依赖 {n}': '{n} {n|dependent|dependents}',
   '{time}发布': 'published {time}',
   'npm 标记了安全问题，先看源码再决定': 'npm flagged a security issue; review the source before deciding',
   '没有源码仓库链接，看不到它做了什么': "No source repository link, so you can't see what it does",

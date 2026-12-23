@@ -14,5 +14,5 @@ export const EN_FOLD_BAR: Record<string, string> = {
   只有来源时也自动打开右栏: 'Open the right panel automatically when it only has sources',
   涉及的代码: 'Code references',
   默认展开: 'Expanded by default',
-  '{n} 处': '{n} places',
+  '{n} 处': '{n} {n|place|places}',
 }

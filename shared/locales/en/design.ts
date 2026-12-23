@@ -177,7 +177,6 @@ export const EN_DESIGN: Record<string, string> = {
   中: 'Medium',
   低: 'Low',
   数据: 'Data',
-  '{n} 行': '{n} rows',
   是: 'Yes',
   否: 'No',
   '（空）': '(empty)',

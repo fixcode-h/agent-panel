@@ -95,11 +95,23 @@ export function extendDict(l: Lang, dict: Record<string, string>) {
 const TEMPLATES = new Map<string, string>()
 const TEMPLATE_CAP = 2000
 
+/** 文案里的 {变量}，和英文按数量选词的 {n|file|files}（中文没有单复数，只在英文词典里写） */
+const VAR = /\{(\w+)(?:\|([^{}|]*)\|([^{}|]*))?\}/g
+
+/** 把文案里的变量换成 value 给的值（undefined 表示没有这个变量）；{n|file|files} 按 n 是不是 1 选词 */
+export function fillText(s: string, value: (name: string) => string | undefined): string {
+  return s.replace(VAR, (m, name: string, one?: string, many?: string) => {
+    const v = value(name)
+    if (many === undefined) return v ?? m
+    return v === '1' ? one! : many
+  })
+}
+
 /** 翻译一句文案；{name} 换成 vars 里的值 */
 export function t(zh: string, vars?: Record<string, string | number>): string {
   const s = DICTS[lang]?.[zh] ?? zh
   if (!vars) return s
-  const out = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m))
+  const out = fillText(s, (k) => (k in vars ? String(vars[k]) : undefined))
   if (out !== zh) {
     TEMPLATES.delete(out)
     TEMPLATES.set(out, zh)
