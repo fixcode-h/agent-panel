@@ -62,10 +62,40 @@ export const DEFAULT_ASSET_EXTS: readonly string[] = [
   '.lib',
   '.so',
   '.a',
+  '.luac',
   '.zip',
   '.7z',
   '.bin',
 ]
+
+/**
+ * 编译产物和它的源文件：产物按资源文件整个搬过去，源文件是三方合并进目标的（目标原有的不同会留着）。
+ * 两条分支上源文件本来就不一样时，合并出来的源文件和搬过去的产物就对不上，得在目标那边重新编译
+ * （用户 2026-12-23：.lua 和 .luac 一起提交、一起搬）。以后有别的「源文件 + 产物都进库」的，在这里加一行
+ */
+const COMPILED: readonly { ext: string; from: string }[] = [{ ext: '.luac', from: '.lua' }]
+
+const partsOf = (file: string) => file.toLowerCase().split(/[\\/]/)
+
+/**
+ * file 是编译产物时，从 files 里找它的源文件；不是产物、或 files 里没有对应的源文件时是空数组。
+ * 产物常在另一个目录里（Script/UI/Home.lua → ScriptBytecode/PC/UI/Home.luac），所以按文件名认，
+ * 同名的有几个时取从后往前目录对得上最多的（并列的都给）
+ */
+export function compiledSources(file: string, files: readonly string[]): string[] {
+  const kind = COMPILED.find((k) => file.toLowerCase().endsWith(k.ext))
+  if (!kind) return []
+  const want = partsOf(`${file.slice(0, -kind.ext.length)}${kind.from}`).reverse()
+  const scored = files
+    .map((f) => {
+      const have = partsOf(f).reverse()
+      const n = want.findIndex((x, i) => x !== have[i])
+      return { f, n: n < 0 ? want.length : n }
+    })
+    .filter((x) => x.n > 0)
+  const best = Math.max(0, ...scored.map((x) => x.n))
+  return scored.filter((x) => x.n === best).map((x) => x.f)
+}
 
 /** 用户填的一项规整成「.小写扩展名」：「uasset」「*.uasset」「.UASSET」都认；填空的、带路径的不要 */
 export function normalizeAssetExt(raw: string): string {

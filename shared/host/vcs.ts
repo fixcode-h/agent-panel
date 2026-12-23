@@ -79,13 +79,17 @@ export interface VcsHost {
   reviewDiff?: (since?: string, files?: string[]) => Promise<ReviewDiff | null>
   /** P4 工作区（项目里的对话）：按文件类型分 changelist，由面板跑 p4，规则不靠 Agent 自觉 */
   p4Split?: (input: P4SplitArgs) => Promise<{ ok: boolean; info: string }>
-  cherryPick?: (input: {
-    commits?: string[]
-    changelist?: string
-    resume?: boolean
-    /** 搬到项目设置里的哪几个目标；不写就搬到全部 */
-    targets?: string[]
-  }) => Promise<{ ok: boolean; info: string }>
+  cherryPick?: (
+    input: {
+      commits?: string[]
+      changelist?: string
+      resume?: boolean
+      /** 搬到项目设置里的哪几个目标；不写就搬到全部 */
+      targets?: string[]
+    },
+    /** 这次工具调用的取消信号：等用户点授权卡时 CLI 断开了，卡片跟着收掉 */
+    signal?: AbortSignal,
+  ) => Promise<{ ok: boolean; info: string }>
   /** 弹推送授权卡等用户点（回答由宿主记进 task.grants，不受「提问」开关影响）；停止时 null */
   askPush?: (info: { branch?: string; summary?: string }) => Promise<{ allow: boolean; message?: string } | null>
 }

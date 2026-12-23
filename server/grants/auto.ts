@@ -26,6 +26,8 @@ export interface AutoSpec {
   step: string
   /** 运行命令的请求：命令原文 */
   command?: string
+  /** 只是查找、读文件的工具（CLI 定义里 toolNames.read 那几个） */
+  readOnly?: boolean
   /** 不确认的那一档权限的名字（CLI 定义里 autoAllow 的权限）；不是这一档时为空 */
   skipAll?: string
 }
@@ -106,11 +108,16 @@ const SOURCES: AutoSource[] = [
         : undefined,
   },
   {
+    // 只读命令、只读工具都不用人点。以前只认命令：Agent 用 Glob 看一眼项目外的目录也弹卡，没人点就一直等
+    // （用户 2026-12-23 的 cherry-pick 导出里等了两分钟），而同样的事写成 `ls` 命令是直接放行的
     id: 'readonly',
-    check: (task, spec) =>
-      command(task, spec) === 'readonly'
-        ? { via: 'readonly', label: '', text: t('整条都是只读命令，自动允许：{title}', { title: spec.title }) }
-        : undefined,
+    check(task, spec) {
+      if (command(task, spec) === 'readonly')
+        return { via: 'readonly', label: '', text: t('整条都是只读命令，自动允许：{title}', { title: spec.title }) }
+      return spec.readOnly
+        ? { via: 'readonly', label: '', text: t('只是查找、读文件，自动允许：{title}', { title: spec.title }) }
+        : undefined
+    },
   },
   {
     // 只有删除、提交 / 回滚、推送、结束进程这类才要人点（用户 2026-12-21：「缩减要权限的命令，必要的才弹窗」，shared/shell/risky.ts）

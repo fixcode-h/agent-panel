@@ -218,6 +218,17 @@ export function claudeAsk(name: string, input: any): Omit<Extract<CliEvent, { ty
       rule: fileRule(file),
     }
   }
+  // 查找、读文件的工具（Glob、Grep、Read）只在要看项目外的目录时才来问：标成只读，面板直接允许（server/grants/auto.ts）
+  if (kind === 'read') {
+    const what = oneLine(str(input.file_path || input.pattern || input.path))
+    return {
+      kind: 'tool',
+      title: t('使用工具：{name}', { name: what ? `${name} ${what}` : name }),
+      detail: clipDetail(JSON.stringify(input, null, 2)),
+      rule: toolRule(name),
+      readOnly: true,
+    }
+  }
   if (name === 'WebFetch')
     return {
       kind: 'tool',

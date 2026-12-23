@@ -9,6 +9,7 @@ import type { RealContext } from './real-context.ts'
 import { activePlan, inputUnhandled, planNotice } from '../../shared/plan/index.ts'
 import { askPushRequest, dropOwnRequests, panelRequest } from './panel-requests.ts'
 import { gateDeny, overrideRequest } from '../hooks/overrides.ts'
+import { cherryPickGrant } from '../grants/cherry-pick.ts'
 import { workflowGrant } from '../grants/workflow.ts'
 import { clip } from '../../shared/text.ts'
 import { noteConfirm, nodeTitle } from '../../shared/flow/run.ts'
@@ -202,7 +203,9 @@ export async function runRealTurn(ctx: RealContext) {
       return ctx.wrapUp
     },
     p4Split: ctx.p4Split,
-    cherryPick: ctx.cherryPick,
+    cherryPick:
+      ctx.cherryPick &&
+      ((input, signal) => ctx.cherryPick!(input, (info) => cherryPickGrant(ctx, info, ownAsks, signal))),
     submitMerge: ctx.submitMerge,
     isolated: ctx.isolated,
     childReview: ctx.childReview,
