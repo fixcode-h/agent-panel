@@ -63,7 +63,7 @@ import { projectDocsContract as PD, deployContract as DP } from '@shared/api-con
 import { usageContract } from '@shared/api-contract/usage'
 import { modelCatalogContract as MC } from '@shared/api-contract/model-catalog'
 import { libraryContract as L, projectSkillsContract as PS } from '@shared/api-contract/library'
-import { mcpToolsContract as MT, projectMcpContract as PM } from '@shared/api-contract/mcp-library'
+import { mcpToolsContract as MT, projectMcpContract as PM, type McpSaveMode } from '@shared/api-contract/mcp-library'
 import type { SharedDocSave } from '@shared/shared-doc/schema'
 import type { SkillActivationInput } from '@shared/skills/activation'
 import { call } from './api/call'
@@ -288,18 +288,19 @@ export const api = {
   mcpTools: () => call(MT.list),
   /** activation 不给时保持原来的生效方式；previous 是改之前的条目，服务端用它认出以前写进 Agent 配置的那份 */
   saveMcpTool: (
+    mode: McpSaveMode,
     server: McpServer,
     clis: string[],
     more: { activation?: 'global' | 'project'; previous?: McpServer } = {},
-  ) => call(MT.save, { params: { name: server.name }, body: { server, clis, ...more } }),
+  ) => call(MT.save, { params: { name: server.name }, body: { mode, server, clis, ...more } }),
   deleteMcpTool: (name: string) => call(MT.remove, { params: { name } }),
   /** Agent 自己配置里的条目移到面板的 MCP 库（全局生效） */
   adoptMcpTool: (name: string) => call(MT.adopt, { params: { name }, body: {} }),
   testMcpTool: (server: McpServer) => call(MT.test, { body: server }),
   /** 项目设置里的 MCP：按项目读，项目目录里识别到的和面板管理的一起返回 */
   projectMcp: (projectId: string) => call(PM.list, { query: { projectId } }),
-  saveProjectMcp: (projectId: string, server: McpServer, clis: string[]) =>
-    call(PM.save, { params: { name: server.name }, query: { projectId }, body: { server, clis } }),
+  saveProjectMcp: (projectId: string, mode: McpSaveMode, server: McpServer, clis: string[]) =>
+    call(PM.save, { params: { name: server.name }, query: { projectId }, body: { mode, server, clis } }),
   deleteProjectMcp: (projectId: string, name: string) => call(PM.remove, { params: { name }, query: { projectId } }),
   testProjectMcp: (server: McpServer) => call(PM.test, { body: server }),
   importProjectMcp: (

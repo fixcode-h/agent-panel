@@ -966,6 +966,15 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
     if (await p.getByText('全局生效', { exact: true }).count())
       errors.push('技能与 MCP：改为只在本项目后还标着「全局生效」')
     await check(p, '技能与MCP-改为只在本项目后')
+    // 从项目页添加一个和全局工具同名的：和「MCP 工具」页一样提示、存不了（以前会把那条连令牌一起盖掉）
+    await p.getByRole('button', { name: '添加 MCP' }).click()
+    await p.getByPlaceholder('github', { exact: true }).fill('github')
+    await p.getByPlaceholder('npx', { exact: true }).fill('npx')
+    await check(p, '技能与MCP-添加重名', ['添加 MCP 工具', '已经有同名的工具了'])
+    if (await p.getByRole('dialog').getByRole('button', { name: '保存' }).isEnabled())
+      errors.push('技能与 MCP：和全局工具同名也能保存')
+    await p.getByRole('dialog').getByRole('button', { name: '取消' }).click()
+    await p.getByRole('dialog').waitFor({ state: 'hidden', timeout: 5000 })
     await p.evaluate((h) => (location.hash = h), projectHash)
     await settle(p).catch(() => {})
     // 项目首页：和首页一样列等你处理的对话；输入和已有对话是同一件事的要求时，提示可以直接发过去

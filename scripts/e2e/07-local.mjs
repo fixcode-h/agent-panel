@@ -1254,7 +1254,7 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
     const libFile = () => JSON.parse(readFileSync(path.join(dataDir, 'config/mcp-library.json'), 'utf8')).servers
     // 在面板里装（全局）：存面板的库，能在启动时带的 Claude Code、Codex 的配置不写；
     // 自定义 CLI 的定义里没写 inject，退回写进它的配置，界面上按 fallback 注明
-    ov = await call('PUT', '/mcp-tools/mini', { server, clis: ['claude', 'codex', 'custom'] })
+    ov = await call('PUT', '/mcp-tools/mini', { mode: 'create', server, clis: ['claude', 'codex', 'custom'] })
     const gm = ov.servers.find((x) => x.name === 'mini')
     assert.deepEqual(
       [gm.clis, gm.activation, gm.fallback, gm.own],
@@ -1277,10 +1277,10 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
       url: 'https://x.example/mcp',
       headers: { A: 'b' },
     }
-    await call('PUT', '/mcp-tools/web', { server: remote, clis: ['claude', 'custom'] })
+    await call('PUT', '/mcp-tools/web', { mode: 'create', server: remote, clis: ['claude', 'custom'] })
     assert.equal(customMcp().web.url, 'https://x.example/mcp')
     // Pi：库里的条目写成这一轮的扩展文件、用 -e 带上（它只能从文件读），不写 ~/.pi/agent/mcp.json，跑完文件就删
-    await call('PUT', '/mcp-tools/web', { server: remote, clis: ['claude', 'custom', 'pi'] })
+    await call('PUT', '/mcp-tools/web', { mode: 'update', server: remote, clis: ['claude', 'custom', 'pi'] })
     const piRun = await call('POST', '/tasks', {
       projectId: project.id,
       mode: 'chat',
@@ -1299,14 +1299,19 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
     assert.ok(!existsSync(path.join(homeDir, '.pi', 'agent', 'mcp.json')), 'Pi 自己的 mcp.json 不写')
     // 退回写配置的只剩自定义 CLI，Pi 不在里面
     assert.deepEqual((await call('GET', '/mcp-tools')).servers.find((x) => x.name === 'web').fallback, ['custom'])
-    await call('PUT', '/mcp-tools/web', { server: remote, clis: ['claude', 'custom'] })
+    await call('PUT', '/mcp-tools/web', { mode: 'update', server: remote, clis: ['claude', 'custom'] })
     assert.equal(claudeMcp().mcpServers.web, undefined)
     // 改成按项目生效再改回来：只是记一笔，文件不动
-    ov = await call('PUT', '/mcp-tools/mini', { server, clis: ['claude', 'codex', 'custom'], activation: 'project' })
+    ov = await call('PUT', '/mcp-tools/mini', {
+      mode: 'update',
+      server,
+      clis: ['claude', 'codex', 'custom'],
+      activation: 'project',
+    })
     assert.equal(ov.servers.find((x) => x.name === 'mini').activation, 'project')
     assert.ok(ov.clis.find((c) => c.id === 'claude').perProject)
     // 不给 activation：保持原来的
-    ov = await call('PUT', '/mcp-tools/mini', { server, clis: ['codex'] })
+    ov = await call('PUT', '/mcp-tools/mini', { mode: 'update', server, clis: ['codex'] })
     assert.equal(ov.servers.find((x) => x.name === 'mini').activation, 'project')
     assert.equal(customMcp().mini, undefined, '不再交给自定义 CLI：它配置里的那份移除')
     // 移到面板：Codex 配置里的 old 进面板的库（全局），配置里那一份删掉，别的内容留着
@@ -1322,7 +1327,9 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
     ov = await call('GET', '/mcp-tools')
     assert.deepEqual(ov.servers, [])
     assert.equal(customMcp().web, undefined)
-    await assert.rejects(call('PUT', '/mcp-tools/bad name', { server: { ...server, name: 'bad name' }, clis: [] }))
+    await assert.rejects(
+      call('PUT', '/mcp-tools/bad name', { mode: 'create', server: { ...server, name: 'bad name' }, clis: [] }),
+    )
   }
   step('MCP 工具：存面板的库、不能启动时带的 CLI 才写它的配置，CLI 自己配置里的只读可移到面板，测试连接能列出工具')
 

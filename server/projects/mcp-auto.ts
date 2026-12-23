@@ -87,7 +87,7 @@ async function doImport(
     }
     if (cur && !sameServer(cur, sv.data)) continue
     if (!cur) {
-      await saveMcpEntry(sv.data, allClis, 'project')
+      await saveMcpEntry(sv.data, allClis, { mode: 'create', activation: 'project' })
       out.imported.push(d.name)
     }
     out.enabled.push(d.name)

@@ -691,6 +691,12 @@ export const EN_SETTINGS: Record<string, string> = {
   '编辑 MCP 工具': 'Edit MCP tool',
   '添加 MCP 工具': 'Add MCP tool',
   测试连接: 'Test connection',
+  '已经有「{name}」这个 MCP 工具了：去「MCP 工具」页改它，或者换个名字':
+    'There is already an MCP tool named "{name}". Edit it on the MCP tools page, or pick another name',
+  'Agent 自己的配置里已经有「{name}」了：在「MCP 工具」页把它移到面板再改，或者换个名字':
+    'An agent already has "{name}" in its own config. Move it to the panel on the MCP tools page and edit it there, or pick another name',
+  '没写明是新建还是修改（mode 写 create 或 update），没有保存。页面是面板更新前打开的话，刷新一下再存':
+    'The request does not say whether this is new or an edit (set mode to create or update), so nothing was saved. If this page was open before the panel updated, refresh it and save again',
   已经有同名的工具了: 'A tool with this name already exists',
   '工具名只能用字母、数字、- 和 _': 'Tool names may only use letters, digits, - and _',
   创建后不能改名: "Can't be renamed after creating",
