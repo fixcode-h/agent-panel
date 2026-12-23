@@ -21,10 +21,8 @@ function reviewSlash(
   const way = reviewWay(task, agents, settings)
   if (way === 'child') return undefined
   if (way === 'cli' || !orch) return reviewPrompt(args ? saidTarget(args) : { type: 'uncommitted' })
-  const scope = args
-    ? { kind: 'said' as const, text: args }
-    : { kind: task.changes.length ? ('own' as const) : ('uncommitted' as const) }
-  return reviewAskPrompt(task, agents, scope, !!orch.coordinator)
+  const rest = { kind: task.changes.length ? ('own' as const) : ('uncommitted' as const) }
+  return reviewAskPrompt(task, agents, args ? { kind: 'said', text: args, rest } : rest, !!orch.coordinator)
 }
 
 /** 按对话不同写法不一样的内置命令（见 server/slash.ts 的 BuiltinOf）：新开一轮和留着的进程收到下一句都用它 */

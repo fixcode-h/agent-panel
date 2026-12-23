@@ -53,7 +53,12 @@ test('交给对话的要求：派哪个角色、和谁比写清楚；提问关�
   assert.match(branch, /采纳的你来改/)
   assert.doesNotMatch(branch, /review_triage/, '不是子对话就没有收尾这一说')
   assert.match(reviewAskPrompt(task(), agents, { kind: 'uncommitted' }, true), /base 写 "HEAD"/)
-  const kid = reviewAskPrompt(task({ parentTaskId: 'top' }), agents, { kind: 'said', text: '只看登录页' }, false)
-  assert.match(kid, /照用户写的「只看登录页」/)
+  const kid = reviewAskPrompt(
+    task({ parentTaskId: 'top' }),
+    agents,
+    { kind: 'said', text: '只看登录页', rest: { kind: 'merged', base: 'c0ffee', files: ['a.ts'] } },
+    false,
+  )
+  assert.match(kid, /照用户写的「只看登录页」.*没说范围就是.*base 写 "c0ffee"、files 写 \["a\.ts"\]/)
   assert.match(kid, /submit_merge 的 review_triage 照用户定的写/, '子对话的这次评审收尾时算数')
 })

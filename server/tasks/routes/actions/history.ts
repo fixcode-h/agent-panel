@@ -18,6 +18,7 @@ import { saveReverted } from './revert.ts'
 import { reviewWay } from '../../../../shared/review/ask.ts'
 import { getSettings } from '../../../settings.ts'
 import { planReview } from './review.ts'
+import { trackDirect } from '../conversation/track.ts'
 
 /** 没在执行的对话任务：停着的，或者答完停在等下一句、进程还留着的（restingTask）。分叉、撤回、压缩、审查都要先停下 */
 async function quietTask(s: TasksScope, c: Context, chatOnly = true) {
@@ -215,7 +216,9 @@ export function historyRoutes(s: TasksScope): Hono {
     if ('error' in plan) return s.bad(c, plan.error)
     if (!(await closeResting(s, task.id))) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
     if (!plan.op) {
-      // 派评审、开评审子对话：就是替用户发一条消息，完成了的子对话照样重新算进行中（之后可能按意见改）
+      // 派评审、开评审子对话：就是替用户发一条消息，完成了的子对话照样重新算进行中（之后可能按意见改）。
+      // 和用户自己发的一样挂到父对话的计划上：不挂的话父对话不知道它又动起来了，采纳后改的也没人等着收
+      if (task.parentTaskId) await trackDirect(s, task, plan.text)
       try {
         // follow-up-ok: 用户自己点的「审查改动」
         return c.json(await s.followUp(task.id, { text: plan.text, attachments: [], prompt: plan.prompt }))

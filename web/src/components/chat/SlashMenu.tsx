@@ -237,11 +237,13 @@ export function useSlashMenu({
   const intercept = (v: string) => {
     // 选的是 CLI 自己的同名命令（行内卡片）时按命令发，不要当成面板的压缩 / 审查
     if (commandChip(editor.current?.text() ?? '') || scope !== 'task' || !onAction) return false
-    const m = /^\/(compact|review)(?:\s+(\S+))?\s*$/.exec(v.trim())
+    // /review 后面写一句话（带空格的也算）和写分支名走同一条路：谁来审、问谁定都由服务端按这个对话算（server/tasks/routes/actions/review.ts）
+    const m = /^\/(compact|review)(?:\s+([\s\S]+))?$/.exec(v.trim())
     if (!m) return false
     if (m[1] === 'compact' && m[2]) return false
-    onAction(m[1] as SlashAction, m[2] ?? '')
+    // 先清再执行：没执行成时 onAction 会把这句放回输入框
     setText('')
+    onAction(m[1] as SlashAction, m[2] ?? '')
     return true
   }
 

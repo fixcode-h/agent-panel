@@ -145,6 +145,29 @@ await runShard(
 
     // ---- 用户点「审查改动」：协调器派一次评审，意见带编号，逐条请用户定 ----
     const review = (id, body = {}) => call('POST', `/tasks/${id}/review`, body)
+    // 做完、已经合回去的子对话：独立分支的目录回收了，再开一轮时分支重建、改动从头算，以前评审只收到「没有改动」
+    assert.deepEqual(
+      closed.changes.map((x) => x.path),
+      ['claude-output.txt'],
+    )
+    await review(made.id)
+    const late = await waitFor(
+      () => readLog(log).find((c) => (c.input ?? '').includes(`相对「${closed.baseRef}」的改动`)),
+      { label: '合回去的子对话派出评审', timeout: 40000 },
+    )
+    assert.match(late.input.split('改动文件：')[1] ?? '', /claude-output\.txt/, '评审收到的是它合回去的那些改动')
+    const waits = async () =>
+      (await get(top.id)).plans
+        .at(-1)
+        .steps.flatMap((x) => x.waits.filter((w) => w.ref === made.id).map((w) => w.state))
+    assert.deepEqual(await waits(), ['ok', 'waiting'], '父对话的计划里重新挂上等它')
+    await settled(made.id)
+    await waitFor(async () => (await waits()).join() === 'ok,ok', {
+      label: '没有新改动：自己收口、父对话收到',
+      timeout: 30000,
+    })
+    step('已经合回去的子对话点审查改动：评审收得到它合回去的改动，父对话知道它又动起来了')
+
     const boss = await open({ agentId: coder.id, prompt: '登录这块交给你', askUser: true })
     await settled(boss.id)
     const before = (await get(boss.id)).messages.length

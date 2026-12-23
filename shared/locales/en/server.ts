@@ -623,6 +623,10 @@ export const EN_SERVER: Record<string, string> = {
     "The project isn't a git repository, so there's no branch to compare with. Leave out the branch name to review the files changed in this conversation",
   '没有可审查的改动：这个对话没改过文件，工作区里也没有还没提交的。要看已经提交的，发「/review 分支名」':
     'Nothing to review: this conversation changed no files and there are no uncommitted changes. To review committed work, send “/review branch-name”',
+  '没有可审查的改动：工作区里没有还没提交的。要看已经提交的，发「/review 分支名」':
+    'Nothing to review: there are no uncommitted changes. To review committed work, send “/review branch-name”',
+  '这个对话改的已经合回去了，找不到它开始时的提交，看不出改了什么；发「/review 分支名」和分支比':
+    "This conversation's changes are already merged and the commit it started from can't be found, so there's no way to tell what it changed. Send “/review branch-name” to compare with a branch",
   '没有可审查的改动：这个对话自己没改过文件。子对话改的，进那个子对话里点「审查改动」':
     'Nothing to review: this conversation changed no files itself. For changes made by a sub-conversation, open it and click “Review changes” there',
   审查还没提交的改动: 'Review uncommitted changes',

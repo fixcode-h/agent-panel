@@ -20,7 +20,8 @@ export const isAskReview = (input) => input.includes(ASKED) || input.includes(DO
 export async function askReview(input, panelCall) {
   if (!input.includes(ASKED)) return
   const agent = /agent 写「([^」]+)」/.exec(input)?.[1]
-  const base = /base 写 "([^"]+)"，面板会附上差异/.exec(input)?.[1]
+  const base = /base 写 "([^"]+)"/.exec(input)?.[1]
+  const files = /files 写 (\[.*?\])/.exec(input)?.[1]
   await panelCall('spawn_agents', {
     tasks: [
       {
@@ -32,6 +33,7 @@ export async function askReview(input, panelCall) {
           changes: '- app.txt：加了保存名字',
           checks: '没跑',
           ...(base ? { base } : {}),
+          ...(files ? { files: JSON.parse(files) } : {}),
         },
       },
     ],

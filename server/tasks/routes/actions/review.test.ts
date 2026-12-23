@@ -71,6 +71,8 @@ test('不是 git 的项目：对话自己改过文件照样能派评审，和分
 
 test('直接用 CLI 和全能对话：照旧走 CLI 的审查、开评审子对话', async () => {
   const dir = project()
+  assert.match(((await planReview(dir, task(), [], 'cli')) as { error: string }).error, /没有还没提交的/, '不白跑一轮')
+  put(dir, 'draft.ts')
   assert.deepEqual(await planReview(dir, task(), [], 'cli'), {
     text: '审查还没提交的改动',
     op: { kind: 'review', target: { type: 'uncommitted' } },
@@ -83,6 +85,11 @@ test('直接用 CLI 和全能对话：照旧走 CLI 的审查、开评审子对�
   const said = (await planReview(dir, task(), [], 'cli', '重点看 并发')) as { op: { target: { type: string } } }
   assert.equal(said.op.target.type, 'custom')
   assert.deepEqual(await planReview('', task(), [], 'cli'), { error: '项目不是 git 仓库，没法审查改动' })
+  assert.deepEqual(
+    await planReview('', task(), [], 'cli', '看看上面那段 SQL 有没有问题'),
+    { text: '/review 看看上面那段 SQL 有没有问题' },
+    'Chat 页写了要审什么的照写的审，不拿「不是 git」拦',
+  )
   assert.deepEqual(await planReview(dir, task(), [], 'child', 'side'), { text: '/review side' })
 })
 
@@ -102,4 +109,23 @@ test('和分支比：从分叉点比起，对方后来的提交不算；子对�
   assert.equal(await reviewFrom(dir, 'HEAD', start), start, '子对话提交过的也要看到')
   assert.equal(await reviewFrom(dir, 'up', mine), start, '写的范围更大就用写的')
   assert.equal(await reviewFrom(dir, 'nope', start), '', '认不出的不悄悄换成别的范围')
+})
+
+test('改完已经合回去、独立分支的目录回收了：点名从它开始时的提交比，不然重建出来的分支上「没有改动」', async () => {
+  const dir = project()
+  const start = head(dir)
+  commit(dir, 'a.ts')
+  commit(dir, 'others.ts')
+  const over = (baseRef: string, state = 'merged') => ({
+    ...changed,
+    baseRef,
+    worktree: { path: `${dir}-gone`, branch: 'x', baseBranch: 'master', state },
+  })
+  const plan = (o: object, arg = '') => planReview(dir, task(o as Record<string, unknown>), [boss], 'subtask', arg)
+  const got = (await plan(over(start))) as { text: string; prompt: string }
+  assert.equal(got.text, '审查这个对话改过的文件')
+  assert.ok(got.prompt.includes(`base 写 "${start}"、files 写 ["a.ts"]`), got.prompt)
+  assert.ok(((await plan(over(start), '重点看 并发')) as { prompt: string }).prompt.includes(`base 写 "${start}"`))
+  assert.match(((await plan(over('0'.repeat(40)))) as { error: string }).error, /找不到它开始时的提交/)
+  assert.match(((await plan(over(start, 'discarded'))) as { prompt: string }).prompt, /不写 base/)
 })

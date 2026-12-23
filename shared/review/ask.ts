@@ -35,22 +35,29 @@ export function reviewWay(task: Task, agents: Agent[], settings: Settings): Revi
  * uncommitted：这个对话没改过文件时，看工作区里还没提交的；branch：用户写了分支名，看相对它的
  */
 export type ReviewScope =
+  | PlainScope
+  /** 用户在 /review 后面写了一句话：范围和重点照他说的；没说范围时按 rest */
+  | { kind: 'said'; text: string; rest: PlainScope }
+
+type PlainScope =
   | { kind: 'own' }
+  /** 改完已经合回去、独立分支的目录回收了：再开一轮时分支从合回去的那边重建，改动从头算，得点名从哪个提交比、比哪些文件 */
+  | { kind: 'merged'; base: string; files: string[] }
   | { kind: 'uncommitted' }
   | { kind: 'branch'; branch: string }
-  /** 用户在 /review 后面写了一句话：范围和重点照他说的 */
-  | { kind: 'said'; text: string }
 
 function scopeText(s: ReviewScope): string {
   switch (s.kind) {
     case 'own':
       return '这个对话改过的文件（页面上「本对话改动」列的那些）。review 里不写 base，面板会附上全部差异。'
+    case 'merged':
+      return `这个对话改过、已经合回去的文件。review 里 base 写 "${s.base}"、files 写 ${JSON.stringify(s.files)}，照抄不要改，面板会附上差异（不写就取不到）。合回之后别人又改过同一个文件的也在差异里，不是这个对话改的不用提。`
     case 'uncommitted':
       return '工作区里还没提交的改动（这个对话自己没改过文件）。review 里 base 写 "HEAD"，面板会附上差异。'
     case 'branch':
       return `相对「${s.branch}」的改动（含还没提交的）。review 里 base 写 "${s.branch}"，面板会附上差异。`
     case 'said':
-      return `照用户写的「${s.text}」。没说范围就是这个对话改过的文件（review 里不写 base）；这个对话没改过文件就看还没提交的（base 写 "HEAD"）；写了分支名就和它比（base 写分支名）。要重点看的写进 focus。`
+      return `照用户写的「${s.text}」。没说范围就是${scopeText(s.rest)}写了分支名就和它比（base 写分支名）。要重点看的写进 focus。`
   }
 }
 
