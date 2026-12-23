@@ -122,8 +122,8 @@ export const EN_BUG_FLOW: Record<string, string> = {
     'Reproduce once with the steps below, paste the logs on the right and click "Submit logs, continue"',
   '同意加日志，它只在日志计划里的文件加临时日志、不改逻辑；手上已有日志可以直接贴在右边':
     'Agree to add logs: it only adds temporary logs in the files of the log plan and changes no logic. If you already have logs, paste them on the right',
-  '同意根因，它开始设计修复方案；不同意就选中文字标出疑问，点「否决」':
-    'Agree with the root cause and it designs the fix; if not, select text to mark your doubts and click "Reject"',
+  '同意根因，它开始设计修复方案；不同意就选中文字标出疑问，点「不认同」':
+    'Agree with the root cause and it designs the fix; if not, select text to mark your doubts and click "Disagree"',
   '根因和修复方案一起确认，确认了它才开始改代码':
     'Confirm the root cause and the fix together; it only starts changing code after you confirm',
   '确认方案，它才开始改代码': 'Confirm the plan; it only starts changing code after that',
@@ -230,6 +230,6 @@ export const EN_BUG_FLOW: Record<string, string> = {
   不用改代码: 'No code change',
   '你同意了：不用改代码，它在告诉你怎么处理并收尾':
     'You agreed no code change is needed; it is explaining what to do and wrapping up',
-  '它查下来不用改代码：同意这个结论，它告诉你怎么处理后收尾；不同意就选中文字标出疑问，点「否决」':
-    'It found no code change is needed: agree and it will explain what to do, then wrap up; if you disagree, select text to raise a question and click Reject',
+  '它查下来不用改代码：同意这个结论，它告诉你怎么处理后收尾；不同意就选中文字标出疑问，点「不认同」':
+    'It found no code change is needed: agree and it will explain what to do, then wrap up; if you disagree, select text to raise a question and click "Disagree"',
 }
