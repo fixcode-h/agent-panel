@@ -234,4 +234,14 @@ export const EN_ALERTS: Record<string, string> = {
     "This node's review failed several rounds in a row without the issues getting fewer, so the panel stopped at the workflow's review round limit. The last round's feedback is below.",
   '看意见判断：点「继续执行」会带上这些意见重做这个节点；意见不合理就调整工作流里验收的说明或「验收最多轮数」。':
     'Judge the feedback: Continue reruns this node with it; if the feedback is unreasonable, adjust the review instructions or "Max review rounds" in the workflow.',
+  // 服务端有一处出错、面板没退出（server/runtime/faults.ts）
+  '程序启动不了：{what}': "Couldn't start {what}",
+  外部程序出错: 'An external program failed',
+  '网络错误：{what}': 'Network error: {what}',
+  '文件读写失败：{what}': "Couldn't read or write a file: {what}",
+  文件读写失败: "Couldn't read or write a file",
+  打开日志: 'Open logs',
+  '（已出现 {n} 次）': ' ({n} times)',
+  '{error}。面板和其他对话照常运行，详情在运行日志里。':
+    '{error}. The panel and your other chats keep running; see the log for details.',
 }

@@ -10,6 +10,7 @@ import { OutsideCleanupNotice } from '@/components/library/agent-install/Outside
 import { ImportNotice } from '@/components/settings/ImportNotice'
 import { useScheduleAlerts } from '@/lib/schedule-alerts'
 import { useAppProxyAlerts } from '@/components/tools/app-proxy/alerts'
+import { usePanelFaults } from '@/lib/live/panel-faults'
 import { ProjectsPage } from '@/pages/ProjectsPage'
 import { HomePage } from '@/pages/HomePage'
 import { ChatPage } from '@/pages/ChatPage'
@@ -151,6 +152,7 @@ function TaskWatcher() {
   useTaskDoneUnread(tasks, viewing)
   useScheduleAlerts()
   useAppProxyAlerts()
+  usePanelFaults()
   useTaskNotifications(tasks, (t) =>
     go(t.projectId ? { page: 'projects', id: t.projectId, sub: t.id } : { page: 'chat', id: t.id }),
   )

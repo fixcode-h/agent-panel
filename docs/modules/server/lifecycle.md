@@ -57,12 +57,27 @@
 
 以前只有强制更新会记名单；普通的关面板（SIGTERM）、崩溃之后，所有对话都停在「面板重启时中断」，只能逐个点「继续」（实测报告问题 18）。现在：
 
-- **记录**：`tasksApi().stopAll()` 停 CLI 之前调同一个 `interruptedTasks()`（名单口径同上，只记这次真正被打断的），写进 `cache/interrupted-by-restart.json`（`server/restart-interrupted.ts` 的 `recordRestart`：空名单也写，把上次没处理的冲掉）。强制更新走 `stopAll({ forUpdate: true })` 写空名单，被打断的任务交给上面的弹窗，不在首页再问一遍。没正常退出（崩溃、被杀）来不及记名单：`migrateOnStart` 返回迁移时 `restartUnfinished` 成立的任务 id（`tasksApi` 的 `ready` 就是它），读名单时并进来——崩溃路径没有「本次打断了谁」的记录，只能按 `restartUnfinished` 判「重启前还有没有活」，所以它仍包含闲置但计划没做完的任务。
+- **记录**：`tasksApi().stopAll()` 停 CLI 之前调同一个 `interruptedTasks()`（名单口径同上，只记这次真正被打断的），写进 `cache/interrupted-by-restart.json`（`server/restart-interrupted.ts` 的 `recordRestart`：空名单也写，把上次没处理的冲掉）。强制更新走 `stopAll({ forUpdate: true })` 写空名单，被打断的任务交给上面的弹窗，不在首页再问一遍。进程被杀、断电来不及记名单（没接住的程序错误退出时记得上，见下一节）：`migrateOnStart` 返回迁移时 `restartUnfinished` 成立的任务 id（`tasksApi` 的 `ready` 就是它），读名单时并进来——崩溃路径没有「本次打断了谁」的记录，只能按 `restartUnfinished` 判「重启前还有没有活」，所以它仍包含闲置但计划没做完的任务。
 - **接口**：`GET /app/restart-interrupted`、`POST /app/restart-interrupted/ack`（`restartRoutes`，挂在 `interruptedApi` 里，同一组依赖）。强制更新的记录还没处理时，它列过的 id 不在这里出现。读取时只留 `shared/resume-kids.ts` 的 `restartResumable` 成立的：顶层（子对话由父对话继续时 `resumeKids` 连带拉起，用户停掉的、已交付的子对话那边按 `sortStoppedKids` 跳过）、还停着、停止原因还是 `restart`（重启后用户继续过又自己停了、已经做完的都不列）、没归档 / 导入 / 删除。
 - **界面**：`web/src/components/tasks/RestartResumeBar.tsx`，首页输入框下面一条「上次面板关闭时有 N 个对话在运行，已经中断：逐个看 / 全部继续 / ×」。全部继续逐个调 `POST /tasks/:id/resume`，没能继续的留在列表里写明原因；全部成功或点 × 才确认。
 - **不做「重启后自动继续」**：继续会花钱、会接着改项目，用户可能正是因为它跑偏了才关的面板。
 
 回归：`server/restart-interrupted.test.ts`、`server/tasks/startup.test.ts` 的「返回上次没正常退出时还在执行的对话」、界面检查 `scripts/ui/08-misc.mjs` 的「首页-重启后全部继续」。
+
+## 没接住的错误：接着跑还是退出
+
+一个面板进程里同时跑着很多对话，某处漏接一个 `error` 事件不该让它们全断；但程序自己的状态已经不可信时，接着跑会写坏数据。`server/runtime/crash-guard.ts` 的 `installCrashGuard` 接住没人接的异常，按 `server/runtime/faults.ts` 的 `faultKind` 分两种：
+
+- **接着跑**：外部程序起不来（`spawn`）、连不上（`connect`、域名解析、连接断开、端口被占）、文件读写失败（磁盘满、没权限、被占用、不在了）。只认系统调用报的错，写成白名单。记一条带堆栈的日志，并推到页面弹一句提示（推送事件 `panel-fault`，页面在 `web/src/lib/live/panel-faults.ts`）。同一种错误 10 分钟内只弹一次，到点还在出就报一次总数；没有页面开着时攒着，页面连上再补。往已经关掉的管道里写（`EPIPE`）只记日志不弹。
+- **退出**：其余全部（TypeError、断言失败、`EBADF` 这类用错句柄）。先收拾再以 1 退出，最多 3 秒：在跑的对话按内存里最新的样子写盘（`server/tasks/exit-save.ts`，流式输出平时最多每 3 秒才存一次）→ 停 CLI，最多等 2 秒，记下「被打断的对话」→ 没停下的强杀 → 再写一次。哪一步出错、卡住都会退。启动完之前（还没登记收拾动作）哪一类都直接退，免得留下一个没在服务的空进程。
+
+没接住的 Promise 拒绝照旧只记日志。日志文件自己写不进去时歇一分钟再试，磁盘腾出来以后接着记。
+
+**这是兜底**：弹出来的提示只有系统的原始报错，说不清是哪件事失败了。起进程、开文件流照样就地接 `error`；边跑边写的日志用 `server/disk/log-stream.ts` 的 `openLogStream`，它会说明是谁的日志。
+
+**谁再拉起来**：macOS / Linux 装成服务的由 launchd / systemd 拉起。Windows 由托盘拉起（`scripts/tray/ExitPolicy.cs`）：就绪过之后异常退出的自动重启，就绪后气泡提示一句；5 分钟内第 3 次，或者根本没就绪过（端口被占、已经开着一个），弹窗说明原因、问要不要重启。用户从菜单退出、更新要求的重启（退出码 75）不受影响。
+
+回归：`server/runtime/faults.test.ts`（分类、合并）、`server/runtime/crash-guard.test.ts`（顺序、限时）、`scripts/e2e/19-crash-guard.mjs`（真服务端里有对话在跑时造这几种错误）、`scripts/tray/test/ExitPolicyTest.cs`（CI 的 tray job 编译并运行，再真的杀一次服务看托盘拉不拉得起来）。
 
 ## 额度用完、被限流后自动接上（2026-11-11，Agent 模式扩展 1）
 
