@@ -43,6 +43,8 @@ export function useSettingsSearch({
       s.icon && <s.icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
     )
   const defName = CLIS.find((c) => c.id === defCli)?.name ?? defCli
+  // SECTIONS 每次渲染都重建，按它的 id 序列判断变化
+  const sectionIds = SECTIONS.map((s) => s.id).join()
   // 索引存的是中文原文：翻成当前语言再搜；各个 CLI 共用的那页（@cli）落到默认 CLI 上
   const searchItems = useMemo(() => {
     const vars = { cli: defName }
@@ -69,9 +71,9 @@ export function useSettingsSearch({
       })
     }
     return items
-    // SECTIONS 每次渲染都重建，按它的 id 序列判断变化即可
+    // 用 sectionIds 代替 SECTIONS（见上）
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [SECTIONS.map((s) => s.id).join(), defCli, defName])
+  }, [sectionIds, defCli, defName])
   // 结果按左栏的顺序分组；整页那一项排在组里最前面
   const hitGroups: SettingsHitGroup[] = searching
     ? SECTIONS.flatMap((s) => {
