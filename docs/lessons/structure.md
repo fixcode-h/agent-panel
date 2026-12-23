@@ -49,7 +49,8 @@ paths: server/**, shared/**, web/src/**, scripts/structure-check.mjs, scripts/st
 
 - 规则：界面要跟着服务端变化时，用已有的推送（`web/src/lib/task-stream.ts`、服务端的 `onTaskChange`），没有合适的就扩展推送，不在组件里加 `setInterval` 拉接口。走表用 `web/src/lib/useNow.ts`。
 - 规则：页面取数据用 `web/src/lib/api/use-resource.ts` 的 `useResource`，不手写「`useEffect` 里调接口再 `setState`」。要跟着服务端变的：数据小、变得勤的让服务端推整份（`push`）；其余在 `shared/live/changed.ts` 登记一类，服务端写完数据调 `server/page-events.ts` 的 `resourceChanged`，页面用 `changed` 跟着重取（ADR 0109）。加了一类就在界面检查里加一步「别处改了、页面跟上」。确实只能定时的（比如外部进程没有事件），在那一行写 `interval-ok: 原因`。
-- 防线：结构检查（`setInterval` 数）。
+- 起因（手写取数）：差异窗口自己在 `useEffect` 里取差异、没判断结果过没过期，连着翻文件时前一个文件晚到的结果顶掉了现在这个，窗口一直停在「正在读取差异…」（2026-12-23）。同一份东西变了要重取、又不想闪回加载中的，把它放在 `deps` 外面、用 `reload()`（`DiffDialog.tsx`）。
+- 防线：结构检查（`setInterval` 数）；ui-check `02c`「差异-后一个文件先到」。
 
 ## catch 里什么都不做时写明为什么
 
