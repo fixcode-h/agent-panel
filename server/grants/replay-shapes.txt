@@ -99,7 +99,7 @@
 只读 | cd "G:/ws/Game" && rg -n "OpenShop" Content/Script -g '*.lua' | head -20; echo ===; rg -n "CloseShop" Source -g '*.cpp' | head
 只读 | rg -A 12 -n "function ShopSystem:Open" Content/Script/Shop/ShopSystem.lua | head -40
 只读 | rg --files Design/Tables -g '*Shop*.xlsx' | head
-放行 | rg -o "OpenShop|CloseShop" Content/Script/Shop/ShopSystem.lua | sort | uniq -c
+只读 | rg -o "OpenShop|CloseShop" Content/Script/Shop/ShopSystem.lua | sort | uniq -c
 只读 | rg -n "LogShop: Error" Saved/Logs/Game.log | tail -20
 只读 | p4 opened | grep -i "design/tables" | head -20
 放行 | $log='G:\ws\Game\Saved\Logs\Game.log'; rg -n "LogShop" $log | Select-Object -Last 4

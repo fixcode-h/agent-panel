@@ -45,7 +45,7 @@
 | 字段                                    | 写                                                  | 读                                      |
 | --------------------------------------- | --------------------------------------------------- | --------------------------------------- |
 | `prewarmMode`                           | run-events、run-wait                                | run-events、run-wait、runner            |
-| `turnMark`                              | run-wait                                            | run-finish、run-wait、runner            |
+| `turnMark`                              | run-events、run-wait                                | run-finish、run-wait、runner            |
 | `changesOpen`                           | runner                                              | runner                                  |
 | `cur`                                   | run-events、run-finish、run-steer、run-wait、runner | 同左                                    |
 | `result`                                | run-events                                          | run-events、run-wait、runner            |
@@ -63,7 +63,7 @@
 | `toolWaited`、`waitingHelpers`          | run-wait                                            | run-wait、runner                        |
 | `fromUser`                              | run-wait                                            | run-wait                                |
 
-- 重跑之间要带着走的计数（断线次数、环境卡住次数、要补进下一次的说明）不在 `RunState` 里，而是 `RetryState`（`run-recover.ts`），作为 `runAgent` 的第三个参数传进下一次。每个重跑都写成 `rerun(call, { ...rs, ... })` 或 `keepEnvStall(rs)`，漏带会让次数清零、无限重试；`server/exec/hints.test.ts` 按源码核对每一处 `rerun(` 都带着它。
+- 重跑之间要带着走的计数（断线次数、环境卡住次数、要补进下一次的说明）不在 `RunState` 里，而是 `RetryState`（`run-recover.ts`），作为 `runAgent` 的第三个参数传进下一次。每个重跑都写成 `rerun(await redo(), { ...rs, ... })` 或 `keepEnvStall(rs)`，漏带会让次数清零、无限重试；`server/exec/hints.test.ts` 按源码核对每一处 `rerun(` 都带着它。`redo()` 是这一句的调用：留着的、提前启动的进程处理的是后来等到的那句时按那句重拼提示，直接用 `call` 答的是进程启动时那一句。
 - `endTurn`（`markTurnDone` / `onTurnEnd`）只留在 `runner.ts` 一处：`scripts/rules-check.mjs` 第 8 条要求它们在 runner 里只出现一次。
 - 新逻辑别再写回 `runAgent` 的闭包：放进对应阶段的文件，需要的状态从 `RunState` 和 deps 拿，deps 里写清楚要什么（`docs/lessons/structure.md`）。
 

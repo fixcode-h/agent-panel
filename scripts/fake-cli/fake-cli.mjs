@@ -2814,7 +2814,7 @@ if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume'
       // 和正常一轮一样收尾：RPC 常驻时等面板发下一轮或关 stdin，直接 return 会让面板等不到这一轮结束
       return await exitTurn(0)
     }
-    const bad = input.includes('FAIL')
+    let bad = input.includes('FAIL')
     ev({ type: 'run_start', sessionId: session })
     ev({ type: 'model_request_start' })
     ev({ type: 'message_start' })
@@ -2854,7 +2854,9 @@ if (kind === 'claude' && input.includes('ONLY_TALK') && args.includes('--resume'
           process.env.FAKE_CLI_LOG + '.wait',
           JSON.stringify({ kind, got, hint: input.includes('wait_user_message') }) + '\n',
         )
-      if (!got.includes('用户已经离开了这个对话')) {
+      // 等到的这一句带 FAIL：处理它时出错退出（预热、保活的进程处理用户的话时失败）
+      bad = got.includes('FAIL')
+      if (!bad && !got.includes('用户已经离开了这个对话')) {
         const text = `\n等到的下一句：${got}`
         ev({ type: 'message_start' })
         for (const part of text.match(/.{1,6}/g)) ev({ type: 'text_delta', delta: part })

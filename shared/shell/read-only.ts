@@ -258,8 +258,11 @@ const READ_ONLY_GH: Record<string, string[]> = {
   auth: ['status'],
 } // 模块状态：常量，加载后不改
 
-/** 这些出现在任何位置都说明命令会写盘或者会派生新的命令，一律不当只读 */
-const WRITE_HINTS = ['>', '-delete', '-exec', '-execdir', '-fprint', '-fls', '--write', '--fix', '--output', '-o ']
+/**
+ * 这些出现在任何位置都说明命令会写盘或者会派生新的命令，一律不当只读。
+ * 短选项 -o 不在这里：它在 rg、grep 里是只输出匹配的部分，在 find 里是「或者」，真写文件的（sort、tree）登记在 WRITES
+ */
+const WRITE_HINTS = ['>', '-delete', '-exec', '-execdir', '-fprint', '-fls', '--write', '--fix', '--output']
 
 /** 程序本身只读、但带了这些参数就会写文件或跑别的程序的（选项能和值、别的短选项连着写：`sort -uo out`、`sort -oout`） */
 // 模块状态：常量，加载后不改
@@ -276,7 +279,8 @@ const WRITES: Record<string, (args: string[]) => boolean> = {
   file: (a) => a.some((x) => /^(-[a-zA-Z]*C|--compile)/.test(x)),
   ag: (a) => a.some((x) => x.startsWith('--pager')),
   ack: (a) => a.some((x) => x.startsWith('--pager')),
-  rg: (a) => a.some((x) => x.startsWith('--hostname-bin')),
+  // --pre 对每个文件先跑一条命令
+  rg: (a) => a.some((x) => /^--(hostname-bin|pre)(=|$)/.test(x)),
   svn: (a) => a.some((x) => /^--(diff-cmd|diff3-cmd|editor-cmd|config-)/.test(x)),
 }
 
@@ -350,7 +354,7 @@ function readOnlyPart(part: string): boolean {
   const text = part.trim().replace(/^[({\s]+/, '')
   if (!text) return false
   if (envSetPart(text)) return true
-  // 引号里的 `>`、`-o ` 是字（`Write-Output '--- a > b ---'`），不是重定向
+  // 引号里的 `>`、`--fix` 是字（`Write-Output '--- a > b ---'`），不是重定向
   const bare = blankQuoted(text)
   const all = text.split(/\s+/)
   const words = all.slice(skipSafeEnv(all))

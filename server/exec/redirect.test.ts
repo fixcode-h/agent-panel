@@ -52,6 +52,12 @@ test('只读命令：列目录、搜代码、看 git 历史和状态', () => {
     '(Get-Content a.md | Measure-Object -Line).Lines',
     'git log @{u}..HEAD --oneline',
     'rg std::string src',
+    // 这些程序的 -o 不是输出文件：只写匹配部分、「或者」、没进版本管理的文件、按主人找
+    'rg -o "id=\\d+" src | sort | uniq -c',
+    'grep -o x a.txt',
+    'find . -name "*.ts" -o -name "*.tsx"',
+    'git ls-files -o --exclude-standard',
+    'fd -o me src',
   ])
     assert.equal(readOnlyCommand(cmd), true, cmd)
 })
@@ -100,6 +106,9 @@ test('会写东西、跑测试、等外部状态的命令不当只读', () => {
     // 程序只读、参数会写文件或跑别的程序：「只读」权限按这份名单放行（用户 2026-12-23）
     'sort -uo a.txt a.txt',
     'sort -oout.txt a.txt',
+    'sort a.txt -o a.txt',
+    'tree src -o out.txt',
+    'rg -o x src > out.txt',
     'uniq a.txt b.txt',
     'tree -oout.txt',
     'fd -e log -x touch',
@@ -109,6 +118,7 @@ test('会写东西、跑测试、等外部状态的命令不当只读', () => {
     'sort --out=a.txt a.txt',
     'cat a.txt | uniq - b.txt',
     'rg --hostname-bin=sh x',
+    'rg --pre ./run.sh x src',
     'svn diff --diff-cmd sh',
     // PowerShell 会先跑参数里的括号和块，还能在结果上调方法、改属性：开头的程序只读不代表整条只读
     'Write-Output (npm install)',

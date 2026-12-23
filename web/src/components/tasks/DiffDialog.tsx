@@ -20,6 +20,7 @@ import { toast } from '@/lib/toast'
 import { copyText } from '@/lib/copy-text'
 import type { Task } from '@shared/schema'
 import type { FileDiff } from '@shared/files'
+import { taskInTurn } from '@shared/tasks/resting'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { useResource } from '@/lib/api/use-resource'
@@ -504,7 +505,7 @@ export function DiffDialog({
 
   const text = own ? (diff ?? '') : data && data.path === path ? data.diff : ''
   const ready = own || (!!data && data.path === path)
-  const running = task.status === 'running'
+  const running = taskInTurn(task)
   const shown = own ? (title ?? '') : (path ?? '')
   const revert = async () => {
     try {

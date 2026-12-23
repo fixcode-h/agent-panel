@@ -1878,6 +1878,18 @@ export function delegatePrompt(ask: { from: string; title: string; question: str
 }
 
 /**
+ * 正文不动、之后才单独记上的几样：这一轮在 CLI 会话里的位置、怎么交给 CLI 的、改动撤销过没有、警告收没收。
+ * 指纹不算它们的话既不落盘也不推给页面：重启后撤回找不到该从哪截、撤销过的改动又显示成没撤
+ */
+const laterMarks = ({ turn, delivery, turnChanges, alert }: TaskMessage) =>
+  [
+    turn && `${turn.session}.${turn.id}.${turn.end}${turn.cut ? '.cut' : ''}`,
+    delivery?.how,
+    turnChanges && `${turnChanges.files.length}${turnChanges.revertedAt ?? ''}`,
+    alert?.resolved?.length,
+  ].join(',')
+
+/**
  * 消息的指纹：文字、思考、工具和工具输出有变化时会变，推送增量时用来判断哪些消息要重发。
  * 提问卡片是否已回答也要算进去，否则在别处答完（父对话里点选、父对话转达）后卡片仍是「待决定」
  *
@@ -1889,7 +1901,7 @@ export function messageStamp(m: TaskMessage, withOutput = true) {
   const ask = m.ask
     ? `ask:${m.ask.by ?? ''}:${m.ask.answer ?? ''}:${m.ask.delegated ? 1 : 0}:${m.ask.delegatedAt ?? ''}:${m.ask.delegatedError ?? ''}`
     : ''
-  return `${m.text.length}|${m.thinking?.length ?? 0}|${m.error ? 1 : 0}|${ask}|${m.tools
+  return `${m.text.length}|${m.thinking?.length ?? 0}|${m.error ? 1 : 0}|${ask}|${laterMarks(m)}|${m.tools
     .map(
       (t) =>
         // 工具输出要带内容指纹：命令输出是按快照替换的，长度可能刚好不变（边跑边刷新的状态行），

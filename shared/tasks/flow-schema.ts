@@ -65,7 +65,7 @@ export const FlowRun = z.object({
   delegated: z.boolean().optional(),
   /** 运行停着时父对话已经代答了确认：继续执行回到确认时直接用这个回答，不再弹卡片（用过就清掉） */
   preAnswer: z.object({ allow: z.boolean(), answer: z.string().default('') }).optional(),
-  /** 已经就哪个阶段给父对话写过信（同一阶段只写一次，面板重启后也不重写） */
+  /** 已经就哪个阶段给父对话写过信（同一阶段只写一次，面板重启后也不重写；接着跑时清掉，再失败是新的一次） */
   told: z.string().default(''),
   /**
    * 起运行时说好跳过的主流程节点（节点 id；复盘 2026-11-25 B2：用户说「设计已经做完了，不要重做」，设计节点照样核对了一遍）。

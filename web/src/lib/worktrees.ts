@@ -33,6 +33,23 @@ export function groupWorktrees(items: WorktreeItem[]) {
   }
 }
 
+/**
+ * 重新读一个对话的独立分支情况（要问 git，大仓库一次几秒）：几处为同一件事（key 一样）要读的共用一次。
+ * 正在读的那次是为别的事开始的，读到的可能还是合并之前的样子：等它回来再读一次，不能搭它的，
+ * 不然合完了页面一直停在「没合回」。等着的几处合成一次
+ */
+export function createReloader(load: (id: string) => Promise<void>) {
+  const running = new Map<string, { key: string; done: Promise<void>; next?: Promise<void> }>()
+  const reload = (id: string, key: string): Promise<void> => {
+    const cur = running.get(id)
+    if (cur) return cur.key === key ? cur.done : (cur.next ??= cur.done.then(() => reload(id, key)))
+    const done = load(id).finally(() => running.delete(id))
+    running.set(id, { key, done })
+    return done
+  }
+  return reload
+}
+
 /** 一键删除对话的结果 */
 export interface BulkDeleted {
   /** 删掉的对话 */

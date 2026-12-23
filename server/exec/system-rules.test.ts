@@ -93,7 +93,7 @@ function conversation(cli: string) {
       apis: [],
       sessionKey: 'a1',
       chat: true,
-      op: !!o.op,
+      compact: o.op === 'compact',
       prewarm: false,
       retryCarry: '',
     })

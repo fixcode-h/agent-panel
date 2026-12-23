@@ -47,7 +47,7 @@ import { createDrafting } from './drafting.ts'
 import { createToolRows } from './tool-rows.ts'
 import { makeStillCurrent } from './still-current.ts'
 import { withRules } from './rules-watch.ts'
-import { newRunState } from './run-state.ts'
+import { newRunState, turnPlacer } from './run-state.ts'
 import { createApply } from './run-events.ts'
 import { createWaiting } from './run-wait.ts'
 import { afterProcess, finishTurn } from './run-finish.ts'
@@ -142,17 +142,17 @@ async function runAgent(
     apis: settings.apis,
     sessionKey,
     chat,
-    op: !!op,
+    compact: op?.kind === 'compact',
     prewarm,
     retryCarry,
   })
   const windowFor = await windowLookup(cliId, model, limits, cs, entries)
   /** 上下文超长降级时留给旧对话的 token 预算：剩下的给角色设定、提示词和这一轮的要求 */
   const carryBudget = () => Math.max(MIN_CLIP_TOKENS * 2, Math.floor(windowFor(model) * CONTEXT_CARRY_SHARE))
-  // 丢会话重开带给新会话的之前的对话，只有对话的普通一轮带：节点用完整提示就够；压缩、审查不带
-  //（/compact 前面多了历史就不再是斜杠命令）。截在这一轮的要求之前，要求在提示里（见 messagesBefore）
+  // 丢会话重开带给新会话的之前的对话：节点用完整提示就够，审查只看改动，都不带；压缩按它写摘要
+  //（见 compactBySummary）。截在这一轮的要求之前，要求在提示里（见 messagesBefore）
   const carryUpto = () => messagesBefore(task, st.turnMark.msg ?? (call.carry ? undefined : asker))
-  const carryForRestart = () => (chat && !op ? restartCarry(task, carryUpto(), carryBudget()) : '')
+  const carryForRestart = () => (chat && op?.kind !== 'review' ? restartCarry(task, carryUpto(), carryBudget()) : '')
   /**
    * 面板换了做法自动重跑（丢会话重开、去掉思考强度）前在对话里留一行：只写日志就是悄悄重试。不设 transient：
    * 继续执行时不能当状态说明弹掉。预热轮用户还没发话不记（思考强度那条由 tellNoEffort 在第一句到了后补）
@@ -284,8 +284,8 @@ async function runAgent(
     system.compacted()
     call.onCompacted?.()
   }
-  // 这一轮在 CLI 会话里的位置，结束后记在触发它的用户消息上（分叉、撤回用）
-  const turn: { id: string; end: string } = { id: '', end: '' }
+  // 这一轮在 CLI 会话里的位置记在触发它的用户消息上（分叉、撤回用）；留着的进程接连处理好几条，各记各的
+  const placeTurn = turnPlacer({ task, sessionKey, st, asker, op, def })
   // 改了文件就去 git 里重新读一次改动，更改面板边跑边更新；读得太勤会拖慢大仓库，最多一秒半一次
   const refreshChanges = () => {
     if (!ctx.isGit || st.gitTimer || st.gitBusy) return
@@ -338,6 +338,7 @@ async function runAgent(
   const endTurn = () => {
     if (st.turnEnded) return
     st.turnEnded = true
+    placeTurn()
     markTurnDone(task)
     closeChanges()
     ctx.onTurnEnd?.(turnInfo(turnTools(), turnMsgs()))
@@ -406,7 +407,7 @@ async function runAgent(
     toolRows,
     fileEvents,
     toolStart,
-    turn,
+    placeTurn,
     errors,
     asked,
     newMsg,
@@ -607,9 +608,7 @@ async function runAgent(
   for (const m of mine) if (m.text && m.role === 'agent') texts.push(m.text)
   // 空回合兜底只看最后一轮：保活时前几轮的回复不能把最后一条没人答的消息盖住
   const turnTexts = turnMsgs().flatMap((m) => (m.text && m.role === 'agent' ? [m.text] : []))
-  // 记下这一轮在会话里的位置，分叉、撤回时让 CLI 从这里截断
-  if (asker && task.sessions[sessionKey])
-    asker.turn = { session: task.sessions[sessionKey], id: turn.id, end: turn.end }
+  placeTurn()
   // 被停下、出错的一轮没走到 endTurn：改过的文件照样记上，用户才能撤销做了一半的改动。
   // 等快照拍完再落盘，免得卡片写在落盘之后丢了
   if (!st.prewarmMode) closeChanges()
@@ -668,10 +667,9 @@ async function runAgent(
       cwd,
       chat,
       op,
-      prewarm,
+      prewarm: st.prewarmMode,
       resume: !!resume,
       mixed: mixed(),
-      prewarmMode: st.prewarmMode,
       lateInput: st.turnMark.msg && st.turnMark.input,
       result: st.result,
       r,
@@ -697,7 +695,8 @@ async function runAgent(
     sessionKey,
     chat,
     op,
-    prewarm,
+    resume,
+    prewarm: st.prewarmMode,
     pct,
     rewind,
     rs,

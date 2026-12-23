@@ -8,6 +8,7 @@ import { t } from '@shared/i18n'
 import type { SessionInfo, Task } from '@shared/schema'
 import { agentRun, cliSettings, defaultCli } from '@shared/settings'
 import { withTaskModel } from '@shared/tasks/run'
+import { taskInTurn } from '@shared/tasks/resting'
 import { api } from '@/lib/api'
 import { fmtTokens } from '@/lib/tasks'
 import { toast } from '@/lib/toast'
@@ -98,13 +99,13 @@ function BigResults({ big }: { big: ReturnType<typeof useSessionContext>['big'] 
 
 /**
  * 「压缩会话」能不能点：null 是不放按钮（不是对话、模拟、导入的、还没有会话）。
- * busy 是 Agent 正在回复：现有的 CLI 都没法在一轮回复中途压缩（Claude Code、Codex 要等这一轮结束，
+ * busy 是 Agent 正在回复（含停下等子任务：关了进程子任务也跟着没了）：现有的 CLI 都没法在一轮回复中途压缩（Claude Code、Codex 要等这一轮结束，
  * Pi 的压缩会先把正在写的回复中止掉），所以要等这一轮结束；停在等下一句时可以点，服务端先关掉等着的进程再压缩
  */
 export function compactState(task: Task): null | { busy: boolean } {
   if (task.mode === 'workflow' || task.simulated || task.imported) return null
   if (!Object.keys(task.sessions).length && !task.rewind) return null
-  return { busy: !!task.working }
+  return { busy: taskInTurn(task) }
 }
 
 /** 细分底部一行（照 Claude Code）：离自动压缩还剩多少，右边是「压缩会话」 */

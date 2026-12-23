@@ -2293,12 +2293,13 @@ export async function runConversationTurn(host: EngineHost, who: string) {
       if (!r.ok) {
         // 这一轮 CLI 已经报过完成才被收掉（交付完回收、父对话收尾、闲置回收）不算被打断；用户停下时还有活没干完的除外（见 userCutWork）
         const done = rs.answeredAll(task, turn ?? { startedAt: '' }) && !rs.userCutWork(host)
-        const answered = !!turn && !!r.stopped && (done || rs.finishedStop(host))
+        const answered = !host.prewarm && !!r.stopped && (done || rs.finishedStop(host))
         // 停止原因记进这一轮的结局：面板重启、父对话收尾、用户暂停在报告里要能分开算
         if (turn)
           endTurn(task, turn, answered ? 'done' : r.stopped ? 'stopped' : 'failed', Date.now(), host.stopReason?.())
+        // 还没收到用户的话就没起来：不打扰对话，发消息时再按正常流程报错
         if (host.prewarm) {
-          task.status = r.stopped && !answered ? 'stopped' : (host.prewarmFrom ?? 'done')
+          task.status = r.stopped ? 'stopped' : (host.prewarmFrom ?? 'done')
           return
         }
         return finish(host, r, { answered })

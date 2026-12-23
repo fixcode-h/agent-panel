@@ -79,6 +79,8 @@ type DiagTask = Pick<
   archived?: boolean
   deletedAt?: string
   userActions?: Task['userActions']
+  /** 问过 git 的独立分支情况（页面从 /worktrees 拿）：记录上的 state 只写面板走过的动作，合回了也常常还是 active */
+  branch?: { baseBranch: string; merged: boolean; unreadable?: string }
 }
 
 /** 面板推它接着做计划的那条消息（见 server/tasks/drive.ts 的 nudgePlan）：开头固定 */
@@ -102,13 +104,17 @@ function lastNudge(messages: TaskMessage[]): { at: string; answered: boolean } |
  */
 export function diagnoseTask(task: DiagTask, children: (ChildEntry & { title: string })[] = [], now = Date.now()) {
   const busyKids = children.filter((c) => convActive(childState(c)))
+  const { branch } = task
+  // 没查到合没合回的照旧算没合回（不能当成合回了），但说法要照实写；还没问到时按记录算
+  const unmerged =
+    !!task.parentTaskId && task.worktree?.state === 'active' && !(branch && !branch.unreadable && branch.merged)
   // 顶层对话的列表状态（taskState）不看计划；这里要说清「计划没做完就停了」，所以按子对话那套事实算（childFacts），
   // 独立分支没合回只对子对话算
   // 名下子对话在等你（childNeeds）也要算进来：以前漏了它，标题栏写「子对话等你处理」、这里却写「这一轮说完了」（分析稿 U2）
   const facts = {
     ...childFacts(task, {
       background: task.jobs?.filter((j) => !j.service).length ?? 0,
-      unmerged: !!task.parentTaskId && task.worktree?.state === 'active',
+      unmerged,
       childNeeds: task.childrenNeeds ?? 0,
     }),
     children: busyKids.length || (task.childrenWorking ?? 0),
@@ -206,8 +212,17 @@ export function diagnoseTask(task: DiagTask, children: (ChildEntry & { title: st
       })
   }
 
-  if (task.parentTaskId && task.worktree?.state === 'active' && !task.child?.wrapRequest && state === 'unfinished')
-    items.push({ kind: 'branch', text: t('独立分支里的改动还没合回父对话'), tone: 'warning' })
+  if (unmerged && !task.child?.wrapRequest && state === 'unfinished')
+    items.push({
+      kind: 'branch',
+      text: branch?.unreadable
+        ? t('没查到合没合回「{branch}」：{why}', {
+            branch: branch.baseBranch || t('原分支'),
+            why: branch.unreadable,
+          })
+        : t('独立分支里的改动还没合回父对话'),
+      tone: 'warning',
+    })
 
   const { headline, tone } = headlineOf(task, state, word)
   // 停住了、用户能做什么：一句提示，放最后
@@ -241,8 +256,9 @@ function headlineOf(
     case 'wrapup':
       return { headline: t('只剩合回，在等父对话收尾'), tone: 'success' }
     case 'unfinished':
-      return openPlan(task)
-        ? { headline: t('这一轮结束了，但计划还没做完'), tone: 'warning' }
+      if (openPlan(task)) return { headline: t('这一轮结束了，但计划还没做完'), tone: 'warning' }
+      return task.branch?.unreadable
+        ? { headline: t('这一轮结束了，没查到改动合没合回'), tone: 'warning' }
         : { headline: t('这一轮结束了，改动还没合回'), tone: 'warning' }
     default:
       if (task.resolved) return { headline: t('已完成'), tone: 'success' }

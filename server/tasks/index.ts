@@ -21,14 +21,7 @@ import { taskSnapshot } from '../../shared/builtin/default.ts'
 import { workflowCatalog } from './workflow-catalog.ts'
 import { projectDefaultWorkflow } from '../../shared/projects/workflow.ts'
 import { exposeSlots } from '../../shared/expose.ts'
-import {
-  interruptedTaskIds,
-  taskDeleted,
-  taskSettled,
-  trashLeftDays,
-  taskSummary,
-  autoArchivePicks,
-} from '../../shared/task.ts'
+import { interruptedTaskIds, taskDeleted, taskSettled, trashLeftDays, taskSummary } from '../../shared/task.ts'
 import { getSettings } from '../settings.ts'
 import { cancelWait } from '../exec/steering.ts'
 import { makeAlert } from '../../shared/alerts.ts'
@@ -36,6 +29,7 @@ import { setPresenceBusy, setPresenceIdleHandler } from '../presence.ts'
 import { settleReclaimed } from '../exec/reclaim.ts'
 import { migrateOnStart } from './startup.ts'
 import { createStateSweep, STATE_SWEEP_MS } from './state-sweep.ts'
+import { armAutoArchive } from './archive.ts'
 import { lazyScope, type Lister, type Live } from './types.ts'
 import type { TasksScope } from './scope.ts'
 import { inlineContents, placeAttachments, relativeAttachName } from '../attachments.ts'
@@ -54,7 +48,7 @@ import { suggestTitle, titleInput } from './title.ts'
 import { t } from '../../shared/i18n.ts'
 import { subjectLine } from '../../shared/peer-message.ts'
 import type { AlertKind } from '../../shared/schema.ts'
-import { createClaims, forgetClaims } from '../claims.ts'
+import { createClaims } from '../claims.ts'
 import { killTree } from '../exec/process.ts'
 import { reapSettledTaskClis } from '../exec/orphans.ts'
 import { registerFileRoutes } from './files-routes.ts'
@@ -360,34 +354,7 @@ export function tasksApi(deps: {
     return all.filter((tk) => want.has(tk.id) && !taskDeleted(tk)).map((tk) => ({ id: tk.id, doing: restartDoing(tk) }))
   }
 
-  /**
-   * 自动归档（设置里的 autoArchiveDays，默认关）：启动一分钟后看一次，之后每小时一次。
-   * 只改 archived，不动列表时间；归档的对话随时可以取消归档
-   */
-  async function autoArchive() {
-    const { autoArchiveDays } = await getSettings()
-    if (!autoArchiveDays) return
-    // 回收站里的不算：它们已经不在列表里了，到期会被物理删除
-    const all = (await store.list()).filter((x) => !taskDeleted(x))
-    const ids = autoArchivePicks(all, autoArchiveDays, Date.now(), (id) => live.has(id) || startQueue.has(id))
-    for (const id of ids) {
-      if (live.has(id)) continue
-      // 和手动归档一样：归档的对话不再接收结果，后台命令一起停掉。只改任务本身，不读写对话文件
-      await endBackground(id)
-      await store.updateMeta(id, { archived: true }, { keepUpdatedAt: true })
-      const tk = all.find((x) => x.id === id)
-      if (tk) forgetClaims(claims, tk)
-    }
-    if (ids.length) log.info('task', '自动归档很久没动的对话', { 天数: autoArchiveDays, 对话: ids.length })
-  }
-  const archiveTimer = setTimeout(() => {
-    void autoArchive().catch((e) => log.warn('task', '自动归档失败', { error: (e as Error).message }))
-    setInterval(
-      () => void autoArchive().catch((e) => log.warn('task', '自动归档失败', { error: (e as Error).message })),
-      3_600_000,
-    ).unref()
-  }, 60_000)
-  archiveTimer.unref()
+  armAutoArchive(scope)
 
   /** Chat 模式的聊天在数据目录里各有一个空的工作目录，不碰任何项目 */
   const chatProject = (dir: string): Project => ({

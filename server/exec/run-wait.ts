@@ -13,7 +13,7 @@ import { log } from '../log.ts'
 import { taskLog } from '../tasks/log.ts'
 import { hasViewer, isWatched } from '../presence.ts'
 import type { RealContext } from './real-context.ts'
-import type { RunState } from './run-state.ts'
+import { endPrewarm, type RunState } from './run-state.ts'
 import { addWaiter, removeWaiter, userWaitSlot, type Waiter } from './waiters.ts'
 import { flushHeld } from './steering.ts'
 import { apiSlots, slotKey, takeApiSlot } from './api-gate.ts'
@@ -175,7 +175,7 @@ export function createWaiting(d: WaitDeps) {
             // 只有用户自己的话才按「用户这次的消息」补状态；面板推的（后台命令结果、父对话传话）原样交
             st.fromUser = msg.role === 'user' && !msg.panel && !msg.peer
             // 用户发来第一句：预热结束，之后模型的输出正常记进对话
-            st.prewarmMode = false
+            endPrewarm(st, ctx)
             if (!recorded) task.messages.push(msg)
             // 预热轮里撞上「强度被拒」时没法说（用户还没发话）：第一句到了再补
             tellNoEffort()

@@ -15,7 +15,7 @@ paths: server/exec/process.ts, server/exec/orphans.ts, server/exec/proc-stats.ts
 
 ## 驱动转圈、计时的字段必须进 messageStamp；停止要杀到孙进程
 
-- 规则：界面靠 `messageStamp` 判断消息变没变，工具行的 `running`、`ms` 这类决定转圈和耗时的字段必须进 stamp，否则服务端收掉了界面也不刷新。停止后台命令用 `killTreeDeep`：先拍进程表快照，按 ppid 把子孙都杀掉，Windows 上父进程先退、孙进程被改挂（或 setsid）也能找到。
+- 规则：界面靠 `messageStamp` 判断消息变没变，工具行的 `running`、`ms` 这类决定转圈和耗时的字段必须进 stamp，否则服务端收掉了界面也不刷新。落盘用的也是这份指纹：消息记下之后才单独补上的字段（会话位置 `turn`、送达情况、撤销过没有）不进 stamp，就只在内存里，面板重启后没了（2026-12-23 发现撤回位置从没写进过对话文件）。停止后台命令用 `killTreeDeep`：先拍进程表快照，按 ppid 把子孙都杀掉，Windows 上父进程先退、孙进程被改挂（或 setsid）也能找到。
 - 起因：用户 2026-10-23 反馈「强制停止对话，不会终止后台运行命令」，截图里 `git config…` 一直转圈：stamp 没包含 `running`，停止的更新推不到界面；`taskkill /T` 找不到已经脱离父进程的孙进程。
 - 防线：`shared/tasks/stage.test.ts` 的 `messageStamp` 用例；`server/exec/proc-stats.test.ts` 的 `descendants` 用例。
 
