@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useState, type ReactNode } from 'react'
+import { lazy, memo, Suspense, useMemo, useState, type ReactNode } from 'react'
 import { CircleCheck, CircleX, Loader2, Workflow as WorkflowIcon, X } from 'lucide-react'
 import type { Task } from '@shared/schema'
 import { stepMs } from '@shared/task'
@@ -197,7 +197,8 @@ export const RunCard = memo(
  */
 export function RunFlow({ task, run }: { task: Task; run: number }) {
   const { agents } = useData()
-  const teamNames = new Set(agents.map((a) => a.name))
+  // 每次推送都换一个新的 Set 的话，每个节点的回复都会整段重算（StepSection、Markdown 按引用比它）
+  const teamNames = useMemo(() => new Set(agents.map((a) => a.name)), [agents])
   const steps = topSteps(task, run)
   // 和对话窗口一样：打开时停在最新的输出，停在底部时跟着新输出走，往上翻看时不打扰；换看另一次运行时回到最新输出
   const scroller = useStickToBottom(run, 80)
