@@ -68,8 +68,9 @@ export function resetAgentInstallCache() {
 }
 onReset(resetAgentInstallCache)
 
+const SKILL_NAME = /^[A-Za-z0-9][\w.-]*$/
 const checkName = (name: string) => {
-  if (!/^[A-Za-z0-9][\w.-]*$/.test(name)) throw new Error(t('技能名不对：{name}', { name }))
+  if (!SKILL_NAME.test(name)) throw new Error(t('技能名不对：{name}', { name }))
 }
 
 /** 这个 Agent 的安装目录（展开过）；CLI 不认识或没有用户级技能目录时抛错 */
@@ -245,4 +246,22 @@ export async function isRecorded(dir: string) {
 export async function adoptInstall(skill: string, agent: string, dir: string) {
   const e = (await entries()).find((x) => x.name === skill)
   await record({ skill, agent, dir, source: e?.plugin ? `plugin:${e.plugin}` : 'bundled', hash: await dirHash(dir) })
+}
+
+/**
+ * 别处来的一份账（备份里的）里，和这台电脑上现在的样子对得上的那几条：就在这个 Agent 的技能目录里、整棵树和记的指纹一样。
+ * 换了空的数据目录再导入自己的备份时用（server/backup/machine-files.ts）；改过的、目录不对的不认——
+ * 卸载是按账上写的目录整个挪走，备份里写什么就信什么会动到别的东西
+ */
+export async function installsStillHere(raw: unknown): Promise<Install[]> {
+  const out: Install[] = []
+  for (const value of Array.isArray(raw) ? raw : []) {
+    const { success, data: rec } = Install.safeParse(value)
+    if (!success || !SKILL_NAME.test(rec.skill)) continue
+    const def = getCli(rec.agent)
+    const root = def && installDirOf(def)
+    if (!root || path.resolve(rec.dir) !== path.resolve(expandHome(root), rec.skill)) continue
+    if (rec.hash && (await dirHash(rec.dir)) === rec.hash) out.push(rec)
+  }
+  return out
 }

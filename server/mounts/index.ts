@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { z } from 'zod'
 import { CLIS, getCli, type CliDefinition } from '../../shared/clis.ts'
 import { t } from '../../shared/i18n.ts'
 import {
@@ -24,16 +25,16 @@ import { log } from '../log.ts'
 import { sharedDocPath, writeSharedDoc } from '../shared-doc/index.ts'
 import { dataPath, readJson, writeJsonAtomic } from '../store.ts'
 
-interface MountRecord {
-  file: string
+const MountRecord = z.object({
+  file: z.string(),
   /** 面板写进去的那个块的哈希：对不上就是被手改过 */
-  hash: string
-  style: MountStyle
-  at: string
+  hash: z.string(),
+  style: z.enum(['import', 'pointer'] satisfies MountStyle[]),
+  at: z.string(),
   /** 挂载时在块前面补的换行数（shared/mounts/block.ts 的 mountPad）：卸下时照数删，文件和挂载前一模一样 */
-  pad?: number
-}
-type Ledger = Record<string, MountRecord>
+  pad: z.number().int().min(0).optional(),
+})
+type Ledger = Record<string, z.infer<typeof MountRecord>>
 
 const LEDGER = () => dataPath('config/agent-mounts.json')
 const slash = (p: string) => p.replaceAll('\\', '/')
@@ -157,4 +158,21 @@ export async function unmountAll(): Promise<void> {
 /** 这个 Agent 挂着面板（账上有）：面板启动它时在系统提示词里加一句「跳过那一段指引」 */
 export async function isMounted(cli: string): Promise<boolean> {
   return !!(await readLedger())[cli]
+}
+
+/**
+ * 别处来的一份账（备份里的）里，和这台电脑上现在的样子对得上的那几条：写在同一个文件、块还是记的那一段。
+ * 换了空的数据目录再导入自己的备份时用（server/backup/machine-files.ts）；对不上的不认，免得卸下时删掉用户自己写的
+ */
+export async function mountsStillHere(raw: unknown): Promise<Ledger> {
+  const out: Ledger = {}
+  const list = raw && typeof raw === 'object' ? Object.entries(raw) : []
+  for (const [cli, value] of list) {
+    const d = getCli(cli)
+    const rec = MountRecord.safeParse(value)
+    if (!d?.globalDoc || !rec.success || rec.data.file !== slash(fileOf(d))) continue
+    const block = findMountBlock(await read(fileOf(d)))
+    if (block && sha(block) === rec.data.hash) out[cli] = rec.data
+  }
+  return out
 }

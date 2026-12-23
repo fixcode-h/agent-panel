@@ -45,6 +45,6 @@ paths: shared/schema.ts, shared/task.ts, shared/data.ts, shared/settings.ts, ser
 - 规则：换数据不重启面板，所以数据目录里会被换掉的文件（`settings.json`、`config/`、`projects/`、`tasks/`）在内存里留了副本的，都用 `server/store.ts` 的 `onReset` 登记怎么丢掉；只写「测试用」的重置函数等于没登记，换完照旧按老的走，下一次保存还把它写回去。
 - 规则：给用户「能换回来」的承诺，就查一遍启动时和每小时的清理会不会删掉只有旧数据在用的东西（附件、独立目录）；已经发出去的旧版本也会清，改不了它，就在换之前把这些一起另存。
 - 规则：同一份数据的版本号和内容可能对不上（`olderWriter`：旧程序写过旧格式），每个「从哪一版起跑迁移」的地方都走 `migrateFrom`，不直接拿 `version`。
-- 规则：反过来，记着数据目录外面现在是什么样的账本（技能装到了哪些 Agent、写过哪些 CLI 配置）不能跟着换，登记进 `server/backup/machine-files.ts` 的 `MACHINE_FILES`。「一次性的清理做过没有」不是账本：程序也跟着换（退回旧版本）时不能沿用，旧程序会把清掉的再放回去（241c3f1a7 一起留下了，更新回来就不再清），登记进同一个文件的 `CLEANUP_MARKS`。
+- 规则：反过来，记着数据目录外面现在是什么样的账本（技能装到了哪些 Agent、写过哪些 CLI 配置）不能跟着换，登记进 `server/backup/machine-files.ts` 的 `MACHINE_FILES`；本机没有这份账本时，备份里能按内容核对上的几条才接用。「一次性的清理做过没有」不是账本：程序也跟着换（退回旧版本）时不能沿用，旧程序会把清掉的再放回去（241c3f1a7 一起留下了，更新回来就不再清），登记进同一个文件的 `CLEANUP_MARKS`。
 - 起因：c0cda7492 加了退回、还原、换回来三条不重启的路：七个模块的内存副本没登记；旧程序启动时把升级后传的图清掉，对话换回来图打不开；换回来时按版本号起跑，旧程序写的对话没转换。
 - 防线：`server/backup/caches.test.ts`、`server/update/data-choice.test.ts`；新加的内存副本登记没登记靠人工。
