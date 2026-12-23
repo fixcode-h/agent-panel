@@ -4,6 +4,7 @@ import type { Project } from '@shared/schema'
 import type { McpEntry, McpServer, McpTestResult } from '@shared/library'
 import type { ProjectMcpDetected, ProjectMcpOverview } from '@shared/projects/mcp'
 import { t } from '@shared/i18n'
+import { hasMask } from '@shared/setting-fields/secrets'
 import { api } from '@/lib/api'
 import { openAiFix } from '@/lib/ai-fix'
 import { ConfirmDialog } from '@/components/ui/dialog'
@@ -56,7 +57,7 @@ export function useOwnMcp(project: Project, onChanged: () => void) {
    * 走的是页面通用的「AI 处理」（web/src/lib/ai-fix.ts），不另做弹窗。
    */
   const diagnose = async (
-    target?: { name: string; server: McpServer; origin: string; raw: string },
+    target?: { name: string; server: McpServer; origin: string; raw: string; file?: string },
     known?: string,
   ) => {
     let test: McpTestResult | undefined
@@ -64,7 +65,7 @@ export function useOwnMcp(project: Project, onChanged: () => void) {
       test =
         known === undefined
           ? await api
-              .testProjectMcp(target.server)
+              .testProjectMcp(project.id, target.server, target.file)
               .catch((e) => ({ ok: false, error: (e as Error).message, tools: [] }))
           : { ok: false, error: known, tools: [] }
     }
@@ -90,6 +91,11 @@ export function useOwnMcp(project: Project, onChanged: () => void) {
           })
         : '',
     ].filter(Boolean)
+    // 页面手上的令牌只有末四位：不说的话 AI 会当成配置写错了，或者把圆点写回文件
+    if (context.some((x) => x && hasMask(x)))
+      context.push(
+        t('上面写成 ••••1234 的是遮过的密钥，完整的值还在原来的配置里：改配置时这几项别动，别把圆点写进去。'),
+      )
     openAiFix({
       title: target ? t('项目的 MCP「{name}」', { name: target.name }) : t('项目的 MCP 配置'),
       error: test && !test.ok ? (test.error ?? '') : '',
@@ -103,7 +109,7 @@ export function useOwnMcp(project: Project, onChanged: () => void) {
     })
   }
   const diagnoseDetected = (d: ProjectMcpDetected) =>
-    void diagnose({ name: d.name, server: d.server, origin: `${d.file}（${d.source}）`, raw: d.raw })
+    void diagnose({ name: d.name, server: d.server, origin: `${d.file}（${d.source}）`, raw: d.raw, file: d.file })
 
   const doImport = async () => {
     if (!confirm?.length) return

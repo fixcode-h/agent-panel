@@ -303,7 +303,9 @@ export const api = {
   saveProjectMcp: (projectId: string, mode: McpSaveMode, server: McpServer, clis: string[]) =>
     call(PM.save, { params: { name: server.name }, query: { projectId }, body: { mode, server, clis } }),
   deleteProjectMcp: (projectId: string, name: string) => call(PM.remove, { params: { name }, query: { projectId } }),
-  testProjectMcp: (server: McpServer) => call(PM.test, { body: server }),
+  /** file：测的是项目里识别到的那一条（在哪个文件里），不给是测面板库里的 */
+  testProjectMcp: (projectId: string, server: McpServer, file?: string) =>
+    call(PM.test, { query: { projectId }, body: { ...server, ...(file && { file }) } }),
   importProjectMcp: (
     projectId: string,
     items: { file: string; name: string; clis?: string[]; toProject?: boolean }[],

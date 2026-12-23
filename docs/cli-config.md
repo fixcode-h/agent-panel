@@ -384,6 +384,11 @@ CLI 自己配置里已有的条目（用户用 `claude mcp add` 之类加的）�
 保存库里的条目时，能注入的 CLI 的配置里只清掉和条目内容一样的那份（以前的版本写进去的），用户另配的同名工具不动、在页面上标出来。
 和面板、插件这一轮的服务同名的条目不带（`server/exec/invoke.ts` 的 `projectMcpArgs`）。
 
+环境变量、请求头里的令牌只给页面末四位（`Bearer ••••1234`，`server/secrets/mcp.ts`），库里、各 CLI 自己配置里、项目里识别到的（含那条的原文）都一样。
+哪些算令牌按名字和内容认，和设置里 CLI 的环境变量同一套（`server/secrets/fields.ts`），多认 `Authorization`、`*_AUTH`、`*_PAT`；
+`${VAR}` 是引用，照原样显示，带默认值的（`${VAR:-…}`）按密钥算。保存、测试连接时没动过的由服务端换回存着的原文，对不上或改残了的报错，不存也不拿去连；
+启动 CLI、自动导入、数据导出直接读文件里的原文，不经过这一层。启动参数和地址里写的令牌不遮。
+
 ### 项目自带的 MCP 自动导入 `mcpStore.projectTable`
 
 项目目录里自带的 MCP 配置（`.mcp.json`、`.cursor/mcp.json` 等，见 `server/projects/mcp.ts` 的 `SOURCES`）读到就自动导入成按项目的条目，
