@@ -1,5 +1,6 @@
 /**
  * 设置里的「全局说明」：每次启动 CLI 时随系统提示词带上（globalDocFor），不写进各 CLI 的用户目录（ADR 0104：面板的内容不往外放）。
+ * 只管用户自己写的：内置的「通用约束」随角色带，没写就是空（以前预填整份内置约束，存下来的在 ./docs/own-global-doc.ts 认出来去掉）。
  * 以前有个「也写进全局文件」的开关，写进去的那份这里负责清掉（cleanupDocs）。
  * 配置存在 config/deploy.json；全局说明的 AI 生成 / 优化复用项目说明文件的那套任务（/doc-jobs 查进度）。
  */
@@ -26,6 +27,7 @@ import {
 import { expandHome } from './cli/extras.ts'
 import type { CleanupItem } from '../shared/cli/outside-cleanup.ts'
 import { log } from './log.ts'
+import { ownGlobalDoc } from './docs/own-global-doc.ts'
 import { dataPath, readJson, writeJsonAtomic } from './store.ts'
 import { getSettings } from './settings.ts'
 import { cliSettings } from '../shared/settings.ts'
@@ -39,12 +41,16 @@ const docClis = () => CLIS.filter((d) => d.globalDoc)
 const docPath = (d: CliDefinition) => expandHome(d.globalDoc!)
 const skillRoot = () => expandHome(SKILL_TARGET)
 
-/** 没保存过时：全局说明用内置的通用约束，CLI 选用户目录已经存在的（装过的） */
+/** 存盘的原样；没保存过、读不进来都是空的 */
+async function savedConfig(): Promise<DeployConfig> {
+  const c = DeployConfig.safeParse((await readJson(FILE)) ?? {})
+  return c.success ? c.data : DeployConfig.parse({})
+}
+
+/** 全局说明只留用户自己写的；没选过 CLI 时选用户目录已经存在的（装过的） */
 async function loadConfig(): Promise<DeployConfig> {
-  const raw = await readJson(FILE)
-  const c = DeployConfig.safeParse(raw ?? {})
-  const cfg = c.success ? c.data : DeployConfig.parse({})
-  if (raw === undefined) cfg.agentsMd = deployTemplate()
+  const saved = await savedConfig()
+  const cfg = { ...saved, agentsMd: ownGlobalDoc(saved.agentsMd) }
   if (!cfg.clis.length) {
     const settings = await getSettings()
     cfg.clis = docClis()
@@ -62,7 +68,7 @@ async function state(): Promise<DeployState> {
   const targets = docClis()
     .filter((d) => cliSettings(settings, d.id).enabled)
     .map((d) => ({ cli: d.id, name: d.name }))
-  return { config, template: deployTemplate(), skillRoot: skillRoot(), skills: [], targets }
+  return { config, skillRoot: skillRoot(), skills: [], targets }
 }
 
 /**
@@ -108,7 +114,7 @@ export async function cleanupDocs(...contents: string[]): Promise<DeployResult['
 
 /** 升级后清一次以前写进 CLI 全局文件的全局说明，结果交给清理报告（server/cli/outside-cleanup.ts） */
 export async function cleanupOldGlobalDocs(): Promise<CleanupItem[]> {
-  const docs = await cleanupDocs(await composedDoc(await loadConfig()))
+  const docs = await cleanupDocs(...(await writtenBefore()))
   return docs.map((d) => ({
     kind: 'global-doc' as const,
     path: d.path,
@@ -116,9 +122,12 @@ export async function cleanupOldGlobalDocs(): Promise<CleanupItem[]> {
   }))
 }
 
-/** 这次要带给 CLI 的全局说明正文（含技能清单） */
-async function composedDoc(config: DeployConfig) {
-  return composeAgentsMd(config.agentsMd, [])
+/**
+ * 以前可能写进 CLI 目录的正文：没记过哈希的只能按内容认，要拿存盘的原样比（那时整份内置约束也写了进去），
+ * 不能拿去掉内置部分之后的比，不然那份旧文件认不出来、一直留在 CLI 目录里
+ */
+async function writtenBefore(...bodies: string[]) {
+  return [...bodies, (await savedConfig()).agentsMd, deployTemplate()].map((x) => composeAgentsMd(x, []))
 }
 
 // 模块状态：运行时，进程里第一次启动 CLI 时清一次旧的全局文件；重启后再清一次，清过的不会再动
@@ -128,16 +137,15 @@ let cleaned: Promise<unknown> | undefined
  * 第一次调用时顺手清掉以前写进 CLI 目录的那份，免得同一份说明读两遍
  */
 export async function globalDocFor(cliId: string): Promise<string> {
-  // 没保存过「部署」设置的用户（从没部署过）不带：loadConfig 会按内置模板补一份，那只是页面上的默认值
+  // 没保存过的从没部署过，CLI 目录里没有要清的
   if ((await readJson(FILE)) === undefined) return ''
   const config = await loadConfig()
   if (!config.clis.includes(cliId) || !docClis().some((d) => d.id === cliId)) return ''
-  const content = await composedDoc(config)
-  cleaned ??= cleanupDocs(content).catch((e) =>
-    log.warn('deploy', '清理 CLI 全局文件失败', { error: (e as Error).message }),
-  )
+  cleaned ??= writtenBefore()
+    .then((all) => cleanupDocs(...all))
+    .catch((e) => log.warn('deploy', '清理 CLI 全局文件失败', { error: (e as Error).message }))
   await cleaned
-  return content.trim()
+  return config.agentsMd.trim()
 }
 
 export function deployApi(deps: {
@@ -148,9 +156,9 @@ export function deployApi(deps: {
     const p = DeployConfig.safeParse(raw)
     if (!p.success) throw new Error(z.prettifyError(p.error))
     // 以前部署的那份是按改之前的正文写的：新旧两份都认，不然改了正文再保存就认不出来了
-    const before = await loadConfig()
+    const ours = await writtenBefore(p.data.agentsMd)
     await writeJsonAtomic(FILE, p.data)
-    return { data: p.data, docs: await cleanupDocs(await composedDoc(p.data), await composedDoc(before)) }
+    return { data: p.data, docs: await cleanupDocs(...ours) }
   }
   return new Hono()
     .get('/', async (c) => c.json(await state()))

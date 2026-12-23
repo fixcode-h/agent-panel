@@ -84,8 +84,8 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
     'Installed from places like a plugin\'s "Install to Claude Code" button. These count as yours: the panel starts tracking them in place, and you can update or uninstall them from the skill details.',
   // 设置 → 部署
   // 设置 → 说明与技能、API 方式（ADR 0104：不往 Agent 目录写）
-  '全局说明在面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。技能不在这里部署：面板的技能放在面板自己的目录里，启动 Agent 时交给它，要在面板外用就到「Skills → 自带 Skill」里把单个技能安装到 Agent。':
-    "Global instructions go into the system prompt every time the panel starts one of the agents below. They apply to all projects and are not written to the agent's own folder. Skills are not deployed here: the panel keeps them in its own folder and hands them to agents at start. To use one outside the panel, install it to an agent from Skills → Bundled skills.",
+  '内置角色都已经带上通用约束，这里只写你自己另外的约定：面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。技能不在这里部署：面板的技能放在面板自己的目录里，启动 Agent 时交给它，要在面板外用就到「Skills → 自带 Skill」里把单个技能安装到 Agent。':
+    "The built-in roles already carry the common rules, so write only your own extra conventions here. They go into the system prompt every time the panel starts one of the agents below, apply to all projects and are not written to the agent's own folder. Skills are not deployed here: the panel keeps them in its own folder and hands them to agents at start. To use one outside the panel, install it to an agent from Skills → Bundled skills.",
   '已修改，保存后生效': 'Changed. Save to apply',
   '已替换为 AI 给出的内容，保存后生效': 'Replaced with the AI version. Save to apply',
   '只在面板启动 Agent 时带上，在终端里直接运行 Agent 读不到。以前部署进 Agent 目录、没改过的那份，保存时会清掉，当初备份的 .bak 换回去。':

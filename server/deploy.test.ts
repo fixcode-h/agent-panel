@@ -4,11 +4,18 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { composeAgentsMd, DeployRun } from '../shared/deploy.ts'
+import {
+  composeAgentsMd,
+  DeployRun,
+  deployTemplate,
+  globalDocPrompt,
+  type DeployResult,
+  type DeployState,
+} from '../shared/deploy.ts'
 
 // 自带技能装在数据目录（ADR 0083）：store.ts 在模块顶层就算数据目录，import 之前换成临时的，不碰真正的 ~/.agent-panel
 process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'deploy-data-'))
-const { cleanupDocs, skillUpdates, globalDocFor } = await import('./deploy.ts')
+const { cleanupDocs, cleanupOldGlobalDocs, deployApi, skillUpdates, globalDocFor } = await import('./deploy.ts')
 const { dataPath, writeJsonAtomic } = await import('./store.ts')
 
 /**
@@ -79,6 +86,64 @@ test('全局说明不写 CLI 目录：启动时带上；以前面板写的清掉
     restoreEnv(old)
     rmSync(home, { recursive: true, force: true })
   }
+})
+
+test('全局说明只带用户自己写的：没写就是空；以前存下整份内置约束的读出来只剩用户加的，存盘不动（2026-12-23）', async () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'deploy-own-'))
+  const old = { ...process.env }
+  process.env.HOME = home
+  process.env.USERPROFILE = home
+  for (const k of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PI_CODING_AGENT_DIR']) delete process.env[k]
+  const FILE = dataPath('config/deploy.json')
+  try {
+    const api = deployApi({ startDoc: async () => new Response() })
+    const shown = async () => ((await (await api.request('/')).json()) as DeployState).config.agentsMd
+    const body = (agentsMd: string) => ({ agentsMd, skills: [], clis: ['pi'] })
+    rmSync(FILE, { force: true })
+    assert.equal(await shown(), '', '没保存过：页面上是空的，不预填内置约束')
+
+    // 当时没改就点了保存的，和在后面加了自己的
+    const mine = '## 我的约定\n- 注释用英文写\n'
+    for (const [saved, want] of [
+      [deployTemplate(), ''],
+      [`${deployTemplate()}\n${mine}`, mine],
+    ]) {
+      await writeJsonAtomic(FILE, body(saved))
+      assert.equal(await shown(), want)
+      assert.equal(await globalDocFor('pi'), want.trim())
+      assert.equal(JSON.parse(readFileSync(FILE, 'utf8')).agentsMd, saved, '存盘还是原来那份，退回旧版本照样能用')
+    }
+    // 以前写进 CLI 目录、没记过哈希的那份是整份正文：按存盘的原样认，不能因为读出来短了就清不掉
+    const piDoc = path.join(home, '.pi/agent/AGENTS.md')
+    const left = () => {
+      mkdirSync(path.dirname(piDoc), { recursive: true })
+      writeFileSync(piDoc, `${deployTemplate()}\n${mine}`)
+    }
+    left()
+    assert.deepEqual(
+      (await cleanupOldGlobalDocs()).map((d) => [d.path, d.result]),
+      [[piDoc, 'removed']],
+    )
+    left()
+    const res = await api.request('/run', { method: 'POST', body: JSON.stringify(body(mine)) })
+    assert.equal(
+      ((await res.json()) as { result: DeployResult }).result.docs[0].result,
+      'removed',
+      '保存成只剩自己写的，也认得改之前的那份',
+    )
+    assert.equal(JSON.parse(readFileSync(FILE, 'utf8')).agentsMd, mine)
+  } finally {
+    rmSync(FILE, { force: true })
+    restoreEnv(old)
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('AI 写全局说明：告诉它内置约束管了什么、不用重复，不再说会部署到用户目录、末尾附技能清单', () => {
+  const p = globalDocPrompt({ content: '', request: '', cli: 'claude', model: '', effort: '' }, ['Claude Code'])
+  assert.match(p, /^你在帮忙写一份全局说明文件 AGENTS\.md。/)
+  assert.match(p, /已经带上通用约束，管了这几节：语言、[^\n]*安全边界。它们不用再写/)
+  assert.doesNotMatch(p, /部署|用户目录|自动附在文件末尾/)
 })
 
 test('没有选技能时全局说明原样输出', () => {

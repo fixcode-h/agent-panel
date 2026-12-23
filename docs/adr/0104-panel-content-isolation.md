@@ -54,6 +54,13 @@
   - Command Code 留作例外：自定义 API 只认 `~/.commandcode/providers.json`，没有参数、环境变量或 mod 接口能带。MCP 可以用 `--plugin-dir` 带一个含 `mcp.json` 的 Agent Plugin（`cmd plugins list` 实测能认），但工具名会变成 `mcp__<插件名>_<服务名>__*`、超过 37 字还会截断，而且没有 Command Code 账号跑不了一轮完整的对话来核对权限和工具调用，所以没改，照旧执行期间写项目里的 `.mcp.json`、库里的条目退回写 `~/.commandcode/mcp.json`，界面上都列着。有账号能实测时再换。
   - 「严格隔离」开关：Claude Code 设置里的一个选项（定义的 `options.strictIsolation`，默认关），打开后加 `--setting-sources project,local`，不读 `~/.claude` 下用户那一层的 settings.json、CLAUDE.md、rules、skills、commands、agents（依据 Agent SDK 文档的 settingSources 表）。`~/.claude.json` 里用户自己配的 MCP 不受它管，照常会读。Codex、Pi、Command Code 没有只关用户那一层的参数（Pi 的 `--no-skills` 之类连项目里的一起关），不给这个开关。
 
+## 补充（2026-12-23）：全局说明只放用户自己写的
+
+- 以前「说明与技能」页把内置的「通用约束」整份预填进编辑框，用户点一下保存就存了一份，之后每个对话把同一套规则带两遍，内置更新了它还是旧的。现在没写就是空，占位说明里写清内置角色已经带上通用约束；「恢复默认」就是清空；AI 生成时告诉它内置约束管了哪几节、不用重复。
+- 已经存了整份的读的时候认出来（`server/docs/own-global-doc.ts`）：和任一版内置约束一字不差的当没写；内置约束开头、后面另起一行接着用户内容的只去掉开头那份；改过中间、加在前面这些认不准的整份保留。历史上 34 版按「字数 + sha1」登记在 `server/docs/rule-templates.ts`。
+- 只在读的时候算，不改存盘、不写迁移：数据格式没变，用户下次保存自然只剩自己写的，退回旧版本时还是原来那份。
+- 清理以前写进 CLI 目录的那份仍拿存盘的原样和整份内置约束去比，不受影响。「挂载到 Agent」用的是另一份正文（`config/shared-doc.json`，ADR 0108），也不受影响。
+
 ## 放弃的做法
 
 - 用户内容也放安装目录：升级会被覆盖，手动升级还是解压到新目录，只读安装也用不了。
