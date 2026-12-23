@@ -962,6 +962,17 @@ ${prompt}
     let c = calls().at(-1)
     assert.ok(!c.args.includes('--resume'), '压缩后开新会话')
     assert.ok(c.input.includes('之前对话的摘要') && c.input.includes('接着做'), '新会话带上摘要')
+    // 撤回到插话那条：会话里截不到两条中间，留下的对话按文字带。这时压缩不能去压一个空会话，不然前面的全忘了
+    const wedge = a.messages.find((m) => m.role === 'user' && m.text === '顺便看看测试')
+    await call('POST', `/tasks/${a.id}/rewind`, { messageId: wedge.id })
+    await call('POST', `/tasks/${a.id}/compact`)
+    a = await waitDone(a.id)
+    assert.equal(a.status, 'done')
+    c = calls().at(-1)
+    assert.ok(!c.op && /之前的对话[^]*SLOW 插话 codex[^]*整理成一份摘要/.test(c.input), '按带过来的文字写摘要')
+    await call('POST', `/tasks/${a.id}/messages`, { text: '撤回压缩后接着做' })
+    a = await waitDone(a.id)
+    assert.match(calls().at(-1).input, /之前对话的摘要[^]*撤回压缩后接着做/, '下一轮带上摘要')
     step('压缩上下文：Codex 用 thread/compact/start，Claude Code 用 /compact，Command Code 写摘要后开新会话')
 
     // 回复完停在等下一句（保活，status 仍是 running）时也能压缩：先关掉等着的进程再压缩，不报「正在执行」

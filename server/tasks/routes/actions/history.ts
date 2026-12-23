@@ -184,7 +184,9 @@ export function historyRoutes(s: TasksScope): Hono {
     // 回复完停在等下一句（保活）的由 idleTask 先关掉进程，压缩那一轮再续接会话
     const task = await idleTask(s, c)
     if (task instanceof Response) return task
-    if (!task.sessions[task.agentId] && !task.rewind) return s.bad(c, t('还没有会话，不需要压缩'))
+    // 撤回到第一条的清空了对话，也没有可压缩的
+    const talked = task.messages.some((m) => m.role === 'user')
+    if (!talked || (!task.sessions[task.agentId] && !task.rewind)) return s.bad(c, t('还没有会话，不需要压缩'))
     const got = s.reserve(task)
     if (!got.fresh) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
     const entry = got.value

@@ -13,6 +13,7 @@ import type { RealContext } from './real-context.ts'
 import type { RunState } from './run-state.ts'
 import { holdForNextTurn, removeNoteTaker, type NoteTaker } from './delivery.ts'
 import { cancelWait, notes, steers } from './steering.ts'
+import { compactBySummary } from './op-prompts.ts'
 import { replies } from './panel-requests.ts'
 import { settleCompactRow, type CompactTracker } from './compaction.ts'
 import { settleContextNotes, settleNetNotes } from './recovery.ts'
@@ -106,6 +107,8 @@ export interface FinishDeps {
   sessionKey: string
   chat: boolean
   op: AgentCall['op']
+  /** 这一轮接着的会话 */
+  resume: string | undefined
   /** 到结束都还只是预热着：收到过用户的话就是正式的一轮，空回合、没有用量照样要说 */
   prewarm: boolean
   /** 设置里的自动压缩阈值（上下文占用百分比，0 不自动压缩） */
@@ -196,8 +199,8 @@ export async function finishTurn(d: FinishDeps): Promise<AgentResult> {
     )
   // 压缩过（原生压缩不一定报 compacted 事件）：会话里之前发过的规则段落不算数了
   if (op?.kind === 'compact') compacted()
-  // 不能压缩会话的 CLI：摘要写好了，下一轮开新会话带上它
-  if (op?.kind === 'compact' && def.compact === 'summary') {
+  // 不能压缩会话的 CLI、没有接着旧会话的：摘要写好了，下一轮开新会话带上它
+  if (op?.kind === 'compact' && compactBySummary(def, d.resume)) {
     task.rewind = { session: '', through: null, latest: false, summary: done.text }
     delete task.sessions[sessionKey]
     delete task.sessionDirs[sessionKey]
