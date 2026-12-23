@@ -30,6 +30,9 @@ export interface Capability {
 export const EXTERNAL_FIND_TOOLS = [
   'lua_code',
   'search_symbols',
+  // 下面三个 UEToVS 0.9 起停用、只会回一句「已移除」，0.13.3 才从它的工具列表里删掉；装着 0.13.3 之前版本的还会列出来，
+  // 所以这里先留着不给 Agent。什么时候能删：用户几台电脑上的 UEToVS 都升到 0.13.3 以上（设置 → Agent 工具 →
+  // 工具路由最下面「给 Agent 的工具」里看不到这三个名字）之后
   'search_lua',
   'search_lua_files',
   'get_lua_outline',
