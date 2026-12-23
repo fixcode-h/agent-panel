@@ -24,6 +24,7 @@ import type { SearchHost } from '../host/search.ts'
 import type { FileIndexHost, OrchFileIndex } from '../host/file-index.ts'
 import type { FindCodeHost, OrchFindCode } from '../host/find-code.ts'
 import type { OrchToolRoute, ToolRouteHost } from '../host/tool-route.ts'
+import type { ChildNewsHost, OrchChildNews } from '../host/child-news.ts'
 import type { CustomToolsHost, OrchCustomTools } from '../host/custom-tools.ts'
 import type { OrchVcsStatus, VcsStatusHost } from '../host/vcs-status.ts'
 import type { IdeMcpHost } from '../host/ide-mcp.ts'
@@ -193,6 +194,7 @@ export interface Orchestra
     OrchFileIndex,
     OrchFindCode,
     OrchToolRoute,
+    OrchChildNews,
     OrchCustomTools,
     OrchVcsStatus,
     OrchNeeds,
@@ -265,6 +267,7 @@ export interface EngineHost
     FileIndexHost,
     FindCodeHost,
     ToolRouteHost,
+    ChildNewsHost,
     CustomToolsHost,
     ConvWatchHost,
     VcsStatusHost {

@@ -20,8 +20,11 @@ import { CHILD_ASSIGN_DENY, CHILD_ASSIGN_GATE, parentModeOf, userAssigned } from
 export function conversationTools(oc: OrchCtx) {
   const { host, ctx, self, task, helper, selfAgent, coordinator } = oc
   return {
+    childNews: helper || !ctx.chat ? undefined : host.childNews && (() => host.childNews!()),
     async conversations() {
       if (!coordinator || !host.listConversations) return '（这个对话不能分派子对话）'
+      // 下面的列表就是最新的：先记成看过，工具结果后面不再重复说一遍
+      await host.childNews?.()
       const list = await host.listConversations()
       if (!list.length) return '（还没有子对话）'
       return list
@@ -31,6 +34,7 @@ export function conversationTools(oc: OrchCtx) {
             c.summary ? `：${clip(c.summary, 200)}` : '',
             // 在等什么、最后有动静多久了：「是不是卡住了」靠这两项回答，不再让人拿分支时间戳猜
             c.waiting ? `｜${c.waiting}` : '',
+            c.stage ? `｜阶段：${c.stage}` : '',
             c.doing ? `｜在做：${c.doing}` : '',
             c.lastActivityAt ? `｜最后活动 ${timeAgo(c.lastActivityAt)}` : `｜最近 ${timeAgo(c.at)}`,
           ].join(''),

@@ -38,3 +38,25 @@ export function askViaParent(ev: AskEvent, messageParent: NonNullable<EngineHost
     )
     .catch((e: Error) => ev.reply({ allow: false, message: `这个问题没能交给父对话（${e.message}）。${self}` }))
 }
+
+/**
+ * 父对话的提问弹给用户之前（报告 B6）：它写问题时还不知道用户刚在子对话里点了确认或退回，选项就是照旧状态列的
+ * （实例：用户已经确认了方案和修复，它还在问要不要先交诊断报告）。有这种变化就先交回去让它对照一遍，
+ * 每个变化只交回一次，原样再问就直接弹出来；只认用户拍板的变化，评审、测试的进度不拦提问
+ */
+export async function afterChildNews(
+  ev: AskEvent,
+  childNews: NonNullable<EngineHost['childNews']>,
+  show: () => void,
+  redone: () => void,
+) {
+  const news = await childNews(true).catch(() => '')
+  if (!news) return show()
+  ev.reply({
+    allow: false,
+    message:
+      `这个问题还没有交给用户：下面这些子对话的阶段在你上次看过之后变了。\n${news}\n` +
+      '对照一遍：问题或选项过时了就改好再问；没过时就原样再问一次，会直接交给用户。',
+  })
+  redone()
+}

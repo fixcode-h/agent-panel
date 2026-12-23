@@ -11,7 +11,8 @@ export const CONVERSATION_TOOLS: PanelTool[] = [
     def: () => ({
       name: 'list_conversations',
       title: '查看子对话',
-      description: '列出当前对话下的子对话：id、标题、状态和最近一条结果。分派前先用它确认有没有合适的子对话。',
+      description:
+        '列出当前对话下的子对话：id、标题、状态、最近一条结果和现在的阶段（诊断第几版、用户确认过什么、评审和测试走到哪）。分派前先用它确认有没有合适的子对话。',
       inputSchema: noArgs(),
     }),
     // 分派子对话这一组（连同父对话起停工作流）在说明里是一句话，挂在 list_conversations 上

@@ -182,6 +182,7 @@ export async function runRealTurn(ctx: RealContext) {
     // 工具调用之外的完成依据：插件工具报的改动和验证；开了门禁时再补命令改的文件（快照差）
     turnExtra: () => turnExtra(ctx.task, workDirOf(ctx.task, ctx.project), !!ctx.project?.requireVerify),
     listConversations: ctx.listConversations,
+    childNews: ctx.childNews,
     createConversation: ctx.createConversation,
     sendToConversation: ctx.sendToConversation,
     // 全局规则、目标在 run.ts 里是 getter（现取父对话的）：这里也转成 getter，别在建 host 时求值成快照

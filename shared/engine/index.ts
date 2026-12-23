@@ -77,7 +77,7 @@ import { LIVE, nextSent, type PromptSent, promptDelta, promptSources, rememberSe
 import { isHelperAgent } from '../builtin/core.ts'
 import { childAskPrompt } from '../children/ask.ts'
 import { topPush } from '../sub-policy.ts'
-import { childrenSection, soloParentParts } from './parent-parts.ts'
+import { childrenSection, listKids, soloParentParts } from './parent-parts.ts'
 import { parentModeOf } from '../parent-modes/index.ts'
 import { vcsOwnOnly, vcsReadCmds } from './vcs-text.ts'
 import { overBudget } from './budget.ts'
@@ -2075,7 +2075,7 @@ ${wt.baseBranch ? `这个分支从「${wt.baseBranch}」开出。` : ''}`
 - message 里写：用户的原话和验收标准、现象 / 复现步骤 / 报错原文（有的话）、你找到的模块和入口文件、相关文档的路径。`
     parts.push(
       host.policy?.modules ?? '',
-      childrenSection(host.listConversations ? await host.listConversations() : []),
+      childrenSection(await listKids(host)),
       `${
         inline
           ? `## 你的定位：父对话先分析再分派，只就地做微小改动
