@@ -3,7 +3,7 @@ import type { RealContext } from '../../../exec/real-context.ts'
 import { t } from '../../../../shared/i18n.ts'
 import { reviewAskPrompt, type ReviewScope, type ReviewWay } from '../../../../shared/review/ask.ts'
 import { gitNumstat } from '../../../exec/git.ts'
-import { saidTarget } from '../../../exec/op-prompts.ts'
+import { saidTarget } from '../../../exec/review-slash.ts'
 import { compareBase } from '../../../exec/review-base.ts'
 
 /** 像分支名、标签或提交号的（HEAD~1、feature/login、v1.2）：找不到就说找不到，别的当成一句要求。空的也算 */
