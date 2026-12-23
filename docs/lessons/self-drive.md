@@ -1,5 +1,5 @@
 ---
-paths: server/tasks/children/**, server/tasks/merge/**, server/tasks/drive.ts, shared/drive.ts, shared/turn-rules.ts, shared/helper-batch.ts, server/tasks/inbox-file.ts, server/store.ts
+paths: server/tasks/children/**, server/tasks/merge/**, server/tasks/drive.ts, server/tasks/before-end.ts, server/tasks/awaiting.ts, server/tasks/let-stop.ts, server/hooks/keep-going.ts, shared/tasks/awaiting.ts, shared/drive.ts, shared/turn-rules.ts, shared/helper-batch.ts, server/tasks/inbox-file.ts, server/store.ts
 ---
 
 # 对话自驱和交给模型的数据（ADR 0041）
@@ -26,6 +26,13 @@ paths: server/tasks/children/**, server/tasks/merge/**, server/tasks/drive.ts, s
 
 - 规则：不需要计划的事这一轮结束就算完成。只在「动手 ≥3 处没计划」或「新输入后第一轮一个工具都没调」时补一句收尾自检，结果看自检那一轮动没动手，不解析文字；同一条输入最多 2 次（零工具的 1 次）。
 - 起因：用户 2026-11-02：避免完全靠计划的怪圈，同时「说了要做却没做」不能出现。
+
+## 同一个问题只在一处答：「在等什么」「让不让它停」不许各层再写一份
+
+- 规则：结束前钩子和一轮结束后的提醒是同一件事的两道，判断必须是同一份：在等什么问 `awaitingAt`（表在 `shared/tasks/awaiting.ts`，种类 × 判断点，故意不同的格子写进 `IGNORED` 并写明原因），用户让不让它停问 `stopFree`（`server/hooks/keep-going.ts`）。新加一种等待先往表里加一行，新加一条提醒先接这两个，不在自己文件里拼条件。钩子这一轮已经为同一处进度拦过的，轮后不再另开一轮推（`turn-judge.ts`）。
+- 规则：放行说的是「这个对话、这次先停」：开子对话不继承；上报父对话时，放行之后新的一轮里它自己说的卡住照常当卡住报（`blockedSinceRelease`），放行停下的和真停住的各算一个结论（`reportChild` 的去重键）。不然父对话以为是用户让它停的，两边一起停住。
+- 起因：2026-12-23 复查：放行和开关只有钩子认，用户放行 4 次又被推了 5 次，关掉开关反而多起几次 CLI；五张条件表互相矛盾，只差合回的子对话开着常驻服务时谁也不提醒。ADR 0049 早就写着「同一套」，只是没有测试把两层放在一起核对。第一版（160c4a855）给父对话的信只看放没放行，子对话说缺账号也写成「不是卡住」。
+- 防线：`shared/tasks/awaiting.test.ts`、`server/tasks/awaiting.test.ts`、`server/tasks/let-stop.test.ts`、e2e `19-let-stop`。
 
 ## 给模型的内容截断必须留全文指针，指针必须读得到
 

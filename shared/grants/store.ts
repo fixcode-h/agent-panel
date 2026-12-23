@@ -6,11 +6,19 @@
  */
 import { ruleParts } from '../allow-rules.ts'
 import type { GrantRule, Task } from '../schema.ts'
+import { spokeSince } from '../tasks/own-words.ts'
+import { gateRule } from './kinds.ts'
 
 type GrantTask = Partial<Pick<Task, 'grants'>>
 
 /** 推送授权的规则键：整个对话算一类，回答允许、拒绝都记（拒绝的带 denied） */
 export const PUSH_RULE = 'push:remote'
+
+/** 放行「没做完不收尾」勾了「本对话不再询问」的规则键（server/hooks/keep-going.ts） */
+export const STOP_RULE = gateRule('keep-going')
+
+/** 说的只是这一个对话的规则：开子对话时不带过去 */
+const OWN_RULES = new Set([PUSH_RULE, STOP_RULE]) // 模块状态：常量，加载后不改
 
 const list = (task: GrantTask): GrantRule[] => task.grants?.rules ?? []
 
@@ -58,6 +66,7 @@ export function addGrant(
   if (!parts.length) return
   const rest = list(task).filter((g) => !parts.includes(g.rule))
   task.grants = {
+    ...task.grants,
     rules: [
       ...rest,
       ...parts.map((p): GrantRule => ({
@@ -73,7 +82,27 @@ export function addGrant(
 /** 撤销一条（串联命令的键按段撤） */
 export function removeGrant(task: Pick<Task, 'grants'>, rule: string) {
   const parts = new Set(ruleParts(rule))
-  task.grants = { rules: list(task).filter((g) => !parts.has(g.rule)) }
+  task.grants = { ...task.grants, rules: list(task).filter((g) => !parts.has(g.rule)) }
+}
+
+/**
+ * 用户放行了「没做完不收尾」这一次（ADR 0070）：按触发它的那条用户输入算，到用户下一次发话之前都有效。
+ * 不能像别的门禁那样用一次就作废：停下来不是一个操作，放行后面板还有结束前钩子、一轮结束后的提醒、
+ * 后台结果开的下一轮好几个地方会再推，以前放行 4 次又被推了 5 次。存盘：面板重启后也不该又推起来
+ */
+export function releaseStop(task: Pick<Task, 'grants'>, at = new Date().toISOString()) {
+  task.grants = { rules: list(task), released: at }
+}
+
+/** 上面那次放行还管不管用：之后用户没再发过话 */
+export function stopReleased(task: GrantTask & Partial<Pick<Task, 'messages'>>): boolean {
+  const at = task.grants?.released
+  return !!at && !spokeSince(task.messages ?? [], at)
+}
+
+/** 用户点「继续执行」：就是要它接着做，放行作废（继续不加新消息，stopReleased 看不出来） */
+export function endStopRelease(task: Pick<Task, 'grants'>) {
+  if (task.grants?.released) task.grants = { rules: list(task) }
 }
 
 /**
@@ -86,11 +115,12 @@ export const grantsBefore = (task: GrantTask, cutAt: string): Task['grants'] => 
 
 /**
  * 开子对话时带过去的授权（用户 2026-12-18：子对话继承父对话放行过的规则）：父对话当时放行着的规则复制一份、标成 from parent，
- * 子对话里能看到、能单独撤。推送授权不带（子对话不碰远端），记成拒绝的也不带
+ * 子对话里能看到、能单独撤。推送授权不带（子对话不碰远端），记成拒绝的也不带。
+ * 「停在半路不催」也不带：说的是父对话自己，带过去以后子对话做到一半就停、父对话也不会被叫醒，两边一起停住
  */
 export const inheritedGrants = (parent: GrantTask, at = new Date().toISOString()): Task['grants'] => ({
   rules: list(parent)
-    .filter((g) => !g.denied && g.rule !== PUSH_RULE)
+    .filter((g) => !g.denied && !OWN_RULES.has(g.rule))
     .map((g) => ({ rule: g.rule, at, from: 'parent' as const })),
 })
 

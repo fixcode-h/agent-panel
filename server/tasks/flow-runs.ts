@@ -373,7 +373,7 @@ export function createFlowRuns(sc: TasksScope) {
       f.owner,
       run,
       flowDelegateLetter({ workflow: f.workflowName, id: run.id, node: n.node, detail }),
-      { panel: 'workflow' },
+      { panel: 'workflow', by: 'user' },
     )
     return { ok: true, info: t('已交给父对话决定') }
   }

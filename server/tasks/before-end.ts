@@ -1,6 +1,6 @@
 import type { Task } from '../../shared/schema.ts'
-import { userWaiting, planStalled, runRunning, taskDeleted, wrapUpPending } from '../../shared/task.ts'
-import { helpersWorking } from '../../shared/tasks/helpers.ts'
+import { planStalled, taskDeleted } from '../../shared/task.ts'
+import { AWAIT_POINTS, awaiting, type AwaitPoint } from '../../shared/tasks/awaiting.ts'
 import { isChatMode } from '../../shared/conv-mode.ts'
 import { planProgressKey, shortKey, type DriveBudget } from '../../shared/drive.ts'
 import { activePlan, needsFix, openWork, planProgress } from '../../shared/plan/index.ts'
@@ -16,12 +16,13 @@ import {
   turnEndSince,
 } from '../../shared/end-turn.ts'
 import { allowEnd, type BeforeEndDecision, type BeforeEndInput } from '../../shared/hooks/index.ts'
-import { hasHeld } from '../exec/delivery.ts'
 import { taskLog } from './log.ts'
 import { changedSomething } from '../exec/turn-info.ts'
 import type { TasksScope } from './scope.ts'
 import { isolated } from './helpers.ts'
-import { freshTask, readTask } from './read.ts'
+import { readTask } from './read.ts'
+import { awaitFactsOf, awaitWhy, wrapKey, wrapWaiting, type KidsBusy } from './awaiting.ts'
+import { clearAsked, noteAsked } from './turn-judge.ts'
 import { mergeOwedBlock, wrapWaitingBlock } from '../../shared/prompt/letters/wrap.ts'
 import { childReviewOn } from './children/review-policy.ts'
 import { CHECK_REMINDER, planBlock } from '../../shared/prompt/letters/nudge.ts'
@@ -31,8 +32,9 @@ import { pendingSteers, steerPendingBlock } from '../../shared/orchestra/steer-p
  * 对话（顶层对话、子对话）的结束前判断（ADR 0049）：模型准备结束这一轮时 CLI 问到这里，
  * 返回 block 就在同一轮里接着做，不再等这一轮结束后另发一条【面板】提醒。
  *
- * 判断和一轮结束后的提醒（drive.ts 的 nudgePlan / nudgeWrapUp / nudgeNoPlan）是同一套：只看计划、提问、子对话、
- * 后台命令、收尾请求和 Agent 用 end_turn 交代的结束（shared/end-turn.ts），不读回复文字。
+ * 判断和一轮结束后的提醒（drive.ts 的 nudgePlan / nudgeWrapUp / nudgeNoPlan、children/turn-end.ts 的 nudgeMerge）是同一套：
+ * 「在等什么」都问 shared/tasks/awaiting.ts，其余只看计划、收尾请求和 Agent 用 end_turn 交代的结束（shared/end-turn.ts），
+ * 不读回复文字。用户放行过、关掉了「没做完不收尾」的走不到这里（server/hooks/keep-going.ts）。
  * 2026-11-05 起不限次数（账本只计数，给状态诊断看），没交代结束就一直拦；只有空转保护（连着几次提醒都没动手）放行，
  * 一轮结束后 drive.ts 看到同样的空转，留警告给用户、子对话上报父对话。
  */
@@ -44,29 +46,11 @@ export function createBeforeEnd(
     inputOf: (tk: Task) => string
     /** 被叫停的原因（用户暂停、父对话停下……）；页面切走、闲置回收不算 */
     haltedBy: (tk: Task) => string
-    activeChildren: (id: string) => Promise<number>
+    /** 名下在跑的子对话、工作流运行 */
+    kidsBusy: KidsBusy
   },
 ) {
   const { budget, inputOf } = d
-
-  /** 在等别人的东西（提问、排队的输入、后台命令、子任务、子对话）：这时结束这一轮是对的，结果会推回来 */
-  async function waitingOn(tk: Task): Promise<string> {
-    if (d.haltedBy(tk)) return `halted:${d.haltedBy(tk)}`
-    if (userWaiting(tk)) return 'asking'
-    if (hasHeld(tk.id) || sc.startQueue.has(tk.id)) return 'input-queued'
-    if (sc.background.list(tk.id).some((j) => j.state === 'queued' || j.state === 'running')) return 'background'
-    if (helpersWorking(tk) || runRunning(tk)) return 'helpers'
-    const wrap = tk.child?.wrapRequest?.state
-    if (wrap === 'requested' || wrap === 'merging' || wrap === 'testing') return `wrap:${wrap}`
-    return ''
-  }
-
-  /** 父对话名下请过收尾、还没处理的子对话（和 nudgeWrapUp 同一个判断） */
-  async function wrapWaiting(tk: Task) {
-    if (tk.parentTaskId || !tk.projectId) return []
-    const kids = (await sc.store.list()).filter((k) => k.parentTaskId === tk.id).map((k) => freshTask(sc, k))
-    return wrapUpPending(kids).filter((k) => !sc.merging.has(k.id) && !hasHeld(k.id) && !sc.startQueue.has(k.id))
-  }
 
   /**
    * 这条输入以来的工具调用：动手（跑命令、改文件）和只读（读文件、搜索、看网页）分开数，记进日志给状态诊断看；
@@ -98,6 +82,8 @@ export function createBeforeEnd(
   /** 拦住：日志统一记「结束前钩子：拦住」（状态诊断的「面板提醒」按它计数） */
   const block = (tk: Task, why: string, key: string, reason: string, data: Record<string, unknown> = {}) => {
     const nth = take(tk, key)
+    // 一轮结束后的提醒据此知道这件事已经问过，不再另开一轮推（turn-judge.ts）
+    noteAsked(tk.id, key)
     taskLog(tk.id, '结束前钩子：拦住', { why, nth, key: shortKey(key), ...data })
     return { block: true, why, reason }
   }
@@ -109,8 +95,14 @@ export function createBeforeEnd(
     if (tk.prewarming) return allowEnd('prewarm')
     // Chat 页一问一答不拦（用户 2026-11-04 定）
     if (isChatMode(tk)) return allowEnd('chat')
-    const busy = await waitingOn(tk)
-    if (busy) return allowEnd(busy)
+    // 被叫停的不是在等，是不该再动
+    const halted = d.haltedBy(tk)
+    if (halted) return allowEnd(`halted:${halted}`)
+    const facts = await awaitFactsOf(sc, tk, d.kidsBusy)
+    /** 在这一档上在等什么；档位之间故意不同的写在 shared/tasks/awaiting.ts 的 IGNORED */
+    const waitingAt = (p: AwaitPoint) => awaitWhy(tk, awaiting(facts, p))
+    // 每一档都在等（提问、排队的输入、后台命令……）：这时结束这一轮是对的，结果会推回来
+    if (AWAIT_POINTS.every(waitingAt)) return allowEnd(waitingAt('plan'))
     if (inputIndex(tk.messages) < 0) return allowEnd('no-input')
     const end = turnEndSince(tk)
     // 它说做不下去了：交给用户（一轮结束后 drive.ts 留卡点、子对话上报父对话）
@@ -119,19 +111,19 @@ export function createBeforeEnd(
     if (idleReminders(tk.messages) >= SPIN_MAX) return allowEnd('spin')
 
     // 子对话请父对话收尾了、父对话还没处理：先收尾（这时计划那一步写着「等子对话」，按计划会当成在等别人）
-    const wrap = await wrapWaiting(tk)
+    const wrap = waitingAt('wrap-up') ? [] : await wrapWaiting(sc, tk)
     if (wrap.length) {
       return block(
         tk,
         'wrap-pending',
-        `wrap:${wrap.map((k) => `${k.id}@${k.child?.wrapRequest!.at}`).join(',')}`,
+        wrapKey(wrap),
         wrapWaitingBlock(wrap.map((k) => ({ id: k.id, title: k.title, branch: k.worktree?.state === 'active' }))),
       )
     }
 
     // 子对话做完了、只差请父对话收尾却要结束（用户报过：说一句「现在收尾」就停，没调 submit_merge）：
     // 在同一轮里拦住。只看计划和改动清单，不跑 git；拦过的一轮结束后 nudgeMerge 不再重发（同一个记号）
-    const merge = mergeOwedOf(tk, false)
+    const merge = waitingAt('merge') ? '' : mergeOwedOf(tk, false)
     if (merge) {
       sc.mergeNudged.add(tk.id)
       return block(
@@ -145,7 +137,7 @@ export function createBeforeEnd(
 
     // 父对话执行中用户插了话、还没转给子对话也没交代是自己的事：交代了结束也问一次（分析稿 B1）。
     // 放在「交代了结束」前面：弱模型常是说一句「我转给它」就 end_turn，用户的话一直没送到
-    const steers = input.steer ? pendingSteers(tk) : []
+    const steers = input.steer && !waitingAt('steer') ? pendingSteers(tk) : []
     if (steers.length)
       return block(tk, 'steer-pending', `steer:${steers.map((m) => m.id).join(',')}`, steerPendingBlock(steers), {
         steers: steers.length,
@@ -158,7 +150,7 @@ export function createBeforeEnd(
     if (plan) {
       // 这一轮还在进行中（working 为真）：按「停下来以后」判断，其余条件和一轮结束后的提醒一样
       if (!planStalled({ ...tk, working: false })) return allowEnd('plan-not-stalled')
-      if (await d.activeChildren(tk.id)) return allowEnd('children')
+      if (waitingAt('plan')) return allowEnd(waitingAt('plan'))
       const p = planProgress(tk, plan)
       const left = openWork(tk)
       const failed = left.find(needsFix)
@@ -176,7 +168,7 @@ export function createBeforeEnd(
     const last = tk.plans?.at(-1)
     const planAt = last ? [last.createdAt, last.updatedAt ?? '', last.doneAt].sort().at(-1)! : ''
     if (planAt && planAt >= asked.at) return allowEnd('planned')
-    if (await d.activeChildren(tk.id)) return allowEnd('children')
+    if (waitingAt('no-plan')) return allowEnd(waitingAt('no-plan'))
     const w = workSince(tk, asked.id)
     // 问过以后只回了话、没再调工具：它答了「做完了吗」，不再问第二遍（不限次数也不会空转）
     if (w.checked && w.tools === 0) return allowEnd('answered')
@@ -197,7 +189,10 @@ export function createBeforeEnd(
 
   return async (convId: string, input: BeforeEndInput): Promise<BeforeEndDecision> => {
     const r = await decide(convId, input)
-    if (!r.block) taskLog(convId, '结束前钩子：放行', { why: r.why, again: input.again || undefined })
+    if (!r.block) {
+      clearAsked(convId)
+      taskLog(convId, '结束前钩子：放行', { why: r.why, again: input.again || undefined })
+    }
     return r
   }
 }

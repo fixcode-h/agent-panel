@@ -16,6 +16,7 @@ import { hash53 } from '../hash.ts'
 export const ALWAYS_SECTIONS = [
   '## 用户这次的消息',
   '## 子对话发来的消息',
+  '## 停着的时候收到的',
   '## 要做的事',
   '## 这是重试',
   '## 接着上一次做',

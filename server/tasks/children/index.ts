@@ -22,7 +22,7 @@ export function createChildren(sc: TasksScope) {
   // 这两个回调只在之后的一轮结束时才调，那时 ctx 已经建好
   const drive = createDrive(sc, {
     reportChild: (id) => reportChild(ctx, id),
-    activeChildren: (id) => activeChildren(ctx, id),
+    kidsBusy: (id) => childCountsOf(ctx, id),
   })
   const ctx: ChildrenCtx = {
     sc,

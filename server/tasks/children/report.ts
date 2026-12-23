@@ -1,5 +1,5 @@
 import { setChild } from '../../../shared/children/task-child.ts'
-import { childSelfDrives, childReport, type ConvState } from '../../../shared/task.ts'
+import { childSelfDrives, childReport, planStalled, type ConvState } from '../../../shared/task.ts'
 import type { Task } from '../../../shared/schema.ts'
 import { diagnosisInFlow } from '../../../shared/bug/phase.ts'
 import { rejectStop } from '../../../shared/bug/diagnosis.ts'
@@ -16,8 +16,12 @@ import type { TasksScope } from '../scope.ts'
 import { letterResult } from '../../../shared/children/letter.ts'
 import { childSummaryCards } from '../../../shared/summary/card.ts'
 import { readTask, turnAgain } from '../read.ts'
+import { blockedSinceRelease, stopFree } from '../../hooks/keep-going.ts'
 import type { ChildrenCtx } from './context.ts'
-import { childCountsOf } from './count.ts'
+import { childCountsOf, freshChildCounts } from './count.ts'
+import { turnEndSince } from '../../../shared/end-turn.ts'
+import { awaitingAt } from '../awaiting.ts'
+import { nativeTurns } from './review-policy.ts'
 
 /** 子对话的状态上报给父对话（ADR 0005）：去重的键、那封【子对话状态】信、父计划里等它那一步的说明 */
 
@@ -97,8 +101,12 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   if (r.state === 'stopped' && tk.stopReason === 'replaced') return
   // 还没开始、在等前置子对话合回：父对话派它时就知道，不报「已中断」
   if (r.state === 'stopped' && tk.stopReason === 'after') return
-  // 只剩合回却没请收尾：每停一次都要让父对话知道（带第几次），不能按「状态没变」吞掉，见 nextMergeStall
-  const mergeOnly = r.state === 'unfinished' && !openWork(tk).length
+  // 停在没做完的地方是用户放行的（或关掉了「没做完不收尾」）：信里说清，父对话别替用户又把它推起来
+  const free = r.state === 'unfinished' ? await stopFree(tk) : ''
+  const released = free === 'override' && !blockedSinceRelease(tk)
+  // 只剩合回却没请收尾：每停一次都要让父对话知道（带第几次），不能按「状态没变」吞掉，见 nextMergeStall。
+  // 用户放行停下的不算次数、只报一次：算进去的话，放行到头以后它真不请收尾，次数已经用完、父对话收不到
+  const mergeOnly = r.state === 'unfinished' && !released && !openWork(tk).length
   let stall: MergeStall | undefined
   if (mergeOnly) {
     const plan = activePlan(tk)
@@ -111,7 +119,8 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
     // 报满了：父对话已经被告知最后一次、按那封信去问用户了，不再叫起它来回催
     if (stall.n > MERGE_STALL_REPORTS) return
   } else mergeStalls.delete(childId)
-  const key = reportKey(tk, r.state) + (stall ? `|${stall.n}` : '')
+  // 用户放行停下的和它自己停住的是两个结论：进度没变也要各报一次，不然放行到头以后真卡住了父对话不知道
+  const key = reportKey(tk, r.state) + (stall ? `|${stall.n}` : '') + (released ? '|released' : '')
   if (reportedState.get(childId) === key) return
   reportedState.set(childId, key)
   // 先取最新的回复：task.summary 要等整次执行收尾才更新，这一轮刚报完成（进程还在、或保活等下一句）时
@@ -135,23 +144,25 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   // 面板提醒不限次数（2026-11-05）：停在这里是它说了卡住、或者连着几次提醒都没动手（空转保护）
   const stuck = sc.stuckAfterNudge(tk)
   const next = reportNextText(
-    mergeOnly
-      ? {
-          kind: 'merge-only',
-          stops,
-          nudged: sc.mergeNudged.has(tk.id),
-          isolated: isolated(tk),
-          last: stall!.n >= MERGE_STALL_REPORTS,
-        }
-      : r.state === 'unfinished' && diagnosisInFlow(tk)
-        ? { kind: 'diagnosis', id: tk.id, stuck, rejected: rejectStop(tk) }
-        : r.state === 'unfinished'
-          ? { kind: 'unfinished', id: tk.id, stuck }
-          : r.state === 'stopped' && tk.stopReason === 'user'
-            ? { kind: 'user-stopped' }
-            : r.state === 'failed' || r.state === 'stopped'
-              ? { kind: 'retry', id: tk.id }
-              : null,
+    released
+      ? { kind: 'user-released' }
+      : mergeOnly
+        ? {
+            kind: 'merge-only',
+            stops,
+            nudged: sc.mergeNudged.has(tk.id),
+            isolated: isolated(tk),
+            last: stall!.n >= MERGE_STALL_REPORTS,
+          }
+        : r.state === 'unfinished' && diagnosisInFlow(tk)
+          ? { kind: 'diagnosis', id: tk.id, stuck, rejected: rejectStop(tk) }
+          : r.state === 'unfinished'
+            ? { kind: 'unfinished', id: tk.id, stuck, off: free === 'off' }
+            : r.state === 'stopped' && tk.stopReason === 'user'
+              ? { kind: 'user-stopped' }
+              : r.state === 'failed' || r.state === 'stopped'
+                ? { kind: 'retry', id: tk.id }
+                : null,
   )
   // 中断、失败：没做完的步骤和最后一条要求一起交回（A6），父对话接着派或换人时不用再问一遍
   const broke = r.state === 'stopped' || r.state === 'failed'
@@ -182,8 +193,11 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
     { id: tk.id, title: tk.title, state: r.state, reason: r.reason, result: summary },
     await sc.peerOf(tk, 'child', 'report', r.why, r.state === 'failed'),
     undefined,
-    // 只有「只剩合回却没请收尾」要叫起父对话；失败、中断的重试提示照旧放进收件箱
-    !!next && r.state === 'unfinished',
+    // 没做完停住的要叫起父对话；做完、失败的只在父对话自己停在一半、等着它的时候叫。
+    // 其余（中断、用户放行它停的）只放进收件箱
+    r.settle === 'hold'
+      ? !!next && r.state === 'unfinished' && !released
+      : r.state !== 'stopped' && (await parentStalled(ctx, tk.parentTaskId)),
     cards,
   )
   // 并进去的阶段汇报、用户的原话已经交出去了，下一封不再重复带。
@@ -202,6 +216,19 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
         .update(tk.id, cur)
         .catch((e) => log.error('task', '清掉已交出的阶段汇报时写盘失败', { task: tk.id, error: (e as Error).message }))
   }
+}
+
+/**
+ * 父对话正停在没做完的计划上，名下已经没有在跑的了，计划里又没有步骤挂着等这个子对话：
+ * 子对话在跑的时候面板不催父对话（那是在等，见 shared/tasks/awaiting.ts），跑完了就得把它叫起来，不然它停在一半没人接。
+ * 用户放行它停的、它自己用 end_turn 交代过的、一轮做完就停的（全能）不叫，信留在收件箱
+ */
+async function parentStalled(ctx: ChildrenCtx, parentId: string): Promise<boolean> {
+  const { sc } = ctx
+  const p = await readTask(sc, parentId)
+  if (!p || !planStalled(p) || turnEndSince(p)) return false
+  if ((await stopFree(p)) || (await nativeTurns(sc, p))) return false
+  return !(await awaitingAt(sc, p, 'plan', (id) => freshChildCounts(ctx, id)))
 }
 
 /** 摘要截掉的全文存进父对话的交接目录，告诉它去哪读（ADR 0041 第 14 节）；存不了就说在子对话里 */

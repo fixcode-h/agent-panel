@@ -21,4 +21,5 @@
 - 记录只在等的一方（`Task.watch.waits`）。被等的一方不写；「N 个对话在等它」用 `waitersOf` 从列表摘要算（`taskSummary` 留着还在等的记录）。
 - `then: 'start'` 的（after）由 `server/tasks/after-deps.ts` 启动，conv-watch 服务只管 `then: 'wake'`。
 - 等待中的对话不会被「重启后恢复」自动接着跑（`restartUnfinished`），到了由服务叫醒。
+- 等的一方自己停着（用户停下、到了用量上限）时，等到了也不把它叫起来，结果留在对话和收件箱里；用户在等待条上点的照常叫（`server/tasks/wake-conv.ts`）。
 - 设置在 `Settings.convWait`，设置页 `ConvWaitGroup` 自己保存。

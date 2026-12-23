@@ -1,11 +1,12 @@
 /**
  * 用户放行的登记（ADR 0070）：门禁拦下时记下「拦了什么」，用户在 request_override 弹的卡片上同意后，
  * 同一个门禁在这个对话里放行一次。放行只认用户点的卡片，拦下的内容也由面板自己记，卡片上不显示 Agent 自报的操作。
- * 只在内存里：放行只管这一回合附近的那一次操作，服务重启后 CLI 进程也不在了，不用存盘（Task 上只放要存盘的数据）
+ * 只在内存里：放行只管这一回合附近的那一次操作，服务重启后 CLI 进程也不在了，不用存盘（Task 上只放要存盘的数据）。
+ * 例外是「没做完不收尾」：停在这里不是一次操作，放行管到用户下一次发话，记在 task.grants.released（shared/grants/store.ts）
  */
 import { clearPassed, notePassed } from '../grants/passed.ts'
 import type { HookFacts } from '../../shared/hooks/index.ts'
-import { grantAllowed } from '../../shared/grants/store.ts'
+import { grantAllowed, releaseStop } from '../../shared/grants/store.ts'
 import { gateRule } from '../../shared/grants/kinds.ts'
 import type { Task } from '../../shared/schema.ts'
 import { AFTER_GRANT, overrideTip } from '../../shared/hooks/override.ts'
@@ -13,6 +14,7 @@ import { t } from '../../shared/i18n.ts'
 import type { RequestCtx } from '../exec/panel-requests.ts'
 import { grantGate } from '../grants/gate.ts'
 import { taskLog } from '../tasks/log.ts'
+import { KEEP_GOING } from './keep-going.ts'
 
 interface Blocked {
   /** 门禁的显示名（卡片标题用） */
@@ -23,6 +25,9 @@ interface Blocked {
   reason: string
   at: number
 }
+
+/** 放行「没做完不收尾」以后该做什么：被拦下的不是一次工具调用，没有「重试」可言 */
+const STOP_NOW = '现在直接结束这一轮，不用再调用工具。'
 
 /** 放行有效期：同意后 Agent 马上重试，过了这么久还没用就作废，免得挂着放行到很久以后的另一次操作 */
 const GRANT_MS = 10 * 60_000
@@ -94,6 +99,8 @@ export async function overrideRequest(
   own?: Set<string>,
 ): Promise<{ ok: boolean; info: string }> {
   const gate = input.gate.trim()
+  // 只有对话自己能请放行（子任务没有这个工具），放行的就是整个对话停在这里
+  const stopHere = gate === KEEP_GOING
   const b = blocked.get(ctx.task.id)?.get(gate)
   if (!b)
     return {
@@ -114,7 +121,11 @@ export async function overrideRequest(
         b.target ? t('被拦下的操作：\n{target}', { target: b.target.slice(0, 2000) }) : '',
         t('门禁的原因：{reason}', { reason: b.reason.replace(/^【面板】/, '').slice(0, 600) }),
         t('Agent 说你要求的：{reason}', { reason: input.reason.trim().slice(0, 600) }),
-        t('不勾「本对话不再询问」只放行这一次；勾着允许，之后这个对话里这个门禁都不再拦。'),
+        stopHere
+          ? t(
+              '不勾「本对话不再询问」放行到你下一次发话：这之前面板不再拦它停下、也不再催它；勾着允许，之后这个对话里都不再拦、不再催。',
+            )
+          : t('不勾「本对话不再询问」只放行这一次；勾着允许，之后这个对话里这个门禁都不再拦。'),
       ]
         .filter(Boolean)
         .join('\n\n'),
@@ -136,7 +147,16 @@ export async function overrideRequest(
     taskLog(ctx.task.id, '用户选了本对话不再询问', { gate, target: b.target.slice(0, 200) })
     return {
       ok: true,
-      info: `用户同意放行「${b.name}」，并且这个对话里之后都不再拦${r.message ? `（用户补充：${r.message}）` : ''}：现在重试刚才被拦下的那个操作。${extra}`,
+      info: `用户同意放行「${b.name}」，并且这个对话里之后都不再拦${r.message ? `（用户补充：${r.message}）` : ''}：${stopHere ? STOP_NOW : '现在重试刚才被拦下的那个操作。'}${extra}`,
+    }
+  }
+  if (stopHere) {
+    releaseStop(ctx.task)
+    ctx.changed(true)
+    taskLog(ctx.task.id, '用户同意放行', { gate, until: '用户下一次发话' })
+    return {
+      ok: true,
+      info: `用户同意放行「${b.name}」${r.message ? `（用户补充：${r.message}）` : ''}：到用户下一次发话之前，面板不再拦你停下、也不再催。${STOP_NOW}`,
     }
   }
   mapOf(grants, ctx.task.id).set(gate, Date.now())

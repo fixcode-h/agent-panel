@@ -228,9 +228,29 @@ export function rulesPart(host: EngineHost) {
     : `## 这个对话的全局规则\n你和用户在这个对话里发布的规则，所有子对话都会收到并遵守：\n${list}`
 }
 
-/** 父对话：上一轮之后子对话发来的消息（汇报、提问），这一轮一起处理 */
-export function inboxPart(host: EngineHost) {
-  const got = host.takeInbox?.() ?? []
+/**
+ * 上一轮之后收到、还没读的消息：子对话发来的（汇报、提问），以及对话停着的时候面板替它留下的，这一轮一起处理。
+ * idle（预热时先拼的那一份）不取：那时还没有用户的消息，取走就清掉了，用户真发话时反而看不到。
+ * 不看 host.prewarm：它整次执行都是真的，预热的进程等来用户的消息、重新拼提示词（nextPrompt）时正是要取的时候
+ */
+export function inboxParts(host: EngineHost, idle = false): string[] {
+  const got = idle ? [] : (host.takeInbox?.() ?? [])
+  return [
+    childrenInbox(
+      host,
+      got.filter((m) => !m.held),
+    ),
+    heldInbox(got.filter((m) => m.held)),
+  ]
+}
+
+/** 停着的时候收到的：当时没有叫它起来（用户停下、到了用量上限），用户发话或点继续时才交给它 */
+function heldInbox(got: { title: string; text: string }[]) {
+  if (!got.length) return ''
+  return `## 停着的时候收到的\n这个对话停着的时候来了下面这些，面板没有为它们叫你起来，现在交给你：\n${got.map((m) => `- ${m.title}：${clip(m.text, 20000)}`).join('\n')}\n以用户这次的消息为准：和它有关的一起处理，已经不需要的不用管。`
+}
+
+function childrenInbox(host: EngineHost, got: { title: string; text: string }[]) {
   if (!got.length) return ''
   // 「提问」关着时子对话的提问 / 收尾建议不会交给用户，等的是父对话自己的决定
   const ask = host.task.askUser

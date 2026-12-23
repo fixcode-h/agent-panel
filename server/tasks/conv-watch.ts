@@ -133,15 +133,14 @@ export async function settle(cx: WatchCtx, waiterId: string, wid: string, state:
     back({ state, letter })
     return true
   }
+  // 用户在等待条上点「已经好了」「不等了」是亲手的操作，不受叫醒闸门拦；到了、等不到、超时是面板替它盯的
+  const by = state === 'forced' || state === 'skipped' ? ('user' as const) : ('watch' as const)
   const wake = () =>
     void sc
-      .wakeConv(waiterId, letter, { panel: 'watch' })
+      .wakeConv(waiterId, letter, { panel: 'watch', by })
       .catch(sc.alertOn(waiterId, 'delivery', t('等的对话到了，但没能叫醒它：发一条消息或点「继续执行」会接着做')))
   // 等的一方正停在 wait_results 里：直接当工具结果交回，不另外叫醒（CLI 断开没人收时照常叫醒）
-  if (sc.inlineJobs.claim(wid, letter, wake)) return true
-  void sc
-    .wakeConv(waiterId, letter, { panel: 'watch' })
-    .catch(sc.alertOn(waiterId, 'delivery', t('等的对话到了，但没能叫醒它：发一条消息或点「继续执行」会接着做')))
+  if (!sc.inlineJobs.claim(wid, letter, wake)) wake()
   return true
 }
 

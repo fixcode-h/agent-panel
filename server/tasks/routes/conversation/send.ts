@@ -150,6 +150,7 @@ export function sendRoute(s: TasksScope): Hono {
     try {
       const prompt = lead ? { prompt: `${lead}\n\n${text}` } : {}
       return c.json(
+        // follow-up-ok: 用户自己发的消息
         replied('new-turn', await s.followUp(id, { text, attachments, messageId, ...prompt, ...(peer && { peer }) })),
       )
     } catch (e) {

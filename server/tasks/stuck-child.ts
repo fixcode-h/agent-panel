@@ -13,6 +13,7 @@ import {
   takeoverBrief,
   takeoverTitle,
 } from '../../shared/stuck-child.ts'
+import type { Task } from '../../shared/schema.ts'
 import type { Live } from './types.ts'
 import type { TasksScope } from './scope.ts'
 import { readTask } from './read.ts'
@@ -40,6 +41,20 @@ export function createStuckChild(s: TasksScope) {
     restarted.set(id, at)
   }
 
+  /**
+   * 停掉以后不该再叫起来的（整组对话到了用量上限、用户这时按了停止）：不重启、不换人接手，照常把它停下告诉父对话。
+   * 重启、换人都是直接开新的一轮，不经过 wakeConv，叫醒闸门在这里自己过一遍
+   */
+  async function heldBack(tk: Task): Promise<boolean> {
+    const hold = await s.holdWake(tk)
+    if (!hold) return false
+    restarted.delete(tk.id)
+    replacing.delete(tk.id)
+    taskLog(tk.id, '叫醒', { by: 'nudge', how: 'hold', hold })
+    await s.reportToParent(tk).catch(() => {})
+    return true
+  }
+
   /** 问过状态、到时间还没回复：停掉卡住的 CLI，接回原会话开新的一轮，让它说明卡在哪并接着做 */
   async function restartStuck(entry: Live, mins: number) {
     const id = entry.task.id
@@ -61,8 +76,10 @@ export function createStuckChild(s: TasksScope) {
       restarted.delete(id)
       return
     }
+    if (await heldBack(cur)) return
     const text = stuckRestartLetter(mins)
     try {
+      // follow-up-ok: 上面 heldBack 刚过了叫醒闸门
       const next = await s.followUp(id, {
         text,
         attachments: [],
@@ -140,6 +157,7 @@ export function createStuckChild(s: TasksScope) {
       }
       let old = await readTask(s, id)
       if (!old?.parentTaskId || taskDeleted(old)) return
+      if (!s.live.has(id) && (await heldBack(old))) return
       if (!s.live.has(id) && (old.status !== 'stopped' || old.stopReason !== 'replaced')) {
         old = settleStopped(old, 'replaced')
         await s.store.update(id, old)

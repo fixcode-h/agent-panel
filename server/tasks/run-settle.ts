@@ -16,6 +16,7 @@ import { forgetNotes } from '../exec/steering.ts'
 import { log } from '../log.ts'
 import { taskLog } from './log.ts'
 import { TaskBusyError } from './helpers.ts'
+import { followHeld, stashHeld } from './wake-conv.ts'
 import type { Live } from './types.ts'
 import type { TasksScope } from './scope.ts'
 
@@ -35,8 +36,6 @@ export interface SettleCtx {
   settings: Settings
   /** 落盘（见 run.ts 的 flush） */
   flush: (keepUpdatedAt?: boolean, now?: boolean) => Promise<void>
-  /** 接着处理执行中收到的消息（见 run.ts 的 followUp） */
-  followUp: (id: string) => Promise<unknown>
   /** 子对话这一轮结束：改过的文件记到名下、撞了交给父对话（见 spawn-child.ts） */
   checkCollisions: (task: Task) => Promise<unknown>
 }
@@ -75,7 +74,7 @@ export function failRun(c: SettleCtx, e: unknown) {
 /** 一轮执行结束（成功、失败、停止都走这里） */
 export async function settleRun(c: SettleCtx) {
   const { sc, entry, task, prewarm, before, beforeUpdatedAt, beforeTurnDoneAt, startAgent, startedRun } = c
-  const { settings, flush, followUp, checkCollisions } = c
+  const { settings, flush, checkCollisions } = c
   // 面板已经放弃了这份执行（杀了进程、落了停止、让出了执行位）：后面的收尾都已经做过，再做会盖掉新的一轮
   if (entry.orphaned) {
     taskLog(task.id, '已放弃的执行这时才收完，不再收尾', { status: entry.task.status })
@@ -154,7 +153,8 @@ export async function settleRun(c: SettleCtx) {
     const cur = await sc.store.peek(task.id)
     if (!cur || taskDeleted(cur)) dropHeld(task.id)
     else {
-      const next = followUp(task.id).catch((e) => {
+      // 面板和别的对话排的先过叫醒闸门（见 wake-conv.ts）：到用量上限停下的这一刻，后台结果多半正排着队
+      const next = followHeld(sc, task.id).catch((e) => {
         // 并发进来的另一条已经开了新的一轮：排着的这条由那一轮接着处理，不是故障
         if (e instanceof TaskBusyError) return
         log.error('task', '接着处理执行中收到的消息失败', { task: task.id, error: (e as Error).message })
@@ -174,6 +174,7 @@ export async function settleRun(c: SettleCtx) {
       await sc.store
         .update(task.id, entry.task)
         .catch((e) => log.warn('task', '标记没送出去的消息失败', { task: task.id, error: (e as Error).message }))
+      await stashHeld(sc, entry.task, lost)
     }
   }
   // 额度用完 / 被限流失败：按设置换备用模型或等到点继续（默认关；每一步都在对话里写一行）

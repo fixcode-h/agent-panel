@@ -42,7 +42,7 @@ export async function deliverRunVerdict(s: TasksScope, parentId: string, v: RunV
     taskLog(tk.id, '主对话代跑的测试脚本交回', { scenario: v.scenario, passed: v.passed, run: v.run })
     n++
     void s
-      .wakeConv(tk.id, runAskPrompt(ask, v), { panel: 'note' })
+      .wakeConv(tk.id, runAskPrompt(ask, v), { panel: 'note', by: 'parent-run' })
       .catch(s.alertOn(tk.id, 'delivery', t('主对话跑完了测试脚本，但没能叫醒这个对话：发一条消息让它接着做')))
   }
   return n

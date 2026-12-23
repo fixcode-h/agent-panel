@@ -73,7 +73,7 @@
 
 ## 运行时
 
-一轮结束（`onTurnEnd` / `settleChildTurn`）→ `nudgePlan`：有计划看 `planStalled`，没计划走收尾自检 → 刚结束只 `can` → 等 `PLAN_NUDGE_MS` 让 CLI 停稳 → 复查（有输入交进来就取消、计划变了就重评）→ `take` → 顶层 `wakeConv`、子对话 `sendToChild`（过 `holdWake` 的整树用量检查）。页面切走、闲置回收的保活进程（`stopReason` presence / idle）算正常说完的一轮，照常推。账本在内存，面板重启从头数。
+一轮结束（`onTurnEnd` / `settleChildTurn`）→ `nudgePlan`：有计划看 `planStalled`，没计划走收尾自检 → 刚结束只 `can` → 等 `PLAN_NUDGE_MS` 让 CLI 停稳 → 复查（有输入交进来就取消、计划变了就重评）→ `take` → 顶层 `wakeConv`、子对话 `sendToChild`（都过叫醒闸门，见 `docs/lessons/wake.md`；推之前还要问用户放没放行、开关关没关，见 [ADR 0049](./0049-hooks-continue-in-turn.md) 2026-12-23 更新）。页面切走、闲置回收的保活进程（`stopReason` presence / idle）算正常说完的一轮，照常推。账本在内存，面板重启从头数。
 
 ## 分期
 

@@ -79,6 +79,7 @@ export function createRun(sc: TasksScope) {
     entry.task.working = !prewarm
     entry.task.awaitingUser = false
     entry.task.prewarming = prewarm
+    entry.prewarmFrom = prewarm ? before : undefined
     // 新的一轮开始（自动继续、用户重试或发消息）：在等额度恢复的那次等待作废
     if (!prewarm && entry.task.quotaResume?.until)
       entry.task.quotaResume = { ...entry.task.quotaResume, until: undefined }
@@ -299,7 +300,6 @@ export function createRun(sc: TasksScope) {
       startedRun,
       settings,
       flush,
-      followUp,
       checkCollisions,
     }
     // 出错和收尾在 run-settle.ts
@@ -503,6 +503,7 @@ export function createRun(sc: TasksScope) {
     placed: Attachment[] = attachments,
   ): Promise<{ task: Task; how: DeliveryHow }> {
     const task = entry.task
+    entry.prewarmFrom = undefined
     sc.notePlanInput(task, msg.role !== 'user' || !!msg.panel || !!msg.child, msg.at)
     // 已标完成的子对话 CLI 还停在等下一句时（例如完成和这条消息撞在一起，进程还没收掉），消息直接交给它接着做：
     // 不清掉完成标记的话它明明在跑，界面和父对话看到的还是「已完成」，做完也不会再上报（reportedDone 挡着）

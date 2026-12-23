@@ -1,6 +1,6 @@
 # ADR 0049：钩子模块——模型说完打算就要结束时，在同一轮里拦住接着做
 
-状态：已接受（2026-11-04 用户确认设计稿 `docs/openspec/changes/agent-hooks/design.md`，P1 已实施） · 2026-11-04
+状态：已接受（2026-11-04 用户确认设计稿 `docs/openspec/changes/agent-hooks/design.md`，P1 已实施；第 4 条 2026-12-23 起才真正做到，见文末更新） · 2026-11-04
 
 - 影响范围：`shared/hooks/index.ts`（新增）、`shared/cli-spec.ts` 和 `shared/clis/*.json` 的 `hooks` 字段、`server/ask-mcp.ts`（`/ask/:token/hook`）、`server/exec/invoke.ts`、`server/exec/runner.ts`、`server/tasks/before-end.ts`（新增）、`server/tasks/drive.ts`、`shared/helper-summary.ts`、`shared/prompt-lang.ts`（Command Code 的 mod）
 - 修改：[ADR 0041](./0041-conversation-self-drive.md) 第 1、3 节，一轮结束后的「计划推进 / 收尾自检」降为兜底
@@ -28,7 +28,7 @@ Claude Code 把 end_turn 当成「做完了」，面板只能在这一轮结束�
 3. **链路复用面板工具通道的令牌**：转发地址是 `/api/mcp/ask/<令牌>/hook`，令牌认出是哪个对话、哪一轮。
    - 面板没响应、超时、出错一律放行，钩子坏了不能把对话卡住。
    - 只给挂了编排工具的调用装，压缩、审查不装。预热也装（2026-11-04 改）：预热起的进程之后会接着处理用户的消息（开独立分支后在新目录重开也走预热），不装的话这些轮次只能靠一轮结束后的提醒；还没收到消息时 `before-end.ts` 判成放行。
-4. **判断和兜底提醒是同一套、同一个账本**：
+4. **判断和兜底提醒是同一套、同一个账本**（落地时只有次数账本是同一份，「在等什么」两边各写各的；2026-12-23 合成一份，见文末更新）：
    - 对话：`server/tasks/before-end.ts`，规则和 `nudgePlan` / `nudgeWrapUp` / `nudgeNoPlan` 一致，次数记在同一个 `DriveBudget`、用同样的 key。钩子拦满放行后，兜底看到已经推满，照常留警告、上报父对话。
    - 子任务：`shared/helper-summary.ts` 的 `submitGate`，没交 `submit_result` / `submit_verdict` 就拦一次。
    - Chat 页一问一答不拦（用户定）。
@@ -139,3 +139,26 @@ Claude Code 把 end_turn 当成「做完了」，面板只能在这一轮结束�
 - 结束前钩子没列计划那一档：没用 `end_turn` 交代就要结束的一律问一次（`check-no-tools` / `check-worked` / `check-resumed`）；只有问过以后只回了话、没再调工具时放行（`answered`）。代价是小问答在模型没调 `end_turn` 时多一次请求。
 - 一轮结束后的 `nudgeNoPlan` 保留原门槛：四个 CLI 都装了结束前钩子，它只在钩子没问到的那一轮兜底，钩子问过的不再问。
 - 不改成把门槛从 3 调到 1 这类做法：那只是把口子挤小。
+
+## 2026-12-23 更新：两层真的用同一套判断，放行和开关都管到一轮结束后
+
+复查时用真对话重放和探针核对，第 4 条写的「同一套」一直没做到：
+
+- 用户在卡片上放行、或在设置里关掉「没做完不收尾」，只有结束前钩子认。钩子放它停下，几秒后一轮结束的提醒又另开一轮推它，点了放行最多还会被推三次；开关关掉以后，本来一轮能停的反而多起几次 CLI。
+- 「现在在等什么」在钩子、三条轮后提醒、催子对话收尾里各写了一张条件表，已经互相矛盾：只挂着常驻服务时一边当成在等、一边照推；登记了「等别的对话」没绑计划步骤时两层都拦，而登记工具的回话是「结束这一轮」。
+
+改成：
+
+1. **要不要放它停，只有 `server/hooks/keep-going.ts` 的 `stopFree` 一个判断**，钩子和轮后提醒推之前都问它。放行了、开关关着，两层都不推，对话里留一行「停在这里」的说明（用户每次发话之后最多一行）。没做完的警告、给父对话的汇报照常：开关管的是「面板推不推」，不是「看不看得出没做完」。
+2. **放行「没做完不收尾」管到用户下一次发话**（存 `task.grants.released`），不是用一次就没：停下来不是一个操作，放行后还有好几处会再推（[ADR 0070](./0070-user-instruction-override.md)）。
+3. **「在等什么」只有一张表**：`shared/tasks/awaiting.ts`（等待种类 × 判断点）。判断点之间故意不同的格子写在 `IGNORED`，每格写明原因；事实由 `server/tasks/awaiting.ts` 收集。常驻服务不算在等，登记了「等别的对话」算在等。名下还有子对话在跑也算在等，所以最后一个子对话做完、父对话的计划又停在一半时，那封汇报要把父对话叫起来（`server/tasks/children/report.ts` 的 `parentStalled`），不能只放进收件箱。
+4. **钩子为同一处进度拦过、它还是停了，轮后不再另开一轮**（`server/tasks/turn-judge.ts`）：直接当推满，留警告、上报父对话。钩子没问到的（CLI 版本低、按 CLI 关了事件、钩子超时没问成）照旧由轮后提醒兜底。
+5. 子任务的 `submitGate`、用户自己写的收尾钩子不受上面的放行和开关影响。
+
+没选的：
+
+- **只在轮后提醒里再抄一份放行和开关的判断**：又多一处要同步的表，正是这次出问题的原因。
+- **关掉开关后也不留说明**：停在半路看起来像做完了，用户会以为面板坏了。
+- **放行按时间过期（和其他门禁一样 10 分钟）**：后台命令跑十几分钟才回来，那一轮又会被推起来。
+
+叫醒一个停着的对话是另一道闸（`shared/wake.ts`、`server/tasks/wake-conv.ts`），规则见 `docs/lessons/wake.md`。回归：`shared/tasks/awaiting.test.ts`、`server/tasks/let-stop.test.ts`、`server/hooks/keep-going.test.ts`、`scripts/e2e/19-let-stop.mjs`。

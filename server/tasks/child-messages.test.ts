@@ -10,6 +10,7 @@ import { Task, type StopReason } from '../../shared/schema.ts'
 import { createBudget } from './budget.ts'
 import { createChildMessages, setSendWaitMs } from './child-messages.ts'
 import type { TasksScope } from './scope.ts'
+import { wakeConv } from './wake-conv.ts'
 
 setLang('zh')
 const at = '2026-10-30T00:00:00.000Z'
@@ -51,9 +52,12 @@ function rig(parent: Task, kid: Task, limit = 0) {
     },
     planKids: async () => [],
     runningConv: () => undefined,
-    wakeConv: async (id: string) => void woke.push(id),
+    completing: new Map(),
+    // 叫醒用真的 wakeConv（闸门在里面），只记下它要开新一轮的对话
+    followUp: async (id: string) => void woke.push(id),
     alertOn: () => () => {},
   } as unknown as TasksScope
+  s.wakeConv = (id, text, meta) => wakeConv(s, id, text, meta)
   return { ...createChildMessages(withHold(s, map, limit)), map, woke }
 }
 

@@ -4,11 +4,35 @@
  * 子对话的上报（noteParent）、子对话请父对话决定 / 安排修复（messageParent）、转交子任务（forwardSpawn）、
  * 父对话或面板交给子对话（sendToChild）以前各写一份守卫，口径不一样，而且都只认「用户亲手停下」：
  * 因用量上限停下的父对话、定时核对收成「已中断」的父对话照样被叫起来空转，用量超了还会父子来回叫（复核 C1-b / C3-a）。
- * 规则只写在这里，调用方拿到不叫的结论时只把消息记进收件箱（或交回失败），不开新的一轮。
+ * 规则只写在这里。闸门装在叫醒本身里（server/tasks/wake-conv.ts 的 wakeConv）：调用方只写明是谁在叫（WakeBy），
+ * 不用自己记得先判一遍（2026-12-23 复查：后台命令结果、等的对话到了等七处叫醒漏了这一判，停下的对话照样被叫起来）。
+ * 挡下时消息记进对话和收件箱，用户下次发话时一起交给它，不开新的一轮。
  * 用户自己发的消息走路由的 followUp，不经过这里：到了上限用户再说话照样跑一轮。
  */
 import { activePlan } from './plan/index.ts'
 import type { PlanWait, StopReason, Task, TaskStatus } from './schema.ts'
+
+/**
+ * 谁在叫醒这个对话，值是收件箱里的标题（交给 Agent 看的，不翻译）。每次叫醒必须写明，对话日志的「叫醒」按它记。
+ * user：用户亲手的操作（点「完成了」、替子对话回答提问、关掉「提问」……），不受闸门拦；
+ * parent：父对话交代下来的，父对话 / 用户以前停过它不挡（交回被停下的子对话正是重试的做法），只看整棵树超没超限；
+ * 其余都是面板或别的对话替用户叫的，停下的、超限的都不叫
+ */
+export const WAKE_BY = {
+  user: '用户的操作',
+  parent: '父对话',
+  child: '子对话',
+  peer: '别的父对话',
+  letter: '面板的通知',
+  background: '后台命令',
+  result: '编译 / 测试结果',
+  watch: '等的对话',
+  arrival: '到达条件',
+  recheck: '诊断复核',
+  'parent-run': '主对话代跑的测试',
+  nudge: '面板催它接着做',
+} as const
+export type WakeBy = keyof typeof WAKE_BY
 
 /** 执行位上的停止标记：按了停止、还没收完时落盘的 status 还是旧的，要看这一份 */
 export type LiveStop = { stop: boolean; stopReason?: StopReason }

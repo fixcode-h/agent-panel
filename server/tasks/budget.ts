@@ -52,6 +52,29 @@ export function createBudget(s: TasksScope) {
     }
   }
 
+  /** 现在算不算停着、为什么停：在执行位上看停止标记，不在的（只是预热着的也算不在）看落盘的 */
+  const stopOf = (tk: Task) => {
+    const e = s.live.get(tk.id)
+    const stopping = e?.stop ? e.stopReason : undefined
+    if (e && !e.prewarmFrom) return stopping
+    return (e?.prewarmFrom ?? tk.status) === 'stopped' ? tk.stopReason : stopping
+  }
+
+  /**
+   * 随父对话停下的（parent）：父对话还停着，就按父对话停下的原因算——用户停的是整棵树，名下的不该被测试结果、
+   * 等的对话又叫起来；父对话已经接着跑了、是收尾停下的，就不挡
+   */
+  async function followedStop(tk: Task): Promise<Task['stopReason']> {
+    const seen = new Set<string>()
+    for (let cur: Task | null = tk; cur && !seen.has(cur.id);) {
+      seen.add(cur.id)
+      const why = stopOf(cur)
+      if (why !== 'parent' || !cur.parentTaskId) return why
+      cur = await readTask(s, cur.parentTaskId)
+    }
+    return undefined
+  }
+
   /**
    * 面板要替别人叫醒 target（开新的一轮）之前过这一道（规则在 shared/wake.ts 的 wakeHold）：返回不叫的原因。
    * from：发这条消息的子对话 id（它自己正在被停下时这条不叫）；fromAbove：父对话 / 面板交给子对话的
@@ -60,15 +83,19 @@ export function createBudget(s: TasksScope) {
     target: Task,
     opts: { from?: string; fromAbove?: boolean } = {},
   ): Promise<WakeHold | undefined> {
-    const live = s.live.get(target.id)
+    const entry = s.live.get(target.id)
     const kid = opts.from ? s.live.get(opts.from) : undefined
-    const cur = live?.task ?? target
+    const cur = entry?.task ?? target
+    // 只是预热着的不算在执行：按预热前的状态判（用户停下的对话点开看一眼，CLI 就先启动好了）
+    const live = entry?.prewarmFrom ? undefined : entry
+    const why = opts.fromAbove ? undefined : await followedStop(cur)
     return wakeHold({
-      status: cur.status,
-      stopReason: cur.stopReason,
-      live: live && { stop: live.stop, stopReason: live.stopReason },
+      status: why ? 'stopped' : cur.status,
+      stopReason: why ?? cur.stopReason,
+      live: live && { stop: live.stop, stopReason: why ?? live.stopReason },
       sender: kid && { stop: kid.stop, stopReason: kid.stopReason },
-      overBudget: await overBudget(cur),
+      // 正在这一轮里、没在停：超没超限都交进这一轮（见 wakeHold），不用把整棵树的用量再算一遍
+      overBudget: live && !live.stop ? false : await overBudget(cur),
       fromAbove: opts.fromAbove,
     })
   }

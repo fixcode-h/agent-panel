@@ -26,6 +26,7 @@ import { taskLog } from './log.ts'
 import { killTree, killTreeDeep, taskCliAlive } from '../exec/process.ts'
 import { settleStopped } from '../../shared/tasks/settle.ts'
 import { STOP_GIVE_UP_MS, TaskBusyError } from './helpers.ts'
+import { followHeld, stashHeld } from './wake-conv.ts'
 
 /**
  * 停止对话、保活与回收（还在运行的对话不回收，见 ADR 0012）、对话名下的进程面板。
@@ -135,10 +136,8 @@ export function createKeepAlive(s: TasksScope) {
     }
     tk.apiWait = undefined
     for (const st of tk.steps) st.apiWait = undefined
-    if (how !== 'finish') {
-      const lost = dropHeld(id)
-      if (lost.length) markHeld(tk.messages, lost, 'lost')
-    }
+    const lost = how === 'finish' ? [] : dropHeld(id)
+    if (lost.length) markHeld(tk.messages, lost, 'lost')
     tk.updatedAt = new Date().toISOString()
     s.release(e)
     e.rev++
@@ -148,9 +147,10 @@ export function createKeepAlive(s: TasksScope) {
     await s.store
       .update(id, tk)
       .catch((err) => log.warn('task', '收口放弃的执行时写盘失败', { task: id, error: (err as Error).message }))
+    await stashHeld(s, tk, lost)
     // 收尾时交来的新任务：这时执行位已经空了，接着开新的一轮（等着它的 wakeConv 也会试，撞上了就算了）
     if (how === 'finish' && hasHeld(id) && !s.shuttingDown)
-      void s.followUp(id).catch((err) => {
+      void followHeld(s, id).catch((err) => {
         if (err instanceof TaskBusyError) return
         log.error('task', '放弃卡住的执行后没能接着处理排着的消息', { task: id, error: (err as Error).message })
         s.alertOn(id, 'delivery', t('收尾后没能接着处理排着的消息'))(err)

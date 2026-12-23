@@ -125,14 +125,15 @@ await runShard('子对话与计划', async (api) => {
     })
     waiting = await waitDone(waiting.id, 20000)
     assert.ok((await call('GET', `/tasks/${waiting.id}`)).plans?.length, '计划留在没做完的状态')
+    // 子对话要一直跑到下面看完：它一交付，停在一半的父对话就会被叫起来接着做，看到的就不是「在等」了
     const busyKid = await call('POST', '/tasks', {
       projectId: project.id,
       mode: 'chat',
       agentId: B.id,
       parentTaskId: waiting.id,
-      prompt: 'SLOW 子对话在跑，父对话在等',
+      prompt: 'SLOW_LONG 子对话在跑，父对话在等',
     })
-    await waitFor(() => calls().some((c) => c.input.includes('SLOW 子对话在跑，父对话在等')), {
+    await waitFor(() => calls().some((c) => c.input.includes('SLOW_LONG 子对话在跑，父对话在等')), {
       label: '子对话开始执行',
     })
     // 创建子对话不会叫醒父对话（createTask 只 start 子对话，不发 noteParent），这里防的只是“上一轮还没落完”的收尾窗口

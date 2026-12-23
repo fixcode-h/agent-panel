@@ -1,7 +1,5 @@
-import { userWaiting, runRunning } from '../../../shared/task.ts'
 import type { Task } from '../../../shared/schema.ts'
 import { haltedTurn } from '../../../shared/stop-reason.ts'
-import { helpersWorking } from '../../../shared/tasks/helpers.ts'
 import type { TurnInfo } from '../../exec/turn-info.ts'
 import { turnSettled } from '../../../shared/merge-stall.ts'
 import { hasHeld } from '../../exec/delivery.ts'
@@ -18,6 +16,10 @@ import { advanceChildTo } from './complete.ts'
 import { reportChild } from './report.ts'
 import { deliverOwedNudge, mergeOwedNudge } from '../../../shared/prompt/letters/wrap.ts'
 import { childReviewOn } from './review-policy.ts'
+import { childCountsOf } from './count.ts'
+import { awaitingAt } from '../awaiting.ts'
+import { letGo } from '../let-stop.ts'
+import { taskLog } from '../log.ts'
 
 /**
  * 子对话一轮结束 / 整次执行结束时的收口：独立分支能收就收（advanceChildTo），没请收尾的提醒一次（nudgeMerge），
@@ -50,7 +52,7 @@ export function settleChildTurn(ctx: ChildrenCtx, child: Task, turn?: TurnInfo) 
   }
   void (async () => {
     // 共用目录的子对话（P4、没有版本管理）改完没请收尾：和独立分支一样提醒一次，评审、验收不因版本管理方式省掉
-    if (!isolated(child) && !hasHeld(child.id) && !child.resolved && (await nudgeMerge(sc, child))) return
+    if (!isolated(child) && !hasHeld(child.id) && !child.resolved && (await nudgeMerge(ctx, child))) return
     if (await ctx.drive.nudgePlan(child, turn)) return
     await reportChild(ctx, child.id)
   })().catch((e) => {
@@ -76,7 +78,7 @@ export async function settleChildWorktree(ctx: ChildrenCtx, childId: string, tur
   if (closable(tk) && !halted && !failed) {
     const { holds } = await advanceChildTo(ctx, childId)
     if (!holds.length) return
-    if (await nudgeMerge(sc, tk)) return
+    if (await nudgeMerge(ctx, tk)) return
   }
   if (await ctx.drive.nudgePlan(tk, turn)) return
   await reportChild(ctx, childId)
@@ -86,60 +88,58 @@ export async function settleChildWorktree(ctx: ChildrenCtx, childId: string, tur
  * 子对话这一轮做完了，除了合回之外都做完了，却没请父对话收尾：推一条面板消息提醒它跑通验证后调用 submit_merge。
  * 只提醒一次，再结束还没请就照常上报父对话（未完成），由父对话决定。提醒发出去了返回 true
  */
-async function nudgeMerge(sc: TasksScope, child: Task): Promise<boolean> {
+async function nudgeMerge(ctx: ChildrenCtx, child: Task): Promise<boolean> {
+  const { sc } = ctx
   if (!child.parentTaskId || sc.mergeNudged.has(child.id) || child.child?.wrapRequest) return false
   // 这一轮说完了就提醒（见 turnSettled）：保活的 CLI 一轮结束后 status 还是 running，只认 done 永远提醒不到
   if (!turnSettled(child) || turnAgain(sc, child)) return false
-  // 进程还挂着时派出的子任务、工作流可能还没跑完（done 时不会有）：那是在等结果，不是停在合回前
-  if (helpersWorking(child) || runRunning(child)) return false
   // 用户停下、父对话收尾、归档删除这类被叫停的：不能再推它开新一轮，停止键按下去对话又自己跑起来（e2e 保活子对话那段撞到过）。
   // 页面切走、闲置回收只是收掉等下一句的进程，这一轮是正常做完的，照常提醒
   const live = sc.live.get(child.id)
   const why = live?.stop ? live.stopReason : child.stopReason
   if (why && why !== 'presence' && why !== 'idle') return false
-  if (userWaiting(child) || openWork(child).length) return false
-  if (sc.background.list(child.id).some((j) => j.state === 'queued' || j.state === 'running')) return false
-  if (!isolated(child)) return nudgeShared(sc, child)
-  const project = await sc.deps.projects.get(child.projectId)
-  const st = project ? await worktreeStatus(project.path, child.worktree!).catch(() => null) : null
-  if (!st) return false
-  // 分支已经在原分支里了（子对话或它派的子任务自己 git merge 过去），计划却还停在「合回」这一步：
-  // 不提醒的话没人会去调用 submit_merge，计划一直卡在收尾、子对话也一直不算完成
-  const wrapOpen = !!activePlan(child)?.steps.some((s) => panelWrap(s.wrapUp) && s.status !== 'done')
-  if (st.merged && !wrapOpen) return false
+  if (openWork(child).length) return false
+  // 在等会推回来的结果（提问、后台命令、子任务、名下子对话……）：是在等，不是停在合回前。常驻服务不算，
+  // 以前算进去，开着开发服务器的子对话做完了没有一处提醒它收尾（2026-12-23 复查）
+  if (await awaitingAt(sc, child, 'merge', (id) => childCountsOf(ctx, id))) return false
+  const text = isolated(child) ? await mergeText(sc, child) : await sharedText(sc, child)
+  if (!text) return false
+  // 用户放行它停在这里、或关掉了「没做完不收尾」：不提醒，照常上报父对话
+  if (await letGo(sc, child, (data) => taskLog(child.id, '催合回', data))) return false
   sc.mergeNudged.add(child.id)
-  const what = [st.ahead ? `${st.ahead} 个提交` : '', st.dirty ? `${st.dirty} 个未提交的文件` : ''].filter(Boolean)
-  const r = await sc.sendToChild(
-    child.parentTaskId,
-    child.id,
-    mergeOwedNudge(st.merged ? { merged: true } : { merged: false, what }),
-    'build',
-  )
+  const r = await sc.sendToChild(child.parentTaskId, child.id, text, 'build')
+  // 没叫起来（整组对话到了用量上限）：不算提醒过，它下次接着做完时再提醒
+  if (!r.ok) sc.mergeNudged.delete(child.id)
   return r.ok
 }
 
+/** 独立分支的子对话：分支里还有没合回去的东西，或者计划还停在「合回」这一步；没什么要合的返回空 */
+async function mergeText(sc: TasksScope, child: Task): Promise<string> {
+  const project = await sc.deps.projects.get(child.projectId)
+  const st = project ? await worktreeStatus(project.path, child.worktree!).catch(() => null) : null
+  if (!st) return ''
+  // 分支已经在原分支里了（子对话或它派的子任务自己 git merge 过去），计划却还停在「合回」这一步：
+  // 不提醒的话没人会去调用 submit_merge，计划一直卡在收尾、子对话也一直不算完成
+  const wrapOpen = !!activePlan(child)?.steps.some((s) => panelWrap(s.wrapUp) && s.status !== 'done')
+  if (st.merged && !wrapOpen) return ''
+  const what = [st.ahead ? `${st.ahead} 个提交` : '', st.dirty ? `${st.dirty} 个未提交的文件` : ''].filter(Boolean)
+  return mergeOwedNudge(st.merged ? { merged: true } : { merged: false, what })
+}
+
 /**
- * 共用目录的子对话（P4、没有版本管理、项目设成共用目录）这一轮做完了，改过文件却没请父对话验收：
- * 推一条面板消息提醒它评审、验证后调用 submit_merge。条件和独立分支一样只提醒一次（调用方已查过计划、提问和后台命令）。
- * 计划里还挂着收尾（P4 分 changelist、请验收），或者没列计划但改了文件，都算没交付完
+ * 共用目录的子对话（P4、没有版本管理、项目设成共用目录）改过文件却没请父对话验收：提醒它评审、验证后调用 submit_merge。
+ * 计划里还挂着收尾（P4 分 changelist、请验收），或者没列计划但改了文件，都算没交付完；都没有返回空
  */
-async function nudgeShared(sc: TasksScope, child: Task): Promise<boolean> {
+async function sharedText(sc: TasksScope, child: Task): Promise<string> {
   const plan = activePlan(child)
   const wrapOpen = !!plan?.steps.some((s) => panelWrap(s.wrapUp) && s.status !== 'done')
   // 列了计划的看收尾那一步还挂着没有（只读排查也要 submit_merge 交结果，评审只在改过文件时要求）；没列计划的看改没改文件
-  if (plan ? !wrapOpen : !child.changes.length) return false
-  sc.mergeNudged.add(child.id)
-  const r = await sc.sendToChild(
-    child.parentTaskId!,
-    child.id,
-    deliverOwedNudge(
-      child.changes.length,
-      !!plan?.steps.some((s) => s.wrapUp === 'p4' && s.status !== 'done'),
-      await childReviewOn(sc, child),
-    ),
-    'build',
+  if (plan ? !wrapOpen : !child.changes.length) return ''
+  return deliverOwedNudge(
+    child.changes.length,
+    !!plan?.steps.some((s) => s.wrapUp === 'p4' && s.status !== 'done'),
+    await childReviewOn(sc, child),
   )
-  return r.ok
 }
 
 /** 子对话整次执行结束（成功、失败、被停）：和一轮结束走同一个收口（重复的上报会被去掉） */

@@ -550,14 +550,12 @@ export interface TasksScope {
   trackUserToChild: (child: Task, text: string, fromParent?: boolean) => Promise<void>
   /** 对话之间的等待（server/tasks/conv-watch.ts，ADR 0099）：message_parent 的 wait、等待条按钮、停止时撤掉 */
   convWatch: import('./conv-watch.ts').ConvWatch
+  /** 面板叫醒一个对话（server/tasks/wake-conv.ts）：来源必填，自己过闸门；没叫起来返回 hold */
   wakeConv: (
     id: string,
     text: string,
-    extra?: Pick<
-      import('../../shared/schema.ts').TaskMessage,
-      'panel' | 'peer' | 'child' | 'worktree' | 'summaryCards'
-    >,
-  ) => Promise<import('../../shared/schema.ts').DeliveryHow>
+    meta: import('./wake-conv.ts').WakeMeta,
+  ) => Promise<import('./wake-conv.ts').WakeResult>
   wakeTask: (
     id: string,
     from: Task,
@@ -570,6 +568,7 @@ export interface TasksScope {
         state: import('../../shared/task.ts').ConvState
       }
       peer?: PeerFrom
+      by?: 'user'
     },
   ) => Promise<boolean>
   /** 对话的运行时状态（server/tasks/live.ts）：状态、CLI 存活、后台命令、名下子对话计数 */

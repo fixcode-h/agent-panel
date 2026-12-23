@@ -2,10 +2,11 @@ import { setChild } from '../../shared/children/task-child.ts'
 import { directToChildNote } from '../../shared/children/direct-note.ts'
 import { randomUUID } from 'node:crypto'
 import { waitingAfter } from '../../shared/children/after.ts'
-import { Task, type PeerFrom, type PeerKind, type TaskMessage } from '../../shared/schema.ts'
+import { type DeliveryHow, Task, type PeerFrom, type PeerKind, type TaskMessage } from '../../shared/schema.ts'
 import { type ConvState, taskDeleted } from '../../shared/task.ts'
 import { steerTask } from '../exec/steering.ts'
 import { log } from '../log.ts'
+import { taskLog } from './log.ts'
 import { t } from '../../shared/i18n.ts'
 import {
   activePlan,
@@ -18,6 +19,7 @@ import {
   waitNote,
 } from '../../shared/plan/index.ts'
 import type { PlanWait } from '../../shared/schema.ts'
+import type { WakeBy } from '../../shared/wake.ts'
 import type { TasksScope } from './scope.ts'
 import { DIAG_PARENT_RULE, diagnosisInFlow } from '../../shared/bug/phase.ts'
 import { freshTask, readTask } from './read.ts'
@@ -36,6 +38,46 @@ export function setSendWaitMs(ms: number) {
  * 回话里提醒它别连着催、等汇报
  */
 export const LETTER_GAP_MS = 90_000
+
+/** 正在执行的子对话收到一条时，实际送到了哪里 */
+const HOW_TEXT: Partial<Record<DeliveryHow, string>> = {
+  wait: '已直接交给子对话，它正在处理',
+  steer: '子对话正在执行，已实时送达',
+  notes: '子对话正在执行，已实时送达，它执行中会读到',
+  'next-node': '子对话正在执行，已实时送达，它接下来的步骤会带上',
+}
+
+/**
+ * 交给子对话的这条算谁叫的（见 shared/wake.ts 的 WakeBy）：替用户交的回答、父对话交代的（含没合进去退回的）、
+ * 面板催它接着做（催计划、催合回：没有 kind），其余是命令和编译、测试的结果
+ */
+const senderOf = (panel?: TaskMessage['panel'], kind?: PeerKind): WakeBy =>
+  kind === 'answer'
+    ? 'user'
+    : kind === 'build' || kind === 'test'
+      ? 'result'
+      : kind
+        ? 'parent'
+        : panel === 'background'
+          ? 'background'
+          : 'nudge'
+
+const overLimit = (child: Task) => ({
+  ok: false,
+  info: `这组对话已经用到用量上限，没有让子对话「${child.title}」开新的一轮。告诉用户需要调高项目的用量上限（或由用户自己继续这个子对话），不要换别的子对话重做。`,
+})
+
+/** 没叫起来（被停下、到了用量上限）：结果类的已经替它留着，算交到了；催促的算没交出去 */
+const notWoken = (child: Task, kind: PeerKind | undefined, by: WakeBy) =>
+  kind === 'task'
+    ? overLimit(child)
+    : {
+        ok: by !== 'nudge',
+        info:
+          by === 'nudge'
+            ? `子对话「${child.title}」停着，没有催它`
+            : `子对话「${child.title}」停着，没有叫它起来：这条已经记进它的对话，它下次继续时会看到。`,
+      }
 
 /**
  * 父子之间的通知：子对话状态变化写进父计划 / 收件箱（noteParent）、用户直接对子对话说的要求、新要求进计划、父对话交给子对话（sendToChild）。
@@ -105,22 +147,24 @@ export function createChildMessages(sc: TasksScope) {
       return
     }
     const text = waitNote(hit) + body
-    // 叫不叫只走 holdWake（shared/wake.ts）：用户亲手停下、因用量上限停下、核对收成「已中断」的父对话，
-    // 或者整棵树已经超限，都不叫起来，记进收件箱，用户点「继续执行」时一起处理
-    if ((hit.length || wake) && !(await sc.holdWake(parent))) {
+    // 叫不叫由 wakeConv 里的闸门判（shared/wake.ts）：用户亲手停下、因用量上限停下、核对收成「已中断」的父对话，
+    // 或者整棵树已经超限，都不叫起来，走下面记进收件箱，用户点「继续执行」时一起处理
+    if (hit.length || wake) {
       const entry = sc.live.get(parent.id)
       parent.updatedAt = new Date().toISOString()
       if (entry) entry.rev++
       await sc.store.update(parent.id, parent).catch(() => {})
       try {
-        await sc.wakeConv(parent.id, text, {
+        const how = await sc.wakeConv(parent.id, text, {
+          by: 'child',
+          drop: true,
           panel: 'child',
           ...(child && { child }),
           ...(peer && { peer }),
           ...(worktree && { worktree }),
           ...(summaryCards?.length && { summaryCards }),
         })
-        return
+        if (how !== 'hold') return
       } catch (e) {
         // 父对话这会儿被别的操作占着：退回收件箱，它下一轮开始时一起处理
         log.warn('task', '计划步骤等的结果没能马上交给父对话', { task: parent.id, error: (e as Error).message })
@@ -144,7 +188,8 @@ export function createChildMessages(sc: TasksScope) {
     }
     // 父对话正在执行：实时交给它；交不了的记进收件箱，父对话下一轮开始时一起处理
     const entry = sc.live.get(parent.id)
-    const how = entry?.task.working ? await steerTask(entry.task, text, msg).catch(() => false) : false
+    // 正在被停下的不插话：CLI 马上就退，插进去等于没说
+    const how = entry?.task.working && !entry.stop ? await steerTask(entry.task, text, msg).catch(() => false) : false
     // 写进「现在」的那一份：上面读的是磁盘上的旧对象，等待期间父对话可能已经开始执行（执行器拿的是一份拷贝），
     // 再往旧对象里写、拿旧对象落盘，收件箱这条会被执行器下一次落盘盖掉，父对话永远收不到这个子对话的回报
     const target = freshTask(sc, parent)
@@ -256,16 +301,15 @@ export function createChildMessages(sc: TasksScope) {
       const parent = await readTask(sc, parentId)
       if (parent) return sc.startAfterNow(parent, child, message)
     }
-    // 要开新的一轮时先过 holdWake（shared/wake.ts）：整棵树已经超限就不开，免得「父对话被叫醒→交回子对话→子对话超限停下→
+    const by = senderOf(panel, kind)
+    // 父对话交代任务、整棵树却已经超限：先判再动手（下面会改子对话的计划），免得「父对话被叫醒→交回子对话→子对话超限停下→
     // 上报又叫醒父对话」一直转下去。子对话自己的停下原因不挡（交回被停下的子对话就是重试的做法）。
-    // 用户在父对话里回答子对话的提问（answer）是用户自己的操作，不挡
-    if (kind !== 'answer' && sc.runningConv(id)?.task.status !== 'running') {
-      const held = await sc.holdWake(child, { fromAbove: true })
-      if (held)
-        return {
-          ok: false,
-          info: `这组对话已经用到用量上限，没有让子对话「${child.title}」开新的一轮。告诉用户需要调高项目的用量上限（或由用户自己继续这个子对话），不要换别的子对话重做。`,
-        }
+    // 别的来源由 wakeConv 里的闸门判；用户在父对话里回答子对话的提问（answer）是用户自己的操作，不挡
+    const running = sc.runningConv(id)?.task.status === 'running'
+    const hold = kind === 'task' && !running ? await sc.holdWake(child, { fromAbove: true }) : undefined
+    if (hold) {
+      taskLog(id, '叫醒', { by, how: 'hold', hold, kept: false })
+      return overLimit(child)
     }
     // 父对话回话了：子对话计划里在等父对话安排修复的那一步退回进行中，让它重跑验证（见 releaseParentWait）。
     // 不在跑的子对话先落盘，下面 wakeConv 从盘上读
@@ -282,32 +326,21 @@ export function createChildMessages(sc: TasksScope) {
     const subject = kind === 'answer' ? message.replace(/：\n/, '：') : message
     const base = parent && kind ? await sc.peerOf(parent, 'parent', kind, subject, failed) : undefined
     const peer = base && said?.length ? { ...base, said } : base
-    const running = sc.runningConv(id)
-    if (running?.task.status === 'running') {
+    const meta = {
+      by,
+      // 父对话交代的没叫起来：回话里已经说清了，不替它留着；催促到时会再算
+      drop: kind === 'task' || by === 'nudge',
+      ...(panel ? { panel } : {}),
+      ...(peer && { peer }),
+    }
+    if (running) {
       // 和人工输入走同一套投递：能交给 CLI 就马上实时送达，交不出去就等这一轮结束后接着处理
-      const msg: TaskMessage = {
-        id: randomUUID(),
-        role: panel ? 'system' : 'user',
-        agentId: '',
-        step: '',
-        text: message,
-        tools: [],
-        ...(panel ? { panel } : {}),
-        ...(peer && { peer }),
-        at: new Date().toISOString(),
+      const how = await sc.wakeConv(id, message, meta)
+      if (how === 'hold') return notWoken(child, kind, by)
+      return {
+        ok: true,
+        info: `「${child.title}」${HOW_TEXT[how] ?? '子对话正在执行，这一轮结束后会自动处理这条'}${kind === 'task' ? letterGap(id, true) : ''}${diagRule}`,
       }
-      const r = await sc.deliver(running, msg, message, [])
-      const how =
-        r.how === 'wait'
-          ? '已直接交给子对话，它正在处理'
-          : r.how === 'steer'
-            ? '子对话正在执行，已实时送达'
-            : r.how === 'notes'
-              ? '子对话正在执行，已实时送达，它执行中会读到'
-              : r.how === 'next-node'
-                ? '子对话正在执行，已实时送达，它接下来的步骤会带上'
-                : '子对话正在执行，这一轮结束后会自动处理这条'
-      return { ok: true, info: `「${child.title}」${how}${kind === 'task' ? letterGap(id, true) : ''}${diagRule}` }
     }
     // 等它真的开起来再回话：起不来（CLI 没装、独立分支重建失败……）要把错误交回给发消息的一方。
     // 以前是发出去就不管、先回「已交给」，父对话以为它在做，它其实没起来（用户要求起不来必须报错）。
@@ -315,7 +348,7 @@ export function createChildMessages(sc: TasksScope) {
     // 限时：子对话上一轮收尾慢（等 CLI 退出、删独立分支）时不能让父对话的工具调用一直挂着——
     // CLI 的工具调用一分钟就超时，父对话以为没送到又重发一遍。过了时限先回话，后面起不来照样在子对话里报警告
     if (kind === 'task') letterGap(id, false)
-    const woke = sc.wakeConv(id, message, { ...(panel ? { panel } : {}), ...(peer && { peer }) })
+    const woke = sc.wakeConv(id, message, meta)
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<'late'>((r) => {
       timer = setTimeout(() => r('late'), SEND_WAIT_MS)
@@ -323,6 +356,7 @@ export function createChildMessages(sc: TasksScope) {
     })
     try {
       const how = await Promise.race([woke, late])
+      if (how === 'hold') return notWoken(child, kind, by)
       if (how === 'late') {
         void woke.catch((e) => {
           log.error('task', '子对话没能开始执行', { task: id, error: (e as Error).message })
