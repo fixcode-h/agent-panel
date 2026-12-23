@@ -26,7 +26,9 @@ export const EN_FRPS: Record<string, string> = {
     'Other computers cannot connect while it is stopped, and frpc here keeps reconnecting until you click Start again.',
   '有 {n} 个地域的 ECS 没查到（{regions}）：{msg}。点刷新再试':
     'ECS could not be listed in {n} regions ({regions}): {msg}. Refresh to try again',
-  '服务器上 {action} frps 失败：{log}': 'Running {action} on frps failed on the server: {log}',
+  '{action} frps 失败：{log}': '{action} frps failed: {log}',
+  '{action} frps 没有成功，服务器上现在是 {state}：{log}':
+    '{action} frps did not succeed, it is now {state} on the server: {log}',
   '已在「账号授权」里登录阿里云（{account}）：部署和同步时自动放行下面的端口':
     'Signed in to Alibaba Cloud under Accounts ({account}): the ports below are opened automatically on deploy and sync',
   '部署和同步时可以自动按公网 IP 找到实例并放行下面的端口；不配也行，照着规则去控制台手动加':

@@ -21,6 +21,7 @@ import { ensureToken, loadConfig, patchConfig, putSecret } from './store.ts'
 
 const LOG_MARK = 'AGENT_PANEL_LOG'
 const CONF_MARK = 'AGENT_PANEL_CONF'
+const STATE_MARK = 'AGENT_PANEL_STATE'
 /** 查状态的输出留多少字：40 行日志每行最多 300 字，加配置原文，留足 */
 const STATUS_KEEP = 200_000
 
@@ -169,13 +170,51 @@ export async function checkFrps(password?: string): Promise<FrpsStatus> {
   }
 }
 
+/**
+ * 服务器上跑的动作脚本：成了退出码是 0，没成就给出现在的状态和最近几行服务日志。
+ * 不能只看 systemctl 的退出码：装的服务是 simple 类型，进程一起来就算成功，
+ * 配置写错、端口被占随后就退出的它不管，所以等一秒再看是不是真的在跑
+ */
+export function actionScript(action: FrpsAction) {
+  // 停的时候被强杀的服务会记成 failed，也是停了
+  const want = action === 'stop' ? 'inactive|failed|unknown' : 'active'
+  return [
+    `systemctl ${action} ${REMOTE_SERVICE} 2>&1`,
+    'c=$?',
+    'sleep 1',
+    `s=$(systemctl is-active ${REMOTE_SERVICE} 2>/dev/null)`,
+    `case "$s" in ${want}) [ $c = 0 ] && exit 0 ;; esac`,
+    `echo "${STATE_MARK} \${s:-?}"`,
+    `journalctl -u ${REMOTE_SERVICE} -n 8 --no-pager -o cat 2>/dev/null | cut -c1-300`,
+    '[ $c = 0 ] && exit 4; exit $c',
+  ].join('\n')
+}
+
+/** 动作没成时给用户看的话：服务器自己的说法 + 现在的状态 + 最近几行日志 */
+function actionError(action: FrpsAction, out: string) {
+  const name = { restart: t('重启'), stop: t('停止'), start: t('启动') }[action]
+  const text = (x: string) => x.trim().slice(-600)
+  const [said = '', rest] = out.split(STATE_MARK)
+  // 没跑到查状态那一步：sudo 密码不对这类，只有它自己的话
+  if (rest === undefined) return t('{action} frps 失败：{log}', { action: name, log: text(said) })
+  const [state = '', ...log] = rest.trim().split('\n')
+  return t('{action} frps 没有成功，服务器上现在是 {state}：{log}', {
+    action: name,
+    state,
+    log: `\n${text(`${said.trim()}\n${log.join('\n')}`)}`,
+  })
+}
+
 /** 重启 / 停止 / 启动服务器上的 frps，做完再查一遍 */
 export async function frpsAction(action: FrpsAction, password?: string): Promise<FrpsStatus> {
   return withConn(password, async (conn, c) => {
-    const r = await runAsRoot(conn, `systemctl ${action} ${REMOTE_SERVICE} 2>&1; sleep 1`)
+    const r = await runAsRoot(conn, actionScript(action))
     log.info('frp', `frps ${action}`, { code: r.code })
-    if (r.code !== 0)
-      throw new Error(t('服务器上 {action} frps 失败：{log}', { action, log: r.out.trim().slice(-400) }))
+    if (r.code !== 0) {
+      // 没成也查一遍：页面上的状态和日志要换成新的，不然报着错、卡片还写着「运行中」
+      await readStatus(conn, c).catch((e: Error) => log.warn('frp', '操作 frps 后查状态失败', { error: e.message }))
+      throw new Error(actionError(action, r.out))
+    }
     return readStatus(conn, c)
   })
 }
