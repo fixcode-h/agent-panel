@@ -15,6 +15,7 @@ const { setLang } = await import('../../shared/i18n.ts')
 const { Task } = await import('../../shared/schema.ts')
 const { WEBHOOK_MAX_ATTEMPTS } = await import('../../shared/schedule/index.ts')
 const { notifySchedule, taskTransitions, notifyHooks } = await import('./notify.ts')
+const { taskMark } = await import('../tasks/task-mark.ts')
 const { putHook, readHooks, deleteHook } = await import('./store.ts')
 
 setLang('zh')
@@ -67,15 +68,15 @@ test('对话状态的变化比出事件：完成一轮、失败、等你、请�
     child: { wrapRequest: { state: 'requested', at, note: '可以合回了' } },
     plans: [plan('done')],
   })
-  const evs = taskTransitions(old, next)
+  const evs = taskTransitions(taskMark(old), taskMark(next))
   assert.deepEqual(
     evs.map((e) => e.event),
     ['task.done', 'task.failed', 'task.waitingUser', 'task.wrapRequested', 'plan.stepDone'],
   )
   assert.equal(evs.find((e) => e.event === 'task.failed')?.notice.status, 'failed')
   assert.equal(evs.find((e) => e.event === 'plan.stepDone')?.notice.step, '跑测试', '只报新做完的那一步')
-  assert.deepEqual(taskTransitions(next, next), [])
-  assert.deepEqual(taskTransitions(null, next), [], '新建的不算变化')
+  assert.deepEqual(taskTransitions(taskMark(next), taskMark(next)), [])
+  assert.deepEqual(taskTransitions(null, taskMark(next)), [], '新建的不算变化')
 })
 
 test('计划任务跑完：没有 HTTP 钩子时不记投递；有就 POST 钩子输入，结果带在 schedule 下', async () => {

@@ -73,8 +73,9 @@ export async function finishChildStep(ctx: MergeCtx, parent: Task, childId: stri
   const req = tk.child?.wrapRequest
   merging.add(childId)
   const setReq = async (next: NonNullable<Task['child']>['wrapRequest']) => {
+    // 合并要好几分钟，中间子对话可能停过、重开过：按 id 取现在的那份
+    const cur = (await readTask(sc, childId)) ?? tk
     const entry = sc.live.get(childId)
-    const cur = entry?.task ?? tk
     setChild(cur, { wrapRequest: next })
     cur.updatedAt = new Date().toISOString()
     if (entry) entry.rev++
@@ -122,5 +123,6 @@ export async function finishChildStep(ctx: MergeCtx, parent: Task, childId: stri
       info: `没能合回子对话「${tk.title}」：${r.info}\n已经退回给它处理，它处理好会再请你收尾。`,
     }
   }
-  return afterMerged(ctx, parent, tk, req, r)
+  // 合并要好几分钟：后面要在它上面记「等父对话跑测试」，记在现在的那份上
+  return afterMerged(ctx, parent, (await readTask(sc, childId)) ?? tk, req, r)
 }

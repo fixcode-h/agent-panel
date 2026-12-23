@@ -30,7 +30,7 @@ export type Live = {
   restart?: boolean
   /**
    * 这份执行被面板放弃了（进程已经杀掉、状态已经按停止落盘、执行位已经让出，见 keepalive.ts 的 abandonLive）：
-   * 引擎那边哪怕之后才收完，也不能再往盘上写旧快照，否则会盖掉新的一轮
+   * 引擎那边哪怕之后才收完，也不能再写盘；它的 task 也不再是内存里那一份了（见 store.ts 的 detach）
    */
   orphaned?: boolean
   /** 放弃这份执行时调用：done 跟着结束，等它的人（wakeConv、endLive、closeChildren……）不会一直挂着 */

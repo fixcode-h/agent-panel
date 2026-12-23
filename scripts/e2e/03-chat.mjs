@@ -537,6 +537,7 @@ ${prompt}
     cli: 'pi',
     prompt: '用 Pi',
   })
+  const pmBorn = pm.title
   pm = await waitDone(pm.id)
   assert.equal(pm.status, 'done', pm.messages.at(-1)?.text)
   c = await piCall('用 Pi')
@@ -548,7 +549,8 @@ ${prompt}
     '全部工具：在 Pi 默认工具上补搜索，codemode 默认开着并进同一个 --tools',
   )
   assert.ok(!c.args.includes('--exclude-tools'), '全部工具时不去掉任何工具')
-  assert.equal(c.args[c.args.indexOf('--name') + 1], pm.title, '对话标题交给 Pi 当会话名')
+  // 标题会在后台自动起一个更好的：Pi 可能赶在它前面启动，拿到的是刚建时那个
+  assert.ok([pmBorn, pm.title].includes(c.args[c.args.indexOf('--name') + 1]), '对话标题交给 Pi 当会话名')
   assert.match(c.input, /^## 用户这次的消息\n用 Pi\n\n/, '任务描述走 RPC 的 prompt 命令')
   const pReply = pm.messages.filter((m) => m.role === 'agent').at(-1)
   assert.match(pReply.text, /这是 pi 的回复/)

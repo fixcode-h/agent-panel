@@ -205,6 +205,22 @@ test('在设置里关掉（全局或只关这个项目）：不推，对话里�
   await setProjectBuiltin('p1', 'keep-going', null)
 })
 
+test('没列计划的收尾自检：等的那一会儿里用户又说了一句、跑完了新的一轮，就不为上一轮再问', async () => {
+  const quiet = conv({ plans: [] })
+  const a = setup(quiet)
+  await a.end()
+  assert.equal(a.sent.length, 1, '前提：没人打断时会问一次')
+
+  // 对话在内存里只有一份：要拿记下来的完成时间比，拿两个对象比永远一样
+  const busy = conv({ plans: [] })
+  const b = setup(busy)
+  const done = b.end()
+  await new Promise((r) => setTimeout(r, 1))
+  busy.turnDoneAt = new Date(Date.now() + 1000).toISOString()
+  await done
+  assert.deepEqual(b.sent, [])
+})
+
 test('放行以后另外三条提醒也不推：没列计划的收尾自检、催父对话收尾、催子对话请收尾', async () => {
   // 收尾自检：没有计划说不出还差什么，不留行
   const a = conv({ plans: [] })

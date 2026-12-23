@@ -6,9 +6,9 @@ import {
   type HookInput,
 } from '../../shared/hooks/defs.ts'
 import { WEBHOOK_MAX_ATTEMPTS, type ScheduleDelivery, type ScheduleEvent } from '../../shared/schedule/index.ts'
-import { activePlan } from '../../shared/plan/index.ts'
 import type { Task } from '../../shared/schema.ts'
 import { t } from '../../shared/i18n.ts'
+import type { TaskMark } from '../tasks/task-mark.ts'
 import { readHooks } from './store.ts'
 import { noteTrigger, runHook } from './run.ts'
 import { log } from '../log.ts'
@@ -120,42 +120,37 @@ export async function notifySchedule(
   }
 }
 
-/** 计划里做完的步骤（只看最新一份计划，按标题记，重排后也认得出） */
-const doneSteps = (task: Pick<Task, 'plans'>) =>
-  new Set((activePlan(task)?.steps ?? []).filter((s) => s.status === 'done').map((s) => s.title))
-
 /**
- * 对话前后两份状态之间发生了哪些只通知的事件：和浏览器的「任务完成」通知同一套判断（web/src/lib/notify.ts），
+ * 对话前后两次写回之间发生了哪些只通知的事件：和浏览器的「任务完成」通知同一套判断（web/src/lib/notify.ts），
  * 完成以 CLI 完成一轮为准（turnDoneAt 变了），失败看状态变成 failed，等你看 awaitingUser 打开、确认请求变多
  */
 export function taskTransitions(
-  old: Task | null,
-  next: Task,
+  old: TaskMark | null,
+  now: TaskMark,
 ): { event: HookEventName; notice: NonNullable<HookInput['notice']> }[] {
   if (!old) return []
   const out: { event: HookEventName; notice: NonNullable<HookInput['notice']> }[] = []
-  const notice = (step = '') => ({ status: next.status, step })
-  if (next.turnDoneAt && next.turnDoneAt !== old.turnDoneAt) out.push({ event: 'task.done', notice: notice() })
-  if (next.status === 'failed' && old.status !== 'failed') out.push({ event: 'task.failed', notice: notice() })
-  if ((next.awaitingUser && !old.awaitingUser) || (next.requests?.length ?? 0) > (old.requests?.length ?? 0))
+  const notice = (step = '') => ({ status: now.status, step })
+  if (now.turnDoneAt && now.turnDoneAt !== old.turnDoneAt) out.push({ event: 'task.done', notice: notice() })
+  if (now.status === 'failed' && old.status !== 'failed') out.push({ event: 'task.failed', notice: notice() })
+  if ((now.awaitingUser && !old.awaitingUser) || now.requests > old.requests)
     out.push({ event: 'task.waitingUser', notice: notice() })
-  if (next.child?.wrapRequest?.state === 'requested' && old.child?.wrapRequest?.state !== 'requested')
-    out.push({ event: 'task.wrapRequested', notice: notice(next.child?.wrapRequest.note) })
-  const before = doneSteps(old)
-  for (const s of doneSteps(next)) if (!before.has(s)) out.push({ event: 'plan.stepDone', notice: notice(s) })
+  if (now.wrapRequest !== null && old.wrapRequest === null)
+    out.push({ event: 'task.wrapRequested', notice: notice(now.wrapRequest) })
+  for (const s of now.doneSteps) if (!old.doneSteps.includes(s)) out.push({ event: 'plan.stepDone', notice: notice(s) })
   return out
 }
 
 /**
- * 接到任务存储上：每次落盘比一下前后状态，有事件就在后台跑钩子（不等，也不让钩子的错误影响落盘）。
+ * 接到任务存储上：每次落盘和上一次记下的要点比一下，有事件就在后台跑钩子（不等，也不让钩子的错误影响落盘）。
  * 没有任何只通知的钩子时只比几个字段，不读钩子文件以外的东西
  */
 export function watchTaskEvents(deps: {
   projectPath: (id: string) => Promise<string>
   agentName: (id: string) => Promise<string>
-}): (old: Task | null, next: Task) => void {
-  return (old, next) => {
-    const evs = taskTransitions(old, next)
+}): (old: TaskMark | null, now: TaskMark, next: Task) => void {
+  return (old, now, next) => {
+    const evs = taskTransitions(old, now)
     if (!evs.length) return
     void (async () => {
       const data = await readHooks()

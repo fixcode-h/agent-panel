@@ -23,10 +23,17 @@ type ReclaimStore = {
  *
  * 不碰的：正在执行的（`working`）、已经停下的（用户暂停、父对话结束…原因不能覆盖）、
  * 以及一轮做完、没有挂起事项的（它就该是 done，预热退出不算中断）。
+ * busy：执行位有没有被占着。读盘的时候页面可能又打开、预热了一个 CLI（写着 running、还没有 working），
+ * 它和这里改的是同一份任务，收口会把正在预热、启动的那一轮写成已停止
  */
-export async function settleReclaimed(store: ReclaimStore, id: string, reason: StopReason): Promise<boolean> {
+export async function settleReclaimed(
+  store: ReclaimStore,
+  id: string,
+  reason: StopReason,
+  busy: (id: string) => boolean,
+): Promise<boolean> {
   const tk = await store.get(id).catch(() => null)
-  if (!tk || tk.working) return false
+  if (!tk || tk.working || busy(id)) return false
   // 诊断报告等确认（ADR 0045）：CLI 回收了也照样在等用户，回到等确认而不是「已中断」
   if (diagnosisWaiting(tk)) {
     if (tk.status === 'running') await store.update(id, rewaitDiagnosis(tk), { keepUpdatedAt: true }).catch(() => null)

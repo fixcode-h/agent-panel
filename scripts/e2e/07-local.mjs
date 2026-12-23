@@ -952,6 +952,8 @@ await runShard('本机请求与设置', async (api) => {
 
   // 预热接口本身：切换 CLI/模型后服务端会用它重开进程；打开对话页不再自动调用它
   {
+    // 这里没列计划，停下 2 秒后面板会问一句「做完了吗」、多跑一轮：机器慢时正好赶在切走之前，完成时间就变了
+    await call('PUT', '/hooks/builtins/keep-going', { on: false })
     let w = await call('POST', '/tasks', {
       projectId: project.id,
       mode: 'chat',
@@ -1035,6 +1037,7 @@ await runShard('本机请求与设置', async (api) => {
     assert.equal(w.prewarming, false)
     assert.equal(w.working, false)
     assert.equal(w.turnDoneAt, askedDoneAt, '切走让预热退出不算完成一轮')
+    await call('PUT', '/hooks/builtins/keep-going', { on: true })
     const updatedAtDrift = Math.abs(Date.parse(w.updatedAt) - Date.parse(askedUpdatedAt))
     // 值为空或非法时差值是 NaN，不会小于等于容差，断言会失败；消息里标成 <非法> 好一眼看出是值缺失而不是漂移
     const driftText = Number.isNaN(updatedAtDrift) ? '<非法>' : `${updatedAtDrift}ms`

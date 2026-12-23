@@ -9,7 +9,7 @@ paths: shared/wake.ts, server/tasks/wake-conv.ts, server/tasks/peer.ts, server/t
 - 规则：面板替别人叫醒一个对话只调 `wakeConv`（`server/tasks/wake-conv.ts`），`by` 必填（`shared/wake.ts` 的 `WAKE_BY`）。规则只写在 `wakeHold`，事实由 `budget.ts` 的 `holdWake` 取：用户亲手停下（含执行位上刚按停止）、因用量上限停下、核对收成 `lost`、整棵树已超限（空闲的父对话不会被记成 budget，要现算）、发件的子对话自己正在停 → 不叫。随父对话停下的，父对话还停着就按父对话停下的原因算。`by: 'user'`（用户亲手点的）不拦，`by: 'parent'`（父对话交代的）只看超限。直接 `followUp` 只给用户自己的操作用，要写 `follow-up-ok: 原因`。
 - 规则：挡下的内容不能丢。`wakeConv` 默认替它记进对话和收件箱（`inbox[].held`，下一轮单独一节交给 Agent），返回 `hold`；调用方有自己的去处（上报走 `noteParent`、催促到时再算）才写 `drop`，并且要看返回值。排着队等这一轮结束的（`followHeld`）、被停下时还排着的（`stashHeld`）同样过闸门。叫没叫、谁叫的、被什么挡住都在对话日志的「叫醒」。
 - 规则：不经 `wakeConv` 又会开新一轮的（卡住重启、换人接手）自己先问 `holdWake`。预热着的 CLI 不算在执行（`live.prewarmFrom`），按预热前的状态判。
-- 规则：叫醒前写进收件箱、消息用执行位那份（`live.get(id)?.task ?? 读盘的`），落盘也用它；叫醒文案直接带上报错正文，不只说「在收件箱里」。
+- 规则：叫醒前写进收件箱、消息用 `readTask` 现取的那份，落盘也用它（等过之后要重新取，见 `task-record.md`）；叫醒文案直接带上报错正文，不只说「在收件箱里」。
 - 起因：先是 noteParent、messageParent 各写一份守卫且只认 `user`（复核 2bb92363），抽成 `holdWake` 让调用方自己记得先问；2026-12-23 复查发现后台命令结果、等的对话到了、代跑测试结果等七处没问，到用量上限停下的对话照样被叫起来接着花。靠调用方记得的闸门迟早漏，要装进唯一的入口里。
 - 防线：`scripts/rules-check.mjs` 第 26 条（`scripts/lib/wake-check.mjs`）、`shared/wake.test.ts`、`server/tasks/wake-conv.test.ts`、`server/tasks/peer.test.ts`、`server/tasks/child-messages.test.ts`、`scripts/e2e/19-let-stop.mjs`。
 

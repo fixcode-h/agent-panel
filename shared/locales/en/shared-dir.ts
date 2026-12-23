@@ -17,6 +17,10 @@ export const EN_SHARED_DIR: Record<string, string> = {
   只有项目里的顶层对话可以自己开独立分支: 'Only a top-level conversation in a project can create its own branch',
   这个对话已经在独立分支里了: 'This conversation is already on its own branch',
   '开独立分支失败：{error}': 'Failed to create the branch: {error}',
+  '开独立分支的时候对话又开始执行了，这一轮还在原目录里，所以没有开。等这一轮结束后再开一次':
+    'The conversation started another turn while the branch was being created. That turn is still in the original directory, so no branch was created. Try again when the turn ends',
+  '刚建的独立分支没删干净：{error}。可以手动删掉目录 {dir} 和分支 {branch}':
+    'The branch that was just created could not be fully removed: {error}. You can delete the directory {dir} and the branch {branch} by hand',
   '另有 {n} 个文件是同目录里别的对话改的，没有算进来，撤销时也不会动':
     '{n} more file(s) were changed by other conversations in this directory. They are not counted here and undo leaves them alone',
 }

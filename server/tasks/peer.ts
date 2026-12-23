@@ -177,9 +177,8 @@ export function createPeer(s: TasksScope) {
     }
     const entry = s.live.get(parent.id)
     const how = entry?.task.working ? await steerTask(entry.task, msg.text, msg).catch(() => false) : false
-    // 写进「现在」的那一份（和 noteParent 同一个坑）：开头读的可能是磁盘上的旧对象，中间 peerOf、写子对话时
-    // 父对话可能被别的子对话的上报拉起来（执行器拿的是一份拷贝），往旧对象里写、拿旧对象落盘，
-    // 收件箱这条会被执行器下一次落盘盖掉，父对话被叫醒后却在收件箱里找不到报错（复核 C1-a）
+    // 写进「现在」的那一份（和 noteParent 一样）：中间 peerOf、写子对话时父对话可能停下、又被别的子对话的上报拉起来，
+    // 卡住被面板放弃的那一份已经不算数了，写进去父对话被叫醒后在收件箱里找不到报错（复核 C1-a）
     const target = freshTask(s, parent)
     if (!how) {
       target.messages.push(msg)

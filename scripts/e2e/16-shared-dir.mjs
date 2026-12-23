@@ -1,11 +1,13 @@
 /**
  * 几个对话共用项目目录（都没开独立分支）时的保护（分析稿 A1）：
  * - 每轮的改动按文件归属：两个对话同时在项目目录里各改各的文件，各自的改动卡片只有自己的文件，撤销互不影响；
- * - 发送前的提醒：同目录有别的对话正在改文件时接口给出它，「这个对话开独立分支」之后不再提醒、下一句在分支目录里做。
+ * - 发送前的提醒：同目录有别的对话正在改文件时接口给出它，「这个对话开独立分支」之后不再提醒、下一句在分支目录里做；
+ * - 开独立分支的同时又发了一句：分支和这一轮对得上，没开成的不留下没人用的目录。
  *
  * 和其他分片并行跑：每个分片自己有临时数据目录、假 CLI 日志、端口和服务（见 harness.mjs）。
  */
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 
@@ -104,4 +106,53 @@ await runShard('同目录多个对话：改动归属和提醒', async (api) => {
   assert.ok(existsSync(path.join(moved.worktree.path, 'claude-output.txt')), '文件写在分支目录里，不写进项目目录')
   await call('POST', `/tasks/${a0.id}/stop`)
   step('发送前的提醒：同目录有对话正在改文件时给出它；这个对话开独立分支后不再提醒，下一句在分支目录里做')
+
+  // ---- 点「这个对话开独立分支」的同时又发了一句 ----
+  // 建分支要等好几步 git，这句话会先跑起来。以前接口回「已开好」，这一轮却在项目目录里改，它落盘时把分支记录盖没了，
+  // git 里留下一个没人用的目录。现在只有两种结果：开好了、这一轮就在里面做；没开、说明原因、什么都不留下
+  const registered = () => {
+    const out = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: project.path, encoding: 'utf8' })
+    return out.split('\n\n').filter(Boolean).length
+  }
+  const branches = () =>
+    execFileSync('git', ['branch', '--format=%(refname:short)'], { cwd: project.path, encoding: 'utf8' })
+      .split('\n')
+      .filter(Boolean).length
+  let refused = 0
+  for (const gap of [0, 30, 80]) {
+    const k = await chat('claude', `先放着，隔 ${gap} 毫秒`)
+    await waitDone(k.id, 20000)
+    const before = [registered(), branches()]
+    const opening = call('POST', `/tasks/${k.id}/isolate`).then(
+      (task) => ({ task }),
+      (e) => ({ error: e.message }),
+    )
+    await new Promise((r) => setTimeout(r, gap))
+    const said = `SLOW 开分支时说的 ${gap}`
+    await call('POST', `/tasks/${k.id}/messages`, { text: said })
+    const opened = await opening
+    await waitDone(k.id, 40000)
+    const now = await call('GET', `/tasks/${k.id}`)
+    const run = calls()
+      .filter((c) => c.input.includes(said))
+      .at(-1)
+    assert.ok(run, '这句话执行了')
+    assert.ok(
+      now.messages.some((m) => m.role === 'user' && m.text === said),
+      '这句话在对话里',
+    )
+    if (opened.task) {
+      assert.equal(now.worktree?.state, 'active', '接口说开好了，分支记录就一直在')
+      assert.equal(run.cwd, now.worktree.path, '这一轮在分支目录里做')
+    } else {
+      refused++
+      assert.match(opened.error, /409/)
+      assert.ok(!now.worktree, '没开：没有分支记录')
+      assert.equal(run.cwd, project.path, '没开：这一轮在项目目录里做')
+      assert.deepEqual([registered(), branches()], before, '没开：刚建的目录和分支不留下')
+      // 这一轮结束后再点一次就能开
+      assert.equal((await call('POST', `/tasks/${k.id}/isolate`)).worktree?.state, 'active')
+    }
+  }
+  step(`开独立分支的同时又发一句：开好了就在分支里做，没开就说明并清干净（3 次里 ${refused} 次没开）`)
 })
