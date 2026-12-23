@@ -21,7 +21,8 @@ import {
   type HooksData,
   commandSegments,
 } from '../../shared/hooks/defs.ts'
-import { BUILTIN_HOOKS, builtinList, builtinNumber, builtinOn } from '../../shared/hooks/builtins.ts'
+import { BUILTIN_HOOKS, builtinList, builtinNumber } from '../../shared/hooks/builtins.ts'
+import { builtinEnabled } from './enabled.ts'
 import { activePlan, planNowText, planProgress } from '../../shared/plan/index.ts'
 import { childReviewStatus } from '../../shared/review/status.ts'
 import { isChatMode } from '../../shared/conv-mode.ts'
@@ -273,18 +274,9 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   const data: HooksData = await readHooks()
   // 工具网关（ADR 0084）：开着时每次工具调用都过它、记一条；关着时为空，下面照旧
   const gw = gatewayForCall(c, data)
-  // 开关可以按项目单独设（覆盖全局，见 hook-builtins.ts）；弱模型的扶持只在落到全局档位时往严里推
+  // 开关可以按项目单独设（覆盖全局），父对话模式关掉的、弱模型的扶持都算在里面（./enabled.ts，提示词也问同一份）
   const sup = c.support
-  // 全能对话（shared/parent-modes）关掉引导模型怎么干活的钩子，只留安全类守卫；它派出的子任务、子对话照常
-  const soloOff = c.task.parentTaskId || c.call.orch.helper ? [] : parentModeOf(c.agent).hooksOff
-  const on = (id: string) =>
-    !soloOff.includes(id) &&
-    builtinOn(
-      data,
-      BUILTIN_HOOKS.find((h) => h.id === id)!,
-      c.project.id,
-      sup?.hookTier,
-    )
+  const on = builtinEnabled(c, data, sup?.hookTier)
   // 一次最多推几条：按档位的「情境推送条数」，不少于面板默认
   const pushLimit = Math.max(PUSH_RULES.maxItems, sup?.pushItems ?? 0)
   const who = identity(c)
