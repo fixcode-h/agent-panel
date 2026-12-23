@@ -214,6 +214,7 @@
     "finalAfterTools": true,
     "stallSec": 90,
     "resumeAnyDir": true,
+    "modelSwitch": "sameApi",
     "parallelTools": "yes"
   },
   "docs": ["AGENTS.md", "AGENTS.override.md"],

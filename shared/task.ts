@@ -16,6 +16,7 @@ import {
   type TurnEnd,
   type Workflow,
 } from './schema.ts'
+import type { ModelSwitch } from './cli-spec.ts'
 import { currentRun, inRun, planTask } from './flow/index.ts'
 import { t } from './i18n.ts'
 import { canPickRun } from './tasks/run.ts'
@@ -478,9 +479,15 @@ export function sessionMoved(
   return !!at && !sameDir(at, cwd)
 }
 
+/** 这个 CLI 在对话里最近一次回复用的模型、强度和接口：判断这一轮换没换 */
+export const lastRunOf = (task: Pick<Task, 'messages'>, cli: string) =>
+  [...task.messages].reverse().find((m) => m.run?.cli === cli)?.run
+
 /**
  * 对话中途换了 CLI、模型（会话里能换模型的 CLI 除外）或（不支持中途换强度的 CLI 换了）思考强度：
  * 原来的会话接不上，要开新会话把之前的对话带过去。
+ * modelSwitch 是 `sameApi` 的 CLI 只在同一个接口里换模型时接得上：另一家接口认不认会话里留着的历史（思考签名、工具格式）说不准。
+ * 旧记录没记走的哪个接口，按接不上算（和以前一样）
  */
 export function sessionChanged(
   task: Pick<Task, 'messages' | 'sessionCli'>,
@@ -488,12 +495,14 @@ export function sessionChanged(
   model: string,
   effort = '',
   effortBound = false,
-  modelSwitch = false,
+  modelSwitch: ModelSwitch = false,
+  api = '',
 ) {
   if (task.sessionCli && task.sessionCli !== cli) return true
-  const last = [...task.messages].reverse().find((m) => m.run?.cli === cli)
-  if (!last?.run) return false
-  return (!modelSwitch && last.run.model !== model) || (effortBound && (last.run.effort ?? '') !== effort)
+  const last = lastRunOf(task, cli)
+  if (!last) return false
+  const carries = modelSwitch === true || (modelSwitch === 'sameApi' && last.api === api)
+  return (!carries && last.model !== model) || (effortBound && (last.effort ?? '') !== effort)
 }
 
 /**

@@ -117,6 +117,59 @@ await runShard('工作流条件与失败', async (api) => {
   }
   step('对话中途换 CLI：下一轮生效，开新会话并带上之前的对话')
 
+  // ---- 对话中途换模型（同一个接口）：接着原来的会话，读过的文件、命令输出都还在；接口不认旧历史时开新会话重来并说明 ----
+  {
+    let c = await call('POST', '/tasks', {
+      projectId: project.id,
+      mode: 'chat',
+      agentId: '',
+      cli: 'claude',
+      model: 'claude-opus-5-5',
+      prompt: '先看看目录',
+    })
+    c = await waitDone(c.id)
+    /** 发一句话，返回这一句起的那几次 CLI */
+    const say = async (text, open = false) => {
+      const from = calls().length
+      await call('POST', `/tasks/${c.id}/messages`, { text })
+      // 页面开着时进程不退出：等它停在等下一句上
+      const parked = async () => {
+        const x = await call('GET', `/tasks/${c.id}`)
+        return x.awaitingUser && x.messages.at(-1).role === 'agent' ? x : null
+      }
+      c = open ? await waitFor(parked, { timeout: 20000, label: `「${text}」回复完` }) : await waitDone(c.id)
+      return calls().slice(from)
+    }
+    await call('PATCH', `/tasks/${c.id}`, { model: 'claude-sonnet-5-5' })
+    const [kept] = await say('换了模型接着做')
+    assert.equal(kept.args[kept.args.indexOf('--model') + 1], 'claude-sonnet-5-5')
+    assert.ok(kept.args.includes('--resume'), '同一个接口里换模型，接着原来的会话')
+    assert.doesNotMatch(kept.input, /## 之前的对话/, '历史在会话里，不再带文字')
+
+    const rejected =
+      /模型接口拒绝了 Claude Code 这个会话的历史[\s\S]*一起带上了[\s\S]*thinking blocks cannot be modified/
+    const notes = () => c.messages.filter((m) => m.role === 'system' && rejected.test(m.text)).length
+    let [old, fresh] = await say('REJECT_HISTORY 页面关着时发的')
+    assert.ok(old.args.includes('--resume') && !fresh.args.includes('--resume'), '旧会话被拒后开新会话重来')
+    assert.match(fresh.input, /## 之前的对话[\s\S]*先看看目录[\s\S]*## 现在的要求[\s\S]*页面关着时发的/)
+    assert.equal(c.status, 'done')
+    assert.equal(c.messages.at(-1).role, 'agent', '重来的那一轮回复了')
+    assert.equal(notes(), 1, '对话里写明了为什么开新会话，附原始报错')
+
+    // 页面开着：进程留着等下一句，后面那句才被拒。重来的是被拒的那句，不是进程启动时那句
+    await call('POST', `/tasks/${c.id}/presence`, { viewerId: 'e2e-switch', active: true })
+    await say('页面开着的第一句', true)
+    ;[fresh] = await say('REJECT_HISTORY 页面开着的第二句', true)
+    assert.ok(!fresh.args.includes('--resume'), '留着的进程里被拒，同样开新会话重来')
+    const [past, ask] = fresh.input.split('## 现在的要求')
+    assert.match(past, /页面开着的第一句/)
+    assert.doesNotMatch(past, /页面开着的第二句/, '这一句只在要求里出现，不在之前的对话里再来一遍')
+    assert.match(ask, /## 用户这次的消息\nREJECT_HISTORY 页面开着的第二句/)
+    assert.equal(notes(), 2)
+    await call('POST', `/tasks/${c.id}/presence`, { viewerId: 'e2e-switch', active: false })
+  }
+  step('同一个接口里换模型：接着原来的会话；接口不认旧历史时开新会话重来，对话里写明原因')
+
   // ---- 权限请求：Claude Code 要确认的命令和问题显示在任务上，用户回答后交回 CLI ----
   let ask = await call('POST', '/tasks', {
     projectId: project.id,

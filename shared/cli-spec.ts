@@ -21,6 +21,13 @@ import { versionAtLeast } from './hooks/index.ts'
 import { ChangelogSpec } from './package-changelog.ts'
 import { BuiltinExtensions, LocalPackages, PackageResources } from './package-config.ts'
 
+/**
+ * 会话中途能不能换模型：true 随便换（Pi 自己转换历史），`sameApi` 只在同一个接口里换时接得上，false 接不上。
+ * 接不上的开新会话、带上之前对话的文字
+ */
+export const ModelSwitch = z.union([z.boolean(), z.literal('sameApi')])
+export type ModelSwitch = z.infer<typeof ModelSwitch>
+
 const Tier = z.object({ model: z.string().default(''), effort: z.string().default('') })
 
 /**
@@ -597,8 +604,8 @@ export const CliSpec = z.object({
       keepAlive: z.boolean().default(false),
       /** 压缩上下文：native 走协议（rpc.compact），slash 是发「/compact」，summary 是让它写摘要、下一轮开新会话 */
       compact: z.enum(['native', 'slash', 'summary']).default('summary'),
-      /** 会话中途能换模型（换了模型续接同一个会话，不用开新会话带上对话记录） */
-      modelSwitch: z.boolean().default(false),
+      /** 会话中途能不能换模型（换了模型续接同一个会话，不用开新会话带上对话记录），见 ModelSwitch */
+      modelSwitch: ModelSwitch.default(false),
       /**
        * 会话能在别的目录里续接：中途开了独立分支、换了工作目录也照样续接原来的会话，不用丢掉重开再带对话记录。
        * Claude Code 按会话 id 全局找（2.1.316 实测，续接后工作目录是这次启动的目录）；Pi 会停下来问要不要分叉，不能开

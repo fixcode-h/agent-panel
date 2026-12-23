@@ -37,6 +37,7 @@ import {
   envStallNote,
   envStallTimeout,
   failureHints,
+  historyRejected,
   isNetError,
   shouldRetryEnvStall,
 } from './retry-policy.ts'
@@ -94,8 +95,12 @@ export interface RecoverDeps {
   prewarm: boolean
   /** 这次续接了已有会话 */
   resume: boolean
+  /** 续接的会话里有别的模型、别的接口留下的历史（见 session-pick.ts）：接口说请求无效，多半是不认它 */
+  mixed: boolean
   /** 预热中（用户还没发话） */
   prewarmMode: boolean
+  /** 保活、预热的进程后来等到的那条消息：call.prompt 里没有它，重开时要按它重拼提示。进程启动时带着的那一轮没有 */
+  lateInput: string | undefined
   /** CLI 的结果事件：报了失败原因的在这里 */
   result: Extract<CliEvent, { type: 'result' }> | undefined
   /** 进程的结局 */
@@ -112,6 +117,13 @@ export interface RecoverDeps {
   carryBudget: () => number
   /** 按新的提示和续接记录再跑一次 runAgent */
   rerun: (call: AgentCall, rs: RetryState) => Promise<AgentResult>
+}
+
+/** 进程等来的那条消息换新会话重来：启动时的提示里没有它，按完整提示重拼一份 */
+async function freshPrompt(call: AgentCall, text: string) {
+  // 旧会话收到过的段落不算数了，不然只会补「变了的」，新会话缺一大半规则
+  call.onCompacted?.()
+  return (await call.nextPrompt?.(text)) ?? text
 }
 
 /** 这一轮失败了：能自救就重跑（返回重跑的结果），不能就返回带完整原因的失败 */
@@ -174,14 +186,10 @@ export async function recoverFailure(d: RecoverDeps): Promise<AgentResult> {
     )
   }
   // 接口拒绝了这条会话的历史（换过模型、网关换了上游，或历史里的内容片段丢了）：
-  // 之后每次请求都会失败，丢掉会话重开一次；对话把之前的记录带上，节点用完整提示
-  if (
-    resume &&
-    !prewarm &&
-    !op &&
-    !retried &&
-    (/input\.content/i.test(detail) || /text part\b[^\n]*\bnot found/i.test(detail))
-  ) {
+  // 之后每次请求都会失败，丢掉会话重开一次；对话把之前的记录带上，节点用完整提示。
+  // 页面开着时进程留着等下一句，后面几句才被拒的（换完第一句碰上额度用完，过一会儿再发）也在这里：按等来的那条重来
+  const late = d.lateInput
+  if ((late !== undefined || (resume && !prewarm)) && !op && !retried && historyRejected(detail, d.mixed)) {
     delete task.sessions[sessionKey]
     delete task.sessionDirs[sessionKey]
     // 按预算裁剪：原来带的是不设上限的整段，重开那次已经算重试过，历史超窗口时不会再降级，直接失败
@@ -192,12 +200,13 @@ export async function recoverFailure(d: RecoverDeps): Promise<AgentResult> {
       detail: detail.slice(0, 500),
     })
     restartNote(t('模型接口拒绝了 {cli} 这个会话的历史（常见于中途换了模型或网关）', { cli: def.name }), !!carry)
-    return rerun(chat ? call : { ...call, prompt: call.fresh ?? call.prompt }, {
-      ...rs,
-      retried: true,
-      retryCarry: carry,
-      netNotes: [],
-    })
+    const again =
+      late !== undefined
+        ? { ...call, prewarm: false, prompt: await freshPrompt(call, late), fresh: undefined }
+        : chat
+          ? call
+          : { ...call, prompt: call.fresh ?? call.prompt }
+    return rerun(again, { ...rs, retried: true, retryCarry: carry, netNotes: [] })
   }
   const hints = failureHints(detail, def)
   // 先写进程怎么结束的（退出码、被外部杀掉时的信号）：被 kill -9 时退出码是 null，只看 stderr 会误判原因

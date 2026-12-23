@@ -68,6 +68,20 @@ export const cliSwitchedText = (from: string, to: string) =>
   })
 
 /**
+ * 换了模型、但前后走的不是同一个接口：旧会话接不上，新会话只带得过去文字。不说的话用户以为模型还记得之前读过的文件。
+ * from / to 是两边接口的名字；旧记录没记走的哪个接口时 from 是 undefined
+ */
+export const apiSwitchedText = (cli: string, from: string | undefined, to: string) =>
+  from === undefined
+    ? t(
+        '换了模型。这段对话是旧版面板记的，不知道之前走的哪个接口，旧会话不再续用：开了新会话，之前的对话按文字带过去，读过的文件、命令输出要用时会重新看。',
+      )
+    : t(
+        '换模型时接口也换了（{from} → {to}），{cli} 的旧会话接不上：开了新会话，之前的对话按文字带过去，读过的文件、命令输出要用时会重新看。',
+        { cli, from, to },
+      )
+
+/**
  * 对话里用户换了模型或思考强度那一行（同一个 CLI；换 CLI 的是 cliSwitchedText）：从下一轮回复开始用新的。
  * 都没变、或者换了 CLI 时返回空字符串
  */

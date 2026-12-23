@@ -756,6 +756,7 @@ let claudeTurnDone = false
 async function claudeNextTurn(text) {
   startTurn(text)
   await presetScript()
+  if (text.includes('REJECT_HISTORY')) return rejectHistory()
   const say = turnReply()
   out({
     type: 'assistant',
@@ -772,6 +773,17 @@ async function claudeNextTurn(text) {
     usage: { input_tokens: 30, cache_read_input_tokens: 25000, cache_creation_input_tokens: 500, output_tokens: 120 },
   })
 }
+/** REJECT_HISTORY：接口不认会话里留着的历史（换过模型）。只在旧会话里报，开了新会话就照常完成 */
+const rejectHistory = () =>
+  out({
+    type: 'result',
+    subtype: 'error_during_execution',
+    is_error: true,
+    result: 'API Error: 400 messages.3.content.0: thinking blocks cannot be modified',
+    session_id: session,
+    usage: {},
+    total_cost_usd: 0,
+  })
 // Claude Code 用 --input-format stream-json 时，stdin 一行一个 JSON：第一行是任务描述，之后是面板回的 control_response
 const streamIn = kind === 'claude' && args.includes('--input-format')
 const lines = []
@@ -2482,6 +2494,10 @@ if (kind === 'claude') {
       usage: {},
       total_cost_usd: 0,
     })
+    process.exit(1)
+  }
+  if (input.includes('REJECT_HISTORY') && args.includes('--resume')) {
+    rejectHistory()
     process.exit(1)
   }
   if (fail) {

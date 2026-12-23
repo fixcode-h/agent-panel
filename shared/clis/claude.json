@@ -275,6 +275,7 @@
     "review": "prompt",
     "fork": "end",
     "resumeAnyDir": true,
+    "modelSwitch": "sameApi",
     "autoCompact": "env",
     "autoCompactEnv": "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
     "autoCompactOwn": "claude|^(opus|sonnet|haiku|fable)(\\[|$)",

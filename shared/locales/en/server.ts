@@ -700,6 +700,10 @@ export const EN_SERVER: Record<string, string> = {
   回收站里没有这一项: 'This item is not in the recycle bin',
   '「{name}」已经存在，不需要恢复': '"{name}" already exists; nothing to restore',
   读不到系统进程信息: 'Could not read system process information',
+  '换了模型。这段对话是旧版面板记的，不知道之前走的哪个接口，旧会话不再续用：开了新会话，之前的对话按文字带过去，读过的文件、命令输出要用时会重新看。':
+    'Model switched. This conversation was recorded by an older panel version, so the API it used is unknown and the old session won’t be resumed: a new session was started with the conversation so far carried over as text. Files and command output will be read again when needed.',
+  '换模型时接口也换了（{from} → {to}），{cli} 的旧会话接不上：开了新会话，之前的对话按文字带过去，读过的文件、命令输出要用时会重新看。':
+    'The API changed along with the model ({from} → {to}), so the old {cli} session can’t be resumed: a new session was started with the conversation so far carried over as text. Files and command output will be read again when needed.',
   '已从 {from} 换成 {to}，之前的会话不再续用，之前的对话会带给新会话。':
     'Switched from {from} to {to}. The previous session won’t be resumed; the conversation so far is carried over to the new session.',
   '{cli} 不能用 API': '{cli} cannot use an API',

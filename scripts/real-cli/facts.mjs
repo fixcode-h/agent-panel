@@ -98,6 +98,28 @@ const compactFact = (what, where, model, below, above) => ({
   },
 })
 
+/** 对话中途换成 to 这个模型：tool 是跑一条命令的工具调用。输出是算出来的，分得清历史里留着的是命令还是结果 */
+const switchFact = (to, tool) => ({
+  what: '对话中途换模型接着原来的会话：之前的命令和输出都在，同时改了的角色设定也是新的',
+  where:
+    'shared/clis/*.json 的 modelSwitch：接不上就去掉这个字段（退回开新会话、带上文字）；只是角色设定没换成新的，按 ADR 0015 决策 3 查',
+  check: async ({ panel, call, script }) => {
+    const chat = panel.talk({ model: script.model })
+    await chat.say('先说一句')
+    script.tool = tool('echo OUT_$((40+2))')
+    await chat.say('跑一条命令')
+    await call('PATCH', `/tasks/${(await chat.task()).id}`, { model: to })
+    await panel.setRole('ROLE_V2 按乙做法做事。')
+    const r = await chat.say('换了模型接着做').finally(() => panel.setRole('ROLE_V1 按甲做法做事。'))
+    if (r.body.model !== to) throw new Error(`请求里的模型还是 ${r.body.model}`)
+    if (/## 之前的对话/.test(r.all)) throw new Error('开了新会话，之前的对话是按文字带过去的')
+    const lost = ['先说一句', 'OUT_$((40+2))', 'OUT_42'].filter((x) => !r.all.includes(x))
+    none(lost, (x) => `历史里少了 ${x}`)
+    if (!JSON.stringify(r.body).includes('ROLE_V2')) throw new Error('角色设定还是旧的')
+    return `${script.model} → ${to}，历史 ${r.history.length} 条`
+  },
+})
+
 /** CLI 自己列的模型（账号登录时模型菜单里的那份），模型目录里要有同名的一条 */
 const modelsFact = {
   what: 'CLI 内置的模型在面板的模型目录里都有',
@@ -161,6 +183,7 @@ const KINDS = {
         660_000,
         720_000,
       ),
+      switchFact('claude-sonnet-5-6', (command) => ({ name: 'Bash', input: { command } })),
       modelsFact,
     ],
   },
@@ -168,7 +191,7 @@ const KINDS = {
     cli: {
       protocol: 'openai-responses',
       model: 'gpt-5.6-sol',
-      models: ['gpt-5.6-sol', 'gpt-5.5', 'deepseek-v4-flash'],
+      models: ['gpt-5.6-sol', 'gpt-6.1-sol', 'gpt-5.5', 'deepseek-v4-flash'],
     },
     facts: [
       ...toolFacts(
@@ -198,6 +221,8 @@ const KINDS = {
         700_000,
         745_000,
       ),
+      // 跨「代码模式」的两档（gpt-5.5 和 gpt-5.6）之间换，Codex 自己先用旧模型压缩一次再接着做，历史只剩摘要，不在这里核
+      switchFact('gpt-6.1-sol', (cmd) => ({ name: 'exec_command', input: { cmd } })),
       modelsFact,
     ],
   },
@@ -213,8 +238,15 @@ await runShard(
   async (api) => {
     // 接下来 times 次请求报多少用量：报完回到平常的小用量，不然压缩完又满、会一直压下去
     const usage = { input: 0, times: 0 }
+    // 下一次请求让模型调这个工具（只调一次）
+    const script = { model: cli.model, tool: undefined }
     const panel = await realPanel(api, cli, {
-      reply: () => (usage.times-- > 0 ? { input: usage.input } : {}),
+      reply: () => {
+        const { tool } = script
+        script.tool = undefined
+        if (tool) return { tool }
+        return usage.times-- > 0 ? { input: usage.input } : {}
+      },
     })
     // 同一个模型的第一句只发一次，几条事实一起用
     const cache = new Map()
@@ -223,7 +255,7 @@ await runShard(
     for (const { what, where, remind, check } of facts) {
       const line = { cli: kind, what, where, level: 'ok' }
       try {
-        line.detail = await check({ ...api, panel, usage, first })
+        line.detail = await check({ ...api, panel, usage, script, first })
         api.step(`${what}：${line.detail}`)
       } catch (e) {
         line.level = remind ? 'remind' : 'fail'
