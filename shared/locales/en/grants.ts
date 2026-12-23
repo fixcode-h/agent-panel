@@ -4,8 +4,8 @@ export const EN_GRANTS: Record<string, string> = {
   门禁放行: 'Gate overrides',
   授权卡: 'Approval cards',
   本对话不再询问: "Don't ask again in this conversation",
-  '授权卡上只有「拒绝 / 允许」，这里开着的类型多一个「本对话不再询问」勾选框（默认勾上，按类型记住你上次的勾选）。勾着点允许，这个对话里同一类授权之后自动允许、不再弹卡，对话里会留一行记录；不同类的照常问，新对话重新问。':
-    "Approval cards only have Deny and Allow. For the kinds turned on here there is also a Don't ask again in this conversation checkbox (checked by default, and it remembers your last choice per kind). Allowing with it checked allows later approvals of the same kind in this conversation automatically without a card, and leaves a line in the conversation; other kinds still ask, and a new conversation asks again.",
+  '授权卡上只有「拒绝 / 允许」，这里开着的类型多一个「本对话不再询问」勾选框（默认勾上，按类型记住你上次的勾选）。勾着点允许，这个对话里同一类授权之后自动允许、不再弹卡，对话里会留一行记录；不同类的照常问，新对话重新问。勾着点拒绝，只记住那一个询问，别的照常问。':
+    "Approval cards only have Deny and Allow. For the kinds turned on here there is also a Don't ask again in this conversation checkbox (checked by default, and it remembers your last choice per kind). Allowing with it checked allows later approvals of the same kind in this conversation automatically without a card, and leaves a line in the conversation; other kinds still ask, and a new conversation asks again. Denying with it checked only remembers that one request; everything else still asks.",
   '同一类按授权类型算：命令按程序名（git、p4 这类带上子命令，用 ; 或 && 串起来的按段算）、改文件按目录、门禁按是哪一个门禁、插件按插件自己定的类别。':
     'What counts as the same kind depends on the type: commands by program (with the subcommand for tools like git and p4; commands chained with ; or && count segment by segment), file edits by folder, gates by which gate, plugins by the category the plugin defines.',
   '同一类：{scope}': 'Same kind: {scope}',
@@ -13,6 +13,25 @@ export const EN_GRANTS: Record<string, string> = {
   '{name}：给「本对话不再询问」': "{name}: offer Don't ask again",
   '勾着点「允许」：这个对话里之后的{rule}都自动允许，不再弹卡（对话里会留一行记录；新对话会重新问）':
     'With this checked, Allow also allows {rule} automatically for the rest of this conversation without a card (a line is left in the conversation; a new conversation asks again)',
+  '只管这一次，下次照常问你': 'Only this once; you are asked again next time',
+  '允许：之后的{rule}都不再问；拒绝：只记住这一个，别的照常问':
+    'Allow: {rule} are no longer asked about. Deny: only this one request is remembered, everything else still asks',
+  '允许：之后的{rule}都不再问': 'Allow: {rule} are no longer asked about',
+  '勾着点「拒绝并记住」：只有内容一样的询问之后直接按拒绝处理，别的照常问；你再提起时 Agent 能请你改主意':
+    'With this checked, Deny and remember rejects only requests with the same content from now on and everything else still asks; if you bring it up again, the agent can ask you to change your mind',
+  '之后同一个询问直接按拒绝处理，不再弹卡；在「放行规则」里能改回来':
+    'The same request is denied from now on without a card; you can undo this under Allow rules',
+  拒绝并记住: 'Deny and remember',
+  拒绝过的一个询问: 'a request you denied',
+  '你拒绝了：{title}，这个对话里同一个询问之后都直接按拒绝处理':
+    'You denied: {title}. The same request is denied from now on in this conversation',
+  '你拒绝了：{title}，你下次发话之前同一个放行请求都直接按拒绝处理':
+    'You denied: {title}. The same request is denied until your next message',
+  你拒绝过的操作: 'something you denied before',
+  '你在这个对话里拒绝过它，并选了「本对话不再询问」。':
+    "You denied it earlier in this conversation and chose Don't ask again.",
+  '允许后撤掉那条拒绝，这一次直接放行；之后再遇到会照常问你。':
+    'Allowing removes that denial and lets it run this once; after that you are asked as usual.',
   '门禁 {name} 拦下的操作': 'operations blocked by the gate {name}',
   '插件操作 {name}': 'the plugin operation {name}',
   '这个对话里的所有命令（删整个项目、强制推送这类另由守卫拦）':

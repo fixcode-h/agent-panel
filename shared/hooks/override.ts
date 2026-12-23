@@ -11,6 +11,9 @@ export const REQUEST_OVERRIDE = 'request_override'
 /** 评审门禁（submit_merge 的 review_override）在放行登记里用的名字：不是钩子，单独起一个 */
 export const REVIEW_GATE = 'review-gate'
 
+/** 用户拒绝过并选了不再询问的操作（server/grants/denied.ts）在放行登记里的名字：不是钩子，放行就是撤掉那条拒绝 */
+export const DENIED_GATE = 'denied-before'
+
 /** 用户自己写的钩子在放行登记里的名字 */
 export const userHookGate = (name: string) => `hook:${name}`
 

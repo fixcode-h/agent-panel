@@ -13,7 +13,7 @@ process.env.AGENT_PANEL_DATA = dir
 
 const { setLang } = await import('../../shared/i18n.ts')
 const { awayApi, awayState } = await import('../away.ts')
-const { autoAllowed } = await import('./ask-request.ts')
+const { autoAnswered } = await import('./ask-request.ts')
 const { awayPickPending } = await import('./away-pick.ts')
 const { replies } = await import('./panel-requests.ts')
 const { AskQuestion } = await import('../../shared/tasks/request.ts')
@@ -50,7 +50,7 @@ test('关着：能选的提问也照旧等用户', async () => {
   await turn(false)
   const task = newTask()
   const a = ask({ reversible: true, recommended: 1 })
-  assert.equal(autoAllowed(task, a.ev, meta), false)
+  assert.equal(autoAnswered(task, a.ev, meta), false)
   assert.equal(a.got.length, 0)
 })
 
@@ -58,7 +58,7 @@ test('开着：按推荐选掉，对话留一行、答案交回 CLI、记进数�
   await turn(true)
   const task = newTask()
   const a = ask({ reversible: true, recommended: 1 })
-  assert.equal(autoAllowed(task, a.ev, meta), true)
+  assert.equal(autoAnswered(task, a.ev, meta), true)
   assert.deepEqual(a.got, [{ allow: true, answer: '先写测试', answers: ['先写测试'] }])
   const m = task.messages.at(-1)!
   assert.match(m.text, /你不在，面板按 Agent 推荐的选项替你选了「先写测试」/)
@@ -84,7 +84,7 @@ test('开着但拿不准（没标能反悔）：照旧等用户', async () => {
   await turn(true)
   const task = newTask()
   const a = ask({ recommended: 0 })
-  assert.equal(autoAllowed(task, a.ev, meta), false)
+  assert.equal(autoAnswered(task, a.ev, meta), false)
   assert.equal(a.got.length, 0)
 })
 

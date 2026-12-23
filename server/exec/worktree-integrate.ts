@@ -14,6 +14,7 @@ import {
   abortMerge,
   commitMerge,
   currentBranch,
+  hasMerged,
   mergeBlocker,
   mergeSides,
   mergeSidesText,
@@ -88,6 +89,16 @@ export async function integrateBranch(target: string, wt: TaskWorktree, title: s
   })
 }
 
+/** 核对时发现分支上的提交没进去：不算合好，分支留着，父对话看清楚再收一次 */
+const notIn = (target: string, wt: TaskWorktree, base: string, sha = ''): IntegrateResult => ({
+  ok: false,
+  kind: 'error',
+  why: `合并后核对不过：「${base}」里没有子对话分支上的全部提交`,
+  info:
+    `${sha ? `合并提交做了（${sha}），但` : ''}核对时「${wt.branch}」上还有提交不在「${base}」里，不算合好，分支留着没删。` +
+    `在你的目录 ${target} 里用 git log --oneline -5 看一眼：多半是合并到一半被别的 git 命令撤掉了，再调用一次 finish_child 就行；分不清就把情况告诉用户。`,
+})
+
 /** 试合并 → 提交（integrateBranch 的后半段） */
 async function mergeIn(
   target: string,
@@ -116,9 +127,16 @@ async function mergeIn(
       info: `和「${base}」上新合进去的改动冲突，已撤回，原目录没有改动。在你的目录里先 git merge ${base} 把它合进来、解决冲突、重新跑一遍验证并提交，再调用 submit_merge。\n${m.error}${about}`,
     }
   }
-  if (m.nothing) return { ok: true, info: '分支上没有新的改动，原分支已经是最新的' }
+  // 报成功之前都核对一次分支是不是真的进去了：试合并和提交之间，别的命令在这个目录里撤掉了合并
+  // （父对话自己跑 git merge --abort、reset）时，提交照样成功，却只是一个不含子对话改动的普通提交；
+  // 报「已合进」接着就回收分支，改动就没了
+  if (m.nothing)
+    return (await hasMerged(target, wt.branch))
+      ? { ok: true, info: '分支上没有新的改动，原分支已经是最新的' }
+      : notIn(target, wt, base)
   try {
     const sha = await commitMerge(target, `Agent 面板：合并「${title}」`)
+    if (!(await hasMerged(target, wt.branch))) return notIn(target, wt, base, sha)
     const both = overlap.length
       ? `\n两边都改了这些文件：${overlap.slice(0, 20).join('、')}${overlap.length > 20 ? ` 等 ${overlap.length} 个` : ''}。git 已经自动合并，但同一个文件两边都动过：必须逐文件核对有没有盖掉对方的改动，核对结论写进合并结论（见 project-vcs 技能 git.md 的「合并审查」）。`
       : ''

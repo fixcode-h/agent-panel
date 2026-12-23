@@ -25,11 +25,12 @@ import { noticeRow } from './notice-row.ts'
 import { NOT_RESPONSE, PREWARM_QUIET, continuesOutput } from './event-kinds.ts'
 import { askViaParent } from './child-question.ts'
 import { replies } from './panel-requests.ts'
-import { autoAllowed, requestOf } from './ask-request.ts'
+import { autoAnswered, requestOf } from './ask-request.ts'
 import type { GrantMode } from '../grants/mode.ts'
 import type { createStallWatch } from './stall-watch.ts'
 import type { createDrafting } from './drafting.ts'
 import type { createToolRows } from './tool-rows.ts'
+import { createFaultWatch } from './panel-fault.ts'
 import type { createFileEvents } from './file-events.ts'
 import type { speedMeter } from './speed-meter.ts'
 import type { resolveModelRun } from './model-run.ts'
@@ -86,6 +87,7 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
   const { newMsg, streamed, au, cu, windowFor, compacted, refreshChanges, checkRedirect } = d
   const { endTool, emptyTurn, endTurn, turnTools } = d
   const { arm, heard } = watch
+  const faults = createFaultWatch({ ctx, task, st, step, agentId })
   return (ev: CliEvent) => {
     // 有了真正的输出：不算卡住。工具结果交回去、开始一次模型请求后，重新开始等模型的回应
     if (ev.type === 'notice') st.quietBefore = watch.quietMs()
@@ -176,6 +178,8 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
           if (st.steerPending && !st.redirectTimer) checkRedirect()
         }
         fileEvents.track(ev.tool, ev.file, toolStart.has(ev.tool))
+        // 跑完才报、带着结果来的（Codex 的 MCP 调用）：没有后面那条 tool_result，在这里看
+        if (!ev.id && (ev.tool.failed || ev.tool.output !== undefined)) faults(ev.tool)
         break
       }
       case 'usage': {
@@ -217,9 +221,11 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         ctx.changed(fixed)
         break
       }
-      case 'tool_result':
-        toolRows.result(ev)
+      case 'tool_result': {
+        const row = toolRows.result(ev)
+        if (row) faults(row)
         break
+      }
       case 'tool_delta':
         toolRows.delta(ev)
         break
@@ -315,7 +321,7 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         const id = ctx.newId()
         // 审批卡上点过「一直允许」的同类请求、权限是「跳过所有确认」这类一档：直接允许，留一行说明（ask-request.ts）
         if (
-          autoAllowed(
+          autoAnswered(
             task,
             ev,
             { id, step, agentId, changed: () => ctx.changed(), row: ev.toolId ? toolRows.row(ev.toolId) : undefined },

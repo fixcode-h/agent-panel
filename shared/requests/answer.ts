@@ -4,7 +4,7 @@
  * 把答案交回还在等的 CLI、连续拒绝的提醒这些只有真进程才有的，在正式后端做
  */
 import { requestRuleText } from '../allow-rules.ts'
-import { addGrant } from '../grants/store.ts'
+import { addGrant, deniedAsk, removeGrant } from '../grants/store.ts'
 import { t } from '../i18n.ts'
 import type { NoteGrant, Task, TaskRequest } from '../schema.ts'
 import { pendingReport, reportChanges, type Picks } from '../flow/stage-report.ts'
@@ -19,6 +19,9 @@ export interface RequestAnswer {
   ask?: boolean
   picks?: Picks
 }
+
+/** 撤销列表上一行写得下的长度：命令可能有几千字 */
+const LABEL_MAX = 200
 
 const stepTitle = (task: Pick<Task, 'steps'>, id: string) => task.steps.find((s) => s.id === id)?.title ?? ''
 
@@ -54,7 +57,14 @@ export function answerText(task: Pick<Task, 'steps'>, req: TaskRequest, r: Reque
       : r.answer?.trim()
         ? t('你让 Agent 再改：{answer}', { answer: r.answer.trim() })
         : t('你取消了：{title}', { title: req.title })
-  if (!r.allow) return denied ?? t('你拒绝了：{title}', { title: req.title })
+  if (!r.allow && denied) return denied
+  // 门禁放行卡的拒绝只管到用户下一次发话（server/grants/denied.ts）：写「之后都」的话，用户自己再提起时又弹会以为没记住
+  if (!r.allow && r.always && req.ask && req.purpose === 'override')
+    return t('你拒绝了：{title}，你下次发话之前同一个放行请求都直接按拒绝处理', { title: req.title })
+  if (!r.allow)
+    return r.always && req.ask
+      ? t('你拒绝了：{title}，这个对话里同一个询问之后都直接按拒绝处理', { title: req.title })
+      : t('你拒绝了：{title}', { title: req.title })
   return r.always && req.rule
     ? t('你允许了：{title}，这个对话里之后的{rule}都自动允许', { title: req.title, rule: requestRuleText(req) })
     : t('你允许了：{title}', { title: req.title })
@@ -66,13 +76,14 @@ export function answerText(task: Pick<Task, 'steps'>, req: TaskRequest, r: Reque
  */
 function decisionGrant(req: TaskRequest, r: RequestAnswer): { grant: NoteGrant } | undefined {
   if (req.kind === 'confirm' || req.kind === 'question' || req.purpose === 'custom-tool') return undefined
-  const always = !!(r.allow && r.always && req.rule)
+  // 选了「本对话不再询问」时记下的键：允许按类，拒绝按这一个询问（applyAnswer 记的就是它，对话里那一行按它撤销）
+  const rule = r.always ? (r.allow ? req.rule : req.ask) : undefined
   return {
     grant: {
       via: 'user',
-      label: always ? requestRuleText(req) : '',
+      label: rule && r.allow ? requestRuleText(req) : '',
       title: req.title,
-      ...(always ? { rule: req.rule, always: true } : {}),
+      ...(rule ? { rule, always: true } : {}),
       ...(r.allow ? {} : { denied: true }),
     },
   }
@@ -92,6 +103,10 @@ export function applyAnswer(
   if (!task.requests.length) resumeRun(task)
   // 「一直允许这类」：记下规则，这个对话里之后的同类请求自动允许（server/exec/ask-request.ts）
   if (r.allow && r.always && req.rule) addGrant(task, req.rule)
+  // 勾着「本对话不再询问」拒绝：只记这一个询问，之后一样的直接按拒绝处理（server/grants/denied.ts）
+  if (!r.allow && r.always && req.ask) addGrant(task, req.ask, { denied: true, label: req.title.slice(0, LABEL_MAX) })
+  // 同一个询问排着两张卡，拒绝并记住了一张、又允许了另一张：以后点的为准
+  if (r.allow && req.ask && deniedAsk(task, req.ask)) removeGrant(task, req.ask)
   task.messages.push({
     id: o.newId(),
     role: 'system',

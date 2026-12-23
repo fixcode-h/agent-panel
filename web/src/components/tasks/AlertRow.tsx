@@ -1,12 +1,14 @@
 import { useState } from 'react'
-import { ChevronRight, CircleAlert, CircleCheck, TriangleAlert } from 'lucide-react'
+import { ChevronRight, CircleAlert, CircleCheck, Download, TriangleAlert } from 'lucide-react'
 import type { Alert } from '@shared/schema'
-import { alertInfo, BLOCKED_LEAD } from '@shared/alerts'
+import { alertInfo, BLOCKED_LEAD, isPanelFault } from '@shared/alerts'
 import { t } from '@shared/i18n'
 import { cn } from '@/lib/utils'
 import { AiFixButton } from '@/components/ui/ai-fix'
+import { Button } from '@/components/ui/button'
 import type { AnalysisScope } from '@shared/analysis-home'
 import { CopyButton } from '@/components/chat/ChatMessage'
+import { taskExportActions } from './task-view-actions'
 
 /**
  * 对话里的报错和警告：和工具行一样是一行，带底色一眼认得出（警告黄、错误红、已恢复灰）。
@@ -38,6 +40,11 @@ export function AlertRow({
   // 「它说的卡点」就是那一行写的话，不再当原始信息重复一遍（shared/alerts.ts）
   const detail = alert.detail.startsWith(BLOCKED_LEAD) ? '' : alert.detail.trim()
   const body = text.trim()
+  // 可能是面板的问题：开发者要看这个对话才查得出来，导出直接放在这一行上，不用去标题栏的菜单里找。导入来的只能看，不给
+  const exportId =
+    !done && alert.kind === 'panel' && isPanelFault(alert.detail) && home?.kind === 'task' && !home.task.imported
+      ? home.task.id
+      : ''
   const report = [body, detail && detail !== body ? `${t('原始信息：')}\n${detail}` : ''].filter(Boolean).join('\n\n')
   return (
     <div
@@ -48,30 +55,44 @@ export function AlertRow({
         className,
       )}
     >
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        title={open ? t('收起') : t('点开看原因和怎么办')}
-        className="group flex w-full min-w-0 cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left"
-      >
-        <Icon className={cn('h-3.5 w-3.5 shrink-0', done ? 'text-subtle' : error ? 'text-danger' : 'text-warning')} />
-        <span className={cn('shrink-0 font-medium', done ? 'text-muted' : error ? 'text-danger' : 'text-warning')}>
-          {info.title}
-        </span>
-        <span className={cn('min-w-0 flex-1 truncate', done ? 'text-subtle' : 'text-fg/80')}>
-          {body.split('\n')[0]}
-        </span>
-        {done && (
-          <span className="shrink-0 rounded-sm bg-sel px-1.5 py-px text-caption text-subtle">{t('已恢复')}</span>
-        )}
-        <ChevronRight
-          className={cn(
-            'h-3.5 w-3.5 shrink-0 text-subtle transition',
-            open ? 'rotate-90' : 'opacity-60 group-hover:opacity-100',
+      <div className="flex min-w-0 items-center">
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          title={open ? t('收起') : t('点开看原因和怎么办')}
+          className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left"
+        >
+          <Icon className={cn('h-3.5 w-3.5 shrink-0', done ? 'text-subtle' : error ? 'text-danger' : 'text-warning')} />
+          <span className={cn('shrink-0 font-medium', done ? 'text-muted' : error ? 'text-danger' : 'text-warning')}>
+            {info.title}
+          </span>
+          <span className={cn('min-w-0 flex-1 truncate', done ? 'text-subtle' : 'text-fg/80')}>
+            {body.split('\n')[0]}
+          </span>
+          {done && (
+            <span className="shrink-0 rounded-sm bg-sel px-1.5 py-px text-caption text-subtle">{t('已恢复')}</span>
           )}
-        />
-      </button>
+          <ChevronRight
+            className={cn(
+              'h-3.5 w-3.5 shrink-0 text-subtle transition',
+              open ? 'rotate-90' : 'opacity-60 group-hover:opacity-100',
+            )}
+          />
+        </button>
+        {exportId && (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="mr-1.5 h-6 shrink-0 px-2 text-xs"
+            title={t('连同它分出的子对话一起导出，导入后父子结构能还原')}
+            onClick={() => void taskExportActions({ id: exportId }).exportIt()}
+          >
+            <Download className="h-3.5 w-3.5" />
+            {t('导出对话')}
+          </Button>
+        )}
+      </div>
       {open && (
         <div className="flex flex-col gap-2 border-t border-line/60 px-3 py-2.5 leading-relaxed">
           {body.includes('\n') && <p className="whitespace-pre-wrap text-fg/85 [overflow-wrap:anywhere]">{body}</p>}

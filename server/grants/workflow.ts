@@ -10,7 +10,7 @@ import type { WorkflowGrantInfo } from '../../shared/host/workflow-grant.ts'
 import { t } from '../../shared/i18n.ts'
 import { clip } from '../../shared/text.ts'
 import type { RequestCtx } from '../exec/panel-requests.ts'
-import { grantGate } from './gate.ts'
+import { deniedSaid, grantGate } from './gate.ts'
 
 /** 这一轮用户的原话点名了这个工作流（看用户打的字，不看模型转述） */
 export function userNamed(prompt: string, info: Pick<WorkflowGrantInfo, 'workflowId' | 'workflow'>) {
@@ -48,6 +48,6 @@ export async function workflowGrant(
   if (r.gone) return { ok: false, info: '请求作废了（对话被停止，或这次调用断开了）：工作流没有启动。' }
   return {
     ok: false,
-    info: `用户没有同意启动工作流${r.message ? `，说：${r.message}` : ''}。不要换个工作流或换个说法再起；按用户说的做，拿不准就问用户。`,
+    info: `用户没有同意启动工作流${deniedSaid(r)}。不要换个工作流或换个说法再起；按用户说的做，拿不准就问用户。`,
   }
 }

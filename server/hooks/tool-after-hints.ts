@@ -2,13 +2,17 @@
  * 工具后的几条内置提醒（只补一句说明，不拦）：
  * - 原地打转（loop-hint）：同一条命令连续失败到设置的次数；
  * - 参数传错（arg-table-hint，A2）：MCP 工具报参数错时，把这个工具真实的参数表补给模型；
- *   JetBrains IDE 报「定不了项目」时，按工作目录挑出该传的 projectPath（ideProjectHint，同一个开关）。
+ *   JetBrains IDE 报「定不了项目」时，按工作目录挑出该传的 projectPath（ideProjectHint，同一个开关）；
+ * - 搜索把报错扔掉了（hideErrorsHint，跟「搜索规范」一个开关）：只差 2>/dev/null 的搜索放行，跑完提醒一句；
+ * - 面板自己的工具连着失败（panelFaultHint）：不是设置里的钩子，由事件流调（server/exec/panel-fault.ts）——Codex 的工具后钩子
+ *   报不出失败，连不上、被 CLI 拒掉的调用连钩子都不触发，只有事件流两家都看得到。
  *
  * 从 dispatch.ts 的 hookOptions 挪出来：那个函数已经很长，新提醒写成独立函数、入参写清楚要什么（docs/lessons/structure.md）。
  * 只看工具调用的事实（工具名、参数、输出、是不是失败），不看模型回复的文字（ADR 0041、0049）。
  */
 import type { HookFacts } from '../../shared/hooks/index.ts'
-import { argErrorIn } from '../../shared/tool-failures.ts'
+import type { ToolUse } from '../../shared/schema.ts'
+import { argErrorIn, ownToolOf, panelFault } from '../../shared/tool-failures.ts'
 import {
   paramTableText,
   resolveMcpTool,
@@ -16,15 +20,20 @@ import {
   type ParamBrief,
 } from '../../shared/mcp-catalog/tool-params.ts'
 import { openProjectsIn, pickIdeProject, samePath } from '../../shared/mcp-catalog/ide-project.ts'
-import { taskMap } from '../runtime/task-state.ts'
+import { taskMap, taskSet } from '../runtime/task-state.ts'
 import { forgetIdeProject, rememberIdeProject } from '../mcp-catalog/ide-project.ts'
 
 /** 原地打转提醒：每个对话里每条命令连续失败了几次（成功一次就清零） */
 const fails = taskMap<Map<string, number>>('hooks.tool-after-hints 命令连续失败') // 运行时（task-state 登记，对话删掉时跟着清）：「说过一次」的记录，重启后最多再提醒一次
+/** 面板工具连着失败：每个对话里每个工具（服务/工具）、每个服务各连着几次，成功一次就清零 */
+const faults = taskMap<Map<string, FaultRun>>('hooks.tool-after-hints 面板工具连续失败') // 运行时（task-state 登记，对话删掉时跟着清）：重启后从头数，面板的毛病重启后也可能已经好了
 /** 参数传错提醒：每个对话里推过参数表的工具（服务/工具），同一个工具一个对话只推一次 */
 const argHinted = taskMap<Set<string>>('hooks.tool-after-hints 参数表推过') // 运行时（task-state 登记，对话删掉时跟着清）：「说过一次」的记录，重启后最多再提醒一次
 /** 定不了项目提醒：每个对话里说过的话，一样的不说第二遍 */
 const projHinted = taskMap<Set<string>>('hooks.tool-after-hints 项目路径说过') // 运行时（task-state 登记，对话删掉时跟着清）：「说过一次」的记录，重启后最多再提醒一次
+
+/** 搜索吞报错提醒：说过的对话，一个对话只说一次 */
+const hideErrorsHinted = taskSet('hooks.tool-after-hints 搜索吞报错提醒过') // 运行时（task-state 登记，对话删掉时跟着清）：「说过一次」的记录，重启后最多再提醒一次
 
 /** 原地打转：同一条 shell 命令连续失败到 times 次时补一句；CLI 报不出失败（failed 为 undefined）的不算 */
 export function loopHint(taskId: string, facts: HookFacts, times: number): string {
@@ -44,6 +53,89 @@ export function loopHint(taskId: string, facts: HookFacts, times: number): strin
   mine.set(key, n)
   if (n !== Math.max(1, times)) return ''
   return `【面板】这条命令已经连续失败 ${n} 次了：${key.slice(0, 120)}。先停下来想清楚原因，换个思路（看报错原文、查配置、缩小范围）；确实卡住了就说明卡在哪、需要什么。`
+}
+
+/** 面板工具连着失败到这个次数，就按「可能是面板的问题」处理 */
+export const PANEL_FAULT_TIMES = 3
+
+interface FaultRun {
+  n: number
+  /** 这几次失败的是哪几个工具（按服务数的会有几个） */
+  tools: Set<string>
+}
+
+export interface PanelFaultHint {
+  server: string
+  tools: string[]
+  n: number
+  /** 最后一次的报错原文 */
+  error: string
+  /** 告诉 Agent 的话 */
+  tip: string
+}
+
+/**
+ * 面板自己的工具（含插件带的）连着失败：同一个工具第 3 次时返回一次提示，成功一次就清零。
+ * 坏在整个服务上的（连不上、没回应、整批被 CLI 拒掉，见 shared/tool-failures.ts 的 panelFault）另外按服务数：
+ * 2026-12-18 那次 5 个不同的工具各被拒一次，只按工具数永远到不了 3 次。
+ * 业务上的失败（参数写错、按规则退回）不加也不清：它说明不了工具好没好。
+ * refused 问的是用户自己有没有拒绝过这个工具：Codex 里用户点拒绝和 CLI 自己拒掉，回来的是同一句话
+ */
+export function panelFaultHint(
+  taskId: string,
+  tool: ToolUse,
+  refused: (own: { server: string; tool: string }) => boolean,
+): PanelFaultHint | undefined {
+  const own = ownToolOf(tool)
+  if (!own) return undefined
+  const mine = faults.get(taskId) ?? new Map<string, FaultRun>()
+  const key = `${own.server}/${own.tool}`
+  if (!tool.failed) {
+    mine.delete(key)
+    mine.delete(own.server)
+    return undefined
+  }
+  const fault = panelFault(tool)
+  if (!fault || refused(own)) return undefined
+  faults.set(taskId, mine)
+  const bump = (k: string) => {
+    const run = mine.get(k) ?? { n: 0, tools: new Set<string>() }
+    mine.set(k, run)
+    run.n++
+    run.tools.add(own.tool)
+    return run
+  }
+  const byTool = bump(key)
+  const byServer = fault.scope === 'server' ? bump(own.server) : undefined
+  // 服务的那条已经说过了（超过 3 次），里面单个工具再到 3 次就不重复说
+  const hit =
+    byServer?.n === PANEL_FAULT_TIMES
+      ? byServer
+      : byTool.n === PANEL_FAULT_TIMES && !(byServer && byServer.n > PANEL_FAULT_TIMES)
+        ? byTool
+        : undefined
+  if (!hit) return undefined
+  const tools = [...hit.tools]
+  const error = (tool.output ?? '').trim()
+  return {
+    server: own.server,
+    tools,
+    n: hit.n,
+    error,
+    tip:
+      `【面板】面板工具 ${tools.map((x) => `\`${x}\``).join('、')} 连着 ${hit.n} 次没调成，最后一次的报错：${error.split('\n')[0].slice(0, 200)}\n` +
+      '多半是面板自己的问题，不是你的参数写错：不要再重试，也不要换着参数试。换个不用它的办法接着做；非它不可就停下来，把想做什么、报错是什么告诉用户，问他怎么办。对话里已经给用户留了提示和导出对话的入口。',
+  }
+}
+
+/**
+ * 搜索只差 2>/dev/null（2>$null）一处不合规范（用户 2026-12-23）：以前整条退回，多一次请求只为去掉它；现在照跑，结果后面提醒一句。
+ * hid 由守卫按同一份规范判断（guards.ts 的 searchHidErrors）。一个对话只说一次：说过还带着也不再退回，多说只是噪音
+ */
+export function hideErrorsHint(taskId: string, hid: () => boolean): string {
+  if (hideErrorsHinted.has(taskId) || !hid()) return ''
+  hideErrorsHinted.add(taskId)
+  return '【面板】这次搜索带着 `2>/dev/null`（`2>$null`），照跑了，但报错被扔掉了：路径写错、没有权限时看起来都像没搜到。这次要是没有结果，去掉它再跑一次才能说没有；之后的搜索不要再加。'
 }
 
 /** 参数传错提醒要的外部数据：缓存里问过的服务，和某个工具的参数表（都从 mcp-catalog/external-titles.ts 来） */

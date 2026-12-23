@@ -1,5 +1,6 @@
 /**
- * 对话里记下的授权（task.grants）：授权卡上勾了「本对话不再询问」的规则、推送授权的回答、开子对话时从父对话带来的规则。
+ * 对话里记下的授权（task.grants）：授权卡上勾了「本对话不再询问」的回答（允许按类记，拒绝只记那一个询问，见 ask-key.ts）、
+ * 推送授权的回答、开子对话时从父对话带来的规则。
  * 读写只走这里（重构设计 2026-12-18 第 4.1 节）：以前是 task.allowRules（字符串数组）、task.remotePush、task.remotePushAt
  * 三个字段各存各的，五处代码各自 includes 再展开；规则没有时间，撤回消息时撤不掉（推送有时间、单独处理）。
  * 现在每条都带时间和来源：撤回、分叉、子对话继承、撤销都是对这一张表的操作
@@ -27,6 +28,12 @@ export const grantRules = (task: GrantTask): string[] => list(task).flatMap((g) 
 
 /** 记下的那一条（放行的或拒绝的） */
 export const grantOf = (task: GrantTask, rule: string): GrantRule | undefined => list(task).find((g) => g.rule === rule)
+
+/** 这一个询问（ask-key.ts 的键）用户拒绝过并选了不再询问：返回记下的那条 */
+export function deniedAsk(task: GrantTask, ask: string | undefined): GrantRule | undefined {
+  const g = ask ? grantOf(task, ask) : undefined
+  return g?.denied ? g : undefined
+}
 
 /**
  * 目录规则（`file:src/`）里的目录：反斜杠换成 /，消掉 `.` 和 `..`（`src/../../x/` 不能混进 `src/`）；
@@ -59,7 +66,7 @@ export function grantAllowed(task: GrantTask, rule: string | undefined): boolean
 export function addGrant(
   task: Pick<Task, 'grants'>,
   rule: string,
-  o: { from?: GrantRule['from']; denied?: boolean; at?: string } = {},
+  o: { from?: GrantRule['from']; denied?: boolean; label?: string; at?: string } = {},
 ) {
   const at = o.at ?? new Date().toISOString()
   const parts = ruleParts(rule)
@@ -74,6 +81,7 @@ export function addGrant(
         at,
         ...(o.from ? { from: o.from } : {}),
         ...(o.denied ? { denied: true } : {}),
+        ...(o.label ? { label: o.label } : {}),
       })),
     ],
   }

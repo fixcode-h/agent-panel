@@ -132,7 +132,7 @@ const DEFS: Omit<BuiltinHook, 'defaultOn'>[] = [
     name: () => t('搜索规范'),
     description: () =>
       t(
-        '不按面板搜索规范写的搜索命令直接退回、不执行，并告诉 Agent 按规范该怎么写：只用 rg（grep 搜文件、find、Get-ChildItem -Recurse、Select-String、findstr 这类不认面板的排除配置）；起点不是盘符根、用户目录或项目上层；从项目根搜要带文件类型；不加 -r、--no-ignore、2>/dev/null；不在磁盘上翻找程序。规范正文在每个对话开始时跟角色设定一起交给 Agent；用户要求用别的写法时 Agent 会弹卡请用户放行一次',
+        '不按面板搜索规范写的搜索命令直接退回、不执行，并告诉 Agent 按规范该怎么写：只用 rg（grep 搜文件、find、Get-ChildItem -Recurse、Select-String、findstr 这类不认面板的排除配置）；起点不是盘符根、用户目录或项目上层；从项目根搜要带文件类型；不加 -r、--no-ignore、2>/dev/null（只差 2>/dev/null 一处的照跑，事后提醒一句）；不在磁盘上翻找程序。规范正文在每个对话开始时跟角色设定一起交给 Agent；用户要求用别的写法时 Agent 会弹卡请用户放行一次',
       ),
     tier: 'minimal',
   },

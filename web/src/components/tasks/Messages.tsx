@@ -41,7 +41,6 @@ import { useNow } from '@/lib/useNow'
 import { t } from '@shared/i18n'
 import { useOwnedRuns } from '@/lib/owned-runs'
 import { liveRuns, OwnedRunCards } from './OwnedRunCards'
-import { grantRules } from '@shared/grants/store'
 
 /** 最后一个满足条件的下标（目标库没有 findLastIndex） */
 export function lastIndex<T>(list: T[], ok: (x: T) => boolean) {
@@ -405,11 +404,11 @@ const MessageBody = memo(
     jobsSig(a.task) === jobsSig(b.task) &&
     // 开始写工具调用时思考要收起（见 Thinking 的 live）
     drafting(a.task) === drafting(b.task) &&
-    // 撤销放行规则后卡片上的「撤销这条规则」要收掉（ui/grant-badge.tsx）
+    // 撤销放行规则、记住的拒绝后，卡片上的撤销按钮要收掉（ui/grant-badge.tsx）
     rulesSig(a.task) === rulesSig(b.task),
 )
 
-const rulesSig = (task?: ToolTask) => (task ? grantRules(task) : []).join('\n')
+const rulesSig = (task?: ToolTask) => (task?.grants?.rules ?? []).map((g) => g.rule).join('\n')
 
 /** 模型正在写工具调用的入参（对话不在跑时这条消息本来就不是 live，留下的旧记号不影响） */
 const drafting = (task?: ToolTask) => !!task?.drafting

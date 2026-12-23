@@ -16,6 +16,7 @@ import type { ActionCaller } from './app-actions/registry.ts'
 import { log } from './log.ts'
 import { withPanelGuides } from './mcp-catalog/guides.ts'
 import { noteMounted } from './mcp-catalog/last-run.ts'
+import { PANEL_FAULT_LEAD } from '../shared/tool-failures.ts'
 import { PANEL_SUMMARY } from '../shared/mcp-catalog/panel-guides.ts'
 import { answerHook, type BridgeHook } from './hooks/bridge.ts'
 import { proxiedTools, type ProxySession } from './mcp-proxy/session.ts'
@@ -297,7 +298,7 @@ async function handle(s: NonNullable<ReturnType<typeof sessions.get>>, msg: any,
         } catch (e) {
           log.error('mcp', '面板工具出错', { tool: n, error: (e as Error).message })
           return {
-            content: [{ type: 'text', text: `面板出错，这一步没有做成：${(e as Error).message}` }],
+            content: [{ type: 'text', text: `${PANEL_FAULT_LEAD}${(e as Error).message}` }],
             isError: true,
           }
         }

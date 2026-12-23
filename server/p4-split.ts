@@ -109,6 +109,18 @@ export interface P4SplitOptions {
   skipUnder?: string
 }
 
+/**
+ * 挪完回读这个 changelist，返回其实没进去的文件。p4 reopen 对挪不动的文件只打一行警告、退出码还是 0
+ * （和 cherry-pick 那次一样，见 vcs/p4-open-checked.ts），只看退出码会报「分好了」而 changelist 里少文件。
+ * 回读本身失败时返回 undefined：不知道进没进，不能当成都进了
+ */
+async function notMoved(run: P4Run, change: string, files: string[]): Promise<string[] | undefined> {
+  const r = await run(['-ztag', 'opened', '-c', change])
+  if (!r.ok) return undefined
+  const now = new Set(parseZtag(r.out).map((x) => x.depotFile))
+  return files.filter((f) => !now.has(f))
+}
+
 /** 按本地路径挑出 skipUnder 下面的文件；p4 where 失败时一个也不挑（不能因为查不到就把正常文件漏分） */
 async function filesUnder(run: P4Run, depotFiles: string[], dir: string) {
   const r = await run(['-ztag', 'where', ...depotFiles])
@@ -209,6 +221,25 @@ export async function splitChangelists(
           '没分完的文件还留在原处。',
         ].join('\n'),
       }
+    const all = groups.get(b)!
+    const left = await notMoved(run, num, all)
+    if (!left || left.length) {
+      // 一个都没进去：刚建的空 changelist 顺手删掉，不留给用户收拾
+      const empty = left?.length === all.length && (await run(['change', '-d', num])).ok
+      return {
+        ok: false,
+        info: [
+          ...done,
+          left
+            ? `[${b}] 有 ${left.length} 个文件没挪进 ${num}${moved.err ? `（p4：${moved.err}）` : ''}：${left.join('、')}`
+            : `[${b}] 挪进 ${num}「${desc}」后没能核对：p4 opened 读不出来，用 p4 opened -c ${num} 看一眼实际有哪些文件。`,
+          empty ? `空的 ${num} 已经删掉。` : '',
+          '没分完的文件还留在原处；看清原因再调用，不要当成已经分好。',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      }
+    }
     // 回读描述：服务器字符集不对时中文会变成 ?，提醒 Agent 去改，不悄悄当成功
     const back = await run(['-ztag', 'describe', '-s', num])
     const got = parseZtag(back.out)[0]?.desc?.trim() ?? ''

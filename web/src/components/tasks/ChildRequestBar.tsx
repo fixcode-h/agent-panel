@@ -4,7 +4,7 @@ import { t } from '@shared/i18n'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { stageConfirm, type ChildSummary } from './child-line'
-import { GrantActions, type GrantChoice } from './GrantActions'
+import { GrantActions, grantReply, type GrantChoice } from './GrantActions'
 
 /** 一次最多列几行：再多就在最后一行写「还有 N 个」，点开子对话列表看全部 */
 const MAX_ROWS = 3
@@ -56,7 +56,8 @@ export function ChildRequestBar({
     if (!c.request || !onAnswer || busy) return
     setBusy(`${c.request.id}:${pick}`)
     try {
-      await onAnswer(c.id, c.request.id, pick !== 'deny', pick === 'always')
+      const r = grantReply(pick)
+      await onAnswer(c.id, c.request.id, r.allow, r.always)
     } finally {
       setBusy('')
     }

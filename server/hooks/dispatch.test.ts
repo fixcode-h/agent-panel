@@ -126,6 +126,34 @@ test('关掉内置钩子就不装；临时文件守卫默认关，打开后拦�
   await setBuiltin('temp-file-guard', false, false)
 })
 
+test('搜索只差 2>/dev/null：放行，结果后面提醒一句，一个对话只说一次；关掉搜索规范就不说', async () => {
+  resetHooksCache()
+  // 数据目录就是这个测试的项目目录，在里面搜会按「面板数据目录」退回：换一个项目目录
+  const cwd = mkdtempSync(path.join(tmpdir(), 'agent-panel-hid-'))
+  const at2 = (id: string) => ({
+    ...ctx({ task: task({ id }) }),
+    cwd,
+    project: { ...(project as object), path: cwd } as never,
+  })
+  const o = await hookOptions(at2('hid1'))
+  assert.ok(o.hookEvents?.includes('tool.after'))
+  assert.ok(o.hookTools?.['tool.after']?.includes('shell'))
+  const run = (command: string, result?: { output: string; failed: boolean }) => ({
+    tool: { kind: 'shell' as const, name: 'Bash', input: { command }, path: '', paths: [], ...(result && { result }) },
+  })
+  const cmd = 'rg -n foo src 2>/dev/null'
+  const first = await o.onHook!('tool.before', run(cmd))
+  assert.ok(!first.deny, first.reason)
+  assert.ok(!(await o.onHook!('tool.after', run('rg -n foo src', { output: '', failed: false }))).context)
+  assert.match((await o.onHook!('tool.after', run(cmd, { output: '', failed: false }))).context ?? '', /报错被扔掉了/)
+  assert.ok(!(await o.onHook!('tool.after', run(cmd, { output: '', failed: false }))).context, '只提醒一次')
+  assert.equal((await o.onHook!('tool.before', run('grep -rn foo src 2>/dev/null'))).deny, true, '还差别的照旧退回')
+  await setBuiltin('search-spec-guard', false, true)
+  const off = await hookOptions(at2('hid2'))
+  assert.ok(!(await off.onHook!('tool.after', run(cmd, { output: '', failed: false }))).context)
+  await setBuiltin('search-spec-guard', true, true)
+})
+
 test('压缩之后补回计划：只在 compact 时补，内容带当前计划', async () => {
   resetHooksCache()
   const tk = task({
@@ -320,6 +348,8 @@ test('计划没跟上提醒：默认开、只给有执行计划的对话，动�
   await setBuiltin('push-lessons', false, true)
   // 按情境推技能有工具后的条件（测试命令失败后推 systematic-debugging），也先关掉
   await setBuiltin('skill-push', false, true)
+  // 搜索规范也有工具后的提醒（只差 2>/dev/null 的放行后说一句）
+  await setBuiltin('search-spec-guard', false, true)
   const none = await hookOptions(ctx({ task: tk }))
   assert.ok(!none.hookEvents?.includes('tool.after'), '没有执行计划（子任务、Chat 页）不装')
   await setBuiltinParam('plan-pace', 'calls', 2, false)
@@ -335,6 +365,7 @@ test('计划没跟上提醒：默认开、只给有执行计划的对话，动�
   await setBuiltin('arg-table-hint', true, true)
   await setBuiltin('push-lessons', true, true)
   await setBuiltin('skill-push', true, true)
+  await setBuiltin('search-spec-guard', true, true)
 })
 
 test('大输出提醒：默认开，一次结果超过字数补一句，每次调用最多两次', async () => {

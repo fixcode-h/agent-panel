@@ -1,7 +1,7 @@
 import type { TaskMessage } from '../schema.ts'
 
 /**
- * 对话里的放行记录怎么显示（用户 2026-11-26 选的方案 A，B 兜底）：
+ * 对话里的放行记录（按之前的拒绝处理的也一样）怎么显示（用户 2026-11-26 选的方案 A，B 兜底）：
  * - 已经挂到工具卡片上的（某个 ToolUse.grant.note 指向它）：不再单独显示，看卡片上的小标；
  * - 没挂上的（CLI 没报出工具行、旧版本记的）：同一来源、同一规则、中间只隔着 Agent 回复的连续几条合成一行，放在第一条的位置。
  * 用户自己点的允许 / 拒绝（via user）不合并、不藏，画成「你允许了」那一行。只看结构化字段 grant，不解析文案
@@ -20,6 +20,7 @@ const memo = new WeakMap<readonly TaskMessage[], GrantNotes>() // 模块状态�
 const auto = (m: TaskMessage) => m.role === 'system' && !!m.grant && m.grant.via !== 'user'
 const sameKind = (a: TaskMessage, b: TaskMessage) =>
   a.grant!.via === b.grant!.via &&
+  !a.grant!.denied === !b.grant!.denied &&
   (a.grant!.rule ?? a.grant!.label) === (b.grant!.rule ?? b.grant!.label) &&
   a.step === b.step
 

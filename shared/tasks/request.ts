@@ -45,6 +45,11 @@ export const TaskRequest = z.object({
   diff: z.string().optional(),
   /** 「一直允许这类」的规则键（shared/allow-rules.ts）；没有就不能一直允许 */
   rule: z.string().optional(),
+  /**
+   * 「同一个询问」的键（shared/grants/ask-key.ts）：勾着「本对话不再询问」点拒绝时按它记，之后一样的询问直接按拒绝处理。
+   * 有 rule（卡上有勾选框）的才带；旧数据没有，拒绝就只管这一次
+   */
+  ask: z.string().optional(),
   /** 规则给人看的说法：插件确认的规则（plugin:<键>）键是插件起的，按钮和记录用插件给的这句（插件接口 17） */
   ruleLabel: z.string().optional(),
   /** 「允许 / 拒绝」卡片换成这件事自己的说法（例如验收到上限：「按现状通过」「再改一轮」）；不写用默认的 */

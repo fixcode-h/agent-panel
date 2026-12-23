@@ -121,6 +121,16 @@ export const EN_ALERTS: Record<string, string> = {
   '看原始信息里 git 的报错（常见是目录被占用、有未提交的改动），处理后再继续。':
     "Check git's error in the raw details (often a directory in use or uncommitted changes), fix it, then continue.",
   面板出错: 'Panel error',
+  可能是面板的问题: 'May be a panel problem',
+  导出对话: 'Export conversation',
+  '面板自己的工具（或插件带的工具）连着几次没调成：抛了异常、连不上、一直没回应，或者整批被 Agent 的程序拒掉。参数写错、按规则退回、编译和测试没过不算在里面。':
+    "The panel's own tool (or one from a plugin) failed several times in a row: it threw an error, couldn't be reached, never answered, or the agent program rejected the calls outright. Wrong arguments, calls sent back by a rule, and failed builds or tests are not counted.",
+  '点「导出对话」把文件发给开发者，里面有这几次调用的参数、报错和日志。着急用的话重启面板再试；只是插件的工具坏了，到设置 →「插件」看它的状态。':
+    "Click Export conversation and send the file to the developers; it contains the arguments, errors, and logs of these calls. If you're in a hurry, restart the panel and try again. If only a plugin tool is broken, check its status in Settings → Plugins.",
+  '「{names}」连着 {n} 次没调成，已让 Agent 别再重试、换个办法或来问你':
+    '{names} failed {n} times in a row. The agent was told to stop retrying and find another way or ask you',
+  '「{names}」连着 {n} 次没调成；没能提醒到 Agent，它还在重试的话直接告诉它换个办法':
+    "{names} failed {n} times in a row. The agent couldn't be reached; if it keeps retrying, tell it to find another way",
   对话是旧格式: 'Conversation in an old format',
   '这个对话是很早的版本存的（多半是以前导入的旧备份），那种格式这个版本已经读不了，所以看不到 Agent 的回复。全文没有丢，就是下面原始信息里的那个文件。':
     'This conversation was saved by a very old version (most likely it came from an old backup) in a format this version can no longer read, so the agent replies are missing. Nothing is lost: the full text is in the file shown under the raw details below.',

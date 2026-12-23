@@ -44,6 +44,7 @@ import {
   bugDeny,
   designDeny,
   longDeny,
+  searchHidErrors,
   searchSpecDeny,
   pushDeny,
   secretDeny,
@@ -62,7 +63,7 @@ import { checkConfigDeny, readBeforeEditDeny } from './guards-edit.ts'
 import { sharedDocDeleteDeny } from './guards-docs.ts'
 import { projectDocRoot } from '../docs/root.ts'
 import { taskMap } from '../runtime/task-state.ts'
-import { argHint, ideProjectHint, loopHint, type ArgHintDeps } from './tool-after-hints.ts'
+import { argHint, hideErrorsHint, ideProjectHint, loopHint, type ArgHintDeps } from './tool-after-hints.ts'
 import { externalToolsOf, knownExternalServers } from '../mcp-catalog/external-titles.ts'
 import { gateDeny, targetOf } from './overrides.ts'
 import { freeWhy, KEEP_GOING, stopFree } from './keep-going.ts'
@@ -393,7 +394,9 @@ export async function hookOptions(c: HookCallCtx): Promise<{
   const bigOut = on('big-output-hint') && builtinNumber(data, 'big-output-hint', 'chars') > 0
   // 情境规则里有工具后触发的（报了某类错）才装工具后
   const situAfter = !!situ?.after.length
-  if (know || p4 || situAfter || on('loop-hint') || on('arg-table-hint') || pace || bigOut || mine('tool.after').length)
+  // 工具后看命令的：原地打转、搜索只差 2>/dev/null 时放行后的提醒
+  const shellAfter = on('loop-hint') || on('search-spec-guard')
+  if (know || p4 || situAfter || shellAfter || on('arg-table-hint') || pace || bigOut || mine('tool.after').length)
     events.push('tool.after')
   if ((on('restore-plan') && !c.call.orch.helper) || on('skill-push') || know || mine('context.restored').length)
     events.push('context.restored')
@@ -418,7 +421,7 @@ export async function hookOptions(c: HookCallCtx): Promise<{
       ...(know ? (['edit', 'shell', 'read'] as const) : []),
       ...(situ?.after ?? []),
       ...(bigOut ? (['shell', 'read'] as const) : []),
-      ...(on('loop-hint') ? (['shell'] as const) : []),
+      ...(shellAfter ? (['shell'] as const) : []),
       // 参数传错提醒看别家 MCP 工具：它们不在 CLI 的工具类别里，只能按任意工具算
       ...(on('arg-table-hint') ? (['any'] as const) : []),
       ...(pace || p4 ? (['edit', 'shell'] as const) : []),
@@ -653,7 +656,12 @@ export async function hookOptions(c: HookCallCtx): Promise<{
           })
         : ''
       if (proj) noteBuiltin('arg-table-hint', event, 'context', proj)
-      ctx.push(...[loop, arg, proj].filter(Boolean))
+      // 搜索只差 2>/dev/null 的刚放行过：提醒一句（守卫放行和这里按同一份规范判断）
+      const hid = on('search-spec-guard')
+        ? hideErrorsHint(c.task.id, () => searchHidErrors(guard('search-spec-guard'), facts))
+        : ''
+      if (hid) noteBuiltin('search-spec-guard', event, 'context', hid)
+      ctx.push(...[loop, arg, proj, hid].filter(Boolean))
       // 大输出提醒：每次调用最多两次，提醒多了就成了噪音
       const big =
         bigOut && bigHints < 2

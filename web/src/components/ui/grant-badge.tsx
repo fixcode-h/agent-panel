@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronRight, ShieldCheck, ShieldX, Undo2 } from 'lucide-react'
 import { toast } from '@/lib/toast'
-import { GRANT_SOURCES } from '@shared/grants/sources'
+import { grantSource } from '@shared/grants/sources'
 import { t } from '@shared/i18n'
 import type { Task, TaskMessage, ToolGrant } from '@shared/schema'
 import { tasksContract } from '@shared/api-contract/tasks'
@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
  * - GrantSection：点开工具卡片时最上面一段，按哪条规则、规则怎么来的、完整命令、撤销；
  * - GrantRunRow：挂不到卡片上的放行记录（CLI 没报工具行、旧版本记的），同一规则连续的合成一行，点开逐条看；
  * - DecisionLine：你自己在授权卡上点的允许 / 拒绝，和工具卡片对齐的一行。
+ * 按你之前「不再询问」的拒绝处理的（grant.denied）用同样几种显示，只是换成红色打叉、写「按你之前的拒绝处理」。
  * 来源的说法都在 shared/grants/sources.ts；设置 → 组件微调「放行小标」能关掉小标、只留图标、改合并行默认展开
  */
 
@@ -31,12 +32,18 @@ export function RuleChip({ children }: { children: React.ReactNode }) {
   )
 }
 
+/** 盾牌：放行的绿色打勾，按你之前的拒绝处理的红色打叉 */
+function GrantIcon({ denied, className }: { denied?: boolean; className?: string }) {
+  const Icon = denied ? ShieldX : ShieldCheck
+  return <Icon className={cn('shrink-0', denied ? 'text-danger' : 'text-success', className)} />
+}
+
 /** 工具卡片耗时旁的小标：「· 🛡 规则放行」 */
 export function GrantBadge({ grant, className }: { grant: ToolGrant; className?: string }) {
-  const src = GRANT_SOURCES[grant.via]
+  const src = grantSource(grant)
   return (
     <span
-      data-grant-badge=""
+      data-grant-badge={grant.denied ? 'denied' : ''}
       title={src.long(grant.label) + (grant.label && grant.via === 'rule' ? `（${grant.label}）` : '')}
       className={cn(
         'min-w-0 shrink items-center gap-1 text-caption text-subtle [display:var(--c-grantBadge-show)]',
@@ -46,7 +53,7 @@ export function GrantBadge({ grant, className }: { grant: ToolGrant; className?:
       <span aria-hidden className="text-subtle/60">
         ·
       </span>
-      <ShieldCheck className="h-3 w-3 shrink-0 text-success" />
+      <GrantIcon denied={grant.denied} className="h-3 w-3" />
       <span className="min-w-0 truncate [display:var(--c-grantBadge-text)]">{src.badge()}</span>
     </span>
   )
@@ -62,15 +69,16 @@ function ruleOrigin(task: GrantTask, rule?: string) {
 function useRevoke(task: GrantTask, rule?: string) {
   const [busy, setBusy] = useState(false)
   const apply = useTaskApply()
-  // 记成拒绝的（推送授权拒绝过）也能撤：撤掉后下次需要时重新问
-  const can = !!task.id && !task.imported && !!rule && !!task.grants?.rules.some((g) => g.rule === rule)
+  // 记成拒绝的（推送授权拒绝过、勾着「本对话不再询问」拒绝过的询问）也能撤：撤掉后下次需要时重新问
+  const kept = rule ? task.grants?.rules.find((g) => g.rule === rule) : undefined
+  const can = !!task.id && !task.imported && !!kept
   const revoke = async () => {
     if (!task.id || !rule) return
     setBusy(true)
     try {
       const saved = await call(tasksContract.revokeRule, { params: { id: task.id }, body: { revokeRule: rule } })
       apply?.(saved)
-      toast.success(t('已撤销，之后这类调用会重新问你'))
+      toast.success(kept?.denied ? t('已撤销，下次会重新问你') : t('已撤销，之后这类调用会重新问你'))
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -103,21 +111,21 @@ export function RevokeButton({ task, rule, label }: { task: GrantTask; rule?: st
 export function GrantSection({ grant, task }: { grant: ToolGrant; task: GrantTask }) {
   const note = task.messages?.find((m) => m.id === grant.note)
   const g = note?.grant
-  const src = GRANT_SOURCES[grant.via]
+  const src = grantSource(grant)
   const origin = ruleOrigin(task, g?.rule)
   return (
     <div data-grant-section="" className="flex flex-col gap-1 px-3 py-2 font-sans text-caption">
       <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-subtle">
-        <ShieldCheck className="h-3 w-3 shrink-0 text-success" />
+        <GrantIcon denied={grant.denied} className="h-3 w-3" />
         <span>{src.long(grant.label)}</span>
         {grant.via === 'rule' && grant.label && <RuleChip>{grant.label}</RuleChip>}
         {origin && <span>{t('· {time} 你点的「本对话不再询问」', { time: fmtClock(origin.at) })}</span>}
         <span className="flex-1" />
-        {src.revocable && <RevokeButton task={task} rule={g?.rule} />}
+        {src.revocable && <RevokeButton task={task} rule={g?.rule} label={grant.denied ? t('重新问我') : undefined} />}
       </span>
       {g?.title && (
         <span className="flex min-w-0 items-start gap-2 pl-4.5 text-subtle">
-          <span className="shrink-0">{t('放行的是')}</span>
+          <span className="shrink-0">{grant.denied ? t('没有执行的是') : t('放行的是')}</span>
           <span className="min-w-0 font-mono text-muted [overflow-wrap:anywhere]">{g.title}</span>
         </span>
       )}
@@ -129,7 +137,7 @@ export function GrantSection({ grant, task }: { grant: ToolGrant; task: GrantTas
 export function GrantRunRow({ run, task, open: initial }: { run: TaskMessage[]; task: GrantTask; open?: boolean }) {
   const [open, setOpen] = useState(!!initial)
   const g = run[0].grant!
-  const src = GRANT_SOURCES[g.via]
+  const src = grantSource(g)
   const Chevron = open ? ChevronDown : ChevronRight
   return (
     <div data-grant-run="" className="min-w-0 rounded-(--c-row-radius) bg-(--c-row-bg)">
@@ -139,9 +147,15 @@ export function GrantRunRow({ run, task, open: initial }: { run: TaskMessage[]; 
         onClick={() => setOpen(!open)}
         className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-(--c-row-radius) py-1 pr-1 pl-2 text-left text-footnote text-muted transition-colors hover:bg-fg/[0.04]"
       >
-        <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-success" />
+        <GrantIcon denied={g.denied} className="h-3.5 w-3.5" />
         <span className="shrink-0 text-fg">
-          {run.length > 1 ? t('自动允许 {n} 次', { n: run.length }) : t('自动允许')}
+          {g.denied
+            ? run.length > 1
+              ? t('自动拒绝 {n} 次', { n: run.length })
+              : t('自动拒绝')
+            : run.length > 1
+              ? t('自动允许 {n} 次', { n: run.length })
+              : t('自动允许')}
         </span>
         {g.label && g.via !== 'mode' && <RuleChip>{g.label}</RuleChip>}
         <span className="min-w-0 truncate text-subtle">{src.long(g.label)}</span>
@@ -158,7 +172,7 @@ export function GrantRunRow({ run, task, open: initial }: { run: TaskMessage[]; 
           ))}
           {src.revocable && (
             <div className="flex items-center px-2 pt-1">
-              <RevokeButton task={task} rule={g.rule} />
+              <RevokeButton task={task} rule={g.rule} label={g.denied ? t('重新问我') : undefined} />
             </div>
           )}
         </div>
@@ -170,14 +184,13 @@ export function GrantRunRow({ run, task, open: initial }: { run: TaskMessage[]; 
 /** 你自己在授权卡上点的允许 / 拒绝：和工具卡片对齐的一行，选了「本对话不再询问」的后面标出规则、能撤销 */
 export function DecisionLine({ m, task }: { m: TaskMessage; task: GrantTask }) {
   const g = m.grant!
-  const Icon = g.denied ? ShieldX : ShieldCheck
   return (
     <div
       data-grant-decision=""
       title={m.text}
       className="flex min-h-7 min-w-0 items-center gap-2 py-1 pr-1 pl-2 text-footnote"
     >
-      <Icon className={cn('h-3.5 w-3.5 shrink-0', g.denied ? 'text-danger' : 'text-success')} />
+      <GrantIcon denied={g.denied} className="h-3.5 w-3.5" />
       <span className="shrink-0 text-fg">{g.denied ? t('你拒绝了') : t('你允许了')}</span>
       {/* 请求标题多是问句（「运行自建工具「x」？」）：记成结果时去掉问号 */}
       <span className="min-w-0 truncate text-muted">{g.title.replace(/[？?]\s*$/, '')}</span>

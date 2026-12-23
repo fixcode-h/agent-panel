@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { HookFacts } from '../../shared/hooks/index.ts'
-import { argHint, ideProjectHint, loopHint, type ArgHintDeps } from './tool-after-hints.ts'
+import type { ToolUse } from '../../shared/schema.ts'
+import { argHint, ideProjectHint, loopHint, panelFaultHint, type ArgHintDeps } from './tool-after-hints.ts'
 import { ideProjectOf } from '../mcp-catalog/ide-project.ts'
 
 const LUA_CODE = [
@@ -98,4 +99,69 @@ test('IDE 定不了项目：按工作目录挑出 projectPath 让 Agent 带上�
   // 别的报错、成功的结果不管
   assert.equal(await ideProjectHint('i5', call('mcp__idea__lua_code', '{"error":"indexing"}'), d), '')
   assert.equal(await ideProjectHint('i6', call('mcp__idea__lua_code', out, {}, false), d), '')
+})
+
+test('面板工具连着失败：同一个工具第 3 次给一次提示、第 4 次不重复，成功一次清零，业务失败不算也不清', () => {
+  const run = (id: string, tool: string, output: string, failed = true, refused = false) =>
+    panelFaultHint(
+      id,
+      {
+        kind: 'other',
+        name: 'MCP',
+        label: `panel · ${tool}`,
+        detail: '',
+        output,
+        ...(failed && { failed }),
+      } as ToolUse,
+      () => refused,
+    )
+  const broken = '面板出错，这一步没有做成：disk full'
+  assert.equal(run('f1', 'find', broken), undefined)
+  assert.equal(run('f1', 'find', broken), undefined)
+  // 夹着一次参数写错：不算面板故障，也不算好了
+  assert.equal(run('f1', 'find', '参数不对：action 写错了'), undefined)
+  const hit = run('f1', 'find', broken)
+  assert.deepEqual(hit?.tools, ['find'])
+  assert.equal(hit?.n, 3)
+  assert.match(hit!.tip, /`find`.*连着 3 次.*disk full/s)
+  assert.match(hit!.tip, /不要再重试.*换个.*问/s)
+  assert.equal(run('f1', 'find', broken), undefined, '第 4 次不重复说')
+  // 好了一次再坏：重新数
+  run('f1', 'find', '找到 2 处', false)
+  assert.equal(run('f1', 'find', broken), undefined)
+  assert.equal(run('f1', 'find', broken), undefined)
+  assert.ok(run('f1', 'find', broken))
+  // 别的工具各抛各的异常：不是同一个工具，不合着算
+  assert.equal(run('f2', 'find', broken), undefined)
+  assert.equal(run('f2', 'set_plan', broken), undefined)
+  assert.equal(run('f2', 'get_status', broken), undefined)
+})
+
+test('面板工具连着失败：整批被 CLI 拒掉、连不上按服务数，一批只说一次；用户自己拒绝的不算', () => {
+  const run = (id: string, tool: string, output: string, failed = true, refused = false) =>
+    panelFaultHint(
+      id,
+      {
+        kind: 'other',
+        name: 'MCP',
+        label: `panel · ${tool}`,
+        detail: '',
+        output,
+        ...(failed && { failed }),
+      } as ToolUse,
+      () => refused,
+    )
+  const no = 'user rejected MCP tool call'
+  assert.equal(run('g1', 'vcs_status', no), undefined)
+  assert.equal(run('g1', 'knowledge_lookup', no), undefined)
+  assert.deepEqual(run('g1', 'find', no)?.tools, ['vcs_status', 'knowledge_lookup', 'find'])
+  // 同一批后面的、又各自试了几遍的都不再说
+  for (const x of ['list_conversations', 'find', 'find', 'find']) assert.equal(run('g1', x, no), undefined)
+  // 服务里有一个能用了，就不是整个服务坏
+  run('g2', 'find', no)
+  run('g2', 'find', no)
+  run('g2', 'set_plan', '计划已更新', false)
+  assert.equal(run('g2', 'vcs_status', no), undefined)
+  // 用户在授权卡上点的拒绝，Codex 回的是同一句话
+  for (let i = 0; i < 4; i++) assert.equal(run('g3', 'find', no, true, true), undefined)
 })
