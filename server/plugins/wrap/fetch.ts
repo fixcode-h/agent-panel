@@ -163,9 +163,6 @@ export async function downloadAsset(repo: string, tag: string, asset: string, sh
   return buf
 }
 
-/** 测试用 */
-export const resetWrapCache = () => cache.clear()
-
 /**
  * 上游现在的「最新」：release 看最新 Release 的标签，tag 看最新的标签，branch 看分支头的提交。
  * 只读接口不下载，查更新用

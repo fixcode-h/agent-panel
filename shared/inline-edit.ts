@@ -13,17 +13,6 @@ export const INLINE_EDIT_MAX_FILES = 2
 /** 一次就地微改动最多改几行（新增 + 删除） */
 export const INLINE_EDIT_MAX_LINES = 20
 
-/** 进行中的就地微改动：开始时记下声明的范围和工作区基线，结束时按它算真实改动 */
-export interface InlineEditState {
-  files: string[]
-  reason: string
-  startedAt: string
-  /** 开始时的提交：结束时和它比，期间自己提交了的也算进来 */
-  head: string
-  /** 开始时已经有的未提交改动（path → 增/删）：不是这次改的，结束核对时剔除 */
-  baseline: Record<string, string>
-}
-
 /** 规整声明的路径：去掉开头的 ./ 和结尾的 /，统一斜杠，去重 */
 export function normInlinePaths(files: string[]) {
   return [

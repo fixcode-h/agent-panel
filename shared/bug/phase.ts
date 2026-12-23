@@ -52,13 +52,6 @@ export function nextRev(list: Diagnosis[], phase: BugPhase): { rev: number; over
   return { rev: revOf(prev) + (overturned ? 1 : 0), overturned, back: back ? from : undefined }
 }
 
-/** 这一份是这一版里同一阶段的第几轮（按意见改了几次、论证了几轮）：弹窗的版本下拉用来区分 */
-export function roundOf(d: Diagnosis, list: Diagnosis[]): number {
-  const i = list.indexOf(d)
-  const before = i >= 0 ? list.slice(0, i + 1) : [...list, d]
-  return before.filter((x) => revOf(x) === revOf(d) && phaseOf(x) === phaseOf(d)).length
-}
-
 /**
  * 给用户看的版本号（用户 2026-11-13 定）：用户提问、补充或不认同后它在同一版里重出的，记成小版本 N.1、N.2；
  * 按用户在对话里说的更新、顶掉还没确认的上一份的也一样（shared/bug/chat.ts）；结论被推翻（nextRev 升了大版本）才是 N+1。

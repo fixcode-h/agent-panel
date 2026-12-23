@@ -10,7 +10,6 @@ const str = (max: number) => z.string().max(max).catch('').default('')
 
 /** 四个页签 */
 export const VIEW_KINDS = ['stack', 'sequence', 'class', 'page'] as const
-export type ViewKind = (typeof VIEW_KINDS)[number]
 
 /** 图上的一个节点对到代码的哪里（参与者、类、消息的发起处）；check 由面板写 */
 export const ViewNode = z.object({

@@ -76,17 +76,6 @@ export interface LibraryWriteResult {
   bytes: number
 }
 
-/** 改名 / 移动：Skill 目录内的相对路径（前端的请求形状，服务端按字段读） */
-export interface LibraryRenameRequest {
-  cli: string
-  kind: 'skill' | 'command'
-  name: string
-  from: string
-  to: string
-  /** 目标已存在时是否覆盖；默认 false，目标存在就报错 */
-  overwrite?: boolean
-}
-
 /** 单个附带文件的上限（1 MiB）：读写都限，防止几 MB 的二进制被读进 JSON 卡住面板和浏览器 */
 export const LIBRARY_FILE_MAX_BYTES = 1024 * 1024
 /** 上限在报错文案里怎么说：按 KiB 报，和「1.0 MB」的显示口径一致（1048 KB 会自相矛盾） */

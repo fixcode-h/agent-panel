@@ -77,9 +77,6 @@ export function quoteMd(q: BugQuote): string {
 
 export const quotesMd = (d: Pick<Diagnosis, 'quotes'>) => d.quotes.map(quoteMd).join('\n\n')
 
-/** 证据链一环引用的原文编号：报告上写成「原文：Q1、C1」，原文在「原文」一节 */
-export const refsMd = (refs: string[]) => (refs.length ? `${t('原文')}：${refs.map((r) => `**${r}**`).join('、')}` : '')
-
 /** 表格单元格：竖线和换行会打断表格 */
 const cell = (v: string) =>
   codeTerms(v)

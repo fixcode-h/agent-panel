@@ -9,7 +9,6 @@ import { CAPABILITY_IDS } from '../tool-gateway/types.ts'
 
 /** 一个外部服务这一轮怎么给：proxy 经面板代理（CLI 只挂面板）；direct 照旧把服务直接挂在 CLI 上 */
 export const EXPOSURE_MODES = ['proxy', 'direct'] as const
-export type ExposureMode = (typeof EXPOSURE_MODES)[number]
 
 /**
  * 为什么这样给（一个原因一行，界面按它写人话；加原因只加一行）：

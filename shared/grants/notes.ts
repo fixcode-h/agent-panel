@@ -51,6 +51,3 @@ export function grantNotes(msgs: readonly TaskMessage[]): GrantNotes {
   memo.set(msgs, out)
   return out
 }
-
-/** 对话里这条放行记录对应的消息（卡片点开时显示规则来源和完整命令） */
-export const grantNote = (msgs: readonly TaskMessage[], id: string) => msgs.find((m) => m.id === id && m.grant)

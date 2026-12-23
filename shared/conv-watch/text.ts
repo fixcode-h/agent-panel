@@ -2,7 +2,7 @@
  * 对话之间的等待的说法（ADR 0099）：界面用 t()，给 Agent 的话固定中文（提示词不翻译，用 inLang('zh') 取）
  */
 import { t } from '../i18n.ts'
-import type { ConvWait, WaitState } from './schema.ts'
+import type { ConvWait } from './schema.ts'
 
 /** 条件的说法：「合回」「说完这一轮」 */
 export function condLabel(id: string, step = ''): string {
@@ -37,26 +37,6 @@ export function waitTitle(w: Pick<ConvWait, 'targets' | 'until' | 'mode' | 'step
   if (w.targets.length > 1)
     return w.mode === 'any' ? t('等{who}其中一个{what}', { who, what }) : t('等{who}都{what}', { who, what })
   return t('等{who}{what}', { who, what })
-}
-
-/** 结局的说法：等待条、历史记录 */
-export function waitStateText(s: WaitState): string {
-  switch (s) {
-    case 'met':
-      return t('已经到了')
-    case 'unreachable':
-      return t('等不到了')
-    case 'timeout':
-      return t('超时')
-    case 'skipped':
-      return t('你让它不等了')
-    case 'forced':
-      return t('你让它直接继续')
-    case 'canceled':
-      return t('已取消')
-    default:
-      return t('等待中')
-  }
 }
 
 /** 已经等了多久：「26 分钟」「2 小时 5 分钟」 */

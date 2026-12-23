@@ -470,12 +470,6 @@ export async function syncFallbackServers(want: McpServer[], prev: McpServer[]):
   return written
 }
 
-/** 没有每轮注入、只能全局写入的 CLI（界面上注明「退回全局写入」用） */
-export const fallbackClis = () =>
-  managed()
-    .filter((d) => !d.mcpStore.inject)
-    .map((d) => d.id)
-
 /**
  * 连上去问一下有哪些工具：能确认配置是对的。
  * cwd 给了就在那个目录里启动（项目里的配置常写相对路径，例如 UEToVS 的 --solution-dir .），不给用面板自己的目录

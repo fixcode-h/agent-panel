@@ -6,7 +6,7 @@ import {
   type KnowledgeCandidate,
   type ProjectKnowledgeState,
 } from './candidate.ts'
-import { printKey, printScore } from './match/fingerprint.ts'
+import { printScore } from './match/fingerprint.ts'
 import { commandWords } from './match/normalize.ts'
 import { hasTrait } from '../shell/traits/index.ts'
 import { commandSegments } from '../hooks/defs.ts'
@@ -162,15 +162,6 @@ export const dropCandidate = (state: ProjectKnowledgeState, id: string): Project
   ...state,
   candidates: state.candidates.filter((c) => c.id !== id),
 })
-
-/** 去掉报错指纹和这条一样的候选（Agent 当场记了、或已经转正了，候选就没用了） */
-export function dropByPrint(state: ProjectKnowledgeState, print: ErrorPrint): ProjectKnowledgeState {
-  const key = printKey(print)
-  return {
-    ...state,
-    candidates: state.candidates.filter((c) => !c.errors.some((e) => printKey(e) === key || printScore(e, print) > 0)),
-  }
-}
 
 /** 记一次没配上的查询（搜索词没对上任何经验）：按小写去空白合并 */
 export function addMiss(state: ProjectKnowledgeState, query: string, conv: string, now: string): ProjectKnowledgeState {

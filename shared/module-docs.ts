@@ -146,8 +146,6 @@ export const MAP_END = '<!-- /模块表 -->'
  * 按整句比就认不出，地图被当成旧的手写地图、再也不会跟着模块文档更新
  */
 const BEGIN_RE = /<!--\s*模块表[^>]*-->/
-/** 地图里有没有生成区 */
-export const hasGeneratedTable = (mapText: string) => BEGIN_RE.test(mapText) && mapText.includes(MAP_END)
 
 /** 按模块名排序生成模块表（Markdown），文档列是相对 DOC_ROOT 的链接 */
 export function renderModuleTable(docs: ModuleDoc[]): string {

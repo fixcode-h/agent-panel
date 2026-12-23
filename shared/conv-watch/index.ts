@@ -49,18 +49,6 @@ export function endWait(t: WithWatch, id: string, state: WaitState, note = '', n
 /** 被等的对象里有没有它（「N 个对话在等它」、按对象找在等的） */
 export const waitsOn = (w: ConvWait, id: string) => w.state === 'waiting' && w.targets.some((x) => x.id === id)
 
-/** 设置里能调的几项（Settings.convWait），默认值 */
-export const WAIT_DEFAULTS = {
-  /** 工具里先等多少秒再返回「已登记」（ADR 0067 第 5 节：一分钟内能等到的在工具里等到） */
-  inlineSec: 30,
-  /** 对方失败停着多久还没恢复才算等不到（分钟） */
-  failGraceMin: 10,
-  /** 默认超时（分钟），0 是一直等 */
-  timeoutMin: 0,
-  /** 一个对话同时最多挂几件 */
-  maxPerConv: 1,
-}
-
 /**
  * 到了 / 等不到 / 超时 / 用户让它继续时交给 Agent 的那一句（固定中文，提示词不翻译）。
  * info 是面板补的细节：对方最后的汇报、等不到的原因、此刻的状态
