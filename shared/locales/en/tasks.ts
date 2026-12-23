@@ -1148,6 +1148,7 @@ export const EN_TASKS: Record<string, string> = {
   '只剩合回，已请你收尾：用 finish_child 合并、标完成、删独立分支':
     'Only the merge back is left and it asked you to wrap up: use finish_child to merge, mark done and delete the branch',
   '交付完了：计划、后台命令、提问都收口了': 'Delivered: plan, background commands and questions are all closed',
+  '诊断流程还没走完，它这一轮先停下了': 'The diagnosis is not finished; it stopped for this turn',
   '：': ': ',
   父对话已经不存在: 'The parent conversation no longer exists',
   // 对话之间收发的消息

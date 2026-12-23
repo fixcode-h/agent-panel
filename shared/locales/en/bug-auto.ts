@@ -73,4 +73,6 @@ export const EN_BUG_AUTO: Record<string, string> = {
   '{n} 处没通过面板核对': '{n} items failed the panel checks',
   '退回了几次还是有 {n} 处没过，面板把最后一版原样给你看：下面这几处没有核实过，你可以照样确认，或者退回让它改':
     'After several rounds {n} items still fail, so the panel shows you the last version as is. The items below are not verified; you can still confirm, or send it back to be fixed',
+  '这一版交给你看的时候还有 {n} 处没过面板的核对，下面这几处没有核实过':
+    'This version still failed {n} panel checks when it was shown to you. The items below are not verified',
 }

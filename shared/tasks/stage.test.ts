@@ -447,6 +447,9 @@ test('childWait：等用户 > 等确认 > 等后台命令 > 等子任务 > 等�
 
   // 进程活着但这一轮已经结束：在等下一句，不是卡住
   assert.deepEqual(childWait(kidTask({ working: false }), { cliAlive: true }), { kind: 'next' })
+  // 收了尾的子对话进程还会留一阵（方便接着做），但不是在等下一句：输入框那里写着「已收尾，请重新打开」
+  const closed = { ...kidTask({ working: false }), parentTaskId: 'top', resolved: true }
+  assert.equal(childWait(closed, { cliAlive: true }), undefined)
   assert.equal(childWait(kidTask({ working: false }), { cliAlive: false }), undefined)
 })
 

@@ -126,6 +126,7 @@ import {
 import type { AgentResult, Fail, AgentCall, HelperSpec, HelperBatch, Orchestra, EngineHost } from './host.ts'
 
 import { bindWait, finishStepNow, WRAP_UP } from '../plan/index.ts'
+import { reviewSent } from '../plan/review.ts'
 import { clearStartWait } from '../conv-watch/index.ts'
 import {
   REVIEW_WRAP_NOTE,
@@ -1766,6 +1767,7 @@ async function runHelper(
     const role = host.agents.find((a) => a.id === step.agentId)
     const vcs = role?.origin === VCS_ORIGIN
     const reviewing = reviewsCode(role, step.params)
+    if (reviewing && reviewSent(host.task)) host.changed(true)
     const review = await reviewPart(host, step, spec)
     const parts = [
       // 评审代码只要需求和必须遵守的规则：搜索范围、编译和收尾、授权这些段落是写给要动手的角色的，

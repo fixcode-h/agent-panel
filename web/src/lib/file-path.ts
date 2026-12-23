@@ -78,6 +78,9 @@ const unescapeHtml = (s: string) =>
 const attr = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
+/** 名字不超过几个字算短：窄处不给它留最小宽度（index.css 的 .fr-short），留了会比文字本身宽、把行号裁掉半截 */
+const SHORT = 8
+
 /**
  * 一个文件标记的 HTML：图标（CSS 按 data-kind 画）+ 文件名 + 灰色扩展名 + 行号。
  * label 是 Markdown 链接的文字（[配置](src/a.ts)），有它就显示它；parent 是重名时补在前面的上一级目录。
@@ -93,7 +96,7 @@ export function fileRefHtml(
   const body = opts.label
     ? `<span class="fr-name">${opts.label}</span>`
     : (opts.parent ? `<span class="fr-dim">${esc(opts.parent)}/</span>` : '') +
-      `<span class="fr-name">${esc(stem)}</span>` +
+      `<span class="fr-name${stem.length <= SHORT ? ' fr-short' : ''}">${esc(stem)}</span>` +
       (ext ? `<span class="fr-ext">${esc(ext)}</span>` : '')
   return (
     `<span class="md-path file-ref" role="button" tabindex="0" data-file-ref data-kind="${fileKind(p.path)}" ` +

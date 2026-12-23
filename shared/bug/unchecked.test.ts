@@ -7,6 +7,7 @@ import { decideDiagnosis, rejectStop, submitDiagnosis, type DiagnosisInput } fro
 import { diagnosisCard } from './diagnosis-card.ts'
 import { editScope } from './phase.ts'
 import { selfVerified } from './self-check.ts'
+import { uncheckedHint } from './unchecked.ts'
 
 /**
  * 连着退回到上限：最后一版原样交给用户看，标「未通过核对」并列出没过的条目，用户照样能确认或退回（报告 B4，2026-12-23）
@@ -134,4 +135,15 @@ test('没过核对的一版不能按对话里的话记成确认，要用户在�
   assert.equal(d.status, 'pending')
   assert.equal(d.approvedBy, undefined)
   assert.ok(d.unchecked?.length)
+})
+
+test('弹窗上的说明跟着这一版的状态走：等你决定时说能确认或退回，处理过的只说有几处没过', () => {
+  const tk = task()
+  stuck(tk, { symptom: '' })
+  const d = tk.bug!.diagnoses!.at(-1)!
+  assert.match(uncheckedHint(d), /1 处没过.*照样确认，或者退回/)
+  decideDiagnosis(tk, d.version, { approve: true, notes: [], overall: '' }, id)
+  const done = uncheckedHint(tk.bug!.diagnoses!.at(-1)!)
+  assert.match(done, /1 处没过/)
+  assert.doesNotMatch(done, /确认|退回让/, '底下已经没有按钮了')
 })
