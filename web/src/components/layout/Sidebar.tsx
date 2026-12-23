@@ -15,7 +15,6 @@ import type { Task } from '@shared/schema'
 import { useData, useNav, type PageId, type Route, useTasks } from '@/lib/data'
 import { cn } from '@/lib/utils'
 import { useAppUpdate } from '@/lib/app-update'
-import { deployedUpdateHint, sharedUpdateHint, useSkillUpdates } from '@/lib/skill-updates'
 import { rowTip } from '@/lib/sidebar-hint'
 import { useTaskSearch } from '@/lib/use-task-search'
 import { useCurrentProject } from '@/lib/projects/current'
@@ -172,7 +171,7 @@ function Row({
   className?: string
   /** 右上角的提示点，例如有新版本 */
   badge?: string
-  /** 圆点的提示（例如部署内容有差异），文字放在悬停提示和无障碍标签里 */
+  /** 圆点的提示（插件页的 useDot 给的，例如「本次日志有错误」），文字放在悬停提示和无障碍标签里 */
   dot?: string
   /** 行尾的快捷键提示：悬停才露出，不算进按钮的可访问名称 */
   kbd?: string
@@ -349,11 +348,6 @@ export function Sidebar({ dark, onToggleTheme }: { dark: boolean; onToggleTheme:
   // 有可以安装的新版本时在「设置」上提示
   const appUpdate = useAppUpdate().data
   const update = appUpdate?.packaged ? appUpdate.update : undefined
-  // 「自带 Skill」那份有新内容时在「Skills」上亮点；部署的那份归「设置 → 部署」，不在这里算
-  const skillUpd = useSkillUpdates()
-  const skillDot = sharedUpdateHint(skillUpd)
-  // 「设置 → 部署」那份和这一版不同时，「设置」入口本身也要带点：用户在任务页看不到设置内部
-  const deployDot = deployedUpdateHint(skillUpd)
   const collapsed = useCollapsed()
   // 侧栏可以拖宽，但中间要留出内容宽度（输入框的宽度），右边有任务面板时也要算进去；除此之外不设上限
   const pane = usePaneWidth('sidebar', 264, 200, () => {
@@ -441,7 +435,6 @@ export function Sidebar({ dark, onToggleTheme }: { dark: boolean; onToggleTheme:
                   label={n.label}
                   on={route.page === n.id}
                   onClick={() => go({ page: n.id })}
-                  dot={n.id === 'library' ? skillDot : undefined}
                 />
               ))}
             {mobile && <PluginNavRows />}
@@ -531,7 +524,6 @@ export function Sidebar({ dark, onToggleTheme }: { dark: boolean; onToggleTheme:
             icon={Settings}
             label={t('设置')}
             badge={update ? t('有新版本') : undefined}
-            dot={deployDot}
             onClick={() => {
               setMobileOpen(false)
               openSettings(update ? 'update' : undefined)

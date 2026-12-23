@@ -8,7 +8,6 @@ import { ALL_AGENTS } from '@shared/commands'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { useNav } from '@/lib/data'
-import { sharedUpdateHint, useSkillUpdates } from '@/lib/skill-updates'
 import { useBundledSkills } from '@/lib/use-bundled-skills'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -63,9 +62,6 @@ export function LibraryPage() {
   const [creating, setCreating] = useState(false)
   const [ai, setAi] = useState(false)
   const [rev, setRev] = useState(0)
-  // 自带技能有新内容：「自带 Skill」分页亮点，进去能看到在哪里更新
-  const upd = useSkillUpdates()
-  const updHint = sharedUpdateHint(upd)
   // 自带技能的列表：左栏、右详情共用一份，装到 Agent 后重读（行尾的颜色点跟着变）
   const bundled = useBundledSkills()
   // 地址里只有名字（自带技能不分 Agent）。这里用未过滤的全量找：搜索只过滤左栏，
@@ -162,7 +158,7 @@ export function LibraryPage() {
         onQuery={setQuery}
         placeholder={t('搜索名字和说明')}
         tabs={
-          // 两页并排摆出来：原来是下拉框，看不出还有「自带 Skill」这一页；有可更新的自带技能时挂一个点
+          // 两页并排摆出来：原来是下拉框，看不出还有「自带 Skill」这一页
           <Segmented
             fill
             size="sm"
@@ -171,7 +167,7 @@ export function LibraryPage() {
             onChange={pickTab}
             options={[
               { id: 'skill', label: t('我的 Skill') },
-              { id: 'bundled', label: t('自带 Skill'), dot: updHint || undefined },
+              { id: 'bundled', label: t('自带 Skill') },
             ]}
           />
         }

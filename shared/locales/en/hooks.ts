@@ -138,10 +138,6 @@ export const EN_HOOKS: Record<string, string> = {
   '计划里的某一步做完时；只通知，输出不看': 'When a plan step is done; notify only, output is ignored',
   '计划任务成功启动、启动失败、错过或上游没成功时；只通知，HTTP 钩子失败会重试，结果记在计划上':
     'When a scheduled task starts, fails to start, is missed, or is blocked upstream; notify only. HTTP hooks are retried on failure and the result is recorded on the schedule',
-  '已并入「钩子」': 'Moved into Hooks',
-  '在「钩子」里新建一个「计划任务跑完」事件的 HTTP 钩子：计划成功启动、启动失败、错过或上游没成功时 POST 结果，失败最多重试 {n} 次。以前填的地址已经自动迁过去了。':
-    'Create an HTTP hook on the "Scheduled task finished" event in Hooks: the result is POSTed when a schedule starts, fails to start, is missed, or is blocked upstream, retried at most {n} times. A URL you set before has been moved there automatically.',
-  去钩子: 'Open Hooks',
   '「{name}」的参数': 'Parameters of "{name}"',
   内置钩子的开关: 'Built-in hook switches',
   '所有项目（全局）': 'All projects (global)',

@@ -17,7 +17,6 @@ import { UiStateSection } from '@/components/settings/UiStateSection'
 import { ShortcutsSection } from '@/components/settings/ShortcutsSection'
 import { ProjectCategoryList } from '@/components/projects/ProjectCategoryList'
 import { DialogCloseButton } from '@/components/ui/dialog-nav'
-import { deployedUpdateHint, useSkillUpdates } from '@/lib/skill-updates'
 import { PageTabsSlot, SectionToc, setSectionScroll } from '@/components/settings/section-nav'
 import { SettingsSearchResults } from '@/components/settings/SettingsSearch'
 import { CliSection } from '@/components/settings/CliSection'
@@ -92,8 +91,6 @@ function SettingsBody({
   const cur = SECTIONS.find((s) => s.id === sectionOf(section)) ?? SECTIONS[0]
   const inCli = cliPage(cur)
   const inPlugin = pp.pluginParamsPage(cur.id)
-  // 「部署」那份和这一版不同时，左栏的「Agent」和二级列表的「部署」都亮点（侧栏「设置」读同一份派生值）
-  const deployDot = deployedUpdateHint(useSkillUpdates())
   const search = useSettingsSearch({ sections: SECTIONS, defCli: cli.defCli, onSection })
   const { searching, hits } = search
   const ctx: SectionCtx = {
@@ -118,13 +115,10 @@ function SettingsBody({
         inPlugin={inPlugin}
         search={search}
         pluginPages={pluginPages}
-        deployDot={deployDot}
         onSection={onSection}
       />
 
-      {inCli && !searching && (
-        <AgentSubNav sections={SECTIONS} cur={cur} cli={cli} deployDot={deployDot} onSection={onSection} />
-      )}
+      {inCli && !searching && <AgentSubNav sections={SECTIONS} cur={cur} cli={cli} onSection={onSection} />}
 
       {inPlugin && !searching && <pp.PluginParamsNav pages={pluginPages} current={cur.id} onSection={onSection} />}
 

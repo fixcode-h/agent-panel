@@ -66,7 +66,7 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   { id: 'mounts', label: t('挂载到 Agent'), icon: Link2, aliases: ['挂载', '桌面版 Codex', '共用技能'] },
   { id: 'apis', label: t('API 配置'), icon: KeyRound },
   ...clis.map((c) => ({ id: `cli:${c.id}`, label: c.name, cli: c })),
-  { id: 'hooks', label: t('钩子'), icon: Webhook, group: t('Agent 与 AI') },
+  { id: 'hooks', label: t('钩子'), icon: Webhook, group: t('Agent 与 AI'), aliases: ['计划 Webhook'] },
   // 所有授权卡按类型给不给「本对话不再询问」（shared/grants/kinds.ts）
   {
     id: 'grants',

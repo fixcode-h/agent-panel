@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { GripVertical, SquareTerminal } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { cliColor } from '@/lib/cli-style'
@@ -24,7 +24,6 @@ export function SettingsMainNav({
   inPlugin,
   search,
   pluginPages,
-  deployDot,
   onSection,
 }: {
   sections: Section[]
@@ -33,13 +32,10 @@ export function SettingsMainNav({
   inPlugin: boolean
   search: Pick<SettingsSearch, 'query' | 'setQuery' | 'onSearchKey' | 'searchRef' | 'searching' | 'navHits'>
   pluginPages: Section[]
-  deployDot: string | undefined
   onSection: (s: string) => void
 }) {
   const { query, setQuery, onSearchKey, searchRef, searching, navHits } = search
   const update = useAppUpdate().data?.update
-  // 提示挂在 aria-describedby 上：放进按钮里会被算进可访问名称，按名字找这一项就找不到了
-  const agentHintId = useId()
   return (
     <nav
       aria-label={t('设置分类')}
@@ -88,7 +84,6 @@ export function SettingsMainNav({
                     onSection(s.id === pp.PLUGIN_PARAMS ? pp.pluginParamsEntry(pluginPages) : s.id)
                   }}
                   on={on}
-                  aria-describedby={s.id === 'models' && deployDot ? agentHintId : undefined}
                   className={cn(
                     'w-auto shrink-0 whitespace-nowrap md:w-full',
                     searching && !navHits(s) && 'opacity-50',
@@ -112,22 +107,9 @@ export function SettingsMainNav({
                       {s.id === 'update' && update && (
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title={t('有新版本')} />
                       )}
-                      {/* 「部署」在 Agent 的二级列表里：自带技能要更新时先在这一项上亮点 */}
-                      {s.id === 'models' && deployDot && (
-                        <span
-                          aria-hidden="true"
-                          title={deployDot}
-                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
-                        />
-                      )}
                     </>
                   }
                 />
-                {s.id === 'models' && deployDot && (
-                  <span id={agentHintId} className="sr-only">
-                    {deployDot}
-                  </span>
-                )}
               </div>
             )
           },
@@ -142,20 +124,16 @@ export function AgentSubNav({
   sections: SECTIONS,
   cur,
   cli,
-  deployDot,
   onSection,
 }: {
   sections: Section[]
   cur: Section
   cli: Pick<CliDrafts, 'statusOf' | 'ordered' | 'isReady' | 'moveCli' | 'defCli'>
-  deployDot: string | undefined
   onSection: (s: string) => void
 }) {
   const { statusOf, ordered, isReady, moveCli, defCli } = cli
   // 侧栏里拖动 CLI 调整顺序：拖到哪一项上就插到那里
   const [dragging, setDragging] = useState('')
-  // 提示挂在 aria-describedby 上：放进按钮里会被算进可访问名称，按名字找这一项就找不到了
-  const deployHintId = useId()
   return (
     <nav
       aria-label="Agent"
@@ -186,7 +164,6 @@ export function AgentSubNav({
             <NavRow
               onClick={() => onSection(s.id)}
               on={on}
-              aria-describedby={s.id === 'deploy' && deployDot ? deployHintId : undefined}
               title={s.cli ? t('拖动调整顺序，或按 Alt + ↑ / ↓') : undefined}
               draggable={!!s.cli}
               onDragStart={(e) => {
@@ -221,13 +198,6 @@ export function AgentSubNav({
               label={s.label}
               trailing={
                 <>
-                  {s.id === 'deploy' && deployDot && (
-                    <span
-                      aria-hidden="true"
-                      title={deployDot}
-                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
-                    />
-                  )}
                   {/* 选中行的底色就是 sel，「默认」小签换成卡片底才分得开（同侧栏的 SidebarCount） */}
                   {s.cli && defCli === s.cli.id && (
                     <Badge className={cn('px-1.5 text-micro', on && 'bg-card')}>{t('默认')}</Badge>
@@ -246,11 +216,6 @@ export function AgentSubNav({
                 </>
               }
             />
-            {s.id === 'deploy' && deployDot && (
-              <span id={deployHintId} className="sr-only">
-                {deployDot}
-              </span>
-            )}
           </div>
         )
       })}

@@ -15,7 +15,7 @@ import {
 
 // 自带技能装在数据目录（ADR 0083）：store.ts 在模块顶层就算数据目录，import 之前换成临时的，不碰真正的 ~/.agent-panel
 process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'deploy-data-'))
-const { cleanupDocs, cleanupOldGlobalDocs, deployApi, skillUpdates, globalDocFor } = await import('./deploy.ts')
+const { cleanupDocs, cleanupOldGlobalDocs, deployApi, globalDocFor } = await import('./deploy.ts')
 const { dataPath, writeJsonAtomic } = await import('./store.ts')
 
 /**
@@ -81,7 +81,6 @@ test('全局说明不写 CLI 目录：启动时带上；以前面板写的清掉
     assert.equal(await globalDocFor('pi'), '# 规则')
     assert.equal(await globalDocFor('codex'), '')
     assert.ok(!existsSync(path.join(home, '.agents/skills')), '不碰 Agent 的技能目录')
-    assert.deepEqual(await skillUpdates(['grilling']), { shared: [], deployed: [] }, '不再有手动更新')
   } finally {
     restoreEnv(old)
     rmSync(home, { recursive: true, force: true })
