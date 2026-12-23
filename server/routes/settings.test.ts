@@ -173,7 +173,7 @@ test('密钥只回末四位：改别的项、整份存回去、改名都不丢�
   const before = onDisk()
   const bad = await send('PATCH', { apis: [{ id: 'nope', name: '抄来的', apiKey: '••••1234' }] })
   assert.equal(bad.status, 400)
-  assert.match(bad.body.error, /抄来的[\s\S]*重新填/)
+  assert.match(bad.body.error, /重新填[\s\S]*抄来的/)
   assert.deepEqual(onDisk(), before)
 })
 
