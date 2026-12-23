@@ -6,12 +6,41 @@
 
 ## 每轮改动卡片与撤销（2026-10-31）
 
-对话每轮总结下面的「已更改 N 个文件」：`server/turn/changes.ts` 记，`TaskMessage.turnChanges` 存，`web/src/components/tasks/TurnChanges.tsx` 画。
+对话每轮总结下面的「已更改 N 个文件」：`TaskMessage.turnChanges` 存，`web/src/components/tasks/TurnChanges.tsx` 画。怎么记按项目分两种，`server/turn/track.ts` 在一轮开始时选；差异、撤销都经 `server/turn/spans.ts` 按段的编号分过去，用的地方不用管是哪一种：
 
-- 只在 git 仓库里记。runner 在对话自己的一轮开始时用 `gitSnapshot` 给工作区拍快照（不碰暂存区和提交，从真正的暂存区拷一份起步，只重新读改过的文件），`endTurn` 时再拍一张，差就是这一轮的改动，挂在这一轮最后一条有正文的回复上。被停下、出错的一轮在进程收尾时照样记。
+- git 项目：开始、结束各拍一张快照，`server/turn/changes.ts`，见下面几条。
+- 不是 git 的项目（P4、SVN、没有版本管理）：Agent 改文件前后各留一份原始字节，`server/turn/keep/`，见「不是 git 的项目」。
+
+git 项目的快照：
+
+- runner 在对话自己的一轮开始时用 `gitSnapshot` 给工作区拍快照（不碰暂存区和提交，从真正的暂存区拷一份起步，只重新读改过的文件），`endTurn` 时再拍一张，差就是这一轮的改动，挂在这一轮最后一条有正文的回复上。被停下、出错的一轮在进程收尾时照样记。
 - 范围：用户的新消息重新拍起点（空档里用户自己改的、子对话合进来的都不算）；子任务、计划交回结果后接着做的一圈（`AgentCall.carry`、runner 里等子任务时收到的消息）沿用上一圈终点，子任务和工作流节点在空档里改的算进来。子对话合回这个目录的那一下（`children.ts` 的 `integrate`、`mergeWorktree`）用 `aroundMerge` 切掉，一轮可能因此有几段 `spans`。
 - 撤销（`POST /tasks/:id/turn-revert`，`undoSpans`）：每个文件从现在的内容按从后往前撤每一段；现在就是改完的样子直接换回，之后又改过就用 `git merge-file` 三方合并只撤这段；改到同一处、二进制、新建后又改、删掉后又建回都算冲突，有冲突时一个文件都不写，把冲突交回页面。内容按 `cat-file --filters` 取，Windows 的 autocrlf 不会让每一行都对不上。对话正在回复、或有节点 / 子任务在跑时拒绝。快照树没有引用，过了 git 的清理期限（默认两周）就撤不了，会报「改动记录已经被 git 清理」。
 - 每轮的起点、切段和终点存进任务数据（`Task.turnTrack`，分析稿 A10）：面板重启后内存里没有这个对话时，存着的那一轮还开着（`open`）或这一轮接着上一轮做，就从存着的起点接上，进行中那一轮照样有卡片。重启打断的那一轮如果之后是用户发新消息接着的，两段改动合成一张卡片（用户这段时间自己改的也会算进去）。同目录别的对话的归属登记（`server/turn/owners.ts`）仍只在内存里，重启后那一轮不剔除别人的文件。
+
+## 不是 git 的项目：改前留底（2026-12-23）
+
+为什么这么定、上限、和快照的关系见 [ADR 0112](../../adr/0112-kept-turn-changes.md)。
+
+| 文件                                     | 做什么                                                                                                                  |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `server/hooks/turn-files.ts`             | 工具前后钩子：编辑工具点名的文件、命令里看得出要动的文件，改之前留底                                                    |
+| `server/turn/keep/ledger.ts`             | 正在记的这一轮：每个文件的首尾、几个对话轮流改时分成几步；`markKept` / `snapsSince` 给增量评审用                        |
+| `server/turn/keep/store.ts`              | 存在 `<数据目录>/tasks/files/<对话 id>/turn-files/`，上限（单个 2 MB、一个对话 64 MB）和清理（归档 1 天、没动过 30 天） |
+| `server/turn/keep/commands.ts`           | 命令行改了哪些文件：P4 里打开着的、命令里写着的路径、目录监听（Windows / macOS）                                        |
+| `server/turn/keep/missed.ts`             | 钩子没到时的退路：看到调用时读下来的内容和 P4 库里的一字不差才信                                                        |
+| `server/turn/keep/undo.ts`、`p4-undo.ts` | 撤销：三方合并、按字节写回、P4 的签出和变更列表跟着回去                                                                 |
+| `server/turn/keep/read.ts`               | 差异、行数、某一轮之前的内容（`keptBefore`）                                                                            |
+
+- 没有留底的（`TurnChanges.unkept`：命令行改的、二进制、太大、到上限、没赶上）照样列在卡片上，看不到差异，撤销时不动，撤完在 `left` 里告诉用户是哪几个。
+- 撤销的返回（`/revert`、`/turn-revert`、`/conv-revert`、`/rewind`）可能带 `left`（没动的）和 `note`（P4 那边没跟上的原因），页面用 `undo-toast.ts` 弹出来。
+- 测试：`server/turn/keep/keep.test.ts`（不起服务器）、`keep-p4.test.ts`（真的 p4d）、`server/tasks/routes/actions/kept.test.ts`（接口）、端到端 `scripts/e2e/22-p4-turns.mjs`。
+
+## 开着对话页时的撤销和撤回
+
+开着对话页，一轮说完以后 CLI 进程还留着等下一句，任务的 `status` 一直是 `running`。能不能撤只看 `midTurn`（`shared/task.ts`，页面和服务端同一条）：在说话、有步骤在跑才不行。撤文件不动进程；撤回、分叉、审查先把等着的进程关掉（`closeWaiting`），下一轮再续接会话。
+
+卡片是一轮收尾时补到消息上的：`messageStamp`（`shared/task.ts`）算进了 `turnChanges`，推送和落盘才知道它变了。给消息加会在事后补上的字段时要一起加进去。
 
 ## 项目外的改动（2026-11-05）
 

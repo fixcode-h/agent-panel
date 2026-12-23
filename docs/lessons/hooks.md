@@ -39,3 +39,9 @@ paths: shared/hooks/index.ts, shared/hooks/defs.ts, shared/hooks/mod.ts, server/
 - 规则：`minVersion` 写用真 CLI 逐版跑出来的最低版本，不写碰巧实测的那一版；事件能装、只是某项输出（改写、补说明）更晚才认的写进事件的 `since`，老版本只去掉那一项（`hooksForVersion`），别把整个事件挡掉。Codex 可以用 npm 的 `@openai/codex@<版本>-linux-x64` 取旧版二进制，配一个假 Responses 接口跑。
 - 起因：2948b30 起 Codex 钩子门槛写成实测用的 0.166.0，用户 2026-12-18 的 0.163 被说成装不上；逐版跑过真实下限是 0.129（改写 0.131）。
 - 防线：`shared/cli/trust.test.ts`、`shared/hooks/index.test.ts` 的 Codex 版本用例。
+
+## 钩子里记着的东西按轮作废，不能当成「这次 CLI 调用」只有一轮
+
+- 规则：开着对话页时一个 CLI 进程接着跑好几轮，`hookOptions` 装的钩子也是同一份，闭包里的缓存会跨轮留着。两轮之间用户可能撤销、提交、还原过文件：记外部状态的缓存（P4 里打开着、文件读过）要在换轮时重新确认，能便宜地核对的（只读属性）每次都核对。
+- 起因：P4 自动签出记着「这个文件已经签出」，撤销收回签出后同一个进程再改就不签出了，写入报只读（33679dad0）。
+- 防线：`server/hooks/p4-open.test.ts` 的「签出过的文件又被收回去了」、`scripts/e2e/22-p4-turns.mjs` 的「对话页开着」一步。

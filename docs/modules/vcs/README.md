@@ -27,7 +27,9 @@
 
 ## 谁在用
 
-- 内置钩子 `p4-auto-open`（`server/hooks/p4-open.ts`）：Agent 改文件前后签出。
+- 内置钩子 `p4-auto-open`（`server/hooks/p4-open.ts`）：Agent 改文件前后签出。同一轮里签出过的不再问；换了一轮、文件变回只读（撤销、用户在 P4V 里提交或还原过）就重新问。
+- 每轮改动的撤销（`server/turn/keep/p4-undo.ts`）：写回文件前后把签出、变更列表、删除和改名一起还原，见 [ADR 0112](../../adr/0112-kept-turn-changes.md)。
+- 每轮改动里命令行改的文件（`server/turn/keep/commands.ts`）：一轮最多问两次打开着哪些、一次 `reconcile -n`。
 - UE 插件：`ue/server/vcs.ts`（所有 p4 / svn / git 调用）、`ue/server/p4-checkout.ts`（保存资源前后签出）、`ue/server/detect.ts`。
 - UE 插件：资源页左栏「版本管理」（`ue/server/vcs-pending.ts` 经 `pendingChanges` 取数）。
 - 表格插件：`tables/server/tables/routes.ts` 的 `p4Edit`、`write.ts` 的 `ensureWritable`、`vcs-ops.ts`。
@@ -61,8 +63,8 @@
 ```bash
 npm run test:p4 -- --install   # 第一次：从 Perforce 官方站点下 p4 和 p4d 到 .tmp/p4（核对 SHA256），再跑单测和端到端
 npm run test:p4                # 之后
-npx tsx --test server/vcs/real-p4.test.ts     # 只跑单测
-node scripts/e2e.mjs 21-p4                    # 只跑端到端分片
+npx tsx --test server/vcs/real-p4.test.ts server/turn/keep/keep-p4.test.ts   # 只跑单测
+node scripts/e2e.mjs 21-p4 22-p4-turns        # 只跑端到端分片
 npm run test:p4 -- --record    # 重录 server/vcs/fixtures/p4-replies.json
 ```
 
@@ -89,7 +91,7 @@ test('……', { skip: noP4 }, async () => {
 ```
 
 - 样例（`P4_SAMPLE`）有 C++、Lua、假的 `.uasset`（二进制）、名字带中文和 `@ # %` 的、名字带「 - 」的、CRLF 的、一个不设只读的。要空库自己搭用 `startP4()` + `p4.workspace(名字)`；`{ nocase: true }` 是不分大小写的服务器（Windows 上的 p4d 都是）。
-- 被测的代码跑 p4 时要用 `p4.env` 里的 PATH 和 P4 变量：单测参照 `real-p4.test.ts` 开头的 `before`（先去掉本机自己的 P4 设置），端到端参照 `scripts/e2e/21-p4.mjs`。`p4.calls()` 是它跑过的命令，看有没有多跑、跑没跑不该跑的（sync、submit）。
+- 被测的代码跑 p4 时要用 `p4.env` 里的 PATH 和 P4 变量：单测参照 `real-p4.test.ts` 开头的 `before`（先去掉本机自己的 P4 设置），端到端用 `scripts/e2e/p4-project.mjs` 的 `runP4Shard`（起 p4d、建项目、让假 CLI 照清单改文件），参照 `21-p4.mjs`（签出、断线、收尾）和 `22-p4-turns.mjs`（每轮改动、撤销）。`p4.calls()` 是它跑过的命令，看有没有多跑、跑没跑不该跑的（sync、submit）。
 - 服务器的毛病：`p4.down()` / `up()`（马上报连不上）、`hang()` / `resume()`（收了连接不回话，要等到超时；端到端里用 `AGENT_PANEL_VCS_TIMEOUT_MS` 缩短）、`slow(毫秒)`（每条命令都慢）。
 - 端到端里让假 CLI 照真的 Claude Code / Codex 改文件（先问钩子，只读的写不动）：任务里写 `EDITS(<清单文件>)`，写法见 `scripts/fake-cli/edits.mjs` 开头。
 
