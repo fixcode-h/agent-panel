@@ -90,6 +90,8 @@ export function childWait(
     bug?: Task['bug']
     userActions?: Task['userActions']
     watch?: Task['watch']
+    parentTaskId?: Task['parentTaskId']
+    resolved?: Task['resolved']
   },
   x: { background?: number; cliAlive?: boolean; childNeeds?: number } = {},
 ): ChildWait | undefined {
@@ -113,7 +115,8 @@ export function childWait(
   if (runRunning(tk)) return { kind: 'workflow' }
   const watch = activeWait(tk)
   if (watch) return { kind: 'watch', title: waitTitle(watch) }
-  if (!tk.working && x.cliAlive) return { kind: 'next' }
+  // 收了尾的子对话要重新打开才能发消息：进程留着是为了接着做时快一点，不能说成在等下一句
+  if (!tk.working && x.cliAlive && !(tk.parentTaskId && tk.resolved)) return { kind: 'next' }
   return undefined
 }
 
