@@ -29,6 +29,10 @@ export interface AgentSkillRow {
   /** 装到（或会装到）的完整目录 */
   path: string
   state: AgentInstallState
+  /** 账上有（面板装进去的）：只有这些能更新、卸载；目录里自己有一份、内容正好一样的不算 */
+  recorded: boolean
+  /** 装进去以后这个 Agent 在设置里停用了（或者删掉了）：不在能装的清单里，装过的照样列出来、能卸载 */
+  off?: boolean
 }
 
 export interface AgentSkillInfo {

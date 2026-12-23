@@ -132,19 +132,31 @@ async function stateOf(rec: Install | undefined, dir: string, latest: string): P
   return cur === latest ? 'same' : 'old'
 }
 
-/** 一个技能在各个 Agent 里装没装（详情页「装到 Agent」那一行和安装弹窗用） */
+/**
+ * 一个技能在各个 Agent 里装没装（详情页「装到 Agent」那一行和安装弹窗用）。
+ * 装过以后停用了、删掉了的 Agent 也列：副本还在它的目录里，不列就没处卸载（左栏的颜色点一直在，详情却写没装到任何 Agent）
+ */
 export async function agentSkillRows(name: string): Promise<AgentSkillRow[]> {
   checkName(name)
   const e = (await entries()).find((x) => x.name === name)
   if (!e) throw new Error(t('没有自带的 Skill「{name}」', { name }))
   const latest = treeHash(agentCopy(e))
   const recs = await load()
+  const targets = await agentTargets()
+  const row = async (agent: string, dir: string, rec: Install | undefined): Promise<AgentSkillRow> => ({
+    agent,
+    path: dir.replaceAll('\\', '/'),
+    state: await stateOf(rec, dir, latest),
+    recorded: !!rec,
+  })
   const out: AgentSkillRow[] = []
-  for (const a of await agentTargets()) {
-    const dir = path.join(expandHome(a.dir), name)
+  for (const a of targets) {
     const rec = recs.find((r) => r.skill === name && r.agent === a.id)
-    out.push({ agent: a.id, path: dir.replaceAll('\\', '/'), state: await stateOf(rec, dir, latest) })
+    out.push(await row(a.id, path.join(expandHome(a.dir), name), rec))
   }
+  for (const r of recs)
+    if (r.skill === name && !targets.some((a) => a.id === r.agent))
+      out.push({ ...(await row(r.agent, r.dir, r)), off: true })
   return out
 }
 

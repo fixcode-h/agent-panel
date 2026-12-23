@@ -81,6 +81,34 @@ test('安装到 Agent：记账、不带面板补充、同名别人的进回收�
   await assert.rejects(uninstallFromAgent({ skill: 'openspec', agent: 'claude' }))
 })
 
+test('装过以后停用、删掉的 Agent：照样列出来、能卸载；自己放的一份正好一样，不算面板装的', async () => {
+  const { updateSettings } = await import('../settings.ts')
+  const on = (enabled: boolean) =>
+    updateSettings((s) => ({ ...s, clis: { ...s.clis, codex: { ...s.clis.codex, enabled } } }))
+  const mine = async () => (await agentSkillRows('grilling')).filter((x) => x.recorded)
+  await installToAgent({ skill: 'grilling', agent: 'codex' })
+  assert.deepEqual(
+    (await mine()).map((x) => [x.agent, x.state, x.off]),
+    [['codex', 'same', undefined]],
+  )
+  await on(false)
+  assert.deepEqual((await installedAgents())['grilling'], ['codex'], '左栏的颜色点')
+  assert.deepEqual(
+    (await mine()).map((x) => [x.agent, x.state, x.off]),
+    [['codex', 'same', true]],
+    '详情页和左栏一致',
+  )
+  await uninstallFromAgent({ skill: 'grilling', agent: 'codex' })
+  assert.deepEqual(await mine(), [])
+  assert.equal((await installedAgents())['grilling'], undefined)
+  await on(true)
+  // 用户自己拷了一份一样的：安装弹窗写已是最新，但不给「卸载」（点了只会报不是面板装的）
+  await put(path.join(claudeDir, 'grilling'), 'grilling')
+  const row = (await agentSkillRows('grilling')).find((x) => x.agent === 'claude')!
+  assert.equal(row.recorded, false)
+  rmSync(path.join(claudeDir, 'grilling'), { recursive: true })
+})
+
 test('只能在面板用的技能不给装到 Agent', async () => {
   const { setPluginSkillSources } = await import('../bundled-skills.ts')
   const { setInstalledPlugins, setEnabledPlugins } = await import('../../shared/plugins/index.ts')

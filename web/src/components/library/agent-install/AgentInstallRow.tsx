@@ -14,7 +14,8 @@ const SHORT: Record<string, string> = { same: t('最新'), old: t('旧版'), cha
 
 /**
  * 技能详情里的「装到 Agent」一行：装到了哪些 Agent，各是不是最新，能更新、卸载（ADR 0100）。
- * 只列面板装出去的（账上的）；目录里别人放的同名技能不算，安装弹窗里才提示
+ * 只列面板装出去的（账上的）；目录里别人放的同名技能不算，安装弹窗里才提示。
+ * 装过以后停用了的 Agent 也列，写明「已停用」：那份副本还在它的目录里，要能卸载
  */
 export function AgentInstallRow({
   skill,
@@ -26,7 +27,7 @@ export function AgentInstallRow({
   onChanged: () => void
 }) {
   const [busy, setBusy] = useState('')
-  const rows = (info?.rows ?? []).filter((r) => r.state === 'same' || r.state === 'old' || r.state === 'changed')
+  const rows = (info?.rows ?? []).filter((r) => r.recorded && r.state !== 'missing')
   const run = async (key: string, fn: () => Promise<unknown>, done: string) => {
     setBusy(key)
     try {
@@ -56,8 +57,10 @@ export function AgentInstallRow({
             >
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: cliColor(r.agent) }} />
               {name}
+              {r.off && <span className="text-caption text-subtle">{t('已停用')}</span>}
               <span className={`text-caption ${r.state === 'same' ? 'text-subtle' : look.tone}`}>{SHORT[r.state]}</span>
-              {r.state !== 'same' && info?.portability.level !== 'needs-tools' && (
+              {/* 已经删掉的自定义 CLI 没有定义，装不进去，只能卸载 */}
+              {r.state !== 'same' && getCli(r.agent) && info?.portability.level !== 'needs-tools' && (
                 <Button
                   variant="ghost"
                   className="h-6 px-1.5 text-caption text-accent-text"
