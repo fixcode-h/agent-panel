@@ -15,16 +15,17 @@ import { CLIS, getCli } from '../../shared/clis.ts'
 import { t } from '../../shared/i18n.ts'
 import { cliSettings } from '../../shared/settings.ts'
 import { installDirOf, skillDirReaders } from '../../shared/skills/agent-dirs.ts'
-import { portabilityOf, withOutsideNote, type PortabilityInfo } from '../../shared/skills/portability.ts'
-import { withoutPanelPart } from '../../shared/skills/panel-part.ts'
+import type { PortabilityInfo } from '../../shared/skills/portability.ts'
 import type { AgentInstallState, AgentSkillRow, AgentTarget } from '../../shared/skills/agent-install.ts'
 import { entries, readTree, type Entry } from '../bundled-skills.ts'
 import { expandHome } from '../cli/extras.ts'
 import { noteOutside, outsideScope } from '../cli/outside.ts'
 import { log } from '../log.ts'
+import { mountedSkillDir } from '../mounts/mounted.ts'
 import { getSettings } from '../settings.ts'
 import { dataPath, onReset, writeJsonAtomic } from '../store.ts'
 import { treeHash } from './installed-record.ts'
+import { outsideCopy, portabilityOfSkill } from './outside-copy.ts'
 import { moveToTrash } from './trash.ts'
 
 const FILE = () => dataPath('config/agent-installs.json')
@@ -97,21 +98,10 @@ export async function agentTargets(): Promise<AgentTarget[]> {
   }))
 }
 
-const skillText = (e: Entry) => e.files.get('SKILL.md')?.toString('utf8') ?? ''
+export const portabilityOfEntry = (e: Entry): PortabilityInfo => portabilityOfSkill(e)
 
-export const portabilityOfEntry = (e: Entry): PortabilityInfo => portabilityOf(skillText(e))
-
-/**
- * 装出去的那一份：不带面板补充（panel.md、panel/，ADR 0107）。
- * 还没拆分的旧包里「面板增强」的技能照旧在 SKILL.md 开头加「不在面板里时」的说明
- */
-export function agentCopy(e: Entry): Map<string, Buffer> {
-  const p = portabilityOfEntry(e)
-  const out = withoutPanelPart(e.files)
-  if (p.level !== 'enhanced') return out
-  out.set('SKILL.md', Buffer.from(withOutsideNote(skillText(e), p.tools), 'utf8'))
-  return out
-}
+/** 装出去的那一份：不带面板补充，和挂载目录里的同一份（./outside-copy.ts） */
+export const agentCopy = (e: Entry): Map<string, Buffer> => outsideCopy(e.files)
 
 async function writeTree(dir: string, files: Map<string, Buffer>) {
   for (const [rel, buf] of files) {
@@ -146,12 +136,16 @@ export async function agentSkillRows(name: string): Promise<AgentSkillRow[]> {
   const latest = treeHash(agentCopy(e))
   const recs = await load()
   const targets = await agentTargets()
-  const row = async (agent: string, dir: string, rec: Install | undefined): Promise<AgentSkillRow> => ({
-    agent,
-    path: dir.replaceAll('\\', '/'),
-    state: await stateOf(rec, dir, latest),
-    recorded: !!rec,
-  })
+  const row = async (agent: string, dir: string, rec: Install | undefined): Promise<AgentSkillRow> => {
+    // 挂载已经带过去了：不看它自己目录里有没有，账上有的照样能在这里卸载
+    const mounted = await mountedSkillDir(agent, name)
+    return {
+      agent,
+      path: mounted ?? dir.replaceAll('\\', '/'),
+      state: mounted ? 'mounted' : await stateOf(rec, dir, latest),
+      recorded: !!rec,
+    }
+  }
   const out: AgentSkillRow[] = []
   for (const a of targets) {
     const rec = recs.find((r) => r.skill === name && r.agent === a.id)
@@ -175,7 +169,8 @@ export async function installedAgents(): Promise<Record<string, string[]>> {
 
 /**
  * 装到一个 Agent（已有的也走这里：更新就是重装）。目录里已有的不是这一版（别人放的、你改过的、旧版）先挪进回收站，
- * 30 天内能找回来。「只能在面板用」的不给装：离开面板它调的工具都不存在，装出去只会让面板外的 Agent 出错
+ * 30 天内能找回来。「只能在面板用」的不给装：离开面板它调的工具都不存在，装出去只会让面板外的 Agent 出错。
+ * 挂载已经带过去的也不给装：两份一样的会在它的技能列表里出现两条
  */
 export async function installToAgent(a: { skill: string; agent: string }) {
   checkName(a.skill)
@@ -184,6 +179,10 @@ export async function installToAgent(a: { skill: string; agent: string }) {
   const p = portabilityOfEntry(e)
   if (p.level === 'needs-tools') throw new Error(t('「{name}」只能在面板里用，不能装到 Agent', { name: a.skill }))
   const dir = path.join(agentSkillRoot(a.agent), a.skill)
+  if (await mountedSkillDir(a.agent, a.skill))
+    throw new Error(
+      t('{cli} 已经挂载了「{name}」，不用再装：要改去「挂载到 Agent」', { cli: getCli(a.agent)!.name, name: a.skill }),
+    )
   const copy = agentCopy(e)
   const hash = treeHash(copy)
   // 往 Agent 自己的目录写：记在「安装到 Agent」这一种外写名下（ADR 0104）

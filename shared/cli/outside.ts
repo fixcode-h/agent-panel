@@ -7,6 +7,7 @@
 import { inPanelDir } from '../accounts.ts'
 import type { CliDefinition } from '../clis.ts'
 import { t } from '../i18n.ts'
+import { MOUNT_NAME } from '../mounts/pointer-schema.ts'
 
 /**
  * 什么时候写：
@@ -66,8 +67,21 @@ export function outsideWrites(def: CliDefinition): OutsideWrite[] {
   add('cli-packages', 'user', [def.packages?.file])
   add('skill-install', 'user', [def.skills?.install ?? def.skills?.user[0]])
   add('library', 'user', [...(def.skills?.user ?? []), ...(def.commands?.user ?? [])])
-  // 全局说明：用户在「挂载到 Agent」里挂载时写一个标记块，卸下时删（ADR 0108）；旧版本部署进去的整份照旧只清
-  add('global-doc', 'user', [def.globalDoc])
+  // 「挂载到 Agent」（ADR 0108、0113）：用户点了才写，只写指向，卸下照账全撤。能挂技能和工具的 CLI 写的几处合成一种；
+  // 只能写一段文字指路的只动全局说明。旧版本部署进全局说明的整份，两边都照旧只清
+  const mount = def.mount
+  if (mount)
+    add('mount', 'user', [
+      def.globalDoc,
+      ...mount.pointers.flatMap((p) =>
+        p.kind === 'plugin-market'
+          ? [p.settings, ...p.known.map((k) => k.file)]
+          : p.kind === 'skills-link'
+            ? [`${p.dir}/${MOUNT_NAME}`]
+            : [def.mcpStore?.file],
+      ),
+    ])
+  add('global-doc', mount ? 'cleanup' : 'user', [def.globalDoc])
   add('hook-trust', 'cleanup', [def.hooks?.trustArgs?.cleanup?.file])
   return out
 }
@@ -94,7 +108,10 @@ export function outsideLabel(w: OutsideWrite): { title: string; desc: string } {
       return { title: t('账号'), desc: t('在面板里登录、切换账号时换它的登录凭据') }
     case 'mcp-store':
       return w.when === 'cleanup'
-        ? { title: t('MCP 工具库'), desc: t('不新写：只删面板旧版本写进去的条目，和你点「移到面板」的那一条') }
+        ? {
+            title: t('MCP 工具库'),
+            desc: t('只在你把插件的工具一键接给它、撤销，或者挂载接手那一条时改那一条，别的条目不动'),
+          }
         : { title: t('MCP 工具库'), desc: t('你在「MCP」里把工具开给这个 Agent 时写进它的配置') }
     case 'cli-settings':
       return { title: t('它自己的设置'), desc: t('你在这一页改它自己的设置项时写') }
@@ -107,13 +124,22 @@ export function outsideLabel(w: OutsideWrite): { title: string; desc: string } {
         title: t('它自己的技能和命令'),
         desc: t('面板只看不改；你点「移到面板」时把那一份挪进回收站'),
       }
-    case 'global-doc':
+    case 'mount':
       return {
-        title: t('全局说明'),
+        title: t('挂载到 Agent'),
         desc: t(
-          '你在「挂载到 Agent」里挂载时写一段指引（只有面板目录的路径），卸下时删掉；面板旧版本部署进去、没改过的整份会清掉',
+          '你在「挂载到 Agent」里挂载时写几处指向（约定、技能、工具都指到面板目录里的），卸下时全部撤掉，你自己写的内容一个字不动',
         ),
       }
+    case 'global-doc':
+      return w.when === 'cleanup'
+        ? { title: t('全局说明'), desc: t('不新写：只清面板旧版本部署进去、没改过的整份') }
+        : {
+            title: t('全局说明'),
+            desc: t(
+              '你在「挂载到 Agent」里挂载时写一段指引（只有面板目录的路径），卸下时删掉；面板旧版本部署进去、没改过的整份会清掉',
+            ),
+          }
     case 'hook-trust':
       return { title: t('钩子信任'), desc: t('不新写：只清面板旧版本写进去的信任条目，现在随启动参数带') }
     default:

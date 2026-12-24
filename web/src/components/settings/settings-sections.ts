@@ -124,13 +124,13 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
     group: t('Agent 与 AI'),
     aliases: ['部署', '全局说明'],
   },
-  // 让面板外直接运行的 Agent 也读面板的通用约定和技能索引（ADR 0108）
+  // 面板外直接打开的 Agent 也用面板的约定、技能和工具（ADR 0108、0113）
   {
     id: 'mounts',
     label: t('挂载到 Agent'),
     icon: Link2,
     group: t('Agent 与 AI'),
-    aliases: ['挂载', '桌面版 Codex', '共用技能'],
+    aliases: ['挂载', '卸下', '挂到哪', '挂什么', '面板外使用', '外面也用', '通用约定', '桌面版 Codex', '共用技能'],
   },
   // 本机的各个 Agent：左栏一项，二级列表里是总览和各个 CLI 自己的设置
   {

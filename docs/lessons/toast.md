@@ -15,3 +15,9 @@ paths: web/src/components/ui/toaster.tsx, web/src/lib/toast.ts, web/src/index.cs
 - 规则：提示停在右下角时，会盖住右栏、详情栏底部的「保存」这类按钮；界面检查里先出一条提示、紧接着点右下角按钮的步骤，要先关掉提示再点（点提示的「关闭」），别等它自己消失拖慢检查。
 - 起因：299331a 把提示挪到右下角后，`scripts/ui/08-misc.mjs`「计划详情」先被拦下出了一条出错提示，第二次点「保存」被提示挡住超时。
 - 防线：`scripts/ui/08-misc.mjs` 计划详情那段。
+
+## 挂在 body 上的浮层，弹窗开着时要自己收得到点击
+
+- 规则：提示、菜单这类画在 `body` 上的东西，弹窗开着时 Radix 会把 `body` 设成 `pointer-events: none`，点它们也算「点到弹窗外面」。要两边都处理：自己写 `pointer-events: auto`，`Modal` 的 `onInteractOutside` 里放过它。给提示加「撤销」「去看看」这类按钮时，在弹窗里点一遍。
+- 起因：设置里的操作几乎都在弹窗里，「已恢复推荐」提示上的「撤销」点了没反应，点到的是后面的遮罩，弹窗还跟着关了（2026-12-24）。
+- 防线：`scripts/ui/05e-mounts.mjs` 在设置弹窗里点提示上的「撤销」。

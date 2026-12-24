@@ -300,10 +300,15 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   }
   await hit(A.setSkillLimit, { body: { tokens: skills.limit } })
 
-  // 挂载到 Agent：只读列表（挂载会写 Agent 的全局说明，不探）；面板目录的 AGENTS.md 读一份、技能名单原样存回去
-  await hit(MT.list)
-  const doc = (await hit(SD.state)) as { skills: { name: string; listed: boolean; blocked?: string }[] }
-  await hit(SD.save, { body: { skillsOff: doc.skills.filter((x) => !x.blocked && !x.listed).map((x) => x.name) } })
+  // 挂载到 Agent：只读状态，把勾选原样存一次（没挂着就只写面板自己的文件；挂载、卸下会写 Agent 的配置，不探）；
+  // 通用约定读一份，空着存一次（不带 body 就是不改）
+  const mounts = (await hit(MT.state)) as { items: { id: string; category: string }[]; agents: { cli: string }[] }
+  const agent = mounts.agents[0]?.cli
+  if (agent) await hit(MT.picks, { body: { cli: agent, set: {} } })
+  const item = mounts.items[0]
+  if (item) await hit(MT.category, { body: { id: item.id, category: null } })
+  await hit(SD.state)
+  await hit(SD.save, { body: {} })
 
   // 数据和清理：只读的几个，加一次只导出配置（清理和导入会动数据，不探）
   await hit(D.usage)

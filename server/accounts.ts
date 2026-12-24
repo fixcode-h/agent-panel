@@ -517,13 +517,12 @@ function unsetToml(text: string, dotted: string) {
   const lines = text ? text.split(/\r?\n/) : []
   while (lines.length && lines.at(-1) === '') lines.pop()
   const parts = dotted.split('.')
-  if (parts.length === 1) {
-    const at = tomlRootIndex(lines, parts[0])
-    if (at >= 0) lines.splice(at, 1)
-  } else {
-    const range = tomlRange(lines, parts)
-    if (range) lines.splice(range.from, range.to - range.from)
-  }
+  const at = parts.length === 1 ? tomlRootIndex(lines, parts[0]) : -1
+  const range = parts.length === 1 ? undefined : tomlRange(lines, parts)
+  // 没有这个键就原样返回：下面会整理空行，每次执行都走一遍会把用户自己留的空行压掉
+  if (at < 0 && !range) return text
+  if (range) lines.splice(range.from, range.to - range.from)
+  else lines.splice(at, 1)
   return (
     lines
       .join('\n')
@@ -538,7 +537,7 @@ async function applyTomlEdit(e: JsonEdit, env: NodeJS.ProcessEnv) {
   let next = before
   for (const [k, v] of Object.entries(e.set)) next = setToml(next, k, v, e.merge)
   for (const k of e.unset) next = unsetToml(next, k)
-  // 只差结尾空行的不算改动（unsetToml 会整理空行）：没有要删的键就不碰用户的文件、也不凭空建一个
+  // 只差结尾空行的不算改动（setToml 会整理空行）：没有要改的就不碰用户的文件、也不凭空建一个
   if (next.trim() === before.trim()) return
   await mkdir(path.dirname(file), { recursive: true })
   await writeCliConfigText(file, next)

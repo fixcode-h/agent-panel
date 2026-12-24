@@ -34,8 +34,6 @@ export const EN_MCP_EXTERNAL: Record<string, string> = {
   没接入: 'Not connected',
   没有这个接入方: 'No such connected agent',
   生成凭据和配置: 'Create credential and config',
-  '让面板外的 Agent（终端里的 Claude Code、Codex 等）也能用这个插件的工具，面板没开时也能用。每个接入方有自己的凭据，可以随时撤销。一键接入写进那个 Agent 的全局 MCP 配置；手动安装给出命令和配置片段，自己执行或粘贴。':
-    "Let agents outside the panel (Claude Code, Codex and others in a terminal) use this plugin's tools, even when the panel is closed. Each connected agent has its own credential that you can revoke at any time. Connect writes into that agent's global MCP config; Manual install gives you a command and config snippet to run or paste yourself.",
   还没用过: 'not used yet',
   '这个接入方的名字，例如 公司电脑的 Claude Code': 'A name for this agent, e.g. Claude Code on my work computer',
   '这个来源没有提供面板外使用（插件没开或版本太旧）':

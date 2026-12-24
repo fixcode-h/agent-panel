@@ -259,7 +259,7 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
         <UsageSection pricingModel={form.usagePricingModel} onPricingModel={setPart('usagePricingModel')} />
       )}
       {cur.id === 'deploy' && <DeploySection />}
-      {cur.id === 'mounts' && <MountsSection />}
+      {cur.id === 'mounts' && <MountsSection onSection={onSection} />}
       {cur.id === 'knowledge' && (
         <KnowledgeSettingsSection
           tab={ctx.section === 'experience' ? 'experience' : 'lessons'}
@@ -283,17 +283,20 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
 export function SettingsDialog({
   open,
   section,
+  seq,
   onOpenChange,
 }: {
   open: boolean
   section?: string
+  /** 每要求跳一次加一：设置里的按钮跳去别的分类时，要的可能和上次是同一个 */
+  seq?: number
   onOpenChange: (open: boolean) => void
 }) {
   const { settings } = useData()
   const [cur, setCur] = useState(section ?? 'general')
   useEffect(() => {
     if (open) setCur(section ?? 'general')
-  }, [open, section])
+  }, [open, section, seq])
   return (
     // 点设置外面的空白处不关闭（Modal 默认），避免改到一半误关；用右上角的关闭按钮或 Esc 关闭。
     // 标题栏、左栏都由 SettingsBody 自己画，所以用 bare 外壳

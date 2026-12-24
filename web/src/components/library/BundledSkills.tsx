@@ -16,6 +16,9 @@ export const categoryLabel = (id: string) => BUNDLED_CATEGORIES.find((c) => c.id
  * 这些技能随面板发布、放在安装目录里原地读（只读，随版本更新），所有 Agent 共用（ADR 0083、用户 2026-12-16）；
  * 行尾的颜色点是另外装到了哪些 Agent 自己的目录，「仅面板」标出离开面板用不了的
  */
+/** 离不开面板的工具，挂出去也带不过去 */
+const panelOnly = (i: BundledSkill) => i.portability?.level === 'needs-tools' && !i.portability.mountable
+
 export function BundledSkills({
   query,
   picked,
@@ -59,9 +62,9 @@ export function BundledSkills({
               title={i.name}
               subtitle={i.description || t('没有说明')}
               monoSubtitle={false}
-              // 装到了哪些 Agent（颜色点）；只能在面板用的再标一下，免得以为能装出去直接用
+              // 装到了哪些 Agent（颜色点）；只能在面板用的再标一下，免得以为在外面也能用
               trailing={
-                i.agents?.length || i.portability?.level === 'needs-tools' ? (
+                i.agents?.length || panelOnly(i) ? (
                   <span
                     className="flex shrink-0 items-center gap-1"
                     title={
@@ -70,9 +73,7 @@ export function BundledSkills({
                         : undefined
                     }
                   >
-                    {i.portability?.level === 'needs-tools' && (
-                      <span className="mr-0.5 text-caption text-subtle">{t('仅面板')}</span>
-                    )}
+                    {panelOnly(i) && <span className="mr-0.5 text-caption text-subtle">{t('仅面板')}</span>}
                     {i.agents?.map((a) => (
                       <span key={a} className="h-1.5 w-1.5 rounded-full" style={{ background: cliColor(a) }} />
                     ))}

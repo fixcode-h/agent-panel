@@ -8,11 +8,13 @@
  *
  * 用法：平时用 check.mjs（和 system-prompt-resume.mjs 一起跑、能自动装 CLI）；单独跑
  *   node scripts/real-cli/facts.mjs claude codex     # 不写就跑找得到的；怎么指定程序见 harness.mjs 开头
+ *   REAL_CLI_ONLY=挂载 node scripts/real-cli/facts.mjs  # 只核对说明里带这个词的几条
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { innerKind as kind, realPanel, runClean, toolsOf, versionOf } from './harness.mjs'
+import { mountFacts, OUTSIDE } from './mount-facts.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const catalog = JSON.parse(readFileSync(path.join(root, 'shared/models/catalog.json'), 'utf8')).models
@@ -236,6 +238,7 @@ const KINDS = {
         ['a.txt', 'new.txt', 'old.txt'],
       ),
       modelsFact,
+      ...mountFacts('claude', 'claude-opus-5-6'),
     ],
   },
   codex: {
@@ -324,12 +327,19 @@ const KINDS = {
         ['a.txt', 'gone.txt', 'new.txt', 'old.txt', 'sub/moved.txt'],
       ),
       modelsFact,
+      ...mountFacts('codex', 'gpt-5.5'),
     ],
   },
 }
 
 // 外层：每个 CLI 用干净的环境单独起一个自己
-if (!kind) process.exit(runClean(fileURLToPath(import.meta.url), Object.keys(KINDS), process.argv.slice(2)) ? 1 : 0)
+const only = process.env.REAL_CLI_ONLY ?? ''
+if (!kind) {
+  const failed = runClean(fileURLToPath(import.meta.url), Object.keys(KINDS), process.argv.slice(2), {
+    REAL_CLI_ONLY: only,
+  })
+  process.exit(failed ? 1 : 0)
+}
 
 const { runShard } = await import('../e2e/harness.mjs')
 const { cli, facts } = KINDS[kind]
@@ -338,12 +348,13 @@ await runShard(
   async (api) => {
     // 接下来 times 次请求报多少用量：报完回到平常的小用量，不然压缩完又满、会一直压下去
     const usage = { input: 0, times: 0 }
-    // 接下来几次请求让模型依次调这几个工具
-    const script = { model: cli.model, tools: [] }
+    // 接下来几次请求让模型依次调这几个工具；outside 是不经面板直接起 CLI 时的（mount-facts.mjs）
+    const script = { model: cli.model, tools: [], outside: [] }
     const panel = await realPanel(api, cli, {
       reply: (body) => {
         // 只给对话自己的请求（带着角色设定）：起标题这类辅助请求在别的目录里跑，被它拿走就没人做了
-        const tool = JSON.stringify(body).includes('ROLE_V') && script.tools.shift()
+        const text = JSON.stringify(body)
+        const tool = (text.includes('ROLE_V') ? script.tools : text.includes(OUTSIDE) ? script.outside : []).shift()
         if (tool) return { tool }
         return usage.times-- > 0 ? { input: usage.input } : {}
       },
@@ -352,7 +363,7 @@ await runShard(
     const cache = new Map()
     const first = (model) => cache.get(model) ?? cache.set(model, panel.talk({ model }).say('先看看')).get(model)
     let failed = 0
-    for (const { what, where, remind, check } of facts) {
+    for (const { what, where, remind, check } of facts.filter((f) => f.what.includes(only))) {
       const line = { cli: kind, what, where, level: 'ok' }
       try {
         line.detail = await check({ ...api, panel, usage, script, first })

@@ -10,7 +10,7 @@ const slash = (p: string) => p.replaceAll('\\', '/')
 /** 能不能列进索引只看关联度：通用正文的才列；依赖插件工具的、正文里直接写了面板工具的列不了 */
 export function sharedSkillRow(
   a: { name: string; source: SharedDocSkill['source']; dir: string; md: string },
-  off: Set<string>,
+  off: ReadonlySet<string>,
 ): SharedDocSkill {
   const level = portabilityOf(a.md).level
   const blocked = level === 'standalone' ? undefined : level

@@ -1,7 +1,5 @@
 /** 英文词典的一部分，键是中文原文 */
 export const EN_SETTINGS: Record<string, string> = {
-  'MCP 工具让 Agent 能连上外部的服务和数据（文档、数据库、浏览器…）。在这里装的存在面板里，面板启动 Agent 时带过去：「全局」的所有项目都带，「按项目生效」的只在项目设置「能力」里打开了它的项目里带。交给哪个 Agent 由右边的开关决定；Agent 自己配置里已有的也会列出来，只读，可以移到面板。':
-    'MCP tools let agents reach external services and data (docs, databases, browsers…). Tools added here are stored in the panel and passed when the panel starts an agent: "Global" ones go to every project, "Per-project" ones only to projects that turned them on under Capabilities. The switches on the right decide which agents get a tool. Tools already in an agent\'s own config are listed too, read-only, and can be moved to the panel.',
   '还有没保存的修改，确定放弃？': 'Discard unsaved changes?',
   最新: 'Newest',
   排序: 'Sort',
@@ -661,8 +659,6 @@ export const EN_SETTINGS: Record<string, string> = {
   按项目生效: 'Per project',
   '只在项目设置「能力」里打开了它的项目里交给 Agent':
     'Handed to agents only in projects that turn it on under Capabilities in project settings',
-  '{names} 的全局配置里还有一份不一样的同名工具（多半是在 Agent 里自己加的），面板没动它。':
-    '{names} still has a different tool with the same name in its global config (probably added in the agent itself); the panel left it alone.',
   生效范围: 'Scope',
   '还没有装 MCP 工具，点右上角「添加」。': 'No MCP tools yet — click “Add” at the top right.',
   '在 {cli} 里启用': 'Enable in {cli}',
@@ -672,8 +668,6 @@ export const EN_SETTINGS: Record<string, string> = {
   测试连接: 'Test connection',
   '已经有「{name}」这个 MCP 工具了：去「MCP 工具」页改它，或者换个名字':
     'There is already an MCP tool named "{name}". Edit it on the MCP tools page, or pick another name',
-  'Agent 自己的配置里已经有「{name}」了：在「MCP 工具」页把它移到面板再改，或者换个名字':
-    'An agent already has "{name}" in its own config. Move it to the panel on the MCP tools page and edit it there, or pick another name',
   '没写明是新建还是修改（mode 写 create 或 update），没有保存。页面是面板更新前打开的话，刷新一下再存':
     'The request does not say whether this is new or an edit (set mode to create or update), so nothing was saved. If this page was open before the panel updated, refresh it and save again',
   已经有同名的工具了: 'A tool with this name already exists',

@@ -3,12 +3,23 @@
  * 主目录是临时的（见 harness.mjs），四个 CLI 各跑一轮对话——带全局说明、每轮都带的技能、钩子、面板的工具服务，
  * 先用账号、再用自定义 API——跑完主目录里多出或改动的文件，必须都在「外写清单」（shared/cli/outside.ts，
  * 从 CLI 定义算出来）里，并且面板记了账。以后谁再加一处往 CLI 目录写的代码，这里直接红。
+ * 最后是「挂载到 Agent」（ADR 0113）：只写那几处、都记账，卸下后每个文件、链接、目录和挂载前逐字相同；
+ * 从旧版本带过来的旧挂载升级后一处不动，用户点了才换成新的。
  *
  * 和其他分片并行跑：每个分片自己有临时数据目录、假 CLI 日志、端口和服务（见 harness.mjs）。
  */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import path from 'node:path'
 
 import { runShard } from './harness.mjs'
@@ -29,6 +40,25 @@ function snapshot(dir) {
   if (existsSync(dir)) walk(dir)
   return out
 }
+/**
+ * 各 Agent 目录下现在有的全部东西：文件是原文，目录和链接写成记号。「卸下后逐字相同」要连空目录、链接一起比，
+ * 上面那个快照会跟着链接走进去，也看不到空目录
+ */
+function agentTree(home) {
+  const out = {}
+  const walk = (rel) => {
+    const p = path.join(home, rel)
+    const st = lstatSync(p)
+    if (st.isSymbolicLink()) out[rel] = `-> ${readlinkSync(p)}`
+    else if (st.isDirectory()) {
+      out[`${rel}/`] = ''
+      for (const name of readdirSync(p)) walk(`${rel}/${name}`)
+    } else out[rel] = readFileSync(p, 'utf8')
+  }
+  for (const d of ['.claude', '.claude.json', '.codex', '.agents', '.pi', '.commandcode'])
+    if (existsSync(path.join(home, d))) walk(d)
+  return Object.fromEntries(Object.entries(out).filter(([f]) => !NOT_PANEL.some((re) => re.test(f))))
+}
 const changed = (before, after) => [...after].filter(([f, h]) => before.get(f) !== h).map(([f]) => f)
 
 /**
@@ -45,129 +75,230 @@ const NOT_PANEL = [
   /\.jsonl$/,
 ]
 
-await runShard('面板不往面板外放东西', async (api) => {
-  const { call, waitDone, step, setupBase, homeDir, dataDir, projectDir } = api
-  const { project, settings } = await setupBase()
-  // 全局说明：保存后每轮随系统提示词带，不写进 CLI 的全局文件
-  await call('POST', '/deploy/run', {
-    agentsMd: '# 守护测试的全局说明\n',
-    clis: ['claude', 'codex', 'pi', 'commandcode'],
-  })
-  const CLIS = ['claude', 'codex', 'pi', 'commandcode']
-  const round = async (cli, prompt) => {
-    const t = await call('POST', '/tasks', { projectId: project.id, mode: 'chat', agentId: '', cli, prompt })
-    return waitDone(t.id, 40000)
-  }
-  const ledger = () => {
-    const f = path.join(dataDir, 'config/outside-writes.json')
-    return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {}
-  }
+// 旧版本（ADR 0108）往 Codex 的全局说明里写的那一段：原来的内容在前面，中间空一行
+const CODEX_MINE = '# 我的约定\n\n用中文回答。\n'
+const oldBlock = (dataDir) =>
+  [
+    '<!-- agent-panel:start 由 Agent 面板的「挂载到 Agent」写入，卸下时删除，不要手改这一段 -->',
+    '## Agent 面板的通用约定和技能',
+    '',
+    '开始任何任务之前，先读下面这个文件，并照里面的约定做：',
+    '',
+    `\`${dataDir}/shared/AGENTS.md\``,
+    '',
+    '文件里还有一份技能索引：任务符合某个技能的「什么时候用」时，再去读它指向的 SKILL.md。',
+    '<!-- agent-panel:end -->',
+  ].join('\n')
 
-  // ---- 账号方式：四个 CLI 各一轮，主目录里不该有任何面板写的东西 ----
-  let before = snapshot(homeDir)
-  const projBefore = snapshot(projectDir)
-  for (const cli of CLIS) await round(cli, `用 ${cli} 看一下这个项目`)
-  let diff = changed(before, snapshot(homeDir)).filter((f) => !NOT_PANEL.some((re) => re.test(f)))
-  assert.deepEqual(diff, [], `账号方式跑一轮，主目录里多了或改了：${diff.join('、')}`)
-  assert.deepEqual(Object.keys(ledger()), [], '没有外写，账本是空的')
-  for (const f of [
+/** 旧版本留下的：Codex 挂着旧的那一段，用户关掉过一个技能 */
+function leaveOldMount({ dataDir, homeDir }) {
+  const file = path.join(homeDir, '.codex/AGENTS.md')
+  const block = oldBlock(dataDir)
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, `${CODEX_MINE}\n${block}\n`)
+  mkdirSync(path.join(dataDir, 'config'), { recursive: true })
+  const hash = createHash('sha256').update(block).digest('hex')
+  const at = '2026-12-18T00:00:00.000Z'
+  writeFileSync(
+    path.join(dataDir, 'config/agent-mounts.json'),
+    JSON.stringify({ codex: { file, hash, style: 'pointer', at, pad: 1 } }),
+  )
+  writeFileSync(path.join(dataDir, 'config/shared-doc.json'), JSON.stringify({ skillsOff: ['lua-code-style'] }))
+}
+
+/** 挂载到 Agent（ADR 0113）：旧挂载升级后的样子、换成新的、挂着时面板里照常跑、改勾选、全部卸下 */
+async function mountSteps({ call, calls, step, homeDir, dataDir, round, ledger }) {
+  const read = (f) => readFileSync(path.join(homeDir, f), 'utf8')
+  const mount = path.join(dataDir, 'mount')
+  const row = (st, cli) => st.agents.find((a) => a.cli === cli)
+  const differs = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((f) => a[f] !== b[f]).sort()
+
+  // 升级上来：旧的那一段一个字没动、继续有效；页面上标成旧挂法，并列出换过去会少掉的技能
+  const old = row(await call('GET', '/mounts'), 'codex')
+  assert.equal(old.status, 'legacy')
+  assert.equal(read('.codex/AGENTS.md'), `${CODEX_MINE}\n${oldBlock(dataDir)}\n`, '用户没点之前不改 Agent 的配置')
+  assert.ok(existsSync(path.join(dataDir, 'shared/AGENTS.md')), '旧的那一段指着的文件照常更新')
+  assert.ok(old.lost.includes('grilling'), `默认不带、以前能读到的要列出来：${old.lost.join('、')}`)
+  assert.ok(!old.lost.includes('lua-code-style') && !old.checked.includes('skill:lua-code-style'), '以前关掉的还是关着')
+  step('旧挂载升级后一处不动，标成旧挂法，以前关掉的技能还是关着')
+
+  // 用户自己的配置：各种换行、缩进、没有结尾换行，都要原样回来
+  const own = {
+    '.claude/CLAUDE.md': '# 我自己的约定',
+    '.claude/settings.json': '{\r\n    "model": "opus",\r\n    "permissions": { "allow": ["Bash(ls:*)"] }\r\n}\r\n',
+    '.codex/config.toml': '# 我的\nmodel = "gpt-5"\n\n\n[projects."/w"]\ntrust_level = "trusted"',
+    '.agents/skills/mine/SKILL.md': '---\nname: mine\ndescription: 我自己的技能\n---\n',
+  }
+  for (const [f, text] of Object.entries(own)) {
+    mkdirSync(path.dirname(path.join(homeDir, f)), { recursive: true })
+    writeFileSync(path.join(homeDir, f), text)
+  }
+  const server = { name: 'docs', transport: 'stdio', command: 'node', args: ['x.mjs'], env: {}, url: '', headers: {} }
+  await call('PUT', '/mcp-tools/docs', { mode: 'create', server, clis: [] })
+  const before = agentTree(homeDir)
+  await call('POST', '/mounts/mount', { cli: 'claude' })
+  const st = await call('POST', '/mounts/mount', { cli: 'codex', picks: { 'mcp:docs': true, 'skill:grilling': true } })
+  assert.deepEqual([row(st, 'claude').status, row(st, 'codex').status], ['mounted', 'mounted'])
+  const mounted = agentTree(homeDir)
+  const touched = differs(before, mounted)
+  assert.deepEqual(touched, [
+    '.agents/skills/agent-panel',
     '.claude/CLAUDE.md',
+    '.claude/settings.json',
     '.codex/AGENTS.md',
-    '.pi/agent/AGENTS.md',
-    '.commandcode/AGENTS.md',
-    '.agents/skills',
+    '.codex/config.toml',
   ])
-    assert.ok(!existsSync(path.join(homeDir, f)), `没有往 ${f} 放全局说明或技能`)
-  assert.ok(!existsSync(path.join(homeDir, '.codex/config.toml')), '没有往 Codex 的配置里写钩子信任')
-  // 项目目录：Command Code 的面板工具服务执行期间写 .mcp.json，执行完要还原，不留下
-  const projDiff = changed(projBefore, snapshot(projectDir)).filter((f) =>
-    /(^|\/)\.mcp\.json$|^\.commandcode\//.test(f),
-  )
-  assert.deepEqual(projDiff, [], `项目里留下了面板的配置：${projDiff.join('、')}`)
-  step('账号方式：四个 CLI 各跑一轮，主目录和项目里没有留下面板的东西')
+  for (const f of touched) assert.equal(ledger()[path.join(homeDir, f)]?.what, 'mount', `${f} 记了账`)
 
-  // ---- 自定义 API：只有「只认配置文件」的 CLI（Pi、Command Code）会写，而且写的都记了账、不含密钥 ----
-  const KEY = 'sk-guard-outside-0001'
-  before = snapshot(homeDir)
-  await call('PUT', '/settings', {
-    ...settings,
-    apis: [
-      {
-        id: 'g1',
-        name: '守护接口',
-        provider: 'guard',
-        protocol: 'openai-chat',
-        baseUrl: 'https://guard.example/v1',
-        apiKey: KEY,
-        authHeader: 'bearer',
-        models: ['g-1'],
-      },
-      {
-        id: 'g2',
-        name: '守护 Claude',
-        provider: 'guard-claude',
-        protocol: 'anthropic',
-        baseUrl: 'https://guard.example',
-        apiKey: KEY,
-        authHeader: 'bearer',
-        models: ['g-c'],
-      },
-      {
-        id: 'g3',
-        name: '守护 Codex',
-        provider: 'guard-codex',
-        protocol: 'openai-responses',
-        baseUrl: 'https://guard.example/v1',
-        apiKey: KEY,
-        authHeader: 'bearer',
-        models: ['g-x'],
-      },
-    ],
-    clis: {
-      ...settings.clis,
-      claude: { ...settings.clis.claude, authMode: 'api', apiId: 'g2', defaultModel: 'g-c' },
-      codex: { ...settings.clis.codex, authMode: 'api', apiId: 'g3', defaultModel: 'g-x' },
-      pi: { ...settings.clis.pi, authMode: 'api', apiId: 'g1', defaultModel: 'g-1' },
-      commandcode: { ...settings.clis.commandcode, authMode: 'api', apiId: 'g1', defaultModel: 'g-1' },
-    },
-  })
-  for (const cli of CLIS) await round(cli, `用 ${cli} 的自定义 API 看一下`)
-  const after = snapshot(homeDir)
-  diff = changed(before, after).filter((f) => !NOT_PANEL.some((re) => re.test(f)))
-  const book = ledger()
-  const noted = new Set(Object.keys(book).map((f) => path.relative(homeDir, f).replaceAll('\\', '/')))
-  const unbooked = diff.filter((f) => !noted.has(f))
-  assert.deepEqual(unbooked, [], `自定义 API 跑一轮，主目录里有没记账的改动：${unbooked.join('、')}`)
-  // Claude Code、Codex 的 API 全走参数和环境变量，Pi 的经扩展带（模型表在面板自己的目录里）：它们的目录一个文件都不该动
-  const wrong = diff.filter((f) => /^\.claude|^\.codex|^\.pi\//.test(f))
-  assert.deepEqual(wrong, [], `Claude Code / Codex / Pi 用自定义 API 不该写配置：${wrong.join('、')}`)
-  for (const e of Object.values(book))
-    assert.equal(e.what, 'api-config', `这一段只该有自定义 API 的外写：${JSON.stringify(e)}`)
-  // 只剩 Command Code：它的自定义接口只认 ~/.commandcode/providers.json
-  assert.deepEqual([...new Set(Object.values(book).map((e) => e.cli))], ['commandcode'])
-  // 写进去的配置里没有密钥：只有环境变量的名字
-  for (const f of diff) assert.ok(!readFileSync(path.join(homeDir, f), 'utf8').includes(KEY), `${f} 里有明文密钥`)
-  step('自定义 API：只有 Command Code 写了自己的配置，记了账，没有明文密钥；Pi 的写在面板目录里')
+  // 写进去的只是指向，指着的东西都在；路径里没有版本号，面板升级不用重新挂
+  const settings = JSON.parse(read('.claude/settings.json'))
+  const market = settings.extraKnownMarketplaces['agent-panel'].source.path
+  assert.equal(market, path.join(mount, 'claude'))
+  assert.equal(settings.enabledPlugins['agent-panel@agent-panel'], true)
+  assert.equal(settings.model, 'opus')
+  assert.ok(existsSync(path.join(market, '.claude-plugin/marketplace.json')))
+  assert.ok(existsSync(path.join(market, 'agent-panel/skills/project-vcs/SKILL.md')))
+  const skills = readdirSync(path.join(homeDir, '.agents/skills/agent-panel'))
+  assert.ok(skills.includes('grilling') && !skills.includes('lua-code-style'), `挂载前勾回来的带上了：${skills}`)
+  assert.ok(read('.codex/config.toml').startsWith(own['.codex/config.toml']))
+  assert.match(read('.codex/config.toml'), /\[mcp_servers\.docs\][\s\S]*env_vars = \["AGENT_PANEL_RUN"\]/)
+  const doc = read('.codex/AGENTS.md')
+  assert.ok(doc.startsWith(CODEX_MINE) && doc.includes(`${mount}/codex/AGENTS.md`) && !doc.includes('shared/AGENTS.md'))
+  assert.match(doc, /`\$grilling`：/, 'Codex 的技能清单不带说明，指引里要有什么时候用哪个')
+  for (const f of touched) if (f !== touched[0]) assert.ok(!read(f).includes('0.11.5'), `${f} 里不该有面板的版本号`)
+  step('挂载到 Claude Code 和 Codex：只写了那五处指向并记账，旧的那一段换成新的')
 
-  // ---- 挂载到 Agent（ADR 0108）：用户点了才写，只动那一个全局说明文件，记账；卸下后和挂载前一模一样 ----
-  before = snapshot(homeDir)
-  await call('POST', '/mounts/mount', { cli: 'codex' })
-  diff = changed(before, snapshot(homeDir)).filter((f) => !NOT_PANEL.some((re) => re.test(f)))
-  assert.deepEqual(diff, ['.codex/AGENTS.md'], `挂载到 Codex 只该动它的全局说明：${diff.join('、')}`)
-  const mounted = ledger()[path.join(homeDir, '.codex/AGENTS.md')]
-  assert.equal(mounted?.what, 'global-doc', '挂载写的那个文件记了账')
-  const doc = readFileSync(path.join(homeDir, '.codex/AGENTS.md'), 'utf8')
-  assert.match(
-    doc,
-    /agent-panel:start[\s\S]*shared\/AGENTS\.md[\s\S]*agent-panel:end/,
-    '写进去的是指到面板目录的那一段',
-  )
-  assert.ok(existsSync(path.join(dataDir, 'shared/AGENTS.md')), '面板目录里的 AGENTS.md 生成了')
-  // 面板里的对话照常跑：挂载了的 Agent 系统提示词里多一句「跳过那一段」，不重复读
-  await round('codex', '挂载之后用 codex 再看一下')
-  await call('POST', '/mounts/unmount', { cli: 'codex' })
-  diff = changed(before, snapshot(homeDir)).filter((f) => !NOT_PANEL.some((re) => re.test(f)))
-  assert.deepEqual(diff, [], `卸下后主目录应该和挂载前一样：${diff.join('、')}`)
-  assert.ok(!existsSync(path.join(homeDir, '.codex/AGENTS.md')), '只有面板那一段的文件卸下后删掉')
-  step('挂载到 Agent：只写那一个全局说明并记账，卸下后和挂载前一模一样')
-})
+  // 面板里的对话照常跑：挂载的那一份关掉，Agent 的配置不动
+  await round('claude', '挂着的时候用 claude 看一下')
+  await round('codex', '挂着的时候用 codex 看一下')
+  const argsOf = (kind) =>
+    calls()
+      .findLast((c) => c.kind === kind && c.args.length)
+      .args.join(' ')
+  assert.match(argsOf('codex'), /skills\.config=\[.*agent-panel\/grilling\/SKILL\.md/, '挂进去的技能在面板里关掉')
+  assert.match(argsOf('claude'), /--settings /, '用启动设置关掉挂进去的插件')
+  assert.deepEqual(agentTree(homeDir), mounted, '面板里跑一轮不动 Agent 的配置')
+  // 改勾选只换挂载目录里的内容
+  await call('PUT', '/mounts/picks', { cli: 'claude', set: { 'skill:project-vcs': false } })
+  assert.ok(!existsSync(path.join(market, 'agent-panel/skills/project-vcs')), '取消勾选的技能目录删掉')
+  assert.deepEqual(agentTree(homeDir), mounted, '改勾选不动 Agent 的配置')
+  step('挂着时面板里照常跑、不重复带；改勾选只换挂载目录')
+
+  await call('POST', '/mounts/unmount-all')
+  assert.deepEqual(agentTree(homeDir), { ...before, '.codex/AGENTS.md': CODEX_MINE }, '全部卸下后逐字相同')
+  assert.deepEqual([existsSync(path.join(mount, 'claude')), existsSync(path.join(mount, 'codex'))], [false, false])
+  // 没有新挂法的 Agent 照旧只写一段文字指路，卸下后不留文件
+  await call('POST', '/mounts/mount', { cli: 'pi' })
+  const pi = differs(before, agentTree(homeDir)).filter((f) => !f.endsWith('/'))
+  assert.deepEqual(pi, ['.codex/AGENTS.md', '.pi/agent/AGENTS.md'])
+  assert.equal(ledger()[path.join(homeDir, '.pi/agent/AGENTS.md')]?.what, 'global-doc')
+  await call('POST', '/mounts/unmount', { cli: 'pi' })
+  assert.deepEqual(differs(before, agentTree(homeDir)), ['.codex/AGENTS.md'], '连新建的目录也不留')
+  step('卸下：每个文件、链接、目录和挂载前逐字相同')
+}
+
+await runShard(
+  '面板不往面板外放东西',
+  async (api) => {
+    const { call, waitDone, step, setupBase, homeDir, dataDir, projectDir } = api
+    const { project, settings } = await setupBase()
+    // 全局说明：保存后每轮随系统提示词带，不写进 CLI 的全局文件
+    await call('POST', '/deploy/run', {
+      agentsMd: '# 守护测试的全局说明\n',
+      clis: ['claude', 'codex', 'pi', 'commandcode'],
+    })
+    const CLIS = ['claude', 'codex', 'pi', 'commandcode']
+    const round = async (cli, prompt) => {
+      const t = await call('POST', '/tasks', { projectId: project.id, mode: 'chat', agentId: '', cli, prompt })
+      return waitDone(t.id, 40000)
+    }
+    const ledger = () => {
+      const f = path.join(dataDir, 'config/outside-writes.json')
+      return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {}
+    }
+
+    // ---- 账号方式：四个 CLI 各一轮，主目录里不该有任何面板写的东西 ----
+    let before = snapshot(homeDir)
+    const projBefore = snapshot(projectDir)
+    for (const cli of CLIS) await round(cli, `用 ${cli} 看一下这个项目`)
+    let diff = changed(before, snapshot(homeDir)).filter((f) => !NOT_PANEL.some((re) => re.test(f)))
+    assert.deepEqual(diff, [], `账号方式跑一轮，主目录里多了或改了：${diff.join('、')}`)
+    assert.deepEqual(Object.keys(ledger()), [], '没有外写，账本是空的')
+    // Codex 那份是旧挂载留下的（见 leaveOldMount），上面核对过没动
+    for (const f of ['.claude/CLAUDE.md', '.pi/agent/AGENTS.md', '.commandcode/AGENTS.md', '.agents/skills'])
+      assert.ok(!existsSync(path.join(homeDir, f)), `没有往 ${f} 放全局说明或技能`)
+    assert.ok(!existsSync(path.join(homeDir, '.codex/config.toml')), '没有往 Codex 的配置里写钩子信任')
+    // 项目目录：Command Code 的面板工具服务执行期间写 .mcp.json，执行完要还原，不留下
+    const projDiff = changed(projBefore, snapshot(projectDir)).filter((f) =>
+      /(^|\/)\.mcp\.json$|^\.commandcode\//.test(f),
+    )
+    assert.deepEqual(projDiff, [], `项目里留下了面板的配置：${projDiff.join('、')}`)
+    step('账号方式：四个 CLI 各跑一轮，主目录和项目里没有留下面板的东西')
+
+    // ---- 自定义 API：只有「只认配置文件」的 CLI（Pi、Command Code）会写，而且写的都记了账、不含密钥 ----
+    const KEY = 'sk-guard-outside-0001'
+    before = snapshot(homeDir)
+    await call('PUT', '/settings', {
+      ...settings,
+      apis: [
+        {
+          id: 'g1',
+          name: '守护接口',
+          provider: 'guard',
+          protocol: 'openai-chat',
+          baseUrl: 'https://guard.example/v1',
+          apiKey: KEY,
+          authHeader: 'bearer',
+          models: ['g-1'],
+        },
+        {
+          id: 'g2',
+          name: '守护 Claude',
+          provider: 'guard-claude',
+          protocol: 'anthropic',
+          baseUrl: 'https://guard.example',
+          apiKey: KEY,
+          authHeader: 'bearer',
+          models: ['g-c'],
+        },
+        {
+          id: 'g3',
+          name: '守护 Codex',
+          provider: 'guard-codex',
+          protocol: 'openai-responses',
+          baseUrl: 'https://guard.example/v1',
+          apiKey: KEY,
+          authHeader: 'bearer',
+          models: ['g-x'],
+        },
+      ],
+      clis: {
+        ...settings.clis,
+        claude: { ...settings.clis.claude, authMode: 'api', apiId: 'g2', defaultModel: 'g-c' },
+        codex: { ...settings.clis.codex, authMode: 'api', apiId: 'g3', defaultModel: 'g-x' },
+        pi: { ...settings.clis.pi, authMode: 'api', apiId: 'g1', defaultModel: 'g-1' },
+        commandcode: { ...settings.clis.commandcode, authMode: 'api', apiId: 'g1', defaultModel: 'g-1' },
+      },
+    })
+    for (const cli of CLIS) await round(cli, `用 ${cli} 的自定义 API 看一下`)
+    const after = snapshot(homeDir)
+    diff = changed(before, after).filter((f) => !NOT_PANEL.some((re) => re.test(f)))
+    const book = ledger()
+    const noted = new Set(Object.keys(book).map((f) => path.relative(homeDir, f).replaceAll('\\', '/')))
+    const unbooked = diff.filter((f) => !noted.has(f))
+    assert.deepEqual(unbooked, [], `自定义 API 跑一轮，主目录里有没记账的改动：${unbooked.join('、')}`)
+    // Claude Code、Codex 的 API 全走参数和环境变量，Pi 的经扩展带（模型表在面板自己的目录里）：它们的目录一个文件都不该动
+    const wrong = diff.filter((f) => /^\.claude|^\.codex|^\.pi\//.test(f))
+    assert.deepEqual(wrong, [], `Claude Code / Codex / Pi 用自定义 API 不该写配置：${wrong.join('、')}`)
+    for (const e of Object.values(book))
+      assert.equal(e.what, 'api-config', `这一段只该有自定义 API 的外写：${JSON.stringify(e)}`)
+    // 只剩 Command Code：它的自定义接口只认 ~/.commandcode/providers.json
+    assert.deepEqual([...new Set(Object.values(book).map((e) => e.cli))], ['commandcode'])
+    // 写进去的配置里没有密钥：只有环境变量的名字
+    for (const f of diff) assert.ok(!readFileSync(path.join(homeDir, f), 'utf8').includes(KEY), `${f} 里有明文密钥`)
+    step('自定义 API：只有 Command Code 写了自己的配置，记了账，没有明文密钥；Pi 的写在面板目录里')
+
+    await mountSteps({ ...api, round, ledger })
+  },
+  { beforeStart: leaveOldMount },
+)

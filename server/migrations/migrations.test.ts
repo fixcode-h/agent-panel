@@ -558,3 +558,101 @@ test('0025 条件合起来超过一个技能的上限：截到上限，不能让
   assert.equal(got.length, 20)
   assert.deepEqual(got[0], { kind: 'edit', value: '**/*.lua' }, '接替者自己的条件排在前面，不会被挤掉')
 })
+
+test('0026 挂载换成新的格式：旧账本一条变一处、配置不动；关掉的技能记成每个 Agent 都没勾；重跑和已有勾选的不变', async () => {
+  const { MountLedger } = await import('../../shared/mounts/ledger.ts')
+  const { MountPicks } = await import('../../shared/mounts/picks.ts')
+  const d = usedDir(MIN_DATA_VERSION)
+  const [ledger, picks, doc] = ['agent-mounts', 'mount-picks', 'shared-doc'].map((n) =>
+    path.join(d, `config/${n}.json`),
+  )
+  const go = async () => {
+    write(path.join(d, 'data-version.json'), { version: 25, history: [] })
+    await runMigrations({ dataDir: d, log: quiet })
+  }
+  // 没挂过、没关过技能的：一个文件都不多建
+  await go()
+  assert.deepEqual(
+    [ledger, picks].map((f) => existsSync(f!)),
+    [false, false],
+  )
+
+  const at = '2026-12-01T00:00:00.000Z'
+  const claude = { file: '/h/.claude/CLAUDE.md', hash: 'a', style: 'import', at, pad: 2 }
+  const codex = { file: '/h/.codex/AGENTS.md', hash: 'b', style: 'pointer', at }
+  write(ledger!, { claude, codex, broken: { file: 1 } })
+  // verification-before-completion 已经并进别的技能：没有这一个可勾，不带过去
+  write(doc!, { body: '我的约定', skillsOff: ['grilling', 'verification-before-completion', 'coding-standards'] })
+  await go()
+  const lifted = json(ledger!)
+  assert.deepEqual(MountLedger.parse(lifted), lifted)
+  assert.deepEqual(lifted.agents.claude, {
+    via: 'doc',
+    at,
+    writes: [{ kind: 'doc', file: claude.file, hash: 'a', style: 'import', pad: 2 }],
+    created: [claude.file],
+    clients: {},
+  })
+  assert.deepEqual(Object.keys(lifted.agents), ['claude', 'codex'], '读不懂的一条不带')
+  const got = MountPicks.parse(json(picks!))
+  assert.deepEqual(Object.keys(got.agents).sort(), ['claude', 'codex', 'commandcode', 'pi'])
+  assert.deepEqual(got.agents.codex, { on: [], off: ['skill:coding-standards', 'skill:grilling'], seen: [] })
+  assert.equal(json(doc!).body, '我的约定')
+  assert.ok(json(doc!).skillsOff.includes('grilling'), '还没换过来的那份技能目录照旧按它列')
+
+  // 用户后来改过勾选：再跑（导入备份会重跑）不盖掉；退回旧版本又挂过一次的，那一条也收进来
+  got.agents.codex = { on: ['skill:grilling'], off: [], seen: [] }
+  write(picks!, got)
+  write(ledger!, {
+    ...lifted,
+    agents: { claude: lifted.agents.claude },
+    pi: { ...codex, file: '/h/.pi/agent/AGENTS.md' },
+  })
+  await go()
+  assert.deepEqual(json(picks!), got)
+  assert.deepEqual(Object.keys(json(ledger!).agents), ['claude', 'pi'])
+  const last = readFileSync(ledger!, 'utf8')
+  await go()
+  assert.equal(readFileSync(ledger!, 'utf8'), last)
+})
+
+test('0027 GameTest 两个技能并成一个：用户加的条件和「每个对话都带」换过去，默认条件不带、关掉的只关旧的，重跑不变', async () => {
+  const { HooksData } = await import('../../shared/hooks/defs.ts')
+  const { liftGametestSkill } = await import('./0027-gametest-skill.ts')
+  const [OLD, HEIR] = ['ue-gametest-verify', 'ue-gametest-authoring']
+  const run = { kind: 'tool', value: 'ue_gametest' }
+  const lua = { kind: 'edit', value: '**/*.lua' }
+  const mine = { kind: 'edit', value: 'Config/**' }
+  const lift = (skills: Record<string, unknown>) => {
+    const hooks = structuredClone({ skills })
+    const did = liftGametestSkill(hooks)
+    const out = HooksData.parse(hooks).skills
+    assert.equal(liftGametestSkill(hooks), false, '再跑一次不动')
+    return { did, out }
+  }
+  // 条件是整份换掉存的：里面混着旧技能的默认条件，只搬用户自己加的
+  assert.deepEqual(lift({ [OLD]: { always: true, when: [lua, mine] }, openspec: { always: true } }), {
+    did: true,
+    out: { [HEIR]: { always: true, when: [run, mine] }, openspec: { always: true } },
+  })
+  // 接替者被用户关了：不加条件、不替他打开
+  assert.deepEqual(lift({ [OLD]: { when: [mine] }, [HEIR]: { on: false } }).out, { [HEIR]: { on: false } })
+  // 旧的被关了：接替的照默认，旧名字的「关」留着（旧版插件里它还在）
+  assert.deepEqual(lift({ [OLD]: { on: false, when: [mine] } }), { did: true, out: { [OLD]: { on: false } } })
+  assert.deepEqual(lift({ [OLD]: { on: false } }), { did: false, out: { [OLD]: { on: false } } })
+  assert.equal(liftGametestSkill({}), false)
+
+  // 走一遍真的迁移；用户自己有同名技能时设置说的是他那一份，不换
+  const d = usedDir(MIN_DATA_VERSION)
+  const file = path.join(d, 'config/hooks.json')
+  const go = async () => {
+    write(path.join(d, 'data-version.json'), { version: 26, history: [] })
+    await runMigrations({ dataDir: d, log: quiet })
+    return json(file).skills
+  }
+  write(file, { skills: { [OLD]: { always: true } } })
+  assert.deepEqual(await go(), { [HEIR]: { always: true } })
+  write(path.join(d, 'user-skills', OLD, 'SKILL.md'), '我自己的')
+  write(file, { skills: { [OLD]: { always: true } } })
+  assert.deepEqual(await go(), { [OLD]: { always: true } })
+})

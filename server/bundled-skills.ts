@@ -14,12 +14,12 @@ import {
 } from '../shared/library.ts'
 import { t } from '../shared/i18n.ts'
 import { PANEL_FILE, withPanelPart } from '../shared/skills/panel-part.ts'
-import { portabilityOf } from '../shared/skills/portability.ts'
 import { SKILL_TARGET } from '../shared/deploy.ts'
 import { expandHome } from './cli/extras.ts'
 import { log } from './log.ts'
 import { pluginEnabled } from '../shared/plugins/index.ts'
 import { isProjectSkill } from './skills/config.ts'
+import { portabilityOfSkill } from './skills/outside-copy.ts'
 import { dataPath } from './store.ts'
 import { ensureResources, resourceRoots } from './paths/resources.ts'
 
@@ -310,7 +310,7 @@ export async function listBundled(): Promise<BundledSkill[]> {
       status: { shared: 'same' },
       ...(e.plugin && { plugin: e.plugin }),
       activation: isProjectSkill(e.name) ? 'project' : 'global',
-      portability: portabilityOf(text),
+      portability: portabilityOfSkill(e),
     })
   }
   return out.sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))

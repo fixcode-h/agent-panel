@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -128,4 +128,24 @@ test('Agent 已经删掉了：没改过的旧副本照样收走，不装接替�
   assert.ok(!existsSync(dir))
   assert.deepEqual(rows(), [])
   assert.equal((await cleanupReport())[0].into, undefined, '没装接替的，提示不能说换成了它')
+})
+
+test('接替的已经跟着挂载带给它了：只收走旧的，不再装一份重复的', async () => {
+  await cleanupSeen()
+  const mounts = path.join(home, 'data/config/agent-mounts.json')
+  const skill = path.join(home, 'data/mount/claude/agent-panel/skills/grilling')
+  mkdirSync(skill, { recursive: true })
+  writeFileSync(path.join(skill, 'SKILL.md'), '挂着的')
+  writeFileSync(mounts, JSON.stringify({ version: 2, agents: { claude: { via: 'native', at: '', writes: [] } } }))
+  rmSync(path.join(roots.claude, 'grilling'), { recursive: true, force: true })
+  put('claude', 'brainstorming', '旧的 brainstorming')
+  setLedger([row('claude', 'brainstorming')])
+  await replaceRetiredInstalls()
+  assert.equal(existsSync(path.join(roots.claude, 'brainstorming')), false)
+  assert.equal(existsSync(path.join(roots.claude, 'grilling')), false)
+  assert.deepEqual(rows(), [])
+  assert.deepEqual(
+    (await cleanupReport()).map((i) => [i.into, i.stale]),
+    [['grilling', undefined]],
+  )
 })

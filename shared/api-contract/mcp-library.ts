@@ -28,7 +28,7 @@ export type McpSaveMode = z.infer<typeof McpSaveMode>
 
 export const mcpToolsContract = {
   list: endpoint({ method: 'GET', path: '/mcp-tools', res: Overview }),
-  /** activation 不给时保持原来的生效方式；previous 是改之前的条目，服务端用它认出以前写进 Agent 配置的那份 */
+  /** activation 不给时保持原来的生效方式 */
   save: endpoint({
     method: 'PUT',
     path: '/mcp-tools/:name',
@@ -37,12 +37,11 @@ export const mcpToolsContract = {
       server: McpServer,
       clis: z.array(z.string()),
       activation: z.enum(['global', 'project']).optional(),
-      previous: McpServer.optional(),
     }),
     res: Overview,
   }),
   remove: endpoint({ method: 'DELETE', path: '/mcp-tools/:name', res: Overview }),
-  /** Agent 自己配置里的条目移到面板的 MCP 库（全局生效） */
+  /** Agent 自己配置里的条目复制进面板的 MCP 库（全局生效），它自己那份留着 */
   adopt: endpoint({ method: 'POST', path: '/mcp-tools/:name/adopt', body: z.object({}), res: Overview }),
   test: endpoint({ method: 'POST', path: '/mcp-tools/test', body: McpServer, res: Test }),
 }

@@ -85,3 +85,12 @@ test('Codex：清掉 config.toml 里面板写的 provider 和密钥，别的配�
   assert.ok(text.includes('approval_policy'), text)
   assert.ok(!text.includes(KEY), '密钥不进 Codex 的配置文件')
 })
+
+test('Codex：config.toml 里没有要清的，一个字节都不动（连续空行、注释照旧）', async () => {
+  // 每次执行前都会走到这里：以前顺手把空行压成一行，用户的文件和挂载前就对不上了
+  const own = '# 我的配置\n\n\napproval_policy = "never"\n\n\n[mcp_servers.docs]\ncommand = "docs-mcp"'
+  writeFileSync(codexFile, own)
+  await useApi('codex', 'openai-responses')
+  await prepareAuth('codex')
+  assert.equal(readFileSync(codexFile, 'utf8'), own)
+})

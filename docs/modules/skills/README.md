@@ -51,13 +51,14 @@
 
 ## 关联度和装到 Agent（2026-12-06，ADR 0100）
 
-- **关联度**（ADR 0107 改过）：每个技能的 SKILL.md frontmatter 写 `compatibility`（一句话）和 `metadata.agent-panel`：`standalone` 通用正文、离开面板也能用；`needs-tools` 主体靠插件的工具（原来叫 `panel-only`，旧写法照认），`metadata.agent-panel-tools` 列依赖的工具。`enhanced` 只留给还没拆分的技能（用户自己的、第三方的、旧版插件带的）。读和推断在 `shared/skills/portability.ts`。新加技能必须写。
+- **关联度**（ADR 0107 改过）：每个技能的 SKILL.md frontmatter 写 `compatibility`（一句话）和 `metadata.agent-panel`：`standalone` 通用正文、离开面板也能用；`needs-tools` 主体靠插件的工具（原来叫 `panel-only`，旧写法照认），`metadata.agent-panel-tools` 列依赖的工具；插件清单的 `mount.skills` 写了要哪组工具的，能在「挂载到 Agent」里连工具一起带过去，页面标「要和工具一起用」（`mountable`，`server/skills/outside-copy.ts`），没写的才标「只能在面板用」。`enhanced` 只留给还没拆分的技能（用户自己的、第三方的、旧版插件带的）。读和推断在 `shared/skills/portability.ts`。新加技能必须写。
 - **通用正文和面板补充**（2026-12-18，ADR 0107）：`SKILL.md` 和子文件只写任何 Agent 都能照做的规则；面板的工具、授权卡、子对话、面板怎么拦写在同目录的 `panel.md`，长的子文件放 `panel/`。面板交给自己的对话时把 `panel.md` 接在正文前面（`shared/skills/panel-part.ts` 的 `withPanelPart`，用在 `server/skills/skill-body.ts`、`server/bundled-skills.ts` 的 `writeSkill`、`server/slash.ts`）；装出去的副本不带（`withoutPanelPart`）。`shared/skills/portability.test.ts` 核对通用正文里不出现面板工具名（名单取 `PANEL_TOOL_NAMES`）。`systematic-debugging` 由 `shared/builtin/bug-method.ts` 生成三个文件：`SKILL.md`、`panel.md`、`panel/full-flow.md`。
 - **装到 Agent**：详情页「安装到 Agent…」弹窗（`web/src/components/library/agent-install/`，开放给插件），接口契约 `shared/api-contract/agent-skills.ts`，服务端 `server/skills/agent-install.ts`。目录走 CLI 定义的 `skills.install`，没有就 `skills.user[0]`（`shared/skills/agent-dirs.ts`）。装出去的记在 `config/agent-installs.json`，面板不自动更新、不自动卸载（ADR 0104），覆盖和卸载前挪进 `trash/agent-skills/`。详情页那一行只列账上的（`recorded`）；装过以后停用、删掉的 Agent 也列（`off`），写「已停用」、照样能卸载。needs-tools 的不给装；副本不带面板补充，还没拆分的 enhanced 技能照旧在副本开头加「不在面板里时」的说明。
 - **整理 Agent 目录**：`server/skills/agent-cleanup.ts` 扫各 CLI 的读取目录和 `~/.agents/skills`（含部署时的分类子目录），分「面板放的没改过 / 改过 / 你自己装的」，移走进回收站、你装的转成记账。
 - **技能下线以后**（2026-12-24，五个自带技能并进别的技能）：接替关系只有一张表 `shared/skill-guide.ts` 的 `RETIRED_SKILL_MAP`，空串是没有接替。
   - 角色、工作流里点的旧名拼提示词时换（`resolveSkills`），角色的内容不改；用户在话里点旧名走 `namedSkills`，打「/旧名」由 `server/slash.ts` 展开接替的那个并说明换了。用户自己有同名技能时以他那份为准。
   - 用户按旧名存的设置由迁移 0025 换一次：每个对话都带、还开着的推送条件加到接替者上；关掉旧技能的自动推不带过去（接替的正文多得多，跟着关等于把别的规矩也停了）；不列进索引的换成接替的。
+  - 插件带的技能并掉时写另一张表 `RETIRED_PLUGIN_SKILL_MAP`（同一个文件）：插件和面板各自更新，装着的还是旧版插件（清单里还有旧技能的说明）时不换。用户按旧名存的设置写进新的迁移（第一批是 0027，UE 的 `ue-gametest-verify` 并进 `ue-gametest-authoring`）。
   - 装到 Agent 的副本由 `server/skills/retired-installs.ts` 在启动后的技能同步里换：没改过的换成接替的、旧的进回收站（接替的早就装在那里时不替用户更新，那份不是最新版就在提示里写明要自己更新）；用户改过的留在原处、不再记账；结果走升级提示（`OutsideCleanupNotice`）告诉用户。
   - 以前「部署」放进 `~/.agents/skills` 的旧副本按 `RETIRED_BUNDLED` 的指纹认，列进「整理 Agent 目录」。
 - **回收站**：`server/skills/trash.ts`，`trash/<种类>/<日期>/<名字>`，保留 30 天。

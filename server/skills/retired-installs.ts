@@ -17,6 +17,7 @@ import { RETIRED_SKILL_MAP } from '../../shared/skill-guide.ts'
 import { entries } from '../bundled-skills.ts'
 import { noteCleanup } from '../cli/outside-cleanup.ts'
 import { log } from '../log.ts'
+import { mountedSkillDir } from '../mounts/mounted.ts'
 import {
   agentCopy,
   agentSkillRoot,
@@ -28,10 +29,11 @@ import {
 } from './agent-install.ts'
 import { treeHash } from './installed-record.ts'
 
-/** 接替的那个要不要装：这个 Agent 还在、那里还没有同名的 */
+/** 接替的那个要不要装：这个 Agent 还在、那里还没有同名的，挂载也没带过去 */
 async function wantsHeir(heir: string, agent: string) {
   if (!heir || !getCli(agent)) return false
   if ((await recordedInstalls()).some((r) => r.skill === heir && r.agent === agent)) return false
+  if (await mountedSkillDir(agent, heir)) return false
   return !existsSync(path.join(agentSkillRoot(agent), heir))
 }
 
@@ -39,6 +41,8 @@ async function wantsHeir(heir: string, agent: string) {
 async function heirThere(heir: string, agent: string): Promise<Pick<CleanupItem, 'into' | 'stale'>> {
   const e = (await entries()).find((x) => x.name === heir)
   if (!e || !getCli(agent)) return {}
+  // 挂载带过去的总是现在这一版
+  if (await mountedSkillDir(agent, heir)) return { into: heir }
   const now = await dirHash(path.join(agentSkillRoot(agent), heir))
   return { into: heir, ...(now !== treeHash(agentCopy(e)) && { stale: true }) }
 }

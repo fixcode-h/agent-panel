@@ -4,7 +4,8 @@
  * 同时认 Anthropic Messages（Claude Code、Pi）和 OpenAI Responses（Codex），都只实现流式回一段文字或调一次工具。
  *
  * 要它回别的时传 reply(body)，返回这几项里要换的，不返回就照旧：
- *   input 这次报的输入 token（核对上下文到多少会压缩）；tool { name, input } 改成调一次工具（Codex 的新模型见 codeMode）；
+ *   input 这次报的输入 token（核对上下文到多少会压缩）；
+ *   tool { name, input, namespace } 改成调一次工具（namespace 只有 Codex 的 MCP 工具用，新模型见 codeMode）；
  *   status 直接按这个状态码报错（error 是错误说明）
  */
 import { appendFileSync } from 'node:fs'
@@ -67,10 +68,14 @@ function responses(ev, body, id, r) {
  * 别的工具都在它里面用 JS 调
  */
 const codeMode = (body) => (body.input ?? []).some((m) => m.type === 'additional_tools')
-const toolCall = (body, t) =>
-  codeMode(body)
-    ? { type: 'custom_tool_call', name: 'exec', input: `text(await tools.${t.name}(${JSON.stringify(t.input)}))` }
-    : { type: 'function_call', name: t.name, arguments: JSON.stringify(t.input) }
+const toolCall = (body, t) => {
+  if (codeMode(body))
+    return { type: 'custom_tool_call', name: 'exec', input: `text(await tools.${t.name}(${JSON.stringify(t.input)}))` }
+  // 搜工具不是普通的函数调用，由 Codex 自己执行；搜到的工具按「命名空间 + 名字」调
+  if (t.name === 'tool_search') return { type: 'tool_search_call', execution: 'client', arguments: t.input }
+  const ns = t.namespace && { namespace: t.namespace }
+  return { type: 'function_call', name: t.name, ...ns, arguments: JSON.stringify(t.input) }
+}
 
 /** CLI 发来的请求体可能压缩过（Codex 用 zstd） */
 function unpack(buf, encoding) {

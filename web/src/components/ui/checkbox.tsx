@@ -1,10 +1,11 @@
-import { Check } from 'lucide-react'
+import { Check, Minus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { HelpTip } from './help-tip'
 
 /** 勾选框：方块里一个对勾，后面跟文字和说明，整行都能点 */
 export function Checkbox({
   checked,
+  mixed,
   onChange,
   label,
   hint,
@@ -17,6 +18,8 @@ export function Checkbox({
   ...data
 }: {
   checked: boolean
+  /** 只勾了一部分（管着好几项的总勾选框）：画一道横线，再点一次是全勾上 */
+  mixed?: boolean
   onChange: (v: boolean) => void
   /** 不给就只画方块（列表行前的勾选），这时要给 ariaLabel */
   label?: React.ReactNode
@@ -34,16 +37,17 @@ export function Checkbox({
   /** data-* 属性原样挂到按钮上（界面检查按它找） */
   [data: `data-${string}`]: string | undefined
 }) {
+  const Mark = mixed ? Minus : Check
   const box = (
     <button
       type="button"
       role="checkbox"
-      aria-checked={checked}
+      aria-checked={mixed ? 'mixed' : checked}
       aria-label={ariaLabel}
       title={title}
       disabled={disabled}
       {...data}
-      onClick={() => onChange(!checked)}
+      onClick={() => onChange(mixed || !checked)}
       className={cn(
         'group flex cursor-pointer text-left disabled:cursor-not-allowed disabled:opacity-50',
         size === 'sm' ? 'items-center gap-1.5' : 'items-start gap-2.5',
@@ -53,13 +57,13 @@ export function Checkbox({
       <span
         className={cn(
           'grid shrink-0 place-items-center rounded-(--c-checkbox-radius) border transition-colors',
-          checked
+          checked || mixed
             ? 'border-primary bg-primary text-on-primary'
             : 'border-line-strong bg-field group-hover:border-subtle',
           size === 'sm' ? 'h-3.5 w-3.5' : 'mt-px h-[18px] w-[18px]',
         )}
       >
-        {checked && <Check className={size === 'sm' ? 'h-2.5 w-2.5' : 'h-3 w-3'} strokeWidth={3} />}
+        {(checked || mixed) && <Mark className={size === 'sm' ? 'h-2.5 w-2.5' : 'h-3 w-3'} strokeWidth={3} />}
       </span>
       {(label || hint) && (
         <span className="flex min-w-0 flex-col gap-0.5">

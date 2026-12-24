@@ -31,10 +31,10 @@ export function mcpServerObject(sv: McpServer, s: McpStore, old: Record<string, 
   return o
 }
 
-const tomlKey = (k: string) => (/^[\w-]+$/.test(k) ? k : JSON.stringify(k))
+export const tomlKey = (k: string) => (/^[\w-]+$/.test(k) ? k : JSON.stringify(k))
 
 /** TOML 的值：字符串用 JSON 的双引号写法（TOML 基本字符串的转义和它一致），数组、内联表递归 */
-function tomlValue(v: unknown): string {
+export function tomlValue(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(tomlValue).join(', ')}]`
   if (v && typeof v === 'object')
     return `{ ${Object.entries(v)

@@ -7,7 +7,10 @@ const DOC_MAX = 512 * 1024
 export const SharedDocConfig = z.object({
   /** 通用约定的正文；没写过（undefined）时用内置的默认值，内置更新会跟着变 */
   body: z.string().max(DOC_MAX).optional(),
-  /** 不列进技能索引的技能名 */
+  /**
+   * 旧挂法的技能目录里不列的技能名。页面不再改它：迁移 0026 把它换成了每个 Agent 的勾选（config/mount-picks.json），
+   * 留着是给还没换成新挂法的那份 shared/AGENTS.md 用
+   */
   skillsOff: z.array(z.string()).default([]),
 })
 export type SharedDocConfig = z.infer<typeof SharedDocConfig>
@@ -15,7 +18,6 @@ export type SharedDocConfig = z.infer<typeof SharedDocConfig>
 /** 保存：body 传 null 表示恢复默认 */
 export const SharedDocSave = z.object({
   body: z.string().max(DOC_MAX).nullable().optional(),
-  skillsOff: z.array(z.string()).optional(),
 })
 export type SharedDocSave = z.infer<typeof SharedDocSave>
 

@@ -9,7 +9,9 @@ import test from 'node:test'
 import { ModelSupportData, resolveSupport } from '../models/support.ts'
 import type { HookFacts } from '../hooks/index.ts'
 import { pickSituational, type SituationCtx } from '../hooks/situational.ts'
-import { RETIRED_SKILL_MAP, namedSkills } from '../skill-guide.ts'
+import { setInstalledPlugins } from '../plugins/index.ts'
+import { PluginManifest } from '../plugins/types.ts'
+import { RETIRED_SKILL_MAP, namedSkills, resolveSkills } from '../skill-guide.ts'
 import { BUILTIN_SKILLS, alwaysSkills, builtinSkillSource, pluginSkillSource, skillCatalog } from './catalog.ts'
 import { commandMatches } from './commands.ts'
 import { skillPathText, skillPushText } from './push-text.ts'
@@ -48,6 +50,23 @@ test('下线的技能：接替它的都在目录里，自己不在；用户还�
   // 用户自己有个技能恰好还叫这个名字：他说的是自己那份
   assert.deepEqual(namedSkills('按 task-records 记', [...live, 'task-records']), ['task-records'])
   assert.deepEqual(namedSkills('按 task-records 和 project-documentation 记', live), ['project-documentation'])
+})
+
+test('插件并掉的技能：新版插件换成接替的；面板先更新、插件还是旧版时旧技能还在，不换', () => {
+  const said = '按 ue-gametest-verify 跑一下'
+  const plugin = (skillGuide: Record<string, string>) =>
+    setInstalledPlugins([PluginManifest.parse({ id: 'ue', name: 'UE', version: '1.0.0', skillGuide }) as never])
+  try {
+    plugin({ 'ue-gametest-authoring': '写和跑' })
+    assert.deepEqual(resolveSkills(['ue-gametest-verify', 'ue-gametest-authoring']), ['ue-gametest-authoring'])
+    assert.deepEqual(namedSkills(said, ['ue-gametest-authoring']), ['ue-gametest-authoring'])
+    plugin({ 'ue-gametest-authoring': '写', 'ue-gametest-verify': '跑' })
+    const both = ['ue-gametest-verify', 'ue-gametest-authoring']
+    assert.deepEqual(resolveSkills(both), both)
+    assert.deepEqual(namedSkills(said, both), ['ue-gametest-verify'])
+  } finally {
+    setInstalledPlugins([])
+  }
 })
 
 test('技能条件：改文件按通配认路径，Windows 绝对路径、反斜杠也认；读文件不算改', () => {

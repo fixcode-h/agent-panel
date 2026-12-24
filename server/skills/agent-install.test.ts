@@ -110,8 +110,8 @@ test('装过以后停用、删掉的 Agent：照样列出来、能卸载；自�
   rmSync(path.join(claudeDir, 'grilling'), { recursive: true })
 })
 
-test('只能在面板用的技能不给装到 Agent', async () => {
-  const { setPluginSkillSources } = await import('../bundled-skills.ts')
+test('离不开工具的技能不给单独装；工具能一起挂出去的要认得出来', async () => {
+  const { listBundled, setPluginSkillSources } = await import('../bundled-skills.ts')
   const { setInstalledPlugins, setEnabledPlugins } = await import('../../shared/plugins/index.ts')
   const dir = path.join(home, 'plugins', 'demo')
   mkdirSync(path.join(dir, 'skills/tools/demo-only'), { recursive: true })
@@ -120,7 +120,12 @@ test('只能在面板用的技能不给装到 Agent', async () => {
     '---\nname: demo-only\ndescription: 演示\nmetadata:\n  agent-panel: panel-only\n---\n正文\n',
   )
   setPluginSkillSources([{ id: 'demo', dir, stamp: '1' }])
-  setInstalledPlugins([{ id: 'demo', name: 'Demo', activation: 'global', agents: [] }] as never)
+  const plugin = (skills: object) =>
+    setInstalledPlugins([
+      { id: 'demo', name: 'Demo', activation: 'global', agents: [], mount: { tools: [], skills } },
+    ] as never)
+  const mountable = async () => (await listBundled()).find((s) => s.name === 'demo-only')!.portability!.mountable
+  plugin({})
   setEnabledPlugins({ demo: { enabled: true } } as never)
   try {
     await assert.rejects(
@@ -128,8 +133,43 @@ test('只能在面板用的技能不给装到 Agent', async () => {
       /只能在面板里用|only works in the panel/,
     )
     assert.ok(!existsSync(path.join(claudeDir, 'demo-only')))
+    // 清单写明了要哪组工具：能连工具一起挂，页面不能再说「只能在面板用」
+    assert.equal(await mountable(), undefined)
+    plugin({ 'demo-only': { requires: ['draw'] } })
+    assert.equal(await mountable(), true)
   } finally {
     setPluginSkillSources([])
+  }
+})
+
+test('挂载已经带过去的技能：标成「已挂载」、不能再装一份；没勾的照样能装', async () => {
+  const ledger = path.join(home, 'data/config/agent-mounts.json')
+  const write = (more: object) =>
+    writeFileSync(
+      ledger,
+      JSON.stringify({ version: 2, agents: { claude: { via: 'native', at: '', writes: [], ...more } } }),
+    )
+  const state = async (name: string) => (await agentSkillRows(name)).find((x) => x.agent === 'claude')!
+  const under = path.join(home, 'data/mount/claude/agent-panel/skills')
+  await put(path.join(under, 'lua-code-style'), 'lua-code-style')
+  try {
+    write({})
+    const row = await state('lua-code-style')
+    assert.deepEqual([row.state, row.recorded], ['mounted', false])
+    assert.equal(row.path, path.join(under, 'lua-code-style').replaceAll('\\', '/'))
+    await assert.rejects(installToAgent({ skill: 'lua-code-style', agent: 'claude' }), /已经挂载|already mounted/)
+    assert.ok(!existsSync(path.join(claudeDir, 'lua-code-style')))
+    // 没勾上的、没挂载的 Agent：照旧
+    assert.equal((await state('cpp-code-style')).state, 'missing')
+    assert.equal((await agentSkillRows('lua-code-style')).find((x) => x.agent === 'codex')?.state, 'missing')
+    // 只有一段文字指路的旧挂法、卸到一半的：技能没有带过去
+    for (const more of [{ via: 'doc' }, { leaving: true }]) {
+      write(more)
+      assert.equal((await state('lua-code-style')).state, 'missing')
+    }
+  } finally {
+    rmSync(ledger, { force: true })
+    rmSync(path.join(home, 'data/mount'), { recursive: true, force: true })
   }
 })
 

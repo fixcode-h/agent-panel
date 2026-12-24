@@ -20,6 +20,7 @@ export function CopyWhere({
   path,
   label,
   onPick,
+  onMount,
 }: {
   /** 同名的几份（面板里的排第一） */
   here: LibraryItem[]
@@ -27,6 +28,8 @@ export function CopyWhere({
   path: string
   label: (id: string) => string
   onPick: (cli: string) => void
+  /** 面板里的这一份能挂给面板外的 Agent 用：去「挂载到 Agent」里它那一行 */
+  onMount?: () => void
 }) {
   const where = (id: string) => (id === ALL_AGENTS ? t('面板里') : label(id))
   return (
@@ -43,7 +46,18 @@ export function CopyWhere({
         <Badge className="text-caption">{where(cli)}</Badge>
       )}
       <span className="text-footnote text-subtle">
-        {cli === ALL_AGENTS ? t('只有面板启动的 Agent 用得到，不放进 Agent 自己的目录') : t('这个 Agent 自己的目录')}
+        {cli !== ALL_AGENTS ? (
+          t('这个 Agent 自己的目录')
+        ) : onMount ? (
+          <>
+            {t('面板启动的 Agent 都能用。在面板外也要用的话，')}
+            <Button variant="link" onClick={onMount}>
+              {t('去「挂载到 Agent」勾上')}
+            </Button>
+          </>
+        ) : (
+          t('只有面板启动的 Agent 用得到，不放进 Agent 自己的目录')
+        )}
       </span>
       <span className="ml-auto min-w-0 truncate font-mono text-caption text-subtle" title={path}>
         {path}

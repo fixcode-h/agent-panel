@@ -16,6 +16,8 @@ import { projectSkillsToPanel } from './0022-project-skills-to-panel.ts'
 import { taskGrants } from './0023-task-grants.ts'
 import { endedRuns } from './0024-ended-runs.ts'
 import { retiredSkills } from './0025-retired-skills.ts'
+import { agentMounts } from './0026-agent-mounts.ts'
+import { gametestSkill } from './0027-gametest-skill.ts'
 import { globalTiers } from './0028-global-tiers.ts'
 import { apiKeys } from './0029-api-keys.ts'
 import { markOlderWriter, migrateFrom, readDataVersion, writeDataVersion } from './version-file.ts'
@@ -76,7 +78,8 @@ export const MIGRATIONS: Migration[] = [
   taskGrants,
   endedRuns,
   retiredSkills,
-  // 0026、0027 是挂载那几期的（另一条分支），合到一起时按版本号排在这里；没合之前不要发版：先跑过 0029 的数据不会再跑它们
+  agentMounts,
+  gametestSkill,
   globalTiers,
   apiKeys,
 ]

@@ -13,7 +13,7 @@ import type { SkillActivationInput, SkillActivationResult } from '../../shared/s
 import { allPluginEntries, entries, removeCopies } from '../bundled-skills.ts'
 import { log } from '../log.ts'
 import { isProjectSkill, panelSkillStore, setProjectSkill } from './config.ts'
-import { refreshSharedDoc } from '../shared-doc/index.ts'
+import { refreshMounts } from '../mounts/index.ts'
 
 export async function setSkillActivation(input: SkillActivationInput): Promise<SkillActivationResult> {
   const { name, activation } = input
@@ -25,7 +25,7 @@ export async function setSkillActivation(input: SkillActivationInput): Promise<S
   const own = existsSync(path.join(panelSkillStore(), name, 'SKILL.md'))
   if (!bundled.length && !own) throw new Error(t('没有这个技能：{name}', { name }))
   await setProjectSkill(name, toProject)
-  void refreshSharedDoc()
+  void refreshMounts()
   if (toProject && bundled.length) {
     const r = await removeCopies(bundled.slice(0, 1))
     out.removed.push(...r.removed)
