@@ -1160,6 +1160,7 @@ export const EN_TASKS: Record<string, string> = {
   '改了文件，还没请你验收': 'It changed files but has not asked you to accept them',
   '收下以后又改了文件，还没再请你验收':
     'It changed files again after you accepted, and has not asked you to accept them',
+  '改动被撤掉了，等它重做': 'Its changes were undone; waiting for it to redo them',
   '改了文件，还没请父对话验收': 'Files changed, but the parent conversation has not been asked to accept them',
   '收下以后又改了文件，还没再请父对话验收':
     'Files changed again after the parent conversation accepted, and it has not been asked again',

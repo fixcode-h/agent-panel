@@ -35,6 +35,7 @@ import { lastFailureKind, transientKind } from './tasks/failure.ts'
 import type { AnalysisKind } from './tasks/task-analysis.ts'
 import { designPending } from './design-child/index.ts'
 import { diagnosisLeft } from './bug/phase.ts'
+import { needsRedo } from './turn/undone.ts'
 
 /** 子对话完成的流转、子对话在做什么 / 等什么、按天分组拆在下面三个文件：从这里原样转出，调用方不用改 */
 export * from './children/flow.ts'
@@ -747,6 +748,8 @@ export interface ChildReport {
   reason: string
   /** 要不要给父对话发一条状态消息：还在动的（执行中、等结果）只更新计划那一步的说明，不刷消息 */
   notify: boolean
+  /** 它没别的事了，但改动从没收下过、又被用户撤光了：看着像做完了、只剩合回，其实在等它重做 */
+  redo?: boolean
 }
 
 /** 失败信息最多展示这么多字：只留能定位的那一句，完整原文在子对话里 */
@@ -811,6 +814,19 @@ export function childReport(
       .slice(0, 3)
       .map((n) => t('「{name}」', { name: n }))
       .join(t('、')) + (list.length > 3 ? t(' 等 {n} 项', { n: list.length }) : '')
+  // 改动被撤光了（shared/turn/undone.ts）：没有别的要做、要等的时候才这样说，计划没做完、诊断没走完的照旧说原来的
+  const undone = needsRedo(task)
+  const idle =
+    (state === 'done' && task.bug?.diagnoses?.at(-1)?.status !== 'cancelled') ||
+    (state === 'stopped' && !stopEnds(task.stopReason)) ||
+    (state === 'unfinished' && !work.length && !diagnosisLeft(task) && !facts.unaccepted) ||
+    (state === 'wrapup' && task.child?.wrapRequest?.state === 'requested')
+  if (undone && idle) {
+    const why = t('改动被撤掉了，等它重做')
+    // 撤的那一下是用户在页面上点的，不用告诉父对话；之后它又说过一轮、还是没改，才报一次
+    const talked = !!task.messages?.some((m) => m.role === 'agent' && m.at > undone)
+    return { state, settle: 'hold', why, reason: why, notify: talked, redo: true }
+  }
   const reason = (() => {
     switch (state) {
       case 'running':

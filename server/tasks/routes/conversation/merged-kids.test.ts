@@ -27,7 +27,7 @@ test('父对话继续时：已经合回的子对话直接收口，排在后面�
   const asked: string[] = []
   const freed: string[] = []
   const s = {
-    store: { childrenOf: async () => kids },
+    store: { childrenOf: async () => kids, get: async (id: string) => kids.find((k) => k.id === id) },
     live: new Map([['busy', {}]]),
     advanceChildTo: async (id: string, opts?: { quiet?: boolean }) => {
       asked.push(`${id}${opts?.quiet ? '' : '（发信）'}`)
@@ -57,6 +57,9 @@ test('父对话继续时：已经合回的子对话直接收口，排在后面�
 
   // 没有收成的：不放行、续接说明里也不写
   freed.length = 0
-  assert.deepEqual(await closeMergedKids({ ...s, store: { childrenOf: async () => [kids[1]] } } as never, parent), [])
+  assert.deepEqual(
+    await closeMergedKids({ ...s, store: { ...s.store, childrenOf: async () => [kids[1]] } } as never, parent),
+    [],
+  )
   assert.deepEqual(freed, [])
 })

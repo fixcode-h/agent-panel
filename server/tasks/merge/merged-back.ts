@@ -4,7 +4,7 @@ import { markWrapUp } from '../../../shared/plan/index.ts'
 import { settleMerged } from '../../../shared/tasks/settle.ts'
 import { t } from '../../../shared/i18n.ts'
 import { unacceptedFiles } from '../../../shared/children/unaccepted.ts'
-import { leftFiles } from '../../../shared/turn/left-files.ts'
+import { undoneSince } from '../../../shared/turn/undone.ts'
 import { hasHeld } from '../../exec/delivery.ts'
 import { log } from '../../log.ts'
 import { isolated } from '../helpers.ts'
@@ -35,21 +35,12 @@ const allDone = (sc: TasksScope, tk: Task) =>
   convState(childFacts(idleTask(sc, tk), { background: sc.pendingJobs(tk.id) })) === 'done'
 
 /**
- * 从没合回过、改过的几轮全被用户撤掉了（整轮撤的、在右栏一个个撤光的都算）：分支和原分支一样是因为撤光了，不是合回去了。
- * 用户多半要它重做，排在后面的接着等；它再做一轮、父对话继续时照旧收口
- */
-const allUndone = (tk: Task) => {
-  const turns = tk.messages.filter((m) => m.turnChanges?.files.length)
-  return !tk.mergedAt && turns.length > 0 && !turns.some((m) => leftFiles(m.turnChanges).length)
-}
-
-/**
  * 把「已经合回去了」记到对话上，返回改没改、是不是可以放行等它的（做完的子对话）：
  * - 面板自己停下、只剩合回的改回答完了（settleMerged），和「已合并」的绿勾对得上；
  * - 计划里只剩「合回」那一步的标完成：自己用 git 合的没有别的地方替它标；
  * - 做完的子对话记合回时间（Task.mergedAt）：等它的对话按这个时间判断（shared/children/after.ts、shared/conv-watch）。
  * by 是 page（刚在页面上合的）时每次都记新的时间；是 git（查分支状态时认出来）时，做完最近一轮以后记过的不再记，
- * 不然每次打开页面都算又合了一次
+ * 不然每次打开页面都算又合了一次。改动从没合回过、又撤光了的，分支和原分支一样不是因为合回去了：git 认出来的什么都不记
  */
 async function noteMerged(sc: TasksScope, id: string, by: 'page' | 'git') {
   let ready = false
@@ -58,12 +49,12 @@ async function noteMerged(sc: TasksScope, id: string, by: 'page' | 'git') {
     (tk) => {
       // 问 git、合并都等过一阵：又开了一轮、收口删掉了分支的，不拿刚才的结果改它。
       // 「没在跑」要在写回之前看，所以都在这里判
-      if (!isolated(tk)) return null
+      if (!isolated(tk) || (by === 'git' && undoneSince(tk))) return null
       // 先在副本上标「合回」那一步：别的没做完时不能动，还没提交过改动的分支 git 也说「合回了」
       const next: Task = { ...tk, plans: structuredClone(tk.plans) }
       const wrapped = markWrapUp(next, 'merge', 'done', `已合回「${tk.worktree!.baseBranch}」`)
       const settled = !sc.live.has(id) && settleMerged(next)
-      ready = !!tk.parentTaskId && !tk.resolved && allDone(sc, next) && !(by === 'git' && allUndone(tk))
+      ready = !!tk.parentTaskId && !tk.resolved && allDone(sc, next)
       const mark = ready && (by === 'page' || !tk.mergedAt || tk.mergedAt < (tk.turnDoneAt ?? ''))
       if (!settled && !mark) return null
       return {
@@ -116,16 +107,33 @@ export async function askMerged(sc: TasksScope, tk: Task) {
 /**
  * 用户在页面上撤销了改动之后对一次：收下（合回）以后又改的撤光了，就回到收下时的样子。
  * 子对话已经停着，不会再有一轮结束去对，不在这里对的话页面、父计划一直写它没做完，排在后面的一直不开始。
- * 撤回到前面、重新生成不走这里：用户马上要接着说，放行了后面的就拿不到它接下来改的
+ * 从没收下过、撤光了的不放行：父计划里写明在等它重做（undoneSince）
  */
 export async function afterUndo(sc: TasksScope, id: string) {
   const tk = await readTask(sc, id)
   if (!tk?.parentTaskId) return
-  if (isolated(tk)) return askMerged(sc, tk)
-  if (!tk.child?.unaccepted) return
-  await recountUnaccepted(sc, id)
+  if (isolated(tk)) {
+    await askMerged(sc, tk)
+    return alignUndone(sc, id)
+  }
+  if (!(await recountUnaccepted(sc, id))) return
   const now = await readTask(sc, id)
   if (!now?.parentTaskId || unacceptedFiles(now)) return
   await alignParentPlan(sc, now)
-  release(sc, now.parentTaskId, id)
+  if (!undoneSince(now)) release(sc, now.parentTaskId, id)
+}
+
+/**
+ * 撤回到前面、重新生成（对话已经截好）之后对一次。和撤销不一样，收下以后又改的撤光了也不在这里放行：
+ * 用户马上要接着说，放行了后面的就拿不到它接下来改的
+ */
+export async function afterRewind(sc: TasksScope, id: string) {
+  await recountUnaccepted(sc, id)
+  await alignUndone(sc, id)
+}
+
+/** 从没收下过、改动撤光了的：父计划里等它的那一步写成在等它重做，不留着撤之前的「还没请你收尾」 */
+async function alignUndone(sc: TasksScope, id: string) {
+  const tk = await readTask(sc, id)
+  if (tk && undoneSince(tk)) await alignParentPlan(sc, tk)
 }

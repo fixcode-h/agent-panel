@@ -108,7 +108,7 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   // 不能按「状态没变」吞掉，见 nextMergeStall。面板不会再推它，吞掉的话父对话交回一次、它再停在同一处，两边就一直等着。
   // 用户放行停下的不算次数、只报一次：算进去的话，放行到头以后它真不请收尾，次数已经用完、父对话收不到
   const bugLeft = diagnosisLeft(tk)
-  const halfway = r.state === 'unfinished' && !released && !openWork(tk).length
+  const halfway = r.state === 'unfinished' && !released && !openWork(tk).length && !r.redo
   // 诊断流程还没走到头的不是只剩合回：催它收尾会被门禁退回来
   const mergeOnly = halfway && !bugLeft
   let stall: MergeStall | undefined
@@ -124,7 +124,10 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
     if (stall.n > MERGE_STALL_REPORTS) return
   } else mergeStalls.delete(childId)
   // 用户放行停下的和它自己停住的是两个结论：进度没变也要各报一次，不然放行到头以后真卡住了父对话不知道
-  const key = reportKey(tk, r.state) + (stall ? `|${stall.key}|${stall.n}` : '') + (released ? '|released' : '')
+  // 改动被撤光的又说过一轮才算新的：说完以后进程回收，状态从已完成变成已停止，要说的还是同一句
+  const key = r.redo
+    ? `redo|${tk.turnDoneAt}`
+    : reportKey(tk, r.state) + (stall ? `|${stall.key}|${stall.n}` : '') + (released ? '|released' : '')
   if (reportedState.get(childId) === key) return
   reportedState.set(childId, key)
   // 先取最新的回复：task.summary 要等整次执行收尾才更新，这一轮刚报完成（进程还在、或保活等下一句）时
@@ -148,32 +151,34 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   // 面板提醒不限次数（2026-11-05）：停在这里是它说了卡住、或者连着几次提醒都没动手（空转保护）
   const stuck = sc.stuckAfterNudge(tk)
   const next = reportNextText(
-    released
-      ? { kind: 'user-released' }
-      : mergeOnly
-        ? {
-            kind: 'merge-only',
-            stops,
-            nudged: sc.mergeNudged.has(tk.id),
-            isolated: isolated(tk),
-            last: stall!.n >= MERGE_STALL_REPORTS,
-          }
-        : r.state === 'unfinished' && (bugLeft || diagnosisInFlow(tk))
+    r.redo
+      ? { kind: 'undone', id: tk.id }
+      : released
+        ? { kind: 'user-released' }
+        : mergeOnly
           ? {
-              kind: 'diagnosis',
-              id: tk.id,
-              stuck,
-              planless: !openWork(tk).length,
-              rejected: rejectStop(tk),
-              last: !!stall && stall.n >= MERGE_STALL_REPORTS,
+              kind: 'merge-only',
+              stops,
+              nudged: sc.mergeNudged.has(tk.id),
+              isolated: isolated(tk),
+              last: stall!.n >= MERGE_STALL_REPORTS,
             }
-          : r.state === 'unfinished'
-            ? { kind: 'unfinished', id: tk.id, stuck, off: free === 'off' }
-            : r.state === 'stopped' && tk.stopReason === 'user'
-              ? { kind: 'user-stopped' }
-              : r.state === 'failed' || r.state === 'stopped'
-                ? { kind: 'retry', id: tk.id }
-                : null,
+          : r.state === 'unfinished' && (bugLeft || diagnosisInFlow(tk))
+            ? {
+                kind: 'diagnosis',
+                id: tk.id,
+                stuck,
+                planless: !openWork(tk).length,
+                rejected: rejectStop(tk),
+                last: !!stall && stall.n >= MERGE_STALL_REPORTS,
+              }
+            : r.state === 'unfinished'
+              ? { kind: 'unfinished', id: tk.id, stuck, off: free === 'off' }
+              : r.state === 'stopped' && tk.stopReason === 'user'
+                ? { kind: 'user-stopped' }
+                : r.state === 'failed' || r.state === 'stopped'
+                  ? { kind: 'retry', id: tk.id }
+                  : null,
   )
   // 中断、失败：没做完的步骤和最后一条要求一起交回（A6），父对话接着派或换人时不用再问一遍
   const broke = r.state === 'stopped' || r.state === 'failed'
@@ -205,9 +210,9 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
     await sc.peerOf(tk, 'child', 'report', r.why, r.state === 'failed'),
     undefined,
     // 没做完停住的要叫起父对话；做完、失败的只在父对话自己停在一半、等着它的时候叫。
-    // 其余（中断、用户放行它停的）只放进收件箱
+    // 其余（中断、用户放行它停的、改动被用户撤光的）只放进收件箱
     r.settle === 'hold'
-      ? !!next && r.state === 'unfinished' && !released
+      ? !!next && r.state === 'unfinished' && !released && !r.redo
       : r.state !== 'stopped' && (await parentStalled(ctx, tk.parentTaskId)),
     cards,
   )

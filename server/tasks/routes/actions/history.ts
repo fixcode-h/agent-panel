@@ -17,10 +17,9 @@ import type { TasksScope } from '../../scope.ts'
 import { forkedTask, rewoundTask, userMessageIndex } from '../../../../shared/restore/rewind.ts'
 import { readTask } from '../../read.ts'
 import { keepCutTurns } from '../../children/cut-turns.ts'
-import { recountUnaccepted } from '../../children/unaccepted.ts'
 import { restingTask } from '../../../../shared/tasks/resting.ts'
 import { keepTurn } from '../../slot.ts'
-import { askMerged } from '../../merge/merged-back.ts'
+import { afterRewind, askMerged } from '../../merge/merged-back.ts'
 import { changesAfterUndo, saveReverted, undoRest } from './revert.ts'
 import { planTaskReview } from './review.ts'
 import { trackDirect } from '../conversation/track.ts'
@@ -187,7 +186,7 @@ export function historyRoutes(s: TasksScope): Hono {
       changes: changes ?? changesAfterUndo(cutTask, reverted),
     })
     await archiveChildren(s, kids.ids)
-    await recountUnaccepted(s, task.id)
+    await afterRewind(s, task.id)
     taskLog(task.id, '撤回到一条消息', {
       files: reverted.length || undefined,
       children: kids.ids.length || undefined,

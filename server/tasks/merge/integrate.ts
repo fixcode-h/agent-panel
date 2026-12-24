@@ -13,6 +13,8 @@ import type { FinishResult, MergeCtx } from './context.ts'
 import { afterMerged, childMerged } from './after-merge.ts'
 import { catchUpKept, changedAfterWrap } from './fresh-changes.ts'
 import { PARENT_ACCEPTED_LETTER, parentMergeFailedLetter } from '../../../shared/prompt/letters/wrap.ts'
+import { undoneNext } from '../../../shared/prompt/letters/child-report.ts'
+import { needsRedo } from '../../../shared/turn/undone.ts'
 
 /**
  * 共用目录的子对话（P4、没有版本管理、项目设成共用目录）收尾：没有分支要合，父对话收下就是验收。
@@ -69,6 +71,12 @@ export async function finishChildStep(ctx: MergeCtx, parent: Task, childId: stri
   if (!tk || tk.parentTaskId !== parent.id)
     return { ok: false, info: '找不到这个子对话：id 从 list_conversations 取，只能收尾你自己名下的子对话' }
   if (tk.resolved) return { ok: true, info: `子对话「${tk.title}」已经完成了，不用再收尾` }
+  // 请收尾之后用户才撤的，父对话还不知道：照常收的话，什么都没交出来就算完成了，排在后面的也跟着开始
+  if (needsRedo(tk) && !merging.has(childId))
+    return {
+      ok: false,
+      info: `子对话「${tk.title}」先不收：它的改动被用户全部撤掉了，没有东西可收。${undoneNext('它')}`,
+    }
   if (!isolated(tk)) return acceptShared(ctx, parent, tk)
   if (merging.has(childId)) return { ok: false, info: `子对话「${tk.title}」正在合并，结果出来会告诉你` }
   if (tk.child?.wrapRequest?.state === 'testing')

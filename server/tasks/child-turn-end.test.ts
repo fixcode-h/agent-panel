@@ -19,6 +19,7 @@ const { Diagnosis } = await import('../../shared/bug/diagnosis-schema.ts')
 const { createWorktree } = await import('../exec/worktree.ts')
 const { createChildren } = await import('./children/index.ts')
 const { childMerged } = await import('./merge/after-merge.ts')
+const { finishChildStep } = await import('./merge/integrate.ts')
 
 const repo = path.join(dir, 'repo')
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
@@ -168,6 +169,36 @@ test('独立分支里没有改动、诊断流程还没走完就停下：报未�
   y.kids.settleChildTurn(y.task)
   await y.until(() => !!y.task.resolved)
   assert.equal(y.task.resolved, true)
+})
+
+test('改动从没合回过、又被用户撤光的子对话又说了一轮：不当成合回了收口，也不催它收尾，告诉父对话在等它重做', async () => {
+  const wt = await createWorktree(repo, 'redo', '撤光的')
+  const at = new Date().toISOString()
+  const turnChanges = { spans: [], files: [{ path: 'a.ts', add: 1, del: 0 }], revertedAt: '2026-12-01T00:00:00.000Z' }
+  const x = rig({
+    worktree: wt,
+    messages: [
+      TaskMessage.parse({ id: 'm1', role: 'agent', at: '2026-12-01T00:00:00.000Z', turnChanges }),
+      TaskMessage.parse({ id: 'm2', role: 'agent', at, text: '当时是为了省一次请求' }),
+    ],
+  })
+  x.sc.mergeNudged.clear()
+  const letters: string[] = []
+  Object.assign(x.sc, { noteParent: async (...a: unknown[]) => void letters.push(String(a[2])) })
+  x.kids.settleChildTurn(x.task)
+  await x.until(() => letters.length > 0)
+  assert.match(letters[0], /改动被撤掉了，等它重做[\s\S]*要不要重做由你和用户定/)
+  assert.ok(!x.task.resolved, '以前标成完成、删掉目录，排在它后面的跟着开始')
+  // 说完以后留着的进程被回收：还是同一句，不再报一遍
+  Object.assign(x.task, { status: 'stopped', stopReason: 'presence' })
+  await x.kids.settleChildWorktree('kid')
+  assert.equal(letters.length, 1)
+  Object.assign(x.task, { status: 'done', stopReason: undefined })
+  assert.ok(existsSync(wt.path))
+  // 父对话这时来收尾：说清楚先不收，不当成交付过
+  const r = await finishChildStep({ sc: x.sc, merging: new Set() } as never, { id: 'dad' } as Task, 'kid')
+  assert.deepEqual([r.ok, x.task.resolved], [false, undefined])
+  assert.match(r.info, /先不收：它的改动被用户全部撤掉了/)
 })
 
 test('共用目录的子对话改了文件、提醒过还没请验收就停下：报未完成并说明原因，不报已完成；没改、撤光了的照常完成', async () => {
