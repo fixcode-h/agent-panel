@@ -19,6 +19,29 @@ const TRACE = /agent-panel[:/]/
 const SERVER = 'probe'
 const TOOL = 'probe_ping'
 
+/** 直接起它时怎么连到假接口：命令行参数和环境变量 */
+export const TO_MODEL = {
+  claude: ({ port, model }) => ({
+    args: ['--model', model],
+    env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_API_KEY: 'sk-mock' },
+  }),
+  codex: ({ port, model }) => ({
+    args: [
+      ...['-c', 'model_provider="mock"', '-c', `model="${model}"`, '-c'],
+      `model_providers.mock={name="mock",base_url="http://127.0.0.1:${port}",env_key="MOCK_KEY",wire_api="responses"}`,
+    ],
+    env: { MOCK_KEY: 'sk-mock' },
+  }),
+}
+/** 不经面板、不开界面说一句：claude -p、codex exec */
+export const ONE_SHOT = {
+  claude: (at) => ({ ...TO_MODEL.claude(at), args: ['-p', at.text, ...TO_MODEL.claude(at).args] }),
+  codex: (at) => ({
+    ...TO_MODEL.codex(at),
+    args: ['exec', '--skip-git-repo-check', ...TO_MODEL.codex(at).args, at.text],
+  }),
+}
+
 /** 用户自己加的 MCP 服务：标准输入输出、一个工具 */
 const probeServer = `import { createInterface } from 'node:readline'
 const send = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n')
@@ -35,7 +58,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 /**
  * 每个 CLI 不一样的只有这几样：
  *   files 用户原来的配置（故意用不平常的缩进、CRLF、没有结尾换行）；watch 还要核对的位置（CLI 自己记的账、技能目录）；
- *   direct 不经面板怎么起它；rules 约定在请求里的样子；skill 技能在清单里的写法；ask 让模型找到并调那个工具要走的几步；
+ *   rules 约定在请求里的样子；skill 技能在清单里的写法；ask 让模型找到并调那个工具要走的几步；
  *   look 面板里要先让模型做什么才看得到有哪些工具；extra 这时候多出来几份
  */
 const SPECS = {
@@ -46,10 +69,6 @@ const SPECS = {
       '.claude/CLAUDE.md': '# 我的约定\r\n\r\n- MINE_MARK 回复用中文',
     },
     watch: ['.claude/plugins/known_marketplaces.json', '.claude/plugins/installed_plugins.json'],
-    direct: ({ port, model, text }) => ({
-      args: ['-p', text, '--model', model],
-      env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_API_KEY: 'sk-mock' },
-    }),
     rules: RULES,
     skill: (name) => `- agent-panel:${name}: `,
     // 插件带的工具名字和面板带的不一样：出现就是多的
@@ -66,16 +85,6 @@ const SPECS = {
       '.codex/AGENTS.md': '# 我自己的约定\r\n\r\n- MINE_MARK 回复用中文\r\n',
     },
     watch: ['.agents', '.agents/skills', '.agents/skills/agent-panel'],
-    direct: ({ port, model, text }) => ({
-      args: [
-        'exec',
-        '--skip-git-repo-check',
-        ...['-c', 'model_provider="mock"', '-c', `model="${model}"`, '-c'],
-        `model_providers.mock={name="mock",base_url="http://127.0.0.1:${port}",env_key="MOCK_KEY",wire_api="responses"}`,
-        text,
-      ],
-      env: { MOCK_KEY: 'sk-mock' },
-    }),
     // Codex 没有引用别的文件的写法，全局说明里写的是「开始前先读这份」
     rules: 'mount/codex/AGENTS.md',
     skill: (name) => `agent-panel/${name}/SKILL.md`,
@@ -90,7 +99,7 @@ const SPECS = {
 }
 
 /** 在干净的环境里直接起 CLI（不经面板），返回退出码和输出；限时，免得它停在等确认上 */
-const runCli = (kind, { args, env }, { cwd, home }) =>
+export const runCli = (kind, { args, env }, { cwd, home }) =>
   new Promise((resolve) => {
     const c = spawn(binOf(kind), args, {
       cwd,
@@ -136,7 +145,7 @@ export function mountFacts(kind, model) {
       const from = panel.requests().length
       script.outside = [...tools]
       const at = { cwd: projectDir, home: homeDir }
-      const r = await runCli(kind, spec.direct({ port: panel.port, model, text: `${OUTSIDE} 先看看` }), at)
+      const r = await runCli(kind, ONE_SHOT[kind]({ port: panel.port, model, text: `${OUTSIDE} 先看看` }), at)
       const sent = panel.requests().slice(from)
       const own = sent.filter((b) => JSON.stringify(b).includes(OUTSIDE) && toolsOf(b).length)
       if (r.code !== 0 || !own.length) throw new Error(`面板外起不来（退出码 ${r.code}）：${r.out.trim().slice(-600)}`)

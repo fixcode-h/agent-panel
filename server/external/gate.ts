@@ -34,17 +34,15 @@ export interface Gate {
 
 const isWord = (c: string | undefined) => !!c && /[\p{L}\p{N}_]/u.test(c)
 
-/** 开头那次窗口里已经写着这一行：前后不能还连着字，宏叫 quit_test 时里面那步 quit 不算给用户看过 */
-function shows(shown: string, line: string): boolean {
-  for (let i = shown.indexOf(line); i >= 0; i = shown.indexOf(line, i + 1)) {
-    const cut = isWord(line[0]) && isWord(shown[i - 1])
-    const goesOn = isWord(line.at(-1)) && isWord(shown[i + line.length])
+/** 开头那次窗口里已经写着这条命令：前后不能还连着字，宏叫 quit_test 时里面那步 quit 不算给用户看过 */
+function shows(shown: string, command: string): boolean {
+  for (let i = shown.indexOf(command); i >= 0; i = shown.indexOf(command, i + 1)) {
+    const cut = isWord(command[0]) && isWord(shown[i - 1])
+    const goesOn = isWord(command.at(-1)) && isWord(shown[i + command.length])
     if (!cut && !goesOn) return true
   }
   return false
 }
-
-const firstLine = (detail: string | undefined) => plain((detail ?? '').trim().split(/\r?\n/, 1)[0] ?? '', Infinity)
 
 /** 窗口里只有这一段文字：标题后面接正文，超长的从正文后面截 */
 const confirmWhat = (req: PluginConfirm) => plain([req.title, req.detail].filter((x) => x?.trim()).join('\n'))
@@ -96,9 +94,10 @@ export function openGate(i: GateInput): Gate {
     // 先看「不许」：执行到一半用户在面板里改成了不许，开头问过的也不算
     if (row && now === 'deny') return { allow: false, message: deniedText(label(row)) }
     if (row && (asked.has(row) || (now === 'allow' && !req.must))) return { allow: true, message: '' }
-    // 开头的窗口里已经写着要跑的这条命令：同一件事不弹两遍
-    const line = firstLine(req.detail)
-    if (!row && line && shows(shown, line)) return { allow: true, message: '' }
+    // 开头的窗口里已经写着要跑的这条命令：同一件事不弹两遍。只认插件写明的 command，不拿正文去比：
+    // 「要删的资源里有你手动改的，删了找不回来」正文第一行是资源路径，开头那次也写着它，比上了用户就没机会知道
+    const command = plain(req.command ?? '', Infinity)
+    if (!row && command && shows(shown, command)) return { allow: true, message: '' }
     const key = row ?? `${req.title}\n${req.detail ?? ''}`
     const same = pending.get(key) ?? askNow(ask, req, row).finally(() => pending.delete(key))
     pending.set(key, same)

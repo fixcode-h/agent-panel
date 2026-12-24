@@ -36,6 +36,7 @@ interface Fake {
   readOnly?: boolean
   exclusive?: string
   blocked?: string
+  inputSchema?: Record<string, unknown>
   call: (args: Record<string, unknown>, ctx: McpCallContext) => Promise<McpResult>
 }
 
@@ -55,7 +56,7 @@ function setup(tools: Record<string, Fake>, o: { levels?: Record<string, PermLev
       const tool: McpTool = {
         name: only,
         description: '',
-        inputSchema: { type: 'object' },
+        inputSchema: f.inputSchema ?? { type: 'object' },
         readOnly: f.readOnly,
         call: f.call,
       }
@@ -136,6 +137,21 @@ test('没开放的、现在用不了的、设成不许的、用户没同意的�
   assert.equal(ran, 0)
   assert.equal(text(await go('ue_exec', {}, { answer: async () => YES }).out), '做了')
   assert.equal(ran, 1)
+})
+
+test('列了可选值的参数写成别的样子直接退回：权限按字面算成只读，工具里却可能走到别的分支', async () => {
+  let ran = 0
+  const inputSchema = { type: 'object', properties: { action: { type: 'string', enum: ['list', 'call'] }, fn: {} } }
+  const { go } = setup({ ue_call: { call: async () => (ran++, ok('做了')), inputSchema } }, { levels })
+  for (const action of [['list'], 'List', { a: 1 }]) {
+    const r = await go('ue_call', { action, fn: 'X' }).out
+    assert.ok(r.isError && /action 只能写 list \/ call/.test(text(r)), text(r))
+  }
+  assert.equal(ran, 0)
+  // 没写、写成空的照旧按工具自己的默认；没列可选值的参数不管
+  for (const args of [{ fn: ['X'] }, { action: '' }, { action: null }, { action: 'list' }])
+    await go('ue_call', args).out
+  assert.equal(ran, 4)
 })
 
 test('到点还没做完回编号，panel_job 取到的和直接返回的一样；别的会话取不到', async () => {

@@ -33,8 +33,9 @@ export function AgentRows({ mounts }: { mounts: Mounts }) {
     more: { force: boolean; picks?: Record<string, boolean> } = { force: false },
   ) => {
     setBusy(row.cli)
-    const ok =
-      act === 'mount' ? await mounts.mount({ cli: row.cli, ...more }) : await mounts.unmount(row.cli, more.force)
+    const ok = !!(act === 'mount'
+      ? await mounts.mount({ cli: row.cli, ...more })
+      : await mounts.unmount(row.cli, more.force))
     setBusy('')
     if (ok)
       toast.success(

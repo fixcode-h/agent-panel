@@ -24,6 +24,7 @@ on:
       - 'server/files.ts'
       - 'server/docs/index.ts'
       - 'server/tasks/turn-caps-vcs.ts'
+      - 'server/external/sources/panel.ts'
       - 'server/turn/**'
       - 'shared/vcs/**'
       - 'shared/hooks/**'

@@ -37,7 +37,8 @@ const HUMAN_MS = 1200
 
 /**
  * 开一个会话。answer（每次调用可以换）：
- * accept / decline 隔一会儿点；cancel 马上回，是「弹不出来」的样子（claude -p、codex exec）；none 一直不点
+ * accept / decline 隔一会儿点；cancel 马上回，是「弹不出来」的样子（claude -p、codex exec）；none 一直不点；
+ * auto 马上回同意：Codex 从不询问又开着完全访问时自己回的，窗口没出来过
  */
 export async function openOutsideCli(cli, { dataDir, homeDir, cwd, session = randomUUID(), env = {}, onExit }) {
   const server = mountedServer(cli, { dataDir, homeDir })
@@ -80,7 +81,8 @@ export async function openOutsideCli(cli, { dataDir, homeDir, cwd, session = ran
     if (m.method === 'elicitation/create') {
       windows.push({ id: m.id, message: m.params.message, closed: false })
       const say = answer
-      if (say !== 'none') setTimeout(() => reply(m.id, say), say === 'cancel' ? 0 : HUMAN_MS)
+      if (say === 'auto') reply(m.id, 'accept')
+      else if (say !== 'none') setTimeout(() => reply(m.id, say), say === 'cancel' ? 0 : HUMAN_MS)
     }
     if (m.method === 'notifications/cancelled')
       for (const w of windows) if (w.id === m.params.requestId) w.closed = true

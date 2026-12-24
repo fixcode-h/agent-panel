@@ -187,7 +187,9 @@ export function Conflicts({ row }: { row: MountAgentRow }) {
           {rows(same)}
         </Part>
       )}
-      {changed.length > 0 && <Part text={t('这几份是你自己放的，或者装上以后改过：留着不动，面板的同名技能就不挂：')}>{rows(changed)}</Part>}
+      {changed.length > 0 && (
+        <Part text={t('这几份是你自己放的，或者装上以后改过：留着不动，面板的同名技能就不挂：')}>{rows(changed)}</Part>
+      )}
     </>
   )
 }

@@ -75,8 +75,10 @@ test('执行中工具自己要确认：按问没问过、那一行是哪一档�
     ['直接做但写了 must', ['ue.exec'], { title: '看一眼', perm: 'read', must: true }, false, 1],
     ['先问、开头没问过这一行', ['ue.edit'], { title: '执行', perm: 'exec' }, false, 1],
     ['没写归哪一行', ['ue.edit'], { title: '盖掉别人的改动' }, false, 1],
-    ['开头的窗口里已经写着这条命令', ['ue.exec'], { title: '执行危险命令', detail: 'quit\n会关掉编辑器' }, true, 0],
-    ['只是名字里带着这几个字', ['ue.exec'], { title: '执行危险命令', detail: 'qui' }, false, 1],
+    ['开头的窗口里已经写着这条命令', ['ue.exec'], { title: '执行危险命令', command: 'quit' }, true, 0],
+    ['只是名字里带着这几个字', ['ue.exec'], { title: '执行危险命令', command: 'qui' }, false, 1],
+    // 正文里提到开头写过的东西不算：说的是另一件事（删的资源里有用户手动改的，路径开头也写着）
+    ['正文第一行开头写过', ['ue.exec'], { title: '里面有你手动改的', detail: 'quit\n删了找不回来' }, false, 1],
   ]
   for (const [name, perms, req, allow, popups] of rows) {
     const x = setup(perms, '执行控制台命令：quit', perms[0] === 'ue.read' ? [] : [YES])
@@ -106,6 +108,8 @@ test('没同意的几种回的话不一样：弹不出来要让用户去改表�
   // 人不可能半秒内点完：claude -p、codex exec 就是这样回的
   assert.match(await say({ how: 'cancel', ms: 40 }), /Codex 现在弹不出确认窗口.*「行 ue\.edit」改成直接做/)
   assert.match(await say({ how: 'decline', ms: 40 }), /弹不出确认窗口/)
+  // Codex 从不询问又开着完全访问：窗口没出来，它自己 1 毫秒就回同意，不能当成用户点的
+  assert.match(await say({ how: 'accept', ms: 1 }), /弹不出确认窗口/)
   assert.match(await say({ how: 'cancel', ms: 2000 }), /^用户没有同意/)
   assert.match(await say({ how: 'timeout' }), /等了 100 秒用户没有确认/)
   assert.match(await say({ how: 'gone' }), /连接断了/)

@@ -307,6 +307,17 @@ export const UI_SHARD_COVERS = {
     'shared/api-contract/mounts.ts',
     'shared/api-contract/shared-doc.ts',
   ],
+  // 同一页的「外面能做什么」三选一、开机自动启动（ADR 0114）
+  '05g-outside-perms': [
+    'web/src/components/settings/mounts/PermTable.tsx',
+    'web/src/components/settings/mounts/AutostartSwitch.tsx',
+    'web/src/lib/mounts/use-perms.ts',
+    'web/src/lib/api/use-queued-resource.ts',
+    'server/external/perms.ts',
+    'server/autostart/',
+    'shared/external/perms.ts',
+    'shared/mounts/panel-groups.ts',
+  ],
   // 两个标签页交叉改设置：只提交改动的字段、别处改了跟着变、正在填的不冲掉
   '05f-settings-tabs': [
     'shared/setting-fields/',

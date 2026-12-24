@@ -3,8 +3,8 @@ import type { RpcMessage } from './rpc.ts'
 
 /**
  * 在客户端那边弹窗问用户（MCP 的 elicitation，ADR 0114）：空表单，两家都直接给出允许 / 拒绝。
- * 弹得出来弹不出来不能看客户端声明的能力：claude -p、codex exec 也声明支持，实测是 0 秒内自己回 cancel，
- * 所以结果里带用了多少毫秒，由调用方判断
+ * 弹得出来弹不出来不能看客户端声明的能力：claude -p、codex exec 也声明支持，实测是 0 秒内自己回 cancel；
+ * Codex 从不询问又开着完全访问时自己回的还是 accept。所以结果里带用了多少毫秒，由调用方判断
  */
 export type ElicitResult =
   | { how: 'accept' | 'decline' | 'cancel'; ms: number }

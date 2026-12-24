@@ -57,6 +57,8 @@ export const EN_EXTERNAL: Record<string, string> = {
 
   // 确认窗口和权限表的报错（server/external/ask.ts、perms.ts）
   'Agent 面板：{what}': 'Agent panel: {what}',
+  '记一条项目教训「{title}」？': 'Record a project lesson "{title}"?',
+  '记一条项目经验「{title}」？': 'Record a project tip "{title}"?',
   '{n} 秒内没点就不执行。': 'Without an answer in {n} seconds, nothing is done. ',
   '不想每次都问：面板 → 挂载到 Agent → 外面能做什么。':
     "Don't want to be asked every time? In the panel, open Mount to agents → What agents outside may do.",

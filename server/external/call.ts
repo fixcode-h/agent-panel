@@ -15,6 +15,7 @@ import { SessionEndError, type EndpointCallCtx } from '../plugins/mcp-endpoint/h
 import type { JobRun } from '../plugins/mcp-endpoint/job-box.ts'
 import { mcpText } from '../plugins/mcp-endpoint/rpc.ts'
 import type { McpResult } from '../plugins/sdk.ts'
+import { wrongChoice } from './args.ts'
 import { popupOf } from './ask.ts'
 import { budgetOf } from './budget.ts'
 import { toolsFor } from './catalog.ts'
@@ -227,6 +228,8 @@ export function createOutsideCalls(over: Partial<CallDeps> = {}) {
     const x = tools.find((v) => v.name === name)
     if (!x) return notOpenText(name, { cliName: session.cliName, checked: await d.checked(session.cli) })
     if (blocked[name]) return blocked[name]
+    const wrong = wrongChoice(x.tool.inputSchema, args)
+    if (wrong) return wrong
     const perms = x.perms(args)
     // 目录和 project 原文也算进去：有自己项目表的插件，同样的参数在两个目录里做的不是同一件事
     const thing = JSON.stringify([name, project?.id, want, session.cwd, sorted(args)])
