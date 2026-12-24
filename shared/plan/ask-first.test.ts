@@ -8,7 +8,7 @@ import type { Task } from '../schema.ts'
 import { endTurnCheck, END_WAITING } from '../end-turn.ts'
 import { rearmWait } from '../resume-kids.ts'
 import { planStalled, restartInterrupted, restartUnfinished } from '../task.ts'
-import { askFirst, releaseAskFirst } from './ask-first.ts'
+import { askFirst, askFirstText, holdForUser, releaseAskFirst } from './ask-first.ts'
 import { activePlan, applyPlan, bindWait, needsFix, planNotice, planNowText, settleWait } from './index.ts'
 import { newPace, planPaceHint } from './pace.ts'
 
@@ -67,8 +67,8 @@ test('后面还有收尾要做：停在先问用户，不推、不催、不写�
 test('用户发话：停点解除，那一步算不做了，面板照常接着推；没能交给 Agent 的放回去', () => {
   const task = conv([{ title: '做登录页' }, { title: '写说明' }])
   end(task, 'A')
-  assert.equal(releaseAskFirst(task, T(7), T(4)), undefined, '停下以前说的话不算')
-  const undo = releaseAskFirst(task, T(7))
+  assert.equal(releaseAskFirst(task, { now: T(7), since: T(4) }), undefined, '停下以前说的话不算')
+  const undo = releaseAskFirst(task, { now: T(7) })
   assert.ok(undo)
   assert.equal(askFirst(task), undefined)
   assert.deepEqual(stepsOf(task), [
@@ -116,7 +116,7 @@ test('收尾步骤等的运行被结束：不标成跳过，用户发话后回�
   end(task, 'A')
   assert.deepEqual([push.status, task.plans[0].doneAt], ['waiting', ''])
   assert.equal(planStalled(task), false)
-  releaseAskFirst(task, T(7))
+  releaseAskFirst(task, { now: T(7) })
   assert.deepEqual([push.status, push.note], ['running', before])
   assert.equal(task.plans[0].doneAt, '')
 })
@@ -127,7 +127,7 @@ test('结束的是计划里的唯一一步：计划收起，Agent 自己另开�
   assert.deepEqual([stepsOf(task)[0][1], !!task.plans[0].doneAt], ['skipped', true])
   applyPlan(task, { steps: [{ title: '推送' }] }, T(6))
   assert.equal(planStalled(task), false)
-  releaseAskFirst(task, T(7))
+  releaseAskFirst(task, { now: T(7) })
   assert.equal(planStalled(task), true)
 })
 
@@ -137,7 +137,7 @@ test('子步骤等的运行被结束：用户发话后主步骤不留在「等�
   bindWait(task, login.id, { kind: 'workflow', ref: 'A', label: '登录页' }, T(1))
   end(task, 'A')
   assert.equal(planStalled(task), false)
-  releaseAskFirst(task, T(7))
+  releaseAskFirst(task, { now: T(7) })
   assert.deepEqual([login.status, reg.status], ['skipped', 'pending'])
   assert.notEqual(task.plans[0].steps[0].status, 'waiting')
   assert.equal(planStalled(task), true)
@@ -148,7 +148,7 @@ test('结束以后又接着跑：那一步回到等待中、停点撤掉，跑�
     const task = conv([{ title: '做登录页' }, ...more])
     end(task, 'A')
     // 用户先说了一句「再做一次」，或者没说直接在流程图里退回
-    if (more.length) releaseAskFirst(task, T(6))
+    if (more.length) releaseAskFirst(task, { now: T(6) })
     assert.equal(rearmWait(task, 'workflow', 'A', T(7)), true)
     const step = task.plans[0].steps[0]
     assert.deepEqual([step.status, step.note, askFirst(task), task.plans[0].doneAt], ['waiting', '', undefined, ''])
@@ -166,4 +166,74 @@ test('结束以后又接着跑：那一步回到等待中、停点撤掉，跑�
   )
   rearmWait(task, 'workflow', 'A', T(7))
   assert.equal(task.plans[0].steps[0].status, 'skipped')
+})
+
+test('被结束的运行不在计划里：停点临时挂在别的步骤上，不点名那一步，用户发话后放回原来的样子', () => {
+  const hung = (over: NonNullable<Steps>[number]) => {
+    const task = conv([{ title: '写说明', ...over }, { title: '发布' }], {})
+    holdForUser(task, [], T(5))
+    const step = task.plans[0].steps[0]
+    assert.deepEqual([askFirst(task)?.title, step.status], ['写说明', 'waiting'])
+    assert.doesNotMatch(askFirstText(step), /写说明/, '被结束的不是它')
+    return { task, step }
+  }
+  const a = hung({})
+  releaseAskFirst(a.task, { now: T(7) })
+  assert.deepEqual([a.step.status, a.step.startedAt], ['pending', ''])
+
+  const b = hung({ status: 'running' })
+  releaseAskFirst(b.task, { now: T(7) })
+  assert.equal(b.step.status, 'running')
+
+  // 它自己在等子对话：停着的时候子对话先合回来了，发话以后是做完，不是又变回进行中
+  for (const back of [true, false]) {
+    const task = conv([{ title: '写说明' }, { title: '发布' }], {})
+    const step = task.plans[0].steps[0]
+    bindWait(task, step.id, { kind: 'child', ref: 'k', label: '说明' }, T(1))
+    holdForUser(task, [], T(5))
+    if (back) settleWait(task, 'child', 'k', true, T(6))
+    assert.equal(step.status, 'waiting', '停点还在')
+    releaseAskFirst(task, { now: T(7) })
+    assert.equal(step.status, back ? 'done' : 'waiting')
+  }
+})
+
+test('用户说「继续」以后 Agent 在同一步另起一次：挂得上，跑完照常收口；它自己标了不做的还是不收', () => {
+  const wait = { kind: 'workflow', ref: 'B', label: '登录页' } as const
+  const task = conv([{ title: '做登录页' }, { title: '写说明' }])
+  end(task, 'A')
+  releaseAskFirst(task, { now: T(6) })
+  const step = task.plans[0].steps[0]
+  assert.match(bindWait(task, step.id, wait, T(7)), /已标成等待中/)
+  assert.deepEqual([step.status, step.note], ['waiting', ''])
+  settleWait(task, 'workflow', 'B', true, T(9))
+  assert.equal(step.status, 'done')
+
+  // 用户还没回话它就另起了一次：停点还在，回话以后按这一次的结果收
+  const early = conv([{ title: '做登录页' }, { title: '写说明' }])
+  end(early, 'A')
+  bindWait(early, early.plans[0].steps[0].id, wait, T(6))
+  settleWait(early, 'workflow', 'B', true, T(7))
+  assert.equal(askFirst(early)?.title, '做登录页')
+  releaseAskFirst(early, { now: T(8) })
+  assert.deepEqual([early.plans[0].steps[0].status, early.plans[0].steps[0].note], ['done', ''])
+
+  // 子步骤：主步骤已经跟着收完了，一起打开
+  const two = conv([{ title: '两页', children: [{ title: '登录页' }, { title: '注册页' }] }, { title: '写说明' }], {})
+  const [login, reg] = two.plans[0].steps[0].children
+  bindWait(two, login.id, { kind: 'workflow', ref: 'A', label: '登录页' }, T(1))
+  const regDone = [
+    { id: login.id, title: login.title },
+    { id: reg.id, title: reg.title, status: 'done' as const },
+  ]
+  const both = { id: two.plans[0].steps[0].id, title: '两页', children: regDone }
+  applyPlan(two, { partial: true, steps: [both] }, T(2))
+  end(two, 'A')
+  releaseAskFirst(two, { now: T(6) })
+  assert.equal(two.plans[0].steps[0].status, 'done')
+  bindWait(two, login.id, wait, T(7))
+  assert.deepEqual([login.status, two.plans[0].steps[0].status], ['waiting', 'waiting'])
+
+  const no = conv([{ title: '做登录页', status: 'skipped' }, { title: '写说明' }], {})
+  assert.match(bindWait(no, no.plans[0].steps[0].id, wait, T(7)), /已经结束（跳过）/)
 })

@@ -34,6 +34,11 @@ export const PlanWait = z.object({
    * 记在这条等待上：同一步还等着别的时，等到最后一个回来才收口，那时已经不知道前面这个是怎么停的
    */
   stopped: z.boolean().optional(),
+  /**
+   * 只有「先问用户」这个停点用：被结束的运行没有挂在计划步骤上时，停点临时挂在这一步，这里记它原来的状态，
+   * 解除时放回去（见 ask-first.ts）。挂在等那次运行的那一步上的没有
+   */
+  from: z.enum(['pending', 'running', 'waiting']).optional(),
   /** 开始等的时间（子对话是它的创建时间）：步骤用时从真正开工算起。旧数据没有 */
   at: z.string().optional(),
 })

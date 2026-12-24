@@ -44,7 +44,7 @@ export function answerRoutes(s: TasksScope): Hono {
     if (!e || !answerRequest(e.task, c.req.param('rid'), body.data, randomUUID))
       return s.bad(c, t('这个请求已经结束了'), 404)
     // 计划停在「先问用户」、Agent 用提问卡问的：答了就是用户发话了。停下以前就弹着的问的是别的事，不算
-    if (asked?.kind === 'question' && body.data.allow) releaseAskFirst(e.task, undefined, asked.at)
+    if (asked?.kind === 'question' && body.data.allow) releaseAskFirst(e.task, { since: asked.at })
     e.task.updatedAt = new Date().toISOString()
     trackWait(e.task)
     await s.store.update(e.task.id, e.task)

@@ -36,8 +36,14 @@ export function askFirst(task: Partial<Pick<PlanTask, 'plans'>>): PlanItem | und
 }
 
 /** 停着的时候要 Agent 做什么（发给 Agent 的，不翻译）：每轮提示、set_plan 和 end_turn 的回包都用这一段 */
-export const askFirstText = (x: Pick<PlanItem, 'title'>) =>
-  `停在「先问用户」：用户结束了计划里的一次工作流运行，没做完（步骤「${x.title}」）。先告诉用户做到哪、改动在哪，问接下来怎么办；用户回话之前不要接着做后面的步骤，更不要提交、推送、合并。`
+export const askFirstText = (x: Pick<PlanItem, 'title' | 'waits'>) => {
+  // 临时挂在这一步上的不点名：被结束的不是它
+  const own = !x.waits.some((w) => isAskFirst(w) && w.from)
+  return (
+    `停在「先问用户」：用户结束了${own ? `计划里的一次工作流运行，没做完（步骤「${x.title}」）` : '一次工作流运行，没做完'}。` +
+    '先告诉用户做到哪、改动在哪，问接下来怎么办；用户回话之前不要接着做后面的步骤，更不要提交、推送、合并。'
+  )
+}
 
 /**
  * 用户喊停了 hit 这几项在等的运行：挂上停点。挂在当前计划里等它的那一项上；
@@ -45,18 +51,25 @@ export const askFirstText = (x: Pick<PlanItem, 'title'>) =>
  */
 export function holdForUser(task: Pick<PlanTask, 'plans'>, hit: PlanItem[], now: string) {
   const plan = activePlan(task)
-  const hold = (x: PlanItem) => {
+  const hold = (x: PlanItem, from?: PlanWait['from']) => {
     x.waits = [
       ...x.waits.filter((w) => !isAskFirst(w)),
-      { kind: 'user', ref: ASK_FIRST_REF, label: '用户决定接下来怎么办', state: 'waiting', at: now },
+      {
+        kind: 'user',
+        ref: ASK_FIRST_REF,
+        label: '用户决定接下来怎么办',
+        state: 'waiting',
+        at: now,
+        ...(from && { from }),
+      },
     ]
   }
   const mine = plan ? itemsOf(plan).filter((x) => hit.includes(x)) : hit
-  mine.forEach(hold)
+  mine.forEach((x) => hold(x))
   if (mine.length || !plan || askFirst(task)) return
   const next = plan.steps.find((s) => s.status === 'running') ?? plan.steps.find((s) => !isSettled(s.status))
   if (!next) return
-  hold(next)
+  hold(next, next.status as PlanWait['from'])
   setStatus(next, 'waiting', now)
 }
 
@@ -68,16 +81,26 @@ export function moreAfter(task: Pick<PlanTask, 'plans'>, item: PlanItem): boolea
   )
 }
 
+/** 停点解除时，停着的那一项怎么收口：等那次运行的一步按结果收；临时挂上去的放回原来的状态 */
+function settleHeld(x: PlanItem, hold: PlanWait | undefined, now: string) {
+  // 临时挂上去的一步原来就在等别的、停着的时候都回来了，也按结果收：不然子对话已经合回，这一步还要 Agent 再标一次
+  if (hold?.from ? hold.from === 'waiting' : x.waits.length) return settleItem(x, now)
+  setStatus(x, hold?.from ?? 'running', now)
+  // 还没开始的一步，不留下停着时记的开工时间
+  if (hold?.from === 'pending' && x.startedAt === hold.at) x.startedAt = ''
+}
+
 /**
- * 用户发话了：停点解除，停着的那一项按它自己的结果收口（见 settleItem），面板照常接着推。没有停点返回空。
+ * 用户发话了：停点解除，停着的那一项收口（settleHeld），面板照常接着推。没有停点返回空。
  * since：只解除在这之前挂上的（回答的是停下以前就弹出来的提问，不算对这件事表了态）。
  * 返回撤销：这句话没能交给 Agent（那一轮没开起来）时放回去，不然面板会当成用户已经同意往下做
  */
 export function releaseAskFirst(
   task: Pick<PlanTask, 'plans'>,
-  now = new Date().toISOString(),
-  since = now,
+  o: { now?: string; since?: string } = {},
 ): (() => void) | undefined {
+  const now = o.now ?? new Date().toISOString()
+  const since = o.since ?? now
   const undo: (() => void)[] = []
   const keep = (x: PlanItem) => {
     const { waits, status, note, startedAt, endedAt, updatedAt } = x
@@ -88,11 +111,10 @@ export function releaseAskFirst(
       if (!x.waits.some((w) => isAskFirst(w) && w.state === 'waiting' && (w.at ?? '') <= since)) return
       keep(x)
       if (parent) keep(parent)
+      const hold = x.waits.find(isAskFirst)
       x.waits = x.waits.filter((w) => !isAskFirst(w))
       if (x.status !== 'waiting' || x.waits.some((w) => w.state === 'waiting')) return
-      // 停点是临时挂到这一步上的（等那次运行的一步不在了）：它自己没有等到什么结果，回到进行中
-      if (x.waits.some((w) => w.stopped)) settleItem(x, now)
-      else setStatus(x, 'running', now)
+      settleHeld(x, hold, now)
       if (!parent) return
       rollUp(parent, now)
       // 子步骤收口以后主步骤没有别的在等了：不改回进行中的话它一直「等待中」，面板当它在等别人、再也不推

@@ -405,7 +405,7 @@ export function createRun(sc: TasksScope) {
     sc.notePlanInput(next, !!m.panel || !!m.child)
     // 用户发话了：计划停在「先问用户」的解除。排着的按他当时说话的时间算，在停下以前说的不算
     const spoke = !m.panel && !m.child && !m.peer && !rec?.peer
-    const rehold = spoke ? releaseAskFirst(next, undefined, rec?.at) : undefined
+    const rehold = spoke ? releaseAskFirst(next, { since: rec?.at }) : undefined
     // 用户发了新消息：上一轮已经全部做完的 CLI 待办收起，不再一直挂着「待办已完成」
     if (!m.panel && !m.child && !m.peer) next.todos = settledTodos(next.todos)
     if (freshChance(m)) sc.resetNudge(next.id)
@@ -507,7 +507,7 @@ export function createRun(sc: TasksScope) {
     const pushed = msg.role !== 'user' || !!msg.panel || !!msg.child
     sc.notePlanInput(task, pushed, msg.at)
     // 同 followUp：用户自己说的才解除「先问用户」，别的对话、面板发来的不算
-    if (!pushed && !msg.peer) releaseAskFirst(task, undefined, msg.at)
+    if (!pushed && !msg.peer) releaseAskFirst(task, { since: msg.at })
     // 已标完成的子对话 CLI 还停在等下一句时（例如完成和这条消息撞在一起，进程还没收掉），消息直接交给它接着做：
     // 不清掉完成标记的话它明明在跑，界面和父对话看到的还是「已完成」，做完也不会再上报（reportedDone 挡着）
     if (task.parentTaskId && task.resolved && !msg.panel) {

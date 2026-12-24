@@ -12,6 +12,10 @@ import { waitPlans } from './wait.ts'
 /** 面板写进 note 的「这一步等的运行被用户结束了」：它不是没做成，不催着修 */
 export const STOPPED_NOTE = '用户结束了这次运行，没做完'
 
+/** 因为用户结束了那次运行才标成跳过的一步：Agent 自己决定不做的不算 */
+export const skippedByEnd = (x: Pick<PlanItem, 'status' | 'note'>) =>
+  x.status === 'skipped' && x.note.startsWith(STOPPED_NOTE)
+
 const names = (list: PlanWait[]) => list.map((w) => `「${w.label || w.ref}」`).join('、')
 
 /** 同一步还等着别的时，写明哪个被结束了、哪个做完了 */

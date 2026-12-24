@@ -18,7 +18,7 @@ import { topSteps } from '../flow/index.ts'
 import type { PlanItem, PlanStatus, PlanStep, PlanWait, Task, TaskPlan, TaskStep } from '../schema.ts'
 import { panelWrap, type WrapUpKind } from '../wrap-up.ts'
 import { askFirst, askFirstText, holdsAsk, moreAfter } from './ask-first.ts'
-import { settleItem, settleWait } from './settle.ts'
+import { settleItem, settleWait, skippedByEnd } from './settle.ts'
 import { STATUS_TEXT, planDelta, planRows } from './text.ts'
 import { waitPlans } from './wait.ts'
 
@@ -1188,7 +1188,9 @@ export function bindWait(
   if (!plan) return `（计划里没有步骤 ${id}：现在没有进行中的计划，先用 set_plan 列计划）`
   const got = findItem(plan, id)
   if (!got) return `（计划里没有步骤 ${id}，没有挂上等待）`
-  if (isSettled(got.item.status))
+  // 用户结束了那次运行才跳过的：他又说接着做、Agent 在同一步另起一次，照样挂得上
+  const again = skippedByEnd(got.item)
+  if (isSettled(got.item.status) && !again)
     return `（步骤「${got.item.title}」已经结束（${STATUS_TEXT[got.item.status]}），不能再挂等待；要再做就在计划里新加一步）`
   // 上一轮已经有结果的等待不留：重跑一次失败的测试时，旧的失败不该拖住这次的结果
   got.item.waits = [
@@ -1196,6 +1198,9 @@ export function bindWait(
     { ...wait, state: 'waiting', at: wait.at || now },
   ]
   setStatus(got.item, 'waiting', now, wait.at || now)
+  if (again) got.item.note = ''
+  // 子步骤都收完了、主步骤已经算做完的：它又在等结果，主步骤跟着打开
+  if (again && got.parent?.status === 'done') setStatus(got.parent, 'waiting', now)
   if (got.parent) rollUp(got.parent, now)
   plan.updatedAt = now
   return `计划步骤「${got.item.title}」已标成等待中，结果回来会推给你；现在接着做计划的下一步，不要干等。`
