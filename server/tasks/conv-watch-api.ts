@@ -23,6 +23,7 @@ import { bindWait } from '../../shared/plan/index.ts'
 import type { Task } from '../../shared/schema.ts'
 import { taskDeleted } from '../../shared/task.ts'
 import { log } from '../log.ts'
+import { countedChildren } from './children/unaccepted.ts'
 import { evaluate, indexWait, metInfo, persist, serial, settle, type Ended, type WatchCtx } from './conv-watch.ts'
 import { currentTask, freshTask, readTask } from './read.ts'
 
@@ -35,8 +36,8 @@ async function candidates(cx: WatchCtx, waiter: Task): Promise<WaitCandidate[]> 
     const fresh = freshTask(sc, tk)
     out.push({ rel, view: targetView(fresh, (await sc.liveOf(fresh)).state) })
   }
-  if (waiter.parentTaskId) for (const k of await sc.store.childrenOf(waiter.parentTaskId)) await add(k, 'sibling')
-  for (const k of await sc.store.childrenOf(waiter.id)) await add(k, 'child')
+  if (waiter.parentTaskId) for (const k of await countedChildren(sc, waiter.parentTaskId)) await add(k, 'sibling')
+  for (const k of await countedChildren(sc, waiter.id)) await add(k, 'child')
   let up = waiter.parentTaskId
   for (let i = 0; up && i < 10; i++) {
     const p = await currentTask(sc, up)

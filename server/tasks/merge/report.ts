@@ -60,11 +60,6 @@ export async function finishChild(ctx: MergeCtx, parent: Task, childId: string):
   }
 }
 
-/**
- * 收尾之后把父计划里等这个子对话的那一步对齐到子对话现在的状态，和 reportChild 用同一个判据（childReport）：
- * 已完成标完成，失败、中断退回进行中，其余（合进去了还在收口、没合进去退回给它了）继续等并写清在等什么。
- * 不按上报去重：每次收尾都刷新、都落盘并推给界面。返回给父对话 Agent 看的计划文字（没有计划时为空）
- */
 /** 名下的子对话（计划对齐用，见 plan.ts 的 linkKids）：正在跑的用内存里的最新状态 */
 export async function planKids(sc: TasksScope, parentId: string): Promise<PlanKid[]> {
   const kids = await sc.store.childrenOf(parentId)
@@ -80,7 +75,18 @@ export async function planKids(sc: TasksScope, parentId: string): Promise<PlanKi
   })
 }
 
-export async function syncParentPlan(sc: TasksScope, parentId: string, childId: string): Promise<string> {
+/**
+ * 收尾之后把父计划里等这个子对话的那一步对齐到子对话现在的状态，和 reportChild 用同一个判据（childReport）：
+ * 已完成标完成，失败、中断退回进行中，其余（合进去了还在收口、没合进去退回给它了）继续等并写清在等什么。
+ * 不按上报去重：每次收尾都刷新、都落盘并推给界面。返回给父对话 Agent 看的计划文字（没有计划时为空）。
+ * merged：调用方刚问过 git、分支已经合回去了。childUnmerged 留着的那份可能是合之前问的（自己用 git 合的，对话记录没变过）
+ */
+export async function syncParentPlan(
+  sc: TasksScope,
+  parentId: string,
+  childId: string,
+  merged = false,
+): Promise<string> {
   const tk = await readTask(sc, childId)
   let report: ReturnType<typeof childReport> | undefined
   if (tk?.parentTaskId === parentId) {
@@ -92,7 +98,7 @@ export async function syncParentPlan(sc: TasksScope, parentId: string, childId: 
     report = childReport(tk, {
       background: jobs,
       more: sc.startQueue.has(childId) || hasHeld(childId),
-      unmerged: await sc.childUnmerged(tk, project ?? null),
+      unmerged: !merged && (await sc.childUnmerged(tk, project ?? null)),
     })
   }
   const kids = await planKids(sc, parentId)
@@ -124,7 +130,7 @@ export async function alignParentPlan(sc: TasksScope, child: Pick<Task, 'id' | '
       .some((x) => x.waits.some((w) => w.kind === 'child' && w.ref === child.id && w.state === 'waiting')),
   )
   if (!parentId || !waiting) return
-  await syncParentPlan(sc, parentId, child.id).catch((e) => {
+  await syncParentPlan(sc, parentId, child.id, true).catch((e) => {
     log.warn('task', '子对话合回后刷新父对话计划失败', { task: parentId, error: (e as Error).message })
     sc.alertOn(parentId, 'panel', t('收尾子对话后刷新计划失败'))(e)
   })

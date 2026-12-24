@@ -59,6 +59,7 @@ import { EN_MCP_PROXY } from './en/mcp-proxy.ts'
 import { EN_TURN_OUTPUTS } from './en/turn-outputs.ts'
 import { EN_TURN_SCOPE } from './en/turn-scope.ts'
 import { EN_TURN_KEEP } from './en/turn-keep.ts'
+import { EN_MERGED_BACK } from './en/merged-back.ts'
 import { EN_FOLD_BAR } from './en/fold-bar.ts'
 import { EN_CAUSE_CHAIN } from './en/cause-chain.ts'
 import { EN_FOLD_RULES } from './en/fold-rules.ts'
@@ -138,6 +139,7 @@ export const EN: Record<string, string> = {
   ...EN_TURN_OUTPUTS,
   ...EN_TURN_SCOPE,
   ...EN_TURN_KEEP,
+  ...EN_MERGED_BACK,
   ...EN_FOLD_BAR,
   ...EN_CAUSE_CHAIN,
   ...EN_FOLD_RULES,

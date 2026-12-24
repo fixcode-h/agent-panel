@@ -2,6 +2,7 @@ import type { Task } from '../schema.ts'
 import { stopEnds, taskDeleted } from '../task.ts'
 import { checkCond, condOf } from '../conv-watch/conditions.ts'
 import { ConvWait, startWait } from '../conv-watch/index.ts'
+import { acceptedAt } from './unaccepted.ts'
 
 /**
  * 子对话之间的先后依赖（create_conversation 的 after）：B 排在 A 之后时，面板先建好 B 但不启动，
@@ -13,7 +14,7 @@ import { ConvWait, startWait } from '../conv-watch/index.ts'
 
 /** 判定要看的前置子对话字段 */
 export type AfterPred = Pick<Task, 'id' | 'title' | 'status' | 'stopReason' | 'resolved' | 'mergedAt'> &
-  Partial<Pick<Task, 'deletedAt' | 'archived'>>
+  Partial<Pick<Task, 'deletedAt' | 'archived' | 'parentTaskId' | 'worktree' | 'child' | 'working' | 'turnDoneAt'>>
 
 /** 前置子对话现在的情况：done 已经合回或完成；bad 失败或没了（不会自己回来）；其余还在做 */
 export function predState(p: AfterPred | undefined): 'done' | 'bad' | 'pending' {
@@ -27,7 +28,7 @@ export function predState(p: AfterPred | undefined): 'done' | 'bad' | 'pending' 
       state: p.status === 'failed' ? 'failed' : 'running',
       child: true,
       resolved: p.resolved,
-      mergedAt: p.mergedAt,
+      mergedAt: acceptedAt(p),
       // 归档、删除、换人接手、核对时收口：这些停下的不会再回来。用户暂停、面板重启这类只是暂停，还会接着做
       ended: p.status === 'stopped' && stopEnds(p.stopReason),
     },

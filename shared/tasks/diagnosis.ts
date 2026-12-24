@@ -28,6 +28,7 @@ import {
   type ConvState,
 } from '../task.ts'
 import { diagnosisLeft } from '../bug/phase.ts'
+import { unacceptedFiles, unacceptedText } from '../children/unaccepted.ts'
 import { helperRunning } from './helpers.ts'
 import { stateWord, type StateWord } from './word.ts'
 
@@ -226,6 +227,8 @@ export function diagnoseTask(task: DiagTask, children: (ChildEntry & { title: st
         : t('独立分支里的改动还没合回父对话'),
       tone: 'warning',
     })
+  const left = state === 'unfinished' ? unacceptedFiles(task) : 0
+  if (left) items.push({ kind: 'branch', text: t('{n} 个改过的文件还没请父对话验收', { n: left }), tone: 'warning' })
 
   const { headline, tone } = headlineOf(task, state, word)
   // 停住了、用户能做什么：一句提示，放最后
@@ -259,6 +262,8 @@ function headlineOf(
     case 'wrapup':
       return { headline: t('只剩合回，在等父对话收尾'), tone: 'success' }
     case 'unfinished': {
+      const owed = !openWork(task).length && !diagnosisLeft(task) && unacceptedFiles(task)
+      if (owed) return { headline: unacceptedText(task, 'user'), tone: 'warning' }
       if (openPlan(task)) return { headline: t('这一轮结束了，但计划还没做完'), tone: 'warning' }
       // 查 Bug 停在半路的：分支上多半什么都没改，说「改动还没合回」会让人去催它合回
       if (diagnosisLeft(task)) return { headline: t('这一轮结束了，诊断流程还没走完'), tone: 'warning' }
@@ -276,6 +281,7 @@ function headlineOf(
 function hintOf(task: DiagTask, state: ConvState): string {
   if (state === 'stopped' || state === 'failed') return t('发消息或点「继续执行」接着做')
   if (state === 'unfinished' && !task.parentTaskId) return t('发消息告诉它下一步，或者让它接着做计划')
+  if (state === 'unfinished' && unacceptedFiles(task)) return t('让它请验收，或去父对话右栏点「解决」')
   if (state === 'unfinished') return t('父对话会收到状态；也可以直接在这里发消息让它接着做')
   return ''
 }

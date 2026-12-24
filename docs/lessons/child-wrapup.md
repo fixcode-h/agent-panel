@@ -6,9 +6,9 @@ paths: server/tasks/merge/**, server/tasks/children/**, server/tasks/run.ts, ser
 
 ## 必备的收尾步骤不跟着版本管理方式变
 
-- 规则：评审、测试记录、交接要点、父对话验收、做完没请收尾的提醒是交付的必备步骤，Git 独立分支、共用目录、P4、没有版本管理都要做；版本管理方式只决定最后一步是合回分支（`merge`）、分 changelist（`p4`）还是直接验收（`deliver`）。新加按 `isolated()` / `isP4()` / `isGit` 分叉的代码时先问：这一支是不是把必备步骤也一起跳过了；门禁、提醒按「改没改文件」（`task.changes`）判，不按有没有分支判。
-- 起因：用户 2026-10-31 报 P4 项目的子对话改完代码不评审：`submit_merge` 只开给独立分支，P4 的收尾是 Agent 自己标完成，评审门禁、交接、父对话验收全被跳过。
-- 防线：`shared/plan/index.test.ts`（每种版本管理组合的子对话都落到 `panelWrap`）、e2e `04-subagents`「共用目录的子对话」。
+- 规则：评审、测试记录、交接要点、父对话验收、做完没请收尾的提醒是交付的必备步骤，Git 独立分支、共用目录、P4、没有版本管理都要做；版本管理方式只决定最后一步是合回分支（`merge`）、分 changelist（`p4`）还是直接验收（`deliver`）。新加按 `isolated()` / `isP4()` / `isGit` 分叉的代码时先问：这一支是不是把必备步骤也一起跳过了；门禁、提醒按「改没改文件」（`task.changes`）判，不按有没有分支判。状态也一样：独立分支有「没合回」，共用目录就要有对应的「没收下」（`shared/children/unaccepted.ts`），只加一边的话另一边会走到「已完成」。
+- 起因：用户 2026-10-31 报 P4 项目的子对话改完代码不评审：`submit_merge` 只开给独立分支，P4 的收尾是 Agent 自己标完成，评审门禁、交接、父对话验收全被跳过。后来补了提醒（到 6ca807e69 为止），状态没跟着补：催过一次再停下，父对话收到「已完成」，改动没人看过（2026-12-23）。
+- 防线：`shared/plan/index.test.ts`（每种版本管理组合的子对话都落到 `panelWrap`）、`shared/children/unaccepted.test.ts`、`server/tasks/children/unaccepted.test.ts`、e2e `04-subagents`「共用目录的子对话」。
 
 ## 面板的提醒不能把用户停下的对话又推起来
 

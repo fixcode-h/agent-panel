@@ -28,6 +28,9 @@ export type ReportNext =
   /** 失败、中断，可以交回重试 */
   | { kind: 'retry'; id: string }
 
+const FINISH_AFTER_ASK =
+  '没请求之前直接 finish_child 收不了改过的文件；用户自己看过、不用它再做的，请用户在你这页的右栏打开它，点「解决」。'
+
 const nudgeText = (stuck: boolean, off = false) =>
   off
     ? '用户在设置里关掉了「没做完不收尾」，面板没有催它，它停在这里'
@@ -43,6 +46,8 @@ export function reportNextText(n: ReportNext | null): string {
       return (
         `\n这是它第 ${n.stops} 次停在这里没请收尾${n.nudged ? '（面板已经提醒过它一次）' : ''}。` +
         `下一步：用 send_to_conversation 让它${n.isolated ? '在自己的分支里' : ''}评审处置完、跑通验证后调用 submit_merge；它请求收尾后你再 finish_child。` +
+        // 共用目录的没请求之前收不了（ADR 0035）：不说明的话父对话会直接 finish_child，被退回来再试一遍
+        (n.isolated ? '' : FINISH_AFTER_ASK) +
         (n.last
           ? '这是面板最后一次转告：交回后它仍不调用 submit_merge，就停下来告诉用户它卡在合回前、卡在哪，由用户决定，不要再来回催。'
           : '')

@@ -6,6 +6,8 @@ import { compValue } from '@shared/component-style'
 import { probeFiles } from '@shared/bug/probe'
 import { taskSummary } from '@shared/task'
 import { taskInTurn } from '@shared/tasks/resting'
+import { currentRound } from '@shared/turn-outputs/pick'
+import { undoable } from '@shared/turn/merged-back'
 import { t } from '@shared/i18n'
 import { unkeptWhy, type Unkept } from '@shared/turn/unkept'
 import { api } from '@/lib/api'
@@ -20,7 +22,9 @@ import { Segmented } from '@/components/ui/segmented'
 import { ChangesCard, ChangesCardNote } from '@/components/ui/changes-card'
 import { ChangesTree } from './ChangesTree'
 import { DiffShell } from './DiffDialog'
+import { useParentUndo } from './parent-undo'
 import { undoToast } from './undo-toast'
+import { refreshUndone } from './Worktrees'
 
 /**
  * 改动卡片（外形见 web/src/components/ui/changes-card.tsx，数据见 shared/conv-changes.ts，每一轮的记录见 server/turn/changes.ts）：
@@ -31,13 +35,15 @@ import { undoToast } from './undo-toast'
  * 只算这个对话自己的改动：子任务、工作流在对话里改的算，子对话合进来的、用户在两轮之间自己改的不算。
  * 点文件打开差异窗口（左边改动树、右边左右对照）；「撤销」跟着切换走：这一轮时只撤这一轮，整个对话时各轮从后往前一起撤，
  * 之后又改过的地方保留，撤不干净时列出冲突、一个都不动。
+ * 子对话已经合回父对话的几轮不在这里撤（shared/turn/merged-back.ts）：都合回去了，撤销换成「已合回父对话」、点了去父对话；
+ * 合回之后又改过的，撤销只撤没合回的那几轮。
  * tag：按路径给文件行加标签（Bug 模式里补排查动过的文件），由调用方给
  */
 export function ConvChangesCard({
   task,
   tag,
 }: {
-  task: Pick<Task, 'id' | 'status' | 'messages' | 'bug'> &
+  task: Pick<Task, 'id' | 'status' | 'messages' | 'bug' | 'projectId' | 'parentTaskId' | 'worktree'> &
     Partial<Pick<Task, 'working' | 'awaitingUser' | 'prewarming' | 'steps'>>
   tag?: (path: string) => ReactNode
 }) {
@@ -67,6 +73,7 @@ export function ConvChangesCard({
   const first = Number(compValue(style, 'changesCard', 'first')) || 3
   const added = useAddedFiles(task.id, ch)
   const { upsertTask } = useData()
+  const parent = useParentUndo(task)
   const [all, setAll] = useState(false)
   // 折起成一行还是展开（设置 → 组件 →「改动卡片」的「一开始」，默认折起）；用户点过就照点的
   const [unfolded, setUnfolded] = useState<boolean | null>(null)
@@ -79,7 +86,8 @@ export function ConvChangesCard({
   const reverted = done === scope || done === 'conv' || (!files.length && ch.reverted > 0)
   if (!conv.files.length && !conv.reverted && !done) return null
   const isRound = scope === 'round' && !same
-  const undoable = files.length - unkept.size
+  const { undo, merged } = undoable(task, scope === 'round' ? currentRound(task.messages) : task.messages)
+  const count = undo.files.length - undo.unkept.length
   // 和「编辑并重发」「撤销改动」同一份判断：这一轮说完了，派出的步骤还在跑也不能撤，它们还在写文件
   const busy = taskInTurn(task)
 
@@ -92,10 +100,12 @@ export function ConvChangesCard({
         return
       }
       setConflicts([])
-      // 还有没动的文件：卡片接着列它们，不整张写成「已撤销」
-      if (!r.left?.length) setDone(isRound ? 'round' : 'conv')
+      // 还有没动的文件（没有留底、已经合回父对话的）：卡片接着列它们，不整张写成「已撤销」
+      if (!r.left?.length && !merged.length) setDone(isRound ? 'round' : 'conv')
       upsertTask(taskSummary(r.task))
-      undoToast(isRound ? t('已撤销这一轮的改动') : t('已撤销这个对话的改动'), r)
+      refreshUndone(task)
+      const what = isRound ? t('已撤销这一轮的改动') : t('已撤销这个对话的改动')
+      undoToast(merged.length ? t('已撤销合回父对话之后的改动') : what, r)
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -136,16 +146,23 @@ export function ConvChangesCard({
       onOpen={setOpen}
       fold={{ open: expanded, onToggle: () => setUnfolded(!expanded) }}
       tag={tagOf}
+      instead={
+        merged.length && !undo.turns.length
+          ? { label: t('已合回父对话'), title: parent.text, onClick: parent.open }
+          : undefined
+      }
       revert={{
         label: isRound ? t('撤销这一轮') : t('撤销'),
         title: busy
           ? t('对话正在执行，等这一轮结束后再撤销')
-          : !undoable
+          : !count
             ? t('这些文件都没有留底，撤不了')
-            : isRound
-              ? t('撤销这一轮改的所有文件')
-              : t('撤销这个对话改的所有文件'),
-        disabled: busy || !undoable,
+            : merged.length
+              ? t('撤销合回父对话之后又改的文件')
+              : isRound
+                ? t('撤销这一轮改的所有文件')
+                : t('撤销这个对话改的所有文件'),
+        disabled: busy || !count,
         onClick: () => setConfirm(true),
       }}
       footer={
@@ -169,6 +186,13 @@ export function ConvChangesCard({
           {!reverted && unkept.size > 0 && (
             <ChangesCardNote title={[...unkept].map(([p, why]) => `${p} · ${why}`).join('\n')}>
               {t('{n} 个文件没有留底（命令行改的、二进制资源这类），看不到差异，撤销时不会动', { n: unkept.size })}
+            </ChangesCardNote>
+          )}
+          {!reverted && merged.length > 0 && (
+            <ChangesCardNote title={merged.join('\n')}>
+              {undo.turns.length
+                ? t('{n} 个文件的改动已经合回父对话，撤销时不会动，要撤就到父对话里撤', { n: merged.length })
+                : parent.text}
             </ChangesCardNote>
           )}
           {!reverted && ch.unsure && (
@@ -203,15 +227,20 @@ export function ConvChangesCard({
         onOpenChange={setConfirm}
         title={isRound ? t('撤销这一轮的改动？') : t('撤销这个对话的改动？')}
         description={
-          (isRound
+          (merged.length
             ? t(
-                '{n} 个文件会恢复成这一轮改之前的样子，这一轮新建的文件会被删除；更早几轮的改动、你或其他对话之后在这些文件里的改动会保留。改到同一处时不会撤销，会列出冲突。',
-                { n: undoable },
+                '合回父对话之后又改的 {n} 个文件会恢复成合回时的样子，之后新建的会被删除；你或其他对话之后在这些文件里的改动会保留。改到同一处时不会撤销，会列出冲突。已经合回父对话的不会动，要撤就到父对话里撤。',
+                { n: count },
               )
-            : t(
-                '{n} 个文件会恢复成这个对话改之前的样子，对话里新建的文件会被删除；你或其他对话之后在这些文件里的改动会保留。改到同一处时不会撤销，会列出冲突。',
-                { n: undoable },
-              )) + (unkept.size ? t('另外 {n} 个没有留底的文件不会动。', { n: unkept.size }) : '')
+            : isRound
+              ? t(
+                  '{n} 个文件会恢复成这一轮改之前的样子，这一轮新建的文件会被删除；更早几轮的改动、你或其他对话之后在这些文件里的改动会保留。改到同一处时不会撤销，会列出冲突。',
+                  { n: count },
+                )
+              : t(
+                  '{n} 个文件会恢复成这个对话改之前的样子，对话里新建的文件会被删除；你或其他对话之后在这些文件里的改动会保留。改到同一处时不会撤销，会列出冲突。',
+                  { n: count },
+                )) + (unkept.size ? t('另外 {n} 个没有留底的文件不会动。', { n: unkept.size }) : '')
         }
         confirmText={t('撤销')}
         onConfirm={revert}

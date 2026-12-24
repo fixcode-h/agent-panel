@@ -25,6 +25,7 @@ import {
 } from '../task.ts'
 import { helpersWorking } from '../tasks/helpers.ts'
 import { pendingAction } from '../user-action.ts'
+import { unacceptedFiles } from './unaccepted.ts'
 
 /** 独立分支的 git 核对结果：没核对过（checked 为 false）时界面不能把「不知道」当成干净或已合回 */
 export interface ChildWorktreeRead {
@@ -92,6 +93,9 @@ export function childRow(x: Task, env: ChildRowEnv) {
     plan: open ? { ...open, step: doing?.plan?.title, child: doing?.plan?.child } : undefined,
     // 没有核对结果时两项都不给（不是 0 / false）：界面不能把「不知道」显示成「干净」或「已合回」
     unmerged: wt.checked ? !!wt.value && !wt.value.merged : undefined,
+    // 和父对话共用目录的没有分支可查：看还有几个改过的文件没被父对话收下
+    unaccepted: unacceptedFiles(x) || undefined,
+    mergedAt: x.mergedAt,
     dirty: wt.checked ? (wt.value?.dirty ?? 0) : undefined,
     worktreeChecked: wt.checked,
     // 已经请父对话收尾、还没出结果：行上是「待收尾」

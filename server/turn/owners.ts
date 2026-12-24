@@ -53,6 +53,9 @@ export function closeTurn(taskId: string): TurnOwner | undefined {
   return { taskId, ...t }
 }
 
+/** 现在的序号：从这一刻起重新认归属用（父对话在一轮中间收下，见 changes.ts 的 cutTurnChanges） */
+export const ownerSeq = () => seq
+
 /** 这一轮进行到现在的凭据（不收这一轮）：end_turn 时先看一眼这一轮的改动用（turn-changes.ts 的 peekTurnFiles） */
 export function peekTurn(taskId: string): TurnOwner | undefined {
   const t = turns.get(taskId)

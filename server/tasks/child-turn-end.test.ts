@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -49,7 +49,7 @@ function rig(more: object) {
       get: async (id: string) => (id === 'kid' ? task : null),
       update: async () => {},
       edit: fakeEdit((id) => (id === 'kid' ? task : null)),
-      list: async () => [task],
+      list: async () => [task, { id: 'dad' }],
     },
     deps: { projects: { get: async () => ({ id: 'p1', name: '项目', path: repo }) } },
     background: { list: () => [], stop: async () => {} },
@@ -168,4 +168,40 @@ test('独立分支里没有改动、诊断流程还没走完就停下：报未�
   y.kids.settleChildTurn(y.task)
   await y.until(() => !!y.task.resolved)
   assert.equal(y.task.resolved, true)
+})
+
+test('共用目录的子对话改了文件、提醒过还没请验收就停下：报未完成并说明原因，不报已完成；没改、撤光了的照常完成', async () => {
+  writeFileSync(path.join(repo, 'left.ts'), '1\n')
+  git('add', 'left.ts')
+  git('commit', '-q', '-m', 'left')
+  const baseRef = git('rev-parse', 'HEAD').toString().trim()
+  const at = new Date().toISOString()
+  const edited = TaskMessage.parse({ id: 'm1', role: 'agent', at, tools: [{ kind: 'edit', label: 'left.ts' }] })
+  const stop = async (more: object) => {
+    const x = rig({ baseRef, ...more })
+    const letters: string[] = []
+    const settled: unknown[] = []
+    Object.assign(x.sc, {
+      noteParent: async (...a: unknown[]) => {
+        letters.push(String(a[2]))
+        settled.push(a[4])
+        x.told.push((a[5] as { state: string }).state)
+      },
+    })
+    x.kids.settleChildTurn(x.task)
+    await x.until(() => x.told.length > 0)
+    return { ...x, letters, settled }
+  }
+  writeFileSync(path.join(repo, 'left.ts'), '2\n')
+  const kid = await stop({ messages: [edited] })
+  assert.deepEqual(kid.told, ['unfinished'], '以前报「已完成：交付完了」，其实没人看过')
+  assert.match(kid.letters[0], /改了文件，还没请你验收/)
+  assert.match(kid.letters[0], /send_to_conversation[\s\S]*finish_child/)
+  assert.deepEqual(kid.settled, [undefined], '父计划里等它的那一步继续等')
+  assert.ok(!kid.task.resolved)
+
+  // 没动过文件的（别人在同一个目录里改了）、改了又撤光的：照常完成
+  assert.deepEqual((await stop({ messages: [] })).told, ['done'])
+  writeFileSync(path.join(repo, 'left.ts'), '1\n')
+  assert.deepEqual((await stop({ messages: [edited] })).told, ['done'])
 })

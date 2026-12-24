@@ -5,6 +5,7 @@ import { activePlan, planProgress } from '../plan/index.ts'
 import type { Task } from '../schema.ts'
 import { convStateText, stopEnds, taskGone, type ConvState } from '../task.ts'
 import { inLang } from '../i18n.ts'
+import { acceptedAt } from '../children/unaccepted.ts'
 import type { TargetView } from './conditions.ts'
 
 type ViewTask = Pick<
@@ -22,6 +23,7 @@ type ViewTask = Pick<
   | 'worktree'
   | 'status'
   | 'stopReason'
+  | 'working'
   | 'plans'
   | 'steps'
 >
@@ -44,7 +46,7 @@ export function targetView(t: ViewTask, state: ConvState): TargetView {
     state,
     child: !!t.parentTaskId,
     resolved: t.resolved === true,
-    ...(t.mergedAt ? { mergedAt: t.mergedAt } : {}),
+    ...(acceptedAt(t) ? { mergedAt: t.mergedAt } : {}),
     ...(t.turnDoneAt ? { turnDoneAt: t.turnDoneAt } : {}),
     updatedAt: t.updatedAt,
     wrapup: !!t.child?.wrapRequest && t.child.wrapRequest.state !== 'failed',

@@ -183,6 +183,19 @@ test('执行中的说明写「计划这一步 · 最后一次工具调用」，�
   assert.equal(childNote({ ...talking, plan: undefined, lastTool: undefined }, true), '我先看了相关代码。真实执行时会…')
 })
 
+test('改了文件还没请父对话验收的：行上写「未完成」和原因', () => {
+  const row = closedWaiting({
+    status: 'done',
+    background: 0,
+    plan: undefined,
+    waiting: { kind: 'next' },
+    unaccepted: 2,
+  })
+  assert.deepEqual(texts(row), ['未完成'])
+  assert.equal(childNote(row, false), '改了文件，还没请父对话验收')
+  assert.equal(childNote({ ...row, mergedAt: row.updatedAt }, true), '收下以后又改了文件，还没再请父对话验收')
+})
+
 test('交了 Bug 诊断报告等你确认（ADR 0045）：还在转圈，状态写「报告待确认」，不写「执行中」', () => {
   const row = closedWaiting({
     cliAlive: false,
