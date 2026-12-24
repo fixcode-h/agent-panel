@@ -520,12 +520,11 @@ function mergeLevel<T extends PlanItem>(
   return out
 }
 
-/** 子步骤全都没做、里面有子对话什么都没交的：主步骤不能打勾，跟着算跳过 */
+/** 子步骤全都没做、里面（或者主步骤自己等的）有子对话什么都没交的：主步骤不能打勾，跟着算跳过 */
 const noneDone = (x: PlanItem) => {
   const kids = (x as Partial<PlanStep>).children ?? []
-  return (
-    x.status === 'skipped' && kids.every((c) => c.status === 'skipped') && kids.some((c) => c.note === DROPPED_NOTE)
-  )
+  if (x.status !== 'skipped' || !kids.length || kids.some((c) => c.status !== 'skipped')) return false
+  return kids.some((c) => c.note === DROPPED_NOTE) || (!!x.waits.length && x.waits.every((w) => w.dropped))
 }
 
 /** 主步骤的状态跟着子步骤走：子步骤都结束就完成，有失败的就失败，有在做的就算进行中 */

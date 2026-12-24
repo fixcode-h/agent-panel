@@ -45,6 +45,7 @@ import {
   needsFix,
 } from './index.ts'
 import { panelWrap, wrapUpKind } from '../wrap-up.ts'
+import { rearmDropped } from '../resume-kids.ts'
 
 const fresh = () => ({ plans: [], steps: [] }) as unknown as Pick<Task, 'plans' | 'steps'>
 
@@ -334,7 +335,17 @@ test('子步骤在等子对话：结果回来子步骤完成，主步骤跟着�
   applyPlan(split, { partial: true, steps: [{ id: '1', title: '做登录页', status: 'running', children: fix }] })
   settleWait(split, 'child', 'kid', true, undefined, 'dropped')
   const [own] = activePlan(split)!.steps
-  assert.deepEqual([own.status, own.note, own.children.map((c) => c.status)], ['running', '', ['running', 'pending']])
+  const state = () => [own.status, own.note, own.children.map((c) => c.status)]
+  assert.deepEqual(state(), ['running', '', ['running', 'pending']])
+  // 又交代它做、还是撤光收掉了：这回等待停在「等待中」，结果一样
+  assert.equal(rearmDropped(split, 'kid', '1'), true)
+  bindWait(split, '1', { kind: 'child', ref: 'kid', label: '登录页' })
+  settleWait(split, 'child', 'kid', true, undefined, 'dropped')
+  assert.deepEqual(state(), ['running', '', ['running', 'pending']])
+  // 父对话照用户说的不做了、把小步也标跳过：主步骤算跳过，不能显示成做完了
+  const skip = own.children.map((c) => ({ id: c.id, title: c.title, status: 'skipped' as const }))
+  applyPlan(split, { partial: true, steps: [{ id: '1', title: '做登录页', status: 'skipped', children: skip }] })
+  assert.equal(own.status, 'skipped')
 })
 
 test('还在等子对话的步骤，Agent 自己标完成不算：退回等待中，父对话的计划不会先「已完成」', () => {

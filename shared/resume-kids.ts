@@ -193,13 +193,16 @@ export function rearmWait(
 }
 
 /**
- * 收掉的子对话又收到消息接着做：原来等它的那一步恢复等它，不另外补一步。
- * 没有因为收掉而跳过的一步时什么都不动，照旧由 ensureChildStep 找能挂的一步
+ * 收掉的子对话又收到消息接着做：原来等它的那一步恢复等它，不另外补一步。step 是父对话交代时点名的那一步。
+ * 没有因为收掉而跳过的一步、已经挂在别的没做完的步骤上、点名的是别的步骤时什么都不动：不然同一个子对话挂两步，做完两步都打勾
  */
-export function rearmDropped(parent: Pick<Task, 'plans'>, kidId: string, now?: string): boolean {
+export function rearmDropped(parent: Pick<Task, 'plans'>, kidId: string, step = ''): boolean {
   const steps = (parent.plans?.at(-1)?.steps ?? []).flatMap((s) => [s, ...s.children])
-  const gone = steps.some((x) => x.waits.some((w) => w.kind === 'child' && w.ref === kidId && w.dropped))
-  return gone && rearmWait(parent, 'child', kidId, now)
+  const on = steps.filter((x) => x.waits.some((w) => w.kind === 'child' && w.ref === kidId))
+  const gone = on.filter((x) => x.waits.some((w) => w.ref === kidId && w.dropped))
+  if (!gone.length || (step && !gone.some((x) => x.id === step))) return false
+  if (on.some((x) => !gone.includes(x) && !isSettled(x.status))) return false
+  return rearmWait(parent, 'child', kidId)
 }
 
 /** 子对话重新跑起来了（父对话继续时连带拉起，或者用户直接继续它） */

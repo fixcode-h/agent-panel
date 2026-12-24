@@ -148,7 +148,7 @@ export function conversationTools(oc: OrchCtx) {
       if (!r.ok) handed.delete(message.trim())
       // 标题从子对话列表里取：补步骤时用它当标题（只看 id 的话计划里会出现「子对话：c1」这种没信息量的标题）
       const kidTitle = r.ok ? await kidTitleOf(host, id.trim()) : ''
-      if (r.ok && !step?.trim()) rearmDropped(task, id.trim())
+      if (r.ok) rearmDropped(task, id.trim(), step?.trim())
       const at = r.ok ? step?.trim() || ensureChildStep(task, id.trim(), kidTitle) : ''
       const wait = r.ok && at ? bindWait(task, at, { kind: 'child', ref: id.trim(), label: kidTitle || id.trim() }) : ''
       if (r.ok)

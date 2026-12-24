@@ -111,6 +111,19 @@ test('子对话重新跑起来：父计划里等它、已收成失败的等待�
   assert.deepEqual([step.status, step.children[0].status], ['done', 'done'])
   // 发消息让它接着做的走 rearmDropped：没有因为收掉而跳过的一步就什么都不动
   assert.equal(rearmDropped(gone, 'A'), false)
+
+  // 父对话点名的就是原来那一步：照样恢复；已经挂在新加的一步上重做的，旧的那步不再拉回来（不然做完两步都打勾）
+  const two = { plans: [], steps: [] } as unknown as Pick<Task, 'plans' | 'steps'>
+  applyPlan(two, { steps: [{ title: '改登录' }, { title: '重做登录' }, { title: '汇总' }] })
+  const wait = { kind: 'child' as const, ref: 'A', label: '改登录' }
+  bindWait(two, '1', wait)
+  settleWait(two, 'child', 'A', true, undefined, 'dropped')
+  const first = activePlan(two)!.steps[0]
+  assert.deepEqual([rearmDropped(two, 'A', '2'), first.status], [false, 'skipped'])
+  bindWait(two, '2', wait)
+  assert.deepEqual([rearmDropped(two, 'A'), first.status], [false, 'skipped'])
+  activePlan(two)!.steps[1].waits = []
+  assert.deepEqual([rearmDropped(two, 'A', '1'), first.status], [true, 'waiting'])
 })
 
 test('继续父对话：整棵树到了用量上限停下的子对话也连带拉起（ADR 0042）', () => {

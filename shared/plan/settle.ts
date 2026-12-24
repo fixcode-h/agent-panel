@@ -76,12 +76,14 @@ export function settleItem(item: PlanItem, now: string, x: { more?: boolean; end
   // （用户 2026-11-05 报：子对话一收口，父对话还没推送合主干，计划就显示完成。见 docs/modules/shared/bugs）
   const dropped = waits.filter((w) => w.dropped)
   const none = !!dropped.length && dropped.length === waits.length
-  if (wrap) setStatus(item, 'running', now)
+  // 这一步已经拆成几小步自己在做、或者另外交给别人的：那几步没做完之前它还没完，跳过的话整份计划跟着提前收起
+  const open = none && (item as PlanStep).children?.some((c) => !isSettled(c.status))
+  if (wrap || open) setStatus(item, 'running', now)
   else setStatus(item, none ? 'skipped' : 'done', x.end && x.end > item.startedAt ? x.end : now)
   // 等都成功了：holdWait 的「还在等它：…」和上一轮失败留下的「等的结果没成功：…」都已经过时，
   // 留着会让完成的步骤下面挂一行说明。只清面板写的这几种，Agent 自己写的备注（做了什么）留着
   if (item.note.startsWith(HOLD_PREFIX) || item.note.startsWith(STOPPED_NOTE) || isFixNote(item.note)) item.note = ''
-  if (dropped.length && !wrap) item.note = none ? DROPPED_NOTE : `${DROPPED_NOTE}：${names(dropped)}`
+  if (dropped.length && !wrap && !open) item.note = none ? DROPPED_NOTE : `${DROPPED_NOTE}：${names(dropped)}`
 }
 
 /** 等的结果回来以后受影响的一步；skipped 是等的子对话什么都没交、标成跳过的 */
@@ -110,11 +112,7 @@ export function settleWait(
     const over = (y: PlanWait) => mark === 'dropped' && y.state === 'failed'
     const w = x.waits.find((y) => y.kind === kind && y.ref === ref && (y.state === 'waiting' || over(y)))
     if (!w) continue
-    if (over(w) && needsFix(x)) {
-      // 已经拆成子步骤自己修、或者另外交给别人的，那几步没做完之前这一步还没完：只去掉催着修的话
-      if ((x as PlanStep).children?.some((c) => !isSettled(c.status))) x.note = ''
-      else setStatus(x, 'waiting', now)
-    }
+    if (over(w) && needsFix(x)) setStatus(x, 'waiting', now)
     w.state = ok ? 'ok' : 'failed'
     if (stopped) w.stopped = true
     if (mark === 'dropped' && ok) w.dropped = true
