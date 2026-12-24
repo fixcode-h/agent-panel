@@ -51,7 +51,7 @@ git(repo, 'init', '-q', '-b', 'dev')
 git(repo, 'config', 'user.name', 't')
 git(repo, 'config', 'user.email', 't@t')
 const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never', 'singly', 'cut', 'rewound', 'reset']
-KIDS.push('flip', 'wrapped', 'broken')
+KIDS.push('flip', 'wrapped', 'broken', 'mine')
 for (const id of KIDS) writeFileSync(path.join(repo, `${id}.txt`), '0\n')
 git(repo, 'add', '.')
 git(repo, 'commit', '-qm', 'init')
@@ -85,7 +85,7 @@ for (const id of KIDS) {
 await add('shared', { parentTaskId: 'parent' })
 for (const id of ['again', 'fresh', 'left', 'mixed', 'half'])
   await add(id, { parentTaskId: 'parent', baseRef: git(repo, 'rev-parse', 'HEAD') })
-for (const id of ['undone', 'never', 'singly', 'rewound', 'shared', 'again', 'fresh', 'flip', 'mixed'])
+for (const id of ['undone', 'never', 'singly', 'rewound', 'shared', 'again', 'fresh', 'flip', 'mixed', 'wrapped'])
   await add(`next-${id}`, { parentTaskId: 'parent' })
 await store.flushAll()
 const api = tasksApi({
@@ -333,8 +333,10 @@ test('记录里混着用户改的、改了又改回去的：单独撤掉剩下�
   assert.equal(read(repo, 'notes.txt'), '用户写的')
 })
 
-test('请过收尾以后撤光：收尾请求作废，父对话不再被推着去收；页面上点「合并」说给用户听', async () => {
+test('请过收尾以后撤光：收尾请求作废，父对话不再被推着去收；页面上点「合并」说给用户听，照着点「解决」就收得掉', async () => {
   await round('wrapped', 1, { 'wrapped.txt': '1' })
+  // 请收尾时面板会先替它提交
+  git(wts.wrapped.path, 'commit', '-qam', '改好了')
   await handedOver('wrapped')
   const wrapRequest = { state: 'requested', info: '', at: new Date().toISOString() }
   Object.assign(await get('wrapped'), { child: { wrapRequest } })
@@ -350,6 +352,25 @@ test('请过收尾以后撤光：收尾请求作废，父对话不再被推着�
   const merged = await post('wrapped', '/worktree/merge')
   assert.match(merged.error ?? '', /没有要合并的：要重做就发消息告诉它，不做了就去父对话右栏点「解决」/)
   assert.deepEqual([merged.status, (await get('wrapped')).mergedAt], [409, undefined])
+  assert.ok(await waiting('wrapped'))
+  // 分支上只剩互相抵消的提交：以前回「还有没合回的改动，先合并」，和上面那句互相指
+  assert.equal((await send('PATCH', 'wrapped', '', { resolved: true })).status, 200)
+  const now = await get('wrapped')
+  assert.deepEqual([now.resolved, now.worktree!.state, existsSync(now.worktree!.path)], [true, 'discarded', false])
+  assert.equal(git(repo, 'branch', '--list', now.worktree!.branch), '')
+  await until('排在后面的开始', async () => !(await waiting('wrapped')))
+})
+
+test('撤光以后用户自己又在它的分支里改了：不当成空分支，点「解决」不删，点「合并」照常合回', async () => {
+  await round('mine', 1, { 'mine.txt': '1' })
+  await handedOver('mine')
+  assert.equal((await post('mine', '/conv-revert')).ok, true)
+  writeFileSync(path.join(wts.mine.path, 'mine-1.txt'), '我写的\n')
+  assert.equal((await send('PATCH', 'mine', '', { resolved: true })).status, 409)
+  assert.equal(read(wts.mine.path, 'mine-1.txt'), '我写的')
+  await merge('mine')
+  assert.equal(read(repo, 'mine-1.txt'), '我写的')
+  assert.ok((await get('mine')).mergedAt)
 })
 
 test('合回以后重新生成，新的一轮又改了同一个文件：单独撤只退到合回时的样子，再合一次父对话里收下的还在', async () => {

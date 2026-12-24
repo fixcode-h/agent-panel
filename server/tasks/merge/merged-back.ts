@@ -6,10 +6,7 @@ import { settleMerged } from '../../../shared/tasks/settle.ts'
 import { t } from '../../../shared/i18n.ts'
 import { unacceptedFiles } from '../../../shared/children/unaccepted.ts'
 import { undoneSince } from '../../../shared/turn/undone.ts'
-import { placedFiles } from '../../attachments.ts'
 import { hasHeld } from '../../exec/delivery.ts'
-import { gitSnapshot } from '../../exec/git.ts'
-import { unmergedFiles } from '../../exec/review-since.ts'
 import type { WorktreeStatus } from '../../exec/worktree-status.ts'
 import { log } from '../../log.ts'
 import { isolated } from '../helpers.ts'
@@ -17,6 +14,7 @@ import { idleTask, readTask, turnAgain } from '../read.ts'
 import type { TasksScope } from '../scope.ts'
 import { alignParentPlan } from './report.ts'
 import { forgetLostMerge, markMergedTurns } from './merged-turns.ts'
+import { nothingLeft } from './nothing-left.ts'
 import { branchStatus } from '../branch-status.ts'
 import { recountUnaccepted } from '../children/unaccepted.ts'
 import { dropWrapRequest } from '../children/wrap-request.ts'
@@ -169,16 +167,4 @@ async function noteUndone(sc: TasksScope, id: string, check: boolean): Promise<b
   const entry = sc.live.get(id)
   if (entry) entry.rev++
   return true
-}
-
-/** 它改的还剩不剩：共用目录的刚重新数过没收下的，独立分支的看和原分支最近的共同提交还差不差内容（提交过又撤掉的也算没有了） */
-async function nothingLeft(sc: TasksScope, id: string): Promise<boolean> {
-  const tk = await readTask(sc, id)
-  if (!tk) return false
-  if (!isolated(tk)) return !unacceptedFiles(tk)
-  const dir = tk.worktree!.path
-  const now = await gitSnapshot(dir, placedFiles(tk))
-  // 比不出来（原分支没了、git 出错）就按每轮的记录认，不当成撤光了
-  const left = now && (await unmergedFiles(dir, tk.worktree!, now).catch(() => undefined))
-  return !!left && !left.size
 }
