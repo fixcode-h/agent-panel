@@ -9,6 +9,7 @@ import { hasHeld, heldMessage, markHeld, noteTakersOf, returnHeld, takeHeld } fr
 import { steerFrom, steerNote } from './steer-note.ts'
 import { taskLog } from '../tasks/log.ts'
 import { withAttachments } from '../../shared/task.ts'
+import { heardUser } from '../../shared/plan/ask-first.ts'
 import { taskMap } from '../runtime/task-state.ts'
 
 /** 正在跑的一次 CLI 调用里能接收补充的那个：step 为空是对话，否则是工作流节点 */
@@ -44,6 +45,8 @@ export function deliverWait(
     w.cancel()
     return 'stale'
   }
+  // 在交过去之前：等着的那边接着就按现在的计划拼下一条提示
+  heardUser(task, msg)
   w.deliver(msg, placed, recorded)
   return 'ok'
 }
@@ -147,6 +150,7 @@ export async function steerTask(
   const took: Steerer[] = []
   for (const s of all) if (await s.steer(steerNote(text, steerFrom(task, msg)))) took.push(s)
   if (took.length) {
+    heardUser(task, msg)
     // 工作流里的补充记在节点上：不算任务的新要求（继续执行时不会把它当成要求重跑）
     const at = took[0]
     task.messages.push({ ...msg, step: at.step, agentId: at.step ? at.agentId : msg.agentId })

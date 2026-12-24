@@ -364,6 +364,8 @@ export function createRun(sc: TasksScope) {
        * 这里沿用它，推送和响应到达时按 id 换成真实的一份，不会出现两条
        */
       messageId?: string
+      /** 用户点的是「审查改动」：只是要看一遍，计划停在「先问用户」的不解除（shared/plan/ask-first.ts） */
+      review?: boolean
       /** 停下时独立分支里还有没提交的改动（见 stopWorktreeNote）：父对话里那一行直接写几个文件、目录在哪 */
       worktree?: TaskMessage['worktree']
       /** 面板在父对话里自动画出的子对话总结卡（见 TaskMessage.summaryCards） */
@@ -404,7 +406,7 @@ export function createRun(sc: TasksScope) {
     }
     sc.notePlanInput(next, !!m.panel || !!m.child)
     // 用户发话了：计划停在「先问用户」的解除。排着的按他当时说话的时间算，在停下以前说的不算
-    const spoke = !m.panel && !m.child && !m.peer && !rec?.peer
+    const spoke = !m.panel && !m.child && !m.peer && !rec?.peer && !m.review
     const rehold = spoke ? releaseAskFirst(next, { since: rec?.at }) : undefined
     // 用户发了新消息：上一轮已经全部做完的 CLI 待办收起，不再一直挂着「待办已完成」
     if (!m.panel && !m.child && !m.peer) next.todos = settledTodos(next.todos)
@@ -457,6 +459,7 @@ export function createRun(sc: TasksScope) {
         taskLog(id, '独立分支没建起来，消息没交出去', { messageId: m.messageId, error: restoreErr })
         // 独立分支没建起来，这一轮没跑：这条消息没能交给 CLI，不能标成「已交给 CLI」
         if (!m.recorded) next.messages.push(newMessage('lost'))
+        rehold?.()
         sc.recordWorktreeError(next, restoreErr)
         await sc.store.update(id, next)
         sc.release(entry)
@@ -506,8 +509,6 @@ export function createRun(sc: TasksScope) {
     entry.prewarmFrom = undefined
     const pushed = msg.role !== 'user' || !!msg.panel || !!msg.child
     sc.notePlanInput(task, pushed, msg.at)
-    // 同 followUp：用户自己说的才解除「先问用户」，别的对话、面板发来的不算
-    if (!pushed && !msg.peer) releaseAskFirst(task, { since: msg.at })
     // 已标完成的子对话 CLI 还停在等下一句时（例如完成和这条消息撞在一起，进程还没收掉），消息直接交给它接着做：
     // 不清掉完成标记的话它明明在跑，界面和父对话看到的还是「已完成」，做完也不会再上报（reportedDone 挡着）
     if (task.parentTaskId && task.resolved && !msg.panel) {

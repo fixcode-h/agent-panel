@@ -95,12 +95,14 @@ test('退出时没有在运行的对话也写一次空名单，把上次没处�
 
 test('设置里开了「重启后自动继续」：按首页同一份名单逐个继续，全部拉起才确认；关着时什么都不做（ADR 0042）', async () => {
   const { autoResumeAfterRestart } = await import('./restart-interrupted.ts')
+  const bodies: unknown[] = []
   const run = async (enabled: boolean, fail: string[] = []) => {
     const calls: string[] = []
     await autoResumeAfterRestart({
       enabled: async () => enabled,
-      call: async (method, path) => {
+      call: async (method, path, body) => {
         calls.push(`${method} ${path}`)
+        if (path.endsWith('/resume')) bodies.push(body)
         if (path === '/app/restart-interrupted')
           return { at: 'x', acknowledged: false, tasks: [{ id: 'a' }, { id: 'b' }] }
         if (fail.some((id) => path === `/tasks/${id}/resume`)) throw new Error('起不来')
@@ -116,6 +118,8 @@ test('设置里开了「重启后自动继续」：按首页同一份名单逐�
     'POST /tasks/b/resume',
     'POST /app/restart-interrupted/ack',
   ])
+  // 写明是面板自己接的：不带这个，停在「先问用户」的对话会被当成用户说了「继续」，接着去推送
+  assert.deepEqual(bodies, [{ auto: true }, { auto: true }])
   // 有拉不起来的：不确认，首页照旧提示用户自己处理
   assert.ok(!(await run(true, ['b'])).includes('POST /app/restart-interrupted/ack'))
 })

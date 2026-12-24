@@ -56,12 +56,12 @@ export function createQuotaResume(s: TasksScope) {
     return task
   }
 
-  /** 走「继续执行」同一个接口；没拉起来时把原因写进对话（错误一律显示给用户） */
+  /** 走「继续执行」同一个接口，写明是面板自己接的（auto）：不替用户解除「先问用户」这类停点；没拉起来时把原因写进对话（错误一律显示给用户） */
   async function resume(id: string) {
     const res = await s.routes.request(`/${id}/resume`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: '{}',
+      body: JSON.stringify({ auto: true }),
     })
     if (res.ok) return
     const why = ((await res.json().catch(() => ({}))) as { error?: string }).error ?? String(res.status)

@@ -6,9 +6,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Task } from '../schema.ts'
 import { endTurnCheck, END_WAITING } from '../end-turn.ts'
-import { rearmWait } from '../resume-kids.ts'
+import { rearmWait, resumeNote } from '../resume-kids.ts'
 import { planStalled, restartInterrupted, restartUnfinished } from '../task.ts'
-import { askFirst, askFirstText, holdForUser, releaseAskFirst } from './ask-first.ts'
+import { askFirst, askFirstText, heardUser, holdForUser, releaseAskFirst } from './ask-first.ts'
 import { activePlan, applyPlan, bindWait, needsFix, planNotice, planNowText, settleWait } from './index.ts'
 import { newPace, planPaceHint } from './pace.ts'
 
@@ -166,6 +166,30 @@ test('结束以后又接着跑：那一步回到等待中、停点撤掉，跑�
   )
   rearmWait(task, 'workflow', 'A', T(7))
   assert.equal(task.plans[0].steps[0].status, 'skipped')
+})
+
+test('面板自己接着跑的那段说明：停着时只叫它说完话、问用户，不叫它接着做计划；平常照旧', () => {
+  const task = conv([{ title: '做登录页' }], undefined, 'push')
+  assert.match(resumeNote(task), /先看计划里没做完的步骤接着做/)
+  end(task, 'A')
+  assert.doesNotMatch(resumeNote(task), /先看计划里没做完的步骤接着做/)
+  assert.match(resumeNote(task), /先问用户[\s\S]*不要提交、推送、合并[\s\S]*只把上一轮没说完的话说完/)
+})
+
+test('交到 Agent 手上的话，只有用户亲口说的才解除停点', () => {
+  const msg = { role: 'user', at: T(6) } as Parameters<typeof heardUser>[1]
+  const parent = { rel: 'parent', kind: 'task', id: 'top', title: '' } as (typeof msg)['peer']
+  const task = conv([{ title: '做登录页' }], undefined, 'push')
+  end(task, 'A')
+  for (const other of [
+    { ...msg, panel: 'background' },
+    { ...msg, peer: parent },
+    { ...msg, at: T(4) },
+  ])
+    heardUser(task, other as typeof msg)
+  assert.ok(askFirst(task), '后台结果、父对话来的信、停下以前说的')
+  heardUser(task, msg)
+  assert.equal(askFirst(task), undefined)
 })
 
 test('被结束的运行不在计划里：停点临时挂在别的步骤上，不点名那一步，用户发话后放回原来的样子', () => {

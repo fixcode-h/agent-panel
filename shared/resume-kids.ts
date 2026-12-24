@@ -1,6 +1,6 @@
 import type { PlanStep, PlanWait, StopReason, Task } from './schema.ts'
 import { activePlan, FAIL_PREFIX, leftSteps, rollUp, setStatus, WRAP_UP } from './plan/index.ts'
-import { isAskFirst } from './plan/ask-first.ts'
+import { askFirst, askFirstText, isAskFirst } from './plan/ask-first.ts'
 import { settleItem, STOPPED_NOTE } from './plan/settle.ts'
 import { stopReasonText, taskDeleted } from './task.ts'
 
@@ -92,9 +92,13 @@ export function resumeNote(
   resumed: string[] = [],
   failed: { id: string; title: string; error: string }[] = [],
 ): string {
+  // 面板自己接着跑的（到点、重启后），计划还停在「先问用户」：不能叫它接着做计划
+  const ask = askFirst(task)
+  const how = ask
+    ? `计划${askFirstText(ask)}这次是面板接着跑的，用户还没回话：只把上一轮没说完的话说完，已经问过了就这样结束这一轮。下面要是还列着没跑完的，也等他回话再处理。`
+    : '先看计划里没做完的步骤接着做，已经完成的不要重做。'
   const lines = [
-    `（面板说明：上一轮${task.stopReason ? `${stopReasonText(task.stopReason)}` : '被中断了'}，现在在原来的会话里接着做。` +
-      '先看计划里没做完的步骤接着做，已经完成的不要重做。）',
+    `（面板说明：上一轮${task.stopReason ? `${stopReasonText(task.stopReason)}` : '被中断了'}，现在在原来的会话里接着做。${how}）`,
   ]
   if (resumed.length)
     lines.push(

@@ -3,8 +3,10 @@
  * 用的是计划里现成的「等用户」（kind user 的等待，和「等你操作」同一种），挂上以后它就在存盘的计划里，
  * 面板重启、换了一份计划都还在；推不推、end_turn 收不收、每轮提示怎么写都只问 askFirst，不各自拼条件。
  * 用户在这个对话里说话、回答提问、点「继续执行」时解除（releaseAskFirst）；再接着跑那次运行时也撤掉（shared/resume-kids.ts）。
+ * 面板自己开的一轮（到点、重启后自动继续）、点「审查改动」、没交到 Agent 手上的话都不算。
  * 放在单独的文件里：shared/plan/index.ts 到了行数上限（scripts/file-caps.json）
  */
+import type { TaskMessage } from '../schema.ts'
 import type { PlanItem, PlanStep, PlanWait, TaskPlan } from './schema.ts'
 import type { PlanTask } from './index.ts'
 import { activePlan, closeIfSettled, isSettled, rollUp, setStatus, waitingDeep } from './index.ts'
@@ -131,4 +133,16 @@ export function releaseAskFirst(
   }
   // 倒着放回：同一个主步骤记过两次时，最早那次才是原样
   return undo.length ? () => undo.reverse().forEach((f) => f()) : undefined
+}
+
+/**
+ * 一条消息真的交到 Agent 手上了（插话、交给等下一句的进程、它自己取走补充）：是用户亲口说的就解除停点。
+ * 放在交出去的那一刻，不放在收到的时候：排到下一轮的要是跟着这一轮的失败丢了，等于没说过。
+ * 按他说话的时间算，在停下以前说的不算；新开一轮的在 server/tasks/run.ts 的 followUp 里解除，那边没开起来要放回去
+ */
+export function heardUser(
+  task: Pick<PlanTask, 'plans'>,
+  m: Pick<TaskMessage, 'role' | 'panel' | 'child' | 'peer' | 'at'>,
+) {
+  if (m.role === 'user' && !m.panel && !m.child && !m.peer) releaseAskFirst(task, { since: m.at })
 }

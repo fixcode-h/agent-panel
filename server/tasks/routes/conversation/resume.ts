@@ -5,7 +5,7 @@ import { blockedStep, flowOver, taskFlow, taskWorkflows } from '../../../../shar
 import { taskSnapshot } from '../../../../shared/builtin/default.ts'
 import { exposeSlots } from '../../../../shared/expose.ts'
 import { settleWait } from '../../../../shared/plan/index.ts'
-import { releaseAskFirst } from '../../../../shared/plan/ask-first.ts'
+import { askFirst, releaseAskFirst } from '../../../../shared/plan/ask-first.ts'
 import { endStopRelease } from '../../../../shared/grants/store.ts'
 import { kidsSkipNote, rearmKidWait, resumeNote, sortStoppedKids } from '../../../../shared/resume-kids.ts'
 import { closeFlow, reportPending, dropEndNotes, taskDeleted, withAttachments } from '../../../../shared/task.ts'
@@ -95,10 +95,11 @@ export function resumeRoutes(s: TasksScope): Hono {
       // 「审查改动」交给 CLI 的完整要求不存进对话：那一轮一点没动就出错的，重新展开一份交过去，不能只说「接着做」
       const review = unheard(task, users.at(-1)) ? await reviewAgain(s, task, agents, users.at(-1)!.text) : undefined
       // latest：改用现在的工作流（任务创建后工作流改过，想按新的流程接着跑）
-      const { latest, model, efforts } = (await c.req.json().catch(() => ({}))) as {
+      const { latest, model, efforts, auto } = (await c.req.json().catch(() => ({}))) as {
         latest?: boolean
         model?: string
         efforts?: string[]
+        auto?: boolean
       }
       // 换个模型重试：用户在失败提示上选的（不是面板自己换的，不违反「不悄悄重试」）。先把这个对话的模型改成选的那个，
       // 再走下面同一条继续的路，失败的那一轮原样重发。放在这里而不是先 PATCH 再继续：PATCH 换模型会顺手预热一个进程，
@@ -129,10 +130,12 @@ export function resumeRoutes(s: TasksScope): Hono {
         }
       }
       dropEndNotes(entry.task)
-      // 以前放行过「先停在这里」的：点继续就是要它接着做
-      endStopRelease(entry.task)
-      // 停在「先问用户」的也一样；没开起来就放回去
-      rehold = releaseAskFirst(entry.task)
+      // 以前放行过「先停在这里」、停在「先问用户」的：点继续就是要它接着做；没开起来就把停点放回去。
+      // 面板自己接着跑的（auto）不算：用户没说话，替他解除就会接着推后面的推送、合并
+      if (!auto) {
+        endStopRelease(entry.task)
+        rehold = releaseAskFirst(entry.task)
+      }
       if (fresh) {
         const project = task.projectId ? await s.deps.projects.get(task.projectId) : null
         const params = project ? s.paramsOf(project, fresh.id) : {}
@@ -221,7 +224,13 @@ function resumePrompt(
   // 接不上（会话找不到、换了 CLI / 目录）时 runner 会把之前的对话整段带过去，原来的要求也在里面；
   // 只有这一轮还没拿到会话就被停下（没有会话可接）时才附上原文
   if (task.sessions[task.agentId] && !again) return note
-  return `${note}\n\n原来的要求：\n${text}`
+  // 停在「先问用户」：原来的要求里多半就写着「做完推上去」，不写明的话照着又做下去了。用户点的审查照做，它不改东西
+  const head = !askFirst(task)
+    ? '原来的要求：'
+    : again
+      ? '用户让你做的这次审查上一轮没做成，先做完它，再问他接下来怎么办：'
+      : '原来的要求（只供你了解背景，不要照着往下做）：'
+  return `${note}\n\n${head}\n${text}`
 }
 
 /**

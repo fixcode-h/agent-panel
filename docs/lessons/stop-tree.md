@@ -1,5 +1,5 @@
 ---
-paths: server/tasks/keepalive.ts, server/tasks/flow-runs.ts, shared/plan/ask-first.ts, shared/plan/settle.ts, server/tasks/routes/actions/stop.ts, server/tasks/routes/conversation/resume.ts, server/exec/parsers.ts, shared/task.ts, shared/engine/index.ts, shared/run/stops.ts, web/src/components/tasks/**
+paths: server/tasks/keepalive.ts, server/tasks/flow-runs.ts, shared/plan/ask-first.ts, shared/plan/settle.ts, server/tasks/routes/actions/stop.ts, server/tasks/routes/conversation/resume.ts, server/tasks/quota-resume.ts, server/restart-interrupted.ts, server/exec/steering.ts, server/exec/parsers.ts, shared/task.ts, shared/engine/index.ts, shared/run/stops.ts, web/src/components/tasks/**
 ---
 
 # 对话停止、续接和「在跑」的显示
@@ -30,7 +30,9 @@ paths: server/tasks/keepalive.ts, server/tasks/flow-runs.ts, shared/plan/ask-fir
 
 - 规则：结束工作流运行（`closeFlow`）除了把没跑的节点标跳过，还要把 `flowRun.phase` 改成 `cancelled`、运行记录（`task.runs`）收成停止、节点上的「等确认」清掉、给发起它的对话写信、把它计划里等这次运行的那一步收口。只改其中一样，按阶段判断的地方（待你决定、已暂停、重启）和按节点判断的地方就各说各的。界面和服务端判断「这次运行还会不会往下走」一律用 `shared/flow/index.ts` 的 `flowOver`，不单看 `flowClosed` 或 `phase`；真的又跑起来时清掉 `flowClosed`。改了结束时记哪些字段，旧记录同一个提交里写迁移（`0024-ended-runs`）。
 - 规则：用户亲手喊停一件事，面板不能接着推它后面的步骤：后面多半是推送、合并，收不回来。计划停在「先问用户」（`shared/plan/ask-first.ts`），推步骤、每轮提示、end_turn、重启恢复都只问 `askFirst`；用户发话（发消息、答提问、点继续）解除，那次运行又接着跑也解除，没能交给 Agent 的放回去。「不催着修」和「可以往下做」是两件事：标成跳过只解决了前一件。
+- 规则：判断「用户发话了」看是不是他本人在这件事上开的口、话有没有真的交到 Agent 手上，不看走了哪个接口。面板自己调「继续执行」（到点、重启后自动继续）带 `auto: true`；点「审查改动」带 `review`；排到下一轮、没建起来的话不算，交出去那一刻才记（`heardUser`）。给已有接口加「顺带解除某个停点」时，先 `grep` 谁还在调它，面板自己调的都要分出来。
 - 规则：等的结果是「失败」还是「用户喊停」记在那条等待上（`PlanWait.stopped`），不靠收口那一次的参数：同一步挂着几个结果时先后到，后到的那次会把前面的原因盖掉。收口只走 `shared/plan/settle.ts` 的 `settleItem`。
 - 规则：给 Agent 的信里写「改动在哪、怎么处理」要按实际情况分：独立分支的、直接改在它目录里的、只读的说法不一样，做不到的事（没有分支却叫它放弃）不写。
 - 起因：2026-12-23 合并后点测（305db1090 之后）：结束暂停的运行后，卡片说「流程没有停下等你」、发起它的对话显示「已暂停 · 重启」、点了报错、计划一直等。a870f44fe 把那一步标成跳过，独立评审又查出：面板当场推着父对话去做收尾的推送，信里还叫它「放弃分支上的改动」，而改动就在它自己的目录里；两个运行挂同一步时又回到「需要修复」。
-- 防线：`shared/plan/ask-first.test.ts`、`server/tasks/awaiting.test.ts` 的「用户结束了一次运行」、`server/tasks/flow-ask.test.ts` 的「暂停以后点「结束流程」」「结束以后…」、`shared/pause-unit.test.ts`、`shared/flow/run.test.ts`、`server/migrations/migrations.test.ts` 的 0024。
+  fae953ba6 加了停点，解除却挂在 `/resume` 接口上：额度恢复、重启后自动继续调的是同一个接口，等于替用户解除，之后一直催着推送合并；点「审查改动」也一样。
+- 防线：`shared/plan/ask-first.test.ts`、`server/tasks/awaiting.test.ts` 的「用户结束了一次运行」、`server/tasks/ask-first.test.ts`、`server/tasks/flow-ask.test.ts` 的「暂停以后点「结束流程」」「结束以后…」、`shared/pause-unit.test.ts`、`shared/flow/run.test.ts`、`server/migrations/migrations.test.ts` 的 0024。

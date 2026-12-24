@@ -36,8 +36,15 @@ export const taskActionsContract = {
   resume: endpoint({
     method: 'POST',
     path: '/tasks/:id/resume',
-    // model、efforts：「换个模型重试」时带上，服务端占住执行位之后改模型再重发
-    body: z.object({ latest: z.boolean(), model: z.string().optional(), efforts: z.array(z.string()).optional() }),
+    // model、efforts：「换个模型重试」时带上，服务端占住执行位之后改模型再重发。
+    // auto：面板自己接着跑的（到点、重启后自动继续），不是用户点的「继续」：只把被打断的那一轮接上，
+    // 计划停在「先问用户」、用户放行过「先停在这里」的都不解除
+    body: z.object({
+      latest: z.boolean(),
+      model: z.string().optional(),
+      efforts: z.array(z.string()).optional(),
+      auto: z.boolean().optional(),
+    }),
     res: TaskRes,
   }),
   /** 打开旧对话时在后台用 --resume 启动，先停在等下一句上 */

@@ -237,8 +237,9 @@ export function historyRoutes(s: TasksScope): Hono {
       // 和用户自己发的一样挂到父对话的计划上：不挂的话父对话不知道它又动起来了，采纳后改的也没人等着收
       if (task.parentTaskId) await trackDirect(s, task, plan.text)
       try {
+        const msg = { text: plan.text, attachments: [], prompt: plan.prompt, review: true }
         // follow-up-ok: 用户自己点的「审查改动」
-        return c.json(await s.followUp(task.id, { text: plan.text, attachments: [], prompt: plan.prompt }))
+        return c.json(await s.followUp(task.id, msg))
       } catch (e) {
         if (e instanceof TaskBusyError) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
         throw e
