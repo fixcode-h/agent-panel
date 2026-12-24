@@ -10,6 +10,7 @@ import { generatedFile } from '../../exec/review-since.ts'
 import { changedSomething } from '../../exec/turn-info.ts'
 import { log } from '../../log.ts'
 import { rel, taskChanges } from '../../own-changes.ts'
+import { taskMap } from '../../runtime/task-state.ts'
 import { keptEdits } from '../../turn/keep/since.ts'
 import { settleTurn } from '../../turn/track.ts'
 import { isGit, isolated } from '../helpers.ts'
@@ -24,6 +25,33 @@ import type { TasksScope } from '../scope.ts'
  * 从上一次了结（父对话收下、完成以后又被叫起来）算起；算不出来的按改文件的工具调用认，不当成没改
  */
 export async function noteUnaccepted(sc: TasksScope, id: string): Promise<void> {
+  const run = count(sc, id)
+  counting.set(id, run)
+  try {
+    await run
+  } finally {
+    if (counting.get(id) === run) counting.delete(id)
+  }
+}
+
+/** 正在数的。运行时（task-state 登记，对话删掉时跟着清）：重启时没有对话在跑，也就没有在数的 */
+const counting = taskMap<Promise<void>>('children 正在数没收下的改动')
+
+/**
+ * 等它数完：一轮说完到数完要问 git、读留底，大仓库要几秒，这期间看上去是「已完成、收下过」。
+ * 要按「收下了没有」放行的（等它合回的、排在它后面的）先等这里再读，不然又改了的也会放过去
+ */
+export const unacceptedCounted = async (id: string): Promise<void> => {
+  await counting.get(id)?.catch(() => {})
+}
+
+/** 父对话名下的子对话，都数完了再读 */
+export async function countedChildren(sc: TasksScope, parentId: string): Promise<Task[]> {
+  await Promise.all((await sc.store.childrenOf(parentId)).map((k) => unacceptedCounted(k.id)))
+  return sc.store.childrenOf(parentId)
+}
+
+async function count(sc: TasksScope, id: string): Promise<void> {
   const tk = await readTask(sc, id)
   if (!tk?.parentTaskId || !tk.projectId || tk.resolved || isolated(tk)) return
   // 这一轮改了什么在收尾时才记进消息

@@ -12,6 +12,7 @@ import type { TasksScope } from './scope.ts'
 const { Task } = await import('../../shared/schema.ts')
 const { createConvWatch } = await import('./conv-watch.ts')
 const { activeWait } = await import('../../shared/conv-watch/index.ts')
+const { noteUnaccepted } = await import('./children/unaccepted.ts')
 const { createPendingRegistry } = await import('../pending/registry.ts')
 const { createPendingWaits } = await import('../pending/waits.ts')
 
@@ -41,7 +42,9 @@ function rig(tasks: TaskT[], inlineSec = 0) {
       list: async () => [...map.values()],
       childrenOf: async (id: string) => [...map.values()].filter((x) => x.parentTaskId === id),
       update: async (id: string, tk: TaskT) => void map.set(id, tk),
+      edit: async (id: string, change: (t: TaskT) => unknown) => change(map.get(id)!),
     },
+    taskDir: () => new Promise((r) => setTimeout(() => r(''), 50)),
     liveOf: async (t: TaskT) => ({
       state: t.status === 'running' ? 'running' : t.status === 'failed' ? 'failed' : 'done',
     }),
@@ -85,6 +88,21 @@ test('登记后挂起计划那一步；对方合回后叫醒它、那一步退�
   // 再判一次不会叫醒第二次
   await x.w.evaluate('B')
   assert.equal(x.woke.length, 1)
+  x.w.stop()
+})
+
+test('收下过的又改了、刚说完还在数改了几个文件：数完再判，不凭上一次收下叫醒', async () => {
+  const x = rig([P(), A({ mergedAt: at, working: true }), B()])
+  await x.w.register('B', input)
+  const edit = { name: 'Edit', kind: 'edit', label: 'b.ts' }
+  const said = { id: 'm1', role: 'agent', text: '又改了一处', at: '2026-12-06T01:00:00.000Z', tools: [edit] }
+  x.map.set('A', A({ mergedAt: at, status: 'done', messages: [said] }))
+  const counting = noteUnaccepted(x.s, 'A')
+  await x.w.evaluate('B')
+  assert.equal(x.woke.length, 0)
+  assert.ok(activeWait(x.map.get('B')!))
+  await counting
+  assert.equal(x.map.get('A')!.child?.unaccepted, 1)
   x.w.stop()
 })
 
