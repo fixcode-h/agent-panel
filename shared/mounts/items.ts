@@ -39,6 +39,8 @@ export interface MountItem {
 export const RULES_ID = 'rules'
 export const skillItemId = (name: string) => `skill:${name}`
 export const toolItemId = (plugin: string, group: string) => `tool:${plugin}.${group}`
+/** 从工具组的条目 id 取插件 id；不是工具组的为 undefined */
+export const pluginOfItem = (id: string) => /^tool:([^.]+)\./.exec(id)?.[1]
 export const myMcpItemId = (name: string) => `mcp:${name}`
 /** 从条目 id 取技能名；不是技能的为 undefined */
 export const skillOfItem = (id: string) => (id.startsWith('skill:') ? id.slice(6) : undefined)

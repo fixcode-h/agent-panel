@@ -24,6 +24,7 @@ import type { McpServer } from '../../../shared/library.ts'
 import type { AgentMount } from '../../../shared/mounts/ledger.ts'
 
 const home = mkdtempSync(path.join(os.tmpdir(), 'ap-pointers-'))
+process.on('exit', () => rmSync(home, { recursive: true, force: true }))
 process.env.AGENT_PANEL_DATA = path.join(home, 'data')
 process.env.HOME = home
 process.env.USERPROFILE = home
@@ -180,6 +181,15 @@ test('Claude Code：登记市场和插件、放行；它自己记下的市场和
   put('.claude/plugins/known_marketplaces.json', theirs)
   await undoWrites('claude', m3, false)
   assert.equal(get('.claude/plugins/known_marketplaces.json'), theirs)
+
+  // 数据目录挪了位置：它记着的旧地址要清掉，不然下一个会话照旧的找、什么都读不到。新路径里有空格，导入那一行要转义
+  rmSync(at('.claude/plugins'), { recursive: true })
+  const m4 = mount(await applyWrites(a, undefined, false))
+  put('.claude/plugins/known_marketplaces.json', known())
+  const moved = mount(await applyWrites(input('claude', { data: at('data/a b') }), m4, false))
+  assert.ok(!JSON.stringify(snap()).includes(a.dir))
+  assert.match(get('.claude/CLAUDE.md'), /^@\S*\/a\\ b\/mount\/claude\/AGENTS\.md$/m)
+  assert.deepEqual(await codes('claude', moved), [])
 })
 
 test('Codex：链接、带说明注释的条目；它后来写的信任和界面设置留着；改勾选多的撤、少的写', async () => {
@@ -277,6 +287,21 @@ test('中途失败：已经写的全部退回，一个文件都不多', async ()
   const before = snap()
   await assert.rejects(applyWrites(input('codex'), undefined, false), /写不进 .*agent-panel/)
   assert.deepEqual(snap(), before)
+
+  // 都写好了、账没记成：配置也退回，不留几处账上没有的；卸下时同样退回，还能再卸
+  rmSync(at('.agents'))
+  const fresh = snap()
+  const noDisk = () => Promise.reject(new Error('盘满了'))
+  for (const cli of ['claude', 'codex']) {
+    await assert.rejects(applyWrites(input(cli), undefined, false, noDisk), /盘满了/)
+    assert.deepEqual(snap(), fresh, cli)
+    const m = mount(await applyWrites(input(cli), undefined, false))
+    const mounted = snap()
+    await assert.rejects(undoWrites(cli, m, false, noDisk), /盘满了/)
+    assert.deepEqual(snap(), mounted, cli)
+    await undoWrites(cli, m, false)
+    assert.deepEqual(snap(), fresh, cli)
+  }
 })
 
 test('读不通的配置、写不进去的写法：不写，说清哪个文件；别的文件也不动', async () => {
@@ -350,10 +375,10 @@ test('账本丢了、别的数据目录写的：看得出来，确认后照标�
     const found = await codes(cli, none)
     assert.ok(found.length >= 3 && found.every((c) => c === 'extra'), `${cli} ${found}`)
     await assert.rejects(applyWrites(input(cli), undefined, false), /被改过/)
-    // 接手：换成指向这边的
-    const m = mount(await applyWrites(input(cli), undefined, true))
+    // 接手：换成指向这边的；那边勾了、这边没勾的工具不能留着，它的凭据已经没人管了
+    const m = mount(await applyWrites(input(cli, { servers: [] }), undefined, true))
     assert.deepEqual(await codes(cli, m), [])
-    assert.ok(!JSON.stringify(snap()).includes('data/other'))
+    assert.doesNotMatch(JSON.stringify(snap()), /data\/other|gptimage/)
     await undoWrites(cli, none, true)
     assert.deepEqual(await codes(cli, none), [])
   }

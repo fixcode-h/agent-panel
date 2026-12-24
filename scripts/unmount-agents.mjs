@@ -233,7 +233,7 @@ function covers(now, written) {
 }
 
 // server/mounts/edit/link.ts
-import { lstat, readFile, readlink, rm, rmdir, unlink } from 'node:fs/promises'
+import { lstat, readdir, readFile, readlink, rm, rmdir, unlink } from 'node:fs/promises'
 import path2 from 'node:path'
 var COPY_MARK = '.agent-panel-mount'
 var norm = (p) => {
@@ -263,7 +263,10 @@ async function removeLink(file) {
   const st = await lstat(file).catch(() => void 0)
   if (!st) return
   if (st.isSymbolicLink()) return unlink(file).catch(() => rmdir(file))
-  if ((await linkTarget(file))?.mode === 'copy') await rm(file, { recursive: true, force: true, maxRetries: 5 })
+  if ((await linkTarget(file))?.mode !== 'copy') return
+  const gone = (f) => rm(f, { recursive: true, force: true, maxRetries: 5 })
+  for (const name of await readdir(file)) if (name !== COPY_MARK) await gone(path2.join(file, name))
+  await gone(file)
 }
 
 // server/mounts/edit/read.ts
@@ -549,12 +552,13 @@ function ranges(text, w) {
   const path5 = tablePath(w.table)
   const doc = read(text)
   const ours = doc.list.filter((s) => under(s.header, path5))
-  const at2 = text.startsWith(w.text)
+  const body = onFile(w.text, text)
+  const at2 = text.startsWith(body)
     ? 0
     : text.indexOf(`
-${w.text}`) + 1
-  const end = at2 + w.text.length
-  const found = at2 > 0 || text.startsWith(w.text)
+${body}`) + 1
+  const end = at2 + body.length
+  const found = at2 > 0 || text.startsWith(body)
   if (found && ours.length && ours.every((s) => s.from >= at2 && s.to <= end)) return [{ from: at2, to: end }]
   const out = []
   for (const s of ours) {
@@ -564,15 +568,20 @@ ${w.text}`) + 1
   }
   const mark = markOf(w.text)
   for (const r of out) {
-    const above = text.lastIndexOf('\n', r.from - 2) + 1
+    const above = lineAbove(text, r.from)
     if (mark && r.from > 0 && text.slice(above, r.from).trimEnd() === mark) r.from = above
   }
   return out
 }
+var onFile = (block, text) => block.replace(/\r?\n/g, newlineOf(text))
+var lineAbove = (text, from) => {
+  const at2 = text.lastIndexOf('\n', from - 2) + 1
+  return at2 === 0 && text.startsWith('\uFEFF') ? 1 : at2
+}
 function markedTables(text, mark) {
   return read(text)
     .list.filter((s) => s.kind === 'table')
-    .filter((s) => text.slice(text.lastIndexOf('\n', s.from - 2) + 1, s.from).trimEnd() === mark)
+    .filter((s) => text.slice(lineAbove(text, s.from), s.from).trimEnd() === mark)
     .map((s) => /^\s*\[(.*?)\]\s*(?:#.*)?$/.exec(text.slice(s.from, s.to).trimEnd())?.[1].trim() ?? '')
     .filter(Boolean)
 }
@@ -595,7 +604,7 @@ function removeTomlTable(text, w, rest = []) {
   const last = spans.at(-1)
   for (const r of spans.length === 1 ? rest : []) {
     const gap = newlineOf(text).repeat(r.pad)
-    if (!text.startsWith(gap + r.text, last.to)) continue
+    if (!text.startsWith(gap + onFile(r.text, text), last.to)) continue
     r.pad = w.pad
     return text.slice(0, last.from) + text.slice(last.to + gap.length)
   }
@@ -605,6 +614,17 @@ function removeTomlTable(text, w, rest = []) {
 // server/mounts/edit/writes.ts
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual as isDeepStrictEqual3 } from 'node:util'
+function placeOf(w) {
+  const at2 =
+    w.kind === 'json-key'
+      ? w.path
+      : w.kind === 'json-item'
+        ? [...w.path, JSON.stringify(w.value)]
+        : w.kind === 'toml-table'
+          ? [w.table]
+          : []
+  return JSON.stringify([w.kind, w.file, ...at2])
+}
 var blockHash = (block) => createHash('sha256').update(block.replaceAll('\r\n', '\n')).digest('hex')
 function checkText(kind, text) {
   if (kind === 'toml-table') parseTomlText(text)
@@ -917,6 +937,7 @@ async function main() {
   const next = {}
   let kept = 0
   let done = 0
+  let others = 0
   for (const target of define_TARGETS_default) {
     const had = ledger?.[target.id]
     if (o.only && o.only !== target.id) {
@@ -940,6 +961,9 @@ async function main() {
       if (left.length && !i) next[target.id] = { ...had, writes: left, clients: {}, leaving: true }
     }
     if (!o.dry && !still) await dropAccess(o, target.id)
+    if (!ledger || o.force) continue
+    const known = new Set((had?.writes ?? []).map(placeOf))
+    others += (await straysOf(target)).filter((w) => !known.has(placeOf(w))).length
   }
   if (!o.dry && !kept && !o.only) await rm2(path4.join(o.data, 'mount', MOUNT_FILES.entry), { force: true })
   if (ledger && !o.dry && existsSync(file))
@@ -949,6 +973,14 @@ async function main() {
 `,
       384,
     )
+  if (others) {
+    say(
+      `另外有 ${others} 处带着面板的标记、但不在这份账本里（账本丢过，或者是另一个数据目录挂的）：加 --force 一起撤。`,
+      `${others} more place(s) carry the marks of the panel but are not in this record (the record was lost, or another data folder wrote them). Use --force to remove them too.`,
+    )
+    process.exitCode = 2
+  }
+  if (!done && !kept && others) return
   if (!done && !kept) say('没有面板写的内容，什么都不用做。', 'Nothing written by the panel was found.')
   else if (o.dry) say(`会撤掉 ${done} 处。`, `Would remove ${done} place(s).`)
   else

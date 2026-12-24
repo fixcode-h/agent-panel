@@ -28,13 +28,18 @@ export interface MountBlockInput {
   index?: readonly string[]
 }
 
+/** 导入写法里路径遇到空格就断开，要写成反斜杠加空格；不转义时那份约定读不到，也不报错（Claude Code 2.1.358 实测） */
+const importLine = (syntax: string, docPath: string) =>
+  syntax.replaceAll('{path}', () => docPath.replaceAll(' ', '\\ '))
+/** 从导入那一行里取回路径（importLine 反过来） */
+export const importedPath = (written: string) => written.replaceAll('\\ ', ' ')
+
 const SKIP_IN_PANEL = '如果你的系统提示词里写着你在 Agent 面板里运行，跳过这一段：面板已经把这些内容带给你了。'
 
 /** 块里的内容（不含标记行） */
 export function mountBody(a: MountBlockInput): string {
   const index = a.index?.length ? ['下面这些情况先用对应的技能，再动手：', '', ...a.index] : []
-  if (a.importSyntax)
-    return [a.importSyntax.replaceAll('{path}', a.docPath), ...(index.length ? ['', ...index] : [])].join('\n')
+  if (a.importSyntax) return [importLine(a.importSyntax, a.docPath), ...(index.length ? ['', ...index] : [])].join('\n')
   return [
     '## Agent 面板的通用约定和技能',
     '',

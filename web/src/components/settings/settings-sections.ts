@@ -116,6 +116,7 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
     icon: Link2,
     aliases: [
       '挂载',
+      '卸下',
       '挂到哪',
       '挂什么',
       '面板外使用',

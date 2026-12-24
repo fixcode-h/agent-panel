@@ -183,9 +183,12 @@ function Row({
             {r.extra}
           </span>
           {r.desc && (
-            <span className={cn('text-footnote leading-relaxed text-subtle', r.muted && 'opacity-60')}>{r.desc}</span>
+            // 说明里可能是一整条地址：不断开的话会压到右边的勾选框上（窄屏）
+            <span className={cn('text-footnote leading-relaxed break-words text-subtle', r.muted && 'opacity-60')}>
+              {r.desc}
+            </span>
           )}
-          {r.reason && <span className="text-footnote leading-relaxed text-subtle">{r.reason}</span>}
+          {r.reason && <span className="text-footnote leading-relaxed break-words text-subtle">{r.reason}</span>}
         </div>
         {r.action}
       </div>

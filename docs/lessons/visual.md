@@ -37,7 +37,7 @@ paths: web/src/index.css, web/src/components/ui/**, web/src/components/layout/**
 
 ## 盖在滚动内容上的吸顶栏、浮条用毛玻璃
 
-- 规则：吸顶栏、浮在内容上的操作条和按钮用 `frost`（bg 底）/ `frost-card`（card 底），不再写 `bg-bg`、`bg-card/95 backdrop-blur`；对话里吸顶的回复头、工作流节点标题是通栏：加 `frost-bar` 类、第一个孩子放 `<FrostBarBg />`，所在滚动区要 `overflow-x-hidden`（底左右各伸出一屏宽，靠它裁掉）。
+- 规则：吸顶栏、浮在内容上的操作条和按钮用 `frost`（bg 底）/ `frost-card`（card 底），不再写 `bg-bg`、`bg-card/95 backdrop-blur`；对话里吸顶的回复头、工作流节点标题是通栏：加 `frost-bar` 类、第一个孩子放 `<FrostBarBg />`，所在滚动区要 `overflow-x-hidden`（底左右各伸出一屏宽，靠它裁掉）。圆角卡片里的吸顶表头例外，用卡片的实底（`bg-(--c-card-bg)`）：`backdrop-filter` 不认 `overflow-clip` 的圆角，会把卡片上面两个角盖成直角；卡片又不能改成 `overflow-hidden`，那样表头就吸不住了（`pick-matrix.tsx`）。
 - 起因：用户 2026-10-31 要求照 Claude Code 网页版顶栏复刻毛玻璃、回复头拉满整个横向空间，并在其他能用的地方都用上。
 
 ## 行内小标签的垂直对齐只写一处，组件里只引用
@@ -62,3 +62,9 @@ paths: web/src/index.css, web/src/components/ui/**, web/src/components/layout/**
 - 做完把每种东西的「加一个、改一个、删一个」从头点一遍，第二次加也要点：第一次设置的引导走完就不在了，之后只剩正式页面上的入口。
 - 起因：「程序走代理」第一版加静态 IP 藏在代理标题旁的小加号下拉里、移除程序只在「…」里，也没有右键菜单，用户 2026-12-22：「不能再加静态 IP 了」「不能删除添加的程序」「没有右键菜单」。
 - 防线：`scripts/ui/17b-app-proxy-manage.mjs` 只管这个工具；别的页面人工。
+
+## 悬停就展开、就动手的，只认鼠标
+
+- 规则：`onPointerEnter` 里展开子菜单、浮层这类会挡住当前位置的动作，先判断 `e.pointerType === 'mouse'`，手指点的交给 `onClick`。手指按下去时浏览器也先发一次 enter，浮层在手指下面冒出来，松手那一下就点中了浮层里的东西。
+- 起因：手机上点「挪到分类 ▸」，子菜单盖住主菜单，条目直接被挪进了子菜单的第一项「常用」（2026-12-24）；电脑上怎么点都正常，只有触屏的浏览器环境能试出来。
+- 防线：`scripts/ui/05e-mounts.mjs` 用 `hasTouch` 的页面点一遍；别的菜单共用 `item-menu.tsx`，跟着受益。

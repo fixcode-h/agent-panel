@@ -5,6 +5,9 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   面板增强: 'Panel-enhanced',
   只能在面板用: 'Panel only',
   仅面板: 'Panel only',
+  要和工具一起用: 'Needs its tools',
+  '核心步骤靠插件的工具，单独装过去会调不到。在「挂载到 Agent」里勾上它，工具会一起带过去。':
+    'Its core steps rely on plugin tools that a separate install does not bring along. Tick it under "Mount to agents" and the tools go with it.',
   '正文只写通用的规范和做法，装到 Agent 后在终端里直接用也一样。面板里才有的做法在技能的 panel.md 里，装出去的副本不带。':
     "The body only has general rules, so it works the same in a terminal once installed to an agent. Panel-only steps live in the skill's panel.md and are left out of the installed copy.",
   '主体离开面板也能用；其中用到面板工具的步骤离开面板时改成直接写在回复里。装到 Agent 时会在副本开头自动加一段「不在面板里时」的说明。':
@@ -24,6 +27,7 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   '有同名技能，不是面板装的': 'A skill with this name exists, not installed by the panel',
   '已装到 {cli}：{dir}': 'Installed to {cli}: {dir}',
   '只能在面板里用的技能不能装到 Agent': 'Panel-only skills cannot be installed to an agent',
+  '要连工具一起带过去，到「挂载到 Agent」里勾': 'It has to go together with its tools: tick it under "Mount to agents"',
   '这个 Agent 里已经是最新版': 'This agent already has the latest version',
   '面板里的对话已经能用它，不用安装。': 'Conversations in the panel can already use it; no need to install.',
   '装的话先把目录里那份挪进 ~/.agent-panel/trash/，30 天内可以恢复。':
@@ -176,8 +180,11 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
     "Included on every turn for conversations in all projects in the panel. Not written to any agent's own directory",
   面板里的: 'In the panel',
   'Agent 自己目录里的': "In an agent's own directory",
-  '你的技能存在面板里，只有面板启动的 Agent 用得到。各 Agent 自己目录里的只读，可以收进面板。':
-    "Your skills are stored in the panel and only agents started by the panel can use them. Skills in each agent's own directory are read-only and can be brought into the panel.",
+  '你的技能存在面板里，面板启动的 Agent 都能用；在面板外也要用的，去「设置 → Agent → 挂载到 Agent」勾上。各 Agent 自己目录里的只读，可以收进面板。':
+    "Your skills are stored in the panel and every agent the panel starts can use them. To use them outside the panel too, tick them in Settings → Agent → Mount to agents. Skills in each agent's own directory are read-only and can be brought into the panel.",
+  '面板启动的 Agent 都能用。在面板外也要用的话，':
+    'Every agent the panel starts can use it. To use it outside the panel too, ',
+  '去「挂载到 Agent」勾上': 'tick it under "Mount to agents"',
   '{cli} 自己的目录里也有': "Also in {cli}'s own directory",
   '在左边选一项，或新建一个：存在面板里，面板启动的 Agent 都能用。':
     'Pick one on the left or create a new one. It is stored in the panel and every agent the panel starts can use it.',

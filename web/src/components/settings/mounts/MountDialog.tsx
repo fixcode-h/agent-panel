@@ -41,7 +41,9 @@ export function MountDialog({
       ? t('从 {name} 卸下？', { name: row.name })
       : legacy
         ? t('{name} 换成新的挂法', { name: row.name })
-        : t('挂载到 {name}', { name: row.name })
+        : row.status === 'unmounted'
+          ? t('挂载到 {name}', { name: row.name })
+          : t('重新写进 {name}？', { name: row.name })
 
   const confirm = async () => {
     setBusy(true)
@@ -187,7 +189,9 @@ export function Conflicts({ row }: { row: MountAgentRow }) {
           {rows(same)}
         </Part>
       )}
-      {changed.length > 0 && <Part text={t('这几份是你自己放的，或者装上以后改过：留着不动，面板的同名技能就不挂：')}>{rows(changed)}</Part>}
+      {changed.length > 0 && (
+        <Part text={t('这几份是你自己放的，或者装上以后改过：留着不动，面板的同名技能就不挂：')}>{rows(changed)}</Part>
+      )}
     </>
   )
 }

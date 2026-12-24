@@ -33,8 +33,9 @@ export function AgentRows({ mounts }: { mounts: Mounts }) {
     more: { force: boolean; picks?: Record<string, boolean> } = { force: false },
   ) => {
     setBusy(row.cli)
-    const ok =
-      act === 'mount' ? await mounts.mount({ cli: row.cli, ...more }) : await mounts.unmount(row.cli, more.force)
+    const ok = !!(act === 'mount'
+      ? await mounts.mount({ cli: row.cli, ...more })
+      : await mounts.unmount(row.cli, more.force))
     setBusy('')
     if (ok)
       toast.success(
@@ -99,8 +100,16 @@ export function AgentRows({ mounts }: { mounts: Mounts }) {
         description={t('面板写进各个 Agent 配置里的都撤掉，它们的文件恢复成原来的样子。被改过的不动，留给你逐个确认。')}
         confirmText={t('全部卸下')}
         onConfirm={async () => {
-          if (await mounts.unmountAll()) toast.success(t('已全部卸下'))
+          const done = await mounts.unmountAll()
           setAskAll(false)
+          if (!done) return
+          // 被改过的那几处故意留着：不能说成都卸了，用户照着去删面板文件夹，那边就留下一个指空的入口
+          const left = done.agents.filter((a) => a.status !== 'unmounted').map((a) => a.name)
+          if (left.length)
+            toast.warning(
+              t('{names} 里有被改过的，先留着没动。看过以后在它那一行点「卸下」。', { names: left.join(t('、')) }),
+            )
+          else toast.success(t('已全部卸下'))
         }}
         onOpenChange={setAskAll}
       />

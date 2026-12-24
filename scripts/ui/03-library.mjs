@@ -854,7 +854,7 @@ await runRealShard(
     )
       errors.push('Skills：同名的 Skill 在列表里出现了不止一次')
     // 同名的有两份（面板里的、Codex 自己目录里的）：头部能切换看哪一份，默认是面板里能改的那份；SKILL.md 在文件树里默认选中
-    await check(p, 'Skill详情', ['面板里', 'SKILL.md', 'Codex', '只有面板启动的 Agent 用得到'])
+    await check(p, 'Skill详情', ['面板里', 'SKILL.md', 'Codex', '去「挂载到 Agent」勾上'])
     if (!(await p.getByRole('radiogroup', { name: '看哪一份' }).count()))
       errors.push('Skill详情：同名有两份时没有「看哪一份」的切换')
     // 左栏分两组：面板里的、Agent 自己目录里的

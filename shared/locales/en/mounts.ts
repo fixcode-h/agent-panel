@@ -22,6 +22,8 @@ export const EN_MOUNTS: Record<string, string> = {
   全部卸下: 'Unmount all',
   '全部卸下？': 'Unmount all?',
   已全部卸下: 'All unmounted',
+  '{names} 里有被改过的，先留着没动。看过以后在它那一行点「卸下」。':
+    'Some entries in {names} were edited, so they were left alone. Check them, then click "Unmount" on that row.',
   '已挂载到 {name}，新开的会话就能用': 'Mounted to {name}. New sessions can use it',
   '已从 {name} 卸下': 'Unmounted from {name}',
   '约定和技能是文件，面板没开也能用；标着「要开面板」的工具，面板开着才有用。':
@@ -60,9 +62,9 @@ export const EN_MOUNTS: Record<string, string> = {
   // 哪里有问题
   '{name} 现在只读 {file}，读不到面板写的约定。把那个文件里的内容挪进它平时的全局说明、再删掉那个文件，新开的会话就能读到。':
     "{name} currently reads only {file}, so it never sees the panel's rules. Move that file's content into its usual global instructions and delete the file; new sessions will then read them.",
-  '{file} 里面板写的那一处被改过。点「重新写」换成面板的，或者点「卸下」；动它之前会先问你。':
+  '{file} 里由面板写的那一处被改过。点「重新写」换成面板的，或者点「卸下」；动它之前会先问你。':
     'The panel\'s entry in {file} was edited. Click "Rewrite" to replace it or "Unmount" to remove it; you will be asked first.',
-  '{file} 里面板写的那一处不见了，多半是被删掉或者被别的程序覆盖了。点「重新写」补上。':
+  '{file} 里由面板写的那一处不见了，多半是被删掉或者被别的程序覆盖了。点「重新写」补上。':
     'The panel\'s entry in {file} is gone, probably deleted or overwritten by another program. Click "Rewrite" to put it back.',
   '{file} 指过去的目录或文件不在了。点「重新写」会重新生成一份。':
     'The folder or file that {file} points to is gone. Click "Rewrite" to generate it again.',
@@ -75,6 +77,7 @@ export const EN_MOUNTS: Record<string, string> = {
   '从 {name} 卸下？': 'Unmount from {name}?',
   '{name} 换成新的挂法': 'Switch {name} to the new mount',
   '挂载到 {name}': 'Mount to {name}',
+  '重新写进 {name}？': 'Rewrite the entries in {name}?',
   '下面这几处被改过，或者不是这个面板写的，继续的话里面的改动会丢。文件里别的内容不动。':
     'These entries were edited, or were not written by this panel. Continuing discards the changes in them; everything else in the files stays.',
   '以前只在它的全局说明里写一段文字，叫它自己去翻技能目录。换成新的以后，技能和工具直接出现在它自己的清单里，点名一个技能打 {call}。':
@@ -105,6 +108,8 @@ export const EN_MOUNTS: Record<string, string> = {
   放回原来的分类: 'Move back to its original category',
   '{name} 自己就会，默认不勾': '{name} can already do this, so it is not ticked by default',
   '{name}：跟着勾上了 {items}': '{name}: also ticked {items}',
+  '{name}：以前单独装的 {items} 移进了回收站，免得同一个技能出现两次。30 天内可以恢复。':
+    '{name}: the separately installed copy of {items} went to the trash so the skill does not show up twice. You can restore it within 30 days.',
   '{name}：离不开它的也取消了：{items}': '{name}: also unticked what depends on it: {items}',
   这一组现在都用不了: 'Nothing in this group can be used right now',
   '这一组还没对外开放，后面的版本放开了就能勾':

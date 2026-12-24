@@ -111,7 +111,9 @@ export function MenuRows({ items, act, open = -1, onHover, onPick, onSub }: Rows
         aria-haspopup={sub ? 'menu' : undefined}
         aria-expanded={sub ? open === i : undefined}
         disabled={disabled}
-        onPointerEnter={() => onHover(i)}
+        // 只认鼠标的悬停：手指点下去时也会先来一次 enter，子菜单立刻在手指下面展开、盖住这一行，
+        // 松手那一下就点中了子菜单里的某一项（窄屏上「挪到分类」一点就直接挪走了）。手指点的由 onClick 展开
+        onPointerEnter={(e) => e.pointerType === 'mouse' && onHover(i)}
         onClick={() => (sub ? onSub?.(i) : action && onPick(action))}
         className={cn(
           'flex w-full shrink-0 items-center gap-2 rounded-(--c-menu-itemRadius) px-2 py-1 text-left transition-colors duration-(--dur-snap) disabled:opacity-40',

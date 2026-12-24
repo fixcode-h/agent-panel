@@ -179,7 +179,9 @@ export function LibraryPage() {
             <BundledFooter onChanged={() => void bundled.load()} />
           ) : (
             <p className="text-footnote leading-relaxed text-subtle">
-              {t('你的技能存在面板里，只有面板启动的 Agent 用得到。各 Agent 自己目录里的只读，可以收进面板。')}
+              {t(
+                '你的技能存在面板里，面板启动的 Agent 都能用；在面板外也要用的，去「设置 → Agent → 挂载到 Agent」勾上。各 Agent 自己目录里的只读，可以收进面板。',
+              )}
             </p>
           )
         }

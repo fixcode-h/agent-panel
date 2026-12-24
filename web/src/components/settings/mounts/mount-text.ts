@@ -51,9 +51,9 @@ export function problemText(p: MountProblem, name: string): string {
         { name, file },
       )
     case 'changed':
-      return t('{file} 里面板写的那一处被改过。点「重新写」换成面板的，或者点「卸下」；动它之前会先问你。', { file })
+      return t('{file} 里由面板写的那一处被改过。点「重新写」换成面板的，或者点「卸下」；动它之前会先问你。', { file })
     case 'missing':
-      return t('{file} 里面板写的那一处不见了，多半是被删掉或者被别的程序覆盖了。点「重新写」补上。', { file })
+      return t('{file} 里由面板写的那一处不见了，多半是被删掉或者被别的程序覆盖了。点「重新写」补上。', { file })
     case 'target':
       return t('{file} 指过去的目录或文件不在了。点「重新写」会重新生成一份。', { file })
     case 'unreadable':
