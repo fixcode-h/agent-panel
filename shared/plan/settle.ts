@@ -76,8 +76,9 @@ export function settleItem(item: PlanItem, now: string, x: { more?: boolean; end
   // （用户 2026-11-05 报：子对话一收口，父对话还没推送合主干，计划就显示完成。见 docs/modules/shared/bugs）
   const dropped = waits.filter((w) => w.dropped)
   const none = !!dropped.length && dropped.length === waits.length
-  // 这一步已经拆成几小步自己在做、或者另外交给别人的：那几步没做完之前它还没完，跳过的话整份计划跟着提前收起
-  const open = none && (item as PlanStep).children?.some((c) => !isSettled(c.status))
+  // 有子对话没交、这一步已经拆成几小步自己在做（或者另外交给别人）的：那几步没做完之前它还没完，
+  // 跳过、打勾的话整份计划跟着提前收起。同一步别的子对话交了也一样
+  const open = !!dropped.length && (item as PlanStep).children?.some((c) => !isSettled(c.status))
   if (wrap || open) setStatus(item, 'running', now)
   else setStatus(item, none ? 'skipped' : 'done', x.end && x.end > item.startedAt ? x.end : now)
   // 等都成功了：holdWait 的「还在等它：…」和上一轮失败留下的「等的结果没成功：…」都已经过时，

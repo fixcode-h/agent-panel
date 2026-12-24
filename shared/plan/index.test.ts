@@ -346,6 +346,15 @@ test('子步骤在等子对话：结果回来子步骤完成，主步骤跟着�
   const skip = own.children.map((c) => ({ id: c.id, title: c.title, status: 'skipped' as const }))
   applyPlan(split, { partial: true, steps: [{ id: '1', title: '做登录页', status: 'skipped', children: skip }] })
   assert.equal(own.status, 'skipped')
+  // 同一步还等着另一个、那个交了的：也不能因为它就打勾、把没修完的几小步一起收起
+  const both = fresh()
+  applyPlan(both, { steps: [{ title: '做登录页' }] })
+  for (const ref of ['kid', 'other']) bindWait(both, '1', { kind: 'child', ref, label: ref })
+  settleWait(both, 'child', 'other', true)
+  settleWait(both, 'child', 'kid', false)
+  applyPlan(both, { partial: true, steps: [{ id: '1', title: '做登录页', status: 'running', children: fix }] })
+  settleWait(both, 'child', 'kid', true, undefined, 'dropped')
+  assert.equal(activePlan(both)?.steps[0].status, 'running')
 })
 
 test('还在等子对话的步骤，Agent 自己标完成不算：退回等待中，父对话的计划不会先「已完成」', () => {
