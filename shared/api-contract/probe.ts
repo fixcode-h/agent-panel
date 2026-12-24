@@ -306,6 +306,9 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   if (agent) await hit(MT.picks, { body: { cli: agent, set: {} } })
   const item = mounts.items[0]
   if (item) await hit(MT.category, { body: { id: item.id, category: null } })
+  // 「外面能做什么」和开机自动启动只读：改它们的两个接口只收面板页面发来的
+  await hit(MT.perms)
+  await hit(MT.autostart)
   await hit(SD.state)
   await hit(SD.save, { body: {} })
 

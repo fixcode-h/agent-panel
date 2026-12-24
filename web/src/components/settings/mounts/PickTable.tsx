@@ -135,7 +135,7 @@ function groupView(
     extra: (
       <>
         {from && <Badge>{t('插件「{name}」', { name: from })}</Badge>}
-        {later && <Badge>{t('还没接上')}</Badge>}
+        {later && <Badge>{t('还没开放')}</Badge>}
         {news > 0 && <Badge tone="success">{t('{n} 个新的', { n: news })}</Badge>}
       </>
     ),

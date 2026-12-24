@@ -1,11 +1,17 @@
-/** 「挂载到 Agent」的接口契约（ADR 0108、0113，写法见 ./define.ts）。正式后端 server/mounts/api.ts */
+/** 「挂载到 Agent」的接口契约（ADR 0108、0113、0114，写法见 ./define.ts）。正式后端 server/mounts/api.ts */
 import { z } from 'zod'
+import type { AutostartState } from '../autostart/schema.ts'
+import type { PermRow } from '../external/perms.ts'
+import { PermLevel } from '../mounts/meta.ts'
 import { MountBody, MountCategoryBody, MountPicksBody, type MountsState } from '../mounts/schema.ts'
 import { endpoint, shaped } from './define.ts'
 
 const State = shaped<MountsState>(
   z.looseObject({ dir: z.string(), items: z.array(z.unknown()), agents: z.array(z.unknown()) }),
 )
+
+const Perms = shaped<{ rows: PermRow[] }>(z.object({ rows: z.array(z.unknown()) }))
+const Autostart = shaped<AutostartState>(z.looseObject({ supported: z.boolean(), on: z.boolean() }))
 
 export const mountsContract = {
   state: endpoint({ method: 'GET', path: '/mounts', res: State }),
@@ -18,4 +24,24 @@ export const mountsContract = {
   unmount: endpoint({ method: 'POST', path: '/mounts/unmount', body: MountBody, res: State }),
   /** 全部卸下（卸载面板之前用）：手改过的不动，留在结果里 */
   unmountAll: endpoint({ method: 'POST', path: '/mounts/unmount-all', res: State }),
+  /** 「外面能做什么」：能出现的行都给，页面按勾着的工具组过滤 */
+  perms: endpoint({ method: 'GET', path: '/mounts/perms', res: Perms }),
+  /**
+   * 改一行；level 为 null 恢复默认。下面两个 PUT 只收面板页面发来的（server/http-guards.ts 的 fromPanelPage），
+   * 不然外面的 Agent 一句 curl 就能把「先问」改成「直接做」
+   */
+  setPerm: endpoint({
+    method: 'PUT',
+    path: '/mounts/perms',
+    body: z.object({ id: z.string().min(1), level: PermLevel.nullable() }),
+    res: Perms,
+  }),
+  /** 开机自动启动面板 */
+  autostart: endpoint({ method: 'GET', path: '/mounts/autostart', res: Autostart }),
+  setAutostart: endpoint({
+    method: 'PUT',
+    path: '/mounts/autostart',
+    body: z.object({ on: z.boolean() }),
+    res: Autostart,
+  }),
 }

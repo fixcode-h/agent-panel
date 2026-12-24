@@ -57,6 +57,19 @@ export const CliMount = z.object({
   offSettings: z
     .object({ args: z.array(z.string()).min(1), with: z.string(), content: z.record(z.string(), z.unknown()) })
     .optional(),
+  /**
+   * 在面板外开的会话：会话号、项目目录从哪取（ADR 0114）。转接程序从凭据文件里读到这一份，
+   * 没写的会话号自己生成一个，没写的目录用进程的当前目录
+   */
+  outside: z
+    .object({
+      /** 会话号在哪个环境变量里 */
+      sessionEnv: z.string().optional(),
+      /** 会话号在每次调用的 params._meta 的哪个键路径上：几个会话共用一个 MCP 进程的只能这么取（Codex 0.180 实测） */
+      sessionMeta: z.array(z.string()).min(1).optional(),
+      cwdEnv: z.string().optional(),
+    })
+    .default({}),
 })
 export type CliMount = z.infer<typeof CliMount>
 

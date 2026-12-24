@@ -3,10 +3,19 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { t } from '../../shared/i18n.ts'
 import type { PluginConfig } from '../../shared/plugins/types.ts'
-import type { ActivateServer, PluginAction, PluginRun, PluginRunTools, ServerPlugin } from './sdk.ts'
+import type {
+  ActivateServer,
+  ExternalDecl,
+  McpTool,
+  PluginAction,
+  PluginRun,
+  PluginRunSkip,
+  PluginRunTools,
+  ServerPlugin,
+} from './sdk.ts'
 import { log } from '../log.ts'
 import { withPluginLimit } from './limit.ts'
-import { closePluginMcp, openPluginMcp, type PluginRunHooks, type RunConfirm } from './mcp.ts'
+import { closePluginMcp, mcpText, openPluginMcp, type PluginRunHooks, type RunConfirm } from './mcp.ts'
 import type { DeferredPluginServer } from './more-tools.ts'
 import { deferredIn, deferredServerNote } from '../../shared/plugins/deferred-tools.ts'
 import { pluginDataDir, type Installed } from './store.ts'
@@ -33,6 +42,23 @@ interface Active {
 }
 const active = new Map<string, Active>() // 模块状态：会话，跟着进程或连接一起没
 const errors = new Map<string, string>()
+
+const watchers = new Set<() => void>() // 模块状态：接线，加载时登记的回调
+let rev = 0 // 模块状态：缓存，在跑的插件变一次加一，只用来比新旧
+let told = '' // 模块状态：缓存，上次通知时在跑的是哪几份包
+
+/** 有插件跑起来、停掉、改了参数后回调：它们对外能给哪些工具跟着变，挂载页和外面的清单靠它更新（ADR 0114） */
+export function onPluginsChange(fn: () => void) {
+  watchers.add(fn)
+  return () => void watchers.delete(fn)
+}
+/** 记着插件工具清单的拿它当键：变了就重新问 */
+export const pluginsRev = () => rev
+
+function pluginsChanged() {
+  rev++
+  for (const fn of watchers) fn()
+}
 
 /** 同一个包重装、升级后要重新 import：按安装时间区分模块地址，ESM 缓存里的旧版本不会被拿来用 */
 const keyOf = (p: Installed) => `${p.dir}|${p.installedAt}|${p.manifest.version}`
@@ -125,6 +151,10 @@ export async function syncRuntime(
       log.warn('plugin', `插件启动失败：${id}`, { error: (e as Error).message })
     }
   }
+  // 和上次通知时比：关插件、退回上一版时先单独停过，只比这一趟前后会漏掉
+  const now = [...active.values()].map((a) => a.key).join('\n')
+  if (now !== told) pluginsChanged()
+  told = now
 }
 
 /** 参数改了：插件说要重启就 stop 再 start */
@@ -139,13 +169,15 @@ export async function pluginConfigChanged(p: Installed, next: PluginConfig, conf
   } catch (e) {
     log.warn('plugin', `插件处理参数变化出错：${p.manifest.id}`, { error: (e as Error).message })
   }
-  if (!restart) return
+  // 参数也会改变给哪些工具，不重启的也要通知
+  if (!restart) return pluginsChanged()
   await stopPlugin(p.manifest.id)
   try {
     await start(p, config)
   } catch (e) {
     errors.set(p.manifest.id, (e as Error).message)
   }
+  pluginsChanged()
 }
 
 export const runningPlugin = (id: string) => active.get(id)?.plugin
@@ -261,5 +293,84 @@ export async function pluginToolsForRun(run: PluginRun, confirm?: RunConfirm, ho
           .then(() => e.fn({ aborted }))
           .catch((err) => log.warn('plugin', `插件收口这一轮时出错：${e.id}`, { error: (err as Error).message }))
     },
+  }
+}
+
+type ToolDef = Omit<McpTool, 'call' | 'targets'>
+
+/** 能力目录里的全部工具，只有定义；没有目录的（插件接口 8 以前）一个都没有 */
+async function catalogTools(p: ServerPlugin): Promise<ToolDef[]> {
+  if (!p.catalog) return []
+  const { servers } = await withPluginLimit('tools', () => p.catalog!())
+  return (await Promise.all(servers.map((s) => withPluginLimit('tools', () => s.tools())))).flat()
+}
+
+/**
+ * 这个插件对外声明了哪些（ADR 0114）：对外的工具名（动作的点换成下划线）→ 声明。
+ * 没在跑、目录取不出来时是 undefined：调用方据此当「现在不知道」，不能当成一个都没有
+ */
+export async function externalDecls(id: string): Promise<ReadonlyMap<string, ExternalDecl> | undefined> {
+  const p = active.get(id)?.plugin
+  if (!p) return undefined
+  try {
+    const all = [...(await catalogTools(p)), ...(p.actions ?? [])]
+    return new Map(all.flatMap((x) => (x.external ? [[x.name.replaceAll('.', '_'), x.external] as const] : [])))
+  } catch (e) {
+    log.warn('plugin', `取不到插件对外的工具：${id}`, { error: (e as Error).message })
+    return undefined
+  }
+}
+
+/** 这个插件写了 external 的工具和动作的名字（对外的写法，点换成下划线）；undefined 是没在跑（ADR 0114） */
+export async function externalToolNames(id: string): Promise<ReadonlySet<string> | undefined> {
+  const decls = await externalDecls(id)
+  return decls && new Set(decls.keys())
+}
+
+export interface OutsideTools {
+  pluginId: string
+  /** 写了 external 的那些 */
+  tools: McpTool[]
+  hint?: string
+  /** 工具现在用不了：照样列，调用时把原因当错误回 */
+  skip?: PluginRunSkip
+  /** 插件用自己的项目表认过项目（调了 run.pickRoot）：面板没认出项目时也听它的 */
+  ownProjects: boolean
+}
+
+/**
+ * 面板外的一次请求：问 ids 里开着的插件给哪些工具（不写是全部）。run.origin 必须有。
+ * 项目没打开这个插件、插件说「先接入」（skip.list）、插件自己出错时，用能力目录里的定义照样列出来、带着原因：
+ * Agent 调了才知道该让用户做什么，悄悄少几个工具它只会以为没有这种能力
+ */
+export async function pluginToolsOutside(run: PluginRun, ids?: ReadonlySet<string>): Promise<OutsideTools[]> {
+  const asked = [...active].filter(([id, a]) => a.plugin.tools && (!ids || ids.has(id)))
+  const got = await Promise.all(asked.map(([id, a]) => outsideOf(run, id, a)))
+  return got.flatMap((x) => x ?? [])
+}
+
+async function outsideOf(run: PluginRun, id: string, a: Active): Promise<OutsideTools | undefined> {
+  let ownProjects = false
+  const pickRoot: PluginRun['pickRoot'] = run.pickRoot && ((list) => ((ownProjects = true), run.pickRoot!(list)))
+  const blocked = async (skip: string): Promise<OutsideTools | undefined> => {
+    const defs = (await catalogTools(a.plugin).catch(() => [])).filter((x) => x.external)
+    // 目录里只有定义，没有执行函数：真调到了也只会回这个原因
+    const tools = defs.map((d) => ({ ...d, call: async () => mcpText(skip, true) }))
+    return tools.length ? { pluginId: id, tools, skip: { skip, list: true }, ownProjects } : undefined
+  }
+  // 认出了面板项目、但没打开这个插件的不问；没认出项目的照样问：UE 有自己的项目表，由它说「这是 UE 项目，还没接入」
+  const gate = run.projectId ? await pluginGate(id, run.projectId) : { on: true }
+  if (!gate.on) return blocked(gate.reason ?? '')
+  try {
+    const r = await withPluginLimit('tools', () => a.plugin.tools!({ ...run, ...(pickRoot && { pickRoot }) }))
+    if (!r) return undefined
+    if ('skip' in r) return r.list ? await blocked(r.skip) : undefined
+    const lists = await Promise.all(r.servers.map((s) => withPluginLimit('tools', () => s.tools())))
+    const tools = lists.flat().filter((x) => x.external)
+    return { pluginId: id, tools, ownProjects, ...(r.hint && { hint: r.hint }) }
+  } catch (e) {
+    const error = (e as Error)?.message ?? String(e)
+    log.warn('plugin', `插件给面板外列工具时出错：${id}`, { error })
+    return blocked(`插件「${a.name}」出错了：${error}`)
   }
 }

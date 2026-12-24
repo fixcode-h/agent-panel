@@ -118,6 +118,13 @@ import { projectLessonRoutes } from './projects/lesson-routes.ts'
 import { staleProjectWrite } from './projects/lock.ts'
 import { acquireInstanceLock } from './instance-lock.ts'
 import { installHttpGuards, rawUploadAllowed } from './http-guards.ts'
+import {
+  externalChanged,
+  externalListening,
+  installExternalEntry,
+  stopExternal,
+  stopExternalNow,
+} from './external/index.ts'
 import { SANDBOX_PREFIX, serveSandbox } from './web-view/sandbox.ts'
 import { cleanupItemTrash, trashItem } from './item-trash.ts'
 import { recoverImports } from './backup/import.ts'
@@ -177,7 +184,8 @@ const projectCategories = createCollection<ProjectCategoryInput, ProjectCategory
   ProjectCategory,
   builtinProjectCategories,
 )
-const projects = createCollection<ProjectInput, Project>('projects.json', Project)
+// 项目增删改名：外面的 Agent 靠目录认项目，它那边的清单要跟着换
+const projects = createCollection<ProjectInput, Project>('projects.json', Project, undefined, () => externalChanged())
 /** 工作总结报告：存最近几份，用户编辑后也写这里（保留份数见 shared/summary/index.ts 的 SUMMARY_KEEP） */
 const summaries = createCollection<SummaryReport, SummaryRecord>('summaries.json', SummaryRecord)
 // 候选教训草稿：从工作总结提炼的半成品，用户看过后手动写进 docs/lessons/（不会自动落盘）
@@ -340,7 +348,7 @@ async function pruneMerged() {
   log.info('agent', '已删除合并掉的旧角色', { list: pruned.removed.map((a) => a.name), backup: file })
 }
 
-void ensureProjectWorkflows().catch((e) => log.warn('project', `安装项目工作流失败：${(e as Error).message}`))
+const booted = ensureProjectWorkflows().catch((e) => log.warn('project', `安装项目工作流失败：${(e as Error).message}`))
 
 const app = new Hono().basePath('/api')
 
@@ -982,6 +990,7 @@ const updater = updateApi({
   restart: async () => {
     if (process.env.AGENT_PANEL_NO_RESTART) return
     await smallToolsBeforeRestart()
+    await stopExternal({ restarting: true })
     // server 在下面才创建，重启时一定已经有了
     restartProcess(() => server.close())
   },
@@ -1051,6 +1060,13 @@ root.onError((e, c) => {
   log.error('http', `${c.req.method} ${c.req.path} 出错`, e)
   return c.json({ error: e.message || t('服务出错') }, 500)
 })
+// 要在 installHttpGuards 之前：那里会先碰请求体，这个入口自己读、自己核对来源和凭据（ADR 0114）
+installExternalEntry(root, {
+  projects: () => projects.list(),
+  agents: () => agents.list(),
+  version: currentVersion(),
+  ready: booted,
+})
 installHttpGuards(root)
 // 沙箱源排在令牌检查前面：沙箱页面是不透明源，浏览器不给它带面板的 Cookie，地址里的令牌就是凭据（见 web-view/sandbox.ts）
 root.get(`${SANDBOX_PREFIX}*`, serveSandbox)
@@ -1088,7 +1104,6 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
   const url = withToken(`http://127.0.0.1:${actualPort}`)
   console.log(`Agent 面板服务已启动: ${url}`)
   log.info('server', '启动', { version: currentVersion(), data: DATA_DIR, log: logFile(), prod, tray, restarted })
-  // 作为系统服务登录时自动启动的，不打开浏览器，免得每次开机都弹出来
   // 内存曲线：按设置里的间隔采一点（面板 server + 各对话的 CLI 进程树），落盘后重启接着用；全面板只有这一个采样定时器
   memorySampling = startMemorySampler({ intervalMs: sampleIntervalMs, running: () => tasks.running() })
   // 定时计划：面板进程在跑时才有定时，错过的计划不补跑（见 shared/schedule/index.ts）
@@ -1100,13 +1115,16 @@ const server = serve({ fetch: root.fetch, port, hostname: '127.0.0.1' }, async (
   void sweepProjectsPanelMcp()
   // 小工具：frpc 自动连上、没下完的网盘任务接着排队、程序走代理起内核（server/tools/registry.ts）
   startSmallTools()
+  void externalListening(actualPort).catch((e) => log.warn('external', '对外入口没开成', e))
   // 上次崩溃时写到一半的 JSON 临时文件：不清的话数据目录里会越积越多
   void sweepStaleTmp().then(
     (files) => files.length && log.info('server', '清掉了上次留下的临时文件', { files: files.length }),
     (e) => log.warn('server', `清理临时文件失败：${(e as Error).message}`),
   )
   void getSettings().then(applyPresenceReclaim)
-  const open = prod && !restarted && !process.env.AGENT_PANEL_SUPERVISED && (await getSettings()).openBrowser
+  // 登录时自动起来的（系统服务；Windows 启动项由托盘带上 AGENT_PANEL_QUIET）不打开浏览器，免得每次开机都弹出来
+  const atLogin = process.env.AGENT_PANEL_SUPERVISED || process.env.AGENT_PANEL_QUIET
+  const open = prod && !restarted && !atLogin && (await getSettings()).openBrowser
   if (tray) {
     // 托盘程序读这两行：显示地址，并由它打开浏览器（服务自己打开会经过 cmd）
     console.log(`AGENT_PANEL_READY ${url}`)
@@ -1130,7 +1148,7 @@ async function shutdown(code = 0) {
   memorySampling?.stop()
   stopSchedules?.()
   server.close()
-  await Promise.race([tasks.stopAll(), new Promise((r) => setTimeout(r, 5000))])
+  await Promise.race([Promise.all([tasks.stopAll(), stopExternal()]), new Promise((r) => setTimeout(r, 5000))])
   // 不在任务里的 CLI（AI 创建、设计、文档、模型补全、检测命令）也要一起结束
   killAllProcesses()
   // 停任务时写进对话的最后几条还可能在 400ms 合并窗口里：等它们落盘再退出，最多等 3 秒（盘卡住也要能退）
@@ -1147,6 +1165,7 @@ onFatalExit({
     // 正常退出走到一半出的错：stopAll 已经在跑，再调一次会把「被打断的对话」名单冲成空的
     if (exiting) return
     exiting = true
+    stopExternalNow()
     stopSchedules?.()
     server.close()
     await tasks.stopAll()

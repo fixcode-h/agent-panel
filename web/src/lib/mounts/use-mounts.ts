@@ -1,9 +1,8 @@
-import { useCallback, useRef } from 'react'
 import { mountsContract as K } from '@shared/api-contract/mounts'
 import { t } from '@shared/i18n'
 import type { MountBody, MountsState } from '@shared/mounts/schema'
 import { call } from '@/lib/api/call'
-import { useResource } from '@/lib/api/use-resource'
+import { useQueuedResource } from '@/lib/api/use-queued-resource'
 import { toast } from '@/lib/toast'
 import { pickDiff, pickLocally, recommendedFor } from './view'
 
@@ -16,43 +15,8 @@ const NO_PICKS = { set: {}, reset: false, seen: false }
  * 别处改了（插件开关、MCP 库、技能）跟着页面事件流上的通知重取，不轮询
  */
 export function useMounts() {
-  const latest = useRef<MountsState>(undefined)
-  const inflight = useRef(0)
-  const queue = useRef<Promise<unknown>>(Promise.resolve())
-  const res = useResource<MountsState>(
-    // 有改动还在路上时不取：取回来的可能还没算上那次改动，勾选会跳回去再跳过来。改动回来时带着整份新状态
-    () => (inflight.current && latest.current ? Promise.resolve(latest.current) : call(K.state)),
-    { changed: 'mounts' },
-  )
-  latest.current = res.data
-  const { set, reload } = res
-
-  /** 排队发：连着点几下时服务端按点的顺序收到；最后一个回来才换上它的整份状态，中间的不换 */
-  const send = useCallback(
-    (fn: () => Promise<MountsState>): Promise<boolean> => {
-      inflight.current++
-      const run = queue.current.then(fn)
-      queue.current = run.catch(() => undefined)
-      return run.then(
-        (s) => {
-          if (!--inflight.current) set(s)
-          return true
-        },
-        (e: Error) => {
-          toast.error(e.message)
-          if (!--inflight.current) void reload()
-          return false
-        },
-      )
-    },
-    [set, reload],
-  )
-
-  /** 先显示算好的样子（渲染前连点两下也接着上一次的结果算） */
-  const show = (next: MountsState) => {
-    latest.current = next
-    set(next)
-  }
+  const res = useQueuedResource<MountsState>(() => call(K.state), { changed: 'mounts' })
+  const { latest, send, show } = res
 
   const pick = (cli: string, changes: Record<string, boolean>) => {
     const cur = latest.current

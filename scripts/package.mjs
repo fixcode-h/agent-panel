@@ -22,6 +22,7 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { build } from 'esbuild'
 import { build as viteBuild } from 'vite'
+import { buildBridge } from './lib/bridge-build.mjs'
 import { dataVersion } from './lib/data-version.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
@@ -171,6 +172,8 @@ const serverBuild = await build({
     __APP_VERSION__: JSON.stringify(version),
     // 「挂载到 Agent」的清理脚本（ADR 0113）：面板把它放进挂载目录，面板文件夹被直接删掉的人靠它收拾
     __UNMOUNT_SCRIPT__: JSON.stringify(readFileSync(unmountScript, 'utf8')),
+    // 给面板外的 Agent 用的转接程序（ADR 0114）：面板把它放进挂载目录，各 Agent 的 MCP 配置拉起它
+    __MOUNT_BRIDGE__: JSON.stringify(await buildBridge()),
     // 浏览器扩展的文件打进 server.mjs：从旧版本在线更新过来时包里的 extension 目录可能没被复制
     // 自带的 Skill（skills/<分类>/<名字>/…）也写进来，装到各 CLI 时从这里取
     __BUNDLED_SKILLS__: JSON.stringify(

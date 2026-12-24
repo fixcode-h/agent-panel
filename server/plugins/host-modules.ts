@@ -28,8 +28,11 @@ import * as serverNet from '../net.ts'
 import * as serverOpen from '../open.ts'
 import * as serverP4Split from '../p4-split.ts'
 import * as serverPluginsMcp from './mcp.ts'
+import * as serverPluginsMcpEndpointElicit from './mcp-endpoint/elicit.ts'
 import * as serverPluginsMcpEndpointHttp from './mcp-endpoint/http.ts'
+import * as serverPluginsMcpEndpointJobBox from './mcp-endpoint/job-box.ts'
 import * as serverPluginsMcpEndpointRpc from './mcp-endpoint/rpc.ts'
+import * as serverPluginsMcpEndpointStdio from './mcp-endpoint/stdio.ts'
 import * as serverProjectDataIndex from '../project-data/index.ts'
 import * as serverProjectsAnalyze from '../projects-analyze.ts'
 import * as serverSettings from '../settings.ts'
@@ -115,8 +118,11 @@ export const SERVER_HOST_MODULES: Record<string, object> = {
   'server/open': serverOpen,
   'server/p4-split': serverP4Split,
   'server/plugins/mcp': serverPluginsMcp,
+  'server/plugins/mcp-endpoint/elicit': serverPluginsMcpEndpointElicit,
   'server/plugins/mcp-endpoint/http': serverPluginsMcpEndpointHttp,
+  'server/plugins/mcp-endpoint/job-box': serverPluginsMcpEndpointJobBox,
   'server/plugins/mcp-endpoint/rpc': serverPluginsMcpEndpointRpc,
+  'server/plugins/mcp-endpoint/stdio': serverPluginsMcpEndpointStdio,
   'server/project-data/index': serverProjectDataIndex,
   'server/projects-analyze': serverProjectsAnalyze,
   'server/settings': serverSettings,

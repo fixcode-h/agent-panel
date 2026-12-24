@@ -1,4 +1,5 @@
 import type { MountKind } from '@shared/mounts/items'
+import type { PermLevel } from '@shared/mounts/meta'
 import type { MountAgentRow, MountProblem, MountProblemCode, MountWriteView } from '@shared/mounts/schema'
 import { t } from '@shared/i18n'
 import { worstProblem, type CellBlocked } from '@/lib/mounts/view'
@@ -13,6 +14,13 @@ export const KIND: Record<MountKind, { label: () => string; tone: 'neutral' | 'a
   tool: { label: () => t('工具'), tone: 'accent' },
   mcp: { label: () => 'MCP', tone: 'accent' },
   hook: { label: () => t('钩子'), tone: 'warning' },
+}
+
+/** 「外面能做什么」的三档 */
+export const PERM_LEVEL: Record<PermLevel, () => string> = {
+  allow: () => t('直接做'),
+  ask: () => t('先问我'),
+  deny: () => t('不许'),
 }
 
 const BROKEN: Record<MountProblemCode, { tone: StatusTone; label: () => string }> = {
@@ -63,7 +71,7 @@ export function blockedText(code: CellBlocked, a: { agent?: string; needs?: stri
   const agent = a.agent ?? ''
   switch (code) {
     case 'later':
-      return t('还没接上：给外面用的工具入口在后面的版本里做，做好了这里就能勾')
+      return t('这一组还没对外开放，后面的版本放开了就能勾')
     case 'plugin-old':
       return t('插件没跑起来或版本太旧，开着并升级到最新版后就能勾')
     case 'needs-tools':

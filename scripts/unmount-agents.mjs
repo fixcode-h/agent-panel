@@ -62,6 +62,18 @@ import { chmod, readFile as readFile3, rename, rm as rm2, rmdir as rmdir2, stat,
 import { homedir as homedir2 } from 'node:os'
 import path4 from 'node:path'
 
+// shared/external/files.ts
+var MOUNT_FILES = {
+  bridge: 'bridge.mjs',
+  entry: 'entry.json',
+  projects: 'projects.json',
+  keys: 'keys',
+  tools: 'tools',
+  /** tools/<cli>/ 里没认出项目时的那一份；认出来的按项目根的 sha1 前 12 位命名 */
+  toolsBase: 'base.json',
+  files: 'files',
+}
+
 // shared/mounts/name.ts
 var MOUNT_NAME = 'agent-panel'
 
@@ -862,6 +874,11 @@ async function straysOf(target) {
   }
   return out
 }
+async function dropAccess(o, cli) {
+  const { keys, tools } = MOUNT_FILES
+  for (const f of [`${keys}/${cli}.json`, `${tools}/${cli}`])
+    await rm2(path4.join(o.data, 'mount', f), { recursive: true, force: true })
+}
 function mountsOf(raw) {
   if (!raw || typeof raw !== 'object') return void 0
   const v = raw
@@ -907,6 +924,7 @@ async function main() {
       continue
     }
     const todo = had ? [had] : []
+    let still = false
     for (let i = 0; i < 2; i++) {
       const m = i ? (ledger && !o.force ? void 0 : { writes: await straysOf(target), created: [] }) : todo[0]
       if (!m?.writes.length || (i && had && o.dry)) continue
@@ -916,11 +934,14 @@ async function main() {
       if (!left.some((w) => w.kind === 'json-key')) await undoEchoes(o, target, m)
       const dirs = m.created.filter((f) => f.endsWith('/')).sort((a, b) => b.length - a.length)
       if (!o.dry) for (const d of dirs) await rmdir2(d).catch(() => {})
+      still ||= left.some((w) => w.kind !== 'doc' && w.kind !== 'link')
       kept += left.length
       done += m.writes.length - left.length
       if (left.length && !i) next[target.id] = { ...had, writes: left, clients: {}, leaving: true }
     }
+    if (!o.dry && !still) await dropAccess(o, target.id)
   }
+  if (!o.dry && !kept && !o.only) await rm2(path4.join(o.data, 'mount', MOUNT_FILES.entry), { force: true })
   if (ledger && !o.dry && existsSync(file))
     await put(
       file,

@@ -310,6 +310,7 @@
       }
     ],
     "skillCall": "/{name}",
+    "outside": { "sessionEnv": "CLAUDE_CODE_SESSION_ID", "cwdEnv": "CLAUDE_PROJECT_DIR" },
     "offSettings": {
       "args": ["--settings", "{file}"],
       "with": "agent-panel-hooks.json",

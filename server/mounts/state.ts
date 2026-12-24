@@ -8,6 +8,7 @@ import type { AgentMount, MountLedger } from '../../shared/mounts/ledger.ts'
 import { checkedIds, type MountPicks } from '../../shared/mounts/picks.ts'
 import type { MountAgentRow, MountProblem, MountsState, MountStatus } from '../../shared/mounts/schema.ts'
 import { expandHome } from '../cli/extras.ts'
+import { panelToolsServer } from '../external/entry-server.ts'
 import { pageMcp } from '../secrets/mcp.ts'
 import { sharedDocState } from '../shared-doc/index.ts'
 import { mountRoot } from './dir/paths.ts'
@@ -19,6 +20,11 @@ import { inspectWrites, plannedWrites } from './pointers/index.ts'
 
 const MASK = '••••'
 const masked = (rec: Record<string, string>) => Object.fromEntries(Object.keys(rec).map((k) => [k, MASK]))
+
+function forPage(sv: McpServer): McpServer {
+  const [{ command, args, url }] = pageMcp({ servers: [{ ...sv, clis: [] }] }).servers
+  return { ...sv, command, args, url, env: masked(sv.env), headers: masked(sv.headers) }
+}
 
 /**
  * 预览「会写什么」用的 MCP 条目。不发凭据：还没发过的只写条目名；发过的、用户自己的把密钥换成点——
@@ -44,9 +50,10 @@ async function previewServers(plan: AgentPlan, m: AgentMount | undefined): Promi
       url: '',
       headers: {},
     }
-    const [{ command, args, url }] = pageMcp({ servers: [{ ...sv, clis: [] }] }).servers
-    out.push({ ...sv, command, args, url, env: masked(sv.env), headers: masked(sv.headers) })
+    out.push(forPage(sv))
   }
+  // 凭据在另一个文件里，条目本身没有要遮的，取它也不会新发凭据
+  if (plan.viaPanel) out.push(await panelToolsServer(plan.def))
   return out
 }
 

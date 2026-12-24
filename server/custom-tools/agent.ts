@@ -1,21 +1,33 @@
 /**
  * Agent 的 custom_tool（ADR 0082）在服务端的那一半：list / show / run / test / save。
- * - run / test：校验参数、展开命令 → 守卫（和 CLI 跑命令同一套）→ 工具设了 confirm（或草稿试跑）才弹授权卡（ctool:<范围>:<id>，带「本对话不再询问」）
+ * - run / test（怎么跑在 ./run-saved.ts，和面板外的 Agent 共用）：校验参数、展开命令 → 守卫（和 CLI 跑命令同一套）
+ *   → 工具设了 confirm（或草稿试跑）才弹授权卡（ctool:<范围>:<id>，带「本对话不再询问」）
  *   → P4 签出 → 跑。限时不超过两分钟的在工具里等结果，更长的交给后台命令、跑完推回（ADR 0067 第 5 节）。
  * - save：弹保存弹窗（purpose 'custom-tool'），等用户选存到项目还是全局、撞了已有的更新还是另存。
  * 交给 Agent 的文字是提示词，不翻译；对话里留给人看的记录用 t()
  */
-import { CustomTool, INLINE_MAX_SEC, isOff, type ToolEntry, type ToolScope } from '../../shared/custom-tools/schema.ts'
-import { draftProblems, needsConfirm, showValue } from '../../shared/custom-tools/expand.ts'
+import { CustomTool, type ToolEntry, type ToolScope } from '../../shared/custom-tools/schema.ts'
+import { draftProblems } from '../../shared/custom-tools/expand.ts'
 import { findDups } from '../../shared/custom-tools/dup.ts'
 import { directName, directTools } from '../../shared/custom-tools/direct.ts'
-import { hintText, listText, runText, showText } from '../../shared/custom-tools/text.ts'
+import { hintText, listText, showText } from '../../shared/custom-tools/text.ts'
 import type { CustomToolCall, CustomToolCallCtx, CustomToolsApi } from '../../shared/host/custom-tools.ts'
 import { t } from '../../shared/i18n.ts'
 import { panelRequest, type RequestCtx } from '../exec/panel-requests.ts'
 import { systemNote } from '../exec/recovery.ts'
-import { execute, prepare, type Prepared } from './run.ts'
-import { findTool, listTools, noteRun, saveTool } from './store.ts'
+import { prepare, type Prepared } from './run.ts'
+import {
+  confirmDetail,
+  failed,
+  findUsable,
+  runSaved,
+  runTool,
+  type CustomToolsWhere,
+  type RunHow,
+  type RunReply,
+  type RunScope,
+} from './run-saved.ts'
+import { listTools, saveTool } from './store.ts'
 import { programsHint } from '../../shared/custom-tools/programs.ts'
 import { listPrograms, removeProgram, setProgram } from './programs.ts'
 import { deniedSaid, grantGate } from '../grants/gate.ts'
@@ -25,15 +37,6 @@ export const toolRule = (scope: ToolScope, id: string) => `ctool:${scope}:${id}`
 
 /** 这个对话最近一次试跑（保存弹窗里显示）：按草稿 id 记 */
 const lastTests = new Map<string, { ok: boolean; text: string; dryRun: boolean }>() // 模块状态：运行时，对话结束后没用，丢了弹窗上只是少一行试跑结果
-
-export interface CustomToolsWhere {
-  projectId?: string
-  projectRoot?: string
-  workDir?: string
-  docRoot?: string
-}
-
-const fail = (text: string) => ({ text, error: true })
 
 /** 这一轮的 custom_tool：清单在开始时算好（提示词要用），调用时再现读（同事刚提交的新工具也认） */
 export async function customToolsFor(
@@ -62,26 +65,19 @@ async function dispatch(
   // 以前只跟着这一轮，CLI 等久了断开重试时页面上叠出两张一样的保存弹窗，用户要点两次（2026-11-26）
   if (c.signal) ctx = { ...ctx, signal: AbortSignal.any([ctx.signal, c.signal]) }
   if (req.action === 'list') return { text: listText((await listTools(where.projectId)).entries, req.query) }
-  if (req.action === 'show' || req.action === 'run') {
-    if (!req.id) return fail('要写 id：先用 action=list 看有哪些工具')
-    const e = await findTool(where.projectId, req.id)
-    if (!e?.tool) return fail(`没有 id 为 ${req.id} 的自建工具。用 action=list 看有哪些`)
-    // 这一轮开始后才停用的，清单里还有它：也拦下，说清是用户关的
-    if (isOff(e))
-      return fail(
-        `用户停用了自建工具 ${req.id}「${e.tool.name}」，没有执行。换别的办法做；非它不可就告诉用户到「MCP 工具」页重新启用。`,
-      )
-    if (req.action === 'show') return { text: showText(e) }
-    return runOne(ctx, where, own, e.tool, e.scope, req.args, c, false)
+  if (req.action === 'show') {
+    const found = await findUsable(where.projectId, req.id)
+    return 'error' in found ? failed(found.error) : { text: showText(found.entry) }
   }
+  const how: RunHow = { ...c, where, confirm: (tool, scope, p) => grant(ctx, own, tool, scope, p) }
+  if (req.action === 'run') return runSaved(req.id, req.args, how)
   if (req.action === 'test') {
     const d = parseDraft(req.draft)
-    if ('error' in d) return fail(d.error)
-    return runOne(ctx, where, own, d.tool, 'draft', req.args, c, !!req.dryRun)
+    return 'error' in d ? failed(d.error) : testDraft(ctx, d.tool, req.args, !!req.dryRun, how)
   }
   if (req.action === 'save') return save(ctx, where, own, req)
   if (req.action === 'locate') return locate(ctx, where, req)
-  return fail(`没有 action=${String(req.action)}：可用 list / show / run / test / save / locate`)
+  return failed(`没有 action=${String(req.action)}：可用 list / show / run / test / save / locate`)
 }
 
 function parseDraft(raw: Record<string, unknown> | undefined): { tool: CustomTool } | { error: string } {
@@ -96,57 +92,26 @@ function parseDraft(raw: Record<string, unknown> | undefined): { tool: CustomToo
   return problems.length ? { error: `草稿有问题：${problems.join('；')}` } : { tool: r.data }
 }
 
-/** 跑一次：守卫、授权、签出、执行（或交给后台） */
-async function runOne(
+/** 试跑草稿：dryRun 只展开命令；结果记下来，保存弹窗里显示 */
+async function testDraft(
   ctx: RequestCtx,
-  where: CustomToolsWhere,
-  own: Set<string>,
   tool: CustomTool,
-  scope: ToolScope | 'draft',
   args: Record<string, unknown> | undefined,
-  c: CustomToolCallCtx,
   dryRun: boolean,
-): Promise<{ text: string; error?: boolean }> {
-  const p = await prepare(tool, args, { ...where, scope })
-  if (p.error) return fail(`参数不对，没有执行：${p.error}`)
+  how: RunHow,
+): Promise<RunReply> {
+  const key = testKey(ctx, tool.id)
   if (dryRun) {
+    const p = await prepare(tool, args, { ...how.where, scope: 'draft' })
+    if (p.error) return failed(`参数不对，没有执行：${p.error}`)
     const text = `展开后会跑（${p.shell}，在 ${p.cwd}）：\n${p.line}`
-    lastTests.set(testKey(ctx, tool.id), { ok: true, text, dryRun: true })
+    lastTests.set(key, { ok: true, text, dryRun: true })
     return { text }
   }
-  const why = c.guard ? await c.guard(p.line) : ''
-  if (why) return fail(`面板的守卫拦下了这条命令，没有执行：${why}`)
-  if (needsConfirm(tool, scope === 'draft')) {
-    const ok = await grant(ctx, own, tool, scope, p)
-    if (!ok.allow) return fail(ok.info)
-  }
-  const long =
-    tool.run.background === 'always' || (tool.run.background === 'auto' && tool.run.timeoutSec > INLINE_MAX_SEC)
-  if (long && c.background) {
-    const r = await c.background({
-      command: p.line,
-      name: `${tool.name}（自建工具）`,
-      cwd: p.cwd,
-      timeoutMinutes: Math.max(1, Math.ceil(tool.run.timeoutSec / 60)),
-      // 跑完也记一笔：「最近一次运行」和插件订阅的「项目工具跑完」（Lua 编译后通知 GameTest）以前漏掉交给后台的这几次
-      onEnd:
-        scope === 'draft'
-          ? undefined
-          : (e) => noteRun(scope, tool.id, where.projectId, { at: new Date().toISOString(), ...e }),
-    })
-    return r.ok ? { text: `${tool.name} 跑得久，已交给后台命令：${r.info}` } : fail(r.info)
-  }
-  const { result } = await execute(tool, p, { projectRoot: where.workDir || where.projectRoot, signal: c.signal })
-  const text = runText(tool, result)
-  if (scope === 'draft') lastTests.set(testKey(ctx, tool.id), { ok: result.ok, text, dryRun: false })
-  else
-    noteRun(scope, tool.id, where.projectId, {
-      at: new Date().toISOString(),
-      ok: result.ok,
-      ms: result.ms,
-      summary: result.errors[0]?.msg ?? result.tail.at(-1) ?? '',
-    })
-  return result.ok ? { text } : fail(text)
+  return runTool(tool, 'draft', args, {
+    ...how,
+    onResult: (ok, text) => lastTests.set(key, { ok, text, dryRun: false }),
+  })
 }
 
 /** 保存弹窗里用户能直接改的几项文字（id、名字、说明、什么时候用 / 别用）；别的字段不认 */
@@ -164,14 +129,11 @@ async function grant(
   ctx: RequestCtx,
   own: Set<string>,
   tool: CustomTool,
-  scope: ToolScope | 'draft',
+  scope: RunScope,
   p: Prepared,
 ): Promise<{ allow: boolean; info: string }> {
   // 试跑草稿不记「本对话不再询问」：草稿每次可能都不一样
   const rule = scope === 'draft' ? '' : toolRule(scope, tool.id)
-  const params = Object.entries(p.values)
-    .map(([k, v]) => `${tool.params.find((x) => x.name === k)?.label || k}：${showValue(v)}`)
-    .join('，')
   // 工作流自带的、这个对话放行过的直接过并留一行，否则弹卡（server/grants/gate.ts）
   const r = await grantGate(
     ctx,
@@ -182,15 +144,7 @@ async function grant(
         scope === 'draft'
           ? t('试跑还没保存的工具「{name}」？', { name: tool.name })
           : t('运行自建工具「{name}」？', { name: tool.name }),
-      detail: [
-        t('实际会跑的命令：\n{line}', { line: p.line }),
-        params && t('参数：{params}', { params }),
-        t('在 {cwd} 里跑，限时 {sec} 秒', { cwd: p.cwd, sec: tool.run.timeoutSec }),
-        tool.writes.length ? t('会改（P4 项目先签出）：{files}', { files: tool.writes.join('、') }) : '',
-        tool.effect === 'external' ? t('这个工具会影响外部（提交、上传、发消息这类）。') : '',
-      ]
-        .filter(Boolean)
-        .join('\n'),
+      detail: confirmDetail(tool, p),
       step: '',
       agentId: '',
       line: p.line,
@@ -215,7 +169,7 @@ async function save(
   req: CustomToolCall,
 ): Promise<{ text: string; error?: boolean }> {
   const d = parseDraft(req.draft)
-  if ('error' in d) return fail(d.error)
+  if ('error' in d) return failed(d.error)
   const { entries } = await listTools(where.projectId)
   const dups = findDups(d.tool, entries)
   const test = lastTests.get(testKey(ctx, d.tool.id))
@@ -238,11 +192,11 @@ async function save(
     },
     own,
   )
-  if (!r) return fail('保存弹窗作废了（对话被停止，或这次调用断开了）：没有保存。')
+  if (!r) return failed('保存弹窗作废了（对话被停止，或这次调用断开了）：没有保存。')
   if (!r.allow)
     return r.answer?.trim()
-      ? fail(`用户要你再改一改：${r.answer.trim()}\n改好后再调一次 action=save。`)
-      : fail('用户取消了保存。不用再问，告诉用户草稿内容就行。')
+      ? failed(`用户要你再改一改：${r.answer.trim()}\n改好后再调一次 action=save。`)
+      : failed('用户取消了保存。不用再问，告诉用户草稿内容就行。')
   let pick: { scope?: ToolScope; replace?: boolean; confirm?: boolean; patch?: Record<string, unknown> } = {}
   try {
     pick = JSON.parse(r.answer ?? '{}')
@@ -286,7 +240,7 @@ async function save(
       text: `用户已保存：${saved.tool!.id}「${saved.tool!.name}」存成${scope === 'project' ? '项目工具（跟仓库走，大家共用）' : '全局工具（只在这台电脑）'}，v${saved.tool!.version}，文件 ${saved.file}。${use}用一两句告诉用户就行。${saved.untracked ? `另外把这句原样告诉用户：${saved.untracked}` : ''}`,
     }
   } catch (e) {
-    return fail(`保存失败：${(e as Error).message}`)
+    return failed(`保存失败：${(e as Error).message}`)
   }
 }
 
@@ -296,23 +250,23 @@ async function save(
  */
 async function locate(ctx: RequestCtx, where: CustomToolsWhere, req: CustomToolCall) {
   const name = (req.program ?? '').trim()
-  if (!name) return fail('要写 program（程序名，例如 luac）和 path（这台电脑上的完整路径）')
+  if (!name) return failed('要写 program（程序名，例如 luac）和 path（这台电脑上的完整路径）')
   const projectId = where.projectId ?? ''
   if (req.forget) {
     const r = await removeProgram(projectId, name)
-    return r.ok ? { text: r.info } : fail(r.info)
+    return r.ok ? { text: r.info } : failed(r.info)
   }
   if (!req.path) {
     const hit = (await listPrograms(projectId)).find((p) => p.name.toLowerCase() === name.toLowerCase())
     if (hit && !hit.missing) return { text: `${hit.name}：${hit.path}` }
-    return fail(
+    return failed(
       hit
         ? `${name} 登记的 ${hit.path} 已经不在了：找到新位置后用 action=locate program=${name} path=<完整路径> 重新登记`
         : `还没登记 ${name}：找到后用 action=locate program=${name} path=<完整路径> 登记`,
     )
   }
   const r = await setProgram(projectId, { name, path: req.path, note: req.note, by: ctx.task.title || 'Agent' })
-  if (!r.ok) return fail(r.info)
+  if (!r.ok) return failed(r.info)
   ctx.task.messages.push(
     systemNote(ctx.newId(), '', '', t('记下了程序位置：{name} → {path}', { name, path: req.path.trim() })),
   )

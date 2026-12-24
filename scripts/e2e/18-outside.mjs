@@ -23,6 +23,7 @@ import {
 import path from 'node:path'
 
 import { runShard } from './harness.mjs'
+import { mountedServer } from './outside-cli.mjs'
 
 /** 目录下所有文件的内容指纹（相对路径 → sha1） */
 function snapshot(dir) {
@@ -162,6 +163,17 @@ async function mountSteps({ call, calls, step, homeDir, dataDir, round, ledger }
   assert.ok(skills.includes('grilling') && !skills.includes('lua-code-style'), `挂载前勾回来的带上了：${skills}`)
   assert.ok(read('.codex/config.toml').startsWith(own['.codex/config.toml']))
   assert.match(read('.codex/config.toml'), /\[mcp_servers\.docs\][\s\S]*env_vars = \["AGENT_PANEL_RUN"\]/)
+  // 面板的工具（ADR 0114）：勾几组都只有一条，指着挂载目录里的转接程序；凭据单独放、只有自己能读，不进 Agent 的配置
+  const tools = Object.fromEntries(['claude', 'codex'].map((cli) => [cli, mountedServer(cli, { dataDir, homeDir })]))
+  for (const [cli, { args }] of Object.entries(tools)) assert.deepEqual(args, [`${mount}/bridge.mjs`, '--agent', cli])
+  assert.equal(read('.codex/config.toml').match(/^\[mcp_servers\.panel-tools\]$/gm).length, 1)
+  assert.match(read('.claude/settings.json'), /mcp__plugin_agent-panel_panel-tools/, '放行了，不用每次点允许')
+  const keys = ['claude', 'codex'].map((cli) => path.join(mount, `keys/${cli}.json`))
+  for (const f of keys) {
+    assert.equal(statSync(f).mode & 0o777, 0o600)
+    const { key } = JSON.parse(readFileSync(f, 'utf8'))
+    for (const [file, text] of Object.entries(mounted)) assert.ok(!text.includes(key), `${file} 里有凭据`)
+  }
   const doc = read('.codex/AGENTS.md')
   assert.ok(doc.startsWith(CODEX_MINE) && doc.includes(`${mount}/codex/AGENTS.md`) && !doc.includes('shared/AGENTS.md'))
   assert.match(doc, /`\$grilling`：/, 'Codex 的技能清单不带说明，指引里要有什么时候用哪个')
@@ -176,6 +188,7 @@ async function mountSteps({ call, calls, step, homeDir, dataDir, round, ledger }
       .findLast((c) => c.kind === kind && c.args.length)
       .args.join(' ')
   assert.match(argsOf('codex'), /skills\.config=\[.*agent-panel\/grilling\/SKILL\.md/, '挂进去的技能在面板里关掉')
+  assert.match(argsOf('codex'), /mcp_servers\.panel-tools\.enabled=false/, '面板的工具已经直接给了，不出第二套')
   assert.match(argsOf('claude'), /--settings /, '用启动设置关掉挂进去的插件')
   assert.deepEqual(agentTree(homeDir), mounted, '面板里跑一轮不动 Agent 的配置')
   // 改勾选只换挂载目录里的内容
@@ -184,9 +197,16 @@ async function mountSteps({ call, calls, step, homeDir, dataDir, round, ledger }
   assert.deepEqual(agentTree(homeDir), mounted, '改勾选不动 Agent 的配置')
   step('挂着时面板里照常跑、不重复带；改勾选只换挂载目录')
 
+  // Codex 自己会往配置后面加东西（界面设置）：卸下时我们的几张表撤掉，它写的留着
+  const TUI = '\n[tui]\nnotifications = false\n'
+  const toml = path.join(homeDir, '.codex/config.toml')
+  writeFileSync(toml, read('.codex/config.toml') + TUI)
   await call('POST', '/mounts/unmount-all')
+  assert.ok(read('.codex/config.toml').endsWith(TUI), read('.codex/config.toml'))
+  writeFileSync(toml, read('.codex/config.toml').slice(0, -TUI.length))
   assert.deepEqual(agentTree(homeDir), { ...before, '.codex/AGENTS.md': CODEX_MINE }, '全部卸下后逐字相同')
   assert.deepEqual([existsSync(path.join(mount, 'claude')), existsSync(path.join(mount, 'codex'))], [false, false])
+  for (const f of keys) assert.ok(!existsSync(f), `卸下后凭据要删掉：${f}`)
   // 没有新挂法的 Agent 照旧只写一段文字指路，卸下后不留文件
   await call('POST', '/mounts/mount', { cli: 'pi' })
   const pi = differs(before, agentTree(homeDir)).filter((f) => !f.endsWith('/'))

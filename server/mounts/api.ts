@@ -1,17 +1,39 @@
-/** 「挂载到 Agent」的路由（契约 shared/api-contract/mounts.ts，ADR 0108、0113）：改完都回整份新状态 */
-import { Hono, type Context } from 'hono'
+/**
+ * 「挂载到 Agent」的路由（契约 shared/api-contract/mounts.ts，ADR 0108、0113、0114）：挂载、勾选改完都回整份新状态；
+ * 「外面能做什么」和开机自动启动回自己那一份
+ */
+import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import { mountsContract as K } from '../../shared/api-contract/mounts.ts'
+import { t } from '../../shared/i18n.ts'
+import { autostartState, setAutostart } from '../autostart/index.ts'
+import { permRows, setLevel } from '../external/perms.ts'
+import { fromPanelPage } from '../http-guards.ts'
+import { resourceChanged } from '../page-events.ts'
 import { mountAgent, mountsState, setCategory, setPicks, unmountAgent, unmountAll } from './index.ts'
 
-const guard = (fn: (c: Context) => Promise<void>) => async (c: Context) => {
+/** 做完返回什么；出错回 400 和原因 */
+const reply = (fn: (c: Context) => Promise<object>) => async (c: Context) => {
   try {
-    await fn(c)
-    return c.json(await mountsState())
+    return c.json(await fn(c))
   } catch (e) {
     return c.json({ error: (e as Error).message }, 400)
   }
 }
+
+const guard = (fn: (c: Context) => Promise<void>) =>
+  reply(async (c) => {
+    await fn(c)
+    return mountsState()
+  })
+
+/** 只有用户在页面上点才能改的 */
+const fromPage: MiddlewareHandler = async (c, next) => {
+  if (!fromPanelPage(c)) return c.json({ error: t('这一项只能在面板的页面里改') }, 403)
+  return next()
+}
+
+const perms = async () => ({ rows: await permRows() })
 
 async function body<S extends z.ZodType>(c: Context, schema: S): Promise<z.output<S>> {
   const p = schema.safeParse(await c.req.json().catch(() => ({})))
@@ -56,5 +78,23 @@ export function mountsApi() {
     .post(
       '/unmount-all',
       guard(async () => unmountAll()),
+    )
+    .get('/perms', reply(perms))
+    .put(
+      '/perms',
+      fromPage,
+      reply(async (c) => {
+        const b = await body(c, K.setPerm.body)
+        await setLevel(b.id, b.level)
+        // 挂载页「挂什么」里写着每组有哪些工具，「不许」的那些不算：一起重取
+        resourceChanged('mounts')
+        return perms()
+      }),
+    )
+    .get('/autostart', reply(autostartState))
+    .put(
+      '/autostart',
+      fromPage,
+      reply(async (c) => setAutostart((await body(c, K.setAutostart.body)).on)),
     )
 }

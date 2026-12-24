@@ -8,16 +8,19 @@
 import { readFile } from 'node:fs/promises'
 import { getCli, type CliDefinition } from '../../shared/clis.ts'
 import { t } from '../../shared/i18n.ts'
+import { MOUNT_FILES } from '../../shared/external/files.ts'
 import { MOUNT_CATEGORIES } from '../../shared/mounts/categories.ts'
 import type { AgentMount } from '../../shared/mounts/ledger.ts'
-import { applyPicks, resetPicks, type AgentPicks } from '../../shared/mounts/picks.ts'
+import { applyPicks, checkedIds, resetPicks, type AgentPicks } from '../../shared/mounts/picks.ts'
 import type { MountsState } from '../../shared/mounts/schema.ts'
+import { bridgeScript } from '../external/bridge/source.ts'
+import { externalChanged } from '../external/entry-file.ts'
 import { log } from '../log.ts'
 import { resourceChanged } from '../page-events.ts'
 import { hasSharedDoc, writeSharedDoc } from '../shared-doc/index.ts'
 import { onReset } from '../store.ts'
 import { CHANGED, mountNow, refreshNow, unmountNow } from './apply.ts'
-import { unmountScriptPath } from './dir/paths.ts'
+import { mountRoot, unmountScriptPath } from './dir/paths.ts'
 import { unmountScript } from './dir/unmount-script.ts'
 import { putFile } from './dir/write-tree.ts'
 import { mountEntries, type MountEntry } from './items/index.ts'
@@ -42,6 +45,7 @@ async function change(fn: () => Promise<void>): Promise<void> {
   try {
     await enqueue(fn)
   } finally {
+    await noteChecked()
     resourceChanged('mounts')
   }
 }
@@ -58,15 +62,24 @@ async function rejectChanged(def: CliDefinition, m: AgentMount | undefined) {
   if (problems.some((p) => p.code === 'changed' || p.code === 'extra')) throw new Error(CHANGED())
 }
 
-/** 挂载目录里还放一份清理脚本：面板文件夹被直接删掉之前没卸下的，靠它收拾 */
-async function placeUnmountScript() {
-  try {
-    const want = Buffer.from(await unmountScript(), 'utf8')
-    const now = await readFile(unmountScriptPath()).catch(() => undefined)
-    if (!now?.equals(want)) await putFile(unmountScriptPath(), want)
-  } catch (e) {
-    log.warn('mounts', '清理脚本没能放进挂载目录', { error: (e as Error).message })
-  }
+/** 挂载目录里还放着的几个程序：文件 → 内容从哪取 */
+const scripts = (): [string, () => Promise<string>][] => [
+  // 清理脚本：面板文件夹被直接删掉之前没卸下的，靠它收拾
+  [unmountScriptPath(), unmountScript],
+  // 转接程序：两家配置里的 panel-tools 那一条启动的就是它
+  [`${mountRoot()}/${MOUNT_FILES.bridge}`, bridgeScript],
+]
+
+/** 内容一样就不动：转接程序可能正被开着的会话跑着。要在写指向之前放好 */
+async function placeScripts() {
+  for (const [file, text] of scripts())
+    try {
+      const want = Buffer.from(await text(), 'utf8')
+      const now = await readFile(file).catch(() => undefined)
+      if (!now?.equals(want)) await putFile(file, want)
+    } catch (e) {
+      log.warn('mounts', '挂载目录里的程序没能放好', { file, error: (e as Error).message })
+    }
 }
 
 interface PickChange {
@@ -100,9 +113,9 @@ export function mountAgent(cli: string, o: { force?: boolean; picks?: Record<str
     const all = await mountEntries()
     const old = picksOf(await loadPicks(), cli)
     const picks = def.mount ? await nextPicks(def, all, m, old, { set: o.picks, seen: true }) : old
+    await placeScripts()
     await mountNow(def, { all, picks, mount: m, force: o.force })
     if (def.mount) await savePicks(cli, picks)
-    await placeUnmountScript()
     log.info('mounts', `已挂载到 ${def.name}`, { via: def.mount ? 'native' : 'doc' })
   })
 }
@@ -136,8 +149,8 @@ export function unmountAll(): Promise<void> {
 }
 
 /** 改勾选。挂着的马上换挂载目录里的内容；换不成时勾选和目录都退回原样 */
-export function setPicks(cli: string, c: PickChange): Promise<void> {
-  return enqueue(async () => {
+export async function setPicks(cli: string, c: PickChange): Promise<void> {
+  const changed = await enqueue(async () => {
     const def = defOf(cli)
     const m = await mountOf(cli)
     const all = await mountEntries()
@@ -155,9 +168,12 @@ export function setPicks(cli: string, c: PickChange): Promise<void> {
       }
     }
     await savePicks(cli, picks)
-    // 只是看过了（去掉「新」）不用告诉别处：正开着的页面这一次还留着「新」标
-    if (touched) resourceChanged('mounts')
+    return touched
   })
+  // 只是看过了（去掉「新」）不用告诉别处：正开着的页面这一次还留着「新」标
+  if (!changed) return
+  await noteChecked()
+  resourceChanged('mounts')
 }
 
 /** 把条目挪到别的分类；null 恢复原来的 */
@@ -181,6 +197,7 @@ export function refreshMounts(): Promise<void> {
     } catch (e) {
       log.warn('mounts', `重新生成挂载目录失败：${(e as Error).message}`)
     }
+    await noteChecked()
     resourceChanged('mounts')
   })
   return waiting
@@ -200,6 +217,7 @@ async function refreshAll() {
     return def?.globalDoc && !old && !m.leaving ? [{ def, m }] : []
   })
   if (!live.length) return
+  await placeScripts()
   const all = await mountEntries()
   const picks = await loadPicks()
   for (const { def, m } of live)
@@ -208,8 +226,55 @@ async function refreshAll() {
     } catch (e) {
       log.warn('mounts', `更新挂载到 ${def.name} 的内容失败：${(e as Error).message}`)
     }
-  await placeUnmountScript()
 }
 
 /** 「挂载到 Agent」页的整份状态。排在队列里取：不会读到写了一半的样子 */
 export const mountsState = (): Promise<MountsState> => enqueue(buildState)
+
+type Checked = Map<string, ReadonlySet<string>>
+const NONE: ReadonlySet<string> = new Set() // 模块状态：常量，加载后不改
+let checked: Promise<Checked> | undefined // 模块状态：缓存，挂载、勾选、条目一变就重算，丢了重算
+
+/** 只算新挂法的；旧挂载、卸了一半的配置里没有能用的那一条 */
+async function readChecked(): Promise<Checked> {
+  const { agents } = await readLedger()
+  const live = Object.entries(agents).flatMap(([cli, m]) => {
+    const def = getCli(cli)
+    return def?.mount && m.via === 'native' && !m.leaving ? [{ def, m }] : []
+  })
+  const out: Checked = new Map()
+  if (!live.length) return out
+  const entries = await mountEntries()
+  const picks = await loadPicks()
+  for (const { def, m } of live) {
+    const all = holdMounted(entries, m)
+    const items = all.map((e) => e.item)
+    out.set(def.id, checkedIds(items, picksOf(picks, def.id), await agentFacts(def, all, m)))
+  }
+  return out
+}
+
+function recheck(): Promise<Checked> {
+  const next = readChecked()
+  checked = next
+  // 没算出来（文件正被占着）：不留着这次的错，下一次有人问再算
+  next.catch((e) => {
+    if (checked === next) checked = undefined
+    log.warn('mounts', '勾着哪些条目没算出来', { error: (e as Error).message })
+  })
+  return next
+}
+
+/** 挂载、勾选、条目变了之后调：重算勾着哪些，开着的转接程序跟着重新拉清单 */
+async function noteChecked() {
+  await recheck().catch(() => {})
+  externalChanged()
+}
+
+/**
+ * 这个 Agent 现在勾着的条目 id，没挂载时为空。外面的每次调用都要查（ADR 0114），所以不排队、读内存里留的那一份：
+ * 排队的话，正在写配置时要等 CLI 查版本，几秒起
+ */
+export async function checkedItems(cli: string): Promise<ReadonlySet<string>> {
+  return (await (checked ?? recheck())).get(cli) ?? NONE
+}

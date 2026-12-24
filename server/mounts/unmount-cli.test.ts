@@ -85,7 +85,14 @@ async function mountAll() {
     agents[cli] = { via: def.mount ? 'native' : 'doc', at: '', clients: {}, ...res }
   }
   await writeLedger({ version: 2, agents })
+  for (const f of ACCESS) {
+    mkdirSync(path.dirname(path.join(data, 'mount', f)), { recursive: true })
+    writeFileSync(path.join(data, 'mount', f), '{}')
+  }
 }
+/** 连面板用的：凭据、上次的工具清单、面板在哪个端口 */
+const ACCESS = ['keys/claude.json', 'keys/codex.json', 'tools/codex/base.json', 'entry.json']
+const access = () => ACCESS.filter((f) => existsSync(path.join(data, 'mount', f)))
 
 test('仓库里的脚本是最新的：改了 server/mounts/unmount-cli.ts、edit/ 或 CLI 定义要跑 npm run gen:unmount', async () => {
   assert.equal(readFileSync(SCRIPT, 'utf8'), await unmountScriptText())
@@ -99,11 +106,11 @@ test('照账本全部撤掉，逐字还原；放在挂载目录里直接跑也�
   const dry = run(['--dry-run'], script)
   assert.equal(dry.code, 0, dry.out)
   assert.match(dry.out, /会撤掉 8 处/)
-  assert.deepEqual(snap(), mounted)
+  assert.deepEqual([snap(), access()], [mounted, ACCESS])
   const r = run([], script)
   assert.equal(r.code, 0, r.out)
   assert.match(r.out, /撤掉了 8 处/)
-  assert.deepEqual(snap(), FILES)
+  assert.deepEqual([snap(), access()], [FILES, []], '凭据跟着作废')
   assert.ok(!existsSync(at('.pi')) && !existsSync(at('.agents')), '面板新建的目录也不留')
   assert.deepEqual(JSON.parse(readFileSync(path.join(data, 'config/agent-mounts.json'), 'utf8')).agents, {})
   assert.match(run([], script).out, /没有面板写的内容/)
@@ -127,14 +134,17 @@ test('面板的数据目录整个没了：按标记和固定名字找出来撤�
 test('用户改过的、读不通的不动，退出码说明还有剩的；--force 一起撤；--agent 只撤一个', async () => {
   await mountAll()
   writeFileSync(at('.codex/AGENTS.md'), get('.codex/AGENTS.md').replace('开始任何任务', '我改过：开始任何任务'))
+  const toml = get('.codex/config.toml')
+  writeFileSync(at('.codex/config.toml'), toml.replace('"x.mjs"', '"y.mjs"'))
   const one = run(['--data', data, '--agent', 'claude'])
   assert.equal(one.code, 0, one.out)
   assert.ok(!existsSync(at('.claude/CLAUDE.md')) && get('.codex/config.toml').includes('gptimage'))
   const r = run(['--data', data])
   assert.equal(r.code, 2, r.out)
-  assert.match(r.out, /还有 1 处没动/)
+  assert.match(r.out, /还有 2 处没动/)
   assert.match(get('.codex/AGENTS.md'), /我改过/)
-  assert.equal(get('.codex/config.toml'), FILES['.codex/config.toml'])
+  assert.deepEqual(access(), ['keys/codex.json', 'tools/codex/base.json', 'entry.json'], '配置里还留着的要用')
+  writeFileSync(at('.codex/config.toml'), toml)
   const f = run(['--data', data, '--force'])
   assert.equal(f.code, 0, f.out)
   assert.deepEqual(snap(), FILES)

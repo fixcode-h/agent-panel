@@ -6,7 +6,7 @@ export type MountKind = 'rules' | 'skill' | 'tool' | 'mcp' | 'hook'
 
 /**
  * 用不了的原因（灰掉，页面按它给一句话）：
- * later 工具要经面板的对外入口，还没接上；plugin-old 插件版本太旧或没跑起来，拿不到它的入口；
+ * later 插件已经能对外，但这一组工具还没放开；plugin-old 插件版本太旧或没跑起来，拿不到它的入口；
  * needs-tools 正文里要用面板的工具，离开面板没有；needs-group 要用的那组工具用不了
  */
 export type ItemBlocked = 'later' | 'plugin-old' | 'needs-tools' | 'needs-group'

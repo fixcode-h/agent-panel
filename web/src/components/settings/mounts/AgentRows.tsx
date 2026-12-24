@@ -14,6 +14,7 @@ import { Collapse } from '@/components/ui/collapse'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { StatusPill } from '@/components/ui/status-pill'
 import { Group } from '../parts'
+import { AutostartSwitch } from './AutostartSwitch'
 import { Conflicts, MountDialog, needsAsking, type MountAct } from './MountDialog'
 import { WRITE_KIND, problemText, statusLook } from './mount-text'
 
@@ -68,9 +69,12 @@ export function AgentRows({ mounts }: { mounts: Mounts }) {
             />
           ))}
         </ul>
-        <p className="bg-sel/40 px-4 py-2.5 text-footnote leading-relaxed text-subtle">
-          {t('约定和技能是文件，面板没开也能用；标着「要开面板」的工具，面板开着才有用。')}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 bg-sel/40 px-4 py-2.5 text-footnote leading-relaxed text-subtle">
+          <p className="min-w-0 flex-1 basis-64">
+            {t('约定和技能是文件，面板没开也能用；标着「要开面板」的工具，面板开着才有用。')}
+          </p>
+          <AutostartSwitch />
+        </div>
       </Card>
       {mounted.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2.5 pl-1 text-footnote">

@@ -23,8 +23,10 @@ using System.Windows.Forms;
 static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        // 开机启动项带着这个参数（server/autostart/windows.ts）：只在后台起来，不弹浏览器
+        bool startup = Array.IndexOf(args, "--startup") >= 0;
         string dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
         // 同一个目录只运行一个：再次双击时直接打开已经在运行的面板
         string id = ((uint)dir.ToLowerInvariant().GetHashCode()).ToString("x");
@@ -34,12 +36,13 @@ static class Program
         var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\AgentPanelTrayShow_" + id);
         if (!created)
         {
-            show.Set();
+            // 登录时已经有一份在跑（用户先点开了）：不是用户点的，不把面板切到前面来
+            if (!startup) show.Set();
             return;
         }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new Tray(dir, show));
+        Application.Run(new Tray(dir, show, startup));
         GC.KeepAlive(mutex);
     }
 }
@@ -66,10 +69,13 @@ class Tray : ApplicationContext
     bool ready;
     /** 服务异常退出、正在自动拉起：就绪之后告诉用户一声 */
     bool recovering;
+    /** 开机自动启动的：让服务别打开浏览器。只管第一次，之后重启服务照平常的来 */
+    bool quiet;
 
-    public Tray(string dir, EventWaitHandle show)
+    public Tray(string dir, EventWaitHandle show, bool quiet)
     {
         this.dir = dir;
+        this.quiet = quiet;
         ui = new Control();
         // 取一次句柄才会真正创建窗口句柄，之后才能用 BeginInvoke 回到界面线程
         IntPtr handle = ui.Handle;
@@ -231,6 +237,9 @@ class Tray : ApplicationContext
         psi.EnvironmentVariables["AGENT_PANEL_TRAY"] = "1";
         if (restarted) psi.EnvironmentVariables["AGENT_PANEL_RESTARTED"] = "1";
         else psi.EnvironmentVariables.Remove("AGENT_PANEL_RESTARTED");
+        if (quiet) psi.EnvironmentVariables["AGENT_PANEL_QUIET"] = "1";
+        else psi.EnvironmentVariables.Remove("AGENT_PANEL_QUIET");
+        quiet = false;
 
         var p = new Process();
         p.StartInfo = psi;

@@ -26,6 +26,10 @@ export interface AgentPlan {
   checked: Set<string>
   /** 勾着的条目 */
   entries: MountEntry[]
+  /** 勾了要经面板对外入口的：多写一条 panel-tools */
+  viaPanel: boolean
+  /** 勾着的自动保护 */
+  guards: string[]
   /** 技能名 → 整棵树 */
   skills: Map<string, Map<string, Buffer>>
   /** 它的 AGENTS.md */
@@ -77,6 +81,8 @@ export async function planAgent(
       facts,
       checked: new Set(),
       entries: [],
+      viaPanel: false,
+      guards: [],
       skills: new Map(),
       doc: await agentDoc({ cli: def.id, rules: true, catalog }),
       block: docBlock(def, doc),
@@ -101,6 +107,8 @@ export async function planAgent(
     facts,
     checked,
     entries,
+    viaPanel: entries.some((e) => e.viaPanel),
+    guards: entries.flatMap((e) => e.guard ?? []),
     skills,
     doc: await agentDoc({ cli: def.id, rules }),
     ...(rules && { block: docBlock(def, doc, index) }),

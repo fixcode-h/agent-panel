@@ -36,7 +36,7 @@ const { registerExternalMcp } = await import('../mcp-library/external.ts')
 const { saveSharedDoc, sharedDocPath, writeSharedDoc } = await import('../shared-doc/index.ts')
 const { panelSkillStore } = await import('../skills/config.ts')
 const { readLedger, writeLedger } = await import('./ledger.ts')
-const { mountAgent, mountsState, refreshMounts, setCategory, setPicks, unmountAgent, unmountAll } =
+const { checkedItems, mountAgent, mountsState, refreshMounts, setCategory, setPicks, unmountAgent, unmountAll } =
   await import('./index.ts')
 
 const mount = path.join(home, '.agent-panel/mount')
@@ -401,15 +401,61 @@ test('插件还没登记上、关了又打开：已经挂着的配置不动，�
   stop()
   plugin(false)
   await refreshMounts()
-  assert.ok(!existsSync(path.join(mount, 'claude/agent-panel/.mcp.json')))
+  assert.doesNotMatch(read(path.join(mount, 'claude/agent-panel/.mcp.json')), /demoimg/)
   assert.ok(!existsSync(path.join(mount, 'claude/agent-panel/skills/demo-img')))
-  assert.equal(read(codexToml), MINE.codexToml)
+  assert.doesNotMatch(read(codexToml), /demoimg/)
   plugin(true)
   stop = start()
   await refreshMounts()
   assert.deepEqual([...clients.keys()], keys)
-  assert.equal(read(codexToml), b)
+  // 写回来的那一条排到了 panel-tools 后面，内容和关之前一样
+  const lines = (text: string) => text.split('\n').sort().join('\n')
+  assert.equal(lines(read(codexToml)), lines(b))
   assert.deepEqual([await problems('claude'), await problems('codex')], [[], []])
+})
+
+test('经面板入口的几组合用一条 panel-tools：全取消、卸下时凭据跟着没；配置里那一条撤不掉时凭据留着', async (t) => {
+  setup(t)
+  const key = path.join(mount, 'keys/codex.json')
+  const table = () => read(codexToml).match(/\[mcp_servers\.panel-tools\]/g)?.length ?? 0
+  const ids = ['tool:panel.knowledge', 'tool:panel.custom', 'tool:panel.p4', 'tool:demo.ed']
+  const all = (on: boolean) => ({ set: Object.fromEntries(ids.map((id) => [id, on])) })
+  assert.equal((await checkedItems('codex')).size, 0, '没挂载')
+  await mountAgent('codex')
+  assert.deepEqual([table(), existsSync(key), existsSync(path.join(mount, 'bridge.mjs'))], [1, true, true])
+  assert.deepEqual([...(await checkedItems('codex'))].filter((id) => ids.includes(id)).sort(), [...ids].sort())
+
+  // 用户手改过那一条：不替他动配置，凭据也得留着，不然那一条一直报错
+  const ours = read(codexToml)
+  put(codexToml, ours.replace('--agent', '--agent2'))
+  await setPicks('codex', all(false))
+  assert.deepEqual([table(), existsSync(key)], [1, true])
+  assert.equal((await checkedItems('codex')).has(ids[0]), false, '勾选马上算数')
+  await unmountAll()
+  assert.deepEqual([table(), existsSync(key)], [1, true])
+  assert.equal((await checkedItems('codex')).size, 0)
+  put(codexToml, read(codexToml).replace('--agent2', '--agent'))
+  await unmountAgent('codex')
+  assert.deepEqual([table(), existsSync(key)], [0, false])
+
+  await setPicks('codex', all(true))
+  await mountAgent('codex')
+  await setPicks('codex', all(false))
+  assert.deepEqual([table(), existsSync(key)], [0, false])
+})
+
+test('用户自己有一条叫 panel-tools 的：不盖掉他的，经面板入口的几组都不挂', async (t) => {
+  setup(t)
+  const mine = `${MINE.codexToml}\n[mcp_servers.panel-tools]\ncommand = "mine"\n`
+  put(codexToml, mine)
+  await mountAgent('codex')
+  const r = await row('codex')
+  assert.deepEqual([r.blocked['tool:panel.knowledge'], r.blocked['tool:demo.ed']], ['taken', 'taken'])
+  assert.match(read(codexToml), /command = "mine"/)
+  assert.ok(!existsSync(path.join(mount, 'keys/codex.json')))
+  await unmountAgent('codex')
+  assert.equal(read(codexToml), mine)
+  put(codexToml, MINE.codexToml)
 })
 
 test('没有新挂法的 Agent 只写一段指引；约定里带技能目录，不列关掉的', async (t) => {

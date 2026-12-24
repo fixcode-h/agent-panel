@@ -7,6 +7,7 @@ import { skillOfItem } from '../../shared/mounts/items.ts'
 import type { AgentMount } from '../../shared/mounts/ledger.ts'
 import { EMPTY_PICKS, MountPicks, type AgentFacts, type AgentPicks } from '../../shared/mounts/picks.ts'
 import type { AgentBlocked, MountConflict } from '../../shared/mounts/schema.ts'
+import { PANEL_TOOLS } from '../external/entry-server.ts'
 import { oldExternalNames } from '../mcp-library/external.ts'
 import { dataPath } from '../store.ts'
 import { toolConfig } from '../tools/config-file.ts'
@@ -48,8 +49,13 @@ export async function agentFacts(def: CliDefinition, all: MountEntry[], m?: Agen
   const names = new Map(all.flatMap((e) => (serverNameOf(e) ? [[serverNameOf(e)!, e.item.id] as const] : [])))
   // 面板以前「一键接入」写的那条不算：挂载时会把它换掉
   const ours = new Set(await oldExternalNames(def.id))
-  for (const name of await takenServers(def, [...names.keys()], m))
-    if (!ours.has(name)) out.blocked[names.get(name)!] = 'taken'
+  // 经面板入口的几组合用一条 panel-tools：用户自己有同名的，写上去就盖掉了他的，这几组全都不挂
+  const panel = all.filter((e) => e.viaPanel).map((e) => e.item.id)
+  for (const name of await takenServers(def, [...names.keys(), ...(panel.length ? [PANEL_TOOLS] : [])], m)) {
+    if (ours.has(name)) continue
+    if (names.has(name)) out.blocked[names.get(name)!] = 'taken'
+    if (name === PANEL_TOOLS) for (const id of panel) out.blocked[id] = 'taken'
+  }
   const skills = new Map(all.flatMap((e) => (e.item.kind === 'skill' ? [[skillOfItem(e.item.id)!, e.item.id]] : [])))
   out.conflicts = await installConflicts(def.id, [...skills.keys()])
   // 改过的那份留着、这一个不挂：两份同名的一起在，两家都会列出两条

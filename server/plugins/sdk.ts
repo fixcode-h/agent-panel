@@ -2,6 +2,7 @@ import type { z } from 'zod'
 import type { HookInput, HookOutput } from '../../shared/hooks/defs.ts'
 import type { PluginConfig } from '../../shared/plugins/types.ts'
 import type { ExternalFindSource } from '../../shared/capability-router/find/types.ts'
+import type { NearRoot } from '../../shared/external/near.ts'
 
 export type {
   ExternalFindSource,
@@ -11,6 +12,7 @@ export type {
   FindOutcome,
   FindRequest,
 } from '../../shared/capability-router/find/types.ts'
+export type { NearRoot } from '../../shared/external/near.ts'
 
 /**
  * 插件服务端 SDK（ADR 0059）：插件包里 server 入口的约定。只有类型，插件仓库（fixcode-h/agent-plugins）里有一份副本，
@@ -81,6 +83,39 @@ export interface ToolGuide {
   group?: string
 }
 
+/** 工具离不开什么。面板外给得了 project、confirm；写了别的（page 面板页面、words 用户原话、turn 面板的某一轮）就不对外列 */
+export type ExternalNeed = 'project' | 'confirm' | 'page' | 'words' | 'turn'
+
+/**
+ * 对面板外的 Agent（用户在终端里直接开的 Claude Code、Codex）开放（插件接口 25，ADR 0114）。不写 = 不对外。
+ * 写了也要用户在挂载页勾了它那一组、权限表没设成「不许」才列得出来
+ */
+export interface ExternalDecl {
+  /** 不写等于 []：和项目无关，任何目录都列 */
+  needs?: readonly ExternalNeed[]
+  /**
+   * 归「外面能做什么」的哪一行：插件清单 mount.perms 的 id，不带插件前缀。
+   * 函数按这次的参数算；返回几个时取最严的那一档，只问一次。抛错、返回空数组、返回清单里没有的行，都按「先问」。
+   * 写成字符串、又被设成「不许」时，这个工具整个不列
+   */
+  perm: string | ((args: Record<string, unknown>) => string | readonly string[])
+  /** 弹窗里「要做什么」那一句，200 字以内；不写时用工具标题加参数摘要 */
+  ask?: (args: Record<string, unknown>) => string
+  /** 对外的说明；不写用工具原来的。原来的提到面板对话、子对话、授权卡时必须另写 */
+  description?: string
+  guide?: ToolGuide
+  /** 同一个项目里写了同一个键的工具一次只跑一个，后来的排队（例如两个 GameTest） */
+  exclusive?: string
+}
+
+/** 这次调用、这一轮从哪来（插件接口 25）。没有这个字段就是面板里的对话 */
+export interface ExternalOrigin {
+  kind: 'external'
+  /** 面板的 CLI id 和显示名 */
+  cli: string
+  cliName: string
+}
+
 /** 插件工具请用户确认的内容（插件接口 2）：对话里出一张「允许 / 拒绝」卡片 */
 export interface PluginConfirm {
   title: string
@@ -96,6 +131,13 @@ export interface PluginConfirm {
   ruleLabel?: string
   /** 要改的内容（unified diff 文本，插件接口 17）：卡片上按行上色显示，用户不用只凭标题决定 */
   diff?: string
+  /** 这次确认属于「外面能做什么」的哪一行（清单 mount.perms 的 id，插件接口 25）。面板里的对话忽略它 */
+  perm?: string
+  /**
+   * 那一行设成「直接做」也要问（例如插件自己的权限页要求确认的）。这次调用开头已经为这一行问过的不再问；
+   * 连开头问过都不算、必须单独问的，不写 perm
+   */
+  must?: boolean
 }
 
 /** 确认的结果：always 表示用户选了「这个对话里一直允许」（或之前选过、这次按记下的规则直接允许） */
@@ -114,13 +156,18 @@ export interface PluginUserWord {
 }
 
 export interface McpCallContext {
-  /** 这一轮对话的 id */
+  /**
+   * 这一轮对话的 id。面板外的调用（有 origin）是 `ext-<cli>-<会话号>`，同一个会话一直不变，能当文件名，
+   * 但查不到对应的对话
+   */
   taskId: string
   /** 这次调用的 JSON-RPC id，插件按它区分并发的调用 */
   callId: string
   /**
    * 请用户确认（插件接口 2）：对话里出「允许 / 拒绝」卡片，等用户点了才返回；停止对话、这一轮结束时按拒绝返回。
-   * 不在对话里的调用（没有对话可出卡片）没有这个函数，插件按拒绝处理
+   * 不在对话里的调用（没有对话可出卡片）没有这个函数，插件按拒绝处理。
+   * 面板外的调用（有 origin）问的是那个 Agent 自己的窗口，可能要等到它下一次来取结果才弹得出来：
+   * 不要一边占着别人要用的锁（签出、换地图）一边等它
    */
   confirm?: (req: PluginConfirm) => Promise<PluginConfirmResult>
   /**
@@ -151,6 +198,12 @@ export interface McpCallContext {
    * 现在调它只会得到 { ok: false, info: 请先升级插件 }，留着是让还没升级的插件拿到这句话，而不是报「不是函数」
    */
   askParent?: (req: ParentAsk) => Promise<{ ok: boolean; info: string }>
+  /** 面板外的 Agent 调的才有（插件接口 25）。这时没有 background、userWords */
+  origin?: ExternalOrigin
+  /** 产出的文件放哪，已经建好（插件接口 25）：面板对话里是对话的附件目录，外面是给这个会话的目录。旧面板没有 */
+  outDir?: () => string
+  /** 工具自己盯着作业等的时候最多等多少毫秒（插件接口 25）；没有就照工具自己的默认 */
+  waitMs?: number
 }
 
 /** @deprecated 见 McpCallContext.askParent */
@@ -211,6 +264,13 @@ export interface McpTool {
    * 用法说明（hint）里别叫 Agent 直接调收起来的工具：按 run.parentMode 判断该怎么说
    */
   deferFor?: readonly string[]
+  /** 对面板外的 Agent 开放（插件接口 25） */
+  external?: ExternalDecl
+  /**
+   * MCP 的只读标记（插件接口 25）：只读的工具 Claude Code 会同时跑几个，标错会撞车。不写时：写了 effect（edit / verify）的
+   * 标成会改东西，没写的不标（客户端按会改东西处理）——不能把「没写 effect」当只读，现有插件里很多会改东西的工具没写
+   */
+  readOnly?: boolean
 }
 
 /** 一轮对话的信息：插件据此决定给不给工具、给哪些 */
@@ -256,6 +316,15 @@ export interface PluginRun {
    * 插件不要在这时起外部进程、弹提示或改数据
    */
   dryRun?: boolean
+  /**
+   * 面板外的 Agent 来问的才有（插件接口 25）。这时没有 kind、parentMode、pluginTask、params，conversation 是 false、
+   * skills 是空的：拿它们当「能不能用」的，都要先看这里
+   */
+  origin?: ExternalOrigin
+  /** 外面调用时带的 project 参数原文：名字、id 或路径（插件接口 25） */
+  project?: string
+  /** 按目录挑项目，和面板认项目同一套规则（插件接口 25）：插件有自己的项目表时用它，不要自己再写一份 */
+  pickRoot?: <T extends { id: string; name: string; root: string }>(list: readonly T[]) => NearRoot<T>
 }
 
 export interface PluginRunTools {
@@ -292,6 +361,11 @@ export interface PluginRunTools {
  */
 export interface PluginRunSkip {
   skip: string
+  /**
+   * 面板外照样把工具列出来，调用时把 skip 当错误回（插件接口 25）：「先到 UE 页接入」这种要让 Agent 看见的。
+   * 列的时候用 catalog() 里的定义，所以 external 声明在 catalog() 里也要带上
+   */
+  list?: boolean
 }
 
 /** 不开对话也能列出的能力目录（插件接口 8）：设置 →「MCP」用；工具只要定义，不会被调用 */
@@ -555,6 +629,8 @@ export interface PluginAction {
   /** 参数（用面板开放的 zod 写）：面板按它校验，并生成给模型看的参数说明 */
   input: z.ZodType
   run(args: any, ctx: PluginActionCtx): Promise<unknown>
+  /** 对面板外的 Agent 开放（插件接口 25）：对外的工具名把点换成下划线（table.list → table_list），level 是 read 的标只读 */
+  external?: ExternalDecl
 }
 
 export interface PluginActionCtx {

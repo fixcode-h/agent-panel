@@ -70,11 +70,15 @@ const register = (clients: Map<string, ExternalMcpClient>) =>
     },
   })
 
-test('插件的工具组：自带主机的登记上了才能挂，条目带同一个凭据；要经面板的先灰着', async () => {
+test('插件的工具组：自带主机的登记上了才能挂，条目带同一个凭据；要经面板的没跑起来也不灰', async () => {
   assert.equal(await byId('tool:fake.img'), undefined, '插件没开不列')
   withPlugin()
-  const entry = (await byId('tool:fake.edit'))!.item
-  assert.deepEqual([entry.blocked, entry.needsPanel, entry.tools], ['later', true, ['a_read', 'a_write']])
+  const entry = (await byId('tool:fake.edit'))!
+  // 不单独写一条，合用 panel-tools；跑起来以后按它声明的算（server/external/catalog.test.ts）
+  assert.deepEqual(
+    [entry.item.blocked, entry.item.needsPanel, entry.viaPanel, entry.server],
+    [undefined, true, true, undefined],
+  )
   assert.equal((await byId('tool:fake.img'))!.item.blocked, 'plugin-old')
 
   const clients = new Map<string, ExternalMcpClient>()

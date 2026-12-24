@@ -12,6 +12,8 @@ import type { AgentMount } from '../../shared/mounts/ledger.ts'
 import type { AgentPicks } from '../../shared/mounts/picks.ts'
 import type { MountProblemCode } from '../../shared/mounts/schema.ts'
 import { retryBusy } from '../disk/busy-retry.ts'
+import { panelToolsServer } from '../external/entry-server.ts'
+import { dropKey, ensureKey } from '../external/keys.ts'
 import { log } from '../log.ts'
 import { takeOldExternal } from '../mcp-library/external.ts'
 import { clearSame } from './conflicts.ts'
@@ -62,6 +64,7 @@ async function resolveServers(plan: AgentPlan, m: AgentMount | undefined): Promi
       out.clients[e.item.id] = got.client
       if (got.client !== had) out.issued.push({ entry: e, client: got.client })
     }
+    if (plan.viaPanel) out.servers.push(await panelToolsServer(plan.def))
     return out
   } catch (e) {
     await takeBack(out.issued)
@@ -85,6 +88,18 @@ async function dropClients(all: MountEntry[], old: Record<string, string>, now: 
   }
   return kept
 }
+
+/** 要用接入凭据的：经面板入口的工具、自动保护 */
+const needsKey = (plan: AgentPlan) => plan.viaPanel || plan.guards.length > 0
+
+/** 接入凭据在指向写上去之前备好；用不着的等指向撤掉了再删（见调用处） */
+const readyKey = async (plan: AgentPlan) => {
+  if (needsKey(plan)) await ensureKey(plan.def, plan.guards)
+}
+
+/** 删不掉（文件被占着）不影响已经写好的配置：没有指向再用它，下次重新生成时再删 */
+const dropAgentKey = (cli: string) =>
+  dropKey(cli).catch((e) => log.warn('mounts', '接入凭据没能删掉，下次再清', { cli, error: (e as Error).message }))
 
 /** 生成它在挂载目录里的那一份；keepMcp：条目这一刻取不到，插件带的 .mcp.json 照旧 */
 async function writeAgentDir(plan: AgentPlan, servers: McpServer[], keepMcp = false) {
@@ -148,6 +163,7 @@ export async function mountNow(def: CliDefinition, a: MountInput): Promise<void>
   const fresh = !existsSync(plan.dir)
   try {
     await writeAgentDir(plan, got.servers)
+    await readyKey(plan)
     const res = await writePointers(plan, got.servers, a.mount, !!a.force)
     await saveMount(def.id, {
       via: plan.native ? 'native' : 'doc',
@@ -158,8 +174,11 @@ export async function mountNow(def: CliDefinition, a: MountInput): Promise<void>
   } catch (e) {
     await takeBack(got.issued)
     if (fresh) await dropAgentDir(def.id)
+    // 本来就没挂着：没有指向在用它
+    if (!a.mount) await dropAgentKey(def.id)
     throw e
   }
+  if (!needsKey(plan)) await dropAgentKey(def.id)
   await clearInstalled(plan)
 }
 
@@ -180,6 +199,7 @@ export async function refreshNow(def: CliDefinition, a: MountInput & { mount: Ag
     changed = tree.written.length + tree.removed.length > 0
     if (!plan.native) return changed
     const hands = got.pending || (await inspectWrites(def, old)).some((p) => HANDS_OFF.includes(p.code))
+    await readyKey(plan)
     const next: AgentMount = hands
       ? // 配置没动，里面用着的凭据都不能作废；新发的记下来，下次接着用
         { ...old, clients: { ...old.clients, ...got.clients } }
@@ -192,6 +212,8 @@ export async function refreshNow(def: CliDefinition, a: MountInput & { mount: Ag
       await saveMount(def.id, next)
       changed = true
     }
+    // 没动配置的不能删：里面那一条还在，删了凭据它就一直报错
+    if (!hands && !needsKey(plan)) await dropAgentKey(def.id)
   } catch (e) {
     await takeBack(got.issued)
     throw e
@@ -204,6 +226,8 @@ export async function refreshNow(def: CliDefinition, a: MountInput & { mount: Ag
 export async function unmountNow(cli: string, m: AgentMount, a: { all: MountEntry[]; force?: boolean }) {
   const { left } = await undoWrites(cli, m, !!a.force)
   const clients = await dropClients(a.all, m.clients, {})
+  // 留着的只有说明文字和链接时，没有哪一处还会来连面板
+  if (!left.some((w) => w.kind !== 'doc' && w.kind !== 'link')) await dropAgentKey(cli)
   await saveMount(cli, left.length ? { ...m, writes: left, clients: {}, leaving: true } : undefined)
   if (Object.keys(clients).length)
     log.info('mounts', '插件没开着，发给这个 Agent 的凭据没能作废', { cli, items: Object.keys(clients) })

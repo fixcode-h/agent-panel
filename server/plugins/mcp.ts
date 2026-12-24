@@ -1,11 +1,11 @@
 import { Hono } from 'hono'
 import { randomUUID } from 'node:crypto'
 import type { McpCallContext, McpResult, McpTool, PluginConfirm, PluginConfirmResult } from './sdk.ts'
-import { PLUGIN_FAULT_LEAD } from '../../shared/tool-failures.ts'
 import { retiredAskParent } from '../../shared/plugins/outdated.ts'
 import { log } from '../log.ts'
 import { notePluginEffect } from './effects.ts'
-import { clipPluginResult, saveToHandoff } from './mcp-clip.ts'
+import { runPluginTool, type RunToolOutput } from './call/run-tool.ts'
+import { saveToHandoff } from './mcp-clip.ts'
 import { withPluginLimit } from './limit.ts'
 import { mcpDispatch, mcpText } from './mcp-endpoint/rpc.ts'
 import { streamWithKeepalive } from './mcp-endpoint/keepalive.ts'
@@ -130,62 +130,51 @@ function settle(s: Session, tool: McpTool, r: Pick<McpResult, 'isError' | 'chang
   if (files.length) s.hooks.changed?.(files)
 }
 
-/**
- * 调插件工具：带上取消信号；声明了 timeoutSec 的到时间按出错返回并取消。
- * 被取消（这一轮结束、CLI 取消）时插件可能还没返回，这里不等它：按出错交回，反正 CLI 那边已经不收了
- */
-async function callTool(s: Session, tool: McpTool, args: Record<string, unknown>, callId: string) {
-  const ctl = new AbortController()
-  s.running.set(callId, ctl)
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    const stopped = new Promise<never>((_, reject) => {
-      const fail = () => reject(ctl.signal.reason instanceof Error ? ctl.signal.reason : new Error('调用被取消'))
-      if (ctl.signal.aborted) fail()
-      else ctl.signal.addEventListener('abort', fail, { once: true })
-      if (tool.timeoutSec && tool.timeoutSec > 0)
-        timer = setTimeout(
-          () => ctl.abort(new Error(`工具 ${tool.name} 超过 ${tool.timeoutSec} 秒没有完成，已取消`)),
-          tool.timeoutSec * 1000,
-        )
-    })
-    return await Promise.race([
-      tool.call(args, {
-        taskId: s.taskId,
-        callId,
-        // 插件定的授权键加上插件 id：不同插件起了同名的键也不会互相放行
-        confirm:
-          s.confirm &&
-          ((req) =>
-            s.confirm!(
-              { ...req, rule: req.rule?.trim() ? `${s.pluginId}:${req.rule.trim()}` : undefined },
-              ctl.signal,
-            )),
-        signal: ctl.signal,
-        ...(s.hooks?.progress && {
-          progress: (text: string) => {
-            // 取消之后的进度不再写：那一行已经结束了
-            if (!ctl.signal.aborted) s.hooks?.progress?.(s.server, tool.name, String(text))
-          },
-        }),
-        ...(s.hooks?.background && { background: s.hooks.background }),
-        ...(s.hooks?.userWords && { userWords: s.hooks.userWords }),
-        askParent: async () => ({ ok: false, info: retiredAskParent(s.pluginId) }),
-      }),
-      stopped,
-    ])
-  } finally {
-    clearTimeout(timer)
-    s.running.delete(callId)
+/** 这一轮交给插件工具的上下文；signal 已经接上工具自己的时限（./call/run-tool.ts） */
+function contextOf(s: Session, tool: McpTool, callId: string, signal: AbortSignal): McpCallContext {
+  return {
+    taskId: s.taskId,
+    callId,
+    // 插件定的授权键加上插件 id：不同插件起了同名的键也不会互相放行
+    confirm:
+      s.confirm &&
+      ((req) =>
+        s.confirm!({ ...req, rule: req.rule?.trim() ? `${s.pluginId}:${req.rule.trim()}` : undefined }, signal)),
+    signal,
+    ...(s.hooks?.progress && {
+      progress: (text: string) => {
+        // 取消之后的进度不再写：那一行已经结束了
+        if (!signal.aborted) s.hooks?.progress?.(s.server, tool.name, String(text))
+      },
+    }),
+    ...(s.hooks?.background && { background: s.hooks.background }),
+    ...(s.hooks?.userWords && { userWords: s.hooks.userWords }),
+    askParent: async () => ({ ok: false, info: retiredAskParent(s.pluginId) }),
   }
 }
 
-/**
- * 插件代码自己出的错（读了不存在的字段、fetch 没接住），不是插件写明原因抛的 Error：带上固定开头，Agent 不会当成自己参数写错，
- * 连着几次时面板也认得出是插件的问题（shared/tool-failures.ts 的 panelFault）。SyntaxError 不算：多半是用户的 JSON 写坏了
- */
-const brokenCode = (e: unknown) =>
-  !(e instanceof Error) || e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError
+/** 调插件工具，登记成正在跑的：这一轮结束、CLI 取消时停得到它 */
+async function callTool(
+  s: Session,
+  tool: McpTool,
+  args: Record<string, unknown>,
+  callId: string,
+): Promise<RunToolOutput> {
+  const ctl = new AbortController()
+  s.running.set(callId, ctl)
+  try {
+    return await runPluginTool({
+      pluginId: s.pluginId,
+      tool,
+      args,
+      signal: ctl.signal,
+      ctx: (signal) => contextOf(s, tool, callId, signal),
+      saveFull: saveToHandoff(s.taskId),
+    })
+  } finally {
+    s.running.delete(callId)
+  }
+}
 
 /** 一条 JSON-RPC 请求；通知（没有 id）返回 undefined。协议分发和面板外的入口共用（mcp-endpoint/rpc.ts），这里只管这一轮的会话 */
 function handle(s: Session, msg: any) {
@@ -203,23 +192,19 @@ function handle(s: Session, msg: any) {
     // CLI 取消某次调用（MCP 的 notifications/cancelled，用户在 CLI 里打断时会发）：那次调用的 signal 触发
     cancel: (id, reason) => s.running.get(id)?.abort(new Error(reason)),
     call: async (tool, args, callId) => {
-      const name = tool.name
       try {
         // 改文件类工具先过工具前守卫（只读身份、Bug 先诊断、独立分支越界、凭据……），和 CLI 自己的改文件工具同一套
         if (tool.effect === 'edit' && s.hooks?.guardEdit) {
-          const deny = await s.hooks.guardEdit(`${s.server} · ${name}`, safeTargets(tool, args), args)
+          const deny = await s.hooks.guardEdit(`${s.server} · ${tool.name}`, safeTargets(tool, args), args)
           if (deny) return mcpText(deny, true)
         }
-        const r = await callTool(s, tool, args, callId)
-        settle(s, tool, r)
-        const { changed: _c, verified: _v, ...res } = r
-        // 结果太长的存文件、只回头尾和路径（mcp-clip.ts）：插件结果进了会话就一直占着上下文
-        return await clipPluginResult(res, `plugin-${s.server}-${name}-${Date.now()}`, saveToHandoff(s.taskId))
+        const { result, changed, verified } = await callTool(s, tool, args, callId)
+        // 验证类工具出错按没通过记
+        settle(s, tool, { isError: result.isError, changed, verified })
+        return result
       } catch (e) {
-        // 插件工具出错原样交给 Agent（不悄悄重试），日志里也记一笔方便排查；验证类工具出错按没通过记
-        log.warn('plugin', `插件工具出错：${s.pluginId}/${name}`, { error: (e as Error).message })
-        settle(s, tool, { isError: true })
-        return mcpText(`${brokenCode(e) ? PLUGIN_FAULT_LEAD : ''}${(e as Error)?.message ?? String(e)}`, true)
+        log.warn('plugin', `插件工具没调成：${s.pluginId}/${tool.name}`, { error: (e as Error).message })
+        return mcpText((e as Error).message, true)
       }
     },
   }).then((out) => {

@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs'
 import { chmod, readFile, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { MOUNT_FILES } from '../../shared/external/files.ts'
 import type { AgentMount, MountWrite } from '../../shared/mounts/ledger.ts'
 import type { MountPointer } from '../../shared/mounts/pointer-schema.ts'
 import { MOUNT_NAME } from '../../shared/mounts/name.ts'
@@ -188,6 +189,13 @@ async function straysOf(target: UnmountTarget): Promise<MountWrite[]> {
   return out
 }
 
+/** 连面板用的凭据、上次的工具清单：指向撤干净了才删，配置里还留着那一条时删了它会一直报错 */
+async function dropAccess(o: Options, cli: string) {
+  const { keys, tools } = MOUNT_FILES
+  for (const f of [`${keys}/${cli}.json`, `${tools}/${cli}`])
+    await rm(path.join(o.data, 'mount', f), { recursive: true, force: true })
+}
+
 /** 旧账本（CLI → 一条，只记那一段）和新的都认；没有、读不懂返回空 */
 function mountsOf(raw: unknown): Record<string, Mount> | undefined {
   if (!raw || typeof raw !== 'object') return undefined
@@ -235,6 +243,7 @@ async function main() {
       continue
     }
     const todo: Mount[] = had ? [had] : []
+    let still = false
     // 照账撤完再找一遍：账本没了、或者用户要求撤干净
     for (let i = 0; i < 2; i++) {
       const m = i ? (ledger && !o.force ? undefined : { writes: await straysOf(target), created: [] }) : todo[0]
@@ -248,11 +257,16 @@ async function main() {
       const dirs = m.created.filter((f) => f.endsWith('/')).sort((a, b) => b.length - a.length)
       // 只删面板新建、已经空了的目录；还有东西时删不掉，正好留着
       if (!o.dry) for (const d of dirs) await rmdir(d).catch(() => {})
+      // 留着的只有说明文字时，没有哪一处还会来连面板
+      still ||= left.some((w) => w.kind !== 'doc' && w.kind !== 'link')
       kept += left.length
       done += m.writes.length - left.length
       if (left.length && !i) next[target.id] = { ...had, writes: left, clients: {}, leaving: true }
     }
+    if (!o.dry && !still) await dropAccess(o, target.id)
   }
+  // 面板在哪个端口：面板是被强行关掉的时候会留着
+  if (!o.dry && !kept && !o.only) await rm(path.join(o.data, 'mount', MOUNT_FILES.entry), { force: true })
   // 账跟着改，面板还在的话打开看到的就是卸下以后的样子
   if (ledger && !o.dry && existsSync(file))
     await put(file, `${JSON.stringify({ version: 2, agents: next }, null, 2)}\n`, 0o600)

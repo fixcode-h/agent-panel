@@ -20,6 +20,13 @@ export interface MountEntry {
     cliName: string
     client?: string
   }) => Promise<{ server: McpServer; client?: string } | undefined>
+  /**
+   * 经面板的对外入口给出去的工具组（ADR 0114）：不各写一条，勾了任意一组就补一条 panel-tools，
+   * 里面能列哪些由入口按勾选算
+   */
+  viaPanel?: true
+  /** 自动保护：保护的 id，写进接入凭据，面板没开时钩子程序靠它知道勾了哪些 */
+  guard?: string
   /** 取消勾选、卸下时把发过的凭据作废 */
   release?: (client: string) => Promise<void>
 }

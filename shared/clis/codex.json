@@ -235,6 +235,7 @@
     ],
     "skillIndex": true,
     "skillCall": "${name}",
+    "outside": { "sessionMeta": ["x-codex-turn-metadata", "session_id"] },
     "offSkills": { "args": ["-c", "skills.config=[{items}]"], "item": "{path=\"{path}\",enabled=false}" }
   },
   "builtinCaps": ["image"],

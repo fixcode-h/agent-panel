@@ -5,19 +5,12 @@
 import { t } from '../../../shared/i18n.ts'
 import type { RdpReport } from '../../../shared/tools/frp/schema.ts'
 import { capture } from '../../exec/process.ts'
+import { parseRegValue, runReg } from '../../exec/registry.ts'
 import { tcpPing } from './conn-test.ts'
 
 const TS = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server'
 const RDP_TCP = `${TS}\\WinStations\\RDP-Tcp`
 const NT = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'
-
-/** reg query 的一个值：REG_DWORD 转成数字，REG_SZ 原样 */
-export function parseRegValue(out: string, name: string): string | number | undefined {
-  const m = out.match(new RegExp(`^\\s*${name}\\s+REG_(\\w+)\\s+(.*)$`, 'mi'))
-  if (!m) return undefined
-  const v = m[2].trim()
-  return m[1].toUpperCase() === 'DWORD' ? Number.parseInt(v, 16) : v
-}
 
 /** net accounts 的「锁定阈值」：数字 = 开着；Never / 从不 = 没开；读不出返回 undefined */
 export function parseLockout(out: string): number | undefined {
@@ -28,7 +21,7 @@ export function parseLockout(out: string): number | undefined {
 }
 
 async function reg(key: string, name: string) {
-  const r = await capture('reg', ['query', key, '/v', name], process.cwd(), process.env, 5000)
+  const r = await runReg(['query', key, '/v', name])
   return r.code === 0 ? parseRegValue(r.stdout, name) : undefined
 }
 

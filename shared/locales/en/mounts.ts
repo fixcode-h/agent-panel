@@ -97,7 +97,7 @@ export const EN_MOUNTS: Record<string, string> = {
   已恢复推荐: 'Recommended set restored',
   现在就是推荐的那一套: 'This is already the recommended set',
   '插件「{name}」': 'Plugin "{name}"',
-  还没接上: 'Not connected yet',
+  还没开放: 'Not available yet',
   '{n} 个新的': '{n} new',
   要开面板: 'Panel must be open',
   打开这个技能: 'Open this skill',
@@ -107,8 +107,8 @@ export const EN_MOUNTS: Record<string, string> = {
   '{name}：跟着勾上了 {items}': '{name}: also ticked {items}',
   '{name}：离不开它的也取消了：{items}': '{name}: also unticked what depends on it: {items}',
   这一组现在都用不了: 'Nothing in this group can be used right now',
-  '还没接上：给外面用的工具入口在后面的版本里做，做好了这里就能勾':
-    'Not connected yet: the entry point for using these tools outside comes in a later version, and then you can tick this',
+  '这一组还没对外开放，后面的版本放开了就能勾':
+    'This group is not available outside the panel yet. You can tick it once a later version opens it up',
   '插件没跑起来或版本太旧，开着并升级到最新版后就能勾':
     'The plugin is not running or is too old. Turn it on and update it to tick this',
   '正文里要用面板的工具，离开面板用不了': "It uses the panel's tools, so it doesn't work outside the panel",

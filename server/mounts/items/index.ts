@@ -8,6 +8,7 @@ import { loadPicks } from '../picks.ts'
 import { bundledSkillSource } from './builtin-skills.ts'
 import { myMcpSource } from './my-mcp.ts'
 import { mySkillSource } from './my-skills.ts'
+import { panelToolSource } from './panel-tools.ts'
 import { pluginToolSource } from './plugin-tools.ts'
 import { rulesSource } from './rules.ts'
 import type { MountEntry, MountSource } from './source.ts'
@@ -18,7 +19,14 @@ export type { MountEntry, MountSource } from './source.ts'
  * 同名时前面的盖过后面的：用户自己的技能排在自带的前面。
  * 写成函数：来源那几个模块会绕回来引用挂载，加载到一半就取值会拿到还没初始化的
  */
-const sources = (): MountSource[] => [rulesSource, mySkillSource, bundledSkillSource, pluginToolSource, myMcpSource]
+const sources = (): MountSource[] => [
+  rulesSource,
+  mySkillSource,
+  bundledSkillSource,
+  panelToolSource,
+  pluginToolSource,
+  myMcpSource,
+]
 
 const KIND_ORDER: MountKind[] = ['rules', 'skill', 'tool', 'mcp', 'hook']
 const CATEGORY_ORDER = new Map(MOUNT_CATEGORIES.map((c, i) => [c.id, i])) // 模块状态：常量，加载后不改
@@ -44,7 +52,7 @@ export async function mountEntries(): Promise<MountEntry[]> {
   return all.sort((a, b) => rank(a) - rank(b))
 }
 
-/** 写进 Agent 配置的 MCP 条目名；不带服务的（技能、约定、还接不上的工具）为空 */
+/** 它自己写进 Agent 配置的 MCP 条目名；不带服务的（技能、约定）和经面板入口的（合用一条 panel-tools）为空 */
 export function serverNameOf(e: MountEntry): string | undefined {
   if (!e.server) return undefined
   return e.serverName ?? e.item.id.slice(e.item.id.search(/[^:.]+$/))

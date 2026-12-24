@@ -1,6 +1,7 @@
 /** 「挂载到 Agent」的界面计算：点一下以后先怎么显示、哪几格勾不了。联动规则本身的测试在 shared/mounts。运行：npm run test:unit */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { PermRow } from '@shared/external/perms'
 import type { MountItem } from '@shared/mounts/items'
 import { categoryState } from '@shared/mounts/picks'
 import type { MountAgentRow, MountsState } from '@shared/mounts/schema'
@@ -9,6 +10,7 @@ import {
   canRewrite,
   factsFor,
   groupsOf,
+  permGroups,
   pickDiff,
   pickLocally,
   recommendedFor,
@@ -119,4 +121,31 @@ test('同一个文件的几处合到一起，顺序不变', () => {
       ['a.md', ['2']],
     ],
   )
+})
+
+test('外面能做什么：只列挂着的 Agent 勾了的那几组用得到的，按属于谁分段', () => {
+  const perm = (id: string, from: string, ...on: string[]): PermRow => ({
+    id,
+    label: id,
+    desc: '',
+    from,
+    level: 'allow',
+    default: 'allow',
+    items: on,
+  })
+  const rows = [
+    perm('p.read', '面板', 'tool:p.a', 'tool:p.b'),
+    perm('p.write', '面板', 'tool:p.c'),
+    perm('u.x', 'UE', 'tool:u.e'),
+  ]
+  const shown = (...agents: MountAgentRow[]) => permGroups(rows, agents).map((g) => [g.from, g.rows.map((r) => r.id)])
+  const checked = ['tool:p.b', 'tool:u.e']
+  assert.deepEqual(shown(row({ checked })), [
+    ['面板', ['p.read']],
+    ['UE', ['u.x']],
+  ])
+  // 坏了一处的还挂着；没挂、旧挂法和只能写文字的没有工具
+  assert.equal(shown(row({ checked, status: 'broken' })).length, 2)
+  assert.deepEqual(shown(row({ checked, status: 'unmounted' }), row({ checked, status: 'legacy' })), [])
+  assert.deepEqual(shown(row({ checked, native: false })), [])
 })

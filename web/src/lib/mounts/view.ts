@@ -2,6 +2,7 @@
  * 「挂载到 Agent」的界面计算（不碰接口，单测直接测）：每一格能不能勾、一组是全勾还是勾了一部分、点一下以后先怎么显示。
  * 联动规则只有 shared/mounts/picks.ts 那一份，这里只把服务端给的「现在勾着哪些」换成它要的样子
  */
+import type { PermRow } from '@shared/external/perms'
 import { MOUNT_CATEGORIES, knownCategory, type MountCategory } from '@shared/mounts/categories'
 import type { ItemBlocked, MountItem } from '@shared/mounts/items'
 import { EMPTY_PICKS, applyPicks, checkedIds, type AgentFacts, type AgentPicks } from '@shared/mounts/picks'
@@ -110,3 +111,19 @@ export const touchedProblems = (row: Pick<MountAgentRow, 'problems'>) =>
 /** 重写一遍有没有用：只有「约定被别的文件顶替」一种问题时，再写一遍还是读不到 */
 export const canRewrite = (row: Pick<MountAgentRow, 'status' | 'problems'>) =>
   row.status === 'broken' && row.problems.some((p) => p.code !== 'overridden')
+
+/**
+ * 「外面能做什么」只列用得上的：至少有一个挂着的 Agent 勾了用得到它的工具组。按属于谁分段，顺序照服务端给的。
+ * 旧挂法只写了一段文字、没有工具，不算
+ */
+export function permGroups(
+  rows: readonly PermRow[],
+  agents: readonly Pick<MountAgentRow, 'native' | 'status' | 'checked'>[],
+): { from: string; rows: PermRow[] }[] {
+  const on = new Set(
+    agents.flatMap((a) => (a.native && (a.status === 'mounted' || a.status === 'broken') ? a.checked : [])),
+  )
+  const out = new Map<string, PermRow[]>()
+  for (const r of rows) if (r.items.some((id) => on.has(id))) out.set(r.from, [...(out.get(r.from) ?? []), r])
+  return [...out].map(([from, list]) => ({ from, rows: list }))
+}
