@@ -58,6 +58,7 @@
 - **技能下线以后**（2026-12-24，五个自带技能并进别的技能）：接替关系只有一张表 `shared/skill-guide.ts` 的 `RETIRED_SKILL_MAP`，空串是没有接替。
   - 角色、工作流里点的旧名拼提示词时换（`resolveSkills`），角色的内容不改；用户在话里点旧名走 `namedSkills`，打「/旧名」由 `server/slash.ts` 展开接替的那个并说明换了。用户自己有同名技能时以他那份为准。
   - 用户按旧名存的设置由迁移 0025 换一次：每个对话都带、还开着的推送条件加到接替者上；关掉旧技能的自动推不带过去（接替的正文多得多，跟着关等于把别的规矩也停了）；不列进索引的换成接替的。
+  - 插件带的技能并掉时写另一张表 `RETIRED_PLUGIN_SKILL_MAP`（同一个文件）：插件和面板各自更新，装着的还是旧版插件（清单里还有旧技能的说明）时不换。用户按旧名存的设置写进新的迁移（第一批是 0027，UE 的 `ue-gametest-verify` 并进 `ue-gametest-authoring`）。
   - 装到 Agent 的副本由 `server/skills/retired-installs.ts` 在启动后的技能同步里换：没改过的换成接替的、旧的进回收站（接替的早就装在那里时不替用户更新，那份不是最新版就在提示里写明要自己更新）；用户改过的留在原处、不再记账；结果走升级提示（`OutsideCleanupNotice`）告诉用户。
   - 以前「部署」放进 `~/.agents/skills` 的旧副本按 `RETIRED_BUNDLED` 的指纹认，列进「整理 Agent 目录」。
 - **回收站**：`server/skills/trash.ts`，`trash/<种类>/<日期>/<名字>`，保留 30 天。

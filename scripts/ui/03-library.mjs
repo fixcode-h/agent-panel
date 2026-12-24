@@ -1237,20 +1237,20 @@ await runRealShard(
     await check(p, '整理Agent目录-整理完')
     await p.goto(base + '#/mcp')
     await check(p, 'MCP工具', ['github', 'filesystem', '按项目生效'])
-    // Agent 自己配置里的（ADR 0104 三期）：只读，没有开关和编辑，点「移到面板」后变成面板里的、能改
+    // Agent 自己配置里的（ADR 0104 三期）：只读，没有开关和编辑，点「收进面板」复制一份进来、能改，它自己那份留着（ADR 0113）
     {
       const row = p.locator('li', { hasText: 'sentry' })
       if (!(await row.getByText('Agent 自己的配置').count())) errors.push('MCP工具：Agent 自己配置里的没有标出来')
       if (await row.getByRole('switch').count()) errors.push('MCP工具：Agent 自己配置里的不该有开关')
-      await row.getByRole('button', { name: '移到面板' }).click()
+      await row.getByRole('button', { name: '收进面板' }).click()
       await p
-        .getByText(/已把「sentry」移到面板/)
+        .getByText(/「sentry」收进面板了/)
         .first()
         .waitFor({ timeout: 5000 })
-        .catch(() => errors.push('MCP-移到面板：没有提示'))
-      if (!(await row.getByRole('switch').count())) errors.push('MCP-移到面板：移过来后没有各 Agent 的开关')
-      if (await row.getByText('Agent 自己的配置').count()) errors.push('MCP-移到面板：移过来后还标着 Agent 自己的配置')
-      await check(p, 'MCP-移到面板')
+        .catch(() => errors.push('MCP-收进面板：没有提示'))
+      if (!(await row.getByRole('switch').count())) errors.push('MCP-收进面板：收进来后没有各 Agent 的开关')
+      if (await row.getByText('Agent 自己的配置').count()) errors.push('MCP-收进面板：收进来后还标着 Agent 自己的配置')
+      await check(p, 'MCP-收进面板')
     }
     // github 那一行指着本机的假 MCP 服务，测试连接真的连得上
     await p.locator('li', { hasText: 'github' }).getByLabel('编辑').first().click()

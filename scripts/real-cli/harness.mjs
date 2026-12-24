@@ -230,5 +230,5 @@ export async function realPanel(api, cli, { reply } = {}) {
     }
     return { say, settled, watch, starts, task }
   }
-  return { requests, setCli, agent, setRole, project, talk }
+  return { port: mock.port, requests, setCli, agent, setRole, project, talk }
 }

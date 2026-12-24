@@ -1,6 +1,6 @@
 /**
- * 面板目录里给面板外 Agent 读的 AGENTS.md（ADR 0108）：通用约定 + 技能索引。
- * 技能不复制：索引写每个技能现在所在的真实路径，Agent 用得上时自己去读 SKILL.md
+ * 面板目录里给面板外 Agent 读的 AGENTS.md（ADR 0108、0113）：通用约定，用户自己的全局说明，
+ * 技能没挂成原生技能的 Agent 再加一份技能目录（写每个技能现在所在的真实路径，用得上时自己去读 SKILL.md）
  */
 export interface SharedSkill {
   name: string
@@ -16,9 +16,11 @@ export const SHARED_DOC_HEAD = `# Agent 面板的通用约定
 这份文件由 Agent 面板生成，给不经面板启动的 Agent 用，不要手改（在面板「设置 → 挂载到 Agent」里改）。
 如果你的系统提示词里写着你在 Agent 面板里运行，跳过这份文件：面板已经把这些内容带给你了。`
 
-export function composeSharedDoc(body: string, skills: SharedSkill[]): string {
+/** own 是用户自己写的全局说明（设置「说明与技能」，选了带给这个 Agent 的才有） */
+export function composeSharedDoc(body: string, skills: SharedSkill[], own = ''): string {
   const parts = [SHARED_DOC_HEAD]
   if (body.trim()) parts.push(body.trim())
+  if (own.trim()) parts.push(`# 用户自己写的说明\n\n和上面的约定不一致时以这里为准。\n\n${own.trim()}`)
   if (skills.length)
     parts.push(
       [

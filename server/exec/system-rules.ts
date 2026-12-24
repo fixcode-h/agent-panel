@@ -11,7 +11,6 @@ import type { Agent, Project, Settings, Task } from '../../shared/schema.ts'
 import type { CliDefinition } from '../../shared/clis.ts'
 import type { AgentCall } from '../../shared/engine/host.ts'
 import { composeRole } from '../../shared/agents/role.ts'
-import { IN_PANEL_NOTE } from '../../shared/mounts/block.ts'
 import { promptLangRules, promptUserNameRules } from '../../shared/prompt-lang.ts'
 import {
   joinSystem,
@@ -27,7 +26,7 @@ import { searchSpecPrompt } from '../../shared/search-spec/index.ts'
 import { namedSkills, withSkillDir } from '../../shared/skill-guide.ts'
 import { namedSkillsNote } from '../../shared/skills/activation.ts'
 import { globalDocFor } from '../deploy.ts'
-import { isMounted } from '../mounts/index.ts'
+import { mountNote } from '../mounts/panel-off.ts'
 import type { RunSkills } from '../skills/run-skills.ts'
 import type { CliEvent } from './parsers.ts'
 import { forgetPromptSent } from './retry-policy.ts'
@@ -68,8 +67,8 @@ export async function ruleSections(o: RuleSource): Promise<SystemSection[]> {
   return [
     // 设置 →「部署」的全局说明：默认不写进 CLI 的目录，每次启动随系统提示词带上（放最前，各角色共用的前缀能命中缓存）
     section('doc', await globalDocFor(o.def.id)),
-    // 用户把面板挂到了这个 Agent 上（ADR 0108）：它的全局说明里有一段指到面板目录的指引，那是给面板外用的，这里叫它跳过
-    section('panel', (await isMounted(o.def.id)) ? IN_PANEL_NOTE : ''),
+    // 用户把面板挂到了这个 Agent 上（ADR 0108、0113）：给面板外用的那一份启动时关掉，关不掉的在这里叫它跳过
+    section('panel', await mountNote(o.def)),
     // 指纹按不带技能目录的角色设定算：目录名随要带的技能变，角色没变就不该整段重发
     section('role', withSkillDir(role, skills.dir), role),
     section('skills', skills.note, skills.noteOf),

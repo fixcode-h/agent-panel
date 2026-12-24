@@ -168,9 +168,11 @@ export interface McpEntry extends McpServer {
   activation?: 'global' | 'project'
   /** 不能在启动时带、退回写进它自己配置的 CLI（CLI 定义里没写 mcpStore.inject） */
   fallback?: string[]
-  /** 面板库里的条目同名、但面板没清掉的 CLI 配置（和条目不一样，可能是用户自己在 CLI 里加的）：在哪些 CLI 里 */
+  /** 这些 CLI 自己的配置里还有一份同名、内容不一样的（用户自己在 CLI 里加的）：面板里用面板这份，外面用它那份 */
   ownIn?: string[]
-  /** 不在面板库里，只在这些 CLI 自己的配置里（ADR 0104 三期）：面板只读，可以「移到面板」 */
+  /** 这些 CLI 自己的配置里有一份一模一样的（「收进面板」时留着的，ADR 0113）：在面板外也用得到，面板不动它 */
+  alsoIn?: string[]
+  /** 不在面板库里，只在这些 CLI 自己的配置里（ADR 0104 三期）：面板只读，可以收进面板 */
   own?: boolean
 }
 

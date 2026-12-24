@@ -84,12 +84,8 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
     'Installed from places like a plugin\'s "Install to Claude Code" button. These count as yours: the panel starts tracking them in place, and you can update or uninstall them from the skill details.',
   // 设置 → 部署
   // 设置 → 说明与技能、API 方式（ADR 0104：不往 Agent 目录写）
-  '内置角色都已经带上通用约束，这里只写你自己另外的约定：面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。技能不在这里部署：面板的技能放在面板自己的目录里，启动 Agent 时交给它，要在面板外用就到「Skills → 自带 Skill」里把单个技能安装到 Agent。':
-    "The built-in roles already carry the common rules, so write only your own extra conventions here. They go into the system prompt every time the panel starts one of the agents below, apply to all projects and are not written to the agent's own folder. Skills are not deployed here: the panel keeps them in its own folder and hands them to agents at start. To use one outside the panel, install it to an agent from Skills → Bundled skills.",
   '已修改，保存后生效': 'Changed. Save to apply',
   '已替换为 AI 给出的内容，保存后生效': 'Replaced with the AI version. Save to apply',
-  '只在面板启动 Agent 时带上，在终端里直接运行 Agent 读不到。以前部署进 Agent 目录、没改过的那份，保存时会清掉，当初备份的 .bak 换回去。':
-    "Only passed when the panel starts an agent; an agent you run in a terminal does not see it. A copy deployed to an agent's folder earlier and left unchanged is removed when you save, and the .bak made back then is restored.",
   不带: 'Not passed',
   '密钥只在面板启动 {cli} 时用环境变量带过去，{cli} 自己的配置文件里不留密钥，以前写进去的会清掉。在终端里直接运行 {cli} 时用它自己的登录。':
     "The key is passed in an environment variable only when the panel starts {cli}. {cli}'s own config file keeps no key, and one written there earlier is removed. {cli} run in a terminal uses its own sign-in.",
@@ -108,8 +104,6 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   '在面板里登录、切换账号时换它的登录凭据':
     'Its sign-in credentials are swapped when you sign in or switch accounts in the panel',
   'MCP 工具库': 'MCP tool library',
-  '不新写：只删面板旧版本写进去的条目，和你点「移到面板」的那一条':
-    'Nothing new is written: only entries written by older panel versions, and the one you move with "Move to panel", are removed',
   '你在「MCP」里把工具开给这个 Agent 时写进它的配置':
     'Written to its config when you enable a tool for this agent under MCP',
   它自己的设置: 'Its own settings',
@@ -189,36 +183,19 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
     'Pick one on the left or create a new one. It is stored in the panel and every agent the panel starts can use it.',
   '已创建「{name}」，存在面板里': 'Created "{name}" in the panel',
   面板里已经有同名的了: 'The panel already has one with this name',
-  '存在面板里，面板启动的 Agent 每轮都带上；不放进 Agent 自己的目录，你在终端里用 CLI 时读不到它。':
-    "Stored in the panel and included on every turn for agents the panel starts. It is not placed in any agent's own directory, so a CLI you run in a terminal will not see it.",
   '这一份在 {cli} 自己的目录里，面板不改它；先「移到面板」或「复制到面板」':
     'This copy is in {cli}\'s own directory and the panel does not change it. Use "Move to panel" or "Copy to panel" first',
   这一份已经在面板里了: 'This copy is already in the panel',
   '面板只看不改；你点「移到面板」时把那一份挪进回收站':
     'Read-only in the panel. When you click "Move to panel", that copy goes to the trash',
-  '已把「{name}」移到面板，启动 Agent 时带上': 'Moved "{name}" to the panel. It is passed when an agent starts',
-  '在这个 Agent 自己的配置文件里，你在终端里用它时也会加载。面板只看不改':
-    "In this agent's own config file, so it also loads when you run the agent in a terminal. Read-only in the panel",
   'Agent 自己的配置': "Agent's own config",
-  '存进面板的库，以后启动 Agent 时带上；能这样带的 Agent 配置里的那一份会删掉':
-    "Stores it in the panel's library and passes it when an agent starts. The copy in the config of agents that support this is removed",
-  '在面板里装的存在面板里，启动 Agent 时带过去，不写进 Agent 自己的配置。':
-    "Tools added in the panel are stored in the panel and passed when an agent starts. They are not written to the agent's own config. ",
   '{names} 没有这样带的办法，交给它的会写进它自己的配置。':
     '{names} cannot take them this way, so tools given to it are written to its own config. ',
   '各 Agent 自己的配置文件：': "Each agent's own config file: ",
-  '会从面板的 MCP 库里删掉它，从下一轮对话起不再带上；写进了 Agent 自己配置的那几份也一起移除。':
-    "Removes it from the panel's MCP library, so it is no longer passed from the next turn. Copies written to agents' own configs are removed too.",
-  '{names} 没有启动时带的办法，写进了它自己的配置：所有项目都会加载，你在终端里用它时也会。':
-    '{names} cannot take it at launch, so it was written to its own config: every project loads it, and so does a terminal session.',
-  '面板里所有项目的对话都带上，不写进 Agent 自己的配置。':
-    "Passed to conversations in all projects in the panel. Not written to the agent's own config.",
   '只在项目设置「能力」里打开了它的项目里，每轮对话交给 Agent。':
     'Passed to agents on every turn only in projects that turned it on under Capabilities.',
   '{names} 没有启动时带的办法，对它仍写进它自己的配置。':
     ' {names} cannot take it at launch, so it is still written to its own config.',
-  '「{name}」在 Agent 自己的配置里，面板不改它；先「移到面板」':
-    '"{name}" is in the agent\'s own config and the panel does not change it. Use "Move to panel" first',
   '「{name}」已经在面板里了': '"{name}" is already in the panel',
   '没有这个工具：{name}': 'No such tool: {name}',
 }

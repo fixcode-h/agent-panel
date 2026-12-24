@@ -1,6 +1,6 @@
 import type { McpStore } from '../cli-spec.ts'
 import type { McpServer } from '../library.ts'
-import { mcpServerObject } from './inject.ts'
+import { mcpServerObject, tomlKey, tomlValue } from './inject.ts'
 
 /**
  * 手动把一个 MCP 条目装进某个 CLI（用户 2026-12-06「MCP 页提供手动安装」）：给用户复制的命令和配置文件片段。
@@ -22,10 +22,9 @@ export interface ManualInstall {
 }
 
 const q = (v: string) => JSON.stringify(v)
-const tomlKey = (k: string) => (/^[\w-]+$/.test(k) ? k : q(k))
 
-/** TOML 里一个条目的整节（[mcp_servers.名字] 加 env / 请求头子表） */
-export function tomlBlock(sv: McpServer, s: McpStore) {
+/** TOML 里一个条目的整节（[mcp_servers.名字] 加 env / 请求头子表）；extra 是要多写进这一节的字段（挂载时的放行、超时） */
+export function tomlBlock(sv: McpServer, s: McpStore, extra: Record<string, unknown> = {}) {
   const lines = [`[${s.key}.${tomlKey(sv.name)}]`]
   const table = (name: string, rec: Record<string, string>) =>
     Object.keys(rec).length
@@ -35,13 +34,15 @@ export function tomlBlock(sv: McpServer, s: McpStore) {
           ...Object.entries(rec).map(([k, v]) => `${tomlKey(k)} = ${q(v)}`),
         ]
       : []
+  // 子表后面不能再写这一节自己的字段，所以多出来的排在 env / 请求头前面
+  const more = Object.entries(extra).map(([k, v]) => `${tomlKey(k)} = ${tomlValue(v)}`)
   if (sv.transport === 'stdio') {
     lines.push(`command = ${q(sv.command)}`)
     if (sv.args.length) lines.push(`args = [${sv.args.map(q).join(', ')}]`)
-    lines.push(...table('env', sv.env))
+    lines.push(...more, ...table('env', sv.env))
   } else {
     lines.push(`${s.urlKey} = ${q(sv.url)}`)
-    lines.push(...table(s.headersKey, sv.headers))
+    lines.push(...more, ...table(s.headersKey, sv.headers))
   }
   return lines.join('\n')
 }

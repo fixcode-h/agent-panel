@@ -18,6 +18,7 @@ export const AGENT_STATE_LOOK: Record<AgentInstallState, { label: string; tone: 
   old: { label: t('已装 · 旧版'), tone: 'text-warning' },
   changed: { label: t('已装 · 你改过'), tone: 'text-warning' },
   foreign: { label: t('有同名技能，不是面板装的'), tone: 'text-warning' },
+  mounted: { label: t('已挂载'), tone: 'text-success' },
 }
 
 const nameOf = (id: string) => getCli(id)?.name ?? id
@@ -42,17 +43,19 @@ export function InstallToAgentDialog({
   const [busy, setBusy] = useState(false)
   const rows = info?.rows ?? []
   const stateOf = (id: string) => rows.find((r) => r.agent === id)?.state ?? 'missing'
-  // 默认选第一个还不是最新版的：都装好了就停在第一个
+  /** 不用装：已经是最新版，或者挂载已经把它带过去了（再装一份会重复） */
+  const settled = (id: string) => ['same', 'mounted'].includes(stateOf(id))
+  // 默认选第一个还要装的：都不用装就停在第一个
   useEffect(() => {
     if (!info || agent) return
-    setAgent(info.targets.find((a) => stateOf(a.id) !== 'same')?.id ?? info.targets[0]?.id ?? '')
+    setAgent(info.targets.find((a) => !settled(a.id))?.id ?? info.targets[0]?.id ?? '')
     // 只在第一次拿到数据时选默认项，之后是用户自己选的
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [info])
 
   const panelOnly = info?.portability.level === 'needs-tools'
   const state = stateOf(agent)
-  const ready = !!agent && state !== 'same' && !panelOnly
+  const ready = !!agent && !settled(agent) && !panelOnly
   const verb = state === 'old' || state === 'changed' ? t('更新') : t('安装到')
 
   const install = async () => {
@@ -81,7 +84,9 @@ export function InstallToAgentDialog({
               ? t('只能在面板里用的技能不能装到 Agent')
               : state === 'same'
                 ? t('这个 Agent 里已经是最新版')
-                : ''}
+                : state === 'mounted'
+                  ? t('挂载时已经带过去了，不用再装')
+                  : ''}
           </span>
           <Button variant="secondary" onClick={onClose}>
             {t('取消')}

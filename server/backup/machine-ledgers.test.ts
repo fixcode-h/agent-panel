@@ -23,7 +23,7 @@ after(() => rmSync(HOME, { recursive: true, force: true }))
 
 const { swapData } = await import('./import.ts')
 const { agentSkillRows, installToAgent, uninstallFromAgent } = await import('../skills/agent-install.ts')
-const { mountAgent, mountRows, unmountAgent } = await import('../mounts/index.ts')
+const { mountAgent, mountsState, unmountAgent } = await import('../mounts/index.ts')
 
 const INSTALLS = 'config/agent-installs.json'
 const MOUNTS = 'config/agent-mounts.json'
@@ -72,9 +72,15 @@ test('换空目录再导入自己的备份：对得上的账接着用，能卸�
   await uninstallFromAgent({ skill: 'grilling', agent: 'claude' })
   assert.ok(!existsSync(path.join(claude, 'skills/grilling')))
   assert.ok(existsSync(elsewhere))
-  const status = Object.fromEntries((await mountRows()).map((r) => [r.cli, r.status]))
-  assert.equal(status.claude, 'mounted')
-  assert.equal(status.codex, 'unmounted')
+  const rows = Object.fromEntries((await mountsState()).agents.map((r) => [r.cli, r]))
+  assert.deepEqual([rows.claude.status, rows.codex.status], ['mounted', 'broken'])
+  assert.deepEqual(
+    rows.codex.problems.map((p) => p.code),
+    ['missing'],
+    '那一段被用户删了、技能链接还在：接过来，但不替他写回去',
+  )
+  await unmountAgent('codex')
+  assert.equal(readFileSync(path.join(HOME, '.codex/AGENTS.md'), 'utf8'), '# 换成了我自己写的\n')
   await unmountAgent('claude')
   assert.ok(!existsSync(path.join(claude, 'CLAUDE.md')), '挂载前没有这个文件')
   assert.ok(!existsSync(path.join(DATA, 'config/outside-writes.json')), '没法核对的照旧不带')

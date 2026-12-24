@@ -1,9 +1,11 @@
 /**
- * 面板目录里给面板外 Agent 读的 AGENTS.md（ADR 0108）：通用约定 + 技能索引，固定在数据目录 shared/AGENTS.md。
- * 用户把面板「挂载」到某个 Agent 时，那个 Agent 的全局说明里只写一段指到这里的指引，内容都在这个文件里。
- * 技能不复制：索引写技能现在的真实路径（随包的在安装目录、插件的在插件包、用户自己的在数据目录），
- * 安装目录的路径带版本号，所以启动、插件变动、保存设置后都重新生成一遍
+ * 给面板外 Agent 的通用约定（ADR 0108、0113）：正文存在 config/shared-doc.json，用户没改过时用内置的。
+ * 挂载目录里每个 Agent 的 AGENTS.md 都从这里取正文（server/mounts/dir/doc.ts）。
+ *
+ * 数据目录 shared/AGENTS.md 是旧挂法指向的那一份：通用约定 + 技能目录（写技能现在的真实路径，不复制）。
+ * 还挂着旧挂法的、以前自己把别的 Agent 指到它的都还在读，所以留着的就继续更新；从没有过的不再新建
  */
+import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { composeSharedDoc } from '../../shared/shared-doc/compose.ts'
@@ -16,7 +18,6 @@ import {
 } from '../../shared/shared-doc/schema.ts'
 import { sharedSkillRow } from '../../shared/shared-doc/skill-row.ts'
 import { entries } from '../bundled-skills.ts'
-import { log } from '../log.ts'
 import { isProjectSkill, panelSkillStore } from '../skills/config.ts'
 import { panelGlobalSkills } from '../skills/run-skills.ts'
 import { dataPath, readJson, writeJsonAtomic } from '../store.ts'
@@ -31,8 +32,8 @@ async function loadConfig(): Promise<SharedDocConfig> {
   return p.success ? p.data : SharedDocConfig.parse({})
 }
 
-async function skillRows(config: SharedDocConfig): Promise<SharedDocSkill[]> {
-  const off = new Set(config.skillsOff)
+/** 技能目录的各行；off 是不列的技能名 */
+export async function skillCatalog(off: ReadonlySet<string>): Promise<SharedDocSkill[]> {
   const rows = new Map<string, SharedDocSkill>()
   // 用户自己的全局技能排在前面：和每轮的技能目录一样，同名时盖过自带的
   for (const name of await panelGlobalSkills()) {
@@ -49,11 +50,14 @@ async function skillRows(config: SharedDocConfig): Promise<SharedDocSkill[]> {
   return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/** 通用约定的正文：用户改过的，没改过就是内置的 */
+export const sharedRulesBody = async () => (await loadConfig()).body ?? sharedRulesTemplate()
+
 export async function sharedDocState(): Promise<SharedDocState> {
   const config = await loadConfig()
   const template = sharedRulesTemplate()
   const body = config.body ?? template
-  const skills = await skillRows(config)
+  const skills = await skillCatalog(new Set(config.skillsOff))
   return {
     path: sharedDocPath(),
     body,
@@ -67,7 +71,7 @@ export async function sharedDocState(): Promise<SharedDocState> {
   }
 }
 
-/** 把文件写成最新的；内容没变不写（挂载了的 Agent 可能正在读） */
+/** 把旧挂法指向的那份写成最新的；内容没变不写（挂载了的 Agent 可能正在读） */
 export async function writeSharedDoc(): Promise<SharedDocState> {
   const state = await sharedDocState()
   const now = await readFile(state.path, 'utf8').catch(() => undefined)
@@ -78,21 +82,14 @@ export async function writeSharedDoc(): Promise<SharedDocState> {
   return state
 }
 
-let running: Promise<unknown> = Promise.resolve() // 模块状态：运行时，几次触发排队写，不并发写同一个文件
+/** 旧挂法指向的那份还在不在 */
+export const hasSharedDoc = () => existsSync(sharedDocPath())
 
-/** 技能来源或设置变了之后重新生成：后台排队，失败只记日志 */
-export function refreshSharedDoc() {
-  running = running
-    .then(() => writeSharedDoc())
-    .catch((e) => log.warn('shared-doc', `生成面板目录的 AGENTS.md 失败：${(e as Error).message}`))
-  return running
-}
-
+/** 只存正文；挂着的 Agent 跟着换由调用方触发（server/mounts 的 refreshMounts） */
 export async function saveSharedDoc(input: SharedDocSave): Promise<SharedDocState> {
   const config = await loadConfig()
   if (input.body === null) delete config.body
   else if (input.body !== undefined) config.body = input.body
-  if (input.skillsOff) config.skillsOff = [...new Set(input.skillsOff)].sort()
   await writeJsonAtomic(FILE, config)
-  return writeSharedDoc()
+  return sharedDocState()
 }

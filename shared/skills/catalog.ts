@@ -12,6 +12,7 @@
  * 只靠角色自带或用户「/名字」点名。guide 是提示词，不翻译
  */
 import { t } from '../i18n.ts'
+import type { MountMetaInput } from '../mounts/meta.ts'
 import type { SkillOverride, SkillWhen } from './schema.ts'
 
 export { SkillOverride } from './schema.ts'
@@ -30,6 +31,8 @@ export interface SkillEntry {
   when: SkillWhen[]
   /** 默认开不开自动推（意图类的不开） */
   autoPush: boolean
+  /** 挂到面板外 Agent 的分类和默认（ADR 0113）；不写就是不对外 */
+  mount?: Omit<MountMetaInput, 'desc' | 'requires'> & { desc: () => string }
 }
 
 /** 一个来源：自带的、插件的……加新来源只加一个 */
@@ -55,17 +58,20 @@ export const BUILTIN_SKILLS: SkillEntry[] = [
     name: 'lua-code-style',
     guide:
       '写或改 Lua 代码时：格式、日志和注释的写法，系统拆成门面 + 职责文件、会话对象、状态枚举 + 转移表、用项目共用的定时器和日志',
+    mount: { category: 'ue-code', recommend: true, desc: () => t('格式、日志、注释，系统怎么拆、状态怎么放') },
     when: [w('edit', '**/*.lua'), w('message', '**/*.lua'), w('params', 'lang=lua')],
   }),
   core({
     name: 'cpp-code-style',
     guide: '写或改 C++ / UE C++ 代码时',
+    mount: { category: 'ue-code', recommend: true, desc: () => t('命名、注释、导出宏、日志的写法') },
     when: [w('edit', '**/*.{h,hpp,cpp,cc,inl}'), w('message', '**/*.{h,hpp,cpp,cc,inl}'), w('params', 'lang=cpp')],
   }),
   // 结构技能（designs/Agent编码质量-问题分析与方案.md）：代码放哪、状态怎么组织。Lua 的已经并进 lua-code-style
   core({
     name: 'ue-cpp-architecture',
     guide: '写或改 UE C++ 时：东西放进子系统 / 组件 / 函数库哪种类、文件划分、GC 与生命周期、Tick、状态和注册表',
+    mount: { category: 'ue-code', desc: () => t('放进子系统、组件还是函数库，生命周期和状态') },
     when: [w('edit', '**/Source/**/*.{h,hpp,cpp,inl}|**/Plugins/**/*.{h,hpp,cpp,inl}')],
   }),
   core({
@@ -78,11 +84,13 @@ export const BUILTIN_SKILLS: SkillEntry[] = [
     name: 'coding-standards',
     guide:
       '写或改代码、搭新模块时：跟随已有写法、按职责决定代码放哪（新职责新文件）、流程状态用状态字段 + 转移表、数值和配置不写死、按真实变化留扩展点、交付前自查差异',
+    mount: { category: 'common', desc: () => t('代码放哪、流程状态怎么写、数值不写死') },
     when: [w('edit', CODE_GLOB)],
   }),
   core({
     name: 'project-testing',
     guide: '决定跑哪些测试、写或改测试（测试先行）、写验收结论，以及说「做完了」「修好了」「测试通过」之前',
+    mount: { category: 'common', desc: () => t('跑哪些测试、怎么写、说做完之前先验证') },
     when: [
       w('edit', '**/{test,tests,__tests__,spec}/**|**/*.{test,spec}.*|**/*_test.*|**/test_*.py'),
       w('command', 'test'),
@@ -91,27 +99,32 @@ export const BUILTIN_SKILLS: SkillEntry[] = [
   core({
     name: 'systematic-debugging',
     guide: '遇到 Bug、测试失败或意外行为，要先找根因再改时',
+    mount: { category: 'common', desc: () => t('先找到根因再改，三次修不对就停') },
     when: [w('failed', 'test'), w('phase', 'bug')],
   }),
   core({
     name: 'project-vcs',
     guide: 'P4 项目第一次改文件之前，以及提交、合并、推送、收尾清理时：分 changelist、SVN 纳管、保护已有改动',
+    mount: { category: 'common', recommend: true, desc: () => t('提交、分 changelist；P4 直接签出不同步') },
     when: [w('command', 'vcs-write'), w('phase', 'finishing-edited')],
   }),
   core({
     name: 'project-documentation',
     guide: '读写项目文档、维护模块 README 和 bugs.md、确定文档根目录时；跨会话的大任务要留任务记录、交接时',
+    mount: { category: 'common', recommend: true, desc: () => t('文档放哪、模块说明和 Bug 记录怎么写') },
     when: [w('edit', '**/docs/**/*.md|**/AGENTS.md|**/README.md')],
   }),
   core({
     name: 'ue-project-structure',
     guide:
       'UE 项目里确定模块边界、加依赖、碰反射宏和导出宏、准备编译或 Cook 时：引擎特有的规则；不熟的地方先看文档，再看最小的目录范围',
+    mount: { category: 'ue-code', recommend: true, desc: () => t('模块边界、依赖、反射宏和编译的规矩') },
     when: [w('project', '*.uproject')],
   }),
   core({
     name: 'grilling',
     guide: '动手前需求或方案还不清楚，要澄清意图、比较方案、取得确认时；要压测设计树、逐轮追问决策时',
+    mount: { category: 'common', desc: () => t('动手前把需求和方案问清楚') },
     when: [],
   }),
   core({ name: 'openspec', guide: '按 OpenSpec 流程写 proposal / specs / design / tasks 和验收归档时', when: [] }),

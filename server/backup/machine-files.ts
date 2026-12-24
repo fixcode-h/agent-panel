@@ -14,7 +14,7 @@ import { writeJsonAtomic } from '../store.ts'
 
 export const MACHINE_FILES = [
   'config/agent-installs.json', // 技能装到了哪些 Agent（server/skills/agent-install.ts）
-  'config/agent-mounts.json', // 挂载到 Agent 的标记块（server/mounts/index.ts）
+  'config/agent-mounts.json', // 挂载到 Agent 写过的每一处（server/mounts/ledger.ts）；勾选 mount-picks.json 跟着备份走
   'config/outside-writes.json', // 面板外写过哪些文件（server/cli/outside.ts）
   'config/plugin-mcp-fallback.json', // 插件写进 CLI 全局配置的 MCP（server/plugins/declared-sync.ts）
   'config/deploy-docs.json', // 以前部署写的全局说明的哈希（server/deploy.ts）
@@ -61,7 +61,8 @@ export async function keepMachineFiles(dataDir: string, root: string, paths: str
     const to = path.join(root, rel)
     const kept = existsSync(from) ? undefined : await stillHere(rel, to)
     await rm(to, { force: true })
-    if (kept) await writeJsonAtomic(to, kept)
+    // 挂载的账本里有写进 Agent 配置的 MCP 条目原文，可能带令牌：和平时一样只给自己读
+    if (kept) await writeJsonAtomic(to, kept, false, 0o600)
     if (!existsSync(from)) continue
     await mkdir(path.dirname(to), { recursive: true })
     await copyFile(from, to)

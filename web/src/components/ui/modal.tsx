@@ -205,8 +205,9 @@ export function Modal({
           style={resize.contentStyle}
           aria-describedby={undefined}
           onInteractOutside={(e) => {
-            // 弹窗里右键开的菜单画在 body 上，点菜单项对弹窗来说是「点到外面」，不能因此关掉弹窗
-            if (!closeOnOutside || (e.target as Element | null)?.closest?.('[role=menu]')) e.preventDefault()
+            // 弹窗里右键开的菜单、右下角的提示都画在 body 上，点它们对弹窗来说是「点到外面」，不能因此关掉弹窗
+            if (!closeOnOutside || (e.target as Element | null)?.closest?.('[role=menu], [data-sonner-toaster]'))
+              e.preventDefault()
           }}
           onOpenAutoFocus={onOpenAutoFocus}
           onEscapeKeyDown={(e) => {

@@ -264,6 +264,10 @@ export interface CliDefinition {
   globalDocImport?: string
   /** 有内容时顶替 globalDoc 的文件（Codex 的 AGENTS.override.md），见 cli-spec */
   globalDocOverride?: string
+  /** 「挂载到 Agent」把技能和工具指过来的写法，见 shared/mounts/pointer-schema.ts */
+  mount?: import('./mounts/pointer-schema.ts').CliMount
+  /** 自带的能力（例如 image），见 cli-spec 的 builtinCaps */
+  builtinCaps?: string[]
   /** 会话栏「上下文」细分里 CLI 自己那部分的估计值和读说明文件的方式（见 shared/context-breakdown.ts） */
   context?: Partial<import('./context-breakdown.ts').CliContextBase>
   /**

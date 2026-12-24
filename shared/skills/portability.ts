@@ -28,8 +28,8 @@ export interface PortabilityInfo {
   inferred?: boolean
 }
 
-/** 插件的工具前缀：用到这些就离不开工具本身（插件只经面板接到 Agent） */
-const PLUGIN_TOOL = /\b(?:ue|blender|gptimage)_[a-z][a-z0-9_]*\b/g
+/** 插件的工具前缀：用到这些就离不开工具本身（插件只经面板接到 Agent）。技能自带的脚本文件（ue_preview.py）不是工具 */
+const PLUGIN_TOOL = /\b(?:ue|blender|gptimage)_[a-z][a-z0-9_]*\b(?!\.py\b)/g
 /**
  * 面板自己的工具，名字从面板工具总表取（不另外手写一份）。带下划线的名字整词匹配；
  * 单个词的（find、remember、dispatch）和普通英文、命令行的 find 分不开，只认「面板的 find」「find action=…」「find 的 action」这几种写法

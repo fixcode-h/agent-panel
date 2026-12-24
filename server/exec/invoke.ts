@@ -16,10 +16,12 @@ import { prepareAuth } from '../accounts.ts'
 import { getSettings } from '../settings.ts'
 import { mcpConfig, mcpExtras } from '../../shared/cli-spec.ts'
 import { mcpInjectArgs, mcpInjectFile } from '../../shared/mcp-library/inject.ts'
+import type { McpServer } from '../../shared/library.ts'
 import type { LibraryEntry } from '../mcp-library/file.ts'
-import { pluginEntryOffArgs } from '../mcp-library/plugin-entries.ts'
+import { injectable, pluginEntryOffArgs } from '../mcp-library/plugin-entries.ts'
 import { applyConfigFiles, merge, openAskBridge, type Ask } from '../ask-mcp.ts'
 import { APP_HINT } from '../app-actions/mcp.ts'
+import { panelOff } from '../mounts/panel-off.ts'
 import { claimPanelName, sweepPanelMcp } from '../panel/mcp-files.ts'
 import { proxyForRun } from '../mcp-proxy/launch.ts'
 import type { DeferredPluginServer } from '../plugins/more-tools.ts'
@@ -335,6 +337,8 @@ export async function invokeCli(o: {
   }
   // 语言提醒放在最后（上面这些用法说明也在它前面）：长提示词里夹在中间的规则容易被忽略
   input = withLangReminder(input, o.noLangReminder || !!build.op || !!build.textOnly)
+  // 挂载到这个 Agent 的那一份（ADR 0113）在面板里关掉：设置能并进钩子那份就并进去，不能的单独传
+  const mountOff = await panelOff(def)
   // 配置里写 {dir} 的文件（Pi 的桥接扩展）放进面板自己的临时目录，不进用户的项目：
   // 项目只读、目录被占用时也不受影响，进程崩溃后留下的也只在面板的缓存里
   const dir = def.mcp && servers.length ? scratchDir() : ''
@@ -358,7 +362,12 @@ export async function invokeCli(o: {
         : { args: [], files: [], env: {} }
     // 几个工具写进同一个配置文件时先合在一起，一次写进去
     const files = new Map<string, unknown>()
-    for (const f of [...tools.flatMap((x) => x.files), ...extras.files, ...hooks.files])
+    for (const f of [
+      ...tools.flatMap((x) => x.files),
+      ...extras.files,
+      ...hooks.files,
+      ...mountOff.beside(hooks.files),
+    ])
       files.set(
         f.path,
         files.has(f.path) && typeof f.content !== 'string' ? merge(files.get(f.path), f.content) : f.content,
@@ -396,13 +405,8 @@ export async function invokeCli(o: {
     run.build !== build,
     servers.map((x) => x.name),
   )
-  // 只能从文件读的 CLI（Pi 的扩展）：条目写进面板自己的临时目录，跑完删
-  const lib = proxied ? undefined : await projectMcpFile(def, o.projectMcp, servers)
-  // 「只挂面板」时全局配置整个不读，不用再逐条关插件给面板外用的入口
-  const libArgs = proxied ?? [
-    ...(lib?.args ?? projectMcpArgs(def, o.projectMcp, servers)),
-    ...(await pluginEntryOffArgs(def)),
-  ]
+  const lib = await libraryArgs(def, o.projectMcp, servers, proxied)
+  const libArgs = [...lib.args, ...(await mountOff.args(run.build.extraArgs))]
   if (libArgs.length) run = { ...run, build: { ...run.build, extraArgs: [...(run.build.extraArgs ?? []), ...libArgs] } }
   const restoreLimits = await applyLimitFile(def, o.cwd, model, cs.api ? undefined : o.limits)
   try {
@@ -415,7 +419,7 @@ export async function invokeCli(o: {
     await restoreLimits?.().catch(() => {})
     if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {})
     if (promptDir) await rm(promptDir, { recursive: true, force: true }).catch(() => {})
-    if (lib) await rm(lib.dir, { recursive: true, force: true }).catch(() => {})
+    if (lib.dir) await rm(lib.dir, { recursive: true, force: true }).catch(() => {})
   }
 }
 
@@ -429,19 +433,37 @@ const proxyOpts = (o: Parameters<typeof invokeCli>[0], servers: { name: string }
   own: servers.map((x) => x.name),
 })
 
-/** 按项目的 MCP 条目换成这个 CLI 的参数；和面板、插件的服务同名的跳过（那几个是这一轮自己的） */
-const projectMcpArgs = (def: CliDefinition, entries: LibraryEntry[] | undefined, taken: { name: string }[]) =>
-  mcpInjectArgs(def.mcpStore, projectMcpFor(def, entries, taken))
+/** 这一轮怎么带上用户 MCP 库里的条目：要加的参数，和跑完要删的目录（条目只能从文件读的 CLI 才有，Pi 的扩展） */
+async function libraryArgs(
+  def: CliDefinition,
+  entries: LibraryEntry[] | undefined,
+  servers: { name: string }[],
+  proxied: string[] | undefined,
+): Promise<{ args: string[]; dir?: string }> {
+  // 「只挂面板」时全局配置整个不读，不用再逐条关里面的（插件给面板外用的入口、这一轮不带的库条目）
+  if (proxied) return { args: proxied }
+  const carried = projectMcpFor(def, entries, servers)
+  const file = await projectMcpFile(def, carried)
+  const used = [...carried, ...servers].map((x) => x.name)
+  return {
+    args: [
+      ...(file?.args ?? mcpInjectArgs(def.mcpStore, await injectable(def, carried))),
+      ...(await pluginEntryOffArgs(def, used)),
+    ],
+    dir: file?.dir,
+  }
+}
 
+/** 这一轮要带给这个 CLI 的 MCP 库条目；和面板、插件的服务同名的跳过（那几个是这一轮自己的） */
 function projectMcpFor(def: CliDefinition, entries: LibraryEntry[] | undefined, taken: { name: string }[]) {
   const names = new Set(taken.map((x) => x.name))
   return (entries ?? []).filter((e) => e.clis.includes(def.id) && !names.has(e.server.name)).map((e) => e.server)
 }
 
-/** 同上，给只能从文件读的 CLI：写出那个文件，返回带它的参数和要删的目录；写不成不拦着执行（这一轮没有库里的工具） */
-async function projectMcpFile(def: CliDefinition, entries: LibraryEntry[] | undefined, taken: { name: string }[]) {
+/** 给只能从文件读的 CLI：写出那个文件，返回带它的参数和要删的目录；写不成不拦着执行（这一轮没有库里的工具） */
+async function projectMcpFile(def: CliDefinition, carried: McpServer[]) {
   const dir = scratchDir()
-  const f = mcpInjectFile(def.mcpStore, projectMcpFor(def, entries, taken), dir)
+  const f = mcpInjectFile(def.mcpStore, carried, dir)
   if (!f) return undefined
   try {
     await mkdir(dir, { recursive: true })

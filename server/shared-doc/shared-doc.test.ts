@@ -1,6 +1,6 @@
 /**
- * 给面板外 Agent 读的 AGENTS.md（ADR 0108）：默认的通用约定里没有面板的东西；索引只列通用正文的技能、指向真实路径、不复制；
- * 文件固定在数据目录 shared/AGENTS.md，设置能改正文、能把技能拿出索引、能恢复默认。
+ * 给面板外 Agent 的通用约定（ADR 0108、0113）：默认的通用约定里没有面板的东西；旧挂法指向的那份固定在数据目录 shared/AGENTS.md，
+ * 索引只列通用正文的技能、指向真实路径、不复制；设置能改正文、能恢复默认，以前拿出索引的照旧不列。
  * 运行：npm run test:unit
  */
 import assert from 'node:assert/strict'
@@ -47,7 +47,7 @@ test('默认的通用约定：没有面板的工具和说法，面板专属的�
   )
 })
 
-test('生成的文件：固定路径、索引指向技能的真实路径不复制、只列通用正文的；改正文、拿出索引、恢复默认', async () => {
+test('生成的文件：固定路径、索引指向技能的真实路径不复制、只列通用正文的；改正文、恢复默认，以前拿出索引的照旧不列', async () => {
   // 用户自己的两个全局技能：一个通用的，一个正文里直接写了面板工具的
   for (const [name, body] of [
     ['my-notes', '写周报时按这个格式'],
@@ -84,14 +84,20 @@ test('生成的文件：固定路径、索引指向技能的真实路径不复�
   // 不复制：shared/ 下只有这一个文件
   assert.deepEqual(readdirSync(path.dirname(s.path)), ['AGENTS.md'])
 
-  const edited = await saveSharedDoc({ body: '## 我的约定\n都用中文', skillsOff: ['project-testing'] })
+  // 旧版本里拿出索引的技能存在这里，新的勾选在 mount-picks.json；只改正文时不能把它丢了
+  const config = dataPath('config/shared-doc.json')
+  mkdirSync(path.dirname(config), { recursive: true })
+  writeFileSync(config, JSON.stringify({ skillsOff: ['project-testing'] }))
+  const edited = await saveSharedDoc({ body: '## 我的约定\n都用中文' })
   assert.ok(edited.custom)
+  assert.equal(readFileSync(s.path, 'utf8'), text, '存设置不写文件，由挂载那边一起更新')
+  await writeSharedDoc()
   const after = readFileSync(s.path, 'utf8')
   assert.match(after, /## 我的约定\n都用中文/)
   assert.ok(!after.includes('project-testing'))
   assert.equal(edited.skills.find((x) => x.name === 'project-testing')?.listed, false)
 
-  const back = await saveSharedDoc({ body: null, skillsOff: [] })
+  const back = await saveSharedDoc({ body: null })
   assert.ok(!back.custom)
-  assert.equal(readFileSync(s.path, 'utf8'), text)
+  assert.deepEqual(JSON.parse(readFileSync(config, 'utf8')), { skillsOff: ['project-testing'] })
 })

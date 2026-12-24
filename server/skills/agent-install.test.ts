@@ -133,6 +133,37 @@ test('只能在面板用的技能不给装到 Agent', async () => {
   }
 })
 
+test('挂载已经带过去的技能：标成「已挂载」、不能再装一份；没勾的照样能装', async () => {
+  const ledger = path.join(home, 'data/config/agent-mounts.json')
+  const write = (more: object) =>
+    writeFileSync(
+      ledger,
+      JSON.stringify({ version: 2, agents: { claude: { via: 'native', at: '', writes: [], ...more } } }),
+    )
+  const state = async (name: string) => (await agentSkillRows(name)).find((x) => x.agent === 'claude')!
+  const under = path.join(home, 'data/mount/claude/agent-panel/skills')
+  await put(path.join(under, 'lua-code-style'), 'lua-code-style')
+  try {
+    write({})
+    const row = await state('lua-code-style')
+    assert.deepEqual([row.state, row.recorded], ['mounted', false])
+    assert.equal(row.path, path.join(under, 'lua-code-style').replaceAll('\\', '/'))
+    await assert.rejects(installToAgent({ skill: 'lua-code-style', agent: 'claude' }), /已经挂载|already mounted/)
+    assert.ok(!existsSync(path.join(claudeDir, 'lua-code-style')))
+    // 没勾上的、没挂载的 Agent：照旧
+    assert.equal((await state('cpp-code-style')).state, 'missing')
+    assert.equal((await agentSkillRows('lua-code-style')).find((x) => x.agent === 'codex')?.state, 'missing')
+    // 只有一段文字指路的旧挂法、卸到一半的：技能没有带过去
+    for (const more of [{ via: 'doc' }, { leaving: true }]) {
+      write(more)
+      assert.equal((await state('lua-code-style')).state, 'missing')
+    }
+  } finally {
+    rmSync(ledger, { force: true })
+    rmSync(path.join(home, 'data/mount'), { recursive: true, force: true })
+  }
+})
+
 test('整理 Agent 目录：面板放的没改过 / 改过 / 你装的，只移走选中的，你装的转成记账', async () => {
   await put(path.join(shared, 'workflow', 'openspec'), 'openspec') // 「部署」放的
   await put(path.join(shared, 'grilling'), 'grilling', '我改过') // 旧版自带 Skill 页放的，改过

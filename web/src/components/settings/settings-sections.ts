@@ -109,8 +109,13 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   { id: 'models', label: t('默认 Agent'), icon: Cpu, group: t('Agent 与 AI') },
   // 部署和 API 也是 CLI 的事（写全局说明、放技能；各 CLI 用哪个 API），放在 CLI 二级列表里默认 CLI 下面
   { id: 'deploy', label: t('说明与技能'), icon: Rocket, aliases: ['部署', '全局说明'] },
-  // 让面板外直接运行的 Agent 也读面板的通用约定和技能索引（ADR 0108）
-  { id: 'mounts', label: t('挂载到 Agent'), icon: Link2, aliases: ['挂载', '桌面版 Codex', '共用技能'] },
+  // 面板外直接打开的 Agent 也用面板的约定、技能和工具（ADR 0108、0113）
+  {
+    id: 'mounts',
+    label: t('挂载到 Agent'),
+    icon: Link2,
+    aliases: ['挂载', '挂到哪', '挂什么', '面板外使用', '外面也用', '通用约定', '桌面版 Codex', '共用技能'],
+  },
   { id: 'apis', label: t('API 配置'), icon: KeyRound },
   ...clis.map((c) => ({ id: `cli:${c.id}`, label: c.name, cli: c })),
   { id: 'hooks', label: t('钩子'), icon: Webhook, group: t('Agent 与 AI'), aliases: ['计划 Webhook'] },

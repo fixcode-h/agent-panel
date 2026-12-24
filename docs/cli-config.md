@@ -381,13 +381,14 @@ Pi 1.3 自己也支持 MCP（`~/.pi/agent/mcp.json`，项目里的 `.pi/mcp.json
 
 插件「安装到 Agent」给面板外写进 CLI 配置的条目（环境变量里带 `AGENT_PANEL_PLUGIN_ENTRY`），面板启动时用不上：这一轮的插件工具面板已经挂了。
 Claude Code 会把环境变量传给 MCP 服务，入口看到 `AGENT_PANEL_RUN` 自己不给工具；Codex 会清掉，所以写了 `mcpStore.offArgs`，启动时逐条关掉（`server/mcp-library/plugin-entries.ts`）。
-`{name}` 是条目名。Codex 要连 `command` 一起给：条目不存在、只写 `enabled=false` 时它报配置错误起不来。用户自己配的条目不动。
+`{name}` 是条目名。只用在它自己配置里确实有的条目上：Codex 对不存在的条目只写 `enabled=false` 会报配置错误起不来，连 `command` 一起给又会弄坏远程地址的条目。
+面板库里有、这一轮没带的同名条目也这样关掉（不然在面板里关掉开关等于没关）；用户自己另配的不动。
 
 没写 `inject` 的 CLI（现在只有 Command Code）没有启动时带的办法，全局的、按项目的条目都退回写进它自己的配置（`mcpStore.file`），
 所以按项目的对它也是所有项目都加载，「MCP 工具」页在条目下注明。
-CLI 自己配置里已有的条目（用户用 `claude mcp add` 之类加的）只读，点「移到面板」才存进库、把能注入的 CLI 配置里那一份删掉。
-保存库里的条目时，能注入的 CLI 的配置里只清掉和条目内容一样的那份（以前的版本写进去的），用户另配的同名工具不动、在页面上标出来。
-和面板、插件这一轮的服务同名的条目不带（`server/exec/invoke.ts` 的 `projectMcpArgs`）。
+CLI 自己配置里已有的条目（用户用 `claude mcp add` 之类加的）只读，点「收进面板」复制一份进库，它自己配置里那份原样留着，面板外照常用（ADR 0113）；
+在面板里改、删库里的条目也不动那一份，页面上标出来是一样（`alsoIn`）还是不一样（`ownIn`）。
+和面板、插件这一轮的服务同名的条目不带；Codex 自己配置里同名、但一个是本地进程一个是远程地址的也不带（`injectable`：它把两份的字段合在一起，报错起不来）。
 
 环境变量、请求头、启动参数和地址里的令牌只给页面末四位（`Bearer ••••1234`，`server/secrets/mcp.ts`），库里、各 CLI 自己配置里、项目里识别到的（含那条的原文）都一样。
 哪些算令牌按名字和内容认，和设置里 CLI 的环境变量同一套（`server/secrets/fields.ts`），多认 `Authorization`、`*_AUTH`、`*_PAT`、`*_PWD`、复数和带编号的；`*_PATH`、`*_FILE` 说的是放在哪，不算。
