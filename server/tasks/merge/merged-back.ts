@@ -9,6 +9,8 @@ import { isolated } from '../helpers.ts'
 import { idleTask, readTask, turnAgain } from '../read.ts'
 import type { TasksScope } from '../scope.ts'
 import { alignParentPlan } from './report.ts'
+import { markMergedTurns } from './merged-turns.ts'
+import { branchStatus } from '../branch-status.ts'
 
 /**
  * 独立分支不经 finish_child 合回去以后面板要跟上的事：用户在页面上点「合并」（worktree-routes.ts），
@@ -68,8 +70,9 @@ async function noteMerged(sc: TasksScope, id: string, by: 'page' | 'git') {
   return { changed: !!saved, ready }
 }
 
-/** 分支合回去了：记到对话上，父计划里等它的那一步对齐，排在它后面的子对话马上开始 */
+/** 分支合回去了：记到对话上（合回去的几轮在它这里不能再撤），父计划里等它的那一步对齐，排在它后面的子对话马上开始 */
 export async function afterBranchMerged(sc: TasksScope, id: string, by: 'page' | 'git') {
+  await markMergedTurns(sc, id)
   const { changed, ready } = await noteMerged(sc, id, by)
   // 查出来的没有新变化：上次认出来时都做过了，不在每次打开页面时重来
   if (by === 'git' && !changed) return
@@ -83,4 +86,16 @@ export async function afterBranchMerged(sc: TasksScope, id: string, by: 'page' |
       log.error('task', '启动排在后面的子对话失败', { task: id, error: (e as Error).message })
       sc.alertOn(parentId, 'panel', t('启动排在后面的子对话时出错'), 'error')(e)
     })
+}
+
+/**
+ * 子对话要撤文件之前先问一次 git：父对话、用户自己 git merge 的，没人打开过分支列表时面板还不知道，
+ * 照常撤就只撤到分支里那一份。认出来的和查分支状态时一样处理。要等 git，调用方之后重新取对话、再看一次在不在执行。
+ * git 查不出来就按面板记下的来：撤销自己也要用 git，真坏了会报出来
+ */
+export async function askMerged(sc: TasksScope, tk: Task) {
+  if (!tk.parentTaskId || !isolated(tk)) return
+  const project = await sc.deps.projects.get(tk.projectId)
+  const st = project && (await branchStatus(sc, tk.id, project.path, tk.worktree!).catch(() => null))
+  if (st && st.merged) await afterBranchMerged(sc, tk.id, 'git')
 }

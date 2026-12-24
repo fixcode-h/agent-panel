@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs'
 import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
 import { isolated } from './helpers.ts'
+import { markRebuilt } from './merge/merged-turns.ts'
 import type { TasksScope } from './scope.ts'
 import { freshTask } from './read.ts'
 
@@ -90,6 +91,8 @@ export function createEditWorktree(s: TasksScope) {
     try {
       const r = await ensureWorktree(cwd, wt, tk.id, tk.title)
       tk.worktree = r.worktree
+      // 以前那几轮在这里撤不了了。用户只是删了目录、分支上还没合的（还是 active）不算
+      if (wt.state === 'merged') markRebuilt(tk)
       // 改动从重建这一刻重新算：之前的改动已经合回原分支了
       tk.baseRef = await gitHead(r.worktree.path).catch(() => tk.baseRef)
       tk.baseline = (await gitNumstat(r.worktree.path, tk.baseRef, placedFiles(tk)).catch(() => null)) ?? {}

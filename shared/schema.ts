@@ -1521,7 +1521,9 @@ export type OutsideChange = z.infer<typeof OutsideChange>
  * 一轮对话改了哪些文件（总结下面的「已更改 N 个文件」，见 server/turn/changes.ts）：
  * spans 是 git 快照树的起止（中间被子对话合并隔开时有几段），撤销时只撤这几段自己的改动；
  * 不是 git 的项目里是面板留底的编号（`keep:<对话>/<段>`，见 server/turn/keep/），两种都经 server/turn/spans.ts 读。
- * revertedAt 是撤销的时间：撤过的卡片只显示「已撤销」，不能再撤
+ * revertedAt 是撤销的时间：撤过的卡片只显示「已撤销」，不能再撤；
+ * mergedAt 是子对话的独立分支把这一轮合回父对话的时间：分支还留着时不能在子对话里撤（shared/turn/merged-back.ts）。
+ * 以前合回的没有记，照旧能撤
  */
 export const TurnChanges = z.object({
   spans: z.array(z.object({ from: z.string(), to: z.string() })),
@@ -1533,6 +1535,7 @@ export const TurnChanges = z.object({
   /** 问不到 P4，命令行改的文件可能没列全 */
   unsure: z.boolean().optional(),
   revertedAt: z.string().optional(),
+  mergedAt: z.string().optional(),
 })
 export type TurnChanges = z.infer<typeof TurnChanges>
 

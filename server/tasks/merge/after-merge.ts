@@ -10,6 +10,7 @@ import { cutKept } from '../../turn/keep/ledger.ts'
 import { isolated } from '../helpers.ts'
 import type { IntegrateResult } from '../../exec/worktree-integrate.ts'
 import type { FinishResult, MergeCtx } from './context.ts'
+import { markMergedTurns } from './merged-turns.ts'
 import { parentMergedLetter } from '../../../shared/prompt/letters/wrap.ts'
 
 /**
@@ -80,6 +81,8 @@ export async function afterMerged(
   r: IntegrateResult,
 ): Promise<FinishResult> {
   const { sc } = ctx
+  // 父对话测试没过、计划没做完的，分支还要留着接着改：合回去的几轮先记上
+  await markMergedTurns(sc, tk.id)
   // 范围为 parent 的步骤（ADR 0018 / 0020）：合回后由面板在这儿跑，跑完才让子对话收尾。
   // 不能先 childMerged：那一步会标完成、清 wrapRequest、收口删分支，父对话测试还没跑就没得修了
   const parentSteps = await sc.parentTestStepsOf(tk)

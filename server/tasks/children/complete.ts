@@ -20,6 +20,7 @@ import { killTree } from '../../exec/process.ts'
 import { killTaskClis } from '../../exec/orphans.ts'
 import { isolated } from '../helpers.ts'
 import { branchStatus } from '../branch-status.ts'
+import { markMergedTurns } from '../merge/merged-turns.ts'
 import { readTask, turnAgain } from '../read.ts'
 import type { TasksScope } from '../scope.ts'
 import type { Live } from '../types.ts'
@@ -180,6 +181,8 @@ export async function advanceChildTo(
       : null
     // git 没读出来就是不知道：不标完成也不删，但也不把已经完成的改回未完成（一次超时不该让父对话再收一遍）
     if (st === null) return { holds: ['unmerged'], info: statusUnknownText(error) }
+    // 父对话自己 git merge 的，一轮结束走到这里才认出来：计划没做完时分支还要留着接着改，合回去的几轮先记上
+    if (st?.merged) await markMergedTurns(sc, childId)
     // 问 git 要等：取现在的再改
     tk = (await readTask(sc, childId)) ?? tk
     if (st && !st.merged) {

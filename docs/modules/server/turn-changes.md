@@ -43,7 +43,17 @@ git 项目的快照：
 
 开着对话页，一轮说完以后 CLI 进程还留着等下一句，任务的 `status` 一直是 `running`。能不能撤只看 `taskInTurn` / `restingTask`（`shared/tasks/resting.ts`，页面和服务端同一条，三个撤销接口共用 `revert.ts` 的 `undoTask`）：在说话、停下等子任务、有步骤在跑才不行，改动卡片的「撤销」这时也是灰的。撤文件不动进程；撤回、分叉、审查先把等着的进程关掉（`closeWaiting`），下一轮再续接会话。
 
-卡片是一轮收尾时补到消息上的：`messageStamp`（`shared/task.ts`）算进了 `turnChanges`，推送和落盘才知道它变了。给消息加会在事后补上的字段时要一起加进去。
+卡片是一轮收尾时补到消息上的：`messageStamp`（`shared/task.ts`）算进了 `turnChanges`（文件数、撤销和合回的时间），推送和落盘才知道它变了。给消息加会在事后补上的字段时要一起加进去。
+
+## 子对话已经合回父对话的几轮（2026-12-23）
+
+子对话的独立分支合回以后、收掉以前，在子对话里撤只撤得到分支里那一份，父对话目录里的还在。所以合回去的几轮不在这里撤，三个撤销接口、连文件一起撤的 `/rewind` 都回 409 和同一句话（`mergedBackText`），页面上改动卡片的「撤销」换成「已合回父对话」、点了去父对话，单文件差异窗口的「撤销改动」换成同一句话，撤回确认框写明这几个文件撤回后还在。合回之后又改出来的照样能撤，只撤到合回时的样子。
+
+- 哪几轮合回去了记在那一轮上（`TurnChanges.mergedAt`，`server/tasks/merge/merged-turns.ts` 的 `markMergedTurns`），不在对话上记一个时间：合的时候可能还有一轮在跑。记的地方就是已有的那几处：点「合并」和查分支状态认出合回（`afterBranchMerged`）、`finish_child`（`afterMerged`）、子对话一轮结束查分支（`advanceChildTo`）；分支收掉以后又继续、重新开分支时补记（`markRebuilt`）。撤之前再问一次 git（`askMerged`），父对话、用户自己 `git merge` 的也认得出来。
+- git 说「没有要合的」不等于合过（几轮改动互相抵消、改完自己还原）：和这几轮之前的样子比过，确实有文件进了分支才记。
+- 算不算由 `shared/turn/merged-back.ts` 的 `undoable` 一处判，页面和服务端都用它。分支收掉以后（`worktree.state` 不是 `active`）子对话的目录就是父对话的目录，撤的就是父对话里那份，照常能撤；撤销过的照旧是「已撤销」；顶层对话不受影响。
+- 单个文件（`/revert`）合回过的恢复到上次合回的提交（`undoRef`，和原分支最近的共同提交），不是对话开始时。
+- 测试：`server/tasks/routes/actions/undo-merged.test.ts`、`shared/turn/merged-back.test.ts`。
 
 ## 项目外的改动（2026-11-05）
 

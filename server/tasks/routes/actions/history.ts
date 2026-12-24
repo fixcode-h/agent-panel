@@ -5,7 +5,8 @@ import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
 import { settleTurn } from '../../../turn/track.ts'
 import { createWorktree } from '../../../exec/worktree.ts'
 import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'
-import { convChanges, earlierSpans } from '../../../../shared/conv-changes.ts'
+import { earlierSpans } from '../../../../shared/conv-changes.ts'
+import { mergedBackText, undoable } from '../../../../shared/turn/merged-back.ts'
 import { taskLog } from '../../log.ts'
 import { log } from '../../../log.ts'
 import { settleBefore, TaskBusyError } from '../../helpers.ts'
@@ -16,6 +17,7 @@ import { forkedTask, rewoundTask, userMessageIndex } from '../../../../shared/re
 import { readTask } from '../../read.ts'
 import { restingTask } from '../../../../shared/tasks/resting.ts'
 import { keepTurn } from '../../slot.ts'
+import { askMerged } from '../../merge/merged-back.ts'
 import { changesAfterUndo, saveReverted, undoRest } from './revert.ts'
 import { planTaskReview } from './review.ts'
 import { trackDirect } from '../conversation/track.ts'
@@ -106,15 +108,23 @@ export function historyRoutes(s: TasksScope): Hono {
    * 第一条也能撤：等于清空对话重新开始（会话从头开）
    */
   app.post('/:id/rewind', async (c) => {
-    const task = await quietTask(s, c)
+    let task = await quietTask(s, c)
     if (task instanceof Response) return task
     const body = (await c.req.json().catch(() => ({}))) as { messageId?: string; files?: boolean }
     // 刚答完时这一轮的改动还在收尾（P4 要问服务器，慢的时候好几秒）：等它记上再算要撤哪些，不然最后一轮改的文件会漏
-    if (body.files) await settleTurn(task.id)
+    if (body.files) {
+      await settleTurn(task.id)
+      await askMerged(s, task)
+      // 上面两步都要等：又开始执行了就不撤
+      task = await quietTask(s, c)
+      if (task instanceof Response) return task
+    }
     const i = userMessageIndex(task, body.messageId)
     if (i < 0) return s.bad(c, t('找不到这条消息'))
     const removed = task.messages[i]
-    const cut = convChanges(task.messages.slice(i))
+    // 子对话已经合回父对话的几轮撤不了：一轮都没有能撤的就说清楚，不悄悄只撤对话；不连文件一起撤的照常
+    const { undo: cut, merged } = undoable(task, task.messages.slice(i))
+    if (body.files && !cut.turns.length && merged.length) return s.bad(c, mergedBackText(), 409)
     let reverted: string[] = []
     let rest: UndoRest = {}
     let dir = ''

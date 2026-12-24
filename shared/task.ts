@@ -1894,7 +1894,7 @@ export function delegatePrompt(ask: { from: string; title: string; question: str
 }
 
 /**
- * 正文不动、之后才单独记上的几样：这一轮在 CLI 会话里的位置、怎么交给 CLI 的、改动撤销过没有、警告收没收、
+ * 正文不动、之后才单独记上的几样：这一轮在 CLI 会话里的位置、怎么交给 CLI 的、改动撤销过没有、合回父对话没有、警告收没收、
  * 工作流的「待你决定」答了没有、子对话的汇报被新的取代没有。
  * 指纹不算它们的话既不落盘也不推给页面：重启后撤回找不到该从哪截、撤销过的改动又显示成没撤、答过的又来问
  */
@@ -1902,7 +1902,7 @@ const laterMarks = ({ turn, delivery, turnChanges, alert, flowAsk, peer }: TaskM
   [
     turn && `${turn.session}.${turn.id}.${turn.end}${turn.cut ? '.cut' : ''}`,
     delivery?.how,
-    turnChanges && `${turnChanges.files.length}${turnChanges.revertedAt ?? ''}`,
+    turnChanges && `${turnChanges.files.length}${turnChanges.revertedAt ?? ''}.${turnChanges.mergedAt ?? ''}`,
     alert?.resolved?.length,
     flowAsk?.answeredAt,
     peer?.superseded && 1,

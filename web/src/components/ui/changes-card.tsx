@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { FileDiff, Undo2 } from 'lucide-react'
+import { FileDiff, GitMerge, Undo2 } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { fileIcon } from '@/lib/file-icon'
 import { cn } from '@/lib/utils'
@@ -42,6 +42,7 @@ export function ChangesCard({
   reverted,
   onOpen,
   revert,
+  instead,
   tag,
   footer,
   fold,
@@ -58,6 +59,8 @@ export function ChangesCard({
   reverted: boolean
   onOpen: (path: string) => void
   revert?: { label: string; title: string; disabled?: boolean; onClick: () => void }
+  /** 不在这里撤：撤销按钮换成这句说明（子对话的改动已经合回父对话），给了 onClick 能点过去。窄了也写着字，不收成图标 */
+  instead?: { label: string; title: string; onClick?: () => void }
   tag?: (path: string) => ReactNode
   /** 底部的说明行（一行一条） */
   footer?: ReactNode
@@ -112,7 +115,19 @@ export function ChangesCard({
           <span className="hidden @[36rem]:inline">{t('查看改动')}</span>
         </button>
       )}
-      {any && revert && (
+      {any && instead && (
+        <button
+          type="button"
+          onClick={instead.onClick}
+          disabled={!instead.onClick}
+          title={instead.title}
+          className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted transition-colors hover:bg-sel hover:text-fg disabled:cursor-default disabled:text-subtle disabled:hover:bg-transparent"
+        >
+          <GitMerge className="h-3.5 w-3.5" />
+          {instead.label}
+        </button>
+      )}
+      {any && revert && !instead && (
         <button
           type="button"
           onClick={revert.onClick}

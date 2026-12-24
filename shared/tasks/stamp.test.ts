@@ -67,6 +67,7 @@ test('正文没变、之后才记上的也要算：会话位置、送没送到�
     { ...m, delivery: { how: 'lost', at: '' } },
     { ...m, turnChanges: changes },
     { ...m, turnChanges: { ...changes, revertedAt: '2026-12-23T00:00:00.000Z' } },
+    { ...m, turnChanges: { ...changes, mergedAt: '2026-12-23T00:00:00.000Z' } },
     { ...m, alert: { level: 'warn', kind: 'network', title: '', detail: '' } },
     { ...m, alert: { level: 'warn', kind: 'network', title: '', detail: '', resolved: '好了' } },
     { ...m, flowAsk: { questions: [] } },
