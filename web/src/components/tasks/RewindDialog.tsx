@@ -50,7 +50,7 @@ function laterFiles(task: RewindTask, messageId: string) {
 
 /** 确认框说明的最后一句：文件跟不跟着撤，照实说 */
 function filesNote({ undo, stay, merged, lost }: ReturnType<typeof laterFiles>) {
-  if (merged) return t('有 {n} 个文件的改动已经合回父对话，撤回后还在，要撤就到父对话里撤。', { n: merged })
+  if (merged) return t('有 {n} 个文件的改动已经合回父对话，撤回后还在，要撤就让父对话去撤。', { n: merged })
   if (stay)
     return undo
       ? t('另有 {n} 个文件没有留底（命令行改的、二进制资源这类），撤回后还是现在的样子。', { n: stay })

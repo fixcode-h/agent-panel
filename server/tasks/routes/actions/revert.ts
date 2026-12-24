@@ -3,14 +3,7 @@ import { z } from 'zod'
 import { gitNumstat, gitRevertFile } from '../../../exec/git.ts'
 import { aroundMerge } from '../../../turn/changes.ts'
 import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
-import {
-  changeList,
-  convChanges,
-  earlierSpans,
-  fileSpans,
-  parseScope,
-  scopeChanges,
-} from '../../../../shared/conv-changes.ts'
+import { changeList, convChanges, earlierSpans, fileSpans, parseScope } from '../../../../shared/conv-changes.ts'
 import { mergedBack, mergedBackText, undoable } from '../../../../shared/turn/merged-back.ts'
 import { currentRound } from '../../../../shared/turn-outputs/pick.ts'
 import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'

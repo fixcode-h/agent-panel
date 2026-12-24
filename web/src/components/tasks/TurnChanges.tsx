@@ -191,7 +191,7 @@ export function ConvChangesCard({
           {!reverted && merged.length > 0 && (
             <ChangesCardNote title={merged.join('\n')}>
               {undo.turns.length
-                ? t('{n} 个文件的改动已经合回父对话，撤销时不会动，要撤就到父对话里撤', { n: merged.length })
+                ? t('{n} 个文件的改动已经合回父对话，撤销时不会动，要撤就让父对话去撤', { n: merged.length })
                 : parent.text}
             </ChangesCardNote>
           )}
@@ -229,7 +229,7 @@ export function ConvChangesCard({
         description={
           (merged.length
             ? t(
-                '合回父对话之后又改的 {n} 个文件会恢复成合回时的样子，之后新建的会被删除；你或其他对话之后在这些文件里的改动会保留。改到同一处时不会撤销，会列出冲突。已经合回父对话的不会动，要撤就到父对话里撤。',
+                '合回父对话之后又改的 {n} 个文件会恢复成合回时的样子，之后新建的会被删除；你或其他对话之后在这些文件里的改动会保留。改到同一处时不会撤销，会列出冲突。已经合回父对话的不会动，要撤就让父对话去撤。',
                 { n: count },
               )
             : isRound

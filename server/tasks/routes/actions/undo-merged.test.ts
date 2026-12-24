@@ -127,7 +127,7 @@ async function calm(id: string, url: string, body?: object) {
   })
   return r
 }
-const SAID = '已经合回父对话，要撤就到父对话里撤'
+const SAID = '已经合回父对话，要撤就让父对话去撤'
 const refused = (r: { status: number; error?: string }, what: string) =>
   assert.deepEqual([r.status, r.error], [409, SAID], what)
 

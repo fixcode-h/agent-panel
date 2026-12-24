@@ -6,7 +6,7 @@ import { t } from '../i18n.ts'
  * 子对话在独立分支里改的、已经合回父对话的几轮改动（TurnChanges.mergedAt，记的地方见 server/tasks/merge/merged-turns.ts）。
  *
  * 合回以后分支和目录还留着，用户可能接着在里面改。这时在子对话里撤这几轮，只撤得到分支里那一份，父对话目录里的还在，
- * 看着撤了其实没撤。所以这几轮在子对话里不能撤，到父对话里撤；合回之后又改出来的照样能撤。
+ * 看着撤了其实没撤。所以这几轮在子对话里不能撤，要让父对话去撤（父对话的改动卡片里没有子对话合进来的这几轮）；合回之后又改出来的照样能撤。
  * 页面上按钮怎么画、三个撤销接口和撤回放不放行都调这里，两边算的是同一批轮次
  */
 
@@ -43,4 +43,4 @@ export function fileMerged(tk: Kid, messages: Turn[], path: string): 'all' | 'pa
 }
 
 /** 按钮、菜单上写的和接口拒绝时回的是同一句话 */
-export const mergedBackText = () => t('已经合回父对话，要撤就到父对话里撤')
+export const mergedBackText = () => t('已经合回父对话，要撤就让父对话去撤')
