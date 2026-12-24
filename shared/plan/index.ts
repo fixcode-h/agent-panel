@@ -1195,7 +1195,8 @@ export function bindWait(
 /**
  * 等的结果回来了：挂着它的步骤里这一项标成功或失败。一项的等待全部结束时：都成功就标完成，
  * 有失败就标失败并写上什么没成功（failed 是「需要处理」的状态，不是终态）。
- * 返回受影响的步骤，推回对话的消息里点名让 Agent 先处理它们
+ * 返回受影响的步骤，推回对话的消息里点名让 Agent 先处理它们。
+ * dropped：用户自己喊停的（结束了这次运行），写清原因、标成跳过——标成「需要修复」会催 Agent 重做用户刚停掉的事
  */
 export function settleWait(
   task: PlanTask,
@@ -1203,6 +1204,7 @@ export function settleWait(
   ref: string,
   ok: boolean,
   now = new Date().toISOString(),
+  dropped = '',
 ) {
   const hit: { title: string; done: boolean }[] = []
   const visit = (item: PlanItem, parent?: PlanStep) => {
@@ -1214,7 +1216,10 @@ export function settleWait(
       return
     }
     const failed = item.waits.filter((x) => x.state === 'failed')
-    if (failed.length) {
+    if (dropped && failed.length === 1) {
+      setStatus(item, 'skipped', now)
+      item.note = dropped
+    } else if (failed.length) {
       // 没有「失败」：退回进行中、写清要修什么，对话查问题修好重做；确实不做了由它标 skipped
       setStatus(item, 'running', now)
       item.note = `${FAIL_PREFIX}${failed.map((x) => x.label || x.ref).join('、')}`

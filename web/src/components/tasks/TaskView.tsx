@@ -9,7 +9,7 @@ import { TurnRail } from './TurnRail'
 import { chatHelperIds } from './HelperCards'
 import { liveWaitText } from '@shared/live/task-live'
 import type { Project } from '@shared/schema'
-import { blockedStep, flowUnfinished, taskFlow, taskWorkflows, topSteps } from '@shared/flow'
+import { blockedStep, flowOver, flowUnfinished, taskFlow, taskWorkflows, topSteps } from '@shared/flow'
 import { childWait } from '@shared/task'
 import { chatCliOf } from '@shared/tasks/chat-cli'
 import { defaultSettings } from '@shared/settings'
@@ -64,6 +64,7 @@ import { ChatHeader, HeaderActions, HeaderBadges, HeaderNav, TaskTitle } from '.
 import { TaskMessages } from './view/TaskMessages'
 import { ReplyStatus } from './view/ReplyStatus'
 import { FollowComposer, flowHint } from './view/FollowComposer'
+import { runOverHint } from './composer-hint'
 import { flowNodeOf, withPending } from './view/NodeTarget'
 import { ConversationDock } from './view/ConversationDock'
 import { ConversationEmpty } from './view/ConversationEmpty'
@@ -341,7 +342,7 @@ export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, t
   const flowLeft = task.mode === 'workflow' && !running && flowUnfinished(task, workflow)
   const blocked = task.mode === 'workflow' ? blockedStep(task, taskFlow(task, workflow)) : undefined
   const failed = task.status === 'failed'
-  const canResume = (failed || task.status === 'stopped') && draftEmpty && !flowLeft
+  const canResume = (failed || task.status === 'stopped') && draftEmpty && !flowLeft && !flowOver(task)
   // 这一轮已说完、名下还有东西在跑（子对话 / 子任务 / 后台命令 / 工作流）：输入框只说「继续输入要求」
   // 会和旁边的停止按钮自相矛盾——用户看到的是「子对话在跑，父对话却停在等继续」。
   // 让它说清到底在等什么
@@ -394,6 +395,7 @@ export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, t
               blocked,
               running: tops.filter((s) => s.status === 'running').length,
               allDone,
+              over: !!runOverHint(task),
               mainName: mainAgent?.name ?? '',
             })
           : undefined

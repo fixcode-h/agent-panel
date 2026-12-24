@@ -36,7 +36,13 @@ export function resumeRoutes(s: TasksScope): Hono {
     if (tk.imported) return s.bad(c, s.READONLY, 409)
     if (tk.mode !== 'workflow') return s.bad(c, t('只有工作流任务可以结束流程'))
     closeFlow(tk, randomUUID())
-    return c.json(await s.store.update(id, tk))
+    const saved = await s.store.update(id, tk)
+    // 从对话里起的运行：告诉发起它的对话（它计划里等这次运行的那一步也在这里收口），不然它一直显示在等
+    if (tk.flowRun)
+      await s.flowRuns
+        .afterTurn(tk)
+        .catch((e: Error) => taskLog(id, '结束流程后没能通知发起它的对话', { error: e.message }))
+    return c.json(saved)
   })
 
   // 失败或停止后继续：不加新消息，从没完成的节点接着跑；工作流已完成时重做最后一条要求

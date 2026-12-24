@@ -195,6 +195,15 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   if ((await confirm().locator('[data-modal-resize]').count()) !== 8)
     errors.push('弹窗调整大小：确认框应该有 8 个拖拽手柄')
 
+  // 正文是会滚动的框，四边都裁：里面贴边的勾选框（「同时撤销这几轮改的文件」）要给焦点圈留出地方
+  const spare = await confirm().evaluate((el) => {
+    const title = el.querySelector('h2')
+    const [a, b] = [title, title.parentElement].map((x) => x.getBoundingClientRect())
+    return { scroll: getComputedStyle(title.parentElement).overflowY, left: a.left - b.left, right: b.right - a.right }
+  })
+  if (spare.scroll !== 'auto' || spare.left < 3 || spare.right < 3)
+    errors.push(`弹窗调整大小：确认框正文没给焦点圈留地方（${JSON.stringify(spare)}）`)
+
   const confirmDefault = await boxOf(confirm())
   await dragHandle(confirm(), 'e', 30, 0)
   const confirmWide = await boxOf(confirm())

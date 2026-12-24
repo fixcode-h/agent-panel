@@ -5,7 +5,7 @@
  */
 import type { Task, TaskStep, Workflow } from '../schema.ts'
 import type { Picks } from './stage-report.ts'
-import type { FlowDecision, FlowRun, FlowRunPhase, FlowWrap } from '../tasks/flow-schema.ts'
+import { RUN_ENDED, type FlowDecision, type FlowRun, type FlowRunPhase, type FlowWrap } from '../tasks/flow-schema.ts'
 import { entryFlow, topSteps } from './index.ts'
 import { WRAP_NODE } from './run-wrap.ts'
 import { clip } from '../text.ts'
@@ -16,8 +16,7 @@ type RunTask = Pick<Task, 'id' | 'title' | 'status' | 'steps' | 'runSeq' | 'flow
 /** 运行一次只跑一遍流程图（第 1 次运行）：之后的修改、退回都在同一次运行里改节点状态 */
 export const RUN_NO = 1
 
-/** 结束了的阶段：不会再自己往下跑，也不接收补充要求 */
-export const RUN_ENDED: readonly FlowRunPhase[] = ['done', 'discarded', 'cancelled']
+export { RUN_ENDED }
 
 /** 运行停着（暂停）：任务停了、阶段还没结束 */
 export const runPaused = (t: Pick<Task, 'status' | 'flowRun'>) =>
@@ -155,10 +154,15 @@ export function overLimit(f: Pick<FlowRun, 'decisions' | 'reviseLimit'>): string
 }
 
 /** 退回到某个节点：它和它之后的节点（按流程图顺序）改回待执行，返回改了哪些；找不到这个节点返回空 */
-export function rewindTo(task: Pick<Task, 'steps'>, node: string): TaskStep[] {
+export function rewindTo(task: Pick<Task, 'steps' | 'flowClosed'>, node: string): TaskStep[] {
   const tops = topSteps({ steps: task.steps }, RUN_NO)
   const at = tops.findIndex((s) => s.title === node || s.id === node || s.nodeId === node)
   if (at < 0) return []
+  if (task.flowClosed) {
+    // 用户结束过流程：退回就是又要接着走。没轮到、当时标成跳过的也改回来，排在这个节点前面的并行节点照样要跑
+    task.flowClosed = undefined
+    for (const s of tops) if (s.status === 'skipped') s.status = 'pending'
+  }
   const back = tops.slice(at)
   // 节点下面的步骤、验收、子任务记录一起改回：不然多步节点续跑时把做完的步骤直接复用，等于没退回
   const under = task.steps.filter((s) => back.some((b) => s.id.startsWith(`${b.id}/`)))

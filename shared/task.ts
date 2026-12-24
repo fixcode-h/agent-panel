@@ -18,6 +18,7 @@ import {
 } from './schema.ts'
 import type { ModelSwitch } from './cli-spec.ts'
 import { currentRun, inRun, planTask } from './flow/index.ts'
+import { RUN_ENDED } from './tasks/flow-schema.ts'
 import { t } from './i18n.ts'
 import { canPickRun } from './tasks/run.ts'
 import { activePlan, openPlan, openWork, planProgress } from './plan/index.ts'
@@ -2089,8 +2090,8 @@ export function dropEndNotes(task: Pick<Task, 'messages'>) {
 }
 
 /**
- * 结束这次运行：没完成的节点标成跳过，不再执行。
- * 主 Agent 是常驻编排器，一直在；之后的要求交给它处理（可以起新的一次运行）
+ * 结束这次运行：没完成的节点标成跳过，不再执行。工作流运行（flowRun）记成终止：不记的话它一直算「已暂停」，
+ * 发起它的对话的计划永远在等它，点「重启」又报没有可以继续的
  */
 export function closeFlow(task: Task, id: string, now = new Date().toISOString()) {
   // 只结束这次运行：之前几次运行的节点已经走完，不动
@@ -2101,6 +2102,9 @@ export function closeFlow(task: Task, id: string, now = new Date().toISOString()
       s.interrupted = false
     }
   task.flowClosed = true
+  const f = task.flowRun
+  if (f && f.phase !== 'ready' && !RUN_ENDED.includes(f.phase))
+    [f.phase, f.pausedBy, f.told] = ['cancelled', 'user', '']
   // 用户主动结束的：不再显示成失败、暂停
   if (task.status === 'failed' || task.status === 'stopped') task.status = 'done'
   task.messages.push({
@@ -2108,7 +2112,13 @@ export function closeFlow(task: Task, id: string, now = new Date().toISOString()
     role: 'system',
     agentId: '',
     step: '',
-    text: t('这次运行已经结束，没完成的节点不再执行。之后的要求直接跟主角色说，需要时它会再走一遍流程。'),
+    text: !f
+      ? t('这次运行已经结束，没完成的节点不再执行。之后的要求直接跟主角色说，需要时它会再走一遍流程。')
+      : f.owner
+        ? t('你结束了这次运行：没完成的节点不再执行，已经做完的改动保留。要再做一次，从发起它的对话发起。')
+        : t(
+            '你结束了这次运行：没完成的节点不再执行，已经做完的改动保留。要再做一次，在流程图里选中节点，退回到它重跑。',
+          ),
     tools: [],
     at: now,
   })

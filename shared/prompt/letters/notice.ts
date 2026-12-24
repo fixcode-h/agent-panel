@@ -55,6 +55,10 @@ export const flowRunLetter = (r: { line: string; phase: string; error: string; s
       ? '看过结论后用 finish_workflow 合回（merge）或放弃（discard）；要改某个节点用 revise_workflow 退回。'
       : '',
     r.phase === 'failed' ? '要它带着意见重跑就用 revise_workflow；不做了就 stop_workflow。' : '',
+    // 只有用户在运行页点「结束流程」的才写这封（父对话自己终止的不写）
+    r.phase === 'cancelled'
+      ? '是用户点了「结束流程」：没跑的节点不再执行，不要自己再起一次，需要接着做先问用户。它的分支上还有改动、确定不要的，用 finish_workflow discard 放弃。'
+      : '',
   ]
     .filter(Boolean)
     .join('\n')

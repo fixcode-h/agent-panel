@@ -102,6 +102,19 @@ test('rewindTo：退回的节点和之后的节点、连同节点下面的步骤
   assert.deepEqual(rewindTo(tk, '不存在'), [])
 })
 
+test('用户结束过流程再退回：没轮到、标成跳过的并行节点也改回待执行，不然它再也不跑、后面的节点少一份输入', () => {
+  const tk = {
+    flowClosed: true,
+    steps: [step('a', 'done', '方案'), step('b', 'skipped', '调研'), step('c', 'skipped', '汇总')],
+  } as unknown as Task
+  rewindTo(tk, '汇总')
+  assert.deepEqual(
+    tk.steps.map((s) => s.status),
+    ['done', 'pending', 'pending'],
+  )
+  assert.equal(tk.flowClosed, undefined)
+})
+
 const LIST: WorkflowEntry[] = [
   {
     id: 'g',

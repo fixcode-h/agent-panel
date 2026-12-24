@@ -673,6 +673,14 @@ export const EN_TASKS: Record<string, string> = {
     "Unfinished nodes won't run; changes already made are kept. Later requests go straight to the main role.",
   '这次运行已经结束，没完成的节点不再执行。之后的要求直接跟主角色说，需要时它会再走一遍流程。':
     "This run is over; unfinished nodes won't execute. Tell the main role what you need next and it will run the flow again when needed.",
+  '没完成的节点不再执行，已经做完的改动保留。发起它的对话会收到通知，要再做一次从那边发起。':
+    "Unfinished nodes won't run; changes already made are kept. The chat that started it will be told; start it again from there.",
+  '没完成的节点不再执行，已经做完的改动保留。要再做一次，在流程图里选中节点，退回到它重跑。':
+    "Unfinished nodes won't run; changes already made are kept. To run it again, pick a node in the flowchart and rerun from there.",
+  '你结束了这次运行：没完成的节点不再执行，已经做完的改动保留。要再做一次，从发起它的对话发起。':
+    "You ended this run. Unfinished nodes won't execute; changes already made are kept. To run it again, start it from the chat that started it.",
+  '你结束了这次运行：没完成的节点不再执行，已经做完的改动保留。要再做一次，在流程图里选中节点，退回到它重跑。':
+    "You ended this run. Unfinished nodes won't execute; changes already made are kept. To run it again, pick a node in the flowchart and rerun from there.",
   '任务正在执行，请先停止': 'The task is running; stop it first',
   只有工作流任务可以结束流程: 'Only workflow tasks can end a flow',
   // 导出、导入、AI 分析

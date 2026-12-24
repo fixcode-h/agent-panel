@@ -37,6 +37,9 @@ export function useCapabilityProbe(projectId: string, path: string, plugins: Rec
   return { rows, error }
 }
 
+/** 侧栏的数字和「技能与 MCP」页各读一份：一处建了、删了，喊另一处也重读，不然同一屏上两个数对不上 */
+const readers = new Set<() => void>()
+
 /**
  * 项目里能列出的技能和 MCP：项目自己的（目录里的技能、识别到的 MCP 配置）和全局库里的。
  * 没有项目（新建项目还没保存）时只有全局的，项目自己的要保存后才读得到目录
@@ -50,6 +53,11 @@ export function useCapsLists(projectId: string | undefined) {
   const [error, setError] = useState('')
   const [tick, setTick] = useState(0)
   const { notice } = useAutoMcpNotice()
+  useEffect(() => {
+    const again = () => setTick((n) => n + 1)
+    readers.add(again)
+    return () => void readers.delete(again)
+  }, [])
   useEffect(() => {
     let live = true
     const pluginName = (id: string) => plugins.find((p) => p.manifest.id === id)?.manifest.name ?? id
@@ -76,7 +84,7 @@ export function useCapsLists(projectId: string | undefined) {
     // 插件列表只用来取插件名，变了不用重读
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, tick])
-  return { own, global, detected, error, reload: () => setTick((n) => n + 1) }
+  return { own, global, detected, error, reload: () => readers.forEach((again) => again()) }
 }
 
 /** 面板自带的 MCP（派子对话、问你、等你操作…）：始终交给 Agent，不进项目清单 */
