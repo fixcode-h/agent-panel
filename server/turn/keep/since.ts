@@ -201,12 +201,15 @@ export async function keptWhole(task: SinceTask, dir: string, vcs: string): Prom
  * 记过的每个文件是不是已经撤回去了：现在和这个对话第一次改它之前一样，或者这个对话改的那几处都不在了——用面板撤掉的有记录，
  * 自己改回去的按留底的内容认（piecesOf），之后别的对话又改过同一个文件也不影响。
  * 不拿 keptWhole 里有没有来反推：脚本新建没 add 的源码、生成的表格在那里多半当产物不算，可它们还在，不能说成撤回去了。
- * 改之前没留内容的、一时读不了的说不清，算还在；清掉了留底的、分叉出来的不在里面
+ * 改之前没留内容的说不清，P4 里问库里那一版，别的算还在；一时读不了的也算还在。清掉了留底的、分叉出来的不在里面
  */
-async function keptUndone(taskId: string, dir: string): Promise<Map<string, boolean>> {
+async function keptUndone(task: SinceTask, dir: string): Promise<Map<string, boolean>> {
+  const taskId = task.id
   await settleKeptTurn(taskId)
   const out = new Map<string, boolean>()
   const taken = takenOver(taskId, dir)
+  /** 还在、可改之前没留内容的（脚本改的） */
+  const blank: string[] = []
   let ran: ReturnType<typeof commandsNow> | undefined
   /** 撤完以后这一轮又用命令改了它：还没记进留底，单独问一次；问不到 P4 时说不清 */
   const again = async (rel: string) => {
@@ -227,8 +230,18 @@ async function keptUndone(taskId: string, dir: string): Promise<Map<string, bool
         ? !!end && live.every(hasBoth) && !(await piecesOf(undefined, steps, end)).length
         : !(await again(rel)))
     out.set(rel, undone)
+    if (!undone && !live.every(hasBoth)) blank.push(rel)
   }
+  for (const rel of await reverted(task, dir, blank)) out.set(rel, true)
   return out
+}
+
+/** 没有留底的几个文件里，P4 上已经还原掉的（p4 revert）：和库里一样，那一版又比这个对话早。对话开始以后提交的不算 */
+async function reverted(task: SinceTask, dir: string, files: string[]) {
+  const start = Date.parse(task.messages[0]?.at ?? '') || 0
+  if (!files.length || !start || (await detectVcs(dir).catch(() => ({ vcs: 'none' }))).vcs !== 'p4') return []
+  const st = await p4Pending(dir, files, start)
+  return files.filter((f) => st?.get(f) === 'back')
 }
 
 /**
@@ -237,7 +250,7 @@ async function keptUndone(taskId: string, dir: string): Promise<Map<string, bool
  * 留底里没有的（分叉出来的对话、清掉了）看消息里记的。more 是另外要算上的，例如这一轮命令刚改的
  */
 export async function keptLeft(task: SinceTask, dir: string, more: Iterable<string> = []) {
-  const undone = await keptUndone(task.id, dir)
+  const undone = await keptUndone(task, dir)
   const own = new Set([...ownFiles(task, dir), ...more, ...undone.keys()])
   for (const f of undoneFiles(task, dir)) if (!undone.has(f)) undone.set(f, true)
   return { left: [...own].filter((f) => !undone.get(f)), undone: [...undone.keys()].filter((f) => undone.get(f)) }

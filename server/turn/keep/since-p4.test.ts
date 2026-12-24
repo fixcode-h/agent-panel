@@ -17,7 +17,7 @@ const { noP4, startP4Sample } = await import('../../vcs/fixtures/real-p4.ts')
 const { p4AutoOpen } = await import('../../hooks/p4-open.ts')
 const { turnFilesHook } = await import('../../hooks/turn-files.ts')
 const { p4Runner } = await import('../../p4-split.ts')
-const { keptDiffOf, keptEdits, keptSince, markReview } = await import('./since.ts')
+const { keptDiffOf, keptEdits, keptLeft, keptSince, markReview } = await import('./since.ts')
 const { beginKeptTurn, endKeptTurn } = await import('./turn.ts')
 
 const skip = noP4
@@ -164,3 +164,22 @@ test('评审过的改动又被还原掉了：要再看，评审看过的那段�
     '以前问不到 P4 就当成没改过文件，收尾不要求评审',
   )
 })
+
+test(
+  '没有留底的（脚本改的）又自己 p4 revert 掉了：和库里一样，不再拿去审；提交了的、还在的照旧',
+  { skip },
+  async () => {
+    // P4 的提交时间只精确到秒：样例里那一版要比对话开始早
+    await new Promise((r) => setTimeout(r, 1100))
+    const c = conv('p6')
+    await c.turn(() =>
+      c.sh(`d=Source; p4 edit $d/Hero.h $d/Hero.cpp && echo '// 脚本' | tee -a $d/Hero.h >> $d/Hero.cpp`),
+    )
+    const left = async () => (await keptLeft(c.task, s.project)).left.sort()
+    assert.deepEqual(await left(), [HERO, 'Source/Hero.h'])
+    s.me.must(['revert', at('Source/Hero.h')])
+    assert.deepEqual(await left(), [HERO])
+    s.me.must(['submit', '-d', '用户提交'])
+    assert.deepEqual(await left(), [HERO])
+  },
+)
