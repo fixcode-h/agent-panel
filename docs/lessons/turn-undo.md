@@ -28,3 +28,9 @@ paths: server/turn/**, server/tasks/routes/actions/revert.ts, server/tasks/route
 - 规则：撤销有整轮的（`revertedAt`）和单个文件的（`undone`）两种记法，要知道一轮还有没有改动、撤光了没有，用 `shared/turn/left-files.ts` 的 `leftFiles`；要知道撤哪几轮、标哪几轮，用 `undoable`（合回去的几轮不算），不直接用 `convChanges`。给每轮改动加新的标记时，把读 `turnChanges` 的地方全搜一遍，和已有的标记两两对一次。
 - 起因：2e68255aa 加了 `undone`，别处照旧只看 `revertedAt`。212e2f9cc 把一个个撤光的子对话当成已经合回，5633beb6a 把单独撤掉的还算没收下、一直「未完成」；工作总结照样贴单独撤掉的代码，`/revert` 又把已经合回的那一轮标成撤掉（2026-12-24 合起来以后查出，分开评审时都看不到）。
 - 防线：`server/tasks/routes/actions/undo-merged.test.ts` 的「合回之后又改出来的照样能撤」「合回以后又改的全撤掉」「共用目录的子对话收下以后」、`shared/review/edited-since.test.ts`、`server/summary/diff.test.ts`。
+
+## 拿文件的修改时间和时钟比先后，要留 `EARLY_MS` 的余量
+
+- 规则：「这一轮里写过它没有」「是不是命令跑着的时候写的」这类判断，时钟那一头减掉 `server/turn/keep/ledger.ts` 的 `EARLY_MS` 再比：文件系统的时间比 `Date.now()` 粗，刚写的文件看上去会早几毫秒。测试里要固定时钟、把文件时间设成早几毫秒，不靠碰运气。
+- 起因：de48bd505 直接拿修改时间和这一轮开始的时间比，本机全过，云端偶尔漏掉一个改过的文件（2026-12-24）。
+- 防线：`server/turn/keep/keep.test.ts` 的「工具前钩子没到」。

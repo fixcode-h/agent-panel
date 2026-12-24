@@ -382,8 +382,11 @@ test('命令跑着的时候别的对话改的、命令跑完以后用户改的�
   assert.deepEqual(names(again), ['gen/x.txt +0 -0'])
 })
 
-test('工具前钩子没到：新建的认得出，改过的照实标没有留底', async () => {
+test('工具前钩子没到：新建的认得出，改过的照实标没有留底', async (t) => {
   const dir = project()
+  // 时钟停住：这一轮从哪一毫秒开始是定的
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date'], now })
   for (const f of ['a.txt', 'late.txt', 'denied.txt']) {
     write(dir, f, '1\n')
     utimesSync(path.join(dir, f), 1, 1)
@@ -394,6 +397,8 @@ test('工具前钩子没到：新建的认得出，改过的照实标没有留�
     write(dir, 'n.txt', 'n\n')
     // CLI 已经写完了才看到它报的改动：内容和现在一样，也不能当成没改
     write(dir, 'late.txt', '2\n')
+    // 文件系统的时间比时钟慢几毫秒：一开始就写的，看上去比这一轮还早
+    utimesSync(path.join(dir, 'late.txt'), (now - 4) / 1000, (now - 4) / 1000)
     keepNamed('k9', path.join(dir, 'late.txt'))
   })
   assert.deepEqual(names(c), ['a.txt +0 -0', 'n.txt +1 -0', 'late.txt +0 -0'])

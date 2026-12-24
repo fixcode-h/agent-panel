@@ -60,6 +60,9 @@ const TOUCHES_MAX = 20_000
 /** 钩子没到时先记着的内容最多这么多字节：正常情况下一份都不会留到最后 */
 const SEEN_MAX = 32 * 1024 * 1024
 
+/** 文件系统的时间戳比时钟粗，刚写的文件看上去会早几毫秒：拿修改时间和时钟比先后时留这么多余量 */
+export const EARLY_MS = 50
+
 const win = process.platform === 'win32'
 export const absKey = (p: string) => {
   const s = path.resolve(p).replace(/\\/g, '/')

@@ -8,7 +8,7 @@ import path from 'node:path'
 import { log } from '../../log.ts'
 import { p4Print } from '../../vcs/p4-print.ts'
 import { p4Esc } from '../../vcs/p4-path.ts'
-import { keepable, sameSnap, takeSnap, touchedByOther } from './ledger.ts'
+import { EARLY_MS, keepable, sameSnap, takeSnap, touchedByOther } from './ledger.ts'
 import { putBlob, type KeptFile, type Snap } from './store.ts'
 
 /** 最多拿这么多个文件去问 P4：平时一个都没有 */
@@ -29,7 +29,8 @@ export async function missedFiles(
     const abs = path.join(dir, rel)
     const now = await readFile(abs).catch(() => null)
     // 看到的和现在一样：没改成（被拒绝、失败）。文件是这一轮里写的，就是看到时已经改完了，不能当成没改
-    if ((was === now || (was && now?.equals(was))) && !(await wroteSince(taskId, abs, Date.parse(begun)))) continue
+    if ((was === now || (was && now?.equals(was))) && !(await wroteSince(taskId, abs, Date.parse(begun) - EARLY_MS)))
+      continue
     const to = await takeSnap(taskId, abs).catch(() => undefined)
     if (!to) continue
     const at = new Date().toISOString()
