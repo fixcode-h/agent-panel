@@ -24,6 +24,8 @@ export const ONESHOT_JOBS = {
   assist: { label: t('AI 创建'), timeoutMs: 0, maxOutput: 32_768 },
   /** 项目的说明文件要读代码核对，走 CLI；全局说明和项目无关，能直连就直连 */
   docs: { label: t('优化说明文件'), timeoutMs: 10 * 60_000, maxOutput: 32_768 },
+  /** UI 设计插件：项目提示词、从设计里总结风格；要看原画的那一步读文件，走 CLI */
+  design: { label: t('UI 设计小活'), timeoutMs: 5 * 60_000, maxOutput: 32_768 },
 } as const satisfies Record<string, OneshotSpec>
 
 export type OneshotJob = keyof typeof ONESHOT_JOBS

@@ -148,6 +148,7 @@
     "server/memo/index",
     "server/merge-build",
     "server/net",
+    "server/oneshot/index",
     "server/open",
     "server/p4-split",
     "server/plugins/mcp",

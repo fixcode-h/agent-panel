@@ -1,6 +1,7 @@
 /** 英文词典的一部分，键是中文原文：一次性小活直接调供应商接口时的报错（server/oneshot） */
 export const EN_ONESHOT: Record<string, string> = {
   优化说明文件: 'Improving instruction files',
+  'UI 设计小活': 'UI design helper tasks',
   '{provider}：{error}': '{provider}: {error}',
   回答被供应商的内容审核拦下了: "The provider's content filter blocked the reply",
   '写到输出上限还没写完，可以换一个模型，或在「模型」里把最大输出调大':
