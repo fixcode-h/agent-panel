@@ -1,6 +1,6 @@
 /** 哪些「名字 → 值」算密钥、遮过的换不回原文时怎么报：设置（./settings.ts）和 MCP 工具（./mcp.ts）共用 */
 import { t } from '../../shared/i18n.ts'
-import { SECRET_RES } from '../hooks/validate.ts'
+import { SECRET_RES } from './patterns.ts'
 
 /** 按名字认：API_KEY、AUTH_TOKEN、SECRET_ACCESS_KEY……；MAX_OUTPUT_TOKENS 这种个数不是（TOKENS 不算 TOKEN） */
 export const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|COOKIE)(_|$)/i
