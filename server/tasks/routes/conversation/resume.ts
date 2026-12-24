@@ -130,12 +130,13 @@ export function resumeRoutes(s: TasksScope): Hono {
         }
       }
       dropEndNotes(entry.task)
-      // 以前放行过「先停在这里」、停在「先问用户」的：点继续就是要它接着做；没开起来就把停点放回去。
-      // 面板自己接着跑的（auto）不算：用户没说话，替他解除就会接着推后面的推送、合并
-      if (!auto) {
-        endStopRelease(entry.task)
+      // 以前放行过「先停在这里」的：点继续就是要它接着做。面板自己接着跑的（auto）不算，用户没说话
+      if (!auto) endStopRelease(entry.task)
+      // 停在「先问用户」的只认他自己暂停、又自己点「继续执行」；没开起来就把停点放回去。
+      // 失败后点「重试」（换个模型也一样）、面板重启后点「全部继续」，只是把没跑完的那一轮跑完：
+      // 他可能还没看到「接下来怎么办」那句话，替他解除就会接着推后面的推送、合并
+      if (!auto && task.status === 'stopped' && task.stopReason === 'user')
         rehold = releaseAskFirst(entry.task, { go: true })
-      }
       if (fresh) {
         const project = task.projectId ? await s.deps.projects.get(task.projectId) : null
         const params = project ? s.paramsOf(project, fresh.id) : {}

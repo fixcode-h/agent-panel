@@ -29,7 +29,7 @@ const { createRun } = await import('./run.ts')
 const { flushHeld, waitChat } = await import('../exec/steering.ts')
 const { newTask, planStalled } = await import('../../shared/task.ts')
 const { applyPlan, bindWait, settleWait } = await import('../../shared/plan/index.ts')
-const { askFirst } = await import('../../shared/plan/ask-first.ts')
+const { askFirst, justHeard } = await import('../../shared/plan/ask-first.ts')
 const { stopReleased, releaseStop } = await import('../../shared/grants/store.ts')
 const { AgentInput } = await import('../../shared/schema.ts')
 const { setLang } = await import('../../shared/i18n.ts')
@@ -56,6 +56,7 @@ const held = (id: string, more: Partial<Task> = {}): Task => {
 const seed = createTaskStore()
 await seed.create(held('auto'))
 await seed.create(held('review'))
+await seed.create(held('asked'))
 const gone = { path: path.join(dir, 'no-such-tree'), branch: 'agent/x', baseBranch: 'no-such-branch', state: 'active' }
 await seed.create(held('lost', { worktree: gone as never }))
 await seed.flushAll()
@@ -81,7 +82,7 @@ const after = async (id: string) => {
 }
 const steps = (tk: Task) => tk.plans[0].steps.map((s) => s.status)
 
-test('面板自己接着跑（到点自动继续、重启后自动继续）不算用户发话：停点和「先停在这里」都留着；用户点「继续」才解除', async () => {
+test('面板自己接着跑（到点自动继续、重启后自动继续）、失败后重试都不算用户发话，停点留着；自己暂停又点「继续执行」才解除', async () => {
   const tk = (await app.get('auto'))!
   releaseStop(tk, '2026-12-01T00:06:00.000Z')
   await post('/auto/resume', { auto: true })
@@ -90,11 +91,30 @@ test('面板自己接着跑（到点自动继续、重启后自动继续）不�
   assert.deepEqual([steps(now), planStalled(now)], [['waiting', 'pending'], false])
   assert.equal(stopReleased(now), true)
 
+  // 失败后点「重试」、换个模型重试：只是把失败的那一轮重发，用户可能还没看到「接下来怎么办」
+  for (const body of [{ latest: false }, { model: 'claude-sonnet-5-5' }]) {
+    await post('/auto/resume', body)
+    now = await after('auto')
+    assert.ok(askFirst(now), JSON.stringify(body))
+    assert.deepEqual([steps(now), planStalled(now)], [['waiting', 'pending'], false])
+  }
+  assert.equal(stopReleased(now), false)
+
+  // 自己暂停了、又自己点「继续执行」
+  Object.assign(now, { status: 'stopped', stopReason: 'user' })
   await post('/auto/resume', { latest: false })
   now = await after('auto')
   assert.equal(askFirst(now), undefined)
   assert.deepEqual([steps(now), planStalled(now)], [['skipped', 'pending'], true])
-  assert.equal(stopReleased(now), false)
+})
+
+test('停下以后只问了一句、那一轮失败了：点「重试」仍然只中性地问一次，不当成同意往下做', async () => {
+  await post('/asked/messages', { text: '改了哪些文件？' })
+  let now = await after('asked')
+  assert.deepEqual([askFirst(now), !!justHeard(now)], [undefined, true])
+  await post('/asked/resume', { latest: false })
+  now = await after('asked')
+  assert.ok(justHeard(now))
 })
 
 test('点「审查改动」只是要看一遍，没说接着做：停点留着', async () => {

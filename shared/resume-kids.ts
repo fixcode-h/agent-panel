@@ -92,10 +92,10 @@ export function resumeNote(
   resumed: string[] = [],
   failed: { id: string; title: string; error: string }[] = [],
 ): string {
-  // 面板自己接着跑的（到点、重启后），计划还停在「先问用户」、或者用户刚回了话还没照着动：不能叫它接着做计划
+  // 面板自己接着跑的（到点、重启后）、失败后重试的，计划还停在「先问用户」、或者用户刚回了话还没照着动：不能叫它接着做计划
   const ask = askFirst(task)
   const how = ask
-    ? `计划${askFirstText(ask)}这次是面板接着跑的，用户还没回话：只把上一轮没说完的话说完，已经问过了就这样结束这一轮。下面要是还列着没跑完的，也等他回话再处理。`
+    ? `计划${askFirstText(ask)}这次只是把没跑完的上一轮跑完，用户还没说接下来怎么办：只把上一轮没说完的话说完，已经问过了就这样结束这一轮。下面要是还列着没跑完的，也等他回话再处理。`
     : justHeard(task)
       ? HEARD_TEXT
       : '先看计划里没做完的步骤接着做，已经完成的不要重做。'

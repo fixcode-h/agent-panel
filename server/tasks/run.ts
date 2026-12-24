@@ -405,8 +405,9 @@ export function createRun(sc: TasksScope) {
       if (rec && (rec.role !== 'user' || rec.panel || rec.child)) m = { ...m, panel: rec.panel ?? 'note' }
     }
     sc.notePlanInput(next, !!m.panel || !!m.child)
-    // 用户发话了：计划停在「先问用户」的解除。排着的按他当时说话的时间算，在停下以前说的不算
-    const spoke = !m.panel && !m.child && !m.peer && !rec?.peer && !m.review
+    // 用户发话了：计划停在「先问用户」的解除。排着的按他当时说话的时间算，在停下以前说的不算；
+    // 排着的在对话里找不到的是面板补给 Agent 的说明（例如独立分支开好了），不是他说的
+    const spoke = !m.panel && !m.child && !m.peer && !rec?.peer && !m.review && !(m.recorded && !rec)
     const rehold = spoke ? releaseAskFirst(next, { since: rec?.at }) : undefined
     // 用户发了新消息：上一轮已经全部做完的 CLI 待办收起，不再一直挂着「待办已完成」
     if (!m.panel && !m.child && !m.peer) next.todos = settledTodos(next.todos)
