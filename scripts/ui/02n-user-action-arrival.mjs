@@ -90,10 +90,12 @@ await runRealShard(import.meta.filename, async (api) => {
 
   // 手动点完成：交给它的话写明哪条还没成立
   await row.getByRole('button', { name: '完成了' }).click()
-  await p
-    .getByText('这几条当时还没成立：Selected.Name = 厨房台面（没有选中）', { exact: false })
-    .first()
-    .waitFor({ timeout: 10000 })
-    .catch(() => errors.push('到达条件：手动点完成后，对话里没有写明哪条还没成立'))
+  const said = p.getByText('这几条当时还没成立：Selected.Name = 厨房台面（没有选中）', { exact: false }).first()
+  // 假 CLI 不到一秒就答完，这句跟着这一轮的过程收起来：已经收起的点开再看，不靠抢在收起之前看到
+  const answered = p.getByText('个字符的任务描述', { exact: false }).last()
+  await answered.waitFor({ timeout: 10000 }).catch(() => errors.push('到达条件：手动点完成后没有接着回复'))
+  await settle(p)
+  if (!(await said.isVisible())) await p.getByRole('button', { name: '展开过程' }).last().click()
+  await said.waitFor({ timeout: 10000 }).catch(() => errors.push('到达条件：手动点完成后，对话里没有写明哪条还没成立'))
   if (await p.getByRole('status', { name: '等你操作' }).count()) errors.push('到达条件：点了完成，卡片还在')
 })
