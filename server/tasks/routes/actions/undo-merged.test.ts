@@ -3,6 +3,7 @@
  * - 合回去的几轮三个撤销接口、撤回都不撤，回同一句话，两边的文件都不动（以前只撤分支里那份，父对话里的还在）；
  * - 合回之后又改出来的照样能撤，只撤到上次合回的样子；
  * - 自己用 git 合回去的，撤的时候认出来；没合过、只是几轮改动互相抵消的不当成合过；
+ * - 合回（收下）以后又改的全撤掉：回到收下时的样子，排在后面的马上开始；从没合回过就撤光的不算合回；
  * - 分支收掉以后在父对话目录里照旧能撤；再继续、分支重建以后，以前的几轮又撤不了。
  * 真仓库 + 真服务端接口，CLI 用 scripts/fake-cli。
  * 运行：npx tsx --test server/tasks/routes/actions/undo-merged.test.ts
@@ -22,6 +23,7 @@ Object.assign(process.env, { AGENT_PANEL_DATA: path.join(dir, 'data'), FAKE_NO_O
 const { createTaskStore } = await import('../../store.ts')
 const { tasksApi } = await import('../../index.ts')
 const { newTask } = await import('../../../../shared/task.ts')
+const { afterWait, waitingAfter } = await import('../../../../shared/children/after.ts')
 const { Project, TaskMessage } = await import('../../../../shared/schema.ts')
 const { Settings } = await import('../../../../shared/settings-schema.ts')
 const { saveSettings } = await import('../../../settings.ts')
@@ -38,7 +40,7 @@ mkdirSync(repo)
 git(repo, 'init', '-q', '-b', 'dev')
 git(repo, 'config', 'user.name', 't')
 git(repo, 'config', 'user.email', 't@t')
-const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone']
+const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never']
 for (const id of KIDS) writeFileSync(path.join(repo, `${id}.txt`), '0\n')
 git(repo, 'add', '.')
 git(repo, 'commit', '-qm', 'init')
@@ -68,6 +70,9 @@ for (const id of KIDS) {
   const baseRef = git(repo, 'rev-parse', 'HEAD')
   await add(id, { parentTaskId: 'parent', worktree: wts[id], baseRef, changes, ...more[id] })
 }
+// 和父对话共用目录的，和几个排在别人后面的
+await add('shared', { parentTaskId: 'parent' })
+for (const id of ['undone', 'never', 'shared']) await add(`next-${id}`, { parentTaskId: 'parent' })
 await store.flushAll()
 const api = tasksApi({
   agents: { list: async () => [], get: async () => null },
@@ -95,7 +100,7 @@ const read = (cwd: string, f: string) =>
   existsSync(path.join(cwd, f)) ? readFileSync(path.join(cwd, f), 'utf8').trim() : null
 /** 子对话的一轮：把几个文件写成给的内容，改动照真的那样记到回复上；消息叫 u<n>、a<n> */
 async function round(id: string, n: number, files: Record<string, string>) {
-  const cwd = wts[id].path
+  const cwd = wts[id]?.path ?? repo
   let got: TurnChanges | undefined
   await beginTurnChanges(id, cwd, [], false)
   for (const [f, text] of Object.entries(files)) writeFileSync(path.join(cwd, f), `${text}\n`)
@@ -190,6 +195,35 @@ test('没合回过、只是两轮改动互相抵消：git 也说「没有要合�
   await round('same', 2, { 'same.txt': '0' })
   const r = await post('same', '/conv-revert', { scope: 'round' })
   assert.deepEqual([r.ok, read(wts.same.path, 'same.txt')], [true, '1'])
+})
+
+test('合回以后又改的全撤掉：排在后面的马上开始，不用等它再说一轮；从没合回过就撤光的接着等', async () => {
+  // 没重启过的：这一轮说完就是「做完了」，不是起服务时收成的「已中断」
+  for (const id of ['undone', 'never']) Object.assign(await get(id), { status: 'done', stopReason: undefined })
+  await round('undone', 1, { 'undone.txt': '1' })
+  await merge('undone')
+  await round('undone', 2, { 'undone.txt': '2' })
+  await round('never', 1, { 'never.txt': '1' })
+  await round('shared', 1, { 'shared.txt': '1' })
+  // 都说完了这一轮；共用目录的收下过、又改了一个文件
+  const now = new Date().toISOString()
+  for (const id of ['undone', 'never', 'shared']) {
+    Object.assign(await get(id), { turnDoneAt: now })
+    const waits = [afterWait([{ id, title: id }], now)]
+    Object.assign(await get(`next-${id}`), { status: 'stopped', stopReason: 'after', watch: { waits } })
+    assert.equal((await send('PATCH', `next-${id}`, '', { pinned: true })).status, 200)
+  }
+  Object.assign(await get('shared'), { mergedAt: now, child: { unaccepted: 1 } })
+  const waiting = async (id: string) => waitingAfter(await get(`next-${id}`))
+  for (const id of ['undone', 'shared', 'never']) {
+    assert.ok(await waiting(id), id)
+    assert.equal((await post(id, '/conv-revert')).ok, true, id)
+  }
+  for (const id of ['undone', 'shared']) await until(`next-${id} 开始`, async () => !(await waiting(id)))
+  // 打开页面会问一次 git：分支和原分支一样，是撤光了，不是合回去了
+  await api.routes.request('/never/worktrees')
+  await new Promise((r) => setTimeout(r, 300))
+  assert.ok(await waiting('never'))
 })
 
 test('分支收掉以后撤的就是父对话目录里那份，照旧能撤；再继续、分支重建以后，以前的几轮又撤不了', async () => {

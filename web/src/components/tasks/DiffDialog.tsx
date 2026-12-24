@@ -40,6 +40,7 @@ import { UnifiedDiff } from '@/components/ui/UnifiedDiff'
 import { hunkLabel } from '@/lib/diff-html'
 import { useParentUndo } from './parent-undo'
 import { undoToast } from './undo-toast'
+import { refreshUndone } from './Worktrees'
 import { diffStats, inlineDiff, numbered, sideBySide, type InlinePart, type Row } from './diff-rows'
 
 type Diff = Awaited<ReturnType<typeof api.taskDiff>>
@@ -522,6 +523,7 @@ export function DiffDialog({
       setConfirm(false)
       if (!r.ok) return void toast.error(t('撤不干净，文件没有动：{reason}', { reason: r.conflicts[0]?.reason ?? '' }))
       onReverted(r.task)
+      refreshUndone(task)
       undoToast(t('已撤销「{path}」的改动', { path: path! }), r)
       onOpenChange(false)
     } catch (e) {

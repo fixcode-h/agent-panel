@@ -24,6 +24,7 @@ import { ChangesTree } from './ChangesTree'
 import { DiffShell } from './DiffDialog'
 import { useParentUndo } from './parent-undo'
 import { undoToast } from './undo-toast'
+import { refreshUndone } from './Worktrees'
 
 /**
  * 改动卡片（外形见 web/src/components/ui/changes-card.tsx，数据见 shared/conv-changes.ts，每一轮的记录见 server/turn/changes.ts）：
@@ -102,6 +103,7 @@ export function ConvChangesCard({
       // 还有没动的文件（没有留底、已经合回父对话的）：卡片接着列它们，不整张写成「已撤销」
       if (!r.left?.length && !merged.length) setDone(isRound ? 'round' : 'conv')
       upsertTask(taskSummary(r.task))
+      refreshUndone(task)
       const what = isRound ? t('已撤销这一轮的改动') : t('已撤销这个对话的改动')
       undoToast(merged.length ? t('已撤销合回父对话之后的改动') : what, r)
     } catch (e) {

@@ -3,6 +3,7 @@ import { childFacts, convState } from '../../../shared/task.ts'
 import { markWrapUp } from '../../../shared/plan/index.ts'
 import { settleMerged } from '../../../shared/tasks/settle.ts'
 import { t } from '../../../shared/i18n.ts'
+import { unacceptedFiles } from '../../../shared/children/unaccepted.ts'
 import { hasHeld } from '../../exec/delivery.ts'
 import { log } from '../../log.ts'
 import { isolated } from '../helpers.ts'
@@ -11,6 +12,7 @@ import type { TasksScope } from '../scope.ts'
 import { alignParentPlan } from './report.ts'
 import { markMergedTurns } from './merged-turns.ts'
 import { branchStatus } from '../branch-status.ts'
+import { recountUnaccepted } from '../children/unaccepted.ts'
 
 /**
  * 独立分支不经 finish_child 合回去以后面板要跟上的事：用户在页面上点「合并」（worktree-routes.ts），
@@ -32,6 +34,15 @@ const allDone = (sc: TasksScope, tk: Task) =>
   convState(childFacts(idleTask(sc, tk), { background: sc.pendingJobs(tk.id) })) === 'done'
 
 /**
+ * 从没合回过、改过的几轮全被用户撤掉了：分支和原分支一样是因为撤光了，不是合回去了。
+ * 用户多半要它重做，排在后面的接着等；它再做一轮、父对话继续时照旧收口
+ */
+const allUndone = (tk: Task) => {
+  const turns = tk.messages.filter((m) => m.turnChanges?.files.length)
+  return !tk.mergedAt && turns.length > 0 && turns.every((m) => m.turnChanges!.revertedAt)
+}
+
+/**
  * 把「已经合回去了」记到对话上，返回改没改、是不是可以放行等它的（做完的子对话）：
  * - 面板自己停下、只剩合回的改回答完了（settleMerged），和「已合并」的绿勾对得上；
  * - 计划里只剩「合回」那一步的标完成：自己用 git 合的没有别的地方替它标；
@@ -51,7 +62,7 @@ async function noteMerged(sc: TasksScope, id: string, by: 'page' | 'git') {
       const next: Task = { ...tk, plans: structuredClone(tk.plans) }
       const wrapped = markWrapUp(next, 'merge', 'done', `已合回「${tk.worktree!.baseBranch}」`)
       const settled = !sc.live.has(id) && settleMerged(next)
-      ready = !!tk.parentTaskId && !tk.resolved && allDone(sc, next)
+      ready = !!tk.parentTaskId && !tk.resolved && allDone(sc, next) && !(by === 'git' && allUndone(tk))
       const mark = ready && (by === 'page' || !tk.mergedAt || tk.mergedAt < (tk.turnDoneAt ?? ''))
       if (!settled && !mark) return null
       return {
@@ -78,15 +89,16 @@ export async function afterBranchMerged(sc: TasksScope, id: string, by: 'page' |
   if (by === 'git' && !changed) return
   const child = await readTask(sc, id)
   if (!child?.parentTaskId) return
-  const parentId = child.parentTaskId
   await alignParentPlan(sc, child)
-  // 不等启动完：页面在等合并的结果。启动过的不会再启动一次（after-deps.ts 的 launch 启动前再核对）
-  if (ready)
-    void sc.releaseAfter(parentId).catch((e) => {
-      log.error('task', '启动排在后面的子对话失败', { task: id, error: (e as Error).message })
-      sc.alertOn(parentId, 'panel', t('启动排在后面的子对话时出错'), 'error')(e)
-    })
+  if (ready) release(sc, child.parentTaskId, id)
 }
+
+/** 放行父对话名下排在后面的子对话。不等启动完：页面在等结果。启动过的不会再启动一次（after-deps.ts 的 launch 启动前再核对） */
+const release = (sc: TasksScope, parentId: string, id: string) =>
+  void sc.releaseAfter(parentId).catch((e) => {
+    log.error('task', '启动排在后面的子对话失败', { task: id, error: (e as Error).message })
+    sc.alertOn(parentId, 'panel', t('启动排在后面的子对话时出错'), 'error')(e)
+  })
 
 /**
  * 子对话要撤文件之前先问一次 git：父对话、用户自己 git merge 的，没人打开过分支列表时面板还不知道，
@@ -98,4 +110,21 @@ export async function askMerged(sc: TasksScope, tk: Task) {
   const project = await sc.deps.projects.get(tk.projectId)
   const st = project && (await branchStatus(sc, tk.id, project.path, tk.worktree!).catch(() => null))
   if (st && st.merged) await afterBranchMerged(sc, tk.id, 'git')
+}
+
+/**
+ * 用户在页面上撤销了改动之后对一次：收下（合回）以后又改的撤光了，就回到收下时的样子。
+ * 子对话已经停着，不会再有一轮结束去对，不在这里对的话页面、父计划一直写它没做完，排在后面的一直不开始。
+ * 撤回到前面、重新生成不走这里：用户马上要接着说，放行了后面的就拿不到它接下来改的
+ */
+export async function afterUndo(sc: TasksScope, id: string) {
+  const tk = await readTask(sc, id)
+  if (!tk?.parentTaskId) return
+  if (isolated(tk)) return askMerged(sc, tk)
+  if (!tk.child?.unaccepted) return
+  await recountUnaccepted(sc, id)
+  const now = await readTask(sc, id)
+  if (!now?.parentTaskId || unacceptedFiles(now)) return
+  await alignParentPlan(sc, now)
+  release(sc, now.parentTaskId, id)
 }

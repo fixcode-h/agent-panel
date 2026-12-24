@@ -57,6 +57,11 @@ const reload = createReloader((taskId) =>
 /** 合并、删除、提交这些动作做完以后重新读：正在读的那次可能是动作之前开始的，不搭它的 */
 export const refreshWorktrees = (taskId: string) => reload(taskId, `acted:${Date.now()}`)
 
+/** 在页面上撤销了改动：没合回的可能撤光了，状态条上的「合并」、右栏的「改动还没合回」跟着重新看 */
+export const refreshUndone = (task: Partial<Pick<Task, 'id' | 'worktree'>>) => {
+  if (task.id && task.worktree?.state === 'active') void refreshWorktrees(task.id)
+}
+
 /** 这个对话（和名下子对话）的独立分支；key 变了（这一轮结束、状态变了）就重新读 */
 export function useWorktrees(taskId: string, key: string, enabled = true) {
   const items = useSyncExternalStore(subscribe, () => cache.get(taskId))

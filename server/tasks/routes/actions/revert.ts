@@ -17,9 +17,8 @@ import { unkeptWhy } from '../../../../shared/turn/unkept.ts'
 import type { TasksScope } from '../../scope.ts'
 import { settleBefore } from '../../helpers.ts'
 import { currentTask, idleTask, readTask } from '../../read.ts'
-import { askMerged } from '../../merge/merged-back.ts'
+import { afterUndo, askMerged } from '../../merge/merged-back.ts'
 import { undoRef } from '../../merge/merged-turns.ts'
-import { recountUnaccepted } from '../../children/unaccepted.ts'
 
 /** 撤掉之后还要告诉用户的：没有留底没动的、P4 那边没跟上的、还要先 resolve 的 */
 export const undoRest = (r: UndoRest): UndoRest => ({
@@ -56,7 +55,7 @@ export async function saveReverted(s: TasksScope, id: string, dir: string, turns
   if (entry) entry.rev++
   const saved = await s.store.update(id, tk, { now: true })
   if (!saved) return null
-  await recountUnaccepted(s, id)
+  await afterUndo(s, id)
   return idleTask(s, (await readTask(s, id)) ?? saved)
 }
 
