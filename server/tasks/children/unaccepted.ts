@@ -45,6 +45,16 @@ export const unacceptedCounted = async (id: string): Promise<void> => {
   await counting.get(id)?.catch(() => {})
 }
 
+/**
+ * 等最近一轮的改动记进消息、没收下的也数完，再读这个对话。一轮说完到记完要问 git、P4：按「改动撤光了没有」
+ * （shared/turn/undone.ts）往下走的都从这里读，不然刚重做完看到的还是上一轮撤光的样子
+ */
+export async function countedTask(sc: Pick<TasksScope, 'live' | 'store'>, id: string): Promise<Task | null> {
+  await settleTurn(id)
+  await unacceptedCounted(id)
+  return readTask(sc, id)
+}
+
 /** 父对话名下的子对话，都数完了再读 */
 export async function countedChildren(sc: TasksScope, parentId: string): Promise<Task[]> {
   await Promise.all((await sc.store.childrenOf(parentId)).map((k) => unacceptedCounted(k.id)))

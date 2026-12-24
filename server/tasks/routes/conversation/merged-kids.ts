@@ -5,8 +5,8 @@ import type { Task } from '../../../../shared/schema.ts'
 import { taskDeleted } from '../../../../shared/task.ts'
 import { needsRedo, undoneSince } from '../../../../shared/turn/undone.ts'
 import { log } from '../../../log.ts'
+import { countedTask } from '../../children/unaccepted.ts'
 import { isolated } from '../../helpers.ts'
-import { readTask } from '../../read.ts'
 import type { TasksScope } from '../../scope.ts'
 
 type Scope = Pick<TasksScope, 'store' | 'live' | 'advanceChildTo' | 'releaseAfter'>
@@ -37,7 +37,7 @@ export async function closeMergedKids(s: Scope, parent: Task): Promise<string[]>
   const closed: Task[] = []
   for (const k of kids) {
     // 列表里的那份没有改动记录，撤没撤光要读完整的
-    const full = await readTask(s, k.id)
+    const full = await countedTask(s, k.id)
     if (!full || undoneSince(full)) continue
     // 不发信：父对话正要续接，结果写进续接说明就够了
     const r = await s.advanceChildTo(k.id, { quiet: true }).catch((e) => {
@@ -64,7 +64,7 @@ export async function closeMergedKids(s: Scope, parent: Task): Promise<string[]>
 export async function undoneKids(s: Pick<TasksScope, 'store' | 'live'>, parentId: string): Promise<Task[]> {
   const out: Task[] = []
   for (const k of (await s.store.childrenOf(parentId)).filter(open)) {
-    const kid = await readTask(s, k.id)
+    const kid = await countedTask(s, k.id)
     if (!kid || kid.working || kid.status === 'failed' || openWork(kid).length || diagnosisLeft(kid)) continue
     const halted = kid.status === 'stopped' && kid.stopReason === 'user'
     if (!halted && needsRedo(kid)) out.push(kid)

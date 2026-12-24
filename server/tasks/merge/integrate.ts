@@ -15,6 +15,7 @@ import { catchUpKept, changedAfterWrap } from './fresh-changes.ts'
 import { PARENT_ACCEPTED_LETTER, parentMergeFailedLetter } from '../../../shared/prompt/letters/wrap.ts'
 import { undoneNext } from '../../../shared/prompt/letters/child-report.ts'
 import { needsRedo } from '../../../shared/turn/undone.ts'
+import { countedTask } from '../children/unaccepted.ts'
 
 /**
  * 共用目录的子对话（P4、没有版本管理、项目设成共用目录）收尾：没有分支要合，父对话收下就是验收。
@@ -67,7 +68,7 @@ export async function acceptShared(ctx: MergeCtx, parent: Task, tk: Task): Promi
  */
 export async function finishChildStep(ctx: MergeCtx, parent: Task, childId: string): Promise<FinishResult> {
   const { sc, merging } = ctx
-  const tk = await readTask(sc, childId)
+  const tk = await countedTask(sc, childId)
   if (!tk || tk.parentTaskId !== parent.id)
     return { ok: false, info: '找不到这个子对话：id 从 list_conversations 取，只能收尾你自己名下的子对话' }
   if (tk.resolved) return { ok: true, info: `子对话「${tk.title}」已经完成了，不用再收尾` }

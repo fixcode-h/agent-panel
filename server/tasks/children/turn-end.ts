@@ -12,7 +12,7 @@ import { panelWrap } from '../../../shared/wrap-up.ts'
 import { diagnosisLeft } from '../../../shared/bug/phase.ts'
 import { isolated } from '../helpers.ts'
 import type { TasksScope } from '../scope.ts'
-import { readTask, turnAgain } from '../read.ts'
+import { turnAgain } from '../read.ts'
 import type { ChildrenCtx } from './context.ts'
 import { advanceChildTo } from './complete.ts'
 import { reportChild } from './report.ts'
@@ -23,7 +23,7 @@ import { awaitingAt } from '../awaiting.ts'
 import { letGo } from '../let-stop.ts'
 import { unacceptedFiles } from '../../../shared/children/unaccepted.ts'
 import { undoneSince } from '../../../shared/turn/undone.ts'
-import { noteUnaccepted } from './unaccepted.ts'
+import { countedTask, noteUnaccepted } from './unaccepted.ts'
 import { taskLog } from '../log.ts'
 
 /**
@@ -58,7 +58,7 @@ export function settleChildTurn(ctx: ChildrenCtx, child: Task, turn?: TurnInfo) 
   void (async () => {
     // 共用目录的先数还有几个改过的文件没被父对话收下：提醒不提醒、状态是不是「未完成」都看它
     await noteUnaccepted(sc, child.id)
-    const now = (await readTask(sc, child.id)) ?? child
+    const now = (await countedTask(sc, child.id)) ?? child
     // 共用目录的子对话（P4、没有版本管理）改完没请收尾：和独立分支一样提醒一次，评审、验收不因版本管理方式省掉
     if (!isolated(now) && !hasHeld(now.id) && !now.resolved && (await nudgeMerge(ctx, now))) return
     if (await ctx.drive.nudgePlan(now, turn)) return
@@ -76,7 +76,9 @@ export function settleChildTurn(ctx: ChildrenCtx, child: Task, turn?: TurnInfo) 
 export async function settleChildWorktree(ctx: ChildrenCtx, childId: string, turn?: TurnInfo) {
   const { sc } = ctx
   await noteUnaccepted(sc, childId)
-  const tk = await readTask(sc, childId)
+  // 独立分支的不用数，但这一轮改了什么一样要等记完：没等的话，撤光以后刚重做完的还当成撤光的，不催它合回、
+  // 给父对话发「等它重做」，流程停在那里没有东西推（2026-12-24）
+  const tk = await countedTask(sc, childId)
   if (!tk?.parentTaskId) return
   // 被叫停的（父对话停下、用户暂停……）只上报现在的状态（已中断），不在这时收口成完成、删独立分支：
   // 没开工的子对话按完成条件什么都不缺，会被误判成交付完了（摸底报告第 3 条）。继续时由它接着做

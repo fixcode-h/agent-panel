@@ -20,6 +20,7 @@ const { createWorktree } = await import('../exec/worktree.ts')
 const { createChildren } = await import('./children/index.ts')
 const { childMerged } = await import('./merge/after-merge.ts')
 const { finishChildStep } = await import('./merge/integrate.ts')
+const { beginTurnChanges, endTurnChanges } = await import('../turn/changes.ts')
 
 const repo = path.join(dir, 'repo')
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
@@ -199,6 +200,22 @@ test('改动从没合回过、又被用户撤光的子对话又说了一轮：�
   const r = await finishChildStep({ sc: x.sc, merging: new Set() } as never, { id: 'dad' } as Task, 'kid')
   assert.deepEqual([r.ok, x.task.resolved], [false, undefined])
   assert.match(r.info, /先不收：它的改动被用户全部撤掉了/)
+
+  // 接着让它重做，刚说完：这一轮改了什么还在写（要问 git），等写完再判断
+  const asked: string[] = []
+  const sendToChild = async (...a: unknown[]) => (asked.push(String(a[2])), { ok: true })
+  Object.assign(x.sc, { sendToChild, childUnmerged: async () => true })
+  Object.assign(x.sc.deps, { agents: { list: async () => [] } })
+  const tools = [{ kind: 'edit', label: 'a.ts' }]
+  const m3 = TaskMessage.parse({ id: 'm3', role: 'agent', at: new Date().toISOString(), text: '重做好了', tools })
+  await beginTurnChanges('kid', wt.path, [], false)
+  writeFileSync(path.join(wt.path, 'a.ts'), '2\n')
+  x.task.messages.push(m3)
+  void endTurnChanges('kid', (c) => void (m3.turnChanges = c))
+  x.kids.settleChildTurn(x.task)
+  await x.until(() => asked.length > 0 || letters.length > 1)
+  assert.match(asked[0] ?? '', /合回/)
+  assert.equal(letters.length, 1, '以前没等记完，又报一遍「等它重做」，没有人再推它')
 })
 
 test('共用目录的子对话改了文件、提醒过还没请验收就停下：报未完成并说明原因，不报已完成；没改、撤光了的照常完成', async () => {

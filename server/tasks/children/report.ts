@@ -16,6 +16,7 @@ import type { TasksScope } from '../scope.ts'
 import { letterResult } from '../../../shared/children/letter.ts'
 import { childSummaryCards } from '../../../shared/summary/card.ts'
 import { freshTask, readTask, turnAgain } from '../read.ts'
+import { countedTask } from './unaccepted.ts'
 import { blockedSinceRelease, stopFree } from '../../hooks/keep-going.ts'
 import type { ChildrenCtx } from './context.ts'
 import { childCountsOf, freshChildCounts } from './count.ts'
@@ -55,7 +56,7 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   if (sc.shuttingDown) return
   // 卡住了、面板正在重启它或找人接手：结论出来前不报中断 / 失败（恢复了照常报，换人接手由那边写信）
   if (sc.childRecovering(childId)) return
-  const tk = await readTask(sc, childId)
+  const tk = await countedTask(sc, childId)
   if (!tk?.parentTaskId) return
   // 它完成、失败、没了都可能影响排在它后面的子对话（shared/children/after.ts）：顺带扫一遍
   void sc

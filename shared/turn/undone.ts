@@ -20,6 +20,7 @@ const latest = (at: string[]) => at.sort().at(-1) ?? ''
  * 只看每轮的记录会认错：记录里混着同一段时间用户改的文件，它自己改了又改回去的也还列着，把它剩下的那个撤掉以后
  * 看着还剩别的。所以用户撤完那一刻面板按实际内容对一次，什么都不剩就记下时间（child.undoneAt，记的地方见
  * server/tasks/merge/merged-back.ts），那之前的几轮不再逐个看。
+ * 这一轮的记录一轮说完以后才写上：服务端按它往下走之前先等记完、数完（server/tasks/children/unaccepted.ts 的 countedTask）
  */
 export function undoneSince(tk: Kid): string {
   if (!tk.parentTaskId || tk.resolved || settledSince(tk)) return ''
