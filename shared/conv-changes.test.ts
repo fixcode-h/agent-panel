@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { changeList, convChanges, firstScope, scopeChanges } from './conv-changes.ts'
+import { changeList, convChanges, fileSpans, firstScope, scopeChanges } from './conv-changes.ts'
 
 const turn = (id: string, files: { path: string; add: number; del: number }[], revertedAt?: string) => ({
   id,
@@ -143,4 +143,19 @@ test('右栏的清单：有留底的换成实际行数，补上只有卡片记�
   assert.deepEqual(list([...now, user, agent({ id: 'm3' }, edit('a.ts'))])[0], 'a.ts 9/9')
   kept.turnChanges.spans = [{ from: 'abc', to: 'def' }]
   assert.deepEqual(list(now), ['a.ts 9/9', 'b.ts 9/9', 'x.bin 9/9', 'back.ts 9/9'])
+})
+
+test('看、撤一个文件用哪几段：只要记着改过它、没撤掉的那几轮', () => {
+  const file = (path: string) => ({ path, add: 1, del: 0 })
+  const undone = turn('m2', [file('a.ts'), file('b.ts')])
+  Object.assign(undone.turnChanges, { undone: ['a.ts'] })
+  const messages = [
+    turn('m1', [file('a.ts')], '2026-01-01T00:00:00Z'),
+    undone,
+    // 这一轮只有别的对话改了 a.ts：git 的快照里带着，这几段不能用
+    turn('m3', [file('b.ts')]),
+    turn('m4', [file('a.ts')]),
+  ]
+  const of = (f: string) => fileSpans(messages as never, f).map((s) => s.from)
+  assert.deepEqual([of('a.ts'), of('b.ts')], [['m4-a'], ['m2-a', 'm3-a']])
 })

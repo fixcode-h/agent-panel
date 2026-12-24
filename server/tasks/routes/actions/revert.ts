@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { gitNumstat, gitRevertFile } from '../../../exec/git.ts'
+import { aroundMerge } from '../../../turn/changes.ts'
 import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
 import {
   changeList,
@@ -10,6 +11,7 @@ import {
   parseScope,
   scopeChanges,
 } from '../../../../shared/conv-changes.ts'
+import { currentRound } from '../../../../shared/turn-outputs/pick.ts'
 import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'
 import type { Task } from '../../../../shared/schema.ts'
 import { taskLog } from '../../log.ts'
@@ -137,7 +139,7 @@ export function revertRoutes(s: TasksScope): Hono {
         if (!r.ok) return c.json(r)
       } else if (file in tk.baseline)
         return s.bad(c, t('这个文件在任务开始前就有没提交的改动，撤销会一起丢掉，请在编辑器里手动处理'))
-      else await gitRevertFile(dir, tk.baseRef, file)
+      else await aroundMerge(dir, () => gitRevertFile(dir, tk.baseRef, file), id)
     } catch (e) {
       return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))
     }
@@ -159,17 +161,14 @@ export function revertRoutes(s: TasksScope): Hono {
     const m = tk.messages.find((x) => x.id === msg)
     const ch = m?.turnChanges
     if (!m || !ch) return s.bad(c, t('这一轮没有记下改动'), 404)
-    if (ch.revertedAt) return s.bad(c, t('这一轮的改动已经撤销过了'), 409)
+    const files = ch.files.map((f) => f.path).filter((f) => !ch.undone?.includes(f))
+    if (ch.revertedAt || (ch.files.length && !files.length)) return s.bad(c, t('这一轮的改动已经撤销过了'), 409)
     const dir = await s.taskDir(tk)
     if (!dir) return s.bad(c, t('任务没有工作目录'), 404)
     let r: UndoResult
     try {
-      r = await undoSpans(
-        dir,
-        ch.spans,
-        ch.files.map((f) => f.path),
-        earlierSpans(tk.messages, m.id, tk.baseRef),
-      )
+      const earlier = earlierSpans(tk.messages, m.id, tk.baseRef)
+      r = await aroundMerge(dir, () => undoSpans(dir, ch.spans, files, earlier), id)
     } catch (e) {
       return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))
     }
@@ -194,12 +193,10 @@ export function revertRoutes(s: TasksScope): Hono {
     if (!dir) return s.bad(c, t('任务没有工作目录'), 404)
     let r: UndoResult
     try {
-      r = await undoSpans(
-        dir,
-        ch.spans,
-        ch.files.map((f) => f.path),
-        earlierSpans(tk.messages, ch.turns[0], tk.baseRef),
-      )
+      const files = ch.files.map((f) => f.path)
+      const earlier = earlierSpans(tk.messages, ch.turns[0], tk.baseRef)
+      const mine = (f: string) => fileSpans(round ? currentRound(tk.messages) : tk.messages, f)
+      r = await aroundMerge(dir, () => undoSpans(dir, ch.spans, files, earlier, mine), id)
     } catch (e) {
       return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))
     }

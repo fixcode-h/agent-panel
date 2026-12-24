@@ -12,7 +12,7 @@ import type { TreeSpan, UndoConflict } from '../../exec/git.ts'
 import { merge3 } from '../../exec/merge3.ts'
 import { utf16Of } from '../../exec/unified.ts'
 import { log } from '../../log.ts'
-import { markUndone } from './ledger.ts'
+import { markUndone, touchedByUndo } from './ledger.ts'
 import { p4Undo, writable, type UndoFile } from './p4-undo.ts'
 import { kept, loadSpans, snapBytes, type LoadedSpan } from './read.ts'
 import { readSpans, type Manifest, type Snap, type Step } from './store.ts'
@@ -176,11 +176,11 @@ export async function undoKept(cwd: string, spans: TreeSpan[], files: string[]):
       continue
     }
     const earlier = before.flatMap((m) => (m.files[file]?.steps ?? []).map((step) => ({ step })))
-    let r = await undoOne(file, abs, steps, earlier)
-    // 撞上的可能是以前就撤掉了的那几步：之后别的对话又改到同一处。只撤还没撤过的再试一次。
-    // 不一上来就跳过：撤完以后用户自己又改回来的，这次还要撤
+    // 以前撤掉了的那几步不再撤：之后别的对话又改了同一处（哪怕改成一样的），那是别人的。
+    // 全撤过了又来撤的，可能是用户自己又改了回来：照样再撤一次，撞上了才当成没有可撤的
     const live = steps.filter((s) => !s.step.undone)
-    if (typeof r === 'string' && live.length < steps.length) r = await undoOne(file, abs, live, earlier)
+    let r = await undoOne(file, abs, live.length ? live : steps, earlier)
+    if (typeof r === 'string' && !live.length) r = await undoOne(file, abs, [], earlier)
     if (typeof r === 'string') conflicts.push({ path: file, reason: r })
     else plans.push({ ...r, steps })
   }
@@ -200,7 +200,10 @@ export async function undoKept(cwd: string, spans: TreeSpan[], files: string[]):
   const p4 = track.length ? await p4Undo(root, track) : undefined
   const no = await p4?.before()
   if (no) throw new Error(no)
-  for (const p of todo) await restore(p)
+  for (const p of todo) {
+    await restore(p)
+    await touchedByUndo(first.owner, p.abs)
+  }
   await noteUndone(
     loaded,
     plans.map((p) => p.file),

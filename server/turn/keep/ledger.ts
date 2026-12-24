@@ -46,8 +46,16 @@ interface Book extends OpenManifest {
 }
 
 const books = taskMap<Book>('turn-keep 这一轮的留底') // 运行时（task-state 登记，对话删掉时跟着清）：每次改动都落盘，重启后从盘上接回来
+interface Touch {
+  /** 空的是还没有对话改过它，只有面板撤销时写过 */
+  task: string
+  at: number
+  opened?: boolean
+  /** 那以后面板又替哪个对话撤过它：磁盘上现在的样子是撤完的，不是 task 改出来的 */
+  undo?: { task: string; at: number }
+}
 /** 每个文件最后是哪个对话动的、什么时候（绝对路径）：一轮收尾时磁盘上的样子算不算自己的、命令改的是不是别人改的，看它 */
-const touches = new Map<string, { task: string; at: number; opened?: boolean }>() // 模块状态：运行时，重启后那一轮分不清别的对话刚改的
+const touches = new Map<string, Touch>() // 模块状态：运行时，重启后那一轮分不清别的对话刚改的
 const TOUCHES_MAX = 20_000
 /** 钩子没到时先记着的内容最多这么多字节：正常情况下一份都不会留到最后 */
 const SEEN_MAX = 32 * 1024 * 1024
@@ -73,20 +81,22 @@ let clock = 0 // 模块状态：运行时，只为了时间戳不重复
 const tick = () => new Date((clock = Math.max(Date.now(), clock + 1))).toISOString()
 
 /** opened：P4 里是面板替某个对话签出的，不是用户自己打开的 */
-function touch(abs: string, task: string, opened = touches.get(absKey(abs))?.opened) {
-  const k = absKey(abs)
+const touch = (abs: string, task: string, opened = touches.get(absKey(abs))?.opened) =>
+  setTouch(absKey(abs), { task, at: Date.now(), ...(opened ? { opened } : {}) })
+function setTouch(k: string, t: Touch) {
   touches.delete(k)
-  touches.set(k, { task, at: Date.now(), ...(opened ? { opened } : {}) })
+  touches.set(k, t)
   if (touches.size > TOUCHES_MAX) for (const old of [...touches.keys()].slice(0, TOUCHES_MAX / 2)) touches.delete(old)
 }
 /** 最后动它的是别的对话（since 之后的才算；它还没报改完的，多半正在写，也算） */
 export function touchedByOther(abs: string, taskId: string, since = 0) {
   const t = touches.get(absKey(abs))
-  return !!t && t.task !== taskId && (t.at >= since || !waitingOn(abs, taskId).next().done)
+  if (t?.undo && t.undo.task !== taskId && t.undo.at >= since) return true
+  return !!t?.task && t.task !== taskId && (t.at >= since || !waitingOn(abs, taskId).next().done)
 }
 
 /** 最后动它的对话；面板重启前的、没有对话动过的不知道 */
-export const lastTouch = (abs: string) => touches.get(absKey(abs))?.task
+export const lastTouch = (abs: string) => touches.get(absKey(abs))?.task || undefined
 
 export const sameSnap = (a: Snap, b: Snap) =>
   'h' in a && 'h' in b
@@ -274,20 +284,33 @@ export function keepAfter(
       last.to = now
       touch(abs, taskId, before === 'edit' || undefined)
       changed = true
-      // 别的对话已经拍过「改之前」、还没写（在等用户批准）：它会在现在这份上改，起点换成现在的，不然撤销它时会把这次的改动带走
-      if (wrote)
-        for (const w of waitingOn(abs, taskId)) {
-          const step = w.b.files[w.rel]?.steps
-          const wl = step?.at(-1)
-          const base = wl && (await takeSnap(w.id, abs).catch(() => undefined))
-          if (!base) continue
-          if (sameSnap(wl.from, wl.to)) Object.assign(wl, { from: base, to: base, other: true })
-          else step!.push({ at: tick(), from: base, to: base, other: true })
-          void persist(w.id, w.b)
-        }
+      if (wrote) await rebaseWaiting(abs, taskId)
     }
     if (changed) await persist(taskId, b)
   })
+}
+
+/** 别的对话已经拍过「改之前」、还没写（在等用户批准）：它会在现在这份上改，起点换成现在的，不然撤销它时会把这次的改动带走 */
+async function rebaseWaiting(abs: string, taskId: string) {
+  for (const w of waitingOn(abs, taskId)) {
+    const step = w.b.files[w.rel]?.steps
+    const last = step?.at(-1)
+    const base = last && (await takeSnap(w.id, abs).catch(() => undefined))
+    if (!base) continue
+    if (sameSnap(last.from, last.to)) Object.assign(last, { from: base, to: base, other: true })
+    else step!.push({ at: tick(), from: base, to: base, other: true })
+    void persist(w.id, w.b)
+  }
+}
+
+/**
+ * 面板撤这个对话的改动时写了这个文件：同一个目录里别的对话可能正做到一半，收尾时不能把撤掉的那几行当成它改的——
+ * 不然它的卡片上多出别人的行，撤它的时候又把已经撤掉的改动写回磁盘。最后是哪个对话改的不变，P4 分变更列表要看
+ */
+export async function touchedByUndo(taskId: string, abs: string) {
+  const k = absKey(abs)
+  setTouch(k, { ...(touches.get(k) ?? { task: '', at: 0 }), undo: { task: taskId, at: Date.now() } })
+  await rebaseWaiting(abs, taskId)
 }
 
 function noteFail(taskId: string, file: string, e: unknown) {

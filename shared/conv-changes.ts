@@ -76,9 +76,15 @@ export function convChanges(messages: Pick<TaskMessage, 'id' | 'turnChanges'>[])
   }
 }
 
-/** 看、撤一个文件要用的那几段：单独撤掉过它的那几轮不算，之后又改了它的话只剩后来改的 */
-export const fileSpans = (messages: Pick<TaskMessage, 'id' | 'turnChanges'>[], file: string) =>
-  convChanges(messages.filter((m) => !m.turnChanges?.undone?.includes(file))).spans
+/**
+ * 看、撤一个文件要用的那几段：记着改过它的那几轮。单独撤掉过它的那几轮不算，之后又改了它的话只剩后来改的；
+ * 只有别的对话改了它的那几轮也不算（git 的快照拍整个目录，里面带着别人改的）
+ */
+export const fileSpans = (messages: Pick<TaskMessage, 'turnChanges'>[], file: string) =>
+  messages.flatMap(({ turnChanges: ch }) => {
+    const mine = ch && !ch.revertedAt && !ch.undone?.includes(file) && ch.files.some((f) => f.path === file)
+    return mine ? ch.spans : []
+  })
 
 /**
  * 消息里记着的文件现在怎样（改动卡片上还列着的见 convChanges）：

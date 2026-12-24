@@ -1,11 +1,12 @@
 import { Hono, type Context } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { Task } from '../../../../shared/schema.ts'
+import { aroundMerge } from '../../../turn/changes.ts'
 import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
 import { settleTurn } from '../../../turn/track.ts'
 import { createWorktree } from '../../../exec/worktree.ts'
 import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'
-import { convChanges, earlierSpans } from '../../../../shared/conv-changes.ts'
+import { convChanges, earlierSpans, fileSpans } from '../../../../shared/conv-changes.ts'
 import { taskLog } from '../../log.ts'
 import { log } from '../../../log.ts'
 import { settleBefore, TaskBusyError } from '../../helpers.ts'
@@ -137,12 +138,10 @@ export function historyRoutes(s: TasksScope): Hono {
       if (!dir) return s.bad(c, t('任务没有工作目录'), 404)
       let r: UndoResult
       try {
-        r = await undoSpans(
-          dir,
-          cut.spans,
-          cut.files.map((f) => f.path),
-          earlierSpans(task.messages, cut.turns[0], task.baseRef),
-        )
+        const files = cut.files.map((f) => f.path)
+        const earlier = earlierSpans(task.messages, cut.turns[0], task.baseRef)
+        const mine = (f: string) => fileSpans(task.messages.slice(i), f)
+        r = await aroundMerge(dir, () => undoSpans(dir, cut.spans, files, earlier, mine), task.id)
       } catch (e) {
         return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))
       }

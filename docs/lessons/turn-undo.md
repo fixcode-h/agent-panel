@@ -10,3 +10,15 @@ paths: server/turn/**, server/tasks/routes/actions/revert.ts, server/tasks/route
 - 撤销有两份实现（git 快照 `server/exec/git.ts`、留底 `server/turn/keep/undo.ts`）：改一边的规则，另一边同一次改完、各补一条测试。
 - 起因：8543dd5f0 只看「现在是不是改完的样子」，同一处改过两轮的文件单独撤掉以后，再撤这一轮、整个对话都报冲突，一个文件都撤不了；用户自己改回去的，撤完还留在 P4 待提交里。当时只修了留底那份，git 项目里同样的问题一直留到 2026-12-23。
 - 防线：`server/turn/keep/keep.test.ts` 和 `server/turn/changes.test.ts` 的「先单独撤过」、`server/tasks/routes/actions/undo.test.ts`、`keep-p4.test.ts` 的「用户自己把内容改回去了」、`kept.test.ts` 的「已经自己还原了」。
+
+## 撤一批文件时按每个文件给段，不拿整轮的段去撤每个文件
+
+- 规则：一轮里有的文件单独撤掉过、有的只有别的对话改过（git 的快照拍整个目录）。撤整个对话、撤回消息时，每个文件只用 `fileSpans` 给的那几段；留底那份跳过标了 `undone` 的几步。撤过的再撤一次，会把别的对话后来在同一处改的带走。
+- 起因：b45cd22a1 先拿全部的步子去撤，撞上冲突才跳过撤掉了的；别的对话改成一样的内容时不冲突，就被撤掉了，git 那份则整个对话都撤不了（2026-12-23 评审查出）。
+- 防线：`server/turn/keep/keep.test.ts`、`server/tasks/routes/actions/undo.test.ts` 的「别人的留着」「只有别的对话改了它」。
+
+## 面板自己写工作区的文件，要让同目录里正在做的别的对话知道
+
+- 规则：撤销、合并这类由面板写文件的操作，写的那几下不是任何一个正在做的对话改的。留底的项目写完调 `ledger.ts` 的 `touchedByUndo`，git 项目包在 `changes.ts` 的 `aroundMerge` 里。漏了的话，别的对话收尾时把撤掉的那几行记成自己改的，撤它的时候又把撤掉的改动写回磁盘。
+- 起因：ADR 0112 只登记了各对话自己动的，撤销没登记；git 那份只切了合并（2026-12-23 评审查出）。
+- 防线：`server/turn/keep/keep.test.ts` 的「撤一个对话的时候别的对话还在做」、`undo.test.ts` 的「别的对话还在做」。
