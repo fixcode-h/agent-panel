@@ -93,12 +93,12 @@ export async function markReview(task: SinceTask, dir: string) {
   return { mark: r.mark, files: [...new Set([...own, ...r.files.filter((f) => !loose.includes(f) || ok(f))])] }
 }
 
-/** 最后一截到哪为止：now 是现在磁盘上的；other 是之后别的对话又改过，那就只算到自己那一步 */
+/** 最后一截到哪为止：now 是现在磁盘上的；other 是之后别的对话又改过，那就只算到自己那一步，它动手之前什么样问 taken */
 interface End {
   abs: string
-  taskId: string
   now: Snap
   other: boolean
+  taken: ReturnType<typeof takenOver>
 }
 
 /**
@@ -129,7 +129,7 @@ async function piecesOf(from: Snap | undefined, steps: Step[], end: End): Promis
       continue
     }
     if (!live.length) continue
-    const back = await takenOver(end.abs, end.taskId, r.steps.at(-1)!.at)
+    const back = await end.taken(end.abs, r.steps.at(-1)!.at)
     if (back && sameSnap(back, r.start)) continue
     if (live.length === r.steps.length) push(r.start, r.steps.at(-1)!.to)
     else for (const x of joined(live)) push(x.from, x.to)
@@ -206,6 +206,7 @@ export async function keptWhole(task: SinceTask, dir: string, vcs: string): Prom
 async function keptUndone(taskId: string, dir: string): Promise<Map<string, boolean>> {
   await settleKeptTurn(taskId)
   const out = new Map<string, boolean>()
+  const taken = takenOver(taskId, dir)
   let ran: ReturnType<typeof commandsNow> | undefined
   /** 撤完以后这一轮又用命令改了它：还没记进留底，单独问一次；问不到 P4 时说不清 */
   const again = async (rel: string) => {
@@ -219,7 +220,7 @@ async function keptUndone(taskId: string, dir: string): Promise<Map<string, bool
       () => undefined,
     )
     const live = steps.filter((s) => !s.undone)
-    const end = now && { abs, taskId, now, other: touchedByOther(abs, taskId) }
+    const end = now && { abs, now, other: touchedByOther(abs, taskId), taken }
     const undone =
       (!!now && sameSnap(steps[0].from, now)) ||
       (live.length
@@ -271,10 +272,8 @@ async function changesFrom(
   const now = async (rel: string): Promise<Snap> =>
     (await takeSnap(task.id, path.join(dir, rel))) ?? { gone: true as const }
   const others = (rel: string) => touchedByOther(path.join(dir, rel), task.id, since)
-  const end = (rel: string, to: Snap, other: boolean): End => ({
-    ...{ abs: path.join(dir, rel), taskId: task.id },
-    ...{ now: to, other },
-  })
+  const taken = takenOver(task.id, dir)
+  const end = (rel: string, to: Snap, other: boolean): End => ({ abs: path.join(dir, rel), now: to, other, taken })
 
   const hand = handmade(task, dir)
   /** 编辑工具改过的：一定算。值是接起来的几段 */

@@ -450,20 +450,35 @@ export function markUndone(taskId: string, spans: string[], files: string[]) {
 
 /**
  * 这个对话改完（after 那一步）以后，第一个接着改它的对话动手之前文件是什么样：用户在两边之间自己改过的看得出来。
- * 只看内存里有的对话（面板重启后还没开过的不在），没有就返回 undefined
+ * 只看内存里有的对话（面板重启后还没开过的不在），没有就返回 undefined。
+ * 返回查的函数：一次要问几百个文件，别的对话的记录第一次问到时读一遍，之后不再读盘
  */
-export async function takenOver(abs: string, taskId: string, after: string): Promise<Snap | undefined> {
-  const k = absKey(abs)
-  let first: Step | undefined
-  for (const [id, b] of books) {
-    const rel = id === taskId ? '' : relIn(b.dir, abs)
-    if (!rel) continue
-    for (const span of [...(await readSpans(id)), b])
-      for (const [f, { steps }] of Object.entries(span.files))
-        if (absKey(path.join(span.dir, f)) === k)
-          for (const s of steps) if (s.at > after && (!first || s.at < first.at)) first = s
+export function takenOver(taskId: string, dir: string) {
+  let read: Promise<Map<string, Step[]>> | undefined
+  return async (abs: string, after: string): Promise<Snap | undefined> => {
+    let first: Step | undefined
+    for (const s of (await (read ??= othersSteps(taskId, dir))).get(absKey(abs)) ?? [])
+      if (s.at > after && (!first || s.at < first.at)) first = s
+    return first?.from
   }
-  return first?.from
+}
+
+/** 别的对话在 dir 里（项目目录套着的也算）改过的每个文件的每一步 */
+async function othersSteps(taskId: string, dir: string) {
+  const out = new Map<string, Step[]>()
+  const here = `${absKey(dir)}/`
+  for (const [id, b] of books) {
+    const there = `${absKey(b.dir)}/`
+    if (id === taskId || !(there.startsWith(here) || here.startsWith(there))) continue
+    for (const span of [...(await readSpans(id)), b])
+      for (const [f, { steps }] of Object.entries(span.files)) {
+        const k = absKey(path.join(span.dir, f))
+        const had = out.get(k)
+        if (had) had.push(...steps)
+        else out.set(k, [...steps])
+      }
+  }
+  return out
 }
 
 /** 正在记的是哪一轮：每收一轮就换一个，没在留底返回 undefined。按轮记的东西（P4 里哪些文件签出过）看它换没换 */
