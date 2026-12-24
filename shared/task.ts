@@ -1868,6 +1868,8 @@ export function taskSummary<T extends Task>(t: T): T {
     // brief 是父对话给的要求原文（可能上千字），列表和侧栏都读不到，跟着 output / command 一起清掉
     steps: t.steps.map(({ usage, ...s }) => ({ ...s, output: '', command: [], brief: '', changes: [] })),
     todos: [],
+    // 撤回时截掉的几轮和消息一样，要读完整对话才用得上
+    ...(t.child?.cutTurns && { child: { ...t.child, cutTurns: undefined } }),
     // 等你操作只留还在等的那件：侧栏「等你操作」和 convState 要它，做完的记录在完整对话里看
     userActions: (t.userActions ?? []).filter((a) => a.status === 'waiting'),
     // 对话之间的等待只留还在等的：convState 的「等结果」、侧栏和「N 个对话在等它」要它（ADR 0099）

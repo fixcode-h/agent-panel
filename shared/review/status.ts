@@ -29,7 +29,8 @@ function editedAfterSpawn(messages: Pick<TaskMessage, 'role' | 'at' | 'tools'>[]
 }
 
 export function childReviewStatus(
-  task: Pick<Task, 'parentTaskId' | 'plans' | 'steps' | 'changes' | 'worktree'> & Partial<Pick<Task, 'messages'>>,
+  task: Pick<Task, 'parentTaskId' | 'plans' | 'steps' | 'changes' | 'worktree'> &
+    Partial<Pick<Task, 'messages' | 'child'>>,
   agents: Pick<Agent, 'id' | 'name' | 'origin'>[],
   required: boolean,
 ): ReviewStatus | undefined {
@@ -48,7 +49,7 @@ export function childReviewStatus(
     plan.createdAt > seen.endedAt &&
     // 收尾门禁查出又改了、把这一步退回来的（用命令改的文件只有它认得出）
     !planned.some(needsFix) &&
-    !editedSince(messages, seen.startedAt) &&
+    !editedSince({ messages, child: task.child }, seen.startedAt) &&
     !editedAfterSpawn(messages, seen.startedAt)
   )
     return 'settled'

@@ -22,7 +22,9 @@ const { noteEdit } = await import('../../turn/owners.ts')
 const { turnFilesHook } = await import('../../hooks/turn-files.ts')
 const { childMerged } = await import('../merge/after-merge.ts')
 const { fakeEdit } = await import('../store-test-kit.ts')
-const { noteUnaccepted } = await import('./unaccepted.ts')
+const { noteUnaccepted, recountUnaccepted } = await import('./unaccepted.ts')
+const { keepCutTurns } = await import('./cut-turns.ts')
+const { taskChanges } = await import('../../own-changes.ts')
 
 setLang('zh')
 const wait = () => new Promise((r) => setTimeout(r, 5))
@@ -71,6 +73,8 @@ function rig(git: boolean, dad: object | null = {}) {
   }
   return {
     tk,
+    sc,
+    dir,
     write: (f: string, text: string) => writeFileSync(path.join(dir, f), text),
     /** 父对话用编辑工具改 */
     dadEdit: async (f: string, text: string) => {
@@ -112,6 +116,12 @@ function rig(git: boolean, dad: object | null = {}) {
       await wait()
     },
     note: () => noteUnaccepted(sc as never, id),
+    recount: () => recountUnaccepted(sc as never, id),
+    /** 撤回到最前面，没有勾「同时撤销文件」 */
+    rewind: () => {
+      const before = tk.messages.splice(0)
+      keepCutTurns(tk, before, dir, [])
+    },
   }
 }
 
@@ -171,7 +181,65 @@ for (const git of [true, false]) {
     await x.edit('b.ts', '2\n')
     assert.equal(await x.end(), 1)
   })
+
+  test(`${kind}：撤回到前面、没撤文件：留下的照样算没收下，又说了几句话也还在；收下以后不算`, async () => {
+    const x = rig(git)
+    await x.begin()
+    await x.edit('a.ts', '2\n')
+    // 同一个目录里用户也在改：不能因为消息截掉了就算到它头上
+    x.write('b.ts', '用户改的\n')
+    assert.equal(await x.end(), 1)
+    x.rewind()
+    await x.recount()
+    assert.equal(x.tk.child?.unaccepted, 1, '以前撤回以后变成 0，留下的文件没有任何地方提示')
+    await x.begin()
+    assert.equal(await x.end(), 1)
+    if (git)
+      assert.deepEqual(
+        (await taskChanges(x.dir, x.tk))?.map((c) => c.path),
+        ['a.ts'],
+        '「更改」清单里还列着',
+      )
+    await x.accept()
+    await x.begin()
+    assert.equal(await x.end(), undefined)
+    // 收下以后又改的也一样
+    await x.begin()
+    await x.edit('b.ts', '3\n')
+    assert.equal(await x.end(), 1)
+    x.rewind()
+    await x.recount()
+    assert.equal(x.tk.child?.unaccepted, 1)
+  })
 }
+
+test('刚说完一轮、还在数的时候就撤掉了：等数完再重新数，不会一直停在未完成', async () => {
+  const x = rig(true)
+  await x.begin()
+  await x.edit('a.ts', '2\n')
+  await x.end()
+  Object.assign(x.tk, { child: undefined })
+  // 大仓库要数几秒：改了几个已经比出来、还没写回去的时候用户点了撤销
+  const list = x.sc.store.list
+  let go = () => {}
+  const reached = new Promise<void>((seen) => {
+    x.sc.store.list = async () => {
+      seen()
+      await new Promise<void>((r) => (go = r))
+      return list()
+    }
+  })
+  const first = x.note()
+  await reached
+  x.sc.store.list = list
+  x.write('a.ts', '1\n')
+  const last = x.tk.messages.at(-1)!
+  last.turnChanges = { ...last.turnChanges!, revertedAt: new Date().toISOString() }
+  const again = x.recount()
+  go()
+  await Promise.all([first, again])
+  assert.equal(x.tk.child?.unaccepted, undefined)
+})
 
 test('开工时父对话就改过、还没提交的文件：它又改了同一行，增删行数没变也认得出来', async () => {
   const x = rig(true)

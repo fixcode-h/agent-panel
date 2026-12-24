@@ -4,10 +4,12 @@ import { gitNumstat, gitRevertFile } from '../../../exec/git.ts'
 import { aroundMerge } from '../../../turn/changes.ts'
 import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
 import { changeList, convChanges, earlierSpans, fileSpans, parseScope } from '../../../../shared/conv-changes.ts'
+import { setChild } from '../../../../shared/children/task-child.ts'
 import { mergedBack, mergedBackText, undoable } from '../../../../shared/turn/merged-back.ts'
+import { turnRecords } from '../../../../shared/turn/turn-records.ts'
 import { currentRound } from '../../../../shared/turn-outputs/pick.ts'
 import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'
-import type { Task } from '../../../../shared/schema.ts'
+import type { Task, TurnChanges } from '../../../../shared/schema.ts'
 import { taskLog } from '../../log.ts'
 import { taskChanges } from '../../../own-changes.ts'
 import { applyFixesInDir } from '../../../files.ts'
@@ -32,8 +34,8 @@ export const undoRest = (r: UndoRest): UndoRest => ({
  * 不是 git 的项目没有差异可以重算「更改」清单：撤掉的文件按还没撤的几轮改，一轮都不剩的去掉。
  * tk 是标好撤了什么、截好对话之后的样子
  */
-export function changesAfterUndo(tk: Pick<Task, 'messages' | 'changes'>, undone: string[]) {
-  const rest = new Map(convChanges(tk.messages).files.map((f) => [f.path, f]))
+export function changesAfterUndo(tk: Pick<Task, 'messages' | 'changes' | 'child'>, undone: string[]) {
+  const rest = new Map(convChanges(turnRecords(tk)).files.map((f) => [f.path, f]))
   return tk.changes.flatMap((c) => (undone.includes(c.path) ? (rest.get(c.path) ?? []) : [c]))
 }
 
@@ -52,13 +54,18 @@ export async function saveReverted(
 ) {
   const at = new Date().toISOString()
   const before = await readTask(s, id)
-  for (const m of before?.messages ?? []) {
-    const ch = m.turnChanges
-    if (!ch || !turns.includes(m.id)) continue
+  const mark = (ch: TurnChanges): TurnChanges => {
+    if (!only) return { ...ch, revertedAt: at }
     const mine = undone.filter((f) => ch.files.some((x) => x.path === f))
-    if (!only) m.turnChanges = { ...ch, revertedAt: at }
-    else if (mine.length) m.turnChanges = { ...ch, undone: [...new Set([...(ch.undone ?? []), ...mine])] }
+    return mine.length ? { ...ch, undone: [...new Set([...(ch.undone ?? []), ...mine])], undoneAt: at } : ch
   }
+  for (const m of before?.messages ?? []) if (m.turnChanges && turns.includes(m.id)) m.turnChanges = mark(m.turnChanges)
+  // 撤回时截掉、文件留着的那几轮也撤得到（单独撤一个文件）
+  const cut = before?.child?.cutTurns
+  if (before && cut?.some((c) => turns.includes(c.id)))
+    setChild(before, {
+      cutTurns: cut.map((c) => (turns.includes(c.id) ? { ...c, turnChanges: mark(c.turnChanges) } : c)),
+    })
   const changes = before && (await taskChanges(dir, before).catch(() => null))
   const tk = await readTask(s, id)
   if (!tk) return null
@@ -133,8 +140,10 @@ export function revertRoutes(s: TasksScope): Hono {
     const dir = await s.taskDir(tk)
     if (!dir) return s.bad(c, t('任务没有工作目录'), 404)
     let r: UndoResult = { ok: true, files: [file] }
-    // 已经合回父对话的几轮不在里面：只撤得到上次合回的样子，那几轮不能跟着记成撤掉了，不然卡片、右栏上就没有它了
-    const { undo: ch } = undoable(tk, tk.messages)
+    // 已经合回父对话的几轮不在里面：只撤得到上次合回的样子，那几轮不能跟着记成撤掉了，不然卡片、右栏上就没有它了。
+    // 撤回时截掉、文件留着的那几轮要算上：清单里还列着它们改的
+    const turns = turnRecords(tk)
+    const { undo: ch } = undoable(tk, turns)
     try {
       if ((await gitNumstat(dir, tk.baseRef).catch(() => null)) === null) {
         // 不是 git 的项目：按每一轮的留底撤（ADR 0112），用户自己之后又改的地方保留
@@ -142,7 +151,7 @@ export function revertRoutes(s: TasksScope): Hono {
         if (why) return s.bad(c, unkeptWhy(why))
         if (!ch.turns.length || !ch.files.some((x) => x.path === file))
           return s.bad(c, t('项目不是 git 仓库，这个对话也没有给它留底，没法知道改动前的内容，不能自动撤销'))
-        r = await undoSpans(dir, fileSpans(tk.messages, file), [file])
+        r = await undoSpans(dir, fileSpans(turns, file), [file])
         if (!r.ok) return c.json(r)
       } else if (file in tk.baseline)
         return s.bad(c, t('这个文件在任务开始前就有没提交的改动，撤销会一起丢掉，请在编辑器里手动处理'))

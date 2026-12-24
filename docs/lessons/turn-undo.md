@@ -1,5 +1,5 @@
 ---
-paths: server/turn/**, server/tasks/routes/actions/revert.ts, server/tasks/routes/actions/history.ts, server/tasks/merge/merged-*.ts, server/tasks/children/unaccepted.ts, shared/conv-changes.ts, shared/turn/**, shared/review/edited-since.ts, shared/summary/index.ts, server/summary/diff.ts
+paths: server/turn/**, server/tasks/routes/actions/revert.ts, server/tasks/routes/actions/history.ts, server/tasks/merge/merged-*.ts, server/tasks/children/unaccepted.ts, server/tasks/children/cut-turns.ts, server/own-changes.ts, shared/conv-changes.ts, shared/turn/**, shared/review/edited-since.ts, shared/summary/index.ts, server/summary/diff.ts
 ---
 
 # 每轮改动的撤销
@@ -27,7 +27,20 @@ paths: server/turn/**, server/tasks/routes/actions/revert.ts, server/tasks/route
 
 - 规则：撤销有整轮的（`revertedAt`）和单个文件的（`undone`）两种记法，要知道一轮还有没有改动、撤光了没有，用 `shared/turn/left-files.ts` 的 `leftFiles`；要知道撤哪几轮、标哪几轮，用 `undoable`（合回去的几轮不算），不直接用 `convChanges`。给每轮改动加新的标记时，把读 `turnChanges` 的地方全搜一遍，和已有的标记两两对一次。
 - 起因：2e68255aa 加了 `undone`，别处照旧只看 `revertedAt`。212e2f9cc 把一个个撤光的子对话当成已经合回，5633beb6a 把单独撤掉的还算没收下、一直「未完成」；工作总结照样贴单独撤掉的代码，`/revert` 又把已经合回的那一轮标成撤掉（2026-12-24 合起来以后查出，分开评审时都看不到）。
+  38ddf5091 只改了 `filesSince`，同一个文件里的 `editedSince` 照旧数编辑工具调用，撤光了的还是算「又改了没请收」。
 - 防线：`server/tasks/routes/actions/undo-merged.test.ts` 的「合回之后又改出来的照样能撤」「合回以后又改的全撤掉」「共用目录的子对话收下以后」、`shared/review/edited-since.test.ts`、`server/summary/diff.test.ts`。
+
+## 「合回过没有」「还剩什么没收下」问 turnRecords，不直接翻消息：撤回、重新生成会把那几轮截掉
+
+- 规则：记在消息上的东西（`turnChanges` 和它上面的 `mergedAt`、`revertedAt`、`undone`）会跟着消息一起没。截掉以后还要用来下结论的，撤回时留一份（子对话是 `TaskChild.cutTurns`，`keepCutTurns` 存），读的地方用 `shared/turn/turn-records.ts` 的 `turnRecords`；只画页面上还有的那几轮（改动卡片、撤销整个对话）才直接看消息。新加一个从消息推断的判断时，把「撤回到前面」（勾和不勾「同时撤销文件」）和「重新生成」各走一遍。
+- 起因：6c64e24d9、212e2f9cc、5633beb6a 都从还留着的消息推断。合回后重新生成、再单独撤一个文件，一直退到对话开始时，下次合并把父对话里收下的悄悄带走；撤回时连文件一起撤的被当成合回了，没撤文件的变成「已完成」、留下的文件没有一处提示（2026-12-24 评审查出）。
+- 防线：`server/tasks/routes/actions/undo-merged.test.ts` 的「合回以后重新生成」「撤回到前面」、`server/tasks/children/unaccepted.test.ts` 的「撤回到前面、没撤文件」。
+
+## 撤完要重新数的，先等上一次数完再看有没有
+
+- 规则：没收下几个文件（`child.unaccepted`）是后台数完才写回来的，大仓库要几秒。撤销、撤回之后先等 `unacceptedCounted`，再决定要不要重新数；直接看记着的数，会以为没有、不数了，随后撤之前的结果写回来，一直显示「未完成」到下一轮。别的「后台算完写回」的值一样。
+- 起因：5633beb6a 的 `recountUnaccepted` 直接看记着的数（2026-12-24 评审查出）。
+- 防线：`server/tasks/children/unaccepted.test.ts` 的「还在数的时候就撤掉了」。
 
 ## 拿文件的修改时间和时钟比先后，要留 `EARLY_MS` 的余量
 

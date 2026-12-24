@@ -4,6 +4,7 @@
  * - 合回之后又改出来的照样能撤，只撤到上次合回的样子；
  * - 自己用 git 合回去的，撤的时候认出来；没合过、只是几轮改动互相抵消的不当成合过；
  * - 合回（收下）以后又改的全撤掉：回到收下时的样子，排在后面的马上开始；从没合回过就撤光的不算合回；
+ * - 合回去的那几轮被撤回、重新生成截掉以后，照样只撤到上次合回的样子；撤回时留下的文件还算没收下；
  * - 分支收掉以后在父对话目录里照旧能撤；再继续、分支重建以后，以前的几轮又撤不了。
  * 真仓库 + 真服务端接口，CLI 用 scripts/fake-cli。
  * 运行：npx tsx --test server/tasks/routes/actions/undo-merged.test.ts
@@ -40,7 +41,7 @@ mkdirSync(repo)
 git(repo, 'init', '-q', '-b', 'dev')
 git(repo, 'config', 'user.name', 't')
 git(repo, 'config', 'user.email', 't@t')
-const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never', 'singly']
+const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never', 'singly', 'cut']
 for (const id of KIDS) writeFileSync(path.join(repo, `${id}.txt`), '0\n')
 git(repo, 'add', '.')
 git(repo, 'commit', '-qm', 'init')
@@ -72,7 +73,7 @@ for (const id of KIDS) {
 }
 // 和父对话共用目录的，和几个排在别人后面的
 await add('shared', { parentTaskId: 'parent' })
-await add('again', { parentTaskId: 'parent', baseRef: git(repo, 'rev-parse', 'HEAD') })
+for (const id of ['again', 'left']) await add(id, { parentTaskId: 'parent', baseRef: git(repo, 'rev-parse', 'HEAD') })
 for (const id of ['undone', 'never', 'singly', 'shared', 'again']) await add(`next-${id}`, { parentTaskId: 'parent' })
 await store.flushAll()
 const api = tasksApi({
@@ -258,6 +259,36 @@ test('共用目录的子对话收下以后又改了两个文件：单独撤掉�
   assert.equal((await post('again', '/revert', { path: 'again.txt' })).ok, true)
   assert.equal((await get('again')).child?.unaccepted, undefined)
   await until('next-again 开始', async () => !(await waiting('again')))
+})
+
+test('合回以后重新生成，新的一轮又改了同一个文件：单独撤只退到合回时的样子，再合一次父对话里收下的还在', async () => {
+  const wt = wts.cut.path
+  await round('cut', 1, { 'cut.txt': '1', 'cut-1.txt': '1' })
+  await merge('cut')
+  assert.equal((await post('cut', '/rewind', { messageId: 'u1' })).ok, true)
+  assert.ok(!(await get('cut')).messages.some((m) => m.turnChanges), '记着合回过的那一轮截掉了')
+  await round('cut', 2, { 'cut.txt': '2' }, new Date().toISOString())
+  assert.equal((await post('cut', '/revert', { path: 'cut.txt' })).ok, true)
+  assert.equal(read(wt, 'cut.txt'), '1', '以前退到对话开始时，合回去的也没了')
+  refused(await post('cut', '/revert', { path: 'cut-1.txt' }), '合回以后没再动过的')
+  await merge('cut')
+  assert.deepEqual([read(repo, 'cut.txt'), read(repo, 'cut-1.txt')], ['1', '1'])
+})
+
+test('共用目录的撤回到前面、没撤文件：还算没收下、清单里还列着，单独撤得掉', async () => {
+  await round('left', 1, { 'left.txt': '1' })
+  const changes = ['left.txt', 'left-1.txt'].map((p) => ({ path: p, add: 1, del: 0 }))
+  Object.assign(await get('left'), { child: { unaccepted: 1 }, changes })
+  assert.equal((await post('left', '/rewind', { messageId: 'u1' })).ok, true)
+  assert.equal((await get('left')).child?.unaccepted, 1)
+  await round('left', 2, { 'left-1.txt': '2' }, new Date().toISOString())
+  assert.equal((await post('left', '/revert', { path: 'left-1.txt' })).ok, true)
+  assert.deepEqual(
+    [(await get('left')).changes.map((c) => c.path), (await get('left')).child?.unaccepted],
+    [['left.txt'], 1],
+  )
+  assert.equal((await post('left', '/revert', { path: 'left.txt' })).ok, true)
+  assert.deepEqual([read(repo, 'left.txt'), (await get('left')).child?.unaccepted], [null, undefined])
 })
 
 test('分支收掉以后撤的就是父对话目录里那份，照旧能撤；再继续、分支重建以后，以前的几轮又撤不了', async () => {

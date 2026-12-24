@@ -124,4 +124,7 @@ test('撤回过的会话里还留着撤掉的话：再撤一次、从最后分�
   const unsent = { ...task, messages: [...task.messages, msg('u3', 'user')] }
   assert.equal(rewoundTask(unsent, 4).rewind?.latest, true)
   assert.equal(task.messages[0].turn?.cut, undefined, '原对话不动')
+  // 撤回时截掉、文件还留着的几轮归原对话：带过去的话，新对话没改过的也算它没交出来的
+  const child = { unaccepted: 1, cutTurns: [{ id: 'a0', at: '2026-12-23T00:00:00.000Z', turnChanges: { files: [] } }] }
+  assert.deepEqual(forkedTask({ ...task, child } as unknown as TaskT, 0, () => 'x').child?.cutTurns, undefined)
 })

@@ -15,6 +15,7 @@ import {
 import { toast } from '@/lib/toast'
 import { type OutsideChange, type Task, type TaskStep } from '@shared/schema'
 import { changeList, convChanges } from '@shared/conv-changes'
+import { turnRecords } from '@shared/turn/turn-records'
 import { unkeptWhy } from '@shared/turn/unkept'
 import { mergeChanges, taskSummary } from '@shared/task'
 import { taskInTurn } from '@shared/tasks/resting'
@@ -204,7 +205,7 @@ export function TaskFiles({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, dirs, files.version])
   // 这个对话新建的：和改动卡片上的「新建」同一份
-  const made = useAddedFiles(task.id, convChanges(tab === 'changes' && !node ? task.messages : []))
+  const made = useAddedFiles(task.id, convChanges(tab === 'changes' && !node ? turnRecords(task) : []))
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* 右栏固定两个页签：项目文件 / 本对话改动，按内容宽度左对齐（设计稿 .ptab.sm）。
@@ -455,9 +456,9 @@ export function TaskFiles({
   )
 }
 
-/** 没有留底的文件和原因：和改动卡片上标的是同一批 */
-const unkeptOf = (task: Pick<Task, 'messages'>) =>
-  new Map(convChanges(task.messages).unkept.map((u) => [u.path, unkeptWhy(u.why)]))
+/** 没有留底的文件和原因：和改动卡片上标的是同一批，再加上撤回时截掉、文件留着的那几轮的 */
+const unkeptOf = (task: Pick<Task, 'messages' | 'child'>) =>
+  new Map(convChanges(turnRecords(task)).unkept.map((u) => [u.path, unkeptWhy(u.why)]))
 
 /**
  * 「改动」Tab 的内容：只列改过的文件（标记 + 路径 + 增删行数），点开在中间的差异窗口里看；

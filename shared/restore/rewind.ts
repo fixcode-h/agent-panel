@@ -131,6 +131,8 @@ export function forkedTask(task: Task, i: number, newId: () => string) {
     requests: [],
     todos: [],
     archived: undefined,
+    // 撤回时截掉的几轮是原对话的事：留下的文件归它，合没合回也按它的分支算
+    ...(task.child?.cutTurns && { child: { ...task.child, cutTurns: undefined } }),
     // 推送授权只对点它的那个对话有效：分叉出来的是新对话，需要推送时重新问一次
     grants: {
       rules: (next < 0 ? (task.grants?.rules ?? []) : grantsBefore(task, task.messages[next].at).rules).filter(

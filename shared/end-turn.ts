@@ -136,7 +136,9 @@ export function mergeOwedOf(
   if (!tk.changes.length || tk.child?.accepted) return ''
   // 完成以后又被叫起来、只回答了几句话的不算：以前交付过的改动还在清单里（shared/children/unaccepted.ts 的 settledAt）
   const since = tk.child?.settledAt
-  return since && tk.messages && !editedSince(tk.messages, since) ? '' : 'changed-no-plan'
+  return since && tk.messages && !editedSince({ messages: tk.messages, child: tk.child }, since)
+    ? ''
+    : 'changed-no-plan'
 }
 
 /**

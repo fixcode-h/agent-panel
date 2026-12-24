@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { TaskMessage } from '../../shared/schema.ts'
 import type { TurnOutput } from '../../shared/turn-outputs/pick.ts'
+import type { TurnRecord } from '../../shared/turn/turn-records.ts'
 import { spansNameStatus } from './spans.ts'
 
 /**
@@ -9,7 +9,7 @@ import { spansNameStatus } from './spans.ts'
  * 这里按那几条消息记下的快照（server/turn/changes.ts）查每个文件是新建还是修改、现在多大。
  * 删掉的、快照里没有的（不是这一轮改的）、磁盘上已经不在的都剔掉
  */
-export async function turnOutputs(dir: string, msgs: TaskMessage[], ids: string[], paths: string[]) {
+export async function turnOutputs(dir: string, msgs: TurnRecord[], ids: string[], paths: string[]) {
   const want = new Set(paths)
   const status = new Map<string, TurnOutput['status']>()
   for (const m of msgs) {

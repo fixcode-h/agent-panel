@@ -56,8 +56,15 @@ git 项目的快照：
 - 哪几轮合回去了记在那一轮上（`TurnChanges.mergedAt`，`server/tasks/merge/merged-turns.ts` 的 `markMergedTurns`），不在对话上记一个时间：合的时候可能还有一轮在跑。记的地方就是已有的那几处：点「合并」和查分支状态认出合回（`afterBranchMerged`）、`finish_child`（`afterMerged`）、子对话一轮结束查分支（`advanceChildTo`）；分支收掉以后又继续、重新开分支时补记（`markRebuilt`）。撤之前再问一次 git（`askMerged`），父对话、用户自己 `git merge` 的也认得出来。
 - git 说「没有要合的」不等于合过（几轮改动互相抵消、改完自己还原）：和这几轮之前的样子比过，确实有文件进了分支才记。
 - 算不算由 `shared/turn/merged-back.ts` 的 `undoable` 一处判，页面和服务端都用它。分支收掉以后（`worktree.state` 不是 `active`）子对话的目录就是父对话的目录，撤的就是父对话里那份，照常能撤；撤销过的照旧是「已撤销」；顶层对话不受影响。
-- 单个文件（`/revert`）合回过的恢复到上次合回的提交（`undoRef`，和原分支最近的共同提交），不是对话开始时。
-- 测试：`server/tasks/routes/actions/undo-merged.test.ts`、`shared/turn/merged-back.test.ts`。
+- 单个文件（`/revert`）合回过的恢复到上次合回的提交（`undoRef`，和原分支最近的共同提交），不是对话开始时。合回过没有由 `mergedOnce` 判，菜单上的字（`fileMerged`）也看它：带记号的那几轮被撤回、重新生成截掉了，或者是没有这个记号的旧版本合回的（只有 `Task.mergedAt`），一样只退到合回时的样子。
+
+### 撤回时截掉的几轮（2026-12-24）
+
+撤回、重新生成把消息截掉，记在上面的改动、合回和撤销的记号就没了。子对话的这些还要用来判断合没合回过、还剩什么没收下、是不是撤光了，所以撤回时把截掉的几轮留在 `TaskChild.cutTurns`（`server/tasks/children/cut-turns.ts` 的 `keepCutTurns`）：连文件一起撤的标上 `revertedAt`，没撤的照旧算没收下；git 项目里和父对话共用目录的，趁工具调用还在先筛掉别人改的（留底本来就按对话记，不用筛）；撤光了又没合回过的只留最近一轮。
+
+- 读的地方用 `shared/turn/turn-records.ts` 的 `turnRecords`（消息里的加上这几轮，按时间排）：`mergedOnce`、`markMergedTurns`、没收下的数目、`editedSince`、「更改」清单、右栏点开文件的 `/diff` 和 `/revert`（右栏列得出来的，就要看得到差异、撤得掉）。改动卡片、撤销整个对话只管页面上还有的几轮，直接看消息。
+- 列表摘要（`taskSummary`）不带它；分叉出来的新对话不带它。
+- 测试：`server/tasks/routes/actions/undo-merged.test.ts`、`shared/turn/merged-back.test.ts`、`server/tasks/children/unaccepted.test.ts`、`server/tasks/routes/actions/kept.test.ts`。
 
 ## 项目外的改动（2026-11-05）
 

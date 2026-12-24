@@ -23,7 +23,7 @@ export async function acceptShared(ctx: MergeCtx, parent: Task, tk: Task): Promi
   const { sc } = ctx
   // 收下过、之后没再改文件的（子对话又被问了几句话）：不用它再请求一遍，直接收口
   const since = settledSince(tk)
-  const before = !!since && !unacceptedFiles(tk) && !editedSince(tk.messages, since)
+  const before = !!since && !unacceptedFiles(tk) && !editedSince(tk, since)
   const dir = await sc.taskDir(tk)
   // 只用 sed、rm 改过文件的，清单里没有：补上才看得出它改过
   const unread = before ? '' : await catchUpKept(tk, dir)
