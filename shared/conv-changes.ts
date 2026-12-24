@@ -1,5 +1,6 @@
-import type { FileChange, TaskMessage, TurnChanges } from './schema.ts'
+import type { CutTurn, FileChange, Task, TaskMessage, TurnChanges } from './schema.ts'
 import { leftFiles } from './turn/left-files.ts'
+import { turnRecords } from './turn/turn-records.ts'
 import { isKept, type Unkept } from './turn/unkept.ts'
 import { currentRound } from './turn-outputs/pick.ts'
 
@@ -87,45 +88,57 @@ export const fileSpans = (messages: Pick<TaskMessage, 'turnChanges'>[], file: st
     return mine ? ch.spans : []
   })
 
-type RecordedMessage = Pick<TaskMessage, 'id' | 'role' | 'at' | 'delivery' | 'turnChanges' | 'tools'>
+export type RecordedMessage = Pick<TaskMessage, 'id' | 'role' | 'at' | 'delivery' | 'turnChanges' | 'tools'>
 /** 执行中发的消息里没有另起一轮的：插进当前这一轮的、还排着没处理的 */
 const SAME_TURN: readonly string[] = ['steer', 'notes', 'held', 'pending']
 
 /**
- * 消息里记着的文件现在怎样（改动卡片上还列着的见 convChanges）：
- * open 是工具报过、那一轮还没有记录的（以前的对话、正在跑的这一轮），说不清；
- * gone 是有记录、已经不剩改动的：撤掉了，或者那一轮里改了又改回去
+ * 把消息按轮分开：一轮的改动记录挂在它最后的总结上（record），到下一轮开始还没等到的就是没有记录
+ *（以前的对话、正在跑的这一轮）。看「这一轮改了什么」先看有没有记录，没有才看工具调用
  */
-export function recorded(messages: RecordedMessage[]) {
-  const seen = new Set<string>()
-  const open = new Set<string>()
-  // 一轮的记录挂在它最后的总结上：到下一轮开始还没等到的，就是没有记录
-  let turn: { path: string; failed?: boolean }[] = []
+export function splitTurns<M extends RecordedMessage>(messages: M[]): { messages: M[]; record?: M }[] {
+  const out: { messages: M[]; record?: M }[] = []
+  let turn: M[] = []
   /** 排着队的那条消息什么时候开始处理：它在消息里夹在上一轮中间，到那时才是新的一轮 */
   let next = ''
-  const flush = () => {
-    // 没改成的（原文对不上、被拒绝）不算动过它
-    for (const x of turn) if (!x.failed) open.add(x.path)
+  const end = (record?: M) => {
+    if (turn.length) out.push({ messages: turn, record })
     turn = []
   }
   for (const m of messages) {
     if (next && m.at >= next) {
-      flush()
+      end()
       next = ''
     }
     if (m.role === 'user' && !SAME_TURN.includes(m.delivery?.how ?? '')) {
       if (m.delivery && m.delivery.at > m.at) next = m.delivery.at
-      else flush()
+      else end()
     }
-    for (const x of m.tools) if (x.kind === 'edit') turn.push({ path: x.label, failed: x.failed })
-    const ch = m.turnChanges
-    if (!ch) continue
-    for (const f of ch.files) seen.add(f.path)
-    if (ch.spans.some(isKept)) for (const x of turn) seen.add(x.path)
-    turn = []
+    turn.push(m)
+    if (m.turnChanges) end(m)
   }
-  flush()
-  const left = new Set(convChanges(messages).files.map((f) => f.path))
+  end()
+  return out
+}
+
+/**
+ * 消息里记着的文件现在怎样（改动卡片上还列着的见 convChanges）：
+ * open 是工具报过、那一轮还没有记录的（以前的对话、正在跑的这一轮），说不清；
+ * gone 是有记录、已经不剩改动的：撤掉了，或者那一轮里改了又改回去。
+ * cut 是撤回时截掉、还记着改动的那几轮（TaskChild.cutTurns）
+ */
+export function recorded(messages: RecordedMessage[], cut: CutTurn[] = []) {
+  const seen = new Set(cut.flatMap((c) => c.turnChanges.files.map((f) => f.path)))
+  const open = new Set<string>()
+  for (const { messages: turn, record } of splitTurns(messages)) {
+    const edits = turn.flatMap((m) => m.tools.filter((x) => x.kind === 'edit'))
+    const ch = record?.turnChanges
+    // 没改成的（原文对不上、被拒绝）不算动过它
+    if (!ch) for (const x of edits) if (!x.failed) open.add(x.label)
+    for (const f of ch?.files ?? []) seen.add(f.path)
+    if (ch?.spans.some(isKept)) for (const x of edits) seen.add(x.label)
+  }
+  const left = new Set(convChanges([...cut, ...messages]).files.map((f) => f.path))
   return { open, gone: new Set([...seen].filter((p) => !left.has(p) && !open.has(p))) }
 }
 
@@ -137,12 +150,17 @@ export function recorded(messages: RecordedMessage[]) {
  * - 增删行数是把编辑工具的参数加起来的：改一行、参数里带着前后几行，就算成好几行，换成记下的实际行数。
  *   没有留底、还没有记录的照旧
  */
-export function changeList(task: { changes: FileChange[]; messages: RecordedMessage[] }): FileChange[] {
+export function changeList(task: {
+  changes: FileChange[]
+  messages: RecordedMessage[]
+  child?: Task['child']
+}): FileChange[] {
+  const turns = turnRecords(task)
   // 中途从 P4 换成 git 的看最近一轮用的是哪种
-  const last = task.messages.filter((m) => m.turnChanges?.spans.length).at(-1)
+  const last = turns.filter((m) => m.turnChanges?.spans.length).at(-1)
   if (!last?.turnChanges?.spans.some(isKept)) return task.changes
-  const ch = convChanges(task.messages)
-  const { open, gone } = recorded(task.messages)
+  const ch = convChanges(turns)
+  const { open, gone } = recorded(task.messages, task.child?.cutTurns)
   const rest = new Map(ch.files.map((f) => [f.path, f]))
   const rough = new Set([...open, ...ch.unkept.map((u) => u.path)])
   const listed = task.changes

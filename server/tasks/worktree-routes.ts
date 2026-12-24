@@ -16,7 +16,8 @@ import { isolated } from './helpers.ts'
 import type { TasksScope } from './scope.ts'
 import { currentTask, freshTask, readTask } from './read.ts'
 import { branchStatus } from './branch-status.ts'
-import { afterBranchMerged } from './merge/merged-back.ts'
+import { emptiedBranch } from './merge/nothing-left.ts'
+import { afterBranchMerged, noteBranchStatus } from './merge/merged-back.ts'
 
 /**
  * 对话的工作目录和独立分支：取目录、列出 / 合并 / 丢弃独立分支、删除对话时清理分支。
@@ -76,8 +77,8 @@ export function registerWorktreeRoutes(s: TasksScope) {
                 return null
               })
             : null
-        // 不经面板合的（父对话自己 git merge、用户在终端里合）没有别的地方知道，查分支状态时顺手核对
-        if (st?.merged) await afterBranchMerged(s, x.id, 'git')
+        // 不经面板合的（父对话自己 git merge、用户在终端里合）、合了又退掉的没有别的地方知道，查分支状态时顺手核对
+        if (st && project) await noteBranchStatus(s, x, project, st)
         // 查的时候刚好被回收了：按现在的记录说
         if (st === undefined) wt = (await readTask(s, x.id))?.worktree ?? wt
         return {
@@ -124,6 +125,9 @@ export function registerWorktreeRoutes(s: TasksScope) {
     if (!isolated(tk)) return s.bad(c, t('这个任务没有待处理的独立分支'))
     const project = await s.deps.projects.get(tk.projectId)
     if (!project) return s.bad(c, t('任务所属的项目已经不存在'))
+    // 改动都撤掉了、分支里也没有别的：合了也没东西，还会当成合回过、让排在后面的开始
+    if (await emptiedBranch(s, tk))
+      return s.bad(c, t('它的改动都撤掉了，没有要合并的：要重做就发消息告诉它，不做了就去父对话右栏点「解决」'), 409)
     // 子对话已经请父对话收尾：用户在界面上点合并就是替父对话收尾，走同一条路（合回、标完成、删分支）
     if (tk.parentTaskId && tk.child?.wrapRequest?.state === 'requested') {
       const parent = await currentTask(s, tk.parentTaskId)

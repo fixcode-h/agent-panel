@@ -13,6 +13,9 @@ import type { FinishResult, MergeCtx } from './context.ts'
 import { afterMerged, childMerged } from './after-merge.ts'
 import { catchUpKept, changedAfterWrap } from './fresh-changes.ts'
 import { PARENT_ACCEPTED_LETTER, parentMergeFailedLetter } from '../../../shared/prompt/letters/wrap.ts'
+import { undoneNext } from '../../../shared/prompt/letters/child-report.ts'
+import { needsRedo, redoing } from '../../../shared/turn/undone.ts'
+import { countedTask } from '../children/unaccepted.ts'
 
 /**
  * 共用目录的子对话（P4、没有版本管理、项目设成共用目录）收尾：没有分支要合，父对话收下就是验收。
@@ -23,7 +26,7 @@ export async function acceptShared(ctx: MergeCtx, parent: Task, tk: Task): Promi
   const { sc } = ctx
   // 收下过、之后没再改文件的（子对话又被问了几句话）：不用它再请求一遍，直接收口
   const since = settledSince(tk)
-  const before = !!since && !unacceptedFiles(tk) && !editedSince(tk.messages, since)
+  const before = !!since && !unacceptedFiles(tk) && !editedSince(tk, since)
   const dir = await sc.taskDir(tk)
   // 只用 sed、rm 改过文件的，清单里没有：补上才看得出它改过
   const unread = before ? '' : await catchUpKept(tk, dir)
@@ -65,10 +68,16 @@ export async function acceptShared(ctx: MergeCtx, parent: Task, tk: Task): Promi
  */
 export async function finishChildStep(ctx: MergeCtx, parent: Task, childId: string): Promise<FinishResult> {
   const { sc, merging } = ctx
-  const tk = await readTask(sc, childId)
+  const tk = await countedTask(sc, childId)
   if (!tk || tk.parentTaskId !== parent.id)
     return { ok: false, info: '找不到这个子对话：id 从 list_conversations 取，只能收尾你自己名下的子对话' }
   if (tk.resolved) return { ok: true, info: `子对话「${tk.title}」已经完成了，不用再收尾` }
+  // 请收尾之后用户才撤的，父对话还不知道：照常收的话，什么都没交出来就算完成了，排在后面的也跟着开始
+  if (needsRedo(tk) && !merging.has(childId)) {
+    const gone = `子对话「${tk.title}」先不收：它的改动被用户全部撤掉了，没有东西可收。`
+    const next = redoing(tk) ? '之后已经又交代它重做，还没做完：等它做完、请求收尾再收。' : undoneNext('它')
+    return { ok: false, info: gone + next }
+  }
   if (!isolated(tk)) return acceptShared(ctx, parent, tk)
   if (merging.has(childId)) return { ok: false, info: `子对话「${tk.title}」正在合并，结果出来会告诉你` }
   if (tk.child?.wrapRequest?.state === 'testing')

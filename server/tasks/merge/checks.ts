@@ -140,7 +140,7 @@ export async function checkWrapUp(ctx: MergeCtx, tk: Task, own: boolean, input: 
 
 /** 父对话收下过，那以后又改了文件（没收下过的不算） */
 const editedAgain = async (tk: Task, dir: string) =>
-  !!tk.mergedAt && (editedSince(tk.messages, tk.mergedAt) || (await editedAfterAccept(tk, dir, tk.mergedAt)))
+  !!tk.mergedAt && (editedSince(tk, tk.mergedAt) || (await editedAfterAccept(tk, dir, tk.mergedAt)))
 
 /**
  * 合回前必须先评审：收尾流程是 改完 → 快速检查 → 评审（计划里的独立步骤） → 按意见改 → 完整测试 → submit_merge，

@@ -72,7 +72,8 @@ async function conv(id: string) {
     ],
   })
 }
-for (const id of ['one', 'turn', 'rewind', 'clash', 'self', 'sed']) await conv(id)
+for (const id of ['one', 'turn', 'rewind', 'clash', 'self', 'sed', 'kid']) await conv(id)
+await seed.edit('kid', () => ({ parentTaskId: 'dad' }))
 // 真的流程里「更改」清单只记 CLI 报的写文件：用 sed、脚本改的只有改动卡片上有
 await seed.edit('sed', (tk) => ({ changes: tk.changes.filter((c) => c.path === 'new.txt') }))
 await seed.flushAll()
@@ -163,6 +164,16 @@ test('撤回到一条消息并还原文件：后面的轮次一起撤，对话�
   assert.deepEqual(r.body.left, ['gen.txt'])
   assert.deepEqual(r.body.task.messages, [])
   assert.deepEqual(listed(r.body.task), ['gen.txt +0 -0'])
+})
+
+test('子对话撤回到前面、没撤文件：右栏还列着，截掉的那一轮改的也看得到差异、撤得掉', async () => {
+  assert.equal((await post('/kid/rewind', { messageId: 'u1' })).body.ok, true)
+  const d = await diff('kid', 'a.txt')
+  assert.deepEqual([d.kept, /\+ONE/.test(d.diff), /\+EIGHT/.test(d.diff)], [true, true, true])
+  assert.match((await diff('kid', 'gen.txt')).note, /命令行改的/)
+  const r = await post('/kid/revert', { path: 'a.txt' })
+  assert.deepEqual([r.body.ok, read('kid', 'a.txt')], [true, '1\n2\n3\n4\n5\n6\n7\n8\n'])
+  assert.deepEqual(listed(r.body.task), ['new.txt +1 -0', 'gen.txt +0 -0'])
 })
 
 test('同一处后来又改过：和 git 项目一样一个文件都不动，把冲突的文件交回页面', async () => {

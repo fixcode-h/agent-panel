@@ -9,7 +9,7 @@ import {
   type ChildHold,
 } from '../../../shared/task.ts'
 import type { Task } from '../../../shared/schema.ts'
-import { releaseWorktree } from '../../exec/worktree.ts'
+import { releaseWorktree, removeWorktree } from '../../exec/worktree.ts'
 import { looseText, statusUnknownText } from '../../exec/worktree-status.ts'
 import { integrateBranch, type IntegrateResult } from '../../exec/worktree-integrate.ts'
 import { log } from '../../log.ts'
@@ -21,6 +21,7 @@ import { killTaskClis } from '../../exec/orphans.ts'
 import { isolated } from '../helpers.ts'
 import { branchStatus } from '../branch-status.ts'
 import { markMergedTurns } from '../merge/merged-turns.ts'
+import { emptiedBranch } from '../merge/nothing-left.ts'
 import { readTask, turnAgain } from '../read.ts'
 import type { TasksScope } from '../scope.ts'
 import type { Live } from '../types.ts'
@@ -36,11 +37,16 @@ import { stopChildHelpers } from './stop.ts'
 /**
  * 正在做的「彻底完成」只做一次：并发的两次收尾共用同一次，不重复删（见 ChildrenCtx.completing）
  */
-function completeChildOnce(ctx: ChildrenCtx, childId: string, opened?: Live): Promise<void | ChildFlowStop> {
+function completeChildOnce(
+  ctx: ChildrenCtx,
+  childId: string,
+  opened?: Live,
+  emptied = false,
+): Promise<void | ChildFlowStop> {
   const { completing } = ctx
   const running = completing.get(childId)
   if (running) return running
-  const p = completeChild(ctx.sc, childId, opened).finally(() => {
+  const p = completeChild(ctx.sc, childId, opened, emptied).finally(() => {
     if (completing.get(childId) === p) completing.delete(childId)
   })
   completing.set(childId, p)
@@ -52,9 +58,15 @@ function completeChildOnce(ctx: ChildrenCtx, childId: string, opened?: Live): Pr
  * 独立分支的目录和分支只在这一步回收（合并成功不等于做完了，别在别处删目录：
  * 还在跑、计划没做完、后台命令还在写目录时删了就把改动一起丢了），
  * 交回原因就停在原地，父对话那边也看不到「已完成」。
- * opened：这次收尾开始时的那份执行（没在执行就是空）
+ * opened：这次收尾开始时的那份执行（没在执行就是空）。
+ * emptied：改动撤光了、用户点了「解决」不重做的，分支上还有互相抵消的提交，连提交一起删
  */
-async function completeChild(sc: TasksScope, childId: string, opened?: Live): Promise<void | ChildFlowStop> {
+async function completeChild(
+  sc: TasksScope,
+  childId: string,
+  opened?: Live,
+  emptied = false,
+): Promise<void | ChildFlowStop> {
   const entry = sc.live.get(childId)
   // 这次收尾推进到一半时用户又发消息继续了：执行位上已经是新的一轮，这次完成作废，不然刚重建的分支又被标成「已合并」。
   // 比的是执行位，不是任务对象：同一个对话在内存里只有一份，新旧两轮拿着的任务是同一个
@@ -76,7 +88,7 @@ async function completeChild(sc: TasksScope, childId: string, opened?: Live): Pr
   if (wt) {
     const project = await sc.deps.projects.get(tk.projectId)
     const info = project
-      ? await releaseWorktree(project.path, wt, []).catch((err) => {
+      ? await dropBranch(sc, tk, project.path, emptied).catch((err) => {
           log.warn('task', '彻底完成后删除独立分支失败', { task: childId, error: (err as Error).message })
           sc.alertOn(childId, 'worktree', t('对话完成了，但删除独立分支失败，分支和目录还留着'))(err)
           return ''
@@ -89,8 +101,8 @@ async function completeChild(sc: TasksScope, childId: string, opened?: Live): Pr
   // 取现在的，只改完成要改的这几样
   const now = (await readTask(sc, childId)) ?? tk
   if (wt) {
-    now.worktree = { ...wt, state: 'merged', note: wt.baseBranch }
-    settleMerged(now)
+    now.worktree = { ...wt, state: emptied ? 'discarded' : 'merged', note: emptied ? '' : wt.baseBranch }
+    if (!emptied) settleMerged(now)
   }
   now.resolved = true
   setChild(now, { wrapRequest: undefined, accepted: undefined })
@@ -106,6 +118,12 @@ async function completeChild(sc: TasksScope, childId: string, opened?: Live): Pr
     await killTaskClis(childId, killTree).catch((err) =>
       log.warn('task', '收尾后回收子对话的 CLI 进程失败', { task: childId, error: (err as Error).message }),
     )
+}
+
+/** 彻底完成时删独立分支，返回没删掉的原因。撤光了的删之前再看一眼：停进程、停后台命令的这会儿里面可能又多了东西 */
+async function dropBranch(sc: TasksScope, tk: Task, repo: string, emptied: boolean): Promise<string> {
+  if (!emptied) return releaseWorktree(repo, tk.worktree!, [])
+  return (await emptiedBranch(sc, tk)) ? removeWorktree(repo, tk.worktree!, true) : childHoldText(['unmerged'])
 }
 
 /**
@@ -168,6 +186,7 @@ export async function advanceChildTo(
   if (!tk?.parentTaskId) return { holds: [], info: '' }
   // 新的一轮正在启动：working 还没标上，照常判会把它当成交付完了、删掉它马上要用的目录
   if (turnAgain(sc, tk)) return { holds: ['working'], info: childHoldText(['working']) }
+  let emptied = false
   if (isolated(tk)) {
     const project = await sc.deps.projects.get(tk.projectId)
     // 合没合回去要问 git：分支被删、目录被手动清理过时任务上记的 state 不可信
@@ -185,7 +204,9 @@ export async function advanceChildTo(
     if (st?.merged) await markMergedTurns(sc, childId)
     // 问 git 要等：取现在的再改
     tk = (await readTask(sc, childId)) ?? tk
-    if (st && !st.merged) {
+    // 改动撤光了、用户点「解决」不重做：分支上只剩互相抵消的提交，没有要合的，不能反过来叫他先去合并
+    emptied = !!opts.fromUser && !!st && !st.merged && !st.loose && (await emptiedBranch(sc, tk))
+    if (st && !st.merged && !emptied) {
       // 分支上还有没合回原分支的改动：不能标完成，也不能删（删了改动就没了）
       if (tk.resolved) {
         tk.resolved = false
@@ -228,7 +249,7 @@ export async function advanceChildTo(
       reported: done || reportedDone.has(childId),
     }),
     {
-      complete: () => completeChildOnce(ctx, childId, opened),
+      complete: () => completeChildOnce(ctx, childId, opened, emptied),
       // 第 5 步：上报父对话，走统一的状态上报（见 reportChild）：说法、计划收口和别的状态变化是同一套
       report: async () => {
         reportedDone.add(childId)

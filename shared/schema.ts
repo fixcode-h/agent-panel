@@ -1541,8 +1541,9 @@ export const TurnChanges = z.object({
   accepted: z.object({ at: z.string(), tree: z.string(), files: z.array(z.string()) }).optional(),
   revertedAt: z.string().optional(),
   mergedAt: z.string().optional(),
-  /** files 里在右栏单独撤掉的：整轮没撤，卡片、右栏、评审都不再算它们 */
+  /** files 里在右栏单独撤掉的：整轮没撤，卡片、右栏、评审都不再算它们。undoneAt 是最近一次单独撤的时间 */
   undone: z.array(z.string()).optional(),
+  undoneAt: z.string().optional(),
 })
 export type TurnChanges = z.infer<typeof TurnChanges>
 
@@ -2016,6 +2017,10 @@ export const TaskJobView = z.object({
 })
 export type TaskJobView = z.infer<typeof TaskJobView>
 
+/** 撤回时截掉的一轮：id、at 是它那条总结消息的 */
+export const CutTurn = z.object({ id: z.string(), at: z.string(), turnChanges: TurnChanges })
+export type CutTurn = z.infer<typeof CutTurn>
+
 /**
  * 只有子对话用的数据（复查报告 A7）：原来平铺在 Task 顶层（wrapRequest、buildAsk、handoff、pendingReport、userDirect、
  * parentAsks、autoAsk），收进 task.child 一个子对象，键名不变。顶层对话没有 task.child。
@@ -2044,6 +2049,17 @@ export const TaskChild = z.object({
    * 不记的话接着问几句话，以前交付过的文件又会被算成没人收下
    */
   settledAt: z.string().optional(),
+  /**
+   * 撤回、重新生成截掉的几轮里还要记着的改动（server/tasks/children/cut-turns.ts）：没有一起撤掉、还留在文件里的，
+   * 已经合回父对话的，以及最近撤掉的那一轮。消息截掉了，合没合回过、还剩什么没收下、是不是撤光了要照样答得出，
+   * 都和消息里的几轮一起从 shared/turn/turn-records.ts 读
+   */
+  cutTurns: z.array(CutTurn).optional(),
+  /**
+   * 用户撤完改动那一刻，面板对过：从没被父对话收下过，它改的一个都不剩了（server/tasks/merge/merged-back.ts 记）。
+   * 之后又改了没有、现在还算不算撤光，都问 shared/turn/undone.ts，不直接读
+   */
+  undoneAt: z.string().optional(),
   buildAsk: BuildAsk.optional(), // UE 子对话申请的编译和结果（见 build-ask.ts），结果按它推回子对话
   /**
    * 子对话的交接摘要（见 ADR 0007）：submit_merge 时按模板写的关键信息加上面板补的 git 事实。

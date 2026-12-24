@@ -77,7 +77,7 @@ async function gitWorks(dir: string, snapshot: string) {
  */
 export async function filesSinceReview(
   dir: string,
-  task: Pick<Task, 'id' | 'messages' | 'changes' | 'worktree' | 'mergedAt' | 'placedAttachments'>,
+  task: Pick<Task, 'id' | 'messages' | 'changes' | 'worktree' | 'mergedAt' | 'placedAttachments' | 'child'>,
   mark: ReviewMark,
 ): Promise<FileChange[] | null> {
   const from = mark.snapshot
@@ -127,7 +127,14 @@ async function touched(
   const wt = task.worktree?.state === 'active' ? task.worktree : undefined
   if (!merged && wt) return null
   const own = merged
-    ? ownFiles({ messages: task.messages.filter((m) => m.at > merged), changes: [] }, dir)
+    ? ownFiles(
+        {
+          messages: task.messages.filter((m) => m.at > merged),
+          child: { cutTurns: task.child?.cutTurns?.filter((c) => c.at > merged) },
+          changes: [],
+        },
+        dir,
+      )
     : ownFiles(task, dir)
   // 这一轮还没结束：跑命令改的文件还没记进消息
   const now =

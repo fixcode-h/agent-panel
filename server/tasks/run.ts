@@ -452,7 +452,7 @@ export function createRun(sc: TasksScope) {
         sc.mergeNudged.delete(id)
       }
       // 请过收尾又开始干活：收尾请求作废，做完要重新请求
-      dropWrapRequest(sc, next, !!m.panel)
+      dropWrapRequest(sc, next, m.panel ? 'panel' : 'asked')
       // 独立分支的工作区被回收后又被继续：先建回来，附件落盘和这一轮执行才有目录
       const project = next.projectId ? await sc.deps.projects.get(next.projectId) : null
       const restoreErr = project ? await sc.restoreWorktree(next, project) : ''

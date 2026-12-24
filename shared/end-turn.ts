@@ -9,6 +9,7 @@ import { doneEvidence, gateFiles, verifyGateError, type GateStep, type TurnExtra
 import { phaseOf, revOf } from './bug/phase.ts'
 import { getCli } from './clis.ts'
 import { editedSince } from './review/edited-since.ts'
+import { undoneSince } from './turn/undone.ts'
 
 /**
  * 一轮怎么结束（设计稿 docs/openspec/changes/end-check-signal/design-v2.md）：
@@ -120,7 +121,7 @@ export function idleReminders(msgs: Pick<TaskMessage, 'role' | 'panel' | 'tools'
  */
 export function mergeOwedOf(
   tk: Pick<Task, 'parentTaskId' | 'resolved' | 'child' | 'plans' | 'steps' | 'changes'> &
-    Partial<Pick<Task, 'messages'>>,
+    Partial<Pick<Task, 'messages' | 'worktree'>>,
   nudged: boolean,
 ): string {
   if (!tk.parentTaskId || tk.resolved || tk.child?.wrapRequest || nudged) return ''
@@ -128,6 +129,10 @@ export function mergeOwedOf(
   // 这时再按「没列计划但改过文件」算会让它把已经合进去的改动重新请一次收尾（用户 2026-11-05 报：
   // 子对话被提醒「你还没请父对话收尾」，又开一份计划、再交一次，父对话只好再收一次）
   if (!activePlan(tk) && tk.plans?.at(-1)?.steps.some((s) => panelWrap(s.wrapUp) && s.status === 'done')) return ''
+  // 改动被用户撤光了、之后又没动过文件（只回答了几句话）：没有要收的。逼它请了收尾，父对话一收就成了交付过
+  const { messages = [], child } = tk
+  const undone = undoneSince(tk)
+  if (undone && !editedSince({ messages, child }, undone)) return ''
   const plan = activePlan(tk)
   if (plan) {
     const wrapOpen = plan.steps.some((s) => panelWrap(s.wrapUp) && s.status !== 'done')
@@ -137,7 +142,9 @@ export function mergeOwedOf(
   if (!tk.changes.length || tk.child?.accepted) return ''
   // 完成以后又被叫起来、只回答了几句话的不算：以前交付过的改动还在清单里（shared/children/unaccepted.ts 的 settledAt）
   const since = tk.child?.settledAt
-  return since && tk.messages && !editedSince(tk.messages, since) ? '' : 'changed-no-plan'
+  return since && tk.messages && !editedSince({ messages: tk.messages, child: tk.child }, since)
+    ? ''
+    : 'changed-no-plan'
 }
 
 /**
@@ -146,7 +153,7 @@ export function mergeOwedOf(
  */
 export function endTurnCheck(
   tk: Pick<Task, 'parentTaskId' | 'resolved' | 'child' | 'plans' | 'steps' | 'changes'> &
-    Partial<Pick<Task, 'messages' | 'bug' | 'inlineEdit'>>,
+    Partial<Pick<Task, 'messages' | 'worktree' | 'bug' | 'inlineEdit'>>,
   outcome: string,
   need: string,
   /** 项目打开了「改了代码要跑过测试步骤才能结束」时传项目的测试步骤（见 shared/done-evidence.ts） */

@@ -1,6 +1,7 @@
 import type { Task, TaskMessage } from '../schema.ts'
 import { convChanges, type ConvChanges } from '../conv-changes.ts'
 import { t } from '../i18n.ts'
+import { turnRecords } from './turn-records.ts'
 
 /**
  * 子对话在独立分支里改的、已经合回父对话的几轮改动（TurnChanges.mergedAt，记的地方见 server/tasks/merge/merged-turns.ts）。
@@ -11,6 +12,7 @@ import { t } from '../i18n.ts'
  */
 
 type Kid = Partial<Pick<Task, 'parentTaskId' | 'worktree'>>
+type Records = Partial<Pick<Task, 'mergedAt'>> & Parameters<typeof turnRecords>[0]
 type Turn = Pick<TaskMessage, 'id' | 'turnChanges'>
 
 /**
@@ -35,11 +37,22 @@ export function undoable(tk: Kid, messages: Turn[]): { undo: ConvChanges; merged
   return { undo: convChanges(left), merged: [...merged], left }
 }
 
+/**
+ * 这个子对话合回过父对话、分支还留着：单独撤一个文件只退到上次合回时的样子（server/tasks/merge/merged-turns.ts 的 undoRef）。
+ * 带记号的那几轮可能已经被撤回截掉，以前的版本合回的又没有记号，所以两处都看
+ */
+export const mergedOnce = (tk: Kid & Records): boolean =>
+  !!tk.parentTaskId &&
+  tk.worktree?.state === 'active' &&
+  (!!tk.mergedAt || turnRecords(tk).some((m) => mergedBack(tk, m)))
+
 /** 一个文件撤不撤得了：all 都合回去了、这里撤不了，part 合回以后又改过、只撤得到上次合回的样子，空是没合回过 */
-export function fileMerged(tk: Kid, messages: Turn[], path: string): 'all' | 'part' | '' {
-  const { undo, merged } = undoable(tk, messages)
-  if (!merged.includes(path)) return ''
-  return undo.files.some((f) => f.path === path) ? 'part' : 'all'
+export function fileMerged(tk: Kid & Records, path: string): 'all' | 'part' | '' {
+  const turns = turnRecords(tk)
+  const { undo, merged } = undoable(tk, turns)
+  if (merged.includes(path)) return undo.files.some((f) => f.path === path) ? 'part' : 'all'
+  // 一轮都没有记号的认不出这个文件合没合过，但撤到哪是一样的：写合回时的样子
+  return !merged.length && mergedOnce(tk) ? 'part' : ''
 }
 
 /** 按钮、菜单上写的和接口拒绝时回的是同一句话 */

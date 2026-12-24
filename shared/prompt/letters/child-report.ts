@@ -27,6 +27,8 @@ export type ReportNext =
   | { kind: 'user-stopped' }
   /** 失败、中断，可以交回重试 */
   | { kind: 'retry'; id: string }
+  /** 改动从没收下过、又被用户撤光了 */
+  | { kind: 'undone'; id: string }
 
 const FINISH_AFTER_ASK =
   '没请求之前直接 finish_child 收不了改过的文件；用户自己看过、不用它再做的，请用户在你这页的右栏打开它，点「解决」。'
@@ -69,8 +71,14 @@ export function reportNextText(n: ReportNext | null): string {
       return '\n下一步：这是用户自己停掉的，不是失败。不要自动交回、重派或另建子对话重做；计划里等它的那一步继续等，用户要它接着做时会自己继续，或者交代你再交给它。'
     case 'retry':
       return `\n下一步：要重试就用 send_to_conversation 交回这个子对话（id ${n.id}），它在原来的会话里接着做；不要另建一个子对话重做。它确实起不来（交回时报错）再另建子对话接着做，并在派单里写明接手的是哪个子对话的活。`
+    case 'undone':
+      return `\n下一步：${undoneNext(`这个子对话（id ${n.id}）`)}`
   }
 }
+
+/** 改动被用户撤光的子对话，父对话可以怎么办：给父对话的信、续接说明、finish_child 的回话都用这一句 */
+export const undoneNext = (kid: string) =>
+  `要不要重做由你和用户定，拿不准就问用户，不要当成做完了往下走。要重做：用 send_to_conversation 交给${kid}，写清哪里要改。不重做：把计划里等它的那一步用 set_plan 标成跳过，请用户在你这页的右栏打开它，点「解决」，排在它后面的子对话才会开始。`
 
 /** 摘要截掉的全文在哪（ADR 0041 第 14 节）：file 是存进父对话交接目录的路径，存不了时为 null */
 export const fullSummaryAt = (title: string, file: string | null) =>

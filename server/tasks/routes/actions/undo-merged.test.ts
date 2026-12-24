@@ -2,8 +2,11 @@
  * 子对话合回父对话、独立分支还留着的时候撤销：
  * - 合回去的几轮三个撤销接口、撤回都不撤，回同一句话，两边的文件都不动（以前只撤分支里那份，父对话里的还在）；
  * - 合回之后又改出来的照样能撤，只撤到上次合回的样子；
- * - 自己用 git 合回去的，撤的时候认出来；没合过、只是几轮改动互相抵消的不当成合过；
+ * - 自己用 git 合回去的，撤的时候认出来；没合过、只是几轮改动互相抵消的不当成合过；合了又在原分支上退掉的照常能撤；
  * - 合回（收下）以后又改的全撤掉：回到收下时的样子，排在后面的马上开始；从没合回过就撤光的不算合回；
+ * - 从没收下过就撤光的（撤回到前面连文件一起撤的也算）：父计划接着等、写明在等它重做，父对话继续、收尾都不收它；
+ *   记录里混着用户改的、改了又改回去的也认得出；请过的收尾作废；已经让它重做又被打断的照常接着做；
+ * - 合回去的那几轮被撤回、重新生成截掉以后，照样只撤到上次合回的样子；撤回时留下的文件还算没收下；
  * - 分支收掉以后在父对话目录里照旧能撤；再继续、分支重建以后，以前的几轮又撤不了。
  * 真仓库 + 真服务端接口，CLI 用 scripts/fake-cli。
  * 运行：npx tsx --test server/tasks/routes/actions/undo-merged.test.ts
@@ -18,18 +21,25 @@ import type { TaskWorktree, TurnChanges } from '../../../../shared/schema.ts'
 
 for (const k of Object.keys(process.env)) if (k.startsWith('GIT_')) delete process.env[k]
 const dir = mkdtempSync(path.join(tmpdir(), 'undo-merged-'))
-Object.assign(process.env, { AGENT_PANEL_DATA: path.join(dir, 'data'), FAKE_NO_OUTPUT_FILE: '1', FAKE_TURN_MS: '20' })
+const calls = path.join(dir, 'calls.jsonl')
+Object.assign(process.env, {
+  AGENT_PANEL_DATA: path.join(dir, 'data'),
+  FAKE_CLI_LOG: calls,
+  FAKE_NO_OUTPUT_FILE: '1',
+  FAKE_TURN_MS: '20',
+})
 
 const { createTaskStore } = await import('../../store.ts')
 const { tasksApi } = await import('../../index.ts')
 const { newTask } = await import('../../../../shared/task.ts')
 const { afterWait, waitingAfter } = await import('../../../../shared/children/after.ts')
-const { Project, TaskMessage } = await import('../../../../shared/schema.ts')
+const { Project, TaskMessage, TaskPlan } = await import('../../../../shared/schema.ts')
 const { Settings } = await import('../../../../shared/settings-schema.ts')
 const { saveSettings } = await import('../../../settings.ts')
 const { setLang } = await import('../../../../shared/i18n.ts')
 const { createWorktree } = await import('../../../exec/worktree.ts')
 const { beginTurnChanges, endTurnChanges } = await import('../../../turn/changes.ts')
+const { wrapWaiting } = await import('../../awaiting.ts')
 setLang('zh')
 const command = path.resolve(import.meta.dirname, '../../../../scripts/fake-cli/fake-cli.mjs')
 await saveSettings(Settings.parse({ language: 'zh', clis: { claude: { enabled: true, command } } }))
@@ -40,7 +50,8 @@ mkdirSync(repo)
 git(repo, 'init', '-q', '-b', 'dev')
 git(repo, 'config', 'user.name', 't')
 git(repo, 'config', 'user.email', 't@t')
-const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never', 'singly']
+const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never', 'singly', 'cut', 'rewound', 'reset']
+KIDS.push('flip', 'wrapped', 'broken', 'mine')
 for (const id of KIDS) writeFileSync(path.join(repo, `${id}.txt`), '0\n')
 git(repo, 'add', '.')
 git(repo, 'commit', '-qm', 'init')
@@ -72,8 +83,10 @@ for (const id of KIDS) {
 }
 // 和父对话共用目录的，和几个排在别人后面的
 await add('shared', { parentTaskId: 'parent' })
-await add('again', { parentTaskId: 'parent', baseRef: git(repo, 'rev-parse', 'HEAD') })
-for (const id of ['undone', 'never', 'singly', 'shared', 'again']) await add(`next-${id}`, { parentTaskId: 'parent' })
+for (const id of ['again', 'fresh', 'left', 'mixed', 'half'])
+  await add(id, { parentTaskId: 'parent', baseRef: git(repo, 'rev-parse', 'HEAD') })
+for (const id of ['undone', 'never', 'singly', 'rewound', 'shared', 'again', 'fresh', 'flip', 'mixed', 'wrapped'])
+  await add(`next-${id}`, { parentTaskId: 'parent' })
 await store.flushAll()
 const api = tasksApi({
   agents: { list: async () => [], get: async () => null },
@@ -99,8 +112,8 @@ const post = (id: string, url: string, body?: object) => send('POST', id, url, b
 const merge = async (id: string) => assert.equal((await post(id, '/worktree/merge')).status, 200)
 const read = (cwd: string, f: string) =>
   existsSync(path.join(cwd, f)) ? readFileSync(path.join(cwd, f), 'utf8').trim() : null
-/** 子对话的一轮：把几个文件写成给的内容，改动照真的那样记到回复上；消息叫 u<n>、a<n> */
-async function round(id: string, n: number, files: Record<string, string>, when = at) {
+/** 子对话的一轮：把几个文件写成给的内容，改动照真的那样记到回复上；消息叫 u<n>、a<n>。own 是它自己改的，其余当成用户同时改的 */
+async function round(id: string, n: number, files: Record<string, string>, when = at, own = Object.keys(files)) {
   const cwd = wts[id]?.path ?? repo
   let got: TurnChanges | undefined
   const tk = await get(id)
@@ -108,7 +121,7 @@ async function round(id: string, n: number, files: Record<string, string>, when 
   await beginTurnChanges(id, cwd, [], false, keep as never)
   for (const [f, text] of Object.entries(files)) writeFileSync(path.join(cwd, f), `${text}\n`)
   await endTurnChanges(id, (c) => (got = c))
-  const tools = Object.keys(files).map((label) => ({ kind: 'edit', label }))
+  const tools = own.map((label) => ({ kind: 'edit', label }))
   tk.messages.push(
     TaskMessage.parse({ id: `u${n}`, role: 'user', text: `改 ${n}`, at: when }),
     TaskMessage.parse({ id: `a${n}`, role: 'agent', text: `改好 ${n}`, at: when, tools, turnChanges: got }),
@@ -116,6 +129,37 @@ async function round(id: string, n: number, files: Record<string, string>, when 
 }
 /** 排在它后面的还等着 */
 const waiting = async (id: string) => waitingAfter(await get(`next-${id}`))
+/** 几个子对话都说完了一轮，父计划里各有一步在等它们，next-<id> 排在后面 */
+async function handedOver(...ids: string[]) {
+  const now = new Date().toISOString()
+  const steps = ids.map((id) => ({
+    id,
+    title: `等 ${id}`,
+    status: 'waiting',
+    waits: [{ kind: 'child', ref: id, title: id, at: now, state: 'waiting' }],
+  }))
+  const plans = [TaskPlan.parse({ id: `p-${ids[0]}`, createdAt: now, steps })]
+  assert.equal((await send('PATCH', 'parent', '', { pinned: true })).status, 200)
+  Object.assign(await get('parent'), { plans })
+  for (const id of ids) {
+    Object.assign(await get(id), { status: 'done', stopReason: undefined, turnDoneAt: now })
+    if (!(await get(`next-${id}`).catch(() => null))) continue
+    const waits = [afterWait([{ id, title: id }], now)]
+    Object.assign(await get(`next-${id}`), { status: 'stopped', stopReason: 'after', watch: { waits } })
+    assert.equal((await send('PATCH', `next-${id}`, '', { pinned: true })).status, 200)
+  }
+}
+/** 父计划里等它的那一步 */
+const parentStep = async (id: string) => {
+  const s = (await get('parent')).plans.at(-1)!.steps.find((x) => x.id === id)!
+  return [s.status, s.note]
+}
+const REDO = ['waiting', '还在等它：改动被撤掉了，等它重做']
+/** 用户打开父对话页：会给名下每个分支问一次 git */
+const openPage = async () => {
+  await api.routes.request('/parent/worktrees')
+  await new Promise((r) => setTimeout(r, 300))
+}
 async function until(what: string, ok: () => Promise<boolean>) {
   for (let i = 0; i < 400; i++) {
     if (await ok()) return
@@ -200,6 +244,23 @@ test('自己用 git 合回去的，点撤销时才认出来：同样不撤', asy
   assert.ok((await turn('by-hand', 'a1')).mergedAt)
 })
 
+test('合回以后用户在原分支上把合并退掉：父对话里没有这几轮了，照常能撤；改动还留在父对话目录里的不算退掉', async () => {
+  const before = git(repo, 'rev-parse', 'HEAD')
+  await round('reset', 1, { 'reset.txt': '1' })
+  await merge('reset')
+  git(repo, 'reset', '-q', before)
+  refused(await post('reset', '/conv-revert'), '只退了提交，文件还是合过来的样子')
+  // 退干净又合了一次：记号照旧在
+  git(repo, 'reset', '-q', '--hard', before)
+  await merge('reset')
+  refused(await post('reset', '/turn-revert', { msg: 'a1' }), '重新合回以后')
+  git(repo, 'reset', '-q', '--hard', before)
+  await api.routes.request('/reset/worktrees')
+  assert.deepEqual([(await turn('reset', 'a1')).mergedAt, (await get('reset')).mergedAt], [undefined, undefined])
+  assert.equal((await post('reset', '/conv-revert')).ok, true, '以前一直回「已经合回父对话」，两边都没法撤')
+  assert.equal(read(wts.reset.path, 'reset.txt'), '0')
+})
+
 test('没合回过、只是两轮改动互相抵消：git 也说「没有要合的」，不当成合回去了，照样能撤', async () => {
   await round('same', 1, { 'same.txt': '1' })
   await round('same', 2, { 'same.txt': '0' })
@@ -209,7 +270,7 @@ test('没合回过、只是两轮改动互相抵消：git 也说「没有要合�
 
 test('合回以后又改的全撤掉：排在后面的马上开始，不用等它再说一轮；从没合回过就撤光的接着等', async () => {
   // 没重启过的：这一轮说完就是「做完了」，不是起服务时收成的「已中断」
-  for (const id of ['undone', 'never', 'singly'])
+  for (const id of ['undone', 'never', 'singly', 'fresh'])
     Object.assign(await get(id), { status: 'done', stopReason: undefined })
   await round('undone', 1, { 'undone.txt': '1' })
   await merge('undone')
@@ -217,16 +278,12 @@ test('合回以后又改的全撤掉：排在后面的马上开始，不用等�
   await round('never', 1, { 'never.txt': '1' })
   await round('singly', 1, { 'singly.txt': '1' })
   await round('shared', 1, { 'shared.txt': '1' })
-  // 都说完了这一轮；共用目录的收下过、又改了一个文件
-  const now = new Date().toISOString()
-  for (const id of ['undone', 'never', 'singly', 'shared']) {
-    Object.assign(await get(id), { turnDoneAt: now })
-    const waits = [afterWait([{ id, title: id }], now)]
-    Object.assign(await get(`next-${id}`), { status: 'stopped', stopReason: 'after', watch: { waits } })
-    assert.equal((await send('PATCH', `next-${id}`, '', { pinned: true })).status, 200)
-  }
-  Object.assign(await get('shared'), { mergedAt: now, child: { unaccepted: 1 } })
-  for (const id of ['undone', 'shared', 'never']) {
+  await round('fresh', 1, { 'fresh.txt': '1' })
+  // 都说完了这一轮；共用目录的一个收下过、又改了一个文件，一个从没收下过
+  await handedOver('undone', 'never', 'singly', 'shared', 'fresh')
+  Object.assign(await get('shared'), { mergedAt: new Date().toISOString(), child: { unaccepted: 1 } })
+  Object.assign(await get('fresh'), { child: { unaccepted: 1 } })
+  for (const id of ['undone', 'shared', 'never', 'fresh']) {
     assert.ok(await waiting(id), id)
     assert.equal((await post(id, '/conv-revert')).ok, true, id)
   }
@@ -234,30 +291,118 @@ test('合回以后又改的全撤掉：排在后面的马上开始，不用等�
   assert.equal((await post('singly', '/revert', { path: 'singly.txt' })).ok, true)
   for (const id of ['undone', 'shared']) await until(`next-${id} 开始`, async () => !(await waiting(id)))
   // 打开页面会问一次 git：分支和原分支一样，是撤光了，不是合回去了
-  for (const id of ['never', 'singly']) await api.routes.request(`/${id}/worktrees`)
-  await new Promise((r) => setTimeout(r, 300))
-  for (const id of ['never', 'singly']) assert.ok(await waiting(id), id)
+  await openPage()
+  for (const id of ['never', 'singly', 'fresh']) {
+    assert.ok(await waiting(id), id)
+    assert.equal((await get(id)).mergedAt, undefined, id)
+    // 共用目录的以前标成完成了，父对话会当成交付过往下做
+    assert.deepEqual(await parentStep(id), REDO, id)
+  }
+  assert.equal((await parentStep('shared'))[0], 'done')
 })
 
-test('共用目录的子对话收下以后又改了两个文件：单独撤掉一个还不放行，两个都撤掉才变回已完成、排在后面的开始', async () => {
-  await round('again', 1, { 'again.txt': '1' })
-  const now = new Date().toISOString()
-  Object.assign(await get('again'), { status: 'done', stopReason: undefined, mergedAt: now, turnDoneAt: now })
-  await new Promise((r) => setTimeout(r, 5))
-  await round('again', 2, { 'again.txt': '2', 'again-1.txt': '2' }, new Date().toISOString())
-  const changes = ['again.txt', 'again-1.txt'].map((p) => ({ path: p, add: 1, del: 0 }))
-  Object.assign(await get('again'), { child: { unaccepted: 2 }, changes })
-  const waits = [afterWait([{ id: 'again', title: 'again' }], now)]
-  Object.assign(await get('next-again'), { status: 'stopped', stopReason: 'after', watch: { waits } })
-  assert.equal((await send('PATCH', 'next-again', '', { pinned: true })).status, 200)
+test('从没合回过，撤回到前面、连文件一起撤：打开页面不当成合回了，后面的接着等；重做、合回以后才放行', async () => {
+  await round('rewound', 1, { 'rewound.txt': '1' })
+  await handedOver('rewound')
+  const r = await post('rewound', '/rewind', { messageId: 'u1', files: true })
+  assert.deepEqual([r.ok, read(wts.rewound.path, 'rewound.txt')], [true, '0'])
+  await openPage()
+  assert.equal((await get('rewound')).mergedAt, undefined, '以前截掉消息就认不出是撤光的，当成合回了')
+  assert.ok(await waiting('rewound'))
+  assert.deepEqual(await parentStep('rewound'), REDO)
+  await round('rewound', 2, { 'rewound.txt': '2' }, new Date().toISOString())
+  await merge('rewound')
+  await until('next-rewound 开始', async () => !(await waiting('rewound')))
+})
 
-  assert.equal((await post('again', '/revert', { path: 'again-1.txt' })).ok, true)
-  assert.equal((await get('again')).child?.unaccepted, 1)
-  assert.ok(await waiting('again'))
-  // 收下之前也改过的：撤完是对话开始时的样子，和收下那一刻不一样，照样是撤掉了
-  assert.equal((await post('again', '/revert', { path: 'again.txt' })).ok, true)
-  assert.equal((await get('again')).child?.unaccepted, undefined)
-  await until('next-again 开始', async () => !(await waiting('again')))
+test('记录里混着用户改的、改了又改回去的：单独撤掉剩下的那个，照样认得是撤光了', async () => {
+  await round('flip', 1, { 'flip.txt': '1' })
+  await round('flip', 2, { 'flip.txt': '0', 'flip-1.txt': '1' })
+  await round('mixed', 1, { 'mixed.txt': '1', 'notes.txt': '用户写的' }, at, ['mixed.txt'])
+  const { files } = await turn('mixed', 'a1')
+  Object.assign(await get('mixed'), { child: { unaccepted: 1 }, changes: files })
+  await handedOver('flip', 'mixed')
+  assert.equal((await post('flip', '/revert', { path: 'flip-1.txt' })).ok, true)
+  assert.equal((await post('mixed', '/revert', { path: 'mixed.txt' })).ok, true)
+  await openPage()
+  for (const id of ['flip', 'mixed']) {
+    assert.deepEqual(await parentStep(id), REDO, `${id}：以前看着还剩别的，当成合回、收下了`)
+    assert.ok(await waiting(id), id)
+    assert.equal((await get(id)).mergedAt, undefined, id)
+  }
+  assert.equal(read(repo, 'notes.txt'), '用户写的')
+})
+
+test('请过收尾以后撤光：收尾请求作废，父对话不再被推着去收；页面上点「合并」说给用户听，照着点「解决」就收得掉', async () => {
+  await round('wrapped', 1, { 'wrapped.txt': '1' })
+  // 请收尾时面板会先替它提交
+  git(wts.wrapped.path, 'commit', '-qam', '改好了')
+  await handedOver('wrapped')
+  const wrapRequest = { state: 'requested', info: '', at: new Date().toISOString() }
+  Object.assign(await get('wrapped'), { child: { wrapRequest } })
+  // 结束前钩子和说完以后的提醒都按这个推父对话去收
+  const sc = { live: new Map(), merging: new Set(), startQueue: new Set() }
+  const list = async () => [await get('wrapped')]
+  const pushed = async () => (await wrapWaiting({ ...sc, store: { list } } as never, await get('parent'))).length
+  assert.equal(await pushed(), 1)
+  assert.equal((await post('wrapped', '/conv-revert')).ok, true)
+  assert.equal((await get('wrapped')).child?.wrapRequest, undefined)
+  assert.equal(await pushed(), 0, '以前一直推父对话去收，收又一律收不了')
+  assert.deepEqual(await parentStep('wrapped'), REDO)
+  const merged = await post('wrapped', '/worktree/merge')
+  assert.match(merged.error ?? '', /没有要合并的：要重做就发消息告诉它，不做了就去父对话右栏点「解决」/)
+  assert.deepEqual([merged.status, (await get('wrapped')).mergedAt], [409, undefined])
+  assert.ok(await waiting('wrapped'))
+  // 分支上只剩互相抵消的提交：以前回「还有没合回的改动，先合并」，和上面那句互相指
+  assert.equal((await send('PATCH', 'wrapped', '', { resolved: true })).status, 200)
+  const now = await get('wrapped')
+  assert.deepEqual([now.resolved, now.worktree!.state, existsSync(now.worktree!.path)], [true, 'discarded', false])
+  assert.equal(git(repo, 'branch', '--list', now.worktree!.branch), '')
+  await until('排在后面的开始', async () => !(await waiting('wrapped')))
+})
+
+test('撤光以后用户自己又在它的分支里改了：不当成空分支，点「解决」不删，点「合并」照常合回', async () => {
+  await round('mine', 1, { 'mine.txt': '1' })
+  await handedOver('mine')
+  assert.equal((await post('mine', '/conv-revert')).ok, true)
+  writeFileSync(path.join(wts.mine.path, 'mine-1.txt'), '我写的\n')
+  assert.equal((await send('PATCH', 'mine', '', { resolved: true })).status, 409)
+  assert.equal(read(wts.mine.path, 'mine-1.txt'), '我写的')
+  await merge('mine')
+  assert.equal(read(repo, 'mine-1.txt'), '我写的')
+  assert.ok((await get('mine')).mergedAt)
+})
+
+test('合回以后重新生成，新的一轮又改了同一个文件：单独撤只退到合回时的样子，再合一次父对话里收下的还在', async () => {
+  const wt = wts.cut.path
+  await round('cut', 1, { 'cut.txt': '1', 'cut-1.txt': '1' })
+  await merge('cut')
+  assert.equal((await post('cut', '/rewind', { messageId: 'u1' })).ok, true)
+  assert.ok(!(await get('cut')).messages.some((m) => m.turnChanges), '记着合回过的那一轮截掉了')
+  await round('cut', 2, { 'cut.txt': '2' }, new Date().toISOString())
+  assert.equal((await post('cut', '/revert', { path: 'cut.txt' })).ok, true)
+  assert.equal(read(wt, 'cut.txt'), '1', '以前退到对话开始时，合回去的也没了')
+  refused(await post('cut', '/revert', { path: 'cut-1.txt' }), '合回以后没再动过的')
+  await merge('cut')
+  assert.deepEqual([read(repo, 'cut.txt'), read(repo, 'cut-1.txt')], ['1', '1'])
+})
+
+test('共用目录的撤回到前面、没撤文件：还算没收下、清单里还列着，单独撤得掉，撤光了父计划接着等', async () => {
+  await round('left', 1, { 'left.txt': '1' })
+  const changes = ['left.txt', 'left-1.txt'].map((p) => ({ path: p, add: 1, del: 0 }))
+  Object.assign(await get('left'), { child: { unaccepted: 1 }, changes })
+  await handedOver('left')
+  assert.equal((await post('left', '/rewind', { messageId: 'u1' })).ok, true)
+  assert.equal((await get('left')).child?.unaccepted, 1)
+  await round('left', 2, { 'left-1.txt': '2' }, new Date().toISOString())
+  assert.equal((await post('left', '/revert', { path: 'left-1.txt' })).ok, true)
+  assert.deepEqual(
+    [(await get('left')).changes.map((c) => c.path), (await get('left')).child?.unaccepted],
+    [['left.txt'], 1],
+  )
+  assert.equal((await post('left', '/revert', { path: 'left.txt' })).ok, true)
+  assert.deepEqual([read(repo, 'left.txt'), (await get('left')).child?.unaccepted], [null, undefined])
+  assert.deepEqual(await parentStep('left'), REDO)
 })
 
 test('分支收掉以后撤的就是父对话目录里那份，照旧能撤；再继续、分支重建以后，以前的几轮又撤不了', async () => {
@@ -280,4 +425,53 @@ test('分支收掉以后撤的就是父对话目录里那份，照旧能撤；�
   refused(await calm('gone', '/turn-revert', { msg: 'a1' }), '重建以后')
   assert.equal((await calm('gone', '/turn-revert', { msg: 'a2' })).error, '这一轮的改动已经撤销过了')
   assert.deepEqual((await calm('gone', '/conv-revert')).files, ['gone-2.txt'], '新改的照样能撤')
+})
+
+test('父对话继续时：撤光的子对话不收口、不删分支，排在后面的接着等，续接说明里说清是用户撤掉的', async () => {
+  for (const id of ['broken', 'half']) await round(id, 1, { [`${id}.txt`]: '1' })
+  Object.assign(await get('half'), { child: { unaccepted: 1 } })
+  await handedOver('never', 'fresh', 'broken', 'half')
+  for (const id of ['broken', 'half']) {
+    assert.equal((await post(id, '/conv-revert')).ok, true)
+    assert.deepEqual(await parentStep(id), REDO)
+    await new Promise((r) => setTimeout(r, 5))
+    const now = new Date().toISOString()
+    ;(await get(id)).messages.push(TaskMessage.parse({ id: 'u2', role: 'user', text: '换个办法重做', at: now }))
+    Object.assign(await get(id), { status: 'stopped', stopReason: 'parent' })
+    assert.equal((await send('PATCH', id, '', { pinned: true })).status, 200)
+  }
+  Object.assign(await get('parent'), { status: 'stopped', stopReason: 'user' })
+  ;(await get('parent')).messages.push(TaskMessage.parse({ id: 'pu', role: 'user', text: '接着做', at }))
+  assert.equal((await post('parent', '/resume')).status, 200)
+  await until('父对话说完', async () => (await get('parent')).messages.at(-1)!.role === 'agent')
+  const kid = await get('never')
+  assert.deepEqual([kid.resolved ?? false, kid.worktree!.state], [false, 'active'])
+  for (const id of ['never', 'fresh']) assert.ok(await waiting(id), id)
+  const told = readFileSync(calls, 'utf8')
+  assert.match(told, /改动被用户撤掉了的子对话：[^\n]*「never」[^\n]*要不要重做由你和用户定/)
+  assert.match(told, /改动被用户撤掉了的子对话：[^\n]*「fresh」/)
+  assert.doesNotMatch(told, /已经合回的子对话：[^\n。]*「never」/)
+  assert.match(told, /一起中断的子对话已经由面板拉起来接着做：[^。]*「broken」[^。]*「half」/)
+  assert.doesNotMatch(told, /改动被用户撤掉了的子对话：[^\n。]*「(broken|half)」/)
+})
+
+test('共用目录的子对话收下以后又改了两个文件：单独撤掉一个还不放行，两个都撤掉才变回已完成、排在后面的开始', async () => {
+  await round('again', 1, { 'again.txt': '1' })
+  const now = new Date().toISOString()
+  Object.assign(await get('again'), { status: 'done', stopReason: undefined, mergedAt: now, turnDoneAt: now })
+  await new Promise((r) => setTimeout(r, 5))
+  await round('again', 2, { 'again.txt': '2', 'again-1.txt': '2' }, new Date().toISOString())
+  const changes = ['again.txt', 'again-1.txt'].map((p) => ({ path: p, add: 1, del: 0 }))
+  Object.assign(await get('again'), { child: { unaccepted: 2 }, changes })
+  const waits = [afterWait([{ id: 'again', title: 'again' }], now)]
+  Object.assign(await get('next-again'), { status: 'stopped', stopReason: 'after', watch: { waits } })
+  assert.equal((await send('PATCH', 'next-again', '', { pinned: true })).status, 200)
+
+  assert.equal((await post('again', '/revert', { path: 'again-1.txt' })).ok, true)
+  assert.equal((await get('again')).child?.unaccepted, 1)
+  assert.ok(await waiting('again'))
+  // 收下之前也改过的：撤完是对话开始时的样子，和收下那一刻不一样，照样是撤掉了
+  assert.equal((await post('again', '/revert', { path: 'again.txt' })).ok, true)
+  assert.equal((await get('again')).child?.unaccepted, undefined)
+  await until('next-again 开始', async () => !(await waiting('again')))
 })

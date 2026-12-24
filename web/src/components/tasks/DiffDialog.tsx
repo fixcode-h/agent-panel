@@ -551,7 +551,7 @@ export function DiffDialog({
       onSelect: () => window.open(editorUrl(data.dir, path)),
     })
   // 子对话已经合回父对话的不在这里撤；合回以后又改过的只撤到合回时的样子（服务端 revert.ts 同一条）
-  const back = own || !path ? '' : fileMerged(task, task.messages ?? [], path)
+  const back = own || !path ? '' : fileMerged(task, path)
   if (back === 'all')
     menu.push({
       label: parent.text,

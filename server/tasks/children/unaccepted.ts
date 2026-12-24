@@ -1,15 +1,14 @@
-import type { Task, TaskMessage, ToolUse } from '../../../shared/schema.ts'
+import type { Task } from '../../../shared/schema.ts'
 import { setChild } from '../../../shared/children/task-child.ts'
 import { settledSince } from '../../../shared/children/unaccepted.ts'
-import { isPanelTool } from '../../../shared/end-turn.ts'
 import { filesSince } from '../../../shared/review/edited-since.ts'
 import { taskDeleted } from '../../../shared/task.ts'
+import { turnRecords } from '../../../shared/turn/turn-records.ts'
 import { placedFiles } from '../../attachments.ts'
 import { diffNames, gitSnapshot } from '../../exec/git.ts'
 import { generatedFile } from '../../exec/review-since.ts'
-import { changedSomething } from '../../exec/turn-info.ts'
 import { log } from '../../log.ts'
-import { rel, taskChanges } from '../../own-changes.ts'
+import { taskChanges } from '../../own-changes.ts'
 import { taskMap } from '../../runtime/task-state.ts'
 import { keptEdits } from '../../turn/keep/since.ts'
 import { settleTurn } from '../../turn/track.ts'
@@ -17,6 +16,7 @@ import { isGit, isolated } from '../helpers.ts'
 import { editedAfter } from '../merge/fresh-changes.ts'
 import { readTask } from '../read.ts'
 import type { TasksScope } from '../scope.ts'
+import { mineOnly } from './mine-only.ts'
 
 /**
  * 和父对话共用目录的子对话停下时，数一数还有几个改过的文件没被父对话收下，记在 task.child.unaccepted 上
@@ -43,6 +43,16 @@ const counting = taskMap<Promise<void>>('children 正在数没收下的改动')
  */
 export const unacceptedCounted = async (id: string): Promise<void> => {
   await counting.get(id)?.catch(() => {})
+}
+
+/**
+ * 等最近一轮的改动记进消息、没收下的也数完，再读这个对话。一轮说完到记完要问 git、P4：按「改动撤光了没有」
+ * （shared/turn/undone.ts）往下走的都从这里读，不然刚重做完看到的还是上一轮撤光的样子
+ */
+export async function countedTask(sc: Pick<TasksScope, 'live' | 'store'>, id: string): Promise<Task | null> {
+  await settleTurn(id)
+  await unacceptedCounted(id)
+  return readTask(sc, id)
 }
 
 /** 父对话名下的子对话，都数完了再读 */
@@ -74,9 +84,15 @@ async function count(sc: TasksScope, id: string): Promise<void> {
   if (entry) entry.rev++
 }
 
-/** 用户在页面上撤了改动、撤回到前面：记着没收下的重新数一遍，撤光了就不再是「未完成」 */
-export async function recountUnaccepted(sc: TasksScope, id: string): Promise<void> {
-  if ((await readTask(sc, id))?.child?.unaccepted) await noteUnaccepted(sc, id)
+/**
+ * 用户在页面上撤了改动、撤回到前面：记着没收下的重新数一遍，撤光了就不再是「未完成」。返回数之前有没有没收下的。
+ * 刚说完这一轮就撤的，说完时的那次可能还在数：先等它，不然它拿撤之前的结果写回来，会一直显示「未完成」到下一轮
+ */
+export async function recountUnaccepted(sc: TasksScope, id: string): Promise<boolean> {
+  await unacceptedCounted(id)
+  if (!(await readTask(sc, id))?.child?.unaccepted) return false
+  await noteUnaccepted(sc, id)
+  return true
 }
 
 /** 父对话归档、删掉了：没有人能收下，不挂着等它 */
@@ -110,22 +126,23 @@ async function inGit(tk: Task, dir: string, since: string): Promise<string[] | u
   // 开工时别人就改着没提交的文件，上面按增删行数比：它又改了同一行、数目没变就看不出来，拿每轮的快照再比一遍
   const dirty = Object.keys(tk.baseline).length ? await againFiles(tk, dir, '') : []
   const files = [...now.map((c) => c.path), ...dirty.filter((f) => f in tk.baseline)]
-  return mineOnly(tk.messages, dir)([...new Set(files)])
+  return mineOnly(tk, dir)([...new Set(files)])
 }
 
 /**
  * git 项目里父对话收下（since）以后又改了、现在还留着的，since 为空从头算：
- * 每轮的快照差都记在那一轮的总结上，命令改的也在里面
+ * 每轮的快照差都记在那一轮的总结上，命令改的也在里面；撤回时截掉、文件留着的那几轮也算
  */
 async function againFiles(tk: Task, dir: string, since: string): Promise<string[]> {
-  const turns = tk.messages.filter((m) => filesSince(m, since).length)
+  const turns = turnRecords(tk).filter((m) => filesSince(m, since).length)
   if (!turns.length) return []
   const first = turns[0].turnChanges!
   const crossed = first.accepted
   // 一轮中间收下的，收下那一刻正在说的那条消息可能跨着两边：它的命令也算
   const later = tk.messages.filter((m) => m.at > since)
   const spoken = crossed ? tk.messages.filter((m) => m.at <= since && m.role === 'agent').slice(-1) : []
-  const files = mineOnly([...spoken, ...later], dir)([...new Set(turns.flatMap((m) => filesSince(m, since)))])
+  const mine = mineOnly({ messages: [...spoken, ...later], child: tk.child }, dir)
+  const files = mine([...new Set(turns.flatMap((m) => filesSince(m, since)))])
   if (!files.length) return []
   // 改了又改回去的不算：和收下那一刻（没有就是之后第一次改之前）的样子比
   const now = await gitSnapshot(dir, placedFiles(tk)).catch(() => '')
@@ -133,18 +150,3 @@ async function againFiles(tk: Task, dir: string, since: string): Promise<string[
   const net = now && from ? await diffNames(dir, from, now) : null
   return files.filter((f) => !generatedFile(f) && (!net || net.has(f)))
 }
-
-/**
- * 快照差里没人点名的文件，是不是这个对话改的：同一个目录里父对话、用户也在改。这个对话跑过会改东西的命令、
- * 调过别的服务的工具，就算它改的；只读过、搜过的（调研、评审）只认它用编辑工具点名过的
- */
-function mineOnly(messages: TaskMessage[], dir: string) {
-  const tools = messages.flatMap((m) => m.tools ?? [])
-  const named = new Set(tools.filter((x) => x.kind === 'edit' && !x.failed).map((x) => rel(dir, x.label.trim())))
-  const blind = tools.some(blindEdit)
-  return (files: string[]) => files.filter((f) => blind || named.has(f))
-}
-
-/** 可能改了文件、又看不出改的是哪个：会改东西的命令、MCP 工具（面板自己的不算） */
-const blindEdit = (x: ToolUse) =>
-  !isPanelTool(x) && (x.kind === 'run' ? changedSomething(x) : x.kind === 'other' && x.name === 'MCP')

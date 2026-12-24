@@ -12,7 +12,7 @@ import { panelWrap } from '../../../shared/wrap-up.ts'
 import { diagnosisLeft } from '../../../shared/bug/phase.ts'
 import { isolated } from '../helpers.ts'
 import type { TasksScope } from '../scope.ts'
-import { readTask, turnAgain } from '../read.ts'
+import { turnAgain } from '../read.ts'
 import type { ChildrenCtx } from './context.ts'
 import { advanceChildTo } from './complete.ts'
 import { reportChild } from './report.ts'
@@ -22,7 +22,8 @@ import { childCountsOf } from './count.ts'
 import { awaitingAt } from '../awaiting.ts'
 import { letGo } from '../let-stop.ts'
 import { unacceptedFiles } from '../../../shared/children/unaccepted.ts'
-import { noteUnaccepted } from './unaccepted.ts'
+import { undoneSince } from '../../../shared/turn/undone.ts'
+import { countedTask, noteUnaccepted } from './unaccepted.ts'
 import { taskLog } from '../log.ts'
 
 /**
@@ -57,7 +58,7 @@ export function settleChildTurn(ctx: ChildrenCtx, child: Task, turn?: TurnInfo) 
   void (async () => {
     // 共用目录的先数还有几个改过的文件没被父对话收下：提醒不提醒、状态是不是「未完成」都看它
     await noteUnaccepted(sc, child.id)
-    const now = (await readTask(sc, child.id)) ?? child
+    const now = (await countedTask(sc, child.id)) ?? child
     // 共用目录的子对话（P4、没有版本管理）改完没请收尾：和独立分支一样提醒一次，评审、验收不因版本管理方式省掉
     if (!isolated(now) && !hasHeld(now.id) && !now.resolved && (await nudgeMerge(ctx, now))) return
     if (await ctx.drive.nudgePlan(now, turn)) return
@@ -75,7 +76,9 @@ export function settleChildTurn(ctx: ChildrenCtx, child: Task, turn?: TurnInfo) 
 export async function settleChildWorktree(ctx: ChildrenCtx, childId: string, turn?: TurnInfo) {
   const { sc } = ctx
   await noteUnaccepted(sc, childId)
-  const tk = await readTask(sc, childId)
+  // 独立分支的不用数，但这一轮改了什么一样要等记完：没等的话，撤光以后刚重做完的还当成撤光的，不催它合回、
+  // 给父对话发「等它重做」，流程停在那里没有东西推（2026-12-24）
+  const tk = await countedTask(sc, childId)
   if (!tk?.parentTaskId) return
   // 被叫停的（父对话停下、用户暂停……）只上报现在的状态（已中断），不在这时收口成完成、删独立分支：
   // 没开工的子对话按完成条件什么都不缺，会被误判成交付完了（摸底报告第 3 条）。继续时由它接着做
@@ -83,7 +86,8 @@ export async function settleChildWorktree(ctx: ChildrenCtx, childId: string, tur
   const halted = haltedTurn(live?.stop ? live.stopReason : tk.status === 'stopped' ? tk.stopReason : undefined)
   // 执行失败的也一样：刚开好分支、一行没改就失败时，分支和原分支一样，看着就像合回去了。父对话收下之后才失败的照常收
   const failed = tk.status === 'failed' && !tk.child?.accepted
-  if (closable(tk) && !halted && !failed) {
+  // 改动从没合回过、又被用户撤光的也一样：留着的进程被回收、又说了一轮没改东西，都会走到这里
+  if (closable(tk) && !halted && !failed && !undoneSince(tk)) {
     // 诊断流程走到一半的不收：没列计划、临时日志也删干净了的话分支和原分支一样，按完成条件什么都不缺，
     // 用户刚同意根因就被标成完成、删掉目录，父对话以为修好了。用户点「解决」、父对话收下的不经这里或照常收
     const again = await editedAgain(sc, tk)
@@ -117,6 +121,8 @@ async function editedAgain(sc: TasksScope, tk: Task): Promise<boolean> {
 async function nudgeMerge(ctx: ChildrenCtx, child: Task): Promise<boolean> {
   const { sc } = ctx
   if (!child.parentTaskId || sc.mergeNudged.has(child.id) || child.child?.wrapRequest) return false
+  // 改动被用户撤光了：没有要收的，要不要重做由用户和父对话定
+  if (undoneSince(child)) return false
   // 这一轮说完了就提醒（见 turnSettled）：保活的 CLI 一轮结束后 status 还是 running，只认 done 永远提醒不到
   if (!turnSettled(child) || turnAgain(sc, child)) return false
   // 用户停下、父对话收尾、归档删除这类被叫停的：不能再推它开新一轮，停止键按下去对话又自己跑起来（e2e 保活子对话那段撞到过）。

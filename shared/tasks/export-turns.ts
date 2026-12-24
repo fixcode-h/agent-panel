@@ -10,7 +10,7 @@ type Turn = Task['turns'][number]
 /**
  * 保活的对话答完了、停在等下一句（awaitingUser，CLI 报过这一轮完成且晚于最后一条用户消息）：
  * 这时导出不算「被面板停下」。记成停止的话导出和报告里写着「没有正常结束：面板停止」，
- * 看着像对话被莫名终止了（2026-12-11 Codex 实跑导出）。和引擎收掉保活进程时的判断（shared/run/stops.ts 的 answeredAll）一致
+ * 看着像对话被莫名终止了（2026-12-11 Codex 实跑导出）。和引擎收掉保活进程时的判断（shared/run/answered.ts 的 answeredAll）一致
  */
 export function answeredIdle(task: Pick<Task, 'status' | 'awaitingUser' | 'working' | 'turnDoneAt' | 'messages'>) {
   if (task.status !== 'running' || !task.awaitingUser || task.working) return false

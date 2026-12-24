@@ -21,7 +21,7 @@ import { settleBefore } from '../../helpers.ts'
 import { keepTurn } from '../../slot.ts'
 import { pausedHelpers } from '../../../../shared/run/stops.ts'
 import { reviewAgain } from '../actions/review.ts'
-import { closeMergedKids } from './merged-kids.ts'
+import { closeMergedKids, undoneKids, undoneNote } from './merged-kids.ts'
 
 /** 结束工作流，和失败或停止后的「继续执行」（连带拉起一起被打断的子对话） */
 export function resumeRoutes(s: TasksScope): Hono {
@@ -274,12 +274,18 @@ async function resumeKids(
       `子对话「${kid.title}」（${kid.id}）的诊断报告还在等用户确认，没有拉起它：用户确认或提意见后它会自己接着做，不要另派子对话重做。`,
     )
   }
+  // 改动被用户撤光的不拉起来，也不当成已经合回的收掉
+  const undone = await undoneKids(s, parentId)
   const sorted = sortStoppedKids(
     parent,
-    stopped.filter((k) => !reportPending(k)),
+    stopped.filter((k) => !reportPending(k) && !undone.some((x) => x.id === k.id)),
   )
   const kids = sorted.resume
-  notes.push(...kidsSkipNote(sorted.userStopped, sorted.skipped), ...(await closeMergedKids(s, parent)))
+  notes.push(
+    ...kidsSkipNote(sorted.userStopped, sorted.skipped),
+    ...undoneNote(undone),
+    ...(await closeMergedKids(s, parent)),
+  )
   const agents = await s.deps.agents.list()
   const titles: string[] = []
   const failed: KidFailure[] = []
