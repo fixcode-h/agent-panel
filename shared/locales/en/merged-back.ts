@@ -15,6 +15,8 @@ export const EN_MERGED_BACK: Record<string, string> = {
     ' Changes to {n} files are already merged into the parent conversation and stay after the rewind; ask it to undo them.',
   '重新生成这条回复：撤回最后一条消息，再原样发一次；已经合回父对话的改动不会动':
     'Regenerate this reply: rewind the last message and send it again as is; changes already merged into the parent conversation are left alone',
+  '它的改动都撤掉了，没有要合并的：要重做就发消息告诉它，不做了就去父对话右栏点「解决」':
+    'All its changes were undone, so there is nothing to merge: send it a message to have it redone, or click “Resolve” in the side pane of the parent if you no longer need it',
   '查不出上次合回父对话时的样子，文件没有动':
     'Could not find out how the file was at the last merge into the parent conversation, so it was left alone',
 }

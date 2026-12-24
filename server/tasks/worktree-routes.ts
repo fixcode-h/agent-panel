@@ -12,10 +12,12 @@ import path from 'node:path'
 import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
 import { markWrapUp } from '../../shared/plan/index.ts'
+import { needsRedo } from '../../shared/turn/undone.ts'
 import { isolated } from './helpers.ts'
 import type { TasksScope } from './scope.ts'
 import { currentTask, freshTask, readTask } from './read.ts'
 import { branchStatus } from './branch-status.ts'
+import { countedTask } from './children/unaccepted.ts'
 import { afterBranchMerged, noteBranchStatus } from './merge/merged-back.ts'
 
 /**
@@ -124,6 +126,9 @@ export function registerWorktreeRoutes(s: TasksScope) {
     if (!isolated(tk)) return s.bad(c, t('这个任务没有待处理的独立分支'))
     const project = await s.deps.projects.get(tk.projectId)
     if (!project) return s.bad(c, t('任务所属的项目已经不存在'))
+    // 改动都撤掉了，分支上最多剩几个互相抵消的提交：合了也没东西，还会当成合回过、让排在后面的开始
+    if (needsRedo((await countedTask(s, id)) ?? tk))
+      return s.bad(c, t('它的改动都撤掉了，没有要合并的：要重做就发消息告诉它，不做了就去父对话右栏点「解决」'), 409)
     // 子对话已经请父对话收尾：用户在界面上点合并就是替父对话收尾，走同一条路（合回、标完成、删分支）
     if (tk.parentTaskId && tk.child?.wrapRequest?.state === 'requested') {
       const parent = await currentTask(s, tk.parentTaskId)

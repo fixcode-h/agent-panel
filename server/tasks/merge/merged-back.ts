@@ -19,6 +19,7 @@ import { alignParentPlan } from './report.ts'
 import { forgetLostMerge, markMergedTurns } from './merged-turns.ts'
 import { branchStatus } from '../branch-status.ts'
 import { recountUnaccepted } from '../children/unaccepted.ts'
+import { dropWrapRequest } from '../children/wrap-request.ts'
 
 /**
  * 独立分支不经 finish_child 合回去以后面板要跟上的事：用户在页面上点「合并」（worktree-routes.ts），
@@ -147,6 +148,7 @@ export async function afterRewind(sc: TasksScope, id: string, files: boolean) {
 /**
  * 从没收下过、改动又撤光了的，记到对话上（child.undoneAt，之后按 shared/turn/undone.ts 的 undoneSince 认）；不是这种情况返回 false。
  * check 是刚撤过文件、要按实际内容看还剩不剩：每轮的记录里混着用户自己改的、它改了又改回去的，光看记录会以为还没撤完。
+ * 撤光以前请的收尾作废，催过合回的也不算：说的都是已经没有了的改动
  */
 async function noteUndone(sc: TasksScope, id: string, check: boolean): Promise<boolean> {
   const gone = check && (await nothingLeft(sc, id))
@@ -157,11 +159,13 @@ async function noteUndone(sc: TasksScope, id: string, check: boolean): Promise<b
       // 收下过、一轮都没改过、点了「解决」的，undoneSince 自己会排除
       if (!undoneSince(gone ? { ...tk, child: { ...tk.child, undoneAt: at } } : tk)) return null
       setChild(tk, { undoneAt: at })
-      return { child: tk.child }
+      dropWrapRequest(sc, tk, 'undone')
+      return { child: tk.child, plans: tk.plans }
     },
     { keepUpdatedAt: true },
   )
   if (!saved) return false
+  sc.mergeNudged.delete(id)
   const entry = sc.live.get(id)
   if (entry) entry.rev++
   return true

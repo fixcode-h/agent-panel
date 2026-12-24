@@ -5,7 +5,7 @@
  * - 自己用 git 合回去的，撤的时候认出来；没合过、只是几轮改动互相抵消的不当成合过；合了又在原分支上退掉的照常能撤；
  * - 合回（收下）以后又改的全撤掉：回到收下时的样子，排在后面的马上开始；从没合回过就撤光的不算合回；
  * - 从没收下过就撤光的（撤回到前面连文件一起撤的也算）：父计划接着等、写明在等它重做，父对话继续、收尾都不收它；
- *   记录里混着用户改的、改了又改回去的也认得出；已经让它重做又被打断的照常接着做；
+ *   记录里混着用户改的、改了又改回去的也认得出；请过的收尾作废；已经让它重做又被打断的照常接着做；
  * - 合回去的那几轮被撤回、重新生成截掉以后，照样只撤到上次合回的样子；撤回时留下的文件还算没收下；
  * - 分支收掉以后在父对话目录里照旧能撤；再继续、分支重建以后，以前的几轮又撤不了。
  * 真仓库 + 真服务端接口，CLI 用 scripts/fake-cli。
@@ -39,6 +39,7 @@ const { saveSettings } = await import('../../../settings.ts')
 const { setLang } = await import('../../../../shared/i18n.ts')
 const { createWorktree } = await import('../../../exec/worktree.ts')
 const { beginTurnChanges, endTurnChanges } = await import('../../../turn/changes.ts')
+const { wrapWaiting } = await import('../../awaiting.ts')
 setLang('zh')
 const command = path.resolve(import.meta.dirname, '../../../../scripts/fake-cli/fake-cli.mjs')
 await saveSettings(Settings.parse({ language: 'zh', clis: { claude: { enabled: true, command } } }))
@@ -50,7 +51,7 @@ git(repo, 'init', '-q', '-b', 'dev')
 git(repo, 'config', 'user.name', 't')
 git(repo, 'config', 'user.email', 't@t')
 const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never', 'singly', 'cut', 'rewound', 'reset']
-KIDS.push('flip', 'broken')
+KIDS.push('flip', 'wrapped', 'broken')
 for (const id of KIDS) writeFileSync(path.join(repo, `${id}.txt`), '0\n')
 git(repo, 'add', '.')
 git(repo, 'commit', '-qm', 'init')
@@ -330,6 +331,25 @@ test('记录里混着用户改的、改了又改回去的：单独撤掉剩下�
     assert.equal((await get(id)).mergedAt, undefined, id)
   }
   assert.equal(read(repo, 'notes.txt'), '用户写的')
+})
+
+test('请过收尾以后撤光：收尾请求作废，父对话不再被推着去收；页面上点「合并」说给用户听', async () => {
+  await round('wrapped', 1, { 'wrapped.txt': '1' })
+  await handedOver('wrapped')
+  const wrapRequest = { state: 'requested', info: '', at: new Date().toISOString() }
+  Object.assign(await get('wrapped'), { child: { wrapRequest } })
+  // 结束前钩子和说完以后的提醒都按这个推父对话去收
+  const sc = { live: new Map(), merging: new Set(), startQueue: new Set() }
+  const list = async () => [await get('wrapped')]
+  const pushed = async () => (await wrapWaiting({ ...sc, store: { list } } as never, await get('parent'))).length
+  assert.equal(await pushed(), 1)
+  assert.equal((await post('wrapped', '/conv-revert')).ok, true)
+  assert.equal((await get('wrapped')).child?.wrapRequest, undefined)
+  assert.equal(await pushed(), 0, '以前一直推父对话去收，收又一律收不了')
+  assert.deepEqual(await parentStep('wrapped'), REDO)
+  const merged = await post('wrapped', '/worktree/merge')
+  assert.match(merged.error ?? '', /没有要合并的：要重做就发消息告诉它，不做了就去父对话右栏点「解决」/)
+  assert.deepEqual([merged.status, (await get('wrapped')).mergedAt], [409, undefined])
 })
 
 test('合回以后重新生成，新的一轮又改了同一个文件：单独撤只退到合回时的样子，再合一次父对话里收下的还在', async () => {

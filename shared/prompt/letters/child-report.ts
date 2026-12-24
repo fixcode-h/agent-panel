@@ -78,7 +78,7 @@ export function reportNextText(n: ReportNext | null): string {
 
 /** 改动被用户撤光的子对话，父对话可以怎么办：给父对话的信、续接说明、finish_child 的回话都用这一句 */
 export const undoneNext = (kid: string) =>
-  `要不要重做由你和用户定，拿不准就问用户，不要当成做完了往下走。要重做：用 send_to_conversation 交给${kid}，写清哪里要改。不重做：把计划里等它的那一步用 set_plan 标成跳过，请用户在它的页面点「解决」，排在它后面的子对话才会开始。`
+  `要不要重做由你和用户定，拿不准就问用户，不要当成做完了往下走。要重做：用 send_to_conversation 交给${kid}，写清哪里要改。不重做：把计划里等它的那一步用 set_plan 标成跳过，请用户在你这页的右栏打开它，点「解决」，排在它后面的子对话才会开始。`
 
 /** 摘要截掉的全文在哪（ADR 0041 第 14 节）：file 是存进父对话交接目录的路径，存不了时为 null */
 export const fullSummaryAt = (title: string, file: string | null) =>

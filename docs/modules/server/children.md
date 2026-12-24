@@ -27,8 +27,9 @@
 - 从没收下（合回）过、改动又被用户撤光的子对话（2026-12-24）：分支没有要合的、也没有没收下的文件，看着和做完了一样，其实什么都没交出来。独立分支、共用目录都问 `shared/turn/undone.ts` 的 `undoneSince`（撤光的时间）：整轮撤、一个个撤、撤回时连文件一起撤都算，撤回时没勾「同时撤销文件」的不算。用户撤完那一刻按实际内容对一次（`merge/merged-back.ts` 的 `noteUndone`：共用目录重新数没收下的，独立分支比和原分支还差不差内容），什么都不剩就记下 `child.undoneAt`，之后只看那以后又改了没有：每轮的记录里混着用户改的、它改了又改回去的，光看记录会以为还没撤完。一轮改了什么说完以后才记上，按它往下走的都用 `children/unaccepted.ts` 的 `countedTask` 读。它自己的状态仍是「已完成」，但是：
   - 不记 `mergedAt`、不收口不删分支、不催它收尾、不放行排在后面的；父计划里等它的那一步继续等，写「改动被撤掉了，等它重做」（`childReport` 的 `redo`）。撤的那一下不告诉父对话；之后它又说过一轮还是没改，才进收件箱报一次，不叫醒父对话。
   - 父对话 `finish_child` 时先不收，说明原因；它撤光以后自己又请过收尾的（`needsRedo`）照常收。父对话继续时不拉起它、不收口，续接说明里另写一行（`routes/conversation/merged-kids.ts` 的 `undoneKids`）。计划没做完的照旧接着做。
+  - 撤光以前请过的收尾跟着作废（`dropWrapRequest`），父对话不再被推去收；结束前的检查也不逼它再请（`mergeOwedOf`），除非又改了文件。页面上点「合并」回一句「它的改动都撤掉了，没有要合并的」。
   - 撤光以后用户、父对话又交代了它、还没答完就被停下或被重启打断的（`redoing`）按普通中断算：父计划写「已中断」、用户单独停的照常报给父对话，父对话继续时照常拉起来。重做完的和平时一样催它收尾。
-  - 出路：再交给它重做；或者把计划那一步标成跳过、请用户点「解决」。回归：`shared/turn/undone.test.ts`、`server/tasks/routes/actions/undo-merged.test.ts`、`server/tasks/child-turn-end.test.ts`。
+  - 出路：再交给它重做；或者把计划那一步标成跳过、请用户点「解决」。回归：`shared/turn/undone.test.ts`、`server/tasks/routes/actions/undo-merged.test.ts`、`server/tasks/child-turn-end.test.ts`、`server/tasks/before-end.test.ts`。
   - 不算的：用户点了「解决」、归档删除、独立分支、顶层对话、父对话已经归档或删掉的。面板重启、回收 CLI 进程时和「待收尾」一样当已经停稳：等的是父对话，不落成「已中断」。
   - 父对话没等它请求收尾就 `finish_child` 仍然不收（ADR 0035），上报的信里写明怎么办。
 - 父对话看得到子对话走到哪一步（2026-12-23）：`shared/children/stage.ts` 的 `childStage` 从现有状态算一两行（诊断第几版、根因 / 修复方案 / 修复用户各确认了没有、方案和定稿、在等几个回答、评审和测试、收尾到哪），不另存一份，也不写计划做到第几步（每步都变，等于每次都重复）。给到父对话的地方有四处：每轮提示的「现有子对话」和 `list_conversations` 的每一行；任何一个面板工具的结果后面（`server/panel-tools/registry.ts` 的 `withChildNews`，不靠某一家 CLI 的钩子）；提问弹给用户之前（`server/exec/child-question.ts` 的 `afterChildNews`：用户刚在子对话里确认或退回过、父对话还不知道，就先把问题交回去让它对照，每个变化只交回一次；评审、测试的进度不拦提问）；写给子对话的信末尾「面板附：你现在的阶段是…」（`withStage`）。看过没看过记在 `server/tasks/children/stage-news.ts`，只在内存里，没变就不重复。起因：用户已经确认了方案和修复，父对话不知道，还给用户列「先交诊断报告」的选项
