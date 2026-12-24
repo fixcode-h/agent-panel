@@ -40,7 +40,7 @@ mkdirSync(repo)
 git(repo, 'init', '-q', '-b', 'dev')
 git(repo, 'config', 'user.name', 't')
 git(repo, 'config', 'user.email', 't@t')
-const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never']
+const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never', 'singly']
 for (const id of KIDS) writeFileSync(path.join(repo, `${id}.txt`), '0\n')
 git(repo, 'add', '.')
 git(repo, 'commit', '-qm', 'init')
@@ -72,7 +72,7 @@ for (const id of KIDS) {
 }
 // 和父对话共用目录的，和几个排在别人后面的
 await add('shared', { parentTaskId: 'parent' })
-for (const id of ['undone', 'never', 'shared']) await add(`next-${id}`, { parentTaskId: 'parent' })
+for (const id of ['undone', 'never', 'singly', 'shared']) await add(`next-${id}`, { parentTaskId: 'parent' })
 await store.flushAll()
 const api = tasksApi({
   agents: { list: async () => [], get: async () => null },
@@ -203,15 +203,17 @@ test('没合回过、只是两轮改动互相抵消：git 也说「没有要合�
 
 test('合回以后又改的全撤掉：排在后面的马上开始，不用等它再说一轮；从没合回过就撤光的接着等', async () => {
   // 没重启过的：这一轮说完就是「做完了」，不是起服务时收成的「已中断」
-  for (const id of ['undone', 'never']) Object.assign(await get(id), { status: 'done', stopReason: undefined })
+  for (const id of ['undone', 'never', 'singly'])
+    Object.assign(await get(id), { status: 'done', stopReason: undefined })
   await round('undone', 1, { 'undone.txt': '1' })
   await merge('undone')
   await round('undone', 2, { 'undone.txt': '2' })
   await round('never', 1, { 'never.txt': '1' })
+  await round('singly', 1, { 'singly.txt': '1' })
   await round('shared', 1, { 'shared.txt': '1' })
   // 都说完了这一轮；共用目录的收下过、又改了一个文件
   const now = new Date().toISOString()
-  for (const id of ['undone', 'never', 'shared']) {
+  for (const id of ['undone', 'never', 'singly', 'shared']) {
     Object.assign(await get(id), { turnDoneAt: now })
     const waits = [afterWait([{ id, title: id }], now)]
     Object.assign(await get(`next-${id}`), { status: 'stopped', stopReason: 'after', watch: { waits } })
@@ -223,11 +225,13 @@ test('合回以后又改的全撤掉：排在后面的马上开始，不用等�
     assert.ok(await waiting(id), id)
     assert.equal((await post(id, '/conv-revert')).ok, true, id)
   }
+  // 在右栏一个个撤光的，和整个对话一起撤的一样
+  assert.equal((await post('singly', '/revert', { path: 'singly.txt' })).ok, true)
   for (const id of ['undone', 'shared']) await until(`next-${id} 开始`, async () => !(await waiting(id)))
   // 打开页面会问一次 git：分支和原分支一样，是撤光了，不是合回去了
-  await api.routes.request('/never/worktrees')
+  for (const id of ['never', 'singly']) await api.routes.request(`/${id}/worktrees`)
   await new Promise((r) => setTimeout(r, 300))
-  assert.ok(await waiting('never'))
+  for (const id of ['never', 'singly']) assert.ok(await waiting(id), id)
 })
 
 test('分支收掉以后撤的就是父对话目录里那份，照旧能撤；再继续、分支重建以后，以前的几轮又撤不了', async () => {

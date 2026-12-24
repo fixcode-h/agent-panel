@@ -1,4 +1,5 @@
 import type { Task, TaskMessage } from '../../../shared/schema.ts'
+import { leftFiles } from '../../../shared/turn/left-files.ts'
 import { mergedBack } from '../../../shared/turn/merged-back.ts'
 import { t } from '../../../shared/i18n.ts'
 import { diffNames, gitSnapshot } from '../../exec/git.ts'
@@ -12,9 +13,9 @@ import type { TasksScope } from '../scope.ts'
  * （shared/turn/merged-back.ts）。记在每一轮上、不在对话上记一个时间：合的时候可能还有一轮在跑，那一轮说完才有改动记录，不算合过
  */
 
-/** 改过文件、没撤销、也没记过合回的几轮 */
+/** 改过文件、没撤光、也没记过合回的几轮 */
 const openTurns = (messages: TaskMessage[]) =>
-  messages.filter((m) => m.turnChanges?.files.length && !m.turnChanges.revertedAt && !m.turnChanges.mergedAt)
+  messages.filter((m) => leftFiles(m.turnChanges).length && !m.turnChanges!.mergedAt)
 
 const mark = (turns: TaskMessage[]) => {
   const at = new Date().toISOString()

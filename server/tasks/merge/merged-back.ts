@@ -4,6 +4,7 @@ import { markWrapUp } from '../../../shared/plan/index.ts'
 import { settleMerged } from '../../../shared/tasks/settle.ts'
 import { t } from '../../../shared/i18n.ts'
 import { unacceptedFiles } from '../../../shared/children/unaccepted.ts'
+import { leftFiles } from '../../../shared/turn/left-files.ts'
 import { hasHeld } from '../../exec/delivery.ts'
 import { log } from '../../log.ts'
 import { isolated } from '../helpers.ts'
@@ -34,12 +35,12 @@ const allDone = (sc: TasksScope, tk: Task) =>
   convState(childFacts(idleTask(sc, tk), { background: sc.pendingJobs(tk.id) })) === 'done'
 
 /**
- * 从没合回过、改过的几轮全被用户撤掉了：分支和原分支一样是因为撤光了，不是合回去了。
+ * 从没合回过、改过的几轮全被用户撤掉了（整轮撤的、在右栏一个个撤光的都算）：分支和原分支一样是因为撤光了，不是合回去了。
  * 用户多半要它重做，排在后面的接着等；它再做一轮、父对话继续时照旧收口
  */
 const allUndone = (tk: Task) => {
   const turns = tk.messages.filter((m) => m.turnChanges?.files.length)
-  return !tk.mergedAt && turns.length > 0 && turns.every((m) => m.turnChanges!.revertedAt)
+  return !tk.mergedAt && turns.length > 0 && !turns.some((m) => leftFiles(m.turnChanges).length)
 }
 
 /**
