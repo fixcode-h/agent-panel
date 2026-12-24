@@ -5,6 +5,7 @@ import type { TaskPush, TaskPushMeta } from '../../../shared/live/task-push.ts'
 import type { TasksScope } from '../scope.ts'
 import type { TaskWithLive } from '../live.ts'
 import { currentTask } from '../read.ts'
+import { onTaskChange } from '../store.ts'
 import { metaChange, seeMeta, type MetaSeen } from './meta.ts'
 
 /** 执行中多久看一次有没有变化 */
@@ -138,23 +139,34 @@ export async function pushTask(
 ) {
   const st = newState()
   const wait = (ms: number) => delay(ms, undefined, { signal }).catch(() => {})
-  while (!signal.aborted) {
-    const e = s.live.get(id)
-    if (!e && st.sent && (await idleSame(s, id, st))) {
-      await wait(IDLE_MS)
-      continue
+  // 写回时特意没动更新时间的（合回父对话的记号）：没在执行的对话光比更新时间认不出来，开着的页面一直是旧的
+  let wrote = false
+  const off = onTaskChange((_old, _now, next) => {
+    if (next.id === id) wrote = true
+  })
+  try {
+    while (!signal.aborted) {
+      const e = s.live.get(id)
+      if (!e && st.sent && !wrote && (await idleSame(s, id, st))) {
+        await wait(IDLE_MS)
+        continue
+      }
+      const dirty = wrote
+      wrote = false
+      const cur: Task | null = await currentTask(s, id)
+      if (signal.aborted) return
+      if (!cur) return void (await send({ kind: 'gone' }))
+      const t = await s.withLive(cur)
+      if (signal.aborted) return
+      const key = keyOf(t, e?.rev)
+      if (!st.sent || dirty || key !== st.seen) {
+        st.seen = key
+        const p = nextPacket(st, t, rev)
+        if (p) await send(p)
+      }
+      await wait(s.live.has(id) ? BUSY_MS : IDLE_MS)
     }
-    const cur: Task | null = await currentTask(s, id)
-    if (signal.aborted) return
-    if (!cur) return void (await send({ kind: 'gone' }))
-    const t = await s.withLive(cur)
-    if (signal.aborted) return
-    const key = keyOf(t, e?.rev)
-    if (!st.sent || key !== st.seen) {
-      st.seen = key
-      const p = nextPacket(st, t, rev)
-      if (p) await send(p)
-    }
-    await wait(s.live.has(id) ? BUSY_MS : IDLE_MS)
+  } finally {
+    off()
   }
 }

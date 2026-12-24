@@ -36,6 +36,8 @@ const { Settings } = await import('../../../shared/settings-schema.ts')
 const { saveSettings } = await import('../../settings.ts')
 const { setLang } = await import('../../../shared/i18n.ts')
 const { createWorktree } = await import('../../exec/worktree.ts')
+const { pageEventsApi } = await import('../../page-events.ts')
+const { openPage } = await import('../push/test-kit.ts')
 setLang('zh')
 const command = path.resolve(import.meta.dirname, '../../../scripts/fake-cli/fake-cli.mjs')
 await saveSettings(Settings.parse({ language: 'zh', clis: { claude: { enabled: true, command } } }))
@@ -169,6 +171,13 @@ test('自己用 git 合回去的：面板查分支状态时认出来，同样放
   const rows = async () => (await (await api.routes.request('/parent/children')).json()) as ChildRow[]
   await until('列表查过分支', async () => (await rows()).find((x) => x.id === 'by-hand')?.unmerged === true)
   const seen = async () => (await get('by-hand')).mergedAt
+  // 正开着它的页面：没在执行的对话，认出合回以后也要推给它，不然卡片上一直是「撤销」
+  const events = pageEventsApi()
+  const page = await openPage((url, init) =>
+    url.startsWith('/app/') ? events.request(url.slice(4), init) : api.routes.request(url.slice(6), init),
+  )
+  await page.watch('by-hand')
+  assert.equal((await page.push())?.kind, 'full')
   for (const [id, wt] of [
     ['planned', planned],
     ['by-hand', byHand],
@@ -187,6 +196,11 @@ test('自己用 git 合回去的：面板查分支状态时认出来，同样放
   // 每次打开页面都会查一遍：不当成又合了一次
   const first = await seen()
   assert.ok(first)
+  let pushed = await page.push('a', 3000)
+  while (pushed?.kind === 'patch' && !('change' in pushed && pushed.change?.set.mergedAt))
+    pushed = await page.push('a', 3000)
+  await page.close()
+  assert.ok(pushed, '页面上还是没合回的样子')
   await api.routes.request('/by-hand/worktrees')
   assert.equal(await seen(), first)
   assert.equal(asked('派单 next-by-hand'), 1)
