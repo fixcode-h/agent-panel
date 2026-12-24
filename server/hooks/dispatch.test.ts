@@ -94,7 +94,7 @@ test('只读的角色改文件被拒绝，跑写仓库的命令也被拒绝；�
   assert.ok(plain.hookEvents?.includes('tool.before'))
   assert.ok(!(await plain.onHook!('tool.before', edit(path.join(dir, 'a.ts')))).deny, '普通角色改文件照常')
   // 内置守卫只看改文件、跑命令和读文件（读大文件守卫）：能按工具名过滤的 CLI 不再为搜索这类工具跑钩子（没有用户钩子时）；
-  // 按情境推技能（ADR 0083）还要看面板工具（收尾时推 verification-before-completion）
+  // 按情境推技能（ADR 0083）还要看面板工具（改过文件的收尾时推 project-vcs）
   assert.deepEqual([...new Set(plain.hookTools?.['tool.before'])].sort(), ['edit', 'panel', 'read', 'shell'])
 })
 

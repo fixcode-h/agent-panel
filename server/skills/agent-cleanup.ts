@@ -12,7 +12,7 @@ import path from 'node:path'
 import { CLIS } from '../../shared/clis.ts'
 import { readDirsOf, skillDirReaders } from '../../shared/skills/agent-dirs.ts'
 import type { AgentDirFinding } from '../../shared/skills/agent-install.ts'
-import { entries, legacySharedRoot, readTree, type Entry } from '../bundled-skills.ts'
+import { entries, isRetiredCopy, legacySharedRoot, readTree, RETIRED_BUNDLED, type Entry } from '../bundled-skills.ts'
 import { expandHome } from '../cli/extras.ts'
 import { log } from '../log.ts'
 import { adoptInstall, agentCopy, isRecorded, portabilityOfEntry } from './agent-install.ts'
@@ -27,7 +27,7 @@ async function isPanelCopy(e: Entry, dir: string) {
 
 const slash = (p: string) => p.replaceAll('\\', '/')
 
-export async function scanAgentDirs(): Promise<AgentDirFinding[]> {
+export async function scanAgentDirs(retired = RETIRED_BUNDLED): Promise<AgentDirFinding[]> {
   const all = await entries()
   const legacy = path.resolve(legacySharedRoot())
   // 所有 Agent 会读的用户级目录（不只启用的：终端里直接用的 CLI 不看面板设置），同一个目录只扫一次
@@ -52,6 +52,14 @@ export async function scanAgentDirs(): Promise<AgentDirFinding[]> {
         }
       }
     }
+  }
+  // 已经下线的技能以前放进去的副本：没有现在的版本可比，只认和发布过的某一版一模一样的；对不上的说不清是谁的，不列
+  for (const [key, versions] of Object.entries(retired)) {
+    const dir = path.join(legacy, key)
+    if (!existsSync(path.join(dir, 'SKILL.md')) || (await isRecorded(dir))) continue
+    if (!(await isRetiredCopy(dir, versions))) continue
+    const readers = skillDirReaders(CLIS, roots.get(legacy)!)
+    out.push({ skill: path.basename(key), path: slash(dir), group: 'clean', readers, level: 'standalone' })
   }
   return out
 }

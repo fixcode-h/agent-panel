@@ -73,6 +73,6 @@ paths: shared/builtin/**, web/src/lib/data-load/**, server/plugins/task-modes.ts
 
 ## 结构规则讲「放哪」，不设行数阈值
 
-- 规则：文件长不是问题，职责混在一起才是（用户 2026-12-05 定：不设行数阈值、不强制）。结构规则写成「新代码放哪、状态怎么组织」：coding-standards 第二节 + 各语言的架构技能（lua-architecture、ue-cpp-architecture、ts-architecture），改代码时 `code-style-check` 的 `struct-*` 检查（`shared/code/structure-checks.ts`）在往已有文件一次加好几个函数、又加一个状态标记时提醒先想结构，标成 `advice`，由 Agent 判断要不要动；评审提示词附「这次改动的结构」（`shared/review/structure.ts`），只评这次改动自己造成的结构问题。修 Bug 时动不动结构由 Agent 自己判断，不弹卡问用户。不要再加按行数报警或拦截的检查。
+- 规则：文件长不是问题，职责混在一起才是（用户 2026-12-05 定：不设行数阈值、不强制）。结构规则写成「新代码放哪、状态怎么组织」：coding-standards 第二节 + 各语言讲结构的技能（lua-code-style、ue-cpp-architecture、ts-architecture），改代码时 `code-style-check` 的 `struct-*` 检查（`shared/code/structure-checks.ts`）在往已有文件一次加好几个函数、又加一个状态标记时提醒先想结构，标成 `advice`，由 Agent 判断要不要动；评审提示词附「这次改动的结构」（`shared/review/structure.ts`），只评这次改动自己造成的结构问题。修 Bug 时动不动结构由 Agent 自己判断，不弹卡问用户。不要再加按行数报警或拦截的检查。
 - 起因：Agent 在一个文件里一直堆代码：规则只到函数级、技能只推一次、评审「不评架构」、修时序 Bug 求最小改动于是一次加一个布尔标记。
 - 防线：`shared/code/style-checks.test.ts`、`shared/code/structure.test.ts`、`shared/review/structure.test.ts`；评测 `scripts/real-cli/eval-tasks.mjs` 的 `new-duty-new-file`、`timing-state-not-flag`。

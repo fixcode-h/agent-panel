@@ -14,7 +14,7 @@
 
 1. **看现象**：`Error: git init failed in ~/project/packages/core`。
 2. **找直接原因**：哪行代码直接导致的？`await execFileAsync('git', ['init'], { cwd: projectDir })`。
-3. **问谁调用了它**：一跳一行写下来（和完整流程里的调用栈同一个写法）：
+3. **问谁调用了它**：一跳一行写下来（正式写进结果时用 `calltree`，见 `SKILL.md`）：
 
    ```text
    WorktreeManager.createSessionWorktree(projectDir, sessionId)
@@ -28,7 +28,7 @@
 
 ## 手工追不动时加堆栈
 
-在出问题的操作前打一条带堆栈的临时日志（前缀照完整流程的 `[排查-<主题>]`，修完删掉）：
+在出问题的操作前打一条带堆栈的临时日志（前缀 `[排查-<主题>]`，修完删掉）：
 
 ```typescript
 async function gitInit(directory: string) {

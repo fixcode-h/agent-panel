@@ -158,7 +158,7 @@ const QUICK = new Set([
 const SLOW_GIT = /^(?:-[cC]\s+\S+\s+)*(?:clone|fetch|pull|push|lfs|submodule|gc|fsck|repack|bisect\s+run|svn|p4)\b/
 
 /**
- * 搜索类：一般几秒就完（长命令守卫不拦），可扫大范围时确实会跑上几分钟（skills/project/project-structure 让它放后台），
+ * 搜索类：一般几秒就完（长命令守卫不拦），可扫大范围时确实会跑上几分钟，
  * 所以后台命令收它们
  */
 const SEARCH = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'find', 'fd', 'findstr', 'select-string', 'sls', 'xargs']) // 模块状态：常量，加载后不改

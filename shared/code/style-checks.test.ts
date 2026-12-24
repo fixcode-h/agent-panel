@@ -133,7 +133,7 @@ test('结构提醒和风格问题分开写：结构的是建议，由 Agent 判�
     before: 'function M:Start()\n    self.bA = false\n    self.bB = true\nend',
   })
   const text = styleCheckText('a.lua', f)
-  assert.match(text, /先对一下结构（按 lua-architecture，由你判断要不要动）/)
+  assert.match(text, /先对一下结构（按 lua-code-style，由你判断要不要动）/)
   assert.match(text, /新加状态标记 `bC`（文件里已有 `bA`、`bB`）/)
   assert.match(text, /文件长不是问题/)
 })

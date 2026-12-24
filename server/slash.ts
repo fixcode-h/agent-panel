@@ -14,6 +14,7 @@ import { queryCliCommands } from './cli/commands.ts'
 import { pluginCommands, pluginSkillCommands } from './plugins/contrib.ts'
 import { coreSkillCommands } from './skills/slash-skills.ts'
 import { PANEL_FILE, withPanelPart } from '../shared/skills/panel-part.ts'
+import { resolveSkills } from '../shared/skill-guide.ts'
 
 /**
  * 输入框里的「/」命令：列出 CLI 自己带的命令和 Skill、「所有 Agent」共用的命令，发出去之前按 CLI 展开。
@@ -170,6 +171,15 @@ export async function listCommands(cli: string, cwd: string, trust?: TrustChoice
 type BuiltinOf = (name: string, args: string) => string | undefined
 
 /**
+ * 「/名字」对上的是哪一条：有叫这个的就是它（用户自己有同名技能时以他那份为准）；
+ * 没有、又是下线了的技能名时，是接替它的那个技能（用户记住的是旧名字）
+ */
+function pick(list: Found[], name: string) {
+  const [heir] = resolveSkills([name])
+  return list.find((x) => x.name === name) ?? list.find((x) => x.kind === 'skill' && !x.native && x.name === heir)
+}
+
+/**
  * 发给 CLI 之前展开「/命令 参数」。native：CLI 自己认识这些命令（Claude Code、而且是会话开头的原样文字）。
  * 顺序：CLI 自己的命令和 Skill →「所有 Agent」的命令 → 面板的内置命令；都不是的「/xxx」原样发出，当普通文字。
  */
@@ -186,18 +196,19 @@ export async function expandSlash(
   const [, name, rest = ''] = m
   const args = rest.trim()
   if (native && getCli(cli)?.nativeCommands?.includes(name)) return text
-  const c = (await all(cli, cwd, trust).catch(() => [])).find((x) => x.name === name)
+  const c = pick(await all(cli, cwd, trust).catch(() => []), name)
   // 「/」菜单里的自建工具（ADR 0082）：不是 CLI 的命令，展开成让 Agent 用 custom_tool 跑它
   if (!c && name.startsWith(TOOL_COMMAND_PREFIX)) return toolCommandPrompt(name.slice(TOOL_COMMAND_PREFIX.length), args)
   if (!c) return builtin?.(name, args) || builtinPrompt(name, args) || text
-  if (c.native || (native && !c.panel)) return text
+  // CLI 自己认得的原样交给它；换成了接替者的它不认得旧名字，照样展开
+  if (c.native || (native && !c.panel && c.name === name)) return text
   if (c.kind === 'skill') {
     // 说明直接放进要求里：Skill 多在工作目录外，CLI 不一定有权限去读；目录也告诉它，里面的脚本、参考文件需要时再读
     // 面板补充（同目录的 panel.md）接在正文前面：这里展开的要求只给面板里的对话
     const panel = await readFile(path.join(path.dirname(c.path), PANEL_FILE), 'utf8').catch(() => undefined)
     const { body } = splitFrontMatter(withPanelPart(await readFile(c.path, 'utf8').catch(() => ''), panel))
     return [
-      `请按 Skill「${c.name}」的说明完成${args ? '下面的要求' : '它描述的工作'}。`,
+      `${c.name === name ? '' : `「${name}」已经并进「${c.name}」。`}请按 Skill「${c.name}」的说明完成${args ? '下面的要求' : '它描述的工作'}。`,
       `## Skill「${c.name}」（目录 ${path.dirname(c.path)}）\n${body.trim() || c.description}`,
       ...(args ? [`## 要求\n${args}`] : []),
     ].join('\n\n')
@@ -211,19 +222,20 @@ export async function expandSlash(
 /**
  * 对话里打的「/命令」交给 CLI 前的样子（runner 用）：Claude Code 新会话开头原样认得，其他展开成普通要求。
  * 对话提示把用户原话放在「## 用户这次的消息」下面，所以按原话找到那一行换成展开后的要求。
- * 插件命令（native）只有 CLI 自己认，而且要整句就是这条命令：raw 给出原话，runner 这一轮只发它
+ * 插件命令（native）只有 CLI 自己认，而且要整句就是这条命令：raw 给出原话，runner 这一轮只发它。
+ * name 是实际对上的那条：打的是下线了的技能名、展开的是接替它的那个时，和用户打的不一样
  */
 export async function slashInput(
   input: string,
   prompt: string,
   o: { cli: string; cwd: string; native: boolean; trust?: TrustChoice; bug?: string; builtin?: BuiltinOf },
-): Promise<{ input: string; raw?: string }> {
+): Promise<{ input: string; raw?: string; name?: string }> {
   if (!prompt.trim().startsWith('/')) return { input }
   const name = /^\/([^\s/]+)/.exec(prompt.trim())?.[1] ?? ''
-  if (!o.bug && (await all(o.cli, o.cwd, o.trust).catch(() => [])).some((x) => x.native && x.name === name))
-    return { input, raw: prompt.trim() }
+  const hit = pick(await all(o.cli, o.cwd, o.trust).catch(() => []), name)
+  if (!o.bug && hit?.native) return { input, raw: prompt.trim(), name }
   const expanded = o.bug ?? (await expandSlash(prompt, o.cli, o.cwd, o.native, o.trust, o.builtin))
-  return { input: placeExpanded(input, prompt, expanded) ?? input }
+  return { input: placeExpanded(input, prompt, expanded) ?? input, name: hit?.name ?? name }
 }
 
 /** 把对话提示里用户的原话换成展开后的要求；没展开、或提示里没有这句原话时返回空 */

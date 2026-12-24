@@ -76,7 +76,7 @@ test('推送记录：recordSkillPush / skillPushes 按对话记，返回副本',
   assert.deepEqual(skillPushes('没有的'), [])
 })
 
-test('开跑时推：参数 lang=lua、项目里有 .uproject（先带它扩展的通用技能）；用户「/名字」点名的记一笔，之后不再推', async () => {
+test('开跑时推：参数 lang=lua、项目里有 .uproject；用户「/名字」点名的记一笔，之后不再推', async () => {
   const { launchSkillPush } = await import('./launch-push.ts')
   const cwd = path.join(home, 'ue-game')
   mkdirSync(cwd, { recursive: true })
@@ -93,16 +93,26 @@ test('开跑时推：参数 lang=lua、项目里有 .uproject（先带它扩展�
     onPushed: (n) => pushed.push(n),
   })
   assert.match(text, /技能「lua-code-style」的正文：面板看到你参数 lang=lua/)
-  assert.ok(text.indexOf('技能「project-structure」') < text.indexOf('技能「ue-project-structure」'))
+  assert.match(text, /技能「ue-project-structure」的正文/)
   assert.ok(!text.includes('技能「project-vcs」'), '点名的由「/」展开带正文，这里不重复推')
   const recs = skillPushes('t4')
   assert.equal(recs.find((p) => p.skill === 'project-vcs')?.trigger, 'slash')
-  assert.equal(recs.find((p) => p.skill === 'project-structure')?.trigger, 'base:ue-project-structure')
-  assert.deepEqual(pushed.sort(), [
-    'lua-architecture',
-    'lua-code-style',
-    'project-structure',
-    'project-vcs',
-    'ue-project-structure',
-  ])
+  assert.deepEqual(pushed.sort(), ['lua-code-style', 'project-vcs', 'ue-project-structure'])
+
+  // 打下线了的旧名字：展开的是接替它的才算带过；展开的是用户自己那份同名技能时，接替的照样推
+  const old = async (id: string, slash: string) => {
+    await launchSkillPush({
+      ctx: {
+        task: { id, messages: [], plans: [] } as never,
+        project: { id: 'p4', capabilities: {} } as never,
+        prompt: '/lua-architecture 拆一下',
+      },
+      cwd: home,
+      params: { lang: 'lua' },
+      slash,
+    })
+    return skillPushes(id).find((p) => p.skill === 'lua-code-style')?.trigger
+  }
+  assert.equal(await old('t5', 'lua-code-style'), 'slash')
+  assert.equal(await old('t6', 'lua-architecture'), 'params lang=lua')
 })

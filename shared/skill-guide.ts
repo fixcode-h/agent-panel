@@ -1,5 +1,6 @@
 import { pluginSkillGuide } from './plugins/index.ts'
-import { builtinGuide, skillBase } from './skills/catalog.ts'
+import { skillsNamedIn } from './skills/activation.ts'
+import { builtinGuide } from './skills/catalog.ts'
 
 /**
  * 技能名的整理和角色设定里那一行：「什么时候用」写在技能目录（shared/skills/catalog.ts 的 guide），
@@ -20,26 +21,29 @@ export const RETIRED_SKILL_MAP: Record<string, string> = {
   'test-driven-development': 'project-testing',
   // 太宽泛；编码时真正用得上的扩展点、配置化规则在 coding-standards 里
   'software-architecture-design': 'coding-standards',
+  // 2026-12-24 技能瘦身：内容重的并进常用的那份，用户按旧名存的设置由 server/migrations/0025-retired-skills.ts 换过来
+  'verification-before-completion': 'project-testing',
+  brainstorming: 'grilling',
+  'task-records': 'project-documentation',
+  'lua-architecture': 'lua-code-style',
+  // 讲的是怎么认目录和构建命令，模型本来就会；UE 项目要守的在 ue-project-structure 里
+  'project-structure': '',
 }
 export const RETIRED_SKILLS = new Set(Object.keys(RETIRED_SKILL_MAP)) // 模块状态：常量，加载后不改
 
+/** 换掉下线的技能名（没有接替者的丢掉），去重后保持原顺序 */
+export const resolveSkills = (names: string[]) => [
+  ...new Set(names.map((n) => (n in RETIRED_SKILL_MAP ? RETIRED_SKILL_MAP[n] : n)).filter(Boolean)),
+]
+
 /**
- * 换掉下线的技能名、补上特化技能依赖的通用技能（技能目录的 base：特化的只补差异，用到它时通用的那份必须一起给，
- * 例如 UE 项目用 ue-project-structure，也要有 project-structure），去重后保持原顺序（通用的排在特化的前面）
+ * 用户话里点名的技能：known 是面板找得到的技能名，点的是下线了的就换成接替它的（用户记住的是旧名字，直接不理他会以为没生效）。
+ * known 里有同名的（用户自己的技能恰好也叫这个）以那一份为准，不换
  */
-export function resolveSkills(names: string[]) {
-  const out: string[] = []
-  const add = (n: string) => {
-    if (n && !out.includes(n)) out.push(n)
-  }
-  for (const raw of names) {
-    const n = raw in RETIRED_SKILL_MAP ? RETIRED_SKILL_MAP[raw] : raw
-    if (!n) continue
-    const base = skillBase(n)
-    if (base) add(base)
-    add(n)
-  }
-  return out
+export function namedSkills(text: string, known: Iterable<string>): string[] {
+  const have = new Set(known)
+  const said = skillsNamedIn(text, new Set([...have, ...RETIRED_SKILLS]))
+  return [...new Set(said.flatMap((n) => (have.has(n) ? [n] : resolveSkills([n]))))].filter((n) => have.has(n))
 }
 
 /** 提示词里的一行：`- \`名字\`：什么时候用` */

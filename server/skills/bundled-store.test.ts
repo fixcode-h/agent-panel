@@ -61,13 +61,17 @@ test('~/.agents/skills 里以前装的：没改过的删掉、改过的原样留
   const all = await entries()
   const legacy = legacySharedRoot()
   await put(legacy, 'openspec')
-  await put(legacy, 'brainstorming', '用户改过的')
+  await put(legacy, 'systematic-debugging', '用户改过的')
   // 用户点「装到 Agent」装给 Codex 的也在这个目录里：账上有的不是旧版本留下的
   await put(legacy, 'grilling')
   await adoptInstall('grilling', 'codex', path.join(legacy, 'grilling'))
   await moveFromLegacyRoot(all)
   assert.ok(!existsSync(path.join(legacy, 'openspec')), '没改过的从用户目录删掉（Codex 这些就不会启动时全读进去）')
-  assert.equal(readFileSync(path.join(legacy, 'brainstorming/SKILL.md'), 'utf8'), '用户改过的', '用户的内容原样留着')
+  assert.equal(
+    readFileSync(path.join(legacy, 'systematic-debugging/SKILL.md'), 'utf8'),
+    '用户改过的',
+    '用户的内容原样留着',
+  )
   assert.ok(!existsSync(oldBundledStore()), '不再往数据目录复制')
   assert.ok(existsSync(dataPath('config/bundled-skills-moved.json')))
   assert.ok(existsSync(path.join(legacy, 'grilling/SKILL.md')), '用户装给 Codex 的不删')
@@ -81,9 +85,9 @@ test('自带 Skill：原地读随包的那份，列表、推正文、「/」菜�
   const before = outside()
   const list = await listBundled()
   assert.equal(list.length, skillDirs.length)
-  const one = list.find((s) => s.name === 'task-records')!
+  const one = list.find((s) => s.name === 'project-vcs')!
   assert.equal(one.status.shared, 'same')
-  assert.equal(one.dir, path.join(source, one.category, 'task-records').replaceAll('\\', '/'))
+  assert.equal(one.dir, path.join(source, one.category, 'project-vcs').replaceAll('\\', '/'))
   assert.ok(one.files >= 4, '带上了模板')
   // 详情页要能列出它带哪些文件：树里不含 SKILL.md，目录排在文件前，files 和树里的文件数一致
   assert.ok(one.tree, '自带 Skill 要带文件树')
@@ -93,20 +97,20 @@ test('自带 Skill：原地读随包的那份，列表、推正文、「/」菜�
   )
   assert.equal(one.tree.entries.filter((x) => x.type === 'file').length, one.files)
   const at = (p: string) => one.tree!.entries.findIndex((x) => x.path === p)
-  assert.ok(at('templates') < at('templates/design.md'))
+  assert.ok(at('templates') < at('templates/task.p4change.md'))
 
   // 推正文：目录就是随包的那份，子文件读得到
-  const body = (await skillBody('task-records'))!
+  const body = (await skillBody('project-vcs'))!
   assert.equal(body.dir, one.dir)
-  assert.ok(body.files.includes('templates/design.md'))
-  assert.ok(existsSync(path.join(body.dir, 'templates/design.md')))
+  assert.ok(body.files.includes('templates/task.p4change.md'))
+  assert.ok(existsSync(path.join(body.dir, 'templates/task.p4change.md')))
   // 「/」菜单：路径指向随包的那份
-  const cmd = (await coreSkillCommands()).find((c) => c.name === 'task-records')!
-  assert.equal(cmd.path, path.join(source, one.category, 'task-records', 'SKILL.md'))
+  const cmd = (await coreSkillCommands()).find((c) => c.name === 'project-vcs')!
+  assert.equal(cmd.path, path.join(source, one.category, 'project-vcs', 'SKILL.md'))
 
   // 每轮带技能：只在面板数据目录里拼这一轮的目录
-  const r = await prepareRunSkills({ def: getCli('claude')!, projectId: 'p', opened: [], roleSkills: ['task-records'] })
-  assert.ok(existsSync(path.join(r.args[1]!, '.claude/skills/task-records/templates/design.md')))
+  const r = await prepareRunSkills({ def: getCli('claude')!, projectId: 'p', opened: [], roleSkills: ['project-vcs'] })
+  assert.ok(existsSync(path.join(r.args[1]!, '.claude/skills/project-vcs/templates/task.p4change.md')))
   assert.ok(r.args[1]!.startsWith(dataPath('run-skills')))
 
   // 面板补充（ADR 0107）：推的正文和这一轮技能目录里的 SKILL.md 把 panel.md 接在前面，不单独放 panel.md；随包的那份原样
@@ -129,9 +133,25 @@ test('自带 Skill：原地读随包的那份，列表、推正文、「/」菜�
   )
   assert.ok(!existsSync(path.join(placed, 'panel.md')))
   // 「/」展开：面板补充也在前面
-  const { expandSlash } = await import('../slash.ts')
+  const { expandSlash, slashInput } = await import('../slash.ts')
   const expanded = await expandSlash('/project-testing 验收一下', 'claude', process.cwd(), false)
   assert.match(expanded, /在 Agent 面板里[\s\S]*submit_verdict[\s\S]*## 要求\n验收一下/)
+  // 下线了的名字照样能打：展开接替它的那个，说清楚换了
+  const heir = await expandSlash('/brainstorming 想三个方案', 'claude', process.cwd(), false)
+  assert.match(heir, /^「brainstorming」已经并进「grilling」。请按 Skill「grilling」[\s\S]*## 要求\n想三个方案$/)
+  const slashed = (prompt: string, cwd: string) =>
+    slashInput(`## 用户这次的消息\n${prompt}`, prompt, { cli: 'claude', cwd, native: false })
+  assert.equal((await slashed('/brainstorming 想', process.cwd())).name, 'grilling')
+  // 项目里他自己放了一个同名的：展开他那份，也不说成是接替的那个
+  const own = mkdtempSync(path.join(tmpdir(), 'own-project-'))
+  mkdirSync(path.join(own, '.claude/skills/brainstorming'), { recursive: true })
+  writeFileSync(path.join(own, '.claude/skills/brainstorming/SKILL.md'), '---\nname: brainstorming\n---\n我自己的做法')
+  const mine = await slashed('/brainstorming 想', own)
+  rmSync(own, { recursive: true })
+  assert.equal(mine.name, 'brainstorming')
+  assert.match(mine.input, /按 Skill「brainstorming」[\s\S]*我自己的做法/)
+  // 没有接替的当普通的话发出去
+  assert.equal(await expandSlash('/project-structure 看看', 'claude', process.cwd(), false), '/project-structure 看看')
 
   assert.ok(!existsSync(oldBundledStore()), '数据目录里没有自带技能的复制品')
   assert.deepEqual(outside(), before, '面板数据目录以外没有多出任何文件')

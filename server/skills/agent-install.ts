@@ -122,7 +122,9 @@ async function writeTree(dir: string, files: Map<string, Buffer>) {
   }
 }
 
-const dirHash = async (dir: string) => (existsSync(path.join(dir, 'SKILL.md')) ? treeHash(await readTree(dir)) : '')
+/** 一个技能目录现在的指纹；目录不在、或者里面没有 SKILL.md 是空串 */
+export const dirHash = async (dir: string) =>
+  existsSync(path.join(dir, 'SKILL.md')) ? treeHash(await readTree(dir)) : ''
 
 /** 一份装出去的副本现在的状态 */
 async function stateOf(rec: Install | undefined, dir: string, latest: string): Promise<AgentInstallState> {
@@ -200,6 +202,14 @@ export async function installToAgent(a: { skill: string; agent: string }) {
 async function record(r: Omit<Install, 'at'>) {
   const rest = (await load()).filter((x) => !(x.skill === r.skill && x.agent === r.agent))
   await save([...rest, { ...r, at: new Date().toISOString() }])
+}
+
+/** 账上现在的全部（换掉下线的技能时逐条看，server/skills/retired-installs.ts） */
+export const recordedInstalls = async (): Promise<readonly Install[]> => [...(await load())]
+
+/** 只去掉账、不动目录：那一份以后面板不再管 */
+export async function forgetInstall(a: { skill: string; agent: string }) {
+  await save((await load()).filter((x) => !(x.skill === a.skill && x.agent === a.agent)))
 }
 
 /** 从一个 Agent 卸载：只认账上的；挪进回收站，不直接删（改过的内容也能找回） */

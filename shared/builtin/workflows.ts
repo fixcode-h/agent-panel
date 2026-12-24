@@ -103,16 +103,18 @@ export const UE_PROJECT_NAME = 'UE 项目'
 /** 串起来：a → b → c */
 export const chain = (...ids: string[]) => ids.slice(1).map((id, i) => [ids[i], id] as [string, string])
 
-/** 项目结构技能的选择项：所有项目都用 project-structure，UE 项目再加 ue-project-structure（特化会自动带上通用的） */
+/**
+ * 项目结构技能的选择项：只有引擎、框架有自己规矩的项目才要一份，默认不带（没配到的技能槽拼提示词时会丢掉）。
+ * 以前通用项目默认带 project-structure，讲的是怎么认目录和构建命令，模型本来就会，2026-12-24 下线
+ */
 const STRUCTURE: WorkflowExpose = {
   key: 'projectStructure',
   label: '项目结构技能',
   type: 'select',
-  options: ['project-structure', 'ue-project-structure'],
-  default: 'project-structure',
+  options: ['ue-project-structure'],
   target: 'skill',
   targetId: 'projectStructure',
-  description: '统筹和执行用来了解这个项目的目录、构建、测试和运行方式',
+  description: '统筹和执行带的结构技能：模块划分、构建和资产的规矩。UE 项目选 ue-project-structure，别的项目不用选',
 }
 
 /** 文档根：P4 项目在项目设置里下拉选（项目外层同级 ProjectDoc/docs 或项目内 docs），见 shared/doc-root.ts */
@@ -236,9 +238,9 @@ const UE_PROJECT: BuiltinWorkflow = {
 Unreal Engine 项目的 C++ / Lua / 资源改动，Git、P4 或没有版本控制的项目都能用。
 
 ## 约定
-- 目录、模块、Build.cs / Target.cs、UHT/UBT、资产和 Cook 的规则按 project-structure 和它的 UE 特化 ue-project-structure。
+- 目录、模块、Build.cs / Target.cs、UHT/UBT、资产和 Cook 的规则按 ue-project-structure。
 - 版本控制在「识别现场与侦察」自动识别，后面的节点按识别结果操作：Git 只处理本次任务的文件；P4 改文件时面板会先替你签出（写不进去时才自己 p4 edit / add），最后按 [C++]、[XLSX]、[Lua]、[Other] 分 pending。
-- 验证到编译为止：不跑引擎的 Automation RunTests / Gauntlet（面板会拦）。能在游戏里操作到的新功能，合回并编译通过后由父对话接着起在游戏里测试的工作流（装了 UE 插件才有，看可选工作流的「适用」），在游戏里定测试点、写 GameTest 脚本、跑、修、通过的进回归；这个工作流里不写测试脚本。
+- 验证到编译为止：不跑引擎的 Automation RunTests / Gauntlet（面板会拦）。在游戏里测试只在用户明确要求时做：合回并编译通过后由父对话起在游戏里测试的工作流（装了 UE 插件才有，看可选工作流的「适用」），没要求就不起、也不问；这个工作流里不写测试脚本。
 - 编译归父对话：子对话和工作流节点都不编译、不 Cook、不启动 Editor，只做不需要编译的检查（Lua 语法、静态检查、对照调用方自查）；评审之后由执行角色向父对话申请编译（独立分支里是 submit_merge 带 build，共用目录是 request_build），编译报错交回来再修。需要 Editor、PIE 或设备的验证登记为延期验证。
 ${CHILD_RULES}`,
   expose: [{ ...STRUCTURE, default: 'ue-project-structure' }, DOC_ROOT],
@@ -275,7 +277,7 @@ ${CHILD_RULES}`,
           params: { lang: '多种', tdd: false },
           retries: 1,
           instructions:
-            '按已确认的方案实现。C++ 和 Lua 两边互不依赖时可以用 spawn_agents 派子任务并行改，导出和反射边界由你统一核对。P4 项目改文件时面板会先替你签出，写不进去时才自己 p4 edit / add。不要编译（子任务也不要），有 Lua 改动时做语法检查，记下做了哪些检查；编译由执行角色在评审之后向父对话申请。不写 GameTest 测试脚本：在游戏里测试由合回、编译通过后父对话起的测试工作流做，这里在结果里写明这次改动在游戏里能怎么验证（入口界面、操作、该看到什么），交给它当测试点。不跑引擎的 Automation RunTests。',
+            '按已确认的方案实现。C++ 和 Lua 两边互不依赖时可以用 spawn_agents 派子任务并行改，导出和反射边界由你统一核对。P4 项目改文件时面板会先替你签出，写不进去时才自己 p4 edit / add。不要编译（子任务也不要），有 Lua 改动时做语法检查，记下做了哪些检查；编译由执行角色在评审之后向父对话申请。不写 GameTest 测试脚本：在结果里写明这次改动在游戏里能怎么验证（入口界面、操作、该看到什么），用户自己验证、或要求在游戏里测试时用得上。不跑引擎的 Automation RunTests。',
         },
         {
           ...DOCS_NODE,

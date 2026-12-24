@@ -326,19 +326,36 @@ export function bugCommandPrompt(where: BugCommandWhere, args: string, withMetho
 const GENERATED = `<!-- 由 shared/builtin/bug-method.ts 生成（node scripts/gen-debug-skill.mjs），不要手改：改方法只改那个文件，再重新生成 -->`
 
 /**
+ * 技能是在面板外也能单独用的（ADR 0107），简易版里只有面板里才成立的说法换成通用的，面板里的做法写在 debugSkillPanelMd。
+ * 提示词（BUG_SIMPLE_TEXT）那边照旧带面板的说法，方法本身只有一份
+ */
+const GENERIC_WORDING: [string | RegExp, string][] = [
+  [/用户报的 Bug 不按这个：[^\n]*/, '用户报的 Bug 不按这个，见上面的「走哪条路」。'],
+  ['不交诊断报告、不用用户确认', '不用等用户确认'],
+  ['交给父对话或用户', '告诉用户'],
+  ['交接摘要里写一段', '结果里写一段'],
+  ['没装就先画时序图，告诉用户可以在插件页装 Archify', '没装就先画时序图'],
+  ['（面板画成树）', ''],
+]
+
+function genericSimpleText() {
+  return GENERIC_WORDING.reduce((text, [from, to]) => {
+    const next = text.replace(from, to)
+    // 方法改了措辞、这里没跟上时，面板的说法会悄悄漏进通用正文，所以直接报错
+    if (next === text) throw new Error(`BUG_SIMPLE_TEXT 里找不到「${from}」，GENERIC_WORDING 要跟着改`)
+    return next
+  }, BUG_SIMPLE_TEXT)
+}
+
+/**
  * systematic-debugging 技能的入口：方法细节都在这里，角色设定只放要点。
  * 入口只放分流、简易版和调用栈写法（面板按情境推正文时整份推，ADR 0083 要求入口不超过 8000 字），
  * 用户报的 Bug 的完整流程是面板里的做法，放 panel/full-flow.md（debugSkillFullMd），由面板补充 panel.md（debugSkillPanelMd）指过去
  */
 export function debugSkillMd() {
-  // 通用正文不写面板的东西（ADR 0107）：简易版里指向面板完整流程的那句、「面板画成树」换掉，面板里的做法在 debugSkillPanelMd
-  const simple = BUG_SIMPLE_TEXT.replace(
-    /用户报的 Bug 不按这个：[^\n]*/,
-    '用户报的 Bug 不按这个，见上面的「走哪条路」。',
-  ).replace('（面板画成树）', '')
   return `---
 name: systematic-debugging
-description: 系统化调试：用户报的 Bug 走完整流程（立案、定位、时间线、归因含版本归因、修复设计比较候选方案、交诊断报告、修复验证、防复发），自己发现的问题走简易版；先查模块 bugs.md 历史，证据链齐了才修，修根因不修症状。遇到任何 Bug、测试失败或意外行为，在提出修复方案之前使用。
+description: 系统化调试：先找到根因再修。先查模块 bugs.md 的历史，写出调用栈和证据链，齐了才动手；修根因不修症状，同一个问题三次修不对就停。用户报的 Bug 先把根因和打算怎么修告诉用户，同意后再改；自己写代码、跑测试时发现的问题查清就修。遇到 Bug、测试失败或意外行为，在改代码之前使用。
 user-invocable: true
 compatibility: 离开 Agent 面板也能用
 metadata:
@@ -355,10 +372,10 @@ ${GENERATED}
 
 | 情况 | 走哪条 |
 | --- | --- |
-| 用户报的、要查原因的 Bug | 先查清再改：按下面简易版的第 1 到 3 步查到根因，把现象、调用栈、证据链、根因和打算怎么修写给用户，用户同意后再做第 4、5 步 |
+| 用户报的、要查原因的 Bug | 先查清再改：先看这个模块的 \`bugs.md\` 有没有出过同样的，再按下面简易版的第 1 到 3 步查到根因，把现象、调用栈、证据链、根因和打算怎么修写给用户，用户同意后再做第 4、5 步 |
 | 自己写代码、自测、跑测试、评审或测试验收报出的问题 | 简易版（下面的「修自己发现的问题」） |
 
-${simple}
+${genericSimpleText()}
 
 ## 子文件：什么时候读哪个
 
@@ -375,7 +392,9 @@ export function debugSkillPanelMd() {
 - 用户报的、要查原因的 Bug（父对话派单写了 kind: "bug"、你有 submit_diagnosis 工具，或用户发了 /bug）走完整流程：先读同目录的 \`panel/full-flow.md\`，按里面八个阶段做。正文「走哪条路」里给用户报的 Bug 的那一行不适用。
 - 只读的排查分析（分析角色）：做 \`panel/full-flow.md\` 的前五个阶段，改代码的部分写成建议。
 - \`panel/full-flow.md\` 的内容：级别、立案、定位、时间线、归因含版本归因、修复设计、分阶段交报告、修复验证、防复发、排查记录、排查报告的小节。走简易版时不用读。
+- 走简易版时不交诊断报告。同一个问题修了三次还不对，子对话把查过什么、排除了什么、卡在哪写给父对话；修好了，那一段（现象、根因、怎么修的、验证结果）写进交接摘要。
 - \`calltree\` 代码块面板会画成树。
+- 该画架构页却没装 Archify 时，告诉用户可以在插件页装。
 `
 }
 

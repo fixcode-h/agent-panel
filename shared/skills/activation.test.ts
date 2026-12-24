@@ -3,11 +3,8 @@ import assert from 'node:assert/strict'
 import { alwaysSkillsNote, runSkillNames, runSkillsNote, skillsNamedIn } from './activation.ts'
 
 test('这一轮要带的技能：角色点名的都带，按项目的技能只在项目打开时带，去重排序', () => {
-  const mode = ['ue-blueprint', 'tables', 'brainstorming']
-  assert.deepEqual(runSkillNames(mode, ['tables', 'global-one'], ['brainstorming', 'tables']), [
-    'brainstorming',
-    'tables',
-  ])
+  const mode = ['ue-blueprint', 'tables', 'grilling']
+  assert.deepEqual(runSkillNames(mode, ['tables', 'global-one'], ['grilling', 'tables']), ['grilling', 'tables'])
   // 没有项目（Chat）时只带角色点名的
   assert.deepEqual(runSkillNames(mode, undefined, ['ue-blueprint']), ['ue-blueprint'])
   // 角色自带的不管是不是按项目都带（ADR 0083：启动时只带角色的技能，其余由面板推）；没点名的全局技能不带

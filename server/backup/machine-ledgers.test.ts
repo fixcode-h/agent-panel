@@ -47,14 +47,14 @@ const installed = async (skill: string) =>
 test('换空目录再导入自己的备份：对得上的账接着用，能卸载、能卸下；改过的、写着别处的不认', async () => {
   mkdirSync(claude, { recursive: true })
   mkdirSync(path.join(HOME, '.codex'), { recursive: true })
-  for (const skill of ['grilling', 'brainstorming', 'coding-standards'])
+  for (const skill of ['grilling', 'project-testing', 'coding-standards'])
     await installToAgent({ skill, agent: 'claude' })
   await mountAgent('claude')
   await mountAgent('codex')
   const installs = read(INSTALLS)
   const mounts = read(MOUNTS)
   // 装出去以后改过一份；另一份的账被写成指向用户自己的目录
-  writeFileSync(path.join(claude, 'skills/brainstorming/SKILL.md'), '我改的')
+  writeFileSync(path.join(claude, 'skills/project-testing/SKILL.md'), '我改的')
   const elsewhere = path.join(HOME, 'my-notes')
   mkdirSync(elsewhere)
   const forged = installs.map((r: { skill: string }) =>
@@ -67,7 +67,7 @@ test('换空目录再导入自己的备份：对得上的账接着用，能卸�
   const backup = { [INSTALLS]: forged, [MOUNTS]: mounts, 'config/outside-writes.json': { x: 1 } }
   await load(backup)
   assert.deepEqual(await installed('grilling'), [['claude', 'same']])
-  assert.deepEqual(await installed('brainstorming'), [], '改过的不接')
+  assert.deepEqual(await installed('project-testing'), [], '改过的不接')
   assert.deepEqual(await installed('coding-standards'), [], '目录对不上的不接')
   await uninstallFromAgent({ skill: 'grilling', agent: 'claude' })
   assert.ok(!existsSync(path.join(claude, 'skills/grilling')))

@@ -24,8 +24,8 @@ import {
 import { rememberSystem } from '../../shared/prompt/delta.ts'
 import { searchExcludeOf } from '../../shared/search-exclude.ts'
 import { searchSpecPrompt } from '../../shared/search-spec/index.ts'
-import { withSkillDir } from '../../shared/skill-guide.ts'
-import { namedSkillsNote, skillsNamedIn } from '../../shared/skills/activation.ts'
+import { namedSkills, withSkillDir } from '../../shared/skill-guide.ts'
+import { namedSkillsNote } from '../../shared/skills/activation.ts'
 import { globalDocFor } from '../deploy.ts'
 import { isMounted } from '../mounts/index.ts'
 import type { RunSkills } from '../skills/run-skills.ts'
@@ -113,7 +113,7 @@ export function turnSkillsNote(o: {
   // 接着上一圈做的（子任务、计划的结果）：用户这一轮的话上一圈已经带过说明
   const text = call.carry ? '' : call.step ? call.prompt : o.said
   const now = new Set(
-    skillsNamedIn(
+    namedSkills(
       text,
       skills.named.map((s) => s.name),
     ),

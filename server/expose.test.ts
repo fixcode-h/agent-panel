@@ -62,13 +62,13 @@ test('没配到的槽保持原样，能一眼看出漏配；技能列表里残�
   assert.deepEqual(fillSkills(['{{slot}}'], { slot: 'project-testing' }), ['project-testing'])
 })
 
-test('特化技能带上它扩展的通用技能，下线的技能换成接替它的', () => {
-  // UE 项目用 ue-project-structure 时，project-structure 排在它前面一起给
+test('技能列表：槽里填的技能一起给，下线的技能换成接替它的', () => {
   assert.deepEqual(fillSkills(['project-vcs', '{{s}}'], { s: 'ue-project-structure' }), [
     'project-vcs',
-    'project-structure',
     'ue-project-structure',
   ])
+  // 没有接替的直接丢掉，CLI 去找一个不存在的技能只会报错
+  assert.deepEqual(fillSkills(['project-vcs', '{{s}}'], { s: 'project-structure' }), ['project-vcs'])
   // 旧角色副本里还点着下线的技能：换成接替的，不重复
   assert.deepEqual(fillSkills(['test-driven-development', 'project-testing', 'software-architecture-design'], {}), [
     'project-testing',

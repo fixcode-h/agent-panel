@@ -45,18 +45,18 @@ function treeHash(dir) {
 }
 
 /**
- * 服务起来之前放好的：导入预置数据时装到 Agent 的账本沿用本机的（server/backup/machine-files.ts），后面的导入冲不掉。Codex 里的 brainstorming 是「旧版」
+ * 服务起来之前放好的：导入预置数据时装到 Agent 的账本沿用本机的（server/backup/machine-files.ts），后面的导入冲不掉。Codex 里的 project-documentation 是「旧版」
  * （目录和账本一致、和面板现在这版不同），详情页才有「更新」可点
  */
 function seedAgentInstalls({ dataDir, homeDir }) {
-  const dir = path.join(homeDir, '.agents/skills/brainstorming')
-  putBundled('brainstorming', dir, (text) => `${text}\n旧版里的一行。\n`)
+  const dir = path.join(homeDir, '.agents/skills/project-documentation')
+  putBundled('project-documentation', dir, (text) => `${text}\n旧版里的一行。\n`)
   mkdirSync(path.join(dataDir, 'config'), { recursive: true })
   writeFileSync(
     path.join(dataDir, 'config/agent-installs.json'),
     JSON.stringify([
       {
-        skill: 'brainstorming',
+        skill: 'project-documentation',
         agent: 'codex',
         dir,
         source: 'bundled',
@@ -75,7 +75,7 @@ async function seedAgentDirs(api) {
   const home = path.join(api.tmp, 'home')
   const shared = path.join(home, '.agents/skills')
   putBundled('systematic-debugging', path.join(shared, 'systematic-debugging'))
-  putBundled('brainstorming', path.join(shared, 'workflow/brainstorming'))
+  putBundled('project-documentation', path.join(shared, 'docs/project-documentation'))
   putBundled('project-testing', path.join(shared, 'project/project-testing'), (text) => `${text}\n我自己加的一行。\n`)
   putBundled('grilling', path.join(home, '.claude/skills/grilling'))
   putBundled(
@@ -1039,7 +1039,7 @@ await runRealShard(
     if (await kinds.getByRole('radio', { name: '命令', exact: true }).count())
       errors.push('Skills：分页里不该再有「命令」')
     await kinds.getByRole('radio', { name: /^自带 Skill/ }).click()
-    await check(p, '自带Skill', ['brainstorming', 'task-records', '版本控制'])
+    await check(p, '自带Skill', ['grilling', 'project-documentation', '版本控制'])
     // 自带 Skill 分页没有可新建的东西：「新建」按钮不该出现（以前点了没反应）
     if (await p.getByRole('button', { name: '新建', exact: true }).count())
       errors.push('自带Skill：这一页不该有「新建」按钮')
@@ -1139,13 +1139,13 @@ await runRealShard(
     await check(p, '装到Agent-卸载后')
     // 有面板补充的技能（ADR 0107 起自带技能都是通用正文）：详情页标「离开面板也能用」、文件里列着 panel.md；旧版装出去的那份能「更新」
     await p
-      .getByRole('button', { name: /brainstorming/ })
+      .getByRole('button', { name: /project-documentation/ })
       .first()
       .click()
     await check(p, '自带Skill-面板补充', ['离开面板也能用', 'panel.md', '旧版'])
     await agentRow.getByRole('button', { name: '更新' }).click()
     await p
-      .getByText('已更新 Codex 里的 brainstorming', { exact: false })
+      .getByText('已更新 Codex 里的 project-documentation', { exact: false })
       .first()
       .waitFor({ timeout: 5000 })
       .catch(() => errors.push('装到Agent-更新：没有提示'))
@@ -1156,16 +1156,16 @@ await runRealShard(
       .catch(() => errors.push('装到Agent-更新：更新后还标着旧版'))
     await check(p, '自带Skill-面板补充-更新后')
 
-    // 文件树的目录能折叠：task-records 带 templates/，点一下收起里面的文件、再点展开
+    // 文件树的目录能折叠：project-vcs 带 templates/，点一下收起里面的文件、再点展开
     await p
-      .getByRole('button', { name: /task-records/ })
+      .getByRole('button', { name: /project-vcs/ })
       .first()
       .click()
-    // 左栏卡片上的说明里也有「acceptance.md」这类文件名：定位一律带 title（文件树的行才有 title = 相对路径），
+    // 左栏卡片上的说明里也可能有文件名：定位一律带 title（文件树的行才有 title = 相对路径），
     // 不然按名字找会命中列表里的卡片
     const treeRow = (path) => p.locator(`main button[title="${path}"]`)
     const folder = treeRow('templates')
-    const inner = treeRow('templates/acceptance.md')
+    const inner = treeRow('templates/task.p4change.md')
     await folder.waitFor({ timeout: 5000 }).catch(() => errors.push('自带Skill-目录折叠：找不到 templates 目录'))
     if (!(await inner.count())) errors.push('自带Skill-目录折叠：目录默认没有展开')
     // 点击后等「里面那个文件消失 / 回来」这个可观测状态，不要点完立刻查（渲染还没落地）
@@ -1210,7 +1210,7 @@ await runRealShard(
     const clean = p.getByRole('dialog')
     await check(p, '整理Agent目录-弹窗', ['面板放的，没改过', '面板放的，你改过', '你自己装到 Agent 的', 'grilling'])
     // 没改过的默认勾上：取消一个，按钮上的数跟着变
-    await clean.getByRole('checkbox', { name: 'brainstorming' }).click()
+    await clean.getByRole('checkbox', { name: 'project-documentation' }).click()
     await clean
       .getByRole('button', { name: '移走 1 个' })
       .waitFor({ timeout: 3000 })
@@ -1225,7 +1225,7 @@ await runRealShard(
       .waitFor({ timeout: 5000 })
       .catch(() => errors.push('整理Agent目录：没有提示移走了几个'))
     await check(p, '整理Agent目录-完成')
-    // 刚才没勾的 brainstorming 还在，警告留着；再打开只剩它
+    // 刚才没勾的 project-documentation 还在，警告留着；再打开只剩它
     await p.getByRole('button', { name: '整理 Agent 目录' }).click()
     if (await clean.getByText('grilling').count()) errors.push('整理Agent目录：你装的那份转成记账后不该再列出来')
     await clean.getByRole('button', { name: '移走 1 个' }).click()
@@ -1324,12 +1324,22 @@ await runRealShard(
             path: '/home/demo/.agent-panel/trash/bundled-skills/2026-12-16/grilling',
             result: 'trashed',
           },
+          { kind: 'retired-skill', path: '/home/demo/.claude/skills/old-one', result: 'trashed', into: 'grilling' },
+          { kind: 'retired-skill', path: '/home/demo/.claude/skills/old-two', result: 'kept', into: 'project-testing' },
+          // 接替的早就装着旧版：不能说「换成了」，那里还没有并进去的内容
+          {
+            kind: 'retired-skill',
+            path: '/home/demo/.codex/skills/old-one',
+            result: 'trashed',
+            into: 'grilling',
+            stale: true,
+          },
         ],
         done: ['global-doc-1', 'api-provider-1', 'mcp-copy-1'],
       }),
     )
     await p.reload()
-    const note = p.getByText('以前放进去的 4 项已经清理', { exact: false })
+    const note = p.getByText('以前放进去的 7 项已经清理', { exact: false })
     await note.waitFor({ timeout: 10000 }).catch(() => errors.push('清理提示：升级后没有提示清了什么'))
     await p.getByRole('button', { name: '查看', exact: true }).click()
     await check(p, '清理提示-明细', [
@@ -1339,7 +1349,31 @@ await runRealShard(
       '删掉了面板写的 3 条',
       '你改过，放进了回收站，30 天内可以找回',
       '/home/demo/.codex/config.toml',
+      '换成了「grilling」，旧的放进了回收站',
+      '你改过，没有动；它的内容已经并进「project-testing」',
+      '放进了回收站；内容已经并进「grilling」，那里装着的「grilling」不是最新版，要更新后才有',
     ])
+    await p.getByRole('dialog').getByRole('button', { name: '知道了', exact: true }).click()
+    // 只有下线的技能（用户自己点了装的）：不能说成「清理了面板放的东西」
+    await api.waitFor(async () => !(await api.call('GET', '/library/outside-cleanup')).items.length, {
+      label: '点了「知道了」报告清掉',
+    })
+    writeFileSync(
+      path.join(api.dataDir, 'config/outside-cleanup.json'),
+      JSON.stringify({
+        items: [
+          { kind: 'retired-skill', path: '/home/demo/.claude/skills/old-one', result: 'trashed', into: 'grilling' },
+        ],
+        done: ['global-doc-1', 'api-provider-1', 'mcp-copy-1'],
+      }),
+    )
+    await p.reload()
+    await p
+      .getByText('你装到 Agent 的技能里有 1 个已经下线', { exact: false })
+      .waitFor({ timeout: 10000 })
+      .catch(() => errors.push('技能下线提示：没有说装到 Agent 的技能下线了'))
+    await p.getByRole('button', { name: '查看', exact: true }).click()
+    await check(p, '技能下线提示-明细', ['装到 Agent 的技能有变动', '换成了「grilling」，旧的放进了回收站'])
     await p.getByRole('dialog').getByRole('button', { name: '知道了', exact: true }).click()
     mcp.close()
   },

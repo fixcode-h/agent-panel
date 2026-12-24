@@ -475,3 +475,86 @@ test('0024 改到一半断了：父对话的计划已经收过口、运行还没
   }
   assert.equal(liftOwnerPlan(odd, ['R']), false)
 })
+
+test('0025 合并掉的技能：设置换到接替的名下，没有接替的去掉；用户自己的同名技能不动，重跑不变', async () => {
+  const { HooksData } = await import('../../shared/hooks/defs.ts')
+  const d = usedDir(MIN_DATA_VERSION)
+  const at24 = () => write(path.join(d, 'data-version.json'), { version: 24, history: [] })
+  at24()
+  const [hooksFile, docFile, projectsFile] = [
+    'config/hooks.json',
+    'config/shared-doc.json',
+    'projects/projects.json',
+  ].map((f) => path.join(d, f))
+  const cpp = { kind: 'edit', value: '**/*.cpp' }
+  const lib = { kind: 'edit', value: 'lib/**' }
+  write(hooksFile, {
+    builtins: { 'skill-push': false },
+    skills: {
+      // 勾过「每个对话都带」、又自己给默认不推的配了条件：接替的照样带、照样按这个条件推
+      brainstorming: { always: true, on: true, when: [cpp] },
+      // 默认就推的改了条件：加进接替者自己的条件里，接替者原来的不丢
+      'verification-before-completion': { when: [lib] },
+      // 关掉的是那一份，接替的正文多得多，不跟着关
+      'lua-architecture': { on: false, when: [lib] },
+      // 接替的被用户关了：搬「每个对话都带」，不替他打开自动推
+      'task-records': { always: true, on: true, when: [lib] },
+      'project-documentation': { on: false },
+      'project-structure': { always: true },
+      openspec: { always: true },
+    },
+  })
+  // 只去掉旧名字：task-records 接替的 project-documentation 用户当时留着没取消，照样列
+  write(docFile, { body: '我的约定', skillsOff: ['task-records', 'openspec', 'project-structure', 'grilling'] })
+  write(projectsFile, [
+    { id: 'p', workflowParams: { general: { projectStructure: 'project-structure', docRoot: 'docs' }, x: {} } },
+    { id: 'q', workflowParams: { ue: { projectStructure: 'ue-project-structure' } } },
+  ])
+  assert.deepEqual((await runMigrations({ dataDir: d, log: quiet })).ran, ['0025-retired-skills'])
+
+  const { skills, builtins } = HooksData.parse(json(hooksFile))
+  assert.deepEqual(builtins, { 'skill-push': false }, '别的设置不动')
+  assert.deepEqual(Object.keys(skills).sort(), ['grilling', 'openspec', 'project-documentation', 'project-testing'])
+  assert.deepEqual(skills.grilling, { always: true, on: true, when: [cpp] })
+  assert.equal(skills['project-testing'].on, undefined)
+  const when = skills['project-testing'].when!
+  assert.deepEqual(when.at(-1), lib)
+  assert.ok(when.length > 1 && when.some((w) => w.kind === 'command' && w.value === 'test'), '默认条件还在')
+  assert.deepEqual(skills['project-documentation'], { on: false, always: true })
+  assert.deepEqual(skills.openspec, { always: true })
+  assert.deepEqual(json(docFile), { body: '我的约定', skillsOff: ['openspec', 'grilling'] })
+  assert.deepEqual(
+    json(projectsFile).map((p: { workflowParams: unknown }) => p.workflowParams),
+    [{ general: { docRoot: 'docs' }, x: {} }, { ue: { projectStructure: 'ue-project-structure' } }],
+  )
+
+  const files = [hooksFile, docFile, projectsFile]
+  const before = files.map((f) => readFileSync(f, 'utf8'))
+  at24()
+  await runMigrations({ dataDir: d, log: quiet })
+  assert.deepEqual(
+    files.map((f) => readFileSync(f, 'utf8')),
+    before,
+    '幂等',
+  )
+
+  // 用户自己有个技能恰好也叫这个：设置说的是他那一份，不换
+  write(path.join(d, 'user-skills', 'brainstorming', 'SKILL.md'), '我自己的')
+  write(hooksFile, { skills: { brainstorming: { always: true } } })
+  write(docFile, { skillsOff: ['brainstorming'] })
+  at24()
+  await runMigrations({ dataDir: d, log: quiet })
+  assert.deepEqual(json(hooksFile).skills, { brainstorming: { always: true } })
+  assert.deepEqual(json(docFile).skillsOff, ['brainstorming'])
+})
+
+test('0025 条件合起来超过一个技能的上限：截到上限，不能让整份钩子配置读不出来', async () => {
+  const { liftSkillOverrides } = await import('./0025-retired-skills.ts')
+  const { HooksData } = await import('../../shared/hooks/defs.ts')
+  const when = Array.from({ length: 20 }, (_, i) => ({ kind: 'edit', value: `a${i}/**` }))
+  const hooks: Record<string, unknown> = { skills: { 'lua-architecture': { when } } }
+  assert.deepEqual(liftSkillOverrides(hooks), ['lua-architecture'])
+  const got = HooksData.parse(hooks).skills['lua-code-style'].when!
+  assert.equal(got.length, 20)
+  assert.deepEqual(got[0], { kind: 'edit', value: '**/*.lua' }, '接替者自己的条件排在前面，不会被挤掉')
+})

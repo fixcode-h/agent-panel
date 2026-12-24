@@ -32,7 +32,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, api
     await row('codex').waitFor({ timeout: 8000 })
   }
   await open()
-  await check(p, '挂载-初始', ['挂载到 Agent', '没挂载', '面板目录的 AGENTS.md', '技能索引', 'brainstorming'])
+  await check(p, '挂载-初始', ['挂载到 Agent', '没挂载', '面板目录的 AGENTS.md', '技能索引', 'grilling'])
 
   // 展开看将写入的内容：Codex 是文字指引，Claude Code 是一行导入
   await row('codex').getByRole('button', { name: '看写进去的那一段：Codex' }).click()
@@ -126,10 +126,10 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, api
   if (read(shared)?.includes('提交前先跑测试。')) errors.push('通用约定：恢复默认后生成的文件里还有改过的内容')
 
   // 技能索引：取消勾选后文件里不再列它，再勾回来
-  const skill = p.locator('[data-shared-skill="brainstorming"]').getByRole('checkbox')
+  const skill = p.locator('[data-shared-skill="grilling"]').getByRole('checkbox')
   await skill.click()
-  await api.waitFor(() => !read(shared)?.includes('`brainstorming`'), { label: '取消勾选后索引里去掉 brainstorming' })
+  await api.waitFor(() => !read(shared)?.includes('`grilling`'), { label: '取消勾选后索引里去掉 grilling' })
   await skill.click()
-  await api.waitFor(() => read(shared)?.includes('`brainstorming`'), { label: '勾回来后索引里有 brainstorming' })
+  await api.waitFor(() => read(shared)?.includes('`grilling`'), { label: '勾回来后索引里有 grilling' })
   await check(p, '挂载-技能索引', ['技能索引', '个列进去'])
 })

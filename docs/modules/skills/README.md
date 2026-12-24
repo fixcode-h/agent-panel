@@ -5,7 +5,7 @@
 - 源码：`skills/`
 - 入口：`skills/README.md`
 - 关键词：Skill、技能、SKILL.md、内置技能、技能推送、技能目录、SkillWhen、Agent 工具
-- 更新：2026-12-23
+- 更新：2026-12-24
 
 ## 职责
 
@@ -16,12 +16,12 @@
 ## 技能由面板推送（2026-11-26，ADR 0083）
 
 - **启动时只带角色的技能**：每轮的技能目录 `run-skills/<项目>/<CLI>-<指纹>/` 只放角色点名的（含引入的角色、挂载能力）、用户设成「每个对话都带」的、项目打开了的按项目技能（`server/skills/run-skills.ts`，按要带的这组技能分目录，不同角色的对话同时跑互不覆盖）。
-- **其余技能按条件推正文**：技能目录 `shared/skills/catalog.ts`（来源注册表：自带、插件；用户改动套在上面），条件 `shared/skills/when.ts`（命令类别在 `commands.ts`），工具调用时的条件生成情境规则（`shared/skills/rules.ts`，由 `server/hooks/situational.ts` 推），开跑时的在 `server/skills/launch-push.ts`。正文读 `server/skills/skill-body.ts`（缓存 60 秒），推送规矩（一次、补推、上限、base）在 `server/skills/push.ts`，推送记录在 `server/skills/push-ledger.ts`（`recordSkillPush` / `skillPushes` 签名固定）。推送文字在 `shared/skills/push-text.ts`。
+- **其余技能按条件推正文**：技能目录 `shared/skills/catalog.ts`（来源注册表：自带、插件；用户改动套在上面），条件 `shared/skills/when.ts`（命令类别在 `commands.ts`），工具调用时的条件生成情境规则（`shared/skills/rules.ts`，由 `server/hooks/situational.ts` 推），开跑时的在 `server/skills/launch-push.ts`。正文读 `server/skills/skill-body.ts`（缓存 60 秒），推送规矩（一次、补推、上限）在 `server/skills/push.ts`，推送记录在 `server/skills/push-ledger.ts`（`recordSkillPush` / `skillPushes` 签名固定）。推送文字在 `shared/skills/push-text.ts`。
 - **设置**：「Agent 工具 → 技能」（`web/src/components/settings/agent-tools/`，接口 `shared/api-contract/agent-tools.ts`，服务端 `server/skills/api.ts`）。开关、条件、每个对话都带存在 `config/hooks.json` 的 `skills`；上限是内置钩子 `skill-push` 的 `tokens` 参数。
 - **会话栏**：「环境 → 技能」读会话用量的 `skills`（`shared/skills/usage.ts`）。
 - **改完的风格检查**（2026-12-05）：风格技能只推一次，长对话会忘，所以机器认得出的规则另有内置钩子 `code-style-check` 在改文件前对着新增的行提醒（检查表 `shared/code/style-checks.ts`，Lua 的在 `shared/code/lua-style.ts`，钩子 `server/hooks/style-check.ts`）。技能里加了机器认得出的规则就在检查表里加一条，只提醒不拦。
-- **结构提醒**（2026-12-05）：同一张检查表里的 `struct-*`（`shared/code/structure-checks.ts`，函数和状态标记怎么认在 `shared/code/structure.ts`，按语言登记）在往已有文件里一次加好几个函数、又加一个状态标记时提醒先想新代码放哪，是建议（`advice`），由 Agent 判断；不按行数报警。配套技能 lua-architecture、ue-cpp-architecture、ts-architecture 按改的文件类型推送；评审提示词附「这次改动的结构」（`shared/review/structure.ts`）。
-- 入口要短：面板整份推，入口不超过 8000 字，细节放子文件并写明什么时候读（`shared/skills/catalog.test.ts` 核对瘦身过的两个）。入口大改过的技能把发布过的旧版指纹登记在 `server/skills/installed-record.ts` 的 `RELEASED_HASHES`，没改过的旧副本照样自动换新。
+- **结构提醒**（2026-12-05）：同一张检查表里的 `struct-*`（`shared/code/structure-checks.ts`，函数和状态标记怎么认在 `shared/code/structure.ts`，按语言登记）在往已有文件里一次加好几个函数、又加一个状态标记时提醒先想新代码放哪，是建议（`advice`），由 Agent 判断；不按行数报警。配套技能 lua-code-style、ue-cpp-architecture、ts-architecture 按改的文件类型推送；评审提示词附「这次改动的结构」（`shared/review/structure.ts`）。
+- 入口要短：面板整份推，入口不超过 8000 字，细节放子文件并写明什么时候读（`shared/skills/catalog.test.ts` 逐个核对）。入口大改过的技能把发布过的旧版指纹登记在 `server/skills/installed-record.ts` 的 `RELEASED_HASHES`，没改过的旧副本照样自动换新。
 
 技能只写「这件事怎么做好」的规则；什么时候用哪个技能、按什么顺序走、哪一步要人确认，由工作流和 Agent 决定。
 
@@ -55,6 +55,11 @@
 - **通用正文和面板补充**（2026-12-18，ADR 0107）：`SKILL.md` 和子文件只写任何 Agent 都能照做的规则；面板的工具、授权卡、子对话、面板怎么拦写在同目录的 `panel.md`，长的子文件放 `panel/`。面板交给自己的对话时把 `panel.md` 接在正文前面（`shared/skills/panel-part.ts` 的 `withPanelPart`，用在 `server/skills/skill-body.ts`、`server/bundled-skills.ts` 的 `writeSkill`、`server/slash.ts`）；装出去的副本不带（`withoutPanelPart`）。`shared/skills/portability.test.ts` 核对通用正文里不出现面板工具名（名单取 `PANEL_TOOL_NAMES`）。`systematic-debugging` 由 `shared/builtin/bug-method.ts` 生成三个文件：`SKILL.md`、`panel.md`、`panel/full-flow.md`。
 - **装到 Agent**：详情页「安装到 Agent…」弹窗（`web/src/components/library/agent-install/`，开放给插件），接口契约 `shared/api-contract/agent-skills.ts`，服务端 `server/skills/agent-install.ts`。目录走 CLI 定义的 `skills.install`，没有就 `skills.user[0]`（`shared/skills/agent-dirs.ts`）。装出去的记在 `config/agent-installs.json`，面板不自动更新、不自动卸载（ADR 0104），覆盖和卸载前挪进 `trash/agent-skills/`。详情页那一行只列账上的（`recorded`）；装过以后停用、删掉的 Agent 也列（`off`），写「已停用」、照样能卸载。needs-tools 的不给装；副本不带面板补充，还没拆分的 enhanced 技能照旧在副本开头加「不在面板里时」的说明。
 - **整理 Agent 目录**：`server/skills/agent-cleanup.ts` 扫各 CLI 的读取目录和 `~/.agents/skills`（含部署时的分类子目录），分「面板放的没改过 / 改过 / 你自己装的」，移走进回收站、你装的转成记账。
+- **技能下线以后**（2026-12-24，五个自带技能并进别的技能）：接替关系只有一张表 `shared/skill-guide.ts` 的 `RETIRED_SKILL_MAP`，空串是没有接替。
+  - 角色、工作流里点的旧名拼提示词时换（`resolveSkills`），角色的内容不改；用户在话里点旧名走 `namedSkills`，打「/旧名」由 `server/slash.ts` 展开接替的那个并说明换了。用户自己有同名技能时以他那份为准。
+  - 用户按旧名存的设置由迁移 0025 换一次：每个对话都带、还开着的推送条件加到接替者上；关掉旧技能的自动推不带过去（接替的正文多得多，跟着关等于把别的规矩也停了）；不列进索引的换成接替的。
+  - 装到 Agent 的副本由 `server/skills/retired-installs.ts` 在启动后的技能同步里换：没改过的换成接替的、旧的进回收站（接替的早就装在那里时不替用户更新，那份不是最新版就在提示里写明要自己更新）；用户改过的留在原处、不再记账；结果走升级提示（`OutsideCleanupNotice`）告诉用户。
+  - 以前「部署」放进 `~/.agents/skills` 的旧副本按 `RETIRED_BUNDLED` 的指纹认，列进「整理 Agent 目录」。
 - **回收站**：`server/skills/trash.ts`，`trash/<种类>/<日期>/<名字>`，保留 30 天。
 - **旧接口**：`server/skills/cli-install.ts`（`installSkillToCli`）还开放给插件，目录走同一个注册表、装完记账；新插件直接用共用弹窗。
 - 「设置 → 部署」不再部署技能，迁移 0017 把以前勾的改成「每个对话都带」。

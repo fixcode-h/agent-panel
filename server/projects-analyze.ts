@@ -39,7 +39,7 @@ async function topLevel(dir: string) {
   return { dirs, files }
 }
 
-/** 从依赖清单看得出是什么项目：技术栈、用哪套结构技能、建议哪个工作流，以及构建和测试命令 */
+/** 从依赖清单看得出是什么项目：技术栈、要不要结构技能（只有 UE 有）、建议哪个工作流，以及构建和测试命令 */
 async function detectStack(dir: string, files: string[], dirs: string[]) {
   const has = (f: string) => files.includes(f)
   if (has('.uproject') || dirs.includes('Source') || dirs.includes('Plugins')) {
@@ -72,7 +72,6 @@ async function detectStack(dir: string, files: string[], dirs: string[]) {
     const run = (k: string) => (pkg.scripts?.[k] ? t('npm run {k}', { k }) : '')
     return {
       label: labels.length ? labels.join(' + ') : 'Node.js',
-      structure: 'project-structure' as const,
       workflow: 'general' as const,
       kind: 'node' as const,
       build: run('build'),
@@ -84,7 +83,6 @@ async function detectStack(dir: string, files: string[], dirs: string[]) {
   if (has('Cargo.toml'))
     return {
       label: 'Rust',
-      structure: 'project-structure' as const,
       workflow: 'general' as const,
       kind: 'rust' as const,
       build: 'cargo build',
@@ -93,7 +91,6 @@ async function detectStack(dir: string, files: string[], dirs: string[]) {
   if (has('go.mod'))
     return {
       label: 'Go',
-      structure: 'project-structure' as const,
       workflow: 'general' as const,
       kind: 'go' as const,
       build: 'go build ./...',
@@ -102,7 +99,6 @@ async function detectStack(dir: string, files: string[], dirs: string[]) {
   if (has('pyproject.toml') || has('requirements.txt') || has('setup.py'))
     return {
       label: 'Python',
-      structure: 'project-structure' as const,
       workflow: 'general' as const,
       kind: 'python' as const,
       build: '',
@@ -111,7 +107,6 @@ async function detectStack(dir: string, files: string[], dirs: string[]) {
   if (files.some((f) => /\.(sln|csproj)$/.test(f)) || dirs.some((d) => d.endsWith('.sln')))
     return {
       label: '.NET',
-      structure: 'project-structure' as const,
       workflow: 'general' as const,
       kind: 'dotnet' as const,
       build: 'dotnet build',
@@ -120,7 +115,6 @@ async function detectStack(dir: string, files: string[], dirs: string[]) {
   if (has('CMakeLists.txt'))
     return {
       label: 'C/C++（CMake）',
-      structure: 'project-structure' as const,
       workflow: 'general' as const,
       kind: 'cmake' as const,
       build: 'cmake --build build',
@@ -128,7 +122,6 @@ async function detectStack(dir: string, files: string[], dirs: string[]) {
     }
   return {
     label: '',
-    structure: 'project-structure' as const,
     workflow: 'general' as const,
     kind: 'other' as const,
     build: '',
@@ -179,7 +172,8 @@ export async function analyzeProject(input: string): Promise<ProjectSuggestion |
     description: `${parts}${notes.length ? `。${notes.join('；')}` : ''}`.slice(0, 200),
     workflow: stack.workflow,
     workflowParams: {
-      projectStructure: stack.structure,
+      // 只有 UE 有自己的结构技能，别的技术栈不填
+      ...('structure' in stack ? { projectStructure: stack.structure } : {}),
       ...(docs ? { docRoot: docs } : {}),
     },
     // 默认测试步骤：按识别出的技术栈给一份，用户确认后保存才生效

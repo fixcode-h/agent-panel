@@ -158,7 +158,7 @@ export function exposeSlots(w: Pick<Workflow, 'expose'>, params: ParamValues) {
 
 /**
  * 把技能列表里的 `{{槽名}}` 换成任务快照里的取值；没配到的槽（残留的 {{…}}）丢掉。
- * 下线的技能换成接替它的，特化技能前面补上它扩展的通用技能（见 skill-guide.ts 的 resolveSkills）
+ * 下线的技能换成接替它的（见 skill-guide.ts 的 resolveSkills）
  */
 export function fillSkills(skills: string[], slots: Record<string, string>) {
   return resolveSkills(skills.map((s) => fillSlots(s, slots).trim()).filter((s) => s && !/\{\{[^}]*\}\}/.test(s)))

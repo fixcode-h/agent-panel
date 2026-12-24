@@ -159,7 +159,7 @@ test('启动时只带角色的技能：装着的自带技能不再整个带上�
   const role = await prepareRunSkills({ def: claude, projectId: 'p2', opened: [], roleSkills: ['project-vcs'] })
   assert.deepEqual(role.names, ['project-vcs'])
   assert.ok(existsSync(path.join(role.args[1], '.claude/skills/project-vcs/SKILL.md')))
-  assert.ok(!existsSync(path.join(role.args[1], '.claude/skills/brainstorming')))
+  assert.ok(!existsSync(path.join(role.args[1], '.claude/skills/openspec')))
   assert.equal(role.note, '')
   assert.equal(role.dir, path.join(role.args[1], '.claude/skills').replaceAll('\\', '/'))
 
@@ -169,10 +169,10 @@ test('启动时只带角色的技能：装着的自带技能不再整个带上�
     projectId: 'p2',
     opened: [],
     roleSkills: ['project-vcs'],
-    always: ['brainstorming', 'project-vcs'],
+    always: ['openspec', 'project-vcs'],
   })
-  assert.deepEqual(all.names, ['brainstorming', 'project-vcs'])
-  assert.match(all.note, /每个对话都按这些技能做：`brainstorming`，/)
+  assert.deepEqual(all.names, ['openspec', 'project-vcs'])
+  assert.match(all.note, /每个对话都按这些技能做：`openspec`，/)
 
   // 要带的不一样就分目录：同一个项目里不同角色的对话同时在跑，不会把对方正在用的那份换掉
   assert.notEqual(all.args[1], role.args[1])
@@ -253,16 +253,16 @@ test('点名技能不动系统提示词用到的内容：目录、说明和没�
   for (const id of ['claude', 'codex', 'pi', 'commandcode']) {
     const def = getCli(id)!
     const plain = await prepareRunSkills({ def, ...want })
-    const named = await prepareRunSkills({ def, ...want, named: ['brainstorming'] })
+    const named = await prepareRunSkills({ def, ...want, named: ['openspec'] })
     // 角色设定里写着技能目录、系统提示词里带着 note：用户这句话点了谁都不能让它们变（变一次缓存就整段重算）
     assert.equal(named.dir, plain.dir, id)
     assert.equal(named.note, plain.note, id)
     assert.equal(named.noteOf, plain.noteOf, id)
     assert.deepEqual(plain.named, [], id)
-    assert.ok(named.names.includes('brainstorming'), id)
+    assert.ok(named.names.includes('openspec'), id)
     const [p] = named.named
     assert.notEqual(p.dir, named.dir, id)
-    assert.ok(existsSync(path.join(p.dir, 'brainstorming/SKILL.md')), id)
+    assert.ok(existsSync(path.join(p.dir, 'openspec/SKILL.md')), id)
     // Pi 把收到的技能列进自己的系统提示词：点名的不交给它，只在消息里写路径
     if (def.runSkills?.inSystemPrompt) {
       assert.deepEqual(named.args, plain.args, id)

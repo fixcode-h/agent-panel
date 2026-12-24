@@ -96,7 +96,13 @@ export async function composeInput(a: ComposeInputArgs) {
   // 开跑时就对得上的技能（项目特征、消息里的文件、节点参数、Bug 模式）：正文接在后面，同一技能一个对话只推一次（ADR 0083）
   const skillText = op
     ? ''
-    : await launchSkillPush({ ctx, cwd, params: call.params ?? (step ? {} : task.params), onPushed: a.onSkillPushed })
+    : await launchSkillPush({
+        ctx,
+        cwd,
+        params: call.params ?? (step ? {} : task.params),
+        slash: slash?.name,
+        onPushed: a.onSkillPushed,
+      })
   if (skillText) input = `${input}\n\n${skillText}`
   if (a.skillsNote && !op) input = `${input}\n\n${a.skillsNote}`
   // 升级成 Bug 后补带的完整流程只带一次（这一轮是 /bug 时展开里已经带了，一样算带过）

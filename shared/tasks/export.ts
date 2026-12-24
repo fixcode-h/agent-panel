@@ -1011,7 +1011,7 @@ export interface HelperScope {
 
 /**
  * 报告里展示的技能：和同报告「角色设定」段（composeRole）同一个口径——
- * 把引入的 Agent 的技能也算上，再走 fillSkills（槽替换、下线的技能换成接替它的、特化技能补上通用技能）。
+ * 把引入的 Agent 的技能也算上，再走 fillSkills（槽替换、下线的技能换成接替它的）。
  * 只算 a.skills 的话，引入 Agent 带了技能时报告头会少列，和下面那段对不上。
  */
 function skillText(a: Agent, all: Agent[], slots: Record<string, string>) {

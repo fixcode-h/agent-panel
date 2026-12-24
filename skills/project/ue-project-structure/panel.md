@@ -1,4 +1,5 @@
-- **找代码先用面板的 `find`**：C++ 类、函数、`#include` 用 `action=symbol` / `refs` / `members` / `include`，Lua 函数和 GM 命令用 `action=symbol` / `refs`，资产按名字找路径用 `action=file`（`ext` 写 `uasset`）。找代码时写 `lang`（C++ 写 `cpp`、Lua 写 `lua`、配置数据写 `data`），面板按它直接走 VS 的 UEToVS、IDEA 的 EmmyLua 或文本搜索；不用自己挑工具。改完 Lua 文件用 EmmyLua 的 `lua_analyze action=problems` 检查有没有写错，看某一行调用跳到哪、参数什么类型用它的 `definition` / `info`。正文「怎么找代码」讲的是范围和排除，里面的命令只在 `find` 用不了时才用。
-- 必须排除的目录写在项目设置的「搜索时跳过的目录」里，提示词会带出来。
+- **找文件、找代码先用面板的 `find`**：按名字找文件 `action=file`（资产的 `ext` 写 `uasset`），C++ 类、函数、`#include` 用 `action=symbol` / `refs` / `members` / `include`，Lua 函数和 GM 命令用 `action=symbol` / `refs`，都带 `under` 限定到模块目录。写上 `lang`（C++ 写 `cpp`、Lua 写 `lua`、配置数据写 `data`），面板按它直接走 VS 的 UEToVS、IDEA 的 EmmyLua 或文本搜索，不用自己挑工具。正文「搜代码」讲的是范围和排除，里面的命令只在 `find` 用不了时才用。
+- 查资产被谁引用，接着 UE 时用 `ue_asset action=refs`，不用让用户去开 Reference Viewer。
+- 改完 Lua 文件用 EmmyLua 的 `lua_analyze action=problems` 检查有没有写错，看某一行调用跳到哪、参数什么类型用它的 `definition` / `info`。
+- 必须排除的目录写在项目设置的「搜索时跳过的目录」里，提示词会带出来（`搜索时排除：…`）。确实要扫大范围的用 `run_background` 放后台跑；`grep -r`、`findstr /s`、`find … | xargs grep` 从项目根起扫会被面板拦下。
 - 用命令行或 Gauntlet 跑引擎自动化测试会被面板拦下；用户亲口要求时按拦截说明请用户放行。
-- 改完验证到编译通过、日志没有新的错误为止。GameTest 测试脚本只有用户明确要求才写、才跑（写法见 ue-gametest-authoring），没要求不跑也不问。

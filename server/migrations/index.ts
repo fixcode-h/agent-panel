@@ -15,6 +15,7 @@ import { frpAutoConnectOff } from './0021-frp-auto-connect-off.ts'
 import { projectSkillsToPanel } from './0022-project-skills-to-panel.ts'
 import { taskGrants } from './0023-task-grants.ts'
 import { endedRuns } from './0024-ended-runs.ts'
+import { retiredSkills } from './0025-retired-skills.ts'
 import { markOlderWriter, migrateFrom, readDataVersion, writeDataVersion } from './version-file.ts'
 
 export { readDataVersion } from './version-file.ts'
@@ -72,6 +73,7 @@ export const MIGRATIONS: Migration[] = [
   projectSkillsToPanel,
   taskGrants,
   endedRuns,
+  retiredSkills,
 ]
 /** 当前代码认识的数据版本 */
 export const DATA_VERSION = MIGRATIONS.at(-1)!.version

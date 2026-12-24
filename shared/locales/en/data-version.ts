@@ -105,4 +105,6 @@ export const EN_DATA_VERSION: Record<string, string> = {
     '“Always allow” choices and push permissions in conversations: not visible, so you’ll be asked again',
   '你结束过工作流运行、计划停下来等你决定的那一步：旧版本里会一直写着在等你，让 Agent 更新一下计划':
     'Plan steps waiting for your decision after you ended a workflow run: they keep showing as waiting for you; ask the agent to update the plan',
+  '合并掉的技能上你设过的「每个对话都带」、推送条件和不列进索引：旧版本里按默认，要重新设':
+    'Your “Include in every conversation”, push condition and index settings for merged skills: defaults are used, so you have to set them again',
 }

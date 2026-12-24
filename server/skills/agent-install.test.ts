@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -52,18 +53,18 @@ test('安装到 Agent：记账、不带面板补充、同名别人的进回收�
   const rows = await agentSkillRows('coding-standards')
   assert.equal(rows.find((x) => x.agent === 'claude')?.state, 'same')
   // 有面板补充的：装出去的副本不带 panel.md，正文里没有面板工具（ADR 0107）
-  await installToAgent({ skill: 'brainstorming', agent: 'claude' })
-  assert.doesNotMatch(readFileSync(path.join(claudeDir, 'brainstorming/SKILL.md'), 'utf8'), /set_plan|在 Agent 面板里/)
-  assert.ok(!existsSync(path.join(claudeDir, 'brainstorming/panel.md')))
-  assert.equal((await agentSkillRows('brainstorming')).find((x) => x.agent === 'claude')?.state, 'same')
+  await installToAgent({ skill: 'grilling', agent: 'claude' })
+  assert.doesNotMatch(readFileSync(path.join(claudeDir, 'grilling/SKILL.md'), 'utf8'), /set_plan|在 Agent 面板里/)
+  assert.ok(!existsSync(path.join(claudeDir, 'grilling/panel.md')))
+  assert.equal((await agentSkillRows('grilling')).find((x) => x.agent === 'claude')?.state, 'same')
   // 目录里有同名别人的：先挪进回收站
-  mkdirSync(path.join(claudeDir, 'task-records'), { recursive: true })
-  writeFileSync(path.join(claudeDir, 'task-records/SKILL.md'), '用户自己的')
-  assert.equal((await agentSkillRows('task-records')).find((x) => x.agent === 'claude')?.state, 'foreign')
-  await installToAgent({ skill: 'task-records', agent: 'claude' })
-  assert.ok(trashed('agent-skills').some((p) => p.endsWith('task-records')))
+  mkdirSync(path.join(claudeDir, 'systematic-debugging'), { recursive: true })
+  writeFileSync(path.join(claudeDir, 'systematic-debugging/SKILL.md'), '用户自己的')
+  assert.equal((await agentSkillRows('systematic-debugging')).find((x) => x.agent === 'claude')?.state, 'foreign')
+  await installToAgent({ skill: 'systematic-debugging', agent: 'claude' })
+  assert.ok(trashed('agent-skills').some((p) => p.endsWith('systematic-debugging')))
   // 装出去的归用户（ADR 0104）：旧版、改过的都只标出来，启动时对账不去换它
-  const old = path.join(claudeDir, 'brainstorming/extra.md')
+  const old = path.join(claudeDir, 'grilling/extra.md')
   writeFileSync(old, '装出去之后多出来的')
   writeFileSync(path.join(claudeDir, 'coding-standards/SKILL.md'), '我改的')
   assert.equal((await agentSkillRows('coding-standards')).find((x) => x.agent === 'claude')?.state, 'changed')
@@ -71,9 +72,9 @@ test('安装到 Agent：记账、不带面板补充、同名别人的进回收�
   assert.equal(readFileSync(path.join(claudeDir, 'coding-standards/SKILL.md'), 'utf8'), '我改的')
   assert.ok(existsSync(old), '不自动更新')
   // 用户自己把目录删了：账也删掉
-  rmSync(path.join(claudeDir, 'brainstorming'), { recursive: true })
+  rmSync(path.join(claudeDir, 'grilling'), { recursive: true })
   assert.deepEqual(await reconcileAgentInstalls(), { dropped: 1 })
-  assert.equal((await installedAgents())['brainstorming'], undefined)
+  assert.equal((await installedAgents())['grilling'], undefined)
   // 卸载：进回收站，账上没了；不是面板装的不让卸
   await uninstallFromAgent({ skill: 'coding-standards', agent: 'claude' })
   assert.ok(!existsSync(path.join(claudeDir, 'coding-standards')))
@@ -142,7 +143,7 @@ test('整理 Agent 目录：面板放的没改过 / 改过 / 你装的，只移�
   assert.ok(by('workflow/openspec')?.readers.includes('codex'))
   assert.equal(by('.agents/skills/grilling')?.group, 'changed')
   assert.equal(by('.claude/skills/project-vcs')?.group, 'mine')
-  assert.equal(by('.claude/skills/brainstorming'), undefined, '账上的不列')
+  assert.equal(by('.claude/skills/systematic-debugging'), undefined, '账上的不列')
   const r = await runAgentCleanup([by('workflow/openspec')!.path, '/etc/passwd'])
   assert.deepEqual(r.removed, [by('workflow/openspec')!.path])
   assert.ok(!existsSync(path.join(shared, 'workflow', 'openspec')))
@@ -152,6 +153,28 @@ test('整理 Agent 目录：面板放的没改过 / 改过 / 你装的，只移�
     (await scanAgentDirs()).some((f) => f.path.endsWith('project-vcs')),
     false,
   )
+})
+
+test('整理 Agent 目录：下线技能的旧副本也列出来能移走，对不上发布过的版本的不列', async () => {
+  const sha = (s: string) => createHash('sha256').update(s).digest('hex')
+  for (const [name, text] of [
+    ['old-one', '第二版'],
+    ['old-two', '用户自己的'],
+  ]) {
+    mkdirSync(path.join(shared, 'workflow', name), { recursive: true })
+    writeFileSync(path.join(shared, 'workflow', name, 'SKILL.md'), text)
+  }
+  const found = await scanAgentDirs({
+    'workflow/old-one': [{ 'SKILL.md': sha('第一版') }, { 'SKILL.md': sha('第二版') }],
+    'workflow/old-two': { 'SKILL.md': sha('第一版') },
+    'workflow/not-there': { 'SKILL.md': sha('第一版') },
+  })
+  const old = found.filter((f) => f.path.includes('/workflow/'))
+  assert.deepEqual(
+    old.map((f) => [f.skill, f.group]),
+    [['old-one', 'clean']],
+  )
+  assert.ok(old[0].readers.includes('codex'))
 })
 
 test('迁移 0017：部署里勾的技能改成「每个对话都带」，部署配置清空', async () => {

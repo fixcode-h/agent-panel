@@ -141,6 +141,18 @@ export const EN_AGENT_SKILLS: Record<string, string> = {
   '清理了以前放在 Agent 目录里的内容': "Cleaned up what was placed in the agents' folders",
   '现在这些内容只在面板启动 Agent 时带过去，你在终端里直接用 Agent 不受影响':
     'These are now passed only when the panel starts an agent. Agents you run in a terminal are unaffected',
+  // 装到 Agent 的技能下线了
+  已下线的技能: 'Retired skill',
+  '你装到 Agent 的技能里有 {n} 个已经下线': '{n} of the skills you installed to agents have been retired',
+  '装到 Agent 的技能有变动': 'Changes to skills installed to agents',
+  '接替它们的技能在 Skills 页，更新、卸载都在它的详情里':
+    'Their replacements are on the Skills page. Update or uninstall them from their details',
+  '换成了「{name}」，旧的放进了回收站': 'Replaced with “{name}”. The old one is in the trash',
+  '放进了回收站；内容已经并进「{name}」，那里装着的「{name}」不是最新版，要更新后才有':
+    'Moved to the trash. Its content is now part of “{name}”, but the “{name}” installed there is not the latest version. Update it to get the content',
+  '放进了回收站，30 天内可以找回': 'Moved to the trash, recoverable for 30 days',
+  '你改过，没有动；它的内容已经并进「{name}」':
+    'You changed it, so it was left as is. Its content is now part of “{name}”',
   '不新写：只清面板旧版本写进去的信任条目，现在随启动参数带':
     'Nothing new is written: only trust entries written by older panel versions are removed. Trust is now passed as a launch argument',
   '已移到面板，{cli} 目录里的原件进了回收站（30 天内能找回）':

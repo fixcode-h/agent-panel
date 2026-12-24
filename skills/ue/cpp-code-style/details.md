@@ -17,9 +17,12 @@ for ( const FItem& Item : Items )
 }
 
 // 对：谓词提成循环外的具名函数，循环里不出现 return
-static bool HasSlotOfItem( const TArray< FSlot >& Slots, int32 ItemId )
+namespace
 {
-	return Slots.ContainsByPredicate( [ ItemId ]( const FSlot& Slot ) { return Slot.ItemId == ItemId; } );
+	bool HasSlotOfItem( const TArray< FSlot >& Slots, int32 ItemId )
+	{
+		return Slots.ContainsByPredicate( [ ItemId ]( const FSlot& Slot ) { return Slot.ItemId == ItemId; } );
+	}
 }
 
 for ( const FItem& Item : Items )

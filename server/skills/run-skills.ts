@@ -15,6 +15,7 @@ import { cp, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import type { CliDefinition } from '../../shared/clis.ts'
 import { frontField } from '../../shared/library.ts'
+import { RETIRED_SKILLS } from '../../shared/skill-guide.ts'
 import { alwaysSkillsNote, runSkillNames, runSkillsNote } from '../../shared/skills/activation.ts'
 import { entries, legacySharedRoot, writeSkill } from '../bundled-skills.ts'
 import { moveDir, retryBusy } from '../disk/busy-retry.ts'
@@ -95,14 +96,14 @@ async function place(name: string, dir: string, bundled: Awaited<ReturnType<type
 const uniq = () => `${process.pid}-${Date.now()}-${randomUUID().slice(0, 8)}`
 
 /**
- * 面板放得进这一轮技能目录的技能名（place 找的那几处）：用来认用户话里点名的技能。
- * 下线了的不算（RETIRED 由调用方经 resolveSkills 换掉）
+ * 面板放得进这一轮技能目录的技能名（place 找的那几处）：用来认用户话里点名的技能（shared/skill-guide.ts 的 namedSkills）。
+ * ~/.agents/skills 里下线了的不算：多半是旧版面板放的副本，按接替它的技能走；面板里用户自己的技能叫这个名字的照算
  */
 export async function placeableSkillNames(): Promise<string[]> {
   const all = [
     ...(await entries()).map((e) => e.name),
     ...(await skillDirs(panelSkillStore())),
-    ...(await skillDirs(legacySharedRoot())),
+    ...(await skillDirs(legacySharedRoot())).filter((n) => !RETIRED_SKILLS.has(n)),
   ]
   return [...new Set(all)]
 }
@@ -176,7 +177,7 @@ export async function prepareRunSkills(a: {
   roleSkills: string[]
   /** 用户设成「每个对话都带」的技能（设置「Agent 工具 → 技能」）：当成所有角色的自带技能 */
   always?: string[]
-  /** 用户这一轮点名的技能（skillsNamedIn）：角色没带的也放进来 */
+  /** 用户这一轮点名的技能（namedSkills）：角色没带的也放进来 */
   named?: string[]
 }): Promise<RunSkills> {
   const always = (a.always ?? []).filter((n) => !a.roleSkills.includes(n))

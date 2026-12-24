@@ -56,7 +56,7 @@ function flags(file: string, { added, before }: StyleCheckInput): StyleFinding[]
 
 /** 结构技能按语言点名：没有专门技能的语言点名通用的 coding-standards */
 const SKILL_BY_LANG: { file: RegExp; skill: string }[] = [
-  { file: /\.lua$/i, skill: 'lua-architecture' },
+  { file: /\.lua$/i, skill: 'lua-code-style' },
   { file: /\.(?:[cm]?[jt]sx?)$/i, skill: 'ts-architecture' },
 ]
 /** ./structure.ts 认得、上面又没有专门技能的语言 */

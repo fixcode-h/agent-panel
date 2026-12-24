@@ -8,8 +8,7 @@
 import type { Agent, Settings, Task } from '../../shared/schema.ts'
 import { turnRole } from '../../shared/conv-mode.ts'
 import { systemHashes } from '../../shared/prompt/system-sections.ts'
-import { RETIRED_SKILLS } from '../../shared/skill-guide.ts'
-import { skillsNamedIn } from '../../shared/skills/activation.ts'
+import { namedSkills } from '../../shared/skill-guide.ts'
 import { log } from '../log.ts'
 import { loadedSettings } from '../settings.ts'
 import { placeableSkillNames, type RunSkills } from '../skills/run-skills.ts'
@@ -60,7 +59,7 @@ export function watchRules(o: {
     if (stale || !o.active) return
     // 一起读：每条消息交出去之前都要过这里，别让用户的话多等
     const [was, now, known] = await Promise.all([start, read(), text ? placeableSkillNames() : []])
-    const missing = skillsNamedIn(text, known).filter((n) => !RETIRED_SKILLS.has(n) && !skills.names.includes(n))
+    const missing = namedSkills(text, known).filter((n) => !skills.names.includes(n))
     stale = (!!was && !!now && was !== now) || missing.length > 0
     if (stale)
       taskLog(task.id, '等下一句的 CLI 带的规则或技能不是现在的，重开', {

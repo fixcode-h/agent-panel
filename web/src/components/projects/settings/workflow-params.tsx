@@ -157,8 +157,10 @@ export function ExposeField({
           value={text}
           onChange={(ev) => onChange(ev.target.value)}
           options={[
-            // 没选时显示默认值（或「未选择」），选了就只显示选中的
-            ...(text ? [] : [{ value: '', label: fallback ? t('默认：{v}', { v: fallback }) : t('未选择') }]),
+            // 有默认值的，选了就只显示选中的（要回到默认，选默认那一项就是）；没有默认值的一直能选回「未选择」，不然选错了退不回去
+            ...(text && fallback
+              ? []
+              : [{ value: '', label: fallback ? t('默认：{v}', { v: fallback }) : t('未选择') }]),
             ...e.options.map((o) => ({ value: o, label: o })),
           ]}
         />

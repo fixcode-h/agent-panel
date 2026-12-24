@@ -10,7 +10,7 @@ import { agentRun, cliSettings, defaultCli } from '../../shared/settings.ts'
 import { withTaskModel } from '../../shared/tasks/run.ts'
 import { nodeAgentRun, roleSkillNames } from '../../shared/agents/role.ts'
 import { fillSkills } from '../../shared/expose.ts'
-import { RETIRED_SKILLS } from '../../shared/skill-guide.ts'
+import { namedSkills } from '../../shared/skill-guide.ts'
 import { turnRole } from '../../shared/conv-mode.ts'
 import { parentModeOf } from '../../shared/parent-modes/index.ts'
 import type { AgentCall } from '../../shared/engine/host.ts'
@@ -37,7 +37,6 @@ import { backgroundGrant } from '../grants/background.ts'
 import { dispatchedReview, grantMode } from '../grants/mode.ts'
 import { makeAlert } from '../../shared/alerts.ts'
 import { NO_SKILLS, placeableSkillNames, prepareRunSkills, type RunSkills } from '../skills/run-skills.ts'
-import { skillsNamedIn } from '../../shared/skills/activation.ts'
 import { projectMcpForRun } from '../mcp-library/run.ts'
 import { pluginMcpForRun } from '../plugins/declared-mcp.ts'
 import type { createFileEvents } from './file-events.ts'
@@ -99,9 +98,9 @@ export async function prepareLaunch(
   const roleSkills = fillSkills(roleSkillNames(agent, ctx.agents), task.skillSlots)
   const always = alwaysSkills(await readHooks())
   // 用户点名的技能也带上（对话目标、第一句要求、这一轮的话）：不然 Agent 照技能目录猜路径读不到，就去磁盘上翻（2026-12-01 实跑）。
-  // 第一句要求也算，后面几轮接着做时技能还在
+  // 第一句要求也算，后面几轮接着做时技能还在。点的是下线了的旧名字，带接替它的那个
   const asked = [task.goal, task.messages.find((m) => m.role === 'user')?.text, call.prompt].join('\n')
-  const named = skillsNamedIn(asked, await placeableSkillNames()).filter((n) => !RETIRED_SKILLS.has(n))
+  const named = namedSkills(asked, await placeableSkillNames())
   const skills = await launchSkills(ctx, def, { roleSkills, always, named }, step, call.agentId)
   // 会话栏「环境 → 技能」：这一轮带的（对话自己的会话；子任务的不记在角色那一条上）
   const skillUse = step ? undefined : agentUsage(task, call.agentId, model, windowFor(model))

@@ -831,7 +831,7 @@
             "default": false
           }
         ],
-        "skills": ["project-testing", "verification-before-completion"],
+        "skills": ["project-testing"],
         "starters": [],
         "tags": [],
         "permission": "",
