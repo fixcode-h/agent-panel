@@ -41,7 +41,9 @@ const { listSnapshots } = await import('../backup/snapshot.ts')
 const { lastSwap } = await import('../backup/import.ts')
 setLang('zh')
 
-const OLD = DATA_VERSION - 1
+// 旧格式用 allowRules 这一项（迁移 0023）：旧程序停在它之前，之后再加的迁移跟着一起跑
+const OLD = MIGRATIONS.find((m) => m.name === 'task-grants')!.version - 1
+const STEPS = DATA_VERSION - OLD
 const json = (file: string) => JSON.parse(readFileSync(file, 'utf8'))
 const write = (file: string, data: unknown) => {
   mkdirSync(path.dirname(file), { recursive: true })
@@ -86,7 +88,7 @@ async function upgraded(reads: number | undefined = OLD) {
   program(previous, '1.0.0', reads)
   writeFileSync(path.join(previous, 'version.txt'), '1.0.0')
   const { ran } = await runMigrations({ log: () => {} })
-  assert.equal(ran.length, 1, '真的升了一次数据版本')
+  assert.equal(ran.length, STEPS, '真的升了一次数据版本')
   // 升级之后接着用：新开了一个对话，改了设置
   write(chat('after'), task('after', { grants: { rules: [] } }))
   write(path.join(DATA, 'settings.json'), { theme: 'new' })
@@ -143,7 +145,12 @@ test('退回上一个版本：先写明会看不到什么；没选怎么处理�
   assert.equal(info.version, '1.0.0')
   assert.equal(info.data?.current, DATA_VERSION)
   assert.equal(info.data?.reads, OLD)
-  assert.deepEqual(info.data?.lost, [MIGRATIONS.at(-1)!.older!()])
+  assert.deepEqual(
+    info.data?.lost,
+    MIGRATIONS.slice(-STEPS)
+      .reverse()
+      .map((m) => m.older!()),
+  )
   assert.equal(info.data?.backup?.dataVersion, OLD)
   assert.equal(info.data?.backup?.app, '2.0.0')
   const no = await p.update('/rollback', {})
@@ -175,7 +182,7 @@ test('退回时连数据一起回到升级前：升级前的对话是旧格式�
   write(installs, [{ skill: 'demo' }, { skill: 'later' }])
   write(chat('between'), task('between', { allowRules: ['cmd:ls'] }))
   const { ran } = await runMigrations({ log: () => {} })
-  assert.equal(ran.length, 1)
+  assert.equal(ran.length, STEPS)
   assert.ok(json(chat('between')).grants, '旧版本里新开的对话也转换了')
 
   const kept = (await p.data<{ items: ImportRecord[] }>('/imports')).body.items
@@ -207,7 +214,7 @@ test('只换程序：数据原地不动；旧版本写的旧格式，更新回�
   assert.equal((await readDataVersion()).version, DATA_VERSION)
   // 旧程序写的还是旧格式；以前数据版本没变，更新回来就再也没人转换它
   write(chat('between'), task('between', { allowRules: ['cmd:ls'] }))
-  assert.equal((await runMigrations({ log: () => {} })).ran.length, 1)
+  assert.equal((await runMigrations({ log: () => {} })).ran.length, STEPS)
   assert.equal(json(chat('between')).grants.rules[0].rule, 'cmd:ls')
   assert.equal((await runMigrations({ log: () => {} })).ran.length, 0, '只补一次')
 })
