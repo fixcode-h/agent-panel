@@ -20,7 +20,7 @@ import { FlowRun } from '../tasks/flow-schema.ts'
 import { WRAP_FLOW, WRAP_NODE, placeWrap, withWrapUp, wrapRoles } from './run-wrap.ts'
 import { COL } from './index.ts'
 import { Workflow, type Task, type TaskStep } from '../schema.ts'
-import { taskTitle } from '../task.ts'
+import { closeFlow, taskTitle } from '../task.ts'
 
 /** 工作流运行（docs/openspec/changes/workflow-runs/design.md）：进度怎么说、决定记录、退回、父对话怎么挑工作流 */
 const step = (id: string, status: TaskStep['status'], title = id, extra: Partial<TaskStep> = {}) =>
@@ -113,6 +113,35 @@ test('用户结束过流程再退回：没轮到、标成跳过的并行节点�
     ['done', 'pending', 'pending'],
   )
   assert.equal(tk.flowClosed, undefined)
+})
+
+test('失败后点「结束流程」：运行页最新一轮跟着收成停止，不再挂红色的失败；停在等确认的不再等；做完的一轮不动', () => {
+  const at = '2026-12-20T08:00:00.000Z'
+  const mk = (status: string, endedAt = '') =>
+    run(
+      {
+        status: 'failed',
+        steps: [step('a', 'done'), step('b', 'failed'), step('c', 'pending', 'c', { awaitConfirm: true })],
+        runs: [{ id: 1, status, startedAt: at, endedAt }] as never,
+        messages: [],
+      },
+      { phase: 'failed' },
+    )
+  const tk = mk('failed')
+  closeFlow(tk, 'm1', at)
+  assert.deepEqual([tk.status, tk.flowRun!.phase], ['done', 'cancelled'])
+  assert.deepEqual([tk.runs![0].status, tk.runs![0].endedAt], ['stopped', at])
+  assert.deepEqual(
+    tk.steps.map((s) => [s.status, !!s.awaitConfirm]),
+    [
+      ['done', false],
+      ['skipped', false],
+      ['skipped', false],
+    ],
+  )
+  const done = mk('done', '2026-12-19T00:00:00.000Z')
+  closeFlow(done, 'm1', at)
+  assert.deepEqual([done.runs![0].status, done.runs![0].endedAt], ['done', '2026-12-19T00:00:00.000Z'])
 })
 
 const LIST: WorkflowEntry[] = [

@@ -6,6 +6,7 @@
  * - 停在等确认：当成「要求修改」回答那张确认卡
  * - 还没开始：记成给这个节点的补充说明，它开始时带上
  * - 做完 / 失败 / 跳过：退回到它，带着这条意见重跑（之后的节点也重跑）
+ * - 运行已经结束：直接运行的不管节点停在哪都退回重跑，没有节点在等回答；从对话里起的不收，从那个对话发起
  */
 import type { Task, TaskStep } from '../schema.ts'
 import { t } from '../i18n.ts'
@@ -24,9 +25,12 @@ export function nodeMessagePlan(
   const f = task.flowRun
   if (!f) return { error: t('只有工作流运行能直接发给某个节点') }
   // 已经收下、放弃、终止的不再收消息，要再做一次从父对话发起；直接运行的没有父对话，跑完了也能退回重跑
-  if (RUN_ENDED.includes(f.phase) && f.owner) return { error: t('这次运行已经结束，不再接收消息') }
+  const over = RUN_ENDED.includes(f.phase)
+  if (over && f.owner) return { error: t('这次运行已经结束，不再接收消息') }
   const step = topSteps({ steps: task.steps }, RUN_NO).find((s) => s.id === nodeId || s.nodeId === nodeId)
   if (!step) return { error: t('这次运行里没有这个节点') }
+  // 先看结束了没有：节点上可能还留着「等确认」「在跑」（旧数据），按它们交的话记下来就没有下文了
+  if (over) return { kind: 'rerun', step }
   if (step.awaitConfirm) return { kind: 'revise', step }
   if (step.status === 'running') return { kind: 'steer', step }
   if (step.status === 'pending') return { kind: 'note', step }

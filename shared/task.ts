@@ -2106,7 +2106,12 @@ export function closeFlow(task: Task, id: string, now = new Date().toISOString()
     if (inRun(s.id, run) && s.status !== 'done' && s.status !== 'skipped') {
       s.status = 'skipped'
       s.interrupted = false
+      // 停在等确认的也不再等：留着的话给它发的消息会被当成在回答那张确认，没有节点来接，话就没了
+      s.awaitConfirm = false
     }
+  // 运行记录跟着收：还写着「失败」的话，运行页最新一轮下面一直挂着红色的「0 个节点失败」
+  const rec = task.runs?.at(-1)
+  if (rec && rec.status !== 'done') [rec.status, rec.endedAt] = ['stopped', rec.endedAt || now]
   task.flowClosed = true
   const f = task.flowRun
   if (f && f.phase !== 'ready' && !RUN_ENDED.includes(f.phase))

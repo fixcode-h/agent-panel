@@ -63,6 +63,8 @@ export async function runFlowRunTurn(host: EngineHost, d: FlowRunDeps): Promise<
   }
   f.phase = 'running'
   f.pausedBy = undefined
+  // 真的又跑起来了：以前结束过的记号留着的话，各处还当它已经结束（flowOver），暂停以后也不给「继续」
+  task.flowClosed = undefined
   // 上一轮的失败写过信了，这一轮再失败是新的一次：不清掉的话父对话收不到第二封，一直以为运行还在跑
   f.told = ''
   host.changed(true)

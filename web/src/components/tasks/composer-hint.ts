@@ -21,6 +21,9 @@ export function newTaskHint(o: { standalone?: boolean; plugin?: string }) {
 export function runOverHint(task: Pick<Task, 'flowRun'>) {
   const f = task.flowRun
   if (!f || !(f.phase === 'ready' || RUN_ENDED.includes(f.phase))) return ''
+  // 待合回的还没结束：从对话里起的也能在流程图里选中一步退回重跑（node-message.ts），别说成只能回去重新发起
+  if (f.owner && f.phase === 'ready')
+    return t('这次运行做完了，等发起它的对话合回：要改哪一步，在流程图里选中它，退回重跑')
   return f.owner
     ? t('这次运行不再接收要求：要再做一次，从发起它的对话发起')
     : t('这次运行不再接收要求：要改哪一步，在流程图里选中它，退回重跑')
