@@ -290,13 +290,13 @@ export function useAddedFiles(taskId: string, ch: ConvChanges) {
   const msgs = ch.turns.slice(-50)
   const paths = ch.files.map((f) => f.path).slice(0, 200)
   const key = `${msgs.join(',')}|${paths.join('\n')}`
-  const [got, setGot] = useState<{ key: string; added: Set<string> } | null>(null)
+  const [got, setGot] = useState<{ taskId: string; added: Set<string> } | null>(null)
   useEffect(() => {
     if (!paths.length) return
     let off = false
     api.turnOutputs(taskId, msgs, paths).then(
-      (r) => !off && setGot({ key, added: new Set(r.files.filter((f) => f.status === 'added').map((f) => f.path)) }),
-      () => !off && setGot({ key, added: new Set() }),
+      (r) => !off && setGot({ taskId, added: new Set(r.files.filter((f) => f.status === 'added').map((f) => f.path)) }),
+      () => !off && setGot({ taskId, added: new Set() }),
     )
     return () => {
       off = true
@@ -304,7 +304,8 @@ export function useAddedFiles(taskId: string, ch: ConvChanges) {
     // key 已经包含了轮次和文件：msgs、paths 每次渲染都是新数组，不能放进依赖
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId, key])
-  return got?.key === key ? got.added : EMPTY
+  // 执行中每多改一个文件都会重查：新结果回来之前先用上一次的，标记不闪
+  return got?.taskId === taskId ? got.added : EMPTY
 }
 const EMPTY = new Set<string>()
 

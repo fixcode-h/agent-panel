@@ -438,7 +438,8 @@ await runRealShard(import.meta.filename, async (api) => {
         parentTaskId,
         mode: 'chat',
         agentId: parentTask.agentId,
-        prompt: 'ASK_ALWAYS 改两个文件',
+        // NO_OUTPUT：子对话真改了文件又没请验收时，停下会告诉父对话、把它叫起来接着跑，后面就改不了预置数据了
+        prompt: 'ASK_ALWAYS NO_OUTPUT 改两个文件',
       })
     const requestOf = (id) =>
       real.waitFor(async () => (await real.call('GET', `/tasks/${id}`)).requests[0] ?? null, {

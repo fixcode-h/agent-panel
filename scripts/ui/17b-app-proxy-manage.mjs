@@ -43,7 +43,8 @@ function helpers({ p, api, errors, settle }) {
       await p.getByRole('menu').first().waitFor({ state: 'detached', timeout: 5000 })
     },
     visit: async (name) => {
-      const text = await viaSocks((await h.program(name)).port, 'api.example', { timeoutMs: 4000 })
+      // 给足时间：好几个分片一起跑时，刚重启的内核 4 秒内回不来，会被当成「没出去」
+      const text = await viaSocks((await h.program(name)).port, 'api.example', { timeoutMs: 15000 })
       return text ? /"ip":"([^"]+)"/.exec(text)?.[1] : null
     },
     mustSee: async (name, ip, when) => {

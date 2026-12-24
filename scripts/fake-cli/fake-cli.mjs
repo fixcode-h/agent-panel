@@ -2516,11 +2516,13 @@ if (kind === 'claude' && ((input.includes('ONLY_TALK') && args.includes('--resum
     },
   })
   out({ type: 'stream_event', event: { type: 'message_delta', usage: { output_tokens: 40 } } })
-  if (writesOutput) writeFileSync(file, CLI_OUTPUT.claude)
+  // NO_OUTPUT：这一轮不留改动（面板看改没改文件决定催不催收尾、叫不叫醒父对话，不测这些的用例用它避开）
+  const writes = writesOutput && !input.includes('NO_OUTPUT')
+  if (writes) writeFileSync(file, CLI_OUTPUT.claude)
   await editScript(input, session, editAgent(out))
   // 任务里有 COMMIT 时像真的 Agent 一样自己提交一次（测试提交后改动仍然统计在内）；评审这种只读子任务不做
   if (input.includes('COMMIT') && !beganEdit && !isReviewRole()) commitWork()
-  if (writesOutput)
+  if (writes)
     out({
       type: 'assistant',
       message: {

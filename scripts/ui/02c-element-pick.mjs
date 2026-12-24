@@ -963,38 +963,41 @@ await runRealShard(import.meta.filename, async (api) => {
   // 上一条还在发送时再按回车：只发出一条，而且要说明为什么没发出去（以前是静默什么都不做，看着像卡住了）
   {
     const text = '连按两次回车的测试'
-    // 把发消息的请求拖慢几秒，才能真的撞上「上一条还在发送」
+    // 把发消息的请求扣住，等看到提示了再放行，才能真的撞上「上一条还在发送」。
+    // 以前固定拖 3 秒：机器忙时第二次回车晚过 3 秒，第一条已经发完，就没有提示了
+    let release = () => {}
+    const held = new Promise((r) => (release = r))
     const slow = async (route) => {
-      await new Promise((r) => setTimeout(r, 3000))
+      await held
       await route.continue().catch(() => {})
     }
     await p.route('**/api/tasks/*/messages', slow)
     await p.locator('#follow-up').fill(text)
+    // 提示 4 秒后自己收起，机器忙时等轮到我们去看它已经没了：按回车以前就在页面里盯着，只问出现过没有
+    await p.evaluate(() => {
+      const seen = () => document.body.textContent.includes('上一条还在发送，稍等一下')
+      window.__sendHint = new Promise((resolve) => {
+        const look = new MutationObserver(() => seen() && done(true))
+        const done = (v) => (look.disconnect(), resolve(v))
+        look.observe(document.body, { subtree: true, childList: true, characterData: true })
+        setTimeout(() => done(seen()), 15000)
+      })
+    })
     await p.locator('#follow-up').press('Enter')
     await p.locator('#follow-up').press('Enter')
-    // 发出去的那一刻就清空输入框、消息插进对话：不等接口返回。这里把发消息拖慢成几秒（上面设的），
+    // 发出去的那一刻就清空输入框、消息插进对话：不等接口返回。这里把发消息扣住了（上面设的），
     // 旧实现这会儿输入框里还满是字
     const leftover = (await p.locator('#follow-up').textContent()) ?? ''
     if (leftover.includes(text)) errors.push('输入框-连按两次回车：消息已经发出了，输入框里的字还在')
-    // 面板接收之前那条消息标「发送中」，服务端记下后换成实际的交付方式（下面断言）。
-    // 「发送中」和「上一条还在发送」的提示同时在屏上（提示 4 秒后自己收起），两个一起等：
-    // 以前先等完「发送中」再等提示，CI 机器慢、前一个等得久时提示已经收起，偶发报「没有提示」
-    const [, hint] = await Promise.all([
-      p
-        .locator('[data-delivery="pending"]', { hasText: '发送中' })
-        .first()
-        .waitFor({ timeout: 5000 })
-        .catch(() => errors.push('发送时序：接口返回前那条消息没有标成「发送中」')),
-      p
-        .getByText('上一条还在发送，稍等一下')
-        .first()
-        .waitFor({ timeout: 5000 })
-        .then(
-          () => true,
-          () => false,
-        ),
-    ])
+    // 面板接收之前那条消息标「发送中」，服务端记下后换成实际的交付方式（下面断言）
+    await p
+      .locator('[data-delivery="pending"]', { hasText: '发送中' })
+      .first()
+      .waitFor({ timeout: 5000 })
+      .catch(() => errors.push('发送时序：接口返回前那条消息没有标成「发送中」'))
+    const hint = await p.evaluate(() => window.__sendHint)
     if (!hint) errors.push('发送被拦下：没有提示为什么没发出去')
+    release()
     await p
       .locator('.ml-auto', { hasText: text })
       .first()
@@ -1132,6 +1135,18 @@ await runRealShard(import.meta.filename, async (api) => {
       errors.push('子对话提问：点「去选择」后没有弹出选择窗口')
     else {
       await check(p, '子对话提问', ['需要用户选择', '购物车数量用哪种缓存？', '问题 2'])
+      // 手机宽度：说明太长就省略，关闭按钮和标题在同一行、靠右
+      const size = p.viewportSize()
+      await p.setViewportSize({ width: 390, height: 844 })
+      const head = await kidAsk.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        const close = el.querySelector('button[aria-label="不回答，终止子对话"]').getBoundingClientRect()
+        return { top: Math.round(close.top - box.top), right: Math.round(box.right - close.right) }
+      })
+      if (head.top > 16 || head.right > 16)
+        errors.push(`子对话提问：手机宽度下关闭按钮不在右上角（${JSON.stringify(head)}）`)
+      await check(p, '子对话提问-手机宽度', ['需要用户选择'])
+      await p.setViewportSize(size)
       await kidAsk.getByRole('button', { name: '不回答，终止子对话' }).click()
       if (
         !(await kidAsk.waitFor({ state: 'detached', timeout: 5000 }).then(

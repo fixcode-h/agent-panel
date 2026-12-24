@@ -163,7 +163,7 @@ export function QuestionPanel({
         className,
       )}
     >
-      {/* 手机上标题行放不下几道题的标签：标签自己占一行，不把名字挤成竖排、把正在答的那题裁掉 */}
+      {/* 手机上标题行放不下几道题的标签：只有标签换到下一行，名字留在第一行、放不下就省略，关闭按钮一直在右上角 */}
       <div className="flex min-w-0 items-center gap-2 text-body max-sm:flex-wrap">
         <span
           aria-hidden
@@ -172,8 +172,8 @@ export function QuestionPanel({
           ?
         </span>
         <span className="shrink-0 font-semibold text-warning">{label ?? t('需要{who}回答', { who: user })}</span>
-        {who && <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">{who}</span>}
-        <span className="flex-1" />
+        {who && <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted max-sm:flex-1">{who}</span>}
+        <span className={cn('flex-1', who && 'max-sm:hidden')} />
         {/* 多选跟着标题行，不跟着正文滚走 */}
         {q.multiSelect && (
           <span className="shrink-0 rounded-md bg-card px-1.5 py-0.5 text-caption text-subtle">{t('多选')}</span>
