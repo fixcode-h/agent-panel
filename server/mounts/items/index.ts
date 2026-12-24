@@ -52,6 +52,9 @@ export async function mountEntries(): Promise<MountEntry[]> {
   return all.sort((a, b) => rank(a) - rank(b))
 }
 
+/** 条目已经不在了的（插件关着）：把它发过的凭据交给原来的来源，等能作废时补做；没有来源认就返回 false */
+export const releaseGone = (itemId: string, client: string) => sources().some((s) => s.releaseGone?.(itemId, client))
+
 /** 它自己写进 Agent 配置的 MCP 条目名；不带服务的（技能、约定）和经面板入口的（合用一条 panel-tools）为空 */
 export function serverNameOf(e: MountEntry): string | undefined {
   if (!e.server) return undefined

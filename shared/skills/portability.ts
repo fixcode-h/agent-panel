@@ -26,6 +26,8 @@ export interface PortabilityInfo {
   tools: string[]
   /** 没写声明，按正文推断出来的 */
   inferred?: boolean
+  /** 只给 needs-tools 的：要用的工具能在「挂载到 Agent」里跟着技能一起带过去（插件清单写明了要哪组），不是只能在面板里用 */
+  mountable?: boolean
 }
 
 /** 插件的工具前缀：用到这些就离不开工具本身（插件只经面板接到 Agent）。技能自带的脚本文件（ue_preview.py）不是工具 */

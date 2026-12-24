@@ -25,7 +25,7 @@ import { mountedSkillDir } from '../mounts/mounted.ts'
 import { getSettings } from '../settings.ts'
 import { dataPath, onReset, writeJsonAtomic } from '../store.ts'
 import { treeHash } from './installed-record.ts'
-import { outsideCopy, portabilityOfFiles } from './outside-copy.ts'
+import { outsideCopy, portabilityOfSkill } from './outside-copy.ts'
 import { moveToTrash } from './trash.ts'
 
 const FILE = () => dataPath('config/agent-installs.json')
@@ -98,7 +98,7 @@ export async function agentTargets(): Promise<AgentTarget[]> {
   }))
 }
 
-export const portabilityOfEntry = (e: Entry): PortabilityInfo => portabilityOfFiles(e.files)
+export const portabilityOfEntry = (e: Entry): PortabilityInfo => portabilityOfSkill(e)
 
 /** 装出去的那一份：不带面板补充，和挂载目录里的同一份（./outside-copy.ts） */
 export const agentCopy = (e: Entry): Map<string, Buffer> => outsideCopy(e.files)

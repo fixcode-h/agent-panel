@@ -13,6 +13,9 @@ import { Group } from '../parts'
 const NO_TEAM = new Set<string>()
 type Mode = 'edit' | 'preview'
 
+// 模块状态：没保存的草稿。旁边就有「去改全局说明」，跳走、换到别的设置页这一块就没了，写了半天的字不能跟着丢
+let kept: string | undefined
+
 /**
  * 「约定」：挂载时带过去的通用约定正文。面板里的对话不读这份，它们带的是角色自己的通用约束和「全局说明」。
  */
@@ -31,14 +34,22 @@ export function SharedDocEditor({
   const [mode, setMode] = useState<Mode>('edit')
   const [busy, setBusy] = useState(false)
 
+  const edit = (text: string) => {
+    kept = text
+    setDraft(text)
+  }
   const apply = (s: SharedDocState) => {
+    kept = undefined
     setSt(s)
     setDraft(s.body)
   }
   useEffect(() => {
     api
       .sharedDoc()
-      .then(apply)
+      .then((s) => {
+        setSt(s)
+        setDraft(kept ?? s.body)
+      })
       .catch((e) => setError((e as Error).message))
   }, [])
 
@@ -108,7 +119,7 @@ export function SharedDocEditor({
         {mode === 'edit' ? (
           <Textarea
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => edit(e.target.value)}
             spellCheck={false}
             aria-label={t('通用约定')}
             placeholder={t('写给所有 Agent 看、离开面板也成立的约定：语言、提问方式、安全边界…')}

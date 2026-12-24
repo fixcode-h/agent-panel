@@ -4,7 +4,7 @@
  */
 import type { PermRow } from '@shared/external/perms'
 import { MOUNT_CATEGORIES, knownCategory, type MountCategory } from '@shared/mounts/categories'
-import type { ItemBlocked, MountItem } from '@shared/mounts/items'
+import { skillItemId, type ItemBlocked, type MountItem } from '@shared/mounts/items'
 import { EMPTY_PICKS, applyPicks, checkedIds, type AgentFacts, type AgentPicks } from '@shared/mounts/picks'
 import type {
   AgentBlocked,
@@ -90,6 +90,18 @@ export function countsOf(items: readonly MountItem[], row: MountAgentRow) {
   const on = new Set(row.checked)
   const n = (...kinds: MountItem['kind'][]) => items.filter((it) => on.has(it.id) && kinds.includes(it.kind)).length
   return { skills: n('skill'), tools: n('tool', 'mcp'), hooks: n('hook'), rules: n('rules') > 0 }
+}
+
+/**
+ * 这一次改勾选以后，哪几份「以前单独装的」不见了：改之前没勾、装着一份，改完既没列成「装着」也没列成「挂载时会移走」，
+ * 就是已经移进回收站了。改之前就勾着的不算：连着点几个时，那是前一次的事，已经说过
+ */
+export function movedCopies(
+  before: Pick<MountAgentRow, 'copies' | 'checked'>,
+  after: Pick<MountAgentRow, 'copies' | 'conflicts'>,
+): string[] {
+  const still = new Set([...(after.copies ?? []), ...after.conflicts.map((c) => c.skill)])
+  return [...new Set(before.copies)].filter((n) => !still.has(n) && !before.checked.includes(skillItemId(n)))
 }
 
 /** 同一个文件里写了好几处的合到一起：文件名只写一遍 */

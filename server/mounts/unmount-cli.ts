@@ -19,7 +19,7 @@ import { jsonAt } from './edit/json.ts'
 import { linkState, linkTarget, removeLink } from './edit/link.ts'
 import { readRaw, realPlace } from './edit/read.ts'
 import { docStrays, entryStrays, fillMarket, marketDir, marketStrays, type EntryStore } from './edit/strays.ts'
-import { checkText, mentions, undoEcho, undoText, type LinkWrite, type TextWrite } from './edit/writes.ts'
+import { checkText, mentions, placeOf, undoEcho, undoText, type LinkWrite, type TextWrite } from './edit/writes.ts'
 
 /** 一个能挂的 Agent：从 CLI 定义里取的几样，打包时写进来 */
 export interface UnmountTarget {
@@ -236,6 +236,7 @@ async function main() {
   const next: Record<string, unknown> = {}
   let kept = 0
   let done = 0
+  let others = 0
   for (const target of __TARGETS__) {
     const had = ledger?.[target.id]
     if (o.only && o.only !== target.id) {
@@ -264,12 +265,24 @@ async function main() {
       if (left.length && !i) next[target.id] = { ...had, writes: left, clients: {}, leaving: true }
     }
     if (!o.dry && !still) await dropAccess(o, target.id)
+    if (!ledger || o.force) continue
+    // 账本丢过又新建了、或者是另一个数据目录挂的：不在这份账上，不替用户决定，但要说出来
+    const known = new Set((had?.writes ?? []).map(placeOf))
+    others += (await straysOf(target)).filter((w) => !known.has(placeOf(w))).length
   }
   // 面板在哪个端口：面板是被强行关掉的时候会留着
   if (!o.dry && !kept && !o.only) await rm(path.join(o.data, 'mount', MOUNT_FILES.entry), { force: true })
   // 账跟着改，面板还在的话打开看到的就是卸下以后的样子
   if (ledger && !o.dry && existsSync(file))
     await put(file, `${JSON.stringify({ version: 2, agents: next }, null, 2)}\n`, 0o600)
+  if (others) {
+    say(
+      `另外有 ${others} 处带着面板的标记、但不在这份账本里（账本丢过，或者是另一个数据目录挂的）：加 --force 一起撤。`,
+      `${others} more place(s) carry the marks of the panel but are not in this record (the record was lost, or another data folder wrote them). Use --force to remove them too.`,
+    )
+    process.exitCode = 2
+  }
+  if (!done && !kept && others) return
   if (!done && !kept) say('没有面板写的内容，什么都不用做。', 'Nothing written by the panel was found.')
   else if (o.dry) say(`会撤掉 ${done} 处。`, `Would remove ${done} place(s).`)
   else

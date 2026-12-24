@@ -1,5 +1,6 @@
 /** 全局说明里的那一段指引（shared/mounts/block.ts）：有 globalDoc 的 CLI 都有，不在 mount.pointers 里 */
 import type { CliDefinition } from '../../../shared/clis.ts'
+import { importedPath } from '../../../shared/mounts/block.ts'
 import type { MountWrite } from '../../../shared/mounts/ledger.ts'
 import { expandHome } from '../../cli/extras.ts'
 import { docStrays } from '../edit/strays.ts'
@@ -23,7 +24,9 @@ export async function docStraysOf(def: CliDefinition): Promise<MountWrite[]> {
 /** 那一段指向哪个文件：导入写法是 @路径，文字指路是反引号里的第一个路径。认不出返回空 */
 export function docTarget(def: CliDefinition, block: string): string | undefined {
   const m = def.globalDocImport ? /^@(.+)$/m.exec(block) : /^`([^`\n]+)`$/m.exec(block)
-  return m ? expandHome(m[1].trim()) : undefined
+  if (!m) return undefined
+  const written = m[1].trim()
+  return expandHome(def.globalDocImport ? importedPath(written) : written)
 }
 
 /** 顶替全局说明的那个文件，有内容才算（空文件 CLI 照旧读原来的）：那一段写得再对，这个 Agent 也读不到 */

@@ -60,6 +60,15 @@ test('接了两张：先撤哪一张都行，另一张还在', () => {
     assert.equal(undo(onlyB, rest), before)
     assert.equal(undo(undo(b.text, b.write)!, a.write), before)
   }
+  // 挂着的时候整份换过换行（编辑器、git 的 autocrlf）：账上的原文还是旧的换行，照样认得出、不多留一个空行
+  const a = appendTomlTable('model = "x"\n', T, BLOCK)
+  const b = appendTomlTable(a.text, 'mcp_servers.docs', `${MARK}\n[mcp_servers.docs]\nurl = "http://x"`)
+  const rest = { ...b.write }
+  const crlf = removeTomlTable(b.text.replaceAll('\n', '\r\n'), a.write, [rest])!
+  assert.equal(undo(crlf, rest), 'model = "x"\r\n')
+  // 只有一个 BOM 的文件：说明注释跟在它后面，也要一起拿掉
+  const bom = appendTomlTable('\ufeff', T, BLOCK)
+  assert.equal(undo(bom.text, bom.write), '\ufeff')
 })
 
 test('CLI 后来加的表插在后面、排版被重排过：只拿掉我们这一张', () => {

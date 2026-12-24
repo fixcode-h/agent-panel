@@ -62,6 +62,8 @@ export interface MountAgentRow {
   problems: MountProblem[]
   writes: MountWriteView[]
   conflicts: MountConflict[]
+  /** 没勾着、但以前单独装过而且没改过的技能名：挂着的时候勾上，那一份会移进回收站，界面要说一声 */
+  copies?: string[]
   /** status 是 legacy 时：现在有、换成新挂法会少掉的技能名（可以当场勾回来） */
   lost?: string[]
 }

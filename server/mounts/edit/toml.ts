@@ -304,9 +304,10 @@ function ranges(text: string, w: TomlWrite): { from: number; to: number }[] {
   const doc = read(text)
   const ours = doc.list.filter((s) => under(s.header, path))
   // 一个字没动、别处也没有后加的子表时直接按原文找，连注释一起
-  const at = text.startsWith(w.text) ? 0 : text.indexOf(`\n${w.text}`) + 1
-  const end = at + w.text.length
-  const found = at > 0 || text.startsWith(w.text)
+  const body = onFile(w.text, text)
+  const at = text.startsWith(body) ? 0 : text.indexOf(`\n${body}`) + 1
+  const end = at + body.length
+  const found = at > 0 || text.startsWith(body)
   if (found && ours.length && ours.every((s) => s.from >= at && s.to <= end)) return [{ from: at, to: end }]
   const out: { from: number; to: number }[] = []
   for (const s of ours) {
@@ -318,17 +319,26 @@ function ranges(text: string, w: TomlWrite): { from: number; to: number }[] {
   // 表头上面那一行说明是面板写的（见 markOf），跟着一起删
   const mark = markOf(w.text)
   for (const r of out) {
-    const above = text.lastIndexOf('\n', r.from - 2) + 1
+    const above = lineAbove(text, r.from)
     if (mark && r.from > 0 && text.slice(above, r.from).trimEnd() === mark) r.from = above
   }
   return out
+}
+
+/** 账上记的原文换成文件现在的换行：编辑器把整份换过 CRLF / LF 也算一个字没动 */
+const onFile = (block: string, text: string) => block.replace(/\r?\n/g, newlineOf(text))
+
+/** 上一行从哪开始；文件开头的 BOM 不算在那一行里 */
+const lineAbove = (text: string, from: number) => {
+  const at = text.lastIndexOf('\n', from - 2) + 1
+  return at === 0 && text.startsWith('\ufeff') ? 1 : at
 }
 
 /** 文件里带着这一行注释的表（账本丢了时认出哪些是面板写的），名字按原文的写法 */
 export function markedTables(text: string, mark: string): string[] {
   return read(text)
     .list.filter((s) => s.kind === 'table')
-    .filter((s) => text.slice(text.lastIndexOf('\n', s.from - 2) + 1, s.from).trimEnd() === mark)
+    .filter((s) => text.slice(lineAbove(text, s.from), s.from).trimEnd() === mark)
     .map((s) => /^\s*\[(.*?)\]\s*(?:#.*)?$/.exec(text.slice(s.from, s.to).trimEnd())?.[1].trim() ?? '')
     .filter(Boolean)
 }
@@ -380,7 +390,7 @@ export function removeTomlTable(text: string, w: TomlWrite, rest: readonly TomlW
   const last = spans.at(-1)!
   for (const r of spans.length === 1 ? rest : []) {
     const gap = newlineOf(text).repeat(r.pad)
-    if (!text.startsWith(gap + r.text, last.to)) continue
+    if (!text.startsWith(gap + onFile(r.text, text), last.to)) continue
     r.pad = w.pad
     return text.slice(0, last.from) + text.slice(last.to + gap.length)
   }

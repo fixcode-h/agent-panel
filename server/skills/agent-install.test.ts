@@ -110,8 +110,8 @@ test('装过以后停用、删掉的 Agent：照样列出来、能卸载；自�
   rmSync(path.join(claudeDir, 'grilling'), { recursive: true })
 })
 
-test('只能在面板用的技能不给装到 Agent', async () => {
-  const { setPluginSkillSources } = await import('../bundled-skills.ts')
+test('离不开工具的技能不给单独装；工具能一起挂出去的要认得出来', async () => {
+  const { listBundled, setPluginSkillSources } = await import('../bundled-skills.ts')
   const { setInstalledPlugins, setEnabledPlugins } = await import('../../shared/plugins/index.ts')
   const dir = path.join(home, 'plugins', 'demo')
   mkdirSync(path.join(dir, 'skills/tools/demo-only'), { recursive: true })
@@ -120,7 +120,12 @@ test('只能在面板用的技能不给装到 Agent', async () => {
     '---\nname: demo-only\ndescription: 演示\nmetadata:\n  agent-panel: panel-only\n---\n正文\n',
   )
   setPluginSkillSources([{ id: 'demo', dir, stamp: '1' }])
-  setInstalledPlugins([{ id: 'demo', name: 'Demo', activation: 'global', agents: [] }] as never)
+  const plugin = (skills: object) =>
+    setInstalledPlugins([
+      { id: 'demo', name: 'Demo', activation: 'global', agents: [], mount: { tools: [], skills } },
+    ] as never)
+  const mountable = async () => (await listBundled()).find((s) => s.name === 'demo-only')!.portability!.mountable
+  plugin({})
   setEnabledPlugins({ demo: { enabled: true } } as never)
   try {
     await assert.rejects(
@@ -128,6 +133,10 @@ test('只能在面板用的技能不给装到 Agent', async () => {
       /只能在面板里用|only works in the panel/,
     )
     assert.ok(!existsSync(path.join(claudeDir, 'demo-only')))
+    // 清单写明了要哪组工具：能连工具一起挂，页面不能再说「只能在面板用」
+    assert.equal(await mountable(), undefined)
+    plugin({ 'demo-only': { requires: ['draw'] } })
+    assert.equal(await mountable(), true)
   } finally {
     setPluginSkillSources([])
   }

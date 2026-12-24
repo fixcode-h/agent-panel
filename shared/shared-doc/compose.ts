@@ -13,7 +13,7 @@ export interface SharedSkill {
 /** 文件开头的说明：面板启动的对话已经带着这些内容，不用再读一遍 */
 export const SHARED_DOC_HEAD = `# Agent 面板的通用约定
 
-这份文件由 Agent 面板生成，给不经面板启动的 Agent 用，不要手改（在面板「设置 → 挂载到 Agent」里改）。
+这份文件由 Agent 面板生成，给不经面板启动的 Agent 用，不要手改（在面板「设置 → Agent → 挂载到 Agent」里改）。
 如果你的系统提示词里写着你在 Agent 面板里运行，跳过这份文件：面板已经把这些内容带给你了。`
 
 /** own 是用户自己写的全局说明（设置「说明与技能」，选了带给这个 Agent 的才有） */

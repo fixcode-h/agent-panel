@@ -41,7 +41,9 @@ export function MountDialog({
       ? t('从 {name} 卸下？', { name: row.name })
       : legacy
         ? t('{name} 换成新的挂法', { name: row.name })
-        : t('挂载到 {name}', { name: row.name })
+        : row.status === 'unmounted'
+          ? t('挂载到 {name}', { name: row.name })
+          : t('重新写进 {name}？', { name: row.name })
 
   const confirm = async () => {
     setBusy(true)

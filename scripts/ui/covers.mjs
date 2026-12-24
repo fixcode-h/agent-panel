@@ -299,13 +299,20 @@ export const UI_SHARD_COVERS = {
     'shared/mcp-proxy/',
     'shared/api-contract/mcp-proxy.ts',
   ],
-  // 设置「挂载到 Agent」（ADR 0108）：挂载、卸下、被改过先问、面板目录的 AGENTS.md
+  // 设置「挂载到 Agent」（ADR 0113）：挂载、换新、卸下、勾选、启动检查的提示；MCP 页的「外面也用」
   '05e-mounts': [
     'web/src/components/settings/mounts/',
+    'web/src/lib/mounts/',
+    'web/src/lib/live/mount-alerts.ts',
+    'web/src/components/library/mcp/McpOutside.tsx',
+    'web/src/components/ui/pick-matrix.tsx',
     'shared/mounts/',
     'shared/shared-doc/',
+    'shared/live/mount-problem.ts',
+    'shared/mcp-library/outside.ts',
     'shared/api-contract/mounts.ts',
     'shared/api-contract/shared-doc.ts',
+    'server/mounts/',
   ],
   // 同一页的「外面能做什么」三选一、开机自动启动（ADR 0114）
   '05g-outside-perms': [

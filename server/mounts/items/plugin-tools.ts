@@ -5,7 +5,7 @@
  */
 import { t } from '../../../shared/i18n.ts'
 import { knownCategory } from '../../../shared/mounts/categories.ts'
-import { toolItemId, type MountItem } from '../../../shared/mounts/items.ts'
+import { pluginOfItem, toolItemId, type MountItem } from '../../../shared/mounts/items.ts'
 import type { MountToolGroup } from '../../../shared/mounts/meta.ts'
 import { activePlugins, type PluginManifest } from '../../../shared/plugins/index.ts'
 import { levelOf, permsReady } from '../../external/perms.ts'
@@ -61,8 +61,8 @@ async function toEntry(m: PluginManifest, g: MountToolGroup): Promise<MountEntry
     ...(external
       ? {
           serverName: name ?? g.id,
-          server: async ({ cliName, client }) =>
-            externalServer(source, { name: t('{cli} · 本机', { cli: cliName }), client }),
+          server: async ({ cliName, client, peek }) =>
+            externalServer(source, { name: t('{cli} · 本机', { cli: cliName }), client, peek }),
           release: async (client) => releaseExternal(source, client),
         }
       : { viaPanel: true }),
@@ -74,6 +74,11 @@ export const pluginToolSource: MountSource = {
   entries: async () => {
     await permsReady()
     return Promise.all(activePlugins().flatMap((m) => (m.mount?.tools ?? []).map((g) => toEntry(m, g))))
+  },
+  releaseGone(itemId, client) {
+    const plugin = pluginOfItem(itemId)
+    if (plugin) releaseExternal(`plugin:${plugin}`, client)
+    return !!plugin
   },
 }
 

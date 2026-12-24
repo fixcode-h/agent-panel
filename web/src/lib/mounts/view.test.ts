@@ -10,6 +10,7 @@ import {
   canRewrite,
   factsFor,
   groupsOf,
+  movedCopies,
   permGroups,
   pickDiff,
   pickLocally,
@@ -107,6 +108,14 @@ test('问题只有「被别的文件顶替」时重写没用；胶囊写最要�
   assert.equal(canRewrite(p('overridden')), false)
   assert.equal(canRewrite(p('overridden', 'changed')), true)
   assert.equal(worstProblem(p('changed', 'unreadable').problems), 'unreadable')
+})
+
+test('勾上以前单独装过的技能：移走的才说；没挂着只是记下来、前一下已经说过的不说', () => {
+  const before = row({ copies: ['other', 'gpt-image'], checked: [SKILL.id] })
+  assert.deepEqual(movedCopies(before, row()), ['other'])
+  // 没挂着：变成「挂载时会移走」，那一份还在
+  const waiting = row({ conflicts: [{ skill: 'other', path: '/x/other', state: 'same' }] })
+  assert.deepEqual(movedCopies(before, waiting), [])
 })
 
 test('同一个文件的几处合到一起，顺序不变', () => {
