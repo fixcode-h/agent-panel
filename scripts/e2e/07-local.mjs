@@ -364,9 +364,7 @@ await runShard('本机请求与设置', async (api) => {
       cwd: 'F:\\Project\\demo',
       topic: 'cli:pi',
     })
-    assert.equal(s.cli, 'commandcode')
-    // 默认 CLI 只为这一步改，后面的步骤还按原来的默认 CLI 跑
-    await call('PUT', '/settings', base)
+    assert.equal(s.cli, '', '不写死哪个 CLI：跟着设置里的默认走')
     for (const part of [
       '出了什么问题：Pi：卸载没有成功',
       '还能找到 pi.cmd',
@@ -389,6 +387,7 @@ await runShard('本机请求与设置', async (api) => {
     })
     task = await waitDone(task.id)
     assert.equal(task.status, 'done')
+    assert.equal(task.sessionCli, 'commandcode', '按设置里的默认 CLI 跑')
     assert.ok(
       (await call('GET', '/tasks')).some((x) => x.id === task.id),
       '排查的对话留在聊天列表里',
