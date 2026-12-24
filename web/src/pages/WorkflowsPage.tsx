@@ -28,7 +28,17 @@ import { BuiltinDialog } from '@/components/workflows/BuiltinDialog'
 const DEFAULT_GROUP = '#default'
 
 export function WorkflowsPage() {
-  const { loading, workflows, agents, clis, categories: allCategories, tags, setWorkflows, setAgents } = useData()
+  const {
+    loading,
+    workflows,
+    agents,
+    clis,
+    settings,
+    categories: allCategories,
+    tags,
+    setWorkflows,
+    setAgents,
+  } = useData()
   const categories = allCategories.filter((c) => c.scope === 'workflow')
   const [tag, setTag] = useState('')
   const { route, go } = useNav()
@@ -146,7 +156,7 @@ export function WorkflowsPage() {
       // 只有一个点时看不出是什么意思（像是「连上了没有」），带上文字
       trailing={
         <span className="shrink-0">
-          {isReady(workflowChecks(w, agents, clis, workflows)) ? (
+          {isReady(workflowChecks(w, agents, { clis, settings }, workflows)) ? (
             <StatusDot tone="success" label={t('就绪')} />
           ) : (
             <StatusDot tone="warning" label={t('未就绪')} />

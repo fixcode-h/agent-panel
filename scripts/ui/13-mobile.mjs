@@ -15,13 +15,13 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   const p = await page(PHONE)
   await p.goto(base)
   await p.locator('#task-prompt').waitFor({ timeout: 15000 })
-  // 首页：Agent、模型、强度合成的选择器不被挤成「Claude C…」「med…」（工具条一行，窄屏横向滑动）
+  // 首页：供应商、模型、强度合成的选择器不被挤成「Claude C…」「med…」（工具条一行，窄屏横向滑动）
   {
-    const picks = p.getByRole('button', { name: /^对话用的 Agent 和模型$/ })
+    const picks = p.getByRole('button', { name: /^对话用的模型$/ })
     await picks
       .first()
       .waitFor({ timeout: 10000 })
-      .catch(() => errors.push('手机首页：没有 Agent / 模型 / 强度选择器'))
+      .catch(() => errors.push('手机首页：没有模型选择器'))
     const cut = await picks.evaluateAll((els) =>
       els
         .map((el) => {

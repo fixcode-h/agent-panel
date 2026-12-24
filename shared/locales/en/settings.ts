@@ -145,11 +145,8 @@ export const EN_SETTINGS: Record<string, string> = {
   '此外始终跳过：{list}': 'Also always skipped: {list}',
 
   // 默认 CLI
-  '角色可以不指定 Agent，选「系统默认」时用这里的 Agent；模型可以只选高、中、低一档，执行时换成那个 Agent 对应档位的模型和思考强度。改这里就能让所有用默认设置的角色一起切换。':
-    'Roles can leave the agent unset: "System default" uses the agent chosen here. A model can be just a High, Medium or Low tier, which resolves to that agent\'s model and effort for the tier at run time. Changing this switches every role that uses the defaults.',
   已停用: 'Disabled',
   未安装: 'Not installed',
-  '{cli} 的模型': '{cli} models',
 
   // 单个 CLI
   系统默认: 'System default',
@@ -481,24 +478,17 @@ export const EN_SETTINGS: Record<string, string> = {
   '共 {n} 个': '{n} total',
   '还没有装 Skill': 'No skills installed yet',
   '自定义 API': 'Custom API',
-  '在这里配好 API，再到各个 Agent 的页面把「登录方式」切到 API，选用 API 和协议。一个 API 可以同时勾选几种协议，每种填自己的接口地址，密钥共用。改完 API 点「一键更新」（或在 Agent 页面点「更新」）才会写进 Agent 的配置文件；模型下拉优先从 Agent 读取。Agent 只能选它支持的协议：Anthropic 给 Claude Code，OpenAI Responses 给 Codex，Command Code 和 Pi 三种都能用。':
-    'Set up APIs here, then switch an agent\'s "Sign-in method" to API on its page and pick the API and protocol. One API can enable several protocols, each with its own endpoint, sharing one key. After editing an API, click "Update all" (or "Update" on the agent\'s page) to write it into the agents\' config files; model lists still come from the agent first. An agent can only pick protocols it supports: Anthropic for Claude Code, OpenAI Responses for Codex; Command Code and Pi take all three.',
   '提供方 ID': 'Provider ID',
   '留空时用 API 名称生成': 'Leave empty to derive it from the API name',
   '写进 Agent 配置的 provider 名；留空时使用 {provider}，需要 provider 前缀的 Agent 也用它拼模型 ID。':
     'Provider name written into the agent config; when empty, {provider} is used. Agents that need a provider prefix also use it for model IDs.',
-  '添加 API': 'Add API',
-  '从常用的开始：': 'Start from:',
   'API 名称': 'API name',
   '删除 {name}': 'Delete {name}',
   内置厂家: 'Built-in vendor',
-  '名称固定，点右上角的按钮改成自定义 API':
-    'The name is fixed; use the button at the top right to make it a custom API',
   '清空厂家绑定，改成自定义 API': 'Clear the vendor binding and make it a custom API',
   '清空厂家绑定，改成自定义 API（接口地址、密钥和模型都不动）':
     'Clear the vendor binding and make it a custom API (base URL, key and models stay as they are)',
   '已改成自定义 API，名称可以自己改了': 'Switched to a custom API; you can rename it now',
-  '删除这个 API': 'Delete this API',
   '留空时用 {vendor} 的默认地址：{url}': 'Leave empty to use the {vendor} default: {url}',
   账户余额: 'Account balance',
   这个厂家不支持查询账户余额: "This vendor doesn't support balance checks",
@@ -537,7 +527,6 @@ export const EN_SETTINGS: Record<string, string> = {
     'Write the current base URL, key and models into the agent configs that use this API',
   '已更新 {n} 个 Agent 的配置文件': 'Updated the config files of {n} agent(s)',
   '还没有 Agent 在用这个 API': 'No agent is using this API yet',
-  '可以用在：{clis}': 'Usable by: {clis}',
   登录方式: 'Sign-in method',
   '{cli} 登录方式': '{cli} sign-in method',
   账号: 'Account',
@@ -550,10 +539,7 @@ export const EN_SETTINGS: Record<string, string> = {
   默认地址: 'default address',
   '{n} 个模型': '{n} {n|model|models}',
   还没有模型: 'No models yet',
-  '还没有填模型，去 API 配置里添加': 'No models yet; add some in the API settings',
   '还没选 API，现在会按 Agent 自己的登录运行': "No API chosen; it runs with the agent's own sign-in for now",
-  '还没有适用的 API：到 API 配置里添加一个 {protocols} 协议的':
-    'No compatible API: add a {protocols} one in the API settings',
   已登录: 'Signed in',
   没有登录: 'Not signed in',
   '这个账号还没保存，保存后才能切换回来': "This account isn't saved yet; save it to be able to switch back",
@@ -582,7 +568,6 @@ export const EN_SETTINGS: Record<string, string> = {
   粘贴浏览器里显示的授权码: 'Paste the code shown in the browser',
   授权码: 'Authorization code',
   提交: 'Submit',
-  'API 配置': 'API settings',
   '{cli} 账号 {n}': '{cli} account {n}',
   '{cli} 不能在面板里登录': "{cli} can't sign in from the panel",
   '登录没有完成：没有找到登录凭据': 'Sign-in did not finish: no credentials were found',
@@ -779,7 +764,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '把报错交给 AI 分析并解决': 'Send the error to AI to analyze and fix',
   查看: 'View',
   // 识别 CLI 配置的 API
-  '已存到 API 配置：{name}': 'Saved to API settings: {name}',
   '正在识别本机 Agent 配置的 API…': 'Detecting APIs configured in local agents…',
   '在本机 Agent 的配置里识别到 {n} 个 API': 'Found {n} APIs in local agent configs',
   '本机 Agent 的配置里没有识别到 API': 'No APIs found in local agent configs',
@@ -790,12 +774,11 @@ export const EN_SETTINGS: Record<string, string> = {
   '来自 {cli}：{source}': 'From {cli}: {source}',
   选用: 'Use',
   已在列表中: 'Already saved',
-  '存到 API 配置': 'Save to API settings',
   // 三档模型的上下文和最大输出
   恢复自动: 'Reset to auto',
   '映射 {model}': 'mapped to {model}',
-  '这个模型在 API 配置里映射到了 {model}：上下文和最大输出按它的配置估算。':
-    "This model is mapped to {model} in the API settings; context and max output come from that model's config.",
+  '这个模型在「模型」页里映射到了 {model}：上下文和最大输出按它的配置估算。':
+    "This model is mapped to {model} on the Model page; context and max output come from that model's config.",
   最大输出: 'Max output',
   '{cli} 不接受这项设置，只用于面板估算上下文占用':
     "{cli} doesn't accept this setting; it's only used to estimate context usage in the panel",
@@ -1087,8 +1070,6 @@ export const EN_SETTINGS: Record<string, string> = {
   近一年: 'Last year',
   时间范围: 'Time range',
   子任务和节点: 'Subtasks & steps',
-  '子任务和流程节点另外数次数，它们的 token 算在派出它们的那一轮里。以前中途换过 CLI 的对话，各轮都按最后用的那个算。':
-    'Subtasks and workflow steps are counted separately; their tokens belong to the turn that started them. In older conversations that switched CLI midway, every turn counts toward the last CLI used.',
   没用角色: 'No role',
   项目已删除: 'Project deleted',
   不属于项目: 'No project',
@@ -1111,8 +1092,7 @@ export const EN_SETTINGS: Record<string, string> = {
   '{m}月{d}日这一周': 'Week of {m}/{d}',
   '按本机本地时间统计每轮执行的 token，一轮算在它开始的那一天（周从周一起算）。输入含缓存命中和缓存写入的部分。':
     'Counts tokens from every turn in local time, placed on the day the turn started (weeks start on Monday). Input includes cache hits and cache writes.',
-  // 用量统计：单区间工具条、时间选择器、计价
-  计价模型: 'Pricing model',
+  // 用量统计：单区间工具条、时间选择器（金额、全局上限在 ./spend.ts）
   '刷新用量（R）': 'Refresh usage (R)',
   切换区间: 'Switch range',
   回到今天: 'Back to today',
@@ -1122,27 +1102,16 @@ export const EN_SETTINGS: Record<string, string> = {
   重置到本月: 'Reset to this month',
   元: 'CNY',
   美元: 'USD',
-  未配置单价: 'No price configured',
   这段时间暂无用量: 'No usage in this range',
   '今天还没有用量，显示最近有数据的一天：{shown}': 'Nothing today, showing the latest day with usage: {shown}',
   '本周还没有用量，显示最近有数据的一周：{shown}': 'Nothing this week, showing the latest week with usage: {shown}',
   '本月还没有用量，显示最近有数据的一个月：{shown}': 'Nothing this month, showing the latest month with usage: {shown}',
-  '按 {model} 官方 API 单价折算（元 / 百万 token，{date}）：输入 {input}、输出 {output}、缓存命中 {hit}、缓存写入 {write}。官方分高峰、空闲两档，空闲价是高峰价的一半；北京时间周一至周五 9:00-12:00、14:00-18:00 为高峰，其余时段（含周末、法定节假日）为空闲。每一轮按它开始的时间归档。缓存写入官方没有单列，按未命中输入价计。':
-    'Estimated from the official {model} API prices (per million tokens, {date}): input {input}, output {output}, cache hit {hit}, cache write {write}. The vendor has peak and off-peak tiers, with off-peak at half the peak price: peak is 9:00-12:00 and 14:00-18:00 Beijing time on weekdays, everything else (weekends and public holidays included) is off-peak. Each turn is attributed by the time it started. Cache writes are not priced separately by the vendor, so they are billed at the cache-miss input price.',
-  '这个计价模型没有配置单价，费用按 0 处理。': 'This pricing model has no price configured, so cost is treated as 0.',
-  'Agent 上报的费用（{cost}）只作对照，不参与合计。':
-    'The cost reported by the agent ({cost}) is for comparison only and is not included in the total.',
-  '按 {model} 单价估算': 'Estimated with {model} prices',
   '高峰 {tokens} · {cost}': 'Peak {tokens} · {cost}',
   '空闲 {tokens} · {cost}': 'Off-peak {tokens} · {cost}',
   '高峰时段：北京时间周一至周五 9:00-12:00、14:00-18:00':
     'Peak hours: 9:00-12:00 and 14:00-18:00 Beijing time, Monday to Friday',
   '空闲时段：其余时间，含周末和法定节假日': 'Off-peak hours: everything else, weekends and public holidays included',
-  '{total}（高峰 {peak} · 空闲 {offPeak}）': '{total} (peak {peak} · off-peak {offPeak})',
-  '{unit} / 百万 token · {model} 按峰谷分档计价':
-    '{unit} per million tokens · {model} billed by peak and off-peak tiers',
   '用量明细（{range}）': 'Usage details ({range})',
-  '{unit} / 百万 token · {model} 高峰时段单价': '{unit} per million tokens · {model} peak price',
   '第 {n} 周 · {from} - {to}': 'Week {n} · {from} - {to}',
   '{y}年{m}月{d}日': '{y}-{m}-{d}',
   '{y}年{m}月{d}日，有数据': '{y}-{m}-{d}, has usage',
@@ -1545,10 +1514,6 @@ export const EN_SETTINGS: Record<string, string> = {
   整页: 'Page',
   小节: 'Section',
   // 设置页改版（2026-10-31）：精简后的名字、一行说明和问号里的详细说明
-  '浏览器登录的账号，可存几个随时切换': 'Signed-in browser account; save several and switch anytime',
-  '用「API 配置」里的接口地址和密钥': 'Uses the URL and key from API settings',
-  '密钥在面板启动 Agent 时用环境变量带过去，不写进 Agent 的配置文件；模型下拉优先从 Agent 读取。':
-    "The key is passed in an environment variable when the panel starts the agent, not written to the agent's config files; model lists are read from the agent first.",
   '高、中、低档对应的模型和思考强度': 'Model and reasoning effort for the high, medium and low tiers',
   '角色没指定模型时用，可以选一档': 'Used when a role sets no model; can be a tier',
   角色和档位都没指定时用: 'Used when neither role nor tier sets one',
@@ -1703,10 +1668,6 @@ export const EN_SETTINGS: Record<string, string> = {
     "You can also start picking with the shortcut: left and right clicks keep working, and the mouse button set in settings (middle by default) picks an element in the panel; its source location, component, text and styles go into the input as a reference, so you can ask AI to change the panel's own code. Esc exits.",
   抓取方式: 'Picking',
   '在「快捷键」里修改': 'Change it in Shortcuts',
-  '没指定 Agent 和模型的角色都用这里的设置。': 'Roles that set no agent or model use these settings.',
-  '角色没指定 Agent 时用': 'Used when a role sets no agent',
-  '跟随 {cli} 的设置': "Follows {cli}'s settings",
-  角色没指定模型时用: 'Used when a role sets no model',
   'AI 补全模型信息': 'Fill in model info with AI',
   目录里没有的模型联网查: 'Looks up models missing from the catalog online',
   '默认用这个 Agent 的默认模型': "Uses this agent's default model",
@@ -1748,8 +1709,6 @@ export const EN_SETTINGS: Record<string, string> = {
   协议和接口地址: 'Protocols and endpoints',
   没有勾选这种协议: 'Protocol not enabled',
   '{protocol} 的接口地址': '{protocol} endpoint',
-  '密钥共用一个。读模型列表、测试连接用勾选的第一种协议；各个 Agent 在自己的设置里选用哪种。':
-    'One key is shared by all protocols. Fetching models and testing the connection use the first checked protocol; each Agent picks which protocol to use in its own settings.',
   '已把 API 更新到 {cli} 的配置': "Updated the API in {cli}'s config",
   '{cli} 用的协议': 'Protocol used by {cli}',
   '这个 API 只有这一种协议是 {cli} 能用的': 'This is the only protocol of this API that {cli} supports',
@@ -1757,7 +1716,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '每个模型至少要留一种协议，不用的模型直接移除': "Each model needs at least one protocol; remove models you don't use",
   可用的协议: 'Available for',
   '{model} 在 {protocol} 下可用': '{model} available over {protocol}',
-  '这个 API 没有勾选 {protocol} 协议': "This API doesn't have {protocol} enabled",
   重启后自动继续: 'Resume after restart',
   面板重启后接着跑被打断的对话: 'Continue interrupted conversations when the panel restarts',
   '打开后，面板重启时还在执行的对话会在启动后自动继续（和首页「全部继续」一样，连带拉起它们的子对话和子任务）。默认关：继续会花钱、会接着改项目，关着时由你在首页点「全部继续」或逐个继续。':
@@ -1767,9 +1725,6 @@ export const EN_SETTINGS: Record<string, string> = {
   '全部模型 · {vendor}': 'All models · {vendor}',
   '已清掉 {model} 的单价': 'Cleared the price for {model}',
   '已保存 {model} 的单价': 'Saved the price for {model}',
-  '单价（美元 / 百万 token）': 'Price (USD per million tokens)',
-  '费用按它折算，填了费用上限才对这个模型起作用；Claude 模型用 Claude Code 报的费用，不用填':
-    'Used to work out the cost, and the cost limit only applies to this model once it is set. Claude models use the cost Claude Code reports, so leave them empty',
   清掉单价: 'Clear price',
   保存单价: 'Save price',
   关于我: 'About me',

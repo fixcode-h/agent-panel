@@ -93,7 +93,8 @@ export const GlobalDocOptimize = z.object({
   /** 编辑器里当前的内容（可能还没保存） */
   content: z.string().max(DOC_MAX),
   request: z.string().trim().max(4000).default(''),
-  cli: z.string().min(1),
+  /** 点名用哪个 CLI；空着按 model 算 */
+  cli: z.string().default(''),
   model: z.string().trim().default(''),
   effort: z.string().trim().default(''),
 })

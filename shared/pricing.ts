@@ -1,4 +1,5 @@
 import { uiLocale } from './i18n.ts'
+import type { Currency } from './spend/line.ts'
 import { DEEPSEEK_PEAK_WINDOW, type PeakWindow, type TokenTotals } from './usage.ts'
 
 /**
@@ -30,7 +31,7 @@ export type TokenPrices = {
   output: number
 }
 
-export type Currency = 'CNY' | 'USD'
+export type { Currency }
 
 export type PricingModel = {
   /** 写进设置里的标识，改价时不要改它（会丢用户的选择） */
@@ -93,7 +94,7 @@ export type SplitUsage = {
   offPeak: TokenTotals
 }
 
-/** 一套单价算一遍：输入已经含缓存部分，先把命中、写入的拆出来，剩下的按未命中价算（shared/models/price.ts 也用） */
+/** 一套单价算一遍：输入已经含缓存部分，先把命中、写入的拆出来，剩下的按未命中价算（shared/spend/price.ts 也用） */
 export function costAt(tokens: TokenTotals, p: TokenPrices): number {
   const input = Math.max(0, tokens.inputTokens)
   const cacheHit = Math.min(Math.max(0, tokens.cacheReadTokens), input)

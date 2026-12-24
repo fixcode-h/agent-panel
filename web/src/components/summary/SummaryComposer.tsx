@@ -89,8 +89,8 @@ export function SummaryComposer({
   /** 来源是「报告」时这段时间能用的报告 */
   sourceReports: SummaryRecord[]
   onOpenReport: (id: string) => void
-  /** 生成用的角色：名字、CLI、模型；没装能用的 CLI 时为空 */
-  role: { name: string; cli: string; cliName: string; model: string; onOpen?: () => void } | null
+  /** 生成用的角色：名字、CLI、模型；direct 是直接调供应商接口时的「谁家的哪个模型」，不经过 CLI。没有能用的时为空 */
+  role: { name: string; cli: string; cliName: string; model: string; direct: string; onOpen?: () => void } | null
   job: SummaryJob | null
   error: string
   /** 待确认的条目：提炼结果，或用户合并、拆开、改过的那份 */
@@ -240,11 +240,19 @@ export function SummaryComposer({
                   ) : (
                     <span className="font-medium text-fg">{role.name}</span>
                   )}
-                  <CliTag id={role.cli} name={role.cliName} />
-                  {!!role.model && <span className="font-mono">{role.model}</span>}
+                  {role.direct ? (
+                    <span className="font-mono">{role.direct}</span>
+                  ) : (
+                    <>
+                      <CliTag id={role.cli} name={role.cliName} />
+                      {!!role.model && <span className="font-mono">{role.model}</span>}
+                    </>
+                  )}
                 </span>
               ) : (
-                <span className="text-xs text-warning">{t('没有可用的 Agent，请先在设置里安装并启用')}</span>
+                <span className="text-xs text-warning">
+                  {t('没有可用的模型：在「设置 → 模型」加一家供应商，或安装并启用一个 Agent')}
+                </span>
               )}
               <div className="ml-auto">
                 {running ? (

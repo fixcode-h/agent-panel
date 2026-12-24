@@ -82,15 +82,21 @@
 
 回归：`server/runtime/faults.test.ts`（分类、合并）、`server/runtime/crash-guard.test.ts`（顺序、限时）、`scripts/e2e/19-crash-guard.mjs`（真服务端里有对话在跑时造这几种错误）、`scripts/tray/test/ExitPolicyTest.cs`（CI 的 tray job 编译并运行，再真的杀一次服务看托盘拉不拉得起来）。
 
-## 额度用完、被限流后自动接上（2026-11-11，Agent 模式扩展 1）
+## 额度用完、被限流、供应商连不上后自动接上（2026-11-11，Agent 模式扩展 1；2026-12-24 加上换供应商）
 
-设置 →「常规」→「额度用完或限流」两项，都默认关，结构在 `settings.quotaResume`（`shared/quota-resume.ts`）：
+设置 →「模型」→「额度用完或连不上」两项，都默认关，结构在 `settings.quotaResume`（`shared/quota-resume.ts`）：
 
-- **换备用模型**：按用户排的顺序换成第一个还没用过的 CLI / 模型马上接着做，可以跨 CLI（runner 发现会话所在的 CLI 变了，按「换了 CLI」把之前的对话带过去）。改的是对话自己选的 `cli`、`model`（跨 CLI 时清掉思考强度），用不用角色都一样、角色本身不动（2026-12-11 起用角色的对话也能换 CLI）。停用的 CLI 跳过。
-- **到点自动继续**：备用的都用过了（或没开）再看恢复时间：先认报错原文（`|<秒>`、`try again in …`、`resets 3pm`），再看 CLI 推来的额度窗口（`server/cli/extras.ts` 的 `getLimits`，用满的取最晚的）。被限流读不到时间时 5 分钟后再试；额度用完读不到时间（多半要充值）不等，超过 8 天的也不等。
+- **换备用**：额度用完、被限流、断网、网关断开、5xx、一直没响应，而且 CLI 和面板自己的重试都用完、这一轮已经失败收尾，才按用户排的顺序换成第一个没失败过、现在能用的（供应商和模型还在、CLI 启用而且装了、没到全局花费上限），跳过的在同一行写明原因。连不上时跳过同一家的别的模型；额度、限流只跳过那个模型。密钥无效、模型名不对、上下文超长、到全局花费上限不换。
+- **到点自动继续**：备用的都用过了（或没开）再看恢复时间：先认报错原文（`|<秒>`、`try again in …`、`resets 3pm`），再看 CLI 推来的额度窗口（`server/cli/extras.ts` 的 `getLimits`，用满的取最晚的）。被限流读不到时间时 5 分钟后再试；额度用完读不到时间（多半要充值）不等，超过 8 天的也不等；连不上的不等。
 
-判定只看失败那一行红色告警的分类（`quota` / `rate_limit`），不看模型回复。执行在 `server/tasks/quota-resume.ts`：`run.ts` 收尾时对话状态是 `failed` 就调 `quotaAfterFail`；接着做走「继续执行」同一个接口（`POST /tasks/:id/resume`），连带拉起子对话、父计划恢复等它都不另写。每一步（换成了什么、等到几点、为什么没接、没能拉起的原因）都在对话里写一行。
+**换备用只记一条改道**（`task.quotaResume.swaps`），不改对话自己选的模型、角色和全局三档：每次启动由 `convRun`（对话）、`agentRunWith`（工作流的节点、子任务）按先后走一遍改道（`shared/providers/redirect.ts`），清掉就原样换回去。用户自己换模型、换角色，或者点输入框上方那一行（`SwapNote`）的「换回去」（PATCH `clearSwaps`）时清掉，面板不自动换回。改道不跟着要求清：换了以后的每一轮都按它走。
 
-记录在对话的 `quotaResume`（`input` 是用户最近一条消息的 id，换了就从头算；同一条输入之后最多自动接 6 次）。等的时刻存在 `quotaResume.until`，新的一轮开始时清掉（用户自己重试、发消息，点「解决」或「重新打开」都会让这次等待作废），面板重启后 `armQuota` 重新排上计时器。状态窗口最上面那句在等时写「等额度恢复 · 几点自动继续」，按钮是「现在继续」。
+判定只看失败那一行红色告警的分类（`switchFailure`），不看模型回复；是哪家出的问题从 `lastRunAt`（`server/exec/run-key.ts`）取，不按对话现在的选择重算。执行在 `server/tasks/quota-resume.ts`，换哪个、那一行怎么写在 `quota-switch.ts`：
 
-回归：`shared/quota-resume.test.ts`（判定）、`scripts/e2e/03-chat.mjs`「额度用完：按备用顺序换模型」、`scripts/ui/05-settings.mjs`「设置-额度用完或限流」。
+- 对话：接着做走「继续执行」同一个接口（`POST /tasks/:id/resume`），连带拉起子对话、父计划恢复等它都不另写。
+- 工作流运行：看停在失败上的节点自己的报错，从失败的节点接着跑。`run-settle.ts` 先问 `quotaAfterFail` 有没有接手，没接手才给父对话写失败信；排上了到点继续、最后没接上的，由 `fire` 补这封信。
+- 派出去的子任务：引擎在它失败时调 `helperFailed`，只记改道、写一行，不替它重跑；结果照旧交回，后面附一句「已临时换成哪家，重派会用它」。
+
+记录在对话的 `quotaResume`（`input` 是用户最近一条消息的 id，换了就从头算；同一条输入之后最多自动接 6 次，子任务只记改道的不算）。等的时刻存在 `quotaResume.until`，新的一轮开始时清掉（用户自己重试、发消息，点「解决」或「重新打开」都会让这次等待作废），面板重启后 `armQuota` 重新排上计时器。状态窗口最上面那句在等时写「等额度恢复 · 几点自动继续」，按钮是「现在继续」。
+
+回归：`shared/quota-resume.test.ts`（判定）、`shared/providers/route.test.ts`（改道）、`server/tasks/quota-resume.test.ts`（执行）、`scripts/e2e/03-chat.mjs` 和 `02-workflow.mjs`（假 CLI 按接口地址里的 `down503` / `downnet` 报 503、断网）、`scripts/ui/05-settings.mjs`「设置-额度用完或连不上」。

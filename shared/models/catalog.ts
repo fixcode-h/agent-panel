@@ -12,6 +12,7 @@
 import { z } from 'zod'
 import { API_PROTOCOLS, type ApiConfig, type ApiProtocol } from '../accounts.ts'
 import type { ModelTier } from '../clis.ts'
+import { Currency } from '../spend/line.ts'
 import raw from './catalog.json'
 
 /** 目录里没有的模型按这个估算 */
@@ -49,8 +50,8 @@ export const ModelCatalogEntry = z.object({
   /** 信息来源（官方文档地址）；内置目录里没有，AI 补全的会写上 */
   source: z.string().trim().default(''),
   /**
-   * API 单价（美元 / 百万 token），用户在模型目录里填（设计报告 Agent P1-4）：Codex、Command Code 不报费用，
-   * 按它把 token 折成费用，项目「按费用的用量上限」才对它们起作用。不内置价格：官方价会变，写错了比空着更糟
+   * API 单价（每百万 token），用户在模型目录里填（设计报告 Agent P1-4）：填了就按它算，盖过 CLI 报的和面板带的官方价
+   * （顺序见 shared/spend/price.ts）。内置目录里不写价格：官方价会变，要带来源和日期的写在 shared/pricing.ts
    */
   price: z
     .object({
@@ -58,6 +59,8 @@ export const ModelCatalogEntry = z.object({
       output: z.number().min(0),
       cacheRead: z.number().min(0).default(0),
       cacheWrite: z.number().min(0).default(0),
+      /** 按哪种币填的；没有就是美元（以前只能填美元） */
+      currency: Currency.optional(),
     })
     .optional(),
 })

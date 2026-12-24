@@ -3,11 +3,11 @@ import {
   SlidersHorizontal,
   Cpu,
   Settings2,
+  SquareTerminal,
   Palette,
   type LucideIcon,
   Layers,
   HardDrive,
-  KeyRound,
   Rocket,
   Type,
   Network,
@@ -69,6 +69,9 @@ export function sectionShown(
   return !modules || plugins.some((r) => r.enabled && usesHostModule(r.manifest, modules))
 }
 
+/** 「Agent（CLI）」总览页的 id */
+export const CLI_HOME = 'clis'
+
 /** 改动交给设置页一起自动保存的页（SettingsContent 里拿到草稿和 setter 的那几页）；各个 CLI 的页也是 */
 const AUTOSAVED = new Set([
   'general',
@@ -78,7 +81,7 @@ const AUTOSAVED = new Set([
   'components',
   'motion',
   'models',
-  'apis',
+  'clis',
   'grants',
   'network',
   'usage',
@@ -106,12 +109,37 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
   { id: 'motion', label: t('动效'), icon: Zap, group: t('外观'), aliases: ['动画', '减少动态效果', '过渡'] },
   // 本机记住的界面状态（lib/prefs 登记的族）：按项重置
   { id: 'ui-state', label: t('界面状态'), icon: RotateCcw, group: t('外观'), aliases: ['记住的界面状态', '重置布局'] },
-  { id: 'models', label: t('默认 Agent'), icon: Cpu, group: t('Agent 与 AI') },
-  // 部署和 API 也是 CLI 的事（写全局说明、放技能；各 CLI 用哪个 API），放在 CLI 二级列表里默认 CLI 下面
-  { id: 'deploy', label: t('说明与技能'), icon: Rocket, aliases: ['部署', '全局说明'] },
+  // 供应商 + 三档模型 + 备用顺序 + 模型目录，平时只用这一页（设计稿 4 期「API 优先」）
+  {
+    id: 'models',
+    label: t('模型'),
+    icon: Cpu,
+    group: t('Agent 与 AI'),
+    aliases: ['API 配置', '供应商', '密钥', 'API key', '三档', '默认模型', '额度', '备用'],
+  },
+  {
+    id: 'deploy',
+    label: t('说明与技能'),
+    icon: Rocket,
+    group: t('Agent 与 AI'),
+    aliases: ['部署', '全局说明'],
+  },
   // 让面板外直接运行的 Agent 也读面板的通用约定和技能索引（ADR 0108）
-  { id: 'mounts', label: t('挂载到 Agent'), icon: Link2, aliases: ['挂载', '桌面版 Codex', '共用技能'] },
-  { id: 'apis', label: t('API 配置'), icon: KeyRound },
+  {
+    id: 'mounts',
+    label: t('挂载到 Agent'),
+    icon: Link2,
+    group: t('Agent 与 AI'),
+    aliases: ['挂载', '桌面版 Codex', '共用技能'],
+  },
+  // 本机的各个 Agent：左栏一项，二级列表里是总览和各个 CLI 自己的设置
+  {
+    id: CLI_HOME,
+    label: t('Agent（CLI）'),
+    icon: SquareTerminal,
+    group: t('Agent 与 AI'),
+    aliases: ['默认 Agent', 'CLI', '登录'],
+  },
   ...clis.map((c) => ({ id: `cli:${c.id}`, label: c.name, cli: c })),
   { id: 'hooks', label: t('钩子'), icon: Webhook, group: t('Agent 与 AI'), aliases: ['计划 Webhook'] },
   // 所有授权卡按类型给不给「本对话不再询问」（shared/grants/kinds.ts）
@@ -167,11 +195,13 @@ export const KNOWLEDGE_SECTIONS: Record<string, string> = {
 }
 /** 设置搜索命中「知识」里的设置项时要打开的节：能搜到的设置项（开关、数值）都在经验页签里，全局教训的条目不进索引 */
 export const ROW_SECTION: Record<string, string> = { knowledge: 'experience' }
-/** 合进别的页的旧节 id（2026-12-10）：openSettings('tags') 这类旧入口打开合并后的那一页 */
-export const MERGED_SECTIONS: Record<string, string> = { tags: 'categories' }
+/**
+ * 合进别的页的旧节 id（2026-12-10）：openSettings('tags') 这类旧入口打开合并后的那一页。
+ * 「API 配置」合进了「模型」（设计稿 4 期）
+ */
+export const MERGED_SECTIONS: Record<string, string> = { tags: 'categories', apis: 'models' }
 /** 节 id 落到左栏哪一项 */
 export const sectionOf = (id: string) => KNOWLEDGE_SECTIONS[id] ?? MERGED_SECTIONS[id] ?? id
 
-/** CLI 相关的几页（默认 Agent、部署、API 和各个 CLI）：左栏合成一项「Agent」，右边多一列二级列表 */
-export const cliPage = (s: Section) =>
-  s.id === 'models' || s.id === 'deploy' || s.id === 'mounts' || s.id === 'apis' || !!s.cli
+/** 「Agent（CLI）」一项下面的几页（总览和各个 CLI）：左栏合成一项，右边多一列二级列表 */
+export const cliPage = (s: Pick<Section, 'id' | 'cli'>) => s.id === CLI_HOME || !!s.cli

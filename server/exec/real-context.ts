@@ -49,6 +49,7 @@ export interface RealContext {
   resolveWorkflow?: EngineHost['resolveWorkflow']
   listConversations?: EngineHost['listConversations']
   childNews?: EngineHost['childNews']
+  helperFailed?: EngineHost['helperFailed']
   createConversation?: EngineHost['createConversation']
   sendToConversation?: EngineHost['sendToConversation']
   /** 父子对话之间的通讯和文件认领（见 EngineHost） */

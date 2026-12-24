@@ -36,6 +36,7 @@ import { useChatRail } from './ChatRail'
 import { FileOpenCtx } from './FileDialog'
 import { HandleNeedsCtx, SummaryCardsCtx } from './Markdown'
 import { AiLookCtx } from '@/lib/ai-look'
+import { pickOf } from '@/lib/models/chat-run'
 import { ChildListCtx, ChildMailProvider, PaneNavCtx, PaneToolbarCtx } from './child-open'
 import { asksQuestion } from './RequestCard'
 import { DropOverlay } from '@/components/chat/Attachments'
@@ -321,13 +322,8 @@ export function TaskView({ taskId, project, embed, pane, onClose, jumpSummary, t
   const canSteer = working && (task.mode === 'workflow' || steerable(chatCli))
   // 不用角色的对话按 CLI 显示：署名是 CLI、模型和思考强度，输入框里随时能换
   const byCli = task.mode !== 'workflow' && !task.agentId
-  // 输入框里的 Agent / 模型 / 强度（和服务端 withTaskModel 同一个规则）：对话选过的 CLI，没选过时
-  // 不用角色、或角色跟随默认 CLI 的用会话所在的 CLI；角色指定了 CLI 的留空 = 跟随角色
-  const chatRun = {
-    cli: task.cli || (task.agentId && chatAgent?.cli ? '' : task.sessionCli || ''),
-    model: task.model,
-    effort: task.effort,
-  }
+  // 输入框里的模型 / 强度：对话自己选的，加上会话开在哪、有没有临时改道，实际用谁跑由 useChatRun 算（和服务端同一个算法）
+  const chatRun = pickOf(task)
   const chatLabel = (byCli ? getCli(chatCli)?.name : chatAgent?.name) || t('无角色')
   const mainAgent = agents.find((a) => a.id === workflow?.mainAgentId)
   const isFlow = task.mode === 'workflow' && view === 'flow'

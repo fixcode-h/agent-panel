@@ -28,7 +28,8 @@ import { ImportConflictDialog } from '@/components/share/ImportConflictDialog'
 import { BuiltinAgentsDialog } from '@/components/agents/BuiltinAgentsDialog'
 import { useAgentView } from '@/lib/agent-view'
 import { layerOf, ROLE_LAYERS, RoleLayerTabs, type RoleLayer } from '@/components/agents/RoleLayerTabs'
-import { defaultCli } from '@shared/settings'
+import { plainCli } from '@/lib/models/chat-run'
+import { tiersOn } from '@shared/providers/tiers'
 import { cliToEnable } from '@/components/layout/NoCliBanner'
 import { t } from '@shared/i18n'
 
@@ -71,7 +72,7 @@ export function AgentsPage() {
     toast.success(t('已导入角色「{name}」', { name: r.name }))
   })
 
-  const defId = settings ? defaultCli(settings) : clis.find((c) => c.isDefault)?.id
+  const defId = settings ? plainCli(settings) : clis.find((c) => c.isDefault)?.id
   const defStatus = clis.find((c) => c.id === defId && c.enabled)
 
   // 「子任务」是子任务机制默认用的角色，不作为可选角色展示：列表、分组、计数、标签筛选都不算它
@@ -253,7 +254,7 @@ export function AgentsPage() {
       compact
       selected={a.id === selected?.id}
       onClick={() => go({ page: 'agents', id: a.id })}
-      leading={<AgentAvatar icon={a.icon} cli={a.cli} size="sm" dim={!a.enabled} />}
+      leading={<AgentAvatar icon={a.icon} cli={a.cli} model={a.model} size="sm" dim={!a.enabled} />}
       title={a.name}
       monoSubtitle={false}
       // 第二行写它干什么（简介）：运行配置的「Claude（默认）· 高档 · claude-op…」在窄栏里总被截断，看不出区别；
@@ -337,7 +338,8 @@ export function AgentsPage() {
         footer={
           <div className="flex flex-col gap-2">
             <div className="flex items-center text-xs text-subtle">
-              {t('默认 Agent')}
+              {/* 设了三档以后设置里的「默认 Agent」用不到，这里显示的是没指定模型时实际由谁跑 */}
+              {settings && tiersOn(settings.tiers) ? t('现在由谁跑') : t('默认 Agent')}
               <button
                 onClick={recheck}
                 disabled={checking}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { GripVertical, SquareTerminal } from 'lucide-react'
+import { GripVertical } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { cliColor } from '@/lib/cli-style'
 import { useAppUpdate } from '@/lib/app-update'
@@ -10,13 +10,13 @@ import * as pp from '@/plugins/PluginParamsNav'
 import { mcpPage, mcpSub } from '@/components/settings/mcp/McpNav'
 import { SUB_ROW, SUB_WIDE, SubNav, SubNavGroup } from '@/components/settings/SubNav'
 import { SettingsSearchBox } from '@/components/settings/SettingsSearch'
-import { cliPage, type Section } from '@/components/settings/settings-sections'
+import { CLI_HOME, cliPage, type Section } from '@/components/settings/settings-sections'
 import type { SettingsSearch } from '@/components/settings/use-settings-search'
 import type { CliDrafts } from '@/components/settings/use-cli-drafts'
 
 /**
  * 设置弹窗的左栏：标题、搜索框和分类（从 pages/SettingsPage.tsx 挪出）。
- * CLI 相关的几页在这里合成一项「Agent」，插件参数同理；展开后的二级列表见 AgentSubNav、PluginParamsNav。
+ * 各个 Agent 的页在这里合成一项「Agent（CLI）」，插件参数同理；展开后的二级列表见 AgentSubNav、PluginParamsNav。
  */
 export function SettingsMainNav({
   sections: SECTIONS,
@@ -51,13 +51,12 @@ export function SettingsMainNav({
         <SettingsSearchBox value={query} onChange={setQuery} onKeyDown={onSearchKey} inputRef={searchRef} />
       </div>
       <div className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto p-2 md:min-h-0 md:flex-col md:overflow-x-visible md:overflow-y-auto md:px-2.5 md:pt-0 md:pb-3">
-        {SECTIONS.filter((s) => (!cliPage(s) || s.id === 'models') && !pp.pluginParamsSub(s.id) && !mcpSub(s.id)).map(
+        {SECTIONS.filter((s) => (!cliPage(s) || s.id === CLI_HOME) && !pp.pluginParamsSub(s.id) && !mcpSub(s.id)).map(
           (s, i, list) => {
-            // CLI 相关的几页（默认 CLI 和各个 CLI）在左栏里合成一项「CLI」
             // 搜索时内容区是结果列表，左栏不再标当前页
             const on =
               !searching &&
-              (s.id === 'models'
+              (s.id === CLI_HOME
                 ? inCli
                 : s.id === pp.PLUGIN_PARAMS
                   ? inPlugin
@@ -90,15 +89,9 @@ export function SettingsMainNav({
                     searching && !navHits(s) && 'opacity-50',
                   )}
                   icon={
-                    s.id === 'models' ? (
-                      <SquareTerminal className={cn('h-4 w-4 shrink-0', on && 'text-accent-text')} strokeWidth={2.2} />
-                    ) : (
-                      s.icon && (
-                        <s.icon className={cn('h-4 w-4 shrink-0', on && 'text-accent-text')} strokeWidth={2.2} />
-                      )
-                    )
+                    s.icon && <s.icon className={cn('h-4 w-4 shrink-0', on && 'text-accent-text')} strokeWidth={2.2} />
                   }
-                  label={s.id === 'models' ? 'Agent' : s.label}
+                  label={s.label}
                   trailing={
                     <>
                       {/* 搜索时每页右边写命中几项，没命中的页淡下去 */}
@@ -120,7 +113,7 @@ export function SettingsMainNav({
   )
 }
 
-/** CLI 的二级列表：默认 CLI 和各个 CLI，CLI 可以拖动调整顺序（新建 Agent、下拉框里也按这个顺序） */
+/** 「Agent（CLI）」的二级列表：总览和各个 CLI，CLI 可以拖动调整顺序（新建 Agent、下拉框里也按这个顺序） */
 export function AgentSubNav({
   sections: SECTIONS,
   cur,
@@ -186,7 +179,7 @@ export function AgentSubNav({
                   s.icon && <s.icon className={cn('h-4 w-4 shrink-0', on && 'text-accent-text')} strokeWidth={2.2} />
                 )
               }
-              label={s.label}
+              label={s.id === CLI_HOME ? t('总览') : s.label}
               trailing={
                 <>
                   {/* 选中行的底色就是 sel，「默认」小签换成卡片底才分得开（同侧栏的 SidebarCount） */}

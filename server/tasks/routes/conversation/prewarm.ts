@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { defaultAgent, type Task } from '../../../../shared/schema.ts'
-import { withTaskModel } from '../../../../shared/tasks/run.ts'
-import { agentRun } from '../../../../shared/settings.ts'
+import { convRun } from '../../../../shared/providers/redirect.ts'
+import { runCliSettings } from '../../../../shared/settings.ts'
 import { getCli } from '../../../../shared/clis.ts'
 import { getSettings } from '../../../settings.ts'
 import { taskLog } from '../../log.ts'
@@ -10,11 +10,15 @@ import type { Live } from '../../types.ts'
 import { existsSync } from 'node:fs'
 import { log } from '../../../log.ts'
 import { t } from '../../../../shared/i18n.ts'
+import { detectClis } from '../../../detect.ts'
+import { cliState } from '../../../exec/call-run.ts'
 import { killTree } from '../../../exec/process.ts'
 import { killTaskClis } from '../../../exec/orphans.ts'
 import type { TasksScope } from '../../scope.ts'
 import { PREWARM_PROMPT } from '../../helpers.ts'
 import { currentTask } from '../../read.ts'
+import { apiNotReady } from '../../../exec/api-ready.ts'
+import { spendBlocked } from '../../../usage/cap.ts'
 
 /**
  * 执行位还占着、但这一轮已经结束（status 已标完 done、收尾还在落盘）时，预热不能直接把它原样返回：
@@ -65,8 +69,11 @@ export async function prewarmChat(s: TasksScope, task: Task, force = false): Pro
     const found = noAgent ? defaultAgent() : agents.find((a) => a.id === task.agentId)
     if (!found) return task
     if (!noAgent && !found.enabled) return task
-    const agent = withTaskModel(noAgent ? { ...found, id: '' } : found, task)
-    const run = agentRun(agent, settings)
+    const run = convRun(noAgent ? { ...found, id: '' } : found, task, settings)
+    // 选的供应商用不了、密钥解不开或没填、CLI 停用或没装、到了全局花费上限：发消息时会说清楚，用户只是点开看看，不能先多一条红字
+    if (run.problem || apiNotReady(run, settings)) return task
+    if (cliState(run, runCliSettings(settings, run), await detectClis())) return task
+    if (await spendBlocked(run.api)) return task
     const def = getCli(run.cli)
     // 能保活（keepAlive）的对话才值得先启动进程等着：不然预热了也用不上，每轮还是重启
     if (!def?.keepAlive) return task

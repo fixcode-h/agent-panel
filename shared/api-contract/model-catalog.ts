@@ -1,7 +1,7 @@
 /**
  * 模型目录的接口契约（写法见 ./define.ts）。
  *
- * - info：整份目录（内置的加上用户补充的）。setPrice：给一个模型填单价（美元 / 百万 token），null 清掉。
+ * - info：整份目录（内置的加上用户补充的）。setPrice：给一个模型填单价（每百万 token，币种一起填），null 清掉。
  * - lookup / lookupJob / stopLookup：AI 补全单个模型的上下文、最大输出这些，马上返回编号再查进度。
  *
  * - discover：用户点「联网检查」时起一次查询，马上返回编号；Agent 查完把目录里没有的模型列成候选，不自动写入。

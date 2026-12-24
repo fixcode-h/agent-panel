@@ -13,7 +13,7 @@ import { applyTaskPatch } from '../../shared/live/task-push.ts'
 import { runShard } from './harness.mjs'
 
 await runShard('工作流任务', async (api) => {
-  const { baseUrl: base, projectDir, call, sleep, waitDone, calls, step, setupBase } = api
+  const { baseUrl: base, projectDir, call, sleep, waitDone, waitFor, calls, step, setupBase } = api
   const { project, wf, A, B, C } = await setupBase()
   // ---- 工作流任务 ----
   let t = await call('POST', '/tasks', { projectId: project.id, mode: 'workflow', prompt: '做一个新功能' })
@@ -274,4 +274,97 @@ await runShard('工作流任务', async (api) => {
   assert.equal(t.status, 'done')
   assert.equal(calls().length, nAfter, '跑完的运行不再调用 CLI')
   step('运行结束后再发要求：不再跑节点')
+
+  // ---- 全局三档来自两家供应商：每个节点按自己的档位找到那一家，用能跑它的 CLI、它的地址和密钥（设计稿 4 期） ----
+  {
+    const cur = await call('GET', '/settings')
+    const wfWas = (await call('GET', '/workflows')).find((x) => x.id === wf.id)
+    const api = (id, protocol) => ({
+      id,
+      name: id,
+      apiKey: `sk-${id}`,
+      protocol,
+      baseUrl: `http://127.0.0.1:9/${id}`,
+      models: [`${id}-1`],
+    })
+    await call('PATCH', '/settings', {
+      apis: [api('strong', 'anthropic'), api('cheap', 'openai-chat')],
+      tiers: { high: { model: 'strong::strong-1' }, low: { model: 'cheap::cheap-1' } },
+    })
+    const tierOf = { n1: 'high', n2: 'low', n3: 'high', n4: 'low' }
+    await call('PUT', `/workflows/${wf.id}`, {
+      ...wfWas,
+      flows: wfWas.flows.map((f) => ({
+        ...f,
+        nodes: f.nodes.map((n) => (tierOf[n.id] ? { ...n, tier: tierOf[n.id] } : n)),
+      })),
+    })
+    const at = calls().length
+    const w = await waitDone(
+      (await call('POST', '/tasks', { projectId: project.id, mode: 'workflow', prompt: '三档来自两家' })).id,
+    )
+    assert.equal(w.status, 'done', JSON.stringify(w.messages.filter((m) => m.role === 'system').map((m) => m.text)))
+    assert.deepEqual(
+      ['n1', 'n2', 'n3', 'n4'].map((id) => {
+        const u = w.steps.find((x) => x.id === id).usage
+        return [id, u.cli, u.api]
+      }),
+      [
+        ['n1', 'claude', 'strong'],
+        ['n2', 'pi', 'cheap'],
+        ['n3', 'claude', 'strong'],
+        ['n4', 'pi', 'cheap'],
+      ],
+    )
+    const got = calls().slice(at)
+    for (const c of got.filter((x) => x.kind === 'claude'))
+      assert.deepEqual(c.apiEnv.anthropic.filter(Boolean), ['http://127.0.0.1:9/strong', 'sk-strong'])
+    for (const c of got.filter((x) => x.kind === 'pi')) assert.equal(c.apiEnv.agentpanel, 'sk-cheap')
+    await call('DELETE', `/tasks/${w.id}`)
+    await call('PUT', `/workflows/${wf.id}`, wfWas)
+    await call('PATCH', '/settings', { apis: cur.apis, tiers: cur.tiers })
+  }
+  step('三档来自两家供应商：每个节点用自己那一档的 CLI、地址和密钥')
+
+  // ---- 供应商连不上：节点断在主供应商上，换到备用从失败的节点接着跑完（设计稿 4 期） ----
+  {
+    const cur = await call('GET', '/settings')
+    // 地址都指着本机没人听的端口：假 CLI 不连它，面板自己的小活（起标题）连不上也不往外发
+    const api = (id, name, mark) => ({
+      id,
+      name,
+      apiKey: 'sk-xxxx',
+      protocol: 'anthropic',
+      baseUrl: `http://127.0.0.1:9/${mark}`,
+      models: [`${id}-1`],
+    })
+    await call('PATCH', '/settings', {
+      apis: [api('main', '主供应商', 'down503'), api('ok', '备用', 'fine')],
+      tiers: { high: { model: 'main::main-1' } },
+      quotaResume: { fallback: true, order: [{ cli: '', model: 'ok::ok-1' }] },
+    })
+    const w0 = await call('POST', '/tasks', { projectId: project.id, mode: 'workflow', prompt: '主供应商断了换备用' })
+    const now = () => call('GET', `/tasks/${w0.id}`)
+    const w = await waitFor(
+      async () => {
+        const x = await now()
+        return x.status === 'done' ? x : undefined
+      },
+      {
+        timeout: 40000,
+        label: '换备用后工作流跑完',
+        describe: async () => (await now()).messages.filter((m) => m.role === 'system').map((m) => m.text),
+      },
+    )
+    assert.ok(
+      w.steps.every((x) => x.status === 'done'),
+      JSON.stringify(w.steps.map((x) => [x.id, x.status])),
+    )
+    const lines = w.messages.filter((m) => /按备用顺序换成/.test(m.text)).map((m) => m.text)
+    assert.equal(lines.length, 1, '后面的节点直接用备用，不再各断一次：' + lines.join('\n'))
+    assert.match(lines[0], /^主供应商 连不上（503），按备用顺序换成 备用 · ok-1 接着做/)
+    await call('DELETE', `/tasks/${w0.id}`)
+    await call('PATCH', '/settings', { apis: cur.apis, tiers: cur.tiers, quotaResume: cur.quotaResume })
+  }
+  step('节点断在主供应商上：换备用从失败的节点接着跑完，后面的节点直接用备用')
 })

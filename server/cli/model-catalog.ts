@@ -224,7 +224,7 @@ export function modelCatalogApi() {
           userKeys: (await userModelCatalog()).map(catalogKey),
         } satisfies ModelCatalogInfo)
       })
-      // 给目录里的一个模型填单价（美元 / 百万 token，shared/models/price.ts）：CLI 不报费用时按它折算。
+      // 给目录里的一个模型填单价（每百万 token）：填了就按它算这个模型花的钱（shared/spend/price.ts）。
       // price 为 null 清掉；内置的模型也能填，写成一条补充记录（同厂商同 id 覆盖内置那条）
       .put('/price', async (c) => {
         const p = PriceInput.safeParse(await c.req.json().catch(() => ({})))

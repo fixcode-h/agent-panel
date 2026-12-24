@@ -127,8 +127,8 @@ export function DeploySection() {
               )}
               placeholder={t('想怎么写（可以不填），例如：注释都用英文写，提交说明带上单号')}
               busyText={t('正在整理…')}
-              start={(request, cli) =>
-                api.optimizeGlobalDoc({ content: draft.agentsMd, request, cli, model: '', effort: '' })
+              start={(request, model) =>
+                api.optimizeGlobalDoc({ content: draft.agentsMd, request, cli: '', model, effort: '' })
               }
               onClose={() => setOptimizing(false)}
               onApply={(c) => {

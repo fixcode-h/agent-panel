@@ -1,9 +1,10 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { ApiConfig, apiForProtocol, apiProtocols, type ApiProtocol } from '../../shared/accounts.ts'
-import { apiBaseUrl } from '../../shared/cli/api-vendors.ts'
+import { missingKey } from '../../shared/cli/api-vendors.ts'
 import { t } from '../../shared/i18n.ts'
-import { probeRequest } from '../accounts.ts'
+import { directRequest } from '../../shared/oneshot/protocol.ts'
+import { apiErrorDetail, apiFetch, hideKey } from '../oneshot/client.ts'
 import { storedKey } from '../secrets/settings.ts'
 import { hasContent, largePrompt, type SpeedRow } from '../../shared/cli/api-speed.ts'
 
@@ -24,28 +25,27 @@ const SPEED_MAX_TOKENS = 64
 const SPEED_TIMEOUT_MS = 90_000
 
 async function measure(
-  api: Pick<ApiConfig, 'protocol' | 'baseUrl' | 'apiKey' | 'authHeader'>,
+  api: Pick<ApiConfig, 'name' | 'protocol' | 'baseUrl' | 'apiKey' | 'authHeader'>,
   protocol: ApiProtocol,
   model: string,
   prompt: string,
 ): Promise<Omit<SpeedRow, 'protocol' | 'size'>> {
-  const base = apiBaseUrl(api).replace(/\/+$/, '')
-  const [url, body, headers] = probeRequest(protocol, base, model, api.apiKey.trim(), api.authHeader)
-  const req =
-    protocol === 'openai-responses'
-      ? { ...body, input: prompt, max_output_tokens: SPEED_MAX_TOKENS, stream: true }
-      : { ...body, messages: [{ role: 'user', content: prompt }], max_tokens: SPEED_MAX_TOKENS, stream: true }
+  // 和直连问答同一份地址、请求头和请求体，量出来的就是真用起来的快慢
+  const req = directRequest(api, { model, prompt, maxOutput: SPEED_MAX_TOKENS })
+  if (!req.url) return { error: t('先填接口地址') }
+  // 测速用不上用量，少带一个字段就少一种接口不认的可能
+  const { stream_options, ...body } = req.body
   const t0 = performance.now()
   try {
-    const res = await fetch(url, {
+    const res = await apiFetch(req.url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...headers },
-      body: JSON.stringify(req),
+      headers: req.headers,
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(SPEED_TIMEOUT_MS),
     })
     if (!res.ok || !res.body) {
-      const text = await res.text().catch(() => '')
-      return { error: t('接口返回 {status}：{detail}', { status: String(res.status), detail: text.slice(0, 200) }) }
+      const detail = apiErrorDetail(await res.text().catch(() => ''), res.statusText)
+      return { error: hideKey(t('接口返回 {status}：{detail}', { status: String(res.status), detail }), api.apiKey) }
     }
     let first: number | undefined
     let buf = ''
@@ -72,7 +72,7 @@ async function measure(
  * model 是用户在「测试连接」旁边选的那个模型；某种协议下这个模型不可用时，用这种协议的第一个模型
  */
 export async function speedTestApi(api: ApiConfig, model: string): Promise<SpeedRow[]> {
-  if (!api.apiKey.trim()) throw new Error(t('先填密钥'))
+  if (missingKey(api)) throw new Error(t('先填密钥'))
   const rows: SpeedRow[] = []
   const large = largePrompt()
   for (const protocol of apiProtocols(api)) {

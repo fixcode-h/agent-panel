@@ -5,7 +5,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { alertInfo, classifyError, makeAlert } from './alerts.ts'
 import { setLang } from './i18n.ts'
+import { problemText } from './providers/problem.ts'
 import { AlertKind } from './schema.ts'
+import { SpendSettings } from './spend/settings.ts'
+import { spendOverText } from './spend/cap.ts'
 
 // 断言里是中文，不管本机是什么语言
 setLang('zh')
@@ -20,6 +23,9 @@ test('常见报错归到对的一类', () => {
     ['Invalid API key · Please run /login', 'auth'],
     ['401 Unauthorized', 'auth'],
     ['Insufficient balance', 'quota'],
+    ["You've hit your limit · resets 3pm (Asia/Shanghai)", 'quota'],
+    ['Claude AI usage limit reached|1762860000', 'quota'],
+    ["You've hit your usage limit. Try again in 1 hour 37 minutes.", 'quota'],
     ['prompt is too long: 210000 tokens > 200000 maximum', 'context'],
     ['400 invalid_request_error: model `foo` does not exist', 'model'],
     ['spawn cmdc ENOENT', 'cli_missing'],
@@ -91,4 +97,18 @@ test('指定了分类就不再按正文猜', () => {
     detail: 'ECONNRESET',
   })
   assert.equal(makeAlert('error', 'ECONNRESET').kind, 'network')
+})
+
+test('面板没发出去就拦下的：按拦下的原因说明，不写成「模型服务拒绝了」「计划里的上限」（改了文案两种语言都要还认得）', () => {
+  const settings = { apis: [] }
+  for (const lang of ['zh', 'en'] as const) {
+    setLang(lang)
+    for (const kind of ['provider-gone', 'model-gone', 'no-cli', 'cli-mismatch'] as const) {
+      const text = problemText({ kind, provider: 'account:codex', model: 'm', cli: 'codex', protocols: [] }, settings)
+      assert.notEqual(alertInfo('model', text).title, alertInfo('model').title, text)
+    }
+    const over = spendOverText(SpendSettings.parse({ on: true, cap: 1 }), 2)
+    assert.notEqual(alertInfo('budget', over).title, alertInfo('budget').title, over)
+  }
+  setLang('zh')
 })

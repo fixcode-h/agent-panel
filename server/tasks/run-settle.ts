@@ -7,8 +7,8 @@ import { randomUUID } from 'node:crypto'
 import type { Agent, Settings, Task } from '../../shared/schema.ts'
 import { makeAlert } from '../../shared/alerts.ts'
 import { endRun, taskDeleted } from '../../shared/task.ts'
-import { withTaskModel } from '../../shared/tasks/run.ts'
-import { agentRun } from '../../shared/settings.ts'
+import { convRun } from '../../shared/providers/redirect.ts'
+import { runChanged, type AgentRun } from '../../shared/settings.ts'
 import { pauseHelper, pauseUnit } from '../../shared/run/stops.ts'
 import { t } from '../../shared/i18n.ts'
 import { dropHeld, hasHeld, markHeld } from '../exec/delivery.ts'
@@ -34,7 +34,7 @@ export interface SettleCtx {
   beforeTurnDoneAt: string
   startAgent: Agent | undefined
   /** 这一轮启动时的 CLI / 模型 / 强度：收尾时比对用户有没有换 */
-  startedRun: ReturnType<typeof agentRun> | undefined
+  startedRun: AgentRun | undefined
   settings: Settings
   /** 落盘（见 run.ts 的 flush） */
   flush: (keepUpdatedAt?: boolean, now?: boolean) => Promise<void>
@@ -118,20 +118,15 @@ export async function settleRun(c: SettleCtx) {
     entry.task.turnDoneAt = new Date().toISOString()
   // 执行中用户换了 CLI/模型/强度：旧进程的命令和上下文不能留给新的选择
   const nowRun =
-    !prewarm && entry.task.mode !== 'workflow' && startAgent
-      ? agentRun(withTaskModel(startAgent, entry.task), settings)
-      : undefined
-  const switchedRun =
-    !!startedRun &&
-    !!nowRun &&
-    (startedRun.cli !== nowRun.cli || startedRun.model !== nowRun.model || startedRun.effort !== nowRun.effort)
+    !prewarm && entry.task.mode !== 'workflow' && startAgent ? convRun(startAgent, entry.task, settings) : undefined
+  const switchedRun = !!startedRun && !!nowRun && runChanged(startedRun, nowRun)
   if (switchedRun) {
     entry.task.command = []
     delete entry.task.usage.agents[entry.task.agentId]
   }
   endRun(entry.task)
   // 工作流跑完（成功或失败）才有结果可看，这时起标题
-  if (!prewarm) sc.nameOnce(entry.task, startedRun?.cli ?? '')
+  if (!prewarm) sc.nameOnce(entry.task, startedRun)
   // 子对话这一轮结束：认领不放、改过的文件记到它名下，撞了交给父对话（见 checkCollisions）。预热的一轮什么都不动
   if (entry.task.parentTaskId && !prewarm) await checkCollisions(entry.task).catch(() => {})
   // 更新摘要并回报父对话（父对话卡片和消息流据此显示进度）
@@ -145,11 +140,15 @@ export async function settleRun(c: SettleCtx) {
   const ended = entry.task.status
   // 只删自己的执行位：这一轮收尾时如果已经有新的一轮占住了，不能把它删掉
   sc.release(entry)
-  // 工作流运行这一轮收完：等决定、待合回、完成时给父对话写信（放执行位之后：父对话收信马上合回、退回时不会撞上）
-  if (!prewarm && entry.task.flowRun)
-    void sc.flowRuns
+  // 工作流运行这一轮收完：等决定、待合回、完成时给父对话写信（放执行位之后：父对话收信马上合回、退回时不会撞上）。
+  // 失败的先不说，等下面看过面板能不能自己接着做：说早了父对话会去重派，和面板接着跑的那份同时干
+  const tellOwner = () =>
+    entry.task.flowRun &&
+    sc.flowRuns
       .afterTurn(entry.task)
       .catch((e) => log.warn('task', '工作流运行回信失败', { task: task.id, error: (e as Error).message }))
+  const broke = !prewarm && ended === 'failed' && !sc.shuttingDown
+  if (!prewarm && !broke) void tellOwner()
   // 整轮结束了，没被节点取走的补充不会再有人取
   forgetNotes(task.id)
   // 项目里的顶层对话：整个对话（含子对话）都完成了就学经验（几秒内又跑起来就等下一轮结束）。
@@ -187,9 +186,8 @@ export async function settleRun(c: SettleCtx) {
       await stashHeld(sc, entry.task, lost)
     }
   }
-  // 额度用完 / 被限流失败：按设置换备用模型或等到点继续（默认关；每一步都在对话里写一行）
-  if (!prewarm && entry.task.mode !== 'workflow' && ended === 'failed' && !sc.shuttingDown)
-    void sc.quotaAfterFail(task.id)
+  // 额度用完、被限流、供应商连不上：按设置换备用或等到点继续（默认关；每一步都在对话里写一行）。没接手的照常当失败告诉父对话
+  if (broke) void sc.quotaAfterFail(task.id).then((taken) => (taken ? undefined : tellOwner()))
   // 没在等下一轮时按新的选择直接预热，下一条消息不会再交给旧 CLI；
   // PATCH 自己负责的重启不要在这里重复做
   if (switchedRun && !entry.restart && ended === 'done' && !hasHeld(task.id) && !sc.shuttingDown)

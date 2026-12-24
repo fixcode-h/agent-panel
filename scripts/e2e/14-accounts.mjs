@@ -485,12 +485,67 @@ await runShard('账号和 API', async (api) => {
     })
     await waitDone(pa2.id)
     assert.equal(JSON.parse(readFileSync(piModels, 'utf8')).providers?.cc, undefined, '改回账号删掉接口')
+    // 同一个 CLI 同时替两家供应商跑：各自收到自己的地址和密钥，配置文件里两家的条目都在（漏一处就把 A 家的密钥发给 B 家）
+    {
+      // 地址指着本机没人听的端口：假 CLI 不连它，面板自己的小活（起标题）连不上也不往外发
+      const via = (id, protocol) => ({
+        id,
+        name: id,
+        apiKey: `sk-${id}`,
+        protocol,
+        baseUrl: `http://127.0.0.1:9/${id}`,
+        // 模型名一样：只有地址和密钥能分出是哪家
+        models: ['same-model'],
+      })
+      const pairs = [
+        ['claude', 'anthropic', ['an-a', 'an-b']],
+        ['pi', 'openai-chat', ['oc-a', 'oc-b']],
+      ]
+      const apis = pairs.flatMap(([, protocol, ids]) => ids.map((id) => via(id, protocol)))
+      await call('PUT', '/settings', withAuth({ apis, clis: { pi: { authMode: 'account' } } }))
+      const ids = apis.map((a) => a.id)
+      const at = calls().length
+      const chats = await Promise.all(
+        ids.map((id) =>
+          call('POST', '/tasks', {
+            projectId: project.id,
+            mode: 'chat',
+            agentId: '',
+            model: `${id}::same-model`,
+            prompt: `同时跑两家 ${id}`,
+          }),
+        ),
+      )
+      for (const x of chats) assert.equal((await waitDone(x.id)).status, 'done')
+      const got = calls().slice(at)
+      for (const [cli, , mine] of pairs)
+        for (const id of mine) {
+          const c1 = got.find((x) => x.input?.includes(`同时跑两家 ${id}`))
+          assert.equal(c1?.kind, cli, `${id} 按协议配到 ${cli}`)
+          if (cli === 'claude')
+            assert.deepEqual(c1.apiEnv.anthropic.filter(Boolean), [`http://127.0.0.1:9/${id}`, `sk-${id}`])
+          else {
+            assert.equal(c1.apiEnv.agentpanel, `sk-${id}`)
+            assert.equal(c1.args[c1.args.indexOf('--model') + 1], `${id}/same-model`)
+          }
+        }
+      const entries = () => JSON.parse(readFileSync(piModels, 'utf8')).providers ?? {}
+      assert.deepEqual(
+        ['oc-a', 'oc-b'].map((id) => entries()[id]?.baseUrl),
+        ['http://127.0.0.1:9/oc-a', 'http://127.0.0.1:9/oc-b'],
+      )
+      // 从设置里删掉的那家才清，还在用的不动
+      await call('PUT', '/settings', withAuth({ apis: apis.filter((a) => a.id !== 'oc-a') }))
+      await waitFor(async () => !entries()['oc-a'], { label: '删掉的供应商从 Pi 的模型表里清掉' })
+      assert.ok(entries()['oc-b'])
+      await call('PUT', '/settings', withAuth({ apis: [], clis: { pi: { authMode: 'account' } } }))
+    }
     // 凭据不进数据导出
     const backup = await call('GET', '/data/export?kinds=config,projects,tasks,uploads')
     assert.ok(!Object.keys(backup.files).some((f) => f.startsWith('accounts')), '账号凭据不在备份里')
     await call('PUT', '/settings', base0)
     step(
-      '账号和 API：登录、保存、切换、登出（Claude Code 的 .claude.json 只动账号信息；已登录再登录仍算成功且输出无 ANSI 残码，退 0 但没凭据报「没有找到登录凭据」）；API 模式密钥只走环境变量、配置文件不留密钥、协议对不上不用',
+      '账号和 API：登录、保存、切换、登出（Claude Code 的 .claude.json 只动账号信息；已登录再登录仍算成功且输出无 ANSI 残码，退 0 但没凭据报「没有找到登录凭据」）；API 模式密钥只走环境变量、配置文件不留密钥、协议对不上不用；同一个 CLI 同时替两家跑，各用各的地址和密钥',
     )
   }
 })

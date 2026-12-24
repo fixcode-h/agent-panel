@@ -119,8 +119,8 @@ export async function writeJsonAtomic(file: string, data: unknown, compact = fal
   await writeTextAtomic(file, compact ? JSON.stringify(data) : JSON.stringify(data, null, 2), mode)
 }
 
-/** 原子写一段文本（做法同 writeJsonAtomic）：对话的 JSONL 整份压实时用 */
-export async function writeTextAtomic(file: string, text: string, mode?: number) {
+/** 原子写一段文本（做法同 writeJsonAtomic）：对话的 JSONL 整份压实时用；加密用的 key 文件是二进制，直接给字节 */
+export async function writeTextAtomic(file: string, text: string | Uint8Array, mode?: number) {
   await mkdir(path.dirname(file), { recursive: true })
   const tmp = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
   // 同一个句柄写完直接 sync：数据落盘之后再 rename。rename 是原子的，但它只保证「名字换代」，

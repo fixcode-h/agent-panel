@@ -105,6 +105,14 @@ export function apiBaseUrl(api: Pick<ApiConfig, 'protocol' | 'baseUrl'> & { name
   return (api.name && findVendor(api.name)?.urls[api.protocol]) ?? ''
 }
 
+/** 接口就在本机（Ollama、LM Studio）：多半不用密钥，没填也让用 */
+export const localApi = (api: Parameters<typeof apiBaseUrl>[0]) =>
+  /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(apiBaseUrl(api))
+
+/** 还没填密钥、又一定要填 */
+export const missingKey = (api: Parameters<typeof apiBaseUrl>[0] & { apiKey: string }) =>
+  !api.apiKey.trim() && !localApi(api)
+
 /** 这个地址是不是内置厂家给的：旧版本把厂家地址写进了真实值，切换厂家或协议时据此清掉 */
 export function isVendorUrl(url: string): boolean {
   const u = url.trim()

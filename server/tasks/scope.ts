@@ -13,6 +13,7 @@ import type {
   Workflow,
   AlertKind,
 } from '../../shared/schema.ts'
+import type { AgentRun } from '../../shared/settings.ts'
 import type { LessonDraft } from '../lessons.ts'
 import type { Lister, Live } from './types.ts'
 import type { createTaskStore } from './store.ts'
@@ -315,7 +316,7 @@ export interface TasksScope {
     ok: boolean
     info: string
   }>
-  nameOnce: (task: Task, cli: string) => void
+  nameOnce: (task: Task, started: AgentRun | undefined) => void
   noteParent: (
     parentId: string,
     from: Task,
@@ -581,8 +582,13 @@ export interface TasksScope {
   withLive: (task: Task) => Promise<import('./live.ts').TaskWithLive>
   /** 顶层对话一轮结束后排一次经验学习（server/experience/learn.ts） */
   learnExperience: (taskId: string) => Promise<void>
-  /** 对话这一轮失败收尾后：额度用完 / 被限流时按设置换备用模型或等到点继续（server/tasks/quota-resume.ts） */
-  quotaAfterFail: (taskId: string) => Promise<void>
+  /**
+   * 对话、工作流运行这一轮失败收尾后：额度用完、被限流、供应商连不上时按设置换备用，或者等到点继续（server/tasks/quota-resume.ts）。
+   * 返回有没有接手；没接手的照常当失败处理（工作流运行这时才给父对话写失败信）
+   */
+  quotaAfterFail: (taskId: string) => Promise<boolean>
+  /** 派出去的子任务失败时：只记改道，不替它重跑；返回附在失败原因后面给派它的 Agent 看的一句 */
+  quotaHelperFail: (taskId: string, stepId: string) => Promise<string>
   workflowCatalog: (
     project: Project,
     all: Workflow[],

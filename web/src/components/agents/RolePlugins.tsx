@@ -17,16 +17,19 @@ const MAX = 10
  */
 export function RolePlugins({
   cli,
+  model = '',
   value,
   onChange,
 }: {
   cli: string
+  /** 没固定 Agent 时由模型决定用谁跑 */
+  model?: string
   value: string[] | undefined
   onChange: (v: string[]) => void
 }) {
   const { settings } = useData()
   const [text, setText] = useState('')
-  const def = getCli(agentCli({ cli }, settings ?? defaultSettings()))
+  const def = getCli(agentCli({ cli, model }, settings ?? defaultSettings()))
   if (!def?.packages?.oneOff.length) return null
   const list = value ?? []
   const has = new Set(list.map(packageIdentity))

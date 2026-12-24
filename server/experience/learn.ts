@@ -19,7 +19,8 @@ import { digestOf, digestText, gateReason, landingCovered, type TraceTool } from
 import { branchNameOf } from '../../shared/doc-root.ts'
 import { t } from '../../shared/i18n.ts'
 import type { Agent, Project, Task } from '../../shared/schema.ts'
-import { askOnce, experienceRun, learnPrompt, parseLearned, type LearnedItem } from './ai.ts'
+import { experienceRun, learnPrompt, parseLearned, type LearnedItem } from './ai.ts'
+import { askOneshot } from '../oneshot/index.ts'
 import { loadProjectExperience, mergeLearned, mutateProjectExperience } from '../projects/experience.ts'
 import { detectVcs } from '../vcs/detect.ts'
 import { projectDocRoot } from '../docs/root.ts'
@@ -309,7 +310,7 @@ export function createExperienceLearner(deps: LearnDeps) {
       tree: await treeOf(project.path, digest.landing),
       related,
     })
-    const res = await askOnce(run, settings, prompt)
+    const res = await askOneshot({ job: 'experience', run, settings, prompt, project: project.id })
     // 失败也记下学到哪了：同一段对话不会每次空闲都再失败一次；用户在对话里能看到原因
     await mark()
     if (res.error) {

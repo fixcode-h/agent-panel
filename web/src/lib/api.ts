@@ -165,6 +165,7 @@ export const api = {
   // 账号和 API 这批按契约调（shared/api-contract/accounts.ts）
   accounts: () => call(accountsContract.list),
   detectedApis: () => call(accountsContract.detectedApis),
+  lostKeys: () => call(accountsContract.lostKeys),
   loginStart: (cli: string) => call(accountsContract.loginStart, { params: { cli }, body: {} }),
   loginStatus: (cli: string) => call(accountsContract.loginStatus, { params: { cli } }),
   checkProviders: (cli: string) => call(accountsContract.checkProviders, { params: { cli } }),
@@ -656,6 +657,8 @@ export const api = {
   /** 子对话请用户决定的提问，用户点了关闭：都不回答，子对话终止 */
   closeParentAsks: (id: string) => call(A.closeParentAsks, { params: { id } }),
   setTaskAskUser: (id: string, askUser: boolean) => call(A.patch, { params: { id }, body: { askUser } }),
+  /** 这个对话里临时换到备用的供应商，换回原来选的（shared/quota-resume.ts 的 swaps） */
+  clearSwaps: (id: string) => call(A.patch, { params: { id }, body: { clearSwaps: true } }),
   /** 父对话右键菜单的「子对话也提问」：applyExisting 表示已创建的子对话也一起打开 */
   setTaskChildAskUser: (id: string, childAskUser: boolean, applyExisting: boolean) =>
     call(A.patch, { params: { id }, body: { childAskUser, applyChildAsk: applyExisting } }),
@@ -689,6 +692,8 @@ export const api = {
   discardWorktreeSummary: (id: string) => call(A.discardWorktree, { params: { id }, query: SUMMARY, body: {} }),
   /** 子对话的「解决」标记：只改标记，不停 CLI、不影响父对话 */
   resolveTask: (id: string, resolved: boolean) => call(A.patch, { params: { id }, body: { resolved } }),
+  /** 对话中途换角色：服务端清掉旧会话，下一轮新开并带上之前的对话 */
+  setTaskRole: (id: string, agentId: string) => call(A.patch, { params: { id }, body: { agentId } }),
   setChatRun: (id: string, run: { cli: string; model: string; effort: string }) =>
     call(A.patch, { params: { id }, body: run }),
   deleteTask: (id: string) => call(trashContract.deleteTask, { params: { id } }),

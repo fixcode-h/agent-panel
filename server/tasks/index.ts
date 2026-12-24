@@ -12,6 +12,7 @@ import {
   type ProjectCategory,
   type PeerFrom,
   type PeerKind,
+  type Settings,
   type Workflow,
 } from '../../shared/schema.ts'
 import { type LessonDraft } from '../lessons.ts'
@@ -21,6 +22,7 @@ import { taskSnapshot } from '../../shared/builtin/default.ts'
 import { workflowCatalog } from './workflow-catalog.ts'
 import { projectDefaultWorkflow } from '../../shared/projects/workflow.ts'
 import { exposeSlots } from '../../shared/expose.ts'
+import { pinSessions } from './pin-cli.ts'
 import { interruptedTaskIds, taskDeleted, taskSettled, trashLeftDays, taskSummary } from '../../shared/task.ts'
 import { getSettings } from '../settings.ts'
 import { cancelWait } from '../exec/steering.ts'
@@ -44,6 +46,7 @@ import { cleanupUploads, removeUploads, uploadDirOf } from '../uploads.ts'
 import { lastSwap } from '../backup/import.ts'
 import path from 'node:path'
 import { log } from '../log.ts'
+import type { AgentRun } from '../../shared/settings.ts'
 import { suggestTitle, titleInput } from './title.ts'
 import { t } from '../../shared/i18n.ts'
 import { subjectLine } from '../../shared/peer-message.ts'
@@ -245,6 +248,7 @@ export function tasksApi(deps: {
     withLive: () => withLive,
     learnExperience: () => learnExperience,
     quotaAfterFail: () => quotaAfterFail,
+    quotaHelperFail: () => quotaHelperFail,
     workflowCatalog: () => workflowCatalog,
     worktreeHome: () => worktreeHome,
     worktreeStatusOf: () => worktreeStatusOf,
@@ -497,13 +501,13 @@ export function tasksApi(deps: {
    * 顶层对话的 AI 第一次回复后，按对话内容起一个标题换掉从消息里截的那段。只做一次（失败也不再试），
    * 在后台跑，不耽误对话；起好时用户已经改过名就不动
    */
-  function nameOnce(task: Task, cli: string) {
+  function nameOnce(task: Task, started: AgentRun | undefined) {
     if (!task.autoTitle || task.parentTaskId || task.imported || !titleInput(task)) return
     task.autoTitle = false
     const before = task.title
     const snapshot = { ...task, messages: [...task.messages] }
     void (async () => {
-      const title = await suggestTitle(snapshot, cli)
+      const title = await suggestTitle(snapshot, started)
       if (!title) return
       const e = live.get(task.id)
       const cur = e?.task ?? (await store.get(task.id))
@@ -610,7 +614,7 @@ export function tasksApi(deps: {
   const { armIdleAsk, disarmIdleAsk, childRecovering } = createIdleAsk(scope)
   const { checkBudget, holdWake } = createBudget(scope)
   const { learnExperience, learnNow } = createTaskLearner(scope)
-  const { quotaAfterFail, armQuota, disarmQuota } = createQuotaResume(scope)
+  const { quotaAfterFail, quotaHelperFail, armQuota, disarmQuota } = createQuotaResume(scope)
   const {
     allowedPids,
     processPanel,
@@ -683,6 +687,8 @@ export function tasksApi(deps: {
     pageFeed: createTaskFeed(scope),
     /** 插件自己的对话要用的建对话、写说明（插件接口 23，server/plugins/plugin-tasks.ts） */
     pluginOps: pluginTaskOps(scope),
+    /** 存了设置：第一次启用全局三档时，已有的对话留在现在用的 CLI 上（pin-cli.ts） */
+    settingsSaved: (before: Settings, after: Settings) => pinSessions(scope, before, after),
     /**
      * 面板自己新建一个顶层对话（定时计划用）：和 POST /tasks 完全同一条链路，
      * 失败时抛出原因，由调用方记到计划里。

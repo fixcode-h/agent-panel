@@ -35,6 +35,8 @@ export interface PermissionOption {
    * 怎么用见 server/grants/mode.ts
    */
   askWrites?: boolean
+  /** 这一档能执行命令、但 CLI 自己没有确认环节，也没有面板能接的确认（Pi）：选供应商、换备用时要让用户知道，见 shared/providers/consent.ts */
+  noAsk?: boolean
 }
 
 export interface BuildOptions {

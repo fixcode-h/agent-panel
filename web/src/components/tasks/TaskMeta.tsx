@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useModelName } from '@/lib/model-name'
+import { useModelName, useRunLabel } from '@/lib/model-name'
 import {
   ArrowRight,
   Check,
@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { getCli } from '@shared/clis'
-import { defaultCli, defaultSettings } from '@shared/settings'
+import { defaultSettings } from '@shared/settings'
 import type { StepUsage, Task, TaskStep } from '@shared/schema'
 import { topSteps } from '@shared/flow'
 import {
@@ -28,7 +28,6 @@ import {
 import { useRunUsage } from '@/lib/useRunUsage'
 import { cacheHitRate } from '@shared/tasks/export'
 import { useData } from '@/lib/data'
-import { useAgentView } from '@/lib/agent-view'
 import { useDirInfo, refreshDirInfo } from '@/components/projects/DirPicker'
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger, menuItem } from '@/components/ui/menu'
 import { AccountQuota } from '@/components/session/AccountQuota'
@@ -40,7 +39,7 @@ import { SessionContextBody, useSessionContext } from '@/components/session/Sess
 import { convUsage } from '@/components/session/session-usage'
 import { Progress } from '@/components/ui/progress'
 import { t } from '@shared/i18n'
-import { withTaskModel } from '@shared/tasks/run'
+import { pickOf, runOfPick } from '@/lib/models/chat-run'
 import { WorktreeMark, WorktreeSection, useWorktrees, useWorktreeKey } from './Worktrees'
 import { META_CHIP } from './chip'
 import { TestRunsChip } from './TestRuns'
@@ -395,8 +394,10 @@ export function TokenUsage({ task, scope }: { task: Task; scope?: TaskStep[] }) 
         ))}
         {u.costUsd > 0 && (
           <div className="flex items-baseline justify-between gap-2">
-            {/* 这是 CLI 自己上报的美元金额，不是按计价模型折算的费用，标签里写清楚免得和用量统计的「费用」混起来 */}
-            <dt className="text-subtle">{t('Agent 上报费用')}</dt>
+            {/* 和用量统计同一套算法（shared/spend/price.ts），只是这里一律折成美元：费用上限按美元比 */}
+            <dt className="text-subtle" title={t('按单价折成美元，没有单价的模型没算进去')}>
+              {t('费用')}
+            </dt>
             <dd className="font-mono text-muted tabular-nums">${u.costUsd.toFixed(3)}</dd>
           </div>
         )}
@@ -497,20 +498,16 @@ export function EnvChip({
   const { agents, settings } = useData()
   // 点独立分支那一行打开子对话后要主动收起环境弹层
   const [open, setOpen] = useState(false)
-  const { modelOf } = useAgentView()
+  const runLabel = useRunLabel()
   const dir = useDirInfo(projectPath ?? '')
   const idle = task.status !== 'running'
   const s = settings ?? defaultSettings()
   const found = agents.find((a) => a.id === task.agentId)
   // 不用角色的对话按 CLI 显示：名字和模型跟着对话现在用的 CLI
   const byCli = task.mode !== 'workflow' && !task.agentId
-  const chatAgent = found && withTaskModel(found, task)
+  const run = task.mode === 'workflow' ? undefined : runOfPick(pickOf(task), found, s)
   const name =
-    task.mode === 'workflow'
-      ? workflowName
-      : byCli
-        ? getCli(task.cli || task.sessionCli || defaultCli(s))?.name
-        : (found?.name ?? t('已删除的角色'))
+    task.mode === 'workflow' ? workflowName : byCli ? getCli(run?.cli ?? '')?.name : (found?.name ?? t('已删除的角色'))
   // 在独立分支里：分支那块写「开出的分支 → 独立分支」，后面标合没合回去
   const wt = task.worktree?.state === 'active' ? task.worktree : null
   const own = useWorktrees(task.id, useWorktreeKey(task), !!wt)?.find((x) => x.taskId === task.id)
@@ -589,7 +586,7 @@ export function EnvChip({
                 <MessageSquare className="h-3.5 w-3.5 shrink-0 text-subtle" />
                 <span className="truncate">
                   {t('对话：{name}', { name: name || t('已删除的角色') })}
-                  {chatAgent && <span className="font-mono text-subtle"> · {modelOf(chatAgent)}</span>}
+                  {found && run?.model && <span className="font-mono text-subtle"> · {runLabel(run)}</span>}
                 </span>
               </>
             )}

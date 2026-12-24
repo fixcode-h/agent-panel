@@ -20,7 +20,9 @@ import {
   setModelInput,
   setModelLimits,
 } from '../../shared/accounts.ts'
-import { mergeJson, fetchApiBalance, fetchApiModels, probeApiModel } from '../accounts.ts'
+import { mergeJson, fetchApiBalance, fetchApiModels } from '../accounts.ts'
+import { probeApiModel } from '../oneshot/probe.ts'
+import { speedTestApi } from './api-speed.ts'
 import { toApi } from './api-detect.ts'
 import { agentRun, defaultSettings } from '../../shared/settings.ts'
 import { CliSettings } from '../../shared/schema.ts'
@@ -471,6 +473,41 @@ test('API 探针：用选中的模型真的发一次请求，成功返回模型�
   }
 })
 
+test('测试连接、测速：地址已经带 /v4、/v3、/v2 的（智谱、豆包、千帆）不再补 /v1，以前一定 404', async () => {
+  const urls: string[] = []
+  const server = createServer((req, res) => {
+    urls.push(req.url!)
+    req.resume()
+    res.end('data: {"choices":[{"delta":{"content":"p"},"message":{"content":"p"}}]}\n\n')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as { port: number }
+  try {
+    for (const at of ['/api/paas/v4', '/api/v3', '/v2']) {
+      urls.length = 0
+      const api = ApiConfig.parse({
+        id: 'x',
+        name: 'x',
+        protocol: 'openai-chat',
+        baseUrl: `http://127.0.0.1:${port}${at}`,
+        apiKey: 'sk-xxxx',
+        models: ['m'],
+      })
+      // 假接口回的是流，测试连接会说「不是模型回复」：这里只看请求发到了哪
+      await probeApiModel({ ...api, model: 'm' }).catch(() => undefined)
+      const rows = await speedTestApi(api, 'm')
+      assert.deepEqual(
+        rows.map((r) => r.error),
+        [undefined, undefined],
+      )
+      assert.deepEqual([...new Set(urls)], [`${at}/chat/completions`])
+    }
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
+
 test('API 探针：没填地址、没填密钥、没选模型时不发请求，直接说明原因', async () => {
   const base = { protocol: 'openai-chat' as const, authHeader: 'x-api-key' as const }
   await assert.rejects(() => probeApiModel({ ...base, name: '自定义 API', baseUrl: ' ', apiKey: 'k', model: 'm-1' }), {
@@ -478,6 +515,10 @@ test('API 探针：没填地址、没填密钥、没选模型时不发请求，�
   })
   await assert.rejects(() => probeApiModel({ ...base, baseUrl: 'https://x.example', apiKey: '  ', model: 'm-1' }), {
     message: t('先填密钥'),
+  })
+  // 本机的接口（Ollama）没有密钥也照测
+  await assert.rejects(() => probeApiModel({ ...base, baseUrl: 'http://127.0.0.1:9', apiKey: '', model: 'm-1' }), {
+    message: new RegExp(t('连不上接口：{error}', { error: '' })),
   })
   await assert.rejects(() => probeApiModel({ ...base, baseUrl: 'https://x.example', apiKey: 'k', model: '  ' }), {
     message: t('先选一个模型'),
@@ -530,33 +571,29 @@ test('API 探针：401 带上游原因，200 但正文不是模型回复也算�
   }
 })
 
-test('API 探针：200 已回到、读 body 时才超时，也报超时而不是「不是模型回复」', async () => {
-  // 上游先给 200 响应头、body 迟迟不吐：超时在 res.text() 阶段触发，不能吞成空正文
-  const real = globalThis.fetch
-  globalThis.fetch = (async () => ({
-    ok: true,
-    status: 200,
-    statusText: 'OK',
-    text: async () => {
-      const e = new Error('The operation was aborted due to timeout')
-      e.name = 'TimeoutError'
-      throw e
-    },
-  })) as unknown as typeof fetch
+test('API 探针：一直不回、或先回了 200 正文迟迟不吐，都按超时报错，不当成「不是模型回复」', async () => {
+  let headersFirst = false
+  const server = createServer((_req, res) => {
+    // 只给响应头不给正文：超时发生在读正文这一步
+    if (headersFirst) res.writeHead(200, { 'content-type': 'application/json' }).flushHeaders()
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as { port: number }
+  const api = {
+    protocol: 'openai-chat' as const,
+    baseUrl: `http://127.0.0.1:${port}`,
+    apiKey: 'k',
+    authHeader: 'x-api-key' as const,
+    model: 'slow-model',
+  }
+  const late = { message: t('模型 {model} 在 {seconds} 秒内没有响应', { model: 'slow-model', seconds: '0.2' }) }
   try {
-    await assert.rejects(
-      () =>
-        probeApiModel({
-          protocol: 'openai-chat',
-          baseUrl: 'https://x.example',
-          apiKey: 'k',
-          authHeader: 'x-api-key',
-          model: 'slow-model',
-        }),
-      { message: t('模型 {model} 在 {seconds} 秒内没有响应', { model: 'slow-model', seconds: '60' }) },
-    )
+    await assert.rejects(() => probeApiModel(api, 200), late)
+    headersFirst = true
+    await assert.rejects(() => probeApiModel(api, 200), late)
   } finally {
-    globalThis.fetch = real
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
 
@@ -583,31 +620,6 @@ test('API 探针：错误体里没有 message 时不输出 [object Object]', asy
     )
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
-})
-
-test('API 探针：一直不回时按超时报错，不无限等', async () => {
-  // 真正等 60 秒太久：重写全局 fetch，直接把 AbortSignal.timeout 的报错交回来，验证超时的处理分支
-  const real = globalThis.fetch
-  globalThis.fetch = (async () => {
-    const e = new Error('The operation was aborted due to timeout')
-    e.name = 'TimeoutError'
-    throw e
-  }) as typeof fetch
-  try {
-    await assert.rejects(
-      () =>
-        probeApiModel({
-          protocol: 'openai-chat',
-          baseUrl: 'https://x.example',
-          apiKey: 'k',
-          authHeader: 'x-api-key',
-          model: 'slow-model',
-        }),
-      { message: t('模型 {model} 在 {seconds} 秒内没有响应', { model: 'slow-model', seconds: '60' }) },
-    )
-  } finally {
-    globalThis.fetch = real
   }
 })
 
@@ -675,6 +687,9 @@ test('API 方式：模型后缀按协议自动切换', () => {
 
 test('读取模型：DeepSeek 的 Anthropic 协议走厂家的 /models（Bearer），不打会回 404 的 /anthropic/v1/models', async () => {
   const real = globalThis.fetch
+  const noProxy = process.env.NO_PROXY
+  // 机器上设了代理环境变量时请求走代理，换掉的 fetch 就用不上了
+  process.env.NO_PROXY = '*'
   const calls: { url: string; headers: Record<string, string> }[] = []
   globalThis.fetch = (async (url: string, init: RequestInit) => {
     calls.push({ url, headers: init.headers as Record<string, string> })
@@ -693,5 +708,7 @@ test('读取模型：DeepSeek 的 Anthropic 协议走厂家的 /models（Bearer�
     assert.equal(calls[0].headers.authorization, 'Bearer sk-xxxx')
   } finally {
     globalThis.fetch = real
+    if (noProxy === undefined) delete process.env.NO_PROXY
+    else process.env.NO_PROXY = noProxy
   }
 })

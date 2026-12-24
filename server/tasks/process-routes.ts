@@ -1,12 +1,10 @@
-import { agentRun, cliSettings, defaultCli } from '../../shared/settings.ts'
-import { getCli } from '../../shared/clis.ts'
+import { agentRun } from '../../shared/settings.ts'
 import { getSettings } from '../settings.ts'
 import { stopHelper, stopPlan } from '../../shared/run/stops.ts'
-import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
-import { childEnv, isProcessAlive, killTree } from '../exec/process.ts'
+import { isProcessAlive, killTree } from '../exec/process.ts'
 import { trackedClis, untrackCliProcess } from '../exec/orphans.ts'
 import {
   HISTORY_CAPACITY,
@@ -20,8 +18,7 @@ import {
 } from '../exec/proc-stats.ts'
 import { sampleIntervalMs } from '../memory.ts'
 import { extractJson } from '../../shared/assist.ts'
-import { invokeCli } from '../exec/invoke.ts'
-import { tmpdir } from 'node:os'
+import { askOneshot } from '../oneshot/index.ts'
 import type { TasksScope } from './scope.ts'
 import { currentTask } from './read.ts'
 import { jobsContract } from '../../shared/api-contract/jobs.ts'
@@ -40,6 +37,15 @@ function cleanable(
   pick: { taskIds?: ReadonlySet<string> | readonly string[]; only?: number[] },
 ) {
   return cleanableClis({ entries: trackedClis(), map, since: snapshotSince(), aliveTask: sc.taskAlive, ...pick })
+}
+
+/** 模型回的清理建议：只留这个对话名下的进程，编造的、别人的 pid 一律丢掉 */
+export function parseSuggested(text: string, allowed: ReadonlySet<number>) {
+  const kill = (extractJson(text).json as { kill?: unknown } | undefined)?.kill
+  return (Array.isArray(kill) ? kill : [])
+    .map((x) => x as { pid?: unknown; reason?: unknown })
+    .filter((x) => Number.isInteger(x?.pid) && allowed.has(Number(x.pid)))
+    .map((x) => ({ pid: Number(x.pid), reason: String(x.reason ?? '').slice(0, 200) }))
 }
 
 export function registerProcessRoutes(sc: TasksScope) {
@@ -274,49 +280,27 @@ export function registerProcessRoutes(sc: TasksScope) {
   })
 
   /**
-   * AI 清理建议：把进程列表交给本机的 CLI，让它指出可以关掉的项和理由。
+   * AI 清理建议：把进程列表交给模型，让它指出可以关掉的项和理由。
    * 只给建议，不杀任何进程；用户确认后前端再调清理接口
    */
   sc.routes.post('/:id/processes/suggest', async (c) => {
     const tk = await currentTask(sc, c.req.param('id'))
     if (!tk) return sc.bad(c, t('任务不存在'), 404)
-    const panel = await sc.processPanel(tk)
     const settings = await getSettings()
-    const cliId = defaultCli(settings)
-    const def = getCli(cliId)
-    if (!def) return sc.bad(c, t('没有可用的 Agent'))
-    const cs = cliSettings(settings, cliId)
-    const run = agentRun({ cli: cliId, model: '', effort: '' }, settings)
-    const cwd = path.join(tmpdir(), 'agent-panel-process-review')
-    await mkdir(cwd, { recursive: true })
-    let text = ''
-    const r = await invokeCli({
-      cliId,
-      command: cs.command,
-      build: {
-        model: run.model,
-        effort: run.effort,
-        // 只是看进程列表做判断，用 CLI 自己的只读权限
-        permission: def.readOnly || cs.permission,
-        extraArgs: cs.extraArgs,
-      },
-      cwd,
-      env: childEnv(cs.env),
-      input: buildSuggestPrompt(panel),
-      timeoutMs: 120_000,
-      onEvent: (ev) => {
-        if (ev.type === 'text' || ev.type === 'text_delta') text += ev.text
-      },
+    const r = await askOneshot({
+      job: 'processes',
+      run: agentRun({ cli: '', model: '', effort: '' }, settings),
+      settings,
+      prompt: buildSuggestPrompt(await sc.processPanel(tk)),
+      project: tk.projectId,
+      // 页面关掉就不用等了
+      signal: c.req.raw.signal,
     })
-    if (r.spawnError) return c.json({ suggestions: [], text: '', error: r.spawnError })
-    const parsed = extractJson(text) as { kill?: unknown } | undefined
+    // 没做成和「没有建议」是两回事：照实说，不然密钥不对、CLI 没装都显示成没有可清理的
+    if (r.error) return c.json({ suggestions: [], text: r.text.slice(0, 4000), error: r.error })
     const allowed = await sc.allowedPids(await sc.subtreeIdsOf(tk))
-    const suggestions = (Array.isArray(parsed?.kill) ? parsed.kill : [])
-      .map((x) => x as { pid?: unknown; reason?: unknown })
-      .filter((x) => Number.isInteger(x.pid) && allowed.has(Number(x.pid)))
-      .map((x) => ({ pid: Number(x.pid), reason: String(x.reason ?? '').slice(0, 200) }))
-    // 没有解析出 JSON：把 CLI 的原文交给界面，用户自己看
-    return c.json({ suggestions, text: text.slice(0, 4000), error: '' })
+    // 没有解析出 JSON：把原文交给界面，用户自己看
+    return c.json({ suggestions: parseSuggested(r.text, allowed), text: r.text.slice(0, 4000), error: '' })
   })
 
   /** 内存曲线：按时间从旧到新，from/to 是 epoch ms（不传就是全部历史） */

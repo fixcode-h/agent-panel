@@ -61,6 +61,8 @@ export const AssistKind = z.enum([
   'hook',
 ])
 export type AssistKind = z.infer<typeof AssistKind>
+/** 要在项目目录里读代码、跑命令的几种：接口没有工具，走供应商的也交给 CLI 跑。页面按它决定给不给「提问」开关 */
+export const assistNeedsCli = (kind: AssistKind) => kind === 'params' || kind === 'teststeps' || kind === 'project'
 
 export const AssistMessage = z.object({
   role: z.enum(['user', 'assistant']),
@@ -72,8 +74,8 @@ export const AssistInput = z.object({
   kind: AssistKind,
   /** 优化已有的 Agent / 工作流时传它的 id；为空表示新建 */
   targetId: z.string().default(''),
-  /** 用哪个 CLI 生成 */
-  cli: z.string().min(1, '请选择 Agent'),
+  /** 点名用哪个 CLI 生成；空着按 model 算（「供应商::模型」、档位），model 也空着就用默认模型 */
+  cli: z.string().default(''),
   /** 为空时用设置里这个 CLI 的默认模型 */
   model: z.string().trim().default(''),
   /** 为空时跟着模型档位或这个 CLI 的默认思考强度 */
@@ -252,6 +254,8 @@ export interface AssistJob {
   startedAt?: number
   /** 和任务页一样的消息流：思考、工具调用（可以点开看详情）、说明文字；JSON 部分不在里面 */
   messages?: TaskMessage[]
+  /** 直接调供应商接口生成的：没有工具，执行中不能插话，也不会提问，页面把这两样收起来 */
+  direct?: boolean
   /** 执行中插话登记了、到结束都没被 CLI 取走的：页面放回队列，下一轮再发 */
   unread?: string[]
 }

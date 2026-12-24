@@ -8,7 +8,9 @@ import path from 'node:path'
 import type { BugEnv } from '../../shared/bug/diagnosis-schema.ts'
 import { getCli } from '../../shared/clis.ts'
 import { gitSync } from './git.ts'
-import type { Agent, Task } from '../../shared/schema.ts'
+import { convRun } from '../../shared/providers/redirect.ts'
+import { defaultAgent, type Agent, type Settings, type Task } from '../../shared/schema.ts'
+import { runModelName } from '../../shared/settings.ts'
 import { COMMIT_FORMAT, ENV_COMMITS, LOCK_FILES, parseCommits, parseDirty } from '../../shared/bug/env.ts'
 
 /** 每条 git 命令最多等这么久：五条加起来也不会让交报告卡住十几秒 */
@@ -63,10 +65,11 @@ export function collectBugEnv(dir: string, who: { cli: string; model: string }, 
 }
 
 /**
- * 这个对话用的 CLI 名字和模型：对话上选了就用对话的，没选用它的 Agent 的；名字取 CLI 定义里的 name（自定义 CLI 没有定义就写 id）
+ * 这个对话这一轮用的 CLI 名字和模型：供应商、全局三档定的 CLI 不在对话和角色上，按这一轮实际的算，
+ * 不然环境里写的不是跑出问题的那个。名字取 CLI 定义里的 name（自定义 CLI 没有定义就写 id）
  */
-export function bugWho(ctx: { task: Pick<Task, 'cli' | 'model' | 'agentId'>; agents: Agent[] }) {
-  const agent = ctx.agents.find((a) => a.id === ctx.task.agentId)
-  const cli = ctx.task.cli || agent?.cli || ''
-  return { cli: getCli(cli)?.name ?? cli, model: ctx.task.model || agent?.model || '' }
+export function bugWho(ctx: { task: Task; agents: Agent[]; settings: Settings }) {
+  const agent = ctx.agents.find((a) => a.id === ctx.task.agentId) ?? { ...defaultAgent(), id: '' }
+  const run = convRun(agent, ctx.task, ctx.settings)
+  return { cli: getCli(run.cli)?.name ?? run.cli, model: runModelName(run, ctx.settings) }
 }

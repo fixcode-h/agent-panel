@@ -624,7 +624,7 @@ test('自动重跑的每个调用点：环境性重试的计数和留痕都带�
       `重跑前没在对话里留痕：${block.replace(/\s+/g, ' ').slice(0, 120)}`,
     )
   }
-  // 除首次进入这一轮的 `runAgent(ctx, call)` 外，其余每个调用都是重跑或又一次完整调用：
+  // 除首次进入这一轮的 `runAgent(ctx, call, freshRetry(seat))` 外，其余每个调用都是重跑或又一次完整调用：
   // 缺 envStalls 会让「只重试一次」失效，缺 envStallNotes 会让重试成功后那张红卡收不掉（评审 R2 就是这么漏的）。
   // 续接记录收在 RetryState 里：重跑展开 `...rs` 接着传，又一次完整调用用 keepEnvStall(rs)，两种都带上了这两项。
   // 压缩轮那种 `await runAgent(...)` 也算在内——它同样会走到环境性失败的重试分支
@@ -632,7 +632,7 @@ test('自动重跑的每个调用点：环境性重试的计数和留痕都带�
   assert.ok(reruns.length >= 8, `至少有几处重跑：${reruns.length}`)
   // runner.ts 里除了首次进入和 rerun 的接线，不许再有别的 runAgent 调用（要重跑就写进 run-recover / run-finish）
   const again = callsOf(runner, 'runAgent').filter(
-    (c) => !/^runAgent\(ctx, (call|next, nextRs)\)$/.test(c.replace(/\s+/g, ' ')),
+    (c) => !/^runAgent\(ctx, (call, freshRetry\(seat\)|next, nextRs)\)$/.test(c.replace(/\s+/g, ' ')),
   )
   for (const c of [...reruns, ...again])
     assert.match(

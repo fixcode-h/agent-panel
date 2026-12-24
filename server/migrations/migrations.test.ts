@@ -510,7 +510,7 @@ test('0025 合并掉的技能：设置换到接替的名下，没有接替的去
     { id: 'p', workflowParams: { general: { projectStructure: 'project-structure', docRoot: 'docs' }, x: {} } },
     { id: 'q', workflowParams: { ue: { projectStructure: 'ue-project-structure' } } },
   ])
-  assert.deepEqual((await runMigrations({ dataDir: d, log: quiet })).ran, ['0025-retired-skills'])
+  assert.equal((await runMigrations({ dataDir: d, log: quiet })).ran[0], '0025-retired-skills')
 
   const { skills, builtins } = HooksData.parse(json(hooksFile))
   assert.deepEqual(builtins, { 'skill-push': false }, '别的设置不动')

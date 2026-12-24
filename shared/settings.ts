@@ -18,6 +18,8 @@ import {
   modelsForProtocol,
   type ApiConfig,
 } from './accounts.ts'
+import { runKey } from './providers/ref.ts'
+import { routeRun, turnSettings, type RunRoute, type RunSource } from './providers/route.ts'
 
 export const defaultSettings = (): Settings => Settings.parse({})
 
@@ -324,22 +326,33 @@ export const supportsEffort = (cli: string, effort: string) => {
   return !!def && (def.effortsFromModel || def.efforts.some((e) => e.id === effort))
 }
 
-/** Agent 实际使用的 CLI：没选时用系统默认 */
-export const agentCli = (a: { cli: string }, settings: Settings) => a.cli || defaultCli(settings)
+const routeOf = (a: RunSource, settings: Settings) => routeRun(a, settings, () => defaultCli(settings))
 
 /**
- * Agent 实际传给 CLI 的模型和思考强度：
- * 模型为空时用 CLI 的默认模型（也可以是档位）；档位换成设置里对应的模型；
- * 思考强度依次取 Agent 自己的、档位的、CLI 默认的。
+ * Agent 实际使用的 CLI：选了就是选的那个；没选时跟着模型所在的供应商配，都没有用系统默认。
+ * 有 model 的一定要传进来：只传 cli 会算成默认档位用的那个 CLI
  */
-export function agentRun(a: { cli: string; model: string; effort?: string }, settings: Settings) {
-  const cli = agentCli(a, settings)
-  const cs = cliSettings(settings, cli)
-  const pick = a.model || cs.defaultModel
-  const t = tierOf(pick)
-  let model = t ? cs.tiers[t.id].model : pick
-  // API 方式只认 API 里配的模型：别的协议后缀换成当前协议的，找不到就换成第一个可用模型
-  if (cs.api?.models.length) {
+export const agentCli = (a: RunSource, settings: Settings) => routeOf(a, settings).cli
+
+/**
+ * Agent 实际用哪个 CLI、哪家供应商、哪个模型、什么思考强度（只算选的，装没装、停没停用由执行前检查）：
+ * - 模型写了供应商、或者没指定 CLI 而启用了全局三档的，按 shared/providers/route.ts 定；
+ * - 其余照旧：模型为空时用 CLI 的默认模型（也可以是档位），档位换成这个 CLI 设置里对应的模型。
+ * 思考强度依次取 Agent 自己的、档位的、CLI 默认的。
+ *
+ * 要这一轮的 CLI 设置（环境变量、接口、上下文）用 `runCliSettings(settings, run)`，
+ * 不要再写 `cliSettings(settings, run.cli)`：那样取到的是这个 CLI 自己绑的那家，不是这一轮要用的那家
+ */
+export function agentRun(a: RunSource & { effort?: string }, settings: Settings) {
+  const route = routeOf(a, settings)
+  const { cli } = route
+  const cs = runCliSettings(settings, { cli, route })
+  const pick = route.model || cs.defaultModel
+  const t = MODEL_TIERS.find((x) => x.id === route.tier) ?? tierOf(pick)
+  let model = tierOf(pick) ? cs.tiers[tierOf(pick)!.id].model : pick
+  // API 方式只认 API 里配的模型：别的协议后缀换成当前协议的，找不到就换成第一个可用模型。
+  // 点名要某家某个模型的不走「换成第一个」：routeRun 已经查过它在不在列表里，不在就带着 problem 回来
+  if (cs.api?.models.length && !route.problem) {
     const auth = getCli(cli)?.auth
     const prefix = apiModelPrefix(auth, cs.api)
     const native = prefix && model.startsWith(prefix) ? model.slice(prefix.length) : model
@@ -351,26 +364,66 @@ export function agentRun(a: { cli: string; model: string; effort?: string }, set
   // Agent 自己选的思考强度换了 CLI 后可能不支持（例如跟随默认 CLI 换成了 Command Code），这时用档位的
   const own = a.effort && supportsEffort(cli, a.effort) ? a.effort : ''
   const effort = own || (t ? cs.tiers[t.id].effort : '') || cs.defaultEffort
-  return { cli, model, effort, tier: t }
+  return { cli, model, effort, tier: t, api: cs.api?.id ?? '', route, problem: route.problem }
+}
+export type AgentRun = ReturnType<typeof agentRun>
+
+/** 两次算出来的是不是换了：同名模型换了一家供应商也算（等下一句的进程、会话、预热都要重开） */
+export const runChanged = (a: AgentRun, b: AgentRun) =>
+  a.cli !== b.cli || a.api !== b.api || a.model !== b.model || a.effort !== b.effort
+
+/** 这一轮的整份设置：clis[run.cli] 换成走这一轮的供应商；传给还在自己取 cliSettings 的旧代码用 */
+export const runSettings = (settings: Settings, run: { route: RunRoute }) => turnSettings(settings, run.route)
+
+/** 这一轮的 CLI 设置：接口、密钥、环境变量、上下文上限都是这一轮要用的那家的 */
+export const runCliSettings = (settings: Settings, run: { cli: string; route: RunRoute }) =>
+  cliSettings(turnSettings(settings, run.route), run.cli)
+
+/**
+ * 这一轮的模型在供应商那边叫什么：去掉 CLI 自己加的 provider 前缀（Pi、Command Code 的 `deepseek/`）。
+ * 直连、记账、比「是不是同一个模型」都用它：`run.model` 是交给 CLI 的写法，直接发给接口会报模型不存在，
+ * 记进账本会把同一个模型拆成两行。`bareModel` 去的是「供应商::」，不管这个前缀
+ */
+export function runModelName(run: Pick<AgentRun, 'cli' | 'model' | 'route'>, settings: Settings) {
+  const api = runCliSettings(settings, run).api
+  const prefix = api ? apiModelPrefix(getCli(run.cli)?.auth, api) : ''
+  return prefix && run.model.startsWith(prefix) ? run.model.slice(prefix.length) : run.model
 }
 
-/** Agent 实际用的权限：自己指定且这个 CLI 支持就用自己的，否则跟随 CLI 设置（换过 CLI 时旧值可能不认） */
-export function agentPermission(a: { cli: string; permission?: string }, settings: Settings) {
-  const cli = agentCli(a, settings)
+/** 一次运行的键：是谁家的哪个模型。备用顺序、临时改道按它比（shared/providers/ref.ts） */
+export const runKeyOf = (run: Pick<AgentRun, 'cli' | 'api' | 'model' | 'route'>, settings: Settings) =>
+  runKey({ cli: run.cli, api: run.api, model: runModelName(run, settings) })
+
+/**
+ * 角色自己写的额外参数这一轮带不带：参数是写给某个 CLI 的，角色自己会用哪个就是写给哪个的。
+ * 对话里换了供应商、临时改道都可能换掉 CLI，别的 CLI 不认这些参数，一带上就启动失败
+ */
+export const roleArgs = (role: RunSource & { extraArgs: string[] }, cli: string, settings: Settings) =>
+  role.extraArgs.length && agentCli(role, settings) === cli ? role.extraArgs : []
+
+/**
+ * Agent 实际用的权限：自己指定且这个 CLI 支持就用自己的，否则跟随 CLI 设置（换过 CLI 时旧值可能不认）。
+ * 已经算出这一轮用哪个 CLI 的要传进来：临时改道换掉的 CLI 只看角色算不出来，会把原来那个 CLI 的权限档交给新的
+ */
+export function agentPermission(
+  a: RunSource & { permission?: string },
+  settings: Settings,
+  cli = agentCli(a, settings),
+) {
   const ok = a.permission && getCli(cli)?.permissions.some((p) => p.id === a.permission)
   return ok ? a.permission! : cliSettings(settings, cli).permission
 }
 
 /** 列表里显示的模型：「中档 · sonnet」「opus」「默认 · sonnet」 */
 export function modelText(
-  a: { cli: string; model: string; effort?: string },
+  a: RunSource & { model: string; effort?: string },
   settings: Settings,
-  /** 界面上显示的模型名（配了映射显示映射到的模型）；不给照原样 */
-  name: (model: string, cli: string) => string = (m) => m,
+  /** 界面上显示的模型名（配了映射显示映射到的模型）；不给照原样。api 是这一轮的供应商 id，用账号时是空串 */
+  name: (model: string, cli: string, api: string) => string = (m) => m,
 ) {
   const r = agentRun(a, settings)
   const tier = tierOf(a.model)
-  const shown = r.model ? name(r.model, r.cli) : ''
+  const shown = r.model ? name(r.model, r.cli, r.api) : ''
   const m = shown || t('Agent 默认')
   return tier
     ? t('{tier}档 · {model}', { tier: tier.label, model: m })

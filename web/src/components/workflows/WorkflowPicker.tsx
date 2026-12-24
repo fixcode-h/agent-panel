@@ -19,7 +19,7 @@ export function WorkflowPicker({
   onChange: (id: string) => void
   emptyLabel: string
 }) {
-  const { workflows, agents, clis } = useData()
+  const { workflows, agents, clis, settings } = useData()
   const listed = unfolded(workflows, value)
   const current = workflows.find((w) => w.id === value)
   const mainName = (id: string) => agents.find((a) => a.id === id)?.name ?? t('直接用 Agent')
@@ -39,10 +39,10 @@ export function WorkflowPicker({
           {listed.map((w) => (
             <PopoverClose key={w.id} className={menuItem} onClick={() => onChange(w.id)}>
               <span
-                title={isReady(workflowChecks(w, agents, clis, workflows)) ? t('就绪') : t('未就绪')}
+                title={isReady(workflowChecks(w, agents, { clis, settings }, workflows)) ? t('就绪') : t('未就绪')}
                 className={cn(
                   'h-2 w-2 shrink-0 rounded-full',
-                  isReady(workflowChecks(w, agents, clis, workflows)) ? 'bg-success' : 'bg-warning',
+                  isReady(workflowChecks(w, agents, { clis, settings }, workflows)) ? 'bg-success' : 'bg-warning',
                 )}
               />
               <span className="flex min-w-0 flex-1 flex-col">

@@ -2,12 +2,10 @@
 import type { AgentCall } from '../../shared/engine/host.ts'
 import { ApiSlot } from '../cli/api-slots.ts'
 import type { RealContext } from './real-context.ts'
-import { type TaskStep, aliasAgent } from '../../shared/schema.ts'
-import { agentRun, cliSettings, defaultCli } from '../../shared/settings.ts'
+import type { TaskStep } from '../../shared/schema.ts'
+import { runCliSettings } from '../../shared/settings.ts'
 import { clearApiWait, markApiWait } from './api-wait.ts'
-import { nodeAgentRun } from '../../shared/agents/role.ts'
-import { turnRole } from '../../shared/conv-mode.ts'
-import { withTaskModel } from '../../shared/tasks/run.ts'
+import { callRun } from './call-run.ts'
 
 /** 两个信号任一触发就触发（AbortSignal.any 要 Node 20.3+；包现在要求 22，这里留着兜底） */
 export function anySignal(a: AbortSignal, b: AbortSignal) {
@@ -30,15 +28,11 @@ export const slotKey = (taskId: string, step: string) => `${taskId}\n${step}`
 /** 正停在 wait_results / ask_main 里等别人的调用（slotKey）：见 yieldApiSlot */
 export const inToolWait = new Set<string>() // 模块状态：会话，跟着进程或连接一起没
 
-/** 这次调用要用的 API：CLI 的登录方式是 API 时才有；账号登录不受并发上限管 */
+/** 这次调用要走哪家供应商：用账号跑的没有，不受并发上限管 */
 export function callApi(ctx: RealContext, call: AgentCall) {
-  const id = ctx.agents.some((a) => a.id === call.agentId) ? call.agentId : aliasAgent(call.agentId)
-  const found = turnRole(ctx.task, ctx.agents, id)
-  // 找不到角色时由 runAgent 报错
-  if (!found) return undefined
-  const agent =
-    call.tier !== undefined ? nodeAgentRun(found, call.tier, defaultCli(ctx.settings)) : withTaskModel(found, ctx.task)
-  return cliSettings(ctx.settings, agentRun(agent, ctx.settings).cli).api
+  const picked = callRun(ctx, call)
+  // 找不到角色、选的供应商用不了：由 resolveTarget 报错，不用先排队
+  return picked && !picked.run.problem ? runCliSettings(ctx.settings, picked.run).api : undefined
 }
 
 /**

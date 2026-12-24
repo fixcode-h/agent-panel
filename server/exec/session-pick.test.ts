@@ -112,6 +112,28 @@ test('换模型时接口也换了：开新会话带文字，对话里写从哪�
   assert.equal(cross.go().note, '')
 })
 
+test('节点、子任务换了一家供应商接着跑：旧会话丢掉重开，在它下面写一行；还是原来那家的照旧续接', () => {
+  const step = (api: string) => {
+    const { task } = pick([], { model: 'a' })
+    task.steps = [{ id: 'a1', usage: { cli: 'claude', api: 'api-1' } }] as Task['steps']
+    const def = getCli('claude')!
+    const same = { def, cliId: 'claude', model: 'a', effort: '', cwd: '/p', task, apis, sessionKey: 'a1' }
+    return pickSession({
+      ...same,
+      cs: { api: { id: api } },
+      chat: false,
+      compact: false,
+      prewarm: false,
+      retryCarry: '',
+    })
+  }
+  const kept = step('api-1')
+  assert.deepEqual([kept.resume, kept.stale, kept.note], ['s1', false, ''])
+  const moved = step('api-2')
+  assert.deepEqual([moved.resume, moved.stale], [undefined, true])
+  assert.match(moved.note, /乙家/)
+})
+
 test('只换接口、模型没变：照旧续接', () => {
   const r = pick([{ model: 'a', api: 'api-1' }], { model: 'a', api: 'api-2' })
   assert.deepEqual([r.resume, r.note, r.mixed()], ['s1', '', true])

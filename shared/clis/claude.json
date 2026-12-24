@@ -430,6 +430,7 @@
     "accountNote": "",
     "api": {
       "protocols": ["anthropic"],
+      "autoFor": ["anthropic"],
       "defaultProvider": "agentpanel",
       "modelSource": "api",
       "modelPrefix": "",
@@ -437,6 +438,12 @@
         "ANTHROPIC_BASE_URL": "{baseUrl}",
         "{keyEnv}": "{apiKey}"
       },
+      "dropEnv": [
+        "ANTHROPIC_CUSTOM_HEADERS",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY"
+      ],
       "args": [],
       "edits": [],
       "configCleanup": [

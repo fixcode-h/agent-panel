@@ -181,7 +181,7 @@ export function deployApi(deps: {
       const readers = docClis()
         .filter((d) => cliSettings(settings, d.id).enabled)
         .map((d) => d.name)
-      // 在用户目录里只读运行：全局说明和具体项目无关
+      // 全局说明和具体项目无关：走供应商的直接问接口，用账号的让 CLI 在用户目录里只读运行
       return deps.startDoc(c, { ...p.data, path: 'AGENTS.md', prompt: globalDocPrompt(p.data, readers) }, homedir())
     })
 }

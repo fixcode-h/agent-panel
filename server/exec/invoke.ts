@@ -25,6 +25,7 @@ import { proxyForRun } from '../mcp-proxy/launch.ts'
 import type { DeferredPluginServer } from '../plugins/more-tools.ts'
 import type { ActionCaller } from '../app-actions/registry.ts'
 import type { Orchestra } from '../../shared/engine/host.ts'
+import type { Settings } from '../../shared/schema.ts'
 import { supportedEffort } from '../models.ts'
 import { log } from '../log.ts'
 import { taskLog } from '../tasks/log.ts'
@@ -133,6 +134,12 @@ export const HARD_STOP = 'hard-stop'
  */
 export async function invokeCli(o: {
   cliId: string
+  /**
+   * 这一轮的设置（shared/settings.ts 的 runSettings）：接口、密钥、模型前缀都从它取。
+   * 忘了传的症状是「模型名是 A 家的、地址是 B 家的」：env 是调用方按 A 家算的，这里按 CLI 自己绑的 B 家去配。
+   * 不给时用现在存着的（用账号、或者 CLI 自己绑着那家时两份一样）
+   */
+  settings?: Settings
   command: string
   build: BuildOptions
   cwd: string
@@ -219,11 +226,12 @@ export async function invokeCli(o: {
   o = { ...o, onEvent: tracedEvents(o.owner?.taskId ?? '', o.owner?.step, o.onEvent), ...withLangNextTurns(o) }
   const def = getCli(o.cliId)!
   // 旧设置里的模型可能没带 API 的 provider 前缀（例如 deepseek/...），执行前按当前 API 归一化
-  const cs = cliSettings(await getSettings(), o.cliId)
+  const settings = o.settings ?? (await getSettings())
+  const cs = cliSettings(settings, o.cliId)
   const model = apiModelIdFor(o.build.model ?? '', def.auth, cs.api)
   const req = model === o.build.model ? o.build : { ...o.build, model }
   // 模型不认的思考强度会让 CLI 启动即报错退出（退出码 1），整个任务白跑：按读到的模型能力换成最接近的那档
-  const effort = await supportedEffort(o.cliId, model, req.effort)
+  const effort = await supportedEffort(o.cliId, model, req.effort, settings)
   if (effort !== (req.effort ?? ''))
     log.info('agent', `模型 ${model} 不支持 ${req.effort}，这次${effort ? `用 ${effort}` : '不带思考强度'}`, {
       cli: o.cliId,
@@ -272,7 +280,7 @@ export async function invokeCli(o: {
   let restore: (() => Promise<void>) | undefined
   let bridge: ReturnType<typeof openAskBridge> | undefined
   let slot: ReturnType<typeof claimPanelName> | undefined
-  let run = { ...o, build, env }
+  let run = { ...o, settings, build, env }
   // 结束前钩子只给挂了编排工具的调用（对话、子任务、节点）：压缩、审查这类操作只挂提问工具，不该被拦住
   // 本机装的版本比实测过的老时不装那几个事件（读不到版本照装），见 CLI 定义里的 minVersion
   const can = supportedEvents(def.hooks, knownVersion(def.id))
@@ -490,7 +498,7 @@ async function invoke(
   kill?: () => void,
 ): Promise<ProcessResult> {
   // 按这个 CLI 现在用账号还是 API，先把它的配置文件改成对应的样子
-  await prepareAuth(o.cliId)
+  await prepareAuth(o.cliId, { settings: o.settings })
   // 带上本机版本：老版本不认的参数（规则里的 minVersion）不加，免得启动即报错
   const built = def.buildArgs({ ...o.build, cliVersion: knownVersion(def.id) })
   // 钩子要先信任才会跑的 CLI：信任随参数带过去，不写它的配置文件（见 rpc/hook-trust.ts）

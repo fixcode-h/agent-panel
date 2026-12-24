@@ -13,11 +13,11 @@ import {
   apiModelPrefix,
   apiProvider,
   apiVars,
-  type ApiProtocol,
   fillEdits,
   fillTemplate,
   nativeModelId,
   modelsForProtocol,
+  panelFile,
   dropEmptyBaseUrl,
   pruneModelEntries,
   pruneProviderEntries,
@@ -38,7 +38,7 @@ import {
 } from '../shared/schema.ts'
 import { cliSettings } from '../shared/settings.ts'
 import { apiModelInfo, apiModelKey } from '../shared/models/catalog.ts'
-import { ANTHROPIC_VERSION, apiBalanceUrl, apiBaseUrl, apiModelsRequest } from '../shared/cli/api-vendors.ts'
+import { apiBalanceUrl, apiBaseUrl, apiModelsRequest } from '../shared/cli/api-vendors.ts'
 import { parseApiBalance, type ApiBalance } from '../shared/cli/api-balance.ts'
 import { stripAnsi } from '../shared/ansi.ts'
 import { t } from '../shared/i18n.ts'
@@ -55,6 +55,17 @@ import { dataPath, inDataDir, writeJsonAtomic, readJson } from './store.ts'
 import { writeCliConfigJson, writeCliConfigText } from './cli/config-write.ts'
 import { outsideScope } from './cli/outside.ts'
 import { applyEnvEdit } from './cli/env-edit.ts'
+import {
+  accountRunEdits,
+  dropEntries,
+  entryBoxes,
+  goneProviders,
+  ownEntryEdits,
+  providerNames,
+  queued,
+} from './cli/provider-entries.ts'
+import { apiErrorDetail, apiFetch, hidingKey } from './oneshot/client.ts'
+import { probeApiModel } from './oneshot/probe.ts'
 
 /**
  * CLI 的账号：登录最终就是在 CLI 的配置目录里写下凭据文件，所以
@@ -676,9 +687,15 @@ async function writeModelInput(def: CliDefinition, api: ApiConfig, provider: str
 
 /**
  * API 方式只留一份接口配置：同一个地址（忽略 /v1）和密钥的旧 provider 从 CLI 配置里删掉，
- * 保留正在用的那个；不同接口的 provider 不动。
+ * 保留正在用的那个和设置里还有的（apis）；不同接口的 provider 不动。
  */
-async function pruneApiProviders(def: CliDefinition, api: ApiConfig, provider: string, env: NodeJS.ProcessEnv) {
+async function pruneApiProviders(
+  def: CliDefinition,
+  api: ApiConfig,
+  provider: string,
+  env: NodeJS.ProcessEnv,
+  apis: ApiConfig[],
+) {
   const spec = def.auth?.api?.pruneProviders
   if (!spec) return
   const vars = apiVars(api, def.auth?.api?.wire, provider, def.auth?.api?.baseUrl)
@@ -687,7 +704,8 @@ async function pruneApiProviders(def: CliDefinition, api: ApiConfig, provider: s
   if (!isObj(data)) return
   // 写进配置的是实际要用的地址：用户留空时用的是厂家默认地址，清理旧 provider 也按它比
   const used = { ...api, baseUrl: apiBaseUrl(api) }
-  if (!pruneProviderEntries(data, fillTemplate(spec.at, vars), provider, used, spec)) return
+  const keep = providerNames(apis, def.auth!.api!.defaultProvider)
+  if (!pruneProviderEntries(data, fillTemplate(spec.at, vars), provider, used, spec, keep)) return
   await mkdir(path.dirname(file), { recursive: true })
   await writeCliConfigJson(file, data)
 }
@@ -732,61 +750,99 @@ async function pruneApiModels(def: CliDefinition, api: ApiConfig, provider: stri
   await writeCliConfigJson(file, data)
 }
 
+/** 这个 CLI 的 API 配置写在哪几个文件：改之前按它们排队 */
+const apiFiles = (def: CliDefinition, env: NodeJS.ProcessEnv) => {
+  const spec = def.auth!.api!
+  const at = [
+    ...spec.edits,
+    ...spec.configCleanup,
+    ...spec.accountEdits,
+    ...(spec.dropEmptyBaseUrl ? [spec.dropEmptyBaseUrl] : []),
+  ]
+  return at.map((e) => expand(panelFile(e.file), env))
+}
+
 /**
- * 调用 CLI 之前：按这个 CLI 现在用账号还是 API，把配置文件改成对应的样子
- * （例如 Command Code 的自定义接口）。没有这类配置的 CLI 什么都不做
+ * 调用 CLI 之前：按这一轮用账号还是哪家的 API，把配置文件改成对应的样子（例如 Command Code 的自定义接口）。
+ * 没有这类配置的 CLI 什么都不做。
+ * settings 传这一轮的（shared/settings.ts 的 runSettings）：同一个 CLI 可能正替好几家跑，只加、只改这一家的条目，
+ * 别人的不动（见 cli/provider-entries.ts）；不给时用存着的设置
  */
-export async function prepareAuth(cliId: string, lastProvider?: string) {
+export async function prepareAuth(cliId: string, o: { settings?: Settings; lastProvider?: string } = {}) {
   const def = getCli(cliId)
   const spec = def?.auth?.api
   const edits = spec && [spec.edits, spec.configCleanup, spec.accountEdits]
   if (!def?.auth || !spec || (!edits?.some((e) => e.length) && !spec.dropEmptyBaseUrl)) return
-  const auth = def.auth
   try {
+    const settings = o.settings ?? (await getSettings())
+    const env = childEnv(cliSettings(settings, cliId).env)
     // 这里改的都是 CLI 自己的配置文件：记在「自定义 API」这一种外写名下
-    await outsideScope(cliId, 'api-config', async () => {
-      const settings = await getSettings()
-      const cs = cliSettings(settings, cliId)
-      const env = childEnv(cs.env)
-      if (cs.api && apiFits(auth, cs.api)) {
-        const injection = apiInjection(auth, cs.api)
-        // 先删历史留下的空 baseUrl 键（Pi 的 models.json 一条空地址就让整份失效），再写本次配置
-        await dropEmptyApiBaseUrls(def, injection.provider, cs.api, env)
-        // 启动参数里固定带着这个文件（Pi 的 -e 指向不存在的文件会直接退出）：地址没填时也要有
-        await writePanelFiles(injection.files)
-        if (injection.missingBaseUrl) {
-          // 地址为空：不写 API 配置，并把面板之前写进去的 provider 清掉，免得 Pi 继续用旧端点和密钥
-          log.warn('accounts', 'API 没有接口地址，不写 CLI 配置并清掉旧 provider', { cli: cliId, api: cs.api.name })
-          await applyEdits(fillEdits(spec.accountEdits, auth, undefined, injection.provider), env)
-          return
-        }
-        await applyEdits(injection.edits, env)
-        // 密钥只用环境变量带给 CLI；以前写进配置文件的清掉
-        await applyEdits(injection.configCleanup, env)
-        await writeModelEfforts(def, cs.api, injection.provider, env, cs.command)
-        await writeModelLimits(def, cs.api, injection.provider, env)
-        await writeModelInput(def, cs.api, injection.provider, env)
-        await pruneApiProviders(def, cs.api, injection.provider, env)
-        await pruneApiModels(def, cs.api, injection.provider, env)
-      } else {
-        // 切回账号时优先用上一次真正写进去的 provider；没有时再用当前选中的 API
-        const cleanup = lastProvider
-          ? undefined
-          : cliApi(
-              auth,
-              settings.apis.find((a) => a.id === cs.apiId),
-              cs.apiProtocol,
-            )
-        // 账号方式也要清：历史坏数据会让整份 models.json 失效，切回账号也加载不到
-        const provider =
-          lastProvider?.trim() || (cleanup ? apiProvider(cleanup, spec.defaultProvider) : spec.defaultProvider)
-        await dropEmptyApiBaseUrls(def, provider, cleanup, env)
-        await applyEdits(fillEdits(spec.accountEdits, auth, cleanup, lastProvider), env)
-      }
-    })
+    await outsideScope(cliId, 'api-config', () =>
+      queued(apiFiles(def, env), () => writeAuth(def, settings, env, o.lastProvider)),
+    )
   } catch (e) {
     log.warn('accounts', '切换账号 / API 的配置没写成功', { cli: cliId, error: (e as Error).message })
   }
+}
+
+async function writeAuth(def: CliDefinition, settings: Settings, env: NodeJS.ProcessEnv, lastProvider?: string) {
+  const auth = def.auth!
+  const spec = auth.api!
+  const cs = cliSettings(settings, def.id)
+  if (cs.api && apiFits(auth, cs.api)) {
+    const injection = apiInjection(auth, cs.api)
+    // 先删历史留下的空 baseUrl 键（Pi 的 models.json 一条空地址就让整份失效），再写本次配置
+    await dropEmptyApiBaseUrls(def, injection.provider, cs.api, env)
+    // 启动参数里固定带着这个文件（Pi 的 -e 指向不存在的文件会直接退出）：地址没填时也要有
+    await writePanelFiles(injection.files)
+    if (injection.missingBaseUrl) {
+      // 地址为空：不写 API 配置，并把面板之前写进去的 provider 清掉，免得 Pi 继续用旧端点和密钥
+      log.warn('accounts', 'API 没有接口地址，不写 CLI 配置并清掉旧 provider', { cli: def.id, api: cs.api.name })
+      await applyEdits(fillEdits(ownEntryEdits(auth), auth, undefined, injection.provider), env)
+      return
+    }
+    await applyEdits(injection.edits, env)
+    // 密钥只用环境变量带给 CLI；以前写进配置文件的清掉
+    await applyEdits(injection.configCleanup, env)
+    await writeModelEfforts(def, cs.api, injection.provider, env, cs.command)
+    await writeModelLimits(def, cs.api, injection.provider, env)
+    await writeModelInput(def, cs.api, injection.provider, env)
+    await pruneApiProviders(def, cs.api, injection.provider, env, settings.apis)
+    await pruneApiModels(def, cs.api, injection.provider, env)
+    return
+  }
+  // 切回账号时优先用上一次真正写进去的 provider；没有时再用当前选中的 API
+  const cleanup = lastProvider
+    ? undefined
+    : cliApi(
+        auth,
+        settings.apis.find((a) => a.id === cs.apiId),
+        cs.apiProtocol,
+      )
+  // 账号方式也要清：历史坏数据会让整份 models.json 失效，切回账号也加载不到
+  const provider = lastProvider?.trim() || (cleanup ? apiProvider(cleanup, spec.defaultProvider) : spec.defaultProvider)
+  await dropEmptyApiBaseUrls(def, provider, cleanup, env)
+  await applyEdits(fillEdits(accountRunEdits(auth, settings.apis), auth, cleanup, lastProvider), env)
+}
+
+/** 从设置里删掉的、改了名的供应商：把它在 CLI 配置里的那一条清掉（运行时不删，见 cli/provider-entries.ts） */
+async function dropGoneProviders(def: CliDefinition, prev: Settings, next: Settings) {
+  const names = goneProviders(prev.apis, next.apis, def.auth!.api!.defaultProvider)
+  const env = childEnv(cliSettings(next, def.id).env)
+  const boxes = entryBoxes(def.auth).map((b) => ({ ...b, file: expand(panelFile(b.file), env) }))
+  if (!names.length || !boxes.length) return
+  const keys = prev.apis.map((a) => a.apiKey)
+  await outsideScope(def.id, 'api-config', () =>
+    queued(
+      boxes.map((b) => b.file),
+      async () => {
+        for (const b of boxes) {
+          const data = await readJsonFile(b.file)
+          if (data && dropEntries(data, b.at, names, keys)) await writeCliConfigJson(b.file, data)
+        }
+      },
+    ),
+  ).catch((e: Error) => log.warn('accounts', '删掉的供应商没能从 CLI 配置里清掉', { cli: def.id, error: e.message }))
 }
 
 /**
@@ -807,11 +863,12 @@ function authSignature(settings: Settings, cliId: string) {
 export async function syncCliAuths(prev: Settings, next: Settings) {
   for (const def of CLIS) {
     if (!def.auth?.api) continue
+    await dropGoneProviders(def, prev, next)
     if (authSignature(prev, def.id) === authSignature(next, def.id)) continue
     const prevCs = cliSettings(prev, def.id)
     const prevApi = prev.apis.find((a) => a.id === prevCs.apiId)
     const lastProvider = prevApi ? apiProvider(prevApi, def.auth.api.defaultProvider) : undefined
-    await prepareAuth(def.id, lastProvider)
+    await prepareAuth(def.id, { settings: next, lastProvider })
     // 模型从 CLI 列表读的（Command Code、Pi）账号列表只列账号的模型，不受配置里接口的影响，留着，
     // 切回账号时不用再等 CLI；看配置文件判断登录方式的（Claude Code、Codex）两种都要重读
     invalidateModels(def.id, def.auth.api.modelSource === 'cli' ? 'api' : undefined)
@@ -1035,12 +1092,6 @@ async function startLogin(def: CliDefinition): Promise<LoginJob> {
 
 // ---- 全局 API：读接口的模型列表 ----
 
-/** 探测用的提示词极短、输出只给 1 个 token：只为确认这个模型能通，不花额度 */
-const PROBE_PROMPT = 'ping'
-const PROBE_MAX_TOKENS = 1
-/** 探针比列模型慢（要等模型真的回一个 token），给宽一点但仍有限，不无限等 */
-const PROBE_TIMEOUT_MS = 60_000
-
 /**
  * 从 API 读可用的模型：按协议用对应的接口和请求头。
  * 接口地址按实际要用的算（用户填了就用自己的，留空时用厂家默认），和输入框里显示的一致
@@ -1051,13 +1102,13 @@ export async function fetchApiModels(
   const base = apiBaseUrl(api).replace(/\/+$/, '')
   if (!base) throw new Error(t('先填接口地址'))
   const { url, headers } = apiModelsRequest(api, base)
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) }).catch((e: Error) => {
+  const res = await apiFetch(url, { headers, signal: AbortSignal.timeout(20_000) }).catch((e: Error) => {
     throw new Error(t('连不上接口：{error}', { error: e.message }))
   })
   const body = (await res.json().catch(() => undefined)) as any
   if (!res.ok)
     throw new Error(
-      t('接口返回 {status}：{detail}', { status: String(res.status), detail: errorDetail(body, res.statusText) }),
+      t('接口返回 {status}：{detail}', { status: String(res.status), detail: apiErrorDetail(body, res.statusText) }),
     )
   const list: unknown[] = Array.isArray(body?.data) ? body.data : Array.isArray(body?.models) ? body.models : []
   const ids = list
@@ -1078,7 +1129,7 @@ export async function fetchApiBalance(api: Pick<ApiConfig, 'name' | 'apiKey'>): 
   if (!url) throw new Error(t('这个厂家不支持余额查询'))
   const apiKey = api.apiKey.trim()
   if (!apiKey) throw new Error(t('先填密钥'))
-  const res = await fetch(url, {
+  const res = await apiFetch(url, {
     headers: { authorization: `Bearer ${apiKey}` },
     signal: AbortSignal.timeout(20_000),
   }).catch((e: Error) => {
@@ -1087,129 +1138,9 @@ export async function fetchApiBalance(api: Pick<ApiConfig, 'name' | 'apiKey'>): 
   const body = await res.json().catch(() => undefined)
   if (!res.ok)
     throw new Error(
-      t('接口返回 {status}：{detail}', { status: String(res.status), detail: errorDetail(body, res.statusText) }),
+      t('接口返回 {status}：{detail}', { status: String(res.status), detail: apiErrorDetail(body, res.statusText) }),
     )
   return parseApiBalance(body)
-}
-
-// ---- 全局 API：用一个模型真的跑一次请求 ----
-
-/** 探针的输入：只用到列模型和发一个小请求要的字段；模型名只在报错里出现，不写日志 */
-export type ApiProbeInput = Pick<ApiConfig, 'protocol' | 'baseUrl' | 'apiKey' | 'authHeader'> & {
-  name?: string
-  model: string
-}
-
-/**
- * 用一个模型真的发一次最小的推理请求，确认这个模型是通的。
- * 成功返回实际用到的模型名；失败把上游的真实状态码和原因原文带出来，不重试、不吞错误。
- * 密钥只放在请求头里，错误文案只用固定文案和接口给的原因，不把密钥拼进去。
- */
-export async function probeApiModel(api: ApiProbeInput): Promise<{ model: string }> {
-  const base = apiBaseUrl(api).replace(/\/+$/, '')
-  if (!base) throw new Error(t('先填接口地址'))
-  const apiKey = api.apiKey.trim()
-  if (!apiKey) throw new Error(t('先填密钥'))
-  const model = api.model.trim()
-  if (!model) throw new Error(t('先选一个模型'))
-
-  const [url, body, headers] = probeRequest(api.protocol, base, model, apiKey, api.authHeader)
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...headers },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-  }).catch((e: Error) => {
-    // 超时在 Node 里报 TimeoutError：换成好读的一句，别把整套堆栈丢给用户
-    if (e.name === 'TimeoutError')
-      throw new Error(t('模型 {model} 在 {seconds} 秒内没有响应', { model, seconds: String(PROBE_TIMEOUT_MS / 1000) }))
-    throw new Error(t('连不上接口：{error}', { error: e.message }))
-  })
-  const text = await res.text().catch((e: Error) => {
-    // 上游先回 200、body 迟迟不吐时，超时发生在读 body 这一步：不能吞成空正文，
-    // 否则会掉到下面的「不是模型回复」分支，把超时报成内容不对
-    if (e.name === 'TimeoutError')
-      throw new Error(t('模型 {model} 在 {seconds} 秒内没有响应', { model, seconds: String(PROBE_TIMEOUT_MS / 1000) }))
-    // 读 body 断流：交给下面的判断，正文拿不到也算不通
-    return ''
-  })
-  if (!res.ok)
-    throw new Error(
-      t('接口返回 {status}：{detail}', {
-        status: String(res.status),
-        detail: errorDetail(text, res.statusText),
-      }),
-    )
-  // 有的接口出错也回 200：把原因当正文回来时同样算不通
-  if (!looksLikeAnswer(api.protocol, text))
-    throw new Error(t('接口返回的内容不是模型回复：{detail}', { detail: text.slice(0, 200) }))
-  return { model }
-}
-
-/** 从接口回的错误里取一句能看的说明：兼容各家的 error.message / error / message 写法；传正文文本时先解析 */
-function errorDetail(bodyOrText: unknown, statusText: string) {
-  const body = typeof bodyOrText === 'string' ? jsonBody(bodyOrText) : (bodyOrText as any)
-  // error 是对象但没有 message 时（如 {error:{type:'invalid_request_error'}}）不能直接 String()，
-  // 那样会输出 [object Object]；退到 type / code，都没有就只用状态文本
-  const raw = body?.error?.message ?? body?.error ?? body?.message
-  const detail =
-    raw === undefined || raw === null
-      ? statusText
-      : typeof raw === 'string'
-        ? raw
-        : (raw?.message ?? raw?.type ?? raw?.code ?? statusText)
-  return String(detail ?? statusText).slice(0, 200)
-}
-
-/** 正文解成 JSON；不是 JSON 时给 undefined（有的接口出错回的是 HTML 或空正文） */
-function jsonBody(text: string): any {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return undefined
-  }
-}
-
-/** 回复里真的有一段模型输出才算通 */
-function looksLikeAnswer(protocol: ApiProtocol, text: string) {
-  const body = jsonBody(text)
-  if (protocol === 'anthropic') return Array.isArray(body?.content)
-  if (protocol === 'openai-responses') return !!body?.output
-  return Array.isArray(body?.choices)
-}
-
-/**
- * 按协议构造最小的一次推理请求：地址、请求体、认证头。
- * Anthropic 要 /v1/messages（地址自带 /v1 时不重复），OpenAI 的两种协议分别是 /responses 和 /chat/completions。
- */
-export function probeRequest(
-  protocol: ApiProtocol,
-  base: string,
-  model: string,
-  apiKey: string,
-  authHeader: ApiConfig['authHeader'],
-): [string, Record<string, unknown>, Record<string, string>] {
-  const v1 = /\/v1$/.test(base) ? base : `${base}/v1`
-  if (protocol === 'anthropic')
-    return [
-      `${v1}/messages`,
-      { model, max_tokens: PROBE_MAX_TOKENS, messages: [{ role: 'user', content: PROBE_PROMPT }] },
-      {
-        'anthropic-version': ANTHROPIC_VERSION,
-        ...(authHeader === 'bearer' ? { authorization: `Bearer ${apiKey}` } : { 'x-api-key': apiKey }),
-      },
-    ]
-  if (protocol === 'openai-responses')
-    return [
-      `${v1}/responses`,
-      { model, input: PROBE_PROMPT, max_output_tokens: PROBE_MAX_TOKENS },
-      { authorization: `Bearer ${apiKey}` },
-    ]
-  return [
-    `${v1}/chat/completions`,
-    { model, max_tokens: PROBE_MAX_TOKENS, messages: [{ role: 'user', content: PROBE_PROMPT }] },
-    { authorization: `Bearer ${apiKey}` },
-  ]
 }
 
 export function accountsApi() {
@@ -1262,7 +1193,8 @@ export function accountsApi() {
         guard(async (c) => {
           const p = accountsContract.apiModels.body.safeParse(await c.req.json())
           if (!p.success) return c.json({ error: z.prettifyError(p.error) }, 400)
-          return c.json({ models: await fetchApiModels(await storedKey(p.data)) })
+          const api = await storedKey(p.data)
+          return c.json({ models: await hidingKey(api, fetchApiModels(api)) })
         }),
       )
       // 用一个模型真的跑一次最小请求，确认这个模型是通的（设置页「测试连接」选了模型时走这里）
@@ -1271,7 +1203,8 @@ export function accountsApi() {
         guard(async (c) => {
           const p = accountsContract.apiProbe.body.safeParse(await c.req.json())
           if (!p.success) return c.json({ error: z.prettifyError(p.error) }, 400)
-          return c.json(await probeApiModel(await storedKey(p.data)))
+          const api = await storedKey(p.data)
+          return c.json(await hidingKey(api, probeApiModel(api)))
         }),
       )
       // 查 API 账户余额（在服务端请求：密钥不发给页面里的第三方地址，也不受跨域限制）
@@ -1280,7 +1213,8 @@ export function accountsApi() {
         guard(async (c) => {
           const p = accountsContract.apiBalance.body.safeParse(await c.req.json())
           if (!p.success) return c.json({ error: z.prettifyError(p.error) }, 400)
-          return c.json(await fetchApiBalance(await storedKey(p.data)))
+          const api = await storedKey(p.data)
+          return c.json(await hidingKey(api, fetchApiBalance(api)))
         }),
       )
       .post(

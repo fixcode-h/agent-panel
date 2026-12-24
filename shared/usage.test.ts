@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Task, TaskTurn } from './schema.ts'
+import { SpendLine } from './spend/line.ts'
 import {
   aggregateUsage,
   dayKey,
@@ -99,6 +100,13 @@ test('没有数据：桶照样按范围列出来，都是 0，合计也是 0', (
     tasks: 0,
     peak: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
     offPeak: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    spent: {},
+    official: {},
+    unpriced: 0,
+    old: {
+      peak: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      offPeak: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    },
   })
   // 统计范围：从第一天的零点到当前桶的下一天零点
   assert.equal(new Date(r.from).getDate(), 18)
@@ -178,6 +186,35 @@ test('均分的缓存写入不会摊出负数', () => {
   assert.equal(
     writes.reduce((n, w) => n + w, 0),
     2,
+  )
+})
+
+test('分叉出来的对话带着原对话的轮次：那几轮只在原对话里算，不算两遍', () => {
+  const before = turn(new Date(2026, 9, 19, 9), 100, 50)
+  const after = turn(new Date(2026, 9, 20, 9), 10, 5)
+  const fork = { ...task('fork', [before, after]), createdAt: new Date(2026, 9, 20, 8).toISOString() }
+  assert.deepEqual(
+    usageSamples(fork).map((s) => s.inputTokens),
+    [10],
+  )
+})
+
+test('升级前后的轮次混在一个对话里：缓存写入有明细的按明细，剩下的只摊给老轮次；还在跑的按已经记下的算', () => {
+  const line = (inputTokens: number, cacheWriteTokens: number) =>
+    SpendLine.parse({ api: 'ds', model: 'f', inputTokens, cacheWriteTokens, currency: 'CNY', price: 'builtin' })
+  const old = turn(new Date(2026, 9, 20, 7), 100, 0)
+  const done = { ...turn(new Date(2026, 9, 20, 8), 50, 0), spend: [line(50, 5)] }
+  const running = { ...turn(new Date(2026, 9, 20, 9), 0, 0), status: 'running' as const, spend: [line(30, 3)] }
+  assert.deepEqual(
+    usageSamples(task('mix', [old, done, running], { cacheWriteTokens: 28 })).map((s) => [
+      s.inputTokens,
+      s.cacheWriteTokens,
+    ]),
+    [
+      [100, 20],
+      [50, 5],
+      [30, 3],
+    ],
   )
 })
 

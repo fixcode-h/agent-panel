@@ -2,8 +2,9 @@ import { Gauge } from 'lucide-react'
 import type { ConvBudget } from '@shared/tasks/runtime-schema'
 import { getCli } from '@shared/clis'
 import { apiModelInfo } from '@shared/models/catalog'
-import { costKnown } from '@shared/models/price'
-import { cliSettings, defaultSettings } from '@shared/settings'
+import { isProviderRef } from '@shared/providers/ref'
+import { agentRun, defaultSettings, runCliSettings } from '@shared/settings'
+import { priceSource } from '@shared/spend/price'
 import { t } from '@shared/i18n'
 import { useData } from '@/lib/data'
 import { useModelCatalog } from '@/lib/model-catalog'
@@ -14,15 +15,19 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/menu'
 const fmtM = (n: number) => +(n / 1e6).toFixed(2)
 
 /**
- * 这个模型的费用算不算得出来（分析稿 A6 ③），规则和服务端记费用用同一个 costKnown；API 里配了模型映射的按映射到的查。
- * 算不出来时费用一直是 0，「费用上限」永远到不了，界面要直说，免得用户以为设了就管用
+ * 这个模型的费用算不算得出来（分析稿 A6 ③），规则和服务端记账用同一个 priceSource；供应商里配了模型映射的按映射到的查。
+ * 算不出来时费用一直是 0，「费用上限」永远到不了，界面要直说，免得用户以为设了就管用。
+ * api 是这一轮实际走的供应商 id（用账号是空串）；不知道就不传，按 cli、model 现算
  */
-export function useCostKnown(cli: string, model: string): boolean {
+export function useCostKnown(cli: string, model: string, api?: string): boolean {
   const { settings } = useData()
   const catalog = useModelCatalog()
-  const api = cliSettings(settings ?? defaultSettings(), cli).api
-  const entry = model ? apiModelInfo(model, api, catalog?.entries).entry : undefined
-  return costKnown(!!getCli(cli)?.cost, entry)
+  const s = settings ?? defaultSettings()
+  const run = agentRun({ cli, model, effort: '' }, s)
+  const via = api === undefined ? runCliSettings(s, run).api : s.apis.find((a) => a.id === api)
+  const name = isProviderRef(model) ? run.model : model || run.model
+  const entry = name ? apiModelInfo(name, via, catalog?.entries).entry : undefined
+  return !!priceSource({ entry, viaApi: !!via, reports: !!getCli(run.cli)?.cost })
 }
 
 /** 没填单价时费用上限旁边那一句 */
@@ -37,6 +42,7 @@ export function ConvBudgetChip({
   onChange,
   cli,
   model,
+  api,
   projectBudget,
   chip,
 }: {
@@ -45,12 +51,14 @@ export function ConvBudgetChip({
   /** 这个对话用的 CLI 和模型：判断费用算不算得出来 */
   cli: string
   model: string
+  /** 走哪家供应商，见 useCostKnown */
+  api?: string
   /** 项目设的上限：没单独设时照它算，写在说明里 */
   projectBudget?: ConvBudget
   /** 输入框工具条按钮的样式（TaskComposer 的 chip），从外面传进来免得两个文件互相引用 */
   chip: string
 }) {
-  const known = useCostKnown(cli, model)
+  const known = useCostKnown(cli, model, api)
   const num = (s: string) => Math.max(0, Number(s) || 0)
   const set = value.tokens > 0 || value.costUsd > 0
   const label = [value.tokens > 0 ? `${fmtM(value.tokens)}M` : '', value.costUsd > 0 ? `$${value.costUsd}` : '']
@@ -116,7 +124,7 @@ export function ConvBudgetChip({
           {!known && (
             <p className="text-xs leading-relaxed text-warning" data-no-cost>
               {NO_COST_NOTE()}
-              {t('（在「设置 · Agent」的模型里填了单价才按 token 折算）')}
+              {t('（在「设置 → 模型」里给它填了单价才按 token 折算）')}
             </p>
           )}
         </div>

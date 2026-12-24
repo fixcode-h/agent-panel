@@ -1,37 +1,27 @@
 import { ModelPriceField } from './ModelPrice'
 import { useEffect, useState } from 'react'
 import { toast } from '@/lib/toast'
-import {
-  ArrowUpCircle,
-  ChevronRight,
-  Download,
-  Loader2,
-  RefreshCw,
-  RotateCcw,
-  Sparkles,
-  SquareTerminal,
-  Trash2,
-  TriangleAlert,
-} from 'lucide-react'
+import { ArrowUpCircle, ChevronRight, Download, Loader2, RefreshCw, SquareTerminal, Trash2 } from 'lucide-react'
 import { CLIS, MODEL_TIERS, getCli, type CliDefinition, type ModelTier } from '@shared/clis'
 import { type CliInstallJob, type CliModels, type CliUpdate, type CliStatus } from '@shared/schema'
 import { t } from '@shared/i18n'
 import { PROXY_ENV_EXAMPLE } from '@shared/proxy'
 import {
   accountModelId,
-  defaultCli,
+  agentCli,
+  defaultSettings,
   mergeCliEnv,
   optionValue,
   readCliEnvText,
   tierFallback,
   tierOf,
 } from '@shared/settings'
-import { autoLimits, fmtTokens, limitSupport, MIN_AGENT_CONTEXT, parseTokens } from '@shared/models/limits'
+import { autoLimits, fmtTokens, limitSupport } from '@shared/models/limits'
 import { api } from '@/lib/api'
 import { useData, useTasks } from '@/lib/data'
 import { cliColor, cliDefaultModel, defaultEffortOptions, effortValue, modelEfforts } from '@/lib/cli-style'
 import { useCliDef, useCliModels } from '@/lib/cli-models'
-import { lookupModel, refreshModelCatalog, useModelCatalog } from '@/lib/model-catalog'
+import { useModelCatalog } from '@/lib/model-catalog'
 import { clearInstallJob, startInstall, useInstallJob } from '@/lib/cli-install'
 import { cn, splitArgs } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -41,10 +31,11 @@ import { Segmented } from '@/components/ui/segmented'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { CommandPreview } from '@/components/agents/CommandPreview'
 import { Badge } from '@/components/ui/badge'
-import { IconButton } from '@/components/ui/icon-button'
 import { Card } from '@/components/ui/card'
 import { ModelSelect } from '@/components/agents/ModelSelect'
 import { textToEnv, type CliDraft } from './cli-draft'
+import { SmallContext, TokenField, UnknownModel } from './model/ModelLimits'
+import { TiersNote } from './model/TiersNote'
 import { CliOutside } from './CliOutside'
 import { Advanced, CopyText, Group, Row } from './parts'
 import { AutoCompactRow } from './AutoCompactRow'
@@ -80,72 +71,11 @@ function useCliInstaller(def: CliDefinition) {
       task.status === 'running' &&
       agents.some(
         (a) =>
-          (a.cli || (settings ? defaultCli(settings) : '')) === def.id &&
+          agentCli(a, settings ?? defaultSettings()) === def.id &&
           task.steps.some((s) => s.agentId === a.id && s.status === 'running'),
       ),
   )
   return { job, running, start, clear: () => clearInstallJob(def.id), busy }
-}
-
-/**
- * 上下文窗口 / 最大输出的输入框：0 是自动，输入框里用灰色显示按模型估出来的值；手填「1M」「200K」「128000」都认，
- * 改过的旁边有恢复默认的按钮。CLI 不接受的项只读（disabled 时只显示估出来的值）
- */
-function TokenField({
-  label,
-  value,
-  auto,
-  onChange,
-  disabled,
-  readOnly,
-  title,
-}: {
-  label: string
-  value: number
-  auto?: number
-  onChange: (v: number) => void
-  disabled?: boolean
-  readOnly?: boolean
-  title?: string
-}) {
-  const [text, setText] = useState(value ? fmtTokens(value) : '')
-  useEffect(() => setText(value ? fmtTokens(value) : ''), [value])
-  const autoText = auto ? fmtTokens(auto) : ''
-  const commit = () => {
-    if (!text.trim()) return onChange(0)
-    const n = parseTokens(text)
-    if (n) onChange(n)
-    else setText(value ? fmtTokens(value) : '')
-  }
-  return (
-    <label className="flex min-w-0 items-center gap-2 text-xs text-subtle" title={title}>
-      <span className="shrink-0">{label}</span>
-      {readOnly ? (
-        <span className="truncate font-mono text-body text-fg">{value ? fmtTokens(value) : autoText || '—'}</span>
-      ) : (
-        <span className="relative min-w-0 flex-1">
-          <Input
-            aria-label={label}
-            className="h-8 pr-8 font-mono text-body"
-            value={disabled ? '' : text}
-            placeholder={autoText}
-            disabled={disabled}
-            onChange={(e) => setText(e.target.value)}
-            onBlur={commit}
-            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-          />
-          {!!value && !disabled && (
-            <IconButton
-              icon={RotateCcw}
-              label={t('恢复自动')}
-              onClick={() => onChange(0)}
-              className="absolute top-1/2 right-1.5 -translate-y-1/2"
-            />
-          )}
-        </span>
-      )}
-    </label>
-  )
 }
 
 /** 高 / 中 / 低三档：每档一个模型和思考强度，模型留空跟随默认模型（没设默认模型时用建议值） */
@@ -175,9 +105,6 @@ export function TierTable({
 }) {
   const catalog = useCliModels(def.id)?.models
   const modelCatalog = useModelCatalog()
-  const settings = useData().settings
-  const aiLookup = settings?.modelCatalog.aiLookup ?? true
-  const [looking, setLooking] = useState('')
   /** 上下文、最大输出和模型映射默认收起，避免表格太长 */
   const [expanded, setExpanded] = useState<Set<ModelTier>>(() => new Set())
   const can = limitSupport(def)
@@ -190,19 +117,6 @@ export function TierTable({
       else next.add(tier)
       return next
     })
-  const lookup = async (model: string) => {
-    setLooking(model)
-    try {
-      const job = await lookupModel(model, protocol)
-      if (job.status !== 'done') throw new Error(job.error || t('补全失败'))
-      await refreshModelCatalog()
-      toast.success(t('已补全 {model} 的模型信息', { model }))
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setLooking('')
-    }
-  }
   return (
     <Card className="overflow-hidden">
       <div className="hidden grid-cols-[120px_1fr_170px] gap-3 border-b bg-field/50 px-3.5 py-2 text-xs text-subtle sm:grid">
@@ -305,23 +219,12 @@ export function TierTable({
                 </span>
                 {mapTo && <span className="text-accent-text">{t('映射 {model}', { model: mapTo })}</span>}
               </button>
-              {/* 收起时也要看得到：上限太小时 CLI 压缩完马上又满，对话直接失败（实测 80K 时出现） */}
-              {context > 0 && context < MIN_AGENT_CONTEXT && (
-                <p className="flex items-start gap-1.5 text-caption leading-relaxed text-warning">
-                  <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    {t(
-                      '上下文低于 {min}：Agent 模式光系统提示词和工具定义就约 44K，一次读几个大文件就可能刚压缩完又满（压缩抖动），这一轮会失败。',
-                      { min: fmtTokens(MIN_AGENT_CONTEXT) },
-                    )}
-                  </span>
-                </p>
-              )}
+              <SmallContext context={context} />
               {open && (
                 <div className="flex flex-col gap-2 rounded-lg bg-sel/40 p-2.5">
                   {mapTo && (
                     <p className="text-caption leading-relaxed text-subtle">
-                      {t('这个模型在 API 配置里映射到了 {model}：上下文和最大输出按它的配置估算。', { model: mapTo })}
+                      {t('这个模型在「模型」页里映射到了 {model}：上下文和最大输出按它的配置估算。', { model: mapTo })}
                     </p>
                   )}
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
@@ -349,26 +252,8 @@ export function TierTable({
                 </div>
               )}
             </div>
-            {!readOnly && model && !auto.matched && !mapTo && aiLookup && (
-              <div className="flex flex-wrap items-center gap-2 text-caption text-subtle sm:col-span-2 sm:col-start-2">
-                <span>
-                  {t('模型配置里没有 {model}，按 {context} / {maxOutput} 估算', {
-                    model,
-                    context: fmtTokens(auto.context),
-                    maxOutput: fmtTokens(auto.maxOutput),
-                  })}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 px-1.5 text-caption"
-                  disabled={!!looking}
-                  onClick={() => void lookup(model)}
-                >
-                  {looking === model ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-                  {looking === model ? t('查询中…') : t('AI 补全')}
-                </Button>
-              </div>
+            {!readOnly && model && !auto.matched && !mapTo && (
+              <UnknownModel model={model} limits={auto} protocol={protocol} className="sm:col-span-2 sm:col-start-2" />
             )}
           </div>
         )
@@ -509,6 +394,7 @@ export function CliSection({
   onDetect,
   detecting,
   apis,
+  tiersOn,
   onGoApis,
   onAddApi,
 }: {
@@ -520,6 +406,8 @@ export function CliSection({
   onDetect: () => void
   detecting: boolean
   apis: ApiConfig[]
+  /** 「模型」页启用了全局三档：这里的三档只管点名用它的 */
+  tiersOn: boolean
   onGoApis: () => void
   /** 把识别到的 API 存进全局列表 */
   onAddApi: (a: ApiConfig) => void
@@ -735,11 +623,17 @@ export function CliSection({
           onProtocol={(p) => set('apiProtocol', p)}
           onGoApis={onGoApis}
           onAddApi={onAddApi}
+          tiersOn={tiersOn}
         />
       )}
 
       <Group title={t('模型')}>
-        <ModelSource cli={def} data={models} />
+        <div className="flex flex-col gap-1">
+          {tiersOn && (
+            <TiersNote onGo={onGoApis}>{t('只对点名用它的角色和对话有效，平时按「模型」页的三档。')}</TiersNote>
+          )}
+          <ModelSource cli={def} data={models} />
+        </div>
         <Row
           title={t('三档模型')}
           desc={t('高、中、低档对应的模型和思考强度')}

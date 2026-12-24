@@ -244,6 +244,8 @@ export const EN_APP: Record<string, string> = {
   '想怎么改（可以不填），例如：补上测试命令，写得更简洁':
     'What to change (optional), e.g. add the test commands, make it more concise',
   '没有可用的 Agent，请先在设置里安装并启用': 'No agent available; install and enable one in Settings',
+  '没有可用的模型：在「设置 → 模型」加一家供应商，或安装并启用一个 Agent':
+    'No model available: add a provider in Settings → Model, or install and enable an agent',
   开始优化: 'Optimize',
   '正在查看：{files}': 'Looking at: {files}',
   '正在看项目…': 'Reading the project…',

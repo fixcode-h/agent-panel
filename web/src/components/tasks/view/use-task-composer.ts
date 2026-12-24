@@ -6,7 +6,8 @@ import { useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { Agent, Project, Settings } from '@shared/schema'
 import { dropChip } from '@shared/composer'
-import { defaultCli, defaultSettings } from '@shared/settings'
+import { defaultSettings } from '@shared/settings'
+import { plainCli } from '@/lib/models/chat-run'
 import { chatCliOf } from '@shared/tasks/chat-cli'
 import { taskInTurn } from '@shared/tasks/resting'
 import { api, type TaskPage } from '@/lib/api'
@@ -59,7 +60,7 @@ export function useTaskComposer(c: TaskComposerCtx) {
   const slashCli = !task
     ? ''
     : task.mode === 'workflow'
-      ? defaultCli(set)
+      ? plainCli(set)
       : chatCliOf(
           task,
           c.agents.find((a) => a.id === task.agentId),

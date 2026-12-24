@@ -85,6 +85,9 @@
 | `search-exclude-env.ts` | 搜索排除写成 ripgrep 配置交给 CLI                                                                                                                                      |
 | `handoff-file.ts`       | 交接内容存成文件                                                                                                                                                       |
 | `run-state.ts`          | `RunState`：`runAgent` 一次调用里各阶段共享的可变状态（见下面「runAgent 的共享状态」）                                                                                 |
+| `call-run.ts`           | 这次调用走谁家的哪个模型、由哪个 CLI 跑（`callRun`）：`run-setup.ts` 和 `api-gate.ts` 都从这里取，不会占着 A 家的名额去请求 B 家                                       |
+| `run-key.ts`            | 正在跑的、最近一次跑的各用了谁（`liveRunsVia`、`lastRunAt`）：到全局上限停谁、断了该换掉哪家都看它                                                                     |
+| `run-cost.ts`           | 一次用量按哪份单价、记到哪一轮和账本（ADR 0117）                                                                                                                       |
 | `run-setup.ts`          | 开跑前的准备：`resolveTarget` 定角色 / CLI / 目录 / 模型，`prepareLaunch` 拼输入和启动参数，`attachPlugins`                                                            |
 | `system-rules.ts`       | 系统提示词由哪几段拼成、每段的指纹；`turnSkillsNote` 是只跟这一轮有关、进消息的技能说明；`trackSystem` 给系统提示词定死在第一轮的 CLI 补变了的段落、记下会话里是哪一版 |
 | `rules-watch.ts`        | 等下一句的进程交消息前按现在的角色、全局说明、称呼重拼一遍比一比，变了或点名了没带的技能就让它退出、按续接重开                                                         |

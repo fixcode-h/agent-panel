@@ -12,7 +12,6 @@ import { Input, Select } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Kbd } from '@/components/ui/kbd'
 import { Advanced, Group, NumberField, Row } from '@/components/settings/parts'
-import { QuotaResumeGroup } from '@/components/settings/QuotaResumeGroup'
 import { ConvWaitGroup } from '@/components/settings/ConvWaitGroup'
 import { ShellSetting } from '@/components/settings/ShellSetting'
 import type { GeneralChecks, GeneralDraft } from '@/components/settings/general-draft'
@@ -52,7 +51,6 @@ export function GeneralSection({
       <GeneralInputGroup {...props} />
       <GeneralRunGroup {...props} />
       <GeneralProcessGroup {...props} />
-      <QuotaResumeGroup />
       <ConvWaitGroup />
       <GeneralNotifyGroup {...props} elementPicker={elementPicker} onSection={onSection} />
     </>

@@ -137,12 +137,19 @@ export function DataTransfer({ bytes }: { bytes: (k: DataKind) => number | undef
         onOpenChange={(o) => !o && setImporting(null)}
         title={t('导入数据？')}
         description={
-          importing
-            ? t(
+          importing && (
+            <>
+              {t(
                 '「{name}」包含：{kinds}。这些数据会整体替换成文件里的，现有的那份会留在数据目录的 backup 里，导入后页面会刷新。',
                 { name: importing.name, kinds: (importing.data.kinds as string[]).map(kindLabel).join(t('、')) },
-              )
-            : ''
+              )}
+              {(importing.data.kinds as string[]).includes('config') && (
+                <span className="mt-2 block">
+                  {t('导出的文件里没有密钥和令牌：这台电脑上已经填过的沿用，没有的导入后要在设置里重新填。')}
+                </span>
+              )}
+            </>
+          )
         }
         confirmText={t('导入')}
         onConfirm={importData}

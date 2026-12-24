@@ -17,15 +17,21 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseSync } from 'vite'
 
-/** 参与抽取的文件：设置页本身和 settings/ 下的组件（测试文件除外） */
+/** 组件按页拆进子目录的也要抽：「模型」页在 settings/model/ 下 */
+const DIRS = ['', 'model']
+
+/** 参与抽取的文件：设置页本身、settings/ 下的组件和上面登记的子目录（测试文件除外） */
 export function settingsSourceFiles(root) {
-  const dir = path.join(root, 'web/src/components/settings')
+  const base = path.join(root, 'web/src/components/settings')
   return [
     path.join(root, 'web/src/pages/SettingsPage.tsx'),
-    ...readdirSync(dir)
-      .filter((f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx'))
-      .sort()
-      .map((f) => path.join(dir, f)),
+    ...DIRS.flatMap((sub) => {
+      const dir = path.join(base, sub)
+      return readdirSync(dir)
+        .filter((f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx'))
+        .sort()
+        .map((f) => path.join(dir, f))
+    }),
   ]
 }
 

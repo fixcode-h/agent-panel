@@ -11,6 +11,7 @@ import { ImportNotice } from '@/components/settings/ImportNotice'
 import { useScheduleAlerts } from '@/lib/schedule-alerts'
 import { useAppProxyAlerts } from '@/components/tools/app-proxy/alerts'
 import { usePanelFaults } from '@/lib/live/panel-faults'
+import { useSpendAlerts } from '@/lib/live/spend-alerts'
 import { ProjectsPage } from '@/pages/ProjectsPage'
 import { HomePage } from '@/pages/HomePage'
 import { ChatPage } from '@/pages/ChatPage'
@@ -153,6 +154,7 @@ function TaskWatcher() {
   useScheduleAlerts()
   useAppProxyAlerts()
   usePanelFaults()
+  useSpendAlerts()
   useTaskNotifications(tasks, (t) =>
     go(t.projectId ? { page: 'projects', id: t.projectId, sub: t.id } : { page: 'chat', id: t.id }),
   )

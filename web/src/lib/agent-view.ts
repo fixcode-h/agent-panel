@@ -8,13 +8,13 @@ export function useAgentView() {
   const { settings, clis } = useData()
   const s = settings ?? defaultSettings()
   return {
-    cliOf: (a: { cli: string }) => agentCli(a, s),
-    cliName: (a: { cli: string }) => {
-      const id = agentCli(a, s)
+    cliOf: (a: { cli: string; model?: string }) => agentCli({ cli: a.cli, model: a.model ?? '' }, s),
+    cliName: (a: { cli: string; model?: string }) => {
+      const id = agentCli({ cli: a.cli, model: a.model ?? '' }, s)
       const name = clis.find((c) => c.id === id)?.name.split(' ')[0] ?? id
       return a.cli ? name : t('{name}（默认）', { name })
     },
     // 配了映射的模型显示映射到的模型名（见 lib/model-name）
-    modelOf: (a: { cli: string; model: string }) => modelText(a, s, (m, cli) => modelNameIn(s, m, cli)),
+    modelOf: (a: { cli: string; model: string }) => modelText(a, s, (m, cli, api) => modelNameIn(s, m, cli, api)),
   }
 }

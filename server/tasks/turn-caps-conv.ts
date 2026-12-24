@@ -175,6 +175,8 @@ export async function conversationCaps(c: TurnCapsCtx) {
       : undefined,
     // 名下子对话走到哪一步变了就告诉它一次（报告 B6）：派出去的子任务和子对话自己没有
     childNews: !task.parentTaskId && task.projectId ? createChildNews(sc, entry.task.id, agents) : undefined,
+    // 派出去的子任务断在供应商上：记一条临时改道，之后重派的就换过去了（server/tasks/quota-resume.ts）
+    helperFailed: (stepId) => sc.quotaHelperFail(entry.task.id, stepId),
     listConversations: async () => {
       const kids = await sc.store.childrenOf(entry.task.id)
       // 正在跑的对话用内存里的最新状态（标题只在创建时定，摘要随每一轮更新）

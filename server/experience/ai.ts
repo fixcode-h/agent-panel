@@ -1,8 +1,4 @@
-import { mkdir } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
 import { extractJson } from '../../shared/assist.ts'
-import { getCli } from '../../shared/clis.ts'
 import {
   EXPERIENCE_KINDS,
   EXPERIENCE_SCOPE,
@@ -12,78 +8,29 @@ import {
 } from '../../shared/experience.ts'
 import { t } from '../../shared/i18n.ts'
 import type { Agent, Settings, Task } from '../../shared/schema.ts'
-import { agentRun, cliSettings, defaultCli } from '../../shared/settings.ts'
-import { withTaskModel } from '../../shared/tasks/run.ts'
-import { invokeCli } from '../exec/invoke.ts'
-import { childEnv } from '../exec/process.ts'
+import { convRun } from '../../shared/providers/redirect.ts'
+import { agentRun } from '../../shared/settings.ts'
 
 /**
- * 经验的两次模型调用：对话完成后的提炼、项目设置里的 AI 评审。都是一次性的调用：不开对话、不读项目，
- * 只把面板整理好的事实交给模型，拿回一个 JSON 代码块。用哪个 CLI / 模型：设置 →「经验」里指定的，
- * 没指定时跟随这个对话的 Agent（评审时跟随默认 Agent）。
+ * 经验的两次模型调用：对话完成后的提炼、项目设置里的 AI 评审。都是一次性的调用（server/oneshot）：不开对话、不读项目，
+ * 只把面板整理好的事实交给模型，拿回一个 JSON 代码块。用哪个模型：设置 →「经验」里指定的，
+ * 没指定时跟随这个对话（评审时用默认的）。
  */
 
-const TIMEOUT = 3 * 60_000
-
-/** 这次用哪个 CLI、哪个模型：设置里写了用设置的，否则跟随对话的 Agent，再不行用默认 CLI */
+/** 这次用谁：设置里写了用设置的，否则跟随对话这一轮实际用的，都没有就用默认的 */
 export function experienceRun(
   exp: ExperienceSettings,
   settings: Settings,
   agent?: Pick<Agent, 'id' | 'cli' | 'model' | 'effort'>,
-  task?: Pick<Task, 'mode' | 'agentId' | 'cli' | 'model' | 'effort' | 'sessionCli'>,
+  task?: Pick<Task, 'mode' | 'agentId' | 'cli' | 'model' | 'effort' | 'sessionCli' | 'quotaResume'>,
 ) {
   if (exp.cli || exp.model) {
-    const cli = exp.cli || (agent ? agentRun(agent, settings).cli : defaultCli(settings))
-    return agentRun({ cli, model: exp.model, effort: '' }, settings)
+    // 只写了模型没写 CLI：裸模型名照旧由角色的 CLI 解释；写了供应商、档位的按那家配（autoCli：这个 CLI 不是用户点名的）
+    const cli = exp.cli || (agent ? agentRun(agent, settings).cli : '')
+    return agentRun({ cli, model: exp.model, effort: '', autoCli: !exp.cli }, settings)
   }
-  if (agent) return agentRun(task ? withTaskModel(agent, task) : agent, settings)
-  return agentRun({ cli: defaultCli(settings), model: '', effort: '' }, settings)
-}
-
-/** 调一次模型拿回文字：出错时返回 error（调用方显示给用户，不悄悄重试） */
-export async function askOnce(
-  run: { cli: string; model: string; effort: string },
-  settings: Settings,
-  input: string,
-  signal?: AbortSignal,
-): Promise<{ text: string; error?: string }> {
-  const def = getCli(run.cli)
-  if (!def) return { text: '', error: t('找不到 Agent：{cli}', { cli: run.cli }) }
-  const cs = cliSettings(settings, run.cli)
-  // 在空的临时目录里跑、用只读权限：提炼和评审只看交给它的文字，碰不到项目文件
-  const cwd = path.join(tmpdir(), 'agent-panel-experience')
-  await mkdir(cwd, { recursive: true })
-  let text = ''
-  const errors: string[] = []
-  let result: { ok: boolean; error?: string } | undefined
-  const r = await invokeCli({
-    cliId: run.cli,
-    command: cs.command,
-    build: {
-      model: run.model,
-      effort: run.effort,
-      permission: def.readOnly || cs.permission,
-      extraArgs: cs.extraArgs,
-    },
-    cwd,
-    env: childEnv(cs.env),
-    input,
-    signal,
-    timeoutMs: TIMEOUT,
-    noAskTool: true,
-    onEvent: (ev) => {
-      if (ev.type === 'text_delta') text += ev.text
-      else if (ev.type === 'text') text = text ? `${text.trimEnd()}\n\n${ev.text}` : ev.text
-      else if (ev.type === 'error') errors.push(ev.message)
-      else if (ev.type === 'result') result = ev
-    },
-  })
-  if (r.killed === 'timeout') return { text, error: t('超过 3 分钟没有完成，已停止') }
-  if (r.killed === 'stopped') return { text, error: t('已停止') }
-  if (r.spawnError) return { text, error: r.spawnError }
-  if (result ? !result.ok : r.code !== 0)
-    return { text, error: result?.error || errors.join('\n') || t('{cli} 执行失败', { cli: def.name }) }
-  return { text }
+  if (agent) return task ? convRun(agent, task, settings) : agentRun(agent, settings)
+  return agentRun({ cli: '', model: '', effort: '' }, settings)
 }
 
 export interface LearnedItem {

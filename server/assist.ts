@@ -1,12 +1,11 @@
 import { askSession, setAskUser } from './asks.ts'
 import { assistSteer } from './assist-steer.ts'
 import { Hono, type Context } from 'hono'
-import { mkdir, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
 import { z } from 'zod'
 import {
+  assistNeedsCli,
   AssistInput,
   buildAssistPrompt,
   extractJson,
@@ -18,11 +17,10 @@ import {
 import { derivedParams } from '../shared/agents/params.ts'
 import { getCli } from '../shared/clis.ts'
 import type { Agent, Category, Project, TaskMessage, ToolUse, Workflow } from '../shared/schema.ts'
-import { agentRun, cliSettings, defaultCli } from '../shared/settings.ts'
+import { agentCli, agentRun, runCliSettings } from '../shared/settings.ts'
 import { detectClis } from './detect.ts'
 import { failureHints } from './exec/retry-policy.ts'
-import { invokeCli } from './exec/invoke.ts'
-import { childEnv } from './exec/process.ts'
+import { addText, askOneshot, goesDirect, oneshotBlocked, oneshotBy } from './oneshot/index.ts'
 import { getSettings } from './settings.ts'
 import { resolvePath } from './fs.ts'
 import { t } from '../shared/i18n.ts'
@@ -31,36 +29,16 @@ import { loadProjectLessons } from './projects/lessons.ts'
 
 type Lister<T> = { list(): Promise<T[]>; get(id: string): Promise<T | null> }
 
-/** 在对话里做的生成不经过这里的 CLI 调用：CLI 跟着对话的角色走，不用传 */
-const ConvAssistInput = AssistInput.extend({ cli: z.string().default('') })
-
-/** 设置里的额外参数可能放宽权限（跳过确认、换沙箱），生成配置时去掉，保证只读 */
-export function safeArgs(args: string[]) {
-  const out: string[] = []
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]
-    if (/^--(dangerously-|yolo|full-auto|bypass)/.test(a) || a === '-y') continue
-    if (/^(--permission-mode|--approval-mode|--sandbox|-s)$/.test(a)) {
-      i++
-      continue
-    }
-    if (/^--(permission-mode|approval-mode|sandbox)=/.test(a)) continue
-    if (a === '-c' && /^sandbox_mode|^approval_policy/.test(args[i + 1] ?? '')) {
-      i++
-      continue
-    }
-    out.push(a)
-  }
-  return out
-}
-
 /** 「项目」分类里的工作流：项目的默认工作流只从这里选（和项目设置页一致）；没有这个分类时不限 */
 async function projectWorkflowIds(categories: Lister<Category>, workflows: Workflow[]) {
   const cat = (await categories.list()).find((c) => c.scope === 'workflow' && c.name === '项目')
   return cat ? workflows.filter((w) => w.categoryId === cat.id).map((w) => w.id) : []
 }
 
-/** AI 创建 / 优化 Agent 和工作流：调用本机 CLI 生成，校验格式，不合格时让 CLI 自己修正一次 */
+/**
+ * AI 创建 / 优化 Agent 和工作流：问一次模型（server/oneshot：走供应商的直连，用账号的、要读项目的走 CLI），
+ * 校验格式，不合格时让它自己修正一次
+ */
 export function assistApi(deps: {
   agents: Lister<Agent>
   categories: Lister<Category>
@@ -80,9 +58,18 @@ export function assistApi(deps: {
 
   async function run(job: Job, input: AssistInput, ctx: AssistContext) {
     const settings = await getSettings()
-    const def = getCli(input.cli)!
-    const cs = cliSettings(settings, input.cli)
     const run = agentRun({ cli: input.cli, model: input.model, effort: input.effort }, settings)
+    const ask = {
+      job: 'assist' as const,
+      run,
+      settings,
+      project: input.projectId,
+      needsCli: assistNeedsCli(input.kind),
+    }
+    const direct = goesDirect(ask)
+    const by = oneshotBy(ask)
+    const def = getCli(run.cli)
+    const cs = runCliSettings(settings, run)
     const installed = (await detectClis()).filter((c) => c.installed && c.enabled).map((c) => c.id)
     // 只读分析（params / teststeps）和项目初始化在项目目录里执行，让 CLI 自己看代码；
     // 其他生成在临时目录里执行，碰不到项目文件
@@ -90,19 +77,12 @@ export function assistApi(deps: {
     // 初始化项目时目录以页面带来的为准：新建项目还没保存，已有项目可能刚改了目录
     const projectDir =
       input.kind === 'project' ? input.subject.path?.trim() || project?.path || '' : (project?.path ?? '')
-    const inProject =
-      (input.kind === 'params' || input.kind === 'teststeps' || input.kind === 'project') && !!projectDir
+    const inProject = ask.needsCli && !!projectDir
     // 初始化要写 AGENTS.md 和文档，按设置里的权限执行（要确认时弹卡片）；其余在项目目录里只读
     const readOnlyProject = inProject && input.kind !== 'project'
-    const cwd = inProject ? resolvePath(projectDir) : path.join(tmpdir(), 'agent-panel-assist')
-    if (!inProject) await mkdir(cwd, { recursive: true })
+    const cwd = inProject ? resolvePath(projectDir) : undefined
     // 项目目录可能在分析期间被删掉：先确认还在，避免 CLI 启动就失败
-    if (
-      inProject &&
-      !(await stat(cwd)
-        .then((s) => s.isDirectory())
-        .catch(() => false))
-    )
+    if (cwd && !(await stat(cwd).catch(() => null))?.isDirectory())
       return fail(job, t('项目目录不存在：{dir}', { dir: cwd }))
     let messages: AssistMessage[] = input.messages
 
@@ -153,38 +133,32 @@ export function assistApi(deps: {
       job.tools = undefined
       job.outChars = 0
       let text = ''
-      const errors: string[] = []
-      let result: { ok: boolean; error?: string } | undefined
       const asks = askSession(`assist:${job.id}`, () => job.abort.abort())
-      const steering = assistSteer(def)
-      job.steer = async (note) => {
-        if (!(await steering.steer(note))) return null
-        // 插话之后的输出另起一条，排在用户这句话后面
-        cur = undefined
-        return msgs.length
-      }
-      const r = await invokeCli({
-        askUser: asks.askUser,
-        onAsk: asks.onAsk,
-        cliId: input.cli,
-        command: cs.command,
-        build: {
-          // 默认模型可能是「@high」这样的档位，要换成具体模型和思考强度
-          model: run.model,
-          effort: run.effort,
+      const steering = assistSteer(def ?? { notes: false, mcp: undefined })
+      // 直连时没有正在跑的进程能插话：不登记，页面把这句话排到下一轮
+      job.steer = direct
+        ? undefined
+        : async (note) => {
+            if (!(await steering.steer(note))) return null
+            // 插话之后的输出另起一条，排在用户这句话后面
+            cur = undefined
+            return msgs.length
+          }
+      const r = await askOneshot({
+        ...ask,
+        prompt: buildAssistPrompt(input.kind, ctx, messages, installed),
+        signal: job.abort.signal,
+        cli: {
+          cwd,
           // 审批按设置里的权限：CLI 要确认时弹出卡片等用户
           // 在项目目录里只读分析时用 CLI 的只读权限，保证不会改项目文件
-          permission: readOnlyProject ? def.readOnly || cs.permission : cs.permission,
-          extraArgs: cs.extraArgs,
+          permission: (readOnlyProject && def?.readOnly) || cs.permission,
+          ownArgs: true,
+          askUser: asks.askUser,
+          onAsk: asks.onAsk,
+          onControl: steering.onControl,
+          readNotes: steering.readNotes,
         },
-        cwd,
-        env: childEnv(cs.env),
-        input: buildAssistPrompt(input.kind, ctx, messages, installed),
-        signal: job.abort.signal,
-        onControl: steering.onControl,
-        readNotes: steering.readNotes,
-        // 不限时：大项目的分析、初始化跑多久都正常，原来的 5 / 20 分钟上限会把快做完的活掐掉；要停由用户点停止
-        timeoutMs: 0,
         onEvent: (ev) => {
           if (ev.type === 'thinking') {
             const m = !cur || cur.raw.trim() || cur.tools.length ? newMsg() : cur
@@ -216,13 +190,9 @@ export function assistApi(deps: {
               endTool(t)
             }
           }
-          if (ev.type === 'text_delta') text += ev.text
-          else if (ev.type === 'text') text = text ? `${text.trimEnd()}\n\n${ev.text}` : ev.text
-          else if (ev.type === 'error') errors.push(ev.message)
-          else if (ev.type === 'thinking')
-            job.thinking = (ev.delta ? (job.thinking ?? '') + ev.text : ev.text).slice(-1500)
+          text = addText(text, ev)
+          if (ev.type === 'thinking') job.thinking = (ev.delta ? (job.thinking ?? '') + ev.text : ev.text).slice(-1500)
           else if (ev.type === 'tool') job.tools = [...(job.tools ?? []), ev.tool.label].slice(-5)
-          else if (ev.type === 'result') result = ev
           // 执行中只显示说明部分，JSON 写到一半时不显示，只显示写了多少
           job.text = text.split('```')[0].trim()
           job.outChars = text.length
@@ -236,27 +206,11 @@ export function assistApi(deps: {
         // 停止、超时或 CLI 退出时还没等到结果的调用不再算在跑
         for (const x of toolsById.values()) if (x.running || x.startedAt) endTool(x)
       })
-      if (r.killed === 'stopped') return fail(job, t('已停止'))
-      if (r.spawnError)
-        return fail(
-          job,
-          t('{error}。请确认已安装 {cli}（{hint}），或在设置里填写路径。', {
-            error: r.spawnError,
-            cli: def.name,
-            hint: def.installHint,
-          }),
-        )
-      if (result ? !result.ok : r.code !== 0) {
-        const detail =
-          [result?.error, ...errors, r.stderr.trim().split('\n').slice(-4).join('\n')].filter(Boolean).join('\n') ||
-          t('没有更多信息')
-        return fail(
-          job,
-          [t('{cli} 执行失败：{detail}', { cli: def.name, detail }), ...failureHints(detail, def)].join('\n\n'),
-        )
-      }
+      if (r.stopped) return fail(job, t('已停止'))
+      // 走 CLI 的常见失败（没登录、没装对）附上怎么办；直连的错误就是接口说的原话
+      if (r.error) return fail(job, [r.error, ...(direct ? [] : failureHints(r.error, def))].join('\n\n'))
 
-      const ex = extractJson(text)
+      const ex = extractJson(r.text)
       job.text = ex.rest
       const res = ex.error ? { error: ex.error } : resolveProposal(input.kind, ex.json, ctx)
       if (res.proposal) {
@@ -265,12 +219,11 @@ export function assistApi(deps: {
         job.status = 'done'
         return
       }
-      if (attempt === 2)
-        return fail(job, t('{cli} 两次都没有按格式输出：{error}', { cli: def.name, error: res.error ?? '' }))
-      // 把错误告诉 CLI，让它修正一次
+      if (attempt === 2) return fail(job, t('{cli} 两次都没有按格式输出：{error}', { cli: by, error: res.error ?? '' }))
+      // 把错误告诉它，让它修正一次
       messages = [
         ...messages,
-        { role: 'assistant', text },
+        { role: 'assistant', text: r.text },
         { role: 'user', text: `你上面的 JSON 不符合要求：${res.error}\n请修正后重新输出完整的说明和 JSON。` },
       ]
     }
@@ -306,7 +259,7 @@ export function assistApi(deps: {
       workflows,
       subject: input.subject,
       target: target ?? undefined,
-      defaultCli: defaultCli(settings),
+      defaultCli: agentCli({ cli: '' }, settings),
       ...(project && analyzeProject ? { projectPath: project.path, projectName: project.name } : {}),
       ...(input.kind === 'project' && input.subject.path?.trim() ? { projectPath: input.subject.path.trim() } : {}),
       ...(input.kind === 'project' ? { defaultWorkflowIds: await projectWorkflowIds(deps.categories, workflows) } : {}),
@@ -335,9 +288,10 @@ export function assistApi(deps: {
         const p = AssistInput.safeParse(await c.req.json())
         if (!p.success) return bad(c, z.prettifyError(p.error))
         const input = p.data
-        if (!getCli(input.cli)) return bad(c, t('未知的 Agent：{cli}', { cli: input.cli }))
-        if (!cliSettings(await getSettings(), input.cli).enabled)
-          return bad(c, t('{cli} 在设置里被停用了', { cli: getCli(input.cli)!.name }))
+        const settings = await getSettings()
+        const ask = { run: agentRun(input, settings), settings, needsCli: assistNeedsCli(input.kind) }
+        const why = oneshotBlocked(ask)
+        if (why) return bad(c, why)
         const prepared = await contextFor(input)
         if ('error' in prepared) return bad(c, prepared.error, prepared.status)
         const { ctx } = prepared
@@ -348,6 +302,7 @@ export function assistApi(deps: {
           status: 'running' as const,
           text: '',
           attempt: 1,
+          ...(goesDirect(ask) && { direct: true }),
           startedAt: Date.now(),
           abort: new AbortController(),
           at: Date.now(),
@@ -362,7 +317,7 @@ export function assistApi(deps: {
       // 在对话里做（项目已经存在时的 AI 初始化、AI 配置参数和测试步骤）：面板只给第一句话，
       // 对话按归属开在项目里（见 shared/analysis-home.ts），做完把最后一条回复交回来解析成推荐
       .post('/prompt', async (c) => {
-        const p = ConvAssistInput.safeParse(await c.req.json())
+        const p = AssistInput.safeParse(await c.req.json())
         if (!p.success) return bad(c, z.prettifyError(p.error))
         const prepared = await contextFor(p.data)
         if ('error' in prepared) return bad(c, prepared.error, prepared.status)
@@ -370,7 +325,7 @@ export function assistApi(deps: {
         return c.json({ prompt: buildAssistPrompt(p.data.kind, prepared.ctx, p.data.messages, installed) })
       })
       .post('/resolve', async (c) => {
-        const p = ConvAssistInput.extend({ text: z.string().max(400_000) }).safeParse(await c.req.json())
+        const p = AssistInput.extend({ text: z.string().max(400_000) }).safeParse(await c.req.json())
         if (!p.success) return bad(c, z.prettifyError(p.error))
         const prepared = await contextFor(p.data)
         if ('error' in prepared) return bad(c, prepared.error, prepared.status)

@@ -27,8 +27,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, api
   const open = async () => {
     await p.goto(base)
     await p.locator('nav[aria-label="功能栏"]').getByRole('button', { name: '设置', exact: true }).click()
-    await p.getByRole('button', { name: 'Agent', exact: true }).click()
-    await p.locator('nav[aria-label="Agent"]').getByRole('button', { name: '挂载到 Agent', exact: true }).click()
+    await p.locator('nav[aria-label="设置分类"]').getByRole('button', { name: '挂载到 Agent', exact: true }).click()
     await row('codex').waitFor({ timeout: 8000 })
   }
   await open()

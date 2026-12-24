@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 
 import path from 'node:path'
+import { startFakeApi } from './fake-api.mjs'
 import { runShard } from './harness.mjs'
 
 await runShard('对话与续接', async (api) => {
@@ -52,6 +53,31 @@ await runShard('对话与续接', async (api) => {
   let c = calls().at(-1)
   assert.ok(c.args.includes('--resume') && c.args.includes(chat.sessions[C.id]))
   step('对话任务：直接发给选中的 Agent，继续对话会续接会话')
+
+  // 对话选了一家供应商：这一轮由能跑它的 CLI 跑，标题直接问那家的接口（没填密钥、用账号的走 CLI，见 02-workflow）
+  {
+    const fakeApi = await startFakeApi()
+    api.onExit(fakeApi.stop)
+    await call('PUT', '/settings', { apis: [fakeApi.provider] })
+    const x = await call('POST', '/tasks', {
+      projectId: project.id,
+      mode: 'chat',
+      agentId: '',
+      model: `${fakeApi.provider.id}::fake-big`,
+      prompt: '修一下登录页',
+    })
+    const done = await waitDone(x.id)
+    assert.equal(done.status, 'done', done.messages.at(-1)?.text)
+    await waitFor(async () => (await call('GET', `/tasks/${x.id}`)).title === '修一下登录页·接口', {
+      label: '标题由接口起好',
+    })
+    assert.deepEqual(
+      fakeApi.hits.map((h) => [h.url, h.body.model]),
+      [['/v1/messages', 'fake-big']],
+    )
+    await call('PUT', '/settings', settings)
+  }
+  step('对话走供应商：标题直接问接口，不另起 CLI')
 
   // ---- 不用角色：直接用默认 CLI（以前的「默认 Agent」去掉了） ----
   const allAgents = await call('GET', '/agents')
@@ -1468,4 +1494,97 @@ ${prompt}
     await call('PUT', '/settings', cur)
   }
   step('额度用完：按备用顺序换模型自动接着做，对话里留一行')
+
+  // ---- 对话中途换到别家供应商：对话里写一行，旧会话接不上就开新的，之前的对话带过去（设计稿 4 期） ----
+  {
+    const cur = await call('GET', '/settings')
+    const api = (id, name) => ({
+      id,
+      name,
+      apiKey: `sk-${id}`,
+      protocol: 'anthropic',
+      baseUrl: `http://127.0.0.1:9/${id}`,
+      models: [`${id}-1`],
+    })
+    await call('PATCH', '/settings', { apis: [api('jia', '甲家'), api('yi', '乙家')] })
+    const x = await call('POST', '/tasks', {
+      projectId: project.id,
+      mode: 'chat',
+      agentId: '',
+      cli: '',
+      model: 'jia::jia-1',
+      prompt: '先问甲家',
+    })
+    await waitDone(x.id)
+    const at = calls().length
+    await call('PATCH', `/tasks/${x.id}`, { model: 'yi::yi-1' })
+    await call('POST', `/tasks/${x.id}/messages`, { text: '再问乙家' })
+    const done = await waitDone(x.id)
+    const lines = done.messages.filter((m) => m.role === 'system' && m.text.includes('乙家')).map((m) => m.text)
+    assert.ok(
+      lines.some((l) => l.includes('甲家')),
+      '对话里写了从哪家换到哪家：' + lines.join('\n'),
+    )
+    const c = calls()
+      .slice(at)
+      .find((k) => k.input?.includes('再问乙家'))
+    assert.deepEqual(c.apiEnv.anthropic.filter(Boolean), ['http://127.0.0.1:9/yi', 'sk-yi'])
+    assert.ok(!c.args.includes('--resume'), '甲家的会话接不上，开新会话')
+    assert.ok(c.input.includes('先问甲家'), '之前的对话带过去')
+    await call('DELETE', `/tasks/${x.id}`)
+    await call('PATCH', '/settings', { apis: cur.apis })
+  }
+  step('对话中途换到别家供应商：对话里写一行，开新会话并带上之前的对话，地址和密钥是新那家的')
+
+  // ---- 供应商连不上：主供应商 503，第一个备用断网，换到第二个备用做完（设计稿 4 期） ----
+  {
+    const cur = await call('GET', '/settings')
+    // 地址都指着本机没人听的端口：假 CLI 不连它，面板自己的小活（起标题）连不上也不往外发
+    const api = (id, name, mark) => ({
+      id,
+      name,
+      apiKey: 'sk-xxxx',
+      protocol: 'anthropic',
+      baseUrl: `http://127.0.0.1:9/${mark}`,
+      models: [`${id}-1`],
+    })
+    await call('PATCH', '/settings', {
+      apis: [api('main', '主供应商', 'down503'), api('bk', '备用一', 'downnet'), api('ok', '备用二', 'fine')],
+      quotaResume: { fallback: true, order: ['bk::bk-1', 'ok::ok-1'].map((model) => ({ cli: '', model })) },
+    })
+    const s0 = await call('POST', '/tasks', {
+      projectId: project.id,
+      mode: 'chat',
+      agentId: '',
+      cli: '',
+      model: 'main::main-1',
+      prompt: '主供应商断了换备用',
+    })
+    const now = () => call('GET', `/tasks/${s0.id}`)
+    const s = await waitFor(
+      async () => {
+        const x = await now()
+        return x.status === 'done' ? x : undefined
+      },
+      {
+        timeout: 40000,
+        label: '换到能用的备用后做完',
+        describe: async () => (await now()).messages.filter((m) => m.role === 'system').map((m) => m.text),
+      },
+    )
+    const lines = s.messages.filter((m) => /按备用顺序换成/.test(m.text)).map((m) => m.text)
+    assert.equal(lines.length, 2, lines.join('\n'))
+    assert.match(lines[0], /^主供应商 连不上（503），按备用顺序换成 备用一 · bk-1 接着做/)
+    assert.match(lines[1], /^备用一 连不上（网络错误），按备用顺序换成 备用二 · ok-1 接着做/)
+    assert.equal(s.model, 'main::main-1', '对话自己选的模型没动')
+    const last = calls().filter((c) => c.kind === 'claude' && c.apiEnv.anthropic[0]?.endsWith('/fine'))
+    assert.ok(last.length, '做完的那一轮走的是备用二的接口')
+    assert.equal(last.at(-1).args[last.at(-1).args.indexOf('--model') + 1], 'ok-1')
+    // 点「换回去」：改道清掉，用回原来选的
+    await call('PATCH', `/tasks/${s0.id}`, { clearSwaps: true })
+    assert.equal((await now()).quotaResume?.swaps, undefined)
+    await call('DELETE', `/tasks/${s0.id}`)
+    await call('PATCH', '/settings', { apis: cur.apis, quotaResume: cur.quotaResume })
+  }
+  step('主供应商 503、备用一断网：按顺序换到能用的做完，对话里各写一行；能换回去')
 })

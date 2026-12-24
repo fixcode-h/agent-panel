@@ -4,7 +4,7 @@ import { SquareTerminal } from 'lucide-react'
 import { CopyIcon } from '@/components/ui/copy-icon'
 import { commandText, getCli, quoteArg } from '@shared/clis'
 import type { Settings } from '@shared/schema'
-import { agentCli, agentPermission, agentRun, cliSettings, defaultSettings } from '@shared/settings'
+import { agentPermission, agentRun, defaultSettings, runCliSettings } from '@shared/settings'
 import { useData } from '@/lib/data'
 import { cn } from '@/lib/utils'
 import { t } from '@shared/i18n'
@@ -38,15 +38,15 @@ export function CommandPreview({
   const { settings } = useData()
   const saved = settings ?? defaultSettings()
   const s = override ? { ...saved, clis: { ...saved.clis, [cli]: override } } : saved
-  const id = agentCli({ cli }, s)
-  const def = getCli(id)
-  if (!def) return null
-  const cs = cliSettings(s, id)
+  // 用谁跑、走哪家供应商由角色选的模型定，和真正启动时同一处算
   const run = agentRun({ cli, model, effort }, s)
+  const def = getCli(run.cli)
+  if (!def) return null
+  const cs = runCliSettings(s, run)
   const args = def.buildArgs({
     model: run.model,
     effort: run.effort,
-    permission: agentPermission({ cli, permission }, s),
+    permission: agentPermission({ cli, model, permission }, s, run.cli),
     extraArgs: [...cs.extraArgs, ...extraArgs, ...pluginArgs(def, plugins)],
     options: cs.options,
   })

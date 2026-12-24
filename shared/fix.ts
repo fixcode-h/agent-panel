@@ -3,7 +3,7 @@ import { diagnosisPromptRules } from './diagnosis.ts'
 import { promptLangRules } from './prompt-lang.ts'
 
 /**
- * 「AI 处理」：哪里报错，就把报错、执行的命令和输出、相关的情况交给本机 CLI（设置里「AI 创建」用的那个），
+ * 「AI 处理」：哪里报错，就把报错、执行的命令和输出、相关的情况交给本机的 Agent（默认档位那个），
  * 让它分析原因并动手解决。页面上所有报错的地方用同一个按钮和弹窗（web/src/components/ui/ai-fix.tsx），
  * 每次处理都是聊天里的一个对话，以后能接着看。
  */
@@ -39,7 +39,7 @@ export const FixInput = z.object({
 })
 export type FixInput = z.infer<typeof FixInput>
 
-/** 开始处理：在聊天里新建对话用的标题、CLI、模型和第一句话 */
+/** 开始处理：在聊天里新建对话用的标题、CLI、模型（空的跟着默认档位走）和第一句话 */
 export interface FixStart {
   title: string
   cli: string

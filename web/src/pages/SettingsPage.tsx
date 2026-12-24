@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useState } from 'react'
 import type { Settings } from '@shared/schema'
 import { t } from '@shared/i18n'
+import { tiersOn } from '@shared/providers/tiers'
 import { useData } from '@/lib/data'
 import { useModelCatalog } from '@/lib/model-catalog'
 import { Modal } from '@/components/ui/modal'
@@ -9,7 +10,6 @@ import { usePlugins } from '@/plugins/registry'
 import { McpNav, mcpPage, useMcpPages } from '@/components/settings/mcp/McpNav'
 import { SaveIndicator } from '@/components/layout/Detail'
 import { StylesSettings } from '@/components/settings/StylesSettings'
-import { ApiSection } from '@/components/settings/ApiSection'
 import { TagsSection } from '@/components/settings/TagsSection'
 import { NetworkSection } from '@/components/settings/NetworkSection'
 import { FontSection } from '@/components/settings/FontSection'
@@ -22,7 +22,8 @@ import { PageTabsSlot, SectionToc, setSectionScroll } from '@/components/setting
 import { SettingsSearchResults } from '@/components/settings/SettingsSearch'
 import { CliSection } from '@/components/settings/CliSection'
 import { GeneralSection } from '@/components/settings/GeneralSection'
-import { DefaultAgentSection } from '@/components/settings/DefaultAgentSection'
+import { AgentHomeSection } from '@/components/settings/AgentHomeSection'
+import { ModelSection } from '@/components/settings/model/ModelSection'
 import { SummarySettingsSection } from '@/components/settings/SummarySettingsSection'
 import { AgentSubNav, SettingsMainNav } from '@/components/settings/SettingsNav'
 import {
@@ -211,7 +212,6 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
           onSourcesChange={setPart('githubSources')}
         />
       )}
-      {cur.id === 'apis' && <ApiSection apis={form.apis} onChange={setPart('apis')} />}
       {cur.id === 'integrations' && <IntegrationsSection />}
       {cur.id === 'hooks' && <HooksSection />}
       {cur.id === 'agent-tools' && <AgentToolsSection />}
@@ -230,15 +230,9 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
       )}
 
       {cur.id === 'models' && (
-        <DefaultAgentSection
-          cli={cli}
-          apis={form.apis}
-          modelCatalog={form.modelCatalog}
-          onModelCatalog={setPart('modelCatalog')}
-          catalog={ctx.catalog}
-          onSection={onSection}
-        />
+        <ModelSection form={form} setPart={setPart} catalog={ctx.catalog} onSection={onSection} />
       )}
+      {cur.id === 'clis' && <AgentHomeSection cli={cli} apis={form.apis} tiers={form.tiers} onSection={onSection} />}
 
       {cur.cli && (
         <CliSection
@@ -251,7 +245,8 @@ function SettingsContent({ cur, inPlugin, ctx }: { cur: Section; inPlugin: boole
           onDetect={cli.detect}
           detecting={cli.detecting}
           apis={form.apis}
-          onGoApis={() => onSection('apis')}
+          tiersOn={tiersOn(form.tiers)}
+          onGoApis={() => onSection('models')}
           onAddApi={(a) => setPart('apis')((l) => [...l, a])}
         />
       )}

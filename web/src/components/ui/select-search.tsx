@@ -11,7 +11,17 @@ export const listItem =
   'relative flex w-full cursor-pointer select-none items-center gap-2 rounded-(--c-menu-itemRadius) py-1 pr-8 pl-2.5 text-left text-body leading-5 ' +
   'outline-none data-[highlighted]:bg-hover data-[state=checked]:text-fg data-[disabled]:pointer-events-none data-[disabled]:opacity-50'
 
-export type SelectOption = { value: string; label: string; group?: string; short?: string }
+export type SelectOption = {
+  value: string
+  label: string
+  group?: string
+  short?: string
+  /** 右边的小字和它的颜色：由谁跑、有什么问题（只有带搜索的列表显示） */
+  note?: string
+  tone?: 'warn' | 'bad'
+  /** 悬停说明 */
+  title?: string
+}
 
 /**
  * 在下拉列表的一项（或组名）上右键：列表先关上再回调，调用方在鼠标处弹自己的菜单（UE 目标下拉右键关闭编辑器）。
@@ -45,7 +55,7 @@ export function focusMovedAway(trigger: Element | null): boolean {
 /** 搜索：空格分开的几个词都要命中，字母词也认拼音首字母（和其他列表搜索同一套，shared/text-match） */
 export function filterOptions(options: SelectOption[], q: string): SelectOption[] {
   if (!q.trim()) return options
-  return options.filter((o) => textHit([o.label, o.short, o.value, o.group], q))
+  return options.filter((o) => textHit([o.label, o.short, o.value, o.group, o.note], q))
 }
 
 /**
@@ -63,6 +73,7 @@ export function SelectSearchPanel({
   label,
   returnFocus,
   onOptionContextMenu,
+  footer,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -76,46 +87,9 @@ export function SelectSearchPanel({
   /** 关上后焦点回到下拉框（没有 Popover.Trigger，Radix 不知道该还给谁） */
   returnFocus: () => void
   onOptionContextMenu?: OptionContextMenu
+  /** 列表下面固定的一行（「加供应商」），不跟着列表滚 */
+  footer?: ReactNode
 }) {
-  const [q, setQ] = useState('')
-  const [hi, setHi] = useState(0)
-  const listRef = useRef<HTMLDivElement>(null)
-  const listId = useId()
-  const list = useMemo(() => filterOptions(options, q), [options, q])
-
-  // 每次打开都从空搜索、当前选中项开始
-  useEffect(() => {
-    if (!open) return
-    setQ('')
-    setHi(
-      Math.max(
-        0,
-        options.findIndex((o) => o.value === value),
-      ),
-    )
-    // 只在打开那一下重置：开着时选项变了（日志分类在涨）不把高亮跳回去
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
-
-  // 高亮项滚进可见范围（键盘移动、打开时当前项在很下面）
-  useEffect(() => {
-    if (!open) return
-    listRef.current?.querySelector('[data-highlighted]')?.scrollIntoView({ block: 'nearest' })
-  }, [open, hi, list])
-
-  const move = (d: number) => setHi((h) => (list.length ? (h + d + list.length) % list.length : 0))
-  const pick = (v: string) => {
-    onPick(v)
-    onOpenChange(false)
-  }
-  const menu = (o: SelectOption) =>
-    onOptionContextMenu &&
-    ((e: MouseEvent) => {
-      e.preventDefault()
-      onOpenChange(false)
-      onOptionContextMenu(o, e)
-    })
-
   return (
     <P.Root open={open} onOpenChange={onOpenChange}>
       <P.Anchor asChild>{anchor}</P.Anchor>
@@ -123,6 +97,7 @@ export function SelectSearchPanel({
         <P.Content
           align="start"
           sideOffset={6}
+          collisionPadding={8}
           onCloseAutoFocus={(e) => {
             e.preventDefault()
             returnFocus()
@@ -136,67 +111,139 @@ export function SelectSearchPanel({
             'overflow-hidden rounded-(--c-menu-radius) border-(length:--c-menu-border) border-pop-edge bg-(--c-menu-bg) p-0.5 shadow-pop anim-pop',
           )}
         >
-          <MenuSearch
-            value={q}
-            onChange={(v) => {
-              setQ(v)
-              setHi(0)
+          <SelectSearchList
+            options={options}
+            value={value}
+            onPick={(v) => {
+              onPick(v)
+              onOpenChange(false)
             }}
-            placeholder={t('搜索')}
-            aria-label={label ? t('搜索{label}', { label }) : t('搜索')}
-            aria-controls={listId}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault()
-                move(e.key === 'ArrowDown' ? 1 : -1)
-              } else if (e.key === 'Enter') {
-                e.preventDefault()
-                if (list[hi]) pick(list[hi].value)
-              }
-            }}
-            className="m-0.5 mb-1"
+            label={label}
+            footer={footer}
+            onOptionContextMenu={
+              onOptionContextMenu &&
+              ((o, e) => {
+                onOpenChange(false)
+                onOptionContextMenu(o, e)
+              })
+            }
           />
-          <div
-            ref={listRef}
-            id={listId}
-            role="listbox"
-            aria-label={label}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-          >
-            {list.map((o, i) => [
-              o.group && o.group !== list[i - 1]?.group && (
-                <div
-                  key={`g:${o.group}`}
-                  onContextMenu={menu(o)}
-                  className={cn(
-                    'px-2.5 pt-1.5 pb-1 text-caption text-subtle',
-                    i > 0 && 'mt-1 border-t border-line pt-2',
-                  )}
-                >
-                  {o.group}
-                </div>
-              ),
-              <button
-                key={o.value}
-                type="button"
-                role="option"
-                aria-selected={o.value === value}
-                data-highlighted={i === hi ? '' : undefined}
-                data-state={o.value === value ? 'checked' : undefined}
-                tabIndex={-1}
-                onMouseMove={() => i !== hi && setHi(i)}
-                onClick={() => pick(o.value)}
-                onContextMenu={menu(o)}
-                className={listItem}
-              >
-                <span className="min-w-0 truncate">{o.short ?? o.label}</span>
-                {o.value === value && <Check className="absolute right-2.5 h-3.5 w-3.5 text-accent-text" />}
-              </button>,
-            ])}
-            {!list.length && <div className="px-2.5 py-2 text-body text-subtle">{t('没有匹配的选项')}</div>}
-          </div>
         </P.Content>
       </P.Portal>
     </P.Root>
+  )
+}
+
+/** 列表本身（搜索框 + 分组的选项）：下拉框的浮层用它，已经开着的卡片里换一项（ui/run-picker.tsx）也用它。挂上时从空搜索、当前选中项开始 */
+export function SelectSearchList({
+  options,
+  value,
+  onPick,
+  label,
+  onOptionContextMenu,
+  footer,
+}: {
+  options: SelectOption[]
+  value: string
+  onPick: (v: string) => void
+  label?: string
+  onOptionContextMenu?: OptionContextMenu
+  footer?: ReactNode
+}) {
+  const [q, setQ] = useState('')
+  const [hi, setHi] = useState(() =>
+    Math.max(
+      0,
+      options.findIndex((o) => o.value === value),
+    ),
+  )
+  const listRef = useRef<HTMLDivElement>(null)
+  const listId = useId()
+  const list = useMemo(() => filterOptions(options, q), [options, q])
+
+  // 高亮项滚进可见范围（键盘移动、打开时当前项在很下面）
+  useEffect(() => {
+    listRef.current?.querySelector('[data-highlighted]')?.scrollIntoView({ block: 'nearest' })
+  }, [hi, list])
+
+  const move = (d: number) => setHi((h) => (list.length ? (h + d + list.length) % list.length : 0))
+  const menu = (o: SelectOption) =>
+    onOptionContextMenu &&
+    ((e: MouseEvent) => {
+      e.preventDefault()
+      onOptionContextMenu(o, e)
+    })
+
+  return (
+    <>
+      <MenuSearch
+        value={q}
+        onChange={(v) => {
+          setQ(v)
+          setHi(0)
+        }}
+        placeholder={t('搜索')}
+        aria-label={label ? t('搜索{label}', { label }) : t('搜索')}
+        aria-controls={listId}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            move(e.key === 'ArrowDown' ? 1 : -1)
+          } else if (e.key === 'Enter') {
+            e.preventDefault()
+            if (list[hi]) onPick(list[hi].value)
+          }
+        }}
+        className="m-0.5 mb-1"
+      />
+      <div
+        ref={listRef}
+        id={listId}
+        role="listbox"
+        aria-label={label}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        {list.map((o, i) => [
+          o.group && o.group !== list[i - 1]?.group && (
+            <div
+              key={`g:${o.group}`}
+              onContextMenu={menu(o)}
+              className={cn('px-2.5 pt-1.5 pb-1 text-caption text-subtle', i > 0 && 'mt-1 border-t border-line pt-2')}
+            >
+              {o.group}
+            </div>
+          ),
+          <button
+            key={o.value}
+            type="button"
+            role="option"
+            aria-selected={o.value === value}
+            data-highlighted={i === hi ? '' : undefined}
+            data-state={o.value === value ? 'checked' : undefined}
+            tabIndex={-1}
+            title={o.title}
+            onMouseMove={() => i !== hi && setHi(i)}
+            onClick={() => onPick(o.value)}
+            onContextMenu={menu(o)}
+            className={listItem}
+          >
+            <span className="min-w-0 truncate">{o.short ?? o.label}</span>
+            {o.note && (
+              <span
+                className={cn(
+                  'ml-auto max-w-[55%] shrink-0 truncate pl-3 text-caption',
+                  o.tone === 'bad' ? 'text-danger' : o.tone === 'warn' ? 'text-warning' : 'text-subtle',
+                )}
+              >
+                {o.note}
+              </span>
+            )}
+            {o.value === value && <Check className="absolute right-2.5 h-3.5 w-3.5 text-accent-text" />}
+          </button>,
+        ])}
+        {!list.length && <div className="px-2.5 py-2 text-body text-subtle">{t('没有匹配的选项')}</div>}
+      </div>
+      {footer && <div className="mt-0.5 shrink-0 border-t border-line pt-0.5">{footer}</div>}
+    </>
   )
 }

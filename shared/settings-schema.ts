@@ -15,6 +15,7 @@ import { API_PROTOCOLS, ApiConfig } from './accounts.ts'
 import { DEFAULT_PRICING_MODEL } from './pricing.ts'
 import { QuotaResumeSettings } from './quota-resume.ts'
 import { GithubSourceSetting } from './github-sources/registry.ts'
+import { SpendSettings } from './spend/settings.ts'
 
 /**
  * 文本文件的写法：编码（带不带 BOM）和换行符。
@@ -43,6 +44,21 @@ export const TierSetting = z.preprocess(
   }),
 )
 export type TierSetting = z.infer<typeof TierSetting>
+
+/**
+ * 全局三档：每一档的 model 写「供应商::模型」（shared/providers/ref.ts），三档可以来自不同供应商。
+ * 一档都没填 = 没启用，照旧用默认 CLI 自己的三档。怎么取、缺一档怎么补见 shared/providers/tiers.ts
+ */
+export const GlobalTiers = z
+  .object({
+    high: TierSetting.default(() => TierSetting.parse({})),
+    medium: TierSetting.default(() => TierSetting.parse({})),
+    low: TierSetting.default(() => TierSetting.parse({})),
+    /** 角色和对话都没选模型时用什么：`@medium` 这种档位，或「供应商::模型」；空 = 强档 */
+    defaultModel: z.string().trim().max(200).default(''),
+  })
+  .prefault({})
+export type GlobalTiers = z.infer<typeof GlobalTiers>
 
 /**
  * 上下文占用到多少时自动压缩（百分比）。留 30% 给压缩本身的读写和模型输出：CLI 不认识的模型它要到快满（1M 里约 97 万）才压。
@@ -256,6 +272,8 @@ export const Settings = z.object({
   clis: z.record(z.string(), CliSettings).default({}),
   /** 全局的 API：配一次，每个 CLI 都能选用（协议对得上的） */
   apis: z.array(ApiConfig).default([]),
+  /** 全局三档：强、中、弱各用哪家的哪个模型；没指定 CLI 的角色和对话按它走（见 GlobalTiers） */
+  tiers: GlobalTiers,
   /** CLI 的显示顺序（设置侧栏、默认 CLI、Agent 的 CLI 选项）；没列出的排在后面 */
   cliOrder: z.array(z.string()).default([]),
   /** 服务启动后用默认浏览器打开面板（只在托管了前端页面时生效，开发模式下页面在 Vite 那边） */
@@ -352,10 +370,12 @@ export const Settings = z.object({
     })
     .default({ aiLookup: true }),
   /**
-   * 用量统计的「计价模型」：按哪个模型的官方 API 单价折算费用（单价表在 shared/pricing.ts）。
+   * 用量统计的「计价模型」：4 期以前的老记录没记用的是哪个模型，按哪个模型的官方 API 单价估（单价表在 shared/pricing.ts）；
+   * 新记录每笔都有自己的单价，不看它。
    * 存模型 id；找不到时界面显示「未配置单价」，不拿 0 冒充
    */
   usagePricingModel: z.string().default(DEFAULT_PRICING_MODEL),
+  spend: SpendSettings, // 全局花费上限、合计用的币种和汇率（shared/spend/settings.ts）
   experience: ExperienceSettings, // 项目经验：总开关、自动学习、提炼用的模型（shared/experience.ts）
 })
 export type Settings = z.infer<typeof Settings>

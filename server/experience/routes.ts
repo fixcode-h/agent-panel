@@ -9,7 +9,8 @@ import {
 } from '../../shared/experience.ts'
 import { t } from '../../shared/i18n.ts'
 import type { Agent, Project } from '../../shared/schema.ts'
-import { askOnce, experienceRun, parseReview, reviewPrompt } from './ai.ts'
+import { experienceRun, parseReview, reviewPrompt } from './ai.ts'
+import { askOneshot } from '../oneshot/index.ts'
 import { knowledgeHitsView, missingPaths } from '../knowledge-hits.ts'
 import { loadProjectExperience, mutateProjectExperience } from '../projects/experience.ts'
 import { loadProjectLessons } from '../projects/lessons.ts'
@@ -148,7 +149,8 @@ export function experienceRoutes(app: Hono, deps: { projects: Lister<Project>; a
     const run = experienceRun(exp, settings)
     // 一次最多评 120 条：再多提示词太长，分批点几次
     const batch = items.slice(0, 120)
-    const res = await askOnce(run, settings, reviewPrompt(batch, missing))
+    const prompt = reviewPrompt(batch, missing)
+    const res = await askOneshot({ job: 'experience', run, settings, prompt, project: p.id })
     if (res.error) return c.json({ error: t('AI 评审失败：{error}', { error: res.error }) }, 502)
     const parsed = parseReview(res.text, new Set(batch.map((x) => x.id)))
     if (parsed.error) return c.json({ error: t('AI 评审的回复格式不对：{error}', { error: parsed.error }) }, 502)
