@@ -59,8 +59,8 @@ export function mapSecrets<T extends WithSecrets>(s: T, fn: (value: string, at: 
   }
 }
 
-/** 圆点后面多出来的是用户接着敲的，不是遮过的样子：当成没改会悄悄丢掉他敲的 */
-const typedAfter = (value: string) => maskedTail(value).length > TAIL
+/** 圆点后面不是四位（也不是太短、一位不露的）：用户接着敲了、删掉了几位，不是遮过的样子，当成没改会悄悄丢掉他改的 */
+const retyped = (value: string) => ![0, TAIL].includes(maskedTail(value).length)
 
 /**
  * 一组「名字 → 值」里遮过的 value 对应 known 里的哪个值（now 是一起交上来的那几个，认改名要用）。
@@ -73,7 +73,7 @@ export function knownValue(
   key: string,
   value: string,
 ): string | undefined {
-  if (typedAfter(value)) return undefined
+  if (retyped(value)) return undefined
   const same = known.find((e) => e.key === key)
   if (same && maskSecret(same.value) === value) return same.value
   // 密钥没动、只改了前面的认证方式（例如补上忘了写的 Bearer）
@@ -86,7 +86,7 @@ export function knownValue(
 
 /** 设置里遮过的 value 在 known 里对应哪个值：API 按 id，环境变量见 knownValue */
 export function knownSecret(known: WithSecrets, value: string, at: SecretAt): string | undefined {
-  if ('api' in at) return typedAfter(value) ? undefined : known.apis.find((x) => x.id === at.api.id)?.apiKey
+  if ('api' in at) return retyped(value) ? undefined : known.apis.find((x) => x.id === at.api.id)?.apiKey
   return knownValue(known.clis[at.cli]?.env ?? [], at.env, at.key, value)
 }
 

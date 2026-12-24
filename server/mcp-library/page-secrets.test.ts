@@ -134,7 +134,7 @@ test('MCP 的令牌只给页面末四位：不动就原样留着，改了才换�
     FIGMA_API_KEY: '',
   })
   // 遮过的串改残了、对不上存着的：报错说清是哪一项，什么都不存
-  for (const bad of ['•••9f31', '••••9f31x', 'x••••9f31', '']) {
+  for (const bad of ['•••9f31', '••••9f31x', '••••9f3', 'x••••9f31', '']) {
     const r = await save(bad ? { GH_TOKEN: bad } : { OTHER_KEY: '••••0000' })
     assert.equal(r.status, 400, bad)
     assert.match(r.error!, bad ? /GH_TOKEN/ : /OTHER_KEY/)
@@ -261,6 +261,7 @@ test('写在启动参数和地址里的令牌也只给末四位：不动就原�
   for (const bad of [
     { args: ['--other-key', '••••0000'] },
     { args: ['--api-key', '••••ee55x'] },
+    { args: ['--api-key', '••••ee5'] },
     { args: ['说明 ••••'] },
     { command: 'npx ••••ee55x' },
     { transport: 'http', url: 'https://mcp.example/••••0000' },
