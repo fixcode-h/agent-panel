@@ -176,6 +176,18 @@ await runRealShard(import.meta.filename, async (api) => {
   await panel.getByText('要', { exact: true }).click()
   await p.setViewportSize({ width: 390, height: 844 })
   await check(p, '待你决定-发起它的对话删了', ['从回收站恢复它再来选', '复制问题和选择'])
+  // 手机宽度：正在答的那题的标签整个看得见，节点名不挤成竖排
+  const fit = await panel.evaluate((el) => {
+    const [tab, list] = ['[role=tab][aria-selected=true]', '[role=tablist]'].map((s) =>
+      el.querySelector(s).getBoundingClientRect(),
+    )
+    const name = [...el.querySelectorAll('span')].find((x) => x.textContent === '方案' && !x.children.length)
+    return {
+      tab: tab.right <= list.right + 1 && tab.left >= list.left - 1,
+      name: name.getClientRects().length === 1 && name.offsetHeight < 24,
+    }
+  })
+  if (!fit.tab || !fit.name) errors.push(`待你决定：手机宽度下标题行放不下（${JSON.stringify(fit)}）`)
   await panel.getByRole('button', { name: '复制问题和选择' }).click()
   await want(p.getByText('问题和你的选择已复制'), '复制以后没有回执')
 })

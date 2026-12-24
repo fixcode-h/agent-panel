@@ -135,7 +135,7 @@ export function FlowAskCard({ m, task }: { m: TaskMessage; task?: Task }) {
       <QuestionPanel
         questions={fa.questions}
         label={t('待你决定')}
-        who={node || undefined}
+        who={node ? <span className="truncate">{node}</span> : undefined}
         onSubmit={(answers) => submit(answers)}
         submitLabel={
           route.kind === 'live' ? undefined : route.kind === 'none' ? t('复制问题和选择') : t('按这个选择再做一次')

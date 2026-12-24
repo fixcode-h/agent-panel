@@ -163,7 +163,8 @@ export function QuestionPanel({
         className,
       )}
     >
-      <div className="flex min-w-0 items-center gap-2 text-body">
+      {/* 手机上标题行放不下几道题的标签：标签自己占一行，不把名字挤成竖排、把正在答的那题裁掉 */}
+      <div className="flex min-w-0 items-center gap-2 text-body max-sm:flex-wrap">
         <span
           aria-hidden
           className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-warning text-micro font-bold text-card"
@@ -178,7 +179,7 @@ export function QuestionPanel({
           <span className="shrink-0 rounded-md bg-card px-1.5 py-0.5 text-caption text-subtle">{t('多选')}</span>
         )}
         {n > 1 && (
-          <div role="tablist" className="flex min-w-0 gap-1 overflow-x-auto">
+          <div role="tablist" className="flex min-w-0 gap-1 overflow-x-auto max-sm:order-last max-sm:basis-full">
             {questions.map((x, i) => (
               <button
                 key={i}
