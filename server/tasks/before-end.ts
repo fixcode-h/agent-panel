@@ -2,8 +2,8 @@ import type { Task } from '../../shared/schema.ts'
 import { planStalled, taskDeleted } from '../../shared/task.ts'
 import { AWAIT_POINTS, awaiting, type AwaitPoint } from '../../shared/tasks/awaiting.ts'
 import { isChatMode } from '../../shared/conv-mode.ts'
-import { planProgressKey, shortKey, type DriveBudget } from '../../shared/drive.ts'
-import { activePlan, needsFix, openWork, planProgress } from '../../shared/plan/index.ts'
+import { planAsk, shortKey, type DriveBudget } from '../../shared/drive.ts'
+import { activePlan } from '../../shared/plan/index.ts'
 import { askFirst } from '../../shared/plan/ask-first.ts'
 import {
   idleReminders,
@@ -26,7 +26,7 @@ import { awaitFactsOf, awaitWhy, wrapKey, wrapWaiting, type KidsBusy } from './a
 import { clearAsked, noteAsked } from './turn-judge.ts'
 import { mergeOwedBlock, wrapWaitingBlock } from '../../shared/prompt/letters/wrap.ts'
 import { childReviewOn } from './children/review-policy.ts'
-import { CHECK_REMINDER, planBlock } from '../../shared/prompt/letters/nudge.ts'
+import { CHECK_REMINDER } from '../../shared/prompt/letters/nudge.ts'
 import { pendingSteers, steerPendingBlock } from '../../shared/orchestra/steer-pending.ts'
 
 /**
@@ -152,14 +152,9 @@ export function createBeforeEnd(
       // 这一轮还在进行中（working 为真）：按「停下来以后」判断，其余条件和一轮结束后的提醒一样
       if (!planStalled({ ...tk, working: false })) return allowEnd(askFirst(tk) ? 'ask-first' : 'plan-not-stalled')
       if (waitingAt('plan')) return allowEnd(waitingAt('plan'))
-      const p = planProgress(tk, plan)
-      const left = openWork(tk)
-      const failed = left.find(needsFix)
-      const next = failed ?? left.find((s) => s.status === 'running') ?? left[0]
-      return block(tk, 'plan-open', planProgressKey(plan), planBlock({ done: p.done, total: p.total, failed, next }), {
-        done: p.done,
-        total: p.total,
-      })
+      const ask = planAsk(tk, plan)
+      if (ask.once && budget.can(tk.id, ask.key, 1, inputOf(tk)) !== 'ok') return allowEnd('user-heard')
+      return block(tk, ask.once ? 'user-heard' : 'plan-open', ask.key, ask.block, { done: ask.done, total: ask.total })
     }
 
     // 没列计划、也没用 end_turn 交代结束：问一句做完没有（用户 2026-11-05 定的说法），提醒不画进对话

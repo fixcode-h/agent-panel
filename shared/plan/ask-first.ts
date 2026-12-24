@@ -4,6 +4,8 @@
  * 面板重启、换了一份计划都还在；推不推、end_turn 收不收、每轮提示怎么写都只问 askFirst，不各自拼条件。
  * 用户在这个对话里说话、回答提问、点「继续执行」时解除（releaseAskFirst）；再接着跑那次运行时也撤掉（shared/resume-kids.ts）。
  * 面板自己开的一轮（到点、重启后自动继续）、点「审查改动」、没交到 Agent 手上的话都不算。
+ * 解除只说明他开了口：可能是「继续」，也可能只问一句。Agent 照他说的动过计划以前（justHeard），面板不点名催下一步，
+ * 只问一次「按他说的做」（shared/drive.ts 的 planAsk）；点「继续执行」是明确要接着做，没有这一段。
  * 放在单独的文件里：shared/plan/index.ts 到了行数上限（scripts/file-caps.json）
  */
 import type { TaskMessage } from '../schema.ts'
@@ -37,6 +39,18 @@ export function askFirst(task: Partial<Pick<PlanTask, 'plans'>>): PlanItem | und
   return undefined
 }
 
+/** 用户刚在停点上回了话、Agent 还没动过计划：返回回话的时间，不是这样返回空 */
+export function justHeard(task: Partial<Pick<PlanTask, 'plans'>>): string {
+  const plan = task.plans?.at(-1)
+  return (!plan?.doneAt && plan?.heardAt) || ''
+}
+
+/**
+ * 接下来做什么要听用户的：还停着，或者他刚回了话、Agent 还没照着动计划。
+ * 重启后要不要拉起来、中途催不催它跟上计划都看这个：只问了一句的，不能替他当成「继续」
+ */
+export const userLeads = (task: Partial<Pick<PlanTask, 'plans'>>): boolean => !!askFirst(task) || !!justHeard(task)
+
 /** 停着的时候要 Agent 做什么（发给 Agent 的，不翻译）：每轮提示、set_plan 和 end_turn 的回包都用这一段 */
 export const askFirstText = (x: Pick<PlanItem, 'title' | 'waits'>) => {
   // 临时挂在这一步上的不点名：被结束的不是它
@@ -46,6 +60,11 @@ export const askFirstText = (x: Pick<PlanItem, 'title' | 'waits'>) => {
     '先告诉用户做到哪、改动在哪，问接下来怎么办；用户回话之前不要接着做后面的步骤，更不要提交、推送、合并。'
   )
 }
+
+/** 用户刚回了话时要 Agent 做什么（发给 Agent 的，不翻译）：每轮提示、提醒、自动接着跑的说明都用这一段 */
+export const HEARD_TEXT =
+  '用户结束了一次工作流运行以后回了话，按他说的做：他要你接着做，就先用 set_plan 把要做的那一步标成进行中再动手（接着跑那次运行用 revise_workflow）；' +
+  '他只是问一句、没说往下做，答完就停下等他，不要自己接着做后面的步骤，更不要提交、推送、合并。'
 
 /**
  * 用户喊停了 hit 这几项在等的运行：挂上停点。挂在当前计划里等它的那一项上；
@@ -95,11 +114,12 @@ function settleHeld(x: PlanItem, hold: PlanWait | undefined, now: string) {
 /**
  * 用户发话了：停点解除，停着的那一项收口（settleHeld），面板照常接着推。没有停点返回空。
  * since：只解除在这之前挂上的（回答的是停下以前就弹出来的提问，不算对这件事表了态）。
+ * go：他点了「继续执行」，明确要接着做，不用再等 Agent 动计划（justHeard）。
  * 返回撤销：这句话没能交给 Agent（那一轮没开起来）时放回去，不然面板会当成用户已经同意往下做
  */
 export function releaseAskFirst(
   task: Pick<PlanTask, 'plans'>,
-  o: { now?: string; since?: string } = {},
+  o: { now?: string; since?: string; go?: boolean } = {},
 ): (() => void) | undefined {
   const now = o.now ?? new Date().toISOString()
   const since = o.since ?? now
@@ -130,6 +150,12 @@ export function releaseAskFirst(
     // 停着的是最后一步：收口以后整份计划就做完了
     closeIfSettled(plan, now)
     plan.updatedAt = now
+  }
+  const cur = activePlan(task)
+  if (cur && (undo.length || (o.go && cur.heardAt))) {
+    const { heardAt } = cur
+    undo.push(() => (cur.heardAt = heardAt))
+    cur.heardAt = o.go ? undefined : now
   }
   // 倒着放回：同一个主步骤记过两次时，最早那次才是原样
   return undo.length ? () => undo.reverse().forEach((f) => f()) : undefined

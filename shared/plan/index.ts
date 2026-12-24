@@ -17,7 +17,7 @@
 import { topSteps } from '../flow/index.ts'
 import type { PlanItem, PlanStatus, PlanStep, PlanWait, Task, TaskPlan, TaskStep } from '../schema.ts'
 import { panelWrap, type WrapUpKind } from '../wrap-up.ts'
-import { askFirst, askFirstText, holdsAsk, moreAfter } from './ask-first.ts'
+import { askFirst, askFirstText, HEARD_TEXT, holdsAsk, justHeard, moreAfter } from './ask-first.ts'
 import { settleItem, settleWait, skippedByEnd } from './settle.ts'
 import { STATUS_TEXT, planDelta, planRows } from './text.ts'
 import { waitPlans } from './wait.ts'
@@ -261,6 +261,7 @@ export function planNowText(task: PlanTask, now = Date.now()): string {
   // 先于别的：用户喊停以后还写「下一步是推送」，Agent 就照着推了
   const ask = askFirst(task)
   if (ask) return `现在：${askFirstText(ask)}`
+  if (justHeard(task)) return `现在：${HEARD_TEXT}`
   const plan = activePlan(task)
   if (!plan) return ''
   const order = (s: PlanStep) => plan.steps.indexOf(s) + 1
@@ -1009,7 +1010,11 @@ export function applyPlan(
   ].filter(Boolean)
   // 计划内容真变了才推进「最后变化时间」：Agent 把同一份计划原样重交一遍不该把「多久没更新」洗掉，
   // 但真正改了状态/标题/备注时必须记上（界面的「N 分钟前更新」和「新输入后计划有没有动」都读它）
-  if (planDigest(plan) !== digestBefore) plan.updatedAt = now
+  if (planDigest(plan) !== digestBefore) {
+    plan.updatedAt = now
+    // 用户在「先问用户」上回话以后它照着动了计划：接着正常推
+    plan.heardAt = undefined
+  }
   // partial 每一步都要调一次（动手前标进行中、做完标完成）：每次回整份计划，计划越长回包越接近平方增长。
   // 整份计划每轮提示词里都有（planPart），这里只回变了的行（新加的步骤带上 id）+ 进度 + 下一步
   // 带的 id 在计划里对不上（模型记错了、上下文压缩后丢了计划）：这次回整份，让它重新对上
@@ -1203,6 +1208,7 @@ export function bindWait(
   if (again && got.parent?.status === 'done') setStatus(got.parent, 'waiting', now)
   if (got.parent) rollUp(got.parent, now)
   plan.updatedAt = now
+  plan.heardAt = undefined
   return `计划步骤「${got.item.title}」已标成等待中，结果回来会推给你；现在接着做计划的下一步，不要干等。`
 }
 

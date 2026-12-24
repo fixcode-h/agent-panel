@@ -5,10 +5,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Task } from '../schema.ts'
-import { endTurnCheck, END_WAITING } from '../end-turn.ts'
+import { planAsk } from '../drive.ts'
+import { endTurnCheck, END_REJECTED, END_WAITING } from '../end-turn.ts'
 import { rearmWait, resumeNote } from '../resume-kids.ts'
 import { planStalled, restartInterrupted, restartUnfinished } from '../task.ts'
-import { askFirst, askFirstText, heardUser, holdForUser, releaseAskFirst } from './ask-first.ts'
+import { askFirst, askFirstText, heardUser, holdForUser, justHeard, releaseAskFirst } from './ask-first.ts'
 import { activePlan, applyPlan, bindWait, needsFix, planNotice, planNowText, settleWait } from './index.ts'
 import { newPace, planPaceHint } from './pace.ts'
 
@@ -168,6 +169,58 @@ test('结束以后又接着跑：那一步回到等待中、停点撤掉，跑�
   assert.equal(task.plans[0].steps[0].status, 'skipped')
 })
 
+test('用户只回了一句：面板不点名催下一步，只中性地问一次；Agent 照着动了计划、或者他点的是「继续执行」，才照常催', () => {
+  const held = () => {
+    const task = conv([{ title: '做登录页' }], undefined, 'push')
+    end(task, 'A')
+    return task
+  }
+  const push = /推送到远端/
+  const task = held()
+  releaseAskFirst(task, { now: T(7) })
+  assert.equal(justHeard(task), T(7))
+  // 每轮提示、中途提醒、收尾、重启恢复、面板自己接着跑的说明：都不替他说「继续」
+  assert.match(planNowText(task), /按他说的做/)
+  assert.doesNotMatch(planNowText(task), push)
+  assert.equal(planPaceHint(task, 'edit', newPace(), 1), '')
+  assert.deepEqual([restartInterrupted(task), restartUnfinished(task)], [false, false])
+  assert.match(resumeNote(task), /按他说的做/)
+  assert.doesNotMatch(resumeNote(task), /接着做，已经完成的不要重做/)
+  const r = endTurnCheck(task, 'done', '')
+  assert.ok(r.ok && r.info.startsWith(END_WAITING), r.info)
+  const ask = planAsk(task, activePlan(task)!)
+  assert.equal(ask.once, true)
+  for (const text of [ask.nudge, ask.block]) {
+    assert.match(text, /按他说的做/)
+    assert.doesNotMatch(text, push)
+  }
+
+  // Agent 把推送标成进行中：他说的是「继续」，回到平常那一套
+  const id = task.plans[0].steps[1].id
+  const title = task.plans[0].steps[1].title
+  applyPlan(task, { partial: true, steps: [{ id, title, status: 'running' }] }, T(8), 'push')
+  assert.equal(justHeard(task), '')
+  assert.equal(planAsk(task, activePlan(task)!).once, false)
+  assert.match(planAsk(task, activePlan(task)!).nudge, push)
+  assert.equal(restartUnfinished(task), true)
+  const no = endTurnCheck(task, 'done', '')
+  assert.ok(!no.ok && no.info.startsWith(END_REJECTED), no.info)
+
+  // 点「继续执行」是明确要接着做；没开起来放回去，回到停着
+  const go = held()
+  const undo = releaseAskFirst(go, { now: T(7), go: true })
+  assert.deepEqual([justHeard(go), askFirst(go)], ['', undefined])
+  assert.match(planAsk(go, activePlan(go)!).nudge, push)
+  undo!()
+  assert.ok(askFirst(go))
+  // 先问了一句、再点「继续执行」：一样是接着做；没开起来又变回「刚回话」
+  releaseAskFirst(go, { now: T(8) })
+  const back = releaseAskFirst(go, { now: T(9), go: true })
+  assert.equal(justHeard(go), '')
+  back!()
+  assert.equal(justHeard(go), T(8))
+})
+
 test('面板自己接着跑的那段说明：停着时只叫它说完话、问用户，不叫它接着做计划；平常照旧', () => {
   const task = conv([{ title: '做登录页' }], undefined, 'push')
   assert.match(resumeNote(task), /先看计划里没做完的步骤接着做/)
@@ -229,7 +282,7 @@ test('用户说「继续」以后 Agent 在同一步另起一次：挂得上，�
   releaseAskFirst(task, { now: T(6) })
   const step = task.plans[0].steps[0]
   assert.match(bindWait(task, step.id, wait, T(7)), /已标成等待中/)
-  assert.deepEqual([step.status, step.note], ['waiting', ''])
+  assert.deepEqual([step.status, step.note, justHeard(task)], ['waiting', '', ''])
   settleWait(task, 'workflow', 'B', true, T(9))
   assert.equal(step.status, 'done')
 

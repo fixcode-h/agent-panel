@@ -2,7 +2,7 @@ import type { Task, TaskMessage, ToolUse } from './schema.ts'
 import type { EndTurnRecord } from './turn-end.ts'
 import { PANEL_TOOL_RE, panelToolIn, panelToolName } from './panel-tools.ts'
 import { activePlan, openWork, waitingDeep } from './plan/index.ts'
-import { askFirst, askFirstText } from './plan/ask-first.ts'
+import { askFirst, askFirstText, justHeard } from './plan/ask-first.ts'
 import { panelWrap } from './wrap-up.ts'
 import { stepApplies } from './test-steps.ts'
 import { doneEvidence, gateFiles, verifyGateError, type GateStep, type TurnExtra } from './done-evidence.ts'
@@ -183,7 +183,9 @@ export function endTurnCheck(
       ok: true,
       info: `${END_WAITING}计划里没做完的 ${left.length} 步都在等结果，这一轮直接结束，不用再调用工具；结果出来面板会推回给你，到时接着做。这次不算做完。`,
     }
-  if (left.length)
+  // 用户刚在停点上回了话、它还没动过计划：多半只是答了一句。拒绝的话等于叫它接着做后面的步骤
+  const heard = left.length > 0 && !!justHeard(tk)
+  if (left.length && !heard)
     return {
       ok: false,
       info: `${END_REJECTED}计划还有 ${left.length} 步没做完（${left
@@ -209,6 +211,12 @@ export function endTurnCheck(
       })
     : ''
   if (gateErr) return { ok: false, info: `${END_REJECTED}${gateErr}` }
+  if (heard)
+    return {
+      ok: true,
+      info: `${END_WAITING}这一轮就这样结束，计划里没做完的步骤留着，不算做完；用户下一句会推给你。他刚才要是让你接着做，就先用 set_plan 把要做的那一步标成进行中，接着做，不要停在这里。`,
+      end: { outcome, evidence },
+    }
   return {
     ok: true,
     info: '已结束这一轮。前面的回复已经说清了就不用再写；没说的用一句话补上，不要重复总结。',

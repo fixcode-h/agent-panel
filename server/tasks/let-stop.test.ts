@@ -380,3 +380,35 @@ test('子对话做完时父对话停在一半：叫起来接着做；还有别�
   assert.deepEqual(await wakes({ plans: plan(step('a', 'done')) }), [false], '计划做完了的不打扰')
   assert.deepEqual(await wakes({ working: true }), [false], '正在执行的实时交给它，不另开一轮')
 })
+
+test('用户在「先问用户」的停点上只回了一句：钩子和一轮结束后的提醒合起来只问一次、不点名推送，问过还停着就当在等他，不留警告', async () => {
+  const heard = () =>
+    conv({ plans: [{ ...plan(step('做登录页', 'skipped'), step('推送', 'pending', 'push'))[0], heardAt: at }] })
+  // 没有钩子的 CLI：轮后问一次
+  const a = heard()
+  const xa = setup(a)
+  await xa.end()
+  assert.equal(xa.sent.length, 1)
+  assert.match(xa.sent[0], /按他说的做/)
+  assert.doesNotMatch(xa.sent[0], /「推送」/)
+  await xa.end()
+  assert.equal(xa.sent.length, 1)
+  assert.equal(lines(a).length, 0)
+
+  // 有钩子的：拦过一次就放行，轮后不再另开一轮
+  const b = heard()
+  const xb = setup(b)
+  const hook = async () => (await xb.drive.beforeEnd(b.id, {})) as { block: boolean; why: string }
+  assert.deepEqual([(await hook()).block, (await hook()).why], [true, 'user-heard'])
+  assert.equal((await hook()).block, false)
+  await xb.end()
+  assert.deepEqual(xb.sent, [])
+  assert.equal(lines(b).length, 0)
+
+  // Agent 照他说的把推送标成进行中：回到平常那一套，点名催
+  const c = heard()
+  c.plans[0].heardAt = undefined
+  const xc = setup(c)
+  await xc.end()
+  assert.match(xc.sent[0], /「推送」/)
+})

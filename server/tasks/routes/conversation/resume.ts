@@ -134,7 +134,7 @@ export function resumeRoutes(s: TasksScope): Hono {
       // 面板自己接着跑的（auto）不算：用户没说话，替他解除就会接着推后面的推送、合并
       if (!auto) {
         endStopRelease(entry.task)
-        rehold = releaseAskFirst(entry.task)
+        rehold = releaseAskFirst(entry.task, { go: true })
       }
       if (fresh) {
         const project = task.projectId ? await s.deps.projects.get(task.projectId) : null

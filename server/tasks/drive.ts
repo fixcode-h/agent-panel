@@ -3,15 +3,15 @@ import { planStalled, taskDeleted } from '../../shared/task.ts'
 import type { Task } from '../../shared/schema.ts'
 import { isChatMode, nudgeMax } from '../../shared/conv-mode.ts'
 import { idleReminders, SPIN_MAX, turnEndSince } from '../../shared/end-turn.ts'
-import { CHECK_REMINDER, planNudge } from '../../shared/prompt/letters/nudge.ts'
-import { DriveBudget, planProgressKey, shortKey } from '../../shared/drive.ts'
+import { CHECK_REMINDER } from '../../shared/prompt/letters/nudge.ts'
+import { DriveBudget, planAsk, planProgressKey, shortKey } from '../../shared/drive.ts'
 import { taskLog } from './log.ts'
 import { BLOCKED_LEAD, makeAlert, REJECT_LEAD } from '../../shared/alerts.ts'
 import { rejectStop } from '../../shared/bug/diagnosis.ts'
 import type { TurnInfo } from '../exec/turn-info.ts'
 import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
-import { activePlan, needsFix, planProgress, openWork } from '../../shared/plan/index.ts'
+import { activePlan, planProgress, openWork } from '../../shared/plan/index.ts'
 import { askFirst } from '../../shared/plan/ask-first.ts'
 import type { TasksScope } from './scope.ts'
 import { createBeforeEnd } from './before-end.ts'
@@ -128,8 +128,6 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
     if (!isChatMode(conv) && (await settledByEnd(conv, (data) => taskLog(conv.id, '计划推进', data)))) return false
     // 没有计划的对话：这一轮没交代结束，问一句做完没有（见 nudgeNoPlan）
     if (!activePlan(conv)) return turn ? nudgeNoPlan(conv, turn) : false
-    // Agent 模式不限次数，Chat 模式仍是 1（见 shared/conv-mode.ts 的 nudgeMax）
-    const max = nudgeMax(conv)
     const stalled = async (settled: boolean) => {
       const tk = await readTask(sc, conv.id)
       if (!tk || tk.imported || taskDeleted(tk)) return 'gone'
@@ -137,8 +135,7 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
       // 没正常停下来、或者在等会推回来的结果（shared/tasks/awaiting.ts）：不是停住了
       const why = unsettled(tk, settled) || (await awaitingAt(sc, tk, 'plan', kidsBusy))
       if (why) return why
-      const plan = activePlan(tk)!
-      return { tk, plan, p: planProgress(tk, plan), key: planProgressKey(plan) }
+      return { tk, ...planAsk(tk, activePlan(tk)!) }
     }
     const say = (data: Record<string, unknown>) => taskLog(conv.id, '计划推进', data)
     const now = await stalled(false)
@@ -146,7 +143,9 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
       say({ action: 'none', reason: now })
       return false
     }
-    const progress = { done: now.p.done, total: now.p.total, key: shortKey(now.key) }
+    const progress = { done: now.done, total: now.total, key: shortKey(now.key) }
+    // Agent 模式不限次数，Chat 模式仍是 1（见 shared/conv-mode.ts 的 nudgeMax）；用户刚回了话的只问一次（见 planAsk）
+    const max = now.once ? 1 : nudgeMax(conv)
     if (await letGo(sc, now.tk, say, progress)) {
       // 子对话停在这里是结论：先记上，上报父对话时才不会被「没推满不报」的守卫吞掉（理由同下面推满的那一支）
       if (conv.parentTaskId) sc.planNudged.set(conv.id, now.key)
@@ -158,6 +157,11 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
       : budget.can(conv.id, now.key, max, inputOf(now.tk))
     if (can !== 'ok') {
       const reason = can
+      // 问过一次了，它停着是在等用户：不算没做完就停下，不留警告。子对话起不了工作流运行，不会走到这里，不用管上报
+      if (now.once) {
+        say({ action: 'none', reason: 'user-heard', ...progress })
+        return false
+      }
       say({ action: 'stuck', reason, ...progress, max })
       // 到了上限（推满或设为 0）计划还没做完：写一行警告留给用户，不让它看起来像做完了。
       // 文案不说「推了几次」：设为 0 时一次都没推
@@ -165,8 +169,8 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
         conv.id,
         now.key,
         t('计划才做了 {done}/{total}，面板不会再自动提醒它了：停在这里等你看一下', {
-          done: now.p.done,
-          total: now.p.total,
+          done: now.done,
+          total: now.total,
         }),
       )
       // 子对话到了上限就不会再推这个进度了，要让父对话知道（ADR 0041）。max=0 时 takeNudge 从来没执行过、
@@ -205,12 +209,7 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
           if (conv.parentTaskId) await reportChild(conv.id)
           return
         }
-        const left = openWork(again.tk)
-        // 要修的步骤（等的结果没成功、工作流没走完）先处理：不点明的话对话会跳过它往下做，或者干脆停着
-        const failed = left.find(needsFix)
-        const next = failed ?? left.find((s) => s.status === 'running') ?? left[0]
-        const text = planNudge({ done: again.p.done, total: again.p.total, failed, next })
-        const ok = await push(again.tk, text)
+        const ok = await push(again.tk, again.nudge)
         say({ action: ok ? 'continue' : 'send-failed', nth, max, ...progress })
         if (!ok && conv.parentTaskId) await reportChild(conv.id)
       })().catch((e) => log.warn('task', '推对话接着做计划失败', { task: conv.id, error: (e as Error).message }))

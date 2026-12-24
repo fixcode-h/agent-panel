@@ -119,6 +119,11 @@ export const TaskPlan = z.object({
    * 面板替它推进的变化（结果回来标完成、派子对话挂等待、子对话上报改备注）不算对话看过了新要求
    */
   agentUpdatedAt: z.string().optional(),
+  /**
+   * 用户在「先问用户」这个停点上回话的时间，之后 Agent 动了计划就清掉（见 ask-first.ts 的 justHeard）。
+   * 面板不读他说了什么，在这之前不替他点名催下一步
+   */
+  heardAt: z.string().optional(),
   /** 对话自己写的这份计划的总结：收尾时随 set_plan / finish_plan 交（ADR 0041）；autoSummary 是旧数据的标记 */
   summary: z.string().default(''),
   autoSummary: z.boolean().default(false),
