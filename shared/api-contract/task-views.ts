@@ -84,6 +84,8 @@ export interface WorktreeItem {
   dirty: number
   /** 改动都已经在原分支里了 */
   merged: boolean
+  /** 没合回，但改动都撤掉了、分支里真的什么都不剩（最多几个互相抵消的提交） */
+  emptied?: boolean
   /** git 没读出来的原因：ahead、dirty、merged 这时都不作数，不能当成已合并 */
   unreadable?: string
   /** 子对话还没彻底完成、所以独立分支还留着的原因（合回去了才有） */

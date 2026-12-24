@@ -105,9 +105,10 @@ async function completeChild(
   // 取现在的，只改完成要改的这几样
   const now = (await readTask(sc, childId)) ?? tk
   if (wt) {
-    // 撤光的也记成合回：只有这样再继续时才会重建分支，记成 discarded 会直接改到父对话的目录里
-    now.worktree = { ...wt, state: 'merged', note: wt.baseBranch }
-    settleMerged(now)
+    // 撤光不做了的记成丢弃：什么都没合回去，记成合回的话分支列表、状态都会说「已合并」。
+    // 又交代它做时改回来、重建分支（reopenChild）
+    now.worktree = { ...wt, state: dropped ? 'discarded' : 'merged', note: dropped ? '' : wt.baseBranch }
+    if (!dropped) settleMerged(now)
   }
   now.resolved = true
   setChild(now, {
@@ -189,10 +190,21 @@ export async function advanceChildTo(
   childId: string,
   opts: { quiet?: boolean; fromUser?: boolean } = {},
 ): Promise<{ holds: ChildHold[]; info: string }> {
-  const { sc, reportedDone, reportedState } = ctx
-  // 用户点了两次（两个窗口、手机加电脑）：等前一次收完再看，不然正删到一半的分支会被说成没合回、又改回未完成。
+  if (!opts.fromUser) return advance(ctx, childId, opts)
+  // 用户点了两次（两个窗口、手机加电脑）、或者面板正好在收它：等前一次收完再看，不然正删到一半的分支会被说成没合回。
   // 只有用户点的等：一轮结束的收口可能就在前一次收尾里面，等它会互相等住
-  if (opts.fromUser) await ctx.completing.get(childId)?.catch(() => {})
+  return ctx.sc.mergeLock(`resolve:${childId}`, async () => {
+    await ctx.completing.get(childId)?.catch(() => {})
+    return advance(ctx, childId, opts)
+  })
+}
+
+async function advance(
+  ctx: ChildrenCtx,
+  childId: string,
+  opts: { quiet?: boolean; fromUser?: boolean },
+): Promise<{ holds: ChildHold[]; info: string }> {
+  const { sc, reportedDone, reportedState } = ctx
   const opened = sc.live.get(childId)
   let tk = await readTask(sc, childId)
   if (!tk?.parentTaskId) return { holds: [], info: '' }

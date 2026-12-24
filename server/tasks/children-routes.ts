@@ -9,6 +9,7 @@ import { t } from '../../shared/i18n.ts'
 import { createGate } from '../slots.ts'
 import { taskCliAlive } from '../exec/process.ts'
 import type { TasksScope } from './scope.ts'
+import { emptiedBranch } from './merge/nothing-left.ts'
 import { descendantNeeds } from '../../shared/children/needs.ts'
 import { currentTask, freshTask, idleTask, readTask } from './read.ts'
 
@@ -17,7 +18,9 @@ import { currentTask, freshTask, idleTask, readTask } from './read.ts'
  */
 export function registerChildrenRoutes(s: TasksScope) {
   /** 这次没有 git 要问（没有独立分支、或还轮不到判完成） */
-  const NO_WORKTREE: WorktreeRead<{ merged: boolean; ahead: number; dirty: number }> = { value: null, checked: true }
+  /** emptied：没合回，但改动都撤掉了、分支里真的什么都不剩（见 merge/nothing-left.ts） */
+  type BranchRead = { merged: boolean; ahead: number; dirty: number; emptied?: boolean }
+  const NO_WORKTREE: WorktreeRead<BranchRead> = { value: null, checked: true }
   /**
    * 还在动的子对话：子对话一变父对话页就重取列表（最密 3 秒一次，见 page-feed.ts），
    * 同一份 git 结果留这么久，免得每次重取都为每个子对话新跑几条 git
@@ -38,7 +41,7 @@ export function registerChildrenRoutes(s: TasksScope) {
    * 子对话独立分支状态：子对话 id → 当时的子对话版本、问的时间和结果。
    * 交给界面时不排队等 git（见 worktree-cache.ts），判定「算不算做完」时才等这次的结果
    */
-  const worktreeCache = createWorktreeCache<{ merged: boolean; ahead: number; dirty: number }>({
+  const worktreeCache = createWorktreeCache<BranchRead>({
     gate: gitGate,
     background: backgroundGitGate,
     // 后台补的 git 结果到了：告诉开着的父对话页重取子对话列表（页面不再定时来问）
@@ -64,7 +67,7 @@ export function registerChildrenRoutes(s: TasksScope) {
     tk: Task,
     project: Project | null,
     opts?: { wait?: boolean },
-  ): Promise<WorktreeRead<{ merged: boolean; ahead: number; dirty: number }>> {
+  ): Promise<WorktreeRead<BranchRead>> {
     if (!project || tk.worktree?.state !== 'active') return NO_WORKTREE
     const stopped = tk.status === 'stopped' || tk.status === 'failed'
     if (!stopped && childHoldsOf(tk, { background: s.pendingJobs(tk.id), merged: true }).length) return NO_WORKTREE
@@ -73,7 +76,11 @@ export function registerChildrenRoutes(s: TasksScope) {
     if (tk.parentTaskId) parentOf.set(tk.id, tk.parentTaskId)
     const key = `${tk.updatedAt}|${tk.status}|${tk.worktree.branch}|${tk.worktree.path}`
     const ttl = stopped ? STOPPED_TTL : UNMERGED_TTL
-    const load = () => s.worktreeStatusOf(project.path, tk.worktree!)
+    const load = async () => {
+      const st: BranchRead = await s.worktreeStatusOf(project.path, tk.worktree!)
+      if (st.merged || !tk.child?.undoneAt) return st
+      return { ...st, emptied: await emptiedBranch(s, tk).catch(() => false) }
+    }
     if (opts?.wait === false) return worktreeCache.peek(tk.id, key, ttl, load)
     return worktreeCache.read(tk.id, key, ttl, load)
   }
@@ -115,7 +122,11 @@ export function registerChildrenRoutes(s: TasksScope) {
           background: s.pendingJobs(liveTask.id),
           childNeeds: needs.get(liveTask.id) ?? 0,
           // 撤光过的才读完整记录：没撤光过的占绝大多数，不为它们每次都读盘
-          undone: !!liveTask.child?.undoneAt && !!needsRedo((await readTask(s, liveTask.id)) ?? liveTask),
+          // 分支里还有用户自己改的、提交的不算：那是还没合回，说成都没了他会连分支一起删
+          undone:
+            !!liveTask.child?.undoneAt &&
+            !(wt.value && !wt.value.merged && !wt.value.emptied) &&
+            !!needsRedo((await readTask(s, liveTask.id)) ?? liveTask),
           worktree: wt,
           // 不在内存里的子对话只有摘要（store.list 只留用户消息），算不出准确的「在做什么」
           full: s.live.has(liveTask.id),

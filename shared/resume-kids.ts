@@ -1,6 +1,6 @@
 import type { PlanStep, PlanWait, StopReason, Task } from './schema.ts'
 import { activePlan, FAIL_PREFIX, leftSteps, rollUp, setStatus, WRAP_UP } from './plan/index.ts'
-import { askFirst, askFirstText, HEARD_TEXT, isAskFirst, justHeard } from './plan/ask-first.ts'
+import { askFirst, askFirstText, followed, HEARD_TEXT, isAskFirst, justHeard } from './plan/ask-first.ts'
 import { settleItem, STOPPED_NOTE } from './plan/settle.ts'
 import { stopReasonText, taskDeleted } from './task.ts'
 
@@ -162,7 +162,7 @@ export function rearmWait(
       changed = touched = true
       // 停点是为被结束的那次挂的：没有别的还等用户定，就一起撤
       if (ended && !item.waits.some((w) => w.stopped)) item.waits = item.waits.filter((w) => !isAskFirst(w))
-      if (ended) plan.heardAt = undefined
+      if (ended) followed(plan, now)
       // 已经做完的不动；跳过的只有因为用户结束了它才改回来，Agent 自己决定不做的照旧
       if (item.status === 'done' || (item.status !== 'running' && !ended)) continue
       if (item.waits.some((w) => w.state === 'failed' && !w.stopped)) continue

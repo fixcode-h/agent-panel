@@ -98,6 +98,9 @@ export function registerWorktreeRoutes(s: TasksScope) {
           ahead: st?.ahead ?? 0,
           dirty: st?.dirty ?? 0,
           merged: st ? st.merged : wt.state === 'merged',
+          // 改动撤光过、git 说没合回的：分支里还有没有东西（只剩互相抵消的提交算没有），界面据此说「都撤掉了」还是「还没合回」
+          emptied:
+            (st && !st.merged && !!x.child?.undoneAt && (await emptiedBranch(s, x).catch(() => false))) || undefined,
           unreadable: unreadable || undefined,
           // 已经合回去了却还留着目录（计划、后台命令、提问、这一轮还没完）：把原因带到分支状态行上
           holds:

@@ -37,7 +37,8 @@ export function targetView(t: ViewTask, state: ConvState): TargetView {
   const plan = activePlan(t)
   const prog = plan ? planProgress(t, plan) : undefined
   // 给 Agent 和界面都看：固定中文（等待条上的「实际」也来自这里，界面另有按语言画的状态词）
-  const actual = inLang('zh', () => [convStateText(state), prog ? `计划 ${prog.done}/${prog.total}` : ''])
+  const said = t.child?.droppedAt ? '已解决：改动都撤掉了，没有交付' : ''
+  const actual = inLang('zh', () => [said || convStateText(state), prog ? `计划 ${prog.done}/${prog.total}` : ''])
     .filter(Boolean)
     .join('，')
   return {

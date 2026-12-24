@@ -63,6 +63,7 @@ const seed = createTaskStore()
 await seed.create(held('auto'))
 await seed.create(held('review'))
 await seed.create(held('asked'))
+await seed.create(held('back'))
 await seed.create(held('warm', { agentId: 'w', status: 'stopped', stopReason: 'user' }))
 const gone = { path: path.join(dir, 'no-such-tree'), branch: 'agent/x', baseBranch: 'no-such-branch', state: 'active' }
 await seed.create(held('lost', { worktree: gone as never }))
@@ -133,6 +134,19 @@ test('自己暂停以后进程又预热过一次：再点「继续执行」照�
   assert.equal(askFirst(now), undefined, '以前预热把「自己暂停的」清掉了，停点解不开')
   // 预热排了几分钟以后回收进程的计时：不清掉的话测试进程一直不退出
   forgetPresence('warm')
+})
+
+test('先问了一句、又说「继续」，Agent 照着动了计划，再把「继续」撤回：不当成还同意，不点名催推送', async () => {
+  await post('/back/messages', { text: '改了哪些文件？' })
+  await after('back')
+  await post('/back/messages', { text: '继续，推上去' })
+  let now = await after('back')
+  const { id, title } = now.plans[0].steps[1]
+  applyPlan(now, { partial: true, steps: [{ id, title, status: 'running' }] }, new Date().toISOString(), 'push')
+  assert.equal(justHeard(now), '')
+  await post('/back/rewind', { messageId: now.messages.filter((m) => m.role === 'user').at(-1)!.id })
+  now = await after('back')
+  assert.deepEqual([!!justHeard(now), steps(now)], [true, ['skipped', 'pending']])
 })
 
 test('点「审查改动」只是要看一遍，没说接着做：停点留着', async () => {

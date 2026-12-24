@@ -132,6 +132,18 @@ async function round(id: string, n: number, files: Record<string, string>, when 
     TaskMessage.parse({ id: `a${n}`, role: 'agent', text: `改好 ${n}`, at: when, tools, turnChanges: got }),
   )
 }
+/** 页面上的说法靠这两个：分支状态里「撤光了、什么都不剩」，父对话子对话栏那一行的「改动都撤掉了」（git 结果后台补，等它到） */
+async function shown(id: string) {
+  type Row = Record<string, unknown>
+  const list = async (url: string) => (await (await api.routes.request(`/parent/${url}`)).json()) as unknown
+  let row: Row = {}
+  await until('分支状态补上', async () => {
+    row = ((await list('children')) as Row[]).find((x) => x.id === id)!
+    return !!row.worktreeChecked
+  })
+  const { items } = (await list('worktrees')) as { items: Row[] }
+  return [items.find((x) => x.taskId === id)!.emptied, row.undone]
+}
 /** 排在它后面的还等着 */
 const waiting = async (id: string) => waitingAfter(await get(`next-${id}`))
 /** 几个子对话都说完了一轮，父计划里各有一步在等它们，next-<id> 排在后面 */
@@ -358,22 +370,48 @@ test('请过收尾以后撤光：收尾请求作废，父对话不再被推着�
   assert.match(merged.error ?? '', /没有要合并的：要重做就发消息告诉它，不做了就去父对话右栏点「解决」/)
   assert.deepEqual([merged.status, (await get('wrapped')).mergedAt], [409, undefined])
   assert.ok(await waiting('wrapped'))
+  assert.deepEqual(await shown('wrapped'), [true, true])
   // 分支上只剩互相抵消的提交：以前回「还有没合回的改动，先合并」，和上面那句互相指
-  assert.equal((await send('PATCH', 'wrapped', '', { resolved: true })).status, 200)
+  // 两个窗口几乎同时各点一次：后一次等前一次收完，不说「还有没合回的改动」
+  const solve = async () => (await send('PATCH', 'wrapped', '', { resolved: true })).status
+  assert.deepEqual(await Promise.all([solve(), new Promise((r) => setTimeout(r, 60)).then(solve)]), [200, 200])
   const now = await get('wrapped')
   assert.deepEqual([now.resolved, !!now.child?.droppedAt, existsSync(now.worktree!.path)], [true, true, false])
+  assert.equal(now.worktree!.state, 'discarded', '什么都没合回去，分支列表不能说「已合并」')
   assert.equal(git(repo, 'branch', '--list', now.worktree!.branch), '')
   await until('排在后面的开始', async () => !(await waiting('wrapped')))
   // 它什么都没交：以前父计划那一步打勾、信里写「交付完了」，父对话当成已经做好接着往下做
   await until('父计划收口', async () => (await parentStep('wrapped'))[0] === 'skipped')
-  const letter = (await get('parent')).messages.filter((m) => m.text.includes('【子对话状态】「wrapped」')).at(-1)!.text
-  assert.match(letter, /改动都撤掉了，用户点了「解决」不再重做，什么都没有交付/)
-  assert.doesNotMatch(letter, /交付完了|最近的结果/)
-  // 又交代它接着做：分支重建，不改到父对话的目录里（记成 discarded 时不会重建）
+  const letters = async () => (await get('parent')).messages.filter((m) => m.text.includes('【子对话状态】「wrapped」'))
+  const told = async () => {
+    const { text } = (await letters()).at(-1)!
+    assert.match(text, /改动都撤掉了，用户点了「解决」不再重做，什么都没有交付/)
+    assert.doesNotMatch(text, /交付完了|最近的结果|重试/)
+  }
+  await told()
+  // 页面上点「重新打开」：不再算「什么都没交」；没说话又点了「解决」的照样算
+  const reopen = () => send('PATCH', 'wrapped', '', { resolved: false })
+  assert.equal((await reopen()).status, 200)
+  const open = await get('wrapped')
+  assert.deepEqual([open.resolved, open.child?.droppedAt, open.worktree!.state], [false, undefined, 'active'])
+  assert.equal(await solve(), 200)
+  assert.deepEqual([(await get('wrapped')).resolved, !!(await get('wrapped')).child?.droppedAt], [true, true])
+  // 重新打开、交代它接着做：分支重建，不改到父对话的目录里
+  assert.equal((await reopen()).status, 200)
   assert.equal((await post('wrapped', '/messages', { text: '还是做吧' })).status, 200)
-  await until('分支重建', async () => (await get('wrapped')).worktree?.state === 'active')
+  await until('分支重建、说完停下', async () => existsSync(now.worktree!.path) && !(await get('wrapped')).working)
   const again = await get('wrapped')
   assert.deepEqual([existsSync(again.worktree!.path), again.child?.droppedAt], [true, undefined])
+  // 重做了又撤光：它从头到尾没交过东西，照样等人定，不算合回过；这一轮是失败停下的，点「解决」也不叫父对话去重试
+  await round('wrapped', 2, { 'wrapped.txt': '2' }, new Date().toISOString())
+  git(again.worktree!.path, 'commit', '-qam', '又改了')
+  assert.equal((await calm('wrapped', '/conv-revert')).ok, true)
+  Object.assign(await get('wrapped'), { status: 'failed' })
+  assert.deepEqual([(await get('wrapped')).mergedAt, await shown('wrapped')], [undefined, [true, true]])
+  const before = (await letters()).length
+  assert.equal(await solve(), 200)
+  await until('又告诉父对话一次', async () => (await letters()).length > before)
+  await told()
 })
 
 test('撤光以后用户自己又在它的分支里改了：不当成空分支，点「解决」不删，点「合并」照常合回', async () => {
@@ -383,6 +421,7 @@ test('撤光以后用户自己又在它的分支里改了：不当成空分支�
   writeFileSync(path.join(wts.mine.path, 'mine-1.txt'), '我写的\n')
   assert.equal((await send('PATCH', 'mine', '', { resolved: true })).status, 409)
   assert.equal(read(wts.mine.path, 'mine-1.txt'), '我写的')
+  assert.deepEqual(await shown('mine'), [undefined, undefined], '说成「改动都撤掉了」，用户会去把分支连自己改的一起删')
   await merge('mine')
   assert.equal(read(repo, 'mine-1.txt'), '我写的')
   assert.ok((await get('mine')).mergedAt)

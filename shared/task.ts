@@ -634,13 +634,15 @@ export const taskDeleted = (t: { deletedAt?: string | null }) => !!t.deletedAt
  * 所以「算不算在跑」的第一处就把它排掉：运行区、子对话栏、侧栏「N 个执行中」、标题计数都读这一处，
  * 不要在 RunningNow 或各处再叠一层 if，那会让运行区的判空和分隔线对不上（见 Messages.tsx 的 RunningFooter）。
  * 合回分支（merged）不算收起：改动已经进主线，任务本身照常可见。
+ * 改动撤光以后用户点「解决」收掉的也算：不再重做了，它最后一轮是失败的也不再报「失败」、叫人重试。
  * 它只是「已经收起」这个事实，能不能归成已完成还要看它是不是没在动（见 convState）
  */
 export const taskGone = (t: {
   archived?: boolean
   deletedAt?: string | null
   worktree?: Pick<NonNullable<Task['worktree']>, 'state'> | null
-}) => t.archived === true || t.worktree?.state === 'discarded' || taskDeleted(t)
+  child?: Pick<NonNullable<Task['child']>, 'droppedAt'>
+}) => t.archived === true || t.worktree?.state === 'discarded' || !!t.child?.droppedAt || taskDeleted(t)
 
 /**
  * 对话的状态，优先级从上到下：

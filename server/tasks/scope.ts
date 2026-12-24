@@ -301,7 +301,7 @@ export interface TasksScope {
   lastReply: (task: Task) => string
   live: Map<string, Live>
   liveAgents: Agent[]
-  mergeLock: <T>(rootId: string, fn: () => Promise<T>) => Promise<T>
+  mergeLock: <T>(key: string, fn: () => Promise<T>) => Promise<T>
   mergeNudged: Set<string>
   merging: Set<string>
   messageParent: (

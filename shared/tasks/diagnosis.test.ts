@@ -150,17 +150,20 @@ test('改动从没收下过就撤光了：说改动没了、还没重做，不�
   const files = [{ path: 'a.ts', add: 1, del: 0 }]
   const turnChanges = { spans: [], files, revertedAt: at }
   const kid = task('k', { parentTaskId: 'p', worktree, messages: [msg('a1', { text: '改好了', turnChanges })] })
-  for (const merged of [false, true]) {
-    const d = diagnoseTask({ ...kid, branch: { baseBranch: 'main', merged } }, [], now)
+  const said = (more: object) => diagnoseTask({ ...kid, ...more } as never, [], now).headline
+  for (const git of [{ merged: true }, { merged: false, emptied: true }]) {
+    const d = diagnoseTask({ ...kid, branch: { baseBranch: 'main', ...git } }, [], now)
     assert.equal(d.headline, '改动都撤掉了，还没重做')
     assert.deepEqual(
       d.items.map((x) => [x.kind, x.text]),
       [['hint', '要重做就在这里发消息告诉它；不做了就去父对话右栏点「解决」']],
     )
   }
-  const done = { ...worktree, state: 'merged' }
-  const over = { ...kid, worktree: done, resolved: true, child: { ...kid.child, droppedAt: at } }
-  assert.equal(diagnoseTask(over as never, [], now).headline, '已解决：改动都撤掉了，没有交付')
+  // 用户撤光以后自己又在分支里提交了：说成都没了，他会把分支连自己的提交一起删
+  assert.equal(said({ branch: { baseBranch: 'main', merged: false } }), '这一轮结束了，改动还没合回')
+  assert.equal(said({ archived: true }), '这一轮答完了')
+  const done = { ...worktree, state: 'discarded' }
+  assert.equal(said({ worktree: done, resolved: true, child: { droppedAt: at } }), '已解决：改动都撤掉了，没有交付')
 })
 
 test('用户结束了一次运行、停在先问他：说在等他决定，不说计划没做完', () => {

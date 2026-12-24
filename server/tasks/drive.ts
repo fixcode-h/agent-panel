@@ -12,15 +12,14 @@ import type { TurnInfo } from '../exec/turn-info.ts'
 import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
 import { activePlan, planProgress, openWork } from '../../shared/plan/index.ts'
-import { askFirst, justHeard } from '../../shared/plan/ask-first.ts'
+import { askFirst } from '../../shared/plan/ask-first.ts'
 import type { TasksScope } from './scope.ts'
 import { createBeforeEnd } from './before-end.ts'
-import { awaitingAt, wrapKey, wrapWaiting, type KidsBusy } from './awaiting.ts'
+import { awaitingAt, wrapAsk, wrapWaiting, type KidsBusy } from './awaiting.ts'
 import { freeWhy, stopFree } from '../hooks/keep-going.ts'
 import { letGo } from './let-stop.ts'
 import { askedThisTurn } from './turn-judge.ts'
 import { readTask } from './read.ts'
-import { wrapWaitingNudge } from '../../shared/prompt/letters/wrap.ts'
 import { nativeTurns } from './children/review-policy.ts'
 
 /**
@@ -135,7 +134,10 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
       // 没正常停下来、或者在等会推回来的结果（shared/tasks/awaiting.ts）：不是停住了
       const why = unsettled(tk, settled) || (await awaitingAt(sc, tk, 'plan', kidsBusy))
       if (why) return why
-      return { tk, ...planAsk(tk, activePlan(tk)!) }
+      const ask = planAsk(tk, activePlan(tk)!)
+      // 用户刚回了话、名下还有子对话等着收的：按这句话只问一次，nudgeWrapUp 已经问过了
+      if (ask.once && (await wrapWaiting(sc, tk)).length) return 'user-heard'
+      return { tk, ...ask }
     }
     const say = (data: Record<string, unknown>) => taskLog(conv.id, '计划推进', data)
     const now = await stalled(false)
@@ -274,7 +276,6 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
    */
   async function nudgeWrapUp(conv: Task): Promise<boolean> {
     if (conv.parentTaskId || !conv.projectId || isChatMode(conv)) return false
-    const max = nudgeMax(conv)
     const say = (data: Record<string, unknown>) => taskLog(conv.id, '收尾提醒', data)
     // 空转、说了卡住：交给用户（settledByEnd 留警告）。说了做完却还有子对话等着收尾，照样提醒
     const end = turnEndSince(conv)
@@ -286,15 +287,13 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
       const tk = await readTask(sc, conv.id)
       if (!tk || tk.imported || taskDeleted(tk)) return 'gone'
       if (tk.working) return 'working'
-      // 用户刚在「先问用户」上回了话、还没照着动计划：他可能只问了一句，催它合回来等于替他同意
-      if (justHeard(tk)) return 'user-heard'
       // 父对话自己还有后台命令在跑（多半是替子对话申请的编译）也算在等：结果回来会开新的一轮，到时再提醒。
       // 编译期间就催它收尾，它只能回「等编译结果」，次数白白用掉，编译出了结果反而不再提醒（用户 2026-11-04 报）
       const why = unsettled(tk, settled) || (await awaitingAt(sc, tk, 'wrap-up', kidsBusy))
       if (why) return why
       const waiting = await wrapWaiting(sc, tk)
       if (!waiting.length) return 'none-pending'
-      return { tk, waiting, key: wrapKey(waiting) }
+      return { tk, waiting, ...wrapAsk(tk, waiting) }
     }
     const now = await stalled(false)
     if (typeof now === 'string') {
@@ -302,10 +301,17 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
       return false
     }
     const kids = now.waiting.map((k) => k.id)
+    // 用户在「先问用户」上刚回了话的只问一次（见 wrapAsk）
+    const max = now.once ? 1 : nudgeMax(conv)
     if (await letGo(sc, now.tk, say, { kids })) return false
     // 钩子为这几个收尾请求拦过、它还是停了：不再另开一轮催；钩子判过之后新来的请求键不一样，照常推
     const can = askedThisTurn(now.tk, now.key) ? 'hook-asked' : budget.can(conv.id, now.key, max, inputOf(now.tk))
     if (can !== 'ok') {
+      // 按他这句话问过了，停着是在等用户：不算没处理，不留警告
+      if (now.once) {
+        say({ action: 'none', reason: 'user-heard', kids })
+        return false
+      }
       say({ action: 'stuck', reason: can, max, kids })
       await warnStopped(
         conv.id,
@@ -324,15 +330,12 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
           return
         }
         if (await letGo(sc, again.tk, say)) return
-        const nth = budget.take(conv.id, again.key, max, inputOf(again.tk))
+        const nth = budget.take(conv.id, again.key, again.once ? 1 : max, inputOf(again.tk))
         if (!nth) {
           say({ action: 'stuck', reason: 'exhausted', max })
           return
         }
-        const text = wrapWaitingNudge(
-          again.waiting.map((k) => ({ id: k.id, title: k.title, branch: k.worktree?.state === 'active' })),
-        )
-        const ok = await push(again.tk, text)
+        const ok = await push(again.tk, again.nudge)
         say({ action: ok ? 'continue' : 'send-failed', nth, max, kids: again.waiting.map((k) => k.id) })
       })().catch((e) => log.warn('task', '提醒父对话收尾失败', { task: conv.id, error: (e as Error).message }))
     }, sc.PLAN_NUDGE_MS).unref?.()

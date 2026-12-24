@@ -7,7 +7,7 @@ import { t } from '../i18n.ts'
 import { endTurn } from '../task.ts'
 import { grantsBefore, PUSH_RULE } from '../grants/store.ts'
 import type { CliDefinition } from '../clis.ts'
-import { unrelease } from '../plan/ask-first.ts'
+import { unfollow } from '../plan/ask-first.ts'
 import type { Task, TaskMessage } from '../schema.ts'
 
 /** 用户亲手发的那条消息在第几条（工作流节点里的不算）；找不到返回 -1 */
@@ -88,7 +88,7 @@ export function rewoundTask(task: Task, i: number): Task {
     // 停下的那一轮已经撤掉了，停下的原因也不再成立（留着的进程是撤回时关掉的）
     stopReason: undefined,
     todos: [],
-    plans: unrelease(
+    plans: unfollow(
       task.plans.filter((p) => p.createdAt < removed.at),
       removed.at,
     ),

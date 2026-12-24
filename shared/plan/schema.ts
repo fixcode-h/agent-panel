@@ -127,10 +127,10 @@ export const TaskPlan = z.object({
    */
   heardAt: z.string().optional(),
   /**
-   * 「先问用户」这个停点最近一次解除的时间，Agent 动了计划也不清：用户撤回解除它的那句话时，
-   * 看得出「他同意往下做」已经不算数了（shared/restore/rewind.ts）
+   * 用户在停点上回话以后，Agent 开始照着往下做（heardAt 清掉）的时间：用户撤回那句话时，
+   * 看得出「他同意往下做」已经不算数了（ask-first.ts 的 unfollow）
    */
-  releasedAt: z.string().optional(),
+  followedAt: z.string().optional(),
   /** 对话自己写的这份计划的总结：收尾时随 set_plan / finish_plan 交（ADR 0041）；autoSummary 是旧数据的标记 */
   summary: z.string().default(''),
   autoSummary: z.boolean().default(false),

@@ -301,6 +301,23 @@ test('子步骤在等子对话：结果回来子步骤完成，主步骤跟着�
   settleWait(task, 'child', 'kid', true)
   assert.equal(activePlan(task), undefined)
   assert.equal(task.plans[0].steps[0].status, 'done')
+
+  // 子对话收掉了、什么都没交：子步骤标跳过，主步骤也不能打勾；又要做时「不再重做」的说明跟着清掉
+  const none = fresh()
+  applyPlan(none, {
+    steps: [{ title: '做登录页', children: [{ title: '写界面' }] }, { title: '做注册页' }, { title: '写文档' }],
+  })
+  bindWait(none, '1.1', { kind: 'child', ref: 'kid', label: '写界面' })
+  bindWait(none, '2', { kind: 'child', ref: 'kid', label: '注册页' })
+  settleWait(none, 'child', 'kid', true, undefined, 'dropped')
+  const now = () => none.plans[0].steps.slice(0, 2).map((s) => [s.status, s.note])
+  const NOTE = '子对话的改动都撤掉了，不再重做'
+  assert.deepEqual(now(), [
+    ['skipped', ''],
+    ['skipped', NOTE],
+  ])
+  applyPlan(none, { partial: true, steps: [{ id: '2', title: '做注册页', status: 'pending' }] })
+  assert.deepEqual(now()[1], ['pending', ''])
 })
 
 test('还在等子对话的步骤，Agent 自己标完成不算：退回等待中，父对话的计划不会先「已完成」', () => {

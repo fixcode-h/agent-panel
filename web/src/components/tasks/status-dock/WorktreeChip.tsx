@@ -37,21 +37,23 @@ export function WorktreeChip({ task }: { task: Task }) {
   const item = items?.find((x) => x.taskId === task.id)
   const active = wt.state === 'active'
   const busy = actions.busy === task.id
-  const summary = item
-    ? worktreeSummary(item)
-    : !active
-      ? task.child?.droppedAt
-        ? t('改动都撤掉了，分支已删除')
-        : wt.state === 'merged'
+  // 改动撤光以后收掉的：没有丢东西，不标「未合并」的感叹号
+  const dropped = !active && !!task.child?.droppedAt
+  const summary = dropped
+    ? t('改动都撤掉了，分支已删除')
+    : item
+      ? worktreeSummary(item)
+      : !active
+        ? wt.state === 'merged'
           ? t('已合并到「{branch}」，分支已删除', { branch: wt.note || wt.baseBranch })
           : t('已删除，改动没有合并')
-      : t('在独立分支上执行，不改动项目目录')
+        : t('在独立分支上执行，不改动项目目录')
   return (
     <span data-worktree-chip className="flex min-w-0 items-center gap-1.5">
       <span className="flex min-w-0 items-center gap-1.5 px-1.5" title={`${wt.path}\n${summary}`}>
         {busy ? (
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent-text" />
-        ) : item ? (
+        ) : item && !dropped ? (
           <WorktreeMark item={item} />
         ) : (
           <GitBranch className={cn('h-3.5 w-3.5 shrink-0', active ? 'text-accent-text' : 'text-subtle')} />

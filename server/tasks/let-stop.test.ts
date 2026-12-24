@@ -412,3 +412,35 @@ test('用户在「先问用户」的停点上只回了一句：钩子和一轮�
   await xc.end()
   assert.match(xc.sent[0], /「推送」/)
 })
+
+test('用户在停点上回了话、名下有子对话等着收：按他每句话只中性地问一次，不替他说「先处理」；他说了合回来、它只应一声的不会互相等住', async () => {
+  const { releaseAskFirst } = await import('../../shared/plan/ask-first.ts')
+  const boss = () => {
+    const wait = { kind: 'child', ref: 'k', label: '登录', state: 'waiting' }
+    const tk = conv({ plans: [{ ...plan({ ...step('登录', 'waiting'), waits: [wait] })[0], heardAt: at }] })
+    const kid = conv({ parentTaskId: tk.id, title: '登录', child: { wrapRequest: { state: 'requested', at } } })
+    return { tk, x: setup(tk, [kid]) }
+  }
+  // 没有钩子的 CLI：轮后问一次；他又说了一句，再按这一句问一次
+  const a = boss()
+  await a.x.end()
+  await a.x.end()
+  assert.equal(a.x.sent.length, 1)
+  assert.match(a.x.sent[0], /「登录」.*finish_child[^]*按他说的做[^]*没说要合的先不合/)
+  assert.doesNotMatch(a.x.sent[0], /直接调用工具处理/)
+  say(a.tk)
+  releaseAskFirst(a.tk as never)
+  await a.x.end()
+  await a.x.end()
+  assert.equal(a.x.sent.length, 2)
+  assert.equal(lines(a.tk).length, 0)
+
+  // 有钩子的：拦一次就放行，轮后不再另开一轮；它动过计划以后照常催
+  const b = boss()
+  const hook = async () => ((await b.x.drive.beforeEnd(b.tk.id, {})) as { block: boolean; why: string }).why
+  assert.deepEqual([await hook(), await hook()], ['user-heard', 'plan-not-stalled'])
+  await b.x.end()
+  assert.deepEqual([b.x.sent.length, lines(b.tk).length], [0, 0])
+  b.tk.plans[0].heardAt = undefined
+  assert.equal(await hook(), 'wrap-pending')
+})

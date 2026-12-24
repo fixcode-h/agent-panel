@@ -33,10 +33,20 @@ export function acceptedAt(x: Kid): string | undefined {
   return again ? undefined : x.mergedAt
 }
 
-/** 完成的子对话又被叫起来接着做：重新算进行中，之前的改动从这一刻起都算了结 */
-export function reopenChild(x: Pick<Task, 'resolved' | 'child'>) {
+/**
+ * 完成的子对话又被叫起来接着做：重新算进行中，之前的改动从这一刻起都算了结。
+ * 撤光以后收掉的（droppedAt）从没交过东西，没有了结这回事：记了的话它重做完又被撤光，会当成退回到收下时的样子、交付过了
+ */
+export function reopenChild(x: Pick<Task, 'resolved' | 'child' | 'worktree'>) {
+  const dropped = !!x.child?.droppedAt
   x.resolved = false
-  setChild(x, { settledAt: new Date().toISOString(), unaccepted: undefined, droppedAt: undefined })
+  setChild(x, {
+    ...(!dropped && { settledAt: new Date().toISOString() }),
+    unaccepted: undefined,
+    droppedAt: undefined,
+  })
+  // 分支是收掉时删的：改回还开着的，接着做之前会重建（edit-worktree.ts）。留着「丢弃」的话它直接改到父对话的目录里
+  if (dropped && x.worktree?.state === 'discarded') x.worktree = { ...x.worktree, state: 'active' }
 }
 
 /** 为什么是「未完成」：对父对话说「你」，在它自己的页面上说「父对话」 */

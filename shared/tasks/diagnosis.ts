@@ -23,6 +23,7 @@ import {
   lastFailureNote,
   runRunning,
   stopReasonText,
+  taskGone,
   timeAgo,
   type ChildEntry,
   type ConvState,
@@ -84,7 +85,7 @@ type DiagTask = Pick<
   deletedAt?: string
   userActions?: Task['userActions']
   /** 问过 git 的独立分支情况（页面从 /worktrees 拿）：记录上的 state 只写面板走过的动作，合回了也常常还是 active */
-  branch?: { baseBranch: string; merged: boolean; unreadable?: string }
+  branch?: { baseBranch: string; merged: boolean; emptied?: boolean; unreadable?: string }
   bug?: Task['bug']
   mergedAt?: string
 }
@@ -239,8 +240,15 @@ export function diagnoseTask(task: DiagTask, children: (ChildEntry & { title: st
   return { state, headline, tone, items } satisfies Diagnosis
 }
 
-/** 只剩「改动被用户撤光了、等人定要不要重做」：和父计划那一步、点「合并」的提示说同一件事，不说「还没合回」 */
-const undoneOnly = (task: DiagTask) => !openWork(task).length && !diagnosisLeft(task) && !!needsRedo(task)
+/**
+ * 只剩「改动被用户撤光了、等人定要不要重做」：和父计划那一步、点「合并」的提示说同一件事，不说「还没合回」。
+ * 用户撤光以后自己又在分支里改了、提交了的不算：说成都没了，他会把分支连自己的提交一起删掉。已经收起的也不用再定
+ */
+function undoneOnly(task: DiagTask) {
+  const b = task.branch
+  const mine = !!b && !b.unreadable && !b.merged && !b.emptied
+  return !mine && !taskGone(task) && !openWork(task).length && !diagnosisLeft(task) && !!needsRedo(task)
+}
 
 function headlineOf(
   task: DiagTask,

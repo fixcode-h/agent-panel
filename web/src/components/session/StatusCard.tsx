@@ -55,7 +55,7 @@ export function StatusCard({ task, kids }: { task: Task; kids?: (ChildEntry & { 
         <span aria-hidden className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
           <StateIcon d={d} task={task} />
         </span>
-        <p className="min-w-0 flex-1 truncate text-body leading-5 text-fg" title={d.headline}>
+        <p className="line-clamp-2 min-w-0 flex-1 text-body leading-5 text-fg" title={d.headline}>
           {d.headline}
         </p>
       </div>
@@ -68,6 +68,7 @@ export function StatusCard({ task, kids }: { task: Task; kids?: (ChildEntry & { 
                 key={`${x.kind}-${x.taskId ?? i}`}
                 icon={<Icon className={x.kind === 'hint' ? 'text-subtle' : undefined} />}
                 title={[x.text, x.detail].filter(Boolean).join('\n')}
+                wrap={x.kind === 'hint'}
                 className={cn('min-h-0 py-1', x.kind === 'hint' && 'text-muted')}
               >
                 <span>{x.text}</span>

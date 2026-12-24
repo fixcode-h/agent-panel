@@ -152,26 +152,44 @@ export function releaseAskFirst(
     plan.updatedAt = now
   }
   const cur = activePlan(task)
-  if (cur && (undo.length || (o.go && cur.heardAt))) {
-    const { heardAt, releasedAt } = cur
-    undo.push(() => Object.assign(cur, { heardAt, releasedAt }))
-    cur.heardAt = o.go ? undefined : now
-    cur.releasedAt = now
+  // 停点已经解除、Agent 还没动计划，他又说了一句：换成这一句的时间，按他新说的再问一次
+  if (cur && (undo.length || (cur.heardAt && (o.go || since > cur.heardAt)))) {
+    const { heardAt, followedAt } = cur
+    undo.push(() => Object.assign(cur, { heardAt, followedAt }))
+    cur.heardAt = now
+    if (o.go) followed(cur, now)
   }
   // 倒着放回：同一个主步骤记过两次时，最早那次才是原样
   return undo.length ? () => undo.reverse().forEach((f) => f()) : undefined
 }
 
+/** 用户在停点上回过话以后，Agent 照着动了计划（或者他点了「继续执行」）：从这时起面板照常往下推。没在等这一下的不动 */
+export function followed(plan: TaskPlan, now: string) {
+  if (!plan.heardAt) return
+  plan.heardAt = undefined
+  plan.followedAt = now
+}
+
 /**
- * 用户撤回到 since 之前以后还留着的计划：解除停点的那句话要是也撤掉了，他说过的「继续」就不算数，
- * 记回「刚回了话」——面板不再点名催下一步，等他重新说。停点本身不挂回去：那一步 Agent 可能已经动过了
+ * 用户撤回到 since 之前以后还留着的计划：照他的话往下做是在那以后才开始的，他说的「继续」就跟着撤掉了，
+ * 记回「刚回了话」——面板不再点名催下一步，等他重新说。看的是「开始照着做」的时间，不是停点解除的时间：
+ * 先问了一句、后来才说「继续」的，停点早就解除了。
+ * 停点本身不挂回去：那一步 Agent 可能已经动过了。进行中的退回待做：他重新说了「继续」、Agent 再标进行中才看得出来
  */
-export const unrelease = (plans: TaskPlan[], since: string): TaskPlan[] =>
-  plans.map((p) =>
-    p.releasedAt && p.releasedAt >= since && !p.doneAt
-      ? { ...p, heardAt: p.heardAt ?? p.releasedAt, releasedAt: undefined }
+export const unfollow = (plans: TaskPlan[], since: string): TaskPlan[] => {
+  const idle = <T extends PlanItem>(x: T): T =>
+    x.status === 'running' ? { ...x, status: 'pending', startedAt: '', endedAt: '' } : x
+  return plans.map((p) =>
+    p.followedAt && p.followedAt >= since && !p.doneAt
+      ? {
+          ...p,
+          heardAt: p.followedAt,
+          followedAt: undefined,
+          steps: p.steps.map((s) => idle({ ...s, children: s.children.map(idle) })),
+        }
       : p,
   )
+}
 
 /**
  * 一条消息真的交到 Agent 手上了（插话、交给等下一句的进程、它自己取走补充）：是用户亲口说的就解除停点。

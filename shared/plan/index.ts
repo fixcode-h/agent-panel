@@ -17,8 +17,8 @@
 import { topSteps } from '../flow/index.ts'
 import type { PlanItem, PlanStatus, PlanStep, PlanWait, Task, TaskPlan, TaskStep } from '../schema.ts'
 import { panelWrap, type WrapUpKind } from '../wrap-up.ts'
-import { askFirst, askFirstText, HEARD_TEXT, holdsAsk, justHeard, moreAfter } from './ask-first.ts'
-import { settleItem, settleWait, skippedByEnd, type WaitHit } from './settle.ts'
+import { askFirst, askFirstText, followed, HEARD_TEXT, holdsAsk, justHeard, moreAfter } from './ask-first.ts'
+import { DROPPED_NOTE, settleItem, settleWait, skippedByEnd, type WaitHit } from './settle.ts'
 import { STATUS_TEXT, planDelta, planRows } from './text.ts'
 import { waitPlans } from './wait.ts'
 
@@ -418,6 +418,8 @@ export function setStatus(item: PlanItem, status: PlanStatus, now: string, since
   item.endedAt = isSettled(status) ? now : ''
   // 修好了（完成）或明确不做了（跳过）：「需要修复」的说明已经过时，Agent 自己写的备注不动
   if (isSettled(status) && isFixNote(item.note)) item.note = ''
+  // 跳过的一步又要做了：「不再重做」也过时了
+  if (status !== 'skipped' && item.note === DROPPED_NOTE) item.note = ''
   touch(item, now)
 }
 
@@ -538,7 +540,9 @@ export function rollUp(step: PlanStep, now: string) {
       .filter(Boolean)
       .sort()
       .at(-1)
-    return setStatus(step, 'done', last && last < now ? last : now, first)
+    // 子步骤全都没做：主步骤也不能打勾
+    const none = step.children.every((c) => c.status === 'skipped')
+    return setStatus(step, none ? 'skipped' : 'done', last && last < now ? last : now, first)
   }
   if (step.status === 'done') return
   if (step.children.some((c) => c.status === 'running')) setStatus(step, 'running', now, first)
@@ -1013,7 +1017,7 @@ export function applyPlan(
   if (planDigest(plan) !== digestBefore) {
     plan.updatedAt = now
     // 用户在「先问用户」上回话以后它照着动了计划：接着正常推
-    plan.heardAt = undefined
+    followed(plan, now)
   }
   // partial 每一步都要调一次（动手前标进行中、做完标完成）：每次回整份计划，计划越长回包越接近平方增长。
   // 整份计划每轮提示词里都有（planPart），这里只回变了的行（新加的步骤带上 id）+ 进度 + 下一步
@@ -1208,7 +1212,7 @@ export function bindWait(
   if (again && got.parent?.status === 'done') setStatus(got.parent, 'waiting', now)
   if (got.parent) rollUp(got.parent, now)
   plan.updatedAt = now
-  plan.heardAt = undefined
+  followed(plan, now)
   return `计划步骤「${got.item.title}」已标成等待中，结果回来会推给你；现在接着做计划的下一步，不要干等。`
 }
 
