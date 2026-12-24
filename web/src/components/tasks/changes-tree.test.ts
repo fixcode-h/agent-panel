@@ -73,4 +73,7 @@ test('新建的文件标 A：不是 git 的项目没有状态、提交过的状�
     ),
     ['A', 'M', 'A', 'D', 'A', 'M'],
   )
+  // 独立分支里新建的、项目目录里还没有的不是删了；合回以后照目录看
+  assert.equal(changeMark(levels, 'src/gone.ts', made, { state: 'active' }), 'A')
+  assert.equal(changeMark(levels, 'src/gone.ts', made, { state: 'merged' }), 'D')
 })

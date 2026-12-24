@@ -163,7 +163,10 @@ await runRealShard(import.meta.filename, async (api) => {
   await p.route('**/again', (r) => r.fulfill({ status: 409, json: { error: why } }))
   await submit.click()
   await want(p.getByText(why), '再做一次没交出去时看不到原因')
-  if (!(await submit.isEnabled())) errors.push('待你决定：没交出去以后选好的没留着，不能再点一次')
+  // 提示先出来、按钮随后才从「交出中」恢复：等它能点，不在看到提示的那一刻就下结论
+  await submit
+    .click({ trial: true, timeout: 5000 })
+    .catch(() => errors.push('待你决定：没交出去以后选好的没留着，不能再点一次'))
   await p.unroute('**/again')
   const expected = errors.findIndex((e) => /控制台错误.*409.*\/again/.test(e))
   if (expected >= 0) errors.splice(expected, 1)

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { TaskMessage } from '../../shared/schema.ts'
 import type { TurnOutput } from '../../shared/turn-outputs/pick.ts'
+import { leftFiles } from '../../shared/turn/left-files.ts'
 import { spansNameStatus } from './spans.ts'
 
 /**
@@ -12,14 +13,22 @@ import { spansNameStatus } from './spans.ts'
 export async function turnOutputs(dir: string, msgs: TaskMessage[], ids: string[], paths: string[]) {
   const want = new Set(paths)
   const status = new Map<string, TurnOutput['status']>()
+  // 这几条消息之前就有的：先删掉、后来又写回来的是「修改」，不是新建
+  const had = new Set<string>()
+  const seen = new Set<string>()
   for (const m of msgs) {
     const ch = m.turnChanges
-    if (!ids.includes(m.id) || !ch || ch.revertedAt) continue
-    const mine = ch.files.map((f) => f.path).filter((p) => want.has(p))
+    if (!ids.includes(m.id) || !ch) continue
+    const mine = leftFiles(ch)
+      .map((f) => f.path)
+      .filter((p) => want.has(p))
+    if (!mine.length) continue
     for (const [p, st] of await spansNameStatus(dir, ch.spans, mine)) {
+      if (st !== 'added' && !seen.has(p)) had.add(p)
+      seen.add(p)
       if (st === 'deleted') status.delete(p)
       // 前一段新建、后一段又改：还是新建
-      else if (status.get(p) !== 'added') status.set(p, st)
+      else status.set(p, had.has(p) ? 'modified' : 'added')
     }
   }
   const root = path.resolve(dir)

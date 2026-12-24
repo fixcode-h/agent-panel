@@ -387,7 +387,7 @@ export function TaskFiles({
               unkept={node ? undefined : unkeptOf(task)}
               outside={outside}
               mode={mode}
-              mark={(path) => changeMark(files.levels, path, made)}
+              mark={(path) => changeMark(files.levels, path, made, task.worktree)}
               picked={picked}
               onDiff={(path) => {
                 setPicked(path)
