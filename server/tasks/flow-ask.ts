@@ -73,6 +73,21 @@ const unmark = (s: TasksScope, id: string, mid: string) =>
     return { messages: tk.messages }
   })
 
+/**
+ * 发给发起它的对话。它那一轮已经停下、还在收尾时先等收完再发：这时发进去的只排在那一轮后面，
+ * 那一轮是失败的话排着的会被丢掉（见 wake-conv.ts），用户点了等于没点
+ */
+async function toOwner(s: TasksScope, owner: string, title: string, letter: string) {
+  const live = s.live.get(owner)
+  if (live && live.task.status !== 'running') await live.done?.catch(() => {})
+  try {
+    await s.wakeConv(owner, letter, { by: 'user' })
+  } catch (e) {
+    // 在运行的页面上看到的，要写清是哪个对话
+    throw new Error(t('没能发给发起它的对话「{title}」：{why}', { title, why: (e as Error).message }), { cause: e })
+  }
+}
+
 /** 按这个选择再做一次 */
 export async function flowAskAgain(
   s: TasksScope,
@@ -97,7 +112,7 @@ export async function flowAskAgain(
       const text = flowAskAgainText(fa, answers)
       const r = await s.flowRuns.toNode(id, { node: route.step.id, text, attachments: [] })
       if ('error' in r) throw new Error(r.error)
-    } else await s.wakeConv(run.flowRun!.owner, flowAskLetter(run, route, fa, answers), { by: 'user' })
+    } else await toOwner(s, run.flowRun!.owner, title, flowAskLetter(run, route, fa, answers))
   } catch (e) {
     await unmark(s, id, mid)
     taskLog(id, '按选择再做一次没交出去', { message: mid, to: route.kind, error: e as Error })

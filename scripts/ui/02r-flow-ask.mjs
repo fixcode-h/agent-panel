@@ -2,7 +2,7 @@
  * 界面检查分片：工作流停下以后再回答节点留下的「待你决定」。真服务端 + 假 CLI（ASK_FILE，提问关着时记成卡片）。
  * - 对话里起的（Claude Code）：选到一半运行结束，面板和已经选的都还在，说明和按钮换成「再做一次」；交给发起它的对话，再起一次；
  * - 直接运行的（Codex）：收起的节点卡片上看得到卡片，流程图的节点上有「待你决定」；退回到提问的节点带着选择重跑，答过的不再显示成待回答；
- * - 发起它的对话删了：照实写原因和怎么办，选择能复制走。
+ * - 再做一次没交出去：原因弹出来，选好的还在；发起它的对话删了：照实写原因和怎么办，选择能复制走。
  */
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -150,10 +150,24 @@ await runRealShard(import.meta.filename, async (api) => {
     .waitFor({ state: 'detached', timeout: 15000 })
     .catch(() => errors.push('待你决定：重跑完了，答过的卡片还显示成待回答'))
 
-  // 发起它的对话删了：写清原因和怎么办，选择能复制走
+  // 没交出去、发起它的对话删了：写清原因和怎么办，选择能复制走
   await real.call('PUT', '/settings', { defaultCli: 'claude' })
   const lost = await started()
   await phase(lost.run.id, 'done')
+  await open(lost.run)
+  await again.first().click()
+  await panel.getByText('账号密码').click()
+  await panel.getByText('要', { exact: true }).click()
+  // 没交出去（服务端回 409，原因各种各样）：说明那一句不变，原因不弹出来就像点了没反应
+  const why = '没能发给发起它的对话「统筹」：项目目录读不出来'
+  await p.route('**/again', (r) => r.fulfill({ status: 409, json: { error: why } }))
+  await submit.click()
+  await want(p.getByText(why), '再做一次没交出去时看不到原因')
+  if (!(await submit.isEnabled())) errors.push('待你决定：没交出去以后选好的没留着，不能再点一次')
+  await p.unroute('**/again')
+  const expected = errors.findIndex((e) => /控制台错误.*409.*\/again/.test(e))
+  if (expected >= 0) errors.splice(expected, 1)
+  await panel.getByRole('button', { name: '先不回答' }).click()
   await real.call('DELETE', `/tasks/${lost.parent.id}`)
   await open(lost.run)
   await want(card.filter({ hasText: '发起它的对话已经删除' }), '发起它的对话删了，卡片没有写原因')

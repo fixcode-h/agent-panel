@@ -16,6 +16,7 @@ process.env.AGENT_PANEL_DATA = path.join(dir, 'data')
 
 const { createTaskStore } = await import('./store.ts')
 const { tasksApi } = await import('./index.ts')
+const { flowAskAgain } = await import('./flow-ask.ts')
 const { newTask } = await import('../../shared/task.ts')
 const { FlowRun } = await import('../../shared/tasks/flow-schema.ts')
 const { planTask } = await import('../../shared/flow/index.ts')
@@ -85,6 +86,7 @@ await run('direct', 'done', '')
 await run('orphan', 'done', 'gone')
 await run('twice', 'done', 'boss')
 await run('pair', 'done', 'other')
+await run('late', 'done', 'boss')
 await seed.flushAll()
 
 let templates = [wf]
@@ -178,4 +180,22 @@ test('同一次运行留了两个问题：第二个补给发起它的对话，�
   )
   // 第二封带着前一个选择：前面那次还没起时，合在一起只起一次
   for (const x of [/→ 要/, /→ 短信/, /list_workflows/, /message_workflow/]) assert.match(letters[1], x)
+})
+
+test('发起它的对话那一轮刚失败、还在收尾：等它收完再发，不跟着那一轮一起丢；没发成写清是哪个对话、为什么，问题还能再答', async () => {
+  const log: string[] = []
+  const live = new Map([['boss', { task: { ...(await read('boss')), status: 'failed' }, done: Promise.resolve() }]])
+  live.get('boss')!.done = new Promise<void>((r) => setTimeout(r, 20)).then(() => {
+    live.delete('boss')
+    log.push('收完')
+  })
+  const deps = { workflows: { list: async () => [wf] } }
+  const wakeConv = async () => {
+    log.push('发信')
+    throw new Error('目录读不出来')
+  }
+  const r = await flowAskAgain({ store: seed, live, deps, wakeConv } as never, 'late', 'q1', ['短信'])
+  assert.deepEqual(log, ['收完', '发信'])
+  assert.deepEqual(r, { error: '没能发给发起它的对话「对话-boss」：目录读不出来', status: 409 })
+  assert.equal((await askOf('late')).answer, undefined)
 })

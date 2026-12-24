@@ -94,6 +94,7 @@ export const EN_STAGE_REPORT: Record<string, string> = {
     'This is an imported record, view only. To apply your choice, start a new chat and send it the question and your choice',
   '这次运行的记录已经删除，回答交不过去：要按你的选择做，新建一个对话，把问题和你的选择发过去':
     'The record of this run has been deleted, so the answer has nowhere to go. To apply your choice, start a new chat and send it the question and your choice',
+  '没能发给发起它的对话「{title}」：{why}': 'Could not send to the chat that started it, "{title}": {why}',
   '找不到这个问题，刷新一下页面再看': 'This question was not found; refresh the page and look again',
   '这次运行又接着跑了，不用再做一次：直接回答就行，会交给它接着调整':
     'This run is running again, so there is no need to do it again: just answer and it will adjust',

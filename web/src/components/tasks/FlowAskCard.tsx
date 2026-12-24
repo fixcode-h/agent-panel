@@ -121,6 +121,8 @@ export function FlowAskCard({ m, task }: { m: TaskMessage; task?: Task }) {
     } catch (e) {
       const { status, message } = e as Error & { status?: number }
       if (status !== 409 && status !== 404) return toastError(e)
+      // 「再做一次」没交出去：面板里那句只讲怎么走，不讲这次为什么没成，原因弹出来，不然像点了没反应
+      if (status === 409 && route.kind !== 'live') toastError(e)
       // 选的时候运行刚好停下、记录删了：选择留着，原因写在面板里；取一次最新的，按钮跟着换成现在能做的
       setFailed({ text: message, gone: status === 404 })
       const latest = await api.task(task.id).catch(() => null)
