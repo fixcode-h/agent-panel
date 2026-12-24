@@ -27,6 +27,7 @@ import { pendingAction } from './user-action.ts'
 import { activeWait, openWaits } from './conv-watch/index.ts'
 import { byStartedDesc, helpersWorking } from './tasks/helpers.ts'
 import { childFlowOf } from './children/flow.ts'
+import { unacceptedFiles, unacceptedText } from './children/unaccepted.ts'
 import { convMode } from './conv-mode.ts'
 import { type ChildWait } from './children/activity.ts'
 import { lastFailureKind, transientKind } from './tasks/failure.ts'
@@ -574,6 +575,8 @@ export interface ConvFacts {
   unfinished?: boolean
   /** 独立分支还没合回父对话的分支 */
   unmerged?: boolean
+  /** 和父对话共用目录的子对话改过、还没被收下的文件数（shared/children/unaccepted.ts）：和没合回一样不算做完 */
+  unaccepted?: number
   /** 子对话已经请父对话收尾、还没出结果（见 Task.wrapRequest） */
   wrapup?: boolean
   /** 停下的原因：finish 是彻底完成后的收尾，不算中断 */
@@ -660,7 +663,7 @@ export function convState(x: ConvFacts): ConvState {
   if (pending) return 'waiting'
   if (x.status === 'stopped' && !x.resolved && x.stopReason !== 'finish') return 'stopped'
   if (x.wrapup && !x.resolved) return 'wrapup'
-  if (x.unfinished || x.unmerged) return 'unfinished'
+  if (x.unfinished || x.unmerged || x.unaccepted) return 'unfinished'
   return 'done'
 }
 
@@ -725,6 +728,7 @@ export function childFacts(
     helpers: helpersWorking(task),
     unfinished: !!openPlan(task) || diagnosisLeft(task),
     unmerged: x.unmerged,
+    unaccepted: unacceptedFiles(task),
     wrapup: !!task.child?.wrapRequest && task.child?.wrapRequest.state !== 'failed',
     stopReason: task.stopReason,
     gone: taskGone(task),
@@ -832,7 +836,11 @@ export function childReport(
             list: names(work.map((s) => s.title)),
           })
         if (diagnosisLeft(task)) return t('诊断流程还没走完，它这一轮先停下了')
-        return t('只剩合回父对话的分支，还没请你收尾')
+        if (facts.unaccepted) return unacceptedText(task, 'parent')
+        // 共用目录的没有分支要合（只读排查列了计划，收尾那一步没请）
+        return x.unmerged || task.worktree?.state === 'active'
+          ? t('只剩合回父对话的分支，还没请你收尾')
+          : t('只剩请你验收，还没请你收尾')
       case 'wrapup':
         // 合回已经做完、面板正在父对话目录里跑勾了「禁止子对话执行」的步骤（见 ADR 0018）：
         // 这时收尾还早，说法不能再是「用 finish_child 合并」
@@ -1045,6 +1053,10 @@ export interface ChildEntry {
   helpers?: boolean
   /** 独立分支还没合回父对话的分支：不算彻底完成，列表里归「未完成」（见 childHolds 的 unmerged） */
   unmerged?: boolean
+  /** 和父对话共用目录的，改过、还没被父对话收下的文件数：同样归「未完成」（见 ConvFacts.unaccepted） */
+  unaccepted?: number
+  /** 父对话收下过的时间：没收下的是「收下以后又改的」还是从来没请过，说法不同 */
+  mergedAt?: string
   /** 独立分支目录里还有几个文件没提交（停下时提示用户改动还在，并且可以接着做） */
   dirty?: number
   /** 独立分支目录：和 dirty 一起说明改动在哪 */
@@ -1377,14 +1389,14 @@ function childEntryOf(
  * 启动迁移按它把任务落成已停止（stopReason: restart），行首图标、列表分组、「N 个执行中」的计数和
  * 「CLI 进程已回收」那句提示才会一起变静止（用户报的现象：重启后子对话还挂在执行中一直转圈）。
  * 判定走 childState / childIcon，和图标、分组、计数是同一处，不另写一套「算不算在跑」。
- * 例外是「待收尾」：它等的是父对话合并，不靠 CLI 进程，重启后照样能收，不落静止。
+ * 例外是「待收尾」和只差父对话验收的（unaccepted）：等的是父对话，不靠 CLI 进程，重启后照样能收，不落静止。
  */
 export function restartInterrupted(
   task: Parameters<typeof childFacts>[0] & Pick<Task, 'id' | 'title' | 'createdAt' | 'worktree'>,
 ): boolean {
   // 按状态判，不按图标：这里的 cliAlive 固定是 false（重启后进程都没了），图标会把「未完成」画成静止，
   // 可计划没做完的照样要落成已停止、进恢复名单
-  const st = childState(childEntryOf(task))
+  const st = childState({ ...childEntryOf(task), unaccepted: 0 })
   return st === 'running' || st === 'waiting' || st === 'unfinished'
 }
 
@@ -1505,7 +1517,8 @@ export function taskSettled(
   // failed / test-failed 不算：那两种要它自己动手修，重启后还会拉起 CLI（见 restartUnfinished）
   const wrap = tk.child?.wrapRequest?.state
   if (wrap === 'requested' || wrap === 'merging' || wrap === 'testing') return true
-  return convState(childFacts(tk, { unmerged: tk.worktree?.state === 'active' })) === 'done'
+  // 只差父对话验收的也算收口了：要父对话动手，它自己没有接着做的
+  return convState({ ...childFacts(tk, { unmerged: tk.worktree?.state === 'active' }), unaccepted: 0 }) === 'done'
 }
 
 /**
@@ -1602,7 +1615,7 @@ export function splitStepJobs<S extends { id: string; slot?: string }, J extends
 
 /** 判定任务对外状态要读的字段：列表摘要和完整任务都有（childrenWorking、jobs 由服务端补） */
 export type TaskFactsInput = Pick<Task, 'status' | 'steps' | 'working'> &
-  Partial<Pick<Task, 'requests' | 'child' | 'resolved' | 'stopReason' | 'plans'>> & {
+  Partial<Pick<Task, 'requests' | 'child' | 'resolved' | 'stopReason' | 'plans' | 'parentTaskId'>> & {
     /**
      * 运行时的几项（名下在跑的子对话数、后代在等你的数、后台命令）：不在任务记录里，
      * 由服务端算 TaskLive 时补进来（shared/live/task-live.ts 的 taskLiveOf），或者服务端内部判定时自己传
@@ -1649,6 +1662,7 @@ export function taskFacts(x: TaskFactsInput): ConvFacts {
     gone: taskGone(x),
     // 计划没做完（ADR 0041 P4）：这一轮停了、也不在等结果时显示「未完成」，不再显示成「已完成」画橙点
     unfinished: !!openPlan({ plans: x.plans ?? [], steps: x.steps }),
+    unaccepted: unacceptedFiles(x),
   }
 }
 

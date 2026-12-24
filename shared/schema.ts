@@ -1534,6 +1534,11 @@ export const TurnChanges = z.object({
   unkept: z.array(Unkept).optional(),
   /** 问不到 P4，命令行改的文件可能没列全 */
   unsure: z.boolean().optional(),
+  /**
+   * 父对话在这一轮中间收下过（共用目录的子对话，git 项目）：at 是收下的时间，tree 是那一刻的快照，files 是那以后又改了的文件。
+   * 收下时这一轮常常还没说完，不分开记就分不清 files 里哪些是父对话已经看过的
+   */
+  accepted: z.object({ at: z.string(), tree: z.string(), files: z.array(z.string()) }).optional(),
   revertedAt: z.string().optional(),
   mergedAt: z.string().optional(),
 })
@@ -2026,6 +2031,17 @@ export const TaskChild = z.object({
    * 之后每轮结束时凭它收口；完成了、又有新的要求时清掉
    */
   accepted: z.boolean().optional(),
+  /**
+   * 和父对话共用目录的：上一轮停下时，还有几个改过的文件没被父对话收下；没有就没有这一项。
+   * 一轮结束时算好存着（要问 git、读留底，列表摘要里也没有消息），状态都经 shared/children/unaccepted.ts 读它。
+   * 旧记录没有这一项，照旧算没有：升级不会把以前做完的子对话变成未完成
+   */
+  unaccepted: z.number().int().positive().optional(),
+  /**
+   * 已完成又被叫起来接着做的时间：这之前的改动都了结了（父对话收下的、用户点了「解决」的）。
+   * 不记的话接着问几句话，以前交付过的文件又会被算成没人收下
+   */
+  settledAt: z.string().optional(),
   buildAsk: BuildAsk.optional(), // UE 子对话申请的编译和结果（见 build-ask.ts），结果按它推回子对话
   /**
    * 子对话的交接摘要（见 ADR 0007）：submit_merge 时按模板写的关键信息加上面板补的 git 事实。

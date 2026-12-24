@@ -11,8 +11,19 @@ import type { TaskMessage } from '../schema.ts'
  */
 export function editedSince(messages: Pick<TaskMessage, 'role' | 'at' | 'tools' | 'turnChanges'>[], since: string) {
   return messages.some((m) => {
-    if (m.at <= since || m.role !== 'agent') return false
+    if (m.role !== 'agent') return false
+    if (m.at > since && m.tools.some((x) => x.kind === 'edit')) return true
     const byCommand = new Set(m.turnChanges?.unkept?.flatMap((u) => (u.why === 'command' ? [u.path] : [])))
-    return m.tools.some((x) => x.kind === 'edit') || !!m.turnChanges?.files.some((f) => !byCommand.has(f.path))
+    return filesSince(m, since).some((f) => !byCommand.has(f))
   })
+}
+
+/**
+ * 这条总结记着的一轮改动里，since 之后改的是哪些。父对话在这一轮中间收下过的只算收下以后的那一段：
+ * 总结可能比收下早（改完、说完了父对话才收）也可能晚，只看总结的时间会漏掉后面改的，或者把收下过的又算一遍
+ */
+export function filesSince(m: Pick<TaskMessage, 'at' | 'turnChanges'>, since: string): string[] {
+  const c = m.turnChanges
+  if (!c || (m.at <= since && !(c.accepted && c.accepted.at >= since))) return []
+  return c.accepted ? c.accepted.files : c.files.map((f) => f.path)
 }

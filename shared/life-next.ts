@@ -14,6 +14,8 @@ import { stopReasonText } from './task.ts'
 import { taskWord } from './tasks/word.ts'
 import { untilText } from './quota-resume.ts'
 import type { LifeFacts } from './lifecycle.ts'
+import { openWork } from './plan/index.ts'
+import { unacceptedFiles, unacceptedText } from './children/unaccepted.ts'
 
 /** 下一步按钮做什么：go 回到那个对话（去回答、去确认、去操作、去回复）；resume 继续 / 重试；pick 在树上选中另一个节点 */
 export interface LifeNextAction {
@@ -48,8 +50,8 @@ export function waitedFor(ms: number): string {
 export function lifeWordFacts(
   tk: Parameters<typeof taskWord>[0] &
     Pick<Task, 'mode' | 'turnDoneAt' | 'updatedAt'> &
-    Partial<Pick<Task, 'waitStartedAt' | 'userActions' | 'quotaResume'>>,
-): Pick<LifeFacts, 'word' | 'need' | 'report' | 'since' | 'mode' | 'quotaUntil'> {
+    Partial<Pick<Task, 'waitStartedAt' | 'userActions' | 'quotaResume' | 'mergedAt'>>,
+): Pick<LifeFacts, 'word' | 'need' | 'report' | 'since' | 'mode' | 'quotaUntil' | 'owed'> {
   const w = taskWord(tk)
   const ms = (iso?: string) => (iso ? Date.parse(iso) : NaN)
   let since = NaN
@@ -65,6 +67,9 @@ export function lifeWordFacts(
     word: w.word,
     ...(w.need && { need: w.need }),
     ...(w.report && { report: true }),
+    ...(w.state === 'unfinished' && unacceptedFiles(tk) && !openWork({ plans: tk.plans ?? [] }).length
+      ? { owed: unacceptedText(tk, 'user') }
+      : {}),
     ...(Number.isFinite(since) && { since }),
     mode: tk.mode,
     ...(w.state === 'failed' && tk.quotaResume?.until && { quotaUntil: Date.parse(tk.quotaResume.until) }),
@@ -142,7 +147,7 @@ export function lifeNext(f: LifeFacts, now = Date.now()): LifeNext | undefined {
       return { text: join(t('在等父对话收尾'), waited && t('已等 {d}', { d: waited })), tone: 'success' }
     case 'unfinished':
       return {
-        text: join(t('计划还没做完，在等你说下一步'), waited && t('已等 {d}', { d: waited })),
+        text: join(f.owed || t('计划还没做完，在等你说下一步'), waited && t('已等 {d}', { d: waited })),
         tone: 'warning',
         action: { kind: 'go', label: t('去对话') },
       }

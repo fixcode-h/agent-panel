@@ -15,6 +15,7 @@ export interface TargetView {
   /** 是子对话（有父对话）：完成按「合回或置完成」算 */
   child: boolean
   resolved?: boolean
+  /** 合回、父对话收下的时间；共用目录的收下以后又改了、还没再收的不给（见 shared/children/unaccepted.ts 的 acceptedAt） */
   mergedAt?: string
   turnDoneAt?: string
   updatedAt?: string

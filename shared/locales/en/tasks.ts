@@ -1148,6 +1148,14 @@ export const EN_TASKS: Record<string, string> = {
   子对话自己这一轮失败: 'The subconversation itself failed this turn',
   '计划还没做完：{list}': 'Plan not finished: {list}',
   '只剩合回父对话的分支，还没请你收尾': 'Only the merge back is left, but it has not asked you to wrap up',
+  '只剩请你验收，还没请你收尾': 'Only your acceptance is left, but it has not asked you to wrap up',
+  '改了文件，还没请你验收': 'It changed files but has not asked you to accept them',
+  '收下以后又改了文件，还没再请你验收':
+    'It changed files again after you accepted, and has not asked you to accept them',
+  '改了文件，还没请父对话验收': 'Files changed, but the parent conversation has not been asked to accept them',
+  '收下以后又改了文件，还没再请父对话验收':
+    'Files changed again after the parent conversation accepted, and it has not been asked again',
+  '{n} 个改过的文件还没请父对话验收': '{n} changed files not yet accepted by the parent conversation',
   '只剩合回，已请你收尾：用 finish_child 合并、标完成、删独立分支':
     'Only the merge back is left and it asked you to wrap up: use finish_child to merge, mark done and delete the branch',
   '交付完了：计划、后台命令、提问都收口了': 'Delivered: plan, background commands and questions are all closed',
@@ -1527,6 +1535,8 @@ export const EN_TASKS: Record<string, string> = {
   这一轮答完了: 'This turn is answered',
   '发消息或点「继续执行」接着做': 'Send a message or click Resume to continue',
   '发消息告诉它下一步，或者让它接着做计划': 'Send a message with the next step, or ask it to continue the plan',
+  '让它请验收，或去父对话右栏点「解决」':
+    'Have it ask the parent to accept, or click “Resolve” in the side pane of the parent',
   '父对话会收到状态；也可以直接在这里发消息让它接着做':
     'The parent gets a status report; you can also send a message here to make it continue',
   父子对话之间还没有来往的消息: 'No messages between parent and sub-conversations yet',

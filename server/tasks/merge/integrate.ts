@@ -2,6 +2,7 @@ import { setChild } from '../../../shared/children/task-child.ts'
 import { type Task } from '../../../shared/schema.ts'
 import { type ChildHold } from '../../../shared/task.ts'
 import { t } from '../../../shared/i18n.ts'
+import { settledSince, unacceptedFiles } from '../../../shared/children/unaccepted.ts'
 import { editedSince } from '../../../shared/review/edited-since.ts'
 import { fileNames } from '../../../shared/review/since.ts'
 import { markWrapUp, openWork } from '../../../shared/plan/index.ts'
@@ -21,7 +22,8 @@ import { PARENT_ACCEPTED_LETTER, parentMergeFailedLetter } from '../../../shared
 export async function acceptShared(ctx: MergeCtx, parent: Task, tk: Task): Promise<{ ok: boolean; info: string }> {
   const { sc } = ctx
   // 收下过、之后没再改文件的（子对话又被问了几句话）：不用它再请求一遍，直接收口
-  const before = !!tk.mergedAt && !editedSince(tk.messages, tk.mergedAt)
+  const since = settledSince(tk)
+  const before = !!since && !unacceptedFiles(tk) && !editedSince(tk.messages, since)
   const dir = await sc.taskDir(tk)
   // 只用 sed、rm 改过文件的，清单里没有：补上才看得出它改过
   const unread = before ? '' : await catchUpKept(tk, dir)

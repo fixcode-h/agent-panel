@@ -15,6 +15,7 @@ import { t } from '../../../../shared/i18n.ts'
 import type { TasksScope } from '../../scope.ts'
 import { forkedTask, rewoundTask, userMessageIndex } from '../../../../shared/restore/rewind.ts'
 import { readTask } from '../../read.ts'
+import { recountUnaccepted } from '../../children/unaccepted.ts'
 import { restingTask } from '../../../../shared/tasks/resting.ts'
 import { keepTurn } from '../../slot.ts'
 import { askMerged } from '../../merge/merged-back.ts'
@@ -178,11 +179,13 @@ export function historyRoutes(s: TasksScope): Hono {
       changes: changes ?? changesAfterUndo(cutTask, reverted),
     })
     await archiveChildren(s, kids.ids)
+    await recountUnaccepted(s, task.id)
     taskLog(task.id, '撤回到一条消息', {
       files: reverted.length || undefined,
       children: kids.ids.length || undefined,
     })
-    return c.json({ ok: true, task: updated, text: removed.text, attachments: removed.attachments ?? [], ...rest })
+    const shown = (await readTask(s, task.id)) ?? updated
+    return c.json({ ok: true, task: shown, text: removed.text, attachments: removed.attachments ?? [], ...rest })
   })
 
   // 从某条消息分叉：新建一个对话，带着到这条消息为止的对话（含它的回复），原对话不动

@@ -204,6 +204,8 @@ export interface LifeFacts {
   // 下面几项给「状态」窗口最上面那一句（shared/life-next.ts）：只有对话有，旧的诊断文件里没有
   /** 和标题栏、侧栏同一个短词（shared/tasks/word.ts 的 taskWord） */
   word?: string
+  /** 停在「未完成」，差的只是父对话验收：写着差什么（shared/children/unaccepted.ts） */
+  owed?: string
   /** 等你处理的是哪一类 */
   need?: NeedKind
   /** 交了诊断报告等你确认 */

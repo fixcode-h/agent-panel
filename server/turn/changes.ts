@@ -12,7 +12,7 @@ import {
 } from '../exec/git.ts'
 import { t } from '../../shared/i18n.ts'
 import { log } from '../log.ts'
-import { closeTurn, namedSince, openTurn, peekTurn, splitOwned } from './owners.ts'
+import { closeTurn, namedSince, openTurn, ownerSeq, peekTurn, splitOwned, type TurnOwner } from './owners.ts'
 import { queued, settled } from './queue.ts'
 import { taskMap } from '../runtime/task-state.ts'
 
@@ -55,10 +55,10 @@ interface Track {
   /** 这一轮开着还没收：存进任务时重启后要不要接上看它 */
   open: boolean
   /**
-   * 父对话在这一轮里验收过：前面几段（spans 里的个数）已经收下了，之后的才是又改的。不落盘：
-   * 重启后没有它就从这一轮的开头算，多看一眼，不会漏
+   * 父对话在这一轮里验收过：前面 n 段（spans 里的个数）已经收下了，之后的才是又改的；tree 是那一刻的快照，
+   * seq 是那一刻的归属序号（之后才点名的算收下以后改的）。不落盘：重启后没有它就从这一轮的开头算，多看一眼，不会漏
    */
-  accepted?: number
+  accepted?: { n: number; at: string; tree: string; seq: number }
   keep?: TrackKeep
 }
 
@@ -142,6 +142,7 @@ export function endTurnChanges(taskId: string, put: (changes: TurnChanges) => vo
     const endHead = await gitHead(tr.dir).catch(() => '')
     const first = tr.spans[0]?.from || from
     const spans = [...tr.spans, { from, to }].filter((s) => s.from && s.to && s.from !== s.to)
+    const cut = tr.accepted && { ...tr.accepted, spans: [...tr.spans.slice(tr.accepted.n), { from, to }] }
     tr.spans = []
     tr.accepted = undefined
     tr.mark = Promise.resolve(to)
@@ -162,8 +163,28 @@ export function endTurnChanges(taskId: string, put: (changes: TurnChanges) => vo
     const { kept: files, dropped } = owner ? splitOwned(own, namedSince(owner)) : { kept: own, dropped: [] }
     if (dropped.length)
       log.info('task', '同目录别的对话改的文件不算这一轮的改动', { task: taskId, dropped: dropped.length })
-    if (files.length) put({ spans, files, ...(dropped.length ? { others: dropped.map((f) => f.path) } : {}) })
+    if (!files.length) return
+    const accepted = cut && { at: cut.at, tree: cut.tree, files: await filesAfterCut(tr.dir, files, cut, owner) }
+    const others = dropped.map((f) => f.path)
+    put({ spans, files, ...(others.length ? { others } : {}), ...(accepted ? { accepted } : {}) })
   })
+}
+
+/**
+ * 父对话在这一轮中间收下以后又改了哪些（files 是这一轮自己的改动）。归属从收下那一刻重新算：
+ * 父对话收下以后多半马上接着改同一批文件，按整轮的归属看会把它改的算到这个对话头上。读不出来算全都又改了
+ */
+async function filesAfterCut(
+  dir: string,
+  files: { path: string }[],
+  cut: { spans: TreeSpan[]; seq: number },
+  owner?: TurnOwner,
+): Promise<string[]> {
+  const spans = cut.spans.filter((s) => s.from && s.to && s.from !== s.to)
+  if (!spans.length) return []
+  const later = await spansNumstat(dir, spans).catch(() => files)
+  const own = later.filter((f) => files.some((x) => x.path === f.path))
+  return (owner ? splitOwned(own, namedSince({ ...owner, from: cut.seq })).kept : own).map((f) => f.path)
 }
 
 /**
@@ -188,7 +209,7 @@ function filesNow(taskId: string, afterAccept = false): Promise<string[]> {
     const head = await tr.head
     const to = await snap(tr.dir, tr.ignore)
     if (!from || !to) throw new Error(t('读不出改动'))
-    const cut = afterAccept ? tr.spans.slice(tr.accepted ?? 0) : tr.spans
+    const cut = afterAccept ? tr.spans.slice(tr.accepted?.n ?? 0) : tr.spans
     const spans = [...cut, { from, to }].filter((s) => s.from && s.to && s.from !== s.to)
     if (!spans.length) return []
     const all = await spansNumstat(tr.dir, spans)
@@ -203,9 +224,10 @@ function filesNow(taskId: string, afterAccept = false): Promise<string[]> {
 /**
  * 父对话验收了：从这一刻断开，之后「又改了什么」只看后面那一段（filesSinceAccept）。
  * 子对话那一轮常常还没结束，命令改的要到一轮结束才记进消息，不断开就分不清是验收之前还是之后改的。
- * 不在一轮里的不用管：下一轮开始时会重新拍起点
+ * 不在一轮里的不用管：下一轮开始时会重新拍起点。at 要和记在对话上的 mergedAt 是同一个时间，凭它对得上是哪一次收下
  */
-export function cutTurnChanges(taskId: string) {
+export function cutTurnChanges(taskId: string, at: string) {
+  const seq = ownerSeq()
   return queued(taskId, async () => {
     const tr = tracks.get(taskId)
     if (!tr?.open) return
@@ -215,7 +237,7 @@ export function cutTurnChanges(taskId: string) {
     if (!from || !now) return
     if (from !== now) tr.spans.push({ from, to: now })
     tr.mark = Promise.resolve(now)
-    tr.accepted = tr.spans.length
+    tr.accepted = { n: tr.spans.length, at, tree: now, seq }
     await persist(tr)
   })
 }

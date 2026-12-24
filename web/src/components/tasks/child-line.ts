@@ -19,6 +19,7 @@ import {
   type ChildEntry,
 } from '@shared/task'
 import type { ChildRequest } from '@shared/children/needs'
+import { unacceptedText } from '@shared/children/unaccepted'
 import { childWord } from '@shared/tasks/word'
 import type { LastTool } from '@shared/children/doing'
 import { plainLine, toolVerb, toolView } from '@/lib/tasks'
@@ -47,6 +48,8 @@ export interface ChildSummary extends ChildEntry {
  * 只在既没有计划也没有工具调用时才回退到它（以前的样子）
  */
 export function childNote(c: ChildSummary, running: boolean) {
+  // 「未完成」差的是父对话验收：没有计划进度可写，不说原因的话只剩「等下一句」或最近结果，看不出为什么没完成
+  if (c.unaccepted && childState(c) === 'unfinished') return unacceptedText(c, 'user')
   const plan = c.plan?.step || c.plan?.child
   const wait = childWaitText(c.waiting)
   if (running) {
