@@ -174,18 +174,26 @@ export function followed(plan: TaskPlan, now: string) {
  * 用户撤回到 since 之前以后还留着的计划：照他的话往下做是在那以后才开始的，他说的「继续」就跟着撤掉了，
  * 记回「刚回了话」——面板不再点名催下一步，等他重新说。看的是「开始照着做」的时间，不是停点解除的时间：
  * 先问了一句、后来才说「继续」的，停点早就解除了。
- * 停点本身不挂回去：那一步 Agent 可能已经动过了。进行中的退回待做：他重新说了「继续」、Agent 再标进行中才看得出来
+ * 停点本身不挂回去：那一步 Agent 可能已经动过了。那以后才开工的退回待做：他重新说了「继续」、Agent 再标进行中才看得出来；
+ * 更早就在做的不动，做到哪了还得看得出来
  */
 export const unfollow = (plans: TaskPlan[], since: string): TaskPlan[] => {
   const idle = <T extends PlanItem>(x: T): T =>
-    x.status === 'running' ? { ...x, status: 'pending', startedAt: '', endedAt: '' } : x
+    x.status === 'running' && x.startedAt >= since ? { ...x, status: 'pending', startedAt: '', endedAt: '' } : x
+  // 子步骤还在做、在等结果的，主步骤跟着留在进行中
+  const back = (s: PlanStep): PlanStep => {
+    const children = s.children.map(idle)
+    return children.some((c) => c.status === 'running' || c.status === 'waiting')
+      ? { ...s, children }
+      : idle({ ...s, children })
+  }
   return plans.map((p) =>
     p.followedAt && p.followedAt >= since && !p.doneAt
       ? {
           ...p,
           heardAt: p.followedAt,
           followedAt: undefined,
-          steps: p.steps.map((s) => idle({ ...s, children: s.children.map(idle) })),
+          steps: p.steps.map(back),
         }
       : p,
   )

@@ -388,6 +388,10 @@ test('等额度恢复：读设置、查用量的时候用户自己接手了，�
   const picked = await failed()
   const own = await run(picked.id, async () => void (await seed.edit(picked.id, { model: 'mine' })))
   assert.equal(own.model, 'mine')
+
+  // 用户点了「解决」：不要它了，不替他接着跑
+  const solved = await failed()
+  await run(solved.id, async () => void (await seed.edit(solved.id, { resolved: true })))
   assert.equal(resumed.length, 1, '用户接手的都没有替他继续')
 })
 

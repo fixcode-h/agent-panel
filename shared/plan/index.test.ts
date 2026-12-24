@@ -316,6 +316,9 @@ test('子步骤在等子对话：结果回来子步骤完成，主步骤跟着�
     ['skipped', ''],
     ['skipped', NOTE],
   ])
+  // 只有子步骤没做的主步骤改不回来：说清要新加一步，不悄悄放回去
+  const no = applyPlan(none, { partial: true, steps: [{ id: '1', title: '做登录页', status: 'running' }] })
+  assert.match(no.info, /「做登录页」。同样的内容还要再做就新加一步/)
   applyPlan(none, { partial: true, steps: [{ id: '2', title: '做注册页', status: 'pending' }] })
   assert.deepEqual(now()[1], ['pending', ''])
 })

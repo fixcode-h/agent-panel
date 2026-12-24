@@ -100,14 +100,19 @@ export const unmergedOf = (items: WorktreeItem[] | undefined) => (items ?? []).f
 
 /** 绿色的勾：改动都在原分支里了；感叹号：还有没合并的 */
 export function WorktreeMark({ item, className }: { item: WorktreeItem; className?: string }) {
+  // 改动撤光、分支也删了：没有丢东西，不标「未合并」的感叹号，也没合过
+  if (undoneGone(item)) return <GitBranch className={cn('h-3.5 w-3.5 shrink-0 text-subtle', className)} aria-hidden />
   if (item.merged)
     return <CircleCheck className={cn('h-3.5 w-3.5 shrink-0 text-success', className)} aria-label={t('已合并')} />
   const label = item.unreadable ? t('没查到合没合并') : t('未合并')
   return <CircleAlert className={cn('h-3.5 w-3.5 shrink-0 text-warning', className)} aria-label={label} />
 }
 
+const undoneGone = (x: WorktreeItem) => !!x.emptied && !x.exists
+
 /** 一句话说清这个分支现在的情况 */
 export function worktreeSummary(item: WorktreeItem) {
+  if (undoneGone(item)) return t('改动都撤掉了，分支已删除')
   const base = item.baseBranch || t('原分支')
   if (item.state === 'discarded') return t('已删除，改动没有合并')
   if (item.state === 'merged') return t('已合并到「{branch}」，分支已删除', { branch: item.note || base })

@@ -58,7 +58,15 @@ export function createRun(sc: TasksScope) {
 
   /** 开始一轮。没开起来（项目、设置读不出来）时把「执行中」还原、让出执行位，再把错误抛给调用方 */
   async function start(...args: Parameters<typeof begin>) {
-    const undo = keepRunState(args[0].task)
+    const { task } = args[0]
+    const undo = keepRunState(task)
+    // 撤光以后收掉的，不管从哪条路又跑起来（继续执行、重试、额度恢复自动继续、压缩）都先重新打开、重建分支：
+    // 它的分支记着「丢弃」，直接跑会改到父对话的目录里。发消息的在 followUp 里已经打开过
+    if (!args[6] && task.child?.droppedAt) {
+      reopenChild(task)
+      sc.reportedDone.delete(task.id)
+      sc.reportedState.delete(task.id)
+    }
     try {
       return await begin(...args)
     } catch (e) {

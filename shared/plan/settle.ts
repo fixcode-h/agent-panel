@@ -5,7 +5,17 @@
  */
 import type { PlanItem, PlanStep, PlanWait } from './schema.ts'
 import type { PlanTask } from './index.ts'
-import { closeIfSettled, FAIL_PREFIX, HOLD_PREFIX, isFixNote, isSettled, rollUp, setStatus, WRAP_UP } from './index.ts'
+import {
+  closeIfSettled,
+  FAIL_PREFIX,
+  HOLD_PREFIX,
+  isFixNote,
+  isSettled,
+  needsFix,
+  rollUp,
+  setStatus,
+  WRAP_UP,
+} from './index.ts'
 import { holdForUser, holdsAsk, isAskFirst, moreAfter } from './ask-first.ts'
 import { waitPlans } from './wait.ts'
 
@@ -96,8 +106,11 @@ export function settleWait(
   const plans = waitPlans(task, kind, ref)
   const mine: PlanItem[] = []
   for (const x of plans.flatMap((p) => p.steps.flatMap((s) => [...s.children, s]))) {
-    const w = x.waits.find((y) => y.kind === kind && y.ref === ref && y.state === 'waiting')
+    // 子对话失败过、那一步退回了「需要修复」，用户又说不做了：按还在等的收口，不然一直催父对话修一件不做了的事
+    const over = (y: PlanWait) => mark === 'dropped' && y.state === 'failed'
+    const w = x.waits.find((y) => y.kind === kind && y.ref === ref && (y.state === 'waiting' || over(y)))
     if (!w) continue
+    if (over(w) && needsFix(x)) setStatus(x, 'waiting', now)
     w.state = ok ? 'ok' : 'failed'
     if (stopped) w.stopped = true
     if (mark === 'dropped' && ok) w.dropped = true

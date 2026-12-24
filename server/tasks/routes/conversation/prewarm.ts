@@ -41,9 +41,9 @@ export async function prewarmChat(s: TasksScope, task: Task, force = false): Pro
   if (reused) return reused
   if (task.imported || task.mode === 'workflow') return task
   // 独立分支的工作区已经被回收（合并完、标记完成）：预热不了，也不自动去建分支，
-  // 等用户真发消息时再重建（后台打开对话页面不应该多出一个分支）
+  // 等用户真发消息时再重建（后台打开对话页面不应该多出一个分支）。改动撤光以后收掉的（droppedAt）发消息时也会重建
   const wt = task.worktree
-  if (wt && (wt.state === 'active' || wt.state === 'merged') && !existsSync(wt.path)) return task
+  if (wt && (wt.state !== 'discarded' || task.child?.droppedAt) && !existsSync(wt.path)) return task
   // 没有会话、刚撤回时下一轮本来就要重开，预热没有意义
   if (!task.sessions[task.agentId] || task.rewind) return task
   // 落盘里还写着「执行中」但内存里没有这个任务：进程早就不在了（面板重启、崩溃），

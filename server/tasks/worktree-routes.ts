@@ -81,6 +81,10 @@ export function registerWorktreeRoutes(s: TasksScope) {
         if (st && project) await noteBranchStatus(s, x, project, st)
         // 查的时候刚好被回收了：按现在的记录说
         if (st === undefined) wt = (await readTask(s, x.id))?.worktree ?? wt
+        // 改动撤光收掉、分支删了的（重新打开、还没说话的也是）：什么都没合回去，不能凭「分支不在了」就当成合过
+        const undone = !!x.child?.undoneAt && !x.mergedAt && !!st && !st.exists && !st.branch
+        const gone = !!x.child?.droppedAt || undone
+        const merged = !gone && (st ? st.merged : wt.state === 'merged')
         return {
           taskId: x.id,
           title: x.title,
@@ -97,10 +101,12 @@ export function registerWorktreeRoutes(s: TasksScope) {
           exists: st?.exists ?? false,
           ahead: st?.ahead ?? 0,
           dirty: st?.dirty ?? 0,
-          merged: st ? st.merged : wt.state === 'merged',
+          merged,
           // 改动撤光过、git 说没合回的：分支里还有没有东西（只剩互相抵消的提交算没有），界面据此说「都撤掉了」还是「还没合回」
           emptied:
-            (st && !st.merged && !!x.child?.undoneAt && (await emptiedBranch(s, x).catch(() => false))) || undefined,
+            gone ||
+            (st && !st.merged && !!x.child?.undoneAt && (await emptiedBranch(s, x).catch(() => false))) ||
+            undefined,
           unreadable: unreadable || undefined,
           // 已经合回去了却还留着目录（计划、后台命令、提问、这一轮还没完）：把原因带到分支状态行上
           holds:
@@ -108,7 +114,7 @@ export function registerWorktreeRoutes(s: TasksScope) {
               ? undefined
               : childHoldsOf(freshTask(s, x), {
                   background: s.pendingJobs(x.id),
-                  merged: st ? st.merged : wt.state === 'merged',
+                  merged,
                 }),
         }
       }),

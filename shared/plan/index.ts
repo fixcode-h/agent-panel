@@ -489,9 +489,9 @@ function mergeLevel<T extends PlanItem>(
     const cur = matchOld(x, old, used)
     if (cur) {
       used.add(cur)
-      if (cur.status === 'done') {
+      if (cur.status === 'done' || noneDone(cur)) {
         // 完成的不再改：同样的内容要再做，新加一步
-        if (asStatus(x.status) !== 'done' || (title && title !== cur.title)) locked.push(cur.title)
+        if (asStatus(x.status) !== cur.status || (title && title !== cur.title)) locked.push(cur.title)
         // review 是标记不是内容：已完成的主步骤也允许补上或去掉（模型可能先标完成才发现漏标）。
         // 不能按 'review' in cur 判断：旧计划数据里就没有这个字段，那样标记永远写不进去
         if (withReview && x.review !== undefined) (cur as unknown as PlanStep).review = x.review === true
@@ -520,6 +520,14 @@ function mergeLevel<T extends PlanItem>(
   return out
 }
 
+/** 子步骤全都没做、里面有子对话什么都没交的：主步骤不能打勾，跟着算跳过 */
+const noneDone = (x: PlanItem) => {
+  const kids = (x as Partial<PlanStep>).children ?? []
+  return (
+    x.status === 'skipped' && kids.every((c) => c.status === 'skipped') && kids.some((c) => c.note === DROPPED_NOTE)
+  )
+}
+
 /** 主步骤的状态跟着子步骤走：子步骤都结束就完成，有失败的就失败，有在做的就算进行中 */
 export function rollUp(step: PlanStep, now: string) {
   if (step.run || !step.children.length) return
@@ -540,9 +548,12 @@ export function rollUp(step: PlanStep, now: string) {
       .filter(Boolean)
       .sort()
       .at(-1)
-    // 子步骤全都没做：主步骤也不能打勾
-    const none = step.children.every((c) => c.status === 'skipped')
-    return setStatus(step, none ? 'skipped' : 'done', last && last < now ? last : now, first)
+    return setStatus(
+      step,
+      noneDone({ ...step, status: 'skipped' }) ? 'skipped' : 'done',
+      last && last < now ? last : now,
+      first,
+    )
   }
   if (step.status === 'done') return
   if (step.children.some((c) => c.status === 'running')) setStatus(step, 'running', now, first)
@@ -1209,7 +1220,7 @@ export function bindWait(
   setStatus(got.item, 'waiting', now, wait.at || now)
   if (again) got.item.note = ''
   // 子步骤都收完了、主步骤已经算做完的：它又在等结果，主步骤跟着打开
-  if (again && got.parent?.status === 'done') setStatus(got.parent, 'waiting', now)
+  if (again && got.parent && isSettled(got.parent.status)) setStatus(got.parent, 'waiting', now)
   if (got.parent) rollUp(got.parent, now)
   plan.updatedAt = now
   followed(plan, now)

@@ -240,7 +240,11 @@ test('用户说了「继续」、Agent 动过计划，又把这句撤回：他�
   releaseAskFirst(back, { now: T(10) })
   go(back, 11)
   assert.equal(justHeard(back), '')
-  assert.ok(justHeard({ plans: unfollow(back.plans, T(10)) }))
+  const once = unfollow(back.plans, T(10))
+  assert.ok(justHeard({ plans: once }))
+  assert.equal(once[0].steps[1].status, 'pending')
+  // 更早就在做的不退回：退了看不出做了一半，会从头再做
+  assert.equal(unfollow([{ ...back.plans[0], followedAt: T(12) }], T(12))[0].steps[1].status, 'running')
 })
 
 test('面板自己接着跑的那段说明：停着时只叫它说完话、问用户，不叫它接着做计划；平常照旧', () => {

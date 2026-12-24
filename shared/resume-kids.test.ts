@@ -90,6 +90,18 @@ test('子对话重新跑起来：父计划里等它、已收成失败的等待�
   // 恢复后子对话做完：结果对得上，这一步完成
   assert.deepEqual(settleWait(task, 'child', 'A', true), [{ title: '改登录', done: true }])
   assert.equal(item.status, 'done')
+
+  // 改动撤光、用户说不做了，整份计划因此收起；它又被继续：重新打开接着等，不然做完、合回了还写着「不再重做」
+  const gone = { plans: [], steps: [] } as unknown as Pick<Task, 'plans' | 'steps'>
+  applyPlan(gone, { steps: [{ title: '派子对话', children: [{ title: '改登录' }] }] })
+  bindWait(gone, '1.1', { kind: 'child', ref: 'A', label: '改登录' })
+  settleWait(gone, 'child', 'A', true, undefined, 'dropped')
+  assert.equal(activePlan(gone), undefined)
+  assert.equal(rearmKidWait(gone, 'A'), true)
+  const [step] = activePlan(gone)!.steps
+  assert.deepEqual([step.status, step.children[0].status, step.children[0].note], ['waiting', 'waiting', ''])
+  settleWait(gone, 'child', 'A', true)
+  assert.deepEqual([step.status, step.children[0].status], ['done', 'done'])
 })
 
 test('继续父对话：整棵树到了用量上限停下的子对话也连带拉起（ADR 0042）', () => {

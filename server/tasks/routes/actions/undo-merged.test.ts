@@ -13,7 +13,7 @@
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -143,6 +143,14 @@ async function shown(id: string) {
   })
   const { items } = (await list('worktrees')) as { items: Row[] }
   return [items.find((x) => x.taskId === id)!.emptied, row.undone]
+}
+/** 独立分支列表里：算不算合过、改动是不是都撤掉了 */
+async function listed(id: string) {
+  const got = await (await api.routes.request('/parent/worktrees')).json()
+  const x = (got as { items: { taskId: string; merged: boolean; emptied?: boolean }[] }).items.find(
+    (w) => w.taskId === id,
+  )!
+  return [x.merged, x.emptied]
 }
 /** 排在它后面的还等着 */
 const waiting = async (id: string) => waitingAfter(await get(`next-${id}`))
@@ -378,6 +386,7 @@ test('请过收尾以后撤光：收尾请求作废，父对话不再被推着�
   const now = await get('wrapped')
   assert.deepEqual([now.resolved, !!now.child?.droppedAt, existsSync(now.worktree!.path)], [true, true, false])
   assert.equal(now.worktree!.state, 'discarded', '什么都没合回去，分支列表不能说「已合并」')
+  assert.deepEqual(await listed('wrapped'), [false, true])
   assert.equal(git(repo, 'branch', '--list', now.worktree!.branch), '')
   await until('排在后面的开始', async () => !(await waiting('wrapped')))
   // 它什么都没交：以前父计划那一步打勾、信里写「交付完了」，父对话当成已经做好接着往下做
@@ -394,11 +403,12 @@ test('请过收尾以后撤光：收尾请求作废，父对话不再被推着�
   assert.equal((await reopen()).status, 200)
   const open = await get('wrapped')
   assert.deepEqual([open.resolved, open.child?.droppedAt, open.worktree!.state], [false, undefined, 'active'])
+  assert.deepEqual(await listed('wrapped'), [false, true], '分支不在了不等于合过')
   assert.equal(await solve(), 200)
   assert.deepEqual([(await get('wrapped')).resolved, !!(await get('wrapped')).child?.droppedAt], [true, true])
   // 重新打开、交代它接着做：分支重建，不改到父对话的目录里
   assert.equal((await reopen()).status, 200)
-  assert.equal((await post('wrapped', '/messages', { text: '还是做吧' })).status, 200)
+  assert.equal((await post('wrapped', '/messages', { text: '还是做吧 FAIL' })).status, 200)
   await until('分支重建、说完停下', async () => existsSync(now.worktree!.path) && !(await get('wrapped')).working)
   const again = await get('wrapped')
   assert.deepEqual([existsSync(again.worktree!.path), again.child?.droppedAt], [true, undefined])
@@ -406,12 +416,26 @@ test('请过收尾以后撤光：收尾请求作废，父对话不再被推着�
   await round('wrapped', 2, { 'wrapped.txt': '2' }, new Date().toISOString())
   git(again.worktree!.path, 'commit', '-qam', '又改了')
   assert.equal((await calm('wrapped', '/conv-revert')).ok, true)
-  Object.assign(await get('wrapped'), { status: 'failed' })
   assert.deepEqual([(await get('wrapped')).mergedAt, await shown('wrapped')], [undefined, [true, true]])
+  assert.equal((await get('wrapped')).status, 'failed')
+  // 失败的那一刻父计划已经退回「需要修复」：用户说不做了就不能再催着修
+  const steps = async () => (await get('parent')).plans.at(-1)!.steps
+  const last = (await steps()).map((s) => s.waits.some((w) => w.ref === 'wrapped')).lastIndexOf(true)
+  await until('父计划退回', async () => (await steps())[last].note.startsWith('需要修复'))
   const before = (await letters()).length
   assert.equal(await solve(), 200)
   await until('又告诉父对话一次', async () => (await letters()).length > before)
   await told()
+  const at2 = async () => [(await steps())[last].status, (await steps())[last].note]
+  await until('父计划又收口', async () => (await at2())[0] === 'skipped')
+  // 没点「重新打开」，从菜单「继续」、到点自动继续把它拉起来的：一样先重建分支，不在父对话的目录里跑；父计划接着等它
+  writeFileSync(calls, '')
+  assert.equal((await post('wrapped', '/resume')).status, 200)
+  await until('接着跑完', async () => !!readFileSync(calls, 'utf8') && !(await get('wrapped')).working)
+  const ran = JSON.parse(readFileSync(calls, 'utf8').trim().split('\n')[0]) as { cwd: string }
+  const kid = await get('wrapped')
+  assert.deepEqual([realpathSync(ran.cwd), kid.child?.droppedAt], [realpathSync(kid.worktree!.path), undefined])
+  assert.notEqual((await at2())[0], 'skipped')
 })
 
 test('撤光以后用户自己又在它的分支里改了：不当成空分支，点「解决」不删，点「合并」照常合回', async () => {

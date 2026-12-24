@@ -48,11 +48,12 @@ export function createQuotaResume(s: TasksScope) {
 
   /**
    * 还停在失败上、没人接手的那份：读设置、查用量要等，等的时候用户可能已经自己接着做了（发消息、重试、换模型）
-   * 或者删了。每次要写之前都从这里取，取到就马上改、马上写，中间不再等别的
+   * 或者删了、点了「解决」不要它了。每次要写之前都从这里取，取到就马上改、马上写，中间不再等别的
    */
   async function failedNow(id: string) {
     const task = await s.store.get(id)
-    if (s.shuttingDown || s.live.has(id) || !task || taskDeleted(task) || task.status !== 'failed') return null
+    if (s.shuttingDown || s.live.has(id) || !task || taskDeleted(task) || task.resolved) return null
+    if (task.status !== 'failed') return null
     return task
   }
 

@@ -1,5 +1,5 @@
 import type { PlanStep, PlanWait, StopReason, Task } from './schema.ts'
-import { activePlan, FAIL_PREFIX, leftSteps, rollUp, setStatus, WRAP_UP } from './plan/index.ts'
+import { activePlan, FAIL_PREFIX, isSettled, leftSteps, rollUp, setStatus, WRAP_UP } from './plan/index.ts'
 import { askFirst, askFirstText, followed, HEARD_TEXT, isAskFirst, justHeard } from './plan/ask-first.ts'
 import { settleItem, STOPPED_NOTE } from './plan/settle.ts'
 import { stopReasonText, taskDeleted } from './task.ts'
@@ -134,6 +134,7 @@ export function resumeNote(
 /**
  * 结果又会来了（子对话被拉起来接着做，或者终止过的工作流运行又接着跑）：父计划里等它、已经收成没成功的等待改回「等待中」，
  * 做完时结果才对得上、父对话才会被叫醒（ADR 0042）。那一步因为它退回「需要修复」、标成跳过、停在「先问用户」的，也改回等待中；
+ * 子对话改动撤光收掉了（dropped）、又接着做的也一样，不然它重做完、合回了，父计划还写着「不再重做」；
  * 整份计划因为跳过了它而收起的，重新打开。返回有没有改动（调用方据此落盘）
  */
 export function rearmWait(
@@ -142,29 +143,31 @@ export function rearmWait(
   ref: string,
   now = new Date().toISOString(),
 ): boolean {
-  const mine = (w: PlanWait) => w.kind === kind && w.ref === ref && w.state === 'failed'
+  const mine = (w: PlanWait) => w.kind === kind && w.ref === ref && (w.state === 'failed' || !!w.dropped)
   const last = parent.plans?.at(-1)
-  // 收起的计划只认「用户结束了它、别的都做完了」这一种；Agent 自己提前结束的（还留着没做完的步骤）不替它重开
+  // 收起的计划只认「用户结束了它（不要它了）、别的都做完了」这一种；Agent 自己提前结束的（还留着没做完的步骤）不替它重开
   const closed =
     !!last?.doneAt &&
     !leftSteps(last).length &&
-    last.steps.some((s) => [s, ...s.children].some((x) => x.waits.some((w) => mine(w) && w.stopped)))
+    last.steps.some((s) => [s, ...s.children].some((x) => x.waits.some((w) => mine(w) && (w.stopped || w.dropped))))
   const plan = activePlan(parent) ?? (closed ? last : undefined)
   if (!plan) return false
   let changed = false
   for (const step of plan.steps) {
     let touched = false
     for (const item of [...step.children, step]) {
-      const hit = item.waits.filter(mine)
+      // 同一步别的结果都做成了、已经算完成的：没交的那个不再挂回去
+      const hit = item.waits.filter((w) => mine(w) && !(w.dropped && item.status === 'done'))
       if (!hit.length) continue
       const ended = hit.some((w) => w.stopped)
-      for (const w of hit) [w.state, w.stopped] = ['waiting', undefined]
+      const again = ended || hit.some((w) => w.dropped)
+      for (const w of hit) [w.state, w.stopped, w.dropped] = ['waiting', undefined, undefined]
       changed = touched = true
       // 停点是为被结束的那次挂的：没有别的还等用户定，就一起撤
       if (ended && !item.waits.some((w) => w.stopped)) item.waits = item.waits.filter((w) => !isAskFirst(w))
       if (ended) followed(plan, now)
-      // 已经做完的不动；跳过的只有因为用户结束了它才改回来，Agent 自己决定不做的照旧
-      if (item.status === 'done' || (item.status !== 'running' && !ended)) continue
+      // 已经做完的不动；跳过的只有因为用户结束了它、不要它了才改回来，Agent 自己决定不做的照旧
+      if (item.status === 'done' || (item.status !== 'running' && !again)) continue
       if (item.waits.some((w) => w.state === 'failed' && !w.stopped)) continue
       // 「需要修复」「用户结束了」是收口时面板写上的：又在等它了，这句说明也就过时了
       const wrap = (item as PlanStep).wrapUp
@@ -177,7 +180,7 @@ export function rearmWait(
     // 主步骤原先也因为「需要修复」退回了进行中、或者因为子步骤都收完了而完成：跟着回到等待中（rollUp 只把「待做」改成等待中）
     const waiting = step.children.some((c) => c.status === 'waiting')
     if (
-      (step.status === 'running' || (step.status === 'done' && waiting)) &&
+      (step.status === 'running' || (isSettled(step.status) && waiting)) &&
       !step.children.some((c) => c.status === 'running')
     )
       setStatus(step, 'waiting', now)
