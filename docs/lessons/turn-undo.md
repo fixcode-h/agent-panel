@@ -1,5 +1,5 @@
 ---
-paths: server/turn/**, server/tasks/routes/actions/revert.ts, server/tasks/routes/actions/history.ts, shared/conv-changes.ts
+paths: server/turn/**, server/tasks/routes/actions/revert.ts, server/tasks/routes/actions/history.ts, server/tasks/merge/merged-*.ts, server/tasks/children/unaccepted.ts, shared/conv-changes.ts, shared/turn/**, shared/review/edited-since.ts
 ---
 
 # 每轮改动的撤销
@@ -22,3 +22,9 @@ paths: server/turn/**, server/tasks/routes/actions/revert.ts, server/tasks/route
 - 规则：撤销、合并这类由面板写文件的操作，写的那几下不是任何一个正在做的对话改的。留底的项目写完调 `ledger.ts` 的 `touchedByUndo`，git 项目包在 `changes.ts` 的 `aroundMerge` 里。漏了的话，别的对话收尾时把撤掉的那几行记成自己改的，撤它的时候又把撤掉的改动写回磁盘。
 - 起因：ADR 0112 只登记了各对话自己动的，撤销没登记；git 那份只切了合并（2026-12-23 评审查出）。
 - 防线：`server/turn/keep/keep.test.ts` 的「撤一个对话的时候别的对话还在做」、`undo.test.ts` 的「别的对话还在做」。
+
+## 「这一轮还剩哪些改动」只问 leftFiles，不自己判断 revertedAt
+
+- 规则：撤销有整轮的（`revertedAt`）和单个文件的（`undone`）两种记法，要知道一轮还有没有改动、撤光了没有，用 `shared/turn/left-files.ts` 的 `leftFiles`；要知道撤哪几轮、标哪几轮，用 `undoable`（合回去的几轮不算），不直接用 `convChanges`。给每轮改动加新的标记时，把读 `turnChanges` 的地方全搜一遍，和已有的标记两两对一次。
+- 起因：2e68255aa 加了 `undone`，别处照旧只看 `revertedAt`。212e2f9cc 把一个个撤光的子对话当成已经合回，5633beb6a 把单独撤掉的还算没收下、一直「未完成」；`/revert` 又把已经合回的那一轮标成撤掉（2026-12-24 合起来以后查出，分开评审时都看不到）。
+- 防线：`server/tasks/routes/actions/undo-merged.test.ts` 的「合回之后又改出来的照样能撤」「合回以后又改的全撤掉」「共用目录的子对话收下以后」、`shared/review/edited-since.test.ts`。

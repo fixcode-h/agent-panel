@@ -1,4 +1,5 @@
 import type { Task, TaskMessage } from './schema.ts'
+import { leftFiles } from './turn/left-files.ts'
 
 /**
  * 几个对话共用一个目录时的提醒（分析稿 A1）：发消息前告诉用户「同一个目录里有别的对话正在改文件」。
@@ -31,7 +32,7 @@ export function editedLately(messages: Pick<TaskMessage, 'role' | 'step' | 'tool
   for (let i = messages.length - 1; i >= 0 && users < 2; i--) {
     const m = messages[i]
     if (m.tools?.some((x) => x.kind === 'edit' && !x.failed)) return true
-    if (m.turnChanges?.files.length && !m.turnChanges.revertedAt) return true
+    if (leftFiles(m.turnChanges).length) return true
     if (m.role === 'user' && !m.step) users++
   }
   return false

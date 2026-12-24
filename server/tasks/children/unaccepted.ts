@@ -118,7 +118,7 @@ async function inGit(tk: Task, dir: string, since: string): Promise<string[] | u
  * 每轮的快照差都记在那一轮的总结上，命令改的也在里面
  */
 async function againFiles(tk: Task, dir: string, since: string): Promise<string[]> {
-  const turns = tk.messages.filter((m) => !m.turnChanges?.revertedAt && filesSince(m, since).length)
+  const turns = tk.messages.filter((m) => filesSince(m, since).length)
   if (!turns.length) return []
   const first = turns[0].turnChanges!
   const crossed = first.accepted

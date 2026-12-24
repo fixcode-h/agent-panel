@@ -1,4 +1,5 @@
 import type { FileChange, TaskMessage, TurnChanges } from './schema.ts'
+import { leftFiles } from './turn/left-files.ts'
 import { isKept, type Unkept } from './turn/unkept.ts'
 import { currentRound } from './turn-outputs/pick.ts'
 
@@ -44,7 +45,7 @@ export function convChanges(messages: Pick<TaskMessage, 'id' | 'turnChanges'>[])
     const ch = m.turnChanges
     if (!ch?.files.length) continue
     for (const u of ch.unkept ?? []) (ch.revertedAt ? stayed : unkept).set(u.path, u)
-    const left = ch.files.filter((f) => !ch.undone?.includes(f.path))
+    const left = leftFiles(ch)
     // 一个一个撤完的和撤了整轮的一样
     if (ch.revertedAt || !left.length) {
       reverted++

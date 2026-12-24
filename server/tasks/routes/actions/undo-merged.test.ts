@@ -72,7 +72,8 @@ for (const id of KIDS) {
 }
 // 和父对话共用目录的，和几个排在别人后面的
 await add('shared', { parentTaskId: 'parent' })
-for (const id of ['undone', 'never', 'singly', 'shared']) await add(`next-${id}`, { parentTaskId: 'parent' })
+await add('again', { parentTaskId: 'parent', baseRef: git(repo, 'rev-parse', 'HEAD') })
+for (const id of ['undone', 'never', 'singly', 'shared', 'again']) await add(`next-${id}`, { parentTaskId: 'parent' })
 await store.flushAll()
 const api = tasksApi({
   agents: { list: async () => [], get: async () => null },
@@ -99,17 +100,22 @@ const merge = async (id: string) => assert.equal((await post(id, '/worktree/merg
 const read = (cwd: string, f: string) =>
   existsSync(path.join(cwd, f)) ? readFileSync(path.join(cwd, f), 'utf8').trim() : null
 /** 子对话的一轮：把几个文件写成给的内容，改动照真的那样记到回复上；消息叫 u<n>、a<n> */
-async function round(id: string, n: number, files: Record<string, string>) {
+async function round(id: string, n: number, files: Record<string, string>, when = at) {
   const cwd = wts[id]?.path ?? repo
   let got: TurnChanges | undefined
-  await beginTurnChanges(id, cwd, [], false)
+  const tk = await get(id)
+  const keep = { save: (rec: typeof tk.turnTrack) => void (tk.turnTrack = rec) }
+  await beginTurnChanges(id, cwd, [], false, keep as never)
   for (const [f, text] of Object.entries(files)) writeFileSync(path.join(cwd, f), `${text}\n`)
   await endTurnChanges(id, (c) => (got = c))
-  ;(await get(id)).messages.push(
-    TaskMessage.parse({ id: `u${n}`, role: 'user', text: `改 ${n}`, at }),
-    TaskMessage.parse({ id: `a${n}`, role: 'agent', text: `改好 ${n}`, at, turnChanges: got }),
+  const tools = Object.keys(files).map((label) => ({ kind: 'edit', label }))
+  tk.messages.push(
+    TaskMessage.parse({ id: `u${n}`, role: 'user', text: `改 ${n}`, at: when }),
+    TaskMessage.parse({ id: `a${n}`, role: 'agent', text: `改好 ${n}`, at: when, tools, turnChanges: got }),
   )
 }
+/** 排在它后面的还等着 */
+const waiting = async (id: string) => waitingAfter(await get(`next-${id}`))
 async function until(what: string, ok: () => Promise<boolean>) {
   for (let i = 0; i < 400; i++) {
     if (await ok()) return
@@ -220,7 +226,6 @@ test('合回以后又改的全撤掉：排在后面的马上开始，不用等�
     assert.equal((await send('PATCH', `next-${id}`, '', { pinned: true })).status, 200)
   }
   Object.assign(await get('shared'), { mergedAt: now, child: { unaccepted: 1 } })
-  const waiting = async (id: string) => waitingAfter(await get(`next-${id}`))
   for (const id of ['undone', 'shared', 'never']) {
     assert.ok(await waiting(id), id)
     assert.equal((await post(id, '/conv-revert')).ok, true, id)
@@ -232,6 +237,27 @@ test('合回以后又改的全撤掉：排在后面的马上开始，不用等�
   for (const id of ['never', 'singly']) await api.routes.request(`/${id}/worktrees`)
   await new Promise((r) => setTimeout(r, 300))
   for (const id of ['never', 'singly']) assert.ok(await waiting(id), id)
+})
+
+test('共用目录的子对话收下以后又改了两个文件：单独撤掉一个还不放行，两个都撤掉才变回已完成、排在后面的开始', async () => {
+  await round('again', 1, { 'again.txt': '1' })
+  const now = new Date().toISOString()
+  Object.assign(await get('again'), { status: 'done', stopReason: undefined, mergedAt: now, turnDoneAt: now })
+  await new Promise((r) => setTimeout(r, 5))
+  await round('again', 2, { 'again.txt': '2', 'again-1.txt': '2' }, new Date().toISOString())
+  const changes = ['again.txt', 'again-1.txt'].map((p) => ({ path: p, add: 1, del: 0 }))
+  Object.assign(await get('again'), { child: { unaccepted: 2 }, changes })
+  const waits = [afterWait([{ id: 'again', title: 'again' }], now)]
+  Object.assign(await get('next-again'), { status: 'stopped', stopReason: 'after', watch: { waits } })
+  assert.equal((await send('PATCH', 'next-again', '', { pinned: true })).status, 200)
+
+  assert.equal((await post('again', '/revert', { path: 'again-1.txt' })).ok, true)
+  assert.equal((await get('again')).child?.unaccepted, 1)
+  assert.ok(await waiting('again'))
+  // 收下之前也改过的：撤完是对话开始时的样子，和收下那一刻不一样，照样是撤掉了
+  assert.equal((await post('again', '/revert', { path: 'again.txt' })).ok, true)
+  assert.equal((await get('again')).child?.unaccepted, undefined)
+  await until('next-again 开始', async () => !(await waiting('again')))
 })
 
 test('分支收掉以后撤的就是父对话目录里那份，照旧能撤；再继续、分支重建以后，以前的几轮又撤不了', async () => {

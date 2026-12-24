@@ -53,4 +53,14 @@ test('合回之后只跑命令、读文件不算改过；改了文件才算', ()
   })
   assert.equal(editedSince([crossed('2026-11-30T08:10:00.000Z', [])], since), false, '收下的那部分又算了一遍')
   assert.equal(editedSince([crossed('2026-11-30T07:59:00.000Z', ['a'])], since), true, '收下以后命令改的漏掉了')
+  // 撤掉的不算，整轮撤的和一个个撤的一样；撤的时候没有留底、没动的还在
+  const undone = (more: object, ...files: string[]) => {
+    const m = kept(...files)
+    return { ...m, turnChanges: { ...m.turnChanges, ...more } }
+  }
+  assert.equal(editedSince([undone({ undone: ['a.cpp'] }, 'a.cpp')], since), false)
+  assert.equal(editedSince([undone({ undone: ['a.cpp'] }, 'a.cpp', 'b.cpp')], since), true)
+  assert.equal(editedSince([undone({ revertedAt: since }, 'a.cpp')], since), false)
+  const unkept = [{ path: 'a.uasset', why: 'binary' as const }]
+  assert.equal(editedSince([undone({ revertedAt: since, unkept }, 'a.cpp', 'a.uasset')], since), true)
 })

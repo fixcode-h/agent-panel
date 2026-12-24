@@ -12,14 +12,15 @@ test('最近改过文件：只看这一轮和上一轮的改文件调用和每�
   assert.equal(editedLately([user, agent('read', 'run')] as never), false, '只查资料、跑命令不算')
   const failed = { role: 'agent', step: '', tools: [{ kind: 'edit', label: 'x', failed: true }] }
   assert.equal(editedLately([user, failed] as never), false)
-  const card = (revertedAt?: string) => ({
+  const card = (revertedAt?: string, undone?: string[]) => ({
     role: 'agent',
     step: '',
     tools: [],
-    turnChanges: { spans: [], files: [{ path: 'a.ts', add: 1, del: 0 }], revertedAt },
+    turnChanges: { spans: [], files: [{ path: 'a.ts', add: 1, del: 0 }], revertedAt, undone },
   })
   assert.equal(editedLately([user, card()] as never), true, '命令改的文件记在每轮改动上')
   assert.equal(editedLately([user, card('2026-01-01T00:00:00Z')] as never), false)
+  assert.equal(editedLately([user, card(undefined, ['a.ts'])] as never), false, '在右栏一个个撤光的')
   // 子任务收到的要求（带 step）不算一轮的开头
   const brief = { role: 'user', step: 's1', tools: [] }
   assert.equal(editedLately([user, agent('edit'), brief, brief, agent('read')] as never), true)

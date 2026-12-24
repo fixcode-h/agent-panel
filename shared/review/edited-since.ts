@@ -1,4 +1,5 @@
 import type { TaskMessage } from '../schema.ts'
+import { leftFiles } from '../turn/left-files.ts'
 
 /**
  * 上次被父对话验收（合回）之后，这个对话还有没有改过文件（碰杯复盘 A5）。
@@ -20,10 +21,12 @@ export function editedSince(messages: Pick<TaskMessage, 'role' | 'at' | 'tools' 
 
 /**
  * 这条总结记着的一轮改动里，since 之后改的是哪些。父对话在这一轮中间收下过的只算收下以后的那一段：
- * 总结可能比收下早（改完、说完了父对话才收）也可能晚，只看总结的时间会漏掉后面改的，或者把收下过的又算一遍
+ * 总结可能比收下早（改完、说完了父对话才收）也可能晚，只看总结的时间会漏掉后面改的，或者把收下过的又算一遍。
+ * 之后撤掉的不算：整轮撤的、在右栏一个个撤的都是
  */
 export function filesSince(m: Pick<TaskMessage, 'at' | 'turnChanges'>, since: string): string[] {
   const c = m.turnChanges
   if (!c || (m.at <= since && !(c.accepted && c.accepted.at >= since))) return []
-  return c.accepted ? c.accepted.files : c.files.map((f) => f.path)
+  const left = leftFiles(c).map((f) => f.path)
+  return c.accepted ? c.accepted.files.filter((f) => left.includes(f)) : left
 }
