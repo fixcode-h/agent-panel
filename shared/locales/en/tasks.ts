@@ -1964,8 +1964,8 @@ export const EN_TASKS: Record<string, string> = {
     "Allowed automatically by this conversation's rule ({rule}): {title}",
   '你允许了：{title}，这个对话里之后的{rule}都自动允许':
     'You allowed: {title}. {rule} will be allowed automatically for the rest of this conversation',
-  '按 Agent 报的费用累计；Codex、Command Code 这类不报费用的，在「设置 · Agent」的模型里填了单价才按 token 折算，没填的不计入。0 或留空表示不限。':
-    "Adds up the cost the agents report. For agents that don't report cost (such as Codex and Command Code), the cost is worked out from tokens only if you filled in the model's price under Settings · Agent; otherwise it isn't counted. 0 or empty means no limit.",
+  '按 Agent 报的费用累计；Codex、Command Code 不报费用，用 DeepSeek 这类别家模型时报的也不准，这两种在「设置 · Agent」的模型里填了单价才按 token 折算，没填的不计入。0 或留空表示不限。':
+    "Adds up the cost the agents report. Codex and Command Code don't report cost, and for other vendors' models such as DeepSeek the reported cost is wrong; in both cases the cost is worked out from tokens only if you filled in the model's price under Settings · Agent, otherwise it isn't counted. 0 or empty means no limit.",
   在项目里继续: 'Continue in a project',
   '带上这段聊天，到项目里新建对话接着做（可以开子对话、跑工作流）':
     'Take this chat into a new conversation in a project and keep going there (with sub-conversations and workflows)',

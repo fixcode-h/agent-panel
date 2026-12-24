@@ -30,6 +30,8 @@ export const TaskBudget = z.object({
     .optional(),
   /** 顶层对话的用量上限提醒到了哪一级（warn 提醒过、over 停过）：同一级只说一次；调高上限后跟着回落（原 task.budgetNotice） */
   notice: z.enum(['warn', 'over']).optional(),
+  /** 设了费用上限、但有模型没填单价：在顶层对话里说过一次的时间 */
+  unpricedAt: z.string().optional(),
 })
 export type TaskBudget = z.infer<typeof TaskBudget>
 

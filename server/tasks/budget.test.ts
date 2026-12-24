@@ -72,3 +72,17 @@ test('对话自己设的上限盖过项目的（A6 ①）：提醒里说是这�
   assert.equal(r.map.get('root')!.budget?.notice, 'warn')
   assert.match(r.map.get('root')!.messages.at(-1)!.text, /这个对话设的上限的 90%/)
 })
+
+test('设了费用上限、名下对话用的模型没填单价：在顶层对话里说一次费用上限不生效；没设费用上限不说', async () => {
+  const kid = task('kid', 'root', 100)
+  kid.usage.unpriced = ['deepseek-flash']
+  const r = rig([task('root', '', 0), kid], { tokens: 0, costUsd: 5 }, ['kid'])
+  assert.equal(await r.checkBudget(r.map.get('kid')!), false)
+  assert.equal(await r.checkBudget(r.map.get('kid')!), false)
+  const said = r.map.get('root')!.messages.filter((m) => /费用上限/.test(m.text))
+  assert.equal(said.length, 1)
+  assert.match(said[0].text, /deepseek-flash 没有单价.*改设 token 上限/)
+  const quiet = rig([task('root', '', 0), kid], { tokens: 1000, costUsd: 0 }, ['kid'])
+  await quiet.checkBudget(quiet.map.get('kid')!)
+  assert.equal(quiet.map.get('root')!.messages.length, 0)
+})

@@ -9,8 +9,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
 /**
- * 模型的 API 单价（美元 / 百万 token，设计报告 Agent P1-4）：Codex、Command Code 不报费用，按这里填的单价折算，
- * 项目「按费用的用量上限」才对它们起作用；CLI 自己报了费用（Claude Code、Pi）时照旧用它报的。
+ * 模型的 API 单价（美元 / 百万 token，设计报告 Agent P1-4）：CLI 不报费用的（Codex、Command Code）、
+ * 用的不是 Claude 模型的（CLI 报的数是按 Claude 单价算的，不能信）都按这里填的单价折算，费用上限才对它们起作用。
  * 不内置价格：官方价会变，写错了比空着更糟。存进模型目录的补充记录，所有 CLI 共用
  */
 export function ModelPriceField({
@@ -68,7 +68,7 @@ export function ModelPriceField({
         inputMode="decimal"
         value={shown[k]}
         disabled={readOnly || busy}
-        placeholder={k === 'cacheRead' ? t('可不填') : '0'}
+        placeholder={k === 'cacheRead' ? t('不填按输入价') : '0'}
         onChange={(e) => setDraft({ ...shown, [k]: e.target.value })}
         className="h-7 font-mono text-footnote"
       />
@@ -79,7 +79,7 @@ export function ModelPriceField({
       <div className="text-caption text-subtle">
         {t('单价（美元 / 百万 token）')}
         <span className="ml-1.5">
-          {t('CLI 不报费用时按它折算，「按费用的用量上限」才对这个模型起作用；没填就是费用未知')}
+          {t('费用按它折算，填了费用上限才对这个模型起作用；Claude 模型用 Claude Code 报的费用，不用填')}
         </span>
       </div>
       <div className="grid grid-cols-3 gap-2">

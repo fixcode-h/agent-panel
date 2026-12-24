@@ -1,8 +1,11 @@
 import { Gauge } from 'lucide-react'
 import type { ConvBudget } from '@shared/tasks/runtime-schema'
 import { getCli } from '@shared/clis'
-import { matchModel } from '@shared/models/catalog'
+import { apiModelInfo } from '@shared/models/catalog'
+import { costKnown } from '@shared/models/price'
+import { cliSettings, defaultSettings } from '@shared/settings'
 import { t } from '@shared/i18n'
+import { useData } from '@/lib/data'
 import { useModelCatalog } from '@/lib/model-catalog'
 import { cn } from '@/lib/utils'
 import { Field, Input } from '@/components/ui/input'
@@ -11,13 +14,15 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/menu'
 const fmtM = (n: number) => +(n / 1e6).toFixed(2)
 
 /**
- * 这个模型的费用算不算得出来（分析稿 A6 ③）：CLI 自己报费用（定义里的 cost），或者模型目录里填了单价。
- * 都没有时费用一直是 0，「费用上限」永远到不了，界面要直说，免得用户以为设了就管用
+ * 这个模型的费用算不算得出来（分析稿 A6 ③），规则和服务端记费用用同一个 costKnown；API 里配了模型映射的按映射到的查。
+ * 算不出来时费用一直是 0，「费用上限」永远到不了，界面要直说，免得用户以为设了就管用
  */
 export function useCostKnown(cli: string, model: string): boolean {
+  const { settings } = useData()
   const catalog = useModelCatalog()
-  if (getCli(cli)?.cost) return true
-  return !!(model && matchModel(model, { entries: catalog?.entries ?? [] })?.entry?.price)
+  const api = cliSettings(settings ?? defaultSettings(), cli).api
+  const entry = model ? apiModelInfo(model, api, catalog?.entries).entry : undefined
+  return costKnown(!!getCli(cli)?.cost, entry)
 }
 
 /** 没填单价时费用上限旁边那一句 */

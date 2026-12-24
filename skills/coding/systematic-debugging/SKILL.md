@@ -66,7 +66,6 @@ onDelete  web/src/cart/CartPage.tsx:88  — 点删除  {L1}
 
 ## 子文件：什么时候读哪个
 
-- `root-cause-tracing.md`：错误出现在调用栈深处时，怎么沿调用链往回追到坏值的来源。
+- `root-cause-tracing.md`：错误出现在调用栈深处时，怎么沿调用链往回追到坏值的来源；怎么找出是哪个测试弄脏了共享状态。
 - `defense-in-depth.md`：根因修好之后，什么时候值得在别的层再加一道校验（不能代替修根因）。
 - `condition-based-waiting.md`：测试里的等待别用固定时长，按条件等；偶发失败常常出在这里。
-- `find-polluter.sh`：找出是哪个测试污染了共享状态，让别的测试偶发失败。

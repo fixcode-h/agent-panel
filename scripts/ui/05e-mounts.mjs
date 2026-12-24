@@ -2,10 +2,11 @@
  * 界面检查分片：设置 → Agent →「挂载到 Agent」（ADR 0108）。
  * 连真实服务端跑，Agent 的全局说明文件是临时用户目录里真的文件：
  * - 挂载后那个文件里多出面板的一段，原来的内容不动；卸下后和挂载前一模一样；重复点不会写两段；
+ * - Codex 的全局说明被 AGENTS.override.md 顶替时显示「没生效」；
  * - 手改过那一段后状态变成「被改过」，卸下先弹确认，取消不动文件；
  * - 通用约定能改、能恢复默认；技能索引取消勾选后，生成的 AGENTS.md 里不再有这个技能。
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { runRealShard } from './harness.mjs'
 import { seedDemo } from './seed/load.mjs'
@@ -51,6 +52,20 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, api
   if (!after.includes('shared/AGENTS.md')) errors.push('挂载：写进去的那一段没有指到面板目录的 AGENTS.md')
   const shared = path.join(api.dataDir, 'shared/AGENTS.md')
   if (!read(shared)?.includes('## 技能')) errors.push('挂载：面板目录的 AGENTS.md 没生成或没有技能索引')
+
+  // Codex 有 AGENTS.override.md 时只读那一个：不能还显示「已挂载」，展开说清楚怎么办；空文件和删掉后恢复
+  const override = path.join(home, '.codex/AGENTS.override.md')
+  writeFileSync(override, '临时换一份约定\n')
+  await open()
+  await row('codex').getByText('没生效', { exact: true }).waitFor({ timeout: 8000 })
+  await row('codex').getByRole('button', { name: '看写进去的那一段：Codex' }).click()
+  await check(p, '挂载-被顶替', ['没生效', 'AGENTS.override.md', '新开的会话就能读到'])
+  writeFileSync(override, '\n')
+  await open()
+  await row('codex').getByText('已挂载', { exact: true }).waitFor({ timeout: 8000 })
+  rmSync(override)
+  // 重开设置后那一行收起来了：再展开，后面核对写进去的内容
+  await row('codex').getByRole('button', { name: '看写进去的那一段：Codex' }).click()
 
   // 挂载 Claude Code：文件原来没有，写出来只有那一段
   await row('claude').getByRole('button', { name: '挂载', exact: true }).click()

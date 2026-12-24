@@ -93,8 +93,8 @@ export type SplitUsage = {
   offPeak: TokenTotals
 }
 
-/** 一套单价算一遍：输入已经含缓存部分，先把命中、写入的拆出来，剩下的按未命中价算 */
-function costAt(tokens: TokenTotals, p: TokenPrices): number {
+/** 一套单价算一遍：输入已经含缓存部分，先把命中、写入的拆出来，剩下的按未命中价算（shared/models/price.ts 也用） */
+export function costAt(tokens: TokenTotals, p: TokenPrices): number {
   const input = Math.max(0, tokens.inputTokens)
   const cacheHit = Math.min(Math.max(0, tokens.cacheReadTokens), input)
   const cacheWrite = Math.min(Math.max(0, tokens.cacheWriteTokens), input - cacheHit)

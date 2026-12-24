@@ -41,11 +41,20 @@ async function gitInit(directory: string) {
 
 ## 找出是哪个测试污染了状态
 
-跑测试时冒出不该有的文件或状态、又不知道是哪个测试干的：用同目录的 `find-polluter.sh` 逐个跑测试，停在第一个造成污染的：
+跑测试时冒出不该有的文件或状态、又不知道是哪个测试干的：先把它清干净，再写个小循环一个一个测试文件单独跑，每跑完一个就看它冒出来没有，停在第一个冒出来的那里：
 
 ```bash
-./find-polluter.sh '.git' 'src/**/*.test.ts'
+# 在 Git Bash / Linux / macOS 里跑；检查的路径、测试文件的找法和跑测试的命令换成项目自己的
+count=0
+for f in $(git ls-files '*.test.ts'); do
+  count=$((count + 1))
+  npm test -- "$f" > /dev/null 2>&1
+  [ -e packages/core/.git ] && echo "是它：$f" && break
+done
+echo "跑了 $count 个测试文件"
 ```
+
+最后一行一定要看：跑了 0 个说明测试文件没找对，不是「都没问题」。单个跑都不出现、一起跑才出现的，是几个测试互相影响，改成从全部开始每次去掉一半来找。
 
 ## 修完之后
 

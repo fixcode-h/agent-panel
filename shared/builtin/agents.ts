@@ -215,7 +215,7 @@ Windows PowerShell 5.1 的 \`-Encoding UTF8\` 会写 BOM，要用 \`New-Object S
 - 写入外部状态（提交说明、changelist 描述）后回读确认，没有连续的 \`?\`。
 - 命令失败先看真实报错和退出码，不要靠重试或加 \`-Force\`、\`--no-verify\` 绕过。
 - 在 Windows 上不要套用 Linux 的命令习惯：\`tail\`/\`head\` 在 PowerShell 里不可用；\`grep\` 里出现反引号、\`(\`、\`)\` 时先加单引号或改成写文件再读，否则 bash 会按 shell 语法解析并报 \`syntax error near unexpected token\`；\`python -c\` 里嵌引号改用 heredoc 或临时脚本文件。
-- 先用 \`ls\` 或 \`rg --files\` 确认文件真实路径再 \`sed\`/\`cat\`，不要假设测试文件在 \`shared/\`（多数在 \`server/\`）。
+- 先用 \`ls\` 或 \`rg --files\` 确认文件真实路径再 \`sed\`/\`cat\`，不按印象猜路径。
 
 ## 搜索范围
 大工程不能一上来全仓扫：先定位目录，再在最小范围里搜，每层搜不到才扩大一级。找文件、找代码用面板的 find，under 先写最小的目录。

@@ -183,7 +183,7 @@ void AExampleHUD::DrawItem( int32 ItemType )
 		}
 		break;
 	default:
-		UE_LOG( LogExampleHUD, Warning, TEXT( "[HUD] AExampleHUD=>DrawItem  未知类型 ItemType=%d" ), ItemType );
+		UE_LOG( LogExampleHUD, Warning, TEXT( "[HUD] AExampleHUD=>DrawItem  unknown item type ItemType=%d" ), ItemType );
 		return;
 	}
 }

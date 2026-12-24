@@ -44,6 +44,13 @@ const mountable = () => CLIS.filter((d) => d.globalDoc)
 const fileOf = (d: CliDefinition) => expandHome(d.globalDoc!)
 const read = (file: string) => readFile(file, 'utf8').catch(() => '')
 
+/** 顶替全局说明的那个文件，有内容才算（空文件 CLI 照旧读原来的）：那一段写得再对，这个 Agent 也读不到 */
+async function overrideOf(d: CliDefinition): Promise<string | undefined> {
+  if (!d.globalDocOverride) return undefined
+  const file = expandHome(d.globalDocOverride)
+  return (await read(file)).trim() ? slash(file) : undefined
+}
+
 /**
  * 指引里写的路径：在用户目录下面的写成 ~/…（导入语法认它，换了用户名也不用改），其余写完整路径；一律用 /
  */
@@ -60,6 +67,7 @@ async function rowOf(d: CliDefinition, ledger: Ledger): Promise<MountRow> {
   const block = blockFor(d)
   const current = findMountBlock(await read(file))
   const rec = ledger[d.id]
+  const overriddenBy = await overrideOf(d)
   let status: MountStatus = 'unmounted'
   if (rec && !current) status = 'missing'
   else if (current && rec && sha(current) !== rec.hash) status = 'changed'
@@ -76,6 +84,7 @@ async function rowOf(d: CliDefinition, ledger: Ledger): Promise<MountRow> {
     installed: existsSync(path.dirname(file)),
     block,
     ...(current && status !== 'mounted' && { current }),
+    ...(overriddenBy && { overriddenBy }),
     ...(rec && { at: rec.at }),
   }
 }

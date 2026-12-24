@@ -66,12 +66,12 @@ find Source -maxdepth 4 -type f \( -name '*.h' -o -name '*.cpp' \) -print
 - `Build.cs` 的 `PublicDependencyModuleNames` 和 `PrivateDependencyModuleNames` 分开：头文件里 `#include` 了谁的公开头，谁放 Public；只在 cpp 里用的放 Private。
 - 头文件里出现其他模块的类型时，优先前向声明 + 指针 / 引用，cpp 里再 include。
 - `Public/` 和 `Private/` 的边界就是模块的可见边界：`Public/` 里的头会被其他模块 include，改动它的兼容性成本最高。
-- 导出宏：`Public/` 下暴露给其他模块的类 / 函数带模块的 `MYMODULE_API`；只在模块内部用的不加。
+- 导出宏：默认不加 `MYMODULE_API`，放在 `Public/` 下也一样。确认有别的模块在 C++ 里直接调用时，只给那个函数加，不整类导出（细则见 `cpp-code-style` 的 `details.md`）。
 - 新增模块时三件套一起改：`.Build.cs`、`.uproject`（或 `.uplugin`）的 `Modules` 列表、Target 的 `ExtraModuleNames`（如果走默认打包）。
 
 ## UHT 与反射
 
-- 反射宏（`UCLASS` / `USTRUCT` / `UENUM` / `UFUNCTION` / `UPROPERTY`）只写在 UHT 能解析到的位置，且必须在 `GENERATED_BODY()` 之上。
+- `UCLASS` / `USTRUCT` / `UENUM` / `UINTERFACE` 写在类型声明的上一行；`GENERATED_BODY()` 是花括号里的第一行，`UPROPERTY` / `UFUNCTION` 都写在它下面；`xxx.generated.h` 是头文件最后一个 include。
 - 反射类型要能被垃圾回收追踪：`UPROPERTY()` 的指针成员才安全；裸指针成员不管生命周期就会悬空。
 - `UFUNCTION` 的参数类型必须是反射系统认识的；容器用 `TArray` / `TMap` / `TSet`，不要用 STL。
 - 改了反射结构（加字段、改类型、改枚举值）要考虑序列化和 Blueprint 兼容：删字段会让已有资产丢数据，改枚举值会改变已有资产的语义。
@@ -79,7 +79,7 @@ find Source -maxdepth 4 -type f \( -name '*.h' -o -name '*.cpp' \) -print
 
 ## 编译
 
-- 用项目自己的 `Build.bat` / `RunUAT.bat` 或平台脚本，参数里带 `-Project=<.uproject>`、`-NoUBTMakefiles`、`-WaitMutex`。
+- 用项目自己的 `Build.bat` / `RunUAT.bat` 或平台脚本，参数里带 `-Project=<.uproject>`、`-WaitMutex`。
 - 同一时间只编译一次：UBT 的中间产物和 DDC 会互相覆盖。
 - 编译不过先看第一条错误，后面的经常是连带错误。UHT 的错误通常指到反射声明那一行。
 - Live Coding / Hot Reload 只适合小改动；改了反射结构必须完整编译并重启编辑器。

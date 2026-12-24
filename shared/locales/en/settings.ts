@@ -1767,10 +1767,9 @@ export const EN_SETTINGS: Record<string, string> = {
   '全部模型 · {vendor}': 'All models · {vendor}',
   '已清掉 {model} 的单价': 'Cleared the price for {model}',
   '已保存 {model} 的单价': 'Saved the price for {model}',
-  可不填: 'Optional',
   '单价（美元 / 百万 token）': 'Price (USD per million tokens)',
-  'CLI 不报费用时按它折算，「按费用的用量上限」才对这个模型起作用；没填就是费用未知':
-    "Used to work out the cost when the CLI doesn't report it, so cost-based usage limits apply to this model. Leave it empty and the cost stays unknown",
+  '费用按它折算，填了费用上限才对这个模型起作用；Claude 模型用 Claude Code 报的费用，不用填':
+    'Used to work out the cost, and the cost limit only applies to this model once it is set. Claude models use the cost Claude Code reports, so leave them empty',
   清掉单价: 'Clear price',
   保存单价: 'Save price',
   关于我: 'About me',

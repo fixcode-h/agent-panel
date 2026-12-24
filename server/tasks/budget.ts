@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { budgetFor, budgetLevel, budgetNote, budgetUse, type BudgetLevel } from '../../shared/budget.ts'
+import { budgetFor, budgetLevel, budgetNote, budgetUse, unpricedNote, type BudgetLevel } from '../../shared/budget.ts'
 import { addSample, rateNote, rateSpike, treeRunMs, type RateSample } from '../../shared/budget-rate.ts'
 import type { Task } from '../../shared/schema.ts'
 import { wakeHold, type WakeHold } from '../../shared/wake.ts'
@@ -117,6 +117,14 @@ export function createBudget(s: TasksScope) {
         level,
         (level === 'warn' || level === 'over') && budget ? budgetNote(level, use, budget, own) : '',
       )
+      // 设了费用上限、跑的模型却没填单价：上限到不了，说清楚，别让用户以为设了就管用
+      const unpriced = [...new Set(all.filter((x) => inTree(x, root.id, all)).flatMap((x) => x.usage.unpriced ?? []))]
+      if (budget && budget.costUsd > 0 && unpriced.length && !root.budget?.unpricedAt)
+        await write(root.id, (tk, at) => {
+          if (tk.budget?.unpricedAt) return false
+          tk.budget = { ...tk.budget, unpricedAt: at }
+          return unpricedNote(unpriced, budget)
+        })
       if (level !== 'over') await checkRate(root, use.tokens, all)
       return level === 'over'
     } catch (e) {
@@ -140,30 +148,38 @@ export function createBudget(s: TasksScope) {
     const spike = rateSpike(list)
     if (!spike) return
     samples.delete(root.id)
-    const entry = s.live.get(root.id)
-    const tk = entry?.task ?? (await s.store.get(root.id))
-    if (!tk || tk.rateNoticeAt) return
-    const at = new Date(now).toISOString()
-    tk.rateNoticeAt = at
-    tk.messages.push({ id: randomUUID(), role: 'system', agentId: '', step: '', text: rateNote(spike), tools: [], at })
-    tk.updatedAt = at
-    log.info('task', '用量速率提醒', { task: root.id, tokens: spike.tokens, factor: Math.floor(spike.factor) })
-    if (entry) entry.rev++
-    await s.store.update(root.id, tk)
+    await write(root.id, (tk, at) => {
+      if (tk.rateNoticeAt) return false
+      tk.rateNoticeAt = at
+      log.info('task', '用量速率提醒', { task: root.id, tokens: spike.tokens, factor: Math.floor(spike.factor) })
+      return rateNote(spike)
+    })
   }
 
   /** 记下提醒到了哪一级：升级时在顶层对话里写一条，回落（调高了上限）时只清标记 */
   async function notice(rootId: string, level: BudgetLevel, text: string) {
+    const want = level === 'warn' || level === 'over' ? level : undefined
+    const rank = (x?: string) => (x === 'over' ? 2 : x === 'warn' ? 1 : 0)
+    await write(rootId, (tk) => {
+      if (tk.budget?.notice === want) return false
+      const up = rank(want) > rank(tk.budget?.notice)
+      tk.budget = { ...tk.budget, notice: want }
+      return up ? text : ''
+    })
+  }
+
+  /**
+   * 改顶层对话上的记号，附带写一条系统消息：在跑的改内存里那一份，没在跑的读盘改。
+   * change 返回要写的话（空的只存记号），返回 false 表示没有要改的
+   */
+  async function write(rootId: string, change: (tk: Task, at: string) => string | false) {
     const entry = s.live.get(rootId)
     const tk = entry?.task ?? (await s.store.get(rootId))
     if (!tk) return
-    const want = level === 'warn' || level === 'over' ? level : undefined
-    if (tk.budget?.notice === want) return
-    const rank = (x?: string) => (x === 'over' ? 2 : x === 'warn' ? 1 : 0)
-    const up = rank(want) > rank(tk.budget?.notice)
-    tk.budget = { ...tk.budget, notice: want }
-    if (up && text) {
-      const at = new Date().toISOString()
+    const at = new Date().toISOString()
+    const text = change(tk, at)
+    if (text === false) return
+    if (text) {
       tk.messages.push({ id: randomUUID(), role: 'system', agentId: '', step: '', text, tools: [], at })
       tk.updatedAt = at
     }

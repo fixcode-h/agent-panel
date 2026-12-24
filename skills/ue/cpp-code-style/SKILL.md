@@ -40,7 +40,7 @@ UE_LOG( LogExampleHUD, Warning,
 	TEXT( "[HUD] AExampleHUD=>DrawHUD  skip drawing, HudStyle is not set" ) );
 
 // 对：日志调用写一行
-UE_LOG( LogExampleHUD, Warning, TEXT( "[HUD] AExampleHUD=>DrawHUD  跳过绘制，HudStyle 未配置" ) );
+UE_LOG( LogExampleHUD, Warning, TEXT( "[HUD] AExampleHUD=>DrawHUD  skip drawing, HudStyle is not set" ) );
 
 // 错：条件被拆成续行
 if ( CurrentState == EZoneState::EntryPreparing || CurrentState == EZoneState::Underground
@@ -141,7 +141,7 @@ if ( CurrentState == EZoneState::EntryPreparing || CurrentState == EZoneState::U
 - 先确认日志所在的类和函数，不根据文件名或日志内容去猜。
 - 沿用 `UE_LOG( 类别, 级别, ... )` 等已有接口：级别写在宏参数里，消息里不重复；不新增日志类别或包装器。
 - **避免高频日志，只在必要路径加必要的日志**：必要路径指失败 / 异常分支、重要状态切换、关键流程的结果。Tick、每帧、循环体、频繁调用的函数里一律不打；不给每一步打「开始 / 结束」；成功的常规路径默认不打；排查用的临时日志改完删掉。一条日志写清一件事，只带定位需要的关键参数。
-- 示例：`UE_LOG( LogExampleHUD, Warning, TEXT( "[HUD] AExampleHUD=>DrawHUD  跳过绘制，HudStyle 未配置" ) );`
+- 示例：`UE_LOG( LogExampleHUD, Warning, TEXT( "[HUD] AExampleHUD=>DrawItem  unknown item type ItemType=%d" ), ItemType );`
 
 ## 自检
 

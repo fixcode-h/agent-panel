@@ -121,6 +121,12 @@ export const McpStore = z.object({
    */
   projectTable: z.string().optional(),
   /**
+   * 这一轮不要全局配置里的某一条时加的参数（{name} 是条目名）：插件写给面板外用的入口（shared/mcp-library/plugin-entry.ts），
+   * 面板对话已经直接挂着同一套工具，再起一份就成了两套。入口的程序看到 AGENT_PANEL_RUN 会自己不给工具，
+   * 但有的 CLI 起 MCP 服务时清空环境变量，它看不到，要在启动参数里关掉。不写表示这个 CLI 会把环境变量传下去
+   */
+  offArgs: z.array(z.string()).optional(),
+  /**
    * 「按项目」的 MCP 工具每轮怎么交给 CLI（设计稿 Agent侧栏与项目管理重设计 6.2，见 shared/mcp-library/inject.ts）：
    * 条目的写法（字段名、type）和上面写进全局配置的一样，只是改成这一轮的参数。不写表示这个 CLI 还不能按项目，
    * 「按项目」的条目对它退回全局写入，界面上注明
@@ -717,6 +723,11 @@ export const CliSpec = z.object({
   globalDoc: z.string().default(''),
   /** 全局说明里把另一个文件并进来的写法，{path} 换成路径；有它「挂载到 Agent」用导入，没有用文字指路 */
   globalDocImport: z.string().default(''),
+  /**
+   * 同目录下这个文件有内容时，CLI 只读它、不读 globalDoc（Codex 的 AGENTS.override.md）：
+   * 「挂载到 Agent」写的那一段这时不生效，页面上要说出来。不写表示没有这种文件
+   */
+  globalDocOverride: z.string().default(''),
   /** 会话栏「上下文」细分里 CLI 自己那部分的估计值（见 shared/context-breakdown.ts） */
   context: CliContextBase.optional(),
   /** Skill 目录（每个子目录一个 SKILL.md）：user 是相对用户目录（~ 开头），repo 是相对项目目录 */
@@ -1018,6 +1029,7 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
     docsNote: tr(spec.docsNote),
     globalDoc: spec.globalDoc || undefined,
     globalDocImport: spec.globalDocImport || undefined,
+    globalDocOverride: spec.globalDocOverride || undefined,
     context: spec.context,
     skills: spec.skills,
     commands: spec.commands,

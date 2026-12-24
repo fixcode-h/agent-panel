@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Task } from '../../shared/schema.ts'
 import type { ModelCatalogEntry } from '../../shared/models/catalog.ts'
-import { turnCost } from './run-cost.ts'
+import { noteUnpriced, turnCost } from './run-cost.ts'
 
 const task = () => ({ usage: { agents: {}, inputTokens: 0, outputTokens: 0, costUsd: 0 } }) as unknown as Task
 const entry = (vendor: string, price?: ModelCatalogEntry['price']) => ({ vendor, id: 'm', price }) as ModelCatalogEntry
@@ -42,4 +42,15 @@ test('同一个会话里从别家模型换到 Claude：前面几轮按 Claude �
 test('CLI 不报费用（Codex 等）时照旧按单价折算', () => {
   const price = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }
   assert.equal(turnCost(task(), { type: 'usage', addInput: 1_000_000 }, entry('anthropic', price)), 1)
+})
+
+test('没填单价的模型记进用量，填了单价再跑就去掉', () => {
+  const tk = task()
+  const price = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }
+  noteUnpriced(tk, 'deepseek-flash', true, entry('deepseek'))
+  noteUnpriced(tk, 'deepseek-flash', true, entry('deepseek'))
+  noteUnpriced(tk, 'claude-opus', true, entry('anthropic'))
+  assert.deepEqual(tk.usage.unpriced, ['deepseek-flash'])
+  noteUnpriced(tk, 'deepseek-flash', true, entry('deepseek', price))
+  assert.equal(tk.usage.unpriced, undefined)
 })
