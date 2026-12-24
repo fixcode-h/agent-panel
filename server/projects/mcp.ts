@@ -20,10 +20,12 @@ import {
   saveMcpEntry,
   saveMcpRequest,
   testMcp,
+  testMcpRequest,
 } from '../mcp-store.ts'
 import { sameServer } from '../../shared/mcp-library/inject.ts'
 import { scanMcpServer } from '../../shared/config-scan/index.ts'
 import { visibleFindings } from '../config-scan.ts'
+import { pageDetectedMcp, pageMcp, withStoredSecrets } from '../secrets/mcp.ts'
 import { autoImportProjectMcp, markSeen } from './mcp-auto.ts'
 
 /**
@@ -135,6 +137,7 @@ export async function scanProjectMcp(
   return { detected, errors }
 }
 
+/** 交给页面的一整份：令牌只给末四位（server/secrets/mcp.ts），在这里比完、扫完再遮 */
 async function overview(dir: string): Promise<ProjectMcpOverview> {
   const global = await mcpOverview()
   const by = new Map(global.servers.map((s) => [s.name, s]))
@@ -144,10 +147,20 @@ async function overview(dir: string): Promise<ProjectMcpOverview> {
     d.status = !cur ? 'new' : sameServer(d.server, cur) ? 'same' : 'different'
     // 配置安全扫描：导入就会写进各 CLI 的全局配置，之后所有项目都会启动它，导入前把风险标出来
     const scope = `mcp:${path.resolve(dir)}`
-    const found = await visibleFindings(scanMcpServer(`${d.file}#${d.name}`, d.server, d.raw), scope)
+    const at = `${d.file}#${d.name}`
+    // 片段会给页面看，规则按遮过的查；有没有写进真密钥只能按原文查，那一条自己会打码
+    const [shown] = pageDetectedMcp([d])
+    const secrets = scanMcpServer(at, d.server, d.raw).filter((f) => f.rule === 'secret')
+    const found = await visibleFindings([...secrets, ...scanMcpServer(at, shown.server, shown.raw)], scope)
     if (found.length) Object.assign(d, { scan: found, scanScope: scope })
   }
-  return { path: dir, clis: global.clis, servers: global.servers, detected, errors }
+  return pageMcp({
+    path: dir,
+    clis: global.clis,
+    servers: global.servers,
+    detected: pageDetectedMcp(detected),
+    errors,
+  })
 }
 
 /**
@@ -184,7 +197,15 @@ export function projectMcpApi(deps: {
       )
       .post(
         '/test',
-        guard(async (c) => c.json(await testMcp(parseMcpServer(await c.req.json())))),
+        guard(async (c) => {
+          const body = await c.req.json()
+          if (!body?.file) return c.json(await testMcpRequest(body))
+          // 测的是项目里识别到的那一条：和库里的同名条目可能不一样，令牌从它自己那个文件里取
+          const sv = parseMcpServer(body)
+          const dir = await dirOf(c)
+          const hit = (await scanProjectMcp(dir)).detected.find((d) => d.file === body.file && d.name === sv.name)
+          return c.json(await testMcp(withStoredSecrets(sv, hit ? [hit.server] : [])))
+        }),
       )
       // 装到指定的 CLI 里，没选的 CLI 里同名的移除（和 mcp-tools 的 PUT 一致）
       .put(

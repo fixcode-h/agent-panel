@@ -733,6 +733,8 @@ export const EN_SERVER: Record<string, string> = {
     'This is an old-style workflow task and can no longer run. To do it again, start the workflow from the parent conversation',
   '这次运行已经结束了，要再做一次请从父对话发起':
     'This run has already ended. To do it again, start it from the parent conversation',
+  '这次运行已经结束了，要再做一次请在流程图里选中节点，退回到它重跑':
+    'This run has ended; to do it again, select a node in the flow chart and rerun from it',
   '找不到这次运行用的工作流，可能已被删除': 'The workflow for this run was not found; it may have been deleted',
   '这些节点改了超过 {n} 轮：{nodes}。下次可以先在父对话里把需求聊清楚再起工作流':
     'These nodes were revised more than {n} times: {nodes}. Next time, clarify the requirements in the parent conversation before starting the workflow',

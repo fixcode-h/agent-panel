@@ -8,6 +8,7 @@ import {
 import { CLIS } from '../../shared/clis.ts'
 import { supportedEvents } from '../../shared/hooks/index.ts'
 import { t } from '../../shared/i18n.ts'
+import { SECRET_RES } from '../secrets/patterns.ts'
 import { checkSyntax, runHook } from './run.ts'
 import { scanText, type ScanLevel } from '../../shared/config-scan/index.ts'
 
@@ -20,17 +21,6 @@ export interface HookCheck {
   errors: string[]
   warnings: string[]
 }
-
-/** 疑似真实密钥：和仓库的 secret-check 同一类前缀（脚本里要用凭据就引用环境变量） */
-export const SECRET_RES = [
-  /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/,
-  /\bsk-(?:ant-|proj-|or-v1-)?[A-Za-z0-9_-]{20,}/,
-  /\bAIza[0-9A-Za-z_-]{30,}/,
-  /\bhf_[A-Za-z0-9]{20,}/,
-  /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]{24,}/i,
-]
 
 /** 试跑用的示例输入：和真实触发同一个形状 */
 export function sampleInput(event: HookEventName): HookInput {

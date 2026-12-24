@@ -2,6 +2,7 @@
 import type { Attachment } from '@shared/schema'
 import { tasksContract } from '@shared/api-contract/tasks'
 import { call } from './api/call'
+import { taskActionsContract } from '@shared/api-contract/task-actions'
 import { userActionContract } from '@shared/api-contract/user-action'
 import { convWaitContract } from '@shared/api-contract/conv-watch'
 
@@ -38,6 +39,9 @@ export const messagesApi = {
         ...(flowAsk ? { flowAsk } : {}),
       },
     }),
+  /** 工作流停下以后才回答「待你决定」：按这个选择再做一次，返回实际走的路（shared/flow/ask-again.ts） */
+  flowAskAgain: (id: string, mid: string, answers: string[]) =>
+    call(taskActionsContract.flowAskAgain, { params: { id, mid }, body: { answers } }),
   /** 等你操作：完成了（没有要交回的）/ 做不了（写原因）/ 跳过；交回内容走 sendMessage */
   settleUserAction: (id: string, actionId: string, how: 'done' | 'cannot' | 'skipped', reason = '') =>
     call(userActionContract.settle, { params: { id, aid: actionId }, body: { how, reason } }),

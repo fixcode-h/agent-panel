@@ -13,8 +13,8 @@ export const EN_PROJECT_SKILLS: Record<string, string> = {
   '已创建 {dir}，接着改里面的 SKILL.md': 'Created {dir}; edit its SKILL.md next',
   '已更新 {dir}/SKILL.md': 'Updated {dir}/SKILL.md',
   '删除 Skill「{name}」': 'Delete skill "{name}"',
-  '会删掉项目里的整个文件夹 {dir}（包括里面的脚本等文件），删了要去 Git 里找回来。':
-    'Deletes the whole folder {dir} in the project, including scripts and other files; recover it from Git if you need it back.',
+  '会删掉项目里的整个文件夹 {dir}（包括里面的脚本等文件），删了要去 Git 或 P4 里找回来。':
+    'Deletes the whole folder {dir} in the project, including scripts and other files; recover it from Git or P4 if you need it back.',
   '已删除 {dir}': 'Deleted {dir}',
   这个目录里已经有同名的了: 'That folder already has a skill with this name',
   '也是文件夹名，建好后不能改': 'Also the folder name; it cannot be changed later',

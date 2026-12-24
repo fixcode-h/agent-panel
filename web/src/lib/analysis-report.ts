@@ -1,7 +1,8 @@
 import type { Agent, Task, TaskMessage } from '@shared/schema'
 import { EVOLUTION_LANG } from '@shared/tasks/export'
 import { LESSON_REVIEW_LANG } from '@shared/lesson-review'
-import { DIAGNOSIS_LANG } from '@shared/diagnosis'
+import { DIAGNOSIS_LANG, type FixApplyResult } from '@shared/diagnosis'
+import { t } from '@shared/i18n'
 
 /**
  * AI 分析对话的「分析报告」：分析结果不再固定在输入框上方，而是画在对话右侧的功能面板里（ADR 0016）。
@@ -130,6 +131,15 @@ export function fixState(
   while (at >= 0 && !users[at].text.startsWith(head)) at--
   if (at < 0) return 'todo'
   return at === users.length - 1 && task.status === 'running' && task.working ? 'working' : 'done'
+}
+
+/**
+ * 一条修复应用完以后，卡片上要写的话：没改成的原因；改好了只是没记进 P4 的提醒。
+ * 顶上弹的提示一次只说得了一条，几处一起应用、有的成有的不成时，每条自己的得留在卡片上
+ */
+export const fixNote = (r: FixApplyResult | undefined): { done: boolean; text: string } | undefined => {
+  if (r && !r.ok) return { done: false, text: t('没能应用：{error}', { error: r.error ?? '' }) }
+  return r?.untracked ? { done: true, text: r.untracked } : undefined
 }
 
 /** 分析用时：ms 是已经结算的部分，since 有值表示还在跑，要加上从它到现在的时间 */

@@ -28,7 +28,7 @@ async function setup() {
       mcpServers: {
         Alive: { type: 'http', url: `http://127.0.0.1:${okPort}/mcp` },
         UnrealMCP: { type: 'http', url: `http://127.0.0.1:${hangPort}/mcp` },
-        Gone: { type: 'http', url: `http://127.0.0.1:${gonePort}/mcp` },
+        Gone: { type: 'http', url: `http://127.0.0.1:${gonePort}/mcp?api_key=${'probe-for-test-7a7a'}` },
         Local: { command: 'node', args: ['x.js'] },
         // 面板自己临时写进来的条目不算
         'agent-panel': { type: 'http', url: 'http://127.0.0.1:8787/api/mcp/ask/abc' },
@@ -82,6 +82,8 @@ test('不响应的 MCP 写一行警告，按启动时的环境变量说最多等
     assert.match(m.text, /UnrealMCP/)
     assert.match(m.text, /\b3\b/)
     assert.doesNotMatch(m.text, /Alive/)
+    // 详情存进对话、推给页面：地址里的令牌只留末四位
+    assert.match(m.alert.detail, /\?api_key=••••7a7a/)
   } finally {
     await close()
   }

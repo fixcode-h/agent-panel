@@ -7,8 +7,10 @@ import { z } from 'zod'
 import type { ContentSearch, DirLevel, FileContent, FileDiff, FileTree, NameSearch } from '../files.ts'
 import { endpoint, shaped } from './define.ts'
 
+/** 磁盘上做好了、只是没记进 P4 时给用户看的一句（提交前要自己补上） */
+const untracked = z.string().optional()
 /** 写文件、新建文件的结果：写完之后的大小 */
-const Written = z.looseObject({ path: z.string(), size: z.number() })
+const Written = z.looseObject({ path: z.string(), size: z.number(), untracked })
 const Path = z.looseObject({ path: z.string() })
 
 export const projectFilesContract = {
@@ -82,14 +84,14 @@ export const projectFilesContract = {
     method: 'POST',
     path: '/project-files/:projectId/rename',
     body: z.object({ path: z.string(), name: z.string() }),
-    res: Path,
+    res: Path.extend({ untracked }),
   }),
   /** 文件直接删，目录必须为空 */
   remove: endpoint({
     method: 'POST',
     path: '/project-files/:projectId/delete',
     body: z.object({ path: z.string() }),
-    res: z.looseObject({ ok: z.literal(true) }),
+    res: z.looseObject({ ok: z.literal(true), untracked }),
   }),
   /** 和 git 比一个文件；查询参数 path */
   diff: endpoint({

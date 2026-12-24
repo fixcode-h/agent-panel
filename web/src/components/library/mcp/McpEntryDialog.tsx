@@ -3,6 +3,7 @@ import { CircleAlert, CircleCheck, Loader2, Wand2, Zap } from 'lucide-react'
 import type { McpEntry, McpOverview, McpServer, McpTestResult } from '@shared/library'
 import type { McpDraft } from '@shared/mcp-json'
 import { t } from '@shared/i18n'
+import { hasMask } from '@shared/setting-fields/secrets'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -148,6 +149,7 @@ export function McpEntryDialog({
             value={form.args}
             placeholder="-y @modelcontextprotocol/server-filesystem ~/projects"
             hint={t('用空格分开，含空格的参数加引号')}
+            secret
             onChange={(args) => set({ args })}
           />
           <Field
@@ -156,6 +158,7 @@ export function McpEntryDialog({
             value={form.env}
             placeholder="API_KEY=..."
             hint={t('一行一个，写成 名字=值')}
+            secret
             onChange={(env) => set({ env })}
           />
         </>
@@ -165,6 +168,7 @@ export function McpEntryDialog({
             label={t('地址')}
             value={form.url}
             placeholder="https://example.com/mcp"
+            secret
             onChange={(url) => set({ url })}
           />
           <Field
@@ -173,6 +177,7 @@ export function McpEntryDialog({
             value={form.headers}
             placeholder="Authorization: Bearer ..."
             hint={t('一行一个，写成 名字: 值')}
+            secret
             onChange={(headers) => set({ headers })}
           />
         </>
@@ -202,13 +207,14 @@ export function McpEntryDialog({
   )
 }
 
-/** 一格：名字、等宽字体的输入框（lines 是多行）、下面一句怎么填 */
+/** 一格：名字、等宽字体的输入框（lines 是多行）、下面一句怎么填；secret 是可能写着令牌的，有遮过的时候多说一句 */
 function Field({
   label,
   value,
   placeholder,
   hint,
   lines,
+  secret,
   onChange,
 }: {
   label: string
@@ -216,6 +222,7 @@ function Field({
   placeholder: string
   hint?: string
   lines?: boolean
+  secret?: boolean
   onChange: (v: string) => void
 }) {
   return (
@@ -239,6 +246,11 @@ function Field({
         />
       )}
       {hint && <span className="text-footnote text-subtle">{hint}</span>}
+      {secret && hasMask(value) && (
+        <span className="text-footnote text-subtle">
+          {t('存好的令牌只显示末四位（••••1234）：不动它就还是原来的值，要换就把圆点和末四位整段换成新的。')}
+        </span>
+      )}
     </label>
   )
 }

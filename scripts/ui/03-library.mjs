@@ -1254,6 +1254,9 @@ await runRealShard(
     }
     // github 那一行指着本机的假 MCP 服务，测试连接真的连得上
     await p.locator('li', { hasText: 'github' }).getByLabel('编辑').first().click()
+    // 令牌只露末四位
+    if ((await p.getByLabel('请求头').inputValue()) !== 'Authorization: Bearer ••••oken')
+      errors.push('MCP编辑：请求头里的令牌没有遮成末四位')
     await p.getByRole('button', { name: '测试连接' }).click()
     await check(p, 'MCP编辑', ['连接成功', 'read_file'])
     await p.keyboard.press('Escape')

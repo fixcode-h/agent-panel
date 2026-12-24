@@ -12,6 +12,7 @@ import {
   analysisTiming,
   findReport,
   fixHead,
+  fixNote,
   fixState,
   isAnalysisTask,
   stripInitJson,
@@ -110,6 +111,20 @@ test('一键应用修复：改前原文恰好出现一次才替换，其余写�
   assert.equal(fixApplicable(fix('x', 'y')), true)
   // CRLF 的文件：AI 抄的是 LF，按 CRLF 找到并用 CRLF 写回，不留混合换行
   assert.deepEqual(replaceFix('a\r\nb\r\nc\r\n', fix('a\nb', 'a\nB\nb')), { ok: true, text: 'a\r\nB\r\nb\r\nc\r\n' })
+})
+
+test('几处修复一起应用、有的成有的不成：没记进 P4 的提醒留在它自己那条上', () => {
+  setLang('zh')
+  const untracked = '文件已经写好，但没记进 P4'
+  assert.deepEqual(
+    [
+      { index: 0, file: 'a.ts', ok: true, untracked },
+      { index: 1, file: 'b.ts', ok: false, error: '文件不存在' },
+      { index: 2, file: 'c.ts', ok: true },
+      undefined,
+    ].map(fixNote),
+    [{ done: true, text: untracked }, { done: false, text: '没能应用：文件不存在' }, undefined, undefined],
+  )
 })
 
 test('初始化的 JSON 只在初始化对话里算报告', () => {

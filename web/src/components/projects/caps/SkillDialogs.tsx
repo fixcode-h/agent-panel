@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { toast } from '@/lib/toast'
+import { toast, toastSaved } from '@/lib/toast'
 import { CircleAlert, Loader2, Wand2, Wrench } from 'lucide-react'
 import type { ProjectSkill, ProjectSkillsView } from '@shared/projects/skills'
 import { DEFAULT_SKILL_REPO, projectSkillName, skillIssues } from '@shared/projects/skills'
@@ -39,7 +39,7 @@ export function CreateSkillDialog({
   projectId: string
   view: ProjectSkillsView
   onClose: () => void
-  onDone: (dir: string) => void
+  onDone: (made: { dir: string; untracked?: string }) => void
 }) {
   const repos = view.repos
   const [repo, setRepo] = useState(repos.find((r) => r.dir === DEFAULT_SKILL_REPO)?.dir ?? repos[0]?.dir ?? '')
@@ -51,8 +51,7 @@ export function CreateSkillDialog({
   const create = async () => {
     setBusy(true)
     try {
-      const r = await api.createProjectSkill({ projectId, repo, name, description })
-      onDone(r.dir)
+      onDone(await api.createProjectSkill({ projectId, repo, name, description }))
     } catch (e) {
       toast.error((e as Error).message)
       setBusy(false)
@@ -140,8 +139,8 @@ export function EditSkillDialog({
   const save = async () => {
     setBusy(true)
     try {
-      await api.saveProjectSkill({ projectId, repo: skill.source, name: skill.name, content })
-      toast.success(t('已保存 {file}', { file: skill.dir }))
+      const r = await api.saveProjectSkill({ projectId, repo: skill.source, name: skill.name, content })
+      toastSaved(t('已保存 {file}', { file: skill.dir }), r.untracked)
       onSaved()
     } catch (e) {
       toast.error((e as Error).message)

@@ -12,7 +12,7 @@ import type { ToolSaved } from '../../shared/api-contract/custom-tools.ts'
 import { draftProblems } from '../../shared/custom-tools/expand.ts'
 import { DATA_DIR, writeTextAtomic } from '../store.ts'
 import { t } from '../../shared/i18n.ts'
-import { projectData, untrackedText } from '../project-data/index.ts'
+import { projectData, undroppedText, untrackedText } from '../project-data/index.ts'
 import { removeTracked } from '../vcs/tracked-files.ts'
 
 export const GLOBAL_TOOLS_DIR = path.join(DATA_DIR, 'tools')
@@ -172,8 +172,7 @@ export async function removeTool(projectId: string | undefined, scope: ToolScope
   const file = path.join(await dirOf(scope, projectId), `${id}.json`)
   if (!existsSync(file)) return { ok: false, info: `没有这个工具：${id}` }
   if (scope === 'project') {
-    const why = await removeTracked(file)
-    return { ok: true, info: why ? t('已删除，但没记进 P4，提交前自己在 P4V 里补上：{why}', { why }) : '' }
+    return { ok: true, info: undroppedText(await removeTracked(file)) }
   }
   await rm(file, { force: true })
   return { ok: true, info: '' }

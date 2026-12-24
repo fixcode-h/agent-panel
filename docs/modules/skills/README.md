@@ -5,7 +5,7 @@
 - 源码：`skills/`
 - 入口：`skills/README.md`
 - 关键词：Skill、技能、SKILL.md、内置技能、技能推送、技能目录、SkillWhen、Agent 工具
-- 更新：2026-12-18
+- 更新：2026-12-23
 
 ## 职责
 
@@ -32,6 +32,9 @@
 「自带 Skill」分页能看到每个自带技能带哪些文件：列表点开后右侧详情显示名称、分类、说明、关联度、装到了哪些 Agent、文件树（后端 `server/bundled-skills.ts` 的 `treeOf` 按内置文件算出 `BundledSkill.tree`，和用户技能同一个 `LibraryTree` 形状），点文件能读内容（只读接口 `/library/bundled/entry`，内容来自仓库 `skills/` 那份、不读用户目录）。**自带技能的内容随面板版本提供，界面上不能编辑**：改了既会被下次更新覆盖，也不影响真正生效的数据目录 `bundled-skills/` 那份；要改就复制一份到自己的技能目录。左栏行尾的颜色点是装到了哪些 Agent，「仅面板」标出离开面板用不了的；左栏底部是「整理 Agent 目录」。
 
 注意两者的区别：这里说的是**浏览和编辑**，安装规则没变（见上：安装时按 `<技能名>/SKILL.md` 平铺，分类文件夹只用于整理）。
+
+项目自己的技能（`.agents/skills`、`.claude/skills`……，「技能与 MCP」页「项目自己的」，`server/projects/skills.ts`）跟着仓库走：P4 项目里编辑时先签出、新建的 `p4 add`、删除记成 `p4 delete`（`writeTracked` / `removeTracked`）；没记上时接口带 `untracked`，页面用 `toastSaved` 提醒。技能目录是软链接的（`.claude/skills` 链到 `.agents/skills`）记在真实位置；某个技能自己是链接的，删除只删链接。
+从 CLI 目录「复制到面板」的副本去掉只读（原件在 P4 里没签出时是只读的），面板这份要能接着改。
 
 ## 全局 / 按项目（2026-11-15，工作包 W4）
 

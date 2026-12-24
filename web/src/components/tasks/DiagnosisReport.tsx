@@ -20,9 +20,9 @@ import {
 } from '@shared/diagnosis'
 import { api } from '@/lib/api'
 import { aiWindowState, analysisRoute, hideAiWindow } from '@/lib/ai-window'
-import { fixHead, fixState } from '@/lib/analysis-report'
+import { fixHead, fixNote, fixState } from '@/lib/analysis-report'
 import { useData, useNav, type Route } from '@/lib/data'
-import { toast } from '@/lib/toast'
+import { toast, toastSaved } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { UnifiedDiff } from '@/components/ui/UnifiedDiff'
@@ -232,7 +232,8 @@ export function DiagnosisReport({
       const tried = r.results.filter((x) => fixApplicable(d.fixes[idx[x.index]]))
       const ok = tried.filter((x) => x.ok).length
       const bad = tried.length - ok
-      if (!bad) toast.success(t('已应用 {n} 处修改', { n: ok }))
+      const untracked = r.results.find((x) => x.untracked)?.untracked
+      if (!bad) toastSaved(t('已应用 {n} 处修改', { n: ok }), untracked)
       else if (ok) toast.warning(t('应用了 {ok} 处，{bad} 处没能应用，原因写在各条修复上', { ok, bad }))
       else toast.error(t('一处都没能应用，原因写在各条修复上'))
     } catch (e) {
@@ -504,6 +505,7 @@ function FixCard({ f, result }: { f: DiagnosisFix; result?: FixApplyResult }) {
   ]
   const adds = rows.filter(([k]) => k === 'add').length
   const dels = rows.length - adds
+  const note = fixNote(result)
   return (
     <section className={cn('flex flex-col overflow-hidden', CARD)}>
       {/* 设计稿：文件路径 + 改动行数（+n / −n），下面一道细线隔开改法和差异 */}
@@ -525,13 +527,16 @@ function FixCard({ f, result }: { f: DiagnosisFix; result?: FixApplyResult }) {
           </>
         )}
       </header>
-      {result && !result.ok && (
+      {note && (
         <p
-          data-fix-error=""
-          className="flex items-start gap-1.5 border-b bg-danger/5 px-3 py-2 text-footnote leading-relaxed text-danger"
+          data-fix-note=""
+          className={cn(
+            'flex items-start gap-1.5 border-b px-3 py-2 text-footnote leading-relaxed',
+            note.done ? 'bg-warning/8 text-warning' : 'bg-danger/5 text-danger',
+          )}
         >
           <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{t('没能应用：{error}', { error: result.error ?? '' })}</span>
+          <span className="[overflow-wrap:anywhere]">{note.text}</span>
         </p>
       )}
       <p className="px-3 py-2.5 text-body leading-relaxed">{f.change}</p>

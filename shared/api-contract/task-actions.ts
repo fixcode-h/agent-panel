@@ -89,6 +89,16 @@ export const taskActionsContract = {
       nudge: shaped<ChildAskNudge | undefined>(z.looseObject({ ok: z.boolean() }).optional()),
     }),
   }),
+  /**
+   * 工作流运行停下以后才回答「待你决定」：按这个选择再做一次（shared/flow/ask-again.ts）。
+   * to 是实际走的路：rerun 退回到提问的节点重跑，owner 发给了发起它的对话；做不到时报错写清原因，不标成已回答
+   */
+  flowAskAgain: endpoint({
+    method: 'POST',
+    path: '/tasks/:id/flow-ask/:mid/again',
+    body: z.object({ answers: z.array(z.string().trim().min(1).max(20000)).min(1).max(20) }),
+    res: z.object({ task: TaskRes, to: z.enum(['rerun', 'owner']) }),
+  }),
   /** 子对话请用户决定的提问，用户点了关闭：都不回答，子对话终止 */
   closeParentAsks: endpoint({ method: 'POST', path: '/tasks/:id/parent-asks/close', res: TaskRes }),
   /** 节点确认交给父对话决定 */

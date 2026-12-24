@@ -23,7 +23,8 @@ export function nodeMessagePlan(
 ): { kind: NodeMsgKind; step: TaskStep } | { error: string } {
   const f = task.flowRun
   if (!f) return { error: t('只有工作流运行能直接发给某个节点') }
-  if (RUN_ENDED.includes(f.phase)) return { error: t('这次运行已经结束，不再接收消息') }
+  // 已经收下、放弃、终止的不再收消息，要再做一次从父对话发起；直接运行的没有父对话，跑完了也能退回重跑
+  if (RUN_ENDED.includes(f.phase) && f.owner) return { error: t('这次运行已经结束，不再接收消息') }
   const step = topSteps({ steps: task.steps }, RUN_NO).find((s) => s.id === nodeId || s.nodeId === nodeId)
   if (!step) return { error: t('这次运行里没有这个节点') }
   if (step.awaitConfirm) return { kind: 'revise', step }

@@ -33,7 +33,7 @@ import { BG_LOG_DIR, DATA_DIR, HANDOFF_DIR } from '../store.ts'
 import { CLIS } from '../../shared/clis.ts'
 import { SKILL_TARGET } from '../../shared/deploy.ts'
 import { expandHome } from '../cli/extras.ts'
-import { SECRET_RES } from './validate.ts'
+import { SECRET_RES } from '../secrets/patterns.ts'
 import { scratchPath } from '../exec/file-events.ts'
 import { pushAnswer } from '../../shared/grants/store.ts'
 

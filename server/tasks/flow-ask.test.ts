@@ -1,0 +1,201 @@
+/**
+ * 工作流运行停下以后才回答「待你决定」（server/tasks/flow-ask.ts）：直接回答的不收、不标已回答，
+ * 「再做一次」退回到提问的节点或发给发起它的对话，做不到时写清原因、问题还留着能答。
+ * 走真的接口和存储，不起 CLI；跑完整流程的在界面检查 scripts/ui/02r-flow-ask.mjs。
+ * 运行：npx tsx --test server/tasks/flow-ask.test.ts
+ */
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import type { FlowRunPhase } from '../../shared/tasks/flow-schema.ts'
+
+const dir = mkdtempSync(path.join(tmpdir(), 'flow-ask-'))
+process.env.AGENT_PANEL_DATA = path.join(dir, 'data')
+
+const { createTaskStore } = await import('./store.ts')
+const { tasksApi } = await import('./index.ts')
+const { flowAskAgain } = await import('./flow-ask.ts')
+const { newTask } = await import('../../shared/task.ts')
+const { FlowRun } = await import('../../shared/tasks/flow-schema.ts')
+const { planTask } = await import('../../shared/flow/index.ts')
+const { AgentInput, TaskMessage, Workflow } = await import('../../shared/schema.ts')
+const { namedWorkflow } = await import('../../shared/flow/run.ts')
+const { setLang } = await import('../../shared/i18n.ts')
+setLang('zh')
+
+const at = '2026-01-01T00:00:00.000Z'
+const wf = Workflow.parse({
+  id: 'wf',
+  name: '规范开发',
+  createdAt: at,
+  updatedAt: at,
+  mainAgentId: 'm',
+  flows: [
+    {
+      id: 'main',
+      name: '主流程',
+      nodes: [
+        { id: 'plan', title: '方案', agentId: 'm', instructions: '写方案。' },
+        { id: 'impl', title: '实现', agentId: 'm', instructions: '实现。' },
+      ],
+      edges: [
+        { id: 'e1', from: 'start', to: 'plan' },
+        { id: 'e2', from: 'plan', to: 'impl' },
+        { id: 'e3', from: 'impl', to: 'end' },
+      ],
+    },
+  ],
+})
+// 本机没有的 CLI：发起它的对话真开了一轮也起不来，不会碰到开发机上装的
+const agent = { ...AgentInput.parse({ name: '开发', cli: 'no-such-cli' }), id: 'm', createdAt: at, updatedAt: at }
+
+const seed = createTaskStore()
+const conv = (id: string, more: object = {}) =>
+  seed.create({
+    ...newTask({ projectId: 'p1', mode: 'agent', prompt: id } as never, undefined, '', id),
+    id,
+    status: 'done',
+    title: `对话-${id}`,
+    ...more,
+  })
+const ask = { questions: [{ question: '用哪种登录方式？', options: [{ label: '密码' }, { label: '短信' }] }] }
+const asked = TaskMessage.parse({ id: 'q1', role: 'system', step: 'plan', text: '待你决定', at, flowAsk: ask })
+const remember = { questions: [{ question: '要不要记住我？', options: [{ label: '要' }, { label: '不要' }] }] }
+/** 一次停下的运行：两个节点都做完了，第一个留了一个问题 */
+const run = (id: string, phase: FlowRunPhase, owner: string) => {
+  const input = { projectId: 'p1', mode: 'workflow', prompt: '做一个登录页' } as never
+  return seed.create({
+    ...newTask(input, wf, at, id, [wf]),
+    id,
+    status: phase === 'failed' ? 'failed' : 'done',
+    title: `运行-${id}`,
+    steps: planTask(wf, 1).steps.map((s) => ({ ...s, status: 'done' as const })),
+    flowRun: FlowRun.parse({ owner, workflowName: wf.name, kind: 'readonly', input: '做一个登录页', phase }),
+    messages:
+      id === 'pair' ? [asked, TaskMessage.parse({ ...asked, id: 'q2', step: 'impl', flowAsk: remember })] : [asked],
+  })
+}
+await conv('boss')
+await conv('other')
+await conv('gone', { deletedAt: at })
+await run('merged', 'done', 'boss')
+await run('waiting', 'ready', 'boss')
+await run('direct', 'done', '')
+await run('orphan', 'done', 'gone')
+await run('twice', 'done', 'boss')
+await run('pair', 'done', 'other')
+await run('late', 'done', 'boss')
+await seed.flushAll()
+
+let templates = [wf]
+/** 运行接着跑之前要读角色：停在这里，看得到刚退回时的样子 */
+let hold = false
+const app = tasksApi({
+  agents: { list: () => (hold ? new Promise(() => {}) : Promise.resolve([agent])), get: async () => agent },
+  workflows: { list: async () => templates, get: async () => null },
+  projectCategories: { list: async () => [], get: async () => null },
+  projects: { list: async () => [], get: async (id: string) => ({ id, name: '项目', path: dir }) },
+} as never)
+const post = async (url: string, body: object) => {
+  const r = await app.routes.request(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return { status: r.status, body: (await r.json()) as { error?: string; to?: string } }
+}
+const read = async (id: string) => (await app.get(id))!
+const askOf = async (id: string) => (await read(id)).messages.find((m) => m.id === 'q1')!.flowAsk!
+const again = (id: string) => post(`/${id}/flow-ask/q1/again`, { answers: ['短信'] })
+
+test('运行已经结束时直接回答：不收，写清回答改不了结果、能怎么做；问题还是待回答', async () => {
+  const r = await post('/merged/messages', { text: '回答：短信', flowAsk: 'q1' })
+  assert.equal(r.status, 409)
+  assert.match(r.body.error!, /已经结束，回答不会再改它的结果.*「再做一次」.*对话-boss/)
+  assert.equal((await askOf('merged')).answer, undefined)
+  assert.equal((await read('merged')).messages.length, 1, '运行里不多出一句「已经结束了」')
+})
+
+test('待合回的、直接运行跑完的：退回到提问的节点，带着选择重跑，之后的节点也改回待执行', async () => {
+  hold = true
+  for (const id of ['waiting', 'direct']) {
+    const r = await again(id)
+    assert.equal(r.body.to, 'rerun', r.body.error)
+    const tk = await read(id)
+    assert.equal(tk.flowRun!.phase, 'running')
+    assert.deepEqual(
+      tk.steps.map((s) => s.status),
+      ['pending', 'pending'],
+    )
+    const back = tk.flowRun!.decisions.at(-1)!
+    assert.deepEqual([back.node, back.kind], ['方案', 'back'])
+    assert.match(back.text, /用哪种登录方式？\n→ 短信/)
+    const f = await askOf(id)
+    assert.deepEqual([f.redo, f.answer], ['rerun', '用哪种登录方式？\n→ 短信'])
+  }
+  hold = false
+})
+
+test('做不到的写清原因，问题还留着：发起它的对话已删除、运行记录已删除', async () => {
+  const r = await again('orphan')
+  assert.equal(r.status, 409)
+  assert.match(r.body.error!, /发起它的对话已经删除.*新建一个对话/)
+  assert.equal((await askOf('orphan')).answer, undefined)
+  const lost = await again('no-such-run')
+  assert.equal(lost.status, 404)
+  assert.match(lost.body.error!, /记录已经删除.*新建一个对话/)
+})
+
+test('已经收下的：以用户的名义发给发起它的对话，点名原来的工作流；工作流删了就让它直接做', async () => {
+  const r = await again('merged')
+  assert.equal(r.body.to, 'owner', r.body.error)
+  const said = async () => (await read('boss')).messages.filter((m) => m.role === 'user').at(-1)!
+  assert.match((await said()).text, /^用工作流「规范开发」（id wf）做：\n做一个登录页[\s\S]*→ 短信/)
+  assert.equal((await askOf('merged')).redo, 'owner')
+  assert.equal((await read('merged')).flowRun!.phase, 'done', '原来那次的结果不动')
+
+  const dup = await again('merged')
+  assert.equal(dup.status, 409)
+  assert.match(dup.body.error!, /已经回答过了/)
+
+  templates = []
+  assert.equal((await again('twice')).body.to, 'owner')
+  assert.match((await said()).text, /已经删除，不用再起工作流/)
+})
+
+test('同一次运行留了两个问题：第二个补给发起它的对话，不再点名工作流让它另起一次；两个页面同时点只交一次', async () => {
+  templates = [wf]
+  const both = await Promise.all([again('pair'), again('pair')])
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409])
+  const second = await post('/pair/flow-ask/q2/again', { answers: ['要'] })
+  assert.equal(second.body.to, 'owner', second.body.error)
+  const said = (await read('other')).messages.filter((m) => m.role === 'user').map((m) => m.text)
+  const letters = said.filter((x) => x.includes('运行-pair'))
+  assert.equal(letters.length, 2)
+  assert.deepEqual(
+    letters.map((x) => !!namedWorkflow(x)),
+    [true, false],
+  )
+  // 第二封带着前一个选择：前面那次还没起时，合在一起只起一次
+  for (const x of [/→ 要/, /→ 短信/, /list_workflows/, /message_workflow/]) assert.match(letters[1], x)
+})
+
+test('发起它的对话那一轮刚失败、还在收尾：等它收完再发，不跟着那一轮一起丢；没发成写清是哪个对话、为什么，问题还能再答', async () => {
+  const log: string[] = []
+  const live = new Map([['boss', { task: { ...(await read('boss')), status: 'failed' }, done: Promise.resolve() }]])
+  live.get('boss')!.done = new Promise<void>((r) => setTimeout(r, 20)).then(() => {
+    live.delete('boss')
+    log.push('收完')
+  })
+  const deps = { workflows: { list: async () => [wf] } }
+  const wakeConv = async () => {
+    log.push('发信')
+    throw new Error('目录读不出来')
+  }
+  const r = await flowAskAgain({ store: seed, live, deps, wakeConv } as never, 'late', 'q1', ['短信'])
+  assert.deepEqual(log, ['收完', '发信'])
+  assert.deepEqual(r, { error: '没能发给发起它的对话「对话-boss」：目录读不出来', status: 409 })
+  assert.equal((await askOf('late')).answer, undefined)
+})

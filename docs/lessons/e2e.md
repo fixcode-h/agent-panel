@@ -1,5 +1,5 @@
 ---
-paths: scripts/e2e/**, scripts/e2e.mjs, scripts/fake-cli/**, server/exec/worktree-test-kit.ts
+paths: scripts/e2e/**, scripts/e2e.mjs, scripts/fake-cli/**, server/exec/worktree-test-kit.ts, server/exec/process.ts, server/exec/proc-stats.ts, server/vcs/run.ts
 ---
 
 # 端到端测试和假 CLI
@@ -49,11 +49,12 @@ paths: scripts/e2e/**, scripts/e2e.mjs, scripts/fake-cli/**, server/exec/worktre
 - 规则：要跨轮次记一笔时用 `fake-cli.mjs` 的 `markFile(名字)`，它跟着测试目录一起清。本机一直过、云端每次都不过时，先换一个空的 `TMPDIR` 跑一遍（`TMPDIR=<空目录> npm run test:e2e -- 04 --no-retry`）。写文件的场景要断言「真的改了文件」：前面的用例合回过同名同内容的文件时，再写一遍等于没改。
 - 起因：2026-12-23 `04-subagents`「共用目录也过评审门禁」云端连着两次不过、本机一直过。标记按项目目录名区分，而测试项目都叫 `project`，本机临时目录里留着上一次的「故意漏写评审」标记，走了另一条也会被拦的路；真正要测的那条其实没拦住（见 [child-wrapup.md](child-wrapup.md) 的「收口前」一条）。
 
-## 契约和钩子定义链上的 shared 文件不 import 带 JSON 的模块
+## 契约、钩子定义、起进程这几条链上的文件不 import 带 JSON 的模块
 
-- 规则：e2e 17 用纯 node 加载 `shared/api-contract/` 的探查，链上的文件（`shared/hooks/defs.ts` 这类）只要有一个 import 了会连带 `import x from './*.json'` 的模块（`shared/models/catalog.ts`、`shared/clis.ts`），整个分片就报 `ERR_IMPORT_ATTRIBUTE_MISSING`。要用里面的常量（档位名之类）就在自己文件里写一份或只 `import type`；改了契约链上的 import 后本地跑一次 `node scripts/e2e.mjs 17-contracts`。
-- 起因：6cca237 让 `hooks/defs.ts` → `models/support.ts` → `models/catalog.ts`（带 catalog.json），dev 的 contracts 分片挂了，包 B 的线程发现的。
-- 防线：`scripts/e2e/17-contracts.mjs`。
+- 规则：e2e 17 用纯 node 加载 `shared/api-contract/` 的探查，链上的文件（`shared/hooks/defs.ts` 这类）只要有一个 import 了会连带 `import x from './*.json'` 的模块（`shared/models/catalog.ts`、`shared/clis.ts`），整个分片就报 `ERR_IMPORT_ATTRIBUTE_MISSING`。要用里面的常量（档位名之类）就在自己文件里写一份、挪进不带依赖的小文件（`server/secrets/patterns.ts` 这种）或只 `import type`；改了契约链上的 import 后本地跑一次 `node scripts/e2e.mjs 17-contracts`。
+- 规则：P4 的分片（`21-p4`、`22-p4-turns`、`23-p4-review`）同样用纯 node 加载 `server/vcs/fixtures/real-p4.ts`，一路连到 `server/vcs/run.ts` → `server/exec/process.ts` → `proc-stats.ts`。改了这几个文件的 import 后跑一次 `node scripts/e2e.mjs 21-p4`：没装 p4d 只会跳过，但加载不了照样报错。
+- 起因：6cca237 让 `hooks/defs.ts` → `models/support.ts` → `models/catalog.ts`（带 catalog.json），dev 的 contracts 分片挂了，包 B 的线程发现的；66a4d6740 让 `proc-stats.ts` 遮命令行里的令牌，经 `hooks/validate.ts` 连到 `shared/clis.ts`，三个 P4 分片都加载不了，合并前评审跑真 P4 时发现的。
+- 防线：`scripts/e2e/17-contracts.mjs`、`scripts/e2e/21-p4.mjs`。
 
 ## 断言某一轮的调用按内容找，不取最后一条；后台装的东西等到出现
 

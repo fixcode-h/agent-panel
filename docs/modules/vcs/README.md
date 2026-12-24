@@ -39,8 +39,8 @@
 ## 接新的调用方
 
 - 判断版本管理用 `detectVcs`，不要自己往上找配置文件。
-- 要改 P4 里的文件：`p4WritePlan` → 有 `stale` 先问用户（Agent 发起的改动）→ `p4Open(run, 'edit', plan.edit)` → 写 → `p4Open(run, 'add', plan.add)`。写项目数据直接用 `writeTracked`（[project-data](../project-data/README.md)），不自己拼这几步。
-- 改名、删除用 `moveTracked` / `removeTracked`，不要先 `rename` 再想办法补：旧名字会留在库里。
+- 要改 P4 里的文件：`p4WritePlan` → 有 `stale` 先问用户（Agent 发起的改动）→ `p4Open(run, 'edit', plan.edit)` → 写 → `p4Open(run, 'add', plan.add)`。写项目目录里的文件直接用 `writeTracked` / `trackWrite`（[project-data](../project-data/README.md)），不自己拼这几步。
+- 改名、删除用 `moveTracked` / `removeTracked`，不要先 `rename` 再想办法补：旧名字会留在库里。上级目录是软链接的按真实位置记进 P4；要改名、删除的自己就是软链接时只动链接，不碰它指的文件。
 - `p4Open`、`writeTracked`、`moveTracked`、`removeTracked` 返回的原因要带给用户或 Agent：文件已经写好了，不说的话提交时才发现漏了。
 - 顺带跑、用户没在等结果的 p4 给 `p4Runner(cwd, { auto: 工作区根 })`；用户自己点的（刷新、提交、历史）不给，照常等满，跑通了会顺便解除熔断。
 - 插件里 import `@panel/server/vcs/...`（开放模块）；不照面板布局放文件的插件（UE）在 `panel-modules.d.ts` 里声明类型，并且在函数里动态 import，免得纯逻辑单测要拉起面板。
