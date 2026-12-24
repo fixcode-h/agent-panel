@@ -63,6 +63,21 @@ export function useWorktrees(taskId: string, key: string, enabled = true) {
   useEffect(() => {
     if (enabled) void reload(taskId, key)
   }, [taskId, key, enabled])
+  // 你在终端里自己合并、提交了分支，面板看不到，没有推送可等：切回这个页面时重新读一次（子对话列表也是这样，见 task-view-children.ts）
+  const open = enabled && !!items?.some((x) => x.state === 'active')
+  useEffect(() => {
+    if (!open) return
+    const onShow = () => {
+      // 切回来时两个事件挨着到、几处一起问：同一秒里的算同一件事，共用一次
+      if (document.visibilityState === 'visible') void reload(taskId, `shown:${Math.floor(Date.now() / 1000)}`)
+    }
+    document.addEventListener('visibilitychange', onShow)
+    window.addEventListener('focus', onShow)
+    return () => {
+      document.removeEventListener('visibilitychange', onShow)
+      window.removeEventListener('focus', onShow)
+    }
+  }, [taskId, open])
   return items
 }
 
