@@ -3,6 +3,12 @@ import type { WorktreeItem } from './api'
 /** 还有东西没合回原分支：分支上有原分支没有的提交，或者目录里有没提交的改动。两边都为 0 时没有可合的东西 */
 export const pending = (x: WorktreeItem) => x.ahead > 0 || x.dirty > 0
 
+/** 改动都撤掉了、分支也删了：没有丢东西，也没合过。还没重做之前记录上仍是 active，不能只看 state */
+export const undoneGone = (x: WorktreeItem) => !!x.emptied && !x.exists
+
+/** 分支还在，合并、删除才有得做 */
+export const alive = (x: WorktreeItem) => x.state === 'active' && !undoneGone(x)
+
 /** 需要合并（界面才给合并按钮）：分支还在、状态还是 active、并且真有东西没合回去 */
 export const needsMerge = (x: WorktreeItem) => x.state === 'active' && !x.merged && pending(x)
 
@@ -22,14 +28,14 @@ export function orderWorktrees(items: WorktreeItem[]) {
 }
 
 /**
- * 「独立分支」按删除与否分成两组：`live` 是分支还在的（state 为 active），
- * `removed` 是已经删掉的（合并掉了或直接删了）。已删除的项后端仍会返回（task 上的记录留着），
+ * 「独立分支」按删除与否分成两组：`live` 是分支还在的，
+ * `removed` 是已经删掉的（合并掉了、直接删了，或者改动撤光收掉了）。已删除的项后端仍会返回（task 上的记录留着），
  * 所以两组都要显示，不能把它们过滤掉。
  */
 export function groupWorktrees(items: WorktreeItem[]) {
   return {
-    live: orderWorktrees(items.filter((x) => x.state === 'active')),
-    removed: orderWorktrees(items.filter((x) => x.state !== 'active')),
+    live: orderWorktrees(items.filter(alive)),
+    removed: orderWorktrees(items.filter((x) => !alive(x))),
   }
 }
 

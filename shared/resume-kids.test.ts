@@ -6,7 +6,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Task } from './schema.ts'
 import { activePlan, applyPlan, bindWait, settleWait } from './plan/index.ts'
-import { kidAccepted, kidsSkipNote, rearmKidWait, sortStoppedKids, type ResumeKid } from './resume-kids.ts'
+import {
+  kidAccepted,
+  kidsSkipNote,
+  rearmDropped,
+  rearmKidWait,
+  sortStoppedKids,
+  type ResumeKid,
+} from './resume-kids.ts'
 
 const kid = (id: string, x: Partial<ResumeKid> = {}): ResumeKid => ({ id, title: id, stopReason: 'parent', ...x })
 
@@ -102,6 +109,8 @@ test('子对话重新跑起来：父计划里等它、已收成失败的等待�
   assert.deepEqual([step.status, step.children[0].status, step.children[0].note], ['waiting', 'waiting', ''])
   settleWait(gone, 'child', 'A', true)
   assert.deepEqual([step.status, step.children[0].status], ['done', 'done'])
+  // 发消息让它接着做的走 rearmDropped：没有因为收掉而跳过的一步就什么都不动
+  assert.equal(rearmDropped(gone, 'A'), false)
 })
 
 test('继续父对话：整棵树到了用量上限停下的子对话也连带拉起（ADR 0042）', () => {

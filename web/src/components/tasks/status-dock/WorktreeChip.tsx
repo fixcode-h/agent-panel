@@ -2,7 +2,7 @@ import { ArrowRight, GitBranch, GitMerge, Loader2, Trash2 } from 'lucide-react'
 import { t } from '@shared/i18n'
 import type { Task } from '@shared/schema'
 import { cn } from '@/lib/utils'
-import { needsMerge } from '@/lib/worktrees'
+import { alive, needsMerge } from '@/lib/worktrees'
 import { Button } from '@/components/ui/button'
 import {
   WorktreeMark,
@@ -35,7 +35,7 @@ export function WorktreeChip({ task }: { task: Task }) {
     )
   if (!wt) return null
   const item = items?.find((x) => x.taskId === task.id)
-  const active = wt.state === 'active'
+  const active = item ? alive(item) : wt.state === 'active'
   const busy = actions.busy === task.id
   const summary = item
     ? worktreeSummary(item)

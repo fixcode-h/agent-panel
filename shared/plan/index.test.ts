@@ -321,6 +321,20 @@ test('子步骤在等子对话：结果回来子步骤完成，主步骤跟着�
   assert.match(no.info, /「做登录页」。同样的内容还要再做就新加一步/)
   applyPlan(none, { partial: true, steps: [{ id: '2', title: '做注册页', status: 'pending' }] })
   assert.deepEqual(now()[1], ['pending', ''])
+
+  // 失败过、父对话已经拆成子步骤自己修：子对话收掉时那几步还没做完，这一步不能跟着跳过、计划不能提前收起
+  const split = fresh()
+  applyPlan(split, { steps: [{ title: '做登录页' }] })
+  bindWait(split, '1', { kind: 'child', ref: 'kid', label: '登录页' })
+  settleWait(split, 'child', 'kid', false)
+  const fix = [
+    { title: '查原因', status: 'running' as const },
+    { title: '换个做法', status: 'pending' as const },
+  ]
+  applyPlan(split, { partial: true, steps: [{ id: '1', title: '做登录页', status: 'running', children: fix }] })
+  settleWait(split, 'child', 'kid', true, undefined, 'dropped')
+  const [own] = activePlan(split)!.steps
+  assert.deepEqual([own.status, own.note, own.children.map((c) => c.status)], ['running', '', ['running', 'pending']])
 })
 
 test('还在等子对话的步骤，Agent 自己标完成不算：退回等待中，父对话的计划不会先「已完成」', () => {

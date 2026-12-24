@@ -14,6 +14,8 @@ import { t } from '../../shared/i18n.ts'
 import { markWrapUp } from '../../shared/plan/index.ts'
 import { isolated } from './helpers.ts'
 import type { TasksScope } from './scope.ts'
+import { undoneSince } from '../../shared/turn/undone.ts'
+import type { WorktreeStatus } from '../exec/worktree-status.ts'
 import { currentTask, freshTask, readTask } from './read.ts'
 import { branchStatus } from './branch-status.ts'
 import { emptiedBranch } from './merge/nothing-left.ts'
@@ -55,6 +57,16 @@ export function registerWorktreeRoutes(s: TasksScope) {
   }
 
   /**
+   * 改动撤光收掉、分支删了的（重新打开、还没说话的也是）：什么都没合回去，不能凭「分支不在了」就当成合过。
+   * 撤光以后又改过、合回去了才删的分支不算：重做的都在原分支里。这要看每一轮的记录，列表里那份只有摘要，得读完整的
+   */
+  async function undoneGone(tk: Task, st: WorktreeStatus | null | undefined) {
+    if (tk.child?.droppedAt) return true
+    if (!tk.child?.undoneAt || !st || st.exists || st.branch) return false
+    return !!undoneSince((await readTask(s, tk.id)) ?? tk)
+  }
+
+  /**
    * 这个对话和它名下子对话的独立分支，带上 git 里的实际情况（有没有合进原分支、几个提交没合、几个文件没提交）。
    * 合并编译、AI 合并都会改变这些，所以每次现查，不存在任务上
    */
@@ -81,9 +93,7 @@ export function registerWorktreeRoutes(s: TasksScope) {
         if (st && project) await noteBranchStatus(s, x, project, st)
         // 查的时候刚好被回收了：按现在的记录说
         if (st === undefined) wt = (await readTask(s, x.id))?.worktree ?? wt
-        // 改动撤光收掉、分支删了的（重新打开、还没说话的也是）：什么都没合回去，不能凭「分支不在了」就当成合过
-        const undone = !!x.child?.undoneAt && !x.mergedAt && !!st && !st.exists && !st.branch
-        const gone = !!x.child?.droppedAt || undone
+        const gone = await undoneGone(x, st)
         const merged = !gone && (st ? st.merged : wt.state === 'merged')
         return {
           taskId: x.id,
@@ -219,7 +229,7 @@ export function registerWorktreeRoutes(s: TasksScope) {
     if (!project) return s.bad(c, t('任务所属的项目已经不存在'))
     const wt = tk.worktree!
     const st = await worktreeStatus(project.path, wt).catch(() => null)
-    const merged = halfDropped.get(id) ?? !!st?.merged
+    const merged = halfDropped.get(id) ?? (!!st?.merged && !(await undoneGone(tk, st)))
     // 对话还停在等下一句：先结束这一轮，CLI 的工作目录马上就没了；下一轮按原目录开新会话
     const entry = s.live.get(id)
     if (entry) {

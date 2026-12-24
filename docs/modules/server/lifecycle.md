@@ -91,6 +91,6 @@
 
 判定只看失败那一行红色告警的分类（`quota` / `rate_limit`），不看模型回复。执行在 `server/tasks/quota-resume.ts`：`run.ts` 收尾时对话状态是 `failed` 就调 `quotaAfterFail`；接着做走「继续执行」同一个接口（`POST /tasks/:id/resume`），连带拉起子对话、父计划恢复等它都不另写。每一步（换成了什么、等到几点、为什么没接、没能拉起的原因）都在对话里写一行。
 
-记录在对话的 `quotaResume`（`input` 是用户最近一条消息的 id，换了就从头算；同一条输入之后最多自动接 6 次）。等的时刻存在 `quotaResume.until`，新的一轮开始时清掉（用户自己重试、发消息都会让这次等待作废），面板重启后 `armQuota` 重新排上计时器。状态窗口最上面那句在等时写「等额度恢复 · 几点自动继续」，按钮是「现在继续」。
+记录在对话的 `quotaResume`（`input` 是用户最近一条消息的 id，换了就从头算；同一条输入之后最多自动接 6 次）。等的时刻存在 `quotaResume.until`，新的一轮开始时清掉（用户自己重试、发消息，点「解决」或「重新打开」都会让这次等待作废），面板重启后 `armQuota` 重新排上计时器。状态窗口最上面那句在等时写「等额度恢复 · 几点自动继续」，按钮是「现在继续」。
 
 回归：`shared/quota-resume.test.ts`（判定）、`scripts/e2e/03-chat.mjs`「额度用完：按备用顺序换模型」、`scripts/ui/05-settings.mjs`「设置-额度用完或限流」。

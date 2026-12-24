@@ -108,6 +108,8 @@ export function patchRoute(s: TasksScope): Hono {
     // 子对话标完成在上面那一趟流转里已经写好了，这里不再写：上报父对话要等，等的时候它可能又收到消息开了新的一轮
     // （完成标记已经清掉），再写一次就把正在跑的标成「已完成」
     if (resolved !== undefined && !(resolved && task.parentTaskId)) task.resolved = resolved
+    // 点「解决」或重新打开：在等额度恢复的那次作废。留着的话重新打开后什么都没说，面板一重启它就自己接着改
+    if (resolved !== undefined && task.quotaResume?.until) task.quotaResume = { ...task.quotaResume, until: undefined }
     // 改动撤光以后收掉的重新打开：和发消息叫起来一样，不再算「什么都没交、不做了」，不然重做完、合回了还这么说
     if (resolved === false && task.child?.droppedAt) reopenChild(task)
     // 撤销放行规则（shared/grants/notes.ts 卡片上的「撤销这条规则」）：之后同一类调用重新弹卡

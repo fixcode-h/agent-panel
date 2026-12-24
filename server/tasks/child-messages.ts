@@ -19,6 +19,7 @@ import {
   waitNote,
 } from '../../shared/plan/index.ts'
 import type { PlanWait } from '../../shared/schema.ts'
+import { rearmDropped } from '../../shared/resume-kids.ts'
 import type { WakeBy } from '../../shared/wake.ts'
 import { withStage } from './children/stage-news.ts'
 import type { TasksScope } from './scope.ts'
@@ -240,6 +241,7 @@ export function createChildMessages(sc: TasksScope) {
     const parent = entry?.task ?? (await sc.store.get(child.parentTaskId))
     if (!parent || taskDeleted(parent)) return
     const now = new Date().toISOString()
+    rearmDropped(parent, child.id, now)
     const at = ensureChildStep(parent, child.id, child.title, now)
     const wait = at ? bindWait(parent, at, { kind: 'child', ref: child.id, label: child.title }, now) : ''
     // 这一轮重新算一次状态：上一次「已完成」的上报不能挡住这次做完后的上报

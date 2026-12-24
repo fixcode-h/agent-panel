@@ -382,10 +382,15 @@ test('请过收尾以后撤光：收尾请求作废，父对话不再被推着�
   // 分支上只剩互相抵消的提交：以前回「还有没合回的改动，先合并」，和上面那句互相指
   // 两个窗口几乎同时各点一次：后一次等前一次收完，不说「还有没合回的改动」
   const solve = async () => (await send('PATCH', 'wrapped', '', { resolved: true })).status
+  // 在等额度恢复的：点「解决」就作废，不然重新打开后什么都没说，面板一重启它就自己接着改
+  Object.assign(await get('wrapped'), {
+    quotaResume: { input: '', n: 1, tried: [], until: '2099-01-01T00:00:00.000Z' },
+  })
   assert.deepEqual(await Promise.all([solve(), new Promise((r) => setTimeout(r, 60)).then(solve)]), [200, 200])
   const now = await get('wrapped')
   assert.deepEqual([now.resolved, !!now.child?.droppedAt, existsSync(now.worktree!.path)], [true, true, false])
   assert.equal(now.worktree!.state, 'discarded', '什么都没合回去，分支列表不能说「已合并」')
+  assert.deepEqual([now.quotaResume?.n, now.quotaResume?.until], [1, undefined])
   assert.deepEqual(await listed('wrapped'), [false, true])
   assert.equal(git(repo, 'branch', '--list', now.worktree!.branch), '')
   await until('排在后面的开始', async () => !(await waiting('wrapped')))
@@ -412,6 +417,12 @@ test('请过收尾以后撤光：收尾请求作废，父对话不再被推着�
   await until('分支重建、说完停下', async () => existsSync(now.worktree!.path) && !(await get('wrapped')).working)
   const again = await get('wrapped')
   assert.deepEqual([existsSync(again.worktree!.path), again.child?.droppedAt], [true, undefined])
+  // 父计划还是原来等它的那一步，不一边写着「不再重做」、一边在最后面另补一步
+  const waitsFor = (await get('parent')).plans.at(-1)!.steps.filter((s) => s.waits.some((w) => w.ref === 'wrapped'))
+  assert.deepEqual(
+    waitsFor.map((s) => s.id),
+    ['wrapped'],
+  )
   // 重做了又撤光：它从头到尾没交过东西，照样等人定，不算合回过；这一轮是失败停下的，点「解决」也不叫父对话去重试
   await round('wrapped', 2, { 'wrapped.txt': '2' }, new Date().toISOString())
   git(again.worktree!.path, 'commit', '-qam', '又改了')
@@ -436,6 +447,14 @@ test('请过收尾以后撤光：收尾请求作废，父对话不再被推着�
   const kid = await get('wrapped')
   assert.deepEqual([realpathSync(ran.cwd), kid.child?.droppedAt], [realpathSync(kid.worktree!.path), undefined])
   assert.notEqual((await at2())[0], 'skipped')
+  // 重做的改动用户自己用 git 合回、又删了分支：都在原分支里，不能因为以前撤光过一次就说成都撤掉了
+  await round('wrapped', 3, { 'wrapped.txt': '3' }, new Date().toISOString())
+  git(kid.worktree!.path, 'commit', '-qam', '重做好了')
+  git(repo, 'merge', '-q', '--no-edit', kid.worktree!.branch)
+  git(repo, 'worktree', 'remove', '--force', kid.worktree!.path)
+  git(repo, 'branch', '-D', kid.worktree!.branch)
+  assert.equal(read(repo, 'wrapped.txt'), '3')
+  assert.deepEqual(await listed('wrapped'), [true, undefined])
 })
 
 test('撤光以后用户自己又在它的分支里改了：不当成空分支，点「解决」不删，点「合并」照常合回', async () => {

@@ -110,7 +110,11 @@ export function settleWait(
     const over = (y: PlanWait) => mark === 'dropped' && y.state === 'failed'
     const w = x.waits.find((y) => y.kind === kind && y.ref === ref && (y.state === 'waiting' || over(y)))
     if (!w) continue
-    if (over(w) && needsFix(x)) setStatus(x, 'waiting', now)
+    if (over(w) && needsFix(x)) {
+      // 已经拆成子步骤自己修、或者另外交给别人的，那几步没做完之前这一步还没完：只去掉催着修的话
+      if ((x as PlanStep).children?.some((c) => !isSettled(c.status))) x.note = ''
+      else setStatus(x, 'waiting', now)
+    }
     w.state = ok ? 'ok' : 'failed'
     if (stopped) w.stopped = true
     if (mark === 'dropped' && ok) w.dropped = true
