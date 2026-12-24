@@ -197,5 +197,7 @@ test('发起它的对话那一轮刚失败、还在收尾：等它收完再发�
   const r = await flowAskAgain({ store: seed, live, deps, wakeConv } as never, 'late', 'q1', ['短信'])
   assert.deepEqual(log, ['收完', '发信'])
   assert.deepEqual(r, { error: '没能发给发起它的对话「对话-boss」：目录读不出来', status: 409 })
-  assert.equal((await askOf('late')).answer, undefined)
+  // 从写它的那份存储读：另一份从磁盘读，写盘合在一起晚一步，机器忙时会读到改回之前的
+  const late = (await seed.get('late'))!.messages.find((m) => m.id === 'q1')!
+  assert.equal(late.flowAsk!.answer, undefined)
 })
