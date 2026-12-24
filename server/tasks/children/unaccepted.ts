@@ -78,10 +78,17 @@ const inKept = async (tk: Task, dir: string, since: string) => (await keptEdits(
 async function inGit(tk: Task, dir: string, since: string): Promise<string[] | undefined> {
   if (since) return tk.turnTrack?.mark ? againFiles(tk, dir, since) : undefined
   const now = await taskChanges(dir, tk)
-  return now ? mineOnly(tk.messages, dir)(now.map((c) => c.path)) : undefined
+  if (!now) return undefined
+  // 开工时别人就改着没提交的文件，上面按增删行数比：它又改了同一行、数目没变就看不出来，拿每轮的快照再比一遍
+  const dirty = Object.keys(tk.baseline).length ? await againFiles(tk, dir, '') : []
+  const files = [...now.map((c) => c.path), ...dirty.filter((f) => f in tk.baseline)]
+  return mineOnly(tk.messages, dir)([...new Set(files)])
 }
 
-/** git 项目里父对话收下以后又改了、现在还留着的：每轮的快照差都记在那一轮的总结上，命令改的也在里面 */
+/**
+ * git 项目里父对话收下（since）以后又改了、现在还留着的，since 为空从头算：
+ * 每轮的快照差都记在那一轮的总结上，命令改的也在里面
+ */
 async function againFiles(tk: Task, dir: string, since: string): Promise<string[]> {
   const turns = tk.messages.filter((m) => !m.turnChanges?.revertedAt && filesSince(m, since).length)
   if (!turns.length) return []

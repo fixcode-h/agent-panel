@@ -173,6 +173,20 @@ for (const git of [true, false]) {
   })
 }
 
+test('开工时父对话就改过、还没提交的文件：它又改了同一行，增删行数没变也认得出来', async () => {
+  const x = rig(true)
+  x.write('a.ts', '父对话改的\n')
+  x.tk.baseline = { 'a.ts': '1/1' }
+  await x.begin()
+  await x.edit('a.ts', '它改的\n')
+  assert.equal(await x.end(), 1)
+  assert.equal(childReport(x.tk).state, 'unfinished')
+
+  await x.begin()
+  await x.edit('a.ts', '父对话改的\n')
+  assert.equal(await x.end(), undefined, '改回开工时那样的不算')
+})
+
 test('只读过、搜过的子对话：同一个目录里别人用命令改的文件不算它的；父对话不在了的不挂着等验收', async () => {
   const x = rig(true)
   await x.begin()
