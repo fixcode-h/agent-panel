@@ -9,6 +9,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -340,14 +341,23 @@ test('命令跑着的时候别的对话改的、命令跑完以后用户改的�
 
 test('工具前钩子没到：新建的认得出，改过的照实标没有留底', async () => {
   const dir = project()
-  write(dir, 'a.txt', '1\n')
+  for (const f of ['a.txt', 'late.txt', 'denied.txt']) {
+    write(dir, f, '1\n')
+    utimesSync(path.join(dir, f), 1, 1)
+  }
   const c = await turn('k9', dir, () => {
-    for (const f of ['a.txt', 'n.txt', 'same.txt']) keepNamed('k9', path.join(dir, f))
+    for (const f of ['a.txt', 'n.txt', 'same.txt', 'denied.txt']) keepNamed('k9', path.join(dir, f))
     write(dir, 'a.txt', '2\n')
     write(dir, 'n.txt', 'n\n')
+    // CLI 已经写完了才看到它报的改动：内容和现在一样，也不能当成没改
+    write(dir, 'late.txt', '2\n')
+    keepNamed('k9', path.join(dir, 'late.txt'))
   })
-  assert.deepEqual(names(c), ['a.txt +0 -0', 'n.txt +1 -0'])
-  assert.deepEqual(c!.unkept, [{ path: 'a.txt', why: 'missed' }])
+  assert.deepEqual(names(c), ['a.txt +0 -0', 'n.txt +1 -0', 'late.txt +0 -0'])
+  assert.deepEqual(c!.unkept, [
+    { path: 'a.txt', why: 'missed' },
+    { path: 'late.txt', why: 'missed' },
+  ])
   assert.ok((await undoSpans(dir, c!.spans, ['a.txt', 'n.txt'])).ok)
   assert.ok(!existsSync(path.join(dir, 'n.txt')))
 })

@@ -29,7 +29,7 @@ git 项目的快照：
 | `server/turn/keep/ledger.ts`             | 正在记的这一轮：每个文件的首尾、几个对话轮流改时分成几步；评审（`markKept`）、验收（`cutKept`）时断开，之后的每一步     |
 | `server/turn/keep/store.ts`              | 存在 `<数据目录>/tasks/files/<对话 id>/turn-files/`，上限（单个 2 MB、一个对话 64 MB）和清理（归档 1 天、没动过 30 天） |
 | `server/turn/keep/commands.ts`           | 命令行改了哪些文件：P4 里打开着的、命令里写着的路径、目录监听（只有 P4，Windows / macOS）                               |
-| `server/turn/keep/missed.ts`             | 钩子没到时的退路：看到调用时读下来的内容和 P4 库里的一字不差才信                                                        |
+| `server/turn/keep/missed.ts`             | 钩子没到时的退路：看到调用时读的和 P4 库里一字不差才信，已经写完的照样列出                                              |
 | `server/turn/keep/undo.ts`、`p4-undo.ts` | 撤销：三方合并、按字节写回、P4 的签出和变更列表跟着回去                                                                 |
 | `server/turn/keep/read.ts`               | 差异、行数、某一轮之前的内容（`keptBefore`）                                                                            |
 | `server/turn/keep/since.ts`              | 某次评审之后这个对话又改了什么（`markReview` / `keptSince`），收尾门禁和复看的差异都用它                                |

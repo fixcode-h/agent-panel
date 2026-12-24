@@ -31,7 +31,7 @@ export function endKeptTurn(taskId: string, put: (changes: TurnChanges) => void)
       if (!c) return
       const { span } = c
       const p4 = c.seen.size > 0 && (await detectVcs(span.dir).catch(() => undefined))?.vcs === 'p4'
-      const missed = c.seen.size ? await missedFiles(taskId, span.dir, c.seen, p4) : {}
+      const missed = c.seen.size ? await missedFiles(taskId, span, c.seen, p4) : {}
       const had = new Set(
         [...Object.keys(span.files), ...Object.keys(missed)].map((r) => absKey(path.join(span.dir, r))),
       )
