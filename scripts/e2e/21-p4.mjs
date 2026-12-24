@@ -5,6 +5,8 @@
  * 和其他分片并行跑：每个分片自己有临时数据目录、假 CLI 日志、端口和服务（见 harness.mjs），互不影响。
  */
 import assert from 'node:assert/strict'
+import path from 'node:path'
+import { openOutsideCli } from './outside-cli.mjs'
 import { runP4Shard } from './p4-project.mjs'
 
 await runP4Shard('P4 项目', async (api) => {
@@ -192,6 +194,35 @@ await runP4Shard('P4 项目', async (api) => {
     )
   }
   step('服务器断线、不回话、很慢：对话照常做完，写明没签出和原因，恢复以后又能自动签出')
+
+  // ---- 面板外的 Agent 分 changelist：外面没有「这次改了哪些」的账，只动点了名的 ----
+  {
+    clean()
+    const [cpp, lua, hand] = ['Source/Hero.cpp', 'Script/main.lua', 'Content/Hero.uasset']
+    for (const f of [cpp, lua, hand]) me.must(['edit', me.at(`Game/${f}`)])
+    await call('POST', '/mounts/mount', { cli: 'codex' })
+    const { dataDir, homeDir } = api
+    // 在子目录里开的会话：相对路径按它自己的目录算
+    const cli = await openOutsideCli('codex', { dataDir, homeDir, cwd: path.join(project.path, 'Source') })
+    try {
+      const go = (args) => cli.call('p4_split_changelists', args)
+      const blind = await go({ descriptions: { 'C++': '改血量' } })
+      assert.ok(blind.isError && /写进 files/.test(blind.text), blind.text)
+      const some = await go({
+        descriptions: { 'C++': '改血量', Lua: '改脚本' },
+        files: ['Hero.cpp', '../Script/main.lua'],
+      })
+      assert.ok(!some.isError, some.text)
+      const now = me.opened()
+      const [ca, cb] = [now[`Game/${cpp}`], now[`Game/${lua}`]].map((v) => /^edit@(\d+)$/.exec(v)?.[1])
+      assert.ok(ca && cb && ca !== cb, say(now))
+      assert.deepEqual([descOf(ca), descOf(cb), now[`Game/${hand}`]], ['[C++] 改血量', '[Lua] 改脚本', 'edit'])
+    } finally {
+      cli.close()
+    }
+    await call('POST', '/mounts/unmount', { cli: 'codex' })
+  }
+  step('面板外的 Agent 分 changelist：没点名文件就不动，点了名的按类型分好，别的留在原处')
 
   // ---- 子对话：评审、分 changelist、父对话验收 ----
   clean()

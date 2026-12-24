@@ -182,15 +182,16 @@ const shard = async ({ base, page, check, errors, api }) => {
   await p.goto(base)
   await p.locator('nav[aria-label="功能栏"]').getByRole('button', { name: 'MCP 工具', exact: true }).click()
   const outside = p.getByRole('checkbox', { name: '在面板外的 Codex 里也用 docs', exact: true })
-  // 三个自动保护默认勾着：挂上时已经在里面加了钩子
-  const hooked = read('.codex/config.toml')
-  want(hooked.startsWith(CODEX_CONFIG) && hooked.includes('hook.mjs'), '挂载：自动保护的钩子没写进 Codex 的配置')
+  // 挂上去时已经写了面板入口（panel-tools）那一条和三个自动保护的钩子，这里只看 docs 的来去
+  const codexBefore = read('.codex/config.toml')
+  want(codexBefore.includes('[mcp_servers.panel-tools]'), 'Codex 的配置里没有面板入口那一条')
+  want(codexBefore.includes('hook.mjs'), '挂载：自动保护的钩子没写进 Codex 的配置')
   await outside.click()
   await api.waitFor(() => read('.codex/config.toml')?.includes('[mcp_servers.docs]'), { label: '勾上后写进 Codex' })
   want(read('.codex/config.toml').startsWith(CODEX_CONFIG), '写 MCP 条目：Codex 配置里原来的内容不该动')
   await check(p, '挂载-外面也用', ['外面也用', 'docs'])
   await outside.click()
-  await api.waitFor(() => read('.codex/config.toml') === hooked, { label: '取消后 Codex 的配置和勾之前一样' })
+  await api.waitFor(() => read('.codex/config.toml') === codexBefore, { label: '取消后 Codex 的配置逐字还原' })
 
   // ---- 手机：三段都放得下；长地址不压到勾选框；手指点「挪到分类」先展开，不能一点就挪走了 ----
   const url = 'https://mcp.example.com/a-rather-long-path-without-any-break/v1/mcp'

@@ -4,6 +4,7 @@
  */
 import { ASK_FAST_MS, ASK_MS, ASK_QUEUE_MS } from '../../shared/external/limits.ts'
 import { t } from '../../shared/i18n.ts'
+import { log } from '../log.ts'
 import type { EndpointCallCtx } from '../plugins/mcp-endpoint/http.ts'
 import type { ElicitResult } from '../plugins/mcp-endpoint/elicit.ts'
 import type { Elicit } from '../plugins/mcp-endpoint/job-box.ts'
@@ -22,9 +23,10 @@ const QUEUED = { how: 'gone', queued: true } as const satisfies ElicitResult & {
 export function outcomeOf(r: ElicitResult): AskOutcome {
   if (r.how === 'gone') return 'queued' in r ? 'queued' : 'gone'
   if (r.how === 'timeout') return 'timeout'
-  if (r.how === 'accept') return 'yes'
-  // 人不可能这么快：claude -p、codex exec、设成从不询问时，客户端自己马上就回了
-  return r.ms < ASK_FAST_MS ? 'cannot' : 'no'
+  // 人不可能这么快，是客户端自己回的：claude -p、codex exec、设成从不询问时回拒绝或取消；
+  // Codex 从不询问又开着完全访问（--yolo）时 1 毫秒回「同意」，窗口根本没出来过，不能当成用户点的
+  if (r.ms < ASK_FAST_MS) return 'cannot'
+  return r.how === 'accept' ? 'yes' : 'no'
 }
 
 const turns = taskMap<Promise<void>>('external.ask') // 会话 id → 前面几个弹窗都点完了
@@ -79,7 +81,10 @@ export function popupOf(s: Pick<ExtSession, 'id'>, elicit: EndpointCallCtx['elic
       if (signal?.aborted) return { how: 'gone' }
       const closed = o.onOpen?.()
       try {
-        return await elicit(message, { timeoutMs: x.timeoutMs, ...(signal && { signal }) })
+        const got = await elicit(message, { timeoutMs: x.timeoutMs, ...(signal && { signal }) })
+        // 用户说「明明没弹」「我刚点就说弹不出来」时，看日志里这个数就知道是哪一种
+        if (outcomeOf(got) === 'cannot') log.info('external', '确认窗口马上就被回掉，当成弹不出来', { ...got })
+        return got
       } finally {
         closed?.()
       }
@@ -143,7 +148,7 @@ export function refusalText(o: Exclude<AskOutcome, 'yes'>, r: Refused): string {
     return `没有执行：等了 ${ASK_WAIT_MS / 1000} 秒用户没有确认，窗口已经作废，之后再点也不算。要做就再调一次。`
   if (o === 'queued') return '没有执行：前面还有一个确认窗口没点。等用户点完再调一次。'
   if (o === 'gone') return '没有执行：确认窗口还开着时连接断了，或者一直没人来取结果。要做就再调一次。'
-  const why = `没有执行：这一步要先问用户，但 ${r.cliName} 现在弹不出确认窗口（非交互运行，或设成了从不询问）。`
+  const why = `没有执行：这一步要先问用户，但 ${r.cliName} 现在弹不出确认窗口（非交互运行、设成了从不询问，或者不到 1 秒就回掉了）。`
   return r.row
     ? `${why}请用户到${PLACE}把「${r.row}」改成直接做，再调一次。`
     : `${why}这一步每次都要用户点头：请用户在能弹窗的会话里做，或者到面板里做。`

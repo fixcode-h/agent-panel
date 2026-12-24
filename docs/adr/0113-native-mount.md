@@ -1,9 +1,9 @@
 # ADR 0113：面板的约定、技能和工具用原生方式挂给面板外的 Agent
 
-状态：已接受（用户 2026-12-24 定全部按推荐；1 期已实现，2 期见「分期」） · 2026-12-24
+状态：已接受（用户 2026-12-24 定全部按推荐；1–3 期已实现，见「分期」） · 2026-12-24
 
 - 影响范围：`shared/mounts/`、`server/mounts/`、`shared/cli-spec.ts` 和 `shared/clis/` 的 `mount`、`builtinCaps`、`shared/skills/catalog.ts` 和插件清单的 `mount`、`shared/cli/outside.ts`、`server/mcp-store.ts`、`server/mcp-library/`、`server/skills/agent-install.ts`、`server/exec/`、`web/src/components/settings/mounts/`、`scripts/unmount-agents.mjs`、`scripts/real-cli/mount-facts.mjs`
-- 关系：接着 [ADR 0108](./0108-mount-to-agents.md)，能挂技能和工具的 Agent 不再用它的「一段文字指路」和共用的技能目录；[ADR 0104](./0104-panel-content-isolation.md) 的原则不变（面板自己不往 Agent 的目录放东西，这里是用户点了才写、只写指向）；[ADR 0098](./0098-plugin-external-mcp.md) 的一键接入，能挂载的 Agent 改从这里走。模块说明见 [docs/modules/mounts](../modules/mounts/README.md)
+- 关系：接着 [ADR 0108](./0108-mount-to-agents.md)，能挂技能和工具的 Agent 不再用它的「一段文字指路」和共用的技能目录；[ADR 0104](./0104-panel-content-isolation.md) 的原则不变（面板自己不往 Agent 的目录放东西，这里是用户点了才写、只写指向）；[ADR 0098](./0098-plugin-external-mcp.md) 的一键接入，能挂载的 Agent 改从这里走；挂上去的面板和插件工具怎么跑、要不要先问用户见 [ADR 0114](./0114-external-tools.md)。模块说明见 [docs/modules/mounts](../modules/mounts/README.md)
 - 设计稿：项目文件 `designs/` 下「面板能力给桌面版 Codex 和 Claude Code 用」（2026-12-24），盘点和实测记录在 `designs/面板能力共用-盘点和实测/`
 
 ## 背景
@@ -47,6 +47,8 @@
    | 技能 | `~/.claude/settings.json` 登记一个本地插件市场和一个插件 `agent-panel@agent-panel`，勾上的内容都在里面 | `~/.agents/skills/agent-panel` 一个链接；建不了链接时复制一份，跟着更新              |
    | 工具 | 同一个插件带着，`permissions.allow` 每个服务加一条放行                                                 | `~/.codex/config.toml` 每个服务一张 `[mcp_servers.<名>]`，上面一行注释写明是面板写的 |
 
+   要经过面板的工具（面板自己的、插件的）合成一条 `panel-tools`，不管勾了几组都只有这一条；勾选变了不动配置，面板那边只给勾着的（[ADR 0114](./0114-external-tools.md)）。GPT 生图、用户自己的服务仍各是各的。
+
    没有写 `mount` 的 CLI（Pi、Command Code）照旧按 0108 写一段文字指路，勾选对它们不起作用。
 
 3. **只挂外面的 Agent 自己做不到的**：用户的规矩、项目知识、连得上编辑器和表格的工具。高级模型本来就会的常识不挂；离开面板的对话就没意义的（工作流、角色、计划、子对话）不挂。能不能挂、属于哪一类、默认勾不勾，由条目自己声明：自带技能写在 `shared/skills/catalog.ts` 的 `mount`，插件写在清单的 `mount`；没写就是不对外。插件接口不升版本，旧面板不认这个字段、直接忽略。
@@ -88,7 +90,8 @@
 ## 分期
 
 - **1 期（已实现）**：约定、技能、GPT 生图、用户自己的 MCP 服务。要经面板的工具（`ue_*`、表格、视频截帧）在页面上列出来、灰着，写明还没接上；离不开它们的技能也勾不了。
-- **2 期**：面板对外的工具入口（一个转接程序，一个 Agent 只加一条 MCP）、「外面能做什么」（直接做 / 先问我 / 不许）、开机自动启动面板、自动保护（钩子）。
+- **2 期（已实现，[ADR 0114](./0114-external-tools.md)）**：面板对外的工具入口（一个转接程序，一个 Agent 只加一条 MCP）、「外面能做什么」（直接做 / 先问我 / 不许）、开机自动启动面板。上面那几组不再灰着。
+- **3 期（已实现，[ADR 0115](./0115-outside-guards.md)）**：自动保护（钩子），以及 GameTest、性能、AssetForge 这几组。
 
 ## 代价和风险
 

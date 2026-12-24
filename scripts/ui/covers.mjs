@@ -314,6 +314,17 @@ export const UI_SHARD_COVERS = {
     'shared/api-contract/shared-doc.ts',
     'server/mounts/',
   ],
+  // 同一页的「外面能做什么」三选一、开机自动启动（ADR 0114）
+  '05g-outside-perms': [
+    'web/src/components/settings/mounts/PermTable.tsx',
+    'web/src/components/settings/mounts/AutostartSwitch.tsx',
+    'web/src/lib/mounts/use-perms.ts',
+    'web/src/lib/api/use-queued-resource.ts',
+    'server/external/perms.ts',
+    'server/autostart/',
+    'shared/external/perms.ts',
+    'shared/mounts/panel-groups.ts',
+  ],
   // 同一页的自动保护（信任提示）、一起用的工具，项目「能力」页的指路（ADR 0115）
   '05h-outside-guards': [
     'web/src/components/settings/mounts/Companions.tsx',

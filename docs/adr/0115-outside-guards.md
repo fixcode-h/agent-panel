@@ -3,7 +3,7 @@
 状态：已接受（用户 2026-12-24 定） · 2026-12-24
 
 - 影响范围：`server/external/hook/`、`shared/external/hook.ts`、`shared/hooks/native.ts`、`shared/mounts/`（`guards.ts`、`companions.ts`、`guide-block.ts`、`project-guide.ts`）、`server/mounts/`（`pointers/hook-tables.ts`、`dir/guard-hooks.ts`、`edit/toml-items.ts`、`companions.ts`、`project-guide.ts`）、`server/mcp-library/exact-entry.ts`、`server/external/sources/build.ts`、`server/tasks/merge/queue-build.ts`、`shared/clis/` 里 `mount.pointers` 的钩子那几项、`server/plugins/sdk.ts` 的 `companions`（插件接口 25）；插件仓库的 `ue/server/external/`
-- 关系：接着 [ADR 0113](./0113-native-mount.md)（怎么挂、怎么卸）和 ADR 0114（挂上去的工具怎么跑），是同一件事的 3 期。三个保护的判断和面板对话里的钩子（[ADR 0049](./0049-hooks-continue-in-turn.md)）用同一份。模块说明见 [docs/modules/mounts/guards.md](../modules/mounts/guards.md)
+- 关系：接着 [ADR 0113](./0113-native-mount.md)（怎么挂、怎么卸）和 [ADR 0114](./0114-external-tools.md)（挂上去的工具怎么跑），是同一件事的 3 期。三个保护的判断和面板对话里的钩子（[ADR 0049](./0049-hooks-continue-in-turn.md)）用同一份。模块说明见 [docs/modules/mounts/guards.md](../modules/mounts/guards.md)
 - 设计稿：项目文件 `designs/` 下「面板能力给桌面版 Codex 和 Claude Code 用」（2026-12-24）
 
 ## 背景

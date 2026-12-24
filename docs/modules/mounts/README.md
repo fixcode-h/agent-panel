@@ -65,3 +65,5 @@
 - 依据的 CLI 行为都由 `scripts/real-cli/mount-facts.mjs` 用真的 Claude Code、Codex 核对，只跑这一组：`REAL_CLI_ONLY=挂载 npm run test:real-cli`。CLI 升级后有一条红了，先改 CLI 定义。
 - `scripts/e2e/18-outside.mjs` 核对只写了那几处、都记了账、挂着时面板里照常跑、卸下后每个文件和链接逐字相同；`scripts/ui/05e-mounts.mjs` 走一遍页面。两个都用临时用户目录里真的文件。
 - 启动检查（`check.ts`）同一个问题只提醒一次，提醒过的记在 `cache/mount-alerts.json`；自己写的内容过期不算问题，直接换新。
+- 经面板的工具（条目上 `viaPanel`）合成一条 `panel-tools`，怎么跑、「外面能做什么」、开机自动启动面板见 [external](../external/README.md)。插件写了组、工具上还没写 `external` 的，条目标 `blocked: 'later'`（页面上「还没开放」）。
+- 凭据 `mount/keys/<cli>.json` 在写指向之前先有（`readyKey`），配置里不再有那一条以后才删（`dropAgentKey`）：早删了，还留着的那一条会一直报错。

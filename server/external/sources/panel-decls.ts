@@ -23,6 +23,10 @@ export const PANEL_DECLS = {
   knowledge_record: {
     needs,
     perm: 'write',
+    ask: (a) =>
+      a.kind === 'experience'
+        ? t('记一条项目经验「{title}」？', { title: String(a.title) })
+        : `${t('记一条项目教训「{title}」？', { title: String(a.title) })}${a.rule ? `\n${String(a.rule)}` : ''}`,
     description: `记一条项目教训（kind: lesson）或经验（kind: experience）。
 教训：用户纠正了你的做法、命令报错后换了做法才成、或修的是之前改出来的问题时记；写成换个场景也能照做的规则，写清它管的文件（paths）或命令（commands）。
 记下的先放进待确认：这个会话里再查就能查到，用户在面板的项目知识里点了才对所有对话生效。带 id 只能改写这个会话里自己记的那条教训。

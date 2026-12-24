@@ -12,7 +12,7 @@
 ## 决策
 
 1. **协议分发拆成共用的一份**：`server/plugins/mcp-endpoint/rpc.ts` 的 `mcpDispatch`（initialize / ping / tools/list / tools/call / 取消）和 `toolListEntry`（使用时机、intent、只读注解）。面板每轮的插件会话改用它，行为不变。
-2. **面板外的入口**：`server/plugins/mcp-endpoint/http.ts` 的 `createMcpHttpEndpoint`，只用 Node 自带的 http（插件可能在面板进程外跑它）。插件在 initialize 时认人（`identify`，按插件自己发的凭据），发 `Mcp-Session-Id`，空闲 30 分钟作废，客户端按协议重新握手；每个请求都重新认人，撤销的凭据马上失效。只认本机 Host，有 Origin 必须是本机或浏览器扩展。带 progressToken 且接受事件流的调用用事件流回进度和心跳。插件可以声明「正在交接」，这期间新调用回 503。
+2. **面板外的入口**：`server/plugins/mcp-endpoint/http.ts` 的 `createMcpHttpEndpoint`，只用 Node 自带的 http（插件可能在面板进程外跑它）。插件在 initialize 时认人（`identify`，按插件自己发的凭据），发 `Mcp-Session-Id`，空闲 30 分钟作废，客户端按协议重新握手；每个请求都重新认人，撤销的凭据马上失效。只认本机 Host，有 Origin 必须是本机或浏览器扩展。带 progressToken 且接受事件流的调用用事件流回进度和心跳。插件可以声明「正在交接」，这期间新调用回 503。面板自己的对外入口（[ADR 0114](./0114-external-tools.md)）也用这一份，挂在面板端口上；在客户端弹窗问用户（`elicit.ts`）、先回编号的任务箱（`job-box.ts`）、stdio 转 HTTP（`stdio.ts`）跟着放进同一个目录，插件一样能用。
 3. **装进面板外的 CLI**：`server/mcp-library/cli-entry.ts` 按 CLI 定义的 `mcpStore` 把条目写进 / 移出点名的 CLI 全局配置。插件不自己拼各 CLI 的配置格式。
 4. **不重复**：这类条目在 env 里带 `AGENT_PANEL_PLUGIN_ENTRY=<插件 id>`。面板代理外部服务时跳过它；面板起的每个 CLI 带 `AGENT_PANEL_RUN=1`，条目的程序看到就不给工具（面板对话已经直接挂着同一套工具）。Codex 起本机 MCP 时会清空环境变量，条目里要写 `env_vars`，面板启动它时也用参数逐条关掉（`mcpStore.offArgs`）。
 5. 四个模块都开放给插件（`shared/plugins/host-modules.json`）。
@@ -21,10 +21,10 @@
 
 ## 放弃的做法
 
-- **地址挂在面板端口的插件路由下**（`/api/plugins/<id>/mcp`）：面板开了访问令牌时外部 CLI 进不来，面板没开时也没有这个地址。插件用自己的本机端口。
+- **地址挂在面板端口的插件路由下**（`/api/plugins/<id>/mcp`）：面板开了访问令牌时外部 CLI 进不来，面板没开时也没有这个地址。插件用自己的本机端口。（[ADR 0114](./0114-external-tools.md) 的入口在面板端口上，靠登记在令牌检查之前、自己认凭据，和面板没开时由转接程序答话解决这两件事；GPT 生图面板没开也要能出图，仍用自己的端口。）
 - **每个插件自己写 JSON-RPC**：和第 1 条重复，安全校验各写各的。
 
 ## 风险
 
 - 面板每轮插件会话改走共用分发，`server/plugins/mcp.test.ts` 覆盖原来的行为。
-- 外部 CLI 的单次调用多半 60 秒超时：会长时间等待的工具要在一分钟内返回，没做完的交回任务号让 Agent 再取（照 0067 第 5 节）。
+- 外部 CLI 等一次调用的时间有上限（2026-12-24 实测：挂载给 Codex 写的是 120 秒，到点发的取消和用户按 Esc 分不清；Claude Code 很长）：会长时间等待的工具要在一分钟内返回，没做完的交回任务号让 Agent 再取（照 0067 第 5 节）。

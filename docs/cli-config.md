@@ -418,8 +418,9 @@ CLI 在自己的全局配置里按项目目录另存的 MCP 写在 `mcpStore.pro
   - `hook-tables`（Codex）：自动保护的钩子，每个事件往 `file` 末尾追加一段数组表 `[[<table>.<原生事件名>]]`，`events` 是面板事件对应的原生事件和写不写 matcher；钩子要用户信任才跑的写 `trust`（信任以后 CLI 自己记在哪张表、键怎么拼），卸下时一起删。
 - `skillIndex`：这个 CLI 的技能清单只给模型看名字时写 `true`，在写进全局说明的那一段里附一份短索引。`skillCall` 是点名一个技能的写法（`/{name}`、`${name}`）。
 - 面板自己启动它时要能关掉挂载的那份，不然每样东西出现两次。`offSkills` 逐个关技能（`args` 里的 `{items}` 是每个技能按 `item` 拼好的一串）；`offSettings` 用一份启动设置整个关掉（`content` 是内容，`args` 里的 `{file}` 是文件；这一轮的钩子已经用同一个参数传了 `with` 那个文件时并进去，同一个参数给两遍只认后一个）。MCP 条目用 `mcpStore.offArgs` 关。
+- `outside`：在面板外调面板的工具时，会话号和项目目录从哪取（ADR 0114）。`sessionEnv` 是放会话号的环境变量，`sessionMeta` 是每次调用的 `_meta` 里的键路径（几个会话共用一个 MCP 进程的只能用它），`cwdEnv` 是放项目目录的环境变量，不写就用进程的当前目录。
 
-加之前先用真 CLI 试过：只写配置够不够、改了内容要不要重新安装、卸下后它自己记了什么、启动参数关不关得掉。试出来的写进 `scripts/real-cli/mount-facts.mjs`。
+加之前先用真 CLI 试过：只写配置够不够、改了内容要不要重新安装、卸下后它自己记了什么、启动参数关不关得掉。试出来的写进 `scripts/real-cli/mount-facts.mjs`；工具在外面怎么列、怎么问用户、等多久写进 `outside-facts.mjs`。
 
 ### 联网搜索
 
