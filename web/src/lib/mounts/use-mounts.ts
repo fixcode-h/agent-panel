@@ -5,7 +5,7 @@ import type { MountBody, MountsState } from '@shared/mounts/schema'
 import { call } from '@/lib/api/call'
 import { useResource } from '@/lib/api/use-resource'
 import { toast } from '@/lib/toast'
-import { pickDiff, pickLocally, recommendedFor } from './view'
+import { movedCopies, pickDiff, pickLocally, recommendedFor } from './view'
 
 /** 改勾选的接口一次能做三件事，不做的那几件要写明 */
 const NO_PICKS = { set: {}, reset: false, seen: false }
@@ -27,21 +27,24 @@ export function useMounts() {
   latest.current = res.data
   const { set, reload } = res
 
-  /** 排队发：连着点几下时服务端按点的顺序收到；最后一个回来才换上它的整份状态，中间的不换 */
+  /**
+   * 排队发：连着点几下时服务端按点的顺序收到；最后一个回来才换上它的整份状态，中间的不换。
+   * 成了返回服务端那时的整份状态，失败已经提示过、返回空
+   */
   const send = useCallback(
-    (fn: () => Promise<MountsState>): Promise<boolean> => {
+    (fn: () => Promise<MountsState>): Promise<MountsState | undefined> => {
       inflight.current++
       const run = queue.current.then(fn)
       queue.current = run.catch(() => undefined)
       return run.then(
         (s) => {
           if (!--inflight.current) set(s)
-          return true
+          return s
         },
         (e: Error) => {
           toast.error(e.message)
           if (!--inflight.current) void reload()
-          return false
+          return undefined
         },
       )
     },
@@ -60,10 +63,26 @@ export function useMounts() {
     if (!cur || !name || !Object.keys(changes).length) return
     const r = pickLocally(cur, cli, changes)
     show(r.state)
-    if (r.alsoOn.length) toast.message(t('{name}：跟着勾上了 {items}', { name, items: r.alsoOn.join(t('、')) }))
+    // 同一个 Agent 只留最后一条：来回点时「跟着勾上了」和「也取消了」摞在一起，说的是相反的事
+    const id = `mount-pick-${cli}`
+    if (r.alsoOn.length) toast.message(t('{name}：跟着勾上了 {items}', { name, items: r.alsoOn.join(t('、')) }), { id })
     if (r.alsoOff.length)
-      toast.message(t('{name}：离不开它的也取消了：{items}', { name, items: r.alsoOff.join(t('、')) }))
-    void send(() => call(K.picks, { body: { ...NO_PICKS, cli, set: changes } }))
+      toast.message(t('{name}：离不开它的也取消了：{items}', { name, items: r.alsoOff.join(t('、')) }), { id })
+    void send(() => call(K.picks, { body: { ...NO_PICKS, cli, set: changes } })).then((s) => sayMoved(cur, s, cli))
+  }
+
+  /** 挂着的时候勾上一个以前单独装过的技能：那一份已经移进回收站（两份会重复），不说的话用户会以为丢了 */
+  const sayMoved = (before: MountsState, after: MountsState | undefined, cli: string) => {
+    const a = before.agents.find((x) => x.cli === cli)
+    const b = after?.agents.find((x) => x.cli === cli)
+    const items = a && b ? movedCopies(a, b) : []
+    if (a && items.length)
+      toast.message(
+        t('{name}：以前单独装的 {items} 移进了回收站，免得同一个技能出现两次。30 天内可以恢复。', {
+          name: a.name,
+          items: items.join(t('、')),
+        }),
+      )
   }
 
   /** 所有能分开勾的 Agent 都回到推荐的那一套；提示里能撤销 */
@@ -71,16 +90,22 @@ export function useMounts() {
     const cur = latest.current
     if (!cur) return
     const undo: [string, Record<string, boolean>][] = []
+    const sent: Promise<MountsState | undefined>[] = []
     let next = cur
     for (const row of cur.agents.filter((a) => a.native)) {
       const want = recommendedFor(cur.items, row)
       undo.push([row.cli, pickDiff(want, row.checked)])
       next = { ...next, agents: next.agents.map((a) => (a.cli === row.cli ? { ...a, checked: [...want] } : a)) }
-      void send(() => call(K.picks, { body: { ...NO_PICKS, cli: row.cli, reset: true } }))
+      sent.push(send(() => call(K.picks, { body: { ...NO_PICKS, cli: row.cli, reset: true } })))
     }
     show(next)
-    toast.success(t('已恢复推荐'), {
-      action: { label: t('撤销'), onClick: () => undo.forEach(([cli, changes]) => pick(cli, changes)) },
+    // 都做成了才说：先弹的话，接口失败时「已恢复」和报错会同时出现
+    void Promise.all(sent).then((done) => {
+      if (!done.every(Boolean)) return
+      undo.forEach(([cli], i) => sayMoved(cur, done[i], cli))
+      toast.success(t('已恢复推荐'), {
+        action: { label: t('撤销'), onClick: () => undo.forEach(([cli, changes]) => pick(cli, changes)) },
+      })
     })
   }
 
@@ -93,7 +118,7 @@ export function useMounts() {
     markSeen: (cli: string) => void call(K.picks, { body: { ...NO_PICKS, cli, seen: true } }).catch(() => undefined),
     /** 挪到别的分类；null 放回原来的 */
     move: (id: string, category: string | null) => send(() => call(K.category, { body: { id, category } })),
-    /** 下面三个成功返回 true，失败已经提示过 */
+    /** 下面三个成了返回服务端的整份新状态；失败已经提示过，返回空 */
     mount: (body: MountBody) => send(() => call(K.mount, { body: { force: false, ...body } })),
     unmount: (cli: string, force: boolean) => send(() => call(K.unmount, { body: { cli, force } })),
     unmountAll: () => send(() => call(K.unmountAll)),

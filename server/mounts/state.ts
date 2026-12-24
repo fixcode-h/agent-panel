@@ -30,11 +30,7 @@ async function previewServers(plan: AgentPlan, m: AgentMount | undefined): Promi
     const name = serverNameOf(e)
     if (!name) continue
     const client = m?.clients[e.item.id]
-    // 用户自己的服务取条目没有副作用；工具组没带凭据去取会新发一个
-    const got =
-      e.item.kind === 'mcp' || client
-        ? await e.server!({ cli: plan.def.id, cliName: plan.def.name, ...(client && { client }) })
-        : undefined
+    const got = await e.server!({ cli: plan.def.id, cliName: plan.def.name, ...(client && { client }), peek: true })
     const sv = got?.server ?? {
       name,
       transport: 'stdio' as const,
@@ -98,6 +94,7 @@ async function rowOf(def: CliDefinition, a: { all: MountEntry[]; picks: MountPic
       servers: await previewServers(plan, m),
     }),
     conflicts: plan.facts.conflicts.filter((c) => wantedSkills.has(c.skill)),
+    copies: plan.facts.conflicts.filter((c) => c.state === 'same' && !wantedSkills.has(c.skill)).map((c) => c.skill),
     ...(status === 'legacy' && { lost: await lostSkills(plan) }),
   }
   return row

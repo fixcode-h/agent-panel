@@ -87,6 +87,8 @@ test('插件的工具组：自带主机的登记上了才能挂，条目带同�
     assert.deepEqual([first.server.name, first.server.env.KEY], ['fakeimg', first.client])
     assert.equal(clients.get(first.client!)?.name, t('{cli} · 本机', { cli: 'Claude Code' }))
     assert.equal((await img.server!({ ...a, client: first.client }))!.client, first.client)
+    // 页面只是看一眼：凭据已经没了也不发新的，不然每开一次挂载页就多一个没人认领的
+    assert.equal(await img.server!({ ...a, client: 'gone', peek: true }), undefined)
     assert.equal(clients.size, 1)
     await img.release!(first.client!)
     assert.equal(clients.size, 0)
@@ -118,6 +120,8 @@ test('挂到 Codex：换掉以前一键接入的那条、凭据一直是同一�
     off()
     await refreshMounts()
     assert.equal(key(), id)
+    // 用户这时点了「重新写」：也不能换
+    await mountAgent('codex', { force: true })
     off = register(clients)
     await refreshMounts()
     assert.equal(key(), id)
@@ -126,7 +130,16 @@ test('挂到 Codex：换掉以前一键接入的那条、凭据一直是同一�
     await setPicks('codex', { set: { 'tool:fake.img': false } })
     assert.equal(key(), undefined)
     assert.equal(clients.size, 0)
+
+    // 关了插件以后才卸下：凭据等它再打开时作废
+    await setPicks('codex', { set: { 'tool:fake.img': true } })
+    setEnabledPlugins({ fake: { enabled: false } } as never)
+    off()
+    await refreshMounts()
     await unmountAgent('codex')
+    assert.equal(clients.size, 1)
+    off = register(clients)
+    assert.equal(clients.size, 0)
     assert.match(readFileSync(file, 'utf8'), /^# 我的\nmodel = "gpt-5"\n/)
   } finally {
     off()

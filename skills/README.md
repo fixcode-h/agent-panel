@@ -25,7 +25,7 @@
 
 ## 新增技能
 
-- 放在合适的分类下：`<分类>/<技能名>/SKILL.md`，并在 `shared/skills/catalog.ts` 的 `BUILTIN_SKILLS` 加一行：什么时候用（guide）和默认的推送条件（when）。只在用户主动走流程时才用的，不写条件、`autoPush: false`（单测核对每个技能都有一行）。
+- 放在合适的分类下：`<分类>/<技能名>/SKILL.md`，并在 `shared/skills/catalog.ts` 的 `BUILTIN_SKILLS` 加一行：什么时候用（guide）和默认的推送条件（when）。只在用户主动走流程时才用的，不写条件、`autoPush: false`（单测核对每个技能都有一行）。想让面板外的 Codex、Claude Code 也能挂上就写 `mount`（哪一类、默认勾不勾、一句话，ADR 0113），不写就是不对外；默认勾的只留给外面的 Agent 自己做不到的规矩和项目知识。
 - 文件夹名必须等于 frontmatter 的 `name`，且在所有分类里唯一（安装后是平铺的）。
 - frontmatter 只写 `name`、`description`，需要时加 `user-invocable: true`。`description` 不超过 1024 字，写清楚做什么、什么时候用。
 - 脚本、模板、参考资料都放在技能文件夹里，正文用「本技能目录下的 `scripts/…`」引用，不引用仓库里其他位置的文件。

@@ -5,7 +5,7 @@
  */
 import { t } from '../../../shared/i18n.ts'
 import { knownCategory } from '../../../shared/mounts/categories.ts'
-import { toolItemId, type ItemBlocked } from '../../../shared/mounts/items.ts'
+import { pluginOfItem, toolItemId, type ItemBlocked } from '../../../shared/mounts/items.ts'
 import type { MountToolGroup } from '../../../shared/mounts/meta.ts'
 import { activePlugins, type PluginManifest } from '../../../shared/plugins/index.ts'
 import { externalEntryName, externalServer, onExternalMcp, releaseExternal } from '../../mcp-library/external.ts'
@@ -41,8 +41,8 @@ function toEntry(m: PluginManifest, g: MountToolGroup): MountEntry {
     },
     ...(external && {
       serverName: name ?? g.id,
-      server: async ({ cliName, client }) =>
-        externalServer(source, { name: t('{cli} · 本机', { cli: cliName }), client }),
+      server: async ({ cliName, client, peek }) =>
+        externalServer(source, { name: t('{cli} · 本机', { cli: cliName }), client, peek }),
       release: async (client) => releaseExternal(source, client),
     }),
   }
@@ -51,6 +51,11 @@ function toEntry(m: PluginManifest, g: MountToolGroup): MountEntry {
 export const pluginToolSource: MountSource = {
   id: 'plugin-tools',
   entries: async () => activePlugins().flatMap((m) => (m.mount?.tools ?? []).map((g) => toEntry(m, g))),
+  releaseGone(itemId, client) {
+    const plugin = pluginOfItem(itemId)
+    if (plugin) releaseExternal(`plugin:${plugin}`, client)
+    return !!plugin
+  },
 }
 
 // 插件的入口登记上了（面板启动、插件更新、重新打开）：刚才「没跑起来」的那几组现在能带了

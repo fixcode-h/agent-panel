@@ -100,7 +100,15 @@ export function mountAgent(cli: string, o: { force?: boolean; picks?: Record<str
     const all = await mountEntries()
     const old = picksOf(await loadPicks(), cli)
     const picks = def.mount ? await nextPicks(def, all, m, old, { set: o.picks, seen: true }) : old
-    await mountNow(def, { all, picks, mount: m, force: o.force })
+    // 已经挂着的重新写：插件的入口还没登记上时那一组照旧，不然凭据会跟着换，它的对话和任务就找不回来了
+    const input = { all: holdMounted(all, m), mount: m }
+    try {
+      await mountNow(def, { ...input, picks, force: o.force })
+    } catch (e) {
+      // 目录里已经是新勾的样子、带着刚作废的凭据：照原来的勾选换回去
+      if (m?.via === 'native' && !m.leaving) await refreshNow(def, { ...input, mount: m, picks: old }).catch(() => {})
+      throw e
+    }
     if (def.mount) await savePicks(cli, picks)
     await placeUnmountScript()
     log.info('mounts', `已挂载到 ${def.name}`, { via: def.mount ? 'native' : 'doc' })

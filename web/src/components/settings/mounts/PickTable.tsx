@@ -87,7 +87,8 @@ export function PickTable({ mounts }: { mounts: Mounts }) {
           id: c.row.cli,
           label: c.row.name,
           color: cliColor(c.row.cli),
-          note: c.row.status === 'unmounted' ? t('没挂载') : undefined,
+          // 旧挂法只有一段文字，勾选要换成新的以后才算数
+          note: c.row.status === 'unmounted' ? t('没挂载') : c.row.status === 'legacy' ? t('旧挂法') : undefined,
         }))}
         groups={groupsOf(st.items).map((g) => groupView(g.category, g.items, cols, fresh, st, mounts, openSkill))}
         onPick={(cli, ids, on) => mounts.pick(cli, Object.fromEntries(ids.map((id) => [id, on])))}

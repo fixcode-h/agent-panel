@@ -4,7 +4,7 @@
  * 那个位置上已经有别的东西时一律不碰：可能是用户自己的技能。
  * 这里只有认和删，只用 Node 自带模块：清理脚本（../unmount-cli.ts）也用它。放上去在 ../pointers/links.ts
  */
-import { lstat, readFile, readlink, rm, rmdir, unlink } from 'node:fs/promises'
+import { lstat, readdir, readFile, readlink, rm, rmdir, unlink } from 'node:fs/promises'
 import path from 'node:path'
 
 /** 复制的那一份里的记号，内容是它从哪来 */
@@ -50,5 +50,9 @@ export async function removeLink(file: string): Promise<void> {
   const st = await lstat(file).catch(() => undefined)
   if (!st) return
   if (st.isSymbolicLink()) return unlink(file).catch(() => rmdir(file))
-  if ((await linkTarget(file))?.mode === 'copy') await rm(file, { recursive: true, force: true, maxRetries: 5 })
+  if ((await linkTarget(file))?.mode !== 'copy') return
+  const gone = (f: string) => rm(f, { recursive: true, force: true, maxRetries: 5 })
+  // 记号最后删：里面有文件正被打开、只删掉一部分时，剩下的那份下次还认得出是面板的
+  for (const name of await readdir(file)) if (name !== COPY_MARK) await gone(path.join(file, name))
+  await gone(file)
 }

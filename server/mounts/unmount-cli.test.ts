@@ -140,3 +140,14 @@ test('用户改过的、读不通的不动，退出码说明还有剩的；--for
   assert.deepEqual(snap(), FILES)
   assert.equal(run(['--what']).code, 1)
 })
+
+test('账本在、但不含现在这几处（换过数据目录、账本被清空）：不能说「没有面板写的内容」，--force 照标记撤', async () => {
+  await mountAll()
+  await writeLedger({ version: 2, agents: {} })
+  const r = run(['--data', data])
+  assert.equal(r.code, 2, r.out)
+  assert.match(r.out, /--force/)
+  assert.match(get('.codex/config.toml'), /gptimage/)
+  assert.equal(run(['--data', data, '--force']).code, 0)
+  assert.doesNotMatch(JSON.stringify(snap()), /agent-panel/)
+})

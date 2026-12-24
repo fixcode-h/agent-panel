@@ -18,10 +18,10 @@ import { clearSame } from './conflicts.ts'
 import { layoutFiles, MCP_FILE } from './dir/layouts.ts'
 import { agentMountDir } from './dir/paths.ts'
 import { writeTree } from './dir/write-tree.ts'
-import type { MountEntry } from './items/index.ts'
+import { releaseGone, type MountEntry } from './items/index.ts'
 import { readLedger, writeLedger } from './ledger.ts'
 import { planAgent, type AgentPlan } from './plan.ts'
-import { applyWrites, inspectWrites, undoWrites } from './pointers/index.ts'
+import { applyWrites, inspectWrites, undoWrites, type PointResult } from './pointers/index.ts'
 
 const DOC = 'AGENTS.md'
 
@@ -74,16 +74,20 @@ async function takeBack(issued: Servers['issued']) {
     await x.entry.release?.(x.client).catch((e) => log.warn('mounts', '作废凭据失败', { error: (e as Error).message }))
 }
 
-/** 不再用的凭据作废。来源不在了的（插件关了）先留在账上：再打开时接着用原来那一个，它的对话和任务都跟着凭据 */
-async function dropClients(all: MountEntry[], old: Record<string, string>, now: Record<string, string>) {
+/**
+ * 不再用的凭据：gone 是要作废的，等账记好了再作废（没记成时配置退回去，还得用它）。
+ * 来源不在了的（插件关了）先留在账上：再打开时接着用原来那一个，它的对话和任务都跟着凭据
+ */
+function sortClients(all: MountEntry[], old: Record<string, string>, now: Record<string, string>) {
   const kept: Record<string, string> = { ...now }
+  const gone: Servers['issued'] = []
   for (const [id, client] of Object.entries(old)) {
     if (now[id] === client) continue
-    const e = all.find((x) => x.item.id === id)
-    if (e?.release) await takeBack([{ entry: e, client }])
+    const entry = all.find((x) => x.item.id === id)
+    if (entry?.release) gone.push({ entry, client })
     else if (!(id in kept)) kept[id] = client
   }
-  return kept
+  return { kept, gone }
 }
 
 /** 生成它在挂载目录里的那一份；keepMcp：条目这一刻取不到，插件带的 .mcp.json 照旧 */
@@ -102,16 +106,22 @@ export const dropAgentDir = (cli: string) =>
     log.warn('mounts', '挂载目录没能删掉，下次再清', { cli, error: (e as Error).message }),
   )
 
-/** 写指向。以前「一键接入」的同名条目先让开，写成了作废它的凭据，没写成放回原处 */
-async function writePointers(plan: AgentPlan, servers: McpServer[], m: AgentMount | undefined, force: boolean) {
+interface PointerArgs {
+  mount?: AgentMount
+  force?: boolean
+  /** 记账；没记成配置跟着退回 */
+  commit: (r: PointResult) => Promise<void>
+}
+
+/** 写指向并记账。以前「一键接入」的同名条目先让开，写成了作废它的凭据，没写成放回原处 */
+async function writePointers(plan: AgentPlan, servers: McpServer[], a: PointerArgs) {
   const old = await takeOldExternal(
     plan.def.id,
     servers.map((sv) => sv.name),
   )
   try {
-    const res = await applyWrites(pointInput(plan, servers), m, force)
+    await applyWrites(pointInput(plan, servers), a.mount, !!a.force, a.commit)
     old.done()
-    return res
   } catch (e) {
     await old.restore()
     throw e
@@ -147,14 +157,12 @@ export async function mountNow(def: CliDefinition, a: MountInput): Promise<void>
   const got = await resolveServers(plan, a.mount)
   const fresh = !existsSync(plan.dir)
   try {
-    await writeAgentDir(plan, got.servers)
-    const res = await writePointers(plan, got.servers, a.mount, !!a.force)
-    await saveMount(def.id, {
-      via: plan.native ? 'native' : 'doc',
-      at: new Date().toISOString(),
-      ...res,
-      clients: await dropClients(a.all, a.mount?.clients ?? {}, got.clients),
-    })
+    await writeAgentDir(plan, got.servers, got.pending)
+    const { kept, gone } = sortClients(a.all, a.mount?.clients ?? {}, got.clients)
+    const [via, at] = [plan.native ? ('native' as const) : ('doc' as const), new Date().toISOString()]
+    const commit = (r: PointResult) => saveMount(def.id, { via, at, ...r, clients: kept })
+    await writePointers(plan, got.servers, { mount: a.mount, force: a.force, commit })
+    await takeBack(gone)
   } catch (e) {
     await takeBack(got.issued)
     if (fresh) await dropAgentDir(def.id)
@@ -180,17 +188,18 @@ export async function refreshNow(def: CliDefinition, a: MountInput & { mount: Ag
     changed = tree.written.length + tree.removed.length > 0
     if (!plan.native) return changed
     const hands = got.pending || (await inspectWrites(def, old)).some((p) => HANDS_OFF.includes(p.code))
-    const next: AgentMount = hands
-      ? // 配置没动，里面用着的凭据都不能作废；新发的记下来，下次接着用
-        { ...old, clients: { ...old.clients, ...got.clients } }
-      : {
-          ...old,
-          ...(await writePointers(plan, got.servers, old, false)),
-          clients: await dropClients(a.all, old.clients, got.clients),
-        }
-    if (JSON.stringify(next) !== JSON.stringify(old)) {
+    const save = async (next: AgentMount) => {
+      if (JSON.stringify(next) === JSON.stringify(old)) return
       await saveMount(def.id, next)
       changed = true
+    }
+    if (hands) {
+      // 配置没动，里面用着的凭据都不能作废；新发的记下来，下次接着用
+      await save({ ...old, clients: { ...old.clients, ...got.clients } })
+    } else {
+      const { kept, gone } = sortClients(a.all, old.clients, got.clients)
+      await writePointers(plan, got.servers, { mount: old, commit: (r) => save({ ...old, ...r, clients: kept }) })
+      await takeBack(gone)
     }
   } catch (e) {
     await takeBack(got.issued)
@@ -202,11 +211,13 @@ export async function refreshNow(def: CliDefinition, a: MountInput & { mount: Ag
 
 /** 撤掉写过的每一处；用户改过的（没 force）留着、账上也留着那几条，其余全撤 */
 export async function unmountNow(cli: string, m: AgentMount, a: { all: MountEntry[]; force?: boolean }) {
-  const { left } = await undoWrites(cli, m, !!a.force)
-  const clients = await dropClients(a.all, m.clients, {})
-  await saveMount(cli, left.length ? { ...m, writes: left, clients: {}, leaving: true } : undefined)
-  if (Object.keys(clients).length)
-    log.info('mounts', '插件没开着，发给这个 Agent 的凭据没能作废', { cli, items: Object.keys(clients) })
+  const { left } = await undoWrites(cli, m, !!a.force, (rest) =>
+    saveMount(cli, rest.length ? { ...m, writes: rest, clients: {}, leaving: true } : undefined),
+  )
+  const { kept, gone } = sortClients(a.all, m.clients, {})
+  await takeBack(gone)
+  for (const [id, client] of Object.entries(kept))
+    log.info('mounts', '插件没开着，发给这个 Agent 的凭据等它打开时作废', { cli, id, taken: releaseGone(id, client) })
   // 还有指着它的就留着目录，免得那几处指到一个不存在的地方
   if (!left.length) await dropAgentDir(cli)
   return left

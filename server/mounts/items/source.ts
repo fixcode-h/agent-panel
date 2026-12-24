@@ -19,6 +19,8 @@ export interface MountEntry {
     cli: string
     cliName: string
     client?: string
+    /** 只是给页面看写的是什么：不许发凭据，没有现成能用的就返回 undefined */
+    peek?: boolean
   }) => Promise<{ server: McpServer; client?: string } | undefined>
   /** 取消勾选、卸下时把发过的凭据作废 */
   release?: (client: string) => Promise<void>
@@ -27,4 +29,6 @@ export interface MountEntry {
 export interface MountSource {
   id: string
   entries: () => Promise<MountEntry[]>
+  /** 条目已经不在了（插件关着），它发过的凭据要作废：是这个来源的就收下、返回 true，等能作废时补做 */
+  releaseGone?: (itemId: string, client: string) => boolean
 }

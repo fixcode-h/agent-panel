@@ -143,11 +143,30 @@ function rewrite(text: string, old: TextWrite[], want: TextWant[], force: boolea
 const orDrop = (kind: TextWrite['kind'], text: string, file: string, created: Set<string>) =>
   created.has(file) && nothingLeft(kind, text) ? undefined : text
 
-export function applyWrites(a: PointInput, prev: AgentMount | undefined, force: boolean): Promise<PointResult> {
-  return outsideScope(a.def.id, scopeOf(a.def), () => settled((ch) => applyOnce(ch, a, prev, force)))
+/**
+ * 照 prev（上次的账）改成现在要的样子。没有账、用户确认过接手（force）时，文件里带面板标记的那几处当成旧账：
+ * 别的数据目录写的，或账本丢了。这次不要的一起撤掉，不然它的工具条目一直留着、带着已经作废的凭据，卸下时也没人认。
+ *
+ * commit 是记账：账没记成（盘满、数据目录不让写）也算没写成，配置退回原样——不然配置里多出几处账上没有的，
+ * 页面当成别的数据目录写的，卸下也还原不回去
+ */
+export function applyWrites(
+  a: PointInput,
+  prev: AgentMount | undefined,
+  force: boolean,
+  commit?: (r: PointResult) => Promise<void>,
+): Promise<PointResult> {
+  return outsideScope(a.def.id, scopeOf(a.def), async () => {
+    const old = prev?.writes.length || !force ? prev : { created: [], ...prev, writes: await straysOf(a.def) }
+    return settled(async (ch) => {
+      const r = await applyOnce(ch, a, old, force)
+      await commit?.(r)
+      return r
+    })
+  })
 }
 
-async function applyOnce(ch: Changes, a: PointInput, prev: AgentMount | undefined, force: boolean) {
+async function applyOnce(ch: Changes, a: PointInput, prev: PointResult | undefined, force: boolean) {
   const wants = wantsOf(a)
   // 用副本算：撤 TOML 表时会改留下来那几张记的空行数，没写成要重来时得从原来的账算起
   const old = structuredClone(prev?.writes ?? [])
@@ -192,6 +211,11 @@ async function applyOnce(ch: Changes, a: PointInput, prev: AgentMount | undefine
     } catch (e) {
       throw fileError(w.file, e)
     }
+  // 挂载目录换了地方（数据目录挪了位置、接手别的数据目录写的）：CLI 自己还记着旧地址，下一次启动先按旧的找，
+  // 那一个会话什么都读不到（Claude Code 2.1.358 实测）。清掉它记的，让它照新的登记重新记
+  const dirs = marketDirs(wantText)
+  const moved = marketDirs(oldText).filter((d) => !dirs.includes(d))
+  if (moved.length) await dropEchoes(ch, a.def, moved, before)
   const order = wants.map(placeOf)
   writes.sort((x, y) => order.indexOf(placeOf(x)) - order.indexOf(placeOf(y)))
   const created = uniq([...before, ...ch.created, ...echoes])
@@ -209,18 +233,29 @@ function missingEchoes(def: CliDefinition, known: Set<string>): string[] {
 
 /**
  * 撤掉账上的每一处；用户改过的（没 force）、读不通和拆不出来的留着，返回留下的。
- * 账是空的又 force：账本丢了，用户确认过，按文件里的标记找出来撤
+ * 账是空的又 force：账本丢了，用户确认过，按文件里的标记找出来撤。commit 是记账，没记成就都退回（同 applyWrites）
  */
-export function undoWrites(cli: string, m: AgentMount, force: boolean): Promise<{ left: MountWrite[] }> {
+export function undoWrites(
+  cli: string,
+  m: AgentMount,
+  force: boolean,
+  commit?: (left: MountWrite[]) => Promise<void>,
+): Promise<{ left: MountWrite[] }> {
   const def = getCli(cli)
   if (!def) return Promise.reject(new Error(t('没有这个 Agent：{cli}', { cli })))
   return outsideScope(cli, scopeOf(def), async () => {
     const writes = m.writes.length || !force ? m.writes : await straysOf(def)
-    return settled((ch) => undoOnce(ch, def, { ...m, writes }, force))
+    return settled((ch) => undoOnce(ch, def, { ...m, writes }, force, commit))
   })
 }
 
-async function undoOnce(ch: Changes, def: CliDefinition, m: AgentMount, force: boolean) {
+async function undoOnce(
+  ch: Changes,
+  def: CliDefinition,
+  m: AgentMount,
+  force: boolean,
+  commit?: (left: MountWrite[]) => Promise<void>,
+) {
   const left: MountWrite[] = []
   const created = new Set(m.created)
   const texts = m.writes.filter(isText)
@@ -245,14 +280,19 @@ async function undoOnce(ch: Changes, def: CliDefinition, m: AgentMount, force: b
     }
   }
   for (const w of m.writes.filter(isLink)) await undoLink(ch, w)
-  if (!left.some((w) => w.kind === 'json-key')) await dropEchoes(ch, def, m)
+  if (!left.some((w) => w.kind === 'json-key')) await dropEchoes(ch, def, marketDirs(m.writes), created)
+  await commit?.(left)
+  // 目录最后删：前面任何一步退回时，文件和链接还要放回这些目录里
   await dropEmptyDirs([...created].filter((f) => f.endsWith('/')).map((f) => f.slice(0, -1)))
   return { left }
 }
 
-/** 登记撤掉以后，CLI 自己记下来的市场和插件也清掉；市场已经被别的登记换成指向别处的不动 */
-async function dropEchoes(ch: Changes, def: CliDefinition, m: AgentMount) {
-  const dirs = m.writes.flatMap((w) => (w.kind === 'json-key' ? (marketDir(w.value) ?? []) : []))
+/** 这几处登记的市场目录 */
+const marketDirs = (ws: readonly (Want | MountWrite)[]) =>
+  ws.flatMap((w) => (w.kind === 'json-key' ? (marketDir(w.value) ?? []) : []))
+
+/** 登记撤掉、换了地方以后，CLI 自己记下来的市场（指着 dirs 的）和插件也清掉；已经被别的登记换成指向别处的不动 */
+async function dropEchoes(ch: Changes, def: CliDefinition, dirs: string[], created: ReadonlySet<string>) {
   if (!dirs.length) return
   for (const group of echoesOf(def)) {
     let ours = true
@@ -261,7 +301,7 @@ async function dropEchoes(ch: Changes, def: CliDefinition, m: AgentMount) {
         const was = await readRaw(file)
         const now = was === undefined ? undefined : jsonAt(was, at)
         if (!i) ours = now === undefined || mentions(now, dirs)
-        if (was !== undefined && ours) await ch.text(file, was, undoEcho(was, at, m.created.includes(file)))
+        if (was !== undefined && ours) await ch.text(file, was, undoEcho(was, at, created.has(file)))
       } catch (e) {
         if (e instanceof StaleFile) throw e
         // 这几个文件是 CLI 自己的记录，清不掉不影响卸下：登记已经没了，它不会再去加载

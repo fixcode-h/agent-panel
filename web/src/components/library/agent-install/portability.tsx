@@ -2,16 +2,21 @@ import { Globe, Plug, Puzzle, type LucideIcon } from 'lucide-react'
 import type { PortabilityInfo, SkillPortability } from '@shared/skills/portability'
 import { t } from '@shared/i18n'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 /**
  * 技能和面板关联度的三种显示（ADR 0100）：徽标、详情页的说明条、安装弹窗顶上的那一块共用这一份，
  * 级别的口径只在 shared/skills/portability.ts 判定
  */
-export const PORTABILITY_LOOK: Record<
-  SkillPortability,
-  { label: string; tone: 'success' | 'warning' | 'danger'; icon: LucideIcon; box: string; text: string }
-> = {
+interface Look {
+  label: string
+  tone: 'success' | 'warning' | 'danger'
+  icon: LucideIcon
+  box: string
+  text: string
+}
+const PORTABILITY_LOOK: Record<SkillPortability, Look> = {
   standalone: {
     label: t('离开面板也能用'),
     tone: 'success',
@@ -39,11 +44,21 @@ export const PORTABILITY_LOOK: Record<
   },
 }
 
+/** 离不开工具、但工具能跟着一起挂出去的（ADR 0113）：单独装过去用不了，不能说成「只能在面板用」 */
+const WITH_TOOLS: Look = {
+  label: t('要和工具一起用'),
+  tone: 'warning',
+  icon: Plug,
+  box: 'bg-warning/10',
+  text: t('核心步骤靠插件的工具，单独装过去会调不到。在「挂载到 Agent」里勾上它，工具会一起带过去。'),
+}
+const lookOf = (info: PortabilityInfo) => (info.mountable ? WITH_TOOLS : PORTABILITY_LOOK[info.level])
+
 const ICON_TONE = { success: 'text-success', warning: 'text-warning', danger: 'text-danger' }
 
 export function PortabilityBadge({ info }: { info?: PortabilityInfo }) {
   if (!info) return null
-  const look = PORTABILITY_LOOK[info.level]
+  const look = lookOf(info)
   return (
     <Badge tone={look.tone} className="text-caption" title={info.inferred ? t('技能没写声明，按正文推断') : undefined}>
       <look.icon className="h-3 w-3" />
@@ -53,8 +68,17 @@ export function PortabilityBadge({ info }: { info?: PortabilityInfo }) {
 }
 
 /** 一块淡底色的说明：级别、为什么、用到哪些工具 */
-export function PortabilityNote({ info, className }: { info: PortabilityInfo; className?: string }) {
-  const look = PORTABILITY_LOOK[info.level]
+export function PortabilityNote({
+  info,
+  className,
+  onMount,
+}: {
+  info: PortabilityInfo
+  className?: string
+  /** 去「挂载到 Agent」里这个技能的那一行；只有能连工具一起挂的才显示 */
+  onMount?: () => void
+}) {
+  const look = lookOf(info)
   return (
     <div className={cn('flex items-start gap-2 rounded-lg px-3 py-2 text-footnote', look.box, className)}>
       <look.icon className={cn('mt-0.5 h-3.5 w-3.5 shrink-0', ICON_TONE[look.tone])} />
@@ -71,6 +95,14 @@ export function PortabilityNote({ info, className }: { info: PortabilityInfo; cl
                 <span className="font-mono text-fg">{x}</span>
               </span>
             ))}
+          </>
+        )}
+        {info.mountable && onMount && (
+          <>
+            {' '}
+            <Button variant="link" onClick={onMount}>
+              {t('去挂载')}
+            </Button>
           </>
         )}
       </span>

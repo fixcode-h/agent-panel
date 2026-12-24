@@ -4,6 +4,7 @@
 
 - 影响范围：`server/paths/`（`app.ts`、`resources.ts`）、`server/bundled-skills.ts`、`server/skills/`（`old-store.ts`、`store-move.ts`、`sync.ts`、`run-skills.ts`、`skill-body.ts`、`slash-skills.ts`）；后面几期会动 CLI 定义、`server/deploy.ts`、`server/skills/agent-install.ts`、`server/library.ts`、`server/mcp-store.ts`、`server/accounts.ts`。
 - 关系：接着 ADR 0083（每轮按会话把技能交给 CLI）、2026-11-29「不污染 CLI 自己的配置」、ADR 0100（技能不写 Agent 目录）。取代 0083、0100 里「自带技能装到数据目录 `bundled-skills/`、自动更新」的部分。
+- 面板外的 Agent 也想用时走「挂载到 Agent」（[0108](./0108-mount-to-agents.md)、[0113](./0113-native-mount.md)）：用户点了才写、只写指向、卸下全撤，是第 4 条「用户明确操作」的一种，外写清单里叫 `mount`（只能写文字指路的叫 `global-doc`）。面板自己不动。
 - 设计稿：项目文件 `designs/面板内容与Agent环境隔离-设计稿.md`（盘点、各 CLI 注入机制核实、分期）。
 
 ## 背景
@@ -45,7 +46,7 @@
   - 我的技能、命令归面板（已实现）：用户的技能存数据目录 `user-skills/<名字>/`（不分 CLI，库里是「所有 Agent」那一个位置，和命令的 `commands/` 一样）。全局的每轮都放进这一轮的技能目录（`panelGlobalSkills`，等于以前 CLI 每次都读自己的用户目录），按项目的只给打开了它的项目带；切换生效方式只记一笔、不再挪文件。以前按 CLI 分开放的 `project-skills/<CLI>/` 由迁移 0022 并进来。
   - 各 CLI 自己目录里的技能、命令在库里只读（`server/library.ts` 的 `panelOnly`），左栏单独一组；详情页给「移到面板」（原件进回收站）和「复制到面板」（`adoptLibrary`，接口 `/library/adopt`）。移走是面板唯一会动这些目录的地方，记在 `library` 这一种外写名下；「安装到 Agent」的复制和卸载记在 `skill-install` 名下。
   - 迁移时不自动搬 CLI 目录里已有的技能：那些可能就是用户给终端里的 CLI 准备的，由用户自己点。
-  - MCP 库归面板（已实现）：面板里装的 MCP 工具全存 `config/mcp-library.json`（以前只有「按项目」的存这里，全局的写在各 CLI 配置里），条目多一个 `activation`，老文件没写的当按项目。全局的每轮都带（没有项目的 Chat 也带），按项目的只给打开了它的项目带，都走 `mcpStore.inject`；没写 `inject` 的 CLI（Pi、Command Code）退回写进它自己的配置，界面注明。各 CLI 自己配置里已有的条目只读（`McpEntry.own`），一行一个「移到面板」（`adoptMcpEntry`，`POST /mcp-tools/:name/adopt`）：存进库、把能注入的 CLI 配置里那一份删掉。升级时不自动搬：以前面板写进 CLI 配置的全局条目升级后显示成「Agent 自己的配置」，由用户点。两个保存接口（`/mcp-tools`、`/project-mcp`，同一个库）的请求都要写明 `mode`（`create` / `update`）：新建遇到列表上已有的名字（包括只在 Agent 自己配置里的）报错，不写 `mode` 也报错；两个页面的编辑弹窗是同一个（`McpEntryDialog`）。
+  - MCP 库归面板（已实现）：面板里装的 MCP 工具全存 `config/mcp-library.json`（以前只有「按项目」的存这里，全局的写在各 CLI 配置里），条目多一个 `activation`，老文件没写的当按项目。全局的每轮都带（没有项目的 Chat 也带），按项目的只给打开了它的项目带，都走 `mcpStore.inject`；没写 `inject` 的 CLI（Pi、Command Code）退回写进它自己的配置，界面注明。各 CLI 自己配置里已有的条目只读（`McpEntry.own`），一行一个「收进面板」（`adoptMcpEntry`，`POST /mcp-tools/:name/adopt`）：只复制进库，它自己配置里那份原样留着、面板外照常用（2026-12-24 起，0113；以前叫「移到面板」，会把那一份删掉）。在面板里改、删库里的条目也不动那一份。升级时不自动搬：以前面板写进 CLI 配置的全局条目升级后显示成「Agent 自己的配置」，由用户点。两个保存接口（`/mcp-tools`、`/project-mcp`，同一个库）的请求都要写明 `mode`（`create` / `update`）：新建遇到列表上已有的名字（包括只在 Agent 自己配置里的）报错，不写 `mode` 也报错；两个页面的编辑弹窗是同一个（`McpEntryDialog`）。
   - 还没做：插件入口和检查规则同步。
 - **四期**（已实现，2026-12-16 用真 Pi 1.10、Command Code 1.96 核实入口）：
   - Pi 的自定义 API：扩展里 `pi.registerProvider()` 能登记提供方，写法和 `models.json` 的条目一样，密钥照样引用环境变量。模型表改存面板目录 `cli-config/pi/models.json`（定义里的路径写 `{panelDir}`，不算外写），旁边放一个扩展 `agent-panel-api.ts`（`auth.api.files`），API 方式下启动参数带 `-e`（`auth.api.args`），列模型也带。扩展登记的模型不像读文件那样补默认值，缺 `input`、`cost` 时列模型、发请求会直接报错，扩展里按 Pi 读文件的默认值补上。按模型的默认强度（`settings.json` 的 `modelThinkingLevels`）不再写：它只是为了在终端里直接用 Pi 时和面板一致，面板每轮都传 `--thinking`。

@@ -11,6 +11,8 @@ import { Badge } from '@/components/ui/badge'
 import { MenuItem } from '@/components/ui/menu'
 import { DetailHeader } from '@/components/layout/Detail'
 import { ALL_AGENTS } from '@shared/commands'
+import { skillItemId } from '@shared/mounts/items'
+import { useOpenMounts } from '@/lib/mounts/open'
 import { cn } from '@/lib/utils'
 import { SkillFiles, type FilesApi } from '@/components/library/SkillFiles'
 import { SkillBrowser } from '@/components/library/SkillBrowser'
@@ -59,6 +61,7 @@ export function LibraryDetail({
   onPickCli: (cli: string) => void
 }) {
   const { kind, name } = item
+  const openMounts = useOpenMounts()
   const [cli, setCli] = useState(item.cli)
   const [content, setContent] = useState<string | null>(null)
   const [saved, setSaved] = useState('')
@@ -209,7 +212,17 @@ export function LibraryDetail({
           kind === 'skill' ? 'py-2.5' : 'max-w-[1100px] gap-4 pt-5 pb-12',
         )}
       >
-        <CopyWhere here={here} cli={cli} path={path} label={label} onPick={pick} />
+        <CopyWhere
+          here={here}
+          cli={cli}
+          path={path}
+          label={label}
+          onPick={pick}
+          // 命令、按项目生效的技能不对外（外面分不清是哪个项目）
+          onMount={
+            kind === 'skill' && activationIn(here, cli) !== 'project' ? () => openMounts(skillItemId(name)) : undefined
+          }
+        />
         {readonly && (
           <AgentCopyNotice
             cli={cli}

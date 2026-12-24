@@ -78,12 +78,14 @@ export const externalEntryName = (source: string) => providers.get(source)?.name
 
 /**
  * 给挂载用的条目：带着上次的凭据来就接着用它（ChatGPT 对话、任务和保存目录都跟着凭据走，换一个就找不回来），
- * 没有或已经被撤销的发一个新的。没登记时返回 undefined
+ * 没有或已经被撤销的发一个新的。没登记时返回 undefined。
+ * peek 只看不发（页面预览）：凭据已经失效也返回 undefined——发了没人记账，每看一次页面就多一个作废不掉的
  */
-export function externalServer(source: string, a: { name: string; client?: string }) {
+export function externalServer(source: string, a: { name: string; client?: string; peek?: boolean }) {
   const p = providers.get(source)
   if (!p) return undefined
   const kept = a.client ? p.server(a.client) : undefined
+  if (a.peek && !kept) return undefined
   const client = kept ? a.client! : p.issue(a.name, []).id
   const sv = kept ?? p.server(client)
   if (!sv) throw new Error(t('凭据刚发出就失效了，请重试'))

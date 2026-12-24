@@ -114,7 +114,7 @@ export const sectionsFor = (clis: CliDefinition[], plugins: Section[], mcp: Sect
     id: 'mounts',
     label: t('挂载到 Agent'),
     icon: Link2,
-    aliases: ['挂载', '挂到哪', '挂什么', '面板外使用', '外面也用', '通用约定', '桌面版 Codex', '共用技能'],
+    aliases: ['挂载', '卸下', '挂到哪', '挂什么', '面板外使用', '外面也用', '通用约定', '桌面版 Codex', '共用技能'],
   },
   { id: 'apis', label: t('API 配置'), icon: KeyRound },
   ...clis.map((c) => ({ id: `cli:${c.id}`, label: c.name, cli: c })),
