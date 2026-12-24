@@ -133,7 +133,8 @@ export function revertRoutes(s: TasksScope): Hono {
     const dir = await s.taskDir(tk)
     if (!dir) return s.bad(c, t('任务没有工作目录'), 404)
     let r: UndoResult = { ok: true, files: [file] }
-    const ch = convChanges(tk.messages)
+    // 已经合回父对话的几轮不在里面：只撤得到上次合回的样子，那几轮不能跟着记成撤掉了，不然卡片、右栏上就没有它了
+    const { undo: ch } = undoable(tk, tk.messages)
     try {
       if ((await gitNumstat(dir, tk.baseRef).catch(() => null)) === null) {
         // 不是 git 的项目：按每一轮的留底撤（ADR 0112），用户自己之后又改的地方保留

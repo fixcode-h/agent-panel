@@ -154,6 +154,10 @@ test('合回之后又改出来的照样能撤：只撤到上次合回的样子�
   refused(await post('page', '/revert', { path: 'page-1.txt' }), '合回以后没再动过的文件')
   const one = await post('page', '/revert', { path: 'page.txt' })
   assert.deepEqual([one.ok, read(wt, 'page.txt')], [true, '1'])
+  // 合回去的那一轮不跟着记成撤掉：记了的话它从卡片、右栏上消失，看着像父对话里也没有了
+  assert.deepEqual([(await turn('page', 'a1')).undone, (await turn('page', 'a2')).undone], [undefined, ['page.txt']])
+  assert.ok((await get('page')).changes.some((x) => x.path === 'page.txt'))
+  refused(await post('page', '/revert', { path: 'page.txt' }), '撤到合回时的样子以后')
   const all = await post('page', '/conv-revert')
   assert.deepEqual(
     [all.ok, all.files, read(wt, 'page-2.txt'), read(wt, 'page-1.txt')],
