@@ -60,17 +60,28 @@ test('attachCode：只给可能在修 Bug 的对话带代码改动，测试和�
           task({ id: 'fix-card', fixCard: true, spans: [{ from, to }] }),
           task({ id: 'need', spans: [{ from, to }] }),
           task({ id: 'gone', userBug: true, spans: [{ from: 'deadbeef', to }] }),
+          task({ id: 'undone', userBug: true, spans: [{ from, to, undone: ['src/nav.ts'] }] }),
+          task({
+            id: 'again',
+            userBug: true,
+            spans: [
+              { from, to, undone: ['src/nav.ts'] },
+              { from, to },
+            ],
+          }),
         ],
       },
     ]
     await attachCode(projects, () => dir)
-    const [bug, card, need, gone] = projects[0].tasks
+    const [bug, card, need, gone, undone, again] = projects[0].tasks
     assert.match(bug.code, /^diff --git a\/src\/nav\.ts/)
     assert.match(bug.code, /\+export const atBottom = \(s: boolean\) => s/)
     assert.doesNotMatch(bug.code, /nav\.test\.ts|README\.md/, '测试和文档不放进材料')
     assert.equal(card.code, bug.code, '写了「修复」总结卡的也给')
     assert.equal(need.code, '', '需求不贴代码，不给改动')
     assert.equal(gone.code, '', '快照没了读不出来：不给，也不让整次提炼失败')
+    assert.equal(undone.code, '', '在右栏单独撤掉的文件不当成修复的代码')
+    assert.equal(again.code, bug.code, '撤掉以后又改的照样给')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
