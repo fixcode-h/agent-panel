@@ -7,7 +7,7 @@ import test from 'node:test'
 import type { TurnChanges } from '../schema.ts'
 import { childReport, newTask } from '../task.ts'
 import { setLang } from '../i18n.ts'
-import { needsRedo, undoneSince } from './undone.ts'
+import { needsRedo, redoing, undoneSince } from './undone.ts'
 
 setLang('zh')
 const [t1, t2, t3] = ['01', '02', '03'].map((d) => `2026-12-${d}T00:00:00.000Z`)
@@ -48,6 +48,8 @@ test('整轮撤、一个个撤、撤回时连文件一起撤都算撤光；还�
   for (const [what, want, tk] of cases) assert.equal(undoneSince(tk), want, what)
   const asked = (at: string) => kid([gone], { child: { wrapRequest: { state: 'requested', at } } }) as never
   assert.deepEqual([needsRedo(asked(t1)), needsRedo(asked(t3))], [t2, ''], '撤光以后它自己又请了收尾的照常收')
+  const said = (at: string, turnDoneAt = '') => ({ ...kid([gone, { id: 'u', role: 'user', at }]), turnDoneAt })
+  assert.deepEqual([redoing(said(t1)), redoing(said(t3)), redoing(said(t3, t3))], [false, true, false])
 })
 
 test('撤光了的报给父对话：那一步接着等并写明原因，撤的那一下不发信，之后又说过一轮才发', () => {
@@ -61,6 +63,10 @@ test('撤光了的报给父对话：那一步接着等并写明原因，撤的�
   assert.deepEqual(report(), ['done', 'hold', REDO, false])
   assert.deepEqual(report({}, [gone, { id: 'm2', at: t3 }]), ['done', 'hold', REDO, true])
   assert.deepEqual(report({ status: 'stopped', stopReason: 'restart' }), ['stopped', 'hold', REDO, false])
+  // 已经让它重做、做到一半停下的：写成「等它重做」的话，看不出它是停着的，用户单独停的也没有信
+  const redo = [gone, { id: 'u2', role: 'user', at: t3 }]
+  const [state, settle, why, notify] = report({ status: 'stopped', stopReason: 'user' }, redo)
+  assert.deepEqual([state, settle, why === REDO, notify], ['stopped', 'hold', false, true])
   const wrapRequest = { state: 'requested', at: t1, info: '' }
   assert.deepEqual(report({ child: { wrapRequest } }), ['wrapup', 'hold', REDO, false])
   // 还有别的没做完、在等的：先说那个

@@ -3,7 +3,7 @@ import { openWork, settleWait } from '../../../../shared/plan/index.ts'
 import { undoneNext } from '../../../../shared/prompt/letters/child-report.ts'
 import type { Task } from '../../../../shared/schema.ts'
 import { taskDeleted } from '../../../../shared/task.ts'
-import { needsRedo, undoneSince } from '../../../../shared/turn/undone.ts'
+import { needsRedo, redoing, undoneSince } from '../../../../shared/turn/undone.ts'
 import { log } from '../../../log.ts'
 import { countedTask } from '../../children/unaccepted.ts'
 import { isolated } from '../../helpers.ts'
@@ -59,14 +59,15 @@ export async function closeMergedKids(s: Scope, parent: Task): Promise<string[]>
 
 /**
  * 父对话继续时，改动从没收下过、又被用户撤光的子对话：不收口、不拉起来（它不知道自己的改动没了，会当成做完了去请收尾），
- * 写进续接说明让父对话和用户定。计划还没做完的不算在内，照旧接着做；用户单独停掉的另有说法（kidsSkipNote）
+ * 写进续接说明让父对话和用户定。计划还没做完的、撤光以后已经让它重做却被打断的（redoing）不算在内，照旧接着做；
+ * 用户单独停掉的另有说法（kidsSkipNote）
  */
 export async function undoneKids(s: Pick<TasksScope, 'store' | 'live'>, parentId: string): Promise<Task[]> {
   const out: Task[] = []
   for (const k of (await s.store.childrenOf(parentId)).filter(open)) {
     const kid = await countedTask(s, k.id)
     if (!kid || kid.working || kid.status === 'failed' || openWork(kid).length || diagnosisLeft(kid)) continue
-    const halted = kid.status === 'stopped' && kid.stopReason === 'user'
+    const halted = kid.status === 'stopped' && (kid.stopReason === 'user' || redoing(kid))
     if (!halted && needsRedo(kid)) out.push(kid)
   }
   return out

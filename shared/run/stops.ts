@@ -2,6 +2,8 @@ import type { EngineHost, Orchestra } from '../engine/host.ts'
 import type { Task, TaskStep } from '../schema.ts'
 import { pauseStep } from '../task.ts'
 
+export { answeredAll } from './answered.ts'
+
 /*
  * 只停对话的一部分（一个子任务、一次工作流运行）用的开关：对话本身不停。
  * 从 engine.ts 拆出来：界面的终止按钮（服务端路由）、对话的 stop_subtask / 父对话的 stop_workflow 都走这里
@@ -133,17 +135,6 @@ export function userCutWork(host: EngineHost) {
   // 计划还没做完（含在等结果的步骤）：活没干完
   const plan = task.plans?.at(-1)
   return !!plan && !plan.doneAt && plan.steps.some((s) => s.status !== 'done' && s.status !== 'skipped')
-}
-
-/**
- * 被停下时这一轮其实已经答完了没有：保活的进程回复完停在等下一句，之后被停止、换 CLI、父对话结束而收掉，
- * 这时 CLI 已经报过这一轮完成（turnDoneAt），而且晚于最后一条用户消息，就算正常结束，不能记成被打断。
- */
-export function answeredAll(task: Task, turn: { startedAt: string }) {
-  const done = Date.parse(task.turnDoneAt ?? '')
-  if (!Number.isFinite(done) || done < Date.parse(turn.startedAt)) return false
-  const lastAsk = [...task.messages].reverse().find((m) => m.role === 'user')
-  return !lastAsk?.at || done >= Date.parse(lastAsk.at)
 }
 
 /**

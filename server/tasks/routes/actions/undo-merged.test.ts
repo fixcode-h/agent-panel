@@ -5,7 +5,7 @@
  * - 自己用 git 合回去的，撤的时候认出来；没合过、只是几轮改动互相抵消的不当成合过；合了又在原分支上退掉的照常能撤；
  * - 合回（收下）以后又改的全撤掉：回到收下时的样子，排在后面的马上开始；从没合回过就撤光的不算合回；
  * - 从没收下过就撤光的（撤回到前面连文件一起撤的也算）：父计划接着等、写明在等它重做，父对话继续、收尾都不收它；
- *   记录里混着用户改的、改了又改回去的也认得出；
+ *   记录里混着用户改的、改了又改回去的也认得出；已经让它重做又被打断的照常接着做；
  * - 合回去的那几轮被撤回、重新生成截掉以后，照样只撤到上次合回的样子；撤回时留下的文件还算没收下；
  * - 分支收掉以后在父对话目录里照旧能撤；再继续、分支重建以后，以前的几轮又撤不了。
  * 真仓库 + 真服务端接口，CLI 用 scripts/fake-cli。
@@ -50,7 +50,7 @@ git(repo, 'init', '-q', '-b', 'dev')
 git(repo, 'config', 'user.name', 't')
 git(repo, 'config', 'user.email', 't@t')
 const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never', 'singly', 'cut', 'rewound', 'reset']
-KIDS.push('flip')
+KIDS.push('flip', 'broken')
 for (const id of KIDS) writeFileSync(path.join(repo, `${id}.txt`), '0\n')
 git(repo, 'add', '.')
 git(repo, 'commit', '-qm', 'init')
@@ -82,7 +82,7 @@ for (const id of KIDS) {
 }
 // 和父对话共用目录的，和几个排在别人后面的
 await add('shared', { parentTaskId: 'parent' })
-for (const id of ['again', 'fresh', 'left', 'mixed'])
+for (const id of ['again', 'fresh', 'left', 'mixed', 'half'])
   await add(id, { parentTaskId: 'parent', baseRef: git(repo, 'rev-parse', 'HEAD') })
 for (const id of ['undone', 'never', 'singly', 'rewound', 'shared', 'again', 'fresh', 'flip', 'mixed'])
   await add(`next-${id}`, { parentTaskId: 'parent' })
@@ -387,7 +387,18 @@ test('分支收掉以后撤的就是父对话目录里那份，照旧能撤；�
 })
 
 test('父对话继续时：撤光的子对话不收口、不删分支，排在后面的接着等，续接说明里说清是用户撤掉的', async () => {
-  await handedOver('never', 'fresh')
+  for (const id of ['broken', 'half']) await round(id, 1, { [`${id}.txt`]: '1' })
+  Object.assign(await get('half'), { child: { unaccepted: 1 } })
+  await handedOver('never', 'fresh', 'broken', 'half')
+  for (const id of ['broken', 'half']) {
+    assert.equal((await post(id, '/conv-revert')).ok, true)
+    assert.deepEqual(await parentStep(id), REDO)
+    await new Promise((r) => setTimeout(r, 5))
+    const now = new Date().toISOString()
+    ;(await get(id)).messages.push(TaskMessage.parse({ id: 'u2', role: 'user', text: '换个办法重做', at: now }))
+    Object.assign(await get(id), { status: 'stopped', stopReason: 'parent' })
+    assert.equal((await send('PATCH', id, '', { pinned: true })).status, 200)
+  }
   Object.assign(await get('parent'), { status: 'stopped', stopReason: 'user' })
   ;(await get('parent')).messages.push(TaskMessage.parse({ id: 'pu', role: 'user', text: '接着做', at }))
   assert.equal((await post('parent', '/resume')).status, 200)
@@ -399,6 +410,8 @@ test('父对话继续时：撤光的子对话不收口、不删分支，排在�
   assert.match(told, /改动被用户撤掉了的子对话：[^\n]*「never」[^\n]*要不要重做由你和用户定/)
   assert.match(told, /改动被用户撤掉了的子对话：[^\n]*「fresh」/)
   assert.doesNotMatch(told, /已经合回的子对话：[^\n。]*「never」/)
+  assert.match(told, /一起中断的子对话已经由面板拉起来接着做：[^。]*「broken」[^。]*「half」/)
+  assert.doesNotMatch(told, /改动被用户撤掉了的子对话：[^\n。]*「(broken|half)」/)
 })
 
 test('共用目录的子对话收下以后又改了两个文件：单独撤掉一个还不放行，两个都撤掉才变回已完成、排在后面的开始', async () => {

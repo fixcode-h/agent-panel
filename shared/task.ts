@@ -35,7 +35,7 @@ import { lastFailureKind, transientKind } from './tasks/failure.ts'
 import type { AnalysisKind } from './tasks/task-analysis.ts'
 import { designPending } from './design-child/index.ts'
 import { diagnosisLeft } from './bug/phase.ts'
-import { needsRedo } from './turn/undone.ts'
+import { needsRedo, redoing } from './turn/undone.ts'
 
 /** 子对话完成的流转、子对话在做什么 / 等什么、按天分组拆在下面三个文件：从这里原样转出，调用方不用改 */
 export * from './children/flow.ts'
@@ -795,7 +795,7 @@ export const stopEnds = (reason: StopReason | undefined) => !!reason && STOP_END
  * more：这一轮结束后还要接着处理排队的消息（面板交过来的、执行中收到的），也算还在执行
  */
 export function childReport(
-  task: Parameters<typeof childFacts>[0] & { messages?: TaskMessage[]; bug?: Task['bug'] },
+  task: Parameters<typeof childFacts>[0] & Partial<Pick<Task, 'messages' | 'bug' | 'turnDoneAt'>>,
   x: { background?: string[]; more?: boolean; unmerged?: boolean; childNeeds?: number } = {},
 ): ChildReport {
   const facts = childFacts(task, { background: x.background?.length, unmerged: x.unmerged, childNeeds: x.childNeeds })
@@ -814,11 +814,12 @@ export function childReport(
       .slice(0, 3)
       .map((n) => t('「{name}」', { name: n }))
       .join(t('、')) + (list.length > 3 ? t(' 等 {n} 项', { n: list.length }) : '')
-  // 改动被撤光了（shared/turn/undone.ts）：没有别的要做、要等的时候才这样说，计划没做完、诊断没走完的照旧说原来的
+  // 改动被撤光了（shared/turn/undone.ts）：没有别的要做、要等的时候才这样说，计划没做完、诊断没走完的照旧说原来的；
+  // 已经让它重做、做到一半停下的也是，写「等它重做」的话看不出它是停着的
   const undone = needsRedo(task)
   const idle =
     (state === 'done' && task.bug?.diagnoses?.at(-1)?.status !== 'cancelled') ||
-    (state === 'stopped' && !stopEnds(task.stopReason)) ||
+    (state === 'stopped' && !stopEnds(task.stopReason) && !redoing(task)) ||
     (state === 'unfinished' && !work.length && !diagnosisLeft(task) && !facts.unaccepted) ||
     (state === 'wrapup' && task.child?.wrapRequest?.state === 'requested')
   if (undone && idle) {

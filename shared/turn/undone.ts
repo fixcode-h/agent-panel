@@ -1,11 +1,13 @@
-import type { Task } from '../schema.ts'
+import type { Task, TaskMessage } from '../schema.ts'
 import { settledSince, unacceptedFiles } from '../children/unaccepted.ts'
+import { answeredAll, lastAsk } from '../run/answered.ts'
 import { leftEdits } from './left-files.ts'
 import { turnRecords, type TurnRecord } from './turn-records.ts'
 
 type Kid = Partial<Pick<Task, 'parentTaskId' | 'resolved' | 'mergedAt' | 'child' | 'worktree'>> & {
   messages?: TurnRecord[]
 }
+type Asked = Kid & Partial<Pick<Task, 'turnDoneAt'>> & { messages?: Pick<TaskMessage, 'role' | 'at'>[] }
 
 const latest = (at: string[]) => at.sort().at(-1) ?? ''
 
@@ -47,4 +49,15 @@ const askedAgain = (tk: Kid, undone: string) => (tk.child?.wrapRequest?.at ?? ''
 export function needsRedo(tk: Kid): string {
   const undone = undoneSince(tk)
   return undone && !askedAgain(tk, undone) ? undone : ''
+}
+
+/**
+ * 撤光以后用户（父对话）又交代了它、还没答完：正在重做，或者重做到一半被停下、被面板重启打断。
+ * 要不要重做已经有人定了：停下的按普通的「已中断」说，父对话继续时照常拉起来，不再问一遍
+ */
+export function redoing(tk: Asked): boolean {
+  const undone = undoneSince(tk)
+  const ask = lastAsk(tk.messages)
+  if (!undone || !ask || ask.at <= undone) return false
+  return !answeredAll({ turnDoneAt: tk.turnDoneAt, messages: tk.messages ?? [] }, { startedAt: '' })
 }
