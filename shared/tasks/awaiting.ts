@@ -8,12 +8,13 @@
  */
 import type { Task } from '../schema.ts'
 import { activeWait } from '../conv-watch/index.ts'
+import { askFirst } from '../plan/ask-first.ts'
 import { runRunning, userWaiting } from '../task.ts'
 import { helpersWorking } from './helpers.ts'
 
 /**
  * 等待的种类（按判断的先后排）：
- * - asking：等用户回答、确认、动手
+ * - asking：等用户回答、确认、动手；用户喊停了一次运行，计划停在「先问用户」（shared/plan/ask-first.ts）
  * - input：排着要接着处理的消息，或者正在启动
  * - background：后台命令的结果。常驻服务（BgJob.service）不算：它一直跑到被停掉，不会推结果回来
  * - helpers / workflow：派出去的子任务、自己的工作流运行
@@ -62,12 +63,12 @@ export interface AwaitInput {
 /** 从任务和服务端的事实算出每种等待 */
 export function awaitFacts(
   tk: Pick<Task, 'requests' | 'status' | 'steps'> &
-    Partial<Pick<Task, 'child' | 'bug' | 'userActions' | 'runs' | 'watch'>>,
+    Partial<Pick<Task, 'child' | 'bug' | 'userActions' | 'runs' | 'watch' | 'plans'>>,
   x: AwaitInput,
 ): AwaitFacts {
   const wrap = tk.child?.wrapRequest?.state
   return {
-    asking: userWaiting(tk),
+    asking: userWaiting(tk) || !!askFirst(tk),
     input: x.input,
     background: x.background > 0,
     helpers: helpersWorking(tk),

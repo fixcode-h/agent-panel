@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { RequestAnswer } from '../../../../shared/schema.ts'
 import { taskActionsContract } from '../../../../shared/api-contract/task-actions.ts'
 import { trackWait } from '../../../../shared/task.ts'
+import { releaseAskFirst } from '../../../../shared/plan/ask-first.ts'
 import { answerRequest } from '../../../exec/requests.ts'
 import { t } from '../../../../shared/i18n.ts'
 import type { TasksScope } from '../../scope.ts'
@@ -39,8 +40,11 @@ export function answerRoutes(s: TasksScope): Hono {
     const e = s.live.get(c.req.param('id'))
     const body = RequestAnswer.safeParse(await c.req.json())
     if (!body.success) return s.bad(c, z.prettifyError(body.error))
+    const asked = e?.task.requests.find((r) => r.id === c.req.param('rid'))
     if (!e || !answerRequest(e.task, c.req.param('rid'), body.data, randomUUID))
       return s.bad(c, t('这个请求已经结束了'), 404)
+    // 计划停在「先问用户」、Agent 用提问卡问的：答了就是用户发话了。停下以前就弹着的问的是别的事，不算
+    if (asked?.kind === 'question' && body.data.allow) releaseAskFirst(e.task, undefined, asked.at)
     e.task.updatedAt = new Date().toISOString()
     trackWait(e.task)
     await s.store.update(e.task.id, e.task)

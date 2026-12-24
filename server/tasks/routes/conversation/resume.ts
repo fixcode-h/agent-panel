@@ -1,10 +1,11 @@
 import { Hono } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { Task, type TaskMessage, type Workflow, defaultAgent } from '../../../../shared/schema.ts'
-import { blockedStep, taskFlow, taskWorkflows } from '../../../../shared/flow/index.ts'
+import { blockedStep, flowOver, taskFlow, taskWorkflows } from '../../../../shared/flow/index.ts'
 import { taskSnapshot } from '../../../../shared/builtin/default.ts'
 import { exposeSlots } from '../../../../shared/expose.ts'
 import { settleWait } from '../../../../shared/plan/index.ts'
+import { releaseAskFirst } from '../../../../shared/plan/ask-first.ts'
 import { endStopRelease } from '../../../../shared/grants/store.ts'
 import { kidsSkipNote, rearmKidWait, resumeNote, sortStoppedKids } from '../../../../shared/resume-kids.ts'
 import { closeFlow, reportPending, dropEndNotes, taskDeleted, withAttachments } from '../../../../shared/task.ts'
@@ -35,6 +36,9 @@ export function resumeRoutes(s: TasksScope): Hono {
     if (!tk) return s.bad(c, t('任务不存在'), 404)
     if (tk.imported) return s.bad(c, s.READONLY, 409)
     if (tk.mode !== 'workflow') return s.bad(c, t('只有工作流任务可以结束流程'))
+    // 已经结束的不再结束一遍（另一个窗口先点了）：重复写「你结束了这次运行」，还会再给发起它的对话发一封信
+    if (flowOver(tk)) return s.bad(c, t('这次运行已经结束了'), 409)
+    if (tk.flowRun?.phase === 'ready') return s.bad(c, t('这次运行已经做完了，没有要结束的流程'), 409)
     closeFlow(tk, randomUUID())
     const saved = await s.store.update(id, tk)
     // 从对话里起的运行：告诉发起它的对话（它计划里等这次运行的那一步也在这里收口），不然它一直显示在等
@@ -70,6 +74,7 @@ export function resumeRoutes(s: TasksScope): Hono {
       'platform',
     ])
     const users = task.messages.filter((m) => m.role === 'user' && !m.step)
+    let rehold: (() => void) | undefined
     try {
       // 停在某个节点结论上的工作流（例如前置检查不通过）也能继续：从那个节点重新检查
       const blocked = !!blockedStep(task, taskFlow(task, taskWorkflows(task, await s.deps.workflows.list()).workflow))
@@ -126,6 +131,8 @@ export function resumeRoutes(s: TasksScope): Hono {
       dropEndNotes(entry.task)
       // 以前放行过「先停在这里」的：点继续就是要它接着做
       endStopRelease(entry.task)
+      // 停在「先问用户」的也一样；没开起来就放回去
+      rehold = releaseAskFirst(entry.task)
       if (fresh) {
         const project = task.projectId ? await s.deps.projects.get(task.projectId) : null
         const params = project ? s.paramsOf(project, fresh.id) : {}
@@ -164,6 +171,7 @@ export function resumeRoutes(s: TasksScope): Hono {
       return c.json(await withoutStoppedJobs(entry.task, () => s.start(entry, prompt, false, agents, review?.op, true)))
     } catch (e) {
       undo()
+      rehold?.()
       s.release(entry)
       throw e
     }

@@ -18,7 +18,8 @@ export const PlanStatus = z.preprocess(
 export type PlanStatus = z.infer<typeof PlanStatus>
 
 /**
- * 步骤在等的东西：后台命令（编号）、子对话（id）、子任务（spawn_agents 派出的步骤 id）、等你操作（user，request_user_action 的 id）、
+ * 步骤在等的东西：后台命令（编号）、子对话（id）、子任务（spawn_agents 派出的步骤 id）、等你操作（user，request_user_action 的 id；
+ * 用户结束了一次运行、停下来先问他时 ref 固定，见 ask-first.ts）、
  * 等别的对话到某个状态（conv，对话之间的等待的 id，ADR 0099）；
  * 结果回来时按 kind + ref 找到挂在计划里的那一步
  */
@@ -28,6 +29,11 @@ export const PlanWait = z.object({
   ref: z.string(),
   label: z.string().default(''),
   state: z.enum(['waiting', 'ok', 'failed']).default('waiting'),
+  /**
+   * 是用户自己喊停的（结束了这次运行），不是没做成：state 照样是 failed，收口时不算「需要修复」（见 settle.ts）。
+   * 记在这条等待上：同一步还等着别的时，等到最后一个回来才收口，那时已经不知道前面这个是怎么停的
+   */
+  stopped: z.boolean().optional(),
   /** 开始等的时间（子对话是它的创建时间）：步骤用时从真正开工算起。旧数据没有 */
   at: z.string().optional(),
 })

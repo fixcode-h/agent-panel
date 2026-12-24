@@ -45,8 +45,23 @@ export const childReplacedLetter = (old: Conv, why: string, next: Conv) =>
 export const BUG_UPGRADE_HEAD =
   '【改按用户报的 Bug 处理】用户要求把你正在处理的这个问题改按完整的 Bug 查找流程处理：你现在有了 submit_diagnosis，接下来按完整流程分阶段交诊断报告（论证、根因、修复方案、验证），用户在弹窗里同意之前不再改任何文件；之前已经改过的文件写进报告（改了什么、要不要保留）。'
 
-/** 【工作流运行】一次运行出错、等合回或结束了，告诉发起它的对话；line 是 runLine 的一行状态 */
-export const flowRunLetter = (r: { line: string; phase: string; error: string; summary?: string }) =>
+/**
+ * 用户结束了运行，没做完的改动在哪、怎么处理：branch 在它自己的独立分支里；shared 直接改在父对话的目录里
+ * （共用目录、没有版本管理、P4、开不了独立分支）；none 是只读的，没有改动。
+ * 就地改的不能写「它的分支」「discard 放弃」：没有分支，放弃也还原不了，父对话会以为目录是干净的，接着就提交推送
+ */
+export type RunLeft = 'branch' | 'shared' | 'none'
+
+const LEFT: Record<RunLeft, string> = {
+  branch:
+    '没做完的改动都留在它自己的独立分支里（目录和分支都在），没有合回你的目录。用户说接着做，就用 revise_workflow 退回到没做完的节点；用户说不要了，才用 finish_workflow discard 放弃，不要自己先放弃。',
+  shared:
+    '它没有独立分支，没做完的改动就在你现在的目录里，和你自己的改动混在一起：问过用户之前不要提交（P4 的 submit 也算）、推送、合并。用户说接着做，就用 revise_workflow 退回到没做完的节点。',
+  none: '它只读，没有改动。用户说接着做，就用 revise_workflow 退回到没做完的节点。',
+}
+
+/** 【工作流运行】一次运行出错、等合回或结束了，告诉发起它的对话；line 是 runLine 的一行状态，left 只在用户结束了它时用 */
+export const flowRunLetter = (r: { line: string; phase: string; error: string; summary?: string; left?: RunLeft }) =>
   [
     `【工作流运行】${r.line}`,
     r.phase === 'failed' && r.error ? `出错：${clip(r.error, 600)}` : '',
@@ -57,7 +72,7 @@ export const flowRunLetter = (r: { line: string; phase: string; error: string; s
     r.phase === 'failed' ? '要它带着意见重跑就用 revise_workflow；不做了就 stop_workflow。' : '',
     // 只有用户在运行页点「结束流程」的才写这封（父对话自己终止的不写）
     r.phase === 'cancelled'
-      ? '是用户点了「结束流程」：没跑的节点不再执行，不要自己再起一次，需要接着做先问用户。它的分支上还有改动、确定不要的，用 finish_workflow discard 放弃。'
+      ? `是用户点了「结束流程」：没跑的节点不再执行。先告诉用户做到哪、改动在哪，问接下来怎么办；用户回话之前不要自己再起一次，也不要接着做计划里后面的步骤。\n${LEFT[r.left ?? 'none']}`
       : '',
   ]
     .filter(Boolean)

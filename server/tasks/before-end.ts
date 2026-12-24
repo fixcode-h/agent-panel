@@ -4,6 +4,7 @@ import { AWAIT_POINTS, awaiting, type AwaitPoint } from '../../shared/tasks/awai
 import { isChatMode } from '../../shared/conv-mode.ts'
 import { planProgressKey, shortKey, type DriveBudget } from '../../shared/drive.ts'
 import { activePlan, needsFix, openWork, planProgress } from '../../shared/plan/index.ts'
+import { askFirst } from '../../shared/plan/ask-first.ts'
 import {
   idleReminders,
   inputIndex,
@@ -149,7 +150,7 @@ export function createBeforeEnd(
     const plan = activePlan(tk)
     if (plan) {
       // 这一轮还在进行中（working 为真）：按「停下来以后」判断，其余条件和一轮结束后的提醒一样
-      if (!planStalled({ ...tk, working: false })) return allowEnd('plan-not-stalled')
+      if (!planStalled({ ...tk, working: false })) return allowEnd(askFirst(tk) ? 'ask-first' : 'plan-not-stalled')
       if (waitingAt('plan')) return allowEnd(waitingAt('plan'))
       const p = planProgress(tk, plan)
       const left = openWork(tk)

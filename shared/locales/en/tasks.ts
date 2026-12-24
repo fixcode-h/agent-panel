@@ -683,6 +683,9 @@ export const EN_TASKS: Record<string, string> = {
     "You ended this run. Unfinished nodes won't execute; changes already made are kept. To run it again, pick a node in the flowchart and rerun from there.",
   '任务正在执行，请先停止': 'The task is running; stop it first',
   只有工作流任务可以结束流程: 'Only workflow tasks can end a flow',
+  这次运行已经结束了: 'This run is already over',
+  '这次运行已经做完了，没有要结束的流程': 'This run is done, there is no flow left to end',
+  你决定接下来怎么办: 'your decision on what to do next',
   // 导出、导入、AI 分析
   已应用: 'Applied',
   看差异: 'View diff',

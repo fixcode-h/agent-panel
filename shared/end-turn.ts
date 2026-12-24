@@ -2,6 +2,7 @@ import type { Task, TaskMessage, ToolUse } from './schema.ts'
 import type { EndTurnRecord } from './turn-end.ts'
 import { PANEL_TOOL_RE, panelToolIn, panelToolName } from './panel-tools.ts'
 import { activePlan, openWork, waitingDeep } from './plan/index.ts'
+import { askFirst, askFirstText } from './plan/ask-first.ts'
 import { panelWrap } from './wrap-up.ts'
 import { stepApplies } from './test-steps.ts'
 import { doneEvidence, gateFiles, verifyGateError, type GateStep, type TurnExtra } from './done-evidence.ts'
@@ -168,6 +169,13 @@ export function endTurnCheck(
   const inline = openInlineEdit(tk)
   if (inline) return { ok: false, info: inline }
   const left = openWork(tk)
+  // 停在「先问用户」：不能按「计划没做完」拒绝，那句话是叫它接着做后面的步骤（推送、合并）
+  const ask = left.length ? askFirst(tk) : undefined
+  if (ask)
+    return {
+      ok: true,
+      info: `${END_WAITING}计划${askFirstText(ask)}已经问了就这样结束这一轮，用户回话会推给你，到时按他说的做。这次不算做完。`,
+    }
   // 没做完的步骤都在等结果（后台命令、子对话、子任务）：不算拒绝，告诉它这一轮就这样结束、结果出来面板会推回。
   // 以前这里按「计划没做完」拒绝，模型看到「没有结束」会再去查一遍进度（2026-12-11 实跑导出）
   if (left.length && left.every(waitingDeep))

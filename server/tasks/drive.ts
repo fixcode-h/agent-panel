@@ -12,6 +12,7 @@ import type { TurnInfo } from '../exec/turn-info.ts'
 import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
 import { activePlan, needsFix, planProgress, openWork } from '../../shared/plan/index.ts'
+import { askFirst } from '../../shared/plan/ask-first.ts'
 import type { TasksScope } from './scope.ts'
 import { createBeforeEnd } from './before-end.ts'
 import { awaitingAt, wrapKey, wrapWaiting, type KidsBusy } from './awaiting.ts'
@@ -256,6 +257,7 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
     if (wrap === 'requested' || wrap === 'merging' || wrap === 'testing') return `wrap:${wrap}`
     const plan = activePlan(tk)
     if (!plan) return 'no-plan'
+    if (askFirst(tk)) return 'ask-first'
     const p = planProgress(tk, plan)
     if (p.done >= p.total) return 'plan-done'
     if (p.waiting) return 'step-waiting'

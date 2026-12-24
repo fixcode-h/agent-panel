@@ -22,6 +22,7 @@ import { RUN_ENDED } from './tasks/flow-schema.ts'
 import { t } from './i18n.ts'
 import { canPickRun } from './tasks/run.ts'
 import { activePlan, openPlan, openWork, planProgress } from './plan/index.ts'
+import { askFirst } from './plan/ask-first.ts'
 import { attachChip, chipMarker, isAbsolutePath, quoteBlock } from './composer.ts'
 import { needsReason } from './children/needs.ts'
 import { pendingAction } from './user-action.ts'
@@ -1129,6 +1130,8 @@ export function planStalled(tk: Pick<Task, 'plans' | 'steps' | 'working' | 'reso
   const p = planProgress(tk, plan)
   // 只剩「合回父对话的分支」那一步：那是请父对话收尾的事，由「催它 submit_merge」那条提醒管，不算停住
   if (p.done >= p.total || p.waiting || !openWork(tk).length) return false
+  // 用户喊停过一次运行、还没说接下来怎么办（以前的计划里停着的也算）：停着是对的，不替他往下推
+  if (askFirst(tk)) return false
   return !plan.steps.some((s) => s.waits?.some((w) => w.state === 'waiting'))
 }
 
@@ -1398,7 +1401,8 @@ export function restartInterrupted(
   // 按状态判，不按图标：这里的 cliAlive 固定是 false（重启后进程都没了），图标会把「未完成」画成静止，
   // 可计划没做完的照样要落成已停止、进恢复名单
   const st = childState({ ...childEntryOf(task), unaccepted: 0 })
-  return st === 'running' || st === 'waiting' || st === 'unfinished'
+  // 停在「先问用户」的和等你操作的一样：等的是用户，不靠 CLI 进程，重启后停点还在计划里
+  return st === 'running' || st === 'waiting' || (st === 'unfinished' && !askFirst(task))
 }
 
 /**
@@ -1448,6 +1452,8 @@ export function restartUnfinished(
   // 「停在等下一句」（awaitingUser）不算被打断：它这一轮已经说完，只剩用户下一句，
   // 还有没有活要自己干看计划（见下面一行）
   if (task.status === 'running' && !task.awaitingUser) return true
+  // 停在「先问用户」：拉起来等于替用户说了「继续」
+  if (askFirst(task)) return false
   // 这一轮说完了，但计划还没做完：重启后没人接着做，它不会自己往前走
   return !!openPlan(task)
 }

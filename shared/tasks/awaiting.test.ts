@@ -58,6 +58,9 @@ const on = (tk: Task, x = idle) =>
 test('从任务和服务端的事实算每种等待', () => {
   assert.deepEqual(on(mk()), [])
   assert.deepEqual(on(mk({ requests: [{ id: 'r' }] })), ['asking'])
+  // 用户喊停了一次运行，计划停在「先问用户」
+  const hold = { kind: 'user', ref: 'ask-first', state: 'waiting' }
+  assert.deepEqual(on(mk({ plans: [{ id: 'p', steps: [{ id: '1', children: [], waits: [hold] }] }] })), ['asking'])
   assert.deepEqual(on(mk({ child: { parentAsks: [{ id: 'q' }] } })), ['asking'])
   assert.deepEqual(on(mk({ steps: [{ id: 'h', slot: 'sub', status: 'running' }] })), ['helpers'])
   assert.deepEqual(on(mk({ runs: [{ status: 'running' }] })), ['workflow'])

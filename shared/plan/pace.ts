@@ -1,4 +1,5 @@
 import { PLAN_STALE_MS, activePlan, itemStale, itemUpdatedAt, runningItem } from './index.ts'
+import { askFirst } from './ask-first.ts'
 import type { Task } from '../schema.ts'
 import { PLAN_NONE_RUNNING, planStaleHint } from '../prompt/letters/nudge.ts'
 
@@ -42,7 +43,8 @@ export function planPaceHint(
 ): string {
   if (!WORK.has(kind)) return ''
   const plan = activePlan(task)
-  if (!plan) return ''
+  // 停在「先问用户」：这时催它「先把正在做的那一步标进行中」，等于催它往下做
+  if (!plan || askFirst(task)) return ''
   const cur = runningItem(task)
   // 数的对象换了（换了一步、或者这一步被更新过）就从头数：Agent 动过计划说明它在跟
   const key = cur ? `${plan.id}:${cur.item.id}:${cur.item.startedAt}` : `${plan.id}:none`

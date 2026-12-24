@@ -1,0 +1,112 @@
+/**
+ * 停在「先问用户」：用户喊停一次运行以后，面板不能再替他往下推，后面多半就是推送、合并这种收不回来的步骤。
+ * 用的是计划里现成的「等用户」（kind user 的等待，和「等你操作」同一种），挂上以后它就在存盘的计划里，
+ * 面板重启、换了一份计划都还在；推不推、end_turn 收不收、每轮提示怎么写都只问 askFirst，不各自拼条件。
+ * 用户在这个对话里说话、回答提问、点「继续执行」时解除（releaseAskFirst）；再接着跑那次运行时也撤掉（shared/resume-kids.ts）。
+ * 放在单独的文件里：shared/plan/index.ts 到了行数上限（scripts/file-caps.json）
+ */
+import type { PlanItem, PlanStep, PlanWait, TaskPlan } from './schema.ts'
+import type { PlanTask } from './index.ts'
+import { activePlan, closeIfSettled, isSettled, rollUp, setStatus, waitingDeep } from './index.ts'
+import { settleItem } from './settle.ts'
+import { waitPlans } from './wait.ts'
+
+/** 停点的 ref 固定，一项上最多一个；它是给计划用的记号，不对应「等你操作」里的某一件事 */
+export const ASK_FIRST_REF = 'ask-first'
+
+/** 是不是「先问用户」这个停点（不管还在不在等） */
+export const isAskFirst = (w: Pick<PlanWait, 'kind' | 'ref'>) => w.kind === 'user' && w.ref === ASK_FIRST_REF
+
+/** 这一项还停在「先问用户」 */
+export const holdsAsk = (x: Pick<PlanItem, 'waits'>) => !!x.waits?.some((w) => isAskFirst(w) && w.state === 'waiting')
+
+/** 一份计划里的每一项，主步骤和子步骤都算 */
+const itemsOf = (p: TaskPlan): PlanItem[] => p.steps.flatMap((s) => [s, ...(s.children ?? [])])
+
+/**
+ * 计划停在「先问用户」的是哪一项；没有停点返回空。以前的计划也看：
+ * 那次运行是唯一一步时计划当场就收起了，Agent 接着自己开一份新计划去推送，照样得先问
+ */
+export function askFirst(task: Partial<Pick<PlanTask, 'plans'>>): PlanItem | undefined {
+  for (const p of [...(task.plans ?? [])].reverse()) {
+    const x = itemsOf(p).find(holdsAsk)
+    if (x) return x
+  }
+  return undefined
+}
+
+/** 停着的时候要 Agent 做什么（发给 Agent 的，不翻译）：每轮提示、set_plan 和 end_turn 的回包都用这一段 */
+export const askFirstText = (x: Pick<PlanItem, 'title'>) =>
+  `停在「先问用户」：用户结束了计划里的一次工作流运行，没做完（步骤「${x.title}」）。先告诉用户做到哪、改动在哪，问接下来怎么办；用户回话之前不要接着做后面的步骤，更不要提交、推送、合并。`
+
+/**
+ * 用户喊停了 hit 这几项在等的运行：挂上停点。挂在当前计划里等它的那一项上；
+ * 那一项已经不在当前计划里（Agent 重交时删了、换了一份计划），就挂到当前计划第一个没做完的步骤上，界面上才看得到在等什么
+ */
+export function holdForUser(task: Pick<PlanTask, 'plans'>, hit: PlanItem[], now: string) {
+  const plan = activePlan(task)
+  const hold = (x: PlanItem) => {
+    x.waits = [
+      ...x.waits.filter((w) => !isAskFirst(w)),
+      { kind: 'user', ref: ASK_FIRST_REF, label: '用户决定接下来怎么办', state: 'waiting', at: now },
+    ]
+  }
+  const mine = plan ? itemsOf(plan).filter((x) => hit.includes(x)) : hit
+  mine.forEach(hold)
+  if (mine.length || !plan || askFirst(task)) return
+  const next = plan.steps.find((s) => s.status === 'running') ?? plan.steps.find((s) => !isSettled(s.status))
+  if (!next) return
+  hold(next)
+  setStatus(next, 'waiting', now)
+}
+
+/** 除了这一项，当前计划里还有没做完的步骤：有就停在这一项上，没有就把它收掉、计划跟着收起 */
+export function moreAfter(task: Pick<PlanTask, 'plans'>, item: PlanItem): boolean {
+  const open = (list: PlanItem[]) => list.some((x) => x !== item && !isSettled(x.status))
+  return !!activePlan(task)?.steps.some((s) =>
+    s === item || s.children.includes(item) ? open(s.children) : !isSettled(s.status),
+  )
+}
+
+/**
+ * 用户发话了：停点解除，停着的那一项按它自己的结果收口（见 settleItem），面板照常接着推。没有停点返回空。
+ * since：只解除在这之前挂上的（回答的是停下以前就弹出来的提问，不算对这件事表了态）。
+ * 返回撤销：这句话没能交给 Agent（那一轮没开起来）时放回去，不然面板会当成用户已经同意往下做
+ */
+export function releaseAskFirst(
+  task: Pick<PlanTask, 'plans'>,
+  now = new Date().toISOString(),
+  since = now,
+): (() => void) | undefined {
+  const undo: (() => void)[] = []
+  const keep = (x: PlanItem) => {
+    const { waits, status, note, startedAt, endedAt, updatedAt } = x
+    undo.push(() => Object.assign(x, { waits, status, note, startedAt, endedAt, updatedAt }))
+  }
+  for (const plan of waitPlans(task, 'user', ASK_FIRST_REF)) {
+    const visit = (x: PlanItem, parent?: PlanStep) => {
+      if (!x.waits.some((w) => isAskFirst(w) && w.state === 'waiting' && (w.at ?? '') <= since)) return
+      keep(x)
+      if (parent) keep(parent)
+      x.waits = x.waits.filter((w) => !isAskFirst(w))
+      if (x.status !== 'waiting' || x.waits.some((w) => w.state === 'waiting')) return
+      // 停点是临时挂到这一步上的（等那次运行的一步不在了）：它自己没有等到什么结果，回到进行中
+      if (x.waits.some((w) => w.stopped)) settleItem(x, now)
+      else setStatus(x, 'running', now)
+      if (!parent) return
+      rollUp(parent, now)
+      // 子步骤收口以后主步骤没有别的在等了：不改回进行中的话它一直「等待中」，面板当它在等别人、再也不推
+      if (parent.status === 'waiting' && !waitingDeep(parent)) setStatus(parent, 'running', now)
+    }
+    const before = undo.length
+    const { doneAt, updatedAt } = plan
+    for (const s of plan.steps) for (const c of [...s.children, s]) visit(c, c === s ? undefined : s)
+    if (undo.length === before) continue
+    undo.push(() => Object.assign(plan, { doneAt, updatedAt }))
+    // 停着的是最后一步：收口以后整份计划就做完了
+    closeIfSettled(plan, now)
+    plan.updatedAt = now
+  }
+  // 倒着放回：同一个主步骤记过两次时，最早那次才是原样
+  return undo.length ? () => undo.reverse().forEach((f) => f()) : undefined
+}

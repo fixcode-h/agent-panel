@@ -14,6 +14,7 @@ import {
   shownPlan,
   unfinishedSteps,
 } from '@shared/plan'
+import { isAskFirst } from '@shared/plan/ask-first'
 import { childActivityText, childWaitText, timeAgo, type ChildActivity, type ChildWait } from '@shared/task'
 import { liveActive, type TaskLive } from '@shared/live/task-live'
 import { useLive } from '@/lib/live/store'
@@ -143,6 +144,8 @@ export interface WaitChild {
 
 /** 等待项的一句话：子对话带上它这会儿在做什么、多久没动静，不用再点进子对话去看 */
 function waitText(w: PlanWait, kids?: WaitChild[]) {
+  // 用户结束了一次运行，计划停下来等他定：存盘的 label 是写给 Agent 的中文，界面按自己的语言说
+  if (isAskFirst(w)) return t('你决定接下来怎么办')
   const label = w.label || w.ref
   if (w.kind !== 'child') return label
   const c = kids?.find((k) => k.id === w.ref)

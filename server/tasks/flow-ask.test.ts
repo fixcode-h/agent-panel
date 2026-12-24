@@ -17,10 +17,12 @@ process.env.AGENT_PANEL_DATA = path.join(dir, 'data')
 const { createTaskStore } = await import('./store.ts')
 const { tasksApi } = await import('./index.ts')
 const { flowAskAgain } = await import('./flow-ask.ts')
-const { newTask } = await import('../../shared/task.ts')
+const { createFlowRuns } = await import('./flow-runs.ts')
+const { closeFlow, newTask, planStalled } = await import('../../shared/task.ts')
 const { FlowRun } = await import('../../shared/tasks/flow-schema.ts')
 const { flowUnfinished, planTask } = await import('../../shared/flow/index.ts')
 const { applyPlan, bindWait } = await import('../../shared/plan/index.ts')
+const { askFirst } = await import('../../shared/plan/ask-first.ts')
 const { AgentInput, TaskMessage, Workflow } = await import('../../shared/schema.ts')
 const { namedWorkflow, runPaused } = await import('../../shared/flow/run.ts')
 const { setLang } = await import('../../shared/i18n.ts')
@@ -99,6 +101,21 @@ const waiter = await conv('waiter')
 applyPlan(waiter, { steps: [{ title: '做登录页' }] })
 bindWait(waiter, waiter.plans[0].steps[0].id, { kind: 'workflow', ref: 'ended', label: '登录页', at })
 await seed.update('waiter', waiter)
+/** 停在一半的一次：前一步做完、后一步没跑；owner 的计划里等着它，后面还要推送 */
+const half = async (id: string, owner: string, more: object = {}) => {
+  const tk = await run(id, 'running', owner)
+  const steps = tk.steps.map((s) => (s.nodeId === 'plan' ? s : { ...s, status: 'pending' as const }))
+  await seed.update(id, { ...tk, status: 'stopped', steps, flowRun: { ...tk.flowRun!, kind: 'change' }, ...more })
+  if (!owner) return
+  const c = await conv(owner)
+  applyPlan(c, { steps: [{ title: '做登录页' }] }, at, 'push')
+  bindWait(c, c.plans[0].steps[0].id, { kind: 'workflow', ref: id, label: '登录页' }, at)
+  await seed.update(owner, c)
+}
+await half('inplace', 'pusher')
+await half('branch', 'brancher', { worktree: { path: dir, branch: 'agent/x', base: 'dev', state: 'active' } })
+await half('redo', 'redoer')
+await run('ready', 'ready', 'boss')
 await seed.flushAll()
 
 let templates = [wf]
@@ -233,4 +250,62 @@ test('发起它的对话那一轮刚失败、还在收尾：等它收完再发�
   // 从写它的那份存储读：另一份从磁盘读，写盘合在一起晚一步，机器忙时会读到改回之前的
   const late = (await seed.get('late'))!.messages.find((m) => m.id === 'q1')!
   assert.equal(late.flowAsk!.answer, undefined)
+})
+
+test('结束以后父对话后面还要推送：停在先问用户、信里不叫它提交；用户发一句话就解除，不再卡住；重复结束的不收', async () => {
+  const until = async (ok: () => Promise<boolean>) => {
+    for (let i = 0; i < 100 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 20))
+  }
+  const letter = async (id: string) =>
+    (await read(id)).messages.map((m) => m.text).find((x) => x.startsWith('【工作流运行】')) ?? ''
+  for (const id of ['inplace', 'branch']) assert.equal((await post(`/${id}/end-flow`, {})).status, 200)
+  await until(async () => !!(await letter('pusher')) && !!(await letter('brancher')))
+  const steps = async () => (await read('pusher')).plans[0].steps.map((s) => [s.wrapUp ?? s.title, s.status])
+  assert.deepEqual(await steps(), [
+    ['做登录页', 'waiting'],
+    ['push', 'pending'],
+  ])
+  const idle = async () => ({ ...(await read('pusher')), working: false, status: 'done' as const })
+  assert.ok(askFirst(await idle()))
+  assert.equal(planStalled(await idle()), false)
+  // 直接改在它目录里的，没有分支可留、也没有东西可放弃
+  assert.match(await letter('pusher'), /没有独立分支[\s\S]*问过用户之前不要提交[\s\S]*推送、合并/)
+  assert.doesNotMatch(await letter('pusher'), /discard|它自己的独立分支里/)
+  assert.match(await letter('brancher'), /它自己的独立分支里[\s\S]*用户说不要了，才用 finish_workflow discard/)
+
+  const twice = await post('/inplace/end-flow', {})
+  assert.deepEqual([twice.status, twice.body.error], [409, '这次运行已经结束了'])
+  assert.equal((await post('/late/end-flow', {})).status, 409)
+  assert.match((await post('/ready/end-flow', {})).body.error!, /已经做完了/)
+  assert.equal((await read('ready')).flowRun!.phase, 'ready')
+
+  await until(async () => (await read('pusher')).status !== 'running')
+  const said = await post('/pusher/messages', { text: '继续，把改好的推上去' })
+  assert.equal(said.status, 200, said.body.error)
+  await until(async () => !askFirst(await read('pusher')))
+  assert.deepEqual(await steps(), [
+    ['做登录页', 'skipped'],
+    ['push', 'pending'],
+  ])
+  assert.equal(planStalled(await idle()), true, '后面的推送照常推')
+})
+
+test('结束以后父对话又把它退回重跑：计划那一步回到等待中，跑完才对得上', async () => {
+  const live = new Map()
+  // 接着跑之前要读角色：停在这里，看得到刚退回时的样子
+  const deps = { agents: { list: () => new Promise(() => {}) } }
+  const runs = createFlowRuns({ store: seed, live, deps, wakeTask: async () => {} } as never)
+  const ended = (await seed.get('redo'))!
+  closeFlow(ended, 'm1')
+  await seed.update('redo', ended)
+  await runs.afterTurn((await seed.get('redo'))!)
+  const step = async () => (await seed.get('redoer'))!.plans[0].steps[0]
+  assert.equal((await step()).note, '用户结束了这次运行，没做完')
+  const owner = (await seed.get('redoer'))!
+  const r = await runs.hostFor(() => owner, { id: 'p1', path: dir } as never).revise('redo', '实现', '换成短信登录')
+  assert.ok(r.ok, r.info)
+  const tk = (await seed.get('redo'))!
+  assert.deepEqual([tk.flowRun!.phase, tk.flowClosed, tk.steps[1].status], ['running', undefined, 'pending'])
+  assert.deepEqual([(await step()).status, (await step()).note], ['waiting', ''])
+  assert.equal(askFirst((await seed.get('redoer'))!), undefined)
 })

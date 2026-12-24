@@ -5,6 +5,7 @@ import { Task, type Agent, type Attachment, type DeliveryHow, type TaskMessage }
 import { projectWithLessons } from '../projects/lessons.ts'
 import { withConvLessons } from '../knowledge/agent-record.ts'
 import { taskWorkflows } from '../../shared/flow/index.ts'
+import { releaseAskFirst } from '../../shared/plan/ask-first.ts'
 import { beginRun, dropEndNotes, trackWait, taskDeleted, withAttachments } from '../../shared/task.ts'
 import { withTaskModel } from '../../shared/tasks/run.ts'
 import { settledTodos, turnRole } from '../../shared/conv-mode.ts'
@@ -384,6 +385,7 @@ export function createRun(sc: TasksScope) {
     const next = entry.task
     const undo = keepTurn(next, ['resolved', 'child', 'todos'])
     let m = msg
+    let rec: TaskMessage | undefined
     const q = m ? undefined : takeHeld(id)
     if (!m) {
       if (!q) {
@@ -397,10 +399,13 @@ export function createRun(sc: TasksScope) {
       markHeld(next.messages, [q], 'next')
       // 排着的消息只记了正文：面板替别人说的（后台结果、子对话上报、面板说明）要按对话里记下的那条认出来，
       // 不然会被当成用户的新要求，计划提醒追着它要改计划
-      const rec = next.messages.find((x) => x.id === q.id)
+      rec = next.messages.find((x) => x.id === q.id)
       if (rec && (rec.role !== 'user' || rec.panel || rec.child)) m = { ...m, panel: rec.panel ?? 'note' }
     }
     sc.notePlanInput(next, !!m.panel || !!m.child)
+    // 用户发话了：计划停在「先问用户」的解除。排着的按他当时说话的时间算，在停下以前说的不算
+    const spoke = !m.panel && !m.child && !m.peer && !rec?.peer
+    const rehold = spoke ? releaseAskFirst(next, undefined, rec?.at) : undefined
     // 用户发了新消息：上一轮已经全部做完的 CLI 待办收起，不再一直挂着「待办已完成」
     if (!m.panel && !m.child && !m.peer) next.todos = settledTodos(next.todos)
     if (freshChance(m)) sc.resetNudge(next.id)
@@ -472,6 +477,7 @@ export function createRun(sc: TasksScope) {
       taskLog(id, '新开一轮启动失败', { messageId: m.messageId, error: e as Error })
       // 没交给 CLI：用户发的留在对话里标「没送出去」，排着的那条也别再写着「接着处理」（执行中的状态 start 自己还原）。
       // 面板替别人说的不留半截：调用方会报错或者重试，留着的话重试一次就多一条
+      rehold?.()
       const keep = m.messageId && !m.recorded ? (message ?? newMessage()) : undefined
       if (keep) keep.delivery = { how: 'lost', at: new Date().toISOString() }
       undo([message?.id ?? '', keep?.id ?? ''])
@@ -498,7 +504,10 @@ export function createRun(sc: TasksScope) {
   ): Promise<{ task: Task; how: DeliveryHow }> {
     const task = entry.task
     entry.prewarmFrom = undefined
-    sc.notePlanInput(task, msg.role !== 'user' || !!msg.panel || !!msg.child, msg.at)
+    const pushed = msg.role !== 'user' || !!msg.panel || !!msg.child
+    sc.notePlanInput(task, pushed, msg.at)
+    // 同 followUp：用户自己说的才解除「先问用户」，别的对话、面板发来的不算
+    if (!pushed && !msg.peer) releaseAskFirst(task, undefined, msg.at)
     // 已标完成的子对话 CLI 还停在等下一句时（例如完成和这条消息撞在一起，进程还没收掉），消息直接交给它接着做：
     // 不清掉完成标记的话它明明在跑，界面和父对话看到的还是「已完成」，做完也不会再上报（reportedDone 挡着）
     if (task.parentTaskId && task.resolved && !msg.panel) {
