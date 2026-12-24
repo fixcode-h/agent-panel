@@ -2,9 +2,7 @@
 export const EN_TASKS: Record<string, string> = {
   '把这个对话换成别的模型，重新执行最后一条要求':
     'Switch this conversation to another model and run the last request again',
-  '这个 Agent 下没有别的模型可换': 'This agent has no other model to switch to',
   换个模型重试: 'Retry with another model',
-  '{cli} 的其他模型（现在是 {model}）': 'Other {cli} models (currently {model})',
   只有对话可以换模型重试: 'Only conversations can be retried with another model',
   '风格库分两类：游戏 UI、网页 UI，给 UI 设计用。程序内置了一批常用风格（只读，可以复制成自己的再改），每个都有参考图，点缩略图看大图；自己的风格可以换参考图。':
     'The style library has two kinds: game UI and web UI, used by UI design. A set of common styles ships built in (read-only; copy one to make your own). Each has a reference image; click the thumbnail to enlarge it. Your own styles can have their reference image replaced.',
@@ -223,16 +221,11 @@ export const EN_TASKS: Record<string, string> = {
     'The chosen workflow is inserted into the input; when sent, the request names it and the parent conversation starts it in a workflow sub-conversation.',
   '对话用的 Agent 和模型': 'Agent and model for this chat',
   '对话用的 Agent、模型和思考强度': 'Agent, model and thinking effort for this chat',
-  '对话用的 Agent、模型和思考强度（默认跟随角色，随时能换）':
-    'Agent, model and thinking effort for this chat (follow the role by default, can be changed any time)',
   '{cli} 没有快速模式': '{cli} has no fast mode',
   '用 API 方式时没有快速通道，账号登录才能开':
     'Fast mode is not available over an API; sign in with an account to use it',
   这个模型不支持快速模式: 'This model does not support fast mode',
   账号登录: 'Account',
-  '换 Agent 后模型和强度回到它的默认；快速模式只有账号登录、支持的模型能开':
-    'Switching agents resets the model and effort to its defaults; fast mode only works with account sign-in on supported models',
-  '回到 {cli} 的默认': 'Back to {cli} defaults',
   快速模式: 'Fast mode',
   '这个 Agent 没有快速模式': 'This agent has no fast mode',
   '快速模式开着：点一下关掉': 'Fast mode is on: click to turn it off',
@@ -406,7 +399,6 @@ export const EN_TASKS: Record<string, string> = {
   本对话: 'This chat',
   子任务与子对话: 'Subagents and subchats',
   费用: 'Cost',
-  'Agent 上报费用': 'Cost reported by agent',
   '{name} 的待办': "{name}'s to-dos",
   上下文占用: 'Context usage',
   '命中 {n}%': '{n}% hit',
@@ -1594,7 +1586,7 @@ export const EN_TASKS: Record<string, string> = {
     '[Usage reminder] This conversation and its sub-conversations have used {pct}% of the project cap ({spent}). The panel stops the whole conversation when the cap is reached.',
   '【用量上限】这个对话和名下子对话合起来已经用到项目设的上限（{spent}），面板停下了整个对话。你再发消息时会接着跑一轮，跑完又会停下；要放开跑，在项目设置「用量上限」里调高或清零。':
     '[Usage cap] This conversation and its sub-conversations have reached the project cap ({spent}), so the panel stopped the whole conversation. Each message you send runs one more turn and then stops again; to let it run freely, raise or clear the cap under Project settings › Usage cap.',
-  用到了项目设的用量上限: 'Reached the project usage cap',
+  用到了用量上限: 'Reached the usage cap',
   '请直接处理总结卡「{title}」里原本要我处理的事：\n\n{needs}\n\n能自己做的直接做完并验证；必须由我决定的，给出建议后再问我。处理完从刚才停下的地方接着往下做。':
     'Please handle the items the summary card "{title}" left for me:\n\n{needs}\n\nDo whatever you can yourself and verify it; for anything only I can decide, give your recommendation and then ask me. When done, carry on from where you stopped.',
   '交给当前对话的 Agent 处理': 'Hand these to the agent in this conversation',
@@ -1964,8 +1956,6 @@ export const EN_TASKS: Record<string, string> = {
     "Allowed automatically by this conversation's rule ({rule}): {title}",
   '你允许了：{title}，这个对话里之后的{rule}都自动允许':
     'You allowed: {title}. {rule} will be allowed automatically for the rest of this conversation',
-  '按 Agent 报的费用累计；Codex、Command Code 不报费用，用 DeepSeek 这类别家模型时报的也不准，这两种在「设置 · Agent」的模型里填了单价才按 token 折算，没填的不计入。0 或留空表示不限。':
-    "Adds up the cost the agents report. Codex and Command Code don't report cost, and for other vendors' models such as DeepSeek the reported cost is wrong; in both cases the cost is worked out from tokens only if you filled in the model's price under Settings · Agent, otherwise it isn't counted. 0 or empty means no limit.",
   在项目里继续: 'Continue in a project',
   '带上这段聊天，到项目里新建对话接着做（可以开子对话、跑工作流）':
     'Take this chat into a new conversation in a project and keep going there (with sub-conversations and workflows)',

@@ -99,11 +99,11 @@ export function unpricedNote(models: string[], budget: Budget): string {
   const name = models.join(t('、'))
   return budget.tokens > 0
     ? t(
-        '【费用上限】{models} 没有单价，它的费用没有计入，费用上限对它不生效，现在只有 token 上限管用。要让费用上限生效，在「设置 · Agent」的模型里填单价。',
+        '【费用上限】{models} 没有单价，它的费用没有计入，费用上限对它不生效，现在只有 token 上限管用。要让费用上限生效，在「设置 → 模型」里给它填单价。',
         { models: name },
       )
     : t(
-        '【费用上限】{models} 没有单价，它的费用没有计入，费用上限对它不生效。在「设置 · Agent」的模型里填单价，或者改设 token 上限。',
+        '【费用上限】{models} 没有单价，它的费用没有计入，费用上限对它不生效。在「设置 → 模型」里给它填单价，或者改设 token 上限。',
         { models: name },
       )
 }

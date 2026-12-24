@@ -345,6 +345,19 @@ export const UI_SHARD_COVERS = {
     'web/src/components/assist/',
     'web/src/pages/SettingsPage.tsx',
   ],
+  // 接一家 API 的主路径：加供应商 → 确认三档 → 新对话直接能跑；模型选择器、「全能」配弱模型的提醒
+  '06b-add-provider': [
+    'web/src/components/settings/model/',
+    'web/src/components/settings/ApiKeyField.tsx',
+    'web/src/components/settings/DetectedApis.tsx',
+    'web/src/components/ui/model-picker.tsx',
+    'web/src/components/ui/run-picker.tsx',
+    'web/src/components/tasks/ChatModelPicker.tsx',
+    'web/src/components/tasks/WeakModelHint.tsx',
+    'web/src/lib/models/',
+    'shared/providers/',
+    'scripts/ui/seed/providers.mjs',
+  ],
   '07-projects': [
     'web/src/components/projects/',
     // 新建输入框上的「这个对话的用量上限」（分析稿 A6）

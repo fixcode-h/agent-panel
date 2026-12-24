@@ -23,6 +23,8 @@ import { TaskMeta } from '../TaskMeta'
 import { FlowBar } from '../TaskViewParts'
 import { UserActionPanel } from '../UserActionPanel'
 import { WaitBar } from '../WaitBar'
+import { SwapNote } from '../SwapNote'
+import { FollowWeakHint } from '../WeakModelHint'
 import { StatusDock } from '../status-dock/StatusDock'
 
 export interface ConversationDockProps {
@@ -105,6 +107,10 @@ export function ConversationDock(p: ConversationDockProps) {
           {composer && <UserActionPanel task={task} onChanged={apply} />}
           {/* 在等别的对话（message_parent 的 wait，ADR 0099）：到了面板叫醒它，用户也能直接让它继续 */}
           {composer && <WaitBar task={task} onChanged={apply} />}
+          {/* 供应商出过问题、临时换到备用上了：写明现在用谁，能换回去 */}
+          {!task.imported && <SwapNote task={task} onChanged={apply} />}
+          {/* 「全能」换成了弱一点的模型：建议改用协调，只提示 */}
+          {composer && !kit && !task.parentTaskId && <FollowWeakHint key={task.id} task={task} onChanged={apply} />}
           {showChildren && <ChildRequestBar kids={p.kids} onOpen={p.onOpenChild} onAnswer={p.onAnswerChild} />}
           {!asksQuestion(task.requests) && (
             <TaskRequestCard task={floatRequests(task, p.node)} onAnswered={apply} className="w-full shadow-pop" />

@@ -69,6 +69,9 @@ import { sweepWorktrees } from './exec/worktree.ts'
 import { killAllProcesses, killTree } from './exec/process.ts'
 import { cleanStaleCliProcesses } from './exec/orphans.ts'
 import { startMemorySampler } from './exec/proc-stats.ts'
+import { flushBook } from './usage/book.ts'
+import { checkSpend } from './usage/cap.ts'
+import { sameValue } from '../shared/setting-fields/patch.ts'
 import { listCommands } from './slash.ts'
 import { searchProjectFiles } from './uploads.ts'
 import { t } from '../shared/i18n.ts'
@@ -991,6 +994,7 @@ const updater = updateApi({
     if (process.env.AGENT_PANEL_NO_RESTART) return
     await smallToolsBeforeRestart()
     await stopExternal({ restarting: true })
+    await flushBook()
     // server 在下面才创建，重启时一定已经有了
     restartProcess(() => server.close())
   },
@@ -1019,6 +1023,11 @@ mountModules(app, [
     // 采样间隔改了马上按新的排，不等上一个间隔走完
     app: settingsApi((prev, saved) => {
       if (saved.memorySampleSeconds !== prev.memorySampleSeconds) memorySampling?.refresh()
+      // 调了全局花费上限、币种、汇率：马上按新的核一次，不等下一笔
+      if (!sameValue(prev.spend, saved.spend)) void checkSpend()
+      void tasks
+        .settingsSaved(prev, saved)
+        .catch((e) => log.warn('task', '启用全局三档后没能把已有对话留在原来的 Agent 上', (e as Error).message))
     }),
   },
   ...toolModules({ projects, agents }),
@@ -1154,15 +1163,19 @@ async function shutdown(code = 0) {
   // 不在任务里的 CLI（AI 创建、设计、文档、模型补全、检测命令）也要一起结束
   killAllProcesses()
   // 停任务时写进对话的最后几条还可能在 400ms 合并窗口里：等它们落盘再退出，最多等 3 秒（盘卡住也要能退）
+  // 花费账本是 2 秒合并写一次（server/usage/book.ts），同样等
   await Promise.race([
-    tasks.flush().catch((e) => log.error('server', `退出前写对话记录失败：${(e as Error).message}`)),
+    Promise.all([
+      tasks.flush().catch((e) => log.error('server', `退出前写对话记录失败：${(e as Error).message}`)),
+      flushBook(),
+    ]),
     new Promise((r) => setTimeout(r, 3000)),
   ])
   process.exit(code)
 }
 // 没接住的程序错误要退出时的收拾，限时由 crash-guard 管
 onFatalExit({
-  save: () => tasks.saveRunning(),
+  save: () => Promise.all([tasks.saveRunning(), flushBook()]),
   stop: async () => {
     // 正常退出走到一半出的错：stopAll 已经在跑，再调一次会把「被打断的对话」名单冲成空的
     if (exiting) return

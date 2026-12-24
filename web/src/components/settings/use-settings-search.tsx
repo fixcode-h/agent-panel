@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { SquareTerminal } from 'lucide-react'
 import { CLIS } from '@shared/clis'
 import { t } from '@shared/i18n'
 import { cliColor } from '@/lib/cli-style'
@@ -7,7 +6,7 @@ import * as pp from '@/plugins/PluginParamsNav'
 import { revealSetting } from '@/components/settings/section-nav'
 import type { SettingsHitGroup } from '@/components/settings/SettingsSearch'
 import { fillVars, searchSettings, searchTerms, type SettingsItem } from '@/lib/settings-search'
-import { ROW_SECTION, cliPage, type Section } from '@/components/settings/settings-sections'
+import { CLI_HOME, ROW_SECTION, cliPage, type Section } from '@/components/settings/settings-sections'
 import settingsIndex from 'virtual:settings-index'
 
 /**
@@ -29,16 +28,14 @@ export function useSettingsSearch({
   const terms = searchTerms(query)
   const searching = terms.length > 0
   const sectionPath = (s: Section) =>
-    cliPage(s) && s.id !== 'models'
-      ? `Agent › ${s.label}`
+    cliPage(s) && s.id !== CLI_HOME
+      ? `${t('Agent（CLI）')} › ${s.label}`
       : pp.pluginParamsSub(s.id)
         ? `${t('插件参数')} › ${s.label}`
         : s.label
   const sectionIcon = (s: Section) =>
     s.cli ? (
       <span className="h-3 w-3 shrink-0 rounded-[3px]" style={{ background: cliColor(s.cli.id) }} />
-    ) : s.id === 'models' ? (
-      <SquareTerminal className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
     ) : (
       s.icon && <s.icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
     )
@@ -52,7 +49,7 @@ export function useSettingsSearch({
     const tr = (zh?: string) => (zh ? fillVars(t(zh), vars) : undefined)
     const items: SettingsItem[] = SECTIONS.map((s) => ({
       section: s.id,
-      title: s.id === 'models' ? 'Agent' : s.label,
+      title: s.label,
       isSection: true,
       // 旧名（改名前的叫法）也放进去，搜旧名照样能找到这一页
       zh: [s.id, ...(s.aliases ?? [])].join('\n'),
@@ -86,9 +83,9 @@ export function useSettingsSearch({
     : []
   const hits = hitGroups.flatMap((g) => g.items)
   const hitCount = (id: string) => hitGroups.find((g) => g.section === id)?.items.length ?? 0
-  // 左栏每一项命中几条：Agent 那一项合计默认 Agent、部署、API 和各个 CLI 页
+  // 左栏每一项命中几条：「Agent（CLI）」那一项合计总览和各个 CLI 页
   const navHits = (s: Section) =>
-    (s.id === 'models'
+    (s.id === CLI_HOME
       ? SECTIONS.filter(cliPage)
       : s.id === pp.PLUGIN_PARAMS
         ? SECTIONS.filter((x) => pp.pluginParamsPage(x.id))

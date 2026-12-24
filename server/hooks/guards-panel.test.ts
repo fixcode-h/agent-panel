@@ -16,6 +16,7 @@ test('面板文件守卫：别的项目里读面板源码、数据目录的设�
   assert.match(panelFilesDeny(c, read(path.join(roots.panel, 'server/turn/changes.ts')), roots), /面板的源码/)
   assert.match(panelFilesDeny(c, sh(`rg -n gitChanges ${roots.panel}/server/exec/git.ts`), roots), /面板的源码/)
   assert.match(panelFilesDeny(c, read(path.join(roots.data, 'settings.json')), roots), /设置和对话记录/)
+  assert.match(panelFilesDeny(c, sh(`base64 ${roots.data}/secrets/key`), roots), /设置和对话记录/)
   assert.match(
     panelFilesDeny(c, sh(`node -e "require('${roots.data}/tasks/projects/p/t.json')"`), roots),
     /设置和对话记录/,

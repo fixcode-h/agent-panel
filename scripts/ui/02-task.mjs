@@ -1901,7 +1901,7 @@ await runRealShard(import.meta.filename, async (api) => {
       })
     }
   }
-  // 失败后「换个模型重试」（分析稿 A7）：这一轮失败时，「重试」旁边能换成这个 CLI 下的另一个模型重发；
+  // 失败后「换个模型重试」（分析稿 A7）：这一轮失败时，「重试」旁边能换成另一个模型重发（列出全部供应商和登录着的账号的）；
   // 选了之后对话离开失败、重新执行，列表里不列正在用的那个模型
   {
     await stopAll(api.api)
@@ -1928,16 +1928,17 @@ await runRealShard(import.meta.filename, async (api) => {
     else {
       if (!(await p.getByRole('button', { name: '重试', exact: true }).count()))
         errors.push('换个模型重试：原来的「重试」按钮不该被换掉')
-      if (await retry.isDisabled()) errors.push('换个模型重试：按钮是灰的（这个 CLI 下应该有别的模型可选）')
+      if (await retry.isDisabled()) errors.push('换个模型重试：按钮是灰的（应该有别的模型可选）')
       await retry.click()
-      const menu = p.getByRole('menu')
-      await menu.waitFor({ timeout: 5000 }).catch(() => errors.push('换个模型重试：点了没有弹出模型列表'))
-      const items = menu.getByRole('menuitem')
-      if (!(await items.count())) errors.push('换个模型重试：列表里一个模型都没有')
-      await check(p, '任务-换个模型重试', ['的其他模型（现在是'])
+      const items = p.getByRole('listbox', { name: '模型' }).getByRole('option')
+      await items
+        .first()
+        .waitFor({ timeout: 5000 })
+        .catch(() => errors.push('换个模型重试：列表里一个模型都没有'))
+      await check(p, '任务-换个模型重试', ['现在是', '换成：'])
       // 列表不列正在用的模型：标题里写的「现在是 X」不能再出现在选项里
-      const head = (await menu.locator('p').first().textContent()) ?? ''
-      const now = head.match(/现在是 (.+)）/)?.[1] ?? ''
+      const head = (await p.getByText(/^现在是 .+，换成：$/).textContent()) ?? ''
+      const now = head.match(/ · ([^·]+)，换成：$/)?.[1] ?? ''
       const names = await items.allTextContents()
       if (now && names.some((x) => x.startsWith(now) && x.slice(now.length).match(/^\s|^$/)))
         errors.push(`换个模型重试：列表里还列着正在用的模型 ${now}`)

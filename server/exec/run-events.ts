@@ -4,12 +4,10 @@
 // 结果 st.result、插话的断开时机 st.cutAfter / st.steerPending、预热 st.prewarmMode、重试前安静多久 st.quietBefore。
 // 其余（任务上的消息、用量、会话、待办、请求）直接写在 task 上，由 ctx.changed 落盘推送。
 import type { AgentUsage, Task, TaskMessage, ToolUse } from '../../shared/schema.ts'
-import type { CliDefinition } from '../../shared/clis.ts'
 import type { AgentCall } from '../../shared/engine/host.ts'
 import { addFirstToken } from '../../shared/first-token-stats.ts'
 import { stripLongContext } from '../../shared/models/limits.ts'
-import { modelLimitsFor } from '../../shared/models/catalog.ts'
-import { noteUnpriced, turnCost } from './run-cost.ts'
+import { createSpend } from './run-cost.ts'
 import { compactedSilently } from '../../shared/prompt/delta.ts'
 import { stepUsage } from '../../shared/task.ts'
 import { setLimits } from '../cli/extras.ts'
@@ -33,17 +31,15 @@ import type { createToolRows } from './tool-rows.ts'
 import { createFaultWatch } from './panel-fault.ts'
 import type { createFileEvents } from './file-events.ts'
 import type { speedMeter } from './speed-meter.ts'
-import type { resolveModelRun } from './model-run.ts'
+import type { RunTarget } from './run-setup.ts'
 
 /** 收事件要用到的：这次调用的身份、共享状态，以及 runAgent 里建好的几个记录器 */
 export interface EventDeps {
   ctx: RealContext
   task: Task
   st: RunState
-  def: CliDefinition
-  cliId: string
-  model: string
-  entries: Awaited<ReturnType<typeof resolveModelRun>>['entries']
+  /** 这一轮用哪个 CLI、哪家供应商的哪个模型（run-setup.ts 的 resolveTarget 定的） */
+  target: Pick<RunTarget, 'def' | 'cliId' | 'model' | 'entries' | 'cs'>
   sessionKey: string
   cwd: string
   owner: Task['steps'][number] | undefined
@@ -83,11 +79,14 @@ export interface EventDeps {
 
 /** 收一个 CLI 事件：写进对话、用量、会话记录，必要时断开当前回复另起一条 */
 export function createApply(d: EventDeps): (ev: CliEvent) => void {
-  const { ctx, task, st, def, cliId, model, entries, sessionKey, cwd, owner, step, agentId, chat, op, turnStart } = d
+  const { ctx, task, st, sessionKey, cwd, owner, step, agentId, chat, op, turnStart } = d
+  const { def, cliId, model, entries, cs } = d.target
   const { watch, drafting, meter, compaction, toolRows, fileEvents, toolStart, placeTurn, errors, asked } = d
   const { newMsg, streamed, au, cu, windowFor, compacted, refreshChanges, checkRedirect } = d
   const { endTool, emptyTurn, endTurn, turnTools } = d
   const { arm, heard } = watch
+  const { usdCny } = ctx.settings.spend
+  const spend = createSpend(task, { def, api: cs.api, model, entries, usdCny })
   const faults = createFaultWatch({ ctx, task, st, step, agentId })
   /** 把 CLI 的提问、授权请求弹给用户 */
   const showAsk = (ev: Extract<CliEvent, { type: 'ask' }>) => {
@@ -228,10 +227,8 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         if (ev.context !== undefined) compaction.measured(ev.context, u.window)
         au().outputTokens = (au().outputTokens ?? 0) + (ev.addOutput ?? 0)
         meter.real(ev.addOutput ?? 0)
-        // 非 Anthropic 模型按面板单价算、续接的会话接着上次的累计做差（./run-cost.ts）
-        const priced = modelLimitsFor(u.model || model, { entries }).entry
-        const cost = turnCost(task, ev, priced)
-        noteUnpriced(task, u.model || model, !!def.cost, priced)
+        // 按谁的单价、记到这一轮的明细和全局账本：./run-cost.ts
+        const cost = spend(ev, u.model || model)
         // 任务的累计和节点自己的都记一份，右栏点了节点时只看节点的
         for (const t of owner ? [task.usage, stepUsage(owner)] : [task.usage]) {
           t.inputTokens += ev.addInput ?? 0
@@ -240,7 +237,8 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
           t.cacheWriteTokens = (t.cacheWriteTokens ?? 0) + (ev.addCacheWrite ?? 0)
           t.costUsd += cost
         }
-        if (owner?.usage) Object.assign(owner.usage, { context: u.context, window: u.window, model: u.model })
+        if (owner?.usage)
+          Object.assign(owner.usage, { context: u.context, window: u.window, model: u.model, api: cs.api?.id ?? '' })
         break
       }
       case 'context': {

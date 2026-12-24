@@ -37,6 +37,8 @@ export interface ParentMode {
    * create_conversation、finish_child 留着：用户 /impl 时要直接能开，子对话做完推回的信点名要 finish_child
    */
   deferTools: readonly string[]
+  /** 最好配哪一档的模型：high 是没有分工和评审兜底、全靠模型自己，弱一点的给一句提示（./model-hint.ts）；any 都行 */
+  wants: 'high' | 'any'
 }
 
 /** 全能对话关掉的内置钩子：都是「教模型怎么干活」的引导，Claude Code 自己做得到；推送、危险命令、凭据、临时文件这些安全守卫照常 */
@@ -67,6 +69,7 @@ export const PARENT_MODES: Record<ParentModeKey, ParentMode> = {
     childReview: 'required',
     hooksOff: [],
     deferTools: [],
+    wants: 'any',
   },
   solo: {
     key: 'solo',
@@ -80,6 +83,7 @@ export const PARENT_MODES: Record<ParentModeKey, ParentMode> = {
     childReview: 'onRequest',
     hooksOff: SOLO_HOOKS_OFF,
     deferTools: ['list_conversations', 'send_to_conversation'],
+    wants: 'high',
   },
 }
 

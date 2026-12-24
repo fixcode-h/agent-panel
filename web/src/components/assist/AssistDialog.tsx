@@ -1,48 +1,43 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useModelName } from '@/lib/model-name'
+import { useRunLabel } from '@/lib/model-name'
 import { ResizeHandle, usePaneWidth } from '@/components/ui/resize'
 import * as D from '@radix-ui/react-dialog'
 import { toast, toastError } from '@/lib/toast'
 import { Check, CircleAlert, Crown, Loader2, Minus, Sparkles, Terminal, Wand2, X } from 'lucide-react'
-import { applyProposal, type AssistJob, type AssistKind, type AssistMessage, type Proposal } from '@shared/assist'
+import {
+  applyProposal,
+  assistNeedsCli,
+  type AssistJob,
+  type AssistKind,
+  type AssistMessage,
+  type Proposal,
+} from '@shared/assist'
 import type { ProjectProposal } from '@shared/projects/init'
-import { CLIS, MODEL_TIERS, type CliDefinition, type ModelTier } from '@shared/clis'
-import { agentRun, cliSettings, defaultCli, orderClis } from '@shared/settings'
-import type {
-  Agent,
-  AgentInput,
-  GlobalLesson,
-  ParamValues,
-  Settings,
-  TaskMessage,
-  TestStep,
-  Workflow,
-} from '@shared/schema'
+import { CLIS } from '@shared/clis'
+import type { Agent, AgentInput, GlobalLesson, ParamValues, TaskMessage, TestStep, Workflow } from '@shared/schema'
 import type { DerivedParam } from '@shared/agents/params'
 import type { GlobalLessonChange } from '@shared/lessons'
 import { ENV_LABEL } from '@shared/test-steps'
 import { api } from '@/lib/api'
-import { cliColor, defaultEffortOptions, effortValue, modelEfforts } from '@/lib/cli-style'
-import { useCliDef } from '@/lib/cli-models'
-import { Select } from '@/components/ui/input'
+import { cliColor } from '@/lib/cli-style'
 import { useAgentView } from '@/lib/agent-view'
+import { NO_PICK } from '@/lib/models/chat-run'
 import { useData } from '@/lib/data'
 import { cn } from '@/lib/utils'
 import type { McpServer } from '@shared/library'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Modal, ModalButton, ModalHeader } from '@/components/ui/modal'
-import { ChipGroup } from '@/components/ui/chip-group'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AgentAvatar } from '@/components/agents/AgentAvatar'
 import { MinimizedChat } from '@/components/ui/minimized-chat'
 import { FlowCanvas } from '@/components/flow/FlowCanvas'
 import { type Author } from '@/components/tasks/Messages'
+import { ChatModelPicker, useChatRun, type ChatRun } from '@/components/tasks/ChatModelPicker'
 import { ChatReply, FoldedRun } from '@/components/tasks/FoldedRun'
 import { UserMessage } from '@/components/chat/ChatMessage'
 import { ChatComposer } from '@/components/chat/ChatComposer'
 import { useAttachments } from '@/components/chat/Attachments'
-import { modelOptions } from '@/components/agents/ModelSelect'
 import { nodeViews } from '@/components/flow/views'
 import { entryFlow, flowLabel, getFlow } from '@shared/flow'
 import { AskToggle, ScopeRequests, useNewAskUser } from '@/components/chat/AskToggle'
@@ -184,7 +179,7 @@ function AgentPreview({ agent, before, newCategory }: { agent: AgentInput; befor
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
-        <AgentAvatar icon={agent.icon} cli={agent.cli} size="lg" />
+        <AgentAvatar icon={agent.icon} cli={agent.cli} model={agent.model} size="lg" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="truncate text-subtitle font-semibold">{agent.name}</span>
@@ -352,85 +347,6 @@ function JobProgress({
         <Loader2 className="h-3.5 w-3.5 animate-spin text-accent-text" />
         {phase}…<span className="tabular-nums">{fmtDuration(elapsed)}</span>
       </span>
-    </div>
-  )
-}
-
-/** 输入框下面的模型、思考强度：显示这次实际会用的值，选了就只对这次生成生效 */
-function RunPicker({
-  def,
-  settings,
-  model,
-  effort,
-  onModel,
-  onEffort,
-  disabled,
-}: {
-  def: CliDefinition
-  settings: Settings
-  model: string
-  effort: string
-  onModel: (v: string) => void
-  onEffort: (v: string) => void
-  disabled?: boolean
-}) {
-  const modelName = useModelName()
-  const cs = cliSettings(settings, def.id)
-  const run = agentRun({ cli: def.id, model, effort }, settings)
-  // 不单独放「默认」选项：默认会用到的那个模型直接选中，后面标上（默认）
-  const base = agentRun({ cli: def.id, model: '' }, settings)
-  const defaultModel = base.model || def.models.find((m) => m.isDefault)?.id || ''
-  const tierRun = (tier: ModelTier) => agentRun({ cli: def.id, model: `@${tier}` }, settings)
-  // 和 Agent、设置里的模型下拉同一套：档位、CLI 读取、配置文件三组，默认的那项标（默认）
-  const defaultPick = cs.defaultModel || def.models.find((m) => m.isDefault)?.id || ''
-  const tierRuns = Object.fromEntries(MODEL_TIERS.map((m) => [m.id, { model: tierRun(m.id).model }])) as Record<
-    ModelTier,
-    { model: string }
-  >
-  const options = modelOptions(def, {
-    tiers: tierRuns,
-    defaultValue: defaultPick,
-    extra: [model],
-    name: (m) => modelName(m, def.id),
-  })
-  // 思考强度的默认：档位或设置给的，其次是模型自己的默认
-  const usedModel = run.model || defaultModel
-  const defaultEffort =
-    agentRun({ cli: def.id, model }, settings).effort || def.models.find((m) => m.id === usedModel)?.defaultEffort || ''
-  // 只列这个模型支持的强度：模型不认的强度 CLI 会启动即报错退出
-  const effortOpts = defaultEffortOptions(def, defaultEffort, modelEfforts(def, usedModel))
-  const compact =
-    'h-7 w-auto min-w-0 gap-1 rounded-md border-transparent bg-transparent px-2 text-footnote text-muted shadow-none hover:bg-sel hover:text-fg'
-  return (
-    <div
-      className="flex min-w-0 items-center gap-0.5"
-      title={
-        t('这次用 {model}', {
-          model: modelName(run.model || defaultModel, def.id) || t('Agent 自动选择的模型'),
-        }) + (run.effort ? ` · ${run.effort}` : '')
-      }
-    >
-      <Select
-        aria-label={t('模型')}
-        value={model === defaultPick ? '' : model}
-        // 选默认的那项就是留空，之后设置里改了默认也会跟着变
-        onChange={(e) => onModel(e.target.value)}
-        options={options}
-        disabled={disabled}
-        // 限制宽度：模型名很长时截断，不要把右边的发送按钮挤出去
-        className={cn(compact, 'max-w-[170px] font-mono')}
-      />
-      {effortOpts.length > 1 && (
-        <Select
-          aria-label={t('思考强度')}
-          value={effortValue(def, defaultEffort, modelEfforts(def, usedModel), effort)}
-          onChange={(e) => onEffort(e.target.value)}
-          disabled={disabled}
-          className={cn(compact, 'max-w-[130px]')}
-          options={effortOpts}
-        />
-      )}
-      {!cs.enabled && <span className="text-caption text-warning">{t('已停用')}</span>}
     </div>
   )
 }
@@ -625,21 +541,21 @@ export function AssistDialog({
   const shown = target?.name ?? title
   // 钩子提案的校验、试跑结果：通过才让保存（见 hook-assist.tsx）
   const [hookOk, setHookOk] = useState(false)
-  const { clis, settings, categories, agents, setAgents, setCategories, setWorkflows } = useData()
+  const { categories, agents, setAgents, setCategories, setWorkflows } = useData()
   const teamNames = useMemo(() => new Set(agents.map((a) => a.name)), [agents])
-  const usable = clis.filter((c) => c.installed && c.enabled)
-  const [cli, setCli] = useState('')
-  // 这次生成用的模型和思考强度：默认跟设置走，可以在输入框下面临时调整
-  const [model, setModel] = useState('')
-  const [effort, setEffort] = useState('')
-  const cliDef = useCliDef(cli)
-  // 消息流里的「说话人」就是这次用的 CLI
-  const author: Author = { name: CLIS.find((c) => c.id === cli)?.name ?? cli, cli, icon: 'sparkles' }
-  const pickCli = (id: string) => {
-    setCli(id)
-    setModel('')
-    setEffort('')
+  // 这次生成用谁跑：默认跟设置走（三档或默认 Agent），在输入框下面临时换，只对这次生效
+  const [pick, setPick] = useState<ChatRun>(NO_PICK)
+  const { run, save: runPick, agent: actual } = useChatRun(pick)
+  const { cli } = run
+  // 消息流里的「说话人」：走供应商的写哪家的哪个模型（多半是直接调接口，没有经过 Agent），用账号的写 Agent 名字
+  const runLabel = useRunLabel()
+  const author: Author = {
+    name: actual.api ? runLabel({ ...run, api: actual.api }) : (CLIS.find((c) => c.id === cli)?.name ?? cli),
+    cli,
+    icon: 'sparkles',
   }
+  // 直接调供应商接口的：没有工具也没有正在跑的进程，不会提问，执行中说的话排到下一轮
+  const direct = !!actual.api && !assistNeedsCli(kind)
   const [turns, setTurns] = useState<Turn[]>([])
   const [askUser, setAskUser] = useNewAskUser()
   const [text, setText] = useState('')
@@ -742,14 +658,12 @@ export function AssistDialog({
     setJob(null)
     // 每次打开都是新对话：「提问」开关回到设置里的默认值
     setAskUser(askUserDefault())
-    // 没单独指定时用设置里的默认 CLI
-    const pref = settings ? defaultCli(settings) : ''
-    pickCli(usable.find((c) => c.id === pref)?.id ?? usable[0]?.id ?? pref ?? CLIS[0].id)
-    // 打开时按当时的设置选一次 CLI，之后用户自己选的不被覆盖
+    setPick(NO_PICK)
+    // 只在打开时清一次，之后用户自己选的不被覆盖
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  // 打开后自动发第一句；等选好 CLI 再发
+  // 打开后自动发第一句；等设置读到、算出用谁跑再发
   const started = useRef(false)
   useEffect(() => {
     if (!open) started.current = false
@@ -757,7 +671,7 @@ export function AssistDialog({
       started.current = true
       void send(autoStart)
     }
-    // 只在打开、选好 CLI 时发一次，send 每次渲染都是新的函数
+    // 只在打开、算出用谁跑时发一次，send 每次渲染都是新的函数
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [open, cli])
 
@@ -870,9 +784,9 @@ export function AssistDialog({
           kind,
           targetId: target?.id ?? '',
           subject: { ...(subject ?? {}), ...(paramAgentId ? { agentId: paramAgentId } : {}) },
-          cli,
-          model,
-          effort,
+          cli: runPick.cli,
+          model: runPick.model,
+          effort: runPick.effort,
           messages: historyOf(next),
           askUser,
           projectId: projectId ?? '',
@@ -1041,34 +955,6 @@ export function AssistDialog({
               label={t('拖动调整对话和预览的宽度')}
               className="hidden md:block"
             />
-            <div className="flex flex-wrap items-center gap-1.5 border-b px-4 py-2.5">
-              <span className="mr-1 text-xs text-subtle">{t('使用')}</span>
-              <ChipGroup
-                label={t('使用哪个 Agent')}
-                size="sm"
-                value={cli}
-                onChange={pickCli}
-                options={orderClis(
-                  CLIS,
-                  settings?.cliOrder ?? [],
-                  (c) => !!clis.find((x) => x.id === c.id)?.enabled,
-                ).flatMap((c) => {
-                  const st = clis.find((x) => x.id === c.id)
-                  const ok = !!st?.installed && st.enabled
-                  // 停用或没安装的不显示；正选着的照常显示（不能再点，悬停说明原因）
-                  if (st && !ok && cli !== c.id) return []
-                  return [
-                    {
-                      id: c.id,
-                      label: c.name,
-                      disabled: running || !ok,
-                      title: ok ? st?.version : t('未安装或已停用'),
-                      icon: <span className="h-1.5 w-1.5 rounded-full" style={{ background: cliColor(c.id) }} />,
-                    },
-                  ]
-                })}
-              />
-            </div>
             <div
               ref={scroller}
               data-float-bound=""
@@ -1137,7 +1023,7 @@ export function AssistDialog({
               {job && (
                 <JobProgress
                   job={{ ...job, messages: splitAtCuts(job.messages ?? [], cuts).at(-1) }}
-                  cliName={CLIS.find((c) => c.id === cli)?.name ?? cli}
+                  cliName={author.name}
                   author={author}
                   teamNames={teamNames}
                 />
@@ -1155,35 +1041,31 @@ export function AssistDialog({
                 size="sm"
                 value={text}
                 onChange={setText}
-                onSubmit={() => void (running ? steer() : send())}
+                onSubmit={() => (running ? (job?.direct ? enqueue() : void steer()) : void send())}
                 files={files}
                 attach={false}
                 running={running}
                 onStop={() => void stop()}
-                onQueue={enqueue}
+                // 直接调接口的插不了话，发送就是排队，不用再单独给一个「排队」
+                onQueue={job?.direct ? undefined : enqueue}
                 canSend={!!text.trim()}
                 label={t('描述')}
                 placeholder={latest ? t('继续说要改的地方') : L.placeholder}
                 tools={
                   <>
-                    <AskToggle
-                      value={askUser}
-                      onChange={(v) => {
-                        setAskUser(v)
-                        if (job) void api.setAskUser(`assist:${job.id}`, v).catch(toastError)
-                      }}
-                    />
-                    {settings && cliDef && (
-                      <RunPicker
-                        def={cliDef}
-                        settings={settings}
-                        model={model}
-                        effort={effort}
-                        onModel={setModel}
-                        onEffort={setEffort}
-                        disabled={running}
+                    {!direct && (
+                      <AskToggle
+                        value={askUser}
+                        onChange={(v) => {
+                          setAskUser(v)
+                          if (job) void api.setAskUser(`assist:${job.id}`, v).catch(toastError)
+                        }}
                       />
                     )}
+                    {/* 生成中不能换：换了也是下一轮才生效，写着的却不是正在跑的那个 */}
+                    <div inert={running} className={cn('flex min-w-0 items-center', running && 'opacity-60')}>
+                      <ChatModelPicker value={pick} onChange={setPick} />
+                    </div>
                   </>
                 }
               />

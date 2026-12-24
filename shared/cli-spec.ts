@@ -550,6 +550,8 @@ export const CliSpec = z.object({
         autoAllow: z.boolean().optional(),
         /** 选了这一档时命令只有认得出是只读的才自动放行，别的照常弹卡（见 PermissionOption.askWrites） */
         askWrites: z.boolean().optional(),
+        /** 这一档能执行命令、但没有确认环节（见 PermissionOption.noAsk） */
+        noAsk: z.boolean().optional(),
       }),
     )
     .min(1),
@@ -982,6 +984,7 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
       hint: tr(p.hint),
       ...(p.autoAllow ? { autoAllow: true } : {}),
       ...(p.askWrites ? { askWrites: true } : {}),
+      ...(p.noAsk ? { noAsk: true } : {}),
     })),
     defaultPermission: spec.defaultPermission ?? spec.permissions[0].id,
     systemPromptFlag: !!spec.systemPromptFlag,

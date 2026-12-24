@@ -4,7 +4,7 @@ import { sameValue, type SettingsPatch } from '@shared/setting-fields/patch'
 import { cliApi } from '@shared/accounts'
 import { CLIS } from '@shared/clis'
 import { api } from '@/lib/api'
-import { reloadCliModels } from '@/lib/cli-models'
+import { reloadCliModels, reloadProviderModels } from '@/lib/cli-models'
 import { onResourceChanged } from '@/lib/live/changed'
 
 /** 内容没变的部分沿用原来的对象：只改一项时，跟着外观、CLI 走的 effect 和组件不用都重来一遍 */
@@ -93,6 +93,12 @@ export const modelSigs = ({ clis, apis }: Pick<Settings, 'clis' | 'apis'>): Reco
     }),
   )
 
+/** 每家供应商影响模型列表的内容；变了就把按它读过的列表重读 */
+export const providerSigs = (apis: Settings['apis']): Record<string, string> =>
+  Object.fromEntries(
+    apis.map((a) => [a.id, JSON.stringify([a.name, a.provider, a.protocol, a.baseUrl, a.apiKey, a.models])]),
+  )
+
 /** 全局设置：第一次由 DataProvider 和别的数据一起取，之后跟着服务端的「设置变了」重取 */
 export function useSettingsSync(refreshClis: (force: boolean) => Promise<void>) {
   const [settings, setSettings] = useState<Settings | null>(null)
@@ -116,8 +122,14 @@ export function useSettingsSync(refreshClis: (force: boolean) => Promise<void>) 
   // 选的 API 或它的模型变了：这个 CLI 的模型下拉要重新读，账号和 API 各列各的。放在这里而不是设置页上：
   // 改完马上关掉设置窗口、在别的标签页改的，对话页的模型下拉也要跟着换
   const sigs = useRef<Record<string, string>>({})
+  const apiSigs = useRef<Record<string, string>>({})
   useEffect(() => {
     if (!clis || !apis) return
+    // 对话、角色直接选了某家供应商的，不看 CLI 自己绑的是哪家
+    const providers = providerSigs(apis)
+    for (const id of Object.keys(providers))
+      if ((apiSigs.current[id] ?? providers[id]) !== providers[id]) reloadProviderModels(id)
+    apiSigs.current = providers
     const next = modelSigs({ clis, apis })
     for (const id of Object.keys(next)) {
       const { authMode = 'account', apiId, apiProtocol } = clis[id] ?? {}

@@ -109,6 +109,11 @@ import { EN_GRANT_NOTES } from './en/grant-notes.ts'
 import { EN_CUSTOM_TOOLS } from './en/custom-tools.ts'
 import { EN_VERIFY_APPLY } from './en/verify-apply.ts'
 import { EN_CONV_WATCH } from './en/conv-watch.ts'
+import { EN_ONESHOT } from './en/oneshot.ts'
+import { EN_MODEL_PAGE } from './en/model-page.ts'
+import { EN_PROVIDERS } from './en/providers.ts'
+import { EN_SECRETS } from './en/secrets.ts'
+import { EN_SPEND } from './en/spend.ts'
 
 /** 英文词典：键是中文原文（含 {变量} 占位），值是英文。按界面区域分文件，scripts/i18n-check.mjs 检查有没有漏翻 */
 export const EN: Record<string, string> = {
@@ -223,5 +228,10 @@ export const EN: Record<string, string> = {
   ...EN_CUSTOM_TOOLS,
   ...EN_VERIFY_APPLY,
   ...EN_CONV_WATCH,
+  ...EN_ONESHOT,
+  ...EN_PROVIDERS,
+  ...EN_MODEL_PAGE,
+  ...EN_SECRETS,
+  ...EN_SPEND,
   ...EN_CODEX_ASK,
 }

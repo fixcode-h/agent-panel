@@ -2,16 +2,26 @@ import { useState } from 'react'
 import type { ApiProtocol } from '@shared/accounts'
 import { matchModel } from '@shared/models/catalog'
 import { t } from '@shared/i18n'
+import { pricingModel } from '@shared/pricing'
+import type { Currency } from '@shared/spend/line'
 import { api } from '@/lib/api'
 import { toast } from '@/lib/toast'
 import { refreshModelCatalog, useModelCatalog } from '@/lib/model-catalog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Segmented } from '@/components/ui/segmented'
+
+interface PriceDraft {
+  input: string
+  output: string
+  cacheRead: string
+  currency: Currency
+}
 
 /**
- * 模型的 API 单价（美元 / 百万 token，设计报告 Agent P1-4）：CLI 不报费用的（Codex、Command Code）、
- * 用的不是 Claude 模型的（CLI 报的数是按 Claude 单价算的，不能信）都按这里填的单价折算，费用上限才对它们起作用。
- * 不内置价格：官方价会变，写错了比空着更糟。存进模型目录的补充记录，所有 CLI 共用
+ * 模型的单价（每百万 token，设计报告 Agent P1-4）：填了就按它算，盖过 Agent 报的和面板带的官方价
+ * （顺序见 shared/spend/price.ts）——中转、折扣价只有用户知道。按报价的币种填，不用自己换算。
+ * 存进模型目录的补充记录，所有 CLI 共用
  */
 export function ModelPriceField({
   model,
@@ -25,10 +35,13 @@ export function ModelPriceField({
   const catalog = useModelCatalog()
   const entry = model ? matchModel(model, { entries: catalog?.entries ?? [], protocol })?.entry : undefined
   const price = entry?.price
-  const [draft, setDraft] = useState<{ input: string; output: string; cacheRead: string } | null>(null)
+  const [draft, setDraft] = useState<PriceDraft | null>(null)
   const [busy, setBusy] = useState(false)
   if (!entry) return null
-  const shown = draft ?? {
+  /** 面板带着这个模型的官方价时，没填就按它算；币种也先按它的来 */
+  const official = pricingModel(entry.id)
+  const shown: PriceDraft = draft ?? {
+    currency: price ? (price.currency ?? 'USD') : (official?.currency ?? 'USD'),
     input: price ? String(price.input) : '',
     output: price ? String(price.output) : '',
     cacheRead: price?.cacheRead ? String(price.cacheRead) : '',
@@ -47,7 +60,8 @@ export function ModelPriceField({
               input: num(shown.input),
               output: num(shown.output),
               cacheRead: Number.isFinite(num(shown.cacheRead)) ? num(shown.cacheRead) : 0,
-              cacheWrite: 0,
+              cacheWrite: price?.cacheWrite ?? 0,
+              currency: shown.currency,
             },
       )
       await refreshModelCatalog()
@@ -76,12 +90,26 @@ export function ModelPriceField({
   )
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="text-caption text-subtle">
-        {t('单价（美元 / 百万 token）')}
-        <span className="ml-1.5">
-          {t('费用按它折算，填了费用上限才对这个模型起作用；Claude 模型用 Claude Code 报的费用，不用填')}
-        </span>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-subtle">
+        {t('单价（每百万 token）')}
+        <Segmented
+          size="sm"
+          label={t('单价的币种')}
+          value={shown.currency}
+          onChange={(currency) => !readOnly && !busy && setDraft({ ...shown, currency })}
+          options={[
+            { id: 'CNY', label: t('人民币'), disabled: readOnly || busy },
+            { id: 'USD', label: t('美元'), disabled: readOnly || busy },
+          ]}
+        />
       </div>
+      <p className="text-caption leading-relaxed text-subtle">
+        {official
+          ? t('不填按面板带的官方价算（{date} 抓取）；经中转、有折扣的在这里填实际的单价。', { date: official.priceAt })
+          : t(
+              '填了就按它算。不填的话，Claude 模型用 Claude Code 报的费用，别的算不出来，费用上限和全局上限也拦不住它。',
+            )}
+      </p>
       <div className="grid grid-cols-3 gap-2">
         {field('input', t('输入'))}
         {field('output', t('输出'))}

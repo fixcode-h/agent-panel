@@ -72,8 +72,7 @@ const shard = async ({ base, page, check, errors, api }) => {
   const open = async (q = p) => {
     await q.goto(base)
     await q.locator('nav[aria-label="功能栏"]').getByRole('button', { name: '设置', exact: true }).click()
-    await q.getByRole('button', { name: 'Agent', exact: true }).click()
-    await q.locator('nav[aria-label="Agent"]').getByRole('button', { name: '挂载到 Agent', exact: true }).click()
+    await q.locator('nav[aria-label="设置分类"]').getByRole('button', { name: '挂载到 Agent', exact: true }).click()
     await q.locator('[data-mount="codex"]').waitFor({ timeout: 8000 })
   }
 
@@ -167,7 +166,7 @@ const shard = async ({ base, page, check, errors, api }) => {
   await body.fill(`${text}\n\n## 我加的\n\n提交前先跑测试。\n`)
   // 没保存就跳去别的页：写的字还在
   await p.getByRole('button', { name: '去改全局说明', exact: true }).click()
-  await p.locator('nav[aria-label="Agent"]').getByRole('button', { name: '挂载到 Agent', exact: true }).click()
+  await p.locator('nav[aria-label="设置分类"]').getByRole('button', { name: '挂载到 Agent', exact: true }).click()
   await p.getByText('已修改，保存后生效').waitFor({ timeout: 5000 })
   want((await body.inputValue()).includes('提交前先跑测试。'), '通用约定：没保存的草稿换个页回来就没了')
   await p.getByRole('button', { name: '保存', exact: true }).click()

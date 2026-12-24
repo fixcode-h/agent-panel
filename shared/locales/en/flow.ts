@@ -311,8 +311,6 @@ export const EN_FLOW: Record<string, string> = {
     'Describe the goals, conventions and definition of done. This guide is sent to the role for every node.',
   看哪个项目的运行进度: 'Project to show progress for',
   '执行的 Agent': 'Agent that runs it',
-  '节点上的步骤都用默认 Agent 执行，在设置里更换默认 Agent':
-    'Node steps always run on the default Agent; change the default Agent in Settings',
   步骤选项: 'Step options',
   '这个工作流还没有在「{name}」里运行过。点底部工具条的运行按钮开始一次执行。':
     'This workflow has not run in "{name}" yet. Use the run button in the bottom toolbar to start one.',

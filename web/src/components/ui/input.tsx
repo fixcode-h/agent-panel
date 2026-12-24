@@ -33,7 +33,7 @@ export const fieldClass =
  * 输入框高度档：md 表单里的常规高度；sm 工具条、筛选行、表格单元格里的紧凑框（和 sm 按钮同高）；
  * xs 属性面板（设计页的 Details、动画时间轴）一行一个属性的小框，和 icon-sm 按钮同高
  */
-const fieldSizes = {
+export const fieldSizes = {
   xs: 'h-7 rounded-[min(6px,var(--c-input-radius))] px-1.5 text-footnote',
   sm: 'h-8 px-2.5 text-body',
   md: 'h-9',
@@ -69,7 +69,8 @@ Textarea.displayName = 'Textarea'
  */
 export const SelectLook = createContext<'field' | 'ghost'>('field')
 
-const ghostTrigger =
+/** 设置行里右对齐的下拉（SelectLook 是 ghost 时）；自己画触发按钮的选择器（model-picker）也用它 */
+export const ghostTrigger =
   'ml-auto flex h-8 w-fit max-w-full items-center justify-end gap-1.5 rounded-lg px-2 text-sm text-muted outline-none ' +
   'transition-colors hover:bg-hover hover:text-fg focus-visible:ring-[3px] focus-visible:ring-focus-soft data-[state=open]:bg-active data-[state=open]:text-fg data-[searching]:bg-active data-[searching]:text-fg'
 

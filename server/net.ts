@@ -23,6 +23,8 @@ export interface NetInit extends RequestInit {
   timeoutMs?: number
   /** 每次尝试（含回退到另一条路）开始前调用：调用方可以借此重置自己的空闲计时 */
   onAttempt?: () => void
+  /** 只发一次：发出去以后才断开的不换条路再发（问模型的请求对方可能已经在算了，再发一遍要多花一份钱） */
+  once?: boolean
 }
 
 /**
@@ -472,6 +474,23 @@ function cancelled(signal: AbortSignal | null | undefined) {
   return !!signal?.aborted
 }
 
+// 模块状态：常量，加载后不改。连都没连上的错误码
+const NOT_CONNECTED = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ETIMEDOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+])
+/** 请求肯定没送到：没连上、代理不肯转发、TLS 没握完手。其余的（连上以后断开、一直不回）都可能已经送到了 */
+export function neverSent(e: unknown): boolean {
+  for (let x = e as (Error & { code?: string }) | undefined; x; x = x.cause as typeof x)
+    if (NOT_CONNECTED.has(x.code ?? '') || /HTTP Tunneling|before secure TLS|certificate/i.test(x.message)) return true
+  return false
+}
+
 async function tryOnce(
   deps: NetDeps,
   url: string,
@@ -513,7 +532,7 @@ function failure(error: unknown, tried: Attempt[], probed: boolean, stop: boolea
 }
 
 export async function netFetchWith(deps: NetDeps, url: string, init: NetInit = {}): Promise<Response> {
-  const { timeoutMs, onAttempt, ...rest } = init
+  const { timeoutMs, onAttempt, once, ...rest } = init
   const request = await withToken(deps, url, rest)
   const plan = await deps.plan(url).catch((): ProxyPlan => ({ kind: 'direct', fallback: true }))
   const first: Attempt =
@@ -525,7 +544,7 @@ export async function netFetchWith(deps: NetDeps, url: string, init: NetInit = {
   onAttempt?.()
   const started = await tryOnce(deps, url, request, first, timeoutMs)
   if (started.ok) return started.response
-  if (started.cancelled) throw failure(started.error, tried, false, true)
+  if (started.cancelled || (once && !neverSent(started.error))) throw failure(started.error, tried, false, true)
 
   let error = started.error
   let probed = false
@@ -541,7 +560,7 @@ export async function netFetchWith(deps: NetDeps, url: string, init: NetInit = {
       onAttempt?.()
       const result = await tryOnce(deps, url, request, attempt, timeoutMs)
       if (result.ok) return result.response
-      if (result.cancelled) throw failure(result.error, tried, probed, true)
+      if (result.cancelled || (once && !neverSent(result.error))) throw failure(result.error, tried, probed, true)
       error = result.error
       if (attempt.key) deps.proxyFailed?.(attempt.key)
     }

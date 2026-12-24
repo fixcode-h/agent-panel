@@ -283,6 +283,7 @@
     "accountNote": "",
     "api": {
       "protocols": ["openai-responses"],
+      "autoFor": ["openai-responses"],
       "defaultProvider": "agentpanel",
       "modelSource": "api",
       "modelPrefix": "",

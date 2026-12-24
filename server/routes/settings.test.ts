@@ -22,7 +22,8 @@ writeFileSync(
 )
 
 const { settingsApi } = await import('./settings.ts')
-const { updateSettings } = await import('../settings.ts')
+const { getSettings, updateSettings } = await import('../settings.ts')
+const { secretStore } = await import('../secrets/store.ts')
 const { pageEventsApi } = await import('../page-events.ts')
 const { openPage } = await import('../tasks/push/test-kit.ts')
 const { getLang } = await import('../../shared/i18n.ts')
@@ -147,28 +148,37 @@ test('密钥只回末四位：改别的项、整份存回去、改名都不丢�
   )
   assert.doesNotMatch(JSON.stringify(got), /for-test|login-word|short/)
 
-  const secrets = () => {
+  // 供应商的密钥加密存放，设置文件里是空的；CLI 环境变量还在文件里
+  const secrets = async () => {
     const s = onDisk() as Settings
-    return [...s.apis.map((a) => a.apiKey), ...s.clis.codex.env.map((e) => e.value)]
+    assert.deepEqual([...new Set(s.apis.map((a) => a.apiKey))], [''], '设置文件里没有供应商的密钥')
+    const { values } = await secretStore(dir).all('api')
+    const used = (await getSettings()).apis.map((a) => a.apiKey)
+    assert.deepEqual(
+      used,
+      s.apis.map((a) => values[a.id]),
+      '服务端用的就是存着的那把',
+    )
+    return [...used, ...s.clis.codex.env.map((e) => e.value)]
   }
-  const kept = secrets()
-  assert.deepEqual(kept.slice(0, 3), [key, 'short', token], '文件里还是原文')
+  const kept = await secrets()
+  assert.deepEqual(kept.slice(0, 3), [key, 'short', token])
   // 改 API 的别的字段（列表整个提交，密钥是遮过的）、旧页面整份存回去、变量改名
   const renamed = got.apis.map((a) => ({ ...a, name: `${a.name} 改名` }))
   const r = await send('PATCH', { apis: renamed })
   assert.doesNotMatch(JSON.stringify(r.body), /for-test|login-word|short/, '存好后回的也是遮过的')
-  assert.deepEqual(secrets(), kept)
+  assert.deepEqual(await secrets(), kept)
   await send('PUT', { ...got, userName: '整份' })
-  assert.deepEqual(secrets(), kept)
+  assert.deepEqual(await secrets(), kept)
   const env = got.clis.codex.env.map((e) => (e.key === 'MY_AUTH_TOKEN' ? { ...e, key: 'OTHER_TOKEN' } : e))
   await send('PATCH', { clis: { codex: { env } } })
-  assert.deepEqual(secrets(), kept)
+  assert.deepEqual(await secrets(), kept)
   // 别的标签页刚换过密钥，这一页手上还是旧的末四位：以存着的为准
   await send('PATCH', { apis: [{ ...got.apis[0], apiKey: other }, got.apis[1]] })
   await send('PATCH', { apis: renamed })
-  assert.equal(onDisk().apis[0].apiKey, other)
+  assert.equal((await secrets())[0], other)
   await send('PATCH', { apis: [{ ...got.apis[0], apiKey: '' }, got.apis[1]] })
-  assert.equal(onDisk().apis[0].apiKey, '')
+  assert.deepEqual((await secretStore(dir).all('api')).values, { r2: 'short' })
   // 对不上任何一把（新加的一条带着遮过的密钥）：报错说清楚，什么都不存
   const before = onDisk()
   const bad = await send('PATCH', { apis: [{ id: 'nope', name: '抄来的', apiKey: '••••1234' }] })
@@ -232,5 +242,5 @@ test('识别到的 API 也只给末四位：存进来时换成本机配置里的
   const { storedKey } = await import('../secrets/settings.ts')
   assert.equal(((await storedKey(add as never)) as { apiKey: string }).apiKey, key)
   assert.equal((await send('PATCH', { apis: [add] })).status, 200)
-  assert.equal(onDisk().apis[0].apiKey, key)
+  assert.equal((await getSettings()).apis[0].apiKey, key)
 })

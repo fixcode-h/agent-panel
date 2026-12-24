@@ -83,7 +83,8 @@
     {
       "id": "full",
       "label": "全部工具",
-      "hint": "可以改文件、执行任意命令；Pi 没有确认环节，只在信任的项目里用"
+      "hint": "可以改文件、执行任意命令；Pi 没有确认环节，只在信任的项目里用",
+      "noAsk": true
     },
     {
       "id": "edit",
@@ -975,6 +976,7 @@
     "accountNote": "Pi 的账号登录只能在终端里做：运行 pi，输入 /login 选择 Claude Pro/Max、ChatGPT、GitHub Copilot 等订阅登录。登录后回到这里保存，就能在多个账号之间切换。也可以在上面的「环境变量」里填 ANTHROPIC_API_KEY、OPENAI_API_KEY 等。",
     "api": {
       "protocols": ["anthropic", "openai-responses", "openai-chat"],
+      "autoFor": ["openai-chat"],
       "defaultProvider": "agentpanel",
       "modelSource": "cli",
       "modelPrefix": "{provider}/",

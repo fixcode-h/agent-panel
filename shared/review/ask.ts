@@ -8,8 +8,7 @@ import type { Agent, Settings, Task } from '../schema.ts'
 import { getCli } from '../clis.ts'
 import { isChatMode, isConversation } from '../conv-mode.ts'
 import { parentModeOf } from '../parent-modes/index.ts'
-import { agentRun } from '../settings.ts'
-import { withTaskModel } from '../tasks/run.ts'
+import { convRun } from '../providers/redirect.ts'
 
 /**
  * - child：全能对话，按用户分配开一个只读的评审子对话（shared/commands.ts 里 /review 展开的那段）
@@ -26,7 +25,7 @@ export function reviewWay(task: Task, agents: Agent[], settings: Settings): Revi
   const role = task.agentId ? agents.find((a) => a.id === task.agentId) : undefined
   if (!role || !isConversation(task) || isChatMode(task)) return 'cli'
   if (!task.parentTaskId && parentModeOf(role).delegate === 'explicit') return 'child'
-  const tools = !!getCli(agentRun(withTaskModel(role, task), settings).cli)?.mcp
+  const tools = !!getCli(convRun(role, task, settings).cli)?.mcp
   return tools && reviewerOf(agents) ? 'subtask' : 'cli'
 }
 

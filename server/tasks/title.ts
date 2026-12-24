@@ -1,20 +1,15 @@
 /**
- * 对话标题：新建时先用第一条消息截一段，AI 第一次回复后用本机 CLI 按对话内容起一个短标题换上。
+ * 对话标题：新建时先用第一条消息截一段，AI 第一次回复后让便宜的那一档模型按对话内容起一个短标题换上。
  * 每个对话只起一次（Task.autoTitle），起不出来就保留原来的标题，不打扰用户。
  */
-import { mkdir } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
 import { getCli } from '../../shared/clis.ts'
-import type { Task } from '../../shared/schema.ts'
-import { agentRun, cliSettings, defaultCli } from '../../shared/settings.ts'
-import { safeArgs } from '../assist.ts'
-import { invokeCli } from '../exec/invoke.ts'
-import { childEnv } from '../exec/process.ts'
+import { tiersOn } from '../../shared/providers/tiers.ts'
+import type { Settings, Task } from '../../shared/schema.ts'
+import { agentRun, runCliSettings, type AgentRun } from '../../shared/settings.ts'
 import { log } from '../log.ts'
+import { askOneshot } from '../oneshot/index.ts'
 import { getSettings } from '../settings.ts'
 
-const TIMEOUT = 2 * 60_000
 /** 起标题的提示词开头：测试用的假 CLI 认它 */
 export const TITLE_PROMPT_HEAD = '给下面这段对话起一个标题。'
 
@@ -40,7 +35,7 @@ export function titlePrompt(o: { user: string; reply: string }) {
   ].join('\n')
 }
 
-/** 从 CLI 的回复里取标题：第一行非空文字，去掉 Markdown 标记、引号和结尾标点 */
+/** 从模型的回复里取标题：第一行非空文字，去掉 Markdown 标记、引号和结尾标点 */
 export function cleanTitle(text: string) {
   const line =
     text
@@ -58,46 +53,36 @@ export function cleanTitle(text: string) {
   return s.length > 40 ? s.slice(0, 40) + '…' : s
 }
 
-/** 用对话自己的 CLI（不可用时用默认 CLI）的低档模型起标题；失败返回空 */
-export async function suggestTitle(task: Task, cli: string): Promise<string> {
+/**
+ * 起标题用谁：启用了全局三档就用弱档；没启用的跟着对话：对话点名了一家供应商的就用它这一轮的模型
+ * （CLI 自己的三档是给它绑的那家配的，那家不一定有密钥），其余用对话那个 CLI（停用了就用默认的）的低档
+ */
+export function titleRun(settings: Settings, started: AgentRun | undefined): AgentRun {
+  if (!tiersOn(settings.tiers)) {
+    if (started?.route.api) return started
+    if (started && getCli(started.cli) && runCliSettings(settings, started).enabled)
+      return agentRun({ cli: started.cli, model: '@low' }, settings)
+  }
+  return agentRun({ cli: '', model: '@low' }, settings)
+}
+
+/** 起一个标题；started 是对话这一轮用的谁。失败返回空 */
+export async function suggestTitle(task: Task, started: AgentRun | undefined): Promise<string> {
   const input = titleInput(task)
   if (!input) return ''
   const settings = await getSettings()
-  const cliId = getCli(cli) && cliSettings(settings, cli).enabled ? cli : defaultCli(settings)
-  const def = getCli(cliId)
-  if (!def) return ''
-  const cs = cliSettings(settings, cliId)
-  const run = agentRun({ cli: cliId, model: '@low' }, settings)
-  // 在临时目录里跑、只读权限：只要一行文字，不该碰任何文件
-  const cwd = path.join(tmpdir(), 'agent-panel-assist')
-  await mkdir(cwd, { recursive: true })
-  let text = ''
-  let ok: boolean | undefined
-  const r = await invokeCli({
-    cliId,
-    command: cs.command,
-    build: {
-      model: run.model,
-      effort: run.effort,
-      permission: def.readOnly || cs.permission,
-      extraArgs: safeArgs(cs.extraArgs),
-      // 只要一行标题：CLI 能关工具、换极简系统提示的就这样跑（见 CLI 定义里的 textOnly 规则），不然每次起标题都要上万 token
-      textOnly: true,
-    },
-    cwd,
-    env: childEnv(cs.env),
-    input: titlePrompt(input),
-    timeoutMs: TIMEOUT,
-    noAskTool: true,
-    onEvent: (ev) => {
-      if (ev.type === 'text_delta') text += ev.text
-      else if (ev.type === 'text') text = ev.text
-      else if (ev.type === 'result') ok = ev.ok
-    },
+  const run = titleRun(settings, started)
+  const r = await askOneshot({
+    job: 'title',
+    run,
+    settings,
+    prompt: titlePrompt(input),
+    project: task.projectId,
+    cli: { textOnly: true },
   })
-  if (r.killed || r.spawnError || !(ok ?? r.code === 0)) {
-    log.warn('task', '自动起标题失败', { task: task.id, cli: cliId, code: r.code, error: r.spawnError || r.killed })
+  if (r.error) {
+    log.warn('task', '自动起标题失败', { task: task.id, cli: run.cli, api: run.api, error: r.error })
     return ''
   }
-  return cleanTitle(text)
+  return cleanTitle(r.text)
 }

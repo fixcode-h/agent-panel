@@ -41,6 +41,7 @@ import {
   isNetError,
   shouldRetryEnvStall,
 } from './retry-policy.ts'
+import { runSeat, type RunSeat } from './run-key.ts'
 
 /** 一串自动重跑之间要接着传的记录：第一次调用用 freshRetry() */
 export interface RetryState {
@@ -58,9 +59,11 @@ export interface RetryState {
   envStalls: number
   /** 环境性失败重试时写进对话的提示：重试成功要收回成普通说明 */
   envStallNotes: EnvStallNote[]
+  /** 「这一次在用谁家的哪个模型」的登记（run-key.ts）：重跑时顶掉前一次的，由最外面的 runWithSlot 注销 */
+  seat: RunSeat
 }
 
-export const freshRetry = (): RetryState => ({
+export const freshRetry = (seat = runSeat()): RetryState => ({
   retried: false,
   netRetries: 0,
   retryCarry: '',
@@ -68,11 +71,12 @@ export const freshRetry = (): RetryState => ({
   contextNotes: [],
   envStalls: 0,
   envStallNotes: [],
+  seat,
 })
 
 /** 换参数重跑、自动压缩这类又一次完整调用：续接记录从头算，环境性重试的计数和留痕接着传 */
 export const keepEnvStall = (rs: RetryState): RetryState => ({
-  ...freshRetry(),
+  ...freshRetry(rs.seat),
   envStalls: rs.envStalls,
   envStallNotes: rs.envStallNotes,
 })

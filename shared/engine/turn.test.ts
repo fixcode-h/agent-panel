@@ -154,6 +154,20 @@ test('派出子任务后：这一轮停下等结果，子任务交回后结果�
   assert.equal(task.status, 'done')
 })
 
+test('子任务断在供应商上：宿主换备用的那一句跟着失败原因一起交回，不会因为问得慢就漏掉', async () => {
+  const { host, calls } = makeHost(
+    async (call) => {
+      if (calls.length === 1) call.orch!.spawn([{ title: '查代码', instructions: '查一下', agent: '执行' }])
+      return { ok: true, text: '好' }
+    },
+    { helper: async () => ({ ok: false, error: 'API Error: 503' }) },
+  )
+  // 检测 CLI、核花费上限都要等
+  host.helperFailed = (id) => new Promise((r) => setTimeout(() => r(`${id} 已临时换成 Kimi`), 30))
+  await runEngineTurn(host)
+  assert.match(calls[1].prompt, /API Error: 503\n\S+ 已临时换成 Kimi/)
+})
+
 test('复看派出去后清掉「要修」；没看成（失败、被停掉、没交结论）就写回来，看完交了结论的不再挂着', async () => {
   /** 复看按 r 收场，返回收场后计划里评审那一步的状态和备注，以及跑着的时候的备注 */
   const after = async (r: (call: AgentCall) => AgentResult) => {

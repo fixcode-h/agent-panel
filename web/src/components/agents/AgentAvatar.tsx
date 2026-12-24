@@ -14,11 +14,14 @@ const sizes = {
 export function AgentAvatar({
   icon,
   cli,
+  model,
   size = 'md',
   dim,
 }: {
   icon: string
   cli: string
+  /** 没固定 Agent 时由模型决定用谁跑；不给按默认的算 */
+  model?: string
   size?: keyof typeof sizes
   dim?: boolean
 }) {
@@ -27,7 +30,7 @@ export function AgentAvatar({
   return (
     <span
       className={cn('grid shrink-0 place-items-center text-white', sizes[size], dim && 'opacity-50 grayscale')}
-      style={{ background: cliColor(cliOf({ cli })) }}
+      style={{ background: cliColor(cliOf({ cli, model })) }}
     >
       <Icon strokeWidth={2.2} />
     </span>

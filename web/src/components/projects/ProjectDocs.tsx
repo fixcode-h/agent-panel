@@ -2,14 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast, toastError } from '@/lib/toast'
 import { AlertTriangle, Check, Eye, Loader2, PenLine, Sparkles, Square, X } from 'lucide-react'
 import type { DocFile, DocJob, ProjectDoc } from '@shared/docs'
-import { CLIS } from '@shared/clis'
-import { defaultCli, orderClis } from '@shared/settings'
+import { agentRun, defaultSettings } from '@shared/settings'
 import { api } from '@/lib/api'
 import { useData } from '@/lib/data'
+import { useRunLabel } from '@/lib/model-name'
+import { runIssue } from '@/lib/models/issue'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
-import { Input, Select, Textarea } from '@/components/ui/input'
+import { Input, Textarea } from '@/components/ui/input'
+import { ModelPicker } from '@/components/ui/model-picker'
 import { Markdown } from '@/components/tasks/Markdown'
 import { ScopeRequests } from '@/components/chat/AskToggle'
 import { t } from '@shared/i18n'
@@ -140,8 +142,8 @@ export function DocPage({
           <Optimizer
             key={active}
             title={t('用 AI 优化 {file}', { file: active })}
-            start={(request, cli) =>
-              api.optimizeDoc(projectId, { path: active, content: value, request, cli, model: '', effort: '' })
+            start={(request, model) =>
+              api.optimizeDoc(projectId, { path: active, content: value, request, cli: '', model, effort: '' })
             }
             onClose={() => setOptimizing(false)}
             onApply={(c) => {
@@ -196,20 +198,16 @@ export function Optimizer({
   hint?: string
   placeholder?: string
   busyText?: string
-  start: (request: string, cli: string) => Promise<DocJob>
+  /** model 是选的「哪家的哪个模型」，空着用默认的：由哪个 Agent 跑服务端按它算 */
+  start: (request: string, model: string) => Promise<DocJob>
   onClose: () => void
   onApply: (content: string) => void
 }) {
   const { clis, settings } = useData()
-  const usable = useMemo(
-    () =>
-      orderClis(CLIS, settings?.cliOrder ?? []).filter((c) =>
-        clis.some((s) => s.id === c.id && s.installed && s.enabled),
-      ),
-    [clis, settings],
-  )
-  const pref = settings ? defaultCli(settings) : ''
-  const [cli, setCli] = useState(() => usable.find((c) => c.id === pref)?.id ?? usable[0]?.id ?? '')
+  const s = settings ?? defaultSettings()
+  const [model, setModel] = useState('')
+  const runLabel = useRunLabel()
+  const issue = runIssue({ cli: '', model }, s, clis)
   const [request, setRequest] = useState('')
   const [job, setJob] = useState<DocJob | null>(null)
   const [now, setNow] = useState(Date.now())
@@ -239,7 +237,7 @@ export function Optimizer({
 
   const start = async () => {
     try {
-      setJob(await begin(request, cli))
+      setJob(await begin(request, model))
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -269,25 +267,22 @@ export function Optimizer({
             <Input
               value={request}
               onChange={(e) => setRequest(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && cli && void start()}
+              onKeyDown={(e) => e.key === 'Enter' && !issue && void start()}
               placeholder={placeholder}
               className="h-9 min-w-[240px] flex-1"
             />
-            {usable.length ? (
-              <Select
-                aria-label="Agent"
-                value={cli}
-                onChange={(e) => setCli(e.target.value)}
-                className="h-9 w-[160px]"
-                options={usable.map((c) => ({ value: c.id, label: c.name }))}
-              />
-            ) : (
-              <span className="text-xs text-warning">{t('没有可用的 Agent，请先在设置里安装并启用')}</span>
-            )}
-            <Button size="sm" className="h-9" disabled={!cli} onClick={start}>
+            <ModelPicker
+              tiers
+              value={model}
+              onChange={setModel}
+              allowEmpty={t('{name}（默认）', { name: runLabel(agentRun({ cli: '', model: '' }, s)) })}
+              className="h-9 w-[240px]"
+            />
+            <Button size="sm" className="h-9" disabled={!!issue} onClick={start}>
               {job ? t('重试') : t('开始优化')}
             </Button>
           </div>
+          {issue && <p className="text-xs text-warning">{issue.text}</p>}
           {job?.error && (
             <p className="flex gap-1.5 text-xs whitespace-pre-wrap text-danger">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />

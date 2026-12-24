@@ -21,6 +21,7 @@ import type { ApiModule } from './module.ts'
 import { extraModules } from './extras.ts'
 import { accountsApi } from '../accounts.ts'
 import { apiSpeedApi } from '../cli/api-speed.ts'
+import { lostKeysApi } from '../secrets/lost-keys-api.ts'
 import { integrationsApi } from '../integrations.ts'
 import { hooksApi } from '../hooks/api.ts'
 import { toolGatewayApi } from '../tool-gateway/api.ts'
@@ -46,7 +47,7 @@ import { lessonDraftsApi } from '../lesson-drafts.ts'
 import type { schedulesApi } from '../schedules/schedules.ts'
 import { runUsageApi } from '../run-usage.ts'
 import { taskMemoryApi } from '../tasks/memory.ts'
-import { usageApi } from '../usage.ts'
+import { usageApi } from '../usage/index.ts'
 import { assistApi } from '../assist.ts'
 import { stylesApi } from '../styles.ts'
 import { browserExtApi } from '../browser-ext-routes.ts'
@@ -111,6 +112,7 @@ export function toolModules({ projects, agents }: Pick<ModuleDeps, 'projects' | 
   return [
     { prefix: '/accounts', app: accountsApi() },
     { prefix: '/accounts', app: apiSpeedApi() },
+    { prefix: '/accounts', app: lostKeysApi() },
     { prefix: '/integrations', app: integrationsApi() },
     { prefix: '/hooks', app: hooksApi({ projects, agents }) },
     // 工具网关：调用记录、统计、模式和能力表（ADR 0084）

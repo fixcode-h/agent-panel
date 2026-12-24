@@ -71,29 +71,72 @@ export function reloadCliModels(id: string, mode: CliMode) {
     void loadCliModels(id, true, mode).catch(() => {})
 }
 
+/** 这家供应商的地址、密钥、模型变了：按它读过的列表（对话、角色直接选了这家的）都重读 */
+export function reloadProviderModels(apiId: string) {
+  for (const key of new Set([...cache.keys(), ...pending.keys()])) {
+    const [id, kind, provider, apiProtocol] = key.split('|')
+    if (kind === 'api' && provider === apiId)
+      void loadCliModels(id, true, { authMode: 'api', apiId, apiProtocol }).catch(() => {})
+  }
+}
+
 /** 提前读好另一种登录方式的列表，切换时不用等（已经读过的不重读） */
 export function preloadCliModels(id: string, mode: CliMode) {
   if (!cache.has(keyOf(id, mode))) loadCliModels(id, false, mode).catch(() => {})
 }
 
-export function useCliModels(id: string | undefined) {
+/** 哪份列表读到了、换了就重新渲染 */
+function useCacheTick() {
   const [, tick] = useState(0)
-  const key = id ? keyOf(id) : ''
   useEffect(() => {
     const f = () => tick((n) => n + 1)
     listeners.add(f)
     return () => void listeners.delete(f)
   }, [])
+}
+
+/** mode：按指定的登录方式读（这一轮走哪家供应商），不给时按 CLI 自己的设置 */
+export function useCliModels(id: string | undefined, mode?: CliMode) {
+  useCacheTick()
+  const key = id ? keyOf(id, mode) : ''
   useEffect(() => {
-    if (id && !cache.has(key)) loadCliModels(id).catch(() => {})
+    if (id && !cache.has(key)) loadCliModels(id, false, mode).catch(() => {})
+    // mode 每次渲染都是新对象，它变没变看 key
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [id, key])
   return id ? cache.get(key) : undefined
 }
 
+/** 这几个 CLI 用账号时各有哪些模型（模型选择器的「某某账号」那几组）；没读到的不在里面 */
+export function useAccountModels(ids: readonly string[]): Record<string, CliModels> {
+  useCacheTick()
+  const list = ids.join(' ')
+  useEffect(() => {
+    for (const id of list.split(' ').filter(Boolean)) preloadCliModels(id, { authMode: 'account' })
+  }, [list])
+  return Object.fromEntries(
+    ids.flatMap((id) => {
+      const data = cache.get(keyOf(id, { authMode: 'account' }))
+      return data ? [[id, data]] : []
+    }),
+  )
+}
+
+/**
+ * 这一轮实际走哪种方式，按它读模型和能选的思考强度：agentRun 定了供应商的用那家，
+ * 没定的（undefined）照 CLI 自己的设置
+ */
+export const runMode = (run: { route: { api?: string; protocol?: string } }): CliMode | undefined =>
+  run.route.api === undefined
+    ? undefined
+    : run.route.api
+      ? { authMode: 'api', apiId: run.route.api, apiProtocol: run.route.protocol }
+      : { authMode: 'account' }
+
 /** 用读到的模型和思考强度替换内置列表，其余配置不变 */
-export function useCliDef(id: string | undefined): CliDefinition | undefined {
+export function useCliDef(id: string | undefined, mode?: CliMode): CliDefinition | undefined {
   const base = id ? getCli(id) : undefined
-  const data = useCliModels(base?.id)
+  const data = useCliModels(base?.id, mode)
   if (!base || !data) return base
   return {
     ...base,

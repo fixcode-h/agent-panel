@@ -19,7 +19,7 @@ export const StopReason = z.enum([
   'stalled', // CLI 没有响应，用户发新消息时面板停掉它、接回会话重开
   'close', // 用户从对话菜单点「关闭 Agent」，只结束 CLI 进程，下一条消息续接会话
   'lost', // 记录写着在执行，面板里却已经没人在跑它（哪条路径忘了落状态），定时核对时收口（见 shared/tasks/settle.ts）
-  'budget', // 对话树用到了项目设的用量上限（见 shared/budget.ts）
+  'budget', // 对话树用到了项目、对话设的用量上限（shared/budget.ts），或者走供应商到了全局花费上限（shared/spend/cap.ts）
   'replaced', // 子对话卡住、面板重启也没恢复，换成新开的子对话接手（见 shared/stuck-child.ts）
   'after', // 建好了还没开始：排在别的子对话之后，等它们合回再由面板启动（见 shared/children/after.ts）
 ])

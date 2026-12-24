@@ -48,6 +48,8 @@ export const accountsContract = {
     path: '/accounts/detected-apis',
     res: shaped<DetectedApi[]>(z.array(z.looseObject({ cli: z.string(), source: z.string(), api: z.looseObject({}) }))),
   }),
+  /** 密钥解不开、要重新填的供应商（apis 的 id）：存密钥的文件丢了、坏了、换了一台机器 */
+  lostKeys: endpoint({ method: 'GET', path: '/accounts/lost-keys', res: z.array(z.string()) }),
   loginStart: endpoint({
     method: 'POST',
     path: '/accounts/:cli/login',

@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger, menuItem } from '@/components/ui/menu'
 import { useDirInfo } from '@/components/projects/DirPicker'
 import { ChatModelPicker, useChatRun, type ChatRun } from './ChatModelPicker'
+import { NewWeakHint } from './WeakModelHint'
 import {
   ATTACHMENT_PROMPT,
   AttachMenu,
@@ -98,8 +99,8 @@ export function TaskComposer({
   }
   const agentParams = agent?.params ?? []
   const missing = byCli || !agent ? [] : resolveParams(agentParams, params).missing
-  // 对话用的 CLI 和模型：用角色时空值跟随角色，实际的值由 useChatRun 算出
-  const chatRun = useChatRun(chat, agent).run
+  // 实际用谁跑、该往对话里存什么（空值 = 跟随角色或全局三档）都由 useChatRun 算
+  const { run: chatRun, save: chatSave, agent: runs } = useChatRun(chat, agent)
   // 没发出去的内容按模式各自记住：切到别的模式再回来还在
   const draftKey = plugin
     ? `new:plugin:${plugin}`
@@ -131,8 +132,6 @@ export function TaskComposer({
     setBudgetFor(project?.id)
     setConvBudget({ tokens: 0, costUsd: 0 })
   }
-  // 费用算不算得出来看这一轮实际用的 CLI 和模型（用角色时没手选的跟随角色，useChatRun 已经算好）
-  const costRun = chatRun
   const files = useAttachments(draftKey)
   // 首页点了示例：换掉输入框里的内容并把光标放进去，用户改两句就能发
   useEffect(() => {
@@ -223,10 +222,7 @@ export function TaskComposer({
           mode: 'chat',
           workflowId: '',
           agentId,
-          // 不用角色时记下实际的选择（对话定下 CLI 后不再跟着默认 CLI 变）；用角色时只记手选的，空的跟随角色
-          cli: byCli ? chatRun.cli : chat.cli,
-          model: byCli ? chatRun.model : chat.model,
-          effort: byCli ? chatRun.effort : chat.effort,
+          ...chatSave,
           // 参数跟着 Agent 走：没有 Agent 角色（直接对话）时没有参数可选
           params: byCli ? {} : params,
           prompt: forSend(said, files.attachments.length ? ATTACHMENT_PROMPT : ''),
@@ -393,8 +389,9 @@ export function TaskComposer({
                 <ConvBudgetChip
                   value={convBudget}
                   onChange={setConvBudget}
-                  cli={costRun.cli}
-                  model={costRun.model}
+                  cli={chatRun.cli}
+                  model={chatRun.model}
+                  api={runs.api}
                   projectBudget={project.budget}
                   chip={chip}
                 />
@@ -413,6 +410,7 @@ export function TaskComposer({
           </div>
         )}
       </div>
+      {!loading && project && <NewWeakHint role={agent} pick={chat} onRole={setProjectRole} />}
       {/* 在哪里执行（项目、独立分支）放在输入框外面左下角，和「怎么执行」分开 */}
       {!loading && !fixed && !standalone && (
         <div className="-mt-2 flex flex-wrap items-center gap-1 px-1">

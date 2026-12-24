@@ -1,8 +1,10 @@
 import { shortVersion } from './cli-style'
-import { type Agent, type CliStatus, type DirInfo, type Workflow } from '@shared/schema'
+import { type Agent, type CliStatus, type DirInfo, type Settings, type Workflow } from '@shared/schema'
+import { agentRun, defaultSettings } from '@shared/settings'
+import { runIssue } from './models/issue'
 import { entryFlow, findRefCycle, flowLabel, getFlow, nodeSteps, reachable, refsOf, topoOrder } from '@shared/flow'
 import { t } from '@shared/i18n'
-import { nodeMissingParams, paramLabel } from '@shared/agents/role'
+import { agentTier, nodeMissingParams, paramLabel } from '@shared/agents/role'
 
 export interface Check {
   ok: boolean
@@ -10,33 +12,37 @@ export interface Check {
   hint: string
   /** 可选项未满足时只提示，不算未就绪 */
   optional?: boolean
+  /** 去设置的哪一页能解决 */
+  goto?: string
 }
 
 export const isReady = (checks: Check[]) => checks.every((c) => c.ok || c.optional)
 
-/** Agent 实际用的 CLI 的检测结果：没选 CLI 时是设置里的默认 CLI */
-export const cliFor = (a: { cli: string }, clis: CliStatus[]) =>
-  a.cli ? clis.find((c) => c.id === a.cli) : (clis.find((c) => c.isDefault) ?? clis[0])
+/** 判断「跑不跑得起来」要看的：各 Agent 的检测结果和设置（供应商、全局三档）；设置还没读到时按默认的算 */
+export interface ReadyEnv {
+  clis: CliStatus[]
+  settings?: Settings | null
+}
 
-export function agentChecks(a: Agent, cli?: CliStatus): Check[] {
+export function agentChecks(a: Agent, { clis, settings }: ReadyEnv): Check[] {
   const instr = a.instructions.trim()
+  const s = settings ?? defaultSettings()
+  const { cli } = agentRun(a, s)
+  const issue = runIssue(a, s, clis)
+  const st = clis.find((c) => c.id === cli)
   return [
     {
-      ok: !!cli?.installed && cli.enabled,
-      label: t('Agent 已安装'),
-      hint: !cli
-        ? t('未知的 Agent：{cli}', { cli: a.cli })
-        : !cli.installed
-          ? t('没有找到 {cmd}，安装后或在设置里填写路径', { cmd: cli.command })
-          : !cli.enabled
-            ? t('{cli} 已在设置中停用', { cli: cli.name })
-            : `${cli.name} ${shortVersion(cli.version)}`,
+      // 看这个角色实际用谁跑：选了供应商、启用了三档的，默认 Agent 装没装、登没登录都不影响它
+      ok: !issue,
+      label: t('能跑起来'),
+      hint: issue?.text ?? [st?.name ?? cli, shortVersion(st?.version)].filter(Boolean).join(' '),
+      goto: issue && (issue.cli ? `cli:${issue.cli}` : 'models'),
     },
     { ok: a.enabled, label: t('已启用'), hint: a.enabled ? t('可以被工作流调用') : t('停用后工作流不会调用它') },
     {
       ok: !!a.model,
       label: t('已指定模型或档位'),
-      hint: a.model.startsWith('@') ? t('按设置里的档位选择模型') : a.model || t('留空会使用设置里的默认模型'),
+      hint: a.model.startsWith('@') ? t('按「模型」页的三档选模型') : a.model || t('留空会使用默认模型'),
       optional: true,
     },
     {
@@ -45,10 +51,10 @@ export function agentChecks(a: Agent, cli?: CliStatus): Check[] {
       hint: instr ? t('共 {n} 字', { n: instr.length }) : t('建议写清楚它的职责和交付标准'),
       optional: true,
     },
-  ].filter((c): c is Check => !!c)
+  ]
 }
 
-export function workflowChecks(w: Workflow, agents: Agent[], clis: CliStatus[], workflows: Workflow[] = []): Check[] {
+export function workflowChecks(w: Workflow, agents: Agent[], env: ReadyEnv, workflows: Workflow[] = []): Check[] {
   const byId = new Map(agents.map((a) => [a.id, a]))
   const main = byId.get(w.mainAgentId)
   const nodes = w.flows.flatMap((f) => f.nodes)
@@ -65,9 +71,14 @@ export function workflowChecks(w: Workflow, agents: Agent[], clis: CliStatus[], 
         ),
     ),
   ]
-  // 工作流里的节点都用默认 CLI 执行，看默认 CLI 能不能用
-  const defCli = clis.find((c) => c.isDefault) ?? clis[0]
-  const cliOk = !clis.length || (!!defCli?.installed && defCli.enabled)
+  // 节点只按档位执行（shared/agents/role.ts 的 nodeAgentRun）：用到的每一档都要跑得起来
+  const s = env.settings ?? defaultSettings()
+  const tiers = new Set(
+    units
+      .filter((u) => u.s.kind === 'agent')
+      .map((u) => u.s.tier || agentTier(byId.get(u.s.agentId || w.mainAgentId) ?? { model: '' })),
+  )
+  const issue = [...tiers].map((tier) => runIssue({ cli: '', model: `@${tier}` }, s, env.clis)).find((x) => !!x)
   const notRunnable = team.filter((a) => !a.enabled)
   // 节点 / 步骤上必填（没有默认值）的参数还没填
   const lacking = units.flatMap(({ n, s }) => {
@@ -104,10 +115,10 @@ export function workflowChecks(w: Workflow, agents: Agent[], clis: CliStatus[], 
       hint: main ? main.name : t('没选时，没指定角色的节点直接用默认 Agent，不带角色设定'),
     },
     {
-      ok: notRunnable.length === 0 && cliOk,
+      ok: notRunnable.length === 0 && !issue,
       label: t('团队成员都可运行'),
-      hint: !cliOk
-        ? t('节点都用默认 Agent 执行，{cli} 未安装或已停用', { cli: defCli?.name ?? '' })
+      hint: issue
+        ? issue.text
         : notRunnable.length
           ? t('{names} 已停用', { names: notRunnable.map((a) => a.name).join(t('、')) })
           : t('共 {n} 个角色', { n: team.length }),
@@ -171,7 +182,7 @@ export function projectChecks(
   dir: DirInfo | null | undefined,
   workflow: Workflow | undefined,
   agents: Agent[],
-  clis: CliStatus[],
+  env: ReadyEnv,
 ): Check[] {
   const dirOk = !!dir?.exists && dir.isDir
   const checking = dir === undefined && !!p.path.trim()
@@ -199,11 +210,11 @@ export function projectChecks(
     },
     { ok: !!workflow, label: t('已指定工作流'), hint: workflow ? workflow.name : t('在项目或项目分类上指定') },
     {
-      ok: !!workflow && isReady(workflowChecks(workflow, agents, clis)),
+      ok: !!workflow && isReady(workflowChecks(workflow, agents, env)),
       label: t('工作流已就绪'),
       hint: !workflow
         ? t('先指定工作流')
-        : isReady(workflowChecks(workflow, agents, clis))
+        : isReady(workflowChecks(workflow, agents, env))
           ? t('可以执行')
           : t('到工作流页面查看未通过的检查'),
     },

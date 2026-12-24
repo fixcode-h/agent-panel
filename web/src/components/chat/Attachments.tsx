@@ -930,7 +930,7 @@ export function AttachMenu({
 
 /** 引入工作流时选工作流：每项标出节点数和是否就绪；选中的插成输入框里的一张卡片，不要了按退格删掉 */
 function WorkflowList({ onBack, onPick }: { onBack: () => void; onPick: (w: { id: string; name: string }) => void }) {
-  const { workflows, agents, clis } = useData()
+  const { workflows, agents, clis, settings } = useData()
   const listed = unfolded(workflows)
   return (
     <div className="flex flex-col">
@@ -940,7 +940,7 @@ function WorkflowList({ onBack, onPick }: { onBack: () => void; onPick: (w: { id
       </div>
       <div className="max-h-80 overflow-y-auto p-1">
         {listed.map((w) => {
-          const ready = isReady(workflowChecks(w, agents, clis, workflows))
+          const ready = isReady(workflowChecks(w, agents, { clis, settings }, workflows))
           return (
             <button key={w.id} type="button" className={menuItem} onClick={() => onPick(w)}>
               <span

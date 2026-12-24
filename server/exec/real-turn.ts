@@ -171,6 +171,7 @@ export async function runRealTurn(ctx: RealContext) {
     turnExtra: () => turnExtra(ctx.task, workDirOf(ctx.task, ctx.project), !!ctx.project?.requireVerify),
     listConversations: ctx.listConversations,
     childNews: ctx.childNews,
+    helperFailed: ctx.helperFailed,
     createConversation: ctx.createConversation,
     sendToConversation: ctx.sendToConversation,
     // 全局规则、目标在 run.ts 里是 getter（现取父对话的）：这里也转成 getter，别在建 host 时求值成快照

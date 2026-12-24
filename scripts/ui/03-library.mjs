@@ -317,9 +317,9 @@ await runRealShard(
     if (await p.getByRole('switch', { name: '使用项目设置的角色' }).count())
       errors.push('新建任务：还有「使用项目设置的角色」开关')
     await p
-      .getByLabel('对话用的 Agent')
+      .getByLabel('对话用的模型')
       .waitFor({ timeout: 5000 })
-      .catch(() => errors.push('新建任务：没有 Agent 选择'))
+      .catch(() => errors.push('新建任务：没有模型选择'))
     if (await roleChip.count()) {
       await roleChip.click()
       const none = p.getByRole('dialog').getByText('无角色', { exact: true })
@@ -342,7 +342,7 @@ await runRealShard(
     // 对话页输入框里只剩「提问」开关和 CLI / 模型，没有换角色和改参数的地方
     if (!(await p.getByRole('button', { name: 'AI 有问题时问我' }).count())) errors.push('对话页：没有「提问」开关')
     if (await p.getByRole('button', { name: '换主对话角色' }).count()) errors.push('对话页：还能换角色')
-    if (!(await p.getByLabel('对话用的 Agent').count())) errors.push('对话页：没有 Agent 选择')
+    if (!(await p.getByLabel('对话用的模型').count())) errors.push('对话页：没有模型选择')
     for (const name of ['参数', '无角色，直接用 Agent']) {
       if (await p.getByText(name, { exact: false }).count()) errors.push(`对话页：还能看到「${name}」`)
     }

@@ -6,10 +6,10 @@ import { contextBreakdown } from '@shared/context-breakdown'
 import { autoCompactPct } from '@shared/models/auto-compact'
 import { t } from '@shared/i18n'
 import type { SessionInfo, Task } from '@shared/schema'
-import { agentRun, cliSettings, defaultCli } from '@shared/settings'
-import { withTaskModel } from '@shared/tasks/run'
+import { cliSettings, runCliSettings } from '@shared/settings'
 import { taskInTurn } from '@shared/tasks/resting'
 import { api } from '@/lib/api'
+import { pickOf, runOfPick } from '@/lib/models/chat-run'
 import { fmtTokens } from '@/lib/tasks'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
@@ -28,11 +28,9 @@ export function useSessionContext(task: Task) {
   const { agents, settings } = useData()
   const cur = sessionUsage(task)
   const agent = cur ? agents.find((a) => a.id === cur.agentId) : undefined
-  const cli =
-    cur?.usage.parts?.cli ||
-    (agent && settings ? agentRun(withTaskModel(agent, task), settings).cli : '') ||
-    task.sessionCli ||
-    (settings ? defaultCli(settings) : '')
+  // 下一轮用谁跑，和服务端启动时同一个算法：供应商和档位也会决定用哪个 Agent
+  const run = settings ? runOfPick(pickOf(task), agent, settings) : undefined
+  const cli = cur?.usage.parts?.cli || run?.cli || task.sessionCli || ''
   const def = getCli(cli)
   const [info, setInfo] = useState<SessionInfo | null>(null)
   // 改动变了（新建了文件）、跑完、换了 CLI 时重读；执行中每秒都在推任务，不能跟着读
@@ -51,11 +49,12 @@ export function useSessionContext(task: Task) {
 
   const model = cur?.usage.model ?? ''
   // 和执行时同一处算：没亲手选过百分比、又是 CLI 自家模型时是 0，余量按 CLI 报的画
-  const compactPct = useMemo(() => {
-    if (!settings) return 0
-    const cs = cliSettings(settings, cli)
-    return autoCompactPct(def, cs, model, cs.api)
-  }, [settings, cli, def, model])
+  let compactPct = 0
+  if (settings) {
+    // 按这一轮实际的供应商算，不看这个 Agent 自己绑的那家
+    const cs = run?.cli === cli ? runCliSettings(settings, run) : cliSettings(settings, cli)
+    compactPct = autoCompactPct(def, cs, model, cs.api)
+  }
   const data = useMemo(
     () =>
       cur?.usage.window

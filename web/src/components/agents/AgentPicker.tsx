@@ -82,7 +82,7 @@ export function AgentPicker({
               <div className="px-2.5 pt-2 pb-1 text-xs text-subtle">{g.name}</div>
               {g.items.map((a) => (
                 <PopoverClose key={a.id} className={menuItem} onClick={() => onPick(a)}>
-                  <AgentAvatar icon={a.icon} cli={a.cli} size="sm" dim={!a.enabled} />
+                  <AgentAvatar icon={a.icon} cli={a.cli} model={a.model} size="sm" dim={!a.enabled} />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span className="truncate">{a.name}</span>

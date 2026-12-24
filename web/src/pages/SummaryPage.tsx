@@ -6,7 +6,7 @@
  * 用户逐项采纳，确认后只用采纳的分项拼出报告（见 shared/summary/index.ts 的 renderReport）。
  * 来源、日期、进行中的提炼和已采纳的分项存在本机（web/src/lib/summary-page.ts），加过的项目存在服务端。
  */
-import { modelNameIn } from '@/lib/model-name'
+import { modelNameIn, runLabelIn } from '@/lib/model-name'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileText } from 'lucide-react'
 import { toast } from '@/lib/toast'
@@ -156,19 +156,21 @@ export function SummaryPage() {
     }
   }
 
-  /** 生成用的角色：本机的「每日工作总结」，它的 CLI / 模型按设置算；CLI 没装或停用时不能提炼 */
+  /** 生成用的角色：本机的「每日工作总结」，它的 CLI / 模型按设置算。走供应商的由面板直接调接口，不用装 CLI；用账号的要装了、启用了 */
   const role = useMemo(() => {
     if (!settings) return null
     const a = summaryRole(agents)
     const run = agentRun(a, settings)
-    const usable = clis.some((c) => c.id === run.cli && c.installed && c.enabled)
-    if (!usable) return null
+    // 选了走不通的供应商（删了、没有这个模型）也让点：点了服务端会说清是哪一条，不混成「没装 Agent」
+    const direct = !!run.api && !!run.model
+    if (!direct && !clis.some((c) => c.id === run.cli && c.installed && c.enabled)) return null
     return {
       name: a.name,
       cli: run.cli,
       cliName: getCli(run.cli)?.name ?? run.cli,
+      direct: direct ? runLabelIn(settings, run) : '',
       // 配了映射的显示映射到的模型
-      model: modelNameIn(settings, run.model, run.cli),
+      model: modelNameIn(settings, run.model, run.cli, run.api),
       // 本机没有这个角色（被删了）时按内置定义跑，没有可以点开的角色
       onOpen: a.own ? () => go({ page: 'agents', id: a.id }) : undefined,
     }

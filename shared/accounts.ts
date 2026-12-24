@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { apiBaseUrl } from './cli/api-vendors.ts'
+import { apiBaseUrl, localApi } from './cli/api-vendors.ts'
 
 /**
  * 账号和 API：每个 CLI 可以用「账号」（浏览器登录的订阅账号）或「API」（全局设置里配的接口 + 密钥）。
@@ -127,6 +127,11 @@ export const ApiConfig = z.object({
    * 0 不限制。按 API 计，不是全局：不同厂家的限流各算各的
    */
   maxConcurrent: z.number().int().min(0).max(999).default(0),
+  /**
+   * 用哪个 CLI 跑这家的模型；没有就按协议自动配（shared/providers/route.ts 的 autoCli）。
+   * 只管没指定 CLI 的角色和对话；能选的是 clisForApi 列出来的那几个
+   */
+  cli: z.string().trim().max(40).optional(),
 })
 export type ApiConfig = z.infer<typeof ApiConfig>
 
@@ -277,6 +282,8 @@ export const sameApi = (a: Pick<ApiConfig, 'baseUrl' | 'apiKey'>, b: typeof a) =
  * 清理时也不要求密钥对得上（值只是引用，不是密钥）。早期版本也用过这个名字，判断方式相同。
  */
 export const PANEL_KEY_ENV = 'AGENT_PANEL_API_KEY'
+/** 本机的接口没填密钥时放的占位（见 apiInjection） */
+const NO_KEY = 'none'
 /** 配置里的值是 $NAME、${NAME} 或 NAME 时取出名字 */
 const KEY_REF = /^\$?\{?(\w+)\}?$/
 /** 配置里的密钥是不是面板的环境变量引用（见 PANEL_KEY_ENV） */
@@ -289,6 +296,7 @@ export function isLegacyPanelKey(v: unknown) {
  * API 方式只保留一份接口配置：把地址（忽略 /v1）和密钥都一样的旧 provider 删掉，
  * 保留正在用的那一个；不同接口的 provider 不动。返回有没有改动。
  * 密钥还是面板旧占位名的，只看地址：那个值不是能用的密钥，留着也用不了。
+ * keep 是设置里现在这些供应商的名字：同一个地址可以有两家（两把密钥），别的对话正用着的那条不能当旧的删。
  */
 export function pruneProviderEntries(
   data: unknown,
@@ -296,6 +304,7 @@ export function pruneProviderEntries(
   active: string,
   api: Pick<ApiConfig, 'baseUrl' | 'apiKey'>,
   keys: { baseUrl: string; apiKey: string },
+  keep?: ReadonlySet<string>,
 ): boolean {
   if (!api.baseUrl || !api.apiKey) return false
   let box: unknown = data
@@ -308,7 +317,7 @@ export function pruneProviderEntries(
   if (!(active in providers)) return false
   let changed = false
   for (const [name, p] of Object.entries(providers)) {
-    if (name === active || !p || typeof p !== 'object' || Array.isArray(p)) continue
+    if (name === active || keep?.has(name) || !p || typeof p !== 'object' || Array.isArray(p)) continue
     const rec = p as Record<string, unknown>
     const baseUrl = rec[keys.baseUrl]
     const apiKey = rec[keys.apiKey]
@@ -522,6 +531,11 @@ export const CliAuth = z.object({
     .object({
       /** 能用哪些协议的 API */
       protocols: z.array(z.enum(API_PROTOCOLS)).min(1),
+      /**
+       * 没指定 CLI 时，哪几种协议的供应商自动交给它跑（shared/providers/route.ts 的 autoCli）。
+       * 一种协议只登记一个 CLI；不写就是能用但不自动选（Command Code 三种协议都认，要用它在供应商上点名）
+       */
+      autoFor: z.array(z.enum(API_PROTOCOLS)).default([]),
       /** API 没有指定 provider 时用这个名字写进 CLI 配置 */
       defaultProvider: z.string().default('agentpanel'),
       /**
@@ -585,6 +599,11 @@ export const CliAuth = z.object({
        * 用 model_reasoning_summary 打开（旧的 model_supports_reasoning_summaries 新版已不认，会报「ignored」警告）
        */
       thinkArgs: z.array(z.string()).default([]),
+      /**
+       * 这一轮换到别家供应商时，还要清空的环境变量（`env` 里写的那几个本来就会换掉，不用列）：里面可能带着原来那家的
+       * 凭据，或者会让 CLI 不理接口地址、发到别处去
+       */
+      dropEnv: z.array(z.string()).default([]),
       /**
        * CLI 只认配置里模型条目自己声明的思考强度时（例如 Command Code 的 providers.json），
        * 把模型目录里的强度写回这个位置；不写表示不处理。
@@ -712,6 +731,27 @@ export const setPanelCliDir = (dir: string) => {
 }
 /** 定义里的路径是不是面板自己目录里的（不算外写） */
 export const inPanelDir = (file: string) => file.startsWith('{panelDir}')
+/** 定义里的文件路径填上面板的目录 */
+export const panelFile = (file: string) => fillTemplate(file, { panelDir: panelCliDir })
+
+/** Anthropic 协议的密钥放在哪个环境变量里，按 authHeader 选 */
+const KEY_ENVS: Record<ApiConfig['authHeader'], string> = {
+  'x-api-key': 'ANTHROPIC_API_KEY',
+  bearer: 'ANTHROPIC_AUTH_TOKEN',
+}
+
+/**
+ * 这个 CLI 走供应商时，「发到哪、带谁的密钥」由哪几个环境变量决定（按定义里 API 方式写的算）。
+ * 两种密钥变量都算：换到另一家时只盖住其中一个，CLI 会把剩下的那把一起发过去
+ */
+export function apiEnvNames(auth: CliAuth | undefined): { all: string[]; key: string[] } {
+  const names = Object.entries(auth?.api?.env ?? {}).flatMap(([name, value]) =>
+    (name === '{keyEnv}' ? Object.values(KEY_ENVS) : [fillTemplate(name, { panelKeyEnv: PANEL_KEY_ENV })]).map(
+      (key) => ({ key, secret: value.includes('{apiKey}') }),
+    ),
+  )
+  return { all: names.map((x) => x.key), key: names.filter((x) => x.secret).map((x) => x.key) }
+}
 
 /**
  * 填占位：{baseUrl}、{apiKey}、{name}、{id}、{protocol}、{wire}、{keyEnv}（Anthropic 协议按 authHeader 选 ANTHROPIC_API_KEY 或
@@ -737,7 +777,7 @@ export function apiVars(
     provider,
     protocol: api.protocol,
     wire: wire[api.protocol] ?? api.protocol,
-    keyEnv: api.authHeader === 'bearer' ? 'ANTHROPIC_AUTH_TOKEN' : 'ANTHROPIC_API_KEY',
+    keyEnv: KEY_ENVS[api.authHeader],
     panelKeyEnv: PANEL_KEY_ENV,
     panelDir: panelCliDir,
   } as Record<string, string>
@@ -835,6 +875,8 @@ export function apiInjection(auth: CliAuth, api: ApiConfig) {
   // 接口地址为空（用户没填、厂家也没有默认地址）时不写配置文件：Pi 的 models.json 一条空 baseUrl
   // 就会让整个文件被判为无效，所有模型都加载不到。调用方据此跳过写配置并给出提示
   const missingBaseUrl = spec.requireBaseUrl && !vars.baseUrl
+  // 本机的接口（Ollama）不用密钥，但配置里写的是「密钥从 AGENT_PANEL_API_KEY 取」：变量是空的，Pi 和 Codex 不发请求就报没有密钥
+  const keyed = !vars.apiKey && localApi(api) ? { ...vars, apiKey: NO_KEY } : vars
   const fill = (edits: JsonEdit[]) =>
     edits.map((e) => ({
       file: fillTemplate(e.file, vars),
@@ -848,7 +890,7 @@ export function apiInjection(auth: CliAuth, api: ApiConfig) {
     modelPrefix: prefix,
     missingBaseUrl,
     env: Object.entries(spec.env)
-      .map(([k, v]) => ({ key: fillTemplate(k, vars), value: fillTemplate(v, vars) }))
+      .map(([k, v]) => ({ key: fillTemplate(k, vars), value: fillTemplate(v, k === '{panelKeyEnv}' ? keyed : vars) }))
       .filter((e) => e.key && e.value),
     args: spec.args.map((a) => fillTemplate(a, vars)),
     edits: missingBaseUrl ? [] : fill(spec.edits),

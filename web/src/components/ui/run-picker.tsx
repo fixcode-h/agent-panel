@@ -1,28 +1,33 @@
 /**
- * 一个按钮选「Agent / 模型 / 思考强度 / 快速」（照 Codex 的选择器，用户 2026-12-18 选的 E3）：
- * 按钮上写「● Agent / 模型 强度 ⚡」；点开是一张卡片：左边闪电开关快速模式，中间是强度名和「Agent › 模型」两段，
- * 点哪段就在卡片里换成那一项的列表（左上角返回），右边回到默认，下面是强度滑条、各档名字写在下面。
+ * 一个按钮选「哪家 / 模型 / 思考强度 / 快速」（照 Codex 的选择器，用户 2026-12-18 选的 E3）：
+ * 按钮上写「● 哪家 / 模型 强度 ⚡」；点开是一张卡片：左边闪电开关快速模式，中间是强度名和「哪家 / 模型 ›」，
+ * 点它就在卡片里换成列表（左上角返回），右边回到默认，下面是强度滑条、各档名字写在下面；
+ * 最下面一行小字是不常动的那一项（用哪个 Agent 跑），也是点开才换。
  * 只管怎么画、怎么换，取值和默认由调用方算（对话的在 tasks/ChatModelPicker.tsx）
  */
-import { useState, type KeyboardEvent } from 'react'
+import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, Zap } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger, menuItem } from '@/components/ui/menu'
 import type { ChipOpt } from '@/components/ui/chip-select'
 
-/** 卡片副标题里的一段（Agent、模型）：点开是它的列表 */
+/** 卡片里能换的一项（模型、用哪个 Agent 跑）：点开是它的列表 */
 export type RunPickerPart = {
   key: string
   /** 副标题和按钮上的写法 */
   label: string
+  /** 写在它前面、和它一起换的（模型是哪家的）；bad：现在选的用不了，标红 */
+  lead?: { label: string; dot?: string; bad?: boolean }
   /** 列表的标题（返回键旁边） */
   title: string
   /** 名字前的色块（Agent 用 CLI 的颜色） */
   dot?: string
-  options: (ChipOpt & { hint?: string; dot?: string })[]
-  value: string
-  onChange: (v: string) => void
+  options?: (ChipOpt & { hint?: string; dot?: string })[]
+  value?: string
+  onChange?: (v: string) => void
+  /** 选项多、要分组能搜的自己画；选好了调 done 回到主页面 */
+  list?: (done: () => void) => ReactNode
   /** 列表下面的一句说明 */
   note?: string
   /** 和默认不一样：段前加小点（同 ChipSelect 的 changed，组件微调里能关） */
@@ -33,6 +38,8 @@ export type RunPickerStep = { id: string; label: string }
 
 export function RunPicker({
   parts,
+  foot,
+  extra,
   steps,
   step,
   onStep,
@@ -42,6 +49,10 @@ export function RunPicker({
   title,
 }: {
   parts: RunPickerPart[]
+  /** 卡片最下面那一行小字，点开换（用哪个 Agent 跑） */
+  foot?: RunPickerPart
+  /** 滑条下面要说明的（跑不起来、不会问用户） */
+  extra?: ReactNode
   /** 强度的各档（从低到高）；不到两档时不画滑条 */
   steps: RunPickerStep[]
   step: string
@@ -55,7 +66,7 @@ export function RunPicker({
   title: string
 }) {
   const [view, setView] = useState('')
-  const open = parts.find((p) => p.key === view)
+  const open = [...parts, ...(foot ? [foot] : [])].find((p) => p.key === view)
   const cur = steps.find((s) => s.id === step)
   const fastOn = !!fast?.on && fast.available
   return (
@@ -69,8 +80,18 @@ export function RunPicker({
           <span key={p.key} className="flex min-w-0 items-center gap-1.5">
             {i > 0 && <span className="opacity-40">/</span>}
             <ChangedDot on={p.changed} />
-            {p.dot && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: p.dot }} />}
-            <span className={cn('truncate', i === 0 && 'max-w-[140px] font-sans', i > 0 && 'max-w-[200px]')}>
+            {p.lead && (
+              <>
+                {/* 换过的只留强调色那个点：两个点挨着看不出哪个是什么意思 */}
+                {!p.changed && <Dot color={p.lead.dot} />}
+                <span className={cn('max-w-[140px] truncate font-sans', p.lead.bad && 'text-danger')}>
+                  {p.lead.label}
+                </span>
+                <span className="opacity-40">/</span>
+              </>
+            )}
+            <Dot color={p.dot} />
+            <span className={cn('truncate', i === 0 && !p.lead ? 'max-w-[140px] font-sans' : 'max-w-[200px]')}>
               {p.label}
             </span>
           </span>
@@ -125,8 +146,17 @@ export function RunPicker({
                       )}
                     >
                       <ChangedDot on={p.changed} />
-                      {p.dot && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: p.dot }} />}
-                      <span className={cn('truncate', p.key === parts[0]?.key && 'font-sans')}>{p.label}</span>
+                      {p.lead && (
+                        <>
+                          {!p.changed && <Dot color={p.lead.dot} small />}
+                          <span className={cn('shrink-0 font-sans', p.lead.bad && 'text-danger')}>{p.lead.label}</span>
+                          <span className="opacity-40">/</span>
+                        </>
+                      )}
+                      <Dot color={p.dot} small />
+                      <span className={cn('truncate', p.key === parts[0]?.key && !p.lead && 'font-sans')}>
+                        {p.label}
+                      </span>
                       <ChevronRight className="h-3 w-3 shrink-0 opacity-70" />
                     </button>
                   ))}
@@ -144,10 +174,31 @@ export function RunPicker({
               </button>
             </div>
             {steps.length > 1 && <StepSlider steps={steps} value={step} onChange={onStep} />}
+            {extra && <div className="mt-2 flex flex-col gap-1 empty:hidden">{extra}</div>}
+            {foot && (
+              <button
+                type="button"
+                title={foot.title}
+                onClick={() => setView(foot.key)}
+                className="-mx-2.5 mt-2.5 -mb-2.5 flex w-[calc(100%+1.25rem)] cursor-pointer items-center gap-1.5 border-t border-line px-3.5 py-2 text-left text-caption text-subtle transition-colors hover:bg-hover hover:text-fg"
+              >
+                <ChangedDot on={foot.changed} />
+                <Dot color={foot.dot} small />
+                <span className="min-w-0 flex-1 truncate">{foot.label}</span>
+                <ChevronRight className="h-3 w-3 shrink-0 opacity-70" />
+              </button>
+            )}
           </>
         )}
       </PopoverContent>
     </Popover>
+  )
+}
+
+function Dot({ color, small }: { color?: string; small?: boolean }) {
+  if (!color) return null
+  return (
+    <span className={cn('shrink-0 rounded-full', small ? 'h-1.5 w-1.5' : 'h-2 w-2')} style={{ background: color }} />
   )
 }
 
@@ -163,8 +214,9 @@ function ChangedDot({ on }: { on?: boolean }) {
   )
 }
 
-/** 卡片里换某一段（Agent、模型）的列表：选了回到主页面，接着调强度 */
+/** 卡片里换某一项（模型、用哪个 Agent 跑）的列表：选了回到主页面，接着调强度 */
 function PartList({ part, back }: { part: RunPickerPart; back: () => void }) {
+  const options = part.options ?? []
   return (
     <div>
       <button
@@ -175,16 +227,17 @@ function PartList({ part, back }: { part: RunPickerPart; back: () => void }) {
         <ChevronLeft className="h-4 w-4" />
         {part.title}
       </button>
-      <div className="max-h-72 overflow-y-auto">
-        {part.options.map((o, i) => (
+      {part.list?.(back)}
+      <div className="max-h-72 overflow-y-auto empty:hidden">
+        {options.map((o, i) => (
           <div key={o.value + i}>
-            {o.group && o.group !== part.options[i - 1]?.group && (
+            {o.group && o.group !== options[i - 1]?.group && (
               <p className="px-2.5 pt-2 pb-1 text-caption text-subtle">{o.group}</p>
             )}
             <button
               type="button"
               onClick={() => {
-                part.onChange(o.value)
+                part.onChange?.(o.value)
                 back()
               }}
               className={cn(menuItem, 'gap-2 py-1.5', o.value === part.value && 'bg-sel')}

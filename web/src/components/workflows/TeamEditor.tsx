@@ -12,7 +12,7 @@ function AgentLine({ agent }: { agent: Agent }) {
   const { cliName, modelOf } = useAgentView()
   return (
     <>
-      <AgentAvatar icon={agent.icon} cli={agent.cli} dim={!agent.enabled} />
+      <AgentAvatar icon={agent.icon} cli={agent.cli} model={agent.model} dim={!agent.enabled} />
       <span className="flex min-w-0 flex-col">
         <span className="truncate font-medium">{agent.name}</span>
         <span className="truncate font-mono text-xs text-muted">

@@ -5,10 +5,10 @@ import path from 'node:path'
 import { Hono } from 'hono'
 import { CLIS, catalogEfforts, offEffort, type CliDefinition } from '../shared/clis.ts'
 import { RpcSpec } from '../shared/cli-spec.ts'
-import type { CliModel, CliModels } from '../shared/schema.ts'
+import type { CliModel, CliModels, Settings } from '../shared/schema.ts'
 import { clampEffort, cliSettings } from '../shared/settings.ts'
 import { apiMappedModel, apiModelInfo, type ModelCatalogEntry } from '../shared/models/catalog.ts'
-import { apiModelList, apiModelPrefix, modelsForProtocol, type ApiConfig } from '../shared/accounts.ts'
+import { apiModelList, apiModelPrefix, apiProvider, modelsForProtocol, type ApiConfig } from '../shared/accounts.ts'
 import { mergedModelCatalog } from './cli/model-catalog-store.ts'
 import { claudeListModels } from './cli/claude-models.ts'
 import { capture, childEnv } from './exec/process.ts'
@@ -631,10 +631,15 @@ async function modelsFromCli(
 /** 按登录方式查模型时指定的方式：设置页切换后还没保存时也能先读到对应的列表 */
 export type ModelsMode = { authMode: 'account' | 'api'; apiId?: string; apiProtocol?: string }
 
-/** 缓存按「CLI + 登录方式 + 选的 API」分开存：账号和 API 来回切换时直接用已经读过的，不用每次都重跑 CLI */
+/**
+ * 缓存按「CLI + 登录方式 + 选的 API」分开存：账号和 API 来回切换时直接用已经读过的，不用每次都重跑 CLI。
+ * provider 取写进 CLI 配置的那个名字：这一轮的设置里已经把它填上了（shared/providers/route.ts 的 turnSettings），
+ * 存着的设置里多半是空的，按原字段比会当成两家
+ */
 function cacheKey(id: string, api: ApiConfig | undefined) {
   if (!api) return `${id}|account`
-  return `${id}|api|${JSON.stringify([api.id, api.name, api.provider, api.protocol, api.baseUrl, api.models, api.modelMap])}`
+  const provider = apiProvider(api, CLIS.find((c) => c.id === id)?.auth?.api?.defaultProvider)
+  return `${id}|api|${JSON.stringify([api.id, api.name, provider, api.protocol, api.baseUrl, api.models, api.modelMap])}`
 }
 
 /** 用已保存的设置算出来的缓存项：执行任务时查上下文窗口用 */
@@ -734,16 +739,16 @@ export async function cliModels(id: string, refresh = false, mode?: ModelsMode):
 }
 
 /** Command Code 的上下文窗口只要读文件，不用跑 CLI，执行任务时模型列表还没读过也能查到 */
-export async function knownWindows(id: string): Promise<Map<string, number>> {
+export async function knownWindows(id: string, settings?: Settings): Promise<Map<string, number>> {
   const out = new Map<string, number>()
-  for (const [k, v] of await knownCatalog(id)) if (v.window) out.set(k, v.window)
+  for (const [k, v] of await knownCatalog(id, settings)) if (v.window) out.set(k, v.window)
   return out
 }
 
 /** 这个 CLI 的模型目录（目前只有 Command Code 有）；读不到时是空的 */
-async function knownCatalog(id: string): Promise<Map<string, CatalogInfo>> {
+async function knownCatalog(id: string, settings?: Settings): Promise<Map<string, CatalogInfo>> {
   if (CLIS.find((c) => c.id === id)?.modelsFrom !== 'commandcode') return new Map()
-  const cs = cliSettings(await getSettings(), id)
+  const cs = cliSettings(settings ?? (await getSettings()), id)
   return commandCodeCatalog(cs.command, childEnv(cs.env)).catch(() => new Map<string, CatalogInfo>())
 }
 
@@ -758,19 +763,25 @@ export const effortRejected = (cli: string, model: string) => noEffort.has(noEff
  * 执行前挡一下模型不认的思考强度：CLI 会启动即报错退出（退出码 1），整个任务就白跑了。
  * 依据是 CLI 报的模型列表（Codex、Pi、Command Code）和 Command Code 安装包里的模型目录；
  * 这个模型不知道该怎么判时照原样传，交给 CLI 自己决定。
+ * settings 传这一轮的（runSettings）：模型映射按这一轮那家的查，不是 CLI 自己绑的那家
  */
-export async function supportedEffort(id: string, model: string, effort?: string): Promise<string> {
+export async function supportedEffort(
+  id: string,
+  model: string,
+  effort?: string,
+  settings?: Settings,
+): Promise<string> {
   if (!effort || !model) return effort ?? ''
   // CLI 已经说过这个模型不能调强度（自定义接口的模型常这样）：之后都不传
   if (noEffort.has(noEffortKey(id, model))) return ''
   const known = new Map<string, string[]>()
-  for (const m of cachedModels(id)?.models ?? []) if (m.efforts) known.set(m.id, m.efforts)
-  for (const [k, v] of await knownCatalog(id).catch(() => new Map<string, CatalogInfo>()))
+  for (const m of cachedModels(id, settings)?.models ?? []) if (m.efforts) known.set(m.id, m.efforts)
+  for (const [k, v] of await knownCatalog(id, settings).catch(() => new Map<string, CatalogInfo>()))
     if (v.efforts) known.set(k, v.efforts)
   // 模型目录里的可选强度：CLI 没报告时用这个挡住模型不认的值；
   // API 设置里给这个模型配了映射时按映射到的模型算
   const catalog = await mergedModelCatalog().catch(() => [])
-  const cs = cliSettings(await getSettings(), id)
+  const cs = cliSettings(settings ?? (await getSettings()), id)
   const hit = apiModelInfo(model, cs.api, catalog)
   const def = CLIS.find((c) => c.id === id)
   if (hit.matched && hit.entry) known.set(model, catalogEfforts(def, hit.entry.efforts))
@@ -781,8 +792,12 @@ export async function supportedEffort(id: string, model: string, effort?: string
   return !list ? effort : clampEffort(def?.efforts.map((e) => e.id) ?? [], list, effort)
 }
 
-/** 已经读过的模型列表（不触发读取）：执行任务时查上下文窗口用，不能为此再去跑一次 CLI */
-export const cachedModels = (id: string) => cache.get(live.get(id) ?? `${id}|account`)?.data
+/**
+ * 已经读过的模型列表（不触发读取）：执行任务时查上下文窗口用，不能为此再去跑一次 CLI。
+ * settings 传这一轮的：同一个 CLI 可能正替好几家供应商跑，列表按这一轮那家的取；不给时用存着的设置最近读的那份
+ */
+export const cachedModels = (id: string, settings?: Settings) =>
+  cache.get(settings ? cacheKey(id, cliSettings(settings, id).api) : (live.get(id) ?? `${id}|account`))?.data
 
 /**
  * 清掉模型缓存。only 给出时只清这种登录方式的：切换登录方式只改 API 那边写进 CLI 配置的内容，

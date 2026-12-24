@@ -9,29 +9,33 @@ import {
   QuotaResumeSettings,
   RATE_LIMIT_WAIT_MS,
   RESET_SLACK_MS,
+  addSwap,
   planQuotaResume,
-  quotaFailure,
   resetFromLimits,
   resetFromText,
+  swapHits,
+  switchFailure,
 } from './quota-resume.ts'
+import type { AlertKind } from './schema.ts'
 import { lifeNext } from './life-next.ts'
 
 const NOW = Date.parse('2026-11-11T10:00:00Z')
-const err = (kind: string, detail = '') =>
-  ({ id: 'e', role: 'system', alert: { kind, level: 'error', detail } }) as never
+const err = (kind: AlertKind, detail = '') => ({ id: 'e', role: 'system', alert: { kind, level: 'error', detail } })
 const user = { id: 'u1', role: 'user' }
 
 test('只认最后一条红色告警的分类，到用户最近一条消息为止', () => {
-  assert.deepEqual(quotaFailure([user, err('quota', 'insufficient_quota')]), {
+  assert.deepEqual(switchFailure([user, err('quota', 'insufficient_quota')]), {
     kind: 'quota',
+    alert: 'quota',
     detail: 'insufficient_quota',
+    step: '',
   })
-  assert.equal(quotaFailure([user, err('network')]), undefined)
+  assert.equal(switchFailure([user, err('auth')]), undefined, '密钥无效要用户去改，不换')
   // 用户之后又发了消息：前面的额度失败不算这一轮的
-  assert.equal(quotaFailure([err('quota'), user]), undefined)
+  assert.equal(switchFailure([err('quota'), user]), undefined)
   // 黄色的重试提示不算失败
   const warn = { id: 'w', role: 'system', alert: { kind: 'rate_limit', level: 'warn' } } as never
-  assert.equal(quotaFailure([user, warn]), undefined)
+  assert.equal(switchFailure([user, warn]), undefined)
 })
 
 test('从报错原文读恢复时间', () => {
@@ -105,6 +109,82 @@ test('到点继续：知道时间就等到点，限流不知道时间等 5 分�
   const state = { input: 'u1', n: QUOTA_AUTO_MAX, tried: [] }
   const r = planQuotaResume({ ...base, settings, kind: 'rate_limit', state })
   assert.equal(r.type === 'none' && r.why, 'max')
+})
+
+test('供应商出故障：断网、网关断开、没响应、500 都算；登录失效、上下文超长不算', () => {
+  const kindOf = (kind: AlertKind, detail = '') => switchFailure([user, err(kind, detail)])?.kind
+  for (const k of ['network', 'gateway', 'no_response'] as const) assert.equal(kindOf(k), 'outage')
+  assert.equal(kindOf('cli_exit', 'API Error: 500 {"type":"error","error":{"type":"api_error"}}'), 'outage')
+  assert.equal(kindOf('cli_exit', 'unexpected status 520 <unknown>'), 'outage')
+  assert.equal(kindOf('cli_exit', '第 500 行语法错误'), undefined)
+  assert.equal(kindOf('auth', '401'), undefined)
+  assert.equal(kindOf('context'), undefined)
+  assert.equal(kindOf('quota'), 'quota')
+})
+
+test('供应商出故障只看备用顺序：跳过同一家的别的模型，备用用完就停，不等到点', () => {
+  const order = [
+    { cli: '', model: 'ds::flash' },
+    { cli: '', model: 'glm::glm-5' },
+  ]
+  const keys = { current: 'ds::pro', of: (f: { model: string }) => f.model }
+  const settings = QuotaResumeSettings.parse({ fallback: true, waitReset: true, order })
+  const o = { ...base, settings, kind: 'outage' as const, keys }
+  const a = planQuotaResume(o)
+  assert.equal(a.type === 'switch' && a.to.model, 'glm::glm-5')
+  assert.equal(a.state?.reason, undefined, '旧版本不认识的原因不写进对话')
+  // 额度用完时同一家便宜的那个可以试
+  const q = planQuotaResume({ ...o, kind: 'quota' })
+  assert.equal(q.type === 'switch' && q.to.model, 'ds::flash')
+  const b = planQuotaResume({ ...o, keys: { ...keys, current: 'glm::glm-5' }, state: a.state })
+  assert.equal(b.type === 'switch' && b.to.model, 'ds::flash')
+  const c = planQuotaResume({ ...o, keys: { ...keys, current: 'ds::flash' }, state: b.state })
+  assert.equal(c.type === 'none' && c.why, 'exhausted')
+  const only = QuotaResumeSettings.parse({ waitReset: true })
+  assert.deepEqual(planQuotaResume({ ...o, settings: only }), { type: 'none', why: 'off' })
+})
+
+test('临时改道：故障换整家，额度只换这个模型；同一个来源只留最新的、排到最后', () => {
+  const to = (model: string) => ({ cli: '', model })
+  const hits = (key: string) => swaps.filter((s) => swapHits(s, key)).map((s) => s.to.model)
+  let swaps = addSwap(undefined, { kind: 'quota', key: 'ds::pro', to: to('ds::flash'), at: '1' })
+  assert.deepEqual([hits('ds::pro'), hits('ds::flash')], [['ds::flash'], []])
+  swaps = addSwap(swaps, { kind: 'outage', key: 'ds::flash', to: to('glm::x'), at: '2' })
+  assert.deepEqual([hits('ds::pro'), hits('ds::flash')], [['ds::flash', 'glm::x'], ['glm::x']])
+  swaps = addSwap(swaps, { kind: 'quota', key: 'ds::pro', to: to('oa::y'), at: '3' })
+  assert.deepEqual(
+    swaps.map((s) => s.from),
+    ['ds::*', 'ds::pro'],
+  )
+  // 用户发了新消息从头算次数，改道还在
+  const settings = QuotaResumeSettings.parse({ fallback: true, order: [to('glm::x')] })
+  const p = planQuotaResume({ ...base, settings, state: { input: 'old', n: 5, tried: ['glm::x'], swaps } })
+  assert.equal(p.type, 'switch')
+  assert.deepEqual(p.state?.swaps, swaps)
+})
+
+test('工作流运行按节点自己的报错判断；对话不看子任务的失败', () => {
+  const at = (step: string, kind: AlertKind, detail = '') => ({ ...err(kind, detail), step })
+  // 收尾时写在对话里的那一句（带 transient）没有原因，要往回找到节点里的
+  const end = { ...err('cli_exit', '「实现」执行失败，原因见节点里的错误'), transient: true }
+  const turn = [user, at('n1', 'gateway', '503'), end]
+  const got = switchFailure(turn, new Set(['n1']))
+  assert.deepEqual([got?.kind, got?.step, got?.alert], ['outage', 'n1', 'gateway'])
+  assert.equal(switchFailure(turn, new Set(['n2'])), undefined, '那个节点后来过了，不是这次失败的原因')
+  // 目录没了、面板自己抛错：换供应商没用，不翻前面节点的旧报错
+  assert.equal(switchFailure([...turn, err('panel')], new Set(['n1'])), undefined)
+  assert.equal(switchFailure([user, at('helper', 'network')]), undefined)
+})
+
+test('备用没失败过就能再用：工作流里另一个节点用的另一家也断了，还换到它', () => {
+  const settings = QuotaResumeSettings.parse({ fallback: true, order: [{ cli: '', model: 'kimi::k3' }] })
+  const of = (f: { model: string }) => f.model
+  const o = { ...base, settings, kind: 'outage' as const }
+  const a = planQuotaResume({ ...o, keys: { current: 'ds::pro', of } })
+  const b = planQuotaResume({ ...o, keys: { current: 'glm::flash', of }, state: a.state })
+  assert.equal(b.type === 'switch' && b.to.model, 'kimi::k3')
+  const c = planQuotaResume({ ...o, keys: { current: 'kimi::k3', of }, state: b.state })
+  assert.equal(c.type === 'none' && c.why, 'exhausted')
 })
 
 test('状态窗口：在等额度恢复时写出几点继续，按钮是现在继续', () => {

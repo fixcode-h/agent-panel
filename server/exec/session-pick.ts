@@ -6,6 +6,7 @@ import type { Settings, Task } from '../../shared/schema.ts'
 import type { BuildOptions, getCli } from '../../shared/clis.ts'
 import { t } from '../../shared/i18n.ts'
 import { lastRunOf, sessionChanged, sessionMoved } from '../../shared/task.ts'
+import { stepSessionChanged } from '../../shared/tasks/step-session.ts'
 import { apiSwitchedText, cliSwitchedText } from './recovery.ts'
 import { carryPrompt } from './transcript.ts'
 
@@ -48,9 +49,11 @@ export function pickSession(x: SessionPickInput) {
   const moved = sessionMoved(task, sessionKey, cwd, chat, def.resumeAnyDir)
   const switched =
     chat && (sessionChanged(task, cliId, model, effort, def.effortBoundSession, def.modelSwitch, api) || moved)
+  // 节点、子任务：原来的会话是别的 CLI、别家供应商开的（换到了备用、改了三档以后接着跑）
+  const stale = !chat && stepSessionChanged(task, sessionKey, { cli: cliId, api }, def.modelSwitch)
   if (switched) resume = undefined
-  // 子任务没有「对话记录」可带：会话在别的目录里就丢掉，这次用完整提示新开一个
-  else if (moved) resume = undefined
+  // 它们没有「对话记录」可带：会话在别的目录里、是别家开的就丢掉，这次用完整提示新开一个
+  else if (moved || stale) resume = undefined
   if (retryCarry) {
     // 接口拒绝了旧会话的历史：丢掉它重开，把之前的对话带上
     resume = undefined
@@ -87,7 +90,14 @@ export function pickSession(x: SessionPickInput) {
     const last = [...task.messages].reverse().find((m) => foreign(m) || own(m))
     return !!last && foreign(last)
   }
-  return { resume, fork, carry, asker, rewind, mixed, note: switched ? switchNote(x, api, moved) : '' }
+  const note = switched ? switchNote(x, api, moved) : stale ? staleNote(x, api) : ''
+  return { resume, fork, carry, asker, rewind, mixed, note, stale }
+}
+
+/** 节点、子任务换了谁来跑、旧会话丢掉了：写在它自己下面的那一行 */
+function staleNote({ def, apis }: SessionPickInput, api: string) {
+  const who = api ? `${apis.find((a) => a.id === api)?.name ?? api}（${def.name}）` : def.name
+  return t('这一步换成 {who} 来做，原来的会话接不上：开了新会话，按完整的要求重新做，已经改好的文件还在。', { who })
 }
 
 /** 模型在这条回复里真的干过活：想过，或者调过工具（有耗时）。只有文字的不算，CLI 把接口的报错也当一句话写出来 */

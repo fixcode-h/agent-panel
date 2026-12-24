@@ -18,6 +18,8 @@ import { endedRuns } from './0024-ended-runs.ts'
 import { retiredSkills } from './0025-retired-skills.ts'
 import { agentMounts } from './0026-agent-mounts.ts'
 import { gametestSkill } from './0027-gametest-skill.ts'
+import { globalTiers } from './0028-global-tiers.ts'
+import { apiKeys } from './0029-api-keys.ts'
 import { markOlderWriter, migrateFrom, readDataVersion, writeDataVersion } from './version-file.ts'
 
 export { readDataVersion } from './version-file.ts'
@@ -78,6 +80,8 @@ export const MIGRATIONS: Migration[] = [
   retiredSkills,
   agentMounts,
   gametestSkill,
+  globalTiers,
+  apiKeys,
 ]
 /** 当前代码认识的数据版本 */
 export const DATA_VERSION = MIGRATIONS.at(-1)!.version

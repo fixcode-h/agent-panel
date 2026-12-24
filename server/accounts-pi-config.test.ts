@@ -110,3 +110,43 @@ test('API 没有接口地址时不写 provider，并清掉面板以前写过的�
   assert.ok(providers.mine)
   assert.ok(urlsValid(providers))
 })
+
+test('同一个 CLI 同时替几家跑：各写各的条目，用账号跑的那一轮也不删；从设置里删掉、改了名才清', async () => {
+  const mine = { baseUrl: 'https://mine.example.com/v1', api: 'openai-completions', models: [] }
+  writeFileSync(modelsFile, JSON.stringify({ providers: { mine } }))
+  const { runSettings, agentRun } = await import('../shared/settings.ts')
+  const { syncCliAuths } = await import('./accounts.ts')
+  const relay = (id: string, name: string, model: string) =>
+    // 两家是同一个地址的两把密钥：清旧条目时按地址认，不能互相当成对方改名前留下的
+    ({
+      id,
+      name,
+      protocol: 'openai-chat',
+      baseUrl: 'https://relay.example.com/v1',
+      apiKey: `sk-${id}`,
+      models: [model],
+    })
+  const s = await getSettings()
+  const settings = await saveSettings({
+    ...s,
+    apis: [relay('one', 'relay-one', 'm1'), relay('two', 'relay-two', 'm2')].map((a) => ApiConfig.parse(a)),
+    clis: { ...s.clis, pi: { ...s.clis.pi, enabled: true, authMode: 'account', apiId: '' } },
+  })
+  const via = (model: string) => runSettings(settings, agentRun({ cli: 'pi', model }, settings))
+  const names = () => Object.keys(readModels().providers).sort()
+  // 两个对话同时启动：读改写排着队来，后写的不会把先写的盖掉
+  await Promise.all([
+    prepareAuth('pi', { settings: via('one::m1') }),
+    prepareAuth('pi', { settings: via('two::m2') }),
+    prepareAuth('pi', { settings: via('one::m1') }),
+  ])
+  assert.deepEqual(names(), ['mine', 'relay-one', 'relay-two'])
+  // 用账号跑的一轮：上面两个对话可能还开着
+  await prepareAuth('pi', { settings: via('') })
+  assert.deepEqual(names(), ['mine', 'relay-one', 'relay-two'])
+  // 一家删掉、一家改名：旧名字的都清掉，用户自己的不动
+  const [one] = settings.apis
+  const next = await saveSettings({ ...settings, apis: [{ ...one, name: 'renamed' }] })
+  await syncCliAuths(settings, next)
+  assert.deepEqual(names(), ['mine'])
+})

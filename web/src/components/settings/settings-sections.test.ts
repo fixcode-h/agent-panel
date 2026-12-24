@@ -5,7 +5,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import HOST_MODULES from '@shared/plugins/host-modules.json'
-import { PLUGIN_ONLY, sectionShown, showsSaveStatus } from './settings-sections'
+import {
+  KNOWLEDGE_SECTIONS,
+  MERGED_SECTIONS,
+  PLUGIN_ONLY,
+  sectionShown,
+  sectionsFor,
+  showsSaveStatus,
+} from './settings-sections'
 
 const plugin = (enabled: boolean, server: string[]) => ({ enabled, manifest: { hostModules: { server } } })
 
@@ -45,7 +52,13 @@ test('哪些页写「已自动保存」和页面真的把谁交给自动保存�
   for (const [, id, jsx] of pages)
     assert.equal(
       showsSaveStatus({ id }, 'idle', false),
-      /setPart\(|ctx\.patchGeneral|setDrafts|cli=\{cli\}/.test(jsx),
+      /setPart[(=]|ctx\.patchGeneral|setDrafts|cli=\{cli\}/.test(jsx),
       id,
     )
+})
+
+test('旧入口（openSettings 的旧 id）都落到还在的页上：对不上时设置打开是空白的；搜旧页名也找得到', () => {
+  const ids = new Set(sectionsFor([], []).map((s) => s.id))
+  for (const to of Object.values({ ...KNOWLEDGE_SECTIONS, ...MERGED_SECTIONS })) assert.ok(ids.has(to), to)
+  assert.equal(sectionsFor([], []).find((s) => s.aliases?.includes('API 配置'))?.id, 'models')
 })

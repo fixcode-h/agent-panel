@@ -6,8 +6,9 @@ import {
   USAGE_GROUPS,
   USAGE_LOOKBACK_DAYS,
   USAGE_RANGES,
+  DIRECT_CLI,
+  JOB_KEY,
   dayKey,
-  formatTokens,
   isCurrentPeriod,
   periodLabel,
   periodStart,
@@ -21,29 +22,23 @@ import {
   type UsageTotal,
 } from '@shared/usage'
 import { getCli } from '@shared/clis'
-import {
-  DEFAULT_PRICING_MODEL,
-  PRICING_MODELS,
-  formatMoney,
-  pricingModel,
-  tierCost,
-  usageCost,
-  type Currency,
-  type PricingModel,
-} from '@shared/pricing'
+import { DEFAULT_PRICING_MODEL, PRICING_MODELS, formatMoney, pricingModel, type PricingModel } from '@shared/pricing'
+import type { Settings } from '@shared/schema'
+import { providerName } from '@shared/providers/problem'
+import { bucketCost, costNotes } from '@shared/spend/bucket'
 import { api } from '@/lib/api'
 import { useData } from '@/lib/data'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { HelpTip } from '@/components/ui/help-tip'
 import { Select } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { Card } from '@/components/ui/card'
 import { Kbd } from '@/components/ui/kbd'
+import { Group, Row } from '@/components/settings/parts'
 import { PeriodPicker } from './PeriodPicker'
-
-/** 千分位：精确原值放 title，表格里显示短格式 */
-const num = (n: number) => Math.round(n).toLocaleString()
+import { SpendCapGroup, SpendNow, useSpendSettings } from './SpendCap'
+import { UsageSummary } from './UsageSummary'
+import { UsageTable, type RowCost } from './UsageTable'
 
 /** 还没拿到分组的报表时占位用的全 0 合计：汇总卡片和合计行都读它 */
 const EMPTY_TOTAL = sumBuckets([])
@@ -56,151 +51,17 @@ const GROUP_NOUN: Record<Exclude<UsageGroup, 'time'>, string> = {
   task: t('对话'),
   role: t('角色'),
   cli: 'CLI',
+  provider: t('供应商'),
+  model: t('模型'),
 }
 
 /** 表格里的日期：10月23日 周五；窄屏只留日期，免得把轮数列挤出去 */
 function Day({ day }: { day: Date }) {
   return (
-    <td className="px-2.5 py-1.5 whitespace-nowrap">
+    <>
       {t('{m}月{d}日', { m: day.getMonth() + 1, d: day.getDate() })}
       <span className="ml-1 hidden text-muted sm:inline">{WEEKDAY[day.getDay()]}</span>
-    </td>
-  )
-}
-
-/** 数字单元格：短格式 + 鼠标移上去看精确值，等宽字体对齐 */
-function Tokens({ value }: { value: number }) {
-  return (
-    <td className="px-2.5 py-1.5 text-right font-mono tabular-nums" title={num(value)}>
-      {formatTokens(value)}
-    </td>
-  )
-}
-
-/** 汇总区的一个指标 */
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="min-w-0">
-      <div className="text-caption whitespace-nowrap text-subtle">{label}</div>
-      <div className="truncate font-mono text-body tabular-nums" title={num(value)}>
-        {formatTokens(value)}
-      </div>
-    </div>
-  )
-}
-
-/** 次数一列（对话、子任务和节点、轮数）的单元格，窄屏收起来 */
-function Count({ value, className }: { value: number; className?: string }) {
-  return (
-    <td className={cn('hidden px-2.5 text-right font-mono tabular-nums sm:table-cell', className)} title={num(value)}>
-      {formatTokens(value)}
-    </td>
-  )
-}
-
-/**
- * 按项目 / 对话 / 角色 / CLI 分组的明细表：第一列是名字，不带时间列（分组桶没有时间含义）。
- * 其余列和合计与按时间视图完全一致：同一份聚合、同一个计价函数，费用不会出现第二套口径。
- */
-function GroupedTable({
-  rows,
-  group,
-  nameOf,
-  model,
-  currency,
-  total,
-  cost,
-}: {
-  rows: UsageBucket[]
-  group: Exclude<UsageGroup, 'time'>
-  nameOf: (b: UsageBucket) => string
-  model: PricingModel | undefined
-  currency: Currency
-  total: UsageTotal
-  cost: number | null
-}) {
-  /** 一行的费用：和时间视图用同一个函数和同一个价格表 */
-  const money = (b: UsageBucket) => {
-    const v = usageCost(b, model, b)
-    return v === null ? <span className="text-subtle">{t('未配置单价')}</span> : formatMoney(v, currency)
-  }
-  // 按对话分组时一行就是一条对话，不用再数；子任务和节点只有按 CLI 时才数（见 shared/usage.ts 的 stepSamples）
-  const showTasks = group !== 'task'
-  const showSteps = group === 'cli'
-  return (
-    <table className="w-full text-footnote [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
-      <thead>
-        <tr className="sticky top-0 z-10 border-b bg-card text-left text-caption text-subtle">
-          <th className="px-2.5 py-2 font-medium">{GROUP_NOUN[group]}</th>
-          <th className="px-2.5 py-2 text-right font-medium">{t('输入')}</th>
-          <th className="px-2.5 py-2 text-right font-medium">{t('输出')}</th>
-          <th className="hidden px-2.5 py-2 text-right font-medium sm:table-cell">{t('缓存命中')}</th>
-          <th className="hidden px-2.5 py-2 text-right font-medium sm:table-cell">{t('缓存写入')}</th>
-          <th className="px-2.5 py-2 text-right font-medium whitespace-nowrap">{t('费用')}</th>
-          {showTasks && <th className="hidden px-2.5 py-2 text-right font-medium sm:table-cell">{t('对话')}</th>}
-          <th className="hidden px-2.5 py-2 text-right font-medium sm:table-cell whitespace-nowrap">{t('轮数')}</th>
-          {showSteps && (
-            <th className="hidden px-2.5 py-2 text-right font-medium sm:table-cell">{t('子任务和节点')}</th>
-          )}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((b) => (
-          <tr key={b.key} className="border-b last:border-b-0 hover:bg-sel/30">
-            <td className="max-w-[280px] truncate px-2.5 py-1.5" title={nameOf(b)}>
-              {nameOf(b)}
-            </td>
-            <Tokens value={b.inputTokens} />
-            <Tokens value={b.outputTokens} />
-            <td
-              className="hidden px-2.5 py-1.5 text-right font-mono tabular-nums sm:table-cell"
-              title={num(b.cacheReadTokens)}
-            >
-              {formatTokens(b.cacheReadTokens)}
-            </td>
-            <td
-              className="hidden px-2.5 py-1.5 text-right font-mono tabular-nums sm:table-cell"
-              title={num(b.cacheWriteTokens)}
-            >
-              {formatTokens(b.cacheWriteTokens)}
-            </td>
-            <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">{money(b)}</td>
-            {showTasks && <Count value={b.tasks} className="py-1.5" />}
-            <Count value={b.turns} className="py-1.5" />
-            {showSteps && <Count value={b.steps ?? 0} className="py-1.5" />}
-          </tr>
-        ))}
-      </tbody>
-      <tfoot>
-        <tr className="border-t bg-field/60 font-medium">
-          <td className="px-2.5 py-2 whitespace-nowrap">{t('合计')}</td>
-          <td className="px-2.5 py-2 text-right font-mono tabular-nums" title={num(total.inputTokens)}>
-            {formatTokens(total.inputTokens)}
-          </td>
-          <td className="px-2.5 py-2 text-right font-mono tabular-nums" title={num(total.outputTokens)}>
-            {formatTokens(total.outputTokens)}
-          </td>
-          <td
-            className="hidden px-2.5 py-2 text-right font-mono tabular-nums sm:table-cell"
-            title={num(total.cacheReadTokens)}
-          >
-            {formatTokens(total.cacheReadTokens)}
-          </td>
-          <td
-            className="hidden px-2.5 py-2 text-right font-mono tabular-nums sm:table-cell"
-            title={num(total.cacheWriteTokens)}
-          >
-            {formatTokens(total.cacheWriteTokens)}
-          </td>
-          <td className="px-2.5 py-2 text-right font-mono tabular-nums">
-            {cost === null ? <span className="text-subtle">{t('未配置单价')}</span> : formatMoney(cost, currency)}
-          </td>
-          {showTasks && <Count value={total.tasks} className="py-2" />}
-          <Count value={total.turns} className="py-2" />
-          {showSteps && <Count value={total.steps ?? 0} className="py-2" />}
-        </tr>
-      </tfoot>
-    </table>
+    </>
   )
 }
 
@@ -213,22 +74,24 @@ function GroupedTable({
  * 当前区间还没有用量时退到最近一个有数据的区间并在界面上写清显示的是哪一段
  * （用户手动选过的区间不会被自动改掉）。
  *
- * 费用按「计价模型」的官方单价折算（`shared/pricing.ts`）；CLI 自己上报的 costUsd 只作对照，
- * 不参与合计，避免两个都叫「费用」的数字混在一起。
+ * 顶上一条是全局上限用到哪了，下面「全局上限」一组改它（./SpendCap.tsx）。
+ * 费用用当时记下来的（shared/spend/price.ts 定按哪份单价），按设置的币种合计；4 期以前没记模型的老记录
+ * 按最下面选的那个模型估，写明「含估算」。没有单价的写「没有单价，算不出来」，不显示成 0 元。
  *
- * 分组（按时间 / 按项目 / 按对话 / 按角色 / 按 CLI）只换桶的归属：用同一个窗口和同一份样本，
- * token、费用、轮数的合计跟按时间视图一致；后四种不看时间粒度，汇总近 60 天或近一年（默认近一年）。
+ * 分组（按时间 / 项目 / 对话 / 角色 / CLI / 供应商 / 模型）只换桶的归属：用同一个窗口和同一份样本，
+ * token、费用、轮数的合计跟按时间视图一致；后几种不看时间粒度，汇总近 60 天或近一年（默认近一年）。
  */
 export function UsageSection({
   pricingModel: pricingId,
   onPricingModel,
 }: {
-  /** 设置里存的计价模型标识 */
+  /** 老记录按哪个模型估（设置里存的标识） */
   pricingModel: string
   onPricingModel: (id: string) => void
 }) {
-  const { projects, agents } = useData()
-  /** 分组方式：时间（可以再切天 / 周 / 月）/ 项目 / 对话 / 角色 / CLI */
+  const { projects, agents, settings } = useData()
+  const spend = useSpendSettings()
+  /** 分组方式，见 USAGE_GROUPS；时间可以再切天 / 周 / 月 */
   const [group, setGroup] = useState<UsageGroup>('time')
   /** 分组视图汇总最近多少天 */
   const [range, setRange] = useState<number>(USAGE_LOOKBACK_DAYS)
@@ -316,15 +179,13 @@ export function UsageSection({
   const max = periodStart('day', new Date(today0.getFullYear() + 1, today0.getMonth(), today0.getDate()))
 
   const model = pricingModel(pricingId)
-  const currency = model?.currency ?? 'CNY'
-  // 聚合层已经按轮把 token 拆成峰 / 谷两组，两边各自乘单价后相加
-  const cost = usageCost(total, model, total)
-  // 官方分时段定价的模型才显示峰谷明细；不支持的模型只有单一价
-  const tiered = !!model?.offPeakPrices
-  const peakCost = tierCost(total.peak, model, 'peak')
-  const offPeakCost = tierCost(total.offPeak, model, 'offPeak')
-  /** 一档的 token 量（输入 + 输出，和表格口径一致） */
-  const tierTokens = (x: { inputTokens: number; outputTokens: number }) => x.inputTokens + x.outputTokens
+  const costOf = (b: UsageTotal): RowCost => {
+    const cost = bucketCost(b, spend, model)
+    return { cost, notes: costNotes(cost, b.spent, spend.usdCny, model) }
+  }
+  /** 有没有要估的老记录：没有就不出「老记录」那一组。看近一年的底表，不跟着选中的区间变 */
+  const oldBucket = report?.total.old
+  const hasOld = !!oldBucket && oldBucket.peak.inputTokens + oldBucket.offPeak.inputTokens > 0
   /** 分组视图的范围：取分组报表自己的 from / to */
   const groupRange = groupReport
     ? t('{from} 至 {to}', {
@@ -334,21 +195,7 @@ export function UsageSection({
     : ''
   const shown = group === 'time' ? periodLabel(selected) : groupRange
   const groupRows = groupReport?.buckets ?? []
-  /** 分组桶的名字：项目名（被删或不属于项目时写清） / 对话标题 / 角色名（被删或没用角色时写清） / CLI 名（没记录时写清） */
-  const groupName = (b: UsageBucket) =>
-    group === 'project'
-      ? b.key
-        ? (projects.find((p) => p.id === b.key)?.name ?? t('项目已删除'))
-        : t('不属于项目')
-      : group === 'role'
-        ? b.key
-          ? (agents.find((a) => a.id === b.key)?.name ?? t('角色已删除'))
-          : t('没用角色')
-        : group === 'cli'
-          ? b.key
-            ? (getCli(b.key)?.name ?? b.key)
-            : t('没有记录')
-          : b.label?.trim() || t('未命名对话')
+  const groupName = (b: UsageBucket) => bucketName(b, group, { projects, agents, apis: settings?.apis ?? [] })
   /** 汇总卡片里的任务数：分组视图的表格里写的是「对话」，这里跟着写 */
   const taskStatLabel = group === 'time' ? t('任务') : t('对话')
   // 已经在当前区间（今天 / 本周 / 本月）时没什么可重置的，按钮不显示
@@ -442,7 +289,8 @@ export function UsageSection({
 
   return (
     <section className="flex flex-col gap-3" onKeyDown={onKeyDown} aria-label={t('用量统计')}>
-      {/* 统一工具条：分组、粒度、时间范围、计价模型、刷新排成一行，窄窗口换行不溢出 */}
+      <SpendNow tick={tick} />
+      {/* 统一工具条：分组、粒度、时间范围、刷新排成一行，窄窗口换行不溢出 */}
       <div className="flex flex-wrap items-center gap-2">
         <Segmented
           label={t('分组')}
@@ -502,13 +350,6 @@ export function UsageSection({
           />
         )}
         <div className="ml-auto flex items-center gap-1.5">
-          <Select
-            aria-label={t('计价模型')}
-            className="h-8 w-[200px]"
-            value={pricingId || DEFAULT_PRICING_MODEL}
-            options={PRICING_MODELS.map((m) => ({ value: m.id, label: m.label }))}
-            onChange={(e) => onPricingModel(e.target.value)}
-          />
           <Button
             variant="ghost"
             size="icon-sm"
@@ -535,10 +376,11 @@ export function UsageSection({
                 range: groupRange,
               },
             )}
+        <span className="block">{t('起标题这类小活、流程节点、预热和压缩也算在里面，一次调用算一轮。')}</span>
         {group === 'cli' && (
           <span className="block">
             {t(
-              '子任务和流程节点另外数次数，它们的 token 算在派出它们的那一轮里。以前中途换过 CLI 的对话，各轮都按最后用的那个算。',
+              '子任务和流程节点另外数次数；子任务的 token 算在派出它们的那一轮里。以前中途换过 CLI 的对话，各轮都按最后用的那个算。',
             )}
           </span>
         )}
@@ -564,79 +406,7 @@ export function UsageSection({
       {error && <p className="text-xs text-danger">{error}</p>}
       {fellBack && <p className="text-footnote text-muted">{fallbackText}</p>}
 
-      {/* 汇总：费用放最显眼的位置，其他指标一格一个，一屏内看全 */}
-      <div className="rounded-xl bg-sel/40 px-3.5 py-3">
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <div className="min-w-[160px]">
-            <div className="flex items-center gap-1 text-caption text-subtle">
-              {t('费用')}
-              <HelpTip>
-                <span className="block">
-                  {model
-                    ? t(
-                        '按 {model} 官方 API 单价折算（元 / 百万 token，{date}）：输入 {input}、输出 {output}、缓存命中 {hit}、缓存写入 {write}。官方分高峰、空闲两档，空闲价是高峰价的一半；北京时间周一至周五 9:00-12:00、14:00-18:00 为高峰，其余时段（含周末、法定节假日）为空闲。每一轮按它开始的时间归档。缓存写入官方没有单列，按未命中输入价计。',
-                        {
-                          model: model.label,
-                          date: model.priceAt,
-                          input: formatMoney(model.prices.inputMiss),
-                          output: formatMoney(model.prices.output),
-                          hit: formatMoney(model.prices.cacheHit),
-                          write: formatMoney(model.prices.cacheWrite),
-                        },
-                      )
-                    : t('这个计价模型没有配置单价，费用按 0 处理。')}
-                </span>
-                {total.costUsd > 0 && (
-                  <span className="mt-1 block text-subtle">
-                    {t('Agent 上报的费用（{cost}）只作对照，不参与合计。', {
-                      cost: formatMoney(total.costUsd, 'USD'),
-                    })}
-                  </span>
-                )}
-              </HelpTip>
-            </div>
-            <div className="mt-0.5 font-mono text-title leading-tight font-semibold tabular-nums">
-              {cost === null ? (
-                <span className="text-heading font-normal text-subtle">{t('未配置单价')}</span>
-              ) : (
-                formatMoney(cost, currency)
-              )}
-            </div>
-            <div className="mt-0.5 text-caption text-subtle">
-              {model ? t('按 {model} 单价估算', { model: model.label }) : t('未配置单价')}
-              {total.turns > 0 && ` · ${t('共 {n} 轮', { n: num(total.turns) })}`}
-            </div>
-            {/* 峰谷明细：只占一行小字，不撑宽表格；分时段定价的模型才显示 */}
-            {tiered && total.turns > 0 && (
-              <div
-                className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption text-subtle"
-                data-usage-tiers
-              >
-                <span title={t('高峰时段：北京时间周一至周五 9:00-12:00、14:00-18:00')}>
-                  {t('高峰 {tokens} · {cost}', {
-                    tokens: formatTokens(tierTokens(total.peak)),
-                    cost: peakCost === null ? t('未配置单价') : formatMoney(peakCost, currency),
-                  })}
-                </span>
-                <span title={t('空闲时段：其余时间，含周末和法定节假日')}>
-                  {t('空闲 {tokens} · {cost}', {
-                    tokens: formatTokens(tierTokens(total.offPeak)),
-                    cost: offPeakCost === null ? t('未配置单价') : formatMoney(offPeakCost, currency),
-                  })}
-                </span>
-              </div>
-            )}
-          </div>
-          <div className="grid flex-1 basis-[420px] grid-cols-3 gap-x-6 gap-y-2 sm:grid-cols-[repeat(6,auto)]">
-            <Stat label={t('输入')} value={total.inputTokens} />
-            <Stat label={t('输出')} value={total.outputTokens} />
-            <Stat label={t('缓存命中')} value={total.cacheReadTokens} />
-            <Stat label={t('缓存写入')} value={total.cacheWriteTokens} />
-            <Stat label={taskStatLabel} value={total.tasks} />
-            <Stat label={t('轮数')} value={total.turns} />
-          </div>
-        </div>
-      </div>
+      <UsageSummary total={total} money={costOf(total)} model={model} usdCny={spend.usdCny} taskLabel={taskStatLabel} />
 
       {/* 明细：区间里有数据的天，从新到旧；表尾合计和上面汇总一致 */}
       <Card
@@ -648,147 +418,84 @@ export function UsageSection({
       >
         {listEmpty ? (
           <div className="px-3.5 py-8 text-center text-body text-subtle">{loading ? '…' : t('这段时间暂无用量')}</div>
-        ) : group === 'time' ? (
-          <table className="w-full text-footnote [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
-            <thead>
-              <tr className="sticky top-0 z-10 border-b bg-card text-left text-caption text-subtle">
-                <th className="px-2.5 py-2 font-medium whitespace-nowrap">{t('时间')}</th>
-                <th className="px-2.5 py-2 text-right font-medium">{t('输入')}</th>
-                <th className="px-2.5 py-2 text-right font-medium">{t('输出')}</th>
-                <th className="hidden px-2.5 py-2 text-right font-medium sm:table-cell">{t('缓存命中')}</th>
-                <th className="hidden px-2.5 py-2 text-right font-medium sm:table-cell">{t('缓存写入')}</th>
-                <th
-                  className="px-2.5 py-2 text-right font-medium whitespace-nowrap"
-                  title={
-                    tiered
-                      ? t('{unit} / 百万 token · {model} 按峰谷分档计价', {
-                          unit: currency === 'CNY' ? t('元') : t('美元'),
-                          model: model?.label ?? '',
-                        })
-                      : t('{unit} / 百万 token · {model} 高峰时段单价', {
-                          unit: currency === 'CNY' ? t('元') : t('美元'),
-                          model: model?.label ?? '',
-                        })
-                  }
-                >
-                  {t('费用')}
-                </th>
-                <th className="hidden px-2.5 py-2 text-right font-medium md:table-cell">{t('任务')}</th>
-                <th className="hidden px-2.5 py-2 text-right font-medium whitespace-nowrap sm:table-cell">
-                  {t('轮数')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((b) => {
-                const dayCost = usageCost(b, model, b)
-                return (
-                  <tr key={b.key} className="border-b last:border-b-0 hover:bg-sel/30">
-                    <Day day={new Date(b.start)} />
-                    <Tokens value={b.inputTokens} />
-                    <Tokens value={b.outputTokens} />
-                    <td
-                      className="hidden px-2.5 py-1.5 text-right font-mono tabular-nums sm:table-cell"
-                      title={num(b.cacheReadTokens)}
-                    >
-                      {formatTokens(b.cacheReadTokens)}
-                    </td>
-                    <td
-                      className="hidden px-2.5 py-1.5 text-right font-mono tabular-nums sm:table-cell"
-                      title={num(b.cacheWriteTokens)}
-                    >
-                      {formatTokens(b.cacheWriteTokens)}
-                    </td>
-                    <td
-                      className="px-2.5 py-1.5 text-right font-mono tabular-nums"
-                      title={
-                        dayCost === null
-                          ? t('未配置单价')
-                          : tiered
-                            ? t('{total}（高峰 {peak} · 空闲 {offPeak}）', {
-                                total: formatMoney(dayCost, currency),
-                                peak: formatMoney(tierCost(b.peak, model, 'peak') ?? 0, currency),
-                                offPeak: formatMoney(tierCost(b.offPeak, model, 'offPeak') ?? 0, currency),
-                              })
-                            : formatMoney(dayCost, currency)
-                      }
-                    >
-                      {dayCost === null ? (
-                        <span className="text-subtle">{t('未配置单价')}</span>
-                      ) : (
-                        formatMoney(dayCost, currency)
-                      )}
-                    </td>
-                    <td
-                      className="hidden px-2.5 py-1.5 text-right font-mono tabular-nums md:table-cell"
-                      title={num(b.tasks)}
-                    >
-                      {formatTokens(b.tasks)}
-                    </td>
-                    <td
-                      className="hidden px-2.5 py-1.5 text-right font-mono tabular-nums sm:table-cell"
-                      title={num(b.turns)}
-                    >
-                      {formatTokens(b.turns)}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="border-t bg-field/60 font-medium">
-                <td className="px-2.5 py-2 whitespace-nowrap">{t('合计')}</td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums" title={num(total.inputTokens)}>
-                  {formatTokens(total.inputTokens)}
-                </td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums" title={num(total.outputTokens)}>
-                  {formatTokens(total.outputTokens)}
-                </td>
-                <td
-                  className="hidden px-2.5 py-2 text-right font-mono tabular-nums sm:table-cell"
-                  title={num(total.cacheReadTokens)}
-                >
-                  {formatTokens(total.cacheReadTokens)}
-                </td>
-                <td
-                  className="hidden px-2.5 py-2 text-right font-mono tabular-nums sm:table-cell"
-                  title={num(total.cacheWriteTokens)}
-                >
-                  {formatTokens(total.cacheWriteTokens)}
-                </td>
-                <td
-                  className="px-2.5 py-2 text-right font-mono tabular-nums"
-                  title={cost === null ? t('未配置单价') : formatMoney(cost, currency)}
-                >
-                  {cost === null ? <span className="text-subtle">{t('未配置单价')}</span> : formatMoney(cost, currency)}
-                </td>
-                <td
-                  className="hidden px-2.5 py-2 text-right font-mono tabular-nums md:table-cell"
-                  title={num(total.tasks)}
-                >
-                  {formatTokens(total.tasks)}
-                </td>
-                <td
-                  className="hidden px-2.5 py-2 text-right font-mono tabular-nums sm:table-cell"
-                  title={num(total.turns)}
-                >
-                  {formatTokens(total.turns)}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
         ) : (
-          <GroupedTable
-            rows={groupRows}
-            group={group}
-            nameOf={groupName}
-            model={model}
-            currency={currency}
+          <UsageTable
+            head={group === 'time' ? t('时间') : GROUP_NOUN[group]}
+            rows={
+              group === 'time'
+                ? rows.map((b) => ({ b, name: <Day day={new Date(b.start)} /> }))
+                : groupRows.map((b) => ({ b, name: groupName(b), title: groupName(b) }))
+            }
             total={total}
-            cost={cost}
+            costOf={costOf}
+            tasks={group === 'time' ? t('任务') : group === 'task' ? undefined : t('对话')}
+            steps={group === 'cli'}
           />
         )}
       </Card>
+
+      <div>
+        <SpendCapGroup />
+        {hasOld && (
+          <Group title={t('老记录')}>
+            <Row
+              title={t('老记录按哪个模型估')}
+              desc={t('升级前的记录没记是哪个模型，按这个模型的官方价估')}
+              hint={model && <PriceNote model={model} />}
+            >
+              <Select
+                aria-label={t('老记录按哪个模型估')}
+                value={pricingId || DEFAULT_PRICING_MODEL}
+                options={PRICING_MODELS.map((m) => ({ value: m.id, label: m.label }))}
+                onChange={(e) => onPricingModel(e.target.value)}
+              />
+            </Row>
+          </Group>
+        )}
+      </div>
     </section>
   )
 }
+
+/** 估老记录用的单价和峰谷怎么分 */
+function PriceNote({ model }: { model: PricingModel }) {
+  return t(
+    '{model} 官方单价（每百万 token，{date}）：输入 {input}、输出 {output}、缓存命中 {hit}、缓存写入 {write}。官方分高峰、空闲两档，空闲价是高峰价的一半；北京时间周一至周五 9:00-12:00、14:00-18:00 为高峰，其余时段（含周末、法定节假日）为空闲。每一轮按它开始的时间归档。缓存写入官方没有单列，按未命中输入价计。',
+    {
+      model: model.label,
+      date: model.priceAt,
+      input: formatMoney(model.prices.inputMiss, model.currency),
+      output: formatMoney(model.prices.output, model.currency),
+      hit: formatMoney(model.prices.cacheHit, model.currency),
+      write: formatMoney(model.prices.cacheWrite, model.currency),
+    },
+  )
+}
+
+/** 分组桶的名字：被删掉的、没记录的都写清楚，不显示成一串 id */
+function bucketName(
+  b: UsageBucket,
+  group: UsageGroup,
+  { projects, agents, apis }: { projects: Named[]; agents: Named[]; apis: Settings['apis'] },
+) {
+  const { key } = b
+  // 小活、流程节点不属于哪个对话、哪个角色，自己带着名字
+  if (key.startsWith(JOB_KEY)) return b.label || key
+  const nameIn = (list: Named[]) => list.find((x) => x.id === key)?.name
+  switch (group) {
+    case 'project':
+      return key ? (nameIn(projects) ?? t('项目已删除')) : t('不属于项目')
+    case 'role':
+      return key ? (nameIn(agents) ?? t('角色已删除')) : t('没用角色')
+    case 'cli':
+      return key === DIRECT_CLI ? t('面板直接调用') : key ? (getCli(key)?.name ?? key) : t('没有记录')
+    // 供应商删了还能认出来：用记的时候的名字
+    case 'provider':
+      return key ? providerName(key, { apis }) || b.label || key : t('没有记录')
+    case 'model':
+      return key || t('没有记录')
+    default:
+      return b.label?.trim() || t('未命名对话')
+  }
+}
+type Named = { id: string; name: string }

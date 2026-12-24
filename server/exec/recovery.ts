@@ -82,14 +82,18 @@ export const apiSwitchedText = (cli: string, from: string | undefined, to: strin
       )
 
 /**
- * 对话里用户换了模型或思考强度那一行（同一个 CLI；换 CLI 的是 cliSwitchedText）：从下一轮回复开始用新的。
- * 都没变、或者换了 CLI 时返回空字符串
+ * 对话里用户换了模型、供应商或思考强度那一行（同一个 CLI；换 CLI 的是 cliSwitchedText）：从下一轮回复开始用新的。
+ * 都没变、或者换了 CLI 时返回空字符串。name 给出模型怎么写（带上供应商：同名模型换了一家也看得出）
  */
-export function runSwitchedText(from: { cli: string; model: string; effort: string }, to: typeof from): string {
+export function runSwitchedText<R extends { cli: string; api?: string; model: string; effort: string }>(
+  from: R,
+  to: R,
+  name: (r: R) => string = (r) => r.model,
+): string {
   if (from.cli !== to.cli) return ''
   const parts = [
-    from.model !== to.model &&
-      t('模型换成 {to}（原来 {from}）', { to: to.model || t('默认模型'), from: from.model || t('默认模型') }),
+    (from.model !== to.model || from.api !== to.api) &&
+      t('模型换成 {to}（原来 {from}）', { to: name(to) || t('默认模型'), from: name(from) || t('默认模型') }),
     from.effort !== to.effort &&
       t('思考强度换成 {to}（原来 {from}）', { to: to.effort || t('默认'), from: from.effort || t('默认') }),
   ].filter(Boolean)

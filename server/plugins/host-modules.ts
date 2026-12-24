@@ -25,6 +25,7 @@ import * as serverMcpLibraryExternal from '../mcp-library/external.ts'
 import * as serverMemoIndex from '../memo/index.ts'
 import * as serverMergeBuild from '../merge-build.ts'
 import * as serverNet from '../net.ts'
+import * as serverOneshotIndex from '../oneshot/index.ts'
 import * as serverOpen from '../open.ts'
 import * as serverP4Split from '../p4-split.ts'
 import * as serverPluginsMcp from './mcp.ts'
@@ -115,6 +116,7 @@ export const SERVER_HOST_MODULES: Record<string, object> = {
   'server/memo/index': serverMemoIndex,
   'server/merge-build': serverMergeBuild,
   'server/net': serverNet,
+  'server/oneshot/index': serverOneshotIndex,
   'server/open': serverOpen,
   'server/p4-split': serverP4Split,
   'server/plugins/mcp': serverPluginsMcp,

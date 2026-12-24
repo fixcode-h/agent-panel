@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import { Hono } from 'hono'
-import type { Task, TaskTurn } from '../shared/schema.ts'
-import { usageApi } from './usage.ts'
+import type { Task, TaskTurn } from '../../shared/schema.ts'
+import { LedgerRow, OUTSIDE_JOB } from '../../shared/spend/ledger.ts'
+
+// 接口会读花费账本和设置：指到临时目录，不碰本机真的数据
+process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'agent-panel-usage-'))
+const { usageApi } = await import('./index.ts')
+const { noteSpend } = await import('./ledger.ts')
 
 /** 一轮执行：时间按「多少毫秒之前」给，测试不依赖具体日期 */
 const turn = (agoMs: number, inputTokens: number, outputTokens: number) =>
@@ -62,4 +70,16 @@ test('GET /usage：认不出来的粒度和桶数用默认值', async () => {
   const report: any = await (await app([]).request('/usage?grain=year&count=abc')).json()
   assert.equal(report.grain, 'day')
   assert.equal(report.buckets.length, 14)
+})
+
+test('GET /usage 带上账本：不在轮次里的（流程节点）也算进来；GET /usage/spend 给现在花到哪', async () => {
+  const row = { api: 'ds', apiName: 'DS', model: 'f', inputTokens: 40, cost: 3, currency: 'CNY', price: 'builtin' }
+  await noteSpend(LedgerRow.parse({ ...row, job: OUTSIDE_JOB, runs: 1 }))
+  // 对话轮次里花的在轮次的明细里已经有了，不能从账本再加一遍
+  await noteSpend(LedgerRow.parse({ ...row, runs: 1 }))
+  const report: any = await (await app([]).request('/usage?grain=day&count=1&groupBy=provider')).json()
+  assert.equal(report.total.inputTokens, 40)
+  assert.deepEqual(report.total.spent, { CNY: 3 })
+  const state: any = await (await app([]).request('/usage/spend')).json()
+  assert.deepEqual([state.on, state.spent, state.unpriced], [false, 6, 0])
 })

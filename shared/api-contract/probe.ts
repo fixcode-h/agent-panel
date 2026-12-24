@@ -225,6 +225,7 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   await hit(PL.list)
   await hit(PL.market, { query: { cached: 1 } })
   await hit(US.report, { query: { grain: 'day', count: 7 } })
+  await hit(US.spend)
   await hit(V.search, { query: { q: 'contract-probe' } })
   if (projects[0]) {
     // 项目文件浏览：根信息、列一层、按名字搜
@@ -338,6 +339,7 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   // 账号和 API：只读的几项（登录、切换会动本机 CLI 的凭据，不在这里碰）；没在登录的 CLI 登录状态是 null
   await hit(AC.list)
   await hit(AC.detectedApis)
+  await hit(AC.lostKeys)
   await hit(AC.loginStatus, { params: { cli: 'contract-probe' } })
 
   // 版本和更新：发布列表只读上次存下的（cached），不联网；没有在跑的更新时是 null
