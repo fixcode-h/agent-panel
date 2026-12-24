@@ -18,6 +18,7 @@ test('这一轮：用户最后一次发话以后，自动接着做的几轮都�
     { id: 's1', role: 'system' as const },
     { id: 'a3', role: 'agent' as const, turnChanges: ch('shot.png') },
     { id: 'a4', role: 'agent' as const, turnChanges: ch('undone.md', 'x') },
+    { id: 'a5', role: 'agent' as const, turnChanges: { ...ch('one.html'), undone: ['one.html'] } },
   ]
   const c = turnOutputCandidates(currentRound(msgs))
   assert.deepEqual(c, { msgs: ['a2', 'a3'], paths: ['new.html', 'shot.png'] })

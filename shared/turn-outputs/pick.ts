@@ -39,7 +39,7 @@ export const isViewableOutput = (path: string, extra: Iterable<string> = []) => 
 }
 
 /**
- * 这一轮的候选产出：一轮回复（用户发话到停下）里带改动记录、没撤销的那几条消息，和它们改过的能直接看的文件。
+ * 这一轮的候选产出：一轮回复（用户发话到停下）里带改动记录、没撤销的那几条消息，和它们改过的能直接看的文件（单独撤掉的不算）。
  * 删除的文件这里还分不出来（改动记录只有增删行数），交给服务端按 git 的状态剔掉
  */
 export function turnOutputCandidates(msgs: Pick<TaskMessage, 'id' | 'turnChanges'>[], extra: Iterable<string> = []) {
@@ -51,7 +51,7 @@ export function turnOutputCandidates(msgs: Pick<TaskMessage, 'id' | 'turnChanges
     if (!ch || ch.revertedAt || !ch.files.length) continue
     let hit = false
     for (const f of ch.files)
-      if (isViewableOutput(f.path, ext)) {
+      if (!ch.undone?.includes(f.path) && isViewableOutput(f.path, ext)) {
         paths.add(f.path)
         hit = true
       }

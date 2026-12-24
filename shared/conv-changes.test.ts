@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { changeList, convChanges, fileSpans, firstScope, scopeChanges } from './conv-changes.ts'
+import { changeList, convChanges, fileSpans, firstScope, recorded, scopeChanges } from './conv-changes.ts'
 
 const turn = (id: string, files: { path: string; add: number; del: number }[], revertedAt?: string) => ({
   id,
@@ -143,6 +143,38 @@ test('右栏的清单：有留底的换成实际行数，补上只有卡片记�
   assert.deepEqual(list([...now, user, agent({ id: 'm3' }, edit('a.ts'))])[0], 'a.ts 9/9')
   kept.turnChanges.spans = [{ from: 'abc', to: 'def' }]
   assert.deepEqual(list(now), ['a.ts 9/9', 'b.ts 9/9', 'x.bin 9/9', 'back.ts 9/9'])
+})
+
+test('右栏的清单：执行中插进来、排着队的消息不算新的一轮，前面改的照这一轮的记录算；没改成的那次不算又改了', () => {
+  const edit = (label: string, failed?: true) => [{ kind: 'edit', label, ...(failed && { failed }) }]
+  const at = (n: number) => `2026-01-01T00:00:0${n}.000Z`
+  const said = (n: number, delivery?: object) => ({ role: 'user', tools: [], at: at(n), ...(delivery && { delivery }) })
+  const did = (n: number, tools: object[] = [], m: object = {}) => ({ role: 'agent', tools, at: at(n), ...m })
+  const kept = turn('m', [{ path: 'a.ts', add: 1, del: 1 }])
+  kept.turnChanges.spans = [{ from: 'keep:t/1', to: 'keep:t/1#end' }]
+  const now = (messages: object[]) => {
+    const { open, gone } = recorded(messages as never)
+    return [[...open], [...gone]]
+  }
+  // back.ts 这一轮里又改回去了：插话、排队的消息夹在中间，后面那条总结记的还是这一轮
+  const round = (mid: object) => [said(0), did(1, [...edit('a.ts'), ...edit('back.ts')]), mid, did(3, [], kept)]
+  for (const how of ['steer', 'notes', 'held'])
+    assert.deepEqual(now(round(said(2, { how, at: at(2) }))), [[], ['back.ts']], how)
+  for (const how of ['next', 'wait', 'restart']) {
+    const queued = round(said(2, { how, at: at(4) }))
+    assert.deepEqual(now(queued), [[], ['back.ts']], how)
+    assert.deepEqual(now([...queued, did(5, edit('a.ts'))]), [['a.ts'], ['back.ts']], `${how} 的那一轮正在跑`)
+  }
+  // 以前的对话没有记录：排着的消息开始处理以后才是下一轮，那一轮的记录管不到前一轮改的
+  const old = [said(0), did(1, edit('old.ts')), said(2, { how: 'next', at: at(3) }), did(4, [], kept)]
+  assert.deepEqual(now(old), [['old.ts'], []])
+  // 撤掉以后又改了一次没改成（原文对不上、被拒绝）
+  const undone = { ...kept, turnChanges: { ...kept.turnChanges, undone: ['a.ts'] } }
+  const gone = [said(0), did(1, edit('a.ts')), did(2, [], undone), said(3)]
+  assert.deepEqual(now([...gone, did(4, edit('a.ts', true))]), [[], ['a.ts']])
+  assert.deepEqual(now([...gone, did(4, edit('a.ts'))]), [['a.ts'], []])
+  // CLI 报过要改、被拒绝了的：这一轮有记录、里面没有它，右栏不列
+  assert.deepEqual(now([said(0), did(1, edit('no.ts', true)), did(2, [], kept)]), [[], ['no.ts']])
 })
 
 test('看、撤一个文件用哪几段：只要记着改过它、没撤掉的那几轮', () => {

@@ -12,6 +12,7 @@ import type { HookFacts } from '../../../../shared/hooks/index.ts'
 const { Settings, Task } = await import('../../../../shared/schema.ts')
 const { compareBase, reviewFrom } = await import('../../../exec/review-base.ts')
 const { planReview, reviewAgain } = await import('./review.ts')
+const { panelSlash } = await import('../../../exec/review-slash.ts')
 const { turnFilesHook } = await import('../../../hooks/turn-files.ts')
 const { beginKeptTurn, endKeptTurn } = await import('../../../turn/keep/turn.ts')
 const { undoSpans } = await import('../../../turn/spans.ts')
@@ -21,6 +22,8 @@ const { saveSettings } = await import('../../../settings.ts')
 await saveSettings(Settings.parse({ language: 'zh' }))
 
 const boss = { id: 'boss', name: '协调', canDelegate: true } as Agent
+const reviewer = { id: 'r', name: '评审', origin: 'builtin:reviewer', enabled: true, cli: 'claude' } as Agent
+const agents = [{ ...boss, cli: 'claude' } as Agent, reviewer]
 const task = (over: Record<string, unknown> = {}) =>
   Task.parse({
     id: 't',
@@ -90,6 +93,12 @@ test('不是 git 的项目：只用 sed 改过代码、清单是空的，照样�
   await hook.after(facts)
   const got = (await planReview(dir, task(), [boss], 'subtask')) as { text: string }
   assert.equal(got.text, '审查这个对话改过的文件')
+  // 从别处当普通消息发来的 /review：范围和按钮一样，不说成「还没提交的」（不是 git 没有这回事）
+  let turnChanges: TaskMessage['turnChanges']
+  await endKeptTurn('t', (c) => (turnChanges = c))
+  const messages = [{ id: 'm', role: 'agent', text: '', at: '', turnChanges }]
+  const ctx = { task: task({ messages }), agents, settings: Settings.parse({}) }
+  assert.match(panelSlash(ctx, { coordinator: false } as never)('review', '')!, /这个对话改过的文件/)
 })
 
 test('不是 git 的项目：改过的都撤回去了就说没有可审的，不白派一次；撤了又改的、留底清掉的照样审', async () => {
@@ -300,8 +309,6 @@ test('没交到 CLI 就出错、点重试：照对话里那句短的重新展开
   git(dir, 'branch', 'side')
   const tk = task(changed)
   const scope = { taskDir: async () => dir, store: { get: async () => undefined } } as never
-  const reviewer = { id: 'r', name: '评审', origin: 'builtin:reviewer', enabled: true, cli: 'claude' } as Agent
-  const agents = [{ ...boss, cli: 'claude' }, reviewer]
   const again = (text: string, over = {}, all = agents) => reviewAgain(scope, task({ ...changed, ...over }), all, text)
   for (const arg of ['', 'side', '只看登录页']) {
     const first = (await planReview(dir, tk, agents, 'subtask', arg)) as { text: string; prompt: string }
