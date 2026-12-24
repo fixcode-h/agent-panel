@@ -20,7 +20,9 @@ import { openMenu, openMenuAt, type MenuItem } from '@/components/ui/item-menu'
 import { PickMatrix, type PickCell, type PickGroup, type PickRow } from '@/components/ui/pick-matrix'
 import { Group } from '../parts'
 import { revealSetting } from '../section-nav'
+import { useCompanions } from './Companions'
 import { KIND, blockedText } from './mount-text'
+import { GuideJump } from './ProjectGuide'
 
 /** 一列要用的东西，每一格都要查：先算好 */
 interface Col {
@@ -36,6 +38,7 @@ export function PickTable({ mounts }: { mounts: Mounts }) {
   const { closeSettings, go } = useNav()
   const st = mounts.state
   const fresh = useFresh(mounts)
+  const tools = useCompanions()
   // 从别的页（插件页、MCP 页）带着一条跳过来：展开它所在的分类，滚过去闪一下
   const [focus] = useState(mountFocus)
   const ready = !!st
@@ -61,6 +64,9 @@ export function PickTable({ mounts }: { mounts: Mounts }) {
     closeSettings()
     go({ page: 'library', id: it.name, sub: it.source === 'mine' ? ALL_AGENTS : BUNDLED_COPY })
   }
+
+  const groups = groupsOf(st.items)
+  const shown = groups.map((g) => g.category.id)
 
   return (
     <Group title={t('挂什么')} plain>
@@ -90,9 +96,25 @@ export function PickTable({ mounts }: { mounts: Mounts }) {
           // 旧挂法只有一段文字，勾选要换成新的以后才算数
           note: c.row.status === 'unmounted' ? t('没挂载') : c.row.status === 'legacy' ? t('旧挂法') : undefined,
         }))}
-        groups={groupsOf(st.items).map((g) => groupView(g.category, g.items, cols, fresh, st, mounts, openSkill))}
+        groups={groups.map((g) => {
+          const v = groupView(g.category, g.items, cols, fresh, st, mounts, openSkill)
+          const more = tools.extraOf(g.category.id, agents, { from: fromOf(g.items), shown })
+          const extra = tools.warned(g.category.id, agents) && <Badge tone="warning">{t('有提醒')}</Badge>
+          return {
+            ...v,
+            more,
+            extra: (
+              <>
+                {v.extra}
+                {extra}
+              </>
+            ),
+          }
+        })}
         onPick={(cli, ids, on) => mounts.pick(cli, Object.fromEntries(ids.map((id) => [id, on])))}
       />
+      <GuideJump />
+      {tools.dialog}
     </Group>
   )
 }
@@ -115,6 +137,10 @@ function useFresh(mounts: Mounts): ReadonlySet<string> {
 
 type Category = (typeof MOUNT_CATEGORIES)[number]
 
+/** 整组来自同一个插件时是它的名字：在分类上写一次，不用每行都写 */
+const fromOf = (items: MountItem[]) =>
+  items.every((it) => it.source === 'plugin' && it.from === items[0].from) ? items[0].from : undefined
+
 function groupView(
   category: Category,
   items: MountItem[],
@@ -125,8 +151,7 @@ function groupView(
   openSkill: (it: MountItem) => void,
 ): PickGroup {
   const news = items.filter((it) => fresh.has(it.id)).length
-  // 整组来自同一个插件时在分类上写一次，不用每行都写
-  const from = items.every((it) => it.source === 'plugin' && it.from === items[0].from) ? items[0].from : undefined
+  const from = fromOf(items)
   const later = items.every((it) => it.blocked) && items.some((it) => it.blocked === 'later')
   return {
     id: category.id,

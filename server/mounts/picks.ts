@@ -13,7 +13,7 @@ import { dataPath } from '../store.ts'
 import { toolConfig } from '../tools/config-file.ts'
 import { installConflicts } from './conflicts.ts'
 import { serverNameOf, type MountEntry } from './items/index.ts'
-import { takenServers } from './pointers/index.ts'
+import { hooksInline, takenServers } from './pointers/index.ts'
 
 const file = toolConfig<MountPicks>({
   file: dataPath('config/mount-picks.json'),
@@ -56,6 +56,8 @@ export async function agentFacts(def: CliDefinition, all: MountEntry[], m?: Agen
     if (names.has(name)) out.blocked[names.get(name)!] = 'taken'
     if (name === PANEL_TOOLS) for (const id of panel) out.blocked[id] = 'taken'
   }
+  const guards = all.filter((e) => e.guard)
+  if (guards.length && (await hooksInline(def))) for (const e of guards) out.blocked[e.item.id] = 'inline-hooks'
   const skills = new Map(all.flatMap((e) => (e.item.kind === 'skill' ? [[skillOfItem(e.item.id)!, e.item.id]] : [])))
   out.conflicts = await installConflicts(def.id, [...skills.keys()])
   // 改过的那份留着、这一个不挂：两份同名的一起在，两家都会列出两条

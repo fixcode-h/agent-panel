@@ -70,7 +70,7 @@
 
 ## 改完自动校验（ADR 0086）
 
-- `gateway.ts` 在原来的回答之后调 `server/tool-gateway/verify/index.ts` 的 `before`：改文件时按校验工具的 `role.paths` 记进这一批（`shared/tool-gateway/verify/batch.ts`）；下一个不是改文件的调用前整批取走、每个工具跑一次（`verify/run.ts`，走 `server/custom-tools/run.ts` 的 prepare + execute，整次限时 45 秒），报错写成补充说明（`shared/tool-gateway/verify/text.ts` 的 `verifyNote`），通过时为空。每次跑记一行 `CallRecord.verify`（`verify/record.ts`）。
+- `gateway.ts` 在原来的回答之后调 `server/tool-gateway/verify/index.ts` 的 `before`：改文件时按校验工具的 `role.paths` 记进这一批（`shared/tool-gateway/verify/batch.ts`）；下一个不是改文件的调用前整批取走、每个工具跑一次（`verify/run.ts`，走 `server/custom-tools/run.ts` 的 prepare + execute，整次限时 45 秒），报错写成补充说明（`shared/tool-gateway/verify/text.ts` 的 `verifyNote`），通过时为空。没有文件参数、查整个项目的工具把报错分成两份：在改过的文件里的算这次的，别处的另外列，写清「是你的改动引起的才去改」；同一条只说一次，说过的不再为它拦结束。每次跑记一行 `CallRecord.verify`（`verify/record.ts`）。
 - 收尾前：`dispatch.ts` 把收尾前判断交给 `gw.wrapEnd`，还有没查的改动先跑，有报错拦下收尾。
 
 ## 工具卡片的路由小标

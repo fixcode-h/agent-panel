@@ -120,11 +120,12 @@ const node = (what, list) => {
 const tests = [
   ...['server/vcs/real-p4.test.ts', 'server/vcs/fake-p4.test.ts'],
   ...['server/turn/keep/keep-p4.test.ts', 'server/turn/keep/since-p4.test.ts', 'server/exec/review-kept.test.ts'],
-  'server/project-data/team-files-p4.test.ts',
+  ...['server/project-data/team-files-p4.test.ts', 'server/external/hook/hook-p4.test.ts'],
+  'server/mounts/project-guide-p4.test.ts',
 ]
 const done = [
   node('单测', ['node_modules/tsx/dist/cli.mjs', '--test', '--test-reporter=spec', ...tests]),
-  node('端到端', ['scripts/e2e.mjs', '21-p4', '22-p4-turns', '23-p4-review']),
+  node('端到端', ['scripts/e2e.mjs', '21-p4', '22-p4-turns', '23-p4-review', '25-outside-guards']),
 ]
 const bad = done.filter((x) => !x.ok).map((x) => x.what)
 const text = `${done.map((x) => `${x.what}：${x.ok ? '通过' : '没过'}`).join('；')}（p4d ${p4Version}）`

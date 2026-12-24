@@ -18,7 +18,15 @@ import {
   setJsonKey,
   type JsonTrace,
 } from './json.ts'
-import { appendTomlTable, parseTomlText, removeTomlTable, replaceTomlTable, tomlTableState } from './toml.ts'
+import { appendTomlTable, parseTomlText, removeTomlTable, replaceTomlTable, tomlAt, tomlTableState } from './toml.ts'
+import {
+  appendTomlItem,
+  dropTomlTrust,
+  removeTomlItem,
+  replaceTomlItem,
+  tomlItemState,
+  type TomlTrust,
+} from './toml-items.ts'
 
 export type TextWrite = Exclude<MountWrite, { kind: 'link' }>
 export type LinkWrite = Extract<MountWrite, { kind: 'link' }>
@@ -29,6 +37,7 @@ export type TextWant =
   | { kind: 'doc'; file: string; block: string; style: MountStyle }
   | { kind: 'json-key' | 'json-item'; file: string; path: string[]; value: unknown }
   | { kind: 'toml-table'; file: string; table: string; text: string }
+  | { kind: 'toml-items'; file: string; table: string; text: string; trust?: TomlTrust }
 export type LinkWant = { kind: 'link'; file: string; target: string }
 export type Want = TextWant | LinkWant
 
@@ -39,7 +48,7 @@ export function placeOf(w: Want | MountWrite): string {
       ? w.path
       : w.kind === 'json-item'
         ? [...w.path, JSON.stringify(w.value)]
-        : w.kind === 'toml-table'
+        : w.kind === 'toml-table' || w.kind === 'toml-items'
           ? [w.table]
           : []
   return JSON.stringify([w.kind, w.file, ...at])
@@ -50,7 +59,7 @@ export const blockHash = (block: string) => createHash('sha256').update(block.re
 
 /** 读得通吗；读不通抛 FileError */
 export function checkText(kind: TextWrite['kind'], text: string): void {
-  if (kind === 'toml-table') parseTomlText(text)
+  if (kind === 'toml-table' || kind === 'toml-items') parseTomlText(text)
   else if (kind !== 'doc') parseJson(text)
 }
 
@@ -74,6 +83,8 @@ export function writeState(text: string, w: TextWrite): WriteState {
     }
     case 'toml-table':
       return tomlTableState(text, w)
+    case 'toml-items':
+      return tomlItemState(text, w)
   }
 }
 
@@ -97,7 +108,7 @@ export function pickTrace(trace: JsonTrace, path: string[]): JsonTrace {
 
 /**
  * 撤掉一处；撤不干净（TOML 被改写成拆不出来的样子）返回 undefined。已经不在的只收拾空了的上级。
- * rest 是同一个文件里还留着的别的几处：撤 TOML 表时会改它们记的空行数，调用方传自己的副本
+ * rest 是同一个文件里还留着的别的几处：撤 TOML 的一段时会改它们记的空行数，调用方传自己的副本
  */
 export function dropWrite(
   text: string,
@@ -105,6 +116,8 @@ export function dropWrite(
   trace: JsonTrace = traceOf([w]),
   rest: readonly TextWrite[] = [],
 ): string | undefined {
+  // MCP 条目和钩子写在同一个文件里、一段挨着一段：撤掉哪一段，空行都交给紧跟着的那一段，不分种类
+  const near = rest.filter((x) => x.kind === 'toml-table' || x.kind === 'toml-items')
   switch (w.kind) {
     case 'doc':
       return cutMountBlock(text, w.pad)
@@ -113,12 +126,19 @@ export function dropWrite(
     case 'json-item':
       return dropJsonItem(text, w.path, w.value, trace)
     case 'toml-table':
-      return removeTomlTable(
-        text,
-        w,
-        rest.filter((x) => x.kind === 'toml-table'),
-      )
+      return removeTomlTable(text, w, near)
+    case 'toml-items':
+      return removeTomlItem(text, w, near)
   }
+}
+
+/**
+ * 这几处要撤、要换内容：先把用户点信任时 CLI 记下的删掉（ADR 0115）。要在撤第一处之前调：
+ * 序号按现在的位置算，而且删完文件才和刚写上去时一样，后面撤的空行才对得上
+ */
+export const dropTrust = (text: string, going: readonly TextWrite[]) => {
+  const items = going.filter((w) => w.kind === 'toml-items')
+  return items.length ? dropTomlTrust(text, items) : text
 }
 
 /**
@@ -135,10 +155,14 @@ export function undoText(
   const trace = o.trace ?? traceOf(copies)
   const left: TextWrite[] = []
   const rest = new Set(copies)
-  let text = was
+  const stays = (at: string, w: TextWrite) => !o.force && writeState(at, w) === 'changed'
+  let text = dropTrust(
+    was,
+    copies.filter((w) => !stays(was, w)),
+  )
   for (const w of copies) {
     rest.delete(w)
-    const keep = !o.force && writeState(text, w) === 'changed'
+    const keep = stays(text, w)
     const next = keep ? undefined : dropWrite(text, w, trace, [...rest])
     if (next === undefined) left.push(w)
     else text = next
@@ -203,6 +227,25 @@ export function putWrite(text: string, want: TextWant, old: MountWrite | undefin
       // 拆不出来换不了：当成没写成，让上面报出来
       if (!r) return undefined
       return { text: r.text, write: { ...w, text: r.body } as MountWrite }
+    }
+    case 'toml-items': {
+      const { kind, file, table } = want
+      const had = old?.kind === 'toml-items' ? old : undefined
+      const w = had ?? { ...want, pad: 1 }
+      const trust = (own?: boolean) => want.trust && { trust: { ...want.trust, ...(own && { had: true }) } }
+      const kept = trust(had?.trust?.had)
+      const state = tomlItemState(text, w)
+      if (state !== 'missing' && tomlItemState(text, { ...w, text: want.text }) === 'ok')
+        return { text, write: { ...w, text: state === 'ok' ? w.text : want.text, ...kept } as MountWrite }
+      if (state === 'missing') {
+        const r = appendTomlItem(text, table, want.text)
+        // 用户自己的钩子已经有信任记录的，以后撤空了也留着那张表
+        const own = !!want.trust && tomlAt(text, want.trust.table) !== undefined
+        return { text: r.text, write: { kind, file, ...r.write, ...trust(own) } as MountWrite }
+      }
+      const r = replaceTomlItem(text, w, want.text)
+      if (!r) return undefined
+      return { text: r.text, write: { ...w, text: r.body, ...kept } as MountWrite }
     }
   }
 }

@@ -231,6 +231,17 @@
         "kind": "mcp-entries",
         "fields": { "default_tools_approval_mode": "approve", "tool_timeout_sec": 120 },
         "stdioFields": { "env_vars": ["AGENT_PANEL_RUN"] }
+      },
+      {
+        "kind": "hook-tables",
+        "file": "${CODEX_HOME:-~/.codex}/config.toml",
+        "table": "hooks",
+        "events": {
+          "tool.before": { "name": "PreToolUse", "matcher": true },
+          "tool.after": { "name": "PostToolUse", "matcher": true },
+          "turn.beforeEnd": { "name": "Stop", "matcher": false }
+        },
+        "trust": { "table": "hooks.state", "key": "{file}:{event}:{group}:{hook}" }
       }
     ],
     "skillIndex": true,
@@ -553,6 +564,7 @@
       }
     },
     "dropInput": ["last_assistant_message"],
+    "skipWhen": { "field": "tool_target_is_remote", "value": true },
     "editCommands": ["apply_patch"],
     "toolNames": {
       "shell": ["Bash"],

@@ -16,6 +16,7 @@ import type { VerifyOutcome } from '../../../shared/tool-gateway/verify/types.ts
 import type { VerifyOutput } from '../../../shared/tool-gateway/verify/text.ts'
 import { execute, prepare } from '../../custom-tools/run.ts'
 import { noteRun } from '../../custom-tools/store.ts'
+import { fileKey } from '../../vcs/p4-plan.ts'
 
 /** 整次校验最多等几秒：钩子回答 70 秒超时，留出守卫、推送和 CLI 自己的余量 */
 export const VERIFY_BUDGET_SEC = 45
@@ -57,6 +58,26 @@ async function once(t: VerifyTool, args: Record<string, unknown>, w: VerifyWhere
   else if (!result.ok && (result.code === 127 || result.code === 9009))
     acc.spawn ||= `程序找不到（退出码 ${result.code}）：${result.tail.at(-1) ?? p.line}`
   if (result.timedOut) acc.timedOut = true
+}
+
+type Errors = ToolRunResult['errors']
+
+/**
+ * 查整个项目的工具报的错，分成在这次改的文件里的（没写是哪个文件的也算）和在别的文件里的：
+ * 后一种常是别人、别的会话正在改的，当成「你刚改的」推回去，Agent 会去动别人的文件
+ */
+function splitErrors(t: CustomTool, errors: Errors, files: string[], root: string): [Errors, Errors] {
+  const mine = new Set(files.map((f) => fileKey(path.resolve(root, f))))
+  const bases = [root, path.resolve(root, t.run.cwd || '.')]
+  const own = (e: Errors[number]) =>
+    !e.file || bases.some((b) => mine.has(fileKey(path.resolve(b, e.file!)))) || mineByTail(e.file, files)
+  return [errors.filter(own), errors.filter((e) => !own(e))]
+}
+
+/** 有的工具只报文件名，或者从别的目录算起 */
+const mineByTail = (file: string, files: string[]) => {
+  const f = file.replaceAll('\\', '/').replace(/^\.\//, '')
+  return files.some((x) => x.endsWith(`/${f}`) || f.endsWith(`/${x}`))
 }
 
 /** 清单文件放系统临时目录：面板自己写的文件，不放进用户的项目 */
@@ -101,7 +122,7 @@ export async function runVerify(
       for (const [i, f] of some.entries()) {
         if (left() < 1) {
           acc.timedOut = true
-          acc.notes.push(`超过 ${budgetSec} 秒，还有 ${some.length - i} 个文件没查`)
+          acc.notes.push(`超过 ${Math.round(budgetSec)} 秒，还有 ${some.length - i} 个文件没查`)
           break
         }
         await once(t, { [fileParam]: argOf(t.tool, w.root, f) }, w, cap(left()), acc)
@@ -113,9 +134,12 @@ export async function runVerify(
   } catch (e) {
     acc.spawn ||= (e as Error).message
   }
-  const errors = acc.results.flatMap((r) => r.errors)
+  const all = acc.results.flatMap((r) => r.errors)
+  // 点了名查这几个文件的，报的错都算在它们头上：不去猜各家工具怎么写文件名
+  const whole = !fileParam && files.length > 0
+  const [errors, elsewhere] = whole ? splitErrors(t.tool, all, files, w.root) : [all, []]
   const ms = Date.now() - t0
-  const outcome = outcomeOf(acc, errors.length)
+  const outcome = outcomeOf(acc, all.length)
   const last = acc.results.at(-1)
   const note = [
     acc.spawn,
@@ -128,7 +152,7 @@ export async function runVerify(
     at: new Date().toISOString(),
     ok: outcome === 'ok',
     ms,
-    summary: errors[0]?.msg ?? note,
+    summary: all[0]?.msg ?? note,
   })
   return {
     run: {
@@ -136,12 +160,13 @@ export async function runVerify(
       name: t.tool.name,
       files,
       outcome,
-      errors: errors.length,
+      errors: all.length,
       ms,
       ...(note ? { note } : {}),
       ...(last?.logFile ? { logFile: last.logFile } : {}),
     },
     errors,
+    ...(elsewhere.length ? { elsewhere } : {}),
     tail: last?.tail ?? [],
   }
 }

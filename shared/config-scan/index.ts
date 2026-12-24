@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { maskSecret, secretInLine } from '../secret-rules.ts'
+import { isOwnMark } from './own-marks.ts'
 import { EXTRA_WHY, LINE_RULES, type ScanLevel, type ScanSource } from './rules.ts'
 
 export { LINE_RULES, type ScanCategory, type ScanLevel, type ScanSource } from './rules.ts'
@@ -90,6 +91,7 @@ export function scanText(file: ScanFile): ConfigFinding[] {
       fence = !fence
       continue
     }
+    if (isOwnMark(line)) continue
     // md 里代码块之外的正文按原来源算（进提示词），代码块里是示例
     const example = src === 'example' || (md && fence)
     const sec = secretInLine(line)

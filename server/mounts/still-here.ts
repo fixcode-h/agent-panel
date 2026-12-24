@@ -9,8 +9,8 @@ import type { MountProblemCode } from '../../shared/mounts/schema.ts'
 import { liftMountLedger } from '../migrations/0026-agent-mounts.ts'
 import { inspectWrites } from './pointers/index.ts'
 
-/** 这几种说的不是「那一处不是面板写的样子」：约定被别的文件顶替；挂载目录不在备份里，导入后才重新生成 */
-const STILL_OURS: MountProblemCode[] = ['overridden', 'target']
+/** 这几种说的不是「那一处不是面板写的样子」：约定被别的文件顶替；挂载目录不在备份里，导入后才重新生成；钩子等用户点信任 */
+const STILL_OURS: MountProblemCode[] = ['overridden', 'target', 'untrusted']
 
 /** 旧版本导出的备份里是旧格式的账本：先换成新的再核对。一个都对不上时返回空对象，调用方就当没有账本 */
 export async function mountsStillHere(raw: unknown): Promise<MountLedger | Record<string, never>> {

@@ -28,7 +28,7 @@
 
 ## 谁在用
 
-- 内置钩子 `p4-auto-open`（`server/hooks/p4-open.ts`）：Agent 改文件前后签出；补丁、命令（rm、mv……）删掉、改名的工具后登记成 `p4 delete` / `p4 move`（`p4-gone.ts`，认命令的在 `shell-moves.ts`），脚本里删的看不出来。同一轮里签出过的不再问；换了一轮、文件变回只读（撤销、用户在 P4V 里提交或还原过）就重新问。
+- 内置钩子 `p4-auto-open`（`server/hooks/p4-open.ts`）：Agent 改文件前后签出，命令盖掉（cp、mv）、就地改（`sed -i`）的已有文件也签，它自己 `p4 edit` 的不抢着签；补丁、命令（rm、mv……）删掉、改名的工具后登记成 `p4 delete` / `p4 move`（`p4-gone.ts`，认命令的在 `shell-moves.ts`），脚本里删的看不出来。同一轮里签出过的不再问；换了一轮、隔了 5 分钟、文件变回只读（撤销、用户在 P4V 里提交或还原过）就重新问。
 - 每轮改动的撤销（`server/turn/keep/p4-undo.ts`）：写回文件前后把签出、变更列表、删除和改名一起还原，还没 resolve 的签出留着、告诉用户，见 [ADR 0112](../../adr/0112-kept-turn-changes.md)。
 - 每轮改动里命令行改的文件（`server/turn/keep/commands.ts`）：一轮最多问两次打开着哪些、一次 `reconcile -n`。
 - 按类型分 changelist（`server/p4-split.ts`，面板工具 `p4_split_changelists`）：几个对话、用户自己都在同一个 default 里，没写 `files` 时只分这个对话改过的（`server/tasks/p4-owner.ts`：编辑工具改的、命令改的、子对话名下的认领；以前改过、后来是别的对话在改的不算），剩下的列出来写明哪个对话改过或不清楚。写了 `files` 的照写的分；从编号的分，挪空了才删原来的。改名的一对 P4 只能放在一起（`reopen` 挪一头另一头跟着走），按新名字分类。P4 连不上、超时时（分到一半才断的也算）说「问不到、一个都没分」，不说成没有打开的文件、不是这个对话改的；编号不存在、没登录这类照 P4 的原话说，不叫它等恢复。
@@ -67,7 +67,7 @@
 npm run test:p4 -- --install   # 第一次：从 Perforce 官方站点下 p4 和 p4d 到 .tmp/p4（核对 SHA256），再跑单测和端到端
 npm run test:p4                # 之后
 npx tsx --test server/vcs/real-p4.test.ts server/turn/keep/keep-p4.test.ts   # 只跑单测
-node scripts/e2e.mjs 21-p4 22-p4-turns 23-p4-review   # 只跑端到端分片
+node scripts/e2e.mjs 21-p4 22-p4-turns 23-p4-review 25-outside-guards   # 只跑端到端分片
 npm run test:p4 -- --record    # 重录 server/vcs/fixtures/p4-replies.json
 ```
 

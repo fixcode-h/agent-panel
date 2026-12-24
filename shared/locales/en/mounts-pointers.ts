@@ -6,6 +6,8 @@ export const EN_MOUNTS_POINTERS: Record<string, string> = {
     '{file} cannot be parsed ({detail}), so the panel will not write to it. Fix the file first, then try again',
   '{file} 里的「{key}」不是平常的写法，面板插不进去：先改成平常的写法再来':
     '"{key}" in {file} is written in an unusual form the panel cannot insert into. Rewrite it in the usual form, then try again',
+  '{file} 里的「{key}」是行内写法，面板接不上去：先改成 [[{key}]] 再来':
+    '"{key}" in {file} is written inline, so the panel cannot add to it. Rewrite it as [[{key}]], then try again',
   '{file} 里已经有一个「{name}」，不是面板写的，面板不覆盖它':
     '{file} already has an entry named "{name}" that the panel did not write; the panel will not overwrite it',
   '{file} 那里已经有别的东西，面板不覆盖它：先挪走或改名再来':
@@ -23,5 +25,6 @@ export const EN_MOUNTS_POINTERS: Record<string, string> = {
   指过去的文件不在了: 'The file it points to no longer exists',
   配置文件读不通: 'A config file cannot be parsed',
   有面板没记过的内容: 'There is panel content the panel has no record of',
+  自动保护还没点信任: 'The automatic guards are not trusted yet',
   '挂载到 {name} 的内容要检查': 'Check what is mounted to {name}',
 }

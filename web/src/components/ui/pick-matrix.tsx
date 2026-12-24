@@ -49,6 +49,15 @@ export interface PickRow {
   onContextMenu?: (e: MouseEvent) => void
   /** 列 id → 这一格 */
   cells: Readonly<Record<string, PickCell>>
+  /** 不是勾选的行（PickExtra）：列 id → 这一格里放的按钮或状态 */
+  slots?: Readonly<Record<string, ReactNode>>
+}
+
+/** 组里另外的一小段：跟着组一起展开、和上面的列对齐，但不是勾选，整组勾选不算它 */
+export interface PickExtra {
+  title: string
+  desc?: ReactNode
+  rows: PickRow[]
 }
 
 export interface PickGroup {
@@ -60,6 +69,7 @@ export interface PickGroup {
   desc?: ReactNode
   cells: Readonly<Record<string, PickCell>>
   rows: PickRow[]
+  more?: PickExtra
 }
 
 /** 勾选框那几列的宽度：表头、组、项三种行共用，对得齐 */
@@ -155,11 +165,36 @@ export function PickMatrix({
                   <Row key={r.id} row={r} columns={columns} onPick={onPick} />
                 ))}
               </ul>
+              {g.more && <Extra more={g.more} columns={columns} onPick={onPick} />}
             </Collapse>
           </div>
         )
       })}
     </Card>
+  )
+}
+
+function Extra({
+  more,
+  columns,
+  onPick,
+}: {
+  more: PickExtra
+  columns: PickColumn[]
+  onPick: (column: string, ids: string[], on: boolean) => void
+}) {
+  return (
+    <section aria-label={more.title} className="flex flex-col border-t bg-sel/40 pt-3 pb-1.5">
+      <div className="flex flex-col gap-0.5 px-4 pb-1 sm:pl-9">
+        <h5 className="text-footnote font-medium text-fg">{more.title}</h5>
+        {more.desc && <p className="text-footnote leading-relaxed text-subtle">{more.desc}</p>}
+      </div>
+      <ul className="flex flex-col">
+        {more.rows.map((r) => (
+          <Row key={r.id} row={r} columns={columns} onPick={onPick} />
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -192,9 +227,15 @@ function Row({
         </div>
         {r.action}
       </div>
-      {columns.map((c) => (
-        <Cell key={c.id} name={r.name} column={c} cell={r.cells[c.id]} onPick={(on) => onPick(c.id, [r.id], on)} />
-      ))}
+      {columns.map((c) =>
+        r.slots ? (
+          <span key={c.id} className={cn(COL, 'flex flex-col items-center justify-center gap-0.5 py-2 text-center')}>
+            {r.slots[c.id]}
+          </span>
+        ) : (
+          <Cell key={c.id} name={r.name} column={c} cell={r.cells[c.id]} onPick={(on) => onPick(c.id, [r.id], on)} />
+        ),
+      )}
     </li>
   )
 }

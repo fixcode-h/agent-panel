@@ -2,7 +2,9 @@ import { z } from 'zod'
 import type { TaskMessage } from '../schema.ts'
 import { HookEventName, NOTIFY_EVENTS, type ToolKind } from './defs.ts'
 import { panelToolName } from '../panel-tools.ts'
-import { patchPaths } from './patch.ts'
+import { dropFields, nativeTool } from './native.ts'
+
+export { fillTpl, toolKindOf } from './native.ts'
 
 /**
  * 钩子（ADR 0049）：模型准备结束这一轮时（turn.beforeEnd），CLI 先问面板；计划没做完、也没在等任何结果时
@@ -87,6 +89,11 @@ export const HooksSpec = z.object({
     .default({}),
   /** 原生输入里要丢掉、不交给面板的字段（模型回复的文字），见上面的硬规则 */
   dropInput: z.array(z.string()).default([]),
+  /**
+   * 原生输入最外层的这个字段是这个值时，面板外的自动保护（ADR 0115）直接放行：
+   * Codex 的 tool_target_is_remote 为 true 是在改别的机器上的文件，本机签出、检查都对不上
+   */
+  skipWhen: z.object({ field: z.string(), value: z.union([z.string(), z.number(), z.boolean()]) }).optional(),
   /** 各家工具名对照到面板的工具类别（用户钩子按类别匹配） */
   toolNames: z.record(z.string(), z.array(z.string())).default({}),
   /**
@@ -171,6 +178,11 @@ export interface HookFacts {
   }
   /** 上下文恢复的来由：compact（压缩之后）、resume（续接）、startup（新开） */
   source?: string
+  /**
+   * 命令、补丁里的相对路径从哪个目录算；不写就是执行目录。面板外的会话常在项目的子目录里开（ADR 0115），
+   * 中途还会 cd 走，所以跟着每一次调用给，不能开会话时定死
+   */
+  cwd?: string
 }
 
 /** 面板对其余事件的回答：deny 只对 tool.before，context 是补给模型的一段说明 */
@@ -205,19 +217,6 @@ export const HOOK_CONTINUE_TYPE = 'agent-panel-continue'
 export const HOOK_TIMEOUT_MS = 5000
 /** 转发脚本最多等面板这么久：用户钩子的超时上限 60 秒再留一点余量 */
 export const FORWARD_TIMEOUT_MS = 65_000
-
-/** 按模板填 {reason} / {text}：模板里的字符串原样替换，对象、数组逐层替换 */
-export function fillTpl(tpl: unknown, vars: { reason?: string; text?: string; event?: string }): unknown {
-  if (typeof tpl === 'string')
-    return tpl
-      .replace(/\{reason\}/g, () => vars.reason ?? '')
-      .replace(/\{text\}/g, () => vars.text ?? '')
-      .replace(/\{event\}/g, () => vars.event ?? '')
-  if (Array.isArray(tpl)) return tpl.map((x) => fillTpl(x, vars))
-  if (tpl && typeof tpl === 'object')
-    return Object.fromEntries(Object.entries(tpl).map(([k, v]) => [k, fillTpl(v, vars)]))
-  return tpl
-}
 
 /** 转发脚本在这一轮临时目录里的文件名 */
 export const HOOK_SCRIPT = 'agent-panel-hook.mjs'
@@ -385,40 +384,19 @@ function fillHttp(tpl: unknown, url: string): unknown {
 /** 从原生输入里取「结束前」要的那一点：只认几个已知的「已经续过」标记，其余（含回复文字）一律不要 */
 export function beforeEndInput(native: unknown, drop: string[] = []): BeforeEndInput {
   if (!native || typeof native !== 'object') return {}
-  const o = { ...(native as Record<string, unknown>) }
-  for (const k of drop) delete o[k]
-  return { again: o.stop_hook_active === true }
-}
-
-/**
- * 工具名在这个 CLI 里属于哪一类（shell / edit / read），没登记的返回 undefined。
- * 「哪个工具名是跑命令、改文件、读文件」只认 CLI 定义的 hooks.toolNames 这一份：钩子的 matcher、守卫（hookFacts）
- * 和对话记录的解析（server/exec/parsers.ts）都从这里取，不在代码里另写一份名单。
- * 以前解析层写死 `case 'Bash'`，Windows 上 Claude Code 的 PowerShell 工具被记成 other，收尾自检数不到动作、
- * 守卫也管不到（用户 2026-11-05 报）
- */
-export function toolKindOf(spec: Pick<HooksSpec, 'toolNames'> | undefined, name: string): ToolKind | undefined {
-  if (!spec || !name) return undefined
-  return Object.entries(spec.toolNames).find(([, names]) => names.includes(name))?.[0] as ToolKind | undefined
+  return { again: dropFields(native as Record<string, unknown>, drop).stop_hook_active === true }
 }
 
 /** 从原生输入里取工具前 / 工具后、上下文恢复要的事实：工具名对照到类别，文件路径按定义里的字段取 */
 export function hookFacts(spec: HooksSpec, native: unknown): HookFacts {
   if (!native || typeof native !== 'object') return {}
   const o = native as Record<string, unknown>
-  const name = typeof o[spec.toolFields.name] === 'string' ? (o[spec.toolFields.name] as string) : ''
   const source = typeof o.source === 'string' ? o.source : undefined
-  if (!name) return source ? { source } : {}
-  const raw = o[spec.toolFields.input]
-  const input = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  let kind: ToolKind = toolKindOf(spec, name) ?? 'any'
-  const cmd = typeof input.command === 'string' ? input.command.trim() : ''
-  if (kind === 'shell' && spec.editCommands.some((c) => cmd.startsWith(c))) kind = 'edit'
-  const field = spec.toolFields.path.map((k) => input[k]).find((v) => typeof v === 'string') as string | undefined
-  const paths = field ? [field] : kind === 'edit' ? patchPaths(input) : []
+  const tool = nativeTool(spec, o)
+  if (!tool) return source ? { source } : {}
+  const { name, input, paths } = tool
   // 面板自己的工具（各家前缀不一样，见 panel-tools.ts）：类别记成 panel，用户钩子按去掉前缀的名字匹配
   const panel = panelToolName(name)
-  if (panel) kind = 'panel'
   const result = toolResult(spec, o)
   // 定义里没写分段参数的 CLI：ranged 留空（不知道），读大文件守卫不管它的读文件工具
   const idField = spec.toolFields.id ? o[spec.toolFields.id] : undefined
@@ -428,7 +406,7 @@ export function hookFacts(spec: HooksSpec, native: unknown): HookFacts {
     : undefined
   return {
     tool: {
-      kind,
+      kind: panel ? 'panel' : tool.kind,
       name,
       input,
       path: paths[0] ?? '',

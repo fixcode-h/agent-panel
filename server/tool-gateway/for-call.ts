@@ -11,6 +11,18 @@ import { resolveMcpTool } from '../../shared/mcp-catalog/tool-params.ts'
 import { listTools } from '../custom-tools/store.ts'
 import { knownExternalServers } from '../mcp-catalog/external-titles.ts'
 import { openGateway, type Gateway } from './gateway.ts'
+import type { VerifyTool } from './verify/run.ts'
+
+const entriesOf = (projectId: string): Promise<ToolEntry[]> =>
+  listTools(projectId || undefined)
+    .then((r) => r.entries)
+    .catch(() => [])
+
+const verifyTools = (entries: ToolEntry[]): VerifyTool[] =>
+  usable(entries).map((e) => ({ tool: e.tool!, scope: e.scope }))
+
+/** 这个项目能用的自建工具，改完自动校验从里面挑：面板的对话和面板外的自动保护（ADR 0115）用同一份 */
+export const verifyToolsOf = async (projectId: string): Promise<VerifyTool[]> => verifyTools(await entriesOf(projectId))
 
 export function gatewayForCall(
   c: {
@@ -25,10 +37,7 @@ export function gatewayForCall(
   const projectId = c.project.id ?? ''
   // 自建工具表一轮只读一次：认能力、改完校验都用这一份
   let entries: Promise<ToolEntry[]> | undefined
-  const tools = () =>
-    (entries ??= listTools(projectId || undefined)
-      .then((r) => r.entries)
-      .catch(() => []))
+  const tools = () => (entries ??= entriesOf(projectId))
   return openGateway({
     mode: data.gateway.mode,
     task: { id: c.task.id, title: c.task.title },
@@ -39,7 +48,7 @@ export function gatewayForCall(
     resolveMcp: async (name, input) => resolveMcpTool(name, input, await knownExternalServers()),
     verify: {
       where: { projectId: projectId || undefined, root: c.cwd },
-      tools: async () => usable(await tools()).map((e) => ({ tool: e.tool!, scope: e.scope })),
+      tools: async () => verifyTools(await tools()),
     },
   })
 }

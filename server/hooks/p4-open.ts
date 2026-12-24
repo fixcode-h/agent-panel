@@ -7,7 +7,7 @@ import { fileKey, p4Open, p4WritePlan } from '../vcs/p4-plan.ts'
 import { vcsDown } from '../vcs/run.ts'
 import { editTargets } from './guards-edit.ts'
 import { goneNote, mayGo, recordGone, type MayGo } from './p4-gone.ts'
-import { p4ConflictLines, p4Reshuffles, shellWriteTargets } from './shell-write-targets.ts'
+import { p4ConflictLines, p4Reshuffles, shellWrites } from './shell-write-targets.ts'
 import { taskMap } from '../runtime/task-state.ts'
 import { keptTurnId } from '../turn/keep/ledger.ts'
 import { saveBaseline } from '../vcs/baseline.ts'
@@ -37,6 +37,15 @@ export interface P4AutoOpen {
   change: (abs: string) => string | undefined
 }
 
+/** 一条命令盖掉的文件最多替它签出这么多个：再多就是在拷整个目录，参数也会超过 Windows 一条命令的长度 */
+const OVER_MAX = 50
+
+/**
+ * 「已经打开着」记多久。面板外的会话按 Esc 打断时没有结束事件，记着的东西没人清：这中间用户在 P4V 里提交了、文件又一直可写（allwrite），
+ * 光看只读认不出来，一直当它开着就漏签出。过一会儿再问一次，代价是一条 fstat
+ */
+const OPENED_MS = 5 * 60_000
+
 // 运行时（task-state 登记，对话删掉时跟着清）：每个对话问过「要不要先更新」的资源，同一个文件只拦一次；重启后最多再问一次
 const asked = taskMap<Set<string>>('hooks.p4-open 问过要不要更新的资源')
 
@@ -44,24 +53,31 @@ const asked = taskMap<Set<string>>('hooks.p4-open 问过要不要更新的资源
 // 不然提交时库里的文件照样被删、新内容只留在本机；重启后只剩改文件工具写的认得出（写之前会问 P4）
 const goneBy = taskMap<Map<string, string>>('hooks.p4-open 登记过删除的文件')
 
-/** 对话执行目录里的一份（钩子分发用）：服务器刚超时过就不让每次改文件都等满（server/vcs/stall.ts） */
-export async function p4AutoOpenIn(cwd: string, taskId: string, baseline: boolean) {
-  return p4AutoOpen(cwd, p4Runner(cwd, { auto: (await detectVcs(cwd)).root }), taskId, baseline)
+/**
+ * 对话执行目录里的一份（钩子分发用）：服务器刚超时过就不让每次改文件都等满（server/vcs/stall.ts）。
+ * timeoutMs 是一条 p4 最多等多久：外面有总限时的要比它短，不然等不到「连不上」这句、也触发不了熔断，每次都白等满
+ */
+export async function p4AutoOpenIn(cwd: string, taskId: string, baseline: boolean, timeoutMs?: number) {
+  return p4AutoOpen(cwd, p4Runner(cwd, { auto: (await detectVcs(cwd)).root, timeoutMs }), taskId, baseline)
 }
 
-/** baseline：改不在库里的已有文件前先留底（内置钩子 baseline-outside-vcs 开着时，server/vcs/baseline.ts） */
+/**
+ * cwd 是项目根：只管它里面的文件，相对路径也从它算；在子目录里跑的另给 facts.cwd（面板外的会话，ADR 0115）。
+ * baseline：改不在库里的已有文件前先留底（内置钩子 baseline-outside-vcs 开着时，server/vcs/baseline.ts）
+ */
 export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = false): P4AutoOpen {
   const key = fileKey
   const rel = (f: string) => path.relative(cwd, f).replace(/\\/g, '/')
-  // 这一轮里已经确认打开过的文件：再改同一个文件不再问 P4
-  const opened = new Set<string>()
+  // 这一轮里已经确认打开过的文件和确认的时间：再改同一个文件不再问 P4
+  const openedAt = new Map<string, number>()
+  const nowOpen = (f: string) => void openedAt.set(key(f), Date.now())
   let turn = keptTurnId(taskId)
   /**
-   * 还开着：换了一轮、文件又成了只读的都要重新问。对话页开着时几轮共用一个 CLI 进程（钩子也是同一份），
+   * 还开着：换了一轮、隔得久了、文件又成了只读的都要重新问。对话页开着时几轮共用一个 CLI 进程（钩子也是同一份），
    * 中间用户撤销了改动、在 P4V 里提交或还原过的话签出已经收回，还当它开着就会写不进去
    */
   const stillOpen = (f: string) => {
-    if (!opened.has(key(f))) return false
+    if (Date.now() - (openedAt.get(key(f)) ?? 0) > OPENED_MS) return false
     const st = statSync(f, { throwIfNoEntry: false })
     return !st || !!(st.mode & 0o200)
   }
@@ -74,34 +90,39 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
   // 每次调用可能删掉、改名的文件：工具前记下，工具后看磁盘
   const going = new Map<string, MayGo>()
 
-  /** 这次要改的、在项目目录里的文件（绝对路径）；项目外的（项目外文档根、系统临时目录）和项目的 .tmp/ 不管 */
+  /** 在项目目录里的；项目外的（项目外文档根、系统临时目录）和项目的 .tmp/ 不管 */
+  const inProject = (abs: string) => {
+    const r = path.relative(path.resolve(cwd), abs)
+    return !!r && !r.startsWith('..') && !path.isAbsolute(r) && !/^\.tmp([\\/]|$)/.test(r)
+  }
+
+  /** 这次点名要改的文件（绝对路径）；own 是其中 Agent 自己 p4 edit 的（键） */
   const targets = (facts: HookFacts) => {
-    const root = path.resolve(cwd)
-    return [
-      ...new Set(
-        [
-          ...editTargets(facts),
-          ...(facts.tool?.kind === 'shell' ? shellWriteTargets(String(facts.tool.input.command ?? '')) : []),
-        ]
-          .map((p) => path.resolve(cwd, p))
-          .filter((abs) => {
-            const r = path.relative(root, abs)
-            return r && !r.startsWith('..') && !path.isAbsolute(r) && !/^\.tmp([\\/]|$)/.test(r)
-          }),
-      ),
-    ]
+    const start = facts.cwd ?? cwd
+    const { files, own } =
+      facts.tool?.kind === 'shell'
+        ? shellWrites(String(facts.tool.input.command ?? ''), start)
+        : { files: editTargets(facts).map((p) => path.resolve(start, p)), own: [] }
+    return { all: [...new Set([...own, ...files])].filter(inProject), own: new Set(own.map(key)) }
   }
 
   const before = async (facts: HookFacts): Promise<{ deny?: string; context?: string }> => {
     if (turn !== keptTurnId(taskId)) {
       turn = keptTurnId(taskId)
-      opened.clear()
+      openedAt.clear()
       changes.clear()
     }
-    const all = targets(facts)
+    const { all, own } = targets(facts)
     const may = await mayGo(cwd, facts, all)
     if (may) going.set(facts.tool?.id ?? '', may)
-    const files = all.filter((f) => !stillOpen(f) && !toAdd.has(key(f)))
+    const byName = [...all, ...(may?.edited ?? [])]
+    const named = new Set(byName.map(key))
+    const over = (may?.over ?? []).filter((f) => !named.has(key(f)))
+    if (over.length > OVER_MAX)
+      return {
+        context: `【面板】这条命令会盖掉项目里 ${over.length} 个文件，太多了没有自动签出：在 P4 里的先自己 p4 edit 进 default changelist，不然提交时会漏掉。`,
+      }
+    const files = [...new Set([...byName, ...over])].filter((f) => inProject(f) && !stillOpen(f) && !toAdd.has(key(f)))
     if (!files.length) return {}
     const plan = await p4WritePlan(run, files)
     if (plan.error)
@@ -110,8 +131,10 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
           ? `【面板】P4 服务器现在连不上（${said('fstat', plan.error)}），这次没签出：${files.map(rel).join('、')}。文件可写就照常改，不要反复自己跑 p4 去等；恢复以后再把没签出的 p4 edit / add 进 default changelist，并告诉用户。`
           : `【面板】P4 自动签出没成功（${said('fstat', plan.error)}）：先自己 p4 edit / add 要改的文件进 default changelist，失败原因原样告诉用户。`,
       }
+    // 只是被命令盖掉的：不在库里的就不管（日志、生成物），点了名要改的才替它加进去
+    plan.add = plan.add.filter((f) => named.has(key(f)))
     for (const f of plan.dropped ?? []) dropped.add(key(f))
-    for (const f of plan.opened) opened.add(key(f))
+    for (const f of plan.opened) nowOpen(f)
     for (const f of plan.add) toAdd.set(key(f), f)
     for (const f of [...plan.opened, ...(plan.dropped ?? [])]) states.set(key(f), 'open')
     for (const f of plan.add) if (!dropped.has(key(f))) states.set(key(f), 'add')
@@ -129,13 +152,18 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
         deny: `【面板】这些是没法合并的资源文件，本地不是最新或别人也打开着：${list.join('、')}。先不要改（命令行里用 python 等改也一样）：问用户是先更新再改（只 p4 sync 这几个文件，不同步别的）、等别人提交，还是不管直接改（之后提交会和别人的版本冲突，只能二选一）。用户回答后再改，面板不再拦这几个文件。`,
       }
     }
+    // Agent 自己 p4 edit 的由它签：抢在前面签进 default 的话，它的 `p4 edit -c 编号` 就会报 can't change from default change。
+    // 标着删除的它签不出来，照样替它改记
+    const theirs = plan.edit.filter((f) => own.has(key(f)) && !dropped.has(key(f)))
+    for (const f of theirs) states.set(key(f), 'edit')
+    plan.edit = plan.edit.filter((f) => !theirs.includes(f))
     if (!plan.edit.length) return {}
     const bad = await p4Open(run, 'edit', plan.edit)
     if (bad)
       return {
         context: `【面板】P4 自动签出失败（${said('edit', bad)}）：被别人独占锁住或没权限时不要强改，把这个文件记成阻塞并告诉用户；其他原因先自己 p4 edit 再改。`,
       }
-    for (const f of plan.edit) opened.add(key(f))
+    for (const f of plan.edit) nowOpen(f)
     const back = plan.edit.filter((f) => dropped.delete(key(f)))
     for (const f of plan.edit) states.set(key(f), back.includes(f) ? 'open' : 'edit')
     const fresh = plan.edit.filter((f) => !back.includes(f))
@@ -156,7 +184,7 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
   const after = async (facts: HookFacts) => {
     // 兜底：命令行里自己 p4 edit 的、钩子之前没认出来的，P4 报了「不是最新 / 别人打开着」就补一句（同一对话同一行只补一次）
     const out = facts.tool?.kind === 'shell' ? (facts.tool.result?.output ?? '') : ''
-    if (facts.tool?.kind === 'shell' && p4Reshuffles(String(facts.tool.input.command ?? ''))) opened.clear()
+    if (facts.tool?.kind === 'shell' && p4Reshuffles(String(facts.tool.input.command ?? ''))) openedAt.clear()
     const mine = asked.get(taskId) ?? new Set<string>()
     const lines = p4ConflictLines(out).filter((l) => !mine.has(l))
     let note = ''
@@ -165,8 +193,9 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
       asked.set(taskId, mine)
       note = `【面板】P4 说这些文件本地不是最新或别人也打开着：${lines.join('；')}。如果是没法合并的资源（表格、UE 资源、图片），先别改，问用户是先只 sync 这几个文件、等别人提交，还是直接改。`
     }
+    const edited = going.get(facts.tool?.id ?? '')?.edited ?? []
     note = [note, await settleGone(facts)].filter(Boolean).join('\n')
-    const files = targets(facts)
+    const files = [...new Set([...targets(facts).all, ...edited])]
       .map((f) => toAdd.get(key(f)))
       .filter((f): f is string => !!f && existsSync(f))
     if (!files.length) return note
@@ -179,7 +208,7 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
       ]
         .filter(Boolean)
         .join('\n')
-    for (const f of files) opened.add(key(f))
+    for (const f of files) nowOpen(f)
     const back = files.filter((f) => dropped.delete(key(f)))
     return [note, back.length && revived(back)].filter(Boolean).join('\n')
   }
@@ -196,18 +225,18 @@ export function p4AutoOpen(cwd: string, run: P4Run, taskId = '', baseline = fals
       if (/^\d+$/.test(change) && action) changes.set(key(file), change)
     }
     for (const f of [...(r?.deleted ?? []), ...(r?.moved.map((m) => m.from) ?? [])]) {
-      opened.delete(key(f))
+      openedAt.delete(key(f))
       mine.set(key(f), f)
     }
     for (const { to } of r?.moved ?? []) {
       if (!states.has(key(to))) states.set(key(to), 'add')
-      opened.add(key(to))
+      nowOpen(to)
       toAdd.delete(key(to))
       mine.delete(key(to))
     }
     if (mine.size) goneBy.set(taskId, mine)
     // 改文件工具这次写的由 after 照 toAdd 处理，这里只管命令写出来的
-    const named = new Set(targets(facts).map(key))
+    const named = new Set(targets(facts).all.map(key))
     const written = [...mine.values()].filter((f) => existsSync(f))
     for (const f of written) mine.delete(key(f))
     const again = written.filter((f) => !(named.has(key(f)) && toAdd.has(key(f))))

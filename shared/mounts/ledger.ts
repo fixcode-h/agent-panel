@@ -44,6 +44,21 @@ export const MountWrite = z.discriminatedUnion('kind', [
     text: z.string(),
     pad: z.number().int().min(0).default(0),
   }),
+  /**
+   * TOML 文件里追加的一段数组表（自动保护的钩子，ADR 0115）：table 是数组的名字（hooks.PreToolUse），一个事件一笔；
+   * text 是写进去的原文，撤的时候按原文找，找不到算被改过；pad 是前面补的换行数。
+   * trust 是用户信任以后 CLI 自己记在同一个文件的哪张表、键怎么写，撤的时候一起删，不用看 CLI 定义（清理脚本也照它）：
+   * keys 里的文件和事件已经填好，只剩 {group} {hook} 按撤的那一刻排第几个填，文件在链接后面时有两种写法；
+   * had 是面板写之前就有那张表，撤空了也留着
+   */
+  z.object({
+    kind: z.literal('toml-items'),
+    file: z.string(),
+    table: z.string(),
+    text: z.string(),
+    pad: z.number().int().min(0).default(0),
+    trust: z.object({ table: z.string(), keys: z.array(z.string()), had: z.boolean().optional() }).optional(),
+  }),
   /** 指到挂载目录的链接；建不了链接时是复制的一份（mode = copy） */
   z.object({ kind: z.literal('link'), file: z.string(), target: z.string(), mode: z.enum(['link', 'copy']) }),
 ])

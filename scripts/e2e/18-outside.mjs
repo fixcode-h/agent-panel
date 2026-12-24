@@ -3,7 +3,8 @@
  * 主目录是临时的（见 harness.mjs），四个 CLI 各跑一轮对话——带全局说明、每轮都带的技能、钩子、面板的工具服务，
  * 先用账号、再用自定义 API——跑完主目录里多出或改动的文件，必须都在「外写清单」（shared/cli/outside.ts，
  * 从 CLI 定义算出来）里，并且面板记了账。以后谁再加一处往 CLI 目录写的代码，这里直接红。
- * 最后是「挂载到 Agent」（ADR 0113）：只写那几处、都记账，卸下后每个文件、链接、目录和挂载前逐字相同；
+ * 最后是「挂载到 Agent」（ADR 0113）：只写那几处、都记账，卸下后每个文件、链接、目录和挂载前逐字相同
+ * （自动保护的钩子在 Codex 里点过信任也一样，ADR 0115）；
  * 从旧版本带过来的旧挂载升级后一处不动，用户点了才换成新的。
  *
  * 和其他分片并行跑：每个分片自己有临时数据目录、假 CLI 日志、端口和服务（见 harness.mjs）。
@@ -123,11 +124,16 @@ async function mountSteps({ call, calls, step, homeDir, dataDir, round, ledger }
   assert.ok(!old.lost.includes('lua-code-style') && !old.checked.includes('skill:lua-code-style'), '以前关掉的还是关着')
   step('旧挂载升级后一处不动，标成旧挂法，以前关掉的技能还是关着')
 
-  // 用户自己的配置：各种换行、缩进、没有结尾换行，都要原样回来
+  /** Codex 在用户点了信任以后自己记的一笔：键里是配置的路径、哪个事件、这个事件的第几组 */
+  const toml = path.join(homeDir, '.codex/config.toml')
+  const trusted = (event, group) =>
+    `\n[hooks.state."${toml}:${event}:${group}:0"]\ntrusted_hash = "sha256:${event}${group}"\n`
+  const myHook = '[[hooks.Stop]]\n\n[[hooks.Stop.hooks]]\ntype = "command"\ncommand = "mine"\n'
+  // 用户自己的配置：各种换行、缩进、没有结尾换行，都要原样回来；自己也有一个信任过的钩子
   const own = {
     '.claude/CLAUDE.md': '# 我自己的约定',
     '.claude/settings.json': '{\r\n    "model": "opus",\r\n    "permissions": { "allow": ["Bash(ls:*)"] }\r\n}\r\n',
-    '.codex/config.toml': '# 我的\nmodel = "gpt-5"\n\n\n[projects."/w"]\ntrust_level = "trusted"',
+    '.codex/config.toml': `# 我的\nmodel = "gpt-5"\n\n\n${myHook}\n[hooks.state]\n${trusted('stop', 0)}\n[projects."/w"]\ntrust_level = "trusted"`,
     '.agents/skills/mine/SKILL.md': '---\nname: mine\ndescription: 我自己的技能\n---\n',
   }
   for (const [f, text] of Object.entries(own)) {
@@ -174,6 +180,21 @@ async function mountSteps({ call, calls, step, homeDir, dataDir, round, ledger }
     const { key } = JSON.parse(readFileSync(f, 'utf8'))
     for (const [file, text] of Object.entries(mounted)) assert.ok(!text.includes(key), `${file} 里有凭据`)
   }
+  // 自动保护（ADR 0115）：两家起的是同一个程序、同样三件事。Codex 的写在它的配置里，要用户点一次信任才跑，先提醒
+  const events = ['tool.before', 'tool.after', 'turn.beforeEnd']
+  const commands = (cli) => events.map((ev) => `node "${mount}/hook.mjs" --agent ${cli} --event ${ev}`)
+  const { hooks } = JSON.parse(readFileSync(path.join(market, 'agent-panel/hooks/hooks.json'), 'utf8'))
+  assert.deepEqual([...new Set(Object.values(hooks).map((g) => g[0].hooks[0].command))], commands('claude'))
+  const hookLines = [...read('.codex/config.toml').matchAll(/^command = (".*hook\.mjs.*")$/gm)]
+  assert.deepEqual(
+    hookLines.map((m) => JSON.parse(m[1])),
+    commands('codex'),
+  )
+  assert.ok(existsSync(path.join(mount, 'hook.mjs')))
+  assert.deepEqual(
+    row(st, 'codex').problems.map((p) => p.code),
+    ['untrusted'],
+  )
   const doc = read('.codex/AGENTS.md')
   assert.ok(doc.startsWith(CODEX_MINE) && doc.includes(`${mount}/codex/AGENTS.md`) && !doc.includes('shared/AGENTS.md'))
   assert.match(doc, /`\$grilling`：/, 'Codex 的技能清单不带说明，指引里要有什么时候用哪个')
@@ -197,10 +218,13 @@ async function mountSteps({ call, calls, step, homeDir, dataDir, round, ledger }
   assert.deepEqual(agentTree(homeDir), mounted, '改勾选不动 Agent 的配置')
   step('挂着时面板里照常跑、不重复带；改勾选只换挂载目录')
 
-  // Codex 自己会往配置后面加东西（界面设置）：卸下时我们的几张表撤掉，它写的留着
+  // Codex 自己会往配置后面加东西：点了信任记一笔（用户自己有一组 Stop，我们的是第二组）、界面设置。
+  // 卸下时我们的几张表和那几笔信任撤掉，用户自己的、界面设置留着
   const TUI = '\n[tui]\nnotifications = false\n'
-  const toml = path.join(homeDir, '.codex/config.toml')
-  writeFileSync(toml, read('.codex/config.toml') + TUI)
+  const trust = trusted('pre_tool_use', 0) + trusted('post_tool_use', 0) + trusted('stop', 1)
+  writeFileSync(toml, read('.codex/config.toml') + trust + TUI)
+  const after = row(await call('GET', '/mounts'), 'codex')
+  assert.deepEqual([after.status, after.problems], ['mounted', []], '信任过了就不再提醒')
   await call('POST', '/mounts/unmount-all')
   assert.ok(read('.codex/config.toml').endsWith(TUI), read('.codex/config.toml'))
   writeFileSync(toml, read('.codex/config.toml').slice(0, -TUI.length))

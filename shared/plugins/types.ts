@@ -191,8 +191,8 @@ export type PluginManifest = Omit<z.infer<typeof PluginManifest>, 'agents' | 'wo
  *    PluginRunTools.onEnd 这一轮结束回调、网页 WebPlugin.conversationKits 给这类对话的输入框加控件）。ADR 0096
  * 24：ConversationKit.Empty：插件对话还没有消息时在消息区放自己的组件（预设示例），fill 把一句话填进输入框不发送。ADR 0096
  * 25：工具和动作的 external（对面板外的 Agent 开放）、McpTool.readOnly、调用来源 origin（McpCallContext / PluginRun）、
- *    产出目录 outDir、PluginRunSkip.list、PluginConfirm.perm / must。都是可选的，旧面板直接忽略，
- *    所以清单里的 api 不用跟着写 25：写了旧面板反而装不上。ADR 0114
+ *    产出目录 outDir、PluginRunSkip.list、PluginConfirm.perm / must、一起用的独立工具 ServerPlugin.companions（ADR 0115）。
+ *    都是可选的，旧面板直接忽略，所以清单里的 api 不用跟着写 25：写了旧面板反而装不上。ADR 0114
  *
  * 不升版本的可选字段（旧面板不认，效果和没写一样）：McpTool.deferFor + PluginRun.parentMode，
  * 某些父对话模式（协调器）里工具不直接列出、收进 more_tools。ADR 0085 决策 9；

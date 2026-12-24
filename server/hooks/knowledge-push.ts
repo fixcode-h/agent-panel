@@ -51,7 +51,8 @@ export function forgetKnowledgePushes(taskId: string) {
 const RELOAD_MS = 2000
 
 export interface KnowledgePushCtx {
-  task: Task
+  /** 推过的按 id 记，工具行上的标签写进 messages；面板外的会话没有对话，messages 给空的（ADR 0115） */
+  task: Pick<Task, 'id' | 'parentTaskId' | 'messages'>
   project: Project
   agents: Agent[]
   cwd: string

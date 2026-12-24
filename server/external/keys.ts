@@ -5,7 +5,7 @@ import { readFile, rm } from 'node:fs/promises'
 import type { IncomingHttpHeaders } from 'node:http'
 import path from 'node:path'
 import type { CliDefinition } from '../../shared/clis.ts'
-import { FILE_VERSION, MOUNT_FILES, parseKey, type KeyFile } from '../../shared/external/files.ts'
+import { FILE_VERSION, MOUNT_FILES, parseKey, type HookFormat, type KeyFile } from '../../shared/external/files.ts'
 import { parseBearer } from '../../shared/external/protocol.ts'
 import { retryBusy } from '../disk/busy-retry.ts'
 import { mountRoot } from '../mounts/dir/paths.ts'
@@ -25,7 +25,15 @@ export const onKeyDropped = (fn: (cli: string) => void) => {
 const usable = (r: ReturnType<typeof parseKey>, cli: string): KeyFile | undefined =>
   r && r !== 'newer' && r.cli === cli ? r : undefined
 
-/** 有凭据就留着原来那个，只更新 outside、guards；没有才新发 */
+/** 钩子程序不认识 CLI，要用到的写法放进凭据文件交给它 */
+function hookFormat({ hooks: h }: CliDefinition): { hooks?: HookFormat } {
+  if (!h) return {}
+  const { dropInput, skipWhen, toolNames, toolFields, editCommands } = h
+  const { deny, context } = h.events['tool.before'] ?? {}
+  return { hooks: { dropInput, skipWhen, toolNames, toolFields, editCommands, deny, context } }
+}
+
+/** 有凭据就留着原来那个，只更新 outside、guards、hooks；没有才新发 */
 export async function ensureKey(def: CliDefinition, guards: readonly string[]): Promise<void> {
   const text = await readFile(keyPath(def.id), 'utf8').catch(() => undefined)
   const old = usable(parseKey(text), def.id)
@@ -38,6 +46,7 @@ export async function ensureKey(def: CliDefinition, guards: readonly string[]): 
     cliName: def.name,
     outside: def.mount?.outside ?? {},
     guards: [...guards].sort(),
+    ...hookFormat(def),
     createdAt: old?.createdAt || new Date().toISOString(),
   }
   const want = `${JSON.stringify(next, null, 2)}\n`

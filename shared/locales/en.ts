@@ -18,6 +18,7 @@ import { EN_MOUNTS } from './en/mounts.ts'
 import { EN_MOUNTS_DIR } from './en/mounts-dir.ts'
 import { EN_MOUNTS_MCP } from './en/mounts-mcp.ts'
 import { EN_MOUNTS_POINTERS } from './en/mounts-pointers.ts'
+import { EN_MOUNTS_TOOLS } from './en/mounts-tools.ts'
 import { EN_PROJECT_SIDEBAR } from './en/project-sidebar.ts'
 import { EN_PROJECT_CAPS } from './en/project-caps.ts'
 import { EN_SCHEDULE } from './en/schedule.ts'
@@ -184,6 +185,7 @@ export const EN: Record<string, string> = {
   ...EN_MOUNTS_DIR,
   ...EN_MOUNTS_MCP,
   ...EN_MOUNTS_POINTERS,
+  ...EN_MOUNTS_TOOLS,
   ...EN_PROJECT_SIDEBAR,
   ...EN_PROJECT_CAPS,
   ...EN_SCHEDULE,

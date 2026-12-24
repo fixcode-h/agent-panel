@@ -1,3 +1,5 @@
+import type { GuardId } from './guards.ts'
+
 /**
  * 能挂到面板外 Agent 的一项（ADR 0113）：约定、一个技能、一组工具、一个钩子、用户自己的一个 MCP 服务。
  * 来源是注册表（server/mounts/items/）：自带技能、插件、用户自己的各一个，加来源只加一个
@@ -42,5 +44,7 @@ export const toolItemId = (plugin: string, group: string) => `tool:${plugin}.${g
 /** 从工具组的条目 id 取插件 id；不是工具组的为 undefined */
 export const pluginOfItem = (id: string) => /^tool:([^.]+)\./.exec(id)?.[1]
 export const myMcpItemId = (name: string) => `mcp:${name}`
+/** 自动保护（./guards.ts） */
+export const guardItemId = (id: GuardId) => `hook:${id}`
 /** 从条目 id 取技能名；不是技能的为 undefined */
 export const skillOfItem = (id: string) => (id.startsWith('skill:') ? id.slice(6) : undefined)

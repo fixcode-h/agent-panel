@@ -683,6 +683,8 @@ export function tasksApi(deps: {
     pageFeed: createTaskFeed(scope),
     /** 插件自己的对话要用的建对话、写说明（插件接口 23，server/plugins/plugin-tasks.ts） */
     pluginOps: pluginTaskOps(scope),
+    /** 后台命令：面板外的 Agent 编译时排同一个队（server/external/sources/build.ts） */
+    background,
     /**
      * 面板自己新建一个顶层对话（定时计划用）：和 POST /tasks 完全同一条链路，
      * 失败时抛出原因，由调用方记到计划里。

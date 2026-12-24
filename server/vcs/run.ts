@@ -9,6 +9,8 @@ import { childEnv } from '../exec/process.ts'
 import { createGate } from '../slots.ts'
 import { createStall } from './stall.ts'
 
+export { vcsDown } from './p4-why.ts'
+
 export type VcsCmd = 'p4' | 'svn'
 
 /** 输出最大读这么多（旧版本的文件内容，和表格打开文件的上限一致） */
@@ -129,10 +131,6 @@ function runOnce(cmd: VcsCmd, args: string[], cwd: string, o: VcsExecOpts): Prom
     child.stdin.end(o.stdin ?? '')
   })
 }
-
-/** vcsWhy 那一句（或 p4 自己的报错）说的是服务器连不上、没有响应：现在再试也没用，过一会儿再说 */
-export const vcsDown = (why: string) =>
-  /没有响应|超时没有结束|connect to server failed|tcp (?:connect|receive|send)/i.test(why)
 
 /** 失败时给人看的一句原因：命令自己的 stderr 优先 */
 export function vcsWhy(cmd: VcsCmd, args: string[], r: VcsResult) {

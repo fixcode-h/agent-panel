@@ -67,6 +67,7 @@ const changed = (a: Map<string, number>, b: Map<string, number>) =>
 /** 一个带技能、自己带主机的工具组（GPT 生图那种）和一组还接不上的工具的插件 */
 const TOOL = 'tool:demo.img'
 const SKILL = 'skill:demo-img'
+const GUARDS_OFF = { 'hook:p4-open': false, 'hook:verify': false, 'hook:lessons': false }
 const demo = PluginManifest.parse({
   id: 'demo',
   name: '演示插件',
@@ -208,6 +209,18 @@ test('挂上 Claude Code：挂载目录是一个本地插件市场，技能是�
   assert.match(findMountBlock(read(claudeMd))!, /\n@~\/\.agent-panel\/mount\/claude\/AGENTS\.md\n/)
   assert.ok(has.has('AGENTS.md') && existsSync(path.join(mount, 'unmount.mjs')))
   assert.doesNotMatch(read(`${dir}/AGENTS.md`), /## 技能\n/, '技能已经是原生的，约定里不再列一份目录')
+  // 自动保护的钩子跟着插件走，三个都取消了就没有这个文件；Agent 自己的配置不动
+  const hooks = `${dir}/agent-panel/hooks/hooks.json`
+  assert.deepEqual(Object.keys(JSON.parse(read(hooks)).hooks), [
+    'PreToolUse',
+    'PostToolUse',
+    'PostToolUseFailure',
+    'Stop',
+  ])
+  assert.ok(existsSync(path.join(mount, 'hook.mjs')))
+  const own = read(settings)
+  await setPicks('claude', { set: GUARDS_OFF })
+  assert.deepEqual([existsSync(hooks), read(settings)], [false, own])
 
   await unmountAgent('claude')
   untouched()
@@ -286,7 +299,9 @@ test('Codex：技能目录里一个链接、MCP 写进 config.toml、全局说�
   assert.match(block, /- `\$lua-code-style`：写或改 Lua 代码时/)
   assert.match(block, /- `\$demo-img`：要出图的时候\n/, '插件没登记说明的用 SKILL.md 里写的')
   assert.doesNotMatch(block, /技能索引/)
-  assert.deepEqual(await problems('codex'), [])
+  // 自动保护的钩子写在它自己的配置里，用户点过信任才跑：算挂上了，提醒一句
+  assert.equal(toml.match(/mount\/hook\.mjs/g)?.length, 3)
+  assert.deepEqual([(await row('codex')).status, await problems('codex')], ['mounted', ['untrusted']])
 
   // 勾选变了，那一段跟着变；没勾约定时不往全局说明里写
   await setPicks('codex', { set: { 'skill:grilling': true, 'skill:lua-code-style': false } })
@@ -295,6 +310,8 @@ test('Codex：技能目录里一个链接、MCP 写进 config.toml、全局说�
   await setPicks('codex', { set: { rules: false } })
   assert.equal(read(codexMd), MINE.codexMd)
   assert.doesNotMatch(read(path.join(mount, 'codex/AGENTS.md')), /^## /m)
+  await setPicks('codex', { set: GUARDS_OFF })
+  assert.doesNotMatch(read(codexToml), /hooks/)
   assert.deepEqual(await problems('codex'), [])
 
   await unmountAgent('codex')
@@ -312,6 +329,7 @@ test('Codex：技能目录里一个链接、MCP 写进 config.toml、全局说�
 
 test('有手改过的：后台不动它，挂载和卸下先问；全部卸下留着手改的，确认后才撤', async (t) => {
   setup(t)
+  await setPicks('codex', { set: GUARDS_OFF })
   await mountAgent('codex')
   await mountAgent('claude')
   put(codexMd, read(codexMd).replace('开始任何任务之前', '有空的时候'))
@@ -411,14 +429,16 @@ test('插件还没登记上、关了又打开：已经挂着的配置不动，�
   // 写回来的那一条排到了 panel-tools 后面，内容和关之前一样
   const lines = (text: string) => text.split('\n').sort().join('\n')
   assert.equal(lines(read(codexToml)), lines(b))
-  assert.deepEqual([await problems('claude'), await problems('codex')], [[], []])
+  assert.deepEqual([await problems('claude'), await problems('codex')], [[], ['untrusted']])
 })
 
 test('经面板入口的几组合用一条 panel-tools：全取消、卸下时凭据跟着没；配置里那一条撤不掉时凭据留着', async (t) => {
   setup(t)
   const key = path.join(mount, 'keys/codex.json')
   const table = () => read(codexToml).match(/\[mcp_servers\.panel-tools\]/g)?.length ?? 0
-  const ids = ['tool:panel.knowledge', 'tool:panel.custom', 'tool:panel.p4', 'tool:demo.ed']
+  const ids = ['tool:panel.knowledge', 'tool:panel.custom', 'tool:panel.p4', 'tool:panel.build', 'tool:demo.ed']
+  // 自动保护的钩子也用这份凭据，这里只看工具
+  await setPicks('codex', { set: GUARDS_OFF })
   const all = (on: boolean) => ({ set: Object.fromEntries(ids.map((id) => [id, on])) })
   assert.equal((await checkedItems('codex')).size, 0, '没挂载')
   await mountAgent('codex')
@@ -448,11 +468,29 @@ test('用户自己有一条叫 panel-tools 的：不盖掉他的，经面板入�
   setup(t)
   const mine = `${MINE.codexToml}\n[mcp_servers.panel-tools]\ncommand = "mine"\n`
   put(codexToml, mine)
+  await setPicks('codex', { set: GUARDS_OFF })
   await mountAgent('codex')
   const r = await row('codex')
   assert.deepEqual([r.blocked['tool:panel.knowledge'], r.blocked['tool:demo.ed']], ['taken', 'taken'])
   assert.match(read(codexToml), /command = "mine"/)
   assert.ok(!existsSync(path.join(mount, 'keys/codex.json')))
+  await unmountAgent('codex')
+  assert.equal(read(codexToml), mine)
+  put(codexToml, MINE.codexToml)
+})
+
+test('用户自己的钩子写在一行里的：自动保护接不上，只标它们用不了，别的照样挂、照样还原', async (t) => {
+  setup(t)
+  const mine = `${MINE.codexToml}\n[hooks]\nStop = [{ hooks = [{ type = "command", command = "mine" }] }]\n`
+  put(codexToml, mine)
+  await mountAgent('codex')
+  const r = await row('codex')
+  assert.deepEqual(
+    [r.status, r.blocked['hook:p4-open'], r.blocked['hook:verify']],
+    ['mounted', ...Array(2).fill('inline-hooks')],
+  )
+  assert.ok(!r.checked.includes('hook:p4-open') && r.checked.includes(SKILL))
+  assert.doesNotMatch(read(codexToml), /hook\.mjs/)
   await unmountAgent('codex')
   assert.equal(read(codexToml), mine)
   put(codexToml, MINE.codexToml)

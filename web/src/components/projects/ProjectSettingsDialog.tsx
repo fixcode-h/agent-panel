@@ -300,6 +300,7 @@ function Body({
             setDraft={setDraft}
             probe={caps.probe}
             recommended={caps.recommended}
+            docs={docs}
             onSection={setSection}
           />
         ) : section === 'doc' || section.startsWith('cli:') ? (

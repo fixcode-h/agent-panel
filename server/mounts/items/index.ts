@@ -6,6 +6,7 @@ import { MOUNT_CATEGORIES, knownCategory } from '../../../shared/mounts/categori
 import type { MountItem, MountKind } from '../../../shared/mounts/items.ts'
 import { loadPicks } from '../picks.ts'
 import { bundledSkillSource } from './builtin-skills.ts'
+import { guardSource } from './guards.ts'
 import { myMcpSource } from './my-mcp.ts'
 import { mySkillSource } from './my-skills.ts'
 import { panelToolSource } from './panel-tools.ts'
@@ -26,6 +27,7 @@ const sources = (): MountSource[] => [
   panelToolSource,
   pluginToolSource,
   myMcpSource,
+  guardSource,
 ]
 
 const KIND_ORDER: MountKind[] = ['rules', 'skill', 'tool', 'mcp', 'hook']

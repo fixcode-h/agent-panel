@@ -78,7 +78,9 @@ export function outsideWrites(def: CliDefinition): OutsideWrite[] {
           ? [p.settings, ...p.known.map((k) => k.file)]
           : p.kind === 'skills-link'
             ? [`${p.dir}/${MOUNT_NAME}`]
-            : [def.mcpStore?.file],
+            : p.kind === 'hook-tables'
+              ? [p.file]
+              : [def.mcpStore?.file],
       ),
     ])
   add('global-doc', mount ? 'cleanup' : 'user', [def.globalDoc])
@@ -110,7 +112,7 @@ export function outsideLabel(w: OutsideWrite): { title: string; desc: string } {
       return w.when === 'cleanup'
         ? {
             title: t('MCP 工具库'),
-            desc: t('只在你把插件的工具一键接给它、撤销，或者挂载接手那一条时改那一条，别的条目不动'),
+            desc: t('只在你把插件的工具、一起用的工具接给它或撤掉，或者挂载接手那一条时改那一条，别的条目不动'),
           }
         : { title: t('MCP 工具库'), desc: t('你在「MCP」里把工具开给这个 Agent 时写进它的配置') }
     case 'cli-settings':

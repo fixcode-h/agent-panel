@@ -7,15 +7,18 @@ import { MOUNT_NAME } from '../../../shared/mounts/name.ts'
 import type { MountWrite } from '../../../shared/mounts/ledger.ts'
 import type { MountPointer } from '../../../shared/mounts/pointer-schema.ts'
 import { PLUGIN_ENTRY_ENV } from '../../../shared/mcp-library/plugin-entry.ts'
+import { MOUNT_FILES } from '../../../shared/external/files.ts'
 import { jsonAt } from './json.ts'
 import { MOUNT_MARK } from './mark.ts'
 import { markedTables, tablePath } from './toml.ts'
+import { tomlItemsLike, type TomlTrust } from './toml-items.ts'
 import { blockHash } from './writes.ts'
 
 type Market = Pick<
   Extract<MountPointer, { kind: 'plugin-market' }>,
   'marketsKey' | 'pluginsKey' | 'allowPath' | 'allowRule'
 >
+type HookTables = Pick<Extract<MountPointer, { kind: 'hook-tables' }>, 'table' | 'events' | 'trust'>
 export interface EntryStore {
   format: 'json' | 'toml'
   key: string
@@ -85,6 +88,42 @@ export function entryStrays(text: string, file: string, s: EntryStore): MountWri
     return Object.entries(all).flatMap(([name, value]): MountWrite[] =>
       taggedEntry(value) ? [{ kind: 'json-key', file, path: [s.key, name], value, made: [[s.key]], blank: [] }] : [],
     )
+  } catch {
+    return []
+  }
+}
+
+/** 钩子在这个 CLI 里要写的每个事件：同一件事分成几个原生事件的都算 */
+export const nativeEvents = (e: { name: string; also?: string[] }) => [e.name, ...(e.also ?? [])]
+
+/** 用户信任这个事件的钩子以后 CLI 记在哪；files 是配置文件的几种写法（./read.ts 的 namesOf）。不用信任的为空 */
+export function trustOf(p: HookTables, event: string, files: readonly string[]): { trust?: TomlTrust } {
+  if (!p.trust) return {}
+  const { table, key } = p.trust
+  const snake = event.replace(/(?<=[a-z])(?=[A-Z])/g, '_').toLowerCase()
+  const keys = files.map((f) => key.replaceAll('{file}', () => f).replaceAll('{event}', snake))
+  return { trust: { table, keys } }
+}
+
+/** 命令起的是挂载目录里的钩子程序：哪个数据目录的都认，那一段路径别处不会有 */
+const ourHook = (command: string) => command.includes(`/mount/${MOUNT_FILES.hook}" --agent `)
+
+/** TOML 里的钩子不靠说明注释认（用户可能删掉那一行），只认命令 */
+export function hookStrays(text: string, files: readonly string[], p: HookTables): MountWrite[] {
+  try {
+    return Object.values(p.events)
+      .flatMap(nativeEvents)
+      .flatMap((event) => {
+        const table = `${p.table}.${event}`
+        return tomlItemsLike(text, table, MOUNT_MARK, ourHook).map((body): MountWrite => ({
+          kind: 'toml-items',
+          file: files[0],
+          table,
+          text: body,
+          pad: 1,
+          ...trustOf(p, event, files),
+        }))
+      })
   } catch {
     return []
   }

@@ -3,6 +3,7 @@ import type { HttpBindings } from '@hono/node-server'
 import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response'
 import { Hono, type MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { GUARD_EVENTS, type HookPost } from '../../shared/external/hook.ts'
 import { EXTERNAL_PATHS, ROOT_META, type HelloReply } from '../../shared/external/protocol.ts'
 import { viaProxy } from '../auth.ts'
 import { isLocalHost } from '../hosts.ts'
@@ -17,6 +18,7 @@ import { toolsFor } from './catalog.ts'
 import { externalDeps } from './deps.ts'
 import { entryOpen } from './entry-file.ts'
 import { PANEL_TOOLS } from './entry-server.ts'
+import { answerExternalHook } from './hook/index.ts'
 import { cancelJobsOf } from './jobs.ts'
 import { helloProof, onKeyDropped, whoIs } from './keys.ts'
 import { projectAt } from './projects.ts'
@@ -66,6 +68,8 @@ const localOnly: MiddlewareHandler = async (c, next) => {
 }
 
 const HELLO_MAX = 4096
+/** 钩子的输入里有整份要写的文件、命令的输出 */
+const HOOK_MAX = 16 * 1024 * 1024
 const NONCE = /^[\w-]{16,200}$/
 
 export function externalRoutes(): Hono<{ Bindings: HttpBindings }> {
@@ -86,6 +90,13 @@ export function externalRoutes(): Hono<{ Bindings: HttpBindings }> {
   app.all(EXTERNAL_PATHS.mcp, async (c) => {
     await ep.handle(c.env.incoming, c.env.outgoing)
     return RESPONSE_ALREADY_SENT
+  })
+  app.post(EXTERNAL_PATHS.hook, bodyLimit({ maxSize: HOOK_MAX }), async (c) => {
+    const who = whoIs(c.env.incoming.headers)
+    if (!who) return c.json({ error: '接入凭据不对，或者已经卸下了' }, 401)
+    const body: HookPost | null = await c.req.json().catch(() => null)
+    if (!body || !GUARD_EVENTS.includes(body.event)) return c.json({ error: '不认识的钩子请求' }, 400)
+    return c.json(await answerExternalHook(who, { ...body, cwd: String(body.cwd ?? '') }))
   })
   app.all('/api/external/*', (c) => c.json({ error: '没有这个地址' }, 404))
   return app

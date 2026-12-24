@@ -1,9 +1,18 @@
-/** 「挂载到 Agent」的接口契约（ADR 0108、0113、0114，写法见 ./define.ts）。正式后端 server/mounts/api.ts */
+/** 「挂载到 Agent」的接口契约（ADR 0108、0113、0114、0115，写法见 ./define.ts）。正式后端 server/mounts/api.ts */
 import { z } from 'zod'
 import type { AutostartState } from '../autostart/schema.ts'
 import type { PermRow } from '../external/perms.ts'
+import type { CompanionRow } from '../mounts/companions.ts'
 import { PermLevel } from '../mounts/meta.ts'
-import { MountBody, MountCategoryBody, MountPicksBody, type MountsState } from '../mounts/schema.ts'
+import type { ProjectGuide } from '../mounts/project-guide.ts'
+import {
+  CompanionBody,
+  MountBody,
+  MountCategoryBody,
+  MountPicksBody,
+  ProjectGuideBody,
+  type MountsState,
+} from '../mounts/schema.ts'
 import { endpoint, shaped } from './define.ts'
 
 const State = shaped<MountsState>(
@@ -12,6 +21,8 @@ const State = shaped<MountsState>(
 
 const Perms = shaped<{ rows: PermRow[] }>(z.object({ rows: z.array(z.unknown()) }))
 const Autostart = shaped<AutostartState>(z.looseObject({ supported: z.boolean(), on: z.boolean() }))
+const Companions = shaped<{ list: CompanionRow[] }>(z.object({ list: z.array(z.unknown()) }))
+const Guide = shaped<ProjectGuide>(z.looseObject({ projectId: z.string(), file: z.string(), text: z.string() }))
 
 export const mountsContract = {
   state: endpoint({ method: 'GET', path: '/mounts', res: State }),
@@ -44,4 +55,11 @@ export const mountsContract = {
     body: z.object({ on: z.boolean() }),
     res: Autostart,
   }),
+  /** 和插件一起用的独立工具（UEToVS、EmmyLua……）：装没装、各 Agent 接没接 */
+  companions: endpoint({ method: 'GET', path: '/mounts/companions', res: Companions }),
+  /** 接上或取消；回整份新的 */
+  setCompanion: endpoint({ method: 'POST', path: '/mounts/companions', body: CompanionBody, res: Companions }),
+  /** 项目 AGENTS.md 里的那一段指路，查询参数 projectId */
+  projectGuide: endpoint({ method: 'GET', path: '/mounts/project-guide', res: Guide }),
+  setProjectGuide: endpoint({ method: 'POST', path: '/mounts/project-guide', body: ProjectGuideBody, res: Guide }),
 }

@@ -309,6 +309,9 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   // 「外面能做什么」和开机自动启动只读：改它们的两个接口只收面板页面发来的
   await hit(MT.perms)
   await hit(MT.autostart)
+  // 一起用的工具、项目 AGENTS.md 里的指路只读：写的那两个会改 Agent 的配置和项目里的文件
+  await hit(MT.companions)
+  if (projects[0]?.path) await hit(MT.projectGuide, { query: { projectId: projects[0].id } })
   await hit(SD.state)
   await hit(SD.save, { body: {} })
 

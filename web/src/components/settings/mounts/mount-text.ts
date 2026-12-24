@@ -30,6 +30,7 @@ const BROKEN: Record<MountProblemCode, { tone: StatusTone; label: () => string }
   missing: { tone: 'wait', label: () => t('少了一处') },
   changed: { tone: 'wait', label: () => t('被改过') },
   extra: { tone: 'wait', label: () => t('对不上账') },
+  untrusted: { tone: 'wait', label: () => t('等你信任') },
 }
 
 /** 状态胶囊：挂着但有问题时写最要紧的那个，不能还显示「已挂载」 */
@@ -63,6 +64,11 @@ export function problemText(p: MountProblem, name: string): string {
         '{file} 里有面板写过的内容，但这个面板没有记过账：可能是另一个面板写的，也可能是记录丢了。点「重新写」归到这个面板名下，或者点「卸下」清掉。',
         { file },
       )
+    case 'untrusted':
+      return t(
+        '{name} 还没信任这几个自动保护，信任之前它们不会跑：开一个 {name} 会话，弹出 Hooks need review 时选 Trust all and continue。',
+        { name },
+      )
   }
 }
 
@@ -84,6 +90,13 @@ export function blockedText(code: CellBlocked, a: { agent?: string; needs?: stri
       return t('{agent} 的技能目录里已经有一份同名的，是你自己放的或者改过，这个就不挂了；要用面板的，先把那份挪走', {
         agent,
       })
+    case 'inline-hooks':
+      return t(
+        '{agent} 的配置里，你自己的钩子写在一行里（hooks = {…}），面板的接不上去：先改成 [[hooks.事件名]] 的写法',
+        {
+          agent,
+        },
+      )
   }
 }
 
@@ -93,5 +106,6 @@ export const WRITE_KIND: Record<MountWriteView['kind'], () => string> = {
   'json-key': () => t('设置里加一项'),
   'json-item': () => t('设置的列表里加一条'),
   'toml-table': () => t('配置里加一节'),
+  'toml-items': () => t('配置里加一个钩子'),
   link: () => t('放一个链接，指到'),
 }

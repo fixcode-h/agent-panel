@@ -16,6 +16,8 @@ export interface PointInput {
   skills: string[]
   /** 带 name 的 MCP 条目；插件形式的条目在插件自己的 .mcp.json 里，这里只写放行 */
   servers: McpServer[]
+  /** 勾了自动保护（哪怕只有一个）：钩子要写。插件形式的写在插件自己的目录里，不用另外写指向 */
+  guards?: boolean
 }
 
 /** CLI 跟着面板的登记自己记下来的一处：不是面板写的，但没有面板的登记就不会有 */

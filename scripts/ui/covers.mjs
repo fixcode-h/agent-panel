@@ -314,6 +314,19 @@ export const UI_SHARD_COVERS = {
     'shared/api-contract/shared-doc.ts',
     'server/mounts/',
   ],
+  // 同一页的自动保护（信任提示）、一起用的工具，项目「能力」页的指路（ADR 0115）
+  '05h-outside-guards': [
+    'web/src/components/settings/mounts/Companions.tsx',
+    'web/src/components/settings/mounts/ProjectGuide.tsx',
+    'server/mounts/companions.ts',
+    'server/mounts/project-guide.ts',
+    'server/mounts/pointers/hook-tables.ts',
+    'server/mcp-library/exact-entry.ts',
+    'shared/mounts/companions.ts',
+    'shared/mounts/guards.ts',
+    'shared/mounts/guide-block.ts',
+    'shared/mounts/project-guide.ts',
+  ],
   // 两个标签页交叉改设置：只提交改动的字段、别处改了跟着变、正在填的不冲掉
   '05f-settings-tabs': [
     'shared/setting-fields/',

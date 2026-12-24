@@ -3,6 +3,8 @@
 export const EXTERNAL_PATHS = {
   hello: '/api/external/hello',
   mcp: '/api/external/mcp',
+  /** 自动保护的钩子，请求体见 ./hook.ts */
+  hook: '/api/external/hook',
 } as const
 
 /** 当前目录，encodeURIComponent 过：请求头里放不了中文 */

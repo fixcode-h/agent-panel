@@ -4,6 +4,7 @@ import type { MountWrite } from '../../../shared/mounts/ledger.ts'
 import type { MountPointer } from '../../../shared/mounts/pointer-schema.ts'
 import type { Want } from '../edit/writes.ts'
 import { docStraysOf, docWants } from './doc.ts'
+import { hookTables } from './hook-tables.ts'
 import { mcpEntries } from './mcp-entries.ts'
 import { pluginMarket } from './plugin-market.ts'
 import { skillsLink } from './skills-link.ts'
@@ -13,6 +14,7 @@ const POINTERS: { [K in MountPointer['kind']]: Pointer<K> } = {
   'plugin-market': pluginMarket,
   'skills-link': skillsLink,
   'mcp-entries': mcpEntries,
+  'hook-tables': hookTables,
 }
 // 注册表按 kind 取出来的那一个只认自己那种参数，这里配好对
 const of = (p: MountPointer) => POINTERS[p.kind] as unknown as Pointer<typeof p.kind>

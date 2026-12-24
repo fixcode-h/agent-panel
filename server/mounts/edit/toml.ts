@@ -11,7 +11,7 @@ import { FileError } from './errors.ts'
 
 type Table = { [k: string]: unknown }
 
-interface Statement {
+export interface Statement {
   kind: 'kv' | 'table' | 'array'
   key: string[]
   value?: unknown
@@ -40,8 +40,8 @@ class Reader {
   i: number
   readonly text: string
   readonly comments: { from: number; text: string }[] = []
-  /** 内联表写完就封口，不能再从外面往里加：接上去的话整份配置读不通，CLI 起不来 */
-  private readonly sealed = new WeakSet<Table>()
+  /** 内联表、写在等号后面的数组写完就封口，不能再从外面往里加：接上去的话整份配置读不通，CLI 起不来 */
+  readonly sealed = new WeakSet<object>()
   constructor(text: string) {
     this.text = text
     this.i = text.startsWith('\ufeff') ? 1 : 0
@@ -177,6 +177,7 @@ class Reader {
       else if (this.text[this.i] !== ']') this.fail('expected , or ] in the array')
     }
     this.i++
+    this.sealed.add(out)
     return out
   }
 
@@ -220,13 +221,14 @@ class Reader {
   }
 }
 
-interface Doc {
+export interface Doc {
   root: Table
   list: Statement[]
   comments: { from: number; text: string }[]
 }
 
-function read(text: string): Doc {
+/** 整份读成对象和一条条语句（各自在原文的哪一段） */
+export function read(text: string): Doc {
   const r = new Reader(text)
   const root: Table = {}
   const list: Statement[] = []
@@ -247,7 +249,7 @@ function read(text: string): Doc {
       if (many) {
         const up = r.down(root, key.slice(0, -1))
         const last = key.at(-1)!
-        if (Object.hasOwn(up, last) && !Array.isArray(up[last]))
+        if (Object.hasOwn(up, last) && (!Array.isArray(up[last]) || r.sealed.has(up[last])))
           r.fail(`${key.join('.')} is already defined as another value`)
         ;((up[last] ??= []) as unknown[]).push({})
         // 数组表的新一项里，子表可以再出现一遍
@@ -284,12 +286,12 @@ export function tablePath(name: string): string[] {
   return out
 }
 
-const pick = (root: unknown, path: string[]) =>
+export const pick = (root: unknown, path: string[]) =>
   path.reduce<unknown>((v, k) => (isTable(v) && Object.hasOwn(v, k) ? v[k] : undefined), root)
 /** 这个名字现在的内容（不管是写成表头、点号键还是内联表）；没有为 undefined */
 export const tomlAt = (text: string, table: string) => pick(parseTomlText(text), tablePath(table))
 
-const under = (key: string[], path: string[]) => path.every((k, i) => key[i] === k)
+export const under = (key: string[], path: string[]) => path.every((k, i) => key[i] === k)
 
 export interface TomlWrite {
   table: string
@@ -298,8 +300,13 @@ export interface TomlWrite {
   pad: number
 }
 
+export interface Span {
+  from: number
+  to: number
+}
+
 /** 表在文件里的那几段：面板写的是连着的一段，CLI 重排过时可能拆开 */
-function ranges(text: string, w: TomlWrite): { from: number; to: number }[] {
+function ranges(text: string, w: TomlWrite): Span[] {
   const path = tablePath(w.table)
   const doc = read(text)
   const ours = doc.list.filter((s) => under(s.header, path))
@@ -309,27 +316,30 @@ function ranges(text: string, w: TomlWrite): { from: number; to: number }[] {
   const end = at + body.length
   const found = at > 0 || text.startsWith(body)
   if (found && ours.length && ours.every((s) => s.from >= at && s.to <= end)) return [{ from: at, to: end }]
-  const out: { from: number; to: number }[] = []
+  const out: Span[] = []
   for (const s of ours) {
     const last = out.at(-1)
     // 中间只隔着空行、注释（没有别的表）就算同一段
     if (last && !doc.list.some((x) => x.from >= last.to && x.to <= s.from)) last.to = s.to
     else out.push({ from: s.from, to: s.to })
   }
-  // 表头上面那一行说明是面板写的（见 markOf），跟着一起删
-  const mark = markOf(w.text)
-  for (const r of out) {
+  return withMark(text, out, markOf(w.text))
+}
+
+/** 表头上面那一行说明是面板写的（见 markOf），跟着一起删 */
+export function withMark(text: string, spans: Span[], mark: string): Span[] {
+  for (const r of spans) {
     const above = lineAbove(text, r.from)
     if (mark && r.from > 0 && text.slice(above, r.from).trimEnd() === mark) r.from = above
   }
-  return out
+  return spans
 }
 
 /** 账上记的原文换成文件现在的换行：编辑器把整份换过 CRLF / LF 也算一个字没动 */
 const onFile = (block: string, text: string) => block.replace(/\r?\n/g, newlineOf(text))
 
 /** 上一行从哪开始；文件开头的 BOM 不算在那一行里 */
-const lineAbove = (text: string, from: number) => {
+export const lineAbove = (text: string, from: number) => {
   const at = text.lastIndexOf('\n', from - 2) + 1
   return at === 0 && text.startsWith('\ufeff') ? 1 : at
 }
@@ -344,7 +354,7 @@ export function markedTables(text: string, mark: string): string[] {
 }
 
 /** 面板写的那一段开头的注释行；没有为空 */
-const markOf = (block: string) => /^#[^\r\n]*/.exec(block)?.[0].trimEnd() ?? ''
+export const markOf = (block: string) => /^#[^\r\n]*/.exec(block)?.[0].trimEnd() ?? ''
 
 /** 这张表现在还是不是面板写的那份：换了排版不算，多一个键、多一行注释都算改过 */
 export function tomlTableState(text: string, w: TomlWrite): 'ok' | 'missing' | 'changed' {
@@ -354,39 +364,50 @@ export function tomlTableState(text: string, w: TomlWrite): 'ok' | 'missing' | '
   const spans = ranges(text, w)
   // 内容一样，但不是写成表头的样子（点号键、内联表）：拆不出来，当成改过
   if (!spans.length) return 'changed'
-  const own = new Set(read(w.text).comments.map((c) => c.text))
-  const extra = read(text).comments.some(
-    (c) => !own.has(c.text) && spans.some((r) => c.from >= r.from && c.from < r.to),
-  )
-  return extra ? 'changed' : 'ok'
+  return addedNotes(text, spans, w.text) ? 'changed' : 'ok'
+}
+
+/** 这几段里有没有原来没有的注释：用户加的，撤的时候会一起没掉，也算改过 */
+export function addedNotes(text: string, spans: readonly Span[], block: string): boolean {
+  const own = new Set(read(block).comments.map((c) => c.text))
+  return read(text).comments.some((c) => !own.has(c.text) && spans.some((r) => c.from >= r.from && c.from < r.to))
 }
 
 const withNewline = (block: string, nl: string) => `${block.trimEnd()}\n`.replace(/\r?\n/g, nl)
 
-/** 接在末尾；返回要记进账里的原文和补的换行数。原来已经有这个名字时抛错：写两遍整份就读不通了 */
-export function appendTomlTable(text: string, table: string, block: string): { text: string; write: TomlWrite } {
-  if (tomlAt(text, table) !== undefined) throw new FileError('shape', table)
+/** 接在末尾，中间空一行；返回要记进账里的原文和补的换行数 */
+export function stick(text: string, table: string, block: string): { text: string; write: TomlWrite } {
   const nl = newlineOf(text)
   const body = withNewline(block, nl)
   const pad = text.replace(/^\ufeff/, '') === '' ? 0 : text.endsWith('\n') ? 1 : 2
-  const out = `${text}${nl.repeat(pad)}${body}`
+  return { text: `${text}${nl.repeat(pad)}${body}`, write: { table, text: body, pad } }
+}
+
+/** 接在末尾一张表。原来已经有这个名字时抛错：写两遍整份就读不通了 */
+export function appendTomlTable(text: string, table: string, block: string): { text: string; write: TomlWrite } {
+  if (tomlAt(text, table) !== undefined) throw new FileError('shape', table)
+  const out = stick(text, table, block)
   // 上级写成了内联表（mcp_servers = { … }）这类接不上去的：写完读不通就不写
   try {
-    parseTomlText(out)
+    parseTomlText(out.text)
   } catch {
     throw new FileError('shape', table)
   }
-  return { text: out, write: { table, text: body, pad } }
+  return out
 }
 
-/**
- * 删掉这张表；只剩点号键、内联表这类写法拆不出来的返回 undefined。
- * rest 是面板写的、还留着的别的表：紧跟在后面的那张接过前面补的空行（改它的 pad），
- * 以后撤到它时照样能和最早的原文对上
- */
+/** 删掉这张表；只剩点号键、内联表这类写法拆不出来的返回 undefined。rest 见 cutSpans */
 export function removeTomlTable(text: string, w: TomlWrite, rest: readonly TomlWrite[] = []): string | undefined {
   const spans = ranges(text, w)
   if (!spans.length) return tomlAt(text, w.table) === undefined ? text : undefined
+  return cutSpans(text, spans, w, rest)
+}
+
+/**
+ * 删掉 w 占的这几段和前面补的空行。rest 是面板写的、还留着的别的几处：紧跟在后面的那处接过前面补的空行（改它的 pad），
+ * 以后撤到它时照样能和最早的原文对上
+ */
+export function cutSpans(text: string, spans: readonly Span[], w: TomlWrite, rest: readonly TomlWrite[]): string {
   const last = spans.at(-1)!
   for (const r of spans.length === 1 ? rest : []) {
     const gap = newlineOf(text).repeat(r.pad)
@@ -405,7 +426,11 @@ export function replaceTomlTable(
   block: string,
 ): { text: string; body: string } | undefined {
   const spans = ranges(text, w)
-  if (!spans.length) return undefined
+  return spans.length ? swapSpans(text, spans, block) : undefined
+}
+
+/** 第一段换成新的内容，其余几段删掉 */
+export function swapSpans(text: string, spans: readonly Span[], block: string): { text: string; body: string } {
   const body = withNewline(block, newlineOf(text))
   let out = text
   for (const r of spans.slice(1).reverse()) out = cutRange(out, r.from, r.to, 0)

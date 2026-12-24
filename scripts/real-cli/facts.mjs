@@ -13,6 +13,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { guardFacts } from './guard-facts.mjs'
 import { innerKind as kind, realPanel, runClean, toolsOf, versionOf } from './harness.mjs'
 import { mountFacts, OUTSIDE } from './mount-facts.mjs'
 
@@ -239,6 +240,7 @@ const KINDS = {
       ),
       modelsFact,
       ...mountFacts('claude', 'claude-opus-5-6'),
+      ...guardFacts('claude', 'claude-opus-5-6'),
     ],
   },
   codex: {
@@ -328,6 +330,8 @@ const KINDS = {
       ),
       modelsFact,
       ...mountFacts('codex', 'gpt-5.5'),
+      // 新模型走「代码模式」，工具套在 exec 里面：钩子照样要逐个触发
+      ...guardFacts('codex', 'gpt-5.6-sol'),
     ],
   },
 }
@@ -354,7 +358,9 @@ await runShard(
       reply: (body) => {
         // 只给对话自己的请求（带着角色设定）：起标题这类辅助请求在别的目录里跑，被它拿走就没人做了
         const text = JSON.stringify(body)
-        const tool = (text.includes('ROLE_V') ? script.tools : text.includes(OUTSIDE) ? script.outside : []).shift()
+        // 开着界面时它另发一次请求起标题，也带着这句话：Codex 的只带一个工具，Claude Code 的不带
+        const outside = text.includes(OUTSIDE) && toolsOf(body).length > 1
+        const tool = (text.includes('ROLE_V') ? script.tools : outside ? script.outside : []).shift()
         if (tool) return { tool }
         return usage.times-- > 0 ? { input: usage.input } : {}
       },

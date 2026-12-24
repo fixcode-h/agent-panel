@@ -81,10 +81,16 @@ async function mountAll() {
     mkdirSync(`${dir}/skills/a`, { recursive: true })
     writeFileSync(`${dir}/skills/a/SKILL.md`, 'x')
     const block = mountBlock({ docPath: `${dir}/AGENTS.md`, importSyntax: def.globalDocImport })
-    const res = await applyWrites({ def, dir, block, skills: ['a'], servers: def.mount ? [GPT] : [] }, undefined, false)
+    const servers = def.mount ? [GPT] : []
+    const res = await applyWrites({ def, dir, block, skills: ['a'], servers, guards: true }, undefined, false)
     agents[cli] = { via: def.mount ? 'native' : 'doc', at: '', clients: {}, ...res }
   }
   await writeLedger({ version: 2, agents })
+  // 用户在 Codex 里点过信任：它把记录写在配置最后
+  const conf = '.codex/config.toml'
+  const keys = ['pre_tool_use', 'post_tool_use', 'stop'].map((k) => `${at(conf).replaceAll('\\', '\\\\')}:${k}:0:0`)
+  const state = keys.map((k) => `\n[hooks.state."${k}"]\ntrusted_hash = "sha256:x"\n`).join('')
+  writeFileSync(at(conf), `${get(conf)}\n[hooks.state]\n${state}`)
   for (const f of ACCESS) {
     mkdirSync(path.dirname(path.join(data, 'mount', f)), { recursive: true })
     writeFileSync(path.join(data, 'mount', f), '{}')
@@ -105,11 +111,11 @@ test('照账本全部撤掉，逐字还原；放在挂载目录里直接跑也�
   copyFileSync(SCRIPT, script)
   const dry = run(['--dry-run'], script)
   assert.equal(dry.code, 0, dry.out)
-  assert.match(dry.out, /会撤掉 8 处/)
+  assert.match(dry.out, /会撤掉 11 处/)
   assert.deepEqual([snap(), access()], [mounted, ACCESS])
   const r = run([], script)
   assert.equal(r.code, 0, r.out)
-  assert.match(r.out, /撤掉了 8 处/)
+  assert.match(r.out, /撤掉了 11 处/)
   assert.deepEqual([snap(), access()], [FILES, []], '凭据跟着作废')
   assert.ok(!existsSync(at('.pi')) && !existsSync(at('.agents')), '面板新建的目录也不留')
   assert.deepEqual(JSON.parse(readFileSync(path.join(data, 'config/agent-mounts.json'), 'utf8')).agents, {})
@@ -134,8 +140,7 @@ test('面板的数据目录整个没了：按标记和固定名字找出来撤�
 test('用户改过的、读不通的不动，退出码说明还有剩的；--force 一起撤；--agent 只撤一个', async () => {
   await mountAll()
   writeFileSync(at('.codex/AGENTS.md'), get('.codex/AGENTS.md').replace('开始任何任务', '我改过：开始任何任务'))
-  const toml = get('.codex/config.toml')
-  writeFileSync(at('.codex/config.toml'), toml.replace('"x.mjs"', '"y.mjs"'))
+  writeFileSync(at('.codex/config.toml'), get('.codex/config.toml').replace('"x.mjs"', '"y.mjs"'))
   const one = run(['--data', data, '--agent', 'claude'])
   assert.equal(one.code, 0, one.out)
   assert.ok(!existsSync(at('.claude/CLAUDE.md')) && get('.codex/config.toml').includes('gptimage'))
@@ -144,7 +149,8 @@ test('用户改过的、读不通的不动，退出码说明还有剩的；--for
   assert.match(r.out, /还有 2 处没动/)
   assert.match(get('.codex/AGENTS.md'), /我改过/)
   assert.deepEqual(access(), ['keys/codex.json', 'tools/codex/base.json', 'entry.json'], '配置里还留着的要用')
-  writeFileSync(at('.codex/config.toml'), toml)
+  assert.doesNotMatch(get('.codex/config.toml'), /hooks/, '没改过的钩子照撤，信任一起')
+  writeFileSync(at('.codex/config.toml'), get('.codex/config.toml').replace('"y.mjs"', '"x.mjs"'))
   const f = run(['--data', data, '--force'])
   assert.equal(f.code, 0, f.out)
   assert.deepEqual(snap(), FILES)

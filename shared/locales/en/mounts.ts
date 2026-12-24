@@ -15,6 +15,7 @@ export const EN_MOUNTS: Record<string, string> = {
   少了一处: 'Entry missing',
   被改过: 'Edited',
   对不上账: 'Not on record',
+  等你信任: 'Needs your trust',
   挂载: 'Mount',
   换成新的: 'Switch to new',
   重新写: 'Rewrite',
@@ -57,6 +58,7 @@ export const EN_MOUNTS: Record<string, string> = {
   设置里加一项: 'A setting',
   设置的列表里加一条: 'An entry in a settings list',
   配置里加一节: 'A section in the config',
+  配置里加一个钩子: 'A hook in the config',
   '放一个链接，指到': 'A link pointing to',
 
   // 哪里有问题
@@ -64,6 +66,8 @@ export const EN_MOUNTS: Record<string, string> = {
     "{name} currently reads only {file}, so it never sees the panel's rules. Move that file's content into its usual global instructions and delete the file; new sessions will then read them.",
   '{file} 里由面板写的那一处被改过。点「重新写」换成面板的，或者点「卸下」；动它之前会先问你。':
     'The panel\'s entry in {file} was edited. Click "Rewrite" to replace it or "Unmount" to remove it; you will be asked first.',
+  '{name} 还没信任这几个自动保护，信任之前它们不会跑：开一个 {name} 会话，弹出 Hooks need review 时选 Trust all and continue。':
+    '{name} has not trusted these automatic guards, so they do not run yet. Open a {name} session and choose "Trust all and continue" when "Hooks need review" appears.',
   '{file} 里由面板写的那一处不见了，多半是被删掉或者被别的程序覆盖了。点「重新写」补上。':
     'The panel\'s entry in {file} is gone, probably deleted or overwritten by another program. Click "Rewrite" to put it back.',
   '{file} 指过去的目录或文件不在了。点「重新写」会重新生成一份。':
@@ -121,6 +125,8 @@ export const EN_MOUNTS: Record<string, string> = {
   离不开的那组工具现在用不了: "The tool group it needs can't be used right now",
   '{agent} 自己的配置里已经有同名的，不重复挂；想换成面板带的，先把它自己那份删掉':
     "{agent} already has one with the same name in its own config, so it isn't mounted twice. To use the panel's, delete that one first",
+  '{agent} 的配置里，你自己的钩子写在一行里（hooks = {…}），面板的接不上去：先改成 [[hooks.事件名]] 的写法':
+    "Your own hooks in {agent}'s config are written inline (hooks = {…}), so the panel's can't be added. Rewrite them as [[hooks.EventName]] first",
   '{agent} 的技能目录里已经有一份同名的，是你自己放的或者改过，这个就不挂了；要用面板的，先把那份挪走':
     "{agent}'s skill folder already has a skill with this name that you added or edited, so this one is not mounted. To use the panel's, move that copy away first",
 

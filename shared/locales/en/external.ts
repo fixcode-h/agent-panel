@@ -12,7 +12,10 @@ export const EN_EXTERNAL: Record<string, string> = {
   'P4 改动归类': 'Sort P4 changes',
   '把这次改的文件按类型分进几个 changelist': 'Split the files changed this time into changelists by type',
   '查教训和经验、看自建工具': 'Look up lessons and experience, view custom tools',
-  '记教训、归类 P4 改动': 'Record lessons, sort P4 changes',
+  编译项目: 'Build the project',
+  '不开 VS，按项目设置里的编译步骤编译；和面板对话的编译排同一个队':
+    'Build with the steps in project settings, without opening VS. Shares one queue with builds from panel conversations',
+  '记教训、归类 P4 改动、编译项目': 'Record lessons, sort P4 changes, build the project',
   '教训先进待确认，你点了才生效': 'Lessons wait for your confirmation before they take effect',
   运行自建工具: 'Run custom tools',
   '工具自己设了运行前要确认的，照样先问': 'Tools set to confirm before running still ask first',

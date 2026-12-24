@@ -107,7 +107,7 @@ const dropAgentKey = (cli: string) =>
 
 /** 生成它在挂载目录里的那一份；keepMcp：条目这一刻取不到，插件带的 .mcp.json 照旧 */
 async function writeAgentDir(plan: AgentPlan, servers: McpServer[], keepMcp = false) {
-  const want = layoutFiles({ def: plan.def, skills: plan.skills, servers })
+  const want = layoutFiles({ def: plan.def, skills: plan.skills, servers, guards: plan.guards.length > 0 })
   want.set(DOC, Buffer.from(plan.doc, 'utf8'))
   if (keepMcp) {
     const old = await readFile(`${plan.dir}/${MCP_FILE}`).catch(() => undefined)
@@ -149,6 +149,7 @@ const pointInput = (plan: AgentPlan, servers: McpServer[]) => ({
   ...(plan.block !== undefined && { block: plan.block }),
   skills: [...plan.skills.keys()],
   servers,
+  guards: plan.guards.length > 0,
 })
 
 export interface MountInput {

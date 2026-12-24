@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { t } from '@shared/i18n'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { PickMatrix, type PickCell } from '@/components/ui/pick-matrix'
 
 /** 样例：两个 Agent 两组能力，能真的勾；第二组有一项勾不了，写明原因 */
@@ -35,6 +36,14 @@ export function PickMatrixSpecimen() {
     const n = can.filter((r) => on.has(`${col}:${r.id}`)).length
     return { state: !n ? 'none' : n === can.length ? 'all' : 'some', disabled: !can.length }
   }
+  const slots = {
+    a: <span className="text-footnote text-success">{t('已接上')}</span>,
+    b: (
+      <Button size="sm" variant="secondary" className="text-footnote">
+        {t('接上')}
+      </Button>
+    ),
+  }
   return (
     <div className="w-full max-w-xl">
       <PickMatrix
@@ -44,6 +53,14 @@ export function PickMatrixSpecimen() {
         columns={columns}
         groups={groups.map((g) => ({
           ...g,
+          // 组的末尾可以再接一段不是勾选的行，每列放自己的东西
+          more:
+            g.id === 'common'
+              ? {
+                  title: t('一起用的工具'),
+                  rows: [{ id: 'more', name: 'EmmyLua', cells: {}, slots }],
+                }
+              : undefined,
           count: t('{n} 项', { n: g.rows.length }),
           cells: Object.fromEntries(columns.map((c) => [c.id, whole(c.id, g.rows)])),
           rows: g.rows.map((r) => ({

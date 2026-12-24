@@ -15,12 +15,13 @@ import { applyPicks, checkedIds, resetPicks, type AgentPicks } from '../../share
 import type { MountsState } from '../../shared/mounts/schema.ts'
 import { bridgeScript } from '../external/bridge/source.ts'
 import { externalChanged } from '../external/entry-file.ts'
+import { hookScript } from '../external/hook/source.ts'
 import { log } from '../log.ts'
 import { resourceChanged } from '../page-events.ts'
 import { hasSharedDoc, writeSharedDoc } from '../shared-doc/index.ts'
 import { onReset } from '../store.ts'
 import { CHANGED, mountNow, refreshNow, unmountNow } from './apply.ts'
-import { mountRoot, unmountScriptPath } from './dir/paths.ts'
+import { hookScriptPath, mountRoot, unmountScriptPath } from './dir/paths.ts'
 import { unmountScript } from './dir/unmount-script.ts'
 import { putFile } from './dir/write-tree.ts'
 import { mountEntries, type MountEntry } from './items/index.ts'
@@ -68,6 +69,8 @@ const scripts = (): [string, () => Promise<string>][] => [
   [unmountScriptPath(), unmountScript],
   // 转接程序：两家配置里的 panel-tools 那一条启动的就是它
   [`${mountRoot()}/${MOUNT_FILES.bridge}`, bridgeScript],
+  // 钩子程序：两家配置里的自动保护启动的就是它
+  [hookScriptPath(), hookScript],
 ]
 
 /** 内容一样就不动：转接程序可能正被开着的会话跑着。要在写指向之前放好 */

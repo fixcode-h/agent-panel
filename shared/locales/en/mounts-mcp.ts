@@ -10,6 +10,6 @@ export const EN_MOUNTS_MCP: Record<string, string> = {
     '"{name}" is in the agent\'s own config and the panel does not change it. Use "Copy into panel" first',
   '{cli} 已经挂载了「{name}」，不用再装：要改去「挂载到 Agent」':
     '"{name}" is already mounted to {cli}, so there is no need to install it. Change it in "Mount to agents"',
-  '只在你把插件的工具一键接给它、撤销，或者挂载接手那一条时改那一条，别的条目不动':
-    "Only the one entry for a plugin's tools is changed: when you connect it, revoke it, or a mount takes it over. Other entries stay as they are",
+  '只在你把插件的工具、一起用的工具接给它或撤掉，或者挂载接手那一条时改那一条，别的条目不动':
+    "Only the one entry for a plugin's tools or a companion tool is changed: when you add it, remove it, or a mount takes it over. Other entries stay as they are",
 }

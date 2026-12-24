@@ -6,13 +6,14 @@ import type { PermRow } from '@shared/external/perms'
 import { MOUNT_CATEGORIES, knownCategory, type MountCategory } from '@shared/mounts/categories'
 import { skillItemId, type ItemBlocked, type MountItem } from '@shared/mounts/items'
 import { EMPTY_PICKS, applyPicks, checkedIds, type AgentFacts, type AgentPicks } from '@shared/mounts/picks'
-import type {
-  AgentBlocked,
-  MountAgentRow,
-  MountProblem,
-  MountProblemCode,
-  MountWriteView,
-  MountsState,
+import {
+  brokenProblems,
+  type AgentBlocked,
+  type MountAgentRow,
+  type MountProblem,
+  type MountProblemCode,
+  type MountWriteView,
+  type MountsState,
 } from '@shared/mounts/schema'
 
 export type CellBlocked = ItemBlocked | AgentBlocked
@@ -112,7 +113,7 @@ export function writesByFile(writes: readonly MountWriteView[]): { file: string;
 }
 
 /** 好几个问题时胶囊上只写最要紧的一个：读不到的在前，还能用、只是和账上对不上的在后 */
-const URGENT: MountProblemCode[] = ['unreadable', 'overridden', 'target', 'missing', 'changed', 'extra']
+const URGENT: MountProblemCode[] = ['unreadable', 'overridden', 'target', 'missing', 'changed', 'extra', 'untrusted']
 export const worstProblem = (problems: readonly MountProblem[]): MountProblemCode | undefined =>
   URGENT.find((c) => problems.some((p) => p.code === c))
 
@@ -122,7 +123,7 @@ export const touchedProblems = (row: Pick<MountAgentRow, 'problems'>) =>
 
 /** 重写一遍有没有用：只有「约定被别的文件顶替」一种问题时，再写一遍还是读不到 */
 export const canRewrite = (row: Pick<MountAgentRow, 'status' | 'problems'>) =>
-  row.status === 'broken' && row.problems.some((p) => p.code !== 'overridden')
+  row.status === 'broken' && brokenProblems(row.problems).some((p) => p.code !== 'overridden')
 
 /**
  * 「外面能做什么」只列用得上的：至少有一个挂着的 Agent 勾了用得到它的工具组。按属于谁分段，顺序照服务端给的。

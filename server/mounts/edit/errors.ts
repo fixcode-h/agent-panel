@@ -7,6 +7,8 @@ export type FileErrorCode =
   | 'unreadable'
   /** 要往里写的那一层不是对象 / 数组 / 表；detail 是键路径 */
   | 'shape'
+  /** 要接一组的 TOML 数组写成了行内的（a = [ … ]、上级是 { … }），接不上去；detail 是数组的名字 */
+  | 'inline'
 
 export class FileError extends Error {
   readonly code: FileErrorCode

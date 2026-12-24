@@ -13,6 +13,7 @@ const WHY: Record<MountProblemCode, () => string> = {
   target: () => t('指过去的文件不在了'),
   unreadable: () => t('配置文件读不通'),
   extra: () => t('有面板没记过的内容'),
+  untrusted: () => t('自动保护还没点信任'),
 }
 
 /** 启动检查发现挂着的 Agent 有问题时弹一条（server/mounts/check.ts，同一个问题只来一次） */

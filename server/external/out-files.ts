@@ -3,9 +3,11 @@ import { mkdirSync } from 'node:fs'
 import { readdir, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { MOUNT_FILES } from '../../shared/external/files.ts'
+import { isExternalId } from '../../shared/external/ids.ts'
 import { saveHandoffFile } from '../exec/handoff-file.ts'
 import { log } from '../log.ts'
 import { mountRoot } from '../mounts/dir/paths.ts'
+import { BG_LOG_DIR } from '../store.ts'
 
 const KEEP_MS = 7 * 24 * 3600_000
 
@@ -36,12 +38,19 @@ async function lastTouched(dir: string): Promise<number> {
   return Math.max(...times)
 }
 
-export async function sweepOutFiles(now = Date.now()): Promise<void> {
-  for (const name of await readdir(filesRoot()).catch(() => [] as string[])) {
-    const dir = path.join(filesRoot(), name)
+async function sweep(root: string, names: string[], now: number) {
+  for (const name of names) {
+    const dir = path.join(root, name)
     if (now - (await lastTouched(dir)) < KEEP_MS) continue
     await rm(dir, { recursive: true, force: true }).catch((e) =>
       log.warn('external', '旧的产出目录没能删掉', { dir, error: (e as Error).message }),
     )
   }
+}
+
+export async function sweepOutFiles(now = Date.now()): Promise<void> {
+  const names = (root: string) => readdir(root).catch(() => [] as string[])
+  await sweep(filesRoot(), await names(filesRoot()), now)
+  // 外面起的编译，完整日志和对话的后台命令放在一起（server/bg/log.ts），也是一个会话一个目录
+  await sweep(BG_LOG_DIR, (await names(BG_LOG_DIR)).filter(isExternalId), now)
 }

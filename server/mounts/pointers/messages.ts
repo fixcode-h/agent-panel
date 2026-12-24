@@ -4,6 +4,8 @@ import { FileError } from '../edit/errors.ts'
 /** 改不了一个配置文件时给用户看的整句：说清是哪个文件、先做什么 */
 export function fileError(file: string, e: unknown): Error {
   if (!(e instanceof FileError)) return new Error(t('写不进 {file}：{error}', { file, error: (e as Error).message }))
+  if (e.code === 'inline')
+    return new Error(t('{file} 里的「{key}」是行内写法，面板接不上去：先改成 [[{key}]] 再来', { file, key: e.detail }))
   return e.code === 'unreadable'
     ? new Error(t('{file} 读不通（{detail}），面板不敢往里写：先把它修好再来', { file, detail: e.detail }))
     : new Error(t('{file} 里的「{key}」不是平常的写法，面板插不进去：先改成平常的写法再来', { file, key: e.detail }))

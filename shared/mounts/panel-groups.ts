@@ -51,6 +51,20 @@ export const PANEL_GROUPS: readonly MountToolGroup[] = [
     via: 'entry',
     tools: ['p4_split_changelists'],
   },
+  {
+    id: 'build',
+    get label() {
+      return t('编译项目')
+    },
+    category: 'ue-code',
+    recommend: true,
+    requires: [],
+    get desc() {
+      return t('不开 VS，按项目设置里的编译步骤编译；和面板对话的编译排同一个队')
+    },
+    via: 'entry',
+    tools: ['project_build'],
+  },
 ]
 
 export const PANEL_PERMS: readonly MountPerm[] = [
@@ -66,13 +80,13 @@ export const PANEL_PERMS: readonly MountPerm[] = [
   {
     id: 'write',
     get label() {
-      return t('记教训、归类 P4 改动')
+      return t('记教训、归类 P4 改动、编译项目')
     },
     get desc() {
       return t('教训先进待确认，你点了才生效')
     },
     default: 'allow',
-    groups: ['knowledge', 'p4'],
+    groups: ['knowledge', 'p4', 'build'],
   },
   {
     id: 'tools',

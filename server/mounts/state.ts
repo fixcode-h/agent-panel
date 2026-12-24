@@ -6,7 +6,13 @@ import type { McpServer } from '../../shared/library.ts'
 import { skillOfItem } from '../../shared/mounts/items.ts'
 import type { AgentMount, MountLedger } from '../../shared/mounts/ledger.ts'
 import { checkedIds, type MountPicks } from '../../shared/mounts/picks.ts'
-import type { MountAgentRow, MountProblem, MountsState, MountStatus } from '../../shared/mounts/schema.ts'
+import {
+  brokenProblems,
+  type MountAgentRow,
+  type MountProblem,
+  type MountsState,
+  type MountStatus,
+} from '../../shared/mounts/schema.ts'
 import { expandHome } from '../cli/extras.ts'
 import { panelToolsServer } from '../external/entry-server.ts'
 import { pageMcp } from '../secrets/mcp.ts'
@@ -54,9 +60,10 @@ async function previewServers(plan: AgentPlan, m: AgentMount | undefined): Promi
 }
 
 function statusOf(def: CliDefinition, m: AgentMount | undefined, problems: MountProblem[]): MountStatus {
-  if (!m) return problems.length ? 'broken' : 'unmounted'
+  const bad = brokenProblems(problems).length > 0
+  if (!m) return bad ? 'broken' : 'unmounted'
   if (m.via === 'doc' && def.mount) return 'legacy'
-  return problems.length ? 'broken' : 'mounted'
+  return bad ? 'broken' : 'mounted'
 }
 
 /** 旧挂法的技能目录里有、按现在的勾选换成新挂法会少掉的 */
@@ -99,6 +106,7 @@ async function rowOf(def: CliDefinition, a: { all: MountEntry[]; picks: MountPic
       ...(plan.block !== undefined && { block: plan.block }),
       skills: [...plan.skills.keys()],
       servers: await previewServers(plan, m),
+      guards: plan.guards.length > 0,
     }),
     conflicts: plan.facts.conflicts.filter((c) => wantedSkills.has(c.skill)),
     copies: plan.facts.conflicts.filter((c) => c.state === 'same' && !wantedSkills.has(c.skill)).map((c) => c.skill),

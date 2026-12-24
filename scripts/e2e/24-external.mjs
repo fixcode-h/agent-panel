@@ -176,7 +176,7 @@ const claude = await open('claude')
 let codex = await open('codex')
 for (const c of [claude, codex]) {
   const names = await c.names()
-  for (const n of ['knowledge_lookup', 'knowledge_record', 'custom_tool', 'demo_echo', 'demo_run', 'panel_job'])
+  for (const n of ['knowledge_lookup', 'custom_tool', 'project_build', 'demo_echo', 'demo_run', 'panel_job'])
     assert.ok(names.includes(n), `应该列出 ${n}：${names}`)
   // 没写 external 的、没勾的、这个项目用不上的（不是 P4 工作区）
   for (const n of ['demo_push', 'demo_other', 'p4_split_changelists'])

@@ -6,12 +6,16 @@
  * 非改不可时把 FILE_VERSION 加一，旧程序读到会请用户开新会话，不去猜字段。
  * 这里不引 zod：转接程序打成单文件，字段手工判断，坏了当没有
  */
+import type { HooksSpec } from '../hooks/index.ts'
 
 export const FILE_VERSION = 1
 
 /** 文件名，都在挂载目录下 */
 export const MOUNT_FILES = {
   bridge: 'bridge.mjs',
+  hook: 'hook.mjs',
+  /** 钩子程序出错时自己写的几行，只留最近的 */
+  hookLog: 'hook.log',
   entry: 'entry.json',
   projects: 'projects.json',
   keys: 'keys',
@@ -44,6 +48,15 @@ export interface OutsideFacts {
   cwdEnv?: string
 }
 
+/**
+ * 钩子程序要的那几项，来自 CLI 定义的 hooks（shared/hooks/index.ts）：丢掉哪些字段、怎么认工具、
+ * 工具前拒绝和补说明写成什么样（面板没开时它自己回答）
+ */
+export type HookFormat = Pick<HooksSpec, 'dropInput' | 'skipWhen' | 'toolNames' | 'toolFields' | 'editCommands'> & {
+  deny?: unknown
+  context?: unknown
+}
+
 /** keys/<cli>.json，权限 0600：一个 Agent 一份，挂载时生成，卸下就删 */
 export interface KeyFile {
   v: number
@@ -55,6 +68,7 @@ export interface KeyFile {
   outside: OutsideFacts
   /** 勾着的自动保护：面板没开时钩子程序看它决定做不做 P4 签出 */
   guards: string[]
+  hooks?: HookFormat
   createdAt: string
 }
 
@@ -129,6 +143,7 @@ export const parseKey = (text: string | undefined): FileRead<KeyFile> =>
         ...(str(o.cwdEnv) && { cwdEnv: str(o.cwdEnv) }),
       },
       guards: strings(x.guards),
+      ...(x.hooks && typeof x.hooks === 'object' ? { hooks: x.hooks as HookFormat } : {}),
       createdAt: str(x.createdAt),
     }
   })

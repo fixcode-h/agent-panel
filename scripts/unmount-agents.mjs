@@ -22,6 +22,11 @@ var define_TARGETS_default = [
             path: ['plugins', '{plugin}@{market}'],
           },
         ],
+        hooks: {
+          'tool.before': { name: 'PreToolUse', matcher: true },
+          'tool.after': { name: 'PostToolUse', also: ['PostToolUseFailure'], matcher: true },
+          'turn.beforeEnd': { name: 'Stop', matcher: false },
+        },
       },
     ],
     store: { file: '${CLAUDE_CONFIG_DIR:-~}/.claude.json', key: 'mcpServers', format: 'json' },
@@ -36,6 +41,17 @@ var define_TARGETS_default = [
         kind: 'mcp-entries',
         fields: { default_tools_approval_mode: 'approve', tool_timeout_sec: 120 },
         stdioFields: { env_vars: ['AGENT_PANEL_RUN'] },
+      },
+      {
+        kind: 'hook-tables',
+        file: '${CODEX_HOME:-~/.codex}/config.toml',
+        table: 'hooks',
+        events: {
+          'tool.before': { name: 'PreToolUse', matcher: true },
+          'tool.after': { name: 'PostToolUse', matcher: true },
+          'turn.beforeEnd': { name: 'Stop', matcher: false },
+        },
+        trust: { table: 'hooks.state', key: '{file}:{event}:{group}:{hook}' },
       },
     ],
     store: { file: '${CODEX_HOME:-~/.codex}/config.toml', key: 'mcp_servers', format: 'toml' },
@@ -65,6 +81,9 @@ import path4 from 'node:path'
 // shared/external/files.ts
 var MOUNT_FILES = {
   bridge: 'bridge.mjs',
+  hook: 'hook.mjs',
+  /** 钩子程序出错时自己写的几行，只留最近的 */
+  hookLog: 'hook.log',
   entry: 'entry.json',
   projects: 'projects.json',
   keys: 'keys',
@@ -270,6 +289,7 @@ async function removeLink(file) {
 }
 
 // server/mounts/edit/read.ts
+import { realpathSync } from 'node:fs'
 import { lstat as lstat2, readFile as readFile2, readlink as readlink2, realpath } from 'node:fs/promises'
 import path3 from 'node:path'
 var isMissing = (e) => ['ENOENT', 'ENOTDIR'].includes(e.code ?? '')
@@ -285,6 +305,14 @@ async function readRaw(file) {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buf)
   } catch {
     throw new FileError('unreadable', 'not UTF-8')
+  }
+}
+function namesOf(file) {
+  try {
+    const real = `${realpathSync.native(path3.dirname(file))}/${path3.basename(file)}`.replaceAll('\\', '/')
+    return real === file ? [file] : [file, real]
+  } catch {
+    return [file]
   }
 }
 async function realPlace(file) {
@@ -329,7 +357,7 @@ var Reader = class {
   i
   text
   comments = []
-  /** 内联表写完就封口，不能再从外面往里加：接上去的话整份配置读不通，CLI 起不来 */
+  /** 内联表、写在等号后面的数组写完就封口，不能再从外面往里加：接上去的话整份配置读不通，CLI 起不来 */
   sealed = /* @__PURE__ */ new WeakSet()
   constructor(text) {
     this.text = text
@@ -454,6 +482,7 @@ var Reader = class {
       else if (this.text[this.i] !== ']') this.fail('expected , or ] in the array')
     }
     this.i++
+    this.sealed.add(out)
     return out
   }
   inline() {
@@ -514,7 +543,7 @@ function read(text) {
       if (many) {
         const up = r.down(root, key2.slice(0, -1))
         const last = key2.at(-1)
-        if (Object.hasOwn(up, last) && !Array.isArray(up[last]))
+        if (Object.hasOwn(up, last) && (!Array.isArray(up[last]) || r.sealed.has(up[last])))
           r.fail(`${key2.join('.')} is already defined as another value`)
         ;(up[last] ??= []).push({})
         for (const s of seen) if (s.startsWith(`${JSON.stringify(key2).slice(0, -1)},`)) seen.delete(s)
@@ -566,12 +595,14 @@ ${body}`) + 1
     if (last && !doc.list.some((x) => x.from >= last.to && x.to <= s.from)) last.to = s.to
     else out.push({ from: s.from, to: s.to })
   }
-  const mark = markOf(w.text)
-  for (const r of out) {
+  return withMark(text, out, markOf(w.text))
+}
+function withMark(text, spans, mark) {
+  for (const r of spans) {
     const above = lineAbove(text, r.from)
     if (mark && r.from > 0 && text.slice(above, r.from).trimEnd() === mark) r.from = above
   }
-  return out
+  return spans
 }
 var onFile = (block, text) => block.replace(/\r?\n/g, newlineOf(text))
 var lineAbove = (text, from) => {
@@ -592,15 +623,18 @@ function tomlTableState(text, w) {
   if (!isDeepStrictEqual2(now, tomlAt(w.text, w.table))) return 'changed'
   const spans = ranges(text, w)
   if (!spans.length) return 'changed'
-  const own = new Set(read(w.text).comments.map((c) => c.text))
-  const extra = read(text).comments.some(
-    (c) => !own.has(c.text) && spans.some((r) => c.from >= r.from && c.from < r.to),
-  )
-  return extra ? 'changed' : 'ok'
+  return addedNotes(text, spans, w.text) ? 'changed' : 'ok'
+}
+function addedNotes(text, spans, block) {
+  const own = new Set(read(block).comments.map((c) => c.text))
+  return read(text).comments.some((c) => !own.has(c.text) && spans.some((r) => c.from >= r.from && c.from < r.to))
 }
 function removeTomlTable(text, w, rest = []) {
   const spans = ranges(text, w)
   if (!spans.length) return tomlAt(text, w.table) === void 0 ? text : void 0
+  return cutSpans(text, spans, w, rest)
+}
+function cutSpans(text, spans, w, rest) {
   const last = spans.at(-1)
   for (const r of spans.length === 1 ? rest : []) {
     const gap = newlineOf(text).repeat(r.pad)
@@ -611,23 +645,121 @@ function removeTomlTable(text, w, rest = []) {
   return spans.reduceRight((t, r, i) => cutRange(t, r.from, r.to, i ? 0 : w.pad), text)
 }
 
+// server/mounts/edit/toml-items.ts
+import { isDeepStrictEqual as isDeepStrictEqual3 } from 'node:util'
+function itemsOf(text, table) {
+  const path5 = tablePath(table)
+  const { root, list } = read(text)
+  const values = pick(root, path5)
+  const out = []
+  list.forEach((s, i) => {
+    if (s.kind === 'array' && isDeepStrictEqual3(s.key, path5)) {
+      out.push({ at: out.length, value: values[out.length], spans: [{ from: s.from, to: s.to }] })
+      return
+    }
+    const last = out.at(-1)?.spans
+    if (!last || !under(s.header, path5)) return
+    if (last.at(-1).to >= list[i - 1].to) last.at(-1).to = s.to
+    else last.push({ from: s.from, to: s.to })
+  })
+  return out
+}
+function commandsOf(value) {
+  const hooks = value?.hooks
+  return (Array.isArray(hooks) ? hooks : []).flatMap((h) => (typeof h?.command === 'string' ? [h.command] : []))
+}
+var mine = (w) => tomlAt(w.text, w.table)[0]
+function find2(text, w) {
+  const items = itemsOf(text, w.table)
+  const want = mine(w)
+  const same = items.find((x) => isDeepStrictEqual3(x.value, want))
+  if (same) return { ...same, same: true }
+  const mark = markOf(w.text)
+  const commands = commandsOf(want)
+  const near =
+    items.find((x) => commandsOf(x.value).some((c) => commands.includes(c))) ??
+    items.find((x) => mark && text.slice(lineAbove(text, x.spans[0].from), x.spans[0].from).trimEnd() === mark)
+  return near && { ...near, same: false }
+}
+var spansOf = (text, w, x) =>
+  withMark(
+    text,
+    x.spans.map((s) => ({ ...s })),
+    markOf(w.text),
+  )
+function tomlItemState(text, w) {
+  const own = find2(text, w)
+  if (own) return own.same && !addedNotes(text, spansOf(text, w, own), w.text) ? 'ok' : 'changed'
+  const now = tomlAt(text, w.table)
+  return Array.isArray(now) && now.some((v) => isDeepStrictEqual3(v, mine(w))) ? 'changed' : 'missing'
+}
+function removeTomlItem(text, w, rest = []) {
+  const own = find2(text, w)
+  if (!own) return tomlItemState(text, w) === 'missing' ? text : void 0
+  const spans = spansOf(text, w, own)
+  const next = read(text).list.find((s) => s.from >= spans.at(-1).to)
+  const state = w.trust && tablePath(w.trust.table)
+  const pad = next && state && under(next.key, state) ? Math.min(w.pad, 1) : w.pad
+  return cutSpans(text, spans, { ...w, pad }, rest)
+}
+function tomlItemsLike(text, table, mark, match) {
+  return itemsOf(text, table)
+    .filter((x) => commandsOf(x.value).some(match))
+    .map((x) =>
+      withMark(text, x.spans, mark)
+        .map((s) => text.slice(s.from, s.to))
+        .join(''),
+    )
+}
+function plainKey(key) {
+  const p = key.replaceAll('\\', '/').replace(/^\/\/\?\//, '')
+  return /^[a-z]:\//i.test(p) ? p.toLowerCase() : key
+}
+function trustKeys(text, w) {
+  const own = w.trust && find2(text, w)
+  if (!own) return []
+  const all = Object.keys(tomlAt(text, w.trust.table) ?? {})
+  const hooks = own.value.hooks
+  return (Array.isArray(hooks) ? hooks : []).map((_, i) => {
+    const want = w.trust.keys.map((k) =>
+      plainKey(k.replaceAll('{group}', () => `${own.at}`).replaceAll('{hook}', () => `${i}`)),
+    )
+    return all.find((k) => want.includes(plainKey(k)))
+  })
+}
+function cutPath(text, path5) {
+  const ours = read(text).list.filter((s) => under(s.kind === 'kv' ? [...s.header, ...s.key] : s.key, path5))
+  return ours.reduceRight((t, s) => cutRange(t, s.from, s.to, s.kind === 'kv' ? 0 : 1), text)
+}
+function dropTomlTrust(text, ws) {
+  const gone = ws.flatMap((w) =>
+    trustKeys(text, w).flatMap((k) => (k === void 0 ? [] : [[...tablePath(w.trust.table), k]])),
+  )
+  if (!gone.length) return text
+  const out = gone.reduce(cutPath, text)
+  const { trust } = ws.find((w) => w.trust)
+  const left = tomlAt(out, trust.table)
+  const empty = !!left && typeof left === 'object' && !Object.keys(left).length
+  return empty && !ws.some((w) => w.trust?.had) ? cutPath(out, tablePath(trust.table)) : out
+}
+
 // server/mounts/edit/writes.ts
 import { createHash } from 'node:crypto'
-import { isDeepStrictEqual as isDeepStrictEqual3 } from 'node:util'
+import { isDeepStrictEqual as isDeepStrictEqual4 } from 'node:util'
 function placeOf(w) {
   const at2 =
     w.kind === 'json-key'
       ? w.path
       : w.kind === 'json-item'
         ? [...w.path, JSON.stringify(w.value)]
-        : w.kind === 'toml-table'
+        : w.kind === 'toml-table' || w.kind === 'toml-items'
           ? [w.table]
           : []
   return JSON.stringify([w.kind, w.file, ...at2])
 }
 var blockHash = (block) => createHash('sha256').update(block.replaceAll('\r\n', '\n')).digest('hex')
 function checkText(kind, text) {
-  if (kind === 'toml-table') parseTomlText(text)
+  if (kind === 'toml-table' || kind === 'toml-items') parseTomlText(text)
   else if (kind !== 'doc') parseJson(text)
 }
 var nothingLeft = (kind, text) =>
@@ -644,10 +776,12 @@ function writeState(text, w) {
     }
     case 'json-item': {
       const now = jsonAt(text, w.path)
-      return Array.isArray(now) && now.some((x) => isDeepStrictEqual3(x, w.value)) ? 'ok' : 'missing'
+      return Array.isArray(now) && now.some((x) => isDeepStrictEqual4(x, w.value)) ? 'ok' : 'missing'
     }
     case 'toml-table':
       return tomlTableState(text, w)
+    case 'toml-items':
+      return tomlItemState(text, w)
   }
 }
 function traceOf(writes) {
@@ -656,10 +790,11 @@ function traceOf(writes) {
   return out
 }
 function addTrace(to, more) {
-  for (const p of more.made) if (!to.made.some((x) => isDeepStrictEqual3(x, p))) to.made.push(p)
-  for (const b of more.blank) if (!to.blank.some((x) => isDeepStrictEqual3(x.path, b.path))) to.blank.push(b)
+  for (const p of more.made) if (!to.made.some((x) => isDeepStrictEqual4(x, p))) to.made.push(p)
+  for (const b of more.blank) if (!to.blank.some((x) => isDeepStrictEqual4(x.path, b.path))) to.blank.push(b)
 }
 function dropWrite(text, w, trace = traceOf([w]), rest = []) {
+  const near = rest.filter((x) => x.kind === 'toml-table' || x.kind === 'toml-items')
   switch (w.kind) {
     case 'doc':
       return cutMountBlock(text, w.pad)
@@ -668,27 +803,33 @@ function dropWrite(text, w, trace = traceOf([w]), rest = []) {
     case 'json-item':
       return dropJsonItem(text, w.path, w.value, trace)
     case 'toml-table':
-      return removeTomlTable(
-        text,
-        w,
-        rest.filter((x) => x.kind === 'toml-table'),
-      )
+      return removeTomlTable(text, w, near)
+    case 'toml-items':
+      return removeTomlItem(text, w, near)
   }
 }
-function undoText(was, mine, o) {
-  const copies = structuredClone(mine)
+var dropTrust = (text, going) => {
+  const items = going.filter((w) => w.kind === 'toml-items')
+  return items.length ? dropTomlTrust(text, items) : text
+}
+function undoText(was, mine2, o) {
+  const copies = structuredClone(mine2)
   const trace = o.trace ?? traceOf(copies)
   const left = []
   const rest = new Set(copies)
-  let text = was
+  const stays = (at2, w) => !o.force && writeState(at2, w) === 'changed'
+  let text = dropTrust(
+    was,
+    copies.filter((w) => !stays(was, w)),
+  )
   for (const w of copies) {
     rest.delete(w)
-    const keep = !o.force && writeState(text, w) === 'changed'
+    const keep = stays(text, w)
     const next = keep ? void 0 : dropWrite(text, w, trace, [...rest])
     if (next === void 0) left.push(w)
     else text = next
   }
-  return { text: o.created && nothingLeft(mine[0].kind, text) ? void 0 : text, left }
+  return { text: o.created && nothingLeft(mine2[0].kind, text) ? void 0 : text, left }
 }
 function undoEcho(was, path5, created) {
   const next = dropJsonKey(was, path5, { made: [], blank: [] })
@@ -753,6 +894,34 @@ function entryStrays(text, file, s) {
     return Object.entries(all).flatMap(([name, value]) =>
       taggedEntry(value) ? [{ kind: 'json-key', file, path: [s.key, name], value, made: [[s.key]], blank: [] }] : [],
     )
+  } catch {
+    return []
+  }
+}
+var nativeEvents = (e) => [e.name, ...(e.also ?? [])]
+function trustOf(p, event, files) {
+  if (!p.trust) return {}
+  const { table, key } = p.trust
+  const snake = event.replace(/(?<=[a-z])(?=[A-Z])/g, '_').toLowerCase()
+  const keys = files.map((f) => key.replaceAll('{file}', () => f).replaceAll('{event}', snake))
+  return { trust: { table, keys } }
+}
+var ourHook = (command) => command.includes(`/mount/${MOUNT_FILES.hook}" --agent `)
+function hookStrays(text, files, p) {
+  try {
+    return Object.values(p.events)
+      .flatMap(nativeEvents)
+      .flatMap((event) => {
+        const table = `${p.table}.${event}`
+        return tomlItemsLike(text, table, MOUNT_MARK, ourHook).map((body) => ({
+          kind: 'toml-items',
+          file: files[0],
+          table,
+          text: body,
+          pad: 1,
+          ...trustOf(p, event, files),
+        }))
+      })
   } catch {
     return []
   }
@@ -828,12 +997,12 @@ async function undoTexts(o, m, force) {
   const left = []
   const texts = m.writes.filter((w) => !isLink(w))
   for (const file of new Set(texts.map((w) => w.file))) {
-    const mine = texts.filter((w) => w.file === file)
+    const mine2 = texts.filter((w) => w.file === file)
     try {
       const was = await readRaw(file)
       if (was === void 0) continue
-      checkText(mine[0].kind, was)
-      const r = undoText(was, mine, { force, created: m.created.includes(file) })
+      checkText(mine2[0].kind, was)
+      const r = undoText(was, mine2, { force, created: m.created.includes(file) })
       await change(o, file, was, r.text)
       left.push(...r.left)
       if (r.left.length)
@@ -841,7 +1010,7 @@ async function undoTexts(o, m, force) {
     } catch (e) {
       const why = e instanceof FileError ? e.detail : e.message
       say(`  没能处理 ${file}：${why}`, `  could not handle ${file}: ${why}`)
-      left.push(...mine)
+      left.push(...mine2)
     }
   }
   return left
@@ -887,9 +1056,12 @@ async function straysOf(target) {
       const now = await linkTarget(file)
       if (now && (await linkState(file, '')) === 'panel')
         out.push({ kind: 'link', file, target: slash(now.to), mode: now.mode })
-    } else if (target.store) {
+    } else if (p.kind === 'mcp-entries' && target.store) {
       const file = place(target.store.file)
       out.push(...entryStrays(await read2(file), file, target.store))
+    } else if (p.kind === 'hook-tables') {
+      const file = place(p.file)
+      out.push(...hookStrays(await read2(file), namesOf(file), p))
     }
   }
   return out

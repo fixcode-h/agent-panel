@@ -15,6 +15,15 @@ export const EN_MOUNTS_DIR: Record<string, string> = {
   自动保护: 'Automatic guards',
   '改文件前后自动做的事，不用模型记得调':
     'Runs by itself before and after file edits, so the model does not have to remember',
+  'P4 自动签出': 'P4 auto checkout',
+  '改 P4 里的文件之前先签出，新建的登记添加；面板没开时只做最基本的签出':
+    'Checks out P4 files before they are edited and adds new ones. With the panel closed, only the basic checkout runs',
+  改完自动检查: 'Check after edits',
+  '改了的文件自动跑项目里对得上的检查工具，有报错就告诉 Agent 接着修':
+    "Runs the project's matching check tools on edited files and tells the agent to fix any errors",
+  教训提醒: 'Lesson reminders',
+  '要改的文件以前踩过坑时，把那几条教训带给 Agent':
+    'When a file about to be edited has caused trouble before, gives the agent those lessons',
   '你自己装的技能和加的 MCP 服务，一律默认不勾':
     'Skills you installed and MCP servers you added; never selected by default',
   '语言、回复怎么写、执行纪律，加上你自己写的全局说明':

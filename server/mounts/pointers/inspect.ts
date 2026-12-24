@@ -10,6 +10,7 @@ import { linkState } from '../edit/link.ts'
 import { readRaw } from '../edit/read.ts'
 import { marketDir } from '../edit/strays.ts'
 import { tablePath } from '../edit/toml.ts'
+import { tomlTrusted } from '../edit/toml-items.ts'
 import { checkText, writeState, type LinkWrite, type TextWrite, type Want } from '../edit/writes.ts'
 import { docTarget, overridingDoc } from './doc.ts'
 import { straysOf, wantsOf } from './registry.ts'
@@ -19,7 +20,7 @@ import type { PointInput } from './types.ts'
 const nameOf = (w: MountWrite): { detail?: string } =>
   w.kind === 'json-key' || w.kind === 'json-item'
     ? { detail: w.path.join('.') }
-    : w.kind === 'toml-table'
+    : w.kind === 'toml-table' || w.kind === 'toml-items'
       ? { detail: w.table }
       : {}
 
@@ -44,6 +45,8 @@ async function inspectText(def: CliDefinition, w: TextWrite): Promise<MountProbl
     checkText(w.kind, text)
     const state = writeState(text, w)
     if (state !== 'ok') return [{ code: state, file, ...nameOf(w) }]
+    // 不写是哪一个事件：三个都没信任时只说一次，点一次也是全部信任
+    if (w.kind === 'toml-items' && tomlTrusted(text, w) === false) return [{ code: 'untrusted', file }]
     const target = targetOf(def, w, text)
     return target && !existsSync(target) ? [{ code: 'target', file, detail: target.replaceAll('\\', '/') }] : []
   } catch (e) {
@@ -76,6 +79,7 @@ function shown(w: Want): string {
     case 'doc':
       return w.block
     case 'toml-table':
+    case 'toml-items':
       return w.text
     case 'link':
       return w.target

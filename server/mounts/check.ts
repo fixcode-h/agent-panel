@@ -7,7 +7,7 @@
  */
 import path from 'node:path'
 import type { MountAlert } from '../../shared/live/mount-problem.ts'
-import type { MountAgentRow } from '../../shared/mounts/schema.ts'
+import { brokenProblems, type MountAgentRow } from '../../shared/mounts/schema.ts'
 import { log } from '../log.ts'
 import { addPageFeed, signalPages } from '../page-events.ts'
 import { CACHE_DIR, readJson, writeJsonAtomic } from '../store.ts'
@@ -26,7 +26,9 @@ const idOf = (row: MountAgentRow) =>
 /** told 是提醒过的（cli → 问题的身份）；返回这次要提醒的和新的记录 */
 export function newAlerts(rows: MountAgentRow[], told: Record<string, string>) {
   // 没挂的不提醒：文件里有别的数据目录写的标记，不是这个面板的事，挂载页上看得到
-  const bad = rows.filter((r) => r.at !== undefined && r.problems.length)
+  const bad = rows
+    .map((r) => ({ ...r, problems: brokenProblems(r.problems) }))
+    .filter((r) => r.at !== undefined && r.problems.length)
   return {
     alerts: bad
       .filter((r) => told[r.cli] !== idOf(r))

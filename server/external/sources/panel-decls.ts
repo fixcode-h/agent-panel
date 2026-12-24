@@ -63,6 +63,20 @@ export const PANEL_DECLS = {
       avoidWhen: '不要自己建一个混着几类文件的 changelist；别人打开的文件不要写进来',
     },
   },
+  project_build: {
+    needs,
+    perm: 'write',
+    description: `按项目设置里配好的编译步骤编译这个项目，不用开 VS。返回通没通过；没通过时带错误行和完整日志的路径。
+files 写这次改的文件，面板按文件类型挑要编的步骤：只改了 Lua、表格、配置、资源时直接说不用编。
+同一个目录一次只编一个，面板里的对话、别的 Agent 正在编时排在后面。多半要几分钟，会先返回编号，用 panel_job 接着等；取消那个编号就是停掉编译。`,
+    guide: {
+      title: '编译项目',
+      summary: '不开 VS，按面板里配好的步骤编译项目，返回错误行和日志路径',
+      useWhen: 'C++ 改完一批要确认编得过，又没有开着 VS 时',
+      avoidWhen:
+        'UE 编辑器开着时用 ue_compile（Live Coding），这里会卡在链接；VS 开着、接了 UEToVS 就在 VS 里编。改一处编一次太慢，攒一批再编',
+    },
+  },
 } satisfies Record<string, ExternalDecl>
 
 export type PanelToolId = keyof typeof PANEL_DECLS

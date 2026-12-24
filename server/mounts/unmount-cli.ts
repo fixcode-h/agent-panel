@@ -17,8 +17,16 @@ import { expandPath } from '../cli/expand-path.ts'
 import { FileError } from './edit/errors.ts'
 import { jsonAt } from './edit/json.ts'
 import { linkState, linkTarget, removeLink } from './edit/link.ts'
-import { readRaw, realPlace } from './edit/read.ts'
-import { docStrays, entryStrays, fillMarket, marketDir, marketStrays, type EntryStore } from './edit/strays.ts'
+import { namesOf, readRaw, realPlace } from './edit/read.ts'
+import {
+  docStrays,
+  entryStrays,
+  fillMarket,
+  hookStrays,
+  marketDir,
+  marketStrays,
+  type EntryStore,
+} from './edit/strays.ts'
 import { checkText, mentions, placeOf, undoEcho, undoText, type LinkWrite, type TextWrite } from './edit/writes.ts'
 
 /** 一个能挂的 Agent：从 CLI 定义里取的几样，打包时写进来 */
@@ -181,9 +189,12 @@ async function straysOf(target: UnmountTarget): Promise<MountWrite[]> {
       const now = await linkTarget(file)
       if (now && (await linkState(file, '')) === 'panel')
         out.push({ kind: 'link', file, target: slash(now.to), mode: now.mode })
-    } else if (target.store) {
+    } else if (p.kind === 'mcp-entries' && target.store) {
       const file = place(target.store.file)
       out.push(...entryStrays(await read(file), file, target.store))
+    } else if (p.kind === 'hook-tables') {
+      const file = place(p.file)
+      out.push(...hookStrays(await read(file), namesOf(file), p))
     }
   }
   return out

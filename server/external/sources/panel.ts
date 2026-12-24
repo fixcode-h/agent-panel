@@ -1,5 +1,5 @@
 /**
- * 面板自己给外面用的工具（ADR 0114）：查和记项目教训、自建工具、P4 改动归类。
+ * 面板自己给外面用的工具（ADR 0114）：查和记项目教训、自建工具、P4 改动归类、编译项目（./build.ts）。
  * 执行全用面板对话里现成的那几份，这里只把「哪个项目、谁在调、怎么问用户」接上，换掉外面用不了的部分。
  * 声明在 ./panel-decls.ts，加一个工具：那边写声明，下面 CALLS 里写怎么执行，shared/mounts/panel-groups.ts 归进一组
  */
@@ -27,6 +27,7 @@ import { mcpText } from '../../plugins/mcp-endpoint/rpc.ts'
 import type { McpCallContext, McpResult, McpTool } from '../../plugins/sdk.ts'
 import { isP4 } from '../../tasks/helpers.ts'
 import { externalDeps } from '../deps.ts'
+import { BUILD_SCHEMA, projectBuild } from './build.ts'
 import { extTool } from './ext-tool.ts'
 import { whichProject } from './no-project.ts'
 import { PANEL_DECLS, type PanelToolId } from './panel-decls.ts'
@@ -205,12 +206,21 @@ const CALLS: Record<PanelToolId, PanelToolOf> = {
     fits: (p) => isP4(p.path),
     call: splitP4,
   },
+  // 多半要几分钟，不标 quick
+  project_build: {
+    description: '',
+    inputSchema: BUILD_SCHEMA,
+    readOnly: false,
+    fits: async () => !!externalDeps().background,
+    call: (c) => projectBuild({ project: c.project, cwd: c.cwd, files: words(c.args.files), ctx: c.ctx }),
+  },
 }
 
 /** 每一组对应一句用法，勾了才带 */
 const HINTS: Record<string, string> = {
   knowledge: '动手改文件前先用 knowledge_lookup 传 files，看看这个项目在这些文件上踩过什么坑。',
   custom: '导表、检查、打包这类常规操作先用 custom_tool action=list 看有没有现成的工具。',
+  build: '不开 VS 编译项目用 project_build，不要自己拼编译命令：它和别的编译排队，不会抢同一个目录。',
 }
 
 function toExt(name: PanelToolId, item: string, c: ExtSourceAsk): ExtTool | undefined {

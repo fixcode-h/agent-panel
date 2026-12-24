@@ -1,6 +1,6 @@
 /**
  * 「挂载到 Agent」的路由（契约 shared/api-contract/mounts.ts，ADR 0108、0113、0114）：挂载、勾选改完都回整份新状态；
- * 「外面能做什么」和开机自动启动回自己那一份
+ * 「外面能做什么」、开机自动启动、一起用的工具、项目 AGENTS.md 里的指路回自己那一份
  */
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
@@ -10,7 +10,9 @@ import { autostartState, setAutostart } from '../autostart/index.ts'
 import { permRows, setLevel } from '../external/perms.ts'
 import { fromPanelPage } from '../http-guards.ts'
 import { resourceChanged } from '../page-events.ts'
+import { companionsState, setCompanion } from './companions.ts'
 import { mountAgent, mountsState, setCategory, setPicks, unmountAgent, unmountAll } from './index.ts'
+import { projectGuide, setProjectGuide } from './project-guide.ts'
 
 /** 做完返回什么；出错回 400 和原因 */
 const reply = (fn: (c: Context) => Promise<object>) => async (c: Context) => {
@@ -96,5 +98,21 @@ export function mountsApi() {
       '/autostart',
       fromPage,
       reply(async (c) => setAutostart((await body(c, K.setAutostart.body)).on)),
+    )
+    .get('/companions', reply(companionsState))
+    .post(
+      '/companions',
+      reply(async (c) => setCompanion(await body(c, K.setCompanion.body))),
+    )
+    .get(
+      '/project-guide',
+      reply((c) => projectGuide(c.req.query('projectId') ?? '')),
+    )
+    .post(
+      '/project-guide',
+      reply(async (c) => {
+        const b = await body(c, K.setProjectGuide.body)
+        return setProjectGuide(b.projectId, b.on, { force: b.force })
+      }),
     )
 }

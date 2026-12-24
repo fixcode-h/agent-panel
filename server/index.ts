@@ -1066,6 +1066,8 @@ installExternalEntry(root, {
   agents: () => agents.list(),
   version: currentVersion(),
   ready: booted,
+  background: tasks.background,
+  taskTitle: async (id) => (await tasks.peek(id))?.title,
 })
 installHttpGuards(root)
 // 沙箱源排在令牌检查前面：沙箱页面是不透明源，浏览器不给它带面板的 Cookie，地址里的令牌就是凭据（见 web-view/sandbox.ts）

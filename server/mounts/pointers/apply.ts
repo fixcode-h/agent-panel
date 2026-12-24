@@ -18,6 +18,7 @@ import { marketDir } from '../edit/strays.ts'
 import {
   blockHash,
   checkText,
+  dropTrust,
   dropWrite,
   mentions,
   nothingLeft,
@@ -50,7 +51,7 @@ const uniq = (xs: string[]) => [...new Set(xs)]
 const scopeOf = (def: CliDefinition) => (def.mount ? 'mount' : 'global-doc')
 
 /** 写的那一刻发现文件刚被别的程序改过：按新内容重新算一遍。几次都这样就停下来说清楚 */
-async function settled<T>(run: (ch: Changes) => Promise<T>): Promise<T> {
+export async function settled<T>(run: (ch: Changes) => Promise<T>): Promise<T> {
   for (let i = 1; ; i++) {
     const ch = new Changes()
     try {
@@ -87,14 +88,13 @@ function guard(text: string, want: TextWant | undefined, old: TextWrite | undefi
   if (!force && state !== 'ok') throw changedError()
 }
 
-/** 标记块、市场名、插件名别人不会用；MCP 条目的名字是起的，要看有没有面板的标记 */
+/** 标记块、市场名、插件名别人不会用；钩子本来就是按命令和说明注释认出来的；MCP 条目的名字是起的，要看有没有面板的标记 */
 function panelOwned(text: string, want: TextWant): boolean {
-  if (want.kind === 'doc') return true
+  if (want.kind === 'doc' || want.kind === 'toml-items') return true
   if (want.kind === 'json-key' && want.path.at(-1)!.split('@').includes(MOUNT_NAME)) return true
   return panelEntry(text, want)
 }
-const nameOf = (want: TextWant) =>
-  want.kind === 'toml-table' ? want.table : want.kind === 'doc' ? '' : want.path.at(-1)!
+const nameOf = (want: TextWant) => ('table' in want ? want.table : want.kind === 'doc' ? '' : want.path.at(-1)!)
 
 /** 还没写过的一处按「要写的内容」去比对现状 */
 function probe(want: TextWant): TextWrite {
@@ -102,26 +102,37 @@ function probe(want: TextWant): TextWrite {
     case 'doc':
       return { kind: 'doc', file: want.file, hash: blockHash(want.block), style: want.style }
     case 'toml-table':
+    case 'toml-items':
       return { ...want, pad: 1 }
     default:
       return { ...want, made: [], blank: [] }
   }
 }
 
+/** 账上的原文跟着文件的换行，要写的一律是 \n */
+const plain = (w: TextWrite | TextWant) => ('text' in w ? w.text.replaceAll('\r\n', '\n').trimEnd() : '')
+const sameBody = (w: TextWrite, want: TextWant) => plain(w) === plain(want)
+
 /** 一个文件里要撤的、要写的一起算好；返回新内容和要记的账 */
 function rewrite(text: string, old: TextWrite[], want: TextWant[], force: boolean) {
   const kept = new Map(want.map((w) => [placeOf(w), w]))
   const had = new Map(old.map((w) => [placeOf(w), w]))
-  for (const w of old) if (!kept.has(placeOf(w))) guard(text, undefined, w, force)
+  // 没有账、按标记找出来的钩子，同一个事件下可能有两组（两个数据目录都挂过）：只换其中一组，另一组撤掉
+  const goes = (w: TextWrite) => !kept.has(placeOf(w)) || had.get(placeOf(w)) !== w
+  for (const w of old) if (goes(w)) guard(text, undefined, w, force)
   for (const w of want) guard(text, w, had.get(placeOf(w)), force)
   const trace = traceOf(old)
-  let out = text
+  // 内容要换的那几组也算：命令变了，CLI 不再认以前的信任，留着会让面板以为已经信任了
+  let out = dropTrust(
+    text,
+    old.filter((w) => goes(w) || !sameBody(w, kept.get(placeOf(w))!)),
+  )
   const rest = new Set(old)
   for (const w of old) {
-    if (kept.has(placeOf(w))) continue
+    if (!goes(w)) continue
     rest.delete(w)
     const next = dropWrite(out, w, trace, [...rest])
-    if (next === undefined) throw new FileError('shape', w.kind === 'toml-table' ? w.table : '')
+    if (next === undefined) throw new FileError('shape', 'table' in w ? w.table : '')
     out = next
   }
   const writes: MountWrite[] = []

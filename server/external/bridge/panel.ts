@@ -1,6 +1,6 @@
 /**
  * 找到正在跑的面板（ADR 0114）：读挂载目录里的 entry.json 和凭据，先核对对面真是面板，再把凭据给它。
- * 转接程序用；只用 Node 自带模块，Node 18 能跑
+ * 转接程序、钩子程序用；只用 Node 自带模块，Node 18 能跑
  */
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -48,7 +48,7 @@ function alive(pid: number): boolean {
  * 问端口上的是不是面板：ok 是；refused 没人听；silent 有人听但没答上来（正在退出、卡住了）；
  * wrong 是别的程序占了端口。凭据本身不发出去，只发随机数，让它用凭据算一个证明回来
  */
-function hello(port: number, key: KeyFile): Promise<'ok' | 'refused' | 'silent' | 'wrong'> {
+function hello(port: number, key: KeyFile, ms: number): Promise<'ok' | 'refused' | 'silent' | 'wrong'> {
   const nonce = randomBytes(16).toString('base64url')
   const want = createHmac('sha256', key.key).update(nonce).digest('base64url')
   const body = JSON.stringify({ id: key.id, nonce })
@@ -84,7 +84,7 @@ function hello(port: number, key: KeyFile): Promise<'ok' | 'refused' | 'silent' 
     )
     req.on('socket', (s) => s.once('connect', () => (connected = true)))
     req.on('error', () => resolve(connected ? 'silent' : 'refused'))
-    req.setTimeout(HELLO_MS, () => {
+    req.setTimeout(ms, () => {
       resolve('silent')
       req.destroy()
     })
@@ -98,6 +98,8 @@ export interface FindPanelOptions {
   cli: string
   /** 面板正在重启、或者进程在但还连不上时最多等多久；0 就只看一眼 */
   waitMs: number
+  /** 对面多久没答就当没开；不写 5 秒 */
+  helloMs?: number
   /** 等到 entry.json 有动静，或者过了这么多毫秒 */
   nudge: (ms: number) => Promise<void>
 }
@@ -114,7 +116,7 @@ export async function findPanel(o: FindPanelOptions): Promise<Found> {
     const restarting = isRestarting(entry)
     // 正在重启时旧的那个可能还应着，但随时会退：这时交给它的事会做到一半。等到头了还是它，那就是没重启成，照常用
     if (!restarting || left <= 0) {
-      const h = await hello(entry.port, key)
+      const h = await hello(entry.port, key, o.helloMs ?? HELLO_MS)
       if (h === 'ok') return { key, entry }
       if (h === 'wrong') return { down: 'off' }
     }

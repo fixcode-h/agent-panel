@@ -3,6 +3,7 @@ import type { HookInput, HookOutput } from '../../shared/hooks/defs.ts'
 import type { PluginConfig } from '../../shared/plugins/types.ts'
 import type { ExternalFindSource } from '../../shared/capability-router/find/types.ts'
 import type { NearRoot } from '../../shared/external/near.ts'
+import type { Companion, CompanionCtx } from '../../shared/mounts/companions.ts'
 
 export type {
   ExternalFindSource,
@@ -13,6 +14,7 @@ export type {
   FindRequest,
 } from '../../shared/capability-router/find/types.ts'
 export type { NearRoot } from '../../shared/external/near.ts'
+export type { Companion, CompanionCtx, CompanionServer } from '../../shared/mounts/companions.ts'
 
 /**
  * 插件服务端 SDK（ADR 0059）：插件包里 server 入口的约定。只有类型，插件仓库（fixcode-h/agent-plugins）里有一份副本，
@@ -697,6 +699,11 @@ export interface ServerPlugin {
    * 用户点了完成、跳过或对话停了时面板调 stop。判断不了（编辑器没开、版本太旧）时 emit error，用户仍可以手动点「完成了」
    */
   arrival?: ArrivalWatcher
+  /**
+   * 和这个插件一起用的独立工具（插件接口 25，例如 UE 插件登记 UEToVS、EmmyLua）：装没装、各 Agent 接没接，显示在挂载页。
+   * 只读配置和文件，不起进程、不探测端口；替用户写进 Agent 配置由面板做（entry）
+   */
+  companions?: (c: CompanionCtx) => Promise<Companion[]>
   /** 关掉、删除、重启前：停后台进程、清定时器 */
   stop?: () => void | Promise<void>
 }

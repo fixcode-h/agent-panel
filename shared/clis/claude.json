@@ -306,7 +306,12 @@
             "file": "${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json",
             "path": ["plugins", "{plugin}@{market}"]
           }
-        ]
+        ],
+        "hooks": {
+          "tool.before": { "name": "PreToolUse", "matcher": true },
+          "tool.after": { "name": "PostToolUse", "also": ["PostToolUseFailure"], "matcher": true },
+          "turn.beforeEnd": { "name": "Stop", "matcher": false }
+        }
       }
     ],
     "skillCall": "/{name}",

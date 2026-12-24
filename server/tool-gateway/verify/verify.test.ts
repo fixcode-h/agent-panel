@@ -4,7 +4,7 @@
  * 运行：npm run test:unit
  */
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -136,4 +136,35 @@ test('收尾前还有没查的改动：先跑，有报错拦下收尾并交回�
   assert.match(d.reason ?? '', /1 处报错/)
   assert.equal(marks.length, 1)
   assert.deepEqual(await end({}), { block: false, why: 'inner' })
+})
+
+test('查整个项目的工具：没改的文件里的报错说清楚不一定是它的事，说过一次不再列、也不再拦收尾', async () => {
+  clearCalls()
+  // 别人正在改的 Other.lua 一直有错；自己改的 bad.lua 第一次有、后来改好了
+  const script = `import { existsSync } from 'node:fs'
+console.log('luac: UI/Other.lua:7: unfinished string')
+if (existsSync('bad.flag')) console.log('luac: UI/bad.lua:42: end expected')
+process.exit(1)`
+  const whole = tool('lua-all', 'node {{script}}', {
+    run: { command: 'node {{script}}', script: { ext: 'mjs', text: script }, timeoutSec: 30 },
+    params: [],
+  })
+  const gw = gateway([whole])
+  const on = gw.wrap(async () => ({}))
+  const end = gw.wrapEnd(undefined, () => {})
+  const flag = path.join(root, 'bad.flag')
+  writeFileSync(flag, '')
+  await on('tool.before', edit('UI/bad.lua'))
+  const a = (await on('tool.before', bash('ls'))).context ?? ''
+  assert.match(a, /你刚改的 1 个文件，有 1 处报错，先改好再继续：\n {2}UI\/bad\.lua:42/)
+  assert.match(a, /没改的文件里有 1 处报错：\n {2}UI\/Other\.lua:7.*\n.*不是的不要动/)
+  rmSync(flag)
+  await on('tool.before', edit('UI/bad.lua'))
+  const b = (await on('tool.before', bash('ls'))).context ?? ''
+  assert.match(b, /你刚改的 1 个文件没有报错；没改的文件里有 1 处报错前面说过了/)
+  await on('tool.before', edit('UI/bad.lua'))
+  assert.equal((await end({})).block, false, '剩下的都是说过的、不在它改的文件里：不拦')
+  writeFileSync(flag, '')
+  await on('tool.before', edit('UI/bad.lua'))
+  assert.equal((await end({})).block, true, '自己改的文件有错照样拦')
 })

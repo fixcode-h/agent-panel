@@ -15,7 +15,7 @@ export async function baselineHook(o: { taskId: string; cwd: string; projectPath
     before: async (facts: HookFacts) => {
       const files = [
         ...editTargets(facts),
-        ...(facts.tool?.kind === 'shell' ? shellWriteTargets(String(facts.tool.input.command ?? '')) : []),
+        ...(facts.tool?.kind === 'shell' ? shellWriteTargets(String(facts.tool.input.command ?? ''), o.cwd) : []),
       ]
       const pick = outsideVcs(files, { cwd: o.cwd, projectPath: o.projectPath, projectHasVcs })
       if (pick.length) await saveBaseline(o.taskId, pick).catch(() => {})

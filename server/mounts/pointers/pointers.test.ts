@@ -80,7 +80,14 @@ const REMOTE: McpServer = {
   url: 'http://127.0.0.1:1/mcp',
 }
 
-const input = (cli: string, o: { servers?: McpServer[]; skills?: string[]; rules?: boolean; data?: string } = {}) => {
+interface Opts {
+  servers?: McpServer[]
+  skills?: string[]
+  rules?: boolean
+  data?: string
+  guards?: boolean
+}
+const input = (cli: string, o: Opts = {}) => {
   const def = getCli(cli)!
   const dir = `${(o.data ?? at('data')).replaceAll('\\', '/')}/mount/${cli}`
   mkdirSync(`${dir}/skills/gpt-image`, { recursive: true })
@@ -93,6 +100,7 @@ const input = (cli: string, o: { servers?: McpServer[]; skills?: string[]; rules
     ...(o.rules !== false && { block }),
     skills: o.skills ?? ['gpt-image'],
     servers: o.servers ?? [GPT],
+    guards: o.guards,
   }
 }
 const mount = (r: Awaited<ReturnType<typeof applyWrites>>): AgentMount => ({ via: 'native', at: '', clients: {}, ...r })
@@ -135,9 +143,10 @@ test('挂上再卸下：每个文件逐字相同，面板新建的文件和目�
       for (const e of readdirSync(home)) if (e !== 'data') rmSync(at(e), { recursive: true, force: true })
       for (const [f, text] of Object.entries(files)) put(f, text)
       const before = snap()
-      const a = input(cli, { servers: [GPT, REMOTE] })
+      const a = input(cli, { servers: [GPT, REMOTE], guards: true })
       const m = mount(await applyWrites(a, undefined, false))
-      assert.deepEqual(await codes(cli, m), [], `${cli} ${name}`)
+      // 钩子写在 Agent 自己配置里的，要等用户点信任
+      assert.deepEqual(await codes(cli, m), cli === 'codex' ? ['untrusted'] : [], `${cli} ${name}`)
       // 再写一次什么都不变，账也不变
       const mounted = snap()
       assert.deepEqual(mount(await applyWrites(a, m, false)), m, `${cli} ${name}`)
@@ -218,6 +227,55 @@ test('Codex：链接、带说明注释的条目；它后来写的信任和界面
   assert.deepEqual(await codes('codex', m), [])
   await undoWrites('codex', m, false)
   assert.deepEqual(snap(), { '.codex/': '', '.codex/config.toml': `model = "gpt-5"\n${later}` })
+})
+
+/** 用户在 Codex 里点了「全部信任」以后它写的样子（codex-cli 0.180.0 实测） */
+const trusted = (text: string, groups: Record<string, number>) =>
+  `${text}\n[hooks.state]\n${Object.entries(groups)
+    .map(([k, g]) => `\n[hooks.state."${at('.codex/config.toml')}:${k}:${g}:0"]\ntrusted_hash = "sha256:${k}${g}"\n`)
+    .join('')}`
+
+test('Codex 的钩子：没点信任要提醒，点过就不提醒；换命令、卸下都带走我们的信任，用户自己的钩子和信任不动', async () => {
+  const own = 'model = "gpt-5"\n\n[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ntype = "command"\ncommand = "mine"\n'
+  put('.codex/config.toml', own)
+  const on = { guards: true, skills: [], rules: false }
+  let m = mount(await applyWrites(input('codex', on), undefined, false))
+  assert.deepEqual(
+    m.writes.map((w) => w.kind),
+    ['toml-table', 'toml-items', 'toml-items', 'toml-items'],
+  )
+  assert.deepEqual(await codes('codex', m), ['untrusted'])
+  const all = { pre_tool_use: 0, post_tool_use: 0, stop: 0 }
+  const seen = trusted(get('.codex/config.toml'), { ...all, stop: 1 }).replace(
+    '[hooks.state]\n',
+    `[hooks.state]\n\n[hooks.state."${at('.codex/config.toml')}:stop:0:0"]\ntrusted_hash = "sha256:mine"\n`,
+  )
+  put('.codex/config.toml', seen)
+  assert.deepEqual(await codes('codex', m), [])
+  // 再勾一次什么都不变：不能让用户重新信任
+  m = mount(await applyWrites(input('codex', on), m, false))
+  assert.equal(get('.codex/config.toml'), seen)
+
+  // 数据目录挪过：原来写的命令指着旧地方。换成新的以后旧的信任对不上了，留着会以为已经信任过
+  const old = (x: string) => x.replaceAll('/mount/hook.mjs', '/old/mount/hook.mjs')
+  put('.codex/config.toml', old(seen))
+  m = mount(await applyWrites(input('codex', on), JSON.parse(old(JSON.stringify(m))), false))
+  const moved = get('.codex/config.toml')
+  assert.deepEqual(moved.match(/sha256:\w+/g), ['sha256:mine'])
+  assert.doesNotMatch(moved, /old\/mount/)
+  assert.deepEqual(await codes('codex', m), ['untrusted'])
+  // 只取消自动保护：别的留着
+  m = mount(await applyWrites(input('codex', { ...on, guards: false }), m, false))
+  assert.deepEqual([m.writes.map((w) => w.kind), await codes('codex', m)], [['toml-table'], []])
+  await undoWrites('codex', m, false)
+  const mine = `\n[hooks.state."${at('.codex/config.toml')}:stop:0:0"]\ntrusted_hash = "sha256:mine"\n`
+  assert.equal(get('.codex/config.toml').replace(/\n+$/, '\n'), `${own}\n[hooks.state]\n${mine}`)
+
+  // 行内写法接不上：说清楚怎么改，一处都不写
+  put('.codex/config.toml', '[hooks]\nStop = []\n')
+  const before = snap()
+  await assert.rejects(applyWrites(input('codex', { guards: true }), undefined, false), /hooks\.Stop.*行内写法/)
+  assert.deepEqual(snap(), before)
 })
 
 test('旧挂载换成新的：原来那一段原位换掉，卸下后和最早一样', async () => {
@@ -371,13 +429,13 @@ test('账本丢了、别的数据目录写的：看得出来，确认后照标�
   const none = mount({ writes: [], created: [] })
   for (const cli of ['claude', 'codex']) {
     assert.deepEqual(await codes(cli, none), [])
-    await applyWrites(input(cli, { data: at('data/other') }), undefined, false)
+    await applyWrites(input(cli, { data: at('data/other'), guards: true }), undefined, false)
     const found = await codes(cli, none)
     assert.ok(found.length >= 3 && found.every((c) => c === 'extra'), `${cli} ${found}`)
     await assert.rejects(applyWrites(input(cli), undefined, false), /被改过/)
     // 接手：换成指向这边的；那边勾了、这边没勾的工具不能留着，它的凭据已经没人管了
-    const m = mount(await applyWrites(input(cli, { servers: [] }), undefined, true))
-    assert.deepEqual(await codes(cli, m), [])
+    const m = mount(await applyWrites(input(cli, { servers: [], guards: true }), undefined, true))
+    assert.deepEqual(await codes(cli, m), cli === 'codex' ? ['untrusted'] : [])
     assert.doesNotMatch(JSON.stringify(snap()), /data\/other|gptimage/)
     await undoWrites(cli, none, true)
     assert.deepEqual(await codes(cli, none), [])
