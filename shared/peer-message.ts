@@ -11,7 +11,7 @@ import { convStateText } from './task.ts'
 export const LEAD_TAG = /^【[^】]{1,12}】/
 
 /** waitNote（shared/plan/index.ts）推回结果时加在最前面的那句：「（计划步骤「a」、「b」等的结果到了……）」 */
-const PLAN_NOTE = /^（计划步骤(.+?)等的结果到了(，已标为完成)?[：:].*）$/
+const PLAN_NOTE = /^（计划步骤(.+?)等的结果到了(，已标为完成|，已标成跳过)?[：:].*）$/
 /** 子对话状态上报的第一行：【子对话状态】「标题」（id xxx）状态：原因 */
 const REPORT_HEAD = /^【子对话状态】「([^」]*)」(?:（id:? [^）\s]+）)?(.*)$/
 
@@ -234,7 +234,7 @@ export function parseReport(text: string): PeerReport | null {
   const note = lines[0]?.trim().match(PLAN_NOTE)
   if (note) {
     out.steps = [...note[1].matchAll(/「([^」]+)」/g)].map((m) => m[1])
-    out.stepsDone = !!note[2]
+    out.stepsDone = note[2] === '，已标为完成'
     lines.shift()
   }
   const head = lines[0]?.trim().match(REPORT_HEAD)

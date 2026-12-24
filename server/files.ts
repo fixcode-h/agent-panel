@@ -4,19 +4,7 @@
  *
  * 大项目不能一次扫描整棵树：列表只读当前这一层，git 状态也只看这一层有变化的文件。
  */
-import {
-  lstat,
-  mkdir,
-  open,
-  readFile,
-  readdir,
-  realpath,
-  rename,
-  rmdir,
-  stat,
-  unlink,
-  writeFile,
-} from 'node:fs/promises'
+import { lstat, mkdir, open, readFile, readdir, realpath, rmdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
@@ -36,7 +24,10 @@ import type {
   SearchMode,
 } from '../shared/files.ts'
 import { gitFileDiff, gitRun } from './exec/git.ts'
+import { realOf } from './disk/real-path.ts'
 import { projectFormat, writeTextFile } from './file-format.ts'
+import { trackWrite, undroppedText, untrackedText } from './project-data/index.ts'
+import { moveTracked, removeTracked } from './vcs/tracked-files.ts'
 import { getSettings } from './settings.ts'
 import { resolvePath } from './fs.ts'
 import { revealItem } from './open.ts'
@@ -209,19 +200,6 @@ function inside(root: string, full: string) {
   const r = path.relative(root, full)
   // 只有真正的上级目录才算越界；..foo 这种名字是项目里的普通文件
   return r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r)
-}
-
-/**
- * 真实路径。目标还不存在（新建文件、目录）时没法直接 realpath：
- * 先对最近的已存在祖先做 realpath，再把剩下那几段拼回去。
- */
-async function realOf(full: string): Promise<string> {
-  const real = await realpath(full).catch(() => null)
-  if (real) return real
-  const parent = path.dirname(full)
-  // 到盘符根或 / 还解析不了，说明上面已经没有能解析的目录了
-  if (parent === full) return full
-  return path.join(await realOf(parent), path.basename(full))
 }
 
 /**
@@ -542,9 +520,11 @@ export async function writeInDir(
   checkSize(content)
   const head = await headOf(full)
   const eol = head === null ? null : eolOf(head)
-  await writeTextFile(full, content, eol ? { ...format, eol } : format)
+  const untracked = untrackedText(
+    await trackWrite(full, (f) => writeTextFile(f, content, eol ? { ...format, eol } : format)),
+  )
   const after = await stat(full)
-  return { path: norm(want), size: after.size }
+  return { path: norm(want), size: after.size, ...(untracked && { untracked }) }
 }
 
 /** 在目录里新建文件；已有同名文件或目录时拒绝覆盖 */
@@ -562,10 +542,10 @@ export async function createInDir(
   checkSize(content)
   const full = path.join(base, n)
   if (await exists(full)) throw Object.assign(new Error(t('已经有一个同名的文件或目录了')), { status: 409 })
-  await writeTextFile(full, content, format)
+  const untracked = untrackedText(await trackWrite(full, (f) => writeTextFile(f, content, format)))
   await touchFiles([full], 'panel')
   const after = await stat(full)
-  return { path: relOf(dir, full), size: after.size }
+  return { path: relOf(dir, full), size: after.size, ...(untracked && { untracked }) }
 }
 
 /**
@@ -602,8 +582,12 @@ export async function mkdirInDir(dir: string, relDir: string, name: string): Pro
   return { path: relOf(dir, full) }
 }
 
-/** 在同一层里改名；目标已存在时拒绝，不覆盖别人的文件 */
-export async function renameInDir(dir: string, want: string, name: string): Promise<{ path: string }> {
+/** 在同一层里改名；目标已存在时拒绝，不覆盖别人的文件。P4 里记成 p4 move */
+export async function renameInDir(
+  dir: string,
+  want: string,
+  name: string,
+): Promise<{ path: string; untracked?: string }> {
   const rel = norm(want).replace(/\/+$/, '')
   if (!rel) throw new Error(t('不能重命名项目目录'))
   const full = await into(dir, norm(want))
@@ -613,27 +597,31 @@ export async function renameInDir(dir: string, want: string, name: string): Prom
   const target = path.join(path.dirname(full), n)
   // 改成本身那个名字也算同名，直接当没改
   if (await exists(target)) throw Object.assign(new Error(t('已经有一个同名的文件或目录了')), { status: 409 })
-  await rename(full, target)
+  const why = await moveTracked(full, target)
   await touchFiles([full, target], 'panel')
-  return { path: relOf(dir, target) }
+  return {
+    path: relOf(dir, target),
+    ...(why && { untracked: t('已改名，但没记进 P4，提交前自己在 P4V 里补上：{why}', { why }) }),
+  }
 }
 
-/** 删除一个文件或空目录；非空目录不删，免得一次误删一整片 */
-export async function deleteInDir(dir: string, want: string): Promise<{ ok: true }> {
+/** 删除一个文件或空目录；非空目录不删，免得一次误删一整片。P4 里记成 p4 delete */
+export async function deleteInDir(dir: string, want: string): Promise<{ ok: true; untracked?: string }> {
   if (!norm(want).replace(/\/+$/, '')) throw new Error(t('不能删除项目目录'))
   const full = await into(dir, norm(want))
   const info = await lstat(full).catch(() => null)
   if (!info) throw new Error(t('文件已经不在了'))
+  let untracked = ''
   if (info.isSymbolicLink() || info.isFile()) {
     // 链接只删链接本身，不跟进去删它指向的东西
-    await unlink(full)
+    untracked = undroppedText(await removeTracked(full))
   } else if (info.isDirectory()) {
     const items = await readdir(full)
     if (items.length) throw new Error(t('目录里还有内容，不能删除'))
     await rmdir(full)
   } else throw new Error(t('只能删除文件或目录'))
   await touchFiles([full], 'panel')
-  return { ok: true }
+  return { ok: true, ...(untracked && { untracked }) }
 }
 
 /** 和 git 比一个文件的差异；新文件给整份内容，不是 git 仓库时只有说明 */
@@ -671,7 +659,8 @@ export async function applyFixesInDir(dir: string, fixes: FixApplyItem[]): Promi
   const out: FixApplyResult[] = []
   for (const [index, fix] of fixes.entries()) {
     const file = norm(fix.file.trim())
-    const done = (error?: string) => out.push({ index, file, ok: !error, ...(error && { error }) })
+    const done = (error?: string, untracked?: string) =>
+      out.push({ index, file, ok: !error, ...(error && { error }), ...(untracked && { untracked }) })
     // 缺文件、缺原文、缺改后内容的先报出来，不去碰文件
     const missing = !fixApplicable({ ...fix, file }) && replaceFix('', { ...fix, file })
     if (missing && !missing.ok) {
@@ -705,8 +694,7 @@ export async function applyFixesInDir(dir: string, fixes: FixApplyItem[]): Promi
       continue
     }
     try {
-      await writeFile(full, r.text, 'utf8')
-      done()
+      done('', untrackedText(await trackWrite(full, (f) => writeFile(f, r.text, 'utf8'))))
     } catch (e) {
       done(t('写入失败：{error}', { error: (e as Error).message }))
     }

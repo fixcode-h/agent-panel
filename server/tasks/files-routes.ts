@@ -1,6 +1,6 @@
 import { type Context } from 'hono'
 import { gitFileDiff, gitNumstat } from '../exec/git.ts'
-import { convChanges, parseScope, scopeChanges } from '../../shared/conv-changes.ts'
+import { changeList, convChanges, fileSpans, parseScope, scopeChanges } from '../../shared/conv-changes.ts'
 import { uploadFileOf } from '../uploads.ts'
 import {
   listDir,
@@ -18,6 +18,7 @@ import { getSettings } from '../settings.ts'
 import path from 'node:path'
 import { sessionInfo } from '../session-bar.ts'
 import { t } from '../../shared/i18n.ts'
+import { turnRecords } from '../../shared/turn/turn-records.ts'
 import { unkeptWhy } from '../../shared/turn/unkept.ts'
 import type { TasksScope } from './scope.ts'
 import { currentTask } from './read.ts'
@@ -46,7 +47,7 @@ export function registerFileRoutes(s: TasksScope) {
     const tk = await currentTask(s, c.req.param('id'))
     if (!tk) return s.bad(c, t('任务不存在'), 404)
     const file = c.req.query('path') ?? ''
-    if (!tk.changes.some((x) => x.path === file)) return s.bad(c, t('这个文件不在任务的改动里'))
+    if (!changeList(tk).some((x) => x.path === file)) return s.bad(c, t('这个文件不在任务的改动里'))
     const dir = await s.taskDir(tk)
     // 导入的任务改的是别人电脑上的文件，只能拼出 Agent 当时给出的改动
     const isGit = !tk.imported && !!dir && (await gitNumstat(dir, tk.baseRef).catch(() => null)) !== null
@@ -55,16 +56,20 @@ export function registerFileRoutes(s: TasksScope) {
       return c.json({ path: file, dir, diff, git: true, before: file in tk.baseline })
     }
     // 不是 git，但每一轮都有留底（ADR 0112）：按各轮的留底拼，还能单独撤销。正在回复的那一轮还没收，照旧看工具给的改动
-    const ch = convChanges(tk.messages)
+    // 撤回时截掉、文件留着的那几轮也在：右栏还列着它们改的
+    const turns = turnRecords(tk)
+    const ch = convChanges(turns)
     const why = ch.unkept.find((x) => x.path === file)?.why
-    if (!tk.imported && dir && !tk.working && !why && ch.turns.length && ch.files.some((x) => x.path === file)) {
-      const diff = await spansFileDiff(dir, ch.spans, file).catch(() => '')
-      if (diff) return c.json({ path: file, dir, diff, git: false, before: false, kept: true })
-    }
     const patches = tk.messages
       .flatMap((m) => m.tools)
       .filter((x) => x.kind === 'edit' && x.label === file && x.input)
       .map((x) => x.input!)
+    // 只用命令改过的，工具没给过它的改动
+    const now = tk.working && patches.length > 0
+    if (!tk.imported && dir && !now && !why && ch.turns.length && ch.files.some((x) => x.path === file)) {
+      const diff = await spansFileDiff(dir, fileSpans(turns, file), file).catch(() => '')
+      if (diff) return c.json({ path: file, dir, diff, git: false, before: false, kept: true })
+    }
     const note = why && { note: unkeptWhy(why) }
     return c.json({ path: file, dir, diff: patches.join('\n'), git: false, before: false, ...note })
   })
@@ -95,7 +100,7 @@ export function registerFileRoutes(s: TasksScope) {
     // 导入的任务看不到对方电脑上的文件：没有产出可列，卡片不显示
     if (!dir || tk.imported) return c.json({ files: [] })
     try {
-      return c.json({ files: await turnOutputs(dir, tk.messages, p.data.msgs, p.data.paths) })
+      return c.json({ files: await turnOutputs(dir, turnRecords(tk), p.data.msgs, p.data.paths) })
     } catch (e) {
       return s.bad(c, (e as Error).message)
     }
@@ -111,8 +116,12 @@ export function registerFileRoutes(s: TasksScope) {
     if (!ch.files.some((x) => x.path === file)) return s.bad(c, t('这个文件不在这个对话的改动里'))
     const dir = await s.taskDir(tk)
     if (!dir || tk.imported) return s.bad(c, t('导入的任务看不到对方电脑上的文件'))
+    const spans = fileSpans(
+      tk.messages.filter((m) => ch.turns.includes(m.id)),
+      file,
+    )
     try {
-      return c.json({ path: file, diff: await spansFileDiff(dir, ch.spans, file) })
+      return c.json({ path: file, diff: await spansFileDiff(dir, spans, file) })
     } catch (e) {
       return s.bad(c, (e as Error).message)
     }

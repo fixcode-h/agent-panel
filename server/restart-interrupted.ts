@@ -88,7 +88,8 @@ export async function autoResumeAfterRestart(o: {
   let failed = 0
   for (const x of list.tasks)
     try {
-      await o.call('POST', `/tasks/${x.id}/resume`, {})
+      // auto：面板自己接的，不替用户解除「先问用户」这类停点
+      await o.call('POST', `/tasks/${x.id}/resume`, { auto: true })
       log.info('task', '面板重启后自动继续', { task: x.id })
     } catch (e) {
       failed++

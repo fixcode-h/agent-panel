@@ -77,7 +77,7 @@ async function gitWorks(dir: string, snapshot: string) {
  */
 export async function filesSinceReview(
   dir: string,
-  task: Pick<Task, 'id' | 'messages' | 'changes' | 'worktree' | 'mergedAt' | 'placedAttachments'>,
+  task: Pick<Task, 'id' | 'messages' | 'changes' | 'worktree' | 'mergedAt' | 'placedAttachments' | 'child'>,
   mark: ReviewMark,
 ): Promise<FileChange[] | null> {
   const from = mark.snapshot
@@ -127,7 +127,14 @@ async function touched(
   const wt = task.worktree?.state === 'active' ? task.worktree : undefined
   if (!merged && wt) return null
   const own = merged
-    ? ownFiles({ messages: task.messages.filter((m) => m.at > merged), changes: [] }, dir)
+    ? ownFiles(
+        {
+          messages: task.messages.filter((m) => m.at > merged),
+          child: { cutTurns: task.child?.cutTurns?.filter((c) => c.at > merged) },
+          changes: [],
+        },
+        dir,
+      )
     : ownFiles(task, dir)
   // 这一轮还没结束：跑命令改的文件还没记进消息
   const now =
@@ -138,18 +145,27 @@ async function touched(
 }
 
 /**
- * 独立分支上还没合回父对话那边的文件：和原分支最近的共同提交就是上次收下的样子，拿它和 to（现在的快照）比。
- * 合父分支带进来的不算。原分支认不出来（开分支时在分离的 HEAD 上、后来被删了）返回 undefined
+ * 独立分支上次收下时停在哪个提交：和原分支最近的共同提交。
+ * 原分支认不出来（开分支时在分离的 HEAD 上、后来被删了）返回空
+ */
+export async function mergePoint(dir: string, wt: Pick<TaskWorktree, 'baseBranch'>): Promise<string> {
+  if (!wt.baseBranch) return ''
+  const r = await gitRun(dir, ['merge-base', `refs/heads/${wt.baseBranch}`, 'HEAD'])
+  return r.code === 0 ? r.stdout.trim() : ''
+}
+
+/**
+ * 独立分支上还没合回父对话那边的文件：上次收下的样子（mergePoint）和 to（现在的快照）比。
+ * 合父分支带进来的不算。原分支认不出来返回 undefined
  */
 export async function unmergedFiles(
   dir: string,
   wt: Pick<TaskWorktree, 'baseBranch'>,
   to: string,
 ): Promise<Set<string> | undefined> {
-  if (!wt.baseBranch) return undefined
-  const base = await gitRun(dir, ['merge-base', `refs/heads/${wt.baseBranch}`, 'HEAD'])
-  if (base.code !== 0) return undefined
-  const differ = await diffNames(dir, base.stdout.trim(), to)
+  const base = await mergePoint(dir, wt)
+  if (!base) return undefined
+  const differ = await diffNames(dir, base, to)
   if (!differ) throw new Error('比不出独立分支上还有什么没合回去')
   return differ
 }

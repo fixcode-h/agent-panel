@@ -4,7 +4,7 @@
  * 名字和目录都按白名单校验，不能借这个接口读写项目里的其他文件。
  */
 import { existsSync } from 'node:fs'
-import { lstat, mkdir, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
@@ -23,6 +23,8 @@ import { extraFiles } from '../library.ts'
 import { scanPath } from '../config-scan.ts'
 import { summarize } from '../../shared/config-scan/index.ts'
 import { clearSlashCache } from '../slash.ts'
+import { undroppedText, untrackedText, writeTracked } from '../project-data/index.ts'
+import { removeTracked } from '../vcs/tracked-files.ts'
 
 /** 技能列表：能放技能的目录（现在存不存在）+ 各目录下的技能 */
 const MAX = 60_000
@@ -94,14 +96,14 @@ export async function readProjectSkill(root: string, repo: string, name: string)
   }
 }
 
+/** 写 SKILL.md：P4 项目里先签出再写、新文件 add；没记进 P4 时 untracked 是给用户看的一句 */
 export async function writeProjectSkill(root: string, repo: string, name: string, content: string, create: boolean) {
   const p = skillPath(root, repo, name)
   if (create && existsSync(p.file)) throw new Error(t('「{name}」已经有了', { name }))
-  await mkdir(p.dir, { recursive: true })
   // 技能里的脚本要在 WSL / Linux 里跑，一律 LF、UTF-8：跟着项目设置写 CRLF 会让带 shebang 的脚本坏掉
-  await writeFile(p.file, content.replace(/\r\n?/g, '\n'), 'utf8')
+  const untracked = untrackedText(await writeTracked(p.file, content.replace(/\r\n?/g, '\n')))
   clearSlashCache()
-  return { dir: path.posix.join(repo, name) }
+  return { dir: path.posix.join(repo, name), ...(untracked && { untracked }) }
 }
 
 /** 新建技能：SKILL.md 先按骨架写好，脚本目录等用户自己加 */
@@ -109,12 +111,13 @@ export async function createProjectSkill(root: string, repo: string, name: strin
   return writeProjectSkill(root, repo, name, skillTemplate(name, description), true)
 }
 
+/** 删掉整个技能文件夹（软链接的只删链接，不动链接指向的原文件夹）；返回没记进 P4 时给用户看的一句 */
 export async function deleteProjectSkill(root: string, repo: string, name: string) {
   const p = skillPath(root, repo, name)
-  if (!existsSync(p.dir)) return
+  if (!existsSync(p.dir)) return ''
+  const untracked = undroppedText(await removeTracked(p.dir))
   clearSlashCache()
-  // 软链接的 Skill 只删链接，不动链接指向的原文件夹
-  return (await lstat(p.dir)).isSymbolicLink() ? unlink(p.dir) : rm(p.dir, { recursive: true })
+  return untracked
 }
 
 export function projectSkillsApi(deps: { projects: { get(id: string): Promise<Project | null> } }) {
@@ -192,8 +195,8 @@ export function projectSkillsApi(deps: { projects: { get(id: string): Promise<Pr
       '/file',
       guard(async (c) => {
         const root = await rootOf(c.req.query('projectId') ?? '')
-        await deleteProjectSkill(root, repo(c), name(c))
-        return c.json({ ok: true })
+        const untracked = await deleteProjectSkill(root, repo(c), name(c))
+        return c.json({ ok: true, ...(untracked && { untracked }) })
       }),
     )
 }

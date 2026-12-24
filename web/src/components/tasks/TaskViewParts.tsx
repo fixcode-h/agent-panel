@@ -161,7 +161,13 @@ export function FlowBar({
         open={asking}
         onOpenChange={setAsking}
         title={t('结束这个流程？')}
-        description={t('没完成的节点不再执行，已经做完的改动保留。之后输入的要求由主角色直接处理。')}
+        description={
+          !task.flowRun
+            ? t('没完成的节点不再执行，已经做完的改动保留。之后输入的要求由主角色直接处理。')
+            : task.flowRun.owner
+              ? t('没完成的节点不再执行，已经做完的改动保留。发起它的对话会收到通知，要再做一次从那边发起。')
+              : t('没完成的节点不再执行，已经做完的改动保留。要再做一次，在流程图里选中节点，退回到它重跑。')
+        }
         confirmText={t('结束流程')}
         onConfirm={() =>
           api

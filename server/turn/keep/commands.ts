@@ -20,7 +20,7 @@ import { p4Esc, p4Tree } from '../../vcs/p4-path.ts'
 import { p4Why } from '../../vcs/p4-why.ts'
 import { TREE_SKIP, watchTree, type TreeWatch } from '../../watch/tree.ts'
 import { queued } from '../queue.ts'
-import { absKey, commandRan, relIn } from './ledger.ts'
+import { absKey, commandRan, EARLY_MS, relIn } from './ledger.ts'
 
 /** 收尾时问 P4 最多等这么久：服务器没响应不能把这一轮的收尾拖住 */
 const P4_WAIT_MS = 8_000
@@ -32,8 +32,7 @@ const WATCHED_MAX = 5_000
 const ASK_MAX = 200
 /** 卡片上最多列这么多个命令改的文件 */
 export const COMMAND_FILES_MAX = 1_000
-/** 文件系统的时间戳比时钟粗一点；命令退出后写盘还可能晚一点到 */
-const EARLY_MS = 50
+/** 命令退出后写盘还可能晚一点到 */
 const LATE_MS = 1_500
 
 type Mark = { mtime: number; size: number } | null

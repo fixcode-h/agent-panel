@@ -19,6 +19,7 @@ import {
   extractDoc,
   type DocJob,
   type ProjectDoc,
+  type ProjectDocSaved,
   type ProjectDocs,
 } from '../../shared/docs.ts'
 import type { Agent, Project } from '../../shared/schema.ts'
@@ -30,6 +31,7 @@ import { childEnv } from '../exec/process.ts'
 import { log } from '../log.ts'
 import { getSettings } from '../settings.ts'
 import { projectFormat, writeTextFile } from '../file-format.ts'
+import { trackWrite, untrackedText } from '../project-data/index.ts'
 import { t } from '../../shared/i18n.ts'
 
 const TIMEOUT = 10 * 60_000
@@ -154,9 +156,10 @@ export function docsApi(deps: {
         await mkdir(path.dirname(full), { recursive: true })
         // 按项目设置（没设时跟随全局）的编码和换行符写：默认 UTF-8 无 BOM + LF
         const project = await deps.projects.get(c.req.param('id'))
-        await writeTextFile(full, p.data.content, projectFormat(project ?? undefined, await getSettings()))
+        const format = projectFormat(project ?? undefined, await getSettings())
+        const untracked = untrackedText(await trackWrite(full, (f) => writeTextFile(f, p.data.content, format)))
         log.info('docs', `保存 ${p.data.path}`, { dir, bytes: Buffer.byteLength(p.data.content) })
-        return c.json(await read(dir, p.data.path))
+        return c.json({ ...(await read(dir, p.data.path)), ...(untracked && { untracked }) } satisfies ProjectDocSaved)
       } catch (e) {
         return bad(c, (e as Error).message)
       }

@@ -131,6 +131,15 @@ await runRealShard(import.meta.filename, async (api) => {
     }
     await openEnv()
     await check(p, '独立分支-计数', ['3 个没合并'])
+    // 用户在终端里自己合回分支，面板收不到通知：切回这个页面时要重新问一次，不然「撤销」一直留着
+    {
+      const again = p
+        .waitForRequest((r) => /\/tasks\/[^/]+\/worktrees$/.test(r.url()), { timeout: 5000 })
+        .then(() => true)
+        .catch(() => false)
+      await p.evaluate(() => window.dispatchEvent(new Event('focus')))
+      if (!(await again)) errors.push('独立分支：切回页面时没有重新读分支合没合回')
+    }
     await checkOrder('排序')
     await check(p, '独立分支-顺序')
     // 右键菜单：行里右键能开菜单，菜单里有打开对话 / 合并 / AI 合并 / 复制 / 删除；

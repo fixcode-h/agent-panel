@@ -7,6 +7,7 @@ import { t } from '../i18n.ts'
 import { endTurn } from '../task.ts'
 import { grantsBefore, PUSH_RULE } from '../grants/store.ts'
 import type { CliDefinition } from '../clis.ts'
+import { unfollow } from '../plan/ask-first.ts'
 import type { Task, TaskMessage } from '../schema.ts'
 
 /** 用户亲手发的那条消息在第几条（工作流节点里的不算）；找不到返回 -1 */
@@ -87,7 +88,10 @@ export function rewoundTask(task: Task, i: number): Task {
     // 停下的那一轮已经撤掉了，停下的原因也不再成立（留着的进程是撤回时关掉的）
     stopReason: undefined,
     todos: [],
-    plans: task.plans.filter((p) => p.createdAt < removed.at),
+    plans: unfollow(
+      task.plans.filter((p) => p.createdAt < removed.at),
+      removed.at,
+    ),
     // 在被撤掉的那段对话里点的授权（放行规则、推送授权）跟着撤掉，之前点的保留（shared/grants/store.ts）
     grants: grantsBefore(task, removed.at),
   }
@@ -131,6 +135,8 @@ export function forkedTask(task: Task, i: number, newId: () => string) {
     requests: [],
     todos: [],
     archived: undefined,
+    // 撤回时截掉的几轮是原对话的事：留下的文件归它，合没合回也按它的分支算
+    ...(task.child?.cutTurns && { child: { ...task.child, cutTurns: undefined } }),
     // 推送授权只对点它的那个对话有效：分叉出来的是新对话，需要推送时重新问一次
     grants: {
       rules: (next < 0 ? (task.grants?.rules ?? []) : grantsBefore(task, task.messages[next].at).rules).filter(

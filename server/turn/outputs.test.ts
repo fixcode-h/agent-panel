@@ -45,4 +45,19 @@ test('本轮产出：新建、修改分得开，删掉的、源代码不算，�
   assert.ok(out.find((f) => f.path === 'demo.html')!.size > 0)
   // 没交上来的消息不算（上一轮的不累加）
   assert.deepEqual(await turnOutputs(dir, [msg], [], cand.paths), [])
+
+  // 下一轮把删掉的写回来、又改了新建的：写回来的是修改，新建的还是新建；单独撤掉的那个不算
+  writeFileSync(path.join(dir, 'gone.html'), '<p>back</p>\n')
+  writeFileSync(path.join(dir, 'demo.html'), '<title>改</title>\n')
+  writeFileSync(path.join(dir, 'docs/undone.md'), '# u\n')
+  const next = [{ from: to, to: await gitSnapshot(dir, []) }]
+  const again = {
+    id: 'm2',
+    turnChanges: { spans: next, files: await spansNumstat(dir, next), undone: ['docs/undone.md'] },
+  } as TaskMessage
+  const both = await turnOutputs(dir, [msg, again], ['m1', 'm2'], ['gone.html', 'demo.html', 'docs/undone.md'])
+  assert.deepEqual(
+    both.map((f) => `${f.path}:${f.status}`),
+    ['gone.html:modified', 'demo.html:added'],
+  )
 })

@@ -1,11 +1,13 @@
 import { Hono, type Context } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { Task } from '../../../../shared/schema.ts'
+import { aroundMerge } from '../../../turn/changes.ts'
 import { undoSpans, type UndoResult } from '../../../turn/spans.ts'
 import { settleTurn } from '../../../turn/track.ts'
 import { createWorktree } from '../../../exec/worktree.ts'
 import type { UndoRest } from '../../../../shared/api-contract/task-actions.ts'
-import { convChanges, earlierSpans } from '../../../../shared/conv-changes.ts'
+import { earlierSpans, fileSpans } from '../../../../shared/conv-changes.ts'
+import { mergedBackText, undoable } from '../../../../shared/turn/merged-back.ts'
 import { taskLog } from '../../log.ts'
 import { log } from '../../../log.ts'
 import { settleBefore, TaskBusyError } from '../../helpers.ts'
@@ -14,8 +16,10 @@ import { t } from '../../../../shared/i18n.ts'
 import type { TasksScope } from '../../scope.ts'
 import { forkedTask, rewoundTask, userMessageIndex } from '../../../../shared/restore/rewind.ts'
 import { readTask } from '../../read.ts'
+import { keepCutTurns } from '../../children/cut-turns.ts'
 import { restingTask } from '../../../../shared/tasks/resting.ts'
 import { keepTurn } from '../../slot.ts'
+import { afterRewind, askMerged } from '../../merge/merged-back.ts'
 import { changesAfterUndo, saveReverted, undoRest } from './revert.ts'
 import { planTaskReview } from './review.ts'
 import { trackDirect } from '../conversation/track.ts'
@@ -106,18 +110,28 @@ export function historyRoutes(s: TasksScope): Hono {
    * 第一条也能撤：等于清空对话重新开始（会话从头开）
    */
   app.post('/:id/rewind', async (c) => {
-    const task = await quietTask(s, c)
+    let task = await quietTask(s, c)
     if (task instanceof Response) return task
     const body = (await c.req.json().catch(() => ({}))) as { messageId?: string; files?: boolean }
     // 刚答完时这一轮的改动还在收尾（P4 要问服务器，慢的时候好几秒）：等它记上再算要撤哪些，不然最后一轮改的文件会漏
-    if (body.files) await settleTurn(task.id)
+    if (body.files) {
+      await settleTurn(task.id)
+      await askMerged(s, task)
+      // 上面两步都要等：又开始执行了就不撤
+      task = await quietTask(s, c)
+      if (task instanceof Response) return task
+    }
     const i = userMessageIndex(task, body.messageId)
     if (i < 0) return s.bad(c, t('找不到这条消息'))
     const removed = task.messages[i]
-    const cut = convChanges(task.messages.slice(i))
+    // 子对话已经合回父对话的几轮撤不了：一轮都没有能撤的就说清楚，不悄悄只撤对话；不连文件一起撤的照常
+    const { undo: cut, merged, left } = undoable(task, task.messages.slice(i))
+    if (body.files && !cut.turns.length && merged.length) return s.bad(c, mergedBackText(), 409)
     let reverted: string[] = []
     let rest: UndoRest = {}
     let dir = ''
+    /** 连文件一起撤掉了的那几轮 */
+    let undone: string[] = []
     /**
      * 等的时候对话又跑起来了：不截了（截的是正在跑的那一轮脚下的对话）。已经退回的文件照实记上，再撤一次才不会当成冲突；
      * 做掉了哪些（退回文件、停下 n 个子对话）都说清
@@ -137,42 +151,48 @@ export function historyRoutes(s: TasksScope): Hono {
       if (!dir) return s.bad(c, t('任务没有工作目录'), 404)
       let r: UndoResult
       try {
-        r = await undoSpans(
-          dir,
-          cut.spans,
-          cut.files.map((f) => f.path),
-          earlierSpans(task.messages, cut.turns[0], task.baseRef),
-        )
+        const files = cut.files.map((f) => f.path)
+        const earlier = earlierSpans(task.messages, cut.turns[0], task.baseRef)
+        r = await aroundMerge(dir, () => undoSpans(dir, cut.spans, files, earlier, (f) => fileSpans(left, f)), task.id)
       } catch (e) {
         return s.bad(c, t('撤销失败：{error}', { error: (e as Error).message }))
       }
       if (!r.ok) return c.json({ ok: false, conflicts: r.conflicts })
       reverted = r.files
+      undone = cut.turns
       rest = undoRest(r)
     }
     // 停在等下一句的先把留着的进程关掉再截（文件撤不干净时走不到这里，什么都没动）。
     // 停子对话之前做：已经又开始执行的，一个子对话都不碰
     if (!(await closeResting(s, task.id))) return busyAgain()
     const kids = await stopLaterChildren(s, task.id, removed.at)
-    // 对话怎么截、计划和推送授权怎么撤：同一份（shared/restore/rewind.ts）
-    const changes = reverted.length ? await taskChanges(dir, rewoundTask(task, i)).catch(() => null) : null
+    // 对话怎么截、计划和推送授权怎么撤：同一份（shared/restore/rewind.ts）；子对话截掉的几轮里还要用的改动记录留下来
+    const root = task.parentTaskId ? dir || (await s.taskDir(task)) : ''
+    const cutAt = (tk: Task, at: number) => {
+      const next = rewoundTask(tk, at)
+      keepCutTurns(next, tk.messages, root, undone)
+      return next
+    }
+    const changes = reverted.length ? await taskChanges(dir, cutAt(task, i)).catch(() => null) : null
     // 停子对话、算改动都要等：取现在的那份再截，等的时候改的名、置顶不丢
     const now = await s.store.get(task.id)
     const cur = now ? userMessageIndex(now, body.messageId) : -1
     if (!now || cur < 0) return s.bad(c, t('找不到这条消息'))
     if (s.live.has(task.id)) return busyAgain(kids.stopped)
-    const cutTask = rewoundTask(now, cur)
+    const cutTask = cutAt(now, cur)
     // 不是 git 的项目没有差异可以重算：按撤掉的文件改「更改」清单
     const updated = await s.store.update(task.id, {
       ...cutTask,
       changes: changes ?? changesAfterUndo(cutTask, reverted),
     })
     await archiveChildren(s, kids.ids)
+    await afterRewind(s, task.id, !!undone.length)
     taskLog(task.id, '撤回到一条消息', {
       files: reverted.length || undefined,
       children: kids.ids.length || undefined,
     })
-    return c.json({ ok: true, task: updated, text: removed.text, attachments: removed.attachments ?? [], ...rest })
+    const shown = (await readTask(s, task.id)) ?? updated
+    return c.json({ ok: true, task: shown, text: removed.text, attachments: removed.attachments ?? [], ...rest })
   })
 
   // 从某条消息分叉：新建一个对话，带着到这条消息为止的对话（含它的回复），原对话不动
@@ -226,8 +246,9 @@ export function historyRoutes(s: TasksScope): Hono {
       // 和用户自己发的一样挂到父对话的计划上：不挂的话父对话不知道它又动起来了，采纳后改的也没人等着收
       if (task.parentTaskId) await trackDirect(s, task, plan.text)
       try {
+        const msg = { text: plan.text, attachments: [], prompt: plan.prompt, review: true }
         // follow-up-ok: 用户自己点的「审查改动」
-        return c.json(await s.followUp(task.id, { text: plan.text, attachments: [], prompt: plan.prompt }))
+        return c.json(await s.followUp(task.id, msg))
       } catch (e) {
         if (e instanceof TaskBusyError) return s.bad(c, t('任务正在执行，请等它完成或先停止'), 409)
         throw e

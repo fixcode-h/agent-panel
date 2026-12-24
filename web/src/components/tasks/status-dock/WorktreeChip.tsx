@@ -2,7 +2,7 @@ import { ArrowRight, GitBranch, GitMerge, Loader2, Trash2 } from 'lucide-react'
 import { t } from '@shared/i18n'
 import type { Task } from '@shared/schema'
 import { cn } from '@/lib/utils'
-import { needsMerge } from '@/lib/worktrees'
+import { alive, needsMerge } from '@/lib/worktrees'
 import { Button } from '@/components/ui/button'
 import {
   WorktreeMark,
@@ -35,14 +35,16 @@ export function WorktreeChip({ task }: { task: Task }) {
     )
   if (!wt) return null
   const item = items?.find((x) => x.taskId === task.id)
-  const active = wt.state === 'active'
+  const active = item ? alive(item) : wt.state === 'active'
   const busy = actions.busy === task.id
   const summary = item
     ? worktreeSummary(item)
     : !active
-      ? wt.state === 'merged'
-        ? t('已合并到「{branch}」，分支已删除', { branch: wt.note || wt.baseBranch })
-        : t('已删除，改动没有合并')
+      ? task.child?.droppedAt
+        ? t('改动都撤掉了，分支已删除')
+        : wt.state === 'merged'
+          ? t('已合并到「{branch}」，分支已删除', { branch: wt.note || wt.baseBranch })
+          : t('已删除，改动没有合并')
       : t('在独立分支上执行，不改动项目目录')
   return (
     <span data-worktree-chip className="flex min-w-0 items-center gap-1.5">

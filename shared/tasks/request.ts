@@ -100,5 +100,7 @@ export const FlowAsk = z.object({
   /** 用户的回答（每个问题一行合起来的那段）：有了就画成已回答 */
   answer: z.string().optional(),
   answeredAt: z.string().optional(),
+  /** 运行停下以后才回答的：按选择再做一次走了哪条路（shared/flow/ask-again.ts）；没有是照常交给了节点或整个运行 */
+  redo: z.enum(['rerun', 'owner']).optional(),
 })
 export type FlowAsk = z.infer<typeof FlowAsk>

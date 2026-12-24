@@ -970,6 +970,30 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
     if (await p.getByText('全局生效', { exact: true }).count())
       errors.push('技能与 MCP：改为只在本项目后还标着「全局生效」')
     await check(p, '技能与MCP-改为只在本项目后')
+    // 新建、删掉一个技能：左边栏那一行的数字跟着变（它自己读一份，以前要换个项目才更新）
+    const ownCount = async () =>
+      Number(
+        /(\d+) \+ 继承/.exec(
+          await p
+            .getByRole('button', { name: /技能与 MCP/ })
+            .first()
+            .innerText(),
+        )?.[1],
+      )
+    const before = await ownCount()
+    const follows = (n, what) =>
+      api
+        .waitFor(async () => (await ownCount()) === n, { label: what, timeout: 8000 })
+        .catch(() => errors.push(`技能与 MCP：${what}以后左边栏的数字没跟着变`))
+    await p.getByRole('radio', { name: /^全部 \d+$/ }).click()
+    await p.getByRole('button', { name: '新建技能' }).click()
+    await p.getByPlaceholder('release-notes').fill('count-check')
+    await p.getByPlaceholder('例如：按团队约定写提交说明，先看改动再写').fill('核对数字用')
+    await p.getByRole('dialog').getByRole('button', { name: '创建' }).click()
+    await follows(before + 1, '新建技能')
+    await p.getByRole('button', { name: '删除 count-check' }).click()
+    await p.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
+    await follows(before, '删除技能')
     // 从项目页添加一个和全局工具同名的：和「MCP 工具」页一样提示、存不了（以前会把那条连令牌一起盖掉）
     await p.getByRole('button', { name: '添加 MCP' }).click()
     await p.getByPlaceholder('github', { exact: true }).fill('github')

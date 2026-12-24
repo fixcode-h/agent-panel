@@ -2,11 +2,14 @@ import type { Task, TaskMessage, ToolUse } from './schema.ts'
 import type { EndTurnRecord } from './turn-end.ts'
 import { PANEL_TOOL_RE, panelToolIn, panelToolName } from './panel-tools.ts'
 import { activePlan, openWork, waitingDeep } from './plan/index.ts'
+import { askFirst, askFirstText, justHeard } from './plan/ask-first.ts'
 import { panelWrap } from './wrap-up.ts'
 import { stepApplies } from './test-steps.ts'
 import { doneEvidence, gateFiles, verifyGateError, type GateStep, type TurnExtra } from './done-evidence.ts'
 import { phaseOf, revOf } from './bug/phase.ts'
 import { getCli } from './clis.ts'
+import { editedSince } from './review/edited-since.ts'
+import { undoneSince } from './turn/undone.ts'
 
 /**
  * 一轮怎么结束（设计稿 docs/openspec/changes/end-check-signal/design-v2.md）：
@@ -117,7 +120,8 @@ export function idleReminders(msgs: Pick<TaskMessage, 'role' | 'panel' | 'tools'
  * 已经请过、已经提醒过（nudged）、被收下的不算；返回原因，不该拦返回空。只看计划和改动清单，不跑 git
  */
 export function mergeOwedOf(
-  tk: Pick<Task, 'parentTaskId' | 'resolved' | 'child' | 'plans' | 'steps' | 'changes'>,
+  tk: Pick<Task, 'parentTaskId' | 'resolved' | 'child' | 'plans' | 'steps' | 'changes'> &
+    Partial<Pick<Task, 'messages' | 'worktree'>>,
   nudged: boolean,
 ): string {
   if (!tk.parentTaskId || tk.resolved || tk.child?.wrapRequest || nudged) return ''
@@ -125,13 +129,22 @@ export function mergeOwedOf(
   // 这时再按「没列计划但改过文件」算会让它把已经合进去的改动重新请一次收尾（用户 2026-11-05 报：
   // 子对话被提醒「你还没请父对话收尾」，又开一份计划、再交一次，父对话只好再收一次）
   if (!activePlan(tk) && tk.plans?.at(-1)?.steps.some((s) => panelWrap(s.wrapUp) && s.status === 'done')) return ''
+  // 改动被用户撤光了、之后又没动过文件（只回答了几句话）：没有要收的。逼它请了收尾，父对话一收就成了交付过
+  const { messages = [], child } = tk
+  const undone = undoneSince(tk)
+  if (undone && !editedSince({ messages, child }, undone)) return ''
   const plan = activePlan(tk)
   if (plan) {
     const wrapOpen = plan.steps.some((s) => panelWrap(s.wrapUp) && s.status !== 'done')
     return wrapOpen && !openWork(tk).length ? 'plan-wrap-left' : ''
   }
   // 没列计划的没有收尾步骤可看，看收下的标记；收下以后又改了的，一轮结束时再看（server/tasks/children/turn-end.ts）
-  return tk.changes.length && !tk.child?.accepted ? 'changed-no-plan' : ''
+  if (!tk.changes.length || tk.child?.accepted) return ''
+  // 完成以后又被叫起来、只回答了几句话的不算：以前交付过的改动还在清单里（shared/children/unaccepted.ts 的 settledAt）
+  const since = tk.child?.settledAt
+  return since && tk.messages && !editedSince({ messages: tk.messages, child: tk.child }, since)
+    ? ''
+    : 'changed-no-plan'
 }
 
 /**
@@ -140,7 +153,7 @@ export function mergeOwedOf(
  */
 export function endTurnCheck(
   tk: Pick<Task, 'parentTaskId' | 'resolved' | 'child' | 'plans' | 'steps' | 'changes'> &
-    Partial<Pick<Task, 'messages' | 'bug' | 'inlineEdit'>>,
+    Partial<Pick<Task, 'messages' | 'worktree' | 'bug' | 'inlineEdit'>>,
   outcome: string,
   need: string,
   /** 项目打开了「改了代码要跑过测试步骤才能结束」时传项目的测试步骤（见 shared/done-evidence.ts） */
@@ -163,6 +176,13 @@ export function endTurnCheck(
   const inline = openInlineEdit(tk)
   if (inline) return { ok: false, info: inline }
   const left = openWork(tk)
+  // 停在「先问用户」：不能按「计划没做完」拒绝，那句话是叫它接着做后面的步骤（推送、合并）
+  const ask = left.length ? askFirst(tk) : undefined
+  if (ask)
+    return {
+      ok: true,
+      info: `${END_WAITING}计划${askFirstText(ask)}已经问了就这样结束这一轮，用户回话会推给你，到时按他说的做。这次不算做完。`,
+    }
   // 没做完的步骤都在等结果（后台命令、子对话、子任务）：不算拒绝，告诉它这一轮就这样结束、结果出来面板会推回。
   // 以前这里按「计划没做完」拒绝，模型看到「没有结束」会再去查一遍进度（2026-12-11 实跑导出）
   if (left.length && left.every(waitingDeep))
@@ -170,7 +190,9 @@ export function endTurnCheck(
       ok: true,
       info: `${END_WAITING}计划里没做完的 ${left.length} 步都在等结果，这一轮直接结束，不用再调用工具；结果出来面板会推回给你，到时接着做。这次不算做完。`,
     }
-  if (left.length)
+  // 用户刚在停点上回了话、它还没动过计划：多半只是答了一句。拒绝的话等于叫它接着做后面的步骤
+  const heard = left.length > 0 && !!justHeard(tk)
+  if (left.length && !heard)
     return {
       ok: false,
       info: `${END_REJECTED}计划还有 ${left.length} 步没做完（${left
@@ -196,6 +218,12 @@ export function endTurnCheck(
       })
     : ''
   if (gateErr) return { ok: false, info: `${END_REJECTED}${gateErr}` }
+  if (heard)
+    return {
+      ok: true,
+      info: `${END_WAITING}这一轮就这样结束，计划里没做完的步骤留着，不算做完；用户下一句会推给你。他刚才要是让你接着做，就先用 set_plan 把要做的那一步标成进行中，接着做，不要停在这里。`,
+      end: { outcome, evidence },
+    }
   return {
     ok: true,
     info: '已结束这一轮。前面的回复已经说清了就不用再写；没说的用一句话补上，不要重复总结。',

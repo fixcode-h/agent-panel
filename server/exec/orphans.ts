@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { log } from '../log.ts'
+import { maskCommandLine } from '../secrets/spots.ts'
 import { DATA_DIR } from '../store.ts'
 
 /**
@@ -349,14 +350,14 @@ export async function cleanStaleCliProcesses(kill: (pid: number) => void): Promi
       if (!stillOurs(e, argv)) {
         log.warn('exec', '登记的 pid 现在跑的进程不像面板起的，跳过（pid 可能被复用）', {
           pid: e.pid,
-          argv: argv.slice(0, 300),
+          argv: maskCommandLine(argv).slice(0, 300),
         })
         continue
       }
       kill(e.pid)
       stopped++
       toCheck.push({ file, entry: e })
-      log.warn('exec', '清理上次留下的 CLI 进程', { pid: e.pid, argv: argv.slice(0, 300), cwd: e.cwd })
+      log.warn('exec', '清理上次留下的 CLI 进程', { pid: e.pid, argv: maskCommandLine(argv).slice(0, 300), cwd: e.cwd })
     }
     writeFileOf(file, survivors)
     survivorFiles.set(file, survivors)
@@ -427,7 +428,7 @@ async function killTracked(
     if (!stillOurs(e, argv)) {
       log.warn('exec', '登记的 pid 现在跑的进程不像面板起的，跳过（pid 可能被复用）', {
         pid: e.pid,
-        argv: argv.slice(0, 300),
+        argv: maskCommandLine(argv).slice(0, 300),
       })
       continue
     }

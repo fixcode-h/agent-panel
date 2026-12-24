@@ -103,4 +103,6 @@ export const EN_DATA_VERSION: Record<string, string> = {
     'Skills switched to per-project: can’t be found in their old location, so they are unavailable',
   '对话里点过的「一直允许」和推送授权：旧版本看不到，会重新问你':
     '“Always allow” choices and push permissions in conversations: not visible, so you’ll be asked again',
+  '你结束过工作流运行、计划停下来等你决定的那一步：旧版本里会一直写着在等你，让 Agent 更新一下计划':
+    'Plan steps waiting for your decision after you ended a workflow run: they keep showing as waiting for you; ask the agent to update the plan',
 }

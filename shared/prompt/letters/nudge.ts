@@ -42,6 +42,13 @@ export const planBlock = (p: PlanNudge) =>
   '直接调用工具去做，不用先说明；一步做完就用 set_plan 标完成，接着做下一步，直到计划做完再调用 end_turn（outcome: done）。' +
   BLOCKED_HOW
 
+/**
+ * 用户在「先问用户」的停点上刚回了话、Agent 还没照着动计划（shared/plan/ask-first.ts）：面板不知道他说的是「继续」还是只问一句，
+ * 不点名催下一步，只问一次。how 是 HEARD_TEXT；开头和上面两句一样，状态诊断按它认
+ */
+export const heardNudge = (p: Pick<PlanNudge, 'done' | 'total'>, how: string) =>
+  `【面板】你的计划才做了 ${p.done}/${p.total}。${how}答完、问完了就调用 end_turn（outcome: done）结束这一轮。`
+
 /** 有没开始的步骤、却没有进行中的步骤，对话在改文件、跑命令 */
 export const PLAN_NONE_RUNNING =
   '【面板】计划里现在没有进行中的步骤，你却在改文件、跑命令：先用 set_plan（partial: true，带步骤 id）把正在做的那一步标成进行中，已经做完的标完成，再接着做。'

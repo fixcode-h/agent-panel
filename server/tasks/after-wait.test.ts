@@ -354,7 +354,7 @@ test('等额度恢复：读设置、查用量的时候用户自己接手了，�
         },
       },
     },
-    routes: { request: async (url: string) => (resumed.push(url), new Response('{}')) },
+    routes: { request: async (url: string, o: RequestInit) => (resumed.push(`${url} ${o.body}`), new Response('{}')) },
   } as never)
   const run = async (id: string, during: () => Promise<void> | void) => {
     const g = door.arm()
@@ -369,7 +369,8 @@ test('等额度恢复：读设置、查用量的时候用户自己接手了，�
   const alone = await failed()
   const moved = await run(alone.id, () => {})
   assert.equal(moved.cli, 'codex', '没人接手：按备用顺序换')
-  assert.deepEqual(resumed, [`/${alone.id}/resume`])
+  // 带上 auto：不是用户点的「继续」，计划停在「先问用户」的不解除
+  assert.deepEqual(resumed, [`/${alone.id}/resume {"auto":true}`])
 
   // 用户发了话、又跑起来了
   const taken = await failed()
@@ -387,6 +388,10 @@ test('等额度恢复：读设置、查用量的时候用户自己接手了，�
   const picked = await failed()
   const own = await run(picked.id, async () => void (await seed.edit(picked.id, { model: 'mine' })))
   assert.equal(own.model, 'mine')
+
+  // 用户点了「解决」：不要它了，不替他接着跑
+  const solved = await failed()
+  await run(solved.id, async () => void (await seed.edit(solved.id, { resolved: true })))
   assert.equal(resumed.length, 1, '用户接手的都没有替他继续')
 })
 

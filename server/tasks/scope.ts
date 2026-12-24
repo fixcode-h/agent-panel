@@ -301,7 +301,7 @@ export interface TasksScope {
   lastReply: (task: Task) => string
   live: Map<string, Live>
   liveAgents: Agent[]
-  mergeLock: <T>(rootId: string, fn: () => Promise<T>) => Promise<T>
+  mergeLock: <T>(key: string, fn: () => Promise<T>) => Promise<T>
   mergeNudged: Set<string>
   merging: Set<string>
   messageParent: (
@@ -325,6 +325,7 @@ export interface TasksScope {
       kind: import('../../shared/schema.ts').PlanWait['kind']
       ref: string
       ok: boolean
+      dropped?: boolean
       onlyIfWaiting?: boolean
     },
     child?: {

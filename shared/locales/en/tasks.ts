@@ -673,8 +673,19 @@ export const EN_TASKS: Record<string, string> = {
     "Unfinished nodes won't run; changes already made are kept. Later requests go straight to the main role.",
   '这次运行已经结束，没完成的节点不再执行。之后的要求直接跟主角色说，需要时它会再走一遍流程。':
     "This run is over; unfinished nodes won't execute. Tell the main role what you need next and it will run the flow again when needed.",
+  '没完成的节点不再执行，已经做完的改动保留。发起它的对话会收到通知，要再做一次从那边发起。':
+    "Unfinished nodes won't run; changes already made are kept. The chat that started it will be told; start it again from there.",
+  '没完成的节点不再执行，已经做完的改动保留。要再做一次，在流程图里选中节点，退回到它重跑。':
+    "Unfinished nodes won't run; changes already made are kept. To run it again, pick a node in the flowchart and rerun from there.",
+  '你结束了这次运行：没完成的节点不再执行，已经做完的改动保留。要再做一次，从发起它的对话发起。':
+    "You ended this run. Unfinished nodes won't execute; changes already made are kept. To run it again, start it from the chat that started it.",
+  '你结束了这次运行：没完成的节点不再执行，已经做完的改动保留。要再做一次，在流程图里选中节点，退回到它重跑。':
+    "You ended this run. Unfinished nodes won't execute; changes already made are kept. To run it again, pick a node in the flowchart and rerun from there.",
   '任务正在执行，请先停止': 'The task is running; stop it first',
   只有工作流任务可以结束流程: 'Only workflow tasks can end a flow',
+  这次运行已经结束了: 'This run is already over',
+  '这次运行已经做完了，没有要结束的流程': 'This run is done, there is no flow left to end',
+  你决定接下来怎么办: 'your decision on what to do next',
   // 导出、导入、AI 分析
   已应用: 'Applied',
   看差异: 'View diff',
@@ -1148,6 +1159,15 @@ export const EN_TASKS: Record<string, string> = {
   子对话自己这一轮失败: 'The subconversation itself failed this turn',
   '计划还没做完：{list}': 'Plan not finished: {list}',
   '只剩合回父对话的分支，还没请你收尾': 'Only the merge back is left, but it has not asked you to wrap up',
+  '只剩请你验收，还没请你收尾': 'Only your acceptance is left, but it has not asked you to wrap up',
+  '改了文件，还没请你验收': 'It changed files but has not asked you to accept them',
+  '收下以后又改了文件，还没再请你验收':
+    'It changed files again after you accepted, and has not asked you to accept them',
+  '改动被撤掉了，等它重做': 'Its changes were undone; waiting for it to redo them',
+  '改了文件，还没请父对话验收': 'Files changed, but the parent conversation has not been asked to accept them',
+  '收下以后又改了文件，还没再请父对话验收':
+    'Files changed again after the parent conversation accepted, and it has not been asked again',
+  '{n} 个改过的文件还没请父对话验收': '{n} changed files not yet accepted by the parent conversation',
   '只剩合回，已请你收尾：用 finish_child 合并、标完成、删独立分支':
     'Only the merge back is left and it asked you to wrap up: use finish_child to merge, mark done and delete the branch',
   '交付完了：计划、后台命令、提问都收口了': 'Delivered: plan, background commands and questions are all closed',
@@ -1527,6 +1547,8 @@ export const EN_TASKS: Record<string, string> = {
   这一轮答完了: 'This turn is answered',
   '发消息或点「继续执行」接着做': 'Send a message or click Resume to continue',
   '发消息告诉它下一步，或者让它接着做计划': 'Send a message with the next step, or ask it to continue the plan',
+  '让它请验收，或去父对话右栏点「解决」':
+    'Have it ask the parent to accept, or click “Resolve” in the side pane of the parent',
   '父对话会收到状态；也可以直接在这里发消息让它接着做':
     'The parent gets a status report; you can also send a message here to make it continue',
   父子对话之间还没有来往的消息: 'No messages between parent and sub-conversations yet',

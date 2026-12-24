@@ -11,6 +11,7 @@ import { t } from '../../shared/i18n.ts'
 import type { Task } from '../../shared/schema.ts'
 import { taskDeleted } from '../../shared/task.ts'
 import { log } from '../log.ts'
+import { countedChildren } from './children/unaccepted.ts'
 import type { TasksScope } from './scope.ts'
 import { freshTask } from './read.ts'
 import { afterDepsLetter } from '../../shared/prompt/letters/notice.ts'
@@ -30,7 +31,7 @@ export function createAfterDeps(sc: TasksScope) {
       const k = await sc.store.get(kid.id)
       if (!k || !waitingAfter(k)) return { ok: false, info: `子对话「${kid.title}」已经不在等前置了` }
       const project = await sc.deps.projects.get(k.projectId)
-      if (!project) return { ok: false, info: '找不到子对话所在的项目' }
+      if (!project) return { ok: false, info: '找不到子对话所在的项目', lost: true }
       const agents = withProjectParams(await sc.deps.agents.list(), project)
       const first = k.messages.find((m) => m.role === 'user')?.text ?? ''
       clearStartWait(k)
@@ -60,15 +61,21 @@ export function createAfterDeps(sc: TasksScope) {
   /** 扫一遍父对话名下在等前置的子对话：能开始的启动，等不到的告诉父对话 */
   async function releaseAfter(parentId: string) {
     if (sc.shuttingDown) return
-    const kids = (await sc.store.childrenOf(parentId)).map((k) => freshTask(sc, k))
+    const kids = (await countedChildren(sc, parentId)).map((k) => freshTask(sc, k))
     for (const k of kids) {
       if (!waitingAfter(k) || taskDeleted(k) || k.archived || sc.live.has(k.id)) continue
       const d = afterDecision(afterIds(k), (id) => kids.find((x) => x.id === id))
       if (d.start) {
-        await launch(k).catch((e) => {
+        const failed = (e: unknown) => {
           log.error('task', '启动排在后面的子对话失败', { task: k.id, error: (e as Error).message })
           sc.alertOn(parentId, 'panel', t('启动排在后面的子对话时出错'), 'error')(e)
-        })
+        }
+        const r = await launch(k).catch(failed)
+        // 项目没了：每次有子对话收尾都会再扫到它，只说一次
+        if (r?.lost && !told.has(`${k.id}\nproject`)) {
+          told.add(`${k.id}\nproject`)
+          failed(new Error(t('子对话「{name}」所在的项目已经不存在', { name: k.title })))
+        }
         continue
       }
       const fresh = d.bad.filter((b) => !told.has(`${k.id}\n${b.id}\n${b.why}`))

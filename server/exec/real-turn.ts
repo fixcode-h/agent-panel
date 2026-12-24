@@ -30,6 +30,7 @@ import { currentTestSteps } from '../../shared/test-steps.ts'
 import { steers, waitChat } from './steering.ts'
 import { t } from '../../shared/i18n.ts'
 import { taskChanges } from '../own-changes.ts'
+import { peekTurnFiles } from '../turn/changes.ts'
 import { keepLongDiff, keptReviewDiff } from './review-kept.ts'
 import { gitSemantic } from './review-semantic.ts'
 import { yieldApiSlot } from './api-gate.ts'
@@ -308,7 +309,11 @@ export async function runRealTurn(ctx: RealContext) {
               : (files ??
                 (from
                   ? undefined
-                  : (await taskChanges(ctx.project.path, ctx.task).catch(() => null))?.map((c) => c.path)))
+                  : (
+                      await taskChanges(ctx.project.path, ctx.task, [], await peekTurnFiles(ctx.task.id)).catch(
+                        () => null,
+                      )
+                    )?.map((c) => c.path)))
             const d = await reviewDiff(ctx.project.path, ctx.task.baseRef, from, own, placedFiles(ctx.task))
             if (!d) return null
             // 二进制文件（表格、插件认领的扩展名）换成语义差异；整理出错只少这一节，不拦评审

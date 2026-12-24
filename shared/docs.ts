@@ -35,6 +35,11 @@ export interface ProjectDoc {
   tooLarge?: boolean
 }
 
+/** 存好的那份；untracked 是没记进 P4 时给用户看的一句（文件已经写好，提交前要自己补上） */
+export interface ProjectDocSaved extends ProjectDoc {
+  untracked?: string
+}
+
 export interface ProjectDocs {
   /** 项目目录 */
   dir: string

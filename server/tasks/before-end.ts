@@ -2,8 +2,9 @@ import type { Task } from '../../shared/schema.ts'
 import { planStalled, taskDeleted } from '../../shared/task.ts'
 import { AWAIT_POINTS, awaiting, type AwaitPoint } from '../../shared/tasks/awaiting.ts'
 import { isChatMode } from '../../shared/conv-mode.ts'
-import { planProgressKey, shortKey, type DriveBudget } from '../../shared/drive.ts'
-import { activePlan, needsFix, openWork, planProgress } from '../../shared/plan/index.ts'
+import { planAsk, shortKey, type DriveBudget } from '../../shared/drive.ts'
+import { activePlan } from '../../shared/plan/index.ts'
+import { askFirst } from '../../shared/plan/ask-first.ts'
 import {
   idleReminders,
   inputIndex,
@@ -21,11 +22,11 @@ import { changedSomething } from '../exec/turn-info.ts'
 import type { TasksScope } from './scope.ts'
 import { isolated } from './helpers.ts'
 import { readTask } from './read.ts'
-import { awaitFactsOf, awaitWhy, wrapKey, wrapWaiting, type KidsBusy } from './awaiting.ts'
+import { awaitFactsOf, awaitWhy, wrapAsk, wrapWaiting, type KidsBusy } from './awaiting.ts'
 import { clearAsked, noteAsked } from './turn-judge.ts'
-import { mergeOwedBlock, wrapWaitingBlock } from '../../shared/prompt/letters/wrap.ts'
+import { mergeOwedBlock } from '../../shared/prompt/letters/wrap.ts'
 import { childReviewOn } from './children/review-policy.ts'
-import { CHECK_REMINDER, planBlock } from '../../shared/prompt/letters/nudge.ts'
+import { CHECK_REMINDER } from '../../shared/prompt/letters/nudge.ts'
 import { pendingSteers, steerPendingBlock } from '../../shared/orchestra/steer-pending.ts'
 
 /**
@@ -111,15 +112,11 @@ export function createBeforeEnd(
     if (idleReminders(tk.messages) >= SPIN_MAX) return allowEnd('spin')
 
     // 子对话请父对话收尾了、父对话还没处理：先收尾（这时计划那一步写着「等子对话」，按计划会当成在等别人）
+    // 用户刚在「先问用户」上回了话的只问一次（wrapAsk 的 once），问过就按平常往下判
     const wrap = waitingAt('wrap-up') ? [] : await wrapWaiting(sc, tk)
-    if (wrap.length) {
-      return block(
-        tk,
-        'wrap-pending',
-        wrapKey(wrap),
-        wrapWaitingBlock(wrap.map((k) => ({ id: k.id, title: k.title, branch: k.worktree?.state === 'active' }))),
-      )
-    }
+    const owed = wrap.length ? wrapAsk(tk, wrap) : undefined
+    if (owed && !(owed.once && budget.can(tk.id, owed.key, 1, inputOf(tk)) !== 'ok'))
+      return block(tk, owed.once ? 'user-heard' : 'wrap-pending', owed.key, owed.block)
 
     // 子对话做完了、只差请父对话收尾却要结束（用户报过：说一句「现在收尾」就停，没调 submit_merge）：
     // 在同一轮里拦住。只看计划和改动清单，不跑 git；拦过的一轮结束后 nudgeMerge 不再重发（同一个记号）
@@ -149,16 +146,12 @@ export function createBeforeEnd(
     const plan = activePlan(tk)
     if (plan) {
       // 这一轮还在进行中（working 为真）：按「停下来以后」判断，其余条件和一轮结束后的提醒一样
-      if (!planStalled({ ...tk, working: false })) return allowEnd('plan-not-stalled')
+      if (!planStalled({ ...tk, working: false })) return allowEnd(askFirst(tk) ? 'ask-first' : 'plan-not-stalled')
       if (waitingAt('plan')) return allowEnd(waitingAt('plan'))
-      const p = planProgress(tk, plan)
-      const left = openWork(tk)
-      const failed = left.find(needsFix)
-      const next = failed ?? left.find((s) => s.status === 'running') ?? left[0]
-      return block(tk, 'plan-open', planProgressKey(plan), planBlock({ done: p.done, total: p.total, failed, next }), {
-        done: p.done,
-        total: p.total,
-      })
+      const ask = planAsk(tk, plan)
+      // 他这句话已经为收子对话问过一次了，不再换个说法问第二次
+      if (ask.once && (owed || budget.can(tk.id, ask.key, 1, inputOf(tk)) !== 'ok')) return allowEnd('user-heard')
+      return block(tk, ask.once ? 'user-heard' : 'plan-open', ask.key, ask.block, { done: ask.done, total: ask.total })
     }
 
     // 没列计划、也没用 end_turn 交代结束：问一句做完没有（用户 2026-11-05 定的说法），提醒不画进对话

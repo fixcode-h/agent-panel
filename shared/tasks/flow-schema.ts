@@ -22,6 +22,9 @@ export const FlowRunPhase = z.enum([
 ])
 export type FlowRunPhase = z.infer<typeof FlowRunPhase>
 
+/** 结束了的阶段：不会再自己往下跑，也不接收补充要求 */
+export const RUN_ENDED: readonly FlowRunPhase[] = ['done', 'discarded', 'cancelled']
+
 /** 运行的决定记录：确认、修改、追问、退回、补充说明；之后每个节点的提示都带上，知道哪些是用户明确要求的 */
 export const FlowDecision = z.object({
   at: z.string(),

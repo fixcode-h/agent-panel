@@ -19,6 +19,7 @@ import {
   waitNote,
 } from '../../shared/plan/index.ts'
 import type { PlanWait } from '../../shared/schema.ts'
+import { rearmDropped } from '../../shared/resume-kids.ts'
 import type { WakeBy } from '../../shared/wake.ts'
 import { withStage } from './children/stage-news.ts'
 import type { TasksScope } from './scope.ts'
@@ -107,7 +108,7 @@ export function createChildMessages(sc: TasksScope) {
     from: Task,
     body: string,
     inboxText = body,
-    settle?: { kind: PlanWait['kind']; ref: string; ok: boolean; onlyIfWaiting?: boolean },
+    settle?: { kind: PlanWait['kind']; ref: string; ok: boolean; dropped?: boolean; onlyIfWaiting?: boolean },
     /** 子对话的状态上报：带上是谁、什么状态（行右边写状态，点开能跳到子对话） */
     child?: { id: string; title: string; state: ConvState; reason?: string; result?: string },
     /** 发件对话：父对话里画成一行「接收消息」 */
@@ -125,7 +126,8 @@ export function createChildMessages(sc: TasksScope) {
       log.warn('task', '子对话的上报没能交给父对话：找不到父对话', { from: from.id, parent: parentId })
       return
     }
-    const hit = settle ? settleWait(parent, settle.kind, settle.ref, settle.ok) : []
+    const mark = settle?.dropped ? 'dropped' : undefined
+    const hit = settle ? settleWait(parent, settle.kind, settle.ref, settle.ok, undefined, mark) : []
     // 子对话的上报顺带把计划和名下子对话对齐：只在备注里写了「等 xxx」、没挂上等待的步骤也跟着收口
     if (child && syncKids(parent, await sc.planKids(parent.id))) {
       parent.updatedAt = new Date().toISOString()
@@ -239,6 +241,7 @@ export function createChildMessages(sc: TasksScope) {
     const parent = entry?.task ?? (await sc.store.get(child.parentTaskId))
     if (!parent || taskDeleted(parent)) return
     const now = new Date().toISOString()
+    rearmDropped(parent, child.id)
     const at = ensureChildStep(parent, child.id, child.title, now)
     const wait = at ? bindWait(parent, at, { kind: 'child', ref: child.id, label: child.title }, now) : ''
     // 这一轮重新算一次状态：上一次「已完成」的上报不能挡住这次做完后的上报

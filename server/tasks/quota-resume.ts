@@ -48,20 +48,21 @@ export function createQuotaResume(s: TasksScope) {
 
   /**
    * 还停在失败上、没人接手的那份：读设置、查用量要等，等的时候用户可能已经自己接着做了（发消息、重试、换模型）
-   * 或者删了。每次要写之前都从这里取，取到就马上改、马上写，中间不再等别的
+   * 或者删了、点了「解决」不要它了。每次要写之前都从这里取，取到就马上改、马上写，中间不再等别的
    */
   async function failedNow(id: string) {
     const task = await s.store.get(id)
-    if (s.shuttingDown || s.live.has(id) || !task || taskDeleted(task) || task.status !== 'failed') return null
+    if (s.shuttingDown || s.live.has(id) || !task || taskDeleted(task) || task.resolved) return null
+    if (task.status !== 'failed') return null
     return task
   }
 
-  /** 走「继续执行」同一个接口；没拉起来时把原因写进对话（错误一律显示给用户） */
+  /** 走「继续执行」同一个接口，写明是面板自己接的（auto）：不替用户解除「先问用户」这类停点；没拉起来时把原因写进对话（错误一律显示给用户） */
   async function resume(id: string) {
     const res = await s.routes.request(`/${id}/resume`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: '{}',
+      body: JSON.stringify({ auto: true }),
     })
     if (res.ok) return
     const why = ((await res.json().catch(() => ({}))) as { error?: string }).error ?? String(res.status)

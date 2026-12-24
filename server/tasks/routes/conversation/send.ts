@@ -13,7 +13,7 @@ import { BUG_CMD } from '../../../../shared/builtin/bug-method.ts'
 import { bugInPlace, inPlaceBugClosed } from '../../../../shared/bug/in-place.ts'
 import { currentTask } from '../../read.ts'
 import { trackDirect } from './track.ts'
-import { markFlowAsk } from '../../../../shared/flow/ask.ts'
+import { flowAskRefused, markFlowAskAnswered } from '../../flow-ask.ts'
 
 /**
  * POST /tasks/:id/messages：给对话发消息。执行中先试实时送到 CLI（等下一句、插话、read_user_notes），
@@ -45,20 +45,23 @@ export function sendRoute(s: TasksScope): Hono {
       prewarming: liveNow?.task.prewarming || undefined,
     })
     // 页面上发的消息最后有没有记进对话：没记进去时页面会撤掉本地那条，日志里要能看出是在哪一步丢的
-    const replied = (how: string, task: Task) => {
+    const replied = async (how: string, task: Task) => {
       const recorded = !messageId || task.messages.some((m) => m.id === messageId)
       taskLog(id, recorded ? '消息已记下' : '消息没有记进对话', { messageId, how, status: task.status })
+      // 回答「待你决定」：交出去了才标成已回答，交不出去时卡片和用户的选择都还在
+      if (flowAsk && !from) await markFlowAskAnswered(s, id, flowAsk, text)
       return task
     }
+    // 回答工作流里的「待你决定」：运行已经停下的不收，把原因和「再做一次」的说明交回卡片（flow-ask.ts）
+    const refused = flowAsk && !from ? await flowAskRefused(s, cur, flowAsk) : undefined
+    if (refused) return s.bad(c, refused.error, refused.status)
     // 进了回收站的对话和 GET /tasks/:id 一样当不存在：不能再往它里面发消息（否则会被重新拉起来跑一轮）
     if (cur?.deletedAt) return s.bad(c, t('任务不存在'), 404)
     if (cur?.imported) return s.bad(c, s.READONLY, 409)
-    // 回答工作流里的「待你决定」：先把那条标成已回答（卡片收起），回答本身照常按节点或整个运行交出去
-    if (flowAsk && !from) await markFlowAskAnswered(s, id, flowAsk, text)
     // 流程图里选中节点直接发给它：按节点状态插话、答确认、留给它开始时、或带意见退回重跑（flow-node-message.ts）
     if (node && !from) {
       const r = await s.flowRuns.toNode(id, { node, text, attachments, messageId })
-      return 'error' in r ? s.bad(c, r.error, 409) : c.json(replied(`node-${r.kind}`, r.task))
+      return 'error' in r ? s.bad(c, r.error, 409) : c.json(await replied(`node-${r.kind}`, r.task))
     }
     // 「/rule」：父对话发布全局规则，面板自己处理，不发给 CLI
     if (RULE_CMD.test(text.trim())) {
@@ -128,7 +131,7 @@ export function sendRoute(s: TasksScope): Hono {
           taskLog(id, '发消息失败', { messageId, error: e })
           throw e
         })
-        return c.json(replied(r.how, r.task))
+        return c.json(await replied(r.how, r.task))
       }
       // 打断：停下当前这一轮再发
       s.stopTask(id, 'supersede')
@@ -145,10 +148,9 @@ export function sendRoute(s: TasksScope): Hono {
     }
     try {
       const prompt = lead ? { prompt: `${lead}\n\n${text}` } : {}
-      return c.json(
-        // follow-up-ok: 用户自己发的消息
-        replied('new-turn', await s.followUp(id, { text, attachments, messageId, ...prompt, ...(peer && { peer }) })),
-      )
+      // follow-up-ok: 用户自己发的消息
+      const next = await s.followUp(id, { text, attachments, messageId, ...prompt, ...(peer && { peer }) })
+      return c.json(await replied('new-turn', next))
     } catch (e) {
       taskLog(id, '发消息失败', { messageId, error: e as Error })
       // 检查执行位和真正占到之间另一条请求先占了：按「正在执行」返回，不能冒成 500
@@ -157,14 +159,4 @@ export function sendRoute(s: TasksScope): Hono {
     }
   })
   return app
-}
-
-/** 「待你决定」标成已回答：在跑的改内存里那份（之后随这一轮落盘），不在跑的直接落盘 */
-async function markFlowAskAnswered(s: TasksScope, id: string, mid: string, text: string) {
-  const live = s.live.get(id)
-  const task = live?.task ?? (await s.store.get(id))
-  if (!task || !markFlowAsk(task, mid, text, new Date().toISOString())) return
-  taskLog(id, '回答待你决定', { message: mid })
-  if (live) live.rev++
-  await s.store.update(id, task)
 }

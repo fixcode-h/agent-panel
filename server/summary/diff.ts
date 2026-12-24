@@ -14,15 +14,22 @@ import { SUMMARY_DIFF_TASK_CHARS, SUMMARY_DIFF_TOTAL_CHARS, type DayProject } fr
 const SKIP_FILE =
   /(?:\.test\.|\.spec\.|(?:^|\/)(?:tests?|__tests__|fixtures|__snapshots__)\/|\.md$|\.lock$|package-lock\.json$|pnpm-lock\.yaml$|\.snap$)/i
 
-/** 一段统一差异按文件拆开，去掉不放的文件 */
-function keepFiles(diff: string) {
+/** 一段统一差异按文件拆开，去掉不放的文件和用户单独撤掉的（undone） */
+function keepFiles(diff: string, undone: string[] = []) {
   return diff
     .split(/(?=^diff --git )/m)
     .filter((part) => {
       const m = /^diff --git a\/(.+?) b\//.exec(part)
-      return m && !SKIP_FILE.test(m[1]) && !/^Binary files /m.test(part)
+      return m && !SKIP_FILE.test(m[1]) && !undone.includes(m[1]) && !/^Binary files /m.test(part)
     })
     .join('')
+}
+
+/** 一个对话留下来的代码改动：一段一段取，哪一轮里单独撤掉的只从那一轮里去掉，之后又改的照样给 */
+async function codeOf(dir: string, spans: DayProject['tasks'][number]['spans']) {
+  const parts: string[] = []
+  for (const { undone, ...span } of spans) parts.push(keepFiles(await spansDiff(dir, [span]), undone))
+  return parts.filter(Boolean).join('\n').trim()
 }
 
 /** 截到 max 字：在行尾断开，写明后面还有多少字没放 */
@@ -51,12 +58,10 @@ export async function attachCode(projects: DayProject[], dirOf: (projectId: stri
         if (left <= 0) return
         if (isBug(task) !== bugRound || !task.spans.length) continue
         // 快照被清理、目录没了时读不出来：这个对话就不给代码，报告照常生成（Bug 条目没有关键代码）
-        const diff = keepFiles(
-          await spansDiff(dir, task.spans).catch((e) => {
-            log.warn('summary', '取对话的代码改动失败', { task: task.id, error: (e as Error).message })
-            return ''
-          }),
-        ).trim()
+        const diff = await codeOf(dir, task.spans).catch((e) => {
+          log.warn('summary', '取对话的代码改动失败', { task: task.id, error: (e as Error).message })
+          return ''
+        })
         if (!diff) continue
         task.code = cut(diff, Math.min(SUMMARY_DIFF_TASK_CHARS, left))
         left -= task.code.length

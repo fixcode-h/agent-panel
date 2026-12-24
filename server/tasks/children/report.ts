@@ -16,6 +16,7 @@ import type { TasksScope } from '../scope.ts'
 import { letterResult } from '../../../shared/children/letter.ts'
 import { childSummaryCards } from '../../../shared/summary/card.ts'
 import { freshTask, readTask, turnAgain } from '../read.ts'
+import { countedTask } from './unaccepted.ts'
 import { blockedSinceRelease, stopFree } from '../../hooks/keep-going.ts'
 import type { ChildrenCtx } from './context.ts'
 import { childCountsOf, freshChildCounts } from './count.ts'
@@ -55,7 +56,7 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   if (sc.shuttingDown) return
   // 卡住了、面板正在重启它或找人接手：结论出来前不报中断 / 失败（恢复了照常报，换人接手由那边写信）
   if (sc.childRecovering(childId)) return
-  const tk = await readTask(sc, childId)
+  const tk = await countedTask(sc, childId)
   if (!tk?.parentTaskId) return
   // 它完成、失败、没了都可能影响排在它后面的子对话（shared/children/after.ts）：顺带扫一遍
   void sc
@@ -108,7 +109,7 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   // 不能按「状态没变」吞掉，见 nextMergeStall。面板不会再推它，吞掉的话父对话交回一次、它再停在同一处，两边就一直等着。
   // 用户放行停下的不算次数、只报一次：算进去的话，放行到头以后它真不请收尾，次数已经用完、父对话收不到
   const bugLeft = diagnosisLeft(tk)
-  const halfway = r.state === 'unfinished' && !released && !openWork(tk).length
+  const halfway = r.state === 'unfinished' && !released && !openWork(tk).length && !r.redo
   // 诊断流程还没走到头的不是只剩合回：催它收尾会被门禁退回来
   const mergeOnly = halfway && !bugLeft
   let stall: MergeStall | undefined
@@ -124,7 +125,10 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
     if (stall.n > MERGE_STALL_REPORTS) return
   } else mergeStalls.delete(childId)
   // 用户放行停下的和它自己停住的是两个结论：进度没变也要各报一次，不然放行到头以后真卡住了父对话不知道
-  const key = reportKey(tk, r.state) + (stall ? `|${stall.key}|${stall.n}` : '') + (released ? '|released' : '')
+  // 改动被撤光的又说过一轮才算新的：说完以后进程回收，状态从已完成变成已停止，要说的还是同一句
+  const key = r.redo
+    ? `redo|${tk.turnDoneAt}`
+    : reportKey(tk, r.state) + (stall ? `|${stall.key}|${stall.n}` : '') + (released ? '|released' : '')
   if (reportedState.get(childId) === key) return
   reportedState.set(childId, key)
   // 先取最新的回复：task.summary 要等整次执行收尾才更新，这一轮刚报完成（进程还在、或保活等下一句）时
@@ -137,43 +141,49 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   // 计划还没收尾、没写总结时才退回最后的回复
   const plan = tk.plans?.at(-1)
   const src = (plan?.doneAt && plan.summary.trim()) || reply
-  const brief = letterResult(src)
+  // 改动撤光以后收掉的：最后那条回复写的是已经撤掉的东西，带上的话父对话会当成交了
+  const dropped = r.settle === 'dropped'
+  const brief = letterResult(dropped ? '' : src)
   const summary = brief.text
   // 父对话里由面板自动显示的卡片（父对话不再自己写）：标题取子对话这一轮总结的「类型｜结论」，
   // 点标题跳到子对话里的详细总结；没写总结时为空。卡片只做展示，从回复里画
-  const cards = childSummaryCards(reply, tk.id)
+  const cards = dropped ? [] : childSummaryCards(reply, tk.id)
   // 只剩合回却没请收尾：父对话不能直接 finish_child（要等它请求），点明下一步，免得父对话收到了也不知道该做什么
   // 停了几次：面板自己提醒过一次 submit_merge 的也算上，父对话据此判断要不要换个说法或去问用户
   const stops = stall ? stall.n + (sc.mergeNudged.has(tk.id) ? 1 : 0) : 0
   // 面板提醒不限次数（2026-11-05）：停在这里是它说了卡住、或者连着几次提醒都没动手（空转保护）
   const stuck = sc.stuckAfterNudge(tk)
   const next = reportNextText(
-    released
-      ? { kind: 'user-released' }
-      : mergeOnly
-        ? {
-            kind: 'merge-only',
-            stops,
-            nudged: sc.mergeNudged.has(tk.id),
-            isolated: isolated(tk),
-            last: stall!.n >= MERGE_STALL_REPORTS,
-          }
-        : r.state === 'unfinished' && (bugLeft || diagnosisInFlow(tk))
-          ? {
-              kind: 'diagnosis',
-              id: tk.id,
-              stuck,
-              planless: !openWork(tk).length,
-              rejected: rejectStop(tk),
-              last: !!stall && stall.n >= MERGE_STALL_REPORTS,
-            }
-          : r.state === 'unfinished'
-            ? { kind: 'unfinished', id: tk.id, stuck, off: free === 'off' }
-            : r.state === 'stopped' && tk.stopReason === 'user'
-              ? { kind: 'user-stopped' }
-              : r.state === 'failed' || r.state === 'stopped'
-                ? { kind: 'retry', id: tk.id }
-                : null,
+    dropped
+      ? { kind: 'dropped' }
+      : r.redo
+        ? { kind: 'undone', id: tk.id }
+        : released
+          ? { kind: 'user-released' }
+          : mergeOnly
+            ? {
+                kind: 'merge-only',
+                stops,
+                nudged: sc.mergeNudged.has(tk.id),
+                isolated: isolated(tk),
+                last: stall!.n >= MERGE_STALL_REPORTS,
+              }
+            : r.state === 'unfinished' && (bugLeft || diagnosisInFlow(tk))
+              ? {
+                  kind: 'diagnosis',
+                  id: tk.id,
+                  stuck,
+                  planless: !openWork(tk).length,
+                  rejected: rejectStop(tk),
+                  last: !!stall && stall.n >= MERGE_STALL_REPORTS,
+                }
+              : r.state === 'unfinished'
+                ? { kind: 'unfinished', id: tk.id, stuck, off: free === 'off' }
+                : r.state === 'stopped' && tk.stopReason === 'user'
+                  ? { kind: 'user-stopped' }
+                  : r.state === 'failed' || r.state === 'stopped'
+                    ? { kind: 'retry', id: tk.id }
+                    : null,
   )
   // 中断、失败：没做完的步骤和最后一条要求一起交回（A6），父对话接着派或换人时不用再问一遍
   const broke = r.state === 'stopped' || r.state === 'failed'
@@ -200,14 +210,14 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
     tk,
     text,
     text,
-    r.settle === 'hold' ? undefined : { kind: 'child', ref: tk.id, ok: r.settle === 'ok' },
+    r.settle === 'hold' ? undefined : { kind: 'child', ref: tk.id, ok: r.settle !== 'fail', dropped },
     { id: tk.id, title: tk.title, state: r.state, reason: r.reason, result: summary },
     await sc.peerOf(tk, 'child', 'report', r.why, r.state === 'failed'),
     undefined,
     // 没做完停住的要叫起父对话；做完、失败的只在父对话自己停在一半、等着它的时候叫。
-    // 其余（中断、用户放行它停的）只放进收件箱
+    // 其余（中断、用户放行它停的、改动被用户撤光的）只放进收件箱
     r.settle === 'hold'
-      ? !!next && r.state === 'unfinished' && !released
+      ? !!next && r.state === 'unfinished' && !released && !r.redo
       : r.state !== 'stopped' && (await parentStalled(ctx, tk.parentTaskId)),
     cards,
   )

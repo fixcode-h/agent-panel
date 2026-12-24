@@ -74,6 +74,17 @@ test('停下时还有子任务在跑：即使这一轮已经答完，也不把�
   assert.equal(idle.task.status, 'done')
 })
 
+test('父对话终止的工作流运行：已经写了终止的原因，不再写「点「继续流程」接着做」', () => {
+  const said = (phase: string) => {
+    const { task, host } = chat([step({ slot: '' as never })])
+    Object.assign(task, { mode: 'workflow', flowRun: { owner: 'p', phase } })
+    finish(host, { ok: false, stopped: true, error: '' })
+    return task.messages.map((m) => m.text).join('')
+  }
+  assert.match(said('running'), /继续流程/)
+  assert.equal(said('cancelled'), '')
+})
+
 test('对话自己的 CLI 失败（不是停止）：在跑的子任务被中断并暂停，继续时接着做；工作流节点照旧记失败', () => {
   const bad = chat([step(), step({ id: 'n1', slot: '' as never })])
   const ac = new AbortController()

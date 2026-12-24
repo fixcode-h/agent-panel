@@ -23,11 +23,15 @@ import {
   lastFailureNote,
   runRunning,
   stopReasonText,
+  taskGone,
   timeAgo,
   type ChildEntry,
   type ConvState,
 } from '../task.ts'
 import { diagnosisLeft } from '../bug/phase.ts'
+import { unacceptedFiles, unacceptedText } from '../children/unaccepted.ts'
+import { askFirst } from '../plan/ask-first.ts'
+import { needsRedo } from '../turn/undone.ts'
 import { helperRunning } from './helpers.ts'
 import { stateWord, type StateWord } from './word.ts'
 
@@ -81,7 +85,7 @@ type DiagTask = Pick<
   deletedAt?: string
   userActions?: Task['userActions']
   /** 问过 git 的独立分支情况（页面从 /worktrees 拿）：记录上的 state 只写面板走过的动作，合回了也常常还是 active */
-  branch?: { baseBranch: string; merged: boolean; unreadable?: string }
+  branch?: { baseBranch: string; merged: boolean; emptied?: boolean; unreadable?: string }
   bug?: Task['bug']
   mergedAt?: string
 }
@@ -215,7 +219,7 @@ export function diagnoseTask(task: DiagTask, children: (ChildEntry & { title: st
       })
   }
 
-  if (unmerged && !task.child?.wrapRequest && state === 'unfinished')
+  if (unmerged && !task.child?.wrapRequest && state === 'unfinished' && !undoneOnly(task))
     items.push({
       kind: 'branch',
       text: branch?.unreadable
@@ -226,12 +230,24 @@ export function diagnoseTask(task: DiagTask, children: (ChildEntry & { title: st
         : t('独立分支里的改动还没合回父对话'),
       tone: 'warning',
     })
+  const left = state === 'unfinished' ? unacceptedFiles(task) : 0
+  if (left) items.push({ kind: 'branch', text: t('{n} 个改过的文件还没请父对话验收', { n: left }), tone: 'warning' })
 
   const { headline, tone } = headlineOf(task, state, word)
   // 停住了、用户能做什么：一句提示，放最后
   const hint = hintOf(task, state)
   if (hint) items.push({ kind: 'hint', text: hint, tone: 'subtle' })
   return { state, headline, tone, items } satisfies Diagnosis
+}
+
+/**
+ * 只剩「改动被用户撤光了、等人定要不要重做」：和父计划那一步、点「合并」的提示说同一件事，不说「还没合回」。
+ * 用户撤光以后自己又在分支里改了、提交了的不算：说成都没了，他会把分支连自己的提交一起删掉。已经收起的也不用再定
+ */
+function undoneOnly(task: DiagTask) {
+  const b = task.branch
+  const mine = !!b && !b.unreadable && !b.merged && !b.emptied
+  return !mine && !taskGone(task) && !openWork(task).length && !diagnosisLeft(task) && !!needsRedo(task)
 }
 
 function headlineOf(
@@ -259,6 +275,11 @@ function headlineOf(
     case 'wrapup':
       return { headline: t('只剩合回，在等父对话收尾'), tone: 'success' }
     case 'unfinished': {
+      // 停在「先问用户」：等的是用户定，说「计划还没做完」看不出要自己拿主意
+      if (askFirst(task)) return { headline: t('你结束了一次运行，在等你决定接下来怎么办'), tone: 'warning' }
+      if (undoneOnly(task)) return { headline: t('改动都撤掉了，还没重做'), tone: 'warning' }
+      const owed = !openWork(task).length && !diagnosisLeft(task) && unacceptedFiles(task)
+      if (owed) return { headline: unacceptedText(task, 'user'), tone: 'warning' }
       if (openPlan(task)) return { headline: t('这一轮结束了，但计划还没做完'), tone: 'warning' }
       // 查 Bug 停在半路的：分支上多半什么都没改，说「改动还没合回」会让人去催它合回
       if (diagnosisLeft(task)) return { headline: t('这一轮结束了，诊断流程还没走完'), tone: 'warning' }
@@ -266,7 +287,11 @@ function headlineOf(
       return { headline: left, tone: 'warning' }
     }
     default:
+      if (task.resolved && task.child?.droppedAt)
+        return { headline: t('已解决：改动都撤掉了，没有交付'), tone: 'success' }
       if (task.resolved) return { headline: t('已完成'), tone: 'success' }
+      // 没提交过就撤光的，分支和原分支一样，状态是答完了：也写清改动没了
+      if (undoneOnly(task)) return { headline: t('改动都撤掉了，还没重做'), tone: 'warning' }
       return task.cliAlive && task.awaitingUser
         ? { headline: t('这一轮答完了，在等你的下一句'), tone: 'success' }
         : { headline: t('这一轮答完了'), tone: 'success' }
@@ -275,7 +300,11 @@ function headlineOf(
 
 function hintOf(task: DiagTask, state: ConvState): string {
   if (state === 'stopped' || state === 'failed') return t('发消息或点「继续执行」接着做')
+  if (state === 'unfinished' && askFirst(task)) return t('发消息告诉它接着做还是不做，它不会自己往下推')
+  if ((state === 'unfinished' || (state === 'done' && !task.resolved)) && undoneOnly(task))
+    return t('要重做就在这里发消息告诉它；不做了就去父对话右栏点「解决」')
   if (state === 'unfinished' && !task.parentTaskId) return t('发消息告诉它下一步，或者让它接着做计划')
+  if (state === 'unfinished' && unacceptedFiles(task)) return t('让它请验收，或去父对话右栏点「解决」')
   if (state === 'unfinished') return t('父对话会收到状态；也可以直接在这里发消息让它接着做')
   return ''
 }

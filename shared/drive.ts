@@ -1,5 +1,8 @@
 import type { TaskPlan } from './schema.ts'
 import type { DriveCount } from './tasks/runtime-schema.ts'
+import { HEARD_TEXT, justHeard } from './plan/ask-first.ts'
+import { needsFix, openWork, planProgress, type PlanTask } from './plan/index.ts'
+import { heardNudge, planBlock, planNudge } from './prompt/letters/nudge.ts'
 
 /**
  * 对话自驱（ADR 0041）的共用规则。这一版先放「进度指纹」：面板推对话接着做的次数按它算，
@@ -15,6 +18,26 @@ export function planProgressKey(plan: Pick<TaskPlan, 'id' | 'steps'>): string {
     ...(s.children ?? []).map((c) => `${s.id}/${c.id}:${c.status}`),
   ])
   return `${plan.id}|${items.join(',')}`
+}
+
+/**
+ * 计划没做完就要停：按什么记次数、对它说什么。结束前钩子（block）和一轮结束后的提醒（nudge）用同一份，不各算一遍。
+ * once：用户刚在「先问用户」的停点上回了话、Agent 还没动过计划（justHeard）。面板不读他说了什么，
+ * 点名催下一步（多半是推送）等于替他说了「继续」；完全不催，他说了「继续」、Agent 只应一声就停的又会卡住。
+ * 所以只按这次回话问一次、不点名哪一步，问过还停着就当在等用户，也不留警告
+ */
+export function planAsk(tk: PlanTask, plan: TaskPlan) {
+  const { done, total } = planProgress(tk, plan)
+  const heard = justHeard(tk)
+  if (heard) {
+    const text = heardNudge({ done, total }, HEARD_TEXT)
+    return { key: `${plan.id}|heard:${heard}`, once: true, done, total, nudge: text, block: text }
+  }
+  const left = openWork(tk)
+  // 要修的步骤（等的结果没成功、工作流没走完）先处理：不点明的话对话会跳过它往下做，或者干脆停着
+  const failed = left.find(needsFix)
+  const p = { done, total, failed, next: failed ?? left.find((s) => s.status === 'running') ?? left[0] }
+  return { key: planProgressKey(plan), once: false, done, total, nudge: planNudge(p), block: planBlock(p) }
 }
 
 /** 日志里写的短指纹：完整的 key 可能很长，排查时只要能看出变没变 */

@@ -20,7 +20,7 @@ import { FlowRun } from '../tasks/flow-schema.ts'
 import { WRAP_FLOW, WRAP_NODE, placeWrap, withWrapUp, wrapRoles } from './run-wrap.ts'
 import { COL } from './index.ts'
 import { Workflow, type Task, type TaskStep } from '../schema.ts'
-import { taskTitle } from '../task.ts'
+import { closeFlow, taskTitle } from '../task.ts'
 
 /** 工作流运行（docs/openspec/changes/workflow-runs/design.md）：进度怎么说、决定记录、退回、父对话怎么挑工作流 */
 const step = (id: string, status: TaskStep['status'], title = id, extra: Partial<TaskStep> = {}) =>
@@ -100,6 +100,48 @@ test('rewindTo：退回的节点和之后的节点、连同节点下面的步骤
   assert.deepEqual(st, { a: 'done', 'a/s1': 'done', b: 'pending', 'b/s1': 'pending', c: 'pending' })
   assert.ok(!tk.steps.find((s) => s.id === 'b')!.awaitConfirm)
   assert.deepEqual(rewindTo(tk, '不存在'), [])
+})
+
+test('用户结束过流程再退回：没轮到、标成跳过的并行节点也改回待执行，不然它再也不跑、后面的节点少一份输入', () => {
+  const tk = {
+    flowClosed: true,
+    steps: [step('a', 'done', '方案'), step('b', 'skipped', '调研'), step('c', 'skipped', '汇总')],
+  } as unknown as Task
+  rewindTo(tk, '汇总')
+  assert.deepEqual(
+    tk.steps.map((s) => s.status),
+    ['done', 'pending', 'pending'],
+  )
+  assert.equal(tk.flowClosed, undefined)
+})
+
+test('失败后点「结束流程」：运行页最新一轮跟着收成停止，不再挂红色的失败；停在等确认的不再等；做完的一轮不动', () => {
+  const at = '2026-12-20T08:00:00.000Z'
+  const mk = (status: string, endedAt = '') =>
+    run(
+      {
+        status: 'failed',
+        steps: [step('a', 'done'), step('b', 'failed'), step('c', 'pending', 'c', { awaitConfirm: true })],
+        runs: [{ id: 1, status, startedAt: at, endedAt }] as never,
+        messages: [],
+      },
+      { phase: 'failed' },
+    )
+  const tk = mk('failed')
+  closeFlow(tk, 'm1', at)
+  assert.deepEqual([tk.status, tk.flowRun!.phase], ['done', 'cancelled'])
+  assert.deepEqual([tk.runs![0].status, tk.runs![0].endedAt], ['stopped', at])
+  assert.deepEqual(
+    tk.steps.map((s) => [s.status, !!s.awaitConfirm]),
+    [
+      ['done', false],
+      ['skipped', false],
+      ['skipped', false],
+    ],
+  )
+  const done = mk('done', '2026-12-19T00:00:00.000Z')
+  closeFlow(done, 'm1', at)
+  assert.deepEqual([done.runs![0].status, done.runs![0].endedAt], ['done', '2026-12-19T00:00:00.000Z'])
 })
 
 const LIST: WorkflowEntry[] = [

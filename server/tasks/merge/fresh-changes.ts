@@ -15,7 +15,8 @@ import { isGit } from '../helpers.ts'
 export async function catchUpChanges(tk: Task, dir: string): Promise<string> {
   const unread = await catchUpKept(tk, dir)
   if (unread) return unread
-  const now = await taskChanges(dir, tk, await peekTurnFiles(tk.id).catch(() => [])).catch(() => null)
+  const turn = await peekTurnFiles(tk.id).catch(() => [])
+  const now = await taskChanges(dir, tk, turn, turn).catch(() => null)
   if (!now?.length) return ''
   const all = new Map(tk.changes.map((c) => [c.path, c]))
   for (const c of now) all.set(c.path, c)
@@ -51,14 +52,13 @@ export const editedAfterAccept = (tk: Task, dir: string, at: string): Promise<bo
     .catch(() => true)
 
 /**
- * 上次验收之后又用改文件的工具改过没有：一轮结束时看还能不能凭上次验收收口。只认工具调用，不看快照和留底：
- * 父对话收下以后马上接着在同一个目录里做事，那里面分不清是谁改的，没再改的也会被拦下
+ * 上次验收之后又用改文件的工具改过哪些文件：没有快照、没有留底可看时（server/tasks/children/unaccepted.ts）只能认工具调用
  */
-export const handEditedSince = (tk: Task, dir: string, at: string): boolean => {
+export const editedAfter = (tk: Task, dir: string, at: string): string[] => {
   const later = tk.messages
     .filter((m) => m.at > at)
     .map((m) => ({ ...m, turnChanges: undefined, tools: m.tools.filter((x) => !x.failed) }))
-  return [...ownFiles({ messages: later, changes: [] }, dir)].some((f) => !generatedFile(f))
+  return [...ownFiles({ messages: later, changes: [] }, dir)].filter((f) => !generatedFile(f))
 }
 
 /** 请求收尾的那一刻记个标记。git 项目不记：共用目录里的快照分不清是它改的还是父对话改的，会误拦 */

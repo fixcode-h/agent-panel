@@ -36,8 +36,15 @@ export const taskActionsContract = {
   resume: endpoint({
     method: 'POST',
     path: '/tasks/:id/resume',
-    // model、efforts：「换个模型重试」时带上，服务端占住执行位之后改模型再重发
-    body: z.object({ latest: z.boolean(), model: z.string().optional(), efforts: z.array(z.string()).optional() }),
+    // model、efforts：「换个模型重试」时带上，服务端占住执行位之后改模型再重发。
+    // auto：面板自己接着跑的（到点、重启后自动继续），不是用户点的「继续」：只把被打断的那一轮接上，
+    // 计划停在「先问用户」、用户放行过「先停在这里」的都不解除
+    body: z.object({
+      latest: z.boolean(),
+      model: z.string().optional(),
+      efforts: z.array(z.string()).optional(),
+      auto: z.boolean().optional(),
+    }),
     res: TaskRes,
   }),
   /** 打开旧对话时在后台用 --resume 启动，先停在等下一句上 */
@@ -88,6 +95,16 @@ export const taskActionsContract = {
       task: TaskRes,
       nudge: shaped<ChildAskNudge | undefined>(z.looseObject({ ok: z.boolean() }).optional()),
     }),
+  }),
+  /**
+   * 工作流运行停下以后才回答「待你决定」：按这个选择再做一次（shared/flow/ask-again.ts）。
+   * to 是实际走的路：rerun 退回到提问的节点重跑，owner 发给了发起它的对话；做不到时报错写清原因，不标成已回答
+   */
+  flowAskAgain: endpoint({
+    method: 'POST',
+    path: '/tasks/:id/flow-ask/:mid/again',
+    body: z.object({ answers: z.array(z.string().trim().min(1).max(20000)).min(1).max(20) }),
+    res: z.object({ task: TaskRes, to: z.enum(['rerun', 'owner']) }),
   }),
   /** 子对话请用户决定的提问，用户点了关闭：都不回答，子对话终止 */
   closeParentAsks: endpoint({ method: 'POST', path: '/tasks/:id/parent-asks/close', res: TaskRes }),

@@ -15,6 +15,8 @@ import type { PickedFlow } from '../../shared/flow/run.ts'
 import { RUN_ENDED, runEntry, runLine, runNodes, rewindTo, skipNodes } from '../../shared/flow/run.ts'
 import { newTask } from '../../shared/task.ts'
 import { settleWait } from '../../shared/plan/index.ts'
+import { askFirst } from '../../shared/plan/ask-first.ts'
+import { rearmWait } from '../../shared/resume-kids.ts'
 import { clip } from '../../shared/text.ts'
 import { t } from '../../shared/i18n.ts'
 import { commitWorktree, createWorktree } from '../exec/worktree.ts'
@@ -30,6 +32,24 @@ import { messageNode, type NodeMessageInput } from './flow-node-message.ts'
 
 const now = () => new Date().toISOString()
 const bad = (info: string) => ({ ok: false, info })
+
+/** 用户结束了这次运行：没做完的改动在哪（写进给父对话的信，见 flowRunLetter） */
+const leftAt = (run: Task) =>
+  run.worktree?.state === 'active' ? 'branch' : run.flowRun?.kind === 'change' ? 'shared' : 'none'
+
+/**
+ * 改父对话的计划并落盘：等存好了再往下走（写信叫醒它、接着跑），它那一轮的提示词里看到的才是改完的计划。
+ * fn 返回有没有改
+ */
+async function editOwnerPlan(sc: TasksScope, ownerId: string, fn: (owner: Task) => boolean) {
+  try {
+    const saved = await sc.store.edit(ownerId, (tk) => (fn(tk) ? { plans: tk.plans } : null))
+    const e = sc.live.get(ownerId)
+    if (saved && e) e.rev++
+  } catch (e) {
+    log.warn('task', '更新父对话计划里等运行的那一步失败', { task: ownerId, error: (e as Error).message })
+  }
+}
 
 export function createFlowRuns(sc: TasksScope) {
   const get = async (id: string) => await readTask(sc, id)
@@ -253,6 +273,8 @@ export function createFlowRuns(sc: TasksScope) {
         : []
       return bad(`没有「${at}」这个节点${names.length ? `：节点有 ${names.join('、')}` : ''}`)
     }
+    // 终止过的又接着跑：计划里等它的那一步回到等待中，跑完时结果才对得上
+    await editOwnerPlan(sc, owner.id, (x) => rearmWait(x, 'workflow', tk.id))
     void resume(tk.id)
     return { ok: true, info: `已退回到「${at}」，${back.length} 个节点会带着意见重跑` }
   }
@@ -291,7 +313,7 @@ export function createFlowRuns(sc: TasksScope) {
       note(x, t('父对话终止了这次运行：{why}', { why }))
     })
     await halt(tk.id, 'parent')
-    settle(owner.id, tk.id, false)
+    await settle(owner.id, tk.id, false)
     const kept = tk.worktree?.state === 'active' ? '改过的文件还在它的分支上，用 finish_workflow discard 放弃。' : ''
     return { ok: true, info: `已终止。${kept}` }
   }
@@ -324,20 +346,19 @@ export function createFlowRuns(sc: TasksScope) {
       x.worktree = tk.worktree
       note(x, action === 'merge' ? t('父对话把这次运行的改动合回了') : t('父对话放弃了这次运行的改动'))
     })
-    settle(owner.id, tk.id, action === 'merge')
+    await settle(owner.id, tk.id, action === 'merge')
     return { ok: true, info: action === 'merge' ? '已合回你的目录，分支已删除' : '已放弃这次运行的改动，分支已删除' }
   }
 
-  /** 父对话计划里等这次运行的那一步：运行有了结论就收口（合回、完成算成，终止、放弃算没成） */
-  function settle(ownerId: string, runId: string, ok: boolean) {
-    const e = sc.live.get(ownerId)
-    void (async () => {
-      const owner = e?.task ?? (await sc.store.get(ownerId))
-      if (!owner || !settleWait(owner, 'workflow', runId, ok).length) return
-      if (e) e.rev++
-      await sc.store.update(ownerId, owner)
-    })().catch((err) => log.warn('task', '收口父对话计划里等运行的那一步失败', { task: ownerId, error: String(err) }))
-  }
+  /** 父对话计划里等这次运行的那一步：运行有了结论就收口（合回、完成算成，终止、放弃算没成；stopped：用户自己结束的，先问用户） */
+  const settle = (ownerId: string, runId: string, ok: boolean, stopped = false) =>
+    editOwnerPlan(
+      sc,
+      ownerId,
+      (tk) =>
+        settleWait(tk, 'workflow', runId, ok, undefined, stopped ? 'stopped' : undefined).length > 0 ||
+        (stopped && !!askFirst(tk)),
+    )
 
   /**
    * 运行这一轮收完（run.ts 的收尾里调）：按阶段给父对话写信。只写要它出面的几种：等决定（失败）、待合回、完成；
@@ -355,13 +376,15 @@ export function createFlowRuns(sc: TasksScope) {
     // 信按这一轮收完时的样子写：下面要等读盘、写盘，等的时候用户可能又点了继续，run 会跟着变成「执行中」
     const { phase } = f
     const last = [...run.messages].reverse().find((m) => m.error)?.text ?? ''
-    const body = flowRunLetter({ line: runLine(runEntry(run)!), phase, error: last, summary: f.summary })
+    const line = runLine(runEntry(run)!)
+    const body = flowRunLetter({ line, phase, error: last, summary: f.summary, left: leftAt(run) })
     const owner = await get(f.owner)
     await edit(run.id, (x) => {
       if (x.flowRun!.phase === phase) x.flowRun!.told = phase
     })
     if (!owner) return
-    if (phase === 'done' || phase === 'cancelled') settle(owner.id, run.id, phase === 'done')
+    if (phase === 'done' || phase === 'cancelled')
+      await settle(owner.id, run.id, phase === 'done', phase === 'cancelled')
     await sc.wakeTask(owner.id, run, body, { panel: 'workflow' })
   }
 

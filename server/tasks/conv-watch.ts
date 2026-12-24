@@ -24,6 +24,7 @@ import { taskDeleted } from '../../shared/task.ts'
 import { log } from '../log.ts'
 import { getSettings } from '../settings.ts'
 import { cancelOwn, cancelStopped, register, userNote, watchRoutes } from './conv-watch-api.ts'
+import { unacceptedCounted } from './children/unaccepted.ts'
 import { currentTask, metaTask, readTask } from './read.ts'
 import type { TasksScope } from './scope.ts'
 import { onTaskChange } from './store.ts'
@@ -84,6 +85,7 @@ export async function persist(sc: TasksScope, tk: Task) {
 }
 
 async function viewOf(sc: TasksScope, id: string): Promise<TargetView | undefined> {
+  await unacceptedCounted(id)
   const tk = await currentTask(sc, id)
   if (!tk) return undefined
   return targetView(tk, (await sc.liveOf(tk)).state)

@@ -72,6 +72,23 @@ test('计划只剩合回那一步、没列计划但改过文件：该请收尾�
   const accepted = { changes: [{ path: 'a.ts', add: 1, del: 0 }], child: { accepted: true } }
   assert.equal(mergeOwedOf(kid(accepted), false), '', '没列计划、父对话已经收下')
   assert.equal(mergeOwedOf(kid({ ...accepted, plans: plan('pending') }), false), 'plan-wrap-left', '收下以后又列了新的')
+  // 完成以后又被叫起来：以前交付过的改动还在清单里，只回答了几句话的不拦，又改了的才拦
+  const reopened = (tools: object[]) => ({
+    changes: accepted.changes,
+    child: { settledAt: at },
+    messages: [{ role: 'agent', at: '2999-01-01T00:00:00.000Z', tools }],
+  })
+  assert.equal(mergeOwedOf(kid(reopened([])), false), '', '完成以后只问答')
+  assert.equal(mergeOwedOf(kid(reopened([{ kind: 'edit', label: 'a.ts' }])), false), 'changed-no-plan')
+  // 改动被用户撤光以后（shared/turn/undone.ts）也一样：只回答了几句话的没有东西可收，重做了的才要请
+  const revertedAt = '2998-01-01T00:00:00.000Z'
+  const gone = { role: 'agent', at, tools: [], turnChanges: { files: [{ path: 'a.ts' }], spans: [], revertedAt } }
+  const undone = (tools: object[]) => ({
+    plans: plan('pending'),
+    messages: [gone, { role: 'agent', at: '2999-01-01T00:00:00.000Z', tools }],
+  })
+  assert.equal(mergeOwedOf(kid(undone([])), false), '', '撤光以后只问答')
+  assert.equal(mergeOwedOf(kid(undone([{ kind: 'edit', label: 'a.ts' }])), false), 'plan-wrap-left')
 })
 
 test('预热的进程也装结束前钩子：还没收到用户消息时放行，收到后照常判断', async () => {

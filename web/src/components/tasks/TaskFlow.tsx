@@ -3,6 +3,7 @@ import { MessageSquareText } from 'lucide-react'
 import type { StepStatus, Task } from '@shared/schema'
 import { childSteps, entryFlow, getFlow, stepTree, taskWorkflows, topSteps } from '@shared/flow'
 import { END, START } from '@shared/schema'
+import { openFlowAsks } from '@shared/flow/ask'
 import { placeWrap } from '@shared/flow/run-wrap'
 import { stepsTokens, tokenCount } from '@shared/run/usage'
 import { useData } from '@/lib/data'
@@ -14,6 +15,7 @@ import { nodeViews } from '@/components/flow/views'
 import { StepSection } from './StepSection'
 import { StageReportBar } from './StageReportBar'
 import { RouteProvider } from './route-context'
+import { stepMessages } from './run-steps/step-digest'
 import { t } from '@shared/i18n'
 import { Button } from '@/components/ui/button'
 import { ResizeHandle, usePaneWidth } from '@/components/ui/resize'
@@ -121,6 +123,7 @@ export function TaskFlow({
         ...v,
         loose: false,
         status: step?.status ?? 'skipped',
+        asks: step ? openFlowAsks(stepMessages(task, step.id)).length : 0,
         // 多步节点的每一步按引擎的记录（`<节点>/step/<步骤 id>`）对上状态；还没跑到的没有记录，算计划中
         units: v.units?.map((u) => ({
           ...u,

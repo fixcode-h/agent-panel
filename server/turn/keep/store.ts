@@ -50,6 +50,8 @@ export const Step = z.object({
   other: z.literal(true).optional(),
   /** 命令新建的（改之前确实没有，所以两头都有内容）：不是用编辑工具写的 */
   cmd: z.literal(true).optional(),
+  /** 用面板撤掉了（./undo.ts 撤完时记）：不再算这个对话的改动，之后别的对话又改了这个文件也分得清 */
+  undone: z.literal(true).optional(),
 })
 export type Step = z.infer<typeof Step>
 

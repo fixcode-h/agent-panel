@@ -12,12 +12,14 @@ import path from 'node:path'
 import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
 import { markWrapUp } from '../../shared/plan/index.ts'
-import { settleMerged } from '../../shared/tasks/settle.ts'
 import { isolated } from './helpers.ts'
 import type { TasksScope } from './scope.ts'
+import { undoneSince } from '../../shared/turn/undone.ts'
+import type { WorktreeStatus } from '../exec/worktree-status.ts'
 import { currentTask, freshTask, readTask } from './read.ts'
-import { branchStatus, noteMerged } from './branch-status.ts'
-import { alignParentPlan } from './merge/report.ts'
+import { branchStatus } from './branch-status.ts'
+import { emptiedBranch } from './merge/nothing-left.ts'
+import { afterBranchMerged, noteBranchStatus } from './merge/merged-back.ts'
 
 /**
  * 对话的工作目录和独立分支：取目录、列出 / 合并 / 丢弃独立分支、删除对话时清理分支。
@@ -55,6 +57,16 @@ export function registerWorktreeRoutes(s: TasksScope) {
   }
 
   /**
+   * 改动撤光收掉、分支删了的（重新打开、还没说话的也是）：什么都没合回去，不能凭「分支不在了」就当成合过。
+   * 撤光以后又改过、合回去了才删的分支不算：重做的都在原分支里。这要看每一轮的记录，列表里那份只有摘要，得读完整的
+   */
+  async function undoneGone(tk: Task, st: WorktreeStatus | null | undefined) {
+    if (tk.child?.droppedAt) return true
+    if (!tk.child?.undoneAt || !st || st.exists || st.branch) return false
+    return !!undoneSince((await readTask(s, tk.id)) ?? tk)
+  }
+
+  /**
    * 这个对话和它名下子对话的独立分支，带上 git 里的实际情况（有没有合进原分支、几个提交没合、几个文件没提交）。
    * 合并编译、AI 合并都会改变这些，所以每次现查，不存在任务上
    */
@@ -77,9 +89,12 @@ export function registerWorktreeRoutes(s: TasksScope) {
                 return null
               })
             : null
-        if (st?.merged && (await noteMerged(s, x.id))) await alignParentPlan(s, x)
+        // 不经面板合的（父对话自己 git merge、用户在终端里合）、合了又退掉的没有别的地方知道，查分支状态时顺手核对
+        if (st && project) await noteBranchStatus(s, x, project, st)
         // 查的时候刚好被回收了：按现在的记录说
         if (st === undefined) wt = (await readTask(s, x.id))?.worktree ?? wt
+        const gone = await undoneGone(x, st)
+        const merged = !gone && (st ? st.merged : wt.state === 'merged')
         return {
           taskId: x.id,
           title: x.title,
@@ -96,7 +111,12 @@ export function registerWorktreeRoutes(s: TasksScope) {
           exists: st?.exists ?? false,
           ahead: st?.ahead ?? 0,
           dirty: st?.dirty ?? 0,
-          merged: st ? st.merged : wt.state === 'merged',
+          merged,
+          // 改动撤光过、git 说没合回的：分支里还有没有东西（只剩互相抵消的提交算没有），界面据此说「都撤掉了」还是「还没合回」
+          emptied:
+            gone ||
+            (st && !st.merged && !!x.child?.undoneAt && (await emptiedBranch(s, x).catch(() => false))) ||
+            undefined,
           unreadable: unreadable || undefined,
           // 已经合回去了却还留着目录（计划、后台命令、提问、这一轮还没完）：把原因带到分支状态行上
           holds:
@@ -104,7 +124,7 @@ export function registerWorktreeRoutes(s: TasksScope) {
               ? undefined
               : childHoldsOf(freshTask(s, x), {
                   background: s.pendingJobs(x.id),
-                  merged: st ? st.merged : wt.state === 'merged',
+                  merged,
                 }),
         }
       }),
@@ -124,6 +144,9 @@ export function registerWorktreeRoutes(s: TasksScope) {
     if (!isolated(tk)) return s.bad(c, t('这个任务没有待处理的独立分支'))
     const project = await s.deps.projects.get(tk.projectId)
     if (!project) return s.bad(c, t('任务所属的项目已经不存在'))
+    // 改动都撤掉了、分支里也没有别的：合了也没东西，还会当成合回过、让排在后面的开始
+    if (await emptiedBranch(s, tk))
+      return s.bad(c, t('它的改动都撤掉了，没有要合并的：要重做就发消息告诉它，不做了就去父对话右栏点「解决」'), 409)
     // 子对话已经请父对话收尾：用户在界面上点合并就是替父对话收尾，走同一条路（合回、标完成、删分支）
     if (tk.parentTaskId && tk.child?.wrapRequest?.state === 'requested') {
       const parent = await currentTask(s, tk.parentTaskId)
@@ -155,9 +178,8 @@ export function registerWorktreeRoutes(s: TasksScope) {
       log.info('task', '合并了独立分支', { task: id, branch: wt.branch, into, overlap })
       // 合并等了好几步 git：取现在的那份再改，合的时候用户说的话、改的名不丢
       const base = (await readTask(s, id)) ?? tk
-      // 计划里「合回」那一步办完了；面板重启、页面切走时停下、只剩合回的，按做完算
+      // 计划里「合回」那一步办完了
       markWrapUp(base, 'merge', 'done', `已合回「${into}」`)
-      settleMerged(base)
       // 同一个文件两边都改过时，git 可能自动合上、不报冲突：在对话里留一条，用户才知道要核对内容
       if (overlap.length) {
         const note =
@@ -180,7 +202,8 @@ export function registerWorktreeRoutes(s: TasksScope) {
       // 没有提醒也写一次：更新时间变了，父对话的子对话列表才不再用合并之前那份 git 结果写「未完成」（children-routes.ts）。
       // 提醒是合并后马上要看的：不走 400ms 的消息写盘节流，否则紧接着的刷新（和 e2e）读不到它
       await s.store.update(id, base, { now: true })
-      await alignParentPlan(s, base)
+      // 面板停下、只剩合回的按做完算，父计划里等它的那一步对齐，排在它后面的子对话开始
+      await afterBranchMerged(s, id, 'page')
       return c.json({ task: await currentTask(s, id), into, overlap, sides })
     } catch (e) {
       return c.json({ error: (e as Error).message, conflict: !!(e as { conflict?: boolean }).conflict }, 409)
@@ -206,7 +229,7 @@ export function registerWorktreeRoutes(s: TasksScope) {
     if (!project) return s.bad(c, t('任务所属的项目已经不存在'))
     const wt = tk.worktree!
     const st = await worktreeStatus(project.path, wt).catch(() => null)
-    const merged = halfDropped.get(id) ?? !!st?.merged
+    const merged = halfDropped.get(id) ?? (!!st?.merged && !(await undoneGone(tk, st)))
     // 对话还停在等下一句：先结束这一轮，CLI 的工作目录马上就没了；下一轮按原目录开新会话
     const entry = s.live.get(id)
     if (entry) {

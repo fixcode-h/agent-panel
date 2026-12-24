@@ -12,6 +12,7 @@ import type { RunState } from './run-state.ts'
 import type { CliControl } from './invoke.ts'
 import { addNoteTaker, type NoteTaker } from './delivery.ts'
 import { steers } from './steering.ts'
+import { heardUser } from '../../shared/plan/ask-first.ts'
 import { steerFrom, steerNote } from './steer-note.ts'
 import { REDIRECT_LIMITS, REDIRECT_NOTE, redirectWait } from './redirect.ts'
 
@@ -94,6 +95,7 @@ export function createSteering(d: SteerDeps) {
         const mine = [...pendingNotes]
         if (!mine.length) return []
         pendingNotes.clear()
+        for (const m of mine) heardUser(task, m)
         // 拿到就算交出去了：之后的输出另起一条，排在用户消息后面
         st.cur = undefined
         ctx.changed(true)

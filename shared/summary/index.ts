@@ -417,8 +417,8 @@ export interface DayTask {
   userBug: boolean
   /** 窗口里有「修复」类的总结卡：和 userBug 一起决定要不要把代码改动交给 CLI */
   fixCard: boolean
-  /** 窗口里各轮改动的 git 快照区间（撤销过的不算）：服务端按它取代码差异 */
-  spans: { from: string; to: string }[]
+  /** 窗口里各轮改动的 git 快照区间（撤销过的不算）：服务端按它取代码差异。undone 是这一轮里单独撤掉的文件，差异里要去掉 */
+  spans: { from: string; to: string; undone?: string[] }[]
   /** 服务端取好的代码改动（统一差异格式，已去掉测试和文档、按字数截断）；没取或取不到为空 */
   code: string
 }
@@ -465,7 +465,10 @@ export function rangeTask(task: Task, win: Pick<SummaryWindow, 'start' | 'end'>)
     if (!inRange(m.at, win)) continue
     touch(m.at)
     // 这一轮的改动区间：撤销过的那几轮不算，报告里的关键代码只从留下来的改动里取
-    if (m.turnChanges && !m.turnChanges.revertedAt) spans.push(...m.turnChanges.spans)
+    if (m.turnChanges && !m.turnChanges.revertedAt) {
+      const { undone } = m.turnChanges
+      spans.push(...m.turnChanges.spans.map((s) => (undone?.length ? { ...s, undone } : s)))
+    }
     if (isPanelNote(m)) continue
     if (m.role === 'user' && m.text.trim()) userTexts.push(clip(m.text))
     else if (m.role === 'agent') {

@@ -74,6 +74,7 @@ export function SessionRow({
   trailing,
   onClick,
   className,
+  wrap,
 }: {
   icon: ReactNode
   children: ReactNode
@@ -81,18 +82,24 @@ export function SessionRow({
   trailing?: ReactNode
   onClick?: () => void
   className?: string
+  /** 放不下时换行，不截断：告诉用户怎么办的话后半句往往才是要点 */
+  wrap?: boolean
 }) {
   const body = (
     <>
       <span className="flex h-4 w-4 shrink-0 items-center justify-center text-muted [&_svg]:h-4 [&_svg]:w-4">
         {icon}
       </span>
-      <span className="min-w-0 flex-1 truncate text-left" title={title}>
+      <span className={cn('min-w-0 flex-1 text-left', wrap ? 'break-words' : 'truncate')} title={title}>
         {children}
       </span>
     </>
   )
-  const cls = cn('flex min-h-8 items-center gap-2.5 rounded-md px-1 text-body text-fg', className)
+  const cls = cn(
+    'flex min-h-8 gap-2.5 rounded-md px-1 text-body text-fg',
+    wrap ? 'items-start' : 'items-center',
+    className,
+  )
   return (
     <div className="-mx-1 flex items-center gap-1">
       {onClick ? (

@@ -13,6 +13,10 @@ const OverviewShape = z.looseObject({
   servers: z.array(z.looseObject({})),
 })
 const Overview = shaped<McpOverview>(OverviewShape)
+/**
+ * 环境变量、请求头里的令牌只给末四位（••••1234，shared/setting-fields/secrets.ts）；保存、测试连接时没动过的原样交回来，
+ * 服务端换成存着的原文，对不上的报错
+ */
 const Test = shaped<McpTestResult>(z.looseObject({ ok: z.boolean(), tools: z.array(z.looseObject({})) }))
 
 /**
@@ -50,7 +54,7 @@ const ProjectOverviewShape = OverviewShape.extend({
 })
 const ProjectOverview = shaped<ProjectMcpOverview>(ProjectOverviewShape)
 
-/** 这几个接口都带查询参数 projectId（test 除外） */
+/** 这几个接口都带查询参数 projectId */
 export const projectMcpContract = {
   list: endpoint({ method: 'GET', path: '/project-mcp', res: ProjectOverview }),
   save: endpoint({
@@ -60,7 +64,13 @@ export const projectMcpContract = {
     res: ProjectOverview,
   }),
   remove: endpoint({ method: 'DELETE', path: '/project-mcp/:name', res: ProjectOverview }),
-  test: endpoint({ method: 'POST', path: '/project-mcp/test', body: McpServer, res: Test }),
+  /** file 写的是项目里识别到的那一条在哪个文件（ProjectMcpDetected.file），不写是测面板库里的 */
+  test: endpoint({
+    method: 'POST',
+    path: '/project-mcp/test',
+    body: McpServer.extend({ file: z.string().optional() }),
+    res: Test,
+  }),
   import: endpoint({
     method: 'POST',
     path: '/project-mcp/import',

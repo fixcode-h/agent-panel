@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import type { UndoRest } from '@shared/api-contract/task-actions'
 import type { Attachment, Task } from '@shared/schema'
-import { convChanges } from '@shared/conv-changes'
+import { undoable } from '@shared/turn/merged-back'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { toast } from '@/lib/toast'
@@ -17,6 +17,7 @@ import { headFiles, undoToast } from './undo-toast'
  * 撤不干净（之后又被改过）时什么都不动，把冲突说清楚
  */
 
+type RewindTask = Pick<Task, 'id' | 'messages' | 'parentTaskId' | 'worktree'>
 type Rewound = { task: Task; text: string; attachments: Attachment[] } & UndoRest
 
 /** 撤不干净时的提示：列前几个文件，多的写个数 */
@@ -31,22 +32,25 @@ function conflictToast(conflicts: { path: string; reason: string }[]) {
 
 /**
  * 这条消息和之后几轮改过的文件：undo 是能跟着撤的几个；stay 是撤不了的几个（没有留底）；
+ * merged 是已经合回父对话、要到那边撤的几个（子对话）；
  * lost 是改过文件、但哪一轮都没有记录（以前的对话、Chat 页）：撤不了，也说不出有几个
  */
-function laterFiles(task: Pick<Task, 'messages'>, messageId: string) {
+function laterFiles(task: RewindTask, messageId: string) {
   const i = task.messages.findIndex((m) => m.id === messageId)
   const later = i < 0 ? [] : task.messages.slice(i)
-  const ch = convChanges(later)
-  const recorded = ch.turns.length > 0 || ch.reverted > 0
+  const { undo: ch, merged } = undoable(task, later)
+  const recorded = ch.turns.length > 0 || ch.reverted > 0 || merged.length > 0
   return {
     undo: ch.turns.length ? ch.files.length - ch.unkept.length : 0,
     stay: ch.unkept.length,
+    merged: merged.length,
     lost: !recorded && later.some((m) => m.tools.some((x) => x.kind === 'edit' && !x.failed)),
   }
 }
 
 /** 确认框说明的最后一句：文件跟不跟着撤，照实说 */
-function filesNote({ undo, stay, lost }: ReturnType<typeof laterFiles>) {
+function filesNote({ undo, stay, merged, lost }: ReturnType<typeof laterFiles>) {
+  if (merged) return t('有 {n} 个文件的改动已经合回父对话，撤回后还在，要撤就让父对话去撤。', { n: merged })
   if (stay)
     return undo
       ? t('另有 {n} 个文件没有留底（命令行改的、二进制资源这类），撤回后还是现在的样子。', { n: stay })
@@ -62,7 +66,7 @@ export function RewindDialog({
   onClose,
   onDone,
 }: {
-  task: Pick<Task, 'id' | 'messages'>
+  task: RewindTask
   messageId: string
   onClose: () => void
   onDone: (r: Rewound) => void
@@ -116,24 +120,29 @@ export function RegenerateButton({
   onRewound,
   send,
 }: {
-  task: Pick<Task, 'id' | 'messages'>
+  task: RewindTask
   onRewound: (task: Task) => void
   send: (text: string, attachments: Attachment[]) => Promise<void>
 }) {
   const [busy, setBusy] = useState(false)
   const last = [...task.messages].reverse().find((m) => m.role === 'user' && !m.step)
   if (!last) return null
+  const files = laterFiles(task, last.id)
   return (
     <IconButton
       size="sm"
       icon={RotateCcw}
       label={t('重新生成')}
-      title={t('重新生成这条回复：撤回最后一条消息和这一轮改的文件，再原样发一次')}
+      title={
+        files.merged
+          ? t('重新生成这条回复：撤回最后一条消息，再原样发一次；已经合回父对话的改动不会动')
+          : t('重新生成这条回复：撤回最后一条消息和这一轮改的文件，再原样发一次')
+      }
       disabled={busy}
       onClick={async () => {
         setBusy(true)
         try {
-          const r = await api.rewindTask(task.id, last.id, laterFiles(task, last.id).undo > 0)
+          const r = await api.rewindTask(task.id, last.id, files.undo > 0)
           if (!r.ok) return conflictToast(r.conflicts)
           undoToast('', r)
           onRewound(r.task)

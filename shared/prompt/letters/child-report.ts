@@ -27,6 +27,13 @@ export type ReportNext =
   | { kind: 'user-stopped' }
   /** 失败、中断，可以交回重试 */
   | { kind: 'retry'; id: string }
+  /** 改动从没收下过、又被用户撤光了 */
+  | { kind: 'undone'; id: string }
+  /** 改动被用户撤光，用户又点了「解决」不再重做：收掉了，什么都没交 */
+  | { kind: 'dropped' }
+
+const FINISH_AFTER_ASK =
+  '没请求之前直接 finish_child 收不了改过的文件；用户自己看过、不用它再做的，请用户在你这页的右栏打开它，点「解决」。'
 
 const nudgeText = (stuck: boolean, off = false) =>
   off
@@ -43,6 +50,8 @@ export function reportNextText(n: ReportNext | null): string {
       return (
         `\n这是它第 ${n.stops} 次停在这里没请收尾${n.nudged ? '（面板已经提醒过它一次）' : ''}。` +
         `下一步：用 send_to_conversation 让它${n.isolated ? '在自己的分支里' : ''}评审处置完、跑通验证后调用 submit_merge；它请求收尾后你再 finish_child。` +
+        // 共用目录的没请求之前收不了（ADR 0035）：不说明的话父对话会直接 finish_child，被退回来再试一遍
+        (n.isolated ? '' : FINISH_AFTER_ASK) +
         (n.last
           ? '这是面板最后一次转告：交回后它仍不调用 submit_merge，就停下来告诉用户它卡在合回前、卡在哪，由用户决定，不要再来回催。'
           : '')
@@ -64,8 +73,16 @@ export function reportNextText(n: ReportNext | null): string {
       return '\n下一步：这是用户自己停掉的，不是失败。不要自动交回、重派或另建子对话重做；计划里等它的那一步继续等，用户要它接着做时会自己继续，或者交代你再交给它。'
     case 'retry':
       return `\n下一步：要重试就用 send_to_conversation 交回这个子对话（id ${n.id}），它在原来的会话里接着做；不要另建一个子对话重做。它确实起不来（交回时报错）再另建子对话接着做，并在派单里写明接手的是哪个子对话的活。`
+    case 'undone':
+      return `\n下一步：${undoneNext(`这个子对话（id ${n.id}）`)}`
+    case 'dropped':
+      return '\n下一步：这部分没有做，不要当成已经做好，也不要自己重做或另建子对话重做；后面的步骤要用到它的，先问用户怎么办，用不到的接着做。'
   }
 }
+
+/** 改动被用户撤光的子对话，父对话可以怎么办：给父对话的信、续接说明、finish_child 的回话都用这一句 */
+export const undoneNext = (kid: string) =>
+  `要不要重做由你和用户定，拿不准就问用户，不要当成做完了往下走。要重做：用 send_to_conversation 交给${kid}，写清哪里要改。不重做：把计划里等它的那一步用 set_plan 标成跳过，请用户在你这页的右栏打开它，点「解决」，排在它后面的子对话才会开始。`
 
 /** 摘要截掉的全文在哪（ADR 0041 第 14 节）：file 是存进父对话交接目录的路径，存不了时为 null */
 export const fullSummaryAt = (title: string, file: string | null) =>

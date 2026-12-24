@@ -1,10 +1,11 @@
 import { Hono } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { Task, type TaskMessage, type Workflow, defaultAgent } from '../../../../shared/schema.ts'
-import { blockedStep, taskFlow, taskWorkflows } from '../../../../shared/flow/index.ts'
+import { blockedStep, flowOver, taskFlow, taskWorkflows } from '../../../../shared/flow/index.ts'
 import { taskSnapshot } from '../../../../shared/builtin/default.ts'
 import { exposeSlots } from '../../../../shared/expose.ts'
 import { settleWait } from '../../../../shared/plan/index.ts'
+import { askFirst, releaseAskFirst } from '../../../../shared/plan/ask-first.ts'
 import { endStopRelease } from '../../../../shared/grants/store.ts'
 import { kidsSkipNote, rearmKidWait, resumeNote, sortStoppedKids } from '../../../../shared/resume-kids.ts'
 import { closeFlow, reportPending, dropEndNotes, taskDeleted, withAttachments } from '../../../../shared/task.ts'
@@ -20,7 +21,7 @@ import { settleBefore } from '../../helpers.ts'
 import { keepTurn } from '../../slot.ts'
 import { pausedHelpers } from '../../../../shared/run/stops.ts'
 import { reviewAgain } from '../actions/review.ts'
-import { closeMergedKids } from './merged-kids.ts'
+import { closeMergedKids, undoneKids, undoneNote } from './merged-kids.ts'
 
 /** 结束工作流，和失败或停止后的「继续执行」（连带拉起一起被打断的子对话） */
 export function resumeRoutes(s: TasksScope): Hono {
@@ -35,8 +36,17 @@ export function resumeRoutes(s: TasksScope): Hono {
     if (!tk) return s.bad(c, t('任务不存在'), 404)
     if (tk.imported) return s.bad(c, s.READONLY, 409)
     if (tk.mode !== 'workflow') return s.bad(c, t('只有工作流任务可以结束流程'))
+    // 已经结束的不再结束一遍（另一个窗口先点了）：重复写「你结束了这次运行」，还会再给发起它的对话发一封信
+    if (flowOver(tk)) return s.bad(c, t('这次运行已经结束了'), 409)
+    if (tk.flowRun?.phase === 'ready') return s.bad(c, t('这次运行已经做完了，没有要结束的流程'), 409)
     closeFlow(tk, randomUUID())
-    return c.json(await s.store.update(id, tk))
+    const saved = await s.store.update(id, tk)
+    // 从对话里起的运行：告诉发起它的对话（它计划里等这次运行的那一步也在这里收口），不然它一直显示在等
+    if (tk.flowRun)
+      await s.flowRuns
+        .afterTurn(tk)
+        .catch((e: Error) => taskLog(id, '结束流程后没能通知发起它的对话', { error: e.message }))
+    return c.json(saved)
   })
 
   // 失败或停止后继续：不加新消息，从没完成的节点接着跑；工作流已完成时重做最后一条要求
@@ -64,6 +74,7 @@ export function resumeRoutes(s: TasksScope): Hono {
       'platform',
     ])
     const users = task.messages.filter((m) => m.role === 'user' && !m.step)
+    let rehold: (() => void) | undefined
     try {
       // 停在某个节点结论上的工作流（例如前置检查不通过）也能继续：从那个节点重新检查
       const blocked = !!blockedStep(task, taskFlow(task, taskWorkflows(task, await s.deps.workflows.list()).workflow))
@@ -84,10 +95,11 @@ export function resumeRoutes(s: TasksScope): Hono {
       // 「审查改动」交给 CLI 的完整要求不存进对话：那一轮一点没动就出错的，重新展开一份交过去，不能只说「接着做」
       const review = unheard(task, users.at(-1)) ? await reviewAgain(s, task, agents, users.at(-1)!.text) : undefined
       // latest：改用现在的工作流（任务创建后工作流改过，想按新的流程接着跑）
-      const { latest, model, efforts } = (await c.req.json().catch(() => ({}))) as {
+      const { latest, model, efforts, auto } = (await c.req.json().catch(() => ({}))) as {
         latest?: boolean
         model?: string
         efforts?: string[]
+        auto?: boolean
       }
       // 换个模型重试：用户在失败提示上选的（不是面板自己换的，不违反「不悄悄重试」）。先把这个对话的模型改成选的那个，
       // 再走下面同一条继续的路，失败的那一轮原样重发。放在这里而不是先 PATCH 再继续：PATCH 换模型会顺手预热一个进程，
@@ -118,8 +130,13 @@ export function resumeRoutes(s: TasksScope): Hono {
         }
       }
       dropEndNotes(entry.task)
-      // 以前放行过「先停在这里」的：点继续就是要它接着做
-      endStopRelease(entry.task)
+      // 以前放行过「先停在这里」的：点继续就是要它接着做。面板自己接着跑的（auto）不算，用户没说话
+      if (!auto) endStopRelease(entry.task)
+      // 停在「先问用户」的只认他自己暂停、又自己点「继续执行」；没开起来就把停点放回去。
+      // 失败后点「重试」（换个模型也一样）、面板重启后点「全部继续」，只是把没跑完的那一轮跑完：
+      // 他可能还没看到「接下来怎么办」那句话，替他解除就会接着推后面的推送、合并
+      if (!auto && task.status === 'stopped' && task.stopReason === 'user')
+        rehold = releaseAskFirst(entry.task, { go: true })
       if (fresh) {
         const project = task.projectId ? await s.deps.projects.get(task.projectId) : null
         const params = project ? s.paramsOf(project, fresh.id) : {}
@@ -158,6 +175,7 @@ export function resumeRoutes(s: TasksScope): Hono {
       return c.json(await withoutStoppedJobs(entry.task, () => s.start(entry, prompt, false, agents, review?.op, true)))
     } catch (e) {
       undo()
+      rehold?.()
       s.release(entry)
       throw e
     }
@@ -207,7 +225,13 @@ function resumePrompt(
   // 接不上（会话找不到、换了 CLI / 目录）时 runner 会把之前的对话整段带过去，原来的要求也在里面；
   // 只有这一轮还没拿到会话就被停下（没有会话可接）时才附上原文
   if (task.sessions[task.agentId] && !again) return note
-  return `${note}\n\n原来的要求：\n${text}`
+  // 停在「先问用户」：原来的要求里多半就写着「做完推上去」，不写明的话照着又做下去了。用户点的审查照做，它不改东西
+  const head = !askFirst(task)
+    ? '原来的要求：'
+    : again
+      ? '用户让你做的这次审查上一轮没做成，先做完它，再问他接下来怎么办：'
+      : '原来的要求（只供你了解背景，不要照着往下做）：'
+  return `${note}\n\n${head}\n${text}`
 }
 
 /**
@@ -250,12 +274,18 @@ async function resumeKids(
       `子对话「${kid.title}」（${kid.id}）的诊断报告还在等用户确认，没有拉起它：用户确认或提意见后它会自己接着做，不要另派子对话重做。`,
     )
   }
+  // 改动被用户撤光的不拉起来，也不当成已经合回的收掉
+  const undone = await undoneKids(s, parentId)
   const sorted = sortStoppedKids(
     parent,
-    stopped.filter((k) => !reportPending(k)),
+    stopped.filter((k) => !reportPending(k) && !undone.some((x) => x.id === k.id)),
   )
   const kids = sorted.resume
-  notes.push(...kidsSkipNote(sorted.userStopped, sorted.skipped), ...(await closeMergedKids(s, parent)))
+  notes.push(
+    ...kidsSkipNote(sorted.userStopped, sorted.skipped),
+    ...undoneNote(undone),
+    ...(await closeMergedKids(s, parent)),
+  )
   const agents = await s.deps.agents.list()
   const titles: string[] = []
   const failed: KidFailure[] = []

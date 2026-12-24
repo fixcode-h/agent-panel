@@ -18,21 +18,25 @@ import {
 } from './schema.ts'
 import type { ModelSwitch } from './cli-spec.ts'
 import { currentRun, inRun, planTask } from './flow/index.ts'
+import { RUN_ENDED } from './tasks/flow-schema.ts'
 import { t } from './i18n.ts'
 import { canPickRun } from './tasks/run.ts'
 import { activePlan, openPlan, openWork, planProgress } from './plan/index.ts'
+import { askFirst, userLeads } from './plan/ask-first.ts'
 import { attachChip, chipMarker, isAbsolutePath, quoteBlock } from './composer.ts'
 import { needsReason } from './children/needs.ts'
 import { pendingAction } from './user-action.ts'
 import { activeWait, openWaits } from './conv-watch/index.ts'
 import { byStartedDesc, helpersWorking } from './tasks/helpers.ts'
 import { childFlowOf } from './children/flow.ts'
+import { unacceptedFiles, unacceptedText } from './children/unaccepted.ts'
 import { convMode } from './conv-mode.ts'
 import { type ChildWait } from './children/activity.ts'
 import { lastFailureKind, transientKind } from './tasks/failure.ts'
 import type { AnalysisKind } from './tasks/task-analysis.ts'
 import { designPending } from './design-child/index.ts'
 import { diagnosisLeft } from './bug/phase.ts'
+import { needsRedo, redoing } from './turn/undone.ts'
 
 /** 子对话完成的流转、子对话在做什么 / 等什么、按天分组拆在下面三个文件：从这里原样转出，调用方不用改 */
 export * from './children/flow.ts'
@@ -574,6 +578,8 @@ export interface ConvFacts {
   unfinished?: boolean
   /** 独立分支还没合回父对话的分支 */
   unmerged?: boolean
+  /** 和父对话共用目录的子对话改过、还没被收下的文件数（shared/children/unaccepted.ts）：和没合回一样不算做完 */
+  unaccepted?: number
   /** 子对话已经请父对话收尾、还没出结果（见 Task.wrapRequest） */
   wrapup?: boolean
   /** 停下的原因：finish 是彻底完成后的收尾，不算中断 */
@@ -628,13 +634,15 @@ export const taskDeleted = (t: { deletedAt?: string | null }) => !!t.deletedAt
  * 所以「算不算在跑」的第一处就把它排掉：运行区、子对话栏、侧栏「N 个执行中」、标题计数都读这一处，
  * 不要在 RunningNow 或各处再叠一层 if，那会让运行区的判空和分隔线对不上（见 Messages.tsx 的 RunningFooter）。
  * 合回分支（merged）不算收起：改动已经进主线，任务本身照常可见。
+ * 改动撤光以后用户点「解决」收掉的也算：不再重做了，它最后一轮是失败的也不再报「失败」、叫人重试。
  * 它只是「已经收起」这个事实，能不能归成已完成还要看它是不是没在动（见 convState）
  */
 export const taskGone = (t: {
   archived?: boolean
   deletedAt?: string | null
   worktree?: Pick<NonNullable<Task['worktree']>, 'state'> | null
-}) => t.archived === true || t.worktree?.state === 'discarded' || taskDeleted(t)
+  child?: Pick<NonNullable<Task['child']>, 'droppedAt'>
+}) => t.archived === true || t.worktree?.state === 'discarded' || !!t.child?.droppedAt || taskDeleted(t)
 
 /**
  * 对话的状态，优先级从上到下：
@@ -660,7 +668,7 @@ export function convState(x: ConvFacts): ConvState {
   if (pending) return 'waiting'
   if (x.status === 'stopped' && !x.resolved && x.stopReason !== 'finish') return 'stopped'
   if (x.wrapup && !x.resolved) return 'wrapup'
-  if (x.unfinished || x.unmerged) return 'unfinished'
+  if (x.unfinished || x.unmerged || x.unaccepted) return 'unfinished'
   return 'done'
 }
 
@@ -725,6 +733,7 @@ export function childFacts(
     helpers: helpersWorking(task),
     unfinished: !!openPlan(task) || diagnosisLeft(task),
     unmerged: x.unmerged,
+    unaccepted: unacceptedFiles(task),
     wrapup: !!task.child?.wrapRequest && task.child?.wrapRequest.state !== 'failed',
     stopReason: task.stopReason,
     gone: taskGone(task),
@@ -734,14 +743,16 @@ export function childFacts(
 /** 子对话交给父对话的状态上报：父计划里等它的那一步怎么收口、要不要发一条消息 */
 export interface ChildReport {
   state: ConvState
-  /** hold：那一步继续等（只改说明）；ok：标完成；fail：退回进行中 */
-  settle: 'hold' | 'ok' | 'fail'
+  /** hold：那一步继续等（只改说明）；ok：标完成；dropped：收掉了却什么都没交，标跳过；fail：退回进行中 */
+  settle: 'hold' | 'ok' | 'dropped' | 'fail'
   /** 一句话：现在的状态和原因，写进父计划那一步的说明，也是上报消息的第一行 */
   why: string
   /** why 里冒号后面的原因（界面按 state 自己画状态短词，原因单独显示） */
   reason: string
   /** 要不要给父对话发一条状态消息：还在动的（执行中、等结果）只更新计划那一步的说明，不刷消息 */
   notify: boolean
+  /** 它没别的事了，但改动从没收下过、又被用户撤光了：看着像做完了、只剩合回，其实在等它重做 */
+  redo?: boolean
 }
 
 /** 失败信息最多展示这么多字：只留能定位的那一句，完整原文在子对话里 */
@@ -787,7 +798,7 @@ export const stopEnds = (reason: StopReason | undefined) => !!reason && STOP_END
  * more：这一轮结束后还要接着处理排队的消息（面板交过来的、执行中收到的），也算还在执行
  */
 export function childReport(
-  task: Parameters<typeof childFacts>[0] & { messages?: TaskMessage[]; bug?: Task['bug'] },
+  task: Parameters<typeof childFacts>[0] & Partial<Pick<Task, 'messages' | 'bug' | 'turnDoneAt'>>,
   x: { background?: string[]; more?: boolean; unmerged?: boolean; childNeeds?: number } = {},
 ): ChildReport {
   const facts = childFacts(task, { background: x.background?.length, unmerged: x.unmerged, childNeeds: x.childNeeds })
@@ -806,6 +817,20 @@ export function childReport(
       .slice(0, 3)
       .map((n) => t('「{name}」', { name: n }))
       .join(t('、')) + (list.length > 3 ? t(' 等 {n} 项', { n: list.length }) : '')
+  // 改动被撤光了（shared/turn/undone.ts）：没有别的要做、要等的时候才这样说，计划没做完、诊断没走完的照旧说原来的；
+  // 已经让它重做、做到一半停下的也是，写「等它重做」的话看不出它是停着的
+  const undone = needsRedo(task)
+  const idle =
+    (state === 'done' && task.bug?.diagnoses?.at(-1)?.status !== 'cancelled') ||
+    (state === 'stopped' && !stopEnds(task.stopReason) && !redoing(task)) ||
+    (state === 'unfinished' && !work.length && !diagnosisLeft(task) && !facts.unaccepted) ||
+    (state === 'wrapup' && task.child?.wrapRequest?.state === 'requested')
+  if (undone && idle) {
+    const why = t('改动被撤掉了，等它重做')
+    // 撤的那一下是用户在页面上点的，不用告诉父对话；之后它又说过一轮、还是没改，才报一次
+    const talked = !!task.messages?.some((m) => m.role === 'agent' && m.at > undone)
+    return { state, settle: 'hold', why, reason: why, notify: talked, redo: true }
+  }
   const reason = (() => {
     switch (state) {
       case 'running':
@@ -832,7 +857,11 @@ export function childReport(
             list: names(work.map((s) => s.title)),
           })
         if (diagnosisLeft(task)) return t('诊断流程还没走完，它这一轮先停下了')
-        return t('只剩合回父对话的分支，还没请你收尾')
+        if (facts.unaccepted) return unacceptedText(task, 'parent')
+        // 共用目录的没有分支要合（只读排查列了计划，收尾那一步没请）
+        return x.unmerged || task.worktree?.state === 'active'
+          ? t('只剩合回父对话的分支，还没请你收尾')
+          : t('只剩请你验收，还没请你收尾')
       case 'wrapup':
         // 合回已经做完、面板正在父对话目录里跑勾了「禁止子对话执行」的步骤（见 ADR 0018）：
         // 这时收尾还早，说法不能再是「用 finish_child 合并」
@@ -848,6 +877,8 @@ export function childReport(
           return d.cleanup?.state === 'done'
             ? t('用户取消了修复，临时日志已删干净，诊断报告已关闭（没有改代码）')
             : t('用户取消了修复，诊断报告已关闭（没有改代码）')
+        // 改动撤光以后用户点了「解决」：完成了却什么都没交，父对话照「交付完了」会当成接口已经做好接着往下做
+        if (task.child?.droppedAt) return t('改动都撤掉了，用户点了「解决」不再重做，什么都没有交付')
         return t('交付完了：计划、后台命令、提问都收口了')
       }
     }
@@ -858,7 +889,9 @@ export function childReport(
     // 只有归档、删除、被接手、核对时已经没人在跑（lost）才算这一步等不到了，退回「需要修复」让父对话处理
     settle:
       state === 'done'
-        ? 'ok'
+        ? task.child?.droppedAt
+          ? 'dropped'
+          : 'ok'
         : (state === 'failed' && !transient) || (state === 'stopped' && stopEnds(task.stopReason))
           ? 'fail'
           : 'hold',
@@ -1045,6 +1078,10 @@ export interface ChildEntry {
   helpers?: boolean
   /** 独立分支还没合回父对话的分支：不算彻底完成，列表里归「未完成」（见 childHolds 的 unmerged） */
   unmerged?: boolean
+  /** 和父对话共用目录的，改过、还没被父对话收下的文件数：同样归「未完成」（见 ConvFacts.unaccepted） */
+  unaccepted?: number
+  /** 父对话收下过的时间：没收下的是「收下以后又改的」还是从来没请过，说法不同 */
+  mergedAt?: string
   /** 独立分支目录里还有几个文件没提交（停下时提示用户改动还在，并且可以接着做） */
   dirty?: number
   /** 独立分支目录：和 dirty 一起说明改动在哪 */
@@ -1116,6 +1153,8 @@ export function planStalled(tk: Pick<Task, 'plans' | 'steps' | 'working' | 'reso
   const p = planProgress(tk, plan)
   // 只剩「合回父对话的分支」那一步：那是请父对话收尾的事，由「催它 submit_merge」那条提醒管，不算停住
   if (p.done >= p.total || p.waiting || !openWork(tk).length) return false
+  // 用户喊停过一次运行、还没说接下来怎么办（以前的计划里停着的也算）：停着是对的，不替他往下推
+  if (askFirst(tk)) return false
   return !plan.steps.some((s) => s.waits?.some((w) => w.state === 'waiting'))
 }
 
@@ -1377,15 +1416,16 @@ function childEntryOf(
  * 启动迁移按它把任务落成已停止（stopReason: restart），行首图标、列表分组、「N 个执行中」的计数和
  * 「CLI 进程已回收」那句提示才会一起变静止（用户报的现象：重启后子对话还挂在执行中一直转圈）。
  * 判定走 childState / childIcon，和图标、分组、计数是同一处，不另写一套「算不算在跑」。
- * 例外是「待收尾」：它等的是父对话合并，不靠 CLI 进程，重启后照样能收，不落静止。
+ * 例外是「待收尾」和只差父对话验收的（unaccepted）：等的是父对话，不靠 CLI 进程，重启后照样能收，不落静止。
  */
 export function restartInterrupted(
   task: Parameters<typeof childFacts>[0] & Pick<Task, 'id' | 'title' | 'createdAt' | 'worktree'>,
 ): boolean {
   // 按状态判，不按图标：这里的 cliAlive 固定是 false（重启后进程都没了），图标会把「未完成」画成静止，
   // 可计划没做完的照样要落成已停止、进恢复名单
-  const st = childState(childEntryOf(task))
-  return st === 'running' || st === 'waiting' || st === 'unfinished'
+  const st = childState({ ...childEntryOf(task), unaccepted: 0 })
+  // 停在「先问用户」的和等你操作的一样：等的是用户，不靠 CLI 进程，重启后停点还在计划里
+  return st === 'running' || st === 'waiting' || (st === 'unfinished' && !userLeads(task))
 }
 
 /**
@@ -1435,6 +1475,8 @@ export function restartUnfinished(
   // 「停在等下一句」（awaitingUser）不算被打断：它这一轮已经说完，只剩用户下一句，
   // 还有没有活要自己干看计划（见下面一行）
   if (task.status === 'running' && !task.awaitingUser) return true
+  // 停在「先问用户」、或者他只回了一句还没往下做：拉起来等于替用户说了「继续」
+  if (userLeads(task)) return false
   // 这一轮说完了，但计划还没做完：重启后没人接着做，它不会自己往前走
   return !!openPlan(task)
 }
@@ -1505,7 +1547,8 @@ export function taskSettled(
   // failed / test-failed 不算：那两种要它自己动手修，重启后还会拉起 CLI（见 restartUnfinished）
   const wrap = tk.child?.wrapRequest?.state
   if (wrap === 'requested' || wrap === 'merging' || wrap === 'testing') return true
-  return convState(childFacts(tk, { unmerged: tk.worktree?.state === 'active' })) === 'done'
+  // 只差父对话验收的也算收口了：要父对话动手，它自己没有接着做的
+  return convState({ ...childFacts(tk, { unmerged: tk.worktree?.state === 'active' }), unaccepted: 0 }) === 'done'
 }
 
 /**
@@ -1602,7 +1645,7 @@ export function splitStepJobs<S extends { id: string; slot?: string }, J extends
 
 /** 判定任务对外状态要读的字段：列表摘要和完整任务都有（childrenWorking、jobs 由服务端补） */
 export type TaskFactsInput = Pick<Task, 'status' | 'steps' | 'working'> &
-  Partial<Pick<Task, 'requests' | 'child' | 'resolved' | 'stopReason' | 'plans'>> & {
+  Partial<Pick<Task, 'requests' | 'child' | 'resolved' | 'stopReason' | 'plans' | 'parentTaskId'>> & {
     /**
      * 运行时的几项（名下在跑的子对话数、后代在等你的数、后台命令）：不在任务记录里，
      * 由服务端算 TaskLive 时补进来（shared/live/task-live.ts 的 taskLiveOf），或者服务端内部判定时自己传
@@ -1649,6 +1692,7 @@ export function taskFacts(x: TaskFactsInput): ConvFacts {
     gone: taskGone(x),
     // 计划没做完（ADR 0041 P4）：这一轮停了、也不在等结果时显示「未完成」，不再显示成「已完成」画橙点
     unfinished: !!openPlan({ plans: x.plans ?? [], steps: x.steps }),
+    unaccepted: unacceptedFiles(x),
   }
 }
 
@@ -1853,6 +1897,8 @@ export function taskSummary<T extends Task>(t: T): T {
     // brief 是父对话给的要求原文（可能上千字），列表和侧栏都读不到，跟着 output / command 一起清掉
     steps: t.steps.map(({ usage, ...s }) => ({ ...s, output: '', command: [], brief: '', changes: [] })),
     todos: [],
+    // 撤回时截掉的几轮和消息一样，要读完整对话才用得上
+    ...(t.child?.cutTurns && { child: { ...t.child, cutTurns: undefined } }),
     // 等你操作只留还在等的那件：侧栏「等你操作」和 convState 要它，做完的记录在完整对话里看
     userActions: (t.userActions ?? []).filter((a) => a.status === 'waiting'),
     // 对话之间的等待只留还在等的：convState 的「等结果」、侧栏和「N 个对话在等它」要它（ADR 0099）
@@ -1894,7 +1940,7 @@ export function delegatePrompt(ask: { from: string; title: string; question: str
 }
 
 /**
- * 正文不动、之后才单独记上的几样：这一轮在 CLI 会话里的位置、怎么交给 CLI 的、改动撤销过没有、警告收没收、
+ * 正文不动、之后才单独记上的几样：这一轮在 CLI 会话里的位置、怎么交给 CLI 的、改动撤销过没有、合回父对话没有、警告收没收、
  * 工作流的「待你决定」答了没有、子对话的汇报被新的取代没有。
  * 指纹不算它们的话既不落盘也不推给页面：重启后撤回找不到该从哪截、撤销过的改动又显示成没撤、答过的又来问
  */
@@ -1902,7 +1948,8 @@ const laterMarks = ({ turn, delivery, turnChanges, alert, flowAsk, peer }: TaskM
   [
     turn && `${turn.session}.${turn.id}.${turn.end}${turn.cut ? '.cut' : ''}`,
     delivery?.how,
-    turnChanges && `${turnChanges.files.length}${turnChanges.revertedAt ?? ''}`,
+    turnChanges &&
+      `${turnChanges.files.length}${turnChanges.revertedAt ?? ''}.${turnChanges.undone?.length ?? 0}.${turnChanges.mergedAt ?? ''}`,
     alert?.resolved?.length,
     flowAsk?.answeredAt,
     peer?.superseded && 1,
@@ -2074,8 +2121,8 @@ export function dropEndNotes(task: Pick<Task, 'messages'>) {
 }
 
 /**
- * 结束这次运行：没完成的节点标成跳过，不再执行。
- * 主 Agent 是常驻编排器，一直在；之后的要求交给它处理（可以起新的一次运行）
+ * 结束这次运行：没完成的节点标成跳过，不再执行。工作流运行（flowRun）记成终止：不记的话它一直算「已暂停」，
+ * 发起它的对话的计划永远在等它，点「重启」又报没有可以继续的
  */
 export function closeFlow(task: Task, id: string, now = new Date().toISOString()) {
   // 只结束这次运行：之前几次运行的节点已经走完，不动
@@ -2084,8 +2131,16 @@ export function closeFlow(task: Task, id: string, now = new Date().toISOString()
     if (inRun(s.id, run) && s.status !== 'done' && s.status !== 'skipped') {
       s.status = 'skipped'
       s.interrupted = false
+      // 停在等确认的也不再等：留着的话给它发的消息会被当成在回答那张确认，没有节点来接，话就没了
+      s.awaitConfirm = false
     }
+  // 运行记录跟着收：还写着「失败」的话，运行页最新一轮下面一直挂着红色的「0 个节点失败」
+  const rec = task.runs?.at(-1)
+  if (rec && rec.status !== 'done') [rec.status, rec.endedAt] = ['stopped', rec.endedAt || now]
   task.flowClosed = true
+  const f = task.flowRun
+  if (f && f.phase !== 'ready' && !RUN_ENDED.includes(f.phase))
+    [f.phase, f.pausedBy, f.told] = ['cancelled', 'user', '']
   // 用户主动结束的：不再显示成失败、暂停
   if (task.status === 'failed' || task.status === 'stopped') task.status = 'done'
   task.messages.push({
@@ -2093,7 +2148,13 @@ export function closeFlow(task: Task, id: string, now = new Date().toISOString()
     role: 'system',
     agentId: '',
     step: '',
-    text: t('这次运行已经结束，没完成的节点不再执行。之后的要求直接跟主角色说，需要时它会再走一遍流程。'),
+    text: !f
+      ? t('这次运行已经结束，没完成的节点不再执行。之后的要求直接跟主角色说，需要时它会再走一遍流程。')
+      : f.owner
+        ? t('你结束了这次运行：没完成的节点不再执行，已经做完的改动保留。要再做一次，从发起它的对话发起。')
+        : t(
+            '你结束了这次运行：没完成的节点不再执行，已经做完的改动保留。要再做一次，在流程图里选中节点，退回到它重跑。',
+          ),
     tools: [],
     at: now,
   })

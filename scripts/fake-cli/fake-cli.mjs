@@ -807,6 +807,8 @@ async function claudeAsk(input) {
     if (m.type === 'control_response' && m.response.request_id === id) return m.response.response
   }
 }
+/** ASK_FILE(<文件>)：这一轮要问文件里那几个问题；回答已经带在要求里的（按选择重做）不再问，和真的 Agent 一样 */
+const askFileOf = () => (input.includes('现在按我的选择重做') ? '' : /ASK_FILE\(([^)]+)\)/.exec(input)?.[1])
 /**
  * ASK_CMD(["命令", …])：和 Codex 那边同一个写法，照真的 Claude Code 先报工具行、带着它的编号逐条请求权限，答完补上结果，回答记进 .ask。
  * 拒绝的说明里给了 request_override（用户拒绝过、后来又发过话），这一句里又写着「可以跑了」时，像真的 Agent 那样请用户放行，同意了重试一次
@@ -2514,11 +2516,13 @@ if (kind === 'claude' && ((input.includes('ONLY_TALK') && args.includes('--resum
     },
   })
   out({ type: 'stream_event', event: { type: 'message_delta', usage: { output_tokens: 40 } } })
-  if (writesOutput) writeFileSync(file, CLI_OUTPUT.claude)
+  // NO_OUTPUT：这一轮不留改动（面板看改没改文件决定催不催收尾、叫不叫醒父对话，不测这些的用例用它避开）
+  const writes = writesOutput && !input.includes('NO_OUTPUT')
+  if (writes) writeFileSync(file, CLI_OUTPUT.claude)
   await editScript(input, session, editAgent(out))
   // 任务里有 COMMIT 时像真的 Agent 一样自己提交一次（测试提交后改动仍然统计在内）；评审这种只读子任务不做
   if (input.includes('COMMIT') && !beganEdit && !isReviewRole()) commitWork()
-  if (writesOutput)
+  if (writes)
     out({
       type: 'assistant',
       message: {
@@ -2560,8 +2564,8 @@ if (kind === 'claude' && ((input.includes('ONLY_TALK') && args.includes('--resum
     if (process.env.FAKE_CLI_LOG) appendFileSync(process.env.FAKE_CLI_LOG + '.ask', JSON.stringify(asked) + '\n')
   }
   // ASK_FILE(<文件>)：只问文件里那几个问题（AskUserQuestion 的 questions），不带审批。界面检查看提问窗口用
-  else if (/ASK_FILE\(([^)]+)\)/.test(input) && streamIn) {
-    await claudeAsk({ questions: JSON.parse(readFileSync(/ASK_FILE\(([^)]+)\)/.exec(input)[1], 'utf8')) })
+  else if (input.includes('ASK_FILE(') && streamIn) {
+    if (askFileOf()) await claudeAsk({ questions: JSON.parse(readFileSync(askFileOf(), 'utf8')) })
   }
   // ASK_CMD：逐条请求权限，见 claudeAskCmds
   else if (input.includes('ASK_CMD(')) await claudeAskCmds()
@@ -2733,6 +2737,14 @@ if (kind === 'claude' && ((input.includes('ONLY_TALK') && args.includes('--resum
     },
   })
   await toolRowsTry()
+  // ASK_FILE(<文件>)：和 Claude Code 那边同一个写法，照真的 Codex 走 requestUserInput
+  if (askFileOf()) {
+    const questions = JSON.parse(readFileSync(askFileOf(), 'utf8')).map((q, i) => ({ id: `q${i}`, ...q }))
+    const answer = new Promise((resolve) => codexAsks.set(9500, resolve))
+    const params = { threadId: session, turnId: 't1', itemId: 'ask-file', questions }
+    out({ id: 9500, method: 'item/tool/requestUserInput', params })
+    await answer
+  }
   // ASK_CMD(["命令", …])：照真的 Codex，命令要越过沙箱时逐条向面板要审批（on-request），回答记进 .ask
   const askCmds = /ASK_CMD\((\[.*?\])\)/.exec(input)?.[1]
   if (askCmds) {

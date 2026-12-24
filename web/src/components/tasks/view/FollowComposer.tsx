@@ -222,8 +222,11 @@ export function flowHint(c: {
   blocked?: TaskStep
   running: number
   allDone: boolean
+  /** 这次运行不再收话（composer-hint.ts 的 runOverHint）：占位里写了，这里不再说谁来处理 */
+  over: boolean
   mainName: string
 }) {
+  if (c.over) return ''
   if (c.busy) return c.running > 1 ? t('{n} 个节点同时执行中', { n: c.running }) : t('执行中，可以随时暂停')
   if (c.blocked) return t('主角色处理后会接着走流程')
   if (c.allDone) return t('由主角色 {name} 处理追加要求', { name: c.mainName })

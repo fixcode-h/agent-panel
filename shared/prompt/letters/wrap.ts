@@ -60,6 +60,11 @@ export const wrapWaitingNudge = (kids: WrapWaitingKid[]) =>
 export const wrapWaitingBlock = (kids: WrapWaitingKid[]) =>
   `【面板】这些子对话已经请你收尾，它们一直在等你，先处理再结束：\n${wrapWaitingLines(kids)}\n` + WRAP_WAITING_TAIL
 
+/** 用户在「先问用户」的停点上刚回了话（how 是 HEARD_TEXT）：面板不知道他要不要合，不替他说「先处理」，只问一次 */
+export const heardWrapAsk = (kids: WrapWaitingKid[], how: string) =>
+  `【面板】这些子对话已经请你收尾，还没处理：\n${wrapWaitingLines(kids)}\n${how}` +
+  '他要你合回这些，现在就调用 finish_child，不要只说一句；他没说要合的先不合。答完、问完了就调用 end_turn（outcome: done）结束这一轮。'
+
 /**
  * 独立分支的子对话一轮结束了还没请收尾：merged 是分支已经在父对话的分支里（自己 git merge 过去的），
  * 否则 what 列出没合回的改动（几个提交、几个未提交的文件）

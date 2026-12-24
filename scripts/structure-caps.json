@@ -528,7 +528,7 @@
     "server/tasks/exit-save.ts": 1,
     "server/tasks/experience.ts": 1,
     "server/tasks/flow-node-message.ts": 2,
-    "server/tasks/flow-runs.ts": 3,
+    "server/tasks/flow-runs.ts": 2,
     "server/tasks/idle-ask.ts": 3,
     "server/tasks/index.ts": 2,
     "server/tasks/jobs.ts": 4,

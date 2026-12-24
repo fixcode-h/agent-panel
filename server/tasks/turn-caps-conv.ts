@@ -192,8 +192,10 @@ export async function conversationCaps(c: TurnCapsCtx) {
           // 收尾中也算忙：只看 working 时父对话会把收尾中的子对话当成空闲、反复重发
           busy: cur.working || sc.startQueue.has(cur.id) || sc.completing.has(cur.id),
           // 已完成的报关键文件：父对话按它判断新问题该交给谁，比最后一句回复准
-          summary:
-            cur.resolved && cur.child?.handoff?.files
+          // 撤光以后收掉的什么都没交：交接时写的文件、最后一条回复说的都是已经撤掉的东西
+          summary: cur.child?.droppedAt
+            ? '改动都撤掉了，用户点了「解决」不再重做，什么都没有交付'
+            : cur.resolved && cur.child?.handoff?.files
               ? `关键文件：${cur.child?.handoff.files.replace(/\s+/g, ' ')}`
               : cur.summary || sc.lastReply(cur),
           at: cur.updatedAt,

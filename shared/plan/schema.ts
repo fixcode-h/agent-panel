@@ -18,7 +18,8 @@ export const PlanStatus = z.preprocess(
 export type PlanStatus = z.infer<typeof PlanStatus>
 
 /**
- * 步骤在等的东西：后台命令（编号）、子对话（id）、子任务（spawn_agents 派出的步骤 id）、等你操作（user，request_user_action 的 id）、
+ * 步骤在等的东西：后台命令（编号）、子对话（id）、子任务（spawn_agents 派出的步骤 id）、等你操作（user，request_user_action 的 id；
+ * 用户结束了一次运行、停下来先问他时 ref 固定，见 ask-first.ts）、
  * 等别的对话到某个状态（conv，对话之间的等待的 id，ADR 0099）；
  * 结果回来时按 kind + ref 找到挂在计划里的那一步
  */
@@ -28,6 +29,18 @@ export const PlanWait = z.object({
   ref: z.string(),
   label: z.string().default(''),
   state: z.enum(['waiting', 'ok', 'failed']).default('waiting'),
+  /**
+   * 是用户自己喊停的（结束了这次运行），不是没做成：state 照样是 failed，收口时不算「需要修复」（见 settle.ts）。
+   * 记在这条等待上：同一步还等着别的时，等到最后一个回来才收口，那时已经不知道前面这个是怎么停的
+   */
+  stopped: z.boolean().optional(),
+  /** 等的子对话收掉了、却什么都没交（TaskChild.droppedAt）：state 是 ok，不用再等也不用修，收口时标跳过、不标完成 */
+  dropped: z.boolean().optional(),
+  /**
+   * 只有「先问用户」这个停点用：被结束的运行没有挂在计划步骤上时，停点临时挂在这一步，这里记它原来的状态，
+   * 解除时放回去（见 ask-first.ts）。挂在等那次运行的那一步上的没有
+   */
+  from: z.enum(['pending', 'running', 'waiting']).optional(),
   /** 开始等的时间（子对话是它的创建时间）：步骤用时从真正开工算起。旧数据没有 */
   at: z.string().optional(),
 })
@@ -108,6 +121,16 @@ export const TaskPlan = z.object({
    * 面板替它推进的变化（结果回来标完成、派子对话挂等待、子对话上报改备注）不算对话看过了新要求
    */
   agentUpdatedAt: z.string().optional(),
+  /**
+   * 用户在「先问用户」这个停点上回话的时间，之后 Agent 动了计划就清掉（见 ask-first.ts 的 justHeard）。
+   * 面板不读他说了什么，在这之前不替他点名催下一步
+   */
+  heardAt: z.string().optional(),
+  /**
+   * 用户在停点上回话以后，Agent 开始照着往下做（heardAt 清掉）的时间：用户撤回那句话时，
+   * 看得出「他同意往下做」已经不算数了（ask-first.ts 的 unfollow）
+   */
+  followedAt: z.string().optional(),
   /** 对话自己写的这份计划的总结：收尾时随 set_plan / finish_plan 交（ADR 0041）；autoSummary 是旧数据的标记 */
   summary: z.string().default(''),
   autoSummary: z.boolean().default(false),

@@ -127,6 +127,18 @@ const watch = {
   ],
 }
 const kid = (over: Any = {}) => conv({ parentTaskId: 'top', working: true, plans: [], ...over })
+/** 用户结束了一次工作流运行：那一步停在「先问用户」，后面还有推送 */
+const askUser = () =>
+  plan(
+    {
+      ...step('做登录页', 'waiting'),
+      waits: [
+        { kind: 'workflow', ref: 'r', label: '登录页', state: 'failed', stopped: true, at },
+        { kind: 'user', ref: 'ask-first', label: '用户决定接下来怎么办', state: 'waiting', at },
+      ],
+    },
+    step('推送', 'pending', 'push'),
+  )
 const askedWrap = () => kid({ working: false, awaitingUser: true, child: { wrapRequest: { state: 'requested', at } } })
 
 /** 局面 → 两层都推，还是都不推 */
@@ -147,6 +159,9 @@ const CASES: [string, () => [Any, { jobs?: Any[]; kids?: Any[] }?], boolean][] =
   ['计划没做完，名下子对话在跑、没绑步骤', () => [conv({ id: 'top' }), { kids: [kid()] }], false],
   ['没列计划、动过手，没在等', () => [conv({ plans: [] })], true],
   ['没列计划、动过手，只挂着常驻服务', () => [conv({ plans: [] }), { jobs: service }], true],
+  ['用户结束了一次运行、后面还有推送：先问用户', () => [conv({ plans: askUser() })], false],
+  // Agent 另开了一份计划去推送：停点还在前一份上
+  ['用户结束了一次运行、又另开了一份计划', () => [conv({ plans: [...askUser(), ...half()] })], false],
   ['有子对话请了收尾', () => [conv({ id: 'top' }), { kids: [askedWrap()] }], true],
   ['有子对话请了收尾，另一个还在跑', () => [conv({ id: 'top' }), { kids: [askedWrap(), kid()] }], true],
   ['有子对话请了收尾，父对话自己在等编译', () => [conv({ id: 'top' }), { kids: [askedWrap()], jobs: job }], false],

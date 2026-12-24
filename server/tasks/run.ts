@@ -5,6 +5,7 @@ import { Task, type Agent, type Attachment, type DeliveryHow, type TaskMessage }
 import { projectWithLessons } from '../projects/lessons.ts'
 import { withConvLessons } from '../knowledge/agent-record.ts'
 import { taskWorkflows } from '../../shared/flow/index.ts'
+import { releaseAskFirst } from '../../shared/plan/ask-first.ts'
 import { beginRun, dropEndNotes, trackWait, taskDeleted, withAttachments } from '../../shared/task.ts'
 import { withTaskModel } from '../../shared/tasks/run.ts'
 import { settledTodos, turnRole } from '../../shared/conv-mode.ts'
@@ -33,6 +34,7 @@ import { TaskBusyError, isolated, wrapUpFrom, wrapUpProbe } from './helpers.ts'
 import type { TasksScope } from './scope.ts'
 import { createSpawnChild } from './spawn-child.ts'
 import { dropWrapRequest } from './children/wrap-request.ts'
+import { reopenChild } from '../../shared/children/unaccepted.ts'
 import { conversationCaps, type TurnCapsCtx } from './turn-caps-conv.ts'
 import { failRun, settleRun, type SettleCtx } from './run-settle.ts'
 import { vcsCaps } from './turn-caps-vcs.ts'
@@ -56,7 +58,15 @@ export function createRun(sc: TasksScope) {
 
   /** 开始一轮。没开起来（项目、设置读不出来）时把「执行中」还原、让出执行位，再把错误抛给调用方 */
   async function start(...args: Parameters<typeof begin>) {
-    const undo = keepRunState(args[0].task)
+    const { task } = args[0]
+    const undo = keepRunState(task)
+    // 撤光以后收掉的，不管从哪条路又跑起来（继续执行、重试、额度恢复自动继续、压缩）都先重新打开、重建分支：
+    // 它的分支记着「丢弃」，直接跑会改到父对话的目录里。发消息的在 followUp 里已经打开过
+    if (!args[6] && task.child?.droppedAt) {
+      reopenChild(task)
+      sc.reportedDone.delete(task.id)
+      sc.reportedState.delete(task.id)
+    }
     try {
       return await begin(...args)
     } catch (e) {
@@ -86,6 +96,7 @@ export function createRun(sc: TasksScope) {
     })
     // 还只是预热着。收到第一条消息后就是正式的一轮：出错、停下照常写给用户，不恢复成预热前的样子
     let warming = prewarm
+    const beforeStop = task.stopReason
     const beforeUpdatedAt = task.updatedAt
     const beforeTurnDoneAt = task.turnDoneAt ?? ''
     // 先标成执行中，接口返回时页面就能开始轮询
@@ -311,6 +322,7 @@ export function createRun(sc: TasksScope) {
         return warming
       },
       before,
+      beforeStop,
       beforeUpdatedAt,
       beforeTurnDoneAt,
       startAgent,
@@ -362,6 +374,8 @@ export function createRun(sc: TasksScope) {
        * 这里沿用它，推送和响应到达时按 id 换成真实的一份，不会出现两条
        */
       messageId?: string
+      /** 用户点的是「审查改动」：只是要看一遍，计划停在「先问用户」的不解除（shared/plan/ask-first.ts） */
+      review?: boolean
       /** 停下时独立分支里还有没提交的改动（见 stopWorktreeNote）：父对话里那一行直接写几个文件、目录在哪 */
       worktree?: TaskMessage['worktree']
       /** 面板在父对话里自动画出的子对话总结卡（见 TaskMessage.summaryCards） */
@@ -383,6 +397,7 @@ export function createRun(sc: TasksScope) {
     const next = entry.task
     const undo = keepTurn(next, ['resolved', 'child', 'todos'])
     let m = msg
+    let rec: TaskMessage | undefined
     const q = m ? undefined : takeHeld(id)
     if (!m) {
       if (!q) {
@@ -396,10 +411,14 @@ export function createRun(sc: TasksScope) {
       markHeld(next.messages, [q], 'next')
       // 排着的消息只记了正文：面板替别人说的（后台结果、子对话上报、面板说明）要按对话里记下的那条认出来，
       // 不然会被当成用户的新要求，计划提醒追着它要改计划
-      const rec = next.messages.find((x) => x.id === q.id)
+      rec = next.messages.find((x) => x.id === q.id)
       if (rec && (rec.role !== 'user' || rec.panel || rec.child)) m = { ...m, panel: rec.panel ?? 'note' }
     }
     sc.notePlanInput(next, !!m.panel || !!m.child)
+    // 用户发话了：计划停在「先问用户」的解除。排着的按他当时说话的时间算，在停下以前说的不算；
+    // 排着的在对话里找不到的是面板补给 Agent 的说明（例如独立分支开好了），不是他说的
+    const spoke = !m.panel && !m.child && !m.peer && !rec?.peer && !m.review && !(m.recorded && !rec)
+    const rehold = spoke ? releaseAskFirst(next, { since: rec?.at }) : undefined
     // 用户发了新消息：上一轮已经全部做完的 CLI 待办收起，不再一直挂着「待办已完成」
     if (!m.panel && !m.child && !m.peer) next.todos = settledTodos(next.todos)
     if (freshChance(m)) sc.resetNudge(next.id)
@@ -436,14 +455,14 @@ export function createRun(sc: TasksScope) {
       dropEndNotes(next)
       // 已完成的子对话又被继续：重新算进行中，这次的改动要再合一次才算完成
       if (next.parentTaskId && next.resolved) {
-        next.resolved = false
+        reopenChild(next)
         // 一律用 --resume 接回原会话，不管上下文多大（用户 2026-10-31 定的，取代 ADR 0007 的「上下文大就开新会话带摘要」）
         // 又要接着做：再完成一次时该重新上报父对话
         sc.reportedDone.delete(id)
         sc.mergeNudged.delete(id)
       }
       // 请过收尾又开始干活：收尾请求作废，做完要重新请求
-      dropWrapRequest(sc, next, !!m.panel)
+      dropWrapRequest(sc, next, m.panel ? 'panel' : 'asked')
       // 独立分支的工作区被回收后又被继续：先建回来，附件落盘和这一轮执行才有目录
       const project = next.projectId ? await sc.deps.projects.get(next.projectId) : null
       const restoreErr = project ? await sc.restoreWorktree(next, project) : ''
@@ -451,6 +470,7 @@ export function createRun(sc: TasksScope) {
         taskLog(id, '独立分支没建起来，消息没交出去', { messageId: m.messageId, error: restoreErr })
         // 独立分支没建起来，这一轮没跑：这条消息没能交给 CLI，不能标成「已交给 CLI」
         if (!m.recorded) next.messages.push(newMessage('lost'))
+        rehold?.()
         sc.recordWorktreeError(next, restoreErr)
         await sc.store.update(id, next)
         sc.release(entry)
@@ -471,6 +491,7 @@ export function createRun(sc: TasksScope) {
       taskLog(id, '新开一轮启动失败', { messageId: m.messageId, error: e as Error })
       // 没交给 CLI：用户发的留在对话里标「没送出去」，排着的那条也别再写着「接着处理」（执行中的状态 start 自己还原）。
       // 面板替别人说的不留半截：调用方会报错或者重试，留着的话重试一次就多一条
+      rehold?.()
       const keep = m.messageId && !m.recorded ? (message ?? newMessage()) : undefined
       if (keep) keep.delivery = { how: 'lost', at: new Date().toISOString() }
       undo([message?.id ?? '', keep?.id ?? ''])
@@ -497,11 +518,12 @@ export function createRun(sc: TasksScope) {
   ): Promise<{ task: Task; how: DeliveryHow }> {
     const task = entry.task
     entry.prewarmFrom = undefined
-    sc.notePlanInput(task, msg.role !== 'user' || !!msg.panel || !!msg.child, msg.at)
+    const pushed = msg.role !== 'user' || !!msg.panel || !!msg.child
+    sc.notePlanInput(task, pushed, msg.at)
     // 已标完成的子对话 CLI 还停在等下一句时（例如完成和这条消息撞在一起，进程还没收掉），消息直接交给它接着做：
     // 不清掉完成标记的话它明明在跑，界面和父对话看到的还是「已完成」，做完也不会再上报（reportedDone 挡着）
     if (task.parentTaskId && task.resolved && !msg.panel) {
-      task.resolved = false
+      reopenChild(task)
       sc.reportedDone.delete(task.id)
       sc.reportedState.delete(task.id)
       sc.mergeNudged.delete(task.id)

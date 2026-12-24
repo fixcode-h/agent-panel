@@ -39,3 +39,7 @@ ADR 0092 之后 Agent 能请用户「进到玩法点」再自己验，但到没�
 还装着 UE 插件 0.85 的人：插件照常加载、别的功能不受影响，插件卡片上写「先升级插件」（`shared/plugins/outdated.ts`）；子对话里它再请父对话代跑时，拿到的是一句「先升级插件」（`server/plugins/mcp.ts` 留着的 `askParent` 只回这句话），不会报「不是函数」。SDK 里 `askParent`、`ParentAsk` 的类型标了 `@deprecated`，`verified.scenario` / `run` 面板不再读，插件不用改。
 
 到达条件（`until`、`ServerPlugin.arrival`）那一半不变。
+
+## 2026-12-24 更新：全能对话可以自己跑
+
+用户 2026-12-24 同意：全能对话什么都自己做，代码就是它自己改的，再开一个子对话只为跑测试是多绕一圈。UE 插件 0.94.2 起，`PluginRun.parentMode` 是 `solo` 的父对话调 `ue_gametest run / step` 不再被拒，照样先过授权卡，仍然只在用户明确要求在游戏里验证时才跑。协调器和它派出的子任务照旧拒绝；旧面板不给 `parentMode`，分不出全能对话，也照旧拒绝。

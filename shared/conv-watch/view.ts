@@ -5,6 +5,7 @@ import { activePlan, planProgress } from '../plan/index.ts'
 import type { Task } from '../schema.ts'
 import { convStateText, stopEnds, taskGone, type ConvState } from '../task.ts'
 import { inLang } from '../i18n.ts'
+import { acceptedAt } from '../children/unaccepted.ts'
 import type { TargetView } from './conditions.ts'
 
 type ViewTask = Pick<
@@ -22,6 +23,7 @@ type ViewTask = Pick<
   | 'worktree'
   | 'status'
   | 'stopReason'
+  | 'working'
   | 'plans'
   | 'steps'
 >
@@ -35,7 +37,8 @@ export function targetView(t: ViewTask, state: ConvState): TargetView {
   const plan = activePlan(t)
   const prog = plan ? planProgress(t, plan) : undefined
   // 给 Agent 和界面都看：固定中文（等待条上的「实际」也来自这里，界面另有按语言画的状态词）
-  const actual = inLang('zh', () => [convStateText(state), prog ? `计划 ${prog.done}/${prog.total}` : ''])
+  const said = t.child?.droppedAt ? '已解决：改动都撤掉了，没有交付' : ''
+  const actual = inLang('zh', () => [said || convStateText(state), prog ? `计划 ${prog.done}/${prog.total}` : ''])
     .filter(Boolean)
     .join('，')
   return {
@@ -44,7 +47,7 @@ export function targetView(t: ViewTask, state: ConvState): TargetView {
     state,
     child: !!t.parentTaskId,
     resolved: t.resolved === true,
-    ...(t.mergedAt ? { mergedAt: t.mergedAt } : {}),
+    ...(acceptedAt(t) ? { mergedAt: t.mergedAt } : {}),
     ...(t.turnDoneAt ? { turnDoneAt: t.turnDoneAt } : {}),
     updatedAt: t.updatedAt,
     wrapup: !!t.child?.wrapRequest && t.child.wrapRequest.state !== 'failed',

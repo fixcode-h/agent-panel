@@ -232,6 +232,8 @@ export interface FixApplyResult {
   file: string
   ok: boolean
   error?: string
+  /** 改好了、只是没记进 P4 时给用户看的一句 */
+  untracked?: string
 }
 
 /** 有文件、有改前原文、有改后内容才能一键应用；只写了改法的要人（或 Agent）动手 */

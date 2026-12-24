@@ -1,4 +1,4 @@
-/** 英文词典的一部分，键是中文原文：Agent 用命令访问面板自己的端口（面板接口守卫）、授权卡能防什么、设置里密钥的遮掩显示 */
+/** 英文词典的一部分，键是中文原文：Agent 用命令访问面板自己的端口（面板接口守卫）、授权卡能防什么、设置和 MCP 工具里密钥的遮掩显示 */
 export const EN_PANEL_ACCESS: Record<string, string> = {
   面板接口守卫: 'Panel API guard',
   'Agent 用 curl、Invoke-WebRequest、python -c 这类命令访问面板自己正在用的端口时拒绝，指到对应的面板工具；授权卡和「我不在」只能你自己在页面上点。别的端口、认不准的不拦':
@@ -9,4 +9,8 @@ export const EN_PANEL_ACCESS: Record<string, string> = {
     'Enter the full key for "{name}" again: only its last 4 characters are here, and they match no saved key',
   '密钥、令牌这类变量存好后只显示末四位（••••1234），不改那一行就还是原来的值。':
     'Once saved, keys and tokens show only their last 4 characters (••••1234). Leave the line as is to keep the current value.',
+  '存好的令牌只显示末四位（••••1234）：不动它就还是原来的值，要换就把圆点和末四位整段换成新的。':
+    'Saved tokens show only their last 4 characters (••••1234). Leave one as is to keep it; to change it, replace the dots and the 4 characters with the new value.',
+  '上面写成 ••••1234 的是遮过的密钥，完整的值还在原来的配置里：改配置时这几项别动，别把圆点写进去。':
+    'Values shown as ••••1234 above are masked secrets; the full values are still in the original config. Leave them alone when you edit the config, and never write the dots into it.',
 }

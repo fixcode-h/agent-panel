@@ -17,6 +17,8 @@
 import { topSteps } from '../flow/index.ts'
 import type { PlanItem, PlanStatus, PlanStep, PlanWait, Task, TaskPlan, TaskStep } from '../schema.ts'
 import { panelWrap, type WrapUpKind } from '../wrap-up.ts'
+import { askFirst, askFirstText, followed, HEARD_TEXT, holdsAsk, justHeard, moreAfter } from './ask-first.ts'
+import { DROPPED_NOTE, settleItem, settleWait, skippedByEnd, type WaitHit } from './settle.ts'
 import { STATUS_TEXT, planDelta, planRows } from './text.ts'
 import { waitPlans } from './wait.ts'
 
@@ -256,6 +258,10 @@ function staleMinutes(ms: number) {
  * 已用时算从开工（startedAt）到现在，和滞后检测用的「多久没变化」是两回事
  */
 export function planNowText(task: PlanTask, now = Date.now()): string {
+  // 先于别的：用户喊停以后还写「下一步是推送」，Agent 就照着推了
+  const ask = askFirst(task)
+  if (ask) return `现在：${askFirstText(ask)}`
+  if (justHeard(task)) return `现在：${HEARD_TEXT}`
   const plan = activePlan(task)
   if (!plan) return ''
   const order = (s: PlanStep) => plan.steps.indexOf(s) + 1
@@ -412,6 +418,8 @@ export function setStatus(item: PlanItem, status: PlanStatus, now: string, since
   item.endedAt = isSettled(status) ? now : ''
   // 修好了（完成）或明确不做了（跳过）：「需要修复」的说明已经过时，Agent 自己写的备注不动
   if (isSettled(status) && isFixNote(item.note)) item.note = ''
+  // 跳过的一步又要做了：「不再重做」也过时了
+  if (status !== 'skipped' && item.note === DROPPED_NOTE) item.note = ''
   touch(item, now)
 }
 
@@ -481,9 +489,9 @@ function mergeLevel<T extends PlanItem>(
     const cur = matchOld(x, old, used)
     if (cur) {
       used.add(cur)
-      if (cur.status === 'done') {
+      if (cur.status === 'done' || noneDone(cur)) {
         // 完成的不再改：同样的内容要再做，新加一步
-        if (asStatus(x.status) !== 'done' || (title && title !== cur.title)) locked.push(cur.title)
+        if (asStatus(x.status) !== cur.status || (title && title !== cur.title)) locked.push(cur.title)
         // review 是标记不是内容：已完成的主步骤也允许补上或去掉（模型可能先标完成才发现漏标）。
         // 不能按 'review' in cur 判断：旧计划数据里就没有这个字段，那样标记永远写不进去
         if (withReview && x.review !== undefined) (cur as unknown as PlanStep).review = x.review === true
@@ -502,12 +510,21 @@ function mergeLevel<T extends PlanItem>(
     const created = out.filter((x) => !old.includes(x))
     return created.length ? [...old, ...created] : old
   }
-  // 漏写的完成项放回原来的位置（没写进新列表的未完成项算删掉）
+  // 漏写的完成项放回原来的位置（没写进新列表的未完成项算删掉）。停在「先问用户」的也放回：
+  // 用户还没说接下来怎么办，Agent 重交一遍漏写它，停点就跟着没了，面板又会往下推
+  const asking = (o: T) => [o, ...((o as Partial<PlanStep>).children ?? [])].some(holdsAsk)
   old.forEach((o, i) => {
-    if (used.has(o) || o.status !== 'done') return
+    if (used.has(o) || (o.status !== 'done' && !asking(o))) return
     out.splice(Math.min(i, out.length), 0, o)
   })
   return out
+}
+
+/** 子步骤全都没做、里面（或者主步骤自己等的）有子对话什么都没交的：主步骤不能打勾，跟着算跳过 */
+const noneDone = (x: PlanItem) => {
+  const kids = (x as Partial<PlanStep>).children ?? []
+  if (x.status !== 'skipped' || !kids.length || kids.some((c) => c.status !== 'skipped')) return false
+  return kids.some((c) => c.note === DROPPED_NOTE) || (!!x.waits.length && x.waits.every((w) => w.dropped))
 }
 
 /** 主步骤的状态跟着子步骤走：子步骤都结束就完成，有失败的就失败，有在做的就算进行中 */
@@ -530,7 +547,12 @@ export function rollUp(step: PlanStep, now: string) {
       .filter(Boolean)
       .sort()
       .at(-1)
-    return setStatus(step, 'done', last && last < now ? last : now, first)
+    return setStatus(
+      step,
+      noneDone({ ...step, status: 'skipped' }) ? 'skipped' : 'done',
+      last && last < now ? last : now,
+      first,
+    )
   }
   if (step.status === 'done') return
   if (step.children.some((c) => c.status === 'running')) setStatus(step, 'running', now, first)
@@ -607,7 +629,7 @@ function enforceSingleRunning(plan: TaskPlan, now: string): { title: string; to:
 }
 
 /** 计划收起：所有步骤都是终态（完成或明确跳过） */
-function closeIfSettled(plan: TaskPlan, now: string) {
+export function closeIfSettled(plan: TaskPlan, now: string) {
   if (plan.doneAt || !plan.steps.length) return false
   if (!plan.steps.every((s) => isSettled(s.status))) return false
   plan.doneAt = now
@@ -695,7 +717,8 @@ function ensureWrapUp(
     }
   // 推送收尾以当前定义为准：升级前就挂在计划里的收尾还写着「推送到远端」，
   // 不同步的话这次对话仍只会推送、不会合并主干。只同步 push，别覆盖合回失败时面板写进 note 的原因
-  if (keep.wrapUp === 'push') {
+  // 停在「先问用户」时备注写的是停在哪，这时换回「先推送、再合并」等于叫 Agent 接着推
+  if (keep.wrapUp === 'push' && !holdsAsk(keep)) {
     keep.title = WRAP_UP.push.title
     keep.note = WRAP_UP.push.note
   }
@@ -1001,13 +1024,18 @@ export function applyPlan(
   ].filter(Boolean)
   // 计划内容真变了才推进「最后变化时间」：Agent 把同一份计划原样重交一遍不该把「多久没更新」洗掉，
   // 但真正改了状态/标题/备注时必须记上（界面的「N 分钟前更新」和「新输入后计划有没有动」都读它）
-  if (planDigest(plan) !== digestBefore) plan.updatedAt = now
+  if (planDigest(plan) !== digestBefore) {
+    plan.updatedAt = now
+    // 用户在「先问用户」上回话以后它照着动了计划：接着正常推
+    followed(plan, now)
+  }
   // partial 每一步都要调一次（动手前标进行中、做完标完成）：每次回整份计划，计划越长回包越接近平方增长。
   // 整份计划每轮提示词里都有（planPart），这里只回变了的行（新加的步骤带上 id）+ 进度 + 下一步
   // 带的 id 在计划里对不上（模型记错了、上下文压缩后丢了计划）：这次回整份，让它重新对上
   const stray =
     !!rowsBefore &&
     steps.some((x) => [x, ...(x.children ?? [])].some((y) => clean(y?.id, 40) && !rowsBefore.has(clean(y.id, 40))))
+  const ask = askFirst(task)
   const body =
     rowsBefore && !stray
       ? planDelta(
@@ -1015,7 +1043,7 @@ export function applyPlan(
           rowsBefore,
           `进度：${planProgress(task, target).done}/${target.steps.length} 个主步骤已结束。${planNowText(task, Date.parse(now))}`,
         )
-      : `计划已更新：\n${planText(task, target)}`
+      : ['计划已更新：', planText(task, target), ask && askFirstText(ask)].filter(Boolean).join('\n')
   return { ok: true, info: [body, ...notes].join('\n\n') }
 }
 
@@ -1179,7 +1207,9 @@ export function bindWait(
   if (!plan) return `（计划里没有步骤 ${id}：现在没有进行中的计划，先用 set_plan 列计划）`
   const got = findItem(plan, id)
   if (!got) return `（计划里没有步骤 ${id}，没有挂上等待）`
-  if (isSettled(got.item.status))
+  // 用户结束了那次运行才跳过的：他又说接着做、Agent 在同一步另起一次，照样挂得上
+  const again = skippedByEnd(got.item)
+  if (isSettled(got.item.status) && !again)
     return `（步骤「${got.item.title}」已经结束（${STATUS_TEXT[got.item.status]}），不能再挂等待；要再做就在计划里新加一步）`
   // 上一轮已经有结果的等待不留：重跑一次失败的测试时，旧的失败不该拖住这次的结果
   got.item.waits = [
@@ -1187,64 +1217,20 @@ export function bindWait(
     { ...wait, state: 'waiting', at: wait.at || now },
   ]
   setStatus(got.item, 'waiting', now, wait.at || now)
+  if (again) got.item.note = ''
+  // 子步骤都收完了、主步骤已经算做完的：它又在等结果，主步骤跟着打开
+  if (again && got.parent && isSettled(got.parent.status)) setStatus(got.parent, 'waiting', now)
   if (got.parent) rollUp(got.parent, now)
   plan.updatedAt = now
+  followed(plan, now)
   return `计划步骤「${got.item.title}」已标成等待中，结果回来会推给你；现在接着做计划的下一步，不要干等。`
-}
-
-/**
- * 等的结果回来了：挂着它的步骤里这一项标成功或失败。一项的等待全部结束时：都成功就标完成，
- * 有失败就标失败并写上什么没成功（failed 是「需要处理」的状态，不是终态）。
- * 返回受影响的步骤，推回对话的消息里点名让 Agent 先处理它们
- */
-export function settleWait(
-  task: PlanTask,
-  kind: PlanWait['kind'],
-  ref: string,
-  ok: boolean,
-  now = new Date().toISOString(),
-) {
-  const hit: { title: string; done: boolean }[] = []
-  const visit = (item: PlanItem, parent?: PlanStep) => {
-    const w = item.waits.find((x) => x.kind === kind && x.ref === ref && x.state === 'waiting')
-    if (!w) return
-    w.state = ok ? 'ok' : 'failed'
-    if (item.waits.some((x) => x.state === 'waiting')) {
-      hit.push({ title: item.title, done: false })
-      return
-    }
-    const failed = item.waits.filter((x) => x.state === 'failed')
-    if (failed.length) {
-      // 没有「失败」：退回进行中、写清要修什么，对话查问题修好重做；确实不做了由它标 skipped
-      setStatus(item, 'running', now)
-      item.note = `${FAIL_PREFIX}${failed.map((x) => x.label || x.ref).join('、')}`
-    } else if (item.status === 'waiting' && (item as PlanStep).wrapUp) {
-      // 收尾步骤等的只是收尾前要先回来的结果，不是收尾本身：退回进行中，推送由 Agent、合回 / 验收由面板做完再标完成
-      // （用户 2026-11-05 报：子对话一收口，父对话还没推送合主干，计划就显示完成。见 docs/modules/shared/bugs）
-      setStatus(item, 'running', now)
-      if (item.note.startsWith(HOLD_PREFIX) || isFixNote(item.note)) item.note = ''
-    } else if (item.status === 'waiting') {
-      setStatus(item, 'done', now)
-      // 等都成功了：holdWait 的「还在等它：…」和上一轮失败留下的「等的结果没成功：…」都已经过时，
-      // 留着会让完成的步骤下面挂一行说明。只清面板写的这两种，Agent 自己写的备注（做了什么）留着
-      if (item.note.startsWith(HOLD_PREFIX) || isFixNote(item.note)) item.note = ''
-    }
-    hit.push({ title: item.title, done: isSettled(item.status) })
-    if (parent) rollUp(parent, now)
-  }
-  // 提前结束（finish_plan）的计划里还挂着它的也收口，不然那一步永远「等待中」（见 waitPlans）
-  for (const plan of waitPlans(task, kind, ref)) {
-    for (const s of plan.steps) for (const c of [...s.children, s]) visit(c, c === s ? undefined : s)
-    closeIfSettled(plan, now)
-    plan.updatedAt = now
-  }
-  return hit
 }
 
 /** 子对话等父对话通知修复时挂的等待：ref 固定，一次只等一件 */
 export const PARENT_FIX_REF = 'fix'
 
 export { releaseParentWait, releaseWait } from './release.ts'
+export { settleWait }
 
 /**
  * 收口推迟：子对话这一轮结束了但还没交付完，父对话计划里等它的那一步继续等着，note 写清在等什么。
@@ -1305,6 +1291,8 @@ export interface PlanKid {
   createdAt: string
   /** 已经收尾完成（resolved） */
   done: boolean
+  /** 完成了、却什么都没交（TaskChild.droppedAt）：等它的那一步标跳过 */
+  dropped?: boolean
   /** 完成的时间（取不到就是空，按现在算） */
   endedAt?: string
 }
@@ -1382,20 +1370,12 @@ function linkKids(task: PlanTask, plan: TaskPlan, kids: PlanKid[], now: string) 
       const k = w.kind === 'child' && w.state === 'waiting' ? byId.get(w.ref) : undefined
       if (!k?.done) continue
       w.state = 'ok'
+      if (k.dropped) w.dropped = true
       const at = k.endedAt && k.endedAt < now ? k.endedAt : now
       if (at > end) end = at
       changed = true
     }
-    if (end && x.status === 'waiting' && !x.waits.some((w) => w.state === 'waiting')) {
-      // 和 settleWait 同一口径：没成功就退回进行中、写清要修什么
-      if (x.waits.some((w) => w.state === 'failed')) {
-        setStatus(x, 'running', now)
-        x.note = `${FAIL_PREFIX}${x.waits
-          .filter((w) => w.state === 'failed')
-          .map((w) => w.label || w.ref)
-          .join('、')}`
-      } else setStatus(x, 'done', end > x.startedAt ? end : now)
-    }
+    if (end && x.status === 'waiting') settleItem(x, now, { more: moreAfter(task, x), end })
     if (parent) rollUp(parent, now)
   }
   for (const s of plan.steps) {
@@ -1424,13 +1404,21 @@ export function syncKids(task: PlanTask, kids: PlanKid[], now = new Date().toISO
 export function refreshChildWait(
   task: PlanTask,
   child: { id: string; title: string },
-  report?: { settle: 'hold' | 'ok' | 'fail'; why: string },
+  report?: { settle: 'hold' | 'ok' | 'dropped' | 'fail'; why: string },
   now = new Date().toISOString(),
 ) {
   const plan = activePlan(task)
   // 没有进行中的计划也先收口：提前结束的计划里挂着它的也要收（见 waitPlans）
   if (report?.settle === 'hold') holdWait(task, 'child', child.id, report.why, now)
-  else if (report) settleWait(task, 'child', child.id, report.settle === 'ok', now)
+  else if (report)
+    settleWait(
+      task,
+      'child',
+      child.id,
+      report.settle !== 'fail',
+      now,
+      report.settle === 'dropped' ? 'dropped' : undefined,
+    )
   if (!plan) return ''
   const tracked = plan.steps
     .flatMap((s) => [...s.children, s])
@@ -1442,9 +1430,11 @@ export function refreshChildWait(
 }
 
 /** 推回对话的结果前面加一句：它是计划里哪一步在等的，先处理这一步 */
-export function waitNote(hit: { title: string; done: boolean }[]) {
+export function waitNote(hit: WaitHit[]) {
   if (!hit.length) return ''
   const names = hit.map((h) => `「${h.title}」`).join('、')
+  if (hit.every((h) => h.skipped))
+    return `（计划步骤${names}等的结果到了，已标成跳过：它没有交付东西，不要当成已经做好。）\n`
   return hit.every((h) => h.done)
     ? `（计划步骤${names}等的结果到了，已标为完成：先看一眼结果，有问题再在计划里新加一步处理，然后接着按计划做。）\n`
     : `（计划步骤${names}等的结果到了：先处理这一步，再接着按计划做。）\n`

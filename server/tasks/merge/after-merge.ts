@@ -10,6 +10,7 @@ import { cutKept } from '../../turn/keep/ledger.ts'
 import { isolated } from '../helpers.ts'
 import type { IntegrateResult } from '../../exec/worktree-integrate.ts'
 import type { FinishResult, MergeCtx } from './context.ts'
+import { markMergedTurns } from './merged-turns.ts'
 import { parentMergedLetter } from '../../../shared/prompt/letters/wrap.ts'
 
 /**
@@ -37,7 +38,9 @@ export async function childMerged(
     at: new Date().toISOString(),
   }
   // 收下的是现在这个样子，先断开再告诉它：它收到后可能马上接着改。独立分支的看分支上还有什么没合回，用不着断开
-  if (entry && !isolated(entry.task)) await cutTurnChanges(childId)
+  // 时间也取这一刻：下面交给它要等，等的时候它又改的得算收下以后的
+  const at = new Date().toISOString()
+  if (entry && !isolated(entry.task)) await cutTurnChanges(childId, at)
   const steered = entry?.task.working ? await steerTask(entry.task, text, msg).catch(() => false) : false
   // 交给它要等 CLI 收下，等的时候卡住的那一轮可能被放弃、换了一份：记在现在的那份上，不然合回了却没标记
   const saving = sc.store.edit(childId, (tk) => {
@@ -46,10 +49,10 @@ export async function childMerged(
     // 收尾请求办完了：合进去之后它就不再是「待收尾」（要清掉的写 undefined，不用 delete）。
     // accepted：现在收不了口的（还在一轮里、后台命令没跑完），之后一轮结束时凭它接着收（turn-end.ts）。
     // 独立分支看分支合没合回就知道，共用目录没有别的地方记着「已经验收过」
-    setChild(tk, { wrapRequest: undefined, accepted: true })
+    setChild(tk, { wrapRequest: undefined, accepted: true, unaccepted: undefined })
     if (!steered) tk.messages.push(msg)
     // mergedAt：排在它后面的子对话按这个时间判断能不能开始（shared/children/after.ts）
-    return { plans: tk.plans, child: tk.child, messages: tk.messages, mergedAt: new Date().toISOString() }
+    return { plans: tk.plans, child: tk.child, messages: tk.messages, mergedAt: at }
   })
   const now = sc.live.get(childId)
   if (now) now.rev++
@@ -80,6 +83,8 @@ export async function afterMerged(
   r: IntegrateResult,
 ): Promise<FinishResult> {
   const { sc } = ctx
+  // 父对话测试没过、计划没做完的，分支还要留着接着改：合回去的几轮先记上
+  await markMergedTurns(sc, tk.id)
   // 范围为 parent 的步骤（ADR 0018 / 0020）：合回后由面板在这儿跑，跑完才让子对话收尾。
   // 不能先 childMerged：那一步会标完成、清 wrapRequest、收口删分支，父对话测试还没跑就没得修了
   const parentSteps = await sc.parentTestStepsOf(tk)

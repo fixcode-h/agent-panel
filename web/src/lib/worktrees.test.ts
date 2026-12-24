@@ -53,6 +53,8 @@ test('按删除与否分两组：active 归未删除，merged / discarded 归已
     item('merged', true, '2026-01-01T10:00:00.000Z', 'merged'),
     item('parent', false, '2026-03-03T10:00:00.000Z'),
     item('discarded', true, '2026-01-03T10:00:00.000Z', 'discarded'),
+    // 改动撤光收掉、重新打开还没说话：记录上又是 active，目录和分支都不在
+    { ...item('undone', true, '2026-01-04T10:00:00.000Z'), exists: false, emptied: true },
   ]
   const groups = groupWorktrees(list)
   assert.deepEqual(
@@ -61,7 +63,7 @@ test('按删除与否分两组：active 归未删除，merged / discarded 归已
   )
   assert.deepEqual(
     groups.removed.map((x) => x.taskId),
-    ['merged', 'discarded'],
+    ['merged', 'discarded', 'undone'],
   )
 })
 

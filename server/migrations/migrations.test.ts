@@ -372,3 +372,106 @@ test('0022 按项目的技能并进面板的技能库：按 CLI 分开的并成�
   )
   assert.equal(existsSync(path.join(d, 'project-skills')), false)
 })
+
+test('0024 用户结束过、阶段没跟着变的运行：改成已终止、不补信，发起它的计划停在先问用户；退回重跑过的只去掉标记，重跑不变', async () => {
+  const { Task } = await import('../../shared/schema.ts')
+  const { flowOver } = await import('../../shared/flow/index.ts')
+  const { askFirst } = await import('../../shared/plan/ask-first.ts')
+  const { planStalled } = await import('../../shared/task.ts')
+  const d = usedDir(MIN_DATA_VERSION)
+  const from = () => write(path.join(d, 'data-version.json'), { version: 23, history: [] })
+  from()
+  const dir = path.join(d, 'tasks', 'projects', 'p')
+  const at = '2026-12-20T08:00:00.000Z'
+  const node = (id: string, status: string, extra = {}) => ({
+    id,
+    nodeId: id,
+    title: id,
+    agentId: '',
+    status,
+    ...extra,
+  })
+  const run = (id: string, phase: string, owner: string, nodes: unknown[], extra = {}) =>
+    write(path.join(dir, `${id}.json`), {
+      ...task(id, { projectId: 'p', mode: 'workflow', updatedAt: at }),
+      flowClosed: true,
+      flowRun: { owner, workflowName: 'w', kind: 'change', input: 'x', phase },
+      steps: nodes,
+      runs: [{ id: 1, trigger: 'start', status: 'failed', startedAt: at }],
+      ...extra,
+    })
+  const wait = (ref: string) => ({ kind: 'workflow', ref, label: ref, state: 'waiting' })
+  const step = (id: string, status: string, waits: unknown[] = []) => ({ id, title: id, status, waits })
+  const owner = (id: string, steps: unknown[], extra = {}) =>
+    write(path.join(dir, `${id}.json`), {
+      ...task(id, { projectId: 'p' }),
+      plans: [{ id: `${id}-plan`, steps, createdAt: at }],
+      ...extra,
+    })
+  run('R1', 'failed', 'A', [node('impl', 'done'), node('check', 'skipped', { awaitConfirm: true })])
+  owner('A', [step('做登录页', 'waiting', [wait('R1')]), step('推送', 'pending')])
+  // 结束以后又退回重跑、停在一半的：没有结束，父计划接着等它
+  run('R2', 'running', 'B', [node('impl', 'pending')])
+  owner('B', [step('做注册页', 'waiting', [wait('R2')])])
+  // 做完了待合回的、没有父对话的、父对话的文件坏了的
+  run('R3', 'ready', '', [node('impl', 'done')])
+  run('R4', 'confirm', '', [node('impl', 'skipped')], { status: 'stopped' })
+  run('R5', 'running', 'BAD', [node('impl', 'skipped')])
+  write(path.join(dir, 'BAD.json'), '{ 写到一半')
+  const ready = readFileSync(path.join(dir, 'R3.json'), 'utf8')
+  await runMigrations({ dataDir: d, log: quiet })
+
+  const read = (id: string) => Task.parse(json(path.join(dir, `${id}.json`)))
+  const [r1, a, r2, b] = ['R1', 'A', 'R2', 'B'].map(read)
+  assert.deepEqual([r1.flowRun!.phase, r1.flowRun!.told, r1.runs?.[0].status], ['cancelled', 'cancelled', 'stopped'])
+  assert.deepEqual([r1.steps[1].awaitConfirm, r1.runs?.[0].endedAt], [false, at])
+  assert.equal(askFirst(a)?.title, '做登录页')
+  assert.match(a.plans[0].steps[0].note, /用户结束了这次运行，没做完/)
+  assert.equal(a.plans[0].steps[1].status, 'pending')
+  assert.equal(planStalled(a), false, '不推着它去推送')
+  assert.deepEqual([flowOver(r2), r2.flowRun!.phase, r2.steps[0].status], [false, 'running', 'pending'])
+  assert.deepEqual([b.plans[0].steps[0].status, askFirst(b)], ['waiting', undefined])
+  assert.equal(readFileSync(path.join(dir, 'R3.json'), 'utf8'), ready, '待合回的不动')
+  assert.deepEqual([read('R4').flowRun!.phase, read('R4').status], ['cancelled', 'done'])
+  assert.equal(read('R5').flowRun!.phase, 'cancelled', '发起它的对话文件坏了（读盘时留档挪走），不影响它自己')
+  assert.equal(wholeBackups(d).length, 1, '改之前整份备份过')
+
+  const before = readdirSync(dir).map((f) => readFileSync(path.join(dir, f), 'utf8'))
+  from()
+  await runMigrations({ dataDir: d, log: quiet })
+  assert.deepEqual(
+    readdirSync(dir).map((f) => readFileSync(path.join(dir, f), 'utf8')),
+    before,
+    '幂等',
+  )
+})
+
+test('0024 改到一半断了：父对话的计划已经收过口、运行还没改，重跑接着收完，计划不改第二遍', async () => {
+  const { liftOwnerPlan, liftEndedRun, endedRun } = await import('./0024-ended-runs.ts')
+  const run: Record<string, unknown> = {
+    id: 'R',
+    flowClosed: true,
+    flowRun: { owner: 'A', phase: 'failed' },
+    steps: [],
+  }
+  const owner: Record<string, unknown> = {
+    id: 'A',
+    plans: [
+      {
+        id: 'p',
+        createdAt: '2026-12-20T08:00:00.000Z',
+        steps: [{ id: '1', title: '做', status: 'waiting', waits: [{ kind: 'workflow', ref: 'R', state: 'waiting' }] }],
+      },
+    ],
+  }
+  assert.ok(liftOwnerPlan(owner, ['R']))
+  assert.equal(endedRun(run), 'ended', '运行还没改，重跑时认得出来')
+  assert.equal(liftOwnerPlan(owner, ['R']), false)
+  assert.ok(liftEndedRun(run))
+  assert.equal(liftEndedRun(run), false)
+  // 计划读不通的不改，别把它换成半份
+  const odd = {
+    plans: [{ steps: [{ title: '做', status: '乱写', waits: [{ kind: 'workflow', ref: 'R', state: 'waiting' }] }] }],
+  }
+  assert.equal(liftOwnerPlan(odd, ['R']), false)
+})

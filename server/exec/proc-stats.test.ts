@@ -3,6 +3,9 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { getCli } from '../../shared/clis.ts'
+import { McpServer } from '../../shared/library.ts'
+import { mcpInjectArgs } from '../../shared/mcp-library/inject.ts'
 import type { TrackedCli, TrackedOwner } from './orphans.ts'
 import type { ProcNode, StoredSample } from './proc-stats.ts'
 
@@ -125,6 +128,29 @@ test('命令行摘要：临时目录和 MCP 配置换掉，限制长度', () => 
   assert.equal(out.length < 80, true)
   assert.equal(commandSummary('a'.repeat(300)).endsWith('…'), true)
   assert.equal(commandSummary('pi  --print   你好'), 'pi --print 你好')
+})
+
+test('命令行摘要：MCP 工具的令牌不进进程面板（CLI 自己的参数、它起的 MCP 进程）', () => {
+  const server = McpServer.parse({
+    name: 'some',
+    transport: 'stdio',
+    command: 'npx',
+    args: ['-y', 'some-mcp', '--api-key', 'flag-for-test-ee55'],
+    env: { SOME_TOKEN: 'env-for-test-ff66' },
+  })
+  const mcp = mcpInjectArgs(getCli('codex')!.mcpStore, [server])
+  assert.match(mcp.join(' '), /flag-for-test.*env-for-test/)
+  const cli = commandSummary(['codex', 'app-server', ...mcp, '--model', 'gpt'].join(' '), 2000)
+  assert.doesNotMatch(cli, /for-test/)
+  assert.match(cli, /^codex app-server .*--model gpt$/)
+  assert.equal(
+    commandSummary('node some-mcp --api-key flag-for-test-ee55 --verbose'),
+    'node some-mcp --api-key ••••ee55 --verbose',
+  )
+  // 命令行可能带着整段提示词：先截再认，进程面板几秒刷一次不能卡
+  const at = Date.now()
+  commandSummary('claude ' + 'key: value '.repeat(40_000))
+  assert.ok(Date.now() - at < 500)
 })
 
 test('状态：任务在跑是运行中，十分钟没输出是无输出，任务不在是孤儿', () => {

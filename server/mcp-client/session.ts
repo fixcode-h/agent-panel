@@ -9,6 +9,7 @@
  */
 import type { McpServer } from '../../shared/library.ts'
 import { childEnv, runProcess } from '../exec/process.ts'
+import { hideMcpSecrets } from '../secrets/mcp.ts'
 
 const INIT = {
   protocolVersion: '2025-03-26',
@@ -152,7 +153,11 @@ async function openStdio(sv: McpServer, cwd: string): Promise<McpSession> {
   }
 }
 
-/** 连上一个服务并握手；连不上抛出原因 */
-export function openMcp(sv: McpServer, cwd: string): Promise<McpSession> {
-  return sv.transport === 'http' ? openHttp(sv) : openStdio(sv, cwd)
+/** 连上一个服务并握手；连不上抛出原因（会给页面、Agent 看，里面的令牌遮掉） */
+export async function openMcp(sv: McpServer, cwd: string): Promise<McpSession> {
+  try {
+    return await (sv.transport === 'http' ? openHttp(sv) : openStdio(sv, cwd))
+  } catch (e) {
+    throw new Error(hideMcpSecrets((e as Error).message ?? '', sv))
+  }
 }

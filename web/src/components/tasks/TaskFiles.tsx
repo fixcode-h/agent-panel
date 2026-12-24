@@ -14,7 +14,9 @@ import {
 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { type OutsideChange, type Task, type TaskStep } from '@shared/schema'
-import { recordedCounts } from '@shared/conv-changes'
+import { changeList, convChanges } from '@shared/conv-changes'
+import { turnRecords } from '@shared/turn/turn-records'
+import { unkeptWhy } from '@shared/turn/unkept'
 import { mergeChanges, taskSummary } from '@shared/task'
 import { taskInTurn } from '@shared/tasks/resting'
 import { reviewWay } from '@shared/review/ask'
@@ -26,14 +28,16 @@ import { cn } from '@/lib/utils'
 import { menuItem } from '@/components/ui/menu'
 import { TabBar, TabItem } from '@/components/ui/tab-bar'
 import { IconButton } from '@/components/ui/icon-button'
-import { type FileBrowser, FileExplorer } from '@/components/files/FileTree'
+import { FileExplorer } from '@/components/files/FileTree'
 import { ProjectFileDialog } from '@/components/files/ProjectFileDialog'
 import { useProjectFiles } from '@/components/files/ProjectFileExplorer'
 import { childIcon } from '@shared/task'
 import type { ChildSummary } from './child-line'
 import { ChangesTree } from './ChangesTree'
+import { changeMark, parentOf, type Mark } from './changes-tree'
 import { TaskStatusIcon } from './TaskStatusIcon'
 import { ChildSwitcher } from './ChildSwitcher'
+import { UnkeptTag, useAddedFiles } from './TurnChanges'
 import { PaneNavCtx, PaneToolbarCtx, useChildList } from './child-open'
 import { InlineRename } from '@/components/ui/inline-rename'
 import type { DiagnosisRail } from './diagnosis-window'
@@ -55,22 +59,7 @@ const REFRESH_DELAY = 350
 /** 改动标记最多读这么多个目录的 git 状态；改动散在更多目录时剩下的按「改动」标 */
 const MARK_DIRS = 30
 
-const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
-
-type Mark = 'A' | 'M' | 'D'
 const MARK_TONE: Record<Mark, string> = { A: 'text-success', M: 'text-warning', D: 'text-danger' }
-
-/**
- * 改动文件的 A/M/D：任务只记了增删行数，新增、删除要看 git。
- * 所在目录读到了：不在列表里就是删了，状态是新增 / 未跟踪就是新增；没读到先按「改动」标
- */
-function changeMark(files: FileBrowser, path: string): Mark {
-  const level = files.levels[parentOf(path)]
-  if (!level) return 'M'
-  const entry = level.entries.find((e) => e.path === path)
-  if (!entry) return 'D'
-  return entry.status === 'A' || entry.status === '?' ? 'A' : entry.status === 'D' ? 'D' : 'M'
-}
 
 /**
  * 刷新键去抖：执行中隔一小段时间合并一次，任务状态一变（跑完、出错）立即生效。
@@ -196,7 +185,7 @@ export function TaskFiles({
         )
         return out
       })()
-    : recordedCounts(task)
+    : changeList(task)
   // 项目根之外写过的文件：没有 git 快照，只列出来看；看单个节点时只认项目内的改动
   const outside: OutsideChange[] = node ? [] : (task.outsideChanges ?? [])
   const total = changes.length + outside.length
@@ -215,6 +204,8 @@ export function TaskFiles({
     // 只在切页签、改动目录或刷新时读；files 每次渲染都是新对象
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, dirs, files.version])
+  // 这个对话新建的：和改动卡片上的「新建」同一份
+  const made = useAddedFiles(task.id, convChanges(tab === 'changes' && !node ? turnRecords(task) : []))
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* 右栏固定两个页签：项目文件 / 本对话改动，按内容宽度左对齐（设计稿 .ptab.sm）。
@@ -394,9 +385,10 @@ export function TaskFiles({
           ) : (
             <ChangesList
               changes={changes}
+              unkept={node ? undefined : unkeptOf(task)}
               outside={outside}
               mode={mode}
-              mark={(path) => changeMark(files, path)}
+              mark={(path) => changeMark(files.levels, path, made, task.worktree)}
               picked={picked}
               onDiff={(path) => {
                 setPicked(path)
@@ -449,7 +441,7 @@ export function TaskFiles({
         />
       )}
       <DiffDialog
-        task={task}
+        task={{ ...task, changes }}
         path={diffPath}
         files={changes.map((c) => c.path)}
         onPathChange={setDiffPath}
@@ -464,6 +456,10 @@ export function TaskFiles({
   )
 }
 
+/** 没有留底的文件和原因：和改动卡片上标的是同一批，再加上撤回时截掉、文件留着的那几轮的 */
+const unkeptOf = (task: Pick<Task, 'messages' | 'child'>) =>
+  new Map(convChanges(turnRecords(task)).unkept.map((u) => [u.path, unkeptWhy(u.why)]))
+
 /**
  * 「改动」Tab 的内容：只列改过的文件（标记 + 路径 + 增删行数），点开在中间的差异窗口里看；
  * 项目根之外写过的文件单独一组，只列路径、点开看内容（没有 git 快照，不做差异和撤销）。
@@ -471,6 +467,7 @@ export function TaskFiles({
  */
 function ChangesList({
   changes,
+  unkept,
   outside,
   mode,
   mark,
@@ -484,6 +481,8 @@ function ChangesList({
   onReview,
 }: {
   changes: Task['changes']
+  /** 没有留底的（命令行改的、二进制……，不是 git 的项目才有）：标出来，看不到差异、撤不了 */
+  unkept?: ReadonlyMap<string, string>
   /** 项目根之外写过的文件：只有路径，点开查看内容 */
   outside: OutsideChange[]
   mode: 'tree' | 'list'
@@ -509,6 +508,7 @@ function ChangesList({
     })
   // 有项目外的文件才分组显示小标题；没有时保持原来的单列表
   const grouped = outside.length > 0
+  const tagOf = (p: string) => unkept?.has(p) && <UnkeptTag why={unkept.get(p)!} />
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
@@ -528,10 +528,13 @@ function ChangesList({
                     scoped={scoped}
                     collapsed={collapsed}
                     onToggle={toggleDir}
+                    unknown={unkept}
+                    tag={tagOf}
                   />
                 ) : (
                   changes.map((c) => {
                     const m = mark(c.path)
+                    const known = !unkept?.has(c.path)
                     return (
                       <button
                         key={c.path}
@@ -552,8 +555,13 @@ function ChangesList({
                           {m}
                         </span>
                         <span className="min-w-0 flex-1 truncate font-mono text-footnote">{c.path}</span>
-                        {c.add > 0 && <span className="shrink-0 font-mono text-caption text-success">+{c.add}</span>}
-                        {c.del > 0 && <span className="shrink-0 font-mono text-caption text-danger">−{c.del}</span>}
+                        {tagOf(c.path)}
+                        {known && c.add > 0 && (
+                          <span className="shrink-0 font-mono text-caption text-success">+{c.add}</span>
+                        )}
+                        {known && c.del > 0 && (
+                          <span className="shrink-0 font-mono text-caption text-danger">−{c.del}</span>
+                        )}
                       </button>
                     )
                   })

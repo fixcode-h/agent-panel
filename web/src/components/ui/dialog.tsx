@@ -68,8 +68,8 @@ export function ConfirmDialog({
           )}
         >
           <ModalResizeHandles resize={resize} />
-          {/* 内容多、弹窗被拖矮时正文自己滚动，底部按钮始终可见 */}
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {/* 内容多、弹窗被拖矮时正文自己滚动，底部按钮始终可见。会滚动的框连左边也裁：四周往外让出 1，勾选框的焦点圈才画得全 */}
+          <div className="-m-1 flex min-h-0 flex-1 flex-col overflow-y-auto p-1">
             <D.Title className="text-heading font-semibold">{title}</D.Title>
             {description && (
               <D.Description className="mt-1.5 text-body leading-relaxed text-muted">{description}</D.Description>

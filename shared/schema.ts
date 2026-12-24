@@ -1521,7 +1521,9 @@ export type OutsideChange = z.infer<typeof OutsideChange>
  * 一轮对话改了哪些文件（总结下面的「已更改 N 个文件」，见 server/turn/changes.ts）：
  * spans 是 git 快照树的起止（中间被子对话合并隔开时有几段），撤销时只撤这几段自己的改动；
  * 不是 git 的项目里是面板留底的编号（`keep:<对话>/<段>`，见 server/turn/keep/），两种都经 server/turn/spans.ts 读。
- * revertedAt 是撤销的时间：撤过的卡片只显示「已撤销」，不能再撤
+ * revertedAt 是撤销的时间：撤过的卡片只显示「已撤销」，不能再撤；
+ * mergedAt 是子对话的独立分支把这一轮合回父对话的时间：分支还留着时不能在子对话里撤（shared/turn/merged-back.ts）。
+ * 以前合回的没有记，照旧能撤
  */
 export const TurnChanges = z.object({
   spans: z.array(z.object({ from: z.string(), to: z.string() })),
@@ -1532,7 +1534,16 @@ export const TurnChanges = z.object({
   unkept: z.array(Unkept).optional(),
   /** 问不到 P4，命令行改的文件可能没列全 */
   unsure: z.boolean().optional(),
+  /**
+   * 父对话在这一轮中间收下过（共用目录的子对话，git 项目）：at 是收下的时间，tree 是那一刻的快照，files 是那以后又改了的文件。
+   * 收下时这一轮常常还没说完，不分开记就分不清 files 里哪些是父对话已经看过的
+   */
+  accepted: z.object({ at: z.string(), tree: z.string(), files: z.array(z.string()) }).optional(),
   revertedAt: z.string().optional(),
+  mergedAt: z.string().optional(),
+  /** files 里在右栏单独撤掉的：整轮没撤，卡片、右栏、评审都不再算它们。undoneAt 是最近一次单独撤的时间 */
+  undone: z.array(z.string()).optional(),
+  undoneAt: z.string().optional(),
 })
 export type TurnChanges = z.infer<typeof TurnChanges>
 
@@ -2006,6 +2017,10 @@ export const TaskJobView = z.object({
 })
 export type TaskJobView = z.infer<typeof TaskJobView>
 
+/** 撤回时截掉的一轮：id、at 是它那条总结消息的 */
+export const CutTurn = z.object({ id: z.string(), at: z.string(), turnChanges: TurnChanges })
+export type CutTurn = z.infer<typeof CutTurn>
+
 /**
  * 只有子对话用的数据（复查报告 A7）：原来平铺在 Task 顶层（wrapRequest、buildAsk、handoff、pendingReport、userDirect、
  * parentAsks、autoAsk），收进 task.child 一个子对象，键名不变。顶层对话没有 task.child。
@@ -2023,6 +2038,33 @@ export const TaskChild = z.object({
    * 之后每轮结束时凭它收口；完成了、又有新的要求时清掉
    */
   accepted: z.boolean().optional(),
+  /**
+   * 和父对话共用目录的：上一轮停下时，还有几个改过的文件没被父对话收下；没有就没有这一项。
+   * 一轮结束时算好存着（要问 git、读留底，列表摘要里也没有消息），状态都经 shared/children/unaccepted.ts 读它。
+   * 旧记录没有这一项，照旧算没有：升级不会把以前做完的子对话变成未完成
+   */
+  unaccepted: z.number().int().positive().optional(),
+  /**
+   * 已完成又被叫起来接着做的时间：这之前的改动都了结了（父对话收下的、用户点了「解决」的）。
+   * 不记的话接着问几句话，以前交付过的文件又会被算成没人收下
+   */
+  settledAt: z.string().optional(),
+  /**
+   * 撤回、重新生成截掉的几轮里还要记着的改动（server/tasks/children/cut-turns.ts）：没有一起撤掉、还留在文件里的，
+   * 已经合回父对话的，以及最近撤掉的那一轮。消息截掉了，合没合回过、还剩什么没收下、是不是撤光了要照样答得出，
+   * 都和消息里的几轮一起从 shared/turn/turn-records.ts 读
+   */
+  cutTurns: z.array(CutTurn).optional(),
+  /**
+   * 用户撤完改动那一刻，面板对过：从没被父对话收下过，它改的一个都不剩了（server/tasks/merge/merged-back.ts 记）。
+   * 之后又改了没有、现在还算不算撤光，都问 shared/turn/undone.ts，不直接读
+   */
+  undoneAt: z.string().optional(),
+  /**
+   * 改动撤光以后用户点了「解决」、不再重做的时间：它完成了，却什么都没交。
+   * 父对话的计划那一步标跳过、不标完成，信里也这么说；再被叫起来接着做时清掉（reopenChild）
+   */
+  droppedAt: z.string().optional(),
   buildAsk: BuildAsk.optional(), // UE 子对话申请的编译和结果（见 build-ask.ts），结果按它推回子对话
   /**
    * 子对话的交接摘要（见 ADR 0007）：submit_merge 时按模板写的关键信息加上面板补的 git 事实。
@@ -2228,7 +2270,10 @@ export const TaskData = z.object({
    * 以及父对话派单时排在别的子对话之后（create_conversation 的 after，then: start；以前是 waitAfter，迁移 0016）
    */
   watch: TaskWatch.optional(),
-  /** 改动合回父对话所在的分支（共用目录是父对话验收）的时间：排在它后面的子对话按它判断能不能开始 */
+  /**
+   * 改动合回父对话所在的分支（共用目录是父对话验收）的时间：排在它后面的子对话按它判断能不能开始。
+   * 用户在页面上点「合并」、自己用 git 合回的，做完了才记（server/tasks/merge/merged-back.ts）
+   */
   mergedAt: z.string().optional(),
   /**
    * 对话分叉或撤回后，下一轮从哪里接着：session 里保留到 through 这一轮（含），之后的丢掉；

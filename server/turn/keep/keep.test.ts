@@ -9,6 +9,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -93,14 +94,14 @@ test('一轮的改动：行数、差异、新建修改删除，撤销后一字�
   assert.ok(!existsSync(path.join(dir, 'sub/new.txt')))
 })
 
-test('没改文件的一轮、改完又改回去的不记', async () => {
+test('没改文件的一轮不记；改完又改回去的记一条空的：卡片上不列，也不会被当成还没记上的改动', async () => {
   const dir = project()
   write(dir, 'a.txt', '1\n')
   const c = await turn('k2', dir, async () => {
     await edit('k2', dir, ['a.txt'], () => write(dir, 'a.txt', '2\n'))
     await edit('k2', dir, ['a.txt'], () => write(dir, 'a.txt', '1\n'))
   })
-  assert.equal(c, undefined)
+  assert.deepEqual([c?.files, c?.spans.length], [[], 1])
   assert.equal(await turn('k2', dir, () => {}), undefined)
 })
 
@@ -191,6 +192,31 @@ test('两个对话在同一个目录里同时改：各记各的，撤一个不�
   assert.equal(read(dir, 'a.txt'), body.replace('l1', 'P1'))
 })
 
+test('撤一个对话的时候别的对话还在做：撤销写的那几下不算到它头上，撤它也不会把撤掉的带回来', async () => {
+  const dir = project()
+  const lines = (o: Record<number, string>) => [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${o[n] ?? n}\n`).join('')
+  const files = ['a.txt', 'wait.txt', 'cmd.txt']
+  for (const f of files) write(dir, f, lines({}))
+  const one = await turn('v1', dir, () =>
+    edit('v1', dir, files, () => files.forEach((f) => write(dir, f, lines({ 1: 'A' })))),
+  )
+  await new Promise((r) => setTimeout(r, 5))
+  const two = await turn('v2', dir, async () => {
+    await edit('v2', dir, ['a.txt'], () => write(dir, 'a.txt', lines({ 1: 'A', 9: 'B' })))
+    // wait.txt 在等用户批准，cmd.txt 写在正跑着的命令里
+    const wait = path.join(dir, 'wait.txt')
+    await keepBefore('v2', [{ abs: wait }])
+    await commandStarts('v2', dir, 'node gen.mjs cmd.txt', 'c1')
+    assert.ok((await undoSpans(dir, one!.spans, files)).ok)
+    commandEnds('v2', 'c1')
+    write(dir, 'wait.txt', lines({ 9: 'B' }))
+    await keepAfter('v2', [wait])
+  })
+  assert.deepEqual(names(two), ['a.txt +1 -1', 'wait.txt +1 -1'], '撤第 1 行的不算，cmd.txt 不是它改的')
+  assert.ok((await undoSpans(dir, two!.spans, ['a.txt', 'wait.txt'])).ok)
+  for (const f of files) assert.equal(read(dir, f), lines({}), f)
+})
+
 test('子任务、节点在两轮之间改的，算进接着做的那一轮；用户发新消息开始的一轮不算', async () => {
   const dir = project()
   write(dir, 'a.txt', '1\n')
@@ -218,19 +244,19 @@ test('面板中途重启：这一轮接着记，之前改的还在', async () =>
 })
 
 test('连着两轮一起撤、只撤前一轮', async () => {
-  const dir = project()
-  write(dir, 'a.txt', 'a\nb\nc\nd\ne\nf\ng\n')
-  const one = await turn('k7', dir, () =>
-    edit('k7', dir, ['a.txt'], () => write(dir, 'a.txt', 'A\nb\nc\nd\ne\nf\ng\n')),
-  )
-  const two = await turn('k7', dir, () =>
-    edit('k7', dir, ['a.txt'], () => write(dir, 'a.txt', 'A\nb\nc\nd\ne\nf\nG\n')),
-  )
-  assert.ok((await undoSpans(dir, one!.spans, ['a.txt'])).ok)
-  assert.equal(read(dir, 'a.txt'), 'a\nb\nc\nd\ne\nf\nG\n')
-  write(dir, 'a.txt', 'A\nb\nc\nd\ne\nf\nG\n')
-  assert.ok((await undoSpans(dir, [...one!.spans, ...two!.spans], ['a.txt'])).ok)
-  assert.equal(read(dir, 'a.txt'), 'a\nb\nc\nd\ne\nf\ng\n')
+  const lines = (a: string, g: string) => `${a}\nb\nc\nd\ne\nf\n${g}\n`
+  const twice = async (id: string) => {
+    const dir = project()
+    write(dir, 'a.txt', lines('a', 'g'))
+    const put = (s: string) => turn(id, dir, () => edit(id, dir, ['a.txt'], () => write(dir, 'a.txt', s)))
+    return { dir, one: (await put(lines('A', 'g')))!.spans, two: (await put(lines('A', 'G')))!.spans }
+  }
+  const x = await twice('k7')
+  assert.ok((await undoSpans(x.dir, x.one, ['a.txt'])).ok)
+  assert.equal(read(x.dir, 'a.txt'), lines('a', 'G'))
+  const y = await twice('k7a')
+  assert.ok((await undoSpans(y.dir, [...y.one, ...y.two], ['a.txt'])).ok)
+  assert.equal(read(y.dir, 'a.txt'), lines('a', 'g'))
 })
 
 test('同一处改过两轮的文件先单独撤过：再撤后一轮、撤整个对话、改过再撤，都不当成冲突', async () => {
@@ -260,6 +286,24 @@ test('同一处改过两轮的文件先单独撤过：再撤后一轮、撤整�
   assert.ok((await undoSpans(dir, spans, all)).ok)
   assert.equal(read(dir, 'a.txt'), 'x\ny\n')
   assert.ok(!existsSync(path.join(dir, 'n.txt')))
+})
+
+test('单独撤掉以后别的对话改了同一处、自己又改了别处：撤整个对话只撤后来改的，别人的留着', async () => {
+  const dir = project()
+  const lines = (a: string, z: string) => `${a}\n2\n3\n4\n5\n6\n7\n8\n${z}\n`
+  write(dir, 'a.txt', lines('1', '9'))
+  const put = (id: string, a: string, z: string) =>
+    turn(id, dir, () => edit(id, dir, ['a.txt'], () => write(dir, 'a.txt', lines(a, z))))
+  // 别人改成的和撤掉的一样、不一样都要留着
+  for (const [i, theirs] of ['ONE', 'other'].entries()) {
+    const one = await put(`k7c${i}`, 'ONE', '9')
+    assert.ok((await undoSpans(dir, one!.spans, ['a.txt'])).ok)
+    await put(`k7d${i}`, theirs, '9')
+    const two = await put(`k7c${i}`, theirs, 'NINE')
+    assert.ok((await undoSpans(dir, [...one!.spans, ...two!.spans], ['a.txt'])).ok)
+    assert.equal(read(dir, 'a.txt'), lines(theirs, '9'))
+    write(dir, 'a.txt', lines('1', '9'))
+  }
 })
 
 test('工作流运行没有改动卡片：不留底、不盯目录，但它改的文件不算到同目录别的对话头上', async () => {
@@ -338,16 +382,30 @@ test('命令跑着的时候别的对话改的、命令跑完以后用户改的�
   assert.deepEqual(names(again), ['gen/x.txt +0 -0'])
 })
 
-test('工具前钩子没到：新建的认得出，改过的照实标没有留底', async () => {
+test('工具前钩子没到：新建的认得出，改过的照实标没有留底', async (t) => {
   const dir = project()
-  write(dir, 'a.txt', '1\n')
+  // 时钟停住：这一轮从哪一毫秒开始是定的
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date'], now })
+  for (const f of ['a.txt', 'late.txt', 'denied.txt']) {
+    write(dir, f, '1\n')
+    utimesSync(path.join(dir, f), 1, 1)
+  }
   const c = await turn('k9', dir, () => {
-    for (const f of ['a.txt', 'n.txt', 'same.txt']) keepNamed('k9', path.join(dir, f))
+    for (const f of ['a.txt', 'n.txt', 'same.txt', 'denied.txt']) keepNamed('k9', path.join(dir, f))
     write(dir, 'a.txt', '2\n')
     write(dir, 'n.txt', 'n\n')
+    // CLI 已经写完了才看到它报的改动：内容和现在一样，也不能当成没改
+    write(dir, 'late.txt', '2\n')
+    // 文件系统的时间比时钟慢几毫秒：一开始就写的，看上去比这一轮还早
+    utimesSync(path.join(dir, 'late.txt'), (now - 4) / 1000, (now - 4) / 1000)
+    keepNamed('k9', path.join(dir, 'late.txt'))
   })
-  assert.deepEqual(names(c), ['a.txt +0 -0', 'n.txt +1 -0'])
-  assert.deepEqual(c!.unkept, [{ path: 'a.txt', why: 'missed' }])
+  assert.deepEqual(names(c), ['a.txt +0 -0', 'n.txt +1 -0', 'late.txt +0 -0'])
+  assert.deepEqual(c!.unkept, [
+    { path: 'a.txt', why: 'missed' },
+    { path: 'late.txt', why: 'missed' },
+  ])
   assert.ok((await undoSpans(dir, c!.spans, ['a.txt', 'n.txt'])).ok)
   assert.ok(!existsSync(path.join(dir, 'n.txt')))
 })

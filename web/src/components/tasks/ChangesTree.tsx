@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Folder, FolderOpen } from 'lucide-react'
 import type { FileChange } from '@shared/schema'
 import { t } from '@shared/i18n'
@@ -22,6 +22,7 @@ export function ChangesTree({
   selected,
   plain,
   unknown,
+  tag,
 }: {
   changes: FileChange[]
   onDiff: (path: string) => void
@@ -35,7 +36,9 @@ export function ChangesTree({
   /** 项目外的文件：只列路径、点开查看，没有 git 统计，不显示增删行数 */
   plain?: boolean
   /** 不知道增删行数的文件（没有留底）：不写数字，写 +0 会让人以为没改 */
-  unknown?: ReadonlySet<string>
+  unknown?: { has(path: string): boolean }
+  /** 按路径给文件行加标签，和改动卡片（ui/changes-card.tsx）的 tag 一样用 */
+  tag?: (path: string) => ReactNode
 }) {
   const [shown, setShown] = useState(PAGE)
   const tree = useMemo(() => buildChangeTree(changes), [changes])
@@ -81,6 +84,7 @@ export function ChangesTree({
             )}
             <Icon className={cn('h-3.5 w-3.5 shrink-0', node.dir ? 'text-accent-text/80' : 'text-subtle')} />
             <span className={cn('min-w-0 flex-1 truncate', node.dir ? 'text-fg' : 'text-muted')}>{node.name}</span>
+            {!node.dir && tag?.(node.path)}
             {!plain && !(unknown?.has(node.path) && !node.dir) && (
               <>
                 <span className="shrink-0 text-success">+{node.add}</span>

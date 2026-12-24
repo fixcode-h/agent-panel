@@ -8,6 +8,7 @@ import {
   Ellipsis,
   FileText,
   FolderOpen,
+  GitMerge,
   List,
   Loader2,
   PanelLeftClose,
@@ -21,6 +22,7 @@ import { copyText } from '@/lib/copy-text'
 import type { Task } from '@shared/schema'
 import type { FileDiff } from '@shared/files'
 import { taskInTurn } from '@shared/tasks/resting'
+import { fileMerged } from '@shared/turn/merged-back'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { useResource } from '@/lib/api/use-resource'
@@ -36,7 +38,9 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu'
 import { DIFF_GUTTER, DIFF_HUNK, DIFF_TONE } from '@/components/ui/diff-tone'
 import { UnifiedDiff } from '@/components/ui/UnifiedDiff'
 import { hunkLabel } from '@/lib/diff-html'
+import { useParentUndo } from './parent-undo'
 import { undoToast } from './undo-toast'
+import { refreshUndone } from './Worktrees'
 import { diffStats, inlineDiff, numbered, sideBySide, type InlinePart, type Row } from './diff-rows'
 
 type Diff = Awaited<ReturnType<typeof api.taskDiff>>
@@ -474,7 +478,10 @@ export function DiffDialog({
   onReverted,
 }: {
   /** 只用到任务的 id、状态和改动列表：工具行里不传整个任务 */
-  task: Pick<Task, 'id' | 'status' | 'changes'> & Partial<Pick<Task, 'awaitingUser' | 'prewarming' | 'steps'>>
+  task: Pick<Task, 'id' | 'status' | 'changes'> &
+    Partial<
+      Pick<Task, 'awaitingUser' | 'prewarming' | 'steps' | 'messages' | 'projectId' | 'parentTaskId' | 'worktree'>
+    >
   path?: string | null
   /** 直接给出差异（工具行里的编辑记录）：不取任务级的差异，也没有撤销 */
   diff?: string
@@ -508,6 +515,7 @@ export function DiffDialog({
   const ready = own || (!!data && data.path === path)
   // 说完停在等下一句（进程还留着）时没人在改文件，可以撤；服务端按同一条判断（server/tasks/routes/actions/revert.ts）
   const running = taskInTurn(task)
+  const parent = useParentUndo(task)
   const shown = own ? (title ?? '') : (path ?? '')
   const revert = async () => {
     try {
@@ -515,6 +523,7 @@ export function DiffDialog({
       setConfirm(false)
       if (!r.ok) return void toast.error(t('撤不干净，文件没有动：{reason}', { reason: r.conflicts[0]?.reason ?? '' }))
       onReverted(r.task)
+      refreshUndone(task)
       undoToast(t('已撤销「{path}」的改动', { path: path! }), r)
       onOpenChange(false)
     } catch (e) {
@@ -541,14 +550,27 @@ export function DiffDialog({
       icon: <Code2 className="h-4 w-4" />,
       onSelect: () => window.open(editorUrl(data.dir, path)),
     })
-  if (!own && (data?.git || data?.kept))
+  // 子对话已经合回父对话的不在这里撤；合回以后又改过的只撤到合回时的样子（服务端 revert.ts 同一条）
+  const back = own || !path ? '' : fileMerged(task, path)
+  if (back === 'all')
+    menu.push({
+      label: parent.text,
+      icon: <GitMerge className="h-4 w-4" />,
+      onSelect: () => parent.open?.(),
+      disabled: !parent.open,
+    })
+  else if (!own && (data?.git || data?.kept))
     menu.push({
       label: t('撤销改动'),
       icon: <Undo2 className="h-4 w-4" />,
       onSelect: () => setConfirm(true),
       danger: true,
       disabled: running,
-      title: running ? t('对话正在执行，等这一轮结束后再撤销') : t('恢复成任务开始时的样子'),
+      title: running
+        ? t('对话正在执行，等这一轮结束后再撤销')
+        : back
+          ? t('恢复成上次合回父对话时的样子')
+          : t('恢复成任务开始时的样子'),
     })
 
   return (
@@ -566,8 +588,9 @@ export function DiffDialog({
         <DiffShell
           path={shown}
           diff={text}
-          // 按留底拼的差异直接数它自己的行数：列表上的可能是工具调用报的（见 shared/conv-changes.ts 的 recordedCounts）
-          stats={stamp && !data?.kept ? { add: stamp.add, del: stamp.del } : undefined}
+          // 按留底拼的差异直接数它自己的行数：列表上的可能是工具调用报的（见 shared/conv-changes.ts 的 changeList）。
+          // 没有留底的（带 note）不知道改了几行，写 +0 会让人以为没改
+          stats={stamp && !data?.kept && !data?.note ? { add: stamp.add, del: stamp.del } : undefined}
           files={own ? undefined : files}
           onNavigate={own ? undefined : onPathChange}
           menu={menu}
@@ -608,7 +631,9 @@ export function DiffDialog({
         description={
           data?.before
             ? undefined
-            : t('「{path}」会恢复成任务开始时的样子；任务里新建的文件会被删除。', { path: path ?? '' })
+            : back
+              ? t('「{path}」会恢复成上次合回父对话时的样子，已经合回去的不会动。', { path: path ?? '' })
+              : t('「{path}」会恢复成任务开始时的样子；任务里新建的文件会被删除。', { path: path ?? '' })
         }
         blocked={
           data?.before ? t('这个文件在任务开始前就有没提交的改动，撤销会一起丢掉，请在编辑器里手动处理。') : undefined

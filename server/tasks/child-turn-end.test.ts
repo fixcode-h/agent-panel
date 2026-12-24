@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -19,6 +19,8 @@ const { Diagnosis } = await import('../../shared/bug/diagnosis-schema.ts')
 const { createWorktree } = await import('../exec/worktree.ts')
 const { createChildren } = await import('./children/index.ts')
 const { childMerged } = await import('./merge/after-merge.ts')
+const { finishChildStep } = await import('./merge/integrate.ts')
+const { beginTurnChanges, endTurnChanges } = await import('../turn/changes.ts')
 
 const repo = path.join(dir, 'repo')
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
@@ -49,7 +51,7 @@ function rig(more: object) {
       get: async (id: string) => (id === 'kid' ? task : null),
       update: async () => {},
       edit: fakeEdit((id) => (id === 'kid' ? task : null)),
-      list: async () => [task],
+      list: async () => [task, { id: 'dad' }],
     },
     deps: { projects: { get: async () => ({ id: 'p1', name: '项目', path: repo }) } },
     background: { list: () => [], stop: async () => {} },
@@ -168,4 +170,86 @@ test('独立分支里没有改动、诊断流程还没走完就停下：报未�
   y.kids.settleChildTurn(y.task)
   await y.until(() => !!y.task.resolved)
   assert.equal(y.task.resolved, true)
+})
+
+test('改动从没合回过、又被用户撤光的子对话又说了一轮：不当成合回了收口，也不催它收尾，告诉父对话在等它重做', async () => {
+  const wt = await createWorktree(repo, 'redo', '撤光的')
+  const at = new Date().toISOString()
+  const turnChanges = { spans: [], files: [{ path: 'a.ts', add: 1, del: 0 }], revertedAt: '2026-12-01T00:00:00.000Z' }
+  const x = rig({
+    worktree: wt,
+    messages: [
+      TaskMessage.parse({ id: 'm1', role: 'agent', at: '2026-12-01T00:00:00.000Z', turnChanges }),
+      TaskMessage.parse({ id: 'm2', role: 'agent', at, text: '当时是为了省一次请求' }),
+    ],
+  })
+  x.sc.mergeNudged.clear()
+  const letters: string[] = []
+  Object.assign(x.sc, { noteParent: async (...a: unknown[]) => void letters.push(String(a[2])) })
+  x.kids.settleChildTurn(x.task)
+  await x.until(() => letters.length > 0)
+  assert.match(letters[0], /改动被撤掉了，等它重做[\s\S]*要不要重做由你和用户定/)
+  assert.ok(!x.task.resolved, '以前标成完成、删掉目录，排在它后面的跟着开始')
+  // 说完以后留着的进程被回收：还是同一句，不再报一遍
+  Object.assign(x.task, { status: 'stopped', stopReason: 'presence' })
+  await x.kids.settleChildWorktree('kid')
+  assert.equal(letters.length, 1)
+  Object.assign(x.task, { status: 'done', stopReason: undefined })
+  assert.ok(existsSync(wt.path))
+  // 父对话这时来收尾：说清楚先不收，不当成交付过
+  const r = await finishChildStep({ sc: x.sc, merging: new Set() } as never, { id: 'dad' } as Task, 'kid')
+  assert.deepEqual([r.ok, x.task.resolved], [false, undefined])
+  assert.match(r.info, /先不收：它的改动被用户全部撤掉了/)
+
+  // 接着让它重做，刚说完：这一轮改了什么还在写（要问 git），等写完再判断
+  const asked: string[] = []
+  const sendToChild = async (...a: unknown[]) => (asked.push(String(a[2])), { ok: true })
+  Object.assign(x.sc, { sendToChild, childUnmerged: async () => true })
+  Object.assign(x.sc.deps, { agents: { list: async () => [] } })
+  const tools = [{ kind: 'edit', label: 'a.ts' }]
+  const m3 = TaskMessage.parse({ id: 'm3', role: 'agent', at: new Date().toISOString(), text: '重做好了', tools })
+  await beginTurnChanges('kid', wt.path, [], false)
+  writeFileSync(path.join(wt.path, 'a.ts'), '2\n')
+  x.task.messages.push(m3)
+  void endTurnChanges('kid', (c) => void (m3.turnChanges = c))
+  x.kids.settleChildTurn(x.task)
+  await x.until(() => asked.length > 0 || letters.length > 1)
+  assert.match(asked[0] ?? '', /合回/)
+  assert.equal(letters.length, 1, '以前没等记完，又报一遍「等它重做」，没有人再推它')
+})
+
+test('共用目录的子对话改了文件、提醒过还没请验收就停下：报未完成并说明原因，不报已完成；没改、撤光了的照常完成', async () => {
+  writeFileSync(path.join(repo, 'left.ts'), '1\n')
+  git('add', 'left.ts')
+  git('commit', '-q', '-m', 'left')
+  const baseRef = git('rev-parse', 'HEAD').toString().trim()
+  const at = new Date().toISOString()
+  const edited = TaskMessage.parse({ id: 'm1', role: 'agent', at, tools: [{ kind: 'edit', label: 'left.ts' }] })
+  const stop = async (more: object) => {
+    const x = rig({ baseRef, ...more })
+    const letters: string[] = []
+    const settled: unknown[] = []
+    Object.assign(x.sc, {
+      noteParent: async (...a: unknown[]) => {
+        letters.push(String(a[2]))
+        settled.push(a[4])
+        x.told.push((a[5] as { state: string }).state)
+      },
+    })
+    x.kids.settleChildTurn(x.task)
+    await x.until(() => x.told.length > 0)
+    return { ...x, letters, settled }
+  }
+  writeFileSync(path.join(repo, 'left.ts'), '2\n')
+  const kid = await stop({ messages: [edited] })
+  assert.deepEqual(kid.told, ['unfinished'], '以前报「已完成：交付完了」，其实没人看过')
+  assert.match(kid.letters[0], /改了文件，还没请你验收/)
+  assert.match(kid.letters[0], /send_to_conversation[\s\S]*finish_child/)
+  assert.deepEqual(kid.settled, [undefined], '父计划里等它的那一步继续等')
+  assert.ok(!kid.task.resolved)
+
+  // 没动过文件的（别人在同一个目录里改了）、改了又撤光的：照常完成
+  assert.deepEqual((await stop({ messages: [] })).told, ['done'])
+  writeFileSync(path.join(repo, 'left.ts'), '1\n')
+  assert.deepEqual((await stop({ messages: [edited] })).told, ['done'])
 })

@@ -126,6 +126,12 @@ test('rangeTask：只取窗口里的消息和节点，范围外和面板推的�
     dayWin,
   )!.spans
   assert.deepEqual(spans, [{ from: 'a', to: 'a2' }])
+  // 在右栏单独撤掉过文件的那一轮：带上撤掉了哪些，取代码时去掉
+  const partly = changed(today(9), 'c')
+  Object.assign(partly.turnChanges!, { undone: ['x.ts'] })
+  assert.deepEqual(rangeTask(makeTask({ messages: [partly] }), dayWin)!.spans, [
+    { from: 'c', to: 'c2', undone: ['x.ts'] },
+  ])
   // 只有昨天的活动：今天不算执行过
   assert.equal(rangeTask(makeTask({ messages: [msg('user', '昨天的事', yesterday)] }), dayWin), null)
 })

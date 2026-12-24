@@ -19,12 +19,17 @@ import {
   type ChildEntry,
 } from '@shared/task'
 import type { ChildRequest } from '@shared/children/needs'
+import { unacceptedText } from '@shared/children/unaccepted'
 import { childWord } from '@shared/tasks/word'
 import type { LastTool } from '@shared/children/doing'
 import { plainLine, toolVerb, toolView } from '@/lib/tasks'
 
 /** 父对话里的子对话入口：/children 返回的完整摘要（字段见 shared/children/row.ts） */
 export interface ChildSummary extends ChildEntry {
+  /** 改动从没收下过、被用户撤光了，等人定要不要重做（shared/turn/undone.ts） */
+  undone?: boolean
+  /** 撤光以后点了「解决」：完成了，什么都没交 */
+  dropped?: boolean
   /** 最近的结果：没在跑时行下面的说明 */
   summary: string
   updatedAt: string
@@ -47,6 +52,11 @@ export interface ChildSummary extends ChildEntry {
  * 只在既没有计划也没有工具调用时才回退到它（以前的样子）
  */
 export function childNote(c: ChildSummary, running: boolean) {
+  // 「未完成」差的是父对话验收：没有计划进度可写，不说原因的话只剩「等下一句」或最近结果，看不出为什么没完成
+  if (c.unaccepted && childState(c) === 'unfinished') return unacceptedText(c, 'user')
+  if (c.undone && !c.plan && ['unfinished', 'done'].includes(childState(c))) return t('改动都撤掉了，还没重做')
+  // 收掉了、什么都没交：最近结果说的是已经撤掉的东西
+  if (c.dropped) return t('改动都撤掉了，没有交付')
   const plan = c.plan?.step || c.plan?.child
   const wait = childWaitText(c.waiting)
   if (running) {

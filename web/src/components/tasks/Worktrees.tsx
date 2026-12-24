@@ -30,7 +30,7 @@ import {
 } from '@/components/ui/menu'
 import { cn } from '@/lib/utils'
 import { copyText } from '@/lib/copy-text'
-import { createReloader, groupWorktrees, needsMerge, pending, riskyOf } from '@/lib/worktrees'
+import { alive, createReloader, groupWorktrees, needsMerge, pending, riskyOf, undoneGone } from '@/lib/worktrees'
 import { t } from '@shared/i18n'
 import { childHoldText } from '@shared/task'
 
@@ -57,12 +57,32 @@ const reload = createReloader((taskId) =>
 /** 合并、删除、提交这些动作做完以后重新读：正在读的那次可能是动作之前开始的，不搭它的 */
 export const refreshWorktrees = (taskId: string) => reload(taskId, `acted:${Date.now()}`)
 
+/** 在页面上撤销了改动：没合回的可能撤光了，状态条上的「合并」、右栏的「改动还没合回」跟着重新看 */
+export const refreshUndone = (task: Partial<Pick<Task, 'id' | 'worktree'>>) => {
+  if (task.id && task.worktree?.state === 'active') void refreshWorktrees(task.id)
+}
+
 /** 这个对话（和名下子对话）的独立分支；key 变了（这一轮结束、状态变了）就重新读 */
 export function useWorktrees(taskId: string, key: string, enabled = true) {
   const items = useSyncExternalStore(subscribe, () => cache.get(taskId))
   useEffect(() => {
     if (enabled) void reload(taskId, key)
   }, [taskId, key, enabled])
+  // 你在终端里自己合并、提交了分支，面板看不到，没有推送可等：切回这个页面时重新读一次（子对话列表也是这样，见 task-view-children.ts）
+  const open = enabled && !!items?.some((x) => x.state === 'active')
+  useEffect(() => {
+    if (!open) return
+    const onShow = () => {
+      // 切回来时两个事件挨着到、几处一起问：同一秒里的算同一件事，共用一次
+      if (document.visibilityState === 'visible') void reload(taskId, `shown:${Math.floor(Date.now() / 1000)}`)
+    }
+    document.addEventListener('visibilitychange', onShow)
+    window.addEventListener('focus', onShow)
+    return () => {
+      document.removeEventListener('visibilitychange', onShow)
+      window.removeEventListener('focus', onShow)
+    }
+  }, [taskId, open])
   return items
 }
 
@@ -75,11 +95,13 @@ export function useWorktreeKey(task: Task) {
 
 /** 还没合回原分支、还能处理的 */
 /** 独立分支这会儿能不能直接合并 / 删除：还开着、这一轮没在动手（状态条的分支项按它出按钮） */
-export const worktreeIdle = (x: WorktreeItem) => x.state === 'active' && !x.working
+export const worktreeIdle = (x: WorktreeItem) => alive(x) && !x.working
 export const unmergedOf = (items: WorktreeItem[] | undefined) => (items ?? []).filter(needsMerge)
 
 /** 绿色的勾：改动都在原分支里了；感叹号：还有没合并的 */
 export function WorktreeMark({ item, className }: { item: WorktreeItem; className?: string }) {
+  // 改动撤光、分支也删了：没有丢东西，不标「未合并」的感叹号，也没合过
+  if (undoneGone(item)) return <GitBranch className={cn('h-3.5 w-3.5 shrink-0 text-subtle', className)} aria-hidden />
   if (item.merged)
     return <CircleCheck className={cn('h-3.5 w-3.5 shrink-0 text-success', className)} aria-label={t('已合并')} />
   const label = item.unreadable ? t('没查到合没合并') : t('未合并')
@@ -88,6 +110,7 @@ export function WorktreeMark({ item, className }: { item: WorktreeItem; classNam
 
 /** 一句话说清这个分支现在的情况 */
 export function worktreeSummary(item: WorktreeItem) {
+  if (undoneGone(item)) return t('改动都撤掉了，分支已删除')
   const base = item.baseBranch || t('原分支')
   if (item.state === 'discarded') return t('已删除，改动没有合并')
   if (item.state === 'merged') return t('已合并到「{branch}」，分支已删除', { branch: item.note || base })
@@ -207,7 +230,7 @@ type Availability = { ok: true } | { ok: false; reason: string }
 
 /** 合并能不能点：行内按钮和右键菜单同一个判定，免得两边规矩不一致。busy 是这一行正在合并 / 删除 */
 function mergeState(item: WorktreeItem, busy: boolean): Availability {
-  if (item.state !== 'active') return { ok: false, reason: t('这个分支已经删除了') }
+  if (!alive(item)) return { ok: false, reason: t('这个分支已经删除了') }
   if (busy) return { ok: false, reason: t('正在处理这个独立分支，等它结束') }
   if (item.working) return { ok: false, reason: t('对话正在执行，等这一轮结束后再合并') }
   if (item.unreadable) return { ok: false, reason: worktreeSummary(item) }
@@ -218,7 +241,7 @@ function mergeState(item: WorktreeItem, busy: boolean): Availability {
 function removeState(item: WorktreeItem, busy: boolean): Availability {
   // 已经删掉的分支后端会直接拒（isolated 只认 active，见 server/tasks/index.ts 的 discard），
   // 不能给可点：否则用户确认一遍、才看到一条报错，行内按钮那边却根本没有这个入口
-  if (item.state !== 'active') return { ok: false, reason: t('这个分支已经删除了') }
+  if (!alive(item)) return { ok: false, reason: t('这个分支已经删除了') }
   if (busy) return { ok: false, reason: t('正在处理这个独立分支，等它结束') }
   if (item.working) return { ok: false, reason: t('对话正在执行，等这一轮结束后再删除独立分支') }
   return { ok: true }
@@ -258,7 +281,7 @@ export function WorktreeRow({
   onMerge: () => void
   onRemove: () => void
 }) {
-  const active = item.state === 'active'
+  const active = alive(item)
   const idle = worktreeIdle(item)
   const mergeable = mergeState(item, busy)
   const removable = removeState(item, busy)
@@ -407,7 +430,7 @@ export function WorktreeSection({
   const actions = useWorktreeActions(task.id)
   if (!items?.length) return null
   const open = unmergedOf(items).length
-  // 按删除与否分组：还留着的（active）和已经删掉的（merged / discarded）。组内保持父对话在前、其余按创建时间
+  // 按删除与否分组：还留着的和已经删掉的。组内保持父对话在前、其余按创建时间
   const groups = groupWorktrees(items)
   const row = (x: WorktreeItem) => (
     <WorktreeRow

@@ -40,6 +40,21 @@ test('结束了的运行、不是运行的任务都不能直接发给节点', ()
   assert.ok('error' in nodeMessagePlan({ steps: [step('a', 'done')] }, 'a'))
 })
 
+test('没有父对话的直接运行结束以后：不管节点停在哪都退回重跑，没有节点在等这句回答；从对话里起的照旧不收', () => {
+  const steps = [
+    step('ask', 'pending', { awaitConfirm: true }),
+    step('impl', 'running'),
+    step('check', 'pending'),
+    step('skip', 'skipped', { awaitConfirm: true }),
+  ]
+  const tk = run(steps, 'cancelled')
+  for (const s of steps) assert.ok('error' in nodeMessagePlan(tk, s.id), s.id)
+  tk.flowRun!.owner = ''
+  for (const s of steps) assert.deepEqual(nodeMessagePlan(tk, s.id), { kind: 'rerun', step: s })
+  // 待合回的还没结束，有没有父对话都能退回
+  assert.deepEqual(nodeMessagePlan(run([step('a', 'done')], 'ready'), 'a'), { kind: 'rerun', step: step('a', 'done') })
+})
+
 test('退回重跑：这个节点和之后的改回待执行，意见记成用户退回', () => {
   const tk = run(
     [step('plan', 'done'), step('impl', 'done'), step('impl/step/a', 'done', { parentId: 'impl' })],

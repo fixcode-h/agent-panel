@@ -10,11 +10,14 @@ import { STAGE_TEXT } from '../design-child/index.ts'
 import { needsFix } from '../plan/index.ts'
 import { reviewerCheck, reviewSteps } from '../review/reviewer.ts'
 import { verdictOf } from '../submitted.ts'
+import { inLang } from '../i18n.ts'
+import { unacceptedFiles, unacceptedText } from './unaccepted.ts'
 
 export type StageTask = Pick<
   Task,
   'bug' | 'child' | 'requests' | 'steps' | 'plans' | 'testRuns' | 'mergedAt' | 'parentTaskId'
->
+> &
+  Partial<Pick<Task, 'resolved' | 'worktree'>>
 
 export interface ChildStage {
   /** 整句；什么都还没有（刚开始、只做普通改动）时是空串 */
@@ -113,12 +116,13 @@ export function childStage(tk: StageTask, agents: Pick<Agent, 'id' | 'name' | 'o
   const asks = (tk.child?.parentAsks?.length ?? 0) + tk.requests.length
   const decided = [bugLine(tk), designLine(tk)].filter(Boolean).join('；')
   const wrap = tk.child?.wrapRequest
+  const left = unacceptedFiles(tk) ? inLang('zh', () => unacceptedText(tk, 'user')) : ''
   const text = [
     decided,
     asks ? `有 ${asks} 个提问或确认在等回答` : '',
     reviewLine(tk, agents),
     testLine(tk),
-    wrap ? WRAP_TEXT[wrap.state] : tk.mergedAt ? '已合回父对话的分支' : '',
+    wrap ? WRAP_TEXT[wrap.state] : left || (tk.mergedAt ? '已合回父对话的分支' : ''),
   ]
     .filter(Boolean)
     .join('；')

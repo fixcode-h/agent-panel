@@ -1,5 +1,7 @@
 import type { Task } from '../../shared/schema.ts'
 import { wrapUpPending } from '../../shared/task.ts'
+import { HEARD_TEXT, justHeard } from '../../shared/plan/ask-first.ts'
+import { heardWrapAsk, wrapWaitingBlock, wrapWaitingNudge } from '../../shared/prompt/letters/wrap.ts'
 import { awaitFacts, awaiting, type AwaitFacts, type AwaitKind, type AwaitPoint } from '../../shared/tasks/awaiting.ts'
 import { awaitedJob } from '../background.ts'
 import { hasHeld } from '../exec/delivery.ts'
@@ -51,4 +53,17 @@ export async function wrapWaiting(
 }
 
 /** 这几个收尾请求的键：钩子和一轮结束后的提醒按同一个键记次数、认是不是同一件事 */
-export const wrapKey = (kids: Task[]) => `wrap:${kids.map((k) => `${k.id}@${k.child?.wrapRequest!.at}`).join(',')}`
+const wrapKey = (kids: Task[]) => `wrap:${kids.map((k) => `${k.id}@${k.child?.wrapRequest!.at}`).join(',')}`
+
+/**
+ * 催父对话收这几个子对话：按什么记次数、对它说什么，钩子（block）和一轮结束后的提醒（nudge）共用。
+ * once：用户刚在「先问用户」上回了话、Agent 还没照着动计划。他可能只问了一句，催它合回来等于替他同意；
+ * 完全不催，他说了「合回来」、Agent 只应一声就停的，两边又互相等住。所以按这句话只问一次（和 shared/drive.ts 的 planAsk 一样）
+ */
+export function wrapAsk(tk: Task, kids: Task[]) {
+  const list = kids.map((k) => ({ id: k.id, title: k.title, branch: k.worktree?.state === 'active' }))
+  const heard = justHeard(tk)
+  if (!heard) return { key: wrapKey(kids), once: false, block: wrapWaitingBlock(list), nudge: wrapWaitingNudge(list) }
+  const text = heardWrapAsk(list, HEARD_TEXT)
+  return { key: `${wrapKey(kids)}|heard:${heard}`, once: true, block: text, nudge: text }
+}

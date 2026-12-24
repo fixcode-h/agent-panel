@@ -120,6 +120,7 @@ const node = (what, list) => {
 const tests = [
   ...['server/vcs/real-p4.test.ts', 'server/vcs/fake-p4.test.ts'],
   ...['server/turn/keep/keep-p4.test.ts', 'server/turn/keep/since-p4.test.ts', 'server/exec/review-kept.test.ts'],
+  'server/project-data/team-files-p4.test.ts',
 ]
 const done = [
   node('单测', ['node_modules/tsx/dist/cli.mjs', '--test', '--test-reporter=spec', ...tests]),

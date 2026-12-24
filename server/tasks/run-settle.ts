@@ -28,6 +28,8 @@ export interface SettleCtx {
   prewarm: boolean
   /** 这一轮开始前的任务状态（预热失败或没处理消息时恢复成它） */
   before: Task['status']
+  /** 预热前停下的原因：引擎一开始就清掉了，预热没处理消息时放回去，不然「自己暂停的」会变成不知道为什么停 */
+  beforeStop: Task['stopReason']
   beforeUpdatedAt: string
   beforeTurnDoneAt: string
   startAgent: Agent | undefined
@@ -42,12 +44,13 @@ export interface SettleCtx {
 
 /** 执行抛错：标失败、收口还在转圈的节点和子任务，并在对话里写清错误 */
 export function failRun(c: SettleCtx, e: unknown) {
-  const { entry, task, prewarm, before } = c
+  const { entry, task, prewarm, before, beforeStop } = c
   log.error('task', '任务执行出错', { task: task.id, error: e })
   taskLog(task.id, '执行出错', { error: e as Error })
   // 预热失败不打扰对话：恢复原来的状态，等用户发消息时再按正常流程报错
   if (prewarm) {
     entry.task.status = before
+    entry.task.stopReason = beforeStop
     return
   }
   entry.task.status = 'failed'
@@ -77,7 +80,7 @@ export function failRun(c: SettleCtx, e: unknown) {
 
 /** 一轮执行结束（成功、失败、停止都走这里） */
 export async function settleRun(c: SettleCtx) {
-  const { sc, entry, task, prewarm, before, beforeUpdatedAt, beforeTurnDoneAt, startAgent, startedRun } = c
+  const { sc, entry, task, prewarm, before, beforeStop, beforeUpdatedAt, beforeTurnDoneAt, startAgent, startedRun } = c
   const { settings, flush, checkCollisions } = c
   // 面板已经放弃了这份执行（杀了进程、落了停止、让出了执行位）：后面的收尾都已经做过，再做会盖掉新的一轮
   if (entry.orphaned) {
@@ -104,6 +107,7 @@ export async function settleRun(c: SettleCtx) {
   if (prewarm && (entry.task.turnDoneAt ?? '') === beforeTurnDoneAt) {
     // 引擎这时不会标完成，任务还停在 running；状态和时间都回到打开前
     if (entry.task.status === 'done' || entry.task.status === 'running') entry.task.status = before
+    if (entry.task.status === before) entry.task.stopReason = beforeStop
     entry.task.updatedAt = beforeUpdatedAt
     // 引擎收尾没有走 changed，这里补一次推送
     entry.rev++

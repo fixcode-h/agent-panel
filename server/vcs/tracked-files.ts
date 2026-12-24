@@ -7,8 +7,9 @@
  * P4 没记上时返回原因给调用方带给用户：不说的话改名看着成功了，提交时才发现库里还是旧的
  */
 import { existsSync } from 'node:fs'
-import { chmod, readdir, rename, rm, stat } from 'node:fs/promises'
+import { chmod, lstat, readdir, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { realUnder } from '../disk/real-path.ts'
 import { log } from '../log.ts'
 import { p4Runner, parseZtag, type P4Run } from '../p4-split.ts'
 import { detectVcs } from './detect.ts'
@@ -107,11 +108,16 @@ async function recordMove(run: P4Run, from: string, to: string, dir: boolean) {
   return why(bad)
 }
 
-/** 不在 P4 工作区里返回 undefined。在上一级目录里跑：abs 自己可能马上要改名、删掉 */
-async function p4In(abs: string): Promise<P4Run | undefined> {
+/**
+ * 不在 P4 工作区里返回 undefined。在上一级目录里跑：abs 自己可能马上要改名、删掉。
+ * at 把路径换成 P4 认的真实位置：上级目录是软链接的（`.claude/skills` 链到 `.agents/skills`）换掉，自己是链接的不跟
+ */
+async function p4In(abs: string) {
   const cwd = path.dirname(abs)
   const vcs = await detectVcs(cwd).catch(() => undefined)
-  return vcs?.vcs === 'p4' ? p4Runner(cwd) : undefined
+  if (vcs?.vcs !== 'p4') return undefined
+  const at = async (f: string) => path.join(await realUnder(vcs.root, path.dirname(f)), path.basename(f))
+  return { run: p4Runner(cwd), at }
 }
 
 function said(what: string, file: string, reason: string) {
@@ -122,12 +128,14 @@ function said(what: string, file: string, reason: string) {
 
 /** 改名或移动一个文件 / 文件夹（to 的上级目录要在）。返回没记进 P4 的原因（磁盘上已经改好了）；磁盘上改不了抛错 */
 export async function moveTracked(from: string, to: string): Promise<string | undefined> {
-  const dir = (await stat(from)).isDirectory()
-  const run = await p4In(from)
-  if (!run) {
+  const dir = (await lstat(from)).isDirectory()
+  const p4 = await p4In(from)
+  if (!p4) {
     await rename(from, to)
     return undefined
   }
+  const { run } = p4
+  ;[from, to] = [await p4.at(from), await p4.at(to)]
   const st = await knownFiles(run, [spec(from, dir)])
   // 先签出再改名：p4 move 只认打开着的文件，签出还会去掉只读——改完名常常接着要改里面的内容
   const closed = st.files.filter((f) => !f.action).map((f) => f.file)
@@ -144,13 +152,14 @@ export async function moveTracked(from: string, to: string): Promise<string | un
   return said('改名', to, why([st.error, checkout, st.files.length ? await recordMove(run, from, to, dir) : '']))
 }
 
-/** 删一个文件 / 文件夹（连同里面的全部）。返回没记进 P4 的原因；磁盘上删不掉抛错 */
+/** 删一个文件 / 文件夹（连同里面的全部），软链接只删链接自己。返回没记进 P4 的原因；磁盘上删不掉抛错 */
 export async function removeTracked(abs: string): Promise<string | undefined> {
-  const dir = (await stat(abs)).isDirectory()
-  const run = await p4In(abs)
-  const st = run ? await knownFiles(run, [spec(abs, dir)]) : undefined
-  await rm(abs, { recursive: dir })
-  return said('删除', abs, why([st?.error, run && st?.files.length ? await dropFiles(run, st.files) : '']))
+  const dir = (await lstat(abs)).isDirectory()
+  const p4 = await p4In(abs)
+  const st = p4 && (await knownFiles(p4.run, [spec(await p4.at(abs), dir)]))
+  // 链到目录的链接（Windows 上还有联接点）也要 recursive 才删得掉，Node 不会跟进去
+  await rm(abs, { recursive: true })
+  return said('删除', abs, why([st?.error, p4 && st?.files.length ? await dropFiles(p4.run, st.files) : '']))
 }
 
 /**

@@ -6,7 +6,8 @@ import { canPatch, mergePatch, SettingsPatch } from '../../shared/setting-fields
 import { syncCliAuths } from '../accounts.ts'
 import { grantCookie } from '../auth.ts'
 import { setPresenceReclaimPolicy } from '../presence.ts'
-import { pageSettings, secretFiller, SecretLost } from '../secrets/settings.ts'
+import { SecretLost } from '../secrets/fields.ts'
+import { pageSettings, secretFiller } from '../secrets/settings.ts'
 import { getSettings, updateSettings } from '../settings.ts'
 import { currentShell } from '../shells.ts'
 

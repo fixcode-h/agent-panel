@@ -83,3 +83,15 @@ export type { ExternalToast }
 export const toastError = (e: unknown) => {
   toast.error(e instanceof Error ? e.message : String(e))
 }
+
+/**
+ * 做成了的提示。untracked 是服务端给的「没记进 P4」那一句（server/project-data 的 untrackedText）：
+ * 有它就换成提醒，不当成功一闪而过——不然提交时才发现漏了
+ */
+export const toastSaved = (done: string, untracked: string | undefined) =>
+  untracked ? toast.warning(untracked) : toast.success(done)
+
+/** 平时不提示成功的操作（文件树里新建、改名）：只在没记进 P4 时说一声 */
+export const toastUntracked = (r: { untracked?: string }) => {
+  if (r.untracked) toast.warning(r.untracked)
+}
