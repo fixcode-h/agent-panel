@@ -29,6 +29,8 @@ export type ReportNext =
   | { kind: 'retry'; id: string }
   /** 改动从没收下过、又被用户撤光了 */
   | { kind: 'undone'; id: string }
+  /** 改动被用户撤光，用户又点了「解决」不再重做：收掉了，什么都没交 */
+  | { kind: 'dropped' }
 
 const FINISH_AFTER_ASK =
   '没请求之前直接 finish_child 收不了改过的文件；用户自己看过、不用它再做的，请用户在你这页的右栏打开它，点「解决」。'
@@ -73,6 +75,8 @@ export function reportNextText(n: ReportNext | null): string {
       return `\n下一步：要重试就用 send_to_conversation 交回这个子对话（id ${n.id}），它在原来的会话里接着做；不要另建一个子对话重做。它确实起不来（交回时报错）再另建子对话接着做，并在派单里写明接手的是哪个子对话的活。`
     case 'undone':
       return `\n下一步：${undoneNext(`这个子对话（id ${n.id}）`)}`
+    case 'dropped':
+      return '\n下一步：这部分没有做，不要当成已经做好，也不要自己重做或另建子对话重做；后面的步骤要用到它的，先问用户怎么办，用不到的接着做。'
   }
 }
 

@@ -153,13 +153,25 @@ export function releaseAskFirst(
   }
   const cur = activePlan(task)
   if (cur && (undo.length || (o.go && cur.heardAt))) {
-    const { heardAt } = cur
-    undo.push(() => (cur.heardAt = heardAt))
+    const { heardAt, releasedAt } = cur
+    undo.push(() => Object.assign(cur, { heardAt, releasedAt }))
     cur.heardAt = o.go ? undefined : now
+    cur.releasedAt = now
   }
   // 倒着放回：同一个主步骤记过两次时，最早那次才是原样
   return undo.length ? () => undo.reverse().forEach((f) => f()) : undefined
 }
+
+/**
+ * 用户撤回到 since 之前以后还留着的计划：解除停点的那句话要是也撤掉了，他说过的「继续」就不算数，
+ * 记回「刚回了话」——面板不再点名催下一步，等他重新说。停点本身不挂回去：那一步 Agent 可能已经动过了
+ */
+export const unrelease = (plans: TaskPlan[], since: string): TaskPlan[] =>
+  plans.map((p) =>
+    p.releasedAt && p.releasedAt >= since && !p.doneAt
+      ? { ...p, heardAt: p.heardAt ?? p.releasedAt, releasedAt: undefined }
+      : p,
+  )
 
 /**
  * 一条消息真的交到 Agent 手上了（插话、交给等下一句的进程、它自己取走补充）：是用户亲口说的就解除停点。

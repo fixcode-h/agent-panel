@@ -40,9 +40,11 @@ export function WorktreeChip({ task }: { task: Task }) {
   const summary = item
     ? worktreeSummary(item)
     : !active
-      ? wt.state === 'merged'
-        ? t('已合并到「{branch}」，分支已删除', { branch: wt.note || wt.baseBranch })
-        : t('已删除，改动没有合并')
+      ? task.child?.droppedAt
+        ? t('改动都撤掉了，分支已删除')
+        : wt.state === 'merged'
+          ? t('已合并到「{branch}」，分支已删除', { branch: wt.note || wt.baseBranch })
+          : t('已删除，改动没有合并')
       : t('在独立分支上执行，不改动项目目录')
   return (
     <span data-worktree-chip className="flex min-w-0 items-center gap-1.5">

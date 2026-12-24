@@ -145,6 +145,34 @@ test('子对话的独立分支：合没合回按 git 查到的说，记录上的
   ])
 })
 
+test('改动从没收下过就撤光了：说改动没了、还没重做，不说还没合回；收掉以后不说成交付完了', () => {
+  const worktree = { path: '/w', branch: 'agent/k', baseBranch: 'main', state: 'active', note: '' }
+  const files = [{ path: 'a.ts', add: 1, del: 0 }]
+  const turnChanges = { spans: [], files, revertedAt: at }
+  const kid = task('k', { parentTaskId: 'p', worktree, messages: [msg('a1', { text: '改好了', turnChanges })] })
+  for (const merged of [false, true]) {
+    const d = diagnoseTask({ ...kid, branch: { baseBranch: 'main', merged } }, [], now)
+    assert.equal(d.headline, '改动都撤掉了，还没重做')
+    assert.deepEqual(
+      d.items.map((x) => [x.kind, x.text]),
+      [['hint', '要重做就在这里发消息告诉它；不做了就去父对话右栏点「解决」']],
+    )
+  }
+  const done = { ...worktree, state: 'merged' }
+  const over = { ...kid, worktree: done, resolved: true, child: { ...kid.child, droppedAt: at } }
+  assert.equal(diagnoseTask(over as never, [], now).headline, '已解决：改动都撤掉了，没有交付')
+})
+
+test('用户结束了一次运行、停在先问他：说在等他决定，不说计划没做完', () => {
+  const steps = [
+    { id: 's1', title: '做登录页', status: 'waiting', waits: [{ kind: 'user', ref: 'ask-first', state: 'waiting' }] },
+    { id: 's2', title: '推送', status: 'pending' },
+  ]
+  const d = diagnoseTask(task('t', { plans: [{ id: 'p1', createdAt: at, steps }] }), [], now)
+  assert.equal(d.headline, '你结束了一次运行，在等你决定接下来怎么办')
+  assert.equal(d.items.at(-1)?.text, '发消息告诉它接着做还是不做，它不会自己往下推')
+})
+
 test('诊断流程停在半路：子对话说清是诊断没走完、不说改动没合回；就地查的顶层对话照旧说这一轮答完了', () => {
   const d = Diagnosis.parse({ version: 1, at, confirmed: true, phase: 'cause', status: 'approved' })
   const bug = { kind: 'report', diagnoses: [d] }

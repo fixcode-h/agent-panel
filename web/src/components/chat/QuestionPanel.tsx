@@ -270,7 +270,8 @@ export function QuestionPanel({
         </label>
       </div>
       {note && <p className="px-2.5 text-xs leading-relaxed text-muted [overflow-wrap:anywhere]">{note}</p>}
-      <div className="flex items-center gap-2">
+      {/* 手机上一行放不下「上一题 / 不回答 / 提交」：换行、靠右，不然提交按钮被挤到屏幕外面 */}
+      <div className="flex items-center gap-2 max-sm:flex-wrap max-sm:justify-end">
         {extra && (
           <Button
             variant="ghost"

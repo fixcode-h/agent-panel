@@ -18,6 +18,7 @@ import { t } from '@shared/i18n'
 import type { Agent } from '@shared/schema'
 import { liveBusy, type TaskLive } from '@shared/live/task-live'
 import { taskWord } from '@shared/tasks/word'
+import { needsRedo } from '@shared/turn/undone'
 import type { TaskPage } from '@/lib/api'
 import { isAnalysisTask } from '@/lib/analysis-report'
 import type { ChildSummary } from '../child-line'
@@ -219,8 +220,12 @@ export function HeaderActions(p: HeaderActionsProps) {
             disabled={p.resolving}
             onClick={p.onResolve}
             // 默认隐起来（opacity-0），鼠标进标题栏（右栏是页签条）或焦点进来才显示；
-            // 没有 hover 的设备（触屏、平板）常显，否则根本点不到
-            className="opacity-0 group-focus-within/hdr:opacity-100 group-hover/hdr:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+            // 没有 hover 的设备（触屏、平板）常显，否则根本点不到。
+            // 改动撤光了的也常显：点「合并」、状态栏都叫用户来点它，隐着找不到
+            className={cn(
+              !needsRedo(task) &&
+                'opacity-0 group-focus-within/hdr:opacity-100 group-hover/hdr:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
+            )}
           >
             <CheckCircle2 className="h-4 w-4" />
           </IconButton>

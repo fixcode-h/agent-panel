@@ -325,6 +325,7 @@ export interface TasksScope {
       kind: import('../../shared/schema.ts').PlanWait['kind']
       ref: string
       ok: boolean
+      dropped?: boolean
       onlyIfWaiting?: boolean
     },
     child?: {

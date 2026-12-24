@@ -12,7 +12,7 @@ import type { TurnInfo } from '../exec/turn-info.ts'
 import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
 import { activePlan, planProgress, openWork } from '../../shared/plan/index.ts'
-import { askFirst } from '../../shared/plan/ask-first.ts'
+import { askFirst, justHeard } from '../../shared/plan/ask-first.ts'
 import type { TasksScope } from './scope.ts'
 import { createBeforeEnd } from './before-end.ts'
 import { awaitingAt, wrapKey, wrapWaiting, type KidsBusy } from './awaiting.ts'
@@ -286,6 +286,8 @@ export function createDrive(sc: TasksScope, deps: { reportChild: (id: string) =>
       const tk = await readTask(sc, conv.id)
       if (!tk || tk.imported || taskDeleted(tk)) return 'gone'
       if (tk.working) return 'working'
+      // 用户刚在「先问用户」上回了话、还没照着动计划：他可能只问了一句，催它合回来等于替他同意
+      if (justHeard(tk)) return 'user-heard'
       // 父对话自己还有后台命令在跑（多半是替子对话申请的编译）也算在等：结果回来会开新的一轮，到时再提醒。
       // 编译期间就催它收尾，它只能回「等编译结果」，次数白白用掉，编译出了结果反而不再提醒（用户 2026-11-04 报）
       const why = unsettled(tk, settled) || (await awaitingAt(sc, tk, 'wrap-up', kidsBusy))

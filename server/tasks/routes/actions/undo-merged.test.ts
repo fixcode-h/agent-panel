@@ -51,9 +51,14 @@ git(repo, 'init', '-q', '-b', 'dev')
 git(repo, 'config', 'user.name', 't')
 git(repo, 'config', 'user.email', 't@t')
 const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never', 'singly', 'cut', 'rewound', 'reset']
-KIDS.push('flip', 'wrapped', 'broken', 'mine')
+KIDS.push('flip', 'wrapped', 'broken', 'mine', 'away', 'subrepo')
 for (const id of KIDS) writeFileSync(path.join(repo, `${id}.txt`), '0\n')
-git(repo, 'add', '.')
+// 一个子仓库：主仓库只记它停在哪个提交上，里面没提交的看不到
+const plug = path.join(repo, 'plug')
+mkdirSync(plug)
+git(plug, 'init', '-q', '-b', 'main')
+git(plug, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'plug')
+git(repo, '-c', 'advice.addEmbeddedRepo=false', 'add', '.')
 git(repo, 'commit', '-qm', 'init')
 
 const at = '2026-10-01T00:00:00.000Z'
@@ -356,9 +361,19 @@ test('请过收尾以后撤光：收尾请求作废，父对话不再被推着�
   // 分支上只剩互相抵消的提交：以前回「还有没合回的改动，先合并」，和上面那句互相指
   assert.equal((await send('PATCH', 'wrapped', '', { resolved: true })).status, 200)
   const now = await get('wrapped')
-  assert.deepEqual([now.resolved, now.worktree!.state, existsSync(now.worktree!.path)], [true, 'discarded', false])
+  assert.deepEqual([now.resolved, !!now.child?.droppedAt, existsSync(now.worktree!.path)], [true, true, false])
   assert.equal(git(repo, 'branch', '--list', now.worktree!.branch), '')
   await until('排在后面的开始', async () => !(await waiting('wrapped')))
+  // 它什么都没交：以前父计划那一步打勾、信里写「交付完了」，父对话当成已经做好接着往下做
+  await until('父计划收口', async () => (await parentStep('wrapped'))[0] === 'skipped')
+  const letter = (await get('parent')).messages.filter((m) => m.text.includes('【子对话状态】「wrapped」')).at(-1)!.text
+  assert.match(letter, /改动都撤掉了，用户点了「解决」不再重做，什么都没有交付/)
+  assert.doesNotMatch(letter, /交付完了|最近的结果/)
+  // 又交代它接着做：分支重建，不改到父对话的目录里（记成 discarded 时不会重建）
+  assert.equal((await post('wrapped', '/messages', { text: '还是做吧' })).status, 200)
+  await until('分支重建', async () => (await get('wrapped')).worktree?.state === 'active')
+  const again = await get('wrapped')
+  assert.deepEqual([existsSync(again.worktree!.path), again.child?.droppedAt], [true, undefined])
 })
 
 test('撤光以后用户自己又在它的分支里改了：不当成空分支，点「解决」不删，点「合并」照常合回', async () => {
@@ -371,6 +386,32 @@ test('撤光以后用户自己又在它的分支里改了：不当成空分支�
   await merge('mine')
   assert.equal(read(repo, 'mine-1.txt'), '我写的')
   assert.ok((await get('mine')).mergedAt)
+})
+
+test('撤光以后目录里看不到、却还有东西的：让出分支在别处提交的、子仓库里没提交的，点「解决」都不删', async () => {
+  for (const id of ['away', 'subrepo']) {
+    await round(id, 1, { [`${id}.txt`]: '1' })
+    await handedOver(id)
+    git(wts[id].path, 'commit', '-qam', '改好了')
+    assert.equal((await post(id, '/conv-revert')).ok, true)
+  }
+  // 用户把独立目录让出来，在主目录里切到它的分支提交
+  const { path: wt, branch } = wts.away
+  git(wt, 'checkout', '-q', '-f', '--detach', 'dev')
+  git(repo, 'switch', '-q', branch)
+  writeFileSync(path.join(repo, 'away-mine.txt'), '我写的\n')
+  git(repo, 'add', 'away-mine.txt')
+  git(repo, 'commit', '-qm', '我提交的')
+  const mine = git(repo, 'rev-parse', 'HEAD')
+  git(repo, 'switch', '-q', 'dev')
+  assert.equal((await send('PATCH', 'away', '', { resolved: true })).status, 409)
+  assert.equal(git(repo, 'rev-parse', branch), mine, '以前连用户的提交一起删了')
+
+  const sub = path.join(wts.subrepo.path, 'plug')
+  git(repo, 'clone', '-q', plug, sub)
+  writeFileSync(path.join(sub, 'new.txt'), '我写的\n')
+  assert.equal((await send('PATCH', 'subrepo', '', { resolved: true })).status, 409)
+  assert.equal(read(sub, 'new.txt'), '我写的', '以前整个目录都删了')
 })
 
 test('合回以后重新生成，新的一轮又改了同一个文件：单独撤只退到合回时的样子，再合一次父对话里收下的还在', async () => {

@@ -4,7 +4,7 @@ import { AWAIT_POINTS, awaiting, type AwaitPoint } from '../../shared/tasks/awai
 import { isChatMode } from '../../shared/conv-mode.ts'
 import { planAsk, shortKey, type DriveBudget } from '../../shared/drive.ts'
 import { activePlan } from '../../shared/plan/index.ts'
-import { askFirst } from '../../shared/plan/ask-first.ts'
+import { askFirst, justHeard } from '../../shared/plan/ask-first.ts'
 import {
   idleReminders,
   inputIndex,
@@ -112,7 +112,8 @@ export function createBeforeEnd(
     if (idleReminders(tk.messages) >= SPIN_MAX) return allowEnd('spin')
 
     // 子对话请父对话收尾了、父对话还没处理：先收尾（这时计划那一步写着「等子对话」，按计划会当成在等别人）
-    const wrap = waitingAt('wrap-up') ? [] : await wrapWaiting(sc, tk)
+    // 用户刚在「先问用户」上回了话、还没照着动计划的也不催：他可能只问了一句，催它合回来等于替他同意
+    const wrap = waitingAt('wrap-up') || justHeard(tk) ? [] : await wrapWaiting(sc, tk)
     if (wrap.length) {
       return block(
         tk,

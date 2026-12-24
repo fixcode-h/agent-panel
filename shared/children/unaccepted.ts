@@ -36,7 +36,7 @@ export function acceptedAt(x: Kid): string | undefined {
 /** 完成的子对话又被叫起来接着做：重新算进行中，之前的改动从这一刻起都算了结 */
 export function reopenChild(x: Pick<Task, 'resolved' | 'child'>) {
   x.resolved = false
-  setChild(x, { settledAt: new Date().toISOString(), unaccepted: undefined })
+  setChild(x, { settledAt: new Date().toISOString(), unaccepted: undefined, droppedAt: undefined })
 }
 
 /** 为什么是「未完成」：对父对话说「你」，在它自己的页面上说「父对话」 */

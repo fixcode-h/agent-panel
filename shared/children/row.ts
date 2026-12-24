@@ -41,6 +41,8 @@ export interface ChildRowEnv {
   background: number
   /** 后代对话里在等用户处理的个数（见 descendantNeeds） */
   childNeeds: number
+  /** 改动从没收下过、被用户撤光了（shared/turn/undone.ts）：要看每轮的改动记录，手上只有摘要时由调用方读完整的 */
+  undone?: boolean
   /** 独立分支的 git 核对结果 */
   worktree: ChildWorktreeRead
   /**
@@ -95,6 +97,9 @@ export function childRow(x: Task, env: ChildRowEnv) {
     unmerged: wt.checked ? !!wt.value && !wt.value.merged : undefined,
     // 和父对话共用目录的没有分支可查：看还有几个改过的文件没被父对话收下
     unaccepted: unacceptedFiles(x) || undefined,
+    // 改动从没收下过、被用户撤光了：行上写清，不然「未完成」看不出差什么
+    undone: env.undone || undefined,
+    dropped: !!x.child?.droppedAt || undefined,
     mergedAt: x.mergedAt,
     dirty: wt.checked ? (wt.value?.dirty ?? 0) : undefined,
     worktreeChecked: wt.checked,

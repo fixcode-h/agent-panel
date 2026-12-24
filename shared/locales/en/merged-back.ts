@@ -17,6 +17,17 @@ export const EN_MERGED_BACK: Record<string, string> = {
     'Regenerate this reply: rewind the last message and send it again as is; changes already merged into the parent conversation are left alone',
   '它的改动都撤掉了，没有要合并的：要重做就发消息告诉它，不做了就去父对话右栏点「解决」':
     'All its changes were undone, so there is nothing to merge: send it a message to have it redone, or click “Resolve” in the side pane of the parent if you no longer need it',
+  '改动都撤掉了，用户点了「解决」不再重做，什么都没有交付':
+    'All its changes were undone and the user clicked “Resolve” instead of having it redone; nothing was delivered',
+  '改动都撤掉了，还没重做': 'All changes undone, not redone yet',
+  '改动都撤掉了，没有交付': 'All changes undone, nothing delivered',
+  '改动都撤掉了，分支已删除': 'All changes undone, branch deleted',
+  '已解决：改动都撤掉了，没有交付': 'Resolved: all changes were undone, nothing delivered',
+  '要重做就在这里发消息告诉它；不做了就去父对话右栏点「解决」':
+    'Send it a message here to have it redone, or click “Resolve” in the side pane of the parent if you no longer need it',
+  '你结束了一次运行，在等你决定接下来怎么办': 'You ended a run; waiting for you to decide what to do next',
+  '发消息告诉它接着做还是不做，它不会自己往下推':
+    'Send a message to tell it whether to go on; it will not move ahead on its own',
   '查不出上次合回父对话时的样子，文件没有动':
     'Could not find out how the file was at the last merge into the parent conversation, so it was left alone',
 }

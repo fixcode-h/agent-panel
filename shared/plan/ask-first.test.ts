@@ -9,7 +9,7 @@ import { planAsk } from '../drive.ts'
 import { endTurnCheck, END_REJECTED, END_WAITING } from '../end-turn.ts'
 import { rearmWait, resumeNote } from '../resume-kids.ts'
 import { planStalled, restartInterrupted, restartUnfinished } from '../task.ts'
-import { askFirst, askFirstText, heardUser, holdForUser, justHeard, releaseAskFirst } from './ask-first.ts'
+import { askFirst, askFirstText, heardUser, holdForUser, justHeard, releaseAskFirst, unrelease } from './ask-first.ts'
 import { activePlan, applyPlan, bindWait, needsFix, planNotice, planNowText, settleWait } from './index.ts'
 import { newPace, planPaceHint } from './pace.ts'
 
@@ -41,7 +41,7 @@ function conv(steps: Steps, refs: Record<string, string> = { A: '登录页' }, w
     bindWait(task, task.plans[0].steps[0].id, { kind: 'workflow', ref, label }, T(0))
   return task
 }
-const end = (task: Task, ref: string, m = 5) => settleWait(task, 'workflow', ref, false, T(m), true)
+const end = (task: Task, ref: string, m = 5) => settleWait(task, 'workflow', ref, false, T(m), 'stopped')
 const stepsOf = (task: Task) => task.plans.at(-1)!.steps.map((s) => [s.title, s.status])
 
 test('后面还有收尾要做：停在先问用户，不推、不催、不写「下一步是推送」，end_turn 照收，重启后不当成没干完', () => {
@@ -219,6 +219,20 @@ test('用户只回了一句：面板不点名催下一步，只中性地问一�
   assert.equal(justHeard(go), '')
   back!()
   assert.equal(justHeard(go), T(8))
+})
+
+test('用户说了「继续」、Agent 动过计划，又把这句撤回：他同意往下做不算数了，不点名催下一步；撤的是后面的话照旧', () => {
+  const task = conv([{ title: '做登录页' }], undefined, 'push')
+  end(task, 'A')
+  releaseAskFirst(task, { now: T(7) })
+  const { id, title } = task.plans[0].steps[1]
+  applyPlan(task, { partial: true, steps: [{ id, title, status: 'running' }] }, T(8), 'push')
+  assert.equal(justHeard(task), '')
+  const kept = { ...task, plans: unrelease(task.plans, T(9)) }
+  assert.equal(justHeard(kept), '')
+  const back = { ...task, plans: unrelease(task.plans, T(6)) }
+  assert.ok(justHeard(back))
+  assert.doesNotMatch(planAsk(back, activePlan(back)!).block, /推送到远端/)
 })
 
 test('面板自己接着跑的那段说明：停着时只叫它说完话、问用户，不叫它接着做计划；平常照旧', () => {

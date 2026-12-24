@@ -355,7 +355,9 @@ export function createFlowRuns(sc: TasksScope) {
     editOwnerPlan(
       sc,
       ownerId,
-      (tk) => settleWait(tk, 'workflow', runId, ok, undefined, stopped).length > 0 || (stopped && !!askFirst(tk)),
+      (tk) =>
+        settleWait(tk, 'workflow', runId, ok, undefined, stopped ? 'stopped' : undefined).length > 0 ||
+        (stopped && !!askFirst(tk)),
     )
 
   /**

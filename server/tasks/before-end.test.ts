@@ -159,6 +159,65 @@ test('没列计划：收尾自检问过以后又调工具接着做、没交代�
   assert.equal(r.why, 'check-resumed')
 })
 
+test('用户刚在「先问用户」上回了话：名下有请过收尾的子对话也不催合回；Agent 动过计划以后照常催', async () => {
+  const { createBeforeEnd } = await import('./before-end.ts')
+  const step = {
+    id: 's1',
+    title: '写说明',
+    status: 'pending',
+    note: '',
+    waits: [],
+    startedAt: '',
+    endedAt: '',
+    children: [],
+  }
+  const plan = {
+    id: 'p1',
+    title: '',
+    steps: [step],
+    createdAt: at,
+    doneAt: '',
+    summary: '',
+    heardAt: at as string | undefined,
+  }
+  const task = {
+    id: 'boss',
+    projectId: 'p',
+    parentTaskId: '',
+    mode: 'task',
+    messages: [{ id: 'm1', role: 'user', panel: '', tools: [], text: '改了哪些文件？', at }],
+    requests: [],
+    plans: [plan],
+    steps: [],
+    changes: [],
+    turnEnds: [],
+  }
+  const kid = {
+    ...task,
+    id: 'kid',
+    title: '登录',
+    parentTaskId: 'boss',
+    plans: [],
+    child: { wrapRequest: { state: 'requested', at } },
+  }
+  const sc = {
+    live: new Map([['boss', { task }]]),
+    merging: new Set(),
+    store: { get: async () => task, list: async () => [kid] },
+    startQueue: new Set(),
+    background: { list: () => [] },
+  } as never
+  const decide = createBeforeEnd(sc, {
+    budget: { take: () => 1, can: () => 'ok' } as never,
+    inputOf: () => 'in',
+    haltedBy: () => '',
+    kidsBusy: async () => ({ working: 0, runs: 0 }),
+  })
+  assert.equal((await decide('boss', {})).why, 'user-heard', '以前催它 finish_child，等于替用户同意合并')
+  plan.heardAt = undefined
+  assert.equal((await decide('boss', {})).why, 'wrap-pending')
+})
+
 test('没列计划：问过以后跑的是没登记类别的命令工具也算接着做；只调面板自己的工具不算', async () => {
   // 用户 2026-11-05 报：Windows 上问过后跑了 3 条 PowerShell 命令（当时被记成 other），说「我再确认一下」就停了，钩子放行
   const { createBeforeEnd } = await import('./before-end.ts')

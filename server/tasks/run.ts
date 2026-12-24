@@ -88,6 +88,7 @@ export function createRun(sc: TasksScope) {
     })
     // 还只是预热着。收到第一条消息后就是正式的一轮：出错、停下照常写给用户，不恢复成预热前的样子
     let warming = prewarm
+    const beforeStop = task.stopReason
     const beforeUpdatedAt = task.updatedAt
     const beforeTurnDoneAt = task.turnDoneAt ?? ''
     // 先标成执行中，接口返回时页面就能开始轮询
@@ -313,6 +314,7 @@ export function createRun(sc: TasksScope) {
         return warming
       },
       before,
+      beforeStop,
       beforeUpdatedAt,
       beforeTurnDoneAt,
       startAgent,

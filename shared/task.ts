@@ -741,8 +741,8 @@ export function childFacts(
 /** 子对话交给父对话的状态上报：父计划里等它的那一步怎么收口、要不要发一条消息 */
 export interface ChildReport {
   state: ConvState
-  /** hold：那一步继续等（只改说明）；ok：标完成；fail：退回进行中 */
-  settle: 'hold' | 'ok' | 'fail'
+  /** hold：那一步继续等（只改说明）；ok：标完成；dropped：收掉了却什么都没交，标跳过；fail：退回进行中 */
+  settle: 'hold' | 'ok' | 'dropped' | 'fail'
   /** 一句话：现在的状态和原因，写进父计划那一步的说明，也是上报消息的第一行 */
   why: string
   /** why 里冒号后面的原因（界面按 state 自己画状态短词，原因单独显示） */
@@ -875,6 +875,8 @@ export function childReport(
           return d.cleanup?.state === 'done'
             ? t('用户取消了修复，临时日志已删干净，诊断报告已关闭（没有改代码）')
             : t('用户取消了修复，诊断报告已关闭（没有改代码）')
+        // 改动撤光以后用户点了「解决」：完成了却什么都没交，父对话照「交付完了」会当成接口已经做好接着往下做
+        if (task.child?.droppedAt) return t('改动都撤掉了，用户点了「解决」不再重做，什么都没有交付')
         return t('交付完了：计划、后台命令、提问都收口了')
       }
     }
@@ -885,7 +887,9 @@ export function childReport(
     // 只有归档、删除、被接手、核对时已经没人在跑（lost）才算这一步等不到了，退回「需要修复」让父对话处理
     settle:
       state === 'done'
-        ? 'ok'
+        ? task.child?.droppedAt
+          ? 'dropped'
+          : 'ok'
         : (state === 'failed' && !transient) || (state === 'stopped' && stopEnds(task.stopReason))
           ? 'fail'
           : 'hold',

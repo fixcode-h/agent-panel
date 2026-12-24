@@ -16,6 +16,9 @@ export const STOPPED_NOTE = '用户结束了这次运行，没做完'
 export const skippedByEnd = (x: Pick<PlanItem, 'status' | 'note'>) =>
   x.status === 'skipped' && x.note.startsWith(STOPPED_NOTE)
 
+/** 面板写进 note 的「这一步等的子对话什么都没交」：不能显示成做完了 */
+export const DROPPED_NOTE = '子对话的改动都撤掉了，不再重做'
+
 const names = (list: PlanWait[]) => list.map((w) => `「${w.label || w.ref}」`).join('、')
 
 /** 同一步还等着别的时，写明哪个被结束了、哪个做完了 */
@@ -32,6 +35,7 @@ function stoppedNote(waits: PlanWait[]) {
  * - 有真没做成的：退回进行中、写清要修什么（计划里没有「失败」），确实不做了由 Agent 标跳过。用户喊停的不算在里面
  * - 没有真没做成的、有用户喊停的：停在「先问用户」（more：后面还有没做完的），不用再问就标跳过；
  *   收尾步骤不标跳过——喊停的是收尾前要等的运行，推送、合并这件事本身还没定做不做
+ * - 等的子对话都没交东西（dropped）：标跳过；只有一部分没交的照常标完成，备注里写清是哪个
  * - 都做成了：标完成
  * end：真正做完的时间（子对话早就合回了，现在才对上）
  */
@@ -60,17 +64,23 @@ export function settleItem(item: PlanItem, now: string, x: { more?: boolean; end
   if (item.status !== 'waiting' || holdsAsk(item)) return
   // 收尾步骤等的只是收尾前要先回来的结果，不是收尾本身：退回进行中，推送由 Agent、合回 / 验收由面板做完再标完成
   // （用户 2026-11-05 报：子对话一收口，父对话还没推送合主干，计划就显示完成。见 docs/modules/shared/bugs）
+  const dropped = waits.filter((w) => w.dropped)
+  const none = !!dropped.length && dropped.length === waits.length
   if (wrap) setStatus(item, 'running', now)
-  else setStatus(item, 'done', x.end && x.end > item.startedAt ? x.end : now)
+  else setStatus(item, none ? 'skipped' : 'done', x.end && x.end > item.startedAt ? x.end : now)
   // 等都成功了：holdWait 的「还在等它：…」和上一轮失败留下的「等的结果没成功：…」都已经过时，
   // 留着会让完成的步骤下面挂一行说明。只清面板写的这几种，Agent 自己写的备注（做了什么）留着
   if (item.note.startsWith(HOLD_PREFIX) || item.note.startsWith(STOPPED_NOTE) || isFixNote(item.note)) item.note = ''
+  if (dropped.length && !wrap) item.note = none ? DROPPED_NOTE : `${DROPPED_NOTE}：${names(dropped)}`
 }
+
+/** 等的结果回来以后受影响的一步；skipped 是等的子对话什么都没交、标成跳过的 */
+export type WaitHit = { title: string; done: boolean; skipped?: boolean }
 
 /**
  * 等的结果回来了：挂着它的步骤里这一项标成功或失败，这一项的等待全部结束时收口（settleItem）。
  * 返回受影响的步骤，推回对话的消息里点名让 Agent 先处理它们。
- * stopped：是用户自己喊停的（结束了这次运行）。记在这条等待上，计划停在「先问用户」
+ * mark：stopped 是用户自己喊停的（结束了这次运行），计划停在「先问用户」；dropped 是子对话收掉了、什么都没交。都记在这条等待上
  */
 export function settleWait(
   task: Pick<PlanTask, 'plans'>,
@@ -78,9 +88,10 @@ export function settleWait(
   ref: string,
   ok: boolean,
   now = new Date().toISOString(),
-  stopped = false,
+  mark?: 'stopped' | 'dropped',
 ) {
-  const hit: { title: string; done: boolean }[] = []
+  const stopped = mark === 'stopped' && !ok
+  const hit: WaitHit[] = []
   // 提前结束（finish_plan）的计划里还挂着它的也收口，不然那一步永远「等待中」（见 waitPlans）
   const plans = waitPlans(task, kind, ref)
   const mine: PlanItem[] = []
@@ -88,17 +99,19 @@ export function settleWait(
     const w = x.waits.find((y) => y.kind === kind && y.ref === ref && y.state === 'waiting')
     if (!w) continue
     w.state = ok ? 'ok' : 'failed'
-    if (stopped && !ok) w.stopped = true
+    if (stopped) w.stopped = true
+    if (mark === 'dropped' && ok) w.dropped = true
     mine.push(x)
   }
-  if (stopped && !ok) holdForUser(task, mine, now)
+  if (stopped) holdForUser(task, mine, now)
   for (const plan of plans) {
     for (const s of plan.steps)
       for (const x of [...s.children, s]) {
         if (!mine.includes(x)) continue
         settleItem(x, now, { more: moreAfter(task, x) })
         const left = x.waits.some((w) => w.state === 'waiting' && !isAskFirst(w))
-        hit.push({ title: x.title, done: !left && isSettled(x.status) })
+        const skipped = !left && x.status === 'skipped' && x.waits.some((w) => w.dropped)
+        hit.push({ title: x.title, done: !left && isSettled(x.status), ...(skipped && { skipped }) })
         if (x !== s && !left) rollUp(s, now)
       }
     closeIfSettled(plan, now)

@@ -34,6 +34,8 @@ export const PlanWait = z.object({
    * 记在这条等待上：同一步还等着别的时，等到最后一个回来才收口，那时已经不知道前面这个是怎么停的
    */
   stopped: z.boolean().optional(),
+  /** 等的子对话收掉了、却什么都没交（TaskChild.droppedAt）：state 是 ok，不用再等也不用修，收口时标跳过、不标完成 */
+  dropped: z.boolean().optional(),
   /**
    * 只有「先问用户」这个停点用：被结束的运行没有挂在计划步骤上时，停点临时挂在这一步，这里记它原来的状态，
    * 解除时放回去（见 ask-first.ts）。挂在等那次运行的那一步上的没有
@@ -124,6 +126,11 @@ export const TaskPlan = z.object({
    * 面板不读他说了什么，在这之前不替他点名催下一步
    */
   heardAt: z.string().optional(),
+  /**
+   * 「先问用户」这个停点最近一次解除的时间，Agent 动了计划也不清：用户撤回解除它的那句话时，
+   * 看得出「他同意往下做」已经不算数了（shared/restore/rewind.ts）
+   */
+  releasedAt: z.string().optional(),
   /** 对话自己写的这份计划的总结：收尾时随 set_plan / finish_plan 交（ADR 0041）；autoSummary 是旧数据的标记 */
   summary: z.string().default(''),
   autoSummary: z.boolean().default(false),

@@ -61,7 +61,7 @@ export function liftOwnerPlan(raw: Raw, runs: string[], now = new Date().toISOSt
   const plans = TaskPlan.array().safeParse(raw.plans)
   if (!plans.success) return false
   let hit = 0
-  for (const id of runs) hit += settleWait({ plans: plans.data }, 'workflow', id, false, now, true).length
+  for (const id of runs) hit += settleWait({ plans: plans.data }, 'workflow', id, false, now, 'stopped').length
   if (!hit) return false
   raw.plans = plans.data
   return true

@@ -891,6 +891,11 @@ export async function releaseWorktree(repo: string, wt: TaskWorktree, holds: Chi
     return statusUnknownText(error)
   }
   if (!st.merged) return st.loose ? looseText(wt, st.loose) : childHoldText(['unmerged'])
+  return reclaimWorktree(repo, wt)
+}
+
+/** 目录和分支一起删掉，没删干净时返回写清怎么办的原因。能不能删由调用方先查好 */
+export async function reclaimWorktree(repo: string, wt: TaskWorktree): Promise<string> {
   const problems = await removeWorktree(repo, wt, true)
   if (!problems) return ''
   // 不抛错：调用方（server/tasks/index.ts 的 completeChild）把抛错当成「回收完了」吞掉，失败会被藏起来。

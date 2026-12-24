@@ -18,7 +18,7 @@ import { topSteps } from '../flow/index.ts'
 import type { PlanItem, PlanStatus, PlanStep, PlanWait, Task, TaskPlan, TaskStep } from '../schema.ts'
 import { panelWrap, type WrapUpKind } from '../wrap-up.ts'
 import { askFirst, askFirstText, HEARD_TEXT, holdsAsk, justHeard, moreAfter } from './ask-first.ts'
-import { settleItem, settleWait, skippedByEnd } from './settle.ts'
+import { settleItem, settleWait, skippedByEnd, type WaitHit } from './settle.ts'
 import { STATUS_TEXT, planDelta, planRows } from './text.ts'
 import { waitPlans } from './wait.ts'
 
@@ -1277,6 +1277,8 @@ export interface PlanKid {
   createdAt: string
   /** 已经收尾完成（resolved） */
   done: boolean
+  /** 完成了、却什么都没交（TaskChild.droppedAt）：等它的那一步标跳过 */
+  dropped?: boolean
   /** 完成的时间（取不到就是空，按现在算） */
   endedAt?: string
 }
@@ -1354,6 +1356,7 @@ function linkKids(task: PlanTask, plan: TaskPlan, kids: PlanKid[], now: string) 
       const k = w.kind === 'child' && w.state === 'waiting' ? byId.get(w.ref) : undefined
       if (!k?.done) continue
       w.state = 'ok'
+      if (k.dropped) w.dropped = true
       const at = k.endedAt && k.endedAt < now ? k.endedAt : now
       if (at > end) end = at
       changed = true
@@ -1387,13 +1390,21 @@ export function syncKids(task: PlanTask, kids: PlanKid[], now = new Date().toISO
 export function refreshChildWait(
   task: PlanTask,
   child: { id: string; title: string },
-  report?: { settle: 'hold' | 'ok' | 'fail'; why: string },
+  report?: { settle: 'hold' | 'ok' | 'dropped' | 'fail'; why: string },
   now = new Date().toISOString(),
 ) {
   const plan = activePlan(task)
   // 没有进行中的计划也先收口：提前结束的计划里挂着它的也要收（见 waitPlans）
   if (report?.settle === 'hold') holdWait(task, 'child', child.id, report.why, now)
-  else if (report) settleWait(task, 'child', child.id, report.settle === 'ok', now)
+  else if (report)
+    settleWait(
+      task,
+      'child',
+      child.id,
+      report.settle !== 'fail',
+      now,
+      report.settle === 'dropped' ? 'dropped' : undefined,
+    )
   if (!plan) return ''
   const tracked = plan.steps
     .flatMap((s) => [...s.children, s])
@@ -1405,9 +1416,11 @@ export function refreshChildWait(
 }
 
 /** 推回对话的结果前面加一句：它是计划里哪一步在等的，先处理这一步 */
-export function waitNote(hit: { title: string; done: boolean }[]) {
+export function waitNote(hit: WaitHit[]) {
   if (!hit.length) return ''
   const names = hit.map((h) => `「${h.title}」`).join('、')
+  if (hit.every((h) => h.skipped))
+    return `（计划步骤${names}等的结果到了，已标成跳过：它没有交付东西，不要当成已经做好。）\n`
   return hit.every((h) => h.done)
     ? `（计划步骤${names}等的结果到了，已标为完成：先看一眼结果，有问题再在计划里新加一步处理，然后接着按计划做。）\n`
     : `（计划步骤${names}等的结果到了：先处理这一步，再接着按计划做。）\n`

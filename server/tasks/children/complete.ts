@@ -9,7 +9,7 @@ import {
   type ChildHold,
 } from '../../../shared/task.ts'
 import type { Task } from '../../../shared/schema.ts'
-import { releaseWorktree, removeWorktree } from '../../exec/worktree.ts'
+import { reclaimWorktree, releaseWorktree } from '../../exec/worktree.ts'
 import { looseText, statusUnknownText } from '../../exec/worktree-status.ts'
 import { integrateBranch, type IntegrateResult } from '../../exec/worktree-integrate.ts'
 import { log } from '../../log.ts'
@@ -21,7 +21,9 @@ import { killTaskClis } from '../../exec/orphans.ts'
 import { isolated } from '../helpers.ts'
 import { branchStatus } from '../branch-status.ts'
 import { markMergedTurns } from '../merge/merged-turns.ts'
+import { needsRedo } from '../../../shared/turn/undone.ts'
 import { emptiedBranch } from '../merge/nothing-left.ts'
+import { countedTask } from './unaccepted.ts'
 import { readTask, turnAgain } from '../read.ts'
 import type { TasksScope } from '../scope.ts'
 import type { Live } from '../types.ts'
@@ -73,6 +75,8 @@ async function completeChild(
   if (entry && entry !== opened) return { holds: ['working'], info: t('子对话又开始执行了，等这一轮结束再收尾') }
   const tk = await readTask(sc, childId)
   if (!tk) return
+  // 改动从没收下过、撤光了，用户点了「解决」不重做：完成以后就认不出来了，在这里记下，父对话才不会当成做好了
+  const dropped = !!needsRedo((await countedTask(sc, childId)) ?? tk)
   // 彻底完成就不再留着会话进程：共用父目录的子对话也一样。
   // 以前这一步只在独立分支里做，共用目录的子对话 resolved 之后 CLI 还在等下一句，
   // 只能等 presence 宽限期（未读的连计时都不排）兜底，实测会留下十几个没人用的进程。
@@ -101,11 +105,16 @@ async function completeChild(
   // 取现在的，只改完成要改的这几样
   const now = (await readTask(sc, childId)) ?? tk
   if (wt) {
-    now.worktree = { ...wt, state: emptied ? 'discarded' : 'merged', note: emptied ? '' : wt.baseBranch }
-    if (!emptied) settleMerged(now)
+    // 撤光的也记成合回：只有这样再继续时才会重建分支，记成 discarded 会直接改到父对话的目录里
+    now.worktree = { ...wt, state: 'merged', note: wt.baseBranch }
+    settleMerged(now)
   }
   now.resolved = true
-  setChild(now, { wrapRequest: undefined, accepted: undefined })
+  setChild(now, {
+    wrapRequest: undefined,
+    accepted: undefined,
+    droppedAt: dropped ? new Date().toISOString() : undefined,
+  })
   now.updatedAt = new Date().toISOString()
   if (entry) entry.rev++
   await sc.store.update(childId, now)
@@ -123,7 +132,7 @@ async function completeChild(
 /** 彻底完成时删独立分支，返回没删掉的原因。撤光了的删之前再看一眼：停进程、停后台命令的这会儿里面可能又多了东西 */
 async function dropBranch(sc: TasksScope, tk: Task, repo: string, emptied: boolean): Promise<string> {
   if (!emptied) return releaseWorktree(repo, tk.worktree!, [])
-  return (await emptiedBranch(sc, tk)) ? removeWorktree(repo, tk.worktree!, true) : childHoldText(['unmerged'])
+  return (await emptiedBranch(sc, tk)) ? reclaimWorktree(repo, tk.worktree!) : childHoldText(['unmerged'])
 }
 
 /**
@@ -181,6 +190,9 @@ export async function advanceChildTo(
   opts: { quiet?: boolean; fromUser?: boolean } = {},
 ): Promise<{ holds: ChildHold[]; info: string }> {
   const { sc, reportedDone, reportedState } = ctx
+  // 用户点了两次（两个窗口、手机加电脑）：等前一次收完再看，不然正删到一半的分支会被说成没合回、又改回未完成。
+  // 只有用户点的等：一轮结束的收口可能就在前一次收尾里面，等它会互相等住
+  if (opts.fromUser) await ctx.completing.get(childId)?.catch(() => {})
   const opened = sc.live.get(childId)
   let tk = await readTask(sc, childId)
   if (!tk?.parentTaskId) return { holds: [], info: '' }

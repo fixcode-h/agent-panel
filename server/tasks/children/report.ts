@@ -141,45 +141,49 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
   // 计划还没收尾、没写总结时才退回最后的回复
   const plan = tk.plans?.at(-1)
   const src = (plan?.doneAt && plan.summary.trim()) || reply
-  const brief = letterResult(src)
+  // 改动撤光以后收掉的：最后那条回复写的是已经撤掉的东西，带上的话父对话会当成交了
+  const dropped = r.settle === 'dropped'
+  const brief = letterResult(dropped ? '' : src)
   const summary = brief.text
   // 父对话里由面板自动显示的卡片（父对话不再自己写）：标题取子对话这一轮总结的「类型｜结论」，
   // 点标题跳到子对话里的详细总结；没写总结时为空。卡片只做展示，从回复里画
-  const cards = childSummaryCards(reply, tk.id)
+  const cards = dropped ? [] : childSummaryCards(reply, tk.id)
   // 只剩合回却没请收尾：父对话不能直接 finish_child（要等它请求），点明下一步，免得父对话收到了也不知道该做什么
   // 停了几次：面板自己提醒过一次 submit_merge 的也算上，父对话据此判断要不要换个说法或去问用户
   const stops = stall ? stall.n + (sc.mergeNudged.has(tk.id) ? 1 : 0) : 0
   // 面板提醒不限次数（2026-11-05）：停在这里是它说了卡住、或者连着几次提醒都没动手（空转保护）
   const stuck = sc.stuckAfterNudge(tk)
   const next = reportNextText(
-    r.redo
-      ? { kind: 'undone', id: tk.id }
-      : released
-        ? { kind: 'user-released' }
-        : mergeOnly
-          ? {
-              kind: 'merge-only',
-              stops,
-              nudged: sc.mergeNudged.has(tk.id),
-              isolated: isolated(tk),
-              last: stall!.n >= MERGE_STALL_REPORTS,
-            }
-          : r.state === 'unfinished' && (bugLeft || diagnosisInFlow(tk))
+    dropped
+      ? { kind: 'dropped' }
+      : r.redo
+        ? { kind: 'undone', id: tk.id }
+        : released
+          ? { kind: 'user-released' }
+          : mergeOnly
             ? {
-                kind: 'diagnosis',
-                id: tk.id,
-                stuck,
-                planless: !openWork(tk).length,
-                rejected: rejectStop(tk),
-                last: !!stall && stall.n >= MERGE_STALL_REPORTS,
+                kind: 'merge-only',
+                stops,
+                nudged: sc.mergeNudged.has(tk.id),
+                isolated: isolated(tk),
+                last: stall!.n >= MERGE_STALL_REPORTS,
               }
-            : r.state === 'unfinished'
-              ? { kind: 'unfinished', id: tk.id, stuck, off: free === 'off' }
-              : r.state === 'stopped' && tk.stopReason === 'user'
-                ? { kind: 'user-stopped' }
-                : r.state === 'failed' || r.state === 'stopped'
-                  ? { kind: 'retry', id: tk.id }
-                  : null,
+            : r.state === 'unfinished' && (bugLeft || diagnosisInFlow(tk))
+              ? {
+                  kind: 'diagnosis',
+                  id: tk.id,
+                  stuck,
+                  planless: !openWork(tk).length,
+                  rejected: rejectStop(tk),
+                  last: !!stall && stall.n >= MERGE_STALL_REPORTS,
+                }
+              : r.state === 'unfinished'
+                ? { kind: 'unfinished', id: tk.id, stuck, off: free === 'off' }
+                : r.state === 'stopped' && tk.stopReason === 'user'
+                  ? { kind: 'user-stopped' }
+                  : r.state === 'failed' || r.state === 'stopped'
+                    ? { kind: 'retry', id: tk.id }
+                    : null,
   )
   // 中断、失败：没做完的步骤和最后一条要求一起交回（A6），父对话接着派或换人时不用再问一遍
   const broke = r.state === 'stopped' || r.state === 'failed'
@@ -206,7 +210,7 @@ export async function reportChild(ctx: ChildrenCtx, childId: string) {
     tk,
     text,
     text,
-    r.settle === 'hold' ? undefined : { kind: 'child', ref: tk.id, ok: r.settle === 'ok' },
+    r.settle === 'hold' ? undefined : { kind: 'child', ref: tk.id, ok: r.settle !== 'fail', dropped },
     { id: tk.id, title: tk.title, state: r.state, reason: r.reason, result: summary },
     await sc.peerOf(tk, 'child', 'report', r.why, r.state === 'failed'),
     undefined,

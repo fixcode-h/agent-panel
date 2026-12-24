@@ -17,7 +17,11 @@ process.env.AGENT_PANEL_DATA = data
 for (const d of [data, proj]) mkdirSync(d)
 writeFileSync(
   path.join(data, 'settings.json'),
-  JSON.stringify({ clis: { claude: { enabled: true, command: path.join(dir, 'no-such-claude') } } }),
+  JSON.stringify({
+    clis: Object.fromEntries(
+      ['claude', 'commandcode'].map((id) => [id, { enabled: true, command: path.join(dir, `no-such-${id}`) }]),
+    ),
+  }),
 )
 execFileSync('git', ['init', '-q'], { cwd: proj })
 // 工作区里有一处没提交的改动：「审查改动」才有东西可审
@@ -27,6 +31,7 @@ const { createTaskStore } = await import('./store.ts')
 const { tasksApi } = await import('./index.ts')
 const { createRun } = await import('./run.ts')
 const { flushHeld, waitChat } = await import('../exec/steering.ts')
+const { forgetPresence } = await import('../presence.ts')
 const { newTask, planStalled } = await import('../../shared/task.ts')
 const { applyPlan, bindWait, settleWait } = await import('../../shared/plan/index.ts')
 const { askFirst, justHeard } = await import('../../shared/plan/ask-first.ts')
@@ -42,6 +47,7 @@ const boss = {
   id: 'm',
   ...made,
 }
+const warm = { ...boss, ...AgentInput.parse({ name: '会预热的', cli: 'commandcode' }), id: 'w' }
 const reviewer = { ...AgentInput.parse({ name: '评审', cli: 'claude' }), id: 'r', origin: 'builtin:reviewer', ...made }
 
 /** 停在「先问用户」的对话：计划第一步等的运行被用户结束了，后面还要推送；最近一轮失败着 */
@@ -50,19 +56,20 @@ const held = (id: string, more: Partial<Task> = {}): Task => {
   const tk = { ...newTask(input as never, undefined, at, id), id, title: id, status: 'failed', ...more } as Task
   applyPlan(tk, { steps: [{ title: '做登录页' }] }, at, 'push')
   bindWait(tk, tk.plans[0].steps[0].id, { kind: 'workflow', ref: `run-${id}`, label: '登录页' }, at)
-  settleWait(tk, 'workflow', `run-${id}`, false, '2026-12-01T00:05:00.000Z', true)
+  settleWait(tk, 'workflow', `run-${id}`, false, '2026-12-01T00:05:00.000Z', 'stopped')
   return tk
 }
 const seed = createTaskStore()
 await seed.create(held('auto'))
 await seed.create(held('review'))
 await seed.create(held('asked'))
+await seed.create(held('warm', { agentId: 'w', status: 'stopped', stopReason: 'user' }))
 const gone = { path: path.join(dir, 'no-such-tree'), branch: 'agent/x', baseBranch: 'no-such-branch', state: 'active' }
 await seed.create(held('lost', { worktree: gone as never }))
 await seed.flushAll()
 
 const app = tasksApi({
-  agents: { list: async () => [boss, reviewer], get: async () => boss },
+  agents: { list: async () => [boss, reviewer, warm], get: async (id: string) => (id === 'w' ? warm : boss) },
   workflows: { list: async () => [], get: async () => null },
   projectCategories: { list: async () => [], get: async () => null },
   projects: { list: async () => [], get: async (id: string) => ({ id, name: '项目', path: proj }) },
@@ -115,6 +122,17 @@ test('停下以后只问了一句、那一轮失败了：点「重试」仍然�
   await post('/asked/resume', { latest: false })
   now = await after('asked')
   assert.ok(justHeard(now))
+})
+
+test('自己暂停以后进程又预热过一次：再点「继续执行」照样算他要接着做', async () => {
+  await post('/warm/agent/activate', {})
+  let now = await after('warm')
+  assert.deepEqual([now.status, now.stopReason, !!askFirst(now)], ['stopped', 'user', true])
+  await post('/warm/resume', { latest: false })
+  now = await after('warm')
+  assert.equal(askFirst(now), undefined, '以前预热把「自己暂停的」清掉了，停点解不开')
+  // 预热排了几分钟以后回收进程的计时：不清掉的话测试进程一直不退出
+  forgetPresence('warm')
 })
 
 test('点「审查改动」只是要看一遍，没说接着做：停点留着', async () => {

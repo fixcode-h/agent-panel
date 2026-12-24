@@ -2060,6 +2060,11 @@ export const TaskChild = z.object({
    * 之后又改了没有、现在还算不算撤光，都问 shared/turn/undone.ts，不直接读
    */
   undoneAt: z.string().optional(),
+  /**
+   * 改动撤光以后用户点了「解决」、不再重做的时间：它完成了，却什么都没交。
+   * 父对话的计划那一步标跳过、不标完成，信里也这么说；再被叫起来接着做时清掉（reopenChild）
+   */
+  droppedAt: z.string().optional(),
   buildAsk: BuildAsk.optional(), // UE 子对话申请的编译和结果（见 build-ask.ts），结果按它推回子对话
   /**
    * 子对话的交接摘要（见 ADR 0007）：submit_merge 时按模板写的关键信息加上面板补的 git 事实。

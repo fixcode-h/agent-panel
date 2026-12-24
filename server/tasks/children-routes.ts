@@ -1,6 +1,7 @@
 import { Task, type Project } from '../../shared/schema.ts'
 import { childHoldsOf, taskDeleted } from '../../shared/task.ts'
 import { childRow } from '../../shared/children/row.ts'
+import { needsRedo } from '../../shared/turn/undone.ts'
 import { log } from '../log.ts'
 import { createWorktreeCache, type WorktreeRead } from '../worktree-cache.ts'
 import { resourceChanged } from '../page-events.ts'
@@ -9,7 +10,7 @@ import { createGate } from '../slots.ts'
 import { taskCliAlive } from '../exec/process.ts'
 import type { TasksScope } from './scope.ts'
 import { descendantNeeds } from '../../shared/children/needs.ts'
-import { currentTask, freshTask, idleTask } from './read.ts'
+import { currentTask, freshTask, idleTask, readTask } from './read.ts'
 
 /**
  * 子对话列表：独立分支状态的缓存（git 慢时不挡列表）、/children、停止全部子对话。
@@ -113,6 +114,8 @@ export function registerChildrenRoutes(s: TasksScope) {
           cliAlive: taskCliAlive(liveTask.id),
           background: s.pendingJobs(liveTask.id),
           childNeeds: needs.get(liveTask.id) ?? 0,
+          // 撤光过的才读完整记录：没撤光过的占绝大多数，不为它们每次都读盘
+          undone: !!liveTask.child?.undoneAt && !!needsRedo((await readTask(s, liveTask.id)) ?? liveTask),
           worktree: wt,
           // 不在内存里的子对话只有摘要（store.list 只留用户消息），算不出准确的「在做什么」
           full: s.live.has(liveTask.id),

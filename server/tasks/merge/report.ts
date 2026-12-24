@@ -70,6 +70,7 @@ export async function planKids(sc: TasksScope, parentId: string): Promise<PlanKi
       title: cur.title,
       createdAt: cur.createdAt,
       done: !!cur.resolved,
+      dropped: !!cur.child?.droppedAt,
       endedAt: cur.resolved ? cur.updatedAt : '',
     }
   })
