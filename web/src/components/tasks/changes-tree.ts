@@ -1,4 +1,21 @@
+import type { DirLevel } from '@shared/files'
 import type { FileChange } from '@shared/schema'
+
+export const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
+
+export type Mark = 'A' | 'M' | 'D'
+
+/**
+ * 改动文件的 A/M/D：任务只记了增删行数。
+ * 所在目录读到了、文件不在里面就是删了。新增先看 made（这个对话每一轮的记录里新建的）：
+ * 不是 git 的项目读不到状态，提交过的新文件状态是干净的，只看状态会标成「改动」；没有记录的再看 git 状态。没读到先按「改动」标
+ */
+export function changeMark(levels: Record<string, DirLevel>, path: string, made: ReadonlySet<string>): Mark {
+  const level = levels[parentOf(path)]
+  const entry = level?.entries.find((e) => e.path === path)
+  if (level && (!entry || entry.status === 'D')) return 'D'
+  return made.has(path) || entry?.status === 'A' || entry?.status === '?' ? 'A' : 'M'
+}
 
 export interface ChangeNode {
   name: string

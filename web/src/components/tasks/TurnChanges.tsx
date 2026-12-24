@@ -283,10 +283,10 @@ function roundStart(messages: Pick<TaskMessage, 'role' | 'text' | 'at'>[]) {
 }
 
 /**
- * 这一段里哪些文件是新建的（文件行标「新建」）：和本轮产出同一个接口按快照查 git 状态（server/turn/outputs.ts）。
+ * 这一段里哪些文件是新建的（文件行标「新建」，右栏标 A）：和本轮产出同一个接口按快照查 git 状态（server/turn/outputs.ts）。
  * 查不到（导入的对话、目录没了）就都不标，不影响卡片
  */
-function useAddedFiles(taskId: string, ch: ConvChanges) {
+export function useAddedFiles(taskId: string, ch: ConvChanges) {
   const msgs = ch.turns.slice(-50)
   const paths = ch.files.map((f) => f.path).slice(0, 200)
   const key = `${msgs.join(',')}|${paths.join('\n')}`

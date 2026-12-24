@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildChangeTree, visibleChangeRows } from './changes-tree'
+import type { DirLevel } from '@shared/files'
+import { buildChangeTree, changeMark, visibleChangeRows } from './changes-tree'
 
 test('按目录分组：目录排在文件前，目录行是下面所有文件的增删合计', () => {
   const tree = buildChangeTree([
@@ -57,5 +58,19 @@ test('收起的目录下面不产出可见行，再展开能恢复', () => {
   assert.deepEqual(
     visibleChangeRows(tree, new Set(['a'])).map((r) => r.node.name),
     ['a'],
+  )
+})
+
+test('新建的文件标 A：不是 git 的项目没有状态、提交过的状态是干净的，都按这个对话的记录认；删了的照旧标 D', () => {
+  const entry = (path: string, status?: string) => ({ path, name: path, dir: false, status })
+  const levels = {
+    src: { entries: [entry('src/new.ts'), entry('src/old.ts'), entry('src/git.ts', '?')] },
+  } as unknown as Record<string, DirLevel>
+  const made = new Set(['src/new.ts', 'src/gone.ts', 'far/new.ts'])
+  assert.deepEqual(
+    ['src/new.ts', 'src/old.ts', 'src/git.ts', 'src/gone.ts', 'far/new.ts', 'far/old.ts'].map((p) =>
+      changeMark(levels, p, made),
+    ),
+    ['A', 'M', 'A', 'D', 'A', 'M'],
   )
 })
