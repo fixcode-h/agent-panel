@@ -5,7 +5,7 @@ import type { Task, TaskStep } from '../schema.ts'
 import { FlowRun, type FlowRunPhase } from '../tasks/flow-schema.ts'
 import { FlowAsk } from '../tasks/request.ts'
 import { nodeMessagePlan } from './node-message.ts'
-import { flowAskAgainText, flowAskLetter, flowAskRoute, type FlowAskHave } from './ask-again.ts'
+import { flowAskAgainText, flowAskLetter, flowAskLive, flowAskRoute, type FlowAskHave } from './ask-again.ts'
 import { decisionsText, namedWorkflow } from './run.ts'
 
 const step = (id: string, status: TaskStep['status'], o: Partial<TaskStep> = {}) =>
@@ -33,6 +33,9 @@ test('没结束的照旧直接回答；失败、待合回的退回提问的节�
   for (const phase of ['done', 'discarded', 'cancelled'] as const) assert.equal(kind(run(phase)), 'owner', phase)
   // 失败时提问的节点被退回过、还没轮到它：记给它就行，不用重跑
   assert.equal(kind(run('failed', { status: 'pending' })), 'live')
+  // 这时流程是停着的，不能照抄「流程没有停下等你」
+  assert.match(flowAskLive(run('failed')), /失败停下了.*接着跑时会带上/)
+  assert.match(flowAskLive(run('running')), /没有停下等你/)
   // 节点里的子任务提的问题：退回到它所在的节点
   const r = flowAskRoute(run('ready'), 'impl/sub', all)
   assert.equal(r.kind === 'rerun' && r.step.id, 'impl')

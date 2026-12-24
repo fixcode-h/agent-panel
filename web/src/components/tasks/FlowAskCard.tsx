@@ -6,6 +6,7 @@ import {
   flowAskEnded,
   flowAskExit,
   flowAskHave,
+  flowAskLive,
   flowAskPairs,
   flowAskRoute,
   type FlowAskRoute,
@@ -170,13 +171,7 @@ export function FlowAskCard({ m, task }: { m: TaskMessage; task?: Task }) {
           </li>
         ))}
       </ol>
-      <div className={cn('pl-6 text-xs', ended ? 'text-muted' : 'text-subtle')}>
-        {ended
-          ? said
-          : t(
-              '提问关着，流程没有停下等你：能收回的事 Agent 先按自己的判断做，收不回的先不做、写进报告交给你定。回答后会交给它接着调整。',
-            )}
-      </div>
+      <div className={cn('pl-6 text-xs', ended ? 'text-muted' : 'text-subtle')}>{ended ? said : flowAskLive(task)}</div>
     </div>
   )
 }

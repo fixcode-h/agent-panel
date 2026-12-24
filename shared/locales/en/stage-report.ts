@@ -52,6 +52,8 @@ export const EN_STAGE_REPORT: Record<string, string> = {
   待你决定: 'For you to decide',
   '待你决定 · 已回答': 'For you to decide · answered',
   先不回答: 'Not now',
+  '这次运行失败停下了，提问的节点还没做完：可以先回答，运行接着跑时会带上你的选择。':
+    'This run stopped on a failure before the node that asked had finished. You can answer now; your choice is used when the run continues.',
   '提问关着，流程没有停下等你：能收回的事 Agent 先按自己的判断做，收不回的先不做、写进报告交给你定。回答后会交给它接着调整。':
     'Questions are off, so the workflow did not stop for you: the agent decides what can be undone on its own, leaves anything irreversible undone and puts it in the report for you. Your answer is sent to it so it can adjust.',
   '待你决定 {n}': 'For you to decide: {n}',
@@ -76,6 +78,8 @@ export const EN_STAGE_REPORT: Record<string, string> = {
     '"Do it again" sends the run back to "{node}" with your choice; later nodes rerun too.',
   '「再做一次」会把问题和你的选择发给发起它的对话「{title}」，由它用原来的工作流再做一次。':
     '"Do it again" sends the question and your choice to the chat that started it, "{title}", which runs the same workflow again.',
+  '这次运行的另一个选择已经交给发起它的对话「{title}」了：「再做一次」会把这个也发给它，由它合在一起做，不各做一遍。':
+    'Another choice from this run was already sent to the chat that started it, "{title}": "Do it again" sends this one too, and it applies them together instead of running twice.',
   '「再做一次」会把问题和你的选择发给发起它的对话「{title}」，由它把这次运行退回到「{node}」重跑。':
     '"Do it again" sends the question and your choice to the chat that started it, "{title}", which sends this run back to "{node}".',
   '它用的工作流已经删除，不能照着重跑：「再做一次」会把问题和你的选择发给发起它的对话「{title}」，由它直接按你的选择做。':

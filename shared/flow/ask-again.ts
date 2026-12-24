@@ -16,7 +16,7 @@ import { taskWorkflows, topSteps } from './index.ts'
 import { nodeMessagePlan } from './node-message.ts'
 import { RUN_ENDED, RUN_NO, nodeTitle, workflowPrompt } from './run.ts'
 
-type RunTask = Pick<Task, 'steps' | 'flowRun' | 'mode'> & { imported?: unknown }
+type RunTask = Pick<Task, 'steps' | 'flowRun' | 'mode'> & { imported?: unknown; messages?: Task['messages'] }
 
 /** 判定要的外部事实，两端各自查 */
 export interface FlowAskHave {
@@ -35,7 +35,8 @@ export type FlowAskRoute =
   /** 没结束：回答交给节点（node）或整个运行 */
   | { kind: 'live'; node?: string }
   | { kind: 'rerun'; step: TaskStep }
-  | { kind: 'owner'; how: OwnerHow; node: string }
+  /** given：同一次运行里别的问题已经交给它的选择。再各起一次的话，两次都只带着一半的选择 */
+  | { kind: 'owner'; how: OwnerHow; node: string; given: string[] }
   | { kind: 'none'; why: string }
 
 export const flowAskHave = (
@@ -83,7 +84,18 @@ export function flowAskRoute(task: RunTask, stepId: string, have: FlowAskHave): 
   const node = nodeTitle(task, { id: stepId, title: '' })
   // 终止的运行目录和分支都还在，父对话能把它退回去接着跑（revise_workflow）
   const back = f.phase === 'cancelled' && have.graph && !!top
-  return { kind: 'owner', how: back ? 'revise' : have.template ? 'start' : 'direct', node }
+  const given = (task.messages ?? []).flatMap((m) => (m.flowAsk?.redo === 'owner' ? [m.flowAsk.answer ?? ''] : []))
+  return { kind: 'owner', how: back ? 'revise' : have.template ? 'start' : 'direct', node, given }
+}
+
+/** 还能直接回答时卡片上的一句：流程现在在不在跑、回答什么时候用上 */
+export function flowAskLive(task?: Pick<Task, 'flowRun'>): string {
+  // 别的节点失败、提问的这个被叫停：它改回待执行，等用户让运行接着跑
+  if (task?.flowRun?.phase === 'failed')
+    return t('这次运行失败停下了，提问的节点还没做完：可以先回答，运行接着跑时会带上你的选择。')
+  return t(
+    '提问关着，流程没有停下等你：能收回的事 Agent 先按自己的判断做，收不回的先不做、写进报告交给你定。回答后会交给它接着调整。',
+  )
 }
 
 /** 卡片和报错里的第一句：这次运行停在哪、回答还改不改得了它 */
@@ -107,6 +119,11 @@ export function flowAskExit(route: Exclude<FlowAskRoute, { kind: 'live' }>, titl
   if (route.kind === 'none') return route.why
   if (route.kind === 'rerun')
     return t('「再做一次」会带着你的选择退回到「{node}」重跑，之后的节点也会重跑。', { node: route.step.title })
+  if (route.given.length && route.how !== 'direct')
+    return t(
+      '这次运行的另一个选择已经交给发起它的对话「{title}」了：「再做一次」会把这个也发给它，由它合在一起做，不各做一遍。',
+      { title },
+    )
   switch (route.how) {
     case 'start':
       return t('「再做一次」会把问题和你的选择发给发起它的对话「{title}」，由它用原来的工作流再做一次。', { title })
@@ -157,6 +174,8 @@ export function flowAskLetter(
   const run = `工作流运行「${task.title}」（id ${task.id}）`
   const at = route.node ? `节点「${route.node}」` : '其中一个节点'
   const asked = `${at}当时提的问题没等到我回答，现在我的选择是：\n${picks}`
+  if (route.given.length && route.how !== 'direct')
+    return `${run}已经停下，${asked}\n这次运行里别的问题，我的选择前面已经发给你了：\n${route.given.join('\n')}\n几个选择合在一起做，不要各起一次：先用 list_workflows 看你按前面的选择重做的那次，还在跑就用 message_workflow 把这个选择补给它，提问的节点已经做完就用 revise_workflow 退回到它；那次已经收下、或者还没起的，再起一次，把几个选择都带上。`
   if (route.how === 'revise')
     return `${run}已经终止，${asked}\n用 revise_workflow 把这次运行退回到「${route.node}」，带上这个选择接着做。`
   const kept =

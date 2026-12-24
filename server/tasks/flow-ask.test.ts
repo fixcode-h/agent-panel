@@ -20,6 +20,7 @@ const { newTask } = await import('../../shared/task.ts')
 const { FlowRun } = await import('../../shared/tasks/flow-schema.ts')
 const { planTask } = await import('../../shared/flow/index.ts')
 const { AgentInput, TaskMessage, Workflow } = await import('../../shared/schema.ts')
+const { namedWorkflow } = await import('../../shared/flow/run.ts')
 const { setLang } = await import('../../shared/i18n.ts')
 setLang('zh')
 
@@ -60,6 +61,7 @@ const conv = (id: string, more: object = {}) =>
   })
 const ask = { questions: [{ question: '用哪种登录方式？', options: [{ label: '密码' }, { label: '短信' }] }] }
 const asked = TaskMessage.parse({ id: 'q1', role: 'system', step: 'plan', text: '待你决定', at, flowAsk: ask })
+const remember = { questions: [{ question: '要不要记住我？', options: [{ label: '要' }, { label: '不要' }] }] }
 /** 一次停下的运行：两个节点都做完了，第一个留了一个问题 */
 const run = (id: string, phase: FlowRunPhase, owner: string) => {
   const input = { projectId: 'p1', mode: 'workflow', prompt: '做一个登录页' } as never
@@ -70,16 +72,19 @@ const run = (id: string, phase: FlowRunPhase, owner: string) => {
     title: `运行-${id}`,
     steps: planTask(wf, 1).steps.map((s) => ({ ...s, status: 'done' as const })),
     flowRun: FlowRun.parse({ owner, workflowName: wf.name, kind: 'readonly', input: '做一个登录页', phase }),
-    messages: [asked],
+    messages:
+      id === 'pair' ? [asked, TaskMessage.parse({ ...asked, id: 'q2', step: 'impl', flowAsk: remember })] : [asked],
   })
 }
 await conv('boss')
+await conv('other')
 await conv('gone', { deletedAt: at })
 await run('merged', 'done', 'boss')
 await run('waiting', 'ready', 'boss')
 await run('direct', 'done', '')
 await run('orphan', 'done', 'gone')
 await run('twice', 'done', 'boss')
+await run('pair', 'done', 'other')
 await seed.flushAll()
 
 let templates = [wf]
@@ -156,4 +161,21 @@ test('已经收下的：以用户的名义发给发起它的对话，点名原�
   templates = []
   assert.equal((await again('twice')).body.to, 'owner')
   assert.match((await said()).text, /已经删除，不用再起工作流/)
+})
+
+test('同一次运行留了两个问题：第二个补给发起它的对话，不再点名工作流让它另起一次；两个页面同时点只交一次', async () => {
+  templates = [wf]
+  const both = await Promise.all([again('pair'), again('pair')])
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409])
+  const second = await post('/pair/flow-ask/q2/again', { answers: ['要'] })
+  assert.equal(second.body.to, 'owner', second.body.error)
+  const said = (await read('other')).messages.filter((m) => m.role === 'user').map((m) => m.text)
+  const letters = said.filter((x) => x.includes('运行-pair'))
+  assert.equal(letters.length, 2)
+  assert.deepEqual(
+    letters.map((x) => !!namedWorkflow(x)),
+    [true, false],
+  )
+  // 第二封带着前一个选择：前面那次还没起时，合在一起只起一次
+  for (const x of [/→ 要/, /→ 短信/, /list_workflows/, /message_workflow/]) assert.match(letters[1], x)
 })
