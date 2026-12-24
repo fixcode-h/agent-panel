@@ -16,7 +16,7 @@ import { isolated } from './helpers.ts'
 import type { TasksScope } from './scope.ts'
 import { currentTask, freshTask, readTask } from './read.ts'
 import { branchStatus } from './branch-status.ts'
-import { afterBranchMerged } from './merge/merged-back.ts'
+import { afterBranchMerged, noteBranchStatus } from './merge/merged-back.ts'
 
 /**
  * 对话的工作目录和独立分支：取目录、列出 / 合并 / 丢弃独立分支、删除对话时清理分支。
@@ -76,8 +76,8 @@ export function registerWorktreeRoutes(s: TasksScope) {
                 return null
               })
             : null
-        // 不经面板合的（父对话自己 git merge、用户在终端里合）没有别的地方知道，查分支状态时顺手核对
-        if (st?.merged) await afterBranchMerged(s, x.id, 'git')
+        // 不经面板合的（父对话自己 git merge、用户在终端里合）、合了又退掉的没有别的地方知道，查分支状态时顺手核对
+        if (st && project) await noteBranchStatus(s, x, project, st)
         // 查的时候刚好被回收了：按现在的记录说
         if (st === undefined) wt = (await readTask(s, x.id))?.worktree ?? wt
         return {

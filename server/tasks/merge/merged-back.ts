@@ -1,4 +1,4 @@
-import type { Task } from '../../../shared/schema.ts'
+import type { Project, Task } from '../../../shared/schema.ts'
 import { childFacts, convState } from '../../../shared/task.ts'
 import { markWrapUp } from '../../../shared/plan/index.ts'
 import { settleMerged } from '../../../shared/tasks/settle.ts'
@@ -6,12 +6,13 @@ import { t } from '../../../shared/i18n.ts'
 import { unacceptedFiles } from '../../../shared/children/unaccepted.ts'
 import { undoneSince } from '../../../shared/turn/undone.ts'
 import { hasHeld } from '../../exec/delivery.ts'
+import type { WorktreeStatus } from '../../exec/worktree-status.ts'
 import { log } from '../../log.ts'
 import { isolated } from '../helpers.ts'
 import { idleTask, readTask, turnAgain } from '../read.ts'
 import type { TasksScope } from '../scope.ts'
 import { alignParentPlan } from './report.ts'
-import { markMergedTurns } from './merged-turns.ts'
+import { forgetLostMerge, markMergedTurns } from './merged-turns.ts'
 import { branchStatus } from '../branch-status.ts'
 import { recountUnaccepted } from '../children/unaccepted.ts'
 
@@ -92,6 +93,12 @@ const release = (sc: TasksScope, parentId: string, id: string) =>
     sc.alertOn(parentId, 'panel', t('启动排在后面的子对话时出错'), 'error')(e)
   })
 
+/** 刚问过 git 一个对话的分支合没合回去：不经面板合的在这里记上，合回以后又被用户在原分支上退掉的把记号去掉 */
+export async function noteBranchStatus(sc: TasksScope, tk: Task, project: Project, st: WorktreeStatus) {
+  if (st.merged) await afterBranchMerged(sc, tk.id, 'git')
+  else await forgetLostMerge(sc, tk, () => sc.worktreeHome(tk, project))
+}
+
 /**
  * 子对话要撤文件之前先问一次 git：父对话、用户自己 git merge 的，没人打开过分支列表时面板还不知道，
  * 照常撤就只撤到分支里那一份。认出来的和查分支状态时一样处理。要等 git，调用方之后重新取对话、再看一次在不在执行。
@@ -101,7 +108,7 @@ export async function askMerged(sc: TasksScope, tk: Task) {
   if (!tk.parentTaskId || !isolated(tk)) return
   const project = await sc.deps.projects.get(tk.projectId)
   const st = project && (await branchStatus(sc, tk.id, project.path, tk.worktree!).catch(() => null))
-  if (st && st.merged) await afterBranchMerged(sc, tk.id, 'git')
+  if (project && st) await noteBranchStatus(sc, tk, project, st)
 }
 
 /**

@@ -2,7 +2,7 @@
  * 子对话合回父对话、独立分支还留着的时候撤销：
  * - 合回去的几轮三个撤销接口、撤回都不撤，回同一句话，两边的文件都不动（以前只撤分支里那份，父对话里的还在）；
  * - 合回之后又改出来的照样能撤，只撤到上次合回的样子；
- * - 自己用 git 合回去的，撤的时候认出来；没合过、只是几轮改动互相抵消的不当成合过；
+ * - 自己用 git 合回去的，撤的时候认出来；没合过、只是几轮改动互相抵消的不当成合过；合了又在原分支上退掉的照常能撤；
  * - 合回（收下）以后又改的全撤掉：回到收下时的样子，排在后面的马上开始；从没合回过就撤光的不算合回；
  * - 从没收下过就撤光的（撤回到前面连文件一起撤的也算）：父计划接着等、写明在等它重做，父对话继续、收尾都不收它；
  * - 合回去的那几轮被撤回、重新生成截掉以后，照样只撤到上次合回的样子；撤回时留下的文件还算没收下；
@@ -48,7 +48,7 @@ mkdirSync(repo)
 git(repo, 'init', '-q', '-b', 'dev')
 git(repo, 'config', 'user.name', 't')
 git(repo, 'config', 'user.email', 't@t')
-const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never', 'singly', 'cut', 'rewound']
+const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never', 'singly', 'cut', 'rewound', 'reset']
 for (const id of KIDS) writeFileSync(path.join(repo, `${id}.txt`), '0\n')
 git(repo, 'add', '.')
 git(repo, 'commit', '-qm', 'init')
@@ -239,6 +239,23 @@ test('自己用 git 合回去的，点撤销时才认出来：同样不撤', asy
   refused(await post('by-hand', '/conv-revert'), '整个对话')
   assert.equal(read(wts['by-hand'].path, 'by-hand.txt'), '1')
   assert.ok((await turn('by-hand', 'a1')).mergedAt)
+})
+
+test('合回以后用户在原分支上把合并退掉：父对话里没有这几轮了，照常能撤；改动还留在父对话目录里的不算退掉', async () => {
+  const before = git(repo, 'rev-parse', 'HEAD')
+  await round('reset', 1, { 'reset.txt': '1' })
+  await merge('reset')
+  git(repo, 'reset', '-q', before)
+  refused(await post('reset', '/conv-revert'), '只退了提交，文件还是合过来的样子')
+  // 退干净又合了一次：记号照旧在
+  git(repo, 'reset', '-q', '--hard', before)
+  await merge('reset')
+  refused(await post('reset', '/turn-revert', { msg: 'a1' }), '重新合回以后')
+  git(repo, 'reset', '-q', '--hard', before)
+  await api.routes.request('/reset/worktrees')
+  assert.deepEqual([(await turn('reset', 'a1')).mergedAt, (await get('reset')).mergedAt], [undefined, undefined])
+  assert.equal((await post('reset', '/conv-revert')).ok, true, '以前一直回「已经合回父对话」，两边都没法撤')
+  assert.equal(read(wts.reset.path, 'reset.txt'), '0')
 })
 
 test('没合回过、只是两轮改动互相抵消：git 也说「没有要合的」，不当成合回去了，照样能撤', async () => {

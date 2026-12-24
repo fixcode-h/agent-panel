@@ -33,8 +33,9 @@ paths: server/turn/**, server/tasks/routes/actions/revert.ts, server/tasks/route
 ## 「合回过没有」「还剩什么没收下」问 turnRecords，不直接翻消息：撤回、重新生成会把那几轮截掉
 
 - 规则：记在消息上的东西（`turnChanges` 和它上面的 `mergedAt`、`revertedAt`、`undone`）会跟着消息一起没。截掉以后还要用来下结论的，撤回时留一份（子对话是 `TaskChild.cutTurns`，`keepCutTurns` 存），读的地方用 `shared/turn/turn-records.ts` 的 `turnRecords`；只画页面上还有的那几轮（改动卡片、撤销整个对话）才直接看消息。新加一个从消息推断的判断时，把「撤回到前面」（勾和不勾「同时撤销文件」）和「重新生成」各走一遍。
+- 规则：记号不能只加不去：合回以后用户在原分支上把合并退掉的，看准了父对话里确实没有了再去掉（`forgetLostMerge`），看不准就留着。
 - 起因：6c64e24d9、212e2f9cc、5633beb6a 都从还留着的消息推断。合回后重新生成、再单独撤一个文件，一直退到对话开始时，下次合并把父对话里收下的悄悄带走；撤回时连文件一起撤的被当成合回了，没撤文件的变成「已完成」、留下的文件没有一处提示（2026-12-24 评审查出）。
-- 防线：`server/tasks/routes/actions/undo-merged.test.ts` 的「合回以后重新生成」「撤回到前面」、`server/tasks/children/unaccepted.test.ts` 的「撤回到前面、没撤文件」。
+- 防线：`server/tasks/routes/actions/undo-merged.test.ts` 的「合回以后重新生成」「撤回到前面」「把合并退掉」、`server/tasks/children/unaccepted.test.ts` 的「撤回到前面、没撤文件」。
 
 ## 撤完要重新数的，先等上一次数完再看有没有
 

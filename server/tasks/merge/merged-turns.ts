@@ -20,9 +20,9 @@ import type { TasksScope } from '../scope.ts'
 const openTurns = (tk: Task) =>
   turnRecords(tk).filter((m) => leftFiles(m.turnChanges).length && !m.turnChanges!.mergedAt)
 
-/** 给这几轮（总结消息的 id）记上合回了，就地改 tk */
-function mark(tk: Task, ids: string[]) {
-  const at = new Date().toISOString()
+/** 给这几轮（总结消息的 id）记上合回了，就地改 tk；stamp 给空的是去掉记号 */
+function mark(tk: Task, ids: string[], stamp = new Date().toISOString()) {
+  const at = stamp || undefined
   for (const m of tk.messages) if (ids.includes(m.id)) m.turnChanges = { ...m.turnChanges!, mergedAt: at }
   const cut = tk.child?.cutTurns
   if (cut?.some((c) => ids.includes(c.id)))
@@ -61,6 +61,56 @@ export async function markMergedTurns(sc: Pick<TasksScope, 'live' | 'store'>, id
       if (!left.length) return null
       mark(now, left)
       return { messages: now.messages, child: now.child }
+    },
+    { keepUpdatedAt: true },
+  )
+  const entry = sc.live.get(id)
+  if (saved && entry) entry.rev++
+}
+
+const markedTurns = (tk: Task) => turnRecords(tk).filter((m) => m.turnChanges!.mergedAt)
+
+/**
+ * 合回以后，用户在原分支上把那次合并退掉了（git reset）：父对话里已经没有这几轮的改动，记号留着的话这里撤不了，
+ * 父对话那边又没有东西可撤，所以去掉，回到没合回过的样子；再合回去时照旧重新记上。
+ * 去错了会让人只撤掉分支里那一份，所以只在看得准的时候去：分支上没有一个提交在原分支里，而且这几轮碰过的每个文件，
+ * 在原分支上、在父对话目录里（可能只退了提交、改动还在）都是这几轮之前的样子。有一个对不上、比不出来就不动。
+ * kid 可以是列表里的那份：每次查分支状态都会走到这里，没记过合回的不去读整个对话。home 取父对话的目录
+ */
+export async function forgetLostMerge(sc: Pick<TasksScope, 'live' | 'store'>, kid: Task, home: () => Promise<string>) {
+  if (!mergedOnce(kid)) return
+  const { id } = kid
+  const tk = await readTask(sc, id)
+  if (!tk?.parentTaskId || !isolated(tk) || !tk.baseRef) return
+  const turns = markedTurns(tk)
+  const wt = tk.worktree!
+  if (!turns.length || (await mergePoint(wt.path, wt)) !== tk.baseRef) return
+  const now = await gitSnapshot(await home())
+  if (!now) return
+  const seen = new Set<string>()
+  for (const { turnChanges: c } of turns) {
+    // 一个文件改过几轮的，和最早那一轮之前比
+    const first = c!.files.flatMap((f) => (seen.has(f.path) ? [] : [f.path]))
+    for (const f of first) seen.add(f)
+    if (!first.length) continue
+    for (const to of [`refs/heads/${wt.baseBranch}`, now]) {
+      const moved = await diffNames(wt.path, c!.spans[0]?.from ?? '', to)
+      if (!moved || first.some((f) => moved.has(f))) return
+    }
+  }
+  const stamps = (x: Task) => [x.mergedAt, ...markedTurns(x).map((m) => m.id + m.turnChanges!.mergedAt)].join('|')
+  const was = stamps(tk)
+  const saved = await sc.store.edit(
+    id,
+    (cur) => {
+      // 问 git 的时候可能又合了一次、分支被收掉：不拿刚才的结果去掉新记的
+      if (!isolated(cur) || stamps(cur) !== was) return null
+      mark(
+        cur,
+        turns.map((m) => m.id),
+        '',
+      )
+      return { messages: cur.messages, child: cur.child, mergedAt: undefined }
     },
     { keepUpdatedAt: true },
   )
