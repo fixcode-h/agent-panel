@@ -37,7 +37,7 @@ git 项目的快照：
 
 - 没有留底的（`TurnChanges.unkept`：命令行改的、二进制、太大、到上限、没赶上）照样列在卡片上，看不到差异，撤销时不动，撤完在 `left` 里告诉用户是哪几个。
 - 右栏「本对话改动」、`/diff`、`/revert` 都按 `shared/conv-changes.ts` 的 `changeList` 认有哪些文件：`Task.changes` 只记 CLI 报的写文件，命令改的按每轮的记录补上，撤掉的、改了又改回去的去掉。单独撤一个文件时在算到的那几轮记 `TurnChanges.undone`（git 项目也记），卡片、右栏都不再列它；之后又改了它，差异和撤销只算后来的几段（`fileSpans`）。这一轮动过、最后又改回去的记一条 `files` 为空的 `turnChanges`，不然消息里只剩改文件的工具调用，看着像还没记上。
-- 撤掉了什么记两处：消息里（`revertedAt`、`undone`）给界面和清单用，留底里（`Step.undone`）给评审、收尾门禁用。「更改」清单、评审从工具调用推「这个对话改过哪些」时都要减去撤掉的（`server/own-changes.ts` 的 `undoneFiles`、`since.ts` 的 `keptLeft`），git 项目也一样：以前撤掉以后别的对话又改了同一个文件，会算回这个对话头上。
+- 撤掉了什么记两处：消息里（`revertedAt`、`undone`）给界面和清单用，留底里（`Step.undone`）给评审、收尾门禁用。「更改」清单、评审从工具调用推「这个对话改过哪些」时都要减去撤掉的（`server/own-changes.ts` 的 `undoneFiles`、`since.ts` 的 `keptLeft`），git 项目也一样：以前撤掉以后别的对话又改了同一个文件，会算回这个对话头上。一轮里还剩哪些改动（撤光了没有、收下以后又改了没有、同目录提醒）都问 `shared/turn/left-files.ts` 的 `leftFiles`，不各自判断 `revertedAt`：一个个撤光的和撤了整轮的一样。
 - 一次撤一批文件时，每个文件只撤记着改过它、没单独撤掉过的那几段（`fileSpans`）：git 的快照拍整个目录，别的轮里别的对话改的也在里面。撤销写文件的那几下不算同目录里正在做的别的对话改的：git 项目用 `aroundMerge` 切掉（和合并一样，不切撤的这个对话自己），留底用 `touchedByUndo` 登记。
 - 「有没有记录」按轮算（`recorded`）：执行中插进来的、还排着的用户消息不是新的一轮，排着的从 `delivery.at`（开始处理）那一刻起才是；没改成的编辑不算又改了。
 - 撤销的返回（`/revert`、`/turn-revert`、`/conv-revert`、`/rewind`）可能带 `left`（没动的）、`note`（P4 那边没跟上的原因）和 `resolve`（P4 里同步过别人的新版本、还没 resolve 的：已经撤了，签出留着，提交前要用户先 resolve），页面用 `undo-toast.ts` 弹出来。
