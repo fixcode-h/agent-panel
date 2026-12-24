@@ -23,6 +23,7 @@
 - 块的文字和增删在 `shared/mounts/block.ts`（纯函数）：`mountBlock`、`applyMountBlock`、`removeMountBlock`。
 - `server/mounts/index.ts`：`mountRows`（每个 Agent 的状态）、`mountAgent`、`unmountAgent`、`unmountAll`、`isMounted`。状态有五种：没挂、已挂载、被改过、那一段没了、要更新。
 - 哪些 Agent 能挂：CLI 定义里有 `globalDoc` 的。写导入还是写文字看定义里有没有 `globalDocImport`，不按名字分。
+- 定义里写了 `globalDocOverride`（Codex 的 `AGENTS.override.md`）的，那个文件有内容时 Agent 只读它：`mountRows` 带上 `overriddenBy`，页面把「已挂载」换成「没生效」并说明怎么办。
 - 面板启动挂载了的 Agent 时，`server/exec/system-rules.ts` 在系统提示词里加 `IN_PANEL_NOTE`。
 
 ## 改这里时注意

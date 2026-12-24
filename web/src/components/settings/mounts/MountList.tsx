@@ -33,6 +33,19 @@ const STATUS: Record<MountStatus, { tone: StatusTone; label: () => string; hint?
   },
 }
 
+/** 挂着、写得也对，但这个 Agent 的全局说明被别的文件顶替了：不能显示「已挂载」，它根本读不到 */
+const viewOf = (row: MountRow): (typeof STATUS)[MountStatus] =>
+  row.overriddenBy && row.status === 'mounted'
+    ? { tone: 'err', label: () => t('没生效'), hint: () => overrideHint(row) }
+    : STATUS[row.status]
+
+const overrideHint = (row: MountRow) =>
+  t('{name} 现在只读 {file}，读不到面板写的那一段。把那个文件的内容挪进 {doc} 再删掉它，新开的会话就能读到。', {
+    name: row.name,
+    file: row.overriddenBy ?? '',
+    doc: row.file,
+  })
+
 type Ask = { row: MountRow; act: 'mount' | 'unmount' }
 
 /** 每个 Agent 一行：挂没挂、写进哪个文件、将要写入的那一段 */
@@ -81,7 +94,7 @@ export function MountList() {
     >
       <Card as="ul" className="flex flex-col divide-y overflow-hidden">
         {rows.map((row) => {
-          const st = STATUS[row.status]
+          const st = viewOf(row)
           const shown = open.includes(row.cli)
           return (
             <li key={row.cli} data-mount={row.cli} className="flex flex-col">
@@ -155,6 +168,10 @@ export function MountList() {
                       )}
                 </p>
                 {st.hint && <p className="text-footnote leading-relaxed text-warning">{st.hint()}</p>}
+                {/* 还没挂时先说一声：现在挂上去也读不到 */}
+                {row.overriddenBy && row.status !== 'mounted' && (
+                  <p className="text-footnote leading-relaxed text-warning">{overrideHint(row)}</p>
+                )}
                 <Block title={row.status === 'unmounted' ? t('将写入的内容') : t('面板写的内容')} text={row.block} />
                 {row.current && <Block title={t('文件里现在的内容')} text={row.current} />}
               </Collapse>

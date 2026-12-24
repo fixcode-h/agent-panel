@@ -9,7 +9,7 @@ import type { AgentCall } from '../../shared/engine/host.ts'
 import { addFirstToken } from '../../shared/first-token-stats.ts'
 import { stripLongContext } from '../../shared/models/limits.ts'
 import { modelLimitsFor } from '../../shared/models/catalog.ts'
-import { turnCost } from './run-cost.ts'
+import { noteUnpriced, turnCost } from './run-cost.ts'
 import { compactedSilently } from '../../shared/prompt/delta.ts'
 import { stepUsage } from '../../shared/task.ts'
 import { setLimits } from '../cli/extras.ts'
@@ -229,7 +229,9 @@ export function createApply(d: EventDeps): (ev: CliEvent) => void {
         au().outputTokens = (au().outputTokens ?? 0) + (ev.addOutput ?? 0)
         meter.real(ev.addOutput ?? 0)
         // 非 Anthropic 模型按面板单价算、续接的会话接着上次的累计做差（./run-cost.ts）
-        const cost = turnCost(task, ev, modelLimitsFor(u.model || model, { entries }).entry)
+        const priced = modelLimitsFor(u.model || model, { entries }).entry
+        const cost = turnCost(task, ev, priced)
+        noteUnpriced(task, u.model || model, !!def.cost, priced)
         // 任务的累计和节点自己的都记一份，右栏点了节点时只看节点的
         for (const t of owner ? [task.usage, stepUsage(owner)] : [task.usage]) {
           t.inputTokens += ev.addInput ?? 0

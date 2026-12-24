@@ -21,6 +21,8 @@ export interface MountRow {
   block: string
   /** 文件里现在的那一段（状态不是 mounted 时给界面对照） */
   current?: string
+  /** 顶替了全局说明的文件（CLI 定义的 globalDocOverride，有内容才算）：这个 Agent 现在读不到面板的那一段 */
+  overriddenBy?: string
   /** 挂载的时间 */
   at?: string
 }

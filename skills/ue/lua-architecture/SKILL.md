@@ -92,7 +92,7 @@ function Activation:Fire(Event)
     local Next = Transitions[self.State] and Transitions[self.State][Event]
     if Next == nil then
         -- 非法转移只记日志：回调晚到、重复触发都落在这里，不用每个回调手写守卫
-        Log.Warn("ignore %s in %s", Event, self.State)
+        LogWarn("[Launcher] Activation=>Fire  当前状态不接受这个事件 Event=" .. tostring(Event) .. " State=" .. tostring(self.State))
         return false
     end
     self.State = Next
@@ -106,7 +106,7 @@ end
 ## 通用设施不写在业务里
 
 - **定时器**：用项目的定时器 / 计时组；没有就做一个共用的（按键登记、同名覆盖、整组清空、宿主销毁时自动停），放在公共目录，不在某个系统里自己维护 `Timers` 表和 Tick。定时器键写成常量表。
-- **日志**：一个模块一个 logger，前缀（模块名、类名）在构造 logger 时给一次，调用处只写内容，不在每行手写 `"[模块] 类=>函数"`。
+- **日志**：项目已有构造时就带好前缀的 logger 就用它，调用处只写内容；没有就按 `lua-code-style` 的格式每行手写前缀，不为这个新写一层包装。
 - **魔法值**：接口的类型码（例：时间缩放类型 `2`）用项目枚举或本模块常量表，不靠注释解释数字。
 
 ## 修时序 Bug

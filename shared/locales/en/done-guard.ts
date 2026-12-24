@@ -26,7 +26,14 @@ export const EN_DONE_GUARD: Record<string, string> = {
   '这个模型算不了费用，只有 token 上限生效': 'Cost cannot be calculated for this model; only the token limit applies',
   '（在「设置 · Agent」的模型里填了单价才按 token 折算）':
     '(fill in its price under Settings · Agent to convert tokens into cost)',
+  '默认用的 {model} 没有单价，费用上限对它不生效。在「设置 · Agent」的模型里填单价，或者改设 token 上限。':
+    'The default model {model} has no price, so the cost limit does not apply to it. Set its price under Settings · Agent, or use the token limit instead.',
+  不填按输入价: 'Empty = input price',
   // 用量提醒（shared/budget.ts、shared/budget-rate.ts）
+  '【费用上限】{models} 没有单价，它的费用没有计入，费用上限对它不生效，现在只有 token 上限管用。要让费用上限生效，在「设置 · Agent」的模型里填单价。':
+    '[Cost limit] {models} has no price, so its cost is not counted and the cost limit does not apply to it; only the token limit works now. To make the cost limit work, set its price under Settings · Agent.',
+  '【费用上限】{models} 没有单价，它的费用没有计入，费用上限对它不生效。在「设置 · Agent」的模型里填单价，或者改设 token 上限。':
+    '[Cost limit] {models} has no price, so its cost is not counted and the cost limit does not apply to it. Set its price under Settings · Agent, or use the token limit instead.',
   '【用量提醒】这个对话和名下子对话合起来已经用到这个对话设的上限的 {pct}%（{spent}）。到上限时面板会停下整个对话。':
     '[Usage warning] This conversation and its sub-conversations have used {pct}% of the limit set on this conversation ({spent}). The panel will stop the whole conversation when it is reached.',
   '【用量上限】这个对话和名下子对话合起来已经用到这个对话设的上限（{spent}），面板停下了整个对话。你再发消息时会接着跑一轮，跑完又会停下。':

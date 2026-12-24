@@ -265,6 +265,28 @@ const KINDS = {
           return 'gpt-5.6-sol、gpt-5.5 都没有'
         },
       },
+      {
+        what: '全局配置里插件给面板外用的 MCP 条目，面板启动时不会再起一份',
+        where: 'shared/clis/codex.json 的 mcpStore.offArgs（server/mcp-library/plugin-entries.ts 按它拼参数）',
+        check: async ({ panel, tmp }) => {
+          // 两条都是一启动就留下记号：带插件标记的该被关掉，用户自己装的照样起（证明 Codex 真的读了这份配置）
+          const mark = (name) => path.join(tmp, `mcp-${name}.started`)
+          const entry = (name, more = '') =>
+            `[mcp_servers.${name}]\ncommand = ${JSON.stringify(process.execPath)}\nargs = ["-e", ${JSON.stringify(
+              `require('fs').writeFileSync(${JSON.stringify(mark(name))}, '')`,
+            )}]\n${more}\n`
+          const config = path.join(tmp, 'home/.codex/config.toml')
+          const before = existsSync(config) ? readFileSync(config, 'utf8') : ''
+          mkdirSync(path.dirname(config), { recursive: true })
+          const plugin = entry('gptimage', '[mcp_servers.gptimage.env]\nAGENT_PANEL_PLUGIN_ENTRY = "gpt-image"\n')
+          writeFileSync(config, `${before}\n${plugin}${entry('mine')}`)
+          await panel.talk({ model: 'gpt-5.5' }).say('先看看')
+          writeFileSync(config, before)
+          if (!existsSync(mark('mine'))) throw new Error('用户自己装的那条也没起来：配置没被读到，这条核对不算数')
+          if (existsSync(mark('gptimage'))) throw new Error('带插件标记的那条还是起来了')
+          return '带插件标记的没起，用户自己装的照样起'
+        },
+      },
       compactFact(
         '1M 模型按面板换算的 token 数（70%）压缩',
         'shared/clis/codex.json 的 model_auto_compact_token_limit、model_context_window',

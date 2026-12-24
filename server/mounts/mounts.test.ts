@@ -111,3 +111,17 @@ test('块被手改过：挂载、卸下都先拦下，确认后才动；用户�
   assert.equal((await row('codex')).status, 'unmounted')
   assert.equal(readFileSync(codexMd, 'utf8'), '# 我的\n')
 })
+
+test('Codex 有 AGENTS.override.md 时只读它：状态照旧，另外标出被哪个文件顶替；空文件不算', async () => {
+  const override = path.join(home, '.codex/AGENTS.override.md')
+  await mountAgent('codex')
+  assert.equal((await row('codex')).overriddenBy, undefined)
+  writeFileSync(override, '临时换一份约定\n')
+  const r = await row('codex')
+  assert.equal(r.status, 'mounted')
+  assert.equal(r.overriddenBy, override.replaceAll('\\', '/'))
+  assert.equal((await row('claude')).overriddenBy, undefined)
+  writeFileSync(override, ' \n')
+  assert.equal((await row('codex')).overriddenBy, undefined)
+  await unmountAgent('codex')
+})

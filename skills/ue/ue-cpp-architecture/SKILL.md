@@ -34,7 +34,7 @@ GameMode / GameState / PlayerState / Controller 这些 Gameplay 框架类各管�
 
 ## 生命周期和 GC
 
-- `UObject` 成员指针一律 `UPROPERTY()`（或 `TObjectPtr`）；不拥有的用 `TWeakObjectPtr`，用之前 `IsValid()`。
+- `UObject` 成员指针一律加 `UPROPERTY()`，类型用 `TObjectPtr`（UE5）；只写 `TObjectPtr`、不加 `UPROPERTY()`，照样会被 GC 回收。不拥有的用 `TWeakObjectPtr`，用之前 `IsValid()`。
 - 非 `UObject` 的类要持有 `UObject` 时实现 `FGCObject::AddReferencedObjects`，或改成弱指针。
 - 成对：`Initialize` / `Deinitialize`、`BeginPlay` / `EndPlay`、委托 `AddUObject` / `RemoveAll(this)`、`SetTimer` / `ClearTimer`（或 `ClearAllTimersForObject`）。谁绑定谁解绑。
 - 异步回调（Latent、加载完成、网络返回、定时器）里先判宿主还有效、会话还是发起时那一个，再往下做。

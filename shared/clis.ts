@@ -262,6 +262,8 @@ export interface CliDefinition {
    * 「挂载到 Agent」有它就用导入（确定生效），没有就只能写一段话叫 Agent 去读（shared/mounts/block.ts）
    */
   globalDocImport?: string
+  /** 有内容时顶替 globalDoc 的文件（Codex 的 AGENTS.override.md），见 cli-spec */
+  globalDocOverride?: string
   /** 会话栏「上下文」细分里 CLI 自己那部分的估计值和读说明文件的方式（见 shared/context-breakdown.ts） */
   context?: Partial<import('./context-breakdown.ts').CliContextBase>
   /**

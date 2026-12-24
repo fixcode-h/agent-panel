@@ -17,6 +17,7 @@ import { getSettings } from '../settings.ts'
 import { mcpConfig, mcpExtras } from '../../shared/cli-spec.ts'
 import { mcpInjectArgs, mcpInjectFile } from '../../shared/mcp-library/inject.ts'
 import type { LibraryEntry } from '../mcp-library/file.ts'
+import { pluginEntryOffArgs } from '../mcp-library/plugin-entries.ts'
 import { applyConfigFiles, merge, openAskBridge, type Ask } from '../ask-mcp.ts'
 import { APP_HINT } from '../app-actions/mcp.ts'
 import { claimPanelName, sweepPanelMcp } from '../panel/mcp-files.ts'
@@ -397,7 +398,11 @@ export async function invokeCli(o: {
   )
   // 只能从文件读的 CLI（Pi 的扩展）：条目写进面板自己的临时目录，跑完删
   const lib = proxied ? undefined : await projectMcpFile(def, o.projectMcp, servers)
-  const libArgs = proxied ?? lib?.args ?? projectMcpArgs(def, o.projectMcp, servers)
+  // 「只挂面板」时全局配置整个不读，不用再逐条关插件给面板外用的入口
+  const libArgs = proxied ?? [
+    ...(lib?.args ?? projectMcpArgs(def, o.projectMcp, servers)),
+    ...(await pluginEntryOffArgs(def)),
+  ]
   if (libArgs.length) run = { ...run, build: { ...run.build, extraArgs: [...(run.build.extraArgs ?? []), ...libArgs] } }
   const restoreLimits = await applyLimitFile(def, o.cwd, model, cs.api ? undefined : o.limits)
   try {

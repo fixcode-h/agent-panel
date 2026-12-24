@@ -2310,6 +2310,8 @@ export const TaskData = z.object({
       costUsd: z.number().default(0),
       /** CLI 报的会话累计费用（按会话 id）：续接会话的新进程从这里接着做差，不重复记（server/exec/run-cost.ts） */
       sessionCost: z.record(z.string(), z.number()).optional(),
+      /** 跑过、但算不出费用的模型（没填单价，见 server/exec/run-cost.ts 的 noteUnpriced）：它们的费用没算进 costUsd */
+      unpriced: z.array(z.string()).optional(),
     })
     .default({ agents: {}, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 }),
   /** CLI 维护的待办清单（Claude Code 的 TodoWrite、Codex 的计划），对话任务的进度看它 */

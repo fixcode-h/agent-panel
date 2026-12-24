@@ -223,6 +223,7 @@
   },
   "docs": ["AGENTS.md", "AGENTS.override.md"],
   "globalDoc": "${CODEX_HOME:-~/.codex}/AGENTS.md",
+  "globalDocOverride": "${CODEX_HOME:-~/.codex}/AGENTS.override.md",
   "context": {
     "systemPrompt": 5000,
     "systemTools": 1500,
@@ -376,6 +377,7 @@
     "stdioType": false,
     "manual": { "stdio": "{bin} mcp add {name} {env} -- {cmd}", "env": "--env {kv}" },
     "headersKey": "http_headers",
+    "offArgs": ["-c", "mcp_servers.{name}={command='node',enabled=false}"],
     "inject": {
       "format": "toml",
       "args": ["-c", "{key}={value}"],

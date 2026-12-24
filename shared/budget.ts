@@ -94,6 +94,20 @@ export function budgetFor(
   return { budget: project?.budget, own: false }
 }
 
+/** 设了费用上限、但有模型算不出费用时在顶层对话里说一次（server/tasks/budget.ts）：不说的话上限永远到不了，用户以为设了就管用 */
+export function unpricedNote(models: string[], budget: Budget): string {
+  const name = models.join(t('、'))
+  return budget.tokens > 0
+    ? t(
+        '【费用上限】{models} 没有单价，它的费用没有计入，费用上限对它不生效，现在只有 token 上限管用。要让费用上限生效，在「设置 · Agent」的模型里填单价。',
+        { models: name },
+      )
+    : t(
+        '【费用上限】{models} 没有单价，它的费用没有计入，费用上限对它不生效。在「设置 · Agent」的模型里填单价，或者改设 token 上限。',
+        { models: name },
+      )
+}
+
 /** 父对话里那一条提醒：过了提醒线 / 到了上限。own：上限是这个对话自己设的（不是项目的） */
 export function budgetNote(level: 'warn' | 'over', use: BudgetUse, budget: Budget, own = false): string {
   const spent = budgetSpent(use, budget)

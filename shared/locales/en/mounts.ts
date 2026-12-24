@@ -12,6 +12,9 @@ export const EN_MOUNTS: Record<string, string> = {
   要更新: 'Needs update',
   '面板目录的位置变了，文件里那一段还指着旧位置。点「更新」换成最新的。':
     'The panel folder moved and the block still points to the old place. Click "Update" to rewrite it.',
+  没生效: 'Not in effect',
+  '{name} 现在只读 {file}，读不到面板写的那一段。把那个文件的内容挪进 {doc} 再删掉它，新开的会话就能读到。':
+    "{name} currently reads only {file}, so it never sees the panel's block. Move that file's content into {doc} and delete it; new sessions will then read the block.",
   '已挂载到 {name}': 'Mounted to {name}',
   '已从 {name} 卸下': 'Unmounted from {name}',
   挂载: 'Mount',
