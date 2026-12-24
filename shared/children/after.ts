@@ -14,7 +14,7 @@ import { acceptedAt } from './unaccepted.ts'
 
 /** 判定要看的前置子对话字段 */
 export type AfterPred = Pick<Task, 'id' | 'title' | 'status' | 'stopReason' | 'resolved' | 'mergedAt'> &
-  Partial<Pick<Task, 'deletedAt' | 'archived' | 'parentTaskId' | 'worktree' | 'child'>>
+  Partial<Pick<Task, 'deletedAt' | 'archived' | 'parentTaskId' | 'worktree' | 'child' | 'working' | 'turnDoneAt'>>
 
 /** 前置子对话现在的情况：done 已经合回或完成；bad 失败或没了（不会自己回来）；其余还在做 */
 export function predState(p: AfterPred | undefined): 'done' | 'bad' | 'pending' {

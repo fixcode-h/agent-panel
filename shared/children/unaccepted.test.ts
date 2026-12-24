@@ -80,3 +80,22 @@ test('只差父对话验收的：面板重启不落成「已中断」，留着�
   assert.equal(restartInterrupted(kid()), false)
   assert.equal(taskSettled(kid()), true)
 })
+
+test('合回以后又接着做、还没再收的：新排在它后面的、等它合回的不能凭上一次放行', () => {
+  const later = '2026-12-23T01:00:00.000Z'
+  const own = { state: 'active' }
+  const cases: [string, string, object][] = [
+    ['用户在页面上合回、停着没再动', 'done', { worktree: own, turnDoneAt: '2026-12-22T00:00:00.000Z' }],
+    ['合回以后又说过一轮，分支还留着：又改了没合', 'pending', { worktree: own, turnDoneAt: later }],
+    ['又开工了，改没改还不知道', 'pending', { worktree: own, working: true }],
+    ['共用目录的又开工了', 'pending', { working: true }],
+    ['共用目录的只回答了几句话', 'done', { turnDoneAt: later }],
+    ['父对话刚收下、这一轮还没说完', 'done', { working: true, child: { accepted: true } }],
+    ['已经完成', 'done', { worktree: own, turnDoneAt: later, resolved: true }],
+  ]
+  for (const [name, want, more] of cases) {
+    const x = kid({ mergedAt: at, child: {}, ...more })
+    assert.equal(predState(x), want, name)
+    assert.equal(!!targetView(x, 'done').mergedAt, want === 'done', name)
+  }
+})

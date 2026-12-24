@@ -23,6 +23,7 @@ type ViewTask = Pick<
   | 'worktree'
   | 'status'
   | 'stopReason'
+  | 'working'
   | 'plans'
   | 'steps'
 >
