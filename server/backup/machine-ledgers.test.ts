@@ -24,6 +24,7 @@ after(() => rmSync(HOME, { recursive: true, force: true }))
 const { swapData } = await import('./import.ts')
 const { agentSkillRows, installToAgent, uninstallFromAgent } = await import('../skills/agent-install.ts')
 const { mountAgent, mountsState, unmountAgent } = await import('../mounts/index.ts')
+const { brokenProblems } = await import('../../shared/mounts/schema.ts')
 
 const INSTALLS = 'config/agent-installs.json'
 const MOUNTS = 'config/agent-mounts.json'
@@ -75,7 +76,8 @@ test('换空目录再导入自己的备份：对得上的账接着用，能卸�
   const rows = Object.fromEntries((await mountsState()).agents.map((r) => [r.cli, r]))
   assert.deepEqual([rows.claude.status, rows.codex.status], ['mounted', 'broken'])
   assert.deepEqual(
-    rows.codex.problems.map((p) => p.code),
+    // 自动保护的钩子还没在 Codex 里点信任，不算坏
+    brokenProblems(rows.codex.problems).map((p) => p.code),
     ['missing'],
     '那一段被用户删了、技能链接还在：接过来，但不替他写回去',
   )

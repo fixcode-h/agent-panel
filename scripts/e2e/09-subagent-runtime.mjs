@@ -20,10 +20,9 @@ await runShard('子对话运行与监管', async (api) => {
   const callOf = (prompt) =>
     waitFor(
       () =>
-        calls()
-          // 起标题的那次也带着用户的原话，和真正干活的那次同时在跑，不能认成它
-          .filter((c) => (c.input ?? '').includes(prompt) && !c.input.startsWith('给下面这段对话起一个标题'))
-          .at(-1),
+        // 起标题的那次也带着用户的原话，和真正干活的那次同时在跑，不能认成它。
+        // 取最早的一次：子对话很快跑完时，给父对话的来信里也引着这句话
+        calls().find((c) => (c.input ?? '').includes(prompt) && !c.input.startsWith('给下面这段对话起一个标题')),
       {
         timeout: 15000,
         label: `提示词「${prompt}」的调用记录`,
