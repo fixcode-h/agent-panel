@@ -9,6 +9,9 @@ on:
   # 北京时间 7:37：早上打开面板就能更新到前一天的全部改动。不用整点，整点时 GitHub 的定时任务常常排队很久
   schedule:
     - cron: '37 23 * * *'
+    # 备用的两个点（北京 8:07、8:47）：GitHub 忙的时候会把某一次直接丢掉。这天早上已经出过就跳过，不会多出一版
+    - cron: '7 0 * * *'
+    - cron: '47 0 * * *'
   push:
     branches: [main]
   # 立即发
@@ -36,6 +39,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # 只经环境变量传给脚本：提交说明是任意文字，不能直接拼进命令
           HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+          # 这次合并之前的主干：早上那次整个没跑时，靠它认出有前一天的提交没出
+          BEFORE: ${{ github.event.before }}
         run: node scripts/release-due.mjs
 
   # 能不能直接用 dev 那次检查的结果；判断不了就当不能，后面照常完整检查
