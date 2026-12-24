@@ -1,3 +1,4 @@
+import { setChild } from '../../../shared/children/task-child.ts'
 import type { Project, Task } from '../../../shared/schema.ts'
 import { childFacts, convState } from '../../../shared/task.ts'
 import { markWrapUp } from '../../../shared/plan/index.ts'
@@ -5,7 +6,10 @@ import { settleMerged } from '../../../shared/tasks/settle.ts'
 import { t } from '../../../shared/i18n.ts'
 import { unacceptedFiles } from '../../../shared/children/unaccepted.ts'
 import { undoneSince } from '../../../shared/turn/undone.ts'
+import { placedFiles } from '../../attachments.ts'
 import { hasHeld } from '../../exec/delivery.ts'
+import { gitSnapshot } from '../../exec/git.ts'
+import { unmergedFiles } from '../../exec/review-since.ts'
 import type { WorktreeStatus } from '../../exec/worktree-status.ts'
 import { log } from '../../log.ts'
 import { isolated } from '../helpers.ts'
@@ -114,33 +118,63 @@ export async function askMerged(sc: TasksScope, tk: Task) {
 /**
  * 用户在页面上撤销了改动之后对一次：收下（合回）以后又改的撤光了，就回到收下时的样子。
  * 子对话已经停着，不会再有一轮结束去对，不在这里对的话页面、父计划一直写它没做完，排在后面的一直不开始。
- * 从没收下过、撤光了的不放行：父计划里写明在等它重做（undoneSince）
+ * 从没收下过、撤光了的不放行：父计划里写明在等它重做（noteUndone）
  */
 export async function afterUndo(sc: TasksScope, id: string) {
   const tk = await readTask(sc, id)
   if (!tk?.parentTaskId) return
-  if (isolated(tk)) {
-    await askMerged(sc, tk)
-    return alignUndone(sc, id)
-  }
-  if (!(await recountUnaccepted(sc, id))) return
-  const now = await readTask(sc, id)
-  if (!now?.parentTaskId || unacceptedFiles(now)) return
+  const own = isolated(tk)
+  const had = own || (await recountUnaccepted(sc, id))
+  if (await noteUndone(sc, id, had)) return alignParentPlan(sc, tk)
+  if (own) return askMerged(sc, tk)
+  const now = had && (await readTask(sc, id))
+  if (!now || !now.parentTaskId || unacceptedFiles(now)) return
   await alignParentPlan(sc, now)
-  if (!undoneSince(now)) release(sc, now.parentTaskId, id)
+  release(sc, now.parentTaskId, id)
 }
 
 /**
- * 撤回到前面、重新生成（对话已经截好）之后对一次。和撤销不一样，收下以后又改的撤光了也不在这里放行：
+ * 撤回到前面、重新生成（对话已经截好）之后对一次，files 是连文件一起撤了。和撤销不一样，收下以后又改的撤光了也不在这里放行：
  * 用户马上要接着说，放行了后面的就拿不到它接下来改的
  */
-export async function afterRewind(sc: TasksScope, id: string) {
-  await recountUnaccepted(sc, id)
-  await alignUndone(sc, id)
+export async function afterRewind(sc: TasksScope, id: string, files: boolean) {
+  const tk = await readTask(sc, id)
+  if (!tk?.parentTaskId) return
+  const had = isolated(tk) || (await recountUnaccepted(sc, id))
+  if (await noteUndone(sc, id, files && had)) await alignParentPlan(sc, tk)
 }
 
-/** 从没收下过、改动撤光了的：父计划里等它的那一步写成在等它重做，不留着撤之前的「还没请你收尾」 */
-async function alignUndone(sc: TasksScope, id: string) {
+/**
+ * 从没收下过、改动又撤光了的，记到对话上（child.undoneAt，之后按 shared/turn/undone.ts 的 undoneSince 认）；不是这种情况返回 false。
+ * check 是刚撤过文件、要按实际内容看还剩不剩：每轮的记录里混着用户自己改的、它改了又改回去的，光看记录会以为还没撤完。
+ */
+async function noteUndone(sc: TasksScope, id: string, check: boolean): Promise<boolean> {
+  const gone = check && (await nothingLeft(sc, id))
+  const at = new Date().toISOString()
+  const saved = await sc.store.edit(
+    id,
+    (tk) => {
+      // 收下过、一轮都没改过、点了「解决」的，undoneSince 自己会排除
+      if (!undoneSince(gone ? { ...tk, child: { ...tk.child, undoneAt: at } } : tk)) return null
+      setChild(tk, { undoneAt: at })
+      return { child: tk.child }
+    },
+    { keepUpdatedAt: true },
+  )
+  if (!saved) return false
+  const entry = sc.live.get(id)
+  if (entry) entry.rev++
+  return true
+}
+
+/** 它改的还剩不剩：共用目录的刚重新数过没收下的，独立分支的看和原分支最近的共同提交还差不差内容（提交过又撤掉的也算没有了） */
+async function nothingLeft(sc: TasksScope, id: string): Promise<boolean> {
   const tk = await readTask(sc, id)
-  if (tk && undoneSince(tk)) await alignParentPlan(sc, tk)
+  if (!tk) return false
+  if (!isolated(tk)) return !unacceptedFiles(tk)
+  const dir = tk.worktree!.path
+  const now = await gitSnapshot(dir, placedFiles(tk))
+  // 比不出来（原分支没了、git 出错）就按每轮的记录认，不当成撤光了
+  const left = now && (await unmergedFiles(dir, tk.worktree!, now).catch(() => undefined))
+  return !!left && !left.size
 }

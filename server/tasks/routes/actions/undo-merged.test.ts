@@ -5,6 +5,7 @@
  * - 自己用 git 合回去的，撤的时候认出来；没合过、只是几轮改动互相抵消的不当成合过；合了又在原分支上退掉的照常能撤；
  * - 合回（收下）以后又改的全撤掉：回到收下时的样子，排在后面的马上开始；从没合回过就撤光的不算合回；
  * - 从没收下过就撤光的（撤回到前面连文件一起撤的也算）：父计划接着等、写明在等它重做，父对话继续、收尾都不收它；
+ *   记录里混着用户改的、改了又改回去的也认得出；
  * - 合回去的那几轮被撤回、重新生成截掉以后，照样只撤到上次合回的样子；撤回时留下的文件还算没收下；
  * - 分支收掉以后在父对话目录里照旧能撤；再继续、分支重建以后，以前的几轮又撤不了。
  * 真仓库 + 真服务端接口，CLI 用 scripts/fake-cli。
@@ -49,6 +50,7 @@ git(repo, 'init', '-q', '-b', 'dev')
 git(repo, 'config', 'user.name', 't')
 git(repo, 'config', 'user.email', 't@t')
 const KIDS = ['page', 'asked', 'by-hand', 'same', 'gone', 'undone', 'never', 'singly', 'cut', 'rewound', 'reset']
+KIDS.push('flip')
 for (const id of KIDS) writeFileSync(path.join(repo, `${id}.txt`), '0\n')
 git(repo, 'add', '.')
 git(repo, 'commit', '-qm', 'init')
@@ -80,9 +82,9 @@ for (const id of KIDS) {
 }
 // 和父对话共用目录的，和几个排在别人后面的
 await add('shared', { parentTaskId: 'parent' })
-for (const id of ['again', 'fresh', 'left'])
+for (const id of ['again', 'fresh', 'left', 'mixed'])
   await add(id, { parentTaskId: 'parent', baseRef: git(repo, 'rev-parse', 'HEAD') })
-for (const id of ['undone', 'never', 'singly', 'rewound', 'shared', 'again', 'fresh'])
+for (const id of ['undone', 'never', 'singly', 'rewound', 'shared', 'again', 'fresh', 'flip', 'mixed'])
   await add(`next-${id}`, { parentTaskId: 'parent' })
 await store.flushAll()
 const api = tasksApi({
@@ -109,8 +111,8 @@ const post = (id: string, url: string, body?: object) => send('POST', id, url, b
 const merge = async (id: string) => assert.equal((await post(id, '/worktree/merge')).status, 200)
 const read = (cwd: string, f: string) =>
   existsSync(path.join(cwd, f)) ? readFileSync(path.join(cwd, f), 'utf8').trim() : null
-/** 子对话的一轮：把几个文件写成给的内容，改动照真的那样记到回复上；消息叫 u<n>、a<n> */
-async function round(id: string, n: number, files: Record<string, string>, when = at) {
+/** 子对话的一轮：把几个文件写成给的内容，改动照真的那样记到回复上；消息叫 u<n>、a<n>。own 是它自己改的，其余当成用户同时改的 */
+async function round(id: string, n: number, files: Record<string, string>, when = at, own = Object.keys(files)) {
   const cwd = wts[id]?.path ?? repo
   let got: TurnChanges | undefined
   const tk = await get(id)
@@ -118,7 +120,7 @@ async function round(id: string, n: number, files: Record<string, string>, when 
   await beginTurnChanges(id, cwd, [], false, keep as never)
   for (const [f, text] of Object.entries(files)) writeFileSync(path.join(cwd, f), `${text}\n`)
   await endTurnChanges(id, (c) => (got = c))
-  const tools = Object.keys(files).map((label) => ({ kind: 'edit', label }))
+  const tools = own.map((label) => ({ kind: 'edit', label }))
   tk.messages.push(
     TaskMessage.parse({ id: `u${n}`, role: 'user', text: `改 ${n}`, at: when }),
     TaskMessage.parse({ id: `a${n}`, role: 'agent', text: `改好 ${n}`, at: when, tools, turnChanges: got }),
@@ -310,6 +312,24 @@ test('从没合回过，撤回到前面、连文件一起撤：打开页面不�
   await round('rewound', 2, { 'rewound.txt': '2' }, new Date().toISOString())
   await merge('rewound')
   await until('next-rewound 开始', async () => !(await waiting('rewound')))
+})
+
+test('记录里混着用户改的、改了又改回去的：单独撤掉剩下的那个，照样认得是撤光了', async () => {
+  await round('flip', 1, { 'flip.txt': '1' })
+  await round('flip', 2, { 'flip.txt': '0', 'flip-1.txt': '1' })
+  await round('mixed', 1, { 'mixed.txt': '1', 'notes.txt': '用户写的' }, at, ['mixed.txt'])
+  const { files } = await turn('mixed', 'a1')
+  Object.assign(await get('mixed'), { child: { unaccepted: 1 }, changes: files })
+  await handedOver('flip', 'mixed')
+  assert.equal((await post('flip', '/revert', { path: 'flip-1.txt' })).ok, true)
+  assert.equal((await post('mixed', '/revert', { path: 'mixed.txt' })).ok, true)
+  await openPage()
+  for (const id of ['flip', 'mixed']) {
+    assert.deepEqual(await parentStep(id), REDO, `${id}：以前看着还剩别的，当成合回、收下了`)
+    assert.ok(await waiting(id), id)
+    assert.equal((await get(id)).mergedAt, undefined, id)
+  }
+  assert.equal(read(repo, 'notes.txt'), '用户写的')
 })
 
 test('合回以后重新生成，新的一轮又改了同一个文件：单独撤只退到合回时的样子，再合一次父对话里收下的还在', async () => {

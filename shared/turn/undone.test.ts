@@ -26,6 +26,12 @@ test('整轮撤、一个个撤、撤回时连文件一起撤都算撤光；还�
     ['整轮撤的', t2, kid([gone])],
     ['一个个撤光的', t3, kid([gone, turn({ undone: ['a'], undoneAt: t3 })])],
     ['撤回时连文件一起撤的', t2, kid([], cut(gone))],
+    // 记录里混着用户改的、它改了又改回去的：看着还剩别的，用户撤完那一刻面板对过
+    ['面板对过什么都不剩', t2, kid([turn()], { child: { undoneAt: t2 } })],
+    ['对过以后又改了的', '', kid([turn(), turn({}, t3)], { child: { undoneAt: t2 }, worktree: { state: 'active' } })],
+    ['共用目录的，对过以后只有别人改了', t2, kid([turn(), turn({}, t3)], { child: { undoneAt: t2 } })],
+    ['共用目录的，对过以后又改了', '', kid([turn(), turn({}, t3)], { child: { undoneAt: t2, unaccepted: 1 } })],
+    ['以前一个个撤的没记时间', t1, kid([turn({ undone: ['a'] })])],
     ['只剩命令改的、没有留底的', t2, kid([gone, turn({ unkept: [{ path: 'a', why: 'command' }] })])],
     ['没改过文件', '', kid([{ id: 'm', at: t1 }])],
     ['没撤过、只有命令改的', '', kid([turn({ unkept: [{ path: 'a', why: 'command' }] })])],

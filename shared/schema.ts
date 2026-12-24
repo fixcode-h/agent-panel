@@ -2055,6 +2055,11 @@ export const TaskChild = z.object({
    * 都和消息里的几轮一起从 shared/turn/turn-records.ts 读
    */
   cutTurns: z.array(CutTurn).optional(),
+  /**
+   * 用户撤完改动那一刻，面板对过：从没被父对话收下过，它改的一个都不剩了（server/tasks/merge/merged-back.ts 记）。
+   * 之后又改了没有、现在还算不算撤光，都问 shared/turn/undone.ts，不直接读
+   */
+  undoneAt: z.string().optional(),
   buildAsk: BuildAsk.optional(), // UE 子对话申请的编译和结果（见 build-ask.ts），结果按它推回子对话
   /**
    * 子对话的交接摘要（见 ADR 0007）：submit_merge 时按模板写的关键信息加上面板补的 git 事实。

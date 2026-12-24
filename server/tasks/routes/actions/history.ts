@@ -186,7 +186,7 @@ export function historyRoutes(s: TasksScope): Hono {
       changes: changes ?? changesAfterUndo(cutTask, reverted),
     })
     await archiveChildren(s, kids.ids)
-    await afterRewind(s, task.id)
+    await afterRewind(s, task.id, !!undone.length)
     taskLog(task.id, '撤回到一条消息', {
       files: reverted.length || undefined,
       children: kids.ids.length || undefined,

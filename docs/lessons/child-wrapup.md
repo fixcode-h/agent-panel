@@ -1,5 +1,5 @@
 ---
-paths: server/tasks/merge/**, server/tasks/children/**, server/tasks/run.ts, server/tasks/helpers.ts, server/orch-mcp.ts, server/exec/worktree.ts, server/exec/worktree-status.ts, server/no-push.test.ts, server/tasks/routes/conversation/merged-kids.ts, web/src/components/tasks/Worktrees.tsx, shared/plan/index.ts
+paths: server/tasks/merge/**, server/tasks/children/**, server/tasks/run.ts, server/tasks/helpers.ts, server/orch-mcp.ts, server/exec/worktree.ts, server/exec/worktree-status.ts, server/no-push.test.ts, server/tasks/routes/conversation/merged-kids.ts, shared/turn/undone.ts, web/src/components/tasks/Worktrees.tsx, shared/plan/index.ts
 ---
 
 # 子对话收尾和独立分支
@@ -58,7 +58,8 @@ paths: server/tasks/merge/**, server/tasks/children/**, server/tasks/run.ts, ser
 
 - 规则：从没收下（合回）过、改动又被用户撤光的子对话，分支没有要合的，也没有没收下的文件。要记合回时间、收口、删分支、放行排在后面的、标父计划那一步、拉起被打断的、替父对话收下、给父对话写续接说明的，都先问 `shared/turn/undone.ts` 的 `undoneSince`（父对话收不收、父计划怎么写用 `needsRedo`），不在各自的地方补一个判断。列表里的那份（`childrenOf`、`list`）没有改动记录，要读完整的对话再问。
 - 规则：新加一处「做完了就接着往下」时，独立分支和共用目录、用户点「撤销」和「撤回到前面」、父对话自己继续和用户点「继续执行」、子对话又说了一句没改东西，都走一遍。
-- 起因：45a406b53 只在认出合回（`noteMerged`）那一处判断，50fb42c69 的父对话继续、共用目录的撤销、子对话又说一轮后的收口都没问：没交出东西的子对话被标成已完成、删掉分支，还告诉父对话「活做完了、不要重做」（2026-12-24 评审查出）。
+- 规则：「撤光了没有」不逐轮看记录猜：记录里混着用户改的、改了又改回去的，用户撤完那一刻按实际内容对一次、记下时间（`child.undoneAt`），以后只看那之后的。
+- 起因：45a406b53 只在认出合回（`noteMerged`）那一处判断，50fb42c69 的父对话继续、共用目录的撤销、子对话又说一轮后的收口都没问：没交出东西的子对话被标成已完成、删掉分支，还告诉父对话「活做完了、不要重做」（2026-12-24 评审查出）。5e76bb0d7 只看每轮的记录，单独撤掉剩下的那个文件，混着用户改动的又当成收下了（同一天复核查出）。
 - 防线：`shared/turn/undone.test.ts`、`server/tasks/routes/actions/undo-merged.test.ts`、`server/tasks/child-turn-end.test.ts` 的「撤光的子对话又说了一轮」。
 
 ## 新加一种「没做完」，收口、上报、列表、会话栏、顶层对话五处一起过
