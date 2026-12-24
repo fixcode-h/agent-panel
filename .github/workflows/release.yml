@@ -34,13 +34,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # 要沿着主干往回找早上那一刻停在哪个提交
+          fetch-depth: 0
       - id: due
         env:
           GH_TOKEN: ${{ github.token }}
           # 只经环境变量传给脚本：提交说明是任意文字，不能直接拼进命令
           HEAD_MESSAGE: ${{ github.event.head_commit.message }}
-          # 这次合并之前的主干：早上那次整个没跑时，靠它认出有前一天的提交没出
-          BEFORE: ${{ github.event.before }}
         run: node scripts/release-due.mjs
 
   # 能不能直接用 dev 那次检查的结果；判断不了就当不能，后面照常完整检查
@@ -101,6 +101,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # 等检查、排队的时候，别的那次可能已经把这个提交发出去了：备用的定时点又到了、检查得慢的旧提交排在「立即发」后面。
+      # 到这里同时只有一次在跑，再核对一遍；手动运行的照出
+      - name: 核对这个提交还没发过
+        id: again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-due.mjs --again
       - run: npm ci
       # 用例数不设上限（ADR 0031）：出包时和上一个正式版对比，涨了多少写进这次运行的摘要
       - name: 用例数对比
@@ -124,10 +131,13 @@ jobs:
           run-id: ${{ needs.reuse.outputs.tray_run }}
           github-token: ${{ github.token }}
       - name: 出包
+        if: steps.again.outputs.due == 'true'
         run: node scripts/package.mjs ${{ steps.ver.outputs.version }} --require-tray
       - name: 生成更新说明
+        if: steps.again.outputs.due == 'true'
         run: node scripts/release-notes.mjs ${{ steps.ver.outputs.version }} main > release/notes.md
       - name: 发布到 Releases
+        if: steps.again.outputs.due == 'true'
         # 发布逻辑在 scripts/release-publish.mjs：对瞬时失败（HTTP 5xx / 超时 / 网络）重试，4xx 直接失败。
         # 起因：出包 run 40292001333 在 gh release create 上撞到 GitHub API 504，一次瞬时故障就让整个出包失败。
         env:

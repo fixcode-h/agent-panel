@@ -97,6 +97,7 @@ node scripts/lessons.mjs --list             # 所有分片，只列标题
 | [prompts.md](./prompts.md)                       | 给 Agent 的提示词                       |
 | [search-prompt.md](./search-prompt.md)           | 找代码的提示词                          |
 | [prompt-delta.md](./prompt-delta.md)             | 续接只发增量的提示词                    |
+| [release.md](./release.md)                       | 自动出包                                |
 | [retry.md](./retry.md)                           | 报错后的重试                            |
 | [review.md](./review.md)                         | 收尾评审                                |
 | [rpc-steer.md](./rpc-steer.md)                   | 常驻协议的插话                          |
@@ -112,6 +113,7 @@ node scripts/lessons.mjs --list             # 所有分片，只列标题
 | [test-child-scripts.md](./test-child-scripts.md) | 测试里起的子进程脚本                    |
 | [tooling.md](./tooling.md)                       | 面板工具通道（MCP）和 AI 的用法         |
 | [triage.md](./triage.md)                         | 父对话分诊和就地微改动                  |
+| [turn-undo.md](./turn-undo.md)                   | 每轮改动的撤销                          |
 | [ui-check-demo-data.md](./ui-check-demo-data.md) | 界面检查：改预置数据                    |
 | [ui-check-ready.md](./ui-check-ready.md)         | 界面检查：等页面真的准备好再操作        |
 | [ui-check-transient.md](./ui-check-transient.md) | 界面检查：会自己消失的元素              |
