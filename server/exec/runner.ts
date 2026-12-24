@@ -52,11 +52,12 @@ import { afterProcess, finishTurn } from './run-finish.ts'
 import { attachPlugins, hookMark, prepareLaunch, resolveTarget } from './run-setup.ts'
 import { createSteering } from './run-steer.ts'
 import { freshRetry, recoverFailure, type RetryState } from './run-recover.ts'
+import { runSeat } from './run-key.ts'
 // runAgent 里职责完整的几块拆在这些文件：模型和上限、选会话、拼输入、启动参数、进程没跑完一轮时交回什么
 import { windowLookup } from './model-run.ts'
+import { tierOf } from '../../shared/settings.ts'
 import { turnSupport } from '../hooks/support.ts'
 import { supportRecord } from '../../shared/models/support.ts'
-import { tierOf } from '../../shared/settings.ts'
 import { pickSession } from './session-pick.ts'
 import { exitResult, idleWarning } from './exit-result.ts'
 import { bugAskRedirect } from '../../shared/bug/no-ask.ts'
@@ -79,8 +80,11 @@ export async function gatedRunAgent(ctx: RealContext, call: AgentCall): Promise<
 }
 
 async function runWithSlot(ctx: RealContext, call: AgentCall): Promise<AgentResult> {
+  // 这次调用（连同自动重跑）在用谁家的哪个模型：选好了登记，不管怎么结束都在这里注销（run-key.ts）
+  const seat = runSeat()
+  const run = () => runAgent(ctx, call, freshRetry(seat)).finally(() => seat.free())
   const api = callApi(ctx, call)
-  if (!api) return runAgent(ctx, call)
+  if (!api) return run()
   const key = slotKey(ctx.task.id, call.step?.id ?? '')
   const slot = new ApiSlot(api.id, api.name)
   const signal = call.signal ? anySignal(ctx.signal, call.signal) : ctx.signal
@@ -90,7 +94,7 @@ async function runWithSlot(ctx: RealContext, call: AgentCall): Promise<AgentResu
   const prev = apiSlots.get(key)
   apiSlots.set(key, slot)
   try {
-    return await runAgent(ctx, call)
+    return await run()
   } finally {
     slot.drop()
     if (apiSlots.get(key) === slot) {
@@ -105,7 +109,7 @@ async function runAgent(
   ctx: RealContext,
   call: AgentCall,
   /** 一串自动重跑之间接着传的记录（见 run-recover.ts） */
-  rs: RetryState = freshRetry(),
+  rs: RetryState,
 ): Promise<AgentResult> {
   const { retried, retryCarry, envStalls } = rs
   // 单独终止这一次调用（界面上终止一个子任务）：和整个任务的停止信号合在一起，后面统一看 ctx.signal
@@ -120,9 +124,9 @@ async function runAgent(
   // 本轮开始的索引：重试成功时只收这一轮以后的卡（用户插话会往同一轮里再 push user，不能按 role 猜边界）
   const turnStart = task.messages.length
   // 用哪个角色、哪个 CLI、哪个模型和目录（不能跑就交回原因）在 run-setup.ts
-  const target = await resolveTarget(ctx, call)
-  if (target.error !== undefined) return { ok: false, error: target.error }
-  const { found, agent, cliId, def, cs, cwd, model, entries, requested, effort, manual, limits } = target
+  const target = await resolveTarget(ctx, call, rs.seat)
+  if (target.error !== undefined) return { ok: false, error: target.error, kind: target.kind }
+  const { found, agent, cliId, def, cs, cwd, model, entries, requested, effort, manual } = target
   const op = call.op
   // 对话（不属于节点的调用）才能插话、分叉、撤回
   const chat = !step && sessionKey === task.agentId && task.mode !== 'workflow'
@@ -130,11 +134,11 @@ async function runAgent(
   // 子任务也查「没有响应」：以前只查对话，子任务卡在网关上只剩 30 分钟的空闲超时兜底，派它的对话一直干等
   const helperWatch = !!step && !!call.stallRetry && !op
   // 停在等下一句的进程还配不配得上现在的选择（换了 CLI / 模型 / 强度 / 语言 / 目录）：still-current.ts
-  const stillCurrent = makeStillCurrent({ task, found, settings, cliId, model, cwd })
+  const stillCurrent = makeStillCurrent({ task, found, settings, run: target.run, cwd })
   // 这次调用各阶段共享的可变状态，谁读谁写见 run-state.ts。预热期间的输出不记进对话；用户发来第一句后开始正常记
   const st = newRunState(prewarm, call.prompt)
   // 接哪个会话、要不要带上之前的对话（换了 CLI / 模型 / 目录、回退、接口拒绝历史）在 session-pick.ts
-  const { resume, fork, carry, asker, rewind, mixed, note } = pickSession({
+  const { resume, fork, carry, asker, rewind, mixed, note, stale } = pickSession({
     ...target,
     task,
     apis: settings.apis,
@@ -144,7 +148,9 @@ async function runAgent(
     prewarm,
     retryCarry,
   })
-  const windowFor = await windowLookup(cliId, model, limits, cs, entries)
+  // 连记录一起删：这次没开出会话就断了的话，留着下次会以为旧会话就是现在这家开的
+  if (stale) for (const box of [task.sessions, task.sessionDirs]) delete box[sessionKey]
+  const windowFor = await windowLookup(target)
   /** 上下文超长降级时留给旧对话的 token 预算：剩下的给角色设定、提示词和这一轮的要求 */
   const carryBudget = () => Math.max(MIN_CLIP_TOKENS * 2, Math.floor(windowFor(model) * CONTEXT_CARRY_SHARE))
   // 丢会话重开带给新会话的之前的对话：节点用完整提示就够，审查只看改动，都不带；压缩按它写摘要
@@ -208,13 +214,15 @@ async function runAgent(
   const prevUsage = task.usage.agents[agentId]
   if (prevUsage && prevUsage.model !== model && !ownContext(task, owner))
     Object.assign(prevUsage, { model, window: windowFor(model) })
-  if (owner) Object.assign(stepUsage(owner), { model, window: windowFor(model) })
+  if (owner) Object.assign(stepUsage(owner), { model, window: windowFor(model), cli: cliId, api: cs.api?.id ?? '' })
 
   /** 这个 Agent 的用量记录（速度、累计输出），没有就建一条；上下文占用记在 cu()（对话里的子任务不写角色那一条） */
   const au = () => agentUsage(task, agentId, model, windowFor(model))
   const cu = contextUsage(task, owner, au)
   // 按这一轮模型的档位加强扶持（钩子档位、推送条数、计划提醒）：会话栏按这份写「已按弱模型加强扶持」
-  const support = await turnSupport(model, cs.api, entries, tierOf(agent.model)?.id)
+  // 只认角色、节点自己写的档；临时改道换过去的那家不是按这一档配的，按模型自己的档算
+  const slot = target.run.swapped ? undefined : tierOf(agent.model)?.id
+  const support = await turnSupport(model, cs.api, entries, slot)
   if (chat) au().support = supportRecord(support)
   // 写入等结果成功才记成改动（被钩子拦下、失败的不算），见 file-events.ts
   const fileEvents = createFileEvents(
@@ -360,10 +368,7 @@ async function runAgent(
     ctx,
     task,
     st,
-    def,
-    cliId,
-    model,
-    entries,
+    target,
     sessionKey,
     cwd,
     owner,
@@ -488,6 +493,8 @@ async function runAgent(
     mcp: plugins?.servers.length ? plugins.servers : undefined,
     projectMcp: plugins?.projectMcp,
     cliId,
+    // 这一轮的设置：不传的话接口地址、密钥会按这个 CLI 自己绑的那家取，模型却是这一轮那家的
+    settings: target.turn,
     command: cs.command,
     build,
     cwd,

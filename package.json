@@ -23,6 +23,7 @@
     "docs:bugs:check": "node scripts/doc-bugs.mjs --check",
     "docs:modules": "node scripts/doc-modules.mjs",
     "gen:host-modules": "node scripts/gen-host-modules.mjs",
+    "gen:unmount": "node scripts/gen-unmount.mjs",
     "test:e2e": "node scripts/e2e.mjs",
     "test:e2e:wsl": "wsl -e bash -lc \"npm run test:e2e\"",
     "test:unit": "node scripts/unit-tests.mjs",

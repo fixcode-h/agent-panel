@@ -3,6 +3,7 @@ import { toast } from '@/lib/toast'
 import { Plus, Square, X } from 'lucide-react'
 import type { Task, TaskRule } from '@shared/schema'
 import { api } from '@/lib/api'
+import { useData } from '@/lib/data'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FormSection, Input, Textarea } from '@/components/ui/input'
@@ -32,8 +33,11 @@ export function ConversationSettingsDialog({
   const [rule, setRule] = useState('')
   const [custom, setCustom] = useState(!!task.childRun)
   const [run, setRun] = useState<ChatRun>(task.childRun ?? { cli: '', model: '', effort: '' })
-  // 存下实际的 CLI / 模型 / 强度：空值是「默认」，之后改了默认 CLI 子对话也不会悄悄跟着变
-  const resolved = useChatRun(run).run
+  // 存下实际的选择：空值是「默认」，之后改了默认 CLI 子对话也不会悄悄跟着变。
+  // 按全局三档走的不点名 Agent，存那一档：全空等于没指定，又按「执行」角色自己的配置了
+  const { settings } = useData()
+  const { save: pick } = useChatRun(run)
+  const resolved = { ...pick, model: pick.model || (pick.cli ? '' : settings?.tiers.defaultModel || '@high') }
   const [busy, setBusy] = useState(false)
   const [stopping, setStopping] = useState(false)
 

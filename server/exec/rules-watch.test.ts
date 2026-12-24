@@ -110,8 +110,13 @@ test('等着的时候改了全局说明、称呼：同样重开', async () => {
 test('下一句点名了它没带的技能：重开才带得上；已经带着的、面板推的消息里提到的不算', async () => {
   const p = waiting({ carried: ['grilling'] })
   assert.equal(await p.send(msg('按技能 grilling 问我')), 'ok')
-  assert.equal(await p.send(msg('后台命令输出：技能 brainstorming', { panel: 'background' })), 'ok')
-  assert.equal(await p.send(msg('按技能 brainstorming 想三个方案')), 'stale')
+  assert.equal(await p.send(msg('后台命令输出：技能 openspec', { panel: 'background' })), 'ok')
+  assert.equal(await p.send(msg('按技能 openspec 写')), 'stale')
+
+  // 用户还打下线了的旧名字：看接替它的那个带没带
+  const old = waiting({ carried: ['grilling'] })
+  assert.equal(await old.send(msg('按技能 brainstorming 想三个方案')), 'ok')
+  assert.equal(await old.send(msg('按 lua-architecture 写')), 'stale')
 })
 
 test('核对不了（角色读不出来、角色被删了）：照常交给它，不扣下用户的话', async () => {

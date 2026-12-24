@@ -57,7 +57,8 @@ export const DocOptimizeInput = z.object({
   content: z.string().max(DOC_MAX),
   /** 想怎么改；为空时按通用的标准优化 */
   request: z.string().trim().max(4000).default(''),
-  cli: z.string().min(1),
+  /** 点名用哪个 CLI；空着按 model 算（「供应商::模型」、档位），model 也空着就用默认模型 */
+  cli: z.string().default(''),
   model: z.string().trim().default(''),
   effort: z.string().trim().default(''),
 })

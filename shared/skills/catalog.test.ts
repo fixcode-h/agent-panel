@@ -9,6 +9,9 @@ import test from 'node:test'
 import { ModelSupportData, resolveSupport } from '../models/support.ts'
 import type { HookFacts } from '../hooks/index.ts'
 import { pickSituational, type SituationCtx } from '../hooks/situational.ts'
+import { setInstalledPlugins } from '../plugins/index.ts'
+import { PluginManifest } from '../plugins/types.ts'
+import { RETIRED_SKILL_MAP, namedSkills, resolveSkills } from '../skill-guide.ts'
 import { BUILTIN_SKILLS, alwaysSkills, builtinSkillSource, pluginSkillSource, skillCatalog } from './catalog.ts'
 import { commandMatches } from './commands.ts'
 import { skillPathText, skillPushText } from './push-text.ts'
@@ -25,13 +28,45 @@ test('技能目录：skills/ 下每个自带技能都有一行，不自动推的
     .flatMap((d) => readdirSync(path.join(root, 'skills', d.name)))
     .sort()
   assert.deepEqual(BUILTIN_SKILLS.map((s) => s.name).sort(), dirs)
-  for (const n of ['brainstorming', 'grilling', 'openspec', 'task-records']) {
+  for (const n of ['grilling', 'openspec']) {
     const s = BUILTIN_SKILLS.find((x) => x.name === n)!
     assert.equal(s.autoPush, false, n)
     assert.deepEqual(s.when, [], n)
   }
-  // 特化技能先推它扩展的通用技能
-  assert.equal(BUILTIN_SKILLS.find((x) => x.name === 'ue-project-structure')!.base, 'project-structure')
+})
+
+test('下线的技能：接替它的都在目录里，自己不在；用户还打旧名字时换成接替的', () => {
+  const live = new Set(BUILTIN_SKILLS.map((s) => s.name))
+  for (const [old, heir] of Object.entries(RETIRED_SKILL_MAP)) {
+    assert.ok(!live.has(old), `${old} 已经下线，目录里不该有`)
+    // 接替者自己又下线时，旧名字要直接指到最后那个，不能留一条断掉的链
+    if (heir) assert.ok(live.has(heir), `${old} 的接替者 ${heir} 不在目录里`)
+  }
+  assert.deepEqual(namedSkills('按技能 brainstorming 想三个方案，再按 lua-architecture 写', live), [
+    'grilling',
+    'lua-code-style',
+  ])
+  assert.deepEqual(namedSkills('按 project-structure 看一下', live), [], '没有接替的当没点名')
+  // 用户自己有个技能恰好还叫这个名字：他说的是自己那份
+  assert.deepEqual(namedSkills('按 task-records 记', [...live, 'task-records']), ['task-records'])
+  assert.deepEqual(namedSkills('按 task-records 和 project-documentation 记', live), ['project-documentation'])
+})
+
+test('插件并掉的技能：新版插件换成接替的；面板先更新、插件还是旧版时旧技能还在，不换', () => {
+  const said = '按 ue-gametest-verify 跑一下'
+  const plugin = (skillGuide: Record<string, string>) =>
+    setInstalledPlugins([PluginManifest.parse({ id: 'ue', name: 'UE', version: '1.0.0', skillGuide }) as never])
+  try {
+    plugin({ 'ue-gametest-authoring': '写和跑' })
+    assert.deepEqual(resolveSkills(['ue-gametest-verify', 'ue-gametest-authoring']), ['ue-gametest-authoring'])
+    assert.deepEqual(namedSkills(said, ['ue-gametest-authoring']), ['ue-gametest-authoring'])
+    plugin({ 'ue-gametest-authoring': '写', 'ue-gametest-verify': '跑' })
+    const both = ['ue-gametest-verify', 'ue-gametest-authoring']
+    assert.deepEqual(resolveSkills(both), both)
+    assert.deepEqual(namedSkills(said, both), ['ue-gametest-verify'])
+  } finally {
+    setInstalledPlugins([])
+  }
 })
 
 test('技能条件：改文件按通配认路径，Windows 绝对路径、反斜杠也认；读文件不算改', () => {
@@ -121,13 +156,13 @@ test('技能规则：从目录生成情境规则，强模型也推、不占情�
   const ids = rules.map((r) => r.id)
   assert.ok(ids.includes('skill:lua-code-style'))
   assert.ok(ids.includes('skill:systematic-debugging:after'))
-  assert.ok(!ids.some((x) => x.startsWith('skill:brainstorming')))
+  assert.ok(!ids.some((x) => x.startsWith('skill:grilling')))
   const c = ctx(edit('G:\\Game\\Script\\a.lua'))
   // limit 0：普通情境规则一条都不推，技能照推（技能推送不按扶持档位、不算条数）
   const hit = pickSituational(c, new Map(), 0, rules)
   assert.deepEqual(
     hit.map((x) => x.skill),
-    ['lua-code-style', 'lua-architecture', 'coding-standards'],
+    ['lua-code-style', 'coding-standards'],
   )
   const off = skillCatalog([builtinSkillSource], { 'lua-code-style': { on: false } })
   assert.ok(!skillRules(off).some((r) => r.skill === 'lua-code-style'))

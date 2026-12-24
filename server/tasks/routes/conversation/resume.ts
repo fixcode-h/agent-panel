@@ -9,9 +9,9 @@ import { askFirst, releaseAskFirst } from '../../../../shared/plan/ask-first.ts'
 import { endStopRelease } from '../../../../shared/grants/store.ts'
 import { kidsSkipNote, rearmKidWait, resumeNote, sortStoppedKids } from '../../../../shared/resume-kids.ts'
 import { closeFlow, reportPending, dropEndNotes, taskDeleted, withAttachments } from '../../../../shared/task.ts'
-import { withTaskModel, retryModelPatch } from '../../../../shared/tasks/run.ts'
+import { retryModelPatch } from '../../../../shared/tasks/run.ts'
+import { convRun } from '../../../../shared/providers/redirect.ts'
 import { rewaitDiagnosis } from '../../../../shared/tasks/settle.ts'
-import { agentRun } from '../../../../shared/settings.ts'
 import { getSettings } from '../../../settings.ts'
 import { taskLog } from '../../log.ts'
 import { log } from '../../../log.ts'
@@ -67,6 +67,7 @@ export function resumeRoutes(s: TasksScope): Hono {
       'cli',
       'model',
       'effort',
+      'quotaResume',
       'workflows',
       'skillSlots',
       'workflowName',
@@ -111,13 +112,14 @@ export function resumeRoutes(s: TasksScope): Hono {
         }
         const agent = task.agentId ? agents.find((a) => a.id === task.agentId) : { ...defaultAgent(), id: '' }
         // 角色被删了也能重试（按内置助手跑，见 turnRole），这时没有角色的 CLI 可比，用对话定下的
-        const cli = agent
-          ? agentRun(withTaskModel(agent, task), await getSettings()).cli
-          : task.cli || task.sessionCli || ''
+        const cli = agent ? convRun(agent, task, await getSettings()).cli : task.cli || task.sessionCli || ''
         Object.assign(
           entry.task,
           retryModelPatch(task, { cli, model: model.trim(), efforts: Array.isArray(efforts) ? efforts : undefined }),
         )
+        // 用户自己另选了：这个对话里临时换过的供应商作废，不然按改道换走，选的这个等于没选
+        const { quotaResume } = entry.task
+        if (quotaResume?.swaps) entry.task.quotaResume = { ...quotaResume, swaps: undefined }
         taskLog(id, '换个模型重试', { model: model.trim() })
       }
       let fresh: Workflow | undefined

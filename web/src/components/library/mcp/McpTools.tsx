@@ -4,6 +4,7 @@ import { ArrowRightToLine, CircleAlert, Globe, Loader2, Pencil, Plus, Terminal, 
 import type { McpEntry, McpOverview } from '@shared/library'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
+import { useMounts } from '@/lib/mounts/use-mounts'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { Segmented } from '@/components/ui/segmented'
@@ -15,11 +16,12 @@ import { CliTag } from '@/components/library/parts'
 import { AssistDialog } from '@/components/assist/LazyAssistDialog'
 import { isPluginEntry } from '@shared/mcp-library/plugin-entry'
 import { McpEntryDialog, type McpDiagnose } from './McpEntryDialog'
+import { McpOutside } from './McpOutside'
 import { mcpSummary } from './mcp-form'
 
 /**
  * 你装的 MCP 工具：列表、开关、增删改。面板里装的存面板的库，启动 Agent 时带过去（ADR 0104 三期）；
- * Agent 自己配置里已有的只读，一行一个「移到面板」。图标栏的「MCP 工具」页和设置 →「MCP」→「你装的 MCP」共用
+ * Agent 自己配置里已有的只读，一行一个「收进面板」（只复制，它那份留着）；自己的服务能勾「外面也用」（ADR 0113）。图标栏的「MCP 工具」页和设置 →「MCP」→「你装的 MCP」共用
  * （用户 2026-12-06「这个在这个页面也直接列出来」）；frame 决定「添加」按钮和列表放在哪
  */
 export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) => ReactNode }) {
@@ -27,6 +29,8 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
   const [error, setError] = useState('')
   const [edit, setEdit] = useState<McpEntry | 'new' | null>(null)
   const [del, setDel] = useState<McpEntry | null>(null)
+  // 「外面也用」勾的是挂载页的同一份；库里加了、删了服务，它收到推送自己重取
+  const mounts = useMounts()
 
   useEffect(() => {
     api
@@ -35,13 +39,13 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
       .catch((e) => setError((e as Error).message))
   }, [])
 
-  // 正在移到面板的那一条（按钮转圈、不能重复点）
+  // 正在收进面板的那一条（按钮转圈、不能重复点）
   const [adopting, setAdopting] = useState('')
   const adopt = async (s: McpEntry) => {
     setAdopting(s.name)
     try {
       setData(await api.adoptMcpTool(s.name))
-      toast.success(t('已把「{name}」移到面板，启动 Agent 时带上', { name: s.name }))
+      toast.success(t('「{name}」收进面板了，启动 Agent 时带上；外面也继续用它原来那份', { name: s.name }))
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -87,7 +91,7 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
                     </Badge>
                   )}
                   {s.own && (
-                    <Badge title={t('在这个 Agent 自己的配置文件里，你在终端里用它时也会加载。面板只看不改')}>
+                    <Badge title={t('在这个 Agent 自己的配置文件里，不经面板打开它时也会加载。面板只看不改')}>
                       {t('Agent 自己的配置')}
                     </Badge>
                   )}
@@ -118,7 +122,7 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
                     size="sm"
                     variant="secondary"
                     disabled={!!adopting}
-                    title={t('存进面板的库，以后启动 Agent 时带上；能这样带的 Agent 配置里的那一份会删掉')}
+                    title={t('复制一份进面板，以后启动 Agent 时带上；它自己配置里那份留着，外面照常用')}
                     onClick={() => void adopt(s)}
                   >
                     {adopting === s.name ? (
@@ -126,7 +130,7 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
                     ) : (
                       <ArrowRightToLine className="h-3.5 w-3.5" />
                     )}
-                    {t('移到面板')}
+                    {t('收进面板')}
                   </Button>
                 </>
               ) : (
@@ -143,7 +147,17 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
                       </label>
                     ))}
                   </div>
-                  <span className="flex items-center gap-0.5">
+                </>
+              )}
+              {!s.own && (
+                // 第二行：外面用不用 + 编辑删除。按钮跟着上面那排开关的话，放不下时会单独掉到左边
+                <div className="flex basis-full items-start justify-end gap-3 sm:pl-8">
+                  <McpOutside
+                    entry={s}
+                    mounts={mounts}
+                    nameOf={(id) => data.clis.find((c) => c.id === id)?.name ?? id}
+                  />
+                  <span className="flex shrink-0 items-center gap-0.5">
                     <Button
                       size="icon-sm"
                       variant="ghost"
@@ -163,7 +177,7 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </span>
-                </>
+                </div>
               )}
             </li>
           ))}
@@ -171,7 +185,9 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
       )}
       {data && (
         <p className="text-footnote leading-relaxed text-subtle">
-          {t('在面板里装的存在面板里，启动 Agent 时带过去，不写进 Agent 自己的配置。')}
+          {t(
+            '在面板里装的存在面板里，启动 Agent 时带过去；勾了「外面也用」的，挂载时也写进那个 Agent 的配置，不经面板打开它、面板没开都能用。',
+          )}
           {!!data.clis.filter((c) => !c.perProject).length &&
             t('{names} 没有这样带的办法，交给它的会写进它自己的配置。', {
               names: data.clis
@@ -199,7 +215,9 @@ export function McpTools({ frame }: { frame: (add: ReactNode, body: ReactNode) =
         open={!!del}
         onOpenChange={(o) => !o && setDel(null)}
         title={t('删除「{name}」？', { name: del?.name ?? '' })}
-        description={t('会从面板的 MCP 库里删掉它，从下一轮对话起不再带上；写进了 Agent 自己配置的那几份也一起移除。')}
+        description={t(
+          '会从面板的 MCP 库里删掉它，从下一轮对话起不再带上；勾了「外面也用」的，写进 Agent 配置的那份也一起撤掉。Agent 自己配置里原来就有的不动。',
+        )}
         onConfirm={async () => {
           try {
             setData(await api.deleteMcpTool(del!.name))
@@ -224,11 +242,10 @@ function ScopeNote({ entry, data }: { entry: McpEntry; data: McpOverview }) {
       <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
       <span>
         {fallback &&
-          t('{names} 没有启动时带的办法，写进了它自己的配置：所有项目都会加载，你在终端里用它时也会。', {
+          t('{names} 没有启动时带的办法，写进了它自己的配置：所有项目都会加载，在面板外打开它时也会。', {
             names: fallback,
           })}
-        {own &&
-          t('{names} 的全局配置里还有一份不一样的同名工具（多半是在 Agent 里自己加的），面板没动它。', { names: own })}
+        {own && t('{names} 自己的配置里还有一份同名但不一样的：在面板里用面板这份，在外面用它那份。', { names: own })}
       </span>
     </p>
   )
@@ -258,12 +275,7 @@ function EditDialog({
       clisLabel={t('交给哪些 Agent')}
       test={api.testMcpTool}
       save={async (server, clis) =>
-        onSaved(
-          await api.saveMcpTool(entry ? 'update' : 'create', server, clis, {
-            activation,
-            ...(entry && { previous: entry }),
-          }),
-        )
+        onSaved(await api.saveMcpTool(entry ? 'update' : 'create', server, clis, activation))
       }
       onDiagnose={setAi}
       onClose={onClose}
@@ -282,7 +294,7 @@ function EditDialog({
             />
             <span className="text-footnote text-subtle">
               {activation === 'global'
-                ? t('面板里所有项目的对话都带上，不写进 Agent 自己的配置。')
+                ? t('面板里所有项目的对话都带上。')
                 : t('只在项目设置「能力」里打开了它的项目里，每轮对话交给 Agent。')}
               {!!written.length &&
                 t('{names} 没有启动时带的办法，对它仍写进它自己的配置。', {

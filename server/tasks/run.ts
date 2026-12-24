@@ -7,9 +7,10 @@ import { withConvLessons } from '../knowledge/agent-record.ts'
 import { taskWorkflows } from '../../shared/flow/index.ts'
 import { releaseAskFirst } from '../../shared/plan/ask-first.ts'
 import { beginRun, dropEndNotes, trackWait, taskDeleted, withAttachments } from '../../shared/task.ts'
-import { withTaskModel } from '../../shared/tasks/run.ts'
+import { withChildRun } from '../../shared/tasks/run.ts'
+import { convRun } from '../../shared/providers/redirect.ts'
 import { settledTodos, turnRole } from '../../shared/conv-mode.ts'
-import { agentRun, defaultCli } from '../../shared/settings.ts'
+import { agentCli } from '../../shared/settings.ts'
 import { getCli } from '../../shared/clis.ts'
 import { expandSlash } from '../slash.ts'
 
@@ -151,26 +152,14 @@ export function createRun(sc: TasksScope) {
         ? (sc.live.get(task.parentTaskId)?.task ?? sc.store.known(task.parentTaskId) ?? parentTask)
         : entry.task
     const rootId = task.parentTaskId || task.id
-    // 父对话在对话设置里给子对话定了 CLI / 模型 / 思考强度：子对话的角色按它跑。
-    // 换了 CLI 时角色原来的模型、强度是另一个 CLI 的，没另外指定就用新 CLI 的默认
+    // 父对话在对话设置里给子对话定了 CLI / 模型 / 思考强度：子对话的角色按它跑
     const childRun = parentTask?.childRun
-    if (childRun && (childRun.cli || childRun.model || childRun.effort))
-      agents = agents.map((a) => {
-        if (a.id !== task.agentId) return a
-        const cli = childRun.cli || a.cli
-        const same = cli === a.cli
-        return {
-          ...a,
-          cli,
-          model: childRun.model || (same ? a.model : ''),
-          effort: childRun.effort || (same ? a.effort : ''),
-        }
-      })
+    if (childRun) agents = agents.map((a) => (a.id === task.agentId ? withChildRun(a, childRun) : a))
     // 这一轮启动时的选择，用来判断执行中用户有没有换 CLI/模型/强度。
     // 不用 Agent 角色的对话（agentId 为空）按默认 Agent 的配置算，CLI、模型取任务里选的那一套
     // Chat 页选的角色被删了也按内置助手的配置算（和 runner 的 turnRole 同一个口径）
     const startAgent = turnRole(task, agents, task.agentId)
-    const startedRun = startAgent ? agentRun(withTaskModel(startAgent, task), settings) : undefined
+    const startedRun = startAgent ? convRun(startAgent, task, settings) : undefined
     // 项目里用分派角色（协调器）的顶层对话就是父对话：分诊、派单，只做护栏内的就地微改动
     const coordinatorRole = !task.parentTaskId && !!task.projectId && !!startAgent?.canDelegate
     // UE 项目（目录里有 .uproject）的编译归父对话：子对话申请，父对话按申请占位编译
@@ -213,7 +202,7 @@ export function createRun(sc: TasksScope) {
       trackWait(entry.task)
       entry.rev++
       // 对话的 CLI 回复完会常驻等下一句，不等进程结束：第一次回复完就起标题
-      if (entry.task.turnDoneAt) sc.nameOnce(entry.task, startedRun?.cli ?? '')
+      if (entry.task.turnDoneAt) sc.nameOnce(entry.task, startedRun)
       // 流式输出时最多每 3 秒落盘一次，关键节点（节点开始/结束、调用完成、提问、等用户决定、这一轮收尾）
       // 都走 changed(true) 立即落盘（消息文件也不走合并窗口），所以节流只影响正在输出途中的中间态。
       // 从 1 秒放宽到 3 秒：指纹已经是增量的（见 task-store 的 createStampTracker），
@@ -339,12 +328,17 @@ export function createRun(sc: TasksScope) {
   }
 
   /**
-   * 工作流里输入的「/命令」：节点和追加要求都用默认 CLI，按它把命令、Skill 展开成普通的要求。
+   * 工作流里输入的「/命令」：按没指定时用的那个 CLI 把命令、Skill 展开成普通的要求。
    * 没有展开（不是命令、找不到）时返回空
    */
   async function expandForWorkflow(tk: Pick<Task, 'mode' | 'worktree' | 'projectId' | 'id'>, text: string) {
     if (tk.mode !== 'workflow' || !text.trim().startsWith('/')) return ''
-    const out = await expandSlash(text, defaultCli(await getSettings()), await sc.taskDir(tk), false).catch(() => text)
+    const out = await expandSlash(
+      text,
+      agentCli({ cli: '', model: '' }, await getSettings()),
+      await sc.taskDir(tk),
+      false,
+    ).catch(() => text)
     return out === text ? '' : out
   }
 

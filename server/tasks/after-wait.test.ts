@@ -342,20 +342,25 @@ test('等额度恢复：读设置、查用量的时候用户自己接手了，�
     )
   const live = new Map()
   const resumed: string[] = []
-  const { quotaAfterFail } = createQuotaResume({
-    store: seed,
-    live,
-    shuttingDown: false,
-    deps: {
-      agents: {
-        list: async () => {
-          await door.pass()
-          return []
+  const { quotaAfterFail } = createQuotaResume(
+    {
+      store: seed,
+      live,
+      shuttingDown: false,
+      deps: {
+        agents: {
+          list: async () => {
+            await door.pass()
+            return []
+          },
         },
       },
-    },
-    routes: { request: async (url: string, o: RequestInit) => (resumed.push(`${url} ${o.body}`), new Response('{}')) },
-  } as never)
+      routes: {
+        request: async (url: string, o: RequestInit) => (resumed.push(`${url} ${o.body}`), new Response('{}')),
+      },
+    } as never,
+    async () => [{ id: 'codex', enabled: true, installed: true }] as never,
+  )
   const run = async (id: string, during: () => Promise<void> | void) => {
     const g = door.arm()
     const done = quotaAfterFail(id)
@@ -368,7 +373,11 @@ test('等额度恢复：读设置、查用量的时候用户自己接手了，�
 
   const alone = await failed()
   const moved = await run(alone.id, () => {})
-  assert.equal(moved.cli, 'codex', '没人接手：按备用顺序换')
+  assert.deepEqual(
+    moved.quotaResume?.swaps?.map((x) => x.to),
+    [{ cli: 'codex', model: 'other' }],
+    '没人接手：按备用顺序换',
+  )
   // 带上 auto：不是用户点的「继续」，计划停在「先问用户」的不解除
   assert.deepEqual(resumed, [`/${alone.id}/resume {"auto":true}`])
 
@@ -380,7 +389,7 @@ test('等额度恢复：读设置、查用量的时候用户自己接手了，�
     tk.status = 'running'
     live.set(tk.id, { task: tk })
   })
-  assert.notEqual(mine.cli, 'codex')
+  assert.equal(mine.quotaResume, undefined)
   assert.equal(mine.status, 'running')
   assert.deepEqual(ids(mine), ['u1', 'e1', 'u2'])
 

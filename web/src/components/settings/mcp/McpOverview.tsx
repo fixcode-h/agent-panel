@@ -3,7 +3,7 @@ import { CircleAlert, CircleCheck, CircleMinus, CircleX, RotateCw } from 'lucide
 import { mcpCatalogContract as C } from '@shared/api-contract/mcp-catalog'
 import type { Audience, CatalogSource, McpCheckResult } from '@shared/mcp-catalog/types'
 import { t } from '@shared/i18n'
-import { defaultCli } from '@shared/settings'
+import { plainCli } from '@/lib/models/chat-run'
 import { call } from '@/lib/api/call'
 import { useData } from '@/lib/data'
 import { cn } from '@/lib/utils'
@@ -96,7 +96,7 @@ const KINDS: Audience[] = ['parent', 'child', 'helper', 'node', 'chat']
 /** 检查 Agent 能拿到什么：服务端按真实规则现算（插件的 tools(run) 用预演模式问），不开对话、不起 CLI */
 function CheckCard() {
   const { projects, agents, clis, settings } = useData()
-  const defCli = settings ? defaultCli(settings) : ''
+  const defCli = settings ? plainCli(settings) : ''
   const [projectId, setProjectId] = useState(() => projects[0]?.id ?? '')
   const [agentId, setAgentId] = useState('')
   const [cli, setCli] = useState(() => defCli || clis.find((c) => c.enabled)?.id || 'claude')

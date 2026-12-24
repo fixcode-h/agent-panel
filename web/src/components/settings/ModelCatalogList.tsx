@@ -14,7 +14,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 
 /**
- * 设置 → 默认 Agent → 模型目录：列出内置 + 补充目录里的全部模型（按厂商分组，可搜索），
+ * 设置 → 模型 → 模型目录：列出内置 + 补充目录里的全部模型（按厂商分组，可搜索），
  * 和「联网检查新模型」：用户点按钮才让 Agent 联网查各厂商官方文档，查到的新模型让用户勾选后再写进补充目录。
  */
 

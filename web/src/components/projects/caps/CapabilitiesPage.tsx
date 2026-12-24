@@ -14,8 +14,10 @@ import { CapabilityCard } from '@/components/ui/capability-card'
 import { CapabilityBlockHeader, CapabilityItem, CapabilityItemList } from '@/components/ui/capability-item'
 import { pluginIcon } from '@/plugins/icon'
 import { usePluginProjectSections } from '@/plugins/registry'
+import { ProjectGuideCard } from '@/components/settings/mounts/ProjectGuide'
 import { PageIntro } from '../settings/parts'
 import type { SetDraft } from '../settings/project-draft'
+import type { ProjectDocsState } from '../settings/use-project-docs'
 import { itemOn, type CapItem } from './caps-items'
 import { panelMcpItem, useCapsLists } from './use-caps-data'
 import { CapsLoadSummary } from './CapsLoadSummary'
@@ -33,6 +35,7 @@ export function CapabilitiesPage({
   setDraft,
   probe,
   recommended,
+  docs,
   onSection,
 }: {
   isNew: boolean
@@ -43,6 +46,8 @@ export function CapabilitiesPage({
   probe: { rows: CapabilityPluginRow[] | null; error: string }
   /** 新建项目时按目录自动打开了的插件（顶上的推荐提示用） */
   recommended: string[]
+  /** 项目的说明文件：在 AGENTS.md 里写指路之后，那一页的内容跟着换 */
+  docs: ProjectDocsState
   /** 跳到插件自己的项目设置页（「去设置」） */
   onSection: (s: string) => void
 }) {
@@ -163,6 +168,8 @@ export function CapabilitiesPage({
       </div>
       <aside className="flex shrink-0 flex-col gap-4 md:w-[280px]">
         <CapsLoadSummary rows={rows} caps={caps} mcp={mcp} skills={skills} />
+        {/* 目录改了还没保存时不显示：写的是存着的那个目录 */}
+        {projectId && docs.docsReady && <ProjectGuideCard projectId={projectId} docs={docs} />}
       </aside>
     </div>
   )

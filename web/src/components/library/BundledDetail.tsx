@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Copy, Download, Lock, Package, RefreshCw } from 'lucide-react'
 import type { BundledSkill } from '@shared/library'
+import { skillItemId } from '@shared/mounts/items'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { copyText } from '@/lib/copy-text'
+import { useOpenMounts } from '@/lib/mounts/open'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { Badge } from '@/components/ui/badge'
@@ -36,6 +38,7 @@ export function BundledDetail({
   const project = item.activation === 'project'
   const agents = useAgentSkill(item.name)
   const [installing, setInstalling] = useState(false)
+  const openMounts = useOpenMounts()
   const level = item.portability?.level ?? agents.info?.portability.level
   const refresh = () => {
     void agents.reload()
@@ -64,7 +67,7 @@ export function BundledDetail({
         actions={
           <Button
             size="sm"
-            // 只能在面板用的不鼓励装出去：按钮降成次要
+            // 离不开工具的不能单独装出去：按钮降成次要
             variant={level === 'needs-tools' ? 'secondary' : 'primary'}
             onClick={() => setInstalling(true)}
           >
@@ -103,7 +106,7 @@ export function BundledDetail({
         <SkillActivation bundled name={item.name} value={item.activation} onChanged={onChanged} />
         <AgentInstallRow skill={item.name} info={agents.info} onChanged={refresh} />
         {agents.info && agents.info.portability.level !== 'standalone' && (
-          <PortabilityNote info={agents.info.portability} />
+          <PortabilityNote info={agents.info.portability} onMount={() => openMounts(skillItemId(item.name))} />
         )}
       </div>
       <SkillBrowser

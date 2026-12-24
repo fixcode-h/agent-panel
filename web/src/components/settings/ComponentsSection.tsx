@@ -3,6 +3,7 @@ import { MenuSpecimen } from '@/components/ui/item-menu'
 import { LoadingMaskSpecimen } from '@/components/ui/loading-mask'
 import { CodeFieldSpecimen } from '@/components/ui/code-field'
 import { EmptySpecimens } from './PanesSpecimen'
+import { PickMatrixSpecimen } from './PickMatrixSpecimen'
 import { RefSectionSpecimen } from './RefSectionSpecimen'
 import { SourceLinkSpecimen } from './SourceLinkSpecimen'
 import { RowListSpecimen } from '@/components/ui/row-list'
@@ -837,6 +838,9 @@ function OverlaySpecimens() {
       </Specimen>
       <Specimen name="RowList">
         <RowListSpecimen />
+      </Specimen>
+      <Specimen name="PickMatrix（分组勾选表） · Checkbox mixed">
+        <PickMatrixSpecimen />
       </Specimen>
       <Specimen name="Modal · size · bare" tune={['modal']}>
         {MODAL_SIZES.map((s) => (

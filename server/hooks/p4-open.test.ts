@@ -104,6 +104,20 @@ test('签出过的文件又被收回去了（撤销、用户在 P4V 里提交）
   assert.equal(p4.calls.length, n, '同一轮里再改不多问')
 })
 
+test('隔了几分钟再改同一个文件要重新问：按 Esc 打断没有结束事件，中间提交过的可写文件不能一直当它开着', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const p4 = fakeP4(['Source/a.cpp'])
+  const hook = p4AutoOpen(dir, p4.run)
+  await hook.before(edit('Source/a.cpp'))
+  p4.opened.delete(abs('Source/a.cpp'))
+  t.mock.timers.tick(60_000)
+  await hook.before(edit('Source/a.cpp'))
+  assert.equal(p4.opened.has(abs('Source/a.cpp')), false, '接着改的不反复问')
+  t.mock.timers.tick(6 * 60_000)
+  await hook.before(edit('Source/a.cpp'))
+  assert.equal(p4.opened.get(abs('Source/a.cpp')), 'default')
+})
+
 test('已经在当前 client 某个 pending 里的文件留在原 changelist，不再 edit', async () => {
   const p4 = fakeP4(['Source/mine.h'], { 'Source/mine.h': '1234' })
   const o = p4AutoOpen(dir, p4.run)
@@ -188,6 +202,31 @@ test('命令行里改资源也要过同一道：p4 edit 落后的表格、python
   const ok = await o.before(sh(`python fix.py && cp out.xlsx ${abs('Data/Ok.xlsx')}`))
   assert.ok(!ok.deny)
   assert.ok(p4.calls.some((c) => c[0] === 'edit' && c.includes(abs('Data/Ok.xlsx'))))
+})
+
+test('命令盖掉、直接改的已有文件也先签出；Agent 自己 p4 edit -c 编号 的不抢在前面签进 default', async () => {
+  const p4 = fakeP4(['Source/a.cpp', 'Source/b.lua', 'Source/mine.h'])
+  const o = p4AutoOpen(dir, p4.run)
+  const sh = (command: string, id: string) => ({
+    tool: { kind: 'shell' as const, name: 'Bash', input: { command }, path: '', paths: [], id },
+  })
+  await o.before(
+    sh("cp /tmp/gen.cpp Source/a.cpp && cd Source && sed -i 's/a/b/' b.lua && cp a.cpp ../local.txt", 'c1'),
+  )
+  assert.deepEqual(p4.calls.at(-1), ['edit', '-c', 'default', abs('Source/b.lua'), abs('Source/a.cpp')])
+  // 盖掉的不在库里：是日志、生成物，不替它加进 P4
+  await o.before(sh('cp /tmp/x.txt Source/local-only.txt', 'c2'))
+  await o.after(sh('cp /tmp/x.txt Source/local-only.txt', 'c2'))
+  assert.ok(!p4.calls.some((c) => c[0] === 'add'))
+
+  const n = p4.calls.length
+  assert.deepEqual(await o.before(sh('p4 edit -c 5 Source/mine.h && sed -i s/a/b/ Source/mine.h', 'c3')), {})
+  assert.deepEqual(
+    p4.calls.slice(n).map((c) => c[0]),
+    ['-ztag'],
+    '只问一次状态',
+  )
+  assert.equal(o.was(abs('Source/mine.h')), 'edit', '撤销这一轮时知道它原来没打开')
 })
 
 test('命令行自己 p4 edit 时 P4 报「不是最新 / 别人打开着」：工具后补一句先问用户，同一行只补一次', async () => {

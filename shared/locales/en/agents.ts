@@ -35,8 +35,6 @@ export const EN_AGENTS: Record<string, string> = {
   其他: 'Other',
 
   // Agent 详情
-  '{model}（旧设置，请换成档位）': '{model} (legacy, switch to a tier)',
-  '默认模型 · {model}（旧设置，请换成档位）': 'Default model · {model} (legacy, switch to a tier)',
   主角色: 'Main role',
   子角色: 'Sub-roles',
   '已删除「{name}」': 'Deleted “{name}”',
@@ -52,15 +50,10 @@ export const EN_AGENTS: Record<string, string> = {
   图标: 'Icon',
   运行环境: 'Runtime',
   '跟随默认 Agent（现在是 {cli}）': 'Follow the default agent ({cli} for now)',
-  '在设置里换了默认 Agent，这个角色也跟着换，模型换成新 Agent 同一档位的模型。取消后可以固定用某个 Agent。':
-    'When the default agent changes in Settings, this role switches too, using the same tier’s model on the new agent. Uncheck to pin a specific agent.',
-  '三档对应的模型在设置里每个 Agent 下配置': 'The model for each tier is configured per agent in Settings',
   '越高想得越久、越慢。选档位时默认用档位的思考强度。':
     'Higher means more thinking and slower responses. With a tier, the tier’s effort is used by default.',
   权限: 'Permissions',
   额外参数: 'Extra arguments',
-  '追加给 Agent 的参数，用空格分隔，含空格的值用引号包住。':
-    'Arguments appended to the agent, separated by spaces. Quote values that contain spaces.',
   '例如：--add-dir ../shared': 'e.g. --add-dir ../shared',
   所在工作流: 'Used in workflows',
   '还没有工作流使用它。': 'No workflow uses it yet.',
@@ -121,8 +114,6 @@ export const EN_AGENTS: Record<string, string> = {
   正在写说明: 'Writing',
   正在思考: 'Thinking',
   '{cli} 正在生成': '{cli} is generating',
-  '这次用 {model}': 'Using {model} this time',
-  'Agent 自动选择的模型': 'the model the agent picks',
   '用 AI 创建角色': 'Create role with AI',
   '本机 Agent 按固定格式生成角色，校验通过后在右侧预览，确认再应用':
     'A local agent generates the role in a fixed format. Once validated, preview it on the right and apply when ready',
@@ -144,7 +135,6 @@ export const EN_AGENTS: Record<string, string> = {
   '，并新建了 {n} 个角色': ', plus {n} new roles',
   '用 AI 优化「{name}」': 'Refine “{name}” with AI',
   使用: 'Use',
-  未安装或已停用: 'Not installed or disabled',
   '说说想怎么改，例如「角色设定再具体一些」「加一个代码审查阶段」。':
     'Say what to change, e.g. “make the instructions more specific” or “add a code review stage”.',
   '格式校验通过，右侧是预览': 'Format validated, preview on the right',
@@ -181,16 +171,12 @@ export const EN_AGENTS: Record<string, string> = {
   新建角色: 'New role',
 
   // 就绪检查
-  'Agent 已安装': 'Agent installed',
   '未知的 Agent：{cli}': 'Unknown agent: {cli}',
-  '{cli} 已在设置中停用': '{cli} is disabled in Settings',
   '没有找到 {cmd}，安装后或在设置里填写路径': '{cmd} not found. Install it or set its path in Settings',
   已启用: 'Enabled',
   可以被工作流调用: 'Workflows can use it',
   停用后工作流不会调用它: 'Workflows won’t use it while disabled',
   已指定模型或档位: 'Model or tier set',
-  按设置里的档位选择模型: 'Model comes from the tier in Settings',
-  留空会使用设置里的默认模型: 'Leave empty to use the default model from Settings',
   已写角色设定: 'Instructions written',
   '共 {n} 字': '{n} {n|character|characters}',
   建议写清楚它的职责和交付标准: 'Describe its responsibilities and what it should deliver',
@@ -366,7 +352,6 @@ export const EN_AGENTS: Record<string, string> = {
     'When this role runs a project parent conversation: if the change is already clear and needs no investigation, up to 2 files and 20 lines (copy, a config value, a line or two of docs), it can make and commit the change itself without opening a child conversation. The panel blocks it while a child is merging back or holds those files, and checks afterwards whether it went over the limit.',
   'AI 创建角色': 'Create a role with AI',
   'AI 创建工作流': 'Create a workflow with AI',
-  '使用哪个 Agent': 'Which agent to use',
   '删除后放进回收站，{days} 天内可以在「设置 → 数据」里恢复。':
     'It goes to the recycle bin and can be restored from Settings → Data within {days} days.',
   // Chat 角色和 Agent 角色（ADR 0038）

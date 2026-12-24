@@ -7,6 +7,7 @@ import type { BgJob } from '../shared/jobs/types.ts'
 import type { CallRecord } from '../shared/tool-gateway/types.ts'
 import type { ProgramOffer } from '../shared/local-programs/defs.ts'
 import type { ChangedResource, ChangedSignal } from '../shared/live/changed.ts'
+import type { MountAlert } from '../shared/live/mount-problem.ts'
 import type { PanelFault } from '../shared/live/panel-fault.ts'
 import type { SmallToolSignal } from './tools/registry.ts'
 
@@ -34,6 +35,8 @@ export type PageSignal =
   | { type: 'local-programs'; offers: ProgramOffer[] }
   /** 有一处出错没人接住，但面板不用退出（server/runtime/faults.ts）：弹一条提示 */
   | { type: 'panel-fault'; fault: PanelFault }
+  /** 挂载到 Agent 的几处有问题（server/mounts/check.ts）：弹一条提示，点了去挂载页 */
+  | { type: 'mount-alert'; alerts: MountAlert[] }
   /** 某一类数据变了，页面里用到的地方重新取（shared/live/changed.ts）；不带数据本身 */
   | ChangedSignal
   /**

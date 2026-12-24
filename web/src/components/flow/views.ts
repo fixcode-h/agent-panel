@@ -21,7 +21,7 @@ export function nodeViews(
     flow.nodes.map((n) => {
       const units = nodeSteps(n)
       const first = units[0]
-      // 节点固定用默认 CLI 的档位：画布上显示的模型、颜色按实际执行的第一个 Agent 算
+      // 节点只按档位执行：画布上显示的模型、颜色按这一档实际用谁跑算
       const found = byId.get(nodeAgent(w, first.agentId))
       const agent = found && first.kind === 'agent' ? nodeAgentRun(found, first.tier) : found
       const stepName = (u: (typeof units)[number]) =>

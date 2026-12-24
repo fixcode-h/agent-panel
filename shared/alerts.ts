@@ -1,16 +1,26 @@
 import { t } from './i18n.ts'
 import type { Alert, AlertKind } from './schema.ts'
+import { isSpendOver } from './spend/cap.ts'
 
 /**
  * 对话里每一类报错、警告的说明：标题（一行里显示的那句）、这是什么、怎么办。
  * 界面上警告行点开就是这三段加原始信息，用户不用读日志也看得出哪里错了、该做什么。
- * 新加一类报错时在 schema.ts 的 AlertKind 和这里各加一项，docs/alerts.md 里补上说明
+ * 新加一类报错时在 schema.ts 的 AlertKind 和这里各加一项
  */
 export interface AlertInfo {
   title: string
   what: string
   fix: string
 }
+
+/**
+ * 报错行里的原话是不是「选的模型用不了」（shared/providers/problem.ts 的 problemText）：这一轮还没发给模型就拦下了，
+ * 说明不能写成「模型服务拒绝了」。不从 problem.ts 引：它带着 CLI 定义的 JSON，直接用 node 跑的脚本会加载不了这个文件
+ */
+const isRunProblem = (detail: string) =>
+  /选的供应商已经删掉了|的模型列表里没有「|^没有能跑 .+ 的 Agent|接口协议对不上|provider you picked has been removed|no longer in the model list|^No agent can run|API protocols do not match/.test(
+    detail,
+  )
 
 const INFO: Record<AlertKind, (detail?: string) => AlertInfo> = {
   network: () => ({
@@ -37,7 +47,7 @@ const INFO: Record<AlertKind, (detail?: string) => AlertInfo> = {
   auth: () => ({
     title: t('登录或密钥失效'),
     what: t('Agent 没有登录、登录过期，或者 API 密钥无效（401、403）。'),
-    fix: t('在终端里运行这个 Agent 按提示重新登录，或者到设置的「API 配置」里检查密钥，然后点「继续执行」。'),
+    fix: t('在终端里运行这个 Agent 按提示重新登录，或者到设置的「模型」页里检查密钥，然后点「继续执行」。'),
   }),
   quota: () => ({
     title: t('额度用完'),
@@ -51,11 +61,18 @@ const INFO: Record<AlertKind, (detail?: string) => AlertInfo> = {
       '面板会丢掉旧会话、把对话裁剪后开新会话接着做（压缩请求本身也超长时走同一条路）；也可以新开一个对话只带必要的内容。',
     ),
   }),
-  model: () => ({
-    title: t('模型请求被拒绝'),
-    what: t('模型服务拒绝了这次请求：模型名不对、不支持这个参数，或者请求内容不合格式（400、404）。'),
-    fix: t('看下面的原始信息确认是哪个参数；在输入框里换一个模型或思考强度后重试。'),
-  }),
+  model: (detail) =>
+    isRunProblem(detail ?? '')
+      ? {
+          title: t('选的模型用不了'),
+          what: t('面板没有让这一轮开始：选的供应商删掉了、模型不在它的列表里，或者没有能跑它的 Agent。'),
+          fix: t('在输入框里换一个模型再继续；是角色或工作流节点里选的，就到那里改。'),
+        }
+      : {
+          title: t('模型请求被拒绝'),
+          what: t('模型服务拒绝了这次请求：模型名不对、不支持这个参数，或者请求内容不合格式（400、404）。'),
+          fix: t('看下面的原始信息确认是哪个参数；在输入框里换一个模型或思考强度后重试。'),
+        },
   cli_missing: () => ({
     title: t('找不到 Agent'),
     what: t('面板找不到要用的 Agent 命令，或者它在设置里被停用了。'),
@@ -112,11 +129,18 @@ const INFO: Record<AlertKind, (detail?: string) => AlertInfo> = {
     what: t('建立、恢复或删除独立分支（git worktree）时失败了。'),
     fix: t('看原始信息里 git 的报错（常见是目录被占用、有未提交的改动），处理后再继续。'),
   }),
-  budget: () => ({
-    title: t('超过执行上限'),
-    what: t('这次执行用掉的 token 或时长到了计划里设的上限，面板把它停下来了。不是出错：上限是你自己设的。'),
-    fix: t('已经产出的内容都保留着。需要接着做就点「继续执行」（会重新计一份额度），或者把计划里的上限调大。'),
-  }),
+  budget: (detail) =>
+    isSpendOver(detail ?? '')
+      ? {
+          title: t('到全局花费上限了'),
+          what: t('走供应商花的钱到了你设的全局上限，面板没有让这一轮开始。不是出错：用账号登录跑的不受影响。'),
+          fix: t('到「设置 → 用量统计」调高上限，再点「继续执行」；也可以在输入框里换成用账号的模型接着做。'),
+        }
+      : {
+          title: t('超过执行上限'),
+          what: t('这次执行用掉的 token 或时长到了计划里设的上限，面板把它停下来了。不是出错：上限是你自己设的。'),
+          fix: t('已经产出的内容都保留着。需要接着做就点「继续执行」（会重新计一份额度），或者把计划里的上限调大。'),
+        },
   unfinished: (detail) =>
     detail?.startsWith(REJECT_LEAD)
       ? {
@@ -259,7 +283,14 @@ export function classifyError(text: string): AlertKind {
     )
   )
     return 'auth'
-  if (/insufficient[_ ](balance|quota|funds)|quota|billing|credit balance|余额不足|额度/i.test(s)) return 'quota'
+  // 账号的用量到头：Claude Code「You've hit your limit · resets 3pm」「usage limit reached|…」，Codex「You've hit your usage limit」。
+  // 不认的话落到「执行失败」，到点自动继续、换备用都不会发生
+  if (
+    /insufficient[_ ](balance|quota|funds)|quota|billing|credit balance|(usage|session|weekly|5-hour) limit reached|hit your [\w -]{0,20}limit|余额不足|额度/i.test(
+      s,
+    )
+  )
+    return 'quota'
   if (
     /\b429\b|\b529\b|rate[_ ]?limit|too many requests|overloaded|concurrency limit|限流|过载|并发.{0,4}(超|上限)/i.test(
       s,

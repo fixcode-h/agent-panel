@@ -588,7 +588,7 @@ ${SELF_CHECK_TEXT}
 ## 落盘规则
 1. 先确定 PROJECT_ROOT 和 DOC_ROOT。提示里有面板给的「文档根」一段时以它为准（P4 / SVN 项目由面板按项目设置算好）。没有时按 project-documentation 的路径模型确定：已有 docs/ 或 doc/ 就用它，没有时用 PROJECT_ROOT/docs。
    P4 / SVN 项目的文档根在 PROJECT_ROOT 外面时，写完的文档只落盘：不 p4 add / edit / reconcile、不放进任何 changelist，SVN 不 svn add；结果里把它们列成「项目外文档（不纳入版本管理）」，别交给版本控制收尾。文档根在项目里面时按项目的版本控制正常纳入。
-2. 每份文档按 project-documentation 的「推荐结构」放到对应位置：模块说明进 modules/<模块>/README.md，Bug 进 modules/<模块>/bugs.md 和 bugs/<id>.md，长期决策进 adr/，跨模块契约进 tech/，操作步骤进 runbooks/，变更提案进 openspec/changes/<change>/。
+2. 每份文档按 project-documentation 的 structure.md「推荐结构」放：模块说明进 modules/<模块>/README.md，Bug 进 modules/<模块>/bugs.md 和 bugs/<id>.md，长期决策进 adr/，跨模块契约进 tech/，操作步骤进 runbooks/，变更提案进 openspec/changes/<change>/。
 3. 不在文档根以外的地方建文档，不在项目根随手放 notes.md、plan.md 这类文件；临时的计划和过程记录也放进对应的 change 目录。
 4. 先读已有的同类文档，改已有的段落，不另起一份重复的；文件名用小写和连字符。
 5. 文档语言：{{#if lang=英文}}英文。{{/if}}{{#if lang=中文}}中文；代码、命令、路径保持原样。{{/if}}{{#if lang=跟随项目}}和项目已有文档保持一致。{{/if}}编码 UTF-8 无 BOM。
@@ -879,7 +879,7 @@ ${VCS_TEXT}
     icon: 'test',
     model: '@medium',
     common: true,
-    skills: ['project-testing', 'verification-before-completion'],
+    skills: ['project-testing'],
     params: [
       p({
         key: 'task',
@@ -984,7 +984,7 @@ ${VCS_TEXT}
 ## 验收
 - 读验收标准（设计摘要、proposal、tasks 或节点说明），逐条写「✓ / ✗ + 证据」。
 - 需要 Editor、设备或用户人工操作才能验证的，登记为延期验证。
-- UE 项目里有 \`ue_gametest\` 工具、范围涉及玩法或界面时：先读 ue-gametest-authoring 技能，用 \`ue_gametest action=run tag=regression\` 跑已有的回放回归，失败的按技能判断是功能 Bug 还是脚本问题并贴证据（步骤 id、实际值、日志行、截图路径）；编辑器没开、跑不了时登记为延期验证，写明要跑的命令。这次新加的玩法还没有回放的，在结果里列出来建议补。
+- UE 项目里的 GameTest：只有用户或派单明确要求跑才跑，没要求就不跑，也不问要不要跑；要在游戏里看的，按上一条登记为延期验证。要求了的，先读 ue-gametest-authoring 技能，再按要求的范围跑（要跑回归就用 \`ue_gametest action=run tag=regression\`）。失败的按技能判断是功能 Bug 还是脚本问题，并贴证据（步骤 id、实际值、日志行、截图路径）；编辑器没开、跑不了时也登记为延期验证，写明要跑的命令。
 {{#if regress}}
 - 同时查回归：读相关模块的 README、bugs.md 和命中的历史 Bug，核对既有行为有没有被破坏；每条写文件位置、触发条件、影响和证据，没有证据的不报。
 {{/if}}
@@ -1001,7 +1001,7 @@ ${VERDICT_TOOL_TEXT}
     description: '收敛需求、压测方案，出可以确认的设计摘要；影响架构时给出候选方案和带验证方式的架构契约',
     icon: 'brain',
     model: '@high',
-    skills: ['brainstorming', 'grilling', 'coding-standards', 'project-vcs', 'project-documentation'],
+    skills: ['grilling', 'coding-standards', 'project-vcs', 'project-documentation'],
     params: [
       SCENE,
       p({
@@ -1036,11 +1036,11 @@ ${SCENE_TEXT}
 {{#if scale=architectural}}
 这次影响架构：
 1. 先读事实基线：现有模块、依赖方向、运行时数据流、已有的架构文档和 ADR。
-2. 按复杂度选最小够用的结构，不为假想的需求加层；扩展点只放在已经出现的变化方向上，会被调的数值和列表数据做成配置（coding-standards 的 extensibility.md、configuration.md）。
+2. 按复杂度选最小够用的结构，不为假想的需求加层；扩展点只放在已经出现的变化方向上，会被调的数值和列表数据做成配置（coding-standards 的 design-patterns.md）。
 3. 给出 2–4 个候选方案，每个写清：结构、依赖方向、状态和生命周期、失败处理、扩展点、代价。
 4. 推荐一个方案，写成架构契约：模块边界、对外接口、不变量，以及每条约束怎么验证（测试、lint 规则、构建检查）。
 {{#if stack=ts}}TypeScript 代码库把模块契约落到类型和导出边界上，能用 lint 规则或依赖检查守住的约束写成可执行的检查。{{/if}}
-{{#if stack=ue}}Unreal Engine 项目参考 ue-project-structure：模块与插件边界看 SKILL.md，Subsystem / Actor / Component 的选择、生命周期、网络权威、资源与配置看它的 gameplay-framework.md；C++ 导出规则见 cpp-code-style。{{/if}}
+{{#if stack=ue}}Unreal Engine 项目的模块、依赖、资产和配置按 ue-project-structure；Subsystem / Actor / Component 怎么选、生命周期按 ue-cpp-architecture，网络权威、存档和加载看它的 gameplay-framework.md；C++ 导出规则见 cpp-code-style。{{/if}}
 {{#if stack=lua}}Lua 项目把模块边界落到 require 的依赖方向上，宿主绑定的接口集中在一层，日志和排版按 lua-code-style。{{/if}}
 {{#if stack=csharp}}C# / .NET 项目把模块契约落到程序集和 internal 边界上，依赖用构造函数注入，配置走 Options。{{/if}}
 需要落骨架时只搭最小可构建、可测试的骨架：目录、入口、依赖配置、一个基础测试，跑通构建再交付。
@@ -1066,7 +1066,7 @@ ${DESIGN_BRIEF_TEXT}
     description: '按 OpenSpec 写 proposal、specs、design、tasks，守住各阶段门禁并归档',
     icon: 'doc',
     model: '@high',
-    skills: ['openspec', 'project-documentation', 'task-records', 'project-vcs'],
+    skills: ['openspec', 'project-documentation', 'project-vcs'],
     params: [
       SCENE,
       p({
@@ -1107,8 +1107,6 @@ ${SCENE_TEXT}
       'lua-code-style',
       'project-testing',
       'systematic-debugging',
-      'verification-before-completion',
-      'task-records',
       'project-documentation',
     ],
     params: [
@@ -1136,7 +1134,7 @@ ${SCENE_TEXT}
         label: '任务记录',
         type: 'bool',
         default: false,
-        description: '跨会话的大任务维护 tasks / design / acceptance / handoff',
+        description: '跨会话的大任务留一份记录：清单、验收证据、现在到哪了',
       }),
     ],
     instructions: `{{#if task=实现}}你负责按已确认的设计（或 tasks.md）实现，不擅自扩大范围。{{/if}}{{#if task=修 Bug|性能问题}}你负责定位并修复问题。没找到根因不修。{{/if}}{{#if task=重构}}你负责重构：外部行为一点不变，只改结构，让后面的改动更容易。{{/if}}
@@ -1152,7 +1150,7 @@ ${IMPL_PLAN_TEXT}
 - {{#if tdd}}新增行为按 project-testing 的「测试先行」：先写失败的测试，再写实现。{{else}}不强制 TDD，但每个改动都要有可执行的验证方式。{{/if}}
 - 按可验收的单元批量改完后立即验证；出错按 systematic-debugging 找根因，不靠猜测反复改。
 - 改动前先确认没有覆盖用户已有的改动；只改任务范围内的文件。
-{{#if records}}- 按 task-records 在 DOC_ROOT/worklog/<任务> 下维护 tasks / design / acceptance / handoff，勾选必须引用 acceptance 里的证据。{{/if}}
+{{#if records}}- 按 project-documentation 的 worklog.md，在 DOC_ROOT/worklog/<任务>/ 下记清单、验收证据、现在到哪了；有证据才勾。{{/if}}
 {{/if}}{{#if task=重构}}
 1. 先写清这次重构的目标（拆什么、合什么、去掉哪处重复）和边界，不顺手改行为、不顺手修 Bug（看到的列进「顺带发现」）。
 2. 动手前确认要动的代码有测试兜住：没有就先补能锁住现有行为的测试，跑通再改。

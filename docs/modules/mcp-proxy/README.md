@@ -15,7 +15,7 @@
    - `discover.ts` 收这一轮 CLI 会挂的外部服务：全局配置里装给它的（`mcpOverview`，`activation` 是 global 且 `clis` 有它）、全局配置里只对这个目录生效的（`agentProjectServers`）、CLI 自己读的项目文件（CLI 定义 `mcpProbe.files`）、面板库按项目打开的条目（`o.projectMcp`）。同名后面的为准；面板和插件的服务不算；
    - 能代理（设置开着、CLI 定义有 `takeover.mcpOnlyPanel` 和 `mcpStore.inject`、有面板服务）时经 `listMcpTools`（`server/mcp-client/pool.ts`）问工具表，最多等 `LIST_WAIT_MS`（5 秒）；HTTP 4xx、回的不是 JSON 算 `protocol`，其余错和超时算 `unreachable`，最近代理出过错的算 `failed`（`state.ts`，10 分钟）；
    - `exposurePlan`（`shared/mcp-proxy/exposure.ts`）出结论，`noteExposure` 记下给设置页。
-2. 有服务经代理时：面板服务带上 `ProxySession`（`session.ts`，`openAskBridge({ proxy })`；单独一个文件，面板服务不带上开跑才用的模块）；CLI 参数里只在面板服务真的接上时（`run.build !== build`）加 `takeover.mcpOnlyPanel`，再把 `direct` 的服务按 `mcpInjectArgs` 带上。没有服务经代理、或面板服务没接上时，完全按原来的做法（`projectMcpArgs`）。
+2. 有服务经代理时：面板服务带上 `ProxySession`（`session.ts`，`openAskBridge({ proxy })`；单独一个文件，面板服务不带上开跑才用的模块）；CLI 参数里只在面板服务真的接上时（`run.build !== build`）加 `takeover.mcpOnlyPanel`，再把 `direct` 的服务按 `mcpInjectArgs` 带上。没有服务经代理、或面板服务没接上时，完全按原来的做法（库条目按 `mcpInjectArgs` 带上，`server/exec/invoke.ts`）。
 3. 面板服务上（`server/ask-mcp.ts`）：`splitDeferred(all, proxiedTools(session))` 把给 Agent 的外部工具写进 `more_tools` 的说明（`shared/mcp-proxy/names.ts` 的 `externalToolsText`，1200 字预算）；`more_tools` 的调用先问 `serveProxied`（`serve.ts`），不是外部工具的交回原来的 `moreTools`。协调器里收起来的插件工具（`ue/ue_set`）也用这一个入口，由 `server/plugins/more-tools.ts` 接，和代理无关，见 [plugins](../plugins/README.md)。
 
 ## more_tools 里的外部工具

@@ -83,7 +83,7 @@ export function DetectedApis({
     const a = toSaved(d, apis)
     onAdd(a)
     onSaved?.(a)
-    toast.success(t('已存到 API 配置：{name}', { name: a.name }))
+    toast.success(t('已加到供应商：{name}', { name: a.name }))
   }
   return (
     <div className="flex flex-col gap-2 rounded-xl bg-sel/50 p-3.5">
@@ -145,7 +145,7 @@ export function DetectedApis({
             ) : (
               <Button size="sm" variant="secondary" className="shrink-0" onClick={() => save(d)}>
                 <Plus className="h-3.5 w-3.5" />
-                {t('存到 API 配置')}
+                {t('加进来')}
               </Button>
             )}
           </div>

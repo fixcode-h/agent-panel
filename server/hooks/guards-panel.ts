@@ -6,7 +6,7 @@ import { DATA_DIR } from '../store.ts'
 /**
  * 面板自己的文件守卫：Agent 读写面板的源码、数据目录里的设置和对话记录时拦下。
  * 实跑 2026-11-22（DeepSeek V4.1 Flash）：交修复被面板拒了一次，它没有结束这一轮，而是翻了 25 分钟面板源码、
- * 读数据目录里的任务 JSON 去推面板怎么核对；数据目录的 settings.json 里还存着接口密钥。
+ * 读数据目录里的任务 JSON 去推面板怎么核对；数据目录里还存着接口密钥（那时在 settings.json，现在在 secrets/）。
  * 面板的行为以工具返回的说明为准，Agent 用不着读面板实现。项目本身就是面板仓库（拿面板开发面板）时不拦
  */
 
@@ -20,11 +20,12 @@ const PANEL_ROOT =
 /** 程序目录里算「面板实现」的部分：Skill、插件这些是交给 Agent 读的，不拦 */
 const PANEL_CODE = ['server', 'shared', 'web', 'scripts', 'server.mjs']
 /**
- * 数据目录里不该让 Agent 碰的：设置（含接口密钥）、令牌、配置、对话和项目记录、备份。
+ * 数据目录里不该让 Agent 碰的：设置、密钥（secrets/，解密用的 key 也在里面）、令牌、配置、对话和项目记录、备份。
  * 独立分支（worktrees）、对话目录（tasks/files）、交接文件（tasks/handoff）、运行时 Skill 是给 Agent 用的，不在这里
  */
 const DATA_PRIVATE = [
   'settings.json',
+  'secrets',
   'access-token',
   'bridge-token',
   'config',

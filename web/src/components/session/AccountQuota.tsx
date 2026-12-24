@@ -1,14 +1,17 @@
 import { getCli } from '@shared/clis'
 import { hhmm } from '@shared/datetime'
 import type { Agent, CliLimits, Task } from '@shared/schema'
-import { agentRun, cliSettings, defaultCli, defaultSettings } from '@shared/settings'
+import type { ApiConfig } from '@shared/accounts'
+import { apiBalanceUrl } from '@shared/cli/api-vendors'
+import { defaultSettings, runCliSettings } from '@shared/settings'
 import type { Settings } from '@shared/schema'
-import { withTaskModel } from '@shared/tasks/run'
 import { t } from '@shared/i18n'
 import { useData } from '@/lib/data'
+import { pickOf, runOfPick } from '@/lib/models/chat-run'
 import { cn } from '@/lib/utils'
 import { Progress } from '@/components/ui/progress'
 import { hasLimits, resetText, useCliLimits, windowName } from '@/components/settings/CliLimits'
+import { BalanceAmounts, useBalance } from '@/components/settings/model/ProviderBalance'
 
 /** 按模型分的每周窗口：设置 → 组件微调「账号额度」能收起，只留 5 小时和每周总额度 */
 const isModelWindow = (id: string) => id.startsWith('model:') || id === 'seven_day_opus' || id === 'seven_day_sonnet'
@@ -72,36 +75,59 @@ export function QuotaRows({ data }: { data: CliLimits }) {
 }
 
 /**
- * 这个对话用到的、能看账号额度的 CLI：对话自己的 CLI、角色和子对话用的角色各自的 CLI。
- * 只算用账号登录的（API 方式没有 5 小时 / 每周额度），并且 CLI 设置里「显示额度」开着
+ * 这个对话的用量记在谁头上：角色和派去的子 Agent 各按实际用谁跑算（convRun，供应商、三档、临时改道都算进去）。
+ * 用账号的看 5 小时 / 每周额度（CLI 设置里「显示额度」开着才列），用供应商的看那家的余额
  */
-export function quotaClis(task: Task, agents: Agent[], s: Settings): string[] {
-  const ids = new Set<string>()
-  if (task.mode !== 'workflow' && !task.agentId) ids.add(task.cli || task.sessionCli || defaultCli(s))
-  for (const id of [task.agentId, ...Object.keys(task.usage.agents)]) {
-    const a = agents.find((x) => x.id === id)
-    if (a) ids.add(agentRun(withTaskModel(a, task), s).cli)
+export function quotaOwners(task: Task, agents: Agent[], s: Settings): { clis: string[]; apis: string[] } {
+  const pick = pickOf(task)
+  const roles = [task.agentId, ...Object.keys(task.usage.agents)]
+    .map((id) => agents.find((x) => x.id === id))
+    .filter((a) => !!a)
+  const runs = roles.map((a) => runOfPick(pick, a, s))
+  if (task.mode !== 'workflow' && !task.agentId) runs.unshift(runOfPick(pick, undefined, s))
+  const clis = new Set<string>()
+  const apis = new Set<string>()
+  for (const run of runs) {
+    // 选的供应商删了：没有额度可看，别当成用账号的
+    if (run.problem) continue
+    if (run.api) apis.add(run.api)
+    else if (hasLimits(run.cli) && runCliSettings(s, run).showLimits) clis.add(run.cli)
   }
-  return [...ids].filter((c) => {
-    const cs = cliSettings(s, c)
-    return hasLimits(c) && cs.showLimits && cs.authMode !== 'api'
-  })
+  return { clis: [...clis], apis: [...apis] }
 }
 
 /**
- * Token 用量卡片底部的「账号额度」（用户 2026-12-11）：账号登录的 CLI 在这里看 5 小时和每周额度用了多少。
- * 读不到额度（API Key 登录、CLI 不提供、还没读到）就整块不显示，不占位置
+ * Token 用量卡片底部的「账号额度」（用户 2026-12-11）：账号登录的 CLI 在这里看 5 小时和每周额度用了多少，
+ * 用供应商的看账户余额。读不到（CLI 不提供、厂家没有余额接口、还没读到）就整块不显示，不占位置
  */
 export function AccountQuota({ task }: { task: Task }) {
   const { agents, settings } = useData()
-  const clis = quotaClis(task, agents, settings ?? defaultSettings())
-  if (!clis.length) return null
+  const { clis, apis } = quotaOwners(task, agents, settings ?? defaultSettings())
+  const named = clis.length + apis.length > 1
   return (
     <>
       {clis.map((c) => (
-        <QuotaGroup key={c} cli={c} named={clis.length > 1} />
+        <QuotaGroup key={c} cli={c} named={named} />
       ))}
+      {(settings?.apis ?? [])
+        .filter((a) => apis.includes(a.id) && apiBalanceUrl(a) && a.apiKey)
+        .map((a) => (
+          <BalanceGroup key={a.id} a={a} />
+        ))}
     </>
+  )
+}
+
+/** 供应商的账户余额：一行，查得到才显示 */
+function BalanceGroup({ a }: { a: ApiConfig }) {
+  const balance = useBalance(a)
+  if (!balance.state.data) return null
+  return (
+    <div className="flex items-baseline gap-2 border-t pt-2 text-xs" data-provider-balance={a.id}>
+      <span className="font-medium text-fg">{t('账户余额')}</span>
+      <span className="min-w-0 truncate text-subtle">{a.name}</span>
+      <BalanceAmounts data={balance.state.data} className="ml-auto" />
+    </div>
   )
 }
 

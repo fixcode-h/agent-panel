@@ -15,6 +15,9 @@ import { expandHome } from './cli/extras.ts'
 import { openMcp, type McpSession } from './mcp-client/session.ts'
 import { writeCliConfigJson, writeCliConfigText } from './cli/config-write.ts'
 import { outsideScope } from './cli/outside.ts'
+import { isPluginEntry } from '../shared/mcp-library/plugin-entry.ts'
+import type { MountWrite } from '../shared/mounts/ledger.ts'
+import { readLedger } from './mounts/ledger.ts'
 import { McpSaveMode } from '../shared/api-contract/mcp-library.ts'
 import { getSettings } from './settings.ts'
 import { cliSettings } from '../shared/settings.ts'
@@ -23,7 +26,9 @@ import { pageMcp, withStoredSecrets } from './secrets/mcp.ts'
 /**
  * 用户装的 MCP 工具（ADR 0104 三期）：在面板里装的存面板自己的库（mcp-library/file.ts），启动 CLI 时带过去；
  * CLI 没有按启动带的办法（定义里没写 mcpStore.inject）时才写进它自己的配置，界面上注明。
- * 各 CLI 自己配置里已有的条目（用 claude mcp add 等加的）照样列出来，但只读，要在面板里管就「移到面板」。
+ * 各 CLI 自己配置里已有的条目（用 claude mcp add 等加的）照样列出来，但只读，要在面板里管就「收进面板」：
+ * 复制一份进库，它自己配置里那份原样留着，面板外照常用（ADR 0113，以前会删掉，在终端里就用不了了）。
+ * 面板自己写进 CLI 配置的（挂载的、插件给面板外用的入口）不算用户装的，这里不列。
  */
 
 type Def = CliDefinition & { mcpStore: McpStore }
@@ -325,21 +330,46 @@ async function dropServerFile(d: Def, name: string) {
   await writeCliConfigJson(file, root)
 }
 
+/** 账本里的一处在它的配置里是哪条路径：TOML 记的是表名（mcp_servers.名字），JSON 记的是键路径 */
+const writePath = (w: MountWrite) =>
+  w.kind === 'toml-table' ? headerParts(w.table) : w.kind === 'json-key' ? w.path : []
+
+/** 挂载时写进各 CLI 配置的 MCP 条目名 */
+async function mountedNames(): Promise<Map<string, Set<string>>> {
+  const { agents } = await readLedger()
+  return new Map(
+    managed().map((d) => [
+      d.id,
+      new Set(
+        (agents[d.id]?.writes ?? []).flatMap((w) => {
+          const [key, name] = writePath(w)
+          return key === d.mcpStore.key && name ? [name] : []
+        }),
+      ),
+    ]),
+  )
+}
+
 export async function mcpOverview(): Promise<McpOverview> {
   // 停用的 CLI 不在列表和安装目标里出现
   const settings = await getSettings()
   const defs = managed().filter((d) => cliSettings(settings, d.id).enabled)
   const per = await Promise.all(defs.map((d) => readServers(d).catch(() => ({}) as Record<string, McpServer>)))
   const lib = await loadProjectMcp()
+  const mounted = await mountedNames()
   const by = new Map<string, McpEntry>()
   const ownIn = new Map<string, string[]>()
+  const alsoIn = new Map<string, string[]>()
   defs.forEach((d, i) => {
     for (const sv of Object.values(per[i])) {
-      // 面板库里有的以库里的为准：退回写进配置的那几份不另列；能注入的 CLI 里还有同名的，
-      // 说明面板没清（和条目不一样，多半是用户自己在 CLI 里加的），标出来
+      // 面板自己写进去的：挂载的那几条、插件给面板外用的入口，不是用户装的
+      if (isPluginEntry(sv) || mounted.get(d.id)?.has(sv.name)) continue
+      // 面板库里有的以库里的为准：退回写进配置的那几份不另列；能注入的 CLI 里还有同名的是用户自己的
+      // （收进面板时留着的，或者他另外配的），面板不动，标出来
       const p = lib[sv.name]
       if (p) {
-        if (d.mcpStore.inject) ownIn.set(sv.name, [...(ownIn.get(sv.name) ?? []), d.id])
+        const to = sameServer(sv, p.server) ? alsoIn : ownIn
+        if (d.mcpStore.inject) to.set(sv.name, [...(to.get(sv.name) ?? []), d.id])
         continue
       }
       // 只在 CLI 自己配置里的：只读
@@ -357,10 +387,11 @@ export async function mcpOverview(): Promise<McpOverview> {
       activation: e.activation,
       ...(fallback.length && { fallback }),
       ...(ownIn.has(name) && { ownIn: ownIn.get(name) }),
+      ...(alsoIn.has(name) && { alsoIn: alsoIn.get(name) }),
     })
   }
   return {
-    clis: defs.map((d) => ({ id: d.id, name: d.name, file: d.mcpStore.file, perProject: !!d.mcpStore.inject })),
+    clis: defs.map((d) => ({ id: d.id, name: d.name, file: fileOf(d), perProject: !!d.mcpStore.inject })),
     servers: [...by.values()].sort((a, b) => a.name.localeCompare(b.name)),
   }
 }
@@ -368,30 +399,20 @@ export async function mcpOverview(): Promise<McpOverview> {
 /**
  * 保存一个条目（「MCP 工具」页和项目设置里的 MCP 共用这一个入口）：存进面板库，启动 CLI 时带过去——
  * 全局的每轮都带，按项目的只给打开了它的项目带。不能注入的 CLI 退回写进它自己的配置（没选它就移除）。
- * 能注入的 CLI 的配置里面板以前写过的同名条目（内容和这个条目、改之前的条目一样）顺手清掉；
- * 不一样的是用户自己在 CLI 里配的，不动。
+ * 能注入的 CLI 自己的配置一律不动：里面同名的那份是它在面板外用的（ADR 0113，以前内容一样就顺手清掉）。
  * mode 写明是新建还是修改：新建时名字已经有了就报错，不然会把那条连同它的令牌一起盖掉。
- * activation 不给时保持原来的（新条目是全局）；previous 是界面上改之前的条目，用来认出面板以前写进配置的那份
+ * activation 不给时保持原来的（新条目是全局）
  */
 export async function saveMcpEntry(
   sv: McpServer,
   want: string[],
-  { mode, activation, previous }: { mode: McpSaveMode; activation?: McpActivation; previous?: McpServer },
+  { mode, activation }: { mode: McpSaveMode; activation?: McpActivation },
 ) {
   if (mode === 'create') await rejectTaken(sv.name)
   const lib = await loadProjectMcp()
-  const old = lib[sv.name]
-  const act = activation ?? old?.activation ?? 'global'
-  const set = new Set(want)
-  const mine = [sv, old?.server, previous].filter((x): x is McpServer => !!x)
-  for (const d of managed()) {
-    if (!d.mcpStore.inject) {
-      await (set.has(d.id) ? putServer(d, sv) : dropServer(d, sv.name))
-      continue
-    }
-    const cur = (await readServers(d).catch(() => ({}) as Record<string, McpServer>))[sv.name]
-    if (cur && mine.some((m) => sameServer(cur, m))) await dropServer(d, sv.name)
-  }
+  const act = activation ?? lib[sv.name]?.activation ?? 'global'
+  for (const d of managed())
+    if (!d.mcpStore.inject) await (want.includes(d.id) ? putServer(d, sv) : dropServer(d, sv.name))
   lib[sv.name] = { server: sv, clis: want, activation: act }
   await saveProjectMcp(lib)
 }
@@ -402,45 +423,41 @@ async function rejectTaken(name: string) {
   if (!had) return
   throw new Error(
     had.own
-      ? t('Agent 自己的配置里已经有「{name}」了：在「MCP 工具」页把它移到面板再改，或者换个名字', { name })
+      ? t('Agent 自己的配置里已经有「{name}」了：在「MCP 工具」页把它收进面板再改，或者换个名字', { name })
       : t('已经有「{name}」这个 MCP 工具了：去「MCP 工具」页改它，或者换个名字', { name }),
   )
 }
 
-/** 删掉面板库里的一个条目，连同退回写进配置的几份；CLI 自己配置里的（不在库里）面板不删 */
+/**
+ * 删掉面板库里的一个条目，连同退回写进配置的几份。能注入的 CLI 自己配置里同名的那份是它在面板外用的，不删：
+ * 删完以后它照旧列成「Agent 自己的配置」
+ */
 export async function deleteMcpEntry(name: string) {
   const lib = await loadProjectMcp()
-  const old = lib[name]
-  if (!old) throw new Error(t('「{name}」在 Agent 自己的配置里，面板不改它；先「移到面板」', { name }))
-  for (const d of managed()) {
-    const cur = d.mcpStore.inject ? (await readServers(d))[name] : undefined
-    if (!d.mcpStore.inject || (cur && sameServer(cur, old.server))) await dropServer(d, name)
-  }
+  if (!lib[name]) throw new Error(t('「{name}」在 Agent 自己的配置里，面板不改它；先「收进面板」', { name }))
+  for (const d of managed()) if (!d.mcpStore.inject) await dropServer(d, name)
   delete lib[name]
   await saveProjectMcp(lib)
 }
 
 /**
- * 把各 CLI 自己配置里的一个条目移到面板库（全局生效）：以第一个 CLI 里的内容为准，内容一样的 CLI 都算交给它们。
- * 能注入的 CLI 的配置里那一份删掉（以后启动时带；留着的话面板里的这个 CLI 会挂两份同名的），
- * 不能注入的本来就得写在它的配置里，原样留着。内容不一样的那几份不动，列表上会标出来
+ * 把各 CLI 自己配置里的一个条目收进面板库（全局生效）：以第一个 CLI 里的内容为准，内容一样的 CLI 都算交给它们。
+ * 只复制，各 CLI 自己配置里那份一律不动：面板外直接开的 CLI 继续用它。面板启动 CLI 时库里的同名条目盖过配置里的，不会变成两份
  */
 export async function adoptMcpEntry(name: string) {
   const lib = await loadProjectMcp()
   if (lib[name]) throw new Error(t('「{name}」已经在面板里了', { name }))
-  const found: { d: Def; sv: McpServer }[] = []
+  const found: { cli: string; sv: McpServer }[] = []
   for (const d of managed()) {
     const sv = (await readServers(d).catch(() => ({}) as Record<string, McpServer>))[name]
-    if (sv) found.push({ d, sv })
+    if (sv) found.push({ cli: d.id, sv })
   }
   if (!found.length) throw new Error(t('没有这个工具：{name}', { name }))
   const p = McpServer.safeParse(found[0].sv)
   if (!p.success) throw new Error(t('工具名只能用字母、数字、- 和 _'))
   const same = found.filter((x) => sameServer(x.sv, p.data))
-  lib[name] = { server: p.data, clis: same.map((x) => x.d.id), activation: 'global' }
-  // 先存进库再删配置：删到一半出错时条目已经在面板里，不会两头都没有
+  lib[name] = { server: p.data, clis: same.map((x) => x.cli), activation: 'global' }
   await saveProjectMcp(lib)
-  for (const x of same) if (x.d.mcpStore.inject) await dropServer(x.d, name)
 }
 
 /**
@@ -498,16 +515,6 @@ export async function testMcp(sv: McpServer, cwd = process.cwd()): Promise<McpTe
 
 /** 请求里的生效方式：只认两个值，别的当没给（保持原来的） */
 const activationOf = (v: unknown): McpActivation | undefined => (v === 'global' || v === 'project' ? v : undefined)
-/** 请求里改之前的条目：读不懂、令牌对不上存着的就当没给，只用来认出面板写过的全局配置 */
-const previousOf = (v: unknown, known: McpServer[]): McpServer | undefined => {
-  const p = McpServer.safeParse(v)
-  try {
-    return p.success ? withStoredSecrets(p.data, known) : undefined
-  } catch {
-    // 别处刚换过令牌：界面上那份认不出来，按没给处理，不拦着保存
-    return undefined
-  }
-}
 
 /** 存着的同名条目：面板库里的在前，再是各 CLI 自己配置里的。页面只有令牌的末四位，照它们换回原文 */
 async function storedServers(name: string): Promise<McpServer[]> {
@@ -549,7 +556,6 @@ export async function saveMcpRequest(name: string, body: any) {
   await saveMcpEntry(sv, body.clis ?? [], {
     mode: mode.data,
     activation: activationOf(body.activation),
-    previous: previousOf(body.previous, known),
   })
 }
 
@@ -586,7 +592,7 @@ export function mcpApi() {
           return c.json(pageMcp(await mcpOverview()))
         }),
       )
-      // Agent 自己配置里的条目移到面板库
+      // Agent 自己配置里的条目收进面板库，它自己那份留着
       .post(
         '/:name/adopt',
         guard(async (c) => {

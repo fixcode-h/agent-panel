@@ -364,9 +364,7 @@ await runShard('本机请求与设置', async (api) => {
       cwd: 'F:\\Project\\demo',
       topic: 'cli:pi',
     })
-    assert.equal(s.cli, 'commandcode')
-    // 默认 CLI 只为这一步改，后面的步骤还按原来的默认 CLI 跑
-    await call('PUT', '/settings', base)
+    assert.equal(s.cli, '', '不写死哪个 CLI：跟着设置里的默认走')
     for (const part of [
       '出了什么问题：Pi：卸载没有成功',
       '还能找到 pi.cmd',
@@ -389,6 +387,7 @@ await runShard('本机请求与设置', async (api) => {
     })
     task = await waitDone(task.id)
     assert.equal(task.status, 'done')
+    assert.equal(task.sessionCli, 'commandcode', '按设置里的默认 CLI 跑')
     assert.ok(
       (await call('GET', '/tasks')).some((x) => x.id === task.id),
       '排查的对话留在聊天列表里',
@@ -1343,24 +1342,33 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
     ov = await call('PUT', '/mcp-tools/mini', { mode: 'update', server, clis: ['codex'] })
     assert.equal(ov.servers.find((x) => x.name === 'mini').activation, 'project')
     assert.equal(customMcp().mini, undefined, '不再交给自定义 CLI：它配置里的那份移除')
-    // 移到面板：Codex 配置里的 old 进面板的库（全局），配置里那一份删掉，别的内容留着
+    // 收进面板：Codex 配置里的 old 复制进面板的库（全局），它自己配置里那份一个字不动，面板外照常用
     ov = await call('POST', '/mcp-tools/old/adopt')
     const adopted = ov.servers.find((x) => x.name === 'old')
-    assert.deepEqual([adopted.clis, adopted.activation, adopted.own], [['codex'], 'global', undefined])
-    assert.ok(!readFileSync(codexToml, 'utf8').includes('[mcp_servers.old]'))
-    assert.ok(readFileSync(codexToml, 'utf8').includes('model = "gpt-5"'))
+    assert.deepEqual(
+      [adopted.clis, adopted.activation, adopted.own, adopted.alsoIn],
+      [['codex'], 'global', undefined, ['codex']],
+    )
+    assert.equal(readFileSync(codexToml, 'utf8'), tomlText)
     await assert.rejects(call('POST', '/mcp-tools/old/adopt'), /已经在面板里/)
     await call('DELETE', '/mcp-tools/mini')
     await call('DELETE', '/mcp-tools/web')
     await call('DELETE', '/mcp-tools/old')
+    // 从面板里删掉也不动它自己那份：变回「Agent 自己的配置」
     ov = await call('GET', '/mcp-tools')
-    assert.deepEqual(ov.servers, [])
+    assert.deepEqual(
+      ov.servers.map((x) => [x.name, x.clis, x.own]),
+      [['old', ['codex'], true]],
+    )
+    assert.equal(readFileSync(codexToml, 'utf8'), tomlText)
     assert.equal(customMcp().web, undefined)
     await assert.rejects(
       call('PUT', '/mcp-tools/bad name', { mode: 'create', server: { ...server, name: 'bad name' }, clis: [] }),
     )
   }
-  step('MCP 工具：存面板的库、不能启动时带的 CLI 才写它的配置，CLI 自己配置里的只读可移到面板，测试连接能列出工具')
+  step(
+    'MCP 工具：存面板的库、不能启动时带的 CLI 才写它的配置，CLI 自己配置里的只读、能收进面板且原来那份不动，测试连接能列出工具',
+  )
 
   // 项目设置里的 MCP：识别项目目录里的配置，导入只写各 CLI 的全局配置，项目文件一字不动
   {

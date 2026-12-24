@@ -130,14 +130,14 @@ test('同一个对话连着几轮、每轮话不一样（含点名技能）：�
   for (const cli of ['claude', 'codex', 'pi']) {
     const c = conversation(cli)
     const one = await c.turn('先看看目录结构')
-    const two = await c.turn('按技能 brainstorming 想三个方案', { fresh: '完整的' })
+    const two = await c.turn('按技能 grilling 想三个方案', { fresh: '完整的' })
     const three = await c.turn('选第二个，接着做', { fresh: '完整的' })
     assert.ok(one.system.includes('按甲做法做事'), cli)
     assert.equal(two.system, one.system, `${cli}：点名技能不能动系统提示词`)
     assert.equal(three.system, one.system, cli)
     assert.doesNotMatch(one.system, /用户点名的技能/)
     // 说明在消息里，写的路径真的有
-    const file = /用户点名的技能 `brainstorming`（`(.+?)`）/.exec(two.input)?.[1]
+    const file = /用户点名的技能 `grilling`（`(.+?)`）/.exec(two.input)?.[1]
     assert.ok(file && existsSync(file), `${cli}：${two.input}`)
     // 目录也交给了 CLI；Pi 会把收到的技能列进自己的系统提示词，点名的不交，让它按消息里的路径读
     const given = JSON.stringify([two.argv, two.skillsRpc])
@@ -271,8 +271,8 @@ test('角色改过又改回去，再撤回到两次之间：会话里最近一�
 test('Command Code 照旧：角色在第一条消息里，变了整段补发；只点名技能不重发角色', async () => {
   const c = conversation('commandcode')
   assert.match((await c.turn('一')).input, /^## 你的角色\n/)
-  const named = await c.turn('按技能 brainstorming 想想', { fresh: '完整的' })
-  assert.match(named.input, /用户点名的技能 `brainstorming`/)
+  const named = await c.turn('按技能 grilling 想想', { fresh: '完整的' })
+  assert.match(named.input, /用户点名的技能 `grilling`/)
   assert.doesNotMatch(named.input, /你的角色/)
   assert.match((await c.turn('三', { role: '按乙做法做事' })).input, /^## 你的角色（已更新/)
 })

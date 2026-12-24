@@ -6,11 +6,12 @@
  * 旧的 record_lesson / record_experience 已下线，调用时报错指向这里（server/panel-tools/knowledge.ts）
  */
 import { EXPERIENCE_KINDS, EXPERIENCE_SCOPE } from '../../shared/experience.ts'
-import { reply, str, text, type PanelTool } from './types.ts'
+import type { KnowledgeCaps } from './knowledge-lookup.ts'
+import { reply, str, text, type PanelTool, type ToolArgs } from './types.ts'
 
 const list = (v: unknown) => (Array.isArray(v) ? v.map(String).filter((x: string) => x.trim()) : [])
 
-export const KNOWLEDGE_RECORD: PanelTool = {
+export const KNOWLEDGE_RECORD = {
   name: 'knowledge_record',
   when: (o) => !!o.lessons?.record || !!o.lessons?.propose || !!o.experience?.record,
   def: () => ({
@@ -45,7 +46,7 @@ export const KNOWLEDGE_RECORD: PanelTool = {
       required: ['kind', 'title'],
     },
   }),
-  call: async (o, a) => {
+  call: async (o: KnowledgeCaps, a: ToolArgs) => {
     const kind = str(a?.kind).trim()
     const title = str(a?.title).trim()
     if (!title) return text('title 不能为空', true)
@@ -85,4 +86,4 @@ export const KNOWLEDGE_RECORD: PanelTool = {
     if (o.lessons.propose) return reply(await o.lessons.propose({ kind: 'lesson', ...input }))
     return text('子任务不记项目教训：值得记的写进交回的结果', true)
   },
-}
+} satisfies PanelTool

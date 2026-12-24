@@ -151,4 +151,5 @@ jobs:
             --asset "release/agent-panel-${VERSION}-mac.tar.gz" \
             --asset "release/agent-panel-${VERSION}-mac.zip" \
             --asset "release/agent-panel-${VERSION}-linux.tar.gz" \
+            --asset "release/unmount-agents.mjs" \
             --asset "release/SHA256SUMS"

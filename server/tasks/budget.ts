@@ -2,8 +2,15 @@ import { randomUUID } from 'node:crypto'
 import { budgetFor, budgetLevel, budgetNote, budgetUse, unpricedNote, type BudgetLevel } from '../../shared/budget.ts'
 import { addSample, rateNote, rateSpike, treeRunMs, type RateSample } from '../../shared/budget-rate.ts'
 import type { Task } from '../../shared/schema.ts'
+import { stopHelper } from '../../shared/run/stops.ts'
+import { restingTask } from '../../shared/tasks/resting.ts'
+import { turnRole } from '../../shared/conv-mode.ts'
+import { convRun } from '../../shared/providers/redirect.ts'
 import { wakeHold, type WakeHold } from '../../shared/wake.ts'
+import { liveRunsVia } from '../exec/run-key.ts'
 import { log } from '../log.ts'
+import { getSettings } from '../settings.ts'
+import { onSpendOver, spendBlocked } from '../usage/cap.ts'
 import type { TasksScope } from './scope.ts'
 import { freshTask, readTask } from './read.ts'
 
@@ -11,6 +18,7 @@ import { freshTask, readTask } from './read.ts'
  * 父对话的用量上限（见 shared/budget.ts）：每一轮结束时按整棵对话树核一次，顺带记速率样本（见 checkRate）。
  * 过了提醒线在顶层对话里说一次；到了上限停下树上所有还在跑的对话（StopReason 'budget'），也只说一次。
  * 到上限后用户再发消息照样跑一轮（那是用户自己要的），跑完这里又会停下；调高上限后提醒级别跟着回落。
+ * 全局花费上限（server/usage/cap.ts）到了也在这里停：只停走供应商的，而且用户再发消息也不跑，要先调高上限。
  */
 export function createBudget(s: TasksScope) {
   /** 顶层对话：顺着 parentTaskId 往上找，断了（父对话被删）就停在最后一个能找到的 */
@@ -95,9 +103,20 @@ export function createBudget(s: TasksScope) {
       live: live && { stop: live.stop, stopReason: why ?? live.stopReason },
       sender: kid && { stop: kid.stop, stopReason: kid.stopReason },
       // 正在这一轮里、没在停：超没超限都交进这一轮（见 wakeHold），不用把整棵树的用量再算一遍
-      overBudget: live && !live.stop ? false : await overBudget(cur),
+      overBudget: live && !live.stop ? false : (await overBudget(cur)) || (await spendHeld(cur)),
       fromAbove: opts.fromAbove,
     })
+  }
+
+  /**
+   * 到了全局花费上限，而且这个对话下一轮要走供应商：叫起来也只会马上被拦下。子对话的结果、后台命令一条条来，
+   * 每条都开一轮、报一次错，所以先不叫，等用户调高上限
+   */
+  async function spendHeld(tk: Task) {
+    const settings = await getSettings()
+    if (!(settings.spend.cap > 0)) return false
+    const role = turnRole(tk, await s.deps.agents.list(), tk.agentId)
+    return !!role && !!(await spendBlocked(convRun(role, tk, settings).api))
   }
 
   /**
@@ -132,6 +151,37 @@ export function createBudget(s: TasksScope) {
       return false
     }
   }
+
+  /**
+   * 到全局花费上限：停下正在走供应商的，每个对话写一行为什么。停法和用户点停止一样，会话留着，调高上限后点「继续执行」接着做。
+   * 上限到了还有人在花（停之前已经开跑的），每记一笔都会再来一次，所以已经在停的跳过
+   */
+  async function stopSpending(text: string) {
+    const runs = liveRunsVia()
+    for (const id of new Set(runs.map((r) => r.taskId))) {
+      const e = s.live.get(id)
+      if (!e || e.stop) continue
+      const steps = runs.filter((r) => r.taskId === id).map((r) => r.step)
+      if (restingTask(e.task)) {
+        // 说完了、停在等下一句的没在花钱：只收掉进程，不写话。留着的话用户的下一句直接交给它，绕过开跑前的检查
+        // 不等它退完：别的对话还在花
+        void s
+          .closeWaiting(id, e)
+          .catch((x) => log.warn('task', '收掉等下一句的 Agent 失败', { task: id, error: (x as Error).message }))
+      } else if (e.task.mode !== 'workflow' && steps.every(Boolean)) {
+        // 对话自己用账号、只有派出去的子任务走供应商：只停子任务，为什么停随结果交回对话
+        for (const step of steps) stopHelper(id, step, text)
+      } else {
+        s.stopTask(id, 'budget')
+        await write(id, () => text)
+      }
+    }
+  }
+  onSpendOver((text) => {
+    void stopSpending(text).catch((e) =>
+      log.error('task', '到了全局花费上限，停下执行时出错', { error: (e as Error).message }),
+    )
+  })
 
   /** 每个顶层对话最近的用量样本（速率提醒用，只在内存里：重启后重新攒） */
   const samples = new Map<string, RateSample[]>()

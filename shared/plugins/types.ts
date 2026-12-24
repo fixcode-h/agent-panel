@@ -3,6 +3,7 @@ import type { BuiltinAgent } from '../builtin/agents.ts'
 import type { BuiltinWorkflow } from '../builtin/workflows.ts'
 import { PluginCommand, PluginHook, PluginTestStep } from './contrib-schema.ts'
 import { PluginRuntimeFields } from './runtime-schema.ts'
+import { PluginMount } from '../mounts/meta.ts'
 import { SkillWhen } from '../skills/schema.ts'
 
 /**
@@ -93,6 +94,11 @@ export const PluginManifest = z.object({
    * （2026-11-29 实跑分析 3.2），所以带多个技能的插件要按工具写清楚。旧面板不认这个字段，照旧按默认
    */
   skillWhen: z.record(z.string(), z.array(SkillWhen).max(20)).default({}),
+  /**
+   * 技能和工具怎么挂到面板外的 Agent（ADR 0113，不升接口版本）：属于哪一类、默认勾不勾、技能离不开哪组工具。
+   * 没写的不对外，挂载页不列。旧面板不认这个字段，直接忽略
+   */
+  mount: PluginMount.prefault({}),
   /** 用到这些技能的角色视为这个插件的角色（对话挂插件的工具时参考） */
   agents: z.array(BuiltinAgentJson).default([]),
   workflows: z.array(BuiltinWorkflowJson).default([]),
@@ -184,11 +190,15 @@ export type PluginManifest = Omit<z.infer<typeof PluginManifest>, 'agents' | 'wo
  * 23：插件自己的对话（清单 taskModes 固定角色、PluginServerContext.tasks 建对话 / 写说明 / 替用户发话 / 登记作业、
  *    PluginRunTools.onEnd 这一轮结束回调、网页 WebPlugin.conversationKits 给这类对话的输入框加控件）。ADR 0096
  * 24：ConversationKit.Empty：插件对话还没有消息时在消息区放自己的组件（预设示例），fill 把一句话填进输入框不发送。ADR 0096
+ * 25：工具和动作的 external（对面板外的 Agent 开放）、McpTool.readOnly、调用来源 origin（McpCallContext / PluginRun）、
+ *    产出目录 outDir、PluginRunSkip.list、PluginConfirm.perm / must、一起用的独立工具 ServerPlugin.companions（ADR 0115）。
+ *    都是可选的，旧面板直接忽略，所以清单里的 api 不用跟着写 25：写了旧面板反而装不上。ADR 0114
  *
  * 不升版本的可选字段（旧面板不认，效果和没写一样）：McpTool.deferFor + PluginRun.parentMode，
- * 某些父对话模式（协调器）里工具不直接列出、收进 more_tools。ADR 0085 决策 9
+ * 某些父对话模式（协调器）里工具不直接列出、收进 more_tools。ADR 0085 决策 9；
+ * 清单的 mount：技能和工具挂到面板外的 Agent 时属于哪一类、默认勾不勾（ADR 0113），外面能做什么分哪几行（mount.perms，ADR 0114）
  */
-export const PLUGIN_API = 24
+export const PLUGIN_API = 25
 
 /** 插件从哪来 */
 export const PluginSource = z.object({

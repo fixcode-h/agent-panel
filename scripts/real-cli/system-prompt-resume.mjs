@@ -144,11 +144,11 @@ createInterface({ input: process.stdin }).on('line', (l) => {
     keepsPrefix(two, one, '没改东西')
     step(`没改东西：两轮系统提示词都是 ${hash(one.system)}，工具定义都是 ${hash(one.tools)}，消息里没有补发`)
 
-    const named = await say('按技能 brainstorming 想三个方案')
+    const named = await say('按技能 grilling 想三个方案')
     same(named.system, one.system, '点名技能：系统提示词应该不变')
     sameTools(named.tools, one.tools, '点名技能：工具定义应该不变')
     keepsPrefix(named, two, '点名技能')
-    assert.match(named.last, /用户点名的技能 `brainstorming`/)
+    assert.match(named.last, /用户点名的技能 `grilling`/)
     step('点名技能：说明在这一轮的消息里，系统提示词和工具定义没变')
 
     await setRole('ROLE_V2 按乙做法做事。')

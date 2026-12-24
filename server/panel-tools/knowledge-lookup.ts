@@ -3,13 +3,17 @@
  * 教训给全文（最相关的在前）、经验给答案和位置；两边都没配上时记一次「没配上的查询」（提炼页列出反复没配上的）。
  * 旧的 project_lessons / project_experience 已下线，调用时报错指向这里（server/panel-tools/knowledge.ts）
  */
-import { str, text, type PanelTool } from './types.ts'
+import type { OrchKnowledge } from '../../shared/host/knowledge.ts'
+import { str, text, type PanelTool, type ToolArgs } from './types.ts'
+
+/** 查和记只用到这两样：面板外的 Agent 没有 Orchestra，也走同一份（server/external/sources/panel.ts） */
+export type KnowledgeCaps = Pick<OrchKnowledge, 'lessons' | 'experience'>
 
 const list = (v: unknown) => (Array.isArray(v) ? v.map(String).filter((x: string) => x.trim()) : [])
 /** 两边都没配上时 find 的回答（面板自己的字样，见 shared/lessons.ts、shared/experience.ts） */
 const NONE = /^(这个项目还没有|没有符合条件的|这些文件没有相关的|没有相关的经验)/
 
-export const KNOWLEDGE_LOOKUP: PanelTool = {
+export const KNOWLEDGE_LOOKUP = {
   name: 'knowledge_lookup',
   when: (o) => !!o.lessons || !!o.experience,
   def: () => ({
@@ -26,7 +30,7 @@ export const KNOWLEDGE_LOOKUP: PanelTool = {
       },
     },
   }),
-  call: async (o, a) => {
+  call: async (o: KnowledgeCaps, a: ToolArgs) => {
     if (!o.lessons && !o.experience) return text('这个对话不在项目里，没有项目知识', true)
     const query = str(a?.query).trim()
     const files = list(a?.files)
@@ -46,4 +50,4 @@ export const KNOWLEDGE_LOOKUP: PanelTool = {
         .join('\n\n'),
     )
   },
-}
+} satisfies PanelTool

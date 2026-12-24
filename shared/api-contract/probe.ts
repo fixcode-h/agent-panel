@@ -225,6 +225,7 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   await hit(PL.list)
   await hit(PL.market, { query: { cached: 1 } })
   await hit(US.report, { query: { grain: 'day', count: 7 } })
+  await hit(US.spend)
   await hit(V.search, { query: { q: 'contract-probe' } })
   if (projects[0]) {
     // 项目文件浏览：根信息、列一层、按名字搜
@@ -299,10 +300,21 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   }
   await hit(A.setSkillLimit, { body: { tokens: skills.limit } })
 
-  // 挂载到 Agent：只读列表（挂载会写 Agent 的全局说明，不探）；面板目录的 AGENTS.md 读一份、技能名单原样存回去
-  await hit(MT.list)
-  const doc = (await hit(SD.state)) as { skills: { name: string; listed: boolean; blocked?: string }[] }
-  await hit(SD.save, { body: { skillsOff: doc.skills.filter((x) => !x.blocked && !x.listed).map((x) => x.name) } })
+  // 挂载到 Agent：只读状态，把勾选原样存一次（没挂着就只写面板自己的文件；挂载、卸下会写 Agent 的配置，不探）；
+  // 通用约定读一份，空着存一次（不带 body 就是不改）
+  const mounts = (await hit(MT.state)) as { items: { id: string; category: string }[]; agents: { cli: string }[] }
+  const agent = mounts.agents[0]?.cli
+  if (agent) await hit(MT.picks, { body: { cli: agent, set: {} } })
+  const item = mounts.items[0]
+  if (item) await hit(MT.category, { body: { id: item.id, category: null } })
+  // 「外面能做什么」和开机自动启动只读：改它们的两个接口只收面板页面发来的
+  await hit(MT.perms)
+  await hit(MT.autostart)
+  // 一起用的工具、项目 AGENTS.md 里的指路只读：写的那两个会改 Agent 的配置和项目里的文件
+  await hit(MT.companions)
+  if (projects[0]?.path) await hit(MT.projectGuide, { query: { projectId: projects[0].id } })
+  await hit(SD.state)
+  await hit(SD.save, { body: {} })
 
   // 数据和清理：只读的几个，加一次只导出配置（清理和导入会动数据，不探）
   await hit(D.usage)
@@ -327,6 +339,7 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   // 账号和 API：只读的几项（登录、切换会动本机 CLI 的凭据，不在这里碰）；没在登录的 CLI 登录状态是 null
   await hit(AC.list)
   await hit(AC.detectedApis)
+  await hit(AC.lostKeys)
   await hit(AC.loginStatus, { params: { cli: 'contract-probe' } })
 
   // 版本和更新：发布列表只读上次存下的（cached），不联网；没有在跑的更新时是 null

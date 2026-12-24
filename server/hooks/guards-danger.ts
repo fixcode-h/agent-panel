@@ -4,7 +4,8 @@ import type { ShellCommand } from '../../shared/shell/commands.ts'
 import { deletionOf } from '../../shared/shell/deletions.ts'
 import type { Sub } from '../../shared/shell/subcommands.ts'
 import { DATA_DIR, TASK_FILES_DIR } from '../store.ts'
-import { dirsAt, here, inWorktree, resolveSearchPath, shellCommands, type GuardCtx, type PathOs } from './guards.ts'
+import { inWorktree, shellCommands, type GuardCtx } from './guards.ts'
+import { dirsAt, here, resolveSearchPath, type PathOs } from './shell-dirs.ts'
 
 /**
  * 危险命令守卫：对话常开「跳过所有确认」或勾过「本对话不再询问」，误删目录、强推、清掉工作区没有任何兜底，这里是最后一道。

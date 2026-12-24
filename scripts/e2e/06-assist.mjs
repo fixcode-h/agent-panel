@@ -7,11 +7,12 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { startFakeApi } from './fake-api.mjs'
 import { runShard } from './harness.mjs'
 
 await runShard('AI 创建与风格库', async (api) => {
   const { baseUrl: base, dataDir, projectDir, call, sleep, calls, step, setupBase } = api
-  const { A, B, node, flow } = await setupBase()
+  const { A, B, node, flow, project, settings } = await setupBase()
   // AI 创建的工作流会引用一个已有的工作流「小流程」：这个分片自己建一个，
   // 不去依赖别的分片跑过什么
   const small = await call('POST', '/workflows', {
@@ -175,6 +176,51 @@ await runShard('AI 创建与风格库', async (api) => {
   assert.equal(job.status, 'failed')
   assert.match(job.error, /形成了环[\s\S]*没有从 start 连过来|没有从 start 连过来[\s\S]*形成了环|形成了环/)
   step('AI 创建：按格式生成、校验、自动修正一次，优化时带上当前配置，工作流解析 Agent 引用')
+
+  // 同一件事走供应商：面板直接问接口，不起 CLI；要读项目代码的还是交给 CLI
+  {
+    const fakeApi = await startFakeApi()
+    api.onExit(fakeApi.stop)
+    const { provider, hits } = fakeApi
+    await call('PUT', '/settings', { apis: [provider] })
+    const n = calls().length
+    const viaApi = { cli: '', model: `${provider.id}::fake-big` }
+    job = await assist(
+      'agent',
+      `FAKE_JSON:${JSON.stringify({ ...draftAgent, cli: 'nope' })}\nFAKE_JSON2:${JSON.stringify(draftAgent)}`,
+      viaApi,
+    )
+    assert.equal(job.status, 'done', job.error)
+    assert.deepEqual([job.direct, job.attempt, job.proposal.agent.cli], [true, 2, 'codex'])
+    assert.equal(job.text, '这是按你的要求生成的配置。')
+    assert.ok(
+      job.messages.some((m) => m.thinking?.includes('想一想')),
+      '思考过程显示出来',
+    )
+    assert.deepEqual([hits.length, hits[0].url, hits[0].body.model], [2, '/v1/messages', 'fake-big'])
+    job = await assist('agent', 'FAKE_API_FAIL', viaApi)
+    assert.equal(job.status, 'failed')
+    assert.match(job.error, /假供应商[\s\S]*402[\s\S]*余额不足 FAKE/, '接口的原话给用户看')
+    assert.ok(!job.error.includes(provider.apiKey))
+    // 执行中插不进话（页面排到下一轮），但能停
+    job = await call('POST', '/assist', {
+      kind: 'agent',
+      targetId: '',
+      messages: [{ role: 'user', text: 'FAKE_API_SLOW' }],
+      ...viaApi,
+    })
+    assert.equal((await call('POST', `/assist/${job.id}/steer`, { text: '快点' })).ok, false)
+    await call('POST', `/assist/${job.id}/stop`, {})
+    assert.equal((await assistDone(job)).error, '已停止')
+    assert.equal(calls().length, n, '一次 CLI 都没起')
+    // 生成测试步骤要看项目代码：选了供应商也由 CLI 跑，在项目目录里
+    job = await assist('teststeps', 'FAKE_JSON:{"steps":[]}', { ...viaApi, projectId: project.id })
+    assert.equal(job.direct, undefined)
+    assert.equal(calls().at(-1).cwd, projectDir)
+    assert.ok(calls().length > n)
+    await call('PUT', '/settings', settings)
+  }
+  step('AI 创建走供应商：直接问接口不起 CLI，自动修正、报错原话、停止都一样；要读项目的仍由 CLI 跑')
 
   // Skill 的 AI 创建 / 优化、MCP 工具的 AI 排查：同一套对话，当前内容由页面带来
   {

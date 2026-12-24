@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ArrowRight, Check, Compass, SearchX, ShieldAlert, X } from 'lucide-react'
 import type { Project } from '@shared/schema'
+import { externalName, isExternalId } from '@shared/external/ids'
 import type { KnowledgeCandidate } from '@shared/knowledge/candidate'
 import { t } from '@shared/i18n'
 import { knowledgeApi } from '@/lib/api-experience'
@@ -46,13 +47,13 @@ export function CandidatesPage({ project }: { project: Project }) {
       <PageIntro
         title={t('候选')}
         desc={t(
-          '还没生效的教训和经验：命令失败后换了做法才成功时，面板会记下失败的命令、报错和改对的命令；同一个报错在另一个对话里再出现就自动转成教训。子对话记下的也先放在这里。收下就写进项目教训或经验，忽略就删掉。这里的改动直接保存。',
+          '还没生效的教训和经验：命令失败后换了做法才成功时，面板会记下失败的命令、报错和改对的命令；同一个报错在另一个对话里再出现就自动转成教训。子对话和面板外的 Agent 记下的也先放在这里。收下就写进项目教训或经验，忽略就删掉。这里的改动直接保存。',
         )}
       />
       {error && <p className="text-footnote text-danger">{error}</p>}
       {state && list.length === 0 && (
         <EmptyPanel size="sm" className="text-xs leading-relaxed">
-          {t('现在没有候选。命令失败后换了做法才成功、或子对话记下教训和经验时，会出现在这里。')}
+          {t('现在没有候选。命令失败后换了做法才成功、或子对话、面板外的 Agent 记下教训和经验时，会出现在这里。')}
         </EmptyPanel>
       )}
       {list.length > 0 && (
@@ -90,6 +91,17 @@ export function CandidatesPage({ project }: { project: Project }) {
   )
 }
 
+/** 谁记的：面板外的会话（ADR 0114）没有对话可以打开，写出是哪个 Agent 的哪一次 */
+function originText(c: KnowledgeCandidate): string {
+  if (c.origin === 'episode') return t('失败后改对')
+  const conv = c.convs[0]
+  if (conv && isExternalId(conv)) {
+    const name = externalName(conv)
+    return c.kind === 'lesson' ? t('{name} 记的，只在那次会话里生效', { name }) : t('{name} 记的', { name })
+  }
+  return c.origin === 'agent' ? t('对话记录（只在记下它的对话里生效）') : t('子对话记录')
+}
+
 /** 一条候选：标题、来源、失败的命令 → 改对的命令、报错原文、出现在几个对话；右边收下 / 忽略 */
 function CandidateRow({
   c,
@@ -114,13 +126,7 @@ function CandidateRow({
           <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-subtle">
             <span>{lesson ? t('教训') : t('经验')}</span>
             <span>·</span>
-            <span>
-              {c.origin === 'episode'
-                ? t('失败后改对')
-                : c.origin === 'agent'
-                  ? t('对话记录（只在记下它的对话里生效）')
-                  : t('子对话记录')}
-            </span>
+            <span>{originText(c)}</span>
             <span>·</span>
             <span>{t('出现在 {n} 个对话', { n: Math.max(c.convs.length, 1) })}</span>
             {c.lastAt && <span>· {timeAgo(c.lastAt)}</span>}

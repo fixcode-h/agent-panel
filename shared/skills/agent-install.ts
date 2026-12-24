@@ -20,9 +20,10 @@ export interface AgentTarget {
 
 /**
  * 一个技能在某个 Agent 里的状态：missing 没装；same 是最新版；old 面板装的、没改过、但不是这一版；
- * changed 面板装的、后来被改过；foreign 目录里有同名技能，但不是面板装的
+ * changed 面板装的、后来被改过；foreign 目录里有同名技能，但不是面板装的；
+ * mounted 这个 Agent 已经挂载了面板并且挂着这个技能（ADR 0113），再装一份会重复，不给装
  */
-export type AgentInstallState = 'missing' | 'same' | 'old' | 'changed' | 'foreign'
+export type AgentInstallState = 'missing' | 'same' | 'old' | 'changed' | 'foreign' | 'mounted'
 
 export interface AgentSkillRow {
   agent: string

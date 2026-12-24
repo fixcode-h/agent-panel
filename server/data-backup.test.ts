@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -38,7 +38,7 @@ test('导入：带反斜杠、冒号的路径一律拒，不会在 Windows 上�
   assert.ok(!existsSync(path.join(dir, 'evil.txt')))
 })
 
-test('导出去掉全部密钥，导入时沿用本机的值', () => {
+test('导出去掉全部密钥，导入时 CLI 环境变量沿用本机的值', () => {
   const s = Settings.parse({
     apis: [{ id: 'a1', name: 'x', apiKey: 'sk-xxxx' }],
     clis: { claude: { env: [{ key: 'TOKEN', value: 'your-api-key' }] } },
@@ -50,8 +50,36 @@ test('导出去掉全部密钥，导入时沿用本机的值', () => {
   assert.equal(out.clis.claude.env[0].value, '')
   assert.equal(out.clis.claude.env[0].key, 'TOKEN', '变量名保留，值清空')
   const back = withLocalSecrets(out, s)
-  assert.equal(back.apis[0].apiKey, 'sk-xxxx')
   assert.equal(back.clis.claude.env[0].value, 'your-api-key')
+})
+
+test('导入自己的备份：供应商的密钥不进设置文件，导完照样用得上；花费账本不跟着导出、导入、清空', async () => {
+  const { getSettings, updateSettings } = await import('./settings.ts')
+  const { DATA_VERSION } = await import('./migrations/index.ts')
+  const data = process.env.AGENT_PANEL_DATA!
+  mkdirSync(data, { recursive: true })
+  writeFileSync(path.join(data, 'data-version.json'), JSON.stringify({ version: DATA_VERSION, history: [] }))
+  const key = 'backup-key-for-test-4444'
+  await updateSettings((s) => Settings.parse({ ...s, apis: [{ id: 'a1', name: '甲', apiKey: key }] }))
+  for (const d of ['tasks', 'usage']) mkdirSync(path.join(data, d), { recursive: true })
+  const ledger = path.join(data, 'usage', 'ledger-2026-12.json')
+  writeFileSync(ledger, '{"mine":1}')
+  const exported = await app().request('/data/export?kinds=config,tasks')
+  const text = await exported.text()
+  assert.doesNotMatch(Buffer.from(JSON.parse(text).files['settings.json'], 'base64').toString(), /for-test/)
+  assert.ok(!Object.keys(JSON.parse(text).files).some((f) => f.startsWith('usage/')))
+
+  const post = async (url: string, body: string) => {
+    const res = await app().request(url, { method: 'POST', body })
+    assert.equal(res.status, 200, await res.text())
+  }
+  await post('/data/import', text)
+  assert.doesNotMatch(readFileSync(path.join(data, 'settings.json'), 'utf8'), /for-test/)
+  assert.equal((await getSettings()).apis[0].apiKey, key)
+
+  await post('/data/clear', JSON.stringify({ kind: 'tasks' }))
+  // 清零了的话全局上限就管不住了
+  assert.equal(readFileSync(ledger, 'utf8'), '{"mine":1}')
 })
 
 test('老设置里还留着已去掉的联网搜索密钥：导出时整段丢掉，不跟着备份带出去', () => {

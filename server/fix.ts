@@ -1,6 +1,6 @@
 /**
  * 「AI 处理」：把页面上的报错整理成发给 AI 的第一句话（带上这一块的环境、目录等情况），
- * 页面拿去在聊天里新建一个对话，用设置里「AI 创建」的 CLI 排查和解决。对话留在聊天列表里，以后能接着看、接着问。
+ * 页面拿去在聊天里新建一个对话，按默认档位排查和解决。对话留在聊天列表里，以后能接着看、接着问。
  * 某一块（topic）可以登记更多情况
  */
 import { Hono } from 'hono'
@@ -8,15 +8,12 @@ import { arch, homedir, platform, release } from 'node:os'
 import { z } from 'zod'
 import { getCli } from '../shared/clis.ts'
 import { FixInput, fixPrompt, type FixStart } from '../shared/fix.ts'
-import type { Settings } from '../shared/schema.ts'
-import { defaultCli } from '../shared/settings.ts'
+import { problemText } from '../shared/providers/problem.ts'
+import { agentRun } from '../shared/settings.ts'
 import { t } from '../shared/i18n.ts'
 import { detectClis } from './detect.ts'
 import { log } from './log.ts'
 import { getSettings } from './settings.ts'
-
-/** 用哪个 CLI 处理：默认 CLI（「AI 辅助」设置页 2026-12-11 去掉，面板自己的 AI 功能都跟默认 Agent 走） */
-export const fixCli = (settings: Settings) => defaultCli(settings)
 
 /** 某一块报错的补充：更多情况、相关的目录 */
 export interface FixTopic {
@@ -43,8 +40,10 @@ async function cliContext(id: string) {
 
 export async function fixStart(input: FixInput): Promise<FixStart> {
   const settings = await getSettings()
-  const cli = fixCli(settings)
-  if (!getCli(cli)) throw new Error(t('没有可用的 Agent，请先在设置里安装并启用'))
+  // 面板自己的 AI 功能都跟着默认档位走，这里先看一眼它跑不跑得起来：对话窗口开了才发现用不了，用户要多点一次
+  const run = agentRun({ cli: '', model: '' }, settings)
+  if (run.problem) throw new Error(problemText(run.problem, settings))
+  if (!getCli(run.cli)) throw new Error(t('没有可用的 Agent，请先在设置里安装并启用'))
   const topic = topics.get(input.topic)
   const extra = input.topic.startsWith('cli:')
     ? await cliContext(input.topic.slice(4))
@@ -53,7 +52,8 @@ export async function fixStart(input: FixInput): Promise<FixStart> {
   log.info('fix', `AI 处理：${input.title}`, { topic: input.topic })
   return {
     title: input.title,
-    cli,
+    // 不写死是哪个：写死默认 CLI 的话全局三档不生效，只配了供应商的用户默认 CLI 多半没登录
+    cli: '',
     model: '',
     prompt: fixPrompt(input, { os: `${platform()} ${release()} ${arch()}`, cwd: dir, extra }),
   }

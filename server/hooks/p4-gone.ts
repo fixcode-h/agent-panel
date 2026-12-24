@@ -19,23 +19,27 @@ import { commandFiles, type FileMove } from './shell-moves.ts'
 export interface MayGo {
   files: string[]
   moves: FileMove[]
+  /** 留在原处、内容会变的：跑之前要签出（./shell-moves.ts 的 CommandFiles） */
+  over: string[]
+  edited: string[]
 }
 
-/** 工具前：这次调用可能删掉、改名的文件，都是现在还在的。edits 是改文件工具点名的（绝对路径） */
+/** 工具前：这次调用可能删掉、改名的文件，都是现在还在的。cwd 是项目根，edits 是改文件工具点名的（绝对路径） */
 export async function mayGo(cwd: string, facts: HookFacts, edits: string[]): Promise<MayGo | undefined> {
   const kind = facts.tool?.kind
+  const start = facts.cwd ?? cwd
   if (kind === 'edit') {
     const files = edits.filter((f) => existsSync(f))
     const moves = patchMoves(facts.tool!.input).map((m) => ({
-      from: path.resolve(cwd, m.from),
-      to: path.resolve(cwd, m.to),
+      from: path.resolve(start, m.from),
+      to: path.resolve(start, m.to),
       dir: false,
     }))
-    return files.length ? { files, moves } : undefined
+    return files.length ? { files, moves, over: [], edited: [] } : undefined
   }
   if (kind !== 'shell') return undefined
-  const { gone, moves } = await commandFiles(cwd, shellCommands(facts))
-  return gone.length || moves.length ? { files: gone, moves } : undefined
+  const { gone, moves, over, edited } = await commandFiles(cwd, shellCommands(facts), start)
+  return [gone, moves, over, edited].some((x) => x.length) ? { files: gone, moves, over, edited } : undefined
 }
 
 /** 工具后：磁盘上真没了、真挪过去了的登记进 P4；一个都没有时不跑 p4，返回 undefined */

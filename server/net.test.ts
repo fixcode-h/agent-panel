@@ -313,6 +313,24 @@ test('直连失败、本机有代理：自动改用代理重试一次', async ()
   assert.deepEqual(calls, ['direct', PROXY])
 })
 
+test('只发一次的请求（问模型）：没连上才换条路，发出去以后断开的不再发一遍', async () => {
+  const run = async (code: string, once: boolean) => {
+    const { deps, calls } = stub({
+      plan: directPlan,
+      direct: async () => {
+        throw new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code }) })
+      },
+      discover: async () => [PROXY],
+    })
+    await netFetchWith(deps, 'https://api.example.com/v1/messages', { once }).catch(() => undefined)
+    return calls
+  }
+  assert.deepEqual(await run('ECONNREFUSED', true), ['direct', PROXY])
+  for (const code of ['UND_ERR_SOCKET', 'ECONNRESET', 'UND_ERR_HEADERS_TIMEOUT'])
+    assert.deepEqual(await run(code, true), ['direct'], code)
+  assert.deepEqual(await run('ECONNRESET', false), ['direct', PROXY], '下载这些照旧换路重试')
+})
+
 test('直连失败、本机没有代理：保持直连失败，并说明没有发现运行中的代理', async () => {
   const { deps, calls } = stub({
     plan: directPlan,

@@ -1,116 +1,45 @@
 ---
 name: ue-project-structure
-description: project-structure 的 UE 特化扩展，只补引擎特有的部分：.uproject / .uplugin 与模块划分、Build.cs / Target.cs 依赖、Public / Private 与导出宏、UHT 反射、PIE 与 AutomationTest / FunctionalTest、Cook 与打包、资产命名和引用规则、C++ / Blueprint / Lua 分工。在 UE 项目里确定模块边界、加依赖、碰反射和序列化、跑测试、准备 Cook 或排查构建问题、设计 Gameplay 框架时使用。通用的了解项目、找代码、判断改动位置的做法在 project-structure，两份一起用。
+description: 在 UE 工程或 UE 插件源码里（有 .uproject、.uplugin 或 *.Build.cs）搜代码、加模块或依赖、编译和验证、搬动资产、准备 Cook 之前使用：搜索要排除哪些目录、Build.cs 依赖怎么写、验证到编译通过为止、改反射和资产会伤到哪些已有数据。C++ 写法见 cpp-code-style，东西放进哪种类见 ue-cpp-architecture。
 user-invocable: true
 compatibility: 离开 Agent 面板也能用
 metadata:
   agent-panel: standalone
 ---
 
-# UE 项目结构
+# UE 工程
 
-这份是 `project-structure` 的 UE 特化：通用的部分（了解项目的顺序、怎么缩小范围找代码、现场说明、判断改动该放哪）照 `project-structure` 做，这里只补引擎特有的规则，两份不重复。C++ 代码风格见 `cpp-code-style`，Lua 见 `lua-code-style`，通用编码规范见 `coding-standards`。
+第一次碰一个工程或模块，**先找文档，再进最小的目录**：先看 `AGENTS.md`、项目文档里的 `MODULE-MAP.md` 和模块 README（P4 / SVN 工程的文档常在项目外同级的 `ProjectDoc/docs/`），里面常常写了功能在哪个目录；没有才从 `.uproject` / `.uplugin` 的模块列表定位到 `Source/<模块>/`。要新建模块也一样，先搭能编过的最小目录，再往里加。
 
-细则按需读，本目录下：
+## 搜代码
 
-| 什么时候                                                                                  | 读                      |
-| ----------------------------------------------------------------------------------------- | ----------------------- |
-| 新功能该放 Subsystem / Actor / Component 哪里，生命周期、网络权威、资源与配置、性能、存档 | `gameplay-framework.md` |
-
-## 先确认的事实
-
-- `.uproject` 的位置和 `EngineAssociation`（引擎版本、源码引擎还是启动器引擎）。
-- 模块清单：`Source/<Module>/` 下有没有 `*.Build.cs`，模块类型（Runtime / Editor / Developer / Program）。
-- Target：`Source/*.Target.cs` 有几种（Game、Editor、Client、Server），编译要用哪一个。
-- 插件：`Plugins/` 下自己写的插件，`.uplugin` 里的模块和加载阶段。
-- 资产根：`Content/`、插件里的内容、`Config/` 的关键项（`DefaultEngine.ini`、`DefaultGame.ini`）。
-
-## 怎么找代码
-
-UE 工程根目录下有几十万文件，在根目录全仓 grep 会把 `Saved/`、`Intermediate/`、`Binaries/` 里的产物一起扫出来，几分钟才停。搜索前先定位模块：按项目文档（模块地图、模块 README）或 `Source/<模块>/` 的目录名缩小范围，再在模块目录里搜；报错指到具体文件时直接读那个文件。通用的收敛顺序（先文档、再最小目录、已知文件直接读）见 `project-structure`。
-
-必须排除的目录：
-
-| 目录                                           | 里面是什么                                     |
-| ---------------------------------------------- | ---------------------------------------------- |
-| `Binaries/`                                    | 编译出的 dll / pdb                             |
-| `Intermediate/`                                | UBT / UHT 生成的中间文件（含 `*.generated.h`） |
-| `Saved/`                                       | 日志、自动截图、Cook 与打包产物                |
-| `DerivedDataCache/`                            | DDC 缓存                                       |
-| `Build/`、`.vs/`                               | 平台打包产物、Visual Studio 缓存               |
-| `Plugins/*/Intermediate`、`Plugins/*/Binaries` | 插件各自的产物                                 |
-
-`Content/` 里的 `.uasset` / `.umap` 是二进制：只能按文件名找路径，**不要 grep 内容**——搜不到可读文本，还会拖慢整个搜索。要看资产引用了谁，用编辑器的 Reference Viewer（右键资产 → Reference Viewer），不要靠 grep。
-
-可照抄的命令：
+- 不在工程根目录全仓搜：几十万个文件，会把编译产物一起扫出来，跑好几分钟。已知文件直接读，要搜就限定到 `Source/<模块>/` 或 `Plugins/<插件>/Source/`，没命中再往外扩一级。
+- 一定排除 `Binaries/`、`Intermediate/`（`*.generated.h` 在这里）、`Saved/`、`DerivedDataCache/`、`Build/`、`.vs/`，插件里的同名目录也一样。`grep -r`、`findstr /s` 不会跳过这些目录，用 `rg`。
+- `.uasset` / `.umap` 是二进制，只按文件名找，不搜内容。要查资产被谁引用，用编辑器的 Reference Viewer；要查哪些蓝图用了某个 C++ 类，接着 UEToVS 时用它的 `find_blueprint_usages`。
 
 ```bash
-# 只在某个游戏模块里搜 C++
-rg -n -g '!Binaries' -g '!Intermediate' -g '!Saved' -g '!DerivedDataCache' 'FMyClass' Source/MyGame/
-
-# 找资产路径（按名字，不搜内容）
+rg -n -g '!Binaries' -g '!Intermediate' 'FMyClass' Source/MyGame/
 rg --files Content -g '*.uasset' -g '*.umap' | rg 'BP_Player'
-
-# 只在被跟踪的源文件里搜（Git 仓库；P4 / 无版本控制时用下面的 rg）
-git grep -n 'FMyClass' -- 'Source/**/*.h' 'Source/**/*.cpp'
-
-# 看未跟踪的源文件：从 Source/ 子目录起，并剪掉中间产物
-find Source -maxdepth 4 -type f \( -name '*.h' -o -name '*.cpp' \) -print
 ```
-
-`find . -name ...` 在 UE 工程根目录会遍历 `Saved/`、`Intermediate/`、`DDC`，跑几分钟：要么从 `Source/` 这样的子目录起，要么带 `-maxdepth` 和 `-path '*/Intermediate' -prune`。
 
 ## 模块和依赖
 
-- **依赖方向单向**：底层模块不引用上层。公共能力抽到底层模块，不要用 `Type = "Editor"` 的反向依赖绕过。
-- `Build.cs` 的 `PublicDependencyModuleNames` 和 `PrivateDependencyModuleNames` 分开：头文件里 `#include` 了谁的公开头，谁放 Public；只在 cpp 里用的放 Private。
-- 头文件里出现其他模块的类型时，优先前向声明 + 指针 / 引用，cpp 里再 include。
-- `Public/` 和 `Private/` 的边界就是模块的可见边界：`Public/` 里的头会被其他模块 include，改动它的兼容性成本最高。
-- 导出宏：默认不加 `MYMODULE_API`，放在 `Public/` 下也一样。确认有别的模块在 C++ 里直接调用时，只给那个函数加，不整类导出（细则见 `cpp-code-style` 的 `details.md`）。
-- 新增模块时三件套一起改：`.Build.cs`、`.uproject`（或 `.uplugin`）的 `Modules` 列表、Target 的 `ExtraModuleNames`（如果走默认打包）。
+- 依赖只能从上层指向底层，公共能力抽到底层模块。Runtime 模块不依赖编辑器模块，否则编辑器里能跑、打包时失败。
+- `Build.cs`：公开头文件里 include 了谁，谁放 `PublicDependencyModuleNames`；只在 `.cpp` 里用的放 `Private`。`Public/` 的头文件不 include `Private/` 的，本模块能编，别的模块会失败。
+- 导出宏默认不加，放在 `Public/` 下也一样，细则见 `cpp-code-style` 的 `details.md`。
+- 新增模块几处一起改：`<模块>.Build.cs`、`.uproject`（或 `.uplugin`）的 `Modules`；游戏工程自己的模块还有 `Target.cs` 的 `ExtraModuleNames`，插件里的模块不用。
 
-## UHT 与反射
+## 编译和验证
 
-- `UCLASS` / `USTRUCT` / `UENUM` / `UINTERFACE` 写在类型声明的上一行；`GENERATED_BODY()` 是花括号里的第一行，`UPROPERTY` / `UFUNCTION` 都写在它下面；`xxx.generated.h` 是头文件最后一个 include。
-- 反射类型要能被垃圾回收追踪：`UPROPERTY()` 的指针成员才安全；裸指针成员不管生命周期就会悬空。
-- `UFUNCTION` 的参数类型必须是反射系统认识的；容器用 `TArray` / `TMap` / `TSet`，不要用 STL。
-- 改了反射结构（加字段、改类型、改枚举值）要考虑序列化和 Blueprint 兼容：删字段会让已有资产丢数据，改枚举值会改变已有资产的语义。
-- 接口（`UINTERFACE`）要实现 `_Implementation`；编辑器模块的类不要出现在 Runtime 模块的反射里。
+- **验证到编译通过为止**：不自己跑引擎自动化测试（`-ExecCmds="Automation RunTests …"`、Gauntlet），用户明确要求时才跑。GameTest 脚本也一样，用户明确要求才写、才跑，没要求不跑也不问。
+- 要开编辑器、PIE、真机才看得到的结果，写成「延期验证」，写明步骤。只在编辑器里看过的，不说打包后也没问题。
+- 用项目自己的编译脚本或引擎的 `Build.bat`，带 `-WaitMutex`。同一时间只编一个，中间产物会互相覆盖。
+- 编不过先看第一条错误，后面的多半是连带的；UHT 的错误指到反射声明那一行。
+- 改了反射结构（加减 `UPROPERTY` / `UFUNCTION`、改类型、改枚举）不能靠 Live Coding，要关掉编辑器完整编译再打开。
 
-## 编译
+## 反射、资产和配置
 
-- 用项目自己的 `Build.bat` / `RunUAT.bat` 或平台脚本，参数里带 `-Project=<.uproject>`、`-WaitMutex`。
-- 同一时间只编译一次：UBT 的中间产物和 DDC 会互相覆盖。
-- 编译不过先看第一条错误，后面的经常是连带错误。UHT 的错误通常指到反射声明那一行。
-- Live Coding / Hot Reload 只适合小改动；改了反射结构必须完整编译并重启编辑器。
-
-## 测试
-
-- **验证到编译为止**：改完代码编译通过就算验证完成。不要自己用 `UnrealEditor-Cmd ... -ExecCmds="Automation RunTests ..."` 或 Gauntlet 跑引擎自动化测试，用户明确要求时才跑。下面几条是读懂项目里已有测试用的。
-- **AutomationTest**（`IMPLEMENT_SIMPLE_AUTOMATION_TEST`）：纯逻辑、无编辑器依赖的优先用它，命令行能跑，适合 CI。
-- **FunctionalTest**：需要世界、Actor、玩家输入的场景测试；在编辑器或 `-game` 模式下跑。
-- 项目 CI 里命令行跑测试的写法是 `-ExecCmds="Automation RunTests <Filter>;Quit"`；用户没有明确要求时不跑它。
-- 需要编辑器界面、PIE 交互、真机或特定渲染的验证登记为延期验证，写明步骤。
-- 测试代码放在对应模块的 `Private/Tests/` 下，用 `WITH_DEV_AUTOMATION_TESTS` 包住。
-
-## 资产规则
-
-- 命名：`BP_`、`M_` / `MI_`、`T_`、`SM_`、`SK_`、`ABP_`、`DA_`、`DT_`、`WBP_`；同一类资产保持同一套前缀。
-- 引用：能不硬引用就不硬引用。运行时按需加载用软引用（`TSoftObjectPtr` / `FSoftObjectPath`），路径集中配置。
-- 大量一次性资产会拖慢 Cook 和加载：确认插件里的示例内容、测试资产没有被打进包。
-- 改动资产的目录或改名要在编辑器里做（走重定向器），不要直接移动文件。
-
-## Cook 与打包
-
-- Cook 只打进被引用到的资产：`DefaultGame.ini` 里 `DirectoriesToAlwaysCook` 用来兜底动态加载的路径。
-- Cook 失败最常见的原因：资产引用丢失、编辑器模块被 Runtime 代码引用、插件没启用、平台 SDK 缺失。
-- 打包前在干净的环境里编译一次，避免依赖本机的中间产物。
-
-## 常见坑
-
-- `Public/` 里的头文件 include 了 `Private/` 的文件：本机能编，别的模块编译失败。
-- 反射类型里用了 `int` 而不是 `int32`，或者在 `USTRUCT` 里用了不支持的类型。
-- 在构造函数里做需要世界或游戏实例的事；它会在 CDO 上执行。
-- 多播委托、Lambda 捕获 UObject 裸指针导致悬空。
-- 编辑器和打包版本行为不一样：只在编辑器里验证过就认为通过。
-- 改了配置（`Config/*.ini`）但没确认哪一级的配置生效（Base / Default / Saved）。
+- 删 `UPROPERTY` 字段会让已有资产丢掉这份数据，改枚举项会让已有资产读错：动手前想好旧资产怎么读。
+- 资产改名、移动只在编辑器里做（会留重定向器），不直接动文件。命名跟项目已有的前缀（`BP_`、`WBP_`、`DA_`、`DT_`……）。
+- 改 `Config/*.ini` 前确认哪一级生效：引擎的 Base、项目的 Default、本机的 `Saved/`。
+- Cook 只打进被引用到的资产，运行时按路径加载的要写进 `DefaultGame.ini` 的 `DirectoriesToAlwaysCook`。Cook 失败先查引用丢失、Runtime 模块用了编辑器模块、插件没启用。

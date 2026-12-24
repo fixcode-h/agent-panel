@@ -13,6 +13,7 @@ import { useNow } from '@/lib/useNow'
 import { apiQueueWait, fmtDuration, rowTps } from '@/lib/tasks'
 import { useData } from '@/lib/data'
 import { cn } from '@/lib/utils'
+import { NO_PICK, samePick } from '@/lib/models/chat-run'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/icon-button'
 import { PendingAuthor } from './Messages'
@@ -193,12 +194,10 @@ export function FlowBar({
  * 更早的回复只看任务身份和会影响它显示的几个字段（状态、独立分支），流式增量不让它们重画
  */
 export const sameMsgs = (a: TaskMessage[], b: TaskMessage[]) => a.length === b.length && a.every((m, i) => m === b[i])
-export const sameFallback = (a?: ChatRun, b?: ChatRun) =>
-  a === b || (!!a && !!b && a.cli === b.cli && a.model === b.model && a.effort === b.effort)
 export const ChatTurn = memo(ChatTurnInner, (a, b) => {
   if (!sameMsgs(a.msgs, b.msgs)) return false
   if (a.live !== b.live || a.last !== b.last || a.latest !== b.latest || a.changes !== b.changes) return false
-  if (a.teamNames !== b.teamNames || a.command !== b.command || !sameFallback(a.fallback, b.fallback)) return false
+  if (a.teamNames !== b.teamNames || a.command !== b.command || !samePick(a.fallback, b.fallback)) return false
   if (a.task === b.task) return true
   if (b.live || b.last || b.latest || b.changes || !a.task || !b.task) return false
   return (
@@ -237,8 +236,8 @@ export function ChatTurnInner({
   command?: string[]
 }) {
   const run = msgs.find((m) => m.run)?.run
-  const cur = useChatRun(fallback ?? { cli: '', model: '', effort: '' }).run
-  const author = useRunAuthor(fallback ? (run ?? cur) : undefined)
+  const { run: now, agent } = useChatRun(fallback ?? NO_PICK)
+  const author = useRunAuthor(fallback ? (run ?? { ...now, api: agent.api }) : undefined)
   // 这一轮实际启动的命令：署名行最右边显示，和工作流节点标题旁的一样；按 Agent 显示的对话没有署名行，交给名字那行
   const withCommand = author ? { ...author, command } : undefined
   return (
@@ -280,8 +279,11 @@ export function PendingReply({
   const authorOf = useAgentAuthor()
   const a = agents.find((x) => x.id === agentId)
   const byRole = !fallback && !!run && !!a
-  const cur = useChatRun(fallback ?? run ?? { cli: '', model: '', effort: '' }, byRole ? a : undefined).run
-  const fromRun = useRunAuthor(fallback || byRole ? cur : undefined, byRole ? a : undefined)
+  const cur = useChatRun(fallback ?? run ?? NO_PICK, byRole ? a : undefined)
+  const fromRun = useRunAuthor(
+    fallback || byRole ? { ...cur.run, api: cur.agent.api } : undefined,
+    byRole ? a : undefined,
+  )
   const author = fromRun ?? (a ? authorOf(a) : undefined)
   if (!author) return <>{children}</>
   return <PendingAuthor author={author}>{children}</PendingAuthor>

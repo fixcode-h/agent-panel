@@ -40,7 +40,11 @@ test('对话的 CLI 定下来后不跟着默认 CLI 换（实测报告问题 7�
   // 还没运行过：跟随默认（cli 空，交给 agentRun 取默认 CLI）
   assert.equal(withTaskModel(follow, chat), follow)
   // 跑过一轮、会话在 Claude Code 上：之后按 Claude Code，模型档位仍用角色的
-  assert.deepEqual(withTaskModel(follow, { ...chat, sessionCli: 'claude' }), { ...follow, cli: 'claude' })
+  assert.deepEqual(withTaskModel(follow, { ...chat, sessionCli: 'claude' }), {
+    ...follow,
+    cli: 'claude',
+    autoCli: true,
+  })
   // 新建时接口传了 CLI：跟随默认的角色按它跑
   assert.deepEqual(withTaskModel(follow, { ...chat, cli: 'codex', sessionCli: 'claude' }), { ...follow, cli: 'codex' })
   // 角色自己指定了 CLI：对话没选过时按角色的，不看会话所在的；对话里选了别的 CLI 才换（模型回到那个 CLI 的默认）

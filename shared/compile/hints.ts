@@ -92,17 +92,21 @@ export function compileHits(errors: string[]): CompileHit[] {
   return out
 }
 
+/** 面板对话里怎么查；面板外的 Agent 没有 find，由 project_build 给另一句 */
+const HOW_PANEL =
+  '怎么查：用面板的 find（lang=cpp，action=members 看成员、symbol 加 wide=true 连引擎一起找、include 查该 include 的头）；没有 find 就用 rg 在引擎或依赖库的头文件里搜（UE 项目的引擎源码目录见开头的「UE C++ 引擎」）。查不到就停下来告诉用户缺什么。'
+
 /**
  * 推回给 Agent 的提醒（没有命中返回空）。查法写面板的 find（它按语言走 VS / IDEA，没接时按文本查引擎源码），
  * 不写 UEToVS 的工具名：没接 UEToVS 的对话里那些工具根本不存在（2026-11-29 实跑分析 3.5）
  */
-export function compileHintText(errors: string[]): string {
+export function compileHintText(errors: string[], how = HOW_PANEL): string {
   const hits = compileHits(errors)
   if (!hits.length) return ''
   return [
     '这些报错是接口没对上，先查真实签名再改，不要换个名字或改参数再编一次碰运气：',
     ...hits.map((h) => `- \`${h.symbol}\`（${h.label}）：${h.todo}`),
-    '怎么查：用面板的 find（lang=cpp，action=members 看成员、symbol 加 wide=true 连引擎一起找、include 查该 include 的头）；没有 find 就用 rg 在引擎或依赖库的头文件里搜（UE 项目的引擎源码目录见开头的「UE C++ 引擎」）。查不到就停下来告诉用户缺什么。',
+    how,
   ].join('\n')
 }
 

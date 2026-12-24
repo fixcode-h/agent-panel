@@ -14,12 +14,12 @@ import {
 } from '../shared/library.ts'
 import { t } from '../shared/i18n.ts'
 import { PANEL_FILE, withPanelPart } from '../shared/skills/panel-part.ts'
-import { portabilityOf } from '../shared/skills/portability.ts'
 import { SKILL_TARGET } from '../shared/deploy.ts'
 import { expandHome } from './cli/extras.ts'
 import { log } from './log.ts'
 import { pluginEnabled } from '../shared/plugins/index.ts'
 import { isProjectSkill } from './skills/config.ts'
+import { portabilityOfSkill } from './skills/outside-copy.ts'
 import { dataPath } from './store.ts'
 import { ensureResources, resourceRoots } from './paths/resources.ts'
 
@@ -130,13 +130,16 @@ export const oldBundledStore = () => dataPath('bundled-skills')
 /** 更早装自带 Skill 的用户目录：各 CLI 自己会读。面板不再往里放，只认以前放的旧副本、和角色点名的用户自己的同名技能 */
 export const legacySharedRoot = () => expandHome('~/.agents/skills')
 
+/** 一个技能目录的样子：相对路径 → 文件内容的 sha256 */
+type Tree = Record<string, string>
+
 /** 并入 project-testing 的「测试先行」和 writing-tests.md */
-const OLD_TDD: Record<string, string> = {
+const OLD_TDD: Tree = {
   'SKILL.md': 'cff7f87a724f07dd28080fad53a6d89bda6b00c2746e1f4e0cc37a92c0f5db37',
   'testing-anti-patterns.md': 'bde453bc258f06543987477c837939afaa774ea2acbd9f308d702fc452bc4283',
 }
-/** 太宽泛、几乎不起作用而下线；扩展点和配置化并入 coding-standards，UE 部分并入 ue-project-structure */
-const OLD_ARCH: Record<string, string> = {
+/** 太宽泛、几乎不起作用而下线；扩展点和配置化并入 coding-standards，UE 部分并入 ue 的几个技能 */
+const OLD_ARCH: Tree = {
   'SKILL.md': 'c7a4298b74518422ede6a4517ccd5779a6989f1871fcbbdcaae06782f13932fb',
   'references/api-and-contracts.md': '8fb1db267e1281fd50e68a1d022d65dd8e322f96cfe307017c8f1ec240a14765',
   'references/architecture-fit-and-complexity.md': 'fb6a3f5fab4a565dcdc3075ef4117cfce197be32cbfd4fa88cbe9db8d7d04b12',
@@ -161,11 +164,48 @@ const OLD_ARCH: Record<string, string> = {
 }
 
 /**
- * 已经下线的自带 Skill：目录名 → 旧版每个文件的 sha256。
- * 内容并入 project-vcs 之后，旧副本留着会让 CLI 同时看到两个入口，所以要清掉；
- * 但只删「和当初装进去的完全一致」的，用户改过或自己加过文件的保留（那是用户的内容，不是我们的）。
+ * 2026-12-24 合并技能时下线的五个（接替谁见 shared/skill-guide.ts 的 RETIRED_SKILL_MAP）。发布过不止一版的每版各记一份，新的在前，
+ * 记到最低升级起点 v0.29.150（2026-11-25）为止：更早的升不上来。2026-12-18 起有面板补充的记的是不带 panel.md 的样子（装到外面的就是这样）
  */
-export const RETIRED_BUNDLED: Record<string, Record<string, string>> = {
+const OLD_VERIFICATION: Tree[] = [
+  { 'SKILL.md': 'a7b591fa57b3095463ac9819df6234dfba02c322545b59b7614c3acde2d54564' },
+  { 'SKILL.md': 'f45ff4b56ca966c7c820f9d2c4640af42c6541268a510ea241908937b9a9f514' },
+]
+const OLD_BRAINSTORMING: Tree[] = [
+  { 'SKILL.md': '2fdab6987ca0e4c6cfce14d6757e175f2c290b4aa0ace3df2fb5d7d8f37a1d91' },
+  { 'SKILL.md': 'c167847eff930b19d086219a38ee99f0c4c5dfeb4d89526b065f1c61d99abab2' },
+  { 'SKILL.md': '0144625ada25d13016b5ce93f9d27b21ff68893b22bb70e1c645d6d078a5924a' },
+]
+/** 四个模板一直没变过，只有入口改过 */
+const TASK_RECORDS_TEMPLATES: Tree = {
+  'templates/acceptance.md': '06315362d7a8600860cd94ace34cdc36056b10ccc56d03517b62f979ff93ad5e',
+  'templates/design.md': '36500049027721e80ae24193c0b477601ea5b4d7edd0dec34830de87db708124',
+  'templates/handoff.md': 'd27c2adde4ffff7408a71ceeb06f8ece9e4e2f46308cbfd3e547313a84deae59',
+  'templates/tasks.md': 'ad98b51c55d7978a2035488e6380bc3acb408b6338e4af1de23e4f803debe43e',
+}
+const OLD_TASK_RECORDS: Tree[] = [
+  { 'SKILL.md': '025abda189ff03f36d0444e0f82beda1946aafaaa53be2807e8e5ebcd8d829ad', ...TASK_RECORDS_TEMPLATES },
+  { 'SKILL.md': '17565f6b6015d61956b37fee0aad5f1f0ae4516c0973da73e56a0f626841ade4', ...TASK_RECORDS_TEMPLATES },
+]
+const OLD_LUA_ARCH: Tree[] = [
+  { 'SKILL.md': 'c0886b727d5d8a2295213d5f390f878cd1bee57c2417b6ed5a090588b62fbc29' },
+  { 'SKILL.md': '2e4b70eb7315833dbada8a04feac5218e85cbb710d1784b3b92e7c96bb587f34' },
+  { 'SKILL.md': '3f6f3e45b6d5fcf8be9694e6169f2a9fa2c54241e6b30deef371eda98409af48' },
+]
+const OLD_PROJECT_STRUCTURE: Tree[] = [
+  { 'SKILL.md': 'c1738d75bd5df95df6a2a5defbec5e0dfd941fc1d501932c4fe0c7fadc467761' },
+  { 'SKILL.md': 'c13d18475441b3487f501323c0aee6299797c00ace5502df405c792cd3ae0bb1' },
+  { 'SKILL.md': 'a4ad5129d039499fefbcfb673f42585054437953f73fa2e50a6e02e290c4c92e' },
+  { 'SKILL.md': 'ead9e22ae288f0082867d6aa0a73ba7cf48c9f4a1f141ad4b5eb82644d2b1a51' },
+  { 'SKILL.md': 'bb2da1693e1a617104efe7df1f646c63d5826e21830a99af5cb2cafbeb092907' },
+]
+
+/**
+ * 已经下线的自带 Skill：目录名 → 旧版每个文件的 sha256，发布过几版的写成数组。
+ * 内容并入别的技能之后，旧副本留着会让 CLI 同时看到两个入口，所以要清掉；
+ * 但只删「和当初装进去的某一版完全一致」的，用户改过或自己加过文件的保留（那是用户的内容，不是我们的）。
+ */
+export const RETIRED_BUNDLED: Record<string, Tree | Tree[]> = {
   // 并入了 project-vcs 的 SKILL.md
   'project-workflow': { 'SKILL.md': '655553a35f95821c6d41f40f16b109498815e8970da7f1650264bed3346263c8' },
   // 并入了 project-vcs 的 git.md
@@ -189,22 +229,35 @@ export const RETIRED_BUNDLED: Record<string, Record<string, string>> = {
   'coding/test-driven-development': OLD_TDD,
   'software-architecture-design': OLD_ARCH,
   'coding/software-architecture-design': OLD_ARCH,
+  'verification-before-completion': OLD_VERIFICATION,
+  'coding/verification-before-completion': OLD_VERIFICATION,
+  brainstorming: OLD_BRAINSTORMING,
+  'workflow/brainstorming': OLD_BRAINSTORMING,
+  'task-records': OLD_TASK_RECORDS,
+  'workflow/task-records': OLD_TASK_RECORDS,
+  'lua-architecture': OLD_LUA_ARCH,
+  'ue/lua-architecture': OLD_LUA_ARCH,
+  'project-structure': OLD_PROJECT_STRUCTURE,
+  'project/project-structure': OLD_PROJECT_STRUCTURE,
 }
 
 const sha256 = (buf: Buffer) => createHash('sha256').update(buf).digest('hex')
 
-/**
- * 清掉下线的自带 Skill 的旧副本，返回删掉的目录名。
- * 判定不看目录名就删：目录里每个文件都要和记录的旧版一致、且没有多出来的文件，才认定是当初装进去的那份。
- */
+/** 这个目录是不是下线技能的某一版、没人改过：每个文件都要和记录的一致、且没有多出来的文件，不只看目录名 */
+export async function isRetiredCopy(dir: string, versions: Tree | Tree[]) {
+  const found = await readTree(dir)
+  return [versions]
+    .flat()
+    .some((v) => found.length === Object.keys(v).length && found.every(([rel, buf]) => v[rel] === sha256(buf)))
+}
+
+/** 清掉下线的自带 Skill 的旧副本，返回删掉的目录名；用户改过的留着 */
 export async function retireBundled(root: string, retired = RETIRED_BUNDLED) {
   const removed: string[] = []
-  for (const [name, files] of Object.entries(retired)) {
+  for (const [name, versions] of Object.entries(retired)) {
     const dir = path.join(root, name)
     if (!existsSync(path.join(dir, 'SKILL.md'))) continue
-    const found = await readTree(dir)
-    const same = found.length === Object.keys(files).length && found.every(([rel, buf]) => files[rel] === sha256(buf))
-    if (!same) {
+    if (!(await isRetiredCopy(dir, versions))) {
       log.info('skills', `保留改过的已下线 Skill：${name}`)
       continue
     }
@@ -257,7 +310,7 @@ export async function listBundled(): Promise<BundledSkill[]> {
       status: { shared: 'same' },
       ...(e.plugin && { plugin: e.plugin }),
       activation: isProjectSkill(e.name) ? 'project' : 'global',
-      portability: portabilityOf(text),
+      portability: portabilityOfSkill(e),
     })
   }
   return out.sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))

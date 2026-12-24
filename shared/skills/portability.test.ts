@@ -36,6 +36,8 @@ test('推断：插件工具是 needs-tools，面板工具是 enhanced，都没�
     scanPanelTools(doc('', '`find . -maxdepth 3`；`find` 一定带 -maxdepth；events.find((e) => e)')).panel,
     [],
   )
+  // 技能自带的脚本文件名不是工具
+  assert.deepEqual(scanPanelTools(doc('', '跑 `python ue_preview.py`，再调 `ue_lua`')).plugin, ['ue_lua'])
   // frontmatter 里提到的不算（声明本身会写工具名）
   assert.deepEqual(scanPanelTools(doc('metadata:\n  agent-panel-tools: ue_lua\n')).plugin, [])
 })

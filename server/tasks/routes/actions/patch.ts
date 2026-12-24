@@ -1,11 +1,13 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { TaskPatch, Task, defaultAgent } from '../../../../shared/schema.ts'
+import { TaskPatch, Task, defaultAgent, type Settings } from '../../../../shared/schema.ts'
 import { childHoldText } from '../../../../shared/task.ts'
 import { reopenChild } from '../../../../shared/children/unaccepted.ts'
 import { helpersWorking } from '../../../../shared/tasks/helpers.ts'
-import { withTaskModel } from '../../../../shared/tasks/run.ts'
-import { agentRun } from '../../../../shared/settings.ts'
+import { convRun } from '../../../../shared/providers/redirect.ts'
+import { isProviderRef } from '../../../../shared/providers/ref.ts'
+import { refText } from '../../../../shared/providers/view.ts'
+import { runChanged, runKeyOf, type AgentRun } from '../../../../shared/settings.ts'
 import { childAskEffect } from '../../../../shared/children/ask.ts'
 import { getSettings } from '../../../settings.ts'
 import { cancelWait } from '../../../exec/steering.ts'
@@ -23,6 +25,10 @@ import { randomUUID } from 'node:crypto'
 /** 导入的任务上也能改的字段：只是标记，不碰执行 */
 // 模块状态：常量，导入的任务上也能改的字段
 const MARK_KEYS = new Set(['title', 'archived', 'pinned'])
+
+/** 「模型换成 …」那一行里的名字：选的是哪家的模型、或者换了一家时带上供应商，不然同名模型前后写出来一样 */
+const runName = (r: AgentRun, settings: Settings, moved: boolean) =>
+  r.model && (moved || r.route.api !== undefined) ? refText(runKeyOf(r, settings), settings) : r.model
 
 /** PATCH /tasks/:id：改对话设置（标题、归档、置顶、完成、角色、CLI / 模型 / 强度、提问开关……） */
 export function patchRoute(s: TasksScope): Hono {
@@ -64,9 +70,10 @@ export function patchRoute(s: TasksScope): Hono {
     }
     const beforeAgentId = cur.agentId
     const agentChanged = p.data.agentId !== undefined && p.data.agentId !== beforeAgentId
-    const touchesRun =
-      p.data.cli !== undefined || p.data.model !== undefined || p.data.effort !== undefined || agentChanged
-    if (touchesRun && cur.mode === 'workflow') return s.bad(c, t('只有对话任务可以这样做'))
+    const picks = p.data.cli !== undefined || p.data.model !== undefined || agentChanged
+    if ((picks || p.data.effort !== undefined) && cur.mode === 'workflow') return s.bad(c, t('只有对话任务可以这样做'))
+    // 工作流也能「换回原来的供应商」，但它的节点一个个启动，没有空闲的进程要重开
+    const touchesRun = cur.mode !== 'workflow' && (picks || p.data.effort !== undefined || !!p.data.clearSwaps)
     // 插件对话类型的角色是插件定的（清单 taskModes，插件接口 23）：不能换
     if (agentChanged && pluginRoleLocked(cur.plugin)) return s.bad(c, t('这类对话固定用插件自带的角色，不能换'))
     const settings = touchesRun ? await getSettings() : undefined
@@ -85,18 +92,18 @@ export function patchRoute(s: TasksScope): Hono {
     if (wrongScope) return s.bad(c, wrongScope)
     const runOf = (t: Task) => {
       const agent = t.agentId ? agents?.find((a) => a.id === t.agentId) : { ...defaultAgent(), id: '' }
-      return agent && settings ? agentRun(withTaskModel(agent, t), settings) : undefined
+      return agent && settings ? convRun(agent, t, settings) : undefined
     }
     // 上面收子对话、停后台命令、读设置都要等，等的时候它可能又跑了一轮：取现在的那份，从这里到改完中间不再等别的
     const task = await readTask(s, id)
     if (!task) return s.bad(c, t('任务不存在'), 404)
     const beforeRun = runOf(task)
+    // 只选了「哪家的哪个模型」、没点名 CLI：以前点名的那个不再算数，不然换到它跑不了的那家会报错
+    const freeCli = p.data.cli === undefined && isProviderRef(p.data.model)
     // 换 CLI 前记下会话是哪个 CLI 的（以前的任务没记），下一轮才知道要开新会话
-    if (p.data.cli !== undefined && !task.sessionCli && task.sessions[task.agentId]) {
-      const agent = task.agentId ? agents?.find((a) => a.id === task.agentId) : { ...defaultAgent(), id: '' }
-      if (agent && settings) task.sessionCli = agentRun(withTaskModel(agent, task), settings).cli
-    }
-    const { childRun, applyChildAsk, revokeRule, resolved, ...rest } = p.data
+    if ((p.data.cli !== undefined || freeCli) && !task.sessionCli && task.sessions[task.agentId])
+      task.sessionCli = beforeRun?.cli
+    const { childRun, applyChildAsk, revokeRule, resolved, clearSwaps, ...rest } = p.data
     // 「提问」联动（见 shared/children/ask.ts）：按钮关父对话时已有子对话一起关，右键菜单改的是「之后新建」的默认值，
     // 勾上时再按用户选的「应用到已创建」决定已有的要不要一起开。先算出结论，下面一起应用
     const askEffect = childAskEffect({
@@ -105,6 +112,9 @@ export function patchRoute(s: TasksScope): Hono {
       applyExisting: applyChildAsk,
     })
     Object.assign(task, rest)
+    if (freeCli) task.cli = ''
+    // 点了「换回原来的」，或者自己另选了：这个对话里临时换过的供应商作废（改道不改 cli / model，清掉就是原来选的）
+    if ((clearSwaps || picks) && task.quotaResume?.swaps) task.quotaResume = { ...task.quotaResume, swaps: undefined }
     // 子对话标完成在上面那一趟流转里已经写好了，这里不再写：上报父对话要等，等的时候它可能又收到消息开了新的一轮
     // （完成标记已经清掉），再写一次就把正在跑的标成「已完成」
     if (resolved !== undefined && !(resolved && task.parentTaskId)) task.resolved = resolved
@@ -139,9 +149,12 @@ export function patchRoute(s: TasksScope): Hono {
     const afterRun = touchesRun ? runOf(task) : undefined
     // 换了 CLI：旧 CLI 列的待办不会再有人更新，清掉，不然一直显示上一个 CLI 的进度
     if (beforeRun && afterRun && beforeRun.cli !== afterRun.cli) task.todos = []
-    // 同一个 CLI 里换了模型或强度：对话里记一行（换 CLI 那一行由下一轮开新会话时写，见 recovery.ts 的 cliSwitchedText），
-    // 不然回头看对话分不清哪几轮是哪个模型答的
-    const switched = beforeRun && afterRun && !agentChanged ? runSwitchedText(beforeRun, afterRun) : ''
+    // 同一个 CLI 里换了模型、供应商或强度：对话里记一行（换 CLI 那一行由下一轮开新会话时写，见 recovery.ts 的 cliSwitchedText），
+    // 不然回头看对话分不清哪几轮是谁家的哪个模型答的
+    const switched =
+      beforeRun && afterRun && settings && !agentChanged
+        ? runSwitchedText(beforeRun, afterRun, (r) => runName(r, settings, beforeRun.api !== afterRun.api))
+        : ''
     if (switched) task.messages.push(systemNote(randomUUID(), '', '', switched))
     if (askEffect.askUser !== undefined) await s.applyAskUser(task, askEffect.askUser, !!s.live.get(id)?.task.working)
     // 右键菜单选了「应用到已创建的子对话」才改已有的（引擎按各自的 askUser 判断，界面靠推送和定时刷新跟着变）
@@ -151,12 +164,8 @@ export function patchRoute(s: TasksScope): Hono {
     const onlyPin = Object.keys(p.data).every((k) => k === 'pinned')
     await s.store.update(id, task, onlyPin ? { keepUpdatedAt: true } : undefined)
     if (!touchesRun) return c.json(task)
-    const runChanged =
-      agentChanged ||
-      (!!beforeRun &&
-        !!afterRun &&
-        (beforeRun.cli !== afterRun.cli || beforeRun.model !== afterRun.model || beforeRun.effort !== afterRun.effort))
-    if (!runChanged) return c.json(task)
+    const moved = agentChanged || (!!beforeRun && !!afterRun && runChanged(beforeRun, afterRun))
+    if (!moved) return c.json(task)
     // 正在回复这一轮、或者在等派出的子任务（它们跑在这个进程的这一轮里）：不能现在换进程；
     // 这一轮结束时 start 的收尾、下一条消息交付时都会按新的选择重开
     // （看现在的执行位：改设置要等，刚才没在跑的这时可能已经开了新的一轮）

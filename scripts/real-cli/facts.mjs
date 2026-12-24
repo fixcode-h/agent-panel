@@ -8,11 +8,15 @@
  *
  * 用法：平时用 check.mjs（和 system-prompt-resume.mjs 一起跑、能自动装 CLI）；单独跑
  *   node scripts/real-cli/facts.mjs claude codex     # 不写就跑找得到的；怎么指定程序见 harness.mjs 开头
+ *   REAL_CLI_ONLY=挂载 node scripts/real-cli/facts.mjs  # 只核对说明里带这个词的几条
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { guardFacts } from './guard-facts.mjs'
 import { innerKind as kind, realPanel, runClean, toolsOf, versionOf } from './harness.mjs'
+import { mountFacts, OUTSIDE } from './mount-facts.mjs'
+import { ASK_MS, outsideFacts } from './outside-facts.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const catalog = JSON.parse(readFileSync(path.join(root, 'shared/models/catalog.json'), 'utf8')).models
@@ -236,6 +240,9 @@ const KINDS = {
         ['a.txt', 'new.txt', 'old.txt'],
       ),
       modelsFact,
+      ...mountFacts('claude', 'claude-opus-5-6'),
+      ...outsideFacts('claude', 'claude-opus-5-6'),
+      ...guardFacts('claude', 'claude-opus-5-6'),
     ],
   },
   codex: {
@@ -245,26 +252,7 @@ const KINDS = {
       models: ['gpt-5.6-sol', 'gpt-6.1-sol', 'gpt-5.5', 'deepseek-v4-flash'],
     },
     facts: [
-      ...toolFacts(
-        {
-          'gpt-5.6-sol': `exec wait ${nested(`${CODEX_MCP} apply_patch exec_command view_image write_stdin`)}`,
-          'gpt-5.5': `${CODEX_MCP} apply_patch exec_command tool_search view_image web_search write_stdin`,
-          'deepseek-v4-flash': `${CODEX_MCP} exec_command goals/create_goal goals/get_goal goals/update_goal message_user/request_user_input view_image web_search write_stdin`,
-        },
-        'shared/clis/codex.json 的 args（--disable 和 -c 那几条）',
-      ),
-      {
-        what: '自带的子 Agent 关得掉',
-        where: 'shared/clis/codex.json 里 opt.noBuiltinAgents 那两条：派出去的子 Agent 面板看不到',
-        check: async ({ first }) => {
-          for (const model of ['gpt-5.6-sol', 'gpt-5.5'])
-            none(
-              ownTools((await first(model)).body).filter((x) => /agent/.test(x)),
-              (x) => `${model} 还有 ${x}`,
-            )
-          return 'gpt-5.6-sol、gpt-5.5 都没有'
-        },
-      },
+      // 排在最前：前一条对话还在后台起标题的 Codex 读到新配置，也会把条目起起来，看着像没关掉
       {
         what: '全局配置里插件给面板外用的 MCP 条目，面板启动时不会再起一份',
         where: 'shared/clis/codex.json 的 mcpStore.offArgs（server/mcp-library/plugin-entries.ts 按它拼参数）',
@@ -285,6 +273,26 @@ const KINDS = {
           if (!existsSync(mark('mine'))) throw new Error('用户自己装的那条也没起来：配置没被读到，这条核对不算数')
           if (existsSync(mark('gptimage'))) throw new Error('带插件标记的那条还是起来了')
           return '带插件标记的没起，用户自己装的照样起'
+        },
+      },
+      ...toolFacts(
+        {
+          'gpt-5.6-sol': `exec wait ${nested(`${CODEX_MCP} apply_patch exec_command view_image write_stdin`)}`,
+          'gpt-5.5': `${CODEX_MCP} apply_patch exec_command tool_search view_image web_search write_stdin`,
+          'deepseek-v4-flash': `${CODEX_MCP} exec_command goals/create_goal goals/get_goal goals/update_goal message_user/request_user_input view_image web_search write_stdin`,
+        },
+        'shared/clis/codex.json 的 args（--disable 和 -c 那几条）',
+      ),
+      {
+        what: '自带的子 Agent 关得掉',
+        where: 'shared/clis/codex.json 里 opt.noBuiltinAgents 那两条：派出去的子 Agent 面板看不到',
+        check: async ({ first }) => {
+          for (const model of ['gpt-5.6-sol', 'gpt-5.5'])
+            none(
+              ownTools((await first(model)).body).filter((x) => /agent/.test(x)),
+              (x) => `${model} 还有 ${x}`,
+            )
+          return 'gpt-5.6-sol、gpt-5.5 都没有'
         },
       },
       compactFact(
@@ -324,12 +332,22 @@ const KINDS = {
         ['a.txt', 'gone.txt', 'new.txt', 'old.txt', 'sub/moved.txt'],
       ),
       modelsFact,
+      ...mountFacts('codex', 'gpt-5.5'),
+      ...outsideFacts('codex', 'gpt-5.5'),
+      // 新模型走「代码模式」，工具套在 exec 里面：钩子照样要逐个触发
+      ...guardFacts('codex', 'gpt-5.6-sol'),
     ],
   },
 }
 
 // 外层：每个 CLI 用干净的环境单独起一个自己
-if (!kind) process.exit(runClean(fileURLToPath(import.meta.url), Object.keys(KINDS), process.argv.slice(2)) ? 1 : 0)
+const only = process.env.REAL_CLI_ONLY ?? ''
+if (!kind) {
+  const failed = runClean(fileURLToPath(import.meta.url), Object.keys(KINDS), process.argv.slice(2), {
+    REAL_CLI_ONLY: only,
+  })
+  process.exit(failed ? 1 : 0)
+}
 
 const { runShard } = await import('../e2e/harness.mjs')
 const { cli, facts } = KINDS[kind]
@@ -338,12 +356,15 @@ await runShard(
   async (api) => {
     // 接下来 times 次请求报多少用量：报完回到平常的小用量，不然压缩完又满、会一直压下去
     const usage = { input: 0, times: 0 }
-    // 接下来几次请求让模型依次调这几个工具
-    const script = { model: cli.model, tools: [] }
+    // 接下来几次请求让模型依次调这几个工具；outside 是不经面板直接起 CLI 时的（mount-facts.mjs）
+    const script = { model: cli.model, tools: [], outside: [] }
     const panel = await realPanel(api, cli, {
       reply: (body) => {
         // 只给对话自己的请求（带着角色设定）：起标题这类辅助请求在别的目录里跑，被它拿走就没人做了
-        const tool = JSON.stringify(body).includes('ROLE_V') && script.tools.shift()
+        const text = JSON.stringify(body)
+        // 开着界面时它另发一次请求起标题，也带着这句话：Codex 的只带一个工具，Claude Code 的不带
+        const outside = text.includes(OUTSIDE) && toolsOf(body).length > 1
+        const tool = (text.includes('ROLE_V') ? script.tools : outside ? script.outside : []).shift()
         if (tool) return { tool }
         return usage.times-- > 0 ? { input: usage.input } : {}
       },
@@ -352,7 +373,7 @@ await runShard(
     const cache = new Map()
     const first = (model) => cache.get(model) ?? cache.set(model, panel.talk({ model }).say('先看看')).get(model)
     let failed = 0
-    for (const { what, where, remind, check } of facts) {
+    for (const { what, where, remind, check } of facts.filter((f) => f.what.includes(only))) {
       const line = { cli: kind, what, where, level: 'ok' }
       try {
         line.detail = await check({ ...api, panel, usage, script, first })
@@ -368,5 +389,5 @@ await runShard(
     if (failed) throw new Error(`${failed} 条事实变了，见上面`)
   },
   // 真 CLI 冷启动比假的慢：别按测试用的 2 秒判「没有响应」
-  { env: { AGENT_PANEL_NO_RESPONSE_MS: '60000' } },
+  { env: { AGENT_PANEL_NO_RESPONSE_MS: '60000', AGENT_PANEL_OUTSIDE_ASK_MS: String(ASK_MS) } },
 )

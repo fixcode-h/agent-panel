@@ -43,7 +43,7 @@ async function waitFor<T>(condition: () => T | undefined | null | false, what: s
 }
 ```
 
-同目录的 `condition-based-waiting-example.ts` 有按事件等的完整例子（`waitForEvent`、`waitForEventCount`、`waitForEventMatch`）。
+等事件也用它：条件写成「事件列表里出现了这一条」，要等第几次、带某个字段的，就把次数和字段写进条件，不另写一套等待函数。
 
 ## 常见错误
 
@@ -54,7 +54,7 @@ async function waitFor<T>(condition: () => T | undefined | null | false, what: s
 ## 固定时长确实对的时候
 
 ```typescript
-await waitForEvent(manager, 'TOOL_STARTED') // 先等触发条件
+await waitFor(() => events.some((e) => e.type === 'TOOL_STARTED'), 'TOOL_STARTED') // 先等触发条件
 await new Promise((r) => setTimeout(r, 200)) // 再等计时行为：工具每 100ms 一跳，要看两跳的输出
 ```
 

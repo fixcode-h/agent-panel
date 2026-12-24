@@ -299,13 +299,44 @@ export const UI_SHARD_COVERS = {
     'shared/mcp-proxy/',
     'shared/api-contract/mcp-proxy.ts',
   ],
-  // 设置「挂载到 Agent」（ADR 0108）：挂载、卸下、被改过先问、面板目录的 AGENTS.md
+  // 设置「挂载到 Agent」（ADR 0113）：挂载、换新、卸下、勾选、启动检查的提示；MCP 页的「外面也用」
   '05e-mounts': [
     'web/src/components/settings/mounts/',
+    'web/src/lib/mounts/',
+    'web/src/lib/live/mount-alerts.ts',
+    'web/src/components/library/mcp/McpOutside.tsx',
+    'web/src/components/ui/pick-matrix.tsx',
     'shared/mounts/',
     'shared/shared-doc/',
+    'shared/live/mount-problem.ts',
+    'shared/mcp-library/outside.ts',
     'shared/api-contract/mounts.ts',
     'shared/api-contract/shared-doc.ts',
+    'server/mounts/',
+  ],
+  // 同一页的「外面能做什么」三选一、开机自动启动（ADR 0114）
+  '05g-outside-perms': [
+    'web/src/components/settings/mounts/PermTable.tsx',
+    'web/src/components/settings/mounts/AutostartSwitch.tsx',
+    'web/src/lib/mounts/use-perms.ts',
+    'web/src/lib/api/use-queued-resource.ts',
+    'server/external/perms.ts',
+    'server/autostart/',
+    'shared/external/perms.ts',
+    'shared/mounts/panel-groups.ts',
+  ],
+  // 同一页的自动保护（信任提示）、一起用的工具，项目「能力」页的指路（ADR 0115）
+  '05h-outside-guards': [
+    'web/src/components/settings/mounts/Companions.tsx',
+    'web/src/components/settings/mounts/ProjectGuide.tsx',
+    'server/mounts/companions.ts',
+    'server/mounts/project-guide.ts',
+    'server/mounts/pointers/hook-tables.ts',
+    'server/mcp-library/exact-entry.ts',
+    'shared/mounts/companions.ts',
+    'shared/mounts/guards.ts',
+    'shared/mounts/guide-block.ts',
+    'shared/mounts/project-guide.ts',
   ],
   // 两个标签页交叉改设置：只提交改动的字段、别处改了跟着变、正在填的不冲掉
   '05f-settings-tabs': [
@@ -324,6 +355,19 @@ export const UI_SHARD_COVERS = {
     'web/src/components/ai-window/',
     'web/src/components/assist/',
     'web/src/pages/SettingsPage.tsx',
+  ],
+  // 接一家 API 的主路径：加供应商 → 确认三档 → 新对话直接能跑；模型选择器、「全能」配弱模型的提醒
+  '06b-add-provider': [
+    'web/src/components/settings/model/',
+    'web/src/components/settings/ApiKeyField.tsx',
+    'web/src/components/settings/DetectedApis.tsx',
+    'web/src/components/ui/model-picker.tsx',
+    'web/src/components/ui/run-picker.tsx',
+    'web/src/components/tasks/ChatModelPicker.tsx',
+    'web/src/components/tasks/WeakModelHint.tsx',
+    'web/src/lib/models/',
+    'shared/providers/',
+    'scripts/ui/seed/providers.mjs',
   ],
   '07-projects': [
     'web/src/components/projects/',

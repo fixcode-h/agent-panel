@@ -20,7 +20,7 @@ const general = wf('w-general', '通用项目', [
   {
     key: 'projectStructure',
     type: 'select',
-    options: ['project-structure', 'ue-project-structure'],
+    options: ['ue-project-structure'],
     target: 'skill',
     targetId: 'projectStructure',
   },

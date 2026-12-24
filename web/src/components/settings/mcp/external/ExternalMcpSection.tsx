@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Copy, Network, Terminal } from 'lucide-react'
+import { Copy, Link2, Network, Terminal } from 'lucide-react'
 import type { ExternalMcpView } from '@shared/mcp-library/external'
 import type { ManualInstall } from '@shared/mcp-library/manual'
 import { t } from '@shared/i18n'
 import { mcpExternalContract as X } from '@shared/api-contract/mcp-external'
 import { call } from '@/lib/api/call'
+import { cliColor } from '@/lib/cli-style'
+import { useOpenMounts } from '@/lib/mounts/open'
 import { toast } from '@/lib/toast'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/icon-button'
@@ -24,8 +27,9 @@ const ago = (ms?: number) => {
 }
 
 /**
- * 「在面板外使用」（ADR 0098，用户 2026-12-06「MCP 页提供手动安装」）：插件的 MCP 给面板外的 Agent 用。
- * 每个能管 MCP 配置的 CLI 一行（一键接入 / 撤销 / 手动安装），下面是已有的接入方（复制配置、撤销）。
+ * 「在面板外使用」（ADR 0098、0113，用户 2026-12-06「MCP 页提供手动安装」）：插件的 MCP 给面板外的 Agent 用。
+ * 能挂载的 Agent 在「挂载到 Agent」里勾，这里只说明现在挂没挂、给一个跳过去的按钮；挂载不了的照旧一键接入；
+ * 别的 Agent 用手动安装。下面是已有的接入方（复制配置、撤销）。
  * 设置 →「MCP」的插件页和插件自己的设置页共用这一个组件（插件经开放模块用）。
  * 来源没登记（插件没开、旧版插件）时整节不显示。
  */
@@ -34,6 +38,7 @@ export function ExternalMcpSection({ source }: { source: string }) {
   const [busy, setBusy] = useState('')
   const [revoking, setRevoking] = useState<Client>()
   const [manual, setManual] = useState<{ cli?: string; list?: ManualInstall[] }>()
+  const openMounts = useOpenMounts()
   useEffect(() => {
     let live = true
     call(X.view, { params: { source } })
@@ -56,6 +61,8 @@ export function ExternalMcpSection({ source }: { source: string }) {
     }
   }
   const byId = new Map(d.clients.map((c) => [c.id, c]))
+  const mountable = d.clis.filter((c) => c.mountable)
+  const rest = d.clis.filter((c) => !c.mountable)
   return (
     <div className="flex flex-col gap-3 rounded-lg border px-4 py-3.5" data-external-mcp={source}>
       <div className="flex items-center gap-2">
@@ -68,12 +75,46 @@ export function ExternalMcpSection({ source }: { source: string }) {
           {t('手动安装')}
         </Button>
       </div>
-      <p className="text-footnote text-muted">
+      <p className="text-footnote leading-relaxed text-muted">
         {t(
-          '让面板外的 Agent（终端里的 Claude Code、Codex 等）也能用这个插件的工具，面板没开时也能用。每个接入方有自己的凭据，可以随时撤销。一键接入写进那个 Agent 的全局 MCP 配置；手动安装给出命令和配置片段，自己执行或粘贴。',
+          '不经面板直接打开的 Agent 也能用这个插件的工具，面板没开时也行。{names} 在「挂载到 Agent」里勾上就有；别的 Agent 用「手动安装」拿到命令和配置，自己执行或粘贴。每个接入方有自己的凭据，可以随时撤销。',
+          { names: mountable.map((c) => c.name).join(t('、')) },
         )}
       </p>
-      {d.clis.map((cli) => {
+      {mountable.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-2.5">
+          {mountable.map((cli) => (
+            <span
+              key={cli.id}
+              className="flex items-center gap-2"
+              data-external-mount={`${cli.id}:${cli.mounted ? 'on' : 'off'}`}
+            >
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: cliColor(cli.id) }} />
+              <span className="text-body">{cli.name}</span>
+              {cli.mounted ? (
+                <StatusPill tone="ok">{t('已挂载')}</StatusPill>
+              ) : cli.state === 'ours' ? (
+                <StatusPill tone="wait">{t('旧的接入')}</StatusPill>
+              ) : (
+                <StatusPill tone="idle">{t('没挂载')}</StatusPill>
+              )}
+            </span>
+          ))}
+          <span className="flex-1" />
+          {d.item ? (
+            <Button size="sm" onClick={() => openMounts(d.item)}>
+              <Link2 className="h-3.5 w-3.5" />
+              {t('去挂载')}
+            </Button>
+          ) : (
+            <span className="text-footnote text-subtle">{t('插件升级到新版后能挂载，现在先用「手动安装」')}</span>
+          )}
+        </div>
+      )}
+      {mountable.some((c) => !c.mounted && c.state === 'ours') && (
+        <p className="text-footnote text-subtle">{t('以前一键接入的还能用；挂载时换成新的，旧凭据跟着作废。')}</p>
+      )}
+      {rest.map((cli) => {
         const owner = cli.client ? byId.get(cli.client) : undefined
         return (
           <div
@@ -127,6 +168,9 @@ export function ExternalMcpSection({ source }: { source: string }) {
           {d.clients.map((c) => (
             <div key={c.id} className="flex items-center gap-2" data-external-client={c.id}>
               <span className="min-w-0 truncate text-body">{c.name}</span>
+              {c.mount && (
+                <Badge title={t('挂载时发的凭据：在「挂载到 Agent」里取消勾选或卸下，它跟着作废')}>{t('挂载')}</Badge>
+              )}
               {c.running ? (
                 <StatusPill tone="wait" spin>
                   {t('正在跑 {n} 个', { n: c.running })}
@@ -136,19 +180,23 @@ export function ExternalMcpSection({ source }: { source: string }) {
               ) : null}
               <span className="text-footnote text-subtle">{ago(c.lastUsedAt)}</span>
               <span className="flex-1" />
-              <IconButton
-                icon={Copy}
-                size="xs"
-                label={t('再拿一次安装命令和配置')}
-                onClick={() =>
-                  void call(X.clientManual, { params: { source, id: c.id } })
-                    .then((r) => setManual({ cli: c.clis[0], list: r.manual }))
-                    .catch((e: Error) => toast.error(e.message))
-                }
-              />
-              <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setRevoking(c)}>
-                {t('撤销')}
-              </Button>
+              {!c.mount && (
+                <>
+                  <IconButton
+                    icon={Copy}
+                    size="xs"
+                    label={t('再拿一次安装命令和配置')}
+                    onClick={() =>
+                      void call(X.clientManual, { params: { source, id: c.id } })
+                        .then((r) => setManual({ cli: c.clis[0], list: r.manual }))
+                        .catch((e: Error) => toast.error(e.message))
+                    }
+                  />
+                  <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setRevoking(c)}>
+                    {t('撤销')}
+                  </Button>
+                </>
+              )}
             </div>
           ))}
         </div>

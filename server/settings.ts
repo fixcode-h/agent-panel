@@ -11,6 +11,15 @@ import { setApiLimits } from './cli/api-slots.ts'
 import { setEnabledPlugins } from '../shared/plugins/index.ts'
 import { setPanelCliDir } from '../shared/accounts.ts'
 import { sameValue } from '../shared/setting-fields/patch.ts'
+import {
+  dropGoneKeys,
+  forgetApiKeys,
+  noteKeyChanges,
+  openApiKeys,
+  reopenLostKeys,
+  sealApiKeys,
+  shouldReopen,
+} from './secrets/api-keys.ts'
 
 // CLI 定义里写 {panelDir} 的配置文件（Pi 的模型表和扩展，ADR 0104 四期）落在面板自己的数据目录，不进 CLI 的目录。
 // 放在这里：所有算 CLI 启动参数的地方都先读设置
@@ -22,6 +31,7 @@ let loading: Promise<Settings> | null = null // 模块状态：缓存，正在�
 onReset(() => {
   cache = null
   loading = null
+  forgetApiKeys()
   // 导入、清空数据之后文件换过了：开着的页面重新取
   resourceChanged('settings')
 })
@@ -33,7 +43,11 @@ export const loadedSettings = () => cache
  * 同时来的几次共用一次读文件：各读各的话，先读完的那个刚改了设置，后读完的又把改之前的内容放回内存，那次改动就丢了
  */
 export async function getSettings(): Promise<Settings> {
-  if (cache) return cache
+  if (cache) {
+    // 存密钥的文件刚才读不出来（被杀毒软件占着）：再试，不能记着「没有密钥」一直到重启
+    if (shouldReopen()) await retryLostKeys()
+    return cache
+  }
   const mine = (loading ??= load())
   try {
     const s = await mine
@@ -52,14 +66,15 @@ async function load(): Promise<Settings> {
   const removedDirty = migrateRemovedClis(raw)
   const parsed = Settings.safeParse(raw)
   if (parsed.success) {
-    const s = parsed.data
+    // 供应商的密钥不在这个文件里，从加密存放填进来；文件里还有明文的搬走（见 secrets/api-keys.ts）
+    const { settings: s, dirty: keysMoved } = await openApiKeys(parsed.data)
     // 旧设置里各项旧默认值的升级（见 shared/settings.ts）
-    const dirty = migrateSettingsDefaults(s) || removedDirty
+    const dirty = migrateSettingsDefaults(s) || removedDirty || keysMoved
     // 写回只是把迁移落到文件，失败（只读目录、磁盘满）不能连累读取设置：内存里已经按新值用，
     // 下次启动还会再试一次，幂等
     if (dirty) {
-      await writeJsonAtomic(FILE, s, false, 0o600).catch((e) =>
-        console.warn(`设置项的默认值没能写回设置文件，按新默认值继续运行：${(e as Error).message}`),
+      await writeFile(s).catch((e) =>
+        console.warn(`升级过的设置没能写回设置文件，按新的继续运行：${(e as Error).message}`),
       )
     }
     setApiLimits(s.apis)
@@ -88,6 +103,20 @@ function freshSettings(): Settings {
   }
 }
 
+/** 写设置文件：供应商的密钥先放进加密存放，文件里抹空。clis[].env 里可能还有令牌，只让当前用户读写 */
+const writeFile = async (s: Settings) => writeJsonAtomic(FILE, await sealApiKeys(s), false, 0o600)
+
+/**
+ * 上次解不开的密钥再试一次：解开了就补进内存，不用重启面板（文件刚才被占着、用户把 key 文件放回来了）。
+ * 读设置时隔几秒试一次（getSettings），页面来问「哪几家解不开」时马上试
+ */
+export async function retryLostKeys() {
+  const found = await reopenLostKeys()
+  if (!cache || !cache.apis.some((a) => !a.apiKey && found[a.id])) return
+  cache = { ...cache, apis: cache.apis.map((a) => (a.apiKey ? a : { ...a, apiKey: found[a.id] ?? '' })) }
+  resourceChanged('settings')
+}
+
 let writing: Promise<void> = Promise.resolve() // 模块状态：排队，丢了没事
 let unsent = false // 模块状态：有改动还没通知页面（没写成文件的那次不通知），重启后页面自己会重新取
 
@@ -110,13 +139,16 @@ export async function saveSettings(s: Settings) {
   // 不会再被 getSettings 的迁移改掉
   s.defaultsVersion = SETTINGS_DEFAULTS_VERSION
   if (!cache || !sameValue(cache, s)) unsent = true
+  noteKeyChanges(cache, s)
   cache = s
   setEnabledPlugins(s.plugins)
   applyServerLang(s.language, s.browserLang)
   // 并发上限调大或改成不限制：排着的对话和子任务马上放进去，不用等别人释放
   setApiLimits(s.apis)
-  // 里面有 apis[].apiKey 和 clis[].env，只让当前用户读写
-  const next = writing.catch(() => {}).then(() => writeJsonAtomic(FILE, s, false, 0o600))
+  const next = writing
+    .catch(() => {})
+    .then(() => writeFile(s))
+    .then(dropGoneKeys)
   writing = next
   await next
   // 开着的页面重新取一次（发起改动的那一页也会收到，内容一样就不动）。

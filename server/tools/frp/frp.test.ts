@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { pctEncode, signedQuery } from './aliyun-api.ts'
-import { parseLockout, parseRegValue } from './rdp-check.ts'
+import { parseRegValue } from '../../exec/registry.ts'
+import { parseLockout } from './rdp-check.ts'
 import { deployScript } from './deploy.ts'
 
 test('阿里云签名：和官方文档的示例一致', () => {

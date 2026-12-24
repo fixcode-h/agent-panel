@@ -66,6 +66,17 @@
 - 最低升级起点 v0.29.150（数据版本 13，用户 2026-12-10 定）：0001–0013 已删，`runMigrations` 对更老的数据（含没有版本文件但有数据的）返回 `tooOld`，启动时提示先装 v0.29.150（`UPGRADE_FROM`）启动一次。现有迁移从 `0014-flow-ask` 起；遍历任务目录的 `taskDirsIn` 在 `lift-tasks.ts`。
 - 回归：`server/migrations/migrations.test.ts`、`server/update/data-choice.test.ts`（跨过一次数据升级再退回，走真的迁移、备份和换程序）。
 
+## 供应商的密钥（数据版本 29 起）
+
+- `apis[].apiKey` 加密存在 `secrets/store.json` 的 `api` 命名空间，名字是供应商 id；`settings.json` 里一律是空串。只在 `server/settings.ts` 读写设置文件的地方转换（`server/secrets/api-keys.ts`）：读时填进内存，写时抹掉，别处照旧从 `getSettings()` 取。写设置文件只有一个函数（`writeFile`），补默认值后写回也走它。
+- 先存进去、从盘上重新读一遍解得开，才抹文件里的明文；存不进去时明文留在文件里（那是唯一的一份），用户刚填的则报错、不落盘。文件里有明文就以它为准并马上搬走：退回旧版本又填过的、手工填的、测试脚本写的。
+- 加密存放里的只在用户清掉密钥、删掉供应商时删，而且拿上一份内存里的设置比，在设置文件写好以后才删。解不开的内存里也是空的，设置文件坏了按默认跑时供应商是空的，导入备份会换掉整份供应商，这些都不算用户删的。
+- `secrets/key` 只在它不存在、而且一项都没存过时才生成。读不了、长度不对、存着东西 key 却没了，`store.json` 不是合法的 JSON，都抛 `SecretFileError`（写清哪个文件、怎么办），两个文件都不动：以前一时读不出来就重新生成一把，存着的全部解不开。
+- 解不开的那几家：`lostApiKeys()`；启动前由 `apiNotReady()`（`server/exec/api-ready.ts`，里面问 `lostKeyText()`）拦下。是文件读不出来的，读设置时隔几秒再试，放回来就好，不用重启。
+- `secrets/` 不进导出、不进升级前的整份备份：导入、还原碰不到它，换了电脑要重新填。**升级到 29 之前留的整份备份里，`settings.json` 带着密钥原文**，只留最近几份，会自然清掉。加密挡的是顺手读到和跟着备份出去，挡不住专门来解密的本机程序；Agent 读 `secrets/` 由 `server/hooks/guards-panel.ts` 拦。
+- 花费账本 `usage/` 也不进导出、导入、清空：跟着换掉、清掉的话，这个月花了多少就归零，全局上限跟着失效。
+- 回归：`server/secrets/api-keys.test.ts`、`server/secrets/store.test.ts`、`server/migrations/0029-api-keys.test.ts`。
+
 ## 导入导出备份
 
 - **导入**（`server/backup/import.ts`）不先删：一次导入一个目录 `backup/import-<时间>/`，备份先整份写进里面的 `.new/` 并逐个核对，再逐类改名——现有的挪进这个目录（相对路径不变），`.new/` 里的换上去，最后跑迁移。只换备份里带的几类；旧数据就留在这个目录里，只留最近 3 份，设置 →「数据」→「迁移」列出位置，可以「换回这份」（`restoreKept`：复制过去、不直接挪，换到一半出错时留着的那份还在）。还原升级前的备份、把换下来的数据换回来也走这一套（`swapData`），`import.json` 的 `why` 记是哪一种；同一时间只换一份（`lockData`）。还留着换下来的数据时，启动时的附件清理（`cleanupUploads`）不删那之前传的附件（`lastSwap`），那份里的对话可能还在用。

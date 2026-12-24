@@ -1,14 +1,16 @@
 # ADR 0108：面板目录的 AGENTS.md 和「挂载到 Agent」
 
-状态：已接受（用户 2026-12-18 定「所有技能和 AGENTS.md 放在面板的文件夹里，挂载只是在对应 Agent 目录的 .md 文件里插一段」「MCP 暂时不处理」） · 2026-12-18
+状态：部分被替代（2026-12-24 起 Claude Code、Codex 的技能和工具用原生方式挂，见 [ADR 0113](./0113-native-mount.md)；「一段文字指路 + 技能目录」只剩给没有原生入口的 Agent 和还没换的旧挂载） · 2026-12-18
 
 - 影响范围：`shared/shared-doc/`、`server/shared-doc/`、`shared/mounts/`、`server/mounts/`、`shared/api-contract/shared-doc.ts`、`shared/api-contract/mounts.ts`、`web/src/components/settings/mounts/`、`shared/clis.ts`（`globalDocImport`）、`shared/cli/outside.ts`（`global-doc` 改成用户操作才写）、`server/exec/run-setup.ts`
 - 关系：ADR 0104 的总原则不变（面板不自己往 Agent 的目录放东西），这里加一种用户点了才发生的外写；接着 ADR 0107（技能的通用正文）。模块说明见 `docs/modules/mounts/README.md`
 - 设计稿：「让技能给桌面版 Codex 等 Agent 共用」（2026-12-18），这是三期里的第二、三期
+- 现在还有效的：内容留在面板的文件夹里、挂载只写指向；标记块和它的增删（第 4 条）；通用约定单独存（第 2 条）；记账、改过先问（第 5、6 条）。
+  被 0113 取代的：第 1 条的共用文件只给旧挂载继续更新，新挂载每个 Agent 一份 `mount/<cli>/AGENTS.md`；第 3 条的技能索引和逐个取消，改成按 Agent 的勾选；第 7 条能用启动参数关的不再靠一句话；第 8 条「MCP 不处理」
 
 ## 背景
 
-用户想在桌面版 Codex 这类不经面板启动的 Agent 里也用面板的通用约定和技能。ADR 0104 定了面板的内容只跟着面板启动的 Agent 走，所以这些 Agent 现在什么都拿不到。用户不要把技能和说明复制进各个 Agent 的目录，只接受在它的全局说明里放一段指路的话。
+用户想在桌面版 Codex 这类不经面板启动的 Agent 里也用面板的通用约定和技能。ADR 0104 定了面板的内容只跟着面板启动的 Agent 走，所以这些 Agent 现在什么都拿不到。用户 2026-12-18 定「所有技能和 AGENTS.md 放在面板的文件夹里，挂载只是在对应 Agent 目录的 .md 文件里插一段」「MCP 暂时不处理」：不要把技能和说明复制进各个 Agent 的目录，只接受在它的全局说明里放一段指路的话。
 
 ## 决策
 

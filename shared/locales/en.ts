@@ -4,6 +4,7 @@ import { EN_APP } from './en/app.ts'
 import { EN_CHANGES } from './en/changes.ts'
 import { EN_DESIGN } from './en/design.ts'
 import { EN_EXTEND } from './en/extend.ts'
+import { EN_EXTERNAL } from './en/external.ts'
 import { EN_FLOW } from './en/flow.ts'
 import { EN_MCP } from './en/mcp.ts'
 import { EN_MCP_EXTERNAL } from './en/mcp-external.ts'
@@ -14,6 +15,10 @@ import { EN_PANEL_ACCESS } from './en/panel-access.ts'
 import { EN_PROJECT_SKILLS } from './en/project-skills.ts'
 import { EN_AGENT_SKILLS } from './en/agent-skills.ts'
 import { EN_MOUNTS } from './en/mounts.ts'
+import { EN_MOUNTS_DIR } from './en/mounts-dir.ts'
+import { EN_MOUNTS_MCP } from './en/mounts-mcp.ts'
+import { EN_MOUNTS_POINTERS } from './en/mounts-pointers.ts'
+import { EN_MOUNTS_TOOLS } from './en/mounts-tools.ts'
 import { EN_PROJECT_SIDEBAR } from './en/project-sidebar.ts'
 import { EN_PROJECT_CAPS } from './en/project-caps.ts'
 import { EN_SCHEDULE } from './en/schedule.ts'
@@ -104,6 +109,11 @@ import { EN_GRANT_NOTES } from './en/grant-notes.ts'
 import { EN_CUSTOM_TOOLS } from './en/custom-tools.ts'
 import { EN_VERIFY_APPLY } from './en/verify-apply.ts'
 import { EN_CONV_WATCH } from './en/conv-watch.ts'
+import { EN_ONESHOT } from './en/oneshot.ts'
+import { EN_MODEL_PAGE } from './en/model-page.ts'
+import { EN_PROVIDERS } from './en/providers.ts'
+import { EN_SECRETS } from './en/secrets.ts'
+import { EN_SPEND } from './en/spend.ts'
 
 /** 英文词典：键是中文原文（含 {变量} 占位），值是英文。按界面区域分文件，scripts/i18n-check.mjs 检查有没有漏翻 */
 export const EN: Record<string, string> = {
@@ -167,6 +177,7 @@ export const EN: Record<string, string> = {
   ...EN_RESTORE,
   ...EN_RESTORE_FLOW,
   ...EN_EXTEND,
+  ...EN_EXTERNAL,
   ...EN_MCP,
   ...EN_MCP_EXTERNAL,
   ...EN_MCP_CATALOG,
@@ -176,6 +187,10 @@ export const EN: Record<string, string> = {
   ...EN_PROJECT_SKILLS,
   ...EN_AGENT_SKILLS,
   ...EN_MOUNTS,
+  ...EN_MOUNTS_DIR,
+  ...EN_MOUNTS_MCP,
+  ...EN_MOUNTS_POINTERS,
+  ...EN_MOUNTS_TOOLS,
   ...EN_PROJECT_SIDEBAR,
   ...EN_PROJECT_CAPS,
   ...EN_SCHEDULE,
@@ -213,5 +228,10 @@ export const EN: Record<string, string> = {
   ...EN_CUSTOM_TOOLS,
   ...EN_VERIFY_APPLY,
   ...EN_CONV_WATCH,
+  ...EN_ONESHOT,
+  ...EN_PROVIDERS,
+  ...EN_MODEL_PAGE,
+  ...EN_SECRETS,
+  ...EN_SPEND,
   ...EN_CODEX_ASK,
 }

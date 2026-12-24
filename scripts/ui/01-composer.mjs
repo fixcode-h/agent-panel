@@ -442,7 +442,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
     await q.locator('#task-prompt').waitFor({ timeout: 10000 })
     await settle(q)
     await q
-      .locator('.composer-shell:has(#task-prompt) [aria-label="对话用的 Agent 和模型"]')
+      .locator('.composer-shell:has(#task-prompt) [aria-label="对话用的模型"]')
       .waitFor({ timeout: 20000 })
       .catch(() => errors.push('引用原路径：输入框一直没读到可用的 CLI'))
     /** 等某张卡片从「查找中」变成路径 + 给定状态 */
@@ -1255,11 +1255,11 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
       errors.push('Chat 右栏：代码页签没有「存到项目…」')
     if (!(await c.getByRole('button', { name: '导出' }).count())) errors.push('Chat 标题栏：没有「导出」按钮')
     // Agent 和模型留在输入框里（和新建对话的输入框一样），不挪到标题栏
-    if (await c.locator('header').getByTitle('对话用的 Agent').count())
-      errors.push('Chat 标题栏：Agent 选择跑到了标题栏，应该留在输入框左下角')
+    if (await c.locator('header').getByTitle('对话用的模型').count())
+      errors.push('Chat 标题栏：模型选择跑到了标题栏，应该留在输入框左下角')
     // 演示里的聊天都用了角色：输入框里角色锁住，后面的 Agent / 模型照样能换（用户 2026-12-11）
     if (!(await c.locator('[data-role-lock]').count())) errors.push('Chat 输入框：没有显示锁住的角色')
-    if (!(await c.getByLabel('对话用的 Agent').count())) errors.push('Chat 输入框：用角色的聊天里换不了 Agent')
+    if (!(await c.getByLabel('对话用的模型').count())) errors.push('Chat 输入框：用角色的聊天里换不了模型')
     await check(c, 'Chat-右栏-代码', ['ProfileOld'])
     await tabs.getByRole('tab', { name: /^来源/ }).click()
     if (!(await rail.locator('a[href="https://react.dev/reference/react/use"]').count()))

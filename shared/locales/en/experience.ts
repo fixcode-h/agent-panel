@@ -11,9 +11,6 @@ export const EN_EXPERIENCE: Record<string, string> = {
   '关键词最多 {n} 个': 'At most {n} keywords',
   '路径最多 {n} 个': 'At most {n} paths',
   // 学习、评审、存储
-  '找不到 Agent：{cli}': 'Agent not found: {cli}',
-  '超过 3 分钟没有完成，已停止': 'Stopped after not finishing within 3 minutes',
-  '{cli} 执行失败': '{cli} failed',
   'JSON 里没有 items 数组': 'The JSON has no items array',
   'JSON 里没有 verdicts 数组': 'The JSON has no verdicts array',
   '路径都不存在：{paths}': 'None of the paths exist: {paths}',

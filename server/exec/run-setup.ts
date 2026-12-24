@@ -3,15 +3,13 @@
 // prepareLaunch 拼角色设定、这一轮的输入和启动参数，并把启动命令记到任务 / 节点上。
 // 这两步只读任务和设置、不碰 RunState，失败也不会留下半截状态。
 import { stat } from 'node:fs/promises'
-import { aliasAgent } from '../../shared/schema.ts'
 import { getCli } from '../../shared/clis.ts'
 import { knownVersion } from '../detect.ts'
-import { agentRun, cliSettings, defaultCli } from '../../shared/settings.ts'
-import { withTaskModel } from '../../shared/tasks/run.ts'
-import { nodeAgentRun, roleSkillNames } from '../../shared/agents/role.ts'
+import { cliSettings, runKeyOf, runSettings, type AgentRun } from '../../shared/settings.ts'
+import { cliMissingText, problemText } from '../../shared/providers/problem.ts'
+import { roleSkillNames } from '../../shared/agents/role.ts'
 import { fillSkills } from '../../shared/expose.ts'
-import { RETIRED_SKILLS } from '../../shared/skill-guide.ts'
-import { turnRole } from '../../shared/conv-mode.ts'
+import { namedSkills } from '../../shared/skill-guide.ts'
 import { parentModeOf } from '../../shared/parent-modes/index.ts'
 import type { AgentCall } from '../../shared/engine/host.ts'
 import { t } from '../../shared/i18n.ts'
@@ -25,11 +23,15 @@ import { log } from '../log.ts'
 import type { RealContext } from './real-context.ts'
 import type { RunState } from './run-state.ts'
 import { hookMarker } from '../../shared/hooks/index.ts'
-import type { Task } from '../../shared/schema.ts'
+import type { Settings, Task } from '../../shared/schema.ts'
 import { noteTurnCli } from '../../shared/task.ts'
 import { resolveModelRun } from './model-run.ts'
 import { composeInput } from './compose-input.ts'
 import { launchOptions } from './launch-options.ts'
+import { callRun, cliState } from './call-run.ts'
+import type { RunSeat } from './run-key.ts'
+import { apiNotReady } from './api-ready.ts'
+import { spendBlocked } from '../usage/cap.ts'
 import { pluginRunTools } from './plugin-run.ts'
 import { systemNote } from './recovery.ts'
 import { anySignal, yieldApiSlot } from './api-gate.ts'
@@ -37,42 +39,67 @@ import { backgroundGrant } from '../grants/background.ts'
 import { dispatchedReview, grantMode } from '../grants/mode.ts'
 import { makeAlert } from '../../shared/alerts.ts'
 import { NO_SKILLS, placeableSkillNames, prepareRunSkills, type RunSkills } from '../skills/run-skills.ts'
-import { skillsNamedIn } from '../../shared/skills/activation.ts'
 import { projectMcpForRun } from '../mcp-library/run.ts'
 import { pluginMcpForRun } from '../plugins/declared-mcp.ts'
 import type { createFileEvents } from './file-events.ts'
 import { systemRules, trackSystem, turnSkillsNote } from './system-rules.ts'
 import { watchRules } from './rules-watch.ts'
 
-/** 定下这次调用的角色、CLI、目录和模型；不能跑时给出写给用户的原因 */
-export async function resolveTarget(ctx: RealContext, call: AgentCall) {
-  const { agentId } = call
+/**
+ * 定下这次调用的角色、走谁家的哪个模型、用哪个 CLI 和目录；不能跑时给出写给用户的原因。
+ * seat 给了就登记「这一次在用谁」（run-key.ts），调用收完由给的人注销。
+ * kind 是对话里那一行按哪类说明：还没启动 CLI 就拦下的，不写的话会归成「Agent 执行失败」、教人去看 stderr
+ */
+export async function resolveTarget(ctx: RealContext, call: AgentCall, seat?: RunSeat) {
   const { task, settings, project } = ctx
-  // agentId 为空表示这个对话不用 Agent 角色：直接用默认 CLI，不注入角色设定
-  // 旧快照里记着已经合并删掉的角色时，按登记的转到合并目标（转成空就是不用角色）；Chat 页选的角色被删了按内置助手跑（turnRole）
-  const id = ctx.agents.some((a) => a.id === agentId) ? agentId : aliasAgent(agentId)
-  const found = turnRole(ctx.task, ctx.agents, id)
-  if (!found) return { error: t('找不到执行这一步的角色，可能已被删除') }
-  if (id && found.id !== id) log.info('agent', 'Chat 对话的角色已被删除，按内置助手跑', { task: task.id, agentId: id })
-  // 工作流里的调用固定用默认 CLI 的档位；对话可以用 Agent 自己的 CLI，默认 Agent 还能临时换模型
-  const agent =
-    call.tier !== undefined ? nodeAgentRun(found, call.tier, defaultCli(settings)) : withTaskModel(found, task)
-  const run = agentRun(agent, settings)
+  const picked = callRun(ctx, call)
+  if (!picked) return { error: t('找不到执行这一步的角色，可能已被删除') }
+  const { id, found, agent, run } = picked
+  if (id && found.id !== id)
+    log.info('agent', 'Chat 对话的角色已被删除，按内置助手跑', { task: task.id, agentId: call.agentId })
   const cliId = run.cli
   const def = getCli(cliId)
   if (!def) return { error: t('未知的 Agent：{cli}', { cli: cliId }) }
-  const cs = cliSettings(settings, cliId)
-  if (!cs.enabled) return { error: t('{cli} 在设置里被停用了', { cli: def.name }) }
+  // 供应商删了、没有共同的协议、没有能跑它的 CLI：说清楚，不悄悄换一家
+  if (run.problem) return { error: runProblem(run, settings), kind: 'model' as const }
+  // 密钥解不开、没填的也在这里拦下
+  const keyless = apiNotReady(run, settings)
+  if (keyless) return { error: keyless, kind: 'auth' as const }
+  // 同一个 CLI 这一轮走哪家：接口、密钥、环境变量、模型映射都从这一轮的设置里取，不能再用 settings 里它自己绑的那家
+  const turn = runSettings(settings, run)
+  const cs = cliSettings(turn, cliId)
+  const missing = cliState(run, cs, ctx.clis)
+  if (missing)
+    return { error: cliMissingText(run.route, settings, missing, readyClis(ctx)), kind: 'cli_missing' as const }
   if (!agent.enabled) return { error: t('角色「{name}」已停用', { name: agent.name }) }
   const cwd = project.path
   const dir = await stat(cwd).catch(() => null)
   if (!dir?.isDirectory()) return { error: t('项目目录不存在：{dir}', { dir: cwd || t('（未设置）') }) }
+  const over = await spendBlocked(run.api)
+  if (over) return { error: over, kind: 'budget' as const }
 
   const model = run.model
   // 思考强度（模型不认的换掉或去掉）和上下文上限在 model-run.ts 算
-  const { entries, requested, effort, manual, limits } = await resolveModelRun(cliId, run, cs)
-  return { found, agent, cliId, def, cs, cwd, model, entries, requested, effort, manual, limits }
+  const { entries, requested, effort, manual, limits } = await resolveModelRun(cliId, run, cs, turn)
+  seat?.take({
+    taskId: task.id,
+    step: call.step?.id ?? '',
+    key: runKeyOf(run, settings),
+    cli: cliId,
+    model,
+    api: run.api,
+  })
+  return { found, agent, run, turn, cliId, def, cs, cwd, model, entries, requested, effort, manual, limits }
 }
+
+/** 选不了的原因；是临时换过去的那家出的问题时，说清还能换回去（不悄悄退回原来那家：它就是断了才换的） */
+function runProblem(run: AgentRun & { swapped?: string }, settings: Settings) {
+  const why = problemText(run.problem!, settings)
+  return run.swapped ? t('{why}。这是临时换过去的备用，点「换回去」用回原来的模型', { why }) : why
+}
+
+/** 装了而且启用的 CLI：没装时告诉用户还能改用哪几个 */
+const readyClis = (ctx: RealContext) => (ctx.clis ?? []).filter((c) => c.installed && c.enabled).map((c) => c.id)
 
 export type RunTarget = Exclude<Awaited<ReturnType<typeof resolveTarget>>, { error: string }>
 
@@ -99,9 +126,9 @@ export async function prepareLaunch(
   const roleSkills = fillSkills(roleSkillNames(agent, ctx.agents), task.skillSlots)
   const always = alwaysSkills(await readHooks())
   // 用户点名的技能也带上（对话目标、第一句要求、这一轮的话）：不然 Agent 照技能目录猜路径读不到，就去磁盘上翻（2026-12-01 实跑）。
-  // 第一句要求也算，后面几轮接着做时技能还在
+  // 第一句要求也算，后面几轮接着做时技能还在。点的是下线了的旧名字，带接替它的那个
   const asked = [task.goal, task.messages.find((m) => m.role === 'user')?.text, call.prompt].join('\n')
-  const named = skillsNamedIn(asked, await placeableSkillNames()).filter((n) => !RETIRED_SKILLS.has(n))
+  const named = namedSkills(asked, await placeableSkillNames())
   const skills = await launchSkills(ctx, def, { roleSkills, always, named }, step, call.agentId)
   // 会话栏「环境 → 技能」：这一轮带的（对话自己的会话；子任务的不记在角色那一条上）
   const skillUse = step ? undefined : agentUsage(task, call.agentId, model, windowFor(model))
@@ -158,6 +185,7 @@ export async function prepareLaunch(
     ctx,
     def,
     cs,
+    turn: target.turn,
     agent,
     model,
     effort,

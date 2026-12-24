@@ -29,6 +29,7 @@ import { apiBaseUrl } from '@shared/cli/api-vendors'
 import type { CliAccounts, LoginJob, ProviderAuthCheck } from '@shared/schema'
 import { api } from '@/lib/api'
 import { DetectedApis } from './DetectedApis'
+import { TiersNote } from './model/TiersNote'
 import { AiFixButton } from '@/components/ui/ai-fix'
 import { loadCliModels } from '@/lib/cli-models'
 import { cn } from '@/lib/utils'
@@ -55,6 +56,7 @@ export function CliAuthPanel({
   onProtocol,
   onGoApis,
   onAddApi,
+  tiersOn,
 }: {
   def: CliDefinition
   mode: 'account' | 'api'
@@ -67,6 +69,8 @@ export function CliAuthPanel({
   onProtocol: (p: ApiProtocol) => void
   onGoApis: () => void
   onAddApi: (a: ApiConfig) => void
+  /** 设了全局三档：平时按三档走，这里切了也不影响没点名它的角色和对话，要写清楚 */
+  tiersOn: boolean
 }) {
   const fitting = apis.filter((a) => apiFits(def.auth, a))
   const raw = fitting.find((a) => a.id === apiId)
@@ -93,11 +97,13 @@ export function CliAuthPanel({
     <Group title={t('登录方式')}>
       <Row
         title={t('使用')}
-        desc={mode === 'account' ? t('浏览器登录的账号，可存几个随时切换') : t('用「API 配置」里的接口地址和密钥')}
+        desc={t('点名用这个 Agent 时走哪家')}
         hint={
           mode === 'api'
-            ? t('密钥在面板启动 Agent 时用环境变量带过去，不写进 Agent 的配置文件；模型下拉优先从 Agent 读取。')
-            : undefined
+            ? t(
+                '用「模型」页里的一家供应商。密钥在面板启动 Agent 时用环境变量带过去，不写进 Agent 的配置文件；模型下拉优先从 Agent 读取。',
+              )
+            : t('浏览器登录的账号，可存几个随时切换。')
         }
         stack
       >
@@ -107,6 +113,11 @@ export function CliAuthPanel({
           onChange={(v) => onMode(v as 'account' | 'api')}
           options={[{ id: 'account', label: t('账号') }, ...(def.auth?.api ? [{ id: 'api', label: 'API' }] : [])]}
         />
+        {tiersOn && (
+          <TiersNote onGo={onGoApis} className="mt-2 block">
+            {t('在这里切换只影响点名用 {cli} 的角色和对话，其余的按「模型」页的三档走。', { cli: def.name })}
+          </TiersNote>
+        )}
       </Row>
       {mode === 'api' ? (
         <Row
@@ -163,13 +174,13 @@ export function CliAuthPanel({
               <p className="text-footnote leading-relaxed text-subtle">
                 <span className="font-mono">{apiBaseUrl(cur) || t('默认地址')}</span>
                 {' · '}
-                {cur.models.length ? t('{n} 个模型', { n: cur.models.length }) : t('还没有填模型，去 API 配置里添加')}
+                {cur.models.length ? t('{n} 个模型', { n: cur.models.length }) : t('还没有填模型，去「模型」页里添加')}
               </p>
             ) : (
               <p className="text-footnote leading-relaxed text-warning">
                 {fitting.length
                   ? t('还没选 API，现在会按 Agent 自己的登录运行')
-                  : t('还没有适用的 API：到 API 配置里添加一个 {protocols} 协议的', {
+                  : t('还没有适用的供应商：到「模型」页加一家 {protocols} 协议的', {
                       protocols: (def.auth?.api?.protocols ?? []).map((p) => API_PROTOCOL_LABEL[p]).join(' / '),
                     })}
               </p>

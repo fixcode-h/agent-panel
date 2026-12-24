@@ -1,5 +1,5 @@
 /**
- * 界面检查分片：设置：Agent 的上下文档位、Pi 卸载、插件和「AI 处理」、API 配置、授权、钩子、部署；最小化浮条
+ * 界面检查分片：设置：Agent 的上下文档位、Pi 卸载、插件和「AI 处理」、本机识别到的 API、授权、钩子、部署；最小化浮条
  *
  * 和其他分片并行跑：每个分片自己起服务端、开浏览器，预置数据各自从头装（见 harness.mjs）。
  * 总入口 scripts/ui-check.mjs 并行跑全部分片并汇总。
@@ -43,7 +43,7 @@ function seedPi(home) {
 /**
  * 面板外面的东西，都放在这次检查的临时用户目录里：
  * - 插件市场的缓存（面板一小时内不重新问 npm，界面检查不联网）
- * - Codex 自己配的一个 API（config.toml 里的 openrouter），「API 配置」页会识别出来
+ * - Codex 自己配的一个 API（config.toml 里的 openrouter），「模型」页会识别出来
  * - 假的 gh（排在 PATH 最前面），账号授权页的浏览器授权真的跑它
  */
 function seedOutside(api) {
@@ -83,7 +83,7 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   await p.route('**/api/clis/pi/packages/latest', (route) => route.fulfill({ json: { 'cc-safety-net': '2.8.0' } }))
   await p.goto(base)
   await p.getByRole('button', { name: '设置' }).first().click()
-  await p.getByRole('button', { name: 'Agent', exact: true }).first().click()
+  await p.getByRole('button', { name: 'Agent（CLI）', exact: true }).first().click()
   // 侧栏导航和分组标题都叫「添加其他 Agent」：定位要看正文那个标题，不看导航项
   await p.getByRole('heading', { name: '添加其他 Agent', exact: true }).first().scrollIntoViewIfNeeded()
   await check(p, '设置-CLI', ['添加其他 Agent', 'Pi'])
@@ -303,11 +303,11 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   }
   await settle(p)
   await checkDockClose(p.getByRole('group', { name: 'AI 排查：Pi：卸载没有成功', exact: true }), '浮条', 'AI处理-浮条')
-  // API 配置：识别到各个 CLI 自己配的 API，确认后存进列表
-  await p.getByRole('button', { name: 'API 配置', exact: true }).first().click()
+  // 模型：识别到各个 CLI 自己配的 API，点了才存成供应商。这一家没带模型，存好后直接展开它的卡片去读模型
+  await p.getByRole('button', { name: '模型', exact: true }).first().click()
   await check(p, '设置-API-识别', ['在本机 Agent 的配置里识别到 1 个 API', 'Codex · openrouter'])
-  await p.getByRole('button', { name: '存到 API 配置' }).first().click()
-  await check(p, '设置-API-已存', ['已在列表中', '一键更新', '映射模型'])
+  await p.getByRole('button', { name: '加进来' }).first().click()
+  await check(p, '设置-API-已存', ['从本机识别到 1 个', '可用的模型', '从接口获取', '映射模型'])
   // 授权：检测外部 CLI，在面板里完成浏览器授权（演示里模拟），退出后回到未授权
   await p.getByRole('button', { name: '账号授权', exact: true }).first().click()
   await check(p, '设置-授权', ['GitHub CLI', '浏览器授权', '用 Token 授权'])
@@ -405,10 +405,9 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
   for (const name of ['通知渠道', 'AI 辅助'])
     if (await p.getByRole('dialog').getByRole('button', { name, exact: true }).count())
       errors.push(`设置：左栏还有「${name}」`)
-  // 回到 CLI 的默认 CLI 页（部署在它下面）
-  await p.getByRole('button', { name: 'Agent', exact: true }).first().click()
-  await p.getByRole('dialog').getByText('默认 Agent', { exact: true }).first().click()
-  // 模型目录：全部模型按厂商列出、能筛选（联网检查新模型不在界面检查里点）
+  // 模型目录：在「模型」页最下面，平时收着；全部模型按厂商列出、能筛选（联网检查新模型不在界面检查里点）
+  await p.getByRole('button', { name: '模型', exact: true }).first().click()
+  await p.getByText('AI 补全、检查新模型、单价', { exact: false }).click()
   await p.getByRole('textbox', { name: '筛选模型' }).fill('astra')
   await check(p, '设置-模型目录', ['全部模型', '检查新模型', 'GPT-6.2 Astra'])
   await p.getByRole('textbox', { name: '筛选模型' }).fill('')

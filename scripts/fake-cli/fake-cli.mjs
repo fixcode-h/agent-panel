@@ -4,6 +4,7 @@
  * 并在当前目录写一个文件，用来在没有安装或登录真实 CLI 的环境里测通执行流程。
  *
  * 任务描述里包含 FAIL 会以退出码 1 结束；包含 SLOW 会慢慢输出，方便测试「停止」。
+ * 接口地址里带 down503、downnet 的，Claude Code 这一支报 503、断网，测试换备用供应商。
  * 设置环境变量 FAKE_CLI_LOG 后，每次调用的参数、目录和 stdin 会追加写进这个文件。
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -16,6 +17,7 @@ import { wrapRequestIds } from './wrap-request.mjs'
 import { CLI_OUTPUT, cliOutputFile } from './outputs.mjs'
 import { askQuestions, askReport, askReview, askSummary, askVerdict, isAskReview } from './review-ask.mjs'
 import { editScript, editsBeforeMerge } from './edits.mjs'
+import * as oneshot from './oneshot-replies.mjs'
 
 const args = process.argv.slice(2)
 // FAKE_NO_OUTPUT_FILE：不写输出文件、收尾用的完成标记这些。它们不经过钩子直接落盘，P4 项目里只有 EDITS 照真的 CLI 那样改文件（./edits.mjs）
@@ -922,9 +924,7 @@ if (streamIn) {
 } else if (kind !== 'codex' && !rpcMode && !piRpc) for await (const chunk of process.stdin) input += chunk
 // 面板自动起标题（server/tasks/title.ts）：不记进调用日志，免得打乱各个测试数的调用次数；
 // 用户消息里的 FAIL、SLOW 这些标记也不能生效，回复改成按用户消息的第一行起的标题
-const titleFor = input.startsWith('给下面这段对话起一个标题。')
-  ? (input.split('## 用户\n')[1] ?? '').split('\n')[0].slice(0, 20)
-  : null
+const titleFor = oneshot.titleFor(input)
 if (titleFor !== null) {
   if (process.env.FAKE_CLI_LOG) appendFileSync(process.env.FAKE_CLI_LOG + '.title', JSON.stringify({ kind }) + '\n')
   input = ''
@@ -1654,11 +1654,7 @@ const codexDone = (status, error) => {
 // 评审角色把输出文件写进系统临时目录（评的是别人的仓库，不往里加文件）；其余就地写在工作目录
 const file = isReviewRole() ? path.join(tmpdir(), cliOutputFile(kind)) : cliOutputFile(kind)
 // 「AI 创建」的回复：一段说明 + JSON
-const assistText = () => {
-  const pick = (tag) => input.match(new RegExp(`${tag}:(.*)`))?.[1]?.trim()
-  const json = (input.includes('不符合要求') && pick('FAKE_JSON2')) || pick('FAKE_JSON') || '{}'
-  return `这是按你的要求生成的配置。\n\n\`\`\`json\n${json}\n\`\`\``
-}
+const assistText = () => oneshot.assistText(input)
 /** 预先放好回答的几种对话：提示词里的标志 → 回答文件名（AI 初始化项目、从项目教训里提取全局教训） */
 const PRESET_REPLIES = [
   ['初始化这个项目', 'project-init'],
@@ -1747,7 +1743,7 @@ const turnReply = () => {
   if (evolution !== null) return evolution
   const reviewed = askSummary(input)
   if (reviewed !== null) return reviewed
-  if (input.startsWith('你是「Agent 面板」里的配置助手')) return assistText()
+  if (oneshot.isAssist(input)) return assistText()
   // FAKE_EMPTY：只回一句「我先…」就收尾（复现模型只报准备语、不调工具）。
   // 用来测面板照常收尾、不再按文字猜「没做完」去催；连工具都不发（emptyTurn），否则这条回复就不只是一句话。
   // 面板的收尾自检（ADR 0041）：确认做完了，不再调工具；回复带标记，端到端测试据此确认自检交到了 CLI
@@ -1960,10 +1956,9 @@ if (input.startsWith('你在帮忙优化项目根目录下的说明文件') && k
   out({ type: 'result', subtype: 'success', sessionId: session, usage: {}, durationMs: 1, finalText: text })
   await endSpecialTurn()
 }
-// 「AI 创建」的提示：只回一段说明 + JSON。JSON 由用户消息里的 FAKE_JSON: 指定（一行），
-// 带 FAKE_JSON2: 时，收到「不符合要求」的重试提示后改用它，用来测试自动修正
+// 「AI 创建」的提示：只回一段说明 + JSON（JSON 怎么指定见 oneshot-replies.mjs）
 // Pi 走下面的正常流程（先调工具再回复），用来测工具行在 AI 创建里也会结束
-if (input.startsWith('你是「Agent 面板」里的配置助手') && kind !== 'pi') {
+if (oneshot.isAssist(input) && kind !== 'pi') {
   const text = presetReply() ?? assistText()
   if (kind === 'claude') {
     out({ type: 'system', subtype: 'init', session_id: session, model: 'claude-fake', cwd: process.cwd() })
@@ -2392,6 +2387,24 @@ if (kind === 'claude' && ((input.includes('ONLY_TALK') && args.includes('--resum
     rejectHistory()
     process.exit(1)
   }
+  // 供应商连不上：接口地址里带 down503 的那家一直回 503，带 downnet 的断网。
+  // 看地址、不看输入里的词：面板续接重试的那几轮输入里没有原话，换到别家以后开的新会话又带着原话，按词判两头都不对
+  const down = /down503|downnet/.exec(process.env.ANTHROPIC_BASE_URL ?? '')?.[0]
+  if (down) {
+    out({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      result:
+        down === 'down503'
+          ? 'API Error: 503 {"type":"error","error":{"type":"api_error","message":"Service Unavailable"}}'
+          : 'API Error: Unable to connect to API (ECONNREFUSED)',
+      session_id: session,
+      usage: {},
+      total_cost_usd: 0,
+    })
+    process.exit(1)
+  }
   // 门禁放行（ADR 0070）和「本对话不再询问」：任务里有 GATE_TRY:<一行 JSON 数组> 时，对每一项 {tool, input, gate}
   // 先跑工具前钩子；被拦就像真的 Agent 那样调 request_override 请用户放行，再跑一次钩子。每项的结果记进 .gate
   const plugTry = /PLUGIN_TRY:(\[.*\])/.exec(input)?.[1]
@@ -2663,7 +2676,7 @@ if (kind === 'claude' && ((input.includes('ONLY_TALK') && args.includes('--resum
     })
     process.exit(1)
   }
-  // QUOTA_OUT：模拟额度用完（e2e「额度用完换备用模型」）；续接那一轮交的是续接说明、不带这个词，照常完成
+  // QUOTA_OUT：模拟额度用完（e2e「额度用完：按备用顺序换模型」）；续接那一轮交的是续接说明、不带这个词，照常完成
   if (input.includes('QUOTA_OUT')) {
     out({
       type: 'result',

@@ -46,6 +46,24 @@ test('rm、mv 的各种写法：要删哪些、从哪挪到哪；看不出来的
     assert.deepEqual((await look(command)).sort(), want.sort(), command)
 })
 
+test('会盖掉、直接改掉哪些已有的文件；目录、还没有的、项目外的不算', async () => {
+  const rel = (f: string) => path.relative(dir, f).split(path.sep).join('/')
+  for (const [command, over, edited] of [
+    ['cp a.txt b.txt', ['b.txt'], []],
+    ['cp /tmp/gen.lua src/x.lua && cp a.txt c.txt', ['src/x.lua'], []],
+    ['cp /tmp/other/x.lua src/', ['src/x.lua'], []],
+    ['mv -t src /tmp/x.lua', ['src/x.lua'], []],
+    ['cd src && python gen.py > new.lua && mv new.lua x.lua', ['src/x.lua'], []],
+    ["cd src && sed -i 's/a/b/' x.lua in/*.lua ../none.txt", [], ['src/in/y.lua', 'src/x.lua']],
+    ['Set-Content -Path a.txt -Value hi', [], ['a.txt']],
+    ["sed -n '1,9p' a.txt", [], []],
+    ['p4 move a.txt b.txt', [], []],
+  ] as [string, string[], string[]][]) {
+    const r = await commandFiles(dir, commandsOf(command))
+    assert.deepEqual([r.over.map(rel).sort(), r.edited.map(rel).sort()], [over, edited], command)
+  }
+})
+
 test('补丁里改名的一对；只改内容、只新建的不算', () => {
   const command =
     '*** Begin Patch\r\n*** Update File: a.txt\r\n*** Move to: sub/a b.txt\r\n@@\r\n-x\r\n+y\r\n*** Update File: b.txt\n@@\n*** Add File: c.txt\n*** End Patch'

@@ -26,7 +26,8 @@ export interface RouteServer {
   tools: string[]
 }
 
-function upDirs(dirs: string[]): string[] {
+/** 这几个目录和它们往上几层，离得近的在前 */
+export function upDirs(dirs: string[]): string[] {
   const out: string[] = []
   for (const d of dirs) {
     let cur = path.resolve(d)

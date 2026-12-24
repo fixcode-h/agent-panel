@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { modelNameIn } from '@/lib/model-name'
+import { useRunLabel } from '@/lib/model-name'
 import {
   ArrowDown,
   ArrowUp,
@@ -23,7 +23,7 @@ import {
 } from '@shared/schema'
 import { MODEL_TIERS } from '@shared/clis'
 import { agentTier } from '@shared/agents/role'
-import { cliSettings, defaultCli, defaultSettings } from '@shared/settings'
+import { agentRun, defaultSettings } from '@shared/settings'
 import { Segmented } from '@/components/ui/segmented'
 import { ParamsForm } from '@/components/agents/ParamFields'
 import { t } from '@shared/i18n'
@@ -121,9 +121,7 @@ export function NodeInspector({
   // 子 Agent 在步骤上选：这个工作流已经用到的排在前面，其余的 Agent 都能选
   const used = new Set([...team.map((m) => m.agent.id), ...steps.map((s) => s.agentId)])
   const s = settings ?? defaultSettings()
-  const defCliId = defaultCli(s)
-  const cs = cliSettings(s, defCliId)
-  const defCliName = clis.find((c) => c.id === defCliId)?.name ?? defCliId
+  const runLabel = useRunLabel()
   const runnerOf = (u: NodeStep) => (u.agentId ? agents.find((a) => a.id === u.agentId) : main)
   const stepName = (u: NodeStep) =>
     u.title.trim() ||
@@ -151,6 +149,8 @@ export function NodeInspector({
           const runner = runnerOf(u)
           const tier = u.tier || (runner ? agentTier(runner) : 'medium')
           const params = runner?.params ?? []
+          // 节点只按档位执行（shared/agents/role.ts 的 nodeAgentRun）：这一档是哪家的模型、由哪个 Agent 跑
+          const run = agentRun({ cli: '', model: `@${tier}` }, s)
           const open = !folded.has(u.id)
           return (
             <section key={u.id} className="flex flex-col gap-3 rounded-xl bg-sel/40 p-3.5">
@@ -262,10 +262,10 @@ export function NodeInspector({
                         <Label>{t('Agent')}</Label>
                         <span
                           aria-label={t('执行的 Agent')}
-                          title={t('节点上的步骤都用默认 Agent 执行，在设置里更换默认 Agent')}
+                          title={t('由谁跑看这一档选的模型，在设置的「模型」页改')}
                           className="flex h-8 min-w-0 items-center truncate rounded-lg border border-line bg-sel/50 px-2.5 text-body text-muted"
                         >
-                          {defCliName}
+                          {clis.find((c) => c.id === run.cli)?.name ?? run.cli}
                         </span>
                       </div>
                     </div>
@@ -284,11 +284,7 @@ export function NodeInspector({
                   {u.kind === 'agent' && (
                     <>
                       <div className="flex flex-col gap-1.5">
-                        <Label
-                          hint={t('用默认 Agent（{cli}）的这一档模型，思考强度也用档位的。没改过时跟着角色的档位。', {
-                            cli: defCliName,
-                          })}
-                        >
+                        <Label hint={t('用设置里「模型」页的这一档，思考强度也用档位的。没改过时跟着角色的档位。')}>
                           {t('模型档位')}
                         </Label>
                         <Segmented
@@ -300,8 +296,8 @@ export function NodeInspector({
                           options={MODEL_TIERS.map((m) => ({ id: m.id, label: t('{tier}档', { tier: m.label }) }))}
                         />
                         <span className="font-mono text-caption text-subtle">
-                          {(cs.tiers[tier].model && modelNameIn(s, cs.tiers[tier].model, defCliId)) || t('自动')}
-                          {cs.tiers[tier].effort ? ` · ${cs.tiers[tier].effort}` : ''}
+                          {run.model ? runLabel(run) : t('自动')}
+                          {run.effort ? ` · ${run.effort}` : ''}
                         </span>
                       </div>
                       {params.length > 0 && runner && (

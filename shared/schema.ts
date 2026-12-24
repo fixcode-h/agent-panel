@@ -29,6 +29,7 @@ import { ProjectCapabilities } from './projects/capabilities.ts'
 import { FileIndexSettings } from './file-index/types.ts'
 import { ToolRoute } from './capability-router/tool-route.ts'
 import { Unkept } from './turn/unkept.ts'
+import { SpendLine } from './spend/line.ts'
 
 /** 全局设置（含文件格式、外观、CLI 设置）拆在 settings-schema.ts，进程面板的结构拆在 process-schema.ts：从这里原样转出，引用处不用改 */
 export * from './settings-schema.ts'
@@ -1273,6 +1274,8 @@ export const TaskPatch = z
     goal: z.string().trim().max(4000),
     rules: z.array(TaskRule).max(50),
     childRun: z.object({ cli: z.string().max(40), model: z.string().max(200), effort: z.string().max(40) }).nullable(),
+    // 一次性动作：这个对话里临时换过供应商的（quotaResume.swaps）换回原来的
+    clearSwaps: z.boolean(),
     // 一次性动作：撤销这个对话里的一条放行规则（task.grants 的键，卡片上的「撤销这条规则」）；只能删、不能加
     revokeRule: z.string().max(500),
   })
@@ -1698,6 +1701,9 @@ export const StepUsage = z.object({
   context: z.number().default(0),
   window: z.number().default(0),
   model: z.string().default(''),
+  /** 节点的会话开在哪个 CLI 里、走的哪家供应商（设置里 API 的 id，空串是用账号）；换了就不能续接（shared/tasks/step-session.ts）。旧记录没有 */
+  cli: z.string().optional(),
+  api: z.string().optional(),
   inputTokens: z.number().default(0),
   outputTokens: z.number().default(0),
   cacheReadTokens: z.number().default(0),
@@ -1857,6 +1863,11 @@ export const TaskTurn = z.object({
    * 工具输出、新会话开头的角色设定和项目教训。用来看 token 花在了哪；旧记录没有
    */
   sources: TurnSources.optional(),
+  /**
+   * 这一轮（含节点、子任务）花在哪几家的哪几个模型上，各多少 token、多少钱：用量页按供应商、模型分组用。
+   * 旧记录没有，那部分按「没有记录」显示、按设置里的计价模型估
+   */
+  spend: z.array(SpendLine).optional(),
 })
 export type TaskTurn = z.infer<typeof TaskTurn>
 

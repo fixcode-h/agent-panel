@@ -226,7 +226,7 @@ function Body({
   // 没单独选工作流时跟随分类的默认工作流；分类也没有就用「通用项目」，保存时写进去（服务端要求有默认工作流）。
   // 初始化推荐的默认工作流和这个回退一致时「全部应用」没东西可点，不能因此一直存不了
   const valid = !!draft.name.trim() && !!active
-  const checks = projectChecks(draft, dir, own ?? inherited ?? general, agents, clis)
+  const checks = projectChecks(draft, dir, own ?? inherited ?? general, agents, { clis, settings })
   // 项目没单独设置时跟随全局的格式
   const globalFormat = settings?.fileFormat ?? DEFAULT_FILE_FORMAT
 
@@ -300,6 +300,7 @@ function Body({
             setDraft={setDraft}
             probe={caps.probe}
             recommended={caps.recommended}
+            docs={docs}
             onSection={setSection}
           />
         ) : section === 'doc' || section.startsWith('cli:') ? (

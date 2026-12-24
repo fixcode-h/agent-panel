@@ -12,7 +12,7 @@ import path from 'node:path'
 import { CLIS } from '../../shared/clis.ts'
 import { readDirsOf, skillDirReaders } from '../../shared/skills/agent-dirs.ts'
 import type { AgentDirFinding } from '../../shared/skills/agent-install.ts'
-import { entries, legacySharedRoot, readTree, type Entry } from '../bundled-skills.ts'
+import { entries, isRetiredCopy, legacySharedRoot, readTree, RETIRED_BUNDLED, type Entry } from '../bundled-skills.ts'
 import { expandHome } from '../cli/extras.ts'
 import { log } from '../log.ts'
 import { adoptInstall, agentCopy, isRecorded, portabilityOfEntry } from './agent-install.ts'
@@ -20,14 +20,20 @@ import { treeHash, untouchedHash } from './installed-record.ts'
 import { moveToTrash } from './trash.ts'
 
 /** 和面板的某一版一样：这一版（原样或装出去的样子）、面板当初装进去的、登记过的发布版 */
-async function isPanelCopy(e: Entry, dir: string) {
+export async function isPanelCopy(e: Entry, dir: string) {
   const h = treeHash(await readTree(dir))
   return h === treeHash(e.files) || h === treeHash(agentCopy(e)) || untouchedHash(e.name, h)
 }
 
 const slash = (p: string) => p.replaceAll('\\', '/')
 
-export async function scanAgentDirs(): Promise<AgentDirFinding[]> {
+/** 一个技能在某个技能目录里可能在哪：平铺的 <名字>，以及「部署」放的 <分类>/<名字>（只在 ~/.agents/skills 下） */
+export function skillDirsIn(root: string, name: string, category?: string): string[] {
+  const legacy = path.resolve(root) === path.resolve(legacySharedRoot())
+  return [path.join(root, name), ...(legacy && category ? [path.join(root, category, name)] : [])]
+}
+
+export async function scanAgentDirs(retired = RETIRED_BUNDLED): Promise<AgentDirFinding[]> {
   const all = await entries()
   const legacy = path.resolve(legacySharedRoot())
   // 所有 Agent 会读的用户级目录（不只启用的：终端里直接用的 CLI 不看面板设置），同一个目录只扫一次
@@ -39,9 +45,7 @@ export async function scanAgentDirs(): Promise<AgentDirFinding[]> {
     const readers = skillDirReaders(CLIS, raw)
     const owner = CLIS.find((d) => d.skills.install === raw || d.skills.user[0] === raw)
     for (const e of all) {
-      // 平铺的 <名字>，以及「部署」放的 <分类>/<名字>（只在 ~/.agents/skills 下）
-      const dirs = [path.join(root, e.name), ...(root === legacy ? [path.join(root, e.category, e.name)] : [])]
-      for (const dir of dirs) {
+      for (const dir of skillDirsIn(root, e.name, e.category)) {
         if (!existsSync(path.join(dir, 'SKILL.md')) || (await isRecorded(dir))) continue
         const level = portabilityOfEntry(e).level
         const same = await isPanelCopy(e, dir)
@@ -53,17 +57,25 @@ export async function scanAgentDirs(): Promise<AgentDirFinding[]> {
       }
     }
   }
+  // 已经下线的技能以前放进去的副本：没有现在的版本可比，只认和发布过的某一版一模一样的；对不上的说不清是谁的，不列
+  for (const [key, versions] of Object.entries(retired)) {
+    const dir = path.join(legacy, key)
+    if (!existsSync(path.join(dir, 'SKILL.md')) || (await isRecorded(dir))) continue
+    if (!(await isRetiredCopy(dir, versions))) continue
+    const readers = skillDirReaders(CLIS, roots.get(legacy)!)
+    out.push({ skill: path.basename(key), path: slash(dir), group: 'clean', readers, level: 'standalone' })
+  }
   return out
 }
 
-/** 移走用户选的（只认这次扫出来的 clean / changed），mine 组全部转成记账 */
 /** 部署时的分类目录（~/.agents/skills/<分类>/）移空了就一起删掉，免得留一堆空文件夹；有别的东西就不动 */
-async function dropEmptyCategory(dir: string) {
+export async function dropEmptyCategory(dir: string) {
   if (path.resolve(dir) === path.resolve(legacySharedRoot())) return
   if (path.dirname(path.resolve(dir)) !== path.resolve(legacySharedRoot())) return
   if (!(await readdir(dir).catch(() => ['?'])).length) await rmdir(dir).catch(() => {})
 }
 
+/** 移走用户选的（只认这次扫出来的 clean / changed），mine 组全部转成记账 */
 export async function runAgentCleanup(remove: string[]) {
   const found = await scanAgentDirs()
   const want = new Set(remove.map(slash))

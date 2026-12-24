@@ -8,7 +8,7 @@ import { ALL_AGENTS } from '@shared/commands'
 import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { useNav } from '@/lib/data'
-import { useBundledSkills } from '@/lib/use-bundled-skills'
+import { BUNDLED_COPY, useBundledSkills } from '@/lib/use-bundled-skills'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
@@ -56,6 +56,9 @@ function writeTab(tab: Tab) {
 export function LibraryPage() {
   const { route, go } = useNav()
   const [tab, setTab] = useState<Tab>(readTab)
+  // 地址里写明了是哪一页的（从挂载页点技能名过来、别人发的链接）按地址，不按上次停在哪一页
+  const asked = route.sub && (route.sub === BUNDLED_COPY ? 'bundled' : 'skill')
+  if (asked && asked !== tab) setTab(asked)
   const [data, setData] = useState<{ clis: LibraryCli[]; items: LibraryItem[] } | null>(null)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
@@ -176,7 +179,9 @@ export function LibraryPage() {
             <BundledFooter onChanged={() => void bundled.load()} />
           ) : (
             <p className="text-footnote leading-relaxed text-subtle">
-              {t('你的技能存在面板里，只有面板启动的 Agent 用得到。各 Agent 自己目录里的只读，可以收进面板。')}
+              {t(
+                '你的技能存在面板里，面板启动的 Agent 都能用；在面板外也要用的，去「设置 → Agent → 挂载到 Agent」勾上。各 Agent 自己目录里的只读，可以收进面板。',
+              )}
             </p>
           )
         }
@@ -377,7 +382,9 @@ function CreateDialog({
         </span>
       </label>
       <p className="text-footnote leading-relaxed text-subtle">
-        {t('存在面板里，面板启动的 Agent 每轮都带上；不放进 Agent 自己的目录，你在终端里用 CLI 时读不到它。')}
+        {t(
+          '存在面板里，面板启动的 Agent 每轮都带上，不放进 Agent 自己的目录。想在面板外也用，建好以后去设置 →「挂载到 Agent」勾上它。',
+        )}
       </p>
     </Modal>
   )

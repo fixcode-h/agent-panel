@@ -1,7 +1,8 @@
 import path from 'node:path'
 import type { HookFacts } from '../../shared/hooks/index.ts'
 import { deletionOf } from '../../shared/shell/deletions.ts'
-import { dirsAt, shellCommands } from './guards.ts'
+import { shellCommands } from './guards.ts'
+import { dirsAt } from './shell-dirs.ts'
 
 /**
  * 共用文档根的模块文档删除守卫（用户 2026-12-02）：P4 / SVN 各分支共用一个文档根（ADR 0052），

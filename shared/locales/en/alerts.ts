@@ -42,8 +42,8 @@ export const EN_ALERTS: Record<string, string> = {
   登录或密钥失效: 'Sign-in or key invalid',
   'Agent 没有登录、登录过期，或者 API 密钥无效（401、403）。':
     'The agent is not signed in, the sign-in expired, or the API key is invalid (401, 403).',
-  '在终端里运行这个 Agent 按提示重新登录，或者到设置的「API 配置」里检查密钥，然后点「继续执行」。':
-    'Run the agent in a terminal and sign in again, or check the key under Settings → API, then click Continue.',
+  '在终端里运行这个 Agent 按提示重新登录，或者到设置的「模型」页里检查密钥，然后点「继续执行」。':
+    'Run the agent in a terminal and sign in again, or check the key under Settings → Model, then click Continue.',
   额度用完: 'Out of quota',
   '账号的余额或用量额度不够了（insufficient balance、quota、billing）。':
     'The account ran out of balance or usage quota (insufficient balance, quota, billing).',

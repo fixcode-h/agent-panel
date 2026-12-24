@@ -16,15 +16,18 @@ import { prepareAuth } from '../accounts.ts'
 import { getSettings } from '../settings.ts'
 import { mcpConfig, mcpExtras } from '../../shared/cli-spec.ts'
 import { mcpInjectArgs, mcpInjectFile } from '../../shared/mcp-library/inject.ts'
+import type { McpServer } from '../../shared/library.ts'
 import type { LibraryEntry } from '../mcp-library/file.ts'
-import { pluginEntryOffArgs } from '../mcp-library/plugin-entries.ts'
+import { injectable, pluginEntryOffArgs } from '../mcp-library/plugin-entries.ts'
 import { applyConfigFiles, merge, openAskBridge, type Ask } from '../ask-mcp.ts'
 import { APP_HINT } from '../app-actions/mcp.ts'
+import { panelOff } from '../mounts/panel-off.ts'
 import { claimPanelName, sweepPanelMcp } from '../panel/mcp-files.ts'
 import { proxyForRun } from '../mcp-proxy/launch.ts'
 import type { DeferredPluginServer } from '../plugins/more-tools.ts'
 import type { ActionCaller } from '../app-actions/registry.ts'
 import type { Orchestra } from '../../shared/engine/host.ts'
+import type { Settings } from '../../shared/schema.ts'
 import { supportedEffort } from '../models.ts'
 import { log } from '../log.ts'
 import { taskLog } from '../tasks/log.ts'
@@ -133,6 +136,12 @@ export const HARD_STOP = 'hard-stop'
  */
 export async function invokeCli(o: {
   cliId: string
+  /**
+   * 这一轮的设置（shared/settings.ts 的 runSettings）：接口、密钥、模型前缀都从它取。
+   * 忘了传的症状是「模型名是 A 家的、地址是 B 家的」：env 是调用方按 A 家算的，这里按 CLI 自己绑的 B 家去配。
+   * 不给时用现在存着的（用账号、或者 CLI 自己绑着那家时两份一样）
+   */
+  settings?: Settings
   command: string
   build: BuildOptions
   cwd: string
@@ -219,11 +228,12 @@ export async function invokeCli(o: {
   o = { ...o, onEvent: tracedEvents(o.owner?.taskId ?? '', o.owner?.step, o.onEvent), ...withLangNextTurns(o) }
   const def = getCli(o.cliId)!
   // 旧设置里的模型可能没带 API 的 provider 前缀（例如 deepseek/...），执行前按当前 API 归一化
-  const cs = cliSettings(await getSettings(), o.cliId)
+  const settings = o.settings ?? (await getSettings())
+  const cs = cliSettings(settings, o.cliId)
   const model = apiModelIdFor(o.build.model ?? '', def.auth, cs.api)
   const req = model === o.build.model ? o.build : { ...o.build, model }
   // 模型不认的思考强度会让 CLI 启动即报错退出（退出码 1），整个任务白跑：按读到的模型能力换成最接近的那档
-  const effort = await supportedEffort(o.cliId, model, req.effort)
+  const effort = await supportedEffort(o.cliId, model, req.effort, settings)
   if (effort !== (req.effort ?? ''))
     log.info('agent', `模型 ${model} 不支持 ${req.effort}，这次${effort ? `用 ${effort}` : '不带思考强度'}`, {
       cli: o.cliId,
@@ -272,7 +282,7 @@ export async function invokeCli(o: {
   let restore: (() => Promise<void>) | undefined
   let bridge: ReturnType<typeof openAskBridge> | undefined
   let slot: ReturnType<typeof claimPanelName> | undefined
-  let run = { ...o, build, env }
+  let run = { ...o, settings, build, env }
   // 结束前钩子只给挂了编排工具的调用（对话、子任务、节点）：压缩、审查这类操作只挂提问工具，不该被拦住
   // 本机装的版本比实测过的老时不装那几个事件（读不到版本照装），见 CLI 定义里的 minVersion
   const can = supportedEvents(def.hooks, knownVersion(def.id))
@@ -335,6 +345,8 @@ export async function invokeCli(o: {
   }
   // 语言提醒放在最后（上面这些用法说明也在它前面）：长提示词里夹在中间的规则容易被忽略
   input = withLangReminder(input, o.noLangReminder || !!build.op || !!build.textOnly)
+  // 挂载到这个 Agent 的那一份（ADR 0113）在面板里关掉：设置能并进钩子那份就并进去，不能的单独传
+  const mountOff = await panelOff(def)
   // 配置里写 {dir} 的文件（Pi 的桥接扩展）放进面板自己的临时目录，不进用户的项目：
   // 项目只读、目录被占用时也不受影响，进程崩溃后留下的也只在面板的缓存里
   const dir = def.mcp && servers.length ? scratchDir() : ''
@@ -358,7 +370,12 @@ export async function invokeCli(o: {
         : { args: [], files: [], env: {} }
     // 几个工具写进同一个配置文件时先合在一起，一次写进去
     const files = new Map<string, unknown>()
-    for (const f of [...tools.flatMap((x) => x.files), ...extras.files, ...hooks.files])
+    for (const f of [
+      ...tools.flatMap((x) => x.files),
+      ...extras.files,
+      ...hooks.files,
+      ...mountOff.beside(hooks.files),
+    ])
       files.set(
         f.path,
         files.has(f.path) && typeof f.content !== 'string' ? merge(files.get(f.path), f.content) : f.content,
@@ -396,13 +413,8 @@ export async function invokeCli(o: {
     run.build !== build,
     servers.map((x) => x.name),
   )
-  // 只能从文件读的 CLI（Pi 的扩展）：条目写进面板自己的临时目录，跑完删
-  const lib = proxied ? undefined : await projectMcpFile(def, o.projectMcp, servers)
-  // 「只挂面板」时全局配置整个不读，不用再逐条关插件给面板外用的入口
-  const libArgs = proxied ?? [
-    ...(lib?.args ?? projectMcpArgs(def, o.projectMcp, servers)),
-    ...(await pluginEntryOffArgs(def)),
-  ]
+  const lib = await libraryArgs(def, o.projectMcp, servers, proxied)
+  const libArgs = [...lib.args, ...(await mountOff.args(run.build.extraArgs))]
   if (libArgs.length) run = { ...run, build: { ...run.build, extraArgs: [...(run.build.extraArgs ?? []), ...libArgs] } }
   const restoreLimits = await applyLimitFile(def, o.cwd, model, cs.api ? undefined : o.limits)
   try {
@@ -415,7 +427,7 @@ export async function invokeCli(o: {
     await restoreLimits?.().catch(() => {})
     if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {})
     if (promptDir) await rm(promptDir, { recursive: true, force: true }).catch(() => {})
-    if (lib) await rm(lib.dir, { recursive: true, force: true }).catch(() => {})
+    if (lib.dir) await rm(lib.dir, { recursive: true, force: true }).catch(() => {})
   }
 }
 
@@ -429,19 +441,37 @@ const proxyOpts = (o: Parameters<typeof invokeCli>[0], servers: { name: string }
   own: servers.map((x) => x.name),
 })
 
-/** 按项目的 MCP 条目换成这个 CLI 的参数；和面板、插件的服务同名的跳过（那几个是这一轮自己的） */
-const projectMcpArgs = (def: CliDefinition, entries: LibraryEntry[] | undefined, taken: { name: string }[]) =>
-  mcpInjectArgs(def.mcpStore, projectMcpFor(def, entries, taken))
+/** 这一轮怎么带上用户 MCP 库里的条目：要加的参数，和跑完要删的目录（条目只能从文件读的 CLI 才有，Pi 的扩展） */
+async function libraryArgs(
+  def: CliDefinition,
+  entries: LibraryEntry[] | undefined,
+  servers: { name: string }[],
+  proxied: string[] | undefined,
+): Promise<{ args: string[]; dir?: string }> {
+  // 「只挂面板」时全局配置整个不读，不用再逐条关里面的（插件给面板外用的入口、这一轮不带的库条目）
+  if (proxied) return { args: proxied }
+  const carried = projectMcpFor(def, entries, servers)
+  const file = await projectMcpFile(def, carried)
+  const used = [...carried, ...servers].map((x) => x.name)
+  return {
+    args: [
+      ...(file?.args ?? mcpInjectArgs(def.mcpStore, await injectable(def, carried))),
+      ...(await pluginEntryOffArgs(def, used)),
+    ],
+    dir: file?.dir,
+  }
+}
 
+/** 这一轮要带给这个 CLI 的 MCP 库条目；和面板、插件的服务同名的跳过（那几个是这一轮自己的） */
 function projectMcpFor(def: CliDefinition, entries: LibraryEntry[] | undefined, taken: { name: string }[]) {
   const names = new Set(taken.map((x) => x.name))
   return (entries ?? []).filter((e) => e.clis.includes(def.id) && !names.has(e.server.name)).map((e) => e.server)
 }
 
-/** 同上，给只能从文件读的 CLI：写出那个文件，返回带它的参数和要删的目录；写不成不拦着执行（这一轮没有库里的工具） */
-async function projectMcpFile(def: CliDefinition, entries: LibraryEntry[] | undefined, taken: { name: string }[]) {
+/** 给只能从文件读的 CLI：写出那个文件，返回带它的参数和要删的目录；写不成不拦着执行（这一轮没有库里的工具） */
+async function projectMcpFile(def: CliDefinition, carried: McpServer[]) {
   const dir = scratchDir()
-  const f = mcpInjectFile(def.mcpStore, projectMcpFor(def, entries, taken), dir)
+  const f = mcpInjectFile(def.mcpStore, carried, dir)
   if (!f) return undefined
   try {
     await mkdir(dir, { recursive: true })
@@ -490,7 +520,7 @@ async function invoke(
   kill?: () => void,
 ): Promise<ProcessResult> {
   // 按这个 CLI 现在用账号还是 API，先把它的配置文件改成对应的样子
-  await prepareAuth(o.cliId)
+  await prepareAuth(o.cliId, { settings: o.settings })
   // 带上本机版本：老版本不认的参数（规则里的 minVersion）不加，免得启动即报错
   const built = def.buildArgs({ ...o.build, cliVersion: knownVersion(def.id) })
   // 钩子要先信任才会跑的 CLI：信任随参数带过去，不写它的配置文件（见 rpc/hook-trust.ts）

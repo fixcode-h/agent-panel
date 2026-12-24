@@ -43,7 +43,8 @@ setLang('zh')
 
 // 旧格式用 allowRules 这一项（迁移 0023）：旧程序停在它之前，之后再加的迁移跟着一起跑
 const OLD = MIGRATIONS.find((m) => m.name === 'task-grants')!.version - 1
-const STEPS = DATA_VERSION - OLD
+// 按登记的数，不按编号差：几个分支各占一段编号，中间允许空号
+const STEPS = MIGRATIONS.filter((m) => m.version > OLD).length
 const json = (file: string) => JSON.parse(readFileSync(file, 'utf8'))
 const write = (file: string, data: unknown) => {
   mkdirSync(path.dirname(file), { recursive: true })

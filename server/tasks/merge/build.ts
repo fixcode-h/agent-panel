@@ -1,12 +1,11 @@
-import { editorOpenNote } from '../../bg/editor-open.ts'
 import { setChild } from '../../../shared/children/task-child.ts'
 import { type Project, type Task } from '../../../shared/schema.ts'
 import { buildSkipText, buildSteps, buildStepsFor, currentTestSteps } from '../../../shared/test-steps.ts'
-import { stepRun } from '../../step-run.ts'
 import { buildKids, buildSig, type BuildAsk } from '../../../shared/build-ask.ts'
 import { isolated } from '../helpers.ts'
 import type { TasksScope } from '../scope.ts'
 import { freshTask, readTask } from '../read.ts'
+import { holderNames, queueBuild, type CustomBuild } from './queue-build.ts'
 import { wakeTask } from './wake.ts'
 import { buildAskLetter, buildQueuedLetter } from '../../../shared/prompt/letters/build.ts'
 
@@ -105,7 +104,7 @@ export async function parentRequestBuild(
    * 父对话用 run_background 交来的编译命令（后台命令重新设计，2026-11-12）：不拒收，按同一个编译目录占位排队，
    * 跑交来的这条命令，不跑项目测试步骤。Agent 按设置里的 shell 写的命令，照旧用那个 shell 跑
    */
-  custom?: { name: string; command: string; cwd: string; timeoutMinutes?: number },
+  custom?: CustomBuild,
 ): Promise<{ ok: boolean; info: string; id?: string }> {
   if (!custom && !buildSteps(project.testSteps).length)
     return {
@@ -137,36 +136,15 @@ export async function parentRequestBuild(
       info: `没有编译：${buildSkipText(project.testSteps, kidFiles)}告诉申请的子对话（${to.join('、')}）不用等编译，接着收尾。`,
     }
   }
-  const dir = await sc.taskDir(parent)
-  // 先看占着的再排：排进去以后自己的也算在里面
-  const before = sc.background.occupants(dir)
-  const ids: string[] = []
-  const runs = custom
-    ? [{ name: custom.name, command: custom.command, cwd: custom.cwd, timeoutMinutes: custom.timeoutMinutes }]
-    : await Promise.all(
-        steps.map(async (st) => ({
-          name: st.name,
-          // 按步骤自己的环境直接起进程，不再包一层字符串交给设置里的 shell（server/step-run.ts）
-          ...(await stepRun(st, process.platform, project.wslDistro)),
-          cwd: st.cwd,
-          timeoutMinutes: undefined as number | undefined,
-        })),
-      )
-  // 编辑器开着时编辑器目标会在链接时失败：交出去时就说，不等几分钟后 LNK1104（server/bg/editor-open.ts）
-  const editorNote = await editorOpenNote(runs.map((x) => x.command)).catch(() => '')
-  for (const x of runs) {
-    const r = sc.background.start({
-      taskId: parent.id,
-      ...x,
-      name: x.name.startsWith('UE 编译') ? x.name : `UE 编译：${x.name}`,
-      root: dir,
-      exclusive: true,
-      // 编译结果只报状态，失败带日志路径（用户 2026-11-15 要求，ADR 0067）
-      brief: true,
-    })
-    if (!r.ok) return { ok: false, info: r.info }
-    ids.push(r.id!)
-  }
+  const queued = await queueBuild(sc.background, {
+    ownerId: parent.id,
+    project,
+    root: await sc.taskDir(parent),
+    steps,
+    custom,
+  })
+  if (!queued.ok) return { ok: false, info: queued.info }
+  const { ids, names, editorNote, before } = queued.build
   // 结果也推给申请的子对话：记在它们的任务上（会落盘），编译跑完按这份记录推回（server/tasks/jobs.ts）
   for (const tk of all.filter((x) => to.includes(x.id)))
     await saveBuildAsk(sc, tk.id, {
@@ -179,10 +157,14 @@ export async function parentRequestBuild(
     })
   const queuedMine = before.filter((j) => j.taskId === parent.id).length
   const holders: Task[] = []
-  for (const id of new Set(before.map((j) => j.taskId).filter((x) => x !== parent.id))) {
-    const tk = await readTask(sc, id)
-    if (tk) holders.push(tk)
-  }
+  const holding = await holderNames(
+    before.filter((j) => j.taskId !== parent.id),
+    async (id) => {
+      const tk = await readTask(sc, id)
+      if (tk) holders.push(tk)
+      return tk?.title
+    },
+  )
   // 占着的是别的父对话：告诉它后面有人在等（不叫醒它，执行中就实时送达，空闲就放进收件箱）
   for (const h of holders.filter((x) => !x.parentTaskId))
     await sc.noteParent(
@@ -194,12 +176,12 @@ export async function parentRequestBuild(
       undefined,
       await sc.peerOf(parent, 'peer', 'build', `排在你后面等编译：${note}`),
     )
-  const who = holders.map((x) => `「${x.title}」`).join('、')
+  const who = holding.join('、')
   return {
     ok: true,
     id: ids.at(-1),
     info: [
-      `已申请编译（${runs.map((x) => x.name).join('、')}），编号 ${ids.join('、')}。`,
+      `已申请编译（${names.join('、')}），编号 ${ids.join('、')}。`,
       editorNote,
       added.length
         ? `children 没写，面板按申请补上了：${all

@@ -20,9 +20,9 @@ await runShard('子对话运行与监管', async (api) => {
   const callOf = (prompt) =>
     waitFor(
       () =>
-        calls()
-          .filter((c) => (c.input ?? '').includes(prompt))
-          .at(-1),
+        // 起标题的那次也带着用户的原话，和真正干活的那次同时在跑，不能认成它。
+        // 取最早的一次：子对话很快跑完时，给父对话的来信里也引着这句话
+        calls().find((c) => (c.input ?? '').includes(prompt) && !c.input.startsWith('给下面这段对话起一个标题')),
       {
         timeout: 15000,
         label: `提示词「${prompt}」的调用记录`,
@@ -968,12 +968,19 @@ await runShard('子对话运行与监管', async (api) => {
     assert.ok(!kids.some((x) => x.title === '工作流做功能'), '不开工作流子对话')
     const runs = await call('GET', `/tasks?owner=${rp.id}`)
     assert.equal(runs.length, 1)
-    const run = await call('GET', `/tasks/${runs[0].id}`)
+    // 父对话目录里同一个文件也改了（假 CLI 每轮都写 claude-output.txt）：合回被 git 拒绝、如实报给父对话，父对话放弃。
+    // 面板先收口父计划、再把结果回给调用方，假 CLI 拿到回复才记日志：日志和运行的状态对上了再比，不然只读到合并那一条
+    const { run, fin } = await waitFor(
+      async () => {
+        const run = await call('GET', `/tasks/${runs[0].id}`)
+        const fin = readLog(log + '.panel').filter((x) => x.name === 'finish_workflow')
+        const want = fin.at(-1)?.isError ? 'ready' : fin.length > 1 ? 'discarded' : 'done'
+        return fin.length && run.flowRun?.phase === want ? { run, fin } : undefined
+      },
+      { label: '合回、放弃的调用记录和运行的状态对得上', timeout: 10000 },
+    )
     assert.equal(run.flowRun?.workflowName, '小流程')
-    // 父对话目录里同一个文件也改了（假 CLI 每轮都写 claude-output.txt）：合回被 git 拒绝、如实报给父对话，父对话放弃
-    const fin = readLog(log + '.panel').filter((x) => x.name === 'finish_workflow')
     assert.match(fin[0]?.text ?? '', /git 拒绝合并/, '合不回时把原因交给父对话')
-    assert.equal(run.flowRun?.phase, fin.at(-1)?.isError ? 'ready' : fin.length > 1 ? 'discarded' : 'done')
     assert.ok(
       run.steps.some((s) => s.id === 'wrapup' && s.status === 'done'),
       '改代码的运行跑完流程图后有收尾（评审、测试）',

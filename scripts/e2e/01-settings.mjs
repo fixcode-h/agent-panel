@@ -5,11 +5,13 @@
  * 互不影响。总入口 scripts/e2e.mjs 并行跑全部分片并汇总。
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 
 import { runShard } from './harness.mjs'
 
 await runShard('设置与 CLI 检测', async (api) => {
-  const { baseUrl: base, call, step, putSettings, createAgents } = api
+  const { baseUrl: base, call, step, putSettings, createAgents, dataDir } = api
 
   const fresh = await call('GET', '/settings')
   assert.ok(
@@ -33,6 +35,18 @@ await runShard('设置与 CLI 检测', async (api) => {
   )
   assert.match(clis[1].version, /fake 0.0.1/)
   step('设置保存，各个 CLI 都能检测到')
+
+  {
+    // 供应商的密钥加密存放：设置文件、密文文件里都搜不到原文，页面只见末四位，服务端照样取得到
+    const key = 'sk-e2e-on-disk-7788'
+    await call('PATCH', '/settings', { apis: [{ id: 'disk', name: '落盘检查', apiKey: key }] })
+    for (const f of ['settings.json', 'secrets/store.json'])
+      assert.ok(!readFileSync(path.join(dataDir, f), 'utf8').includes(key), `${f} 里有明文密钥`)
+    assert.equal((await call('GET', '/settings')).apis[0].apiKey, '••••7788')
+    assert.deepEqual(await call('GET', '/accounts/lost-keys'), [])
+    await call('PATCH', '/settings', { apis: [] })
+    step('供应商的密钥：存下以后磁盘上没有原文')
+  }
 
   // 甲、乙、丙三个 Agent，后面几个分片的开场数据也按这三个建
   const { A, B } = await createAgents()

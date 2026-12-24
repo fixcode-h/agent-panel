@@ -55,8 +55,6 @@ export const EN_EXTEND: Record<string, string> = {
   默认值: 'Default',
   '选的时候看的提示，例如：严格模式会逐行检查': 'Hint shown when choosing, e.g. Strict checks every line',
   添加参数: 'Add parameter',
-  '用默认 Agent（{cli}）的这一档模型，思考强度也用档位的。没改过时跟着角色的档位。':
-    "Uses this tier's model and effort on the default agent ({cli}). Follows the role's tier until changed.",
   模型档位: 'Model tier',
   失败自动重试: 'Retry on failure',
   次: 'times',
@@ -77,8 +75,6 @@ export const EN_EXTEND: Record<string, string> = {
   '还没有标签，输入名字新建；也可以在设置里管理': 'No tags yet. Type a name to create one, or manage them in Settings',
   按标签筛选: 'Filter by tag',
   '请先选择参数：{list}': 'Choose parameters first: {list}',
-  '节点都用默认 Agent 执行，{cli} 未安装或已停用':
-    'Nodes run on the default agent, and {cli} is not installed or is disabled',
   '{names} 已停用': '{names} disabled',
   节点参数已填写: 'Node parameters set',
   '这些节点还有必填参数没填：{names}': 'These nodes have required parameters not set: {names}',

@@ -24,6 +24,10 @@ on:
       - 'server/exec/rpc/**'
       - 'server/hooks/turn-files.ts'
       - 'server/hooks/guards-edit.ts'
+      - 'server/mounts/**'
+      - 'server/external/**'
+      - 'shared/external/**'
+      - 'server/plugins/mcp-endpoint/**'
       - 'scripts/real-cli/**'
       - '.github/workflows/real-cli.yml'
   schedule:
@@ -48,7 +52,7 @@ jobs:
   check:
     name: ${{ matrix.cli }}
     runs-on: ubuntu-latest
-    # 装 CLI 十几秒、核对一分钟左右；卡住时快速失败
+    # 装 CLI 十几秒、核对两分钟左右；卡住时快速失败
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -63,6 +67,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # 要真的开着 CLI 的界面看确认窗口（scripts/real-cli/tui.mjs），没有 tmux 那几条会跳过
+      - run: command -v tmux || { sudo apt-get update && sudo apt-get install -y tmux; }
       - name: 核对
         continue-on-error: ${{ github.event_name == 'push' }}
         env:

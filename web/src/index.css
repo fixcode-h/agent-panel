@@ -3619,6 +3619,11 @@ html [data-sonner-toast][data-styled='true'] {
     var(--shadow-pop);
   font-size: var(--text-body);
 }
+/* 弹窗开着时 Radix 把 body 设成 pointer-events: none，挂在 body 上的提示跟着点不动：
+   「撤销」「查看」和关闭按钮都没反应，点到的是后面的遮罩（设置里的操作几乎都在弹窗里） */
+html [data-sonner-toast][data-visible='true'] {
+  pointer-events: auto;
+}
 html [data-sonner-toast][data-type='success'] {
   --toast-tone: var(--success);
 }

@@ -1837,9 +1837,11 @@ async function runHelper(
       // 被停止的暂停（被打断）：报告和界面才能说清「这一轮被停了、结论没出来」，继续时在原记录里接着做
       if (r.stopped || r.halted) rs.pauseUnit(step)
       else {
-        step.status = 'failed'
-        st.errors.set(step.id, r.error)
         system(host, r.error || t('执行失败'), step.id, true, false, r.kind)
+        // 断在供应商上的：宿主记一条临时改道，重派就换过去了。标失败之前问好：等结果的一看到失败就把原因取走了
+        const swapped = await host.helperFailed?.(step.id)
+        st.errors.set(step.id, swapped ? `${r.error}\n${swapped}` : r.error)
+        step.status = 'failed'
       }
     }
     step.endedAt = now()
@@ -2406,6 +2408,7 @@ export function finish(host: EngineHost, r: Fail, opts?: { answered?: boolean })
       '',
       true,
       true,
+      r.reported ? undefined : r.kind,
     )
   }
   host.task.status = answered ? 'done' : r.stopped ? 'stopped' : 'failed'

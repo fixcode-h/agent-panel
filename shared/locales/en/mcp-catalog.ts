@@ -31,8 +31,6 @@ export const EN_MCP_CATALOG: Record<string, string> = {
   什么时候挂: 'When attached',
   会改东西: 'Makes changes',
   会请你确认: 'Asks you first',
-  '你自己写进各 CLI 配置的 MCP 服务（claude mcp add 这类加的也算）。它们由 CLI 自己连接，说明由服务自己提供，面板不改写。':
-    "MCP servers you added to each CLI's own config (including via commands like claude mcp add). The CLI connects to them itself and their descriptions come from the servers; the panel leaves them as they are.",
   '你装的 MCP': 'Your MCP servers',
   你装的: 'Yours',
   别用: 'Avoid',

@@ -9,9 +9,9 @@ import { DESTINATION_RULES } from './destination.ts'
 
 export const AGENTS_FILE = 'AGENTS.md'
 const START = '<!-- agent-panel:knowledge'
-const START_LINE =
+export const AGENTS_START =
   '<!-- agent-panel:knowledge 由 Agent 面板从项目教训沉淀；在项目设置「知识 → 去处」里管理，标记之间的内容会被面板改写 -->'
-const END = '<!-- /agent-panel:knowledge -->'
+export const AGENTS_END = '<!-- /agent-panel:knowledge -->'
 const HEADING = '## 项目约束（从项目教训沉淀）'
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
@@ -42,7 +42,7 @@ const visible = (line: string) => line.replace(/\s*<!-- lesson:[^>]*-->/, '')
 export function readAgentsBlock(text: string): AgentsBlock {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const s = lines.findIndex((l) => l.trim().startsWith(START))
-  const e = s < 0 ? -1 : lines.findIndex((l, i) => i > s && l.trim() === END)
+  const e = s < 0 ? -1 : lines.findIndex((l, i) => i > s && l.trim() === AGENTS_END)
   if (s < 0 || e < 0) return { has: false, lines: [], ids: [], chars: 0 }
   const rules = lines.slice(s + 1, e).filter((l) => l.trim().startsWith('- '))
   return {
@@ -59,10 +59,10 @@ export function withAgentsRules(text: string, lessons: Pick<ProjectLesson, 'id' 
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const add = lessons.map(agentsRuleLine)
   const s = lines.findIndex((l) => l.trim().startsWith(START))
-  const e = s < 0 ? -1 : lines.findIndex((l, i) => i > s && l.trim() === END)
+  const e = s < 0 ? -1 : lines.findIndex((l, i) => i > s && l.trim() === AGENTS_END)
   if (s < 0 || e < 0) {
     while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
-    const block = [HEADING, '', START_LINE, ...add, END, '']
+    const block = [HEADING, '', AGENTS_START, ...add, AGENTS_END, '']
     return [...lines, ...(lines.length ? [''] : []), ...block].join(nl)
   }
   const ids = new Set(lessons.map((l) => l.id))

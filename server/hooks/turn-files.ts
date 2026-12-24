@@ -41,7 +41,7 @@ export function turnFilesHook(o: {
       const abs = new Set(editTargets(facts).map((f) => path.resolve(o.cwd, f)))
       let rest: string[] = []
       if (kind === 'shell') {
-        for (const f of shellWriteTargets(commandText(facts))) abs.add(path.resolve(o.cwd, f))
+        for (const f of shellWriteTargets(commandText(facts), o.cwd)) abs.add(f)
         const { files } = await commandFiles(o.cwd, shellCommands(facts))
         for (const f of files.slice(0, KEEP_MAX)) abs.add(f)
         rest = files.slice(KEEP_MAX)

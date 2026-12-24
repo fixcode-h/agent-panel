@@ -1,7 +1,7 @@
 /** 版本管理相关：P4 按类型分 changelist、cherry-pick 到项目设置的目标 */
 import { reply, str, text, type PanelTool } from './types.ts'
 
-export const P4_SPLIT: PanelTool = {
+export const P4_SPLIT = {
   name: 'p4_split_changelists',
   when: (o) => !!o.p4Split,
   def: () => ({
@@ -47,7 +47,7 @@ export const P4_SPLIT: PanelTool = {
     const files = Array.isArray(a?.files) ? a.files.map(String) : undefined
     return reply(await o.p4Split({ descriptions, from: str(a?.from) || undefined, files }))
   },
-}
+} satisfies PanelTool
 
 export const CHERRY_PICK: PanelTool = {
   name: 'cherry_pick',

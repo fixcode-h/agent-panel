@@ -12,3 +12,7 @@ export function p4Why(err: string): string {
   const lines = err.split(/\r?\n/).filter((l) => l.trim() && !ANSWER.test(l))
   return clip(lines.join(' '), 300, { oneLine: true })
 }
+
+/** vcsWhy（./run.ts）那一句、或 p4 自己的报错说的是服务器连不上、没有响应：现在再试也没用，过一会儿再说 */
+export const vcsDown = (why: string) =>
+  /没有响应|超时没有结束|connect to server failed|tcp (?:connect|receive|send)/i.test(why)

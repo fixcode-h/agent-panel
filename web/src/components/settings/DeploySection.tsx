@@ -6,6 +6,7 @@ import { t } from '@shared/i18n'
 import { api } from '@/lib/api'
 import { useData } from '@/lib/data'
 import { cliColor } from '@/lib/cli-style'
+import { useOpenMounts } from '@/lib/mounts/open'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/input'
@@ -18,7 +19,8 @@ import { Group } from './parts'
 const NO_TEAM = new Set<string>()
 
 /**
- * 全局说明（AGENTS.md）：面板启动 Agent 时随系统提示词带上，不写进各个 CLI 的用户目录（ADR 0104，以前的「也写进全局文件」开关去掉了）。
+ * 全局说明（AGENTS.md）：面板启动 Agent 时随系统提示词带上，不写进各个 CLI 的用户目录（ADR 0104，以前的「也写进全局文件」开关去掉了）；
+ * 挂载了面板的 Agent（ADR 0113），这份会并进挂载目录里它那份约定，在面板外直接打开也读得到。
  * 只放用户自己写的：内置的「通用约束」随角色带，没写就是空，占位说明里讲清楚（以前整份预填，存下来就重复带一遍）。
  * 保存时顺手清掉以前写进去的那份，清了什么、留了什么用提示条告诉用户。
  * 以前这里还能勾技能放进 ~/.agents/skills/<分类>/<名字>/，会污染 Agent 自己的目录：
@@ -26,6 +28,7 @@ const NO_TEAM = new Set<string>()
  */
 export function DeploySection() {
   const { clis } = useData()
+  const openMounts = useOpenMounts()
   // 只有已安装、已启用的 CLI 能部署；没启用的列出来但不能选
   const active = (id: string) => clis.some((c) => c.id === id && c.installed && c.enabled)
   const [st, setSt] = useState<DeployState | null>(null)
@@ -81,8 +84,11 @@ export function DeploySection() {
     <div className="flex flex-col">
       <p className="text-body leading-relaxed text-subtle">
         {t(
-          '内置角色都已经带上通用约束，这里只写你自己另外的约定：面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用，不写进 Agent 自己的目录。技能不在这里部署：面板的技能放在面板自己的目录里，启动 Agent 时交给它，要在面板外用就到「Skills → 自带 Skill」里把单个技能安装到 Agent。',
-        )}
+          '内置角色都已经带上通用约束，这里只写你自己另外的约定：面板每次启动下面选中的 Agent 时随系统提示词带上，所有项目都适用。技能不在这里部署：面板的技能放在面板自己的目录里，启动 Agent 时交给它。面板外直接打开的 Agent 想用上这些，要先挂载。',
+        )}{' '}
+        <Button variant="link" onClick={() => openMounts()}>
+          {t('去挂载')}
+        </Button>
       </p>
 
       <Group title={t('全局说明（AGENTS.md）')}>
@@ -127,8 +133,8 @@ export function DeploySection() {
               )}
               placeholder={t('想怎么写（可以不填），例如：注释都用英文写，提交说明带上单号')}
               busyText={t('正在整理…')}
-              start={(request, cli) =>
-                api.optimizeGlobalDoc({ content: draft.agentsMd, request, cli, model: '', effort: '' })
+              start={(request, model) =>
+                api.optimizeGlobalDoc({ content: draft.agentsMd, request, cli: '', model, effort: '' })
               }
               onClose={() => setOptimizing(false)}
               onApply={(c) => {
@@ -178,7 +184,7 @@ export function DeploySection() {
   )
 }
 
-/** 「交给哪些 Agent」：勾上的 Agent 由面板启动时带上全局说明；Agent 自己的全局文件不碰 */
+/** 「交给哪些 Agent」：勾上的 Agent 由面板启动时带上全局说明，挂载着的在面板外也读得到；Agent 自己的全局文件里不放全文 */
 function TargetsGroup({
   targets,
   draft,
@@ -194,7 +200,7 @@ function TargetsGroup({
     <Group title={t('交给哪些 Agent')}>
       <p className="text-footnote leading-relaxed text-subtle">
         {t(
-          '只在面板启动 Agent 时带上，在终端里直接运行 Agent 读不到。以前部署进 Agent 目录、没改过的那份，保存时会清掉，当初备份的 .bak 换回去。',
+          '面板启动勾上的 Agent 时带上；挂载了面板的，在面板外直接打开也读得到，没挂载的读不到。以前部署进 Agent 目录、没改过的那份，保存时会清掉，当初备份的 .bak 换回去。',
         )}
       </p>
       <Card as="ul" className="flex flex-col divide-y overflow-hidden">

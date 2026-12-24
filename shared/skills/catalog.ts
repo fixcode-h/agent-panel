@@ -1,17 +1,18 @@
 /**
  * 技能目录（设计稿《技能由面板推送》第 3 节，ADR 0083）：一个技能一行，写清「什么时候用」（guide，拼角色设定时给模型看）、
- * 扩展的通用技能（base）、面板什么时候把正文推给 Agent（when）和默认开不开（autoPush）。
+ * 面板什么时候把正文推给 Agent（when）和默认开不开（autoPush）。
  *
- * 以前这些散在三张表里（shared/skill-guide.ts 的 GUIDE、SKILL_BASE，shared/skills/code-style.ts 的 CODE_STYLE_SKILLS），
+ * 以前这些散在几张表里（shared/skill-guide.ts 的 GUIDE，shared/skills/code-style.ts 的 CODE_STYLE_SKILLS），
  * 只有说明没有机器能判断的条件，弱模型不读技能正文就等于没有（2026-11-26 子对话 118 次调用没读过 lua-code-style）。
  * 现在启动时只带角色自带的技能，其余由面板按这里的条件在需要的那一刻推正文（server/hooks/situational.ts）。
  *
  * 来源用注册表接进来（SkillSource）：自带的在这里，插件带的由服务端按装着的插件生成（说明取插件清单的 skillGuide），
  * 用户在设置「Agent 工具 → 技能」里改的开关和条件是覆盖（SkillOverride，存在 config/hooks.json 的 skills）。
- * 意图类的技能（brainstorming、grilling、openspec、task-records）面板看不出什么时候要用，不自动推（设计稿 13.1），
+ * 意图类的技能（grilling、openspec）面板看不出什么时候要用，不自动推（设计稿 13.1），
  * 只靠角色自带或用户「/名字」点名。guide 是提示词，不翻译
  */
 import { t } from '../i18n.ts'
+import type { MountMetaInput } from '../mounts/meta.ts'
 import type { SkillOverride, SkillWhen } from './schema.ts'
 
 export { SkillOverride } from './schema.ts'
@@ -26,12 +27,12 @@ export interface SkillEntry {
   pluginName?: string
   /** 什么时候用（一句话，给模型看） */
   guide: string
-  /** 特化技能扩展的通用技能：推它、带它时通用的那份一起给 */
-  base?: string
   /** 默认的触发条件 */
   when: SkillWhen[]
   /** 默认开不开自动推（意图类的不开） */
   autoPush: boolean
+  /** 挂到面板外 Agent 的分类和默认（ADR 0113）；不写就是不对外 */
+  mount?: Omit<MountMetaInput, 'desc' | 'requires'> & { desc: () => string }
 }
 
 /** 一个来源：自带的、插件的……加新来源只加一个 */
@@ -55,40 +56,41 @@ const core = (e: Omit<SkillEntry, 'source' | 'autoPush'> & { autoPush?: boolean 
 export const BUILTIN_SKILLS: SkillEntry[] = [
   core({
     name: 'lua-code-style',
-    guide: '写或改 Lua 代码时',
+    guide:
+      '写或改 Lua 代码时：格式、日志和注释的写法，系统拆成门面 + 职责文件、会话对象、状态枚举 + 转移表、用项目共用的定时器和日志',
+    mount: { category: 'ue-code', recommend: true, desc: () => t('格式、日志、注释，系统怎么拆、状态怎么放') },
     when: [w('edit', '**/*.lua'), w('message', '**/*.lua'), w('params', 'lang=lua')],
   }),
   core({
     name: 'cpp-code-style',
     guide: '写或改 C++ / UE C++ 代码时',
+    mount: { category: 'ue-code', recommend: true, desc: () => t('命名、注释、导出宏、日志的写法') },
     when: [w('edit', '**/*.{h,hpp,cpp,cc,inl}'), w('message', '**/*.{h,hpp,cpp,cc,inl}'), w('params', 'lang=cpp')],
   }),
-  // 结构技能（designs/Agent编码质量-问题分析与方案.md）：代码放哪、状态怎么组织，和格式技能分开写、一起推
-  core({
-    name: 'lua-architecture',
-    guide: '写或改 Lua 代码时：系统拆成门面 + 职责文件、会话对象、状态枚举 + 转移表、用项目共用的定时器和日志',
-    when: [w('edit', '**/*.lua'), w('params', 'lang=lua')],
-  }),
+  // 结构技能（designs/Agent编码质量-问题分析与方案.md）：代码放哪、状态怎么组织。Lua 的已经并进 lua-code-style
   core({
     name: 'ue-cpp-architecture',
     guide: '写或改 UE C++ 时：东西放进子系统 / 组件 / 函数库哪种类、文件划分、GC 与生命周期、Tick、状态和注册表',
+    mount: { category: 'ue-code', desc: () => t('放进子系统、组件还是函数库，生命周期和状态') },
     when: [w('edit', '**/Source/**/*.{h,hpp,cpp,inl}|**/Plugins/**/*.{h,hpp,cpp,inl}')],
   }),
   core({
     name: 'ts-architecture',
     guide:
       '写或改 TypeScript / JavaScript 时：按功能分目录、外部数据入口解析、注册表代替分支、联合类型表达状态、React 组件结构',
-    when: [w('edit', '**/*.{ts,tsx,mts,cts}')],
+    when: [w('edit', '**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}')],
   }),
   core({
     name: 'coding-standards',
     guide:
       '写或改代码、搭新模块时：跟随已有写法、按职责决定代码放哪（新职责新文件）、流程状态用状态字段 + 转移表、数值和配置不写死、按真实变化留扩展点、交付前自查差异',
+    mount: { category: 'common', desc: () => t('代码放哪、流程状态怎么写、数值不写死') },
     when: [w('edit', CODE_GLOB)],
   }),
   core({
     name: 'project-testing',
-    guide: '写新功能或修 Bug 要先写失败的测试、写或改测试、决定跑哪些测试、写验收证据时',
+    guide: '决定跑哪些测试、写或改测试（测试先行）、写验收结论，以及说「做完了」「修好了」「测试通过」之前',
+    mount: { category: 'common', desc: () => t('跑哪些测试、怎么写、说做完之前先验证') },
     when: [
       w('edit', '**/{test,tests,__tests__,spec}/**|**/*.{test,spec}.*|**/*_test.*|**/test_*.py'),
       w('command', 'test'),
@@ -97,44 +99,35 @@ export const BUILTIN_SKILLS: SkillEntry[] = [
   core({
     name: 'systematic-debugging',
     guide: '遇到 Bug、测试失败或意外行为，要先找根因再改时',
+    mount: { category: 'common', desc: () => t('先找到根因再改，三次修不对就停') },
     when: [w('failed', 'test'), w('phase', 'bug')],
   }),
   core({
-    name: 'verification-before-completion',
-    guide: '准备宣布完成、提交或创建 PR 之前，要先跑验证拿新鲜证据时',
-    when: [w('phase', 'finishing')],
-  }),
-  core({
     name: 'project-vcs',
-    guide: '任务开始时识别 Git / P4 / SVN / 无版本控制，保护已有改动；改完文件后做收尾、合并与工作区清理',
+    guide: 'P4 项目第一次改文件之前，以及提交、合并、推送、收尾清理时：分 changelist、SVN 纳管、保护已有改动',
+    mount: { category: 'common', recommend: true, desc: () => t('提交、分 changelist；P4 直接签出不同步') },
     when: [w('command', 'vcs-write'), w('phase', 'finishing-edited')],
   }),
   core({
     name: 'project-documentation',
-    guide: '读写项目文档、维护模块 README 和 bugs.md、确定文档根目录时',
+    guide: '读写项目文档、维护模块 README 和 bugs.md、确定文档根目录时；跨会话的大任务要留任务记录、交接时',
+    mount: { category: 'common', recommend: true, desc: () => t('文档放哪、模块说明和 Bug 记录怎么写') },
     when: [w('edit', '**/docs/**/*.md|**/AGENTS.md|**/README.md')],
-  }),
-  // 通用的那份只在用到特化技能（ue-project-structure）时一起给；单独的触发是「第一次接触这个项目」，属于意图，不自动推
-  core({
-    name: 'project-structure',
-    guide: '第一次接触这个项目、需要弄清目录结构、构建命令、测试命令、运行方式时',
-    when: [],
   }),
   core({
     name: 'ue-project-structure',
     guide:
-      'UE 项目在 project-structure 之外的引擎规则：模块与插件、UHT/UBT 编译、自动化测试、Gameplay 框架、资产与 Cook',
-    base: 'project-structure',
+      'UE 项目里确定模块边界、加依赖、碰反射宏和导出宏、准备编译或 Cook 时：引擎特有的规则；不熟的地方先看文档，再看最小的目录范围',
+    mount: { category: 'ue-code', recommend: true, desc: () => t('模块边界、依赖、反射宏和编译的规矩') },
     when: [w('project', '*.uproject')],
   }),
-  core({ name: 'brainstorming', guide: '需求或方案还不清楚，要先澄清意图、比较方案、取得确认时', when: [] }),
-  core({ name: 'grilling', guide: '要在动手前压测设计树、逐轮追问决策时', when: [] }),
-  core({ name: 'openspec', guide: '按 OpenSpec 流程写 proposal / specs / design / tasks 和验收归档时', when: [] }),
   core({
-    name: 'task-records',
-    guide: '任务较大、需要 tasks / design / acceptance / handoff 记录和跨会话恢复时',
+    name: 'grilling',
+    guide: '动手前需求或方案还不清楚，要澄清意图、比较方案、取得确认时；要压测设计树、逐轮追问决策时',
+    mount: { category: 'common', desc: () => t('动手前把需求和方案问清楚') },
     when: [],
   }),
+  core({ name: 'openspec', guide: '按 OpenSpec 流程写 proposal / specs / design / tasks 和验收归档时', when: [] }),
 ]
 
 export const builtinSkillSource: SkillSource = {
@@ -209,9 +202,6 @@ export function skillCatalog(sources: SkillSource[], overrides: Record<string, S
 
 /** 自带技能的「什么时候用」（拼角色设定时用；插件的由调用方另查） */
 export const builtinGuide = (name: string) => BUILTIN_SKILLS.find((s) => s.name === name)?.guide
-
-/** 特化技能扩展的通用技能 */
-export const skillBase = (name: string) => BUILTIN_SKILLS.find((s) => s.name === name)?.base
 
 /** 用户设成「每个对话都带」的技能名：当成所有角色的自带技能，每轮放进技能目录 */
 export const alwaysSkills = (data: { skills: Record<string, SkillOverride> }) =>

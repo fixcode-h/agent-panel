@@ -10,6 +10,7 @@ import {
   type HooksSpec,
 } from '../../shared/hooks/index.ts'
 import { HookEventName, isNotifyEvent } from '../../shared/hooks/defs.ts'
+import { dropFields } from '../../shared/hooks/native.ts'
 import { pluginCallIn, pluginToolFullName } from '../../shared/plugins/deferred-tools.ts'
 import { log } from '../log.ts'
 
@@ -41,7 +42,7 @@ export async function answerHook(h: BridgeHook, event: string, native: unknown):
     }
     // 只通知的面板事件由面板自己发，不从 CLI 进来
     if (!h.on || isNotifyEvent(ev.data)) return {}
-    const a = await h.on(ev.data, asPluginCall(hookFacts(h.spec, dropped(native, h.spec.dropInput))))
+    const a = await h.on(ev.data, asPluginCall(hookFacts(h.spec, dropFields(native, h.spec.dropInput))))
     const es = h.spec.events[ev.data as keyof HooksSpec['events']]
     if (a.deny && a.reason && ev.data === 'tool.before')
       return { deny: true, reason: a.reason, ...(es?.deny ? { output: fillTpl(es.deny, { reason: a.reason }) } : {}) }
@@ -65,12 +66,4 @@ function asPluginCall(facts: HookFacts): HookFacts {
   if (!x) return facts
   const { panel: _entry, ...tool } = facts.tool!
   return { ...facts, tool: { ...tool, kind: 'any', name: pluginToolFullName(x), input: x.args } }
-}
-
-/** 原生输入去掉回复文字：面板这一侧再丢一遍，转发脚本漏了也不会进到判断里 */
-function dropped(native: unknown, drop: string[]) {
-  if (!native || typeof native !== 'object') return native
-  const o = { ...(native as Record<string, unknown>) }
-  for (const k of drop) delete o[k]
-  return o
 }

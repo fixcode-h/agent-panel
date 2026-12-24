@@ -218,16 +218,17 @@ export function jobDigestText(j: BgJob) {
 }
 
 /**
- * 结果里状态之后的那段：brief 的（UE 编译）成功什么都不带，失败带前几条错误、日志路径和提醒；其余带提炼后的日志
+ * 结果里状态之后的那段：brief 的（UE 编译）成功什么都不带，失败带前几条错误、日志路径和提醒；其余带提炼后的日志。
+ * how：「接口没对上」的报错怎么查，不写按面板对话里的说法（shared/compile/hints.ts）
  */
-export function jobBody(j: BgJob) {
+export function jobBody(j: BgJob, how?: string) {
   if (!j.brief) return jobDigestText(j)
   if (j.state === 'done') return ''
   const errors = j.digest?.errors ?? []
   // 前几条错误直接带上（用户 2026-11-29 定）：以前只给路径，模型再 rg 日志，在 Windows 上读到的中文常是乱码
   const lines = j.digest ? briefErrorsText(j.digest) : ''
   // 「接口没对上」那几类报错点出来（几行），不然模型常是搜到一条就换个名字再编一次；DLL 被占用说明不是代码问题
-  const hint = [compileHintText(errors), compileLockHint(errors)].filter(Boolean).join('\n')
+  const hint = [compileHintText(errors, how), compileLockHint(errors)].filter(Boolean).join('\n')
   const log = j.logFile
     ? `完整日志：${j.logFile}。上面不够时用 rg 按 error 搜这个文件、只取需要的几行，不要整份读进来。`
     : ''

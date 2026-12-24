@@ -16,7 +16,7 @@ import { verifyNote, type VerifyOutput } from '../../../shared/tool-gateway/veri
 import type { ToolCall } from '../../../shared/tool-gateway/types.ts'
 import { addCall } from '../call-log.ts'
 import { log } from '../../log.ts'
-import { runVerify, type VerifyTool, type VerifyWhere } from './run.ts'
+import { runVerify, VERIFY_BUDGET_SEC, type VerifyTool, type VerifyWhere } from './run.ts'
 
 /** 由 for-call.ts 按项目接好 */
 export interface VerifyDeps {
@@ -31,6 +31,11 @@ export interface VerifyGateCtx {
   /** 记录里每行都一样的那几项（id、时间每行另给） */
   base: () => Omit<VerifyRecordBase, 'id' | 'at'>
   deps: VerifyDeps
+  /**
+   * 说过的事：没改的文件里的报错、工具自己的毛病，说过一次就不再列、也不再为它拦收尾——每次都说，Agent 不是去改别人的文件就是停不下来。
+   * 不给就只在这一份里记
+   */
+  told?: Set<string>
 }
 
 export interface VerifyBeforeIn {
@@ -60,6 +65,7 @@ const rel = (root: string, p: string) => {
 
 export function openVerify(c: VerifyGateCtx): VerifyGate {
   const batch = newBatch()
+  const told = c.told ?? new Set<string>()
   let tools: Promise<VerifyTool[]> | undefined
   const verifiers = async () => (await (tools ??= c.deps.tools().catch(() => []))).filter((t) => runsAfterEdit(t.tool))
 
@@ -67,16 +73,36 @@ export function openVerify(c: VerifyGateCtx): VerifyGate {
   const runBatch = async (): Promise<VerifyOutput[]> => {
     const list = await verifiers()
     const outs: VerifyOutput[] = []
+    // 几个工具合起来限时：各算各的，加起来会超过 CLI 等钩子的时间，结果整个丢掉
+    const until = Date.now() + (c.deps.budgetSec ?? VERIFY_BUDGET_SEC) * 1000
     for (const b of takeBatch(batch)) {
       const t = list.find((x) => x.tool.id === b.tool)
       if (!t) continue
       const at = Date.now()
-      const o = await runVerify(t, b.files, c.deps.where, c.deps.budgetSec)
+      const o = await runVerify(t, b.files, c.deps.where, Math.max(1, (until - Date.now()) / 1000))
       addCall(verifyRecord({ ...c.base(), id: randomUUID(), at }, o.run))
       log.info('gateway', '改完自动校验', { tool: t.tool.id, files: b.files.length, outcome: o.run.outcome })
       outs.push(o)
     }
     return outs
+  }
+
+  /** 第一次说：说过的回 false */
+  const first = (what: string) => !told.has(what) && !!told.add(what)
+  /** 去掉说过的；news 是有没有要让 Agent 停下来处理的 */
+  const fresh = (outs: VerifyOutput[]): { outs: VerifyOutput[]; news: boolean } => {
+    let news = false
+    const list = outs.map((o): VerifyOutput => {
+      const { tool, outcome, note } = o.run
+      if (outcome === 'spawn' || outcome === 'timeout')
+        news = first(`${tool} ${outcome === 'spawn' ? note : outcome}`) || news
+      else if (outcome === 'failed' || o.errors.length) news = true
+      if (!o.elsewhere) return o
+      const elsewhere = o.elsewhere.filter((e) => first(`${tool} ${e.file} ${e.msg}`))
+      if (elsewhere.length) news = true
+      return { ...o, elsewhere, told: o.elsewhere.length - elsewhere.length }
+    })
+    return { outs: list, news }
   }
 
   const pushOf = (outs: VerifyOutput[], text: string) =>
@@ -96,7 +122,7 @@ export function openVerify(c: VerifyGateCtx): VerifyGate {
       return step
     }
     if (!hasPending(batch)) return step
-    const outs = await runBatch()
+    const { outs } = fresh(await runBatch())
     const note = verifyNote(outs)
     if (!note) return step
     return {
@@ -107,8 +133,9 @@ export function openVerify(c: VerifyGateCtx): VerifyGate {
 
   const wrapEnd: VerifyGate['wrapEnd'] = (inner, mark) => async (i) => {
     if (hasPending(batch)) {
-      const note = verifyNote(await runBatch())
-      if (note) {
+      const { outs, news } = fresh(await runBatch())
+      const note = verifyNote(outs)
+      if (note && news) {
         mark(note)
         return { block: true, reason: note, why: 'verify-auto' }
       }

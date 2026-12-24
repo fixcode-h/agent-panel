@@ -42,8 +42,11 @@ export function hintText(entries: ToolEntry[]): string {
   )
 }
 
-/** action=list：一行一个 */
-export function listText(entries: ToolEntry[], query = ''): string {
+/** 给面板外的 Agent 看的：那边没有 /createtool，也没有各自列出的 tool_<id> */
+const MAKE = '用户可以在面板的对话里用 /createtool 做'
+
+/** action=list：一行一个。outside：看的是面板外的 Agent */
+export function listText(entries: ToolEntry[], query = '', outside = false): string {
   const q = query.trim().toLowerCase()
   const bad = entries.filter((e) => e.error)
   const off = entries.filter((e) => isOff(e) && !e.shadowed)
@@ -54,8 +57,8 @@ export function listText(entries: ToolEntry[], query = ''): string {
   })
   if (!hits.length && !bad.length && !off.length)
     return q
-      ? `没有和「${query}」相关的自建工具。可以用 /createtool 把要做的事做成工具。`
-      : '还没有自建工具。用户可以用 /createtool 把常用命令做成工具。'
+      ? `没有和「${query}」相关的自建工具。${outside ? MAKE : '可以用 /createtool 把要做的事做成工具'}。`
+      : `还没有自建工具。${outside ? MAKE : '用户可以用 /createtool 把常用命令做成工具'}。`
   const lines = hits.map((e) => {
     const t = e.tool!
     return `- ${t.id}「${t.name}」[${SCOPE[e.scope]} · ${EFFECT[t.effect]} · v${t.version}] ${t.useWhen || t.summary}｜参数：${paramBrief(t)}`
@@ -68,8 +71,9 @@ export function listText(entries: ToolEntry[], query = ''): string {
 }
 
 /** action=show：完整定义（不含历史） */
-export function showText(e: ToolEntry): string {
+export function showText(e: ToolEntry, outside = false): string {
   const t = e.tool!
+  const args = `{${t.params.map((p) => `"${p.name}": …`).join(', ')}}`
   const params = t.params.map(
     (p) =>
       `  - ${p.name}${p.required ? '（必填）' : ''}：${p.label || ''} ${p.type}${p.type === 'enum' ? `[${p.options.join('/')}]` : ''}` +
@@ -90,7 +94,9 @@ export function showText(e: ToolEntry): string {
       `目录：${t.run.cwd} · 限时 ${t.run.timeoutSec} 秒`,
       t.writes.length && `会改：${t.writes.join('、')}`,
       t.role && roleText(t.role),
-      `调用：直接调 ${directName(t.id)}（参数 {${t.params.map((p) => `"${p.name}": …`).join(', ')}}）；工具清单里没有这个名字时用 custom_tool action=run id=${t.id} args={…}`,
+      outside
+        ? `调用：custom_tool action=run id=${t.id} args=${args}`
+        : `调用：直接调 ${directName(t.id)}（参数 ${args}）；工具清单里没有这个名字时用 custom_tool action=run id=${t.id} args={…}`,
     ]
       .filter(Boolean)
       .join('\n'),

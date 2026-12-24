@@ -25,6 +25,7 @@ const PATHS: Record<DataKind, string[]> = {
   projects: ['projects'],
   // 对话记录（tasks/）和工作目录（chats/<对话 id>）分开算：工作目录里是 Agent 下载的网页快照、
   // 装好的依赖，几百 MB，不能算进任务记录也不能跟着备份导出
+  // 花费账本（usage/）不算在内：清一次任务记录、导入一份旧备份，这个月花了多少就归零，全局上限跟着失效
   tasks: ['tasks'],
   workspace: ['chats'],
   uploads: ['uploads'],
@@ -71,6 +72,7 @@ export async function readBackupFiles(rels: string[], read: (full: string) => Pr
 /**
  * 导出时去掉密钥：API 的 key、搜索源的 key、CLI 的环境变量值。
  * 备份文件常被拿去分享或换机器，密钥跟着出去就等于泄露；导入时由 withLocalSecrets 沿用本机的值。
+ * API 的 key 本来就不在设置文件里了（server/secrets/api-keys.ts），这里再清一遍：没能搬走的那种还留着原文。
  * 解析不了时整份不导出设置（返回 null），不能因为解析失败就把原文连密钥一起带出去
  */
 export function withoutSecrets(b64: string): string | null {
@@ -87,12 +89,11 @@ export function withoutSecrets(b64: string): string | null {
   }
 }
 
-/** 导入备份时，备份里被清空的密钥沿用本机现有的值（按 API id、CLI id + 变量名对上） */
+/**
+ * 导入备份时，备份里被清空的 CLI 环境变量沿用本机现有的值（按 CLI id + 变量名对上）。
+ * 供应商的密钥不用管：它按供应商 id 存在 secrets/ 里，导入碰不到，导完读设置时自己对上
+ */
 export function withLocalSecrets(backup: Settings, current: Settings): Settings {
-  for (const a of backup.apis) {
-    if (a.apiKey) continue
-    a.apiKey = current.apis.find((x) => x.id === a.id)?.apiKey ?? '' // secret-check-ok：从本机设置取值，不是写死的密钥
-  }
   for (const [id, cli] of Object.entries(backup.clis))
     for (const e of cli.env) {
       if (e.value) continue

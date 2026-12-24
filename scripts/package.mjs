@@ -22,6 +22,7 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { build } from 'esbuild'
 import { build as viteBuild } from 'vite'
+import { buildBridge, buildHook } from './lib/bridge-build.mjs'
 import { dataVersion } from './lib/data-version.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
@@ -34,6 +35,8 @@ const base = `agent-panel-${version}`
 // 三个平台各自的目录名；Windows 不带后缀（和以前一样），另外两个带平台名
 const nameOf = (platform) => (platform === 'win' ? base : `${base}-${platform}`)
 const outRoot = path.join(root, 'release')
+// 清理脚本除了打进 server.mjs，还单独放一份作为 Release 附件：数据目录也删了的人能单独下载它
+const unmountScript = path.join(root, 'scripts/unmount-agents.mjs')
 // 暂存目录不能和任何平台包重名：Windows 包的名字就是 base
 const stage = path.join(outRoot, '.stage')
 const run = (cmd, args, cwd = root) => execFileSync(cmd, args, { cwd, stdio: 'inherit' })
@@ -167,6 +170,12 @@ const serverBuild = await build({
     __filename: '__bundleFilename',
     'process.env.NODE_ENV': '"production"',
     __APP_VERSION__: JSON.stringify(version),
+    // 「挂载到 Agent」的清理脚本（ADR 0113）：面板把它放进挂载目录，面板文件夹被直接删掉的人靠它收拾
+    __UNMOUNT_SCRIPT__: JSON.stringify(readFileSync(unmountScript, 'utf8')),
+    // 给面板外的 Agent 用的转接程序（ADR 0114）：面板把它放进挂载目录，各 Agent 的 MCP 配置拉起它
+    __MOUNT_BRIDGE__: JSON.stringify(await buildBridge()),
+    // 自动保护的钩子程序（ADR 0115），同上，各 Agent 的钩子配置启动它
+    __MOUNT_HOOK__: JSON.stringify(await buildHook()),
     // 浏览器扩展的文件打进 server.mjs：从旧版本在线更新过来时包里的 extension 目录可能没被复制
     // 自带的 Skill（skills/<分类>/<名字>/…）也写进来，装到各 CLI 时从这里取
     __BUNDLED_SKILLS__: JSON.stringify(
@@ -392,12 +401,15 @@ for (const f of all) {
     : head[0] === 0x1f && head[1] === 0x8b
   if (!ok) throw new Error(`压缩格式不对：${f} 的文件头是 ${head.toString('hex')}`)
 }
+cpSync(unmountScript, path.join(outRoot, path.basename(unmountScript)))
 // 校验文件和包一起发布：设置里更新时先对哈希，下载不完整就不装
-const sums = all.map(
+const sums = [...all, path.basename(unmountScript)].map(
   (f) =>
     `${createHash('sha256')
       .update(readFileSync(path.join(outRoot, f)))
       .digest('hex')}  ${f}`,
 )
 writeFileSync(path.join(outRoot, 'SHA256SUMS'), sums.join('\n') + '\n')
-console.log(`已出包：${all.map((f) => `release/${f}`).join('、')}、release/SHA256SUMS`)
+console.log(
+  `已出包：${all.map((f) => `release/${f}`).join('、')}、release/${path.basename(unmountScript)}、release/SHA256SUMS`,
+)

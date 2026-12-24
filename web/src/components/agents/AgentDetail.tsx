@@ -1,5 +1,4 @@
 import { subAgentIds } from '@shared/flow'
-import { useModelName } from '@/lib/model-name'
 import { useEffect, useState } from 'react'
 import { toast } from '@/lib/toast'
 import {
@@ -22,21 +21,10 @@ import {
   X,
 } from 'lucide-react'
 import { type Agent, type AgentInput, type AgentParam, type ParamValues } from '@shared/schema'
-import { getCli, MODEL_TIERS } from '@shared/clis'
-import {
-  agentCli,
-  agentPermission,
-  agentRun,
-  cliSettings,
-  defaultSettings,
-  supportsEffort,
-  tierOf,
-} from '@shared/settings'
 import { api } from '@/lib/api'
+import { agentCli, defaultSettings } from '@shared/settings'
 import { useData, useNav } from '@/lib/data'
 import { AGENT_ICONS } from '@/lib/agent-icons'
-import { cliDefaultModel, defaultEffortOptions, effortValue, modelEfforts } from '@/lib/cli-style'
-import { useCliDef } from '@/lib/cli-models'
 import { agentChecks } from '@/lib/readiness'
 import { useAutosave } from '@/lib/useAutosave'
 import { cn, joinArgs, splitArgs } from '@/lib/utils'
@@ -46,9 +34,8 @@ import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { AssistDialog } from '@/components/assist/LazyAssistDialog'
 import { ConfirmDialog } from '@/components/ui/dialog'
-import { Field, FieldSizeContext, FormSection, Input, Select } from '@/components/ui/input'
+import { Field, FieldSizeContext, FormSection, Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { Segmented } from '@/components/ui/segmented'
 import { Checkbox } from '@/components/ui/checkbox'
 import { FoldedBadge, UnfoldButton } from '@/components/layout/FoldedGroup'
 import { Detail, DetailHeader, DetailTabs, IssueBar } from '@/components/layout/Detail'
@@ -82,7 +69,7 @@ import {
 import { TagPicker } from '@/components/tags/Tags'
 import { AgentPicker } from './AgentPicker'
 import { ParamsChip, ParamsEditor, ParamsForm } from './ParamFields'
-import { RolePlugins } from './RolePlugins'
+import { RoleRunFields } from './RoleRunFields'
 import { builtinDefinition, builtinKey, coreKey, coreUse, defaultMounts, listableAgents } from '@shared/builtin/core'
 import { SkillsPicker, StartersEditor } from './AgentExtras'
 import { CapabilityFields } from './CapabilityFields'
@@ -100,9 +87,6 @@ const ROLE_TEMPLATE = `# 角色
 # 输出要求
 - 完成后用中文简要总结做了什么、改了哪些文件
 `
-
-// 会改文件、执行任意命令、不用沙箱的权限，界面上标成警告色
-const DANGER_PERMS = ['bypassPermissions', 'danger-full-access', 'yolo']
 
 /**
  * 页签按「这个角色干什么（设定）/ 能派给谁（能力）/ 在哪跑（运行）/ 最终交给它什么（预览）」分。
@@ -173,32 +157,6 @@ export function AgentDetail({
   )
 
   const set = <K extends keyof AgentInput>(k: K, v: AgentInput[K]) => setDraft((d) => ({ ...d, [k]: v }))
-  const s = settings ?? defaultSettings()
-  const cliId = agentCli(draft, s)
-  const cli = clis.find((c) => c.id === cliId)
-  const cs = cliSettings(s, cliId)
-  // 模型和思考强度用本机 CLI 实际支持的（读不到时是内置建议）
-  const cliDef = useCliDef(cliId)
-  const modelName = useModelName()
-  // 不看 Agent 自己的思考强度，得到「跟随设置」时的值
-  const run = agentRun({ ...draft, effort: '' }, s)
-  const defCli = agentCli({ cli: '' }, s)
-  // 不指定思考强度时实际用的：档位或设置给的，其次是模型自己的默认
-  const usedModel = agentRun(draft, s).model || cliDefaultModel(cliDef ?? getCli(cliId)!)?.id
-  const permId = agentPermission(draft, s)
-  const perm = (cliDef ?? getCli(cliId))?.permissions.find((p) => p.id === permId) ?? { id: permId, hint: '' }
-  const defEffort = run.effort || cliDef?.models.find((m) => m.id === usedModel)?.defaultEffort || ''
-  // 换 CLI 时保留档位；思考强度新 CLI 支持就保留；权限各 CLI 不通用，回到跟随设置
-  const pickCli = (id: string) =>
-    draft.cli !== id &&
-    setDraft((d) => ({
-      ...d,
-      cli: id,
-      model: tierOf(d.model) ? d.model : '@medium',
-      effort: d.effort && supportsEffort(id || defCli, d.effort) ? d.effort : '',
-      permission: '',
-    }))
-  const follow = !draft.cli
   // 内置角色（含必备角色）：设定、能力、Skill 由面板维护并随版本更新，这里只能改参数取值和运行配置
   const core = coreKey(agent)
   const builtin = builtinKey(agent)
@@ -234,28 +192,6 @@ export function AgentDetail({
       )}
     />
   )
-  // 模型只能选三档；以前存的具体模型名单独列一项，换成档位后就不再出现
-  const tierOptions = [
-    ...MODEL_TIERS.map((m) => ({
-      value: `@${m.id}`,
-      label: t('{tier}档 · {model}', {
-        tier: m.label,
-        model: (cs.tiers[m.id].model && modelName(cs.tiers[m.id].model, cliId)) || t('自动'),
-      }),
-    })),
-    ...(draft.model && !tierOf(draft.model)
-      ? [{ value: draft.model, label: t('{model}（旧设置，请换成档位）', { model: draft.model }) }]
-      : !draft.model
-        ? [
-            {
-              value: '',
-              label: t('默认模型 · {model}（旧设置，请换成档位）', {
-                model: (usedModel && modelName(usedModel, cliId)) || t('自动'),
-              }),
-            },
-          ]
-        : []),
-  ]
   const live = { ...agent, ...value }
   // 可以引入的：不是自己、还没引入、引入后不会绕回自己（「子任务」不作为可选角色，不允许其它角色引入它）
   // 只能引入同一类的（Chat 角色引入 Chat 角色，ADR 0038）
@@ -285,15 +221,14 @@ export function AgentDetail({
   // 角色设定里写了、参数里却没有的名字：多半是改名漏了或者拼错了，执行时会原样留在提示词里
   const unknownRefs = [...templateKeys(draft.instructions)].filter((k) => !draft.params.some((p) => p.key === k))
   const startChat = () => go({ page: 'chat' })
-  const checks = agentChecks(live, cli)
+  const checks = agentChecks(live, { clis, settings })
   // 头部下面的问题条：只列没过的必需项；「已启用」头部已经有开关和「已停用」标记，不重复说
   const issues = checks
     .filter((c) => !c.ok && !c.optional && c.label !== t('已启用'))
     .map((c) => ({
-      label: c.label === t('Agent 已安装') ? t('Agent 不可用') : c.label,
+      label: c.goto ? t('现在跑不起来') : c.label,
       hint: c.hint,
-      action:
-        c.label === t('Agent 已安装') ? { label: t('去设置'), onClick: () => openSettings(`cli:${cliId}`) } : undefined,
+      action: c.goto ? { label: t('去设置'), onClick: () => openSettings(c.goto!) } : undefined,
     }))
   const category = categories.find((c) => c.id === draft.categoryId)
   const usedIn = workflows
@@ -330,7 +265,9 @@ export function AgentDetail({
             <DetailHeader
               compact
               quietSave
-              leading={<AgentAvatar icon={draft.icon} cli={draft.cli} size="lg" dim={!draft.enabled} />}
+              leading={
+                <AgentAvatar icon={draft.icon} cli={draft.cli} model={draft.model} size="lg" dim={!draft.enabled} />
+              }
               title={draft.name || t('未命名角色')}
               meta={
                 <>
@@ -789,7 +726,11 @@ export function AgentDetail({
                     label="Skill"
                     hint={t('执行时提醒它优先用这些 Skill。Skill 本身装在 Agent 里，在「Skills」页面管理。')}
                   >
-                    <SkillsPicker value={draft.skills} onChange={(v) => set('skills', v)} cli={cliId} />
+                    <SkillsPicker
+                      value={draft.skills}
+                      onChange={(v) => set('skills', v)}
+                      cli={agentCli(draft, settings ?? defaultSettings())}
+                    />
                   </Field>
                 )}
                 <Field label={t('开场白')} hint={t('常用的要求，和它对话时显示在输入框上方，点一下就填进去。')}>
@@ -816,104 +757,12 @@ export function AgentDetail({
               </FormSection>
             )}
             {tab === 'run' && !assistant && (
-              <FormSection title={t('运行环境')}>
-                <>
-                  <Checkbox
-                    checked={follow}
-                    onChange={(v) => pickCli(v ? '' : defCli)}
-                    label={t('跟随默认 Agent（现在是 {cli}）', {
-                      cli: clis.find((c) => c.id === defCli)?.name ?? defCli,
-                    })}
-                    hint={t(
-                      '在设置里换了默认 Agent，这个角色也跟着换，模型换成新 Agent 同一档位的模型。取消后可以固定用某个 Agent。',
-                    )}
-                  />
-                  <div className="flex flex-wrap gap-4">
-                    <Field label="Agent" className="flex-[1_1_220px]">
-                      <Select
-                        aria-label="Agent"
-                        value={cliId}
-                        disabled={follow}
-                        onChange={(e) => pickCli(e.target.value)}
-                        // 停用或没安装的 CLI 不给选；当前选着的照常显示，并标出原因
-                        options={clis
-                          .filter((c) => (c.installed && c.enabled) || c.id === cliId)
-                          .map((c) => ({
-                            value: c.id,
-                            label:
-                              (c.id === defCli ? t('{name}（默认）', { name: c.name }) : c.name) +
-                              (!c.installed ? ` · ${t('未安装')}` : c.enabled ? '' : ` · ${t('已停用')}`),
-                          }))}
-                      />
-                    </Field>
-                    <Field
-                      label={t('模型')}
-                      className="flex-[2_1_280px]"
-                      hint={t('三档对应的模型在设置里每个 Agent 下配置')}
-                    >
-                      <Select
-                        aria-label={t('模型')}
-                        value={draft.model}
-                        onChange={(e) => set('model', e.target.value)}
-                        options={tierOptions}
-                        className="font-mono text-body"
-                      />
-                    </Field>
-                  </div>
-                  {cliDef && (
-                    <Field
-                      label={t('思考强度')}
-                      hint={t('越高想得越久、越慢。选档位时默认用档位的思考强度。')}
-                      className="max-w-[320px]"
-                    >
-                      <Select
-                        aria-label={t('思考强度')}
-                        value={effortValue(cliDef, defEffort, modelEfforts(cliDef, usedModel ?? ''), draft.effort)}
-                        onChange={(e) => set('effort', e.target.value)}
-                        // 只列这个模型支持的强度：模型不认的强度 CLI 会启动即报错退出
-                        options={defaultEffortOptions(cliDef, defEffort, modelEfforts(cliDef, usedModel ?? ''))}
-                      />
-                    </Field>
-                  )}
-                </>
-                {cliDef && (
-                  <Field
-                    label={t('权限')}
-                    hint={
-                      <span
-                        className={cn(
-                          // 按权限 id 判断，提示文字翻译成英文后正则就匹配不上了
-                          (DANGER_PERMS.includes(perm.id) || /任意命令|不使用沙箱/.test(perm.hint)) && 'text-warning',
-                        )}
-                      >
-                        {perm.hint}
-                      </span>
-                    }
-                  >
-                    <div>
-                      <Segmented
-                        label={t('权限')}
-                        // CLI 设置里的权限标（默认），选它就是跟随设置
-                        value={perm.id === cs.permission ? '' : perm.id}
-                        onChange={(v) => set('permission', v)}
-                        options={cliDef.permissions.map((p) => ({
-                          id: p.id === cs.permission ? '' : p.id,
-                          label: p.id === cs.permission ? t('{name}（默认）', { name: p.label }) : p.label,
-                        }))}
-                      />
-                    </div>
-                  </Field>
-                )}
-                <Field label={t('额外参数')} hint={t('追加给 Agent 的参数，用空格分隔，含空格的值用引号包住。')}>
-                  <Input
-                    value={args}
-                    onChange={(e) => setArgs(e.target.value)}
-                    placeholder={t('例如：--add-dir ../shared')}
-                    className="font-mono text-body"
-                  />
-                </Field>
-                <RolePlugins cli={draft.cli} value={draft.plugins} onChange={(v) => set('plugins', v)} />
-              </FormSection>
+              <RoleRunFields
+                draft={draft}
+                onChange={(p) => setDraft((d) => ({ ...d, ...p }))}
+                args={args}
+                onArgs={setArgs}
+              />
             )}
             {tab === 'run' && locked && coreDef && (
               <FormSection title={t('参数')}>

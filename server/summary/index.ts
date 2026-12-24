@@ -3,8 +3,8 @@
  *
  * - POST /summary/extract：开始一次提炼（job），页面轮询 /summary/jobs/:id 拿分项；
  *   来源是「对话」时取面板里加过的项目在窗口内执行过的对话，来源是「报告」时取窗口内已经生成的报告；
- *   用「每日工作总结」角色的设定和它的 CLI / 模型跑，CLI 只读运行、不改文件。
- * - POST /summary：用采纳的分项按固定格式拼出报告并保存（不再跑 CLI）。
+ *   用「每日工作总结」角色的设定和它的模型跑（server/oneshot：走供应商的直连，用账号的走 CLI、只读）。
+ * - POST /summary：用采纳的分项按固定格式拼出报告并保存（不再问模型）。
  * - PUT / DELETE /summary/:id：编辑正文、删除报告；GET / PUT /summary/config：面板里加过的项目。
  * 口径（时间窗口、材料、提示词、解析、拼报告）都在 shared/summary/index.ts；入参按 shared/api-contract/summary.ts 的契约校验。
  */
@@ -41,15 +41,11 @@ import {
   type SummaryJob,
 } from '../../shared/summary/index.ts'
 import { summaryContract as S } from '../../shared/api-contract/summary.ts'
-import { agentPermission, agentRun, cliSettings } from '../../shared/settings.ts'
-import { safeArgs } from '../assist.ts'
-import { invokeCli } from '../exec/invoke.ts'
-import { childEnv } from '../exec/process.ts'
+import { agentPermission, agentRun } from '../../shared/settings.ts'
 import { log } from '../log.ts'
+import { addText, askOneshot, oneshotBlocked, oneshotBy } from '../oneshot/index.ts'
 import { getSettings } from '../settings.ts'
 import { t } from '../../shared/i18n.ts'
-
-const TIMEOUT = 10 * 60_000
 
 /** 数据目录里的报告集合（在 server/index.ts 建好传进来，和别的数据共用一套读写） */
 type Reports = {
@@ -135,21 +131,20 @@ export function summaryApi(deps: {
     const settings = await getSettings()
     const role = summaryRole(await deps.agents.list())
     const r0 = agentRun(role, settings)
-    const def = getCli(r0.cli)
-    if (!def) return failed(t('未知的 Agent：{cli}', { cli: r0.cli }))
-    const cs = cliSettings(settings, r0.cli)
     Object.assign(job, { cli: r0.cli, model: r0.model, effort: r0.effort })
     const projects = await deps.projects.list()
     const { win, names, context } = await material(job, input, projects)
-    // 没有材料就不跑 CLI：空着交给页面说明「这段时间没有可提炼的内容」，不让 CLI 对着空材料编
+    // 没有材料就不问模型：空着交给页面说明「这段时间没有可提炼的内容」，不让它对着空材料编
     if (!context) {
       job.items = []
       job.status = 'done'
       return
     }
-    // 材料已经在提示词里，CLI 不需要读代码：放在第一个有目录的项目里跑（只读权限），各 CLI 启动时读项目说明也不会出错
-    const dir = projects.find((p) => input.projectIds.includes(p.id) && p.path)?.path || process.cwd()
-    log.info('summary', `用 ${def.name} 提炼工作总结`, {
+    // 材料已经在提示词里，不需要读代码。用 CLI 跑时放在第一个有目录的项目里（只读权限），各 CLI 启动时读项目说明也不会出错
+    const cwd = projects.find((p) => input.projectIds.includes(p.id) && p.path)?.path || process.cwd()
+    const permission = getCli(r0.cli)?.readOnly || agentPermission(role, settings, r0.cli)
+    const by = oneshotBy({ run: r0, settings })
+    log.info('summary', `用 ${by} 提炼工作总结`, {
       source: input.source,
       grain: input.grain,
       from: win.fromDay,
@@ -158,81 +153,46 @@ export function summaryApi(deps: {
       reports: job.reportCount,
     })
 
-    let text = ''
-    let errors: string[] = []
-    let result: { ok: boolean; error?: string } | undefined
     const asks = askSession(`summary:${job.id}`, () => job.abort.abort())
     const generate = (prompt: string) => {
-      text = ''
-      errors = []
-      result = undefined
+      let text = ''
       // 重试是另一次生成：上一次的思考、工具标签和字数不能混进来
       job.thinking = undefined
       job.tools = []
       job.outChars = 0
-      return invokeCli({
-        askUser: asks.askUser,
-        onAsk: asks.onAsk,
-        cliId: r0.cli,
-        command: cs.command,
-        build: {
-          model: r0.model,
-          effort: r0.effort,
-          permission: def.readOnly || agentPermission(role, settings),
-          extraArgs: safeArgs(cs.extraArgs),
-        },
-        cwd: dir,
-        env: childEnv(cs.env),
-        input: prompt,
+      return askOneshot({
+        job: 'summary',
+        run: r0,
+        settings,
+        prompt,
+        // 一次总结几个项目的算在哪个头上都不对，只有一个时才记
+        project: input.projectIds.length === 1 ? input.projectIds[0] : '',
         signal: job.abort.signal,
-        timeoutMs: TIMEOUT,
+        cli: { cwd, permission, askUser: asks.askUser, onAsk: asks.onAsk },
         onEvent: (ev) => {
-          if (ev.type === 'text_delta') text += ev.text
-          else if (ev.type === 'text') text = text ? `${text.trimEnd()}\n\n${ev.text}` : ev.text
-          else if (ev.type === 'error') errors.push(ev.message)
-          else if (ev.type === 'thinking')
-            job.thinking = (ev.delta ? (job.thinking ?? '') + ev.text : ev.text).slice(-1500)
-          else if (ev.type === 'tool') job.tools = [...job.tools, ev.tool.label].slice(-5)
-          else if (ev.type === 'result') result = ev
+          text = addText(text, ev)
           job.outChars = text.length
+          if (ev.type === 'thinking') job.thinking = (ev.delta ? (job.thinking ?? '') + ev.text : ev.text).slice(-1500)
+          else if (ev.type === 'tool') job.tools = [...job.tools, ev.tool.label].slice(-5)
         },
       })
-    }
-    /** 一次生成失败的原因；成了就返回空串。'stopped' 不是错误，页面按普通提示显示 */
-    const failure = (r: Awaited<ReturnType<typeof invokeCli>>) => {
-      if (r.killed === 'stopped') return 'stopped'
-      if (r.killed === 'timeout') return t('超过 {n} 分钟没有完成，已停止', { n: TIMEOUT / 60_000 })
-      if (r.spawnError)
-        return t('{error}。请确认已安装 {cli}（{hint}），或在设置里填写路径。', {
-          error: r.spawnError,
-          cli: def.name,
-          hint: def.installHint,
-        })
-      if (result ? !result.ok : r.code !== 0)
-        return t('{cli} 执行失败：{detail}', {
-          cli: def.name,
-          detail:
-            [result?.error, ...errors, r.stderr.trim().split('\n').slice(-6).join('\n')].filter(Boolean).join('\n') ||
-            t('没有更多信息'),
-        })
-      return ''
     }
 
     try {
       const prompt = extractPrompt({ role: summaryRoleText(role), win, source: input.source, projects: names, context })
-      let why = failure(await generate(prompt))
-      if (why === 'stopped') return void (job.status = 'stopped')
-      if (why) return failed(why)
-      let parsed = parseExtract(text, names, randomUUID, context)
+      let r = await generate(prompt)
+      if (r.stopped) return void (job.status = 'stopped')
+      if (r.error) return failed(r.error)
+      let parsed = parseExtract(r.text, names, randomUUID, context)
       // 回答解析不了时带上原因再跑一次（只重试一次，日志里记下）；仍然不行就把原因交给页面，不当成「没有内容」
       if (parsed.error) {
         log.warn('summary', '工作总结的分项解析不了，重试一次', parsed.error)
-        why = failure(await generate(prompt + extractRetryHint(parsed.error)))
-        if (why === 'stopped') return void (job.status = 'stopped')
-        if (why) return failed(why)
-        parsed = parseExtract(text, names, randomUUID, context)
+        r = await generate(prompt + extractRetryHint(parsed.error))
+        if (r.stopped) return void (job.status = 'stopped')
+        if (r.error) return failed(r.error)
+        parsed = parseExtract(r.text, names, randomUUID, context)
         if (parsed.error)
-          return failed(t('{cli} 的回答解析不了（已重试一次）：{error}', { cli: def.name, error: parsed.error }))
+          return failed(t('{cli} 的回答解析不了（已重试一次）：{error}', { cli: by, error: parsed.error }))
       }
       // 同一需求在几天、几份报告里出现时合成一条（ADR 0101）；设置里关掉就原样给
       job.items = settings.summary.autoMerge ? mergeEntries(parsed.items) : parsed.items
@@ -243,14 +203,13 @@ export function summaryApi(deps: {
     }
   }
 
-  /** 开始一次提炼：先检查角色用的 CLI 能用，跑起来后用 /jobs/:id 查 */
+  /** 开始一次提炼：先检查角色用的模型能用，跑起来后用 /jobs/:id 查 */
   async function start(c: Context, input: SummaryExtractRequest) {
     if (input.source === 'tasks' && !input.projectIds.length) return bad(c, t('先添加要总结的项目'))
     const settings = await getSettings()
     const r0 = agentRun(summaryRole(await deps.agents.list()), settings)
-    if (!getCli(r0.cli)) return bad(c, t('未知的 Agent：{cli}', { cli: r0.cli }))
-    if (!cliSettings(settings, r0.cli).enabled)
-      return bad(c, t('{cli} 在设置里被停用了', { cli: getCli(r0.cli)!.name }))
+    const why = oneshotBlocked({ run: r0, settings })
+    if (why) return bad(c, why)
     const win = summaryPeriod(input.grain, input.day)
     const job: Job = {
       id: randomUUID(),

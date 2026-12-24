@@ -44,7 +44,6 @@ import { trashContract } from '@shared/api-contract/trash'
 import { turnOutputsContract } from '@shared/api-contract/turn-outputs'
 import { jobsContract } from '@shared/api-contract/jobs'
 import { skillsContract } from '@shared/api-contract/skills'
-import { mountsContract } from '@shared/api-contract/mounts'
 import { sharedDocContract } from '@shared/api-contract/shared-doc'
 import { dataContract } from '@shared/api-contract/data'
 import { taskActionsContract as A } from '@shared/api-contract/task-actions'
@@ -165,6 +164,7 @@ export const api = {
   // 账号和 API 这批按契约调（shared/api-contract/accounts.ts）
   accounts: () => call(accountsContract.list),
   detectedApis: () => call(accountsContract.detectedApis),
+  lostKeys: () => call(accountsContract.lostKeys),
   loginStart: (cli: string) => call(accountsContract.loginStart, { params: { cli }, body: {} }),
   loginStatus: (cli: string) => call(accountsContract.loginStatus, { params: { cli } }),
   checkProviders: (cli: string) => call(accountsContract.checkProviders, { params: { cli } }),
@@ -287,15 +287,11 @@ export const api = {
     call(PS.remove, { query: { projectId, repo, name } }),
   /** MCP 工具（shared/api-contract/mcp-library.ts） */
   mcpTools: () => call(MT.list),
-  /** activation 不给时保持原来的生效方式；previous 是改之前的条目，服务端用它认出以前写进 Agent 配置的那份 */
-  saveMcpTool: (
-    mode: McpSaveMode,
-    server: McpServer,
-    clis: string[],
-    more: { activation?: 'global' | 'project'; previous?: McpServer } = {},
-  ) => call(MT.save, { params: { name: server.name }, body: { mode, server, clis, ...more } }),
+  /** activation 不给时保持原来的生效方式 */
+  saveMcpTool: (mode: McpSaveMode, server: McpServer, clis: string[], activation?: 'global' | 'project') =>
+    call(MT.save, { params: { name: server.name }, body: { mode, server, clis, ...(activation && { activation }) } }),
   deleteMcpTool: (name: string) => call(MT.remove, { params: { name } }),
-  /** Agent 自己配置里的条目移到面板的 MCP 库（全局生效） */
+  /** Agent 自己配置里的条目收进面板的 MCP 库（全局生效），它那份留着 */
   adoptMcpTool: (name: string) => call(MT.adopt, { params: { name }, body: {} }),
   testMcpTool: (server: McpServer) => call(MT.test, { body: server }),
   /** 项目设置里的 MCP：按项目读，项目目录里识别到的和面板管理的一起返回 */
@@ -656,6 +652,8 @@ export const api = {
   /** 子对话请用户决定的提问，用户点了关闭：都不回答，子对话终止 */
   closeParentAsks: (id: string) => call(A.closeParentAsks, { params: { id } }),
   setTaskAskUser: (id: string, askUser: boolean) => call(A.patch, { params: { id }, body: { askUser } }),
+  /** 这个对话里临时换到备用的供应商，换回原来选的（shared/quota-resume.ts 的 swaps） */
+  clearSwaps: (id: string) => call(A.patch, { params: { id }, body: { clearSwaps: true } }),
   /** 父对话右键菜单的「子对话也提问」：applyExisting 表示已创建的子对话也一起打开 */
   setTaskChildAskUser: (id: string, childAskUser: boolean, applyExisting: boolean) =>
     call(A.patch, { params: { id }, body: { childAskUser, applyChildAsk: applyExisting } }),
@@ -689,6 +687,8 @@ export const api = {
   discardWorktreeSummary: (id: string) => call(A.discardWorktree, { params: { id }, query: SUMMARY, body: {} }),
   /** 子对话的「解决」标记：只改标记，不停 CLI、不影响父对话 */
   resolveTask: (id: string, resolved: boolean) => call(A.patch, { params: { id }, body: { resolved } }),
+  /** 对话中途换角色：服务端清掉旧会话，下一轮新开并带上之前的对话 */
+  setTaskRole: (id: string, agentId: string) => call(A.patch, { params: { id }, body: { agentId } }),
   setChatRun: (id: string, run: { cli: string; model: string; effort: string }) =>
     call(A.patch, { params: { id }, body: run }),
   deleteTask: (id: string) => call(trashContract.deleteTask, { params: { id } }),
@@ -731,11 +731,7 @@ export const api = {
   saveDeploy: (c: DeployConfig) => call(DP.save, { body: c }),
   runDeploy: (r: DeployRun) => call(DP.run, { body: r }),
   optimizeGlobalDoc: (input: GlobalDocOptimize) => call(DP.optimize, { body: input }),
-  // 挂载到 Agent、面板目录里给面板外 Agent 读的 AGENTS.md（ADR 0108）
-  mounts: () => call(mountsContract.list),
-  mountAgent: (cli: string, force = false) => call(mountsContract.mount, { body: { cli, force } }),
-  unmountAgent: (cli: string, force = false) => call(mountsContract.unmount, { body: { cli, force } }),
-  unmountAllAgents: () => call(mountsContract.unmountAll),
+  // 挂载到面板外 Agent 的通用约定（ADR 0108）；挂载本身的接口在 web/src/lib/mounts/use-mounts.ts
   sharedDoc: () => call(sharedDocContract.state),
   saveSharedDoc: (b: SharedDocSave) => call(sharedDocContract.save, { body: b }),
   docJob: (id: string) => call(PD.job, { params: { id } }),

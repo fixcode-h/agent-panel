@@ -562,18 +562,11 @@ export function composeRole(
 export const agentTier = (a: { model: string }): Exclude<NodeTier, ''> => tierOf(a.model)?.id ?? 'medium'
 
 /**
- * 工作流节点上实际执行用的 Agent：固定用默认 CLI，模型和思考强度都取节点选的档位。
- * 额外参数是写给某个 CLI 的：Agent 固定了别的 CLI 时不带过去；权限由 agentPermission 判断新 CLI 认不认。
+ * 工作流节点上实际执行用的 Agent：只看节点选的档位，走谁家、用哪个 CLI 由这一档定（全局三档，没启用时跟默认 CLI）。
+ * 角色固定了别的 CLI 时，权限档认不认由 agentPermission 判断，额外参数带不带由 roleArgs 判断：两样都按实际用的 CLI 比。
  */
-export function nodeAgentRun<A extends Agent>(agent: A, tier: NodeTier, defaultCliId?: string): A {
-  const keepArgs = !agent.cli || !defaultCliId || agent.cli === defaultCliId
-  return {
-    ...agent,
-    cli: '',
-    model: `@${tier || agentTier(agent)}`,
-    effort: '',
-    extraArgs: keepArgs ? agent.extraArgs : [],
-  }
+export function nodeAgentRun<A extends Agent>(agent: A, tier: NodeTier): A {
+  return { ...agent, cli: '', model: `@${tier || agentTier(agent)}`, effort: '' }
 }
 
 /** 节点上的参数还缺哪些（要问用户的参数在节点上必须填） */

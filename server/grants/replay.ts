@@ -7,17 +7,9 @@
 import type { HookFacts } from '../../shared/hooks/index.ts'
 import { commandsOf } from '../../shared/shell/commands.ts'
 import { riskyCommand } from '../../shared/shell/risky.ts'
-import {
-  here,
-  longDeny,
-  pushDeny,
-  searchSpecDeny,
-  secretDeny,
-  ueAutomationDeny,
-  type GuardCtx,
-  type PathOs,
-} from '../hooks/guards.ts'
+import { longDeny, pushDeny, searchSpecDeny, secretDeny, ueAutomationDeny, type GuardCtx } from '../hooks/guards.ts'
 import { dangerDeny } from '../hooks/guards-danger.ts'
+import { here, type PathOs } from '../hooks/shell-dirs.ts'
 import { safeKind } from './auto.ts'
 
 /** 退回：守卫不让跑，把原因交给 Agent；弹卡：请用户点；只读、放行：都不问，只读的在工具卡上另有小标 */

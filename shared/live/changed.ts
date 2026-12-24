@@ -17,6 +17,10 @@ export const CHANGED_RESOURCES = {
   bugs: 'Bug 列表',
   /** 父对话名下的子对话列表变了（状态、进程、后台命令、独立分支的 git 结果）；keys 是父对话 id */
   children: '子对话列表',
+  /** 「挂载到 Agent」页的整份状态变了（重新生成了挂载目录、插件或 MCP 库变了、启动检查更新了指向）：挂载页和 MCP 页的「外面也用」重取 */
+  mounts: '挂载到 Agent',
+  /** 走供应商花的钱跨过了提醒线、到了全局上限，或者调了上限后又落回来（server/usage/ledger.ts）；平时每一笔不通知 */
+  spend: '全局花费上限',
 } as const
 export type ChangedResource = keyof typeof CHANGED_RESOURCES
 

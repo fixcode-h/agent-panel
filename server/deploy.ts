@@ -26,6 +26,7 @@ import {
 import { expandHome } from './cli/extras.ts'
 import type { CleanupItem } from '../shared/cli/outside-cleanup.ts'
 import { log } from './log.ts'
+import { refreshMounts } from './mounts/index.ts'
 import { ownGlobalDoc } from './docs/own-global-doc.ts'
 import { dataPath, readJson, writeJsonAtomic } from './store.ts'
 import { getSettings } from './settings.ts'
@@ -149,6 +150,8 @@ export function deployApi(deps: {
     // 以前部署的那份是按改之前的正文写的：新旧两份都认，不然改了正文再保存就认不出来了
     const ours = await writtenBefore(p.data.agentsMd)
     await writeJsonAtomic(FILE, p.data)
+    // 挂到面板外 Agent 的约定里带着这一份（ADR 0113），跟着换
+    void refreshMounts()
     return { data: p.data, docs: await cleanupDocs(...ours) }
   }
   return new Hono()
@@ -181,7 +184,7 @@ export function deployApi(deps: {
       const readers = docClis()
         .filter((d) => cliSettings(settings, d.id).enabled)
         .map((d) => d.name)
-      // 在用户目录里只读运行：全局说明和具体项目无关
+      // 全局说明和具体项目无关：走供应商的直接问接口，用账号的让 CLI 在用户目录里只读运行
       return deps.startDoc(c, { ...p.data, path: 'AGENTS.md', prompt: globalDocPrompt(p.data, readers) }, homedir())
     })
 }

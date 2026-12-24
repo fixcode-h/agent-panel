@@ -8,6 +8,7 @@ import { pickProject, runRealShard, stickyLeakProblems } from './harness.mjs'
 import { existsSync, mkdirSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { seedDemo } from './seed/load.mjs'
+import { seedOneProvider, stubProviderCalls } from './seed/providers.mjs'
 
 /**
  * 「数据 → 清理」要列的东西，直接建在数据目录里（大小用稀疏文件撑出来，不真占磁盘）：
@@ -230,20 +231,30 @@ const shard = async ({ base, page, check, errors, settle, sendNew, api }) => {
   await p.setViewportSize({ width: 1440, height: 560 })
   errors.push(...(await stickyLeakProblems(p, '设置-矮窗口')))
   await p.setViewportSize({ width: 1440, height: 900 })
-  // 额度用完或限流（Agent 模式扩展 1）：两项默认关；开了「换备用模型」才出现备用顺序，能加一项
+  // 额度用完或连不上（「模型」页）：两项默认关；没排顺序时开不了，加第一家时自动打开
   {
-    const sw = p.getByRole('switch', { name: '额度用完或限流后换备用模型' })
+    // 备用只能从配好的供应商和登录着的账号里挑，预置数据两样都没有：临时加一家，查完去掉，不影响后面的检查
+    // 先截住页面去问供应商的请求：余额按厂家名字找地址，不截就真的去问官方接口了
+    await stubProviderCalls(p, [])
+    await seedOneProvider(api)
+    await p.getByRole('button', { name: '模型', exact: true }).click()
+    await p.getByRole('button', { name: '编辑 DeepSeek' }).waitFor({ timeout: 8000 })
+    const sw = p.getByRole('switch', { name: '额度用完或连不上时换备用' })
     await sw.scrollIntoViewIfNeeded()
-    if ((await sw.getAttribute('aria-checked')) !== 'false') errors.push('设置：「换备用模型」默认应该是关')
-    await sw.click()
+    if ((await sw.getAttribute('aria-checked')) !== 'false') errors.push('设置：「换备用」默认应该是关')
     const row = p.locator('[data-setting="备用顺序"]')
-    await row.getByRole('button', { name: '加入' }).click()
+    await row.getByRole('button', { name: '加一家备用' }).click()
+    await p.getByRole('option').first().click()
     await row
       .getByRole('button', { name: '删除' })
       .waitFor({ timeout: 5000 })
       .catch(() => errors.push('设置：备用顺序加不进去'))
-    await check(p, '设置-额度用完或限流', ['到点自动继续', '换备用模型', '备用顺序'])
-    await sw.click()
+    if ((await sw.getAttribute('aria-checked')) !== 'true') errors.push('设置：加第一家备用时应该顺手打开')
+    await check(p, '设置-额度用完或连不上', ['到点自动继续', '换备用', '备用顺序'])
+    await row.getByRole('button', { name: '删除' }).click()
+    await row.getByRole('button', { name: '删除' }).waitFor({ state: 'detached' })
+    await p.getByRole('button', { name: '常规', exact: true }).click()
+    await api.call('PATCH', '/settings', { apis: [] })
   }
   // 「子对话默认也提问」这一项去掉了（用户 2026-10-31）：新父对话的「子对话也提问」固定默认开着
   if (await p.getByRole('switch', { name: '子对话默认也提问' }).count())
@@ -675,14 +686,38 @@ const shard = async ({ base, page, check, errors, settle, sendNew, api }) => {
   if (await p.getByRole('button', { name: '回到最新' }).count()) errors.push('设置-数据：还没拖动就出现了「回到最新」')
 
   // 用量统计：按天 / 按周 / 按月只显示当前一个区间，日历能选日期、有数据的日子带标记，
-  // 费用列按计价模型折算，分时段定价的模型还能看到峰谷明细
+  // 费用按当时记下的算；预置数据都是没记模型的老记录，按「老记录按哪个模型估」的官方价估，分时段定价的还能看到峰谷明细
   await p.getByRole('button', { name: '用量统计', exact: true }).click()
   await check(p, '设置-用量统计-按天', ['用量统计', '费用', '合计'])
   // 打开时焦点落在粒度选择器上，方向键直接能切
   if ((await p.evaluate(() => document.activeElement?.getAttribute('role'))) !== 'tab')
     errors.push('用量统计：打开时焦点没落在区段选择器上')
-  // 计价模型是下拉框的 aria-label，页面上显示的是选中的模型名，所以按 role 查而不是按文本
-  if (!(await p.getByRole('combobox', { name: '计价模型' }).count())) errors.push('用量统计：没有计价模型选择器')
+  // 「老记录按哪个模型估」是下拉框的 aria-label，页面上显示的是选中的模型名，所以按 role 查而不是按文本
+  if (!(await p.getByRole('combobox', { name: '老记录按哪个模型估' }).count()))
+    errors.push('用量统计：没有「老记录按哪个模型估」')
+  // 全局花费上限：顶上写这个月花了多少，下面那组里填金额，回车才存（边打边存会先存成 1，正在跑的当场被停）
+  {
+    const now = p.locator('[data-spend-now]')
+    if (!/没设全局上限/.test(await now.innerText())) errors.push('用量统计：顶上没写「没设全局上限」')
+    const cap = p.getByRole('textbox', { name: '上限金额' })
+    await cap.scrollIntoViewIfNeeded()
+    await cap.fill('100')
+    if (/¥100/.test(await now.innerText())) errors.push('用量统计：上限金额还没填完就存了')
+    await cap.press('Enter')
+    await now
+      .getByText(/全局上限 ¥100/)
+      .waitFor({ timeout: 5000 })
+      .catch(() => errors.push('用量统计：填了上限金额，顶上没跟着变'))
+    await check(p, '设置-用量统计-全局上限', ['上限金额', '多久清零', '币种', '汇率'])
+    await cap.fill('')
+    await cap.press('Enter')
+    await now
+      .getByText('没设全局上限', { exact: false })
+      .waitFor({ timeout: 5000 })
+      .catch(() => errors.push('用量统计：清空上限金额后没有变回不限'))
+    // 后面的快捷键要焦点在用量统计里、不在输入框里
+    await p.locator('[data-usage-period-trigger]').focus()
+  }
   const usageRows = () => p.locator('section[aria-label="用量统计"] table tbody tr')
   const dayRows = await usageRows().count()
   if (dayRows > 1) errors.push(`用量统计：按天视图应该只显示一个区间，现在有 ${dayRows} 行`)
@@ -769,18 +804,18 @@ const shard = async ({ base, page, check, errors, settle, sendNew, api }) => {
     errors.push(`用量统计：切到按月没有落到本月（${monthLabel}）`)
   if (await resetBtn.count()) errors.push('用量统计：切到本月后还有重置按钮')
   await check(p, '设置-用量统计-按月')
-  // 换计价模型：合计和峰谷明细跟着换，单价表按新模型走
-  await p.getByRole('combobox', { name: '计价模型' }).click()
+  // 换估老记录用的模型：合计和峰谷明细跟着换
+  await p.getByRole('combobox', { name: '老记录按哪个模型估' }).click()
   await p.getByRole('option', { name: 'DeepSeek V4 Pro' }).click()
   await check(p, '设置-用量统计-计价模型', ['DeepSeek V4 Pro'])
   // 下拉框要能完整显示模型名：截断成「DeepSeek V4 P…」也算没排整齐
   const clipped = await p
-    .getByRole('combobox', { name: '计价模型' })
+    .getByRole('combobox', { name: '老记录按哪个模型估' })
     .evaluate((el) => el.scrollWidth > el.clientWidth + 1)
-  if (clipped) errors.push('用量统计：计价模型下拉的文字被截断了')
-  if (!(await p.locator('[data-usage-tiers]').count())) errors.push('用量统计：换计价模型后峰谷明细没了')
+  if (clipped) errors.push('用量统计：估老记录的模型下拉文字被截断了')
+  if (!(await p.locator('[data-usage-tiers]').count())) errors.push('用量统计：换了估老记录的模型后峰谷明细没了')
   // 换回默认模型，后面的检查不受影响
-  await p.getByRole('combobox', { name: '计价模型' }).click()
+  await p.getByRole('combobox', { name: '老记录按哪个模型估' }).click()
   await p.getByRole('option', { name: 'DeepSeek Flash' }).click()
   // 分组：按项目 / 按对话，表格列跟着变、合计仍在，时间区间选择器隐藏
   const groupSwitch = p.getByRole('radiogroup', { name: '分组' })
@@ -824,6 +859,18 @@ const shard = async ({ base, page, check, errors, settle, sendNew, api }) => {
     if (!(await cliRow('Claude Code').count())) errors.push('用量统计：按 CLI 分组没有 Claude Code 这一行')
     await check(p, '设置-用量统计-按 CLI', ['合计', '对话', '轮数', '子任务和节点'])
 
+    // 按供应商、按模型：预置数据是没记这两样的老记录，要归到写明白的一行，不能悄悄漏掉
+    for (const name of ['按供应商', '按模型']) {
+      await groupSwitch.getByRole('radio', { name }).click()
+      await usageTable
+        .locator('tbody tr')
+        .filter({ hasText: /没有记录/ })
+        .first()
+        .waitFor({ timeout: 5000 })
+        .catch(() => errors.push(`用量统计：${name}分组没有「没有记录」这一行`))
+      await check(p, `设置-用量统计-${name}`, ['合计', '费用', name])
+    }
+
     // 切回按时间：粒度选择器和区间选择器都回来，落到当前区间
     await groupSwitch.getByRole('radio', { name: '按时间' }).click()
     await p
@@ -852,8 +899,7 @@ const shard = async ({ base, page, check, errors, settle, sendNew, api }) => {
   const settingsRow = () => p.locator('nav[aria-label="功能栏"]').getByRole('button', { name: '设置', exact: true })
   await settingsRow().waitFor({ timeout: 8000 })
   await settingsRow().click()
-  await p.getByRole('button', { name: 'Agent', exact: true }).click()
-  const deployItem = p.locator('nav[aria-label="Agent"]').getByRole('button', { name: '说明与技能', exact: true })
+  const deployItem = p.locator('nav[aria-label="设置分类"]').getByRole('button', { name: '说明与技能', exact: true })
   await deployItem.waitFor({ timeout: 5000 })
   await deployItem.click()
   await p.getByRole('button', { name: '保存', exact: true }).last().waitFor({ timeout: 5000 })

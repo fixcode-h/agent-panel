@@ -17,6 +17,8 @@ export interface LaunchPushArgs {
   ctx: Pick<RealContext, 'task' | 'project' | 'prompt'>
   cwd: string
   params: Record<string, unknown>
+  /** 「/名字」实际展开的是哪条（server/slash.ts 的 slashInput）：用户打的是下线了的旧名字时和原话不一样；没给按原话认 */
+  slash?: string
   /** 推了一个技能（会话栏记下来） */
   onPushed?: (name: string) => void
 }
@@ -31,8 +33,9 @@ export async function launchSkillPush(a: LaunchPushArgs): Promise<string> {
   if (!skillPushOn(data, project.id)) return ''
   const catalog = catalogFor(data, await pluginSkillsFor(project).catch(() => []))
   const c = { taskId: task.id, budget: skillPushBudget(data), catalog, onPushed: a.onPushed }
-  // 「/名字」点名的技能：展开时已经带了正文，记一笔就行
-  const slash = /^\/([^\s/]+)/.exec(prompt.trim())?.[1]
+  // 「/名字」点名的技能：展开时已经带了正文，记一笔就行。打旧名字时只认实际展开的那条，不在这里自己换：
+  // 用户自己还留着同名技能时展开的是他那份，把接替的记成带过了，改文件时就再也不推它
+  const slash = a.slash ?? /^\/([^\s/]+)/.exec(prompt.trim())?.[1]
   if (slash && catalog.some((s) => s.name === slash) && !pushedSkills(task.id).has(slash)) {
     recordSkillPush(task.id, { skill: slash, chars: 0, tokens: 0, at: new Date().toISOString(), trigger: 'slash' })
     a.onPushed?.(slash)

@@ -4,6 +4,7 @@
  */
 import type { AppUpdateJob } from '../../shared/version.ts'
 import { t } from '../../shared/i18n.ts'
+import { externalBusy } from '../external/jobs.ts'
 import { recordInterrupted, type InterruptedEntry } from '../interrupted.ts'
 import { runningJobs, stopJobsForRestart } from '../jobs/registry.ts'
 import { log } from '../log.ts'
@@ -46,7 +47,8 @@ function waitingText(tasks: number, jobs: number) {
 
 /** 等任务和后台作业都结束；用户点了「强制更新」就停掉它们。onWait 在要等的时候调一次 */
 export async function waitIdle(job: UpdateJob, deps: WaitDeps, onWait?: () => void) {
-  const left = () => ({ tasks: deps.running(), jobs: runningJobs().length })
+  // 面板外的 Agent 正在跑的调用也算：重启会把它断在半路，那边只能回「做没做完不确定」
+  const left = () => ({ tasks: deps.running(), jobs: runningJobs().length + externalBusy() })
   let now = left()
   if (!now.tasks && !now.jobs) return
   onWait?.()

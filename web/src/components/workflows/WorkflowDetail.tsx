@@ -58,7 +58,7 @@ export function WorkflowDetail({
   /** AI 优化写回后让页面重新加载草稿 */
   onOptimized: () => void
 }) {
-  const { agents, clis, workflows, setWorkflows, projects, projectCategories } = useData()
+  const { agents, clis, settings, workflows, setWorkflows, projects, projectCategories } = useData()
   const { tasks } = useTasks()
   // 这个工作流最近几次跑完（含失败、停止）的执行，「分析执行」交给 AI 看
   const runs = tasks
@@ -109,7 +109,7 @@ export function WorkflowDetail({
       responsibility: draft.members.find((m) => m.agentId === id)?.responsibility ?? '',
     }))
     .filter((m): m is { agent: Agent; responsibility: string } => !!m.agent)
-  const checks = workflowChecks({ ...workflow, ...draft }, agents, clis, workflows)
+  const checks = workflowChecks({ ...workflow, ...draft }, agents, { clis, settings }, workflows)
   const nodeCount = draft.flows.reduce((n, f) => n + f.nodes.length, 0)
 
   const remove = async () => {

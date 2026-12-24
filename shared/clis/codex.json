@@ -224,6 +224,32 @@
   "docs": ["AGENTS.md", "AGENTS.override.md"],
   "globalDoc": "${CODEX_HOME:-~/.codex}/AGENTS.md",
   "globalDocOverride": "${CODEX_HOME:-~/.codex}/AGENTS.override.md",
+  "mount": {
+    "pointers": [
+      { "kind": "skills-link", "dir": "~/.agents/skills" },
+      {
+        "kind": "mcp-entries",
+        "fields": { "default_tools_approval_mode": "approve", "tool_timeout_sec": 120 },
+        "stdioFields": { "env_vars": ["AGENT_PANEL_RUN"] }
+      },
+      {
+        "kind": "hook-tables",
+        "file": "${CODEX_HOME:-~/.codex}/config.toml",
+        "table": "hooks",
+        "events": {
+          "tool.before": { "name": "PreToolUse", "matcher": true },
+          "tool.after": { "name": "PostToolUse", "matcher": true },
+          "turn.beforeEnd": { "name": "Stop", "matcher": false }
+        },
+        "trust": { "table": "hooks.state", "key": "{file}:{event}:{group}:{hook}" }
+      }
+    ],
+    "skillIndex": true,
+    "skillCall": "${name}",
+    "outside": { "sessionMeta": ["x-codex-turn-metadata", "session_id"] },
+    "offSkills": { "args": ["-c", "skills.config=[{items}]"], "item": "{path=\"{path}\",enabled=false}" }
+  },
+  "builtinCaps": ["image"],
   "context": {
     "systemPrompt": 5000,
     "systemTools": 1500,
@@ -257,6 +283,7 @@
     "accountNote": "",
     "api": {
       "protocols": ["openai-responses"],
+      "autoFor": ["openai-responses"],
       "defaultProvider": "agentpanel",
       "modelSource": "api",
       "modelPrefix": "",
@@ -377,7 +404,7 @@
     "stdioType": false,
     "manual": { "stdio": "{bin} mcp add {name} {env} -- {cmd}", "env": "--env {kv}" },
     "headersKey": "http_headers",
-    "offArgs": ["-c", "mcp_servers.{name}={command='node',enabled=false}"],
+    "offArgs": ["-c", "mcp_servers.{name}.enabled=false"],
     "inject": {
       "format": "toml",
       "args": ["-c", "{key}={value}"],
@@ -538,6 +565,7 @@
       }
     },
     "dropInput": ["last_assistant_message"],
+    "skipWhen": { "field": "tool_target_is_remote", "value": true },
     "editCommands": ["apply_patch"],
     "toolNames": {
       "shell": ["Bash"],

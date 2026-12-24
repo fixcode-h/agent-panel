@@ -2,6 +2,7 @@
  * 面板的 MCP 库（ADR 0104 三期）：用户在面板里装的 MCP 工具都存在面板自己的数据目录（config/mcp-library.json），
  * 启动 CLI 时带过去，不写进各 CLI 的全局配置（CLI 没有按启动带的办法时才退回写它的配置，见 mcp-store.ts）。
  * 全局的每轮都带，按项目的只给打开了它的项目带。各 CLI 自己配置里已有的条目不在这里，面板只读。
+ * 用户勾了「外面也用」的另外挂到面板外的 Agent（ADR 0113，server/mounts/items/my-mcp.ts）。
  * 只有 server/mcp-store.ts（增删改）和 ./run.ts（每轮注入）读写这里
  */
 import { z } from 'zod'
@@ -32,6 +33,17 @@ export async function loadProjectMcp(): Promise<Record<string, LibraryEntry>> {
   return out
 }
 
+const watchers = new Set<() => void>() // 模块状态：接线，加载时登记的回调
+
+/** 库存了新的以后回调：挂到面板外的那几个服务要跟着换（server/mounts/items/my-mcp.ts） */
+export function onProjectMcpSaved(fn: () => void) {
+  watchers.add(fn)
+  return () => {
+    watchers.delete(fn)
+  }
+}
+
 export async function saveProjectMcp(servers: Record<string, LibraryEntry>) {
   await writeJsonAtomic(FILE(), LibraryFile.parse({ servers }))
+  for (const fn of watchers) fn()
 }

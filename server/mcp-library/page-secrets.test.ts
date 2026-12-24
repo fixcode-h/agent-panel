@@ -117,7 +117,6 @@ test('MCP 的令牌只给页面末四位：不动就原样留着，改了才换�
       mode: 'update',
       server: { ...mine, command: where },
       clis: ['claude', 'codex'],
-      previous: mine,
     })
     assert.equal(kept.status, 200, kept.error)
     assert.doesNotMatch(kept.text, /for-test/)
@@ -142,7 +141,7 @@ test('MCP 的令牌只给页面末四位：不动就原样留着，改了才换�
   }
 })
 
-test('测试连接、导入、移到面板用的都是原来的令牌，不是遮过的', async () => {
+test('测试连接、导入、收进面板用的都是原来的令牌，不是遮过的', async () => {
   // 项目里识别到的：列表和原文里都只有末四位
   const got = await ask('project', 'GET', '/')
   const hit = got.detected.find((d) => d.name === 'found')!
@@ -185,9 +184,11 @@ test('测试连接、导入、移到面板用的都是原来的令牌，不是�
   const moved = await ask('library', 'POST', '/sentry/adopt', {})
   assert.doesNotMatch(moved.text, /for-test/)
   assert.equal((await stored('sentry'))!.headers.Authorization, `Bearer ${OWN}`)
-  // 遮过的一次都没写进文件（库、各 Agent 自己的配置）
+  // 遮过的一次都没写进文件；它自己配置里那份原样留着，面板外照常用
   assert.doesNotMatch(readFileSync(path.join(root, 'config/mcp-library.json'), 'utf8'), /•/)
-  assert.doesNotMatch(readFileSync(path.join(root, '.claude.json'), 'utf8'), /•/)
+  assert.deepEqual(JSON.parse(readFileSync(path.join(root, '.claude.json'), 'utf8')).mcpServers.sentry.headers, {
+    Authorization: `Bearer ${OWN}`,
+  })
 })
 
 test('写在启动参数和地址里的令牌也只给末四位：不动就原样留着，拿去连接的是原文，挪错地方的圆点不存', async () => {
@@ -230,7 +231,6 @@ test('写在启动参数和地址里的令牌也只给末四位：不动就原�
       mode: 'update',
       server: { ...mine, command: where },
       clis: ['claude'],
-      previous: mine,
     })
     assert.equal(kept.status, 200, kept.error)
     assert.deepEqual((await stored('args'))!.args, args, where)

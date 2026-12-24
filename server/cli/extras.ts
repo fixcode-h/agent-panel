@@ -13,6 +13,9 @@ import { rpcQuery } from '../exec/rpc/query.ts'
 import { getCli } from '../../shared/clis.ts'
 import { RpcSpec } from '../../shared/cli-spec.ts'
 import { t } from '../../shared/i18n.ts'
+import { expandPath } from './expand-path.ts'
+import { MOUNT_NAME } from '../../shared/mounts/pointer-schema.ts'
+import { fromMount } from '../mounts/mounted.ts'
 
 /**
  * CLI 的附加信息：账号额度、加载的 Skill。
@@ -73,12 +76,7 @@ function controlLimits(cli: string) {
 }
 
 /** 配置里的目录：~ 是用户目录，${ENV:-默认值} 先取环境变量，{panelDir} 是面板自己放 CLI 配置的目录 */
-export function expandHome(dir: string) {
-  const d = dir
-    .replace('{panelDir}', () => dataPath('cli-config'))
-    .replace(/\$\{(\w+)(?::-([^}]*))?\}/g, (_, k: string, def = '') => process.env[k] || def)
-  return d === '~' || d.startsWith('~/') ? path.join(homedir(), d.slice(1)) : path.resolve(d)
-}
+export const expandHome = (dir: string) => expandPath(dir.replace('{panelDir}', () => dataPath('cli-config')))
 
 /** Skill 的元数据在 SKILL.md 开头的 front matter 里（name、description） */
 async function readSkill(file: string, scope: string): Promise<CliSkill | null> {
@@ -120,6 +118,8 @@ async function claudePluginSkills(): Promise<CliSkill[]> {
     for (const d of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
       if (!d.isDirectory()) continue
       const p = path.join(dir, d.name)
+      // 面板自己挂上去的那个插件（ADR 0113）不是用户装的，里面的技能面板另外带
+      if (d.name === MOUNT_NAME) continue
       if (d.name === 'skills') out.push(...(await scanDir(p, 'plugin')))
       else if (d.name !== 'node_modules' && !d.name.startsWith('.')) await walk(p, depth + 1)
     }
@@ -139,6 +139,7 @@ export function isSharedSkill(s: CliSkill) {
 /**
  * CLI 能用的 Skill：Codex 用 skills/list（含系统自带和插件的）；Claude Code 和 Command Code 读 Skill 目录
  * （用户目录下的、项目目录下的，Claude Code 另外读插件里的）。cwd 为空时只列用户级的。
+ * 面板自己挂上去的（ADR 0113）不列：「/」菜单和会话栏里面板那份已经在了
  */
 export async function listSkills(cli: string, cwd: string): Promise<CliSkill[]> {
   // 按 Skill 所在的目录分组：.agents 下共用的和 CLI 自己目录下的分开列
@@ -150,7 +151,7 @@ export async function listSkills(cli: string, cwd: string): Promise<CliSkill[]> 
       dir === base || dir.startsWith(base + path.sep) ? prefix + dir.slice(base.length).replaceAll('\\', '/') : ''
     return { ...s, source: (cwd && rel(cwd, '.')) || rel(home, '~') || dir }
   }
-  return (await rawSkills(cli, cwd)).map(source)
+  return (await rawSkills(cli, cwd)).filter((s) => !fromMount(s.path)).map(source)
 }
 
 async function rawSkills(cli: string, cwd: string): Promise<CliSkill[]> {

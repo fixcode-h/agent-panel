@@ -4,10 +4,10 @@ export const EN_KNOWLEDGE_UI: Record<string, string> = {
   已收下: 'Accepted',
   已忽略: 'Dismissed',
   候选: 'Candidates',
-  '还没生效的教训和经验：命令失败后换了做法才成功时，面板会记下失败的命令、报错和改对的命令；同一个报错在另一个对话里再出现就自动转成教训。子对话记下的也先放在这里。收下就写进项目教训或经验，忽略就删掉。这里的改动直接保存。':
-    'Lessons and experience that are not active yet: when a command fails and a different approach then succeeds, the panel records the failed command, the error and the fix; if the same error shows up again in another conversation, it becomes a lesson automatically. What sub-conversations record lands here too. Accept to add it to project lessons or experience, dismiss to delete it. Changes here are saved right away.',
-  '现在没有候选。命令失败后换了做法才成功、或子对话记下教训和经验时，会出现在这里。':
-    'No candidates yet. They appear here when a command fails and a different approach then succeeds, or when a sub-conversation records a lesson or experience.',
+  '还没生效的教训和经验：命令失败后换了做法才成功时，面板会记下失败的命令、报错和改对的命令；同一个报错在另一个对话里再出现就自动转成教训。子对话和面板外的 Agent 记下的也先放在这里。收下就写进项目教训或经验，忽略就删掉。这里的改动直接保存。':
+    'Lessons and experience that are not active yet: when a command fails and a different approach then succeeds, the panel records the failed command, the error and the fix; if the same error shows up again in another conversation, it becomes a lesson automatically. What sub-conversations and agents outside the panel record lands here too. Accept to add it to project lessons or experience, dismiss to delete it. Changes here are saved right away.',
+  '现在没有候选。命令失败后换了做法才成功、或子对话、面板外的 Agent 记下教训和经验时，会出现在这里。':
+    'No candidates yet. They appear here when a command fails and a different approach then succeeds, or when a sub-conversation or an agent outside the panel records a lesson or experience.',
   没配上的查询: 'Unmatched queries',
   'Agent 搜了、查了却没有经验对得上的说法。反复出现的说明值得补一条经验，可以到「提炼」页让 AI 补。':
     'Terms the agent searched or looked up with no matching experience. Ones that keep coming up are worth an experience entry; the Distill page can have AI add it.',

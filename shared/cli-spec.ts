@@ -13,6 +13,7 @@ import { CliContextBase } from './context-breakdown.ts'
 import { HooksSpec } from './hooks/index.ts'
 import { CliTakeover, DEFAULT_TAKEOVER } from './tool-gateway/takeover-spec.ts'
 import { CliTrust } from './cli/trust.ts'
+import { CliMount } from './mounts/pointer-schema.ts'
 import { GalleryOverlap, GallerySpec } from './cli/gallery.ts'
 import { ConfigSetting } from './cli/config-settings.ts'
 import { CommandsQuery, HandledReply } from './cli/commands-query.ts'
@@ -123,7 +124,9 @@ export const McpStore = z.object({
   /**
    * 这一轮不要全局配置里的某一条时加的参数（{name} 是条目名）：插件写给面板外用的入口（shared/mcp-library/plugin-entry.ts），
    * 面板对话已经直接挂着同一套工具，再起一份就成了两套。入口的程序看到 AGENT_PANEL_RUN 会自己不给工具，
-   * 但有的 CLI 起 MCP 服务时清空环境变量，它看不到，要在启动参数里关掉。不写表示这个 CLI 会把环境变量传下去
+   * 但有的 CLI 起 MCP 服务时清空环境变量，它看不到，要在启动参数里关掉。不写表示这个 CLI 会把环境变量传下去。
+   * 只能用在它自己配置里确实有的条目上：Codex 对不存在的条目只写 enabled=false 会报错起不来，
+   * 连 command 一起给又会弄坏远程地址的条目（「url is not supported for stdio」，0.180 实测）
    */
   offArgs: z.array(z.string()).optional(),
   /**
@@ -547,6 +550,8 @@ export const CliSpec = z.object({
         autoAllow: z.boolean().optional(),
         /** 选了这一档时命令只有认得出是只读的才自动放行，别的照常弹卡（见 PermissionOption.askWrites） */
         askWrites: z.boolean().optional(),
+        /** 这一档能执行命令、但没有确认环节（见 PermissionOption.noAsk） */
+        noAsk: z.boolean().optional(),
       }),
     )
     .min(1),
@@ -728,6 +733,10 @@ export const CliSpec = z.object({
    * 「挂载到 Agent」写的那一段这时不生效，页面上要说出来。不写表示没有这种文件
    */
   globalDocOverride: z.string().default(''),
+  /** 「挂载到 Agent」把技能和工具指过来的写法（ADR 0113）；不写就只能在全局说明里写一段文字指路 */
+  mount: CliMount.optional(),
+  /** 这个 CLI 自带的能力，例如 image（自己会出图）：面板有同类能力时默认不勾，免得两套 */
+  builtinCaps: z.array(z.string()).default([]),
   /** 会话栏「上下文」细分里 CLI 自己那部分的估计值（见 shared/context-breakdown.ts） */
   context: CliContextBase.optional(),
   /** Skill 目录（每个子目录一个 SKILL.md）：user 是相对用户目录（~ 开头），repo 是相对项目目录 */
@@ -975,6 +984,7 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
       hint: tr(p.hint),
       ...(p.autoAllow ? { autoAllow: true } : {}),
       ...(p.askWrites ? { askWrites: true } : {}),
+      ...(p.noAsk ? { noAsk: true } : {}),
     })),
     defaultPermission: spec.defaultPermission ?? spec.permissions[0].id,
     systemPromptFlag: !!spec.systemPromptFlag,
@@ -1030,6 +1040,8 @@ export function specToDefinition(input: CliSpecInput): CliDefinition {
     globalDoc: spec.globalDoc || undefined,
     globalDocImport: spec.globalDocImport || undefined,
     globalDocOverride: spec.globalDocOverride || undefined,
+    mount: spec.mount,
+    builtinCaps: spec.builtinCaps,
     context: spec.context,
     skills: spec.skills,
     commands: spec.commands,

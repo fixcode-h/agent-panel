@@ -10,7 +10,9 @@ import { OutsideCleanupNotice } from '@/components/library/agent-install/Outside
 import { ImportNotice } from '@/components/settings/ImportNotice'
 import { useScheduleAlerts } from '@/lib/schedule-alerts'
 import { useAppProxyAlerts } from '@/components/tools/app-proxy/alerts'
+import { useMountAlerts } from '@/lib/live/mount-alerts'
 import { usePanelFaults } from '@/lib/live/panel-faults'
+import { useSpendAlerts } from '@/lib/live/spend-alerts'
 import { ProjectsPage } from '@/pages/ProjectsPage'
 import { HomePage } from '@/pages/HomePage'
 import { ChatPage } from '@/pages/ChatPage'
@@ -146,13 +148,15 @@ function useHashRoute() {
 /** 任务完成通知和标签页标题 */
 function TaskWatcher() {
   const { tasks } = useTasks()
-  const { route, go } = useNav()
+  const { route, go, openSettings } = useNav()
   // 正在看的对话：项目里的任务或 Chat 里的聊天
   const viewing = route.page === 'projects' && route.sub ? route.sub : route.page === 'chat' ? (route.id ?? '') : ''
   useTaskDoneUnread(tasks, viewing)
   useScheduleAlerts()
   useAppProxyAlerts()
   usePanelFaults()
+  useSpendAlerts()
+  useMountAlerts(openSettings)
   useTaskNotifications(tasks, (t) =>
     go(t.projectId ? { page: 'projects', id: t.projectId, sub: t.id } : { page: 'chat', id: t.id }),
   )
@@ -230,7 +234,11 @@ export function App() {
   const pluginPages = usePluginPages()
   // 一直挂着的插件整页（PluginPage.keep，例如表格）显示着时，不再按地址另挂一份
   const keptShown = useKeptPageShown(route)
-  const [settings, setSettings] = useState<{ open: boolean; section?: string; loaded?: boolean }>({ open: false })
+  // seq：每要求跳一次加一。设置开着时从里面的按钮跳去别的分类，要的分类可能和上次一样，只比 section 看不出要跳
+  const [settings, setSettings] = useState<{ open: boolean; section?: string; loaded?: boolean; seq: number }>({
+    open: false,
+    seq: 0,
+  })
   const aiJob = useAiWindowValue((s) => !!s.job)
   const [project, setProject] = useState<{ open: boolean; id?: string; section?: string; item?: string }>({
     open: false,
@@ -240,7 +248,9 @@ export function App() {
   if (project.open) projectLoaded.current = true
   const [dark, toggleTheme] = useTheme()
   // 托盘右键「设置」：切到这个页面后打开设置
-  usePageSignals((view) => view === 'settings' && setSettings({ open: true, loaded: true }))
+  usePageSignals((view) => {
+    if (view === 'settings') setSettings((s) => ({ open: true, loaded: true, seq: s.seq + 1 }))
+  })
   // 插件（ADR 0059）：读装着的插件、加载开着的插件的网页部分；读不到不影响面板
   useEffect(() => void loadPlugins().catch(() => {}), [])
 
@@ -249,7 +259,7 @@ export function App() {
     () => ({
       route,
       go: setRoute,
-      openSettings: (section?: string) => setSettings({ open: true, section, loaded: true }),
+      openSettings: (section?: string) => setSettings((s) => ({ open: true, section, loaded: true, seq: s.seq + 1 })),
       closeSettings: () => setSettings((s) => ({ ...s, open: false })),
       openProject: (id?: string, section?: string, item?: string) => setProject({ open: true, id, section, item }),
     }),
@@ -312,6 +322,7 @@ export function App() {
             <SettingsDialog
               open={settings.open}
               section={settings.section}
+              seq={settings.seq}
               onOpenChange={(open) => setSettings((s) => ({ ...s, open }))}
             />
           </Suspense>
