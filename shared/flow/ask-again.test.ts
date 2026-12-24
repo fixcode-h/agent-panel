@@ -11,9 +11,10 @@ import { decisionsText, namedWorkflow } from './run.ts'
 const step = (id: string, status: TaskStep['status'], o: Partial<TaskStep> = {}) =>
   ({ id, nodeId: id, title: id, status, parentId: '', verdict: '', branch: '', endedAt: '', ...o }) as TaskStep
 
-type RunTask = Pick<Task, 'id' | 'title' | 'mode' | 'workflowId' | 'steps' | 'flowRun'>
+type RunTask = Pick<Task, 'id' | 'title' | 'mode' | 'workflowId' | 'steps' | 'flowRun' | 'status'>
 const run = (phase: FlowRunPhase, o: { owner?: string; status?: TaskStep['status'] } = {}): RunTask => ({
   id: 'r1',
+  status: phase === 'failed' ? 'failed' : 'running',
   title: '加登录页',
   mode: 'workflow',
   workflowId: 'wf',
@@ -36,6 +37,10 @@ test('没结束的照旧直接回答；失败、待合回的退回提问的节�
   // 这时流程是停着的，不能照抄「流程没有停下等你」
   assert.match(flowAskLive(run('failed')), /失败停下了.*接着跑时会带上/)
   assert.match(flowAskLive(run('running')), /没有停下等你/)
+  // 用户暂停着：回答交给整个运行时一交就接着跑，要先说出来；只记给没做完的节点时不会自己跑
+  const paused = { ...run('running'), status: 'stopped' as const }
+  assert.match(flowAskLive(paused), /暂停着：回答以后会带着你的选择接着跑/)
+  assert.match(flowAskLive(paused, 'impl'), /暂停着.*可以先回答/)
   // 节点里的子任务提的问题：退回到它所在的节点
   const r = flowAskRoute(run('ready'), 'impl/sub', all)
   assert.equal(r.kind === 'rerun' && r.step.id, 'impl')

@@ -173,7 +173,9 @@ export function FlowAskCard({ m, task }: { m: TaskMessage; task?: Task }) {
           </li>
         ))}
       </ol>
-      <div className={cn('pl-6 text-xs', ended ? 'text-muted' : 'text-subtle')}>{ended ? said : flowAskLive(task)}</div>
+      <div className={cn('pl-6 text-xs', ended ? 'text-muted' : 'text-subtle')}>
+        {route.kind === 'live' ? flowAskLive(task, route.node) : said}
+      </div>
     </div>
   )
 }

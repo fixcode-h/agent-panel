@@ -15,6 +15,7 @@ import {
   type WorkflowInput,
 } from '../schema.ts'
 import { t } from '../i18n.ts'
+import { RUN_ENDED, type FlowRun } from '../tasks/flow-schema.ts'
 
 const rand = () => Math.random().toString(36).slice(2, 10)
 export const flowId = (prefix: 'nd' | 'e' | 'fl' | 'st') => `${prefix}_${rand()}`
@@ -390,7 +391,17 @@ export const topSteps = (task: { steps: TaskStep[] }, run = currentRun(task as {
  */
 export const mainStep = (task: { steps: TaskStep[] }) => task.steps.find((s) => s.id === MAIN_STEP)
 
-type FlowTask = { mode: string; steps: TaskStep[]; flowClosed?: boolean; runSeq?: number }
+type FlowTask = {
+  mode: string
+  steps: TaskStep[]
+  flowClosed?: boolean
+  runSeq?: number
+  flowRun?: Pick<FlowRun, 'phase'>
+}
+
+/** 流程不会再往下走了：用户结束了它，或者这次运行已经完成、放弃、终止。还有没跑的节点也不给「继续」 */
+export const flowOver = (task: Pick<FlowTask, 'flowClosed' | 'flowRun'>) =>
+  !!task.flowClosed || (!!task.flowRun && RUN_ENDED.includes(task.flowRun.phase))
 
 /** 任务这次运行走的主流程：这次运行的节点记下的流程，还没有节点时是入口流程 */
 export function taskFlow(task: { steps: TaskStep[]; runSeq?: number }, w: Workflow | undefined): Flow | undefined {
@@ -400,10 +411,10 @@ export function taskFlow(task: { steps: TaskStep[]; runSeq?: number }, w: Workfl
 
 /**
  * 流程停在了哪个节点：它的结论（例如前置检查「不通过」）没有能走的连线，后面的节点都被跳过，流程没走到结束。
- * 用户结束了流程时不算
+ * 流程已经结束（flowOver）时不算
  */
 export function blockedStep(task: FlowTask, flow: Flow | undefined): TaskStep | undefined {
-  if (task.mode !== 'workflow' || task.flowClosed || !flow) return undefined
+  if (task.mode !== 'workflow' || flowOver(task) || !flow) return undefined
   return topSteps(task).find((s) => {
     if (s.status !== 'done' || !s.branch || s.flowId !== flow.id) return false
     const out = flow.edges.filter((e) => e.from === s.nodeId)
@@ -413,10 +424,10 @@ export function blockedStep(task: FlowTask, flow: Flow | undefined): TaskStep | 
 
 /**
  * 这次运行还没走完：有节点没完成（失败、暂停、还没开始），或者停在了某个节点的结论上。
- * 主 Agent 是常驻编排器，不算在内（它一直活着，等用户的下一条要求）；用户结束了流程后也不算
+ * 主 Agent 是常驻编排器，不算在内（它一直活着，等用户的下一条要求）；流程已经结束的（flowOver）也不算
  */
 export function flowUnfinished(task: FlowTask, w: Workflow | undefined): boolean {
-  if (task.mode !== 'workflow' || task.flowClosed) return false
+  if (task.mode !== 'workflow' || flowOver(task)) return false
   const flow = taskFlow(task, w)
   const tops = topSteps(task)
   return !tops.length || tops.some((s) => s.status !== 'done' && s.status !== 'skipped') || !!blockedStep(task, flow)

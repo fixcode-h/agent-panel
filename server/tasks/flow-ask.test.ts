@@ -19,9 +19,10 @@ const { tasksApi } = await import('./index.ts')
 const { flowAskAgain } = await import('./flow-ask.ts')
 const { newTask } = await import('../../shared/task.ts')
 const { FlowRun } = await import('../../shared/tasks/flow-schema.ts')
-const { planTask } = await import('../../shared/flow/index.ts')
+const { flowUnfinished, planTask } = await import('../../shared/flow/index.ts')
+const { applyPlan, bindWait } = await import('../../shared/plan/index.ts')
 const { AgentInput, TaskMessage, Workflow } = await import('../../shared/schema.ts')
-const { namedWorkflow } = await import('../../shared/flow/run.ts')
+const { namedWorkflow, runPaused } = await import('../../shared/flow/run.ts')
 const { setLang } = await import('../../shared/i18n.ts')
 setLang('zh')
 
@@ -87,6 +88,17 @@ await run('orphan', 'done', 'gone')
 await run('twice', 'done', 'boss')
 await run('pair', 'done', 'other')
 await run('late', 'done', 'boss')
+// 用户暂停着的一次：第二个节点还没跑；发起它的对话计划里在等它
+const paused = await run('ended', 'running', 'waiter')
+await seed.update('ended', {
+  ...paused,
+  status: 'stopped',
+  steps: paused.steps.map((s) => (s.nodeId === 'plan' ? s : { ...s, status: 'pending' as const })),
+})
+const waiter = await conv('waiter')
+applyPlan(waiter, { steps: [{ title: '做登录页' }] })
+bindWait(waiter, waiter.plans[0].steps[0].id, { kind: 'workflow', ref: 'ended', label: '登录页', at })
+await seed.update('waiter', waiter)
 await seed.flushAll()
 
 let templates = [wf]
@@ -180,6 +192,27 @@ test('同一次运行留了两个问题：第二个补给发起它的对话，�
   )
   // 第二封带着前一个选择：前面那次还没起时，合在一起只起一次
   for (const x of [/→ 要/, /→ 短信/, /list_workflows/, /message_workflow/]) assert.match(letters[1], x)
+})
+
+test('暂停以后点「结束流程」：运行记成终止，不再说「还没停」「可以继续」；发起它的对话收到信、计划里不再等它', async () => {
+  const step = async () => (await read('waiter')).plans[0].steps[0]
+  assert.equal((await step()).status, 'waiting')
+
+  const r = await post('/ended/end-flow', {})
+  assert.equal(r.status, 200, r.body.error)
+  const tk = await read('ended')
+  assert.equal(tk.flowRun!.phase, 'cancelled')
+  assert.equal(flowUnfinished(tk, wf), false)
+  assert.equal(runPaused(tk), false, '发起它的对话里不再列成「已暂停」、给「重启」')
+  assert.match(tk.messages.at(-1)!.text, /你结束了这次运行.*从发起它的对话发起/)
+  for (let i = 0; i < 100 && (await step()).status === 'waiting'; i++) await new Promise((ok) => setTimeout(ok, 20))
+  // 标成「需要修复」的话，面板会一轮接一轮催它重做用户刚停掉的事
+  assert.deepEqual([(await step()).status, (await step()).note], ['skipped', '用户结束了这次运行，没做完'])
+  const heard = JSON.stringify(await read('waiter'))
+  assert.match(heard, /已终止[\s\S]*用户点了「结束流程」/)
+
+  const no = await post('/ended/messages', { text: '回答：短信', flowAsk: 'q1' })
+  assert.match(no.body.error!, /已经终止，回答不会再改它的结果.*退回到「方案」重跑/)
 })
 
 test('发起它的对话那一轮刚失败、还在收尾：等它收完再发，不跟着那一轮一起丢；没发成写清是哪个对话、为什么，问题还能再答', async () => {

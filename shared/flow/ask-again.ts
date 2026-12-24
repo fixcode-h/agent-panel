@@ -14,7 +14,7 @@ import { t } from '../i18n.ts'
 import { flowAskTarget } from './ask.ts'
 import { taskWorkflows, topSteps } from './index.ts'
 import { nodeMessagePlan } from './node-message.ts'
-import { RUN_ENDED, RUN_NO, nodeTitle, workflowPrompt } from './run.ts'
+import { RUN_ENDED, RUN_NO, nodeTitle, runPaused, workflowPrompt } from './run.ts'
 
 type RunTask = Pick<Task, 'steps' | 'flowRun' | 'mode'> & { imported?: unknown; messages?: Task['messages'] }
 
@@ -89,10 +89,15 @@ export function flowAskRoute(task: RunTask, stepId: string, have: FlowAskHave): 
 }
 
 /** 还能直接回答时卡片上的一句：流程现在在不在跑、回答什么时候用上 */
-export function flowAskLive(task?: Pick<Task, 'flowRun'>): string {
+export function flowAskLive(task?: Pick<Task, 'flowRun' | 'status'>, node?: string): string {
   // 别的节点失败、提问的这个被叫停：它改回待执行，等用户让运行接着跑
   if (task?.flowRun?.phase === 'failed')
     return t('这次运行失败停下了，提问的节点还没做完：可以先回答，运行接着跑时会带上你的选择。')
+  // 用户暂停着：提问的节点做完了的，回答交给整个运行，一交就接着跑；还没做完的只记给它，等用户点继续
+  if (task && runPaused(task))
+    return node
+      ? t('这次运行暂停着，提问的节点还没做完：可以先回答，运行接着跑时会带上你的选择。')
+      : t('这次运行暂停着：回答以后会带着你的选择接着跑，从没完成的节点开始。')
   return t(
     '提问关着，流程没有停下等你：能收回的事 Agent 先按自己的判断做，收不回的先不做、写进报告交给你定。回答后会交给它接着调整。',
   )

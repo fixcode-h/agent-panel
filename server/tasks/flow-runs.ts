@@ -328,12 +328,12 @@ export function createFlowRuns(sc: TasksScope) {
     return { ok: true, info: action === 'merge' ? '已合回你的目录，分支已删除' : '已放弃这次运行的改动，分支已删除' }
   }
 
-  /** 父对话计划里等这次运行的那一步：运行有了结论就收口（合回、完成算成，终止、放弃算没成） */
-  function settle(ownerId: string, runId: string, ok: boolean) {
+  /** 父对话计划里等这次运行的那一步：运行有了结论就收口（合回、完成算成，终止、放弃算没成；用户点了结束的算不做了，写明 ended） */
+  function settle(ownerId: string, runId: string, ok: boolean, ended = '') {
     const e = sc.live.get(ownerId)
     void (async () => {
       const owner = e?.task ?? (await sc.store.get(ownerId))
-      if (!owner || !settleWait(owner, 'workflow', runId, ok).length) return
+      if (!owner || !settleWait(owner, 'workflow', runId, ok, undefined, ended).length) return
       if (e) e.rev++
       await sc.store.update(ownerId, owner)
     })().catch((err) => log.warn('task', '收口父对话计划里等运行的那一步失败', { task: ownerId, error: String(err) }))
@@ -361,7 +361,8 @@ export function createFlowRuns(sc: TasksScope) {
       if (x.flowRun!.phase === phase) x.flowRun!.told = phase
     })
     if (!owner) return
-    if (phase === 'done' || phase === 'cancelled') settle(owner.id, run.id, phase === 'done')
+    if (phase === 'done' || phase === 'cancelled')
+      settle(owner.id, run.id, phase === 'done', phase === 'cancelled' ? '用户结束了这次运行，没做完' : '')
     await sc.wakeTask(owner.id, run, body, { panel: 'workflow' })
   }
 

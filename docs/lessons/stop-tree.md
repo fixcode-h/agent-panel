@@ -25,3 +25,9 @@ paths: server/tasks/keepalive.ts, server/tasks/routes/actions/stop.ts, server/ta
 - 规则：子任务、工作流节点停下只走 `shared/run/stops.ts` 的 `pauseUnit`（会接着做）或 `cancelUnit`（明确不做了），不在别处手写 `status` / `interrupted` / `apiWait`。子对话停下时父计划等它的那一步只有 `stopEnds`（归档、删除、被接手、`lost`）才收成失败；拉起子对话后用 `rearmKidWait` 恢复等待。继续执行时被打断的子任务由引擎 `resumePausedHelpers` 在原记录续跑。
 - 起因：用户 2026-11-03 要求「停了再启动不新开，子对话、父对话复用」，梳理出随父对话停下的子对话被收成失败、拉起后做完叫不醒父对话（ADR 0042）。
 - 防线：`shared/pause-unit.test.ts`、`shared/resume-kids.test.ts`；`scripts/e2e/09-subagent-runtime.mjs` 的「停下就是暂停」「被打断的子任务由面板接着跑」。
+
+## 用户结束一次运行要一次收全：阶段、通知、父计划的等待；「结束了没有」只问 flowOver
+
+- 规则：结束工作流运行（`closeFlow`）除了把没跑的节点标跳过，还要把 `flowRun.phase` 改成 `cancelled`、给发起它的对话写信、把它计划里等这次运行的那一步标成跳过。只改其中一样，按阶段判断的地方（待你决定、已暂停、重启）和按节点判断的地方就各说各的。界面和服务端判断「这次运行还会不会往下走」一律用 `shared/flow/index.ts` 的 `flowOver`，不单看 `flowClosed` 或 `phase`。用户自己喊停的事不收成「需要修复」：那会让面板一轮接一轮催 Agent 重做。
+- 起因：2026-12-23 合并后点测（305db1090 之后）：结束暂停的运行后，卡片说「流程没有停下等你」、发起它的对话显示「已暂停 · 重启」、点了报错、计划一直等。
+- 防线：`server/tasks/flow-ask.test.ts` 的「暂停以后点「结束流程」」、`shared/pause-unit.test.ts`、`shared/flow/run.test.ts`。

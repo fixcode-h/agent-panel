@@ -36,6 +36,7 @@ import {
 import {
   blankStep,
   flowLabel,
+  flowOver,
   nodeAgent,
   nodeSteps,
   parallelTo,
@@ -2379,7 +2380,8 @@ export function finish(host: EngineHost, r: Fail, opts?: { answered?: boolean })
     // 别的动作要说清是谁结束的，不能让用户看到「我没点暂停却停了」（父对话收尾的时候子对话就是这种）
     const reason = host.stopReason?.() ?? 'user'
     host.task.stopReason = reason
-    if (reason !== 'user')
+    // 父对话终止的工作流运行已经写了一句终止的原因，不会再接着跑，不叫用户点「继续流程」
+    if (reason !== 'user' && !flowOver(host.task))
       system(
         host,
         t('这一轮被中断：{reason}。{next}从中断的地方接着做，或者在下面输入新的要求。', {
