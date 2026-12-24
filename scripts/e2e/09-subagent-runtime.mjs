@@ -21,7 +21,8 @@ await runShard('子对话运行与监管', async (api) => {
     waitFor(
       () =>
         calls()
-          .filter((c) => (c.input ?? '').includes(prompt))
+          // 起标题的那次也带着用户的原话，和真正干活的那次同时在跑，不能认成它
+          .filter((c) => (c.input ?? '').includes(prompt) && !c.input.startsWith('给下面这段对话起一个标题'))
           .at(-1),
       {
         timeout: 15000,
