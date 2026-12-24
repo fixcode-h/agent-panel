@@ -1,3 +1,4 @@
+import { changeList } from '../../shared/conv-changes.ts'
 import type { Orchestra } from '../../shared/engine/host.ts'
 import { reviewAskPrompt, reviewWay } from '../../shared/review/ask.ts'
 import { reviewPrompt } from './op-prompts.ts'
@@ -21,7 +22,7 @@ function reviewSlash(
   const way = reviewWay(task, agents, settings)
   if (way === 'child') return undefined
   if (way === 'cli' || !orch) return reviewPrompt(args ? saidTarget(args) : { type: 'uncommitted' })
-  const rest = { kind: task.changes.length ? ('own' as const) : ('uncommitted' as const) }
+  const rest = { kind: changeList(task).length ? ('own' as const) : ('uncommitted' as const) }
   return reviewAskPrompt(task, agents, args ? { kind: 'said', text: args, rest } : rest, !!orch.coordinator)
 }
 

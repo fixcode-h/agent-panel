@@ -15,7 +15,8 @@ import { isGit } from '../helpers.ts'
 export async function catchUpChanges(tk: Task, dir: string): Promise<string> {
   const unread = await catchUpKept(tk, dir)
   if (unread) return unread
-  const now = await taskChanges(dir, tk, await peekTurnFiles(tk.id).catch(() => [])).catch(() => null)
+  const turn = await peekTurnFiles(tk.id).catch(() => [])
+  const now = await taskChanges(dir, tk, turn, turn).catch(() => null)
   if (!now?.length) return ''
   const all = new Map(tk.changes.map((c) => [c.path, c]))
   for (const c of now) all.set(c.path, c)

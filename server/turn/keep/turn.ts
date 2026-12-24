@@ -52,7 +52,8 @@ export function endKeptTurn(taskId: string, put: (changes: TurnChanges) => void)
       if (cmd.files.length || Object.keys(missed).length || cmd.cut) await writeSpan(taskId, span)
       if (ran) await commandsDone(taskId)
       const { files, unkept } = await spanFiles(taskId, span)
-      if (!files.length) return
+      // 一个都没改成、但动过的也记一条空的：不然消息里只剩那次改文件的工具调用，看着像改了、又没记上（shared/conv-changes.ts 的 recorded）
+      if (!files.length && !c.back) return
       put({
         spans: [keptSpan(taskId, span.id)],
         files,

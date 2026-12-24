@@ -14,7 +14,8 @@ import {
 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { type OutsideChange, type Task, type TaskStep } from '@shared/schema'
-import { recordedCounts } from '@shared/conv-changes'
+import { changeList, convChanges } from '@shared/conv-changes'
+import { unkeptWhy } from '@shared/turn/unkept'
 import { mergeChanges, taskSummary } from '@shared/task'
 import { taskInTurn } from '@shared/tasks/resting'
 import { reviewWay } from '@shared/review/ask'
@@ -34,6 +35,7 @@ import type { ChildSummary } from './child-line'
 import { ChangesTree } from './ChangesTree'
 import { TaskStatusIcon } from './TaskStatusIcon'
 import { ChildSwitcher } from './ChildSwitcher'
+import { UnkeptTag } from './TurnChanges'
 import { PaneNavCtx, PaneToolbarCtx, useChildList } from './child-open'
 import { InlineRename } from '@/components/ui/inline-rename'
 import type { DiagnosisRail } from './diagnosis-window'
@@ -196,7 +198,7 @@ export function TaskFiles({
         )
         return out
       })()
-    : recordedCounts(task)
+    : changeList(task)
   // 项目根之外写过的文件：没有 git 快照，只列出来看；看单个节点时只认项目内的改动
   const outside: OutsideChange[] = node ? [] : (task.outsideChanges ?? [])
   const total = changes.length + outside.length
@@ -394,6 +396,7 @@ export function TaskFiles({
           ) : (
             <ChangesList
               changes={changes}
+              unkept={node ? undefined : unkeptOf(task)}
               outside={outside}
               mode={mode}
               mark={(path) => changeMark(files, path)}
@@ -449,7 +452,7 @@ export function TaskFiles({
         />
       )}
       <DiffDialog
-        task={task}
+        task={{ ...task, changes }}
         path={diffPath}
         files={changes.map((c) => c.path)}
         onPathChange={setDiffPath}
@@ -464,6 +467,10 @@ export function TaskFiles({
   )
 }
 
+/** 没有留底的文件和原因：和改动卡片上标的是同一批 */
+const unkeptOf = (task: Pick<Task, 'messages'>) =>
+  new Map(convChanges(task.messages).unkept.map((u) => [u.path, unkeptWhy(u.why)]))
+
 /**
  * 「改动」Tab 的内容：只列改过的文件（标记 + 路径 + 增删行数），点开在中间的差异窗口里看；
  * 项目根之外写过的文件单独一组，只列路径、点开看内容（没有 git 快照，不做差异和撤销）。
@@ -471,6 +478,7 @@ export function TaskFiles({
  */
 function ChangesList({
   changes,
+  unkept,
   outside,
   mode,
   mark,
@@ -484,6 +492,8 @@ function ChangesList({
   onReview,
 }: {
   changes: Task['changes']
+  /** 没有留底的（命令行改的、二进制……，不是 git 的项目才有）：标出来，看不到差异、撤不了 */
+  unkept?: ReadonlyMap<string, string>
   /** 项目根之外写过的文件：只有路径，点开查看内容 */
   outside: OutsideChange[]
   mode: 'tree' | 'list'
@@ -509,6 +519,7 @@ function ChangesList({
     })
   // 有项目外的文件才分组显示小标题；没有时保持原来的单列表
   const grouped = outside.length > 0
+  const tagOf = (p: string) => unkept?.has(p) && <UnkeptTag why={unkept.get(p)!} />
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
@@ -528,10 +539,13 @@ function ChangesList({
                     scoped={scoped}
                     collapsed={collapsed}
                     onToggle={toggleDir}
+                    unknown={unkept}
+                    tag={tagOf}
                   />
                 ) : (
                   changes.map((c) => {
                     const m = mark(c.path)
+                    const known = !unkept?.has(c.path)
                     return (
                       <button
                         key={c.path}
@@ -552,8 +566,13 @@ function ChangesList({
                           {m}
                         </span>
                         <span className="min-w-0 flex-1 truncate font-mono text-footnote">{c.path}</span>
-                        {c.add > 0 && <span className="shrink-0 font-mono text-caption text-success">+{c.add}</span>}
-                        {c.del > 0 && <span className="shrink-0 font-mono text-caption text-danger">−{c.del}</span>}
+                        {tagOf(c.path)}
+                        {known && c.add > 0 && (
+                          <span className="shrink-0 font-mono text-caption text-success">+{c.add}</span>
+                        )}
+                        {known && c.del > 0 && (
+                          <span className="shrink-0 font-mono text-caption text-danger">−{c.del}</span>
+                        )}
                       </button>
                     )
                   })

@@ -20,15 +20,19 @@ type Turn = Pick<TaskMessage, 'id' | 'turnChanges'>
 export const mergedBack = (tk: Kid, m: Pick<TaskMessage, 'turnChanges'>) =>
   !!tk.parentTaskId && tk.worktree?.state === 'active' && !!m.turnChanges?.mergedAt && !m.turnChanges.revertedAt
 
-/** 这几条消息里的改动分成两份：undo 是还撤得了的，merged 是已经合回父对话、这里撤不了的那几轮改过的文件 */
-export function undoable(tk: Kid, messages: Turn[]): { undo: ConvChanges; merged: string[] } {
+/**
+ * 这几条消息里的改动分成两份：undo 是还撤得了的，merged 是已经合回父对话、这里撤不了的那几轮改过的文件。
+ * left 是去掉了合回那几轮改动的消息：按文件取要撤的段（fileSpans）时从它取，从原来的消息取会连合回去的一起撤
+ */
+export function undoable(tk: Kid, messages: Turn[]): { undo: ConvChanges; merged: string[]; left: Turn[] } {
   const merged = new Set<string>()
-  const rest = messages.map((m) => {
+  const left = messages.map((m) => {
     if (!mergedBack(tk, m)) return m
-    for (const f of m.turnChanges!.files) merged.add(f.path)
+    // 合回之前就单独撤掉的没有合进父对话
+    for (const f of m.turnChanges!.files) if (!m.turnChanges!.undone?.includes(f.path)) merged.add(f.path)
     return { id: m.id }
   })
-  return { undo: convChanges(rest), merged: [...merged] }
+  return { undo: convChanges(left), merged: [...merged], left }
 }
 
 /** 一个文件撤不撤得了：all 都合回去了、这里撤不了，part 合回以后又改过、只撤得到上次合回的样子，空是没合回过 */

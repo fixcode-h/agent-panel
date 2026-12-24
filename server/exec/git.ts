@@ -603,6 +603,7 @@ async function undoFile(
  * - 已经是某一段改之前的样子（先单独撤过这个文件、用户自己还原过）：从那一段起都不用再撤。
  *   还拿后面的段去合的话，同一处改过两轮的会算成冲突，一个文件都撤不了
  * - 比更早几轮（earlier，这次不撤的）改它之前还早、或者就是对话开始时的样子：这几段早就不在了，不动
+ * - 以前单独撤掉过它的那几轮、只有别的对话改了它的那几轮（mine 里没有）：不撤，不然会把别人改的带走
  * - 之后又改过：做三方合并，只撤这段的改动；改到了同一处、或是二进制文件，就算冲突
  * 有任何一个文件冲突时一个都不写，把冲突列出来交给调用方；全部算好再一起写进工作区。
  * 只改工作区的文件，不碰暂存区和提交（Agent 这一轮提交过的话，撤销后会多出没提交的改动）
@@ -612,6 +613,7 @@ export async function undoSpans(
   spans: TreeSpan[],
   files: string[],
   earlier: (file: string) => TreeSpan[] = () => [],
+  mine: (file: string) => TreeSpan[] = () => spans,
 ): Promise<{ ok: true; files: string[] } | { ok: false; conflicts: UndoConflict[] }> {
   const root = path.resolve(cwd)
   const plan = new Map<string, Buffer | null>()
@@ -627,7 +629,7 @@ export async function undoSpans(
       throw e
     })
     const steps: FileSpan[] = []
-    for (const s of spans) {
+    for (const s of mine(file)) {
       if (s.from === s.to) continue
       const [before, after] = await Promise.all([blobAt(cwd, s.from, file), blobAt(cwd, s.to, file)])
       if (!sameText(before, after)) steps.push({ before, after })

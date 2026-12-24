@@ -11,6 +11,7 @@ import type { TaskMessage } from '../../../shared/schema.ts'
 process.env.AGENT_PANEL_DATA = mkdtempSync(path.join(tmpdir(), 'ap-since-data-'))
 const { forgetTask } = await import('../../runtime/task-state.ts')
 const { turnFilesHook } = await import('../../hooks/turn-files.ts')
+const { takenOver } = await import('./ledger.ts')
 const { dropKept } = await import('./store.ts')
 const { beginKeptTurn, endKeptTurn } = await import('./turn.ts')
 const { keptDiffOf, keptSince, keptWhole, markReview } = await import('./since.ts')
@@ -144,6 +145,26 @@ test('同一个目录里别的对话改的不算到自己头上，差异里也�
   await a.edit('a.lua', 'A\nBBB\nCCC\n')
   assert.deepEqual(await a.since(mark), ['a.lua +1 -1'])
   assert.doesNotMatch(await a.diff(mark), /^\+BBB/m)
+})
+
+test('问别的对话接着改之前是什么样：几百个文件只读一遍它们的记录；外层、里层目录的都算，不相干的不算', async () => {
+  const a = conv('s4c')
+  const inner = conv('s4d', path.join(a.dir, 'sub'))
+  const apart = conv('s4e')
+  a.put('sub/x.lua', '1\n')
+  a.put('sub/y.lua', '1\n')
+  apart.put('x.lua', '1\n')
+  await inner.turn(() => inner.edit('x.lua', '2\n'))
+  await inner.turn(() => inner.edit('y.lua', '2\n'))
+  await apart.turn(() => apart.edit('x.lua', '2\n'))
+  const at = (c: typeof a, f: string) => path.join(c.dir, f)
+  const taken = takenOver('s4c', a.dir)
+  assert.ok(await taken(at(a, 'sub/x.lua'), ''))
+  // 盘上的记录没了照样答得出来：后面的文件不再一个个去读
+  await dropKept('s4d')
+  assert.ok(await taken(at(a, 'sub/y.lua'), ''))
+  assert.equal(await taken(at(a, 'sub/y.lua'), new Date(Date.now() + 1000).toISOString()), undefined)
+  assert.equal(await taken(at(apart, 'x.lua'), ''), undefined)
 })
 
 test('用户在外面改了评审过的文件：要再看', async () => {

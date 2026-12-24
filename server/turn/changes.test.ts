@@ -207,6 +207,34 @@ test('这一轮里拉代码带进来的文件不算，自己的提交和没提�
   assert.deepEqual(all?.map((f) => f.path).sort(), ['a.txt', 'b.txt'])
 })
 
+test('撤掉以后别的对话又改了同一个文件：更改面板、评审不再把它算成这个对话的；这一轮又改了的照算', async () => {
+  const dir = repo()
+  const write = (text: string) => writeFileSync(path.join(dir, 'a.txt'), text)
+  const c = (await turn('t-gone', dir, () => write('one\nTWO\nthree\nfour\nfive\n')))!
+  assert.ok((await undoSpans(dir, c.spans, ['a.txt'])).ok)
+  // 撤了以后，改文件的那次工具调用还留在消息里；然后别的对话改了它
+  write('one\ntwo\nthree\nfour\nOTHER\n')
+  const edit = { kind: 'edit', label: path.join(dir, 'a.txt') }
+  const list = async (over: object, later: object[] = [], now: string[] = []) => {
+    const messages = [
+      { role: 'user', tools: [] },
+      { role: 'agent', tools: [edit], turnChanges: { ...c, ...over } },
+    ]
+    const tk = { messages: [...messages, ...later], changes: [], baseline: {}, baseRef: 'HEAD', placedAttachments: {} }
+    // 进程还留着等下一句的，前几轮报过的写文件也还在 extra 里
+    return (await taskChanges(dir, tk as never, ['a.txt'], now))?.map((f) => f.path)
+  }
+  assert.deepEqual(await list({}), ['a.txt'], '没撤过')
+  assert.deepEqual(await list({ undone: ['a.txt'] }), [], '单独撤的')
+  assert.deepEqual(await list({ revertedAt: 'now' }), [], '整轮撤的')
+  const next = [
+    { role: 'user', tools: [] },
+    { role: 'agent', tools: [edit] },
+  ]
+  assert.deepEqual(await list({ undone: ['a.txt'] }, next), ['a.txt'], '正在跑的这一轮又改了')
+  assert.deepEqual(await list({ undone: ['a.txt'] }, [], ['a.txt']), ['a.txt'], '正在跑的这一轮用命令改的')
+})
+
 test('撤销：Windows 的 autocrlf 下，只差换行符不算「之后又改过」，写回时沿用文件自己的换行符', async () => {
   const dir = repo()
   // Windows 上 git 默认 autocrlf=true：检出是 CRLF，Agent 写文件多半直接写 LF

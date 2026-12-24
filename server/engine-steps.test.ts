@@ -1188,7 +1188,8 @@ test('子任务：评审交接单点名和哪个分支比，复看还是只看�
   const asked: unknown[][] = []
   host.reviewDiff = async (since, files, base) => {
     asked.push([since, files, base])
-    return base === 'gone' ? null : { snapshot: 'tree1', stat: ' a.ts | 2 +-', diff: '@@ 差异 @@' }
+    // 复看时只改了一张图：列得出来、没有能附的差异
+    return base === 'gone' ? null : { snapshot: 'tree1', stat: ' a.ts | 2 +-', diff: since ? '' : '@@ 差异 @@' }
   }
   await runEngineTurn(host)
   assert.deepEqual(asked, [
@@ -1199,6 +1200,8 @@ test('子任务：评审交接单点名和哪个分支比，复看还是只看�
   const prompts = log.filter((c) => c.step?.slot === 'sub').map((c) => c.prompt)
   assert.match(prompts[0], /相对「dev」的改动（含还没提交的，不只派评审的对话改的）/)
   assert.match(prompts[1], /上一轮评审之后的增量/)
+  assert.match(prompts[1], /没有能附的差异/)
+  assert.doesNotMatch(prompts[1], /差异太长/, '以前都写成差异太长，评审白找一遍')
   assert.match(prompts[2], /取不出相对「gone」的差异/)
 })
 

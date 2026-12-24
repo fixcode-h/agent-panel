@@ -1541,6 +1541,8 @@ export const TurnChanges = z.object({
   accepted: z.object({ at: z.string(), tree: z.string(), files: z.array(z.string()) }).optional(),
   revertedAt: z.string().optional(),
   mergedAt: z.string().optional(),
+  /** files 里在右栏单独撤掉的：整轮没撤，卡片、右栏、评审都不再算它们 */
+  undone: z.array(z.string()).optional(),
 })
 export type TurnChanges = z.infer<typeof TurnChanges>
 

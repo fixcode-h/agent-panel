@@ -267,11 +267,12 @@ export const settleTurnChanges = (taskId: string) => settled(taskId)
 
 /**
  * 别的对话（子对话）的改动合进 dir：合并前后各拍一张，正在这个目录里记改动的对话把合并那一下切掉。
- * 合并本身失败了也没关系：前后两张一样，切掉的是空的
+ * 合并本身失败了也没关系：前后两张一样，切掉的是空的。
+ * 页面上撤销一个对话（by）的改动也是：不切的话，同一个目录里正在做的对话会把撤掉的那几行当成自己改的，撤它时又写回来
  */
-export async function aroundMerge<T>(dir: string, run: () => Promise<T>): Promise<T> {
+export async function aroundMerge<T>(dir: string, run: () => Promise<T>, by = ''): Promise<T> {
   const here = path.resolve(dir)
-  const ids = [...tracks.entries()].filter(([, tr]) => path.resolve(tr.dir) === here).map(([id]) => id)
+  const ids = [...tracks].filter(([id, tr]) => id !== by && path.resolve(tr.dir) === here).map(([id]) => id)
   if (!ids.length) return run()
   // 合并前：每个对话把起点到现在切成一段（同一个目录拍一张就够）
   const ignore = tracks.get(ids[0])!.ignore

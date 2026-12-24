@@ -194,7 +194,8 @@ export async function reviewPart(host: EngineHost, step: TaskStep, spec: HelperS
     ? `\`\`\`diff\n${d.diff}\n\`\`\``
     : d.file
       ? `差异太长，没有放进来：完整差异在文件 ${d.file}，先读它。`
-      : `差异太长，没有放进来：按上面的文件列表自己取${prev && !d.what ? `（git diff ${prev.snapshot} -- <文件>，前面那个是上一轮评审时的快照）` : ' diff'}。`
+      : // 太长的都存成了文件；走到这里是列出来的都没有差异可附（只新加了文件、只改了图），写成「太长」评审会白找一遍
+        `列出来的文件没有能附的差异（新加的、二进制、生成的……），要看就直接读文件${prev && !d.what ? `，或者 git diff ${prev.snapshot} -- <文件>（前面那个是上一轮评审时的快照）` : ''}。`
   const part = `## 要评审的改动\n面板已经取好了${what}，不用再自己取 diff。${note}${note && '\n'}每处改动前后带几行没改的代码，只是帮你看懂改动接在哪里：**只评以 + / - 开头的行**，上下文里没改的代码不评。锁文件、压缩产物这类生成的文件只在列表里，不用评。\n\n改动文件：\n\`\`\`\n${d.stat}\n\`\`\`\n\n${body}`
   // 差异里新增的公开函数和交接单的复用检查对一遍（分析稿 B3）、这次改动的结构事实（新函数、新状态标记）：差异只存成文件时取不到，不标
   return [brief, part, d.semantic, reusePart(d.diff ?? '', spec.review?.reuse), structurePart(d.diff ?? '')]

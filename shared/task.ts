@@ -1916,7 +1916,8 @@ const laterMarks = ({ turn, delivery, turnChanges, alert, flowAsk, peer }: TaskM
   [
     turn && `${turn.session}.${turn.id}.${turn.end}${turn.cut ? '.cut' : ''}`,
     delivery?.how,
-    turnChanges && `${turnChanges.files.length}${turnChanges.revertedAt ?? ''}.${turnChanges.mergedAt ?? ''}`,
+    turnChanges &&
+      `${turnChanges.files.length}${turnChanges.revertedAt ?? ''}.${turnChanges.undone?.length ?? 0}.${turnChanges.mergedAt ?? ''}`,
     alert?.resolved?.length,
     flowAsk?.answeredAt,
     peer?.superseded && 1,
