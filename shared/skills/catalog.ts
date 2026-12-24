@@ -95,8 +95,7 @@ export const BUILTIN_SKILLS: SkillEntry[] = [
   }),
   core({
     name: 'project-vcs',
-    guide:
-      'P4 项目第一次改文件之前，以及提交、合并、推送、收尾清理时：Git 提交与合并审查、P4 分 changelist、SVN 纳管，保护已有改动',
+    guide: 'P4 项目第一次改文件之前，以及提交、合并、推送、收尾清理时：分 changelist、SVN 纳管、保护已有改动',
     when: [w('command', 'vcs-write'), w('phase', 'finishing-edited')],
   }),
   core({

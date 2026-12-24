@@ -1150,7 +1150,7 @@ ${IMPL_PLAN_TEXT}
 - {{#if tdd}}新增行为按 project-testing 的「测试先行」：先写失败的测试，再写实现。{{else}}不强制 TDD，但每个改动都要有可执行的验证方式。{{/if}}
 - 按可验收的单元批量改完后立即验证；出错按 systematic-debugging 找根因，不靠猜测反复改。
 - 改动前先确认没有覆盖用户已有的改动；只改任务范围内的文件。
-{{#if records}}- 按 project-documentation 的 worklog.md，在 DOC_ROOT/worklog/<任务>/ 下维护一份记录：清单、验收证据、现在到哪了；勾选之前必须已经有对应的验收证据。{{/if}}
+{{#if records}}- 按 project-documentation 的 worklog.md，在 DOC_ROOT/worklog/<任务>/ 下记清单、验收证据、现在到哪了；有证据才勾。{{/if}}
 {{/if}}{{#if task=重构}}
 1. 先写清这次重构的目标（拆什么、合什么、去掉哪处重复）和边界，不顺手改行为、不顺手修 Bug（看到的列进「顺带发现」）。
 2. 动手前确认要动的代码有测试兜住：没有就先补能锁住现有行为的测试，跑通再改。
