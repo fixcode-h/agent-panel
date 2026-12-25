@@ -21,6 +21,9 @@ test('合回之后只跑命令、读文件不算改过；改了文件才算', ()
   )
   assert.equal(editedSince([msg('2026-11-30T08:10:00.000Z', 'read')], since), false)
   assert.equal(editedSince([msg('2026-11-30T08:10:00.000Z', 'edit')], since), true)
+  // 被拦下、报错的写文件没有落盘，不算改过
+  const denied = { ...msg('2026-11-30T08:10:00.000Z', 'edit'), tools: [{ kind: 'edit', failed: true }] as never }
+  assert.equal(editedSince([denied], since), false)
   // git 仓库里每轮记下的改动也算
   assert.equal(
     editedSince(

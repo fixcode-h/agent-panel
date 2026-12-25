@@ -4,6 +4,7 @@
  * 这里是学习和判定的纯逻辑；存盘在 server/command-rules/，守卫经 classifySegment 用
  */
 import { z } from 'zod'
+import { readOnlyCommand } from '../shell/read-only.ts'
 
 /** 前台跑超过这么久算慢 */
 export const SLOW_MS = 60_000
@@ -14,8 +15,8 @@ export const KEEP_RUNS = 5
 
 export const CommandRun = z.object({
   ms: z.number(),
-  /** 输出的字数 */
-  chars: z.number().default(0),
+  /** 输出的字数；过滤过、混着别的命令的输出时不知道它自己有多长，不记（./output.ts） */
+  chars: z.number().optional(),
   at: z.string(),
 })
 export type CommandRun = z.infer<typeof CommandRun>
@@ -45,21 +46,27 @@ export function addRun(rule: CommandRule | undefined, run: CommandRun): CommandR
   return { ...rule, runs: [...(rule?.runs ?? []), run].slice(-KEEP_RUNS) }
 }
 
-/** 学到的结论：最近几次里过半慢（或过半吵）才算，后来变快了自己会翻回去；没有结论返回 undefined */
-export function learned(rule: CommandRule | undefined): CommandVerdict | undefined {
+/**
+ * 学到的结论：最近几次里过半慢（或过半吵）才算，后来变快了自己会翻回去；没有结论返回 undefined。
+ * 只读的查询（p4 opened、git log 这类，按名字 key 认）不按吵算：它的输出就是要的东西，交给面板跑只回错误、警告和结尾，
+ * 查的内容反而没了（用户 2026-12-25 的真实对话）
+ */
+export function learned(rule: CommandRule | undefined, key = ''): CommandVerdict | undefined {
   const runs = rule?.runs ?? []
   if (!runs.length) return undefined
   const slow = runs.filter((r) => r.ms >= SLOW_MS)
   if (slow.length * 2 > runs.length) return { where: 'panel', by: 'learned', why: 'slow', ms: slow.at(-1)!.ms }
-  const noisy = runs.filter((r) => r.chars >= NOISY_CHARS)
-  if (noisy.length * 2 > runs.length) return { where: 'panel', by: 'learned', why: 'noisy' }
+  const known = runs.filter((r) => r.chars !== undefined)
+  const noisy = known.filter((r) => r.chars! >= NOISY_CHARS)
+  if (noisy.length * 2 > known.length && !(key && readOnlyCommand(key)))
+    return { where: 'panel', by: 'learned', why: 'noisy' }
   return undefined
 }
 
 /** 这条命令按规则在哪跑：用户定的优先，其次学到的；都没有返回 undefined（按固定分类表走） */
-export function verdictOf(rule: CommandRule | undefined): CommandVerdict | undefined {
+export function verdictOf(rule: CommandRule | undefined, key = ''): CommandVerdict | undefined {
   if (rule?.pin) return { where: rule.pin, by: 'pin' }
-  return learned(rule)
+  return learned(rule, key)
 }
 
 /** 项目设置里的一行 */
@@ -80,7 +87,7 @@ export const CommandRuleView = z.object({
 export type CommandRuleView = z.infer<typeof CommandRuleView>
 
 export function ruleView(key: string, rule: CommandRule): CommandRuleView {
-  const v = verdictOf(rule)
+  const v = verdictOf(rule, key)
   const last = rule.runs.at(-1)
   return {
     key,

@@ -117,6 +117,22 @@ test('命令按实测用时归档的名字：程序名加前两个非选项参�
   assert.equal(commandKey('node scripts\\x.mjs --fast 2>&1'), 'node scripts/x.mjs')
   assert.equal(commandKey('& "C:\\Tools\\gen.exe" A'), 'gen a')
   assert.equal(commandKey('cat a.txt'), '')
+  // PowerShell 管道里挑几行、数个数的，和命令里现写的脚本都没有名字（用户 2026-12-25 的真实对话：
+  // 记成了 `select-object 60`、`python -`，之后毫不相干的命令跟着被拦）
+  for (const c of [
+    'Select-Object -First 60',
+    'Where-Object { $_ -match "x" }',
+    'ForEach-Object { $_.Name }',
+    "python -I - <<'EOF'",
+    'python3.12 -c "print(1)"',
+    'node -e "console.log(1)"',
+    'node --input-type=module -e "1"',
+    'python',
+  ])
+    assert.equal(commandKey(c), '', c)
+  assert.equal(commandKey('python -m pytest tests/a.py'), 'python pytest tests/a.py')
+  assert.equal(commandKey('python tools/gen.py --all'), 'python tools/gen.py')
+  assert.equal(commandKey('node -r tsx scripts/x.mjs'), 'node tsx scripts/x.mjs')
 })
 
 test('一段命令该在哪跑只判定一处：快命令、常驻服务、一定很久、完整检查、实测慢、看项目', () => {

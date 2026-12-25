@@ -91,6 +91,14 @@ test('foldStats：折叠行只统计这一段里的操作，改的文件不多�
     agent('e2', '改好了'),
   ])
   assert.deepEqual(edit.parts, [t('修改 {files}', { files: 'a.ts、b.ts' })])
+
+  // 被拦下的写文件没有改成：不写「修改」，只算失败（用户 2026-12-25 看到后问「你改代码了？」）
+  const denied = foldStats([
+    agent('d1', '', { tools: [{ ...tool('edit', 'tests/find_chest.py'), failed: true }, tool('read', 'a.lua')] }),
+    agent('d2', '查完了'),
+  ])
+  assert.deepEqual(denied.parts, [t('查看 {n} 个文件', { n: 1 })])
+  assert.equal(denied.failed, 1)
 })
 
 test('foldStats：报错和子对话的提问不进统计，也不收进折叠', () => {

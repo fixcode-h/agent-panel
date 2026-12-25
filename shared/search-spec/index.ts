@@ -123,11 +123,37 @@ function fixOf(
   return o.passes(fixed) ? { fixed } : { example }
 }
 
+/**
+ * 整条切不准时（有 `$( )`、没配对的引号）也要把管道后面的分开：不分的话 `Select-String … | Select-Object -First 30` 整段当成
+ * 一个程序的参数，退回时说成「Select-String 的 -First 换不成 rg」（用户 2026-12-25 的真实对话）。引号、括号里的 | 不切
+ */
+function pipeParts(text: string): { text: string; op: '' | '|' }[] {
+  const out: { text: string; op: '' | '|' }[] = []
+  let [from, quote, depth] = [0, '', 0]
+  const push = (end: number) => out.push({ text: text.slice(from, end), op: out.length ? '|' : '' })
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quote) {
+      if (c === quote) quote = ''
+    } else if (c === '"' || c === "'") quote = c
+    else if (c === '(' || c === '{') depth++
+    else if (c === ')' || c === '}') depth--
+    else if (c === '|' && depth === 0) {
+      push(i)
+      from = i + 1
+    }
+  }
+  // 引号没配上：切的地方不可信，照旧整段看
+  if (quote) return [{ text, op: '' }]
+  push(text.length)
+  return out
+}
+
 /** 检查一条命令；全合规范返回空数组 */
 export function checkSearchCommand(command: string, ctx: SpecCtx): SegViolation[] {
   const clean = stripHeredocs(unwrapShell(command))
   const strict = splitTop(clean)
-  const parts = strict ?? clean.split(/\n|&&|\|\||;/).map((text) => ({ text, op: '' as const }))
+  const parts = strict ?? clean.split(/\n|&&|\|\||;/).flatMap(pipeParts)
   const out: SegViolation[] = []
   let base = ctx.cwd
   for (const [n, part] of parts.entries()) {

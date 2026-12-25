@@ -9,6 +9,7 @@ import {
   type CommandRuleView,
   type CommandVerdict,
 } from '../../shared/command-rules/index.ts'
+import { outputOf } from '../../shared/command-rules/output.ts'
 import { commandKey, runSegments } from '../../shared/command-scope.ts'
 import { DATA_DIR, onReset } from '../store.ts'
 import { log } from '../log.ts'
@@ -60,14 +61,16 @@ function save() {
 
 /**
  * 记一次正常跑完的前台命令（卡住、失败、被停的调用方不要记，见 server/exec/runner.ts）：整条命令里只有一段不是快命令时才记
- * （`cd web && npm run build` 记 npm run build；`npm ci && npm run build` 分不清是哪段慢，不记）
+ * （`cd web && npm run build` 记 npm run build；`npm ci && npm run build` 分不清是哪段慢，不记）。
+ * 输出字数只在整段都是它自己的时候记：后面接了 head、写进了文件、混着别的命令的，量到的不是它的
  */
 export function noteCommandRun(projectId: string, command: string, run: { ms: number; chars?: number }) {
   if (!projectId || !command.trim() || !(run.ms > 0)) return
   const keys = [...new Set(runSegments(blankMultiline(command)).map(commandKey).filter(Boolean))]
   if (keys.length !== 1) return
   const mine = (load()[projectId] ??= {})
-  const next = addRun(mine[keys[0]], { ms: run.ms, chars: run.chars ?? 0, at: new Date().toISOString() })
+  const chars = run.chars !== undefined && outputOf(command, keys[0]) === 'whole' ? { chars: run.chars } : {}
+  const next = addRun(mine[keys[0]], { ms: run.ms, ...chars, at: new Date().toISOString() })
   // 重新插入放到最后：超过上限时删最早的（用户固定的留着）
   delete mine[keys[0]]
   mine[keys[0]] = next
@@ -87,12 +90,12 @@ export function blankMultiline(cmd: string) {
 /** 这一段命令在这个项目里按规则在哪跑（用户定的 > 学到的）；没有结论返回 undefined（长命令守卫用） */
 export function commandVerdict(projectId: string, seg: string): CommandVerdict | undefined {
   const key = projectId ? commandKey(seg) : ''
-  return key ? verdictOf(load()[projectId]?.[key]) : undefined
+  return key ? verdictOf(load()[projectId]?.[key], key) : undefined
 }
 
-/** 项目设置里的列表 */
+/** 项目设置里的列表。以前记下、现在不再当成一条命令的名字（`python -`、`select-object 60`）已经不起作用，不列；用户固定过的照列 */
 export function listCommandRules(projectId: string): CommandRuleView[] {
-  return ruleViews(load()[projectId] ?? {})
+  return ruleViews(load()[projectId] ?? {}).filter((r) => r.pin || commandKey(r.key))
 }
 
 /**

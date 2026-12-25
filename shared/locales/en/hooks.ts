@@ -15,11 +15,11 @@ export const EN_HOOKS: Record<string, string> = {
   '压缩上下文之后，把当前计划和进度、派单的目标、在等什么补给模型，免得它忘了做到哪':
     'After the context is compacted, give the model the current plan and progress, the task goal, and what it is waiting on, so it does not lose its place',
   只读身份守卫: 'Read-only guard',
-  '调研、评审、排查分析这类只读的角色，以及只统筹不动手的父对话，要改文件时直接拒绝并说明原因；项目 .tmp/ 和系统临时目录里的临时文件放行':
-    'Refuse file edits from read-only roles (research, review, root-cause analysis) and from parent conversations that only coordinate, and say why. Temp files in the project .tmp/ folder or the system temp folder are allowed',
+  '调研、评审、排查分析这类只读的角色，以及只统筹不动手的父对话，要改文件时直接拒绝并说明原因；对话目录、项目 .tmp/ 和系统临时目录里的临时文件放行':
+    'Refuse file edits from read-only roles (research, review, root-cause analysis) and from parent conversations that only coordinate, and say why. Temp files in the conversation folder, the project .tmp/ folder or the system temp folder are allowed',
   临时文件位置守卫: 'Temp file location guard',
-  '往盘符根目录、面板的数据目录里写文件时拒绝，说明临时文件该放到项目的 .tmp/ 或系统临时目录':
-    "Refuse writes to a drive's root folder or the panel's data folder, and point temp files to the project's .tmp/ or the system temp folder",
+  '往盘符根目录、面板的数据目录里写文件时拒绝，说明临时文件该放到这个对话的对话目录':
+    "Refuse writes to a drive's root folder or the panel's data folder, and point temp files to this conversation's folder",
   推送项目教训和经验: 'Push project lessons and experience',
   '跑命令、改文件之前，把命令或文件对得上的项目教训补给模型；搜索之前把关键词对得上的项目经验（位置、叫法）直接给它；工具报错之后按报错内容找以前记下的解法；第一次读或改某个模块的文件时推这个模块的入口和模块文档，改文件要新增公开函数时提醒先搜有没有现成的。同一条在一个对话里只推一次，推了的在对话里那一行下面标出来':
     'Before a command runs or a file is edited, give the model the project lessons that match it; before a search, hand over matching project experience (locations, names) directly; after a tool fails, look up fixes recorded for similar errors; the first time a file of a module is read or edited, push the entry points and doc of that module, and when an edit adds a public function, remind it to search for an existing one first. Each entry is pushed once per conversation and tagged under that line in the conversation',

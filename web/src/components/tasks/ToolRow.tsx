@@ -606,7 +606,9 @@ function ToolLine({ view, task }: { view: ToolView; task?: ToolTask }) {
   const jobStart = starts.length ? Math.min(...starts) : 0
   const queued = bg && mine.every((j) => j.state === 'queued')
   const now = useNow(pending || bg)
-  const diff = tool.kind === 'edit' ? tool.detail.match(/^(\+\d+)?\s*(-\d+)?$/) : null
+  // 被拦下、报错的写文件没有落盘：不写 +44，不然看着像改了代码（用户 2026-12-25 看到这一行问「你改代码了？」）
+  const unwritten = tool.kind === 'edit' && tool.failed ? t('没改成') : ''
+  const diff = tool.kind === 'edit' && !unwritten ? tool.detail.match(/^(\+\d+)?\s*(-\d+)?$/) : null
   const input = tool.input?.trim() ?? ''
   // MCP 工具的紧凑 JSON 结果展开成缩进的再显示
   const shape = (s: string) => (view.server ? prettyJsonOutput(s) : s)
@@ -651,7 +653,9 @@ function ToolLine({ view, task }: { view: ToolView; task?: ToolTask }) {
   ) : bg && !mine.length ? (
     <span className="shrink-0 text-subtle">{t('等结果')}</span>
   ) : (
-    tool.detail && <span className={cn('shrink-0', tool.failed ? 'text-danger' : 'text-subtle')}>{tool.detail}</span>
+    (unwritten || tool.detail) && (
+      <span className={cn('shrink-0', tool.failed ? 'text-danger' : 'text-subtle')}>{unwritten || tool.detail}</span>
+    )
   )
   // 点标题打开什么：子对话、文件、命令行、差异，或者看完整输出的窗口
   // 后台命令窗口（run_background / request_build 那一行）：和运行区那一行打开的是同一个窗口，

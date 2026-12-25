@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { AgentCall, AgentResult, EngineHost } from './engine/host.ts'
 import type { Task, TaskStep } from './schema.ts'
 import { resultLine, resultOf, runWithSummary } from './helper-summary.ts'
-import { conclusionOnly } from './helper-batch.ts'
+import { conclusionOnly, finalReport, joinReplies } from './helper-batch.ts'
 import { RESULT_ASK, stallRetryAsk } from './prompt/letters/helper.ts'
 import { CHILD_RESTART_MAX } from './stuck-child.ts'
 
@@ -120,4 +120,21 @@ test('交回子任务结果时去掉结论前的过程话', () => {
   assert.equal(conclusionOnly('只有一段话'), '只有一段话')
   assert.equal(conclusionOnly('## 总结\n\n好'), '## 总结\n\n好')
   assert.equal(conclusionOnly('# 标题\n\n说明\n\n## 一节'), '# 标题\n\n说明\n\n## 一节')
+})
+
+test('一轮里的几条回复只把真正的结果交回去：从第一条有标题或写得长的开始', () => {
+  const steps = Array.from({ length: 66 }, (_, i) => `第 ${i} 步：看一下日志。`)
+  const report = `### 分析｜宝箱没进可交互状态\n\n${'细节'.repeat(3000)}`
+  assert.equal(finalReport([...steps, report]), report)
+  const long = '结论写得很长。'.repeat(100)
+  assert.equal(finalReport(['先看代码', long, '已交结果']), `${long}\n\n已交结果`)
+  // 都是短句的照旧全交；代码块里的 # 不算标题
+  assert.equal(finalReport(['先看代码', '结论：没问题']), '先看代码\n\n结论：没问题')
+  assert.equal(finalReport(['先跑：\n```sh\n# 注释\nls\n```', '结论：没问题', '## 说明\n好']), '## 说明\n好')
+  assert.equal(finalReport([]), '')
+  // 补问一轮后两轮接起来，报告不能被「已交」盖掉
+  assert.deepEqual(joinReplies({ text: '先看\n\n## 结论', report: '## 结论' }, { text: '已交', report: '已交' }), {
+    text: '先看\n\n## 结论\n\n已交',
+    report: '## 结论\n\n已交',
+  })
 })

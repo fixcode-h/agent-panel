@@ -1,5 +1,5 @@
 ---
-paths: server/tasks/keepalive.ts, server/tasks/flow-runs.ts, shared/plan/ask-first.ts, shared/plan/settle.ts, server/tasks/routes/actions/stop.ts, server/tasks/routes/conversation/resume.ts, server/tasks/quota-resume.ts, server/restart-interrupted.ts, server/exec/steering.ts, server/exec/parsers.ts, shared/task.ts, shared/engine/index.ts, shared/run/stops.ts, web/src/components/tasks/**
+paths: server/tasks/keepalive.ts, server/tasks/flow-runs.ts, shared/plan/ask-first.ts, shared/plan/settle.ts, server/tasks/routes/actions/stop.ts, server/tasks/routes/conversation/resume.ts, server/tasks/quota-resume.ts, server/restart-interrupted.ts, server/exec/steering.ts, server/exec/parsers.ts, shared/task.ts, shared/engine/index.ts, shared/engine/helpers.ts, shared/run/stops.ts, web/src/components/tasks/**
 ---
 
 # 对话停止、续接和「在跑」的显示
@@ -37,3 +37,9 @@ paths: server/tasks/keepalive.ts, server/tasks/flow-runs.ts, shared/plan/ask-fir
 - 起因：2026-12-23 合并后点测（305db1090 之后）：结束暂停的运行后，卡片说「流程没有停下等你」、发起它的对话显示「已暂停 · 重启」、点了报错、计划一直等。a870f44fe 把那一步标成跳过，独立评审又查出：面板当场推着父对话去做收尾的推送，信里还叫它「放弃分支上的改动」，而改动就在它自己的目录里；两个运行挂同一步时又回到「需要修复」。
   fae953ba6 加了停点，解除却挂在 `/resume` 接口上：额度恢复、重启后自动继续调的是同一个接口，等于替用户解除，之后一直催着推送合并；用户只问一句「改了哪些文件？」、点「审查改动」也一样。
 - 防线：`shared/plan/ask-first.test.ts`、`server/tasks/awaiting.test.ts` 的「用户结束了一次运行」、`server/tasks/ask-first.test.ts`、`server/tasks/let-stop.test.ts` 的「只回了一句」、`server/tasks/flow-ask.test.ts` 的「暂停以后点「结束流程」」「结束以后…」、`shared/pause-unit.test.ts`、`shared/flow/run.test.ts`、`server/migrations/migrations.test.ts` 的 0024。
+
+## 停下以后才到的结果不交回、不标执行中
+
+- 规则：中断信号发出后，子任务的进程、后台等待还会晚几十毫秒到几秒才真的结束。凡是「等到了就接着写对话、标 `working`」的地方，等到以后先问这一轮收完没有（对话里用 `shared/engine/helpers.ts` 的 `turnOver`），收完了只收口计划、不写消息、不动状态。开始等之前也要先看信号：已经断了的信号不会再触发 `abort` 监听。停止接口遇到「没有执行、记录却写着执行中」要当场收口，不能直接返回成功。
+- 起因：用户 2026-12-25 报「点了停止还这样」：子任务的 CLI 比对话晚约 70 毫秒退出，结果照常交回，`working` 又变回 true，之后怎么点停止都没反应。
+- 防线：`server/tasks/stop-late-helpers.test.ts`。

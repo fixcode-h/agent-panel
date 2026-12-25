@@ -20,14 +20,16 @@ import { answeredAll, pauseUnit } from '../run/stops.ts'
  * 结算的基准是最后一次落盘的时间（`updatedAt`），不把「发现它停了的这一刻」算进这一轮的用时。
  * 不改 `messages`、`updatedAt`：要不要加一句说明、列表时间动不动由调用方决定。
  */
-export function settleStopped(tk: Task, reason: StopReason): Task {
+export const settleStopped = (tk: Task, reason: StopReason): Task => ({ ...tk, ...stoppedPatch(tk, reason) })
+
+/** 同上，只给改了的字段：交给 store.edit 用（它只收改动，不收整份） */
+export function stoppedPatch(tk: Task, reason: StopReason) {
   const at = Date.parse(tk.updatedAt)
   const runs = (tk.runs ?? []).map((r) => ({ ...r }))
-  const next: Task = {
-    ...tk,
+  const next = {
     runs,
     plans: tk.plans ? structuredClone(tk.plans) : tk.plans,
-    status: 'stopped',
+    status: 'stopped' as const,
     stopReason: reason,
     requests: [],
     apiWait: undefined,

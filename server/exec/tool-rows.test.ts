@@ -18,3 +18,20 @@ test('工具真正开始跑时（工具前钩子）重新计时：排在前一�
   toolStart.delete(read)
   assert.equal(rows.started('toolu_1'), false)
 })
+
+test('取够前几行把前面的程序停了（退出码 255）：结果拿全了，不标失败；真的失败照标', () => {
+  const rows = createToolRows(() => {})
+  const row = (id: string, input: string) => {
+    const t = { kind: 'run', label: input, detail: '', input } as ToolUse
+    rows.added(id, t)
+    return t
+  }
+  const cut = row('a', 'rg --files src | Select-Object -First 2')
+  rows.result({ type: 'tool_result', id: 'a', output: 'Exit code 255\na.ts\nb.ts', failed: true, exitCode: 255 })
+  assert.equal(cut.failed, undefined)
+  assert.equal(cut.exitCode, undefined)
+  const bad = row('b', 'node build.js')
+  rows.result({ type: 'tool_result', id: 'b', output: 'Exit code 255\nboom', failed: true, exitCode: 255 })
+  assert.equal(bad.failed, true)
+  assert.equal(bad.exitCode, 255)
+})

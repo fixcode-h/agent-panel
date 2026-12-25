@@ -49,7 +49,11 @@ export type FailFlags = {
   kind?: AlertKind
 }
 
-export type AgentResult = { ok: true; text: string } | ({ ok: false; error: string } & FailFlags)
+/**
+ * text 是这一轮说过的话全接在一起；report 是其中真正的结果（去掉前面边查边说的那些，见 shared/helper-batch.ts 的 finalReport），
+ * 交回给派它的对话用
+ */
+export type AgentResult = { ok: true; text: string; report?: string } | ({ ok: false; error: string } & FailFlags)
 
 /** 一轮执行的结果里「没成功」的那几种；导出给单测构造 finish 的入参 */
 export type Fail = Extract<AgentResult, { ok: false }>

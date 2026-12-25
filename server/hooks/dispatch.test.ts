@@ -85,6 +85,10 @@ test('只读的角色改文件被拒绝，跑写仓库的命令也被拒绝；�
   assert.ok(!(await ro.onHook!('tool.before', edit(path.join(dir, '.tmp', 'probe.py')))).deny, '项目 .tmp/ 放行')
   const scratch = path.join(tmpdir(), 'agent-panel-scratch-x', 'probe.mjs')
   assert.ok(!(await ro.onHook!('tool.before', edit(scratch))).deny, '系统临时目录放行')
+  // 对话目录是系统提示词让放临时脚本的地方（server/task-files.ts）：放行自己这个对话的，别的对话的照拦（用户 2026-12-25）
+  const own = (id: string) => path.join(dir, 'tasks', 'files', id, 'tests', 'find.py')
+  assert.ok(!(await ro.onHook!('tool.before', edit(own('t1')))).deny, '自己的对话目录放行')
+  assert.equal((await ro.onHook!('tool.before', edit(own('other')))).deny, true, '别的对话的对话目录照拦')
   assert.equal((await ro.onHook!('tool.before', edit(path.join(dir, 'src', 'b.ts')))).deny, true, '临时目录里的项目')
   const co = await hookOptions(ctx({ orch: { coordinator: true } }))
   assert.ok(!(await co.onHook!('tool.before', edit(scratch))).deny, '父对话写临时脚本也放行')
@@ -122,6 +126,10 @@ test('关掉内置钩子就不装；临时文件守卫默认关，打开后拦�
   const r = await o.onHook!('tool.before', edit(path.join(path.parse(dir).root, 'scratch', 'x.txt')))
   assert.equal(r.deny, true)
   assert.ok(!(await o.onHook!('tool.before', edit(path.join(dir, 'x.txt')))).deny, '项目目录里照常')
+  assert.ok(
+    !(await o.onHook!('tool.before', edit(path.join(dir, 'tasks', 'files', 't1', 'tmp', 'x.txt')))).deny,
+    '对话目录里照常',
+  )
   await setBuiltin('read-only-guard', true, true)
   await setBuiltin('temp-file-guard', false, false)
 })

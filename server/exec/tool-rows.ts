@@ -3,6 +3,7 @@
  * 从 runner.ts 拆出来（文件行数上限，见 docs/lessons/file-caps.md）；建行、计时仍在 runAgent 里
  */
 import type { ToolUse } from '../../shared/schema.ts'
+import { stoppedEarly } from '../../shared/shell/early-stop.ts'
 import type { CliEvent } from './parsers.ts'
 
 /** 留着的命令输出最多这么多字（只留最后一段，最新的输出最有用） */
@@ -53,8 +54,9 @@ export function createToolRows(endTool: (x: ToolUse) => void, toolStart?: Map<To
       const t = toolsById.get(ev.id)
       if (t) {
         if (ev.output) t.output = ev.output
-        if (ev.failed) t.failed = true
-        if (ev.exitCode !== undefined) t.exitCode = ev.exitCode
+        const cut = ev.failed && t.kind === 'run' && stoppedEarly(t.input || t.label, ev.output ?? '')
+        if (ev.failed && !cut) t.failed = true
+        if (ev.exitCode !== undefined && !cut) t.exitCode = ev.exitCode
         if (ev.patch) t.input = ev.patch
         if (ev.detail !== undefined) t.detail = ev.detail
         delete t.running

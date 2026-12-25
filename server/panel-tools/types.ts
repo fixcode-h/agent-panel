@@ -16,6 +16,8 @@ export interface ToolDef {
     required?: string[]
     additionalProperties?: boolean
   }
+  /** 给特定 CLI 看的标记（例如 Claude Code 的结果长度上限），不认的 CLI 忽略 */
+  _meta?: Record<string, unknown>
 }
 
 /** MCP 工具调用的结果 */

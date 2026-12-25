@@ -342,3 +342,15 @@ test('给出的改法照抄就能跑、结果不变（2026-12-23 拿真的 grep�
   assert.equal(fixed(`rg -F 'a\\|b' src`), undefined)
   assert.match(check(`rg -F 'a\\|b' src`)[0].advice.join(), /-e A -e B/)
 })
+
+test('整条切不准时管道后面的照样分开看：不把 Select-Object 的参数说成搜索命令的（用户 2026-12-25 的真实对话）', () => {
+  const v = check(
+    `$f = "/p/client (4).log"\nSelect-String -Path $f -Pattern 'BugItGo|139022' | Select-Object -First 30 | ForEach-Object { "$($_.LineNumber): $($_.Line)" }`,
+  )
+  assert.equal(v.length, 1)
+  assert.equal(v[0].seg, `Select-String -Path $f -Pattern 'BugItGo|139022'`)
+  assert.doesNotMatch(searchSpecDenyText(v), /-First/)
+  assert.match(searchSpecDenyText(v), /变量/)
+  // 管道后面过滤前一段输出的不算搜索，括号里的 | 不切
+  assert.deepEqual(check(`$n = $(p4 opened); p4 opened | Select-String foo`), [])
+})

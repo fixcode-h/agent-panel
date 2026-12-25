@@ -150,6 +150,20 @@ export const pausedHelpers = (task: Pick<Task, 'steps'>, selfId?: string) =>
   )
 
 /**
+ * 停下前刚做完、结果还没来得及交回对话的子任务：和被打断的那几个同一批，停下时整批都没交（见 engine/helpers.ts 的 turnOver）。
+ * 交回过的都记在 panel 为 helpers 的消息里（results）；只看最后这一轮里做完的，更早的早就交代过了。
+ * 用 wait_results 取走的这里分不出来，所以续接说明里只说「没看过的去取」
+ */
+export function unreadHelpers(task: Pick<Task, 'steps'> & Partial<Pick<Task, 'messages' | 'turns'>>) {
+  const from = task.turns?.at(-1)?.startedAt
+  if (!from) return []
+  const told = new Set((task.messages ?? []).flatMap((m) => (m.panel === 'helpers' ? (m.results ?? []) : [])))
+  return task.steps.filter(
+    (s) => s.slot === 'sub' && s.status === 'done' && !told.has(s.id) && !!s.endedAt && s.endedAt >= from,
+  )
+}
+
+/**
  * 继续执行时，被打断的子任务由面板在原来那条记录、原来的会话里接着跑，不再等模型读续接说明自己去 resume
  * （模型没照做时子任务一直挂着，还挡着另派新的）。走的就是 spawn_agents 带 resume 的同一条路径：
  * 角色、参数、会话、重试提示都和模型自己 resume 时一样，结果照常交回这个对话。
