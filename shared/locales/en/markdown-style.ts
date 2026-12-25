@@ -53,7 +53,7 @@ export const EN_MARKDOWN_STYLE: Record<string, string> = {
   分隔线: 'Dividers',
   图片: 'Images',
   '@提及': '@mentions',
-  标题: 'Headings',
+  各级标题: 'Headings',
   '对话回复、工作流说明、项目文档、总结报告都用这一套。每组上面的预览会跟着这一组的设置变。':
     "Used by chat replies, workflow docs, project docs and summary reports. The preview above each group follows that group's settings.",
   预览密度: 'Preview density',

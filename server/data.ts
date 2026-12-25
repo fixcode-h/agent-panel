@@ -17,6 +17,8 @@ import type { MemorySource } from './memory.ts'
 import { revealDir } from './open.ts'
 import { logDir, logFile } from './log.ts'
 import { closeAll } from './file-index/registry.ts'
+import { runningJobs } from './jobs/registry.ts'
+import { HISTORY_JOB } from './knowledge/history/store.ts'
 import { t } from '../shared/i18n.ts'
 
 /** 每类数据包含数据目录里的哪些路径（相对路径，目录或文件） */
@@ -26,7 +28,8 @@ const PATHS: Record<DataKind, string[]> = {
   // 对话记录（tasks/）和工作目录（chats/<对话 id>）分开算：工作目录里是 Agent 下载的网页快照、
   // 装好的依赖，几百 MB，不能算进任务记录也不能跟着备份导出
   // 花费账本（usage/）不算在内：清一次任务记录、导入一份旧备份，这个月花了多少就归零，全局上限跟着失效
-  tasks: ['tasks'],
+  // 「从以前的对话里找」记着对话里的原话（knowledge-history/）：清任务记录时一起清
+  tasks: ['tasks', 'knowledge-history'],
   workspace: ['chats'],
   uploads: ['uploads'],
   cache: ['cache'],
@@ -127,7 +130,13 @@ function allowed(rel: string, kinds: DataKind[]) {
 
 export function dataApi(deps: { running: () => number; memory: MemorySource; maxBackupChars?: number }) {
   const routes = new Hono()
-  const running = () => (deps.running() ? t('有任务正在执行，等它们结束后再操作') : '')
+  const running = () => {
+    if (deps.running()) return t('有任务正在执行，等它们结束后再操作')
+    // 它手里拿着对话里的原话，清掉、换掉以后又会写回来
+    if (runningJobs().some((j) => j.kind === HISTORY_JOB))
+      return t('正在从以前的对话里找教训，先在后台任务里停下来，或者等它找完')
+    return ''
+  }
   const busy = () => (swappingData() ? t('正在导入数据，等它完成后再操作') : running())
   // 数据版本、升级前的备份、把换下来的数据换回来
   routes.route('/', versionRoutes({ running }))

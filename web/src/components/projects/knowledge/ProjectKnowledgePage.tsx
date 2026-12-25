@@ -6,6 +6,7 @@ import { useNav } from '@/lib/data'
 import { Button } from '@/components/ui/button'
 import { UnsavedBar } from '@/components/ui/unsaved-bar'
 import { PageFrame } from '@/components/library/parts'
+import { FindInHistory } from './history/FindInHistory'
 import { KnowledgeSection } from './KnowledgeSection'
 import { useKnowledgeDraft } from './use-knowledge-draft'
 
@@ -24,10 +25,13 @@ export function ProjectKnowledgePage({ project }: { project: Project }) {
       title={t('知识 · {name}', { name: project.name })}
       intro={t('教训管防错，经验管提速。和项目设置里的「知识」是同一个页面、同一份数据，改哪边都一样。')}
       actions={
-        <Button variant="secondary" onClick={() => openProject(project.id, section)}>
-          <Settings2 className="h-4 w-4" />
-          {t('在项目设置里打开')}
-        </Button>
+        <>
+          <FindInHistory project={project.id} />
+          <Button variant="secondary" onClick={() => openProject(project.id, section)}>
+            <Settings2 className="h-4 w-4" />
+            {t('在项目设置里打开')}
+          </Button>
+        </>
       }
     >
       <div className="flex min-w-0 flex-col gap-4" data-project-knowledge={section}>

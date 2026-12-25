@@ -14,19 +14,19 @@ import { getCli } from '../../shared/clis.ts'
 import { t } from '../../shared/i18n.ts'
 import { apiModelInfo } from '../../shared/models/catalog.ts'
 import { stripLongContext } from '../../shared/models/limits.ts'
-import { ONESHOT_JOBS, type OneshotJob } from '../../shared/oneshot/jobs.ts'
-import { promptLangRules } from '../../shared/prompt-lang.ts'
+import { ONESHOT_JOBS, type OneshotJob, type OneshotSpec } from '../../shared/oneshot/jobs.ts'
+import { oneshotLangReminder, promptLangRules } from '../../shared/prompt-lang.ts'
 import { cliMissingText, problemText } from '../../shared/providers/problem.ts'
 import { modelRef } from '../../shared/providers/ref.ts'
 import { refText } from '../../shared/providers/view.ts'
 import type { Settings } from '../../shared/schema.ts'
+import type { Money } from '../../shared/spend/money.ts'
 import { runCliSettings, runModelName, type AgentRun } from '../../shared/settings.ts'
 import { ApiSlot } from '../cli/api-slots.ts'
 import { mergedModelCatalog } from '../cli/model-catalog-store.ts'
 import { apiNotReady } from '../exec/api-ready.ts'
 import type { invokeCli } from '../exec/invoke.ts'
 import type { CliEvent } from '../exec/parsers.ts'
-import { withLangReminder } from '../exec/prompt-lang-inject.ts'
 import { spendBlocked } from '../usage/cap.ts'
 import { askCli } from './cli.ts'
 import { askDirect } from './client.ts'
@@ -63,6 +63,8 @@ export interface OneshotInput {
   cli?: OneshotCli
   /** 执行中的事件；直连时只有 text_delta 和 thinking 两种 */
   onEvent?: (ev: CliEvent) => void
+  /** 这家的并发名额占满了，在排队（true）、轮到了（false）；不用排的不调。界面据此说明为什么没动静 */
+  onWait?: (waiting: boolean) => void
 }
 
 export interface OneshotResult {
@@ -74,6 +76,8 @@ export interface OneshotResult {
   stopped?: boolean
   /** 走的是直连接口 */
   direct: boolean
+  /** 这次花了多少；没有单价算不出来、或者一个 token 都没用的没有 */
+  cost?: Money
 }
 
 /**
@@ -128,21 +132,29 @@ async function askApi(o: OneshotInput): Promise<OneshotResult> {
   const model = stripLongContext(getCli(run.cli), runModelName(run, settings))
   const slot = new ApiSlot(api.id, api.name)
   // 和对话共用这家的并发名额，不然会撞限流；排队等的时间不算进超时
-  if (!(await slot.take(o.signal ?? new AbortController().signal)))
-    return { text: '', error: t('已停止'), stopped: true, direct: true }
+  let waited = false
+  const got = await slot.take(o.signal ?? new AbortController().signal, () => {
+    if (!waited) o.onWait?.(true)
+    waited = true
+  })
+  if (waited) o.onWait?.(false)
+  if (!got) return { text: '', error: t('已停止'), stopped: true, direct: true }
   try {
     const own = run.tier ? cs.tiers[run.tier.id].maxOutput : 0
+    const spec: OneshotSpec = ONESHOT_JOBS[job]
     const r = await askDirect(api, {
       model,
+      noThink: spec.noThink,
       maxOutput: await outputCap(job, model, api, own),
-      timeoutMs: ONESHOT_JOBS[job].timeoutMs,
+      timeoutMs: spec.timeoutMs,
       ...withLang(job, o.prompt),
       signal: o.signal,
       onEvent: (e) => o.onEvent?.(e.type === 'text' ? { ...e, type: 'text_delta' } : { ...e, delta: true }),
     })
-    if (r.usage) await noteOneshot({ job, project: o.project, api, model, tokens: r.usage })
-    if (r.stopped) return { text: r.text, error: r.error, stopped: true, direct: true }
-    return r.error ? fail(r.error, { text: r.text }) : { text: r.text, direct: true }
+    const cost = r.usage && (await noteOneshot({ job, project: o.project, api, model, tokens: r.usage }))
+    const spent = cost && { cost }
+    if (r.stopped) return { text: r.text, error: r.error, stopped: true, direct: true, ...spent }
+    return r.error ? fail(r.error, { text: r.text, ...spent }) : { text: r.text, direct: true, ...spent }
   } finally {
     slot.drop()
   }
@@ -155,8 +167,8 @@ async function outputCap(job: OneshotJob, model: string, api: ApiConfig, own: nu
 }
 
 /**
- * 回复语言：走 CLI 的由 invokeCli 统一补，直连不经过它，在这里补同样的两处（系统说明和末尾提醒）。
- * 标题不补：它要跟着用户消息的语言，不跟界面语言
+ * 回复语言：走 CLI 的由 invokeCli 统一补（只要一段文字、换了极简系统提示的除外，见 ./cli.ts），
+ * 直连不经过它，在这里补同样的两处（系统说明和末尾提醒）。标题不补：它要跟着用户消息的语言，不跟界面语言
  */
 const withLang = (job: OneshotJob, prompt: string) =>
-  job === 'title' ? { prompt } : { system: promptLangRules(), prompt: withLangReminder(prompt) }
+  job === 'title' ? { prompt } : { system: promptLangRules(), prompt: `${prompt}\n\n${oneshotLangReminder()}` }

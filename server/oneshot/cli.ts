@@ -7,6 +7,7 @@ import { getCli, type CliDefinition } from '../../shared/clis.ts'
 import { t } from '../../shared/i18n.ts'
 import { stripLongContext } from '../../shared/models/limits.ts'
 import { ONESHOT_JOBS } from '../../shared/oneshot/jobs.ts'
+import { oneshotLangReminder, promptLangRules } from '../../shared/prompt-lang.ts'
 import { bareModel } from '../../shared/providers/ref.ts'
 import { runCliSettings, runSettings } from '../../shared/settings.ts'
 import type { TokenTotals } from '../../shared/usage.ts'
@@ -80,7 +81,7 @@ export async function noteCliUse(
   const entries = await mergedModelCatalog().catch(() => [])
   const used = usedModel(meter.reported(), { def, api, model: meter.picked, entries })
   const model = bareModel(stripLongContext(def, used))
-  await noteOneshot({
+  return noteOneshot({
     ...o,
     api,
     def,
@@ -116,7 +117,7 @@ export async function askCli(o: OneshotInput): Promise<OneshotResult> {
     },
     cwd,
     env: childEnv(cs.env),
-    input: o.prompt,
+    input: textOnlyInput(o),
     signal: o.signal,
     timeoutMs,
     askUser: via.askUser,
@@ -132,8 +133,9 @@ export async function askCli(o: OneshotInput): Promise<OneshotResult> {
       o.onEvent?.(ev)
     },
   })
-  await noteCliUse(def, cs.api, meter, { job, project: o.project })
-  const fail = (error: string, more = {}): OneshotResult => ({ text, error, direct: false, ...more })
+  const cost = await noteCliUse(def, cs.api, meter, { job, project: o.project })
+  const spent = cost && { cost }
+  const fail = (error: string, more = {}): OneshotResult => ({ text, error, direct: false, ...spent, ...more })
   if (r.killed === 'stopped') return fail(t('已停止'), { stopped: true })
   if (r.killed === 'timeout') return fail(t('超过 {n} 分钟没有完成，已停止', { n: timeoutMs / 60_000 }))
   if (r.spawnError)
@@ -146,8 +148,15 @@ export async function askCli(o: OneshotInput): Promise<OneshotResult> {
     )
   if (result ? !result.ok : r.code !== 0)
     return fail(t('{cli} 执行失败：{detail}', { cli: def.name, detail: failDetail(result?.error, errors, r) }))
-  return { text, direct: false }
+  return { text, direct: false, ...spent }
 }
+
+/**
+ * textOnly 跑的 CLI 换了极简系统提示，invokeCli 不再补回复语言，写在提示词最后。
+ * 标题不补：它要跟着用户消息的语言
+ */
+const textOnlyInput = (o: OneshotInput) =>
+  o.cli?.textOnly && o.job !== 'title' ? `${o.prompt}\n\n${promptLangRules()}\n\n${oneshotLangReminder()}` : o.prompt
 
 /** 失败的细节：结果里的原因、中途报的错、stderr 的最后几行 */
 const failDetail = (error: string | undefined, errors: string[], r: ProcessResult) =>

@@ -2,10 +2,10 @@
  * 直连模型接口的三种协议：拼请求、解析流式返回。纯函数，不碰网络（发请求在 server/oneshot/client.ts）。
  * 设置页的「测试连接」「测速」也用这里的地址和请求头，一份写法
  *
- * 只做一次问答：一段系统说明 + 一段提示词，不带工具、不续会话、不指定思考强度（用模型自己的默认）
+ * 只做一次问答：一段系统说明 + 一段提示词，不带工具、不续会话。思考用模型自己的默认，noThink 的在厂家登记过写法时关掉
  */
 import type { ApiConfig, ApiProtocol } from '../accounts.ts'
-import { ANTHROPIC_VERSION, apiBaseUrl } from '../cli/api-vendors.ts'
+import { ANTHROPIC_VERSION, apiBaseUrl, noThinkBody } from '../cli/api-vendors.ts'
 import type { TokenTotals } from '../usage.ts'
 
 /** 发请求要用到的几项；apiKey 只进请求头，不进地址、不进日志和报错 */
@@ -49,9 +49,10 @@ export function directHeaders(api: Pick<DirectApi, 'protocol' | 'apiKey' | 'auth
 /** 拼一次流式问答。model 传接口认的模型名（不带 CLI 的 provider 前缀） */
 export function directRequest(
   api: DirectApi,
-  o: { model: string; prompt: string; system?: string; maxOutput: number },
+  o: { model: string; prompt: string; system?: string; maxOutput: number; noThink?: boolean },
 ): DirectRequest {
   const { model, prompt, system, maxOutput } = o
+  const think = o.noThink ? noThinkBody(api) : {}
   const at = { url: directUrl(api), headers: directHeaders(api) }
   if (api.protocol === 'anthropic')
     return {
@@ -62,6 +63,7 @@ export function directRequest(
         stream: true,
         ...(system && { system }),
         messages: [{ role: 'user', content: prompt }],
+        ...think,
       },
     }
   if (api.protocol === 'openai-responses')
@@ -75,6 +77,7 @@ export function directRequest(
         store: false,
         ...(system && { instructions: system }),
         input: prompt,
+        ...think,
       },
     }
   return {
@@ -86,6 +89,7 @@ export function directRequest(
       // 不加这一项 OpenAI 协议的流里没有用量
       stream_options: { include_usage: true },
       messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }],
+      ...think,
     },
   }
 }

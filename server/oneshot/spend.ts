@@ -4,6 +4,7 @@ import type { CliDefinition } from '../../shared/clis.ts'
 import { apiMappedModel, apiModelInfo } from '../../shared/models/catalog.ts'
 import type { OneshotJob } from '../../shared/oneshot/jobs.ts'
 import { LedgerRow, type LOOKUP_JOB } from '../../shared/spend/ledger.ts'
+import { addMoney, type Money } from '../../shared/spend/money.ts'
 import { priceUsage } from '../../shared/spend/price.ts'
 import type { TokenTotals } from '../../shared/usage.ts'
 import { mergedModelCatalog } from '../cli/model-catalog-store.ts'
@@ -23,9 +24,9 @@ export interface OneshotSpend {
   reportedUsd?: number
 }
 
-/** 记一次；一个 token 都没用、也没花钱的（没连上、密钥不对）不记 */
-export async function noteOneshot(o: OneshotSpend) {
-  if (!Object.values(o.tokens).some((n) => n > 0) && !o.reportedUsd) return
+/** 记一次；一个 token 都没用、也没花钱的（没连上、密钥不对）不记。返回这次花了多少，没有单价算不出来的是空 */
+export async function noteOneshot(o: OneshotSpend): Promise<Money | undefined> {
+  if (!Object.values(o.tokens).some((n) => n > 0) && !o.reportedUsd) return undefined
   const entries = await mergedModelCatalog().catch(() => [])
   const { entry } = apiModelInfo(o.model, o.api, entries)
   const price = priceUsage(o.tokens, {
@@ -48,4 +49,5 @@ export async function noteOneshot(o: OneshotSpend) {
       runs: 1,
     }),
   )
+  return price.price ? addMoney(undefined, price.cost, price.currency) : undefined
 }

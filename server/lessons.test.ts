@@ -12,7 +12,9 @@ import {
   findLessons,
   globToRegExp,
   lessonMatches,
+  ALWAYS_CAP,
   lessonsPrompt,
+  unseenAtStart,
   normTags,
   upsertLesson,
 } from '../shared/lessons.ts'
@@ -73,17 +75,43 @@ test('提示：有工具时按文件的只给标题，没有工具时按预算�
   assert.equal(lessonsPrompt([], true, [], false), '')
 })
 
-test('提示有预算：有工具时整段不超过 1500 字，条目再多也只给一部分全文，其余列标题', () => {
-  const ls = Array.from({ length: 80 }, (_, i) => lesson(`规则 ${i}`, [], { rule: '很长的说明'.repeat(40) }))
+test('提示有预算：有工具时整段不超过 1500 字，哪儿都要照做的标题另算；条目再多也只给一部分全文', () => {
+  const ls = Array.from({ length: 200 }, (_, i) =>
+    lesson(`第 ${i} 条规则：标题也不短`, [], { rule: '很长的说明'.repeat(40) }),
+  )
   const p = lessonsPrompt(ls, true)
-  assert.ok(p.length <= PROMPT_CAP, `提示太长：${p.length}`)
-  assert.match(p, /另有 \d+ 条/)
+  assert.ok(p.length <= PROMPT_CAP + ALWAYS_CAP, `提示太长：${p.length}`)
+  // 放不下的如实说查得到，不说「面板会推送」：没写文件和命令的，执行中推不到
+  assert.match(p, /另有 \d+ 条放不下，动手前用 knowledge_lookup 查/)
+  assert.doesNotMatch(p, /面板会推送/)
+  // 放不下的照提示去查（什么条件都不写），标题都在里面
+  const all = findLessons(ls, [])
+  const unseen = unseenAtStart(ls)
+  assert.ok(unseen.length > 0 && unseen.every((l) => !p.includes(`- ${l.title}`) && all.includes(`- ${l.title}`)))
   const many = Array.from({ length: 200 }, (_, i) => lesson(`按文件的规则 ${i}`, [`src/m${i}/**`], { tags: ['界面'] }))
   const q = lessonsPrompt(many, true)
   assert.ok(q.length <= PROMPT_CAP, `提示太长：${q.length}`)
   assert.match(q, /面板会推送/)
   // 记教训的写法直接给出参数，不用先经 more_tools 查用法
   assert.match(q, /name 写 knowledge_record，arguments 照写/)
+})
+
+test('哪儿都要照做的教训：执行中推不到，新对话开头每条至少看得见标题', () => {
+  const ls = Array.from({ length: 20 }, (_, i) =>
+    lesson(`第 ${i} 条规矩：改完先说清楚改了什么再提交`, [], {
+      // 反引号里的多半是代码名，不是会跑的命令，不能当成「跑命令时会推」
+      rule: '每次都要，说清楚改了哪几处、为什么这么改，不要在 `useEffect` 里顺手改别的。',
+      cause: '用户说过 3 次：原话'.repeat(20),
+    }),
+  )
+  const byFile = Array.from({ length: 30 }, (_, i) => lesson(`按文件的规则 ${i}`, [`src/m${i}/**`]))
+  const p = lessonsPrompt([...byFile, ...ls], true)
+  assert.deepEqual(
+    ls.filter((l) => !p.includes(l.title)).map((l) => l.title),
+    [],
+  )
+  assert.doesNotMatch(p, /起因：/, '开头不带来历，位置留给规则')
+  assert.deepEqual(unseenAtStart([...byFile, ...ls]), [])
 })
 
 test('project_lessons 有预算：命中再多也只给最相关的全文，其余列标题', () => {

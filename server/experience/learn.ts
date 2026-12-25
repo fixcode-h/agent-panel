@@ -375,7 +375,11 @@ export async function recordExperience(
   agents: Agent[],
   input: ExperienceInput,
   taskId: string,
-): Promise<{ ok: boolean; info: string }> {
+): Promise<{
+  ok: boolean
+  info: string
+  /** 没记下的原因，给用户看（info 里还带着给 Agent 的下一步） */ why?: string
+}> {
   const kind = EXPERIENCE_KINDS.find((k) => k === input.kind)
   if (!kind) return { ok: false, info: `kind 只能是 ${EXPERIENCE_KINDS.join(' / ')}` }
   const vcs = (await detectVcs(project.path).catch(() => null))?.vcs
@@ -393,7 +397,7 @@ export async function recordExperience(
     await pathRoots(project, agents, vcs),
     { branch, taskId },
   )
-  if (!r.item) return { ok: false, info: `没记下：${r.why}。按「经验记什么」改好再记` }
+  if (!r.item) return { ok: false, info: `没记下：${r.why}。按「经验记什么」改好再记`, why: r.why }
   const item = { ...r.item, source: 'user' as const }
   const saved = await mutateProjectExperience(project, agents, (items) => {
     if (input.id && !items.some((x) => x.id === input.id)) return { items, result: '' }

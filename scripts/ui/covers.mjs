@@ -378,6 +378,14 @@ export const UI_SHARD_COVERS = {
     'web/src/pages/ProjectsPage.tsx',
     'web/src/pages/HomePage.tsx',
   ],
+  // 从以前的对话里找：开始找 → 停 → 勾、改、记错了 → 记下 → 教训列表里有；供应商报错再看一次
+  '07c-knowledge-history': [
+    'web/src/components/projects/knowledge/history/',
+    'web/src/components/projects/knowledge/ProjectKnowledgePage.tsx',
+    'web/src/components/projects/knowledge/lesson-scope.ts',
+    'shared/knowledge/history/',
+    'scripts/ui/seed/history.mjs',
+  ],
   // 四个小题合成一片：各自只有 8~13 步，固定开销（服务端 + 浏览器）占掉一半。
   // 四个分片原来各自断言的源码都登记在它名下，改哪一个都跑这一片
   '08-misc': [

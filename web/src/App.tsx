@@ -262,6 +262,7 @@ export function App() {
       openSettings: (section?: string) => setSettings((s) => ({ open: true, section, loaded: true, seq: s.seq + 1 })),
       closeSettings: () => setSettings((s) => ({ ...s, open: false })),
       openProject: (id?: string, section?: string, item?: string) => setProject({ open: true, id, section, item }),
+      closeProject: () => setProject((s) => ({ ...s, open: false })),
     }),
     [route, setRoute],
   )

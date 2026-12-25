@@ -40,6 +40,11 @@ export const toInput = ({ id, createdAt, updatedAt, ...rest }: Project): Project
   // 数据文件是用户可改的：保存的推荐读不出来时当作没有推荐
   initResult: readProjectProposal(rest.initResult),
 })
+/** 草稿改过没有。「初始化过」的时间不算：打开没初始化过的项目时面板自己会填，不是用户改的 */
+export const draftChanged = (draft: ProjectInput, project: Project) => {
+  const text = (d: ProjectInput) => JSON.stringify({ ...d, initializedAt: '' })
+  return text(draft) !== text(toInput(project))
+}
 export const folderName = (p: string) =>
   p
     .replace(/[\\/]+$/, '')

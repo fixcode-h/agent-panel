@@ -2,6 +2,8 @@ import type { ExperienceEdit, ProjectExperience } from '@shared/experience'
 import type { DistillRequest } from '@shared/knowledge/candidate'
 import { experienceContract as E } from '@shared/api-contract/experience'
 import { knowledgeContract as K } from '@shared/api-contract/knowledge'
+import { knowledgeHistoryContract as H } from '@shared/api-contract/knowledge-history'
+import type { HistoryEdit, HistoryScan } from '@shared/knowledge/history/types'
 import type { KnowledgeSkillDraft } from '@shared/knowledge/skill-draft'
 import { call } from './api/call'
 
@@ -43,4 +45,12 @@ export const knowledgeApi = {
   agentsPreview: (id: string, lessonIds: string[]) => call(K.agentsPreview, { params: { id }, body: { lessonIds } }),
   writeAgents: (id: string, lessonIds: string[]) => call(K.writeAgents, { params: { id }, body: { lessonIds } }),
   restore: (id: string, lessonId: string) => call(K.restore, { params: { id }, body: { lessonId } }),
+}
+
+/** 「从以前的对话里找」（server/knowledge/history/routes.ts）：找的过程在后台跑，有进展时服务端通知这一页重取 */
+export const historyApi = {
+  view: (id: string) => call(H.view, { params: { id } }),
+  scan: (id: string, mode: HistoryScan['mode']) => call(H.scan, { params: { id }, body: { mode } }),
+  record: (id: string, ids: string[]) => call(H.record, { params: { id }, body: { ids } }),
+  edit: (id: string, iid: string, e: HistoryEdit) => call(H.edit, { params: { id, iid }, body: e }),
 }

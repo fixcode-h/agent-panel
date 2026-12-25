@@ -10,7 +10,8 @@
  */
 import { z } from 'zod'
 import type { AskQuestion, TaskRequest } from './tasks/request.ts'
-import { t } from './i18n.ts'
+import { inLang, LANGS, t } from './i18n.ts'
+import type { TaskMessage } from './schema.ts'
 
 /** 一条自动选过的记录：总览页按它列出来，点「去改」回到那个对话 */
 export const AwayPick = z.object({
@@ -74,6 +75,12 @@ export const awayNote = (picked: string[]) =>
   t('你不在，面板按 Agent 推荐的选项替你选了「{picked}」。回来想改，直接在这里告诉它。', {
     picked: picked.join('」「'),
   })
+
+/** 这条是面板替用户选的，不是用户自己答的：选的时候界面是哪种语言，那一行就是哪种语言 */
+export const isAwayPick = (m: Pick<TaskMessage, 'role' | 'text' | 'answers'>) =>
+  m.role === 'system' &&
+  !!m.answers?.length &&
+  LANGS.some((l) => m.text === inLang(l.id, () => awayNote(m.answers!.map((a) => a.answer))))
 
 /** 总览上「去改」时预先填进那个对话输入框的话：用户接着写改成什么就行 */
 export const awayRedoDraft = (p: Pick<AwayPick, 'items'>) =>

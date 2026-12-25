@@ -74,6 +74,8 @@ export interface DirectAsk {
   prompt: string
   system?: string
   maxOutput: number
+  /** 不用想的活：厂家登记过怎么关思考的就关掉 */
+  noThink?: boolean
   /** 整个请求最多多久（毫秒），0 不限：接口 5 分钟一个字都不发时 Node 自己会断开 */
   timeoutMs: number
   signal?: AbortSignal

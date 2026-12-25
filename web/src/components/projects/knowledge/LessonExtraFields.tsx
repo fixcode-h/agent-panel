@@ -8,17 +8,13 @@ import { Segmented } from '@/components/ui/segmented'
 import { Button } from '@/components/ui/button'
 import { knowledgeApi } from '@/lib/api-experience'
 import { toast } from '@/lib/toast'
+import { splitList } from './split-list'
 
 type Severity = ProjectLesson['severity']
 type Status = ProjectLesson['status']
 
 /** 命令触发键：命令里有空格，只按逗号、顿号、换行分 */
-const splitCommands = (s: string) =>
-  s
-    .split(/[,，、\n]+/)
-    .map((x) => x.trim())
-    .filter(Boolean)
-    .slice(0, 10)
+const splitCommands = (s: string) => splitList(s).slice(0, 10)
 
 /**
  * 项目教训二期加的几项（设计稿 4.3、4.7）：错的做法、提醒强度、状态、命令触发键，录入时算好的报错指纹只读显示。
