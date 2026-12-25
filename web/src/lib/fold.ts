@@ -49,14 +49,16 @@ function processBrief(process: TaskMessage[], helpers: number, notes: number, sk
       return v ? [{ tool: v.tool, call: panelCallName(x), failed: !!x.failed }] : []
     }),
   )
+  // 没改成的（被拦下、报错）不算改过，只算进末尾的「n 次失败」：只读的子任务写文件被拦，折叠行上却是「修改 find_chest.py」，
+  // 用户以为改了代码（2026-12-25）
+  const did = (kind: ToolUse['kind']) => tools.filter((x) => x.tool.kind === kind && !(kind === 'edit' && x.failed))
   const files = (kind: ToolUse['kind']) =>
     new Set(
-      tools
-        .filter((x) => x.tool.kind === kind)
+      did(kind)
         .map((x) => x.tool.label.trim())
         .filter(Boolean),
     )
-  const count = (kind: ToolUse['kind']) => tools.filter((x) => x.tool.kind === kind).length
+  const count = (kind: ToolUse['kind']) => did(kind).length
   const calls = (...names: string[]) => tools.filter((x) => names.includes(x.call)).length
   const read = files('read').size || count('read')
   const edited = [...files('edit')]

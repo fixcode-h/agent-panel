@@ -6,7 +6,8 @@ import type { Agent, ParamValues, TaskStep } from '../schema.ts'
 import { isMainStep } from '../flow/index.ts'
 import { clip } from '../text.ts'
 import { runMail, sendRunMessage } from '../run/state.ts'
-import { layeredBatch } from '../helper-batch.ts'
+import { pausedHelpers } from '../run/stops.ts'
+import { batchOutputs } from '../helper-batch.ts'
 import { approvedBrief, requestLogs, submitDiagnosis, updateBugCase, type DiagnosisInput } from '../bug/diagnosis.ts'
 import { resultLine, resultOf } from '../helper-summary.ts'
 import { changedFilesPart } from '../wrapup-prompt.ts'
@@ -55,6 +56,8 @@ interface OrchState {
   batches: Map<string, Promise<HelperBatch>>
   /** 节点 id → 叫醒它的 wait_results（有人给它传话时提前返回，不让话晚十几分钟才到） */
   wakers: Map<string, () => void>
+  /** 对话这一轮已经收完（停止、失败、做完都算）：之后才结束的子任务不再往对话里交，见 turnOver */
+  over?: boolean
 }
 const orchStates = new WeakMap<EngineHost, OrchState>() // 模块状态：运行时，按引擎宿主记，宿主重建后从头来
 
@@ -76,6 +79,13 @@ export function orchState(host: EngineHost): OrchState {
   }
   return st
 }
+
+/**
+ * 派它们的这一轮已经没人接结果了：被停下（用户停止、面板重启、回收），或者这一轮已经收完（CLI 失败时子任务跟着暂停）。
+ * 子任务的进程常比对话晚几十毫秒退出，照旧交回的话会把已经停下的对话又标成执行中：停止按钮变不回来、
+ * 再点也没有东西可停，对话末尾还冒出一行「子任务交回了结果」（用户 2026-12-25 报）
+ */
+export const turnOver = (host: EngineHost) => !!host.signal?.aborted || !!orchState(host).over
 
 /** 取走发给这个节点的消息：新架构从运行记录里取，旧任务用内存信箱 */
 export function takeMail(host: EngineHost, id: string) {
@@ -119,13 +129,6 @@ export function reviewsCode(agent: Agent | undefined, params?: ParamValues) {
   const target = params?.target ?? agent.params.find((p) => p.key === 'target')?.default
   return !target || target === '代码改动'
 }
-
-/** 交回时不分份额、整段交的：评审代码的意见要逐条处置 */
-export const wholeReport = (host: EngineHost) => (k: TaskStep) =>
-  reviewsCode(
-    host.agents.find((a) => a.id === k.agentId),
-    k.params,
-  )
 
 /** 派评审代码时交接单缺了必填的，返回要补什么；不缺返回空 */
 export function briefMissing(spec: HelperSpec) {
@@ -245,7 +248,8 @@ const RETRY_HINT = (id: string) =>
 
 /**
  * 用工具交的总结放在原文前面：弱模型的原文开头多是「I'll start by reading…」这类过程话，
- * 真正的结论在后面、被截掉了就看不到（DeepSeek 实跑 2026-11-22）
+ * 真正的结论在后面（DeepSeek 实跑 2026-11-22）。总结和原文一样不限字数（原来截到 1500 字，用户 2026-12-25 定不限）：
+ * 有个调研的总结写了两千多字，「还没确认的、建议怎么办」正好在后半段被截掉
  */
 const summaryHead = (k: TaskStep) => {
   // 子任务改了哪些文件、各加减多少行，大量删除时告警（复盘 2026-11-26 §5-3）：派它的对话不用自己再 diff 一遍才发现被写坏的共享文件。
@@ -255,9 +259,9 @@ const summaryHead = (k: TaskStep) => {
     8,
     '这个子任务改了',
   )
-  const summary = k.submitted?.summary?.trim() ? `总结：${clip(k.submitted.summary.trim(), 1500)}` : ''
+  const summary = k.submitted?.summary?.trim() ? `总结：${k.submitted.summary.trim()}` : ''
   const head = [summary, changes].filter(Boolean).join('\n')
-  return head ? `${head}\n\n过程和原文：\n` : ''
+  return head ? `${head}\n\n原文：\n` : ''
 }
 
 /** 节点结束前等它派出的子 Agent 都结束，返回它没取回的结果（并进节点的输出） */
@@ -265,7 +269,18 @@ export async function settleHelpers(host: EngineHost, step: TaskStep) {
   return (await settleHelperBatch(host, step)).text
 }
 
-/** 同上，另外带上这一批交回结果的是哪几个子任务（步骤 id）：对话里那一行按它数个数 */
+/**
+ * 工作流节点说完了：等它派出的子任务都结束，没取回的结果并进它的输出。
+ * 等的时候被停下、子任务跟着暂停的按停止收：记成做完的话继续时直接跑下一个节点，这几个子任务再也没人接着做
+ */
+export async function withHelpers<R extends { ok: true; text: string }>(host: EngineHost, step: TaskStep, r: R) {
+  const late = await settleHelpers(host, step)
+  if (turnOver(host) && pausedHelpers(host.task, step.id).length)
+    return { ok: false as const, stopped: true, error: '' }
+  return late ? { ok: true as const, text: `${r.text}\n\n## 子 Agent 的结果\n${late}` } : r
+}
+
+/** 同 settleHelpers，另外带上这一批交回结果的是哪几个子任务（步骤 id）：对话里那一行按它数个数 */
 export async function settleHelperBatch(host: EngineHost, step: TaskStep): Promise<{ text: string; ids: string[] }> {
   const st = orchState(host)
   const kids = () => host.task.steps.filter((s) => s.parentId === step.id && s.slot === 'sub')
@@ -274,6 +289,12 @@ export async function settleHelperBatch(host: EngineHost, step: TaskStep): Promi
     n = kids().length
     await Promise.all(kids().map((k) => st.helpers.get(k.id) ?? Promise.resolve()))
   }
+  // 已经停下、收完了：不交回、不标执行中。被打断的继续执行时在原记录里接着跑（resumePausedHelpers），
+  // 已经做完的在续接说明里告诉它去取（shared/resume-kids.ts）；计划里等它们的步骤照常收口
+  if (turnOver(host)) {
+    settleHelperWaits(host)
+    return { text: '', ids: [] }
+  }
   const late = kids().filter((k) => !st.delivered.has(k.id) && st.helpers.has(k.id))
   for (const k of late) st.delivered.add(k.id)
   // 子任务都不在跑了、结果还没交到 CLI 手上：这一段也是在干活。不标的话看着像停下了，
@@ -281,14 +302,14 @@ export async function settleHelperBatch(host: EngineHost, step: TaskStep): Promi
   if (late.length && !host.halted) host.task.working = true
   // 计划里等这些子任务的步骤跟着收口：成功标完成，失败/被终止退回进行中
   settleHelperWaits(host)
-  const outputs = await layeredBatch(host.saveHandoff, late, wholeReport(host))
+  const outputs = batchOutputs(late)
   const text = late
     .map((k) =>
       k.status === 'done'
         ? `### ${k.title}${k.submitted?.verdict ? '' : resultLine(k)}\n${summaryHead(k)}${outputs.get(k.id) ?? (k.output || '（没有文字输出）')}`
         : (k.status === 'skipped' && st.errors.get(k.id)
-            ? `### ${k.title}\n（${clip(st.errors.get(k.id)!, 300)}）`
-            : `### ${k.title}\n（${STATUS_TEXT[k.status] ?? k.status}${st.errors.get(k.id) ? `：${clip(st.errors.get(k.id)!, 300)}` : ''}）`) +
+            ? `### ${k.title}\n（${st.errors.get(k.id)!}）`
+            : `### ${k.title}\n（${STATUS_TEXT[k.status] ?? k.status}${st.errors.get(k.id) ? `：${st.errors.get(k.id)!}` : ''}）`) +
           `\n${RETRY_HINT(k.id)}`,
     )
     .join('\n\n')

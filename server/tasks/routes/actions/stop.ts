@@ -1,7 +1,7 @@
 import { setChild } from '../../../../shared/children/task-child.ts'
 import { Hono } from 'hono'
 import { reportPending, trackWait } from '../../../../shared/task.ts'
-import { settleStopped } from '../../../../shared/tasks/settle.ts'
+import { settleStopped, stateBreaks, stoppedPatch } from '../../../../shared/tasks/settle.ts'
 import { subtreeTaskIds } from '../../../../shared/run/usage.ts'
 import { dropRequests } from '../../../exec/requests.ts'
 import { cancelWait, forgetNotes } from '../../../exec/steering.ts'
@@ -34,6 +34,21 @@ async function parkDiagnoses(s: TasksScope, id: string) {
     taskLog(tid, '停止：诊断报告还在等确认，落成已停止')
     await s.store.update(tid, tk)
   }
+}
+
+/**
+ * 记录还写着执行中、面板里却没有它的执行位：停止整棵树只动执行位里的，点多少次都没变化，
+ * 要等定时核对（state-sweep，最慢两分钟）才收掉（用户 2026-12-25 报「点了停止还这样」）。
+ * 用户点了停止就当场收口，按他停的记，不说「面板核对时发现」
+ */
+export async function settleLeftover(s: Pick<TasksScope, 'live' | 'startQueue' | 'store'>, id: string) {
+  if (s.live.has(id) || s.startQueue.has(id)) return
+  await s.store.edit(id, (tk) => {
+    // 后台命令、合并跟着停止一起停了，只看记录还写不写着执行中
+    if (!stateBreaks(tk, { live: false, queued: false, jobs: 0, merging: true }).includes('orphan')) return null
+    taskLog(id, '停止：没有在执行，记录还写着执行中，直接收口', { status: tk.status, working: tk.working })
+    return stoppedPatch(tk, 'user')
+  })
 }
 
 /** 用户停止这个对话：停止按钮、提问窗口的关闭都走这里 */
@@ -75,6 +90,7 @@ export function stopRoutes(s: TasksScope): Hono {
     // 等这个对话停稳再回：返回的就是停下后的状态，按钮马上从「停止」变回来，不用等下一次推送（用户报过）。
     // 进程已经结束，一般几十毫秒；收不完的最迟由 watchStop 收口（settleBefore 有上限）
     await settleBefore(s.live.get(id))
+    await settleLeftover(s, id)
     await parkDiagnoses(s, id)
     await cancelUserActions(s, id)
     // 停止就是先别干了：它挂着的「等别的对话」一起撤掉，到了也不叫醒它（ADR 0099）

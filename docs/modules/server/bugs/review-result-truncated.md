@@ -16,6 +16,10 @@
 - 交接目录在 CLI 启动前建好并放行；评审、验收上限放宽到 2 万字。
 - 子对话汇报、节点 / 委派结果、验收和评估意见、计划执行结果、主角色输出、收尾请求、子对话状态摘要超长时都存全文并写明路径（`clipToFile` / `clipWithFile`）。
 
+## 后续（2026-12-25）
+
+用户定「子任务交回不要限制字数」：子任务交回派它的对话改成全文，不再有 4000 字 / 2 万字上限和一批 12000 字的份额。上面的存文件只剩节点交给下游、子对话汇报等在用。
+
 ## 防线
 
-- `server/tasks/inbox-file.test.ts`；教训 `docs/lessons/self-drive.md`「给模型的内容截断必须留全文指针」。
+- `server/tasks/inbox-file.test.ts`、`server/tasks/helper-full-return.test.ts`；教训 `docs/lessons/self-drive.md`「给模型的内容截断必须留全文指针」。

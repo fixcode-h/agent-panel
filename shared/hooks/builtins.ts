@@ -85,7 +85,7 @@ const DEFS: Omit<BuiltinHook, 'defaultOn'>[] = [
     name: () => t('只读身份守卫'),
     description: () =>
       t(
-        '调研、评审、排查分析这类只读的角色，以及只统筹不动手的父对话，要改文件时直接拒绝并说明原因；项目 .tmp/ 和系统临时目录里的临时文件放行',
+        '调研、评审、排查分析这类只读的角色，以及只统筹不动手的父对话，要改文件时直接拒绝并说明原因；对话目录、项目 .tmp/ 和系统临时目录里的临时文件放行',
       ),
     tier: 'minimal',
     params: [extraCommands(() => t('只读角色另外不许跑的命令前缀，一行一个，例如 make deploy'))],
@@ -259,7 +259,7 @@ const DEFS: Omit<BuiltinHook, 'defaultOn'>[] = [
     id: 'temp-file-guard',
     event: 'tool.before',
     name: () => t('临时文件位置守卫'),
-    description: () => t('往盘符根目录、面板的数据目录里写文件时拒绝，说明临时文件该放到项目的 .tmp/ 或系统临时目录'),
+    description: () => t('往盘符根目录、面板的数据目录里写文件时拒绝，说明临时文件该放到这个对话的对话目录'),
     tier: 'strict',
     params: [
       {

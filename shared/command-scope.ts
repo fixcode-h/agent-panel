@@ -12,6 +12,7 @@
 import type { CommandVerdict } from './command-rules/index.ts'
 import { commandSegments } from './hooks/defs.ts'
 import { unwrapShell } from './shell-command.ts'
+import { inlineScript } from './shell/inline-script.ts'
 import { programName, stripHeredocs } from './shell/parse.ts'
 
 /** 按段拆开、去掉 heredoc 正文后的命令段（外壳 cmd /c、bash -lc 这类先剥掉） */
@@ -152,6 +153,41 @@ const QUICK = new Set([
   'mi',
   'ri',
   'sls',
+  // PowerShell 管道里挑、排、数、换格式的，和换目录：自己不花时间，慢的是管道前面那条
+  // （用户 2026-12-25 的真实对话：`rg … | Select-Object -First 60` 记成了 select-object 60，下次直接被拦）
+  'select-object',
+  'select',
+  'where-object',
+  '?',
+  'sort-object',
+  'group-object',
+  'group',
+  'measure-object',
+  'measure',
+  'compare-object',
+  'get-unique',
+  'format-table',
+  'format-list',
+  'ft',
+  'fl',
+  'out-string',
+  'out-null',
+  'out-host',
+  'convertto-json',
+  'convertfrom-json',
+  'convertto-csv',
+  'convertfrom-csv',
+  'import-csv',
+  'export-csv',
+  'get-date',
+  'get-command',
+  'gcm',
+  'get-itemproperty',
+  'push-location',
+  'pop-location',
+  'chdir',
+  'sl',
+  'gl',
 ])
 
 /** git 里可能跑很久的子命令（要联网或者扫大仓库）；其余（status、diff、log、add、commit、checkout……）都算快命令 */
@@ -319,12 +355,23 @@ const SHELL_WORDS = new Set([
   'done',
   'case',
   'esac',
+  // PowerShell 的关键字和转手执行脚本块的：慢不慢看里面那条
+  'foreach',
+  'foreach-object',
+  'switch',
+  'try',
+  'catch',
+  'finally',
+  'param',
+  'return',
+  'exit',
+  'throw',
 ])
 
 /**
  * 按实测用时归档用的命令「名字」：程序名加前两个不是选项的参数（`npm run build`、`cargo build`、`node scripts/x.mjs`），
  * 选项、重定向和更后面的参数不算，路径的反斜杠统一成 /。同一个名字下次再跑，按上次的用时判断该不该放后台
- * （server/command-rules/store.ts）。快命令（读写文件、查找、git 本地操作）没有名字，不记
+ * （server/command-rules/store.ts）。快命令（读写文件、查找、git 本地操作）和现写的脚本（`python - <<EOF`、`node -e`）没有名字，不记
  */
 export function commandKey(seg: string): string {
   // 子 shell 的括号拆段后留在头尾：`( cd web && make dist )` 记成 make dist
@@ -338,7 +385,9 @@ export function commandKey(seg: string): string {
   // 不像程序名的开头（子 shell 的括号、function / if 这类关键字）不记：弱模型实跑里记出过 `(`、`function taskchanges 30` 这种键
   const head = segHead(s)
   if (!/^[a-z0-9_][\w.+-]*$/.test(head) || SHELL_WORDS.has(head)) return ''
-  const words = segArgs(s)
+  const args = segArgs(s)
+  if (inlineScript(head, args)) return ''
+  const words = args
     .split(/\s+/)
     .filter((w) => w && !/^[-/]{1,2}\w/.test(w) && !/^\d*[<>|&]/.test(w))
     .slice(0, 2)

@@ -7,11 +7,12 @@ import { FULL_SUITE_COMMAND } from '../../shared/schema.ts'
 import type { HookFacts } from '../../shared/hooks/index.ts'
 import { globMatch } from '../../shared/hooks/defs.ts'
 import { pluginTestSteps } from '../../shared/plugins/contrib.ts'
-import { classifySegment, runSegments } from '../../shared/command-scope.ts'
+import { classifySegment, commandKey, runSegments } from '../../shared/command-scope.ts'
 import { commandsOf, type ShellCommand } from '../../shared/shell/commands.ts'
 import { pushes } from '../../shared/shell/risky.ts'
 import { gitRestores } from '../../shared/shell/subcommands.ts'
 import type { CommandVerdict } from '../../shared/command-rules/index.ts'
+import { outputOf } from '../../shared/command-rules/output.ts'
 import { isUeAutomationCommand, isUeBuildCommand } from '../../shared/test-steps.ts'
 import {
   checkSearchCommand,
@@ -163,9 +164,15 @@ export function longDeny(c: GuardCtx, facts: HookFacts): string {
   const slow = slowStep(c, facts)
   if (slow)
     return `【面板】${slow.command.slice(0, 80)} 是项目测试步骤「${slow.name}」（要编译、跑得久），放在前台会撞上命令的超时、整段输出也会进上下文：用面板工具 run_background 交给面板跑（带上计划步骤），工具等到跑完再返回，只给错误、警告和结尾，完整日志存文件。`
+  const cmd = String(facts.tool?.input.command ?? '')
+  // 「输出很长」只在这次真会整段进上下文时才拦：后面接了 head、rg，或者写进了文件的照跑（shared/command-rules/output.ts）
+  const rule = (seg: string) => {
+    const v = c.commandRule?.(seg)
+    return v?.why === 'noisy' && outputOf(cmd, commandKey(seg)) === 'filtered' ? undefined : v
+  }
   for (const s of segs(facts)) {
     // 只看真正在跑的程序：cat、grep、git commit 这类快命令的参数里出现 e2e、--watch 不算；判定统一在 command-scope.ts 的 classifySegment
-    const k = classifySegment(s, { extra, suite: FULL_SUITE_COMMAND, rule: c.commandRule })
+    const k = classifySegment(s, { extra, suite: FULL_SUITE_COMMAND, rule })
     const head = `【面板】${s.slice(0, 80)}`
     const hand = '用面板工具 run_background 交给面板跑（带上计划步骤）：工具等到跑完再返回，只给错误、警告和结尾。'
     if (k.kind === 'service')

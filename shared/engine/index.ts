@@ -50,7 +50,7 @@ import {
 import { t } from '../i18n.ts'
 import { clip } from '../text.ts'
 import { runRecord, runTextTooLong, sendRunMessage } from '../run/state.ts'
-import { clipToFile, layeredBatch, WHOLE_OUTPUT } from '../helper-batch.ts'
+import { batchOutputs, clipToFile } from '../helper-batch.ts'
 import { runsSection, workflowCatalogText } from '../flow/run.ts'
 import { runFlowRunTurn } from '../flow/run-turn.ts'
 import { runTools } from '../flow/run-orch.ts'
@@ -120,9 +120,9 @@ import {
   settleHelperBatch,
   settleHelperWaits,
   settleHelpers,
+  withHelpers,
   statusTree,
   takeMail,
-  wholeReport,
 } from './helpers.ts'
 import type { AgentResult, Fail, AgentCall, HelperSpec, HelperBatch, Orchestra, EngineHost } from './host.ts'
 
@@ -167,13 +167,16 @@ export function helperGate(
      */
     wait(signal: AbortSignal, listen?: (signal: AbortSignal) => Promise<string | null>): Promise<string> | undefined {
       replying = false
-      if (carry) {
+      // 已经停下的不再交：没交进去的结果留着也没有 CLI 接
+      if (carry && !signal.aborted) {
         const late = carry
         carry = ''
         return Promise.resolve(helperPrompt(late))
       }
       const b = watching ?? batch()
       if (!b) return undefined
+      // 信号在挂监听之前就断了，监听收不到这一次：不先看一眼会一直等到子任务结束才返回
+      if (signal.aborted) return Promise.resolve('')
       watching = b
       return (async () => {
         const ac = new AbortController()
@@ -214,9 +217,9 @@ const MAX_DEPTH = 6
 const MAX_OUTPUT = 4000
 const now = () => new Date().toISOString()
 
-/** 节点 / 步骤的输出：太长时另存文件，交给下游的结果里写明去哪读；评审、验收（whole）要逐条处置，上限放宽 */
-async function storeOutput(host: EngineHost, step: TaskStep, text: string, whole = false) {
-  return clipToFile(host.saveHandoff, step, text, whole ? WHOLE_OUTPUT : MAX_OUTPUT, '开始之前请先读完。')
+/** 节点 / 步骤的输出：太长时另存文件，交给下游的结果里写明去哪读。子任务交回派它的对话不限字数，不走这里 */
+async function storeOutput(host: EngineHost, step: TaskStep, text: string) {
+  return clipToFile(host.saveHandoff, step, text, MAX_OUTPUT, '开始之前请先读完。')
 }
 
 /** 一次流程调用：在哪个工作流的哪个流程，挂在哪个节点的哪个入口下 */
@@ -669,8 +672,7 @@ async function runNodeSingle(
     if (r.ok && (inv.slot === 'review' || deciding)) r = await ensureVerdict(r, step, (q) => call(q + tail))
     if (!r.ok) return r
     // 节点派出去的子 Agent 是它工作的一部分：等它们都结束；它自己没取回的结果并进节点的输出
-    const late = await settleHelpers(host, step)
-    return late ? { ok: true, text: `${r.text}\n\n## 子 Agent 的结果\n${late}` } : r
+    return withHelpers(host, step, r)
   }
   const rework = (agentText: string, flowText: string) => body(++bodyRound, node.kind === 'flow' ? flowText : agentText)
   const r = atConfirm ? { ok: true as const, text: step.output } : await body(0, carry)
@@ -988,8 +990,7 @@ async function runNodeSteps(
     }
     if (res.ok && (inv.slot === 'review' || decidingHere)) res = await ensureVerdict(res, r, (q) => call(q + tail))
     if (!res.ok) return res
-    const late = await settleHelpers(host, r)
-    return late ? { ok: true, text: `${res.text}\n\n## 子 Agent 的结果\n${late}` } : res
+    return withHelpers(host, r, res)
   }
 
   const reworkText = (i: number, agentText: string, flowText: string) =>
@@ -1373,7 +1374,7 @@ function dispatchTools(oc: OrchCtx) {
       // 手动取走结果的路径：helperBatch 的入口只看「还没取走的子任务」，取走后就轮不到 settleHelpers，
       // 计划里等它们的那一步会永远停在等待中。这里直接收口（成功标完成、失败退回进行中）
       if (done.length) settleHelperWaits(host)
-      const outputs = await layeredBatch(host.saveHandoff, done, wholeReport(host))
+      const outputs = batchOutputs(done)
       return {
         done: done.map((s) => ({ ...helperReport(host, s), ...(outputs.has(s.id) && { output: outputs.get(s.id) }) })),
         running: steps.filter((s) => !over(s)).map((s) => helperReport(host, s)),
@@ -1788,7 +1789,7 @@ async function runHelper(
       siblings.length
         ? `## 同时进行的子 Agent\n下面这些和你同时执行，不要做它们的工作，也尽量不要改同一个文件：\n${siblings.map((x) => `- ${x}`).join('\n')}`
         : '',
-      `## 要求\n只完成上面这件事，不要做发起节点的其他工作。${reviewing ? `完成后用${promptLangWord()}简要总结结果，结果会交回给派你的 Agent。` : `最后调用 submit_result 工具交结果：state 写 done（做完）、unfinished（没做完）或 stuck（做不下去），summary 写结论和关键文件，没做完或卡住时 left 写还差什么、卡在哪。面板只按这个工具判断子任务做完没有，不看回复里写了什么；没做完就接着做，不要先交。回复本身用${promptLangWord()}写，会交回给派你的 Agent。`}\n交回时可能只带开头（全文另存文件）：先用几行写结论、关键文件和需要派你的 Agent 处理的事，细节放在后面。`,
+      `## 要求\n只完成上面这件事，不要做发起节点的其他工作。${reviewing ? `完成后用${promptLangWord()}简要总结结果，结果会交回给派你的 Agent。` : `最后调用 submit_result 工具交结果：state 写 done（做完）、unfinished（没做完）或 stuck（做不下去），summary 写结论和关键文件，没做完或卡住时 left 写还差什么、卡在哪。面板只按这个工具判断子任务做完没有，不看回复里写了什么；没做完就接着做，不要先交。回复本身用${promptLangWord()}写，会交回给派你的 Agent。`}\n结果全文交回、不截断：先用几行写结论、关键文件和需要派你的 Agent 处理的事，细节放在后面；边查边说的过程不用再写一遍。`,
     ].filter(Boolean)
     // 接着原来的子任务做（复看、重试）：会话里已经有需求和通用规则，只发新的和变了的段落（见 shared/prompt/delta.ts）
     const sessionKey = step.session || step.id
@@ -1830,8 +1831,9 @@ async function runHelper(
     if (ac.signal.aborted) return stopped()
     if (r.ok) {
       const late = await settleHelpers(host, step)
-      // 评审、测试验收的输出常比交接上限长：完整内容和节点一样存成文件，交回的结果里写明去哪读（只截开头会丢意见）
-      step.output = await storeOutput(host, step, late ? `${r.text}\n\n## 子 Agent 的结果\n${late}` : r.text, reviewing)
+      // 全文交回，不限字数（用户 2026-12-25 定）
+      const text = r.report || r.text
+      step.output = late ? `${text}\n\n## 子 Agent 的结果\n${late}` : text
       step.status = 'done'
     } else {
       // 被停止的暂停（被打断）：报告和界面才能说清「这一轮被停了、结论没出来」，继续时在原记录里接着做
@@ -2433,7 +2435,12 @@ export async function runEngineTurn(host: EngineHost) {
   host.changed(true)
 
   // 新架构里项目对话都是对话：父对话决定直接执行、交给子对话，还是用 start_workflow 启动工作流
-  if (task.mode !== 'workflow') return runConversationTurn(host, task.agentId)
+  // 这一轮收完后标一下：之后才退出的子任务不再往这个对话里交结果、也不再标执行中（见 turnOver）
+  if (task.mode !== 'workflow') {
+    const st = orchState(host)
+    st.over = false
+    return runConversationTurn(host, task.agentId).finally(() => (st.over = true))
+  }
 
   // 工作流运行（父对话 start_workflow 起的，不是子对话）：面板按流程图推着走，见 flow-run-turn.ts
   if (task.flowRun) return runFlowRunTurn(host, { runFlow, system, finish })

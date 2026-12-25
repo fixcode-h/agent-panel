@@ -25,7 +25,7 @@ function editedAfterSpawn(messages: Pick<TaskMessage, 'role' | 'at' | 'tools'>[]
   const spawns = (x: ToolUse) => panelToolIn(`${x.name ?? ''} ${x.label}`) === 'spawn_agents'
   const from = messages.filter((m) => m.role === 'agent' && m.at <= startedAt && m.tools.some(spawns))
   const tools = from.at(-1)?.tools ?? []
-  return tools.slice(tools.findIndex(spawns) + 1).some((x) => x.kind === 'edit')
+  return tools.slice(tools.findIndex(spawns) + 1).some((x) => x.kind === 'edit' && !x.failed)
 }
 
 export function childReviewStatus(

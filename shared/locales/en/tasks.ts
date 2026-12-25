@@ -330,6 +330,7 @@ export const EN_TASKS: Record<string, string> = {
   已复制输出: 'Output copied',
   '正在执行，等待输出…': 'Running — waiting for output…',
   '执行失败，没有输出': 'Failed with no output',
+  没改成: 'Not applied',
   '已停止，没有输出': 'Stopped with no output',
   '这条命令被停止之前没有输出。': 'This command produced no output before it was stopped.',
   '排队中，还没有输出': 'Queued — no output yet',

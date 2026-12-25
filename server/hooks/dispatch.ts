@@ -27,7 +27,7 @@ import { activePlan, planNowText, planProgress } from '../../shared/plan/index.t
 import { childReviewStatus } from '../../shared/review/status.ts'
 import { isChatMode } from '../../shared/conv-mode.ts'
 import { newPace, planPaceHint, type PaceState } from '../../shared/plan/pace.ts'
-import { DATA_DIR } from '../store.ts'
+import { DATA_DIR, TASK_FILES_DIR } from '../store.ts'
 import { forgetKnowledgePushes, knowledgePush } from './knowledge-push.ts'
 import { forgetModulePushes } from './module-push.ts'
 import { forgetStyleChecks, styleCheck } from './style-check.ts'
@@ -151,11 +151,18 @@ function identity(c: HookCallCtx): 'read-only' | 'coordinator' | 'planner' | 'do
 }
 
 /**
- * 临时文件位置：项目根的 .tmp/（AGENTS.md 约定的临时目录，已在 .gitignore），或系统临时目录里、又不在项目里的路径。
+ * 这个对话的对话目录（server/task-files.ts）：系统提示词让 Agent 把截图、临时脚本、中间结果放这里，守卫不能反过来拦
+ * （用户 2026-12-25 的真实对话：只读的调研照提示往 tests/ 写查询脚本，被当成改项目文件拒绝）
+ */
+const inTaskFiles = (c: HookCallCtx, p: string) => inside(path.join(TASK_FILES_DIR, c.task.id), p)
+
+/**
+ * 临时文件位置：对话目录、项目根的 .tmp/（AGENTS.md 约定的临时目录，已在 .gitignore），或系统临时目录里、又不在项目里的路径。
  * 项目本身放在系统临时目录里时（测试、临时克隆），项目里的文件照样算改项目
  */
 function scratchPath(c: HookCallCtx, f: string): boolean {
   const p = path.resolve(c.cwd, f)
+  if (inTaskFiles(c, p)) return true
   const roots = [c.cwd, c.project?.path].filter((x): x is string => !!x)
   if (roots.some((r) => inside(path.join(r, '.tmp'), p))) return true
   return inside(tmpdir(), p) && !roots.some((r) => inside(r, p))
@@ -168,7 +175,7 @@ function readOnlyDeny(c: HookCallCtx, who: string, facts: HookFacts, extra: stri
   if (who === 'docs') return docsCommitDeny(facts)
   if (tool.kind === 'edit') {
     const all = (tool.paths.length ? tool.paths : [tool.path]).filter(Boolean)
-    // 一次性的临时脚本、草稿（项目的 .tmp/、系统临时目录）不算改项目：以前一律拦，模型只好改用 stdin 喂脚本
+    // 一次性的临时脚本、草稿（对话目录、项目的 .tmp/、系统临时目录）不算改项目：以前一律拦，模型只好改用 stdin 喂脚本
     if (all.length && all.every((p) => scratchPath(c, p))) return ''
     if (who === 'planner') {
       // 方案文档、规范文件照写，只拦代码
@@ -183,7 +190,7 @@ function readOnlyDeny(c: HookCallCtx, who: string, facts: HookFacts, extra: stri
       if (files.length && files.every((r) => r && c.task.inlineEdit?.files.includes(r))) return ''
       return '【面板】你是只统筹不动手的父对话，不直接改文件：改动交给子对话（create_conversation）；确实是几行以内的微小改动，先调用 begin_inline_edit 登记要改的文件。'
     }
-    return '【面板】你是只读的角色，不改项目里的文件：把发现写进结果交回，要改的由派你的对话安排。'
+    return `【面板】你是只读的角色，不改项目里的文件：把发现写进结果交回，要改的由派你的对话安排。临时脚本、草稿可以写进对话目录（${path.join(TASK_FILES_DIR, c.task.id)}）。`
   }
   if (who === 'read-only' && tool.kind === 'shell') {
     // 按段比：`cd 项目 && git commit` 也要拦
@@ -211,11 +218,11 @@ function tempFileDeny(c: HookCallCtx, facts: HookFacts, allow: string[] = []): s
   if (!tool || tool.kind !== 'edit') return ''
   for (const f of tool.paths.length ? tool.paths : [tool.path].filter(Boolean)) {
     const p = path.resolve(c.cwd, f)
-    if (inside(c.cwd, p) || inside(tmpdir(), p) || allow.some((d) => d && inside(d, p))) continue
+    if (inside(c.cwd, p) || inside(tmpdir(), p) || inTaskFiles(c, p) || allow.some((d) => d && inside(d, p))) continue
     const root = path.parse(p).root
     const depth = path.relative(root, p).split(path.sep).filter(Boolean).length
     if (inside(DATA_DIR, p) || depth <= 2)
-      return `【面板】不要把文件写到 ${path.dirname(p)}：临时文件放项目的 .tmp/ 或系统临时目录（${tmpdir()}），用完清理。`
+      return `【面板】不要把文件写到 ${path.dirname(p)}：临时文件放这个对话的对话目录（${path.join(TASK_FILES_DIR, c.task.id)}）。`
   }
   return ''
 }

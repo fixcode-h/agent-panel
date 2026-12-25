@@ -1054,46 +1054,52 @@ test('子对话重试标记：去掉「（重试）」这类标记后和原标�
   assert.equal(retryBase('修登录'), '修登录')
 })
 
-test('子任务：输出超过交接上限时完整内容存成文件，不再只截开头', async () => {
+test('子任务交回不限字数：全文交回，不截断、不另存文件让派它的 Agent 再去读', async () => {
   const w = workflow([{ id: 's1', title: '一步', instructions: '一。' }])
-  const long = `验收结论：不通过\n${'🛑 R1 一条很长的意见。'.repeat(500)}\n🛑 R9 最后一条`
+  // 用户 2026-12-25：「子任务交回不要限制字数」。原来每个最多 4000 字、一批合计 12000 字
+  const long = (i: number) => `第 ${i} 份\n${'一条很长的意见。'.repeat(1500)}\n第 ${i} 份的最后一条`
   const saved: string[] = []
+  let got: { output?: string }[] = []
   const { task, host } = makeHost(w, async (call) => {
     if (call.step?.id === 'a/step/s1') {
-      const ids = call.orch!.spawn([{ title: '评审', instructions: '看 diff' }]).ids
-      await call.orch!.wait(ids, 1000)
+      const { ids } = call.orch!.spawn([1, 2, 3].map((i) => ({ title: `查 ${i}`, instructions: '查' })))
+      got = (await call.orch!.wait(ids, 1000)).done
       return '一步结果'
     }
-    return long
+    return long(Number(call.step!.title.slice(-1)))
   })
-  host.saveHandoff = async (_step, text) => {
-    saved.push(text)
+  host.saveHandoff = async (step, text) => {
+    saved.push(step.id + text.length)
     return '/tmp/handoff/h1.md'
   }
   await runEngineTurn(host)
-  const sub = task.steps.find((s) => s.slot === 'sub')!
-  assert.equal(saved[0], long, '完整输出交给 saveHandoff')
-  assert.match(sub.output, /完整内容在文件 \/tmp\/handoff\/h1\.md/)
-  assert.ok(sub.output.startsWith('验收结论：不通过'))
+  const all = [1, 2, 3].map(long)
+  assert.deepEqual(
+    task.steps.filter((s) => s.slot === 'sub').map((s) => s.output),
+    all,
+  )
+  assert.deepEqual(
+    got.map((x) => x.output),
+    all,
+  )
+  assert.deepEqual(saved, [])
 })
 
-test('子任务：输出超长但存不了文件时整段交回，不悄悄截掉后半段', async () => {
-  const w = workflow([{ id: 's1', title: '一步', instructions: '一。' }])
-  const long = `验收结论：不通过\n${'🛑 R1 一条很长的意见。'.repeat(500)}\n🛑 R9 最后一条`
-  const { task, host } = makeHost(w, async (call) => {
-    if (call.step?.id === 'a/step/s1') {
-      const ids = call.orch!.spawn([{ title: '评审', instructions: '看 diff' }]).ids
-      await call.orch!.wait(ids, 1000)
-      return '一步结果'
-    }
-    return long
-  })
-  host.saveHandoff = async () => {
-    throw new Error('ENOENT')
+test('节点交给下游的输出超过上限：完整内容存成文件并写明路径；存不了就整段交，不悄悄截掉后半段', async () => {
+  const long = `结论\n${'一条很长的说明。'.repeat(700)}\n最后一条`
+  const run = async (save: () => Promise<string>) => {
+    const { task, host } = makeHost(workflow([{ id: 's1', title: '一步', instructions: '一。' }]), async () => long)
+    host.saveHandoff = save
+    await runEngineTurn(host)
+    return task.steps.find((s) => s.id === 'a/step/s1')!.output
   }
-  await runEngineTurn(host)
-  const sub = task.steps.find((s) => s.slot === 'sub')!
-  assert.equal(sub.output, long)
+  const cut = await run(async () => '/tmp/handoff/s1.md')
+  assert.ok(cut.startsWith('结论') && cut.length < long.length)
+  assert.match(cut, /完整内容在文件 \/tmp\/handoff\/s1\.md/)
+  const whole = await run(async () => {
+    throw new Error('ENOENT')
+  })
+  assert.equal(whole, long)
 })
 
 test('子任务：被停止时标成打断，不像没开始过', async () => {

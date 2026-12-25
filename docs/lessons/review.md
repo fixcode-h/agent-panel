@@ -10,11 +10,11 @@ paths: shared/engine/review-loop.ts, shared/review/gate.ts, shared/review/since.
 - 起因：b027ca9 起门禁只认评审的「通过」，执行角色又不许驳回 🛑：一组统计口径被评审连退八次，三个小修复 1h22m 没交付（见 [ADR 0009](../adr/0009-review-findings-triaged.md)）。
 - 防线：`server/review-gate.test.ts`（不通过时按处置放行）、`server/core-agents.test.ts`（执行、评审的提示词）。
 
-## 子任务的输出和节点一样，超长存文件，不静默截断
+## 子任务交回不限字数，全文交回
 
-- 规则：`runHelper` 的结果走 `storeOutput`：超过 `MAX_OUTPUT` 时完整内容交给 `saveHandoff` 存文件，交回的结果写明路径。只 `clip` 会把评审后半段的 🛑 / 💭 丢掉，执行方看不到，下一轮又被提一遍。
-- 起因：评审输出 3～4 万 token，执行只看到开头 4000 字，h2 还专门说「上次第 8 条被截断」。
-- 防线：`server/engine-steps.test.ts` 的「输出超过交接上限时完整内容存成文件」。
+- 规则：子任务交回派它的对话不设字数上限，也不按一批的个数分份额：总结、原文、失败原因都给全文（`shared/helper-batch.ts` 的 `batchOutputs`、`shared/engine/helpers.ts` 的 `settleHelperBatch`）。只去掉前面边查边说的过程话（`finalReport`、`conclusionOnly`），去的时候从第一条像样的报告开始整段留着，不能按字数切。工作流节点交给下游的仍走 `storeOutput`（超过 `MAX_OUTPUT` 存文件、写明路径）。
+- 起因：先是评审输出 3～4 万 token，执行只看到开头 4000 字；加了「存文件 + 写路径」和一批 12000 字的份额后，用户 2026-12-25 的真实对话里过程话占满份额，近一万字的报告一个字没交回去，用户定「子任务交回不要限制字数」。
+- 防线：`server/engine-steps.test.ts`「子任务交回不限字数」、`server/tasks/helper-full-return.test.ts`。
 
 ## 评审花的是回合数：通过就收尾，别为建议再开一轮，评审只看代码
 

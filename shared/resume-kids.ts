@@ -3,6 +3,7 @@ import { activePlan, FAIL_PREFIX, isSettled, leftSteps, rollUp, setStatus, WRAP_
 import { askFirst, askFirstText, followed, HEARD_TEXT, isAskFirst, justHeard } from './plan/ask-first.ts'
 import { settleItem, STOPPED_NOTE } from './plan/settle.ts'
 import { stopReasonText, taskDeleted } from './task.ts'
+import { unreadHelpers } from './run/stops.ts'
 
 // 放在单独的文件里：shared/task.ts、shared/plan/index.ts 都快到行数上限（scripts/file-caps.json）
 
@@ -88,7 +89,7 @@ export function resumeNote(
   task: Pick<Task, 'stopReason' | 'steps' | 'runs' | 'flowRun'> & {
     plans?: Task['plans']
     stoppedJobs?: Task['stoppedJobs']
-  },
+  } & Partial<Pick<Task, 'messages' | 'turns'>>,
   resumed: string[] = [],
   failed: { id: string; title: string; error: string }[] = [],
 ): string {
@@ -116,6 +117,11 @@ export function resumeNote(
   if (helpers.length)
     lines.push(
       `- 中断时没跑完的子任务已经由面板在原来的会话里接着跑：${helpers.map((s) => `「${s.title}」（id ${s.id}）`).join('、')}。不要重新派，结果会照常交回给你；不需要了就用 stop_subtask 终止。`,
+    )
+  const unread = unreadHelpers(task)
+  if (unread.length)
+    lines.push(
+      `- 中断前已经做完的子任务：${unread.map((s) => `「${s.title}」（id ${s.id}）`).join('、')}，结果可能还没交到你手上。没看过的用 wait_results（ids 写上面的编号）取，不要重新派。`,
     )
   // 工作流运行由面板自己接着跑，走不到这里；剩下的是升级前在对话里 start_plan 起的老运行
   const runs = task.flowRun ? [] : (task.runs ?? []).filter((r) => r.status === 'stopped' || r.status === 'running')

@@ -5,6 +5,7 @@ import type { Alert, Task, TaskMessage, ToolUse } from '../../shared/schema.ts'
 import type { CliDefinition } from '../../shared/clis.ts'
 import type { AgentCall, AgentResult } from '../../shared/engine/host.ts'
 import { makeAlert } from '../../shared/alerts.ts'
+import { finalReport } from '../../shared/helper-batch.ts'
 import { dropAsked } from '../../shared/tasks/settle.ts'
 import { t } from '../../shared/i18n.ts'
 import { log } from '../log.ts'
@@ -168,7 +169,7 @@ export async function finishTurn(d: FinishDeps): Promise<AgentResult> {
   // 环境性失败重试成功：那一轮其实做成了，同样收成普通说明
   settleEnvStallNotes(envStallNotes)
   if (netNotes.length || contextNotes.length || envStallNotes.length) ctx.changed(true)
-  const done: AgentResult = { ok: true, text: texts.join('\n\n') }
+  const done: AgentResult = { ok: true, text: texts.join('\n\n'), report: finalReport(texts) }
   // 赋成 undefined 而不是 delete：保存时和旧记录合并，delete 掉的字段会被旧值补回来
   if (rewind) task.rewind = undefined
   const sysMsg = (text: string, error?: boolean, alert?: Alert) => {
