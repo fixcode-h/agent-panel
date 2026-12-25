@@ -367,6 +367,19 @@ test('长命令转后台：这个项目里实测跑过一分钟以上的命令�
   assert.match(longDeny({ ...ctx(), commandRule: slow }, sh('make docs')), /项目设置里定了交给面板跑/)
 })
 
+test('输出很长的命令：整段进上下文才转给面板，自己过滤过、写进文件的照跑（用户 2026-12-25 的真实对话）', () => {
+  const noisy = (seg: string) =>
+    seg.startsWith('npm run lint') ? ({ where: 'panel', by: 'learned', why: 'noisy' } as const) : undefined
+  const deny = (cmd: string) => longDeny({ ...ctx(), commandRule: noisy }, sh(cmd))
+  assert.match(deny('npm run lint 2>&1'), /输出很长[\s\S]*run_background/)
+  assert.equal(deny('npm run lint 2>&1 | rg -n "error" | head -20'), '')
+  assert.equal(deny('npm run lint | Select-Object -Last 40'), '')
+  assert.equal(deny('npm run lint > .tmp/lint.txt 2>&1'), '')
+  // 慢的照拦：过滤掉输出也一样要等
+  const slow = () => ({ where: 'panel', by: 'learned', why: 'slow', ms: 95_000 }) as const
+  assert.match(longDeny({ ...ctx(), commandRule: slow }, sh('npm run lint | head -20')), /跑过/)
+})
+
 test('UE 自动化测试守卫：Automation RunTests / Gauntlet 一律拦，项目测试步骤里配了也拦；编译和别的编辑器命令放行', () => {
   const user =
     '"G:/UE_5.4/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" G:/P/SPGame.uproject -ExecCmds="Automation RunTests SPGame;Quit" -unattended -nop4 -nosplash -nullrhi -testexit="Automation Test Queue Empty" -log'

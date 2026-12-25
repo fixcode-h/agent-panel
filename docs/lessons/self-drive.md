@@ -36,7 +36,7 @@ paths: server/tasks/children/**, server/tasks/merge/**, server/tasks/drive.ts, s
 
 ## 给模型的内容截断必须留全文指针，指针必须读得到
 
-- 规则：拼进提示词、交回结果的长文本只用 `clipToFile`（`shared/helper-batch.ts`）或 `inboxWithFile`（`server/tasks/inbox-file.ts`）截，写明全文路径；直接 `clip()` 只用于日志和界面摘要。全文存在交接目录，CLI 启动前用 `handoffDirOf` 建好并放行，不能「目录存在才放行」。评审、验收（whole）上限 `WHOLE_OUTPUT`。
+- 规则：拼进提示词的长文本、节点交给下游的输出只用 `clipToFile`（`shared/helper-batch.ts`）或 `inboxWithFile`（`server/tasks/inbox-file.ts`）截，写明全文路径；直接 `clip()` 只用于日志和界面摘要。全文存在交接目录，CLI 启动前用 `handoffDirOf` 建好并放行，不能「目录存在才放行」。子任务交回派它的对话不截（见 review.md「子任务交回不限字数」）。
 - 起因：用户 2026-11-02 报父对话「评审摘要被面板截断，完整结论没拿到」：保活 CLI 启动时交接目录还没有、没放行，之后存的全文读不到；子对话汇报、节点结果还有几处直接 `clip` 不留指针。
 - 防线：`server/tasks/inbox-file.test.ts`。
 

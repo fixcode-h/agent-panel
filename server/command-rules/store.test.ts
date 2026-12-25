@@ -78,3 +78,26 @@ test('跨行的引号内容、子 shell 的括号不记成命令的名字（弱�
     p: { 'npm run build': { runs: [{ ms: 90_000, chars: 0, at: 'x' }] } },
   })
 })
+
+test('输出长不长只按它自己的输出学：过滤过的不算；只读查询、现写的脚本不会因为输出长被转走', () => {
+  resetCommandRules()
+  const loud = { ms: 3_000, chars: 9000 }
+  for (let i = 0; i < 2; i++) {
+    noteCommandRun('p5', 'npm run lint 2>&1', loud)
+    noteCommandRun('p5', 'p4 opened', loud)
+    noteCommandRun('p5', "python -I - <<'EOF'\nprint(1)\nEOF", loud)
+    noteCommandRun('p5', 'rg -n "a" Script | Select-Object -First 60', loud)
+  }
+  noteCommandRun('p5', 'npm run lint 2>&1 | tail -20', { ms: 3_000, chars: 300 })
+  noteCommandRun('p5', 'npm run lint | tail -20', { ms: 3_000, chars: 300 })
+  noteCommandRun('p5', 'npm run lint > lint.txt', { ms: 3_000, chars: 0 })
+  assert.equal(commandVerdict('p5', 'npm run lint')?.why, 'noisy', '过滤后的字数说明不了它自己短了')
+  assert.equal(commandVerdict('p5', 'p4 opened'), undefined)
+  assert.deepEqual(
+    listCommandRules('p5').map((r) => [r.key, r.where]),
+    [
+      ['npm run lint', 'panel'],
+      ['p4 opened', 'fg'],
+    ],
+  )
+})

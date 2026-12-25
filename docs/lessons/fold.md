@@ -1,5 +1,5 @@
 ---
-paths: web/src/lib/fold.ts, shared/display-rules/registry.ts, shared/display-rules/text-form.ts, web/src/lib/fold-roles.ts, web/src/lib/fold-dispatch.ts, web/src/lib/fold-state.ts, web/src/components/tasks/FoldedRun.tsx, web/src/components/tasks/DispatchRow.tsx, web/src/components/tasks/route-context.tsx, shared/panel-tools.ts
+paths: web/src/lib/fold.ts, web/src/components/tasks/ToolRow.tsx, shared/shell/early-stop.ts, shared/display-rules/registry.ts, shared/display-rules/text-form.ts, web/src/lib/fold-roles.ts, web/src/lib/fold-dispatch.ts, web/src/lib/fold-state.ts, web/src/components/tasks/FoldedRun.tsx, web/src/components/tasks/DispatchRow.tsx, web/src/components/tasks/route-context.tsx, shared/panel-tools.ts
 ---
 
 # 回复的折叠和派单行
@@ -27,3 +27,9 @@ paths: web/src/lib/fold.ts, shared/display-rules/registry.ts, shared/display-rul
 - 规则：放行记录这类合并进别处显示、本身画成空的消息（`grantNotes().hidden`），在 `foldLayout` 里直接跳过，不当成「留在外面的一项」切断相邻的过程；以后再加「不单独画」的消息种类，也要在 `foldLayout` 里同样跳过。折叠行归总插件和别家 MCP 工具时按显示名写（「执行 Lua 5 次」），种类多了才把少的合成「其他操作」。插件工具请确认时认工具行，「还在执行」包括还没记耗时的调用（多数 CLI 的调用事件不带 running）。
 - 起因：用户 2026-12-05 截图，DeepSeek 连续在 UE 里执行 Lua，每次自动放行都记了一条没挂上卡片的系统消息（`running` 匹配一条都没认上），页面把它们合成一行「自动允许 28 次」，但每条都把折叠切成一行「其他操作 1 次 · 思考 1 次」，几十行都要单独展开。
 - 防线：`web/src/lib/fold.test.ts` 的「连续的自动放行记录合成一行」「别的工具按名字归总」，`server/grants/record.test.ts` 的「还没记耗时的插件工具也算在执行」。
+
+## 没做成的不算做过：被拦下、报错的写文件不写「修改 xxx」
+
+- 规则：把工具调用归总成「改了什么」的地方（折叠行、步骤的改动文件数、评审门禁的「改过没有」）都跳过 `failed` 的编辑，只计进「n 次失败」；工具行上不写 `+44`，写「没改成」。反过来，退出码不是 0 不一定是失败：`… | Select-Object -First 40` 取够行数就停掉前面的程序，退出码 255 但结果拿全了（`shared/shell/early-stop.ts`）。
+- 起因：用户 2026-12-25 的真实对话：只读子任务写脚本被拦，折叠行显示「修改 find_chest.py」，用户追问「你改代码了？」。
+- 防线：`web/src/lib/fold.test.ts`、`shared/review/edited-since.test.ts`、`shared/shell/early-stop.test.ts`。

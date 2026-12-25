@@ -1237,7 +1237,7 @@ export function taskReport(b: TaskExport, maxOutput = 4000, scope?: HelperScope)
   const outs = tk.steps.filter((s) => s.output.trim())
   if (outs.length) {
     lines.push('', '## 节点的最终输出（交给下游的内容）')
-    // 引擎已经把输出截到 MAX_OUTPUT，更长的全文存在 handoff 文件里、去向说明写在输出末尾（见 shared/engine/index.ts 的 storeOutput）。
+    // 节点的输出引擎已经截到 MAX_OUTPUT（子任务的是全文），更长的全文存在 handoff 文件里、去向说明写在输出末尾（见 shared/engine/index.ts 的 storeOutput）。
     // 这里按 maxOutput 再截一次正好切掉那句去向说明，分析时既看不到全文也不知道去哪读，所以原样输出
     for (const s of outs) lines.push('', `### ${s.title}（${s.id}）`, s.output.trim())
   }

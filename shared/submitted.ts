@@ -8,6 +8,7 @@
 import { z } from 'zod'
 import { VERDICT_ASK } from './prompt/letters/helper.ts'
 import { StageReportVersion } from './flow/stage-report.ts'
+import { joinReplies } from './helper-batch.ts'
 
 /** 评审、验收列出的一条意见；must：要执行的一方逐条处置（原来的高级 / 中级） */
 export const Blocker = z.object({
@@ -95,12 +96,12 @@ export const reviewBlockers = (
  * 要交结论的这一轮结束了却没调 submit_verdict：在同一个会话里补问一次，两次的输出合在一起。
  * 补问后还没交，由调用方按「没交结论」处理（不再默认通过）
  */
-export async function ensureVerdict<R extends { ok: boolean; text?: string }>(
+export async function ensureVerdict<R extends { ok: boolean; text?: string; report?: string }>(
   r: R,
   step: WithSubmitted,
   ask: (prompt: string) => Promise<R>,
 ): Promise<R> {
   if (!r.ok || verdictOf(step)) return r
   const again = await ask(VERDICT_ASK)
-  return again.ok ? { ...again, text: [r.text, again.text].filter(Boolean).join('\n\n') } : again
+  return again.ok ? { ...again, ...joinReplies(r, again) } : again
 }

@@ -10,6 +10,7 @@ import type { TaskStep } from './schema.ts'
 import { t } from './i18n.ts'
 import { CHILD_RESTART_MAX } from './stuck-child.ts'
 import { allowEnd, type BeforeEndDecision } from './hooks/index.ts'
+import { joinReplies } from './helper-batch.ts'
 import { verdictOf } from './submitted.ts'
 import { RESULT_ASK, VERDICT_ASK, stallRetryAsk } from './prompt/letters/helper.ts'
 
@@ -46,7 +47,7 @@ export async function runWithSummary(
   if (!again.ok) return again
   if (!resultOf(step))
     system(host, t('子任务补问了一次还是没有用 submit_result 交结果，做没做完不确定'), step.id, false)
-  return { ok: true, text: [r.text, again.text].filter(Boolean).join('\n\n') }
+  return { ok: true, ...joinReplies(r, again) }
 }
 
 /**

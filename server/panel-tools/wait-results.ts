@@ -73,6 +73,9 @@ export const WAIT_RESULTS: PanelTool = {
   def: () => ({
     name: WAIT_RESULTS_TOOL,
     title: '等结果',
+    // 子任务交回不限字数（用户 2026-12-25 定）。Claude Code 默认把 MCP 结果截在 25000 token，
+    // 认得这个标记的版本（2.1.91 起）放宽到它的硬上限；不认的 CLI 忽略
+    _meta: { 'anthropic/maxResultSizeChars': 500_000 },
     description:
       '等你名下还没出结果的事：派出的子任务、交给面板跑的后台命令和编译、挂着的「等别的对话」。一直等到有结果（或有人给你传话、用户发来消息）才返回，等待期间不占 API 名额，调一次就够，不用隔一会儿查一次；只交回上次取过之后新出的结果。做完前不要自己重复它们的工作。',
     inputSchema: {

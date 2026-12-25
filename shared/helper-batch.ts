@@ -2,8 +2,9 @@ import type { TaskStep } from './schema.ts'
 import { clip } from './text.ts'
 
 /**
- * 交回结果的截取：节点、子任务的输出超上限时存成文件只交开头，一批子任务交回时按总量分份额。
- * 对话模式自动交回（engine 的 settleHelpers）和工作流节点手动取（wait_results）走同一套，份额不各算各的
+ * 交回的结果怎么整理。工作流节点交给下游的输出超上限时存成文件只交开头；
+ * 子任务交回派它的对话不限字数（用户 2026-12-25 定），只去掉前面边查边说的过程话。
+ * 对话模式自动交回（engine 的 settleHelpers）和手动取（wait_results）走同一套
  */
 
 /** 把交回的完整内容存成文件，返回路径；存不了返回空串（宿主不支持、写盘失败） */
@@ -28,12 +29,6 @@ export async function clipToFile(
 }
 
 /**
- * 评审、测试验收这类要逐条处置的结果（whole）交回的上限：超出才存文件只交开头。
- * 原来和普通结果一样 4000 字，评审意见后半截要另读文件，父对话常常读不到就让评审「原样重述」（ADR 0041 第 14 节）
- */
-export const WHOLE_OUTPUT = 20000
-
-/**
  * 交回时去掉结论前面的过程话：子任务（尤其评审）边查边说「我先核对…」「再确认一点…」，这些整段跟着结论交回去，
  * 派它的对话要多读几千字（2026-12-11 实跑导出：两次评审 6.7k + 4.1k 字，一半是过程话）。
  * 有二级标题（总结、评审结论的「## …」）时从第一个二级标题开始交，前面没有标题的那些段落算过程话；
@@ -47,34 +42,35 @@ export function conclusionOnly(text: string): string {
   return text.slice(m.index)
 }
 
-/** 一批子任务交回结果的总字数，和每个至少留多少 */
-const HELPER_BATCH_CHARS = 12000
-const HELPER_SHARE_MIN = 1500
-const FULL_POINTER = /\n\n（完整结果有 \d+ 字，这里只附了开头。完整内容在文件 [^\n]+）$/
+/** 一条回复写到这么长，就不是「我先看看……」这种过程话了 */
+const REPORT_CHARS = 500
 
-/** 交回结果超出份额：只带开头（结论写在开头），后面写明全文在哪个文件；没存过文件的现存一份 */
-async function layeredOutput(save: SaveHandoff, step: TaskStep, output: string, share: number) {
-  const pointer = FULL_POINTER.exec(output)?.[0] ?? ''
-  const body = pointer ? output.slice(0, -pointer.length) : output
-  if (body.length <= share) return output
-  if (pointer) return `${clip(body, share)}${pointer}`
-  // 没存过文件的现存一份；存不了就整段交回，不截掉看不到的部分
-  return clipToFile(save, step, output, share, '需要细节时再读。')
+/**
+ * 一轮里的几条回复，哪些是真正的结果：从第一条有标题、或者写到 REPORT_CHARS 以上的开始算，前面几十上百字一条的过程话不要。
+ * 子任务查了 66 步、每步说一句，过程话先占满当时的 4000 字上限，最后那份近一万字、结论写在开头的报告一个字都没交回去
+ * （用户 2026-12-25 的真实对话）；上限去掉以后，它们还是会把结论压到几千字后面。一条像样的都没有时照旧全交
+ */
+export function finalReport(texts: string[]): string {
+  const real = (x: string) => x.length >= REPORT_CHARS || /^#{1,6} \S/m.test(x.replace(/^```[\s\S]*?^```/gm, ''))
+  return texts.slice(Math.max(0, texts.findIndex(real))).join('\n\n')
+}
+
+interface Reply {
+  text?: string
+  report?: string
+}
+/** 没交结果补问了一轮：两轮的回复接起来。补问那一轮多半只说一句「已交」，报告在前一轮里，两轮的都要带上 */
+export function joinReplies(a: Reply, b: Reply): { text: string; report?: string } {
+  const both = (x = '', y = '') => [x, y].filter(Boolean).join('\n\n')
+  const text = both(a.text, b.text)
+  return a.report || b.report ? { text, report: both(a.report ?? a.text, b.report ?? b.text) } : { text }
 }
 
 /**
- * 一批交回的结果按总量分：一批十几个子任务时每个都交 4000 字，一次就是好几万字压进派它的对话。
- * 子任务被要求把结论写在开头，超出份额的只带开头 + 全文文件的位置；whole 为真的（评审代码的意见要逐条处置）照旧整段交。
- * 返回 id → 去掉过程话、分过份额的输出（整段交的只去过程话）；没有输出的不在里面
+ * 一批子任务交回的输出：id → 去掉过程话的全文，没有输出的不在里面。
+ * 不设上限、也不按个数分份额（用户 2026-12-25：「子任务交回不要限制字数」）：原来每个 4000 字、一批合计 12000 字，
+ * 超出的只带开头 + 全文文件的位置，派它的对话不是漏看后半段，就是再花一轮去读文件
  */
-export async function layeredBatch(save: SaveHandoff, kids: TaskStep[], whole: (k: TaskStep) => boolean) {
-  const share = Math.max(HELPER_SHARE_MIN, Math.floor(HELPER_BATCH_CHARS / Math.max(1, kids.length)))
-  const outputs = new Map<string, string>()
-  for (const k of kids)
-    if (k.status === 'done' && k.output)
-      outputs.set(
-        k.id,
-        whole(k) ? conclusionOnly(k.output) : await layeredOutput(save, k, conclusionOnly(k.output), share),
-      )
-  return outputs
+export function batchOutputs(kids: TaskStep[]) {
+  return new Map(kids.filter((k) => k.status === 'done' && k.output).map((k) => [k.id, conclusionOnly(k.output)]))
 }

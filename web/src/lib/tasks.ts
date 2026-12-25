@@ -108,7 +108,7 @@ export function stepActivity(task: Task, id: string, deep = false) {
     (m) => m.role === 'agent' && (m.step === id || (deep && m.step.startsWith(id + '/'))),
   )
   const tools = msgs.flatMap((m) => m.tools)
-  const files = new Set(tools.filter((t) => t.kind === 'edit').map((t) => t.label))
+  const files = new Set(tools.filter((t) => t.kind === 'edit' && !t.failed).map((t) => t.label))
   const last = msgs.at(-1)
   const text = msgs
     .map((m) => m.text)
