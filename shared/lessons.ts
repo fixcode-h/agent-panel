@@ -1,6 +1,5 @@
 import type { GlobalLesson, ProjectLesson } from './schema.ts'
 // 循环引用（push.ts 也用这里的 globToRegExp）：两边都只在调用时用，模块加载时不取值，没问题
-import { lessonCommands } from './knowledge/push.ts'
 import { globRe } from './text-match/index.ts'
 
 /**
@@ -138,10 +137,12 @@ export function findLessons(
   const tags = normTags(opts.tags ?? []).map((x) => x.toLowerCase())
   if (!list.length && !q && !tags.length) {
     const tc = tagCounts(on)
+    // 哪儿都要照做的一条不落：执行中没有东西推它，新对话开头放不下时就是叫 Agent 来这里看全的
+    const always = on.filter(alwaysApplies)
+    const rest = on.filter((l) => !alwaysApplies(l))
+    const all = [titles(always, true, always.length), titles(rest, true)].filter(Boolean).join('\n')
     return [
-      on.length
-        ? `这个项目的教训（${on.length} 条），传 files 取相关条目的全文，或用 query / tags 查：\n${titles(on, true)}`
-        : '',
+      on.length ? `这个项目的教训（${on.length} 条），传 files 取相关条目的全文，或用 query / tags 查：\n${all}` : '',
       tc.length ? tagLine(tc) : '',
       gs.length ? `全局教训（${gs.length} 条，优先级低于项目教训）：\n${titles(gs)}` : '',
     ]
@@ -227,6 +228,11 @@ function pick<T extends ProjectLesson | GlobalLesson>(pool: T[], budget: number,
 
 /** 有面板工具时开头这一段的总字数上限：其余的按文件、命令、报错在执行中推送（shared/knowledge/push.ts），或用 knowledge_lookup 查 */
 export const PROMPT_CAP = 1500
+/**
+ * 哪儿都要照做、又放不下全文的，标题另有这么多字，不占上面那份。执行中没有东西能推它，开头再不写，
+ * Agent 就一直不知道有这条（2026-12-25：记了 20 条这样的，能看到的只有 5 条）
+ */
+export const ALWAYS_CAP = 2000
 /** 有面板工具时「所有改动都适用」的条目给全文的预算，每条全文最多多少字 */
 const CAP_FULL = 650
 const CAP_GLOBAL = 250
@@ -235,10 +241,64 @@ const CAP_ONE = 360
 const CAP_TAGS = 12
 
 /**
+ * 哪儿都要照做的：文件、命令、报错一样都没写，执行中推不到，只有新对话开头能给。
+ * 正文里有反引号的也算：那里面多半是代码名（`useEffect`），不是真会跑的命令
+ */
+export const alwaysApplies = (l: ProjectLesson) =>
+  !l.paths.length && !l.triggers.commands.length && !l.triggers.errors.length
+
+/** 有面板工具时开头给的写法：不带起因（那是给人看来历的），太长的截断 */
+function startText(l: ProjectLesson | GlobalLesson, withId: boolean) {
+  const x = lessonText({ ...l, cause: '' }, withId)
+  return x.length > CAP_ONE
+    ? `${x.slice(0, CAP_ONE - 1)}…（全文用 knowledge_lookup 查，query 写${withId ? '这条的 id' : '标题里的词'}）`
+    : x
+}
+
+/** 按预算从前往后给全文；第一条再长也给 */
+function takeFull<T extends ProjectLesson | GlobalLesson>(pool: T[], budget: number, withId: boolean) {
+  const out: T[] = []
+  let used = 0
+  for (const l of pool) {
+    const n = startText(l, withId).length
+    if (out.length && used + n > budget) break
+    out.push(l)
+    used += n
+  }
+  return out
+}
+
+/** 只列标题的一段：最多 cap 字，至少列一条；over 是没列上的 */
+function listTitles<T extends ProjectLesson | GlobalLesson>(ls: T[], cap: number, withId: boolean) {
+  const lines: string[] = []
+  let used = 0
+  for (const l of ls) {
+    const line = titleLine(l, withId)
+    if (lines.length && used + line.length + 1 > cap) break
+    lines.push(line)
+    used += line.length + 1
+  }
+  return { lines, used, over: ls.slice(lines.length) }
+}
+
+/** 开头带不带、先后：已经提炼进 AGENTS.md / 钩子的（promoted）、只在查询里出现的（hint）不带；置顶的排前面 */
+const atStart = (lessons: ProjectLesson[]) =>
+  lessons
+    .filter((l) => l.enabled && l.status !== 'promoted' && l.severity !== 'hint')
+    .sort((a, b) => Number(b.status === 'pinned') - Number(a.status === 'pinned'))
+
+/** 哪儿都要照做的里，哪几条连标题都放不进新对话开头：记的时候告诉用户，这几条 Agent 看不到（按没有命中意图词算） */
+export function unseenAtStart(lessons: ProjectLesson[]): ProjectLesson[] {
+  const all = atStart(lessons).filter(alwaysApplies)
+  return listTitles(all.slice(takeFull(all, CAP_FULL, true).length), ALWAYS_CAP, false).over
+}
+
+/**
  * 新会话开头的「项目教训」：tools 表示这次调用挂了面板工具，能按文件查；canRecord 表示还能自己记
  * （子任务只查不记，见 shared/engine/index.ts 的 Orchestra.lessons），不能记时不带记教训的说明，省下这段提示。
  * globals 是全局教训：所有项目共用，排在项目教训后面、优先级也更低。
- * 有工具时整段不超过 PROMPT_CAP：条目再多也只给最要紧的全文和放得下的标题，其余执行中由面板按命令、文件、报错推送。
+ * 有工具时整段不超过 PROMPT_CAP（哪儿都要照做的标题另算 ALWAYS_CAP）：条目再多也只给最要紧的全文和放得下的标题，
+ * 其余执行中由面板按命令、文件、报错推送。
  * 没有启用的条目时返回空串，不占提示
  */
 export function lessonsPrompt(
@@ -249,10 +309,7 @@ export function lessonsPrompt(
   /** 用户这次的需求原文：教训的意图词（triggers.intents）对得上的开头就给全文（ADR 0066） */
   request = '',
 ) {
-  // 已经提炼进 AGENTS.md / 钩子的（promoted）、只在查询里出现的（hint）开头不带；置顶的排前面
-  const on = lessons
-    .filter((l) => l.enabled && l.status !== 'promoted' && l.severity !== 'hint')
-    .sort((a, b) => Number(b.status === 'pinned') - Number(a.status === 'pinned'))
+  const on = atStart(lessons)
   const gs = globals.filter((l) => l.enabled)
   if (!on.length && !gs.length) return canRecord ? `## 项目教训\n${RECORD_HINT}` : ''
   if (!tools) return untooledPrompt(on, gs)
@@ -265,52 +322,44 @@ export function lessonsPrompt(
     canRecord && tc.length ? `${tagLine(tc, CAP_TAGS)}。记教训时优先用这些标签，不另造近义词` : '',
     canRecord ? RECORD_HINT : '',
   ].filter(Boolean)
-  // 「所有改动都适用」的条目给全文（每条截到 CAP_ONE），按文件的只给标题
-  const short = (l: ProjectLesson | GlobalLesson, withId: boolean) => {
-    const x = lessonText(l, withId)
-    return x.length > CAP_ONE ? `${x.slice(0, CAP_ONE - 1)}…（全文用 knowledge_lookup 查，query 写这条的 id）` : x
-  }
-  const takeFull = <T extends ProjectLesson | GlobalLesson>(pool: T[], budget: number, withId: boolean) => {
-    const out: T[] = []
-    let used = 0
-    for (const l of pool) {
-      const n = short(l, withId).length
-      if (out.length && used + n > budget) break
-      out.push(l)
-      used += n
-    }
-    return out
-  }
-  // 开头给全文的：意图词对上这次需求的（最多 3 条），和没有任何触发键的（路径、命令、报错都没写，执行中推不到它）
+  // 开头给全文的：意图词对上这次需求的（最多 3 条），和哪儿都要照做的（执行中推不到它）；按文件的只给标题
   const req = request.toLowerCase()
   const intent = req ? on.filter((l) => l.triggers.intents.some((w) => req.includes(w.toLowerCase()))).slice(0, 3) : []
-  const full = takeFull(
-    [
-      ...intent,
-      ...on.filter(
-        (l) =>
-          !intent.includes(l) &&
-          !l.paths.length &&
-          !l.triggers.commands.length &&
-          !l.triggers.errors.length &&
-          (l.status === 'pinned' || !lessonCommands(l).length),
-      ),
-    ],
-    CAP_FULL,
-    true,
-  )
-  const gfull = takeFull(
-    gs.filter((l) => !l.paths.length),
-    CAP_GLOBAL,
+  const first = [...intent, ...on.filter((l) => !intent.includes(l) && alwaysApplies(l))]
+  const full = takeFull(first, CAP_FULL, true)
+  // 全局教训执行中从不推送：没写文件的都算哪儿都要照做
+  const galways = gs.filter((l) => !l.paths.length)
+  const gfull = takeFull(galways, CAP_GLOBAL, false)
+  // 放不下全文的至少让它看见标题，项目的先给
+  const more = listTitles(
+    first.filter((l) => !full.includes(l) && alwaysApplies(l)),
+    ALWAYS_CAP,
     false,
   )
+  const gmore = listTitles(
+    galways.filter((l) => !gfull.includes(l)),
+    ALWAYS_CAP - more.used,
+    false,
+  )
+  const alwaysList = (x: { lines: string[]; over: unknown[] }) =>
+    x.lines.length
+      ? [
+          '下面这些也是哪儿都要照做的，只列标题；要看具体怎么做，用 knowledge_lookup 查标题里的词：',
+          ...x.lines,
+          x.over.length
+            ? `- 另有 ${x.over.length} 条放不下，动手前用 knowledge_lookup 查一遍（什么条件都不写就列出全部标题）`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : ''
   const fixed = [...head, ...tail].join('\n\n').length + 40
   let left =
     PROMPT_CAP -
     fixed -
-    full.reduce((n, l) => n + short(l, true).length + 2, 0) -
-    gfull.reduce((n, l) => n + short(l, false).length + 2, 0)
-  // 标题按剩下的预算放，放不下的只报个数
+    full.reduce((n, l) => n + startText(l, true).length + 2, 0) -
+    gfull.reduce((n, l) => n + startText(l, false).length + 2, 0)
+  // 按文件、命令生效的：标题按剩下的预算放，放不下的只报个数，用到时面板会推（全局的不推，只能自己查）
   const fit = (ls: (ProjectLesson | GlobalLesson)[], withId: boolean) => {
     const lines: string[] = []
     for (const l of ls) {
@@ -321,19 +370,21 @@ export function lessonsPrompt(
     }
     if (ls.length > lines.length)
       lines.push(
-        `- 另有 ${ls.length - lines.length} 条（改到相关文件、跑相关命令时面板会推送，也可以用 knowledge_lookup 查）`,
+        `- 另有 ${ls.length - lines.length} 条（${withId ? '改到相关文件、跑相关命令时面板会推送，也可以' : '改文件前'}用 knowledge_lookup 查）`,
       )
     return lines.join('\n')
   }
-  const rest = on.filter((l) => !full.includes(l))
-  const grest = gs.filter((l) => !gfull.includes(l))
+  const rest = on.filter((l) => !full.includes(l) && !alwaysApplies(l))
+  const grest = gs.filter((l) => !galways.includes(l))
   return [
     ...head,
     on.length ? '这个项目的教训：' : '',
-    full.map((l) => short(l, true)).join('\n\n'),
+    full.map((l) => startText(l, true)).join('\n\n'),
+    alwaysList(more),
     rest.length ? `下面这些按文件、命令、报错生效，只列标题：\n${fit(rest, true)}` : '',
     gs.length ? '### 全局教训（所有项目共用，只有用户能改）' : '',
-    gfull.map((l) => short(l, false)).join('\n\n'),
+    gfull.map((l) => startText(l, false)).join('\n\n'),
+    alwaysList(gmore),
     grest.length ? `只列标题：\n${fit(grest, false)}` : '',
     ...tail,
   ]

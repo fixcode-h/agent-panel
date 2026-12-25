@@ -189,6 +189,51 @@ test('走供应商的直连、不起 CLI，用量记进账本；最多输出不�
   )
 })
 
+test('有单价的把这次花了多少带回来（按原币种）；小活的提示词末尾不要求写绝对路径', async () => {
+  const base1 = settingsWith()
+  const settings = { ...base1, apis: [{ ...base1.apis[0], name: 'DeepSeek', models: ['deepseek-flash'] }] }
+  await saveSettings(settings)
+  answer = (_req, res) => res.end(streams.anthropic)
+  const run = agentRun({ cli: '', model: 'ds::deepseek-flash' }, settings)
+  const r = await askOneshot({ job: 'history', run, settings, prompt: '找一遍' })
+  assert.deepEqual(Object.keys(r.cost ?? {}), ['CNY'])
+  assert.ok(r.cost!.CNY! > 0)
+  const said = JSON.stringify(hits[0].body.messages)
+  assert.match(said, /继续用中文/)
+  assert.doesNotMatch(said, /绝对路径/, '经验、教训里的路径要相对项目根的')
+})
+
+test('这家的并发名额占满了：排队时告诉调用方，轮到了再说一声；不用排的不说', async () => {
+  const one = settingsWith()
+  const settings = { ...one, apis: [{ ...one.apis[0], maxConcurrent: 1 }] }
+  await saveSettings(settings)
+  const open: ServerResponse[] = []
+  answer = (_req, res) => void open.push(res)
+  const waits: string[] = []
+  const go = (name: string) =>
+    askOneshot({
+      job: 'history',
+      run: agentRun({ cli: '', model: 'ds::m1' }, settings),
+      settings,
+      prompt: name,
+      onWait: (on) => waits.push(`${name}:${on}`),
+    })
+  const until = async (ok: () => boolean) => {
+    while (!ok()) await new Promise((r) => setTimeout(r, 5))
+  }
+  const first = go('a')
+  await until(() => open.length === 1)
+  const second = go('b')
+  await until(() => waits.length === 1)
+  assert.deepEqual(waits, ['b:true'])
+  open[0].end(streams.anthropic)
+  assert.equal((await first).text, '好的')
+  await until(() => open.length === 2)
+  open[1].end(streams.anthropic)
+  assert.equal((await second).text, '好的')
+  assert.deepEqual(waits, ['b:true', 'b:false'])
+})
+
 test('直连失败不退回 CLI，错误里写明是哪一家', async () => {
   const settings = settingsWith()
   await saveSettings(settings)
@@ -238,6 +283,18 @@ test('用账号登录的、要读项目的走 CLI，用量一样进账本', asyn
   const rows = (await today()).filter((x) => x.job === 'title' && x.cli === 'claude')
   assert.equal(rows.length, before + 1)
   assert.equal(rows[0].api, '')
+  // 换了极简系统提示的，回复语言补在提示词最后；标题跟着用户说的话，不补
+  assert.doesNotMatch(readFileSync(cliLog, 'utf8'), /继续用中文/)
+  writeFileSync(cliLog, '')
+  await askOneshot({
+    job: 'history',
+    run: agentRun({ cli: 'claude', model: '' }, settings),
+    settings,
+    prompt: '找一遍',
+    cli: { textOnly: true },
+  })
+  assert.match(readFileSync(cliLog, 'utf8'), /找一遍[^]*继续用中文/)
+  writeFileSync(cliLog, '')
   r = await askOneshot({
     job: 'docs',
     run: agentRun({ cli: '', model: 'ds::m1' }, settings),
@@ -246,7 +303,7 @@ test('用账号登录的、要读项目的走 CLI，用量一样进账本', asyn
     needsCli: true,
   })
   assert.equal(r.direct, false)
-  assert.deepEqual([hits.length, cliCalls()], [0, 2])
+  assert.deepEqual([hits.length, cliCalls()], [0, 1])
   // CLI 报的是它自己的模型名（中转常报内部名字）：按选的那个记，不然没有单价、不算进上限
   assert.equal((await today()).find((x) => x.job === 'docs')?.model, 'm1')
   // 模型目录的联网查询也起 CLI，不在小活那张表里：漏记的话，走供应商时这笔钱不算进全局上限

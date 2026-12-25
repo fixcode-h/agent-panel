@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { t } from '@shared/i18n'
+import { useUnsaved } from '@/lib/nav/unsaved'
 import { Button } from './button'
 
 /**
@@ -22,6 +23,7 @@ export function UnsavedBar({
   disabled?: boolean
   busy?: boolean
 }) {
+  useUnsaved(true)
   return (
     <div
       data-unsaved-bar

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '@/lib/toast'
 import { FolderCog } from 'lucide-react'
 import type { Project, ProjectInput } from '@shared/schema'
@@ -7,6 +7,7 @@ import { derivedParams } from '@shared/agents/params'
 import { AssistDialog } from '@/components/assist/LazyAssistDialog'
 import { api } from '@/lib/api'
 import { useData, useNav } from '@/lib/data'
+import { useUnsaved } from '@/lib/nav/unsaved'
 import { projectChecks } from '@/lib/readiness'
 import { Modal, ModalHeader } from '@/components/ui/modal'
 import { dialogScrollClass } from '@/components/ui/dialog'
@@ -20,6 +21,7 @@ import { ProjectInitPanel } from './ProjectInitPanel'
 import {
   blank,
   folderName,
+  draftChanged,
   toInput,
   type AiSession,
   type ApplyAi,
@@ -239,6 +241,8 @@ function Body({
   })
   const caps = useCapsDraft({ project, draft, setDraft })
   const docs = useProjectDocs(project, draft.path)
+  const changed = useMemo(() => !!project && draftChanged(draft, project), [draft, project])
+  useUnsaved(changed || docs.changedDocs.length > 0)
   const initFlow = useProjectInit({
     project,
     draft,

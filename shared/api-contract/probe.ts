@@ -41,6 +41,7 @@ import { agentToolsContract as A } from './agent-tools.ts'
 import { toolGatewayContract as TG } from './tool-gateway.ts'
 import { mcpProxyContract as MP } from './mcp-proxy.ts'
 import { knowledgeContract as KN } from './knowledge.ts'
+import { knowledgeHistoryContract as KH } from './knowledge-history.ts'
 import { commandRulesContract as CR } from './command-rules.ts'
 import { mountsContract as MT } from './mounts.ts'
 import { sharedDocContract as SD } from './shared-doc.ts'
@@ -57,13 +58,28 @@ export interface ProbeReport {
   problems: string[]
 }
 
+type Hit = <E extends Endpoint>(
+  ep: E,
+  opts?: { params?: Record<string, string>; query?: Query; body?: unknown },
+) => Promise<never>
+type ProbeProject = Record<string, unknown> & { id: string; updatedAt: string }
+
+/** 项目设置：原样存回去（带读取时的版本）、记一条教训、问是不是面板源码；知识页只读的那几个 */
+async function probeProject(hit: Hit, p: ProbeProject) {
+  await hit(P.update, { params: { id: p.id }, body: { ...p, expectedUpdatedAt: p.updatedAt } })
+  await hit(P.addLesson, { params: { id: p.id }, body: { title: '契约探查的教训' } })
+  await hit(P.panelSource, { params: { id: p.id } })
+  await hit(P.capabilityProbe, { body: { projectId: p.id, path: String(p.path ?? '') } })
+  // 知识页「去处」：只读分组（写技能、AGENTS.md 会改项目文件，不在探查里做）
+  await hit(KN.destinations, { params: { id: p.id } })
+  // 「从以前的对话里找」：开始找要调模型，不在探查里做
+  await hit(KH.view, { params: { id: p.id } })
+}
+
 export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   const checked: string[] = []
   const problems: string[] = []
-  const hit = async <E extends Endpoint>(
-    ep: E,
-    opts: { params?: Record<string, string>; query?: Query; body?: unknown } = {},
-  ) => {
+  const hit: Hit = async (ep, opts = {}) => {
     const name = `${ep.method} ${ep.path}`
     const res = await send(ep.method, urlOf(ep.path, opts.params, opts.query), opts.body)
     if (!checked.includes(name)) checked.push(name)
@@ -106,18 +122,10 @@ export async function probeContracts(send: ProbeFetch): Promise<ProbeReport> {
   await hit(C.workflows)
   await hit(C.projectCategories)
   await hit(C.schedules)
-  const projects = (await hit(C.projects)) as (Record<string, unknown> & { id: string; updatedAt: string })[]
+  const projects = (await hit(C.projects)) as ProbeProject[]
 
-  // 项目设置：原样存回去（带读取时的版本）、记一条教训、问是不是面板源码；全局教训原样存回去
-  if (projects[0]) {
-    const p = projects[0]
-    await hit(P.update, { params: { id: p.id }, body: { ...p, expectedUpdatedAt: p.updatedAt } })
-    await hit(P.addLesson, { params: { id: p.id }, body: { title: '契约探查的教训' } })
-    await hit(P.panelSource, { params: { id: p.id } })
-    await hit(P.capabilityProbe, { body: { projectId: p.id, path: String(p.path ?? '') } })
-    // 知识页「去处」：只读分组（写技能、AGENTS.md 会改项目文件，不在探查里做）
-    await hit(KN.destinations, { params: { id: p.id } })
-  }
+  if (projects[0]) await probeProject(hit, projects[0])
+  // 全局教训原样存回去
   const lessons = await hit(P.globalLessons)
   await hit(P.saveGlobalLessons, { body: { lessons, confirmed: true } })
 

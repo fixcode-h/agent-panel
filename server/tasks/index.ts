@@ -82,6 +82,7 @@ import { sharedDirRoutes } from './shared-dir-routes.ts'
 import { createIdleAsk } from './idle-ask.ts'
 import { createBudget } from './budget.ts'
 import { createTaskLearner, learnRoutes } from './experience.ts'
+import { talkSource } from './talks.ts'
 import { createKeepAlive } from './keepalive.ts'
 import { createRun } from './run.ts'
 import { createAsks } from './asks.ts'
@@ -711,6 +712,8 @@ export function tasksApi(deps: {
     },
     /** 所有任务（列表用，只带用户消息）；用量统计按任务里的 turns 聚合 */
     list: () => store.list(),
+    /** 「从以前的对话里找」按项目列对话、读对话树 */
+    talks: talkSource(scope),
     /**
      * 这个会话的进程面板（两路占用 + 每行归属）。
      * 会话内存的 AI 分析（server/tasks/memory.ts）用同一份数据，保证报告和界面上的数字一致

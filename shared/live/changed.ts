@@ -21,6 +21,8 @@ export const CHANGED_RESOURCES = {
   mounts: '挂载到 Agent',
   /** 走供应商花的钱跨过了提醒线、到了全局上限，或者调了上限后又落回来（server/usage/ledger.ts）；平时每一笔不通知 */
   spend: '全局花费上限',
+  /** 「从以前的对话里找」有进展：开始了、找完了、记下了几条（server/knowledge/history）；keys 是项目 id */
+  'knowledge-history': '从以前的对话里找到的',
 } as const
 export type ChangedResource = keyof typeof CHANGED_RESOURCES
 

@@ -279,5 +279,14 @@ export const NavCtx = createContext<{
   closeSettings: () => void
   /** 打开项目设置弹窗；不传 id 是新建项目。section 指定打开哪一栏，item 是那一栏里要展开的条目（例如教训 id） */
   openProject: (id?: string, section?: string, item?: string) => void
-}>({ route: { page: 'home' }, go: () => {}, openSettings: () => {}, closeSettings: () => {}, openProject: () => {} })
+  /** 关掉项目设置（里面的按钮要跳到别的页面时用） */
+  closeProject: () => void
+}>({
+  route: { page: 'home' },
+  go: () => {},
+  openSettings: () => {},
+  closeSettings: () => {},
+  openProject: () => {},
+  closeProject: () => {},
+})
 export const useNav = () => useContext(NavCtx)

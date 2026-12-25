@@ -63,6 +63,17 @@ test('请求：密钥只在请求头里；三种协议各自的字段', () => {
   for (const x of [a, r, c, bearer]) assert.ok(!JSON.stringify([x.url, x.body]).includes('your-api-key'))
 })
 
+test('不用想的活：登记过的厂家关掉思考；换了地址的、没登记的不加字段，免得网关报错', () => {
+  const o = { model: 'm', prompt: '你好', maxOutput: 100, noThink: true }
+  const ds = (protocol: ApiProtocol, baseUrl = '') => ({ ...api(protocol, baseUrl), name: 'DeepSeek' })
+  const thinking = (a: Parameters<typeof directRequest>[0], x = o) => directRequest(a, x).body.thinking
+  assert.deepEqual(thinking(ds('anthropic')), { type: 'disabled' })
+  assert.deepEqual(thinking(ds('openai-chat')), { type: 'disabled' })
+  assert.equal(thinking(ds('anthropic'), { ...o, noThink: false }), undefined)
+  assert.equal(thinking(ds('anthropic', 'https://relay.example.com')), undefined)
+  assert.equal(thinking({ ...api('openai-chat', 'https://relay.example.com'), name: '自建' }), undefined)
+})
+
 test('Anthropic：思考、正文、用量（输入加回缓存）、停止原因', () => {
   const s =
     'event: message_start\n' +

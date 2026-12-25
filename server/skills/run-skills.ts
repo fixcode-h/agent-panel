@@ -102,14 +102,14 @@ const uniq = () => `${process.pid}-${Date.now()}-${randomUUID().slice(0, 8)}`
 export async function placeableSkillNames(): Promise<string[]> {
   const all = [
     ...(await entries()).map((e) => e.name),
-    ...(await skillDirs(panelSkillStore())),
-    ...(await skillDirs(legacySharedRoot())).filter((n) => !RETIRED_SKILLS.has(n)),
+    ...(await skillsIn(panelSkillStore())),
+    ...(await skillsIn(legacySharedRoot())).filter((n) => !RETIRED_SKILLS.has(n)),
   ]
   return [...new Set(all)]
 }
 
 /** root 下带 SKILL.md 的目录名 */
-async function skillDirs(root: string) {
+export async function skillsIn(root: string) {
   return (await readdir(root, { withFileTypes: true }).catch(() => []))
     .filter((d) => (d.isDirectory() || d.isSymbolicLink()) && existsSync(path.join(root, d.name, 'SKILL.md')))
     .map((d) => d.name)
@@ -118,7 +118,7 @@ async function skillDirs(root: string) {
 /** 面板里用户自己的全局技能：每轮都带（按项目的由项目能力开关管） */
 export async function panelGlobalSkills(): Promise<string[]> {
   const project = projectSkills()
-  return (await skillDirs(panelSkillStore())).filter((n) => !project.has(n))
+  return (await skillsIn(panelSkillStore())).filter((n) => !project.has(n))
 }
 
 async function swapIn(staging: string, root: string) {

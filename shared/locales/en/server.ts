@@ -26,6 +26,8 @@ export const EN_SERVER: Record<string, string> = {
 
   // 数据导入导出
   '有任务正在执行，等它们结束后再操作': 'Tasks are running. Try again after they finish.',
+  '正在从以前的对话里找教训，先在后台任务里停下来，或者等它找完':
+    'Looking through past conversations for lessons. Stop it under background jobs first, or wait for it to finish.',
   这类数据不能清理: 'This kind of data can’t be cleared',
   请选择要导出的数据: 'Select data to export',
   '不是 Agent 面板导出的数据文件': 'Not a data file exported from Agent Panel',

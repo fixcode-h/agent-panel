@@ -113,7 +113,8 @@ export function projectLessons(projects: ProjectStore, deps?: ProjectLessonDeps)
       if (item.action !== 'delete' && !current.some((l) => l.id === item.id))
         return { ok: false, project: undefined, info: t('这条教训已经不在了') }
       const saved = await persist(projectId, p, agents, applyReviewItem(current, item))
-      return { ...saved, info: '' }
+      // 没写成的原因要带回去给用户看，不能一起清掉
+      return saved.ok ? { ...saved, info: '' } : saved
     })
     queue = run.then(
       () => {},
@@ -175,7 +176,8 @@ export function projectLessons(projects: ProjectStore, deps?: ProjectLessonDeps)
       const agents = await agentList()
       const next = fn((await loadProjectLessons(p, agents)).lessons)
       if (typeof next === 'string') return { ok: false, project: undefined, info: next }
-      return { ...(await persist(projectId, p, agents, next)), info: '' }
+      const saved = await persist(projectId, p, agents, next)
+      return saved.ok ? { ...saved, info: '' } : saved
     })
     queue = run.then(
       () => {},

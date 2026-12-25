@@ -1,11 +1,11 @@
 /**
- * 对话标题：新建时先用第一条消息截一段，AI 第一次回复后让便宜的那一档模型按对话内容起一个短标题换上。
+ * 对话标题：新建时先用第一条消息截一段，AI 第一次回复后让便宜的那个模型（shared/providers/cheap.ts）按对话内容起一个短标题换上。
  * 每个对话只起一次（Task.autoTitle），起不出来就保留原来的标题，不打扰用户。
  */
-import { getCli } from '../../shared/clis.ts'
-import { tiersOn } from '../../shared/providers/tiers.ts'
-import type { Settings, Task } from '../../shared/schema.ts'
-import { agentRun, runCliSettings, type AgentRun } from '../../shared/settings.ts'
+import { cheapRun } from '../../shared/providers/cheap.ts'
+import type { Task } from '../../shared/schema.ts'
+import type { AgentRun } from '../../shared/settings.ts'
+import { mergedModelCatalog } from '../cli/model-catalog-store.ts'
 import { log } from '../log.ts'
 import { askOneshot } from '../oneshot/index.ts'
 import { getSettings } from '../settings.ts'
@@ -53,25 +53,12 @@ export function cleanTitle(text: string) {
   return s.length > 40 ? s.slice(0, 40) + '…' : s
 }
 
-/**
- * 起标题用谁：启用了全局三档就用弱档；没启用的跟着对话：对话点名了一家供应商的就用它这一轮的模型
- * （CLI 自己的三档是给它绑的那家配的，那家不一定有密钥），其余用对话那个 CLI（停用了就用默认的）的低档
- */
-export function titleRun(settings: Settings, started: AgentRun | undefined): AgentRun {
-  if (!tiersOn(settings.tiers)) {
-    if (started?.route.api) return started
-    if (started && getCli(started.cli) && runCliSettings(settings, started).enabled)
-      return agentRun({ cli: started.cli, model: '@low' }, settings)
-  }
-  return agentRun({ cli: '', model: '@low' }, settings)
-}
-
 /** 起一个标题；started 是对话这一轮用的谁。失败返回空 */
 export async function suggestTitle(task: Task, started: AgentRun | undefined): Promise<string> {
   const input = titleInput(task)
   if (!input) return ''
   const settings = await getSettings()
-  const run = titleRun(settings, started)
+  const run = cheapRun(settings, started, await mergedModelCatalog().catch(() => undefined))
   const r = await askOneshot({
     job: 'title',
     run,

@@ -41,6 +41,7 @@ import { EN_CONFIG_SCAN } from './en/config-scan.ts'
 import { EN_PLUGIN_WRAP } from './en/plugin-wrap.ts'
 import { EN_CLI_MORE } from './en/cli-more.ts'
 import { EN_EXPERIENCE } from './en/experience.ts'
+import { EN_KNOWLEDGE_HISTORY } from './en/knowledge-history.ts'
 import { EN_KNOWLEDGE_UI } from './en/knowledge-ui.ts'
 import { EN_FILE_REF } from './en/file-ref.ts'
 import { EN_MD_TABLE } from './en/md-table.ts'
@@ -205,6 +206,7 @@ export const EN: Record<string, string> = {
   ...EN_CLI_MORE,
   ...EN_EXPERIENCE,
   ...EN_KNOWLEDGE_UI,
+  ...EN_KNOWLEDGE_HISTORY,
   ...EN_FILE_REF,
   ...EN_MD_TABLE,
   ...EN_SHEET,

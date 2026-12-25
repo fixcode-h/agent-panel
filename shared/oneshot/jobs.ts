@@ -5,19 +5,23 @@
  */
 import { t } from '../i18n.ts'
 
-interface OneshotSpec {
+export interface OneshotSpec {
   /** 用量页上的名字 */
   label: string
   /** 整个请求最多多久（毫秒）；0 是不限，由用户点停止 */
   timeoutMs: number
   /** 最多输出多少 token：会思考的模型把思考也算在里面，给小了只剩思考、没有正文。实际还要和模型目录里的上限取小 */
   maxOutput: number
+  /** 不用想的活：能关思考的厂家就关掉，又快又省（厂家怎么关见 shared/cli/api-vendors.ts 的 noThink） */
+  noThink?: boolean
 }
 
 // 模块状态：常量，加载后不改
 export const ONESHOT_JOBS = {
-  title: { label: t('起标题'), timeoutMs: 2 * 60_000, maxOutput: 4_096 },
+  title: { label: t('起标题'), timeoutMs: 2 * 60_000, maxOutput: 4_096, noThink: true },
   experience: { label: t('提炼项目经验'), timeoutMs: 3 * 60_000, maxOutput: 16_384 },
+  /** 从以前的对话里找用户纠正过 Agent 的地方（shared/knowledge/history）：一个对话一次，最后合并一次 */
+  history: { label: t('从以前的对话里找'), timeoutMs: 3 * 60_000, maxOutput: 16_384, noThink: true },
   processes: { label: t('进程清理建议'), timeoutMs: 2 * 60_000, maxOutput: 8_192 },
   summary: { label: t('工作总结'), timeoutMs: 10 * 60_000, maxOutput: 32_768 },
   /** 只有不用读项目的那几种（创建角色、工作流）；分析项目、初始化项目要读代码，照旧走 CLI */

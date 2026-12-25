@@ -8,6 +8,8 @@ import { CHATS_DIR, HANDOFF_DIR, TASK_FILES_DIR } from '../store.ts'
 import { rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import { forgetTalks } from '../knowledge/history/store.ts'
+import { log } from '../log.ts'
 import { t } from '../../shared/i18n.ts'
 
 /**
@@ -37,6 +39,11 @@ export function createTrash(s: TasksScope) {
   /** 一组对话一起物理删除（子对话由调用方收进来）；附件最后按「还有没有别的任务在用」决定 */
   async function purgeTasks(tasks: Task[]) {
     for (const tk of tasks) await purgeTask(tk)
+    for (const project of new Set(tasks.map((x) => x.projectId)))
+      await forgetTalks(
+        project,
+        tasks.filter((x) => x.projectId === project).map((x) => x.id),
+      ).catch((e: Error) => log.warn('lessons', '对话删了，找过的原话没清掉', { project, error: e.message }))
     await s.dropUploads(tasks)
   }
 

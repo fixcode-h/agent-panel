@@ -24,6 +24,8 @@ import { startLessonReview } from '@/lib/task-transfer'
 import { FeedbackMeta, HookAction, LessonExtraFields, SuggestionAction } from './knowledge/LessonExtraFields'
 import { DestinationBadge } from '@/components/ui/destination-badge'
 import { UnsavedBar } from '@/components/ui/unsaved-bar'
+import { FindInHistory } from './knowledge/history/FindInHistory'
+import { lessonScope } from './knowledge/lesson-scope'
 import { useKnowledgeState } from './knowledge/use-knowledge-state'
 import { LessonMore, LessonSearchRow, LessonTabEmpty, LessonTagChips, useLessonList } from './knowledge/lesson-list'
 
@@ -143,10 +145,11 @@ export function LessonsEditor({
         <LessonTagChips list={list} trailing={hits && <KnowledgeSortChips value={sort} onChange={setSort} />} />
       )}
       {lessons.length === 0 && (
-        <EmptyPanel size="sm" className="text-xs leading-relaxed">
+        <EmptyPanel as="div" size="sm" className="flex flex-col items-center gap-3 text-xs leading-relaxed">
           {t(
             '还没有教训。对话里纠正了角色的做法时，它会自己记一条；也可以在对话里用户消息下面的「记成项目教训」，或者在这里手动加。',
           )}
+          {project && <FindInHistory project={project.id} size="sm" />}
         </EmptyPanel>
       )}
       {lessons.length > 0 && filtered.length === 0 && <LessonTabEmpty list={list} />}
@@ -169,7 +172,7 @@ export function LessonsEditor({
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate text-body font-medium">{l.title || t('（还没写规则）')}</span>
                     <span className="flex min-w-0 items-center gap-2 text-caption text-subtle">
-                      <span className="truncate font-mono">{l.paths.length ? l.paths.join('  ') : t('所有改动')}</span>
+                      <span className="truncate font-mono">{lessonScope(l)}</span>
                       {l.tags.length > 0 && (
                         <span className="shrink-0 truncate">{l.tags.map((x) => `#${x}`).join(' ')}</span>
                       )}
@@ -594,9 +597,7 @@ export function ProjectLessonsCard({ project }: { project: Project }) {
               >
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="truncate text-body">{l.title}</span>
-                  <span className="truncate font-mono text-caption text-subtle">
-                    {l.paths.length ? l.paths.join('  ') : t('所有改动')}
-                  </span>
+                  <span className="truncate font-mono text-caption text-subtle">{lessonScope(l)}</span>
                 </span>
                 {l.history.length > 0 && <Badge className="shrink-0 text-caption">{t('已改写')}</Badge>}
                 {l.source === 'agent' && (
@@ -702,8 +703,9 @@ export function GlobalLessonsSection() {
       </LessonSearchRow>
       {draft.length > 0 && <LessonTagChips list={list} />}
       {draft.length === 0 && (
-        <EmptyPanel size="sm" className="text-xs leading-relaxed">
+        <EmptyPanel as="div" size="sm" className="flex flex-col items-center gap-3 text-xs leading-relaxed">
           {t('还没有全局教训。项目教训攒了一些以后，到项目设置的「教训」里点「提取全局教训」。')}
+          <FindInHistory size="sm" />
         </EmptyPanel>
       )}
       {draft.length > 0 && list.filtered.length === 0 && <LessonTabEmpty list={list} />}

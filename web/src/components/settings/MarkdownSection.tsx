@@ -357,7 +357,7 @@ function HeadingGroup() {
   const [level, setLevel] = useState<(typeof HEADINGS)[number]>('h1')
   const ruler = mdValue(style, level, 'deco') === 'ruler'
   return (
-    <Group title={t('标题')}>
+    <Group title={t('各级标题')}>
       <GroupReset els={[...HEADINGS]} />
       <Preview md={headingPreview(level)} />
       <div className="pb-1">

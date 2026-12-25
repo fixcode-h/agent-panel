@@ -46,6 +46,7 @@ import { docRootOf } from './module-map.ts'
 import { cachedDocRoot } from './docs/root-cache.ts'
 import { initProjectData } from './project-data/index.ts'
 import { isPanelSource } from './panel/source.ts'
+import { knowledgeHistoryRoutes } from './knowledge/history/routes.ts'
 import { detectClis } from './detect.ts'
 import { UPGRADE_FROM, hasUserData, runMigrations } from './migrations/index.ts'
 import { openBrowser, revealDir } from './open.ts'
@@ -843,6 +844,7 @@ catalogRoutes.delete('/projects/:id', async (c) => {
 
 // ---- 任务 ----
 const tasks = tasksApi({ agents, workflows, projects, projectCategories, recordLesson: lessons.record })
+knowledgeHistoryRoutes(catalogRoutes, { projects, agents, lessons, talks: tasks.talks })
 
 /**
  * 每小时一次的本地清理：回收站里过期的对话物理删除，清扫没人管的独立目录，

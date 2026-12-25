@@ -4,6 +4,7 @@ import { ownedPage, ownedPageRoute, usePluginPages } from '@/plugins/registry'
 import { ProjectWorkspace } from '@/components/tasks/ProjectWorkspace'
 import { AllProjects } from '@/components/projects/AllProjects'
 import { ProjectCapsPage } from '@/components/projects/caps/ProjectCapsPage'
+import { HistoryPage } from '@/components/projects/knowledge/history/HistoryPage'
 import { ProjectKnowledgePage } from '@/components/projects/knowledge/ProjectKnowledgePage'
 
 /**
@@ -47,7 +48,12 @@ export function ProjectsPage() {
   if (route.sub === 'experience')
     return (
       <div className="panel flex min-w-0 flex-1 flex-col md:flex-row md:overflow-hidden">
-        <ProjectKnowledgePage key={selected.id} project={selected} />
+        {/* …/experience/history：从以前的对话里找教训 */}
+        {route.msg === 'history' ? (
+          <HistoryPage key={selected.id} project={selected} />
+        ) : (
+          <ProjectKnowledgePage key={selected.id} project={selected} />
+        )}
       </div>
     )
   return <ProjectWorkspace key={selected.id} project={selected} sub={route.sub} />

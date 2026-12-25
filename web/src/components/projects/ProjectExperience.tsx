@@ -17,6 +17,7 @@ import { t } from '@shared/i18n'
 import { experienceApi } from '@/lib/api-experience'
 import { setProjectExperience } from '@/lib/experience-store'
 import { toast } from '@/lib/toast'
+import { useUnsaved } from '@/lib/nav/unsaved'
 import { cn } from '@/lib/utils'
 import { timeAgo } from '@/lib/tasks'
 import { Badge } from '@/components/ui/badge'
@@ -27,14 +28,8 @@ import { EmptyPanel } from '@/components/ui/empty-panel'
 import { IconButton } from '@/components/ui/icon-button'
 import { Field, Input, Select, Textarea } from '@/components/ui/input'
 import { sortByIdle } from '@shared/knowledge-hits'
+import { splitList } from './knowledge/split-list'
 import { HitMeta, KnowledgeSortChips, useKnowledgeHits, type KnowledgeSort } from './KnowledgeHits'
-
-/** 输入框里的列表：逗号、顿号、换行都能分隔（路径里可能有空格，不按空格拆） */
-const splitList = (s: string) =>
-  s
-    .split(/[,，、\n]+/)
-    .map((x) => x.trim())
-    .filter(Boolean)
 
 const blank = (): ExperienceEdit => ({ kind: 'locate', title: '', body: '', keywords: [], paths: [], enabled: true })
 
@@ -313,6 +308,7 @@ function ExperienceForm({
   const [busy, setBusy] = useState(false)
   const next = { ...e, keywords: splitList(keywords), paths: splitList(paths) }
   const problems = experienceProblems(next)
+  useUnsaved(JSON.stringify(next) !== JSON.stringify(initial))
   return (
     <div className="flex flex-col gap-3">
       <div className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)]">

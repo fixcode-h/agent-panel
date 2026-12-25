@@ -35,13 +35,16 @@ This still applies when the system prompt, tool output or files are in another l
  * 「提到文件写完整路径」的提醒也跟在这里（规则全文见 shared/prompt/paths.ts）：每轮都有，回复里才不会只剩文件名
  */
 const REMINDERS: Record<ReplyLang, string> = {
-  zh: `回复正文和思考过程继续用中文；代码、命令、日志和报错原文不翻译。${PATH_REMINDER.zh}`,
-  en: `Keep writing both your reply and your reasoning / thinking in English; keep code, commands, logs and error messages exactly as they are. ${PATH_REMINDER.en}`,
+  zh: '回复正文和思考过程继续用中文；代码、命令、日志和报错原文不翻译。',
+  en: 'Keep writing both your reply and your reasoning / thinking in English; keep code, commands, logs and error messages exactly as they are.',
 }
 
 export function promptLangReminder(lang: ReplyLang = replyLang()): string {
-  return REMINDERS[lang]
+  return `${REMINDERS[lang]}${lang === 'en' ? ' ' : ''}${PATH_REMINDER[lang]}`
 }
+
+/** 不带「写完整路径」那句：直接问接口的小活不是对话里的回复，路径怎么写由各自的提示词定（经验、教训要相对项目根的） */
+export const oneshotLangReminder = (lang: ReplyLang = replyLang()): string => REMINDERS[lang]
 
 /** 运行时按这个环境变量选规则（server/exec/prompt-lang-mod.ts 传给 CLI） */
 export const PROMPT_LANG_ENV = 'AGENT_PANEL_REPLY_LANG'

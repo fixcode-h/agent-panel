@@ -22,6 +22,11 @@ export interface ApiVendor {
    * 用户自己填了地址就照用户的地址列
    */
   models?: { url: string }
+  /**
+   * 不思考时请求体里加什么（各协议的写法不一样）。只登记官方文档写明这家所有模型都收的：
+   * 智谱、通义有的模型传了「关闭思考」会直接报错（2026-12 核对），不能写在厂家上，不写就用模型自己的默认
+   */
+  noThink?: Partial<Record<ApiProtocol, Record<string, unknown>>>
 }
 
 export const API_VENDORS: ApiVendor[] = [
@@ -37,6 +42,12 @@ export const API_VENDORS: ApiVendor[] = [
     urls: { 'openai-chat': 'https://api.deepseek.com/v1', anthropic: 'https://api.deepseek.com/anthropic' },
     balance: { url: 'https://api.deepseek.com/user/balance' },
     models: { url: 'https://api.deepseek.com/models' },
+    // https://api-docs.deepseek.com/guides/thinking_mode（2026-12-25 核对，V4 Pro 和 Flash 都收）
+    noThink: {
+      'openai-chat': { thinking: { type: 'disabled' } },
+      anthropic: { thinking: { type: 'disabled' } },
+      'openai-responses': { reasoning: { effort: 'none' } },
+    },
   },
   {
     name: t('Kimi（月之暗面）'),
@@ -103,6 +114,18 @@ export function apiBaseUrl(api: Pick<ApiConfig, 'protocol' | 'baseUrl'> & { name
   const own = api.baseUrl.trim()
   if (own) return own
   return (api.name && findVendor(api.name)?.urls[api.protocol]) ?? ''
+}
+
+/**
+ * 让模型不思考要在请求体里加的字段；厂家没登记、或者用户把地址改成了别处（中转、自建网关）时是空的：
+ * 不认识的字段有的网关会直接报 400，宁可让它照常想
+ */
+export function noThinkBody(api: Parameters<typeof apiBaseUrl>[0]): Record<string, unknown> {
+  const v = api.name ? findVendor(api.name) : undefined
+  const host = (u: string) => u.toLowerCase().split('/')[2] ?? ''
+  const at = host(apiBaseUrl(api))
+  if (!v?.noThink || !at || !Object.values(v.urls).some((u) => host(u) === at)) return {}
+  return v.noThink[api.protocol] ?? {}
 }
 
 /** 接口就在本机（Ollama、LM Studio）：多半不用密钥，没填也让用 */
