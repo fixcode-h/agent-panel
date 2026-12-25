@@ -31,7 +31,7 @@ on:
       - 'scripts/real-cli/**'
       - '.github/workflows/real-cli.yml'
   schedule:
-    # 北京时间每天 5:23，早于 7:37 的出包：上游变了，当天出包前看得到
+    # 北京时间每天 5:23：上游变了，当天早上就看得到
     - cron: '23 21 * * *'
   workflow_dispatch:
     inputs:
