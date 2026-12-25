@@ -70,8 +70,8 @@ export function toBlocks(task: Task): Block[] {
       blocks.push({ kind: 'msg', m })
       continue
     }
-    // 放行记录（shared/grants/notes.ts）：挂到工具卡片上的不再单独成段；挂不上的、你点的允许 / 拒绝归进这一轮回复，不把一轮打断成几段
-    if (m.role === 'system' && m.grant && !m.step && grants.tagged.has(m.id)) continue
+    // 放行记录（shared/grants/notes.ts）：自动允许的、挂到工具卡片上的不成段；挂不上的拒绝、你点的允许 / 拒绝归进这一轮回复，不把一轮打断成几段
+    if (m.role === 'system' && m.grant && !m.step && grants.skipped.has(m.id)) continue
     if (!m.step && ((!byRun && m.spawned?.length) || m.panel || m.peer || (m.role === 'system' && m.grant))) {
       const b = blocks.at(-1)
       if (b?.kind === 'turn') b.msgs.push(m)

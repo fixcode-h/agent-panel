@@ -140,7 +140,7 @@ const propLabel = (c: CompName, prop: string) => {
       {
         show: t('在工具卡片上标出自动允许'),
         text: t('小标写字（关掉只留图标）'),
-        runOpen: t('合并的放行记录一开始展开'),
+        runOpen: t('合并的自动拒绝记录一开始展开'),
       } as Record<string, string>
     )[prop]
   if (c === 'liveText')

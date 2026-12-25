@@ -11,8 +11,9 @@ import { fmtClock } from '@/lib/tasks'
 import { useEscape } from '@/lib/useEscape'
 import { cn } from '@/lib/utils'
 
-/** 浮层里最近几条自动允许 */
-const RECENT = 8
+/** 浮层里先列最近几条自动允许，其余的点「显示更多」每次再加这么多 */
+const PAGE = 8
+const MORE = 50
 
 const autoNotes = (task: Pick<Task, 'messages'>) =>
   task.messages.filter((m) => m.role === 'system' && m.grant && m.grant.via !== 'user')
@@ -29,10 +30,12 @@ export const hasGrants = (task: Pick<Task, 'messages' | 'grants'>) => grantSumma
 
 /**
  * 输入框上方状态行里的「放行规则」（用户 2026-11-26 选的方案 A 的总入口）：这个对话记下了哪些放行规则、拒绝过哪些不再问、
- * 各自自动处理了几次，允许和拒绝在一处看、逐条撤销；下面是最近面板替你放行的几次。对话里每次放行只在工具卡片上标一个小标，这里看全貌
+ * 各自自动处理了几次，允许和拒绝在一处看、逐条撤销；下面是面板替你放行的那些。自动允许的在对话里不标（用户 2026-12-25），
+ * 没挂上工具卡片的只有这里看得到，所以要能一直翻到第一条
  */
 export function GrantRulesButton({ task }: { task: Task }) {
   const [open, setOpen] = useState(false)
+  const [shown, setShown] = useState(PAGE)
   const ref = useRef<HTMLDivElement>(null)
   useEscape(open, () => setOpen(false))
   // 点外面关：和待办、计划窗口一样
@@ -60,7 +63,10 @@ export function GrantRulesButton({ task }: { task: Task }) {
         type="button"
         aria-expanded={open}
         aria-label={t('放行规则')}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          setShown(PAGE)
+          setOpen((v) => !v)
+        }}
         className={cn(
           'flex min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-1.5 py-1 text-body text-muted transition-colors hover:bg-sel hover:text-fg',
           open && 'bg-sel text-fg',
@@ -122,11 +128,20 @@ export function GrantRulesButton({ task }: { task: Task }) {
                 <div className="mx-4 my-1.5 border-t border-line" />
                 <span className="px-4 pb-1 text-caption text-subtle">{t('最近自动允许的')}</span>
                 {notes
-                  .slice(-RECENT)
+                  .slice(-shown)
                   .reverse()
                   .map((m) => (
                     <RecentRow key={m.id} m={m} />
                   ))}
+                {notes.length > shown && (
+                  <button
+                    type="button"
+                    onClick={() => setShown((n) => n + MORE)}
+                    className="mx-2 flex h-7 shrink-0 cursor-pointer items-center rounded-sm px-2 text-left text-footnote text-accent-text hover:bg-sel"
+                  >
+                    {t('显示更多（还有 {n} 项）', { n: notes.length - shown })}
+                  </button>
+                )}
               </>
             )}
             {others.length > 0 && (

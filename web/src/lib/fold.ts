@@ -194,7 +194,7 @@ export function foldLayout(
   }
   const grants = grantNotes(msgs)
   msgs.forEach((m, i) => {
-    // 合并进前面那一行、或挂到工具卡片上的自动放行记录不单独显示，也不该把相邻的过程切成一行一行
+    // 自动允许的、挂到工具卡片上的、合并进前面那一行的放行记录不单独显示，也不该把相邻的过程切成一行一行
     // （用户 2026-12-05 截图：每次自动允许执行 Lua 都切出一行「其他操作 1 次 · 思考 1 次」）
     if (m.role === 'system' && m.grant && grants.hidden.has(m.id)) return
     if (m.role !== 'agent' || keptOut(m)) {

@@ -26,7 +26,7 @@ paths: web/src/lib/fold.ts, web/src/components/tasks/ToolRow.tsx, shared/shell/e
 
 - 规则：放行记录这类合并进别处显示、本身画成空的消息（`grantNotes().hidden`），在 `foldLayout` 里直接跳过，不当成「留在外面的一项」切断相邻的过程；以后再加「不单独画」的消息种类，也要在 `foldLayout` 里同样跳过。折叠行归总插件和别家 MCP 工具时按显示名写（「执行 Lua 5 次」），种类多了才把少的合成「其他操作」。插件工具请确认时认工具行，「还在执行」包括还没记耗时的调用（多数 CLI 的调用事件不带 running）。
 - 起因：用户 2026-12-05 截图，DeepSeek 连续在 UE 里执行 Lua，每次自动放行都记了一条没挂上卡片的系统消息（`running` 匹配一条都没认上），页面把它们合成一行「自动允许 28 次」，但每条都把折叠切成一行「其他操作 1 次 · 思考 1 次」，几十行都要单独展开。
-- 防线：`web/src/lib/fold.test.ts` 的「连续的自动放行记录合成一行」「别的工具按名字归总」，`server/grants/record.test.ts` 的「还没记耗时的插件工具也算在执行」。
+- 防线：`web/src/lib/fold.test.ts` 的「自动放行记录不显示，也不把相邻的过程切成一行一行」「别的工具按名字归总」，`server/grants/record.test.ts` 的「还没记耗时的插件工具也算在执行」。
 
 ## 没做成的不算做过：被拦下、报错的写文件不写「修改 xxx」
 

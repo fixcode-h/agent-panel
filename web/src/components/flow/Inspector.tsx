@@ -439,7 +439,9 @@ export function NodeInspector({
         <section className="flex flex-col gap-2 rounded-xl bg-sel/40 p-3.5">
           <GrantList
             grants={node.grants}
-            hint={t('跑这个节点（含它派出的子任务）时，下面这几类操作直接允许、不弹确认卡，对话里会留一行记录。')}
+            hint={t(
+              '跑这个节点（含它派出的子任务）时，下面这几类操作直接允许、不弹确认卡，放行过的在输入框上方「放行规则」里看。',
+            )}
             onChange={(next) => setNode({ grants: next })}
           />
         </section>

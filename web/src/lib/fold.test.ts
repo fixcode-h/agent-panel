@@ -417,7 +417,7 @@ const grantNote = (id: string): TaskMessage => ({
 })
 const lua = () => tool('other', 'ue · ue_lua', { name: 'MCP', input: '{"action":"exec","code":"return 1"}' })
 
-test('foldLayout：连续的自动放行记录合成一行，不把相邻的过程切成一行一行（用户 2026-12-05）', () => {
+test('foldLayout：自动放行记录不显示，也不把相邻的过程切成一行一行（用户 2026-12-05、2026-12-25）', () => {
   const msgs = [
     agent('g1', '', { thinking: '想', tools: [lua()] }),
     grantNote('n1'),
@@ -428,17 +428,16 @@ test('foldLayout：连续的自动放行记录合成一行，不把相邻的过�
     agent('g4', '查清了。'),
   ]
   const l = foldLayout(msgs)
-  // 第一条放行记录是合并行（「自动允许 3 次」），后两条合进它，不再出现、也不切断折叠
   assert.deepEqual(
     l.items.map((x) => (x.kind === 'fold' ? 'fold' : `${x.kind}:${x.msg.id}`)),
-    ['fold', 'kept:n1', 'fold', 'agent:g4'],
+    ['fold', 'agent:g4'],
   )
-  const second = l.items[2]
-  assert.ok(second.kind === 'fold')
-  assert.deepEqual(second.parts, [
+  const fold = l.items[0]
+  assert.ok(fold.kind === 'fold')
+  assert.deepEqual(fold.parts, [
     t('运行 {n} 条命令', { n: 1 }),
-    t('{name} {n} 次', { name: 'ue_lua', n: 2 }),
-    t('思考 {n} 次', { n: 2 }),
+    t('{name} {n} 次', { name: 'ue_lua', n: 3 }),
+    t('思考 {n} 次', { n: 3 }),
   ])
 })
 

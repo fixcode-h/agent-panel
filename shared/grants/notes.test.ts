@@ -25,34 +25,49 @@ const agent = (id: string, tools: Partial<ToolUse>[] = []): TaskMessage => ({
 })
 const user = (id: string): TaskMessage => ({ id, role: 'user', agentId: '', step: '', text: '继续', tools: [], at })
 
-test('挂到工具卡片上的放行记录不单独显示', () => {
-  const msgs = [note('n1'), agent('a1', [{ grant: { via: 'rule', label: 'x', note: 'n1' } }])]
+test('自动允许的不在对话里单独显示，挂没挂上工具卡片都一样（用户 2026-12-25）', () => {
+  const msgs = [
+    note('n1'),
+    agent('a1', [{ grant: { via: 'rule', label: 'x', note: 'n1' } }]),
+    note('n2'),
+    note('n3', { via: 'readonly', rule: undefined, label: '' }),
+    note('n4', { via: 'safe', rule: undefined, label: '' }),
+  ]
   const v = grantNotes(msgs)
-  assert.ok(v.hidden.has('n1'))
+  for (const id of ['n1', 'n2', 'n3', 'n4']) assert.ok(v.hidden.has(id) && v.skipped.has(id), id)
   assert.equal(v.runs.size, 0)
 })
 
-test('挂不上卡片的同一规则连续几条合成一行，中间隔着 Agent 回复也算连续', () => {
-  const msgs = [note('n1'), agent('a1'), note('n2'), agent('a2'), note('n3')]
+const denied = (id: string, rule = 'ask:x') => note(id, { denied: true, rule, label: '' })
+
+test('按之前的拒绝处理的：挂到工具卡片上就不单独显示', () => {
+  const v = grantNotes([denied('n1'), agent('a1', [{ grant: { via: 'rule', label: '', note: 'n1', denied: true } }])])
+  assert.ok(v.hidden.has('n1') && v.skipped.has('n1'))
+  assert.equal(v.runs.size, 0)
+})
+
+test('挂不上卡片的同一条拒绝连续几条合成一行，中间隔着 Agent 回复、自动允许的也算连续', () => {
+  const msgs = [denied('n1'), agent('a1'), denied('n2'), note('ok'), agent('a2'), denied('n3')]
   const v = grantNotes(msgs)
   assert.deepEqual(
     v.runs.get('n1')?.map((m) => m.id),
     ['n1', 'n2', 'n3'],
   )
   assert.ok(v.hidden.has('n2') && v.hidden.has('n3') && !v.hidden.has('n1'))
+  // 合并掉的还留在同一段里，合并行才数得全
+  assert.ok(!v.skipped.has('n2'))
 })
 
-test('用户发话、换了规则、换了来源都断开；你点的允许不合并也不藏', () => {
+test('用户发话、换了一条拒绝都断开；你点的允许不合并也不藏', () => {
   const msgs = [
-    note('n1'),
+    denied('n1'),
     user('u1'),
-    note('n2'),
-    note('n3', { rule: 'command:git' }),
-    note('n4', { via: 'readonly', rule: undefined, label: '' }),
+    denied('n2'),
+    denied('n3', 'ask:y'),
     note('d1', { via: 'user', always: true }),
   ]
   const v = grantNotes(msgs)
-  assert.deepEqual([...v.runs.keys()], ['n1', 'n2', 'n3', 'n4'])
+  assert.deepEqual([...v.runs.keys()], ['n1', 'n2', 'n3'])
   assert.ok(!v.hidden.has('d1') && !v.runs.has('d1'))
 })
 

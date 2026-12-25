@@ -1,7 +1,7 @@
 /**
  * 插件工具请用户确认（McpCallContext.confirm，插件接口 2 / 17）：走面板自己的「允许 / 拒绝」请求卡片，和推送授权同一种。
  * 插件给了 rule 时卡片上多一个「这个对话里一直允许」：选了记成对话的放行规则 `plugin:<插件 id>:<键>`（插件 id 由
- * server/plugins/mcp.ts 加上；和 CLI 审批卡的「一直允许」同一处 task.grants），之后同一个键直接允许、对话里留一行记录，不再出卡。
+ * server/plugins/mcp.ts 加上；和 CLI 审批卡的「一直允许」同一处 task.grants），之后同一个键直接允许、不再出卡，在「放行规则」里查得到。
  * 从 plugin-run.ts 拆出：那边只管挂工具
  */
 import type { PluginConfirm, PluginConfirmResult } from '../plugins/sdk.ts'
