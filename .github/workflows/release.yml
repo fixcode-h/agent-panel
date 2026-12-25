@@ -1,20 +1,12 @@
-# 出包：每天早上自动出一次（主干有新提交才出）；要马上发，手动运行这个流程，或在合并主干的说明里写 [立即发]。
-# 平时合并主干只跑下面第一步看一眼，不出包（scripts/release-due.mjs，用户 2026-12-23 定）；dev 分支不会触发。
+# 出包：合并到主干就马上出一版，不攒、不定时（用户 2026-12-25 定）；也可以在 Actions 页手动运行。dev 分支不会触发。
 # 合进来的内容和 dev 上已经通过检查的那个提交一模一样时，直接用那次的结果，不再检查一遍（scripts/release-reuse-check.mjs）；
 # 对不上的（直接推主干、主干上另有改动、dev 没检查过）先跑和 dev 一样的检查（ci.yml）。通过后出包并发布正式版（Latest），标签 v<主>.<次>.<修订号>，修订号在同一主、次版本下逐个 +1（scripts/next-version.mjs）。
 # 包里是正式版前端 + 打成单文件的服务端。
 name: 出包
 
 on:
-  # 北京时间 7:37：早上打开面板就能更新到前一天的全部改动。不用整点，整点时 GitHub 的定时任务常常排队很久
-  schedule:
-    - cron: '37 23 * * *'
-    # 备用的两个点（北京 8:07、8:47）：GitHub 忙的时候会把某一次直接丢掉。这天早上已经出过就跳过，不会多出一版
-    - cron: '7 0 * * *'
-    - cron: '47 0 * * *'
   push:
     branches: [main]
-  # 立即发
   workflow_dispatch:
 
 # 默认只读；只有发布那一步的 job 单独拿 contents: write
@@ -22,31 +14,8 @@ permissions:
   contents: read
 
 jobs:
-  # 这次触发要不要出包：平时合并主干攒着，不往下走
-  due:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      due: ${{ steps.due.outputs.due }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # 要沿着主干往回找早上那一刻停在哪个提交
-          fetch-depth: 0
-      - id: due
-        env:
-          GH_TOKEN: ${{ github.token }}
-          # 只经环境变量传给脚本：提交说明是任意文字，不能直接拼进命令
-          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
-        run: node scripts/release-due.mjs
-
   # 能不能直接用 dev 那次检查的结果；判断不了就当不能，后面照常完整检查
   reuse:
-    needs: due
-    if: needs.due.outputs.due == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -67,19 +36,19 @@ jobs:
         run: node scripts/release-reuse-check.mjs
 
   check:
-    needs: [due, reuse]
+    needs: reuse
     # !cancelled()：上面那步自己出错时也要往下走完整检查，不能因此不发版。
     # 检查和托盘都有现成的才整个跳过；只缺托盘程序时只跑编托盘那一步
-    if: ${{ !cancelled() && needs.due.outputs.due == 'true' && (needs.reuse.outputs.reuse != 'true' || needs.reuse.outputs.tray_run == '') }}
+    if: ${{ !cancelled() && (needs.reuse.outputs.reuse != 'true' || needs.reuse.outputs.tray_run == '') }}
     uses: ./.github/workflows/ci.yml
     with:
       tray_only: ${{ needs.reuse.outputs.reuse == 'true' }}
 
   release:
-    needs: [due, reuse, check]
+    needs: [reuse, check]
     # 检查通过，或者整个跳过而且确实有现成结果；检查失败、被取消都不出包
     if: >-
-      ${{ !cancelled() && needs.due.outputs.due == 'true' && (needs.check.result == 'success' ||
+      ${{ !cancelled() && (needs.check.result == 'success' ||
       (needs.check.result == 'skipped' && needs.reuse.outputs.reuse == 'true' && needs.reuse.outputs.tray_run != '')) }}
     runs-on: ubuntu-latest
     # 出包本身几分钟；卡住时按上限失败，不要把整个 job 占到 6 小时
@@ -101,13 +70,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      # 等检查、排队的时候，别的那次可能已经把这个提交发出去了：备用的定时点又到了、检查得慢的旧提交排在「立即发」后面。
-      # 到这里同时只有一次在跑，再核对一遍；手动运行的照出
+      # 一次合并一次运行，检查有快有慢：后合的先发出去了，先合的不能再出一版旧的盖掉它。
+      # 到这里同时只有一次在跑，核对最新正式版里是不是已经有这个提交；手动运行的照出
       - name: 核对这个提交还没发过
-        id: again
+        id: due
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/release-due.mjs --again
+        run: node scripts/release-due.mjs
       - run: npm ci
       # 用例数不设上限（ADR 0031）：出包时和上一个正式版对比，涨了多少写进这次运行的摘要
       - name: 用例数对比
@@ -131,13 +100,13 @@ jobs:
           run-id: ${{ needs.reuse.outputs.tray_run }}
           github-token: ${{ github.token }}
       - name: 出包
-        if: steps.again.outputs.due == 'true'
+        if: steps.due.outputs.due == 'true'
         run: node scripts/package.mjs ${{ steps.ver.outputs.version }} --require-tray
       - name: 生成更新说明
-        if: steps.again.outputs.due == 'true'
+        if: steps.due.outputs.due == 'true'
         run: node scripts/release-notes.mjs ${{ steps.ver.outputs.version }} main > release/notes.md
       - name: 发布到 Releases
-        if: steps.again.outputs.due == 'true'
+        if: steps.due.outputs.due == 'true'
         # 发布逻辑在 scripts/release-publish.mjs：对瞬时失败（HTTP 5xx / 超时 / 网络）重试，4xx 直接失败。
         # 起因：出包 run 40292001333 在 gh release create 上撞到 GitHub API 504，一次瞬时故障就让整个出包失败。
         env:

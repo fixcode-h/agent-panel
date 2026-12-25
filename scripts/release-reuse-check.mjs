@@ -76,7 +76,7 @@ export function findReusableCheck({ repo, exec = defaultExec, workflow = 'ci.yml
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
   const repo = process.env.GITHUB_REPOSITORY
-  // 每天定时和「立即发」（手动运行）出的也是主干最新那次合并，内容一样就不用再检查一遍
+  // 手动运行出的也是主干最新那次合并，内容一样就不用再检查一遍
   const r = repo ? findReusableCheck({ repo }) : NO('没有 GITHUB_REPOSITORY')
   console.log(`${r.reuse ? '跳过检查' : '照常检查'}：${r.why}`)
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `reuse=${r.reuse}\ntray_run=${r.trayRun}\n`)

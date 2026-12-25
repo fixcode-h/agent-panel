@@ -37,7 +37,7 @@ on:
       - 'scripts/fake-cli/**'
       - '.github/workflows/real-p4.yml'
   schedule:
-    # 北京时间每天 5:41，和真 CLI 核对错开，早于 7:37 的出包
+    # 北京时间每天 5:41，和真 CLI 核对错开
     - cron: '41 21 * * *'
   workflow_dispatch:
 
