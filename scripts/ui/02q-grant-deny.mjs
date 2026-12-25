@@ -4,6 +4,7 @@
  * - 用户说「可以跑了」，Agent 请求放行：卡上写明是哪一条，允许后执行、那条拒绝消失，「放行规则」入口也收起；
  * - 「放行规则」里点「重新问我」后入口收起；只有拒绝时不写「0 条」；
  * - 父对话页上的子对话授权行：窄的时候看得到要允许的是哪条命令；
+ * - 自动允许的（只读、不用确认的命令）：对话里和工具卡片上都不标，「放行规则」里列着、翻得到最早那条，点开卡片写着为什么；设置里打开才标；
  * - 面板工具连着失败：手机宽度下长工具名不顶出卡片、导出按钮不压标题；导入来的对话没有导出按钮。
  */
 import { readFileSync } from 'node:fs'
@@ -98,6 +99,43 @@ await runRealShard(import.meta.filename, async (api) => {
   await pop.getByRole('button', { name: '重新问我' }).click()
   await want(entry, '点了「重新问我」，入口没收起', true)
   if ((await rules(again.id)).length) errors.push('拒绝并记住：点了「重新问我」，那条拒绝还在')
+
+  // 自动允许的不标（用户 2026-12-25）：几条命令都没弹卡，对话里看不到「自动允许」，要查时点开卡片、点「放行规则」都有。
+  // 一共 10 条：「放行规则」先列最近 8 条，最早的两条点「显示更多」要翻得到
+  const logs = Array.from({ length: 8 }, (_, i) => `git log -n ${i + 1}`)
+  const auto = await start(`看看改了什么 ${ask('git status --short', 'npm run build', ...logs)}`)
+  await open(auto)
+  await idle(auto.id)
+  const cmdRow = p.locator('.proc-list').getByText('git status --short', { exact: false }).first()
+  const seen = () =>
+    p.evaluate(
+      () => [...document.querySelectorAll('[data-grant-badge], [data-grant-run]')].filter((x) => x.offsetParent).length,
+    )
+  // 说完以后过程收在一行里，点开才有工具卡片
+  await p.getByRole('button', { name: '展开过程' }).first().click()
+  await want(cmdRow, '自动允许的命令没有工具卡片')
+  if (await seen()) errors.push('自动允许：工具卡片或对话里还标着「自动允许」')
+  await check(p, '自动允许-不标', ['git status --short', '自动允许 10 次'])
+  await entry.click()
+  await want(pop.getByText('git log -n 8'), '「放行规则」里没有列出自动允许的')
+  await pop.getByRole('button', { name: '显示更多（还有 2 项）' }).click()
+  await want(pop.getByText('git status --short'), '「放行规则」里翻不到最早自动允许的那条')
+  await check(p, '自动允许-放行规则', ['git status --short', 'npm run build', '不用确认，自动允许'])
+  await p.keyboard.press('Escape')
+  // 点命令是开窗口，点动作名才是展开
+  const line = p.locator('.proc-list .group').filter({ hasText: 'git status --short' }).first()
+  await line.getByRole('button', { name: '运行命令' }).click()
+  await want(p.locator('[data-grant-section]'), '点开自动允许的工具卡片，没写为什么放行')
+  await check(p, '自动允许-点开卡片', ['只读，不改任何东西，自动允许'])
+  // 设置 → 组件里打开后照旧标出来
+  const tune = (grantBadge) => real.call('PATCH', '/settings', { appearance: { components: { grantBadge } } })
+  await tune({ show: true })
+  await want(
+    p.locator('[data-grant-badge]').filter({ hasText: '只读，自动允许' }).first(),
+    '设置里打开后工具卡片上没有标',
+  )
+  await check(p, '自动允许-设置里打开', ['不用确认，自动允许'])
+  await tune(null)
 
   // 子对话授权行：右栏开着、窗口不大时命令也要看得到，不能先被截掉
   const kid = await start(`打包前先把上一次的输出清理干净 ${ask(CMD)}`, { parentTaskId: t.id })

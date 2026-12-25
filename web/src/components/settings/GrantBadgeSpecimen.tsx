@@ -37,11 +37,12 @@ const DENIED_NOTE: TaskMessage = {
   ...note('g3', 'npm publish --tag next'),
   grant: { via: 'rule', denied: true, rule: 'ask:0', label: '', title: 'npm publish --tag next' },
 }
+const DENIED_RUN: TaskMessage[] = [DENIED_NOTE, { ...DENIED_NOTE, id: 'g4' }]
 const DENIED: ToolGrant = { via: 'rule', denied: true, label: '', note: 'g3' }
 const GRANT: ToolGrant = { via: 'rule', label: '自建工具「导出设计表」', note: 'g1' }
 const TASK = { messages: [DECISION, ...NOTES, DENIED_NOTE] }
 
-/** 设置 → 组件里「放行小标」示例：你允许了那一行、带小标的工具卡片（下一行点开看怎么放行的）、按之前的拒绝处理的卡片、挂不上卡片时合并的一行 */
+/** 设置 → 组件里「放行小标」示例：你允许了那一行、自动允许的工具卡片（默认不带小标，下一行点开看怎么放行的）、按之前的拒绝处理的卡片、挂不上卡片时合并的一行 */
 export function GrantBadgeSpecimen() {
   const [open, setOpen] = useState(true)
   const [deniedOpen, setDeniedOpen] = useState(true)
@@ -79,8 +80,7 @@ export function GrantBadgeSpecimen() {
       >
         <GrantSection grant={DENIED} task={TASK} />
       </RowShell>
-      <GrantRunRow run={NOTES} task={TASK} />
-      <GrantRunRow run={[DENIED_NOTE]} task={TASK} />
+      <GrantRunRow run={DENIED_RUN} task={TASK} />
     </div>
   )
 }

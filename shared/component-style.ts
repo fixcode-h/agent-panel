@@ -311,11 +311,12 @@ export const COMP_SPEC = {
   },
   /**
    * 放行小标（web/src/components/ui/grant-badge.tsx，用户 2026-11-26）：面板替你放行的调用在工具卡片耗时旁标「规则放行」这类小字。
-   * 关掉 show 只是不显示小标，点开卡片照样看得到怎么放行的；text 关掉只留盾牌图标；
-   * runOpen（挂不上卡片、合成一行的放行记录一开始展不展开）不是 CSS，SystemNote 读设置里的值
+   * show 只管自动允许的，默认不标（用户 2026-12-25「自动允许的不需要显示这个」），点开卡片照样看得到怎么放行的；
+   * 按你之前的拒绝处理的没有执行，一直标。text 关掉只留盾牌图标；
+   * runOpen（挂不上卡片、合成一行的拒绝记录一开始展不展开）不是 CSS，SystemNote 读设置里的值
    */
   grantBadge: {
-    show: bool(true, 'inline-flex', 'none'),
+    show: bool(false, 'inline-flex', 'none'),
     text: bool(true, 'inline', 'none'),
     runOpen: bool(false, '1', '0'),
   },

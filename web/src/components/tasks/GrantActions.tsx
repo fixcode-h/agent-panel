@@ -77,7 +77,7 @@ export function GrantActions({
           ariaLabel={t('本对话不再询问')}
           size={compact ? 'sm' : undefined}
           className={compact ? undefined : 'mr-auto'}
-          // 说清楚允许和拒绝各管多大范围：允许按规则键算一类，拒绝只认这一个询问；对话里会留一行记录，新对话重新问
+          // 说清楚允许和拒绝各管多大范围：允许按规则键算一类，拒绝只认这一个询问；记下的在「放行规则」里看，新对话重新问
           data-grant="remember"
           hint={
             compact
@@ -89,9 +89,16 @@ export function GrantActions({
                   : t('允许：之后的{rule}都不再问', { rule: what })
           }
           title={[
-            t('勾着点「允许」：这个对话里之后的{rule}都自动允许，不再弹卡（对话里会留一行记录；新对话会重新问）', {
-              rule: what,
-            }),
+            // compact 用在父对话页的子对话行：规则记在子对话名下，父对话输入框上方的「放行规则」里没有
+            compact
+              ? t(
+                  '勾着点「允许」：这个子对话里之后的{rule}都自动允许，不再弹卡（打开子对话，在它输入框上方的「放行规则」里能看、能撤销）',
+                  { rule: what },
+                )
+              : t(
+                  '勾着点「允许」：这个对话里之后的{rule}都自动允许，不再弹卡（输入框上方「放行规则」里能看、能撤销；新对话会重新问）',
+                  { rule: what },
+                ),
             req.ask &&
               t(
                 '勾着点「拒绝并记住」：只有内容一样的询问之后直接按拒绝处理，别的照常问；你再提起时 Agent 能请你改主意',
@@ -107,7 +114,13 @@ export function GrantActions({
         className={size}
         disabled={off}
         data-grant="deny"
-        title={never ? t('之后同一个询问直接按拒绝处理，不再弹卡；在「放行规则」里能改回来') : undefined}
+        title={
+          !never
+            ? undefined
+            : compact
+              ? t('之后同一个询问直接按拒绝处理，不再弹卡；打开子对话，在它的「放行规则」里能改回来')
+              : t('之后同一个询问直接按拒绝处理，不再弹卡；在「放行规则」里能改回来')
+        }
         onClick={() => onPick(never ? 'never' : 'deny')}
       >
         {spin(busy === 'deny' || busy === 'never')}

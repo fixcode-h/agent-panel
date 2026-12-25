@@ -1,9 +1,9 @@
-/** 英文词典的一部分，键是中文原文：对话里的放行小标、合并行、「你允许了」那一行和「放行规则」浮层（shared/grants/sources.ts、ui/grant-badge.tsx） */
+/** 英文词典的一部分，键是中文原文：对话里的放行小标、自动拒绝合并行、「你允许了」那一行和「放行规则」浮层（shared/grants/sources.ts、ui/grant-badge.tsx） */
 export const EN_GRANT_NOTES: Record<string, string> = {
   放行小标: 'Auto-allow badge',
   在工具卡片上标出自动允许: 'Mark auto-allowed calls on tool cards',
   '小标写字（关掉只留图标）': 'Show text on the badge (off: icon only)',
-  合并的放行记录一开始展开: 'Expand merged auto-allow rows by default',
+  合并的自动拒绝记录一开始展开: 'Expand merged auto-denied rows by default',
   放行规则: 'Allow rules',
   '放行规则 {n} 条': '{n} allow {n|rule|rules}',
   '· 自动允许 {n} 次': '· auto-allowed {n}×',
@@ -27,8 +27,6 @@ export const EN_GRANT_NOTES: Record<string, string> = {
   撤销这条规则: 'Revoke this rule',
   '· {time} 你点的「本对话不再询问」': "· you chose Don't ask again at {time}",
   放行的是: 'Allowed',
-  '自动允许 {n} 次': 'Auto-allowed {n}×',
-  自动允许: 'Auto-allowed',
   你拒绝了: 'You denied',
   你允许了: 'You allowed',
   规则放行: 'Allowed by rule',

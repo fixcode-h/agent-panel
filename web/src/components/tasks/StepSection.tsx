@@ -16,6 +16,7 @@ import { LiveStats } from './LiveStats'
 import { StepIcon } from './TaskStatusIcon'
 import { StepCommand } from './StepCommand'
 import { DispatchSlot } from './route-context'
+import { stepRuns } from './step-runs'
 import { t } from '@shared/i18n'
 import { Badge } from '@/components/ui/badge'
 import { FrostBarBg } from '@/components/ui/frost'
@@ -27,19 +28,6 @@ function running(task: Task, rootId: string) {
   return task.steps
     .filter((s) => s.status === 'running' && (s.id === rootId || s.id.startsWith(rootId + '/')))
     .map((s) => s.agentId)
-}
-
-/** 连续属于同一个节点的消息归成一段；执行中补发的要求自成一段，不和节点输出混在一起 */
-function runs(msgs: TaskMessage[]) {
-  const out: { step: string; user: boolean; msgs: TaskMessage[] }[] = []
-  for (const m of msgs) {
-    const last = out.at(-1)
-    // 父对话交代的话 role 也是 user：画成「接收消息」，跟着节点输出走
-    const user = m.role === 'user' && !m.peer
-    if (last && last.step === m.step && last.user === user) last.msgs.push(m)
-    else out.push({ step: m.step, user, msgs: [m] })
-  }
-  return out
 }
 
 /**
@@ -143,7 +131,7 @@ function StepSectionBase({
         </header>
       )}
       <div className={cn('flex flex-col gap-4', !bare && 'ml-[7px] border-l pl-5')}>
-        {runs(shown).map((r, i) => {
+        {stepRuns(shown).map((r, i) => {
           // 执行中补发的要求：跟着节点的竖线显示，不另起一段，也不再显示一遍节点头部
           if (r.user)
             return (

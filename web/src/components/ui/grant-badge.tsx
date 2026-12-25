@@ -11,13 +11,14 @@ import { fmtClock } from '@/lib/tasks'
 import { cn } from '@/lib/utils'
 
 /**
- * 对话里「面板替你放行」的几种显示（用户 2026-11-26 选的方案 A，效果图 designs/对话授权提示重设计-效果图/）：
- * - GrantBadge：工具卡片耗时旁的小标（和路由小标同一种写法），自动允许的不再单独占一行；
+ * 对话里「面板替你放行、替你拒绝」的几种显示（用户 2026-11-26 选的方案 A，效果图 designs/对话授权提示重设计-效果图/）：
+ * - GrantBadge：工具卡片耗时旁的小标（和路由小标同一种写法）。自动允许的默认不标（用户 2026-12-25），
+ *   按你之前「不再询问」的拒绝处理的（grant.denied）没有执行，一直标，红色打叉；
  * - GrantSection：点开工具卡片时最上面一段，按哪条规则、规则怎么来的、完整命令、撤销；
- * - GrantRunRow：挂不到卡片上的放行记录（CLI 没报工具行、旧版本记的），同一规则连续的合成一行，点开逐条看；
+ * - GrantRunRow：按之前的拒绝处理、又挂不到卡片上的记录（CLI 没报工具行），连续的合成一行，点开逐条看；
  * - DecisionLine：你自己在授权卡上点的允许 / 拒绝，和工具卡片对齐的一行。
- * 按你之前「不再询问」的拒绝处理的（grant.denied）用同样几种显示，只是换成红色打叉、写「按你之前的拒绝处理」。
- * 来源的说法都在 shared/grants/sources.ts；设置 → 组件微调「放行小标」能关掉小标、只留图标、改合并行默认展开
+ * 自动允许过哪些在输入框上方的「放行规则」里看（GrantRulesButton）。来源的说法都在 shared/grants/sources.ts；
+ * 设置 → 组件微调「放行小标」能把自动允许的标出来、只留图标、改合并行默认展开
  */
 
 /** 能撤销放行规则要的那点对话信息（工具行、合并行拿到的 task 可能只是一部分） */
@@ -46,7 +47,8 @@ export function GrantBadge({ grant, className }: { grant: ToolGrant; className?:
       data-grant-badge={grant.denied ? 'denied' : ''}
       title={src.long(grant.label) + (grant.label && grant.via === 'rule' ? `（${grant.label}）` : '')}
       className={cn(
-        'min-w-0 shrink items-center gap-1 text-caption text-subtle [display:var(--c-grantBadge-show)]',
+        'min-w-0 shrink items-center gap-1 text-caption text-subtle',
+        grant.denied ? 'inline-flex' : '[display:var(--c-grantBadge-show)]',
         className,
       )}
     >
@@ -139,7 +141,7 @@ export function GrantSection({ grant, task }: { grant: ToolGrant; task: GrantTas
   )
 }
 
-/** 挂不到卡片上的放行记录：同一规则连续的几次合成一行，点开逐条看（悬停看完整命令） */
+/** 按之前的拒绝处理、挂不到卡片上的记录：同一条拒绝连续的几次合成一行，点开逐条看（悬停看完整命令） */
 export function GrantRunRow({ run, task, open: initial }: { run: TaskMessage[]; task: GrantTask; open?: boolean }) {
   const [open, setOpen] = useState(!!initial)
   const g = run[0].grant!
@@ -153,17 +155,10 @@ export function GrantRunRow({ run, task, open: initial }: { run: TaskMessage[]; 
         onClick={() => setOpen(!open)}
         className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-(--c-row-radius) py-1 pr-1 pl-2 text-left text-footnote text-muted transition-colors hover:bg-fg/[0.04]"
       >
-        <GrantIcon denied={g.denied} className="h-3.5 w-3.5" />
+        <GrantIcon denied className="h-3.5 w-3.5" />
         <span className="shrink-0 text-fg">
-          {g.denied
-            ? run.length > 1
-              ? t('自动拒绝 {n} 次', { n: run.length })
-              : t('自动拒绝')
-            : run.length > 1
-              ? t('自动允许 {n} 次', { n: run.length })
-              : t('自动允许')}
+          {run.length > 1 ? t('自动拒绝 {n} 次', { n: run.length }) : t('自动拒绝')}
         </span>
-        {g.label && g.via !== 'mode' && <RuleChip>{g.label}</RuleChip>}
         <span className="min-w-0 truncate text-subtle">{src.long(g.label)}</span>
         <span className="flex-1" />
         <Chevron className="h-3.5 w-3.5 shrink-0 text-subtle" />
@@ -178,7 +173,7 @@ export function GrantRunRow({ run, task, open: initial }: { run: TaskMessage[]; 
           ))}
           {src.revocable && (
             <div className="flex items-center px-2 pt-1">
-              <RevokeButton task={task} rule={g.rule} label={g.denied ? t('重新问我') : undefined} />
+              <RevokeButton task={task} rule={g.rule} label={t('重新问我')} />
             </div>
           )}
         </div>

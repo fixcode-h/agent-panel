@@ -109,7 +109,7 @@ export function NoteMessage({
   if (m.planStart) return null // 计划启动的那条提示只是把计划输入又抄了一遍，不画出来（按标记判断，不看文案）
   if (m.bugReport) return <BugReportLine text={m.text} />
   if (m.answers?.length) return <AnswerMessage answers={m.answers} at={m.at} />
-  // 放行记录（shared/grants/notes.ts）：挂到工具卡片上的不再单独显示；挂不上的同一规则连续几条合成一行；你自己点的允许 / 拒绝画成一行
+  // 放行记录（shared/grants/notes.ts）：自动允许的、挂到工具卡片上的不单独显示；挂不上的拒绝连续几条合成一行；你自己点的允许 / 拒绝画成一行
   if (m.grant) {
     const node = grantNode(m, msgs ?? [], task)
     if (node !== undefined) return node && (indent ? <div className="reply-indent min-w-0">{node}</div> : node)

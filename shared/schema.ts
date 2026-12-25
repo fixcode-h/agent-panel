@@ -496,7 +496,7 @@ export const WorkflowFields = z.object({
   budgetTokens: z.number().int().min(0).optional(),
   /**
    * 工作流自带的授权（用户 2026-11-25：普通对话里 Agent 自己在游戏里测试要先弹授权卡，对应的工作流不用）：
-   * 运行时这些规则键按「本对话不再询问」算，卡片不再弹，对话里留一行记录。只认能预授权的类型（shared/grants/kinds.ts 的
+   * 运行时这些规则键按「本对话不再询问」算，卡片不再弹，在「放行规则」里查得到。只认能预授权的类型（shared/grants/kinds.ts 的
    * presettable，目前只有插件操作），插件的工作流只能带自己的 plugin:<插件 id>: 规则（server/plugins/store.ts 核对）
    */
   grants: z.array(WorkflowGrant).max(10).optional(),
@@ -1438,7 +1438,7 @@ export const ToolUse = z.object({
     .optional(),
   /** 这次调用最终实际走的路（面板的 find 经能力路由、以后网关改写的调用）：卡片耗时旁的小标，字段见 tool-route.ts */
   route: ToolRoute.optional(),
-  /** 这次调用是面板替用户放行的（或用户在卡片上允许的）：卡片耗时旁画小标，点开看规则（ui/grant-badge.tsx） */
+  /** 这次调用是面板替用户放行的（或用户在卡片上允许的）、或者按之前的拒绝处理的：点开卡片看规则，拒绝的在耗时旁画小标（ui/grant-badge.tsx） */
   grant: ToolGrant.optional(),
   /**
    * 推给页面时省掉了输出的后半段（只出现在推送里，不存盘，见 shared/task.ts 的 liteMessages）：
@@ -1591,7 +1591,7 @@ export const TaskMessage = z.object({
   planStart: z.boolean().optional(),
   bugReport: z.number().int().optional(), // Bug 诊断报告第几版（ADR 0045）：对话里画成可点开报告的一行
   learned: LearnedNote.optional(), // 学到经验的那条系统消息：对话里画成按条展示的卡片（旧消息没有，照旧一行字）
-  grant: NoteGrant.optional(), // 放行 / 允许 / 拒绝的那条系统消息：挂到工具卡片上或合并成一行（旧消息没有，照旧一行字）
+  grant: NoteGrant.optional(), // 放行 / 允许 / 拒绝的那条系统消息，怎么显示见 shared/grants/notes.ts（旧消息没有，照旧一行字）
   flowAsk: FlowAsk.optional(), // 工作流节点提问关着时记下的问题：画成能回答的「待你决定」卡片（shared/flow/ask.ts）
   /** 派出子角色的那条系统消息：派出的子角色（步骤 id），对话里在这里放可以展开的「子任务」卡片 */
   spawned: z.array(z.string()).optional(),

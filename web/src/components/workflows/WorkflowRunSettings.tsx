@@ -50,7 +50,7 @@ export function WorkflowRunSettings({ draft, set }: { draft: WorkflowInput; set:
           <GrantList
             grants={grants}
             hint={t(
-              '运行这个工作流时，下面这几类操作直接允许、不弹确认卡，对话里会留一行记录。不想自动放行的可以去掉。',
+              '运行这个工作流时，下面这几类操作直接允许、不弹确认卡，放行过的在输入框上方「放行规则」里看。不想自动放行的可以去掉。',
             )}
             onChange={(next) => set('grants', next)}
           />

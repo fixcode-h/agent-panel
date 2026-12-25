@@ -5,7 +5,7 @@
 - 源码：`shared/grants/`、`server/grants/`、`shared/allow-rules.ts`、`shared/push-auth.ts`、`server/exec/ask-request.ts`、`web/src/components/tasks/GrantActions.tsx`、`web/src/components/tasks/GrantRulesButton.tsx`
 - 入口：`server/grants/gate.ts`
 - 关键词：授权卡、本对话不再询问、放行规则、自动放行、自动允许、grantGate、autoGrant、task.grants、push:remote、推送授权、子对话继承授权、门禁放行、规则键、GrantVia、run_background、后台命令授权、运行命令卡、拒绝并记住、按你之前的拒绝处理、同一个询问、askKey、deniedBefore、denied-before
-- 更新：2026-12-23
+- 更新：2026-12-25
 
 为什么这么定见 [ADR 0105](../../adr/0105-grant-gate.md)。授权卡的样子（拒绝 / 允许 + 「本对话不再询问」勾选框）见 `web/src/components/tasks/GrantActions.tsx`。
 
@@ -18,7 +18,7 @@
 | `server/grants/auto.ts`       | `autoGrant`：自动放行来源注册表，按登记顺序问，第一个命中的说了算。CLI 的权限请求（`server/exec/ask-request.ts`）也问这份                                        |
 | `server/grants/mode.ts`       | `grantMode`：这一轮选的权限档位怎么影响自动放行（CLI 定义里的 `autoAllow`、`askWrites`），`autoGrant` 和 `backgroundGrant` 都按它判断                            |
 | `server/grants/denied.ts`     | `deniedBefore`：用户拒绝过这一个询问、选了不再询问的，直接按拒绝处理。`grantGate` 和 CLI 的权限请求都先问它，再问 `autoGrant`                                    |
-| `server/grants/record.ts`     | `recordGrant`：放行在对话里留一行记录，并把小标挂到对应的工具卡片上（有调用编号按编号，没有按命令开头 / 标题）                                                   |
+| `server/grants/record.ts`     | `recordGrant`：放行、按之前的拒绝处理都在对话数据里记一条，并挂到对应的工具卡片上（有调用编号按编号，没有按命令开头 / 标题）；显不显示见下面「对话里怎么显示」   |
 | `server/grants/passed.ts`     | 门禁放行卡上刚允许的那条命令：CLI 的权限确认紧跟着来时认一次，不弹第二张卡                                                                                       |
 | `shared/grants/ask-key.ts`    | `askKey`：「同一个询问」怎么算（记住拒绝用）                                                                                                                     |
 | `shared/grants/store.ts`      | `task.grants` 的读写：`grantAllowed`、`addGrant`、`removeGrant`、`grantsBefore`（撤回）、`inheritedGrants`、`pushAnswer`                                         |
@@ -52,6 +52,14 @@
 - 按钮：勾选框默认勾着，随手点「拒绝」不该在不知情时记下，所以勾着时按钮写「拒绝并记住」，勾选框下面一行写明两边各管多大范围；不勾是「拒绝」，只管这一次。
 - 用户又提起（用户的指令优先，ADR 0070）：拒绝之后用户又发过话（发消息，或者在提问卡上答了话：说明里就是让 Agent 去问用户的），回给 Agent 的说明里带 `request_override`（门禁名 `denied-before`），用户在卡片上同意就撤掉那条拒绝并放行这一次；没发过话就只让 Agent 在回复里问。放行卡本身被记住的拒绝只管到用户下一次发话。用户自己的话已经让面板认出来的（点名工作流、说过要 cherry-pick）根本不弹卡，也就不受影响。
 - 撤回对话时和别的规则一样按时间砍，不带给子对话。
+
+## 对话里怎么显示
+
+- 自动允许的不标、不占行（用户 2026-12-25）：绝大多数命令都是默认放行的，每张卡都标「只读，自动允许」「不用确认，自动允许」等于没标。要查时点开那张工具卡片，或者看输入框上方的「放行规则」（次数、逐条翻看、撤销）。设置 → 组件「放行小标」能打开。
+- 没挂上工具卡片的自动允许记录只有「放行规则」里看得到，所以那里要能翻到第一条；工作流节点的输出分段（`web/src/components/tasks/step-runs.ts`）也跳过它们，不然并行节点会多出空卡片。
+- 按之前的拒绝处理的一直标：那次调用没有执行，用户要看得到。挂不上卡片的同一条连续几次合成一行。
+- 用户自己在授权卡上点的允许、拒绝照旧一行。
+- 规则在 `shared/grants/notes.ts` 的 `grantNotes`，画法在 `web/src/components/ui/grant-badge.tsx`。
 
 ## 自动放行来源
 

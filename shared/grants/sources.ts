@@ -2,13 +2,13 @@ import { t } from '../i18n.ts'
 import type { GrantVia, NoteGrant } from '../schema.ts'
 
 /**
- * 放行来源注册表：对话里工具卡片上的放行小标、合并行、「放行规则」浮层都按这一份显示（用户 2026-11-26 选的方案 A）。
+ * 放行来源注册表：工具卡片上的放行小标、点开卡片看到的一段、「放行规则」浮层都按这一份显示（用户 2026-11-26 选的方案 A）。
  * 新加一种放行来源：在 GrantVia 里加一个值，这里加一条
  */
 export interface GrantSource {
   /** 卡片小标上的短说法 */
   badge: () => string
-  /** 点开卡片、合并行里的完整说法；label 是规则的说法 / 工作流名 / 权限名 */
+  /** 点开卡片、自动拒绝合并行里的完整说法；label 是规则的说法 / 工作流名 / 权限名 */
   long: (label: string) => string
   /** 有规则键可以撤销（这个对话里记下的放行规则） */
   revocable: boolean

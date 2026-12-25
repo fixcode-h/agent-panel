@@ -4,15 +4,17 @@ export const EN_GRANTS: Record<string, string> = {
   门禁放行: 'Gate overrides',
   授权卡: 'Approval cards',
   本对话不再询问: "Don't ask again in this conversation",
-  '授权卡上只有「拒绝 / 允许」，这里开着的类型多一个「本对话不再询问」勾选框（默认勾上，按类型记住你上次的勾选）。勾着点允许，这个对话里同一类授权之后自动允许、不再弹卡，对话里会留一行记录；不同类的照常问，新对话重新问。勾着点拒绝，只记住那一个询问，别的照常问。':
-    "Approval cards only have Deny and Allow. For the kinds turned on here there is also a Don't ask again in this conversation checkbox (checked by default, and it remembers your last choice per kind). Allowing with it checked allows later approvals of the same kind in this conversation automatically without a card, and leaves a line in the conversation; other kinds still ask, and a new conversation asks again. Denying with it checked only remembers that one request; everything else still asks.",
+  '授权卡上只有「拒绝 / 允许」，这里开着的类型多一个「本对话不再询问」勾选框（默认勾上，按类型记住你上次的勾选）。勾着点允许，这个对话里同一类授权之后自动允许、不再弹卡，放行过的在输入框上方「放行规则」里看；不同类的照常问，新对话重新问。勾着点拒绝，只记住那一个询问，别的照常问。':
+    "Approval cards only have Deny and Allow. For the kinds turned on here there is also a Don't ask again in this conversation checkbox (checked by default, and it remembers your last choice per kind). Allowing with it checked allows later approvals of the same kind in this conversation automatically without a card (see what was allowed under Allow rules above the input box); other kinds still ask, and a new conversation asks again. Denying with it checked only remembers that one request; everything else still asks.",
   '同一类按授权类型算：命令是这个对话里的所有命令、改文件按目录、门禁按是哪一个门禁、插件按插件自己定的类别。':
     'What counts as the same kind depends on the type: for commands it is every command in this conversation, file edits go by folder, gates by which gate, plugins by the category the plugin defines.',
   '同一类：{scope}': 'Same kind: {scope}',
   默认每次都问: 'Asks every time by default',
   '{name}：给「本对话不再询问」': "{name}: offer Don't ask again",
-  '勾着点「允许」：这个对话里之后的{rule}都自动允许，不再弹卡（对话里会留一行记录；新对话会重新问）':
-    'With this checked, Allow also allows {rule} automatically for the rest of this conversation without a card (a line is left in the conversation; a new conversation asks again)',
+  '勾着点「允许」：这个对话里之后的{rule}都自动允许，不再弹卡（输入框上方「放行规则」里能看、能撤销；新对话会重新问）':
+    'With this checked, Allow also allows {rule} automatically for the rest of this conversation without a card (view and revoke it under Allow rules above the input box; a new conversation asks again)',
+  '勾着点「允许」：这个子对话里之后的{rule}都自动允许，不再弹卡（打开子对话，在它输入框上方的「放行规则」里能看、能撤销）':
+    'With this checked, Allow also allows {rule} automatically for the rest of this sub-conversation without a card (open the sub-conversation to view and revoke it under Allow rules above its input box)',
   '只管这一次，下次照常问你': 'Only this once; you are asked again next time',
   '允许：之后的{rule}都不再问；拒绝：只记住这一个，别的照常问':
     'Allow: {rule} are no longer asked about. Deny: only this one request is remembered, everything else still asks',
@@ -21,6 +23,8 @@ export const EN_GRANTS: Record<string, string> = {
     'With this checked, Deny and remember rejects only requests with the same content from now on and everything else still asks; if you bring it up again, the agent can ask you to change your mind',
   '之后同一个询问直接按拒绝处理，不再弹卡；在「放行规则」里能改回来':
     'The same request is denied from now on without a card; you can undo this under Allow rules',
+  '之后同一个询问直接按拒绝处理，不再弹卡；打开子对话，在它的「放行规则」里能改回来':
+    'The same request is denied from now on without a card; open the sub-conversation to undo this under its Allow rules',
   拒绝并记住: 'Deny and remember',
   拒绝过的一个询问: 'a request you denied',
   '你拒绝了：{title}，这个对话里同一个询问之后都直接按拒绝处理':
@@ -67,8 +71,8 @@ export const EN_GRANTS: Record<string, string> = {
   '不开独立分支。要连本机正在运行的程序验证时打开（例如 UE 编辑器读的是项目目录，独立分支里的改动它看不到）':
     "No separate branch. Turn on when changes are verified against a program running on this machine (for example, the UE editor reads the project folder and can't see changes in a separate branch).",
   自带的授权: 'Built-in approvals',
-  '运行这个工作流时，下面这几类操作直接允许、不弹确认卡，对话里会留一行记录。不想自动放行的可以去掉。':
-    "When this workflow runs, these kinds of operations are allowed without an approval card, and a line is left in the conversation. Remove any you don't want allowed automatically.",
+  '运行这个工作流时，下面这几类操作直接允许、不弹确认卡，放行过的在输入框上方「放行规则」里看。不想自动放行的可以去掉。':
+    "When this workflow runs, these kinds of operations are allowed without an approval card; see what was allowed under Allow rules above the input box. Remove any you don't want allowed automatically.",
   去掉这条授权: 'Remove this approval',
   '工作流「{name}」自带授权，自动允许（{rule}）：{title}':
     'Allowed by the built-in approval of workflow "{name}" ({rule}): {title}',
@@ -78,6 +82,6 @@ export const EN_GRANTS: Record<string, string> = {
     'Revise once more sends this feedback back to the node for one more pass and asks you again if it still fails. To stop and look yourself, press Stop.',
   按现状通过: 'Accept as is',
   再改一轮: 'Revise once more',
-  '跑这个节点（含它派出的子任务）时，下面这几类操作直接允许、不弹确认卡，对话里会留一行记录。':
-    'While this node runs (including subtasks it starts), these kinds of operations are allowed without an approval card, and a line is left in the conversation.',
+  '跑这个节点（含它派出的子任务）时，下面这几类操作直接允许、不弹确认卡，放行过的在输入框上方「放行规则」里看。':
+    'While this node runs (including subtasks it starts), these kinds of operations are allowed without an approval card; see what was allowed under Allow rules above the input box.',
 }
