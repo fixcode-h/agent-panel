@@ -19,7 +19,7 @@
     "shared/engine/index.ts::runNodeSteps": 370,
     "shared/engine/index.ts::spawn": 330,
     "web/src/components/agents/AgentDetail.tsx::AgentDetail": 800,
-    "web/src/components/assist/AssistDialog.tsx::AssistDialog": 680,
+    "web/src/components/assist/AssistDialog.tsx::AssistDialog": 660,
     "web/src/components/chat/Attachments.tsx::useAttachments": 530,
     "web/src/components/chat/RichInput.tsx::RichInput": 450,
     "web/src/components/chat/composer-chips.tsx::useComposerChips": 360,
@@ -473,7 +473,6 @@
   },
   "intervals": {
     "web/src/components/ai-window/AiWindow.tsx": 1,
-    "web/src/components/assist/AssistDialog.tsx": 1,
     "web/src/components/layout/ConnectionBanner.tsx": 1,
     "web/src/components/schedule/ScheduleWeek.tsx": 1,
     "web/src/components/settings/CliAuthPanel.tsx": 1,

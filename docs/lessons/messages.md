@@ -1,5 +1,5 @@
 ---
-paths: web/src/components/chat/ChatMessage.tsx, web/src/components/tasks/Messages.tsx, web/src/components/tasks/SystemNote.tsx, web/src/components/tasks/TaskView.tsx, web/src/components/tasks/ToolRow.tsx, web/src/components/tasks/PeerMessage.tsx, web/src/components/tasks/RunningNow.tsx, web/src/lib/tasks.ts, web/src/lib/file-path.ts, web/src/lib/useStickToBottom.ts, server/orch-mcp.ts
+paths: web/src/components/chat/ChatMessage.tsx, web/src/components/tasks/Messages.tsx, web/src/components/tasks/SystemNote.tsx, web/src/components/tasks/FoldedRun.tsx, web/src/components/assist/AssistReply.tsx, web/src/components/tasks/TaskView.tsx, web/src/components/tasks/ToolRow.tsx, web/src/components/tasks/PeerMessage.tsx, web/src/components/tasks/RunningNow.tsx, web/src/lib/tasks.ts, web/src/lib/file-path.ts, web/src/lib/useStickToBottom.ts, server/orch-mcp.ts
 ---
 
 # 对话里的消息和条目
@@ -15,6 +15,12 @@ paths: web/src/components/chat/ChatMessage.tsx, web/src/components/tasks/Message
 - 规则：对话里一行一个的条目用 `RowShell`：整行是入口的传 `rowOpen`（行尾 `action` 如终止要自己 `stopPropagation`）；没传的只有标题开窗口，动作名和箭头是展开收起。
 - 起因：子任务行只有标题能点，用户要求整行可点（参考子对话行）。
 - 防线：`scripts/ui/02-task.mjs` 的「子对话-整段文本可点」「子任务-整行可点」「子任务-终止按钮不打开窗口」。
+
+## 画 Agent 的一条回复一律套 ChatReply，生成中也一样
+
+- 规则：对话以外的地方（弹窗、侧窗、插件页）画 Agent 的回复，生成中和写完都用 `ChatReply`，进度、校验结果、报错当它的 `children` 放进去；不直接画 `FoldedRun` / `Msgs`——图标在最左、内容缩进到名字那一列靠的是 `ChatReply` 外面的 `.reply-body`，少了它整段贴左边，写完换回来还会往右跳。滚动区的内边距放在里面一层，回复头才吸得住顶边。
+- 起因：用户 2026-12-26 截图「AI 初始化项目」弹窗，生成中的思考、正文、工具行都贴着左边（「这前面不应该有空隙么」）；写完的那轮套了 `ChatReply`，生成中的漏了。
+- 防线：`scripts/ui/03b-assist-reply.mjs`（生成中、写完都量左边和名字对不对齐，回复头上方漏不漏缝）。
 
 ## 行内代码里的文件路径按段校验，字符集用 Unicode 属性
 
