@@ -3,18 +3,11 @@ import { useRunLabel } from '@/lib/model-name'
 import { ResizeHandle, usePaneWidth } from '@/components/ui/resize'
 import * as D from '@radix-ui/react-dialog'
 import { toast, toastError } from '@/lib/toast'
-import { Check, CircleAlert, Crown, Loader2, Minus, Sparkles, Terminal, Wand2, X } from 'lucide-react'
-import {
-  applyProposal,
-  assistNeedsCli,
-  type AssistJob,
-  type AssistKind,
-  type AssistMessage,
-  type Proposal,
-} from '@shared/assist'
+import { Check, Crown, Loader2, Minus, Sparkles, Terminal, Wand2, X } from 'lucide-react'
+import { applyProposal, assistNeedsCli, type AssistJob, type AssistKind, type Proposal } from '@shared/assist'
 import type { ProjectProposal } from '@shared/projects/init'
 import { CLIS } from '@shared/clis'
-import type { Agent, AgentInput, GlobalLesson, ParamValues, TaskMessage, TestStep, Workflow } from '@shared/schema'
+import type { Agent, AgentInput, GlobalLesson, ParamValues, TestStep, Workflow } from '@shared/schema'
 import type { DerivedParam } from '@shared/agents/params'
 import type { GlobalLessonChange } from '@shared/lessons'
 import { ENV_LABEL } from '@shared/test-steps'
@@ -34,7 +27,7 @@ import { MinimizedChat } from '@/components/ui/minimized-chat'
 import { FlowCanvas } from '@/components/flow/FlowCanvas'
 import { type Author } from '@/components/tasks/Messages'
 import { ChatModelPicker, useChatRun, type ChatRun } from '@/components/tasks/ChatModelPicker'
-import { ChatReply, FoldedRun } from '@/components/tasks/FoldedRun'
+import { ChatReply } from '@/components/tasks/FoldedRun'
 import { UserMessage } from '@/components/chat/ChatMessage'
 import { ChatComposer } from '@/components/chat/ChatComposer'
 import { useAttachments } from '@/components/chat/Attachments'
@@ -43,11 +36,9 @@ import { entryFlow, flowLabel, getFlow } from '@shared/flow'
 import { AskToggle, ScopeRequests, useNewAskUser } from '@/components/chat/AskToggle'
 import { askUserDefault } from '@/lib/askUserDefault'
 import { t } from '@shared/i18n'
-import { fmtDuration } from '@shared/duration'
 import { HookPreview, hookAssistText, hookExamples } from './hook-assist'
+import { LiveReply, TurnReply, type AssistTurn } from './AssistReply'
 import { historyOf, splitAtCuts, turnsFromCuts, type SteerCut } from './assist-steer'
-
-type Turn = AssistMessage & { proposal?: Proposal; error?: string; msgs?: TaskMessage[] }
 
 const EXAMPLES: Record<AssistKind, string[]> = {
   agent: [
@@ -310,47 +301,6 @@ function WorkflowPreview({ p }: { p: Extract<Proposal, { kind: 'workflow' }> }) 
   )
 }
 
-/** 生成中：流式显示思考过程、说明文字、用到的工具和已写的字数，加上已用时间 */
-function JobProgress({
-  job,
-  cliName,
-  author,
-  teamNames,
-}: {
-  job: AssistJob
-  cliName: string
-  author: Author
-  teamNames: Set<string>
-}) {
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  const elapsed = job.startedAt ? Math.max(0, now - job.startedAt) : 0
-  const writingJson = (job.outChars ?? 0) > job.text.length + 20
-  const phase =
-    job.attempt > 1
-      ? t('格式不对，正在让 Agent 修正')
-      : writingJson
-        ? t('正在写配置（已写 {n} 字）', { n: (job.outChars ?? 0).toLocaleString() })
-        : job.text
-          ? t('正在写说明')
-          : job.thinking
-            ? t('正在思考')
-            : t('{cli} 正在生成', { cli: cliName })
-  return (
-    <div className="flex flex-col gap-2 text-body leading-relaxed">
-      {/* 和任务页同一套消息流：思考可以折叠，工具调用点开看详情 */}
-      {!!job.messages?.length && <FoldedRun msgs={job.messages} teamNames={teamNames} live author={author} />}
-      <span className="flex items-center gap-2 text-xs text-subtle">
-        <Loader2 className="h-3.5 w-3.5 animate-spin text-accent-text" />
-        {phase}…<span className="tabular-nums">{fmtDuration(elapsed)}</span>
-      </span>
-    </div>
-  )
-}
-
 /** 参数和测试步骤的预览：都是「这次要填进表单草稿」的值，确认后才生效 */
 function ParamPreview({ values, spec }: { values: ParamValues; spec: DerivedParam[] }) {
   const rows = spec.filter((d) => d.key in values)
@@ -556,7 +506,7 @@ export function AssistDialog({
   }
   // 直接调供应商接口的：没有工具也没有正在跑的进程，不会提问，执行中说的话排到下一轮
   const direct = !!actual.api && !assistNeedsCli(kind)
-  const [turns, setTurns] = useState<Turn[]>([])
+  const [turns, setTurns] = useState<AssistTurn[]>([])
   const [askUser, setAskUser] = useNewAskUser()
   const [text, setText] = useState('')
   // 输入框上方悬浮层的高度：消息区底部按它多留一段（见 FloatAbove）
@@ -775,7 +725,7 @@ export function AssistDialog({
 
   const send = async (msg = text) => {
     if (!msg.trim() || running) return
-    const next: Turn[] = [...turns, { role: 'user', text: msg.trim() }]
+    const next: AssistTurn[] = [...turns, { role: 'user', text: msg.trim() }]
     setTurns(next)
     setText('')
     try {
@@ -804,6 +754,7 @@ export function AssistDialog({
   // CLI 收不下（进程还没起来、这一轮在收尾）时才排队，等这一轮结束再发
   const [queue, setQueue] = useState<string[]>([])
   const [cuts, setCuts] = useState<SteerCut[]>([])
+  const segs = splitAtCuts(job?.messages ?? [], cuts)
   // 轮询在这一轮开始时就建好了，结束时要读到最新的插话
   const cutsRef = useRef(cuts)
   cutsRef.current = cuts
@@ -958,76 +909,58 @@ export function AssistDialog({
             <div
               ref={scroller}
               data-float-bound=""
-              className="flex min-h-[200px] flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4"
-              // 浮层盖住的最后几行还能滚出来看
-              style={floatPad ? { paddingBottom: `calc(1rem + ${floatPad}px)` } : undefined}
+              // 内边距放在里面那层：回复头吸顶时贴住滚动区顶边，上面不漏出滚过去的内容；
+              // 毛玻璃按弹窗底色调，不然比弹窗正文深一截
+              className="min-h-[200px] flex-1 overflow-x-hidden overflow-y-auto [--frost-bg:var(--c-modal-bg)]"
             >
-              {turns.length === 0 && !running && (
-                <div className="flex flex-col gap-2">
-                  <p className="text-body text-muted">
-                    {shown
-                      ? kind === 'skill'
-                        ? t('说说想怎么改，例如「步骤再具体一些」「description 写清楚什么时候用」。')
-                        : kind === 'command'
-                          ? t('说说想怎么改，例如「参数为空时审查全部改动」「做完列出改了哪些文件」。')
-                          : kind === 'mcp'
-                            ? L.intro
-                            : t('说说想怎么改，例如「角色设定再具体一些」「加一个代码审查阶段」。')
-                      : L.intro}
-                  </p>
-                  {!shown &&
-                    EXAMPLES[kind].map((e) => (
-                      <button
-                        key={e}
-                        onClick={() => send(e)}
-                        className="cursor-pointer rounded-lg bg-card px-3 py-2 text-left text-body text-muted shadow-card transition-colors hover:bg-sel/60 hover:text-fg"
-                      >
-                        {e}
-                      </button>
-                    ))}
-                </div>
-              )}
-              {turns.map((turn, i) =>
-                turn.role === 'user' ? (
-                  <UserMessage key={i} size="sm" text={turn.text} />
-                ) : (
-                  <div key={i} className="flex flex-col gap-2 text-body leading-relaxed">
-                    {turn.msgs?.length ? (
-                      <ChatReply msgs={turn.msgs} teamNames={teamNames} author={author} />
-                    ) : (
-                      turn.text && <p className="whitespace-pre-wrap">{turn.text.split('```')[0].trim()}</p>
-                    )}
-                    {turn.proposal && (
-                      <span className="flex items-center gap-1.5 text-xs text-success">
-                        <Check className="h-3.5 w-3.5" />
-                        {t('格式校验通过，右侧是预览')}
-                      </span>
-                    )}
-                    {turn.error && (
-                      <span className="flex items-start gap-1.5 text-xs text-danger whitespace-pre-wrap">
-                        <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
-                        {turn.error}
-                      </span>
-                    )}
+              <div
+                className="flex flex-col gap-4 p-4"
+                // 浮层盖住的最后几行还能滚出来看
+                style={floatPad ? { paddingBottom: `calc(1rem + ${floatPad}px)` } : undefined}
+              >
+                {turns.length === 0 && !running && (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-body text-muted">
+                      {shown
+                        ? kind === 'skill'
+                          ? t('说说想怎么改，例如「步骤再具体一些」「description 写清楚什么时候用」。')
+                          : kind === 'command'
+                            ? t('说说想怎么改，例如「参数为空时审查全部改动」「做完列出改了哪些文件」。')
+                            : kind === 'mcp'
+                              ? L.intro
+                              : t('说说想怎么改，例如「角色设定再具体一些」「加一个代码审查阶段」。')
+                        : L.intro}
+                    </p>
+                    {!shown &&
+                      EXAMPLES[kind].map((e) => (
+                        <button
+                          key={e}
+                          onClick={() => send(e)}
+                          className="cursor-pointer rounded-lg bg-card px-3 py-2 text-left text-body text-muted shadow-card transition-colors hover:bg-sel/60 hover:text-fg"
+                        >
+                          {e}
+                        </button>
+                      ))}
                   </div>
-                ),
-              )}
-              {/* 执行中插的话：回复在插话处分段，用户这句排在前一段后面 */}
-              {job &&
-                cuts.map((c, i) => (
-                  <div key={`cut${i}`} className="flex flex-col gap-2">
-                    <ChatReply msgs={splitAtCuts(job.messages ?? [], cuts)[i]} teamNames={teamNames} author={author} />
-                    <UserMessage size="sm" text={c.text} />
-                  </div>
-                ))}
-              {job && (
-                <JobProgress
-                  job={{ ...job, messages: splitAtCuts(job.messages ?? [], cuts).at(-1) }}
-                  cliName={author.name}
-                  author={author}
-                  teamNames={teamNames}
-                />
-              )}
+                )}
+                {turns.map((turn, i) =>
+                  turn.role === 'user' ? (
+                    <UserMessage key={i} size="sm" text={turn.text} />
+                  ) : (
+                    <TurnReply key={i} turn={turn} teamNames={teamNames} author={author} />
+                  ),
+                )}
+                {/* 执行中插的话：回复在插话处分段，用户这句排在前一段后面。还没输出就插话时前一段是空的，
+                    不画一个只有名字的回复头（写完后也不留，见 turnsFromCuts） */}
+                {job &&
+                  cuts.map((c, i) => (
+                    <div key={`cut${i}`} className="flex flex-col gap-2">
+                      {segs[i].length > 0 && <ChatReply msgs={segs[i]} teamNames={teamNames} author={author} />}
+                      <UserMessage size="sm" text={c.text} />
+                    </div>
+                  ))}
+                {job && <LiveReply job={{ ...job, messages: segs.at(-1) }} author={author} teamNames={teamNames} />}
+              </div>
             </div>
             <div className="p-3">
               {/* 要你点头的请求浮在消息上面，不把输入框往下顶；提问照旧原地显示 */}

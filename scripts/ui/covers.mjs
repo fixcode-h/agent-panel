@@ -265,6 +265,8 @@ export const UI_SHARD_COVERS = {
     'web/src/pages/AgentsPage.tsx',
     'web/src/pages/McpPage.tsx',
   ],
+  // 「AI 优化」弹窗里的回复：生成中、生成完都和回复头的名字对齐
+  '03b-assist-reply': ['web/src/components/assist/'],
   '04-design': ['web/src/plugins/PluginPage.tsx', 'web/src/components/ai-window/', 'web/src/App.tsx'],
   '05-settings': [
     'web/src/components/settings/',
