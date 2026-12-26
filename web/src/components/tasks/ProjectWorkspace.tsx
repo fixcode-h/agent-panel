@@ -1,4 +1,13 @@
-import { FileInput, FolderGit2, GitBranch, PanelRight, Settings2, Workflow as WorkflowIcon, X } from 'lucide-react'
+import {
+  FileInput,
+  FolderGit2,
+  GitBranch,
+  PanelRight,
+  Settings2,
+  Sparkles,
+  Workflow as WorkflowIcon,
+  X,
+} from 'lucide-react'
 import { useRef, useState, type CSSProperties } from 'react'
 import { toast } from '@/lib/toast'
 import type { Project } from '@shared/schema'
@@ -36,6 +45,8 @@ function ProjectHome({ project }: { project: Project }) {
     const width = row.current?.clientWidth ?? window.innerWidth
     return Math.max(320, width - 480)
   })
+  // 没做过 AI 初始化只提醒，不拦着用；目录里已有初始化写好的文档就不算没做（和项目设置的 useDirInit 一致）
+  const needsInit = !project.initializedAt && !!dir?.isDir && !dir.initialized
   const wf = projectDefaultWorkflow(project, projectCategories, workflows)
   const open = (sub?: string) => go({ page: 'projects', id: project.id, sub })
   // 导入别人导出的任务：放进这个项目，只能查看
@@ -127,6 +138,17 @@ function ProjectHome({ project }: { project: Project }) {
                   <WorkflowIcon className="h-3.5 w-3.5" />
                   {wf?.name ?? t('没有默认工作流')}
                 </span>
+                {needsInit && (
+                  <Button
+                    variant="link"
+                    tone="warning"
+                    title={t('让 AI 写好 AGENTS.md 和文档框架，并推荐工作流和设置')}
+                    onClick={() => openProject(project.id, 'init')}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {t('还没有 AI 初始化')}
+                  </Button>
+                )}
               </p>
             </div>
             {/* 输入框下面：这个项目等你处理的、最近的对话；还没有对话时是示例任务 */}

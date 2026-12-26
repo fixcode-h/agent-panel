@@ -185,6 +185,9 @@ export const EN_TASKS: Record<string, string> = {
   项目设置: 'Project settings',
   还没有选择目录: 'No folder selected yet',
   没有默认工作流: 'No default workflow',
+  '还没有 AI 初始化': 'Not initialized with AI yet',
+  '让 AI 写好 AGENTS.md 和文档框架，并推荐工作流和设置':
+    'Let AI write AGENTS.md and the documentation skeleton and recommend workflows and settings',
   查看这一步的输出: 'View this step’s output',
   角色已删除: 'Role deleted',
 

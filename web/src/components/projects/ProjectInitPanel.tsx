@@ -435,7 +435,7 @@ export function ProjectInitPanel({
         <h3 className="text-heading font-semibold">{t('AI 初始化项目')}</h3>
         <p className="text-footnote leading-relaxed text-subtle">
           {t(
-            '本机 Agent 读一遍项目，写好 AGENTS.md 和项目文档框架，再评估哪些工作流可用、项目设置该怎么配。推荐项可以逐项应用，也可以整组或全部应用；每个项目初始化一次，完成后才能保存项目设置。',
+            '本机 Agent 读一遍项目，写好 AGENTS.md 和项目文档框架，再评估哪些工作流可用、项目设置该怎么配。推荐项可以逐项应用，也可以整组或全部应用。建议每个项目做一次；不初始化也能照常创建和使用。',
           )}
         </p>
       </div>
@@ -447,7 +447,8 @@ export function ProjectInitPanel({
             draft.initializedAt ? 'bg-card' : 'border-accent/40 bg-accent-soft/40',
           )}
         >
-          <div className="flex items-start gap-3">
+          {/* 窄屏放不下时按钮换到下一行，不把字挤成一条 */}
+          <div className="flex flex-wrap items-start gap-3">
             <span
               className={cn(
                 'grid h-8 w-8 shrink-0 place-items-center rounded-lg',
@@ -456,7 +457,7 @@ export function ProjectInitPanel({
             >
               {draft.initializedAt ? <Check className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
             </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex min-w-0 flex-[1_1_180px] flex-col gap-0.5">
               <span className="text-prose font-medium">
                 {fromDir
                   ? t('目录已经初始化过')
@@ -472,11 +473,11 @@ export function ProjectInitPanel({
                       ? t('分析报告只保留一份，重新初始化会替换它；已有的文档只补不覆盖。')
                       : t('项目结构有大变化时可以重新初始化：已有的文档只补不覆盖。')
                     : canStart
-                      ? t('初始化完成并应用后，才能点「确认」保存项目设置。')
+                      ? t('不初始化也能照常保存和使用，之后随时可以回这里补做。')
                       : t('先在「常规」里选好本地目录。')}
               </span>
             </div>
-            <div className="flex shrink-0 flex-wrap justify-end gap-2">
+            <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
               {draft.initializedAt && saved && (
                 <Button
                   size="sm"
