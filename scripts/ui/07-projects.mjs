@@ -1047,41 +1047,179 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
     await p.getByRole('button', { name: '新建项目' }).first().click()
     await p.getByRole('dialog').getByLabel('本地目录').fill(dirPath)
   }
-  // 两个还没建成项目的目录：一个空的，一个已经有初始化写好的 AGENTS.md
-  const notesDir = path.join(demoHome(api), 'code', 'notes')
+  const createdProject = () =>
+    p
+      .getByRole('dialog')
+      .waitFor({ state: 'detached', timeout: 5000 })
+      .catch(() => errors.push('新建项目：点「创建」后弹窗没关（创建失败）'))
+  // 还没建成项目的目录：没初始化过的几个（各走一种建法），一个已经有初始化写好的 AGENTS.md
+  const freshDir = (name) => {
+    const dir = path.join(demoHome(api), 'code', name)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, 'README.md'), `# ${name}\n`)
+    return dir
+  }
   const helperDir = path.join(demoHome(api), 'code', 'lua-helper')
-  mkdirSync(notesDir, { recursive: true })
-  writeFileSync(path.join(notesDir, 'README.md'), '# notes\n')
   mkdirSync(path.join(helperDir, 'docs'), { recursive: true })
   writeFileSync(path.join(helperDir, 'AGENTS.md'), '# lua-helper · 开发约定\n\n模块地图见 docs/MODULE-MAP.md。\n')
   writeFileSync(path.join(helperDir, 'docs/MODULE-MAP.md'), '# 模块地图\n')
-  await newProject(notesDir)
-  await check(p, '新建项目-未初始化', ['才能保存'])
-  assert.equal(await createButton().isDisabled(), true, '新建项目：没初始化时「创建」应该不能点')
-  await p.getByRole('dialog').getByRole('button', { name: 'AI 初始化项目' }).first().click()
+  // 没初始化只提醒，不拦着创建（用户 2026-12-26）；没有能用的目录还是不能创建
+  await newProject('')
+  await check(p, '新建项目-没选目录', ['先选好本地目录。'])
+  assert.equal(await createButton().isDisabled(), true, '新建项目：没选目录时「创建」应该不能点')
   await p
-    .getByRole('button', { name: '查看推荐并应用' })
-    .click({ timeout: 20000 })
-    .catch(() => errors.push('新建项目：等不到「查看推荐并应用」'))
+    .getByRole('dialog')
+    .getByLabel('本地目录')
+    .fill(path.join(demoHome(api), 'code', 'no-such-dir'))
+  await p.getByRole('dialog').locator('footer').getByText('目录不存在或不是文件夹').waitFor({ timeout: 5000 })
+  assert.equal(await createButton().isDisabled(), true, '新建项目：目录不存在时「创建」应该不能点')
+  await p.getByRole('dialog').getByLabel('本地目录').fill(freshDir('notes'))
+  await check(p, '新建项目-未初始化', ['还没有 AI 初始化，建议做一次', '建议先 AI 初始化项目'])
+  assert.equal(await createButton().isDisabled(), false, '新建项目：没初始化时「创建」应该能点')
+  await createButton().click()
+  await createdProject()
+  // 建好以后在项目首页还提醒着，点了直接到「AI 初始化」页；不初始化也能照常保存设置
+  await check(p, '新建项目-未初始化就创建', ['notes', '还没有 AI 初始化'])
+  await p.locator('[data-project-home]').getByRole('button', { name: '还没有 AI 初始化' }).click()
+  await check(p, '项目设置-未初始化', ['项目设置 · notes', '这个项目还没有初始化'])
+  await p.getByRole('dialog').getByRole('button', { name: '确认', exact: true }).click()
+  await p.getByRole('dialog').waitFor({ state: 'detached', timeout: 5000 })
+
+  // 先初始化、应用推荐再创建。途中关掉了新建弹窗：应用时重新打开它，目录、名称都还在
+  // includeHidden：设置弹窗开着时它外面的都标了 aria-hidden，浮条照样看得见、点得到
+  // 只认新建时的 AI 窗口：在项目对话里做的那种，浮条叫「AI 分析：AI 初始化项目：…」
+  const floating = p.getByRole('group', { name: /用 AI 优化「AI 初始化项目」/, includeHidden: true })
+  // 浮条就在提示条的位置：点完鼠标留在那儿，上一条提示的自动关闭会一直停着，盖住「查看推荐并应用」，所以挪开
+  const expand = async () => {
+    await floating
+      .getByRole('button', { name: '展开', includeHidden: true })
+      .click({ timeout: 5000 })
+      .catch(() => errors.push('新建项目：关掉设置、或者打开别的项目的设置以后，初始化的浮条没了'))
+    await p.mouse.move(400, 300)
+  }
+  const initThenMinimize = async (dirPath) => {
+    await newProject(dirPath)
+    await p.getByRole('dialog').getByRole('button', { name: 'AI 初始化项目' }).first().click()
+    await p.getByRole('button', { name: '最小化' }).click()
+  }
+  const applyInit = p.getByRole('button', { name: '查看推荐并应用' })
+  await initThenMinimize(freshDir('blog'))
+  await p.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
+  await p.getByRole('dialog').waitFor({ state: 'detached', timeout: 5000 })
+  await expand()
+  await applyInit.click({ timeout: 20000 }).catch(() => errors.push('新建项目：等不到「查看推荐并应用」'))
   await check(p, '新建项目-初始化完成', ['初始化完成', '推荐设置'])
   if (await createButton().isDisabled()) errors.push('新建项目：初始化完成后「创建」还是不能点')
   else {
     await createButton().click()
-    await p
-      .getByRole('dialog')
-      .waitFor({ state: 'detached', timeout: 5000 })
-      .catch(() => errors.push('新建项目：点「创建」后弹窗没关（创建失败）'))
-    await check(p, '新建项目-已创建', ['notes'])
+    await createdProject()
+    await check(p, '新建项目-已创建', ['blog'])
+    if (await p.locator('[data-project-home]').getByText('还没有 AI 初始化').count())
+      errors.push('新建项目：初始化过了，项目首页还提醒没初始化')
   }
+
+  // 初始化还在跑就点「创建」：会话跟着建好的项目走，打开别的项目的设置也不停掉它，结果应用到这个项目、不多建一个同名的
+  // （目录名里的 SLOW 让假 CLI 跑 10 秒）
+  const stopped = (what) =>
+    floating
+      .waitFor({ state: 'detached', timeout: 5000 })
+      .catch(() => errors.push(`新建项目：${what}，它的初始化还在跑`))
+  await initThenMinimize(freshDir('SLOW-wiki'))
+  await createButton().click()
+  await createdProject()
+  await p.goto(base + '#/projects')
+  await p.locator('[data-all-projects] [data-project-name="运营后台"]').click()
+  await p.getByRole('button', { name: '项目设置' }).first().click()
+  await check(p, '新建项目-初始化中开别的项目', ['项目设置 · 运营后台'])
+  // 这个项目改了还没保存就去应用：先提示，不换过去把改动丢掉
+  await p.getByRole('dialog').getByLabel('名称').fill('运营后台改名')
+  await expand()
+  await applyInit.click({ timeout: 30000 }).catch(() => errors.push('新建项目：先创建后等不到「查看推荐并应用」'))
+  await check(p, '新建项目-别的项目没保存就应用', ['还有没保存的修改，先保存或取消再应用'])
+  await p.getByRole('button', { name: '最小化' }).click()
+  assert.equal(
+    await p.getByRole('dialog').getByLabel('名称').inputValue(),
+    '运营后台改名',
+    '新建项目：应用别的项目的初始化结果，把正在改的项目设置丢掉了',
+  )
+  await p.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
+  await p.getByRole('dialog').waitFor({ state: 'detached', timeout: 5000 })
+  await expand()
+  // 刚才那条提示在右下角，正好盖住按钮
+  await p
+    .locator('[data-sonner-toast]')
+    .getByRole('button', { name: '关闭' })
+    .first()
+    .click({ timeout: 2000 })
+    .catch(() => {})
+  await p.mouse.move(400, 300)
+  await applyInit.click({ timeout: 10000 })
+  await check(p, '新建项目-先创建后应用', ['项目设置 · SLOW-wiki', '初始化完成', '推荐设置'])
+  await p.getByRole('dialog').getByRole('button', { name: '确认', exact: true }).click()
+  await p.getByRole('dialog').waitFor({ state: 'detached', timeout: 5000 })
+  await p.goto(base + '#/projects')
+  await p.locator('[data-all-projects] [data-project-name="SLOW-wiki"]').first().waitFor({ timeout: 5000 })
+  assert.equal(
+    (await projectCards()).filter((name) => name === 'SLOW-wiki').length,
+    1,
+    '新建项目：初始化还在跑就创建，应用结果后多出同名项目',
+  )
+
+  // 初始化开始以后换了目录再创建：在做的是原来那个目录，不能把新项目标成初始化过
+  await initThenMinimize(freshDir('SLOW-wrong'))
+  await p.getByRole('dialog').getByLabel('本地目录').fill(freshDir('SLOW-moved'))
+  await createButton().click()
+  await createdProject()
+  await stopped('创建前换了目录')
+  await check(p, '新建项目-创建前换目录', ['SLOW-moved', '还没有 AI 初始化'])
+  // 建好以后从提醒补做：在项目对话里跑。做完时开着的是别的项目的设置，结果记到它自己的项目上，不填进开着的那个
+  await p.locator('[data-project-home]').getByRole('button', { name: '还没有 AI 初始化' }).click()
+  await p.getByRole('dialog').getByRole('button', { name: 'AI 初始化项目' }).click()
+  await p.getByRole('button', { name: '最小化' }).click()
+  await p.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
+  await p.getByRole('dialog').waitFor({ state: 'detached', timeout: 5000 })
+  await p.goto(base + '#/projects')
+  await p.locator('[data-all-projects] [data-project-name="运营后台"]').click()
+  await p.getByRole('button', { name: '项目设置' }).first().click()
+  await p.getByRole('dialog').getByText('项目设置 · 运营后台').waitFor({ timeout: 5000 })
+  const saved = async () => (await api.call('GET', '/projects')).find((x) => x.name === 'SLOW-moved')?.initResult
+  await api
+    .waitFor(saved, { label: '补做的初始化记到自己的项目上', timeout: 30000 })
+    .catch(() => errors.push('新建项目：补做初始化时开着别的项目的设置，结果没有记到自己的项目上'))
+  await check(p, '新建项目-补做时开着别的项目', ['项目设置 · 运营后台', '基本信息'])
+  if (await p.getByRole('dialog').getByText('初始化完成', { exact: true }).count())
+    errors.push('新建项目：补做初始化的结果填进了当时开着的别的项目')
+  await p.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
+  await p.getByRole('dialog').waitFor({ state: 'detached', timeout: 5000 })
+  // 初始化还在跑就把项目删了：跟着停，不接着往那个目录里写
+  await initThenMinimize(freshDir('SLOW-gone'))
+  await createButton().click()
+  await createdProject()
+  await floating.waitFor({ timeout: 5000 })
+  await p.getByRole('button', { name: '项目设置' }).first().click()
+  await p.getByRole('dialog').getByRole('button', { name: '删除项目' }).click()
+  await p
+    .getByRole('dialog')
+    .filter({ hasText: '放进回收站' })
+    .getByRole('button', { name: '删除', exact: true })
+    .click()
+  await p.getByRole('dialog').first().waitFor({ state: 'detached', timeout: 5000 })
+  await stopped('项目已经删掉')
+  await check(p, '新建项目-初始化中删掉')
 
   // 目录里已有初始化写好的 AGENTS.md 和文档：认出来，不用再初始化就能创建
   await newProject(helperDir)
+  // 目录检查完「创建」才能点：先等它，再看提醒在不在（检查完之前本来就没有提醒）
   await p
     .getByRole('dialog')
-    .getByText('才能保存')
+    .getByRole('button', { name: '创建', exact: true, disabled: false })
+    .waitFor({ timeout: 5000 })
+    .catch(() => errors.push('新建项目：目录已经初始化过，「创建」还是不能点'))
+  await p
+    .getByRole('dialog')
+    .getByText('还没有 AI 初始化')
     .waitFor({ state: 'detached', timeout: 5000 })
-    .catch(() => errors.push('新建项目：目录已经初始化过，还要求先初始化'))
-  if (await createButton().isDisabled()) errors.push('新建项目：目录已经初始化过，「创建」还是不能点')
+    .catch(() => errors.push('新建项目：目录已经初始化过，还提醒先初始化'))
   await p.getByRole('dialog').getByRole('button', { name: 'AI 初始化', exact: true }).click()
   await check(p, '新建项目-目录已初始化', ['目录已经初始化过', '重新初始化'])
   await p.keyboard.press('Escape')

@@ -77,6 +77,8 @@ export function DirBrowser({
       // 留在当前目录，新文件夹高亮出来：用户可以双击进入或直接选它
       await go(listing.path)
       setFresh(path)
+      // 建的可能正是输入框里已经填着的那个目录：选回来路径没变，不会自己重新检查
+      refreshDirInfo()
     } catch (e) {
       setCreateError((e as Error).message)
     } finally {
@@ -262,9 +264,10 @@ if (typeof window !== 'undefined') {
 export function useDirInfo(path: string): DirInfo | null | undefined {
   const key = path.trim()
   const [version, setVersion] = useState(0)
-  const [state, setState] = useState<{ key: string; info: DirInfo | null }>(() => ({
+  // 一打开就带着路径、又没有缓存时是 undefined（还在检查），不是「目录不存在」
+  const [state, setState] = useState<{ key: string; info: DirInfo | null | undefined }>(() => ({
     key,
-    info: dirCache.get(key) ?? null,
+    info: dirCache.get(key),
   }))
   useEffect(() => {
     const bump = () => setVersion((v) => v + 1)

@@ -1,17 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from '@/lib/toast'
+import { useMemo, useState } from 'react'
 import { FolderCog } from 'lucide-react'
 import type { Project, ProjectInput } from '@shared/schema'
 import { DEFAULT_FILE_FORMAT } from '@shared/schema'
 import { derivedParams } from '@shared/agents/params'
 import { AssistDialog } from '@/components/assist/LazyAssistDialog'
-import { api } from '@/lib/api'
-import { useData, useNav } from '@/lib/data'
+import { useData } from '@/lib/data'
 import { useUnsaved } from '@/lib/nav/unsaved'
 import { projectChecks } from '@/lib/readiness'
 import { Modal, ModalHeader } from '@/components/ui/modal'
 import { dialogScrollClass } from '@/components/ui/dialog'
-import type { Proposal } from '@shared/assist'
 import { ReadinessCard } from '@/components/layout/ReadinessCard'
 import { useDirInfo } from './DirPicker'
 import { t } from '@shared/i18n'
@@ -24,7 +21,6 @@ import {
   draftChanged,
   toInput,
   type AiSession,
-  type ApplyAi,
   type SetDraft,
   type Vcs,
 } from './settings/project-draft'
@@ -32,7 +28,9 @@ import { useDirInit, useDirVcs, useDraftStash, useFreshLessons } from './setting
 import { useProjectDocs } from './settings/use-project-docs'
 import { useProjectInit } from './settings/use-project-init'
 import { useProjectSave } from './settings/use-project-save'
+import { dirReady, saveHint } from './settings/save-hint'
 import { useApplyAi } from './settings/use-apply-ai'
+import { useAiSession } from './settings/use-ai-session'
 import { ProjectSettingsNav } from './settings/ProjectSettingsNav'
 import { ProjectSettingsFooter } from './settings/ProjectSettingsFooter'
 import { GeneralPage } from './settings/GeneralPage'
@@ -68,54 +66,10 @@ export function ProjectSettingsDialog({
   item?: string
   onOpenChange: (open: boolean) => void
 }) {
-  const { workflows, agents, projects, setProjects } = useData()
-  const { openProject } = useNav()
+  const { workflows, agents } = useData()
   // AI 会话放在外壳：关掉项目设置时 AssistDialog 不卸载，生成继续跑，最小化的浮条留在屏幕上
-  const [ai, setAi] = useState<AiSession | null>(null)
-  // Body 挂载时注册「把结果填进表单」；它没挂载（设置关着）时先排队，重新打开后补上
-  const applyRef = useRef<ApplyAi | null>(null)
-  const queued = useRef<Proposal[]>([])
-  // 新建项目还没保存就关掉了设置：草稿留到下次打开，应用结果时接着用（不然目录、名称都没了）
-  const stash = useRef<ProjectInput | null>(null)
-  const apply = (p: Proposal) => {
-    // 会话期间项目已经建好：打开那个项目再应用。按新建项目打开会再建一个同名的
-    if (ai?.projectId && project?.id !== ai.projectId) {
-      queued.current.push(p)
-      openProject(ai.projectId, 'init')
-      return
-    }
-    if (applyRef.current) {
-      applyRef.current(p)
-      return
-    }
-    queued.current.push(p)
-    if (!open) onOpenChange(true)
-  }
-  // 项目对话里做完的结果：这个项目的设置开着就直接填进草稿；关着（或开的是别的项目）就把推荐记进项目，
-  // 下次打开「AI 初始化」页能直接应用。不自动弹出设置，也不会填进别的项目
-  const deliver = (projectId: string, p: Proposal) => {
-    if (open && applyRef.current && project?.id === projectId) return applyRef.current(p)
-    if (p.kind !== 'project' || !projects.some((x) => x.id === projectId)) return
-    // 只写初始化的结果：初始化对话可能跑好几分钟，这里手里的项目还是开始那时的，
-    // 整份写回会把用户这期间应用的推荐（名称、简介、测试步骤……）覆盖回旧值
-    void api
-      .saveProjectInitResult(projectId, { initResult: p })
-      .then((saved) => setProjects((ps) => ps.map((x) => (x.id === saved.id ? saved : x))))
-      .catch((e) => toast.error((e as Error).message))
-  }
-  // 换了项目就不再沿用上一份会话（AssistDialog 卸载时会停掉还在跑的生成）
-  const pid = useRef(project?.id)
-  useEffect(() => {
-    if (pid.current === project?.id) return
-    pid.current = project?.id
-    // 会话里刚建好的项目接着用这份会话
-    if (project?.id && project.id === ai?.projectId) return
-    setAi(null)
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [project?.id])
-  useEffect(() => {
-    if (!ai) stash.current = null
-  }, [ai])
+  const session = useAiSession({ open, project, onOpenChange })
+  const { ai } = session
   const aiWorkflow = ai?.workflowId ? workflows.find((w) => w.id === ai.workflowId) : undefined
   return (
     <>
@@ -133,13 +87,7 @@ export function ProjectSettingsDialog({
             project={project}
             initialSection={section}
             item={item}
-            ai={ai}
-            onAssist={setAi}
-            deliver={deliver}
-            onCreated={(id) => setAi((s) => (s ? { ...s, projectId: id } : s))}
-            applyRef={applyRef}
-            queued={queued}
-            stash={stash}
+            session={session}
             onClose={() => onOpenChange(false)}
           />
         )}
@@ -148,16 +96,16 @@ export function ProjectSettingsDialog({
       {ai && (
         <AssistDialog
           open={!!ai}
-          onOpenChange={(o) => !o && setAi(null)}
+          onOpenChange={(o) => !o && session.closeAi()}
           kind={ai.kind}
-          projectId={project?.id ?? ''}
+          projectId={ai.projectId ?? project?.id ?? ''}
           subject={ai.subject}
           title={ai.title}
           autoStart={ai.start}
           paramAgentId={ai.agentId}
           paramSpec={aiWorkflow ? derivedParams(aiWorkflow, agents) : undefined}
           target={aiWorkflow}
-          onApply={apply}
+          onApply={session.apply}
         />
       )}
     </>
@@ -168,33 +116,18 @@ function Body({
   project,
   initialSection,
   item,
-  ai,
-  onAssist,
-  deliver,
-  onCreated,
-  applyRef,
-  queued,
-  stash,
+  session,
   onClose,
 }: {
   project?: Project
   initialSection?: string
   item?: string
-  /** 这次打开设置时的 AI 会话（外壳持有，关掉设置也不丢） */
-  ai: AiSession | null
-  onAssist: (s: AiSession) => void
-  /** 在项目对话里做完的结果交回来（见外壳的 deliver） */
-  deliver: (projectId: string, p: Proposal) => void
-  /** 新建的项目保存好了（会话要跟着这个项目走） */
-  onCreated: (id: string) => void
-  /** 应用函数和排队的结果由外壳持有，设置重新打开后要接得上 */
-  applyRef: { current: ApplyAi | null }
-  queued: { current: Proposal[] }
-  /** 新建项目时会话还在跑就关掉设置，草稿暂存在这里 */
-  stash: { current: ProjectInput | null }
+  /** AI 会话（外壳持有，关掉设置也不丢，见 useAiSession） */
+  session: ReturnType<typeof useAiSession>
   onClose: () => void
 }) {
   const { projectCategories, setProjects, workflows, agents, clis, settings } = useData()
+  const { mine: ai, startAi: onAssist, deliver, bindCreated: onCreated, applyRef, queued, stash, dirty } = session
   const [draft, setDraft] = useState<ProjectInput>(() =>
     project
       ? toInput(project)
@@ -227,22 +160,23 @@ function Body({
   const active = own ?? inherited ?? general
   // 没单独选工作流时跟随分类的默认工作流；分类也没有就用「通用项目」，保存时写进去（服务端要求有默认工作流）。
   // 初始化推荐的默认工作流和这个回退一致时「全部应用」没东西可点，不能因此一直存不了
-  const valid = !!draft.name.trim() && !!active
+  const valid = !!draft.name.trim() && !!active && dirReady(!project, draft.path, dir)
   const checks = projectChecks(draft, dir, own ?? inherited ?? general, agents, { clis, settings })
   // 项目没单独设置时跟随全局的格式
   const globalFormat = settings?.fileFormat ?? DEFAULT_FILE_FORMAT
 
   // 左边的菜单：常规、通用的项目说明、各个 CLI 读的说明文件
-  // 还没初始化的旧项目打开时先到「AI 初始化」：不初始化就不能保存
   // 原来的「Skill」「MCP」两页合成了「能力」（项目目录里的技能、MCP 配置挪到项目工具的「技能与 MCP」页），旧链接落到「能力」
   const [section, setSection] = useState(() => {
-    const s = initialSection || (project && !project.initializedAt ? 'init' : 'general')
+    const s = initialSection || 'general'
     return s === 'skills' || s === 'mcp' ? 'caps' : s
   })
   const caps = useCapsDraft({ project, draft, setDraft })
   const docs = useProjectDocs(project, draft.path)
   const changed = useMemo(() => !!project && draftChanged(draft, project), [draft, project])
   useUnsaved(changed || docs.changedDocs.length > 0)
+  // 新建的填过目录就算：别的项目的 AI 结果要应用时，换过去前先看它
+  dirty.current = project ? changed || docs.changedDocs.length > 0 : !!draft.path.trim()
   const initFlow = useProjectInit({
     project,
     draft,
@@ -256,11 +190,13 @@ function Body({
     setSection,
     setDocs: docs.setDocs,
   })
+  // 点了「AI 初始化」还在扫目录、会话没开起来时先别创建：建好以后才开的会话不知道跟着哪个项目走
+  const ready = valid && !(!project && initFlow.analyzing)
   const save = useProjectSave({
     project,
     draft,
     setDraft,
-    valid,
+    valid: ready,
     init: initFlow.init,
     inherited,
     general,
@@ -273,6 +209,7 @@ function Body({
   })
   useApplyAi({
     ai,
+    path: draft.path,
     activeId: active?.id,
     workflows,
     agents,
@@ -349,7 +286,7 @@ function Body({
                   pickDir,
                   dir,
                   globalFormat,
-                  analyzing: initFlow.analyzing,
+                  analyzing: initFlow.analyzing || ai?.kind === 'project',
                   onStartInit: () => void initFlow.startInit(),
                 }}
               />
@@ -366,9 +303,16 @@ function Body({
       <ProjectSettingsFooter
         project={project}
         save={save}
-        valid={valid}
-        initialized={!!draft.initializedAt}
-        hasWorkflow={!!active}
+        valid={ready}
+        hint={saveHint({
+          isNew: !project,
+          name: draft.name,
+          path: draft.path,
+          dir,
+          hasWorkflow: !!active,
+          // 正在初始化的也不提醒
+          initialized: !!draft.initializedAt || !!dir?.initialized || ai?.kind === 'project',
+        })}
         changedDocs={docs.changedDocs.length}
         onSection={setSection}
         onClose={onClose}

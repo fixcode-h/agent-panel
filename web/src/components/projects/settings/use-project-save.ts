@@ -40,7 +40,8 @@ export function useProjectSave({
   created: { current: boolean }
   keep: { current: boolean }
   stash: { current: ProjectInput | null }
-  onCreated: (id: string) => void
+  /** 新建的项目建好了：它的编号和填的目录 */
+  onCreated: (id: string, path: string) => void
   onClose: () => void
 }) {
   const { setProjects, reloadTasks } = useData()
@@ -50,7 +51,7 @@ export function useProjectSave({
   const [lessonIds0] = useState(() => new Set(project?.lessons.map((l) => l.id)))
 
   const confirm = async () => {
-    if (!valid || saving || !draft.initializedAt) return
+    if (!valid || saving) return
     setSaving(true)
     try {
       // 初始化结果不在表单里编辑：本次刚初始化出来的用新的，否则用打开时读到的那份。
@@ -69,9 +70,10 @@ export function useProjectSave({
         cherryPickTargets: [...new Set((draft.cherryPickTargets ?? []).map((x) => x.trim()).filter(Boolean))],
         // 服务端会在保存时严格校验推荐，坏值原样发回去会让整个设置保存被 400 拒掉（数据文件是用户可改的）
         // 初始化结果和初始化时间不在表单里编辑：本次刚初始化出来的用新值；否则取刷新后的项目——
-        // 409 重试时 draft 还是打开时的快照，用它会把这期间别处写入的新推荐回滚
+        // 409 重试时 draft 还是打开时的快照，用它会把这期间别处写入的新推荐回滚。
+        // 项目上还是空的就用草稿里的：目录里已有初始化写好的文档时，打开设置会自己填上（useDirInit）
         initResult: init ?? readProjectProposal(project?.initResult ?? draft.initResult),
-        initializedAt: init ? draft.initializedAt : (project?.initializedAt ?? draft.initializedAt),
+        initializedAt: init ? draft.initializedAt : project?.initializedAt || draft.initializedAt,
       }
       if (project) {
         // 说明文件先存：写到项目目录里，失败时项目设置也不算保存成功，改动还留在弹窗里
@@ -86,7 +88,7 @@ export function useProjectSave({
         created.current = true
         keep.current = false
         stash.current = null
-        onCreated(p.id)
+        onCreated(p.id, draft.path.trim())
         go({ page: 'projects', id: p.id })
       }
       onClose()

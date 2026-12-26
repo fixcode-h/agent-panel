@@ -13,7 +13,7 @@ import type { AiSession, SetDraft } from './project-draft'
 /**
  * 「AI 初始化项目」：先快速扫一遍目录（几毫秒，拿技术栈、版本控制这类能直接读出的线索），
  * 再打开 AI 对话，让本机 Agent 在项目目录里写 AGENTS.md 和文档框架、评估工作流和设置。
- * 推荐项回到「AI 初始化」页应用；收下结果才算初始化过，之后才能确认保存。
+ * 推荐项回到「AI 初始化」页应用；收下结果才算初始化过。没初始化也能创建和保存，只提醒（save-hint.ts）。
  * 从 ProjectSettingsDialog.tsx 的 Body 挪出：「常规」和「AI 初始化」两页都能发起，收结果时要切页、刷新说明文件。
  */
 export function useProjectInit({

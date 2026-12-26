@@ -4,29 +4,26 @@ import { TRASH_RETENTION_DAYS } from '@shared/task'
 import { t } from '@shared/i18n'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
+import type { SaveHint } from './save-hint'
 import type { useProjectSave } from './use-project-save'
 
 /**
- * 项目设置的底栏（删除、取消、确认，以及为什么还存不了）和删除确认框（从 ProjectSettingsDialog.tsx 挪出）。
+ * 项目设置的底栏（删除、取消、确认，以及为什么还存不了、还差什么没做）和删除确认框（从 ProjectSettingsDialog.tsx 挪出）。
  */
 export function ProjectSettingsFooter({
   project,
   save,
   valid,
-  initialized,
-  hasWorkflow,
+  hint,
   changedDocs,
   onSection,
   onClose,
 }: {
   project?: Project
   save: ReturnType<typeof useProjectSave>
-  /** 名称填了、有默认工作流 */
+  /** 名称填了、有默认工作流、新建时目录可用（没做过 AI 初始化不拦，只在 hint 里提醒） */
   valid: boolean
-  /** 做过 AI 初始化（没做过不能保存） */
-  initialized: boolean
-  /** 有实际会用的默认工作流 */
-  hasWorkflow: boolean
+  hint: SaveHint | null
   /** 有改动的说明文件数 */
   changedDocs: number
   onSection: (s: string) => void
@@ -35,35 +32,35 @@ export function ProjectSettingsFooter({
   const { saving, confirm, deleting, setDeleting, remove } = save
   return (
     <>
-      <footer className="flex shrink-0 items-center gap-2 border-t bg-panel/60 px-6 py-3.5">
+      {/* 窄屏一行放不下：提醒单独占一行放在按钮上面，别把「确认」挤出弹窗 */}
+      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-panel/60 px-6 py-3.5">
         {project && (
           <Button
             variant="ghost"
-            className="text-danger hover:bg-danger/10 hover:text-danger"
+            className="mr-auto text-danger hover:bg-danger/10 hover:text-danger"
             onClick={() => setDeleting(true)}
           >
             <Trash2 className="h-4 w-4" />
             {t('删除项目')}
           </Button>
         )}
-        <span className="ml-auto" />
         <Button variant="secondary" onClick={onClose}>
           {t('取消')}
         </Button>
         {changedDocs > 0 && (
           <span className="text-xs text-subtle">{t('{n} 个说明文件有改动', { n: changedDocs })}</span>
         )}
-        {!initialized && (
-          <Button variant="link" tone="warning" className="text-xs" onClick={() => onSection('init')}>
-            {t('先完成「AI 初始化项目」才能保存')}
+        {hint && (
+          <Button
+            variant="link"
+            tone="warning"
+            className="text-xs max-md:order-first max-md:basis-full"
+            onClick={() => onSection(hint.section)}
+          >
+            {hint.text}
           </Button>
         )}
-        {initialized && !hasWorkflow && (
-          <Button variant="link" tone="warning" className="text-xs" onClick={() => onSection('workflows')}>
-            {t('请为项目选择子对话默认工作流')}
-          </Button>
-        )}
-        <Button onClick={() => void confirm()} disabled={!valid || saving || !initialized}>
+        <Button onClick={() => void confirm()} disabled={!valid || saving}>
           {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           {project ? t('确认') : t('创建')}
         </Button>

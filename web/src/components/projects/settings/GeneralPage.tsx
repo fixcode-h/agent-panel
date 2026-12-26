@@ -95,10 +95,13 @@ export function GeneralPage({
         {!draft.initializedAt && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-accent-soft px-3.5 py-2.5">
             <Sparkles className="h-4 w-4 shrink-0 text-accent-text" />
-            <span className="min-w-0 flex-1 text-body">
+            {/* 窄屏放不下时按钮换到下一行，不把字挤成一条 */}
+            <span className="min-w-0 flex-[1_1_200px] text-body">
               {draft.path.trim()
-                ? t('选好目录后先 AI 初始化项目：写好 AGENTS.md 和文档框架，并推荐工作流和设置。')
-                : t('选好本地目录后，先 AI 初始化项目才能保存。')}
+                ? t(
+                    '建议先 AI 初始化项目：写好 AGENTS.md 和文档框架，并推荐工作流和设置。不初始化也能用，之后随时可以补做。',
+                  )
+                : t('选好本地目录后，建议先 AI 初始化项目：写好 AGENTS.md 和文档框架，并推荐工作流和设置。')}
             </span>
             <Button size="sm" onClick={onStartInit} disabled={!draft.path.trim() || analyzing}>
               {analyzing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}

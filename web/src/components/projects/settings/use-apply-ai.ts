@@ -6,6 +6,7 @@ import type { ProjectProposal } from '@shared/projects/init'
 import { derivedParams, isDefaultValue } from '@shared/agents/params'
 import { t } from '@shared/i18n'
 import type { AiSession, ApplyAi, SetDraft, SetField } from './project-draft'
+import { checkInitDir } from './use-ai-session'
 
 /**
  * 把 AI 的结果填进表单。会话在外壳手里：设置关着时点「填进表单」会先把设置重新打开，
@@ -13,6 +14,7 @@ import type { AiSession, ApplyAi, SetDraft, SetField } from './project-draft'
  */
 export function useApplyAi({
   ai,
+  path,
   activeId,
   workflows,
   agents,
@@ -23,6 +25,8 @@ export function useApplyAi({
   queued,
 }: {
   ai: AiSession | null
+  /** 表单里现在填的目录 */
+  path: string
   /** 当前实际用的默认工作流 */
   activeId?: string
   workflows: Workflow[]
@@ -51,6 +55,7 @@ export function useApplyAi({
         })
       toast.success(t('已填进表单，确认保存后生效'))
     } else if (p.kind === 'project') {
+      if (ai) checkInitDir(ai, path)
       acceptInit(p)
     } else if (p.kind === 'teststeps') {
       set('testSteps', p.steps)
@@ -65,7 +70,12 @@ export function useApplyAi({
     applyRef.current = handler
     const queuedNow = queued.current
     queued.current = []
-    for (const one of queuedNow) handler(one)
+    for (const one of queuedNow)
+      try {
+        handler(one)
+      } catch (e) {
+        toast.error((e as Error).message)
+      }
     return () => {
       if (applyRef.current === handler) applyRef.current = null
     }

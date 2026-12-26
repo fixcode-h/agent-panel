@@ -118,7 +118,7 @@ test('初始化提示词：要求写 AGENTS.md 和文档框架，列出已有工
   assert.doesNotMatch(p, /「Bug 修复」（可作默认）/)
 })
 
-test('旧项目没有初始化标记：读出来是空的，项目设置里要先初始化才能保存', () => {
+test('旧项目没有初始化标记：读出来是空的，按没初始化过提醒', () => {
   assert.equal(ProjectInput.parse({ name: '旧项目' }).initializedAt, '')
 })
 

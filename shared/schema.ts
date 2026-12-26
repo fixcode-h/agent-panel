@@ -1022,8 +1022,8 @@ const ProjectFields = z.object({
   /** 改了代码要跑过测试步骤才能用 end_turn 记成做完（shared/done-evidence.ts）；默认不拦，只在完成依据上标出来 */
   requireVerify: z.boolean().optional(),
   /**
-   * 「AI 初始化项目」完成并应用的时间（ISO）。空表示还没初始化：项目设置里要先初始化才能确认保存，
-   * 旧项目也是空的，第一次打开设置时补做一次
+   * 「AI 初始化项目」完成并应用的时间（ISO）。空表示还没初始化：照常能创建、保存和使用，
+   * 只在项目设置和项目首页提醒做一次
    */
   initializedAt: z.string().max(40).default(''),
   /**

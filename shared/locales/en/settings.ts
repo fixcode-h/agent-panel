@@ -1164,8 +1164,8 @@ export const EN_SETTINGS: Record<string, string> = {
   子对话与推送: 'Sub-chats and pushing',
   文件与搜索: 'Files and search',
   重新初始化: 'Initialize again',
-  '本机 Agent 读一遍项目，写好 AGENTS.md 和项目文档框架，再评估哪些工作流可用、项目设置该怎么配。推荐项可以逐项应用，也可以整组或全部应用；每个项目初始化一次，完成后才能保存项目设置。':
-    'A local agent reads the project, writes AGENTS.md and the documentation skeleton, then evaluates which workflows fit and how the project should be configured. Apply recommendations one by one, by group or all at once. Each project is initialized once, and the settings can only be saved after that.',
+  '本机 Agent 读一遍项目，写好 AGENTS.md 和项目文档框架，再评估哪些工作流可用、项目设置该怎么配。推荐项可以逐项应用，也可以整组或全部应用。建议每个项目做一次；不初始化也能照常创建和使用。':
+    'A local agent reads the project, writes AGENTS.md and the documentation skeleton, then evaluates which workflows fit and how the project should be configured. Apply recommendations one by one, by group or all at once. Doing this once per project is recommended, but projects can be created and used without it.',
   '已于 {date} 初始化': 'Initialized on {date}',
   这个项目还没有初始化: 'This project has not been initialized',
   目录已经初始化过: 'This folder is already initialized',
@@ -1173,8 +1173,8 @@ export const EN_SETTINGS: Record<string, string> = {
     'The folder already has the AGENTS.md and docs written by initialization, so you can save now. Re-initialize to get recommended settings.',
   '项目结构有大变化时可以重新初始化：已有的文档只补不覆盖。':
     'Initialize again after big structural changes: existing documents are only extended, never overwritten.',
-  '初始化完成并应用后，才能点「确认」保存项目设置。':
-    'Initialize and apply the result before you can click Confirm to save the project settings.',
+  '不初始化也能照常保存和使用，之后随时可以回这里补做。':
+    'You can save and use the project without initializing, and come back here to do it at any time.',
   '先在「常规」里选好本地目录。': 'Choose the local folder under General first.',
   '没有就新建，已有就保留原内容补全：项目说明、硬规则、常用命令、文档地图':
     'Created if missing, otherwise extended while keeping what is there: overview, hard rules, common commands, documentation map',
@@ -1239,11 +1239,18 @@ export const EN_SETTINGS: Record<string, string> = {
   '初始化完成，按需应用推荐的设置后点「确认」保存':
     'Initialized. Apply the recommended settings you want, then click Confirm to save',
   'AI 初始化': 'AI initialize',
-  '选好目录后先 AI 初始化项目：写好 AGENTS.md 和文档框架，并推荐工作流和设置。':
-    'Initialize the project with AI first: it writes AGENTS.md and the documentation skeleton and recommends workflows and settings.',
-  '选好本地目录后，先 AI 初始化项目才能保存。':
-    'Choose a local folder, then initialize the project with AI before saving.',
-  '先完成「AI 初始化项目」才能保存': 'Run "AI initialize project" before saving',
+  '建议先 AI 初始化项目：写好 AGENTS.md 和文档框架，并推荐工作流和设置。不初始化也能用，之后随时可以补做。':
+    'Initializing the project with AI first is recommended: it writes AGENTS.md and the documentation skeleton and recommends workflows and settings. The project works without it, and you can do it later at any time.',
+  '选好本地目录后，建议先 AI 初始化项目：写好 AGENTS.md 和文档框架，并推荐工作流和设置。':
+    'Once you pick a local folder, initializing the project with AI is recommended: it writes AGENTS.md and the documentation skeleton and recommends workflows and settings.',
+  '还没有 AI 初始化，建议做一次': 'AI initialization is recommended',
+  '「{title}」的窗口还开着，先应用或关掉它再开始':
+    'The "{title}" window is still open. Apply its result or close it before starting another.',
+  '还有没保存的修改，先保存或取消再应用': 'You have unsaved changes. Save or cancel them before applying this.',
+  '创建前换过目录，原来那个目录的 AI 初始化已停止':
+    'The folder was changed before creating, so AI initialization of the previous folder has been stopped.',
+  '这次初始化的是「{path}」，和新建项目里填的目录不一样，改回去再应用':
+    'This initialization was for "{path}", which is not the folder filled in for the new project. Change it back before applying.',
   // 开发者模式：抓取界面元素
   开发者模式: 'Developer mode',
   抓取界面元素: 'Pick UI element',
