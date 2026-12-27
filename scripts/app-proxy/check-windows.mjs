@@ -246,7 +246,8 @@ async function onWire(act) {
     sh('pktmon', 'stop')
   }
   sh('pktmon', 'etl2txt', etl, '--out', `${etl}.txt`)
-  const text = existsSync(`${etl}.txt`) ? readFileSync(`${etl}.txt`, 'utf8') : started
+  // 它写的是 UTF-16
+  const text = existsSync(`${etl}.txt`) ? readFileSync(`${etl}.txt`, 'utf16le') : started
   const lines = text.split('\n').filter((l) => /> 162\.159\.200\.1\.123/.test(l))
   // 一个包在一块网卡上只记一次；同一块网卡有好几层时会重复，按来源端口去重
   return { n: new Set(lines.map((l) => /\.(\d+) > 162/.exec(l)?.[1])).size, text }
@@ -256,7 +257,7 @@ await step('测法本身靠得住：没装之前，程序直接连得到公网',
   assert.equal((await ask(LISTED, 'once')).r, 'direct')
   assert.equal((await ask(FREE, 'udpfree')).r, 'direct', 'UDP 对时没有回音，后面的 UDP 检查不作数')
   const w = await onWire(() => ask(LISTED, 'udpburst', '20', '0'))
-  assert.equal(w.n, 20, `发了 20 个 UDP，网卡上数到 ${w.n} 个，后面的不作数：\n${w.text.slice(0, 3000)}`)
+  assert.equal(w.n, 20, `发了 20 个 UDP，网卡上数到 ${w.n} 个，后面的不作数：\n${w.text.slice(-2000)}`)
 })
 // 和面板启动时一样接上：检测完线路转不转 UDP，名单跟着换
 await A.autoStartAppProxy()
@@ -353,10 +354,11 @@ await step('UDP 也从代理出去；没进名单的照常直接出去', async (
 })
 for (const [hold, name] of [
   [0, '马上'],
+  [5, '过 5 毫秒'],
   [20, '过 20 毫秒'],
   [200, '过 0.2 秒'],
 ])
-  await step(`UDP：每条换一个本机端口、发完${name}关，没有一个直接出去`, async () => {
+  await step(`UDP：每条换一个本机端口、发完${name}关`, async () => {
     const seen = () => lab.hops.filter((h) => h.hop === 'site' && h.to === 'udp').length
     udp.stop()
     await sleep(500)
@@ -366,8 +368,10 @@ for (const [hold, name] of [
       await sleep(1500)
     })
     udp = looper(LISTED, 200, 'udploop')
-    const note = `发了 200 个，代理收到 ${seen() - before} 个，直接出去 ${w.n} 个`
-    assert.equal(w.n, 0, note)
+    const got = seen() - before
+    const note = `发了 200 个，代理收到 ${got} 个，直接出去 ${w.n} 个`
+    // 发完马上关的，接管组件来不及查是哪个程序发的，漏多少只记下来（ADR 0111）；端口还开着一小会儿的一个都不许漏
+    if (hold >= 20) assert.deepEqual([got, w.n], [200, 0], note)
     return note
   })
 await step('关掉「UDP 也走代理」：UDP 出不去，网页照常；不断已经开着的连接', async () => {
