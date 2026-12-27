@@ -231,9 +231,32 @@ async function dense(run, { crash = false } = {}) {
 const state = async (id) => (await overview()).programs[id]?.state
 const ids = {}
 
+/**
+ * 数网卡上真的发出去几个去名单程序那个 UDP 地址的包：发完就关的 UDP 等不到回音，漏没漏只能在网卡上看。
+ * 用 Windows 自带的 pktmon，只看实体网卡那一层，被接管组件转走的不会到那里
+ */
+async function onWire(act) {
+  const etl = path.join(BOX, `wire-${Date.now()}.etl`)
+  sh('pktmon', 'filter', 'remove')
+  sh('pktmon', 'filter', 'add', 'ntp', '-i', '162.159.200.1', '-t', 'UDP', '-p', '123')
+  const started = sh('pktmon', 'start', '--capture', '--comp', 'nics', '--pkt-size', '64', '--file-name', etl)
+  try {
+    await act()
+  } finally {
+    sh('pktmon', 'stop')
+  }
+  sh('pktmon', 'etl2txt', etl, '--out', `${etl}.txt`)
+  const text = existsSync(`${etl}.txt`) ? readFileSync(`${etl}.txt`, 'utf8') : started
+  const lines = text.split('\n').filter((l) => /> 162\.159\.200\.1\.123/.test(l))
+  // 一个包在一块网卡上只记一次；同一块网卡有好几层时会重复，按来源端口去重
+  return { n: new Set(lines.map((l) => /\.(\d+) > 162/.exec(l)?.[1])).size, text }
+}
+
 await step('测法本身靠得住：没装之前，程序直接连得到公网', async () => {
   assert.equal((await ask(LISTED, 'once')).r, 'direct')
-  assert.equal((await ask(FREE, 'udp')).r, 'direct', 'UDP 对时没有回音，后面的 UDP 检查不作数')
+  assert.equal((await ask(FREE, 'udpfree')).r, 'direct', 'UDP 对时没有回音，后面的 UDP 检查不作数')
+  const w = await onWire(() => ask(LISTED, 'udpburst', '20', '0'))
+  assert.equal(w.n, 20, `发了 20 个 UDP，网卡上数到 ${w.n} 个，后面的不作数：\n${w.text.slice(0, 3000)}`)
 })
 // 和面板启动时一样接上：检测完线路转不转 UDP，名单跟着换
 await A.autoStartAppProxy()
@@ -324,23 +347,29 @@ await step('UDP 也从代理出去；没进名单的照常直接出去', async (
     assert.notEqual(got.at(-1).r, 'direct', JSON.stringify(got))
     return got.at(-1).r === 'proxy'
   })
-  assert.equal((await ask(FREE, 'udp')).r, 'direct')
+  assert.equal((await ask(FREE, 'udpfree')).r, 'direct')
   udp = looper(LISTED, 200, 'udploop')
   return JSON.stringify(reasons(got))
 })
-await step('UDP：每条换一个本机端口、发完马上关，代理都收得到', async () => {
-  const seen = () => lab.hops.filter((h) => h.hop === 'site' && h.to === 'udp').length
-  udp.stop()
-  await sleep(500)
-  const before = seen()
-  const { sent } = await ask(LISTED, 'udpburst', '300')
-  await sleep(1500)
-  const got = seen() - before
-  udp = looper(LISTED, 200, 'udploop')
-  // 没收到的可能是丢了，也可能是接管组件没认出是谁、直接放出去了
-  assert.ok(got >= sent, `发了 ${sent} 条，代理只收到 ${got} 条`)
-  return `发了 ${sent} 条，代理收到 ${got} 条`
-})
+for (const [hold, name] of [
+  [0, '马上'],
+  [20, '过 20 毫秒'],
+  [200, '过 0.2 秒'],
+])
+  await step(`UDP：每条换一个本机端口、发完${name}关，没有一个直接出去`, async () => {
+    const seen = () => lab.hops.filter((h) => h.hop === 'site' && h.to === 'udp').length
+    udp.stop()
+    await sleep(500)
+    const before = seen()
+    const w = await onWire(async () => {
+      await ask(LISTED, 'udpburst', '200', String(hold))
+      await sleep(1500)
+    })
+    udp = looper(LISTED, 200, 'udploop')
+    const note = `发了 200 个，代理收到 ${seen() - before} 个，直接出去 ${w.n} 个`
+    assert.equal(w.n, 0, note)
+    return note
+  })
 await step('关掉「UDP 也走代理」：UDP 出不去，网页照常；不断已经开着的连接', async () => {
   const note = await mustNotBreak(() => A.patchProgram(ids.listed, { udp: false }), 1500)
   assert.equal((await ask(LISTED, 'udp')).r, 'blocked')

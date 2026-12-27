@@ -120,6 +120,8 @@ await runRealShard(import.meta.filename, async ({ base, page, check, errors, set
 
     // 悬停时实现会把 title 暂存到 data-hint（不然浏览器还会弹它自己那条黑条），两种写法都能定位
     const newProject = p.locator('button[title="项目设置"], button[data-hint="项目设置"]').first()
+    // 侧栏的项目数据到了才有它，机器慢时比页面晚一点
+    await newProject.waitFor({ timeout: 10000 }).catch(() => {})
     if (!(await newProject.count())) errors.push('提示-悬停：侧栏找不到「项目设置」按钮（项目工具标题上的齿轮）')
     else {
       // 静态 DOM 里 title 还在：界面检查和其他用例靠它定位，摘掉只在悬停那一刻发生
