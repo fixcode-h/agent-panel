@@ -19,7 +19,7 @@ import { Switch } from '@/components/ui/switch'
 import { PaneSection } from '../frame/ToolFrame'
 import { Dot, EventsSection, Rule } from './bits'
 import { nodeMenu } from './menus'
-import { ExitRule, ProxyHead, ProxyNotice, UsersSection, type ProxyProps } from './ProxyParts'
+import { ExitRule, ProxyHead, ProxyNotice, UdpRule, UsersSection, type ProxyProps } from './ProxyParts'
 import { pageActions } from './use-app-proxy'
 import { ago, ms, statusOf } from './view'
 
@@ -139,6 +139,7 @@ function Side({ p, ...x }: ProxyProps<SubProxy>) {
           </Rule>
         )}
         <ExitRule page={page} o={o} p={p} />
+        <UdpRule p={p} />
       </PaneSection>
       <UsersSection {...x} p={p} />
       <EventsSection page={page} o={o} of={p.id} />

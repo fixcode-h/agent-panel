@@ -4,13 +4,14 @@ import test from 'node:test'
 import { NET_GUARD_CS, NET_GUARD_VERSION } from './net-guard-source.ts'
 
 /**
- * 每个版本号对应的 C# 源码（含拼进去的 net-guard-check-source.ts）的 SHA256。改了源码：版本号加 1，在这里加一行，旧的行不动。
+ * 每个版本号对应的 C# 源码（含拼进去的 net-guard-check-source.ts、kernel-service-source.ts）的 SHA256。改了源码：版本号加 1，在这里加一行，旧的行不动。
  *
  * 为什么钉在这里：面板只比版本号决定要不要提示用户重装（windows.ts 的 guardVersion）。改了 C# 忘了加 1，
  * 老用户机器上一直跑旧服务、面板还显示「已装好」，修复等于没发出去；入口开放之前就漏过两次（ea21f44、92e0e94）
  */
 const SOURCES: Record<number, string> = {
   1: '4c9b85a77008885cb798de6a45aa57ef5ff54c349c2304acdd6c0b271e987c4c',
+  2: '556ae0940bf5785cc5e53249ffc38929761720a7319d28cc2607ca9e9f277c57',
 }
 
 test('兜底服务的 C# 改了就要加版本号，不然老用户收不到重装提示', () => {

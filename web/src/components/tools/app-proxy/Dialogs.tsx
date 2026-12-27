@@ -58,7 +58,7 @@ function RemoveProgram({ x, id, onClose }: { x: Ctx; id: string; onClose: () => 
     <ConfirmDialog
       open
       title={t('把「{name}」从名单移除？', { name: a.name })}
-      description={t('移除后它直接上网，不再走代理，也不再拦它。换名单时名单里别的程序会断一下网，几秒就好。')}
+      description={t('移除后它直接上网，不再走代理。换名单时名单里别的程序会断开重连一次，几秒就好。')}
       confirmText={t('移除')}
       onOpenChange={(v) => !v && onClose()}
       onConfirm={async () => {
@@ -79,7 +79,7 @@ function RemoveProxy({ x, id, onClose }: { x: Ctx; id: string; onClose: () => vo
       title={t('删掉「{name}」？', { name: p.name })}
       description={
         users.length
-          ? t('{list} 走它。删掉后它们不会改成直接上网，会一直断网，直到你给它们换一条线路。', {
+          ? t('{list} 走它。删掉后要给它们换一条线路才能接着上网，在那之前不会改成直接上网。', {
               list: users.map((a) => a.name).join('、'),
             })
           : t('现在没有程序走它。地址和密码会一起删掉。')

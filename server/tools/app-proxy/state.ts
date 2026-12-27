@@ -40,6 +40,8 @@ export interface ProxyRuntime {
   nodeMs: number | null
   exit: ExitInfo | null
   checks: ProxyCheck[]
+  /** 上次测 UDP 的时间，和那时用的节点：换了节点要重测 */
+  udp: { at: number; node: string }
   /** 断线的起止，算「今天断过几次」；还没恢复的 end 是 0 */
   downs: { at: number; end: number }[]
 }
@@ -54,6 +56,7 @@ export const rt = {
     state: 'missing',
     detail: '',
     guard: 'missing',
+    full: false,
   } as CaptureStatus,
   proxies: new Map<string, ProxyRuntime>(),
   programs: new Map<string, ProgramStatus>(),
@@ -65,6 +68,8 @@ export const rt = {
   portErrors: new Map<string, string>(),
   /** 电脑上开着的别的代理，host:port */
   localProxies: [] as string[],
+  /** 其中系统代理、环境变量指着的 */
+  pointed: [] as string[],
   busy: new Set<string>(),
 }
 
@@ -81,6 +86,7 @@ export function proxyRt(id: string): ProxyRuntime {
       nodeMs: null,
       exit: null,
       checks: [],
+      udp: { at: 0, node: '' },
       downs: [],
     }
     rt.proxies.set(id, r)
@@ -161,10 +167,10 @@ export function refreshPrograms(config: AppProxyConfig) {
     rt.programs.set(a.id, { ...now, since: Date.now() })
     // 开关是用户自己拨的，拨的地方记；这里只记代理通断带来的变化。刚启动时的第一次不算
     if (!old || old.state === 'off' || now.state === 'off' || old.state === 'alloff' || now.state === 'alloff') continue
-    if (now.state === 'down') note('err', t('{why}，已断网', { why: now.why }), [a.id])
+    if (now.state === 'down') note('err', t('{why}，等它恢复', { why: now.why }), [a.id])
     else if (now.state === 'on' && (old.state === 'down' || old.state === 'core'))
-      note('ok', t('恢复了，断网 {time}', { time: duration(Date.now() - old.since) }), [a.id])
-    else if (now.state === 'core' && online(old.state)) note('err', t('{why}，已断网', { why: now.why }), [a.id])
+      note('ok', t('恢复了，断了 {time}', { time: duration(Date.now() - old.since) }), [a.id])
+    else if (now.state === 'core' && online(old.state)) note('err', t('{why}，等它恢复', { why: now.why }), [a.id])
   }
   for (const id of rt.programs.keys()) if (!seen.has(id)) rt.programs.delete(id)
 }
@@ -229,7 +235,9 @@ export async function overview(): Promise<AppProxyOverview> {
     config,
     // 没装接管组件时没有谁在拦
     configNotice:
-      broken && rt.capture.state !== 'missing' ? `${broken}\n${t('原来名单里的程序在重新设置之前一直断网。')}` : broken,
+      broken && rt.capture.state !== 'missing'
+        ? `${broken}\n${t('原来名单里的程序不会改成直接上网，重新设置后按新的来。')}`
+        : broken,
     capture: rt.capture,
     kernel: { name: 'mihomo', version: MIHOMO_VERSION, ready: kernelReady(), ...rt.kernel },
     programs: Object.fromEntries(rt.programs),
@@ -239,6 +247,7 @@ export async function overview(): Promise<AppProxyOverview> {
     events: list.slice(0, 200),
     job: currentJob(),
     localProxies: rt.localProxies,
+    pointed: rt.pointed,
     busy: [...rt.busy],
   }
 }

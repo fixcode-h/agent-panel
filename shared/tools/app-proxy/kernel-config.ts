@@ -18,6 +18,7 @@ export const gateGroup = (id: string) => `gate-${id}`
 export const realProxy = (id: string) => `real-${id}`
 /** 订阅的全部节点：只用来测速，没有连接会走它 */
 export const allNodes = (id: string) => `all-${id}`
+/** 检测入口：面板从这里连出去，核对出口 IP、试 UDP */
 export const checkListener = (id: string) => `c-${id}`
 export const REJECT = 'REJECT'
 
@@ -31,7 +32,7 @@ export interface KernelInput {
   /** 每个订阅的节点名（更新订阅时读出来的） */
   nodes: Record<string, Pick<AppProxyNode, 'name'>[]>
   controller: { port: number; secret: string }
-  /** 每个代理一个本机 http 入口，面板经它核对网站看到的 IP */
+  /** 每个代理一个本机入口（HTTP、SOCKS5 都行），面板经它核对网站看到的 IP */
   checkPorts: Record<string, number>
   /** 节点文件相对内核工作目录的路径 */
   subFile: (id: string) => string
@@ -78,6 +79,8 @@ export function staticOutbound(
     server: p.host,
     port: p.port,
     ...(p.user ? { username: p.user, password } : {}),
+    // 静态 IP 那头不一定肯转 UDP，实际转不转由检测说了算（udp.ts）
+    ...(protocol === 'socks5' ? { udp: true } : {}),
     ...(protocol === 'https' ? { tls: true, 'skip-cert-verify': true } : {}),
     ...(dialer ? { 'dialer-proxy': dialer } : {}),
   }
@@ -115,16 +118,21 @@ export const kernelBase = (controller: KernelInput['controller']): Json => ({
     'override-destination': true,
     'parse-pure-ip': true,
     'force-dns-mapping': true,
-    sniff: { TLS: { ports: ['1-65535'] }, HTTP: { ports: ['1-65535'], 'override-destination': true } },
+    sniff: {
+      TLS: { ports: ['1-65535'] },
+      HTTP: { ports: ['1-65535'], 'override-destination': true },
+      QUIC: { ports: ['443', '8443'] },
+    },
   },
   rules: [`MATCH,${REJECT}`],
 })
 
-/** 节点文件：测延迟由上面的组来做，这里不重复测 */
+/** 节点文件：测延迟由上面的组来做，这里不重复测。机场常常不写 udp，不写内核就不转：一律打开，转不转得了由检测说了算 */
 export const subProvider = (file: string): Json => ({
   type: 'file',
   path: file,
   'health-check': { enable: false, url: TEST_URL, interval: 0 },
+  override: { udp: true },
 })
 
 export function buildKernelConfig(i: KernelInput): Json {
@@ -151,17 +159,18 @@ export function buildKernelConfig(i: KernelInput): Json {
         type: 'socks',
         listen: '127.0.0.1',
         port: a.port,
-        // UDP 不接：静态 IP 大多不支持，拦下后程序会改用 TCP
-        udp: false,
+        // 一直开着：哪些程序的 UDP 送过来由接管组件那边定，这里跟着改会断掉正连着的
+        udp: true,
         proxy: programGroup(a.id),
       })),
       ...config.proxies
         .filter((p) => i.checkPorts[p.id])
         .map((p) => ({
           name: checkListener(p.id),
-          type: 'http',
+          type: 'mixed',
           listen: '127.0.0.1',
           port: i.checkPorts[p.id],
+          udp: true,
           proxy: realProxy(p.id),
         })),
     ],

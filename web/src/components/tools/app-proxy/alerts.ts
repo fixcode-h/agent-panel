@@ -44,7 +44,7 @@ export function useAppProxyAlerts() {
       if (back) toast.dismiss(TOAST)
       if (!down.length || (here.current && !document.hidden)) return
       const names = down.map((x) => x.name).join('、')
-      const text = t('{names} 断网了：{why}', { names, why: down[0].why })
+      const text = t('{names} 走不了代理：{why}', { names, why: down[0].why })
       const open = () => go({ page: 'tools', id: 'app-proxy' })
       // 固定 id：断断续续时换掉上一条，不堆一屏
       toast.error(text, { id: TOAST, duration: 15_000, action: { label: t('查看'), onClick: open } })

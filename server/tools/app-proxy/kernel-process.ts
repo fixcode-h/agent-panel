@@ -1,12 +1,13 @@
 /**
- * 起一个 mihomo 进程并连上它的控制接口。正式的内核（kernel.ts）和检测用的临时内核（probe.ts）都从这里起。
+ * 起一个 mihomo 进程并连上它的控制接口：检测用的临时内核（probe.ts），以及没装接管组件时的正式内核（kernel.ts）。
+ * 装了接管组件的，正式内核由系统服务跑（kernel-service.ts）。
  * 配置从标准输入交过去、更新也走控制接口，不落盘：里面有静态 IP 的密码。
  */
 import { randomBytes } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { t } from '../../../shared/i18n.ts'
-import { childEnv, runProcess, type ProcessResult } from '../../exec/process.ts'
+import { childEnv, runProcess } from '../../exec/process.ts'
 import { KERNEL_DIR } from './store.ts'
 
 /** 找一个空着的本机端口；want 给了就先试它 */
@@ -73,10 +74,21 @@ export function logMessage(line: string): { level: string; msg: string } | null 
 
 export interface KernelProcess {
   controller: Controller
+  /** 由系统服务跑着：面板关了它还在 */
+  service: boolean
+  /**
+   * 换成新配置，连着的不断。onlyGates：开关已经在内核里拨好了，只要记下来，
+   * 内核自己重启（电脑重启）后还是这个样子
+   */
+  load: (config: unknown, onlyGates?: boolean) => Promise<void>
   stop: () => void
-  /** 进程退出后给结果；主动停的 killed 是 stopped */
-  exited: Promise<ProcessResult>
+  /** 内核没了（自己退出、被停掉）；why 是它报的原因，没有是空串 */
+  exited: Promise<{ why: string }>
 }
+
+/** 按新配置重新载入 */
+export const reloadKernel = (c: Controller, config: unknown) =>
+  kernelCall<void>(c, 'PUT', '/configs?force=true', { path: '', payload: JSON.stringify(config) }, 20_000)
 
 /** 起进程，等到控制接口能用才返回；起不来时抛出内核自己报的原因 */
 export async function spawnKernel(o: {
@@ -113,7 +125,17 @@ export async function spawnKernel(o: {
       () => true,
       () => false,
     )
-    if (up) return { controller: o.controller, stop: () => ac.abort(), exited }
+    if (up)
+      return {
+        controller: o.controller,
+        service: false,
+        // 面板重启时会按当时的开关重新起，不用另外记
+        load: async (config, onlyGates) => {
+          if (!onlyGates) await reloadKernel(o.controller, config)
+        },
+        stop: () => ac.abort(),
+        exited: exited.then((x) => ({ why: x.spawnError || x.stderr.trim().slice(-300) || `exit ${x.code}` })),
+      }
     await new Promise((r) => setTimeout(r, 80))
   }
   ac.abort()

@@ -99,7 +99,7 @@ export function Lists({ x, cur }: { x: Ctx; cur?: Selected }) {
           )
         })}
         {!proxies.length && (
-          <p className="px-2.5 py-1.5 text-footnote text-subtle">{t('还没有代理，名单里的程序都断着网')}</p>
+          <p className="px-2.5 py-1.5 text-footnote text-subtle">{t('还没有代理，加一个程序才能上网')}</p>
         )}
         <AddRow icon={House} label={t('添加静态 IP')} onClick={() => ask({ do: 'static' })} />
         <AddRow icon={Link2} label={t('添加订阅')} onClick={() => ask({ do: 'sub' })} />

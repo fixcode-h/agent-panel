@@ -10,7 +10,7 @@ import { SplitPanes } from '@/components/ui/split-pane'
 import { PaneSection } from '../frame/ToolFrame'
 import { CheckStrip, EventsSection, Rule } from './bits'
 import { throughOptions } from './ProxyForms'
-import { ExitRule, ProxyHead, ProxyNotice, UsersSection, type ProxyProps } from './ProxyParts'
+import { ExitRule, ProxyHead, ProxyNotice, UdpRule, UsersSection, type ProxyProps } from './ProxyParts'
 import { pageActions } from './use-app-proxy'
 import { ago, ms, place, statusOf } from './view'
 
@@ -96,6 +96,7 @@ export function StaticDetail({ p, ...x }: ProxyProps<StaticProxy>) {
             </div>
           </Rule>
           <ExitRule page={page} o={o} p={p} />
+          <UdpRule p={p} />
           <Facts rows={link} mono />
         </PaneSection>
       </SplitPanes>

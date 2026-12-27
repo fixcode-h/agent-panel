@@ -3,7 +3,8 @@
  *
  * 用户 2026-12-22 报的三条都在这里核对：静态 IP 加得上（标题条、列表底下、线路图上、右键、一次好几个）、
  * 加进来的程序移得掉（行上、页头、右键）、每一处都有右键菜单。
- * 再加上这次补的：改名、换程序文件、同名没管到的提醒、断开连接、清空记录、在别的页面上断网提醒
+ * 再加上当时补的：改名、换程序文件、同名没管到的提醒、断开连接、清空记录、在别的页面上提醒走不了代理；
+ * 用户 2026-12-27 报的（要全部走代理，不是拦着）：旧组件提示重新安装、线路不转 UDP、系统代理指着别的软件
  */
 import { testKernel } from '../app-proxy/kernel.mjs'
 import { EXIT, NODES, PASS, USER, startLab, viaSocks } from '../app-proxy/lab.mjs'
@@ -11,6 +12,7 @@ import { CHROME, DISCORD, fakeApps } from '../app-proxy/ui-apps.mjs'
 import { runRealShard } from './harness.mjs'
 
 const lab = await startLab()
+for (const n of NODES) lab.noUdp.add(n)
 const apps = fakeApps()
 const CLAUDE = 'C:\\Users\\me\\AppData\\claude-code\\2.1.354\\3c0bcad9fa80\\claude.exe'
 const STRAY = 'D:\\npm\\claude\\claude.exe'
@@ -59,6 +61,41 @@ function helpers({ p, api, errors, settle }) {
       }, text),
   }
   return h
+}
+
+const POINTED = '127.0.0.1:7897'
+
+/** 上一版的组件：第一次设置的页面上就能更新，不用等选完程序 */
+async function oldComponent({ p, h, check, settle }) {
+  await p.locator('[data-app-proxy-step="3-now"]').waitFor({ timeout: 20000 })
+  await settle(p)
+  await check(p, '程序走代理-组件是上一版', ['接管组件要更新一次', '重新安装', '测试机场'])
+  await h.button('重新安装').click()
+  await p.getByText('面板关着也照样走代理').waitFor({ timeout: 20000 })
+}
+
+/** 系统代理指着别的代理软件：提醒一次，点过不再说；线路不转 UDP 时写明怎么走 */
+async function routeNotes({ p, h, check, settle, errors }) {
+  const notice = p.locator('[data-app-proxy-notice="pointed"]')
+  await h.open('Google Chrome')
+  await h.state('on')
+  await notice.waitFor({ timeout: 20000 })
+  await p.getByText('这条线路不转 UDP').waitFor({ timeout: 20000 })
+  await settle(p)
+  await check(p, '程序走代理-系统代理指着别的软件', [
+    `这台电脑的系统代理指着 ${POINTED}`,
+    '打开 Windows 代理设置',
+    '这条线路不转 UDP。网页和 Agent 会改用 TCP，照样走代理',
+  ])
+  await h.button('知道了', notice).click()
+  await notice.waitFor({ state: 'detached', timeout: 5000 })
+  await p.reload()
+  await h.open('Google Chrome')
+  await h.state('on')
+  await settle(p)
+  if (await notice.count()) errors.push('系统代理提醒：点过「知道了」刷新后又出来了')
+  await h.open('测试机场')
+  await p.locator('[data-app-proxy-udp="no"]').waitFor({ timeout: 10000 })
 }
 
 /** 加静态 IP：从程序的线路图上加一个，再从标题条一次粘贴好几个 */
@@ -238,24 +275,24 @@ async function files({ p, h, check, settle, errors }) {
   await h.mustSee('Claude Code', EXIT.static, '换了程序文件')
 }
 
-/** 在别的页面上：断网弹提示，点「查看」回到这里；恢复了提示收掉 */
+/** 在别的页面上：走不了代理时弹提示，点「查看」回到这里；恢复了提示收掉 */
 async function alerts({ p, h, base, check, settle, errors }) {
   await p.goto(base + '#/settings')
   await settle(p)
   await lab.stop('static')
   const { proxies } = (await h.overview()).config
   await h.post(`/tools/app-proxy/proxies/${proxies.find((x) => x.name === '家里的 IP').id}/check`, { node: '' })
-  const toast = p.locator('[data-sonner-toast]', { hasText: '断网了' })
+  const toast = p.locator('[data-sonner-toast]', { hasText: '走不了代理' })
   await toast.waitFor({ timeout: 30000 })
   await settle(p)
-  await check(p, '程序走代理-别的页面上的断网提醒', ['断网了', '查看'])
+  await check(p, '程序走代理-别的页面上的提醒', ['Claude Code', '走不了代理', '查看'])
   await toast.getByRole('button', { name: '查看' }).click()
   await p.locator('[data-app-proxy-program]').waitFor({ timeout: 10000 })
   await lab.start('static')
   await h.open('Claude Code')
   await h.button('现在重试').click()
   await h.state('on')
-  await toast.waitFor({ state: 'detached', timeout: 10000 }).catch(() => errors.push('恢复了，断网提示没收掉'))
+  await toast.waitFor({ state: 'detached', timeout: 10000 }).catch(() => errors.push('恢复了，提示没收掉'))
 }
 
 /** 移除程序、删代理：行上的按钮、页头的按钮都直接看得到 */
@@ -290,14 +327,14 @@ await runRealShard(
   import.meta.filename,
   async ({ base, page, check, errors, settle, api }) => {
     // 名单和订阅直接经接口备好：从界面加一遍在 17-app-proxy 里走过了
-    await api.call('POST', '/tools/app-proxy/install')
-    await api.waitFor(
-      async () => !['missing', 'starting'].includes((await api.call('GET', '/tools/app-proxy')).capture.state),
-      {
-        label: '接管组件装好',
-      },
-    )
     await api.call('POST', '/tools/app-proxy/subs', { url: lab.subUrl, name: '' })
+    const p = await page({ width: 1440, height: 900 })
+    const h = helpers({ p, api, errors, settle })
+    h.put = (url, body) => api.call('PUT', url, body)
+    h.post = (url, body) => api.call('POST', url, body)
+    const x = { p, h, base, check, errors, settle }
+    await p.goto(base + '#/tools/app-proxy')
+    await oldComponent(x)
     await api.call('POST', '/tools/app-proxy/programs', {
       via: '',
       items: [
@@ -306,13 +343,9 @@ await runRealShard(
         { name: 'Discord', exe: DISCORD, cli: '' },
       ],
     })
-    const p = await page({ width: 1440, height: 900 })
-    const h = helpers({ p, api, errors, settle })
-    h.put = (url, body) => api.call('PUT', url, body)
-    h.post = (url, body) => api.call('POST', url, body)
-    await p.goto(base + '#/tools/app-proxy')
+    await p.reload()
     await h.row('Claude Code').waitFor({ timeout: 20000 })
-    const x = { p, h, base, check, errors, settle }
+    await routeNotes(x)
     await addStatics(x)
     await menus(x)
     await connections(x)
@@ -329,8 +362,12 @@ await runRealShard(
   {
     env: {
       ...lab.env,
+      HTTPS_PROXY: `http://${POINTED}`,
+      https_proxy: '',
+      HTTP_PROXY: '',
+      http_proxy: '',
       AGENT_PANEL_MIHOMO: await testKernel(),
-      AGENT_PANEL_APP_CAPTURE: 'fake',
+      AGENT_PANEL_APP_CAPTURE: 'fake-old',
       AGENT_PANEL_FAKE_APPS: apps.file,
     },
   },

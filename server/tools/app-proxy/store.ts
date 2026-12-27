@@ -32,6 +32,8 @@ export const configNotice = config.notice
 
 export const subUrlKey = (id: string) => `sub:${id}`
 export const passwordKey = (id: string) => `password:${id}`
+/** 服务里那个内核的控制口令：面板重启后还要连得上它 */
+export const controlKey = 'control'
 export const secret = (k: string) => getSecret(NS, k)
 export const putSecret = (k: string, v: string) => setSecret(NS, k, v)
 

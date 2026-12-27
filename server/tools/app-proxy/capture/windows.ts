@@ -1,5 +1,6 @@
 /**
- * Windows 的接管组件：ProxiFyre 按程序转发，AgentPanelNetGuard（net-guard-source.ts）兜底。
+ * Windows 的接管组件：ProxiFyre 把名单里的程序的连接转进代理内核，内核由系统服务 AgentPanelProxyKernel 跑，
+ * AgentPanelNetGuard（net-guard-source.ts）管着 ProxiFyre 并兜底。三个都跟着 Windows 启动，不靠面板开着。
  *
  * 面板不直接碰这两个服务：把名单写进 C:\ProgramData\AgentPanel\app-proxy，兜底服务看到后先拦住名单里的程序，
  * 换好 ProxiFyre 的配置、等它跑起来再放行，结果写在它自己目录的 status.txt。所以平时用不着管理员权限。
@@ -11,12 +12,14 @@ import path from 'node:path'
 import { z } from 'zod'
 import { t } from '../../../../shared/i18n.ts'
 import { buildProxifyreConfig, matchPath } from '../../../../shared/tools/app-proxy/capture-config.ts'
-import { PROXIFYRE_VERSION } from '../../../../shared/tools/app-proxy/packages.ts'
+import { MIHOMO_VERSION, PROXIFYRE_VERSION } from '../../../../shared/tools/app-proxy/packages.ts'
 import type { AppProxyConfig, CaptureStatus } from '../../../../shared/tools/app-proxy/schema.ts'
+import { udpPrograms } from '../../../../shared/tools/app-proxy/udp.ts'
 import { abortError } from '../../../exec/abortable.ts'
 import { runPowerShell } from '../../../exec/powershell.ts'
 import { capture } from '../../../exec/process.ts'
 import { log } from '../../../log.ts'
+import type { KernelServiceAt } from '../kernel-service.ts'
 import { ensureKernel, fetchCaptureFiles, kernelPath } from '../packages.ts'
 import { APP_PROXY_DIR } from '../store.ts'
 import { NET_GUARD_CS, NET_GUARD_VERSION } from './net-guard-source.ts'
@@ -28,11 +31,20 @@ const GUARD_DIR = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Ag
 const INPUT_DIR = path.join(process.env.ProgramData ?? 'C:\\ProgramData', 'AgentPanel', 'app-proxy')
 const SETUP_DIR = path.join(APP_PROXY_DIR, 'setup')
 const STATUS_FILE = path.join(GUARD_DIR, 'status.txt')
+/** 跑内核的系统服务，也是它的管道名；它用的内核是装的时候拷过去的一份 */
+const CORE = 'AgentPanelProxyKernel'
+const CORE_BIN = path.join(GUARD_DIR, 'mihomo.exe')
 
 /** 微软运行库：ProxiFyre 用它编译，版本太旧起不来 */
 const VC_MIN = '14.44.35211'
 
-const Installed = z.object({ version: z.string(), guardVersion: z.number(), reboot: z.boolean().default(false) })
+const Installed = z.object({
+  version: z.string(),
+  guardVersion: z.number(),
+  /** 空串 = 第 1 版的组件：没有跑内核的服务，也不认识「转 UDP」 */
+  kernelVersion: z.string().default(''),
+  reboot: z.boolean().default(false),
+})
 
 async function readInstalled() {
   const raw = await readFile(path.join(GUARD_DIR, 'installed.json'), 'utf8').catch(() => '')
@@ -67,7 +79,7 @@ export function guardErrorText(e: string) {
   const bare = /^not covered: (.*)$/.exec(e)?.[1]
   if (bare !== undefined)
     return t(
-      '现在上网走的是「{name}」，这块网卡接管不到，名单里的程序经它出去的连接都拦下了。多半是别的代理软件或 VPN 开着虚拟网卡（TUN），在那个软件里关掉它；要是平时上网就用这块网卡，重启一次电脑',
+      '现在上网走的是「{name}」，这块网卡上的流量转不进代理，名单里的程序先停着。多半是别的代理软件或 VPN 开着虚拟网卡（TUN），在那个软件里关掉它；要是平时上网就用这块网卡，重启一次电脑',
       { name: bare },
     )
   if (/^WFP/.test(e)) return t('系统防火墙规则没写进去：{e}', { e })
@@ -82,20 +94,30 @@ async function status(): Promise<CaptureStatus> {
     service('ProxiFyreService'),
   ])
   if (!installed || guard === 'missing' || engine === 'missing')
-    return { ...base, version: installed?.version ?? '', state: 'missing', detail: '', guard: 'missing' }
+    return { ...base, version: installed?.version ?? '', state: 'missing', detail: '', guard: 'missing', full: false }
+  const full = !!installed.kernelVersion
   if (guard !== 'running')
     return {
       ...base,
+      full,
       state: 'error',
-      detail: t('兜底服务停着，名单里的程序都不能联网。在「服务」里启动 Agent Panel NetGuard，或者重新安装一次'),
+      detail: t('接管服务停着，名单里的程序暂时走不了代理。在「服务」里启动 Agent Panel NetGuard，或者重新安装一次'),
       guard: 'error',
     }
   const s = await guardStatus()
-  const old = installed.version !== PROXIFYRE_VERSION || installed.guardVersion !== NET_GUARD_VERSION
-  const detail = old ? t('接管组件有新版本，点「重新安装」更新') : ''
+  const old =
+    installed.version !== PROXIFYRE_VERSION ||
+    installed.guardVersion !== NET_GUARD_VERSION ||
+    installed.kernelVersion !== MIHOMO_VERSION
+  const detail = !full
+    ? t('接管组件要更新一次：更新后面板关着、重启电脑都照样走代理，UDP 也能转进代理')
+    : old
+      ? t('接管组件有新版本，点「重新安装」更新')
+      : ''
   if (s.state === 'error')
     return {
       ...base,
+      full,
       state: 'error',
       detail:
         installed.reboot && !s.error.startsWith('not covered') ? t('驱动要重启电脑才生效') : guardErrorText(s.error),
@@ -103,7 +125,18 @@ async function status(): Promise<CaptureStatus> {
     }
   // 名单空着时接管组件不用跑
   const state = s.state === 'running' ? 'running' : s.state === 'starting' ? 'starting' : 'stopped'
-  return { ...base, version: installed.version, state, detail, guard: 'on' }
+  return { ...base, version: installed.version, state, detail, guard: 'on', full }
+}
+
+async function kernelService(): Promise<KernelServiceAt | undefined> {
+  if (!(await readInstalled())?.kernelVersion) return undefined
+  return {
+    pipe: `\\\\.\\pipe\\${CORE}`,
+    why: async () =>
+      (await service(CORE)) === 'stopped'
+        ? t('代理内核的服务停着，在「服务」里启动 Agent Panel Proxy Kernel，或者重新安装一次接管组件')
+        : t('代理内核的服务没有回应，重新安装一次接管组件'),
+  }
 }
 
 // —— 安装 ——
@@ -182,6 +215,9 @@ async function install(step: StepPatch, signal: AbortSignal) {
     const to = path.join(SETUP_DIR, f.file)
     if (path.resolve(f.path) !== path.resolve(to)) await copyFile(f.path, to)
   }
+  // 服务要用的那一份内核：放进 Program Files，普通程序改不了
+  const kernel = path.join(SETUP_DIR, 'mihomo.exe')
+  await copyFile(kernelPath(), kernel)
   const of = (id: string) => {
     const f = files.find((x) => x.id === id)!
     return { file: f.file, sha256: f.sha256 }
@@ -194,6 +230,13 @@ async function install(step: StepPatch, signal: AbortSignal) {
       driver: of('driver'),
       proxifyre: of('proxifyre'),
       guard: { file: 'NetGuard.cs', sha256: createHash('sha256').update(NET_GUARD_CS).digest('hex') },
+      kernel: {
+        file: 'mihomo.exe',
+        sha256: createHash('sha256')
+          .update(await readFile(kernel))
+          .digest('hex'),
+      },
+      kernelVersion: MIHOMO_VERSION,
       vcArch: process.arch === 'arm64' ? 'ARM64' : 'X64',
       vcMin: VC_MIN,
       vcUrl: `https://aka.ms/vs/17/release/vc_redist.${process.arch === 'arm64' ? 'arm64' : 'x64'}.exe`,
@@ -228,9 +271,15 @@ async function put(file: string, text: string) {
 }
 
 async function applyNow(config: AppProxyConfig, others: number[]) {
-  if (!(await readInstalled())) return
-  const apps = [...others.map((p) => `#port ${p}`), ...config.programs.map((p) => matchPath(p.exe))]
-  const conf = JSON.stringify(buildProxifyreConfig(config, [kernelPath()]))
+  const installed = await readInstalled()
+  if (!installed) return
+  const full = !!installed.kernelVersion
+  const apps = [
+    ...others.map((p) => `#port ${p}`),
+    ...(full ? udpPrograms(config).map((p) => `#udp ${matchPath(p.exe)}`) : []),
+    ...config.programs.map((p) => matchPath(p.exe)),
+  ]
+  const conf = JSON.stringify(buildProxifyreConfig(config, full ? [CORE_BIN, kernelPath()] : [kernelPath()]))
   const body = `${conf}\n${apps.join('\n')}`
   if (body === lastApplied) return
   const rev = createHash('sha256').update(body).digest('hex').slice(0, 16)
@@ -244,7 +293,7 @@ async function applyNow(config: AppProxyConfig, others: number[]) {
     for (;;) {
       const s = await guardStatus()
       if (s.rev === rev && s.state !== 'starting') break
-      if (Date.now() > until) throw new Error(t('接管组件 30 秒没有回应，名单里的程序现在可能连不上网'))
+      if (Date.now() > until) throw new Error(t('接管组件 30 秒没有回应，名单里的程序现在可能上不了网'))
       await new Promise((r) => setTimeout(r, 200))
     }
     log.info('app-proxy', '接管名单已更新', { programs: config.programs.length, others: others.length })
@@ -290,7 +339,8 @@ export const windowsCapture: CaptureEngine = {
       { id: 'runtime', title: t('检查微软运行库') },
       { id: 'driver', title: t('安装驱动 WinpkFilter') },
       { id: 'proxifyre', title: t('安装接管组件 ProxiFyre') },
-      { id: 'guard', title: t('安装防火墙兜底服务') },
+      { id: 'guard', title: t('安装兜底服务') },
+      { id: 'core', title: t('让代理内核跟 Windows 一起启动') },
       { id: 'start', title: t('启动') },
     ]),
   ],
@@ -298,6 +348,7 @@ export const windowsCapture: CaptureEngine = {
     byWindows([
       { id: 'admin', title: t('管理员确认') },
       { id: 'guard', title: t('去掉防火墙规则和兜底服务') },
+      { id: 'core', title: t('停掉并去掉代理内核的服务') },
       { id: 'proxifyre', title: t('卸载接管组件 ProxiFyre') },
       { id: 'driver', title: t('卸载驱动 WinpkFilter') },
       { id: 'clean', title: t('清理文件') },
@@ -309,6 +360,7 @@ export const windowsCapture: CaptureEngine = {
     await rm(path.join(SETUP_DIR, 'progress.txt'), { force: true })
   },
   apply,
+  kernelService,
   logDir: GUARD_DIR,
   watch: (fn) => {
     onChange = fn

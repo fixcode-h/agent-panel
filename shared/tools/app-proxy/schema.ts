@@ -21,6 +21,8 @@ export const AppProxyProgram = z.object({
   enabled: z.boolean().default(true),
   /** 它启动的程序（git、node、npm…）也走同一条线路 */
   children: z.boolean().default(true),
+  /** UDP 也从代理出去；没设时按程序定（udp.ts 的 wantsUdp） */
+  udp: z.boolean().optional(),
   /** 从哪个代理出去：空串 = 统一出口，否则是代理的 id */
   via: z.string().max(16).default(''),
   /** 内核给它单独开的本机端口 */
@@ -32,6 +34,9 @@ export type AppProxyProgram = z.infer<typeof AppProxyProgram>
 /** 机场给的用量（响应头 subscription-userinfo），字节；expire 是毫秒时间戳，0 = 没给 */
 export const SubUsage = z.object({ used: z.number(), total: z.number(), expire: z.number() })
 export type SubUsage = z.infer<typeof SubUsage>
+
+/** 最近一次测到这条线路转不转 UDP；空 = 还没测过，当不转 */
+const UdpSeen = z.enum(['', 'yes', 'no']).catch('').default('')
 
 export const SubProxy = z.object({
   kind: z.literal('sub'),
@@ -48,6 +53,7 @@ export const SubProxy = z.object({
   autoNext: z.boolean().default(true),
   updatedAt: z.number().default(0),
   usage: SubUsage.nullable().default(null),
+  udp: UdpSeen,
 })
 export type SubProxy = z.infer<typeof SubProxy>
 
@@ -74,6 +80,7 @@ export const StaticProxy = z.object({
   protocol: StaticProtocol.catch('socks5').default('socks5'),
   /** 先经过哪个订阅的节点；空 = 直接连 */
   through: z.string().max(16).default(''),
+  udp: UdpSeen,
 })
 export type StaticProxy = z.infer<typeof StaticProxy>
 
@@ -177,6 +184,8 @@ export const CaptureStatus = z.object({
   detail: z.string().default(''),
   /** 防火墙兜底：接管组件停着时由系统拦住名单里的程序 */
   guard: z.enum(['missing', 'on', 'error']),
+  /** 装的是带内核服务的那一版：面板关着也走代理、UDP 也能转。旧版要重新安装一次才有 */
+  full: z.boolean(),
 })
 export type CaptureStatus = z.infer<typeof CaptureStatus>
 
@@ -203,6 +212,8 @@ export const AppProxyOverview = z.object({
   job: AppProxyJob.nullable(),
   /** 电脑上开着的别的代理（系统代理、常见代理软件的端口），host:port；页面上说明名单里的程序连它会怎样 */
   localProxies: z.array(z.string()),
+  /** 其中 Windows 的系统代理、环境变量指着的：没单独设过代理的程序会照着去连，那样就到不了这里 */
+  pointed: z.array(z.string()),
   /** 正在做的慢事：测速、更新订阅、重新检测，值是代理 id */
   busy: z.array(z.string()),
 })
@@ -283,6 +294,7 @@ export type PatchAppProxy = z.infer<typeof PatchAppProxy>
 export const PatchProgram = z.object({
   enabled: z.boolean().optional(),
   children: z.boolean().optional(),
+  udp: z.boolean().optional(),
   via: z.string().max(16).optional(),
   name: z.string().trim().min(1).max(80).optional(),
   /** 换成另一个程序文件：重装到别处、加错了 */

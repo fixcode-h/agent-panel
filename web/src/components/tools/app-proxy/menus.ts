@@ -67,7 +67,7 @@ export function blankMenu(x: Ctx): Items {
     {
       label: on ? t('关掉总开关') : t('打开总开关'),
       icon: Power,
-      hint: on ? t('全部断网') : '',
+      hint: on ? t('全部暂停联网') : '',
       onClick: () => void pageActions(x.page).main(!on),
     },
   ]
@@ -97,7 +97,7 @@ export function programMenu(x: Ctx, a: AppProxyProgram): Items {
     {
       label: a.enabled ? t('关掉开关') : t('打开开关'),
       icon: Power,
-      hint: a.enabled ? t('断网') : t('恢复联网'),
+      hint: a.enabled ? t('暂停联网') : t('接着走代理'),
       onClick: () => void act.program(a.id, !a.enabled),
     },
     viaMenu(x, a),
@@ -177,7 +177,7 @@ export function proxyMenu(x: Ctx, p: AppProxyItem): Items {
     {
       label: p.enabled ? t('关掉') : t('打开'),
       icon: Power,
-      hint: p.enabled ? t('走它的程序断网') : '',
+      hint: p.enabled ? t('走它的程序暂停联网') : '',
       onClick: () => void act.proxy(p.id, !p.enabled),
     },
     {

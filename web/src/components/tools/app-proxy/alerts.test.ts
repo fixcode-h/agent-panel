@@ -13,7 +13,7 @@ const view = (states: Record<string, ProgramState>, since = 0) =>
   }) as unknown as Pick<AppProxyOverview, 'config' | 'programs'>
 const names = (r: ReturnType<typeof programBreaks>) => r.down.map((x) => x.name)
 
-test('断网提醒：刚断的报一次，自己关的不报，都恢复了收掉提示', () => {
+test('走不了代理的提醒：刚断的报一次，自己关的不报，都恢复了收掉提示', () => {
   const a = programBreaks(undefined, view({ codex: 'on', claude: 'checking' }), NOW)
   assert.deepEqual([names(a), a.back], [[], true])
   const b = programBreaks(a.states, view({ codex: 'down', claude: 'off' }), NOW)
@@ -23,7 +23,7 @@ test('断网提醒：刚断的报一次，自己关的不报，都恢复了收�
   assert.equal(programBreaks(b.states, view({ codex: 'on', claude: 'on' }), NOW).back, true)
 })
 
-test('断网提醒：打开面板时早就断着的不补报，刚断的才报', () => {
+test('走不了代理的提醒：打开面板时早就断着的不补报，刚断的才报', () => {
   assert.deepEqual(names(programBreaks(undefined, view({ codex: 'down' }, 10 * 60_000), NOW)), [])
   assert.deepEqual(names(programBreaks(undefined, view({ codex: 'down' }, 5_000), NOW)), ['codex'])
 })

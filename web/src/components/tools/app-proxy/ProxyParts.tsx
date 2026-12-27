@@ -100,7 +100,7 @@ export function ProxyNotice({ page, o, p }: Pick<ProxyProps<AppProxyItem>, 'page
           </Button>
         }
       >
-        {names && t('{list} 走它，现在不能联网。它们不会改成直接上网，也不会自己换别的线路。', { list: names })}
+        {names && t('{list} 走它，先暂停联网，打开后接着走。不会改成直接上网，也不会自己换别的线路。', { list: names })}
       </Notice>
     )
   if (s.state !== 'down') return null
@@ -119,7 +119,7 @@ export function ProxyNotice({ page, o, p }: Pick<ProxyProps<AppProxyItem>, 'page
       }
     >
       {names
-        ? t('{list} 走它，已经断网。每 10 秒自动重试一次，通了就恢复。', { list: names })
+        ? t('{list} 走它，在等它恢复。每 10 秒自动重试一次，通了就接着走。', { list: names })
         : t('每 10 秒自动重试一次，通了就恢复。')}
     </Notice>
   )
@@ -133,7 +133,7 @@ export function UsersSection({ p, ...x }: ProxyProps<AppProxyItem>) {
   return (
     <PaneSection
       title={t('走它的程序')}
-      hint={t('关掉它，这些程序都不能联网')}
+      hint={t('这些程序的流量都从它出去')}
       actions={
         o.config.programs.length > 0 && (
           <IconButton
@@ -162,7 +162,7 @@ export function UsersSection({ p, ...x }: ProxyProps<AppProxyItem>) {
                 <span className="min-w-0 flex-1 truncate">{a.name}</span>
                 <span className="flex shrink-0 items-center gap-1.5 text-footnote text-muted">
                   <Dot tone={STATE[st.state].tone} />
-                  {st.state === 'bare' ? t('没接管') : online(st.state) ? t('能联网') : t('不能联网')}
+                  {st.state === 'bare' ? t('没接管') : online(st.state) ? t('走代理中') : t('没在走')}
                 </span>
               </button>
             </li>
@@ -170,6 +170,18 @@ export function UsersSection({ p, ...x }: ProxyProps<AppProxyItem>) {
         })}
       </ul>
     </PaneSection>
+  )
+}
+
+/** 这条线路转不转 UDP：检测时顺便试出来的，不转的话走它的程序只用 TCP */
+export function UdpRule({ p }: Pick<ProxyProps<AppProxyItem>, 'p'>) {
+  const text = { yes: t('能转'), no: t('不转'), '': t('还没测') }[p.udp]
+  return (
+    <Rule title="UDP" note={t('语音、游戏、网页的 QUIC 用它。不转的话，走它的程序只用 TCP')}>
+      <span className="text-body text-muted" data-app-proxy-udp={p.udp || 'none'}>
+        {text}
+      </span>
+    </Rule>
   )
 }
 

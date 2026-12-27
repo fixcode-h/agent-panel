@@ -17,7 +17,7 @@ import type {
 import { usersOf } from '../../../shared/tools/app-proxy/status.ts'
 import { log } from '../../log.ts'
 import { ENV_PROXY, detectProxies } from '../../net.ts'
-import { revealDir, revealItem } from '../../open.ts'
+import { openBrowser, revealDir, revealItem } from '../../open.ts'
 import { appExists, capturedCliEnv, cliOfExe, realExe, refreshCapturedClis } from './apps.ts'
 import type { StepDef } from '../step-job.ts'
 import { captureEngine } from './capture/index.ts'
@@ -27,7 +27,7 @@ import { portFree } from './kernel-process.ts'
 import { applyGates, applyKernel, cutProgram } from './kernel.ts'
 import { clearPast, forgetProgram, watched } from './live.ts'
 import { probeStatic } from './probe.ts'
-import { clearEvents, note, proxyRt, push, rt, runJob, step } from './state.ts'
+import { clearEvents, currentJob, note, proxyRt, push, rt, runJob, step } from './state.ts'
 import {
   configNotice,
   dropSubFile,
@@ -71,8 +71,17 @@ export async function lookLocalProxies(maxAge = 0) {
   if (Date.now() - lookedAt < maxAge) return
   lookedAt = Date.now()
   const env = ENV_PROXY.map((k) => process.env[k] ?? '').filter((v) => /^https?:\/\/(127\.|localhost)/.test(v))
-  const urls = [...(await detectProxies()).map((p) => p.url), ...env].filter((x) => URL.canParse(x))
-  const next = [...new Set(urls.map((x) => new URL(x)).map((u) => `${u.hostname}:${u.port || '80'}`))].sort()
+  const found = await detectProxies()
+  const hosts = (urls: string[]) => {
+    const all = urls.filter((x) => URL.canParse(x)).map((x) => new URL(x))
+    return [...new Set(all.map((u) => `${u.hostname}:${u.port || '80'}`))].sort()
+  }
+  const next = hosts([...found.map((p) => p.url), ...env])
+  const pointed = hosts([...found.filter((p) => p.source === 'system').map((p) => p.url), ...env])
+  if (pointed.join() !== rt.pointed.join()) {
+    rt.pointed = pointed
+    push()
+  }
   if (next.join() === rt.localProxies.join()) return
   rt.localProxies = next
   await applyCapture()
@@ -102,7 +111,11 @@ export function install() {
 export function uninstall() {
   const e = captureEngine()
   if (!e) throw new Error(t('现在只支持 Windows'))
-  runSetup('uninstall', e.uninstallSteps(), () => e.uninstall(step))
+  runSetup('uninstall', e.uninstallSteps(), async () => {
+    await e.uninstall(step)
+    // 跑内核的服务没了：改由面板自己起，页面上照样看得到线路通不通
+    await applyKernel()
+  })
 }
 
 // —— 总开关、统一出口 ——
@@ -116,7 +129,7 @@ export async function patchMain(p: PatchAppProxy) {
   if (p.on !== undefined && p.on !== old.on)
     note(
       p.on ? 'ok' : 'idle',
-      p.on ? t('打开总开关') : t('关掉总开关，名单里的程序都断网'),
+      p.on ? t('打开总开关') : t('关掉总开关，名单里的程序暂停联网'),
       c.programs.map((a) => a.id),
     )
   if (p.exit !== undefined && p.exit !== old.exit) {
@@ -129,7 +142,7 @@ export async function patchMain(p: PatchAppProxy) {
     recheckSoon()
   }
   await applyGates()
-  if (p.blockOthers !== undefined && p.blockOthers !== old.blockOthers) await applyCapture()
+  if (p.blockOthers !== undefined || p.exit !== undefined) await applyCapture()
   push()
 }
 
@@ -147,7 +160,8 @@ function usableExe(input: string) {
     throw new Error(t('「{file}」不是一个 .exe 程序的完整路径', { file }))
   if (!appExists(file)) throw new Error(t('找不到「{file}」', { file }))
   const exe = realExe(file)
-  if (sameExe(exe, process.execPath)) throw new Error(t('面板自己也跑在这个 node.exe 里，加进去面板会跟着断网'))
+  if (sameExe(exe, process.execPath))
+    throw new Error(t('面板自己也跑在这个 node.exe 里，加进去会把面板也带进代理，不能加'))
   return exe
 }
 
@@ -180,7 +194,7 @@ export async function addPrograms(o: AddPrograms) {
   await applyCapture()
   for (const a of add) {
     const p = proxyOf(c, a.via)
-    note('ok', p ? t('加进名单，走「{name}」', { name: p.name }) : t('加进名单，还没有代理，先断着网'), [a.id])
+    note('ok', p ? t('加进名单，走「{name}」', { name: p.name }) : t('加进名单，加了代理就能上网'), [a.id])
     log.info('app-proxy', '加了程序', { exe: path.basename(a.exe), port: a.port })
   }
   lookFilesSoon()
@@ -199,14 +213,15 @@ export async function patchProgram(id: string, p: PatchProgram) {
   const c = await patchConfig((x) => void Object.assign(x.programs.find((a) => a.id === id) ?? {}, next))
   if (moved) note('idle', t('换成「{file}」', { file: exe }), [id])
   if (p.enabled !== undefined && p.enabled !== was.enabled)
-    note(p.enabled ? 'ok' : 'idle', p.enabled ? t('打开开关，恢复联网') : t('关掉开关，断网'), [id])
+    note(p.enabled ? 'ok' : 'idle', p.enabled ? t('打开开关，走代理') : t('关掉开关，暂停联网'), [id])
   if (p.via !== undefined && p.via !== was.via) {
     note('idle', t('改走「{name}」', { name: nameOf(c, p.via || c.exit) }), [id])
     await applyKernel()
   }
   // 换了线路也要断掉旧连接：旧连接还从原来的代理出去
   await applyGates()
-  if (moved || (p.children !== undefined && p.children !== was.children)) await applyCapture()
+  // 换线路也要：新线路转不转 UDP 可能不一样
+  if (moved || p.children !== undefined || p.udp !== undefined || p.via !== undefined) await applyCapture()
   if (moved || p.children !== undefined) lookFilesSoon()
   push()
 }
@@ -233,6 +248,12 @@ export async function ignoreStrays(exes: string[]) {
 export async function clearRecords(o: ClearRecords) {
   if (o.what === 'events') await clearEvents(o.id)
   else clearPast(o.id, o.what)
+}
+
+/** 打开 Windows 设置里「代理」那一页：系统代理要用户自己关，别的程序可能正用着 */
+export function openProxySettings() {
+  if (process.platform !== 'win32') throw new Error(t('现在只支持 Windows'))
+  openBrowser('ms-settings:network-proxy')
 }
 
 export async function openLogs() {
@@ -302,6 +323,7 @@ export async function createStatic(d: StaticDraft) {
       user: d.user,
       protocol: d.protocol || 'socks5',
       through: d.through,
+      udp: '',
     })
     if (d.exit || !x.exit) x.exit = id
     for (const a of x.programs) if (d.programs.includes(a.id)) a.via = id
@@ -330,7 +352,7 @@ export async function patchProxy(id: string, p: PatchProxy) {
     const n = usersOf(c, id).length
     note(
       p.enabled ? 'ok' : 'idle',
-      p.enabled ? t('打开代理') : n ? t('关掉代理，走它的 {n} 个程序断网', { n }) : t('关掉代理'),
+      p.enabled ? t('打开代理') : n ? t('关掉代理，走它的 {n} 个程序暂停联网', { n }) : t('关掉代理'),
       [id, ...usersOf(c, id).map((a) => a.id)],
     )
     if (!p.enabled) Object.assign(proxyRt(id), { state: 'checking', since: Date.now(), checks: [] })
@@ -340,6 +362,7 @@ export async function patchProxy(id: string, p: PatchProxy) {
   if (reload) {
     // 出口跟着变了，旧的不能再显示
     proxyRt(id).exit = null
+    proxyRt(id).udp.at = 0
     await applyKernel()
   }
   await applyGates()
@@ -355,7 +378,7 @@ export async function removeProxy(id: string) {
     if (x.exit === id) x.exit = ''
   })
   const users = usersOf(old, id).map((a) => a.id)
-  if (users.length) note('err', t('「{name}」删掉了，走它的程序断网', { name: nameOf(old, id) }), users)
+  if (users.length) note('err', t('「{name}」删掉了，走它的程序要换一条线路', { name: nameOf(old, id) }), users)
   await putSecret(subUrlKey(id), '')
   await putSecret(passwordKey(id), '')
   rt.proxies.delete(id)
@@ -392,9 +415,11 @@ export async function autoStartAppProxy() {
   const e = captureEngine()
   if (!e) return
   e.watch(() => void refreshCapture())
+  // 线路转不转 UDP 是测出来的：测完把名单换成现在该有的，没变就什么都不做
+  onTick(() => (currentJob()?.running ? refreshCapture() : applyCapture()))
   onTick(async () => {
-    await refreshCapture()
-    await lookLocalProxies(10 * 60_000)
+    // 正看着页面时勤一点：照提示关掉系统代理后，提醒要跟着收掉
+    await lookLocalProxies(watched() ? 30_000 : 10 * 60_000)
     if (watched()) await lookFiles(5 * 60_000)
     if (await updateDueSubs()) await applyKernel()
   })

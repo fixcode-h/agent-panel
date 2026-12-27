@@ -4,6 +4,7 @@
  */
 import type { AppProxyConfig, CaptureStatus } from '../../../../shared/tools/app-proxy/schema.ts'
 import type { StepDef, StepPatch } from '../../step-job.ts'
+import type { KernelServiceAt } from '../kernel-service.ts'
 
 export interface CaptureEngine {
   id: string
@@ -21,6 +22,8 @@ export interface CaptureEngine {
    * others 是电脑上别的代理软件的本机端口，名单里的程序也不许连
    */
   apply: (config: AppProxyConfig, others: number[]) => Promise<void>
+  /** 装了能跑内核的系统服务时，说在哪；没装、装的是旧版时没有，那就由面板自己起内核 */
+  kernelService?: () => Promise<KernelServiceAt | undefined>
   /** 组件自己的日志放在哪个文件夹 */
   logDir?: string
   /** 组件的状态变了就回调 */

@@ -46,7 +46,7 @@ export function buildProxifyreConfig(config: Pick<AppProxyConfig, 'programs'>, e
       appNames: [matchPath(p.exe)],
       includeChildren: p.children,
       socks5ProxyEndpoint: `127.0.0.1:${p.port}`,
-      // UDP 也写上：交给内核拒掉；不写的话它可能直接放出去
+      // 两样都写上：不写的那样它会直接放出去。哪些程序的 UDP 真的放过来由兜底服务定（udp.ts）
       supportedProtocols: ['TCP', 'UDP'],
     })),
     // 内核自己不能被接管：从名单里的程序（终端、编辑器）启动面板时，它是子程序，会绕成一圈

@@ -70,6 +70,7 @@ export function appProxyApi() {
   act(C.appProxyIgnore, (b) => A.ignoreStrays(b.exes))
   act(C.appProxyClear, (b) => A.clearRecords(b))
   act(C.appProxyLogs, () => A.openLogs())
+  act(C.appProxyOpenProxySettings, () => A.openProxySettings())
   act(C.appProxyRemoveProgram, (_b, id) => A.removeProgram(id))
 
   act(C.appProxyAddSub, (b) => A.createSub(b.url, b.name))

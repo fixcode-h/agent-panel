@@ -202,6 +202,12 @@ export const toolsContract = {
   }),
   /** 打开接管组件的日志文件夹 */
   appProxyLogs: endpoint({ method: 'POST', path: '/tools/app-proxy/logs', res: AppProxyOverview }),
+  /** 打开 Windows 设置里的「代理」页，让用户自己关系统代理 */
+  appProxyOpenProxySettings: endpoint({
+    method: 'POST',
+    path: '/tools/app-proxy/proxy-settings',
+    res: AppProxyOverview,
+  }),
   /** 移出名单：恢复直接上网 */
   appProxyRemoveProgram: endpoint({ method: 'DELETE', path: '/tools/app-proxy/programs/:id', res: AppProxyOverview }),
   appProxyAddSub: endpoint({ method: 'POST', path: '/tools/app-proxy/subs', body: AddSub, res: AppProxyOverview }),

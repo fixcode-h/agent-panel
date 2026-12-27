@@ -25,12 +25,16 @@ const PROBER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prober.m
 const BOX = 'C:\\aptest'
 const GUARD = 'AgentPanelNetGuard'
 const ENGINE = 'ProxiFyreService'
+/** 跑代理内核的服务 */
+const CORE = 'AgentPanelProxyKernel'
+const CORE_DIR = path.join(process.env.ProgramData, 'AgentPanel', 'kernel')
 const lab = await startLab()
 Object.assign(process.env, lab.env, { AGENT_PANEL_DATA: mkdtempSync(path.join(tmpdir(), 'app-proxy-')) })
 const A = await import('../../server/tools/app-proxy/actions.ts')
 const { currentJob, overview } = await import('../../server/tools/app-proxy/state.ts')
 const { startKernel, stopKernel } = await import('../../server/tools/app-proxy/kernel.ts')
 const { kernelPath } = await import('../../server/tools/app-proxy/packages.ts')
+const { windowsCapture } = await import('../../server/tools/app-proxy/capture/windows.ts')
 const { setLang } = await import('../../shared/i18n.ts')
 setLang('zh')
 
@@ -89,9 +93,9 @@ const ask = (exe, ...args) =>
   })
 
 /** 一直在发请求的程序，结果都留着 */
-function looper(exe, every) {
+function looper(exe, every, mode = 'loop') {
   const rows = []
-  const p = spawn(exe, [PROBER, 'loop', String(every)], { stdio: ['pipe', 'pipe', 'inherit'] })
+  const p = spawn(exe, [PROBER, mode, String(every)], { stdio: ['pipe', 'pipe', 'inherit'] })
   let rest = ''
   p.stdout.on('data', (d) => {
     const lines = (rest + d).split('\n')
@@ -131,7 +135,7 @@ async function step(name, fn, always = false) {
     console.log(`   兜底：${guardStatus()}`)
     console.log(`   最近 30 条：${JSON.stringify(reasons(listed?.rows.slice(-30) ?? []))}`)
     console.log(
-      `   ${sh('sc.exe', 'query', GUARD).match(/STATE.*/)?.[0]} ${sh('sc.exe', 'query', ENGINE).match(/STATE.*/)?.[0]}`,
+      `   ${[GUARD, ENGINE, CORE].map((s) => `${s} ${sh('sc.exe', 'query', s).match(/STATE.*/)?.[0]}`).join('；')}`,
     )
     const o = await overview()
     console.log(`   ${JSON.stringify({ capture: o.capture, kernel: o.kernel, programs: o.programs })}`)
@@ -140,6 +144,7 @@ async function step(name, fn, always = false) {
 
 let listed
 let free
+let udp
 /**
  * 做一件会断网的事，这期间一条直连都不许有。settle 之后（该断的已经断了）到结束，还要求全部连不上。
  * 返回这段时间的计数
@@ -176,6 +181,36 @@ async function mustComeBack(act, { ms = 40_000, from = Date.now() } = {}) {
   return `断了 ${lastBad ? ((lastBad.t - from) / 1000).toFixed(1) : 0} 秒，拦下 ${n.blocked} 条，直连 0 条`
 }
 
+/** 做一件不该断网的事：之后 ms 毫秒里一条都没断，开着的长连接也还在 */
+async function mustNotBreak(act, ms) {
+  const h = holder()
+  await h.held
+  const from = Date.now()
+  try {
+    await act()
+    await sleep(ms)
+    const n = count(listed.rows, from)
+    const bad = listed.rows.find((x) => x.t >= from && x.r !== 'proxy')
+    assert.equal(n.direct + n.blocked, 0, `断过：${JSON.stringify(n)}，第一条 ${JSON.stringify(bad)}`)
+    assert.ok(n.proxy > 0, '这段时间没有请求')
+    assert.equal(h.closed(), 0, `开着的连接 ${h.closed() - from} 毫秒后断了`)
+    return `${n.proxy} 条都从代理出去，开着的连接没断`
+  } finally {
+    h.stop()
+  }
+}
+/** 开着一条一直有数据的连接 */
+function holder() {
+  const p = spawn(LISTED, [PROBER, 'hold'], { stdio: ['ignore', 'pipe', 'inherit'] })
+  let out = ''
+  p.stdout.on('data', (d) => (out += d))
+  return {
+    held: until('长连接开起来', () => out.includes('held')),
+    closed: () => Number(/"closed":(\d+)/.exec(out)?.[1] ?? 0),
+    stop: () => p.kill(),
+  }
+}
+
 /**
  * 动接管组件和兜底服务时，另开一个程序每 15 毫秒发一次：几十毫秒的空当 60 毫秒一次的请求碰不上。
  * crash：进程被强行杀掉的那几毫秒没人来得及收回放行，漏了几条只记下来，不算没过
@@ -200,6 +235,8 @@ await step('测法本身靠得住：没装之前，程序直接连得到公网',
   assert.equal((await ask(LISTED, 'once')).r, 'direct')
   assert.equal((await ask(FREE, 'udp')).r, 'direct', 'UDP 对时没有回音，后面的 UDP 检查不作数')
 })
+// 和面板启动时一样接上：检测完线路转不转 UDP，名单跟着换
+await A.autoStartAppProxy()
 
 /** 等安装或卸载做完，边做边把每一步的结果打出来；成功后作业会清掉，出错时留着原因 */
 async function jobDone(ms) {
@@ -266,14 +303,60 @@ await step('它启动的程序也走代理；没进名单的程序照常直接�
   assert.equal((await ask(FREE, 'once')).r, 'direct')
 })
 
-await step('UDP 出不去', async () => {
-  assert.equal((await ask(LISTED, 'udp')).r, 'blocked')
-  assert.equal((await ask(FREE, 'udp')).r, 'direct')
+await step('代理内核由系统服务跑，用的是权限最小的账号，存下来的配置看不出密码', async () => {
+  const who = sh(
+    'powershell.exe',
+    '-NoProfile',
+    '-Command',
+    "Get-CimInstance Win32_Process -Filter \"Name='mihomo.exe'\" | ForEach-Object { $_.ExecutablePath + ' ' + (Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User }",
+  )
+  assert.match(who, /AgentPanel\\NetGuard\\mihomo\.exe LOCAL SERVICE/)
+  const saved = readFileSync(path.join(CORE_DIR, 'kernel.dat'))
+  for (const s of [PASS, lab.subUrl]) assert.ok(!saved.includes(Buffer.from(s)), '配置没加密')
+  return who
 })
 
-await step('程序更新后换了版本号文件夹：还是走代理', async () => {
-  const r = await ask(program('app-1.0.1', 'listed.exe'), 'once')
+await step('UDP 也从代理出去；没进名单的照常直接出去', async () => {
+  await until('测出这条线路转 UDP', async () => (await overview()).config.proxies.every((p) => p.udp === 'yes'))
+  const got = []
+  await until('UDP 走上代理', async () => {
+    got.push(await ask(LISTED, 'udp'))
+    assert.notEqual(got.at(-1).r, 'direct', JSON.stringify(got))
+    return got.at(-1).r === 'proxy'
+  })
+  assert.equal((await ask(FREE, 'udp')).r, 'direct')
+  udp = looper(LISTED, 200, 'udploop')
+  return JSON.stringify(reasons(got))
+})
+await step('UDP：每条换一个本机端口、发完马上关，代理都收得到', async () => {
+  const seen = () => lab.hops.filter((h) => h.hop === 'site' && h.to === 'udp').length
+  udp.stop()
+  await sleep(500)
+  const before = seen()
+  const { sent } = await ask(LISTED, 'udpburst', '300')
+  await sleep(1500)
+  const got = seen() - before
+  udp = looper(LISTED, 200, 'udploop')
+  // 没收到的可能是丢了，也可能是接管组件没认出是谁、直接放出去了
+  assert.ok(got >= sent, `发了 ${sent} 条，代理只收到 ${got} 条`)
+  return `发了 ${sent} 条，代理收到 ${got} 条`
+})
+await step('关掉「UDP 也走代理」：UDP 出不去，网页照常；不断已经开着的连接', async () => {
+  const note = await mustNotBreak(() => A.patchProgram(ids.listed, { udp: false }), 1500)
+  assert.equal((await ask(LISTED, 'udp')).r, 'blocked')
+  await A.patchProgram(ids.listed, { udp: true })
+  assert.equal((await ask(LISTED, 'udp')).r, 'proxy')
+  return note
+})
+
+await step('程序更新后换了版本号文件夹：还是走代理，原来开着的连接不断', async () => {
+  const exe = program('app-1.0.1', 'listed.exe')
+  const r = await ask(exe, 'once')
   assert.equal(r.r, 'proxy', JSON.stringify(r))
+  // 兜底服务半分钟看一次有没有新的版本文件夹
+  const note = await mustNotBreak(() => {}, 34_000)
+  assert.equal((await ask(exe, 'once')).r, 'proxy')
+  return note
 })
 
 await step('电脑上别的代理软件的端口：名单里的程序连不上，别的程序照常', async () => {
@@ -282,9 +365,11 @@ await step('电脑上别的代理软件的端口：名单里的程序连不上�
   process.env.HTTPS_PROXY = 'http://127.0.0.1:18999'
   try {
     assert.equal((await ask(LISTED, 'tcp', '18999')).r, 'open')
-    await A.lookLocalProxies()
+    const note = await mustNotBreak(() => A.lookLocalProxies(), 1500)
     assert.equal((await ask(LISTED, 'tcp', '18999')).r, 'blocked')
     assert.equal((await ask(FREE, 'tcp', '18999')).r, 'open')
+    assert.deepEqual((await overview()).pointed, ['127.0.0.1:18999'])
+    return note
   } finally {
     delete process.env.HTTPS_PROXY
     s.close()
@@ -293,14 +378,12 @@ await step('电脑上别的代理软件的端口：名单里的程序连不上�
 await step('改完名单后恢复', () => mustComeBack(async () => {}))
 
 await step('关掉程序的开关：马上断网，正开着的连接也断', async () => {
-  const p = spawn(LISTED, [PROBER, 'hold'], { stdio: ['ignore', 'pipe', 'inherit'] })
-  let out = ''
-  p.stdout.on('data', (d) => (out += d))
-  await until('长连接开起来', () => out.includes('held'))
+  const h = holder()
+  await h.held
   const at = Date.now()
   const note = await mustStayOff(() => A.patchProgram(ids.listed, { enabled: false }))
-  const closed = Number(/"closed":(\d+)/.exec(out)?.[1] ?? 0)
-  p.kill()
+  const closed = h.closed()
+  h.stop()
   assert.ok(closed, '开着的连接没断')
   return `${note}；开着的连接 ${closed - at} 毫秒后断`
 })
@@ -316,8 +399,29 @@ await step('静态 IP 恢复：接着用', () =>
     await A.checkNow(ids.static)
   }),
 )
-await step('代理内核停掉（面板关了）：断网', () => mustStayOff(stopKernel))
+await step('代理内核停掉：断网', () => mustStayOff(stopKernel))
 await step('代理内核重新起来：恢复', () => mustComeBack(startKernel))
+await step('强行结束代理内核：服务把它拉起来，恢复', () => mustComeBack(() => kill('mihomo.exe')))
+
+/** 面板关着：它碰不到内核的服务，服务自己照着存下来的起 */
+const { kernelService } = windowsCapture
+await step('面板关着，代理内核的服务停了：断网', () => {
+  windowsCapture.kernelService = async () => ({ pipe: String.raw`\\.\pipe\nobody`, why: async () => '面板关着' })
+  return mustStayOff(() => sh('sc.exe', 'stop', CORE))
+})
+await step('面板关着，服务重新启动（像重启了电脑）：不靠面板，自己恢复', async () => {
+  const note = await mustComeBack(() => sh('sc.exe', 'start', CORE))
+  assert.notEqual((await overview()).kernel.state, 'running', '面板接上了，这一步不作数')
+  return note
+})
+await step('面板再打开：接回去，连着的不断', async () => {
+  const note = await mustNotBreak(async () => {
+    windowsCapture.kernelService = kernelService
+    await startKernel()
+  }, 1500)
+  assert.equal((await overview()).kernel.state, 'running')
+  return note
+})
 
 await step('强行结束 ProxiFyre：断网，自己拉起来后恢复', () =>
   dense((from) => mustComeBack(() => kill('ProxiFyre.exe'), { from }), { crash: true }),
@@ -404,10 +508,15 @@ await step('移除第二个：它恢复直接上网，原来的那个不漏', as
 
 // 卸载会把日志一起删掉，没过的话先打出来
 if (report.some((r) => !r.ok))
-  for (const f of ['AgentPanel\\NetGuard\\guard.log', 'ProxiFyre\\logs\\logfile.txt', 'ProxiFyre\\app-config.json']) {
-    const file = path.join(process.env.ProgramFiles, f)
-    console.log(`== ${f}\n${existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(-120).join('\n') : '没有'}`)
-  }
+  for (const file of [
+    path.join(CORE_DIR, 'kernel.log'),
+    ...['AgentPanel\\NetGuard\\guard.log', 'ProxiFyre\\logs\\logfile.txt', 'ProxiFyre\\app-config.json'].map((f) =>
+      path.join(process.env.ProgramFiles, f),
+    ),
+  ])
+    console.log(
+      `== ${file}\n${existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(-120).join('\n') : '没有'}`,
+    )
 
 const leaveAt = Date.now()
 await step('从走上代理到卸载之前，算总账', () => {
@@ -415,13 +524,21 @@ await step('从走上代理到卸载之前，算总账', () => {
   assert.equal(n.direct, 0, `漏了 ${n.direct} 条直连`)
   return `走代理 ${n.proxy} 条，拦下 ${n.blocked} 条，直连 0 条`
 })
+await step('UDP 的总账', () => {
+  const n = count(udp?.rows ?? [], 0, leaveAt)
+  udp?.stop()
+  assert.ok(n.proxy > 0, `没有从代理出去的：${JSON.stringify(n)}`)
+  assert.equal(n.direct, 0, `漏了 ${n.direct} 条直连，共 ${n.proxy + n.direct + n.blocked} 条`)
+  return `走代理 ${n.proxy} 条，没出去 ${n.blocked} 条，直连 0 条`
+})
 
 const uninstalled = async () => {
   A.uninstall()
   await jobDone(3 * 60_000)
   assert.equal((await ask(LISTED, 'once')).r, 'direct')
-  for (const s of [GUARD, ENGINE, 'NDISRD']) assert.match(sh('sc.exe', 'query', s), /1060/, `${s} 还在`)
+  for (const s of [GUARD, ENGINE, CORE, 'NDISRD']) assert.match(sh('sc.exe', 'query', s), /1060/, `${s} 还在`)
   assert.ok(!existsSync(path.join(process.env.ProgramFiles, 'AgentPanel', 'NetGuard')), '兜底服务的目录还在')
+  assert.ok(!existsSync(CORE_DIR), '代理内核的目录还在')
   assert.equal((await overview()).capture.state, 'missing')
 }
 await step('卸载：组件、规则都去掉，程序恢复直接上网', uninstalled, true)

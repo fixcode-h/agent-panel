@@ -6,7 +6,9 @@
  *   once                  发一次
  *   child <程序>          让另一个程序发一次（看子程序跟不跟着走）
  *   hold                  开一条一直有数据的连接，断了就退出
- *   udp                   往公网发一个 UDP（对时服务），看有没有回音
+ *   udp                   往公网发一个 UDP（对时服务），看是谁回的
+ *   udploop <间隔毫秒>     一直发 UDP，每次换一个新的本机端口，每条结果一行 JSON
+ *   udpburst <条数>       每条一个新的本机端口，发完马上关：不等回音，看代理那头收到几条
  *   tcp <端口>            连本机的一个端口
  */
 import { spawnSync } from 'node:child_process'
@@ -16,6 +18,7 @@ import { fileURLToPath } from 'node:url'
 
 const TARGET = '1.1.1.1'
 const FAKE = /"ip":"(203\.0\.113\.7|198\.51\.100\.20)"/
+const FAKE_IP = /203\.0\.113\.7|198\.51\.100\.20/
 const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`)
 
 /** 一次请求：proxy 从代理出去了，direct 直接连出去了，blocked 没连上 */
@@ -55,19 +58,36 @@ function hold() {
   })
 }
 
-function udp() {
-  const s = createSocket('udp4')
-  const q = Buffer.alloc(48)
-  q[0] = 0x1b
-  const end = (r) => {
-    say({ r })
-    process.exit(0)
+/** 一次对时请求。time.cloudflare.com 的地址，写死免得还要查域名；第二个是备用 */
+const NTP = ['162.159.200.1', '162.159.200.123']
+const ntp = () => Buffer.concat([Buffer.from([0x1b]), Buffer.alloc(47)])
+
+/** 和 ask() 一样分三种。直接出去的话回来的是真的对时结果 */
+function askUdp(servers = NTP) {
+  const t = Date.now()
+  return new Promise((resolve) => {
+    const s = createSocket('udp4')
+    let done = false
+    const end = (r, why = '') => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      s.close()
+      resolve({ t, ms: Date.now() - t, r, why })
+    }
+    const timer = setTimeout(() => end('blocked', 'timeout'), 3000)
+    s.on('message', (m) => end(FAKE_IP.test(m.toString('latin1')) ? 'proxy' : 'direct'))
+    s.on('error', (e) => end('blocked', e.code))
+    for (const ip of servers) s.send(ntp(), 123, ip, (e) => e && end('blocked', e.code))
+  })
+}
+
+async function udpBurst(n) {
+  for (let i = 0; i < n; i++) {
+    const s = createSocket('udp4')
+    await new Promise((r) => s.send(ntp(), 123, NTP[0], () => r(s.close())))
+    await new Promise((r) => setTimeout(r, 5))
   }
-  s.on('message', () => end('direct'))
-  s.on('error', () => end('blocked'))
-  // time.cloudflare.com 的地址，写死免得还要查域名；第二个是备用
-  for (const ip of ['162.159.200.1', '162.159.200.123']) s.send(q, 123, ip, () => {})
-  setTimeout(() => end('blocked'), 3000)
 }
 
 function tcp(port) {
@@ -82,8 +102,9 @@ function tcp(port) {
 }
 
 const [mode, arg] = process.argv.slice(2)
-if (mode === 'loop') {
-  setInterval(() => void ask().then(say), Number(arg))
+if (mode === 'loop' || mode === 'udploop') {
+  const one = mode === 'loop' ? ask : () => askUdp(NTP.slice(0, 1))
+  setInterval(() => void one().then(say), Number(arg))
   // 主脚本没了就跟着退出
   process.stdin.on('end', () => process.exit(0)).resume()
 } else if (mode === 'once') say(await ask())
@@ -91,5 +112,6 @@ else if (mode === 'child') {
   const r = spawnSync(arg, [fileURLToPath(import.meta.url), 'once'], { encoding: 'utf8' })
   process.stdout.write(r.stdout || `${JSON.stringify({ r: 'error', why: r.stderr || String(r.error) })}\n`)
 } else if (mode === 'hold') hold()
-else if (mode === 'udp') udp()
+else if (mode === 'udp') say(await askUdp())
+else if (mode === 'udpburst') say({ sent: (await udpBurst(Number(arg)), Number(arg)) })
 else if (mode === 'tcp') tcp(Number(arg))

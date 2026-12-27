@@ -96,6 +96,7 @@ export function pageActions({ run, flip }: AppProxyPage) {
     reveal: (id: string) => run('reveal', () => call(C.appProxyReveal, { params: { id } })),
     ignore: (exes: string[]) => run('ignore', () => call(C.appProxyIgnore, { body: { exes } })),
     logs: () => run('logs', () => call(C.appProxyLogs)),
+    proxySettings: () => run('logs', () => call(C.appProxyOpenProxySettings)),
     exit: (id: string) => run('exit', () => call(C.appProxyPatch, { body: { exit: id } })),
     install: () => run('install', () => call(C.appProxyInstall)),
     uninstall: () => run('install', () => call(C.appProxyUninstall)),
@@ -138,8 +139,8 @@ export function useAppProxyBadge(): ToolBadge | null {
   const states = data.config.programs.map((a) => data.programs[a.id]?.state ?? 'checking')
   if (states.includes('bare')) return { tone: 'err', text: t('没装接管组件') }
   const down = states.filter((s) => s === 'down' || s === 'core').length
-  if (down) return { tone: 'err', text: t('{n} 个断网了', { n: down }) }
+  if (down) return { tone: 'err', text: t('{n} 个走不了代理', { n: down }) }
   if (data.config.programs.some((a) => data.files[a.id]?.missing)) return { tone: 'err', text: t('找不到程序文件') }
   const on = states.filter(online).length
-  return on ? { tone: 'ok', text: t('{n} 个走代理', { n: on }) } : { tone: 'idle', text: t('都不能联网') }
+  return on ? { tone: 'ok', text: t('{n} 个走代理', { n: on }) } : { tone: 'idle', text: t('都关着') }
 }

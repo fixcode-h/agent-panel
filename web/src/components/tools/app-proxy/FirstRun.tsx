@@ -49,14 +49,15 @@ export function FirstRun({ page, o, onDone }: { page: AppProxyPage; o: AppProxyO
         >
           {!capture.supported ? (
             t('现在只支持 Windows：把某个程序的连接单独转走，要用到系统驱动，别的系统还没做。')
-          ) : installed ? (
-            t('名单里的程序由它转进代理，它停着时系统防火墙会拦住这些程序。')
+          ) : installed && !job && !capture.detail ? (
+            t('选进来的程序，全部流量由它转进代理。它跟着 Windows 启动，面板关着也照样走代理。')
           ) : (
             <>
               <p>
-                {t(
-                  '会装一个网络驱动（WinpkFilter）、按程序转发的 ProxiFyre 和一个防火墙兜底服务。Windows 会弹一次管理员确认，之后不用再点；随时可以在这里卸干净。',
-                )}
+                {capture.detail ||
+                  t(
+                    '它把选中程序的全部流量转进代理：装一个网络驱动（WinpkFilter）、按程序转发的 ProxiFyre 和两个跟着 Windows 启动的服务。Windows 会弹一次管理员确认，之后不用再点；随时可以在这里卸干净。',
+                  )}
               </p>
               {job ? (
                 <SetupJob page={page} job={job} className="mt-4" />
@@ -69,7 +70,7 @@ export function FirstRun({ page, o, onDone }: { page: AppProxyPage; o: AppProxyO
                   onClick={() => void act.install()}
                 >
                   <Download className="h-3.5 w-3.5" />
-                  {t('安装')}
+                  {installed ? t('重新安装') : t('安装')}
                 </Button>
               )}
             </>
@@ -79,7 +80,7 @@ export function FirstRun({ page, o, onDone }: { page: AppProxyPage; o: AppProxyO
           <ProxyStep page={page} o={o} disabled={now < 2} />
         </Step>
         <Step n={3} state={now === 3 ? 'now' : 'later'} title={t('选程序')}>
-          {t('只有选进来的程序走代理，别的照常上网。')}
+          {t('选进来的程序，全部流量从上面的代理出去；别的程序照常上网。')}
           {now === 3 && (
             <>
               <ProgramPicker
@@ -102,7 +103,7 @@ export function FirstRun({ page, o, onDone }: { page: AppProxyPage; o: AppProxyO
       </div>
       <p className="flex shrink-0 items-center gap-2 border-t px-4 py-3 text-footnote text-muted md:px-5">
         <Waypoints className="h-3.5 w-3.5 shrink-0" />
-        {t('选进来的程序只有一条出路：代理不通、开关关掉，都不能联网；从名单移除才恢复直接上网。')}
+        {t('选进来的程序全部从代理出去。哪个不想走代理了，从名单移除就恢复直接上网。')}
       </p>
     </ToolFrame>
   )
