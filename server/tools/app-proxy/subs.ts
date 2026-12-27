@@ -107,6 +107,7 @@ export async function addSub(url: string, name: string) {
       autoNext: true,
       updatedAt: Date.now(),
       usage: f.usage,
+      udp: '',
     })
     c.exit ||= id
   })

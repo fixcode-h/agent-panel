@@ -1,19 +1,25 @@
 /**
  * 用真的 mihomo 把「程序走代理」的服务端跑一遍（接管组件用假的，从程序的本机端口直接发请求）：
  *   npx tsx scripts/app-proxy/check-kernel.mjs（内核见 kernel.mjs，会自己下）
+ *   加 --service：内核不由面板起，交给一个假的系统服务跑（Windows 上装了接管组件时就是这样）
  * 每一步都看假网站和各跳收到了什么：该断的时候网站一条都不该收到。
  */
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { startKernelService } from './fake-kernel-service.mjs'
 import { testKernel } from './kernel.mjs'
-import { EXIT, NODES, PASS, USER, startLab, viaSocks } from './lab.mjs'
+import { EXIT, NODES, PASS, USER, startLab, udpViaSocks, viaSocks } from './lab.mjs'
 
 const data = mkdtempSync(path.join(tmpdir(), 'app-proxy-check-'))
 const lab = await startLab()
+const bin = await testKernel()
+const service =
+  process.argv.includes('--service') && (await startKernelService({ bin, dir: mkdtempSync(path.join(data, 'svc-')) }))
+if (service) process.env.AGENT_PANEL_APP_KERNEL_PIPE = service.pipe
 Object.assign(process.env, lab.env, {
-  AGENT_PANEL_MIHOMO: await testKernel(),
+  AGENT_PANEL_MIHOMO: bin,
   AGENT_PANEL_DATA: data,
   AGENT_PANEL_APP_CAPTURE: 'fake-installed',
 })
@@ -87,6 +93,11 @@ try {
       '节点没收到域名',
     )
   })
+  await step('UDP 也从节点出去；测出来这条线路转 UDP', async () => {
+    await until('测过 UDP', async () => (await overview()).config.proxies[0].udp === 'yes')
+    assert.equal(await udpViaSocks(a.port), EXIT.node)
+    assert.ok(lab.hops.some((h) => NODES.includes(h.hop) && h.net === 'udp'))
+  })
   await step('试静态 IP：认出是 SOCKS5，账号不对时说清楚', async () => {
     const draft = {
       name: '',
@@ -135,6 +146,19 @@ try {
     )
     assert.ok(lab.hops.some((h) => h.hop === 'static' && h.to === 'static.example:80'))
   })
+  await step('UDP 也先经过节点再从静态 IP 出去；它不转 UDP 时认得出来', async () => {
+    const seen = async () => (await overview()).config.proxies.find((p) => p.kind === 'static').udp
+    await until('测过 UDP', async () => (await seen()) === 'yes')
+    lab.hops.length = 0
+    assert.equal(await udpViaSocks(a.port), EXIT.static)
+    assert.ok(lab.hops.some((h) => NODES.includes(h.hop) && h.net === 'udp'))
+    lab.noUdp.add('static')
+    await A.checkNow((await overview()).config.exit)
+    assert.equal(await seen(), 'no')
+    lab.noUdp.clear()
+    await A.checkNow((await overview()).config.exit)
+    assert.equal(await seen(), 'yes')
+  })
   const st = (await overview()).config.exit
   await step('关程序 A 的开关：A 断、开着的连接也断，B 照常', async () => {
     const long = viaSocks(a.port, 'slow.example', { path: '/slow', timeoutMs: 6000 })
@@ -144,6 +168,7 @@ try {
     await long
     assert.ok(Date.now() - at < 2500, `开着的连接 ${Date.now() - at} ms 才断`)
     await blocked(a.port)
+    assert.equal(await udpViaSocks(a.port, { timeoutMs: 1500 }), null, '开关关了，UDP 还出得去')
     assert.equal(await stateOf(a.id), 'off')
     assert.ok((await viaSocks(b.port, 'b.example'))?.includes(EXIT.static))
     await A.patchProgram(a.id, { enabled: true })
@@ -172,6 +197,31 @@ try {
     await A.patchMain({ on: true })
     assert.ok((await viaSocks(b.port, 'b2.example'))?.includes(EXIT.static))
   })
+  if (service) {
+    await step('关着 A 的开关重启电脑：内核照存着的起，A 还是关着、B 通；面板自己接回去，不用重新载入', async () => {
+      await A.patchProgram(a.id, { enabled: false })
+      await service.restart()
+      const at = service.log.length
+      assert.equal(await viaSocks(a.port, 'boot.example', { timeoutMs: 2000 }), null)
+      assert.ok((await viaSocks(b.port, 'boot.example'))?.includes(EXIT.static))
+      await until('面板接回去', async () => (await stateOf(b.id)) === 'on')
+      assert.deepEqual(service.log.slice(at), [])
+      await A.patchProgram(a.id, { enabled: true })
+      assert.ok((await viaSocks(a.port, 'boot.example'))?.includes(EXIT.static))
+    })
+    await step('密码和口令不在面板的数据目录里明文躺着', async () => {
+      const { execFileSync } = await import('node:child_process')
+      const hit = (s) => {
+        try {
+          return execFileSync('grep', ['-rl', s, data, '--exclude-dir=svc-*'], { encoding: 'utf8' })
+        } catch {
+          return ''
+        }
+      }
+      assert.equal(hit(service.saved().secret), '')
+      assert.equal(hit(PASS), '')
+    })
+  }
   await step('静态 IP 断线：程序断网，页面写明原因；恢复后自动通', async () => {
     await lab.stop('static')
     await blocked(a.port)
@@ -247,6 +297,7 @@ try {
   process.exitCode = 1
 } finally {
   await stopKernel()
+  await (service && service.close())
   await lab.close()
   rmSync(data, { recursive: true, force: true })
   process.exit()

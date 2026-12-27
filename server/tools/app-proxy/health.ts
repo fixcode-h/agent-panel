@@ -1,5 +1,5 @@
 /**
- * 检测：每分钟从头到尾测一次每个开着的代理，断了每 10 秒试一次，通了自动恢复。
+ * 检测：每分钟从头到尾测一次每个开着的代理，断了每 10 秒试一次，通了自动恢复；顺便看它转不转 UDP。
  * 只影响页面上的状态：真正拦住程序的是「除了这个代理没有别的出路」（shared/tools/app-proxy/kernel-config.ts），不靠这里判断。
  */
 import { t } from '../../../shared/i18n.ts'
@@ -11,8 +11,9 @@ import { log } from '../../log.ts'
 import { exitInfo } from './exit-ip.ts'
 import { checkPort, kernel, kernelUp, onKernel, onKernelLog } from './kernel.ts'
 import { duration, note, proxyRt, push, rt } from './state.ts'
-import { loadConfig, readNodes } from './store.ts'
+import { loadConfig, patchConfig, readNodes } from './store.ts'
 import { TEST_URL } from './test-urls.ts'
+import { udpWorks } from './udp-probe.ts'
 
 const EVERY = 60_000
 const EVERY_DOWN = 10_000
@@ -91,7 +92,7 @@ function mark(
       note(
         'err',
         n
-          ? t('{why}，走它的 {n} 个程序断网', { why: s.why || t('连不上'), n })
+          ? t('{why}，走它的 {n} 个程序在等它恢复', { why: s.why || t('连不上'), n })
           : t('{why}', { why: s.why || t('连不上') }),
         [p.id],
       )
@@ -175,6 +176,24 @@ async function checkExit(p: AppProxyItem) {
   push()
 }
 
+/**
+ * 这条线路转不转 UDP。结果存进配置：面板重启后不用等测完才知道哪些程序的 UDP 能转。
+ * 变了的话跟着检测做的事（onTick）会把接管名单换过去
+ */
+async function checkUdp(p: AppProxyItem) {
+  const s = proxyRt(p.id)
+  const port = checkPort(p.id)
+  if (s.state !== 'ok' || !port) return
+  // HTTP 代理没有 UDP 这回事
+  const ok = !(p.kind === 'static' && p.protocol !== 'socks5') && (await udpWorks(port))
+  s.udp = { at: Date.now(), node: s.node }
+  const udp = ok ? 'yes' : 'no'
+  if (p.udp === udp) return
+  await patchConfig((c) => void Object.assign(c.proxies.find((x) => x.id === p.id) ?? {}, { udp }))
+  log.info('app-proxy', ok ? '这条线路转 UDP' : '这条线路不转 UDP', { proxy: p.id })
+  push()
+}
+
 /** 检测一个代理；force = 用户点的，出口 IP 也重新核对 */
 export function checkProxy(id: string, force = false): Promise<void> {
   const cur = running.get(id)
@@ -189,6 +208,7 @@ export function checkProxy(id: string, force = false): Promise<void> {
     else await checkStatic(p, config)
     const s = proxyRt(id)
     if (s.state === 'ok' && (force || !s.exit || Date.now() - s.exit.at > EXIT_TTL)) await checkExit(p)
+    if (force || !p.udp || s.udp.node !== s.node || Date.now() - s.udp.at > EXIT_TTL) await checkUdp(p)
   }
   const p = run().finally(() => running.delete(id))
   running.set(id, p)

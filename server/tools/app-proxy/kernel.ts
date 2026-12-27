@@ -1,7 +1,9 @@
 /**
- * 代理内核（mihomo）：由面板起，面板退出它跟着停。名单里的程序的连接都送到它这里，
- * 它不在时这些程序连不上（接管组件把连接送到一个没人听的端口），不会改成直接上网。
+ * 代理内核（mihomo）：名单里的程序的连接都送到它这里，由它送进代理。
+ * 装了接管组件的，它由系统服务跑，面板关着也在（kernel-service.ts）；没装时由面板起，只用来检测线路。
+ * 它不在时名单里的程序连不上（接管组件把连接送到一个没人听的端口），不会改成直接上网。
  */
+import { randomBytes } from 'node:crypto'
 import { t } from '../../../shared/i18n.ts'
 import {
   REJECT,
@@ -14,10 +16,26 @@ import {
 import type { AppProxyConfig } from '../../../shared/tools/app-proxy/schema.ts'
 import { closedBy } from '../../../shared/tools/app-proxy/status.ts'
 import { log } from '../../log.ts'
-import { freePort, kernelCall, newController, spawnKernel, type KernelProcess } from './kernel-process.ts'
+import { captureEngine } from './capture/index.ts'
+import {
+  freePort,
+  kernelCall,
+  newController,
+  spawnKernel,
+  type Controller,
+  type KernelProcess,
+} from './kernel-process.ts'
+import {
+  ControlPortError,
+  attachKernel,
+  savePorts,
+  savedPorts,
+  stopInService,
+  type KernelServiceAt,
+} from './kernel-service.ts'
 import { ensureKernel, kernelReady } from './packages.ts'
 import { push, rt } from './state.ts'
-import { loadConfig, passwordKey, readNodes, secret, subFile } from './store.ts'
+import { controlKey, loadConfig, passwordKey, putSecret, readNodes, secret, subFile } from './store.ts'
 import { TEST_URL } from './test-urls.ts'
 
 const BACKOFF = [1000, 2000, 5000, 15_000, 30_000]
@@ -30,7 +48,7 @@ let crashes = 0
 let retry: NodeJS.Timeout | undefined
 // 模块状态：排队，启动、换配置、停止依次做，连点开关不会同时起两个内核
 let queue: Promise<unknown> = Promise.resolve()
-// 模块状态：会话，每个代理的检测入口端口；跟着内核，重启后重新找
+// 模块状态：会话，每个代理的检测入口端口；面板自己起的内核重启后重新找，服务里的存着（kernel-service.ts）
 const checkPorts = new Map<string, number>()
 
 type LogFn = (level: string, msg: string) => void
@@ -61,7 +79,7 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
   return p
 }
 
-async function configFor(config: AppProxyConfig, controller: { port: number; secret: string }) {
+async function configFor(config: AppProxyConfig, controller: Controller) {
   const passwords: Record<string, string> = {}
   const nodes: Record<string, { name: string; area: string }[]> = {}
   for (const p of config.proxies) {
@@ -88,9 +106,45 @@ function onLog(level: string, msg: string) {
   if (l) {
     log.warn('app-proxy', '内核的本机端口没开起来', { name: l[1], error: l[2] })
     if (l[1]!.startsWith('p-')) rt.portErrors.set(l[1]!.slice(2), t('它的本机端口被别的程序占了'))
+    // 检测入口没开起来：下次载入时换一个端口
+    else if (l[1]!.startsWith('c-')) checkPorts.delete(l[1]!.slice(2))
     push()
   }
   for (const fn of logSubs) fn(level, msg)
+}
+
+const inService = async (): Promise<KernelServiceAt | undefined> => captureEngine()?.kernelService?.()
+
+async function startOwn(config: AppProxyConfig) {
+  const bin = await ensureKernel({ onPercent: () => {}, onSource: () => {} })
+  const controller = await newController()
+  return spawnKernel({ bin, controller, config: await configFor(config, controller), onLog })
+}
+
+/** 服务里的内核：端口和口令固定下来，面板重启后对得上，不用动它，连着的不断 */
+async function startInService(at: KernelServiceAt, config: AppProxyConfig) {
+  const saved = await savedPorts()
+  for (const [id, port] of Object.entries(saved.checks)) checkPorts.set(id, port)
+  let key = await secret(controlKey)
+  if (!key) await putSecret(controlKey, (key = randomBytes(16).toString('hex')))
+  const attach = async (port: number) => {
+    const controller = { port, secret: key }
+    const p = await attachKernel({ at, controller, config: await configFor(config, controller), onLog })
+    await savePorts(port, checkPorts)
+    return p
+  }
+  try {
+    return await attach(saved.control || (await freePort()))
+  } catch (e) {
+    if (!(e instanceof ControlPortError)) throw e
+    return attach(await freePort())
+  }
+}
+
+/** 换成现在的配置。onlyGates：开关已经在内核里拨好了，只要记下来 */
+async function load(p: KernelProcess, onlyGates = false) {
+  await p.load(await configFor(await loadConfig(), p.controller), onlyGates)
+  if (p.service) await savePorts(p.controller.port, checkPorts)
 }
 
 async function startNow() {
@@ -98,25 +152,27 @@ async function startNow() {
   retry = undefined
   const config = await loadConfig()
   if (proc || !config.proxies.length) return
-  if (!kernelReady()) return setState('error', t('代理内核还没下载'))
+  const at = await inService()
+  if (!at && !kernelReady()) return setState('error', t('代理内核还没下载'))
   setState('starting')
   rt.portErrors.clear()
   checkPorts.clear()
   try {
-    const bin = await ensureKernel({ onPercent: () => {}, onSource: () => {} })
-    const controller = await newController()
-    const p = await spawnKernel({ bin, controller, config: await configFor(config, controller), onLog })
+    const p = at ? await startInService(at, config) : await startOwn(config)
     proc = p
-    const at = Date.now()
-    log.info('app-proxy', '代理内核已启动', { programs: config.programs.length, proxies: config.proxies.length })
+    const since = Date.now()
+    log.info('app-proxy', p.service ? '接上了服务里的代理内核' : '代理内核已启动', {
+      programs: config.programs.length,
+      proxies: config.proxies.length,
+    })
     setState('running')
     for (const fn of upSubs) fn(p)
     void p.exited.then((r) => {
       if (proc !== p) return
       proc = null
       for (const fn of upSubs) fn(null)
-      if (Date.now() - at > 60_000) crashes = 0
-      log.warn('app-proxy', '代理内核退出了', { code: r.code, error: r.spawnError || r.stderr.slice(-300) })
+      if (Date.now() - since > 60_000) crashes = 0
+      log.warn('app-proxy', '代理内核退出了', { error: r.why })
       setState('error', t('代理内核退出了，正在重启'))
       again()
     })
@@ -134,6 +190,7 @@ function again() {
 
 export const startKernel = () => serial(startNow)
 
+/** 真的停掉：服务里的也停，存着的配置一起清掉 */
 export const stopKernel = () =>
   serial(async () => {
     clearTimeout(retry)
@@ -144,6 +201,10 @@ export const stopKernel = () =>
       for (const fn of upSubs) fn(null)
       p.stop()
       await p.exited
+    } else {
+      // 还没接上它：服务里可能还跑着上次的配置
+      const at = await inService()
+      if (at) await stopInService(at)
     }
     setState('off')
   })
@@ -152,12 +213,13 @@ export const stopKernel = () =>
 export async function applyKernel() {
   const config = await loadConfig()
   if (!config.proxies.length) return stopKernel()
+  // 刚装好、刚卸掉接管组件：该由谁跑变了，换过去
+  if (proc && proc.service !== !!(await inService())) await stopKernel()
   if (!proc) return startKernel()
   return serial(async () => {
     if (!proc) return
     rt.portErrors.clear()
-    const payload = JSON.stringify(await configFor(await loadConfig(), proc.controller))
-    await kernelCall(proc.controller, 'PUT', '/configs?force=true', { path: '', payload }, 20_000)
+    await load(proc)
     push()
   })
 }
@@ -189,7 +251,10 @@ export const applyGates = () =>
     // 切换只管新连接，已经连着的要自己断；拨的那一刻可能还有正在建立的，隔一会儿按当时的开关再扫两遍
     for (const ms of [300, 1500])
       setTimeout(() => void loadConfig().then((c) => dropConnections(closedGroups(c))), ms).unref?.()
-    return dropConnections(closedGroups(config))
+    const dropped = await dropConnections(closedGroups(config))
+    // 服务里的要记下来：不然重启电脑后，关掉的开关又回到开着
+    await load(p, true)
+    return dropped
   })
 
 interface Snapshot {

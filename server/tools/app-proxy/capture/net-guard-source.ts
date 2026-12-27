@@ -1,15 +1,18 @@
 /**
- * 兜底服务的源码（C# 5，核对网卡的一段在 net-guard-check-source.ts）：安装时在用户电脑上用系统自带的 csc 编译，不随面板带编译好的程序。
+ * 兜底服务的源码（C# 5；核对网卡的一段在 net-guard-check-source.ts，跑代理内核的服务在 kernel-service-source.ts）：
+ * 安装时在用户电脑上用系统自带的 csc 编译，不随面板带编译好的程序。
  * 放成字符串是因为服务端打成单个文件，带不了旁边的资源。改了它要把 NET_GUARD_VERSION 加 1，
  * 面板据此提示重新安装（net-guard-source.test.ts 钉着每个版本的源码哈希，忘了加会失败）；真机行为由 .github/workflows/app-proxy-windows.yml 在 Windows 上跑。
  */
+import { KERNEL_SERVICE_CS } from './kernel-service-source.ts'
 import { NET_GUARD_CHECK_CS } from './net-guard-check-source.ts'
 
-export const NET_GUARD_VERSION = 1
+export const NET_GUARD_VERSION = 2
 
 export const NET_GUARD_CS = String.raw`// Agent 面板「程序走代理」的兜底服务。用 Windows 自带的 csc 在本机编译（只支持 C# 5 语法）。
 //
-// 它守着一件事：名单里的程序，只有在接管组件（ProxiFyre）真的在接管时才放行，其余任何时候都由系统防火墙平台（WFP）拦住。
+// 名单里的程序的网络请求由接管组件（ProxiFyre）全部转进代理。本服务管着它的配置和起停，再守着一件事：
+// 只有它真的在接管时才放行这些程序，其余任何时候都由系统防火墙平台（WFP）拦住。
 // - 「拦」是持久规则，写进系统：本服务没起来、崩了、刚开机时都有效；
 // - 「放」挂在本服务的动态会话上：进程一没，系统自动收回。只放行试过能接管的网卡：别的代理软件的虚拟网卡、
 //   刚插上的网卡接管不到时，经它出去的连接照样拦住。
@@ -22,12 +25,17 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
@@ -43,7 +51,7 @@ static class Program
         if (args.Length > 0 && args[0] == "--clear")
         {
             // 卸载时用：去掉写进系统的全部规则
-            try { Wfp.SetBlocks(new List<string>(), new List<ushort>()); return 0; }
+            try { Wfp.SetBlocks(new List<string>(), new List<ushort>(), new List<string>()); return 0; }
             catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
         }
         if (args.Length > 0 && args[0] == "--check")
@@ -53,7 +61,8 @@ static class Program
             Console.WriteLine(bad.Length == 0 ? "ok" : bad);
             return bad.Length == 0 ? 0 : 1;
         }
-        ServiceBase.Run(new GuardService());
+        if (args.Length > 0 && args[0] == "--kernel") ServiceBase.Run(new KernelService(args.Length > 1 ? args[1] : ""));
+        else ServiceBase.Run(new GuardService());
         return 0;
     }
 }
@@ -80,13 +89,15 @@ sealed class GuardService : ServiceBase
 
 /// <summary>
 /// 面板写进来的名单：第一行「#rev 编号」，后面一行一个程序路径，带版本号的文件夹可以是 *。
-/// 「#port 端口」是电脑上别的代理软件的本机端口：名单里的程序连它就绕开了指定的代理，要拦
+/// 「#port 端口」是电脑上别的代理软件的本机端口：名单里的程序连它就绕开了指定的代理，要拦。
+/// 「#udp 程序路径」的 UDP 也转进代理；没标的程序 UDP 拦下，它们会改用 TCP
 /// </summary>
 sealed class Input
 {
     public string Rev = "";
     public List<ushort> Ports = new List<ushort>();
     public List<string> Apps = new List<string>();
+    public List<string> Udp = new List<string>();
     public string Config = "";
 
     /// <summary>checker 是本服务自己的程序，checkPort 是它在本机听的端口：写进接管名单，用来试接管有没有生效（见 Probe）</summary>
@@ -104,7 +115,8 @@ sealed class Input
             ushort port;
             if (line.StartsWith("#rev ")) r.Rev = line.Substring(5).Trim();
             else if (line.StartsWith("#port ")) { if (ushort.TryParse(line.Substring(6), out port)) r.Ports.Add(port); }
-            else if (line.Length > 3 && line[1] == ':' && line[2] == '\\') r.Apps.Add(line);
+            else if (line.StartsWith("#udp ")) { if (IsPath(line.Substring(5))) r.Udp.Add(line.Substring(5)); }
+            else if (IsPath(line)) r.Apps.Add(line);
         }
         // 这个目录当前用户能写：只认成形的接管配置，重新生成一遍再用，不原样搬别的内容
         JavaScriptSerializer js = new JavaScriptSerializer();
@@ -124,6 +136,8 @@ sealed class Input
         r.Config = js.Serialize(o);
         return r;
     }
+
+    static bool IsPath(string s) { return s.Length > 3 && s[1] == ':' && s[2] == '\\'; }
 }
 
 /// <summary>
@@ -184,6 +198,8 @@ sealed class Worker
     List<string> apps = new List<string>();
     List<string> files = new List<string>();
     List<ushort> ports = new List<ushort>();
+    /// <summary>UDP 也转进代理的程序，写法和 apps 一样</summary>
+    List<string> udp = new List<string>();
     /// <summary>接管组件的进程，结束时会亮</summary>
     volatile WaitHandle engine;
     int engineFails;
@@ -293,16 +309,9 @@ sealed class Worker
         if (apps.Count == 0) return;
         if (DateTime.UtcNow > expandAt)
         {
-            // 程序自己更新后换了带版本号的文件夹：规则跟着换
+            // 程序自己更新后换了带版本号的文件夹：规则跟着换。接管组件按带 * 的路径认，不用动它
             expandAt = DateTime.UtcNow.AddSeconds(30);
-            List<string> now = Paths.Expand(apps);
-            if (!Paths.Same(now, files))
-            {
-                gate.Close();
-                files = now;
-                Wfp.SetBlocks(files, ports);
-                Net.Kill(files);
-            }
+            if (!Paths.Same(Paths.Expand(apps), files)) Rules();
         }
         // 先记编号再看它在不在跑：看完之后它才停的话，编号会变，放行不会生效
         int mark = gate.Mark;
@@ -365,26 +374,63 @@ sealed class Worker
 
     void Apply(Input i)
     {
+        ports = i.Ports;
+        udp = i.Udp;
+        // 接管组件的配置没变，只是别的代理的端口、哪些程序走 UDP 变了：换规则就行，连着的不断
+        if (rev != null && i.Apps.Count > 0 && Paths.Same(i.Apps, apps) && EngineConfig() == i.Config)
+        {
+            Rules();
+            rev = i.Rev;
+            Log("rules updated");
+            return;
+        }
         // 顺序不能换：先收回放行，名单里的程序全部拦住，再动接管组件
         gate.Close();
         apps = i.Apps;
-        ports = i.Ports;
         files = Paths.Expand(apps);
         expandAt = DateTime.UtcNow.AddSeconds(30);
-        Wfp.SetBlocks(files, ports);
-        // 加进名单之前就连着的连接不会被接管，断掉让程序重连
+        Wfp.SetBlocks(files, ports, Paths.Expand(udp));
+        // 加进名单之前就连着的连接不会被接管，断掉让程序重连。早就在名单里的也要断：接管组件换配置要重启，
+        // 它替这些程序转着的连接跟着没了，剩下的半截会直接发到网站去
         Net.Kill(files);
-        string conf = Path.Combine(EngineDir(), "app-config.json");
-        string old = File.Exists(conf) ? File.ReadAllText(conf, Encoding.UTF8) : "";
-        if (apps.Count == 0 || old != i.Config) StopEngine();
-        if (apps.Count > 0 && old != i.Config) File.WriteAllText(conf, i.Config, new UTF8Encoding(false));
+        string conf = EngineConfigFile();
+        if (apps.Count == 0) StopEngine();
+        else if (EngineConfig() != i.Config)
+        {
+            EndEngine();
+            File.WriteAllText(conf, i.Config, new UTF8Encoding(false));
+            // 系统可能已经把它拉起来了，那读的是旧配置：再结束一次。结束不掉就当没换过，下次重来
+            try { EndEngine(); }
+            catch { File.Delete(conf); throw; }
+        }
         engineRetry = DateTime.MinValue;
         engineFails = 0;
         rev = i.Rev;
         if (apps.Count == 0) Report("idle", "");
     }
 
-    static string EngineDir()
+    /// <summary>接管组件不动，只把系统规则换成现在该有的。新旧规则一次换上，已经走着代理的连接不受影响</summary>
+    void Rules()
+    {
+        int mark = gate.Mark;
+        List<string> now = Paths.Expand(apps);
+        List<string> added = now.FindAll(f => !files.Contains(f));
+        bool same = Paths.Same(now, files);
+        files = now;
+        Wfp.SetBlocks(files, ports, Paths.Expand(udp));
+        // 规则写上之前新文件可能已经在跑、连上了：断掉重连一次就走代理了
+        Net.Kill(added);
+        // 放行着的话把新文件也算进去；这一刻正好收回了就不管，下一次核对网卡时会按新的来
+        if (!same && gate.IsOpen) gate.Open(mark, files, opened);
+    }
+
+    static string EngineConfig()
+    {
+        string file = EngineConfigFile();
+        return File.Exists(file) ? File.ReadAllText(file, Encoding.UTF8) : "";
+    }
+
+    static string EngineConfigFile()
     {
         using (RegistryKey k = Registry.LocalMachine.OpenSubKey("SYSTEM\\CurrentControlSet\\Services\\" + Target))
         {
@@ -397,7 +443,7 @@ sealed class Worker
                 int end = image.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
                 if (end > 0) image = image.Substring(0, end + 4);
             }
-            return Path.GetDirectoryName(image);
+            return Path.Combine(Path.GetDirectoryName(image), "app-config.json");
         }
     }
 
@@ -448,6 +494,37 @@ sealed class Worker
             c.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(20));
         }
         if (!Running()) throw new InvalidOperationException("ProxiFyre stopped right after start");
+    }
+
+    /// <summary>
+    /// 换配置要重启接管组件。正常停它要四五秒，这期间名单里的程序全都连不上；直接结束进程，一秒左右就能换完
+    /// </summary>
+    void EndEngine()
+    {
+        ForgetEngine();
+        using (ServiceController c = new ServiceController(Target))
+        {
+            int pid = Native.ServicePid(c);
+            if (pid == 0) return;
+            try
+            {
+                using (Process p = Process.GetProcessById(pid))
+                {
+                    p.Kill();
+                    p.WaitForExit(5000);
+                }
+            }
+            catch (ArgumentException) { }
+            catch (InvalidOperationException) { }
+            catch (Win32Exception) { }
+            // 等系统看到它没了：太早去起，系统还以为它在跑
+            for (int n = 0; n < 100; n++)
+            {
+                if (Native.ServicePid(c) != pid) return;
+                Thread.Sleep(50);
+            }
+        }
+        StopEngine();
     }
 
     void StopEngine()
@@ -506,6 +583,7 @@ sealed class Worker
 }
 
 ${NET_GUARD_CHECK_CS}
+${KERNEL_SERVICE_CS}
 static class Paths
 {
     /// <summary>把带 * 的文件夹展开成真实存在的文件</summary>
@@ -683,8 +761,8 @@ static class Wfp
 
     public static void Close(IntPtr engine) { FwpmEngineClose0(engine); }
 
-    /// <summary>名单里的程序：本机和局域网放行，别的代理软件的端口和 UDP 全拦，其余默认拦住。写进系统，重启后还在</summary>
-    public static void SetBlocks(List<string> files, List<ushort> ports)
+    /// <summary>名单里的程序：本机和局域网放行，别的代理软件的端口全拦，其余默认拦住（接管组件在跑时另外放行）。写进系统，重启后还在</summary>
+    public static void SetBlocks(List<string> files, List<ushort> ports, List<string> udp)
     {
         IntPtr e = OpenEngine(false);
         try
@@ -707,7 +785,7 @@ static class Wfp
                         IntPtr app;
                         // 刚好被删掉、换掉的文件：跳过，下一次展开会补上
                         if (FwpmGetAppIdFromFileName0(Native.RealPath(f), out app) != 0) continue;
-                        try { AddBlocks(e, m, app, ports); }
+                        try { AddBlocks(e, m, app, ports, udp.Contains(f)); }
                         finally { FwpmFreeMemory0(ref app); }
                     }
                 }
@@ -724,7 +802,7 @@ static class Wfp
         finally { FwpmEngineClose0(e); }
     }
 
-    static void AddBlocks(IntPtr e, Memory m, IntPtr app, List<ushort> ports)
+    static void AddBlocks(IntPtr e, Memory m, IntPtr app, List<ushort> ports, bool udpToo)
     {
         Condition id = Cond(FieldApp, 0, TBlob, (ulong)app.ToInt64());
         Condition loop = Cond(FieldFlags, 6, TUint32, 1);
@@ -753,16 +831,16 @@ static class Wfp
                 lan.Add(Cond(FieldAddress, 0, TV4Mask, m.V4(0xA9FE0000, 0xFFFF0000)));
                 lan.Add(Cond(FieldAddress, 0, TV4Mask, m.V4(0xE0000000, 0xF0000000)));
             }
-            // 序号大的先看：别的代理 → 本机 → 局域网 → UDP → （接管组件在跑时的放行，见 OpenPermits）→ 全拦
+            // 序号大的先看：别的代理 → 本机 → 局域网 → 不转进代理的 UDP → （接管组件在跑时的放行，见 OpenPermits）→ 全拦
             if (ports.Count > 0) Add(e, m, v6, 15, Block, true, others.ToArray());
             Add(e, m, v6, 14, Permit, true, id, loop);
             Add(e, m, v6, 13, Permit, true, lan.ToArray());
-            Add(e, m, v6, 12, Block, true, id, udp, notDns);
+            if (!udpToo) Add(e, m, v6, 12, Block, true, id, udp, notDns);
             Add(e, m, v6, 5, Block, true, id);
         }
     }
 
-    /// <summary>接管组件在跑：试过能接管的网卡上 TCP 放行（出去的包会被它转进代理）。返回的会话一关、进程一没，放行就没了</summary>
+    /// <summary>接管组件在跑：试过能接管的网卡上放行（出去的包会被它转进代理）。返回的会话一关、进程一没，放行就没了</summary>
     public static IntPtr OpenPermits(List<string> files, List<Route> routes)
     {
         IntPtr e = OpenEngine(true);
@@ -1018,14 +1096,21 @@ static class Native
         deleted = false;
     }
 
-    /// <summary>服务进程结束时会亮的信号；进程已经没了返回 null</summary>
-    public static WaitHandle WaitForService(ServiceController c)
+    /// <summary>服务的进程号；没在跑是 0</summary>
+    public static int ServicePid(ServiceController c)
     {
         int[] st = new int[9];
         int needed;
-        if (!QueryServiceStatusEx(c.ServiceHandle, 0, st, 36, out needed) || st[7] == 0) return null;
+        return QueryServiceStatusEx(c.ServiceHandle, 0, st, 36, out needed) ? st[7] : 0;
+    }
+
+    /// <summary>服务进程结束时会亮的信号；进程已经没了返回 null</summary>
+    public static WaitHandle WaitForService(ServiceController c)
+    {
+        int pid = ServicePid(c);
+        if (pid == 0) return null;
         // 0x00100000 = SYNCHRONIZE
-        IntPtr h = OpenProcess(0x00100000, false, st[7]);
+        IntPtr h = OpenProcess(0x00100000, false, pid);
         if (h == IntPtr.Zero) return null;
         ManualResetEvent e = new ManualResetEvent(false);
         e.SafeWaitHandle = new SafeWaitHandle(h, true);

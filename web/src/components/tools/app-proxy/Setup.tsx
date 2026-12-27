@@ -81,7 +81,7 @@ export function SetupNotices({ page, o }: { page: AppProxyPage; o: AppProxyOverv
           tone="err"
           icon={TriangleAlert}
           data-app-proxy-capture="error"
-          title={t('接管组件没在运行，名单里的程序都不能联网')}
+          title={t('接管组件没在运行，名单里的程序暂时走不了代理')}
           actions={install(t('重新安装'))}
         >
           {capture.detail}
@@ -120,6 +120,7 @@ export function CaptureRow({ page, o }: { page: AppProxyPage; o: AppProxyOvervie
             type="button"
             className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-footnote text-muted hover:bg-hover"
             data-app-proxy-engine={capture.state}
+            title={ok && capture.full ? t('跟着 Windows 启动，面板关着也照样走代理') : undefined}
           >
             <Icon className={cn('h-3.5 w-3.5 shrink-0', ok ? 'text-success' : 'text-danger')} />
             <span className="min-w-0 truncate">{text}</span>
@@ -153,7 +154,7 @@ export function CaptureRow({ page, o }: { page: AppProxyPage; o: AppProxyOvervie
             ? t('卸掉后名单里的 {n} 个程序会恢复直接上网，不再走代理。名单和代理设置会留着，装回来还能用。', {
                 n: o.config.programs.length,
               })
-            : t('驱动、兜底服务和防火墙规则都会去掉。代理设置会留着，装回来还能用。')
+            : t('驱动、两个服务和防火墙规则都会去掉。代理设置会留着，装回来还能用。')
         }
         confirmText={t('卸载')}
         onOpenChange={setRemoving}

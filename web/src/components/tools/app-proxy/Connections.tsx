@@ -51,7 +51,7 @@ export function Connections({
   const shown = { live: conns, closed, blocked }[tab].filter((c) => hit(c.host)).length
   const empty = q
     ? t('没有符合的网站')
-    : { live: t('现在没有连接'), closed: t('还没有断开过的连接'), blocked: t('没有被拦下的连接') }[tab]
+    : { live: t('现在没有连接'), closed: t('还没有断开过的连接'), blocked: t('没有连不上的网站') }[tab]
   return (
     <div className="@container flex min-h-0 flex-1 flex-col" data-app-proxy-conns={tab}>
       <TabBar
@@ -93,7 +93,7 @@ export function Connections({
           onSelect={() => setPicked('blocked')}
           tag={<Count n={blocked.length} err={!ok && blocked.length > 0} />}
         >
-          {t('被拦下')}
+          {t('没连上')}
         </TabItem>
       </TabBar>
       <div className="min-h-0 flex-1 overflow-auto">

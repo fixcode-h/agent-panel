@@ -18,12 +18,12 @@ export type Selected = { kind: 'program' | 'proxy'; id: string }
 export const STATE: Record<ProgramState, { tone: StatusTone; label: () => string }> = {
   on: { tone: 'ok', label: () => t('走代理中') },
   checking: { tone: 'run', label: () => t('正在检测') },
-  off: { tone: 'idle', label: () => t('已关，不能联网') },
-  poff: { tone: 'wait', label: () => t('代理关着，不能联网') },
-  alloff: { tone: 'wait', label: () => t('总开关关着，不能联网') },
-  down: { tone: 'err', label: () => t('代理断了，已断网') },
-  core: { tone: 'err', label: () => t('组件没运行，已断网') },
-  none: { tone: 'wait', label: () => t('没有代理，不能联网') },
+  off: { tone: 'idle', label: () => t('已关，暂停联网') },
+  poff: { tone: 'wait', label: () => t('代理关着，暂停联网') },
+  alloff: { tone: 'wait', label: () => t('总开关关着，暂停联网') },
+  down: { tone: 'err', label: () => t('代理断了，等它恢复') },
+  core: { tone: 'err', label: () => t('组件没运行，走不了代理') },
+  none: { tone: 'wait', label: () => t('还没有能走的代理') },
   bare: { tone: 'err', label: () => t('没接管，在直接上网') },
 }
 
@@ -94,16 +94,16 @@ export function headline(o: AppProxyOverview): { tone: StatusTone; text: string 
   const count = (...s: ProgramState[]) => states.filter((x) => s.includes(x)).length
   if (!programs.length) return { tone: 'idle', text: t('还没加程序') }
   if (count('bare')) return { tone: 'err', text: t('没装接管组件，名单没起作用') }
-  if (!o.config.on) return { tone: 'wait', text: t('总开关关着，{n} 个程序不能联网', { n: programs.length }) }
-  if (count('core')) return { tone: 'err', text: t('组件没运行，{n} 个程序已断网', { n: count('core') }) }
-  if (count('down')) return { tone: 'err', text: t('代理断了，{n} 个程序已断网', { n: count('down') }) }
-  if (count('poff')) return { tone: 'wait', text: t('代理关着，{n} 个程序不能联网', { n: count('poff') }) }
-  if (count('none')) return { tone: 'wait', text: t('没有代理，{n} 个程序不能联网', { n: count('none') }) }
+  if (!o.config.on) return { tone: 'wait', text: t('总开关关着，{n} 个程序暂停联网', { n: programs.length }) }
+  if (count('core')) return { tone: 'err', text: t('组件没运行，{n} 个程序走不了代理', { n: count('core') }) }
+  if (count('down')) return { tone: 'err', text: t('代理断了，{n} 个程序在等它恢复', { n: count('down') }) }
+  if (count('poff')) return { tone: 'wait', text: t('代理关着，{n} 个程序暂停联网', { n: count('poff') }) }
+  if (count('none')) return { tone: 'wait', text: t('还没有代理，{n} 个程序在等着', { n: count('none') }) }
   const lost = programs.filter((a) => o.files[a.id]?.missing).length
   if (lost) return { tone: 'err', text: t('{n} 个程序的文件找不到了', { n: lost }) }
   const on = states.filter(online).length
   const off = count('off')
-  if (!on) return { tone: 'idle', text: t('{n} 个程序都关着，不能联网', { n: off }) }
+  if (!on) return { tone: 'idle', text: t('{n} 个程序都关着', { n: off }) }
   return {
     tone: 'ok',
     text: off ? t('{n} 个走代理，{m} 个已关', { n: on, m: off }) : t('{n} 个程序走代理', { n: on }),

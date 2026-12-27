@@ -4,6 +4,7 @@
  *
  * forward: 'local' 时最后一跳都送到假网站（不用外网）；'real' 时真的连出去。
  */
+import { createSocket } from 'node:dgram'
 import { createServer as httpServer } from 'node:http'
 import { connect, createServer } from 'node:net'
 
@@ -46,8 +47,54 @@ function reader(sock) {
   }
 }
 
-/** 一个 socks5 服务端；route(host, port) 决定连到哪 */
-function socks({ auth, route, onHop }) {
+const bindUdp = () =>
+  new Promise((ok, no) => {
+    const s = createSocket('udp4')
+    s.once('error', no)
+    s.bind(0, '127.0.0.1', () => ok(s))
+  })
+
+/**
+ * socks5 的 UDP 中转：客户端的包前面带着要去哪，去掉再送；回来的加上头送回去。
+ * 控制连接断了就关。
+ */
+async function relayUdp(c, { route, onHop }) {
+  const inner = await bindUdp()
+  /** 每个目标一个出口，回来的包才知道是谁回的 */
+  const outs = new Map()
+  let client
+  inner.on('message', async (m, from) => {
+    client = from
+    if (m[3] !== 1) return
+    const host = [...m.subarray(4, 8)].join('.')
+    const port = m.readUInt16BE(8)
+    // 下一跳没给中转口（它不转 UDP），内核照样往 0 号端口发
+    if (!port) return
+    const key = `${host}:${port}`
+    if (!outs.has(key)) {
+      onHop(host, port, 'udp')
+      outs.set(
+        key,
+        bindUdp().then((o) => {
+          const head = m.subarray(0, 10)
+          o.on('message', (back) => inner.send(Buffer.concat([head, back]), client.port, client.address))
+          return o
+        }),
+      )
+    }
+    const to = route(host, port, 'udp')
+    ;(await outs.get(key)).send(m.subarray(10), to.port, to.host)
+  })
+  c.on('close', async () => {
+    inner.close()
+    for (const o of outs.values()) (await o).close()
+  })
+  const { port } = inner.address()
+  c.write(Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, port >> 8, port & 255]))
+}
+
+/** 一个 socks5 服务端；route(host, port, net) 决定连到哪；udp() 说现在转不转 UDP */
+function socks({ auth, route, onHop, udp }) {
   const live = new Set()
   const server = createServer(async (c) => {
     live.add(c)
@@ -76,6 +123,7 @@ function socks({ auth, route, onHop }) {
       else if (type === 3) host = (await r.take((await r.take(1))[0])).toString()
       else host = (await r.take(16)).toString('hex').replace(/(.{4})(?=.)/g, '$1:')
       const port = (await r.take(2)).readUInt16BE()
+      if (cmd === 3 && udp()) return await relayUdp(c, { route, onHop })
       if (cmd !== 1) {
         c.write(Buffer.from([5, 7, 0, 1, 0, 0, 0, 0, 0, 0]))
         return c.end()
@@ -124,13 +172,29 @@ export async function startLab({ forward = 'local' } = {}) {
   const sites = { node: site(EXIT.node), static: site(EXIT.static) }
   const sitePorts = { node: await listen(sites.node), static: await listen(sites.static) }
 
+  // 假网站的 UDP 版：不管问什么都回自己是哪个出口。前两个字节照抄，检测的那个域名查询靠它对上
+  const udpSite = async (exit) => {
+    const s = await bindUdp()
+    s.on('message', (m, from) => {
+      hops.push({ hop: 'site', to: 'udp', exit })
+      s.send(Buffer.concat([m.subarray(0, 2), Buffer.from([0x81, 0x80]), Buffer.from(exit)]), from.port, from.address)
+    })
+    return s
+  }
+  const udpSites = { node: await udpSite(EXIT.node), static: await udpSite(EXIT.static) }
+  /** 哪些代理不转 UDP（真实的静态 IP 很多是这样） */
+  const noUdp = new Set()
+
   const make = async (name, kind, auth, port) => {
     const s = socks({
       auth,
-      onHop: (host, p) => hops.push({ hop: name, to: p ? `${host}:${p}` : host }),
-      route: (host, p) =>
+      udp: () => !noUdp.has(name),
+      onHop: (host, p, net) => hops.push({ hop: name, to: p ? `${host}:${p}` : host, ...(net ? { net } : {}) }),
+      route: (host, p, net) =>
         // 去静态 IP 的照走；到网站的最后一跳按模式送
-        host === '127.0.0.1' || forward === 'real' ? { host, port: p } : { host: '127.0.0.1', port: sitePorts[kind] },
+        host === '127.0.0.1' || forward === 'real'
+          ? { host, port: p }
+          : { host: '127.0.0.1', port: net ? udpSites[kind].address().port : sitePorts[kind] },
     })
     return { ...s, port: await listen(s.server, port) }
   }
@@ -173,11 +237,14 @@ export async function startLab({ forward = 'local' } = {}) {
     env: {
       AGENT_PANEL_APP_PROXY_TEST_URL: 'http://check.example/generate_204',
       AGENT_PANEL_APP_PROXY_IP_URL: 'http://ip.example/json',
+      AGENT_PANEL_APP_PROXY_TEST_DNS: '9.9.9.9:53',
     },
+    noUdp,
     start,
     stop,
     close: async () => {
       for (const n of Object.keys(up)) await stop(n)
+      for (const s of Object.values(udpSites)) s.close()
       for (const s of [sites.node, sites.static, sub]) {
         s.closeAllConnections()
         s.close()
@@ -211,5 +278,33 @@ export function viaSocks(port, host, { path = '/json', ip = '93.184.216.34', tim
         c.write(`GET ${path} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`)
       } else text += d
     })
+  })
+}
+
+/** 像接管组件那样从程序自己的 socks 口发 UDP；回来的内容里有出口的 IP，没回音返回 null */
+export function udpViaSocks(port, { ip = '93.184.216.34', to = 3478, timeoutMs = 3000 } = {}) {
+  return new Promise((resolve) => {
+    const c = connect(port, '127.0.0.1')
+    const u = createSocket('udp4')
+    const done = (v) => {
+      clearTimeout(timer)
+      c.destroy()
+      u.close()
+      resolve(v)
+    }
+    const timer = setTimeout(() => done(null), timeoutMs)
+    c.on('error', () => done(null))
+    c.on('connect', () => c.write(Buffer.from([5, 1, 0])))
+    let hello = true
+    c.on('data', (d) => {
+      if (hello) {
+        hello = false
+        return c.write(Buffer.from([5, 3, 0, 1, 0, 0, 0, 0, 0, 0]))
+      }
+      if (d[1] !== 0) return done(null)
+      const head = Buffer.from([0, 0, 0, 1, ...ip.split('.').map(Number), to >> 8, to & 255])
+      u.send(Buffer.concat([head, Buffer.from('hello')]), d.readUInt16BE(8), '127.0.0.1')
+    })
+    u.on('message', (m) => done(m.subarray(14).toString()))
   })
 }

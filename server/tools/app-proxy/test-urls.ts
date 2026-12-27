@@ -4,3 +4,5 @@ import { TEST_URL as GENERATE_204 } from '../../../shared/tools/app-proxy/kernel
 export const TEST_URL = process.env.AGENT_PANEL_APP_PROXY_TEST_URL || GENERATE_204
 /** 回 { ip, country, city } */
 export const IP_URL = process.env.AGENT_PANEL_APP_PROXY_IP_URL || 'https://ipinfo.io/json'
+/** 试 UDP 时问谁：两个都问，有一个回就行 */
+export const TEST_DNS = (process.env.AGENT_PANEL_APP_PROXY_TEST_DNS || '1.1.1.1:53,8.8.8.8:53').split(',')

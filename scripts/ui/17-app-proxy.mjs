@@ -2,18 +2,20 @@
  * 界面检查分片：小工具「程序走代理」，连真服务端 + 真的代理内核（mihomo）+ 本机假链路，不出网。
  * 接管组件用假的（云端没有 Windows），所以从每个程序自己的本机端口发请求，当成是那个程序在上网。
  *
- * 走一遍真的会用到的路：装组件 → 加订阅和静态 IP → 从本机程序里选 → 看连接 → 关程序 / 代理 / 总开关都断网 →
- * 静态 IP 断线、恢复 → 换线路 → 移除、删除。每次「断网」都从端口真的发一次请求，不只看页面写了什么。
+ * 走一遍真的会用到的路：装组件 → 加订阅和静态 IP → 从本机程序里选 → 看连接 → UDP 开关 → 关程序 / 代理 / 总开关 →
+ * 静态 IP 断线、恢复 → 换线路 → 移除、删除。走没走代理、停没停都从端口真的发一次请求，不只看页面写了什么。
  * 右键菜单、批量加静态 IP、换程序文件、断开连接这些在 17b-app-proxy-manage
  */
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { testKernel } from '../app-proxy/kernel.mjs'
-import { EXIT, PASS, USER, startLab, viaSocks } from '../app-proxy/lab.mjs'
+import { EXIT, PASS, USER, startLab, udpViaSocks, viaSocks } from '../app-proxy/lab.mjs'
 import { fakeApps } from '../app-proxy/ui-apps.mjs'
 import { runRealShard } from './harness.mjs'
 
 const lab = await startLab()
+/** 跑检查的机器自己设着代理时，页面会多一条「系统代理指着…」；那一条在 17b 里看 */
+const NO_PROXY = { HTTPS_PROXY: '', https_proxy: '', HTTP_PROXY: '', http_proxy: '' }
 
 await runRealShard(
   import.meta.filename,
@@ -49,7 +51,12 @@ await runRealShard(
     await p.goto(base + '#/tools/app-proxy')
     await p.locator('[data-app-proxy-step="1-now"]').waitFor({ timeout: 20000 })
     await settle(p)
-    await check(p, '程序走代理-第一次', ['装接管组件', '会弹一次管理员确认', '只有选进来的程序走代理'])
+    await check(p, '程序走代理-第一次', [
+      '装接管组件',
+      '全部流量转进代理',
+      '会弹一次管理员确认',
+      '选进来的程序全部从代理出去',
+    ])
     await button('安装').click()
     // 下载时能取消；取消后再试一次，到了装驱动这一步就停不下来，写明原因、不给取消
     const setup = p.locator('[data-app-proxy-job]')
@@ -65,6 +72,7 @@ await runRealShard(
     if (await button('取消', dialog()).count()) errors.push('后台任务：正在装驱动还给取消')
     await p.keyboard.press('Escape')
     await p.locator('[data-app-proxy-step="2-now"]').waitFor({ timeout: 20000 })
+    await check(p, '程序走代理-组件装好了', ['跟着 Windows 启动，面板关着也照样走代理'])
 
     await p.getByRole('textbox', { name: '订阅地址' }).fill('https://127.0.0.1:1/none')
     await button('读取节点').click()
@@ -120,7 +128,24 @@ await runRealShard(
       '接管组件运行中',
     ])
 
-    // 关程序的开关：断网、开着的连接也断，别的程序照常
+    // UDP：默认不开；打开后从端口真的发一个，看从哪出去
+    const udp = sw('UDP 也走代理')
+    const udpOn = async () => (await udp.getAttribute('aria-checked')) === 'true'
+    await p.getByText('没开，都用 TCP 走代理').waitFor()
+    if (await udpOn()) errors.push('UDP：默认不该开')
+    await udp.click()
+    await p.getByText('也从这条线路出去').waitFor({ timeout: 20000 })
+    const from = await udpViaSocks(await portOf('Claude Code'))
+    if (from !== EXIT.static) errors.push(`UDP 应该从 ${EXIT.static} 出去，实际是 ${from}`)
+    await settle(p)
+    await check(p, '程序走代理-UDP也走代理', [
+      'UDP 也走代理',
+      '也从这条线路出去。发完就关的零星 UDP 认不出是哪个程序的',
+    ])
+    await udp.click()
+    await p.getByText('没开，都用 TCP 走代理').waitFor()
+
+    // 关程序的开关：暂停联网、开着的连接也断，别的程序照常
     const cutAt = Date.now()
     await sw('Claude Code 走代理').first().click()
     await state('off')
@@ -130,7 +155,12 @@ await runRealShard(
     await mustSee('Google Chrome', EXIT.static, '关了别的程序的开关')
     await p.locator('[data-app-proxy-conns="blocked"]').getByText('blocked.example:80').waitFor({ timeout: 10000 })
     await settle(p)
-    await check(p, '程序走代理-开关关了', ['开关已关，这个程序不能联网', '1 个走代理，1 个已关', 'blocked.example:80'])
+    await check(p, '程序走代理-开关关了', [
+      '开关关着，这个程序暂停联网',
+      '打开后接着走代理',
+      '1 个走代理，1 个已关',
+      'blocked.example:80',
+    ])
 
     // 连点：最后停在开就要能上网
     for (let i = 0; i < 7; i++) await sw('Claude Code 走代理').first().click()
@@ -142,7 +172,7 @@ await runRealShard(
     await state('poff')
     await mustBlock('Claude Code', '关了静态 IP')
     await mustBlock('Google Chrome', '关了静态 IP')
-    await check(p, '程序走代理-代理关了', ['「静态 IP · JP」关着，这个程序不能联网', '不会改成直接上网'])
+    await check(p, '程序走代理-代理关了', ['「静态 IP · JP」关着，这个程序暂停联网', '不会改成直接上网'])
     await button('打开「静态 IP · JP」').click()
     await state('on')
 
@@ -154,22 +184,22 @@ await runRealShard(
     await state('on')
     await mustSee('Google Chrome', EXIT.static, '打开总开关')
 
-    // 静态 IP 断线：断网、写明原因；恢复后自己接上
+    // 静态 IP 断线：停下来等、写明原因；恢复后自己接上
     await lab.stop('static')
     await button('更多').first().click()
     await p.getByRole('menuitem', { name: '重新检测线路' }).click()
     await state('down')
     await mustBlock('Claude Code', '静态 IP 断线')
-    await check(p, '程序走代理-断线', ['这个程序已断网', '没有从别的线路出去', '2 个程序已断网'])
+    await check(p, '程序走代理-断线', ['静态 IP 连不上', '没有改从别的线路出去', '2 个程序在等它恢复'])
     await row('静态 IP · JP').getByRole('button').first().click()
     await p.locator('[data-app-proxy-static]').waitFor()
-    await check(p, '程序走代理-静态IP断线', ['已经断了', '走它，已经断网', '最近一小时'])
+    await check(p, '程序走代理-静态IP断线', ['已经断了', '走它，在等它恢复', '最近一小时'])
     await lab.start('static')
     await button('现在重试').click()
     await p.locator('[data-app-proxy-notice="down"]').waitFor({ state: 'detached', timeout: 20000 })
     await mustSee('Claude Code', EXIT.static, '静态 IP 恢复')
     await settle(p)
-    await check(p, '程序走代理-静态IP', ['能用', '今天断过', '1 次', 'SOCKS5', '走它的程序'])
+    await check(p, '程序走代理-静态IP', ['能用', '今天断过', '1 次', 'SOCKS5', '能转', '走它的程序'])
 
     // 订阅页：测速、固定一个节点
     await row('测试机场').getByRole('button').first().click()
@@ -227,7 +257,7 @@ await runRealShard(
     await button('移除', p.getByRole('dialog')).click()
     await row('Discord').waitFor({ state: 'detached', timeout: 20000 })
 
-    // 删掉静态 IP：走它的断网，不悄悄换到订阅
+    // 删掉静态 IP：走它的停下来，不悄悄换到订阅
     await row('静态 IP · JP').getByRole('button').first().click()
     await button('更多').first().click()
     await p.getByRole('menuitem', { name: '删除' }).click()
@@ -263,6 +293,7 @@ await runRealShard(
   {
     env: {
       ...lab.env,
+      ...NO_PROXY,
       AGENT_PANEL_MIHOMO: await testKernel(),
       AGENT_PANEL_APP_CAPTURE: 'fake',
       AGENT_PANEL_FAKE_APPS: fakeApps().file,

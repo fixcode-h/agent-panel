@@ -59,7 +59,7 @@ const STATIC = {
   programs: [],
 }
 
-test('没有代理、内核没起来时，加进名单的程序都算不能联网', async () => {
+test('没有代理、内核没起来时，加进名单的程序不算在走代理', async () => {
   const a = await add([{ name: 'Codex', exe: 'C:\\x\\codex.exe', cli: 'codex' }])
   assert.equal(a.status, 200, a.data.error)
   const p = a.data.config.programs[0]!
@@ -94,7 +94,7 @@ test('面板启动名单里的 Agent 时去掉它自带的代理设置，不在�
   assert.deepEqual([env.HTTPS_PROXY, env.ALL_PROXY, env.NO_PROXY], ['', '', '*'])
 })
 
-test('删掉代理：走它的程序断着网，不悄悄换到别的代理', async () => {
+test('删掉代理：走它的程序停着，不悄悄换到别的代理', async () => {
   const o = (await call('POST', '/statics', { ...STATIC, name: '第二个', exit: false })).data
   const [first, second] = o.config.proxies
   assert.equal(o.config.exit, first!.id)

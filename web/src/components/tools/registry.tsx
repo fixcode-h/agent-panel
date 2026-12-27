@@ -61,7 +61,7 @@ export const TOOLS: ToolDef[] = [
   {
     id: 'app-proxy',
     label: () => t('程序走代理'),
-    desc: () => t('选中的程序只从指定代理出去，不通或关掉就断网'),
+    desc: () => t('选中的程序，全部流量从指定的代理出去'),
     icon: Route,
     useBadge: useAppProxyBadge,
     Component: lazy(() => import('./app-proxy/AppProxyTool').then((m) => ({ default: m.AppProxyTool }))),

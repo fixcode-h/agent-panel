@@ -19,3 +19,9 @@ paths: server/tools/**, shared/tools/**
 - 规则：取消的 signal 要交给负责重试的那一层（`fetchPackage`、`downloadFile` 的 `signal`），只掐断它发出去的请求不算：它当成断线，隔几秒重试几次、再换下一个来源。测取消时假服务要像 GitHub 一样按 Range 分片给，不支持 Range 的走的是另一条路，测不出来。
 - 起因：GitHub 加速下载点了取消要三四秒才停，日志里还写「换了下一个来源」（1556f3f3f）。
 - 防线：`server/tools/frp/ssh.test.ts`、`frps-status.test.ts`、`deploy.test.ts`、`server/tools/gh-download.test.ts`，界面检查 `14b-frp-server`。
+
+## 先把要做的事做全，兜底只在做不到时出场
+
+- 规则：工具要做的是「把 A 送到 B」时，先把每一种情况都列出来看送没送到（面板关着、电脑刚重启、换设置的那几秒、每一种流量），能送的都去送；「不通就拦住」是兜底，不能拿它当送不到的理由。页面和提示讲正在怎么走，不把兜底当卖点写满一页。
+- 起因：「程序走代理」一期照「不通就断网」设计，面板一关、UDP、改名单时都把能转的流量拦了，页面到处写「不能联网」，用户 2026-12-27：「不是拦截程序的网络，不让其走出去，而是全部改成走代理走出去」。
+- 防线：`scripts/app-proxy/check-windows.mjs`（面板关着、停服务、UDP 都核对是从代理出去的）；别的工具人工。

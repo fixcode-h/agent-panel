@@ -80,7 +80,7 @@ function Main({ page, o }: { page: AppProxyPage; o: AppProxyOverview }) {
             </Button>
             <label
               className="flex h-8 cursor-pointer items-center gap-2 pl-1 text-body text-muted"
-              title={t('关掉后，名单里的程序都不能联网')}
+              title={t('关掉后名单里的程序暂停联网，打开接着走代理')}
             >
               {t('总开关')}
               <Switch checked={o.config.on} onCheckedChange={(v) => void act.main(v)} aria-label={t('总开关')} />

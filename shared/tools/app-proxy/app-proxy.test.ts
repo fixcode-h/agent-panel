@@ -10,6 +10,7 @@ import { AppProxyConfig, type SubProxy } from './schema.ts'
 import { parseStaticLine, parseStaticLines } from './static-ip.ts'
 import { closedBy, programState, usersOf, type World } from './status.ts'
 import { findStrays, type Proc } from './strays.ts'
+import { udpPrograms, udpWay } from './udp.ts'
 
 setLang('zh') // 断言对的是中文原文
 
@@ -101,11 +102,11 @@ test('任何配置下都没有直连：组里没节点也落到 REJECT，规则�
     assert.deepEqual(k.rules, ['MATCH,REJECT'])
     assert.ok(k['proxy-groups'].every((g) => g['empty-fallback'] === REJECT))
     assert.ok(!JSON.stringify(k).includes('DIRECT'))
-    // 每个程序的端口只认自己的组，不经过规则；UDP 不接
+    // 每个程序的端口只认自己的组，不经过规则；UDP 和 TCP 走同一条
     for (const a of c.programs) {
       const l = k.listeners.find((x) => x.port === a.port)
       assert.equal(l?.proxy, `p-${a.id}`)
-      assert.equal(l?.udp, false)
+      assert.equal(l?.udp, true)
     }
   }
 })
@@ -142,6 +143,45 @@ test('固定一个节点：不许自动换时组里只有它', () => {
   assert.equal(g({}).type, 'fallback')
   assert.equal(g({}).filter!.split('`')[0], '^(?:日本 01)$')
   assert.deepEqual([g({ autoNext: false }).type, g({ autoNext: false }).filter], ['select', '^(?:日本 01)$'])
+})
+
+test('UDP：每一跳都打开，机场没写 udp 的节点也打开；HTTP 的静态 IP 没有 UDP', () => {
+  const k = kernelOf(conf())
+  assert.ok(k.listeners.every((l) => l.udp))
+  assert.equal(k.proxies.find((p) => p.name === 'real-st1')?.udp, true)
+  assert.deepEqual((k as unknown as { 'proxy-providers': Record<string, object> })['proxy-providers'].sub1, {
+    type: 'file',
+    path: './subs/sub1.yaml',
+    'health-check': { enable: false, url: 'https://www.gstatic.com/generate_204', interval: 0 },
+    override: { udp: true },
+  })
+  const http = kernelOf(conf({ proxies: [sub(), fixed({ protocol: 'http' })] }))
+  assert.equal(http.proxies.find((p) => p.name === 'real-st1')?.udp, undefined)
+})
+
+test('UDP 怎么走：默认不开；开了还要线路测出能转才转', () => {
+  const way = (udp: string, a: object = {}, full = true) => {
+    const c = conf({ proxies: [sub(), fixed({ udp })], programs: [app({ udp: true, ...a })] })
+    return udpWay(c, c.programs[0]!, full)
+  }
+  assert.equal(way('yes'), 'proxy')
+  assert.equal(way('no'), 'line')
+  assert.equal(way(''), 'wait')
+  assert.equal(way('yes', { udp: false }), 'tcp')
+  // 没设过就是不开：发完就关的 UDP 会直接连出去，不能替用户开着
+  assert.equal(way('yes', { udp: undefined }), 'tcp')
+  // 旧的接管组件不会转 UDP
+  assert.equal(way('yes', {}, false), 'old')
+  // 走的代理被删了：没有线路可转
+  assert.equal(way('yes', { via: 'gone' }), 'wait')
+  const c = conf({
+    proxies: [sub({ udp: 'no' }), fixed({ udp: 'yes' })],
+    programs: [app({ udp: true }), app({ id: 'a2', via: 'sub1', udp: true }), app({ id: 'a3' })],
+  })
+  assert.deepEqual(
+    udpPrograms(c).map((a) => a.id),
+    ['a1'],
+  )
 })
 
 // —— 接管配置 ——
@@ -290,11 +330,11 @@ test('程序状态：只有代理通着才算走代理，别的都写清原因',
   })
   assert.equal(stateOf(conf(), { kernel: false, kernelError: '内核退出了' }).why, '内核退出了')
   assert.equal(stateOf(conf(), { capture: { state: 'stopped', detail: '' } }).state, 'core')
-  // 接管组件没装时程序在直接上网，不能写成「不能联网」
+  // 接管组件没装时程序在直接上网，不能写成走代理或者停着
   assert.equal(stateOf(conf({ on: false }), { capture: { state: 'missing', detail: '' } }).state, 'bare')
 })
 
-test('先经过的订阅关着：走静态 IP 的程序也不能联网，说清楚是谁关着', () => {
+test('先经过的订阅关着：走静态 IP 的程序也停着，说清楚是谁关着', () => {
   const c = conf({ proxies: [sub({ enabled: false }), fixed({ through: 'sub1' })] })
   assert.equal(closedBy(c, 'st1')?.name, '机场')
   assert.deepEqual([stateOf(c).state, stateOf(c).why], ['poff', '「机场」关着'])

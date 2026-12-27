@@ -42,12 +42,12 @@ export function ProgramChain({ x, p, conns }: { x: Ctx; p: AppProxyProgram; conn
         {!ok
           ? st.state === 'bare'
             ? t('没接管，它在直接上网')
-            : t('新的连接都被拦下')
+            : t('现在没有流量出去')
           : p.children
             ? t('{n} 条连接，带上它启动的程序', { n: conns })
             : t('{n} 条连接', { n: conns })}
       </ChainNode>
-      <ChainLink tone={idle ? 'err' : 'ok'} title={idle ? t('出不去') : t('已接管')} />
+      <ChainLink tone={idle ? 'err' : 'ok'} title={idle ? t('没在走') : t('已接管')} />
       {(sub || !proxy) && (
         <ChainNode
           onContextMenu={sub && ((e) => openMenu(e, proxyMenu(x, sub)))}

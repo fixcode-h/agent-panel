@@ -42,6 +42,8 @@ $work = Join-Path $root 'setup'
 $in = Join-Path $env:ProgramData 'AgentPanel\app-proxy'
 $guard = 'AgentPanelNetGuard'
 $engine = 'ProxiFyreService'
+$core = 'AgentPanelProxyKernel'
+$coreDir = Join-Path $env:ProgramData 'AgentPanel\kernel'
 $exe = Join-Path $root 'AgentPanelNetGuard.exe'
 $script:step = ''
 
@@ -120,6 +122,7 @@ try {
   }
 
   Halt $guard
+  Halt $core
   Halt $engine
 
   Step 'driver'
@@ -144,7 +147,8 @@ try {
   Step 'guard'
   $cs = Take $m.guard
   $csc = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'csc.exe'
-  $out = & $csc /nologo /target:exe /platform:anycpu /optimize+ /codepage:65001 ('/out:' + $exe) /r:System.ServiceProcess.dll /r:System.Web.Extensions.dll $cs | Out-String
+  $refs = @('System.Core', 'System.Security', 'System.ServiceProcess', 'System.Web.Extensions') | ForEach-Object { '/r:' + $_ + '.dll' }
+  $out = & $csc /nologo /target:exe /platform:anycpu /optimize+ /codepage:65001 ('/out:' + $exe) $refs $cs | Out-String
   if ($LASTEXITCODE -ne 0) { throw ('csc: ' + $out) }
   $out = & $exe --check | Out-String
   if ($LASTEXITCODE -ne 0) { throw ('check: ' + $out) }
@@ -155,13 +159,34 @@ try {
     New-Service -Name $guard -BinaryPathName ('"' + $exe + '"') -DisplayName 'Agent Panel NetGuard' -Description 'Blocks the listed apps whenever their proxy is not in place.' -StartupType Automatic -DependsOn 'BFE' | Out-Null
   }
   & sc.exe failure $guard reset= 60 actions= restart/1000/restart/2000/restart/5000 | Out-Null
+  Say 'ok' ''
+
+  # the proxy kernel runs as LocalService with every spare privilege removed: it parses content from outside
+  Step 'core'
+  Copy-Item -LiteralPath (Take $m.kernel) -Destination (Join-Path $root 'mihomo.exe') -Force
+  $image = '"' + $exe + '" --kernel ' + $Sid
+  if (-not (Has $core)) {
+    New-Service -Name $core -BinaryPathName $image -DisplayName 'Agent Panel Proxy Kernel' -Description 'Carries the listed apps through their proxy, also when Agent Panel is closed.' -StartupType Automatic | Out-Null
+  }
+  $r = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $core + "'") | Invoke-CimMethod -MethodName Change -Arguments @{ PathName = $image; StartName = 'NT AUTHORITY\LocalService'; StartPassword = '' }
+  if ($r.ReturnValue -ne 0) { throw ('service account not set: ' + $r.ReturnValue) }
+  foreach ($a in @(@('sidtype', $core, 'unrestricted'), @('privs', $core, 'SeChangeNotifyPrivilege'), @('failure', $core, 'reset=', '60', 'actions=', 'restart/1000/restart/2000/restart/5000'))) {
+    & sc.exe $a | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw ('sc ' + $a[0] + ' exit ' + $LASTEXITCODE) }
+  }
+  New-Item -ItemType Directory -Force -Path $coreDir | Out-Null
+  & icacls.exe $coreDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' ('*' + $Sid + ':(OI)(CI)RX') ('NT SERVICE\' + $core + ':(OI)(CI)M') | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw ('icacls exit ' + $LASTEXITCODE) }
   $note.version = $m.version
   $note.guardVersion = $m.guardVersion
+  $note.kernelVersion = $m.kernelVersion
   $note.reboot = $reboot
   [IO.File]::WriteAllText($noteFile, ($note | ConvertTo-Json), $enc)
   Say 'ok' ''
 
   Step 'start'
+  Start-Service -Name $core
+  (Get-Service -Name $core).WaitForStatus('Running', [TimeSpan]::FromSeconds(20))
   Start-Service -Name $guard
   (Get-Service -Name $guard).WaitForStatus('Running', [TimeSpan]::FromSeconds(20))
   Say 'ok' ''
@@ -187,6 +212,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw ('clear rules failed ' + $out) }
   }
   if (Has $guard) { & sc.exe delete $guard | Out-Null }
+  Say 'ok' ''
+
+  Step 'core'
+  Halt $core
+  if (Has $core) { & sc.exe delete $core | Out-Null }
+  if (Test-Path -LiteralPath $coreDir) { Remove-Item -LiteralPath $coreDir -Recurse -Force }
   Say 'ok' ''
 
   Step 'proxifyre'

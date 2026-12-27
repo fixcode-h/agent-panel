@@ -35,6 +35,12 @@ const BUILTIN: PrefFamily[] = [
   { id: 'web-reader', key: 'web-reader-sites', label: () => t('网页阅读模式的网站'), group: 'view' },
   { id: 'sheet-header', prefix: 'sheet-header:', label: () => t('表格查看的表头设置'), group: 'view' },
   { id: 'gh-download', key: 'tools:gh-download', label: () => t('GitHub 加速下载的输入'), group: 'other' },
+  {
+    id: 'app-proxy-pointed',
+    key: 'tools:app-proxy-pointed',
+    label: () => t('程序走代理：看过的系统代理提醒'),
+    group: 'other',
+  },
   { id: 'baidu-pan', key: 'tools:baidu-pan', label: () => t('百度网盘下载的显示方式和排序'), group: 'view' },
   { id: 'chat-quotes', key: 'chat-quotes', label: () => t('对话里待发送的引用'), group: 'other' },
   { id: 'slash-used', key: 'slash-used', label: () => t('「/」菜单里近期用过的命令'), group: 'view' },
