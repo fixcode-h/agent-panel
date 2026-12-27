@@ -21,7 +21,7 @@ export const AppProxyProgram = z.object({
   enabled: z.boolean().default(true),
   /** 它启动的程序（git、node、npm…）也走同一条线路 */
   children: z.boolean().default(true),
-  /** UDP 也从代理出去；没设时按程序定（udp.ts 的 wantsUdp） */
+  /** UDP 也从代理出去；没设就是不开（原因见 udp.ts 的 wantsUdp） */
   udp: z.boolean().optional(),
   /** 从哪个代理出去：空串 = 统一出口，否则是代理的 id */
   via: z.string().max(16).default(''),

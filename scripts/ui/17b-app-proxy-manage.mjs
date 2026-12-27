@@ -80,6 +80,7 @@ async function routeNotes({ p, h, check, settle, errors }) {
   await h.open('Google Chrome')
   await h.state('on')
   await notice.waitFor({ timeout: 20000 })
+  await p.getByRole('switch', { name: 'UDP 也走代理' }).click()
   await p.getByText('这条线路不转 UDP').waitFor({ timeout: 20000 })
   await settle(p)
   await check(p, '程序走代理-系统代理指着别的软件', [

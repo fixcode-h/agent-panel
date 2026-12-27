@@ -128,19 +128,22 @@ await runRealShard(
       '接管组件运行中',
     ])
 
-    // UDP：线路测出能转，浏览器默认开、Agent 默认不开；从端口真的发一个，看从哪出去
+    // UDP：默认不开；打开后从端口真的发一个，看从哪出去
     const udp = sw('UDP 也走代理')
     const udpOn = async () => (await udp.getAttribute('aria-checked')) === 'true'
-    await p.getByText('没开。网页和 Agent 会改用 TCP').waitFor()
-    if (await udpOn()) errors.push('UDP：Agent 默认不该开')
+    await p.getByText('没开，都用 TCP 走代理').waitFor()
+    if (await udpOn()) errors.push('UDP：默认不该开')
     await udp.click()
     await p.getByText('也从这条线路出去').waitFor({ timeout: 20000 })
     const from = await udpViaSocks(await portOf('Claude Code'))
     if (from !== EXIT.static) errors.push(`UDP 应该从 ${EXIT.static} 出去，实际是 ${from}`)
     await settle(p)
-    await check(p, '程序走代理-UDP也走代理', ['UDP 也走代理', '语音、游戏、网页的 QUIC 这些也从这条线路出去'])
+    await check(p, '程序走代理-UDP也走代理', [
+      'UDP 也走代理',
+      '也从这条线路出去。发完就关的零星 UDP 认不出是哪个程序的',
+    ])
     await udp.click()
-    await p.getByText('没开。网页和 Agent 会改用 TCP').waitFor()
+    await p.getByText('没开，都用 TCP 走代理').waitFor()
 
     // 关程序的开关：暂停联网、开着的连接也断，别的程序照常
     const cutAt = Date.now()

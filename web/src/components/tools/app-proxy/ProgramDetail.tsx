@@ -202,8 +202,8 @@ function PointedNotice({ x, p }: { x: Ctx; p: AppProxyProgram }) {
 
 /** UDP 现在怎么走：开关底下的一句 */
 const UDP_NOTE: Record<UdpWay, () => string> = {
-  proxy: () => t('语音、游戏、网页的 QUIC 这些也从这条线路出去'),
-  tcp: () => t('没开。网页和 Agent 会改用 TCP，照样走代理'),
+  proxy: () => t('也从这条线路出去。发完就关的零星 UDP 认不出是哪个程序的，可能直接连出去，用不着就关掉'),
+  tcp: () => t('没开，都用 TCP 走代理。语音、游戏连不上时再开'),
   line: () => t('这条线路不转 UDP。网页和 Agent 会改用 TCP，照样走代理；语音、游戏要换一条转 UDP 的线路'),
   wait: () => t('正在看这条线路转不转 UDP，先都用 TCP 走代理'),
   old: () => t('接管组件重新安装一次才能转，现在都用 TCP 走代理'),

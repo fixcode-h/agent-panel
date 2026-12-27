@@ -159,24 +159,24 @@ test('UDP：每一跳都打开，机场没写 udp 的节点也打开；HTTP 的�
   assert.equal(http.proxies.find((p) => p.name === 'real-st1')?.udp, undefined)
 })
 
-test('UDP 怎么走：线路测出能转才转；没单独设过时 Agent 不转、别的程序转', () => {
+test('UDP 怎么走：默认不开；开了还要线路测出能转才转', () => {
   const way = (udp: string, a: object = {}, full = true) => {
-    const c = conf({ proxies: [sub(), fixed({ udp })], programs: [app(a)] })
+    const c = conf({ proxies: [sub(), fixed({ udp })], programs: [app({ udp: true, ...a })] })
     return udpWay(c, c.programs[0]!, full)
   }
   assert.equal(way('yes'), 'proxy')
   assert.equal(way('no'), 'line')
   assert.equal(way(''), 'wait')
-  assert.equal(way('yes', { cli: 'codex' }), 'tcp')
-  assert.equal(way('yes', { cli: 'codex', udp: true }), 'proxy')
   assert.equal(way('yes', { udp: false }), 'tcp')
+  // 没设过就是不开：发完就关的 UDP 会直接连出去，不能替用户开着
+  assert.equal(way('yes', { udp: undefined }), 'tcp')
   // 旧的接管组件不会转 UDP
   assert.equal(way('yes', {}, false), 'old')
   // 走的代理被删了：没有线路可转
   assert.equal(way('yes', { via: 'gone' }), 'wait')
   const c = conf({
     proxies: [sub({ udp: 'no' }), fixed({ udp: 'yes' })],
-    programs: [app(), app({ id: 'a2', via: 'sub1' }), app({ id: 'a3', cli: 'codex' })],
+    programs: [app({ udp: true }), app({ id: 'a2', via: 'sub1', udp: true }), app({ id: 'a3' })],
   })
   assert.deepEqual(
     udpPrograms(c).map((a) => a.id),

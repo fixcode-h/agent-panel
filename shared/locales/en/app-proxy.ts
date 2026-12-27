@@ -476,8 +476,10 @@ export const EN_APP_PROXY: Record<string, string> = {
   '{n} 个程序的文件找不到了': '{n} program files are gone',
   '跟着 Windows 启动，面板关着也照样走代理': 'Starts with Windows and keeps working while the panel is closed',
   'UDP 也走代理': 'Send UDP through the proxy too',
-  '语音、游戏、网页的 QUIC 这些也从这条线路出去': 'Voice, games and QUIC pages leave through this route too',
-  '没开。网页和 Agent 会改用 TCP，照样走代理': 'Off. Web pages and agents use TCP instead, still through the proxy',
+  '也从这条线路出去。发完就关的零星 UDP 认不出是哪个程序的，可能直接连出去，用不着就关掉':
+    "Leaves through this route too. Stray UDP packets from a port that closes right away can't be matched to the app and may connect directly, so turn this off if you don't need it",
+  '没开，都用 TCP 走代理。语音、游戏连不上时再开':
+    "Off: everything goes through the proxy over TCP. Turn it on if voice or games can't connect",
   '这条线路不转 UDP。网页和 Agent 会改用 TCP，照样走代理；语音、游戏要换一条转 UDP 的线路':
     "This route doesn't carry UDP. Web pages and agents use TCP instead, still through the proxy; voice and games need a route that carries UDP",
   '正在看这条线路转不转 UDP，先都用 TCP 走代理':

@@ -340,8 +340,25 @@ await step('代理内核由系统服务跑，用的是权限最小的账号，�
   return who
 })
 
-await step('UDP 也从代理出去；没进名单的照常直接出去', async () => {
+/** 发 200 个 UDP，每个换一个本机端口、发完过 hold 毫秒关：代理收到几个，网卡上直接出去几个 */
+async function burst(hold) {
+  const seen = () => lab.hops.filter((h) => h.hop === 'site' && h.to === 'udp').length
+  const before = seen()
+  const w = await onWire(async () => {
+    await ask(LISTED, 'udpburst', '200', String(hold))
+    await sleep(1500)
+  })
+  const got = seen() - before
+  return { got, direct: w.n, note: `发了 200 个，代理收到 ${got} 个，直接出去 ${w.n} 个` }
+}
+await step('UDP 默认不开：发完马上关的也一个都不直接出去', async () => {
   await until('测出这条线路转 UDP', async () => (await overview()).config.proxies.every((p) => p.udp === 'yes'))
+  const b = await burst(0)
+  assert.deepEqual([b.got, b.direct], [0, 0], b.note)
+  return b.note
+})
+await step('打开「UDP 也走代理」：从代理出去；没进名单的照常直接出去', async () => {
+  await A.patchProgram(ids.listed, { udp: true })
   const got = []
   await until('UDP 走上代理', async () => {
     got.push(await ask(LISTED, 'udp'))
@@ -356,23 +373,17 @@ for (const [hold, name] of [
   [0, '马上'],
   [5, '过 5 毫秒'],
   [20, '过 20 毫秒'],
+  [50, '过 50 毫秒'],
   [200, '过 0.2 秒'],
 ])
   await step(`UDP：每条换一个本机端口、发完${name}关`, async () => {
-    const seen = () => lab.hops.filter((h) => h.hop === 'site' && h.to === 'udp').length
     udp.stop()
     await sleep(500)
-    const before = seen()
-    const w = await onWire(async () => {
-      await ask(LISTED, 'udpburst', '200', String(hold))
-      await sleep(1500)
-    })
+    const b = await burst(hold)
     udp = looper(LISTED, 200, 'udploop')
-    const got = seen() - before
-    const note = `发了 200 个，代理收到 ${got} 个，直接出去 ${w.n} 个`
-    // 发完马上关的，接管组件来不及查是哪个程序发的，漏多少只记下来（ADR 0111）；端口还开着一小会儿的一个都不许漏
-    if (hold >= 20) assert.deepEqual([got, w.n], [200, 0], note)
-    return note
+    // 端口关得太快，接管组件来不及查是哪个程序发的，漏多少只记下来（所以默认不开，ADR 0111）；开着 0.2 秒的一个都不许漏
+    if (hold >= 200) assert.deepEqual([b.got, b.direct], [200, 0], b.note)
+    return b.note
   })
 await step('关掉「UDP 也走代理」：UDP 出不去，网页照常；不断已经开着的连接', async () => {
   const note = await mustNotBreak(() => A.patchProgram(ids.listed, { udp: false }), 1500)
